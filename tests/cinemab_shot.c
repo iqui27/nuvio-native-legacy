@@ -51,10 +51,11 @@ static void abrir(void) {
     strcpy(tres[2].imdb, "tt9000002"); strcpy(tres[2].tipo, "series"); strcpy(tres[2].titulo, "Xógum");
     arq(tres[2].backdrop, sizeof tres[2].backdrop, "../xogum/s1e09-original.jpg"); strcpy(tres[2].backdropCatalogo, tres[2].backdrop);
     cat_definir_tudo(tres, shCarro ? 3 : 1, NULL, 0); }
-  { const char *f[] = { "fundo-cabeca.jpg", "fundo-baia.jpg", "fundo-escritorio.jpg", "fundo-sala-reuniao.jpg", "fundo-elevador.jpg", "fundo-estacionamento.jpg" };
-    const char *p[6];
-    for (int i = 0; i < 6; i++) p[i] = arqs(f[i]);
-    cbartes_shot(cat_item(0), p, 6); }
+  cbartes_ep_shot(cat_item(0), 2, 4, arqs("s2e04-fundo.jpg")); cbartes_ep_shot(cat_item(0), 2, 5, arqs("s2e05-fundo.jpg"));
+  { const char *f[] = { "fundo-cabeca.jpg", "fundo-baia.jpg", "fundo-escritorio.jpg", "fundo-sala-reuniao.jpg", "fundo-elevador.jpg", "fundo-estacionamento.jpg", "t2-fundo.jpg", "fundo-mesa-relogio.jpg", "fundo-balao.jpg" };
+    const char *p[9];
+    for (int i = 0; i < 9; i++) p[i] = arqs(f[i]);
+    cbartes_shot(cat_item(0), p, 9); }
   { const char *t1[] = { "Boas notícias sobre o inferno", "Meia volta", "Na perpetuidade", "A você que você é", "O grotesco e belo reino", "Esconde-esconde", "Jazz desafiador", "O que é o jantar?", "O que somos nós" };
     const char *t2[] = { "Olá, Ms. Cobel", "Adeus, Mrs. Selvig", "Quem está viva?", "Vale da aflição", "Cavalo de Troia",
                          "Átila", "Química", "Doce Vitriol", "O depois", "Cold Harbor" };
@@ -74,8 +75,8 @@ static void abrir(void) {
       snprintf(e->dataIso, sizeof e->dataIso, "%s", t == 1 ? d1[k] : d2[k]);
       snprintf(e->duracao, sizeof e->duracao, "%dm", t == 1 ? m1[k] : m2[k]);
       if (t == 1) snprintf(f, sizeof f, k ? "s1e%02d-w300.jpg" : "s1e%02d-w780.jpg", k + 1);
-      else if (k == 3) snprintf(f, sizeof f, "s2e04-alt2-w1280.jpg");
-      else snprintf(f, sizeof f, k > 3 ? "s2e%02d-w300-pb.jpg" : "s2e%02d-w300.jpg", k + 1);
+      else if (k == 3) snprintf(f, sizeof f, "s2e04-original.jpg");
+      else snprintf(f, sizeof f, "s2e%02d-w300.jpg", k + 1);
       arq(e->thumb, sizeof e->thumb, f);
     }
     strcpy(eps[0].sinopse, "Mark é promovido a líder de uma equipe de funcionários que tiveram as memórias divididas cirurgicamente entre o trabalho e a vida pessoal.");
@@ -182,7 +183,46 @@ int main(int argc, char **argv) {
     { int d = SDLK_RIGHT; vai(&d, 12); } ok(); assentar(); gravar("TL-01_servidores-menu");
     tecla(SDLK_ESCAPE); assentar(); shServidores = 0; { int d = SDLK_LEFT; vai(&d, 5); }   // mais uma abriria a barra lateral assentar();
   }
+  if (getenv("CB_SO") && quer("entra")) {   // CB_SO=entra: do Hero aos Episodios e a volta, quadro a quadro
+    const char *im[] = { "s2e04-fundo.jpg" };
+    char nm[64];
+    CONF(carregar(im, 1), "cena do episodio"); assentar();
+    for (int q = 0; q < 2; q++) {
+      tecla(q ? SDLK_ESCAPE : SDLK_DOWN);
+      for (int z = 0; z < 6; z++) { Uint32 t0 = SDL_GetTicks(); while (SDL_GetTicks() - t0 < 95u) quadros(1);
+        snprintf(nm, sizeof nm, "entra-%d-%d", q, z); gravar(nm); }
+      for (int z = 0; z < 8; z++) assentar();
+    }
+    return falhas ? 1 : 0;
+  }
   CONF(ir_secao(CB_EPI), "secao Episodios");
+  if (getenv("CB_SO") && quer("anda")) {   // CB_MOV=1 CB_SO=anda: ↓ na lista, quadro a quadro
+    char nm[64];
+    assentar(); tecla(SDLK_UP); ok(); assentar(); assentar();
+    for (int v = 0; v < 2; v++) { tecla(v ? SDLK_UP : SDLK_DOWN); for (int z = 0; z < 16; z++) { quadro(1.f / 60); snprintf(nm, sizeof nm, "anda%d-%02d", v, z); if (z % 2 == 0) gravar(nm); } assentar(); }
+    return falhas ? 1 : 0;
+  }
+  if (getenv("CB_SO") && quer("fio")) {   // CB_MOV=1 CB_SO=fio: o reflexo cruzando um cartaz da lista
+    char nm[64];
+    CONF(ir_secao(CB_REL), "secao Mais como este"); assentar(); cbFoAbrir(CB_REL); assentar(); assentar(); tecla(SDLK_RIGHT);
+    for (int z = 0; z < 8; z++) { for (int j = 0; j < 7; j++) quadro(1.f / 60); snprintf(nm, sizeof nm, "fio-%d", z); gravar(nm); }
+    return falhas ? 1 : 0;
+  }
+  if (getenv("CB_SO") && quer("folha")) {   // CB_MOV=1 CB_SO=folha: a folha abrindo, trocando de temporada, de pagina e fechando
+    char nm[64];
+    int col0;
+    assentar();
+    #define FILME(rot, n) for (int z = 0; z < (n); z++) { quadros(3); snprintf(nm, sizeof nm, "%s-%02d", rot, z); gravar(nm); }
+    tecla(SDLK_UP); CONF(cbEpNaTemp == 2, "↑ chega em Ver todos"); assentar(); ok(); CONF(cbFo == CB_FO_EPI, "OK abre a lista"); FILME("abre", 9) assentar();
+    tecla(SDLK_LEFT); CONF(cbFoZona == FO_LADO, "← vai as acoes do episodio"); FILME("foco", 4) tecla(SDLK_DOWN); CONF(cbFoZona == FO_LINHAS && cbEpCol == 4, "↓ volta a lista e anda"); assentar();
+    col0 = cbAt;
+    for (int i = 0; i < 20 && cbFo == CB_FO_EPI; i++) { tecla(SDLK_DOWN); quadros(1); }
+    CONF(cbAt == col0 + 1 && !cbFo, "passar da ultima linha vai a pagina seguinte; sem lista, a folha recolhe"); FILME("sai", 5) assentar();
+    for (int i = 0; i < 12 && cbSecao() != CB_ELENCO; i++) { tecla(SDLK_DOWN); assentar(); }
+    CONF(cbFo == CB_FO_ELENCO, "Elenco ja abre em lista"); gravar("modo-elenco");
+    tecla(SDLK_ESCAPE); CONF(!cbFo && !cbModo(), "Voltar volta aos cartoes e desliga o modo"); FILME("fecha", 5) assentar();
+    return falhas ? 1 : 0;
+  }
   if (quer("epi")) {
     CatItem *cx = (CatItem *)cat_item(0);
     cbEpTempo = 0.0f; quadros(6); gravar("CB-03_EZdGK");
@@ -191,22 +231,52 @@ int main(int argc, char **argv) {
     vistoep_definir(ID, 1, 2, 1);   // na prancha so o E2 da fila esta em cor, a marca de ja visto
     tecla(SDLK_LEFT); assentar(); assentar(); gravar("CB-26_OmTiT");
     for (int i = 1; i <= 9; i++) vistoep_definir(ID, 1, i, 1);
-    tecla(SDLK_RIGHT); assentar(); tecla(SDLK_DOWN); assentar();
+    tecla(SDLK_RIGHT); assentar();
+    for (int i = 0; i < 4 && cbEpNaTemp == 1; i++) { tecla(SDLK_LEFT); assentar(); }
+    CONF(cbEpNaTemp == 2, "antes da primeira temporada fica Ver todos"); if (temporadaEm(temporada) != 2) { tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); cbEpTempAplicar(); assentar(); assentar(); } CONF(temporadaEm(temporada) == 2, "de volta a temporada 2"); cbEpNaTemp = 2; assentar(); gravar("CB-02_foco-lista"); ok(); assentar(); assentar(); gravar("CB-27_lista");
+    tecla(SDLK_DOWN); assentar(); gravar("CB-27_foco-5"); tecla(SDLK_ESCAPE); assentar();
     // CB-02: o mesmo episodio, concluido.
-    while (cbEpCol > 3) { tecla(SDLK_LEFT); assentar(); }
-    while (cbEpCol < 3) { tecla(SDLK_RIGHT); assentar(); }
+    for (int q = 0; q < 20 && cbEpCol > 3; q++) { tecla(SDLK_LEFT); assentar(); }
+    for (int q = 0; q < 20 && cbEpCol < 3; q++) { tecla(SDLK_RIGHT); assentar(); }
     cx->progresso = 0; vistoep_definir(ID, 2, 4, 1); assentar(); assentar(); gravar("CB-02_a7mk1");
+    tecla(SDLK_LEFT); assentar(); tecla(SDLK_LEFT); assentar(); assentar(); assentar(); gravar("CB-02_fila-vista");
+    tecla(SDLK_RIGHT); assentar(); tecla(SDLK_RIGHT); assentar();
     cx->progresso = 50; vistoep_definir(ID, 2, 4, 0); quadros(4);
   }
-  if (quer("prog")) { CONF(ir_secao(CB_PROG), "Progresso"); assentar(); gravar("CB-04_gKbVc"); }
+  if (getenv("CB_SO") && quer("cortina")) {   // CB_SO=cortina: a troca de secao e a de episodio, quadro a quadro
+    char nm[64];
+    int tec[] = { SDLK_DOWN, SDLK_UP, SDLK_RIGHT, SDLK_LEFT };
+    const char *im[] = { "s2e04-fundo.jpg", "s2e05-fundo.jpg", "fundo-cabeca.jpg", "fundo-baia.jpg" };
+    CONF(carregar(im, 4), "cenas da cortina");
+    for (int q = 0; q < 4; q++) {
+      if (q == 0) { ir_secao(CB_AVAL); }
+      if (q == 2) { for (int z = 0; z < 8 && cbSecao() != CB_EPI; z++) { tecla(SDLK_UP); quadros(40); } assentar(); }
+      for (int z = 0; z < 60; z++) quadros(1);
+      tecla(tec[q]);
+      for (int z = 0; z < 5; z++) { Uint32 t0 = SDL_GetTicks(); while (SDL_GetTicks() - t0 < (z ? 105u : 190u)) quadros(1);
+        snprintf(nm, sizeof nm, "cortina-%d-%d", q, z); gravar(nm); }
+      assentar(); assentar();
+    }
+    return falhas ? 1 : 0;
+  }
+  if (quer("prog")) { CONF(ir_secao(CB_PROG), "Progresso"); assentar(); gravar("CB-04_gKbVc");
+    { int d = SDLK_RIGHT; vai(&d, 3); } assentar(); assentar(); gravar("CB-29_regua"); { int d = SDLK_LEFT; vai(&d, 3); } assentar(); }
   if (quer("aval")) { CONF(ir_secao(CB_AVAL), "Avaliacoes"); assentar(); gravar("CB-05_ylIQ8"); }
   if (quer("sobre")) { CONF(ir_secao(CB_SOBRE), "Sobre"); gravar("CB-06_pjEYS"); }
   if (quer("elenco")) {
+    { static char eq[1800]; const char *n[] = { "ben-stiller", "aoife-mcardle", "jessica-lee-gagne", "uta-briesewitz" }, *nm[] = { "Ben Stiller", "Aoife McArdle", "Jessica Lee Gagné", "Uta Briesewitz" };
+      const int e[] = { 11, 3, 1, 1 }; size_t o = (size_t)snprintf(eq, sizeof eq, "{\"crew\":[");
+      (void)n;
+      for (int i = 0; i < 4; i++) o += (size_t)snprintf(eq + o, sizeof eq - o, "%s{\"id\":%d,\"name\":\"%s\",\"department\":\"Directing\",\"jobs\":[{\"job\":\"Director\",\"episode_count\":%d}]}", i ? "," : "", 900 + i, nm[i], e[i]);
+      snprintf(eq + o, sizeof eq - o, ",{\"id\":910,\"name\":\"Dan Erickson\",\"department\":\"Writing\",\"jobs\":[{\"job\":\"Writer\",\"episode_count\":6}]},{\"id\":911,\"name\":\"Theodore Shapiro\",\"department\":\"Sound\",\"jobs\":[{\"job\":\"Original Music Composer\",\"episode_count\":19}]}]}");
+      equipe_shot(cat_item(0), eq); }
     CONF(ir_secao(CB_ELENCO), "Elenco"); gravar("CB-07_DdBCd");
-    tecla(SDLK_DOWN); assentar(); gravar("CS-07_IVoHb"); tecla(SDLK_UP); assentar();
+    tecla(SDLK_RIGHT); quadros(14); gravar("CB-07_passo"); assentar(); tecla(SDLK_LEFT); assentar();
+    tecla(SDLK_UP); assentar(); ok(); assentar(); assentar(); gravar("CB-30_lista");
+    tecla(SDLK_UP); assentar(); tecla(SDLK_RIGHT); assentar(); tecla(SDLK_DOWN); assentar(); assentar(); gravar("CB-31_direcao"); tecla(SDLK_ESCAPE); assentar(); assentar();
   }
   if (quer("trail")) {
-    CONF(ir_secao(CB_TRAIL), "Trailers"); gravar("CB-08_Ptpe3");
+    CONF(ir_secao(CB_TRAIL), "Trailers"); gravar("CB-08_Ptpe3"); tecla(SDLK_UP); assentar(); ok(); assentar(); assentar(); gravar("CB-33_lista"); tecla(SDLK_ESCAPE); assentar();
     // A previa muda atras da pagina e a tela cheia: trailer falso do desktop.
     trailer_teste_falso(1); shVideoDur = 151; shVideoPos = 29;
     cbTrAbrir("falso", TRF_YOUTUBE, 0, 0); assentar();
@@ -219,18 +289,14 @@ int main(int argc, char **argv) {
     int antesT = temporada;
     temporada = 0;   // a trilha das pranchas e a da Temporada 1
     CONF(ir_secao(CB_MUSICA), "Musica"); shPrevia = 12.0; shPreviaFaixa = 0; assentar(); gravar("CB-11_u2h42");
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok();
-    // Quadros largos: a previa de 30 s corre no relogio real e trocaria de faixa.
-    for (int i = 0; i < 24; i++) quadro(1.f / 12);
-    gravar("CB-12_OdDCo");
-    // Salvar no Apple Music troca a capa pelo QR, com a faixa 1 ainda tocando.
-    musicaui_fechar(); assentar(); cbMuTocar(0); ok();   // reabre com a previa no comeco da faixa 1
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); for (int i = 0; i < 24; i++) quadro(1.f / 12);
-    gravar("CB-13_mNrxH");
-    musicaui_fechar(); shPrevia = -1.0; temporada = antesT; assentar();
+    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); assentar(); assentar(); tecla(SDLK_DOWN); tecla(SDLK_DOWN); assentar(); assentar(); gravar("CB-12_OdDCo");
+    cbFoQr = 1; assentar(); assentar(); gravar("CB-13_mNrxH"); tecla(SDLK_ESCAPE); tecla(SDLK_ESCAPE);
+    shPrevia = -1.0; temporada = antesT; assentar();
   }
   if (quer("resen")) {
-    CONF(ir_secao(CB_RESEN), "Resenhas"); gravar("CB-14_RnFut"); shTrilhoFecha = 1; cbUltTecla = SDL_GetTicks() - 60000; assentar(); gravar("CB-18_I8mxJ"); shTrilhoFecha = 0;
+    CONF(ir_secao(CB_RESEN), "Resenhas"); gravar("CB-14_RnFut"); shTrilhoAberto = 1; assentar(); gravar("CB-18_I8mxJ"); shTrilhoAberto = 0; assentar();
+    { int d = SDLK_RIGHT; vai(&d, 3); } ok(); assentar(); assentar(); gravar("CB-28_lista"); tecla(SDLK_DOWN); assentar(); gravar("CB-28_foco-2"); tecla(SDLK_ESCAPE); assentar();
+    { int d = SDLK_LEFT; vai(&d, 3); } for (int q = 0; q < 9 && cbReFoco; q++) { tecla(SDLK_LEFT); assentar(); }
     ok(); assentar(); gravar("CB-14b_A8Tl2"); tecla(SDLK_ESCAPE); assentar();
     { int d = SDLK_RIGHT; vai(&d, 2); } shTrakt = 1; ok(); assentar(); cbRwNota = 9; assentar(); gravar("CB-14c_ogBNu"); tecla(SDLK_ESCAPE); assentar(); shTrakt = 0;
   }
@@ -240,14 +306,17 @@ int main(int argc, char **argv) {
     cbCiDe = -1; assentar(); gravar("CB-15_fala-longa"); shFrase = NULL; assentar();
   }
   if (quer("det")) {
-    CONF(ir_secao(CB_DET), "Detalhes"); gravar("CS-08_dzcsV");
-    // OK numa placa de Canal e producao: a grade do canal e a do estudio.
-    while (cbDeFoco > 0) tecla(SDLK_UP), tecla(SDLK_LEFT);
+    CONF(ir_secao(CB_DET), "Detalhes"); assentar(); gravar("CB-16_ftH4Y");
+    ok(); assentar(); assentar(); gravar("CB-17_g3AyG8"); ok(); assentar();
+    tecla(SDLK_DOWN); assentar(); assentar(); gravar("CS-08_dzcsV");
+    // OK numa marca: a grade do canal e a do estudio.
     fxChave = 1; fxEst[2].id = 2552; fxEst[3].id = 2;
     ok(); assentar(); assentar(); gravar("CS-09_t6aAM"); tecla(SDLK_ESCAPE); assentar();
-    { int d = SDLK_RIGHT; vai(&d, 2); } ok(); assentar(); assentar(); gravar("CS-10_o0uOa"); tecla(SDLK_ESCAPE); assentar();
-    tecla(SDLK_DOWN); assentar(); gravar("CB-16_ftH4Y");
-    ok(); assentar(); assentar(); gravar("CB-17_g3AyG8");
+    { int d = SDLK_RIGHT; vai(&d, 2); } assentar(); gravar("CS-08_passo"); tecla(SDLK_LEFT); assentar();
+  }
+  if (quer("rel")) {
+    CONF(ir_secao(CB_REL), "Mais como este"); assentar(); gravar("CS-07_IVoHb");
+    tecla(SDLK_UP); assentar(); ok(); assentar(); assentar(); gravar("CB-32_lista");
   }
   printf("cinemab_shot: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;

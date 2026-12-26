@@ -9216,7 +9216,9 @@ static int appendTemporadaCorpo(int item, int temporada) {
   descCatEpisodios(item, base, k);
   { CatItem edit;
     if (cat_copiar_item(item, &edit)) {
-      edit.epsParciais = metaContarEpisodios(epCorpoCache, NULL) > k;
+      // A temporada completada nao conclui uma selecao que ficou no meio.
+      if (metaContarEpisodios(epCorpoCache, NULL) <= k) edit.epsParciais = 0;
+      else if (edit.epsParciais != CAT_EPS_CORTADA) edit.epsParciais = 1;
       descCatAtualizar(cat_atualizar_item, item, &edit);
     }
   }
@@ -9735,6 +9737,12 @@ static int mesclarEstavel(CatEp *eps, int n, int cap, int item, int antigos) {
   return k;
 }
 
+// O que a lista de uma selecao CONCLUIDA vale: inteira, cortada pelo teto, ou
+// (faltando episodio sem ter chegado ao teto) ainda parcial.
+static int epsParciaisDe(int total, int publicados) {
+  return total <= publicados ? 0 : publicados >= VIDEOS_MAX ? CAT_EPS_CORTADA : 1;
+}
+
 static int publicarEpisodiosEscolhidos(const char *corpo, int alvoItem,
                                        const char *titulo, const char *sobre,
                                        int modo, TempsPub *tp, int cedo,
@@ -9767,10 +9775,11 @@ static int publicarEpisodiosEscolhidos(const char *corpo, int alvoItem,
     int parcial = !cedo && cat_copiar_item(alvoItem, &atual) && atual.epsParciais;
     int trocarTopologia = !cedo && (parcial || substituir);
     int provisorio = cedo || pendente;
+    int parciais = provisorio ? 1 : epsParciaisDe(totalNoCorpo, n);
     int estavel = antigos > 0 && epPedidoAtual() && !trocarTopologia;
     // The flag goes up before the list: CW and the player must never see
     // provisional video IDs as final, not even between two writes.
-    if (provisorio && cat_copiar_item(alvoItem, &atual) && !atual.epsParciais) {
+    if (provisorio && cat_copiar_item(alvoItem, &atual) && atual.epsParciais != 1) {
       atual.epsParciais = 1;
       descCatAtualizar(cat_atualizar_item, alvoItem, &atual);
     }
@@ -9782,7 +9791,7 @@ static int publicarEpisodiosEscolhidos(const char *corpo, int alvoItem,
       descCatEpisodios(alvoItem, eps, n);
       if (tp && totalNoCorpo <= n) temporadasDosEps(eps, n, tp);
       if (cat_copiar_item(alvoItem, &atual)) {
-        atual.epsParciais = provisorio;
+        atual.epsParciais = parciais;
         if (tp) {
           atual.nTemporadas = tp->n;
           memcpy(atual.temporadas, tp->t, sizeof(int) * (size_t)tp->n);
@@ -9807,7 +9816,7 @@ static int publicarEpisodiosEscolhidos(const char *corpo, int alvoItem,
       if (cat_copiar_item(alvoItem, &edit)) {
         // Season tabs are ready before addon selection necessarily is.
         // Keep pending identities provisional until the selected list is final.
-        edit.epsParciais = provisorio || (totalNoCorpo > n);
+        edit.epsParciais = parciais;
         edit.nTemporadas = tp->n;
         memcpy(edit.temporadas, tp->t, sizeof(int) * (size_t)tp->n);
         descCatAtualizar(cat_atualizar_item, alvoItem, &edit);
@@ -10882,7 +10891,7 @@ static void *buscarEps(void *u) {
       }
     }
     // Publica texto, generos e temporadas antes do enriquecimento de imagens.
-    edit.epsParciais = (!ehFilme && metaContarEpisodios(corpo, NULL) > cat_n_episodios(alvoItem));
+    edit.epsParciais = ehFilme ? 0 : epsParciaisDe(metaContarEpisodios(corpo, NULL), cat_n_episodios(alvoItem));
     alvoItem = epPublicacaoIniciar(alvoItem);
     if (alvoItem >= 0) descCatAtualizar(cat_atualizar_item, alvoItem, &edit);
     pthread_mutex_unlock(&epPedidoTrava);

@@ -677,6 +677,10 @@ int main(void) {
       assert(cat_n_episodios(0) == 5000);
       assert(epTempResidente(0, 39) == 60 && epTempResidente(0, 40) == 0);
       assert(cat_item(0)->nTemporadas == 40 && cat_item(0)->epsParciais);
+      // Selecao concluida e so o teto cortando: nao e a lista provisoria.
+      assert(!cat_episodios_finais(0, "tt13293588"));
+      assert(cat_episodio_na_cortada(0, "tt13293588", 39, 60) == 2);
+      assert(cat_episodio_na_cortada(0, "tt13293588", 40, 1) == 1);
       fioEpVivo = 0;   // o fio da abertura terminou, como na pagina real
       int pedidos0 = nPedidos;
       desc_episodios(0, 39);
@@ -685,6 +689,13 @@ int main(void) {
       desc_episodios(0, 40);
       assert(epTempResidente(0, 40) == 130 && epTempResidente(0, 39) == 130);
       assert(nPedidos == pedidos0 && !fioEpVivo);
+      assert(cat_episodio_na_cortada(0, "tt13293588", 40, 130) == 2);
+      // Outra selecao em curso: a mesma lista de 5000 volta a ser provisoria, e
+      // completar uma aba dela nao a conclui.
+      { TempsPub tp = {0};
+        assert(publicarEpisodiosPendentes(meta, 0, "Series", &tp) == 5000);
+        assert(cat_item(0)->epsParciais == 1 && !cat_episodio_na_cortada(0, "tt13293588", 1, 1));
+        assert(appendTemporadaCorpo(0, 40) && !cat_episodio_na_cortada(0, "tt13293588", 40, 1)); }
       // ID DE VIDEO E CAMPOS PRESERVADOS (#787 r2): a temporada recomposta do
       // corpo guardado tem de trazer vid ("source:T:E", que o addon de fontes
       // recebe no /stream), sinopse, duracao e miniatura do /meta — a versao

@@ -3005,6 +3005,22 @@ int cat_episodio_existe(int indice, const char *id, int t, int e) {
   return ok;
 }
 
+int cat_episodio_na_cortada(int indice, const char *id, int t, int e) {
+  int r = 0;
+  catTravar();
+  pthread_mutex_lock(&epTrava);
+  if (episodioFaixaValidaEx(indice, id, 0) && itens[indice].epsParciais == CAT_EPS_CORTADA) {
+    const CatEp *v = eps + epIni[indice];
+    int q = epQtd[indice];
+    r = 1;
+    for (int i = 0; i < q; i++)
+      if (v[i].temporada == t && v[i].episodio == e) { r = 2; break; }
+  }
+  pthread_mutex_unlock(&epTrava);
+  pthread_mutex_unlock(&pubTrava);
+  return r;
+}
+
 int cat_episodio_existe_final(int indice, const char *id, int t, int e) {
   int ok = 0;
   catTravar();

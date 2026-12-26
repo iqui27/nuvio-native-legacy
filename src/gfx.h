@@ -455,10 +455,20 @@ void gfx_sem_transformar(void);
 // atraso de ate `atraso` s pela propria altura (topo primeiro). `t` e o relogio
 // da entrada, em s. amp 0 (ou t alem do fim) desliga.
 void gfx_cascata(float amp, float t, float atraso, float dur);
+// Dentro da cascata: tudo o que vier usa a altura `y` (fundo, icone e rotulo de um botao
+// andam juntos). -1 = cada desenho por si; -2 = parado (fundo de tela). Devolve o de antes.
+float gfx_cascata_grupo(float y);
 // Ha um gfx_transformar ativo? Durante uma transicao o desenho sai escalado
 // e os retangulos das funcoes nao sao os da tela: quem registra alvos de
 // ponteiro/toque espera ele voltar 0.
 int  gfx_transformado(void);
+// COMPOR com a transformacao ativa (gfx_transformar nao aninha): escala `s` em
+// torno de (cx, cy) e desloca (dx, dy) DENTRO da que ja vale. Quem chama le a
+// de antes com gfx_transforma_ler e a devolve com gfx_transforma_por.
+typedef struct { int on; float ox, oy, s, dx, dy; } GfxTransforma;
+GfxTransforma gfx_transforma_ler(void);
+void gfx_transforma_por(GfxTransforma t);
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy);
 // GIRO DE GRUPO: todo retangulo desenhado ate gfx_sem_girar sai girado `rad`
 // radianos em torno de (cx, cy), em coordenadas de layout. Existe para a parede
 // inclinada da escolha de perfil e o feixe do projetor (perfilsel.c). O recorte
@@ -768,6 +778,10 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
 // Cinema B: os mesmos alfas e recortes do caminho em camadas. Retorno 0
 // solicita o caminho original (por exemplo para HDR ou shader indisponivel).
 int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspAnt, float base);
+// A troca de cena em cortina: `e` 0..1 ja com a curva, (dx, dy) o sentido da
+// tecla. Uma passada, duas leituras, nenhum par de fotos somado. `nova` 0:
+// a anterior se recolhe e revela o que ja foi desenhado. 0 = nao pode.
+int gfx_cortina_cb(GLuint nova, float asp, GLuint anterior, float aspAnt, float e, float dx, float dy, float a);
 // `horizontal` do segundo veu: 0 = de baixo para cima, 1 = da esquerda,
 // GFX_VEU_RADIAL = eliptico com centro (0, cy) e semi-eixos rx/ry em fracao
 // da tela (o "R c=0,cy s=2rx x 2ry" do Pencil).

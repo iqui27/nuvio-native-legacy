@@ -301,6 +301,23 @@ typedef enum {
   TXT_CB_24L,       // sinopse do filme em Sobre (CF-04)                    24/300
   TXT_CB_28B,       // linhas do menu "..." (CB-22)                         28/600
   TXT_CB_40S,       // fala longa em serifa (Newsreader 500, CB-15/CF-18)   40/500
+  TXT_CB_40M,       // o trecho da resenha (CB-14)                          40/500
+  TXT_CB_28M,       // o trecho na lista de resenhas (CB-28)                28/500
+  TXT_CB_26R,       // sinopse ao lado do cartao do episodio (CB-02)        26/400
+  TXT_CB_19M,       // apoio das linhas das listas (CB-27, CB-28)           19/500
+  TXT_CB_40B,       // titulo da ficha, nome na lista (CB-16, CB-30)        40/700
+  TXT_CB_60B,       // a frase do titulo em Sobre (CB-06)                   60/700
+  TXT_CB_26B,       // valores da ficha (CB-16)                             26/600
+  TXT_CB_28T,       // sinopse inteira em Sobre (CB-06)                     28/400
+  TXT_CB_96B,       // personagem na Historia (CS-01)                          96/700
+  TXT_CB_84B,       // nome da pessoa em Sobre (CS-05)                         84/700
+  TXT_CB_44B,       // titulo em foco nas Conquistas (CS-06)                   44/700
+  TXT_CB_38B,       // nivel do cristal (CS-06)                                38/700
+  TXT_CB_30T,       // biografia com as parcerias (CS-11)                      30/400
+  TXT_CB_26M,       // titulo e ano na Historia (CS-01)                        26/500
+  TXT_CB_21B,       // nome sob o cartaz da grade (CS-02)                      21/600
+  TXT_CB_20B,       // nome sob o cartaz da Historia (CS-01)                   20/600
+  TXT_CB_20M,       // contagem dos filtros (CS-01)                            20/500
   // FLUXO 05 LOTE 6 (VOD palco aberto, V-01..V-21). As pranchas do VOD
   // desenham em Inter de TEXTO ($font-ui = "Inter"), nao na Inter Display
   // do resto do app: a Display e 3-9% mais estreita no mesmo corpo e a

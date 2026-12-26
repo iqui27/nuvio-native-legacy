@@ -834,6 +834,23 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 24, PESO_LEVE    },   // TXT_CB_24L (300)
   { 28, PESO_TXT_S},   // TXT_CB_28B
   { 40, PESO_SERIFA  },   // TXT_CB_40S
+  { 40, PESO_TXT_M},   // TXT_CB_40M
+  { 28, PESO_TXT_M},   // TXT_CB_28M
+  { 26, PESO_TXT_R},   // TXT_CB_26R
+  { 19, PESO_TXT_M},   // TXT_CB_19M
+  { 40, PESO_TXT_B},   // TXT_CB_40B
+  { 60, PESO_BOLD    },   // TXT_CB_60B
+  { 26, PESO_TXT_S},   // TXT_CB_26B
+  { 28, PESO_TXT_R},   // TXT_CB_28T
+  { 96, PESO_BOLD   },   // TXT_CB_96B
+  { 84, PESO_BOLD   },   // TXT_CB_84B
+  { 44, PESO_TXT_B},   // TXT_CB_44B
+  { 38, PESO_TXT_B},   // TXT_CB_38B
+  { 30, PESO_TXT_R},   // TXT_CB_30T
+  { 26, PESO_TXT_M},   // TXT_CB_26M
+  { 21, PESO_TXT_S},   // TXT_CB_21B
+  { 20, PESO_TXT_S},   // TXT_CB_20B
+  { 20, PESO_TXT_M},   // TXT_CB_20M
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B

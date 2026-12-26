@@ -13,6 +13,7 @@
 // Icones derivados dos SVGs originais do sidebar, com alpha e recortes reais.
 #include "horafmt.h"
 #include "menu.h"
+#include "avrecorte.h"
 #include "fusao.h"
 #include "avatar_inicial.h"
 #include "layout.h"
@@ -1520,6 +1521,7 @@ static void tvCirculoPasta(const ColFolder *pf, float cx, float cy, float alfa) 
 
 static void tvAvatarEstilo(GfxRect av, float alfa, int perfil) {
   const ContaPerfil *p = perfis_item_ativo();
+  if (p && p->avatarUrl[0] && avrec_desenhar(av, p->avatarUrl, alfa)) return;   // sem fundo e sem contorno
   GLuint avLocal = (p && MENU_TEM_AVATAR_STORE) ? avatar_store_textura(p->indice) : 0;
   // Como o avatar do menu: pela largura com que desenha (tex_obter_larg).
   GLuint tex = avLocal ? 0 : ((p && p->avatarUrl[0]) ? tex_obter_larg(p->avatarUrl, av.w) : 0);

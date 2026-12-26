@@ -30,7 +30,18 @@ int cbartes_n(void);
 const char *cbartes_url(int i);
 // 1 enquanto o pedido do titulo atual ainda nao respondeu.
 int cbartes_buscando(void);
+// OUTRA FOTO DO EPISODIO (dono, 26/12/2026: "outra foto do episodio" atras da
+// tira, e nao a mesma do cartao). Das fotos do episodio no TMDB com 1280 de
+// largura ou mais, fora a do cartao e as copias dela, a mais escura e calma na
+// faixa em que o texto pousa, medida em miniatura w92.
+// 1 = `dst` recebeu a URL (w1280); 0 = ainda buscando; -1 = nao ha outra.
+// So le: nada e pedido aqui.
+int cbartes_ep(const CatItem *item, int temporada, int episodio, char *dst, size_t n);
+// Pede (nao bloqueia; no maximo duas buscas no ar). `cartao` = a foto que o
+// cartao mostra. Repetir e de graca, e refaz o que ficou sem resposta.
+void cbartes_ep_pedir(const CatItem *item, int temporada, int episodio, const char *cartao);
 #ifdef NV_SHOT_HOOKS
+void cbartes_ep_shot(const CatItem *item, int temporada, int episodio, const char *url);
 // Capturas: publica `n` fundos para `item` sem rede (o pedir seguinte do mesmo
 // titulo nao refaz).
 void cbartes_shot(const CatItem *item, const char *const *urls, int n);

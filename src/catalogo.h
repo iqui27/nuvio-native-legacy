@@ -44,6 +44,7 @@
 #define CAT_TEMP_MAX 64
 // One contiguous, stable-address store shared by all titles; #787 needs 4650.
 #define CAT_EP_MAX 5000
+#define CAT_EPS_CORTADA 2   // CatItem.epsParciais: selecao concluida, cortada em CAT_EP_MAX
 // Elenco guardado por titulo. O Cinemeta traz 3-5 nomes no `cast` do meta e era
 // isso que a tela mostrava (issue #94); quem completa a fileira e o TMDB, que
 // fotosDoElenco acrescenta depois de enriquecer os que ja vieram. A pagina de
@@ -130,7 +131,10 @@ typedef struct {
   // a nota sobre sizeof(CatItem) abaixo).
   int  temporadas[CAT_TEMP_MAX];
   int  nTemporadas;
-  int  epsParciais; // lista antecipada visivel; ainda falta concluir a mescla
+  // Lista antecipada visivel: ainda falta concluir a mescla (1). Com a selecao
+  // concluida e so o teto (CAT_EP_MAX) cortando o resto, CAT_EPS_CORTADA: segue
+  // incompleta, mas o que esta nela e definitivo.
+  int  epsParciais;
   // Vem do Trakt: 1 se esta na watchlist do dono, 1 se esta na colecao dele.
   // Ficam no item e nao numa tabela a parte da biblioteca porque o catalogo e
   // reconstruido da rede — uma tabela por indice apontaria para outro titulo
@@ -757,6 +761,9 @@ int           cat_episodio_existe_final(int indiceItem, const char *id, int t, i
 // The same, also on a list published before the extras (epsParciais): enough
 // to resume an episode the Continue Watching card already named.
 int           cat_episodio_existe(int indiceItem, const char *id, int t, int e);
+// 0 = a lista nao e uma concluida e cortada pelo teto (CAT_EPS_CORTADA);
+// 1 = e, sem o episodio (t,e); 2 = e, com ele.
+int           cat_episodio_na_cortada(int indiceItem, const char *id, int t, int e);
 int           cat_episodio_por_tvdb(int indiceItem, const char *id, int tvdb,
                                     int *t, int *e);
 

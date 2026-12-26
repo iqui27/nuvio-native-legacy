@@ -34,6 +34,7 @@
 #include "grupoui.h"
 #include "reacao.h"
 #include "teclavoltar.h"
+#include "creditotoca.h"
 #include "cenas.h"
 #include "deeplink.h"
 #include "android.h"
@@ -7999,17 +8000,69 @@ static void retomarSonoTitulo(const char *id, int t, int e, int seg, int dur) {
   else desc_pedir_titulo(base);
 }
 
+// CONTINUAR OU REVER UMA SERIE NA FICHA DA PESSOA: a que veio pela rede abre sem
+// a lista de episodios, e tocar ja mandava o id cru da serie, que os addons leem
+// como T1E1. O pedido espera na mesma vaga do card (cwEspera 3), entao qualquer
+// outro pedido de tocar o derruba; Voltar ou outra pagina trocam o ciclo.
+static unsigned cwEsperaCiclo;
+static int cwEsperaPediuTemp;   // a temporada fora do teto ja foi pedida
+static void creditoTocar(const CatItem *c, int serie) {
+  if (!detail_aberto()) return;
+  if (!serie) { detail_pedir_reproduzir(); return; }
+  farolPendCancelar();
+  cwTocarT = cwTocarE = 0; cwRewatch = -1;
+  cwEsperaItem = *c;
+  cwEsperaDesde = SDL_GetTicks();
+  cwEsperaCiclo = detail_ciclo();
+  cwEsperaPediuTemp = 0;
+  cwEspera = 3;
+  desc_episodios(detail_indice(), 0);   // a espera segura a busca de fontes, que os pediria
+}
+static void creditoEsperar(void) {
+  int t = 0, e = 0, r = detail_credito_episodio(&t, &e), toca = 0;
+  // player_visivel, nao player_aberto: ao escolher o titulo da sala do Assistir
+  // Juntos o player segue aberto atras da pagina, e o pedido e para a sala.
+  if (r < 0 || detail_ciclo() != cwEsperaCiclo || player_visivel() || detail_pedido_usuario_pendente()) {
+    cwEspera = 0;
+  } else if (SDL_GetTicks() - cwEsperaDesde > CW_ESPERA_MS) {
+    printf("[pessoa] %s: sem episodio a tempo; fica so a pagina\n", cwEsperaItem.imdb);
+    cwEspera = 0;
+  } else if (r && cat_episodios_finais(detail_indice(), cwEsperaItem.imdb)) {
+    toca = 1;
+  } else if (r == 2) {
+    // Acima de CAT_EP_MAX a lista nunca fica inteira: concluida a selecao, vale o
+    // episodio que o historico nomeou. Se o teto o deixou de fora, pede a
+    // temporada dele, como a aba da pagina faz (#787).
+    int na = cat_episodio_na_cortada(detail_indice(), cwEsperaItem.imdb, t, e);
+    toca = na == 2;
+    if (na == 1 && !cwEsperaPediuTemp && !desc_episodios_carregando(detail_indice())) {
+      cwEsperaPediuTemp = 1;
+      desc_episodios(detail_indice(), t);
+    }
+  }
+  if (toca) {
+    cwEspera = 0;
+    cwTocarT = t; cwTocarE = e;
+    detail_pedir_reproduzir();
+  }
+}
+
 static void trocaDeTituloSeSolicitada(void) {
   int alvo = detail_pediu_abrir();
   if (alvo >= 0) {
     const CatItem *c = cat_item(alvo);
-    if (podeAbrirPorIndice(c)) { detail_volta_notar(alvo); abrirItemPorIndice(alvo, c); }
+    int toca = detail_credito_toca(c);   // Continuar ou Rever na ficha da pessoa
+    if (podeAbrirPorIndice(c)) {
+      detail_volta_notar(alvo); abrirItemPorIndice(alvo, c);
+      if (toca) creditoTocar(c, toca == 2);
+    }
     return;
   }
   // Titulo que veio de FORA do catalogo: a descoberta buscou o meta num fio e
   // avisa aqui quando ele entrou. Abrir no fio da rede seria mexer na tela de
   // outro fio; este e o unico lugar que abre titulo.
-  { int novo = desc_titulo_pronto();
+  // `buscando` e lido ANTES: o fio publica o indice e so depois baixa a bandeira.
+  { int buscando = desc_titulo_buscando(), novo = desc_titulo_pronto();
     // Pedido de dentro do PLAYER (relacionado que nao esta no catalogo): o
     // detalhe abria por baixo do video e ninguem via — "clico e nao faz nada".
     // O caminho do titulo que JA esta no catalogo (posplay_pediu_titulo)
@@ -8018,12 +8071,15 @@ static void trocaDeTituloSeSolicitada(void) {
     if (novo >= 0 && ctxlista_tomar(novo)) novo = -1;
     // Pedido de "Reproduzir" em item tmdb: do Ver tudo (B8): preserva intencao.
     if (novo >= 0 && vertudo_tomar_titulo_tmdb(novo)) novo = -1;
+    if (novo < 0 && !buscando) detail_credito_toca(NULL);   // falhou ou foi para outro dono
     if (novo >= 0) {
       const CatItem *c = cat_item(novo);
+      int toca = detail_credito_toca(c);
       if (podeAbrirPorIndice(c)) {
         if (player_aberto() || player_retido()) player_encerrar();
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
+        if (toca) creditoTocar(c, toca == 2);
 #ifdef NV_ANDROID
         if (tvHomePending.tipo == DL_TOCAR && detail_aberto() &&
             tvHomePending.tvProfile == perfis_ativo() && ajustes_tv_home() && !perfil_infantil_ativo() &&
@@ -11895,7 +11951,8 @@ void app_atualizar(float dt, Uint32 agora) {
 
   // A ESPERA DO PROXIMO (cwEspera, acima). Pagina fechada, player aberto ou
   // prazo vencido desistem: a pagina fica aberta e nada toca.
-  if (cwEspera) {
+  if (cwEspera == 3) creditoEsperar();
+  else if (cwEspera) {
     int k = cat_indice_titulo(cwEsperaItem.imdb, detail_indice());
     unsigned esperou = SDL_GetTicks() - cwEsperaDesde;
     if (!detail_aberto() || player_aberto() || esperou > CW_ESPERA_MS) {

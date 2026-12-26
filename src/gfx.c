@@ -301,6 +301,8 @@ void gfx_escala_sair(float anterior) { escAtiva = anterior; }
 // primeiro, o pe por ultimo. Vive junto da transformacao e sobrevive a
 // gfx_transformar / gfx_sem_transformar internos; desliga com amp 0.
 static struct { int on; float ox, oy, s, dx, dy; float cAmp, cT, cAtr, cDur; } gfxTr, miniTrAnt;
+static float gfxCascGrupo = -1.0f;   // uma peca de varios desenhos anda inteira
+float gfx_cascata_grupo(float y) { float ant = gfxCascGrupo; gfxCascGrupo = y; return ant; }
 static float gfxCascRef = -1.0f;   // texto: a linha inteira usa a altura do bloco
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
   gfxTr.on = !(s == 1.0f && dx == 0.0f && dy == 0.0f) || gfxTr.cAmp != 0.0f;
@@ -320,13 +322,33 @@ void gfx_cascata(float amp, float t, float atraso, float dur) {
 static float gfxCascDy(float y) {
   float k, u;
   if (gfxTr.cAmp == 0.0f) return 0.0f;
-  if (gfxCascRef >= 0.0f) y = gfxCascRef;
+  if (gfxCascGrupo <= -2.0f) return 0.0f;
+  if (gfxCascGrupo >= 0.0f) y = gfxCascGrupo;
+  else if (gfxCascRef >= 0.0f) y = gfxCascRef;
   k = y / 1080.0f; k = k < 0.0f ? 0.0f : k > 1.0f ? 1.0f : k;
   u = 1.0f - (gfxTr.cT - gfxTr.cAtr * k) / gfxTr.cDur;
   u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
   return gfxTr.cAmp * u * u * u;   // cubica de saida, como anim_saida
 }
 int gfx_transformado(void) { return gfxTr.on; }
+GfxTransforma gfx_transforma_ler(void) {
+  GfxTransforma t = { gfxTr.on, gfxTr.ox, gfxTr.oy, gfxTr.s, gfxTr.dx, gfxTr.dy };
+  return t;
+}
+void gfx_transforma_por(GfxTransforma t) {
+  gfxTr.on = t.on; gfxTr.ox = t.ox; gfxTr.oy = t.oy; gfxTr.s = t.s; gfxTr.dx = t.dx; gfxTr.dy = t.dy;
+}
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  // x' = tx + s*x por dentro; X = ox + (x' - ox)*S + DX por fora. Com o centro
+  // em 0, o produto cabe na mesma forma: escala S*s e deslocamento direto.
+  float tx = cx - cx * s + dx, ty = cy - cy * s + dy;
+  if (gfxTr.on) {
+    tx = gfxTr.ox + (tx - gfxTr.ox) * gfxTr.s + gfxTr.dx;
+    ty = gfxTr.oy + (ty - gfxTr.oy) * gfxTr.s + gfxTr.dy;
+    s *= gfxTr.s;
+  }
+  gfx_transformar(0.0f, 0.0f, s, tx, ty);
+}
 // GIRO DE GRUPO (gfx_girar): cos, sin e o pivo em pixels do alvo. Identidade
 // = (1, 0, 0, 0). Aplicado no vertice, depois do fator da camada.
 static float giroLayout[3];          // angulo e pivo como quem chamou pediu
@@ -2230,7 +2252,15 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  float q = 1.0 / (max(uG4c0.x, 0.0001) * 1.41421356);\n"
   "  float ax = 0.5 * (nvErf((p.x - b0.x) * q) - nvErf((p.x - b1.x) * q));\n"
   "  float ay = 0.5 * (nvErf((p.y - b0.y) * q) - nvErf((p.y - b1.y) * q));\n"
-  "  float a = ax * ay * uCor.a;\n"
+  "  float a = ax * ay;\n"
+  // Canto maior que o desfoque (pilula): a sombra segue a curva da peca. O produto
+  // continua valendo como teto, para a peca baixa nao ganhar peso no meio.
+  "  if (uG4c0.y > 0.0) {\n"
+  "    vec2 h2 = (b1 - b0) * 0.5, qh = abs(p - (b0 + b1) * 0.5) - (h2 - uG4c0.y);\n"
+  "    float d = min(max(qh.x, qh.y), 0.0) + length(max(qh, 0.0)) - uG4c0.y;\n"
+  "    a = min(a, 0.5 - 0.5 * nvErf(d * q));\n"
+  "  }\n"
+  "  a *= uCor.a;\n"
   "  if (a <= 0.002) discard;\n"
   "  gl_FragColor = nv_dither(uCor.rgb, a);\n"
   "}\n",
@@ -2325,8 +2355,10 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "#else\n"
   "void main(){\n"
   "  float m = bordaR(vUv, (uPar.y > 0.5 && vUv.y > 0.5) ? 0.0 : uRaio, uAspect);\n"
-  "  if (m <= 0.001) discard;\n"
+  // A leitura vem antes do discard: depois dele o nivel da textura fica
+  // indefinido na borda, e saiam pontos claros no canto arredondado.
   "  vec4 t = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT);\n"
+  "  if (m <= 0.001) discard;\n"
   "  float ta = uPar.x > 0.5 ? t.a : 1.0;\n"
   "  if (ta <= 0.002) discard;\n"
   // uFoco = quanto da cor sai (Cinema B: episodio a ver e o que falta no
@@ -2369,7 +2401,26 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   [GFX_ARTE_CB] =
   // Compor em alfa premultiplicado, na ordem base, anterior, atual. A saida
   // volta a alfa reto para misturar com o hero ainda visivel durante a mola.
+  // CORTINA (dono, 26/12): uPar = sentido da tecla (0,1 desce; 1,0 vai a
+  // direita) e uFoco o avanco. A cena nova sobe do escuro com a borda larga e
+  // as duas nunca somam: onde se encontram fica a cor de fundo. As duas leituras
+  // ficam fora de desvio por pixel (derivada do mipmap).
   "void main(){\n"
+  "  if (abs(uPar.x) + abs(uPar.y) > 0.5) {\n"
+  "    float k = (uFoco * 1.55 - (0.5 - dot(vUv - 0.5, uPar))) / 0.55;\n"
+  "    float oa = 1.0 - smoothstep(0.0, 0.62, k), ob = smoothstep(0.30, 1.0, k);\n"
+  "    vec3 a = texture2D(uTexB, clamp(coverAsp(vUv + uPar * 0.055 * uFoco, uTexAspB), 0.002, 0.998), NV_NIT).rgb;\n"
+  // uAlfaB 0: sem cena nova, a que sai se recolhe e mostra o que ja esta na tela.
+  "    if (uAlfaB < 0.5) {\n"
+  "      float r = 1.0 - ob;\n"
+  "      gl_FragColor = vec4(nv_dither((a * oa + uCor.rgb * (1.0 - oa) * r) / max(r, 0.01), 1.0).rgb, r);\n"
+  "      return;\n"
+  "    }\n"
+  "    vec3 b = texture2D(uTex, clamp(cover(vUv - uPar * 0.075 * (1.0 - uFoco)), 0.002, 0.998), NV_NIT).rgb;\n"
+  "    vec3 c = a * oa + b * ob + uCor.rgb * (1.0 - oa) * (1.0 - ob);\n"
+  "    gl_FragColor = vec4(nv_dither(min(c, vec3(1.0)), 1.0).rgb, uCor.a);\n"
+  "    return;\n"
+  "  }\n"
   "  vec4 dst = vec4(uCor.rgb * uCor.a, uCor.a);\n"
   "  if (uAlfaB > 0.002) {\n"
   "    vec4 b = nv_dither(texture2D(uTexB, clamp(coverAsp(vUv,uTexAspB),0.0,1.0)).rgb, uAlfaB);\n"
@@ -4205,7 +4256,7 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
     if (foco <= 0.004f && !contem && gfx_card_veu_tela_atual <= 0.5f && u[0] >= 0.0f)
       v = u[1] > 0.0f || u[3] > 0.0f ? PV_CARD_VEU : PV_CARD;
   } else if (modo == GFX_SOMBRA_CX) {
-    if (gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
+    if (gfxG4c[0][1] <= 0.0f && gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
   } else if (modo == GFX_GRAD4) {
     if (raio <= 0.0f && pary <= 0.5f && b3Ativo > 0 && rampaReta(parx)) v = efeitosLeves ? PV_GRAD_LEVE : PV_GRAD;
     else if (pary > 0.5f && raio <= 0.0f && b3Ativo > 0 && rampaCores(2, 0.0f)) {
@@ -9113,6 +9164,18 @@ int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspA
   return 1;
 }
 
+int gfx_cortina_cb(GLuint nova, float asp, GLuint anterior, float aspAnt, float e, float dx, float dy, float a) {
+  if (!anterior || a <= .002f || !compostoCb(GFX_ARTE_CB)) return 0;
+  camTexB = anterior; camAspB = aspAnt; camAlfaB = nova ? 1.0f : 0.0f;
+  if (!nova) { nova = anterior; asp = aspAnt; a = 0.999f; }   // recolhe: a saida tem alfa por pixel
+  gfx_tex_aspect_atual = asp;
+  gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, nova, GFX_ARTE_CB,
+           e, dx, dy, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  gfx_tex_aspect_atual = 0;
+  glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
+  return 1;
+}
+
 // Empacota apenas trechos de alfa variavel, preservando o arredondamento de
 // cbAlfa em cada parada. Cores distintas ou mais trechos usam gfx_degrade.
 static int rampasCb(const GfxVeuCb *d, float a, int max, float *inicio, float *inv,
@@ -9475,14 +9538,14 @@ void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
 
 void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur,
                       unsigned cor) {
-  (void)raioPx;   // r <= sigma nos cartoes do M6: o canto some no desfoque
   float sig = blur * 0.5f, c[4];
   if (sig < 0.5f || card.w <= 0.0f || card.h <= 0.0f || !progM6(GFX_SOMBRA_CX)) return;
   GfxRect box = { card.x + dx, card.y + dy, card.w, card.h };
   GfxRect q = { box.x - 3.0f * sig, box.y - 3.0f * sig, box.w + 6.0f * sig, box.h + 6.0f * sig };
   gfxG4p[0] = (box.x - q.x) / q.w; gfxG4p[1] = (box.y - q.y) / q.h;
   gfxG4p[2] = box.w / q.w;         gfxG4p[3] = box.h / q.h;
-  gfxG4c[0][0] = sig / q.h; gfxG4c[0][1] = gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
+  gfxG4c[0][0] = sig / q.h; gfxG4c[0][1] = raioPx > sig * 0.9f ? fminf(raioPx, fminf(box.w, box.h) * 0.5f) / q.h : 0.0f;   // canto menor some no desfoque
+  gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
   corRgba(cor, c);
   gfx_rect(q, 0, GFX_SOMBRA_CX, 0.0f, 0.0f, 0.0f, 0.0f, c[0], c[1], c[2], c[3]);
 }

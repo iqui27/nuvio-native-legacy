@@ -1,5 +1,5 @@
 // Ficha da pessoa no Cinema B com os dados das pranchas: Ryan Gosling
-// (CF-06 a CF-11) e Adam Scott (CS-01 a CS-06), para comparar lado a lado.
+// (CF-06 a CF-11, CF-29, CF-30) e Adam Scott (CS-01 a CS-06, CS-11, CS-12), para comparar lado a lado.
 // filmo.c no caminho do Cinema B, ficha de fixture (fixtures/filmocb), relogio
 // parado em 21:33 e a cor de destaque pelo corviva.txt. Sem rede nem conta.
 // Uso: <binario> <dir de saida>   PESSOA=gosling|scott  CINEMAB_ASSETS=<artes>
@@ -56,13 +56,10 @@ static void montar(void) {
   const char *nome = scott ? "scott" : "gosling";
   char *json = ler(nome, "json"), *tsv = ler(nome, "tsv"), *l;
   long id = scott ? 36801 : 30614;
-  static const struct { const char *nome; int n; } PG[] = { { "Emma Stone", 4 }, { "Marisa Tomei", 2 }, { "Anthony Mackie", 2 },
-    { "Christina Hendricks", 2 }, { "Steve Carell", 2 }, { "Eva Mendes", 2 }, { "Ana de Armas", 2 } },
-    PS[] = { { "Amy Poehler", 5 }, { "Rashida Jones", 4 }, { "Seth Rogen", 4 }, { "Ken Marino", 4 }, { "Paul Rudd", 4 }, { "Maya Rudolph", 3 }, { "Clark Duke", 3 } };
   assert(pessoa_ler(id, json, "2026-12-01"));
   fixture.pessoa = id; fixture.n = pessoa_n_creditos(); fixture.pronto = 1;
   memcpy(fixture.c, pessoa_creditos(), (size_t)fixture.n * sizeof *fixture.c);
-  snprintf((char *)pessoa_foto(), 160, "%s/%s", assets, scott ? "elenco-adam-scott-tmdb.jpg" : "elenco-gosling-grande.jpg");
+  snprintf((char *)pessoa_foto(), 200, "%s/%s", assets, scott ? "elenco-adam-scott-original.jpg" : "elenco-gosling-grande.jpg");
   for (int i = 0; i < fixture.n; i++) { fixture.c[i].poster[0] = fixture.c[i].fundo[0] = 0; fixture.st[i].estado = fixture.c[i].proximo ? FM_EM_BREVE : FM_NAO; }
   for (l = strtok(tsv, "\n"); l; l = strtok(NULL, "\n")) {
     long t; int est, pct, i; char po[160];
@@ -74,12 +71,18 @@ static void montar(void) {
     fixture.st[i].pct = est == 2 ? 100 : pct; fixture.st[i].como = est == 2 ? FM_COMO_QUIZ : 0;
     fixture.st[i].epsVistos = fixture.c[i].tv ? est == 2 ? fixture.c[i].eps : (fixture.c[i].eps * pct + 50) / 100 : -1;
   }
-  for (int k = 0; k < 7; k++)
-    for (int i = 0, q = scott ? PS[k].n : PG[k].n; i < fixture.n && q; i++) {
-      FmCredito *c = &fixture.c[i];
-      if (c->ruido || c->proximo || c->nCom >= FM_COM_MAX) continue;
-      snprintf(c->com[c->nCom++], 40, "%s", scott ? PS[k].nome : PG[k].nome); q--;
+  // As parcerias, com foto: em producao vem do elenco no TMDB (parceria.c).
+  { static const struct { const char *nome, *arq; int n; } PG[] = { { "Emma Stone", "emma-stone", 4 }, { "Marisa Tomei", "marisa-tomei", 2 }, { "Anthony Mackie", "anthony-mackie", 2 },
+      { "Christina Hendricks", "christina-hendricks", 2 }, { "Steve Carell", "steve-carell", 2 }, { "Eva Mendes", "eva-mendes", 2 }, { "Ana de Armas", "ana-de-armas", 2 } },
+      PS[] = { { "Amy Poehler", "amy-poehler", 5 }, { "Rashida Jones", "rashida-jones", 4 }, { "Seth Rogen", "seth-rogen", 4 }, { "Ken Marino", "ken-marino", 4 }, { "Paul Rudd", "paul-rudd", 4 }, { "Maya Rudolph", "maya-rudolph", 3 }, { "Clark Duke", "clark-duke", 3 } };
+    static Parceiro pr[7];
+    for (int k = 0; k < 7; k++) {
+      pr[k].id = 1000 + k; pr[k].n = scott ? PS[k].n : PG[k].n;
+      snprintf(pr[k].nome, sizeof pr[k].nome, "%s", scott ? PS[k].nome : PG[k].nome);
+      snprintf(pr[k].foto, sizeof pr[k].foto, "%s/parceria-%s.jpg", assets, scott ? PS[k].arq : PG[k].arq);
+      for (int i = 0, q = 0; i < fixture.n && q < pr[k].n; i++) if (!fixture.c[i].ruido && !fixture.c[i].proximo && fixture.c[i].poster[0]) { pr[k].tmdb[q] = fixture.c[i].tmdb; pr[k].tv[q++] = fixture.c[i].tv != 0; }
     }
+    parceria_shot(id, pr, 7); }
   { FdLinha *p = &fixture.premios[fixture.np++];
     if (scott) { strcpy(p->nome, "Time 100"); p->ano = 2025; }
     else { strcpy(p->nome, "Globo de Ouro de melhor ator em comédia ou musical"); p->ano = 2017; strcpy(p->rel, "La La Land: Cantando Estações");
@@ -90,7 +93,7 @@ static void montar(void) {
       c = credito("Ruptura"); assert(c); strcpy(c->imdb, "tt11280740");
       strcpy(ci[0].imdb, c->imdb); strcpy(ci[0].tipo, "series"); strcpy(ci[0].titulo, "Ruptura"); ci[0].temporada = 2; ci[0].episodio = 4; ci[0].progresso = 50;
       cat_definir_tudo(ci, 1, NULL, 0);
-      fundoDe("Ruptura", "fundo-escritorio.jpg");
+      fundoDe("Ruptura", "hero-1920.jpg");
     } else {
       c = credito("Blade Runner 2049"); assert(c); strcpy(c->imdb, "tt1856101");
       strcpy(ci[0].imdb, c->imdb); strcpy(ci[0].tipo, "movie"); strcpy(ci[0].titulo, "Blade Runner 2049"); ci[0].progresso = 56; ci[0].restanteMin = 72;
@@ -113,10 +116,9 @@ static void quadro(float dt) {
   filmo_desenhar(1);
   ilha_relogio_visivel(1); ilha_posicionar(1); ilha_desenhar(agora);
 }
-static void gravar(const char *nome) {
+static void so1(const char *nome) {
   static unsigned char px[1080][1920][4];
   char cam[900]; SDL_Surface *s;
-  for (int i = 0; i < 90; i++) { quadro(1.f / 30); SDL_Delay(3); }
   gfx_ambiente_descarregar();
   glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, px);
   s = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_ABGR8888); assert(s);
@@ -127,6 +129,7 @@ static void gravar(const char *nome) {
   snprintf(cam, sizeof cam, "%s/%s.png", dirSaida, nome); assert(!IMG_SavePNG(s, cam)); SDL_FreeSurface(s);
   printf("gravado %s · aba %d zona %d\n", nome, filmo_aba(), fcZona);
 }
+static void gravar(const char *nome) { for (int i = 0; i < 90; i++) { quadro(1.f / 30); SDL_Delay(3); } so1(nome); }
 int main(int argc, char **argv) {
   const char *cor;
   char t[600];
@@ -154,21 +157,34 @@ int main(int argc, char **argv) {
   gfx_icones_dir("deploy/app/art"); logoapp_iniciar("deploy/app/art"); extras_carregar("deploy/app/art");
   montar(); filmo_abrir();
   for (int i = 0; i < 60; i++) { quadro(1.f / 30); SDL_Delay(5); }
-  gravar(scott ? "CS-01_ZxDJ3" : "CF-06_ZObBP");
-  // Historia -> abas -> Filmografia -> chip Papel, pelas teclas.
-  for (int i = 0; i < 4 && fcZona; i++) key(SDLK_UP);
-  CONF(fcZona == 0, "foco nas abas"); key(SDLK_RIGHT); CONF(filmo_aba() == 1, "aba Filmografia");
-  key(SDLK_DOWN); CONF(fcZona == 1, "foco nos filtros");
-  for (int i = 0; i < 5 && fcCol != 2; i++) key(fcCol < 2 ? SDLK_RIGHT : SDLK_LEFT);
-  gravar(scott ? "CS-02_k4evh3" : "CF-07_rKJcS");
-  for (int i = 0; i < 8 && filtro.papel != FM_P_DIR; i++) key(SDLK_RETURN);
-  CONF(filtro.papel == FM_P_DIR, "papel Direcao pelo OK"); gravar(scott ? "CS-03_idGOq" : "CF-08_jHrHD");
-  for (int i = 0; i < 8 && filtro.papel != FM_P_VOZ; i++) key(SDLK_RETURN);
-  CONF(filtro.papel == FM_P_VOZ, "papel Voz pelo OK"); gravar(scott ? "CS-04_vvc3H" : "CF-09_K462aa");
-  key(SDLK_UP); key(SDLK_RIGHT); CONF(filmo_aba() == 2, "aba Sobre"); key(SDLK_DOWN);
-  gravar(scott ? "CS-05_KKt1W" : "CF-10_uwAMe");
-  key(SDLK_UP); key(SDLK_RIGHT); CONF(filmo_aba() == 3, "aba Conquistas"); key(SDLK_DOWN); CONF(fcZona == 7, "foco no proximo a ver");
-  gravar(scott ? "CS-06_d7T7P2" : "CF-11_gFNxr");
+  gravar(scott ? "CS-01_destaques" : "CF-06_destaques");
+  // Um passo na fila, no meio do caminho.
+  key(SDLK_LEFT); for (int i = 0; i < 5; i++) quadro(1.f / 60); so1("passo");
+  key(SDLK_RIGHT); key(SDLK_UP); CONF(fcZona == FZ_SEGUNDA, "↑ vai a Ver titulo"); key(SDLK_UP); CONF(fcZona == FZ_FILTRO, "↑ vai aos filtros");
+  for (int i = 0; i < 6 && fcFil != FH_VOZ; i++) key(SDLK_RIGHT);
+  CONF(fcFil == FH_VOZ, "filtro Voz"); gravar(scott ? "CS-04_voz" : "CF-09_voz");
+  for (int i = 0; i < 6 && fcFil != FH_TODOS; i++) key(SDLK_LEFT);
+  key(SDLK_DOWN); key(SDLK_DOWN); CONF(fcZona == FZ_REGUA, "↓ vai a regua"); key(SDLK_LEFT); gravar("historia-todos-regua");
+  key(SDLK_UP); key(SDLK_UP); if (fcZona == FZ_SEGUNDA) key(SDLK_UP); key(SDLK_UP); CONF(fcZona == FZ_ABAS, "foco nas abas");
+  key(SDLK_RIGHT); CONF(filmo_aba() == 1, "aba Filmografia"); key(SDLK_DOWN); CONF(fcZona == FZ_FILTRO, "foco nos papeis");
+  gravar(scott ? "CS-02_grade" : "CF-07_grade");
+  key(SDLK_DOWN); key(SDLK_RIGHT); key(SDLK_DOWN); gravar("grade-linha2");
+  key(SDLK_UP); key(SDLK_UP);
+  for (int i = 0; i < 8 && fcZona == FZ_FILTRO; i++) key(SDLK_RIGHT);
+  key(SDLK_RIGHT); key(SDLK_RETURN); CONF(fcPa == 1, "folha Filtrar"); filtro.papel = 0; fcFolhaAbrir(1);
+  for (int i = 0; i < 6 && fcPaC < 3; i++) key(SDLK_RIGHT);
+  key(SDLK_RETURN); gravar(scott ? "CS-03_filtrar" : "CF-08_filtrar");
+  { int t = fcPaTotal(&fixture); for (int i = 0; i < 5; i++) key(SDLK_DOWN); key(SDLK_RETURN); CONF(!fcPa && ni == t, "Ver N titulos aplica o filtro"); }
+  gravar("grade-direcao"); filtro.papel = 0; preparar();
+  key(SDLK_UP); key(SDLK_UP); CONF(fcZona == FZ_ABAS, "de volta as abas"); key(SDLK_RIGHT); CONF(filmo_aba() == 2, "aba Sobre"); key(SDLK_DOWN);
+  gravar(scott ? "CS-05_sobre" : "CF-10_sobre");
+  key(SDLK_DOWN); CONF(fcZona == FZ_PE, "↓ abre as parcerias"); gravar(scott ? "CS-11_parcerias" : "CF-29_parcerias");
+  key(SDLK_RETURN); CONF(aba == 1 && fcParOn && ni == fcParF.n, "Filmografia so com a parceria"); gravar("grade-parceria");
+  key(SDLK_UP); key(SDLK_UP); key(SDLK_RIGHT); key(SDLK_RIGHT); CONF(filmo_aba() == 3, "aba Conquistas"); key(SDLK_DOWN);
+  gravar(scott ? "CS-06_conquistas" : "CF-11_conquistas");
+  key(SDLK_LEFT); gravar("conquistas-visto"); key(SDLK_DOWN); key(SDLK_DOWN); CONF(fcZona == FZ_PE, "↓ ↓ vai as conquistas"); for (int i = 0; i < 5; i++) { static FcCq q; if (fcCqLer(&fixture, fcCqSel, &q) && q.curta) break; key(SDLK_RIGHT); }
+  gravar(scott ? "CS-12_cinco" : "CF-30_cinco"); key(SDLK_RIGHT); gravar("conquista-ponta");
+  key(SDLK_RIGHT); key(SDLK_RETURN); CONF(fcPa == 2, "Como conta"); gravar("como-conta");
   printf("filmocb_pessoa_shot: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;
 }
