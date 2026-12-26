@@ -67,7 +67,7 @@ static unsigned cpGeracao;
 static CpPedido *cpPed[2];
 static float cpNomesEm;
 static int cpMuralN, cpMuralFim;      // pecas montadas; a lista estava completa na montagem
-static int pedTrailer = -1, pedAddons, pedAjustes;
+static int pedAddons, pedAjustes;
 
 // O cartaz que vira (Mural).
 static struct {
@@ -393,13 +393,13 @@ static void cpMuralTrocas(int n) {
   }
 }
 static int cpNota(const CatItem *it) { return imdbnota_obter(it->imdb, it->nota, !strcmp(it->tipo, "series")); }
-// Ranking de uma lista que nao e um ranking pronto: a ordem e a nota.
 // Lista do Trakt ou do MDBList pedida na ordem do dono (rank): ela ja e a
 // classificacao. Outra ordem pedida (added, title...) nao numera nada.
 static int cpOrdemDoDono(void) {
   const ColSource *s = fonteAtual();
   return (!strcmp(s->prov, "trakt") || !strcmp(s->prov, "mdblist")) && (!s->ordenar[0] || !strcasecmp(s->ordenar, "rank"));
 }
+// Ranking de uma lista que nao e um ranking pronto: a ordem e a nota.
 static int cpPorNota(void) { return cpAtivo() && lay == VT_LAY_RANKING && !ranked && !cpOrdemDoDono(); }
 static int cpFim(void) { return desc_vertudo_fim() || desc_vertudo_erro(); }
 static int cpMontarPrecisa(void) { return cpAtivo() && lay == VT_LAY_MURAL && cpMuralFim != cpFim(); }
@@ -1158,8 +1158,8 @@ static void cpExibicao(int n, float a, Uint32 agora) {
   float pf[24], pa[24];
   GfxRect pr[24];
   CatItem it;
-  if (lay == VT_LAY_FLUXO) { cpFluxo(n, x0, a, agora); return; }
   gradePonteiroRevisao = gradeRevisao; gradePonteiroValido = 1;   // antes do Fluxo: os alvos dele sao os mesmos
+  if (lay == VT_LAY_FLUXO) { cpFluxo(n, x0, a, agora); return; }
   if (lay != VT_LAY_VITRINE) gfx_recorte(0.0f, corteTopo, corteW, corte - corteTopo);
   if (lay == VT_LAY_LINHA && nv > 0) {   // a linha do tempo por baixo dos anos
     const float y0 = topo + celY[0] - scrollY, y1 = topo + celY[nv - 1] + celH[nv - 1] - scrollY;
@@ -1802,7 +1802,8 @@ static void cpAperto(int gesto) { cp.pend = gesto; cp.pendEm = cp.t + cpDepois(1
 static void cpTrailer(const CatItem *it) {
   int idx;
   if (!it->imdb[0]) return;
-  if (!strncmp(it->imdb, "tmdb:", 5)) { abrirItem(it); return; }   // sem id do IMDb a pagina do titulo resolve primeiro
+  vtLimparReproduzirPendente();
+  if (!strncmp(it->imdb, "tmdb:", 5)) { pedirTituloTmdb(it, 1); return; }
   idx = cat_indice_por_imdb(it->imdb);
   if (idx < 0) idx = cat_acrescentar(it);
   if (idx >= 0) pedTrailer = idx;

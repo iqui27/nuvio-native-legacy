@@ -115,9 +115,9 @@ static float vtCardAltura(void);
 #define VT_PAN_Y   VT_TOPO
 #define VT_PAN_ART_H (330.0f / gfx_escala_txt())
 #define VT_PAN_ART_W (220.0f / gfx_escala_txt())
-static int   aberta, foco, pedAbrir = -1, pedReproduzir = -1;
+static int   aberta, foco, pedAbrir = -1, pedReproduzir = -1, pedTrailer = -1;
 typedef struct {
-  int            ativo;
+  int            ativo, trailer;   // trailer: a pagina abre e toca o trailer, nao o titulo
   long           tmdbId;
   char           tipo[8];
   unsigned       geracao;
@@ -1109,7 +1109,7 @@ int vertudo_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
 int vertudo_pediu_reproduzir(void) { int v = pedReproduzir; pedReproduzir = -1; return v; }
 int vertudo_tomar_titulo_tmdb(int idx) {
   const CatItem *c;
-  int casaId = 0;
+  int casaId = 0, trailer = reproduzirPendente.trailer;
   if (!reproduzirPendente.ativo) return 0;
   if (!aberta || !nv_perfil_sessao_atual(reproduzirPendente.sessao) ||
       reproduzirPendente.geracao != reproduzirGeracao) {
@@ -1128,7 +1128,7 @@ int vertudo_tomar_titulo_tmdb(int idx) {
     casaId = 1;
   if (!casaId) return 0;
   vtLimparReproduzirPendente();
-  pedReproduzir = idx;
+  if (trailer) pedTrailer = idx; else pedReproduzir = idx;
   return 1;
 }
 // ESQUERDA na coluna 0 da grade (ou na primeira aba da colecao): a barra
@@ -2483,6 +2483,21 @@ static void abrirItem(const CatItem *src) {
   }
 }
 
+// Item "tmdb:<n>" sem id do IMDb: o pedido espera o titulo resolver
+// (vertudo_tomar_titulo_tmdb) e so vale para o mesmo titulo, perfil e tela.
+static void pedirTituloTmdb(const CatItem *it, int trailer) {
+  long tmdbId = atol(it->imdb + 5);
+  const char *tipoNorm = !strcmp(it->tipo, "series") ? "series" : "movie";
+  if (tmdbId <= 0) return;
+  reproduzirPendente.ativo = 1;
+  reproduzirPendente.trailer = trailer;
+  reproduzirPendente.tmdbId = tmdbId;
+  snprintf(reproduzirPendente.tipo, sizeof reproduzirPendente.tipo, "%s", tipoNorm);
+  reproduzirPendente.geracao = reproduzirGeracao;
+  reproduzirPendente.sessao = nv_perfil_sessao_ler();
+  desc_pedir_titulo_tmdb(tmdbId, !strcmp(tipoNorm, "series") ? "tv" : "movie");
+}
+
 static void reproduzirItem(const CatItem *src) {
   CatItem it;
   if (!src) return;
@@ -2492,19 +2507,7 @@ static void reproduzirItem(const CatItem *src) {
     return;
   }
   vtLimparReproduzirPendente();
-  if (!strncmp(it.imdb, "tmdb:", 5)) {
-    long tmdbId = atol(it.imdb + 5);
-    if (tmdbId > 0) {
-      const char *tipoNorm = !strcmp(it.tipo, "series") ? "series" : "movie";
-      reproduzirPendente.ativo = 1;
-      reproduzirPendente.tmdbId = tmdbId;
-      snprintf(reproduzirPendente.tipo, sizeof reproduzirPendente.tipo, "%s", tipoNorm);
-      reproduzirPendente.geracao = reproduzirGeracao;
-      reproduzirPendente.sessao = nv_perfil_sessao_ler();
-      desc_pedir_titulo_tmdb(tmdbId, !strcmp(tipoNorm, "series") ? "tv" : "movie");
-    }
-    return;
-  }
+  if (!strncmp(it.imdb, "tmdb:", 5)) { pedirTituloTmdb(&it, 0); return; }
   {
     int idx = it.imdb[0] ? cat_indice_por_imdb(it.imdb) : -1;
     if (idx < 0) idx = cat_acrescentar(&it);

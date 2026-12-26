@@ -548,6 +548,12 @@ static void cenaPainelAssociarFicha(const CatItem *ci);
 static int cenaPainelParaFicha(const CatItem *ci, int *t, int *e);
 static int homeAcaoDet = -1;   // home_pediu_acao_detalhe, esperando a pagina
 static Uint32 homeAcaoDetEm;
+static unsigned homeAcaoDetCiclo;   // a abertura da pagina a que a acao pertence
+#define ACAO_DET_TRAILER_MS 8000u   // teto da espera pela fonte do trailer
+// Chamar com a pagina recem-aberta.
+static void acaoDetArmar(int acao) {
+  homeAcaoDet = acao; homeAcaoDetEm = SDL_GetTicks(); homeAcaoDetCiclo = detail_ciclo();
+}
 static int cwRewatch = -1;
 static int senseFontes;   // o diagnostico do Sense pediu a lista de fontes do player
 static int senseTentar;   // e aqui, "Tentar de novo": reabrir a fonte da sessao
@@ -11593,8 +11599,16 @@ void app_atualizar(float dt, Uint32 agora) {
   // acao entra quando ela ja assentou, pelo mesmo caminho da barra do iOS.
   if (homeAcaoDet >= 0) {
     Uint32 t = SDL_GetTicks() - homeAcaoDetEm;
-    if (detail_aberto() && t >= 450) { detail_acao_barra(homeAcaoDet); homeAcaoDet = -1; }
-    else if (!detail_aberto() && t >= 1000) homeAcaoDet = -1;
+    const int trailer = homeAcaoDet == DETAIL_BARRA_TRAILER;
+    // O trailer so toca com a fonte achada. Num titulo que acabou de resolver a
+    // busca comeca na abertura: a acao espera por ela, e desiste se a pagina ja
+    // e outra, se a pessoa seguiu com o controle ou se algo ja toca.
+    if (!detail_aberto()) { if (t >= 1000) homeAcaoDet = -1; }
+    else if (t >= 450 && trailer && (detail_ciclo() != homeAcaoDetCiclo || player_aberto() ||
+                                     (Sint32)(maoEm - homeAcaoDetEm) >= 900)) homeAcaoDet = -1;
+    else if (t >= 450 && !(trailer && t < ACAO_DET_TRAILER_MS && detail_trailer_a_caminho())) {
+      detail_acao_barra(homeAcaoDet); homeAcaoDet = -1;
+    }
   }
   if (menu_escolheu()) {
     tituloDoPainel = 0;
@@ -11685,7 +11699,7 @@ void app_atualizar(float dt, Uint32 agora) {
       if (home_item_focado(&it)) {
         const CatItem *ci = cat_item(it.indice);
         abrirTitulo(&it, !(ci && ci->imdb[0]), 1);
-        if (acaoDet >= 0) { homeAcaoDet = acaoDet; homeAcaoDetEm = SDL_GetTicks(); }
+        if (acaoDet >= 0) acaoDetArmar(acaoDet);
       }
     } else if (tela == TELA_EXPLORAR && (explorar_pediu_abrir_ep(&idx, &eT, &eE))) {
       abrirPorIndice(idx);
@@ -13112,7 +13126,7 @@ void app_atualizar(float dt, Uint32 agora) {
   { int action,index=ctx_desktop_pedido(&action);
     if(index>=0 && abrirPorIndice(index)) {
       if(action==1) detail_pedir_reproduzir();
-      if(action==2) { homeAcaoDet=DETAIL_BARRA_TRAILER;homeAcaoDetEm=agora; }
+      if(action==2) acaoDetArmar(DETAIL_BARRA_TRAILER);
     }
   }
 #endif
@@ -13142,7 +13156,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   // Pagina da colecao: o botao Trailer do card e as saidas dos avisos.
   { int idx = vertudo_pediu_trailer();
-    if (idx >= 0 && abrirPorIndice(idx)) { homeAcaoDet = DETAIL_BARRA_TRAILER; homeAcaoDetEm = agora; } }
+    if (idx >= 0 && abrirPorIndice(idx)) acaoDetArmar(DETAIL_BARRA_TRAILER); }
   if (vertudo_pediu_addons()) { colecaoSairPara(); addonsui_abrir(); trocarTela(TELA_ADDONS); }
   { int servico = vertudo_pediu_ajustes();
     if (servico) { colecaoSairPara(); ajustes_abrir_no_servico(servico); abrirTelaFilha(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); } }

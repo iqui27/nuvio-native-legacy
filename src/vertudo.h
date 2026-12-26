@@ -56,8 +56,9 @@ int  vertudo_pediu_trailer(void);
 int  vertudo_pediu_addons(void);
 int  vertudo_pediu_ajustes(void);   // 0, ou o servico de ajustes_abrir_no_servico
 // Consome a resolucao de um titulo pedido via TMDB ("tmdb:<id>") pelo botao
-// "Reproduzir" do painel lateral (B8). Devolve 1 quando a resposta corresponde
-// ao pedido pendente desta geracao/sessao (armando vertudo_pediu_reproduzir()
+// "Reproduzir" do painel lateral (B8) ou pelo "Trailer" da pagina da colecao.
+// Devolve 1 quando a resposta corresponde ao pedido pendente desta
+// geracao/sessao (armando vertudo_pediu_reproduzir() ou vertudo_pediu_trailer()
 // para consumo unico), ou 0 para o fluxo normal (ex.: "Detalhes").
 int  vertudo_tomar_titulo_tmdb(int idx);
 // 1 uma vez: ESQUERDA na coluna 0 pediu a barra lateral (abre por cima).

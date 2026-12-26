@@ -99,6 +99,7 @@ int  detail_pediu_marcar(void);       // botao "+"
 // the same requests the on-screen buttons and the "More" island make.
 enum { DETAIL_BARRA_FONTES, DETAIL_BARRA_TRAILER, DETAIL_BARRA_VISTO, DETAIL_BARRA_LISTA };
 void detail_acao_barra(int acao);
+int  detail_trailer_a_caminho(void);  // 1 enquanto o trailer do titulo aberto ainda pode chegar (nada a tocar por ora)
 #ifdef NV_SHOT_HOOKS
 // Capturas: o que tem o foco AGORA na pagina, como a pessoa o ve (rotulo ja
 // traduzido; "" quando nada e focavel: leitor, trailer em tela cheia, transicao;
