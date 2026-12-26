@@ -1,6 +1,7 @@
 // Legenda temporaria, a cola de faixas.c: liga a legenda completa do idioma
 // quando nao ha nenhuma, nao grava na memoria de escolhas, e so desliga a que
 // ela mesma ligou (uma escolha a mao no meio toma a posse).
+#define NV_VIDEO_AUDIO_ATRASO_STUB_EXTERN
 #include "../src/faixas.c"
 #include <assert.h>
 
@@ -54,6 +55,11 @@ int player_aberto(void) { return 1; }
 int player_com_video(void) { return !semVideo; }
 const char *player_id_canal(void) { return canal ? "canal" : ""; }
 int player_indice(void) { return 0; }
+// Android antes da primeira saida confirmada: "suportado" ainda e 0.
+static int atrasoAudio;
+int video_audio_atraso_suportado(void) { return 0; }
+int video_audio_atraso_obter(void) { return atrasoAudio; }
+void video_audio_atraso_definir(int ms) { atrasoAudio = ms; }
 const VideoFaixa *video_audio(int i) { (void)i; return &audioEng; }
 int video_audio_atual(void) { return 0; }
 void video_escolher_legenda(int i) { ativa = i; trocas++; }
@@ -177,6 +183,23 @@ int main(void) {
   legAuto = 0;
   assert(!legTempDona && !faixas_legenda_temporaria_ativa());
   assert(faixas_legenda_temporaria(0, "") == -1);
+
+  // O atraso do audio e do titulo: reabrir o mesmo (ou trocar de parte) mantem
+  // a escolha; titulo novo e canal a zeram, mesmo sem saida confirmada.
+  snprintf(titulo.imdb, sizeof titulo.imdb, "tt1");
+  atrasoAudio = 999;
+  faixas_reiniciar();
+  assert(atrasoAudio == 0);
+  atrasoAudio = 200;
+  faixas_reiniciar();
+  assert(atrasoAudio == 200);
+  snprintf(titulo.imdb, sizeof titulo.imdb, "tt2");
+  faixas_reiniciar();
+  assert(atrasoAudio == 0);
+  atrasoAudio = -150; canal = 1;
+  faixas_reiniciar();
+  assert(atrasoAudio == 0);
+  canal = 0; titulo.imdb[0] = 0; legAuto = 0;
 
   // Per-title "none" must still fall back to Settings language before app language.
   ativa = -1;

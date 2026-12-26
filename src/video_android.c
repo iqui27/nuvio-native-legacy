@@ -665,7 +665,8 @@ static int bufferPreset, bufferEnviado;
 static int redeKbps, kbpsEnviado = -1;
 static int fonteKbpsSessao; // pinned at source open, retained across reconnects
 static volatile Uint32 acaoMs;
-static int cacheArmado = -1, cacheSessao, cacheEnviado, playerSessao;
+static int cacheArmado = -1, cacheSessao, cacheEnviado;
+static _Atomic int playerSessao;   // written by the SDL thread; the frame release thread reads it (audio delay)
 // Warm resume (#492): id of the title the player armed for the next open, the
 // one of this open (empty for trailers/channels) and the one Kotlin has.
 static char tituloArmado[96], tituloSessao[96], tituloEnviado[96];
@@ -2001,12 +2002,16 @@ int  video_velocidade_bloqueada(void) { return 0; }
 // are not rewritten. Positive values present video earlier, which sounds like
 // delaying audio; zero is the exact original comparison. The Android build
 // turns it on by default (nuvio.audioDelayExperiment=0 compiles it inert) and
-// it is available only after a normal PCM AudioTrack is confirmed. Unknown output, bitstream, offload and tunneling
-// clear the value because those paths are outside the validated path.
+// it is available only after a normal PCM AudioTrack is confirmed. Unknown
+// output, bitstream, offload and tunneling suspend the value because those
+// paths are outside the validated path; the request comes back with PCM and is
+// forgotten only for a new title (faixas.c).
 #ifndef NV_ANDROID_AUDIO_DELAY_EXPERIMENT
 #define NV_ANDROID_AUDIO_DELAY_EXPERIMENT 0
 #endif
-static int audioAtrasoExperimento(void) { return NV_ANDROID_AUDIO_DELAY_EXPERIMENT; }
+// playerSessao: a trailer opens in this same player after the title closes and
+// must not inherit the title's delay.
+static int audioAtrasoExperimento(void) { return NV_ANDROID_AUDIO_DELAY_EXPERIMENT && playerSessao; }
 static int audioAtrasoTunneling(void) { return audioAtrasoExperimento() ? ajustes_tunneling() : 0; }
 static int audioAtrasoDisponivel(void) {
   return nv_avoffset_disponivel(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
@@ -2017,7 +2022,7 @@ int  video_audio_atraso_obter(void) {
 }
 void video_audio_atraso_definir(int ms) {
   int antigo = nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
-  nv_avoffset_definir(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling(), ms, VIDEO_AUDIO_ATRASO_MAX_MS);
+  nv_avoffset_definir(&audioAvOffset, NV_ANDROID_AUDIO_DELAY_EXPERIMENT, ms, VIDEO_AUDIO_ATRASO_MAX_MS);
   ms = nv_avoffset_obter(&audioAvOffset, audioAtrasoExperimento(), audioAtrasoTunneling());
   if (antigo != ms) {
     printf("[video] android atraso audio=%d ms\n", ms);

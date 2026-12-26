@@ -4,12 +4,16 @@
 #include <stdint.h>
 #include <stdatomic.h>
 
-// State machine for the Android audio/video offset experiment.  The only
-// validated output is decoded PCM written to a normal AudioTrack.  One atomic
-// word carries the session generation, PCM confirmation and delay together:
+// State machine for the Android audio/video offset.  The only validated output
+// is decoded PCM written to a normal AudioTrack.  One atomic word carries the
+// session generation, PCM confirmation and the delay the user asked for:
 // output callbacks from an old session are rejected, and compare-exchange
-// keeps a setter that read the state just before a reset from writing the
-// delay back afterwards.
+// keeps a reset and a setter from undoing each other.
+//
+// The request outlives the session: a reconnection or a reopening of the same
+// title is a new player, and the delay must come back when its PCM output is
+// confirmed.  It is only APPLIED (nv_avoffset_obter) while that output holds.
+// Forgetting it is an explicit nv_avoffset_definir(0), sent for a new title.
 typedef struct NvAvOffset {
   atomic_uint_fast64_t estado;
 } NvAvOffset;
@@ -56,10 +60,10 @@ static inline int nv_avoffset_progresso(int posMs, int durMs, int atrasoMs) {
 
 static inline void nv_avoffset_reset(NvAvOffset *s, int geracao) {
   uint_fast64_t esperado = nv_avoffset_ler(s);
-  uint64_t novo = nv_avoffset_empacotar(geracao, 0, 0);
   for (;;) {
     uint64_t velho = (uint64_t)esperado;
     if (nv_avoffset_geracao(velho) > (geracao & 0x7fffffff)) return;
+    uint64_t novo = nv_avoffset_empacotar(geracao, 0, nv_avoffset_atraso(velho));
     NV_AVOFFSET_TEST_HOOK(s, 2);
     if (atomic_compare_exchange_weak_explicit(&s->estado, &esperado, novo,
                                               memory_order_acq_rel, memory_order_acquire)) return;
@@ -80,50 +84,26 @@ static inline void nv_avoffset_saida(NvAvOffset *s, int geracao, int fmt, int pc
   for (;;) {
     uint64_t velho = (uint64_t)esperado;
     if (nv_avoffset_geracao(velho) != (geracao & 0x7fffffff)) return;
-    if (!ok) {
-      if (!nv_avoffset_pcm(velho) && nv_avoffset_atraso(velho) == 0) return;
-      uint64_t novo = nv_avoffset_empacotar(geracao, 0, 0);
-      if (atomic_compare_exchange_weak_explicit(&s->estado, &esperado, novo,
-                                                memory_order_acq_rel, memory_order_acquire)) return;
-      continue;
-    }
-    if (nv_avoffset_pcm(velho)) return;  /* already confirmed; keep the user's current value */
-    uint64_t novo = nv_avoffset_empacotar(geracao, 1, 0);
+    if (nv_avoffset_pcm(velho) == ok) return;
+    uint64_t novo = nv_avoffset_empacotar(geracao, ok, nv_avoffset_atraso(velho));
     if (atomic_compare_exchange_weak_explicit(&s->estado, &esperado, novo,
                                               memory_order_acq_rel, memory_order_acquire)) return;
   }
 }
 
 static inline int nv_avoffset_obter(NvAvOffset *s, int experimento, int tunnelingAjuste) {
-  if (!experimento) return 0;
-  uint_fast64_t esperado = nv_avoffset_ler(s);
-  for (;;) {
-    uint64_t velho = (uint64_t)esperado;
-    if (!nv_avoffset_pcm(velho)) return 0;
-    if (!tunnelingAjuste) return nv_avoffset_atraso(velho);
-    if (nv_avoffset_atraso(velho) == 0) return 0;
-    uint64_t novo = nv_avoffset_empacotar(nv_avoffset_geracao(velho), 1, 0);
-    if (atomic_compare_exchange_weak_explicit(&s->estado, &esperado, novo,
-                                              memory_order_acq_rel, memory_order_acquire)) return 0;
-  }
+  uint64_t estado = nv_avoffset_ler(s);
+  return nv_avoffset_disponivel_estado(estado, experimento, tunnelingAjuste) ? nv_avoffset_atraso(estado) : 0;
 }
 
-static inline void nv_avoffset_definir(NvAvOffset *s, int experimento, int tunnelingAjuste, int ms, int maximo) {
+static inline void nv_avoffset_definir(NvAvOffset *s, int experimento, int ms, int maximo) {
   if (!experimento) return;
   if (ms < -maximo) ms = -maximo;
   if (ms > maximo) ms = maximo;
   uint_fast64_t esperado = nv_avoffset_ler(s);
   for (;;) {
     uint64_t velho = (uint64_t)esperado;
-    if (!nv_avoffset_disponivel_estado(velho, experimento, tunnelingAjuste)) {
-      if (nv_avoffset_pcm(velho) && tunnelingAjuste && nv_avoffset_atraso(velho) != 0) {
-        uint64_t limpo = nv_avoffset_empacotar(nv_avoffset_geracao(velho), 1, 0);
-        if (!atomic_compare_exchange_weak_explicit(&s->estado, &esperado, limpo,
-                                                   memory_order_acq_rel, memory_order_acquire)) continue;
-      }
-      return;
-    }
-    uint64_t novo = nv_avoffset_empacotar(nv_avoffset_geracao(velho), 1, ms);
+    uint64_t novo = nv_avoffset_empacotar(nv_avoffset_geracao(velho), nv_avoffset_pcm(velho), ms);
     NV_AVOFFSET_TEST_HOOK(s, 1);
     if (atomic_compare_exchange_weak_explicit(&s->estado, &esperado, novo,
                                               memory_order_acq_rel, memory_order_acquire)) return;
