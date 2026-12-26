@@ -1618,25 +1618,28 @@ void dvr_passo(void) {
       criarPastaRec(dir);
       limparNomeArq(canalId, idSafe, sizeof idSafe);
       snprintf(arq, sizeof arq, "%s/%s_%lld.ts", dir, idSafe, (long long)ini);
-      char res[512];
+      char res[512], interna[384];
       int naReserva = 0;
       caminhoReserva(canalId, ini, res, sizeof res);
+      snprintf(interna, sizeof interna, "%.360s/dvr", baseDados());
 #if !defined(_WIN32)
       // Retomada: continua onde a gravacao parou, mesmo que o lugar tenha
       // mudado. Ja na reserva, ou com o pendrive fora, segue nela; a agenda
       // guarda o destino pedido, para o trecho que ficou la entrar na lista.
       if (antes[0]) {
         if (access(res, W_OK) == 0 || destinoFora(antes)) naReserva = 1;
-        else if (access(antes, W_OK) == 0) snprintf(arq, sizeof arq, "%s", antes);
+        else if (access(antes, W_OK) == 0) {
+          // A reserva segue o lugar do arquivo, nao o que se escolheria agora:
+          // um pendrive quase cheio ja nao seria escolhido, mas e onde ele esta.
+          size_t k = strlen(interna);
+          snprintf(arq, sizeof arq, "%s", antes);
+          noUsb = strncmp(arq, interna, k) || arq[k] != '/';
+        }
       }
 #endif
       {
         long long wallFim = (long long)time(NULL) + (long long)(fim > agora ? (fim - agora) : 1);
-        if (noUsb || naReserva) {
-          char interna[384];
-          snprintf(interna, sizeof interna, "%.360s/dvr", baseDados());
-          criarPastaRec(interna);
-        }
+        if (noUsb || naReserva) criarPastaRec(interna);
         int slot = proxyts_dvr_iniciar(url, cabs[0] ? cabs : NULL, naReserva ? res : arq, wallFim);
         if (slot > 0 && noUsb && !naReserva) proxyts_dvr_reserva(slot, res);
       DVR_TRAVA();

@@ -14,6 +14,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <unistd.h>
 
 const char *i18n(const char *s) { return s; }
@@ -25,6 +26,13 @@ static int temUsb = 1;
 int p2pmotor_usb_volume(char *out, size_t n) {
   if (!temUsb) { out[0] = 0; return 0; }
   return snprintf(out, n, "%s", usb) < (int)n;
+}
+// Espaco livre que a sonda do pendrive ve: ele quase cheio nao da para montar aqui.
+static unsigned long long livre = 8ull << 30;
+int statvfs(const char *p, struct statvfs *v) {
+  if (access(p, F_OK)) return -1;
+  memset(v, 0, sizeof *v); v->f_frsize = v->f_bsize = 4096; v->f_bavail = livre / 4096;
+  return 0;
 }
 static time_t rel;
 static time_t agora(void) { return rel; }
@@ -78,12 +86,8 @@ static void pendrive(int dentro) {
   temUsb = dentro;
 }
 static void reiniciar(void) { dvr_reiniciar_estado(); dvr_definir_agora(agora); dvr_definir_resolvedor(resolver); }
-// Grava no pendrive, tira o pendrive e espera a reserva nesta TV ter dados.
-static void gravarEPerderPendrive(const char *id, time_t ini) {
+static void perderPendrive(void) {
   char q[512]; unsigned long long b = 0;
-  rel = ini;
-  assert(dvr_agendar(id, "Canal", "Corte", ini, ini + 1000, 0));
-  dvr_passo(); esperarPartes(1);
   for (int i = 0; i < 300 && !b; i++) { usleep(10000); proxyts_dvr_parte(vaga(), 0, NULL, 0, &b); }
   assert(b);
   pendrive(0);
@@ -93,6 +97,12 @@ static void gravarEPerderPendrive(const char *id, time_t ini) {
     usleep(20000);
   }
   assert(!"a reserva nao assumiu");
+}
+// Grava no pendrive, tira o pendrive e espera a reserva nesta TV ter dados.
+static void gravarEPerderPendrive(const char *id, time_t ini) {
+  rel = ini;
+  assert(dvr_agendar(id, "Canal", "Corte", ini, ini + 1000, 0));
+  dvr_passo(); esperarPartes(1); perderPendrive();
 }
 // Quantas linhas estao no pendrive e quantas nesta TV; cada arquivo uma vez so.
 static int contar(DvrGravacao *g, const char *interna, int *noUsb, int *naTv) {
@@ -313,6 +323,19 @@ int main(int argc, char **argv) {
   for (int i = 0; i < n; i++) prox = conferir(g[i].arquivoLocal, prox);
   for (int i = 0; i < n; i++) assert(dvr_apagar_gravacao(g[i].id));
   printf("ok   %d partes numa gravacao so\n", n);
+  // 15. Reinicio com o pendrive quase cheio: continua nele, e na falha segue
+  // nesta TV como antes do reinicio.
+  rel = 35000;
+  assert(dvr_agendar("c16", "Canal", "Corte", 35000, 36000, 0));
+  dvr_passo(); esperarPartes(1); usleep(100000);
+  livre = 100ull << 20; reiniciar(); dvr_passo(); esperarPartes(1);
+  { char q[512]; assert(proxyts_dvr_parte(vaga(), 0, q, sizeof q, NULL) && !strncmp(q, usb, strlen(usb))); }
+  perderPendrive();
+  rel = 36001; dvr_passo(); livre = 8ull << 30; pendrive(1);
+  n = contar(g, interna, &noUsb, &naTv);
+  assert(noUsb >= 1 && naTv >= 1);
+  for (int i = 0; i < n; i++) assert(dvr_apagar_gravacao(g[i].id));
+  puts("ok   pendrive quase cheio depois do reinicio ainda tem reserva");
   dvr_reiniciar_estado();
   puts("dvr_usb: PASS");
   return 0;
