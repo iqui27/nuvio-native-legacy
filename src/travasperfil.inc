@@ -262,9 +262,8 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
   float dy, u = tpK(0, &dy);
   char s[384];
   (void)y; (void)h;
-  gfx_recorte(0, 0, NV_TELA_W, NV_TELA_H);
+  gfx_sem_recorte();                     // a cena vai ate as bordas
   f07_cena_desenhar(&pCena, pCenaUrl, 1.05f, pDt, a);
-  gfx_recorte(0, 0, NV_TELA_W, 1032.0f);
   linhaTrava(TU_TXT_DISPLAY, i18n("Travas"), x, 86 + dy, 900, NV_C_GLASS_FG_66, a * u);
   if (!n) {
     int podeNova = travaui_disponivel() && !infantil;

@@ -423,8 +423,8 @@ void gfx_anel_fora(GfxRect r, float ra, float fo, float esp, float cr, float cg,
 void gfx_luz_canto(GfxRect r, float ra, float cx, float cy, float al, float cr, float cg, float cb, float ca) { (void)r;(void)ra;(void)cx;(void)cy;(void)al;(void)cr;(void)cg;(void)cb;(void)ca; }
 void gfx_vidro_folha(GfxRect r, float ra, float a) { (void)r;(void)ra;(void)a; }
 GLuint gfx_desfocado(GLuint s, const char *c) { (void)s;(void)c; return 0; }
-void gfx_recorte(float x, float y, float w, float h) { (void)x;(void)y;(void)w;(void)h; recorteProf++; }
-void gfx_sem_recorte(void) { recorteProf--; }
+void gfx_recorte(float x, float y, float w, float h) { (void)x;(void)y;(void)w;(void)h; recorteProf = 1; }
+void gfx_sem_recorte(void) { recorteProf = 0; }   // como no gfx.c: nao e pilha
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
 void gfx_escala_sair(float ant) { (void)ant; }

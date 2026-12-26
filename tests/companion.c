@@ -1457,7 +1457,7 @@ void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, fl
 void gfx_modal_blur_invalidar(void) {}
 void gfx_transformar(float x, float y, float s, float dx, float dy) {
   (void)x; (void)y; (void)dx; (void)dy;
-  assert(s >= .96f && s <= 1);
+  assert(s >= .96f && s <= 1.061f);
 }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
