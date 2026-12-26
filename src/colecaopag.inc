@@ -55,6 +55,7 @@ static struct {
   float t, latEm, latSaiu, previaEm, pendEm;
   CpM pag, larg, alt, card, tri, rot, nome, latRol, triRol, bateY, bateX, toque, exib, vit;
   float btTr;                         // 1 = o card mostra o botao Trailer
+  int latGenTem; char latGen[sizeof genOps[0]];   // o filtro de genero da lista em que a lateral abriu
   float latEntra[COL_SOURCE_MAX + GEN_MAX];   // cascata das linhas (as visiveis)
 } cp;
 static CpFicha cpF, cpFv;             // card da direita (ou Vitrine) e verso do cartaz
@@ -1611,7 +1612,11 @@ static void cpLatAbrir(int modo) {
     if (!genObrigatorio) cp.gen[cp.nGen++] = -1;
     for (int i = 0; i < genN; i++) cp.gen[cp.nGen++] = i;
     for (int i = 0; i < cp.nGen; i++) if (cp.gen[i] == genSel) cp.latAtual = i;
-  } else cp.latAtual = source;
+  } else {
+    cp.latAtual = source;
+    cp.latGenTem = genAtivo;
+    snprintf(cp.latGen, sizeof cp.latGen, "%s", genPedido());
+  }
   cp.lat = cpLatModo = modo; n = cpLatN();
   if (n < 1) { cp.lat = CP_LAT_NAO; return; }
   cp.latEm = cp.t; cp.latFoco = cp.latAtual; cp.latVolta = foco; cp.previa = 0;
@@ -1624,7 +1629,7 @@ static void cpLatMostrar(int i) {   // a pagina passa a mostrar a linha i
   if (cp.nomeId == i) return;
   cp.nomeVelho = cp.nomeId; cp.nomeId = i;
   if (cp.lat == CP_LAT_GENEROS) genAplicar(cp.gen[i]);
-  else { source = i; openSource(); }
+  else { source = i; openSourceGenero(i == cp.latAtual && cp.latGenTem ? cp.latGen : NULL); }   // a de partida volta com o filtro dela
   tabFocus = 4;
 }
 static void cpLatFechar(int escolhe) {

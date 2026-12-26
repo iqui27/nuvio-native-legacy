@@ -873,7 +873,10 @@ static const char *genPedido(void);
 static int vitPaginaFonte(void);
 static void vitPedirMais(void);
 static void vitFocarLinha(int linha);
-static void openSource(void) {
+static void genEscolherValor(const char *valor);
+// `genero` != NULL: o filtro que a pessoa tinha nesta fonte ("" = Todos), no
+// lugar do que a definicao dela traz. Entra antes do pedido, que sai um so.
+static void openSourceGenero(const char *genero) {
   const ColSource *s=fonteAtual();
   vtLimparReproduzirPendente();
   snprintf(catalogId,sizeof catalogId,"%s",s->catId);
@@ -884,6 +887,7 @@ static void openSource(void) {
   ranked=strstr(s->catId,"top100")||strstr(s->catId,"top250")||strstr(s->catId,"top10");
   genPend=0;
   genCarregar(s);
+  if (genero) genEscolherValor(genero);
   foco=0;scrollY=velY=0;orderN=-1;celLay=-1;armarOnda();
   vtB8LimparEscolha();
   vtPainelInvalidarPedido();
@@ -893,6 +897,7 @@ static void openSource(void) {
   if (vitLay()) { vitIniciar(); return; }
   carregarFonte();
 }
+static void openSource(void) { openSourceGenero(NULL); }
 // Pede ao carregador da descoberta o catalogo de `source` (sem mexer na tela).
 static void carregarFonte(void) {
   if (!collection) {
@@ -1611,6 +1616,13 @@ static void genCarregar(const ColSource *s) {
 static const char *genPedido(void) {
   if (genSel == -2 && collection) return fonteAtual()->genre;
   return genSel >= 0 && genSel < genN ? genOps[genSel] : "";
+}
+// Pelo VALOR: a fonte relida pode trazer as opcoes noutra ordem. Valor que
+// sumiu fica no padrao que genCarregar escolheu.
+static void genEscolherValor(const char *valor) {
+  if (!genAtivo) return;
+  if (!valor[0] && !genObrigatorio) genSel = -1;
+  for (int i = 0; i < genN; i++) if (!strcmp(genOps[i], valor)) { genSel = i; return; }
 }
 static int genProximoSel(int cur, int dir) {
   int lo = genTemCustom ? -2 : (genObrigatorio ? 0 : -1);
