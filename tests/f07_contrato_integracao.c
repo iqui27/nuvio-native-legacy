@@ -142,6 +142,19 @@ TxtFamilia txt_fonte_interface(void) { return (TxtFamilia)0; }
 int txt_largura_familia(TxtEstilo e, const char *s, TxtFamilia f) {
   (void)e; (void)f; return s ? (int)strlen(s) * 9 : 0;
 }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
+static const char *gLinha;
+static int gLinhas;                        // quantas vezes gLinha foi escrita na tela
+static TxtLinha linhaTela(const char *s) {
+  if (gLinha && s && !strcmp(s, gLinha)) gLinhas++;
+  return (TxtLinha){ .w = 100, .h = 24 };
+}
+TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
+  (void)e; (void)r; (void)g; (void)b; (void)a; return linhaTela(s);
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float max) {
+  (void)e; (void)r; (void)g; (void)b; (void)a; (void)max; return linhaTela(s);
+}
 TxtLinha txt_linha_familia_corta(TxtEstilo e, const char *s, int r, int g, int b, int a, float max, TxtFamilia f) {
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)a; (void)f;
   return (TxtLinha){ .w = (int)max, .h = 24 };
@@ -231,6 +244,18 @@ int main(void) {
   CHECK(perfil_estado() == PERFIL_ESTADO_PRONTO);
   CHECK(!strcmp(perfil_foco_chave(), "porta:travas"));
   CHECK(dados.filmes == 16);
+
+  // Sem Diario nesta TV e com numeros da conta o mes nao esta vazio; sem numero nenhum, esta.
+  perfil_atualizar(.016f, 1000);
+  CHECK(!PM.f.n && pmSoNumeros() && !pmVazio());
+  focoZ1 = Z1_VAZIO; perfil_atualizar(.016f, 1000);
+  CHECK(focoZ1 == Z1_CARTAO);
+  eventoVisaoGeral(SDLK_UP, 0, 0); CHECK(focoZ1 == Z1_MES);
+  gLinha = "16 filmes · 5 dias"; gLinhas = 0; pmMes(1000, 1); CHECK(gLinhas > 0);
+  dNov2.filmes = 0;
+  perfil_definir_dados_pedido(&dNov2, gPerfilAtivo, serv, 2025, 11, gNov);
+  CHECK(pmVazio());
+  gLinha = "O primeiro filme acende o mês."; gLinhas = 0; pmMes(1000, 1); CHECK(gLinhas > 0);
 
   puts("[PASS] Testes #1 e #2 (T9 5 campos + H-15->H-16->H-01 foco Travas)");
   return 0;

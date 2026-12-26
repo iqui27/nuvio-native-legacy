@@ -1168,6 +1168,7 @@ void perfil_atualizar(float dt, Uint32 agora) {
     // Os dados mudaram por baixo do foco: ele vai para o que existe.
     if (focoZ1 == Z1_FITA && !PM.f.n && estado != PERFIL_ESTADO_CARREGANDO) focoZ1 = pmVazio() ? Z1_VAZIO : Z1_CARTAO;
     else if (focoZ1 == Z1_VAZIO && PM.f.n) focoZ1 = Z1_FITA;
+    else if (focoZ1 == Z1_VAZIO && pmSoNumeros()) focoZ1 = Z1_CARTAO;
     else if (focoZ1 == Z1_TENTAR && !errosBloqueantesEstado(estado) && estado != PERFIL_ESTADO_STALE) focoZ1 = PM.f.n ? Z1_FITA : Z1_MES;
     // O roteador processa a resposta antes deste timer. No empate nenhum
     // esqueleto entra, nem por um quadro. O alvo de Tentar nasce opaco em M.
