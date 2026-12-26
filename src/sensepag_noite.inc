@@ -33,7 +33,7 @@ static void noDesenhar(float a) {
   float escala = 1680.0f / fmaxf((float)total + 45.0f, 150.0f), larg[NB], px[NB], soma = 0;
   for (int v = 0; v < 4; v++) { soma = 0; for (int i = 0; i < Nt.n; i++) { larg[i] = fmaxf((float)Nt.b[i][Nt.op[i]].min * escala, 190); px[i] = 120 + soma; soma += larg[i]; } if (soma > 1500) escala *= 1500 / soma; }
   fundo(NULL, a); cabecalho(i18n("Sua noite"), i18n("Cima e Baixo trocam. OK toca."), a);
-  hora(h, sizeof h, ag + total * 60); snprintf(b, sizeof b, i18n("Termina às %s"), h); tx(TXT_G28B, b, 1800, 120, EM_DIR, 500, NV_C_GLASS_FG, a);
+  hora(h, sizeof h, ag + total * 60); snprintf(b, sizeof b, i18n("Termina às %s"), h); tx(TXT_G28B, b, 1800, 176, EM_DIR, 500, NV_C_GLASS_FG, a);
   cor((GfxRect){ 120, 792, 1680, 4 }, 2, 0xFFFFFF2Eu, a);
   for (int i = 0; i < Nt.n; i++) {
     const Bloco *k = &Nt.b[i][Nt.op[i]]; const int f = i == Nt.f; const float en = red() ? 1 : suave((P.t - (float)i * .07f) / .35f), x = ate(&Nt.x[i], px[i], W0), w = ate(&Nt.w[i], larg[i] - 12, W0), fo = modal21_foco(&Nt, 10 + i, f), cr = 6 * fo; const GfxRect q = { x - cr, 300 - cr + (1 - en) * 60, w + cr * 2, 420 + cr * 2 }; GLuint t; float p; const float o = a * en, tr = suave(Nt.troca[i]); Nt.troca[i] = lim(Nt.troca[i] + P.dt / .3f);
