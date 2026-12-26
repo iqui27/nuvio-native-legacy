@@ -8924,6 +8924,8 @@ static int nHist, histLido, histPerfil = -999;
 typedef struct { char chave[LTV_CHAVE]; char id[80]; } GVisto;
 static GVisto gVisto[2];
 static int vistoPerfil = -999;
+static GVisto vistoAntes[2];  // como estava antes de anotar o canal no ar
+static int vistoCru = -1;     // nCanais quando ele nao estava na lista; -1 = estava
 static char vistoNoAr[80];   // o ultimo id anotado, para nao repetir a cada quadro
 
 void guia_rec_sessao_zerar_interno_(void) {
@@ -9013,14 +9015,20 @@ static void vistoLer(void) {
 void guia_notar_no_ar(const char *id) {
   if (!id || !id[0]) return;
   vistoLer();
-  if (!strcmp(vistoNoAr, id)) return;
+  // Sem a lista carregada so ha o id cru, que pode ser o de uma variante: quando
+  // ela chega, o canal no ar e anotado de novo, pela raiz.
+  int mesmo = !strcmp(vistoNoAr, id);
+  if (mesmo && (vistoCru < 0 || vistoCru == nCanais)) return;
   snprintf(vistoNoAr, sizeof vistoNoAr, "%s", id);
+  if (mesmo) memcpy(gVisto, vistoAntes, sizeof gVisto);
+  else memcpy(vistoAntes, gVisto, sizeof vistoAntes);
   GCanal *c = canalPorId(id);
+  vistoCru = c ? -1 : nCanais;
   GVisto v = {0};
   snprintf(v.chave, sizeof v.chave, "%s", c ? chaveDo(c) : "");
   snprintf(v.id, sizeof v.id, "%s", c ? canais[varianteRaiz((int)(c - canais))].id : id);
-  if (!strcmp(gVisto[0].id, v.id)) return;
-  gVisto[1] = gVisto[0]; gVisto[0] = v;
+  if (strcmp(gVisto[0].id, v.id)) { gVisto[1] = gVisto[0]; gVisto[0] = v; }
+  else if (!mesmo) return;
   char buf[2 * sizeof(GVisto) + 8], nome[48];
   snprintf(buf, sizeof buf, "%s\t%s\n%s\t%s\n", gVisto[0].chave, gVisto[0].id, gVisto[1].chave, gVisto[1].id);
   arquivoPerfil("visto", nome, sizeof nome);
