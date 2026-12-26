@@ -39,6 +39,8 @@ static void escopos(void) {
   // ...e estes continuam da TV.
   assert(ajustes_escopo(AJ_RESOLUCAO) == 1 && ajustes_escopo(AJ_TEX_MB) == 1 && ajustes_escopo(AJ_IDIOMA) == 1);
   assert(ajustes_escopo(AJ_LIVETV_RES) == 1 && ajustes_escopo(AJ_FONTE_UI) == 1 && ajustes_escopo(AJ_GPU_EFEITOS) == 1);
+  // A calibracao e do painel: trocar de perfil nao a perde.
+  assert(ajustes_escopo(AJ_LUZ_FUNDO) == 1 && ajustes_escopo(AJ_TEXTO_BRILHO) == 1);
   assert(ajustes_escopo(AJ_TEMA) == 2 && ajustes_escopo(AJ_HERO) == 2);
   assert(ajustes_escopo(AJ_AUDIO_OFFSET) == 1 && ajustes_escopo(AJ_DV7) == 1 && ajustes_escopo(AJ_P2P_DESTINO) == 1);
   // 2.1: o alcance saiu da linha (o inspetor diz "Vale para"); so os selos de plataforma ficam.

@@ -753,6 +753,7 @@ static Uint32 heroVizTentaEm;
 // Guardado por fileira/coluna e nao so o alvo, porque mover o foco tem de
 // FECHAR o que estava aberto no mesmo quadro em que abre o relogio do novo.
 static int    expFileira = -1, expColuna = -1;
+static int estColuna = -1;   // a coluna em foco quando o Row style abriu; -1 = fechado
 static Uint32 expDesde = 0;
 static float  expAbre = 0.0f;   // 0 fechado, 1 aberto (o cartao em foco)
 // A abertura e POR CARTAO: o que perde o foco fecha andando, na mesma mola da
@@ -1154,7 +1155,9 @@ static float topoFileiras(void) {
 // a fileira que sai NAO passar por cima dele; a Dinamica nao corta — a fileira
 // some pelo esvanecer e o destaque ja subiu.
 static float m6SobeFim(void);
-static float corteFileiras(void) {
+static float corteFileirasBase(void);
+static float corteFileiras(void) { return corteFileirasBase() * (1.0f - ctx_estilo_t()); }   // o trilho dos estilos solta a fileira
+static float corteFileirasBase(void) {
   if (m6_dinamica()) return 100.0f;
   if (m6_ativo()) return M6_CORTE_Y - m6SubidaAviso;
   if (homeRetratoTelefone() && !ajustes_hero_ligado()) return 132.0f;
@@ -2482,7 +2485,8 @@ static float subidaTrecho(int r);
 // lugar de sempre para caber (o esvanecer do topo a apagava); as de cima saem.
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
   const float fade = alfaFileiraHomeBase(r, y, topo, corte), t = ctx_estilo_t();
-  return t <= 0.0f ? fade : r >= foco.fileira ? fmaxf(fade, t) : fade * (1.0f - t);
+  // So a fileira que muda fica: a de baixo apareceria cortada pela faixa dos estilos.
+  return t <= 0.0f ? fade : r == foco.fileira ? fmaxf(fade, t) : fade * (1.0f - t);
 }
 static float alfaFileiraHomeBase(int r, float y, float topo, float corte) {
   // M6: a pilha subiu para o aviso de fim caber; a referencia do
@@ -2529,12 +2533,14 @@ static float subidaTrecho(int r) {
 static float subidaFileira(int r, float y, float topo) {
   float trecho = subidaTrecho(r), off = topo - y;
   if (trecho <= 0.0f || off <= 0.0f) return y;
-  return off < trecho ? topo - off * HOME_SUBIDA / trecho : y + trecho - HOME_SUBIDA;
+  const float lenta = off < trecho ? topo - off * HOME_SUBIDA / trecho : y + trecho - HOME_SUBIDA;
+  // Com o trilho dos estilos aberto a fileira vai ate onde a rolagem pede.
+  return r == foco.fileira ? anim_mistura(lenta, y, ctx_estilo_t()) : lenta;
 }
 // Quanto a fileira anda na tela por px de rolagem.
 static float subidaFator(int r) {
   float trecho = subidaTrecho(r);
-  return trecho > 0.0f && subidaAtiva[r] ? HOME_SUBIDA / trecho : 1.0f;
+  return trecho > 0.0f && subidaAtiva[r] && !(r == foco.fileira && ctx_estilo_t() > 0.5f) ? HOME_SUBIDA / trecho : 1.0f;
 }
 static float passoFil(int r) {
   if (m6FileiraAtiva(r)) return m6MedFil(r).passo;
@@ -4947,6 +4953,10 @@ static void sincronizarFileiras(void) {
       int cMin = fileiraColMin(&fileiras[foco.fileira]);
       if (foco.coluna < cMin) foco.coluna = cMin;
     }
+    // Prova de estilos: Heroi tem UM cartao, e passar por ele fazia a fileira esquecer o
+    // titulo em que a pessoa estava.
+    if (estColuna >= 0 && foco.fileira >= 0 && foco.fileira < nFileiras && cols[foco.fileira] > 0)
+      foco.coluna = foco.colunaLembrada[foco.fileira] = estColuna < cols[foco.fileira] ? estColuna : cols[foco.fileira] - 1;
     // A ROLAGEM LATERAL FICA (dono, 25/12/2026): zerada aqui, cada estilo provado no Row
     // style puxava a fileira do comeco ate o cartao em foco. Forma nova: ja nasce no lugar.
     for (k = 0; k < nFileiras; k++)
@@ -5608,17 +5618,16 @@ static void home_atualizar_(float dt, Uint32 agora) {
     if (r == 0 && retomadaInicialTV()) alvoY -= recuoRetomadaTV();
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
       alvoY = dinRolagemTopo(r, alvoY);
-    // ROW STYLE ABERTO (prancha mHmxn; dono, 14/12/2026): o painel fica no
-    // alto e a fileira em foco desce para logo abaixo dele, onde a previa do
-    // estilo e vista inteira. A mola de sempre faz a ida e a volta.
+    // ROW STYLE ABERTO (Fluxo01, "Row style novo"; dono, 25/12/2026): a faixa dos estilos
+    // fica embaixo e a fileira em foco sobe para caber INTEIRA acima dela. A mola de
+    // sempre faz a ida e a volta. O seletor dos amigos segue ao lado da fileira.
     { GfxRect er;
-      if (ctx_estilo_rect(&er)) {
-        // A FILEIRA INTEIRA SEMPRE A VISTA (dono, 14/12/2026): abaixo do
-        // painel quando cabe; senao sobe ate a base da tela segurar a fileira
-        // toda (o painel e que cede por cima).
-        float titulo = er.y + er.h + 20.0f;
-        float teto = NV_TELA_H - 32.0f - (HOME_CAB_H + alturaTotalFil(r));
-        if (titulo > teto) titulo = teto;
+      if (!ctx_estilo_rect(&er)) estColuna = -1;
+      else if (er.w > 1000.0f) {
+        if (estColuna < 0) estColuna = foco.coluna;
+        const float alt = HOME_CAB_H + alturaTotalFil(r);
+        float titulo = fminf(150.0f, er.y - 24.0f - alt);
+        if (titulo < 24.0f) titulo = 24.0f;
         alvoY = topoFileiras() + soma - titulo;
       } }
   }
@@ -5886,7 +5895,7 @@ static void m6LuzDin(Uint32 agora) {
                                     ay = (itemFoco.rect.y + itemFoco.rect.h * 0.5f) / NV_TELA_H; }
     ax = anim_clamp(ax, 0.0f, 1.0f); ay = anim_clamp(ay, 0.1f, 1.0f);
     sx = anim_mola(sx, ax, dt, 2.4f); sy = anim_mola(sy, ay, dt, 2.4f);
-    const float A = 0.86f * luz;
+    const float A = ajustes_luz_fundo_k(ajustes_luz_fundo()) * luz;
     const char *cs[] = { anterior, atual };
     const float as[] = { A * (1.0f - t) / (1.0f - A * t), A * t };
     GLuint ts[2] = { 0, 0 }; float aspS[2] = { 0, 0 };
