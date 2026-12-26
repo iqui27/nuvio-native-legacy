@@ -47,6 +47,43 @@ TR = {
 def chave(l):
     m = re.match(r'^  (?:\{ |T\()"((?:[^"\\]|\\.)*)", ', l)
     return m and m.group(1).replace('\\"', '"').replace('\\n', '\n').replace('\\\\', '\\').encode()
+# O fio do "Por que este?" (D8-16).
+CH2 = ["%s está nos dois.", "%s está nos três.", "Em comum: %s.", "Por que %s?", "Porque você gostou de %s e %s.", "Porque você gostou de %s.", "Termina às %s se começar agora"]
+TR2 = {
+"tab": ["%s is in both.", "%s is in all three.", "In common: %s.", "Why %s?", "Because you liked %s and %s.", "Because you liked %s.", "Ends at %s if you start now"],
+"ro": ["%s apare în ambele.", "%s apare în toate trei.", "În comun: %s.", "De ce %s?", "Pentru că ți-au plăcut %s și %s.", "Pentru că ți-a plăcut %s.", "Se termină la %s dacă începi acum"],
+"uk": ["%s є в обох.", "%s є в усіх трьох.", "Спільне: %s.", "Чому %s?", "Бо вам сподобалися %s і %s.", "Бо вам сподобалося %s.", "Закінчиться о %s, якщо почати зараз"],
+"ru": ["%s есть в обоих.", "%s есть во всех трёх.", "Общее: %s.", "Почему %s?", "Потому что вам понравились %s и %s.", "Потому что вам понравилось %s.", "Закончится в %s, если начать сейчас"],
+"fr": ["%s est dans les deux.", "%s est dans les trois.", "En commun : %s.", "Pourquoi %s ?", "Parce que vous avez aimé %s et %s.", "Parce que vous avez aimé %s.", "Se termine à %s si vous commencez maintenant"],
+"de": ["%s ist in beiden dabei.", "%s ist in allen drei dabei.", "Gemeinsam: %s.", "Warum %s?", "Weil dir %s und %s gefallen haben.", "Weil dir %s gefallen hat.", "Endet um %s, wenn du jetzt startest"],
+"es": ["%s está en las dos.", "%s está en las tres.", "En común: %s.", "¿Por qué %s?", "Porque te gustaron %s y %s.", "Porque te gustó %s.", "Termina a las %s si empiezas ahora"],
+"it": ["%s è in entrambi.", "%s è in tutti e tre.", "In comune: %s.", "Perché %s?", "Perché ti sono piaciuti %s e %s.", "Perché ti è piaciuto %s.", "Finisce alle %s se inizi ora"],
+"nl": ["%s zit in beide.", "%s zit in alle drie.", "Gemeen: %s.", "Waarom %s?", "Omdat je %s en %s goed vond.", "Omdat je %s goed vond.", "Eindigt om %s als je nu begint"],
+"pl": ["%s jest w obu.", "%s jest we wszystkich trzech.", "Wspólne: %s.", "Dlaczego %s?", "Bo podobały ci się %s i %s.", "Bo podobało ci się %s.", "Skończy się o %s, jeśli zaczniesz teraz"],
+"tr": ["%s ikisinde de var.", "%s üçünde de var.", "Ortak: %s.", "Neden %s?", "Çünkü %s ve %s hoşuna gitti.", "Çünkü %s hoşuna gitti.", "Şimdi başlarsan bitiş: %s"],
+"ptpt": ["%s está nos dois.", "%s está nos três.", "Em comum: %s.", "Porquê %s?", "Porque gostou de %s e %s.", "Porque gostou de %s.", "Termina às %s se começar agora"],
+"sv": ["%s är med i båda.", "%s är med i alla tre.", "Gemensamt: %s.", "Varför %s?", "För att du gillade %s och %s.", "För att du gillade %s.", "Slutar %s om du börjar nu"],
+"da": ["%s er med i begge.", "%s er med i alle tre.", "Fælles: %s.", "Hvorfor %s?", "Fordi du kunne lide %s og %s.", "Fordi du kunne lide %s.", "Slutter kl. %s, hvis du starter nu"],
+"no": ["%s er med i begge.", "%s er med i alle tre.", "Felles: %s.", "Hvorfor %s?", "Fordi du likte %s og %s.", "Fordi du likte %s.", "Slutter kl. %s hvis du starter nå"],
+"cs": ["%s je v obou.", "%s je ve všech třech.", "Společné: %s.", "Proč %s?", "Protože se vám líbily %s a %s.", "Protože se vám líbilo %s.", "Skončí v %s, pokud začnete teď"],
+"sk": ["%s je v oboch.", "%s je vo všetkých troch.", "Spoločné: %s.", "Prečo %s?", "Pretože sa vám páčili %s a %s.", "Pretože sa vám páčilo %s.", "Skončí o %s, ak začnete teraz"],
+"sl": ["%s je v obeh.", "%s je v vseh treh.", "Skupno: %s.", "Zakaj %s?", "Ker sta ti bila všeč %s in %s.", "Ker ti je bilo všeč %s.", "Konča se ob %s, če začneš zdaj"],
+"hu": ["%s mindkettőben benne van.", "%s mindháromban benne van.", "Közös: %s.", "Miért %s?", "Mert tetszett: %s és %s.", "Mert tetszett: %s.", "Vége: %s, ha most kezded"],
+"lt": ["%s yra abiejuose.", "%s yra visuose trijuose.", "Bendra: %s.", "Kodėl %s?", "Nes jums patiko %s ir %s.", "Nes jums patiko %s.", "Baigsis %s, jei pradėsite dabar"],
+"bs": ["%s je u oba.", "%s je u sva tri.", "Zajedničko: %s.", "Zašto %s?", "Zato što su ti se svidjeli %s i %s.", "Zato što ti se svidjelo %s.", "Završava u %s ako počneš sada"],
+"sr": ["%s je u oba.", "%s je u sva tri.", "Zajedničko: %s.", "Zašto %s?", "Zato što su ti se svideli %s i %s.", "Zato što ti se svidelo %s.", "Završava se u %s ako počneš sada"],
+"bg": ["%s е и в двата.", "%s е и в трите.", "Общо: %s.", "Защо %s?", "Защото харесахте %s и %s.", "Защото харесахте %s.", "Свършва в %s, ако започнете сега"],
+"el": ["%s: και στα δύο.", "%s: και στα τρία.", "Κοινό: %s.", "Γιατί %s;", "Επειδή σας άρεσαν: %s και %s.", "Επειδή σας άρεσε: %s.", "Τελειώνει στις %s αν ξεκινήσετε τώρα"],
+"id": ["%s ada di keduanya.", "%s ada di ketiganya.", "Kesamaan: %s.", "Kenapa %s?", "Karena kamu suka %s dan %s.", "Karena kamu suka %s.", "Selesai pukul %s jika mulai sekarang"],
+"vi": ["%s có trong cả hai.", "%s có trong cả ba.", "Điểm chung: %s.", "Vì sao là %s?", "Vì bạn thích %s và %s.", "Vì bạn thích %s.", "Kết thúc lúc %s nếu bắt đầu ngay"],
+"ja": ["%sは2作品に共通。", "%sは3作品すべてに共通。", "共通点：%s。", "なぜ%s？", "%sと%sが気に入ったから。", "%sが気に入ったから。", "今始めると%sに終わります"],
+"zhcn": ["%s 同时出现在两部中。", "%s 同时出现在三部中。", "共同点：%s。", "为什么是%s？", "因为你喜欢%s和%s。", "因为你喜欢%s。", "现在开始，%s 结束"],
+"zhtw": ["%s 同時出現在兩部中。", "%s 同時出現在三部中。", "共同點：%s。", "為什麼是%s？", "因為你喜歡%s和%s。", "因為你喜歡%s。", "現在開始，%s 結束"],
+"ar": ["%s في كليهما.", "%s في الثلاثة.", "القاسم المشترك: %s.", "لماذا %s؟", "لأنك أحببت %s و%s.", "لأنك أحببت %s.", "ينتهي في %s إذا بدأت الآن"],
+"ca": ["%s és a totes dues.", "%s és a totes tres.", "En comú: %s.", "Per què %s?", "Perquè t’han agradat %s i %s.", "Perquè t’ha agradat %s.", "Acaba a les %s si comences ara"],
+}
+CH += CH2
+for k in TR: TR[k] += TR2[k]
 for cod, vals in TR.items():
     assert len(vals) == len(CH), cod
     p = SRC / f"idioma_{cod}.h"

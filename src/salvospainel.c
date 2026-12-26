@@ -1,5 +1,6 @@
 #include "sense_movimento.h"
 #include "sensememo.h"
+#include "farolfio.h"
 #include "senseluz.h"
 #include "relogiocap.h"
 #include "amigoslista.h"
@@ -342,6 +343,8 @@ static int senseChipAndar(int c, int d);
 static float senseBotao[ACOES_N], senseBotaoV[ACOES_N], senseAbre[ACOES_N], senseAbreV[ACOES_N];   // foco e nome aberto das acoes da sugestao
 static int   respSalvosN;         // O1-09: quantos Salvos respondem no lugar do servidor
 static SenseLuz campoLuz;         // o fio de luz do campo enquanto o Sense pensa
+static FarolFio senseFio;          // D8-16: o que a pessoa ja viu e quem liga ao titulo da sugestao
+static int   senseFioModo(void);
 static int   senseRecusa;         // D8-21: o cartao pergunta o que nao combinou
 static int   senseRec, senseRecN, senseCampoCol;   // D8-20: os pedidos recentes no lugar do conteudo; 1 = foco no botao do campo
 static SenseMemoPedido senseRecP[SENSEMEMO_PEDIDOS];
@@ -352,6 +355,7 @@ static int   senseNotaVale(void);
 static void  senseNotaFim(void);
 static float limX, limXV;        // o mesmo limite, na horizontal (filtros e acoes)
 static int linhaAcao(void);
+static void senseMotivos(int abre);
 static int  senseTemRecentes(void);
 static void senseDesfazerRecusa(void), senseRecusar(int motivo);
 static int  senseRecModo(void), senseRowNota(void);
@@ -1039,6 +1043,7 @@ void spainel_shot_aviso_saude(int v) { shotAviso = v; }
 static int senseNAv(void) { return SENSE_AVISO() + sensePrecisaCalibrar(); }
 /* SENSE.md 5: campo, avisos aplicaveis, filtros, conteudo — nos dois formatos. A nota de
  * recusa (D8-22) entra entre os filtros e o conteudo. */
+static int senseFioModo(void) { return senseWhy && !respEst && senseFmt == SFMT_DESTAQUE && senseCartasN > 0 && senseFio.nEv > 0; }
 static int senseRecModo(void) { return senseRec && !respEst && senseRecN > 0; }
 static int senseNotaVale(void) { return senseNotaMs > 0.0f && !respEst && !senseRecModo() && senseChip != SPSENSE_CH_SAUDE && senseCartasN > 0; }
 static int senseIniCont(void) { return 2 + senseNAv() + senseNotaVale(); }
@@ -1776,6 +1781,16 @@ static void senseNotaFim(void) {
   senseNotaMs = 0.0f;
   if (aba == SP_ABA_SENSE && linha >= 0 && foco >= linha) { if (foco > linha) foco--; else { foco = senseRowCont(); senseContCol = 0; } }
 }
+// Abre e fecha o "Por que este?". Com prova (farolfio.h) ele vira a pagina do fio, no corpo
+// inteiro da Dock; sem ela, a explicacao curta dentro do proprio cartao.
+static void senseMotivos(int abre) {
+  const CatItem *ci = abre && senseCartas[0].catIdx >= 0 ? cat_item(senseCartas[0].catIdx) : NULL;
+  int era = senseFioModo();
+  if (abre) { memset(&senseFio, 0, sizeof senseFio); if (!ci || strcmp(ci->imdb, senseCartas[0].imdb) || !farolfio_de(perfis_ativo() > 0 ? perfis_ativo() : 1, ci, &senseFio)) senseFio.nEv = 0; }
+  if (abre ? senseFio.nEv > 0 : era) { trocaCorpo(); sedaVel += 1.2f; }
+  senseWhy = abre; senseWhyT = SDL_GetTicks();
+  if (senseFioModo()) { senseContCol = 0; scrollY = velY = 0.0f; }
+}
 static void okSense(void) {
   int nl = senseNLinhas();
   if (foco < 0 || foco >= nl) return;
@@ -1862,7 +1877,7 @@ static void okSense(void) {
       // abre a ficha do cartao.
       int k = senseFmt == SFMT_DESTAQUE ? 0 : senseContCol;
       if (senseRecusa) { senseRecusar(senseContCol); return; }
-      if (senseFmt == SFMT_DESTAQUE && senseContCol == 1) { senseWhy = !senseWhy; senseWhyT = SDL_GetTicks(); return; }
+      if (senseFmt == SFMT_DESTAQUE && senseContCol == 1) { senseMotivos(!senseWhy); return; }
       if (senseFmt == SFMT_DESTAQUE && senseContCol == 2) {   /* Salvar, sem sair da Dock */
         if (senseCartas[0].catIdx >= 0) { pedidoSalvar = senseCartas[0].catIdx; temPedidoSalvar = 1; }
         return;
@@ -4817,7 +4832,7 @@ void spainel_evento(const SDL_Event *e) {
   if (aba == SP_ABA_SENSE && senseRecusa && ehBack) { senseRecusa = 0; senseWhyT = SDL_GetTicks(); senseContCol = 3; return; }   /* D8-21 */
   if (senseWhy && ehBack) {
     /* D8-16: Voltar recolhe os motivos antes de fechar a Dock; foco em Por que este? */
-    senseWhy = 0; senseWhyT = SDL_GetTicks(); senseContCol = 1; return;
+    senseMotivos(0); senseContCol = 1; return;
   }
   if (ehBack && acharModo() && foco != SP_FOCO_ABAS) { acharLigar(0); return; }   /* D2-07 */
   if (ehBack) {
@@ -4971,6 +4986,7 @@ void spainel_evento(const SDL_Event *e) {
     else if (foco >= 0 && temAbas() && !ctx_aberto() && proximaAba(aba, 1) != aba) trocarAbaDaLista(1);
     return;
   }
+  if ((k == SDLK_DOWN || k == SDLK_UP) && aba == SP_ABA_SENSE && foco >= 0 && senseFioModo()) { focoPonta(k == SDLK_DOWN ? 1 : -1); return; }   /* D8-16: so ha as duas acoes; Voltar sai */
   if (k == SDLK_DOWN || k == SDLK_UP) {
     pedCol = 0; alcCol = -1; avisosCol = 0; senseCampoCol = 0;
     if (senseRecusa && aba == SP_ABA_SENSE) { senseRecusa = 0; senseWhyT = SDL_GetTicks(); senseContCol = 3; }   /* sair da pergunta sem responder */
@@ -9030,12 +9046,106 @@ static void senseQuando(char *d, size_t tam, long long quando) {
   else if (dias < 7) snprintf(d, tam, "%s", i18n(DIA[a.tm_wday]));
   else snprintf(d, tam, i18n("há %d dias"), dias);
 }
+// "POR QUE ESTE?" COM O FIO (D8-16): o que a pessoa ja viu, quem liga, e o titulo. O fio se
+// acende em 1,15 s e cada peca chega quando ele passa por ela. A fita e a da Home
+// (gfx_sense_fio); o caminho e o da prancha, em pixels do bloco de 696 x 300.
+static void fioCub(float *o, int *n, const float *c, float ox, float oy, int q) {
+  float x0 = o[(*n - 1) * 2], y0 = o[(*n - 1) * 2 + 1];
+  for (int i = 1; i <= q && *n < GFX_FIO_MAX; i++) {
+    float t = (float)i / (float)q, u = 1.0f - t, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t, z = u * u * u;
+    o[*n * 2] = z * x0 + b * (ox + c[0]) + d * (ox + c[2]) + e * (ox + c[4]);
+    o[*n * 2 + 1] = z * y0 + b * (oy + c[1]) + d * (oy + c[3]) + e * (oy + c[5]);
+    ++*n;
+  }
+}
+static void fioCartaz(GfxRect r, const char *url, float raio, float k, float a) {
+  float e = 0.86f + 0.14f * k;
+  GfxRect g = { r.x + r.w * (1.0f - e) * 0.5f, r.y + r.h * (1.0f - e) * 0.5f, r.w * e, r.h * e };
+  if (k <= 0.004f) return;
+  gfx_sombra_caixa(g, raio, 0.0f, 10.0f, 26.0f, (unsigned)(80.0f * a * k));
+  capaArteLarg(g, url, raio, r.w, a * k);
+}
+static void desenhaSenseFio(float dx, float a) {
+  static const float C1[6] = { 140, 156, 150, 96, 176, 104 };
+  static const float C2[5][6] = { { 318, 150, 326, 168, 340, 150 }, { 356, 128, 340, 88, 356, 60 }, { 372, 28, 424, 26, 440, 60 },
+                                  { 456, 96, 420, 150, 452, 168 }, { 468, 176, 478, 172, 490, 172 } };
+  static const float EM[4] = { 0.0f, 0.20f, 0.50f, 0.88f };
+  static float o[GFX_FIO_MAX * 2];
+  const SenseCarta *c = &senseCartas[0];
+  float lx = SP_X + dx + 32.0f, y0 = SP_Y - scrollY, fy = y0 + 180.0f, w = SP_W - 64.0f, y;
+  float t = (float)(SDL_GetTicks() - senseWhyT) / 1000.0f, p, q, ent[4];
+  int red = ajustes_animacoes_reduzidas(), dois = senseFio.nEv > 1, n = 1, i, row = senseRowCont();
+  char h[200], sub[160], fr[420];
+  if (red) t = 9.0f;
+  p = suave(t / 1.15f); q = suave((t - 1.15f) / 0.80f);
+  for (i = 0; i < 4; i++) ent[i] = red ? 1.0f : suave((p - EM[i]) / 0.16f);
+  gfx_recorte(SP_X + dx, senseClipTopo, SP_W, SP_LISTA_BASE - senseClipTopo);
+  snprintf(h, sizeof h, i18n("Por que %s?"), c->titulo);
+  if (senseFio.liga == FFIO_PESSOA) snprintf(sub, sizeof sub, i18n(dois ? "%s está nos três." : "%s está nos dois."), senseFio.quem);
+  else snprintf(sub, sizeof sub, i18n("Em comum: %s."), senseFio.quem);
+  senseCabecalho(lx, y0, w, h, sub, a);
+
+  if (dois) { o[0] = lx + 100.0f; o[1] = fy + 126.0f; fioCub(o, &n, C1, lx, fy, 24); o[n * 2] = lx + 288.0f; o[n * 2 + 1] = fy + 116.0f; n++; }
+  else { o[0] = lx + 280.0f; o[1] = fy + 114.0f; }
+  for (i = 0; i < 5; i++) fioCub(o, &n, C2[i], lx, fy, 22);
+  gfx_sense_fio(o, n, 1.6f, 4.0f, p, p < 1.0f ? p : q, p < 1.0f ? 0.95f : q < 1.0f ? 0.95f * sinf(3.14159f * q) : 0.0f, a);
+
+  for (i = 0; i < 2; i++) {
+    const FarolFioProva *e = &senseFio.ev[dois ? i : 0];
+    GfxRect cr = { lx + (i ? 176.0f : 0.0f), fy + (i ? 20.0f : 46.0f), 112.0f, 168.0f };
+    char nt[80];
+    if (!i && !dois) continue;
+    fioCartaz(cr, e->poster, 12.0f, ent[i], a);
+    if (e->nota10 > 0) snprintf(nt, sizeof nt, i18n("Você deu nota %d"), e->nota10); else snprintf(nt, sizeof nt, "%s", i18n("Você assistiu"));
+    dkTexto(18, 600, e->titulo, NV_C_GLASS_FG, cr.x, cr.y + 178.0f, 164.0f, a * ent[i]);
+    dkTexto(17, 500, nt, NV_C_GLASS_FG_66, cr.x, cr.y + 202.0f, 164.0f, a * ent[i]);
+  }
+  { GfxRect d = { lx + 352.0f, fy + 44.0f, 92.0f, 92.0f };   /* quem liga: a foto, ou o simbolo do elo */
+    GLuint tx = senseFio.foto[0] ? tex_obter_larg(senseFio.foto, 92) : 0;
+    float k = ent[2], al = a * k;
+    d = (GfxRect){ d.x + 46.0f * (1.0f - k) * 0.2f, d.y + 46.0f * (1.0f - k) * 0.2f, 92.0f * (0.8f + 0.2f * k), 92.0f * (0.8f + 0.2f * k) };
+    if (tx) gfx_arte_cover(d, tx, tex_aspecto(senseFio.foto), d.h * 0.5f, 0, al);
+    else {
+      gfx_cor(d, 0.5f, GFX_TOK_RGB(NV_C_SENSE_SEM_FOTO), al);
+      dkIcone(senseFio.liga == FFIO_PESSOA ? "aj_user-round" : senseFio.liga == FFIO_TEMA ? "aj_tag" : "aj_heart", d.x + d.w * 0.5f - 20.0f, d.y + d.h * 0.5f - 20.0f, 40.0f, NV_C_SENSE_ANOTADO, al);
+    } }
+  { GfxRect alvo = { lx + 486.0f, fy, 196.0f, 294.0f };      /* o titulo se acende quando o fio chega */
+    fioCartaz(alvo, c->poster[0] ? c->poster : c->arte, 16.0f, 0.55f + 0.45f * ent[3], a);
+    if (ent[3] < 0.999f) dkFundo(alvo, 16.0f, NV_C_DOCK_VEU, 0.45f * (1.0f - ent[3]) * a); }
+
+  { const FarolFioProva *u = &senseFio.ev[senseFio.nEv - 1];
+    if (dois && !senseFio.ev[0].terminou && !u->terminou) snprintf(fr, sizeof fr, i18n("Porque você gostou de %s e %s."), senseFio.ev[0].titulo, u->titulo);
+    else snprintf(fr, sizeof fr, i18n(u->terminou ? "Porque você terminou %s." : "Porque você gostou de %s."), u->titulo); }
+  y = fy + 324.0f;
+  { float al = a * (red ? 1.0f : suave((t - 0.6f) / 0.26f)), alt = txt_bloco_corta_bruto(TXT_VOD_30B, fr, GFX_TOK_BYTES(NV_C_GLASS_FG), lx, y - DK_SOBE, w, 37.0f, GFX_TOK_A(NV_C_GLASS_FG) * al, 2);
+    y += fmaxf(alt, 37.0f) + 12.0f;
+    if (c->min > 0) {
+      char hf[16], f[96];
+      time_t t1 = time(NULL) + (time_t)c->min * 60; struct tm tm1;
+      localtime_r(&t1, &tm1); strftime(hf, sizeof hf, "%H:%M", &tm1);
+      snprintf(f, sizeof f, i18n("Termina às %s se começar agora"), hf);
+      dkIcone("aj_clock-3", lx, y + 2.0f, 22.0f, NV_C_SENSE_ANOTADO, al);
+      dkTexto(21, 500, f, NV_C_GLASS_FG_88, lx + 35.0f, y, w - 35.0f, al); y += 37.0f;
+    }
+    if (senseSalva(c)) {
+      dkIcone("aj_bookmark", lx, y + 2.0f, 22.0f, NV_C_SENSE_ANOTADO, al);
+      dkTexto(21, 500, i18n("Na sua lista"), NV_C_GLASS_FG_88, lx + 35.0f, y, w - 35.0f, al); y += 37.0f;
+    } }
+  { const char *rot[2] = { i18n("Assistir"), i18n("Voltar") };
+    static const char *const ic[2] = { "aj_play", "aj_chevron-left" };
+    y += 10.0f;
+    acoesFaixa((GfxRect){ lx, y, w, 56.0f }, rot, ic, 2, 2, 0, foco == row, senseContCol, row, a);
+    y += 56.0f; }
+  senseFim = y + 6.0f + scrollY;   /* o botao em foco passa 2 px do proprio lugar */
+  gfx_sem_recorte();
+}
 static void desenhaSense(float dx, float a, Uint32 agora) {
   float y = listaTopo() + SP_FOCO_AR - scrollY, base = listaBase();
   // Coluna da prancha: 32 das bordas, 696 de largura (MCmkG).
   float lx = SP_X + dx + 32.0f, wFull = SP_W - 64.0f;
   int row = 0, saude = senseChip == SPSENSE_CH_SAUDE, simples = senseSimples();
   if (respEst) { desenhaSenseResp(dx, a); return; }
+  if (senseFioModo()) { desenhaSenseFio(dx, a); return; }
 
   // A aba Sense recorta mais alto: a saudacao mora acima do topo da lista.
   gfx_recorte(SP_X + dx, senseClipTopo, SP_W, base - senseClipTopo);
@@ -9288,6 +9398,7 @@ static void spDesenhaFadeInferior(float xp, float base, float ph, float a, int v
   float maxAlt = base - topo;
   float sobra = topo + SP_FOCO_AR - scrollY + conteudoAltura() - base;
   if (aba == SP_ABA_AGENDA && !editando) sobra = spFim - (agMes ? agMesRol : scrollY) - base;
+  if (aba == SP_ABA_SENSE && !editando && senseFioModo()) return;   /* a pagina do fio cabe inteira */
   if (morfOn || sobra <= 1.0f || a <= 0.002f || maxAlt <= 1.0f) return;
   float alt = 44.0f;
   if (alt > maxAlt) alt = maxAlt;

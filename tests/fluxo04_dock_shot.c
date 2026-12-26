@@ -748,6 +748,16 @@ static void cenas(int argc, char **argv) {
     teclas(SDLK_RIGHT, 3); assert(senseContCol == 3); foto("x-outra"); tecla(SDLK_RETURN); assert(senseRecusa && senseContCol == 1); foto("gyecf"); tecla(SDLK_ESCAPE); assert(!senseRecusa && senseContCol == 3 && spainel_aberto()); tecla(SDLK_RETURN);
     { SenseCarta era = senseCartas[0]; tecla(SDLK_RETURN); assert(sensememo_recusado(perfis_ativo(), era.imdb, "", (long long)HORA) && !senseRecusa); if (senseCartasN < 1) { senseNotaMs = 9000; senseFmt = SFMT_DESTAQUE; senseCartasN = 1; senseCartas[0] = carta("Vidas Passadas", "2023 \xc2\xb7 1 h 46 min \xc2\xb7 Romance", "Dois amigos de infância se reencontram.", "past-lives-hero.jpg", NULL, "", 106, 0, 0); foco = senseRowCont(); }
       assert(senseNotaVale()); foto("rAEyB"); tecla(SDLK_UP); assert(foco == senseRowNota()); foto("x-nota-foco"); tecla(SDLK_RETURN); assert(!senseNotaVale() && !strcmp(senseCartas[0].imdb, era.imdb) && !sensememo_recusado(perfis_ativo(), era.imdb, "Terror", (long long)HORA)); } }
+  // O fio do "Por que este?": dois titulos vistos e quem liga; um so; e sem prova nenhuma.
+  CENA("LiwgR") { padrao(); c11(); snprintf(senseCartas[0].poster, sizeof senseCartas[0].poster, "%s", arte("arrival-poster.jpg")); foco = senseRowCont(); senseContCol = 1; assentar(20);
+    tecla(SDLK_RETURN); assert(senseWhy && !senseFioModo()); foto("x-porque-simples"); tecla(SDLK_ESCAPE); assert(!senseWhy && senseContCol == 1);
+    memset(&senseFio, 0, sizeof senseFio); senseFio.nEv = 2; senseFio.liga = FFIO_PESSOA; snprintf(senseFio.quem, sizeof senseFio.quem, "Denis Villeneuve"); if (getenv("FOTO")) snprintf(senseFio.foto, sizeof senseFio.foto, "%s", getenv("FOTO"));
+    snprintf(senseFio.ev[0].titulo, 160, "Duna: Parte 2"); snprintf(senseFio.ev[0].poster, 512, "%s", arte("dune-part-two-poster.jpg")); senseFio.ev[0].nota10 = 10;
+    snprintf(senseFio.ev[1].titulo, 160, "Blade Runner 2049"); snprintf(senseFio.ev[1].poster, 512, "%s", arte("blade-poster.jpg")); senseFio.ev[1].nota10 = 9;
+    senseWhy = 1; senseContCol = 0; senseWhyT = SDL_GetTicks(); assert(senseFioModo()); umQuadro(); while (SDL_GetTicks() - senseWhyT < 520) umQuadro(); fotoJa("x-fio-meio");
+    while (SDL_GetTicks() - senseWhyT < 2300) umQuadro(); foto("LiwgR"); tecla(SDLK_DOWN); assert(foco == senseRowCont()); tecla(SDLK_RIGHT); assert(senseContCol == 1); foto("x-fio-voltar");
+    senseFio.nEv = 1; senseFio.ev[0] = senseFio.ev[1]; senseFio.ev[0].nota10 = 0; senseFio.ev[0].terminou = 1; senseFio.liga = FFIO_GENERO; senseFio.foto[0] = 0; snprintf(senseFio.quem, sizeof senseFio.quem, "Ficção científica"); foto("x-fio-um");
+    tecla(SDLK_RETURN); assert(!senseWhy && spainel_aberto() && foco == senseRowCont()); foto("x-fio-fechou"); }
   CENA("mov-foco") { padrao(); d9(); abrir(SP_ABA_SALVOS, 0); assentar(40); { SDL_Event e = { .type = SDL_KEYDOWN }; e.key.keysym.sym = SDLK_DOWN; spainel_evento(&e); } tira("mov-foco"); }
   // Movimento: troca de aba, agenda completa, entrada do painel e o reduzido.
   CENA("mov") {
