@@ -486,10 +486,10 @@ static void salvarAgenda(void) {
   for (int i = 0; i < agTotal; i++) {
     const DvrAgendamento *a = &agLista[i];
     if (a->estado == DVR_AG_CANCELADO) continue;
-    int escrito = snprintf(texto + usada, cap - usada, "%s\t%s\t%s\t%lld\t%lld\t%d\t%d\t%s\n",
+    int escrito = snprintf(texto + usada, cap - usada, "%s\t%s\t%s\t%lld\t%lld\t%d\t%d\t%s\t%d\n",
                            a->canalId, a->canalNome, a->titulo,
                            (long long)a->ini, (long long)a->fim,
-                           a->manterN, a->estado, a->arquivo);
+                           a->manterN, a->estado, a->arquivo, a->nPartes);
     if (escrito < 0 || (size_t)escrito >= cap - usada) { usada = cap; break; }
     usada += (size_t)escrito;
   }
@@ -544,8 +544,8 @@ static void carregarDados(void) {
   if (f) {
     while (agTotal < DVR_MAX_AG && fgets(linha, sizeof linha, f)) {
       char *nl = strpbrk(linha, "\r\n"); if (nl) *nl = 0;
-      char *c[8];
-      int campos = dividirCampos(linha, c, 8);
+      char *c[9];
+      int campos = dividirCampos(linha, c, 9);
       if (campos >= 7) {
         DvrAgendamento *a = &agLista[agTotal++];
         memset(a, 0, sizeof *a);
@@ -558,6 +558,8 @@ static void carregarDados(void) {
         a->estado = atoi(c[6]);
         if (a->estado == DVR_AG_GRAVANDO) a->estado = DVR_AG_PENDENTE; // recovered after restart
         if (campos >= 8) snprintf(a->arquivo, sizeof a->arquivo, "%s", c[7]);
+        if (campos >= 9) a->nPartes = atoi(c[8]);
+        if (a->nPartes < 0 || a->nPartes > PROXYTS_DVR_PARTES) a->nPartes = 0;
       }
     }
     fclose(f);
@@ -683,6 +685,7 @@ int dvr_agendar(const char *canalId, const char *canalNome, const char *titulo,
         agLista[i].estado = DVR_AG_PENDENTE;
         agLista[i].slotId = 0;
         agLista[i].arquivo[0] = 0;
+        agLista[i].nPartes = 0;
         agLista[i].erroMsg[0] = 0;
       }
       salvarAgenda();
@@ -1475,6 +1478,20 @@ static int destinoFora(const char *arq) {
 #endif
 }
 
+// Conta na agenda as partes com dados que a vaga ja tem no destino: depois de um
+// reinicio sem o pendrive, so ela sabe quantas ficaram nele. 1 = mudou.
+static int contarPartes(DvrAgendamento *a) {
+  char p[512], q[512];
+  unsigned long long b;
+  int antes = a->nPartes;
+  while (proxyts_dvr_parte(a->slotId, a->nPartes, p, sizeof p, &b) && b) {
+    proxyts_dvr_nome_parte(a->arquivo, a->nPartes + 1, q, sizeof q);
+    if (strcmp(p, q)) break;   // ja e a reserva
+    a->nPartes++;
+  }
+  return a->nPartes != antes;
+}
+
 // Tudo o que a gravacao deixou, na ordem em que foi gravado: o destino, depois
 // a reserva. A vaga so conhece o que ela mesma abriu; o que ficou de antes de
 // um reinicio vem do disco.
@@ -1485,7 +1502,11 @@ static int listarPartesTrava(const DvrAgendamento *a, int slot, DvrParte *v) {
   for (int i = 0; slot > 0 && proxyts_dvr_parte(slot, i, p, sizeof p, NULL); i++)
     if (!strcmp(p, a->arquivo)) naVaga = 1;
   if (a->arquivo[0]) n = juntarDoDisco(v, n, a->arquivo);
-  if (!n && !naVaga && destinoFora(a->arquivo)) n = juntarParte(v, n, a->arquivo, 0, 1);
+  if (!n && !naVaga && destinoFora(a->arquivo))
+    for (int i = 1; i == 1 || i <= a->nPartes; i++) {
+      proxyts_dvr_nome_parte(a->arquivo, i, p, sizeof p);
+      n = juntarParte(v, n, p, 0, 1);
+    }
   for (int i = 0; slot > 0 && proxyts_dvr_parte(slot, i, p, sizeof p, &b); i++) n = juntarParte(v, n, p, b, 0);
   if (a->arquivo[0]) {
     caminhoReserva(a->canalId, a->ini, res, sizeof res);
@@ -1540,6 +1561,7 @@ void dvr_passo(void) {
     if (agLista[i].estado != DVR_AG_GRAVANDO || agLista[i].slotId <= 0) continue;
     int slot = agLista[i].slotId;
     int deveParar = agora >= agLista[i].fim;
+    if (contarPartes(&agLista[i])) salvarAgenda();
     ProxytsDvrEstado st;
     int tem = proxyts_dvr_estado(slot, &st);
     if (!tem || !st.ativo || deveParar) {
@@ -1619,7 +1641,7 @@ void dvr_passo(void) {
       limparNomeArq(canalId, idSafe, sizeof idSafe);
       snprintf(arq, sizeof arq, "%s/%s_%lld.ts", dir, idSafe, (long long)ini);
       char res[512], interna[384];
-      int naReserva = 0;
+      int naReserva = 0, retomou = 0;
       caminhoReserva(canalId, ini, res, sizeof res);
       snprintf(interna, sizeof interna, "%.360s/dvr", baseDados());
 #if !defined(_WIN32)
@@ -1632,6 +1654,7 @@ void dvr_passo(void) {
           // A reserva segue o lugar do arquivo, nao o que se escolheria agora:
           // um pendrive quase cheio ja nao seria escolhido, mas e onde ele esta.
           size_t k = strlen(interna);
+          retomou = 1;
           snprintf(arq, sizeof arq, "%s", antes);
           noUsb = strncmp(arq, interna, k) || arq[k] != '/';
         }
@@ -1650,6 +1673,7 @@ void dvr_passo(void) {
             agLista[j].estado = DVR_AG_GRAVANDO;
             agLista[j].slotId = slot;
             snprintf(agLista[j].arquivo, sizeof agLista[j].arquivo, "%s", naReserva ? antes : arq);
+            if (!naReserva && !retomou) agLista[j].nPartes = 0;
           } else if (!guardarRestoTrava(&agLista[j])) {
             agLista[j].estado = DVR_AG_ERRO;
             snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s",

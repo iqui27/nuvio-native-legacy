@@ -71,7 +71,7 @@ static uint32_t conferir(const char *arq, uint32_t prox) {
   return prox;
 }
 static int vaga(void) {
-  DvrAgendamento v[16]; int n = dvr_listar_agendados(v, 16);
+  DvrAgendamento v[64]; int n = dvr_listar_agendados(v, 64);
   for (int i = 0; i < n; i++) if (v[i].estado == DVR_AG_GRAVANDO) return v[i].slotId;
   return 0;
 }
@@ -116,7 +116,7 @@ static int contar(DvrGravacao *g, const char *interna, int *noUsb, int *naTv) {
   return n;
 }
 static int estado(const char *id) {
-  DvrAgendamento v[32]; int n = dvr_listar_agendados(v, 32);
+  DvrAgendamento v[64]; int n = dvr_listar_agendados(v, 64);
   for (int i = 0; i < n; i++) if (!strcmp(v[i].canalId, id)) return v[i].estado;
   return -1;
 }
@@ -336,6 +336,22 @@ int main(int argc, char **argv) {
   assert(noUsb >= 1 && naTv >= 1);
   for (int i = 0; i < n; i++) assert(dvr_apagar_gravacao(g[i].id));
   puts("ok   pendrive quase cheio depois do reinicio ainda tem reserva");
+  // 16. Varias partes no pendrive, ele sai, o app fecha e o programa acaba:
+  // todas entram na lista, nao so a primeira.
+  rel = 37000; prox = 0;
+  assert(dvr_agendar("c17", "Canal", "Corte", 37000, 38000, 0));
+  dvr_passo();
+  { unsigned long long b = 0;
+    for (int i = 0; i < 1000 && !b; i++) { usleep(10000); proxyts_dvr_parte(vaga(), 2, NULL, 0, &b); }
+    assert(b); }
+  dvr_passo(); pendrive(0); reiniciar(); rel = 38001; dvr_passo(); pendrive(1);
+  n = contar(g, interna, &noUsb, &naTv);
+  assert(noUsb >= 3);
+  for (int i = 0; i < noUsb; i++) prox = conferir(g[i].arquivoLocal, prox);
+  snprintf(p, sizeof p, "%s/Nuvio/Gravacoes/c17_37000.ts", usb);
+  { char q[700]; proxyts_dvr_nome_parte(p, noUsb + 1, q, sizeof q); assert(access(q, F_OK)); }
+  for (int i = 0; i < n; i++) assert(dvr_apagar_gravacao(g[i].id));
+  printf("ok   %d partes no pendrive entram na lista depois do reinicio sem ele\n", noUsb);
   dvr_reiniciar_estado();
   puts("dvr_usb: PASS");
   return 0;
