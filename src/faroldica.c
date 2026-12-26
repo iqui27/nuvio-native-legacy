@@ -9,6 +9,7 @@
 //
 // ZERO LOG DE CONTEUDO: nenhum titulo, nome de perfil ou gosto e impresso.
 #include "faroldica.h"
+#include "sensefatos.h"
 #include "faroltexto.h"
 #include "farolsinal.h"
 #include "farolacha.h"
@@ -49,6 +50,15 @@ extern int sensepolitica_tem_restricao_dura(const SensePolitica *p) __attribute_
 #include <math.h>
 #endif
 
+// So o app tem o fio dos episodios (sensefatos.c); os testes do nucleo seguem sem ele.
+__attribute__((weak)) int sensefatos_pronto(int perfil, int dia) { (void)perfil; (void)dia; return 1; }
+__attribute__((weak)) int sensefatos_ler(int perfil, SenseFato *out, int max) { (void)perfil; (void)out; (void)max; return 0; }
+__attribute__((weak)) int sensefatos_de(int perfil, const char *imdb, SenseFato *out) { (void)perfil; (void)imdb; (void)out; return 0; }
+__attribute__((weak)) void sensefatos_esquecer(void) {}
+__attribute__((weak)) void usofil_esquecer(void) {}
+__attribute__((weak)) void sensepag_esquecer(void) {}
+__attribute__((weak)) int sensepag_proposta(int perfil, int dia, FarolDica *d) { (void)perfil; (void)dia; (void)d; return 0; }
+
 #define FD_DIA_EPOCA    1767225600LL  // 1/1/2026 UTC (mesma epoca de farol.c/farolsinal.c)
 #define FD_PERFIS_MAX   16
 #define FD_FATOS_MAX    12
@@ -61,6 +71,7 @@ typedef struct {
   int  perfil;
   int  dia;
   char id[FAROL_ID_TAM];
+  int  local;            // o dia LOCAL da adocao (a cota vira a meia-noite UTC); 0 = arquivo antigo
 } FdCota;
 
 static pthread_mutex_t travaDica = PTHREAD_MUTEX_INITIALIZER;
@@ -96,6 +107,11 @@ static int diaDe(long long quando) {
   return (int)d;
 }
 
+static int diaLocal(void) {
+  time_t t = (time_t)agoraS(); struct tm tm;
+  localtime_r(&t, &tm);
+  return (tm.tm_year + 1900) * 1000 + tm.tm_yday + 1;
+}
 static int perfilAtivo(void) {
   int p = perfis_ativo();
   return p > 0 ? p : 1;
@@ -159,16 +175,17 @@ static void cotasGarantirLidas(void) {
     char *l = s;
     while (*l && nTmp < FD_PERFIS_MAX) {
       char *fim = strchr(l, '\n');
-      int pf = 0, dia = -1;
+      int pf = 0, dia = -1, loc = 0;
       char id[FAROL_ID_TAM] = "";
       if (fim) *fim = 0;
-      if (sscanf(l, "%d %d %31s", &pf, &dia, id) == 3 && pf > 0 && dia >= 0) {
+      if (sscanf(l, "%d %d %31s %d", &pf, &dia, id, &loc) >= 3 && pf > 0 && dia >= 0) {
         int i, achou = -1;
         for (i = 0; i < nTmp; i++) if (tmp[i].perfil == pf) { achou = i; break; }
         if (achou < 0) achou = nTmp++;
         tmp[achou].usado = 1;
         tmp[achou].perfil = pf;
         tmp[achou].dia = dia;
+        tmp[achou].local = loc;
         snprintf(tmp[achou].id, sizeof tmp[achou].id, "%s", id);
       }
       if (!fim) break;
@@ -185,14 +202,14 @@ static void cotasGarantirLidas(void) {
 }
 
 static void cotasGravarSnapshot(const FdCota snap[FD_PERFIS_MAX]) {
-  char buf[FD_PERFIS_MAX * (FAROL_ID_TAM + 28)];
+  char buf[FD_PERFIS_MAX * (FAROL_ID_TAM + 40)];
   char *w = buf;
   int i;
   buf[0] = 0;
   for (i = 0; i < FD_PERFIS_MAX; i++) {
     if (!snap[i].usado) continue;
-    w += snprintf(w, sizeof buf - (size_t)(w - buf), "%d %d %s\n",
-                  snap[i].perfil, snap[i].dia, snap[i].id);
+    w += snprintf(w, sizeof buf - (size_t)(w - buf), "%d %d %s %d\n",
+                  snap[i].perfil, snap[i].dia, snap[i].id, snap[i].local);
   }
   dados_gravar(FAROLDICA_ARQ, buf);
 }
@@ -216,9 +233,30 @@ static int cotaDoDia(int perfil, int dia, char *idOut, size_t cap) {
   return r;
 }
 
+// 1 = a cota de hoje foi gasta num dia local anterior (a noite de ontem, depois da meia-noite UTC).
+static int cotaDeOntem(int perfil) {
+  int r = 0; const int hoje = diaLocal();
+  pthread_mutex_lock(&travaDica);
+  for (int i = 0; i < FD_PERFIS_MAX; i++) if (cotas[i].usado && cotas[i].perfil == perfil) r = cotas[i].local > 0 && cotas[i].local < hoje;
+  pthread_mutex_unlock(&travaDica);
+  return r;
+}
+
+// A dica de ONTEM (ou da ultima vez) deste perfil: havendo outra, ela nao se repete.
+static int ultimaDica(int perfil, int dia, char *id, size_t cap) {
+  int i, r = 0;
+  cotasGarantirLidas();
+  pthread_mutex_lock(&travaDica);
+  for (i = 0; i < FD_PERFIS_MAX; i++)
+    if (cotas[i].usado && cotas[i].perfil == perfil && cotas[i].dia < dia && cotas[i].id[0]) { snprintf(id, cap, "%s", cotas[i].id); r = 1; }
+  pthread_mutex_unlock(&travaDica);
+  return r;
+}
+
 static void cotaRegistrar(int perfil, int dia, const char *id) {
   FdCota snap[FD_PERFIS_MAX];
   int i, slot = -1;
+  const int loc = diaLocal();
   cotasGarantirLidas();
   pthread_mutex_lock(&travaDica);
   for (i = 0; i < FD_PERFIS_MAX; i++) {
@@ -226,6 +264,9 @@ static void cotaRegistrar(int perfil, int dia, const char *id) {
     if (!cotas[i].usado && slot < 0) slot = i;
   }
   if (slot < 0) slot = FD_PERFIS_MAX - 1;
+  // A mesma dica reposta no mesmo dia da cota guarda a data da primeira vez.
+  if (!(cotas[slot].usado && cotas[slot].perfil == perfil && cotas[slot].dia == dia && cotas[slot].local && id && !strcmp(cotas[slot].id, id)))
+    cotas[slot].local = loc;
   cotas[slot].usado = 1;
   cotas[slot].perfil = perfil;
   cotas[slot].dia = dia;
@@ -504,6 +545,75 @@ static int resolverAlvo(int perfil, const FarolPeca *pc,
   return 1;
 }
 
+// O FATO EM DESTAQUE: a mesma dica, dita com o numero na frente ("T2 E4", "95 min").
+static void semPonto(char *s) { size_t n = strlen(s); if (n && s[n - 1] == '.') s[n - 1] = 0; }
+static void fatoCurto(FarolDica *d, const FarolPeca *pc) {
+  const FarolTexto *a = &pc->u.dica.l1, *b = &pc->u.dica.l2;
+  d->tipo = -1;
+  if (a->usaX) return;
+  if (!strcmp(a->m, "FT_DICA_PAROU_L1") && d->alvoEpisodio > 0) {
+    d->tipo = FC_DICA_PAROU;
+    snprintf(d->fato, sizeof d->fato, i18n("T%d E%d"), d->alvoTemporada, d->alvoEpisodio);
+    snprintf(d->apoio, sizeof d->apoio, "%.*s", (int)sizeof d->apoio - 1, d->l2);
+    semPonto(d->apoio);
+  } else if (!strcmp(a->m, "FT_DICA_SALVO_L1") && a->nArgs) {
+    d->tipo = FC_DICA_SALVO;
+    snprintf(d->fato, sizeof d->fato, "%s", a->a[0]);
+    if (b->nArgs) snprintf(d->apoio, sizeof d->apoio, i18n("na sua lista · %s"), b->a[0]);
+  } else if (!strcmp(a->m, "FT_DICA_CURTO")) {
+    CatItem ci; const int i = cat_indice_por_imdb(d->alvo);
+    const int min = i >= 0 && cat_copiar_item(i, &ci) ? farolacha_minutos_meta(ci.meta) : 0;
+    d->tipo = FC_DICA_CURTO;
+    if (min > 0) { snprintf(d->fato, sizeof d->fato, i18n("%d min"), min); snprintf(d->apoio, sizeof d->apoio, "%s", i18n("Cabe na noite de hoje")); }
+  } else if (!strcmp(a->m, "FT_DICA_PERGUNTAS")) {
+    d->tipo = FC_DICA_PERGUNTAS;
+    snprintf(d->fato, sizeof d->fato, i18n("%d perguntas"), 3);
+    snprintf(d->apoio, sizeof d->apoio, "%s", i18n("e eu acho o que ver"));
+  } else if (!strcmp(a->m, "FT_DICA_FALTA_L1") && a->nArgs >= 2) {
+    const int n = atoi(a->a[0]);
+    d->tipo = FC_DICA_FALTA;
+    snprintf(d->fato, sizeof d->fato, n == 1 ? i18n("Falta %d") : i18n("Faltam %d"), n);
+    snprintf(d->apoio, sizeof d->apoio, i18n("para fechar a temporada %d"), atoi(a->a[1]));
+  } else if (!strcmp(a->m, "FT_DICA_TEMPORADA")) {
+    SenseFato f;
+    d->tipo = FC_DICA_TEMPORADA;
+    if (sensefatos_de(d->perfil, d->alvo, &f) && f.tipo == SF_TEMPORADA) {
+      snprintf(d->fato, sizeof d->fato, i18n("Temporada %d"), f.temporada);
+      snprintf(d->apoio, sizeof d->apoio, "%s", i18n("acabou de chegar"));
+    }
+  }
+}
+// O que o botao do verso faz: tocar o episodio certo, ou o filme. Episodio ja terminado
+// nao toca de novo — ai o botao abre o titulo.
+static void alvoTocavel(FarolDica *d) {
+  SenseFato f;
+  if (!d->alvo[0]) return;
+  if (strcmp(d->alvoTipo, "series")) { d->tocavel = 1; return; }
+  if ((d->tipo == FC_DICA_FALTA || d->tipo == FC_DICA_TEMPORADA) && sensefatos_de(d->perfil, d->alvo, &f)) {
+    d->alvoTemporada = f.temporada; d->alvoEpisodio = f.episodio; d->tocavel = 1;
+    if (f.tipo == SF_FALTA) { d->total = f.total; d->vistos = f.total - f.faltam; }
+    return;
+  }
+  if (d->tipo == FC_DICA_PAROU && d->alvoEpisodio > 0) {
+    char ch[48]; ProgRegistro r;
+    prog_chave(ch, sizeof ch, d->alvo, d->alvoTemporada, d->alvoEpisodio);
+    d->tocavel = prog_por_chave(ch, &r) && r.durSeg > 0 && r.posSeg / r.durSeg < 0.9;
+    if (d->tocavel) { d->posSeg = (int)r.posSeg; d->durSeg = (int)r.durSeg; }
+  }
+}
+static void alvoArte(FarolDica *d) {
+  CatItem ci; const int i = cat_indice_por_imdb(d->alvo);
+  if (i >= 0 && cat_copiar_item(i, &ci) && !strcmp(ci.imdb, d->alvo)) {
+    if (strcmp(d->alvoTipo, "series")) d->minutos = farolacha_minutos_meta(ci.meta);
+    snprintf(d->alvoFundo, sizeof d->alvoFundo, "%s", ci.backdrop);
+    snprintf(d->alvoLogo, sizeof d->alvoLogo, "%s", ci.logo);
+  }
+  if (strncmp(d->alvo, "tt", 2)) return;
+  // Fora do catalogo (serie parada ha semanas): a arte do metahub sai do proprio id.
+  if (!d->alvoFundo[0]) snprintf(d->alvoFundo, sizeof d->alvoFundo, "https://images.metahub.space/background/medium/%s/img", d->alvo);
+  if (!d->alvoLogo[0]) snprintf(d->alvoLogo, sizeof d->alvoLogo, "https://images.metahub.space/logo/medium/%s/img", d->alvo);
+}
+
 static int alvoPermitido(const FarolDica *d) {
   SensePoliticaSnap snap;
   CatItem ci;
@@ -513,6 +623,16 @@ static int alvoPermitido(const FarolDica *d) {
   if (!sensepolitica_tem_restricao_dura(&snap.pol)) return 1;
   return cat_copiar_por_id(d->alvo, d->alvoTipo, &ci) &&
          sensepolitica_permite(&snap.pol, &ci);
+}
+
+void faroldica_teste_pagina(int tipo, const char *fato, const char *apoio) {
+  FarolDica d; memset(&d, 0, sizeof d); d.ativa = d.focavel = 1; d.tipo = tipo; d.perfil = perfilAtivo(); d.dia = diaDe(agoraS()); d.acao = FP_ACAO_ESCOLHA;
+  snprintf(d.id, sizeof d.id, "d_teste_%d", tipo); snprintf(d.fato, sizeof d.fato, "%s", fato); snprintf(d.apoio, sizeof d.apoio, "%s", apoio); snprintf(d.l1, sizeof d.l1, "%s", tipo == FD_TIPO_HOME ? i18n("Sua Home do seu jeito") : fato); if (tipo == FD_TIPO_HOME) snprintf(d.l2, sizeof d.l2, "%s", i18n("Nada é apagado. Dá para desfazer."));
+  pthread_mutex_lock(&travaDica); dicaAtiva = d; prepPerfil = d.perfil; prepDia = d.dia; pthread_mutex_unlock(&travaDica); bumpGeracao();
+}
+int faroldica_permitido(const char *imdb, const char *tipo) {
+  static FarolDica d; memset(&d, 0, sizeof d); snprintf(d.alvo, sizeof d.alvo, "%s", imdb ? imdb : ""); snprintf(d.alvoTipo, sizeof d.alvoTipo, "%s", tipo ? tipo : "");
+  return alvoPermitido(&d);
 }
 
 // ------------------------------------------------ adocao a partir da cena --
@@ -568,6 +688,9 @@ static int adotarPecaDica(const FarolCena *cena, const FarolPeca *pc,
   }
 
   if (!alvoPermitido(&nova)) return 0;
+  fatoCurto(&nova, pc);
+  alvoTocavel(&nova);
+  if (nova.alvo[0]) alvoArte(&nova);
   nova.ativa = 1;
   cotaRegistrar(perfil, dia, nova.id);
 
@@ -642,6 +765,20 @@ int faroldica_adotar_fatos(const FarolDicaFato *fatos, int nFatos,
     elig[nElig++] = fatos[i];
   }
   if (!nElig) return 0;
+  // Uma serie parada valeria todo dia, por semanas: a mesma dica da ultima vez so volta
+  // quando nao ha outra.
+  if (!temCota && nElig > 1 && ultimaDica(perfil, dia, idCota, sizeof idCota))
+    for (i = 0; i < nElig; i++)
+      if (!strcmp(elig[i].id, idCota)) {
+        const FarolDicaFato rep = elig[i];
+        FarolDicaFato so[1];
+        nElig--;
+        memmove(&elig[i], &elig[i + 1], (size_t)(nElig - i) * sizeof elig[0]);
+        // As outras primeiro (a recursao nao encontra mais a repetida); depois ela.
+        if (faroldica_adotar_fatos(elig, nElig, nivelFrio)) return 1;
+        so[0] = rep;
+        return faroldica_adotar_fatos(so, 1, nivelFrio);
+      }
 
   memset(&gFake, 0, sizeof gFake);
   // farolcena_home usa ctx.g apenas para farolrec_nivel (frio 0 vs >= 1):
@@ -778,6 +915,25 @@ int faroldica_preparar(void) {
     if (limpar) bumpGeracao();
   }
 
+  // A grade dos episodios vem da rede, uma vez por dia. Sem ela a dica do dia sairia antes
+  // de saber da temporada nova; a resposta (ou o prazo de 20 s) chama a Home de volta.
+  if (!sensefatos_pronto(perfil, dia)) return 0;
+
+  // 0) Uma pagina do Sense e o assunto do dia? A cota e a mesma: um card por dia.
+  {
+    static FarolDica pg; char idCota[FAROL_ID_TAM] = ""; const int temCota = cotaDoDia(perfil, dia, idCota, sizeof idCota);
+    // A cota vira a meia-noite UTC e a pagina segue o dia da semana LOCAL: so uma dica adotada
+    // num dia local anterior cede a vez. No mesmo dia continua valendo um card so.
+    if ((!temCota || cotaDeOntem(perfil) || !strncmp(idCota, "d_home", 6) || !strncmp(idCota, "d_semana", 8) || !strncmp(idCota, "d_noite", 7)) &&
+        sensepag_proposta(perfil, dia, &pg) && (!temCota || cotaDeOntem(perfil) || !strcmp(idCota, pg.id)) && !faroldica_dispensada(pg.id)) {
+      pg.ativa = pg.focavel = 1;
+      cotaRegistrar(perfil, dia, pg.id);
+      pthread_mutex_lock(&travaDica); dicaAtiva = pg; prepPerfil = perfil; prepDia = dia; pthread_mutex_unlock(&travaDica);
+      bumpGeracao();
+      return 1;
+    }
+  }
+
   if (farolsinal_modelo(&g)) nivel = farolrec_nivel(&g);
 
   // 1) Serie parada ha semanas (PLANO-GOSTO 4.2): progresso local com ultima
@@ -815,6 +971,27 @@ int faroldica_preparar(void) {
       fatos[nF].l2na = 1;
       nF++;
       break;
+    }
+  }
+
+  // 1b) Temporada nova e Quase no fim (sensefatos.h).
+  if (nivel >= 1) {
+    SenseFato sf[SF_MAX]; const int ns = sensefatos_ler(perfil, sf, SF_MAX); int i;
+    for (i = 0; i < ns && nF < FD_FATOS_MAX - 3; i++) {
+      const int falta = sf[i].tipo == SF_FALTA;
+      idSeguro(ids[nF], sizeof ids[nF], falta ? "d_falta" : "d_temp", sf[i].imdb, sf[i].temporada, 0);
+      if (faroldica_dispensada(ids[nF])) continue;
+      snprintf(alvos[nF], sizeof alvos[nF], "%s", sf[i].imdb);
+      snprintf(a1[nF], sizeof a1[nF], "%d", sf[i].faltam);
+      snprintf(a2[nF], sizeof a2[nF], "%d", sf[i].temporada);
+      memset(&fatos[nF], 0, sizeof fatos[nF]);
+      fatos[nF].tipo = falta ? FC_DICA_FALTA : FC_DICA_TEMPORADA;
+      fatos[nF].acao = FP_ACAO_TOCAR;
+      fatos[nF].id = ids[nF];
+      fatos[nF].alvo = alvos[nF];
+      if (falta) { fatos[nF].l1a[0] = a1[nF]; fatos[nF].l1a[1] = a2[nF]; fatos[nF].l1a[2] = alvos[nF]; fatos[nF].l1na = 3; }
+      else { fatos[nF].l1a[0] = alvos[nF]; fatos[nF].l1na = 1; }
+      nF++;
     }
   }
 
@@ -948,6 +1125,19 @@ int faroldica_atual(FarolDica *out) {
   return 1;
 }
 
+int faroldica_adiar(void) {
+  int perfil = 0, dia = 0, tinha;
+  pthread_mutex_lock(&travaDica);
+  tinha = dicaAtiva.ativa;
+  if (tinha) { perfil = dicaAtiva.perfil; dia = dicaAtiva.dia; memset(&dicaAtiva, 0, sizeof dicaAtiva); }
+  pthread_mutex_unlock(&travaDica);
+  if (!tinha) return 0;
+  // Um id que nenhuma dica usa: reabrir o app hoje nao traz esta nem outra.
+  cotaRegistrar(perfil, dia, "adiada");
+  bumpGeracao();
+  return 1;
+}
+
 int faroldica_dispensar_id(const char *id) {
   char ch[AVD_CHAVE];
   int mudou = 0, perfil;
@@ -1043,6 +1233,8 @@ static int garantirItemNoCatalogo(const FarolDica *d, CatItem *ciOut) {
            d->alvoTitulo[0] ? d->alvoTitulo : d->alvo);
   if (d->alvoPoster[0])
     snprintf(tmp.poster, sizeof tmp.poster, "%s", d->alvoPoster);
+  snprintf(tmp.backdrop, sizeof tmp.backdrop, "%s", d->alvoFundo);
+  snprintf(tmp.logo, sizeof tmp.logo, "%s", d->alvoLogo);
   if (!strcmp(tmp.tipo, "series")) {
     if (d->alvoTemporada > 0) tmp.temporada = d->alvoTemporada;
     if (d->alvoEpisodio > 0) tmp.episodio = d->alvoEpisodio;
@@ -1050,6 +1242,10 @@ static int garantirItemNoCatalogo(const FarolDica *d, CatItem *ciOut) {
   idx = cat_acrescentar(&tmp);
   if (idx >= 0 && ciOut) *ciOut = tmp;
   return idx;
+}
+
+int faroldica_item(const FarolDica *d) {
+  return d && d->ativa && d->alvo[0] && alvoPermitido(d) ? garantirItemNoCatalogo(d, NULL) : -1;
 }
 
 FarolDicaExec faroldica_executar(const FarolDica *d) {
@@ -1166,8 +1362,24 @@ const char *faroldica_rotulo_acao(uint8_t acao) {
   }
 }
 
+void faroldica_salvar_alternar(const FarolDica *d) {
+  FarolDica q; CatItem ci;
+  if (!d || !d->alvo[0]) return;
+  if (!salvos_tem(d->alvo)) { q = *d; q.acao = FP_ACAO_SALVAR; (void)faroldica_executar(&q); return; }
+  { const int i = cat_indice_por_imdb(d->alvo);
+    if (i < 0 || !cat_copiar_item(i, &ci) || strcmp(ci.imdb, d->alvo)) {
+      memset(&ci, 0, sizeof ci);
+      snprintf(ci.imdb, sizeof ci.imdb, "%s", d->alvo);
+      snprintf(ci.tipo, sizeof ci.tipo, "%s", d->alvoTipo);
+    } }
+  salvos_definir(&ci, 0);
+  cat_definir_na_lista_imdb(d->alvo, 0);
+}
+
 // --------------------------------------------------------- ciclo de vida ---
 void faroldica_esquecer(void) {
+  sensefatos_esquecer();
+  usofil_esquecer();
   pthread_mutex_lock(&travaDica);
   memset(&dicaAtiva, 0, sizeof dicaAtiva);
   prepPerfil = -1;
@@ -1191,6 +1403,14 @@ void faroldica_esquecer_disco(void) {
   pedEscolha = 0;
   pthread_mutex_unlock(&travaDica);
   dados_gravar(FAROLDICA_ARQ, "");
+  for (int p = 1; p <= FD_PERFIS_MAX; p++) { char a[48]; snprintf(a, sizeof a, "sense-fatos-p%d.txt", p); dados_apagar(a); }
+  // O uso da Home, a proposta do mes e o desfazer sao da conta que saiu.
+  sensepag_esquecer();
+  usofil_esquecer();
+  for (int p = 0; p <= FD_PERFIS_MAX; p++) {
+    static const char *const N[3] = { "uso-home-p%d.txt", "sense-home-p%d.txt", "sense-home-undo-p%d.txt" }; char a[48];
+    for (int i = 0; i < 3; i++) { snprintf(a, sizeof a, N[i], p); dados_apagar(a); }
+  }
   bumpGeracao();
 }
 
