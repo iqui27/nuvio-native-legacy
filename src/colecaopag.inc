@@ -71,6 +71,7 @@ static int pedTrailer = -1, pedAddons, pedAjustes;
 // O cartaz que vira (Mural).
 static struct {
   int on, i, abre, n;
+  unsigned rev;                       // revisao da lista em que `i` vale
   float lado, em, saiu;
   CpM z, a, rec, bate, grupo[8], bt[CP_ACOES], bw[CP_ACOES], toque;
   CatItem item;
@@ -1636,7 +1637,7 @@ static void cpVirar(void) {
   CatItem it;
   if (cpV.on || lay != VT_LAY_MURAL || foco < 0 || foco >= cpMuralN || !viewItem(foco, &it)) return;
   memset(&cpV, 0, sizeof cpV);
-  cpV.on = cpV.abre = 1; cpV.i = foco; cpV.item = it; cpV.em = cp.t; cpV.n = nItens();
+  cpV.on = cpV.abre = 1; cpV.i = foco; cpV.item = it; cpV.em = cp.t; cpV.n = nItens(); cpV.rev = gradeRevisao;
   cpV.lado = U(cpX0()) + celX[foco] + celW[foco] * 0.5f < NV_TELA_W * 0.5f ? 1.0f : -1.0f;
   cpV.bw[0].x = 1.0f; cpV.toque.x = 1.0f;
   if (!cpRed()) cpV.a.x = 1.0f;
@@ -1644,6 +1645,25 @@ static void cpVirar(void) {
   panAcao = CP_PLAY; panAcaoFoco = 0;
 }
 static void cpDesvirar(void) { if (cpV.on && cpV.abre) { cpV.abre = 0; cpV.saiu = cp.t; panAcao = CP_PLAY; } }
+// A lista pode mudar com o card aberto (um visto que some, outra pagina que
+// chega): a peca e procurada de novo pelo titulo, e o foco vai com ela. Se o
+// titulo saiu da lista o card continua nele; so a vaga de volta e a antiga.
+static void cpVirarAchar(int n, unsigned revisao) {
+  VtChave chave;
+  CatItem it;
+  const int nv = cpNv(n);
+  if (!cpV.on || cpV.rev == revisao) return;
+  cpV.rev = revisao;
+  guardarChave(&chave, &cpV.item);
+  for (int k = -1; k < nv; k++) {   // primeiro onde ja estava
+    const int i = k < 0 ? cpV.i : k;
+    if (i >= nv || !viewItem(i, &it) || !mesmaChave(&chave, &it)) continue;
+    cpV.i = i; cpV.item = it; cpV.n = n;
+    if (cpV.abre) foco = i;
+    return;
+  }
+  if (nv > 0 && cpV.i >= nv) cpV.i = nv - 1;
+}
 static void cpVirarPasso(void) {
   const float p = cp.t - cpV.em;
   if (!cpV.on) return;
@@ -1768,20 +1788,23 @@ static void cpTrocouExibicao(void) {   // a exibicao e outra: nada da anterior c
   cpV.on = 0; cp.vit = (CpM){ 0 }; panAcaoFoco = 0; panAcao = 0; fluxoPos = -1.0f;
 }
 static void cpAperto(int gesto) { cp.pend = gesto; cp.pendEm = cp.t + cpDepois(130.0f); if (!cpRed()) { cp.toque.x = 0.93f; cp.toque.v = -0.6f; } }
-static void cpTrailer(void) {
-  CatItem it;
+static void cpTrailer(const CatItem *it) {
   int idx;
-  if (!viewItem(foco, &it) || !it.imdb[0]) return;
-  if (!strncmp(it.imdb, "tmdb:", 5)) { abrirFocado(); return; }   // sem id do IMDb a pagina do titulo resolve primeiro
-  idx = cat_indice_por_imdb(it.imdb);
-  if (idx < 0) idx = cat_acrescentar(&it);
+  if (!it->imdb[0]) return;
+  if (!strncmp(it->imdb, "tmdb:", 5)) { abrirItem(it); return; }   // sem id do IMDb a pagina do titulo resolve primeiro
+  idx = cat_indice_por_imdb(it->imdb);
+  if (idx < 0) idx = cat_acrescentar(it);
   if (idx >= 0) pedTrailer = idx;
 }
 static void cpAcao(int k) {
-  if (k == CP_PLAY) reproduzirFocado();
-  else if (k == CP_TRAILER) cpTrailer();
-  else if (k == CP_SALVAR) alternarSalvoFocado();
-  else abrirFocado();
+  CatItem it;
+  // O card virado age no titulo que mostra, esteja ele ainda na lista ou nao.
+  if (cpV.on && cpV.abre) it = cpV.item;
+  else if (!viewItem(foco, &it)) return;
+  if (k == CP_PLAY) reproduzirItem(&it);
+  else if (k == CP_TRAILER) cpTrailer(&it);
+  else if (k == CP_SALVAR) alternarSalvoItem(&it);
+  else abrirItem(&it);
 }
 static void cpOk(void) { if (lay == VT_LAY_MURAL) cpAperto(CP_VIRA); else abrirFocado(); }
 static int cpAceitaMenu(void) { return !cp.lat && !cpV.on && !cp.pend && foco < cpNv(nItens()); }

@@ -173,6 +173,7 @@ static void cpAbrir(void);
 static void cpFecharTudo(void);
 static void cpMontar(int n);
 static void cpEvento(const SDL_Event *e, int n);
+static void cpVirarAchar(int n, unsigned revisao);
 static void cpAtualizar(float dt, Uint32 agora);
 static void cpDesenhar(float a, Uint32 agora);
 static int  vitLay(void);
@@ -1498,6 +1499,7 @@ static int atualizarGrade(void) {
     fluxoChavesN = n;
   }
   gradeRevisao = revisao; gradeRevisaoValida = 1;
+  cpVirarAchar(n, revisao);
   lembrarFoco();
   return n;
 }
@@ -2526,14 +2528,15 @@ static int vtItemSalvo(const CatItem *it) {
 }
 
 static void vtPainelAtualizarSalvo(const CatItem *it, int salvo);
+static void alternarSalvoItem(const CatItem *it) {
+  const int novo = !vtItemSalvo(it);
+  salvos_definir(it, novo);
+  if (it->imdb[0]) cat_definir_na_lista_imdb(it->imdb, novo);
+  vtPainelAtualizarSalvo(it, novo);
+}
 static void alternarSalvoFocado(void) {
   CatItem it;
-  int novo;
-  if (!viewItem(foco, &it)) return;
-  novo = !vtItemSalvo(&it);
-  salvos_definir(&it, novo);
-  if (it.imdb[0]) cat_definir_na_lista_imdb(it.imdb, novo);
-  vtPainelAtualizarSalvo(&it, novo);
+  if (viewItem(foco, &it)) alternarSalvoItem(&it);
 }
 
 // A fonte inteira conserva genero/provedor/filtros. Nas fileiras sinteticas,
