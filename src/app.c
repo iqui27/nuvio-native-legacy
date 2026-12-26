@@ -7998,9 +7998,9 @@ static void retomarSonoTitulo(const char *id, int t, int e, int seg, int dur) {
 // como T1E1. O pedido espera na mesma vaga do card (cwEspera 3), entao qualquer
 // outro pedido de tocar o derruba; Voltar ou outra pagina trocam o ciclo.
 static unsigned cwEsperaCiclo;
-static void creditoTocar(const CatItem *c) {
+static void creditoTocar(const CatItem *c, int serie) {
   if (!detail_aberto()) return;
-  if (!creditotoca_serie(c->tipo)) { detail_pedir_reproduzir(); return; }
+  if (!serie) { detail_pedir_reproduzir(); return; }
   farolPendCancelar();
   cwTocarT = cwTocarE = 0; cwRewatch = -1;
   cwEsperaItem = *c;
@@ -8011,7 +8011,9 @@ static void creditoTocar(const CatItem *c) {
 }
 static void creditoEsperar(void) {
   int t = 0, e = 0, r = detail_credito_episodio(&t, &e);
-  if (r < 0 || detail_ciclo() != cwEsperaCiclo || player_aberto() || detail_pedido_usuario_pendente()) {
+  // player_visivel, nao player_aberto: ao escolher o titulo da sala do Assistir
+  // Juntos o player segue aberto atras da pagina, e o pedido e para a sala.
+  if (r < 0 || detail_ciclo() != cwEsperaCiclo || player_visivel() || detail_pedido_usuario_pendente()) {
     cwEspera = 0;
   } else if (SDL_GetTicks() - cwEsperaDesde > CW_ESPERA_MS) {
     printf("[pessoa] %s: sem episodio a tempo; fica so a pagina\n", cwEsperaItem.imdb);
@@ -8030,7 +8032,7 @@ static void trocaDeTituloSeSolicitada(void) {
     int toca = detail_credito_toca(c);   // Continuar ou Rever na ficha da pessoa
     if (podeAbrirPorIndice(c)) {
       detail_volta_notar(alvo); abrirItemPorIndice(alvo, c);
-      if (toca) creditoTocar(c);
+      if (toca) creditoTocar(c, toca == 2);
     }
     return;
   }
@@ -8055,7 +8057,7 @@ static void trocaDeTituloSeSolicitada(void) {
         if (player_aberto() || player_retido()) player_encerrar();
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
-        if (toca) creditoTocar(c);
+        if (toca) creditoTocar(c, toca == 2);
 #ifdef NV_ANDROID
         if (tvHomePending.tipo == DL_TOCAR && detail_aberto() &&
             tvHomePending.tvProfile == perfis_ativo() && ajustes_tv_home() && !perfil_infantil_ativo() &&

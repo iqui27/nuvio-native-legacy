@@ -12426,9 +12426,12 @@ int detail_credito_episodio(int *temp, int *epis) {
   int origem = 0;
   if (!aberto || saindo || pessoaAberta) return -1;
   if (!episodioPadrao(temp, epis, &origem)) return 0;
-  // Origem 0 e o primeiro da serie, por falta de historico: so vale depois que o
-  // Trakt respondeu, ou quem parou em T3E5 recomecaria em T1E1.
-  return origem || !trakt_ativo() || extras_progresso_pronto() || !extras_carregando();
+  // Episodio pedido (1), parado no meio (2) ou reassistida aberta valem na hora.
+  // O primeiro da serie (0) e o que sai das marcas desta TV (3) so depois que o
+  // Trakt respondeu: as marcas podem ser so parte do historico, e quem parou em
+  // T3E5 recomecaria em T1E1 ou logo depois do ultimo visto aqui.
+  if (origem == 1 || origem == 2 || rewatch_ativa(cat_item(idx)->imdb)) return 1;
+  return !trakt_ativo() || extras_progresso_pronto() || !extras_carregando();
 }
 int detail_credito_toca(const CatItem *c) {
   return creditotoca_tomar(&tocaCredito, c ? c->imdb : NULL, c ? c->tmdb : 0, c ? c->tipo : NULL);

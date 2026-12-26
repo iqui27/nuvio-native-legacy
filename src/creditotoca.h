@@ -20,11 +20,14 @@ static inline void creditotoca_armar(CreditoToca *p, const char *imdb, long tmdb
   p->tmdb = tmdb; p->serie = creditotoca_serie(tipo);
   p->vale = p->imdb[0] || tmdb > 0;
 }
-// Consome. 1 = o titulo que abriu e o pedido. Filme e serie podem ter o mesmo
-// numero no TMDB: sem imdb, o tipo tambem conta.
+// Consome. 1 = o titulo que abriu e o filme pedido; 2 = a serie pedida. O tipo
+// que manda e o do credito: o item do catalogo pode ainda estar como "anime".
+// Filme e serie podem ter o mesmo numero no TMDB: sem imdb, o tipo tambem conta.
 static inline int creditotoca_tomar(CreditoToca *p, const char *imdb, long tmdb, const char *tipo) {
   int ok = p->vale && (p->imdb[0] ? imdb && !strcmp(p->imdb, imdb)
-                                  : tmdb == p->tmdb && creditotoca_serie(tipo) == p->serie);
+                                  : tmdb == p->tmdb && tipo &&
+                                    (!strcmp(tipo, "anime") || creditotoca_serie(tipo) == p->serie));
+  if (ok) ok = p->serie || creditotoca_serie(tipo) ? 2 : 1;
   creditotoca_limpar(p);
   return ok;
 }

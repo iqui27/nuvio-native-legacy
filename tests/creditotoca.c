@@ -20,6 +20,10 @@ int main(void) {
   assert(!creditotoca_tomar(&p, "tt1856101", 0, "movie"));
   creditotoca_armar(&p, "", 1, "tv"); creditotoca_armar(&p, "", 2, "tv");
   assert(creditotoca_tomar(&p, "tt3", 2, "series"));               // o ultimo pedido manda
+  creditotoca_armar(&p, "tt4", 4, "tv");
+  assert(creditotoca_tomar(&p, "tt4", 4, "anime") == 2);           // o tipo e o do credito
+  creditotoca_armar(&p, "tt5", 5, "movie");
+  assert(creditotoca_tomar(&p, "tt5", 5, "anime") == 1);
   creditotoca_armar(&p, "", 0, "tv"); assert(!p.vale);
   puts("creditotoca: ok");
   return 0;

@@ -24,8 +24,9 @@ int cat_episodio_fixado_item(int i, int *t, int *e, char *n, size_t c) { (void)i
 static int jfid_e(const char *s) { (void)s; return 0; }
 static int ajustes_cw_concluido(void) { return 90; }
 static int extras_ep_visto(int t, int e) { (void)t; (void)e; return 0; }
+static int marcaT, marcaE;   // o proximo pelas marcas desta TV
 static int vistoep_primeiro_nao_visto(const char *s, int *t, int *e) { (void)s; (void)t; (void)e; return 0; }
-static int proximoDosVistos(const CatItem *c, int *t, int *e) { (void)c; (void)t; (void)e; return 0; }
+static int proximoDosVistos(const CatItem *c, int *t, int *e) { (void)c; if (!marcaE) return 0; *t = marcaT; *e = marcaE; return 1; }
 static int extras_proximo_episodio(int *t, int *e) { if (!histPronto || !proxE) return 0; *t = proxT; *e = proxE; return 1; }
 static int extras_progresso_pronto(void) { return histPronto; }
 static int extras_carregando(void) { return carregando; }
@@ -46,12 +47,21 @@ int main(void) {
   eps[2].temporada = 3; eps[2].episodio = 5;
   trakt = carregando = 1;
   assert(!detail_credito_episodio(&t, &e));                         // lista antes do historico: nao e T1E1
+  marcaT = 1; marcaE = 2;
+  assert(!detail_credito_episodio(&t, &e));                         // marcas desta TV: so parte do historico
+  carregando = 0;
+  assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 2); // o Trakt falhou: vale o que ha
+  carregando = 1;
   histPronto = 1; proxT = 3; proxE = 5;
   assert(detail_credito_episodio(&t, &e) == 1 && t == 3 && e == 5);
+  marcaE = 0;
   proxE = 0;
   assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 1); // tudo visto: Rever do primeiro
   assert(rewatch_iniciar("tt123", RW_ORIGEM_TITULO));
   rewatch_registrar("tt123", 1, 1);
+  histPronto = 0;
+  assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 2); // reassistida nao espera o Trakt
+  histPronto = 1;
   it.temporada = 3; it.episodio = 5; it.progresso = 40;
   assert(detail_credito_episodio(&t, &e) == 1 && t == 1 && e == 2); // a reassistida manda
   rewatch_registrar("tt123", 1, 2); rewatch_registrar("tt123", 3, 5);

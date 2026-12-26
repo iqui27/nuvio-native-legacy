@@ -9,7 +9,7 @@
 static CatItem cat[2];
 static CreditoToca pedido;
 static int pedAbrir = -1, pronto = -1, buscando, aberta = -1, tocou, menu;
-static int epT, epE, finais, usuario, pediuEps, player;
+static int epT, epE, finais, usuario, pediuEps, player, escolhendo;
 static unsigned ciclo;
 const CatItem *cat_item(int i) { return i >= 0 && i < 2 ? &cat[i] : NULL; }
 static int detail_pediu_abrir(void) { int v = pedAbrir; pedAbrir = -1; return v; }
@@ -35,6 +35,7 @@ static int desc_titulo_pronto(void) { int v = pronto; pronto = -1; return v; }
 static int ctxlista_tomar(int i) { (void)i; int v = menu; menu = 0; return v; }
 static int vertudo_tomar_titulo_tmdb(int i) { (void)i; return 0; }
 static int player_aberto(void) { return player; }
+static int player_visivel(void) { return player && !escolhendo; }
 static int player_retido(void) { return 0; }
 static void player_encerrar(void) {}
 static struct { long tmdb; const char *nome, *arte; } spotPessoaDepois;
@@ -64,6 +65,11 @@ static void serie(void) {
   pedirSerie(); aberta = -1; passo(); assert(!tocou && !cwEspera);                     // Voltar
   pedirSerie(); epT = 3; epE = 5; finais = usuario = 1; passo(); assert(!tocou && !cwEspera);
   pedirSerie(); epT = 3; epE = 5; finais = player = 1; passo(); assert(!tocou && !cwEspera);
+  pedirSerie(); epT = 3; epE = 5; finais = player = escolhendo = 1; passo();
+  assert(tocou && cwTocarT == 3 && cwTocarE == 5);    // titulo da sala: o player segue atras da pagina
+  escolhendo = 0;
+  strcpy(cat[1].tipo, "anime"); pedirSerie();          // tipo ainda por resolver: vale o do credito
+  strcpy(cat[1].tipo, "series");
 }
 int main(void) {
   for (int i = 0; i < 2; i++) { snprintf(cat[i].imdb, sizeof cat[i].imdb, "tt%d", i + 1); strcpy(cat[i].tipo, "movie"); strcpy(cat[i].poster, "p"); cat[i].tmdb = 101 + i; }
