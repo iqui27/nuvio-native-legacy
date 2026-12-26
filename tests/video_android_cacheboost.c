@@ -129,7 +129,7 @@ static void audioSessao(int geracao) {
   Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaReset(&env, NULL, geracao);
 }
 static void audioPcm(int geracao) {
-  Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaModo(&env, NULL, geracao, 1, JNI_TRUE, JNI_FALSE, JNI_FALSE);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaModo(&env, NULL, geracao, JNI_TRUE, JNI_FALSE, JNI_FALSE);
 }
 static int audioQuadro(void) { return Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioAtrasoMs(&env, NULL); }
 

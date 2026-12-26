@@ -46,6 +46,20 @@ for var, prop in ((None, '1'), ('1', '1'), ('0', '0')):
                            env=env, check=True, capture_output=True, text=True).stdout.strip()
     assert saida == '-Pnuvio.audioDelayExperiment=' + prop, (var, saida)
 
+# The AudioTrack alone says whether the delay is available. AudioSyncTap reports
+# "no format" for big-endian PCM, which Media3 plays through a normal PCM track:
+# its status in this call would hide the row. JNI binds by name only, so the two
+# sides must also carry the same arguments.
+player = (root / 'android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt').read_text()
+tipos = {'Int': 'jint', 'Boolean': 'jboolean'}
+kt = re.search(r'external fun nativeAudioSaidaModo\(([^)]*)\)', player).group(1)
+c = re.search(r'NvPlayer_nativeAudioSaidaModo\(JNIEnv \*env, jclass cls,([^)]*)\)', fonte).group(1)
+kt = [(tipos[t], n) for n, t in re.findall(r'(\w+): (\w+)', kt)]
+assert kt == re.findall(r'(\w+) (\w+)', c), (kt, c)
+assert [n for _, n in kt] == ['geracao', 'pcmSaida', 'offload', 'tunneling'], kt
+chamadas = re.findall(r'(?<!fun )nativeAudioSaidaModo\((.*?)\)\n', player, re.S)
+assert len(chamadas) == 2 and not any('audioFormato' in x for x in chamadas), chamadas
+
 # The offset is Android only: no other build may receive the switch.
 for outro in ('src/video_tpk.c', 'src/video_mpv.c', 'src/video.c', 'src/faixas.c'):
     assert 'NV_ANDROID_AUDIO_DELAY_EXPERIMENT' not in (root / outro).read_text(), outro

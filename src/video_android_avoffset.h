@@ -47,7 +47,7 @@ static inline uint64_t nv_avoffset_ler(NvAvOffset *s) {
   return atomic_load_explicit(&s->estado, memory_order_acquire);
 }
 
-static inline void nv_avoffset_saida(NvAvOffset *s, int geracao, int fmt, int pcmSaida, int offload, int tunneling);
+static inline void nv_avoffset_saida(NvAvOffset *s, int geracao, int pcmSaida, int offload, int tunneling);
 
 
 // Progresso reportado com o ajuste ativo: o dreno tardio de fim de stream
@@ -78,8 +78,10 @@ static inline int nv_avoffset_disponivel(NvAvOffset *s, int experimento, int tun
   return nv_avoffset_disponivel_estado(nv_avoffset_ler(s), experimento, tunnelingAjuste);
 }
 
-static inline void nv_avoffset_saida(NvAvOffset *s, int geracao, int fmt, int pcmSaida, int offload, int tunneling) {
-  int ok = fmt == 1 && pcmSaida && !offload && !tunneling;
+static inline void nv_avoffset_saida(NvAvOffset *s, int geracao, int pcmSaida, int offload, int tunneling) {
+  // Only the AudioTrack decides.  The sink's input format is not a reason to
+  // refuse: Media3 converts big-endian PCM, which AudioSyncTap cannot read.
+  int ok = pcmSaida && !offload && !tunneling;
   uint_fast64_t esperado = nv_avoffset_ler(s);
   for (;;) {
     uint64_t velho = (uint64_t)esperado;

@@ -180,7 +180,7 @@ object NvPlayer {
     @JvmStatic external fun nativeAudioAtrasoMs(): Int
 
     @JvmStatic external fun nativeAudioSaidaReset(geracao: Int)
-    @JvmStatic external fun nativeAudioSaidaModo(geracao: Int, fmt: Int, pcmSaida: Boolean, offload: Boolean, tunneling: Boolean)
+    @JvmStatic external fun nativeAudioSaidaModo(geracao: Int, pcmSaida: Boolean, offload: Boolean, tunneling: Boolean)
     @JvmStatic external fun nativeStereoDownmix(): Boolean
     @JvmStatic external fun nativeHdr10pStrip(): Boolean
     @JvmStatic external fun nativeBarrasPretas(): Boolean
@@ -1907,7 +1907,7 @@ object NvPlayer {
                 // sempre nesta sessao.
                 if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT && preparada.saidaVista) {
                     try {
-                        nativeAudioSaidaModo(minha, r.audioFormato, preparada.saidaPcm,
+                        nativeAudioSaidaModo(minha, preparada.saidaPcm,
                             preparada.saidaOffload, preparada.saidaTunneling)
                     } catch (_: UnsatisfiedLinkError) {}
                 }
@@ -2836,7 +2836,6 @@ object NvPlayer {
                 try {
                     nativeAudioSaidaModo(
                         minha,
-                        recursosAtuais?.audioFormato ?: AudioSyncTap.FMT_NENHUM,
                         pcmSaida,
                         audioTrackConfig.offload,
                         audioTrackConfig.tunneling,

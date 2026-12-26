@@ -2038,9 +2038,9 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaRe
   nv_avoffset_reset(&audioAvOffset, (int)geracao);
 }
 JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaModo(JNIEnv *env, jclass cls,
-    jint geracao, jint fmt, jboolean pcmSaida, jboolean offload, jboolean tunneling) {
+    jint geracao, jboolean pcmSaida, jboolean offload, jboolean tunneling) {
   (void)env; (void)cls;
-  nv_avoffset_saida(&audioAvOffset, (int)geracao, (int)fmt, pcmSaida != JNI_FALSE, offload != JNI_FALSE, tunneling != JNI_FALSE);
+  nv_avoffset_saida(&audioAvOffset, (int)geracao, pcmSaida != JNI_FALSE, offload != JNI_FALSE, tunneling != JNI_FALSE);
 }
 
 void video_forcar_sdr(void) {}
