@@ -120,13 +120,21 @@ void rotahost_definir_arquivo(char *(*ler)(const char *),
   pthread_mutex_unlock(&trava);
 }
 
+// Duas falhas seguidas na rota lembrada: ela nao vale mais.
+static int rotaMorta(const Entrada *e) {
+  return e->rota == 0 ? e->falhasDireto >= 2 : e->rota == 1 && e->falhasProxy >= 2;
+}
+
 void rotahost_funcionou(const char *url, int rota, int modo) {
-  if (rota < 0 || rota > 1 || modo < 0 || modo > 2) return;
+  if (rota < -1 || rota > 1 || modo < 0 || modo > 2) return;
   pthread_mutex_lock(&trava);
   Entrada *e = achar(url, 1);
   if (e) {
-    e->rota = rota; e->modo = modo;
-    e->falhasDireto = e->falhasProxy = 0;
+    e->modo = modo;
+    if (rota >= 0 || rotaMorta(e)) {
+      e->rota = rota;
+      e->falhasDireto = e->falhasProxy = 0;
+    }
     e->quando = time(NULL);
     gravar();
   }
@@ -150,8 +158,7 @@ static int lembrado(const char *url, int modo) {
   int valor;
   pthread_mutex_lock(&trava);
   Entrada *e = achar(url, 0);
-  if (e && (e->rota == 0 ? e->falhasDireto >= 2 :
-            e->rota == 1 && e->falhasProxy >= 2)) e = NULL;
+  if (e && rotaMorta(e)) e = NULL;
   valor = e ? (modo ? e->modo : e->rota) : -1;
   pthread_mutex_unlock(&trava);
   return valor;

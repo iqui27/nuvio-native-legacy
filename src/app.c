@@ -2267,6 +2267,17 @@ static const char *urlCanalRota(const Stream *s, char *buf, size_t n) {
   return s->url;
 }
 
+// A rota que vale para os outros canais do host. "Direto" so conta quando o proxy
+// tambem servia a esta fonte: TS continuo e canal fixado em direto iriam assim de
+// todo jeito, e lembrar isso tiraria o proxy (e a pausa) dos canais HLS vizinhos.
+static int rotaAprendida(const Stream *s) {
+  const char *origem = s->url;
+  if (canalViaProxy) return 1;
+  if (!strncmp(origem, PROXYTS_PREFIXO, strlen(PROXYTS_PREFIXO))) origem += strlen(PROXYTS_PREFIXO);
+  return s->tsContinuo || !proxyts_disponivel() || !proxyts_candidata(origem, s->mp4) ||
+         xtream_url_limitada(origem) || !guia_proxy_do_canal(player_id_canal(), -1) ? -1 : 0;
+}
+
 // O que Ajustes diz da rota dos canais. Quando muda, o que se lembrava de cada
 // host foi aprendido com outra rota. No Android o proxy so existe para a pausa.
 static int ajusteRotaCanal(void) {
@@ -12185,7 +12196,7 @@ void app_atualizar(float dt, Uint32 agora) {
       // e escolha: lembrado, tiraria a pausa deste host quando o pendrive chegasse.
       if (!proxyts_disponivel()) atual = NULL;
 #endif
-      if (atual) rotahost_funcionou(atual->url, canalViaProxy, player_modo_canal_usado());
+      if (atual) rotahost_funcionou(atual->url, rotaAprendida(atual), player_modo_canal_usado());
       canalMemorizado = 1;
     }
     if (morta) {

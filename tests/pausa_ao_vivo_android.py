@@ -69,7 +69,49 @@ assert "int px = ajusteRotaCanal()" in app
 assert re.search(r"#ifdef NV_ANDROID\n(?: *//[^\n]*\n)* *if \(!proxyts_disponivel\(\)\) atual = NULL;\n#endif\n"
                  r" *if \(atual\) rotahost_funcionou\(", app)
 
-# 4. Com o pendrive pronto, o canal comeca sem janela gravada. Isso nao e falta
+# 4. Um canal que so pode ir direto nao decide a rota dos vizinhos: depois de um
+# TS continuo, o HLS do mesmo host ainda passa pelo proxy e tem pausa.
+aprende = re.search(r"rotahost_funcionou\(atual->url, [^;]*;", app).group(0)
+teste = ("""#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "rotahost.h"
+#include "proxyts.h"
+typedef struct { const char *url, *cabecalhos; int mp4, tsContinuo; } Stream;
+static int canalViaProxy, salvo = -1, limitada;
+static const char *player_id_canal(void) { return "addon:1"; }
+static void video_definir_cabecalhos(const char *c) { (void)c; }
+void proxyts_definir_cabecalhos(const char *c) { (void)c; }
+int proxyts_disponivel(void) { return 1; }
+int proxyts_candidata(const char *u, int mp4) { (void)u; return !mp4; }
+static int xtream_url_limitada(const char *u) { (void)u; return limitada; }
+static int xtream_e_id(const char *i) { (void)i; return 0; }
+static int stalker_e_id(const char *i) { (void)i; return 0; }
+static int guia_proxy_do_canal(const char *i, int p) { (void)i; return salvo < 0 ? p : salvo; }
+static int ajustes_livetv_proxy(void) { return 1; }
+static int player_modo_canal_usado(void) { return 2; }
+""" + funcao(app, "static const char *urlCanalRota(") + funcao(app, "static int rotaAprendida(") + """
+static void tocou(const Stream *atual) { """ + aprende + """ }
+int main(void) {
+  char b[256];
+  Stream ts = { "http://host/1", "", 0, 1 }, mp4 = { "http://host/2.mp4", "", 1, 0 }, hls = { "http://host/3", "", 0, 0 };
+  urlCanalRota(&ts, b, sizeof b); assert(!canalViaProxy); tocou(&ts);
+  assert(rotahost_modo(hls.url) == 2);   // o modo do host continua lembrado
+  urlCanalRota(&hls, b, sizeof b); assert(canalViaProxy);
+  urlCanalRota(&mp4, b, sizeof b); assert(!canalViaProxy); tocou(&mp4);
+  limitada = 1; urlCanalRota(&hls, b, sizeof b); assert(!canalViaProxy); tocou(&hls); limitada = 0;
+  salvo = 0; urlCanalRota(&hls, b, sizeof b); assert(!canalViaProxy); tocou(&hls); salvo = -1;
+  urlCanalRota(&hls, b, sizeof b); assert(canalViaProxy); tocou(&hls);
+  assert(rotahost_rota(hls.url) == 1);
+  // O proxy falhou nesta fonte e o direto tocou: ai e escolha, e fica.
+  canalViaProxy = 0; tocou(&hls); assert(rotahost_rota(hls.url) == 0);
+  urlCanalRota(&hls, b, sizeof b); assert(!canalViaProxy);
+  return 0;
+}
+""")
+rodar(teste, "-I" + str(ROOT / "src"), str(ROOT / "src/rotahost.c"), "-lpthread")
+
+# 5. Com o pendrive pronto, o canal comeca sem janela gravada. Isso nao e falta
 # de pendrive: o aviso so entra se a gravacao existia e parou.
 player = ler("player.c")
 teste = ("""#include <assert.h>
