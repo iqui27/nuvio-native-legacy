@@ -279,8 +279,15 @@ static void gd_cena_doca(void *d){gd_painel(*(GfxRect*)d,GD_RAIO,0,1);}
 static void gd_cena_tudo(void *d){gd_video_pintar();gd_cena_doca(d);}
 /* O gd_video_pintar e um clear so (cor chapada, ou o furo com o Guia vazio). */
 static int gd_fundo_liso(void){return !gv_total_n||(!guia_preview_no_ar()&&!gd_video_fixture);}
+static int gk_pagina(void);static GfxRect gk_quadro;
 static void gd_video(const GfxRect *doca){
   player_mini_guia_preencher(1);
+  /* Cartoes: a previa mora no cartao em foco, sobre o fundo liso. */
+  if(gk_pagina()&&gd_vit_v<=0){
+    gd_doca_na_cena=0;
+    if(player_mini_no_guia_ativo())player_mini_no_guia(gk_quadro.x,gk_quadro.y,gk_quadro.w,gk_quadro.h);
+    gd_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,NV_C_GLASS_BG,1);return;
+  }
   if(player_mini_no_guia_ativo()){GfxRect q=gd_vit_v>0?gd_vit_quadro():(GfxRect){0,0,NV_TELA_W,NV_TELA_H};player_mini_no_guia(q.x,q.y,q.w,q.h);}
   if(gd_vit_v>0){gd_doca_na_cena=0;gd_video_pintar();return;}
   gd_doca_na_cena=doca!=NULL;
@@ -581,8 +588,12 @@ static void gd_cat_passo(float dt){
 /* Grade <-> Cartoes: a dock e uma so, com heroi e controles parados; ela muda de
  * altura (gd_cart_geo, 0 grade, 1 cartoes) e so o corpo cruza. */
 static float gd_cart_t,gd_cart_geo;static int gd_cart_visto;static GDTroca gd_troca_cart;
+static int gk_tem(void);
 static void gd_cart_passo(float dt){
   int c=gv_cartoes();
+  if(gk_tem()){   /* pagina propria: a dock nao muda de forma, so cruza com ela */
+    gd_cart_t=!gv_pag_ult[0]?(float)c:gv_ramp_ms(gd_cart_t,dt,c,160);gd_cart_geo=0;gd_cart_visto=c;gd_troca_cart.ms=1e6f;return;
+  }
   if(!gv_pag_ult[0]){gd_cart_t=gd_cart_geo=(float)c;gd_cart_visto=c;gd_troca_cart=(GDTroca){0};return;}
   if(c!=gd_cart_visto){gd_cart_visto=c;gd_troca_bater(&gd_troca_cart);}
   gd_troca_cart.ms+=dt*1000;
@@ -609,7 +620,7 @@ static GfxRect gd_doca_em(float cart){
 }
 static GfxRect gd_doca(void){return gd_doca_em(gd_cart_geo);}
 /* Contas de quantas linhas cabem valem a dock assentada. */
-static GfxRect gd_doca_parada(GfxRect d){return gd_cart_geo==(float)gv_cartoes()?d:gd_doca_em((float)gv_cartoes());}
+static GfxRect gd_doca_parada(GfxRect d){if(gk_tem())return d;return gd_cart_geo==(float)gv_cartoes()?d:gd_doca_em((float)gv_cartoes());}
 /* Geometria da grade a partir da dock. */
 static float gd_lin_y(GfxRect d){return d.y+172.0f+80.0f*gd_faixa_vao();}
 static float gd_col_x(GfxRect d){return d.x+GD_PAD;}
@@ -1418,11 +1429,13 @@ static int gd_tile_get(int k,GdTile *t){
 /* Colunas e linhas de categorias que cabem ao lado da lista. Desenho e
  * navegacao usam a mesma conta; gv_card_scroll rola as linhas excedentes. */
 static int gd_cart_cols(GfxRect d){
+  if(gk_tem())return 2;
   float av=d.w-2*GD_PAD;int c=3;
   while(c>1&&av-24-(c*277.0f-12)<560.0f)c--;
   return c;
 }
 static int gd_cart_rows(GfxRect d){
+  if(gk_tem())return 3;
   d=gd_doca_parada(d);
   int rows=(int)((d.h-134-18+12)/162.0f);
   return rows<1?1:rows;
@@ -1704,6 +1717,7 @@ static void gd_lado(void){
   gfx_sem_transformar();gfx_opacidade_grupo=og;
 }
 
+#include "guiav5_cartoes.inc"
 /* --- a pagina inteira ------------------------------------------------------ */
 static void gd_corpo(GfxRect d){
   if(gv_match<1){
@@ -1717,6 +1731,7 @@ static void gd_corpo(GfxRect d){
 }
 /* Troca Grade <-> Cartoes: o corpo velho sai embaixo do novo, na mesma dock. */
 static void gd_corpo_trocar(GfxRect d){
+  if(gk_tem()){gd_corpo(d);return;}
   float og=gfx_opacidade_grupo,sai=gd_troca_sai(&gd_troca_cart);
   if(sai>0){
     float dt=gv_dt;int reg=gv_reg,ptr=gd_sem_ponteiro,sf=sem_foco,pa=gv_ff_parado;
@@ -1734,6 +1749,7 @@ static void gd_corpo_trocar(GfxRect d){
  * pagina no meio e sem o heroi por baixo dela. No material solido sobre fundo liso ela ja
  * e uma camada so: a copia nao tiraria nada. */
 static int gd_doca_parada_na_cena(int vm5,GfxRect *d){
+  if(gk_tem()&&gd_cart_t>0)return 0;
   if(!gfx_cena_ligada||vm5||gfx_opacidade_grupo!=1||gv_pag_t<1||gv_pag_ms<80||g5_sai_ms<80
      ||gv_pag_copia_ms<80||strcmp(gv_pag_ult,gv_overlay()?gv_pagina:screen)
      ||!strncmp(gv_pag_ult,"esportes-",9)||gd_doca_opcoes.alfa!=1||gd_doca_opcoes_movendo()
@@ -1745,6 +1761,22 @@ static int gd_doca_parada_na_cena(int vm5,GfxRect *d){
 static void en_vazio(void);
 static void gd_pagina(int folha_fechando){
   if(gd_vazio()&&layout_tv_ativo()){en_vazio();return;}   /* G-09, G-20, G-21 */
+  if(gk_tem()&&gd_cart_t>0){
+    static int dentro;
+    float t=gd_cart_t,oa=gfx_opacidade_grupo;int cart=gv_cartoes();
+    char pg[sizeof gv_pagina];snprintf(pg,sizeof pg,"%s",gv_pagina);
+    int reg=gv_reg,ptr=gd_sem_ponteiro,sf=sem_foco;
+    if(t<1&&!dentro){   /* a Grade cruza com a pagina, parada quando e ela que sai */
+      snprintf(gv_pagina,sizeof gv_pagina,"grade");
+      if(cart){gv_reg=0;gd_sem_ponteiro=1;sem_foco=1;}
+      gfx_opacidade_grupo=oa*(1-t);dentro=1;gd_cart_t=0;gd_pagina(folha_fechando);gd_cart_t=t;dentro=0;
+      snprintf(gv_pagina,sizeof gv_pagina,"%s",pg);gv_reg=reg;gd_sem_ponteiro=ptr;sem_foco=sf;gfx_opacidade_grupo=oa;
+    }
+    if(!cart){snprintf(gv_pagina,sizeof gv_pagina,"cartoes");gv_reg=0;gd_sem_ponteiro=1;sem_foco=1;}
+    gk_desenhar(t);
+    if(!cart){snprintf(gv_pagina,sizeof gv_pagina,"%s",pg);gv_reg=reg;gd_sem_ponteiro=ptr;sem_foco=sf;}
+    return;
+  }
   /* T4: heroi usa f05_t4_heroi_alfa(B(p)) no normal e fade 120 ms no reduzido;
    * a dock permanece em opacidade 1.0 no movimento reduzido (G-02). */
   if(!gd_vazio()&&gd_cat_mix<1)gd_heroi(gd_heroi_alfa()*(gd_cat_mix>0?(float)f05_t4_heroi_alfa((double)gd_cat_mix):1));

@@ -1469,6 +1469,12 @@ int main(int argc, char **argv) {
     FX_CH[1].p[0] = "Futebol de sexta"; FX_CH[1].p[1] = "Análise pós-jogo";
     semear_guia(1, 0);
   }
+  if (quer("CT")) {
+    base_guia("cartoes"); gv_zone = 6; gd_cart_lado = 1; gd_cart_lin = 0; captura_guia(w, dir, "CT-hbo", 45);
+    gk_seta(SDLK_DOWN); captura_guia(w, dir, "CT-mov-a", 5); captura_guia(w, dir, "CT-mov-b", 6); captura_guia(w, dir, "CT-sky", 45);
+    gd_cart_lado = 0; gv_card = 4; captura_guia(w, dir, "CT-categoria", 45);
+    base_guia("grade"); gd_cart_t = 0; captura_guia(w, dir, "CT-grade", 45);
+  }
   if (quer("M-01")) { semear_multiview(2); captura_guia(w, dir, "M-01", 35); }
   if (quer("T8")) {
     semear_multiview(2);
@@ -1754,7 +1760,12 @@ int main(int argc, char **argv) {
       snprintf(screen, sizeof screen, "%s", FP[i].tela);
       quadro_guia();
       focus = FP[i].foco; nav = -1;
+      if (!strcmp(FP[i].tela, "parental-lista")) { rules_mode = 1; pr_listar(); focus = PR_LINHA; pr_seta(SDLK_DOWN); }
+      if (!strcmp(FP[i].tela, "parental-ajustes")) { rules.max_age = 14; focus = 3; }
+      if (!strcmp(FP[i].tela, "parental-desbloqueio")) focus = 12;
+      if (i == sizeof FP / sizeof *FP - 1) rules.max_age = 18;   /* as fichas do VOD, adiante, abrem sem PIN */
       captura_guia(w, dir, FP[i].nome, 40);
+      if (!strcmp(FP[i].tela, "parental-lista")) { rules_mode = 0; pr_listar(); focus = PR_LINHA; pr_ativar(PR_LINHA); captura_guia(w, dir, "FP-categorias-pin", 40); pr_ativar(PR_LINHA); }
       if (!i) { focus = 202; captura_guia(w, dir, "FP-fontes-grade", 30); nav = 2; captura_guia(w, dir, "FP-fontes-abas", 30); nav = -1; }
     }
     base_guia("grade");

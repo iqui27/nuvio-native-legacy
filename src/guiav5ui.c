@@ -1105,8 +1105,11 @@ static int en_simbolos;
 static int en_nav(SDL_Keycode k);
 static int en_pode_testar(void);
 #define EN_TECLA_INI 110   /* a primeira letra */
+static int pr_pagina(void),pr_sem_abas(void),pr_ativar(int id),pr_seta(SDL_Keycode k);
+static void pr_tela(void),pr_tempo(void);
+static void gd_hora(time_t t,char *d,size_t n);
 static void top(void){
-  if(en_ativo())return;   /* a folha traz o relogio; sem abas no meio da configuracao */
+  if(en_ativo()||pr_sem_abas())return;   /* a folha traz o relogio; sem abas no meio da configuracao */
   if(!strcmp(screen,"vod-kids"))v21k_topo();
   else{v21k_ativo=0;if(!strncmp(screen,"vod-",4))v21_topo();
   else if(!strcmp(screen,"parental-pin")||(!strcmp(screen,"parental-canal-bloqueado")&&locked_item.kind!=G5_LIVE))gd_cabecalho();
@@ -1679,6 +1682,7 @@ static void modal_draw(const char *s){
     gd_pin_folha();
     return;
   }
+  if(!strcmp(s,"parental-desbloqueio")&&g5p_ativo()){pr_tempo();return;}
   if(!strcmp(s,"parental-desbloqueio")){
     modal(530,260,860,580);
     label(TXT_HEADLINE,i18n("Desbloqueio temporário"),586,320,750,0);label(TXT_ILHA_CORPO,i18n("Regras voltam ao trocar de perfil."),586,400,750,1);
@@ -1703,6 +1707,7 @@ static void gv_tick(void);
 static void gs_tick(void);
 static void page_draw(void){
   if(en_ativo())en_tela();
+  else if(pr_pagina())pr_tela();
   else if(!strcmp(screen,"setup-celular-tv")||(!strcmp(screen,"setup-pronto")&&phone_stage==3))phone_screen();
   else if(!strncmp(screen,"setup-",6))wizard();
   else if(!strcmp(screen,"fontes-gerenciar"))sources_screen();
@@ -1898,6 +1903,7 @@ static void activate(int id){
       if(pg_n)pg_voltar();else if(previous[0]&&!gv_is(previous))go(previous);else gv_voltar();return;}
     if(id==3)lease_seconds=lease_seconds==3600?7200:lease_seconds==7200?14400:3600;return;
   }
+  if(pr_ativar(id))return;
   if(!strcmp(screen,"parental-canal-bloqueado")){
     if(id==0)want_pin(0);else if(id==1)pg_tras();else if(id==3)lease_seconds=lease_seconds==3600?7200:lease_seconds==7200?14400:3600;else want_pin(1);return;
   }
@@ -1995,7 +2001,7 @@ static int g5ui_event_inner(const SDL_Event *e){
     pg_tras();return 1;
   }
   int md=modal_tela(screen);   /* a modal keeps the D-pad inside it */
-  if(k==SDLK_TAB){if(!rep&&!md&&!en_ativo())nav=nav<0?0:-1;return 1;}
+  if(k==SDLK_TAB){if(!rep&&!md&&!en_ativo()&&!pr_sem_abas())nav=nav<0?0:-1;return 1;}
   if(nav>=0){
     /* Cabecalho 1100..1103: setas movem apenas candidato; OK confirma; Baixo cancela. */
     if(k==SDLK_LEFT&&nav>0)nav--;
@@ -2007,6 +2013,7 @@ static int g5ui_event_inner(const SDL_Event *e){
   /* Multiview: every control (slots, layout chips, global chips, picker rows)
    * registers its rect while drawing; the arrows follow the spatial map. */
   if(gv_arrow(k)&&mv_event_arrow(k))return 1;
+  if(gv_arrow(k)&&pr_seta(k))return 1;
   if(gv_arrow(k)&&en_digitando()){en_nav(k);return 1;}
   if(k==SDLK_UP||k==SDLK_DOWN||k==SDLK_LEFT||k==SDLK_RIGHT){
     /* Paged lists: Up/Down walk the whole list and the page follows. */
@@ -2147,6 +2154,9 @@ void g5ui_update(void){
       if(operation==1)test_ok=worker_ok;
       if(operation==3){
         if(worker_ok){if(pin_settings==1)go("parental-ajustes");else if(pin_settings==2){rules.hide_adult=0;save_rules();go("setup-categorias");}
+          else if(!strcmp(previous,"parental-desbloqueio")){char h[16],m[80];
+            g5_grant(&lease,profile,locked_item.source,NULL,time(NULL),lease_seconds,1);go("parental-ajustes");focus=7;
+            gd_hora((time_t)lease.expires,h,sizeof h);snprintf(m,sizeof m,i18n("Liberado até %s"),h);glem_aviso_curto(m);}
           else{g5_grant(&lease,profile,locked_item.source,locked_item.id,time(NULL),lease_seconds,1);if(locked_item.kind==G5_LIVE&&!strncmp(previous,"multiview-",10))go(previous);else if(locked_item.kind==G5_LIVE)g5ui_close();else go(previous[0]?previous:"vod-filmes");}}
         else{go("parental-pin");snprintf(message,sizeof message,"%s",i18n(pin_result==0?"PIN incorreto":"Não foi possível verificar o PIN"));}
       }else if(staging&&worker_ok&&operation!=6&&operation!=7&&operation!=8){if(operation==4){free(series_catalog);series_catalog=inventory;series_count=count;parent_series=selected;}else free(inventory);inventory=staging;staging=NULL;count=staging_count;if(operation!=4){total=staging_total;build_groups();}source_loaded=1;
@@ -2706,12 +2716,14 @@ static void gv_snapshot(void){
 }
 /* Cartoes desenha quatro canais por vez. Como `gv_off` tambem e o inicio da
  * janela copiada, revelar uma linha fora dessas quatro desloca os dois. */
+static void gk_tocar(int id);
+static int gk_tem(void),gk_pagina(void),gk_seta(SDL_Keycode k),gk_voltar(void);
 static void gd_cart_revelar_linha(void){
   if(strcmp(gv_pagina,"cartoes"))return;
   if(gv_match<1){gd_cart_lin=gv_lin=gv_off=0;return;}
   if(gd_cart_lin<0)gd_cart_lin=0;
   else if(gd_cart_lin>=gv_match)gd_cart_lin=gv_match-1;
-  int off=gd_topo(gv_off,gd_cart_lin,4,gv_match,1);
+  int off=gd_topo(gv_off,gd_cart_lin,gk_tem()?7:4,gv_match,1);
   gv_lin=gd_cart_lin;
   if(off!=gv_off){gv_off=off;gv_snap_force=1;gv_snapshot();}
 }
@@ -2928,7 +2940,8 @@ static char gv_prev_trava[80];
 static GVCh *gv_pin_ch(int i){return i>=0&&i<gv_npins?&gv_pins[i]:NULL;}
 static GVCh *gv_canal_focado(void){
   if(gv_zone==1)return gv_pin_ch(gv_pin);
-  if(gv_zone==6)return gd_cart_lado&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+gv_n?&gv_ch[gd_cart_lin-gv_off]:NULL;
+  /* Cartoes na TV: com o foco nas categorias o cartao aberto continua sendo o canal. */
+  if(gv_zone==6)return (gd_cart_lado||gk_pagina())&&gd_cart_lin>=gv_off&&gd_cart_lin<gv_off+gv_n?&gv_ch[gd_cart_lin-gv_off]:NULL;
   return gv_focus();
 }
 static GVCh *gv_canal_focado_ou_primeiro(void){GVCh *c=gv_canal_focado();return c?c:gv_n?&gv_ch[0]:NULL;}
@@ -3420,6 +3433,7 @@ static void g5p_botao(int id,const char *text,const char *icon,GfxRect r,int row
   gd_tx(e,text,ink,x+ic,r.y+(r.h-gd_caixa(e))*.5f,r.w-32-ic+4);
 }
 #include "guiav5_entrada.inc"
+#include "guiav5_parental.inc"
 static void gv_draw_sheet(int err){
   if(gd_folha_ilha(screen)||!strcmp(screen,"numero"))gd_ilha_desenhar(screen);
   else if(!strcmp(screen,"dvr-lista"))gv_dvr_sheet();
@@ -3681,7 +3695,7 @@ static void gv_screen(void){
     }
   }
   /* Filtro sem canais: o foco fica na faixa, nunca numa grade vazia. */
-  if(!ov&&gv_total_n&&!gv_sports()&&gv_match<1&&(gv_zone==0||(gv_zone==6&&gd_cart_lado)))gd_filtros_entrar();
+  if(!ov&&gv_total_n&&!gv_sports()&&!gk_pagina()&&gv_match<1&&(gv_zone==0||(gv_zone==6&&gd_cart_lado)))gd_filtros_entrar();
   gv_pag_t=g5_passo(gv_pag_t,gv_dt);
   int sai=gv_sai_t>0&&gv_sai[0]&&strcmp(gv_sai,screen);
   /* the closing sheet sits under a sheet opened over it, over one it returns to */
@@ -3830,7 +3844,7 @@ static void gv_go(const char *name){
   if((gv_zone==5||gv_zone==4)&&!gv_overlay_nome(name))focus=f0;   /* a tab keeps its focus */
   if(!strcmp(name,"dock"))gv_zone=1;
   if(!strcmp(name,"categorias")&&gv_total_n){gv_zone=9;focus=GD_ID_CATEGORIA;}
-  if(!strcmp(name,"cartoes")){gv_tdesl=0;gv_tfoc=0;if(gv_zone==0)gv_zone=6;}
+  if(!strcmp(name,"cartoes")){if(gk_tem()&&strcmp(gv_pagina,"cartoes"))gd_cart_lado=1;gv_tdesl=0;gv_tfoc=0;if(gv_zone==0)gv_zone=6;}
   if(!strcmp(name,"grade")&&gv_zone==6)gv_zone=0;
   if(!strncmp(name,"epg-",4)&&strcmp(name,"epg-saude"))gv_verif_estado=!strcmp(name,"epg-adicionado")?1:!strcmp(name,"epg-falha")?2:0;
 }
@@ -4246,10 +4260,12 @@ static int gv_activate(void){
   if(gv_zone==6&&!gd_cart_lado){
     GdTile t;
     if(gd_tile_get(gv_card,&t)){char g[64];snprintf(g,sizeof g,"%s",t.grupo);int k=gv_card;
+      if(gk_pagina())gk_tocar(k);
+      if(gk_pagina()&&!strcmp(gv_grupo,g))g[0]=0;   /* OK na categoria ligada limpa o filtro */
       gv_fonte[0]=0;float rol=gv_card_scroll;gv_filtrar(g,"cartoes");gv_card_scroll=rol;   /* a grade de cartoes nao anda no OK */
       gv_zone=6;gd_cart_lado=0;gv_card=k;gd_cart_revelar();}
     return 1;}
-  if(gv_zone==6||gv_zone==0){c=gv_canal_focado();
+  if(gv_zone==6||gv_zone==0){c=gv_canal_focado();if(gk_pagina())gk_tocar(1000+gd_cart_lin);
     if(c){EpgProg *p=gv_prog(c);
       /* Sem programa no ar, uma grade atrasada pode expor so o proximo
        * programa. Ele nao vira lembrete no OK do agora; isso so vale depois
@@ -4468,6 +4484,7 @@ static int gv_event(SDL_Keycode k,int repeat){
     if(gv_sports()){gs_back();return 1;}
     if(gv_overlay()){gv_voltar();return 1;}
     if(gv_past()){gv_go(gv_cartoes()?"cartoes":"grade");if(gv_zone!=6)gv_zone=0;return 1;}
+    if(gk_voltar())return 1;
     /* Desktop: the native sidebar is always there, so Back leaves the page. */
     if(gv_exit_armed||layout_desktop_ativo()){guia_fechar();g5ui_close();gv_exit_armed=0;return 1;}
     if((gv_zone==0||gv_zone==6)&&gv_total_n){gd_filtros_entrar();gv_exit_armed=1;return 1;}
@@ -4552,6 +4569,7 @@ static int gv_event(SDL_Keycode k,int repeat){
     }
     if(!repeat){gv_ok_desde=SDL_GetTicks();if(!gv_ok_desde)gv_ok_desde=1;gv_ok_longo=0;}
     return 1;}
+  if(gk_seta(k))return 1;
   int chp=k==SDLK_PAGEUP||k==SDLK_PAGEDOWN;
   if(chp&&gv_zone==0){gv_mover_linha((k==SDLK_PAGEUP?-1:1)*gd_vis(gd_doca()));return 1;}
   if(chp&&gv_zone==6&&gd_cart_lado){

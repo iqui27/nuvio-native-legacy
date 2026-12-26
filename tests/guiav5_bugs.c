@@ -392,8 +392,7 @@ int main(void) {
          "Back mid-opening keeps the island shape");}
   gv_sai_t=0;gv_sai[0]=0;memset(&gd_ilha_est,0,sizeof gd_ilha_est);
   /* Codex #983: Cards columns fit the dock width in portrait and on TV. */
-  CHECK(gd_cart_cols((GfxRect){48,574,1824,458})==3,"TV dock keeps three category columns");
-  CHECK(gd_cart_cols((GfxRect){48,574,984,458})<3,"narrow dock drops category columns");
+  CHECK(!gk_tem()||(gd_cart_cols((GfxRect){48,574,1824,458})==2&&gd_cart_rows((GfxRect){48,574,1824,458})==3),"Cartoes na TV: categorias em 2 x 3");
   /* Codex #983: the preview lock clears when the guide reopens. */
   snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s","channel-a");gv_abrir("grade");
   CHECK(!gv_prev_trava[0],"reopening the guide clears the preview lock");
@@ -557,9 +556,9 @@ int main(void) {
   gv_fonte[0]=0;snprintf(gv_pagina,sizeof gv_pagina,"cartoes");snprintf(screen,sizeof screen,"cartoes");
   gv_off=gv_lin=gd_cart_lin=0;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
   for(int i=0;i<4;i++)gv_event(SDLK_DOWN,0);
-  CHECK(gd_cart_lin==4&&gv_off==2,"Cards Down reveals the fifth channel with the next one already in view");
+  CHECK(gd_cart_lin==4&&gv_off==0,"Cartoes: o quinto canal ja cabe na sanfona de sete");
   gv_event(SDLK_PAGEDOWN,0);
-  CHECK(gd_cart_lin==8&&gv_off==6,"Cards PageDown advances through the channel list");
+  CHECK(gd_cart_lin==8&&gv_off==3,"Cartoes: PageDown rola e deixa o proximo a vista");
   gv_event(SDLK_PAGEUP,0);
   CHECK(gd_cart_lin==4&&gv_off==3,"Cards PageUp returns through the channel list");
   {GfxRect d=gd_doca();int nc=gd_cart_cols(d);
@@ -579,13 +578,13 @@ int main(void) {
   CHECK(!strcmp(screen,"canal-opcoes")&&focus==1923,"G-14 channel menu opens on EPG action");
   num_focus=0;gv_folha_t=1;gv_screen();
   gv_event(SDLK_UP,0);
+  CHECK(focus==1924,"G-14 channel menu reaches logo action");
+  gv_event(SDLK_UP,0);
   CHECK(focus==1921,"G-14 channel menu reaches rename action");
   gv_event(SDLK_UP,0);
   CHECK(focus==1920,"G-14 channel menu reaches favorite action");
-  gv_event(SDLK_DOWN,0);gv_event(SDLK_DOWN,0);
+  for(int i=0;i<3;i++)gv_event(SDLK_DOWN,0);
   CHECK(focus==1923,"G-14 channel menu returns to EPG action");
-  gv_event(SDLK_DOWN,0);
-  CHECK(focus==1924,"G-14 channel menu reaches logo action");
   gv_event(SDLK_DOWN,0);
   CHECK(focus==1925,"G-14 channel menu reaches folder action");
   gv_event(SDLK_DOWN,0);
@@ -612,7 +611,7 @@ int main(void) {
     sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;
   }
   adotarStaging();estado=G_PRONTO;gv_grupo[0]=0;gv_fonte[0]=0;
-  saw_fonte_d=0;gv_go("opcoes");gd_opcoes_folha();
+  saw_fonte_d=0;gv_go("opcoes");focus=GD_OP_FONTE_ID+2;gd_opcoes_folha();
   CHECK(saw_fonte_d,"Options draws the fourth source filter");
   focus=GD_OP_FONTE_ID+3;gv_activate();
   CHECK(!strcmp(gv_fonte,chave_d),"Options activates the fourth source filter");
@@ -782,19 +781,16 @@ int main(void) {
     CHECK(saw_short_program,"portrait short programme keeps a compact visible title"); }
   /* Cartoes e uma leitura do agora: ao voltar da navegacao temporal para essa
    * pagina, OK na linha sintoniza o canal em vez de virar lembrete. */
-  {/* Grade <-> Cartoes: uma dock so. Ela desce quadro a quadro, inverte da pose
-    * em que esta e as contas de linha valem a dock assentada desde o 1o quadro. */
+  {/* Grade <-> Cartoes: duas paginas que cruzam em 160 ms; a dock nao muda de forma. */
     char ult0[48];snprintf(ult0,sizeof ult0,"%s",gv_pag_ult);
     gv_pag_ult[0]=0;gd_cart_passo(0);snprintf(gv_pag_ult,sizeof gv_pag_ult,"grade");
-    float ini=gd_doca().y,ant=ini,maior=0,meio;int sobe=1,vis_ok=1,k=0;
-    gv_go("cartoes");
-    int rows=gd_cart_rows(gd_doca_em(1));
-    for(;k<8;k++){gd_cart_passo(1/60.0f);float y=gd_doca().y;sobe&=y>ant;maior=fmaxf(maior,y-ant);ant=y;vis_ok&=gd_cart_rows(gd_doca())==rows;}
-    meio=ant;gv_go("grade");gd_cart_passo(1/60.0f);
-    CHECK(sobe&&vis_ok&&meio<GD_TOPO_CARTOES&&maior<(GD_TOPO_CARTOES-ini)*.25f,"Grade to Cards moves one dock from the first frame, without a jump");
-    CHECK(gd_doca().y<meio&&meio-gd_doca().y<maior*1.5f,"going back midway starts from the current dock pose");
-    gv_go("cartoes");for(k=0;k<60;k++)gd_cart_passo(1/60.0f);
-    CHECK(gd_doca().y==GD_TOPO_CARTOES,"Cards dock settles at its board height");
+    float y0=gd_doca().y;
+    gv_go("cartoes");gd_cart_passo(1/60.0f);
+    CHECK(gd_cart_t>0&&gd_cart_t<1&&gd_doca().y==y0,"Grade -> Cartoes cruza desde o primeiro quadro, com a dock parada");
+    float meio=gd_cart_t;gv_go("grade");gd_cart_passo(1/60.0f);
+    CHECK(gd_cart_t<meio,"voltar no meio parte da pose em que esta");
+    gv_go("cartoes");for(int k=0;k<60;k++)gd_cart_passo(1/60.0f);
+    CHECK(gd_cart_t==1,"Cartoes assenta");
     snprintf(gv_pag_ult,sizeof gv_pag_ult,"%s",ult0);}
   gd_cart_lado=1;gd_cart_lin=gv_lin=2;gv_zone=6;focus=-1;
   CHECK(gv_tfoc==0,"entering Cards clears explicit future time focus");

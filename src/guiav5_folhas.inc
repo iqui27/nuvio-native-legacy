@@ -93,8 +93,14 @@ static void gd_opcoes_folha(void){
   /* Com mais de uma fonte, ver so os canais de uma delas. */
   if(mostra){
     gf_grupo(i18n("Ver só uma fonte"));
-    for(int i=0,n=0;n<mostra&&guia_fonte_saude(i,&f);i++){
+    /* Tres a vista: a janela anda com o foco e deixa sempre a proxima aparecendo. */
+    static int topo;int sel=-1;
+    for(int i=0,n=0;guia_fonte_saude(i,&f);i++)if(guia_fonte_ligada(i)){if(focus==GD_OP_FONTE_ID+i)sel=n;n++;}
+    topo=sel>=0?gd_topo(topo,sel,mostra,nf,1):focus==5134?0:topo;
+    if(topo>nf-mostra)topo=nf-mostra;
+    for(int i=0,n=-topo;n<mostra&&guia_fonte_saude(i,&f);i++){
       if(!guia_fonte_ligada(i))continue;
+      if(n<0){n++;continue;}
       snprintf(sub,sizeof sub,i18n(f.canais==1?"%s canal":"%s canais"),gd_int(f.canais));
       gf(GD_OP_FONTE_ID+i,"aj_radio-tower",f.nome,sub,NULL,f.chave&&!strcmp(gv_fonte,f.chave)?GF_MARCA:GF_SETA);n++;
     }

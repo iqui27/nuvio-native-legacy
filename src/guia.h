@@ -187,6 +187,12 @@ void  guia_logo_placa(const char *logo, const char *nome, GfxRect r, float raioP
                       float enche, float foco, float a);
 // 1 quando a logo e recortada (sem fundo proprio) e pode ficar solta sobre a cena.
 int   guia_logo_solta(const char *logo, GfxRect r, float a);
+// O fundo da placa de uma marca clara (0 = o padrao). Sobre pagina quase preta ele
+// sobe um tom, para o disco nao sumir; quem muda devolve a zero.
+extern unsigned guia_logo_base;
+// A cor que a placa desta logo tera em repouso, para a peca em volta continuar nela.
+// 0 enquanto a imagem nao chegou.
+int   guia_logo_cor(const char *logo, float rgb[3]);
 void  guia_logo_desenhar(const char *logo, const char *nome, GfxRect cx,
                          float maxW, float maxH, float tom, float a);
 // Pilula vermelha "AO VIVO" de 32 px; devolve a largura.

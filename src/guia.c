@@ -5853,17 +5853,35 @@ static int logoMarca(const char *logo, GfxRect r, float enche, GLuint *t, LogoMe
   if (*mh > r.h * enche) { *mh = r.h * enche; *mw = *mh * ap; }
   return 1;
 }
+unsigned guia_logo_base;
+// A cor do fundo da peca. Devolve 1 quando a marca, preta, vira branca.
+static int logoFundo(const LogoMedida *m, float cor[3]) {
+  unsigned base = guia_logo_base ? guia_logo_base : LOGO_ESCURO;
+  const float e[3] = { GFX_TOK_RGB(base) };
+  memcpy(cor, e, sizeof e);
+  if (m->tipo != LOGO_RECORTE) { for (int k = 0; k < 3; k++) cor[k] = (float)m->cor[k] / 255.0f; return 0; }
+  if (m->escura > 70 && m->croma < 20 && m->clara < 8) return 1;
+  if (m->escura > 14 && m->clara < m->escura) for (int k = 0; k < 3; k++) cor[k] = 0.955f;
+  return 0;
+}
+int guia_logo_cor(const char *logo, float rgb[3]) {
+  LogoMedida m;
+  if (!logo || !logo[0] || !tex_logo_medida(logo, &m)) return 0;
+  logoFundo(&m, rgb);
+  return 1;
+}
 void guia_logo_placa(const char *logo, const char *nome, GfxRect r, float raioPx,
                      float enche, float foco, float a) {
   GLuint t = 0;
   LogoMedida m;
-  float mw, mh, meiaW = 0.5f, meiaH = 0.5f, jan[4], cor[3] = { GFX_TOK_RGB(LOGO_ESCURO) }, vira = 0.0f, viraMarca = 0.0f;
+  float mw, mh, meiaW = 0.5f, meiaH = 0.5f, jan[4], cor[3], vira = 0.0f, viraMarca = 0.0f;
   if (enche <= 0.0f) enche = 0.84f;
   if (!logoMarca(logo, r, enche, &t, &m, &mw, &mh)) {
     char ini[16];
     TxtLinha l;
     float lado = r.w < r.h ? r.w : r.h;
-    gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(LOGO_ESCURO), a);
+    unsigned base = guia_logo_base ? guia_logo_base : LOGO_ESCURO;
+    gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(base), a);
     iniciaisDe(nome ? nome : "", ini, sizeof ini);
     if (!ini[0]) return;
     l = txt_linha_corta_bruta(lado >= 180.0f ? TXT_PAPEL_T44 : lado >= 80.0f ? TXT_HEADLINE : txt_papel_vod(lado >= 40.0f ? 20 : 16, 700),
@@ -5871,7 +5889,7 @@ void guia_logo_placa(const char *logo, const char *nome, GfxRect r, float raioPx
     txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, 0.88f * a);
     return;
   }
-  if (m.tipo != LOGO_RECORTE) for (int k = 0; k < 3; k++) cor[k] = (float)m.cor[k] / 255.0f;
+  viraMarca = (float)logoFundo(&m, cor);
   if (m.tipo == LOGO_ARTE) {                   // bandeira, foto: preenche a peca
     float ap = tex_aspecto(logo) * m.w / m.h, ar = r.w / r.h;
     if (ap > ar * 1.35f || ap * 1.35f < ar) {    // faixa: cortar comeria a marca, entao cabe inteira
@@ -5879,11 +5897,7 @@ void guia_logo_placa(const char *logo, const char *nome, GfxRect r, float raioPx
     } else { jan[2] = m.w * (ap > ar ? ar / ap : 1.0f); jan[3] = m.h * (ap > ar ? 1.0f : ap / ar); }
     jan[0] = m.x + (m.w - jan[2]) * 0.5f; jan[1] = m.y + (m.h - jan[3]) * 0.5f;
   } else {
-    int clara;
-    if (m.tipo == LOGO_FUNDO) ;
-    else if (m.escura > 70 && m.croma < 20 && m.clara < 8) viraMarca = 1.0f;   // marca preta: branca no escuro
-    else if (m.escura > 14 && m.clara < m.escura) for (int k = 0; k < 3; k++) cor[k] = 0.955f;
-    clara = cor[0] * 0.299f + cor[1] * 0.587f + cor[2] * 0.114f > 0.62f;
+    int clara = cor[0] * 0.299f + cor[1] * 0.587f + cor[2] * 0.114f > 0.62f;
     if (clara && (foco >= 1.5f || !ajustes_foco_acento())) vira = anim_clamp((foco - 0.42f) * 8.0f, 0.0f, 1.0f);
     meiaW = 0.5f * mw / r.w; meiaH = 0.5f * mh / r.h;
     jan[2] = m.w * r.w / mw; jan[3] = m.h * r.h / mh;

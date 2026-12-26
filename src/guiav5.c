@@ -182,7 +182,7 @@ int g5_restricted(const G5Rules *r,const G5Lease *lease,const G5Item *it,int pro
   for(int i=0;i<r->channel_count&&i<G5_RULES_MAX;i++)if(!strcmp(r->blocked_channels[i],it->id))locked=1;
   if(!locked)return 0;
   return !(lease && !r->kids && lease->profile==profile && lease->expires>now &&
-    !strcmp(lease->source,it->source) && (!lease->id[0] || !strcmp(lease->id,it->id)));
+    (!strcmp(lease->source,"*") || !strcmp(lease->source,it->source)) && (!lease->id[0] || !strcmp(lease->id,it->id)));
 }
 void g5_grant(G5Lease *l,int profile,const char *source,const char *id,time_t now,int seconds,int verified){
   if(verified!=1 || seconds<1 || seconds>14400)return;

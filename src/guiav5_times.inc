@@ -38,7 +38,7 @@ static void gt_vitrine_jogo(const EspEvento *e, int spoiler) {
   for (int p = 0; p < e->nParticipantes && p < 2 && e->nParticipantes == 2; p++) {
     float cx = p ? 791.0f : 441.0f;
     gs_team(&e->participantes[p], sport, cx - 85.0f, 325.0f, 170.0f);
-    gt_centro(GD_PAPEL(30, 700), gj_curto(&e->participantes[p]), cx, 519.0f, 320.0f);
+    gt_centro(GD_PAPEL(29, 700), gj_curto(&e->participantes[p]), cx, 519.0f, 320.0f);
   }
   gs_mc_minuto(e->detalhe, min, sizeof min);
   if (e->estado == 1) snprintf(t, sizeof t, "%s%s%s", i18n("Ao vivo"), min[0] ? " · " : "", min);

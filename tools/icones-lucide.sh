@@ -71,7 +71,7 @@ smile list-plus check-check layout-template thumbs-down
 list-music copy-plus circle-user
 cake map-pin id-card drama
 image-off file-pen
-search-x clock-3 calendar-range list-checks
+search-x clock-3 calendar-range list-checks folder-lock eye-closed blocks
 usb monitor-x calendar-clock calendar-plus calendar-x skip-back arrow-up-right layout-panel-left
 library-big triangle diamond notebook-pen
 bell-off bell-plus calendar-check
