@@ -111,10 +111,10 @@ static const struct { short modo; const char *defs; } PV[PV_N] = {
   // O par difere so no pontilhado: cada TV usa (e monta) um dos dois.
   [PV_GRAD]      = { GFX_GRAD4,    "#define NV_VAR_RETO 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
   [PV_GRAD_LEVE] = { GFX_GRAD4,    "#define NV_VAR_RETO 1\n#define NV_RUIDO_FIXO nv_ruido_leve()\n" },
-  [PV_RADIAL]      = { GFX_GRAD4,  "#define NV_VAR_RADIAL 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
-  [PV_RADIAL_LEVE] = { GFX_GRAD4,  "#define NV_VAR_RADIAL 1\n#define NV_RUIDO_FIXO nv_ruido_leve()\n" },
-  [PV_CANTO]       = { GFX_GRAD4,  "#define NV_VAR_CANTO 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
-  [PV_CANTO_LEVE]  = { GFX_GRAD4,  "#define NV_VAR_CANTO 1\n#define NV_RUIDO_FIXO nv_ruido_leve()\n" },
+  [PV_RADIAL]      = { GFX_GRAD4,  "#define NV_VAR_RADIAL 1\n#define NV_VAR_RAMPA 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
+  [PV_RADIAL_LEVE] = { GFX_GRAD4,  "#define NV_VAR_RADIAL 1\n#define NV_VAR_RAMPA 1\n#define NV_RUIDO_FIXO nv_ruido_leve()\n" },
+  [PV_CANTO]       = { GFX_GRAD4,  "#define NV_VAR_CANTO 1\n#define NV_VAR_RAMPA 1\n#define NV_DITHER_BAYER 1\n#define NV_RUIDO_FIXO nv_ruido_bayer()\n" },
+  [PV_CANTO_LEVE]  = { GFX_GRAD4,  "#define NV_VAR_CANTO 1\n#define NV_VAR_RAMPA 1\n#define NV_RUIDO_FIXO nv_ruido_leve()\n" },
 };
 static Programa progsVar[PV_N];
 static int varFalhou[PV_N];
@@ -2151,7 +2151,9 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // As mesmas paradas com tintas diferentes, sem desvio nem `discard`: passado o fim de
   // um trecho a mistura dele vale 1 e o proximo parte da cor certa. uRampa: inicios,
   // inversos + eixo e, no radial, centro e inverso dos semi-eixos.
-  "#elif defined(NV_VAR_RADIAL) || defined(NV_VAR_CANTO)\n"
+  // #ifdef aninhado: o YaGL (emulador da Samsung) cai com #if e #elif.
+  "#else\n"
+  "#ifdef NV_VAR_RAMPA\n"
   "uniform vec4 uG4c0;\n"
   "uniform vec4 uG4c1;\n"
   "uniform vec4 uG4c2;\n"
@@ -2190,6 +2192,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (a <= 0.0005) discard;\n"
   "  gl_FragColor = nv_dither(c.rgb, a);\n"
   "}\n"
+  "#endif\n"
   "#endif\n",
   // GFX_SOMBRA_CX — box-shadow do CSS em forma fechada. O quad e o retangulo
   // da sombra crescido 3 sigma; uG4p e a caixa (ja deslocada) em fracao do
