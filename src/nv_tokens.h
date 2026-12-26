@@ -283,6 +283,9 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_BIBLIO_ROW_GLASS           0xFFFFFF33u  // $biblio-row-glass
 #define NV_C_BIBLIO_ROW_SOLID           0x40434EFFu  // $biblio-row-solid
 #define NV_C_BLUE                       0x5B9BFFFFu  // $blue
+#define NV_C_CALIBRA_LAVADO             0x141517FFu  // $calibra-lavado
+#define NV_C_CALIBRA_OPCAO_SOMBRA       0x0000008Cu  // $calibra-opcao-sombra
+#define NV_C_CALIBRA_PAINEL_SOMBRA      0x000000A6u  // $calibra-painel-sombra
 #define NV_C_CARD_SOFT                  0xFFFFFF0Du  // $card-soft
 #define NV_C_CORAL                      0xE8844AFFu  // $coral
 #define NV_C_CTA_BROTHERS               0xD9A25EFFu  // $cta-brothers
@@ -677,6 +680,8 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_TEXT_MUTED                 0xFFFFFF99u  // $text-muted
 #define NV_C_TEXT_PRIMARY               0xFFFFFFFFu  // $text-primary
 #define NV_C_TEXT_SECONDARY             0xD2CBD9FFu  // $text-secondary
+#define NV_C_TRILHO_OPCAO_SOMBRA        0x00000073u  // $trilho-opcao-sombra
+#define NV_C_TRILHO_VEU_LATERAL         0x000000E6u  // $trilho-veu-lateral
 #define NV_C_V3_AC                      0xEDC137FFu  // $v3-ac
 #define NV_C_V3_BG                      0x0E0E11FFu  // $v3-bg
 #define NV_C_V3_ERRO                    0xFF5A52FFu  // $v3-erro

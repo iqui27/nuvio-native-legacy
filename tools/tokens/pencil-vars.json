@@ -2698,5 +2698,25 @@
   "veu-tela-vidro": {
     "type": "color",
     "value": "#0000004D"
+  },
+  "calibra-lavado": {
+    "type": "color",
+    "value": "#141517"
+  },
+  "calibra-painel-sombra": {
+    "type": "color",
+    "value": "#000000A6"
+  },
+  "calibra-opcao-sombra": {
+    "type": "color",
+    "value": "#0000008C"
+  },
+  "trilho-veu-lateral": {
+    "type": "color",
+    "value": "#000000E6"
+  },
+  "trilho-opcao-sombra": {
+    "type": "color",
+    "value": "#00000073"
   }
 }
