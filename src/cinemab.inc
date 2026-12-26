@@ -981,9 +981,10 @@ static void cbEpFaixa(const CatEp *e, GfxRect c, float a) {
   cap = (GfxRect){ c.x + 24.0f, pe - BT_FINO, bt_larg("aj_play", rot, NULL, BT_FINO), BT_FINO };
   if (fim) {
     const char *sv = i18n("Visto");
+    static const float FUNDO[3] = { 0.051f, 0.067f, 0.086f };
     float w1 = 43.0f + cbTextoLarg(TXT_CB_20M, sv) + 14.0f;
     GfxRect v = { cap.x, pe - BT_FINO - 4.0f, w1 + cap.w + 4.0f, BT_FINO + 8.0f };
-    gfx_cor(v, 0.5f, 0.051f, 0.067f, 0.086f, 0.78f * a);
+    gfx_cor(v, 0.5f, FUNDO[0], FUNDO[1], FUNDO[2], 0.78f * a);
     movfoco_fio(v, 0.17f, a);
     cbIcone("aj_check", v.x + 18.0f, v.y + 16.0f, 20.0f, NV_C_GLASS_FG, a);
     cbTexto(TXT_CB_20M, sv, NV_C_GLASS_FG, v.x + 45.0f, v.y + 14.0f, a);
@@ -1449,7 +1450,7 @@ static void cbGrandeDesenhar(float a) {
   a *= anim_suave(cbGd.a);
   if (a <= 0.002f) return;
   gfx_sombra_caixa(cbGd.r, cbGd.raio, 0.0f, 18.0f, 44.0f, cbAlfa(NV_C_FLOW00_SHADOW, a));
-  if (cbGd.t < 1.0f || !cbGd.url[0] || !tex_obter(cbGd.url)) gfx_cor(cbGd.r, cbGd.raio / cbGd.r.h, 0.075f, 0.08f, 0.09f, a);
+  if (cbGd.t < 1.0f || !cbGd.url[0] || !tex_obter(cbGd.url)) gfx_cor(cbGd.r, cbGd.raio / cbGd.r.h, GFX_TOK_RGB(NV_C_HOME21_C_131417), a);
   // Uma apaga, a outra acende: nem aqui duas imagens se somam.
   if (cbFoE > 0.5f) {   // na lista a foto nova cobre a antiga, no mesmo quadro: sem passar pelo escuro
     static float espera;
@@ -3048,8 +3049,8 @@ static float cbReTrecho(int i, float x, float y, TxtEstilo est, float larg, floa
   if (!t) return 0.0f;
   if (extras_comentario_spoiler(0, i))
     return txt_bloco_corta_bruto(est, i18n("Esta resenha conta partes da história. Abra a leitura para revelar."),
-                                 GFX_TOK_BYTES(cbReEscura ? 0x121316FFu : NV_C_GLASS_FG_62), x, y, larg, lh, a, linhas);
-  return cbTrkBloco(est, cbReTrechoTexto(t, est, larg, trk, linhas), cbReEscura ? 0x121316FFu : NV_C_GLASS_FG, x, y, larg * 1.01f, lh, trk, a, linhas);
+                                 GFX_TOK_BYTES(cbReEscura ? NV_C_HOME21_C_121316 : NV_C_GLASS_FG_62), x, y, larg, lh, a, linhas);
+  return cbTrkBloco(est, cbReTrechoTexto(t, est, larg, trk, linhas), cbReEscura ? NV_C_HOME21_C_121316 : NV_C_GLASS_FG, x, y, larg * 1.01f, lh, trk, a, linhas);
 }
 // `lado` = com a lista aberta: a coluna estreita e o trecho ganha linhas.
 static void cbReBloco(int i, float dx, float aMeta, float aTxt, float dyMeta, int lado) {
@@ -3906,9 +3907,10 @@ static void cbDetalhes(float a, float t) {
       ar = a * anim_mistura(cabe, 1.0f, k);
       if (r.x < NV_TELA_W && r.x + r.w > 0 && ar > 0.002f) {
         float pl = anim_mistura(i == 0 ? 0.11f : 0.0f, 0.08f - 0.02f * f, k);
+        static const float LOUSA[3] = { 0.12f, 0.125f, 0.14f };   // atras da marca em foco
         BtAntes ant;
         (void)s; (void)foco_vivo(&dono, i, i == foco); ant = bt_ergue(r, 24.0f, f, 1.0f, ar * k);
-        if (f > 0.004f) gfx_cor(r, 24.0f / r.h, 0.12f, 0.125f, 0.14f, f * k * ar);
+        if (f > 0.004f) gfx_cor(r, 24.0f / r.h, LOUSA[0], LOUSA[1], LOUSA[2], f * k * ar);
         if (pl > 0.002f) gfx_cor(r, 24.0f / r.h, 1, 1, 1, pl * ar);
         lh = anim_mistura(hA, fminf(cbDeLogoH(lg, 0) * 1.35f * (1.0f + 0.2f * f), r.h - 40.0f), k); lw = cbDeMarcaW(lg, lh, anim_mistura(178.0f, 198.0f * (1.0f + 0.2f * f), k));
         if (lw > 0.0f) cbDeMarca(lg, r.x + (r.w - lw) * 0.5f, r.y + (r.h - lh) * 0.5f, lh, lw + 0.5f, ar);

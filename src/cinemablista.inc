@@ -23,6 +23,9 @@
 #define CB_FO_D   (CB_FO_X + CB_FO_W - 24.0f)
 #define CB_FO_TY  (CB_FO_Y + 12.5f)
 #define CB_FO_AY  (CB_FO_Y + 80.0f)
+// As tintas da pelicula e do disco: sao do desenho, nao da interface.
+static const float CB_PELICULA[3] = { 0.012f, 0.013f, 0.016f }, CB_FOTOGRAMA[3] = { 0.02f, 0.021f, 0.025f };
+static const float CB_SULCO[3] = { 0.93f, 0.94f, 0.95f }, CB_SULCO_BORDA[3] = { 0.97f, 0.98f, 0.98f };
 #define CB_LI_TOPO 138.0f     // a primeira linha, contada do alto da folha
 enum { FO_LINHAS = 0, FO_CABECA, FO_LADO };
 static int   cbFoUlt, cbFoZona, cbFoAcao;
@@ -156,7 +159,7 @@ static void cbLiMeio(TxtEstilo est, const char *s, float cx, float y, float larg
 // linha em foco a luz do projetor passa por elas.
 static void cbLiPelicula(float y0, float y1, float fase, float luz, float a) {
   float y, x0 = CB_FO_X + 15.0f;
-  gfx_cor((GfxRect){ x0, y0, 158.0f, y1 - y0 }, 0, 0.012f, 0.013f, 0.016f, 0.86f * a);
+  gfx_cor((GfxRect){ x0, y0, 158.0f, y1 - y0 }, 0, CB_PELICULA[0], CB_PELICULA[1], CB_PELICULA[2], 0.86f * a);
   for (y = y0 + fmodf(fase - y0, 21.5f) - 21.5f; y < y1; y += 21.5f) {
     float o = anim_mistura(0.13f, 0.86f, luz) * a;
     if (y + 10.0f < y0) continue;
@@ -182,7 +185,7 @@ static void cbLiEp(int i, GfxRect c, float f, float cam, float a) {
   if (k > 0.004f) {
     GfxRect ce = { r.x - 1.0f, r.y - 1.0f, 165.0f, r.h + 2.0f };
     float y;
-    gfx_cor(ce, 20.0f / ce.h, 0.02f, 0.021f, 0.025f, k * a);
+    gfx_cor(ce, 20.0f / ce.h, CB_FOTOGRAMA[0], CB_FOTOGRAMA[1], CB_FOTOGRAMA[2], k * a);
     for (y = c.y; y < r.y + r.h - 12.0f; y += 21.5f) if (y + 5.0f > r.y + 2.0f) {
       gfx_cor((GfxRect){ CB_FO_X + 19.0f, y + 5.0f, 7.0f, 11.0f }, 2.5f / 11.0f, 1, 1, 1, 0.92f * k * a);
       gfx_cor((GfxRect){ CB_FO_X + 162.0f, y + 5.0f, 7.0f, 11.0f }, 2.5f / 11.0f, 1, 1, 1, 0.92f * k * a);
@@ -192,7 +195,7 @@ static void cbLiEp(int i, GfxRect c, float f, float cam, float a) {
   tx0 = u[0] && !tex_falhou(u) ? tex_obter(u) : 0;
   if (tx0 && epOculto(e)) tx0 = gfx_desfocado(tx0, u);
   if (tx0) gfx_arte_cover_pb(im, tx0, tex_aspecto(u), 6.0f, 0, 0.0f, a); else gfx_cor(im, 6.0f / im.h, 1, 1, 1, 0.10f * a);
-  if (visto && k < 1.0f) gfx_cor(im, 6.0f / im.h, 0.03f, 0.03f, 0.035f, 0.50f * (1.0f - k) * a);
+  if (visto && k < 1.0f) gfx_cor(im, 6.0f / im.h, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.50f * (1.0f - k) * a);
   if (pct > 0) {
     GfxRect b = { im.x + 10.0f, im.y + im.h - 12.0f, im.w - 20.0f, 4.0f };
     gfx_cor(b, 0.5f, 1, 1, 1, 0.38f * a); b.w = fmaxf(4.0f, b.w * (float)pct / 100.0f); gfx_cor(b, 0.5f, 1, 1, 1, a);
@@ -234,7 +237,7 @@ static void cbLiTela(int i, GfxRect c, float f, float a) {
   ant = bt_ergue(r, 16.0f, f, MOVF_BOTAO, a);
   cbRetrato(u, r, 16.0f, a);
   if (k > 0.004f) {
-    gfx_cor((GfxRect){ cx - 28.0f, cy - 28.0f, 56.0f, 56.0f }, 0.5f, 0.03f, 0.03f, 0.035f, 0.50f * k * a);
+    gfx_cor((GfxRect){ cx - 28.0f, cy - 28.0f, 56.0f, 56.0f }, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.50f * k * a);
     movfoco_icone((GfxRect){ cx - 11.0f, cy - 13.0f, 26.0f, 26.0f }, "aj_play", 1, 1, 1, k * a, chute, movfoco_giro("aj_play"));
   }
   bt_fio(r, 16.0f, f, a);
@@ -328,8 +331,8 @@ static void cbLiDisco(float cy, float a) {
       if (i == toca) gfx_anel(s, 0.5f, fmaxf(3.0f, f - g), c[0], c[1], c[2], 0.22f * a);
       if (k > 0.004f) {   // a luz branca da linha segue no sulco dela: a faixa clareia e as bordas acendem
         GfxRect d2 = { cx - g, cy - g, 2 * g, 2 * g };
-        gfx_anel(s, 0.5f, fmaxf(3.0f, f - g), 0.93f, 0.94f, 0.95f, 0.20f * k * a);
-        gfx_anel(s, 0.5f, 2.0f, 0.97f, 0.98f, 0.98f, 0.90f * k * a); gfx_anel(d2, 0.5f, 2.0f, 0.97f, 0.98f, 0.98f, 0.55f * k * a);
+        gfx_anel(s, 0.5f, fmaxf(3.0f, f - g), CB_SULCO[0], CB_SULCO[1], CB_SULCO[2], 0.20f * k * a);
+        gfx_anel(s, 0.5f, 2.0f, CB_SULCO_BORDA[0], CB_SULCO_BORDA[1], CB_SULCO_BORDA[2], 0.90f * k * a); gfx_anel(d2, 0.5f, 2.0f, CB_SULCO_BORDA[0], CB_SULCO_BORDA[1], CB_SULCO_BORDA[2], 0.55f * k * a);
       }
       if (i == toca) gfx_arco(s, fmaxf(3.0f, f - g), 0.5f, 0.5f * anim_clamp((float)(musicaui_previa_pos() / 30.0), 0.0f, 1.0f), c[0], c[1], c[2], a); }
   }
@@ -341,7 +344,7 @@ static void cbLiDisco(float cy, float a) {
     if (tc) gfx_arte_cover(s, tc, tex_aspecto(al.capa), q, 0, a); else gfx_cor(s, 0.5f, ac->baixo[0], ac->baixo[1], ac->baixo[2], a);
     gfx_sem_girar();
     gfx_anel(s, 0.5f, 2.0f, 0, 0, 0, 0.5f * a);
-    gfx_cor((GfxRect){ cx - 9.0f, cy - 9.0f, 18.0f, 18.0f }, 0.5f, 0.03f, 0.03f, 0.035f, a); }
+    gfx_cor((GfxRect){ cx - 9.0f, cy - 9.0f, 18.0f, 18.0f }, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a); }
 }
 static void cbLiFaixa(int i, GfxRect c, float f, float cam, float a) {
   static MusAlbum al;

@@ -247,10 +247,11 @@ static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int mo
   if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
   if (a <= 0.002f) return ant;
   if (k < 0.996f) {
+    static const float FUMO[3] = { 0.02f, 0.024f, 0.03f };   // escurece a arte sob o vidro
     float q = 1.0f - k * k;
     if (modo & BT_ABA) { if (sel > 0.004f) { gfx_cor(r, raio / r.h, 1, 1, 1, 0.15f * a * sel * q); } }
     else if (modo & BT_ILHA) gfx_cor(r, raio / r.h, 1, 1, 1, (0.08f + 0.12f * sel) * a * q);
-    else { gfx_cor(r, raio / r.h, 0.02f, 0.024f, 0.03f, 0.30f * a * q); gfx_cor(r, raio / r.h, 1, 1, 1, (0.10f + 0.10f * sel) * a * q); }
+    else { gfx_cor(r, raio / r.h, FUMO[0], FUMO[1], FUMO[2], 0.30f * a * q); gfx_cor(r, raio / r.h, 1, 1, 1, (0.10f + 0.10f * sel) * a * q); }
   }
   if (modo & BT_ILHA) {
     if (k > 0.004f) { gfx_sombra_caixa(r, raio, 0, 8, 22, movfoco_cor(0, 0, 0, 0.30f * k * a)); movfoco_volume_raio(r, raio, 0.975f, 0.98f, 0.985f, m->idade, k * a); }

@@ -33,6 +33,9 @@
 #define FC_GR_Y 198.0f
 #define FC_GR_PASSO_Y 438.0f
 #define FC_CHAO NV_C_BG_NEUTRAL
+// As tintas da ficha que nao sao da interface: o cartao sem arte e as pecas das conquistas.
+static const float FC_SEM_ARTE[3] = { 0.106f, 0.110f, 0.125f }, FC_PONTO[3] = { 0.227f, 0.216f, 0.259f };
+static const float FC_COBRE[3] = { 0.941f, 0.627f, 0.353f }, FC_OURO[3] = { 0.961f, 0.753f, 0.290f };
 #define FC_APOIO ((NV_C_GLASS_FG & 0xFFFFFF00u) | 184u)
 
 // Zonas do foco. Valem em todas as abas: 0 abas, 4 cabecalho; as outras sao da aba.
@@ -136,7 +139,7 @@ static void fcCartaz(const FmCredito *c, GfxRect r, float raio, float a) {
   if (!t || f < 0.998f) {
     TxtEstilo est = r.w < 180.0f ? TXT_CB_20B : TXT_CB_22B;
     float w = r.w - 24.0f, lh = r.w < 180.0f ? 25.0f : 28.0f, h;
-    gfx_cor(r, raio / r.h, 0.106f, 0.110f, 0.125f, a);
+    gfx_cor(r, raio / r.h, FC_SEM_ARTE[0], FC_SEM_ARTE[1], FC_SEM_ARTE[2], a);
     if (r.w >= 110.0f && f < 0.4f) {
       h = txt_bloco_corta_bruto(est, c->titulo, 255, 255, 255, 0, 0, w, lh, 0.0f, 3);
       txt_bloco_centro_bruto(est, c->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), r.x + 12.0f, r.y + (r.h - h) * 0.5f, w, lh, 0.85f * a * (1.0f - 2.5f * f), 3);
@@ -171,7 +174,7 @@ static void fcFoto(const char *u, GfxRect r, float raio, float a) {
   float f = u && u[0] ? arteChega(u, t != 0) : 0.0f;
   if (a <= 0.002f) return;
   if (f < 0.998f) {
-    gfx_cor(r, raio / r.h, 0.106f, 0.110f, 0.125f, a);
+    gfx_cor(r, raio / r.h, FC_SEM_ARTE[0], FC_SEM_ARTE[1], FC_SEM_ARTE[2], a);
     if (!t) { float d = r.w * 0.32f; fcIcone("aj_user", r.x + (r.w - d) * 0.5f, r.y + (r.h - d) * 0.5f, d, NV_C_GLASS_FG_32, a); }
   }
   if (t) gfx_arte_cover(r, t, tex_aspecto(u), raio, 0, a * f);
@@ -1001,7 +1004,7 @@ static void fcFundoConquistas(const FdFicha *d, float a) {
   float ouro, c1[3], c2[3];
   if (a <= 0.002f || !fcCqLer(d, fcCqSel, &o)) return;
   ouro = foco_vivo_k(&dono, 0, o.q.nivel >= (o.curta ? 1 : 4), (float)NV_MOTION_VEIL_K);
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 0.035f, 0.024f, 0.051f, a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG), a);
   for (int i = 0; i < 3; i++) { c1[i] = anim_mistura(cbAcet()->baixo[i] * 0.86f, OU1[i], ouro); c2[i] = anim_mistura(CR0[i], CR1[i], ouro); }
   fcRadial(0.52f, 0.10f, 0.55f, 0.65f, c1, 0.55f, a);
   fcRadial(0.80f, 0.38f, 0.35f, 0.475f, c2, anim_mistura(0.30f, 0.40f, ouro), a);
@@ -1015,8 +1018,8 @@ static void fcCristal(int nivel, GfxRect r, float a) {
 static void fcPonto(float cx, float cy, float t, int ok, float a) {
   GfxRect p = { cx - t * 0.5f, cy - t * 0.5f, t, t };
   if (a <= 0.002f) return;
-  if (!ok) { gfx_cor(p, 0.5f, 0.227f, 0.216f, 0.259f, a); return; }
-  gfx_cor(p, 0.5f, 0.941f, 0.627f, 0.353f, a);
+  if (!ok) { gfx_cor(p, 0.5f, FC_PONTO[0], FC_PONTO[1], FC_PONTO[2], a); return; }
+  gfx_cor(p, 0.5f, FC_COBRE[0], FC_COBRE[1], FC_COBRE[2], a);
   gfx_icone((GfxRect){ cx - t * 0.32f, cy - t * 0.32f, t * 0.64f, t * 0.64f }, "aj_check", 0.10f, 0.06f, 0.04f, a);
 }
 // Fila da filmografia: o em foco grande e os outros diminuindo para longe dele.
@@ -1047,7 +1050,7 @@ static void fcCqFila(const FdFicha *d, const FcCq *o, float a) {
     al = a * anim_clamp(4.0f - dist, 0, 1) * anim_clamp(6.0f + dist, 0, 1);
     if (al <= 0.002f) continue;
     fcSombra(r, 10.0f + 8.0f * g, al * (0.3f + 0.7f * g));
-    if (!o->ok[i] && g < 0.99f) gfx_cor(r, 10.0f / h, 0.035f, 0.024f, 0.051f, al);
+    if (!o->ok[i] && g < 0.99f) gfx_cor(r, 10.0f / h, GFX_TOK_RGB(NV_C_BG), al);
     fcCartaz(c, r, 10.0f + 8.0f * g, al * (o->ok[i] ? 1.0f : 0.38f + 0.62f * g));
     if (g > 0.5f && d->st[o->idx[i]].estado == FM_ANDA) fcEstadoCartaz(c, &d->st[o->idx[i]], r, al * (2.0f * g - 1.0f));
     fcPonto(x + w * 0.5f, 684.0f, 20.0f + 6.0f * g, o->ok[i], al);
@@ -1066,14 +1069,14 @@ static void fcCqCurta(const FdFicha *d, const FcCq *o, float a) {
   int ult = -1;
   for (int i = 0; i < o->n; i++) if (o->ok[i]) ult = i; else break;
   gfx_cor((GfxRect){ 205.0f, 690.0f, 218.0f * (float)(o->n - 1), 3.0f }, 0.5f, 1, 1, 1, 0.12f * a);
-  if (ult > 0) gfx_cor((GfxRect){ 205.0f, 690.0f, 218.0f * (float)ult, 3.0f }, 0.5f, 0.941f, 0.627f, 0.353f, a);
+  if (ult > 0) gfx_cor((GfxRect){ 205.0f, 690.0f, 218.0f * (float)ult, 3.0f }, 0.5f, FC_COBRE[0], FC_COBRE[1], FC_COBRE[2], a);
   for (int i = 0; i < o->n; i++) {
     const FmCredito *c = &d->c[o->idx[i]];
     float g = anim_clamp(1.0f - fabsf((float)i - fcCqPos), 0, 1), cx = 205.0f + 218.0f * (float)i, w = 170.0f + 18.0f * g;
     GfxRect r = { cx - w * 0.5f, 650.0f - w * 1.5f, w, w * 1.5f };
     char p[FM_PAP];
     fcSombra(r, 16.0f, a * (0.4f + 0.6f * g));
-    if (!o->ok[i]) gfx_cor(r, 16.0f / r.h, 0.035f, 0.024f, 0.051f, a);
+    if (!o->ok[i]) gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_BG), a);
     fcCartaz(c, r, 16.0f, a * (o->ok[i] ? 1.0f : 0.5f + 0.5f * g));
     if (d->st[o->idx[i]].estado == FM_ANDA) fcEstadoCartaz(c, &d->st[o->idx[i]], r, a);
     fcPonto(cx, 691.0f, 30.0f, o->ok[i], a);
@@ -1147,7 +1150,7 @@ static void fcConquistas(const FdFicha *d, float a) {
       float q = ate > de ? anim_clamp(((float)o.q.visto - de) / (ate - de), 0, 1) : o.q.visto >= o.q.total;
       gfx_cor(p, 0.5f, 1, 1, 1, 0.18f * ac);
       p.w *= q * (fcSaindo ? 1.0f : anim_saida(anim_clamp(fminf(fcAbaT - 0.2f, fcCqT) / 0.6f - 0.12f * (float)(l - 1), 0, 1)));
-      if (p.w > 1.0f) { p.w = fmaxf(p.w, 6.0f); if (nv >= 4) gfx_cor(p, 0.5f, 0.961f, 0.753f, 0.290f, ac); else gfx_cor(p, 0.5f, 0.941f, 0.627f, 0.353f, ac); }
+      if (p.w > 1.0f) { p.w = fmaxf(p.w, 6.0f); if (nv >= 4) gfx_cor(p, 0.5f, FC_OURO[0], FC_OURO[1], FC_OURO[2], ac); else gfx_cor(p, 0.5f, FC_COBRE[0], FC_COBRE[1], FC_COBRE[2], ac); }
     } }
   // As conquistas com a pessoa, no pe.
   { int n = fm_conquistas(d->pessoa, pessoa_nome(), d->c, d->st, d->n, cq);
@@ -1226,7 +1229,7 @@ static void fcFolha(const FdFicha *d, float a) {
   if (fcPaE > 0.45f) fcPaT += fcDt;
   a *= anim_politica_reduzida ? fcPaE : anim_clamp(fcPaE * 6.0f, 0, 1);
   // Atras ha cartazes e texto: a folha fecha mais que as da pagina do titulo.
-  gfx_cor(r, anim_mistura(REL_H * 0.5f, 36.0f, k) / r.h, 0.045f, 0.052f, 0.064f, a * 0.72f);
+  gfx_cor(r, anim_mistura(REL_H * 0.5f, 36.0f, k) / r.h, GFX_TOK_RGB(NV_C_HOME21_C_0B0D10), a * 0.72f);
   plrui_material(r, anim_mistura(REL_H * 0.5f, 36.0f, k), 1, a);
   ilha_relogio_nu(a);
   ai = a * sai * anim_clamp(fcPaT / 0.10f, 0, 1);
