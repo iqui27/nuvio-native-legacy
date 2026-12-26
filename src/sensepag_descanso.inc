@@ -196,7 +196,7 @@ void sensedesc_tecla(int d) {
 void sensedesc_ok(void) {
   const DsCena *c; int id; if (!Ds.ativo) return;
   // So vale o que a pessoa esta vendo: no escuro, na abertura e no fecho o OK apenas acorda.
-  if (Ds.ord[Ds.pos] < 0 ? Ds.t < 1.6f || Ds.t < DS_CEU * .9f * Dq.em[Ds.f] + .3f || Ds.t > dsFim() : Ds.t < DS_LUZ - .15f + DS_ABRE * .62f + 3 * .34f + .4f || Ds.t > dsFim() - .5f) return;
+  if (Ds.ord[Ds.pos] < 0 ? Ds.t < 1.6f || Ds.t < DS_CEU * .9f * Dq.em[Ds.f] + .3f || Ds.t > dsFim() + .8f : Ds.t < DS_LUZ - .15f + DS_ABRE * .62f + 3 * .34f + .25f || Ds.t > dsFim() - .05f) return;
   id = Ds.ord[Ds.pos] < 0 ? Ds.cinco[Ds.f] : Ds.ord[Ds.pos]; c = &Ds.c[id];
   pedir(c->t.imdb, c->t.tipo, c->t.nome, c->t.poster, c->T, c->E, c->tocar); P.fechando = 0;
   printf("[descanso] sense ok %s tocar=%d\n", c->t.imdb, c->tocar); fflush(stdout);
