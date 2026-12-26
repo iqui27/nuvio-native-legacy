@@ -8622,15 +8622,21 @@ static void acoesFaixa(GfxRect r, const char *const *rot, const char *const *ic,
     w[k] = k < mini ? cheia : 56.0f + (cheia - 56.0f) * anim_clamp(senseAbre[k], 0.0f, 1.05f);
     resto -= w[k];
   }
-  float aperto = 0.0f;
-  if (larga) {   /* nome comprido aberto (outros idiomas): a segunda cede ate virar so o icone */
+  float fecha = 0.0f;   /* 0..1: a segunda virando so o icone */
+  if (larga) {
+    // Se o nome aberto nao cabe ao lado da segunda, ela fecha inteira, no mesmo passo em que
+    // ele abre. A conta usa as larguras finais, para a decisao nao mudar no meio do caminho.
     float min0 = 32.0f + dkLargura(22, 600, rot[0]) + 20.0f;
-    if (resto < min0 && n > 2) { aperto = fminf(min0 - resto, w[1] - 56.0f); w[1] -= aperto; resto += aperto; }
+    for (k = mini; k < n; k++) {
+      float cheia = 76.0f + dkLargura(22, 600, rot[k]), soma = min0 + 76.0f + dkLargura(22, 600, rot[1]) + cheia + 56.0f * (float)(n - mini - 1) + 10.0f * (float)(n - 1);
+      if (n > mini && soma > r.w) fecha = fmaxf(fecha, anim_clamp(senseAbre[k], 0, 1));
+    }
+    if (fecha > 0.0f) { float f0 = (w[1] - 56.0f) * fecha; w[1] -= f0; resto += f0; }
     w[0] = fmaxf(resto, min0);
   }
   for (k = 0; k < n; k++) {
     int f1 = linhaF && col == k, lg = larga && !k;
-    float f = linhaF ? senseBotao[k] : 0.0f, v = focoVisual(f), let = k == 1 && aperto > 0.0f ? anim_clamp(1.0f - aperto / 24.0f, 0, 1) : k < mini ? 1.0f : anim_clamp((senseAbre[k] - 0.45f) / 0.55f, 0, 1);
+    float f = linhaF ? senseBotao[k] : 0.0f, v = focoVisual(f), let = k == 1 && fecha > 0.0f ? anim_clamp(1.0f - 2.0f * fecha, 0, 1) : k < mini ? 1.0f : anim_clamp((senseAbre[k] - 0.45f) / 0.55f, 0, 1);
     GfxRect b = { x + (f1 ? limX : 0.0f), r.y, w[k], r.h }, g = b;
     float cx = lg ? b.x + (w[0] - 32.0f - dkLargura(22, 600, rot[0])) * 0.5f : b.x + anim_mistura(17.0f, 20.0f, let);
     if (!ajustes_animacoes_reduzidas()) { g.y -= 2.0f * f; g.x -= 2.0f * f; g.w += 4.0f * f; g.h += 4.0f * f; }
