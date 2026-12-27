@@ -168,6 +168,7 @@ enum {
   B_PAPEL_MUS,
   B_PAPEL_FOT,
   C_CARD0 = 100,   // 100..117 (os 18 cristais)
+  C_BTN0 = 120,    // 120..121 (botoes do cristal escolhido)
   K_ITEM0 = 150,   // 150..197 (Todas as jornadas)
   B_TECLA0 = 250,
   B_PESSOA0 = 300,
@@ -748,6 +749,7 @@ static int adiar_foco_trava(Item item) {
 static int alvo_nivel(const CqEntrada *e, int n);
 static void busca_abrir(int volta);
 static int pesPapel[];
+#include "jornadatexto.h"
 #include "jornada.inc"
 #include "cristaisui.inc"
 
@@ -759,6 +761,7 @@ static void ui_chave(int id, char *s, size_t tam) {
   else if (id == B_JOR_NOVA) snprintf(s, tam, "acao:todas");
   else if (id >= T_ABA0 && id < T_ABA0 + CF_N) snprintf(s, tam, "todas:filtro:%d", id - T_ABA0);
   else if (id >= B_PAPEL_DIR && id <= B_PAPEL_FOT) snprintf(s, tam, "papel:%d", id - B_PAPEL_DIR);
+  else if (id >= C_BTN0 && id < C_BTN0 + 2) snprintf(s, tam, "cristal:botao:%d", id - C_BTN0);
   else if (id >= C_CARD0 && id < C_CARD0 + CR_N) snprintf(s, tam, "cristal:%s:%d", familias[(id - C_CARD0) / 3], (id - C_CARD0) % 3);
   else if (id >= K_ITEM0 && id < K_ITEM0 + catNVis) {
     CacaTrilha t;

@@ -414,6 +414,14 @@ static void jor_cartaz(float a) {
   jor_foto(r, &f, raio, 1, a);
 }
 
+static void jor_razao(const char *nome, const char *s, float x, float y, float w, float a) {
+  float c[3];
+  ajustes_acento(&c[0], &c[1], &c[2]);
+  for (int i = 0; i < 3; i++) c[i] += (1 - c[i]) * .42f;
+  texto(PAPEL(BODY_L_STRONG), nome, x, y, w, pn_rgb(c, 255), a);
+  txt_bloco_corta_bruto(PAPEL(BODY_L), s, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 32, w, 29, .88f * a, 2);
+}
+
 static void jor_filmes(float a, int so) {
   CacaInfo ci = {0};
   CqEntrada e = {0};
@@ -468,14 +476,18 @@ static void jor_filmes(float a, int so) {
   CacaFilme f;
   if (so < 0 && !jorNotas && modo != F07_JOR_PALCO && jor_filme(jorAtual, &f)) {
     char premio[96], onde[64];
-    texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 708, F07_JOR_W, PRI, a);
+    texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 704, F07_JOR_W, PRI, a);
     jor_premio(&ci, e.nivel, &f, premio, sizeof premio);
     snprintf(onde, sizeof onde, i18n("Filme %d de %d"), jdetMap[jorAtual] + 1, caca_n_filmes(jorIdx));
     if (f.data > 10000000) snprintf(s, sizeof s, "%ld · %s%s%s", f.data / 10000, onde, premio[0] ? " · " : "", premio);
     else snprintf(s, sizeof s, "%s%s%s", onde, premio[0] ? " · " : "", premio);
     texto(PAPEL(SECTION), s, F07_JOR_X, 764, F07_JOR_W, SEC, a);
-    const char *nota = jor_nota(&ci, &f);
-    if (nota) corpo(nota, F07_JOR_X, 806, F07_JOR_W, a);
+    // Duas razoes para ver: a da lista e a da pessoa. A que nao existe some.
+    const char *por = jortxt_porque(ci.lista, f.imdb), *voce = jortxt_para_voce(f.imdb);
+    const char *nota = por ? por : jor_nota(&ci, &f);
+    float w = voce ? 540 : 900, x = F07_JOR_X;
+    if (nota) { jor_razao(i18n(por ? "Por que está aqui" : ci.tipo == CACA_MUSICA ? "Ouça" : ci.tipo == CACA_FOTOGRAFIA ? "Repare em" : "Bom saber"), nota, x, 814, w, a); x += 590; }
+    if (voce) jor_razao(i18n("Para você"), voce, x, 814, 540, a);
   }
 }
 
@@ -660,12 +672,12 @@ static void detalhe_jornada(float a) {
     gfx_luz_canto((GfxRect){0, 0, Q_W, Q_H}, 0, 1560, 440, 760, cr, cg, cb, (.05f + .025f * e.nivel) * a);
   }
   TxtEstilo nome = PAPEL(HERO);
-  texto(PAPEL(DISPLAY), i18n("Jornadas"), F07_JOR_X, 58, 700, SEC, a);
   float w = fminf(1130, largura(nome, i18n(ci.nome)));
-  texto(nome, i18n(ci.nome), F07_JOR_X, 114, 1130, PRI, a);
+  texto(nome, i18n(ci.nome), F07_JOR_X, 50, 1130, PRI, a);
+  texto(PAPEL(SECTION), jortxt_jornada(ci.tipo, ci.alvo, ci.lista), F07_JOR_X, 124, 1400, NV_C_GLASS_FG_88, a);
   if (ci.total) {
     snprintf(s, sizeof s, i18n("%d de %d vistos"), ci.vistos, ci.total);
-    texto(PAPEL(TITLE), s, F07_JOR_X + w + 26, 136, 420, SEC, a);
+    texto(PAPEL(TITLE), s, F07_JOR_X + w + 26, 72, 420, SEC, a);
   }
   jor_cristal(a);
   if (jdetNMap) { jor_filmes(a, -1); if (v > 0) jor_cartaz(inteiro); }
