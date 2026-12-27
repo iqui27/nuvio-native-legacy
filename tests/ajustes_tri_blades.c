@@ -546,10 +546,47 @@ static void servicos(void) {
       if (achou != total) fprintf(stderr, "sem alcance: %s %d de %d\n", TELA[m].titulo, achou, total);
       assert(achou == total);
       for (int i = 0; i < n; i++) if (al[i].op < -1 && al[i].op > CL_LINHA) {   // the answers open, move and close
-        psFocar(&al[i]); key(SDLK_RETURN); assert(psAjuda == al[i].op);
+        psFocar(&al[i]);
+        if (al[i].op == PS_PADRAO) {
+          char antes[400], depois[400];
+          nv_rec_url_copiar(antes, sizeof antes);
+          assert(nvbackend_definir_url("https://exemplo.invalid"));
+          key(SDLK_RETURN);
+          nv_rec_url_copiar(depois, sizeof depois);
+          assert(!strcmp(antes, depois) && !psAjuda && psAtiva());
+          continue;
+        }
+        key(SDLK_RETURN); assert(psAjuda == al[i].op);
+        if (psAjuda == PS_AJ_TRAKT) {
+          int ops[3], nops = psCompararAcoes(ops);
+          assert(nops == 3 && ops[0] == AJ_TRAKT && ops[1] == AJ_SIMKL && ops[2] == -1);
+          // O OK é repassado ao fluxo de autorização do serviço escolhido.
+          assert(!psEvento(SDLK_RETURN) && focoOp == AJ_TRAKT && !psLink && !psAjuda);
+          psFocar(&al[i]); key(SDLK_RETURN);
+          key(SDLK_RIGHT); assert(psCompararFoco == 1);
+          assert(!psEvento(SDLK_RETURN) && focoOp == AJ_SIMKL && !psLink && !psAjuda);
+          psFocar(&al[i]); key(SDLK_RETURN); key(SDLK_RIGHT);
+          key(SDLK_RIGHT); key(SDLK_RETURN);
+          assert(!psAjuda && psLink == PS_AJ_TRAKT && psAtiva());
+          continue;
+        }
         for (int k = 0; k < 8; k++) key(SDLK_DOWN);
-        assert(PS_DUVIDAS[psDuv].de == psAjuda); settle();
+        assert(PS_DUVIDAS[psDuv].de == psAjuda);
+        if (psAjuda == PS_AJ_SRV) {
+          assert(!strcmp(PS_DUVIDAS[psDuv].q, "O que o Nuvio guarda?"));
+          key(SDLK_UP); assert(!strcmp(PS_DUVIDAS[psDuv].q, "Aparece como desligado"));
+        }
+        settle();
         key(SDLK_ESCAPE); assert(!psAjuda && psAtiva());
+      }
+      if (!strcmp(TELA[m].peca, "perfil")) {
+        assert(al[0].op == AJ_PERFIL_ATIVO && al[1].op == AJ_SYNC && al[2].op == AJ_SAIR);
+        assert(al[2].y < 200 && al[3].y > 220);
+        psFocar(&al[1]); key(SDLK_RIGHT); assert(focoOp == AJ_SAIR);
+        key(SDLK_RETURN); assert(perguntaSair() && !sairConfirmar);
+        key(SDLK_RETURN); assert(!perguntaSair() && !sair && focoOp == AJ_SAIR);
+        key(SDLK_RETURN); key(SDLK_LEFT); assert(perguntaSair() && sairConfirmar);
+        key(SDLK_ESCAPE); assert(!perguntaSair() && !sair && focoOp == AJ_SAIR);
       }
       if (!strcmp(TELA[m].peca, "posteres")) {   // Configure on a provider that is not in use switches to it
         static const int P[][2] = { { AJ_POSTER_CHAVE, PP_RPDB }, { AJ_POSTER_MODELO, PP_MODELO }, { AJ_POSTER_INST, PP_SPATIAL } };
@@ -580,6 +617,7 @@ int main(void) {
   assert(setenv("NUVIO_DADOS", dir, 1) == 0);
   dados_iniciar(dir); snprintf(dirAjustes, sizeof dirAjustes, "%s", dir); player_dir(dir); fontefalha_dir(dir);
   ajustes_iniciar(); assert(gravar());
+  if (getenv("NUVIO_TESTE_SERVICOS")) { servicos(); return 0; }
   movimento();
   placa(); viagem();
   popup();

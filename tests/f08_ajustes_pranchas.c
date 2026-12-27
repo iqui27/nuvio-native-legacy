@@ -46,7 +46,10 @@ static int fzVinc;   // folha de vinculo: 1 Trakt, 2 Trakt vencido, 3 Simkl, 4 S
 #include "../src/farolacao_addon.h"
 #include "../src/addonstats.h"
 #include "../src/celbotao.h"
-#include "../src/celbotao.h"
+#include "../src/sync.h"
+static int fzSincronizado;
+#define sync_estado() (fzSincronizado ? SYNC_PRONTO : sync_estado())
+#define sync_resumo_completo() (fzSincronizado || sync_resumo_completo())
 void addonguia_shot_passo(float dt);
 #define traktauth_estado() (fzVinc == 1 ? TRA_AGUARDANDO : fzVinc == 2 ? TRA_ERRO : fzVinc == 5 ? TRA_PEDINDO : fzTrakt ? TRA_LIGADO : traktauth_estado())
 #define traktauth_codigo() (fzVinc == 1 ? "7F3C2A9B" : fzVinc ? "" : traktauth_codigo())
@@ -110,7 +113,7 @@ static void addonsCena(const char *q) {
   int i, t, n = !strcmp(q, "vazio") ? 0 : !strcmp(q, "muitos") ? 40 : 4;
   memset(L, 0, sizeof L);
   addons_esquecer();
-  for (i = 0; i < n; i++) { snprintf(L[i].nome, 64, i < 4 ? "%s" : "Add-on de exemplo %d", N[i % 4]); if (i >= 4) snprintf(L[i].nome, 64, "Add-on de exemplo %d", i + 1); snprintf(L[i].url, sizeof L[i].url, i ? "https://a%d.exemplo.app/manifest.json" : "https://aio.exemplo.app/manifest.json", i); L[i].ativo = 1; }
+  for (i = 0; i < n; i++) { if (i < 4) snprintf(L[i].nome, 64, "%s", N[i]); else snprintf(L[i].nome, 64, "Add-on de exemplo %d", i + 1); snprintf(L[i].url, sizeof L[i].url, i ? "https://a%d.exemplo.app/manifest.json" : "https://aio.exemplo.app/manifest.json", i); L[i].ativo = 1; }
   if (n) addons_definir_lista(L, n);
   for (i = 0; i < n; i++) {
     snprintf(j, sizeof j, "{\"id\":\"org.exemplo.%d\",\"name\":\"%s\",\"version\":\"1.0.0\",\"resources\":[\"%s\"],\"types\":[\"movie\",\"series\"],\"catalogs\":[%s]}", i, L[i].nome, R[i % 4], i % 4 == 1 ? "{\"type\":\"movie\",\"id\":\"top\",\"name\":\"Populares\"}" : "");
@@ -122,7 +125,11 @@ static void addonsCena(const char *q) {
 }
 // O .wgt nao tem "Digitar pelo celular": com -Wl,--wrap=celb_digitar_disponivel, `modos` finge isso tambem fora do teclado.
 static int fzCel = -1;
+#ifdef __APPLE__
+#define __real_celb_digitar_disponivel celb_digitar_disponivel
+#else
 int __real_celb_digitar_disponivel(void) __attribute__((weak));
+#endif
 int __wrap_celb_digitar_disponivel(void) { return fzCel >= 0 ? fzCel : __real_celb_digitar_disponivel ? __real_celb_digitar_disponivel() : 0; }
 static void tecla(SDL_Keycode k) {
   SDL_Event e = {0};
@@ -186,7 +193,7 @@ static int opChave(const char *c) {
   return -1;
 }
 void srvsetup_teste(const char *estado, int quem);
-static void novo(void) {
+static void f08Novo(void) {
   outraTela = 0; sair = 0; screenReveal = 1; afBTxt[0] = 0;
   filAberta = filPegou = filNaBarra = filAba = filCampo = filFoco = frAberta = capFolha = hcAberta = 0; if (teclado_aberto()) { teclado_fechar_imediato(); quadros(2); } if (afCt.passo) { afCtPasso(0, 1); ajIptvLimparForm(); } guiaAberto = tourAberto = 0; pfFechar(); if (srvsetup_aberto()) { srvsetup_fechar(); quadros(40); } if (addonguia_aberto()) { addonguia_fechar(); quadros(4); }
   uxCancelar(); stCampo = 0; triIniciar(); focarSecao(0); triIniciar(); triIlha = TRI_SECOES; focoIndice = 1; triSecFoco = 0; quadros(30);
@@ -285,7 +292,7 @@ static int irItem(int i) {
 static void ordem(char *l) {
   char *cmd = strtok(l, " \t"), *a; int i;
   if (!cmd || cmd[0] == '#') return;
-  if (!strcmp(cmd, "novo")) novo();
+  if (!strcmp(cmd, "novo")) f08Novo();
   else if (!strcmp(cmd, "k")) while ((a = strtok(NULL, " "))) {
     SDL_Keycode k = !strcmp(a, "UP") ? SDLK_UP : !strcmp(a, "DOWN") ? SDLK_DOWN : !strcmp(a, "LEFT") ? SDLK_LEFT :
                     !strcmp(a, "RIGHT") ? SDLK_RIGHT : !strcmp(a, "OK") ? SDLK_RETURN : SDLK_ESCAPE;
@@ -322,6 +329,7 @@ static void ordem(char *l) {
     for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && visivel(i) && (!strcmp(pgRotulo(TELA[i].op), a) || !strcmp(rotuloOpcao(TELA[i].op), a))) break;
     if (i == AJ_N_TELA || !irItem(i)) { printf("ERRO ir %s (%d)\n", a, i); erros++; }
   }
+  else if (!strcmp(cmd, "sincronizado")) fzSincronizado = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "trakt")) fzTrakt = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "quarentena")) fzQuar = atoi(strtok(NULL, " "));
   else if (!strcmp(cmd, "debrid")) {   // debrid chave|ok|falha|roda|limpa, no Real-Debrid
@@ -368,7 +376,7 @@ static void ordem(char *l) {
     fil_definir_limite(a ? atoi(a) : 16);
     for (i = 0; i < 40; i++) {
       snprintf(c, sizeof c, i ? "teste.%s_movie_c%02d" : "continue_watching", i < 20 ? "cinemeta" : "aio", i);
-      snprintf(t, sizeof t, i < 16 ? "%s" : "Catálogo %d", i < 16 ? T[i] : "");
+      if (i < 16) snprintf(t, sizeof t, "%s", T[i]);
       if (i >= 16) snprintf(t, sizeof t, "%c Catálogo %d", 'A' + i % 20, i);
       fil_registrar(c, t, i ? i < 20 ? "Cinemeta" : "AIOMetadata" : "", i ? "Filmes" : "", 20);
       { int k; for (k = 0; k < fil_n(); k++) if (!strcmp(fil_chave(k), c)) { if (i < 7) { int g = 9; fil_definir_tipo(c, Y[i]); while (fil_linha_tam(k) != M[i] && g--) fil_ciclar_tam(k); } if (i >= 16) fil_remover(k); break; } }
@@ -442,7 +450,7 @@ int main(int argc, char **argv) {
   ajustes_iniciar(); idiomaEfetivo = IDIOMA_PT; assert(gravar());
   layout_modo_definir(0); layout_tela_definir(1920, 1080);
   ponteiro_iniciar(); ponteiro_teste_relogio(agoraTeste);
-  novo();
+  f08Novo();
   f = fopen(argv[1], "r"); assert(f);
   while (fgets(l, sizeof l, f)) { char *a = l, *b; l[strcspn(l, "\r\n")] = 0; for (; a; a = b) { b = strchr(a, ';'); if (b) *b++ = 0; ordem(a); } }
   fclose(f);

@@ -74,7 +74,7 @@ const VALEM={
  FONTE_REGEX:{'Exigir':iC('lock',AM),'Preferir':iC('thumbs-up',VE)},
  FONTE_REGEX_MODELO:{'Personalizado':iC('pencil-line',CZ),'Multi-áudio (MULTI)':iC('languages',AZ),'Áudio duplo (DUAL)':iC('audio-lines',LV),'4K e Remux':qm('4K',4,LV)},
  FONTE_OCULTAR_DV:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},FONTE_OCULTAR_AUDIO:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},FONTE_OCULTAR_VIDEO:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},
- FONTE_TEXTO:{'Do Nuvio':iC('sparkles',MAG),'Logo do título':iC('clapperboard',AZ)},
+ FONTE_TEXTO:{'Do Nuvio':iC('sparkles',MAG),'Logo do título':iC('clapperboard',AZ),'Do add-on completo':iC('layout-list',VE)},
  FONTE_ORDEM_ADDON:{'Por qualidade':iC('arrow-down-wide-narrow',LV)},
  SOURCE_BADGE_POSITION:{'No topo':scr([R(14,9,10,5,2,AM),R(26,9,10,5,2,AZ),fr(14,19,34,4),fr(14,27,24,3,L,.4)]),'Embaixo':scr([fr(14,9,34,4),fr(14,16,24,3,L,.4),R(14,25,10,5,2,AM),R(26,25,10,5,2,AZ)])},
  SELOS_PACOTE:{'Do Nuvio':iC('badge-check',MAG),'Pacote 1':()=>pac('1'),'Pacote 2':()=>pac('2'),'Pacote 3':()=>pac('3')},
@@ -180,6 +180,7 @@ const VALEM={
  FAROL_AVISOS:{'Só quando eu abrir':iC('bell-off',CZ),'Ligado':iC('bell-ring',AM)},
  SENSE_SEGURAR_ILHA:{'Nuvio Sense (falar)':iC('mic',LV),'Central de controle':iC('sliders-horizontal',AZ)},
  SENSE_BYOK_PROVEDOR:{'Servidor Nuvio':iC('cloud',MAG),'Gemini':iC('sparkle',AZ),'OpenAI':iC('hexagon',VE),'Claude':iC('sun-medium',LJ),'Groq':iC('zap',VM)},
+ BUSCA_CELULAR:{'Perguntar':iC('circle-help',AM),'Sempre':iC('smartphone',VE),'Nunca':iC('ban',CZ)},
 };
 // Aqui a cor e a informacao: fica como esta.
 const COR_PROPRIA='EPG_PAIS FUNDO_DIN ARTE_TOM FUNDO VIDRO VIDRO_FOSCO SUAVIZAR_DEGRADES NT_EP HERO_FUNDO TRAILER_FONTE CW_FONTE SALVOS_DEST'.split(' ');
