@@ -591,8 +591,25 @@ static void dobrarAscii(const char *in, char *out, size_t cap) {
   dobrarAsciiMapa(in, out, cap, NULL);
 }
 
+/* O trecho precisa COMECAR uma palavra: «ass» nao vale em «classico», nem «erro»
+   em «terror». O fim fica livre, para os radicais («lembr», «ativ»). */
 static int temSubstr(const char *hay, const char *needle) {
-  return hay && needle && needle[0] && strstr(hay, needle) != NULL;
+  if (!hay || !needle || !needle[0]) return 0;
+  for (const char *p = hay; (p = strstr(p, needle)) != NULL; p++)
+    if (p == hay || !isalnum((unsigned char)needle[0]) || !isalnum((unsigned char)p[-1])) return 1;
+  return 0;
+}
+/* A palavra (ou expressao) INTEIRA: «o que e» nao vale em «o que eu vejo». */
+static int temPalavra(const char *hay, const char *pal) {
+  size_t n = pal ? strlen(pal) : 0;
+  if (!hay || !n) return 0;
+  for (const char *p = hay; (p = strstr(p, pal)) != NULL; p++)
+    if ((p == hay || !isalnum((unsigned char)p[-1])) && !isalnum((unsigned char)p[n])) return 1;
+  return 0;
+}
+static int temAlguma(const char *hay, const char *const *pal) {
+  for (; *pal; pal++) if (temPalavra(hay, *pal)) return 1;
+  return 0;
 }
 
 static void limparTextoSimples(const char *in, char *out, size_t cap) {
@@ -732,7 +749,20 @@ static int tokenRelevante(const char *tok) {
     "cria", "criar", "nova", "novo", "lista", "categoria", "fileira", "prateleira",
     "home", "sobre", "fala", "fale", "me", "sobre", "esse", "esses", "essa", "essas",
     "comparar", "compara", "entre", "curto", "curtos", "bom", "boa", "hoje", "noite",
-    "busca", "buscar", "procura", "procurar", "mostra", "mostrar", "lembre", "lembrete"
+    "busca", "buscar", "procura", "procurar", "mostra", "mostrar", "lembre", "lembrete",
+    /* como se pede e como se pergunta: nada disto e nome de titulo */
+    "qual", "quais", "quem", "quando", "onde", "quantas", "quantos", "aquele", "aquela", "meu", "minha",
+    "nota", "elenco", "sinopse", "dirige", "diretor", "tem", "episodio", "episodios", "temporada",
+    "temporadas", "proximo", "proxima", "programa", "vejo", "vendo", "visto", "recomenda", "recomende",
+    "sugere", "sugira", "indica", "alguma", "algum", "coisa", "qualquer", "ideia", "escolhe", "mim",
+    "surpreenda", "estou", "tenho", "agora", "antes", "depois", "dormir", "favor", "opcoes",
+    "the", "and", "for", "with", "from", "some", "something", "anything", "movie", "movies", "film", "films",
+    "show", "shows", "watch", "what", "when", "where", "who", "which", "how", "should", "want", "tonight",
+    "now", "have", "minutes", "about", "was", "recommend", "suggest",
+    "una", "veo", "esta", "noche", "quiero", "pelicula", "peliculas",
+    "une", "des", "les", "regarder", "soir", "veux", "quelque", "chose",
+    "ich", "ein", "eine", "einen", "soll", "heute", "abend", "schauen", "etwas", "mochte",
+    "cosa", "guardo", "stasera", "voglio", "qualcosa", "aksam", "izlesem", "istiyorum", "filmi", "bir", "sey"
   };
   if (strlen(tok) < 3) return 0;
   for (size_t i = 0; i < sizeof STOP / sizeof *STOP; i++)
@@ -767,7 +797,7 @@ static const char *mapearGeneroAliasSing(const char *tok) {
   if (!strcmp(tok, "comedia") || !strcmp(tok, "comedy") || !strcmp(tok, "engracado") ||
       !strcmp(tok, "komodie") || !strcmp(tok, "komediya")) return "comedia";
   if (!strcmp(tok, "terror") || !strcmp(tok, "horror") || !strcmp(tok, "medo") ||
-      !strcmp(tok, "uzhasy")) return "terror";
+      !strcmp(tok, "horreur") || !strcmp(tok, "horrorfilm") || !strcmp(tok, "korku") || !strcmp(tok, "uzhasy")) return "terror";
   if (!strcmp(tok, "animacao") || !strcmp(tok, "anime") || !strcmp(tok, "desenho") ||
       !strcmp(tok, "zeichentrick") || !strcmp(tok, "multfilm")) return "anim";
   if (!strcmp(tok, "romance") || !strcmp(tok, "romantico") || !strcmp(tok, "romantik") ||
@@ -781,6 +811,12 @@ static const char *mapearGeneroAliasSing(const char *tok) {
   return NULL;
 }
 
+static int ehNegacao(const char *w) {
+  static const char *const N[] = { "sem", "no", "without", "nada", "menos", "exceto", "except", "nem",
+                                   "sin", "sans", "ohne", "senza", NULL };
+  for (int i = 0; N[i]; i++) if (!strcmp(w, N[i])) return 1;
+  return 0;
+}
 static int generoExcluido(const CatItem *ci, const char *const *excl, int n) {
   char ng[180];
   dobrarAscii(ci->genero, ng, sizeof ng);
@@ -811,8 +847,7 @@ static const char *generoNegadoDaFrase(const char *norm) {
     while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
     w[k] = 0; p += k;
     if (!w[0]) break;
-    if (!strcmp(w, "sem") || !strcmp(w, "no") || !strcmp(w, "without") || !strcmp(w, "nada") ||
-        !strcmp(w, "menos") || !strcmp(w, "exceto") || !strcmp(w, "except")) { neg = 1; continue; }
+    if (ehNegacao(w)) { neg = 1; continue; }
     if (neg) {
       const char *ga = mapearGeneroAlias(w);
       if (ga) for (size_t i = 0; i < sizeof NOMES / sizeof NOMES[0]; i++)
@@ -834,9 +869,7 @@ static int generosNegadosDaFrase(const char *norm, char *consulta, size_t cap, c
     while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
     w[k] = 0; p += k;
     if (!w[0]) break;
-    if (!strcmp(w, "sem") || !strcmp(w, "no") || !strcmp(w, "without") || !strcmp(w, "nada") ||
-        !strcmp(w, "menos") || !strcmp(w, "exceto") || !strcmp(w, "except") ||
-        !strcmp(w, "nem")) { neg = 1; continue; }   /* «sem terror nem anime» */
+    if (ehNegacao(w)) { neg = 1; continue; }   /* «sem terror nem anime» */
     if (neg) {
       const char *ga = mapearGeneroAlias(w);
       size_t u = strlen(consulta);
@@ -862,8 +895,34 @@ static const char *consultaSemComandoBusca(const char *consulta) {
 // 0 = sem limite. Duracao conhecida acima do limite sai; desconhecida fica,
 // atras, sem garantia (SENSE.md 11/12).
 static int buscaLimiteMin;
+// O que a ultima busca entendeu, para a resposta vazia dizer o motivo certo.
+static struct { int nTok, nExcl, genero, barrados; } buscaInfo;
+
+/* A palavra esta em `txt`? Inteira, ou o comeco de outra a partir de 5 letras
+   («vingador» vale «vingadores»); nunca o meio («una» em «unaccustomed»). */
+static int palavraEm(const char *txt, const char *tok) {
+  return strlen(tok) >= 5 ? temSubstr(txt, tok) : temPalavra(txt, tok);
+}
+/* Todas as palavras que contam no titulo foram ditas? («onde assistir The Bear») */
+static int tituloTodoDito(const char *nt, char tokens[][32], int nTok) {
+  int n = 0;
+  while (*nt) {
+    char w[32]; size_t k = 0;
+    while (*nt && !isalnum((unsigned char)*nt)) nt++;
+    while (nt[k] && isalnum((unsigned char)nt[k]) && k + 1 < sizeof w) { w[k] = nt[k]; k++; }
+    w[k] = 0; nt += k;
+    if (!w[0]) break;
+    if (!tokenRelevante(w)) continue;
+    int dito = 0;
+    for (int t = 0; t < nTok && !dito; t++) dito = !strcmp(tokens[t], w);
+    if (!dito) return 0;
+    n++;
+  }
+  return n > 0;
+}
+static int ehPedidoVago(const char *norm);
 static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilme,
-                            int soTipoSerie, int soCurto, int permitirFallback, SenseTitulo *out) {
+                            int soTipoSerie, int soCurto, SenseTitulo *out) {
   char normQ[256], tokens[10][32];
   int nTok = 0, totalCat, got = 0;
   int bestIdx[64];
@@ -902,26 +961,37 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
       while (p[k] && isalnum((unsigned char)p[k]) && k + 1 < sizeof w) { w[k] = p[k]; k++; }
       w[k] = 0;
       p += k;
-      if (!strcmp(w, "sem") || !strcmp(w, "no") || !strcmp(w, "without") || !strcmp(w, "nada") ||
-          !strcmp(w, "menos") || !strcmp(w, "exceto") || !strcmp(w, "except")) { neg = 1; continue; }
+      if (ehNegacao(w)) { neg = 1; continue; }
       if (neg) {
         const char *ga = mapearGeneroAlias(w);
         neg = 0;
         if (ga && nExcl < 4) { excl[nExcl++] = ga; continue; }
         if (!strcmp(w, "de")) { neg = 1; continue; }   /* «nada de terror» */
       }
+      if (!strcmp(w, "olmayan") && nTok > 0) {   /* turco nega depois: «korku olmayan» */
+        const char *ga = mapearGeneroAlias(tokens[nTok - 1]);
+        if (ga && nExcl < 4) { excl[nExcl++] = ga; nTok--; continue; }
+      }
       if (tokenRelevante(w)) copiarTxt(tokens[nTok++], sizeof tokens[0], w);
     }
   }
 
+  memset(&buscaInfo, 0, sizeof buscaInfo);
+  buscaInfo.nTok = nTok;
+  buscaInfo.nExcl = nExcl;
+  for (int t = 0; t < nTok; t++) if (mapearGeneroAlias(tokens[t])) buscaInfo.genero = 1;
+  // Frase sem nome, genero nem condicao: so um pedido vago («me recomenda algo») ganha o topo.
+  if (normQ[0] && !nTok && !nExcl && !soTipoFilme && !soTipoSerie && !soCurto && !buscaLimiteMin &&
+      !ehPedidoVago(normQ)) return 0;
+
   totalCat = cat_n();
   for (int i = 0; i < totalCat; i++) {
     const CatItem *ci = cat_item(i);
-    char nt[180], ng[180], nd[140], nm[100];
+    char nt[180], ng[180], nd[140];
     int score = 0;
     int dup = 0;
 
-    if (!itemSeguroParaPerfil(ci)) continue;
+    if (!ci || !ci->imdb[0] || !ci->titulo[0]) continue;
     if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
     if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
     if (nExcl && generoExcluido(ci, excl, nExcl)) continue;
@@ -935,23 +1005,30 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     dobrarAscii(ci->titulo, nt, sizeof nt);
     dobrarAscii(ci->genero, ng, sizeof ng);
     dobrarAscii(ci->direcao, nd, sizeof nd);
-    dobrarAscii(ci->meta, nm, sizeof nm);
 
     if (nTok == 0) {
       score = 10 + (ci->nota / 10);
     } else {
+      /* Genero dito vale sozinho. O resto da frase precisa ser nome: a maioria das
+         palavras no titulo ou na direcao, ou o titulo inteiro na frase. Uma palavra
+         solta em comum («final», «que») nao e resposta. */
+      int nNome = 0, nAchou = 0, ptNome = 0;
       for (int t = 0; t < nTok; t++) {
         const char *gAlias = mapearGeneroAlias(tokens[t]);
-        if (strstr(nt, tokens[t])) score += 30;
-        if (strstr(ng, tokens[t]) || (gAlias && (strstr(ng, gAlias) ||
+        int noTitulo = palavraEm(nt, tokens[t]), naDirecao = palavraEm(nd, tokens[t]);
+        int noGenero = palavraEm(ng, tokens[t]) || (gAlias && (strstr(ng, gAlias) ||
             (!strcmp(gAlias, "ficcao") && (strstr(ng, "sci") || strstr(ng, "ficc"))) ||
             (!strcmp(gAlias, "thriller") && (strstr(ng, "suspense") || strstr(ng, "thrill"))) ||
             (!strcmp(gAlias, "action") && (strstr(ng, "acao") || strstr(ng, "action"))) ||
             (!strcmp(gAlias, "comedia") && (strstr(ng, "comed"))) ||
-            (!strcmp(gAlias, "terror") && (strstr(ng, "terror") || strstr(ng, "horror"))))))
-          score += 20;
-        if (strstr(nd, tokens[t])) score += 15;
+            (!strcmp(gAlias, "terror") && (strstr(ng, "terror") || strstr(ng, "horror")))));
+        if (noGenero) score += 20;
+        if (!gAlias && !noGenero) { nNome++; nAchou += noTitulo || naDirecao; }
+        ptNome += (noTitulo ? 30 : 0) + (naDirecao ? 15 : 0);
       }
+      if (ptNome && (score > 0 || !nNome || 2 * nAchou > nNome || !strcmp(nt, tituloPedido) ||
+                     tituloTodoDito(nt, tokens, nTok)))
+        score += ptNome;
       if (score > 0) {
         if (!strcmp(nt, tituloPedido)) score += 32;
         if (ci->nota >= 70) score += 3;
@@ -975,6 +1052,7 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     }
 
     if (score <= 0) continue;
+    if (!itemSeguroParaPerfil(ci)) { buscaInfo.barrados++; continue; }
 
     int cap = (usaSofaOrd || (temPol && pSnap.pol.familia)) ? 64 : maxTitulos;
     if (nBest < cap) {
@@ -999,29 +1077,6 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
         bestIdx[a] = bestIdx[b]; bestScore[a] = bestScore[b];
         bestIdx[b] = ti; bestScore[b] = ts;
       }
-    }
-  }
-
-  // Fallback para top do catalogo caso filtro restritivo retorne vazio em busca generica.
-  // Com um GENERO pedido («comédias») o topo do catalogo nao serve: melhor nada
-  // que uma fileira «Comédias curtas» com drama e terror (I1-07).
-  int pediuGenero = 0;
-  for (int t = 0; t < nTok; t++) if (mapearGeneroAlias(tokens[t])) { pediuGenero = 1; break; }
-  if (permitirFallback && !pediuGenero && nBest == 0 && nTok > 0 && totalCat > 0) {
-    int fbCap = usaSofaOrd ? 64 : maxTitulos;
-    for (int i = 0; i < totalCat && nBest < fbCap; i++) {
-      const CatItem *ci = cat_item(i);
-      if (!itemSeguroParaPerfil(ci)) continue;
-      if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
-      if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
-      if (nExcl && generoExcluido(ci, excl, nExcl)) continue;
-      if (soCurto && farolacha_minutos_meta && farolacha_minutos_meta(ci->meta) > FAROL_ACHA_CURTO_PADRAO) continue;
-      int dup = 0;
-      for (int b = 0; b < nBest; b++) {
-        const CatItem *prev = cat_item(bestIdx[b]);
-        if (prev && !strcmp(prev->imdb, ci->imdb)) { dup = 1; break; }
-      }
-      if (!dup) bestIdx[nBest++] = i;
     }
   }
 
@@ -1730,7 +1785,7 @@ typedef struct {
 
 static const SenseKbItem SENSE_KB[] = {
   {
-    { "legenda", "legendas", "subtitle", "subtit", "ass", "sincron", "caption" },
+    { "legenda", "subtitle", "subtit", "sincron", "caption" },
     "Configurar legendas no Nuvio",
     "Ajuste idioma, estilo e sincronia em Ajustes › Idiomas e legendas. Durante o filme, aperte CIMA para trocar a faixa ou ajustar o atraso.",
     {
@@ -1778,7 +1833,7 @@ static const SenseKbItem SENSE_KB[] = {
     { "Criar lista de ficção científica", "Me lembre às 21h de ver algo", "Criar fileira de suspense na Home" }
   },
   {
-    { "addon", "trakt", "simkl", "conta", "nuvio", "sense", "ajuda" },
+    { "nuvio", "sense", "ajuda" },
     "Como funciona o Nuvio Sense",
     "O Sense responde dúvidas sobre o Nuvio e filmes, busca nos catálogos, compara títulos, diagnostica travamentos e executa ações na TV que você pode desfazer com um clique.",
     {
@@ -2295,7 +2350,7 @@ static int sofaMontarSessao(unsigned mask, int retomada, SenseResposta *out) {
   SenseBloco *ba = &out->blocos[0], *bt = &out->blocos[1];
   if (n < 2) return 0;
   memset(recs, 0, sizeof recs);
-  nr = buscarNoCatalogo("", 4, 0, 0, 0, 0, recs);
+  nr = buscarNoCatalogo("", 4, 0, 0, 0, recs);
   if (nr <= 0) return 0;
   if (nr > 4) nr = 4;
   memset(out, 0, sizeof *out);
@@ -2354,7 +2409,7 @@ static void preencherRespostaFamilia(int ligou, SenseResposta *out) {
   out->undoDisponivel = 1;
   out->undoDesfeito = 0;
   copiarTxt(out->undoResumo, sizeof out->undoResumo, ba->acaoResumo);
-  nr = buscarNoCatalogo("", SENSE_TITULOS_MAX, 0, 0, 0, 0, recs);
+  nr = buscarNoCatalogo("", SENSE_TITULOS_MAX, 0, 0, 0, recs);
   if (nr > 0) {
     SenseBloco *bt = &out->blocos[out->nBlocos++];
     bt->tipo = SENSE_B_TITULOS;
@@ -2759,7 +2814,7 @@ static void guiadaPublicar(SenseResposta *out) {
       adicionarSugestao(out, "Me ajuda a escolher de novo");
     } else {
       /* O7-03 (SfyXN): nada exato -> titulos gerais do catalogo, ditos como tal */
-      bt->nTitulos = buscarNoCatalogo("", 4, 0, 0, 0, 1, bt->titulos);
+      bt->nTitulos = buscarNoCatalogo("", 4, 0, 0, 0, bt->titulos);
       if (bt->nTitulos > 0) {
         copiarTxt(cab, sizeof cab, txtLoc("Nada exato — aqui vão boas opções gerais do seu catálogo"));
         adicionarSugestao(out, "Refazer as perguntas");
@@ -3030,7 +3085,7 @@ static int resolverParecidos(const char *norm, SenseResposta *out) {
     if (!gen[0]) return 0;
     copiarTxt(imdb, sizeof imdb, ci->imdb);
     { char t[96]; copiarTxt(t, 64, ci->titulo); snprintf(cab, sizeof cab, txtLoc("Parecidos com %s"), t); }
-    n = buscarNoCatalogo(gen, SENSE_TITULOS_MAX, !tipoSerie(ci->tipo), tipoSerie(ci->tipo), 0, 0, tmp);
+    n = buscarNoCatalogo(gen, SENSE_TITULOS_MAX, !tipoSerie(ci->tipo), tipoSerie(ci->tipo), 0, tmp);
     b = &out->blocos[0];
     for (int i = 0; i < n && b->nTitulos < 5; i++) if (strcmp(tmp[i].imdb, imdb)) b->titulos[b->nTitulos++] = tmp[i];
     if (!b->nTitulos) return 0; }
@@ -3124,7 +3179,7 @@ static int resolverJanela(const char *norm, int soFilme, int soSerie, SenseRespo
   b = &out->blocos[out->nBlocos++];
   nExcl = generosNegadosDaFrase(norm, semGen, sizeof semGen, excl, 4);
   buscaLimiteMin = jan;
-  n = buscarNoCatalogo(semGen, 4, soFilme, soSerie, 0, 1, b->titulos);
+  n = buscarNoCatalogo(semGen, 4, soFilme, soSerie, 0, b->titulos);
   buscaLimiteMin = 0;
   for (int i = 0; i < n; i++) {
     const CatItem *ci = b->titulos[i].catIndice >= 0 ? cat_item(b->titulos[i].catIndice) : NULL;
@@ -3363,8 +3418,13 @@ static int resolverPeloMotor(const char *limpa, const char *norm, int sobreTitul
   if (t == AJ_ENT_NADA || t == AJ_ENT_OPCOES || (t == AJ_ENT_AJUSTE && !ehAjuste)) return 0;
   if ((t == AJ_ENT_PROBLEMA || t == AJ_ENT_TV) && (sobreTitulo || reproducao)) return 0;   // o player mediu: ele responde melhor
   // Falando de filme ou serie, ou com "mostra", o pedido e por titulos: so liga e desliga mudam algo.
-  if ((sobreTitulo || temSubstr(norm, "mostr") || temSubstr(norm, "show") || temSubstr(norm, "muestr")) && !temSubstr(norm, "ligar") && !temSubstr(norm, "liga ") && !temSubstr(norm, "ligue ") && !temSubstr(norm, "ative") && !temSubstr(norm, "ativa") &&
+  if ((sobreTitulo || temSubstr(norm, "mostr") || temSubstr(norm, "show") || temSubstr(norm, "muestr")) && !temSubstr(norm, "deslig") && !temSubstr(norm, "desativ") && !temSubstr(norm, "ligar") && !temSubstr(norm, "liga ") && !temSubstr(norm, "ligue ") && !temSubstr(norm, "ative") && !temSubstr(norm, "ativa") &&
       !temSubstr(norm, "activa") && !temSubstr(norm, "turn o") && !temSubstr(norm, "enable") && !temSubstr(norm, "disable")) return 0;
+  // «mais antigo», «mais curto»: continua a conversa sobre titulos, nao e ajuste.
+  { static const char *const DE_TITULO[] = { "antigo", "antiga", "antigos", "antigas", "novo", "nova", "novos", "novas",
+      "recente", "recentes", "curto", "curta", "longo", "longa", "leve", "assustador", "assustadora", "older", "newer", "shorter", "longer", NULL };
+    if (t == AJ_ENT_MUDAR && (temPalavra(norm, "mais") || temPalavra(norm, "menos") || temPalavra(norm, "more") || temPalavra(norm, "less") ||
+        temPalavra(norm, "older") || temPalavra(norm, "newer")) && temAlguma(norm, DE_TITULO) && strlen(norm) < 24) return 0; }
   SenseBloco *b = &out->blocos[out->nBlocos++];
   copiarTxt(b->cabecalho, sizeof b->cabecalho, e.titulo);
   if (t == AJ_ENT_PROBLEMA || t == AJ_ENT_TV) {
@@ -3398,6 +3458,43 @@ static int resolverPeloMotor(const char *limpa, const char *norm, int sobreTitul
     adicionarSugestao(out, "Abrir Ajustes");
   }
   return 1;
+}
+
+static int ehPedidoVago(const char *norm) {
+  static const char *const VAGO[] = { "o que eu vejo", "o que vejo", "o que ver", "o que assistir", "recomenda", "recomende",
+    "sugere", "sugira", "indica", "sem ideia", "escolhe", "surpreenda", "qualquer coisa", "should i watch", "recommend", "suggest",
+    "que veo", "que regarder", "was soll ich", "cosa guardo", "ne izlesem", NULL };
+  return temAlguma(norm, VAGO);
+}
+// Nada a mostrar, com o motivo certo. `entendeu`: o pedido fez sentido, faltou titulo.
+// Usa buscaInfo da busca que acabou de falhar.
+static void responderVazio(SenseResposta *out, int entendeu) {
+  const char *cab;
+  char corpo[320] = "";
+  if (!cat_n || cat_n() < 1) {
+    out->vazio = SENSE_VAZIO_CARREGANDO;
+    cab = "Catálogo ainda carregando";
+  } else if (entendeu && buscaInfo.barrados > 0) {
+    out->vazio = SENSE_VAZIO_PERFIL;
+    cab = "Indisponível neste perfil";
+  } else if (entendeu) {
+    out->vazio = SENSE_VAZIO_SEM_PAR;
+    cab = "Nada encontrado";   // a frase inteira nao cabe no titulo do cartao da Dock
+    copiarTxt(corpo, sizeof corpo, txtLoc("Nenhum título correspondente no catálogo agora."));
+  } else {
+    out->vazio = SENSE_VAZIO_NAO_SEI;
+    cab = "Não entendi. Tente de novo.";
+    copiarTxt(corpo, sizeof corpo, txtLoc("Não achei títulos para esse pedido. Tente com outras palavras."));
+  }
+  copiarTxt(out->intencao, sizeof out->intencao, "buscar");
+  copiarTxt(out->fala, sizeof out->fala, out->vazio == SENSE_VAZIO_SEM_PAR ? corpo : txtLoc(cab));
+  SenseBloco *b = &out->blocos[0];
+  memset(b, 0, sizeof *b);
+  out->nBlocos = 1;
+  b->tipo = SENSE_B_TEXTO;
+  copiarTxt(b->cabecalho, sizeof b->cabecalho, txtLoc(cab));
+  copiarTxt(b->corpo, sizeof b->corpo, corpo);
+  if (out->vazio != SENSE_VAZIO_CARREGANDO) adicionarSugestao(out, "Me ajuda a escolher?");
 }
 
 void senseacao_resolver_local(const char *frase, SenseResposta *out) {
@@ -3470,24 +3567,32 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   soFilme = temSubstr(norm, "film") || temSubstr(norm, "movie");
   soSerie = temSubstr(norm, "serie") || temSubstr(norm, "temporada") || temSubstr(norm, "episodio") ||
             temSubstr(norm, "serial") || temSubstr(norm, "seriya");
-  soCurto = temSubstr(norm, "curto") || temSubstr(norm, "curta") || temSubstr(norm, "rapido") || temSubstr(norm, "90 min") || temSubstr(norm, "hoje") ||
+  soCurto = temSubstr(norm, "curto") || temSubstr(norm, "curta") || temSubstr(norm, "90 min") ||
+            (temSubstr(norm, "rapido") && (soFilme || soSerie || temPalavra(norm, "algo") || temPalavra(norm, "ver"))) ||
             (temSubstr(norm, "cabe") && temSubstr(norm, "noite")) ||
             (temSubstr(norm, "fits") && (temSubstr(norm, "night") || temSubstr(norm, "tonight"))) ||
             temSubstr(norm, "kurz") || temSubstr(norm, "korotk");
 
   // 1. Classifica intencao com prioridade clara (mutacoes explicitas primeiro)
-  ehLista = (temSubstr(norm, "cri") || temSubstr(norm, "nov") || temSubstr(norm, "faz") || temSubstr(norm, "adicion") || temSubstr(norm, "mont")) &&
-            (temSubstr(norm, "lista") || temSubstr(norm, "categoria") || temSubstr(norm, "colecao"));
+  // Mexer em algo pede verbo claro: ter a palavra «lista» ou «lembra» nao basta.
+  static const char *const V_CRIAR[] = { "cria", "criar", "crie", "faz", "fazer", "faca", "monta", "montar", "monte",
+    "adiciona", "adicionar", "adicione", "nova lista", "lista nova", "nova categoria", "nova colecao", "nova fileira", NULL };
+  static const char *const V_FIXAR[] = { "fixa", "fixar", "fixe", "coloca", "colocar", "coloque", "bota", "botar", "bote", NULL };
+  static const char *const V_LEMBRAR[] = { "lembrete", "lembre", "lembrar", "avise", "avisa", "avisar", "remind", "reminder", NULL };
+  static const char *const V_ABRIR[] = { "abrir", "abre", "abra", "ir para", "voltar para", NULL };
+  int querCriar = temAlguma(norm, V_CRIAR);
+  ehLista = querCriar && (temSubstr(norm, "lista") || temSubstr(norm, "categoria") || temSubstr(norm, "colecao"));
   char listaLoc[SENSE_FRASE_MAX];
   dobrarAscii(txtLoc(SENSE_LISTA_CHIP), listaLoc, sizeof listaLoc);
   int listaDestes = !strcmp(norm, "criar lista com esses") ||
                     !strcmp(norm, "crie uma lista com esses") || !strcmp(norm, listaLoc);
   ehLista = ehLista || listaDestes || !strncmp(norm, "create a list of ", 17) ||
             !strncmp(norm, "create a list called ", 21);
-  ehLembrete = temSubstr(norm, "lembr") || temSubstr(norm, "lembrete") ||
-               temSubstr(norm, "avise") || temSubstr(norm, "avisar") || temSubstr(norm, "remind");
-  ehFileira = temSubstr(norm, "fileira") || temSubstr(norm, "prateleira") ||
-              (temSubstr(norm, "home") && (temSubstr(norm, "cri") || temSubstr(norm, "fix") || temSubstr(norm, "coloc") || temSubstr(norm, "adicion")));
+  // «lembra daquele filme» pergunta; «me lembra de ver» pede.
+  ehLembrete = (temAlguma(norm, V_LEMBRAR) || temPalavra(norm, "me lembra de")) &&
+               !temPalavra(norm, "nao") && !temPalavra(norm, "nome");
+  ehFileira = (querCriar || temAlguma(norm, V_FIXAR)) &&
+              (temSubstr(norm, "fileira") || temSubstr(norm, "prateleira") || temPalavra(norm, "home"));
   ehAjuste = ((temSubstr(norm, "ativ") || temSubstr(norm, "desativ") || temSubstr(norm, "lig") ||
                temSubstr(norm, "deslig") || temSubstr(norm, "mud") || temSubstr(norm, "troc") ||
                temSubstr(norm, "alter") || temSubstr(norm, "turn")) &&
@@ -3495,7 +3600,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
                temSubstr(norm, "hdr") || temSubstr(norm, "vidro") || temSubstr(norm, "animac") ||
                temSubstr(norm, "relogio") || temSubstr(norm, "trailer") || temSubstr(norm, "esmaec") ||
                temSubstr(norm, "manual") || temSubstr(norm, "qualidade") || temSubstr(norm, "4k") ||
-               temSubstr(norm, "cor") || temSubstr(norm, "azul") || temSubstr(norm, "roxo") ||
+               temPalavra(norm, "cor") || temPalavra(norm, "cores") || temSubstr(norm, "azul") || temSubstr(norm, "roxo") ||
                temSubstr(norm, "verde") || temSubstr(norm, "selo")));
 
   ehComparar = temSubstr(norm, "compar") || temSubstr(norm, " versus ") || temSubstr(norm, " vs ");
@@ -3510,12 +3615,12 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
                      temSubstr(norm, "wont play") || temSubstr(norm, "stutter") || temSubstr(norm, "keeps pausing") ||
                      temSubstr(norm, "how is playback");
   if (temSubstr(norm, "diagnos") || temSubstr(norm, "sem som") || temSubstr(norm, "cor estranha")) ehReproducao = 0;
-  ehAbrir = (temSubstr(norm, "abr") || temSubstr(norm, "ir para") || temSubstr(norm, "voltar para")) &&
+  ehAbrir = temAlguma(norm, V_ABRIR) &&
             (temSubstr(norm, "central") || temSubstr(norm, "ajuste") || temSubstr(norm, "explorar") ||
              temSubstr(norm, "agenda") || temSubstr(norm, "biblioteca") || temSubstr(norm, "salvos"));
 
   ehPerguntaNuvio = temSubstr(norm, "como configur") || temSubstr(norm, "como funcion") ||
-                    temSubstr(norm, "como uso") || temSubstr(norm, "o que e") ||
+                    temSubstr(norm, "como uso") || temPalavra(norm, "o que e") ||
                     temSubstr(norm, "o que faz") || temSubstr(norm, "para que serve") ||
                     temSubstr(norm, "vai tocar") || temSubstr(norm, "legenda") ||
                     temSubstr(norm, "debrid") || temSubstr(norm, "trakt") ||
@@ -3531,7 +3636,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
                     temSubstr(norm, "add-on") || temSubstr(norm, "control center");
 
   ehInfoFilme = temSubstr(norm, "fala sobre") || temSubstr(norm, "fale sobre") ||
-                temSubstr(norm, "conta sobre") || temSubstr(norm, "sinopse") ||
+                temSubstr(norm, "conta sobre") || temPalavra(norm, "sobre o que e") || temSubstr(norm, "sinopse") ||
                 temSubstr(norm, "quem dirige") || temSubstr(norm, "diretor") ||
                 temSubstr(norm, "elenco") || temSubstr(norm, "nota de") ||
                 temSubstr(norm, "sobre o filme") || temSubstr(norm, "sobre a serie");
@@ -3600,11 +3705,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       for (int i = 0; i < nLastTitulos && ba->nTitulos < SENSE_TITULOS_MAX; i++)
         ba->titulos[ba->nTitulos++] = lastTitulos[i];
     } else {
-      ba->nTitulos = buscarNoCatalogo(nome, SENSE_TITULOS_MAX, soFilme, soSerie, 0, 1, ba->titulos);
-      if (ba->nTitulos == 0 && nLastTitulos > 0) {
-        for (int i = 0; i < nLastTitulos && ba->nTitulos < 4; i++)
-          ba->titulos[ba->nTitulos++] = lastTitulos[i];
-      }
+      ba->nTitulos = buscarNoCatalogo(nome, SENSE_TITULOS_MAX, soFilme, soSerie, 0, ba->titulos);
     }
 
     if (ba->nTitulos > 0 && out->nBlocos < SENSE_BLOCOS_MAX) {
@@ -3668,6 +3769,13 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     };
     char nome[64];
     extrairNomeApos(limpa, norm, origOff, MARCAS, 5, nome, sizeof nome, txtLoc("Seleção do Sense"));
+    SenseTitulo daFileira[SENSE_TITULOS_MAX];
+    int nFil = 0;
+    if ((temSubstr(norm, "esses") || temSubstr(norm, "essas")) && nLastTitulos > 0)
+      for (int i = 0; i < nLastTitulos && nFil < SENSE_TITULOS_MAX; i++) daFileira[nFil++] = lastTitulos[i];
+    else
+      nFil = buscarNoCatalogo(nome, SENSE_TITULOS_MAX, soFilme, soSerie, soCurto, daFileira);
+    if (!nFil) { responderVazio(out, 1); return; }   // sem titulos nao ha fileira a publicar
     copiarTxt(out->intencao, sizeof out->intencao, "criar_fileira");
     snprintf(out->fala, sizeof out->fala, txtLoc("Fileira '%s' publicada na sua Tela inicial."), nome);
 
@@ -3678,12 +3786,8 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     copiarTxt(ba->acaoAlvo, sizeof ba->acaoAlvo, nome);
     copiarTxt(ba->acaoChave, sizeof ba->acaoChave, nome);
 
-    if ((temSubstr(norm, "esses") || temSubstr(norm, "essas")) && nLastTitulos > 0) {
-      for (int i = 0; i < nLastTitulos && ba->nTitulos < SENSE_TITULOS_MAX; i++)
-        ba->titulos[ba->nTitulos++] = lastTitulos[i];
-    } else {
-      ba->nTitulos = buscarNoCatalogo(nome, SENSE_TITULOS_MAX, soFilme, soSerie, soCurto, 1, ba->titulos);
-    }
+    ba->nTitulos = nFil;
+    memcpy(ba->titulos, daFileira, sizeof daFileira[0] * (size_t)nFil);
 
     if (ba->nTitulos > 0 && out->nBlocos < SENSE_BLOCOS_MAX) {
       SenseBloco *bt = &out->blocos[out->nBlocos++];
@@ -3810,14 +3914,13 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
       char complemento[96];
       const char *consultaBusca = limpa;
       int buscarComplemento = 1;
-      int permitirFallback = 1;
       if (nExatos > 0) {
         buscarComplemento = montarBuscaComplementar(norm, exatos, nExatos, complemento, sizeof complemento);
         consultaBusca = complemento;
-        permitirFallback = 0;
       }
       if (buscarComplemento)
-        nAchados = buscarNoCatalogo(consultaBusca, 3, soFilme, soSerie, 0, permitirFallback, achados);
+        nAchados = buscarNoCatalogo(consultaBusca, 3, soFilme, soSerie, 0, achados);
+      if (!buscaInfo.nTok) nAchados = 0;
     }
     for (int i = 0; i < nAchados && bc->nTitulos < 3; i++) {
       if (!tituloSenseRepetido(bc->titulos, bc->nTitulos, &achados[i], norm))
@@ -3853,7 +3956,8 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
 
   if (ehInfoFilme) {
     SenseTitulo tit[2];
-    int achou = buscarNoCatalogo(limpa, 2, soFilme, soSerie, 0, 0, tit);
+    int achou = buscarNoCatalogo(limpa, 2, soFilme, soSerie, 0, tit);
+    if (!buscaInfo.nTok) achou = 0;   // «quem dirige?» nao disse qual titulo
     copiarTxt(out->intencao, sizeof out->intencao, "responder_titulo");
     if (achou > 0) {
       snprintf(out->fala, sizeof out->fala, "%s%s%s.", tit[0].titulo,
@@ -3899,13 +4003,14 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
 
   if (ehPerguntaNuvio) {
     const SenseKbItem *melhor = &SENSE_KB[sizeof SENSE_KB / sizeof *SENSE_KB - 1];
-    int melhorPts = -1;
+    int melhorPts = 0;
     for (size_t k = 0; k < sizeof SENSE_KB / sizeof *SENSE_KB; k++) {
       int pts = 0;
       for (int w = 0; w < 8 && SENSE_KB[k].chaves[w]; w++)
         if (temSubstr(norm, SENSE_KB[k].chaves[w])) pts++;
       if (pts > melhorPts) { melhorPts = pts; melhor = &SENSE_KB[k]; }
     }
+    if (!melhorPts) { responderVazio(out, 0); return; }   // duvida que os textos nao cobrem
     copiarTxt(out->intencao, sizeof out->intencao, "responder_nuvio");
     copiarTxt(out->fala, sizeof out->fala, txtLoc(melhor->titulo));
 
@@ -3939,7 +4044,8 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
   }
   bt->nTitulos = sequencia;
   if (!bt->nTitulos)
-    bt->nTitulos = buscarNoCatalogo(limpa, SENSE_TITULOS_MAX, soFilme, soSerie, soCurto, 1, bt->titulos);
+    bt->nTitulos = buscarNoCatalogo(limpa, SENSE_TITULOS_MAX, soFilme, soSerie, soCurto, bt->titulos);
+  int temFiltro = soFilme || soSerie || soCurto || buscaInfo.nExcl || buscaInfo.genero;
   if (bt->nTitulos > 0) {
     /* IDRAT/U6h8j/a0fJs1: a fala resume o pedido («3 títulos curtos, sem
        terror»); a ilha leva ate a virgula e o overlay usa como manchete. */
@@ -3955,14 +4061,10 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
     adicionarSugestao(out, "Criar fileira na Home com esses");
     adicionarSugestao(out, "Comparar opções");
   } else {
-    out->nBlocos = 1;
-    bt->tipo = SENSE_B_TEXTO;
-    copiarTxt(bt->cabecalho, sizeof bt->cabecalho, txtLoc("Catálogo ainda carregando"));
-    copiarTxt(bt->corpo, sizeof bt->corpo,
-              txtLoc("Não achei correspondência exata. Tente pedir um gênero (ação, suspense, ficção) ou pergunte algo sobre o Nuvio."));
-    copiarTxt(out->fala, sizeof out->fala, txtLoc("Nenhum título correspondente no catálogo agora."));
-    adicionarSugestao(out, FT_SENSE_OV_SUG4);
-    adicionarSugestao(out, FT_SENSE_OV_SUG5);
+    out->nBlocos = 0;
+    // Um nome curto que nao existe no catalogo foi entendido; uma frase longa ou pergunta, nao.
+    int entendeu = temFiltro || (buscaInfo.nTok > 0 && buscaInfo.nTok < 3 && !strchr(limpa, '?'));
+    responderVazio(out, entendeu);
   }
 }
 
@@ -4325,7 +4427,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
     }
     if (ni < 4) {
       SenseTitulo extra[FAROL_USR_FIL_ITENS];
-      int ne = buscarNoCatalogo(nome, FAROL_USR_FIL_ITENS, 0, 0, 0, 1, extra);
+      int ne = buscarNoCatalogo(nome, FAROL_USR_FIL_ITENS, 0, 0, 0, extra);
       for (int i = 0; i < ne && ni < FAROL_USR_FIL_ITENS; i++) {
         int dup = 0;
         for (int k = 0; k < ni; k++)

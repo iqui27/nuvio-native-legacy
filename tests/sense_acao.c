@@ -1068,6 +1068,52 @@ int main(void) {
   senseacao_resolver_local("короткий фантастика фильм", &r);
   assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 2);
 
+  // Sem par nao ha topo do catalogo: a resposta vazia diz o motivo.
+  { static const struct { const char *f; int vazio; } V[] = {
+      { "tenho 40 minutos livres hoje?", SENSE_VAZIO_NAO_SEI }, { "coloca na Globo por favor agora mesmo", SENSE_VAZIO_NAO_SEI },
+      { "o que está passando agora na TV?", SENSE_VAZIO_NAO_SEI }, { "como troco de perfil?", SENSE_VAZIO_NAO_SEI },
+      { "filmes com Tom Hanks", SENSE_VAZIO_SEM_PAR }, { "Xyzabc", SENSE_VAZIO_SEM_PAR },
+      { "lembra daquele filme do cara preso no sonho?", SENSE_VAZIO_SEM_PAR },
+      { "Criar fileira de xyzabc na Home", SENSE_VAZIO_SEM_PAR } };
+    for (size_t i = 0; i < sizeof V / sizeof *V; i++) {
+      senseacao_resolver_local(V[i].f, &r);
+      if (r.vazio != V[i].vazio || strcmp(r.intencao, "buscar") || r.nBlocos != 1 || r.blocos[0].tipo != SENSE_B_TEXTO || r.blocos[0].nTitulos) {
+        printf("FALHA \"%s\": vazio=%d intencao=%s titulos=%d\n", V[i].f, r.vazio, r.intencao, r.blocos[0].nTitulos);
+        assert(0);
+      }
+    } }
+  // Pedido vago e so tipo continuam ganhando titulos.
+  senseacao_resolver_local("me recomenda alguma coisa", &r);
+  assert(!r.vazio && r.blocos[0].nTitulos > 0);
+  senseacao_resolver_local("quero ver um filme", &r);
+  assert(!r.vazio && r.blocos[0].nTitulos > 0);
+  // Palavra pela metade nao casa: «o que eu vejo» nao e «o que e».
+  senseacao_resolver_local("o que eu vejo hoje?", &r);
+  assert(strcmp(r.intencao, "responder_nuvio"));
+  // Pergunta sobre titulo sem dizer qual nao responde com um qualquer.
+  senseacao_resolver_local("quem dirige?", &r);
+  assert(r.blocos[0].nTitulos == 0);
+  // Negacao em frances e turco (que nega depois) tira o genero em vez de busca-lo.
+  { static const char *const N[] = { "quelque chose sans horreur", "korku olmayan bir film", "etwas ohne horror" };
+    int g = -1; char antes[sizeof mockCat[0].genero];
+    for (int i = 0; i < mockCatN; i++) if (!strcmp(mockCat[i].tipo, "movie")) { g = i; break; }
+    assert(g >= 0);
+    memcpy(antes, mockCat[g].genero, sizeof antes);
+    snprintf(mockCat[g].genero, sizeof mockCat[g].genero, "Horror");
+    for (size_t i = 0; i < sizeof N / sizeof *N; i++) {
+      senseacao_resolver_local(N[i], &r);
+      assert(!r.vazio && r.blocos[0].nTitulos > 0);
+      for (int t = 0; t < r.blocos[0].nTitulos; t++) assert(strcmp(r.blocos[0].titulos[t].imdb, mockCat[g].imdb));
+    }
+    memcpy(mockCat[g].genero, antes, sizeof antes); }
+  // Lista sem titulo do assunto nasce vazia, sem enchimento.
+  senseacao_resolver_local("Cria uma lista de xyzabc", &r);
+  assert(!strcmp(r.intencao, "criar_lista") && r.blocos[0].nTitulos == 0);
+  { int n = mockCatN; mockCatN = 0;
+    senseacao_resolver_local("um suspense", &r);
+    assert(r.vazio == SENSE_VAZIO_CARREGANDO);
+    mockCatN = n; }
+
   puts("  local intents (Q&A, movie, search, compare, diag, open): ok");
 
   // 2. Criar lista com acento preservado + contexto + Undo
