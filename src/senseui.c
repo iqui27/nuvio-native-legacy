@@ -1307,6 +1307,10 @@ static void addTarget(SuiTargTipo tipo, int row, int idx, GfxRect r, const char 
   addTargetId(tipo, row, idx, r, frase, NULL);
 }
 
+static const char *fraseAlvo(const SuiTarg *t) {
+  return t->tipo == TARG_SUG_IDLE ? i18n(t->frase) : t->frase;
+}
+
 static const SenseBloco *blocoLista(void) {
   if (S.est != SENSE_EST_PRONTO) return NULL;
   for (int i = 0; i < S.resp.nBlocos; i++) {
@@ -2042,7 +2046,7 @@ static void construirTargets(float dt) {
         for (int i = 0; i < 4; i++)
           addTarget(TARG_SUG_IDLE, 1 + i / 2, i,
                     (GfxRect){ SUI_X + 46.0f + (float)(i % 2) * 561.0f, cy + (float)(i / 2) * 129.0f, 546.0f, 114.0f },
-                    i18n(O77_FRASE[i]));
+                    O77_FRASE[i]);
         S.conteudoFim = cy + 129.0f + 114.0f + 8.0f;
         S.idlePagTot = 1;
         S.idlePag = 0;
@@ -2636,7 +2640,7 @@ static void acionarTarget(int tIdx) {
     }
     /* O7-07: o exemplo vira a frase editavel; so o envio explicito pede */
     if (t->frase[0]) {
-      copiarTxtUi(S.frase, sizeof S.frase, t->frase);
+      copiarTxtUi(S.frase, sizeof S.frase, fraseAlvo(t));
       for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { S.foco = i; break; }
     }
     return;
@@ -4639,7 +4643,7 @@ static void desenharCenaRepouso(float a) {
     cartaoGuia(t->r, 26.0f, COR[k], f, a);
     discoGuia((GfxRect){ t->r.x + 22.0f, t->r.y + 28.0f, 58.0f, 58.0f }, O77_ICO[k], 33.0f, COR[k], f, a);
     txtC(TXT_SENSE_26, i18n(O77_TIT[k]), tintaMix(246, 16, f), tintaMix(248, 24, f), tintaMix(255, 39, f), t->r.x + 100.0f, t->r.y + 40.0f, t->r.w - 124.0f, a);
-    txtC(TXT_PAPEL_BODY, t->frase, tintaMix(194, 74, f), tintaMix(206, 85, f), tintaMix(227, 112, f), t->r.x + 100.0f, t->r.y + 76.0f, t->r.w - 124.0f, a);
+    txtC(TXT_PAPEL_BODY, fraseAlvo(t), tintaMix(194, 74, f), tintaMix(206, 85, f), tintaMix(227, 112, f), t->r.x + 100.0f, t->r.y + 76.0f, t->r.w - 124.0f, a);
     registrarAlvoRecorte(i, t->r);
   }
 }
@@ -5121,7 +5125,7 @@ void senseui_shot_inicial(const char *inicial) {
 }
 const char *senseui_shot_titulo_cena(void) { return tituloCena(); }
 const char *senseui_shot_rotulo_focado(void) {
-  return (S.nTargs > 0 && S.foco >= 0 && S.foco < S.nTargs) ? S.targs[S.foco].frase : "";
+  return (S.nTargs > 0 && S.foco >= 0 && S.foco < S.nTargs) ? fraseAlvo(&S.targs[S.foco]) : "";
 }
 // Pontos da matriz elV7Z com centro fora da faixa util do painel no ultimo
 // desenho — 0 quando o recorte do O1-M1 esta estrito (contrato leak_px=0).
