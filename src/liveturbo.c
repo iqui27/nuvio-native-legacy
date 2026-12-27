@@ -76,7 +76,7 @@ typedef struct LtSessao {
   char *txt; size_t txtN;            // playlist entregue
   char chaves[8][NV_MEDIA_URL_MAX]; int nChaves;
   unsigned proxId;
-  int avisou, parar, falhou, direto, leitores, par, recusas;
+  int avisou, parar, falhou, direto, leitores, par, parBom, recusas;
   int folga;                          // centesimos, media movel
   uint64_t uso, inicio;
 } LtSessao;
@@ -271,7 +271,17 @@ static void *fioPlaylist(void *u) {
     if (!ok) {
       falhas++; anotarPausa(r.status);
       printf("[turbo] playlist falhou %d (HTTP %d, %u B)\n", falhas, r.status, (unsigned)r.n_corpo); fflush(stdout);
-    } else falhas = 0;
+    } else {
+      // A playlist tambem tinha caido: era o servidor fora do ar, nao recusa por
+      // excesso. Volta ao que funcionava, sem subir de um em um travando.
+      if (falhas && !atomic_load(&pausaPedida)) {
+        pthread_mutex_lock(&s->trava);
+        if (s->parBom > s->par) { s->par = s->parBom; s->recusas = 0; pthread_cond_broadcast(&s->sinal);
+          printf("[turbo] servidor voltou: %d ao mesmo tempo\n", s->par); fflush(stdout); }
+        pthread_mutex_unlock(&s->trava);
+      }
+      falhas = 0;
+    }
     rede_resposta_limpar(&r);
     if (s->direto) break;
     pthread_mutex_lock(&s->trava);
@@ -337,6 +347,7 @@ static void baixar(LtSessao *s, LtSeg *g) {
     f = (int)(g->dur * 100000.0 / ms) * s->par;
     s->folga = s->folga ? (s->folga * 3 + f) / 4 : f;
     s->par = liveturbo_paralelos_regra(s->par, LT_PAR, s->folga, 0);
+    s->parBom = s->par;
     if (g->id <= 6 || g->id % 20 == 0 || s->par != era)
       printf("[turbo] seg %u: %.1f s em %u ms, %.1f Mbps, folga %d%%, %d ao mesmo tempo\n", g->id, g->dur, ms,
              (double)g->n * 8 / 1000.0 / ms, s->folga, s->par);

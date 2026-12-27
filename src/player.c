@@ -4116,7 +4116,7 @@ static void tocarFonteInterno(const char *url) {
       if (ponto > 0.0) marco("abrir: ponto salvo vai na abertura (segundos)");
       else marco("abrir: ponto salvo vai na abertura (percentual)");
     }
-    comVideo = video_tocar_retomada(proxyts_resolver(playUrl, px, sizeof px),
+    comVideo = video_tocar_retomada(fonteDoCanal(proxyts_resolver(playUrl, px, sizeof px)),
                                     retomadaNaPreparacao ? ponto : 0.0,
                                     retomadaNaPreparacao && retomarFonteSeg < 0.0 && ponto <= 0.0 ? retomarPct : 0.0);
     if (!comVideo) retomadaNaPreparacao = 0;
@@ -4126,7 +4126,7 @@ static void tocarFonteInterno(const char *url) {
     retomadaNaPreparacao = !ehCanal() && (retomarFonteSeg >= 0.0 ||
                             (!semRetomada && (retomarSeg > PLAYER_RETOMAR_MIN_SEG || retomarPct > 0)));
     if (retomadaNaPreparacao) marco("abrir: ponto salvo vai na abertura (.tpk)");
-    comVideo = video_tocar_retomada(proxyts_resolver(url, px, sizeof px),
+    comVideo = video_tocar_retomada(fonteDoCanal(proxyts_resolver(url, px, sizeof px)),
                                     retomadaNaPreparacao ? ponto : 0.0,
                                     retomadaNaPreparacao && retomarFonteSeg < 0.0 && ponto <= 0.0 ? retomarPct : 0.0);
     if (!comVideo) retomadaNaPreparacao = 0;
@@ -4136,7 +4136,7 @@ static void tocarFonteInterno(const char *url) {
     retomadaNaPreparacao = !ehCanal() && (retomarFonteSeg > 1.0 ||
                             (!semRetomada && retomarSeg > PLAYER_RETOMAR_MIN_SEG));
     if (retomadaNaPreparacao) marco("abrir: ponto salvo vai na abertura (webOS)");
-    comVideo = video_tocar_retomada(proxyts_resolver(playUrl, px, sizeof px),
+    comVideo = video_tocar_retomada(fonteDoCanal(proxyts_resolver(playUrl, px, sizeof px)),
                                     retomadaNaPreparacao ? ponto : 0.0, 0.0);
     if (comVideo && retomadaNaPreparacao) {
       // Fonte trocada depois da primeira retomada: sem ack da opcao nativa, o

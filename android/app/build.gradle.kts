@@ -38,7 +38,9 @@ android {
         targetSdk = 35
         versionCode = vx * 10000 + vy * 100 + vz
         versionName = versao
-        ndk { if (!lite) abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // -Pnuvio.abi=armeabi-v7a: teste rapido numa TV so.
+        ndk { if (!lite) abiFilters += (findProperty("nuvio.abi") as String?)?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a") }
+        manifestPlaceholders["rotulo"] = "@string/app_name"
         externalNativeBuild {
             cmake {
                 arguments += listOf(
@@ -91,8 +93,11 @@ android {
     buildTypes {
         debug {
             // Nunca substituir a instalacao de producao durante diagnosticos.
-            applicationIdSuffix = ".strictdebug"
-            versionNameSuffix = "-strictdebug"
+            // -Pnuvio.sufixo=nome instala ao lado das outras copias de teste.
+            val sufixo = (findProperty("nuvio.sufixo") as String?) ?: "strictdebug"
+            applicationIdSuffix = ".$sufixo"
+            versionNameSuffix = "-$sufixo"
+            if (sufixo != "strictdebug") manifestPlaceholders["rotulo"] = "Nuvio $sufixo"
         }
         release {
             isMinifyEnabled = false
