@@ -2236,6 +2236,15 @@ static int tituloIterProximo(CatTituloIter *it) {
   return j;
 }
 
+// The card is already past this account row (the disk path has the same rules).
+// Without this, S1E7 and S1E6 finished on another device turned a Next Up on
+// S1E8 into "S1E6 at 100%", and the card offered S1E7 again.
+static int cardAdiante(const CatItem *c, const CatProgressoAplicacao *p) {
+  return c->retomadoMs > p->quandoMs ||
+         aSeguirAdiante(c, p->temporada, p->episodio, p->quandoMs,
+                        (int)(100.0 * p->posSeg / p->durSeg));
+}
+
 // Resolve e aplica um lote de progresso remoto sob a mesma trava. Cada evento
 // continua na ordem de entrada e o criterio de copia e o mesmo de
 // cat_aplicar_progresso; o indice temporario so evita reler o catalogo inteiro
@@ -2272,10 +2281,11 @@ int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
     if (indice < 0) continue;
     encontrados++;
     if (v[k].durSeg <= 1.0) continue;
+    if (cardAdiante(&itens[indice], &v[k])) continue;
     aplicarUm(indice, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
     tituloIterInicio(&it, itens, n, &ix, itens[indice].imdb);
     while ((j = tituloIterProximo(&it)) >= 0)
-      if (mesmaCopia(indice, j)) {
+      if (mesmaCopia(indice, j) && !cardAdiante(&itens[j], &v[k])) {
         aplicarUm(j, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
         itens[j].retomadoMs = itens[indice].retomadoMs;
       }
