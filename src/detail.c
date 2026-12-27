@@ -3809,8 +3809,13 @@ static int trailerPrefereCartao(int k) {
 }
 #endif
 static void tocarTrailerCheio(int k) {
+  int som = ajustes_trailer_som();
 #ifdef NV_TPK
-  if (!trailerfonte_yt_local() && extras_tpk_youtube_disponivel() && trailerPrefereCartao(k)) {
+  const int preferido = trailerPrefereCartao(k);
+  const int local = trailerfonte_yt_local();
+  // O OK no video localizado pede som mesmo com a previa automatica muda.
+  if (preferido && local) som = 1;
+  if (preferido && !local && extras_tpk_youtube_disponivel()) {
     trailer_fechar();
     trailerTentado = 1;
     trailerCartaoPend = -1;
@@ -3824,7 +3829,7 @@ static void tocarTrailerCheio(int k) {
   if (k > 0 && trailer_suportado() && trailerfonte_yt_local() &&
       k < extras_n_trailers() && extras_trailer_yt(k)[0]) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    if (trailer_abrir_yt_local(k, tela, ajustes_trailer_som())) {
+    if (trailer_abrir_yt_local(k, tela, som)) {
       trailerTentado = 1;
       trailerCartaoPend = k;
       (void)trailer_sem_fonte();
@@ -3838,7 +3843,7 @@ static void tocarTrailerCheio(int k) {
     const CatItem *ci = cat_item(idx);
     if (ci && trailerio_id(ci->imdb, ci->tipo)) {
       GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-      if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, ajustes_trailer_som(), ajuste == TRF_AUTO)) {
+      if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, som, ajuste == TRF_AUTO)) {
         trailerTentado = 1;   // a fonte efetiva sai de trailer.c quando o video abrir
         trailerCartaoPend = ajuste == TRF_AUTO ? k : -1;   // "Trailerio" alone never falls to YouTube
         (void)trailer_sem_fonte();
@@ -3858,7 +3863,7 @@ static void tocarTrailerCheio(int k) {
     video_definir_mp4(qual == TRF_IMDB ||
                       (qual == TRF_YOUTUBE && ytTipo == TRYT_TIPO_MP4));
 #endif
-    trailer_abrir(u, tela, ajustes_trailer_som(), 1);
+    trailer_abrir(u, tela, som, 1);
     trailerCheioFonte(qual, k);
 #ifdef __EMSCRIPTEN__
     trailerEtapa = qual;
@@ -3884,7 +3889,7 @@ static void tocarTrailerCheio(int k) {
   else if (trailer_suportado() && trailerfonte_yt_local() &&
            k >= 0 && k < extras_n_trailers() && extras_trailer_yt(k)[0]) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-    if (trailer_abrir_yt_local(k, tela, ajustes_trailer_som())) {
+    if (trailer_abrir_yt_local(k, tela, som)) {
       trailerTentado = 1;
       trailerCartaoPend = k;
       (void)trailer_sem_fonte();

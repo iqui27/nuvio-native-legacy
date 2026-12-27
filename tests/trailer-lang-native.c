@@ -15,16 +15,17 @@ const char *desc_tmdb_idioma(void) { return "de-DE"; }
 
 // Drive the actual Trailer button. A title-level lookup would select IMDb.
 static CatItem filmeTeste;
-static int fonteTeste, buscasPorTitulo;
+static int fonteTeste, buscasPorTitulo, somPedido;
 const CatItem *cat_item(int i) { (void)i; return &filmeTeste; }
 float gfx_escala_tela_txt(void) { return 1.0f; }
 int ajustes_trailer_fonte(void) { return fonteTeste; }
-int ajustes_trailer_som(void) { return 1; }
+int ajustes_trailer_som(void) { return 0; }  // autoplay muted
 int ajustes_trailer_qualidade(void) { return 720; }
 int trailer_suportado(void) { return 1; }
 int trailerio_id(const char *id, const char *tipo) { return *id && *tipo; }
 int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som, int automatico) {
-  (void)id; (void)tipo; (void)r; (void)som; (void)automatico;
+  (void)id; (void)tipo; (void)r; (void)automatico;
+  somPedido = som;
   buscasPorTitulo++;
   return 1;
 }
@@ -125,6 +126,7 @@ int main(void) {
   trailerfonte_definir_yt_local(1);
   tocarTrailerCheio(0);
   check("local resolver keeps playback in app", buscasPorTitulo == 2 && nLancado == 1);
+  check("manual localized playback has sound even with muted autoplay", somPedido == 1);
   trailerfonte_definir_yt_local(0);
   nv_tpk_youtube_registrar(NULL);
   tocarTrailerCheio(0);
