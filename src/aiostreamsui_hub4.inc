@@ -30,7 +30,7 @@
  * [Toast MV-08 (base y=1032, 4s / 8s com ação, crossfade)]
  *   void hub4ToastReset(void);
  *   void hub4ToastMostrar(const char *msg, int comAcao, Uint32 agora);
- *   void hub4ToastDesenhar(Uint32 agora);
+ *   void hub4ToastDesenhar(const HubToastVisual *vis, GfxRect pill, float cresce, float a);
  *
  * [Templates HT-07, HT-01..03]
  *   void hub4TmplReset(void);
@@ -747,11 +747,9 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
     if (blurFonte) gfx_vidro_fonte_fixa(ant);
     gfx_vidro_camada = camAnt;
     hubCor(sheet, NV_R_ISLAND_MODAL, NV_C_GLASS_MODAL, alfa);
-    hubAnel(sheet, NV_R_ISLAND_MODAL, 1.0f, NV_C_STROKE_SOFT, 0.85f * alfa);
   } else {
     plrui_material(sheet, NV_R_ISLAND_MODAL, 1, alfa);
     hubCor(sheet, NV_R_ISLAND_MODAL, NV_C_ISLAND_SOLID_FILL_MODAL, alfa);
-    hubAnel(sheet, NV_R_ISLAND_MODAL, 1.0f, NV_C_ISLAND_SOLID_STROKE, alfa);
   }
 
   float pad = (float)NV_SP_FLOW00_PANEL; /* 44 px */
@@ -939,7 +937,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
 }
 
 /* ============================================================================
- * 1B. TOAST MV-08 (base y=1032, 4s / 8s com ação, crossfade em substituição)
+ * 1B. AVISO MV-08 (na Ilha da hora, 2 s / 5 s com ação, crossfade em substituição)
  * ============================================================================ */
 
 static HubToastAnim gHub4Toast;
@@ -962,63 +960,52 @@ HUB4_API void hub4ToastMostrar(const char *msg, int comAcao, Uint32 agora) {
   hubToastAnimMostrar(&gHub4Toast, msg, comAcao ? 1 : 0, (uint32_t)t, hubReduzido());
   snprintf(toastTexto, sizeof toastTexto, "%s", msg);
   snprintf(toastUltimoMsg, sizeof toastUltimoMsg, "%s", msg);
-  toastIniMs = t ? t : 1u;
-  toastDurMs = comAcao ? HUB_TOAST_TTL_ACT_MS : HUB_TOAST_TTL_MS;
 }
 
-static void hub4ToastDesenharTexto(const char *msg, float y, float w, float alfa) {
-  if (!msg || !msg[0] || alfa <= 0.002f) return;
-  TxtEstilo est = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
-  int isWarn = strstr(msg, ".wgt") != NULL || strstr(msg, "autor") != NULL ||
-               strstr(msg, "Conflito") != NULL;
-  const char *ic = isWarn ? "aj_lock" : "aj_circle-check";
-  unsigned icTok = isWarn ? NV_C_AMBER : NV_C_STATUS_GREEN;
-  gfx_icone((GfxRect){HUB_TOAST_X + 18.0f, y + 13.0f, 22.0f, 22.0f}, ic,
-            hubR(icTok), hubG(icTok), hubB(icTok), alfa);
-  hubTxtBruta(est, msg, HUB_TOAST_X + 50.0f, y + 11.0f, w - 70.0f,
-              NV_C_TEXT_PRIMARY, alfa, 0);
-}
-
-HUB4_API void hub4ToastDesenhar(Uint32 agora) {
-  if (!gHub4Toast.ativo || !gHub4Toast.texto[0]) return;
-  Uint32 t = agora ? agora : SDL_GetTicks();
-  int red = hubReduzido();
+HUB4_API HubToastVisual hub4ToastAvaliar(Uint32 agora) {
   HubToastVisual vis;
+  memset(&vis, 0, sizeof vis);
+  if (!gHub4Toast.ativo || !gHub4Toast.texto[0]) return vis;
+  int red = hubReduzido();
 #ifdef NV_SHOT_HOOKS
   if (gHub4ToastShotOverride) {
-    memset(&vis, 0, sizeof vis);
     float p = hubMovClamp(gHub4ToastShotProg, 0.0f, 1.0f);
-    float e = red ? p : hubMovExpoOut(p);
     vis.visivel = 1;
-    vis.alfa = e;
-    vis.dy = red ? 0.0f : HUB_MOV_TOAST_DY_PX * (1.0f - e);
-    vis.baseY = HUB_MOV_TOAST_BASE_Y + vis.dy;
-  } else
+    vis.alfa = red ? p : hubMovExpoOut(p);
+    return vis;
+  }
 #endif
-  {
-    vis = hubToastAnimAvaliar(&gHub4Toast, (uint32_t)t, red);
-  }
-  if (!vis.visivel || vis.alfa <= 0.002f) {
-    if (!vis.visivel) toastTexto[0] = 0;
-    return;
-  }
+  vis = hubToastAnimAvaliar(&gHub4Toast, (uint32_t)(agora ? agora : SDL_GetTicks()), red);
+  if (!vis.visivel) toastTexto[0] = 0;
+  return vis;
+}
 
+/* Quanto a Ilha cresce para caber icone, texto e folga. */
+HUB4_API float hub4ToastLargura(const HubToastVisual *vis) {
   TxtEstilo est = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
   float tw = largura(est, gHub4Toast.texto);
-  if (vis.substituindo && gHub4Toast.anteriorTexto[0]) {
-    float twAnt = largura(est, gHub4Toast.anteriorTexto);
-    if (twAnt > tw) tw = twAnt;
-  }
-  float w = hubMovClamp(tw + 84.0f, 240.0f, 760.0f);
-  float y = vis.baseY - HUB_TOAST_H;
-  GfxRect pill = {HUB_TOAST_X, y, w, HUB_TOAST_H};
-  float pillA = vis.substituindo ? fmaxf(vis.alfa, vis.anteriorAlfa) : vis.alfa;
-  hubCor(pill, NV_R_PILL, hubVidro() ? NV_C_GLASS_SOLID : NV_C_SOLID_CHIP, pillA);
-  hubAnel(pill, NV_R_PILL, 1.0f, NV_C_STROKE_SOFT, 0.85f * pillA);
-  if (vis.substituindo && gHub4Toast.anteriorTexto[0] && vis.anteriorAlfa > 0.002f) {
-    hub4ToastDesenharTexto(gHub4Toast.anteriorTexto, y, w, vis.anteriorAlfa);
-  }
-  hub4ToastDesenharTexto(gHub4Toast.texto, y, w, vis.alfa);
+  if (vis->substituindo && gHub4Toast.anteriorTexto[0])
+    tw = anim_mistura(largura(est, gHub4Toast.anteriorTexto), tw, vis->alfa);
+  return fminf(tw, HUB_AVISO_MAX) + 72.0f;
+}
+
+static void hub4ToastTexto(const char *msg, GfxRect pill, float cresce, float alfa) {
+  if (!msg || !msg[0] || alfa <= 0.002f) return;
+  int isWarn = strstr(msg, ".wgt") != NULL || strstr(msg, "autor") != NULL ||
+               strstr(msg, "Conflito") != NULL;
+  unsigned icTok = isWarn ? NV_C_AMBER : NV_C_STATUS_GREEN;
+  gfx_icone((GfxRect){pill.x + 24.0f, pill.y + 21.0f, 22.0f, 22.0f}, isWarn ? "aj_lock" : "aj_circle-check",
+            hubR(icTok), hubG(icTok), hubB(icTok), alfa);
+  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), msg, pill.x + 56.0f, pill.y + 19.0f,
+              cresce - 56.0f, NV_C_TEXT_PRIMARY, alfa, 0);
+}
+
+/* O texto so aparece quando a Ilha ja abriu espaco para ele. */
+HUB4_API void hub4ToastDesenhar(const HubToastVisual *vis, GfxRect pill, float cresce, float a) {
+  if (!vis->visivel || cresce < 72.0f) return;
+  float t = vis->substituindo ? vis->alfa : hubMovClamp((vis->alfa - 0.6f) / 0.4f, 0.0f, 1.0f);
+  if (vis->substituindo) hub4ToastTexto(gHub4Toast.anteriorTexto, pill, cresce, vis->anteriorAlfa * a);
+  hub4ToastTexto(gHub4Toast.texto, pill, cresce, t * a);
 }
 
 /* ============================================================================

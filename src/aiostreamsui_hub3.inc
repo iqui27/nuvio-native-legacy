@@ -228,7 +228,6 @@ static void hub3ToggleDesenhar(HubToggleAnim *anim, uint32_t id,
   unsigned onTok = hubVidro() ? NV_C_SURFACE_ACTIVE : NV_C_SOLID_SEG_ON;
   hubCor(track, NV_R_PILL, offTok, a);
   if (val > 0.002f) hubCor(track, NV_R_PILL, onTok, val * a);
-  hubAnel(track, NV_R_PILL, 1.0f, hubStrokeTok(), (0.55f + 0.30f * val) * a);
 
   GfxRect knob = { tx + 4.0f + knobDx, y + 4.0f, 28.0f, 28.0f };
   unsigned knobTok = (ligado || val > 0.5f) ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_3;
@@ -290,15 +289,8 @@ static float hub3BotaoAcao(float x, float y, float h, const char *nome, const ch
   /* Um dono so: as acoes de cada pagina do hub tem o par (alvo, indice) proprio. */
   static char dono;
   const float f = foco_vivo(&dono, (int)((uintptr_t)fnFoco * 31u) ^ (a * 64 + b), !disabled && focused);
-  if (f > 0.0f && primAccent) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(r, hubRaio(h, NV_R_PILL), ar, ag, ab, effA * f);
-    if (ringOk) hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * effA * f);
-  } else if (f > 0.0f) {
-    hubCor(r, NV_R_PILL, hubFocusTok(), effA * f);
-    if (ringOk) hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * effA * f);
-  }
+  if (primAccent) hubCor(r, NV_R_PILL, hubChipTok(), effA);
+  hubFocusSurface(r, NV_R_PILL, f, effA, ringOk);
 
   float ix = x + 20.0f;
   if (ic && ic[0]) {
@@ -855,27 +847,14 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
       hubFocusSurface(rr, NV_R_CARD, f, 1.0f, ringOk);
     }
 
-    float cx = rx + 24.0f;
-    float cy = yy + (rowH - 22.0f) * 0.5f;
-    if (!p->multi) {
-      /* Radio circle (HS-01) */
-      unsigned radTok = checked ? NV_C_TEXT_PRIMARY : NV_C_TEXT_MUTED;
-      hubAnel((GfxRect){ cx, cy, 22.0f, 22.0f }, NV_R_PILL, 1.5f, radTok, rowAlpha);
-      if (checked) {
-        hubCor((GfxRect){ cx + 6.0f, cy + 6.0f, 10.0f, 10.0f }, NV_R_PILL,
-               NV_C_TEXT_PRIMARY, rowAlpha);
-      }
-    } else {
-      /* Checkbox square (HS-02..04) */
-      unsigned boxTok = checked ? NV_C_TEXT_PRIMARY : NV_C_TEXT_MUTED;
-      hubAnel((GfxRect){ cx, cy, 22.0f, 22.0f }, 5.0f, 1.5f, boxTok, rowAlpha);
-      if (checked) {
-        gfx_icone((GfxRect){ cx + 4.0f, cy + 4.0f, 14.0f, 14.0f }, "aj_check",
-                  GFX_TOK_RGB(NV_C_TEXT_PRIMARY), rowAlpha);
-      }
-    }
-
+    /* Escolhido leva o sinal de certo a direita; nao ha radio nem caixa. */
+    float cx = rx - 18.0f;
     float rightLim = rx + rw - 20.0f;
+    if (checked) {
+      gfx_icone((GfxRect){ rightLim - 24.0f, yy + (rowH - 24.0f) * 0.5f, 24.0f, 24.0f }, "aj_check",
+                GFX_TOK_RGB(NV_C_STATUS_GREEN), rowAlpha);
+    }
+    rightLim -= 40.0f;
     if (!p->multi && isOriginal) {
       rightLim -= hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
                               i18n("Atual"), rightLim, yy + (rowH - 20.0f) * 0.5f,

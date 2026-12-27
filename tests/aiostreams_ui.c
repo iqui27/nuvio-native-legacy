@@ -1,6 +1,11 @@
 // Exercise real setup transitions, keyboard result consumption, lossless write/undo and account exit.
 #include "../src/aiostreamsui.c"
 #include <assert.h>
+int ajustes_player_foco, gfx_foco_sem_sombra;
+int ajustes_foco_estilo(void) { return 0; }
+void gfx_foco_area_limpar(void) { }
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
+
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile=1, mockLocalFilterActive;
 static int phoneAvailable, phoneServer, phoneEmbedded, phoneDraws;
 static const char *phoneText;

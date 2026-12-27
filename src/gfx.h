@@ -786,6 +786,7 @@ extern int gfx_sobre_claro;
 // Assim uma tela feita para fundo escuro nao precisa ser reescrita linha a linha. So age com
 // ajustes_player_foco ligado; nas folhas novas do player quem manda e o PLRUI_SOBRE_FOCO.
 void gfx_foco_pintar(GfxRect r, float raio, float f, float a);
+extern int gfx_foco_sem_sombra;    // 1 = so a superficie (Hub AIOStreams, como nos Ajustes)
 int  gfx_foco_dentro(GfxRect r);   // 0 fora, 1 sobre o Claro, 2 sobre o Discreto
 void gfx_foco_area_limpar(void);
 static inline void gfx_tinta_sobre_claro(int chapa, float *r, float *g, float *b, float *a) {

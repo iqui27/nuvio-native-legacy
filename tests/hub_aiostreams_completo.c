@@ -14,6 +14,11 @@ static int mockPthreadCreate(pthread_t *thread, const pthread_attr_t *attr,
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+int ajustes_player_foco, gfx_foco_sem_sombra;
+int ajustes_foco_estilo(void) { return 0; }
+void gfx_foco_area_limpar(void) { }
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
+
 
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile = 1;
 static int mockReducedMotion = 0;
@@ -709,20 +714,18 @@ static void testHub1GapsAndMotion(void) {
   assert(tv.visivel == 1);
   tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 4500u, 0);
   assert(tv.visivel == 0);
-  hubToastMostrar("Desfazer 8s", 1, 0xFFFFFF80u);
-  tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 5000u, 0);
+  hubToastMostrar("Desfazer 5s", 1, 0xFFFFFF80u);
+  tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 4900u, 0);
   assert(tv.visivel == 1);
-  tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 8500u, 0);
+  tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 5500u, 0);
   assert(tv.visivel == 0);
 
-  /* MV-09: Skeleton wraparound + 300ms minimum dwell */
+  /* MV-09: volta do relogio; a resposta libera a tela na hora */
   HubSkeletonAnim sk;
   hubSkeletonReset(&sk);
   uint32_t g = hubSkeletonAbrir(&sk, 0xFFFFFF00u);
   assert(hubSkeletonFocoBloqueado(&sk) == 1);
   assert(hubSkeletonAceitar(&sk, g) == 1);
-  hubSkeletonAtualizar(&sk, 0.016f, 0xFFFFFF00u + 100u, 0);
-  assert(hubSkeletonFocoBloqueado(&sk) == 1); /* < 300ms dwell */
   for (int i = 0; i < 6; i++) {
     hubSkeletonAtualizar(&sk, 0.05f, 0xFFFFFF00u + 350u + (uint32_t)(i * 50), 0);
   }
@@ -1080,7 +1083,7 @@ static void testHub4TemplatesRevisarAndPair(void) {
   assert(editPendingCount() == 0);
   assert(editUndoAvailable(SDL_GetTicks()) == 1);
   assert(gHub4Rev.aplicadoVerificado == 1);
-  assert(gHub4Toast.comAcao == 1 && gHub4Toast.ttlMs == 8000u);
+  assert(gHub4Toast.comAcao == 1 && gHub4Toast.ttlMs == 5000u);
 
   /* 4. HP-01..07: Embedded pairing in CONTA inspector, gen/origin enforcement, expiry & 3-fail unavailable */
   mudar(CONTA);

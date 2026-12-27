@@ -1,6 +1,11 @@
 // Wave 5 UI + Avancado editors, proxy.forced, safe community import, redaction & .wgt test (ASan+UBSan).
 #include "../src/aiostreamsui.c"
 #include <assert.h>
+int ajustes_player_foco, gfx_foco_sem_sombra;
+int ajustes_foco_estilo(void) { return 0; }
+void gfx_foco_area_limpar(void) { }
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
+
 
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile = 1;
 static char lastKeyboardTitle[128], lastKeyboardInitial[256];

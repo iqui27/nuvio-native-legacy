@@ -166,7 +166,9 @@ static void hub4PerguntaAtualizar(float dt);
 static void hub4PerguntaDesenhar(Uint32 agora);
 static void hub4ToastReset(void);
 static void hub4ToastMostrar(const char *msg, int comAcao, Uint32 agora);
-static void hub4ToastDesenhar(Uint32 agora);
+static HubToastVisual hub4ToastAvaliar(Uint32 agora);
+static float hub4ToastLargura(const HubToastVisual *vis);
+static void hub4ToastDesenhar(const HubToastVisual *vis, GfxRect pill, float cresce, float a);
 static void hub4TmplReset(void);
 static int  hub4TmplAbrirPrevia(const AioCommunityItem *item, const char *anteriorJson, size_t anteriorLen);
 static int  hub4TmplEvento(const SDL_Event *e);
@@ -196,39 +198,31 @@ static void hub4PairAtualizar(float dt, Uint32 agora);
 static void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint32 agora);
 // HUB-1 layout, typography, surface tokens, motion (MV-01/MV-02/MV-08) & W1WJJ Pergunta.
 #define HUB_RAIL_X           ((float)NV_SP_TV_SAFE)
-#define HUB_RAIL_W           104.0f
+#define HUB_RAIL_W           88.0f
 #define HUB_ISLAND_Y         120.0f
 #define HUB_ISLAND_H         880.0f
-#define HUB_LIST_X           176.0f
+#define HUB_LIST_X           160.0f
 #define HUB_LIST_W           760.0f
-#define HUB_INSP_X           960.0f
-#define HUB_INSP_W           912.0f
-#define HUB_WIDE_W           1696.0f
+#define HUB_INSP_X           944.0f
+#define HUB_INSP_W           928.0f
+#define HUB_WIDE_W           1712.0f
 #define HUB_WIZ_W            1824.0f
 #define HUB_W1WJJ_ACT_SLOT_H 72.0f
 #define HUB_W1WJJ_ACT_TOP_GAP 12.0f
 #define HUB_W1WJJ_BTN_H      60.0f
-#define HUB_TOAST_X          176.0f
-#define HUB_TOAST_BASE_Y     1032.0f
-#define HUB_TOAST_H          48.0f
-#define HUB_TOAST_RISE_DY    ((float)NV_MOTION_ENTER_DY)
-#define HUB_TOAST_ENTER_MS   240u
-#define HUB_TOAST_EXIT_MS    ((unsigned)NV_MOTION_EXIT_MS)
-#define HUB_TOAST_TTL_MS     4000u
-#define HUB_TOAST_TTL_ACT_MS 8000u
+#define HUB_AVISO_MAX        700.0f    /* texto do aviso, na Ilha da hora */
 #define HUB_MV01_REPEAT_MS   125u
 #define HUB_MV02_OUT_S       0.090f
 #define HUB_MV02_IN_S        0.220f
 #define HUB_MV02_RED_S       0.120f
 #define HUB_MV02_PISO        0.2f      /* a pagina velha da lugar a nova sem quadro vazio */
-#define HUB_SKELETON_MIN_MS  300u
 
 static float abertura, corpo=1, corpoIn=1, entradaTempo, scrollFoco, scrollVel;
 static float hubShellAlpha = 1.0f;
 static int hubDestinoPagina = -1;
 static float focoAnim[2][AIO_DETAIL_MAX+40];
 static float listaPos, deslocamento;
-static Uint32 skeletonAteMs, lastRepeatMs;
+static Uint32 lastRepeatMs;
 static HubRepeatThrottle hubRepeat;
 static HubSkeletonAnim hubDashSkel;
 static uint32_t hubDashSkelGen;
@@ -237,7 +231,6 @@ static char importarDraftLink[2048];
 static int pairReturnActive, pairReturnPage, pairReturnAddon = -1;
 static char pairReturnQuery[128], pairReturnAlvo[128], pairReturnTipo[32];
 static char toastTexto[256], toastUltimoMsg[256];
-static Uint32 toastIniMs, toastDurMs;
 static int hubPerguntaOpen, hubPerguntaFocus, hubPerguntaAction;
 static float hubPerguntaAnim;
 static char hubPerguntaTitulo[192], hubPerguntaSub[256], hubPerguntaOrigem[128], hubPerguntaCta[96];
@@ -286,7 +279,6 @@ static void hubToastMostrar(const char *msg, int comAcao, Uint32 agora) {
 }
 static void hubSkeletonIniciar(Uint32 agora) {
   Uint32 t = agora ? agora : SDL_GetTicks();
-  skeletonAteMs = t + HUB_SKELETON_MIN_MS;
   hubDashSkelGen = hubSkeletonAbrir(&hubDashSkel, t);
 }
 static int hubSkeletonAtivo(Uint32 agora);
@@ -339,9 +331,6 @@ static void hubResetTransientState(void) {
   hubPerguntaCta[0] = 0;
   toastTexto[0] = 0;
   toastUltimoMsg[0] = 0;
-  toastIniMs = 0;
-  toastDurMs = 0;
-  skeletonAteMs = 0;
   lastRepeatMs = 0;
   hubRepeatReset(&hubRepeat);
   hubSkeletonReset(&hubDashSkel);
@@ -1542,7 +1531,7 @@ static int editPendingCount(void);
 static void fechar(void) {
   saindo = 1; geracao++; pendente = 0; celular_fechar(); aiopair_close();
   hubPerguntaOpen = 0; hubPerguntaAnim = 0.0f; toastTexto[0] = toastUltimoMsg[0] = 0;
-  skeletonAteMs = 0; railOriginPage = -1; railOriginFoco = 0;
+  railOriginPage = -1; railOriginFoco = 0;
   hub2MpFechar();
   hub2ResFechar();
   hub3ResetTransientState();
@@ -2773,7 +2762,13 @@ void aioui_atualizar(float dt,Uint32 agora) {
   if(entregue && entregaMem) {
     if(entregaGeracao==geracao) {
       const char *ep = apiBase[0] ? apiBase : host;
-      if (entregaStatusCat) { freeStatusCat(); editState.statusCat = entregaStatusCat; entregaStatusCat = NULL; }
+      if (entregaStatusCat) {
+        // Resposta sem add-ons (erro, corpo vazio) nao apaga o catalogo que ja esta na tela.
+        if (entregaStatusCat->nPresets > 0 || !editState.statusCat || !editState.statusCat->nPresets) {
+          freeStatusCat(); editState.statusCat = entregaStatusCat;
+        } else free(entregaStatusCat);
+        entregaStatusCat = NULL;
+      }
       if (entregaOp == AIO_OP_FETCH_CATALOGS || entregaOp == AIO_OP_PREVIEW_FORMAT || entregaOp == AIO_OP_HEALTH_TEST ||
           entregaOp == AIO_OP_SYNC_RESOLVE || entregaOp == AIO_OP_VARIANTS_EVAL || entregaOp == AIO_OP_COMMUNITY_LIST) {
         if (entregaOpHttp == 429) {
@@ -3044,7 +3039,6 @@ static unsigned hubChipTok(void) { return hubVidro() ? NV_C_GLASS_CHIP : NV_C_SO
 static unsigned hubKeyTok(void) { return hubVidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY; }
 static unsigned hubSegOnTok(void) { return hubVidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON; }
 static unsigned hubCardTok(void) { return hubVidro() ? NV_C_CARD_SOFT : NV_C_SOLID_INFO; }
-static unsigned hubStrokeTok(void) { return hubVidro() ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE; }
 
 static void hubFormatMs(int ms, char *out, size_t n) {
   if (ms >= 1000) {
@@ -3210,13 +3204,20 @@ static float itemInicio(int coluna, int fila, float *y) {
   return alpha;
 }
 static void hubFocusSurface(GfxRect r, float raioPx, float f, float alpha, int ringOk) {
+  // Quem perde o foco apaga antes de o novo acender: nunca duas linhas meio acesas.
+  f = anim_clamp((f - 0.5f) / 0.4f, 0.0f, 1.0f);
+  f = f * f * (3.0f - 2.0f * f);
   if (f <= 0.002f) return;
-  hubCor(r, raioPx, hubFocusTok(), f * alpha);
-  if (ringOk) hubAnel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * f * alpha);
+  // Com pergunta aberta ou foco no trilho, a linha so guarda o caminho.
+  if (!ringOk) hubCor(r, raioPx, hubSegOnTok(), f * alpha);
+  else if (ajustes_player_foco) gfx_foco_pintar(r, hubRaio(r.h, raioPx), f, alpha);
+  else {
+    hubCor(r, raioPx, hubFocusTok(), f * alpha);
+    hubAnel(r, raioPx, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * f * alpha);
+  }
 }
 static void hubCardSurface(GfxRect r, float raioPx, float alpha) {
   hubCor(r, raioPx, hubCardTok(), alpha);
-  hubAnel(r, raioPx, 1.0f, hubStrokeTok(), 0.45f * alpha);
 }
 static float hubSelo(float x, float y, const char *s, unsigned dotTok, int hasDot, unsigned txtTok, unsigned bgTok, float alpha, int direita, int raw) {
   float h = 30.0f;
@@ -3254,12 +3255,10 @@ static float hubPillButton(int id, const char *nome, const char *ic, float x, fl
   float w = tw + (ic ? 76.0f : 52.0f);
   GfxRect r = {x, y, w, h};
   if (accent) {
-    float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(r, hubRaio(h, NV_R_PILL), ar, ag, ab, alpha);
-  } else {
-    hubCor(r, NV_R_PILL, hubChipTok(), alpha);
-    hubFocusSurface(r, NV_R_PILL, focusVal, alpha, !hubPerguntaOpen);
-  }
+    // Primario so se distingue quando ninguem tem o foco dele: chapa mais clara.
+    hubCor(r, NV_R_PILL, hubSegOnTok(), alpha);
+  } else hubCor(r, NV_R_PILL, hubChipTok(), alpha);
+  hubFocusSurface(r, NV_R_PILL, focusVal, alpha, !hubPerguntaOpen);
   float ix = x + 22.0f;
   if (ic) {
     gfx_icone((GfxRect){ix, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, ic, 1, 1, 1, alpha);
@@ -3291,10 +3290,7 @@ static float hubGhostButton(int id, const char *nome, const char *ic, float x, f
   float tw = largura(est, nome);
   float w = tw + (ic ? 72.0f : 44.0f);
   GfxRect r = {x, y, w, h};
-  if (focusVal > 0.002f) {
-    hubCor(r, NV_R_PILL, hubFocusTok(), focusVal * alpha);
-    hubAnel(r, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.95f * focusVal * alpha);
-  }
+  hubFocusSurface(r, NV_R_PILL, focusVal, alpha, !hubPerguntaOpen);
   float ix = x + 20.0f;
   if (ic) {
     gfx_icone((GfxRect){ix, y + (h - 22.0f) * 0.5f, 22.0f, 22.0f}, ic, GFX_TOK_RGB(NV_C_GLASS_FG), alpha * (0.82f + 0.18f * focusVal));
@@ -4079,7 +4075,6 @@ static void dashboardCartao(int c, GfxRect r, int compacto) {
   if (f > 0.002f && !hubPerguntaOpen) {
     /* HV-01 (At3oc / DQxTd): cartão focado invertido claro na Visão geral. */
     hubCor(r, rad, NV_C_OSK_FOCUS_PAPER, f);
-    hubAnel(r, rad, 2.0f, NV_C_TEXT_PRIMARY, f);
   } else if (f > 0.002f) {
     hubFocusSurface(r, rad, f, 1.0f, 0);
   }
@@ -4164,15 +4159,13 @@ static int hubSkeletonAtivo(Uint32 agora) {
 #endif
   if (!agora) agora = SDL_GetTicks();
   if (hubDashSkel.carregando) {
-    if (!hubTickPassed(agora, hubDashSkel.iniciouMs, HUB_SKELETON_MIN_MS)) return 1;
-    if (pendente) return 1;
-    return 0;
+    return pendente != 0;
   }
-  return skeletonAteMs != 0u && !SDL_TICKS_PASSED(agora, skeletonAteMs) && (pendente || !snap.valida);
+  return 0;
 }
 static void dashboardSkeleton(float colXs[3], float rowYs[2]) {
   for (int c = 0; c < 6; c++) {
-    GfxRect r = {colXs[c % 3], rowYs[c / 3], 531.0f, 300.0f};
+    GfxRect r = {colXs[c % 3], rowYs[c / 3], 536.0f, 300.0f};
     hubCardSurface(r, NV_R_CONTAINER, 1.0f);
     hubCor((GfxRect){r.x + 24.0f, r.y + 26.0f, 220.0f, 24.0f}, NV_R_PILL, hubSegOnTok(), 0.70f);
     hubCor((GfxRect){r.x + r.w - 64.0f, r.y + 26.0f, 40.0f, 24.0f}, NV_R_PILL, hubSegOnTok(), 0.55f);
@@ -4193,10 +4186,10 @@ static void dashboard(void) {
   int skel = hubSkeletonAtivo(agora);
   int completo = dashboardCompleto();
 
-  hubCor((GfxRect){212.0f, 152.0f, 68.0f, 68.0f}, NV_R_CARD, hubKeyTok(), 1.0f);
+  hubCor((GfxRect){196.0f, 152.0f, 68.0f, 68.0f}, NV_R_CARD, hubKeyTok(), 1.0f);
   GLuint logo = tex_obter(arteLogo);
-  if (logo) gfx_rect((GfxRect){222.0f, 162.0f, 48.0f, 48.0f}, logo, GFX_MARCA, 0, 0, 0, 0, 1, 1, 1, 1);
-  else gfx_icone((GfxRect){228.0f, 168.0f, 36.0f, 36.0f}, "aj_sparkles", 1, 1, 1, 0.92f);
+  if (logo) gfx_rect((GfxRect){206.0f, 162.0f, 48.0f, 48.0f}, logo, GFX_MARCA, 0, 0, 0, 0, 1, 1, 1, 1);
+  else gfx_icone((GfxRect){212.0f, 168.0f, 36.0f, 36.0f}, "aj_sparkles", 1, 1, 1, 0.92f);
 
   char dom[192];
   const char *rawHost = host[0] ? host : snap.nome;
@@ -4204,11 +4197,11 @@ static void dashboard(void) {
   if (hubShotId && hubShotCfg.hostOverride && hubShotCfg.hostOverride[0]) rawHost = hubShotCfg.hostOverride;
 #endif
   hubHostCurto(rawHost, dom, sizeof dom);
-  float hw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), dom, 296.0f, 152.0f, 680.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+  float hw = hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), dom, 280.0f, 152.0f, 680.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
 
   unsigned stDot = skel ? NV_C_TEXT_DIM : !snap.valida ? NV_C_STATUS_RED : snap.configurada ? NV_C_STATUS_GREEN : NV_C_STATUS_YELLOW;
   const char *stLabel = skel ? i18n("Sincronizando…") : !snap.valida ? i18n("Indisponível") : snap.configurada ? i18n("Conectado") : i18n("Só streams");
-  hubSelo(296.0f + hw + 16.0f, 154.0f, stLabel, stDot, 1, NV_C_TEXT_PRIMARY, hubChipTok(), 1.0f, 0, 0);
+  hubSelo(280.0f + hw + 16.0f, 154.0f, stLabel, stDot, 1, NV_C_TEXT_PRIMARY, hubChipTok(), 1.0f, 0, 0);
 
   char sub[256];
   const char *ver = snap.versaoInstancia[0] ? snap.versaoInstancia : (snap.versao[0] ? snap.versao : "");
@@ -4235,7 +4228,7 @@ static void dashboard(void) {
     if (ver[0]) snprintf(sub, sizeof sub, "%s · %s", ver, i18n("manifesto lido · configuração fechada"));
     else snprintf(sub, sizeof sub, "%s", i18n("manifesto lido · configuração fechada"));
   }
-  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub, 296.0f, 194.0f, 800.0f, NV_C_GLASS_MUT, 1.0f, 0);
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub, 280.0f, 194.0f, 800.0f, NV_C_GLASS_MUT, 1.0f, 0);
 
   if (!skel) {
     int ids[3], n = cabecalhoIds(ids);
@@ -4251,8 +4244,11 @@ static void dashboard(void) {
     }
   }
 
-  float colXs[3] = {212.0f, 759.0f, 1306.0f};
-  float skelA = skel ? 1.0f : hubSkeletonAlfaEsqueleto(&hubDashSkel);
+  float colXs[3] = {196.0f, 748.0f, 1300.0f};
+  float skelA = hubSkeletonAlfaEsqueleto(&hubDashSkel);
+#ifdef NV_SHOT_HOOKS
+  if (hubShotId && hubShotCfg.skeleton) skelA = 1.0f;
+#endif
   float contA = skel ? 0.0f : hubSkeletonAlfaConteudo(&hubDashSkel);
   if (skelA > 0.002f) {
     float rowYs[2] = {240.0f, 556.0f};
@@ -4260,58 +4256,58 @@ static void dashboard(void) {
     gfx_opacidade_grupo = savedA * skelA;
     dashboardSkeleton(colXs, rowYs);
     gfx_opacidade_grupo = savedA;
-    if (contA <= 0.002f) {
-      if (!hubPerguntaOpen) {
-        const char *k[] = {"Voltar"}, *l[] = {"Gerenciar add-ons"};
-        plrui_dicas(k, l, 1, 212.0f, 952.0f, 0, 1.0f);
-      }
-      return;
+  }
+  if (contA <= 0.002f) {   // os primeiros 200 ms ficam sem esqueleto: resposta rapida nao pisca
+    if (!hubPerguntaOpen) {
+      const char *k[] = {"Voltar"}, *l[] = {"Gerenciar add-ons"};
+      plrui_dicas(k, l, 1, 196.0f, 952.0f, 0, 1.0f);
     }
+    return;
   }
 
   float savedContA = gfx_opacidade_grupo;
   gfx_opacidade_grupo = savedContA * contA;
   if (completo) {
     float rowYs[2] = {240.0f, 556.0f};
-    for (int c = 0; c < 6; c++) dashboardCartao(c, (GfxRect){colXs[c % 3], rowYs[c / 3], 531.0f, 300.0f}, 0);
+    for (int c = 0; c < 6; c++) dashboardCartao(c, (GfxRect){colXs[c % 3], rowYs[c / 3], 536.0f, 300.0f}, 0);
     if (!hubPerguntaOpen) {
       const char *k[] = {"OK", "◀", "Voltar"}, *l[] = {"Abrir seção", "Trilho", "Gerenciar add-ons"};
-      plrui_dicas(k, l, 3, 212.0f, 952.0f, 0, 1.0f);
+      plrui_dicas(k, l, 3, 196.0f, 952.0f, 0, 1.0f);
     }
   } else {
-    GfxRect ban = {212.0f, 240.0f, 1624.0f, 104.0f};
+    GfxRect ban = {196.0f, 240.0f, 1640.0f, 104.0f};
     hubCardSurface(ban, NV_R_TILE, 1.0f);
-    hubCor((GfxRect){238.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
-    gfx_icone((GfxRect){250.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
+    hubCor((GfxRect){222.0f, 268.0f, 48.0f, 48.0f}, NV_R_COMPACT, hubKeyTok(), 1.0f);
+    gfx_icone((GfxRect){234.0f, 280.0f, 24.0f, 24.0f}, snap.valida ? "aj_key" : "aj_server-off",
               snap.valida ? GFX_TOK_R(NV_C_GLASS_FG) : hubR(NV_C_STATUS_RED),
               snap.valida ? GFX_TOK_G(NV_C_GLASS_FG) : hubG(NV_C_STATUS_RED),
               snap.valida ? GFX_TOK_B(NV_C_GLASS_FG) : hubB(NV_C_STATUS_RED), 1.0f);
     int cta = dashboardCta();
     botaoPrimario(cta, 1810.0f, 264.0f);
-    hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(snap.valida ? "Veja sua configuração completa" : "A instância não respondeu"), 304.0f, 258.0f, 1120.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n(snap.valida ? "Veja sua configuração completa" : "A instância não respondeu"), 288.0f, 258.0f, 1120.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     char bsub[256];
     int cool = !snap.valida ? rateMaxActive(apiBase[0] ? apiBase : host, agora) : 0;
     if (snap.valida) snprintf(bsub, sizeof bsub, "%s", i18n("Add-ons, serviços e regras aparecem depois de entrar pelo celular com UUID e senha."));
     else if (cool > 0) snprintf(bsub, sizeof bsub, i18n("Aguarde antes de tentar de novo (%d s). Suas fontes salvas continuam tocando."), cool);
     else snprintf(bsub, sizeof bsub, i18n("O servidor devolveu HTTP %d. Suas fontes salvas continuam tocando."), snap.http[0] ? snap.http[0] : 503);
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), bsub, 304.0f, 298.0f, 1180.0f, NV_C_GLASS_MUT, 1.0f, 0);
+    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), bsub, 288.0f, 298.0f, 1180.0f, NV_C_GLASS_MUT, 1.0f, 0);
 
     float rowYs[2] = {370.0f, 536.0f};
-    for (int c = 0; c < 6; c++) dashboardCartao(c, (GfxRect){colXs[c % 3], rowYs[c / 3], 531.0f, 150.0f}, 1);
+    for (int c = 0; c < 6; c++) dashboardCartao(c, (GfxRect){colXs[c % 3], rowYs[c / 3], 536.0f, 150.0f}, 1);
     if (!hubPerguntaOpen) {
       if (snap.valida) {
         const char *k[] = {"OK", "▼", "Voltar"}, *l[] = {"Conectar pelo celular", "Cartões", "Gerenciar add-ons"};
-        plrui_dicas(k, l, 3, 212.0f, 952.0f, 0, 1.0f);
+        plrui_dicas(k, l, 3, 196.0f, 952.0f, 0, 1.0f);
       } else {
         const char *k[] = {"OK", "Voltar"}, *l[] = {cool > 0 ? "Voltar ao Gerenciar add-ons" : "Tentar de novo", "Gerenciar add-ons"};
-        plrui_dicas(k, l, 2, 212.0f, 952.0f, 0, 1.0f);
+        plrui_dicas(k, l, 2, 196.0f, 952.0f, 0, 1.0f);
       }
     }
   }
   gfx_opacidade_grupo = savedContA;
 }
 
-// Fixed 104px nPaio left rail {48, 120, 104, 880}.
+// Trilho fixo {48, 120, 88, 880}.
 #undef ponteiro_alvo
 static void sidebar(void) {
   float savedAlpha = gfx_opacidade_grupo;
@@ -4319,8 +4315,8 @@ static void sidebar(void) {
   GfxRect rail = {HUB_RAIL_X, HUB_ISLAND_Y, HUB_RAIL_W, HUB_ISLAND_H};
   plrui_material(rail, NV_R_ISLAND, 0, 1.0f);
 
-  gfx_icone((GfxRect){88.0f, 176.0f, 24.0f, 24.0f}, "aj_arrow-left", GFX_TOK_RGB(NV_C_GLASS_FG), 0.85f);
-  ponteiro_alvo(72.0f, 160.0f, 56.0f, 56.0f, NULL, voltarClick, 0, 0);
+  gfx_icone((GfxRect){80.0f, 176.0f, 24.0f, 24.0f}, "aj_arrow-left", GFX_TOK_RGB(NV_C_GLASS_FG), 0.85f);
+  ponteiro_alvo(64.0f, 160.0f, 56.0f, 56.0f, NULL, voltarClick, 0, 0);
 
   int pg = hubDestinoPagina >= 0 ? hubDestinoPagina : pagina;
   int activeSlot = pg <= AVANCADO ? pg - PAINEL
@@ -4329,12 +4325,12 @@ static void sidebar(void) {
     : (pg == TITULO || pg == TITULO_BUSCA) ? 5 : 0;
   static const float railY[7] = {240.0f, 320.0f, 376.0f, 432.0f, 488.0f, 568.0f, 624.0f};
   for (int i = 0; i < 7; i++) {
-    GfxRect slot = {72.0f, railY[i], 56.0f, 56.0f};
+    GfxRect slot = {60.0f, railY[i], 64.0f, 54.0f};
     int ativa = (i == activeSlot);
     float f = focoDe(i, 1);
-    if (ativa) hubCor(slot, NV_R_PILL, hubSegOnTok(), 1.0f);
-    hubFocusSurface(slot, NV_R_PILL, f, 1.0f, !hubPerguntaOpen);
-    gfx_icone((GfxRect){86.0f, railY[i] + 14.0f, 28.0f, 28.0f}, icons[i], GFX_TOK_RGB(NV_C_GLASS_FG), ativa || f > 0.2f ? 1.0f : 0.62f);
+    if (ativa) hubCor(slot, NV_R_CARD, hubSegOnTok(), 1.0f);
+    hubFocusSurface(slot, NV_R_CARD, f, 1.0f, !hubPerguntaOpen);
+    gfx_icone((GfxRect){78.0f, railY[i] + 13.0f, 28.0f, 28.0f}, icons[i], GFX_TOK_RGB(NV_C_GLASS_FG), ativa || f > 0.2f ? 1.0f : 0.62f);
     if (lateral) navigationTarget(slot.x, slot.y, slot.w, slot.h, pointer, click, i, 1);
     else ponteiro_alvo(slot.x, slot.y, slot.w, slot.h, pointer, click, i, 1);
   }
@@ -4431,10 +4427,6 @@ static float secBotoes(const int *ids, const char *const *nomes, int n) {
 }
 static void secLista(float fim) {
   float maxFim = HUB_ISLAND_Y + HUB_ISLAND_H - 20.0f;
-  if (toastTexto[0]) {
-    float toastFim = HUB_TOAST_BASE_Y - HUB_TOAST_H - 16.0f;
-    if (toastFim < maxFim) maxFim = toastFim;
-  }
   if (fim > maxFim) fim = maxFim;
   float top = (pagina == LEGENDAS) ? 286.0f : 252.0f;
   float x = secL + 16.0f, w = secLW - 32.0f, y = 0.0f, viewH = fim - top;
@@ -5207,9 +5199,6 @@ static void workspace(void) {
     }
   }
 }
-static void hubToastDesenhar(Uint32 agora) {
-  hub4ToastDesenhar(agora);
-}
 
 static void hubPerguntaDesenhar(void) {
   float a = hubPerguntaAnim;
@@ -5231,11 +5220,9 @@ static void hubPerguntaDesenhar(void) {
     if (blurFonte) gfx_vidro_fonte_fixa(ant);
     gfx_vidro_camada = camAnt;
     hubCor(sheet, NV_R_ISLAND_MODAL, NV_C_GLASS_MODAL, ease);
-    hubAnel(sheet, NV_R_ISLAND_MODAL, 1.0f, NV_C_STROKE_SOFT, 0.85f * ease);
   } else {
     plrui_material(sheet, NV_R_ISLAND_MODAL, 1, ease);
     hubCor(sheet, NV_R_ISLAND_MODAL, NV_C_SOLID_INFO, ease);
-    hubAnel(sheet, NV_R_ISLAND_MODAL, 1.0f, NV_C_ISLAND_SOLID_STROKE, ease);
   }
 
   float pad = 48.0f;
@@ -5267,7 +5254,8 @@ static void hubPerguntaDesenhar(void) {
 }
 
 static void hubTopChrome(Uint32 agora, int busy, float entry, float trilha) {
-  float x = 212.0f, y = 54.0f;
+  float x = HUB_LIST_X, y = 54.0f;
+  HubToastVisual aviso = hub4ToastAvaliar(agora);
   TxtEstilo est = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
   TxtEstilo leafEst = hubPapel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT);
   if (pagina == PAINEL) {
@@ -5328,7 +5316,7 @@ static void hubTopChrome(Uint32 agora, int busy, float entry, float trilha) {
     }
   }
 
-  if (pendente || busy) {
+  if ((pendente || busy) && !aviso.visivel) {
     plrui_anel(1516.0f, 64.0f, 24.0f, 1, agora, entry);
     hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Conferindo…"), 1540.0f, 54.0f, 128.0f, NV_C_GLASS_MUT, entry, 0);
   }
@@ -5336,21 +5324,30 @@ static void hubTopChrome(Uint32 agora, int busy, float entry, float trilha) {
   char hhmm[16], init[8];
   hubClockAvatarGet(hhmm, sizeof hhmm, init, sizeof init);
   float pw = rel_largura(hhmm);
-  GfxRect pill = {NV_TELA_W - REL_MARGEM_D - pw, REL_TOPO, pw, REL_H};
+  // A Ilha cresce para a esquerda com o aviso; a hora nao sai do lugar.
+  const float cresce = aviso.visivel ? aviso.alfa * hub4ToastLargura(&aviso) : 0.0f;
+  GfxRect pill = {NV_TELA_W - REL_MARGEM_D - pw - cresce, REL_TOPO, pw + cresce, REL_H};
   if (hubVidro()) plrui_material(pill, REL_H / 2, 0, entry);
   else {
     hubCor(pill, REL_H / 2, NV_C_SOLID_CHIP, entry);
-    hubAnel(pill, REL_H / 2, 1.0f, NV_C_ISLAND_SOLID_STROKE, entry);
   }
   rel_desenhar(pill.x + pill.w - REL_PAD, REL_YC, hhmm, entry);
+  hub4ToastDesenhar(&aviso, pill, cresce, entry);
 }
 
 static void desenhar(Uint32 agora);
 void aioui_desenhar(Uint32 agora) {
   navigationCount = 0;
   int semAro = gfx_vidro_sem_aro; gfx_vidro_sem_aro=1;
+  // "Estilo do foco" dos Ajustes: a superficie troca sozinha a tinta do que fica em cima (gfx.h).
+  const int focoAnt = ajustes_player_foco, sombraAnt = gfx_foco_sem_sombra;
+  ajustes_player_foco = layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
+  gfx_foco_sem_sombra = 1;
+  gfx_foco_area_limpar();
   desenhar(agora);
   gfx_vidro_sem_aro = semAro;
+  ajustes_player_foco = focoAnt; gfx_foco_sem_sombra = sombraAnt;
+  gfx_foco_area_limpar();
 }
 static void desenhar(Uint32 agora) {
   if (!aberto) return;
@@ -5394,7 +5391,6 @@ static void desenhar(Uint32 agora) {
   hubDestinoPagina = -1;
   gfx_opacidade_grupo = alpha * entry;
   Uint32 nowDraw = agora ? agora : SDL_GetTicks();
-  hubToastDesenhar(nowDraw);
   hubPerguntaDesenhar();
   hub4PerguntaDesenhar(nowDraw);
   if (hubTroca.ativa) {
