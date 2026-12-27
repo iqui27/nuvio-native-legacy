@@ -171,14 +171,13 @@ static const char *jor_vistos(const CacaInfo *ci, char *s, size_t tam) {
   return s;
 }
 
-// Com ate tres jornadas cabem os nomes; com mais, as outras recolhem ao cristal.
+// Cada jornada e o cristal dela; o nome abre com o foco (o da aberta ja esta no alto).
 static float jor_pilula_w(int k, char *qtd, size_t tam) {
   CacaInfo ci = {0};
   caca_info(k, &ci);
   jor_vistos(&ci, qtd, tam);
-  if (caca_n() > 3 && k != jorIdx) return JOR_PE_H;
-  float nome = fminf(caca_n() > 1 ? 330 : 520, largura(TXT_CB_22B, i18n(ci.nome)));
-  return 72 + nome + (qtd[0] ? 12 + largura(TXT_CB_19M, qtd) : 0) + 26;
+  float nome = fminf(420, largura(TXT_CB_22B, i18n(ci.nome)));
+  return JOR_PE_H + (60 + nome + (qtd[0] ? 12 + largura(TXT_CB_19M, qtd) : 0) + 26 - JOR_PE_H) * f07_c01(qf(B_JPIL0 + k));
 }
 
 static int jor_opcoes_ids(const CacaInfo *ci, int *ids) {
@@ -230,9 +229,9 @@ static int jor_montar(Item *it) {
     poe(it, &n, B_JPROX, (GfxRect){x, JOR_PE_Y, w, JOR_PE_H});
     x += w + 14;
   }
-  w = pn_botao_w(i18n("Nova trilha"), "");
+  w = pn_abre_w(i18n("Nova trilha"), "aj_plus", JOR_PE_H, qf(B_JNOVA));
   poe(it, &n, B_JNOVA, (GfxRect){x, JOR_PE_Y, w, JOR_PE_H});
-  poe(it, &n, B_JOPC, (GfxRect){x + w + 14, JOR_PE_Y, pn_botao_w(i18n("Opções"), ""), JOR_PE_H});
+  poe(it, &n, B_JOPC, (GfxRect){x + w + 14, JOR_PE_Y, pn_abre_w(i18n("Opções"), "aj_sliders-horizontal", JOR_PE_H, qf(B_JOPC)), JOR_PE_H});
   return n;
 }
 
@@ -476,18 +475,18 @@ static void jor_filmes(float a, int so) {
   CacaFilme f;
   if (so < 0 && !jorNotas && modo != F07_JOR_PALCO && jor_filme(jorAtual, &f)) {
     char premio[96], onde[64];
-    texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 704, F07_JOR_W, PRI, a);
+    texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 694, F07_JOR_W, PRI, a);
     jor_premio(&ci, e.nivel, &f, premio, sizeof premio);
     snprintf(onde, sizeof onde, i18n("Filme %d de %d"), jdetMap[jorAtual] + 1, caca_n_filmes(jorIdx));
     if (f.data > 10000000) snprintf(s, sizeof s, "%ld · %s%s%s", f.data / 10000, onde, premio[0] ? " · " : "", premio);
     else snprintf(s, sizeof s, "%s%s%s", onde, premio[0] ? " · " : "", premio);
-    texto(PAPEL(SECTION), s, F07_JOR_X, 764, F07_JOR_W, SEC, a);
+    texto(PAPEL(SECTION), s, F07_JOR_X, 748, F07_JOR_W, SEC, a);
     // Duas razoes para ver: a da lista e a da pessoa. A que nao existe some.
     const char *por = jortxt_porque(ci.lista, f.imdb), *voce = jortxt_para_voce(f.imdb);
     const char *nota = por ? por : jor_nota(&ci, &f);
     float w = voce ? 540 : 900, x = F07_JOR_X;
-    if (nota) { jor_razao(i18n(por ? "Por que está aqui" : ci.tipo == CACA_MUSICA ? "Ouça" : ci.tipo == CACA_FOTOGRAFIA ? "Repare em" : "Bom saber"), nota, x, 814, w, a); x += 590; }
-    if (voce) jor_razao(i18n("Para você"), voce, x, 814, 540, a);
+    if (nota) { jor_razao(i18n(por ? "Por que está aqui" : ci.tipo == CACA_MUSICA ? "Ouça" : ci.tipo == CACA_FOTOGRAFIA ? "Repare em" : "Bom saber"), nota, x, 802, w, a); x += 590; }
+    if (voce) jor_razao(i18n("Para você"), voce, x, 802, 540, a);
   }
 }
 
@@ -530,7 +529,8 @@ static void jor_item(Item it, float a) {
     char s[160];
     snprintf(s, sizeof s, "%s", i18n(NOME[it.id - B_JNOVA]));
     if (it.id == B_JPROX) { caca_info(jorIdx, &ci); jor_proxima(&ci, s, sizeof s); }
-    pn_botao(r, s, ICONE[it.id - B_JNOVA], qf(it.id), a);
+    if (it.id == B_JNOVA || it.id == B_JOPC) pn_abre(r, s, ICONE[it.id - B_JNOVA], qf(it.id), a);
+    else pn_botao(r, s, ICONE[it.id - B_JNOVA], qf(it.id), a);
     return;
   }
   if (!caca_info(k, &ci)) return;
@@ -542,12 +542,15 @@ static void jor_item(Item it, float a) {
   caca_chave(ci.tipo, ci.alvo, ci.lista, e.chave, sizeof e.chave);
   e.familia = fam_caca(ci.tipo, e.chave);
   jor_vistos(&ci, qtd, sizeof qtd);
-  int so = r.w <= JOR_PE_H + 1;
-  jor_pedra(&ci, e.familia, r.x + (so ? 8 : 18), r.y + 8, 40, (float)e.nivel, e.nivel, a);
-  if (so) { if (pose) gfx_sem_transformar(); return; }
+  float abre = f07_c01((qf(it.id) - .45f) / .5f);
+  jor_pedra(&ci, e.familia, r.x + 8, r.y + 8, 40, (float)e.nivel, e.nivel, a);
+  if (abre <= .004f) { if (pose) gfx_sem_transformar(); return; }
   float w = largura(TXT_CB_19M, qtd);
-  texto(TXT_CB_22B, i18n(ci.nome), r.x + 72, r.y + 14, r.w - 94 - (qtd[0] ? w + 12 : 0), t, a);
-  texto(TXT_CB_19M, qtd, r.x + r.w - 26 - w, r.y + 17, w + 2, t, a * .62f);
+  GfxRecorteAnt rec = gfx_recorte_dentro(r.x, r.y - 8, r.w - 6, r.h + 16);
+  float nw = fminf(420, largura(TXT_CB_22B, i18n(ci.nome)));
+  texto(TXT_CB_22B, i18n(ci.nome), r.x + 60, r.y + 14, 421, t, a * abre);
+  texto(TXT_CB_19M, qtd, r.x + 72 + nw, r.y + 17, w + 2, t, a * .62f * abre);
+  gfx_recorte_voltar(rec);
   if (pose) gfx_sem_transformar();
 }
 

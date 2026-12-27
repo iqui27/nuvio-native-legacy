@@ -138,8 +138,9 @@ static void texto(TxtEstilo est, const char *s, float x, float y, float w, unsig
 }
 static void alvo(GfxRect r, int id) { ponteiro_alvo(r.x,r.y,r.w,r.h,focar,ativar,id,0); }
 static float botao(float x, float y, const char *rotulo, const char *icone, int id) {
-  GfxRect r = em(x, y, pn_botao_w(rotulo, icone), PN_ACAO_H);
-  pn_botao(r, rotulo, icone, pn_vivo(&foco, id, foco == id), 1);
+  float f = pn_vivo(&foco, id, foco == id);
+  GfxRect r = em(x, y, id == B_VER ? pn_botao_w(rotulo, icone) : pn_abre_w(rotulo, icone, PN_ACAO_H, f), PN_ACAO_H);
+  if (id == B_VER) pn_botao(r, rotulo, icone, f, 1); else pn_abre(r, rotulo, icone, f, 1);
   alvo(r, id);
   return x + r.w + 12;
 }
@@ -174,19 +175,17 @@ static void arte(GfxRect r, const char *url, float a) {
 static void cartao(int i) {
   const CqPasso *p = &tr->p[i];
   float x = MG + (i - primeiro) * PASSO_X, f = pn_vivo(&passo, i, foco == P_PASSO0 + i);
-  GfxRect r = em(x, 772, CARD_W, CARD_W * 1.5f), g = pn_maior(r, 7, 10.5f, f);
+  GfxRect r = em(x, 756, CARD_W, CARD_W * 1.5f), g = pn_maior(r, 7, 10.5f, f);
   char url[NV_ARTE_URL_MAX], b[24];
   trilhas_poster(p, url, sizeof url);
   gfx_sombra_caixa_sob(g, pn_cartaz_raio(g.w), 0, 6 + 12 * f, 16 + 22 * f, NV_C_PN_SOMBRA_LARGA, .5f + .5f * pn_luz(f));
   if (f > .004f) { GfxRect fio = pn_maior(g, 2, 2, 1); gfx_cor(fio, (pn_cartaz_raio(g.w) + 2) / fio.h, 1, 1, 1, .85f * pn_luz(f)); }
   arte(g, url, visto[i] || i == passo ? 1 : .62f);
   float tx = x + CARD_W + 18, w = PASSO_X - CARD_W - 40;
-  snprintf(b, sizeof b, "%d", i + 1);
-  texto(PN_TXT(BODY_L_STRONG), b, tx, 772, w, assina());
-  if (visto[i]) { unsigned c = assina(); gfx_icone(em(tx + 40, 776, 20, 20), "aj_check", GFX_TOK_RGB(c), 1); }
-  float y = 802 + txt_bloco_corta_bruto(PN_TXT(BODY_L_STRONG), p->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), ox + tx, oy + 802, w, 27, 1, 2);
+  float y = 760 + txt_bloco_corta_bruto(PN_TXT(BODY_L_STRONG), p->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), ox + tx, oy + 760, w, 27, .72f + .28f * pn_luz(f), 3);
   snprintf(b, sizeof b, "%d", p->ano);
   texto(PN_TXT(LABEL_S), b, tx, y + 4, w, NV_C_GLASS_FG_66);
+  if (visto[i]) { unsigned c = assina(); gfx_icone(em(tx, y + 34, 20, 20), "aj_check", GFX_TOK_RGB(c), 1); }
   alvo(r, P_PASSO0 + i);
 }
 void trilhas_desenhar(Uint32 agora) {
@@ -213,32 +212,31 @@ void trilhas_desenhar(Uint32 agora) {
     gfx_degrade(tela, 0, 0, 3, PP, pe);
   }
   const char *nome = internacional ? i18n("Oscar de Melhor Filme Internacional") : i18n("Os vencedores do Oscar de Melhor Filme");
-  TxtEstilo hero = F00_TXT(HERO);
-  texto(hero, nome, MG, 48, 1200, NV_C_GLASS_FG);
+  TxtEstilo hero = F00_TXT(DISPLAY);              // o nome grande e o do filme
+  texto(hero, nome, MG, 52, 1200, NV_C_GLASS_FG);
   snprintf(b, sizeof b, i18n("%d de %d vistos"), nvistos, tr->n);
-  texto(PN_TXT(TITLE), b, MG + fminf(1200, (float)txt_largura(hero, nome)) + 26, 70, 360, NV_C_GLASS_FG_66);
-  texto(PN_TXT(SECTION), jortxt_jornada(CACA_TRILHA, 0, tr->id), MG, 122, 1400, NV_C_GLASS_FG_88);
+  texto(PN_TXT(BODY_L), b, MG + fminf(1200, (float)txt_largura(hero, nome)) + 22, 68, 360, NV_C_GLASS_FG_66);
+  texto(PN_TXT(SECTION), jortxt_jornada(CACA_TRILHA, 0, tr->id), MG, 110, 1400, NV_C_GLASS_FG_66);
 
   // O filme escolhido: o que e, por que esta aqui e o que ele tem com a pessoa.
   trilhas_poster(p, url, sizeof url);
-  arte(em(MG, 204, 300, 450), url, 1);
-  texto(F00_TXT(HERO), p->titulo, 436, 198, 1100, NV_C_GLASS_FG);
+  arte(em(MG, 196, 300, 450), url, 1);
+  texto(F00_TXT(HERO), p->titulo, 436, 190, 1100, NV_C_GLASS_FG);
   const NotaFicha *c = nota_filme_ficha(p->imdb);
   snprintf(b, sizeof b, i18n("Filme %d de %d"), passo + 1, tr->n);
   snprintf(b + strlen(b), sizeof b - strlen(b), " · %d%s%s", p->ano, c && c->direcao[0] ? " · " : "", c ? c->direcao : "");
   if (c && c->minutos) snprintf(b + strlen(b), sizeof b - strlen(b), " · %d h %02d", c->minutos / 60, c->minutos % 60);
-  texto(PN_TXT(SECTION), b, 436, 268, 1100, NV_C_GLASS_FG_66);
+  texto(PN_TXT(SECTION), b, 436, 260, 1100, NV_C_GLASS_FG_66);
   const char *por = jortxt_porque(tr->id, p->imdb), *voce = jortxt_para_voce(p->imdb);
-  float y = 322;
+  float y = 318;
   if (por) { razao(i18n("Por que está aqui"), por, y); y += 140; }
   if (!voce && nota_filme(p->imdb, NOTA_ANTES)) razao(i18n("Bom saber"), nota_filme(p->imdb, NOTA_ANTES), y);
   else if (voce) razao(i18n("Para você"), voce, y);
-  float x = botao(436, 598, i18n("Assistir"), "aj_play", B_VER);
-  x = botao(x, 598, i18n(visto[passo] ? "Desmarcar como assistido" : "Marcar como visto"), "aj_check", B_VISTO);
-  x = botao(x, 598, i18n("Próximo não visto"), "aj_arrow-right", B_RETOMAR);
-  botao(x, 598, i18n("Ver o cristal"), "aj_star", B_BADGE);
+  float x = botao(436, 590, i18n("Assistir"), "aj_play", B_VER);
+  x = botao(x, 590, i18n(visto[passo] ? "Desmarcar como assistido" : "Marcar como visto"), "aj_check", B_VISTO);
+  x = botao(x, 590, i18n("Próximo não visto"), "aj_arrow-right", B_RETOMAR);
+  botao(x, 590, i18n("Ver o cristal"), "aj_award", B_BADGE);
 
-  texto(PN_TXT(TITLE), i18n("Na jornada"), MG, 706, 700, NV_C_GLASS_FG);
   for (int i=primeiro;i<tr->n && i<primeiro+VISIVEIS;i++) cartao(i);
   // Aquece os proximos cartazes depois dos visiveis.
   for (int i=primeiro+VISIVEIS;i<tr->n && i<primeiro+VISIVEIS+3;i++) {

@@ -17,8 +17,8 @@ __attribute__((weak)) const NotaFicha *nota_filme_ficha(const char *imdb) { (voi
 __attribute__((weak)) const char *nota_decada(int ano) { (void)ano; return 0; }
 
 #define PM_TOPO_N     4
-#define PM_CARTAO_Y 614.0f
-#define PM_CARTAO_H 390.0f
+#define PM_CARTAO_Y 640.0f
+#define PM_CARTAO_H 360.0f
 #define PM_BTN_H     PN_ACAO_H
 
 static struct {
@@ -290,7 +290,7 @@ static void pmFita(Uint32 agora, float a) {
   float f = pn_vivo(&PM.f, 0, em), x = PF_PAGE_X;
   a *= u;
   float tw = escreverTokBruta(papelDisplay(), i18n("Diário"), NV_C_GLASS_FG, x, 322.0f + dy, 0, a);
-  if (PM.f.n) escreverTokBruta(papelBodyL(), i18n("OK anda pelo mês"), NV_C_GLASS_FG_88, x + tw + 22.0f, 336.0f + dy, 0, a * (.35f + .65f * f));
+  if (PM.f.n) escreverTokBruta(papelBodyL(), i18n("OK anda pelo mês"), NV_C_GLASS_FG_88, x + tw + 22.0f, 336.0f + dy, 0, a * f);
   if (!PM.f.n) {
     // Sem nada ainda: o mes inteiro apagado, com hoje mais alto.
     int carrega = skeletonAtivo(agora), hoje = 0, ano, mes;
@@ -357,7 +357,8 @@ static void pmFace(GfxRect r, const char *url, float a) {
 }
 
 // ---- OS CARTOES (JuiBT, tela 1): cada um diz o que e, quanto ja foi e o que vem.
-// Em foco o cartao abre, a cena clareia e o botao acende; a placa nao fica branca.
+// Parado, so o nome e a conta. Em foco o texto sobe e abre lugar para a explicacao
+// e a acao; a placa nao fica branca.
 static unsigned pmCartaoCor(void) { return ajustes_vidro() ? NV_C_PANEL : NV_C_SOLID_INFO; }
 
 static int pmArte(GfxRect r, float raio, const char *url, float a) {
@@ -401,53 +402,56 @@ static void pmBloco(TxtEstilo e, const char *s, unsigned cor, float x, float y, 
 static void pmCartaoJornada(GfxRect r, const CacaInfo *ci, float f, float a) {
   static char cena[NV_ARTE_URL_MAX];
   static char cenaDe[16];
-  static const float P[] = { 0, .48f, 1 }, V[] = { .96f, .80f, .12f };
+  static const float P[] = { 0, .48f, 1 }, V[] = { .94f, .72f, 0 }, PP[] = { .30f, 1 }, PV[] = { 0, .82f };
   char s[256];
   CacaFilme q;
   int prox = caca_proximo_filme(PM.jor, &q);
-  float x = r.x + 36, y = r.y, k = pn_luz(f);
+  float k = pn_luz(f), x = r.x + 36, pe = r.y + r.h - 32, sobe = anim_clamp(f, 0, 1);
   r = pmCartaoFundo(r, f, a);
+  const char *por = NULL;
   if (prox >= 0) {
     if (strcmp(cenaDe, q.imdb)) { snprintf(cenaDe, sizeof cenaDe, "%s", q.imdb); f07_cena_achar(q.imdb, q.poster, cena, sizeof cena, NULL, 0); }
-    if (pmArte(r, PN_CARTAO_R, cena, a * (.62f + .38f * k))) pmVeu(r, 1, 3, P, V, a);
+    if (pmArte(r, PN_CARTAO_R, cena, a * (.80f + .20f * k))) { pmVeu(r, 1, 3, P, V, a); pmVeu(r, 0, 2, PP, PV, a); }
     else {                               // sem cena (ou ainda sem rede): o cartaz do proximo segura o lado
       char mh[96];
-      fita_cartaz((GfxRect){ r.x + r.w - 246, r.y + 48, 200, 300 }, pmPoster(&q, mh, sizeof mh), .8f + .2f * k, .5f, a);
+      fita_cartaz((GfxRect){ r.x + r.w - 236, r.y + 38, 190, 285 }, pmPoster(&q, mh, sizeof mh), .8f + .2f * k, .5f, a);
     }
+    por = jortxt_porque(ci->lista, q.imdb);
+    if (!por) por = nota_filme(q.imdb, NOTA_ANTES);
   }
+  if (!por) por = jortxt_jornada(ci->tipo, ci->alvo, ci->lista);
+  float y = pe - 116 - 142 * sobe;
   snprintf(s, sizeof s, i18n("%d de %d vistos"), ci->vistos, ci->total);
-  float w = escreverTokBruta(papelBodyL(), i18n("Sua jornada"), pmAssina(), x, y + 28, 0, a);
-  escreverTokBruta(papelBodyL(), s, pmAssina(), x + w + 22, y + 28, 400, a);
-  escreverTokBruta(papelDisplay(), i18n(ci->nome), NV_C_GLASS_FG, x, y + 56, r.w - 84, a);
-  pmBloco(papelBodyL(), jortxt_jornada(ci->tipo, ci->alvo, ci->lista), NV_C_GLASS_FG_88, x, y + 114, 520, 31, 2, a);
+  escreverTokBruta(papelBodyL(), s, pmAssina(), x, y, 500, a);
+  escreverTokBruta(papelDisplay(), i18n(ci->nome), NV_C_GLASS_FG, x, y + 28, r.w - 84, a);
   if (prox >= 0) {
     snprintf(s, sizeof s, i18n("Próximo: %s"), q.titulo);
     const NotaFicha *c = nota_filme_ficha(q.imdb);
     if (c && c->minutos) { char d[32]; formatarDuracaoMeta(c->minutos, d, sizeof d); snprintf(s + strlen(s), sizeof s - strlen(s), " · %s", d); }
-    escreverTokBruta(pn_estilo(22, 600), s, NV_C_GLASS_FG, x, y + 206, 560, a);
-    const char *por = jortxt_porque(ci->lista, q.imdb);
-    if (!por) por = nota_filme(q.imdb, NOTA_ANTES);
-    if (por) pmBloco(papelBodyL(), por, NV_C_GLASS_FG_88, x, y + 238, 520, 29, 2, a);
+    escreverTokBruta(pn_estilo(22, 600), s, NV_C_GLASS_FG, x, y + 88, 560, a);
   }
+  if (k <= .004f) return;
+  pmBloco(papelBodyL(), por, NV_C_GLASS_FG_88, x, y + 118, 540, 29, 2, a * k);
   const char *rot = i18n(ci->vistos ? "Continuar a jornada" : "Começar jornada");
-  pn_botao((GfxRect){ x, y + 314, pn_botao_w(rot, "aj_play"), PN_ACAO_H }, rot, "aj_play", f, a);
+  pn_botao((GfxRect){ x, y + 202, pn_botao_w(rot, "aj_play"), PN_ACAO_H }, rot, "aj_play", f, a * k);
 }
 
-static void pmCartaoTexto(GfxRect r, const char *conta, const char *nome, const char *frase, float a) {
-  escreverTokBruta(papelBodyL(), conta, pmAssina(), r.x + 32, r.y + 204, r.w - 64, a);
-  escreverTokBruta(TXT_CB_28B, nome, NV_C_GLASS_FG, r.x + 32, r.y + 234, r.w - 64, a);
-  pmBloco(papelBodyL(), frase, NV_C_GLASS_FG_88, r.x + 32, r.y + 284, r.w - 60, 29, 3, a);
+static void pmCartaoTexto(GfxRect r, const char *conta, const char *nome, const char *frase, float f, float a) {
+  float k = pn_luz(f), y = r.y + r.h - 70 - 100 * anim_clamp(f, 0, 1);
+  if (conta) escreverTokBruta(papelBodyL(), conta, pmAssina(), r.x + 32, y - 30, r.w - 64, a);
+  escreverTokBruta(TXT_CB_28B, nome, NV_C_GLASS_FG, r.x + 32, y, r.w - 64, a);
+  if (k > .004f) pmBloco(papelBodyL(), frase, NV_C_GLASS_FG_88, r.x + 32, y + 46, r.w - 60, 29, 3, a * k);
 }
 
 static void pmCartaoCristais(GfxRect r, float f, float a) {
   char s[96];
   GfxRect g = pmCartaoFundo(r, f, a);
-  if (PM.nivel[0]) gfx_luz_canto(g, PN_CARTAO_R, g.w * .5f, 100, 300, .96f, .73f, .24f, (.13f + .10f * pn_luz(f)) * a);
-  // Os ganhos primeiro; o lugar que sobra mostra o apagado, que e o proximo.
-  for (int k = 0; k < 3; k++)
-    conquistas_desenhar_cristal(r.x + 36 + 122 * (float)k, r.y + 56, 100, PM.nivel[k] ? PM.fam[k] : k, PM.nivel[k], a);
-  snprintf(s, sizeof s, i18n("%d de %d cristais"), PM.nCristais, 18);
-  pmCartaoTexto(r, s, i18n("O que você explorou"), i18n("Um para cada saga, diretor, década ou prêmio que você seguir. Nunca por horas vistas."), a);
+  if (PM.nivel[0]) gfx_luz_canto(g, PN_CARTAO_R, 120, 90, 300, .96f, .73f, .24f, (.10f + .10f * pn_luz(f)) * a);
+  // So os ganhos; sem nenhum, um apagado mostra o que se ganha.
+  for (int k = 0; k < 3 && (!k || PM.nivel[k]); k++)
+    conquistas_desenhar_cristal(r.x + 28 + 104 * (float)k, r.y + 28, 96, PM.nivel[k] ? PM.fam[k] : CQ_FAM_TRILHA, PM.nivel[k], a);
+  snprintf(s, sizeof s, i18n("%d de %d"), PM.nCristais, 18);
+  pmCartaoTexto(r, s, i18n("Cristais"), i18n("Um para cada saga, diretor, década ou prêmio que você seguir. Nunca por horas vistas."), f, a);
 }
 
 static void pmCartaoPessoa(GfxRect r, float f, float a) {
@@ -463,12 +467,11 @@ static void pmCartaoPessoa(GfxRect r, float f, float a) {
     pmVeu(g, 1, 3, LP, LV, a);
     pmVeu(g, 0, 2, PP, PV, a);
     snprintf(s, sizeof s, i18n("%d de %d vistos"), ci.vistos, ci.total);
-    pmCartaoTexto(r, s, ci.nome, jortxt_jornada(ci.tipo, ci.alvo, ci.lista), a);
+    pmCartaoTexto(r, s, ci.nome, jortxt_jornada(ci.tipo, ci.alvo, ci.lista), f, a);
     return;
   }
-  gfx_icone((GfxRect){ r.x + 34, r.y + 62, 72, 72 }, "aj_search", GFX_TOK_RGB(NV_C_GLASS_FG), a * .8f);
-  snprintf(s, sizeof s, "%s · %s", i18n("Diretor"), i18n("Música"));
-  pmCartaoTexto(r, s, i18n("Encontrar uma pessoa"), i18n("Siga quem dirige, atua, compõe ou fotografa e veja a obra em ordem."), a);
+  gfx_icone((GfxRect){ r.x + 34, r.y + 40, 56, 56 }, "aj_search", GFX_TOK_RGB(NV_C_GLASS_FG), a * (.55f + .35f * pn_luz(f)));
+  pmCartaoTexto(r, NULL, i18n("Encontrar uma pessoa"), i18n("Siga quem dirige, atua, compõe ou fotografa e veja a obra em ordem."), f, a);
 }
 
 // O mes vazio: os mesmos tres, sem numero nenhum, dizendo para que servem.
@@ -502,12 +505,14 @@ static void pmCartoes(float a) {
     else if (PM.jor >= 0 && caca_info(PM.jor, &ci)) pmCartaoJornada(r, &ci, f, ka);
     else {
       GfxRect g = pmCartaoFundo(r, f, ka);
-      conquistas_desenhar_cristal(g.x + g.w - 330, g.y + 60, 270, CQ_FAM_TRILHA, 0, ka);
-      escreverTokBruta(papelDisplay(), i18n("Começar jornada"), NV_C_GLASS_FG, r.x + 36, r.y + 56, 480, ka);
-      pmBloco(papelBodyL(), i18n("Uma jornada reúne filmes que valem ser vistos juntos."), NV_C_GLASS_FG_88, r.x + 36, r.y + 114, 440, 31, 2, ka);
-      pmBloco(papelBodyL(), i18n("Escolha uma e o Nuvio guarda a ordem, a conta e o próximo filme."), NV_C_GLASS_FG_88, r.x + 36, r.y + 190, 440, 31, 3, ka);
-      const char *rot = i18n("Todas as jornadas");
-      pn_botao((GfxRect){ r.x + 36, r.y + 314, pn_botao_w(rot, "aj_play"), PN_ACAO_H }, rot, "aj_play", f, ka);
+      conquistas_desenhar_cristal(g.x + g.w - 320, g.y + 50, 260, CQ_FAM_TRILHA, 0, ka);
+      float lk = pn_luz(f), y = r.y + r.h - 86 - 142 * anim_clamp(f, 0, 1);
+      escreverTokBruta(papelDisplay(), i18n("Começar jornada"), NV_C_GLASS_FG, r.x + 36, y, 480, ka);
+      if (lk > .004f) {
+        pmBloco(papelBodyL(), i18n("Uma jornada reúne filmes que valem ser vistos juntos."), NV_C_GLASS_FG_88, r.x + 36, y + 60, 440, 29, 2, ka * lk);
+        const char *rot = i18n("Todas as jornadas");
+        pn_botao((GfxRect){ r.x + 36, y + 140, pn_botao_w(rot, "aj_play"), PN_ACAO_H }, rot, "aj_play", f, ka * lk);
+      }
     }
     gfx_sem_transformar();
   }

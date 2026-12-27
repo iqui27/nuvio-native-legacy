@@ -19,6 +19,7 @@
 #include "movimento.h"
 #include "nv_tokens.h"
 #include "text.h"
+#include <string.h>
 
 // 1 com o foco fora da pagina (relogio da Ilha, Sense, Ajustes rapidos): a pagina
 // larga o branco, para nunca haver dois itens acesos. Quem escreve e o app.c.
@@ -239,6 +240,7 @@ static inline void pn_material(GfxRect r, int aba, float sel, float f, float a) 
 // O icone da um impulso curto quando o foco chega.
 static inline void pn_icone(GfxRect r, const char *nome, unsigned cor, float f, float a) {
   float t = pn_idade, k = f > .3f && t < .6f && !anim_politica_reduzida ? .5f * expf(-8.4f * t) * sinf(18.2f * t) : 0;
+  if (f > .5f && !strcmp(nome, "aj_play")) nome = "pl_play-f";      // a acao acesa enche o triangulo
   movfoco_icone(r, nome, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a, k, movfoco_giro(nome));
 }
 static inline TxtEstilo pn_rotulo(int fino) { return fino ? TXT_CB_20B : TXT_CB_22B; }
@@ -269,6 +271,29 @@ static inline void pn_pilula(GfxRect r, const char *rot, const char *ico, const 
   if (pose) gfx_sem_transformar();
 }
 static inline void pn_botao(GfxRect r, const char *rotulo, const char *icone, float f, float a) { pn_pilula(r, rotulo, icone, NULL, NV_C_GLASS_FG, 0, 0, f, a); }
+// A acao SECUNDARIA: um disco com o icone; o nome abre quando o foco chega. So a
+// principal de cada grupo fica com o nome a vista. `h` 56 ou 44.
+static inline float pn_abre_w(const char *rot, const char *ico, float h, float f) {
+  f = f < 0 ? 0 : f > 1 ? 1 : f;
+  return h + (pn_pilula_w(rot, ico, NULL, h < 50) - h) * f;
+}
+static inline void pn_abre(GfxRect r, const char *rot, const char *ico, float f, float a) {
+  int fino = r.h < 50, pose = f > .002f && !gfx_transformado();
+  float k = f < 0 ? 0 : f > 1 ? 1 : f, d = (fino ? 21 : 25) - 3 * k, pe = (r.h - d) * .5f * (1 - k) + (fino ? 16 : 22) * k;
+  float l = anim_clamp((k - .45f) / .5f, 0, 1);
+  unsigned t = pn_tinta_botao(NV_C_GLASS_FG, f);
+  if (a <= .002f) return;
+  if (pose) pn_pose(r, 0, f);
+  pn_material(pn_maior(r, fino ? 3 : 4, 2, f), 0, 0, f, a);
+  pn_icone((GfxRect){ r.x + pe, r.y + (r.h - d) * .5f, d, d }, ico, t, f, a);
+  if (l > .004f) {
+    TxtLinha n = txt_linha_bruta(pn_rotulo(fino), rot, 255, 255, 255, 255);
+    GfxRecorteAnt g = gfx_recorte_dentro(r.x, r.y - 8, r.w - 6, r.h + 16);
+    txt_desenhar_tom(n, r.x + pe + d + (fino ? 8 : 10), r.y + (r.h - (float)n.h) * .5f, GFX_TOK_RGB(t), GFX_TOK_A(t) * a * l);
+    gfx_recorte_voltar(g);
+  }
+  if (pose) gfx_sem_transformar();
+}
 static inline float pn_aba_w(const char *rot, const char *num) { return pn_pilula_w(rot, NULL, num, 1); }
 static inline void pn_aba(GfxRect r, const char *rot, const char *num, float sel, float f, float a) { pn_pilula(r, rot, NULL, num, NV_C_GLASS_FG, 1, sel, f, a); }
 
