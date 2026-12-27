@@ -857,7 +857,10 @@ static void test_regras_marketplace(void) {
 
 static void test_regras_picker(void) {
   AioPresetOption opt;
+  static char vals[12][AIO_CHOICE_VAL], lbls[12][AIO_CHOICE_ROT];
   memset(&opt, 0, sizeof opt);
+  opt.choices = vals;
+  opt.choiceLabels = lbls;
   opt.required = 1;
   opt.hasMax = 1;
   opt.maxVal = 2.0;

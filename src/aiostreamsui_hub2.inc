@@ -627,7 +627,7 @@ static int hub2MpAtivarPresetFocado(Uint32 agora) {
     startCustomAddonInput();
     return 1;
   }
-  char elem[1024];
+  char elem[8192];
   if (buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem)) {
     int pos = editArrCount("presets");
     if (editArrInsertRaw("presets", pos, elem)) {

@@ -366,7 +366,9 @@ typedef struct {
   char contexto[96];
   char titulo[96];
   char descricao[256];
-  char padraoLabel[64];
+  char padraoLabel[AIO_CHOICE_VAL];
+  int idxPersonalizado; /* -1 = a instancia so aceita o que lista */
+  int vazioApaga, limpou;
   int focoPainel; /* 0 = lista esquerda, 1 = ações do inspetor */
   int focoAcao;   /* 0 = Concluir, 1 = Limpar seleção */
   int avisoTipo;
@@ -378,8 +380,66 @@ typedef struct {
 
 static Hub3PickerUi hub3Pick;
 
+static int hub3PickerPrimeiro(const HubMask *m) {
+  for (int i = 0; i < hub3Pick.estado.nOpcoes; i++) if (hubMaskTem(m, i)) return i;
+  return -1;
+}
+
+static int hub3PickerIndice(const AioJsonNode *n) {
+  char v[AIO_CHOICE_VAL + 1];
+  if (!n || n->type != AIOJSON_STRING || !aiojson_node_str(n, v, sizeof v) || strlen(v) >= AIO_CHOICE_VAL) return -1;
+  for (int i = 0; i < hub3Pick.estado.nOpcoes; i++)
+    if (!strcmp(hub3Pick.estado.valores[i], v)) return i;
+  return -1;
+}
+
+/* Mantem a ordem salva e o que a instancia nao lista; o novo entra no fim. */
+static void hub3PickerGravarLista(void) {
+  const HubPickerEstado *p = &hub3Pick.estado;
+  size_t len = 0;
+  const char *src = editViewSrc(&len);
+  AioJsonArena a; AioJsonDoc d;
+  if (!src || !aiojson_arena_init(&a, 256 * 1024)) return;
+  HubMask feito; memset(&feito, 0, sizeof feito);
+  Jsw w; jsw_iniciar(&w); jsw_arr_ini(&w);
+  int n = 0, ok = aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root;
+  const AioJsonNode *arr = ok ? aiojson_path(d.root, hub3Pick.dotPath) : NULL;
+  if (arr && arr->type == AIOJSON_ARRAY) {
+    for (const AioJsonElem *el = arr->u.arr.first; el; el = el->next) {
+      int k = hub3PickerIndice(el->val);
+      if (k >= 0 ? (!hubMaskTem(&p->originalMask, k) || hubMaskTem(&feito, k)) : !p->extras) continue;
+      const char *raw = NULL; size_t rl = 0;
+      char *txt = aiojson_node_raw(&d, el->val, &raw, &rl) ? (char *)malloc(rl + 1u) : NULL;
+      if (!txt) { ok = 0; break; } /* sem memoria: nao grava lista incompleta */
+      memcpy(txt, raw, rl); txt[rl] = 0;
+      jsw_bruto(&w, txt); free(txt);
+      if (k >= 0) hubMaskPor(&feito, k, 1);
+      n++;
+    }
+  }
+  for (int i = 0; ok && i < p->nOpcoes; i++)
+    if (hubMaskTem(&p->originalMask, i) && !hubMaskTem(&feito, i)) { jsw_str(&w, p->valores[i]); n++; }
+  jsw_arr_fim(&w);
+  const char *raw = ok ? jsw_texto_final(&w) : NULL;
+  if (raw) {
+    editPrepararOpcao(hub3Pick.dotPath);
+    if (!n && hub3Pick.vazioApaga) (void)editDeletePath(hub3Pick.dotPath);
+    else (void)editSetRawPath(hub3Pick.dotPath, raw);
+  }
+  jsw_livre(&w);
+  aiojson_arena_free(&a);
+}
+
 static int hub3PickerConfirmar(void) {
   if (!hub3Pick.aberto) return 0;
+  const int sujo = hubPickerSujo(&hub3Pick.estado) || hub3Pick.limpou;
+  if (hub3Pick.idxPersonalizado >= 0 && !hubReadOnlyWgt() &&
+      hubMaskTem(&hub3Pick.estado.rascunhoMask, hub3Pick.idxPersonalizado)) {
+    hub3Pick.aberto = 0;
+    snprintf(subInputStrVal, sizeof subInputStrVal, "string");
+    startSubPhoneInput(26, hub3Pick.dotPath, hub3Pick.titulo, i18n("Credenciais ocultas"), 256, 1, NULL);
+    return 1;
+  }
   if (hubReadOnlyWgt()) {
     hub3Pick.avisoTipo = HUB3_PICK_AVISO_LEITURA;
     snprintf(mensagem, sizeof mensagem, "%s",
@@ -401,21 +461,10 @@ static int hub3PickerConfirmar(void) {
   }
   if (r != HUB_PICK_OK) return 0;
 
-  if (hub3Pick.dotPath[0] && editViewSrc(NULL) != NULL) {
-    const char *vals[AIO_PRESET_CHOICES_MAX];
-    int nSel = hubPickerExtrairValores(&hub3Pick.estado, 0, vals, AIO_PRESET_CHOICES_MAX);
-    if (!hub3Pick.estado.multi) {
-      if (nSel > 0 && vals[0]) editSetStrPath(hub3Pick.dotPath, vals[0]);
-    } else {
-      Jsw w;
-      jsw_iniciar(&w);
-      jsw_arr_ini(&w);
-      for (int i = 0; i < nSel; i++) jsw_str(&w, vals[i]);
-      jsw_arr_fim(&w);
-      const char *raw = jsw_texto_final(&w);
-      if (raw) editSetRawPath(hub3Pick.dotPath, raw);
-      jsw_livre(&w);
-    }
+  if (sujo && hub3Pick.dotPath[0] && editViewSrc(NULL) != NULL) {
+    int k = hub3PickerPrimeiro(&hub3Pick.estado.originalMask);
+    if (hub3Pick.estado.multi) hub3PickerGravarLista();
+    else if (k >= 0) (void)editSetOpcaoStr(hub3Pick.dotPath, hub3Pick.estado.valores[k]);
   }
   hub3Pick.aberto = 0;
   hub3Pick.avisoTipo = HUB3_PICK_AVISO_NENHUM;
@@ -463,6 +512,45 @@ static void hub3PickerPtrClick(int a, int b) {
   (void)hub3PickerEvento(&ev);
 }
 
+/* Marca o que esta salvo e conta o que a instancia nao lista. Sem nada salvo,
+ * vale o padrao publicado, que e o que a instancia usa. */
+static void hub3PickerLerSalvos(const AioPresetOption *opt, int marcar) {
+  HubPickerEstado *p = &hub3Pick.estado;
+  size_t len = 0;
+  const char *src = editViewSrc(&len);
+  AioJsonArena a; AioJsonDoc d;
+  if (!aiojson_arena_init(&a, 256 * 1024)) return;
+  const AioJsonNode *arr = NULL;
+  int salvo = 0;
+  if (src && aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root) {
+    arr = aiojson_path(d.root, hub3Pick.dotPath);
+    salvo = arr && arr->type == AIOJSON_ARRAY;
+  }
+  if (!salvo) {
+    arr = NULL;
+    if (marcar && opt->defaultJson[0] == '[') {
+      aiojson_arena_reset(&a);
+      if (aiojson_parse(&a, opt->defaultJson, strlen(opt->defaultJson), &d) == AIOJSON_OK) arr = d.root;
+    }
+  }
+  int primeiro = -1;
+  if (arr && arr->type == AIOJSON_ARRAY) {
+    for (const AioJsonElem *el = arr->u.arr.first; el; el = el->next) {
+      int k = hub3PickerIndice(el->val);
+      if (k < 0) { if (salvo) p->extras++; continue; }
+      if (primeiro < 0) primeiro = k;
+      if (marcar) hubMaskPor(&p->originalMask, k, 1);
+    }
+  }
+  aiojson_arena_free(&a);
+  if (!marcar) return;
+  p->rascunhoMask = p->originalMask;
+  if (primeiro >= 0) {
+    p->foco = primeiro;
+    snprintf(p->focoId, sizeof p->focoId, "%s", p->valores[primeiro]);
+  }
+}
+
 HUB3_API int hub3PickerAbrir(const char *dotPath, const char *contexto,
                              const AioPresetOption *opt, int multi,
                              const char *const *selecionados, int nSelecionados) {
@@ -477,9 +565,10 @@ HUB3_API int hub3PickerAbrir(const char *dotPath, const char *contexto,
   snprintf(hub3Pick.descricao, sizeof hub3Pick.descricao, "%s", opt->description);
 
   const char *autoPtrs[AIO_PRESET_CHOICES_MAX];
-  char autoSingle[128] = "";
-  char autoMulti[AIO_PRESET_CHOICES_MAX][96];
+  char autoSingle[AIO_CHOICE_VAL + 1] = "";
   int autoN = 0;
+  hub3Pick.idxPersonalizado = -1;
+  hub3Pick.vazioApaga = opt->vazioApaga;
   if (!selecionados && dotPath && dotPath[0]) {
     if (!multi) {
       if (editReadStr(dotPath, autoSingle, sizeof autoSingle, opt->defaultVal) && autoSingle[0]) {
@@ -489,17 +578,25 @@ HUB3_API int hub3PickerAbrir(const char *dotPath, const char *contexto,
         autoPtrs[0] = opt->defaultVal;
         autoN = 1;
       }
-    } else {
-      int cnt = readStrArrItems(dotPath, autoMulti, AIO_PRESET_CHOICES_MAX);
-      for (int i = 0; i < cnt && autoN < AIO_PRESET_CHOICES_MAX; i++) {
-        if (autoMulti[i][0]) autoPtrs[autoN++] = autoMulti[i];
-      }
     }
     selecionados = autoN > 0 ? autoPtrs : NULL;
     nSelecionados = autoN;
   }
 
   hubPickerIniciar(&hub3Pick.estado, opt, multi, selecionados, nSelecionados);
+  if (multi && dotPath && dotPath[0]) hub3PickerLerSalvos(opt, !selecionados);
+  if (!multi && opt->custom && hub3Pick.estado.nOpcoes < AIO_PRESET_CHOICES_MAX) {
+    HubPickerEstado *p = &hub3Pick.estado;
+    int k = hub3Pick.idxPersonalizado = p->nOpcoes++;
+    p->valores[k][0] = 0;
+    snprintf(p->rotulos[k], sizeof p->rotulos[0], "%s", i18n("Personalizado"));
+    if (selecionados && nSelecionados > 0 && selecionados[0][0] && hub3PickerPrimeiro(&p->originalMask) < 0) {
+      hubMaskPor(&p->originalMask, k, 1);
+      p->rascunhoMask = p->originalMask;
+      p->foco = k;
+      p->focoId[0] = 0;
+    }
+  }
 
   /* Resolve default label for HS-01 inspector facts box. */
   hub3Pick.padraoLabel[0] = '\0';
@@ -578,6 +675,14 @@ HUB3_API int hub3PickerEvento(const SDL_Event *e) {
       }
       return 1;
     }
+    if ((k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) && n > 0) {
+      int alvo = hub3Pick.estado.foco + (k == SDLK_PAGEUP ? -HUB3_PICK_VIS_ROWS : HUB3_PICK_VIS_ROWS);
+      hub3Pick.estado.foco = alvo < 0 ? 0 : alvo >= n ? n - 1 : alvo;
+      snprintf(hub3Pick.estado.focoId, sizeof hub3Pick.estado.focoId, "%s",
+               hub3Pick.estado.valores[hub3Pick.estado.foco]);
+      hub3ScrollKeepMargin(hub3Pick.estado.foco, n, HUB3_PICK_VIS_ROWS, &hub3Pick.scrollAlvo);
+      return 1;
+    }
     if (k == SDLK_RIGHT && hub3Pick.estado.multi) {
       int canDone = (hubPickerPodeConcluir(&hub3Pick.estado) == HUB_PICK_OK);
       int nSel = hubPickerSelecionadosRascunho(&hub3Pick.estado);
@@ -639,6 +744,7 @@ HUB3_API int hub3PickerEvento(const SDL_Event *e) {
         snprintf(mensagem, sizeof mensagem, "%s",
                  i18n("Edição autenticada indisponível neste transporte (.wgt)."));
       } else {
+        hub3Pick.limpou = hub3Pick.estado.extras > 0 || hub3Pick.limpou;
         (void)hubPickerLimpar(&hub3Pick.estado, 0);
         hub3PickerAtualizarAviso();
         hub3Pick.focoPainel = 0;
@@ -736,8 +842,8 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
     float yy = listTop + ((float)i - hub3Pick.scrollAtual) * stride;
     if (yy + rowH < listTop - 8.0f || yy > listTop + viewH + 8.0f) continue;
 
-    int checked = (p->rascunhoMask & (1u << (unsigned)i)) != 0u;
-    int isOriginal = (p->originalMask & (1u << (unsigned)i)) != 0u;
+    int checked = hubMaskTem(&p->rascunhoMask, i);
+    int isOriginal = hubMaskTem(&p->originalMask, i);
     float f = hub3FocusEase(hub3Pick.focoAnim[i], red);
     int dimmed = (atMax && !checked);
     float rowAlpha = dimmed ? 0.48f : 1.0f;
@@ -829,7 +935,7 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
     /* HS-01 facts box: Atual, Padrão, Opções */
     char curLbl[64] = "";
     for (int i = 0; i < n; i++) {
-      if (p->originalMask & (1u << (unsigned)i)) {
+      if (hubMaskTem(&p->originalMask, i)) {
         snprintf(curLbl, sizeof curLbl, "%s", p->rotulos[i]);
         break;
       }
@@ -872,7 +978,7 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
       int rowCnt = 0;
       TxtEstilo chipEst = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
       for (int i = 0; i < n; i++) {
-        if (!(p->rascunhoMask & (1u << (unsigned)i))) continue;
+        if (!hubMaskTem(&p->rascunhoMask, i)) continue;
         float tw = largura(chipEst, p->rotulos[i]);
         float cw = tw + 28.0f;
         if (px > ix && px + cw > ix + iw) {
@@ -905,8 +1011,8 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
   /* Key hints (Rule G6: Voltar always "Sair sem trocar") */
   if (ringOk) {
     if (!p->multi) {
-      const char *k[] = { "OK", "▲ ▼", "Voltar" };
-      const char *l[] = { "Escolher e voltar", "Opções", "Sair sem trocar" };
+      const char *k[] = { "OK", n > HUB3_PICK_VIS_ROWS ? "CH+ CH−" : "▲ ▼", "Voltar" };
+      const char *l[] = { "Escolher e voltar", n > HUB3_PICK_VIS_ROWS ? "Próxima página" : "Opções", "Sair sem trocar" };
       plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
     } else if (concluivel != HUB_PICK_OK) {
       const char *k[] = { "OK", "Voltar" };
@@ -3602,8 +3708,10 @@ HUB3_API void hub3ShotPicker(int spec, int focoRow, int focoAcao) {
     "Francês", "Italiano", "Alemão", "Japonês", "Coreano",
     "Chinês", "Russo", "Árabe", "Holandês", "Polonês"
   };
+  static char vals[14][AIO_CHOICE_VAL], lbls[14][AIO_CHOICE_ROT];
   AioPresetOption opt;
   memset(&opt, 0, sizeof opt);
+  opt.choices = vals; opt.choiceLabels = lbls;
   snprintf(opt.id, sizeof opt.id, "%s", spec == 1 ? "searchLanguage" : "preferredLanguages");
   snprintf(opt.name, sizeof opt.name, "%s",
            spec == 1 ? i18n("Idioma") : i18n("Idiomas preferidos"));
