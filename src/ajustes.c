@@ -1059,7 +1059,7 @@ typedef enum {
   // chave nova no disco. LOCAL, Padrao de fabrica.
   AJ_CARTAO_ACAB,
   // Turbo da TV ao vivo nas TVs (liveturbo.h): baixa os segmentos HLS em paralelo.
-  // LOCAL (a rede e desta casa), Desligado, append-only.
+  // LOCAL (a rede e desta casa), Ligado, append-only.
   AJ_LIVETV_TURBO,
   AJ_N
 } OpcaoId;
@@ -3235,7 +3235,7 @@ static int valor[] = {
   1, /* fundoAcentoLocal: Desligado */
   0, /* focoTomLocal: Claro */
   0, /* acabamentoCartaoLocal: Padrao (24/12/2026) */
-  1, /* liveTvTurboLocal: Desligado (experimental, usa mais conexoes do provedor) */
+  0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3259,7 +3259,7 @@ static const int valorPadrao[] = {
   1, /* fundoAcentoLocal: Desligado */
   0, /* focoTomLocal: Claro */
   0, /* acabamentoCartaoLocal: Padrao (24/12/2026) */
-  1, /* liveTvTurboLocal: Desligado (experimental, usa mais conexoes do provedor) */
+  0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -10802,7 +10802,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_LIVETV_FORMATO: return "Automático usa o formato que a conta Xtream declara e lembra o que tocou. HLS ou TS pede esse formato primeiro, mesmo quando a conta só declara o outro.";
     case AJ_LIVETV_ESPERA: return "Quanto tempo o canal tem para mostrar a imagem antes de o app passar para a próxima fonte ou mostrar o erro. Automática espera 15 s no Xtream e 25 s nos add-ons.";
     case AJ_LIVETV_PROXY: return "Nos canais Xtream que chegam como HLS, o app junta os segmentos num fluxo TS contínuo e entrega à TV, que toca TS contínuo e não toca o HLS desses canais. Canal que já é TS contínuo vai direto. Desligado, a TV recebe o HLS do provedor.";
-    case AJ_LIVETV_TURBO: return "Experimental. Baixa de 2 a 3 pedaços do canal ao mesmo tempo, para quando o provedor limita a velocidade de cada conexão e a imagem trava com internet sobrando. Vale nos canais HLS (m3u8) e usa mais conexões do provedor: se a sua conta aceita uma tela só, deixe desligado.";
+    case AJ_LIVETV_TURBO: return "Baixa de 2 a 3 pedaços do canal ao mesmo tempo, para quando o provedor limita a velocidade de cada conexão e a imagem trava com internet sobrando. Antes de usar, o app testa se a sua conta aceita mais de uma conexão. Se não aceitar, o canal abre do jeito normal. Vale nos canais HLS (m3u8).";
     case AJ_TIMESHIFT_LOCAL: return "Experimental. Com um pendrive ligado, o canal que passa pelo proxy do app também é gravado nele enquanto você assiste: dá para pausar, voltar 30 segundos e retornar ao vivo. Usa até 4 GB do pendrive e apaga tudo ao trocar de canal.";
     case AJ_GUIA_NOMES_LIMPOS: return "Remove prefixos de operadora e siglas técnicas (como BR |, FHD, 4K e H265) apenas na exibição do Guia de TV. A busca e o EPG continuam usando o nome original.";
     case AJ_GUIA_TRANSPARENTE: return "Sobre um canal ao vivo, abre o Guia de TV translúcido mantendo o vídeo tocando por trás. Desligado, o guia usa fundo opaco.";

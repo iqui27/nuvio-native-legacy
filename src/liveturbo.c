@@ -16,6 +16,20 @@ int liveturbo_esconder_regra(int segmentos, int folga) {
   return sobra < folga ? sobra : folga;
 }
 
+// Provedor e conta de `url`, sem guardar o endereco: o servidor, mais usuario e senha
+// quando vao no caminho (/live/u/s/1.m3u8 e /u/s/1.m3u8), que e onde mora o limite.
+unsigned long long liveturbo_chave(const char *url) {
+  const char *h = url ? strstr(url, "://") : NULL, *raiz, *fim, *p;
+  unsigned long long x = 1469598103934665603ULL;
+  int barras = 0;
+  if (!h) return 0;
+  h += 3; raiz = h + strcspn(h, "/?#"); fim = raiz + strcspn(raiz, "?#");
+  for (p = raiz; p < fim; p++) barras += *p == '/';
+  if (barras == 3 || (barras == 4 && !strncmp(raiz, "/live/", 6))) { while (fim > raiz && *fim != '/') fim--; }
+  else fim = raiz;
+  for (p = h; p < fim; p++) x = (x ^ (unsigned char)*p) * 1099511628211ULL;
+  return x ? x : 1;
+}
 #if defined(__EMSCRIPTEN__) || (defined(_WIN32) && !defined(NV_DESKTOP_MPV))
 int  liveturbo_disponivel(void) { return 0; }
 void liveturbo_definir_cabecalhos(const char *c) { (void)c; }
@@ -26,6 +40,7 @@ void liveturbo_vivo(void) {}
 int  liveturbo_folga(void) { return 0; }
 int  liveturbo_pausa_pedida(void) { return 0; }
 #else
+#include "dados.h"
 #include "rede.h"
 #include "nv_ticks.h"
 #include "livetv_regras.h"
@@ -66,7 +81,7 @@ int liveturbo_pausa_pedida(void) { return atomic_load(&pausaPedida); }
 typedef struct LtSeg {
   int refs; unsigned id; char *url; double dur;
   unsigned char *b; size_t n, cap;
-  int pego, fim, erro;
+  int pego, fim, erro, quer;          // quer: o player esta parado esperando este
 } LtSeg;
 typedef struct LtSessao {
   int refs; unsigned num;
@@ -77,6 +92,8 @@ typedef struct LtSessao {
   char chaves[8][NV_MEDIA_URL_MAX]; int nChaves;
   unsigned proxId;
   int avisou, parar, falhou, direto, leitores, par, parBom, recusas;
+  int teto, prova, juntos, recebendo, naFila; // prova: 0 = limite conhecido, 1 = falta testar, 2 = testando com duas
+  unsigned long long chave;
   int folga;                          // centesimos, media movel
   uint64_t uso, inicio;
 } LtSessao;
@@ -88,6 +105,45 @@ static int ouvir = -1, porta;
 static char cabsProx[512];
 static uint64_t vivoEm;              // ultimo quadro com o video aberto
 void liveturbo_vivo(void) { __atomic_store_n(&vivoEm, nv_ticks64(), __ATOMIC_RELAXED); }
+
+// --- limite do provedor ---------------------------------------------------------
+// Quantas conexoes cada provedor aceitou, para testar uma vez e nao a cada canal.
+// Uma linha por provedor: chave, conexoes, quando. Sem endereco nem conta.
+#define LT_LIM_ARQ "turbo-limites.txt"
+#define LT_LIM_N   48
+static pthread_mutex_t limTrava = PTHREAD_MUTEX_INITIALIZER;
+static int limiteLer(unsigned long long chave) {      // 0 = ainda nao testado (ou velho demais)
+  char *t; int achou = 0;
+  pthread_mutex_lock(&limTrava);
+  t = dados_ler(LT_LIM_ARQ);
+  for (char *l = t; l && *l;) {
+    unsigned long long k; int n; long long q; char *f = strchr(l, '\n');
+    if (sscanf(l, "%llx %d %lld", &k, &n, &q) == 3 && k == chave) {
+      long long idade = (long long)time(NULL) - q;    // o plano da pessoa pode mudar: o "nao" vence antes
+      if (n >= 1 && idade >= 0 && idade < (n >= 5 ? 30 : 7) * 86400LL) achou = n;
+    }
+    l = f ? f + 1 : NULL;
+  }
+  free(t);
+  pthread_mutex_unlock(&limTrava);
+  return achou;
+}
+static void limiteGravar(unsigned long long chave, int n) {
+  char novo[LT_LIM_N * 48], *t; size_t w; int linhas = 1;
+  pthread_mutex_lock(&limTrava);
+  t = dados_ler(LT_LIM_ARQ);
+  w = (size_t)snprintf(novo, sizeof novo, "%llx %d %lld\n", chave, n, (long long)time(NULL));
+  for (char *l = t; l && *l && linhas < LT_LIM_N;) {
+    unsigned long long k; char *f = strchr(l, '\n'); size_t c = f ? (size_t)(f - l) : strlen(l);
+    if (c && c < 47 && sscanf(l, "%llx", &k) == 1 && k != chave && w + c + 2 < sizeof novo) { memcpy(novo + w, l, c); w += c; novo[w++] = '\n'; linhas++; }
+    l = f ? f + 1 : NULL;
+  }
+  novo[w] = 0;
+  dados_gravar(LT_LIM_ARQ, novo);
+  free(t);
+  pthread_mutex_unlock(&limTrava);
+}
+static int recusou(int st) { return st == 403 || st == 429 || st == 458 || st == 509; }   // o 503 pode ser so queda
 
 #define VIVA(s) (!__atomic_load_n(&(s)->parar, __ATOMIC_ACQUIRE))
 
@@ -276,7 +332,7 @@ static void *fioPlaylist(void *u) {
       // excesso. Volta ao que funcionava, sem subir de um em um travando.
       if (falhas && !atomic_load(&pausaPedida)) {
         pthread_mutex_lock(&s->trava);
-        if (s->parBom > s->par) { s->par = s->parBom; s->recusas = 0; pthread_cond_broadcast(&s->sinal);
+        if (!s->prova && s->parBom > s->par && s->parBom <= s->teto) { s->par = s->parBom; s->recusas = 0; pthread_cond_broadcast(&s->sinal);
           printf("[turbo] servidor voltou: %d ao mesmo tempo\n", s->par); fflush(stdout); }
         pthread_mutex_unlock(&s->trava);
       }
@@ -298,10 +354,13 @@ static void *fioPlaylist(void *u) {
 }
 
 // --- segmentos ----------------------------------------------------------------
-typedef struct { LtSessao *s; LtSeg *g; size_t lido, tinha; } LtCb;
+typedef struct { LtSessao *s; LtSeg *g; size_t lido, tinha; int conta, junto; } LtCb;
 static int chegou(const char *d, size_t n, void *u) {
   LtCb *c = u; LtSeg *g = c->g; size_t pula, ini = c->lido;
   if (!VIVA(c->s)) return 0;
+  if (!c->conta) {                                    // esta conexao foi aceita
+    pthread_mutex_lock(&c->s->trava); c->conta = 1; c->junto = ++c->s->recebendo > 1; pthread_mutex_unlock(&c->s->trava);
+  }
   c->lido += n;
   if (c->lido <= c->tinha) return 1;                  // retomada: o player ja recebeu isto
   pula = c->tinha > ini ? c->tinha - ini : 0;
@@ -314,23 +373,51 @@ static int chegou(const char *d, size_t n, void *u) {
     g->b = q; g->cap = cap;
   }
   memcpy(g->b + g->n, d + pula, n - pula); g->n += n - pula;
+  // A primeira conexao ja entrega: hora de ver se o provedor aceita outra.
+  if (c->s->prova == 1 && g->n > 65536) { c->s->prova = 2; c->s->par = 2; }
   pthread_cond_broadcast(&c->s->sinal);
   pthread_mutex_unlock(&c->s->trava);
   return 1;
 }
 // `g` ja vem com uma referencia de quem chama.
 static void baixar(LtSessao *s, LtSeg *g) {
-  uint64_t t0 = nv_ticks64(); int ok = 0, st = 0;
+  uint64_t t0 = nv_ticks64(); int ok = 0, st = 0, junto = 0, sozinho = 0, limite = 0, filas = 0;
   for (int vez = 0; vez < LT_TENTATIVAS && VIVA(s) && !ok; vez++) {
-    char copia[512]; const char *v[16]; LtCb c = { s, g, 0, 0 }; long long bytes = 0;
+    char copia[512]; const char *v[16]; LtCb c = { s, g, 0, 0, 0, 0 }; long long bytes = 0;
     pthread_mutex_lock(&s->trava); c.tinha = g->n; pthread_mutex_unlock(&s->trava);
     snprintf(copia, sizeof copia, "%s", s->cabs);
     st = 0;
     ok = rede_baixar_fluxo(g->url, 60, cabVetor(copia, v), chegou, &c, LT_SEG_TETO, &st, &bytes) && c.lido > 0;
-    if (ok || !VIVA(s)) break;
-    anotarPausa(st);
     pthread_mutex_lock(&s->trava);
-    if (st == 403 || st == 429 || st == 458 || st == 503 || st == 509) {
+    if (c.conta) { s->recebendo--; junto = c.junto; pthread_cond_broadcast(&s->sinal); }
+    pthread_mutex_unlock(&s->trava);
+    if (ok || !VIVA(s)) break;
+    pthread_mutex_lock(&s->trava);
+    // RECUSADO (ou cortado) COM OUTRA CONEXAO ENTREGANDO: nao e o pedaco, e a vaga.
+    // Espera uma abrir e pede de novo, sem gastar tentativa.
+    if (s->recebendo > 0 && filas < 6 && (recusou(st) || st == 503 || (st == 200 && s->prova == 2))) {
+      int cabem = s->recebendo; uint64_t ate = nv_ticks64() + 30000;
+      vez--;
+      // O provedor leva um instante para soltar a vaga de quem acabou: antes de
+      // concluir qualquer coisa, uma segunda chance.
+      if (!filas++) {
+        ate = nv_ticks64() + 1200;
+        while (VIVA(s) && nv_ticks64() < ate) esperar(s, 400);
+        pthread_mutex_unlock(&s->trava);
+        continue;
+      }
+      if (s->par > cabem) { s->par = cabem; printf("[turbo] provedor recusou (HTTP %d): %d ao mesmo tempo\n", st, cabem); fflush(stdout); }
+      // No teste, fica sozinho de proposito: se o MESMO pedaco vier, o limite e uma.
+      if (s->prova == 2) { sozinho = 1; cabem = 1; }
+      else if (!s->prova && recusou(st)) { s->teto = cabem; limite = cabem > 2 ? cabem : 2; }
+      s->naFila++;                                    // ninguem comeca outro na frente deste
+      while (VIVA(s) && s->recebendo >= cabem && nv_ticks64() < ate) esperar(s, 500);
+      s->naFila--;
+      pthread_mutex_unlock(&s->trava);
+      continue;
+    }
+    anotarPausa(st);
+    if (recusou(st) || st == 503) {
       int era = s->par; s->recusas++;
       s->par = liveturbo_paralelos_regra(s->par, LT_PAR, 0, s->recusas);
       if (s->par != era) { s->recusas = 0; printf("[turbo] provedor recusou (HTTP %d): %d ao mesmo tempo\n", st, s->par); fflush(stdout); }
@@ -340,13 +427,23 @@ static void baixar(LtSessao *s, LtSeg *g) {
   }
   pthread_mutex_lock(&s->trava);
   g->fim = 1; g->erro = !ok;
+  if (s->prova == 2) {
+    if (ok && sozinho) {
+      s->prova = 0; s->par = s->teto = limite = 1;
+      printf("[turbo] teste: o provedor aceita uma conexao so\n");
+    } else if (sozinho) s->prova = 1;                 // nem sozinho veio: queda, testa depois
+    else if (ok && junto && ++s->juntos == 2) {
+      s->prova = 0; limite = s->teto = LT_PAR; s->par = LT_PAR_INI;
+      printf("[turbo] teste: o provedor aceita conexoes ao mesmo tempo\n");
+    }
+  }
   if (ok) {
     unsigned ms = (unsigned)(nv_ticks64() - t0); int f, era = s->par;
     if (!ms) ms = 1;
     // Uma conexao sozinha, vezes quantas andam juntas: a folga da sessao.
     f = (int)(g->dur * 100000.0 / ms) * s->par;
     s->folga = s->folga ? (s->folga * 3 + f) / 4 : f;
-    s->par = liveturbo_paralelos_regra(s->par, LT_PAR, s->folga, 0);
+    if (!s->prova) s->par = liveturbo_paralelos_regra(s->par, s->teto, s->folga, 0);
     s->parBom = s->par;
     if (g->id <= 6 || g->id % 20 == 0 || s->par != era)
       printf("[turbo] seg %u: %.1f s em %u ms, %.1f Mbps, folga %d%%, %d ao mesmo tempo\n", g->id, g->dur, ms,
@@ -356,6 +453,7 @@ static void baixar(LtSessao *s, LtSeg *g) {
   segSoltar(g);
   pthread_cond_broadcast(&s->sinal);
   pthread_mutex_unlock(&s->trava);
+  if (limite) limiteGravar(s->chave, limite == LT_PAR ? 5 : limite);
 }
 typedef struct { LtSessao *s; int n; LtSeg *g; } LtFio;
 static void *fioBaixar(void *u) {
@@ -365,7 +463,7 @@ static void *fioBaixar(void *u) {
   while (VIVA(s)) {
     LtSeg *g = NULL;
     pthread_mutex_lock(&s->trava);
-    if (a.n < s->par) for (int i = 0; i < s->nSegs && !g; i++) if (!s->segs[i]->pego) g = s->segs[i];
+    if (a.n < s->par && !s->naFila) for (int i = 0; i < s->nSegs; i++) if (!s->segs[i]->pego && (!g || (s->segs[i]->quer && !g->quer))) g = s->segs[i];
     if (g) { g->pego = 1; g->refs++; } else esperar(s, 500);
     pthread_mutex_unlock(&s->trava);
     if (g) baixar(s, g);
@@ -414,7 +512,13 @@ static void servirSeg(LtSessao *s, int k, unsigned id) {
   LtSeg *g = NULL; size_t i = 0; int avulso = 0, ok, cab = 0; unsigned char *bloco = malloc(65536);
   pthread_mutex_lock(&s->trava);
   for (int j = 0; j < s->nSegs; j++) if (s->segs[j]->id == id) g = s->segs[j];
-  if (g) { g->refs++; if (g->pego <= 0) { g->pego = 1; avulso = 1; g->refs++; s->refs++; } }
+  if (g) { g->refs++; 
+    // Ainda nao comecou: na frente da fila. Fora dela so com vaga sobrando, senao o
+    // pedido do player passaria do limite do provedor e derrubaria os outros.
+    if (g->pego <= 0) {
+      if (s->recebendo < s->par && !s->prova && !s->naFila) { g->pego = 1; avulso = 1; g->refs++; s->refs++; }
+      else { g->pego = 0; g->quer = 1; pthread_cond_broadcast(&s->sinal); }
+    } }
   pthread_mutex_unlock(&s->trava);
   if (avulso) {
     LtFio *a = malloc(sizeof *a);
@@ -531,9 +635,12 @@ const char *liveturbo_resolver(const char *fonte, char *buf, size_t n) {
   if (!fonte || (strncasecmp(fonte, "http://", 7) && strncasecmp(fonte, "https://", 8)) || strlen(fonte) >= NV_MEDIA_URL_MAX) return fonte;
   cam = strcspn(fonte, "?#");
   if (cam < 5 || strncasecmp(fonte + cam - 5, ".m3u8", 5)) return fonte;
-  if (!(s = calloc(1, sizeof *s))) return fonte;
+  { unsigned long long chave = liveturbo_chave(fonte); int lim = limiteLer(chave);
+    if (lim == 1) { printf("[turbo] provedor de uma conexao so: canal direto\n"); fflush(stdout); return fonte; }
+    if (!(s = calloc(1, sizeof *s))) return fonte;
+    s->chave = chave; s->teto = !lim || lim > LT_PAR ? LT_PAR : lim; s->prova = !lim; }
   pthread_mutex_init(&s->trava, NULL); pthread_cond_init(&s->sinal, NULL);
-  s->refs = 1; s->par = LT_PAR_INI; s->uso = s->inicio = nv_ticks64() ;
+  s->refs = 1; s->par = s->prova ? 1 : s->teto < LT_PAR_INI ? s->teto : LT_PAR_INI; s->uso = s->inicio = nv_ticks64() ;
   snprintf(s->fonte, sizeof s->fonte, "%s", fonte);
   pthread_mutex_lock(&global);
   snprintf(s->cabs, sizeof s->cabs, "%s", cabsProx);
@@ -564,6 +671,7 @@ static void *fioAquecer(void *u) {
 void liveturbo_aquecer(const char *fonte, const char *cabs) {
   LtAquece *a; size_t cam = fonte ? strcspn(fonte, "?#") : 0;
   if (cam < 5 || strlen(fonte) >= NV_MEDIA_URL_MAX || strncasecmp(fonte + cam - 5, ".m3u8", 5) || atomic_load(&aquecendo) >= 2) return;
+  if (limiteLer(liveturbo_chave(fonte)) == 1) return;
   if (!(a = calloc(1, sizeof *a))) return;
   snprintf(a->url, sizeof a->url, "%s", fonte); snprintf(a->cabs, sizeof a->cabs, "%s", cabs ? cabs : "");
   atomic_fetch_add(&aquecendo, 1);

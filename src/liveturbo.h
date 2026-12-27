@@ -18,7 +18,7 @@
 #include <stddef.h>
 
 // 1 quando a plataforma usa o turbo: sempre no PC; nas TVs, com "Baixar canais em
-// paralelo" ligado (Ajustes > TV ao vivo > Se o canal nao abre). Nunca no navegador.
+// paralelo" ligado (o padrao) (Ajustes > TV ao vivo > Se o canal nao abre). Nunca no navegador.
 int  liveturbo_disponivel(void);
 // Cabecalhos ("Nome: valor" por linha) da proxima sessao. NULL ou "" = nenhum.
 void liveturbo_definir_cabecalhos(const char *cabs);
@@ -38,6 +38,10 @@ int  liveturbo_folga(void);
 // Ultimo "pare um pouco" do provedor nesta sessao (HTTP 429 ou 458); 0 = nenhum.
 int  liveturbo_pausa_pedida(void);
 // Regras puras (tests/liveturbo.c).
+// LIMITE DO PROVEDOR: o primeiro canal de cada provedor abre com uma conexao e tenta a
+// segunda com a primeira ja entregando. Recusada, o mesmo pedaco e pedido sozinho: se
+// vier, o limite e uma, e dali em diante os canais dele abrem direto, sem o turbo.
+unsigned long long liveturbo_chave(const char *url);
 int  liveturbo_paralelos_regra(int atual, int max, int folga, int recusas);
 int  liveturbo_esconder_regra(int segmentos, int folga);
 #endif
