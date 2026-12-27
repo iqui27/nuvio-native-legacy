@@ -124,6 +124,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "livetvdiag.h"
 #include "proxyts.h"
 #include "dvr.h"
+#include "dvrregra.h"
 #include "edremoto.h"
 #include "webosver.h"
 #include "livetv_regras.h"
@@ -13618,7 +13619,7 @@ void app_atualizar(float dt, Uint32 agora) {
     espcasar_passo(time(NULL));
     { int adiar = appLembreteAdiado();
       glem_passo(adiar ? -1.0f : (dt < 0.0f ? 0.0f : dt), agora);
-      dvr_passo();
+      dvr_passo(); dvrregra_passo(agora);
       // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
       if (!adiar && aguardandoFonte != 2 &&
           glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome, lbase, sizeof lbase)) {

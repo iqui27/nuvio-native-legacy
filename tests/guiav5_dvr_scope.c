@@ -328,6 +328,12 @@ int main(void) {
   hold_enter();
   focus = 1916;
   press_enter();
+  /* D-18: Gravar pergunta o que gravar; o primeiro item e so este programa. */
+  if (layout_tv_ativo()) {
+    CHECK(!strcmp(screen, "dvr-gravar") && focus == GR_ID, "Record asks what to record");
+    CHECK(!dvr_agendado(channel->id, next.ini), "opening the sheet records nothing yet");
+    press_enter();
+  }
   int future_scheduled = dvr_agendado(channel->id, next.ini);
   CHECK(future_scheduled, "selected future programme can be scheduled");
   printf("future-program DVR: cancelled=%d; scheduled_again=%d\n",

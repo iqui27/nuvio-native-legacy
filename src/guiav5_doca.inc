@@ -1872,7 +1872,7 @@ static int gd_folha_ajuste(const char *s){
     ||(!strncmp(s,"epg-",4)&&strcmp(s,"epg-saude")));
 }
 static int gd_folha_ilha(const char *s){
-  return !strcmp(s,"dvr-lista")||gd_folha_ajuste(s)||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
+  return !strcmp(s,"dvr-lista")||!strcmp(s,"dvr-gravar")||!strcmp(s,"dvr-regras")||gd_folha_ajuste(s)||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
     ||!strcmp(s,"epg-saude")||!strcmp(s,"busca-tv")||!strcmp(s,"edremoto-tv")
     ||!strcmp(s,"parental-pin");
 }
@@ -2255,9 +2255,11 @@ static void gd_ilha_passo(float t,int abrindo){
     gd_ilha_a=gd_ilha_k;
   }
 }
-static void gv_dvr_sheet(void);
+static void gv_dvr_sheet(void),gr_folha(void),gr_regras_folha(void);
 static void gd_ilha_desenhar(const char *s){
   if(!strcmp(s,"dvr-lista")){gv_dvr_sheet();return;}
+  if(!strcmp(s,"dvr-gravar")){gr_folha();return;}
+  if(!strcmp(s,"dvr-regras")){gr_regras_folha();return;}
   if(!strcmp(s,"numero"))gd_ircanal();
   else if(!strcmp(s,"opcoes"))gd_opcoes_folha();
   else if(!strcmp(s,"canal-opcoes"))gd_canal_folha();

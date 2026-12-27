@@ -29,6 +29,7 @@ static Uint32 gv_ed_venc_ms;
 #define GV_DVR_ID_CONF_CANCEL 2928
 #define GV_DVR_ID_CONF_APAGAR 2929
 #define GV_DVR_ID_VOLTAR 2930
+#define GV_DVR_ID_REGRAS 2931   /* leva a Gravar sempre; so existe com alguma regra */
 #define GV_DVR_D2_W 640
 static int dvr_conf_ativo;
 static int dvr_conf_enviado;
@@ -230,6 +231,7 @@ static int dvr_foco_valido(int f,const DvrAgendamento *ag,int nag,int ng){
   if(f>=2900&&f<2900+na)return dvr_ag_elegivel(&ag[f-2900]);
   if(f>=2910&&f<2910+ngr)return 1;
   if(f>=2920&&f<2920+ngr)return 1;
+  if(f==GV_DVR_ID_REGRAS)return dvrregra_n()>0;
   if(f==GV_DVR_ID_VOLTAR)return dvr_primeiro_ag_elegivel(ag,na)<0&&ngr<=0;
   return 0;
 }
@@ -448,6 +450,7 @@ static void dvr_dia(time_t t,char *dst,size_t n){
   else snprintf(dst,n,"%02d/%02d",b.tm_mday,b.tm_mon+1);
 }
 static int dvr_idx_scroll(int id){
+  if(id==GV_DVR_ID_REGRAS)return 31;
   if(id>=2900&&id<2900+GV_DVR_MAX_AG)return id-2900;
   if(id>=2910&&id<2910+GV_DVR_MAX_GR)return 8+(id-2910);
   if(id>=2920&&id<2920+GV_DVR_MAX_GR)return 8+(id-2920);
@@ -532,7 +535,8 @@ static void gv_dvr_sheet(void){
       h+=72+74*anim_suave(abre[g][i]);
     }
   }
-  h+=(conf>=0?0:72)-8+28;
+  int sempre=conf<0&&dvrregra_n()>0;
+  h+=(conf>=0?0:72+72*sempre)-8+28;
   GfxRect box=gd_folha_corpo_w(640,(int)(h+.5f)-(int)GD_ILHA_Y,i18n("Gravações"));
   float x=box.x+GD_PAD,w=box.w-2.0f*GD_PAD,top=100,bot=fminf(h,GD_FUNDO);
   {
@@ -597,6 +601,8 @@ static void gv_dvr_sheet(void){
     if(rede)snprintf(d,sizeof d,share[0]?"%s/%s":"%s",host,share);
     else if(disco)dvr_fmt_espaco_par(livre,total_d,d,sizeof d);
     else snprintf(d,sizeof d,"%s",i18n("Nesta TV"));
+    if(sempre){char r[80];snprintf(r,sizeof r,i18n("%d times, campeonatos e séries"),dvrregra_n());
+      dvr_marca_scroll(31,y,64);gf_linha(GV_DVR_ID_REGRAS,"aj_repeat",i18n("Gravar sempre"),r,NULL,GF_SETA,x,y,w);y+=72;}
     gf_linha(0,"aj_hard-drive",i18n("Guardar em"),d,NULL,0,x,y,w);
   }
   if(gv_reg&&nag&&!ng&&dvr_primeiro_ag_elegivel(ag,nag)<0){   /* so encerradas: nada a acionar alem de Voltar */
@@ -882,6 +888,15 @@ static void gd_edremoto_folha(void){
   gd_texto_inter=0;
 }
 
+static void gr_sempre_abrir(void);
+static void dvr_tocar(const DvrGravacao *g){
+  if(g->arquivoLocal[0]&&access(g->arquivoLocal,R_OK)==0){
+    snprintf(dvr_play_id,sizeof dvr_play_id,"%s",g->id);
+    snprintf(dvr_play_title,sizeof dvr_play_title,"%s",g->titulo[0]?g->titulo:g->canalNome);
+    snprintf(dvr_play_path,sizeof dvr_play_path,"%s",g->arquivoLocal);
+    dvr_play_pending=1;guia_fechar();g5ui_close();
+  }else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
+}
 static int gv_dvr_comp_activate(void){
   if(!strcmp(screen,"dvr-lista")){
     if(dvr_conf_ativo){
@@ -890,6 +905,7 @@ static int gv_dvr_comp_activate(void){
       return 1;
     }
     if(!dvr_suportado(NULL,0)){dvr_aberto=0;dvr_conf_reset();gv_voltar();return 1;}
+    if(focus==GV_DVR_ID_REGRAS){gr_sempre_abrir();return 1;}
     if(focus>=2900&&focus<2900+GV_DVR_MAX_AG){
       DvrAgendamento ag[GV_DVR_MAX_AG];int nag=dvr_listar_agendados(ag,GV_DVR_MAX_AG),idx=focus-2900;
       if(idx<nag&&dvr_ag_elegivel(&ag[idx])){
@@ -906,12 +922,7 @@ static int gv_dvr_comp_activate(void){
       }
     }else if(focus>=2910&&focus<2910+GV_DVR_MAX_GR){
       DvrGravacao grav[GV_DVR_MAX_GR];int ng=dvr_listar_gravacoes(grav,GV_DVR_MAX_GR),idx=focus-2910;
-      if(idx<ng&&grav[idx].arquivoLocal[0]&&access(grav[idx].arquivoLocal,R_OK)==0){
-        snprintf(dvr_play_id,sizeof dvr_play_id,"%s",grav[idx].id);
-        snprintf(dvr_play_title,sizeof dvr_play_title,"%s",grav[idx].titulo[0]?grav[idx].titulo:grav[idx].canalNome);
-        snprintf(dvr_play_path,sizeof dvr_play_path,"%s",grav[idx].arquivoLocal);
-        dvr_play_pending=1;guia_fechar();g5ui_close();
-      }else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
+      if(idx<ng)dvr_tocar(&grav[idx]);else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
     }else if(focus>=2920&&focus<2920+GV_DVR_MAX_GR){
       /* Decisao obrigatoria de produto: nunca apagar direto; abrir confirmacao 1 passo. */
       DvrGravacao grav[GV_DVR_MAX_GR];int ng=dvr_listar_gravacoes(grav,GV_DVR_MAX_GR),idx=focus-2920;
@@ -990,15 +1001,19 @@ static int gv_dvr_comp_event(SDL_Keycode k,int repeat){
       int cur=focus-2900;
       if(k==SDLK_DOWN){
         for(int i=cur+1;i<nag;i++)if(dvr_ag_elegivel(&ag[i])){focus=2900+i;return 1;}
-        if(ng>0)focus=2910;
+        if(ng>0)focus=2910;else if(dvrregra_n())focus=GV_DVR_ID_REGRAS;
       }else if(k==SDLK_UP){
         for(int i=cur-1;i>=0;i--)if(dvr_ag_elegivel(&ag[i])){focus=2900+i;return 1;}
       }
       return 1;
     }
+    if(focus==GV_DVR_ID_REGRAS){
+      if(k==SDLK_UP){if(ng>0)focus=2910+ng-1;else{int u=dvr_ultimo_ag_elegivel(ag,nag);if(u>=0)focus=2900+u;}}
+      return 1;
+    }
     if(focus>=2920&&focus<2920+ng){
       int cur=focus-2920;
-      if(k==SDLK_DOWN&&cur+1<ng)focus=2910+cur+1;
+      if(k==SDLK_DOWN){if(cur+1<ng)focus=2910+cur+1;else if(dvrregra_n())focus=GV_DVR_ID_REGRAS;}
       else if(k==SDLK_UP){
         if(cur>0)focus=2910+cur-1;
         else{int u=dvr_ultimo_ag_elegivel(ag,nag);if(u>=0)focus=2900+u;}
@@ -1007,7 +1022,7 @@ static int gv_dvr_comp_event(SDL_Keycode k,int repeat){
     }
     if(focus>=2910&&focus<2910+ng){
       int cur=focus-2910;
-      if(k==SDLK_DOWN&&cur+1<ng)focus=2910+cur+1;
+      if(k==SDLK_DOWN){if(cur+1<ng)focus=2910+cur+1;else if(dvrregra_n())focus=GV_DVR_ID_REGRAS;}
       else if(k==SDLK_UP){
         if(cur>0)focus=2910+cur-1;
         else{int u=dvr_ultimo_ag_elegivel(ag,nag);if(u>=0)focus=2900+u;}

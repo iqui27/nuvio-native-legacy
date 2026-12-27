@@ -2532,7 +2532,7 @@ static const char *gv_nome_disp(const GVCh *c,char *buf,size_t cap){
 static int gv_is(const char *s){
   static const char *const ss[]={"grade","cartoes","preview","preview-grade","preview-foco",
     "preview-hero-cheio","preview-troca","dock","catchup","categorias","numero","opcoes","vincular-epg","busca-tv",
-    "canal-opcoes","dvr-lista","edremoto-tv","ajustes","pastas","epg-saude","epg-verificando","epg-adicionado","epg-falha",
+    "canal-opcoes","dvr-lista","dvr-gravar","dvr-regras","edremoto-tv","ajustes","pastas","epg-saude","epg-verificando","epg-adicionado","epg-falha",
     "erros","vazio","fontes-erro","esportes-ligas","esportes-liga","esportes-favoritos",
     "esportes-ajustes","esportes-onde-assistir","esportes-noticias","esportes-hoje",
     "esportes-proximos","esportes-resultados","esportes-modalidades","esportes-catalogo",
@@ -2801,7 +2801,7 @@ static void gv_iniciais(const char *nome,char *dst,size_t n){
 /* Folhas e modais por cima da pagina: a pagina de baixo perde o foco. */
 static int gv_overlay_nome(const char *s){
   return !strcmp(s,"numero")||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")
-    ||!strcmp(s,"vincular-epg")||!strcmp(s,"busca-tv")||!strcmp(s,"dvr-lista")||!strcmp(s,"edremoto-tv")
+    ||!strcmp(s,"vincular-epg")||!strcmp(s,"busca-tv")||!strcmp(s,"dvr-lista")||!strcmp(s,"dvr-gravar")||!strcmp(s,"dvr-regras")||!strcmp(s,"edremoto-tv")
     ||!strcmp(s,"ajustes")||!strcmp(s,"pastas")||!strncmp(s,"epg-",4)||!strcmp(s,"erros")
     ||!strcmp(s,"fontes-erro")||!strcmp(s,"esportes-ajustes")||!strcmp(s,"esportes-onde-assistir");
 }
@@ -3318,7 +3318,9 @@ static size_t gv_json_esc(char *dst,size_t cap,const char *src){
   return w;
 }
 #include "guiav5_doca.inc"
+#include "dvrregra.h"
 #include "guiav5_dvr_comp.inc"
+#include "guiav5_gravar.inc"
 #include "guiav5_multiview.inc"
 #include "guiav5_vod21.inc"
 /* Pecas do Guia para as paginas v5 fora dele (label, panel, button, modal). A
@@ -4110,7 +4112,10 @@ static int gv_activate(void){
     if(focus>=GD_OP_FONTE_ID&&focus<GD_OP_FONTE_ID+GD_OP_FONTE_MAX){GuiaFonteSaude f;if(guia_fonte_saude(focus-GD_OP_FONTE_ID,&f)){gv_voltar();snprintf(gv_fonte,sizeof gv_fonte,"%s",f.chave);gv_filtrar("",gv_cartoes()?"cartoes":"grade");}return 1;}
     if(focus==5130){gv_go("epg-saude");focus=1970;return 1;}
     if(focus==5131){sources_options=0;g5ui_open("fontes-gerenciar");return 1;}
-    if(focus==5132){gv_go("dvr-lista");return 1;}
+    if(focus==5132){
+      /* So regras, sem nada agendado nem salvo: a lista estaria vazia. */
+      if(dvrregra_n()&&layout_tv_ativo()&&!dvr_listar_agendados(NULL,0)&&!dvr_listar_gravacoes(NULL,0)){gr_sel=-1;gv_go("dvr-regras");focus=GR_REGRA;return 1;}
+      gv_go("dvr-lista");return 1;}
     if(focus==5133){gv_edremoto_abrir();return 1;}
     if(focus==5134){gv_go("ajustes");return 1;}
     if(focus==5135){gv_go("pastas");return 1;}
@@ -4186,6 +4191,7 @@ static int gv_activate(void){
           glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
         }else{
           char disp[160];const char *nd=gv_nome_disp(c,disp,sizeof disp);
+          if(p&&layout_tv_ativo()){gr_abrir_programa(c->id,nd[0]?nd:c->nome,ptit,pini,pfim);return 1;}
           int ok=dvr_agendar(c->id,nd[0]?nd:c->nome,ptit,pini,pfim,0);
           glem_aviso_curto(i18n(ok?"Gravação agendada":"Não foi possível agendar a gravação"));
         }
@@ -4193,6 +4199,7 @@ static int gv_activate(void){
       }
     }
     return 1;}
+  if(gr_ativar())return 1;
   if(gv_dvr_comp_activate())return 1;
   if(gv_sheet()||!strncmp(screen,"epg-",4)){
     if(!strcmp(screen,"ajustes")){
@@ -4461,6 +4468,7 @@ static void gv_point_focus(int id){
 static int gv_event(SDL_Keycode k,int repeat){
   if(!gv_overlay()&&gd_doca_opcoes_sem_input())return 1;
   if((!strcmp(screen,"dvr-lista")||!strcmp(screen,"edremoto-tv"))&&gv_dvr_comp_event(k,repeat))return 1;
+  if(gr_tela()&&!((k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE)&&repeat)&&gr_tecla(k))return 1;
   int ok=k==SDLK_RETURN||k==SDLK_KP_ENTER;
   int back=k==SDLK_ESCAPE||k==SDLK_AC_BACK||k==SDLK_BACKSPACE;
   if(back&&repeat)return 1;   /* repeticao nunca dispara exclusoes ou fechamentos em serie */

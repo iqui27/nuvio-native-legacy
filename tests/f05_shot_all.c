@@ -1720,6 +1720,29 @@ int main(int argc, char **argv) {
    * ========================================================================= */
   time_t fx_agora_antes = shot_agora;
   fx_hora_esportes = 15;
+  if (quer("D-16") || quer("D-17") || quer("D-18") || quer("D-22")) {
+    /* Gravar: o jogo, o time, a serie; e a pagina de quem grava sempre. */
+    semear_esportes(); semear_dvr(1);
+    base_guia("grade");
+    { const EspEvento *e = NULL; for (int i = 0; i < esportes_favoritos_n() && !e; i++) if (esportes_favoritos_evento(i)->nParticipantes == 2) e = esportes_favoritos_evento(i);
+      for (int i = 0; i < esportes_catalogo_n() && !e; i++) for (int k = 0; k < esportes_catalogo_eventos_n(i) && !e; k++) if (esportes_catalogo_evento(i, k)->nParticipantes == 2) e = esportes_catalogo_evento(i, k);
+      if (e) {
+        gr_abrir_jogo(e); gv_folha_t = 1; focus = GR_ID + 1; captura_guia(w, dir, "D-16", 60);
+        gr_ativar(); captura_guia(w, dir, "D-17", 40);
+        dvrregra_salvar(&gr.r);
+        gr.passo = 0; gr_tecla(SDLK_ESCAPE);
+      } }
+    base_guia("grade");
+    { EpgProg p = { 0 }; guia_programa_agora("c103", shot_agora, &p);
+      gr_abrir_programa("c103", "BBC One HD", p.titulo ? p.titulo : "Severance", shot_agora - 1800, shot_agora + 1900); gv_folha_t = 1; focus = GR_ID + 1;
+      captura_guia(w, dir, "D-18", 60);
+      dvrregra_salvar(&gr.r); }
+    base_guia("grade"); gr_sempre_abrir(); gv_folha_t = 1; captura_guia(w, dir, "D-22", 60);
+    gr_ativar(); captura_guia(w, dir, "D-24", 40);
+    base_guia("grade"); abre_folha("dvr-lista", GV_DVR_ID_REGRAS); captura_guia(w, dir, "D-22-lista", 90);
+    while (dvrregra_n()) dvrregra_remover(0);
+    dvr_aberto = 0; semear_dvr(0);
+  }
   if (quer("E-01")) {
     fx_so_um_fa = 1;
     semear_esportes();

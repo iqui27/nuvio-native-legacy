@@ -746,6 +746,14 @@ static void gs_dvr_alternar(void) {
   }
 }
 
+/* D-16: o botao Gravar pergunta se e so o jogo, o time ou o campeonato. */
+static void gr_abrir_jogo(const EspEvento *e);
+static void gs_gravar(void) {
+  char cid[128], cnome[160];
+  int ja = gs_dvr_canal(cid, sizeof cid, cnome, sizeof cnome) && gs_dvr_esta_agendado(cid, gs_selected.inicio);
+  if (!ja && dvr_suportado(NULL, 0) && layout_tv_ativo() && gs_selected.nParticipantes == 2) gr_abrir_jogo(&gs_selected);
+  else gs_dvr_alternar();
+}
 static void gs_team(const EspParticipante *p, int sport, float x, float y, float size) {
   GLuint texture = p->logo[0] ? tex_obter_larg(p->logo, size) : 0;
   if (texture) {
