@@ -1261,7 +1261,7 @@ static float pilMargemD(void) { return layout_tv_ativo() ? REL_MARGEM_D : NV_ILH
 /* O topo da folha que cresce da pilula em `y`: 4 px acima dela na TV. */
 static float pilTopoFolha(float y) { return layout_tv_ativo() ? y - (REL_TOPO - MODAL21_FOLHA_TOPO) / gfx_escala_txt() : y; }
 /* A vaga da hora: fixa na TV, para a pilula nao mudar de largura a cada minuto. */
-static float horaVaga(float w) { return fmaxf(relogioMed().horaMin, w); }
+static float horaVaga(float w) { return layout_tv_ativo() ? rel_vaga(w) : fmaxf(relogioMed().horaMin, w); }
 
 void ilha_posicionar(int guia) {
   clockSettings = guia == 3;

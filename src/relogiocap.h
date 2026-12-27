@@ -39,8 +39,14 @@ static inline TxtEstilo rel_estilo(void) { return !layout_tv_ativo() ? TXT_PAPEL
 // meio do caminho enquanto uma vira a outra.
 static inline float rel_linha(float y) { return y + REL_H * 0.5f + fminf(fabsf(y - REL_TOPO), 4.0f); }
 
-// A vaga de uma hora de largura w: 68, ou mais no formato de 12 h.
-static inline float rel_vaga(float w) { return fmaxf(layout_tv_ativo() ? REL_VAGA : 64.0f, w); }
+// A vaga de uma hora de largura w: 68, ou mais no formato de 12 h. As horas de 24 h
+// mais largas passam um pouco (00:00 mede 70 em 500 e 74 em 700): centradas, elas
+// entram na folga dos lados e a capsula fica em 155 o dia todo.
+#define REL_SOBRA 8.0f
+static inline float rel_vaga(float w) {
+  float v = layout_tv_ativo() ? REL_VAGA : 64.0f;
+  return w <= v + (layout_tv_ativo() ? REL_SOBRA : 0.0f) ? v : w;
+}
 static inline float rel_hora_w(const char *hora) { return (float)txt_largura(rel_estilo(), hora); }
 static inline float rel_largura(const char *hora) {
   return REL_PAD + rel_vaga(rel_hora_w(hora)) + REL_COLA + REL_PAD;
