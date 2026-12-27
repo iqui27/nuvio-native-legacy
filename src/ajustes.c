@@ -10007,7 +10007,7 @@ static const char *textoLeitura(int op) {
   }
   if (op == AJ_NUVIO_BACKEND_URL) {
     static char recUrl[400];
-    return nv_rec_url_copiar(recUrl, sizeof recUrl) ? recUrl : i18n("Não configurado");
+    return nvbackend_url_personalizada(recUrl, sizeof recUrl) ? recUrl : i18n("Padrão do aplicativo");
   }
   if (op == AJ_P2P_TESTAR) return p2pTesteTexto();
   if (op >= AJ_POSTER_INST && op <= AJ_POSTER_TESTAR) return pstTexto(op);
@@ -14101,9 +14101,10 @@ static void eventoTela(const SDL_Event *e) {
     }
     if (focoOp == AJ_NUVIO_BACKEND_URL) {
       stCampo = focoOp;
-      { char rec[400]; nv_rec_url_copiar(rec, sizeof rec);
+      { char rec[400]; nvbackend_url_personalizada(rec, sizeof rec);
         teclado_abrir_com("URL do servidor Nuvio", "https://seu-servidor — vazio usa o padrão da build.",
-                          299, CUR_ALFA_URL, rec[0] ? rec : NULL); }
+                          299, CUR_ALFA_URL, rec[0] ? rec : NULL);
+        teclado_permitir_vazio(1); }
       return;
     }
     if (focoOp == AJ_SRV_GUIADO) { srvsetup_abrir(-1); return; }
@@ -15928,7 +15929,7 @@ int ajustes_teste_quadro(const char *id) {
     triIniciar(); pfTela = 0; uxVeioBusca = 0;
     tourAbrir(); tourInicio = (long)time(NULL);
     if (!strcmp(id, "tour-more")) { tourFoco = 8; tourTopo = 2; tourRol = tourRolAlvo = 808; }
-    if (!strcmp(id, "tour-last")) { tourFoco = 16; tourTopo = 3; tourRol = tourRolAlvo = 1212; }
+    if (!strcmp(id, "tour-last")) { tourFoco = TOUR_N - 1; tourMirar(); tourRol = tourRolAlvo; }
     if (!strcmp(id, "tour-where")) { tourVis = 1; tourOnde(2); tourAtualizar(0); }   // exit from a settled page
     if (!strcmp(id, "tour-edit")) { tourVis = 1; tourLigar(2); tourAtualizar(0); }
     return 1;

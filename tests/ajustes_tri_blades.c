@@ -554,6 +554,7 @@ static void servicos(void) {
           key(SDLK_RETURN);
           nv_rec_url_copiar(depois, sizeof depois);
           assert(!strcmp(antes, depois) && !psAjuda && psAtiva());
+          assert(!strcmp(textoLeitura(AJ_NUVIO_BACKEND_URL), i18n("Padrão do aplicativo")));
           continue;
         }
         key(SDLK_RETURN); assert(psAjuda == al[i].op);
