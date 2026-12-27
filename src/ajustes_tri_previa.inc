@@ -25,6 +25,7 @@ typedef struct {
   int liga;               // -1 nao e interruptor; 0 desligado; 1 ligado
   char val[96], rot[128];
   float H;
+  int acab, forma;        // PV_CARTOES
 } PvEst;
 
 // O que se move por cima da miniatura (anotado durante a pintura).
@@ -360,6 +361,45 @@ static void pvFileira(const PgPagina *p) {
   }
   if (p->t[1]) pvT(TXT_VOD_26B, pvTexto(p->t[1], b, sizeof b), PC_TX, 36, 337 + pvOy, 700, 1);
 }
+// OS CARTOES DE VERDADE: o mesmo desenho da Home (gfx_cristal, gfx_projecao), na forma e no
+// acabamento escolhidos. O do meio-esquerda esta em foco.
+static const struct { const char *arq, *meta; } PV_CENA[5] = { { "severance", "2022" }, { "dune-part-two", "2024" }, { "past-lives", "2023" }, { "andor", "2022" }, { "blade-runner-2049", "2017" } };
+static void pvCartao(GfxRect r, int k, float f, int cena, int texto) {
+  char arq[64], p[1100]; const int ac = pvE->acab; const float raio = 16; GLuint t; float asp;
+  if (f > 0) { const float g = 1.07f; r = (GfxRect){ r.x - r.w * (g - 1) * .5f, r.y - r.h * (g - 1) * .5f, r.w * g, r.h * g }; }
+  snprintf(arq, sizeof arq, "%s-%s", PV_CENA[k].arq, cena ? "hero" : "poster"); pvPath(arq, p, sizeof p);
+  t = tex_obter_larg(p, 700); asp = t ? tex_aspecto(p) : 0;
+  if (!t || asp <= 0) { gfx_cor(r, raio / r.h, GFX_TOK_RGB(NV_C_SENSE_BLOCO), 0.6f); if (!tex_falhou(p)) ajCenaFaltas++; return; }
+  if (f > 0) gfx_vidro_elevacao(r, 1, 1);
+  if (ac) gfx_cristal(r, t, asp, raio / r.h, f, texto ? 0.52f : 0, 0, cena ? 0.5f : 0.3f, 0, 1);
+  else { gfx_arte_cover(r, t, asp, raio, 0, 1); if (texto) gfx_degrade((GfxRect){ r.x, r.y + r.h * .4f, r.w, r.h * .6f }, raio, 0, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(9, 11, 16, 0), PV_HEX(9, 11, 16, 0.86f) }); }
+  if (!texto) return;
+  { const float m = 15, base = r.y + r.h - m - (r.h > 220 ? 26 : 0);
+    if (k < 4) { snprintf(arq, sizeof arq, "%s-logo", PV_CENA[k].arq); { char rel[96]; snprintf(rel, sizeof rel, "guia20/%s.png", arq); gfx_arte_caminho(rel, p, (unsigned)sizeof p); }
+      GLuint l = tex_obter_logo_larg(p, 300); const float la = l ? tex_aspecto(p) : 0; if (la > 0) { float w = fminf(r.w - 2 * m, 150), h = w / la; if (h > 48) { h = 48; w = h * la; } gfx_logo((GfxRect){ r.x + m, base - h - (r.h > 220 ? 8 : 0), w, h }, l, 1); } else if (!tex_falhou(p)) ajCenaFaltas++; }
+    if (r.h > 220 && PV_CENA[k].meta) pvT(TXT_VOD_20S, PV_CENA[k].meta, PC_DESC, r.x + m, base - 2, r.w - 2 * m, 1); }
+}
+static void pvCartoes(void) {
+  // largura, altura, cena (1) ou poster (0), com texto dentro
+  static const struct { float w, h; int cena, texto; } F[8] = { { 0 }, { 146, 219, 0, 0 }, { 184, 246, 1, 1 }, { 214, 286, 1, 1 }, { 292, 164, 1, 1 }, { 356, 200, 1, 1 }, { 312, 234, 1, 1 }, { 0 } };
+  const int fo = pvE->forma >= 0 && pvE->forma < 8 ? pvE->forma : 0, ord = 1; const float vao = 20, cy = pvE->H * .5f, z = fo && fo < 7 ? fminf(1, (pvE->H - 34) / (F[fo].h * 1.07f)) : fminf(1, pvE->H / 320); float x = 34;
+  pvGrad((GfxRect){ 0, 0, PV_W, pvE->H }, 0, 180, 2, (const float[2]){ 0, 1 }, (const unsigned[2]){ PV_HEX(30, 44, 52, 1), PV_HEX(12, 15, 21, 1) });
+  if (fo == 7) {   // Palco: o do meio cresce, os vizinhos encolhem
+    const float w = 168 * z, h = 252 * z, W = 236; for (int i = 0; i < 4; i++) if (i != 1) { const float px = i == 0 ? 64 : 64 + w + 24 + W * 2.0f + 24 + (float)(i - 2) * (w * .8f + 20); pvCartao((GfxRect){ px, cy - h * .4f, w * .8f, h * .8f }, i, 0, 0, 0); }
+    { const GfxRect r = { 64 + w * .8f + 34, cy - 134 * z, W * 2.0f, 268 * z }; pvCartao(r, 1, 0, 1, 1); }
+    return;
+  }
+  for (int volta = 0; volta < 2; volta++) {   // o em foco por ultimo: a sombra e a luz dele passam por cima
+    x = 34;
+    for (int i = 0; i < 6 && x < PV_W; i++) {
+      const int k = i % 5; float w, h; int cena, texto;
+      if (!fo) { const int d = i == 0 || i == 3; w = d ? 292 : 146; h = d ? 164 : 219; cena = texto = d; } else { w = F[fo].w * z; h = F[fo].h * z; cena = F[fo].cena; texto = F[fo].texto; }
+      const GfxRect r = { x, cy - h * .5f, w, h };
+      if ((i == ord) == volta) { if (volta && pvE->acab == 2) { char arq[64], p[1100]; snprintf(arq, sizeof arq, "%s-%s", PV_CENA[k].arq, cena ? "hero" : "poster"); pvPath(arq, p, sizeof p); GLuint t = tex_obter_larg(p, 700); if (t) { GLuint d = gfx_desfocado(t, "cristal"); gfx_projecao((GfxRect){ r.x - w * .275f, r.y + h * 1.035f - 6, w * 1.55f, fminf(h * .8f, pvE->H - r.y - h * 1.035f + 6) }, d ? d : t, .62f); } } pvCartao(r, k, volta ? 1 : 0, cena, texto); }
+      x += w + vao;
+    }
+  }
+}
 static void pvFoto(const PgPagina *p) {
   char b[240];
   const char *pil = p->t[2] && p->t[2][0] ? p->t[2] : NULL;
@@ -659,7 +699,7 @@ static void pvTrava(const PgPagina *p) {
 
 // --- O NIVEL 1 DO ATLAS (840 x 460) ---------------------------------------------------
 // As cenas do atlas sao de 460; em 408 (paginas) e 300 (editor) aparece o meio delas.
-static float pvTopoN1(const PvEst *e) { return e->tipo > PV_N21 && e->tipo != PV_A_MATERIAL && e->H < PV_HN1 ? (PV_HN1 - e->H) * 0.5f : 0; }
+static float pvTopoN1(const PvEst *e) { return e->tipo > PV_N21 && e->tipo != PV_A_MATERIAL && e->tipo != PV_CARTOES && e->H < PV_HN1 ? (PV_HN1 - e->H) * 0.5f : 0; }
 static void pvN1Selo(const char *s) {
   TxtLinha t = txt_linha(TXT_VOD_16M, s, 243, 242, 239, 255);
   float sy = 24 + pvTopoN1(pvE);
@@ -914,6 +954,7 @@ static void pvPintar(const PvEst *e) {
     case PV_FLUXO: pvFluxo(p); break;
     case PV_LISTA: pvLista(p); break;
     case PV_FILEIRA: pvFileira(p); break;
+    case PV_CARTOES: pvCartoes(); break;
     case PV_FOTO: pvFoto(p); break;
     case PV_FOTO2: pvFoto2(p); break;
     case PV_FITA: pvFita(p); break;
@@ -962,7 +1003,7 @@ static unsigned pvChaveDe(const PvEst *e) {
   ajustes_acento(&ar, &ag, &ab);
   snprintf(b, sizeof b, "%d.%d.%d.%d.%d.%.0f.%d.%d.%u.%d%d%d", e->pg, e->tipo, e->op, e->fora, e->liga, e->H, (int)ajustes_idioma(),
            ajVid(), gfx_ctx_geracao(), (int)(ar * 255), (int)(ag * 255), (int)(ab * 255));
-  { unsigned h = pvMistura(pvMistura(pvMistura(2166136261u, b), e->val), e->rot);
+  { unsigned h = pvMistura(pvMistura(pvMistura(2166136261u, b), e->val), e->rot) + (unsigned)(e->acab * 16 + e->forma) * 2654435761u;
     int i;
     if (e->tipo == PV_A_ADDONS) for (i = 0; i < addons_n() && i < 4; i++) h = pvMistura(h, addons_nome(i));
     if (e->tipo == PV_A_PERFIS) for (i = 0; i < perfis_n() && i < 4; i++) { const ContaPerfil *p = perfis_item(i); if (p) h = pvMistura(h, p->nome) + (p->indice == perfis_ativo()); }

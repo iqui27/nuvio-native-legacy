@@ -379,6 +379,7 @@ static void artePorSubmenu(void) {
                      (s == AJS_TVAOVIVO && n == 19) ||
                      (s == AJS_CONTAS && (n == 28 || n == 23)) ||
                      (s == AJS_APARENCIA && g == 5 && n == 3) ||   // Pagina do titulo promovida: a arte da familia
+                     (s == AJS_CARTAZES && g == 1 && n == 35) ||   // Cartoes da Home e Forma dos cartazes
                      (s == AJS_SOBRE && g == 1 && n == AJ_ARTE_SEC[s][0]);
       assert(!visto[n] || sharedOk);
       visto[n] = 1;

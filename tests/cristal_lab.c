@@ -76,11 +76,12 @@ static const struct { const char *chave, *titulo; int tipo, n; } F[] = {
 static SDL_Window *jan; static int dw, dh;
 static const char *dirLab; static int leiaute = 2, acab = 1, fundo = 2, cor = 12;
 // Pelo mesmo arquivo que a TV le: exercita o ajuste de verdade.
+static int forma;
 static void ajusta(int v) {
   static const char *N[] = { "Padrão", "Cristal", "Projeção" }; char c[800], t[300];
   acab = v; snprintf(c, sizeof c, "%s/ajustes.txt", dirLab);
   FILE *a = fopen(c, "w");
-  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal %d\nheroSectionEnabled 0\nfundoDinamicaLocal %d\nfundoDinamicaCorLocal %d\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\n", leiaute, fundo, cor, v);
+  fprintf(a, "idioma 1\ntrailerHero 0\nhomeLayoutLocal %d\nheroSectionEnabled 0\nfundoDinamicaLocal %d\nfundoDinamicaCorLocal %d\nmodernLandscapePostersEnabled 0\nacabamentoCartaoLocal %d\nformaCartoesLocal %d\n", leiaute, fundo, cor, v, forma);
   fclose(a); ajustes_dir(dirLab);
   if (ajustes_cartao_acab() != v) printf("[lab] AJUSTE NAO PEGOU %d\n", v);
   static const char *FN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
@@ -218,16 +219,17 @@ int main(int argc, char **argv) {
     printf("[lab] diario %d entradas, perfil %d\n", diario_n(pf), pf); }
   const char *rot = getenv("LAB_ROTEIRO");
 #ifdef AJUSTES_TESTE
-  { // Foto da linha "Acabamento dos cartões" em Ajustes.
-    extern int ajustes_teste_focar_opcao(int); extern const char *ajustes_op_rotulo(int);
-    ajustes_iniciar(); int op = 0; while (op < 900 && strcmp(ajustes_op_rotulo(op), "Card finish") && strcmp(ajustes_op_rotulo(op), "Acabamento dos cartões")) op++;
-    printf("[lab] op=%d focou=%d\n", op, ajustes_teste_focar_opcao(op));
-    for (int v = 0; v < 2; v++) {
-      for (int i = 0; i < 90; i++) {
-        Uint32 ag = SDL_GetTicks(); tex_bombear(8); ajustes_atualizar(1 / 60.0f, ag); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_ambiente_preparar();
-        glClearColor(0.02f, 0.02f, 0.025f, 1); glClear(GL_COLOR_BUFFER_BIT); ajustes_desenhar(ag); if (i == 89) gravar(v ? "l2" : "l1"); SDL_GL_SwapWindow(jan);
-      }
-      SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; ajustes_evento(&e); e.type = SDL_KEYUP; ajustes_evento(&e);
+  { // LAB_AJ="Rotulo em pt[=teclas];...": foto da linha em Ajustes (teclas: o OK, e/d/c/b setas, v volta)
+    extern int ajustes_teste_focar_opcao(int); extern const char *ajustes_teste_rotulo_pt(int); static char b2[600]; int nf = 0;
+    snprintf(b2, sizeof b2, "%s", getenv("LAB_AJ") ? getenv("LAB_AJ") : "Acabamento dos cartões"); ajustes_iniciar();
+    for (char *p = strtok(b2, ";"); p; p = strtok(NULL, ";")) {
+      char *q = strchr(p, '='); int op = 0; if (q) *q++ = 0; while (op < 900 && strcmp(ajustes_teste_rotulo_pt(op), p)) op++;
+      printf("[lab] op=%d %s focou=%d\n", op, p, ajustes_teste_focar_opcao(op));
+      for (;;) {
+        for (int i = 0; i < 80; i++) { Uint32 ag = SDL_GetTicks(); anim_dt_quadro = 1 / 60.0f; anim_quadro_id++; tex_bombear(8); ajustes_atualizar(1 / 60.0f, ag); txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); gfx_ambiente_preparar();
+          glClearColor(0.02f, 0.02f, 0.025f, 1); glClear(GL_COLOR_BUFFER_BIT); ajustes_desenhar(ag); if (i == 79) { char n[12]; snprintf(n, sizeof n, "l%02d", nf++); gravar(n); } SDL_GL_SwapWindow(jan); }
+        if (!q || !*q) break;
+        SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = *q == 'o' ? SDLK_RETURN : *q == 'e' ? SDLK_LEFT : *q == 'd' ? SDLK_RIGHT : *q == 'c' ? SDLK_UP : *q == 'b' ? SDLK_DOWN : SDLK_ESCAPE; q++; ajustes_evento(&e); e.type = SDL_KEYUP; ajustes_evento(&e); }
     }
     return 0; }
 #endif
@@ -268,6 +270,7 @@ int main(int argc, char **argv) {
       else if (*p == 'y') { leiaute = atoi(p + 1); ajusta(acab); }   // 0 Moderna, 1 Padrao, 2 Dinamica
       else if (*p == 'b') { fundo = atoi(p + 1); ajusta(acab); }
       else if (*p == 'c') { cor = atoi(p + 1); ajusta(acab); }
+      else if (!strncmp(p, "forma:", 6)) { forma = atoi(p + 6); ajusta(acab); for (int i = 3; i < 8; i++) if (F[i].tipo) fil_definir_tipo(F[i].chave, i < 5 ? F[i].tipo : FIL_TIPO_AUTO); }   // as duas primeiras seguem com a escolha da pessoa
       else if (*p == 's') { int n = atoi(p + 1); pior = 0; while (n--) quadro(NULL); printf("[lab] pior quadro %.0f ms\n", pior); }
       else if (*p >= '1' && *p <= '3') ajusta(*p - '1');
       else { tecla(!strcmp(p,"down") ? SDLK_DOWN : !strcmp(p,"up") ? SDLK_UP : !strcmp(p,"left") ? SDLK_LEFT : !strcmp(p,"ok") ? SDLK_RETURN : SDLK_RIGHT); quadro(NULL); }

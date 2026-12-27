@@ -223,6 +223,7 @@ static const Item TELA[] = {
       OPC(AJ_HERO_PASTA_DETALHES),
       OPC(AJ_HERO_TAMANHO), OPC(AJ_HERO_SINOPSE_TAM), OPCA(AJ_HERO_TRANSICAO),
       OPCA(AJ_HERO_LISTA),
+    ROT("Cartões"), OPC(AJ_CARTAO_ACAB), OPC(AJ_CARTAO_FORMA),
     ROT("Fileiras"),
       OPC(AJ_FIL_ORDEM), OPC(AJ_FIL_LIMITE), OPC(AJ_ITENS_FILEIRA),
       OPC(AJ_TITULO_FIL), OPC(AJ_PALCO_FUNDO),
@@ -307,7 +308,7 @@ static const Item TELA[] = {
   // Cartazes e arte + Trailers numa categoria so (mockup v3, tela 01).
   SEC("Cartazes e trailers", "Cartaz em foco, de onde vem a arte e trailers", "aj_clapperboard"),
     ROT("Cartaz em foco"),
-      OPC(AJ_EXPANDIR), OPC(AJ_EXPANDIR_ATRASO), OPC(AJ_MENU_CARTAZ), OPC(AJ_CARTAO_ACAB),
+      OPC(AJ_EXPANDIR), OPC(AJ_EXPANDIR_ATRASO), OPC(AJ_MENU_CARTAZ),
       OPCA(AJ_GRAD_CLASSICO), OPCA(AJ_MURAL_TITULOS),
     ROT("Forma"),
       OPC(AJ_LARGURA_DP), OPC(AJ_RAIO_DP), OPC(AJ_PROF), OPCA(AJ_PROF_BRILHO),

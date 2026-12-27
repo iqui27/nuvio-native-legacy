@@ -1059,6 +1059,9 @@ typedef enum {
   AJ_CALIBRAR,
   AJ_LUZ_FUNDO,
   AJ_TEXTO_BRILHO,
+  // Forma dos cartoes (dono, 26/12/2026): o que "Automatico" quer dizer nas fileiras de
+  // catalogo, do servidor e do Sense. A fileira que a pessoa mudou uma a uma nao muda.
+  AJ_CARTAO_FORMA,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1097,6 +1100,8 @@ static const char *V_DEGRADES[] = { "Automático", "Forte", "Desligado" };
 static const char *V_AFR[] = { "Desligado", "Automático" };
 static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" };
 static const char *V_CARTAO_ACAB[] = { "Padrão", "Cristal", "Projeção" };
+// Indices de ajustes_fil_forma(); a traducao para FIL_TIPO_* e de home.c (formaGeral).
+static const char *V_FIL_FORMA[] = { "Automática", "Pôsteres", "Rico", "Pôster grande", "Paisagem média", "Faixa com título", "Destaque 4:3", "Palco" };
 static const char *V_LUZ_FUNDO[] = { "Mínimo", "Mais suave", "Normal", "Forte" };
 static const char *V_TEXTO_BRILHO[] = { "Mais suave", "Normal", "Mais claro", "Máximo" };
 static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
@@ -2441,6 +2446,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Calibrar a interface"),
   ESC("Luz do fundo", V_LUZ_FUNDO, 4),                  // local: luzFundoLocal (25/12/2026)
   ESC("Brilho do texto", V_TEXTO_BRILHO, 4),            // local: textoBrilhoLocal (25/12/2026)
+  ESC("Forma dos cartões", V_FIL_FORMA, 8),             // local: formaCartoesLocal (26/12/2026)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2903,6 +2909,7 @@ static const char *CHAVE[] = {
   "calibrarInterfaceLocal",
   "luzFundoLocal",
   "textoBrilhoLocal",
+  "formaCartoesLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3211,6 +3218,7 @@ static int valor[] = {
   0, /* calibrarInterfaceLocal: acao */
   2, /* luzFundoLocal: Normal (25/12/2026) */
   1, /* textoBrilhoLocal: Normal (25/12/2026) */
+  0, /* formaCartoesLocal: Automatica (26/12/2026) */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3234,6 +3242,7 @@ static const int valorPadrao[] = {
   0, /* calibrarInterfaceLocal: acao */
   2, /* luzFundoLocal: Normal (25/12/2026) */
   1, /* textoBrilhoLocal: Normal (25/12/2026) */
+  0, /* formaCartoesLocal: Automatica (26/12/2026) */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4289,6 +4298,7 @@ void ajustes_calibra_gravar(int luz, int texto) {
 }
 static int pediuCalibrar;
 int ajustes_pediu_calibrar(void) { int v = pediuCalibrar; pediuCalibrar = 0; return v; }
+int ajustes_fil_forma(void) { int v = valor[AJ_CARTAO_FORMA]; return v >= 0 && v <= 7 ? v : 0; }
 int ajustes_cartao_acab(void) { int v = valor[AJ_CARTAO_ACAB]; return v >= 0 && v <= 2 ? v : 0; }
 float ajustes_vidro_opacidade(void) {
   static const float F[] = { 0.60f, 0.70f, 0.78f, 0.86f, 0.92f };
@@ -8314,6 +8324,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_ARTE_TOM:       /* Art tone belongs to this device. */
     case AJ_FOCO_ACENTO:    /* local appearance */
     case AJ_CARTAO_ACAB:  /* idem */
+    case AJ_CARTAO_FORMA:
     case AJ_CALIBRAR: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:   /* deste painel */
     case AJ_LAYOUT_AJUSTES: /* #339: o arranjo dos Ajustes e desta TV */
     case AJ_INTERFACE_MODO: /* TV/Mobile follows this device, never the account */
@@ -10845,6 +10856,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_CALIBRAR: return "Duas perguntas rápidas para acertar a luz do fundo e o brilho do texto nesta TV.";
     case AJ_LUZ_FUNDO: return "Quanto da cor da arte aparece no fundo da Home Dinâmica.";
     case AJ_TEXTO_BRILHO: return "Deixa os textos do app mais suaves ou mais claros nesta TV.";
+    case AJ_CARTAO_FORMA: return "A forma dos cartões nas fileiras de filmes e séries. As fileiras que você já mudou uma a uma, segurando OK num cartão, ficam como estão.";
     case AJ_CARTAO_ACAB: return "Padrão: arte com sombra no foco. Cristal: vidro com luz na borda e texto sobre a arte desfocada. Projeção: o Cristal com a luz do cartão em foco caindo embaixo dele.";
     case AJ_EXPANDIR: return "O cartaz em foco cresce e abre a arte deitada atrás dele depois de um instante parado.";
     case AJ_EXPANDIR_ATRASO: return "Quanto tempo o foco precisa ficar parado antes de o cartaz expandir.";
@@ -14906,7 +14918,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_TRAILER_AUDIO:
       return AJPV_DETALHE;
     case AJ_EXPANDIR: case AJ_EXPANDIR_ATRASO: case AJ_NAV_RAPIDA:
-    case AJ_BORDA_FOCO: case AJ_CARTAO_ACAB: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
+    case AJ_BORDA_FOCO: case AJ_CARTAO_ACAB: case AJ_CARTAO_FORMA: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
       return AJPV_FOCO;
     case AJ_PROF: case AJ_PROF_BORDA: case AJ_PROF_BRILHO:
     case AJ_PROF_COBERTURA: case AJ_PROF_POSTERS: case AJ_PROF_CW:
@@ -15366,6 +15378,7 @@ int ajustes_teste_focar_opcao(int op) {
 // O id interno da opcao "Estilo de página" (P-01), para a captura do Fluxo 02
 // nao copiar o enum privado.
 int ajustes_teste_op_pagina_estilo(void) { return AJ_PAGINA_ESTILO; }
+const char *ajustes_teste_rotulo_pt(int op) { return op >= 0 && op < AJ_N && OPCOES[op].rotulo ? OPCOES[op].rotulo : ""; }
 
 // Inventario das previas: a i-esima opcao visivel da TELA (op, categoria,
 // chave do disco e rotulo) e a cena dela desenhada sozinha num instante fixo.

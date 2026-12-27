@@ -326,6 +326,7 @@ float ajustes_texto_brilho_k(int nivel);
 void  ajustes_calibra_provar(int luz, int texto);
 void  ajustes_calibra_gravar(int luz, int texto);
 int   ajustes_pediu_calibrar(void);
+int  ajustes_fil_forma(void);       // forma dos cartoes nas fileiras em Automatico, 0..7 (home.c, formaGeral; local)
 int  ajustes_cartao_acab(void);     // acabamento dos cartoes da Home: 0 Padrao, 1 Cristal, 2 Projecao (local)
 // Ajustes > Conta, "Usar os addons do perfil principal" (padrao ligado): o
 // perfil que nao e o principal le os addons do principal. Ver perfis_ativo_addons.
