@@ -19,6 +19,7 @@
 #include "layout.h"
 #include "player.h"
 #include "recomenda.h"
+#include "relogiocap.h"
 #include "teclavoltar.h"
 #include "tex_cache.h"
 #include <math.h>

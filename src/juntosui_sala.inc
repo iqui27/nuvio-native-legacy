@@ -23,6 +23,7 @@
 #include "player.h"
 #include "qr.h"
 #include "recomenda.h"
+#include "relogiocap.h"
 #include "socialvis.h"
 #include "streams.h"
 #include "teclavoltar.h"
