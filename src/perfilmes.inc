@@ -420,7 +420,9 @@ static void pmCartaoJornada(GfxRect r, const CacaInfo *ci, float f, float a) {
     if (!por) por = nota_filme(q.imdb, NOTA_ANTES);
   }
   if (!por) por = jortxt_jornada(ci->tipo, ci->alvo, ci->lista);
-  float y = pe - 116 - 142 * sobe;
+  // Texto de tres linhas sobe um pouco mais; alpha 0 so mede.
+  float mais = fmaxf(0, txt_bloco_corta_bruto(papelBodyL(), por, 255, 255, 255, x, 0, 540, 29, 0, 3) - 58);
+  float y = pe - 116 - (142 + mais) * sobe;
   snprintf(s, sizeof s, i18n("%d de %d vistos"), ci->vistos, ci->total);
   escreverTokBruta(papelBodyL(), s, pmAssina(), x, y, 500, a);
   escreverTokBruta(papelDisplay(), i18n(ci->nome), NV_C_GLASS_FG, x, y + 28, r.w - 84, a);
@@ -431,9 +433,9 @@ static void pmCartaoJornada(GfxRect r, const CacaInfo *ci, float f, float a) {
     escreverTokBruta(pn_estilo(22, 600), s, NV_C_GLASS_FG, x, y + 88, 560, a);
   }
   if (k <= .004f) return;
-  pmBloco(papelBodyL(), por, NV_C_GLASS_FG_88, x, y + 118, 540, 29, 2, a * k);
+  pmBloco(papelBodyL(), por, NV_C_GLASS_FG_88, x, y + 118, 540, 29, 3, a * k);
   const char *rot = i18n(ci->vistos ? "Continuar a jornada" : "Começar jornada");
-  pn_botao((GfxRect){ x, y + 202, pn_botao_w(rot, "aj_play"), PN_ACAO_H }, rot, "aj_play", f, a * k);
+  pn_botao((GfxRect){ x, y + 202 + mais, pn_botao_w(rot, "aj_play"), PN_ACAO_H }, rot, "aj_play", f, a * k);
 }
 
 static void pmCartaoTexto(GfxRect r, const char *conta, const char *nome, const char *frase, float f, float a) {

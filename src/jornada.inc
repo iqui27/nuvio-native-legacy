@@ -418,7 +418,7 @@ static void jor_razao(const char *nome, const char *s, float x, float y, float w
   ajustes_acento(&c[0], &c[1], &c[2]);
   for (int i = 0; i < 3; i++) c[i] += (1 - c[i]) * .42f;
   texto(PAPEL(BODY_L_STRONG), nome, x, y, w, pn_rgb(c, 255), a);
-  txt_bloco_corta_bruto(PAPEL(BODY_L), s, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 32, w, 29, .88f * a, 2);
+  txt_bloco_corta_bruto(PAPEL(BODY_L), s, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 32, w, 29, .88f * a, 3);
 }
 
 static void jor_filmes(float a, int so) {
@@ -475,18 +475,18 @@ static void jor_filmes(float a, int so) {
   CacaFilme f;
   if (so < 0 && !jorNotas && modo != F07_JOR_PALCO && jor_filme(jorAtual, &f)) {
     char premio[96], onde[64];
-    texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 694, F07_JOR_W, PRI, a);
+    texto(PAPEL(DISPLAY), f.titulo, F07_JOR_X, 702, F07_JOR_W, PRI, a);
     jor_premio(&ci, e.nivel, &f, premio, sizeof premio);
     snprintf(onde, sizeof onde, i18n("Filme %d de %d"), jdetMap[jorAtual] + 1, caca_n_filmes(jorIdx));
     if (f.data > 10000000) snprintf(s, sizeof s, "%ld · %s%s%s", f.data / 10000, onde, premio[0] ? " · " : "", premio);
     else snprintf(s, sizeof s, "%s%s%s", onde, premio[0] ? " · " : "", premio);
-    texto(PAPEL(SECTION), s, F07_JOR_X, 748, F07_JOR_W, SEC, a);
+    texto(PAPEL(SECTION), s, F07_JOR_X, 752, F07_JOR_W, SEC, a);
     // Duas razoes para ver: a da lista e a da pessoa. A que nao existe some.
     const char *por = jortxt_porque(ci.lista, f.imdb), *voce = jortxt_para_voce(f.imdb);
     const char *nota = por ? por : jor_nota(&ci, &f);
     float w = voce ? 540 : 900, x = F07_JOR_X;
-    if (nota) { jor_razao(i18n(por ? "Por que está aqui" : ci.tipo == CACA_MUSICA ? "Ouça" : ci.tipo == CACA_FOTOGRAFIA ? "Repare em" : "Bom saber"), nota, x, 802, w, a); x += 590; }
-    if (voce) jor_razao(i18n("Para você"), voce, x, 802, 540, a);
+    if (nota) { jor_razao(i18n(por ? "Por que está aqui" : ci.tipo == CACA_MUSICA ? "Ouça" : ci.tipo == CACA_FOTOGRAFIA ? "Repare em" : "Bom saber"), nota, x, 793, w, a); x += 590; }
+    if (voce) jor_razao(i18n("Para você"), voce, x, 793, 540, a);
   }
 }
 
