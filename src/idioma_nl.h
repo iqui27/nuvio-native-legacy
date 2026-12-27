@@ -9559,7 +9559,7 @@
   T("O OpenSeek lê o vídeo no computador e manda as cenas para a barra de tempo.", "OpenSeek leest de video op je computer en stuurt de scènes naar de zoekbalk."),
   T("O OpenSeek não conseguiu ler este vídeo", "OpenSeek couldn't read this video"),
   T("O OpenSeek recusou este aparelho; pareie de novo", "OpenSeek rejected this device; pair again"),
-  T("O Oscar dos filmes que não são em inglês, do mundo todo.", "De Oscar voor niet-Engelstalige films, wereldwijd."),
+  T("O Oscar dos filmes que não são em inglês, do mundo todo.", "De Oscar voor films die niet Engelstalig zijn."),
   T("O P2P desta TV não iniciou", "P2P op deze tv is niet gestart"),
   T("O P2P encheu o espaço livre da TV", "P2P heeft de vrije ruimte van de tv gevuld"),
   T("O P2P está desligado.", "P2P staat uit."),

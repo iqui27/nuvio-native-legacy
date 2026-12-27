@@ -9917,7 +9917,7 @@
   T("O preset vale nesta TV e neste perfil.", "Предустановка действительна для этого телевизора и этого профиля."),
   T("O preset vale nesta TV e vai para a conta.", "Пресет действует на этом ТВ и синхронизируется с аккаунтом."),
   T("O primeiro filme acende o mês.", "Первый фильм зажжёт месяц."),
-  T("O primeiro longa todo feito em computador, e o que veio depois.", "Первый фильм, целиком созданный на компьютере, и продолжения."),
+  T("O primeiro longa todo feito em computador, e o que veio depois.", "Первый полностью компьютерный фильм и что было дальше."),
   T("O problema é do add-on ou do debrid, não do app. Abra Fontes e tente outra fonte.", "This is an add-on or debrid issue, not the app. Open Sources and try another one."),
   T("O problema é do lado de lá, não da sua TV. O registro continua aqui; com “Enviar registros sozinho” ligado, ele vai no próximo envio automático.", "Проблема на той стороне, не в вашем телевизоре. Журнал остаётся здесь; с включённым «Отправлять журналы автоматически» он уйдёт со следующей автоматической отправкой."),
   T("O problema é do lado de lá, não da sua TV. O registro continua aqui; tente de novo daqui a pouco.", "Проблема на той стороне, не в вашем телевизоре. Журнал остаётся здесь; попробуйте снова чуть позже."),
