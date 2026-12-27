@@ -75,12 +75,25 @@ static void quadros(int n);
 static void seq(const char *nome, int n, int passo) { char c[64]; for (int k = 0; k < n; k++) { quadros(passo); snprintf(c, sizeof c, "s-%s-%02d", nome, k); guarda(c, 1); } }
 static int filme;
 static char arte[700];
+// Espere o decode local sem consumir o tempo de um aviso ou de uma mola.
+// Ainda ha 15 quadros para a entrada das texturas antes da captura.
+static void esperarTexturas(void) {
+  Uint32 inicio = SDL_GetTicks();
+  int pendentes;
+  for (;;) {
+    tex_estatisticas(NULL, &pendentes, NULL, NULL, NULL);
+    if (!pendentes || SDL_GetTicks() - inicio >= 30000u) return;
+    tex_bombear(3);
+    SDL_Delay(10);
+  }
+}
 static void quadros(int n) {
   // A captura de um estado transitorio nao pode depender do tempo que a GPU
   // ou o disco levam para entregar o quadro anterior. Simula 50 quadros/s.
   static Uint32 agora;
   if (!agora) agora = SDL_GetTicks();
   while (n-- > 0) {
+    if (n == 14) esperarTexturas();
     agora += 20;
     agoraPasso = agora;
     GLuint t;
@@ -177,6 +190,7 @@ int main(int argc, char **argv) {
   hero.etiqueta[DET_HERO_JUNTOS] = "Assistir Juntos";
   hero.foco[DET_HERO_JUNTOS] = 1;
   for (i = 0; i < 40; i++) {
+    if (i == 25) esperarTexturas();
     txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); tex_bombear(3);
     glClear(GL_COLOR_BUFFER_BIT);
     GLuint t = tex_obter_hero(arte);
@@ -287,7 +301,10 @@ int main(int argc, char **argv) {
   for (i = 0; i < 6; i++) tecla(SDLK_RIGHT); tecla(SDLK_RETURN); quadros(10);
   for (i = 0; i < 3; i++) tecla(SDLK_RIGHT); tecla(SDLK_RETURN); F(strstr(ult(), "volta_10s") != NULL); evento_(JSV_FRASE, "nuvio:h", "volta_10s", NULL); quadros(50); captura("22-frase-enviada"); F(!juntosui_aberta());
   // pedido
-  evento_(JSV_FRASE, "nuvio:0", "volta_10s", NULL); quadros(85); captura("23-pedido"); F(juntosui_shot_camada_atual() == F10_CAM_VOLTAR);
+  evento_(JSV_FRASE, "nuvio:0", "volta_10s", NULL); quadros(85);
+  F(tex_aspecto("deploy/app/art/icones/aj_rotate-ccw.png") > 0);
+  F(tex_aspecto("deploy/app/art/icones/aj_x.png") > 0);
+  captura("23-pedido"); F(juntosui_shot_camada_atual() == F10_CAM_VOLTAR);
   tecla(SDLK_RETURN); F(strstr(ult(), "\"seek\"") && strstr(ult(), "2450")); quadros(30);
   // painel
   evento_(JSV_CHAT, "nuvio:1", NULL, "Eu avisei"); quadros(20);
