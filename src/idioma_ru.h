@@ -7116,6 +7116,7 @@
   T("Gravada da tela do streaming. Boa.", "Записано с экрана стриминга. Хорошее качество."),
   T("Gravado %s em %s.", "Recorded %s on %s."),
   T("Gravando", "Запись"),
+  T("Gravando agora", "Recording now"),
   T("Gravando agora em %s, até %s.", "Recording now on %s, until %s."),
   T("Gravando e enviando o relatório", "Сохранение и отправка отчёта"),
   T("Gravar", "Record"),

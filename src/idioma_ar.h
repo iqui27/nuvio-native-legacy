@@ -7116,6 +7116,7 @@
   T("Gravada da tela do streaming. Boa.", "مسجل من البث. جيد."),
   T("Gravado %s em %s.", "Recorded %s on %s."),
   T("Gravando", "جارٍ التسجيل"),
+  T("Gravando agora", "Recording now"),
   T("Gravando agora em %s, até %s.", "Recording now on %s, until %s."),
   T("Gravando e enviando o relatório", "جارٍ حفظ التقرير وإرساله"),
   T("Gravar", "Record"),

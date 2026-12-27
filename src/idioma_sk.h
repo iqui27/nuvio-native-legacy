@@ -7116,6 +7116,7 @@
   T("Gravada da tela do streaming. Boa.", "Nahrávka zo streamovania. Dobrá."),
   T("Gravado %s em %s.", "Recorded %s on %s."),
   T("Gravando", "Nahráva sa"),
+  T("Gravando agora", "Recording now"),
   T("Gravando agora em %s, até %s.", "Recording now on %s, until %s."),
   T("Gravando e enviando o relatório", "Ukladanie a odosielanie hlásenia"),
   T("Gravar", "Record"),

@@ -7116,6 +7116,7 @@
   T("Gravada da tela do streaming. Boa.", "ストリーミング画面から録画。高品質。"),
   T("Gravado %s em %s.", "Recorded %s on %s."),
   T("Gravando", "録画中"),
+  T("Gravando agora", "Recording now"),
   T("Gravando agora em %s, até %s.", "Recording now on %s, until %s."),
   T("Gravando e enviando o relatório", "レポートを保存して送信しています"),
   T("Gravar", "Record"),

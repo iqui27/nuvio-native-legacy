@@ -601,7 +601,7 @@ static void gv_dvr_sheet(void){
     if(rede)snprintf(d,sizeof d,share[0]?"%s/%s":"%s",host,share);
     else if(disco)dvr_fmt_espaco_par(livre,total_d,d,sizeof d);
     else snprintf(d,sizeof d,"%s",i18n("Nesta TV"));
-    if(sempre){char r[80];snprintf(r,sizeof r,i18n("%d times, campeonatos e séries"),dvrregra_n());
+    if(sempre){char r[80];if(dvrregra_n()==1)snprintf(r,sizeof r,"%s",dvrregra_item(0)->titulo);else snprintf(r,sizeof r,i18n("%d times, campeonatos e séries"),dvrregra_n());
       dvr_marca_scroll(31,y,64);gf_linha(GV_DVR_ID_REGRAS,"aj_repeat",i18n("Gravar sempre"),r,NULL,GF_SETA,x,y,w);y+=72;}
     gf_linha(0,"aj_hard-drive",i18n("Guardar em"),d,NULL,0,x,y,w);
   }

@@ -7116,6 +7116,7 @@
   { "Gravada da tela do streaming. Boa.", "Recorded from streaming. Good." },
   { "Gravado %s em %s.", "Recorded %s on %s." },
   { "Gravando", "Recording" },
+  { "Gravando agora", "Recording now" },
   { "Gravando agora em %s, até %s.", "Recording now on %s, until %s." },
   { "Gravando e enviando o relatório", "Saving and sending the report" },
   { "Gravar", "Record" },

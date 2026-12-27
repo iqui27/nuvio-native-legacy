@@ -7116,6 +7116,7 @@
   T("Gravada da tela do streaming. Boa.", "從串流畫面錄下。畫質良好。"),
   T("Gravado %s em %s.", "Recorded %s on %s."),
   T("Gravando", "正在錄製"),
+  T("Gravando agora", "Recording now"),
   T("Gravando agora em %s, até %s.", "Recording now on %s, until %s."),
   T("Gravando e enviando o relatório", "正在儲存並傳送報告"),
   T("Gravar", "Record"),

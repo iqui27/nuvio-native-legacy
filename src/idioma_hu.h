@@ -7116,6 +7116,7 @@
   T("Gravada da tela do streaming. Boa.", "Streamingből rögzítve. Jó minőségű."),
   T("Gravado %s em %s.", "Recorded %s on %s."),
   T("Gravando", "Felvétel"),
+  T("Gravando agora", "Recording now"),
   T("Gravando agora em %s, até %s.", "Recording now on %s, until %s."),
   T("Gravando e enviando o relatório", "A jelentés mentése és küldése"),
   T("Gravar", "Record"),

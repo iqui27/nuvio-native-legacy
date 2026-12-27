@@ -153,7 +153,8 @@ static void gr_regras_folha(void){
     gf_abrir(0,vis,0,i18n("Gravar sempre"));
     for(int i=top;i<top+vis;i++){const DvrRegra *r=dvrregra_item(i);int k;unsigned long long t=gr_soma(i,&k);DvrAgendamento a;char q[80];
       dvr_fmt_bytes(t,b,sizeof b);
-      if(dvrregra_proximo(i,&a)){gr_quando(a.ini,q,sizeof q);snprintf(s,sizeof s,i18n("%d gravadas · próxima: %s"),k,q);}
+      if(dvrregra_proximo(i,&a)&&a.estado==DVR_AG_GRAVANDO)snprintf(s,sizeof s,"%s",i18n("Gravando agora"));
+      else if(dvrregra_proximo(i,&a)){gr_quando(a.ini,q,sizeof q);snprintf(s,sizeof s,i18n("%d gravadas · próxima: %s"),k,q);}
       else if(k)snprintf(s,sizeof s,i18n("%d gravadas, %s"),k,b);else snprintf(s,sizeof s,"%s",i18n("Esperando a programação"));
       gf(GR_REGRA+i,gr_icone(r),r->titulo,s,NULL,GF_SETA);}
     gf_fechar();return;
@@ -163,7 +164,7 @@ static void gr_regras_folha(void){
   if(k)snprintf(grupo,sizeof grupo,i18n("%d gravadas, %s"),k,b);else snprintf(grupo,sizeof grupo,"%s",i18n("Nada gravado ainda"));
   gf_abrir(2,v+3,0,r->titulo);gf_grupo(grupo);
   for(int i=0;i<v;i++){gr_quando(g[i].ini,s,sizeof s);gf(GR_REGRA+30+i,"aj_play",g[i].titulo[0]?g[i].titulo:g[i].canalNome,s,NULL,GF_NADA);}
-  {DvrAgendamento a;if(dvrregra_proximo(gr_sel,&a)){char q[80];gr_quando(a.ini,q,sizeof q);snprintf(grupo,sizeof grupo,i18n("Próxima: %s"),q);}else snprintf(grupo,sizeof grupo,"%s",i18n("Esperando a programação"));}
+  {DvrAgendamento a;if(dvrregra_proximo(gr_sel,&a)&&a.estado==DVR_AG_GRAVANDO)snprintf(grupo,sizeof grupo,"%s",i18n("Gravando agora"));else if(dvrregra_proximo(gr_sel,&a)){char q[80];gr_quando(a.ini,q,sizeof q);snprintf(grupo,sizeof grupo,i18n("Próxima: %s"),q);}else snprintf(grupo,sizeof grupo,"%s",i18n("Esperando a programação"));}
   gf_grupo(grupo);
   gf(GR_REGRA+34,"aj_layers",i18n("Guardar"),i18n(r->guardar?"A mais antiga sai":"Nenhuma sai sozinha"),gr_guarda(r),GF_SETA);
   gf(GR_REGRA+35,"aj_timer",i18n("Folga"),i18n("Antes e depois do horário"),gr_folga(r),GF_SETA);

@@ -1,6 +1,7 @@
 // Gravar sempre. Ver dvrregra.h.
 #include "dvrregra.h"
 #include "dados.h"
+#include "epg.h"
 #include "guia.h"
 #include "guiav5ui.h"
 #include "idioma.h"
@@ -218,6 +219,10 @@ void dvrregra_passo(Uint32 agora) {
     if (!pediu && agora > 60000u) { pediu = 1; guia_carregar(); }
     return;
   }
+  // Grade, agenda ou lista nova: confere ja, no maximo uma vez a cada 15 s.
+  { static unsigned e, l, g; static Uint32 em;
+    if (!vez && (e != epg_revisao() || g != esportes_revisao() || l != guia_lista_revisao()) && (Uint32)(agora - em) > 15000u) {
+      e = epg_revisao(); g = esportes_revisao(); l = guia_lista_revisao(); em = agora; proxima = 0; } }
   if (!vez && proxima && (Sint32)(agora - proxima) < 0) return;
   if (vez >= nRegras) {                       // fim da volta: grava uma vez so, e descansa
     if (salvou) { salvou = 0; gravar(); }

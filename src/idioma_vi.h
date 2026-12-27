@@ -7116,6 +7116,7 @@
   T("Gravada da tela do streaming. Boa.", "Bản ghi từ màn hình phát trực tuyến. Chất lượng tốt."),
   T("Gravado %s em %s.", "Recorded %s on %s."),
   T("Gravando", "Đang ghi"),
+  T("Gravando agora", "Recording now"),
   T("Gravando agora em %s, até %s.", "Recording now on %s, until %s."),
   T("Gravando e enviando o relatório", "Đang lưu và gửi báo cáo"),
   T("Gravar", "Record"),

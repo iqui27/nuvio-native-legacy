@@ -7116,6 +7116,7 @@
   T("Gravada da tela do streaming. Boa.", "Yayın ekranından kaydedilmiş. Kaliteli."),
   T("Gravado %s em %s.", "Recorded %s on %s."),
   T("Gravando", "Kaydediliyor"),
+  T("Gravando agora", "Recording now"),
   T("Gravando agora em %s, até %s.", "Recording now on %s, until %s."),
   T("Gravando e enviando o relatório", "Rapor kaydediliyor ve gönderiliyor"),
   T("Gravar", "Record"),

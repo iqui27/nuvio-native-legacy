@@ -25,6 +25,8 @@ static EpgProg grade[8]; static int nGrade; static EspEvento ev;
 int guia_programa_faixa(const char *id, time_t de, time_t ate, EpgProg *o, int m) { int n = 0; if (strcmp(id, "c1")) return 0; for (int k = 0; k < nGrade && n < m; k++) if (grade[k].fim > de && grade[k].ini < ate) o[n++] = grade[k]; return n; }
 int guia_canal_campos(int i, const char **id, const char **n, const char **l, const char **c, const char **b) { (void)l; (void)c; (void)b; if (i) return 0; *id = "c1"; *n = "Canal 1"; return 1; }
 int guia_lista_canal(int i, GuiaListaCanal *o) { memset(o, 0, sizeof *o); if (i > 1) return 0; o->id = i ? "c1" : "c0"; o->nome = i ? "Canal 1" : "Canal 0"; return 1; }
+unsigned epg_revisao(void) { return 1; }
+unsigned esportes_revisao(void) { return 1; }
 int esportes_favoritos_n(void) { return ev.id[0] ? 1 : 0; }
 const EspEvento *esportes_favoritos_evento(int i) { (void)i; return &ev; }
 int esportes_eventos_n(void) { return 0; }
