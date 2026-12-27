@@ -1089,6 +1089,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       if (!ajustes_vidro()) gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), A * corpoA);
       else if (!gfx_efeitos_leves() && !gfx_efeitos_minimos())
         gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * A * corpoA);
+    } else if (temUlt && ult.cabecalhoPilula && corpoA > 0.01f) {
+      // A conversa da Plateia pode cair sobre uma cena clara do filme.
+      gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.35f * A * corpoA);
     } else if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
 
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);

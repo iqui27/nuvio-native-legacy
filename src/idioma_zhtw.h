@@ -14971,6 +14971,7 @@
   T("Usar PIN", "使用PIN碼"),
   T("Usar PIN de %s", "使用%s的PIN碼"),
   T("Usar QR", ""),
+  T("Usar QR code", "使用 QR 碼"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "使用 SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "使用供應商的節目表"),

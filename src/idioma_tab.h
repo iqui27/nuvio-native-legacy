@@ -14971,6 +14971,7 @@
   { "Usar PIN", "Use PIN" },
   { "Usar PIN de %s", "Use %s's PIN" },
   { "Usar QR", "Use QR" },
+  { "Usar QR code", "Use QR code" },
   { "Usar Quick Connect", "Use Quick Connect" },
   { "Usar SeaDex (enableSeadex)", "Use SeaDex (enableSeadex)" },
   { "Usar a grade do provedor", "Use the provider's guide" },

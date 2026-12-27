@@ -14971,6 +14971,7 @@
   T("Usar PIN", "PIN gebruiken"),
   T("Usar PIN de %s", "PIN van %s gebruiken"),
   T("Usar QR", ""),
+  T("Usar QR code", "QR-code gebruiken"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "Gebruik SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "Gids van aanbieder gebruiken"),

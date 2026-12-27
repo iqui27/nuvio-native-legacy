@@ -14971,6 +14971,7 @@
   T("Usar PIN", "Použiť PIN"),
   T("Usar PIN de %s", "Použiť PIN %s"),
   T("Usar QR", ""),
+  T("Usar QR code", "Použiť QR kód"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "Použiť SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "Použiť program poskytovateľa"),

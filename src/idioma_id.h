@@ -14971,6 +14971,7 @@
   T("Usar PIN", "Gunakan PIN"),
   T("Usar PIN de %s", "Gunakan PIN %s"),
   T("Usar QR", ""),
+  T("Usar QR code", "Gunakan kode QR"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "Gunakan SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "Pakai jadwal penyedia"),

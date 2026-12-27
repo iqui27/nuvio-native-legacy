@@ -14971,6 +14971,7 @@
   T("Usar PIN", "PIN kullan"),
   T("Usar PIN de %s", "%s PIN kodunu kullan"),
   T("Usar QR", ""),
+  T("Usar QR code", "QR kodu kullan"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "SeaDex'i kullanın (enableSeadex)"),
   T("Usar a grade do provedor", "Sağlayıcının akışını kullan"),

@@ -14971,6 +14971,7 @@
   T("Usar PIN", "PIN használata"),
   T("Usar PIN de %s", "%s PIN-kódja"),
   T("Usar QR", ""),
+  T("Usar QR code", "QR-kód használata"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "SeaDex használata (enableSeadex)"),
   T("Usar a grade do provedor", "A szolgáltató rácsának használata"),

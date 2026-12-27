@@ -14971,6 +14971,7 @@
   T("Usar PIN", "Naudoti PIN"),
   T("Usar PIN de %s", "Naudoti %s PIN"),
   T("Usar QR", ""),
+  T("Usar QR code", "Naudoti QR kodą"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "Naudokite SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "Naudoti teikėjo programą"),

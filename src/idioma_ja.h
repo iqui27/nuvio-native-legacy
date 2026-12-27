@@ -14971,6 +14971,7 @@
   T("Usar PIN", "PINを使う"),
   T("Usar PIN de %s", "%sのPINを使う"),
   T("Usar QR", ""),
+  T("Usar QR code", "QRコードを使う"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "SeaDex (enableSeadex) を使用する"),
   T("Usar a grade do provedor", "配信元の番組表を使う"),

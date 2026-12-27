@@ -14971,6 +14971,7 @@
   T("Usar PIN", "Χρήση PIN"),
   T("Usar PIN de %s", "Χρήση PIN του %s"),
   T("Usar QR", ""),
+  T("Usar QR code", "Χρήση κωδικού QR"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "Χρήση SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "Πρόγραμμα του παρόχου"),

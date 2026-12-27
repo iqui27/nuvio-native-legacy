@@ -34,25 +34,40 @@ static unsigned zero(void *u) { (void)u; return 0; }
 static double durDe(void *u) { (void)u; return 3240; }
 static int envia(void *u, const char *j) { (void)u; snprintf(enviado[nEnv++ & 7], 512, "%s", j); return 0; }
 static const char *ult(void) { return nEnv ? enviado[(nEnv - 1) & 7] : ""; }
-// As capturas ficam na memoria e so viram PNG no fim: gravar no meio pararia o
-// relogio das molas.
-static struct { char nome[64]; unsigned char *p; int w, h; } cap[400]; static int nCap;
+// Guarda os pixels crus na pasta temporaria do teste. A compressao PNG fica
+// para o fim, sem reter todos os quadros em RAM nem parar as molas a cada PNG.
+static FILE *quadrosBrutos;
+static struct { char nome[64]; int w, h; } cap[400]; static int nCap;
 static void guarda(const char *nome, int meio) {
   if (meio && getenv("PLATEIA_SO_TELAS")) return;
   int w = meio ? 960 : 1920, h = meio ? 540 : 1080, x, y;
   unsigned char *q = malloc(1920 * 1080 * 4), *d = meio ? malloc((size_t)w * h * 4) : q;
+  if (!q || !d || nCap >= 400) { fprintf(stderr, "Sem espaco para a captura %s\n", nome); exit(2); }
   glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, q);
   if (meio) { for (y = 0; y < h; y++) for (x = 0; x < w; x++) { int c; for (c = 0; c < 3; c++)
         d[(y * w + x) * 4 + c] = (q[(y * 2 * 1920 + x * 2) * 4 + c] + q[(y * 2 * 1920 + x * 2 + 1) * 4 + c] + q[((y * 2 + 1) * 1920 + x * 2) * 4 + c] + q[((y * 2 + 1) * 1920 + x * 2 + 1) * 4 + c]) / 4; }
     free(q); }
-  if (nCap >= 400) { free(d); return; }
-  snprintf(cap[nCap].nome, 64, "%s", nome); cap[nCap].p = d; cap[nCap].w = w; cap[nCap++].h = h;
+  if (fwrite(d, (size_t)w * h * 4, 1, quadrosBrutos) != 1) { perror(nome); exit(2); }
+  free(d);
+  snprintf(cap[nCap].nome, 64, "%s", nome); cap[nCap].w = w; cap[nCap++].h = h;
 }
 static void gravaTudo(void) {
-  for (int k = 0; k < nCap; k++) { int w = cap[k].w, h = cap[k].h, x, y; char c[700];
+  if (fseek(quadrosBrutos, 0, SEEK_SET)) { perror("quadros"); exit(2); }
+  for (int k = 0; k < nCap; k++) {
+    int w = cap[k].w, h = cap[k].h;
+    char c[700];
     SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
-    for (y = 0; y < h; y++) { unsigned char *l = (unsigned char *)s->pixels + y * s->pitch; memcpy(l, cap[k].p + (size_t)(h - 1 - y) * w * 4, (size_t)w * 4); for (x = 0; x < w; x++) l[x * 4 + 3] = 255; }
-    snprintf(c, sizeof c, "%s/%s.png", base, cap[k].nome); if (IMG_SavePNG(s, c)) { fprintf(stderr, "%s: %s\n", c, IMG_GetError()); falhas++; } SDL_FreeSurface(s); free(cap[k].p); }
+    if (!s) { fprintf(stderr, "%s\n", SDL_GetError()); exit(2); }
+    for (int y = h - 1; y >= 0; y--) {
+      unsigned char *l = (unsigned char *)s->pixels + y * s->pitch;
+      if (fread(l, 4, w, quadrosBrutos) != (size_t)w) { fprintf(stderr, "Captura incompleta: %s\n", cap[k].nome); exit(2); }
+      for (int x = 0; x < w; x++) l[x * 4 + 3] = 255;
+    }
+    snprintf(c, sizeof c, "%s/%s.png", base, cap[k].nome);
+    if (IMG_SavePNG(s, c)) { fprintf(stderr, "%s: %s\n", c, IMG_GetError()); falhas++; }
+    SDL_FreeSurface(s);
+  }
+  fclose(quadrosBrutos);
 }
 static void captura(const char *nome) { guarda(nome, 0); }
 static void quadros(int n);
@@ -112,6 +127,9 @@ int main(int argc, char **argv) {
   base = argc > 1 ? argv[1] : "/tmp";
   setvbuf(stdout, NULL, _IONBF, 0);
   if (!dir || !art) return 2;
+  if (snprintf(aj, sizeof aj, "%s/quadros.rgba", dir) >= (int)sizeof aj) return 2;
+  quadrosBrutos = fopen(aj, "w+b");
+  if (!quadrosBrutos) { perror(aj); return 2; }
   snprintf(aj, sizeof aj, "%s/ajustes.txt", dir);
   f = fopen(aj, "w"); fprintf(f, "idioma 0\nescalaTextoLocal 2\n"); if (getenv("PLATEIA_TEMA")) fprintf(f, "selected_theme %s\n", getenv("PLATEIA_TEMA")); fclose(f);
   if (getenv("PLATEIA_TEMA")) { snprintf(aj, sizeof aj, "%s/aparencia-20.txt", dir); f = fopen(aj, "w"); fprintf(f, "1\n"); fclose(f); dados_iniciar(dir); }
@@ -259,7 +277,8 @@ int main(int argc, char **argv) {
     for (; *q; q++) { e.text.text[0] = *q; e.text.text[1] = 0; F(juntosui_evento_sdl(&e) == 1); quadros(1); } }
   F(strstr(ult(), "digitando") != NULL); quadros(20); captura("21b-escrever-texto");
   tecla(SDLK_BACKSPACE); tecla(SDLK_RETURN); F(strstr(ult(), "\"chat\"") && strstr(ult(), "ia desc\"")); F(!juntosui_aberta());
-  evento_(JSV_CHAT, "nuvio:h", NULL, "Eu sabia que ele ia descobrir"); quadros(50); captura("21c-enviada");
+  evento_(JSV_CHAT, "nuvio:h", NULL, "Eu sabia que ele ia descobrir"); quadros(18);
+  evento_(JSV_DIGITANDO, "nuvio:1", NULL, NULL); quadros(32); captura("21c-enviada");
   { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RETURN; juntosui_evento_sdl(&e); quadros(40); e.type = SDL_KEYUP; juntosui_evento_sdl(&e); }
   for (i = 0; i < 6; i++) tecla(SDLK_RIGHT); tecla(SDLK_RETURN); quadros(10);
   for (i = 0; i < 3; i++) tecla(SDLK_RIGHT); tecla(SDLK_RETURN); F(strstr(ult(), "volta_10s") != NULL); evento_(JSV_FRASE, "nuvio:h", "volta_10s", NULL); quadros(50); captura("22-frase-enviada"); F(!juntosui_aberta());

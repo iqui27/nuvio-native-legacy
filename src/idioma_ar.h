@@ -14971,6 +14971,7 @@
   T("Usar PIN", "استخدام رمز PIN"),
   T("Usar PIN de %s", "استخدام رمز PIN لـ %s"),
   T("Usar QR", "استخدام QR"),
+  T("Usar QR code", "استخدام رمز QR"),
   T("Usar Quick Connect", "استخدام Quick Connect"),
   T("Usar SeaDex (enableSeadex)", "استخدام SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "استخدام دليل المزود"),

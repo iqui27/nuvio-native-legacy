@@ -14971,6 +14971,7 @@
   T("Usar PIN", "Brug PIN"),
   T("Usar PIN de %s", "Brug PIN fra %s"),
   T("Usar QR", ""),
+  T("Usar QR code", "Brug QR-kode"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "Brug SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "Brug udbyderens program"),

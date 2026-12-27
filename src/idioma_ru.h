@@ -14971,6 +14971,7 @@
   T("Usar PIN", "Ввести PIN"),
   T("Usar PIN de %s", "Ввести PIN %s"),
   T("Usar QR", ""),
+  T("Usar QR code", "Использовать QR-код"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "Используйте SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "Программа провайдера"),

@@ -14971,6 +14971,7 @@
   T("Usar PIN", "Dùng mã PIN"),
   T("Usar PIN de %s", "Dùng mã PIN của %s"),
   T("Usar QR", ""),
+  T("Usar QR code", "Dùng mã QR"),
   T("Usar Quick Connect", ""),
   T("Usar SeaDex (enableSeadex)", "Sử dụng SeaDex (enableSeadex)"),
   T("Usar a grade do provedor", "Dùng lịch của nhà cung cấp"),
