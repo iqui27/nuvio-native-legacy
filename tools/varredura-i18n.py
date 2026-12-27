@@ -1140,6 +1140,10 @@ IGNORAR_POR_ARQUIVO = {
         "continuar a ver ", "continuar assistindo ", "abrir ", " de onde parei",
         "parecidos com ", "parecido com ", "parecidas com ", "parecida com ",
         "ate as ", "antes das ", "da tempo", "nao iniciou",
+        # Palavras sem peso na busca, negacoes, pedidos vagos e verbos de acao: so comparados.
+        "antes", "depois", "menos", "leve", "o que eu vejo", "o que vejo", "o que ver",
+        "o que assistir", "sem ideia", "que veo", "que regarder", "nova colecao",
+        "nova fileira", "me lembra de", "sobre o que e",
     },
     "src/sensebyok.c": {
         # Contrato do prompt interno e chaves JSON enviados ao provedor BYOK.
