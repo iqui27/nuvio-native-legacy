@@ -26,7 +26,8 @@ char *metaprov_meta_cinemeta_com(const char *t, const char *id, int s, MetaprovG
 unsigned int SDL_GetTicks(void) { return 0; }
 void marco(const char *m) { (void)m; }
 char *rede_baixar(const char *u, int s) { (void)u; (void)s; return NULL; }
-int cwo_conta_a_seguir(const char *id) { (void)id; return 0; }
+// These two are on the account's row too, which goes through the same lookup as Trakt's.
+int cwo_conta_a_seguir(const char *id) { return !strcmp(id, "tt107:1:2") || !strcmp(id, "tt109:1:2"); }
 void cwo_conta_trocar(const char *a, const char *b) { (void)a; (void)b; }
 void cwo_marcar_estreia(const char *id, long long ms) { (void)id; (void)ms; }
 int cwo_virada_aceita(long long e, long long a) { (void)e; (void)a; return 1; }
@@ -67,6 +68,8 @@ char *metaprov_meta(const char *tipo, const char *id, int seg, int *prov) {
     { "tt102", 1, 2, "Sheet name" },
     { "tt103", 1, 8, "Another episode" },
     { "tt104", 1, 2, NULL },
+    { "tt107", 1, 2, NULL },
+    { "tt109", 1, 3, NULL },
     { "tt108", 2, 5, "Other sheet's title" },
   };
   char b[400], name[80] = "";
@@ -95,6 +98,8 @@ int main(void) {
     { "tt104:1:2", "Simkl name", "the sheet has the episode without a name: Simkl's" },
     { "tt105:1:2", "Simkl name", "no sheet at all: Simkl's name" },
     { "tt106:1:2", "", "neither has one: no name" },
+    { "tt107:1:2", "Simkl name", "another service has the same next episode, the sheet no name: Simkl's" },
+    { "tt109:1:3", "", "the card moved to the sheet's next episode: not the name of the one before" },
     { "tt108:2:5", "Anime list title", "an anime keeps the title of the list its number came from" },
     { "tt0903747:1:5", "Episode 5", "a paused episode keeps the name that came with the pause" },
   };
@@ -104,7 +109,8 @@ int main(void) {
   WATCHING = "{\"shows\":[" SHOW("tt101", "S03E01", "null") "," SHOW("tt102", "S01E02", NAMED("Simkl name")) ","
              SHOW("tt103", "S02E01", "{\"title\":\"Simkl name\",\"season\":2,\"episode\":1}") ","
              SHOW("tt104", "S01E02", NAMED("Simkl name")) "," SHOW("tt105", "S01E02", NAMED("Simkl name")) ","
-             SHOW("tt106", "S01E02", "null") "]}";
+             SHOW("tt106", "S01E02", "null") "," SHOW("tt107", "S01E02", NAMED("Simkl name")) ","
+             SHOW("tt109", "S01E02", NAMED("Simkl name")) "]}";
   WATCHING_ANIME = "{\"anime\":[{\"last_watched\":\"E4\",\"next_to_watch\":\"E5\",\"status\":\"watching\","
     "\"next_to_watch_info\":{\"title\":\"Anime from Simkl\",\"episode\":5},\"last_watched_at\":\"2026-12-20T10:00:00Z\","
     "\"anime\":{\"title\":\"Anime\",\"ids\":{\"simkl\":108,\"imdb\":\"tt108\"}}}]}";

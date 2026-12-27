@@ -963,6 +963,7 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
       }
     }
   }
+  int doSimkl = d->progresso == 0 && simkl_e_a_seguir && simkl_e_a_seguir(d->imdb);
   if (proximo) {
     MetaEpInfo prox;
     if (!confirmado && !metaep_existe(epc, d->temporada, d->episodio)) {
@@ -980,7 +981,9 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
         virou = 1;
       } else { free(corpo); free(corpoCine); return 0; }
     }
-    metaep_nome(epc, d->temporada, d->episodio, d->nomeEpisodio, sizeof d->nomeEpisodio);
+    // It empties the field when the sheet has no name: on Simkl's it is done below.
+    if (virou || !doSimkl)
+      metaep_nome(epc, d->temporada, d->episodio, d->nomeEpisodio, sizeof d->nomeEpisodio);
   }
   // A DATA DE ESTREIA DO EPISODIO "A SEGUIR" (issue #127), do mesmo videos[]
   // que acabou de confirmar que ele existe. E ela que separa o que ja foi ao ar
@@ -993,7 +996,7 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
     long long ms;
     // Simkl's next episode takes the name of the sheet, in the person's language,
     // as Trakt's does above. When the sheet has none, the one Simkl sent stays.
-    if (simkl_e_a_seguir && simkl_e_a_seguir(d->imdb)) {
+    if (doSimkl) {
       char nome[sizeof d->nomeEpisodio];
       if (metaep_nome(epc, d->temporada, d->episodio, nome, sizeof nome) && nome[0])
         snprintf(d->nomeEpisodio, sizeof d->nomeEpisodio, "%s", nome);
