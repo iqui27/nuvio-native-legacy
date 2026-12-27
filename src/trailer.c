@@ -378,7 +378,7 @@ static Uint32 reaplicarAte, reaplicarEm, tocandoDesde;
 // nativoAplicar). No Android o recorte e a janela da propria superficie: vale
 // assim que o tamanho do video e conhecido.
 #ifdef NV_ANDROID
-#define NV_TRAILER_RECORTE_MS 0
+static const Uint32 NV_TRAILER_RECORTE_MS = 0;
 // O DESTAQUE SO MOSTRA O VIDEO COM A JANELA ASSENTADA. Na TCL a janela nova
 // recria a superficie, e ligar o plano de video segura a tela por ~200 ms
 // (medido em 23/12/2026). Com o trailer ja a vista isso era um pisca preto e
@@ -389,7 +389,7 @@ static Uint32 reaplicarAte, reaplicarEm, tocandoDesde;
 static Uint32 janelaProntaDesde;
 static int    janelaVista;   // pegajoso por fonte: uma mudanca depois nao esconde
 #else
-#define NV_TRAILER_RECORTE_MS 800
+static const Uint32 NV_TRAILER_RECORTE_MS = 800;
 #endif
 static int quadroInteiroEnviado;
 #ifdef NV_TPK
@@ -589,6 +589,10 @@ static void nativoResetar(void) {
 #ifdef NV_TRAILERIO
 int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som, int automatico) {
   if (bloqueadoMusica || !trailerio_id(id, tipo) || !trailer_suportado()) return 0;
+  int pref = 0;
+  const char *yNome = NULL, *ytId = NULL;
+  if (automatico && ytLocalAtivo() && ytLocal->yt_id)
+    ytId = ytLocal->yt_id(0, &pref, &yNome, NULL);
   // This title's trailer is already playing in the background (autoplay):
   // go full screen and keep playing, as trailer_abrir does for the same source,
   // instead of closing it and looking it up again from the start.
@@ -598,17 +602,14 @@ int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som
   if (aberto && !cheia) {
     const char *a = automatico ? trailerapple_url(id) : NULL;
     const char *m = automatico ? trailerimdb_url(id, NULL) : NULL;
-    const char *y = NULL, *yNome = NULL;
-    if (automatico && ytLocalAtivo() && ytLocal->yt_id && ytLocal->url) {
-      const char *ytId = ytLocal->yt_id(0, NULL, &yNome, NULL);
-      if (ytId && ytId[0]) y = ytLocal->url(ytId, NULL);
-    }
+    const char *y = ytId && *ytId && ytLocal->url ? ytLocal->url(ytId, NULL) : NULL;
     if (som && trailerfonte_imdb_primeiro_cheia() && m && *m) a = NULL;
     int mesmo = tioEstado != TIO_INATIVO ? !strcmp(tioId, id)
               : fonteAtual[0] && ((a && !strcmp(fonteAtual, a)) ||
                                   (m && !strcmp(fonteAtual, m)) ||
                                   (y && !strcmp(fonteAtual, y)));
-    if (mesmo) {
+    // TMDB may have found a localized video after a title-level preview started.
+    if (mesmo && (!pref || (y && !strcmp(fonteAtual, y)))) {
       // PROMOVIDO o video que ja toca (autoplay): a moldura precisa saber qual
       // e. Pelo Trailerio a fonte ja foi publicada quando abriu; pelo caminho
       // direto (autoplay de detail.c) publica-se aqui pela URL que toca.
@@ -633,17 +634,10 @@ int trailer_abrir_trailerio(const char *id, const char *tipo, GfxRect r, int som
   tioEstado = automatico ? TIO_PRIMARIOS : TIO_CONSULTANDO;
   tioImdbPrimeiro = som && trailerfonte_imdb_primeiro_cheia();
   tioYtTentado = 0;
-  tioYtDublado = 0;
+  tioYtDublado = pref != 0;
   tioYtUrl[0] = 0;
   tioProximoProvedor = automatico ? (tioImdbPrimeiro ? TRF_IMDB : TRF_APPLE) : 0;
-  if (automatico && ytLocalAtivo() && ytLocal->yt_id) {
-    int pref = 0;
-    (void)ytLocal->yt_id(0, &pref, NULL, NULL);
-    if (pref != 0) {
-      tioYtDublado = 1;
-      tioProximoProvedor = TRF_YOUTUBE;
-    }
-  }
+  if (tioYtDublado) tioProximoProvedor = TRF_YOUTUBE;
   tioFonte = 0;
   falhouUltima = pausado = 0;
   semFonte = 0;

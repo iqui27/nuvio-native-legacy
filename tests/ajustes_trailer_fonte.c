@@ -57,6 +57,30 @@ int main(void) {
   valor[AJ_TRAILER_FONTE] = 3;
   assert(ajustes_trailer_fonte() == 0);
 
+  // #1334: the popup skips "*" and moves "~" to slot 1. Exercise the
+  // visible labels, including the regional variants after LING_OPC_ORIGINAL.
+  for (int i = 0; i < rpN(AJ_TRAILER_AUDIO); i++) {
+    int v = rpValor(AJ_TRAILER_AUDIO, i);
+    const char *cod = i == 0 ? "" : i == 1 ? "~" :
+                      ling_opcao_codigo(i < LING_OPC_ORIGINAL ? i : i + 1);
+    const char *nome = i == 0 ? "Automático" : i == 1 ? "Original" : ling_nome(cod);
+    char texto[128];
+    uxValorTexto(AJ_TRAILER_AUDIO, v, texto, sizeof texto);
+    assert(!strcmp(texto, i18n(nome)));
+    valor[AJ_TRAILER_AUDIO] = v;
+    assert(!strcmp(ajustes_trailer_audio(), cod));
+  }
+  assert(rpN(AJ_TRAILER_AUDIO) == ling_opcao_n() - 1);
+  escrever(caminho, "trailerAudioLocal 4\n");
+  ajustes_dir(dir);
+  assert(!strcmp(ajustes_trailer_audio(), "es"));
+  valor[AJ_TRAILER_AUDIO] = rpN(AJ_TRAILER_AUDIO) - 1;
+  gravar();
+  valor[AJ_TRAILER_AUDIO] = 0;
+  ajustes_dir(dir);
+  ajustes_iniciar();
+  assert(!strcmp(ajustes_trailer_audio(), "es-es"));
+
   // #687: the Trailer audio row persists on native players. The row unhide
   // itself is a separate, already-integrated change (729c81b37): assert
   // visibility only where HEAD exposes it.

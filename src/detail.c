@@ -3800,7 +3800,24 @@ static void trailerCheioFonte(int fonte, int k) {
   else if (fonte == TRF_IMDB && ci && ci->imdb[0]) (void)trailerimdb_url(ci->imdb, &nome);
   trailer_definir_fonte(fonte, nome, fonte == TRF_YOUTUBE ? k : -1);
 }
+#ifdef NV_TPK
+// #1334: o nome no botao vem do video do TMDB. No OK, prefira esse
+// mesmo id quando ha como toca-lo no idioma pedido.
+static int trailerPrefereCartao(int k) {
+  return trailerfonte_ajuste() == TRF_AUTO && extras_trailer_idioma_preferido(k) > 0 &&
+         extras_trailer_yt(k)[0];
+}
+#endif
 static void tocarTrailerCheio(int k) {
+#ifdef NV_TPK
+  if (!trailerfonte_yt_local() && extras_tpk_youtube_disponivel() && trailerPrefereCartao(k)) {
+    trailer_fechar();
+    trailerTentado = 1;
+    trailerCartaoPend = -1;
+    extras_trailer_abrir(k);
+    return;
+  }
+#endif
 #ifndef __EMSCRIPTEN__
   // Specific trailer card k > 0 in SEC_TRAILERS: play that card's YouTube video
   // directly via the local Vetro resolver when active, rather than title trailer 0.

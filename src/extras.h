@@ -263,6 +263,9 @@ int extras_trailer_ano(int i);
 const char *extras_trailer_miniatura(int i);
 // Abre o trailer no app nativo (browser/YouTube). Sem retorno.
 void        extras_trailer_abrir(int i);
+#ifdef NV_TPK
+int         extras_tpk_youtube_disponivel(void);
+#endif
 // Abre uma URL canonica do YouTube no app/navegador da plataforma. Devolve 1
 // quando o pedido foi entregue fora; 0 quando esta plataforma nao tem saida.
 int         extras_youtube_abrir_url(const char *url);

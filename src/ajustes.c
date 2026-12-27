@@ -1575,10 +1575,8 @@ _Static_assert(sizeof V_IDIOMA / sizeof *V_IDIOMA == IDIOMA_N + 1,
 // vez de serem uma segunda lista escrita a mao aqui. LING_MAX_OPC e folga: se
 // linguas.c crescer, o excedente simplesmente nao aparece — melhor que ler
 // fora do vetor.
-// 36: a lista de linguas.c tem 34 entradas (2 acoes + 31 idiomas). O valor
-// anterior era 24 e TRUNCAVA em silencio — os idiomas do fim da lista existiam
-// em linguas.c e nao apareciam na tela.
-#define LING_MAX_OPC 36
+// As variantes regionais ate es-es ja ocupam 37 entradas (#1334).
+#define LING_MAX_OPC 48
 // TEMA: a cor de DESTAQUE, e so ela.
 //
 // O app web tem doze temas e cada um troca onze variaveis de CSS, o fundo
@@ -1726,6 +1724,9 @@ static void rotulosDeIdioma(void) {
     if (!strcmp(c, "~")) continue;
     V_TRAUD[nTrAud] = V_LINGUA[i]; TRAUD_COD[nTrAud++] = c;
   }
+}
+static const char *rotuloTrailerAudio(int v) {
+  return (v >= 0 && v < nTrAud) ? V_TRAUD[v] : "Automático";
 }
 
 // Natureza da linha.
@@ -14707,10 +14708,7 @@ static const char *textoValor(int op) {
     int v = valor[op];
     return (v >= 0 && v < nLingua && V_LINGUA[v]) ? V_LINGUA[v] : "Da conta";
   }
-  if (op == AJ_TRAILER_AUDIO) {
-    int v = valor[op];
-    return (v >= 0 && v < nTrAud) ? V_TRAUD[v] : "Automático";
-  }
+  if (op == AJ_TRAILER_AUDIO) return rotuloTrailerAudio(valor[op]);
   if (op == AJ_TEX_MB && valor[op] > 0 && valor[op] < 7 && texAcima(valor[op])) {
     static char tex[96];
     texValorTexto(valor[op], tex, sizeof tex);

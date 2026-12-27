@@ -94,6 +94,12 @@ void video_janela_fonte(int sx, int sy, int sw, int sh, int x, int y, int w, int
 }
 #ifdef NV_ANDROID
 int video_janela_pronta(void) { return 1; }
+void video_android_soltar_depois(int sim) { (void)sim; }
+void video_janela_prevista(int qw, int qh, int sx, int sy, int sw, int sh,
+                           int dx, int dy, int dw, int dh) {
+  (void)qw; (void)qh;
+  video_janela_fonte(sx, sy, sw, sh, dx, dy, dw, dh);
+}
 #endif
 #ifdef NV_TPK
 static int tpkTrailer;
@@ -207,6 +213,10 @@ int main(void) {
   position = 1.0;   // .tpk: the hole opens once the position moves
   playing = 1;
   trailer_atualizar(++ticks);
+#ifdef NV_ANDROID
+  assert(!trailer_mostra_video());
+  ticks += 2501;   // no frame size in this harness: Android waits for the surface timeout
+#endif
   assert(trailer_mostra_video());
 #ifdef NV_TPK
   assert(tpkTrailer);
@@ -465,6 +475,18 @@ int main(void) {
     ticks += 8000;
     trailer_atualizar(ticks);
     assert(ytFalhas == 2 && imdbOpens == i0 + 2 && mp4Mode);
+    assert(trailer_evento(&back) && !trailer_aberto());
+
+    // #1334: TMDB found the preferred video after the IMDb preview started.
+    ytCurUrl = ytDash;
+    video_definir_mp4(1);
+    trailer_abrir(imdb, tela, 0, 0);
+    assert(trailer_aberto() && !trailer_cheia());
+    assert(trailer_abrir_trailerio(id, "movie", tela, 1, 1));
+    trailer_atualizar(++ticks);
+    assert(ytOpens == y0 + 6);
+    assert(trailer_fonte_tocando(nome, sizeof nome, &k) == TRF_YOUTUBE &&
+           !strcmp(nome, ytNomeStr) && k == 0);
     assert(trailer_evento(&back) && !trailer_aberto());
 
     trailer_definir_yt_local(NULL);

@@ -2866,6 +2866,7 @@ int extras_hero_trailer_idioma_preferido(const char *imdb) {
 static void (*tpkYoutube)(const char *url);
 __attribute__((visibility("default")))
 void nv_tpk_youtube_registrar(void (*f)(const char *url)) { tpkYoutube = f; }
+int extras_tpk_youtube_disponivel(void) { return tpkYoutube != NULL; }
 #endif
 int extras_youtube_abrir_url(const char *url) {
   if (!url || !*url) return 0;

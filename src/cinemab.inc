@@ -2652,6 +2652,14 @@ static int cbTrTecla(SDL_Keycode k, int ok) {
   }
   if (ok == 2 && cbAcZ && !cbFo) { cbFoAbrir(CB_TRAIL); return 1; }
   if (ok == 2) {
+#ifdef NV_TPK
+    // A previa por titulo pode ter aberto antes de chegar o video no idioma pedido.
+    if ((!cbTrDono || cbTrQual != TRF_YOUTUBE) && trailerPrefereCartao(cbTrFoco) &&
+        (trailerfonte_yt_local() || extras_tpk_youtube_disponivel())) {
+      cbTrFechar();
+      tocarTrailerCheio(cbTrFoco);
+    } else
+#endif
     // "Assistir com som": o video que ja toca vai para a tela cheia.
     if (cbTrDono && trailer_aberto() && !trailer_cheia() && cbTrUrl[0]) cbTrAbrir(cbTrUrl, cbTrQual, 1, 1);
     else {
