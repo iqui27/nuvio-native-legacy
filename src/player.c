@@ -10306,6 +10306,7 @@ static void desenharLegendaExternaCorpo(void);
 static int legSobreVeu;
 static void desenharLegendaExterna(void) {
   const float osd = gfx_osd_mult;
+  if (pausao_visivel()) return;
   if (!legSobreVeu && faixas_estilo_topo() && !telefoneui_ativo()) return;
   gfx_osd_mult = 1.0f;
   desenharLegendaExternaCorpo();
