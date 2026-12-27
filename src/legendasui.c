@@ -398,8 +398,8 @@ static uint64_t recAssinatura(void) {
   return h * 33u + candAssin;
 }
 
-static int temPreferencia(void) {
-  const char *p = prefLinha(0);
+static int temIdioma(int slot) {
+  const char *p = prefLinha(slot);
   return p[0] && strcmp(p, "forced") && strcmp(p, "*");
 }
 
@@ -426,10 +426,15 @@ static LuiGrupo grupos[LEGUI_MAX_CAND];
 static int nGruposV;
 // Ordem da lista inteira: preferidos (na ordem), idiomas dos addons (mais
 // resultados primeiro), Desconhecido, os outros so embutidos (pelo nome).
+static int preferenciaGrupo(const char *cod) {
+  if (chaveIdioma(cod)[0])
+    for (int slot = 0; slot < 2; slot++)
+      if (temIdioma(slot) && mesmoGrupo(cod, prefLinha(slot))) return slot;
+  return -1;
+}
 static int rankGrupo(const LuiGrupo *g) {
-  const char *p0 = prefLinha(0), *p1 = prefLinha(1);
-  if (p0[0] && strcmp(p0, "forced") && strcmp(p0, "*") && mesmoGrupo(g->cod, p0) && chaveIdioma(g->cod)[0]) return 0;
-  if (p1[0] && strcmp(p1, "forced") && mesmoGrupo(g->cod, p1) && chaveIdioma(g->cod)[0]) return 1;
+  int pref = preferenciaGrupo(g->cod);
+  if (pref >= 0) return pref;
   if (!chaveIdioma(g->cod)[0]) return 3;
   return g->nAdd ? 2 : 4;
 }
@@ -464,6 +469,17 @@ static void agrupar(void) {
     if (!cand[i].embutida) grupos[g].nAdd++;
   }
   qsort(grupos, (size_t)nGruposV, sizeof *grupos, cmpGrupo);
+}
+// #1306: filtra a folha Todas, sem descartar candidatos da busca ou da faixa ativa.
+static int filtrarTodas(void) {
+  return !ajustes_legendas_todas() && (temIdioma(0) || temIdioma(1));
+}
+static int gruposTodas(void) {
+  int n = 0;
+  if (!filtrarTodas()) return nGruposV;
+  // rankGrupo coloca os dois idiomas escolhidos no inicio.
+  while (n < nGruposV && preferenciaGrupo(grupos[n].cod) >= 0) n++;
+  return n;
 }
 static void linhaIdiomaCod(const char *cod, int n, const char *prefixo, int slot) {
   char k[96];
@@ -563,6 +579,12 @@ static int queimarVisivel(void) {
   return 0;
 #endif
 }
+#ifdef NV_TB_QUEIMA
+static int queimaNaLista(int i) {
+  const VideoFaixa *f = video_legenda(i);
+  return f && video_tpk_leg_queimavel(i) && (!filtrarTodas() || preferenciaGrupo(f->idioma) >= 0);
+}
+#endif
 static int queimarLigado(void) {
 #ifdef NV_TB_QUEIMA
   return video_tpk_queimada() >= 0;
@@ -605,7 +627,7 @@ static void montarLinhas(void) {
     linhaFixa(LR_QSEG, 0, "q|seg");
 #ifdef NV_TB_QUEIMA
     for (i = 0; i < nEmbVivo(); i++)
-      if (video_tpk_leg_queimavel(i)) { char k[24]; snprintf(k, sizeof k, "q|%d", i); linhaQueimarFaixa(i, k); }
+      if (queimaNaLista(i)) { char k[24]; snprintf(k, sizeof k, "q|%d", i); linhaQueimarFaixa(i, k); }
 #endif
   } else if (ver) {
     // As FONTES de um idioma: Usar como, Atraso, e entao a de topo (a escolha
@@ -634,7 +656,7 @@ static void montarLinhas(void) {
     // Recomendadas (Desligado + faixas), Sincronia (Atraso, Sincronia automatica)
     // e Mais (Segunda legenda >, Buscar legendas online >, Todas as legendas >,
     // Estilo das legendas >, Audio >).
-    const LuiGrupo *gp = temPreferencia() ? grupoDe(prefLinha(0)) : NULL;
+    const LuiGrupo *gp = temIdioma(0) ? grupoDe(prefLinha(0)) : NULL;
     const LuiGrupo *gs = prefLinha(1)[0] ? grupoDe(prefLinha(1)) : NULL;
     const LuiGrupo *ga = NULL, *g2 = NULL;
     const char *si = sec[0] ? idiomaSegunda() : "";
@@ -648,7 +670,7 @@ static void montarLinhas(void) {
     if (gs && gs != gp && chaveIdioma(gs->cod)[0] && !(sec[0] && mesmoGrupo(gs->cod, si))) {
       linhaIdioma(gs, "", 0); adicionados++;
     }
-    if (!temPreferencia()) {
+    if (!temIdioma(0)) {
       for (g = 0; g < nGruposV && adicionados < 2; g++) {
         if (!chaveIdioma(grupos[g].cod)[0]) continue;
         if (sec[0] && mesmoGrupo(grupos[g].cod, si)) continue;
@@ -686,7 +708,8 @@ static void montarLinhas(void) {
     if (estadoSync(alvo)) linhaFixa(LR_SYNC, alvo, alvo ? "m|sync|s" : "m|sync|p");
     // Usar como: Segunda — the main's language is not offered (except with a
     // Signs & Songs main); the rows mark what the chosen slot plays.
-    for (g = 0; g < nGruposV && nLinhasV < LUI_MAX_LINHAS; g++)
+    int limite = alvo ? nGruposV : gruposTodas();
+    for (g = 0; g < limite && nLinhasV < LUI_MAX_LINHAS; g++)
       if (!alvo || !bloqueadoNaSegunda(grupos[g].cod)) linhaIdioma(&grupos[g], "m|", alvo);
     if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "m|online");
   }
