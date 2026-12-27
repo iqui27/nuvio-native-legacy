@@ -61,10 +61,45 @@ static int decompoe(runFn fn, TxtEstilo st, TxtFamilia fam, const char *s,
 static int falhas;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); falhas++; } } while (0)
 
+// #1337: a corrida pode encolher, mas o avanço é sempre no UTF-8 original.
+static void testarAioStreams(void) {
+  const char *p = "⚡𝟒𝐊 | 𝐔𝐇𝐃  👩🏽‍💻𝟏𝟎𝟖𝟎𝐩 | 𝐅𝐔𝐋𝐋 𝐇𝐃";
+  const char *esperado[] = { "4K | UHD  ", "1080p | FULL HD" };
+  const char *emojis[] = { "⚡", "👩🏽‍💻" };
+  addonVerbatim++;
+  int w, h;
+  SDL_Color cor = {255, 255, 255, 255};
+  addonSurface(TXT_PG_FIM, p, cor, TXT_FAMILIA_INTER, 0, &w, &h);
+  SDL_Surface *sf = addonSurface(TXT_PG_FIM, p, cor, TXT_FAMILIA_INTER, 1, NULL, NULL);
+  CHECK(sf && sf->w == w && sf->h == h && addonAtlas);
+  SDL_FreeSurface(sf);
+  for (int i = 0; i < 2; i++) {
+    char run[2048], texto[2048] = "";
+    int id;
+    TTF_Font *f = NULL;
+    int n = addonRun(TXT_PG_FIM, TXT_FAMILIA_INTER, p, run, &id, &f);
+    assert(id >= 0 && n == (int)strlen(emojis[i]) && !run[0]);
+    p += n;
+    while (*p) {
+      n = addonRun(TXT_PG_FIM, TXT_FAMILIA_INTER, p, run, &id, &f);
+      if (id >= 0) break;
+      assert(n > 0 && f && strlen(texto) + strlen(run) < sizeof texto);
+      if (!texto[0]) CHECK(f == fonteDe(TXT_FAMILIA_INTER, TXT_VOD_22B, "4"));
+      strcat(texto, run);
+      p += n;
+    }
+    CHECK(!strcmp(texto, esperado[i]));
+  }
+  CHECK(!*p);
+  addonVerbatim--;
+}
+
 int main(void) {
+  SDL_setenv("NUVIO_SEM_RESERVA_DE_SISTEMA", "1", 1);
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   gfx_tamanho_alvo(1920, 1080);
   assert(txt_iniciar("deploy/app", 1));
+  testarAioStreams();
 
   const char *bateria[] = {
     "",
