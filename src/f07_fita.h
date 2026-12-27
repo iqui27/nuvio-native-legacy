@@ -6,6 +6,7 @@
 // uma e pousa na outra.
 #ifndef NV_F07_FITA_H
 #define NV_F07_FITA_H
+#include "corviva.h"
 #include "ajustes.h"
 #include "arteurl.h"
 #include "artechega.h"
@@ -232,6 +233,7 @@ static inline void f07_cena_veus(float a, float forca) {
 // `url` e a cena que se quer agora; troca quando a imagem chega. "" = sem cena.
 static inline void f07_cena_desenhar(F07Cena *c, const char *url, float forca, float dt, float a) {
   float total = 0;
+  corviva_definir(url, CORVIVA_DETALHE);   // o botao em foco leva a cor da cena, como na pagina do titulo
   int outra = strcmp(url, c->url[c->vez]) != 0, pronta = !url[0] || tex_obter_hero(url);
   // Imagem que demora: a cena do titulo anterior apaga em vez de mentir.
   c->espera = outra && !pronta ? c->espera + dt : 0;

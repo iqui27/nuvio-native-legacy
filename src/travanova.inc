@@ -39,8 +39,8 @@ static void tnGente(float y, float a, int ptr) {
     else rostoPerfil(av, p->indice, ra);
     const char *nome = amigo ? am->nome : p->nome;
     TxtLinha nl = txt_linha_corta(TU_TXT_T22B, nome, 255, 255, 255, 255, TN_PASSO - 26.f);
-    unsigned tn = pn_tinta(NV_C_GLASS_FG, f);
-    pn_foco((GfxRect){ x + (TN_D - nl.w) * .5f - 16, y + TN_D + 7.f, nl.w + 32, 40 }, 20, ia * pn_luz(f));
+    unsigned tn = pn_tinta_botao(NV_C_GLASS_FG, f);
+    pn_material((GfxRect){ x + (TN_D - nl.w) * .5f - 16, y + TN_D + 7.f, nl.w + 32, 40 }, 1, 0, f, ia);
     txt_desenhar_tom(nl, x + (TN_D - nl.w) * .5f, y + TN_D + 27.f - nl.h * .5f, GFX_TOK_RGB(tn), ia);
     char sub[96];
     int t, e;
@@ -162,7 +162,7 @@ static void ptrDesfazerAtivar(int c, int b) {
 static const char *nomeMembroTrava(void *ctx, int i);
 
 // O primeiro OK conserva a trava. Sair nunca apaga a dos demais.
-static void desenhaDesfazer(float a, int interativo) {
+static void desenhaDesfazer_(float a, int interativo) {
   static int sair, col;               // o aviso que apaga guarda o texto dele
   static const char dono;
   if (confirmarApagar || confirmarSair) { sair = confirmarSair; col = coluna; }
@@ -199,3 +199,4 @@ static void desenhaDesfazer(float a, int interativo) {
                  pn_vivo(&dono, 1, col), a);
   if (ptr) ponteiro_alvo(x, y, bw, TU_BOTAO_H, ptrDesfazerFoco, ptrDesfazerAtivar, 1, 0);
 }
+static void desenhaDesfazer(float a, int interativo) { pn_ilha = 1; desenhaDesfazer_(a, interativo); pn_ilha = 0; }   // folha: foco branco

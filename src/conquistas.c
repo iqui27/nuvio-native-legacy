@@ -15,6 +15,7 @@
 #include "artemetahub.h"
 #include "catalogo.h"
 #include "tex_cache.h"
+#include "corviva.h"
 #include "padrao_nuvio.h"
 #include "focovivo.h"
 #include "ajustes.h"
@@ -635,10 +636,8 @@ static Tinta tinta_foco(void) {
 // Botao (sel 0) ou aba (T_ABA0..): a placa do padrao. Devolve a tinta do texto.
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
   float f = qf(id);
-  Tinta repouso = id == B_SW_PARAR ? NV_C_STATUS_RED : !sel && id == B_FIL_FALTA ? SEC : PRI;
-  if (id >= T_ABA0 && id < T_ABA0 + 8) pn_aba(pn_maior(r, 2, 2, f), sel, f, a);
-  else pn_placa(pn_maior(r, 4, 2, f), r.h, sel, f, a);
-  return pn_tinta(repouso, f);
+  pn_material(pn_maior(r, 4, 2, f), 0, (float)sel, f, a);
+  return pn_tinta_botao(PRI, f);
 }
 
 static void foto(GfxRect r, const char *url, float raio, float a) {

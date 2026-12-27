@@ -49,7 +49,7 @@ int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas(void) { return 0; }
 int ajustes_tinta_foco(void) { return 0; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { if (r) *r = 0.2f; if (g) *g = 0.6f; if (b) *b = 1.0f; return 0.0f; }
 int ajustes_foco_acento(void) { return 0; }
 int ajustes_foco_branco(void) { return 1; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) { (void)r;(void)ra;(void)h;(void)n;(void)p;(void)c; }
@@ -543,7 +543,7 @@ static int gT7Reduzido;
 int ajustes_animacoes_reduzidas(void) { return gT7Reduzido; }
 int ajustes_vidro(void) { return 1; }
 int ajustes_relogio_ligado(void) { return 0; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 1; *g = 1; *b = 1; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { if (r) *r = 1; if (g) *g = 1; if (b) *b = 1; return 0.0f; }
 int gfx_efeitos_minimos(void) { return 0; }
 const char *i18n(const char *s) { return s ? s : ""; }
 Uint32 SDL_GetTicks(void) { return gTicks; }

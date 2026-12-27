@@ -430,7 +430,7 @@ float gfx_escala_ui(void) { return 1.0f; }
 void gfx_escala_sair(float ant) { (void)ant; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { if (r) *r = 0.2f; if (g) *g = 0.6f; if (b) *b = 1.0f; return 0.0f; }
 int ajustes_foco_acento(void) { return 0; }
 int ajustes_foco_branco(void) { return 1; }
 int ajustes_animacoes_reduzidas(void) { return 1; }

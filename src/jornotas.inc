@@ -21,7 +21,7 @@ static int notas_montar(Item *it) {
   const NotaFicha *c = nt_ficha(&f);
   int n = 0;
   float y = 534;
-  poe(it, &n, B_NTVER, (GfxRect){NT_X, 392, 78 + largura(PAPEL(LABEL), i18n("Assistir")), JOR_PE_H});
+  poe(it, &n, B_NTVER, (GfxRect){NT_X, 392, pn_botao_w(i18n("Assistir"), "aj_play"), JOR_PE_H});
   if (c && c->musica[0]) { poe(it, &n, B_NTMUS, (GfxRect){NT_X2 - 24, y, 648, 84}); y += 92; }
   if (c && c->fotografia[0]) poe(it, &n, B_NTFOT, (GfxRect){NT_X2 - 24, y, 648, 84});
   return n;
@@ -122,10 +122,7 @@ static void notas_desenhar(float v, float a) {
   u = nt_chega(v, 3, &dy);
   { GfxRect r = it[0].r;
     r.y += dy;
-    Tinta t = capsula(r, B_NTVER, 0, a * u);
-    unsigned sinal = pn_sinal(PRI, qf(B_NTVER));
-    gfx_icone((GfxRect){r.x + 22, r.y + 17, 22, 22}, "aj_play", GFX_TOK_RGB(sinal), a * u);
-    texto(PAPEL(LABEL), i18n("Assistir"), r.x + 54, r.y + 14, r.w - 66, t, a * u);
+    pn_botao(r, i18n("Assistir"), "aj_play", qf(B_NTVER), a * u);
     jor_premio(&ci, e.nivel, &f, s, sizeof s);
     texto(PAPEL(BODY_L), s, r.x + r.w + 24, r.y + 14, 500, SEC, a * u); }
 

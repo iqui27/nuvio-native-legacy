@@ -177,8 +177,8 @@ static float jor_pilula_w(int k, char *qtd, size_t tam) {
   caca_info(k, &ci);
   jor_vistos(&ci, qtd, tam);
   if (caca_n() > 3 && k != jorIdx) return JOR_PE_H;
-  float nome = fminf(caca_n() > 1 ? 330 : 520, largura(PAPEL(LABEL), i18n(ci.nome)));
-  return 72 + nome + (qtd[0] ? 12 + largura(PAPEL(BODY_L), qtd) : 0) + 24;
+  float nome = fminf(caca_n() > 1 ? 330 : 520, largura(TXT_CB_22B, i18n(ci.nome)));
+  return 72 + nome + (qtd[0] ? 12 + largura(TXT_CB_19M, qtd) : 0) + 26;
 }
 
 static int jor_opcoes_ids(const CacaInfo *ci, int *ids) {
@@ -215,7 +215,7 @@ static int jor_montar(Item *it) {
   float x = F07_JOR_X;
   char s[160];
   if (jor_sem_filmes(&ci)) {
-    float w = 78 + largura(PAPEL(LABEL), i18n("Tentar de novo"));
+    float w = pn_botao_w(i18n("Tentar de novo"), "");
     poe(it, &n, B_JTENTAR, (GfxRect){x, JOR_PE_Y, w, JOR_PE_H});
     x += w + 14;
   }
@@ -226,13 +226,13 @@ static int jor_montar(Item *it) {
   }
   float w;
   if (jor_proxima(&ci, s, sizeof s)) {
-    w = fminf(520, 78 + largura(PAPEL(LABEL), s));
+    w = fminf(520, pn_botao_w(s, ""));
     poe(it, &n, B_JPROX, (GfxRect){x, JOR_PE_Y, w, JOR_PE_H});
     x += w + 14;
   }
-  w = 78 + largura(PAPEL(LABEL), i18n("Nova trilha"));
+  w = pn_botao_w(i18n("Nova trilha"), "");
   poe(it, &n, B_JNOVA, (GfxRect){x, JOR_PE_Y, w, JOR_PE_H});
-  poe(it, &n, B_JOPC, (GfxRect){x + w + 14, JOR_PE_Y, 78 + largura(PAPEL(LABEL), i18n("Opções")), JOR_PE_H});
+  poe(it, &n, B_JOPC, (GfxRect){x + w + 14, JOR_PE_Y, pn_botao_w(i18n("Opções"), ""), JOR_PE_H});
   return n;
 }
 
@@ -512,19 +512,19 @@ static void jor_item(Item it, float a) {
   GfxRect r = it.r;
   int k = it.id - B_JPIL0, sel = it.id == B_JPIL0 + jorIdx;
   CacaInfo ci = {0};
-  Tinta t = capsula(r, it.id, sel, a);
   if (it.id >= B_JNOVA && it.id <= B_JTENTAR) {
     static const char *const ICONE[] = {"aj_plus", "aj_sliders-horizontal", "aj_play", "aj_rotate-ccw"};
     static const char *const NOME[] = {"Nova trilha", "Opções", "", "Tentar de novo"};
     char s[160];
     snprintf(s, sizeof s, "%s", i18n(NOME[it.id - B_JNOVA]));
     if (it.id == B_JPROX) { caca_info(jorIdx, &ci); jor_proxima(&ci, s, sizeof s); }
-    unsigned sinal = pn_sinal(PRI, qf(it.id));
-    gfx_icone((GfxRect){r.x + 22, r.y + 17, 22, 22}, ICONE[it.id - B_JNOVA], GFX_TOK_RGB(sinal), a);
-    texto(PAPEL(LABEL), s, r.x + 54, r.y + 14, r.w - 66, t, a);
+    pn_botao(r, s, ICONE[it.id - B_JNOVA], qf(it.id), a);
     return;
   }
   if (!caca_info(k, &ci)) return;
+  int pose = qf(it.id) > .002f && !gfx_transformado();
+  if (pose) pn_pose(r, 0, qf(it.id));
+  Tinta t = capsula(r, it.id, sel, a);
   CqEntrada e = {.nivel = nivel_caca(&ci)};
   char qtd[48];
   caca_chave(ci.tipo, ci.alvo, ci.lista, e.chave, sizeof e.chave);
@@ -532,10 +532,11 @@ static void jor_item(Item it, float a) {
   jor_vistos(&ci, qtd, sizeof qtd);
   int so = r.w <= JOR_PE_H + 1;
   jor_pedra(&ci, e.familia, r.x + (so ? 8 : 18), r.y + 8, 40, (float)e.nivel, e.nivel, a);
-  if (so) return;
-  float w = largura(PAPEL(BODY_L), qtd);
-  texto(PAPEL(LABEL), i18n(ci.nome), r.x + 72, r.y + 14, r.w - 94 - (qtd[0] ? w + 12 : 0), t, a);
-  texto(PAPEL(BODY_L), qtd, r.x + r.w - 24 - w, r.y + 14, w + 2, pn_tinta2(SEC, qf(it.id)), a);
+  if (so) { if (pose) gfx_sem_transformar(); return; }
+  float w = largura(TXT_CB_19M, qtd);
+  texto(TXT_CB_22B, i18n(ci.nome), r.x + 72, r.y + 14, r.w - 94 - (qtd[0] ? w + 12 : 0), t, a);
+  texto(TXT_CB_19M, qtd, r.x + r.w - 26 - w, r.y + 17, w + 2, t, a * .62f);
+  if (pose) gfx_sem_transformar();
 }
 
 static const char *jor_opcao_ajuda(int id) {
@@ -627,6 +628,7 @@ static void jor_luz(float a) {
   if (!ajustes_vidro() || gfx_efeitos_minimos()) return;     // no Solido o fundo e liso
   if (jorLuz.contexto != gfx_ctx_geracao()) { memset(&jorLuz, 0, sizeof jorLuz); jorLuz.contexto = gfx_ctx_geracao(); }
   if (jor_filme(jorAtual, &f)) { url = f.poster; if (!url[0]) { arte_filme(&f, &arte); url = arte.poster; } }
+  corviva_definir(url, CORVIVA_DETALHE);   // o botao em foco leva a cor do filme
   if (url[0] && strcmp(url, jorLuz.url[jorLuz.vez]) && fabsf(jorPos[jorAtual].w.v) < 8) {
     GLuint t = tex_obter_larg(url, 176);
     if (t) jor_luz_pintar(url, t);

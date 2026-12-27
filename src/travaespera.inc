@@ -27,7 +27,7 @@ static void espFrases(char *cab, size_t tc, char *sub, size_t ts) {
   } else snprintf(sub, ts, "%s", i18n("Vocês combinaram de ver juntos."));
 }
 
-static void desenhaEspera(const EspVis *v) {
+static void desenhaEspera_(const EspVis *v) {
   GfxRect s = espRect(v->p);
   float c = v->cont, x = TU_ESP_X + 36, w = TU_ESP_W - 72, y = TU_ESP_Y;
   int interativo = tela == TU_ESPERA && !esp.fechando && esp.mFeito && !folhaSaindo;
@@ -64,13 +64,14 @@ static void desenhaEspera(const EspVis *v) {
   }
   gfx_sem_recorte();
 }
+static void desenhaEspera(const EspVis *v) { pn_ilha = 1; desenhaEspera_(v); pn_ilha = 0; }   // folha: foco branco
 
 static void ptrPinSemRede(int i, int b) { (void)b; if (pinEstado == PIN_SEM_REDE) pinTecla = i; }
 static void ptrPinSemRedeOk(int i, int b) { ptrPinSemRede(i, b); if (pinEstado == PIN_SEM_REDE) eventoPin(SDLK_RETURN); }
 
 // O PIN de outra pessoa so se confere pela internet. A tela diz isso e oferece
 // o que da para fazer.
-static void pinSemRede(float a) {
+static void pinSemRede_(float a) {
   static const char *const ROT[] = { "Tentar de novo", "Ver outra coisa" }, *const ICO[] = { "aj_rotate-cw", "aj_shuffle" };
   static const char dono;
   int com[TRAVA_MEMBROS], nc = membrosComPin(com, TRAVA_MEMBROS);
@@ -96,3 +97,4 @@ static void pinSemRede(float a) {
     x += bw + 14;
   }
 }
+static void pinSemRede(float a) { pn_ilha = 1; pinSemRede_(a); pn_ilha = 0; }   // folha: foco branco

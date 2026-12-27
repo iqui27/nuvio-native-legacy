@@ -1,8 +1,9 @@
 // PADRAO NUVIO (fluxo07.pen: l3WL1e e b3mnMU; docs/motion/README.md).
 //
-// Branco e onde voce esta. O certo mostra o que esta escolhido. A cor de
-// destaque fica no icone, com o brilho igualado do acetinado (acetinado.h). Quem
-// escolheu Discreto em "Estilo do foco" ve um vidro claro no lugar do branco.
+// O BOTAO E A ABA SAO OS MESMOS DO CINEMA B (bt, detail_troca.inc; dono, 27/12: "temos
+// que manter esse padrao"): na pagina, vidro escuro com o fio de luz em repouso e, em
+// foco, a cor da arte no material acetinado. Dentro da Ilha e das folhas (pn_ilha), e na
+// linha de lista, no cartao e na tecla, o foco e branco; ali vale o "Estilo do foco".
 //
 // Todo botao, cartao, linha e aba do Perfil pinta o foco por aqui: placa,
 // sombra e tinta tem um dono so. O texto continua com cada tela.
@@ -14,6 +15,7 @@
 #include "focovivo.h"
 #include "gfx.h"
 #include "motion_nuvio.h"
+#include "movfoco.h"
 #include "movimento.h"
 #include "nv_tokens.h"
 #include "text.h"
@@ -214,32 +216,61 @@ static inline void pn_placa(GfxRect r, float raio, int ligado, float f, float a)
   if (some > 0) gfx_cor(r, rr > .5f ? .5f : rr, GFX_TOK_RGB(t), GFX_TOK_A(t) * a * some);
   pn_foco(r, raio, a * f);
 }
-// Aba e filtro: sem fundo em repouso; a escolhida tem placa e o certo.
-static inline void pn_aba(GfxRect r, int ligado, float f, float a) {
-  if (ligado) pn_placa(r, r.h, 1, f, a); else pn_foco(r, r.h, a * pn_luz(f));
+// ---- BOTAO E ABA DA PAGINA. Medidas do bt(): 56 = 22 | icone 22 | 10 | 22/600 | 26;
+// 44 = 16 | icone 19 | 8 | 20/600 | 18.
+__attribute__((weak)) int pn_ilha = 0;     // 1 enquanto se desenha dentro da Ilha ou de uma folha
+static inline unsigned pn_tinta_botao(unsigned repouso, float f) {
+  return pn_ilha ? pn_tinta(repouso, f) : pn_mistura(repouso, movfoco_tinta(1, 1), pn_luz(f));
 }
-
-// O botao inteiro. O peso do rotulo nao muda no foco: a caixa fica parada.
-// 56: recuo 26, icone 22, vao 10. Fino, 44: recuo 18, icone 19, vao 8.
-static inline float pn_botao_w(const char *rotulo, const char *icone) {
-  return 52 + (icone ? 32 : 0) + (float)txt_largura(PN_TXT(LABEL), rotulo);
+static inline void pn_material(GfxRect r, int aba, float sel, float f, float a) {
+  float k = pn_luz(f), q = 1 - k;
+  if (a <= .002f) return;
+  if (pn_ilha) {
+    if (aba && sel < .004f) pn_foco(r, r.h, a * k); else pn_placa(r, r.h, sel > .5f, f, a);
+    return;
+  }
+  if (aba) { if (sel > .004f) gfx_cor(r, .5f, 1, 1, 1, .15f * a * sel * q); }
+  else {
+    gfx_cor(r, .5f, .02f, .024f, .03f, .30f * a * q);      // escurece a arte sob o vidro
+    gfx_cor(r, .5f, 1, 1, 1, (.10f + .10f * sel) * a * q);
+  }
+  if (!aba || k > .004f) movfoco_acetinado(r, pn_idade, k, aba ? k * a : a);
 }
-static inline float pn_fino_w(const char *rotulo, const char *icone) {
-  return 36 + (icone ? 27 : 0) + (float)txt_largura(PN_TXT(LABEL), rotulo);
+// O icone da um impulso curto quando o foco chega.
+static inline void pn_icone(GfxRect r, const char *nome, unsigned cor, float f, float a) {
+  float t = pn_idade, k = f > .3f && t < .6f && !anim_politica_reduzida ? .5f * expf(-8.4f * t) * sinf(18.2f * t) : 0;
+  movfoco_icone(r, nome, GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a, k, movfoco_giro(nome));
 }
-static inline void pn_botao(GfxRect r, const char *rotulo, const char *icone, float f, float a) {
-  int fino = r.h < 50;
-  float d = fino ? 19 : 22, ic = icone ? d + (fino ? 8 : 10) : 0;
-  unsigned t = pn_tinta(NV_C_GLASS_FG, f), s = pn_sinal(NV_C_GLASS_FG, f);
-  TxtLinha l = txt_linha_corta_bruta(PN_TXT(LABEL), rotulo, 255, 255, 255, 255, r.w - ic - (fino ? 24 : 36));
-  float x = r.x + (r.w - ic - (float)l.w) * .5f;
-  int pose = f > .002f && !gfx_transformado();
+static inline TxtEstilo pn_rotulo(int fino) { return fino ? TXT_CB_20B : TXT_CB_22B; }
+static inline float pn_pilula_w(const char *rot, const char *ico, const char *num, int fino) {
+  float w = (float)txt_largura(pn_rotulo(fino), rot) + (fino ? (ico ? 61 : 36) : ico ? 80 : 52);
+  return w + (num && num[0] ? (fino ? 7 : 9) + (float)txt_largura(TXT_CB_19M, num) : 0);
+}
+static inline float pn_botao_w(const char *rotulo, const char *icone) { return pn_pilula_w(rotulo, icone, NULL, 0); }
+static inline float pn_fino_w(const char *rotulo, const char *icone) { return pn_pilula_w(rotulo, icone, NULL, 1); }
+// O botao (ou a aba) inteiro. A altura diz o tamanho; mais largo que o texto, centra.
+static inline void pn_pilula(GfxRect r, const char *rot, const char *ico, const char *num, unsigned repouso, int aba, float sel, float f, float a) {
+  int fino = r.h < 50, tem = num && num[0], pose = f > .002f && !gfx_transformado();
+  float d = fino ? 19 : 22, ic = ico ? d + (fino ? 8 : 10) : 0, pe = ico ? (fino ? 16 : 22) : fino ? 18 : 26, pd = fino ? 18 : 26;
+  float nw = tem ? (fino ? 7 : 9) + (float)txt_largura(TXT_CB_19M, num) : 0;
+  unsigned t = pn_tinta_botao(repouso, f);
+  if (aba) t = (t & ~255u) | (unsigned)(255 * (.70f + .30f * fmaxf(sel, pn_luz(f))) + .5f);
+  if (a <= .002f) return;
+  TxtLinha l = txt_linha_corta_bruta(pn_rotulo(fino), rot, 255, 255, 255, 255, r.w - pe - ic - pd - nw + 2);
+  float x = r.x + pe + fmaxf(0, (r.w - pe - pd - ic - (float)l.w - nw) * .5f), op = GFX_TOK_A(t) * a;
   if (pose) pn_pose(r, 0, f);
-  pn_placa(pn_maior(r, 4, 2, f), r.h, 0, f, a);
-  if (icone) gfx_icone((GfxRect){ x, r.y + (r.h - d) * .5f, d, d }, icone, GFX_TOK_RGB(s), a);
-  txt_desenhar_tom(l, x + ic, r.y + (r.h - (float)l.h) * .5f, GFX_TOK_RGB(t), a);
+  pn_material(pn_maior(r, fino ? 3 : 4, 2, f), aba, sel, f, a);
+  if (ico) pn_icone((GfxRect){ x, r.y + (r.h - d) * .5f, d, d }, ico, t, f, a);
+  txt_desenhar_tom(l, x + ic, r.y + (r.h - (float)l.h) * .5f, GFX_TOK_RGB(t), op);
+  if (tem) {
+    TxtLinha n = txt_linha_bruta(TXT_CB_19M, num, 255, 255, 255, 255);
+    txt_desenhar_tom(n, x + ic + (float)l.w + (fino ? 7 : 9), r.y + (r.h - (float)n.h) * .5f + .5f, GFX_TOK_RGB(t), op * .62f);
+  }
   if (pose) gfx_sem_transformar();
 }
+static inline void pn_botao(GfxRect r, const char *rotulo, const char *icone, float f, float a) { pn_pilula(r, rotulo, icone, NULL, NV_C_GLASS_FG, 0, 0, f, a); }
+static inline float pn_aba_w(const char *rot, const char *num) { return pn_pilula_w(rot, NULL, num, 1); }
+static inline void pn_aba(GfxRect r, const char *rot, const char *num, float sel, float f, float a) { pn_pilula(r, rot, NULL, num, NV_C_GLASS_FG, 1, sel, f, a); }
 
 // A chave, 64 x 36. Ligada enche na tinta do texto e o botao inverte. `on` anda de 0 a 1.
 static inline void pn_chave(float x, float y, float on, float f, float a) {

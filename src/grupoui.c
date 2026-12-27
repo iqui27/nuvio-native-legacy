@@ -217,8 +217,8 @@ static float gr_foco(int zona, int i) {
 }
 
 static unsigned gr_pilula(GfxRect r, float f, unsigned repouso, int selecionado, float a) {
-  pn_placa(pn_maior(r, 4, 2, f), r.h, selecionado, f, a);
-  return pn_tinta(repouso, f);
+  pn_material(pn_maior(r, 4, 2, f), 0, (float)selecionado, f, a);
+  return pn_tinta_botao(repouso, f);
 }
 
 // O que so existe com foco e divide o lugar com o do vizinho: o antigo sai na

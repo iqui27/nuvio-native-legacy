@@ -76,20 +76,8 @@ static void pmDados(void) {
 }
 
 // ------------------------------------------------------------------- controles
-static void pmBotao(GfxRect r, const char *rot, const char *ico, const char *num, float f, float a) {
-  float x = r.x + 26.0f;
-  unsigned sinal = pn_sinal(NV_C_GLASS_FG, f);
-  pn_pose(r, 0, f);
-  pn_placa(pn_maior(r, 4, 2, f), r.h, 0, f, a);
-  if (ico) { gfx_icone((GfxRect){ x, r.y + (r.h - 22.0f) * .5f, 22.0f, 22.0f }, ico, GFX_TOK_RGB(sinal), a); x += 32.0f; }
-  escreverFoco(papelRotulo(), rot, NV_C_GLASS_FG, f, x, r.y + (r.h - 28.0f) * .5f, 0, a);
-  if (num && num[0]) escreverFoco(papelBodyL(), num, NV_C_GLASS_FG_66, f, x + 8.0f + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface()), r.y + (r.h - 28.0f) * .5f, 0, a);
-  gfx_sem_transformar();
-}
-static float pmBotaoW(const char *rot, const char *ico, const char *num) {
-  return 52.0f + (ico ? 32.0f : 0) + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface()) +
-         (num && num[0] ? 8.0f + (float)txt_largura_familia(papelBodyL(), num, txt_fonte_interface()) : 0);
-}
+static void pmBotao(GfxRect r, const char *rot, const char *ico, const char *num, float f, float a) { pn_pilula(r, rot, ico, num, NV_C_GLASS_FG, 0, 0, f, a); }
+static float pmBotaoW(const char *rot, const char *ico, const char *num) { return pn_pilula_w(rot, ico, num, 0); }
 
 static void pmTopoRotulo(int i, const char **rot, const char **ico, char *num, size_t tam) {
   static const char *const R[PM_TOPO_N] = { "Sobre você", "Amigos", "Travas", "Celulares" };
@@ -242,13 +230,13 @@ static void pmMes(Uint32 agora, float a) {
   tempoAtualYM(&ano, &m0);
   if (f > .005f) {
     // O mes em foco e um seletor: a placa abre em volta dele e as setas aparecem.
-    GfxRect r = { x - 26.0f, 178.0f + dy, w + 148.0f, 112.0f };
-    float t = (float)pn_tinta255() / 255.0f;
-    pn_foco(r, PN_CARTAO_R, a * pn_luz(f));
-    gfx_icone((GfxRect){ r.x + r.w - 106.0f, r.y + 38.0f, 36.0f, 36.0f }, "pl_chevron-left", t, t, t, a * f);
-    gfx_icone((GfxRect){ r.x + r.w - 56.0f, r.y + 38.0f, 36.0f, 36.0f }, "pl_chevron-right", t, t, t, a * f * (mesNoLimite(mesSelAno, mesSelMes) ? .3f : 1));
+    GfxRect r = { x - 44.0f, 178.0f + dy, w + 178.0f, 112.0f };
+    float t = GFX_TOK_R(pn_tinta_botao(NV_C_GLASS_FG, 1));
+    pn_material(r, 1, 0, f, a);
+    gfx_icone((GfxRect){ r.x + r.w - 118.0f, r.y + 38.0f, 36.0f, 36.0f }, "pl_chevron-left", t, t, t, a * f);
+    gfx_icone((GfxRect){ r.x + r.w - 68.0f, r.y + 38.0f, 36.0f, 36.0f }, "pl_chevron-right", t, t, t, a * f * (mesNoLimite(mesSelAno, mesSelMes) ? .3f : 1));
   }
-  escreverFoco(papelMetric(), mes, NV_C_GLASS_FG, f, x - 5.0f, 178.0f + dy, 0, a * u);
+  escreverTokBruta(papelMetric(), mes, f > .5f ? pn_tinta_botao(NV_C_GLASS_FG, 1) : NV_C_GLASS_FG, x - 5.0f, 178.0f + dy, 0, a * u);
   alvoHub(x, 178.0f, w * .5f, 112.0f, NULL, ptrPmMes, -1, 0);
   alvoHub(x + w * .5f, 178.0f, w * .5f + 100.0f, 112.0f, NULL, ptrPmMes, 1, 0);
   if (mesSelAno != ano) {
@@ -524,13 +512,10 @@ static void pmHoras(GfxRect r, float a) {
   for (int m = 2, k = 0; m >= 0; m--, k++) {
     const char *s = i18n(MODOS[m]);
     float on = foco_vivo(&horaModo, m, m == horaModo), fa = f * on;
-    float w = (float)txt_largura_familia(papelRotulo(), s, txt_fonte_interface()) + 36.0f + 28.0f * on;
-    unsigned tinta = pn_tinta(NV_C_GLASS_FG, fa);
+    float w = pn_aba_w(s, NULL);
     x = k ? x - w - 8.0f : r.x + r.w - w;
     GfxRect c = { x, r.y - 14.0f - PN_FINO_H, w, PN_FINO_H };
-    pn_aba(pn_maior(c, 2, 2, fa), m == horaModo, fa, a);   // e ela que anda com ← →
-    if (on > .01f) gfx_icone((GfxRect){ x + 18.0f, c.y + 12.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(tinta), a * on);
-    escreverFoco(papelRotulo(), s, m == horaModo ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, fa, x + 18.0f + 28.0f * on, c.y + 8.0f, 0, a);
+    pn_aba(c, s, NULL, on, fa, a);   // e ela que anda com ← →
     alvoHub(c.x, c.y, c.w, c.h, NULL, ptrPmModo, m, 0);
   }
 }
@@ -764,8 +749,8 @@ static void pmAmigosTela(float a) {
     if (p && p->agora) gfx_cor((GfxRect){ r.x + d * .80f, r.y + d * .80f, 26.0f, 26.0f }, .5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), a * u);
     float w = fminf((float)txt_largura_familia(papelTitle(), nome, txt_fonte_interface()), passo - 30.0f);
     GfxRect pl = { cx - w * .5f - 20.0f, 570.0f + dy, w + 40.0f, 44.0f };
-    pn_foco(pl, pl.h, a * u * pn_luz(f));
-    escreverFoco(papelTitle(), nome, NV_C_GLASS_FG, f, pl.x + 20.0f, pl.y + 6.0f, w + 4.0f, a * u);
+    pn_material(pl, 1, 0, f, a * u);
+    escreverTokBruta(papelTitle(), nome, f > .5f ? pn_tinta_botao(NV_C_GLASS_FG, 1) : NV_C_GLASS_FG, pl.x + 20.0f, pl.y + 6.0f, w + 4.0f, a * u);
     if (p && p->nTit > 0) snprintf(st, sizeof st, "%s", p->tit[0].titulo);
     w = fminf((float)txt_largura_familia(papelBody(), st, txt_fonte_interface()), passo - 24.0f);
     escreverTokBruta(papelBody(), st, NV_C_GLASS_FG_66, cx - w * .5f, 628.0f + dy, passo - 20.0f, a * u);

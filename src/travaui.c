@@ -1969,15 +1969,8 @@ static void arteTrava(GfxRect r, const char *url, float raio, float a) {
 
 static float acaoTrava(float x, float y, float limite, const char *rot, const char *icone,
                        int perigo, float f, float a) {
-  float extra = icone ? 32.f : 0.f;
-  TxtLinha l = txt_linha_corta(TU_TXT_T22B, rot, 255, 255, 255, 255, limite - 52.f - extra);
-  GfxRect r = { x, y, l.w + 52.f + extra, TU_BOTAO_H };
-  unsigned base = perigo ? NV_C_STATUS_RED : NV_C_GLASS_FG;
-  unsigned tinta = pn_tinta(base, f), sinal = perigo ? tinta : pn_sinal(base, f);
-  y -= 2.5f * f;
-  pn_placa(pn_maior((GfxRect){ r.x, y, r.w, r.h }, 4, 2, f), r.h, 0, f, a);
-  if (icone) gfx_icone((GfxRect){ x + 26, y + (r.h - 22) * .5f, 22, 22 }, icone, GFX_TOK_RGB(sinal), a);
-  txt_desenhar_tom(l, x + 26 + extra, y + (r.h - l.h) * .5f, GFX_TOK_RGB(tinta), a);
+  GfxRect r = { x, y, fminf(limite, pn_botao_w(rot, icone)), TU_BOTAO_H };
+  pn_pilula(r, rot, icone, NULL, perigo ? NV_C_STATUS_RED : NV_C_GLASS_FG, 0, 0, f, a);
   return r.w;
 }
 

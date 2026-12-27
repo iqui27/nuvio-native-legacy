@@ -238,7 +238,6 @@ static void tokRgbInt(uint32_t tok, int *r, int *g, int *b, int *a) {
 static TxtEstilo papelDisplay(void) { return F00_TXT(DISPLAY); }
 static TxtEstilo papelTitle(void)   { return PN_TXT(TITLE); }
 static TxtEstilo papelBodyL(void)   { return PN_TXT(BODY_L); }
-static TxtEstilo papelRotulo(void)  { return PN_TXT(LABEL); }
 static TxtEstilo papelBody(void)    { return PN_TXT(BODY); }
 static TxtEstilo papelCap(void)     { return PN_TXT(CAPTION); }
 
@@ -728,21 +727,12 @@ static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, 
   if (f < 0.995f) escreverTokBruta(e, s, repouso, x, y, w, a * (1.0f - f));
   if (f > 0.005f) escreverTokBruta(e, s, repouso == NV_C_GLASS_FG_66 ? pn_tinta2_foco() : pn_tinta_foco(), x, y, w, a * f);
 }
-static void desenharChip(GfxRect r, const char *rot, const char *ico,
-                         float f, float ajuste, float af) {
-  unsigned sinal = pn_sinal(NV_C_GLASS_FG, f);
-  pn_placa(pn_maior(r, 4, 2, f), r.h, 0, f, af);
-  float cx = r.x + 26.0f + ajuste;
-  if (ico && ico[0]) {
-    gfx_icone((GfxRect){ cx, r.y + (r.h - 22.0f) * .5f, 22.0f, 22.0f }, ico, GFX_TOK_RGB(sinal), af);
-    cx += 32.0f;
-  }
-  escreverFoco(papelRotulo(), rot, NV_C_GLASS_FG, f, cx, r.y + (r.h - 28.0f) * .5f, r.w - (cx - r.x) - 16.0f, af);
+static void desenharChip(GfxRect r, const char *rot, const char *ico, float f, float ajuste, float af) {
+  (void)ajuste;
+  pn_botao(r, rot, ico && ico[0] ? ico : NULL, f, af);
 }
 
-static float largChip(const char *rot, const char *ico) {
-  return 52.0f + (ico && ico[0] ? 32.0f : 0) + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface());
-}
+static float largChip(const char *rot, const char *ico) { return pn_botao_w(rot, ico && ico[0] ? ico : NULL); }
 
 // --- Desenho: Principal (D-01, D-02, D-04, D-05, D-06, D-07) ----------------
 static void ptrFecharFolha(int a, int b) { (void)a; (void)b; fecharFolha(); }

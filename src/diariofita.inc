@@ -172,10 +172,9 @@ static int dfChips(int *ids) {
 
 static float dfChipLarg(int id, char *num, size_t tam) {
   num[0] = 0;
-  if (id == DF_N) return 63.0f + (float)txt_largura_familia(papelRotulo(), i18n("Sincronização"), txt_fonte_interface());
+  if (id == DF_N) return pn_fino_w(i18n("Sincronização"), "aj_refresh-cw");
   snprintf(num, tam, "%d", D.nFiltro[id]);
-  return 44.0f + 28.0f * foco_vivo(&D.nFiltro, id, id == D.filtro) + (float)txt_largura_familia(papelRotulo(), i18n(FILTRO_ROT[id]), txt_fonte_interface()) +
-         (float)txt_largura_familia(papelBodyL(), num, txt_fonte_interface());
+  return pn_aba_w(i18n(FILTRO_ROT[id]), num);
 }
 
 static void dfBotao(int i, const DiarioEntrada *e, const char **rot, const char **ico) {
@@ -355,10 +354,10 @@ static void dfTopo(float a, int ptr) {
   float pw = (float)txt_largura_familia(papelBodyL(), per, txt_fonte_interface());
   GfxRect r = { x + w + 14.0f, 54.0f, pw + 96.0f, 56.0f };
   // Em foco o mes vira um seletor; em repouso e so o texto.
-  pn_foco(r, r.h, a * pn_luz(f));
-  escreverFoco(papelBodyL(), per, NV_C_GLASS_FG_66, f, r.x + 48.0f * f + 8.0f * (1 - f), r.y + 15.0f, pw + 16.0f, a);
+  pn_material(r, 1, 0, f, a);
+  escreverTokBruta(papelBodyL(), per, f > .5f ? pn_tinta_botao(NV_C_GLASS_FG, 1) : NV_C_GLASS_FG_66, r.x + 48.0f * f + 8.0f * (1 - f), r.y + 15.0f, pw + 16.0f, a);
   if (f > .005f) {
-    float t = (float)pn_tinta255() / 255.0f;
+    float t = GFX_TOK_R(pn_tinta_botao(NV_C_GLASS_FG, 1));
     gfx_icone((GfxRect){ r.x + 14.0f, r.y + 16.0f, 24.0f, 24.0f }, "pl_chevron-left", t, t, t, a * f);
     gfx_icone((GfxRect){ r.x + r.w - 38.0f, r.y + 16.0f, 24.0f, 24.0f }, "pl_chevron-right", t, t, t, a * f * (noMesAtual() ? .3f : 1.0f));
   }
@@ -371,20 +370,8 @@ static void dfTopo(float a, int ptr) {
     int em = focoNaZona(Z_FILTROS) && S.focoIdx == i, ligado = ids[i] == D.filtro;
     float fc = pn_vivo(&D.filtro, ids[i], em), cw = dfChipLarg(ids[i], num, sizeof num);
     GfxRect c = { x, DF_CHIP_Y, cw, DF_CHIP_H };
-    float lx = c.x + 18.0f, ty = c.y + (c.h - 28.0f) * .5f;
-    pn_aba(pn_maior(c, 2, 2, fc), ligado, fc, a);
-    if (ids[i] == DF_N) {
-      unsigned sinal = pn_sinal(NV_C_GLASS_FG, fc);
-      gfx_icone((GfxRect){ lx, c.y + 12.0f, 19.0f, 19.0f }, "aj_refresh-cw", GFX_TOK_RGB(sinal), a);
-      escreverFoco(papelRotulo(), i18n("Sincronização"), NV_C_GLASS_FG_88, fc, lx + 27.0f, ty, 0, a);
-    } else {                               // o certo diz a escolha; o branco, o foco
-      float on = foco_vivo(&D.nFiltro, ids[i], ligado);
-      unsigned tinta = pn_tinta(NV_C_GLASS_FG, fc);
-      if (on > .01f) gfx_icone((GfxRect){ lx, c.y + 12.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(tinta), a * on);
-      lx += 28.0f * on;
-      escreverFoco(papelRotulo(), i18n(FILTRO_ROT[ids[i]]), ligado ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, fc, lx, ty, 0, a);
-      escreverFoco(papelBodyL(), num, NV_C_GLASS_FG_66, fc, lx + 8.0f + (float)txt_largura_familia(papelRotulo(), i18n(FILTRO_ROT[ids[i]]), txt_fonte_interface()), ty, 0, a);
-    }
+    if (ids[i] == DF_N) pn_pilula(c, i18n("Sincronização"), "aj_refresh-cw", NULL, NV_C_GLASS_FG, 1, 0, fc, a);
+    else pn_aba(c, i18n(FILTRO_ROT[ids[i]]), num, foco_vivo(&D.nFiltro, ids[i], ligado), fc, a);
     if (ptr) ponteiro_alvo(c.x, c.y, c.w, c.h, NULL, ptrDfChip, 0, i);
     x += cw + 8.0f;
   }
@@ -589,11 +576,8 @@ static void dfNota(float v, float a, int ptr) {
       int g = l * TAG_COLS + c, on = (S.folhaEnt.tags & (1u << g)) != 0;
       const char *rot = i18n(TAG_ROT[g]);
       float f = pn_vivo(&S.notaLinha, 200 + g, S.notaLinha == 1 + l && S.notaCol == c);
-      GfxRect r = { cx, y, 36.0f + (on ? 28.0f : 0) + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface()), PN_FINO_H };
-      unsigned tinta = pn_tinta(NV_C_GLASS_FG, f);
-      pn_aba(pn_maior(r, 2, 2, f), on, f, k);
-      if (on) gfx_icone((GfxRect){ r.x + 18.0f, r.y + 12.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(tinta), k);
-      escreverFoco(papelRotulo(), rot, on ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, f, r.x + 18.0f + (on ? 28.0f : 0), r.y + 8.0f, 0, k);
+      GfxRect r = { cx, y, pn_fino_w(rot, on ? "aj_check" : NULL), PN_FINO_H };   // varias ao mesmo tempo: a escolhida leva o certo
+      pn_pilula(r, rot, on ? "aj_check" : NULL, NULL, NV_C_GLASS_FG, 1, (float)on, f, k);
       if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, clickTag, g, 0);
       cx += r.w + 8.0f;
     }

@@ -270,7 +270,7 @@ void ilha_avisar(const char *chave, int tipo, const char *icone,
 const char *i18n(const char *s) { return s ? s : ""; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { if (r) *r = 0.2f; if (g) *g = 0.6f; if (b) *b = 1.0f; return 0.0f; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.4f; *g = 0.8f; *b = 1.0f; }
 int ajustes_tinta_foco(void) { gTintasFoco++; return 20; }
 int ajustes_animacoes_reduzidas_usuario(void) { return gReduzida; }

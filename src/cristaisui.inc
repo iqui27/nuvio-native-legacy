@@ -30,18 +30,8 @@ static void ui_limite(int dx) {
 }
 
 // Botao: cresce no lugar, com o acento de Ajustes.
-static float ui_botao_w(const char *nome, const char *num) {
-  return 84 + largura(PAPEL(LABEL), nome) + (num && num[0] ? 8 + largura(PAPEL(BODY_L), num) : 0);
-}
-static void ui_botao(GfxRect r, int id, const char *nome, const char *icone, const char *num, float a) {
-  float f = qf(id);
-  pn_pose(r, 0, f);
-  Tinta t = capsula(r, id, 0, a), sinal = pn_sinal(PRI, f);
-  gfx_icone((GfxRect){r.x + 26, r.y + (r.h - 22) / 2, 22, 22}, icone, GFX_TOK_RGB(sinal), a);
-  texto(PAPEL(LABEL), nome, r.x + 58, r.y + (r.h - 28) / 2, r.w - 62, t, a);
-  if (num && num[0]) texto(PAPEL(BODY_L), num, r.x + 66 + largura(PAPEL(LABEL), nome), r.y + (r.h - 28) / 2, 80, pn_tinta2(SEC, f), a);
-  gfx_sem_transformar();
-}
+static float ui_botao_w(const char *nome, const char *num) { return pn_pilula_w(nome, "", num, 0); }
+static void ui_botao(GfxRect r, int id, const char *nome, const char *icone, const char *num, float a) { pn_pilula(r, nome, icone, num, PRI, 0, 0, qf(id), a); }
 
 static void ui_titulo(const char *pagina, const char *frase, const char *apoio, float a) {
   float dy, u = ui_chega(0, &dy);
@@ -309,12 +299,7 @@ static void pagina_comecar(float a) {
     texto(PAPEL(BODY_L), s, r.x + 160, r.y + 364, r.w - 190, SEC, a * u);
     if (f > .01f) {
       GfxRect b = {r.x + 32, r.y + r.h - 88, r.w - 64, 56};
-      Tinta sinal = pn_sinal(PRI, 1);
-      const char *n = i18n("Começar jornada");
-      pn_foco(b, b.h, a * u * pn_luz(f));
-      float w = largura(PAPEL(LABEL), n) + 32;
-      gfx_icone((GfxRect){b.x + (b.w - w) / 2, b.y + 17, 22, 22}, "aj_play", GFX_TOK_RGB(sinal), a * u * f);
-      texto(PAPEL(LABEL), n, b.x + (b.w - w) / 2 + 32, b.y + 14, b.w, tinta_foco(), a * u * f);
+      pn_botao(b, i18n("Começar jornada"), "aj_play", 1, a * u * pn_luz(f));
     }
     gfx_sem_transformar();
   }
@@ -386,9 +371,7 @@ static void catalogo_abrir(int volta) {
   foco = catNVis ? K_ITEM0 : T_ABA0;
 }
 
-static float cat_aba_w(int i, const char *num) {
-  return 44 + 28 * foco_vivo(&catFiltro, i, i == catFiltro) + largura(PAPEL(LABEL), i18n(CF_ROT[i])) + largura(PAPEL(BODY_L), num);
-}
+static float cat_aba_w(int i, const char *num) { return pn_aba_w(i18n(CF_ROT[i]), num); }
 
 static void pagina_catalogo(float a) {
   char s[128], k[96];
@@ -400,10 +383,7 @@ static void pagina_catalogo(float a) {
     snprintf(s, sizeof s, "%d", n);
     float on = foco_vivo(&catFiltro, i, i == catFiltro), w = cat_aba_w(i, s);
     GfxRect r = {x, 138 + dy, w, PN_FINO_H};
-    Tinta t = capsula(r, id, i == catFiltro, a * u);
-    if (on > .01f) gfx_icone((GfxRect){x + 18, r.y + 12, 20, 20}, "aj_check", GFX_TOK_RGB(t), a * u * on);
-    texto(PAPEL(LABEL), i18n(CF_ROT[i]), x + 18 + 28 * on, r.y + 8, w, t, a * u);
-    texto(PAPEL(BODY_L), s, x + w - 18 - largura(PAPEL(BODY_L), s), r.y + 8, 80, pn_tinta2(SEC, qf(id)), a * u);
+    pn_aba(r, i18n(CF_ROT[i]), s, on, qf(id), a * u);
     x += w + 8;
   }
   GfxRecorteAnt rec = gfx_recorte_dentro(0, 200, Q_W, Q_H - 200);
@@ -545,7 +525,7 @@ static GfxRect r_rosto(int i) {
 static const char *papel_nome(int tipo);
 static GfxRect r_papel(int i) {           // encostados na margem direita, cada um do tamanho do nome
   float x = 1824, w = 0;
-  for (int k = 3; k >= i; k--) { w = fmaxf(130, largura(PAPEL(BODY_L), papel_nome(PES_TIPO[k])) + 56); x -= w + (k < 3 ? 12 : 0); }
+  for (int k = 3; k >= i; k--) { w = fmaxf(130, pn_botao_w(papel_nome(PES_TIPO[k]), NULL)); x -= w + (k < 3 ? 12 : 0); }
   return (GfxRect){x, 712, w, 56};
 }
 
@@ -609,8 +589,8 @@ static void pagina_pessoas(float a) {
       // Em foco o nome vira pilula branca, como nos Amigos; o rosto so cresce.
       GfxRect n = {96 + 250 * (float)(i - pesTopo) - 25 + uiLimite.x * (foco >= B_PESSOA0), 606 + dy, 250, 34};
       float nw = fminf(largura(PAPEL(BODY_L_STRONG), p->nome) + 32, 250);
-      pn_foco((GfxRect){n.x + (n.w - nw) / 2, n.y - 3, nw, 40}, 20, a * u * pn_luz(f));
-      centro(i == pesAtual ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L), p->nome, n, pn_tinta(i == pesAtual ? PRI : SEC, f), a * u);
+      pn_material((GfxRect){n.x + (n.w - nw) / 2, n.y - 3, nw, 40}, 1, 0, f, a * u);
+      centro(i == pesAtual ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L), p->nome, n, pn_tinta_botao(i == pesAtual ? PRI : SEC, f), a * u);
       n.y += 38;
       centro(PAPEL(BODY), papel_nome(pes_tipo(i)), n, SEC, a * u);
     }
@@ -632,8 +612,7 @@ static void pagina_pessoas(float a) {
     GfxRect r = r_papel(i);
     if (!consulta[0]) break;             // a sugestao ja traz o papel certo
     r.y += dy;
-    Tinta t = capsula(r, id, sel, a * u);
-    centro(PAPEL(BODY_L), papel_nome(PES_TIPO[i]), r, sel || qf(id) > .5f ? t : pn_tinta2(SEC, qf(id)), a * u);
+    pn_pilula(r, papel_nome(PES_TIPO[i]), NULL, NULL, PRI, 0, (float)sel, qf(id), a * u);
   }
   if (!tem) return;
   int n = caca_n_filmes(idx), cabe = 13, vao = 134, ini = 0;

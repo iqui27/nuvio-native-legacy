@@ -174,7 +174,6 @@ static TxtEstilo papelHero(void)    { return F00_TXT(HERO); }
 static TxtEstilo papelDisplay(void) { return F00_TXT(DISPLAY); }
 static TxtEstilo papelTitle(void)   { return PN_TXT(TITLE); }
 static TxtEstilo papelBodyL(void)   { return PN_TXT(BODY_L); }
-static TxtEstilo papelRotulo(void)  { return PN_TXT(LABEL); }     // botao e cartao, sempre no mesmo peso
 static TxtEstilo papelBody(void)    { return PN_TXT(BODY); }
 static TxtEstilo papelCap(void)     { return PN_TXT(CAPTION); }
 static TxtEstilo papelMetric(void)  { return F00_TXT(METRIC); }

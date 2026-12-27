@@ -121,49 +121,32 @@ void pessoas_botao(GfxRect r, const char *rotulo, const char *icone, float f, fl
   pn_botao(r, rotulo, icone, f, a);
 }
 
-// As abas do Padrao Nuvio (44, vao 8, sem fundo): a escolhida tem placa cinza e o
-// certo; em foco ela fica branca. O certo abre e fecha junto com a troca.
-#define PE_ABA_CERTO 28.f
-static float peAbaW(const char *rotulo, const char *cnt, float k) {
-  return 36.f + PE_ABA_CERTO * k + (float)txt_largura(PN_TXT(LABEL), rotulo) + (cnt && cnt[0] ? 8.f + (float)txt_largura(PN_TXT(BODY_L), cnt) : 0);
+// As abas da pagina (pn_aba): 44, vao 8, sem fundo; a escolhida em cinza.
+static const char *peAbaN(const int *contagens, int i, char *c, size_t tam) {
+  c[0] = 0;
+  if (contagens && contagens[i] > 0) snprintf(c, tam, "%d", contagens[i]);
+  return c;
 }
 float pessoas_abas_largura(const char *const *rotulos, const int *contagens, int n) {
-  float w = PE_ABA_CERTO + 8.f * (float)(n - 1);
-  for (int i = 0; i < n; ++i) {
-    char c[12] = "";
-    if (contagens && contagens[i] > 0) snprintf(c, sizeof c, "%d", contagens[i]);
-    w += peAbaW(rotulos[i], c, 0);
-  }
+  float w = 8.f * (float)(n - 1);
+  char c[12];
+  for (int i = 0; i < n; ++i) w += pn_aba_w(rotulos[i], peAbaN(contagens, i, c, sizeof c));
   return w;
 }
 void pessoas_abas(float x, float y, float limite, const char *const *rotulos, const int *contagens,
                   int n, float atual, float f, float a, GfxRect *alvos) {
+  char c[12];
   if (n < 1 || n > ABA_N) return;
   float vaos = 8.f * (float)(n - 1), escala = fminf(1.f, (limite - vaos) / (pessoas_abas_largura(rotulos, contagens, n) - vaos));
   atual = anim_clamp(atual, 0.f, (float)(n - 1));
   y += (NV_PESSOAS_CONTROLE_H - PN_FINO_H) * .5f;
   for (int i = 0; i < n; ++i) {
     // A aba que sai apaga e a que entra acende, cada uma no seu lugar.
-    float k = fmaxf(0.f, 1.f - fabsf((float)i - atual)), fa = f * k, tx;
-    char c[12] = "";
-    if (contagens && contagens[i] > 0) snprintf(c, sizeof c, "%d", contagens[i]);
-    float cw = c[0] ? 8.f + (float)txt_largura(PN_TXT(BODY_L), c) : 0;
-    GfxRect r = alvos[i] = (GfxRect){x, y, peAbaW(rotulos[i], c, k) * escala, PN_FINO_H};
-    x += r.w + 8.f;
-    unsigned t = pn_tinta(NV_C_GLASS_FG, fa);
-    int pose = fa > .002f && !gfx_transformado();
-    if (pose) pn_pose(r, 0, fa);
-    if (k > .001f) pn_placa(pn_maior(r, 2, 2, fa), r.h, 1, fminf(fa, 1), a * k);
-    tx = r.x + 18.f;
-    if (k > .001f) gfx_icone((GfxRect){tx, r.y + (r.h - 20.f) * .5f, 20, 20}, "aj_check", GFX_TOK_RGB(t), a * k * k * k);
-    tx += PE_ABA_CERTO * k;
-    TxtLinha l = txt_linha_corta_bruta(PN_TXT(LABEL), rotulos[i], 255, 255, 255, 255, r.x + r.w - 18.f - cw - tx);
-    txt_desenhar_tom(l, tx, r.y + (r.h - (float)l.h) * .5f, GFX_TOK_RGB(t), a * (.88f + .12f * k));
-    if (c[0]) {
-      TxtLinha q = txt_linha_bruta(PN_TXT(BODY_L), c, 255, 255, 255, 255);
-      txt_desenhar_tom(q, tx + (float)l.w + 8.f, r.y + (r.h - (float)q.h) * .5f, GFX_TOK_RGB(t), a * .66f);
-    }
-    if (pose) gfx_sem_transformar();
+    float k = fmaxf(0.f, 1.f - fabsf((float)i - atual));
+    const char *num = peAbaN(contagens, i, c, sizeof c);
+    alvos[i] = (GfxRect){x, y, pn_aba_w(rotulos[i], num) * escala, PN_FINO_H};
+    x += alvos[i].w + 8.f;
+    pn_aba(alvos[i], rotulos[i], num, k, f * k, a);
   }
 }
 

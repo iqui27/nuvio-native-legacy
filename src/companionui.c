@@ -1310,18 +1310,11 @@ static void escopo(Camada c, float y) {
   float x = NV_CP_TXT_X + c.dx, pos = U.parSeg.red ? (float)U.parEscopo : U.parSeg.atual;
   int focado = U.parRow ? -1 : U.parCol;
   y += (NV_CTRL_H - PN_FINO_H) * .5f;
-  // Aba do Padrao Nuvio: a escolhida leva o certo; em foco ela fica branca.
   for (int i = 0; i < 2; i++) {
     float on = anim_clamp(1.0f - fabsf(pos - (float)i), 0.0f, 1.0f), f = pn_vivo(&U.parCol, i, focado == i);
-    float a = camadaFoco(c, fminf(f, 1)), tw = (float)txt_largura(TXT_VOD_22S, rot[i]);
-    GfxRect r = { x, y, 36 + 28 * on + fminf(tw, NV_CP_TXT_W * .5f - 72), PN_FINO_H };
-    int pose = f > .002f && !gfx_transformado();
-    if (pose) pn_pose(r, focado == i ? pn_limX : 0, f);
-    if (on > .002f) pn_placa(pn_maior(r, 2, 2, f), r.h, 1, f, a * on); else pn_foco(pn_maior(r, 2, 2, f), r.h, a * pn_luz(f));
-    if (on > .002f) gfx_icone((GfxRect){ r.x + 18, r.y + 12, 20, 20 }, "aj_check", GFX_TOK_RGB(pn_tinta(NV_C_GLASS_FG, f)), a * on * on * on);
-    TxtLinha l = txt_linha_corta_bruta(TXT_VOD_22S, rot[i], 255, 255, 255, 255, r.w - 36 - 28 * on + 1);
-    txt_desenhar_tom(l, r.x + 18 + 28 * on, r.y + (r.h - (float)l.h) * .5f, GFX_TOK_RGB(pn_tinta(NV_C_GLASS_FG, f)), a);
-    if (pose) gfx_sem_transformar();
+    GfxRect r = { x, y, fminf(pn_aba_w(rot[i], NULL), NV_CP_TXT_W * .5f - 8), PN_FINO_H };
+    if (focado == i) r.x += pn_limX;
+    pn_aba(r, rot[i], NULL, on, f, camadaFoco(c, fminf(f, 1)));
     if (c.ptr && (f > 0.5f || c.a > 0)) ponteiro_alvo(r.x, r.y, r.w, r.h, ptr_par_escopo_focar, ptr_par_escopo, i, versaoAlvos);
     x += r.w + 8;
   }
