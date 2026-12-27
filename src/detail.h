@@ -75,6 +75,15 @@ int  detail_pedido_usuario_pendente(void);
 // app.c, nao esta tela: reabrir a si mesma no meio do proprio desenho e o tipo
 // de coisa que quebra em silencio.
 int  detail_pediu_abrir(void);
+// O titulo que vai abrir e o que a ficha da pessoa pediu para TOCAR (Continuar,
+// Rever)? Consome a intencao, seja qual for a resposta; NULL so a descarta.
+// Chamar ANTES de abrir: a pagina nova a zera.
+int  detail_credito_toca(const CatItem *c);
+// O episodio em que essa serie toca: a reassistida em curso (rewatch_alvo), o
+// parado no meio ou o proximo, sem olhar o foco. 2 = achou pelo historico; 1 =
+// so o primeiro da lista, que vale com ela inteira; 0 = ainda nao se sabe; -1 =
+// a pagina saiu ou a ficha de uma pessoa a cobriu.
+int  detail_credito_episodio(int *temporada, int *episodio);
 // Chamar ANTES de abrir outro titulo com a pagina aberta: guarda o atual para o
 // Voltar retornar a ele em vez de fechar a pagina.
 void detail_volta_notar(int novo);
@@ -99,6 +108,7 @@ int  detail_pediu_marcar(void);       // botao "+"
 // the same requests the on-screen buttons and the "More" island make.
 enum { DETAIL_BARRA_FONTES, DETAIL_BARRA_TRAILER, DETAIL_BARRA_VISTO, DETAIL_BARRA_LISTA };
 void detail_acao_barra(int acao);
+int  detail_trailer_a_caminho(void);  // 1 enquanto o trailer do titulo aberto ainda pode chegar (nada a tocar por ora)
 #ifdef NV_SHOT_HOOKS
 // Capturas: o que tem o foco AGORA na pagina, como a pessoa o ve (rotulo ja
 // traduzido; "" quando nada e focavel: leitor, trailer em tela cheia, transicao;

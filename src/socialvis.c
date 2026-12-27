@@ -895,6 +895,9 @@ void socialvis_definir_perfil_extra(const char *id, const SvPerfil *extra) {
   nExtras++;
 }
 
+#ifdef NV_SOCIALVIS_DEMO
+int socialvis_demo_local;           // captura: vale o perfil de exemplo
+#endif
 int socialvis_perfil(const char *id, SvPerfil *p) {
   int k, i, servidor;
   if (!id || !id[0] || !p) return 0;
@@ -927,7 +930,11 @@ int socialvis_perfil(const char *id, SvPerfil *p) {
     socialvis_comparar(&nada, p->cmp); }
   // O SERVIDOR PRIMEIRO (com NV_SOCIAL_V2): ele e a verdade e muda; o extra
   // guardado e o que valia na ultima leitura (ou os dados de exemplo).
+#ifdef NV_SOCIALVIS_DEMO
+  servidor = socialvis_demo_local ? -1 : svPerfilDoServidor(id, p);
+#else
   servidor = svPerfilDoServidor(id, p);
+#endif
   if (servidor < 0)
     for (i = 0; i < nExtras; i++)
       if (!strcmp(extras[i].id, id)) {

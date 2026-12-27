@@ -36,6 +36,7 @@ int  faixas_ch_sincronia(void);
 // Estilo): o player desenha a legenda onde ela vai tocar, com uma linha de
 // previa quando nao ha fala naquele momento.
 int  faixas_estilo_topo(void);
+int  faixas_previa_estilo(void);   // 1 = mostrar a frase de exemplo no video
 // Abertura animada da folha (0..1): o player apaga o OSD por baixo dela.
 float faixas_anim(void);
 void faixas_evento(const SDL_Event *e);
@@ -85,6 +86,9 @@ const char *faixas_legenda_marca(int i);
 // Notes the playing file's own audio language (audioext_idioma_principal),
 // not while another version plays.
 void faixas_idioma_principal_atualizar(void);
+#ifdef NV_PLAYER_DEBUG
+void faixas_teste_lista(int qual);   // capturas: 2 = faixas de audio, 3 = sincronia fina
+#endif
 // Short label of the active audio track for the Subtitles sheet ("Mais -> Audio >").
 const char *faixas_audio_resumo(void);
 #endif

@@ -319,11 +319,11 @@ int posplay_abrir_relacionados(int idxCatalogo) {
 // episodio repetido na lista oferecia ele mesmo, e com o episodio fora da lista
 // nao oferecia nada enquanto a janela ja estava aberta (e a legenda, subida).
 static int acharProximo(int idxItem, int t, int e) {
-  int n = cat_n_episodios(idxItem), i;
-  const CatEp *base = n > 0 ? cat_episodio(idxItem, 0) : NULL, *px;
+  int n, i;
+  const CatEp *base = cat_episodios(idxItem, &n), *px;
   if (!base) return 0;
   i = prox_indice_seguinte(base, n, t, e);
-  px = i >= 0 ? cat_episodio(idxItem, i) : NULL;
+  px = i >= 0 ? base + i : NULL;
   if (!px) return 0;
   proxT = px->temporada; proxE = px->episodio;
   snprintf(proxNome, sizeof proxNome, "%s", px->nome);
@@ -334,10 +334,10 @@ static int acharProximo(int idxItem, int t, int e) {
 // e fio pelo fontecache. Tudo que le catalogo/conta/perfil fica no fio da UI.
 static void prepararProximo(int ehSerie, double resta) {
   FontecacheEscopo escopo;
-  const CatEp *px;
+  const CatEp *base, *px;
   const CatItem *ci = cat_item(idx);
   long long quando;
-  int t = 0, e = 0, n = cat_n_episodios(idx), proximo;
+  int t = 0, e = 0, n, proximo;
   proximopreparo_passo(preEpisodio);
   if (!ehSerie || !ci || jfid_e(ci->imdb)) {
     proximopreparo_cancelar(); return;
@@ -361,8 +361,9 @@ static void prepararProximo(int ehSerie, double resta) {
       !player_janela_proximo(video ? 60.0 : 10.0)) return;
   player_episodio_atual(&t, &e);
   if (t < 0 || e <= 0) return;
-  proximo = prox_indice_seguinte(n ? cat_episodio(idx, 0) : NULL, n, t, e);
-  px = proximo >= 0 ? cat_episodio(idx, proximo) : NULL;
+  base = cat_episodios(idx, &n);
+  proximo = prox_indice_seguinte(base, n, t, e);
+  px = proximo >= 0 ? base + proximo : NULL;
   if (!px) return;
   quando = prox_episodio_data_ms(px);
   // Desconhecido nao prova que ja estreou: nao gasta rede especulativa.

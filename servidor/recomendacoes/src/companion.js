@@ -786,6 +786,25 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       return noStore(h.json({ ok: 1, dispositivos }));
     }
 
+    // Quem pode usar o aparelho: so um perfil, ou todos desta TV.
+    if (rota === "/v1/companion/dispositivos/escopo" && metodo === "POST") {
+      const tvId = typeof corpo?.tvId === "string" ? corpo.tvId : "";
+      const celId = typeof corpo?.celId === "string" ? corpo.celId : "";
+      const escopo = corpo?.escopo;
+      const dono = Number(corpo?.perfil);
+      if (!ID_HEX_32.test(celId)) return noStore(h.erro("celId invalido", 400));
+      if (escopo !== "perfil" && escopo !== "casa") return noStore(h.erro("escopo invalido", 400));
+      if (escopo === "perfil" && !(Number.isInteger(dono) && dono > 0)) return noStore(h.erro("perfil invalido", 400));
+      const { falha } = await exigirTvDaConta(env, tvId, conta, h);
+      if (falha) return falha;
+      const r = await env.DB.prepare(
+        "UPDATE companion_dispositivo SET escopo = ?, perfil_dono = ? " +
+        "WHERE tv_id = ? AND cel_id = ? AND conta = ? AND revogado = 0 AND estado = 'ativo'"
+      ).bind(escopo, escopo === "casa" ? "0" : String(dono), tvId, celId, conta).run();
+      if (!r.meta?.changes) return noStore(h.erro("dispositivo desconhecido", 404));
+      return noStore(h.json({ ok: 1, escopo, perfilDono: escopo === "casa" ? 0 : dono }));
+    }
+
     if (rota === "/v1/companion/dispositivos/revogar" && metodo === "POST") {
       const tvId = typeof corpo?.tvId === "string" ? corpo.tvId : "";
       const celId = typeof corpo?.celId === "string" ? corpo.celId : "";

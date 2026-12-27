@@ -10,7 +10,7 @@ if [[ ${SANITIZE:-0} == 1 ]]; then
   flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
 fi
 cc "${flags[@]}" tests/persistencia_abort.c src/edremoto.c src/dvr.c src/js.c src/parear.c src/dados.c \
-  -o "$work/seed" -pthread
+  -o "$work/seed" -pthread -lm
 if [[ $(uname -s) == Darwin ]]; then
   # ld64 nao tem --wrap. As copias compiladas so no teste trocam as duas
   # chamadas observadas por nvtest_*; o codigo de persistencia em src/ fica intacto.
@@ -28,11 +28,11 @@ for nome in ('edremoto', 'dvr', 'dados'):
 PYCOPY
   cc "${flags[@]}" -DNV_TESTE_WRAP_ABORT \
     tests/persistencia_abort.c "$work/edremoto.c" "$work/dvr.c" src/js.c src/parear.c "$work/dados.c" \
-    -o "$work/crash" -pthread
+    -o "$work/crash" -pthread -lm
 else
   cc "${flags[@]}" -DNV_TESTE_WRAP_ABORT -Wl,--wrap=fwrite -Wl,--wrap=fprintf \
     tests/persistencia_abort.c src/edremoto.c src/dvr.c src/js.c src/parear.c src/dados.c \
-    -o "$work/crash" -pthread
+    -o "$work/crash" -pthread -lm
 fi
 
 export NUVIO_DADOS="$work/dados"

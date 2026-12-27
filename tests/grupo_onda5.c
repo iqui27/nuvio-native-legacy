@@ -697,23 +697,16 @@ int main(void) {
   grupoui_teste_foco(&acoes, &idx);
   assert(idx == 0 && grupoui_teste_motor_mut()->nPilha == 3);
   enviar_tecla(SDLK_UP); /* Pilha */
-  enviar_tecla(SDLK_UP); /* Clima */
-  enviar_tecla(SDLK_UP); /* Duração */
-  enviar_tecla(SDLK_UP); /* Tipo */
+  enviar_tecla(SDLK_UP); /* Tipo, duração, clima e embaralhar */
   grupoui_teste_foco(&zona, &idx);
   assert(zona != acoes && idx == 0);
-  enviar_tecla(SDLK_RIGHT);
-  enviar_tecla(SDLK_RIGHT);
+  enviar_tecla(SDLK_RETURN); /* Tipo = Filmes */
   enviar_tecla(SDLK_RETURN); /* Tipo = Series */
   assert(grupoui_teste_motor_mut()->filtro.tipo == GR_TIPO_SERIES);
   assert(grupoui_teste_motor_mut()->nPilha == 1);
-  enviar_tecla(SDLK_DOWN);
-  enviar_tecla(SDLK_DOWN);   /* Z_MONT_CLIMA */
   enviar_tecla(SDLK_RIGHT);
-  enviar_tecla(SDLK_RIGHT);
-  enviar_tecla(SDLK_RIGHT);
-  enviar_tecla(SDLK_RIGHT);
-  enviar_tecla(SDLK_RETURN); /* Clima = Leve => pilha vazia! */
+  enviar_tecla(SDLK_RIGHT);  /* Clima */
+  for (int k = 0; k < 4; k++) enviar_tecla(SDLK_RETURN); /* Leve => pilha vazia! */
   assert(grupoui_teste_motor_mut()->nPilha == 0);
   desenhar_quadro(0.016f, 120u, 1);
 
@@ -725,7 +718,9 @@ int main(void) {
   desenhar_quadro(0.016f, 140u, 1);
 
   /* 3. Modal + Sugerir titulo */
-  enviar_tecla(SDLK_LEFT); /* volta de Limpar filtros (2) para + Sugerir titulo (1) */
+  grupoui_teste_foco(&zona, &idx);
+  assert(zona == acoes && idx == 0);   /* Limpar some e o foco vai para a votacao */
+  enviar_tecla(SDLK_RIGHT); /* + Sugerir titulo (1) */
   enviar_tecla(SDLK_RETURN);
   grupoui_teste_modal_sugerir(&aberta, &mIdx);
   assert(aberta == 1);
@@ -749,7 +744,7 @@ int main(void) {
   desenhar_quadro(0.016f, 180u, 1);
 
   /* Carta 0: local usa Super-voto (vale 2 + 1 = 3 pts, vencedor claro) */
-  enviar_tecla(SDLK_LEFT); /* Super-voto (idx 1) */
+  enviar_tecla(SDLK_RIGHT); /* Quero muito (idx 1) */
   enviar_tecla(SDLK_RETURN);
   assert(m->pilha[0].meuVoto == GR_VOTO_SUPER);
   assert(grupo_motor_super_disponivel(m) == 0);

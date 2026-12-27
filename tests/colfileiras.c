@@ -190,6 +190,7 @@ int   cat_copiar_item(int i, CatItem *s) { (void)i; (void)s; return 0; }
 int   cat_completar_sinopse(int i, const char *im, const char *si, const char *ti) { (void)i; (void)im; (void)si; (void)ti; return 0; }
 int cat_completar_basico(int i, const CatItem *c) { (void)i; (void)c; return 0; }
 int   cat_aplicar_localizado(int i, const char *im, const char *ti, const char *si, const char *lo, const char *fu) { (void)i; (void)im; (void)ti; (void)si; (void)lo; (void)fu; return 0; }
+int   cat_aplicar_localizado_lote(const CatLocalizado *v, int n) { (void)v; (void)n; return 0; }
 int   ajustes_tmdb_basico(void)            { return 0; }
 int   ajustes_fundo_addon(void)              { return 0; }
 int   ajustes_logo_addon(void)               { return 0; }

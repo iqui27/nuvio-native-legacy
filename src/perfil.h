@@ -76,26 +76,13 @@ void perfil_evento(const SDL_Event *e);
 void perfil_atualizar(float dt, Uint32 agora);
 void perfil_desenhar(Uint32 agora);
 
-// T-01 Porta -> Pagina (Fluxo 07): 500 ms cubic-bezier(.2,.8,.2,1). O morph corre
-// em perfil_atualizar mesmo com o hub fechado; enquanto ele corre e a tela
-// destino ja esta na frente (Diario), o roteador desenha a cena por aqui:
-//   perfil_t01_ativo    1 durante a ida ou a volta
-//   perfil_t01_visivel  1 enquanto ha superficie a desenhar (inclui p=1 estavel)
-//   perfil_t01_desenhar hub recuando + superficie + conteudo da pagina em fade;
-//                       `pagina(alfa)` desenha so o CONTEUDO (sem fundo/moldura)
-//   perfil_t01_voltar   o roteador avisa ANTES de reabrir o hub: a volta e 1-B(s/500)
-//   perfil_t01_descarta_ok  OK nos primeiros 300 ms da ida e descartado
-int  perfil_t01_ativo(void);
-int  perfil_t01_visivel(void);
-void perfil_t01_desenhar(Uint32 agora, void (*pagina)(float alfa));
-void perfil_t01_voltar(void);
-int  perfil_t01_descarta_ok(void);
-// Fila de 1: D-pad recebido nos primeiros 120 ms (antes do marco M). O roteador chama a cada
-// quadro com destinoPronto = a pagina destino (Diario/Jornadas) ja na frente; devolve 1 uma vez.
-int  perfil_t01_fila_tomar(int destinoPronto, SDL_Event *e);
-// S-21: OK numa porta bloqueada (perfil infantil): devolve 3 (Travas) / 4 (Celulares) uma vez,
-// para o roteador mostrar o aviso visivel em vez de fechar calado.
-int  perfil_pediu_bloqueio(void);
+// O cartao da jornada: o indice dela na lista de caca.h, ou -1.
+int  perfil_pediu_jornada(void);
+int  perfil_pediu_pessoa(void);    // "Encontrar uma pessoa"
+int  perfil_pediu_trakt(void);     // mes vazio: conectar o Trakt em Ajustes
+int  perfil_pediu_grupo(void);     // Amigos: assistir juntos
+// Mapa: o classico que abre uma decada ainda apagada (id do IMDb).
+int  perfil_pediu_titulo(char *id, size_t tam, int *tocar);
 
 // Retorna 1 uma vez apos OK num destaque. `saida`, se nao NULL, recebe copia
 // estavel do item para o app abrir detalhes sem depender do storage interno.
@@ -106,8 +93,6 @@ int perfil_item_selecionado(PerfilDestaque *saida);
 int perfil_pediu_amigo(char *id, size_t tam);
 // Retorna 1 uma vez apos OK no botao "Caca" do canto: o app abre a tela Caca.
 int perfil_pediu_caca(void);
-// Depois de perfil_abrir, na volta do perfil do amigo: reabre o duelo.
-void perfil_voltar_ao_duelo(void);
 
 // Retorna 1 uma vez apos OK em "Diario" dentro da folha "Mais do perfil".
 int perfil_pediu_diario(void);
@@ -123,9 +108,6 @@ void perfil_mes_selecionado(int *ano, int *mes);
 void perfil_definir_sync_epoch(long long epoch);
 
 #ifdef NV_PERFIL_TEST
-void perfil_teste_t01_avancar(float dt);
-float perfil_teste_t01_progresso(float *conteudo);
-unsigned perfil_teste_t01_capturas(void);
 float perfil_teste_t9_esqueleto(void);
 void perfil_teste_definir_agora_ms(Uint32 agoraMs, long long epochAgora);
 void perfil_teste_estado_t9(PerfilEstado est, const char *msg, int carregando, Uint32 inicioCargaMs);

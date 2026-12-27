@@ -51,8 +51,8 @@ static void rpForma(int op, RpForma *f) {
   for (i = 0; i < f->n && i < 64; i++) {
     uxValorTexto(op, rpValor(op, i), b, sizeof b);
     if (strpbrk(b, "0123456789")) dig++;
-    if (SDL_utf8strlen(b) > 10) curto = 0;
-    if ((int)SDL_utf8strlen(b) > larg) larg = (int)SDL_utf8strlen(b);
+    if (r2Letras(b) > 10) curto = 0;
+    if (r2Letras(b) > larg) larg = r2Letras(b);
   }
   f->tipo = ajPaleta(op) || rpLegCor(op) ? RP_COR : f->n > 4 && curto && dig * 10 > f->n * 6 ? RP_NUM : RP_LISTA;
   f->ins = f->tipo == RP_COR || (f->tipo == RP_LISTA && !insTipo(op)) ? 0 : 1;
@@ -240,9 +240,10 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
         gfx_opacidade_grupo = gc;
         continue;
       }
+      al *= r2Apaga(R2A_ESC, viva && !uxRodape, fo, R2A_LINHA);
       if (fo) {
         r2Erguer(c, fo);
-        foco_papel(c, 14, perto * al);
+        if (ajustes_foco_branco()) foco_papel(c, 14, perto * al);
       }
       if (rpOp == AJ_TEX_MB && fora && OPCOES[rpOp].valores) snprintf(b, sizeof b, "%s", i18n(OPCOES[rpOp].valores[v]));
       x = r.x + 62.0f ; xd = c.x + c.w - 16.0f;
@@ -257,7 +258,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
         const char *cru = rpEhFonte(rpOp) ? rpCru(rpOp, v, b, sizeof b) : "";
         x = c.x + 86.0f;
         if (rpOp != AJ_ICONE_APP && rpOp != AJ_LOGO_APP) {
-          GfxRect q = { c.x + 12.0f, yc - 18.75f, 60.0f, 37.5f };
+          GfxRect q = { floorf(c.x + 10.0f), floorf(yc - 20.0f), 64.0f, 40.0f };
           if (rpEhFonte(rpOp) && strncmp(cru, "Igual", 5)) {   // a letra, nela mesma
             TxtLinha l = txt_linha_corta_familia(TXT_G26B, "Aa", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 58.0f, rpFamilia(cru));
             gfx_cor(q, 10.0f / q.h, GFX_TOK_RGB(NV_C_AJ_EMBLEMA_1), al);
@@ -265,7 +266,7 @@ static void r2EscolhaDesenhar(GfxRect r, float a) {
           } else if (em) emDesenhar(em, q, 10.0f, al);
           else {
             gfx_cor(q, 10.0f / q.h, GFX_TOK_RGB(NV_C_AJ_EMBLEMA_1), al);
-            gfx_icone((GfxRect){ q.x + 18.0f, yc - 12.0f, 24.0f, 24.0f }, r2Icone(rpOp), GFX_TOK_RGB(NV_C_GLASS_FG), 0.9f * al);
+            gfx_icone((GfxRect){ q.x + 20.0f, q.y + 8.0f, 24.0f, 24.0f }, r2Icone(rpOp), GFX_TOK_RGB(NV_C_GLASS_FG), 0.9f * al);
           }
         } else x = c.x + 14.0f;
         if (grav) xd -= 34.0f;

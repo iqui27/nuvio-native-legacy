@@ -48,6 +48,14 @@ void farol_home_fileiras(CatItem *lote, int *n, int cap,
 const char *farol_motivo(const char *chaveFil, int coluna,
                          const char *imdb);
 
+// POR QUE ESTES (verso do card do Sense): os motivos da fileira, contados. Mesmo motivo
+// com o mesmo texto soma; o que vem de fonte (salvos, amigos, hora) soma por fonte.
+typedef struct { char rotulo[200]; const char *icone; int n; } FarolMotivoConta;
+int farol_motivos(const char *chaveFil, FarolMotivoConta *out, int max);
+// "Trocar títulos": estes saem do sorteio desta sessao e a fileira se remonta ja, com a
+// Home a vista (foi a pessoa que pediu). 1 = pedido feito.
+int farol_trocar_titulos(const char *chaveFil);
+
 // A geracao da cena adotada: sobe a cada adocao e a cada invalidacao. A
 // Home cacheia o motivo por ela e nao toma trava por quadro.
 unsigned farol_cena_geracao(void);

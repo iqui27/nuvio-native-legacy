@@ -423,13 +423,15 @@ void gfx_anel_fora(GfxRect r, float ra, float fo, float esp, float cr, float cg,
 void gfx_luz_canto(GfxRect r, float ra, float cx, float cy, float al, float cr, float cg, float cb, float ca) { (void)r;(void)ra;(void)cx;(void)cy;(void)al;(void)cr;(void)cg;(void)cb;(void)ca; }
 void gfx_vidro_folha(GfxRect r, float ra, float a) { (void)r;(void)ra;(void)a; }
 GLuint gfx_desfocado(GLuint s, const char *c) { (void)s;(void)c; return 0; }
-void gfx_recorte(float x, float y, float w, float h) { (void)x;(void)y;(void)w;(void)h; recorteProf++; }
-void gfx_sem_recorte(void) { recorteProf--; }
+void gfx_recorte(float x, float y, float w, float h) { (void)x;(void)y;(void)w;(void)h; recorteProf = 1; }
+void gfx_sem_recorte(void) { recorteProf = 0; }   // como no gfx.c: nao e pilha
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
 void gfx_escala_sair(float ant) { (void)ant; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+int ajustes_foco_acento(void) { return 0; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int ajustes_vidro(void) { return 1; }
 GLuint tex_obter_larg(const char *c, float w) { (void)c;(void)w; return 0; }
@@ -444,6 +446,16 @@ float gfx_opacidade_grupo = 1.0f;
 void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) { (void)l;(void)x;(void)y;(void)r;(void)g;(void)b;(void)a; }
 float txt_bloco_corta(TxtEstilo es, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) { (void)es;(void)s;(void)r;(void)g;(void)b;(void)x;(void)y;(void)w;(void)ld;(void)a;(void)ml; return 28.0f; }
 
+void gfx_sombra_caixa_sob(GfxRect r, float ra, float dx, float dy, float b, unsigned c, float a) { (void)r;(void)ra;(void)dx;(void)dy;(void)b;(void)c;(void)a; }
+void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) { (void)r;(void)ra;(void)h;(void)n;(void)p;(void)c; }
+void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry, int n, const float *p, const unsigned *c) { (void)r;(void)cx;(void)cy;(void)rx;(void)ry;(void)n;(void)p;(void)c; }
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo;(void)peso; return 0; }
+float txt_bloco_centro_bruto(TxtEstilo es, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) { (void)es;(void)s;(void)r;(void)g;(void)b;(void)x;(void)y;(void)w;(void)ld;(void)a;(void)ml; return 28.0f; }
+void ponteiro_camada(void) {}
+int ajustes_tinta_foco(void) { return 255; }
+GLuint tex_obter_hero(const char *c) { (void)c; return 0; }
+int cat_copiar_por_id(const char *id, const char *tipo, CatItem *s) { (void)id;(void)tipo;(void)s; return 0; }
+Uint32 SDL_GetTicks(void) { return 1000u; }
 void plrui_material(GfxRect r, float ra, int m, float a) { (void)r;(void)ra;(void)m;(void)a; }
 void plrui_linha_foco(GfxRect r, float ra, float a) { (void)r;(void)ra;(void)a; }
 float plrui_botao(float x, float y, const char *ro, const char *ic, float fo, float a) { (void)x;(void)y;(void)ro;(void)ic;(void)fo;(void)a; return 160.0f; }

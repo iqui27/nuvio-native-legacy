@@ -211,6 +211,23 @@ int main(int argc, char **argv) {
       assert(contapend_reenviar() >= 0);
       assert(trackerTvdb == tvdb && contapend_pendentes() == 0);
       OK("exact TVDB retry target survives journal reopen");
+      // The Simkl episode of a "not watched", the same way.
+      VistoOrigem o, de = {2147483647, 1, 1123};
+      VistoPar r = {22, 38};
+      vistoep_simkl("tt0388629", &r, &de, NULL, 1, NULL, 0);
+      assert(contapend_gesto("tt0388629", "series", &r, 1, 0, VISTO_SIMKL, NULL, 0));
+      vistoep_esquecer(); reabrir();
+      assert(contapend_origem("tt0388629:22:38", 22, 38, &o) && !memcmp(&o, &de, sizeof o));
+      assert(!contapend_origem("tt0388629", 22, 39, &o) && !o.entrada);
+      agora += 1000;   // "watched" has none: it goes by the page's number
+      assert(contapend_gesto("tt0388629", "series", &r, 1, 1, VISTO_SIMKL, NULL, 0));
+      assert(!contapend_origem("tt0388629", 22, 38, &o));
+      // A journal from before: 14 columns.
+      reabrir();
+      free(disco); disco = strdup("V\t-\t0\t1\ttt0388629\tseries\t22\t38\t1759000000000\t0\t\t\t2\t55\n"
+                                  "V\t+\t0\t1\ttt0388629\tseries\t22\t39\t1759000000000\t0\t\t\t2\t0\n");
+      assert(contapend_pendentes() == 2 && !contapend_origem("tt0388629", 22, 38, &o));
+      OK("so does the Simkl episode of a \"not watched\"; an older journal still opens");
     } else {
       assert(!strcmp(argv[1], "progress"));
       assert(contapend_gesto("tt0903747", "series", &pair, 1, 1,

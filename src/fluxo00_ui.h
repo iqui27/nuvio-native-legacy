@@ -35,15 +35,20 @@ static inline void fluxo00_papel(GfxRect r, float raio, float a) {
   gfx_degrade(r, raio, 0, 2, pos, cores);
 }
 
-// O FOCO DOS AJUSTES, das folhas e do teclado: clara ou escura, conforme "Cor do foco".
-// Mudar a cor do foco e mudar estes tokens.
-int ajustes_foco_escuro(void);
-static inline unsigned foco_tinta(void) { return ajustes_foco_escuro() ? NV_C_AJ_FOCO_ESC_TINTA : NV_C_AJ_FOCO_TINTA; }
+// O FOCO DOS AJUSTES, das folhas e do teclado, conforme "Estilo do foco". Claro: branco com letra
+// escura. Discreto: o item so cresce (tfCresce) e os vizinhos apagam; o botao e a tecla, que nao
+// tem superficie propria para crescer, ganham um vidro branco a 17%, 4 px maior de cada lado.
+int ajustes_foco_branco(void);
+static inline unsigned foco_tinta(void) { return ajustes_foco_branco() ? NV_C_AJ_FOCO_TINTA : NV_C_TEXT_PRIMARY; }
 static inline void foco_papel(GfxRect r, float raio, float a) {
-  const float pos[] = {0, 1};
-  if (!ajustes_foco_escuro()) { fluxo00_papel(r, raio, a); return; }
-  { const unsigned cores[] = {fluxo00_alfa(NV_C_AJ_FOCO_ESC_1, a), fluxo00_alfa(NV_C_AJ_FOCO_ESC_2, a)};
-    gfx_degrade(r, raio, 0, 2, pos, cores); }
+  if (ajustes_foco_branco()) {
+    const float pos[] = {0, 1};
+    const unsigned cores[] = {fluxo00_alfa(NV_C_TEXT_PRIMARY, a), fluxo00_alfa(NV_C_AJ_FOCO_CLARO_2, a)};
+    gfx_degrade(r, raio, 0, 2, pos, cores);
+    return;
+  }
+  r.x -= 4; r.y -= 4; r.w += 8; r.h += 8;
+  gfx_cor(r, fminf((raio + 4) / r.h, 0.5f), 1, 1, 1, 0.17f * a);
 }
 
 // Preserva o acento escolhido no tema e o tratamento de outras plataformas.

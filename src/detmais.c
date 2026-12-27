@@ -493,7 +493,8 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
     unsigned cor = NV_C_GLASS_FG;
     float ta = pl * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), GFX_TOK_A(NV_C_GLASS_FG), f);
     TxtLinha t;
-    if (f > 0.01f) gfx_cor(l, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * f * pl);
+    if (f > 0.01f && ajustes_player_foco) gfx_foco_pintar(l, 0.5f, f, pc);
+    else if (f > 0.01f) gfx_cor(l, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ROW_FOCUS), GFX_TOK_A(NV_C_GLASS_ROW_FOCUS) * f * pl);
     gfx_icone((GfxRect){ l.x + DM_ICONE_X, l.y + (l.h - DM_ICONE) * 0.5f, DM_ICONE, DM_ICONE },
               detmais_icone(linhas[i]), GFX_TOK_RGB(cor), ta);
     t = txt_linha_corta(DM_TXT, i18n(detmais_rotulo(linhas[i])), GFX_TOK_BYTES(cor), 255,

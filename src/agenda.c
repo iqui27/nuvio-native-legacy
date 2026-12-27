@@ -1968,6 +1968,13 @@ static void *fioHistorico(void *arg) {
   return NULL;
 }
 
+int agenda_episodios_baixar(const char *imdb, AgEp *saida, int max) {
+  char *corpo = metaprov_meta_com("series", imdb, AG_REDE_S, metaGetAg, NULL, NULL);
+  const int n = corpo ? lerVideos(corpo, saida, max) : 0;
+  free(corpo);
+  return n;
+}
+
 void agenda_historico_pedir(const char *imdb) {
   char id[24];
   HistPedido *p;

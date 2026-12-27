@@ -430,30 +430,88 @@ static void palcoSegmentada(void) {
   memcpy(valor, antes, sizeof antes);
   triIniciar(); quadros(5);
 }
-// Review 6, P1-b: a depth-3 editor blade opened from a SCROLLED parent list
-// keeps the parent's scroll: the opener row stays on screen and keeps the
-// shared focus surface (the old draw zeroed scrollY for every non-top blade).
+// Review 6, P1-b, nas colunas da rodada 2 (secao > submenu > grupo > funcao): a
+// escolha abre dentro da propria linha. A linha que abriu continua inteira na
+// coluna com as opcoes embaixo dela, mesmo quando a lista precisa subir.
+// A linha em foco (com as opcoes, se abertas) dentro da coluna das funcoes.
+static GfxRect palcoLinha(GfxRect *janela) {
+  GfxRect c[4]; float vista;
+  r2Colunas(3, c);
+  vista = c[2].h - R2_LN_INI - 12.0f;
+  *janela = (GfxRect){ c[2].x + 12.0f, c[2].y + R2_LN_INI, c[2].w - 24.0f, vista };
+  return (GfxRect){ janela->x, janela->y + yDoItem(focoItem) - scrollY - r2EscolhaSobe(vista), janela->w, R2_LN_H + r2EscolhaAltura() };
+}
+static int palcoDentro(GfxRect r, GfxRect j) { return r.h > 0 && r.y >= j.y - 1.0f && r.y + r.h <= j.y + j.h + 1.0f; }
+// Um alvo de verdade, desenhado inteiro (a borda da coluna cortaria a altura dele).
+static int palcoAlvo(PonteiroFn focar, int a, float altura) {
+  const PonteiroAlvo *v; int n = ponteiro_teste_lista(&v);
+  for (int i = 0; i < n; i++) if (v[i].focar == focar && v[i].a == a) return v[i].h >= altura * ajustes_tamanho_ajustes() - 1.0f;
+  return 0;
+}
+// A escolha mais funda que, sem a lista andar, ficaria fora da coluna: a linha
+// (rolada = 1) ou so as opcoes dela (rolada = 0).
+static int palcoAbridorFundo(int rolada) {
+  int melhor = -1; float fundo = 0;
+  for (int i = 0; i < AJ_N_TELA; i++) {
+    int op = TELA[i].tipo == IT_OPC ? TELA[i].op : -1; GfxRect c[4]; float vista, y; RpForma f;
+    if (op < 0 || OPCOES[op].tipo != OP_ESCOLHA || ajPaleta(op) || !visivel(i) || !ajOpcaoDisponivel(op) || inativa(op) || soLeitura(op)) continue;
+    focarOpcao(op);
+    if (focoOp != op || !r2PopupServe(op)) continue;
+    r2Colunas(3, c); vista = c[2].h - R2_LN_INI - 12.0f; y = yDoItem(focoItem); rpForma(op, &f);
+    if (rolada ? y + R2_LN_H <= vista + 4.0f : y + R2_LN_H > vista || y + R2_LN_H + f.h <= vista + 4.0f) continue;
+    if (y > fundo) { fundo = y; melhor = op; }
+  }
+  return melhor;
+}
+static void palcoAbrirNoFundo(int rolada) {
+  const char *quando = rolada ? "texto 130%, lista rolada" : "100%, ultimas linhas";
+  int op = palcoAbridorFundo(rolada), prof, v; GfxRect j, r; float rol;
+  char msg[300];
+  snprintf(msg, sizeof msg, "Palco: %s: ha uma escolha que so cabe com a lista subindo", quando);
+  confere(op >= 0, msg);
+  if (op < 0) return;
+  triIniciar(); focarOpcao(op); quadros(120);
+  r = palcoLinha(&j); prof = triProfundidade(); v = valor[op]; rol = scrollY;
+  snprintf(msg, sizeof msg, "Palco: %s: %s inteira na coluna antes de abrir (y %.0f..%.0f de %.0f..%.0f, rolagem %.0f)",
+           quando, CHAVE[op], r.y, r.y + r.h, j.y, j.y + j.h, rol);
+  confere(focoOp == op && palcoDentro(r, j) && palcoAlvo(ajPonteiroItem, focoItem, R2_LN_H) && (rolada ? rol > 1.0f : rol < 1.0f), msg);
+  key(SDLK_RETURN); quadros(120);
+  r = palcoLinha(&j);
+  snprintf(msg, sizeof msg, "Palco: %s: OK abre %s um nivel abaixo; a linha e as opcoes cabem na coluna (y %.0f..%.0f)", quando, CHAVE[op], r.y, r.y + r.h);
+  confere(uxEditor == 1 && uxOp == op && r2PopupAberto() && triProfundidade() == prof + 1 && focoOp == op &&
+          r2EscolhaSobe(j.h) > 1.0f && r.h > R2_LN_H + 60.0f && palcoDentro(r, j), msg);
+  snprintf(msg, sizeof msg, "Palco: %s: a opcao em foco de %s e desenhada inteira", quando, CHAVE[op]);
+  confere(palcoAlvo(rpPontValor, uxPendente, 50.0f), msg);
+  if (rolada) png("p1-palco-prof4-rolado");
+  key(SDLK_ESCAPE); quadros(120);
+  r = palcoLinha(&j);
+  snprintf(msg, sizeof msg, "Palco: %s: Voltar devolve %s no mesmo lugar, sem gravar", quando, CHAVE[op]);
+  confere(!uxEditor && focoOp == op && valor[op] == v && triProfundidade() == prof && fabsf(scrollY - rol) < 1.0f &&
+          palcoDentro(r, j) && palcoAlvo(ajPonteiroItem, focoItem, R2_LN_H), msg);
+}
 static void palcoProfundoRolado(void) {
-  char msg[240];
-  int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO];
+  int antesT = valor[AJ_TAMANHO_AJUSTES], antesE = valor[AJ_ESCALA_TEXTO], antesA = valor[AJ_AVANCADAS]; GfxRect r, j;
   valor[AJ_TAMANHO_AJUSTES] = 2; valor[AJ_ESCALA_TEXTO] = 2; gfx_escala_txt_definir(1.0f);
   layout_modo_definir(0); tela(1920, 1080);
   triIniciar(); focarOpcao(AJ_AMIGOS_ESTILO); triFocar(AJ_AMIGOS_ESTILO); quadros(120);
-  float y = AJ_TOPO + yDoItem(focoItem) - scrollY;
-  confere(focoOp == AJ_AMIGOS_ESTILO && scrollY > 100.0f && y >= AJ_TOPO && y + ajLinhaH(focoItem) <= AJ_BASE &&
-          AJ_TOPO + yDoItem(focoItem) > AJ_BASE + 4.0f, "Palco: scrolled opener visible before opening (off screen without scroll)");
+  r = palcoLinha(&j);
+  confere(focoOp == AJ_AMIGOS_ESTILO && triPai >= 0 && triSubmenu >= 0 && triProfundidade() == 3 && palcoDentro(r, j) &&
+          palcoAlvo(ajPonteiroItem, focoItem, R2_LN_H), "Palco: a funcao de um grupo (nivel 3) esta inteira na coluna antes de abrir");
   key(SDLK_RETURN); quadros(60);
-  confere(uxEditor == 1 && uxOp == AJ_AMIGOS_ESTILO && triProfundidade() == 3, "Palco: OK opens depth-3 choice editor");
-  // 22/12/2026: the list is paged and the editor lives in the inspector; the
-  // opener stays the focused row, whole inside the list island.
-  { GfxRect il = pgListaIlha(), li = pgLinhaR(&pgV, pgV.foco, il, 0);
-    snprintf(msg, sizeof msg, "Palco choice depth 3: opener row focused and visible in the list island (y %.0f..%.0f)", li.y, li.y + li.h);
-    confere(pgV.n > 0 && pgV.l[pgV.foco].op == AJ_AMIGOS_ESTILO && pgListaA > 0.9f &&
-            li.y >= il.y - 1.0f && li.y + li.h <= il.y + il.h + 1.0f, msg); }
-  png("p1-palco-prof3-rolado");
+  r = palcoLinha(&j);
+  confere(uxEditor == 1 && uxOp == AJ_AMIGOS_ESTILO && triProfundidade() == 4, "Palco: OK abre a escolha no nivel 4");
+  confere(focoOp == AJ_AMIGOS_ESTILO && r2PopupAberto() && palcoDentro(r, j) && r.h > R2_LN_H + 60.0f && palcoAlvo(rpPontValor, uxPendente, 50.0f),
+          "Palco: nivel 4: a linha que abriu continua em foco, inteira, com as opcoes embaixo");
+  png("p1-palco-prof4");
   key(SDLK_ESCAPE); quadros(20);
-  triIniciar();
-  valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; gfx_escala_txt_definir(ajustes_escala_texto());
+  // Menus compridos: as Avancadas ligadas, a 100% e com o texto a 130%.
+  valor[AJ_AVANCADAS] = 0;
+  palcoAbrirNoFundo(0);
+  gfx_escala_txt_definir(1.3f); tela(1920, 1080);
+  confere(triBladeLayout() && r2Vale(), "Palco: a 130% continua nas colunas");
+  palcoAbrirNoFundo(1);
+  valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; valor[AJ_AVANCADAS] = antesA; gfx_escala_txt_definir(ajustes_escala_texto());
+  tela(1920, 1080); triIniciar();
   quadros(5);
 }
 static void palcoChoiceEditorRender(void) {
@@ -463,16 +521,18 @@ static void palcoChoiceEditorRender(void) {
   layout_modo_definir(0); tela(1920, 1080);
   triIniciar(); focarOpcao(AJ_TELA_ABERTURA); triFocar(AJ_TELA_ABERTURA);
   confere(nValores(AJ_TELA_ABERTURA) == 2, "Palco: video-opening choice has two values");
+  // Abertura e fim > Tela de abertura: a funcao mora no nivel 3 e a escolha abre no 4.
+  confere(triPai >= 0 && triSubmenu >= 0 && triProfundidade() == 3, "Palco: video-opening row is at depth 3 (submenu > group)");
   uxAbrirEditor(AJ_TELA_ABERTURA);
   quadros(4);
-  confere(uxEditor == 1 && uxOp == AJ_TELA_ABERTURA && triProfundidade() == 3,
+  confere(uxEditor == 1 && uxOp == AJ_TELA_ABERTURA && triProfundidade() == 4,
           "Palco: video-opening editor renders without recursive geometry");
   key(SDLK_ESCAPE); quadros(20);
   confere(!uxEditor && focoOp == AJ_TELA_ABERTURA && valor[AJ_TELA_ABERTURA] == salvo,
           "Palco: Back cancels choice editor and restores opener");
   uxAbrirEditor(AJ_TELA_ABERTURA); quadros(4);
   key(SDLK_ESCAPE); quadros(20);
-  confere(!uxEditor && triProfundidade() == 2, "Palco: repeated choice open and Back remain stable");
+  confere(!uxEditor && focoOp == AJ_TELA_ABERTURA && triProfundidade() == 3, "Palco: repeated choice open and Back remain stable");
   valor[AJ_TELA_ABERTURA] = salvo;
   triIniciar();
   valor[AJ_TAMANHO_AJUSTES] = antesT; valor[AJ_ESCALA_TEXTO] = antesE; gfx_escala_txt_definir(ajustes_escala_texto());
@@ -675,16 +735,35 @@ static void r2CliqueSecaoNaoGrava(void) {
   for (int i = 0; i < n; i++) if (v[i].focar == triPontSecao || v[i].ativar == triPontSecaoAbrir || v[i].focar == triPontChip) alvos++;
   confere(alvos == 0, "r2: sem alvos de secao/chips durante a edicao");
   for (int j = 0; j <= nSecoes && alvo < 0; j++) if (j != sec && !triParental(j)) alvo = j;
-  if (alvo >= 0 && triSecRowRect(triSecR(), alvo, &r, NULL, NULL, NULL)) {
+  // Nas colunas a secao e o icone do trilho (r2SecoesEm); triSecRowRect e da ilha antiga.
+  if (alvo >= 0 && r2Vale()) { GfxRect t = triSecR(); float h, y = r2SecaoY(alvo, t, &h); r = (GfxRect){ t.x + 12.0f, t.y + y, t.w - 24.0f, h }; }
+  if (alvo >= 0 && (r2Vale() || triSecRowRect(triSecR(), alvo, &r, NULL, NULL, NULL))) {
     float s = ajustes_tamanho_ajustes();
     float cx = (r.x + r.w * 0.5f) * s, cy = (r.y + r.h * 0.5f) * s;
     int i;
     n = ponteiro_teste_lista(&v);
     i = ponteiro_achar(v, n, cx, cy);
     printf("r2: alvo sob o clique na secao %d: %d de %d (%.0f,%.0f)\n", alvo, i, n, cx, cy);
-    confere(i >= 0 && !v[i].focar && !v[i].ativar,
+    // Um alvo com `focar` vira OK (ponteiro.c). Fora do bloco so vale o anteparo
+    // inerte ou o que cancela a escolha aberta na lista (rpPontFora).
+    confere(i >= 0 && !v[i].focar && (r2PopupAberto() ? v[i].ativar == rpPontFora : !v[i].ativar),
             "r2: sob o clique na secao ha um anteparo (o clique fora nao vira OK)");
     clique(cx, cy);
+    confere(!uxEditor && uxOp == AJ_HOME_LAYOUT && focoOp == AJ_HOME_LAYOUT && triIlha == TRI_LISTA && valor[AJ_HOME_LAYOUT] == salvo,
+            "r2: o clique fora fecha a escolha e descarta o rascunho, com o foco na mesma linha");
+    // No mesmo ponto, com a escolha fechada, o trilho volta a ser da secao: o ponto clicado era mesmo ela.
+    quadros(30); n = ponteiro_teste_lista(&v); i = ponteiro_achar(v, n, cx, cy);
+    confere(i >= 0 && v[i].ativar == triPontSecao && v[i].a == alvo, "r2: sem edicao o mesmo ponto e a secao do trilho");
+    // Editor que mora no inspetor: o anteparo e inerte, o rascunho continua aberto.
+    { int antes = valor[AJ_FILTRO_TAM_MAX], pend;
+      uxAbrirEditor(AJ_FILTRO_TAM_MAX); quadros(4); pend = uxPendente;
+      n = ponteiro_teste_lista(&v); i = ponteiro_achar(v, n, cx, cy);
+      confere(uxEditor == 1 && !r2PopupAberto() && i >= 0 && !v[i].focar && !v[i].ativar,
+              "r2: com o editor no inspetor o anteparo sob a secao e inerte");
+      clique(cx, cy);
+      confere(uxEditor == 1 && uxOp == AJ_FILTRO_TAM_MAX && uxPendente == pend && valor[AJ_FILTRO_TAM_MAX] == antes && secAtual == sec,
+              "r2: clicar fora do inspetor nao confirma, nao grava e nao troca de secao");
+      key(SDLK_ESCAPE); quadros(4); if (uxEditor) uxCancelar(); }
   }
   else confere(0, "r2: ha outra secao com retangulo para clicar");
   confere(valor[AJ_HOME_LAYOUT] == salvo && secAtual == sec,
@@ -707,9 +786,9 @@ static void r2RolagemDoPai(void) {
   for (int i = bloco + 1; i < secFim(AJS_REPRODUCAO) && outro < 0; i++)
     if (i != focoItem && triDono(i) == bloco && focavel(i)) outro = i;
   if (outro < 0) { confere(0, "r2: o topico tem uma segunda linha focavel"); key(SDLK_ESCAPE); return; }
-  triRolPai = 120.0f;
+  triRolSalva[0] = 120.0f;
   ajPonteiroItem(outro, 0);
-  confere(triSubmenu == bloco && focoItem == outro && triRolPai == 120.0f,
+  confere(triSubmenu == bloco && focoItem == outro && triRolSalva[0] == 120.0f,
           "r2: ponteiro dentro do topico aberto preserva a rolagem salva do pai");
   triSubVoltar();
   confere(triSubmenu < 0 && fabsf(scrollY - 120.0f) < 0.01f, "r2: Voltar restaura a rolagem salva do pai");
@@ -916,6 +995,54 @@ static int luzEm(GfxRect r, GfxRect fora) {
   free(px);
   return n;
 }
+// A luz media de um retangulo do quadro desenhado (o aviso sob o veu da folha).
+static float luzMedia(GfxRect r) {
+  float sc = ajustes_tamanho_ajustes(); double soma = 0; int n;
+  int x0 = (int)fmaxf(0.0f, r.x * sc), x1 = (int)fminf((float)telaW, (r.x + r.w) * sc);
+  int y0 = (int)fmaxf(0.0f, r.y * sc), y1 = (int)fminf((float)telaH, (r.y + r.h) * sc);
+  unsigned char *px;
+  if (x1 <= x0 || y1 <= y0) return 0;
+  n = (x1 - x0) * (y1 - y0) * 4; px = malloc((size_t)n); assert(px);
+  glReadPixels(x0, telaH - y1, x1 - x0, y1 - y0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  for (int i = 0; i < n; i += 4) soma += px[i] + px[i + 1] + px[i + 2];
+  free(px);
+  return (float)(soma / (n / 4 * 3));
+}
+// Rodada 2: "Ajuste salvo" sai pela Ilha, no canto do relogio. A folha nasce nesse
+// canto e o cobre inteiro, entao com ela na tela o aviso e do rodape; e o rodape
+// aparece e apaga mesmo com a pagina de tras parada na copia (ajPisoPronto).
+static void r5AvisoIlhaOuRodape(void) {
+  GfxRect fo = folhaCaixa(), av; TxtLinha t; float com, sem; int parada;
+  const float cantoD = NV_TELA_W - REL_MARGEM_D, topoI = REL_TOPO, baseI = REL_TOPO + REL_H, s = ajustes_tamanho_ajustes();
+  confere(ajFolha.aberta && (fo.x + fo.w) * s > cantoD - 1.0f && fo.x * s < cantoD - 200.0f && fo.y * s <= topoI + 1.0f && (fo.y + fo.h) * s >= baseI,
+          "r5: a folha ocupa o canto da Ilha (um aviso la cobriria o cabecalho dela)");
+  confere(!ilha_tem("ajustes-salvo") && triRodapeAviso(), "r5: com a folha aberta \"Ajuste salvo\" nao vai para a Ilha");
+  t = ajTxtC(TXT_V2_24, uxAviso, 700.0f);
+  av = (GfxRect){ triAvisoFim(triXFim(), NV_VTELA_H - 46.0f) - t.w - 34.0f, NV_VTELA_H - 46.0f - 14.0f, t.w + 34.0f, 28.0f };
+  uxAviso[0] = 0; quadros(20); SDL_Delay(200); quadros(4); SDL_Delay(200); quadros(4);
+  parada = ajFolha.piso == 2; sem = luzMedia(av);
+  uxNotificar("Ajuste salvo nesta TV."); uxAvisoAte = relogio + 600000; quadros(20);
+  com = luzMedia(av);
+  SDL_Delay(200); quadros(4); SDL_Delay(200); quadros(4);
+  printf("r5: rodape sob a folha: luz %.2f sem aviso, %.2f com, %.2f com a pagina parada (copia em uso %d)\n", sem, com, luzMedia(av), parada);
+  confere(parada && com > sem + 1.0f && luzMedia(av) > sem + 1.0f, "r5: o aviso do rodape aparece com a pagina parada atras da folha");
+  uxAviso[0] = 0; quadros(20);
+  confere(fabsf(luzMedia(av) - sem) < 0.5f, "r5: e apaga quando vence, sem ficar preso na copia");
+  // Sem a folha: a Ilha diz, o rodape nao repete. Abrir a folha por cima tira o aviso do canto.
+  key(SDLK_ESCAPE); quadros(60); triIniciar(); quadros(60);
+  confere(!ajFolhaVisivel() && !ilha_tem("ajustes-salvo"), "r5: folha fechada");
+  uxNotificar("Ajuste salvo nesta TV."); quadros(2);
+  confere(ilha_tem("ajustes-salvo") && !uxAviso[0], "r5: sem folha \"Ajuste salvo\" sai pela Ilha");
+  // O prazo do aviso conta em SDL_GetTicks: o relogio do teste volta para ele, senao venceria no ato.
+  { Uint32 r0 = relogio, ja = SDL_GetTicks();
+    if ((Sint32)(relogio - ja) > 0) relogio = ja;
+    triUtilAbrir(TRI_U_DIF); quadros(3); relogio = (Sint32)(r0 - relogio) > 0 ? r0 : relogio; uxAvisoAte = relogio + 600000; quadros(2); }
+  confere(ajFolhaVisivel() && !ilha_tem("ajustes-salvo") && triRodapeAviso(), "r5: a folha aberta por cima leva o aviso da Ilha para o rodape");
+  quadros(60); key(SDLK_ESCAPE); quadros(60);
+  confere(!ajFolhaVisivel() && !ilha_tem("ajustes-salvo"), "r5: o que o rodape ja disse a Ilha nao repete ao fechar a folha");
+  uxAviso[0] = 0; ilha_retirar("ajustes-salvo");
+  triUtilAbrir(TRI_U_DIF); quadros(5);   // quem chamou fecha a folha com Voltar
+}
 // PR #880 r5 (P1 visual): the "Ajuste salvo nesta TV." toast of the footer must
 // never sit on Diferentes do padrao. The sheet (board Lv4UN) has no hint chips,
 // so the contract is: toast and sheet do not cross, and the sheet does not
@@ -983,6 +1110,8 @@ static void r3DifPilulas130(void) {
   confere(linhas > 0 && ultimo > 0 && ultimo <= topoAc + 0.5f, "r3: 130%: nenhuma linha de Diferentes invade as acoes");
   confere(uxDifFoco == uxNDifs - 1 && rl && focoNaFolha() && (ajFolha.cx.y + rl->r.y + rl->r.h) * e <= topoAc + 0.5f,
           "r3: 130%: a ultima linha em foco termina acima das acoes");
+  uxNotificar("Ajuste salvo nesta TV."); uxAvisoAte = relogio + 600000; quadros(2);
+  r5AvisoIlhaOuRodape();
   key(SDLK_ESCAPE); quadros(5);
   rvUndoN = undo0;
   memcpy(valor, antes, sizeof antes);

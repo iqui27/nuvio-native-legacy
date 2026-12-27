@@ -345,6 +345,19 @@ void grupo_motor_aplicar_filtro(GrupoMotor *m, GrupoFiltro f) {
   reconstruir_pilha(m);
 }
 
+// Outra ordem para a mesa. A sala so recebe a pilha ao abrir a votacao.
+void grupo_motor_embaralhar(GrupoMotor *m) {
+  if (!m || m->fase != GR_MONTANDO) return;
+  for (int i = m->nPool - 1; i > 0; i--) {
+    m->semente = m->semente * 1664525u + 1013904223u;
+    int j = (int)((m->semente >> 8) % (uint32_t)(i + 1));
+    GrupoCarta c = m->pool[i];
+    m->pool[i] = m->pool[j];
+    m->pool[j] = c;
+  }
+  reconstruir_pilha(m);
+}
+
 void grupo_motor_limpar_filtros(GrupoMotor *m) {
   GrupoFiltro limpo = { GR_TIPO_TODOS, GR_DUR_QUALQUER, GR_CLIMA_QUALQUER };
   if (!m || m->fase != GR_MONTANDO) return;
@@ -1607,6 +1620,10 @@ GrupoMotor *grupo_motor_mut(void) {
 void grupo_aplicar_filtro(GrupoFiltro f) {
   if (!sessao_ativa()) return;
   grupo_motor_aplicar_filtro(&C.motor, f);
+}
+
+void grupo_embaralhar(void) {
+  if (sessao_ativa()) grupo_motor_embaralhar(&C.motor);
 }
 
 void grupo_limpar_filtros(void) {

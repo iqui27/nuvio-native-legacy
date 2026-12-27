@@ -130,6 +130,9 @@ void teclado_fechar_imediato(void);
 // fixa na direita, com o campo e a grade na MESMA ilha (o teclado embutido do
 // mock de servidores). O modo volta a 0 depois de abrir.
 void teclado_apresentacao(int modo);
+// Depois de abrir: a modal central vai para o meio dos primeiros `vao` pixels da tela, sem
+// escurecer o painel da direita. A proxima abertura volta ao centro.
+void teclado_ao_lado(float vao);
 // O teclado da folha da TV (teclado_folha.inc): quem abre monta e desenha a folha
 // com teclado_folha_montar (folhatv.h) enquanto teclado_folha() for 1.
 enum { TECLADO_FOLHA_TV = 2 };

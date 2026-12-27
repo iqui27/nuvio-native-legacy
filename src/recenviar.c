@@ -49,6 +49,11 @@
 #include "escala.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
+#include "folhaplr.h"
+#include "plrilha.h"
+#include "socialvis.h"
+#include <math.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -217,6 +222,9 @@ static void ordenarContatos(void) {
 
 static void recarregarContatos(void) {
   nCtts = recomenda_contatos(ctts, REC_CONTATOS_MAX);
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_SALA") && getenv("NUVIO_TESTE_SALA")[0]) { static const char *const N[4] = { "Bruno", "Rafa", "Lia", "Teo" }; memset(ctts, 0, sizeof ctts); nCtts = 4; for (int i = 0; i < 4; i++) { snprintf(ctts[i].nome, 64, "%s", N[i]); snprintf(ctts[i].id, 96, "nuvio:%d", i + 2); snprintf(ctts[i].origem, 8, "nuvio"); } }
+#endif
   ordenarContatos();
 }
 
@@ -363,6 +371,9 @@ static void irPara(int pag, int novoFoco) {
 // --- EVENTOS -----------------------------------------------------------------
 
 static void enviar(void) {
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_SALA") && getenv("NUVIO_TESTE_SALA")[0]) { envEstado = RE_ENV_OK; return; }   // captura: nada sai do aparelho
+#endif
   // O INDICE DO MODELO E O QUE VIAJA, nao a frase: assim a mesma
   // recomendacao chega em portugues numa TV e em ingles na outra.
   if (cenaTexto[0] ? recomenda_enviar(&item, alvoId, -1, cenaTexto)
@@ -1054,9 +1065,11 @@ static void desenhaEnvio(float x, float y, float w, float h, float a, Uint32 ago
     desenhaLinha(0, x, y + 120.0f, w, a); }
 }
 
+#include "recenviar_tv.inc"
 static void recenviar_desenharCorpo_(Uint32 agora);
 // Cartao de tela quase cheia: ampliado so se ainda couber (escala.h).
 void recenviar_desenhar(Uint32 agora) {
+  if (retvLigada()) { if (aberto) teclado_desenhar(agora); return; }
   ESCALA_SE_COUBER_INI(RE_W_ENVIO, alturaCartao());
   recenviar_desenharCorpo_(agora);
   ESCALA_SE_COUBER_FIM();

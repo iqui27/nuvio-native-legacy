@@ -11,6 +11,7 @@ typedef struct {
   int cap, ops[SE_OPS], n, receita;
 } SeResp;
 static SeResp seR;
+static int seSeco;   // so entender: seAgir diz o que faria e nao muda nada
 static int seLivre(void) { return !edPerfil && !SEGURO && !perfil_infantil_ativo() && !perfil_ajustes_travados(perfis_ativo()); }
 
 static const struct { const char *nome, *pal; int op; } SE_CAPS[SC_N] = {
@@ -175,7 +176,9 @@ static int seMutavel(int op) {   // o que uma frase pode mudar sozinha
   switch (op) {
     case AJ_PERFIL_INFANTIL: case AJ_PERFIL_PESQ: case AJ_PROVEDORES_ESCOPO: case AJ_FIL_LIMITE: case AJ_ITENS_FILEIRA: case AJ_DIARIO_NUVEM: case AJ_XTREAM_CONEXOES:
     case AJ_IPTV_ATIVA: case AJ_IPTV_CONTA: case AJ_P2P_LIGADO: case AJ_RESOLUCAO: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_IDIOMA:
-    case AJ_SYNC: case AJ_FAROL: case AJ_FAROL_RECOMENDAR: case AJ_FAROL_LLM_SO_ESTA_TV: case AJ_SENSE_BYOK_PROVEDOR: case AJ_ENVIO_AUTO: case AJ_SOCIAL: case AJ_HIST_CONTA: case AJ_LOG_REDE: case AJ_PERFIL_LIVETV: case AJ_TEX_MB: return 0;
+    case AJ_SYNC: case AJ_FAROL: case AJ_FAROL_RECOMENDAR: case AJ_FAROL_LLM_SO_ESTA_TV: case AJ_SENSE_BYOK_PROVEDOR: case AJ_ENVIO_AUTO: case AJ_SOCIAL: case AJ_HIST_CONTA: case AJ_LOG_REDE: case AJ_PERFIL_LIVETV: case AJ_TEX_MB:
+    case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_ADDONS_PRINCIPAL: case AJ_VAITOCAR:   // perfis e envio de registros
+    case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: case AJ_P2P_PRAZO_META: case AJ_CASA_USAR: case AJ_CASA_AJUDAR: return 0;   // P2P, tambem o da casa
   }
   return op >= 0 && (OPCOES[op].tipo == OP_ESCOLHA || OPCOES[op].tipo == OP_NUMERO) && (uxTemPadrao(op) || ajLegendaPrincipal(op)) &&
     ajOpcaoDisponivel(op) && !inativa(op) && !uxDepOculta(op) && !pfBloqueado() && seLivre();
@@ -247,11 +250,13 @@ static void seAgir(int op, int novo) {   // o pedido claro
   int antes = uxValorAtual(op);
   seR.antes = antes; seR.depois = novo;
   if (novo == antes) { seR.feito = 2; return; }
-  if (!seMutavel(op) || uxRiscoFinal(op, novo) || !definirValorDireto(op, novo)) { seR.feito = 3; return; }
+  if (!seMutavel(op) || uxRiscoFinal(op, novo)) { seR.feito = 3; return; }
+  if (seSeco) return;
+  if (!definirValorDireto(op, novo)) { seR.feito = 3; return; }
   seR.feito = 1; seR.depois = uxValorAtual(op); ajSensePediu[op] = seR.depois + 1; ajSenseGen++;
 }
 static int seDesfazer(void) {
-  if (seR.feito != 1 || uxValorAtual(seR.op) != seR.depois || !definirValorDireto(seR.op, seR.antes)) return 0;
+  if (pfBloqueado() || seR.feito != 1 || uxValorAtual(seR.op) != seR.depois || !definirValorDireto(seR.op, seR.antes)) return 0;
   ajSensePediu[seR.op] = 0; seR.feito = 0; ajSenseGen++;
   return 1;
 }

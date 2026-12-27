@@ -58,6 +58,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern __attribute__((weak)) int desc_montando(void);
 extern __attribute__((weak)) void desc_recompor_farol(void);
 extern __attribute__((weak)) void desc_recompor_farol_agendar(void);
 #include <time.h>
@@ -181,6 +182,7 @@ __attribute__((weak)) int farolcompor_pedir_home(const FarolGosto *g,
   return 0;
 }
 __attribute__((weak)) void farolcompor_trocar_perfil(void) {}
+__attribute__((weak)) void usofil_zerar(void) {}
 __attribute__((weak)) void farolcompor_zerar_gosto(void) {}
 __attribute__((weak)) void farolconsent_esquecer(void) {}
 __attribute__((weak)) void farolsinal_uso_obter(FarolUsoContadores *dst) {
@@ -207,12 +209,39 @@ __attribute__((weak)) void farolsinal_uso_aberta(const CatItem *ci, int foraCurv
 #define FAROL_CAND_MAX 240          // 60 x 4 blocos; 512 era para um catalogo
 #define FAROL_SEM_MAX  16
 #define FAROL_PESSOA_T 640          // hash/id -> nome, para os argumentos p<id>
+static const struct { const char *m, *icone, *rotulo; } MOTIVOS[] = {
+  { "", "aj_sparkles", NULL },
+  { "FT_MOT_TERMINOU", "aj_check", NULL }, { "FT_MOT_TERMINOU_TEMA", "aj_check", NULL }, { "FT_MOT_SEMELHANTE", "aj_check", NULL },
+  { "FT_MOT_GENERO", "aj_heart", NULL }, { "FT_MOT_TEMA", "aj_tag", NULL },
+  { "FT_MOT_PESSOA", "aj_user-round", NULL }, { "FT_MOT_DIRETOR", "aj_user-round", NULL }, { "FT_MOT_ESTREIA", "aj_user-round", NULL },
+  { "FT_MOT_SALVO", "aj_bookmark", FT_FIL_SALVOS },
+  { "FT_MOT_AMIGO", "aj_users-round", FT_FIL_AMIGOS }, { "FT_MOT_AMIGO_ANON", "aj_users-round", FT_FIL_AMIGOS },
+  { "FT_MOT_AMIGOS", "aj_users-round", FT_FIL_AMIGOS }, { "FT_MOT_RECOMENDADO", "aj_users-round", FT_FIL_AMIGOS },
+  { "FT_MOT_RECOM_ANON", "aj_users-round", FT_FIL_AMIGOS },
+  { "FT_MOT_CABE_HOJE", "aj_clock", FT_FIL_HORA }, { "FT_MOT_REVER", "aj_repeat", FT_FIL_REVER },
+  { "FT_MOT_FORA_CURVA", "aj_shuffle", FT_FIL_FORA_CURVA },
+};
+#define MOTIVOS_N (int)(sizeof MOTIVOS / sizeof *MOTIVOS)
+static int motivoTipo(const char *m) { for (int i = 1; i < MOTIVOS_N; i++) if (!strcmp(MOTIVOS[i].m, m)) return i; return 0; }
+// Titulos que a pessoa mandou trocar, nesta sessao (travaTroca; lidos no fio da descoberta).
+#define TROCADOS_MAX 72
+static char trocados[TROCADOS_MAX][64];
+static int  nTrocados;
+static pthread_mutex_t travaTroca = PTHREAD_MUTEX_INITIALIZER;
+static int trocado(const char *imdb) {
+  int r = 0;
+  pthread_mutex_lock(&travaTroca);
+  for (int i = 0; i < nTrocados && !r; i++) r = !strcmp(trocados[i], imdb);
+  pthread_mutex_unlock(&travaTroca);
+  return r;
+}
 #define DIA_EPOCA       1767225600LL    // 1/1/2026 UTC — o mesmo de farolsinal
 
 // ----------------------------------------------------------------- cena ----
 typedef struct {
   char imdb[64], tipo[8], titulo[160];
   char motivo[200];                 // linha ja renderizada; "" = sem motivo
+  uint8_t motTipo;                  // MOT_*: agrupa os motivos no verso do card
   uint8_t foraCurva;                // 1 = vaga de exploracao ("fora da curva")
 } FarolHomeItem;
 typedef struct {
@@ -634,7 +663,7 @@ static int coletarCandidatos(int infantil, const SensePolitica *pol) {
     for (e = 0; e < CAT_ELENCO_MAX && ci->elenco[e].nome[0]; e++)
       pessoaGrava(ci->elenco[e].nome, ci->elenco[e].tmdb);
     if (strcmp(ci->tipo, "movie") && strcmp(ci->tipo, "series")) continue;
-    if (cat_visto(ci) || emColecao(ci->imdb) || candAcha(ci->imdb) >= 0) continue;
+    if (cat_visto(ci) || emColecao(ci->imdb) || candAcha(ci->imdb) >= 0 || trocado(ci->imdb)) continue;
     if (pol && sensepolitica_permite && !sensepolitica_permite(pol, ci)) continue;
     candDeItem(ci, i, FRC_F_CATALOGO,
                infantil && !perfil_infantil_classif_ok(ci->classificacao)
@@ -646,7 +675,7 @@ static int coletarCandidatos(int infantil, const SensePolitica *pol) {
   for (i = 0; i < ns && nCandAtivo < FAROL_CAND_MAX; i++) {
     const SalvoItem *s = salvos_item(i);
     int j; DiarioTitulo t;
-    if (!s || !s->id[0] || emColecao(s->id)) continue;
+    if (!s || !s->id[0] || emColecao(s->id) || trocado(s->id)) continue;
     j = candAcha(s->id);
     if (j >= 0) {
       cand[j].fontes |= FRC_F_SALVO;
@@ -877,6 +906,7 @@ static int popularFilDeCena(const FarolCena *cp, const FarolComporCand *sc, int 
       int dst = (mo->item >= 0 && mo->item < FAROL_ITENS_MAX) ? origToNew[mo->item] : -1;
       if (dst < 0 || dst >= nf->nItens) continue;
       if (!strcmp(mo->t.m, "FT_MOT_FORA_CURVA")) nf->it[dst].foraCurva = 1;
+      nf->it[dst].motTipo = (uint8_t)motivoTipo(mo->t.m);
       renderTextoExt(cp, &mo->t, sc, nSc,
                      nf->it[dst].motivo, sizeof nf->it[dst].motivo);
     }
@@ -1290,6 +1320,33 @@ const char *farol_motivo(const char *chaveFil, int coluna,
   return r;
 }
 
+int farol_motivos(const char *chaveFil, FarolMotivoConta *out, int max) {
+  FarolMotivoConta v[FAROL_ITENS_MAX]; int n = 0, f, i, j;
+  if (!chaveFil || !out || max < 1) return 0;
+  pthread_mutex_lock(&travaCena);
+  for (f = 0; f < adotada.nFil && f < 2; f++) {
+    if (strcmp(adotada.fil[f].chave, chaveFil)) continue;
+    for (i = 0; i < adotada.fil[f].nItens; i++) {
+      const FarolHomeItem *it = &adotada.fil[f].it[i];
+      const char *rot = it->motTipo < MOTIVOS_N && MOTIVOS[it->motTipo].rotulo ? i18n(MOTIVOS[it->motTipo].rotulo) : it->motivo;
+      if (!rot[0]) continue;
+      for (j = 0; j < n && strcmp(v[j].rotulo, rot); j++) {}
+      if (j == n) { memset(&v[n], 0, sizeof v[n]); snprintf(v[n].rotulo, sizeof v[n].rotulo, "%s", rot); v[n].icone = MOTIVOS[it->motTipo < MOTIVOS_N ? it->motTipo : 0].icone; n++; }
+      v[j].n++;
+    }
+  }
+  pthread_mutex_unlock(&travaCena);
+  // Os maiores primeiro; empate fica na ordem da fileira.
+  for (i = 1; i < n; i++) for (j = i; j > 0 && v[j].n > v[j - 1].n; j--) { const FarolMotivoConta t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }
+  if (n > max) n = max;
+  for (i = 0; i < n; i++) {
+    const size_t L = strlen(v[i].rotulo);
+    if (L && v[i].rotulo[L - 1] == '.') v[i].rotulo[L - 1] = 0;   // a frase do motivo vira rotulo
+    out[i] = v[i];
+  }
+  return n;
+}
+
 // A geracao da cena adotada: cache de motivo por quadro na Home.
 unsigned farol_cena_geracao(void) {
   return __atomic_load_n(&geracaoCena, __ATOMIC_ACQUIRE);
@@ -1401,6 +1458,7 @@ static int mesmaObraImdb(const char *a, const char *b) {
 }
 
 void farol_esquecer(void) {
+  pthread_mutex_lock(&travaTroca); nTrocados = 0; pthread_mutex_unlock(&travaTroca);
   limparUndoRecusa();
   invalidar();
   farol_fileiras_usuario_esquecer();
@@ -1446,6 +1504,7 @@ void farol_gosto_zerar(const char *dirArte) {
   // zerado (FAROL45C).
   __atomic_add_fetch(&seloGosto, 1, __ATOMIC_ACQ_REL);
   farolsinal_zerar_gosto();
+  usofil_zerar();
   farolcompor_zerar_gosto();
 }
 
@@ -1728,6 +1787,8 @@ static int nomePessoaDeCatalogo(int32_t id, char *dst, size_t cap) {
 }
 
 typedef struct { int32_t peso; uint16_t n; char nome[64]; } FarolTopCand;
+
+const char *farol_genero_nome(long id) { return generoNome(id); }
 
 int farol_gosto_top(int dim, char (*nomes)[64], int max) {
   FarolGosto g;
@@ -2833,4 +2894,27 @@ static void emitirUsrFileiras_(CatItem *lote, int *n, int cap,
     else memset(cf, 0, sizeof *cf);
   }
   usrDestravar_();
+}
+
+int farol_trocar_titulos(const char *chaveFil) {
+  char ids[FAROL_ITENS_MAX][64]; int n = 0, f, i;
+  if (!chaveFil || !farol_ativo()) return 0;
+  pthread_mutex_lock(&travaCena);
+  for (f = 0; f < adotada.nFil && f < 2; f++)
+    if (!strcmp(adotada.fil[f].chave, chaveFil))
+      for (i = 0; i < adotada.fil[f].nItens; i++) snprintf(ids[n++], sizeof ids[0], "%s", adotada.fil[f].it[i].imdb);
+  pthread_mutex_unlock(&travaCena);
+  if (!n) return 0;
+  pthread_mutex_lock(&travaTroca);
+  // Volta completa: esgotou o que havia, recomeca so com os de agora de fora.
+  if (nTrocados + n > TROCADOS_MAX || nTrocados + n > nCandAtivo) nTrocados = 0;
+  for (i = 0; i < n; i++) snprintf(trocados[nTrocados++], sizeof trocados[0], "%s", ids[i]);
+  pthread_mutex_unlock(&travaTroca);
+  farol_gosto_atualizado();
+  // Faltou titulo para uma fileira nova: ela nunca some por causa da troca.
+  if (desc_montando && !desc_montando() && !farol_fileira_titulo(chaveFil)) {
+    pthread_mutex_lock(&travaTroca); nTrocados = 0; pthread_mutex_unlock(&travaTroca);
+    farol_gosto_atualizado();
+  }
+  return 1;
 }

@@ -33,6 +33,7 @@ void proxyts_timeshift_encerrar(void) {}
 void proxyts_timeshift_segurar(int s) { (void)s; }
 int  proxyts_timeshift_janela_s(void) { return 0; }
 int  proxyts_timeshift_url(int a, char *s, size_t n) { (void)a; (void)s; (void)n; return 0; }
+void proxyts_definir_local(const char *(*f)(const char *, char *, size_t)) { (void)f; }
 const char *proxyts_resolver(const char *url, char *buf, size_t n) {
   (void)buf; (void)n;
   return url && !strncmp(url, PROXYTS_PREFIXO, 8) ? url + 8 : url;
@@ -80,6 +81,10 @@ static int vodOnG;
 // Cabecalhos do addon: os pendentes (proxima sessao) e os da sessao em curso.
 static char cabsPendentes[512], cabsAtual[512];
 static atomic_uint sessaoAtual, sessaoRedirecionada;
+// O &k= da URL local. O loopback e de todos os apps do aparelho e o numero da
+// sessao se adivinha; sem a chave, outro app leria o canal, a gravacao do
+// pendrive ou, no 302, o endereco da fonte com a senha dentro.
+static uint64_t chaveAtual;
 // O download do segmento em curso, para a troca de canal cortar na hora (a
 // conta de 1 tela recusaria o canal novo com o velho ainda baixando).
 static volatile int *cancelarEmCurso;
@@ -1611,13 +1616,26 @@ static void pxServirDisco(PxConexao *c) {
   free(b);
 }
 
+static uint64_t pxChaveNova(void) {
+  uint64_t k = 0;
+  int f = open("/dev/urandom", O_RDONLY);
+  if (f >= 0) { if (read(f, &k, sizeof k) != (ssize_t)sizeof k) k = 0; close(f); }
+  if (!k) {   // sem urandom: relogio + endereco, como em admin.c
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    k = (((uint64_t)tv.tv_sec << 20) ^ (uint64_t)tv.tv_usec ^ (uint64_t)(uintptr_t)&tv) * UINT64_C(6364136223846793005) | 1;
+  }
+  return k;
+}
+
 static void *pxAtender(void *u) {
   PxConexao *c = u;
   char req[4096], cabs[512];
   ssize_t r, tot = 0;
   unsigned s = 0;
+  uint64_t k = 0;
   const char *q;
-  // O PEDIDO: so a primeira linha interessa (GET /live.ts?s=N).
+  // O PEDIDO: so a primeira linha interessa (GET /live.ts?s=N&k=CHAVE).
   while (tot < (ssize_t)sizeof req - 1) {
     r = recv(c->s, req + tot, sizeof req - 1 - (size_t)tot, 0);
     if (r <= 0) break;
@@ -1627,13 +1645,14 @@ static void *pxAtender(void *u) {
   req[tot > 0 ? tot : 0] = 0;
   q = strstr(req, "?s=");
   if (q) s = (unsigned)strtoul(q + 3, NULL, 10);
-  { const char *fimLinha = strpbrk(req, "\r\n"), *a = strstr(req, "&atras=");
+  { const char *fimLinha = strpbrk(req, "\r\n"), *a = strstr(req, "&atras="), *ch = strstr(req, "&k=");
+    if (ch && (!fimLinha || ch < fimLinha)) k = strtoull(ch + 3, NULL, 16);
     if (a && (!fimLinha || a < fimLinha)) {
       long v = strtol(a + 7, NULL, 10);
       c->atrasS = v > 0 ? (v > 86400 ? 86400 : (int)v) : -1;   // 0 explicito = a ponta
     } }
   pthread_mutex_lock(&trava);
-  if (s && s == atomic_load(&sessaoAtual)) snprintf(c->fonte, sizeof c->fonte, "%s", fonteAtual);
+  if (s && s == atomic_load(&sessaoAtual) && k && k == chaveAtual) snprintf(c->fonte, sizeof c->fonte, "%s", fonteAtual);
   else c->fonte[0] = 0;
   snprintf(cabs, sizeof cabs, "%s", c->fonte[0] ? cabsAtual : "");
   pthread_mutex_unlock(&trava);
@@ -1795,10 +1814,15 @@ static int pxSubir(void) {
 }
 
 // Android: o player da TV ja toca HLS sozinho, e o proxy so entra para gravar a
-// pausa da TV ao vivo. Desligada a pausa, a rota dos canais e a de sempre.
+// pausa da TV ao vivo. Desligada a pausa, ou sem pendrive onde gravar, a rota
+// dos canais e a de sempre.
 #ifdef NV_ANDROID
 extern int ajustes_timeshift_local(void);
-int proxyts_disponivel(void) { return ajustes_timeshift_local(); }
+extern int p2pmotor_usb_volume(char *out, size_t n);
+int proxyts_disponivel(void) {
+  char vol[700];
+  return ajustes_timeshift_local() && p2pmotor_usb_volume(vol, sizeof vol);
+}
 #else
 int proxyts_disponivel(void) { return 1; }
 #endif
@@ -1816,7 +1840,8 @@ int proxyts_redirecionou(void) {
 
 int proxyts_url_t(const char *fonte, double t, char *saida, size_t n) {
   unsigned s;
-  if (!fonte || !fonte[0] || !saida || n < 40) return 0;
+  uint64_t k;
+  if (!fonte || !fonte[0] || !saida || n < 80) return 0;
   pthread_mutex_lock(&trava);
   if (!pxSubir()) { pthread_mutex_unlock(&trava); return 0; }
   if (cancelarEmCurso) __atomic_store_n(cancelarEmCurso, 1, __ATOMIC_RELEASE);
@@ -1826,11 +1851,12 @@ int proxyts_url_t(const char *fonte, double t, char *saida, size_t n) {
   vodSeekPendente = t > 0 ? t : 0;
   vodOnG = 0; vodDeslG = 0; vodDurG = -1.0;
   s = atomic_fetch_add(&sessaoAtual, 1) + 1;
+  k = chaveAtual = pxChaveNova();
   pthread_mutex_unlock(&trava);
   // O t= na URL local nao e lido pelo servidor (a ingestao nasce com a sessao);
   // ele torna cada ponto de entrada uma URL distinta para o pipeline do uMS.
-  if (t > 0) snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&t=%u", porta, s, (unsigned)t);
-  else snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u", porta, s);
+  if (t > 0) snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&k=%016llx&t=%u", porta, s, (unsigned long long)k, (unsigned)t);
+  else snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&k=%016llx", porta, s, (unsigned long long)k);
   return 1;
 }
 
@@ -1911,14 +1937,16 @@ int proxyts_timeshift_janela_s(void) {
 
 int proxyts_timeshift_url(int atrasS, char *saida, size_t n) {
   unsigned s = atomic_load(&sessaoAtual);
+  uint64_t k;
   int temFluxo;
-  if (!saida || n < 56) return 0;
+  if (!saida || n < 80) return 0;
   pthread_mutex_lock(&trava);
   // Ao vivo (0) nao depende do disco: e a saida quando a gravacao falha.
+  k = chaveAtual;
   temFluxo = fluxoAtual && !fluxoAtual->encerrado && fonteAtual[0] && (atrasS <= 0 || (fluxoAtual->disco && !fluxoAtual->disco->erro));
   pthread_mutex_unlock(&trava);
   if (!temFluxo) return 0;
-  snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&atras=%d", porta, s, atrasS > 0 ? atrasS : 0);
+  snprintf(saida, n, "http://127.0.0.1:%d/live.ts?s=%u&k=%016llx&atras=%d", porta, s, (unsigned long long)k, atrasS > 0 ? atrasS : 0);
   return 1;
 }
 
@@ -1926,6 +1954,8 @@ int proxyts_e_url(const char *url) {
   return url && !strncmp(url, "http://127.0.0.1:", 17) && strstr(url, "/live.ts?s=");
 }
 
+static const char *(*localDe)(const char *, char *, size_t);   // definido no arranque
+void proxyts_definir_local(const char *(*f)(const char *, char *, size_t)) { localDe = f; }
 const char *proxyts_resolver(const char *url, char *buf, size_t n) {
   if (url && !strncmp(url, PROXYTS_PREFIXO, 8)) {
     if (proxyts_url(url + 8, buf, n)) return buf;
@@ -1943,7 +1973,7 @@ const char *proxyts_resolver(const char *url, char *buf, size_t n) {
   }
 #endif
   if (atomic_load(&sessaoAtual) && fonteAtual[0]) proxyts_parar();
-  return url;
+  return url && localDe ? localDe(url, buf, n) : url;
 }
 
 #endif
@@ -1993,7 +2023,6 @@ int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long 
 
 #define DVR_CAP_SLOTS 4
 #define DVR_SEG_VISTO_CAP 128
-#define DVR_PARTES 16
 #define DVR_FILA (188u * 2800)     // ~512 KB, em pacotes TS inteiros
 // Teto de uma parte, multiplo de 188: FAT32 recusa 4 GiB, e um Android de 32
 // bits recusa 2 GiB (off_t de 32 bits).
@@ -2016,8 +2045,8 @@ typedef struct {
   char erroMsg[160];
   char reserva[512];             // para onde ir se `arquivo` falhar; "" = nenhum
   char base[512];                // o destino em uso: `arquivo` ou a reserva
-  char partes[DVR_PARTES][512];
-  uint64_t parteBytes[DVR_PARTES];
+  char partes[PROXYTS_DVR_PARTES][512];
+  uint64_t parteBytes[PROXYTS_DVR_PARTES];
   int nPartes;
   // So o fio da captura mexe daqui ate `gravadoEm`.
   int temParte;                  // a ultima de `partes` aceita escrita
@@ -2108,13 +2137,6 @@ static int dvrCapPararCb(void *u) {
   return ((DvrCapSlot *)u)->parar;
 }
 
-static void dvrNomeParte(const char *base, int n, char *out, size_t cap) {
-  size_t l = strlen(base);
-  if (n <= 1) { snprintf(out, cap, "%s", base); return; }
-  if (l > 3 && !strcmp(base + l - 3, ".ts")) l -= 3;
-  snprintf(out, cap, "%.*s.p%d.ts", (int)l, base, n);
-}
-
 // Abre a proxima parte de `base`. Retomada apos reinicio: conserva o que ja
 // existe e continua na ultima parte, se ainda couber nela.
 static int dvrAbrirParte(DvrCapSlot *s, const char *base) {
@@ -2123,10 +2145,10 @@ static int dvrAbrirParte(DvrCapSlot *s, const char *base) {
   int n;
   s->temParte = 0;
   if (base != s->base) snprintf(s->base, sizeof s->base, "%s", base);
-  for (n = 1; s->nPartes < DVR_PARTES; n++) {
+  for (n = 1; s->nPartes < PROXYTS_DVR_PARTES; n++) {
     uint64_t tem = 0;
     int i, ja = 0;
-    dvrNomeParte(base, n, nome, sizeof nome);
+    proxyts_dvr_nome_parte(base, n, nome, sizeof nome);
     for (i = 0; i < s->nPartes; i++) if (!strcmp(s->partes[i], nome)) ja = 1;
     if (ja) continue;
     if (stat(nome, &st) == 0) tem = (uint64_t)st.st_size;

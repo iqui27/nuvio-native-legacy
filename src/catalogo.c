@@ -238,17 +238,57 @@ static int garantirEspaco(int quero) {
 }
 static char dirGravacao[512];
 
-// Episodios de todos os titulos num vetor unico, com faixa por titulo. Uma
-// matriz [titulo][episodio] gastaria memoria pelo pior caso em 40 titulos dos
-// quais a maioria e filme e nao tem episodio nenhum.
+// Episodios de todos os titulos numa fila unica de CAT_EP_MAX posicoes, com
+// faixa por titulo. Uma matriz [titulo][episodio] gastaria memoria pelo pior
+// caso em 40 titulos dos quais a maioria e filme e nao tem episodio nenhum.
 // CAT_EP_MAX is shared with discovery; wrap invalidation remains unchanged.
-static CatEp eps[CAT_EP_MAX];
+//
+// A POSICAO E A MEMORIA SAO SEPARADAS: epIni[] segue sendo a posicao na fila
+// (e dela saem a volta e o CatEpToken), e epFaixa[posicao inicial] aponta para
+// a memoria da faixa, contigua, num bloco alocado quando os episodios chegam.
+// O vetor inteiro eram 5,9 MiB desde o arranque; uma sessao comum guarda
+// algumas centenas de episodios. NENHUM BLOCO E SOLTO: cat_episodio devolve
+// ponteiro para dentro dele (ver a nota da epTrava), e a volta so o reaproveita.
+#define EP_BLOCO     1024
+#define EP_BLOCO_MEU 512   // faixa maior vai para o bloco grande, de CAT_EP_MAX
+typedef struct EpBloco { struct EpBloco *prox; int cap, usado; CatEp v[]; } EpBloco;
+static EpBloco *epBlocos, *epGrande;
+static CatEp *epFaixa[CAT_EP_MAX];
+static EpBloco *epBlocoNovo(int cap) {
+  EpBloco *b = calloc(1, sizeof *b + sizeof(CatEp) * (size_t)cap);
+  if (b) b->cap = cap;
+  return b;
+}
+// Memoria contigua para `qtd` episodios, sob epTrava. NULL = sem memoria. O
+// bloco grande comporta sozinho uma volta inteira, entao nunca falta nele.
+static CatEp *epReservar(int qtd) {
+  EpBloco *b;
+  if (qtd > EP_BLOCO_MEU) {
+    if (!epGrande) epGrande = epBlocoNovo(CAT_EP_MAX);
+    b = epGrande;
+    if (b && b->cap - b->usado < qtd) b = NULL;
+  } else {
+    // Bloco novo entra no fim: depois da volta, a faixa reescrita primeiro e a
+    // mais antiga, como no vetor unico, e nao a que a tela acabou de abrir.
+    EpBloco **fim = &epBlocos;
+    while (*fim && (*fim)->cap - (*fim)->usado < qtd) fim = &(*fim)->prox;
+    if (!*fim) *fim = epBlocoNovo(EP_BLOCO);
+    b = *fim;
+  }
+  if (!b) return NULL;
+  b->usado += qtd;
+  return b->v + b->usado - qtd;
+}
+static void epBlocosReusar(void) {   // a fila deu a volta (ou recomecou)
+  for (EpBloco *b = epBlocos; b; b = b->prox) b->usado = 0;
+  if (epGrande) epGrande->usado = 0;
+}
 // Faixas de episodio por titulo, do mesmo tamanho do vetor de itens — que
 // agora cresce, entao estes tambem.
 static int  *epIni, *epQtd, nEps;
 
 // --- A TRAVA DOS EPISODIOS (#203) --------------------------------------------
-// epIni/epQtd/nFaixas/nEps e o CONTEUDO de eps[] so se tocam com epTrava.
+// epIni/epQtd/nFaixas/nEps e o CONTEUDO dos episodios so se tocam com epTrava.
 //
 // A corrida, provada com TSAN no app inteiro: garantirFaixas (realloc de
 // epIni/epQtd) rodava no fio de "Continuar assistindo" (cat_trocar_continuar,
@@ -267,15 +307,16 @@ static int  *epIni, *epQtd, nEps;
 // ORDEM DAS TRAVAS (de fora para dentro; nunca o contrario):
 //   contTrava (descoberta.c)  ->  pubTrava  ->  epTrava
 // epTrava e FOLHA: com ela presa nao se chama nada que trave. histTrava
-// (abaixo) nunca e tomada junto com pubTrava/epTrava. cat_n_episodios e
-// cat_episodio podem ser chamados com pubTrava presa (respeitam a ordem).
+// (abaixo) nunca e tomada junto com pubTrava/epTrava. cat_n_episodios,
+// cat_episodio e cat_episodios podem ser chamados com pubTrava presa (respeitam a ordem).
 // As travas de fora deste arquivo que andam perto (verTrava em streams.c, a
 // `trava` de vistoep.c) podem estar presas quando se pega epTrava; o contrario
 // nunca acontece, porque com epTrava presa nao se sai de catalogo.c.
 //
-// O que o leitor recebe de cat_episodio e um ponteiro para eps[], que e
-// ESTATICO: nunca e liberado, entao guardar o ponteiro pelo quadro nao e uso
-// de memoria liberada. O conteudo de uma vaga so e reescrito quando o vetor
+// O que o leitor recebe de cat_episodio e um ponteiro para dentro de um bloco,
+// que nunca e liberado, entao guardar o ponteiro pelo quadro nao e uso
+// de memoria liberada. Quem anda a partir dele precisa da quantidade da mesma
+// publicacao: cat_episodios le os dois de uma vez. O conteudo de uma vaga so e reescrito quando o vetor
 // da a volta (nEps + qtd > CAT_EP_MAX), e por isso a troca de catalogo NAO
 // zera mais nEps — so as faixas. Ver cat_definir_episodios.
 // O que RESTA (aceito, nao provado em TV): quem segura o ponteiro enquanto a
@@ -828,15 +869,17 @@ int cat_carregar(const char *dirArte) {
   { FILE *fe2 = fopen(caminho, "r");
     pthread_mutex_lock(&epTrava);
     nEps = 0;
+    epBlocosReusar();
     zerarFaixas(nAlocado);   // carga do zero: nenhuma faixa antiga vale
     // Leitura de arquivo com epTrava presa: e o arranque, antes de qualquer
     // fio da descoberta existir, entao ninguem espera por ela.
-    if (fe2) {
+    if (fe2 && !epGrande) epGrande = epBlocoNovo(CAT_EP_MAX);
+    if (fe2 && epGrande) {
       while (nEps < CAT_EP_MAX && fgets(linha, sizeof linha, fe2)) {
         char c1[8], c2[8], c3[8];
         const char *q = linha;
         int alvo;
-        CatEp *ep = &eps[nEps];
+        CatEp *ep = epFaixa[nEps] = &epGrande->v[nEps];
         memset(ep, 0, sizeof *ep);
         q = campo(q, c1, sizeof c1);
         alvo = atoi(c1);
@@ -856,8 +899,9 @@ int cat_carregar(const char *dirArte) {
         epQtd[alvo]++;
         nEps++;
       }
-      fclose(fe2);
+      epGrande->usado = nEps;
     }
+    if (fe2) fclose(fe2);
     { int lidos = nEps;
       pthread_mutex_unlock(&epTrava);
       if (fe2) printf("catalogo: %d episodios\n", lidos); }
@@ -2582,7 +2626,23 @@ const CatEp *cat_episodio(int indiceItem, int i) {
   pthread_mutex_lock(&epTrava);
   if (epQtd && epIni && indiceItem < nFaixas && i < epQtd[indiceItem] &&
       epIni[indiceItem] + i < CAT_EP_MAX)
-    e = &eps[epIni[indiceItem] + i];
+    e = &epFaixa[epIni[indiceItem]][i];
+  pthread_mutex_unlock(&epTrava);
+  return e;
+}
+
+const CatEp *cat_episodios(int indiceItem, int *qtd) {
+  int m = cat_n();
+  const CatEp *e = NULL;
+  *qtd = 0;
+  if (m < 1) return NULL;
+  indiceItem = ((indiceItem % m) + m) % m;
+  pthread_mutex_lock(&epTrava);
+  if (epQtd && epIni && indiceItem < nFaixas && epQtd[indiceItem] > 0 &&
+      epIni[indiceItem] < CAT_EP_MAX) {
+    e = epFaixa[epIni[indiceItem]];
+    if (e) *qtd = epQtd[indiceItem];
+  }
   pthread_mutex_unlock(&epTrava);
   return e;
 }
@@ -2599,7 +2659,7 @@ static int temporadasSnapshot(int item, int *temps, int cap, int *neps,
     if (versao) *versao = cat_versao_episodios();
     if (token) *token = ((CatEpToken)cat_geracao_episodios() << 32) | (unsigned)(epIni[item] + 1);
     for (int i = 0; i < *neps; i++) {
-      int t = eps[epIni[item] + i].temporada, j;
+      int t = epFaixa[epIni[item]][i].temporada, j;
       for (j = 0; j < n && temps[j] != t; j++) {}
       if (j == n) { if (n == cap) { n = -1; break; } temps[n++] = t; }
     }
@@ -2619,7 +2679,7 @@ int cat_episodios_copiar_versao(int item, CatEp *out, int n, unsigned versao) {
   pthread_mutex_lock(&epTrava);
   if (epIni && epQtd && item < nFaixas && epQtd[item] == n &&
       epIni[item] <= CAT_EP_MAX - n && cat_versao_episodios() == versao) {
-    memcpy(out, eps + epIni[item], (size_t)n * sizeof *out); ok = 1;
+    memcpy(out, epFaixa[epIni[item]], (size_t)n * sizeof *out); ok = 1;
   }
   pthread_mutex_unlock(&epTrava);
   return ok;
@@ -2712,14 +2772,14 @@ int cat_episodios_chaves_token(int item, CatEpChave *out, int n, CatEpToken toke
   pthread_mutex_lock(&epTrava);
   if (epToken(item) == token && epQtd[item] == n) {
     for (int i = 0; i < n; i++) {
-      out[i].temporada = eps[epIni[item] + i].temporada;
-      out[i].episodio = eps[epIni[item] + i].episodio;
+      out[i].temporada = epFaixa[epIni[item]][i].temporada;
+      out[i].episodio = epFaixa[epIni[item]][i].episodio;
       // A release filename or a localized placeholder is NOT a resolved name:
       // the TMDB pass must still be allowed to replace it.
-      out[i].temNome = eps[epIni[item] + i].nome[0] != 0 &&
-                       !cat_nome_episodio_reserva(eps[epIni[item] + i].nome,
-                                                  eps[epIni[item] + i].episodio);
-      out[i].temSinopse = eps[epIni[item] + i].sinopse[0] != 0;
+      out[i].temNome = epFaixa[epIni[item]][i].nome[0] != 0 &&
+                       !cat_nome_episodio_reserva(epFaixa[epIni[item]][i].nome,
+                                                  epFaixa[epIni[item]][i].episodio);
+      out[i].temSinopse = epFaixa[epIni[item]][i].sinopse[0] != 0;
     }
     ok = 1;
   }
@@ -2731,7 +2791,7 @@ int cat_episodios_copiar_token(int item, CatEp *out, int n, CatEpToken token) {
   if (!out || n < 1 || !token) return 0;
   pthread_mutex_lock(&epTrava);
   if (epToken(item) == token && epQtd[item] == n) {
-    memcpy(out, eps + epIni[item], (size_t)n * sizeof *out); ok = 1;
+    memcpy(out, epFaixa[epIni[item]], (size_t)n * sizeof *out); ok = 1;
   }
   pthread_mutex_unlock(&epTrava);
   return ok;
@@ -2918,7 +2978,7 @@ int cat_titulo_episodios_copiar(int indice, const char *id, const char *tipo, Ca
     ok = 1;
     pthread_mutex_lock(&epTrava);
     if (te && cap > 0 && episodioFaixaValidaEx(indice, id, 0)) {
-      const CatEp *v = eps + epIni[indice];
+      const CatEp *v = epFaixa[epIni[indice]];
       int q = epQtd[indice];
       for (int i = 0; i < q && k < cap; i++) { te[k][0] = (short)v[i].temporada; te[k][1] = (short)v[i].episodio; k++; }
     }
@@ -2944,7 +3004,7 @@ int cat_episodio_tvdb(int indice, const char *id, int t, int e) {
   catTravar();
   pthread_mutex_lock(&epTrava);
   if (episodioFaixaValida(indice, id)) {
-    const CatEp *v = eps + epIni[indice];
+    const CatEp *v = epFaixa[epIni[indice]];
     int q = epQtd[indice];
     for (int i = 0; i < q; i++) if (v[i].temporada == t && v[i].episodio == e) {
       if (v[i].tvdbEp <= 0 || (tvdb && tvdb != v[i].tvdbEp)) { tvdb = 0; break; }
@@ -2971,7 +3031,7 @@ int cat_episodio_tvdb_qualquer(int indice, const char *id, int t, int e) {
   catTravar();
   pthread_mutex_lock(&epTrava);
   if (episodioFaixaValidaEx(indice, id, 0)) {
-    const CatEp *v = eps + epIni[indice];
+    const CatEp *v = epFaixa[epIni[indice]];
     int q = epQtd[indice];
     for (int i = 0; i < q; i++) if (v[i].temporada == t && v[i].episodio == e) {
       if (v[i].tvdbEp <= 0 || (tvdb && tvdb != v[i].tvdbEp)) { tvdb = 0; break; }
@@ -2995,7 +3055,7 @@ int cat_episodio_existe(int indice, const char *id, int t, int e) {
   catTravar();
   pthread_mutex_lock(&epTrava);
   if (episodioFaixaValidaEx(indice, id, 0)) {
-    const CatEp *v = eps + epIni[indice];
+    const CatEp *v = epFaixa[epIni[indice]];
     int q = epQtd[indice];
     for (int i = 0; i < q; i++)
       if (v[i].temporada == t && v[i].episodio == e) { ok = 1; break; }
@@ -3005,12 +3065,28 @@ int cat_episodio_existe(int indice, const char *id, int t, int e) {
   return ok;
 }
 
+int cat_episodio_na_cortada(int indice, const char *id, int t, int e) {
+  int r = 0;
+  catTravar();
+  pthread_mutex_lock(&epTrava);
+  if (episodioFaixaValidaEx(indice, id, 0) && itens[indice].epsParciais == CAT_EPS_CORTADA) {
+    const CatEp *v = epFaixa[epIni[indice]];
+    int q = epQtd[indice];
+    r = 1;
+    for (int i = 0; i < q; i++)
+      if (v[i].temporada == t && v[i].episodio == e) { r = 2; break; }
+  }
+  pthread_mutex_unlock(&epTrava);
+  pthread_mutex_unlock(&pubTrava);
+  return r;
+}
+
 int cat_episodio_existe_final(int indice, const char *id, int t, int e) {
   int ok = 0;
   catTravar();
   pthread_mutex_lock(&epTrava);
   if (episodioFaixaValida(indice, id)) {
-    const CatEp *v = eps + epIni[indice];
+    const CatEp *v = epFaixa[epIni[indice]];
     int q = epQtd[indice];
     for (int i = 0; i < q; i++)
       if (v[i].temporada == t && v[i].episodio == e) { ok = 1; break; }
@@ -3025,7 +3101,7 @@ int cat_episodio_por_tvdb(int indice, const char *id, int tvdb, int *t, int *e) 
   catTravar();
   pthread_mutex_lock(&epTrava);
   if (tvdb > 0 && episodioFaixaValida(indice, id)) {
-    const CatEp *v = eps + epIni[indice];
+    const CatEp *v = epFaixa[epIni[indice]];
     int q = epQtd[indice];
     for (int i = 0; i < q; i++) if (v[i].tvdbEp == tvdb) {
       if (!ok) { mt = v[i].temporada; me = v[i].episodio; ok = mt >= 0 && me > 0; }
@@ -3586,14 +3662,9 @@ int cat_completar_basico(int i, const CatItem *c) {
 // fundo (backdrop e backdropCatalogo), cada um so se veio e e diferente — campo
 // vazio nao apaga, como aplicarLocItem. Revalida a identidade sob a trava;
 // nenhum outro campo do item e tocado (revisao 2.0.3, como cat_completar_sinopse).
-int cat_aplicar_localizado(int i, const char *imdb, const char *titulo,
-                           const char *sinopse, const char *logo, const char *fundo) {
-  char id[sizeof itens->imdb];
+static int localizarTravado(int i, const char *id, const char *titulo,
+                            const char *sinopse, const char *logo, const char *fundo) {
   int ok = 0;
-  if (!imdb || !imdb[0]) return 0;
-  snprintf(id, sizeof id, "%s", imdb);
-  CAT_TESTE_ANTES_TRAVA();
-  catTravar();
   if (itens && i >= 0 && i < n && !strcmp(itens[i].imdb, id)) {
     CatItem *c = &itens[i];
     if (titulo && titulo[0] && strcmp(titulo, c->titulo)) {
@@ -3607,8 +3678,33 @@ int cat_aplicar_localizado(int i, const char *imdb, const char *titulo,
       snprintf(c->backdropCatalogo, sizeof c->backdropCatalogo, "%s", fundo);
       ok = 1;
     }
-    if (ok) mudou();
   }
+  return ok;
+}
+int cat_aplicar_localizado(int i, const char *imdb, const char *titulo,
+                           const char *sinopse, const char *logo, const char *fundo) {
+  char id[sizeof itens->imdb];
+  int ok;
+  if (!imdb || !imdb[0]) return 0;
+  snprintf(id, sizeof id, "%s", imdb);
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  ok = localizarTravado(i, id, titulo, sinopse, logo, fundo);
+  if (ok) mudou();
+  pthread_mutex_unlock(&pubTrava);
+  return ok;
+}
+// Cada revisao de conteudo refaz as fileiras da Home no fio de desenho: varios
+// titulos prontos juntos saem numa so.
+int cat_aplicar_localizado_lote(const CatLocalizado *v, int qtd) {
+  int k, ok = 0;
+  if (!v || qtd < 1) return 0;
+  CAT_TESTE_ANTES_TRAVA();
+  catTravar();
+  for (k = 0; k < qtd; k++)
+    if (v[k].imdb[0])
+      ok += localizarTravado(v[k].indice, v[k].imdb, v[k].titulo, v[k].sinopse, v[k].logo, NULL);
+  if (ok) mudou();
   pthread_mutex_unlock(&pubTrava);
   return ok;
 }
@@ -4334,13 +4430,17 @@ static int definirEpisodios(int indiceItem, const CatEp *lista, int qtd,
   // o teto de CAT_EP_MAX segura e o custo de compactar nao se paga.
   if (nEps + qtd > CAT_EP_MAX) {
     nEps = 0;
+    epBlocosReusar();
     // Invalidar os indices antes de reutilizar o armazenamento: senao outra
     // serie passa a exibir os episodios da obra que acabou de ser carregada.
     memset(epQtd,0,(size_t)nFaixas*sizeof *epQtd);
     memset(epIni,0,(size_t)nFaixas*sizeof *epIni);
     epGeracaoSobe();   // as outras series perderam a lista: quem mostra repede
   }
-  memcpy(&eps[nEps], lista, sizeof(CatEp) * (size_t)qtd);
+  { CatEp *faixa = epReservar(qtd);
+    if (!faixa) { pthread_mutex_unlock(&epTrava); return 0; }
+    memcpy(faixa, lista, sizeof(CatEp) * (size_t)qtd);
+    epFaixa[nEps] = faixa; }
   epIni[indiceItem] = nEps;
   epQtd[indiceItem] = qtd;
   nEps += qtd;

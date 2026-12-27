@@ -50,6 +50,9 @@ const char *simklauth_codigo(void);
 const char *simklauth_url(void);
 const char *simklauth_erro(void);
 
+// 1 uma vez quando o PIN novo trocou a conta de quem ja estava vinculado: o que a
+// antiga deixou na memoria (simkl.c) tem de sair.
+int simklauth_conta_trocada(void);
 void simklauth_cancelar(void);
 int  simklauth_carregar(void);    // le o token guardado; 1 quando havia
 // Token de acesso, ou "" quando nao ha vinculo. Existe desde que a Biblioteca

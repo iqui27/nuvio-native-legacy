@@ -56,6 +56,12 @@ int teste_desc_busca_chegou(const char *t) {
   for (a = 0; a < NALVOS; a++) if (respondeu[a]) return 1;
   return 0;
 }
+static const char *doCelular;   // o que o celular pareado mandou
+int teste_companion_pegar_busca(char *dst, size_t n) {
+  if (!doCelular) return 0;
+  snprintf(dst, n, "%s", doCelular); doCelular = NULL;
+  return 1;
+}
 int cat_acrescentar_lote(const CatItem *v, int qtd, int *saidaIdx);
 int teste_cat_lote(const CatItem *v, int qtd, int *saidaIdx) {
   nLote++;
@@ -170,6 +176,15 @@ int main(void) {
   tecla(SDLK_BACKSPACE);
   espera(380);
   printf("fim: desc_buscar=%d\n", nBuscar);
+
+  // 5) DO CELULAR PAREADO chega letra a letra: a mesma pausa, UM pedido.
+  { static const char *const letras[] = { "du", "dun", "dune" };
+    int antes = nBuscar;
+    for (i = 0; i < 3; i++) { doCelular = letras[i]; quadro(); quadro(); }
+    assert(!strcmp(busca_consulta(), "dune") && nBuscar == antes);
+    espera(380);
+    printf("do celular: desc_buscar=%d termo=%s\n", nBuscar - antes, ultimoTermo);
+    assert(nBuscar == antes + 1 && !strcmp(ultimoTermo, "dune")); }
   puts("OK busca_debounce");
   return 0;
 }

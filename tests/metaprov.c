@@ -83,6 +83,12 @@ int main(void) {
 
   // --- validade ---
   CHECK(metaprov_meta_valido(META_OK));
+  // Whose list is it? Only the videos count.
+  CHECK(metaprov_quem("{\"meta\":{\"videos\":[{\"season\":1,\"episode\":1,\"seasonPoster\":null}]}}") == METAPROV_NUVIO);
+  CHECK(metaprov_quem("{\"meta\":{\"videos\":[{\"season\":1,\"number\":1,\"episode\":1}]}}") == METAPROV_CINEMETA);
+  CHECK(metaprov_quem("{\"meta\":{\"number\":1,\"videos\":[{\"season\":1,\"episode\":1}]}}") == -1);
+  CHECK(metaprov_quem("{\"meta\":{\"videos\":[{\"number\":1,\"seasonPoster\":\"x\"}]}}") == -1);
+  CHECK(metaprov_quem("{\"meta\":{\"name\":\"X\"}}") == -1 && metaprov_quem(NULL) == -1);
   CHECK(!metaprov_meta_valido("{\"meta\":{}}"));
   CHECK(!metaprov_meta_valido("{\"meta\": null}"));
   CHECK(!metaprov_meta_valido("{\"meta\":{\"id\":\"tt1\"}}"));   // sem name

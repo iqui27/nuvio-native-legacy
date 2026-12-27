@@ -16,6 +16,7 @@
 #include <string.h>
 #include <pthread.h>
 #include "credfio.h"
+extern __attribute__((weak)) void simklprox_esquecer(void);   // the tests link without it
 
 // O VINCULO E POR PERFIL (simkl-p<N>.txt), pelo mesmo motivo e com a mesma
 // migracao do Trakt (ver o topo de traktauth.c): o simkl.txt antigo e do
@@ -45,6 +46,7 @@ static int falhasSeguidas;
 
 static pthread_t fio;
 static int fioVivo, fioPronto, tokenNovo, notaEpocaPendente;
+static int trocaPendente, contaTrocada;   // o PIN novo entrou no lugar de outra conta
 static char notaEpoca[PROV_EPOCA_TAM];
 
 // DE QUEM E O ESTADO ACIMA. Mesma costura de traktauth.c: a troca de perfil
@@ -203,6 +205,7 @@ static void zerarEstado(void) {
   credGeracao++;
   token[0] = userCode[0] = url[0] = erro[0] = 0;
   tokenNovo = notaEpocaPendente = 0;
+  trocaPendente = contaTrocada = 0;
   notaEpoca[0] = 0;
   comecouMs = 0;
   falhasSeguidas = 0;
@@ -263,6 +266,7 @@ void simklauth_esquecer(void) {
   dados_apagar(SMK_ARQ_LEGADO);
   perfil = 1;
   pthread_mutex_unlock(&trava);
+  if (simklprox_esquecer) simklprox_esquecer();
 }
 
 // O Simkl respondeu 401 a um pedido que saiu com a credencial de geracao `cred`
@@ -419,6 +423,7 @@ static void *fioPoll(void *u) {
     switch (simklauth_classificar(st, r, t, sizeof t)) {
       case SMK_POLL_OK:
         credGeracao++;
+        if (token[0] && strcmp(token, t)) trocaPendente = 1;
         notaEpoca[0] = 0;
         notaEpocaPendente = 1;
         snprintf(token, sizeof token, "%s", t);
@@ -501,8 +506,18 @@ void simklauth_passo(unsigned agoraMs) {
     pthread_mutex_lock(&trava);
     if (g == geracao && notaEpocaPendente) {
       if (marca >= 0) dados_uuid(notaEpoca, sizeof notaEpoca);
-      if (!gravarEm(p, token, notaEpoca)) notaEpoca[0] = 0;
+      if (!gravarEm(p, token, notaEpoca)) {
+        notaEpoca[0] = 0;
+        // Sem gravar a nova, o proximo arranque voltaria calado para a conta trocada.
+        // A falha pode vir depois da troca do arquivo: so apaga o que nao e a nova.
+        if (trocaPendente) {
+          char *b = dados_ler(arq(p).s);
+          if (!b || strncmp(b, token, strlen(token))) dados_apagar(arq(p).s);
+          free(b);
+        }
+      }
       notaEpocaPendente = 0;
+      if (trocaPendente) { bibliotecaApagar(p); trocaPendente = 0; contaTrocada = 1; }
     }
     pthread_mutex_unlock(&trava);
   }
@@ -537,6 +552,7 @@ void simklauth_passo(unsigned agoraMs) {
   }
 }
 
+int simklauth_conta_trocada(void) { int t = contaTrocada; contaTrocada = 0; return t; }
 void simklauth_cancelar(void) {
   if (estado == SMK_PEDINDO || estado == SMK_AGUARDANDO || estado == SMK_ERRO)
     estado = token[0] ? SMK_LIGADO : SMK_PARADO;

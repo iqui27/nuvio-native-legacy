@@ -96,7 +96,7 @@ static float mot_brilho_s = -1.0f;
 static inline void mot_brilho(GfxRect r, float a) {   // cruza uma vez, so em pilula larga
   static const float p3[3] = { 0.0f, 0.5f, 1.0f };
   float t = (mot_brilho_s - 0.09f) / (NV_MV_BRILHO_MS * 0.001f), m = r.h * 0.22f, meio, q, x;
-  unsigned c[3] = { 0xFFFFFF00u, 0, 0xFFFFFF00u };
+  unsigned c[3] = { NV_C_AC_BRANCO & ~255u, 0, NV_C_AC_BRANCO & ~255u };
   if (mot_brilho_s < 0.0f || t <= 0.0f || t >= 1.0f || r.w <= r.h * 1.4f || anim_politica_reduzida) return;
   x = r.x - 140.0f + anim_suave(t) * (r.w + 260.0f); meio = x + 55.0f;
   q = 0.34f * anim_clamp((meio - r.x - m) / (r.h * 0.9f), 0, 1) * anim_clamp((r.x + r.w - m - meio) / (r.h * 0.9f), 0, 1);
@@ -126,14 +126,14 @@ static inline void mot_pilula(GfxRect r, float raioPx, float a) {
 // borda de cima: e o que separa vidro de chapa escura.
 static inline void mot_ilha_luz(GfxRect r, float raioPx, float a) {
   float raio = raioPx / r.h;
-  gfx_luz_canto(r, raio, r.w * 0.05f, 0.0f, r.w * 0.95f, 1, 1, 1, 0.075f * a);
-  gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.075f * a);   // contorno inteiro bem fraco: a forma nao some no escuro
-  { // a metade de cima acende em tres degraus, para o fio nao cortar seco no canto
-    for (int i = 0; i < 3; i++) {
-      GfxRecorteAnt q = gfx_recorte_dentro(r.x, r.y - 1.0f, r.w, 1.0f + fminf(raioPx, r.h * 0.5f) * (0.30f + 0.32f * i));
-      gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.035f * a);
-      gfx_recorte_voltar(q);
-    } }
+  // MEDIDO NA C9 (25/12/2026): a luz pintava a ilha inteira de novo e eram quatro aneis
+  // por ilha. No solido fica so o contorno; no vidro, a luz so perto do canto.
+  gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.095f * a);   // a forma nao some no escuro
+  if (!ajustes_vidro() || gfx_efeitos_leves()) return;
+  gfx_luz_canto(r, raio, r.w * 0.05f, 0.0f, fminf(r.w * 0.95f, 640.0f), 1, 1, 1, 0.075f * a);
+  { GfxRecorteAnt q = gfx_recorte_dentro(r.x, r.y - 1.0f, r.w, 1.0f + fminf(raioPx, r.h * 0.5f) * 0.6f);
+    gfx_anel(r, raio, 1.0f, 1, 1, 1, 0.07f * a);   // o fio de cima acende
+    gfx_recorte_voltar(q); }
 }
 
 // TROCAR O TEXTO no mesmo lugar: o novo sobe 12 px, o velho sai por cima. O desfoque

@@ -142,6 +142,104 @@ static void daquiEmDiante(void) {
   puts("ok  daqui em diante preserva anteriores, filtra nao lancados e une mapa/catalogo");
 }
 
+// Simkl's answer is kept apart from everyone else's (vistoep_simkl).
+static int barraE2(const char *id, int t, int e, long long ms) { (void)id; return t == 1 && e == 2 && ms < 500 ? 1 : 0; }
+static void simklAParte(void) {
+  static const VistoPar P[] = { {1,1}, {1,2}, {1,3} };
+  static const long long M[] = { 100, 200, 300 };
+  VistoFonte c = {0};
+  VistoPar um = {1,2}, env[8];
+  unsigned rev;
+  int ja;
+  #define E(e) vistoep_estado("tt7", 1, e)
+  vistoep_esquecer();
+  assert(vistoep_simkl("tt7:1:2", P, NULL, M, 3, &c, 0) == 3 && c.vistos == 3 && E(1) == 1 && E(3) == 1 && E(4) == -1);
+  assert(vistoep_contar("tt7") == 3 && vistoep_contar_sem_simkl("tt7") == 0);
+  rev = vistoep_revisao();
+  assert(vistoep_simkl("tt7", P, NULL, M, 3, NULL, 0) == 3 && vistoep_revisao() == rev);   // nothing to redraw
+  assert(vistoep_simkl("tt7", P, NULL, M, 0, NULL, 9) == -1 && E(1) == 1);                 // another session
+  // Dropped by Simkl: gone from the map, so no season batch can carry it.
+  assert(vistoep_simkl("tt7", P, NULL, M, 1, NULL, 0) == 1 && E(1) == 1 && E(2) == -1 && vistoep_revisao() != rev);
+  assert(vistoep_temporada("tt7", 1, NULL, 0) == 1 && vistoep_total("tt7") == 1);
+  // Another source, before or after Simkl, keeps its own answer.
+  for (int ordem = 0; ordem < 2; ordem++) {
+    vistoep_esquecer();
+    if (!ordem) vistoep_fonte("tt7", 1, 2, 1, 0, NULL);
+    vistoep_simkl("tt7", P, NULL, M, 3, NULL, 0);
+    if (ordem) vistoep_fonte("tt7", 1, 2, 1, 0, NULL);
+    vistoep_fonte("tt7", 1, 3, 0, 0, NULL);              // "not watched" is only that source's
+    assert(E(3) == 1 && vistoep_contar("tt7") == 3 && vistoep_contar_sem_simkl("tt7") == 1);
+    vistoep_simkl("tt7", NULL, NULL, NULL, 0, NULL, 0);
+    assert(E(1) == -1 && E(2) == 1 && E(3) == 0);
+  }
+  // The person speaks for all: unmarking drops Simkl's too, marking outlives it.
+  vistoep_esquecer();
+  vistoep_simkl("tt7", P, NULL, M, 3, NULL, 0);
+  assert(vistoep_aplicar("tt7", &um, 1, 0, env, &ja) == 1 && ja == 0 && E(2) == 0 && E(1) == 1);
+  vistoep_esquecer();
+  vistoep_simkl("tt7", P, NULL, M, 3, NULL, 0);
+  assert(vistoep_marcar_lote("tt7", &um, 1, 0) == 1 && E(2) == 0);
+  vistoep_esquecer();
+  vistoep_simkl("tt7", P, NULL, M, 3, NULL, 0);
+  assert(vistoep_aplicar("tt7", P, 2, 1, env, &ja) == 0 && ja == 2);   // already watched: nothing is sent again
+  { VistoPar e3 = {1,3}; assert(vistoep_marcar_lote("tt7", &e3, 1, 1) == 0); }
+  vistoep_simkl("tt7", NULL, NULL, NULL, 0, NULL, 0);
+  assert(E(1) == 1 && E(2) == 1 && E(3) == 1);
+  // Unlinked: only Simkl's go, of every show. What another source or the person
+  // said stays, and a mark both had is not lost.
+  vistoep_esquecer();
+  vistoep_fonte("tt8", 1, 1, 1, 0, NULL); vistoep_fonte("tt8", 1, 2, 0, 0, NULL);
+  vistoep_simkl("tt8", P, NULL, M, 3, NULL, 0);
+  vistoep_simkl("tt7", P, NULL, M, 3, NULL, 0);
+  assert(vistoep_aplicar("tt7", P, 1, 1, env, &ja) == 0 && ja == 1);
+  rev = vistoep_revisao();
+  vistoep_simkl_esquecer();
+  assert(E(1) == 1 && E(2) == -1 && E(3) == -1 && vistoep_revisao() != rev && vistoep_n() == 3);
+  assert(vistoep_estado("tt8", 1, 1) == 1 && !vistoep_estado("tt8", 1, 2) && vistoep_estado("tt8", 1, 3) == -1);
+  rev = vistoep_revisao();
+  vistoep_simkl_esquecer();
+  assert(vistoep_revisao() == rev && vistoep_n() == 3);
+  // An older mark does not get past the person's unmark; a newer one does.
+  vistoep_esquecer();
+  vistoep_lapides(barraE2, NULL);
+  memset(&c, 0, sizeof c);
+  assert(vistoep_simkl("tt7", P, NULL, M, 3, &c, 0) == 2 && E(2) != 1 && c.bloqueados == 1 && c.vistos == 2);
+  { static const long long N[] = { 100, 900, 300 }; assert(vistoep_simkl("tt7", P, NULL, N, 3, NULL, 0) == 3 && E(2) == 1); }
+  vistoep_lapides(NULL, NULL);
+  // Which Simkl episode a row is: through the person's gestures and the judge,
+  // until Simkl drops it.
+  { static const VistoOrigem O[] = { {100,1,1}, {200,1,1}, {200,1,2} };
+    VistoOrigem o;
+    vistoep_esquecer();
+    vistoep_fonte("tt7", 1, 4, 1, 0, NULL);
+    vistoep_simkl("tt7", P, O, M, 3, NULL, 0);
+    assert(vistoep_origem("tt7:1:2", 1, 2, &o) && o.entrada == 200 && o.temp == 1 && o.ep == 1);
+    assert(!vistoep_origem("tt7", 1, 4, &o) && !o.entrada && !vistoep_origem("tt8", 1, 2, &o) && !vistoep_origem("", 1, 2, &o));
+    vistoep_marcar_lote("tt7", &um, 1, 0);
+    assert(vistoep_origem("tt7", 1, 2, &o));
+    vistoep_lapides(barraE2, NULL);   // unmarked here, still in Simkl's answer
+    vistoep_simkl("tt7", P, O, M, 3, NULL, 0);
+    vistoep_lapides(NULL, NULL);
+    assert(E(2) == 0 && vistoep_origem("tt7", 1, 2, &o) && o.entrada == 200);
+    vistoep_simkl("tt7", P, O, M, 1, NULL, 0);
+    assert(E(2) == 0 && !vistoep_origem("tt7", 1, 2, &o) && vistoep_origem("tt7", 1, 1, &o) && o.entrada == 100); }
+  // Rows leave from the middle of a large map: the others are still found.
+  vistoep_esquecer();
+  { VistoPar g[200]; for (int i = 0; i < 200; i++) g[i] = (VistoPar){ 2, (short)(i + 1) };
+    for (int i = 0; i < 100; i++) vistoep_fonte("tt8", 1, i + 1, i & 1, 0, NULL);
+    vistoep_simkl("tt7", g, NULL, NULL, 200, NULL, 0);
+    for (int i = 0; i < 100; i++) vistoep_fonte("tt9", 1, i + 1, i & 1, 0, NULL);
+    assert(vistoep_n() == 400);
+    assert(vistoep_simkl("tt7", g + 150, NULL, NULL, 10, NULL, 0) == 10 && vistoep_n() == 210);
+    for (int i = 0; i < 100; i++) assert(vistoep_estado("tt8", 1, i + 1) == (i & 1) && vistoep_estado("tt9", 1, i + 1) == (i & 1));
+    for (int i = 0; i < 200; i++) assert(vistoep_estado("tt7", 2, i + 1) == (i >= 150 && i < 160 ? 1 : -1));
+    vistoep_fonte("tt9", 5, 5, 1, 0, NULL);
+    assert(vistoep_estado("tt9", 5, 5) == 1 && vistoep_n() == 211); }
+  vistoep_esquecer();
+  #undef E
+  puts("ok  Simkl's answer is replaced as a set and never touches another source's");
+}
+
 int main(void) {
   int n;
 
@@ -284,6 +382,7 @@ int main(void) {
   ateAquiSoEnviaMudancas();
   booleanosENumerosInvalidos();
   loteSoContaMudancasEfetivas();
+  simklAParte();
   puts("vistoep: tudo ok");
   return 0;
 }

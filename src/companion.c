@@ -1147,6 +1147,7 @@ typedef enum CompHttpOp {
   COMP_HTTP_PAREAR_CONF,
   COMP_HTTP_DISPOSITIVOS,
   COMP_HTTP_REVOGAR,
+  COMP_HTTP_ESCOPO,
   COMP_HTTP_PUSH_CHAMAR
 } CompHttpOp;
 
@@ -1686,6 +1687,32 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
       break;
 
     case COMP_HTTP_REVOGAR:
+      enfileirar_dispositivos_locked();
+      break;
+
+    case COMP_HTTP_ESCOPO:
+      if (rr->status >= 200 && rr->status < 300) {
+        char msg[256];
+        Jsw w;
+        const char *txt;
+        jsw_iniciar(&w);
+        jsw_obj_ini(&w);
+        jsw_cs(&w, "t", "escopo");
+        jsw_cs(&w, "celId", rr->celId);
+        jsw_cs(&w, "escopo", rr->escopoCasa ? "casa" : "perfil");
+        jsw_obj_fim(&w);
+        txt = jsw_texto_final(&w);
+        if (txt) copiar_str(msg, sizeof msg, txt);
+        jsw_livre(&w);
+        if (txt && G.ws && G.motor.wsAberto) dws_enviar(G.ws, msg);
+        else if (txt && G.ws) enfileirar_ws_out_locked(msg);
+        for (int i = 0; i < G.motor.nDisps; i++) {
+          CompDispositivo *d = &G.motor.disps[i];
+          if (strcmp(d->celId, rr->celId)) continue;
+          d->escopoCasa = rr->escopoCasa;
+          d->perfilDono = rr->escopoCasa ? 0 : (int)rr->parReqId;
+        }
+      } else push_aviso_motor(&G.motor, i18n("Não foi possível mudar quem usa este celular."));
       enfileirar_dispositivos_locked();
       break;
 
@@ -2275,6 +2302,40 @@ int companion_revogar(const char *celId) {
   }
   pthread_mutex_unlock(&G.mtx);
   return 1;
+}
+
+// So muda na tela depois que o servidor aceitar.
+int companion_definir_escopo(const char *celId, int casa) {
+  CompHttpReq r;
+  char base[COMP_URL_MAX];
+  Jsw w;
+  const char *txt;
+  int perfil, ok = 0;
+  if (!G.iniciado || !celId || !celId[0]) return 0;
+  pthread_mutex_lock(&G.mtx);
+  perfil = G.motor.temEnv ? G.motor.estado.perfil : perfis_ativo();
+  memset(&r, 0, sizeof r);
+  if (eh_hex32(G.tvId) && perfil > 0 && !G.motor.restrito && base_rec_copiar(base, sizeof base) && preencher_auth_req(&r)) {
+    r.op = COMP_HTTP_ESCOPO;
+    r.isPost = 1;
+    r.escopoCasa = !!casa;
+    r.parReqId = (uint32_t)perfil;        // volta na resposta como o novo dono
+    copiar_str(r.celId, sizeof r.celId, celId);
+    snprintf(r.url, sizeof r.url, "%s/v1/companion/dispositivos/escopo", base);
+    jsw_iniciar(&w);
+    jsw_obj_ini(&w);
+    jsw_cs(&w, "tvId", G.tvId);
+    jsw_cs(&w, "celId", celId);
+    jsw_cs(&w, "escopo", casa ? "casa" : "perfil");
+    jsw_ci(&w, "perfil", perfil);
+    jsw_obj_fim(&w);
+    txt = jsw_texto_final(&w);
+    if (txt) { copiar_str(r.corpo, sizeof r.corpo, txt); ok = 1; }
+    jsw_livre(&w);
+    if (ok) enfileirar_http_locked(&r);
+  }
+  pthread_mutex_unlock(&G.mtx);
+  return ok;
 }
 
 // Prefere o aparelho em primeiro plano. Nunca divulga a URL da sala local.

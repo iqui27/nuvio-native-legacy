@@ -834,6 +834,23 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 24, PESO_LEVE    },   // TXT_CB_24L (300)
   { 28, PESO_TXT_S},   // TXT_CB_28B
   { 40, PESO_SERIFA  },   // TXT_CB_40S
+  { 40, PESO_TXT_M},   // TXT_CB_40M
+  { 28, PESO_TXT_M},   // TXT_CB_28M
+  { 26, PESO_TXT_R},   // TXT_CB_26R
+  { 19, PESO_TXT_M},   // TXT_CB_19M
+  { 40, PESO_TXT_B},   // TXT_CB_40B
+  { 60, PESO_BOLD    },   // TXT_CB_60B
+  { 26, PESO_TXT_S},   // TXT_CB_26B
+  { 28, PESO_TXT_R},   // TXT_CB_28T
+  { 96, PESO_BOLD   },   // TXT_CB_96B
+  { 84, PESO_BOLD   },   // TXT_CB_84B
+  { 44, PESO_TXT_B},   // TXT_CB_44B
+  { 38, PESO_TXT_B},   // TXT_CB_38B
+  { 30, PESO_TXT_R},   // TXT_CB_30T
+  { 26, PESO_TXT_M},   // TXT_CB_26M
+  { 21, PESO_TXT_S},   // TXT_CB_21B
+  { 20, PESO_TXT_S},   // TXT_CB_20B
+  { 20, PESO_TXT_M},   // TXT_CB_20M
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B
@@ -3306,9 +3323,13 @@ static TxtLinha linhaTinta(TxtLinha l, int tinta, int r, int g, int b) {
   return l;
 }
 
+static float txtBrilho = 1.0f;
+void txt_brilho(float k) { txtBrilho = k; }
 static void corDaLinha(const TxtLinha *l, float *cr, float *cg, float *cb) {
-  if (!l->tinta) return;
-  *cr *= l->corR / 255.0f; *cg *= l->corG / 255.0f; *cb *= l->corB / 255.0f;
+  if (l->tinta) { *cr *= l->corR / 255.0f; *cg *= l->corG / 255.0f; *cb *= l->corB / 255.0f; }
+  if (txtBrilho != 1.0f && fmaxf(*cr, fmaxf(*cg, *cb)) > 0.45f) {
+    *cr = fminf(*cr * txtBrilho, 1.0f); *cg = fminf(*cg * txtBrilho, 1.0f); *cb = fminf(*cb * txtBrilho, 1.0f);
+  }
 }
 
 // A largura de txt_tracking sem montar a linha: a que ele devolve quando a linha fica
@@ -4082,6 +4103,13 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   txt_desenhar_rect(l, r, cr, cg, cb, alpha);
 }
 
+// Texto sobre a luz do foco (gfx.h): a linha e branca e a cor entra no desenho, entao basta trocar a
+// tinta aqui, seja pelo bloco aberto (PLRUI_SOBRE_FOCO) ou pela area que gfx_foco_pintar marcou.
+static void tintaNaArea(GfxRect r, float *cr, float *cg, float *cb, float *alpha) {
+  int ant = gfx_sobre_claro, d = ant ? ant : gfx_foco_dentro(r);
+  if (!d) return;
+  gfx_sobre_claro = d; gfx_tinta_sobre_claro(0, cr, cg, cb, alpha); gfx_sobre_claro = ant;
+}
 // TITULO QUE NAO CABE ENCOLHE (pedido do dono, 17/12/2026): a linha inteira
 // e desenhada menor ate caber em `maxW`, no maximo ate `kMin` do corpo; so
 // abaixo disso corta com reticencias. A base da linha fica no lugar (o
@@ -4108,6 +4136,7 @@ float txt_cabe_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, float
 void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha) {
   if (!l.tex || alpha <= 0.0f || r.w <= 0.0f || r.h <= 0.0f) return;
   corDaLinha(&l, &cr, &cg, &cb);
+  tintaNaArea(r, &cr, &cg, &cb, &alpha);
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0 || atlasDesenhar(slot, r, cr, cg, cb, alpha)) return;

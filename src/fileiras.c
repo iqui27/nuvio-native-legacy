@@ -268,8 +268,15 @@ const char *fil_origem_ajuda(int o) {
 // GRUPO DE COLECAO ESCOLHE FORMA desde o menu do cartaz: o web deixa cada pasta
 // ser paisagem, quadrado ou pôster (tileShape), e a TV passou a desenhar as tres.
 // So as fileiras do app ficam de fora.
+// AS DO SENSE ACEITAM FORMA (25/12/2026): sao titulos de catalogo escolhidos pelo gosto, e o
+// verso do card delas oferece "Estilo da fileira". So os rankings ficam de fora: a ordem
+// ali nao e uma posicao.
+static int doSense(const char *c) {
+  return c && (!strncmp(c, CAT_PREFIXO_FAROL, sizeof CAT_PREFIXO_FAROL - 1) ||
+               !strncmp(c, CAT_PREFIXO_SENSE_USR, sizeof CAT_PREFIXO_SENSE_USR - 1));
+}
 static int formaFixa(const char *chave) {
-  return fil_origem_de(chave) == FIL_ORIGEM_APP;
+  return fil_origem_de(chave) == FIL_ORIGEM_APP && !doSense(chave);
 }
 
 // AS FORMAS QUE CADA ORIGEM ACEITA, na ordem em que o menu do cartaz e a tela
@@ -322,6 +329,7 @@ static const FilEstiloLinha LINHAS_CAT[] = {
 static int tipoValido(const char *chave, int t) {
   int o = fil_origem_de(chave);
   if (t == FIL_TIPO_AUTO) return 1;
+  if (doSense(chave)) return t > 0 && t < FIL_TIPO_N && t != FIL_TIPO_RANKING && t != FIL_TIPO_TOP10;
   return (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO || o == FIL_ORIGEM_SERVIDOR) && t > 0 && t < FIL_TIPO_N;
 }
 
@@ -2158,7 +2166,9 @@ void fil_alternar(int i) {
 void fil_ciclar_tipo(int i) {
   pthread_mutex_lock(&trava);
   if (i >= 0 && i < nLinhas && !formaFixa(linhas[i].chave)) {
-    linhas[i].tipo = (linhas[i].tipo + 1) % FIL_TIPO_N;
+    int t = linhas[i].tipo;
+    do t = (t + 1) % FIL_TIPO_N; while (t != FIL_TIPO_AUTO && t != linhas[i].tipo && !tipoValido(linhas[i].chave, t));
+    linhas[i].tipo = t;
     gravar();
   }
   pthread_mutex_unlock(&trava);
@@ -2166,8 +2176,13 @@ void fil_ciclar_tipo(int i) {
 
 int fil_estilo_linhas(const char *chave, FilEstiloLinha *l, int max) {
   int o = fil_origem_de(chave), n = 0, k;
-  if (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO)
-    for (k = 0; k < N_LINHAS_CAT && n < max; k++, n++) if (l) l[n] = LINHAS_CAT[k];
+  const int sense = doSense(chave);
+  if (o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_COLECAO || sense)
+    for (k = 0; k < N_LINHAS_CAT && n < max; k++) {
+      if (sense && !tipoValido(chave, LINHAS_CAT[k].tipos[0])) continue;
+      if (l) l[n] = LINHAS_CAT[k];
+      n++;
+    }
   return n;
 }
 
@@ -2543,6 +2558,41 @@ void fil_espelhar_ordem(const char *const *chaves,
   pthread_mutex_unlock(&trava);
 }
 
+int fil_mover_apos(const char *chave, const char *depois) {
+  int de = -1, para = 0, mudou = 0;
+  pthread_mutex_lock(&trava);
+  for (int i = 0; i < nLinhas; i++) if (!strcmp(linhas[i].chave, chave)) { de = i; break; }
+  if (de >= 0) {
+    Linha *t = malloc(sizeof *t);
+    if (t) {
+      *t = linhas[de];
+      memmove(&linhas[de], &linhas[de + 1], (size_t)(nLinhas - de - 1) * sizeof linhas[0]);
+      for (int i = 0; depois && i < nLinhas - 1; i++) if (!strcmp(linhas[i].chave, depois)) { para = i + 1; break; }
+      memmove(&linhas[para + 1], &linhas[para], (size_t)(nLinhas - 1 - para) * sizeof linhas[0]);
+      linhas[para] = *t; free(t);
+      if (para != de) { ordemLocal = 1; gravar(); mudou = 1; }
+    }
+  }
+  pthread_mutex_unlock(&trava);
+  return mudou;
+}
+int fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local) {
+  int p = 0, mudou = 0;
+  Linha *t = malloc(sizeof *t);
+  if (!t) return 0;
+  pthread_mutex_lock(&trava);
+  for (int k = 0; k < n; k++) {
+    int i = p;
+    while (i < nLinhas && strcmp(linhas[i].chave, chaves[k])) i++;
+    if (i >= nLinhas) continue;
+    if (i != p) { *t = linhas[i]; memmove(&linhas[p + 1], &linhas[p], (size_t)(i - p) * sizeof linhas[0]); linhas[p] = *t; mudou = 1; }
+    p++;
+  }
+  if (mudou || ordemLocal != local) { ordemLocal = local; gravar(); mudou = 1; }
+  pthread_mutex_unlock(&trava);
+  free(t);
+  return mudou;
+}
 int fil_mover(int i, int direcao) {
   int j, ret = i;
   pthread_mutex_lock(&trava);

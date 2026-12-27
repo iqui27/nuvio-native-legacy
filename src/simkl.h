@@ -54,6 +54,7 @@
 #include "catalogo.h"
 #include "farolsinal.h"
 #include "perfildados.h"
+#include "simkleps.h"
 #include "vistoep.h"
 #include <stddef.h>
 #include <time.h>
@@ -217,6 +218,15 @@ typedef struct {
 int simkl_destino_capturar(SimklDestino *);
 int simkl_episodios_marcar_destino(const SimklDestino *, const char *, const VistoPar *, int, int);
 int simkl_titulo_marcar_destino(const SimklDestino *, const char *, const char *, const int *, int, int);
+// Takes watched marks back. `origens[i]` is the Simkl episode behind the page's
+// row `pares[i]` (vistoep_origem), and that one is removed: the page may number
+// it in another way. Without an origin the page's number goes, unless Simkl may
+// read it as another episode the person watched; that one is left out and does
+// not fail the batch.
+int simkl_episodios_desmarcar_destino(const SimklDestino *, const char *titulo, const VistoPar *pares,
+                                      const VistoOrigem *origens, int n);
+// Its body for the episodes with an origin, by entry and season.
+int simkl_corpo_desmarcar_origens(char *dst, size_t tam, const VistoOrigem *o, int n);
 int simkl_episodios_marcar(const char *imdb, const VistoPar *pares, int qtd, int visto);
 int simkl_titulo_marcar(const char *imdb, const char *tipo, const int *temporadas,
                         int nt, int visto);
@@ -226,6 +236,14 @@ int simkl_titulo_marcar(const char *imdb, const char *tipo, const int *temporada
 // (simklbib.h) primeiro, e a rede so quando /sync/activities mudou. Nao
 // bloqueia.
 void simkl_biblioteca_iniciar(void);
+// The same check for a show page: only when the last one is over 10 minutes old.
+void simkl_biblioteca_conferir(void);
+// The watched episodes of a show (regular or anime; `titulo` is "tt1234567" or
+// "tmdb:1234", with no episode) in the library in memory,
+// with both of Simkl's numbers, and when each was watched. No network. Returns
+// how many, 0 when the show has none, -1 without a library for `sessao`. The
+// caller frees *eps and *ms.
+int simkl_eps_vistos(const char *titulo, SimklepsEp **eps, long long **ms, uint64_t sessao);
 // Uma lista de estado da biblioteca, na forma de /sync/all-items/<tipo>/<estado>
 // ({"<tipo>":[...]}, sem o historico de episodios): tipo "shows", "anime" ou
 // "movies"; estado "watching", "plantowatch", "hold", "completed", "dropped".

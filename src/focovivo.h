@@ -27,6 +27,10 @@
 typedef struct { uint64_t k; float v; unsigned q; } FocoVivo;
 __attribute__((weak)) FocoVivo foco_vivo_tab[FOCO_VIVO_N];
 __attribute__((weak)) unsigned foco_vivo_mexeu_q = 0;
+// O ultimo foco lido: o botao (bt_ em detail_troca.inc) pega dele a identidade
+// da peca para a mola, o brilho e o chute do icone.
+__attribute__((weak)) int foco_vivo_ult = -1;
+__attribute__((weak)) int foco_vivo_ult_alvo = 0;
 
 static inline FocoVivo *foco_vivo_acha(const void *dono, int item, int *novo) {
   uint64_t k = ((uint64_t)(uintptr_t)dono * 0x9E3779B97F4A7C15ull) ^
@@ -60,6 +64,7 @@ static inline float foco_vivo_k(const void *dono, int item, int focado, float mo
   int abrindo = d->v > 0.5f;
   d->q = anim_quadro_id;
   FocoVivo *e = foco_vivo_acha(dono, item, &novo);
+  foco_vivo_ult = (int)(e - foco_vivo_tab); foco_vivo_ult_alvo = focado != 0;
   if (novo || anim_quadro_id - e->q > FOCO_VIVO_VAO) e->v = abrindo ? alvo : 0.0f;
   else if (e->q == anim_quadro_id) return mola > 0.0f ? e->v : (e->v = alvo);
   e->q = anim_quadro_id;

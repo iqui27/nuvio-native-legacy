@@ -236,6 +236,15 @@ int main(void) {
   assert(!existe("trakt.txt"));
   printf("ok  autorizar no perfil 2 grava trakt-p2.txt e nao toca no 1\n");
 
+  // Trocar de conta e desistir na tela do codigo: o vinculo de antes continua.
+  { char antes[300]; snprintf(antes, sizeof antes, "%s", definido);
+    traktauth_comecar();
+    assert(rodaAte(aguardando, 3000));
+    traktauth_cancelar();
+    assert(traktauth_estado() == TRA_LIGADO && ativo && !strcmp(definido, antes));
+    assert(contem("trakt-p2.txt", "FALSO-P2") && !traktauth_desconectado()); }
+  printf("ok  cancelar a troca de conta mantem a conta ligada\n");
+
   // E cada um volta com o seu.
   assert(traktauth_trocar_perfil(1) == 1 && !strcmp(definido, "FALSO-P1"));
   assert(traktauth_trocar_perfil(2) == 1 && !strcmp(definido, "FALSO-P2"));

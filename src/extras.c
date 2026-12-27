@@ -7,6 +7,8 @@
 #include "streams.h"
 #include "marco.h"
 #include "vistoep.h"
+// Weak: a few tests link this file with a stand-in for the map.
+extern __attribute__((weak)) int vistoep_contar_sem_simkl(const char *imdb);
 #include "perfisessao.h"
 #include "contalib.h"
 #include "trakt.h"
@@ -310,6 +312,16 @@ static int epsBase;
 // Revisao do mapa vistoep na leitura do Trakt: se mudou, o que o Trakt disse do
 // "proximo episodio" e da matriz `vistos` ficou velho e o mapa manda.
 static unsigned epsRev;
+// Episodes that only Simkl has are not in Trakt's count nor in its "next". They
+// have to weigh the same whether they reached the map before Trakt's answer or
+// after it: out of the base, and with a revision that is already behind, so
+// extras_proximo_episodio asks the map.
+static int contarBase(const char *id) {
+  return vistoep_contar_sem_simkl ? vistoep_contar_sem_simkl(id) : vistoep_contar(id);
+}
+static unsigned revisaoLida(const char *id) {
+  return vistoep_revisao() - (vistoep_contar(id) > contarBase(id));
+}
 static int  nRel;
 // nota = Trakt pura; notaTmdb = a do TMDB, que chega depois preenchendo a
 // temporada. Antes o TMDB era fundido DENTRO da nota quando o Trakt nao tinha:
@@ -401,6 +413,7 @@ static int heroTrailerSerie;
 static long heroTrailerTmdb;
 // Trailer audio the cached ranking was made for: a change refetches.
 static char heroTrailerAudio[16];
+static char heroTrailerDirecao[96];   // credits.crew do mesmo corpo
 static unsigned long heroTrailerGer, heroTrailerExecutada;
 static int heroTrailerVivo, heroTrailerFio;
 static int heroTrailerTentativas;
@@ -1101,8 +1114,8 @@ static void *buscar(void *arg) {
         memcpy(vistos, novo, sizeof vistos);
         proximoT = pt; proximoE = pe; progressoPronto = 1;
         epsExibidos = exib; epsVistos = vist;
-        epsBase = vistoep_contar(id);
-        epsRev = vistoep_revisao();
+        epsBase = contarBase(id);
+        epsRev = revisaoLida(id);
       }
       pthread_mutex_unlock(&trava);
     } else {
@@ -1165,7 +1178,7 @@ static void *buscar(void *arg) {
             epsVistos = vistoep_contar(id);
             epsBase = epsVistos;
           }
-          epsRev = vistoep_revisao();
+          epsRev = revisaoLida(id);
           progressoPronto = 1;
         }
         pthread_mutex_unlock(&trava);
@@ -2676,6 +2689,17 @@ void extras_teste_url_hero(char *dst, unsigned cap, int serie, long id, const ch
 }
 #endif
 
+// Quem dirigiu, dos creditos que a ficha do TMDB ja traz (urlFicha).
+static void direcaoDaFicha(const char *corpo, char *dst, size_t cap) {
+  const char *b = ajustes_tmdb_ficha() ? strstr(corpo, "\"credits\"") : NULL;
+  dst[0] = 0;
+  b = b ? strchr(b, '{') : NULL;
+  for (const char *c = b ? js_array(b, js_fim(b), "crew") : NULL; c; c = js_prox(js_fim(c))) {
+    char job[40] = "";
+    js_texto(c, js_fim(c), "job", job, sizeof job);
+    if (!strcmp(job, "Director")) { js_texto(c, js_fim(c), "name", dst, cap); return; }
+  }
+}
 static void *lacoHeroTrailer(void *ignorado) {
   (void)ignorado;
   for (;;) {
@@ -2685,6 +2709,7 @@ static void *lacoHeroTrailer(void *ignorado) {
     unsigned long ger;
     HeroTrailer encontrados[EX_TRAILER_MAX];
     int n = 0;
+    char direcao[sizeof heroTrailerDirecao] = "";
     pthread_mutex_lock(&heroTrailerTrava);
     while (heroTrailerExecutada == heroTrailerGer)
       pthread_cond_wait(&heroTrailerCv, &heroTrailerTrava);
@@ -2723,6 +2748,7 @@ static void *lacoHeroTrailer(void *ignorado) {
               if (comOriginal) { free(corpo); corpo = comOriginal; }
             }
             n = parsearHeroVideos(corpo, serie, desc_tmdb_idioma(), encontrados);
+            direcaoDaFicha(corpo, direcao, sizeof direcao);
             free(corpo);
           } }
       }
@@ -2736,6 +2762,7 @@ static void *lacoHeroTrailer(void *ignorado) {
       int i;
       nHeroTrailer = n;
       for (i = 0; i < n; i++) heroTrailer[i] = encontrados[i];
+      snprintf(heroTrailerDirecao, sizeof heroTrailerDirecao, "%s", direcao);
       heroTrailerVivo = 0;
     }
     pthread_mutex_unlock(&heroTrailerTrava);
@@ -2798,6 +2825,21 @@ int extras_hero_trailer_obter(const char *imdb, char *dst, unsigned cap) {
   }
   pthread_mutex_unlock(&heroTrailerTrava);
   return ok;
+}
+
+int extras_hero_trailer_ficha(const char *imdb, char *direcao, unsigned cap) {
+  char id[24];
+  int n = -1;
+  if (direcao && cap) direcao[0] = 0;
+  normalizarHeroId(imdb, id, sizeof id);
+  if (!id[0]) return -1;
+  pthread_mutex_lock(&heroTrailerTrava);
+  if (!strcmp(heroTrailerPedido, id) && !heroTrailerVivo && heroTrailerExecutada == heroTrailerGer) {
+    n = nHeroTrailer;
+    if (direcao && cap) snprintf(direcao, cap, "%s", heroTrailerDirecao);
+  }
+  pthread_mutex_unlock(&heroTrailerTrava);
+  return n;
 }
 
 int extras_hero_trailer_idioma_preferido(const char *imdb) {

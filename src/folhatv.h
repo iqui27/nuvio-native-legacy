@@ -62,7 +62,7 @@ typedef struct {
   float rolH;                // altura do conteudo que rola
   int pergunta;
   int base;                  // comandos desenhados antes do foco (os cartoes que ficam atras dele)
-  int luzPropria;            // a cena desenha os proprios focos (teclado): a tinta ja vem certa dela
+  int sobe;                  // o item em foco sobe e cresce, como nas paginas (teclado)
   short tit;
   TfCmd c[TF_CMD];
   char s[TF_POOL];
@@ -82,6 +82,10 @@ typedef struct {
   NvMola toque;              // o OK afunda o item
   NvMola il, ia;             // a folha cresce da Ilha: largura e altura, cada uma com a sua mola
   int fOn;                   // 0 = a proxima luz nasce acesa
+  int piso;                  // 1 = copie a tela depois do fundo; 2 = o fundo ja veio na copia (gfx_piso)
+  unsigned pisoGer;
+  int subia;                 // a cena de antes ja usava as molas
+  GfxRect fAnt;              // onde o foco estava: de que lado o novo chega
   float rol, rolAnt;
   float bate;                // relogio do que pisca e respira
 } Folha;
@@ -188,7 +192,7 @@ static inline float tfBotaoLarg(const char *rot, const char *icone) {
 }
 static inline float tfBotao(TfCena *c, float x, float y, float w, float h, const char *rot, const char *icone, int tipo,
                             int foco, int ativo, PonteiroFn focar, PonteiroFn agir, int a, int b) {
-  TxtEstilo e = foco && tipo != TFF_LINHA ? TXT_VOD_22B : TXT_VOD_22M;
+  TxtEstilo e = foco ? TXT_VOD_22B : TXT_VOD_22M;
   float tw = tfLargura(e, rot), larg = w > 0 ? w : tfBotaoLarg(rot, icone), cx, max;
   unsigned cor = foco ? (tipo == TFF_BRANCO ? NV_C_OSK_FOCUS_INK : NV_C_GLASS_FG) : NV_C_GLASS_FG;
   if (!ativo) cor = NV_C_GLASS_FG_38;
@@ -208,7 +212,7 @@ static inline void tfPonto(TfCena *c, float xc, float yc, unsigned cor) { tfRet(
 // O campo de texto: rotulo em cima quando ha, valor ou a dica.
 static inline void tfCampo(TfCena *c, GfxRect r, const char *icone, const char *valor, const char *dica, int foco, int tipo) {
   float x = r.x + 24;
-  if (foco) tfFoco(c, tipo, r, 16);
+  if (foco) tfFoco(c, tipo == TFF_LINHA ? TFF_CAMPO : tipo, r, 16);   // o campo so clareia
   else tfRet(c, r, 16, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
   if (icone) { tfIcone(c, icone, r.x + 32, r.y + r.h * 0.5f, 24, foco ? NV_C_GLASS_FG : NV_C_GLASS_FG_66); x = r.x + 56; }
   if (valor && valor[0]) tfTexto(c, TXT_VOD_22M, valor, x, r.y + r.h * 0.5f, r.x + r.w - 24 - x, NV_C_GLASS_FG, TF_ESQ);
@@ -223,7 +227,7 @@ static inline TfCena *tfMontar(Folha *f, int id, int etapa, float w, const char 
   } else if (!f->aberta) { f->troca = 1; f->fOn = 0; f->rol = 0; }
   f->id = id; f->etapa = etapa; f->montou = 1;
   c = tfCena(f);
-  c->n = c->u = 0; c->ft = TFF_NADA; c->rola = -1; c->rolH = 0; c->fRola = 0; c->luzPropria = 0; c->base = 0;
+  c->n = c->u = 0; c->ft = TFF_NADA; c->rola = -1; c->rolH = 0; c->fRola = 0; c->sobe = 1; c->base = 0;
   c->w = w; c->h = 0; c->pergunta = pergunta;
   c->tit = tfGuardar(c, titulo ? titulo : "");
   return c;
@@ -281,9 +285,14 @@ static inline float tfPlacaA(float x, int ganha) {
   float t = anim_clamp(ganha ? (x - 0.12f) / 0.38f : (x - 0.62f) / 0.30f, 0, 1);
   return t * t * (3 - 2 * t);
 }
-static inline float tfLuzA(const Folha *f, int i) { return f->desliza ? tfPlacaA(f->luz[i].m.x, f->luz[i].m.alvo > 0.5f) : f->luz[i].v; }
-static inline float tfCresce(GfxRect r, float v) {   // 1,06 num botao; numa linha larga, poucos pixels de cada lado
-  return 1.0f + (r.w > 300 && r.h < 160 ? 0.02f : fminf(NV_MV_FOCO_BOTAO - 1.0f, 14.0f / fmaxf(fmaxf(r.w, r.h), 1))) * v;
+static inline int tfSobe(const Folha *f) { return f->desliza || f->cena[f->at].sobe; }
+static inline float tfLuzA(const Folha *f, int i) { return tfSobe(f) ? tfPlacaA(f->luz[i].m.x, f->luz[i].m.alvo > 0.5f) : f->luz[i].v; }
+// Claro: o botao vai a 1,06, o cartao cresce 5 px de cada lado e a linha nao cresce, so acende.
+// Discreto: o item inteiro cresce ate 6%, no maximo 16 px de cada lado.
+static inline float tfCresce(GfxRect r, float v) {
+  float m = fmaxf(fmaxf(r.w, r.h), 1);
+  if (!ajustes_foco_branco()) return 1.0f + fminf(NV_MV_FOCO_BOTAO - 1.0f, 32.0f / m) * v;
+  return 1.0f + (r.w > 300 && r.h < 160 ? 0 : fminf(NV_MV_FOCO_BOTAO - 1.0f, 10.0f / m)) * v;
 }
 static inline void tfTocar(Folha *f) { if (!tfReduz()) { f->toque.x = NV_MV_TOQUE_ESC; f->toque.v = -0.6f; } f->toque.alvo = 1; }
 static inline void tfSubir(Folha *f, const TfCena *c, float dt, int red) {
@@ -298,7 +307,7 @@ static inline void tfSubir(Folha *f, const TfCena *c, float dt, int red) {
         fabsf(q.x - c->f.x) + fabsf(q.y - c->f.y) + fabsf(q.w - c->f.w) + fabsf(q.h - c->f.h) < 2) qual = i;
   }
   if (c->ft && qual < 0) {
-    float dx = c->f.x + c->f.w * 0.5f - f->cx.x - f->cx.w * 0.5f, dy = c->f.y + c->f.h * 0.5f - f->cx.y - f->cx.h * 0.5f;
+    float dx = c->f.x + c->f.w * 0.5f - f->fAnt.x - f->fAnt.w * 0.5f, dy = c->f.y + c->f.h * 0.5f - f->fAnt.y - f->fAnt.h * 0.5f;
     int deitado = fabsf(dx) > c->f.w * 0.5f && fabsf(dy) < c->f.h;
     qual = vaga;
     f->luz[vaga].r = c->f; f->luz[vaga].v = 0.001f;
@@ -308,7 +317,7 @@ static inline void tfSubir(Folha *f, const TfCena *c, float dt, int red) {
   }
   for (i = 0; i < TF_LUZES; i++) {
     if (f->luz[i].v <= 0) continue;
-    if (i == qual) { f->luz[i].tipo = c->ft; f->luz[i].rola = c->fRola; f->luz[i].raio = c->fr; f->cx = c->f; }
+    if (i == qual) { f->luz[i].tipo = c->ft; f->luz[i].rola = c->fRola; f->luz[i].raio = c->fr; f->fAnt = c->f; }
     nv_mola_vai(&f->luz[i].m, i == qual, i == qual ? NV_MV_FOCO : NV_MV_DESFOCO);
     f->luz[i].vx.alvo = f->luz[i].vy.alvo = 0;
     nv_mola_anda(&f->luz[i].m, dt, red); nv_mola_anda(&f->luz[i].vx, dt, red); nv_mola_anda(&f->luz[i].vy, dt, red);
@@ -328,7 +337,8 @@ static inline void tfMoverFoco(Folha *f, float dt, int red) {
   { float alvo = tfRolAlvo(c, f->rol);
     f->rol = red ? alvo : anim_mola(f->rol, alvo, dt, (float)NV_MOTION_FOCUS_K);
     if (fabsf(f->rol - alvo) < 0.3f) f->rol = alvo; }
-  if (f->desliza) { tfSubir(f, c, dt, red); return; }
+  if (f->subia != tfSobe(f)) { f->subia = tfSobe(f); f->fOn = 0; }   // as luzes de uma e de outra guardam coisas diferentes
+  if (f->subia) { tfSubir(f, c, dt, red); return; }
   { float e = red ? 1 : 1 - expf(-(float)NV_MOTION_FOCUS_K * dt);
     int i, qual = -1, vaga = 0;
     if (!f->fOn) memset(f->luz, 0, sizeof f->luz);
@@ -384,29 +394,17 @@ static inline void tfCorR(GfxRect r, float raio, unsigned cor, float a) {
 }
 static inline void tfFocoDesenhar(int tipo, GfxRect r, float raio, float a) {
   float ar, ag, ab;
-  if (tipo == TFF_LINHA && gfx_foco_placa(r, raio / r.h, 1, a)) return;
   switch (tipo) {
-    case TFF_LINHA: tfCorR(r, raio, ajustes_vidro() ? NV_C_GLASS_ROW_FOCUS : NV_C_SOLID_ROW_FOCUS, a); break;
     case TFF_PEGO:
       gfx_sombra_caixa_sob(r, raio, 0, 12, 28, NV_C_FLOW00_SHADOW, a);
       tfCorR(r, raio, NV_C_SOLID_ROW_FOCUS, a); break;
+    case TFF_LINHA:   // nas folhas dos Ajustes a linha usa o mesmo foco das paginas
     case TFF_BRANCO: foco_papel(r, raio, a); break;
-    case TFF_PLACA:   // branco e foco; com o foco colorido, a placa da cor
-      if (!ajustes_foco_acento()) { foco_papel(r, raio, a); break; }
-      if (gfx_foco_placa(r, raio / r.h, 1, a)) break;
-      gfx_cor(r, raio / r.h, 1, 1, 1, 0.16f * a);
-      gfx_luz_canto(r, raio / r.h, r.w * 0.5f, -r.h * 0.4f, r.h * 1.5f, 1, 1, 1, 0.07f * a); break;
+    case TFF_PLACA: foco_papel(r, raio, a); break;
     case TFF_CARTAO: break;   // o cartao acende a propria cor e sobe
     case TFF_ACENTO: ajustes_acento(&ar, &ag, &ab); gfx_cor(r, raio / r.h, ar, ag, ab, a); break;
-    case TFF_CAMPO:
-      ajustes_acento(&ar, &ag, &ab);
-      tfCorR(r, raio, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a);
-      gfx_anel(r, raio / r.h, (float)NV_FOCUS_RING_W, ar, ag, ab, a); break;
-    case TFF_TECLA: {
-      GfxRect aro = { r.x - 2, r.y - 2, r.w + 4, r.h + 4 };
-      ajustes_acento(&ar, &ag, &ab);
-      foco_papel(r, raio, a);
-      gfx_anel(aro, (raio + 2) / aro.h, (float)NV_FOCUS_RING_W, ar, ag, ab, a); break; }
+    case TFF_CAMPO: tfCorR(r, raio, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a); break;   // so acende: nada aqui tem contorno
+    case TFF_TECLA: foco_papel(r, raio, a); break;
   }
 }
 static inline void tfLuzes(const Folha *f, int rola, float x0, float y0, float a) {
@@ -414,9 +412,9 @@ static inline void tfLuzes(const Folha *f, int rola, float x0, float y0, float a
     GfxRect r = f->luz[i].r;
     if (f->luz[i].v <= 0 || f->luz[i].rola != rola) continue;
     r.x += x0; r.y += y0;
-    if (f->desliza) tfErguer(f, i, x0, y0);
+    if (tfSobe(f)) tfErguer(f, i, x0, y0);
     tfFocoDesenhar(f->luz[i].tipo, r, f->luz[i].raio, a * tfLuzA(f, i));
-    if (f->desliza) gfx_sem_transformar();
+    if (tfSobe(f)) gfx_sem_transformar();
   }
 }
 // Quanto da luz clara cobre o ponto (x, y) da cena: a tinta do item segue ela.
@@ -424,7 +422,7 @@ static inline float tfClara(const Folha *f, float x, float y) {
   float v = 0;
   for (int i = 0; i < TF_LUZES; i++) {
     GfxRect r = f->luz[i].r;
-    if (!ajustes_foco_escuro() && (f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA || (f->luz[i].tipo == TFF_PLACA && !ajustes_foco_acento())) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
+    if (ajustes_foco_branco() && (f->luz[i].tipo == TFF_BRANCO || f->luz[i].tipo == TFF_TECLA || f->luz[i].tipo == TFF_PLACA || f->luz[i].tipo == TFF_LINHA) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)
       v = fmaxf(v, tfLuzA(f, i));
   }
   return v;
@@ -447,7 +445,7 @@ static inline void tfCenaDesenhar(const Folha *f, const TfCena *c, float x0, flo
       a = cheio * e; if (m->t != TFC_ROLA) r.y += NV_MV_ENTRA_Y * (1 - e);
     }
     float k = GFX_TOK_A(m->cor) * m->a * a, tom[3] = { GFX_TOK_RGB(m->cor) };
-    int vira = vivo && !c->luzPropria && (m->t == TFC_TX || m->t == TFC_IC) && ((m->cor >> 8) == (NV_C_GLASS_FG >> 8) || m->cor == NV_C_OSK_FOCUS_INK);   // os claros apagados tambem viram tinta
+    int vira = vivo && (m->t == TFC_TX || m->t == TFC_IC) && ((m->cor >> 8) == (NV_C_GLASS_FG >> 8) || m->cor == NV_C_OSK_FOCUS_INK);   // os claros apagados tambem viram tinta
     if (vira) {
       float ic = m->t == TFC_IC ? 0.5f : 0, u = modal21_tinta(tfClara(f, m->r.x + m->r.w * ic, m->r.y + m->r.h * ic));
       const float de[3] = { GFX_TOK_RGB(NV_C_GLASS_FG) }, ate[3] = { GFX_TOK_RGB(NV_C_OSK_FOCUS_INK) };
@@ -455,7 +453,7 @@ static inline void tfCenaDesenhar(const Folha *f, const TfCena *c, float x0, flo
       if (vira) for (int q = 0; q < 3; q++) tom[q] = de[q] + (ate[q] - de[q]) * u;
     }
     if (dentro && m->t != TFC_ROLA_FIM && (r.y - 60 > base || r.y + r.h + 60 < topo)) continue;
-    if (f->desliza && vivo && i >= c->base && m->t < TFC_ALVO) {   // o que mora dentro do item sobe com ele
+    if (tfSobe(f) && vivo && i >= c->base && m->t < TFC_ALVO) {   // o que mora dentro do item sobe com ele
       float px = m->r.x + (m->t == TFC_TX ? 0 : m->r.w * 0.5f), py = m->r.y + (m->t == TFC_TX ? 0 : m->r.h * 0.5f);
       for (int q = 0; q < TF_LUZES; q++) { GfxRect b = f->luz[q].r;
         if (f->luz[q].v > 0 && f->luz[q].rola == dentro && px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) erg = q; }
@@ -516,7 +514,8 @@ static inline void tfDesenhar(Folha *f) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, 1920.0f / e, 1080.0f / e, NULL, NULL, 0, 0);
   }
-  modal21_p5_desenhar_fundo(&f->p5, 1);
+  if (f->piso != 2) modal21_p5_desenhar_fundo(&f->p5, 1);
+  if (f->piso == 1) { if (gfx_piso_copiar()) f->pisoGer = gfx_piso_geracao(); else f->piso = 0; }
   r = f->p5.curRect;
   ca = f->p5.alfaConteudo;
   if (!f->semTopo) tfTopo(r, f->perg, f->p5.reduzida ? 1 : f->p5.p, f->p5.formaA);

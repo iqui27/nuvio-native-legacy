@@ -195,10 +195,14 @@ int video_iniciar(void) {
   if (!player) return check(MPV_ERROR_NOMEM);
   mpv_set_option_string(player, "config", "no");
   mpv_set_option_string(player, "vo", "libmpv");
+#ifdef NV_LINUX_DESKTOP
+  mpv_set_option_string(player, "hwdec", "no");   // janela local no WSL: o interop da GPU as vezes entrega quadro preto
+#else
   mpv_set_option_string(player, "hwdec", getenv("NUVIO_HWDEC") ? getenv("NUVIO_HWDEC") : "auto-safe");
-  mpv_set_option_string(player, "gpu-dumb-mode", getenv("NUVIO_DUMB") ? getenv("NUVIO_DUMB") : "yes");
-  if (getenv("NUVIO_SEM_SOM")) mpv_set_option_string(player, "ao", "null");
+#endif
+  if (getenv("NUVIO_SEM_SOM")) mpv_set_option_string(player, "ao", "null");   // o PulseAudio do WSL pode segurar a abertura por 15 s
   if (getenv("NUVIO_MPV_LOG")) mpv_set_option_string(player, "log-file", getenv("NUVIO_MPV_LOG"));
+  mpv_set_option_string(player, "gpu-dumb-mode", getenv("NUVIO_DUMB") ? getenv("NUVIO_DUMB") : "yes");
   mpv_set_option_string(player, "idle", "yes");
   mpv_set_option_string(player, "terminal", "no");
   mpv_set_option_string(player, "input-default-bindings", "no");
@@ -440,6 +444,17 @@ void video_encerrar(void) {
   for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
   memset(cached,0,sizeof cached);
 }
+// O mpv desenha a legenda no proprio quadro: ela sai enquanto o painel de pausa cobre a tela.
+// Com os controles na tela a legenda sobe, somada a posicao que a pessoa escolheu.
+static int legSobe;
+static void legPosicao(void) { setNumber("sub-pos", 100 - (haveSubtitleStyle ? subtitleStyle.posicao * 3 : 0) - (legSobe ? 32 : 0)); }
+void video_desktop_legenda_sobe(int sobe) {
+  if (legSobe != sobe) { legSobe = sobe; legPosicao(); }
+}
+void video_desktop_legenda(int visivel) {
+  static int era = -1;
+  if (era != visivel) { era = visivel; set("sub-visibility", visivel ? "yes" : "no"); }
+}
 void video_pausar(int p) { set("pause", p ? "yes" : "no"); }
 void video_volume(int pct) { volume = pct < 0 ? 0 : pct > 100 ? 100 : pct; setNumber("volume", volume); }
 void video_buscar(double seconds) {
@@ -473,6 +488,7 @@ int video_pausa_confirmada(void) { return active && ready && paused; }
 int video_pronto(void) { return ready; }
 int video_ativo(void) { return active; }
 int video_falhou(void) { return failed; }
+__attribute__((weak)) int video_tv_dts(void) { return 0; }
 const char *video_erro_texto(void) { return errorText; }
 int video_decoder_anunciou(void) { return width > 0 && height > 0; }
 int video_iniciando(void) { return active && !ready; }
@@ -505,8 +521,7 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) {
   subtitleStyle=*e; haveSubtitleStyle=1;
   setNumber("sub-font-size", 32.0 * (e->tamanho >= 50 && e->tamanho <= 200 ? e->tamanho : 120) / 120.0);
   setNumber("sub-delay", e->atrasoMs / 1000.0);
-  set("sub-color", VIDEO_LEG_CORES[e->cor >= 0 && e->cor < VIDEO_LEG_NCORES ? e->cor : 0]);
-  setNumber("sub-pos", 100 - e->posicao * 3);
+  legPosicao();
   setNumber("sub-border-size", e->borda == 1 ? 2 : 0);
   setNumber("sub-shadow-offset", e->borda == 2 ? 2 : 0);
   set("sub-bold", e->negrito ? "yes" : "no");
@@ -515,7 +530,7 @@ void video_legenda_estilo(const VideoLegendaEstilo *e) {
   snprintf(color,sizeof color,"#%06X",rgb); set("sub-border-color",color);
   int opacity=leg_opacidade_byte(e->opacidade);
   static const unsigned colors[]={0xffffff,0xffff00,0x00ff00,0x0000ff,0xff0000,0};
-  rgb=colors[e->cor>=0 && e->cor<6 ? e->cor : 0];
+  rgb=e->cor>=VIDEO_LEG_COR_LIVRE ? video_leg_cor_rgb(e->cor) : colors[e->cor>=0 && e->cor<6 ? e->cor : 0];
   snprintf(color,sizeof color,"#%02X%06X",opacity,rgb);   // o mpv le #AARRGGBB
   set("sub-color",color);
   int background=e->fundo>=1 && e->fundo<=4 ? 255*e->fundo/4 : 0;
@@ -582,5 +597,4 @@ int video_luna(const char *u,const char *p,void (*cb)(const char *,void *),void 
 int video_luna_app(const char *uri, const char *carga, void (*cb)(const char *, void *), void *ctx) {
   (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
 }
-int video_tv_dts(void) { return 0; }   /* so o webOS pergunta a TV sobre DTS */
 #endif

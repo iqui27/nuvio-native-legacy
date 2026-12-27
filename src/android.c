@@ -843,7 +843,9 @@ static void tvHomeAtualizar(int ready, int forcar) {
       if (!proximo) continue;
       int idx = cat_indice_titulo(c.imdb, cat_indice_por_imdb(c.imdb));
       ProxSugestao next;
-      if (idx >= 0 && prox_seguinte(&c, cat_episodio(idx, 0), cat_n_episodios(idx),
+      int nEps = 0;
+      const CatEp *eps = idx >= 0 ? cat_episodios(idx, &nEps) : NULL;
+      if (eps && prox_seguinte(&c, eps, nEps,
           ajustes_cw_concluido(), (long long)time(NULL) * 1000, &next)) {
         c.temporada = next.temporada; c.episodio = next.episodio; c.progresso = 0;
         snprintf(c.nomeEpisodio, sizeof c.nomeEpisodio, "%s", next.nome);

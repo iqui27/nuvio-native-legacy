@@ -61,11 +61,20 @@ static void login(void) {
   sessao_iniciar(); assert(sessao_logada());
   sync_reaplicar_ajustes();
 }
+static void cycleSettle(void) {
+  // sync_passo may start another cycle by itself: wait for that one too.
+  for (int n = 0; n < 4; n++) {
+    for (int i = 0; i < 5000 && sync_estado() == SYNC_RODANDO; i++) usleep(1000);
+    assert(sync_estado() == SYNC_PRONTO);
+    sync_passo(SDL_GetTicks());
+    if (sync_estado() != SYNC_RODANDO) return;
+  }
+}
 static void cycle(void) {
   sync_iniciar();
-  for (int i = 0; i < 5000 && sync_estado() == SYNC_RODANDO; i++) usleep(1000);
-  assert(sync_estado() == SYNC_PRONTO);
-  sync_passo(SDL_GetTicks());
+  cycleSettle();
+  // The first cycle of a new TV stops until someone picks a profile (#19).
+  if (perfis_precisa_escolher()) { perfis_definir_ativo(1); sync_iniciar(); cycleSettle(); }
 }
 static void check(int ok, const char *name) {
   if (!ok) { fprintf(stderr, "FAIL: %s\n", name); exit(1); }

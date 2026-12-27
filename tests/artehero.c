@@ -175,7 +175,17 @@ static void metahubQualidade(void) {
   puts("ok  Metahub: alta nativa usa a mesma foto grande; card, navegador e reservas preservados");
 }
 
+// artereserva.c, fake: the picture from the episode's own list.
+static const char *daLista;
+static int fotoLista(const char *imdb, int temp, int ep, char *foto, size_t tam) {
+  if (!daLista || strcmp(imdb, "tt0213338:1:16") || temp != 1 || ep != 16) return 0;
+  snprintf(foto, tam, "%s", daLista);
+  return 1;
+}
+static int listaFalhou(const char *u) { return daLista && !strcmp(u, daLista); }
+
 int main(void) {
+  artehero_definir_foto(fotoLista);
   metahubQualidade();
   // Escolhas Apple antigas precisam sair da chave do arquivo antigo em disco.
   { CatItem c = item("", "", "tt7");
@@ -467,6 +477,30 @@ int main(void) {
     assert(!strcmp(artehero_url(&c),
                    "https://images.metahub.space/background/medium/tt26545992/img")); }
   puts("ok  fundo por id tambem corta o :S:E");
+
+  // THE LIST'S OWN PICTURE FIRST, metahub's when it fails or there is none.
+  { CatItem c = item("", "", "tt0213338:1:16");
+    const char *metahub = "https://episodes.metahub.space/tt0213338/1/16/w1280.jpg";
+    c.temporada = 1; c.episodio = 16;
+    assert(!strcmp(artehero_url_episodio(&c), metahub));
+    daLista = "https://a.example/16.jpg";
+    for (int q = 0; q < 3; q++) { artehero_qualidade(q); assert(!strcmp(artehero_url_episodio(&c), daLista)); }
+    // TMDB's follows the low level, as metahub's does.
+    daLista = "https://image.tmdb.org/t/p/w1280/a16.jpg";
+    for (int q = 0; q < 3; q++) {
+      artehero_qualidade(q);
+      assert(!strcmp(artehero_url_episodio(&c), q ? daLista : "https://image.tmdb.org/t/p/w780/a16.jpg"));
+    }
+    daLista = "https://a.example/16.jpg";
+    artehero_qualidade(1);
+    c.episodio = 17;
+    assert(strstr(artehero_url_episodio(&c), "metahub.space/tt0213338/1/17/"));
+    c.episodio = 16;
+    artehero_definir_falhou(listaFalhou);
+    assert(!strcmp(artehero_url_episodio(&c), metahub));
+    artehero_definir_falhou(NULL);
+    daLista = NULL; }
+  puts("ok  still: the list's own picture before metahub's");
 
   // Filme (sem episodio) e serie sem id do IMDb nao montam url de still.
   { CatItem c = item("https://b/back.jpg", "", "tt0111161");

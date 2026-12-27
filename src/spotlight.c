@@ -204,6 +204,7 @@ static float animLin[SP_MAX_LIN], entraLin[SP_MAX_LIN];
 static NvMola movLin[SP_MAX_LIN], movTecla[SP_KB_MAX_FIL + 1][KBB_COLS_MAX];
 static MotFoco motTecla, motLin;   // guia de docs/motion: motbusca.h
 static MotTexto motConvite;
+static DcPainel dcSp;   // o celular pareado no lugar da grade (digitarcel.h)
 static const char *avIgnora, *avMontado = "";   // o aviso que ja estava la ao abrir; o que esta na lista
 
 // --- Estado ----------------------------------------------------------------------
@@ -1266,10 +1267,23 @@ static int cabeEspaco(void) {
   return b > 0 && consulta[b - 1] != ' ';
 }
 
+static void textoMudou(void);
+// O texto chegou inteiro (Concluir, fim da fala, envio pelo celular): busca ja, mesmo
+// que a ultima letra ainda esteja na pausa da digitacao.
+static void textoPronto(void) {
+  if (!spEsperando() && !strcmp(consulta, montada)) return;
+  if (spGate() && busca_codepoints(consulta) >= 2) {
+    snprintf(pendTermo, sizeof pendTermo, "%s", consulta);
+    pendDesde = relogio; pendPediu = 1;
+  }
+  remontar();
+}
+
 // O campo inteiro de uma vez (ditado, teclado do sistema, testes). `aparar` tira
 // os espacos das pontas — o reconhecedor as vezes devolve; o IME NAO apara: o
 // espaco que a pessoa acabou de digitar tem de aparecer antes da proxima letra.
-static void campoDefinir(const char *t, int aparar) {
+// `pronto` = 0 quando chega letra a letra: vale a mesma pausa do teclado do app.
+static void campoDefinir(const char *t, int aparar, int pronto) {
   size_t i, w = 0;
   if (!t) return;
   if (aparar) while (*t == ' ' || *t == '\n') t++;
@@ -1289,12 +1303,20 @@ static void campoDefinir(const char *t, int aparar) {
   consulta[w] = 0;
   nConsulta = (int)w;
   cursorApp = -1;
-  if (strcmp(consulta, montada)) remontar();
+  if (pronto) textoPronto();
+  else if (strcmp(consulta, montada)) textoMudou();
 }
-void spot_texto_externo(const char *t) { campoDefinir(t, 1); }
+void spot_texto_externo(const char *t) { campoDefinir(t, 1, 1); }
 
 
 static void entrarLista(void);
+// Terminou de escrever: o proximo passo provavel e escolher. Se a resposta ainda nao
+// chegou, o foco vai para ela quando chegar.
+static void escolherResultado(void) {
+  if (temResultados()) { entrarLista(); return; }
+  painel = P_CAMPO;
+  querLista = spGate() && nConsulta > 0;
+}
 
 // --- Teclado e voz do sistema (sistexto.h) ----------------------------------------
 static void abrirTecladoSis(void) {
@@ -1304,12 +1326,18 @@ static void abrirTecladoSis(void) {
 static void ditar(void) { if (ditadoDisponivel()) { avIgnora = NULL; st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_SPOT); } }
 
 // OK no campo: respeita "Do app" no Android; senao usa o sistema onde ha.
+static int spPainelCel(void) { return dcSp.modo == DC_PERGUNTA && layout_tv_ativo() && !modoTV && !modoAjustes; }
+void spot_celular_novo(void) { dcSp.tocado = dcSp.teclado = 0; dcSp.chamou = 1; }
 static void okCampo(void) {
+  if (spPainelCel()) { kbAberto = 1; painel = P_TECLADO; return; }
+  if (dcSp.modo == DC_CELULAR) dc_teclado(&dcSp);   // OK no campo: o da TV, so desta vez
   if (imeDisponivel() && !(st_abre_sozinho() && ajustes_teclado_android() == 1)) { abrirTecladoSis(); return; }
   kbAberto = 1;
   painel = P_TECLADO;
   if (kbF > kbFil) kbF = 0;
 }
+
+void spot_teclado_da_tv(void) { if (aberto && layout_tv_ativo()) { dc_teclado(&dcSp); okCampo(); } }
 
 static void lerSistema(void) {
   char t[SP_MAX_TXT * 2];
@@ -1317,25 +1345,33 @@ static void lerSistema(void) {
   // vai para os resultados (o mesmo que o "Concluir" do teclado da TV).
   // O companion pareado entrega o texto pela mesma porta (com o Spotlight aberto, a
   // Busca nao roda e ele se perdia).
-  if (celb_pegar(CELB_SPOT, t, sizeof t) || companion_pegar_busca(t, sizeof t)) {
+  // Chega letra a letra: nao conta como pesquisa feita (as recentes enchiam de "s", "si")
+  // e o foco vai para os resultados quando eles vierem.
+  if (companion_pegar_busca(t, sizeof t)) {
     st_fechar(ST_SPOT);
-    campoDefinir(t, 1);
+    campoDefinir(t, 1, 0);
+    memset(t, 0, sizeof t);
+    if (!nConsulta) painel = P_CAMPO; else if (spGate()) querLista = 1;
+    return;
+  }
+  if (celb_pegar(CELB_SPOT, t, sizeof t)) {
+    st_fechar(ST_SPOT);
+    campoDefinir(t, 1, 1);
     memset(t, 0, sizeof t);
     registrar();
-    if (temResultados()) entrarLista(); else painel = P_CAMPO;
+    escolherResultado();
     return;
   }
   int r = st_ler(ST_SPOT, t, sizeof t);
   int voz = ouvindo();
   if (r == ST_NADA) return;
   if (r == ST_PEDE_TECLADO) { painel = P_CAMPO; abrirTecladoSis(); return; }
-  if (r == ST_TEXTO || r == ST_FIM) campoDefinir(t, voz || r == ST_FIM);
+  if (r == ST_TEXTO || r == ST_FIM) campoDefinir(t, voz || r == ST_FIM, r == ST_FIM);
   if (r == ST_FIM) {
     st_fechar(ST_SPOT);
     kbAberto = 0;
     registrar();
-    // Fim da fala ou "Concluir": o proximo passo provavel e escolher.
-    if (temResultados()) entrarLista(); else painel = P_CAMPO;
+    escolherResultado();   // fim da fala ou "Concluir"
   }
   // Nao entendeu: o foco fica no microfone, onde OK tenta de novo.
   if (r == ST_CANCELOU && layout_tv_ativo() && painel == P_MIC && strstr(st_aviso(), "Tente de novo.")) return;
@@ -1365,6 +1401,7 @@ static void spotAbrirBase(int voz, int tecladoAuto) {
   corpoH = corpoV = 0.0f; animMic = 0.0f; nivelVoz = 0.0f;
   nConsulta = 0; consulta[0] = 0; montada[0] = 0; cursorApp = -1;
   scrollY = scrollAlvo = velY = 0.0f;
+  if (!modoTV && !modoAjustes) dc_abrir(&dcSp); else memset(&dcSp, 0, sizeof dcSp);
   avIgnora = st_aviso(); memset(&motConvite, 0, sizeof motConvite);
   temPedido = 0; pendTermo[0] = 0; pendPediu = 0; montadaEm = 0; querLista = 0; okPress = okLongo = 0;
   memset(animTecla, 0, sizeof animTecla);
@@ -1389,7 +1426,7 @@ static void spotAbrirBase(int voz, int tecladoAuto) {
 #endif
   fflush(stdout);
   if (voz && ditadoDisponivel()) { painel = P_MIC; ditar(); }
-  else if (tecladoAuto && imeDisponivel() && !(st_abre_sozinho() && ajustes_teclado_android() == 1) &&
+  else if (tecladoAuto && dcSp.modo != DC_CELULAR && imeDisponivel() && !(st_abre_sozinho() && ajustes_teclado_android() == 1) &&
            (st_abre_sozinho() || spTelefone() || st_teclado_modo() == 2)) abrirTecladoSis();
 }
 
@@ -1651,6 +1688,7 @@ static void kbMover(int dx, int dy) {
 }
 
 static void focarTecla(int f, int c) { painel = P_TECLADO; kbF = f; kbC = c; }
+static void focarCelular(int i, int b) { (void)b; painel = P_TECLADO; dcSp.foco = i; }
 static void focarLinha(int i, int b) {
   (void)b;
 #ifdef NV_TOUCH_UI
@@ -1709,6 +1747,7 @@ void spot_evento(const SDL_Event *e) {
     return;
   }
   if (e->type != SDL_KEYDOWN) { okPress = 0; return; }
+  dcSp.tocado |= kbAberto;   // depois da primeira tecla na grade, ela nao vira celular sob o dedo
 
   if (modoAjustes && (k == SDLK_AC_BACK || k == SDLK_ESCAPE ||
       e->key.keysym.scancode == NV_SCANCODE_BACK)) {
@@ -1778,6 +1817,17 @@ void spot_evento(const SDL_Event *e) {
       }
       return;
     case P_TECLADO:
+      if (spPainelCel()) {
+        if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+          if (e->key.repeat) return;
+          if (dc_ok(&dcSp) == 1) okCampo(); else { kbAberto = 0; painel = P_CAMPO; }
+        }
+        else if (k == SDLK_DOWN) { if (!dc_mover(&dcSp, 1)) motfoco_limite(&dcSp.mot, 0, 1); }
+        else if (k == SDLK_UP) { if (!dc_mover(&dcSp, -1)) painel = P_CAMPO; }
+        else if (k == SDLK_RIGHT) { entrarLista(); if (painel == P_TECLADO) motfoco_limite(&dcSp.mot, 1, 0); }
+        else if (k == SDLK_LEFT) motfoco_limite(&dcSp.mot, -1, 0);
+        return;   // e nao break: a tecla seguiria para a lista
+      }
       switch (k) {
         case SDLK_LEFT:  kbMover(-1, 0); break;
         case SDLK_RIGHT: kbMover(1, 0);  break;
@@ -1869,6 +1919,7 @@ static int tvJunta200(Uint32 agora) {
 }
 void spot_atualizar(float dt, Uint32 agora) {
   int i, f, c;
+  relogio = agora;   // antes de ler o texto: a pausa conta a partir daqui
   entrada = anim_mola(entrada, aberto ? 1.0f : 0.0f, dt, aberto ? 16.0f : 22.0f);
   if (!aberto) {
     if (entrada < 0.004f) {
@@ -1885,7 +1936,6 @@ void spot_atualizar(float dt, Uint32 agora) {
   // corrente muda ou quando a busca termina (o aviso "Buscando..." sai).
   if (!modoTV && !modoAjustes) spotpessoa_atualizar(agora);
   int tvMudou = modoTV && tvPasso();
-  relogio = agora;
   if (spGate() && busca_codepoints(consulta) >= 2 && strcmp(pendTermo, consulta)) {
     snprintf(pendTermo, sizeof pendTermo, "%s", consulta);
     pendDesde = agora; pendPediu = !strcmp(montada, consulta);
@@ -1930,11 +1980,12 @@ void spot_atualizar(float dt, Uint32 agora) {
   animMic = anim_mola(animMic, painel == P_MIC ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   for (f = 0; f <= kbFil && f <= SP_KB_MAX_FIL; f++)
     for (c = 0; c < KBB_COLS_MAX; c++) {
-      float alvo = (painel == P_TECLADO && f == kbF && c == kbC) ? 1.0f : 0.0f;
+      float alvo = (painel == P_TECLADO && !spPainelCel() && f == kbF && c == kbC) ? 1.0f : 0.0f;
       if (layout_tv_ativo()) mot_foco(&animTecla[f][c], &movTecla[f][c], alvo > 0.5f, dt);
       else animTecla[f][c] = anim_mola(animTecla[f][c], alvo, dt, NV_MOLA_FOCO);
     }
   motfoco_anda(&motTecla, dt); motfoco_anda(&motLin, dt);
+  if (layout_tv_ativo() && !modoTV && !modoAjustes) dc_passo(&dcSp, painel == P_TECLADO && kbAberto, dt);
   animCampo = anim_mola(animCampo, painel == P_CAMPO ? 1.0f : 0.0f, dt, NV_MOLA_FOCO);
   for (i = 0; i < nLin; i++) {
     float alvo = (painel == P_LISTA && i == focoL) ? 1.0f : 0.0f;
@@ -1995,7 +2046,7 @@ void spot_veu(void) {
   ESCALA_MIN_FIM();
 }
 static void spot_veuCorpo_(void) {
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.01f,
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0.0f, 0.0f, 0.0f, 0.0f,
           layout_tv_ativo() ? GFX_TOK_A(ajustes_vidro() ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO) : 0.72f);
   // As dicas do pe da tela ficam direto sobre a arte: a base escurece ate
   // apagar o texto da tela de tras (o titulo de uma fileira da Home cai ali).
@@ -2211,6 +2262,11 @@ static void desenhaTeclado(float dy, float a) {
     gfx_recorte(SP_KB_X - 6.0f, topo, SP_KB_W + 12.0f, vis);
   }
 #endif
+  if (spPainelCel()) {
+    const DcMedida m = { 1.0f / SP_ESCALA_MIN, TXT_G26B, TXT_G18M, TXT_AJ_16B };
+    dc_desenhar(&dcSp, (GfxRect){ SP_KB_X + sx, SP_KB_Y + dy, SP_KB_W, spTeclasH() }, &m, painel == P_TECLADO, focarCelular, a);
+    return;
+  }
   ajustes_acento(&ar, &ag, &ab);
   for (int passe = 0; passe < (layout_tv_ativo() ? 2 : 1); passe++)
   for (f = 0; f <= kbFil; f++)
@@ -2228,7 +2284,7 @@ static void desenhaTeclado(float dy, float a) {
       const int mot = mot_ini(t, &movTecla[f][c], painel == P_TECLADO && f == kbF && c == kbC ? &motTecla : NULL,
                               NV_MV_FOCO_BOTAO, mot_vizinho(movTecla[f], kbColunas(f), c));
       if (ajustes_vidro()) gfx_cor(t, raio, 1, 1, 1, .07f * a);
-      else gfx_cor(t, raio, .125f, .13f, .153f, a);
+      else gfx_cor(t, raio, GFX_TOK_RGB(NV_C_SOLID_KEY), a);
       if (k > 0.01f && layout_tv_ativo()) {
         mot_brilho_s = painel == P_TECLADO && f == kbF && c == kbC ? motTecla.idade : -1.0f;
         mot_pilula(t, raio * t.h, k * a);
@@ -2637,7 +2693,9 @@ static void desenhaLista(float dy, float a) {
     float y = topo + lin[i].y - scrollY;
     float e = entraLin[i];
     if (layout_tv_ativo()) {
-      float b = tvBorda(y, lin[i].h, topo, vis);
+      // A ilha que encolhe passa um pouco do ponto e volta: sem esta folga a ultima linha
+      // apagava e acendia nesse meio segundo.
+      float b = tvBorda(y, lin[i].h, topo, fmaxf(vis, fminf(listaVisivel(), vis + SP_R(24))));
       if (b > .01f) desenhaLinha(i, listaX, y + (1.0f - e) * 10.0f, a * e * b);
       continue;
     }
@@ -2667,7 +2725,7 @@ static void desenhaRodape(float dy, float a) {
   const char *ks[3], *ls[3];
   int n = 0;
   if (painel == P_TECLADO) {
-    ks[n] = "OK"; ls[n++] = "Digitar";
+    ks[n] = "OK"; ls[n++] = spPainelCel() ? "Selecionar" : "Digitar";
     ks[n] = "\xe2\x86\x92"; ls[n++] = "Resultados";
     ks[n] = "Voltar"; ls[n++] = "Campo";
   } else if (painel == P_LISTA) {
@@ -2678,7 +2736,7 @@ static void desenhaRodape(float dy, float a) {
     // O "OK Digitar" do campo sem botoes ja esta na ponta da barra.
     if (layout_tv_ativo() || botoesW() > 0.0f || painel != P_CAMPO) {
       ks[n] = "OK";
-      ls[n++] = painel == P_MIC ? "Falar" : painel == P_CEL ? "Digitar pelo celular" : "Digitar";
+      ls[n++] = painel == P_MIC ? "Falar" : painel == P_CEL ? "Digitar pelo celular" : layout_tv_ativo() && dcSp.modo == DC_CELULAR ? "Teclado da TV" : "Digitar";
     }
     if (!layout_tv_ativo() || corpoH > 2.0f) { ks[n] = "\xe2\x86\x93"; ls[n++] = "Resultados"; }
     ks[n] = "Voltar"; ls[n++] = nConsulta > 0 ? "Limpar" : "Fechar";

@@ -225,10 +225,7 @@ static const Item TELA[] = {
         OPCA(AJ_P2P_TESTAR),
 #endif
 #if (!defined(__EMSCRIPTEN__) && (!defined(NV_ANDROID) || defined(NV_P2P_MOTOR)))
-        OPCA(AJ_P2P_LIMITE),
-        OPCA(AJ_P2P_DESTINO),
         OPCA(AJ_P2P_PRAZO_META),
-        OPCA(AJ_DIRECT_CACHE_USB),
 #endif
 #if (!defined(__EMSCRIPTEN__) && !defined(_WIN32))
         OPCA(AJ_CASA_USAR),
@@ -308,6 +305,7 @@ static const Item TELA[] = {
         OPC(AJ_BUSCA_CINEMETA),
         OPC(AJ_BUSCA_ORIGEM),
         OPC(AJ_BUSCA_NUVIO),
+        OPC(AJ_BUSCA_CELULAR),
     SUB("Se a fonte falhar", "Quem tenta de novo, e quantas vezes.", "aj_life-buoy", "falha"),
         OPC(AJ_FALHA_PROVEDORES),
         OPC(AJ_FALHA_ADDONS),
@@ -334,6 +332,8 @@ static const Item TELA[] = {
         OPC(AJ_PX_ENTRAR),
         OPC(AJ_PX_SERVIDOR),
         OPC(AJ_PX_SAIR),
+    SUB("Fora de casa", "O NAS e o Jellyfin da sua casa, de qualquer lugar.", "aj_globe", "tailnet"),
+        OPC(AJ_TAILNET),
     MAIS(),
   SEC("TV ao vivo", "Contas, guia de canais e gravação.", "aj_tv-minimal-play"),
     SUB("Contas de TV ao vivo", "Suas contas Stalker, Xtream e listas M3U.", "aj_user-round", ""),
@@ -398,8 +398,10 @@ static const Item TELA[] = {
         OPC(AJ_COR_GUIA_VERDE),
         OPC(AJ_COR_GUIA_AMARELA),
         OPC(AJ_COR_GUIA_AZUL),
-    SUB("Gravação em rede", "Copiar as gravações para uma pasta da rede.", "aj_hard-drive", "gravacao"),
+    SUB("Gravações", "O que está agendado, o que foi salvo e a cópia na rede.", "aj_circle-dot", ""),
+      GRU("Programas", "Agendados e salvos.", "aj_circle-dot", "gravacao"),
         OPC(AJ_DVR_SMB_ATIVO),
+      GRU("Cópia na rede", "Uma cópia de cada gravação no seu NAS.", "aj_server", "gravrede"),
         OPC(AJ_DVR_SMB_HOST),
         OPC(AJ_DVR_SMB_SHARE),
         OPC(AJ_DVR_SMB_USER),
@@ -514,8 +516,7 @@ static const Item TELA[] = {
         OPC(AJ_COR_LOGO),
         OPC(AJ_VIDRO),
         OPC(AJ_VIDRO_CONTORNO),
-        OPC(AJ_FOCO_TOM),
-        OPC(AJ_FOCO_ACENTO),
+        OPC(AJ_FOCO_ESTILO),
         OPC(AJ_SUAVIZAR_DEGRADES),
         OPCA(AJ_VIDRO_OPAC),
         OPCA(AJ_VIDRO_FOSCO),
@@ -665,6 +666,8 @@ static const Item TELA[] = {
         OPC(AJ_PERFIL_EDITAR),
         OPC(AJ_AMIGOS_PERFIS),
         OPC(AJ_SAIR),
+    SUB("Celulares", "Digitar, buscar e controlar a TV pelo celular.", "aj_smartphone", "celulares"),
+        OPC(AJ_CEL_CONECTAR),
     SUB("Trakt e Simkl", "Histórico, listas e amigos.", "aj_link", "trakt"),
         OPC(AJ_TRAKT),
         OPC(AJ_SIMKL),
@@ -686,6 +689,9 @@ static const Item TELA[] = {
     MAIS(),
   SEC("Esta TV", "Resolução, desempenho e diagnóstico do aparelho.", "aj_monitor-cog"),
     SUB("Tela e imagem", "Resolução dos menus, efeitos e nitidez.", "aj_monitor", "tela"),
+        OPC(AJ_CALIBRAR),
+        OPC(AJ_LUZ_FUNDO),
+        OPC(AJ_TEXTO_BRILHO),
         OPC(AJ_RESOLUCAO),
         OPCA(AJ_GPU_EFEITOS),
         OPC(AJ_AMPLIAR_UI),
@@ -693,6 +699,25 @@ static const Item TELA[] = {
         OPCA(AJ_AMPLIACAO_NITIDEZ),
         OPCA(AJ_QUALIDADE_IMG),
         OPCA(AJ_NAV_RAPIDA),
+    SUB("Armazenamento", "Espaço livre, onde guardar e o que dá para apagar.", "aj_hard-drive", ""),
+      GRU("Lugares", "Quanto espaço há nesta TV e no pendrive.", "aj_hard-drive", "armazenamento"),
+        OPC(AJ_ARMAZENAMENTO),
+      GRU("O que vai para onde", "Gravações, cache de filmes e cópia dos ajustes.", "aj_folder-open", "armusos"),
+#if !defined(NV_WEBOS) && !defined(NV_TPK) && !defined(__EMSCRIPTEN__) && !defined(_WIN32)
+        OPC(AJ_GRAV_LUGAR),
+#endif
+#if (!defined(__EMSCRIPTEN__) && (!defined(NV_ANDROID) || defined(NV_P2P_MOTOR)))
+        OPCA(AJ_P2P_DESTINO),
+        OPCA(AJ_P2P_LIMITE),
+        OPCA(AJ_DIRECT_CACHE_USB),
+#endif
+        OPC(AJ_COPIA_AJUSTES),
+        OPC(AJ_COPIA_TRAZER),
+      GRU("Liberar espaço", "Só o que o Nuvio baixa de novo.", "aj_brush", "armliberar"),
+        OPC(AJ_CACHE_AUTO),
+#if defined(NV_ANDROID)
+        OPC(AJ_LIMPAR_CACHE),
+#endif
     SUB("Diagnóstico e memória", "Testar a rede e ver quanto o app usa.", "aj_stethoscope", "diagnostico"),
         OPC(AJ_DIAGNOSTICO),
         OPC(AJ_VELOCIDADE),
@@ -701,7 +726,6 @@ static const Item TELA[] = {
         OPCA(AJ_TEX_MB),
 #if defined(NV_ANDROID)
         OPC(AJ_TV_HOME),
-        OPC(AJ_LIMPAR_CACHE),
 #endif
     MAIS(),
   SEC("Sobre e ajuda", "Aprender, atualizar e pedir ajuda.", "aj_info"),

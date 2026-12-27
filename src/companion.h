@@ -308,6 +308,7 @@ int  companion_confirmar_pareamento(const char *celId, int aceitar);
 void companion_recarregar_dispositivos(void);
 int  companion_dispositivos(CompDispositivo *out, int max);
 int  companion_revogar(const char *celId);
+int  companion_definir_escopo(const char *celId, int casa);   // quem pode usar o aparelho
 
 /* Actions & Watch Together bridge */
 int  companion_convidar_perfil(const char *motivo, char *nome, size_t capacidade);

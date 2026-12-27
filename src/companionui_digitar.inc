@@ -83,7 +83,7 @@ static float digitar_botao(float x, float y, const char *rot, const char *ico, i
   b.w *= e; b.h *= e; b.x -= (b.w - r.w) * .5f; b.y -= (b.h - r.h) * .5f + NV_MV_FOCO_LIFT * f;
   gfx_cor(b, 18.0f / b.h, 1, 1, 1, .08f * (1 - f) * a);
   if (f > .01f) {
-    unsigned v = (unsigned)(f * a * 255.0f + .5f), c[2] = { 0xFFFFFF00u | v, 0xE6E7EC00u | v };
+    unsigned v = (unsigned)(f * a * 255.0f + .5f), c[2] = { (NV_C_AC_BRANCO & ~255u) | v, (NV_C_HOME21_C_E1E4ED & ~255u) | v };
     gfx_sombra_caixa(b, 18.0f, 0, 12, 30, (unsigned)(128.0f * f * a));
     gfx_degrade(b, 18.0f * e, 0, 2, pos, c);
   }
@@ -102,7 +102,7 @@ static void digitar_celular(GfxRect folha, const char *cod, int vale, Uint32 ago
   GfxRecorteAnt rec = gfx_recorte_dentro(folha.x, folha.y, folha.w, folha.h - 1);
   ajustes_acento(&ar, &ag, &ab);
   gfx_sombra_caixa(t, 62, 0, 24, 60, (unsigned)(150.0f * a));
-  gfx_cor(t, 62 / t.h, .043f, .043f, .051f, a);
+  gfx_cor(t, 62 / t.h, GFX_TOK_RGB(NV_C_FLOW00_VIGNETTE_EDGE), a);
   gfx_anel(t, 62 / t.h, 1.5f, 1, 1, 1, .30f * a);
   gfx_cor((GfxRect){ m.x + (m.w - 112) * .5f, m.y + 18, 112, 32 }, .5f, 0, 0, 0, a);   // recorte da camera
   k = (GfxRect){ x, m.y + 74, lw, 172 };
@@ -135,6 +135,33 @@ static void digitar_celular(GfxRect folha, const char *cod, int vale, Uint32 ago
   gfx_cor((GfxRect){ k.x + 70, k.y + 46, 200, 9 }, .5f, 1, 1, 1, .16f * a);
   gfx_recorte_voltar(rec);
 }
+#define NV_CP_FOLHA_R    NV_R_ISLAND
+static GLuint blur_fixo(void) {
+  if (!ajustes_vidro() || gfx_efeitos_leves() || gfx_efeitos_minimos()) return 0;
+  return gfx_modal_blur_obter();
+}
+
+static void folha_material(GfxRect r, GLuint fundo, float a) {
+  if (a <= 0 || r.w <= 0 || r.h <= 0) return;
+  float raio = NV_CP_FOLHA_R / r.h;
+  unsigned sombra = NV_C_VEU_MOMENTO_VIDRO;
+  sombra = (sombra & ~255u) | (unsigned)((sombra & 255u) * a + .5f);
+  gfx_sombra_caixa(r, NV_CP_FOLHA_R, 0, NV_SP_BLOCKS, NV_SP_FLOW00_IME, sombra);
+  if (fundo) {
+    /* A captura fica no espaço da tela. Só o recorte da folha acompanha
+     * a altura do T8. O véu incide também na região sob o vidro. */
+    const float aspecto = (float)NV_TELA_W / NV_TELA_H;
+    float anterior = gfx_tex_aspect_atual;
+    gfx_tex_aspect_atual = aspecto;
+    gfx_rect(r, fundo, GFX_TELA_ARTE, 0, aspecto, 0, raio, 1, 1, 1, a);
+    gfx_tex_aspect_atual = anterior;
+    tok_cor(r, raio, NV_C_VEU_TELA_VIDRO, a);
+  }
+  tok_cor(r, raio, ajustes_vidro() ? NV_C_GLASS_MODAL : NV_C_GLASS_SOLID, a);
+  if (ajustes_vidro())
+    gfx_brilho_topo(r, raio, NV_SP_FLOW00_HAIRLINE / r.h, GFX_TOK_RGB(NV_C_STROKE_SOFT),
+                    a * GFX_TOK_A(NV_C_STROKE_SOFT));
+}
 static void digitar_desenhar(float a, Uint32 agora) {
   const CompPareamentoInfo *pi = &U.parInfo;
   const CompParEstado e = pi->estado;
@@ -152,7 +179,7 @@ static void digitar_desenhar(float a, Uint32 agora) {
   }
   folha_material(f, fundo, a);
   { static const float pos[2] = { 0, 1 };   // $folha: #26272E -> #17181D, quase opaco: ha QR e codigo para ler
-    unsigned c[2] = { 0x26272E00u | (unsigned)(247.0f * a), 0x17181D00u | (unsigned)(250.0f * a) };
+    unsigned c[2] = { (NV_C_SOLID_CHIP & ~255u) | (unsigned)(247.0f * a), (NV_C_SOLID_LOBBY_BG & ~255u) | (unsigned)(250.0f * a) };
     gfx_degrade(f, DG_R, 0, 2, pos, c); }
   ajustes_acento(&ar, &ag, &ab);
   gfx_luz_canto(f, DG_R / f.h, f.w * .82f, f.h, 760, ar, ag, ab, .25f * a);
@@ -185,7 +212,7 @@ static void digitar_desenhar(float a, Uint32 agora) {
     v = digitar_chega(3, agora, &dy) * a; q.y += dy;
     if ((vale || e == COMP_PAR_EXPIRADO) && pi->url[0]) {
       celb_qr_desenhar_placa(pi->url, q.x, q.y, q.w, 26, v);
-      if (!vale) gfx_cor(q, 26 / q.h, .10f, .105f, .125f, .84f * v);   // vencido: nao le mais
+      if (!vale) gfx_cor(q, 26 / q.h, GFX_TOK_RGB(NV_C_HOME21_C_1A1A1F), .84f * v);   // vencido: nao le mais
     } else {
       gfx_cor(q, 26 / q.h, 1, 1, 1, .08f * v);
       if (criando) plrui_anel_solto(q.x + 130, q.y + 130, 56, agora, v);
@@ -206,7 +233,7 @@ static void digitar_desenhar(float a, Uint32 agora) {
       { float pulso = vale && !ajustes_animacoes_reduzidas_usuario() ? .65f + .35f * cosf((float)(agora % 1600u) * .003927f) : 1.0f;
         const char *st = vale ? i18n("Esperando o celular") : criando ? i18n("Preparando código...") : i18n("O código venceu");
         float sy = vale ? cy + 170 : cy + 134;
-        if (vale) gfx_cor((GfxRect){ cx, sy - 5, 10, 10 }, .5f, .204f, .788f, .541f, pulso * v);
+        if (vale) gfx_cor((GfxRect){ cx, sy - 5, 10, 10 }, .5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), pulso * v);
         else gfx_cor((GfxRect){ cx, sy - 5, 10, 10 }, .5f, 1, 1, 1, .45f * v);
         linha(TXT_VOD_22M, st, cx + 22, sy, 520, NV_C_GLASS_FG, v); }
     } }

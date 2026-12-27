@@ -20,7 +20,8 @@ content alone.
 Limited accounts skip guide previews, mini-player, preloads, retained playback,
 source verification, diagnostic stream probes, chapter probes, subtitle prefetch,
 subtitle synchronization reads and seek probes. Native subtitles remain available.
-The existing 600 ms zap debounce selects the final channel.
+The existing 600 ms zap debounce selects the final channel; the immediate first
+zap of unrestricted accounts does not apply here.
 
 ## Offline evidence
 

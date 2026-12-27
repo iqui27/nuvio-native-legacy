@@ -276,6 +276,8 @@ static const char *pgIconeN1(int op) {
     case AJ_AMPLIACAO_ALGO: return "aj_monitor-cog";
     case AJ_DIAGNOSTICO: return "aj_activity";
     case AJ_VELOCIDADE: return "aj_gauge";
+    case AJ_CALIBRAR: case AJ_LUZ_FUNDO: return "aj_sun";
+    case AJ_TEXTO_BRILHO: return "aj_type";
     case AJ_ESPACO: return "aj_images";
     case AJ_LIMPAR_CACHE: return "aj_trash-2";
     case AJ_GUIA: return "aj_book-open";
@@ -1317,7 +1319,6 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, fl
   float yc = r.y + (pgLista() ? anim_mistura(triU(l->h) * 0.5f, triU(28.5f), ab) : r.h * 0.5f), xd = r.x + r.w - triU(20), x = r.x + triU(62), al = l->trava ? 0.55f + 0.17f * f : 1.0f, maxW;
   if (f > 0.004f) {
     if (branca) gfx_cor(r, triU(16) / r.h, PG_C(NV_C_FOCUS_ROW_BG), a * f);
-    else if (c21 && ajustes_foco_escuro() && !ajustes_foco_acento()) foco_papel(r, triU(16), a * f);
     else pgFocoNeutro(r, triU(16), a * f);
   }
   if (ab > 0.4f && pgLista()) {

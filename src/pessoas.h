@@ -52,7 +52,7 @@ int  pessoas_teste_foco(int *col);
 
 // Elementos das páginas sociais S-06..14. O rótulo chega traduzido e o
 // componente devolve a mesma geometria que o ponteiro precisa registrar.
-#define NV_PESSOAS_CONTROLE_H NV_SP_FLOW00_QR_COLUMNS
+#define NV_PESSOAS_CONTROLE_H 56.0f
 // A Inter de texto preserva as medidas das pranchas. O próprio helper faz
 // fallback para o papel padrão se uma família não fornecer aquele corte.
 #define NV_PE_FONTE(papel) (layout_tv_ativo() ? txt_papel_vod(NV_TXT_##papel##_SIZE, NV_TXT_##papel##_WEIGHT) : TXT_PAPEL_##papel)

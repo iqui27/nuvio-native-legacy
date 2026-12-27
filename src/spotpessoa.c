@@ -15,7 +15,7 @@
 
 typedef struct {
   char termo[SPP_TERMO];   // normalizado
-  int  n;                  // -1 = falhou (nao fica no cache como resposta)
+  int  n;                  // -1 = pessoas ainda nao vieram (so os titulos): pendente ou falhou
   SpotPessoa p[SPP_MAX];
   int nt;                  // titulos: -1 = ainda nao
   SpotTitulo t[SPT_MAX];
@@ -33,7 +33,10 @@ static int  termoMudou, falhou;
 static char *(*baixarTeste)(const char *url);
 
 // --- leitura ------------------------------------------------------------------
-int spotpessoa_extrair(const char *json, SpotPessoa *out, int max) {
+// Nome escrito por inteiro acha tambem quem o TMDB mede como pouco popular: e
+// o caso de quase todo fotografo e compositor de filme antigo. Ator homonimo
+// sem popularidade continua fora.
+static int extrair(const char *json, SpotPessoa *out, int max, const char *termo) {
   const char *r;
   int n = 0;
   if (!json || !out || max <= 0) return 0;
@@ -55,7 +58,11 @@ int spotpessoa_extrair(const char *json, SpotPessoa *out, int max) {
     if (!js_texto_raiz_em(r, fr, "name", s.nome, sizeof s.nome)) s.nome[0] = 0;
     if (js_texto_raiz_em(r, fr, "profile_path", cam, sizeof cam) && cam[0] == '/')
       snprintf(s.foto, sizeof s.foto, "https://image.tmdb.org/t/p/w342%s", cam);
-    if (pop >= 0.0 && (s.foto[0] ? pop < 1.0 : pop < 5.0)) { r = js_prox(fr); continue; }
+    { char nn[SPP_TERMO] = "", dep[32] = "";
+      busca_normalizar(s.nome, nn, sizeof nn);
+      js_texto(r, lim, "known_for_department", dep, sizeof dep);
+      int exato = termo && !strcmp(nn, termo) && dep[0] && strcmp(dep, "Acting");
+      if (!exato && pop >= 0.0 && (s.foto[0] ? pop < 1.0 : pop < 5.0)) { r = js_prox(fr); continue; } }
     { const char *k = kf; size_t z = 0; int nk = 0;
       while (k && nk < 3) {
         const char *fk = js_fim(k);
@@ -195,6 +202,8 @@ int spottitulo_placar(const char *alvo, const CatItem *ci, const SpotTitulo *t, 
   return (int)(1000.0f * (.58f * texto + .36f * fama + (daPessoa ? .06f : 0.0f)) + .5f);
 }
 
+int spotpessoa_extrair(const char *json, SpotPessoa *out, int max) { return extrair(json, out, max, NULL); }
+
 // --- cache ----------------------------------------------------------------------
 static Resp *achar(const char *termo) {
   int i;
@@ -210,6 +219,9 @@ static Resp *vaga(void) {
   }
   return &cache[v];
 }
+
+// Os titulos chegam antes e ja criam a entrada: sozinhos nao sao a resposta.
+static int respondido(const Resp *r) { return r && r->n >= 0; }
 
 static void codificar(const char *s, char *dst, size_t cap) {
   size_t z = 0;
@@ -266,7 +278,7 @@ static void *fio(void *arg) {
     snprintf(url, sizeof url, "https://api.themoviedb.org/3/search/person?api_key=%s"
              "&language=%s&include_adult=false&page=1&query=%s", chave, desc_tmdb_idioma(), enc);
     corpo = baixarTeste ? baixarTeste(url) : rede_baixar(url, 10);
-    if (corpo) { n = spotpessoa_extrair(corpo, p, SPP_MAX); free(corpo); }
+    if (corpo) { n = extrair(corpo, p, SPP_MAX, termo); free(corpo); }
   }
   pthread_mutex_lock(&trava);
   if (n >= 0) {
@@ -303,7 +315,7 @@ void spotpessoa_atualizar(unsigned agora) {
   pthread_t t;
   pthread_mutex_lock(&trava);
   if (fioVivo || falhou || busca_codepoints(querido) < SPP_MIN_CP || agora - queridoDesde < SPP_ESPERA_MS ||
-      achar(querido) || (!desc_chave_tmdb()[0] && !baixarTeste)) {
+      respondido(achar(querido)) || (!desc_chave_tmdb()[0] && !baixarTeste)) {
     pthread_mutex_unlock(&trava);
     return;
   }
@@ -327,7 +339,7 @@ int spotpessoa_n(const char *termo) {
   pthread_mutex_lock(&trava);
   r = achar(t);
   n = r ? r->n : -1;
-  if (!r && falhou && !strcmp(t, querido)) n = SPP_FALHOU;
+  if (!respondido(r) && falhou && !strcmp(t, querido)) n = SPP_FALHOU;
   if (r) r->uso = ++relogioUso;
   pthread_mutex_unlock(&trava);
   return n;

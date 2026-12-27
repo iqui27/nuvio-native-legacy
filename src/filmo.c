@@ -36,15 +36,18 @@ static int navigationMove(SDL_Keycode);
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <ctype.h>
 #include <time.h>
 #include "detail_troca.inc"
 // Approved prototype: header, four tabs, chapters/year rail, nine-column grid.
 static int aba,zona,col,cap,ano,ruido,topo,camada,op,selecionado=-1,pedido=-1,bioPagina;
+static int tocar;   // o pedido veio de Continuar ou Rever: a pagina do titulo ja toca
 static int indices[FM_MAX],ni,anos[FM_MAX],na;
 static FmFiltro filtro;
 static FmQuiz quiz;
 static int como;
 static void preparar(void);
+static int fcParPassa(const FmCredito *c);
 static int gradeCols(void);
 static float gradePasso(void);
 static float anoPasso(void);
@@ -171,7 +174,7 @@ static void acao(const char *s,const char *icone,float x,float y,float w) {
 }
 static float sobe(float t,int k){return ajustes_animacoes_reduzidas()?1:revela_entra(1,revela_onda_atraso(0,k),1+(Uint32)(t*1000));}
 static void preparar(void){fd_atualizar();const FdFicha *d=fd_ficha();na=0;for(int i=0;i<d->n;i++){const FmCredito *c=d->c+i;if((!ruido&&c->ruido)||!c->ano)continue;int j=0;while(j<na&&anos[j]!=c->ano)j++;if(j==na)anos[na++]=c->ano;}for(int i=1;i<na;i++){int a=anos[i],j=i;while(j&&anos[j-1]>a){anos[j]=anos[j-1];j--;}anos[j]=a;}if(na&&(!ano||ano<anos[0]))ano=anos[0];
-  int all[FM_MAX];int n=fm_filtrar(d->c,d->st,d->n,&filtro,all,FM_MAX);ni=0;for(int i=0;i<n;i++){int k=all[i];if(!ruido&&d->c[k].ruido)continue;if(aba==0&&d->c[k].ano!=ano)continue;indices[ni++]=k;}if(zona==4&&col>=ni)col=ni?ni-1:0;
+  int all[FM_MAX];int n=fm_filtrar(d->c,d->st,d->n,&filtro,all,FM_MAX);ni=0;for(int i=0;i<n;i++){int k=all[i];if(!ruido&&d->c[k].ruido)continue;if(aba==0&&d->c[k].ano!=ano)continue;if(!fcParPassa(d->c+k))continue;indices[ni++]=k;}if(zona==4&&col>=ni)col=ni?ni-1:0;
 }
 static void fcAbrirFicha(void);
 void filmo_abrir(void) {
@@ -188,6 +191,7 @@ void filmo_abrir(void) {
   fcAbrirFicha();
 }
 int filmo_titulo(void){int p=pedido;pedido=-1;return p;}
+int filmo_tocar(void){int t=tocar;tocar=0;return t;}
 int filmo_foco(void){return zona*1000+col;}
 int filmo_aba(void){return aba;}
 int filmo_camada(void){return camada;}
@@ -205,7 +209,7 @@ static int evento(const SDL_Event *e){if(e->type!=SDL_KEYDOWN||e->key.repeat)ret
     int o[5],no=camada==1?opcoes(o):0,max=camada==1?no:camada==2?6:camada==3?3:3;
     if(k==SDLK_DOWN&&op+1<max)op++;if(k==SDLK_UP&&op)op--;
     if(!ok)return 0;
-    if(camada==1){int id=o[op];if(id==0){pedido=selecionado;camada=0;}else if(id==1){if(fd_ficha()->st[selecionado].estado!=FM_EM_BREVE&&fd_preparado(selecionado)&&fd_tentativas(selecionado)){como=FM_COMO_DIRETO;op=0;camada=fd_quiz(selecionado,&quiz)?2:3;}}else if(id==2){const FmCredito *c=d->c+selecionado;int i=cat_indice_por_imdb(c->imdb);if(i>=0){const CatItem *ci=cat_item(i);salvos_definir(ci,!ci->naLista);cat_definir_na_lista(i,!ci->naLista);}}else if(id==3){if(fd_marcar(selecionado,0,0,1))camada=0;}else camada=0;}
+    if(camada==1){int id=o[op];if(id==0){pedido=selecionado;tocar=0;camada=0;}else if(id==1){if(fd_ficha()->st[selecionado].estado!=FM_EM_BREVE&&fd_preparado(selecionado)&&fd_tentativas(selecionado)){como=FM_COMO_DIRETO;op=0;camada=fd_quiz(selecionado,&quiz)?2:3;}}else if(id==2){const FmCredito *c=d->c+selecionado;int i=cat_indice_por_imdb(c->imdb);if(i>=0){const CatItem *ci=cat_item(i);salvos_definir(ci,!ci->naLista);cat_definir_na_lista(i,!ci->naLista);}}else if(id==3){if(fd_marcar(selecionado,0,0,1))camada=0;}else camada=0;}
     else if(camada==2){if(op<4){fm_quiz_responder(&quiz,op);op=0;if(quiz.resultado==1){como=FM_COMO_QUIZ;camada=3;}else if(quiz.resultado==2){fd_falhou(selecionado);camada=4;}}else if(op==4){fm_quiz_trocar(&quiz);op=0;}else{como=FM_COMO_DIRETO;camada=3;op=0;}}
     else if(camada==3){if(op==2)camada=0;else if(fd_marcar(selecionado,como,op==1,0))camada=0;}
     else if(camada==4){if(op==0){como=FM_COMO_DIRETO;camada=3;op=0;}else if(op==1&&fd_tentativas(selecionado)&&fd_quiz(selecionado,&quiz)){camada=2;op=0;}else camada=0;}
@@ -422,7 +426,7 @@ static void historia(const FdFicha *d){drawZona=2;drawItem=0;FmMarco m[10];FmCap
 }
 static void grade(const FdFicha *d) {
   (void)d;drawZona=2;drawItem=0;
-  const char *sort[]={"Mais recentes","Mais antigos","Mais votados"},*type[]={"Todos","Filmes","Séries"},*role[]={"Todas","Atuação","Direção","Roteiro","Voz"},*status[]={"Todos","Vistos","Não vistos"};
+  const char *sort[]={"Mais recentes","Mais antigos","Mais votados"},*type[]={"Todos","Filmes","Séries"},*role[]={"Todas","Atuação","Direção","Roteiro","Voz"},*status[]={"Todos","Vistos","Não vistos","Em breve"};
   const char *labels[]={sort[filtro.ordem],type[filtro.tipo],role[filtro.papel],status[filtro.status],ruido?"Participações visíveis":"Participações ocultas"};
   float y=compacta(CONTEUDO_Y,230);
   for(int i=0;i<5;i++)botao(labels[i],72+i*345,y,325,zona==2&&col==i);

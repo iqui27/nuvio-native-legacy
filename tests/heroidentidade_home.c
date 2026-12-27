@@ -52,6 +52,8 @@ void ling_conta_audio(const char *v) { (void)v; }
 int  perfis_ativo(void) { return 1; }
 
 static float aspectoTeste;
+static const char *logoPronto = "";
+GLuint tex_obter_logo_larg_qualquer(const char *u, float l) { (void)l; return !strcmp(u, logoPronto); }
 int main(void) {
   static CatItem it[4];
   static CatFileira fs[1];
@@ -107,6 +109,16 @@ int main(void) {
   assert(!heroUsaPoster(&compartilhada, "outra.jpg"));
   compartilhada.backdrop[0] = 0;
   assert(heroUsaPoster(&compartilhada, "capa.jpg"));
+  // O logo traduzido so entra quando a textura dele esta pronta.
+  { CatItem c = { .imdb = "tt0001010", .tipo = "movie", .logo = "https://a.test/en.png" };
+    assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));
+    snprintf(c.logo, sizeof c.logo, "https://a.test/pt.png");
+    assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));   // ninguem avisou
+    artehero_logo_sessao_localizado(c.imdb, c.logo);
+    assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));   // ainda baixando
+    logoPronto = "https://a.test/pt.png";
+    assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/pt.png")); }
+  puts("ok  logo traduzido troca o antigo so depois de pronto");
   puts("heroidentidade: tudo ok");
   return 0;
 }

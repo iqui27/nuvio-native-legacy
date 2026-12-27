@@ -67,6 +67,8 @@ static void companion_atualizar(Uint32 agora) { assert(agora); }
 static int digitarConectou, digitarChamou;
 static int companionui_digitar_conectou(void) { int c = digitarConectou; digitarConectou = 0; return c; }
 static int digitarcel_chamar(void) { digitarChamou++; return 1; }
+static void busca_celular_novo(void) {}
+static void spot_celular_novo(void) {}
 #define ilha_avisar(...) (++avisos)
 #define CAMADA_SE(x) ((void)(x))
 

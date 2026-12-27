@@ -297,6 +297,10 @@ const char *agenda_lembrete_desde(const char *imdb);
 int  agenda_historico_ler(const char *corpoCinemeta, const char *desde,
                           const char *hoje, AgEp *saida, int max);
 
+// A grade inteira de uma serie (com as datas futuras), num pedido. BLOQUEIA: so em fio
+// proprio (sensefatos.c). `visto` sai -1. Devolve quantos, 0 sem resposta.
+int  agenda_episodios_baixar(const char *imdb, AgEp *saida, int max);
+
 // Apaga cache e lembretes de todos os perfis. Para o logout.
 void agenda_esquecer(void);
 

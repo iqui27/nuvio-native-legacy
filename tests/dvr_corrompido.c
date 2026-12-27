@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+// Sem rede.c: nem certificados do pacote, nem a rede da casa.
+const char *rede_ca_arquivo(void) { return ""; }
+const char *rede_proxy_de(const char *url, char *buf, size_t n) { (void)url; if (n) buf[0] = 0; return buf; }
 
 const char *i18n(const char *s) { return s; }
 int ajustes_dvr_smb_ativo(void) { return 0; }

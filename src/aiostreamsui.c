@@ -553,7 +553,14 @@ static char configure[1280], configAuth[2048], configUuid[128], configOrigin[256
 static AioIdentidade identidade;
 static int authMode, searchNeedsAuth, pendingSessionUpgrade;
 static char buscaTermo[128];
-static AddonAioRequest histCache[10];
+// 1,8 MiB: so existe depois do primeiro historico lido (loadHistory). Quem le
+// passa por histCount, que so deixa de ser 0 com o vetor alocado.
+static AddonAioRequest (*histMem)[10];
+static AddonAioRequest (*histGarantir(void))[10] {
+  if (!histMem) histMem = calloc(1, sizeof *histMem);
+  return histMem;
+}
+#define histCache (*histGarantir())
 static int histCount, histSel = -1;
 static int nuvioSyncState;
 static atomic_int nuvioSyncBusy;
@@ -561,7 +568,10 @@ static atomic_int nuvioSyncBusy;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static int ocupado, entregue, entregaInstalar, entregaOp;
 static unsigned entregaGeracao;
-static AioSnapshot entrega;
+// O retrato que o fio entrega E o `s` do proprio fio (troca de dono sob `trava`),
+// solto quando a tela consome. Antes era uma copia fixa de 1,4 MiB.
+static AioSnapshot *entregaMem;
+#define entrega (*entregaMem)
 static char entregaBase[2048];
 static int entregaWriteConflict, entregaWriteOk, entregaAuthMode, entregaSearchNeedsAuth, entregaDiscardPass;
 static int entregaHasParent, entregaHasVariants, entregaNTouched, entregaHasFmtPreview, entregaOpHttp, entregaOpRetry;
@@ -878,7 +888,7 @@ static void loadHistory(void) {
       }
     }
   }
-  histCount = tot > 10 ? 10 : tot;
+  histCount = !histGarantir() ? 0 : tot > 10 ? 10 : tot;
   for (int i = 0; i < histCount; i++) histCache[i] = merged[ord[i]];
   if (histSel >= histCount) histSel = histCount - 1;
   free(buf);
@@ -1360,7 +1370,7 @@ static void *worker(void *arg) {
     fflush(stdout);
   }
   pthread_mutex_lock(&trava);
-  if (s) entrega = *s; else memset(&entrega, 0, sizeof entrega);
+  free(entregaMem); entregaMem = s; s = NULL;
   entregaGeracao = p->geracao; entregaInstalar = p->instalar; entregaOp = p->op;
   snprintf(entregaBase, sizeof entregaBase, "%s", p->base);
   entregaWriteConflict = wConflict; entregaWriteOk = wOk;
@@ -2759,7 +2769,8 @@ void aioui_atualizar(float dt,Uint32 agora) {
   }
   int syncPendente = 0;
   pthread_mutex_lock(&trava);
-  if(entregue) {
+  if(entregue && !entregaMem) entregaMem=calloc(1,sizeof *entregaMem);   // fio sem memoria: retrato vazio
+  if(entregue && entregaMem) {
     if(entregaGeracao==geracao) {
       const char *ep = apiBase[0] ? apiBase : host;
       if (entregaStatusCat) { freeStatusCat(); editState.statusCat = entregaStatusCat; entregaStatusCat = NULL; }
@@ -3011,7 +3022,7 @@ void aioui_atualizar(float dt,Uint32 agora) {
     free(entregaCommunity); entregaCommunity = NULL;
     memset(&entregaFmtPreview, 0, sizeof entregaFmtPreview);
     entregaHasFmtPreview = entregaOpHttp = entregaOpRetry = 0;
-    memset(&entrega,0,sizeof entrega); memset(entregaBase,0,sizeof entregaBase); entregue=0;
+    memset(&entrega,0,sizeof entrega); free(entregaMem); entregaMem=NULL; memset(entregaBase,0,sizeof entregaBase); entregue=0;
   } else {
     if (nuvioSyncState == 1) { nuvioSyncState = 0; snprintf(mensagem, sizeof mensagem, "%s", i18n("Sincronizado na conta Nuvio.")); }
     else if (nuvioSyncState == 2) { nuvioSyncState = 0; snprintf(mensagem, sizeof mensagem, "%s", i18n("Salvo localmente; não foi possível sincronizar na conta Nuvio.")); }

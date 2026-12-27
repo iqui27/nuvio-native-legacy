@@ -209,7 +209,7 @@ static const char *uxSinonimos(int op) {
     return "legenda estilo fonte tamanho cor opacidade fundo posicao borda contorno negrito atraso subtitle style font size color opacity position outline bold delay espacamento spacing linha background";
   switch (op) {
     case AJ_FUNDO_ACENTO: return "fundo cor destaque tema acento papel de parede background accent color wallpaper";
-    case AJ_FOCO_TOM: return "foco selecao selecionado placa branco preto claro escuro grafite focus highlight light dark";
+    case AJ_FOCO_ESTILO: return "foco estilo selecao selecionado placa branco claro discreto cresce focus style highlight light subtle";
     case AJ_IDIOMA: return "idioma interface menus language portugues ingles espanhol";
     case AJ_AUD_LINGUA: return "idioma audio dublado dublagem original voz language";
     case AJ_AUD_LINGUA2: return "idioma audio segundo secundario dublado dublagem voz language second secondary";
@@ -232,6 +232,12 @@ static const char *uxSinonimos(int op) {
     case AJ_BRILHO_PLAYER: return "brilho interface player controles barra escurecer forte claro oled hdr osd luz";
     case AJ_DICASCONTROLE: return "controle dicas atalhos remote tips CH+ CH- toque";
     case AJ_NOVIDADES20: return "novidades novo versao 2.0 tour guia o que mudou mudancas whats new";
+    case AJ_GRAV_LUGAR: return "gravacao gravacoes gravar pendrive usb onde guardar lugar disco dvr recording location";
+    case AJ_CACHE_AUTO: return "apagar limpar cache automatico sozinho espaco cheio auto clear";
+    case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: return "copia backup ajustes salvar exportar importar restaurar trazer trocar tv nova pendrive export import restore";
+    case AJ_TAILNET: return "tailscale vpn fora de casa remoto acesso nas jellyfin servidor viagem rede remote access away home network";
+    case AJ_ARMAZENAMENTO: return "armazenamento espaco livre disco cheio memoria pendrive usb limpar apagar cache imagens gravacoes storage space free full drive clear";
+    case AJ_CEL_CONECTAR: return "celular celulares telefone companion parear conectar qr controle remoto digitar aparelho desconectar phone pair connect remote";
     case AJ_SESSAO_SALA: return "sessao sala celular qr escolher filme grupo votar sim nao deslizar movie night session phone vote swipe";
     case AJ_DTS_AC3: return "dts truehd convertido ac3 aac dolby digital 5.1 surround estereo audio som barra de som receiver arc earc conversao lg samsung desligado converted stereo off original passthrough";
     case AJ_ANDROID_ESTEREO: return "android estéreo stereo downmix pcm multicanal surround 5.1 7.1 alto-falantes tv dois canais";
@@ -256,6 +262,7 @@ static const char *uxSinonimos(int op) {
     case AJ_PLR_CLASSIF: return "classificacao indicativa idade faixa etaria 16 12 18 livre guia parental avisos violencia nudez player content rating age parental guide";
     case AJ_APOIAR: return "apoiar apoio doar doacao patreon kofi ko-fi cafe contribuir ajudar projeto qr support donate";
     case AJ_BUSCA_NUVIO: return "busca pesquisa nuvio catalogo resultados primeiro ultimo desligar ocultar mover baixo aiometadata addon search results first last disable";
+    case AJ_BUSCA_CELULAR: return "busca pesquisa spotlight celular telefone companion teclado digitar pareado phone keyboard type search";
     case AJ_BUSCA_ORIGEM: return "busca pesquisa fonte origem de from rotulo legenda grupo resultados ocultar esconder mostrar source label caption";
     case AJ_BUSCA_CINEMETA: return "busca pesquisa cinemeta catalogo nuvio addon excluir desligar resultados procurar search";
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: return "conquistas conquista selos emblemas trilhas progresso perfil aviso creditos secretas dica achievements badges";
@@ -379,6 +386,8 @@ static const char *uxSinonimos(int op) {
       return "lento lenta lentidao travando desempenho fileira catalogo home memoria ram";
     case AJ_GPU_EFEITOS: return "lento lenta lentidao travando desempenho gpu efeitos brilho blur desfoque";
     case AJ_TEX_MB: case AJ_ESPACO: return "lento lenta lentidao travando memoria ram textura cache imagens";
+    case AJ_CALIBRAR: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
+      return "calibrar calibracao painel oled lcd miniled brilho contraste cor claro escuro tela";
     case AJ_DIAGNOSTICO: case AJ_VELOCIDADE:
       return "lento lenta lentidao travando trava falha erro desempenho diagnostico rede internet";
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE:
@@ -491,7 +500,7 @@ static const char *uxCaminhoAntigo(int op) {
     case AJ_FONTE_ORDEM: case AJ_FONTE_ORDEM_USO: case AJ_FONTE_IDIOMA_AUDIO:
     case AJ_SOURCE_BADGE_POSITION: case AJ_SELOS_CORES: case AJ_SELOS_PACOTE: case AJ_SELOS_PACOTE_ADD: case AJ_SELOS_PACOTE_REM:
       return "Fontes e add-ons";   // 2.0.2; desde a 2.0.3 a escolha da fonte mora em Reproducao
-    case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM: return "Busca";
+    case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM: case AJ_BUSCA_CELULAR: return "Busca";
     case AJ_AVANCADAS: return "Aparência";
     case AJ_IDIOMA: return "Idioma";
     // 2.0.3: Cartazes e arte + Trailers viraram Cartazes e trailers; Desempenho

@@ -88,6 +88,44 @@ int main(void) {
     vistoep_definir(c.imdb, eps[i].temporada, eps[i].episodio, 1);
   extras_teste_progresso(c.imdb, 20, 20, 0, 0);
 
+  // Caught up on S2E6, with E7 and E8 still to air and E9, E10 without a date
+  // (One-Punch Man S3): those are not out either, so Play starts over at S1E1.
+  vistoep_esquecer();
+  extras_teste_progresso(c.imdb, 0, 20, 0, 0);
+  for (int i = 0; i < 16; i++)
+    vistoep_definir(c.imdb, eps[i].temporada, eps[i].episodio, 1);
+  strcpy(eps[16].dataIso, "2099-01-09T00:00:00.000Z");
+  strcpy(eps[17].dataIso, "2099-01-16T00:00:00.000Z");
+  cat_definir_episodios(0, eps, 20);
+  abrir(); alvo(1, 1); ancora(1, 1);
+  // E7 is out: S2E7. Watched too, E8 still holds back E9.
+  strcpy(eps[16].dataIso, "2020-01-09T00:00:00.000Z");
+  cat_definir_episodios(0, eps, 20);
+  abrir(); alvo(2, 7); ancora(2, 7);
+  vistoep_definir(c.imdb, 2, 7, 1);
+  abrir(); alvo(1, 1); ancora(1, 1);
+  // An episode with a past date is out, whatever comes before it.
+  strcpy(eps[18].dataIso, "2020-01-23T00:00:00.000Z");
+  cat_definir_episodios(0, eps, 20);
+  abrir(); alvo(2, 9); ancora(2, 9);
+  // Also with one without a date between it and the one still to air.
+  strcpy(eps[19].dataIso, "2020-01-30T00:00:00.000Z");
+  eps[18].dataIso[0] = 0;
+  cat_definir_episodios(0, eps, 20);
+  abrir(); alvo(2, 10); ancora(2, 10);
+  // One without a date and none to air before it still comes first.
+  eps[17].dataIso[0] = 0;
+  strcpy(eps[18].dataIso, "2099-01-23T00:00:00.000Z");
+  cat_definir_episodios(0, eps, 20);
+  abrir(); alvo(2, 8); ancora(2, 8);
+  // No dates at all: the next one, as before.
+  for (int i = 16; i < 20; i++) eps[i].dataIso[0] = 0;
+  cat_definir_episodios(0, eps, 20);
+  abrir(); alvo(2, 8); ancora(2, 8);
+  for (int i = 0; i < 20; i++)
+    vistoep_definir(c.imdb, eps[i].temporada, eps[i].episodio, 1);
+  extras_teste_progresso(c.imdb, 20, 20, 0, 0);
+
   // Resume still takes priority; use an unwatched, partially played episode.
   vistoep_definir(c.imdb, 2, 10, 0);
   c.progresso = 40; c.temporada = 2; c.episodio = 10;

@@ -917,6 +917,7 @@ int cat_n(void) { return 0; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int cat_n_episodios(int i) { (void)i; return 0; }
 const CatEp *cat_episodio(int i, int e) { (void)i; (void)e; return NULL; }
+const CatEp *cat_episodios(int i, int *n) { (void)i; *n = 0; return NULL; }
 int cat_id_stream(int i, int t, int e, char *d, unsigned tam) { (void)i; (void)t; (void)e; if (d && tam) d[0] = 0; return 0; }
 int cat_indice_titulo(const char *im, int p) { (void)im; (void)p; return -1; }
 int cat_acrescentar(const CatItem *it) { (void)it; return -1; }
@@ -1190,6 +1191,7 @@ const CatItem *cat_item(int i) { return i == 0 ? &t_cat[0] : NULL; }
 int cat_indice_por_imdb(const char *id) { (void)id; return 0; }
 int cat_n_episodios(int i) { (void)i; return 0; }
 const CatEp *cat_episodio(int i, int e) { (void)i; (void)e; return NULL; }
+const CatEp *cat_episodios(int i, int *n) { (void)i; *n = 0; return NULL; }
 int vistoep_estado(const char *id, int t, int e) { (void)id; (void)t; (void)e; return -1; }
 int vistoep_ate_aqui(const char *id, int t, int e, VistoPar *o, int m) { (void)id; (void)t; (void)e; (void)o; (void)m; return 0; }
 void travarede_atualizar_ja(void) {}

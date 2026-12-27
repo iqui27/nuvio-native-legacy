@@ -402,7 +402,7 @@ int main(void) {
   player_shot_esconder();
   for (int i = 0; i < 40; i++) renderFrame(1.0f / 60.0f);
 
-  // 3. 6-action transport row, #13 parts preservation, 60px labeled actions, and bar y=900 zero-jump
+  // 3. 6-action transport row, #13 parts preservation, 64px boxless targets, and bar y=922 zero-jump
   {
     PlrAcao ac[PLR_NBTNS];
     int n = transporteAcoes(ac);
@@ -442,30 +442,26 @@ int main(void) {
     assert(findSpyBtn(PLR_CC, &ccBtn));
     assert(findSpyBtn(PLR_OPTIONS, &optBtn));
     assert(findSpyBar(&barOsd));
-    assert(fabsf(playBtn.x - 96.0f) < 0.5f && fabsf(playBtn.y - 944.0f) < 0.5f);
-    assert(fabsf(playBtn.h - 60.0f) < 0.5f);
-    assert(fabsf(playBtn.w - (89 + txt_largura(TXT_G21B, i18n("Pausar")))) < 1.0f);
-    assert(fabsf(ccBtn.w - (66 + txt_largura(TXT_G20M, i18n("Legendas e áudio")))) < 1.0f);
-    assert(fabsf(optBtn.h - 60.0f) < 0.5f && optBtn.w > 100.0f);
-    assert(optBtn.x + optBtn.w < 1640.0f);
-    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
-    for (int i = 0; i < 35; ++i) renderFrame(1.0f / 60.0f);
-    assert(findSpyBtn(PLR_PLAY, &playBtn) && findSpyBtn(PLR_OPTIONS, &optBtn));
-    assert(playBtn.w > 100.0f && optBtn.w > 125.0f);
-    assert(fabsf(optBtn.y - 944.0f) < 0.5f && optBtn.x + optBtn.w < 1640.0f);
-    float barOsdY = barOsd.y + (barOsd.h - 6.0f) * 0.5f;
-    assert(fabsf(barOsdY - 900.0f) < 0.5f);
+    // 24/12/2026: o alvo tem 64 px e o focado cresce ate 10% (a mola passa um pouco).
+    assert(playBtn.h >= 63.5f && playBtn.h < 73.0f && fabsf(playBtn.w - playBtn.h) < 0.5f);
+    assert(fabsf(ccBtn.w - 64.0f) < 0.5f && fabsf(ccBtn.h - 64.0f) < 0.5f);
+    assert(fabsf(optBtn.w - 64.0f) < 0.5f && fabsf(optBtn.h - 64.0f) < 0.5f);
+    float barOsdY = barOsd.y + (barOsd.h - 10.0f) * 0.5f;
+    assert(fabsf(barOsdY - 922.0f) < 0.5f);
 
-    // Switch to M2 solo-bar and confirm zero vertical jump at y=900
+    // Switch to M2 solo-bar and confirm zero vertical jump at y=878
     player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 1, 1);
     for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
     SpyAlvo barSolo = {0};
     assert(findSpyBar(&barSolo));
-    float barSoloY = barSolo.y + (barSolo.h - 6.0f) * 0.5f;
+    float barSoloY = barSolo.y + (barSolo.h - 10.0f) * 0.5f;
     assert(fabsf(barSoloY - barOsdY) < 0.1f);
   }
   mockPonteiro = 0;
 
+  // A folha nova da TV tem captura propria (player_osd_novo_shot); aqui vale a lista
+  // com rolagem, usada no OSD de antes e quando a interface ampliada nao deixa caber.
+  osdnVar = 5;
   // 4. Folha Opcoes: open, suppress Island, UP/DOWN, repeat guard, gating, actions, Central round-trip, Back
   player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
   for (int i = 0; i < 15; i++) renderFrame(1.0f / 60.0f);

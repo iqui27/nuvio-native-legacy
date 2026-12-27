@@ -44,6 +44,7 @@ const CatItem *cat_item(int i) { (void)i; return &titulo; }
 int cat_indice_vivo(int i, const char *id) { (void)id; return i; }
 int cat_n_episodios(int i) { (void)i; return 2; }
 const CatEp *cat_episodio(int i, int e) { (void)i; return e >= 0 && e < 2 ? &episodios[e] : NULL; }
+const CatEp *cat_episodios(int i, int *n) { (void)i; *n = 2; return episodios; }
 int cat_id_stream(int i, int t, int e, char *dst, unsigned tam) {
   char base[64]; (void)i;
   if (e == 2 && episodios[1].vid[0]) { snprintf(dst, tam, "%s", episodios[1].vid); return 1; }

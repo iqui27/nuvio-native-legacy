@@ -10,6 +10,7 @@
 #include "simkl_cw.c"
 #undef atividades
 #undef main
+#include <stdatomic.h>
 
 #define VINCULO_NOTA_TESTE "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
 unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vinculo,
@@ -25,11 +26,11 @@ unsigned long long simklauth_nota_copiar(int p, const char *cliente, char *vincu
 static _Atomic int notaSimklConcluida, notaSimklLiberada;
 void diario_provedor_concluir(int destino, int perfil, unsigned long long rev, const char *hexDono) {
   (void)destino; (void)perfil; (void)rev; (void)hexDono;
-  __atomic_add_fetch(&notaSimklConcluida, 1, __ATOMIC_RELEASE);
+  atomic_fetch_add_explicit(&notaSimklConcluida, 1, memory_order_release);
 }
 void diario_provedor_liberar(int destino, int perfil, unsigned long long rev, const char *hexDono) {
   (void)destino; (void)perfil; (void)rev; (void)hexDono;
-  __atomic_add_fetch(&notaSimklLiberada, 1, __ATOMIC_RELEASE);
+  atomic_fetch_add_explicit(&notaSimklLiberada, 1, memory_order_release);
 }
 int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
                                 const char *hexDono, const char *vinculo) {
@@ -38,7 +39,7 @@ int diario_provedor_envio_atual(int destino, int perfil, unsigned long long rev,
 }
 static int esperarNotaSimkl(_Atomic int *contador) {
   for (int i = 0; i < 2000; i++) {
-    if (__atomic_load_n(contador, __ATOMIC_ACQUIRE)) return 1;
+    if (atomic_load_explicit(contador, memory_order_acquire)) return 1;
     usleep(1000);
   }
   return 0;
@@ -114,6 +115,69 @@ int main(void) {
     free(r);
     assert(!bibLista(NULL, "shows", "watching")); }
   printf("ok  status lists: by status, without the episode history, any key order\n");
+
+  // A show's watched episodes with both numbers, from every entry with its IMDb.
+  { SimklepsEp *e = NULL; long long *ms = NULL;
+    static const char lib[] =
+      "{\"shows\":[{\"show\":{\"title\":\"imdb tt9\",\"ids\":{\"imdb\":\"tt1\"}},\"seasons\":[{\"number\":2,\"episodes\":["
+      "{\"number\":5,\"watched_at\":\"1970-01-01T00:00:02Z\",\"tmdb\":{\"season\":1,\"episode\":15},\"ids\":{\"tvdb_id\":7}},"
+      "{\"number\":6,\"watched_at\":null},"
+      "{\"tmdb\":{\"episode\":17,\"season\":1},\"watched_at\":\"1970-01-01T00:00:03Z\",\"number\":7},"
+      "{\"number\":8,\"watched_at\":\"1970-01-01T00:00:04Z\"}]}]},"
+      "{\"show\":{\"ids\":{\"imdb\":\"tt11\"}},\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":1,\"watched_at\":\"1970-01-01T00:00:04Z\"}]}]}],"
+      "\"anime\":[{\"show\":{\"ids\":{\"simkl\":38,\"imdb\":\"tt2\"},"
+      // as Simkl sends it: another "seasons" inside the title's block
+      "\"ext_ids\":{\"x\":{\"seasons\":[0],\"episodes\":[1]}}},\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"number\":1,\"watched_at\":\"1970-01-01T00:00:05Z\",\"tvdb\":{\"season\":1,\"episode\":1},\"tmdb\":{\"season\":1,\"episode\":1}}]}]},"
+      "{\"show\":{\"ids\":{\"simkl\":39,\"imdb\":\"tt2\"}},\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"number\":1,\"watched_at\":\"1970-01-01T00:00:06Z\",\"tvdb\":{\"season\":2,\"episode\":1},\"tmdb\":{\"season\":1,\"episode\":13}},"
+      "{\"number\":2,\"watched_at\":\"1970-01-01T00:00:07Z\"}]}]},"
+      "{\"show\":{\"ids\":{\"imdb\":\"tt3\"}}},"
+      // the IDs in the entry itself, as the library's other readers accept
+      "{\"title\":\"Flat\",\"ids\":{\"simkl\":40,\"imdb\":\"tt4\",\"tmdb\":\"44\"},\"seasons\":[{\"number\":1,\"episodes\":["
+      "{\"number\":3,\"watched_at\":\"1970-01-01T00:00:08Z\",\"tvdb\":{\"season\":2,\"episode\":3},\"tmdb\":{\"season\":1,\"episode\":15}}]}]}],\"movies\":[]}";
+    pthread_mutex_lock(&trava);
+    trocar(&bibCorpo, strdup(lib)); bibSessao = 41; bibGeracao = cacheGeracao;
+    pthread_mutex_unlock(&trava);
+    assert(simkl_eps_vistos("tt1", &e, &ms, 41) == 3);
+    assert(e[0].tvdb.t == 2 && e[0].tvdb.e == 5 && e[0].tmdb.t == 1 && e[0].tmdb.e == 15 && ms[0] == 2000);
+    assert(e[1].simkl.t == 2 && e[1].simkl.e == 7 && e[1].entrada == 0);   // its own place in Simkl
+    assert(e[1].tvdb.e == 7 && e[1].tmdb.e == 17 && e[2].tvdb.e == 8 && e[2].tmdb.e == 0 && ms[2] == 4000);
+    free(e); free(ms);
+    assert(simkl_eps_vistos("tt2", &e, &ms, 41) == 3);
+    assert(e[0].tvdb.t == 1 && e[1].tvdb.t == 2 && e[1].tmdb.e == 13);
+    assert(e[2].tvdb.e == 0 && e[2].tmdb.e == 0);   // AniDB's own number is neither
+    assert(e[0].entrada == 38 && e[1].entrada == 39 && e[1].simkl.t == 1 && e[1].simkl.e == 1 && e[2].simkl.e == 2);
+    free(e); free(ms);
+    assert(simkl_eps_vistos("tt3", &e, &ms, 41) == 0 && !e && !ms);
+    for (int q = 0; q < 2; q++) {
+      assert(simkl_eps_vistos(q ? "tmdb:44" : "tt4", &e, &ms, 41) == 1);
+      assert(e[0].entrada == 40 && e[0].tvdb.e == 3 && e[0].tmdb.e == 15 && ms[0] == 8000);
+      free(e); free(ms); }
+    assert(simkl_eps_vistos("tt404", &e, &ms, 41) == 0);
+    assert(simkl_eps_vistos("tt1", &e, &ms, 42) == -1);   // another profile's session
+    // The same shows by TMDB number. A film's number can be equal to a show's.
+    { static const char tm[] =
+#define V(t, n, s) "\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":" n ",\"watched_at\":\"1970-01-01T00:00:05Z\",\"tvdb\":{\"season\":" t ",\"episode\":" n "}" s "}]}]"
+        "{\"shows\":[{\"show\":{\"ids\":{\"tmdb\":\"77\",\"imdb\":\"tt1\"}}," V("1", "1", "") "},"
+        "{\"show\":{\"ids\":{\"tmdb\":\"770\"}}," V("1", "2", "") "}],"
+        "\"anime\":[{\"anime_type\":\"tv\",\"show\":{\"ids\":{\"tmdb\":78}}," V("1", "3", "") "},"
+        "{\"anime_type\":\"ona\",\"show\":{\"ids\":{\"tmdb\":\"78\"}}," V("2", "4", "") "},"
+        "{\"anime_type\":\"movie\",\"show\":{\"ids\":{\"tmdb\":\"78\"}}," V("0", "5", "") "},"
+        "{\"anime_type\":\"special\",\"show\":{\"ids\":{\"tmdb\":\"77\",\"tmdbtv\":\"78\"}}," V("0", "6", "") "}],\"movies\":[]}";
+#undef V
+      pthread_mutex_lock(&trava); trocar(&bibCorpo, strdup(tm)); pthread_mutex_unlock(&trava);
+      assert(simkl_eps_vistos("tmdb:77", &e, &ms, 41) == 1 && e[0].tvdb.e == 1);
+      free(e); free(ms);
+      assert(simkl_eps_vistos("tmdb:78", &e, &ms, 41) == 3 && e[0].tvdb.e == 3 && e[1].tvdb.t == 2 && e[2].tvdb.e == 6);
+      free(e); free(ms);
+      assert(simkl_eps_vistos("tmdb:7", &e, &ms, 41) == 0 && simkl_eps_vistos("tmdb:", &e, &ms, 41) == 0);
+      assert(simkl_eps_vistos("", &e, &ms, 41) == 0); }
+    pthread_mutex_lock(&trava);
+    trocar(&bibCorpo, NULL); bibSessao = 0; bibGeracao = 0;
+    pthread_mutex_unlock(&trava);
+    assert(simkl_eps_vistos("tt1", &e, &ms, 41) == -1); }
+  printf("ok  a show's watched episodes carry both numbers; no guess for an anime without them\n");
 
   // The merge, by Simkl ID across the three lists.
   { const char *lib =
@@ -420,13 +484,13 @@ int main(void) {
     ratingPostStatus = 500;
     assert(simkl_avaliar_rev("tt1234567", "movie", 8, 2, 88, "dono", vinculo, 0));
     assert(esperarNotaSimkl(&notaSimklLiberada));
-    assert(__atomic_load_n(&notaSimklConcluida, __ATOMIC_ACQUIRE) == 0 &&
-           __atomic_load_n(&notaSimklLiberada, __ATOMIC_ACQUIRE) == 1);
+    assert(atomic_load_explicit(&notaSimklConcluida, memory_order_acquire) == 0 &&
+           atomic_load_explicit(&notaSimklLiberada, memory_order_acquire) == 1);
     ratingPostStatus = 200;
     assert(simkl_avaliar_rev("tt1234567", "movie", 8, 2, 89, "dono", vinculo, 0));
     assert(esperarNotaSimkl(&notaSimklConcluida));
-    assert(__atomic_load_n(&notaSimklConcluida, __ATOMIC_ACQUIRE) == 1 &&
-           __atomic_load_n(&notaSimklLiberada, __ATOMIC_ACQUIRE) == 1);
+    assert(atomic_load_explicit(&notaSimklConcluida, memory_order_acquire) == 1 &&
+           atomic_load_explicit(&notaSimklLiberada, memory_order_acquire) == 1);
     ratingPostStatus = 0; }
   printf("ok  failed automatic rating POST is released, successful POST concludes\n");
 

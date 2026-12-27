@@ -381,6 +381,8 @@ Requirement: every configured preference returns after logout/login or reinstall
 
 ## External stores
 
+Since 23/12/2026 the device backup no longer carries fanart, seekr, posteres, debrid, ltv-urls, stalker, xtream, jellyfin, emby, plex or discord files (`ajusteDeviceSecreto`). They stay on the TV, and copies already in the account are removed at the next sync. "Same TV" recovery below no longer applies to them.
+
 | Store | Baseline | Required recovery |
 | --- | --- | --- |
 | fonteregra.txt / profile copies | (a/d) addon order, regex, allowed addons/plugins in store0 | Shared |

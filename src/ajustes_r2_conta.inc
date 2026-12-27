@@ -14,6 +14,7 @@ static int psCenaTipo(void) {
   if (frAberta == 6) return PC_FIL;
   if (frAberta || capFolha) return PC_LISTA;
   if (!psNaPagina()) return PC_NADA;
+  if (clAberta()) return PC_CEL;
   if (ajVinculoAtivo() && !traktauth_aguardando()) return PC_COD;
   if (afCt.passo) return PC_CTA;
   if (debFolhaOp) return PC_DEB;
@@ -35,6 +36,7 @@ static const char *psTrilha(void) {
   if (srvsetup_na_pagina()) return srvsetup_titulo();
   switch (psCenaTipo()) {
     case PC_FIL: return i18n("Filtros das fontes");
+    case PC_CEL: return clTitulo();
     case PC_LISTA: return i18n(psListaTit());
     case PC_DEB: return debOpNome(debFolhaOp);
     case PC_VINC: return pgVinc == AJ_TRAKT ? "Trakt" : "Simkl";
@@ -238,6 +240,7 @@ static void psEtapasConta(TfCena *c) {
 }
 // --- O QUADRO ----------------------------------------------------------------------------
 static void psCenaAtualizar(float dt, int red) {
+  clPasso();
   float alvo = psCenaTipo() || srvsetup_na_pagina() ? 1.0f : 0.0f;
   int et = psCenaTipo() == PC_CTA || srvsetup_na_pagina() == 2;
   // O teclado fechou sem chave: o QR volta, porque a pagina diz que espera o celular.
@@ -260,9 +263,9 @@ static void psCenaDesenhar(void) {
   if (psHosp <= 0 && !t) return;
   if (srvsetup_na_pagina()) { psF.aberta = psF.montou = 0; return; }
   pag = psPagR(); r2Colunas(1, col);
-  r = (unsigned)(t * 7919 + debFolhaFoco * 131 + debFolhaOp * 17 + debRemoverArmado * 5 + pgVincFoco * 53 + afVFoco * 97 + afCt.passo * 1009 + afCt.foco * 61 + (int)pag.w + ffFoco * 211 + ffValorFoco * 307 + fiDir * 401 + frFoco * 503 + frCol * 601 + faFoco * 701 + faCol * 809 + capFolhaFoco * 907 + frAberta * 1201);
+  r = (unsigned)(CL.foco * 1201 + CL.casa * 1301 + CL.armado * 1303 + (int)CL.par.estado * 1409 + t * 7919 + debFolhaFoco * 131 + debFolhaOp * 17 + debRemoverArmado * 5 + pgVincFoco * 53 + afVFoco * 97 + afCt.passo * 1009 + afCt.foco * 61 + (int)pag.w + ffFoco * 211 + ffValorFoco * 307 + fiDir * 401 + frFoco * 503 + frCol * 601 + faFoco * 701 + faCol * 809 + capFolhaFoco * 907 + frAberta * 1201);
   if (t && (r != psResumo || afSujo || !psF.montou || ++psQuadro % 10 == 0)) {
-    int etapa = t == PC_DEB ? debFolhaOp * 4 + (celb_embutido(CELB_ADDON) || !debrid_origem(DEB_SERV[debIdx(debFolhaOp)])) : t == PC_CTA ? afCt.passo : t == PC_FIL ? ffFoco : 0;
+    int etapa = t == PC_DEB ? debFolhaOp * 4 + (celb_embutido(CELB_ADDON) || !debrid_origem(DEB_SERV[debIdx(debFolhaOp)])) : t == PC_CTA ? afCt.passo : t == PC_FIL ? ffFoco : t == PC_CEL ? CL.cena * 2 + CL.pendente : 0;
     psResumo = r; afSujo = 0;
     if (t == PC_LISTA) {
       afOnde = &psF; psF.desliza = 1; afLarg = 700.0f * (pag.w - 80) / 1236.0f + 64; afDito[0] = 0;
@@ -279,6 +282,7 @@ static void psCenaDesenhar(void) {
       c = acMontar(&psF, 100 + t, etapa, pag);
       c->h = pag.h;
       if (t == PC_FIL) fiMontar(c);
+      else if (t == PC_CEL) { if (CL.cena == CL_GERIR) clCenaGerir(c); else clCenaConectar(c); }
       else if (t == PC_VINC) psVinculado(c);
       else if (t == PC_COD) psCodigo(c);
       else if (etapa & 1) psDebConectar(c, psMarcaDeb(debFolhaOp), debOpNome(debFolhaOp));

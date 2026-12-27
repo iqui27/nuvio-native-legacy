@@ -1,5 +1,6 @@
 #include "catordem.h"
 #include "js.h"
+#include "memtemp.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -22,10 +23,15 @@
 #define CATORD_HASH 4096
 #define CATORD_VAZIO 0xffff
 
+// Os textos vivem em blocos alocados quando a lista chega neles e NUNCA soltos
+// (o ponteiro de catordem_chave continua valido): as duas bancadas cheias eram
+// 2,3 MiB, e uma conta comum grava algumas dezenas de chaves.
+#define CATORD_BLOCO 64
+#define CATORD_BLOCOS ((CATORD_MAX + CATORD_BLOCO - 1) / CATORD_BLOCO)
 typedef struct {
-  char ord[CATORD_MAX][CATORD_CHAVE];
+  char (*ord[CATORD_BLOCOS])[CATORD_CHAVE];
   int  no;
-  char ocu[CATORD_MAX][CATORD_DESL];
+  char (*ocu[CATORD_BLOCOS])[CATORD_DESL];
   int  nc;
   // Igualdade exata, nao identidade aproximada: a tabela so escolhe candidatos.
   uint16_t ordCab[CATORD_HASH], ordProx[CATORD_MAX];
@@ -34,9 +40,11 @@ typedef struct {
 static Banca bancas[2];
 static Banca *vivo = &bancas[0];
 static Banca *alvo = &bancas[0];   // onde add* escreve (so durante a leitura)
-#define ordem   (alvo->ord)
+#define BANCA_ORD(b, i) ((b)->ord[(i) / CATORD_BLOCO][(i) % CATORD_BLOCO])
+#define BANCA_OCU(b, i) ((b)->ocu[(i) / CATORD_BLOCO][(i) % CATORD_BLOCO])
+#define ordem(i) BANCA_ORD(alvo, i)
 #define nOrdem  (alvo->no)
-#define ocultos (alvo->ocu)
+#define ocultos(i) BANCA_OCU(alvo, i)
 #define nOcultos (alvo->nc)
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static int  temOrdem;
@@ -57,12 +65,12 @@ static unsigned long long assinaturaLida(void) {
   int i;
   const unsigned char *b;
   for (i = 0; i < nOrdem; i++) {
-    for (b = (const unsigned char *)ordem[i]; *b; b++) h = (h ^ *b) * 1099511628211ULL;
+    for (b = (const unsigned char *)ordem(i); *b; b++) h = (h ^ *b) * 1099511628211ULL;
     h = (h ^ 1u) * 1099511628211ULL;
   }
   h = (h ^ (unsigned)nOrdem) * 1099511628211ULL;
   for (i = 0; i < nOcultos; i++) {
-    for (b = (const unsigned char *)ocultos[i]; *b; b++) h = (h ^ *b) * 1099511628211ULL;
+    for (b = (const unsigned char *)ocultos(i); *b; b++) h = (h ^ *b) * 1099511628211ULL;
     h = (h ^ 2u) * 1099511628211ULL;
   }
   return (h ^ (unsigned)nOcultos) * 1099511628211ULL;
@@ -101,14 +109,17 @@ static void addOrdem(const char *chave) {
   if (!chave || !chave[0]) return;
   h = hashChave(chave) & (CATORD_HASH - 1u);
   for (x = alvo->ordCab[h]; x != CATORD_VAZIO; x = alvo->ordProx[x])
-    if (!strcmp(ordem[x], chave)) return;
+    if (!strcmp(ordem(x), chave)) return;
   if (nOrdem >= CATORD_MAX) { nAlem++; return; }
   k = (unsigned)nOrdem;
-  snprintf(ordem[nOrdem++], CATORD_CHAVE, "%s", chave);
+  if (!alvo->ord[k / CATORD_BLOCO] &&
+      !(alvo->ord[k / CATORD_BLOCO] = calloc(CATORD_BLOCO, CATORD_CHAVE))) { nAlem++; return; }
+  nOrdem++;
+  snprintf(ordem(k), CATORD_CHAVE, "%s", chave);
   // A procura usa a chave recebida, como o strcmp antigo; a insercao usa o
   // texto realmente gravado. Sem isso uma extensao truncada entrava num balde
   // e a chave curta equivalente procurava em outro.
-  hi = hashChave(ordem[k]) & (CATORD_HASH - 1u);
+  hi = hashChave(ordem(k)) & (CATORD_HASH - 1u);
   alvo->ordProx[k] = alvo->ordCab[hi];
   alvo->ordCab[hi] = (uint16_t)k;
 }
@@ -118,11 +129,14 @@ static void addOculto(const char *chave) {
   if (!chave || !chave[0]) return;
   h = hashChave(chave) & (CATORD_HASH - 1u);
   for (x = alvo->ocuCab[h]; x != CATORD_VAZIO; x = alvo->ocuProx[x])
-    if (!strcmp(ocultos[x], chave)) return;
+    if (!strcmp(ocultos(x), chave)) return;
   if (nOcultos >= CATORD_MAX) { nAlem++; return; }
   k = (unsigned)nOcultos;
-  snprintf(ocultos[nOcultos++], CATORD_DESL, "%s", chave);
-  hi = hashChave(ocultos[k]) & (CATORD_HASH - 1u);
+  if (!alvo->ocu[k / CATORD_BLOCO] &&
+      !(alvo->ocu[k / CATORD_BLOCO] = calloc(CATORD_BLOCO, CATORD_DESL))) { nAlem++; return; }
+  nOcultos++;
+  snprintf(ocultos(k), CATORD_DESL, "%s", chave);
+  hi = hashChave(ocultos(k)) & (CATORD_HASH - 1u);
   alvo->ocuProx[k] = alvo->ocuCab[hi];
   alvo->ocuCab[hi] = (uint16_t)k;
 }
@@ -162,8 +176,9 @@ static int chaveDoItem(const char *ini, const char *fim, char *dst, size_t tam) 
 static int lerItens(const char *ini, const char *fim) {
   typedef struct { char chave[CATORD_CHAVE]; int pos, ligado; } Ent;
   // Applied on the main thread, like the module state. Keep TV stacks small.
-  static Ent v[CATORD_MAX];
+  Ent *v NV_TEMP = malloc(sizeof *v * CATORD_MAX);
   int nv = 0, i, j;
+  if (!v) return 0;
   const char *p = js_array(ini, fim, "items");
   if (!p) {
     char raw[32];
@@ -400,7 +415,7 @@ int         catordem_n(void) {
 const char *catordem_chave(int i) {
   const char *r = "";
   pthread_mutex_lock(&trava);
-  if (i >= 0 && i < vivo->no) r = vivo->ord[i];
+  if (i >= 0 && i < vivo->no) r = BANCA_ORD(vivo, i);
   pthread_mutex_unlock(&trava);
   return r;
 }
@@ -409,7 +424,7 @@ static int hashOcultaTem(const Banca *b, const char *chave) {
   unsigned x;
   if (!chave || !chave[0] || !b->nc) return 0;
   for (x = b->ocuCab[hashChave(chave) & (CATORD_HASH - 1u)]; x != CATORD_VAZIO; x = b->ocuProx[x])
-    if (!strcmp(b->ocu[x], chave)) return 1;
+    if (!strcmp(BANCA_OCU(b, x), chave)) return 1;
   return 0;
 }
 
@@ -453,10 +468,10 @@ int catordem_unir(const char *const *locais, int nLocais, int *saida, int max) {
     // primeiro que a varredura antiga encontraria. Sem malloc, o percurso
     // linear abaixo e preservado byte a byte.
     for (i = 0; i < b->no && n < max; i++) {
-      unsigned x = cab[hashChave(b->ord[i]) & (unsigned)(nBaldes - 1)];
+      unsigned x = cab[hashChave(BANCA_ORD(b, i)) & (unsigned)(nBaldes - 1)];
       int melhor = -1;
       while (x != CATORD_VAZIO) {
-        if (!usado[x] && locais[x] && !strcmp(locais[x], b->ord[i]) &&
+        if (!usado[x] && locais[x] && !strcmp(locais[x], BANCA_ORD(b, i)) &&
             (melhor < 0 || (int)x < melhor)) melhor = (int)x;
         x = prox[x];
       }
@@ -467,7 +482,7 @@ int catordem_unir(const char *const *locais, int nLocais, int *saida, int max) {
   } else {
     for (i = 0; i < b->no; i++)
       for (j = 0; j < nLocais && n < max; j++)
-        if (!usado[j] && locais[j] && !strcmp(locais[j], b->ord[i])) {
+        if (!usado[j] && locais[j] && !strcmp(locais[j], BANCA_ORD(b, i))) {
           saida[n++] = j; usado[j] = 1; break;
         }
     pthread_mutex_unlock(&trava);
@@ -500,7 +515,7 @@ void catordem_situacao(const char *const *chaves, int n, int *ocultas, char *naO
     // Sem itens as cabecas podem estar zeradas (catordem_esquecer), nao vazias.
     if (!b->no || !chaves[i] || !chaves[i][0]) continue;
     for (x = b->ordCab[hashChave(chaves[i]) & (CATORD_HASH - 1u)]; x != CATORD_VAZIO; x = b->ordProx[x])
-      if (!strcmp(b->ord[x], chaves[i])) { naOrdem[i] = 1; break; }
+      if (!strcmp(BANCA_ORD(b, x), chaves[i])) { naOrdem[i] = 1; break; }
   }
   pthread_mutex_unlock(&trava);
 }
@@ -516,6 +531,15 @@ void catordem_esquecer(void) {
   temOrdem = 0;
   temNLanc = valNLanc = temSublinhado = valSublinhado = 0;
   lidaTam = 0;
-  memset(bancas, 0, sizeof bancas);   // zera as duas: n=0 e sem chave de quem saiu
+  for (int b = 0; b < 2; b++) {         // as duas: n=0 e sem chave de quem saiu
+    Banca *z = &bancas[b];
+    z->no = z->nc = 0;
+    for (int i = 0; i < CATORD_BLOCOS; i++) {
+      if (z->ord[i]) memset(z->ord[i], 0, CATORD_BLOCO * sizeof *z->ord[i]);
+      if (z->ocu[i]) memset(z->ocu[i], 0, CATORD_BLOCO * sizeof *z->ocu[i]);
+    }
+    memset(z->ordCab, 0, sizeof z->ordCab); memset(z->ordProx, 0, sizeof z->ordProx);
+    memset(z->ocuCab, 0, sizeof z->ocuCab); memset(z->ocuProx, 0, sizeof z->ocuProx);
+  }
   pthread_mutex_unlock(&trava);
 }

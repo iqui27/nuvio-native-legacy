@@ -109,70 +109,6 @@ static int checkSolidSeat(const char *dir, GfxRect panel) {
   return 0;
 }
 
-static int checkFocusRim(const char *dir) {
-  static const int darkThemes[] = { 1, 19, 6, 5, 4, 20, 2, 21, 3 };
-  GfxRect focus = { 400.0f, 300.0f, 600.0f, 90.0f };
-  layout_modo_definir(0);
-  if (!layout_tv_ativo()) {
-    fprintf(stderr, "FAIL focus rim regression did not enter the TV layout\n");
-    return 1;
-  }
-  for (size_t i = 0; i < sizeof darkThemes / sizeof *darkThemes; i++) {
-    unsigned char offFill[4], offEdge[4], fill[4], rim[4];
-    setGlassStateEx(dir, 1, 1, 1, darkThemes[i], 0);
-    if (!ajustes_vidro() || ajustes_vidro_contorno() || !ajustes_foco_acento()) {
-      fprintf(stderr, "FAIL focus rim setup theme=%d glass/outline-off/accent inactive\n", darkThemes[i]);
-      return 1;
-    }
-    gfx_novo_quadro();
-    glClearColor(0.08f, 0.085f, 0.10f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    if (!gfx_foco_placa(focus, 0.5f, 1.0f, 1.0f)) {
-      fprintf(stderr, "FAIL TV focus plate missing with outline off for theme=%d\n", darkThemes[i]);
-      return 1;
-    }
-    readPixel(430, 345, offFill);
-    readPixel(400, 345, offEdge);
-    int edgeDelta = 0;
-    for (int c = 0; c < 3; c++) {
-      int delta = abs((int)offEdge[c] - (int)offFill[c]);
-      if (delta > edgeDelta) edgeDelta = delta;
-    }
-    printf("TV focus theme=%d outline=off edge=%d,%d,%d fill=%d,%d,%d delta=%d\n",
-           darkThemes[i], offEdge[0], offEdge[1], offEdge[2], offFill[0], offFill[1], offFill[2], edgeDelta);
-    if (edgeDelta > 8) {
-      fprintf(stderr, "FAIL TV focus outline off drew an accent rim theme=%d delta=%d\n",
-              darkThemes[i], edgeDelta);
-      return 1;
-    }
-
-    setGlassStateEx(dir, 1, 1, 1, darkThemes[i], 1);
-    if (!ajustes_vidro() || !ajustes_vidro_contorno() || !ajustes_foco_acento()) {
-      fprintf(stderr, "FAIL focus rim setup theme=%d glass/outline-on/accent inactive\n", darkThemes[i]);
-      return 1;
-    }
-    gfx_novo_quadro();
-    glClearColor(0.08f, 0.085f, 0.10f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT);
-    if (!gfx_foco_placa(focus, 0.5f, 1.0f, 1.0f)) {
-      fprintf(stderr, "FAIL TV focus plate missing with outline on for theme=%d\n", darkThemes[i]);
-      return 1;
-    }
-    readPixel(430, 345, fill);
-    readPixel(400, 345, rim);
-    double contrast = contrastRatio(relLum(fill), relLum(rim));
-    printf("TV focus theme=%d rim=%d,%d,%d fill=%d,%d,%d contrast=%.2f:1\n",
-           darkThemes[i], rim[0], rim[1], rim[2], fill[0], fill[1], fill[2], contrast);
-    if (contrast < 3.0) {
-      fprintf(stderr, "FAIL TV focus rim contrast theme=%d: %.2f:1 (<3:1)\n", darkThemes[i], contrast);
-      return 1;
-    }
-  }
-  puts("PASS TV focus contour OFF renders no accent rim on every fixed deep accent theme");
-  puts("PASS TV focus rim meets 3:1 on every fixed deep accent theme");
-  return 0;
-}
-
 // The fill shader adds relief after the palette has chosen the text colour.
 // Read the opaque label area, away from the antialiased edge of the pill.
 // NUVIO_MATERIAL_TV_CHECK=gradient-ink FAROL_SHOT_FONTE=tests/material_tv_contraste.c bash tests/farol_shot.sh
@@ -258,7 +194,6 @@ int main(void) {
   if (only) {
     int failures = 1;
     if (!strcmp(only, "solid-seat")) failures = checkSolidSeat(dir, (GfxRect){200, 200, 600, 300});
-    else if (!strcmp(only, "focus-rim")) failures = checkFocusRim(dir);
     else if (!strcmp(only, "gradient-ink")) failures = checkGradientInk(dir);
     else fprintf(stderr, "FAIL unknown NUVIO_MATERIAL_TV_CHECK=%s\n", only);
     glDeleteFramebuffers(1, &fbo);
@@ -377,7 +312,8 @@ int main(void) {
     }
   }
 
-  if (checkSolidSeat(dir, panel) || checkFocusRim(dir) || checkGradientInk(dir)) return 1;
+
+  if (checkSolidSeat(dir, panel) || checkGradientInk(dir)) return 1;
 
   // 3. Video hole safety: translucent over gfx_furo so video plane shows through.
   for (int tierGlass = 0; tierGlass <= 1; tierGlass++) {

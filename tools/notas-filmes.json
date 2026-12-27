@@ -1,5 +1,17 @@
 {
  "1917": {
+  "ficha": {
+   "direcao": [
+    "Sam Mendes"
+   ],
+   "fotografia": [
+    "Roger Deakins"
+   ],
+   "min": 119,
+   "musica": [
+    "Thomas Newman"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/1917_%282019_film%29",
   "imdb": "tt8579674",
   "intro": {
@@ -22,6 +34,15 @@
   "titulo": "1917 (2019 film)"
  },
  "2001": {
+  "ficha": {
+   "direcao": [
+    "Stanley Kubrick"
+   ],
+   "fotografia": [
+    "Geoffrey Unsworth"
+   ],
+   "min": 139
+  },
   "fonte": "https://en.wikipedia.org/wiki/2001%3A_A_Space_Odyssey",
   "imdb": "tt0062622",
   "intro": {
@@ -44,6 +65,18 @@
   "titulo": "2001: A Space Odyssey"
  },
  "a-separation": {
+  "ficha": {
+   "direcao": [
+    "Asghar Farhadi"
+   ],
+   "fotografia": [
+    "Mahmoud Kalari"
+   ],
+   "min": 123,
+   "musica": [
+    "Sattar Oraki"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/A_Separation",
   "imdb": "tt1832382",
   "intro": {
@@ -58,6 +91,18 @@
   "titulo": "A Separation"
  },
  "amelie": {
+  "ficha": {
+   "direcao": [
+    "Jean-Pierre Jeunet"
+   ],
+   "fotografia": [
+    "Bruno Delbonnel"
+   ],
+   "min": 123,
+   "musica": [
+    "Yann Tiersen"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Am%C3%A9lie",
   "imdb": "tt0211915",
   "intro": {
@@ -80,6 +125,12 @@
   "titulo": "Amélie"
  },
  "andor": {
+  "ficha": {
+   "musica": [
+    "Nicholas Britell",
+    "Brandon Roberts"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Andor",
   "imdb": "tt9253284",
   "intro": {
@@ -102,6 +153,18 @@
   "titulo": "Andor"
  },
  "arrival": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "Bradford Young"
+   ],
+   "min": 116,
+   "musica": [
+    "Jóhann Jóhannsson"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Arrival_%28film%29",
   "imdb": "tt2543164",
   "intro": {
@@ -124,6 +187,15 @@
   "titulo": "Arrival (film)"
  },
  "august-32nd": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "André Turpin"
+   ],
+   "min": 88
+  },
   "fonte": "https://en.wikipedia.org/wiki/August_32nd_on_Earth",
   "imdb": "tt0156248",
   "intro": {
@@ -142,6 +214,18 @@
   "titulo": "August 32nd on Earth"
  },
  "barbarian": {
+  "ficha": {
+   "direcao": [
+    "Zach Cregger"
+   ],
+   "fotografia": [
+    "Zach Kuperstein"
+   ],
+   "min": 103,
+   "musica": [
+    "Anna Drubich"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Barbarian_%282022_film%29",
   "imdb": "tt15791034",
   "intro": {
@@ -156,6 +240,19 @@
   "titulo": "Barbarian (2022 film)"
  },
  "barbie": {
+  "ficha": {
+   "direcao": [
+    "Greta Gerwig"
+   ],
+   "fotografia": [
+    "Rodrigo Prieto"
+   ],
+   "min": 114,
+   "musica": [
+    "Mark Ronson",
+    "Andrew Wyatt"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Barbie_%28film%29",
   "imdb": "tt1517268",
   "intro": {
@@ -178,6 +275,19 @@
   "titulo": "Barbie (film)"
  },
  "batman-begins": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Wally Pfister"
+   ],
+   "min": 140,
+   "musica": [
+    "Hans Zimmer",
+    "James Newton Howard"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Batman_Begins",
   "imdb": "tt0372784",
   "intro": {
@@ -200,6 +310,18 @@
   "titulo": "Batman Begins"
  },
  "blade-runner": {
+  "ficha": {
+   "direcao": [
+    "Ridley Scott"
+   ],
+   "fotografia": [
+    "Jordan Cronenweth"
+   ],
+   "min": 117,
+   "musica": [
+    "Vangelis"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Blade_Runner",
   "imdb": "tt0083658",
   "intro": {
@@ -222,6 +344,19 @@
   "titulo": "Blade Runner"
  },
  "blade-runner-2049": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "Roger Deakins"
+   ],
+   "min": 163,
+   "musica": [
+    "Benjamin Wallfisch",
+    "Hans Zimmer"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Blade_Runner_2049",
   "imdb": "tt1856101",
   "intro": {
@@ -244,6 +379,18 @@
   "titulo": "Blade Runner 2049"
  },
  "casablanca": {
+  "ficha": {
+   "direcao": [
+    "Michael Curtiz"
+   ],
+   "fotografia": [
+    "Arthur Edeson"
+   ],
+   "min": 102,
+   "musica": [
+    "Max Steiner"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Casablanca_%28film%29",
   "imdb": "tt0034583",
   "intro": {
@@ -266,6 +413,19 @@
   "titulo": "Casablanca (film)"
  },
  "city-of-god": {
+  "ficha": {
+   "direcao": [
+    "Fernando Meirelles"
+   ],
+   "fotografia": [
+    "César Charlone"
+   ],
+   "min": 130,
+   "musica": [
+    "Antônio Pinto",
+    "Ed Cortês"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/City_of_God_%282002_film%29",
   "imdb": "tt0317248",
   "intro": {
@@ -288,6 +448,15 @@
   "titulo": "City of God (2002 film)"
  },
  "death-proof": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Quentin Tarantino"
+   ],
+   "min": 96
+  },
   "fonte": "https://en.wikipedia.org/wiki/Death_Proof",
   "imdb": "tt1028528",
   "intro": {
@@ -409,6 +578,15 @@
   "titulo": "Década de 2020"
  },
  "django-unchained": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Robert Richardson"
+   ],
+   "min": 165
+  },
   "fonte": "https://en.wikipedia.org/wiki/Django_Unchained",
   "imdb": "tt1853728",
   "intro": {
@@ -431,6 +609,18 @@
   "titulo": "Django Unchained"
  },
  "dune": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "Greig Fraser"
+   ],
+   "min": 155,
+   "musica": [
+    "Hans Zimmer"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Dune_%282021_film%29",
   "imdb": "tt1160419",
   "intro": {
@@ -453,6 +643,18 @@
   "titulo": "Dune (2021 film)"
  },
  "dune-part-two": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "Greig Fraser"
+   ],
+   "min": 165,
+   "musica": [
+    "Hans Zimmer"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Dune%3A_Part_Two",
   "imdb": "tt15239678",
   "intro": {
@@ -475,6 +677,18 @@
   "titulo": "Dune: Part Two"
  },
  "dunkirk": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Hoyte van Hoytema"
+   ],
+   "min": 106,
+   "musica": [
+    "Hans Zimmer"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Dunkirk_%282017_film%29",
   "imdb": "tt5013056",
   "intro": {
@@ -497,6 +711,19 @@
   "titulo": "Dunkirk (2017 film)"
  },
  "enemy": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "Nicolas Bolduc"
+   ],
+   "min": 90,
+   "musica": [
+    "Danny Bensi",
+    "Saunder Jurriaans"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Enemy_%282013_film%29",
   "imdb": "tt2316411",
   "intro": {
@@ -515,6 +742,18 @@
   "titulo": "Enemy (2013 film)"
  },
  "fargo": {
+  "ficha": {
+   "direcao": [
+    "Joel Coen"
+   ],
+   "fotografia": [
+    "Roger Deakins"
+   ],
+   "min": 98,
+   "musica": [
+    "Carter Burwell"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Fargo_%281996_film%29",
   "imdb": "tt0116282",
   "intro": {
@@ -537,6 +776,18 @@
   "titulo": "Fargo (1996 film)"
  },
  "following": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Christopher Nolan"
+   ],
+   "min": 70,
+   "musica": [
+    "David Julyan"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Following",
   "imdb": "tt0154506",
   "intro": {
@@ -555,6 +806,18 @@
   "titulo": "Following"
  },
  "get-out": {
+  "ficha": {
+   "direcao": [
+    "Jordan Peele"
+   ],
+   "fotografia": [
+    "Toby Oliver"
+   ],
+   "min": 104,
+   "musica": [
+    "Michael Abels"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Get_Out",
   "imdb": "tt5052448",
   "intro": {
@@ -573,6 +836,19 @@
   "titulo": "Get Out"
  },
  "gladiator": {
+  "ficha": {
+   "direcao": [
+    "Ridley Scott"
+   ],
+   "fotografia": [
+    "John Mathieson"
+   ],
+   "min": 155,
+   "musica": [
+    "Hans Zimmer",
+    "Lisa Gerrard"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Gladiator_%282000_film%29",
   "imdb": "tt0172495",
   "intro": {
@@ -595,6 +871,18 @@
   "titulo": "Gladiator (2000 film)"
  },
  "hugo": {
+  "ficha": {
+   "direcao": [
+    "Martin Scorsese"
+   ],
+   "fotografia": [
+    "Robert Richardson"
+   ],
+   "min": 126,
+   "musica": [
+    "Howard Shore"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Hugo_%28film%29",
   "imdb": "tt0970179",
   "intro": {
@@ -617,6 +905,18 @@
   "titulo": "Hugo (film)"
  },
  "incendies": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "André Turpin"
+   ],
+   "min": 130,
+   "musica": [
+    "Grégoire Hetzel"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Incendies",
   "imdb": "tt1255953",
   "intro": {
@@ -639,6 +939,18 @@
   "titulo": "Incendies"
  },
  "inception": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Wally Pfister"
+   ],
+   "min": 148,
+   "musica": [
+    "Hans Zimmer"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Inception",
   "imdb": "tt1375666",
   "intro": {
@@ -661,6 +973,15 @@
   "titulo": "Inception"
  },
  "inglourious-basterds": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Robert Richardson"
+   ],
+   "min": 153
+  },
   "fonte": "https://en.wikipedia.org/wiki/Inglourious_Basterds",
   "imdb": "tt0361748",
   "intro": {
@@ -679,6 +1000,18 @@
   "titulo": "Inglourious Basterds"
  },
  "insomnia": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Wally Pfister"
+   ],
+   "min": 118,
+   "musica": [
+    "David Julyan"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Insomnia_%282002_film%29",
   "imdb": "tt0278504",
   "intro": {
@@ -697,6 +1030,18 @@
   "titulo": "Insomnia (2002 film)"
  },
  "interstellar": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Hoyte van Hoytema"
+   ],
+   "min": 169,
+   "musica": [
+    "Hans Zimmer"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Interstellar_%28film%29",
   "imdb": "tt0816692",
   "intro": {
@@ -719,6 +1064,15 @@
   "titulo": "Interstellar (film)"
  },
  "jackie-brown": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Guillermo Navarro"
+   ],
+   "min": 154
+  },
   "fonte": "https://en.wikipedia.org/wiki/Jackie_Brown",
   "imdb": "tt0119396",
   "intro": {
@@ -741,6 +1095,15 @@
   "titulo": "Jackie Brown"
  },
  "kill-bill-vol-1": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Robert Richardson"
+   ],
+   "min": 110
+  },
   "fonte": "https://en.wikipedia.org/wiki/Kill_Bill%3A_Volume_1",
   "imdb": "tt0266697",
   "intro": {
@@ -763,6 +1126,18 @@
   "titulo": "Kill Bill: Volume 1"
  },
  "kill-bill-vol-2": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Robert Richardson"
+   ],
+   "min": 137,
+   "musica": [
+    "Robert Rodriguez"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Kill_Bill%3A_Volume_2",
   "imdb": "tt0378194",
   "intro": {
@@ -777,6 +1152,12 @@
   "titulo": "Kill Bill: Volume 2"
  },
  "king-kong": {
+  "ficha": {
+   "min": 100,
+   "musica": [
+    "Max Steiner"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/King_Kong_%281933_film%29",
   "imdb": "tt0024216",
   "intro": {
@@ -799,6 +1180,18 @@
   "titulo": "King Kong (1933 film)"
  },
  "lady-bird": {
+  "ficha": {
+   "direcao": [
+    "Greta Gerwig"
+   ],
+   "fotografia": [
+    "Sam Levy"
+   ],
+   "min": 94,
+   "musica": [
+    "Jon Brion"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Lady_Bird_%28film%29",
   "imdb": "tt4925292",
   "intro": {
@@ -821,6 +1214,18 @@
   "titulo": "Lady Bird (film)"
  },
  "little-women": {
+  "ficha": {
+   "direcao": [
+    "Greta Gerwig"
+   ],
+   "fotografia": [
+    "Yorick Le Saux"
+   ],
+   "min": 135,
+   "musica": [
+    "Alexandre Desplat"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Little_Women_%282019_film%29",
   "imdb": "tt3281548",
   "intro": {
@@ -843,6 +1248,19 @@
   "titulo": "Little Women (2019 film)"
  },
  "lives-of-others": {
+  "ficha": {
+   "direcao": [
+    "Florian Henckel von Donnersmarck"
+   ],
+   "fotografia": [
+    "Hagen Bogdanski"
+   ],
+   "min": 137,
+   "musica": [
+    "Gabriel Yared",
+    "Stéphane Moucha"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Lives_of_Others",
   "imdb": "tt0405094",
   "intro": {
@@ -865,6 +1283,18 @@
   "titulo": "The Lives of Others"
  },
  "lotr-fellowship": {
+  "ficha": {
+   "direcao": [
+    "Peter Jackson"
+   ],
+   "fotografia": [
+    "Andrew Lesnie"
+   ],
+   "min": 178,
+   "musica": [
+    "Howard Shore"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Lord_of_the_Rings%3A_The_Fellowship_of_the_Ring",
   "imdb": "tt0120737",
   "intro": {
@@ -887,6 +1317,18 @@
   "titulo": "The Lord of the Rings: The Fellowship of the Ring"
  },
  "lotr-return-of-the-king": {
+  "ficha": {
+   "direcao": [
+    "Peter Jackson"
+   ],
+   "fotografia": [
+    "Andrew Lesnie"
+   ],
+   "min": 201,
+   "musica": [
+    "Howard Shore"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Lord_of_the_Rings%3A_The_Return_of_the_King",
   "imdb": "tt0167260",
   "intro": {
@@ -905,6 +1347,18 @@
   "titulo": "The Lord of the Rings: The Return of the King"
  },
  "lotr-two-towers": {
+  "ficha": {
+   "direcao": [
+    "Peter Jackson"
+   ],
+   "fotografia": [
+    "Andrew Lesnie"
+   ],
+   "min": 179,
+   "musica": [
+    "Howard Shore"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Lord_of_the_Rings%3A_The_Two_Towers",
   "imdb": "tt0167261",
   "intro": {
@@ -927,6 +1381,18 @@
   "titulo": "The Lord of the Rings: The Two Towers"
  },
  "maelstrom": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "André Turpin"
+   ],
+   "min": 88,
+   "musica": [
+    "Pierre Desrochers"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Maelstr%C3%B6m_%28film%29",
   "imdb": "tt0220627",
   "intro": {
@@ -945,6 +1411,18 @@
   "titulo": "Maelström (film)"
  },
  "memento": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Wally Pfister"
+   ],
+   "min": 113,
+   "musica": [
+    "David Julyan"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Memento_%28film%29",
   "imdb": "tt0209144",
   "intro": {
@@ -967,6 +1445,18 @@
   "titulo": "Memento (film)"
  },
  "metropolis": {
+  "ficha": {
+   "direcao": [
+    "Fritz Lang"
+   ],
+   "fotografia": [
+    "Karl Freund"
+   ],
+   "min": 153,
+   "musica": [
+    "Gottfried Huppertz"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Metropolis_%281927_film%29",
   "imdb": "tt0017136",
   "intro": {
@@ -989,6 +1479,16 @@
   "titulo": "Metropolis (1927 film)"
  },
  "nights-and-weekends": {
+  "ficha": {
+   "direcao": [
+    "Joe Swanberg",
+    "Greta Gerwig"
+   ],
+   "fotografia": [
+    "Matthias Grunsky"
+   ],
+   "min": 80
+  },
   "fonte": "https://en.wikipedia.org/wiki/Nights_and_Weekends",
   "imdb": "tt1186248",
   "intro": {
@@ -1003,6 +1503,19 @@
   "titulo": "Nights and Weekends"
  },
  "no-country": {
+  "ficha": {
+   "direcao": [
+    "Joel Coen",
+    "Ethan Coen"
+   ],
+   "fotografia": [
+    "Roger Deakins"
+   ],
+   "min": 122,
+   "musica": [
+    "Carter Burwell"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/No_Country_for_Old_Men",
   "imdb": "tt0477348",
   "intro": {
@@ -1025,6 +1538,18 @@
   "titulo": "No Country for Old Men"
  },
  "nope": {
+  "ficha": {
+   "direcao": [
+    "Jordan Peele"
+   ],
+   "fotografia": [
+    "Hoyte van Hoytema"
+   ],
+   "min": 130,
+   "musica": [
+    "Michael Abels"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Nope_%28film%29",
   "imdb": "tt10954984",
   "intro": {
@@ -1047,6 +1572,17 @@
   "titulo": "Nope (film)"
  },
  "nosferatu": {
+  "ficha": {
+   "direcao": [
+    "F. W. Murnau"
+   ],
+   "fotografia": [
+    "Fritz Arno Wagner"
+   ],
+   "musica": [
+    "Hans Erdmann"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Nosferatu",
   "imdb": "tt0013442",
   "intro": {
@@ -1065,6 +1601,15 @@
   "titulo": "Nosferatu"
  },
  "once-upon-a-time-in-hollywood": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Robert Richardson"
+   ],
+   "min": 161
+  },
   "fonte": "https://en.wikipedia.org/wiki/Once_Upon_a_Time_in_Hollywood",
   "imdb": "tt7131622",
   "intro": {
@@ -1087,6 +1632,18 @@
   "titulo": "Once Upon a Time in Hollywood"
  },
  "oppenheimer": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Hoyte van Hoytema"
+   ],
+   "min": 180,
+   "musica": [
+    "Ludwig Göransson"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Oppenheimer_%28film%29",
   "imdb": "tt15398776",
   "intro": {
@@ -1109,6 +1666,18 @@
   "titulo": "Oppenheimer (film)"
  },
  "pans-labyrinth": {
+  "ficha": {
+   "direcao": [
+    "Guillermo del Toro"
+   ],
+   "fotografia": [
+    "Guillermo Navarro"
+   ],
+   "min": 120,
+   "musica": [
+    "Javier Navarrete"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Pan%27s_Labyrinth",
   "imdb": "tt0457430",
   "intro": {
@@ -1131,6 +1700,18 @@
   "titulo": "Pan's Labyrinth"
  },
  "parasite": {
+  "ficha": {
+   "direcao": [
+    "Bong Joon Ho"
+   ],
+   "fotografia": [
+    "Hong Kyung-pyo"
+   ],
+   "min": 132,
+   "musica": [
+    "Jung Jae-il"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Parasite_%282019_film%29",
   "imdb": "tt6751668",
   "intro": {
@@ -1153,6 +1734,19 @@
   "titulo": "Parasite (2019 film)"
  },
  "past-lives": {
+  "ficha": {
+   "direcao": [
+    "Celine Song"
+   ],
+   "fotografia": [
+    "Shabier Kirchner"
+   ],
+   "min": 106,
+   "musica": [
+    "Christopher Bear",
+    "Daniel Rossen"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Past_Lives_%28film%29",
   "imdb": "tt13238346",
   "intro": {
@@ -1175,6 +1769,18 @@
   "titulo": "Past Lives (film)"
  },
  "polytechnique": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "Pierre Gill"
+   ],
+   "min": 77,
+   "musica": [
+    "Benoit Charest"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Polytechnique_%28film%29",
   "imdb": "tt1194238",
   "intro": {
@@ -1193,6 +1799,18 @@
   "titulo": "Polytechnique (film)"
  },
  "prisoners": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "Roger Deakins"
+   ],
+   "min": 153,
+   "musica": [
+    "Jóhann Jóhannsson"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Prisoners_%282013_film%29",
   "imdb": "tt1392214",
   "intro": {
@@ -1211,6 +1829,15 @@
   "titulo": "Prisoners (2013 film)"
  },
  "pulp-fiction": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Andrzej Sekuła"
+   ],
+   "min": 154
+  },
   "fonte": "https://en.wikipedia.org/wiki/Pulp_Fiction",
   "imdb": "tt0110912",
   "intro": {
@@ -1233,6 +1860,18 @@
   "titulo": "Pulp Fiction"
  },
  "rear-window": {
+  "ficha": {
+   "direcao": [
+    "Alfred Hitchcock"
+   ],
+   "fotografia": [
+    "Robert Burks"
+   ],
+   "min": 112,
+   "musica": [
+    "Franz Waxman"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Rear_Window",
   "imdb": "tt0047396",
   "intro": {
@@ -1255,6 +1894,15 @@
   "titulo": "Rear Window"
  },
  "reservoir-dogs": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Andrzej Sekuła"
+   ],
+   "min": 99
+  },
   "fonte": "https://en.wikipedia.org/wiki/Reservoir_Dogs",
   "imdb": "tt0105236",
   "intro": {
@@ -1277,6 +1925,18 @@
   "titulo": "Reservoir Dogs"
  },
  "seven": {
+  "ficha": {
+   "direcao": [
+    "David Fincher"
+   ],
+   "fotografia": [
+    "Darius Khondji"
+   ],
+   "min": 127,
+   "musica": [
+    "Howard Shore"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Seven_%281995_film%29",
   "imdb": "tt0114369",
   "intro": {
@@ -1299,6 +1959,11 @@
   "titulo": "Seven (1995 film)"
  },
  "severance": {
+  "ficha": {
+   "musica": [
+    "Theodore Shapiro"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Severance_%28TV_series%29",
   "imdb": "tt11280740",
   "intro": {
@@ -1317,6 +1982,18 @@
   "titulo": "Severance (TV series)"
  },
  "shawshank": {
+  "ficha": {
+   "direcao": [
+    "Frank Darabont"
+   ],
+   "fotografia": [
+    "Roger Deakins"
+   ],
+   "min": 142,
+   "musica": [
+    "Thomas Newman"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Shawshank_Redemption",
   "imdb": "tt0111161",
   "intro": {
@@ -1339,6 +2016,18 @@
   "titulo": "The Shawshank Redemption"
  },
  "sicario": {
+  "ficha": {
+   "direcao": [
+    "Denis Villeneuve"
+   ],
+   "fotografia": [
+    "Roger Deakins"
+   ],
+   "min": 121,
+   "musica": [
+    "Jóhann Jóhannsson"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Sicario_%282015_film%29",
   "imdb": "tt3397884",
   "intro": {
@@ -1357,6 +2046,18 @@
   "titulo": "Sicario (2015 film)"
  },
  "silence-of-the-lambs": {
+  "ficha": {
+   "direcao": [
+    "Jonathan Demme"
+   ],
+   "fotografia": [
+    "Tak Fujimoto"
+   ],
+   "min": 118,
+   "musica": [
+    "Howard Shore"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Silence_of_the_Lambs_%28film%29",
   "imdb": "tt0102926",
   "intro": {
@@ -1375,6 +2076,18 @@
   "titulo": "The Silence of the Lambs (film)"
  },
  "skyfall": {
+  "ficha": {
+   "direcao": [
+    "Sam Mendes"
+   ],
+   "fotografia": [
+    "Roger Deakins"
+   ],
+   "min": 143,
+   "musica": [
+    "Thomas Newman"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Skyfall",
   "imdb": "tt1074638",
   "intro": {
@@ -1397,6 +2110,18 @@
   "titulo": "Skyfall"
  },
  "smile": {
+  "ficha": {
+   "direcao": [
+    "Parker Finn"
+   ],
+   "fotografia": [
+    "Charlie Sarroff"
+   ],
+   "min": 115,
+   "musica": [
+    "Cristobal Tapia de Veer"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Smile_%282022_film%29",
   "imdb": "tt15474916",
   "intro": {
@@ -1415,6 +2140,18 @@
   "titulo": "Smile (2022 film)"
  },
  "spirited-away": {
+  "ficha": {
+   "direcao": [
+    "Hayao Miyazaki"
+   ],
+   "fotografia": [
+    "Atsushi Okui"
+   ],
+   "min": 124,
+   "musica": [
+    "Joe Hisaishi"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Spirited_Away",
   "imdb": "tt0245429",
   "intro": {
@@ -1437,6 +2174,19 @@
   "titulo": "Spirited Away"
  },
  "talk-to-me": {
+  "ficha": {
+   "direcao": [
+    "Danny Philippou",
+    "Michael Philippou"
+   ],
+   "fotografia": [
+    "Aaron McLisky"
+   ],
+   "min": 95,
+   "musica": [
+    "Cornel Wilczek"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Talk_to_Me_%282022_film%29",
   "imdb": "tt10638522",
   "intro": {
@@ -1455,6 +2205,18 @@
   "titulo": "Talk to Me (2022 film)"
  },
  "tenet": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Hoyte van Hoytema"
+   ],
+   "min": 150,
+   "musica": [
+    "Ludwig Göransson"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Tenet",
   "imdb": "tt6723592",
   "intro": {
@@ -1477,6 +2239,18 @@
   "titulo": "Tenet"
  },
  "the-aviator": {
+  "ficha": {
+   "direcao": [
+    "Martin Scorsese"
+   ],
+   "fotografia": [
+    "Robert Richardson"
+   ],
+   "min": 170,
+   "musica": [
+    "Howard Shore"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Aviator_%282004_film%29",
   "imdb": "tt0338751",
   "intro": {
@@ -1499,6 +2273,12 @@
   "titulo": "The Aviator (2004 film)"
  },
  "the-bear": {
+  "ficha": {
+   "musica": [
+    "Jeffrey Qaiyum",
+    "Johnny Iguana"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Bear_%28TV_series%29",
   "imdb": "tt14452776",
   "intro": {
@@ -1521,6 +2301,19 @@
   "titulo": "The Bear (TV series)"
  },
  "the-dark-knight": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Wally Pfister"
+   ],
+   "min": 152,
+   "musica": [
+    "Hans Zimmer",
+    "James Newton Howard"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Dark_Knight",
   "imdb": "tt0468569",
   "intro": {
@@ -1543,6 +2336,18 @@
   "titulo": "The Dark Knight"
  },
  "the-dark-knight-rises": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Wally Pfister"
+   ],
+   "min": 164,
+   "musica": [
+    "Hans Zimmer"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Dark_Knight_Rises",
   "imdb": "tt1345836",
   "intro": {
@@ -1565,6 +2370,18 @@
   "titulo": "The Dark Knight Rises"
  },
  "the-godfather": {
+  "ficha": {
+   "direcao": [
+    "Francis Ford Coppola"
+   ],
+   "fotografia": [
+    "Gordon Willis"
+   ],
+   "min": 175,
+   "musica": [
+    "Nino Rota"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Godfather",
   "imdb": "tt0068646",
   "intro": {
@@ -1587,6 +2404,18 @@
   "titulo": "The Godfather"
  },
  "the-hateful-eight": {
+  "ficha": {
+   "direcao": [
+    "Quentin Tarantino"
+   ],
+   "fotografia": [
+    "Robert Richardson"
+   ],
+   "min": 187,
+   "musica": [
+    "Ennio Morricone"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Hateful_Eight",
   "imdb": "tt3460252",
   "intro": {
@@ -1609,6 +2438,18 @@
   "titulo": "The Hateful Eight"
  },
  "the-prestige": {
+  "ficha": {
+   "direcao": [
+    "Christopher Nolan"
+   ],
+   "fotografia": [
+    "Wally Pfister"
+   ],
+   "min": 130,
+   "musica": [
+    "David Julyan"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/The_Prestige",
   "imdb": "tt0482571",
   "intro": {
@@ -1631,6 +2472,18 @@
   "titulo": "The Prestige"
  },
  "us": {
+  "ficha": {
+   "direcao": [
+    "Jordan Peele"
+   ],
+   "fotografia": [
+    "Mike Gioulakis"
+   ],
+   "min": 116,
+   "musica": [
+    "Michael Abels"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Us_%282019_film%29",
   "imdb": "tt6857112",
   "intro": {
@@ -1653,6 +2506,18 @@
   "titulo": "Us (2019 film)"
  },
  "wings": {
+  "ficha": {
+   "direcao": [
+    "William A. Wellman"
+   ],
+   "fotografia": [
+    "Harry Perry"
+   ],
+   "min": 111,
+   "musica": [
+    "J.S. Zamecnik"
+   ]
+  },
   "fonte": "https://en.wikipedia.org/wiki/Wings_%281927_film%29",
   "imdb": "tt0018578",
   "intro": {

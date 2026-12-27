@@ -36,6 +36,38 @@
 #include "fileiras.h"
 #include "farol.h"       // fileiras do Farol: ponto de luz, motivo (45)
 #include "faroldica.h"   // cartao de dica P2 como coluna 0 da fileira Farol (48)
+#include "sensecard.h"   // a frente e o verso do card do Sense
+#include "sensefio.h"    // o fio de luz: por que este titulo
+#include "sensepag.h"    // Este ou aquele, A semana, A noite e Sua Home
+#include "usofil.h"      // o uso da Home, so nesta TV
+extern __attribute__((weak)) int  sensepag_abrir(int qual);
+extern __attribute__((weak)) int  sensepag_pediu(FarolDica *alvo, int *tocar);
+extern __attribute__((weak)) void usofil_abriu(const char *chave, const char *imdb);
+extern __attribute__((weak)) void usofil_parou(int cena, float seg);
+extern __attribute__((weak)) void usofil_na_home(void);
+extern __attribute__((weak)) void usofil_passo(void);
+extern __attribute__((weak)) void  sensefio_mostrar(const FarolFio *f, const char *frase, const CatItem *ci);
+extern __attribute__((weak)) void  sensefio_apagar(void);
+extern __attribute__((weak)) int   sensefio_aceso(void);
+extern __attribute__((weak)) float sensefio_op(void);
+extern __attribute__((weak)) void  sensefio_passo(float dt);
+extern __attribute__((weak)) void  sensefio_desenhar(GfxRect alvo, float queda);
+extern __attribute__((weak)) float sensefio_chegou(void);
+extern __attribute__((weak)) int   farolfio_de(int perfil, const CatItem *ci, FarolFio *out);
+// Weak: os testes que ligam so a Home seguem com o cartao de faroldica.c e o OK direto.
+extern __attribute__((weak)) float sensecard_largura(float w, float h);
+extern __attribute__((weak)) void sensecard_frente(const FarolDica *d, const SenseCardFil *f, GfxRect r, float raio, float foco, float abre, float alpha);
+extern __attribute__((weak)) void sensecard_segurando(float p);
+extern __attribute__((weak)) void sensecard_contorno(GfxRect r, float raio, float alpha);
+extern __attribute__((weak)) void sensecard_marca(GfxRect r, float alpha);
+extern __attribute__((weak)) void sensecard_abrir(const FarolDica *d, const SenseCardFil *f, GfxRect origem, float raio);
+extern __attribute__((weak)) int  sensecard_aberta(void);
+extern __attribute__((weak)) SenseCardAcao sensecard_pediu(char *chave, size_t cap);
+extern __attribute__((weak)) int  farol_motivos(const char *chaveFil, FarolMotivoConta *out, int max);
+extern __attribute__((weak)) int  farol_trocar_titulos(const char *chaveFil);
+extern __attribute__((weak)) int  faroldica_adiar(void);
+extern __attribute__((weak)) int  faroldica_item(const FarolDica *d);
+extern __attribute__((weak)) void faroldica_salvar_alternar(const FarolDica *d);
 #include "farolsinal.h"  // farolsinal_origem: o Play mede a recomendacao
 #include "sensesofa.h"
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
@@ -146,6 +178,7 @@ static int navigationMove(SDL_Keycode);
 // fixo) mede 34 de titulo + 20 de respiro (Tetvd: cabecalho em 560, cartoes
 // em 614); os outros layouts seguem com o de sempre.
 #define HOME_CAB_H (m6_ativo() ? M6_CARTAO_DY : NV_LEGACY_ROW_HEAD_H)
+static GfxRect fioAncora;
 static GfxRect m6Camada(GfxRect r);
 
 #define MAX_ARTE   64
@@ -277,6 +310,44 @@ static void dicaSincronizarCache(void) {
   dicaCacheDia = dia;
 }
 
+static int fileiraItemIndice(const Fileira *f, int coluna);
+static const char *arte_por_identidade(int indice, int deitado);
+// O que o card mostra da propria fileira: cartazes, contagem e os motivos. So os
+// cartazes sao lidos por quadro, e so no card sem titulo.
+static void dicaCapas(const Fileira *f, SenseCardFil *s) {
+  int n = 0;
+  for (int c = 1; c < f->n && n < 4; c++) {
+    const char *u = arte_por_identidade(fileiraItemIndice(f, c), 0);
+    if (!u || !u[0]) continue;
+    if (strcmp(s->capa[n], u)) snprintf(s->capa[n], sizeof s->capa[0], "%s", u);
+    n++;
+  }
+  n = 0;
+  for (int c = 1; c < f->n && n < SC_CENAS; c++) {
+    const char *u = arte_por_identidade(fileiraItemIndice(f, c), 1);
+    if (!u || !u[0]) continue;
+    if (strcmp(s->cena[n], u)) snprintf(s->cena[n], sizeof s->cena[0], "%s", u);
+    n++;
+  }
+}
+static SenseCardFil dicaFil;
+static float expDe(int r, int c);
+static Fileira fileiras[MAX_FIL];
+static void dicaPrincipal(void);
+static int  dicaVerso(void);
+static float okHold;
+static void dicaDesenhar(const Fileira *f, GfxRect r, float raio, float foco) {
+  if (!sensecard_frente) { faroldica_desenhar(&dicaCache, r, raio, foco, gfx_opacidade_grupo, ajustes_animacoes_reduzidas(), dicaSalva); return; }
+  if (sensecard_aberta && sensecard_aberta()) return;   // ele saiu do lugar (sensecard.c)
+  if (!dicaCache.alvo[0]) dicaCapas(f, &dicaFil);
+  if (sensecard_segurando) sensecard_segurando(foco > 0.5f ? anim_clamp((okHold * (float)NV_HOLD_MS - 150.0f) / ((float)NV_HOLD_MS - 150.0f), 0.0f, 1.0f) : 0.0f);
+  sensecard_frente(&dicaCache, &dicaFil, r, raio, foco, expDe((int)(f - fileiras), 0), 1.0f);
+}
+// Quanto o card do Sense aberto empurra os vizinhos (a largura dele em foco e `w` x `h`).
+static float dicaEmpurra(int r, float w, float h) {
+  if (!sensecard_largura || !fileiras[r].temDica) return 0.0f;
+  return (sensecard_largura(w, h) - w) * expDe(r, 0);
+}
 static int fileiraElegivelDica(const Fileira *f) {
   return f && farol_fileira(f->chave) && f->n > 0 &&
          f->tipo != FILEIRA_HEROI && !f->stackN;
@@ -564,6 +635,19 @@ static void farolAlvoDefinir(const FarolDica *d, const FarolDicaExec *ex) {
   snprintf(farolAlvoPend.imdb, sizeof farolAlvoPend.imdb, "%s", ex->imdb);
   snprintf(farolAlvoPend.tipo, sizeof farolAlvoPend.tipo, "%s", ex->alvoTipo);
 }
+// O ALVO DE UM PEDIDO QUE NAO E O CARTAO EM FOCO (paginas do Sense e a tela de descanso). O
+// pedido nasce em home_atualizar e app.c so o atende no quadro seguinte; no meio, o desenho do
+// cartao em foco publica o item DELE por cima, e o OK do descanso abria o titulo que estava
+// embaixo. O alvo fica guardado aqui e volta no instante em que o pedido e consumido.
+static struct { int ativo, pagina; HomeItem item; uint64_t sessao; unsigned catRev; __typeof__(farolAlvoPend) alvo; } itemPreso;
+// 1 = devolveu o de um card; 2 = o de uma pagina ou do descanso (nao saiu da fileira em foco).
+static int itemPresoDevolver(void) {
+  if (!itemPreso.ativo) return 0;
+  itemPreso.ativo = 0;
+  itemFoco = itemPreso.item; itemFocoSessao = itemPreso.sessao; itemFocoCatalogo = itemPreso.catRev;
+  farolAlvoPend = itemPreso.alvo; temItemFoco = 1;
+  return itemPreso.pagina ? 2 : 1;
+}
 static void publicarItemFoco(void) {
   farolAlvoLimpar();
   itemFocoSessao = perfis_sessao_geracao();
@@ -753,6 +837,7 @@ static Uint32 heroVizTentaEm;
 // Guardado por fileira/coluna e nao so o alvo, porque mover o foco tem de
 // FECHAR o que estava aberto no mesmo quadro em que abre o relogio do novo.
 static int    expFileira = -1, expColuna = -1;
+static int estColuna = -1;   // a coluna em foco quando o Row style abriu; -1 = fechado
 static Uint32 expDesde = 0;
 static float  expAbre = 0.0f;   // 0 fechado, 1 aberto (o cartao em foco)
 // A abertura e POR CARTAO: o que perde o foco fecha andando, na mesma mola da
@@ -780,6 +865,11 @@ static int podeExpandir(int r) {
   if (fileiras[r].tipo == FILEIRA_POSTER) return 1;
   if (fileiras[r].tipo != FILEIRA_NORMAL) return 0;
   return !ajustes_posteres_deitados();
+}
+// As formas que nao dao lugar ao card aberto: o painel do Heroi dividido, o Palco e os rankings.
+static int dicaPodeAbrir(int r) {
+  const TipoFileira t = fileiras[r].tipo;
+  return t != FILEIRA_PALCO && t != FILEIRA_HEROI_DIVIDIDO && t != FILEIRA_HEROI && t != FILEIRA_TOP10 && t != FILEIRA_TOP10_NUM && t != FILEIRA_REDONDA;
 }
 static Uint32 heroTrocaEm = 0;
 // APAGAR -> VAZIO -> CORTE SECO. Ver a medida em NV_HERO_FADE_MS.
@@ -1154,7 +1244,9 @@ static float topoFileiras(void) {
 // a fileira que sai NAO passar por cima dele; a Dinamica nao corta — a fileira
 // some pelo esvanecer e o destaque ja subiu.
 static float m6SobeFim(void);
-static float corteFileiras(void) {
+static float corteFileirasBase(void);
+static float corteFileiras(void) { return corteFileirasBase() * (1.0f - ctx_estilo_t()); }   // o trilho dos estilos solta a fileira
+static float corteFileirasBase(void) {
   if (m6_dinamica()) return 100.0f;
   if (m6_ativo()) return M6_CORTE_Y - m6SubidaAviso;
   if (homeRetratoTelefone() && !ajustes_hero_ligado()) return 132.0f;
@@ -1941,7 +2033,9 @@ static const char *arte_card_retomada(const CatItem *item) {
     // Match continuar_desenhar: a completed card advertises the next episode.
     if (item->progresso >= ajustes_cw_concluido()) {
       int idx = cat_indice_titulo(item->imdb, cat_indice_por_imdb(item->imdb));
-      if (idx >= 0 && prox_seguinte(item, cat_episodio(idx, 0), cat_n_episodios(idx),
+      int nEps = 0;
+      const CatEp *eps = idx >= 0 ? cat_episodios(idx, &nEps) : NULL;
+      if (eps && prox_seguinte(item, eps, nEps,
                                   ajustes_cw_concluido(), (long long)time(NULL) * 1000LL, &prox)) {
         copia.temporada = prox.temporada;
         copia.episodio = prox.episodio;
@@ -2072,7 +2166,7 @@ static int foco_pode_pressao_longa(void) {
   // Pasta de colecao: o menu e so o do estilo da fileira (ctx_abrir_fileira).
   if (s->tipo == FILEIRA_SOCIAL)
     return !m6_social_carregando() && foco.coluna >= 0 && foco.coluna < s->n;
-  if (fileiraNoDica(s, foco.coluna)) return 0;
+  if (fileiraNoDica(s, foco.coluna)) return s->dicaFocavel && sensecard_abrir;   // segurar vira o card
   // Pilha fechada: so o estilo da fileira, entao so quando ela aceita forma.
   if (s->tipo == FILEIRA_TOP10 && s->stackN)
     return fil_estilos(s->chave, NULL, NULL, FIL_TIPO_N) > 0;
@@ -2482,7 +2576,8 @@ static float subidaTrecho(int r);
 // lugar de sempre para caber (o esvanecer do topo a apagava); as de cima saem.
 static float alfaFileiraHome(int r, float y, float topo, float corte) {
   const float fade = alfaFileiraHomeBase(r, y, topo, corte), t = ctx_estilo_t();
-  return t <= 0.0f ? fade : r >= foco.fileira ? fmaxf(fade, t) : fade * (1.0f - t);
+  // So a fileira que muda fica: a de baixo apareceria cortada pela faixa dos estilos.
+  return t <= 0.0f ? fade : r == foco.fileira ? fmaxf(fade, t) : fade * (1.0f - t);
 }
 static float alfaFileiraHomeBase(int r, float y, float topo, float corte) {
   // M6: a pilha subiu para o aviso de fim caber; a referencia do
@@ -2529,12 +2624,14 @@ static float subidaTrecho(int r) {
 static float subidaFileira(int r, float y, float topo) {
   float trecho = subidaTrecho(r), off = topo - y;
   if (trecho <= 0.0f || off <= 0.0f) return y;
-  return off < trecho ? topo - off * HOME_SUBIDA / trecho : y + trecho - HOME_SUBIDA;
+  const float lenta = off < trecho ? topo - off * HOME_SUBIDA / trecho : y + trecho - HOME_SUBIDA;
+  // Com o trilho dos estilos aberto a fileira vai ate onde a rolagem pede.
+  return r == foco.fileira ? anim_mistura(lenta, y, ctx_estilo_t()) : lenta;
 }
 // Quanto a fileira anda na tela por px de rolagem.
 static float subidaFator(int r) {
   float trecho = subidaTrecho(r);
-  return trecho > 0.0f && subidaAtiva[r] ? HOME_SUBIDA / trecho : 1.0f;
+  return trecho > 0.0f && subidaAtiva[r] && !(r == foco.fileira && ctx_estilo_t() > 0.5f) ? HOME_SUBIDA / trecho : 1.0f;
 }
 static float passoFil(int r) {
   if (m6FileiraAtiva(r)) return m6MedFil(r).passo;
@@ -3589,6 +3686,7 @@ static void home_evento_(const SDL_Event *e) {
       if (fileiraNoDica(&fileiras[foco.fileira], foco.coluna)) {
         if (dur >= NV_HOLD_MS || sofaAtivoNaHome()) return;
         dicaSincronizarCache();
+        if (sensecard_abrir) { dicaPrincipal(); return; }   // OK toca; segurar vira (dicaVerso)
         if (dicaCache.ativa && dicaCache.focavel) {
           FarolDicaExec ex = faroldica_executar(&dicaCache);
           if (ex.ok && (ex.tipo == FD_EXEC_ABRIR || ex.tipo == FD_EXEC_TOCAR)) {
@@ -4947,6 +5045,10 @@ static void sincronizarFileiras(void) {
       int cMin = fileiraColMin(&fileiras[foco.fileira]);
       if (foco.coluna < cMin) foco.coluna = cMin;
     }
+    // Prova de estilos: Heroi tem UM cartao, e passar por ele fazia a fileira esquecer o
+    // titulo em que a pessoa estava.
+    if (estColuna >= 0 && foco.fileira >= 0 && foco.fileira < nFileiras && cols[foco.fileira] > 0)
+      foco.coluna = foco.colunaLembrada[foco.fileira] = estColuna < cols[foco.fileira] ? estColuna : cols[foco.fileira] - 1;
     // A ROLAGEM LATERAL FICA (dono, 25/12/2026): zerada aqui, cada estilo provado no Row
     // style puxava a fileira do comeco ate o cartao em foco. Forma nova: ja nasce no lugar.
     for (k = 0; k < nFileiras; k++)
@@ -4989,17 +5091,6 @@ int home_coluna_focada(void) {
 }
 int home_fileiras_n(void) { return nFileiras; }
 const char *home_fileira_chave(int i) { return (i >= 0 && i < nFileiras) ? fileiras[i].chave : ""; }
-const char *home_fileira_arte(const char *chave, int i, int larga) {
-  for (int r = 0; r < nFileiras; r++) {
-    const Fileira *f = &fileiras[r];
-    if (strcmp(f->chave, chave)) continue;
-    if (i < 0 || i >= (f->stackN ? f->stackN : f->n)) return NULL;
-    if (f->tipo == FILEIRA_CATALOGOS) { const ColFolder *p = col_folder(f->folders[i]); return p ? col_capa(p) : NULL; }
-    int idx = fileiraItemIndice(f, i);
-    return idx >= 0 ? arte_por_identidade(idx, larga) : NULL;
-  }
-  return NULL;
-}
 int home_fileira_n(const char *chave) {
   for (int r = 0; r < nFileiras; r++) if (!strcmp(fileiras[r].chave, chave)) return fileiras[r].n;
   return -1;
@@ -5018,7 +5109,8 @@ int home_fileira_artes(const char *chave, int deitada, const char **url, int max
         const ColFolder *p = col_folder(f->folders[c]);
         if (p) u = p->cover;
       } else {
-        const CatItem *ci = cat_item(fileiraItemIndice(f, c));
+        const int ic = fileiraItemIndice(f, c);   // o card do Sense nao e titulo da fileira
+        const CatItem *ci = ic >= 0 ? cat_item(ic) : NULL;
         if (ci) u = deitada && ci->backdrop[0] ? ci->backdrop : ci->poster[0] ? ci->poster : ci->backdrop;
       }
       if (u && u[0]) url[k++] = u;
@@ -5085,6 +5177,7 @@ void home_sob_menu(int sim) { homeSobMenu = sim ? 1 : 0; }
 // baixa. Barato no quadro: depois de pedidos os dois, so compara dois inteiros;
 // enquanto a URL nao resolve (catalogo chegando) tenta no maximo a cada 250 ms.
 static void heroPedirLogo(const CatItem *ci, int lay, int cheio);
+extern __attribute__((weak)) void desc_localizar_destaque(const int *idx, int n);
 static int heroInfoItem = -1;
 static void heroPreBuscarInfo(int indice) {
   if (indice < 0 || heroInfoItem == indice) return;
@@ -5101,6 +5194,7 @@ static void heroPreBuscarInfo(int indice) {
     }
   }
   desc_sinopse_hero(lista, n);
+  if (desc_localizar_destaque) desc_localizar_destaque(lista, n);
   heroPedirLogo(cat_item_exato(indice), ajustes_home_layout(), focoHero);
   // Logo dos vizinhos: nivel de logo (fura os fundos) e o MESMO teto do hero,
   // para a chegada nao promover nem decodificar de novo.
@@ -5135,7 +5229,104 @@ static void heroAquecerVizinhos(Uint32 agora) {
   }
 }
 
+// SEGURAR OK no card do Sense: ele gira e mostra as opcoes. 0 = o foco nao esta nele.
+static int dicaVerso(void) {
+  if (!sensecard_abrir || focoHero || foco.fileira < 0 || foco.fileira >= nFileiras || !fileiraNoDica(&fileiras[foco.fileira], foco.coluna)) return 0;
+  dicaSincronizarCache();
+  if (sofaAtivoNaHome() || !temAncoraFoco || !dicaCache.ativa || !dicaCache.focavel) return 1;
+  const Fileira *fd = &fileiras[foco.fileira];
+  dicaCapas(fd, &dicaFil);
+  snprintf(dicaFil.chave, sizeof dicaFil.chave, "%s", fd->chave);
+  snprintf(dicaFil.titulo, sizeof dicaFil.titulo, "%s", fd->titulo);
+  dicaFil.nTitulos = fd->n - 1;
+  dicaFil.nMot = farol_motivos ? farol_motivos(fd->chave, dicaFil.mot, 4) : 0;
+  sensecard_abrir(&dicaCache, &dicaFil, ancoraFoco, raioDe(ancoraFoco.w, ancoraFoco.h));
+  return 1;
+}
+static void dicaExecutar(SenseCardAcao a);
+static void dicaIr(FarolDica d, SenseCardAcao a);
+static void dicaPrincipal(void) { if (dicaCache.ativa && dicaCache.focavel) dicaExecutar(SC_PRINCIPAL); }
+// O que a pessoa escolheu no verso do card.
+static void dicaCardAcao(void) {
+  char chave[64] = "";
+  const SenseCardAcao a = sensecard_pediu ? sensecard_pediu(chave, sizeof chave) : SC_NADA;
+  if (a == SC_NADA) return;
+  dicaSincronizarCache();
+  printf("[sense] card acao=%d\n", (int)a); fflush(stdout);
+  if (a == SC_TROCAR) { if (farol_trocar_titulos && farol_trocar_titulos(chave)) home_fm1_iniciar(chave); return; }
+  if (a == SC_OCULTAR) { homefil_ocultar(chave); return; }
+  if (a == SC_ESTILO) {
+    for (int i = 0; i < nFileiras; i++) if (!strcmp(fileiras[i].chave, chave)) { ctx_abrir_fileira(chave, fileiras[i].titulo); ctx_ok_solto(); break; }
+    return;
+  }
+  if (a == SC_HOJE_NAO) { if (faroldica_adiar) faroldica_adiar(); dicaSincronizarCache(); return; }
+  dicaExecutar(a);
+}
+static void dicaExecutar(SenseCardAcao a) {
+  if (!dicaCache.ativa) return;                 // virou o dia com o card aberto
+  if (sensepag_abrir && a == SC_PRINCIPAL && !dicaCache.alvo[0]) {   // o card e a porta de uma pagina do Sense
+    const int t = dicaCache.tipo;
+    if (sensepag_abrir(t == FD_TIPO_HOME ? SPG_HOME : t == FD_TIPO_SEMANA ? SPG_SEMANA : t == FD_TIPO_NOITE ? SPG_NOITE : SPG_DUELO)) return;
+    if (t >= FD_TIPO_HOME) { sensepag_abrir(SPG_DUELO); return; }   // a pagina ficou sem assunto: o OK nunca fica mudo
+  }
+  dicaIr(dicaCache, a);
+}
+static void dicaIr(FarolDica d, SenseCardAcao a) {
+  if (a == SC_SALVAR) {
+    if (faroldica_salvar_alternar) faroldica_salvar_alternar(&d);
+    return;
+  }
+  if (d.acao != FP_ACAO_ESCOLHA && !(d.acao == FP_ACAO_COMPARAR && a == SC_PRINCIPAL)) d.acao = a == SC_PRINCIPAL && d.tocavel ? FP_ACAO_TOCAR : FP_ACAO_ABRIR;
+  const FarolDicaExec ex = faroldica_executar(&d);
+  if (!ex.ok || (ex.tipo != FD_EXEC_ABRIR && ex.tipo != FD_EXEC_TOCAR)) return;
+  const CatItem *ci = ex.catIdx >= 0 ? cat_item_exato(ex.catIdx) : NULL;
+  if (ci) farolsinal_origem(ci, FS_ORIGEM_FAROL);
+  itemFoco.indice = ex.catIdx;
+  itemFoco.rect   = temAncoraFoco && strcmp(d.id, "pagina") ? ancoraFoco : (GfxRect){ 0, 0, 0, 0 };
+  itemFoco.arte   = ex.catIdx >= 0 ? arte_por_identidade(ex.catIdx, 0) : NULL;
+  itemFoco.titulo = ci ? ci->titulo : d.alvoTitulo[0] ? d.alvoTitulo : dicaCache.alvoTitulo;
+  itemFoco.genero = ci ? ci->genero : NULL;
+  itemFoco.meta   = ci ? ci->meta : NULL;
+  publicarItemFoco();
+  if (ex.tipo == FD_EXEC_TOCAR) { farolAlvoDefinir(&d, &ex); pedidoTocar = 1; }
+  else pedidoAbrir = 1;
+  itemPreso.ativo = 1; itemPreso.pagina = !strcmp(d.id, "pagina"); itemPreso.item = itemFoco; itemPreso.sessao = itemFocoSessao; itemPreso.catRev = itemFocoCatalogo; itemPreso.alvo = farolAlvoPend;
+}
+
+// O FIO segue o foco na fileira do Sense: acende com 0,60 s parado e, aceso, acompanha.
+static void fioSeguir(float dt, Uint32 agora) {
+  static char chave[64], visto[64]; static int col = -1; static Uint32 desde;
+  if (!sensefio_mostrar || !farolfio_de) return;
+  const int na = !focoHero && !homeRetratoTelefone() && foco.fileira >= 0 && foco.fileira < nFileiras && farol_fileira(fileiras[foco.fileira].chave) && !sofaAtivoNaHome() &&
+                 foco.coluna >= 0 && foco.coluna < fileiras[foco.fileira].n && !fileiraNoDica(&fileiras[foco.fileira], foco.coluna) && dicaPodeAbrir(foco.fileira);
+  const CatItem *ci = na ? cat_item_exato(fileiraItemIndice(&fileiras[foco.fileira], foco.coluna)) : NULL;
+  if (!ci || !ci->imdb[0]) { sensefio_apagar(); col = -1; visto[0] = 0; }
+  else {
+    const Fileira *F = &fileiras[foco.fileira];
+    if (col != foco.coluna || strcmp(chave, F->chave)) { col = foco.coluna; snprintf(chave, sizeof chave, "%s", F->chave); desde = agora; }
+    if (strcmp(visto, ci->imdb) && !ctx_aberto() && agora - desde >= (sensefio_aceso() ? SENSEFIO_TROCA_MS : SENSEFIO_ESPERA_MS)) {
+      static FarolFio fio; const char *m = farol_motivo(F->chave, foco.coluna - (F->temDica ? 1 : 0), ci->imdb);
+      snprintf(visto, sizeof visto, "%s", ci->imdb);
+      char fr[200]; if (farolfio_de(perfis_ativo() > 0 ? perfis_ativo() : 1, ci, &fio)) { const FarolFioProva *pv = &fio.ev[fio.nEv - 1]; if (pv->terminou) { snprintf(fr, sizeof fr, i18n("Porque você terminou %s."), pv->titulo); m = fr; } else if (!m || strstr(m, fio.quem)) { snprintf(fr, sizeof fr, "%s", ci->titulo); m = fr; } sensefio_mostrar(&fio, m, ci); } else sensefio_apagar();
+    }
+  }
+  sensefio_passo(dt);
+}
+// Quanto o foco para em cada cartao, e em que forma (Sua Home do seu jeito).
+static void usoSeguir(Uint32 agora) {
+  static int fil = -1, col = -1, cena; static Uint32 desde;
+  if (!usofil_parou || focoHero || foco.fileira < 0 || foco.fileira >= nFileiras) { fil = -1; if (usofil_passo) { usofil_na_home(); usofil_passo(); } return; }
+  usofil_na_home(); usofil_passo();
+  if (fil == foco.fileira && col == foco.coluna) return;
+  if (fil >= 0 && desde) usofil_parou(cena, (float)(agora - desde) / 1000.0f);
+  fil = foco.fileira; col = foco.coluna; desde = agora;
+  { const Fileira *F = &fileiras[fil]; cena = F->tipo == FILEIRA_LARGA || F->tipo == FILEIRA_DESTAQUE || F->tipo == FILEIRA_DESTAQUE_QUADRADO || F->tipo == FILEIRA_PALCO || (F->tipo == FILEIRA_NORMAL && ajustes_posteres_deitados()); if (F->tipo == FILEIRA_CONTINUE || F->tipo == FILEIRA_SOCIAL || F->tipo == FILEIRA_CATALOGOS || fileiraNoDica(F, col)) desde = 0; }
+}
 static void home_atualizar_(float dt, Uint32 agora) {
+  dicaCardAcao();
+  { static FarolDica pg; int tocar; if (sensepag_pediu && sensepag_pediu(&pg, &tocar)) dicaIr(pg, tocar ? SC_PRINCIPAL : SC_DETALHES); }
+  fioSeguir(dt, agora);
+  usoSeguir(agora);
   sensefileira_atualizar_diario();
   modal21_p5_atualizar(&sairP5, dt);
   if (sairModalAberto && sairP5.estado == M21_FECHADO) sairModalAberto = 0;
@@ -5250,7 +5441,7 @@ static void home_atualizar_(float dt, Uint32 agora) {
     okDesde = 0;
     // O menu contextual continua sendo o dono das acoes e da UI. A home so
     // dispara uma vez no limiar e consome o KEYUP seguinte.
-    abrirMenuCartaz();
+    if (!dicaVerso()) abrirMenuCartaz();
   }
 
   // O catalogo pode encolher entre duas respostas. Normalizar os indices do
@@ -5309,6 +5500,13 @@ static void home_atualizar_(float dt, Uint32 agora) {
       // primeiro titulo dele (hSVrI: "4–6" mostra Dune: Part Two, o 4).
       const Fileira *ff = &fileiras[foco.fileira];
       int i = fileiraItemIndice(ff, ff->stackN ? foco.coluna * 3 : foco.coluna);
+      // No card do Sense o destaque e o titulo da dica: sem isto o topo ficava com a arte
+      // do titulo anterior e nenhum texto. Fora do catalogo, ele entra uma vez.
+      if (fileiraNoDica(ff, foco.coluna) && dicaCache.alvo[0]) {
+        i = cat_indice_por_imdb(dicaCache.alvo);
+        static unsigned pedido = ~0u;
+        if (i < 0 && faroldica_item && pedido != dicaCacheGer) { pedido = dicaCacheGer; i = faroldica_item(&dicaCache); }
+      }
       if (fileiras[foco.fileira].tipo == FILEIRA_CATALOGOS)
         i = -1;
       else if (foco.coluna >= fileiras[foco.fileira].n) i = -1;
@@ -5445,7 +5643,10 @@ static void home_atualizar_(float dt, Uint32 agora) {
   }
   float expAlvo = -1.0f;   // -1: o cartao em foco fica como esta
   // Relogio da expansao. Zera a cada movimento; conta so com o foco parado.
-  if (ajustes_expandir_poster() && !homeRetratoTelefone()) {
+  // O card do Sense abre sempre, 0,40 s depois de o foco parar nele, com ou sem o ajuste.
+  const int expDica = sensecard_largura && !focoHero && foco.fileira >= 0 && foco.fileira < nFileiras && fileiras[foco.fileira].dicaFocavel &&
+                      fileiraNoDica(&fileiras[foco.fileira], foco.coluna) && dicaPodeAbrir(foco.fileira);
+  if ((ajustes_expandir_poster() || expDica) && !homeRetratoTelefone()) {
     if (foco.fileira != expFileira || foco.coluna != expColuna) {
       expFileira = foco.fileira; expColuna = foco.coluna;
       expDesde = agora;
@@ -5459,13 +5660,13 @@ static void home_atualizar_(float dt, Uint32 agora) {
     if (ctx_aberto() || homePainel == 2 || (okPressionando && okHold > 0.0f)) {
       if (expAbre < 0.02f) expDesde = agora;
     } else
-    { float atraso = ajustes_expandir_poster_atraso();
+    { float atraso = expDica ? 0.40f : ajustes_expandir_poster_atraso();
       int pronto = expAbre > 0.98f || (expDesde && (agora - expDesde) >= (Uint32)(atraso * 1000.0f));
       // Fileira DEITADA (e a de continuar assistindo) ja mostra a arte larga:
       // nao ha para o que expandir.
-      if (pronto && podeExpandir(foco.fileira) &&
+      if (pronto && (expDica || (podeExpandir(foco.fileira) &&
           !(foco.fileira >= 0 && foco.fileira < nFileiras &&
-            fileiraNoDica(&fileiras[foco.fileira], foco.coluna)))
+            fileiraNoDica(&fileiras[foco.fileira], foco.coluna)))))
         expAlvo = 1.0f;
       else expAlvo = 0.0f; }
   } else {
@@ -5619,17 +5820,16 @@ static void home_atualizar_(float dt, Uint32 agora) {
     if (r == 0 && retomadaInicialTV()) alvoY -= recuoRetomadaTV();
     if (layoutHome() == HOME_LAYOUT_DINAMICA || m6_dinamica())
       alvoY = dinRolagemTopo(r, alvoY);
-    // ROW STYLE ABERTO (prancha mHmxn; dono, 14/12/2026): o painel fica no
-    // alto e a fileira em foco desce para logo abaixo dele, onde a previa do
-    // estilo e vista inteira. A mola de sempre faz a ida e a volta.
+    // ROW STYLE ABERTO (Fluxo01, "Row style novo"; dono, 25/12/2026): a faixa dos estilos
+    // fica embaixo e a fileira em foco sobe para caber INTEIRA acima dela. A mola de
+    // sempre faz a ida e a volta. O seletor dos amigos segue ao lado da fileira.
     { GfxRect er;
-      if (ctx_estilo_rect(&er)) {
-        // A FILEIRA INTEIRA SEMPRE A VISTA (dono, 14/12/2026): abaixo do
-        // painel quando cabe; senao sobe ate a base da tela segurar a fileira
-        // toda (o painel e que cede por cima).
-        float titulo = er.y + er.h + 20.0f;
-        float teto = NV_TELA_H - 32.0f - (HOME_CAB_H + alturaTotalFil(r));
-        if (titulo > teto) titulo = teto;
+      if (!ctx_estilo_rect(&er)) estColuna = -1;
+      else if (er.w > 1000.0f) {
+        if (estColuna < 0) estColuna = foco.coluna;
+        const float alt = HOME_CAB_H + alturaTotalFil(r);
+        float titulo = fminf(150.0f, er.y - 24.0f - alt);
+        if (titulo < 24.0f) titulo = 24.0f;
         alvoY = topoFileiras() + soma - titulo;
       } }
   }
@@ -5893,11 +6093,13 @@ static void m6LuzDin(Uint32 agora) {
     static float sx = 0.3f, sy = 0.6f; static Uint32 ult;
     float dt = ult ? fminf((float)(agora - ult) / 1000.0f, 0.1f) : 0.0f, ax = sx, ay = sy;
     ult = agora ? agora : 1u;
-    if (temItemFoco && !focoHero) { ax = (itemFoco.rect.x + itemFoco.rect.w * 0.5f) / NV_TELA_W;
+    // temItemFoco zera antes do fundo e so volta quando o cartao e desenhado: vale o
+    // retangulo do quadro anterior, senao a luz ficava parada onde nasceu.
+    if (itemFoco.rect.w > 0.0f && !focoHero) { ax = (itemFoco.rect.x + itemFoco.rect.w * 0.5f) / NV_TELA_W;
                                     ay = (itemFoco.rect.y + itemFoco.rect.h * 0.5f) / NV_TELA_H; }
     ax = anim_clamp(ax, 0.0f, 1.0f); ay = anim_clamp(ay, 0.1f, 1.0f);
     sx = anim_mola(sx, ax, dt, 2.4f); sy = anim_mola(sy, ay, dt, 2.4f);
-    const float A = 0.86f * luz;
+    const float A = ajustes_luz_fundo_k(ajustes_luz_fundo()) * luz;
     const char *cs[] = { anterior, atual };
     const float as[] = { A * (1.0f - t) / (1.0f - A * t), A * t };
     GLuint ts[2] = { 0, 0 }; float aspS[2] = { 0, 0 };
@@ -6202,6 +6404,15 @@ static void heroPedirLogo(const CatItem *ci, int lay, int cheio) {
   }
 }
 
+// O logo do titulo em primeiro plano. Quando o traduzido chega depois de o
+// destaque ja estar na tela, o antigo fica ate o novo decodificar: trocar antes
+// deixava o lugar do logo vazio.
+static const char *heroLogoObservar(const CatItem *ci, float maxW) {
+  const char *novo = artehero_logo_sessao_troca(ci);
+  if (novo && tex_obter_logo_larg_qualquer(novo, maxW)) artehero_logo_sessao_trocar(ci, novo);
+  return artehero_logo_sessao_observar(ci);
+}
+
 // A LINHA DE META DO DESTAQUE, pronta para desenhar: o episodio em andamento
 // ("S1 E2 nome", dono 20/09/2026: "A SEGUIR" e o PROXIMO episodio, quem
 // parou no meio "continua de onde parou"), o genero (com o ajuste "Mostrar
@@ -6440,7 +6651,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // O titulo que SAI deslizando so e lido: quem observa e o que fica.
   const char *urlLogo = ci ? ((!principal || detail_aberto() || player_aberto())
                               ? artehero_logo_sessao(ci)
-                              : artehero_logo_sessao_observar(ci)) : NULL;
+                              : heroLogoObservar(ci, heroLogoMaxW(lay, cheio))) : NULL;
   float maxWLogo = heroLogoMaxW(lay, cheio);
   // Durante a troca de enquadramento o decode pede a largura maior (uma textura
   // so) e o desenho mistura as duas larguras junto com a arte.
@@ -6791,7 +7002,7 @@ static void desenhaCopiaRetrato(const CatItem *ci, int principal, float cx, floa
 
   // Logo (o mesmo pedido e o mesmo cache do destaque largo), centrado.
   const char *urlLogo = (!principal || detail_aberto() || player_aberto())
-                      ? artehero_logo_sessao(ci) : artehero_logo_sessao_observar(ci);
+                      ? artehero_logo_sessao(ci) : heroLogoObservar(ci, heroLogoMaxW(lay, cheio));
   float maxWLogo = heroLogoMaxW(lay, cheio);
   GLuint tlogo = urlLogo ? tex_obter_logo_larg_qualquer(urlLogo, maxWLogo) : 0;
   if (principal) {
@@ -7712,7 +7923,10 @@ static void desenhaHero(Uint32 agora, float saida) {
     const char *arte = (arteA && arteA[0]) ? arteA : ci ? arteDoItem(ci, &ehPoster) : NULL;
     if (arte && arte[0] && !home_proximo_desfocar(ci, arte)) {
       homeluz_alvo(arteA, agora);
-      if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(rLuz, tAtu, tex_aspecto(arte), luzSai);
+      // De 0,86 em diante a dissolucao ja levou tudo (1.45 - 1.70 * sai <= 0 no topo):
+      // desenhar seria uma tela inteira transparente por quadro (C9: 50 -> 30 fps).
+      if (luzSai >= 0.86f) heroLuzUnico = 1;
+      else if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(rLuz, tAtu, tex_aspecto(arte), luzSai);
     }
   }
   if (!heroM6Unico && !heroLuzUnico) {
@@ -7806,6 +8020,7 @@ static void desenhaHero(Uint32 agora, float saida) {
       if (socHero[0]) h.linhaSocial = socHero;
     }
     if (!m6_dinamica() && !m6_padrao() && temSocial) h.semBotao = 1;
+    if (sensefio_op) aT *= 1.0f - sensefio_op();
     h.focoBotao = focoHero; h.alfa = aT;
     // A coluna acompanha a arte na Dinamica. Nas demais a fileira em
     // foco sempre ocupa o mesmo cabecalho, mesmo durante a rolagem.
@@ -7912,7 +8127,8 @@ static void desenhaHero(Uint32 agora, float saida) {
       desenhaCopiaHero(cAnt, 0, x - dir * 28.0f * s, base, lay, cheio, logoH, sinW,
                        sinLinhas, aTexto * (1.0f - s), aCopy * (1.0f - s), cin, btnH, btnGap, slotBtn);
   }
-  const float txSai = cAnt && cAnt != ci ? heroTextoSai() : 0.0f, txEntra = cAnt != ci ? heroTextoEntra() : 1.0f;
+  const float cede = sensefio_op ? 1.0f - sensefio_op() : 1.0f;   // o fio de luz ocupa o alto da tela
+  const float txSai = (cAnt && cAnt != ci ? heroTextoSai() : 0.0f) * cede, txEntra = (cAnt != ci ? heroTextoEntra() : 1.0f) * cede;
   if (!deslizando && txSai > 0.004f)
     desenhaCopiaHero(cAnt, 0, x, base, lay, cheio, logoH, sinW, sinLinhas,
                      aTexto * txSai, aCopy * txSai, cin, btnH, btnGap, slotBtn);
@@ -8924,6 +9140,8 @@ static float dtFil(Uint32 *ult, Uint32 agora) {
 }
 // A coluna que a fileira mostra: a do foco, ou a lembrada quando ela nao o tem.
 // A coluna do contador: a do foco (inclusive "Ver tudo"), ou a lembrada.
+// O fio desce sobre o titulo da fileira quando o foco esta no primeiro cartaz: o titulo cede.
+static int fioNoTitulo(int r) { return sensefio_op && r == foco.fileira && farol_fileira(fileiras[r].chave) && fioAncora.x + fioAncora.w * 0.5f < homeConteudoX() + 340.0f; }
 static int colunaFocoFil(int r) {
   return foco.fileira == r ? foco.coluna : (r < FOCUS_MAX_FILEIRAS ? foco.colunaLembrada[r] : 0);
 }
@@ -10446,7 +10664,7 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
   const Fileira *f = &fileiras[r];
   // PONTO DE LUZ DO FAROL (issue 45): o titulo recua 18 px para o ponto de
   // acento que o chamador desenha a esquerda (marca de "veio do seu gosto").
-  const float x0 = homeConteudoX() + (farol_fileira(f->chave) ? 18.0f : 0.0f);
+  const float x0 = homeConteudoX() + (farol_fileira(f->chave) ? sensecard_marca ? 36.0f : 18.0f : 0.0f);
   const int est = desenhar ? ajustes_titulo_fil() : 0;
   float ar, ag, ab;
   tfAcento(&ar, &ag, &ab);
@@ -10621,6 +10839,11 @@ static int m6Montar(int r, int c, float cardY, M6Estilo e, M6Cartao *k, const ch
     yc = base - h;
   }
   k->r = (GfxRect){ x0 + (m.w - w) * 0.5f, cardY + yc, w, h };
+  // O CARD DO SENSE ABERTO: ele cresce para a direita e empurra a fileira, sem tirar o foco do lugar.
+  if (F->temDica) {
+    const float mais = dicaEmpurra(r, m.fw, m.fh);
+    if (c == 0) k->r.w += mais; else k->r.x += mais;
+  }
   if (arteOut) *arteOut = NULL;
   if (c >= F->n) {   // o See all no fim da fileira
     k->verTudo = 1;
@@ -10724,8 +10947,7 @@ static void m6Dica(int r, int c, const M6Cartao *k) {
     temAncoraFoco = 1;
     if (!pedidoAbrir && !pedidoTocar) temItemFoco = 0;
   }
-  faroldica_desenhar(&dicaCache, q, raioDe(q.w, q.h), F->dicaFocavel ? k->f : 0.0f,
-                     gfx_opacidade_grupo, ajustes_animacoes_reduzidas(), dicaSalva);
+  dicaDesenhar(F, q, raioDe(q.w, q.h), F->dicaFocavel ? k->f : 0.0f);
 }
 
 // No Herói dividido, o alvo do Magic Remote cobre só a fatia do pôster que
@@ -11118,12 +11340,14 @@ static void home_desenhar_(Uint32 agora) {
   int ordemFil = 0;
   fileirasVistasEm = agora ? agora : 1u;
   temCartaoFoco = 0;
+  if (temAncoraFoco) fioAncora = ancoraFoco;   // a do quadro anterior: o fio se desenha antes dos cartazes
   temAncoraFoco = 0;
   m6TemFoco = 0;
   // A LUZ DO FOCO: uma varredura por foco novo, nenhuma com a tecla presa.
   float varreFoco = revela_varre(&revVarre,
                                  focoHero ? -1 : foco.fileira * 64 + foco.coluna, agora);
   if (!fileirasOcultas && !vazioQr) brilhosPintar(y);
+  if (sensefio_op && sensefio_op() > 0.004f && fioAncora.w > 1.0f) { gfx_recorte(0.0f, 0.0f, NV_TELA_W, NV_TELA_H); sensefio_desenhar(fioAncora, ajustes_home_layout() == HOME_LAYOUT_DINAMICA ? 110.0f : 420.0f); gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte); }
   for (int r = 0; r < (fileirasOcultas || vazioQr ? 0 : nFileiras); r++) {
     TipoFileira tipo = fileiras[r].tipo;
     const float yProx = y + HOME_CAB_H + alturaTotalFil(r) + fileiraGap();
@@ -11133,6 +11357,7 @@ static void home_desenhar_(Uint32 agora) {
     // No retrato a visibilidade acompanha o recorte real, inclusive antes
     // do primeiro gesto; a memoria do foco nao esconde fileiras acessiveis.
     float fade=alfaFileiraHome(r, y, topoFil, corte);
+    if (sensefio_op && r < foco.fileira) fade *= 1.0f - sensefio_op();
     gfx_opacidade_grupo=fade*fade*(3-2*fade)*(1.0f-cinema);
     const float grupoFil = gfx_opacidade_grupo;
     { int n = fileiras[r].n;
@@ -11214,6 +11439,7 @@ static void home_desenhar_(Uint32 agora) {
         const int mudo = tipo == FILEIRA_SOCIAL && ajustes_amigos_estilo() == 3 && !amigosfil_convite();
         const float og = gfx_opacidade_grupo;
         if (tipo == FILEIRA_HEROI_DIVIDIDO) gfx_opacidade_grupo = og * divididoRotuloAlfa(k);
+        if (fioNoTitulo(r)) gfx_opacidade_grupo *= 1.0f - sensefio_op();
         fimTit = desenhaTituloFil(r, y, rotFil, cr, cg, cb, k, maxW, !mudo, &tl);
         gfx_opacidade_grupo = og; }
       // PONTO DE LUZ + MOTIVO DO FAROL (issue 45, PLANO-GOSTO 4.2). O ponto de
@@ -11236,7 +11462,8 @@ static void home_desenhar_(Uint32 agora) {
         }
         const float titY = (ajustes_titulo_fil() == 2 && !homeRetratoTelefone()) ? y + 10.0f : y;
         tfAcento(&ar, &ag, &ab);
-        gfx_cor((GfxRect){ homeConteudoX() + 3.0f, titY + tl.h * 0.5f - 5.0f,
+        if (sensecard_marca) sensecard_marca((GfxRect){ homeConteudoX(), titY + tl.h * 0.5f - 13.0f, 26.0f, 26.0f }, (0.85f + 0.15f * animFocoFil[r]) * (fioNoTitulo(r) ? 1.0f - sensefio_op() : 1.0f));
+        else gfx_cor((GfxRect){ homeConteudoX() + 3.0f, titY + tl.h * 0.5f - 5.0f,
                            10.0f, 10.0f }, 0.5f, ar, ag, ab,
                 0.85f + 0.15f * animFocoFil[r]);
         if (foco.fileira == r && !focoHero &&
@@ -11371,7 +11598,7 @@ static void home_desenhar_(Uint32 agora) {
       } else if (tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA) {
         // Os dois textos trocam pela mola da fileira: o total sai primeiro, a
         // posicao entra depois, sem os numeros se cruzarem a meio tom.
-        const float kPos = anim_suave((kFil - 0.35f) / 0.65f), kTot = 1.0f - anim_clamp(kFil / 0.35f, 0.0f, 1.0f);
+        const float kPos = anim_suave((kFil - 0.35f) / 0.65f) * (sensefio_op && r == foco.fileira ? 1.0f - sensefio_op() : 1.0f), kTot = 1.0f - anim_clamp(kFil / 0.35f, 0.0f, 1.0f);
         const int col = colunaFocoFil(r);
         // PRANCHA (FnOT8, xM67d; dono, 14/12/2026): fileira SEM foco mostra o
         // total em cinza a direita ("18"); com foco vira "1 / 18" (abaixo).
@@ -11510,6 +11737,7 @@ static void home_desenhar_(Uint32 agora) {
       int retomada = r == 0 && retomadaInicialTV();
       for (int passe = 1; passe < 2; passe++) {
         float extraRetomada = 0, empurraAc = 0;   // o que os abertos antes deste empurram
+        struct { GfxRect r; float a; } aro[MAX_CARDS]; int nAro = 0;   // o contorno do Sense, por cima dos cards
         for (int c = 0; c < fileiras[r].n; c++) {
           float f = animFoco[r][c];
           if (passe == 0 && f < 0.01f) continue;
@@ -11542,7 +11770,10 @@ static void home_desenhar_(Uint32 agora) {
           // direita ficava por baixo do aberto ("alguns cards quando abrem
           // ficam por cima do outro", 20/09/2026). Com o vizinho empurrado
           // pela medida certa sobra so a folga normal de um card focado.
-          if (abre > 0.0f) {
+          if (abre > 0.0f && c == 0 && fileiras[r].temDica) {
+            const float mais = dicaEmpurra(r, w, h);
+            empurraAc += mais; w += mais;
+          } else if (abre > 0.0f) {
             const float escF = 1.0f + escalaDe(tipo) * f;
             empurraAc += (artH * escF * NV_EXP_ASPECTO - lw * escF) * abre;
             w = lw * esc + (larguraAberta - lw * esc) * abre;
@@ -11598,14 +11829,14 @@ static void home_desenhar_(Uint32 agora) {
               temAncoraFoco = 1;
               if (!pedidoAbrir && !pedidoTocar) temItemFoco = 0;
             }
-            faroldica_desenhar(&dicaCache, (GfxRect){ px, py, w, h },
-                               raioDe(w, h),
-                               fileiras[r].dicaFocavel ? f : 0.0f,
-                               gfx_opacidade_grupo,
-                               ajustes_animacoes_reduzidas(), dicaSalva);
+            dicaDesenhar(&fileiras[r], (GfxRect){ px, py, w, h }, raioDe(w, h), fileiras[r].dicaFocavel ? f : 0.0f);
             continue;
           }
           alvoCard(px, py, w, h, r, c);
+          if (sensecard_contorno && nAro < MAX_CARDS && farol_fileira(fileiras[r].chave) && px < NV_TELA_W && px + w > 0.0f &&
+              tipo != FILEIRA_PALCO && tipo != FILEIRA_TOP10_NUM && tipo != FILEIRA_FICHA && tipo != FILEIRA_HEROI && tipo != FILEIRA_REDONDA) {
+            aro[nAro].r = (GfxRect){ px, py, w, h }; aro[nAro++].a = 0.42f * (1.0f - anim_clamp(f, 0, 1)) * entra;
+          }
 
           const int idxCat = fileiraItemIndice(&fileiras[r], c);
           // TOP 10 da Dinamica: o numeral mora no vao a esquerda do cartaz e o
@@ -11630,6 +11861,12 @@ static void home_desenhar_(Uint32 agora) {
           }
           if(tipo==FILEIRA_TOP10 && fileiras[r].stackN) {
             pilhaFoco = focoHero ? 0.0f : f;
+            if (pilhaFoco > 0.01f && gfx_home_estilo == 3) {   // Projecao: a luz da arte do painel, como nos outros cartoes
+              const char *luz = arte_por_identidade(fileiraItemIndice(&fileiras[r], c * 3), 1);
+              float asp = luz && luz[0] ? tex_aspecto(luz) : 0.0f;
+              brilhoGuardar(r, (GfxRect){ px, py, w, h }, (GfxRect){ px, py, w, h }, luz, larguraDe(FILEIRA_TOP10),
+                            asp > 0.01f ? asp : w / h, pilhaFoco);
+            }
             desenhaPilha(&fileiras[r], c, fileiras[r].stackN, px, py, h, 1.0f);
             pilhaFoco = 0.0f;
             if(foco.fileira==r)temItemFoco=0;
@@ -11812,8 +12049,7 @@ static void home_desenhar_(Uint32 agora) {
           // (brilhosPintar), e nenhum cartao fica sob a luz. O halo atras do
           // cartao saiu de todos os acabamentos (dono, 24/12/2026).
           if (t && f > 0.01f && !focoHero && tipo != FILEIRA_SOCIAL &&
-              tipo != FILEIRA_CATALOGOS && tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA &&
-              gfx_home_estilo == 3) {
+              tipo != FILEIRA_CATALOGOS && gfx_home_estilo == 3) {
             // Aberto, sao DUAS luzes paradas (a do cartaz fechado e a da arte
             // deitada aberta) que se fundem: nenhuma e desfocada de novo pela
             // largura do quadro.
@@ -11889,6 +12125,8 @@ static void home_desenhar_(Uint32 agora) {
             txt_desenhar_alpha(dica, bx, py + h - 38.0f, 0.92f * dicaA);
           }
         }
+        gfx_opacidade_grupo = grupoFil;
+        for (int i = 0; i < nAro; i++) sensecard_contorno(aro[i].r, raioDe(aro[i].r.w, aro[i].r.h), aro[i].a);
       }
       if (tipo == FILEIRA_HEROI_DIVIDIDO)
         gfx_recorte(0.0f, corte, NV_TELA_W, NV_TELA_H - corte);
@@ -12255,20 +12493,21 @@ const char *home_arte(int i) { return (nBd && i >= 0 && i < nBd) ? bd[i] : NULL;
 int home_farol_alvo(const HomeItem *it, HomeFarolAlvo *out) {
   if (out) memset(out, 0, sizeof *out);
   if (!farolAlvoPend.ativo) return 0;
+  const int pagina = !strcmp(farolAlvoPend.id, "pagina");   // escolhido numa pagina do Sense, nao no card
   FarolDica d;
   const CatItem *ci = (it && it->indice >= 0) ? cat_item(it->indice) : NULL;
   int ok = it && out &&
            !sofaAtivoNaHome() &&
            perfis_sessao_atual(farolAlvoPend.sessao) &&
            farolAlvoPend.catRev == cat_revisao() &&
-           farolAlvoPend.dicaGer == faroldica_geracao() &&
+           (pagina || farolAlvoPend.dicaGer == faroldica_geracao()) &&
            farolAlvoPend.dia == faroldica_dia_atual() &&
            farolAlvoPend.indice == it->indice &&
            ci && farolAlvoPend.imdb[0] && !strcmp(ci->imdb, farolAlvoPend.imdb) &&
-           faroldica_atual(&d) && d.ativa && d.acao == FP_ACAO_TOCAR &&
+           (pagina || (faroldica_atual(&d) && d.ativa && (d.acao == FP_ACAO_TOCAR || d.tocavel) &&
            d.perfil == farolAlvoPend.perfil &&
            !strcmp(d.id, farolAlvoPend.id) &&
-           !strcmp(d.alvo, farolAlvoPend.imdb);
+           !strcmp(d.alvo, farolAlvoPend.imdb)));
   if (ok) {
     out->indice = farolAlvoPend.indice;
     snprintf(out->imdb, sizeof out->imdb, "%s", farolAlvoPend.imdb);
@@ -12282,16 +12521,21 @@ int home_farol_alvo(const HomeItem *it, HomeFarolAlvo *out) {
 
 // Consome o pedido de abrir: quem le, zera. Assim o OK vale uma vez so, mesmo
 // que o quadro demore.
+static void usoAbriu(void) {
+  const CatItem *ci = temItemFoco ? cat_item_exato(itemFoco.indice) : NULL;
+  if (!usofil_abriu) return;
+  if (focoHero) usofil_abriu(NULL, NULL); else if (foco.fileira >= 0 && foco.fileira < nFileiras) usofil_abriu(fileiras[foco.fileira].chave, ci ? ci->imdb : "");
+}
 int home_pediu_abrir(void) {
   int v = pedidoAbrir;
   pedidoAbrir = 0;
-  if (v) farolAlvoLimpar();
+  if (v) { const int preso = itemPresoDevolver(); farolAlvoLimpar(); if (preso < 2) usoAbriu(); }
   return v;
 }
 // "Ver detalhes" do menu do cartao de retomada (#350): OK ali toca, e a pagina
 // do titulo ficava sem porta. O foco nao mudou, entao e o mesmo pedido que o OK
 // faria com "OK no card = abre a pagina": app.c o atende por abrirTitulo.
-void home_pedir_abrir(void) { farolAlvoLimpar(); pedidoAbrir = 1; }
+void home_pedir_abrir(void) { farolAlvoLimpar(); itemPreso.ativo = 0; pedidoAbrir = 1; }
 // O card focado e de retomada e o OK nele TOCA (Ajustes > Continuar)?
 int home_foco_retomada(void) {
   const Fileira *s;
@@ -12301,7 +12545,7 @@ int home_foco_retomada(void) {
          (s->tipo == FILEIRA_CONTINUE || s->tipo == FILEIRA_RETORNO ||
           !strcmp(s->chave, "continue_watching"));
 }
-int home_pediu_tocar(void) { int v = pedidoTocar; pedidoTocar = 0; return v; }
+int home_pediu_tocar(void) { int v = pedidoTocar; pedidoTocar = 0; if (v && itemPresoDevolver() < 2) usoAbriu(); return v; }
 
 // Consome o pedido de abrir o menu lateral: quem le, zera.
 int home_pediu_menu(void) { int v = pedidoMenu; pedidoMenu = 0; return v; }
@@ -12368,7 +12612,7 @@ void home_abrir_sessao(void) {
   // So estado derivado/transitorio. A arte cacheada pode ser reutilizada;
   // escolhas e dados persistidos continuam sendo do perfil que os carregou.
   temItemFoco = temCartaoFoco = 0;
-  farolAlvoLimpar();
+  farolAlvoLimpar(); itemPreso.ativo = 0;
   memset(&itemFoco, 0, sizeof itemFoco);
   memset(&cartaoFoco, 0, sizeof cartaoFoco);
   gfx_mini_liberar(&fichaCopy); memset(&fichaCopyKey, 0, sizeof fichaCopyKey);

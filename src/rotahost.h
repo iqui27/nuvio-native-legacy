@@ -15,6 +15,7 @@ typedef struct {
 void rotahost_definir_arquivo(char *(*ler)(const char *),
                              int (*gravar)(const char *, const char *),
                              int (*apagar)(const char *));
+// `rota` -1 = a rota nao foi escolha: lembra so o modo.
 void rotahost_funcionou(const char *url, int rota, int modo);
 void rotahost_falhou(const char *url, int rota);
 int rotahost_rota(const char *url);

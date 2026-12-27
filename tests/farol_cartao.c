@@ -86,6 +86,7 @@ const CatItem *cat_item(int i) { return i == 0 ? &c_catItem : NULL; }
 int cat_n(void) { return 1; }
 int cat_n_episodios(int i) { (void)i; return 0; }
 const CatEp *cat_episodio(int i, int k) { (void)i; (void)k; return NULL; }
+const CatEp *cat_episodios(int i, int *n) { (void)i; *n = 0; return NULL; }
 int cat_ep_indice(int i, int t, int e) { (void)i; (void)t; (void)e; return -1; }
 int cat_indice_titulo(const char *imdb, int p) { (void)imdb; return p; }
 int cat_indice_por_imdb(const char *imdb) { (void)imdb; return 0; }
@@ -188,6 +189,7 @@ void mkvass_preparo_cancelar(MkvassPreparo **p) { if (p) *p = NULL; }
 // Xtream / Rede / Debrid / Addons / Farol Home stubs
 int xtream_url_limitada(const char *u) { (void)u; return c_xtreamLimitada; }
 int xtream_conexoes_limitadas(void) { return 0; }
+int xtream_canal_limitado(const char *id) { (void)id; return 0; }
 int rede_saude_offline(void) { return c_offline; }
 int addons_n(void) { return c_addonsN; }
 int addons_ocupado(void) { return 0; }
@@ -325,6 +327,20 @@ float plrui_botao_video(float x, float y, const char *rot, const char *ic, float
     bd->foco = foco; bd->x = x; bd->y = y; bd->w = w; bd->h = 60.0f;
   }
   return w;
+}
+float modal21_botao_largura(const char *rot, const char *ic) {
+  return plrui_botao_largura(rot, ic);
+}
+float modal21_botao(GfxRect r, const char *rot, const char *ic, int foco, int estilo, float a) {
+  (void)estilo;
+  int i = c_nBotoes;
+  plrui_botao_video(r.x, r.y, rot, ic, foco, a);
+  if (i < c_nBotoes) c_botoes[i].w = r.w;
+  return r.w;
+}
+void senseui_abrir(int ouvir) { (void)ouvir; }
+void reacao_player_avaliar(const CatItem *ci, int t, int e, Uint32 agora) {
+  (void)ci; (void)t; (void)e; (void)agora;
 }
 void plrui_pilula_foco_video(GfxRect r, float a) { (void)r; (void)a; }
 void plrui_botao_repouso_video(GfxRect r, float a) { (void)r; (void)a; }

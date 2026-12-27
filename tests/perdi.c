@@ -167,5 +167,14 @@ int main(void) {
     perdi_hist_zerar(&h);
   }
   puts("perdi ok");
+  // Momentos da folha da TV: ordem, corte no instante atual, texto corrido e marca torta.
+  { PerdiMomento m[PERDI_MOMENTOS_MAX];
+    char *j = perdi_pedido_momentos("T", "S01E04", 600, "en", "[0:00:10]\nHi\n");
+    assert(j && strstr(j, "one line per moment") && strstr(j, "(BCP 47): en.")); free(j);
+    assert(perdi_momentos("[0:02:15] O livro | Mark acha o livro. [06:48] Helly | Ela quer sair. [0:06:00] Volta | x [0:59:00] Futuro | spoiler", 700, m, 5) == 2);
+    assert(m[0].seg == 135 && !strcmp(m[0].nome, "O livro") && !strcmp(m[0].frase, "Mark acha o livro."));
+    assert(m[1].seg == 408 && !strcmp(m[1].nome, "Helly"));
+    assert(perdi_momentos("Ainda ha pouca fala [risos] [1:] [99999:00] x | y", 700, m, 5) == 0);
+    assert(perdi_momentos("", 1, m, 5) == 0 && perdi_momentos(NULL, 1, m, 5) == 0); }
   return 0;
 }

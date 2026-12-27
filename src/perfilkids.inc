@@ -3,13 +3,6 @@
 // Sem amigos, travas nem celulares: o mes em cartazes, o cristal que ela esta
 // acendendo e tres botoes. Tudo sai do Diario deste perfil; o que nao se sabe
 // nao aparece.
-#include "f07_jornada.h"
-
-// conquistas.c e conquista.c; os testes do Hub linkam sem eles.
-__attribute__((weak)) void conquistas_desenhar_cristal(float x, float y, float lado, int fam, int nivel, float a) {
-  (void)x; (void)y; (void)lado; (void)fam; (void)nivel; (void)a;
-}
-
 #define PK_BTN_N    3
 #define PK_BTN_Y  792.0f
 #define PK_BTN_H   60.0f
@@ -81,19 +74,6 @@ static void pkCartaz(GfxRect r, const char *url, float a) {
   gfx_tex_aspect_atual = 0;
 }
 
-// Os dois veus da prancha: o lado do texto e o pe, na cor do fundo.
-static void pkVeus(float a) {
-  static const float LADO_P[] = { 0, .5f, 1 }, PE_P[] = { 0, .6f, 1 };
-  static const float LADO_A[] = { 230, 140, 38 }, PE_A[] = { 0, 217, 255 };
-  unsigned base = (ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL) & ~255u, lado[3], pe[3];
-  for (int i = 0; i < 3; i++) {
-    lado[i] = base | (unsigned)(LADO_A[i] * a + .5f);
-    pe[i] = base | (unsigned)(PE_A[i] * a + .5f);
-  }
-  gfx_degrade((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 1, 3, LADO_P, lado);
-  gfx_degrade((GfxRect){ 0, 380.0f, NV_TELA_W, NV_TELA_H - 380.0f }, 0, 0, 3, PE_P, pe);
-}
-
 static void desenharPerfilKids(Uint32 agora, float a) {
   static const char *const ICONES[PK_BTN_N] = { "aj_play", "aj_star", "aj_book-open" };
   const ContaPerfil *cp = perfis_item_ativo();
@@ -119,7 +99,7 @@ static void desenharPerfilKids(Uint32 agora, float a) {
         gfx_recorte(0, 0, NV_TELA_W, NV_TELA_H);   // a cena vai ate o pe, alem do corpo do Hub
         gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, t, GFX_ARTE_M6, 0, 0, 0, 0, 1, 1, 1, a * k);
         gfx_tex_aspect_atual = 0;
-        pkVeus(a * k);
+        f07_cena_veus(a * k, 1);
         gfx_recorte(0, 0, NV_TELA_W, PF_LIM_Y);
       }
     }

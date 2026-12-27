@@ -1005,6 +1005,10 @@ int xtream_formatos_canal(const char *id, const char *ext[2]) {
   unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return 0;
   unsigned a = usarFonte(f); int r = xtream_formatos(ext); usarFonte(a); return r;
 }
+int xtream_canal_limitado(const char *id) {
+  unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return 0;
+  unsigned a = usarFonte(f); int r = xtream_conexoes_limitadas(); usarFonte(a); return r;
+}
 int xtream_conta_canal(const char *id, XtreamConta *out) {
   unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return 0;
   unsigned a = usarFonte(f); int r = xtream_conta(out); usarFonte(a); return r;

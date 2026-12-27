@@ -550,6 +550,22 @@ static void test_f13_dpad_fallback_order(void) {
   classica = 1;
   stream_folha_sala_h = NULL;
   stream_folha_abrir();
+  folhaGeometria();
+  assert(!modoSalaF10() && modoPlayerF11() && folhaIlha());
+  assert(FOLHA_W == 760 && FOLHA_TOPO == 245 && folhaBase == NV_TELA_H - 137);
+  navigationCount = 0; anim = .2f; grupo = 1; foco = 0;
+  keyEv(SDLK_UP);
+  assert(grupo == -1);
+  keyEv(SDLK_UP);
+  assert(grupo == 0);
+  stream_folha_nome("Severance");
+  char nome[96], ep[64];
+  tituloConteudo(&lista[0], nome, sizeof nome, ep, sizeof ep);
+  assert(!strcmp(ep, "T2:E4") && strstr(lista[0].arquivo, "S02E04"));
+
+  // Classic keeps the legacy -1 <-> 0 <-> 1 order.
+  folhaClassica = 1;
+  stream_folha_abrir();
   navigationCount = 0; anim = 0.2f;
   grupo = -1; foco = 0;
   keyEv(SDLK_DOWN);

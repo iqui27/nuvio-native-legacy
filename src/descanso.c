@@ -13,10 +13,14 @@
 #include "sinopse.h"
 #include "tex_cache.h"
 #include "catalogo.h"
+#include "descoberta.h"
 #include "agenda.h"
 #include "ajustes.h"
 #include "idioma.h"
 #include "app.h"
+#include "sensecard.h"
+#include "sensedesc.h"
+#include "sensepag.h"
 #endif
 
 int descanso_item_serve(int temFundo, int temTitulo, int naLista, int progresso,
@@ -58,6 +62,7 @@ static float esperaT;              // preto esperando a arte seguinte
 static int   atual = -1;           // indice de catalogo na tela (ou -1)
 static GLuint texArte, texLogo, texProx;
 static int   pedidoAbrir = -1;
+static int   locPedido = -1;       // ultimo `atual` que pediu o texto no idioma
 static char  proxLinha[256];       // "Proxima estreia" do relogio, montada ao entrar
 
 static unsigned sorteio(unsigned *e) { *e = *e * 1664525u + 1013904223u; return *e >> 8; }
@@ -120,19 +125,31 @@ static void montarProxima(void) {
 static void entrar(unsigned agora) {
   tempoAtivo = 0.0f;
   itemT = 0.0f; esperaT = 0.0f;
-  atual = -1; texArte = texLogo = texProx = 0;
+  atual = locPedido = -1; texArte = texLogo = texProx = 0;
   montarFila(agora ^ 0x9e3779b9u);
   atual = itemDaFila(0);
+  if (fonteAt == DESC_FONTE_SENSE && estiloAt == ESM_ESTILO_VITRINE) (void)sensedesc_entrar(agora);
   if (app_na_home() && agenda_n() == 0) agenda_montar();
   montarProxima();
 }
 
 int descanso_indice_em_tela(void) {
-  if (estiloAt != ESM_ESTILO_VITRINE || atual < 0 || !texArte) return -1;
+  if (estiloAt != ESM_ESTILO_VITRINE || atual < 0 || !texArte || sensedesc_ativo()) return -1;
   if (itemT < 0.6f || itemT > DESC_ITEM_S - DESC_SAI_S) return -1;
   return atual;
 }
-void descanso_pedir_abrir(void) { pedidoAbrir = descanso_indice_em_tela(); }
+// Com uma pagina ou um card do Sense aberto por baixo, o pedido ficaria guardado ate ela fechar.
+static int senseOkVale(void) { return app_na_home() && !sensepag_aberta() && !sensecard_aberta(); }
+void descanso_pedir_abrir(void) {
+  if (ativoAnt && sensedesc_ativo()) { if (senseOkVale()) sensedesc_ok(); return; }
+  pedidoAbrir = descanso_indice_em_tela();
+}
+int descanso_tecla(int dir, int desceu) {
+  if (!ativoAnt || !sensedesc_ativo()) return 0;
+  if (desceu) sensedesc_tecla(dir);
+  return 1;
+}
+int descanso_cobre(void) { return ativoAnt && sensedesc_ativo(); }
 int  descanso_pedido_abrir(void) { int v = pedidoAbrir; pedidoAbrir = -1; return v; }
 
 void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte) {
@@ -146,7 +163,7 @@ void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte)
              agora, tempoAtivo, estilo, atual, texArte, texLogo, texProx, pedidoAbrir);
       fflush(stdout);
     }
-    ativoAnt = 0; atual = -1; texArte = texLogo = texProx = 0; return;
+    ativoAnt = 0; sensedesc_sair(); atual = -1; texArte = texLogo = texProx = 0; return;
   }
   if (!ativoAnt) {
     printf("[descanso] entrar t=%u estilo=%d fonte=%d catalogo=%d rev=%u\n",
@@ -159,9 +176,17 @@ void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte)
   ativoAnt = 1;
   tempoAtivo += dt;
   if (estilo != ESM_ESTILO_VITRINE) return;
+  if (sensedesc_ativo()) { sensedesc_quadro(dt); return; }
   // Catalogo trocado no meio (sync, perfil): sorteia de novo, sem cortar o atual.
   if (filaRev != cat_revisao()) { montarFila(agora); filaPos = 0; }
   if (atual < 0) { atual = itemDaFila(filaPos); itemT = 0.0f; }
+  // O texto no idioma do titulo na tela e do seguinte, que so aparece em
+  // DESC_ITEM_S: da tempo de a traducao chegar antes dele.
+  if (atual >= 0 && atual != locPedido) {
+    int par[2] = { atual, itemDaFila(filaPos + 1) };
+    locPedido = atual;
+    desc_localizar_destaque(par, 2);
+  }
   c = atual >= 0 ? cat_item(atual) : NULL;
   texArte = c ? tex_obter_larg(c->backdrop, DESC_ARTE_LARG) : 0;
   texLogo = c && c->logo[0] ? tex_obter_logo_larg(c->logo, DESC_LOGO_W) : 0;
@@ -390,7 +415,8 @@ void descanso_desenhar(unsigned agora) {
   // O descanso aparece devagar sobre o preto, nunca de uma vez.
   float a = suave(tempoAtivo / 1.2f);
   if (a <= 0.0f) return;
-  if (estiloAt == ESM_ESTILO_VITRINE) desenharVitrine(agora, a);
+  if (sensedesc_ativo()) sensedesc_desenhar(a, senseOkVale());
+  else if (estiloAt == ESM_ESTILO_VITRINE) desenharVitrine(agora, a);
   else desenharRelogio(agora, a);
 }
 

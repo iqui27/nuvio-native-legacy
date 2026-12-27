@@ -14,7 +14,7 @@ static const struct { const char *cod, *nome; } NOMES[] = {
   { "en", "Inglês" },     { "eng", "Inglês" },
   { "es", "Espanhol" },   { "spa", "Espanhol" }, { "esp", "Espanhol" },
   { "es-419", "Espanhol (Latinoam\xc3\xa9rica)" }, { "es-es", "Espanhol (Espanha)" },
-  { "pt-pt", "Portugu\xc3\xas (Portugal)" },
+  { "pt-pt", "Português (Portugal)" },
   { "fr", "Francês" },    { "fre", "Francês" },  { "fra", "Francês" },
   { "de", "Alemão" },     { "ger", "Alemão" },   { "deu", "Alemão" },
   { "it", "Italiano" },   { "ita", "Italiano" },

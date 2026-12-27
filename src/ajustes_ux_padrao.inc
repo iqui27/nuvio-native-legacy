@@ -227,7 +227,7 @@
   0, /* 2.0 guide (Sobre e ajuda › Novidades 2.0): action */
   1, /* keep the video ready on exit: Desligado (V_LIGA: 1); retention costs memory */
   0, /* rest screen style: Vitrine */
-  0, /* showcase titles: Catalogo */
+  2, /* showcase titles: Escolhas do Sense (sem motivo, cai no catalogo) */
   0, /* clock format: 24 horas */
   0, 0, /* automatic source size range: max and min, Sem limite */
   0, /* support the project (Sobre e ajuda): action */
@@ -325,7 +325,7 @@
   0, 0, /* prefer binge group (the hand pick for the whole show + the auto memory) Ligado, across sessions Ligado */
   0, 5, /* reuse last link: Ligado (owner, 16/10), 24 h */
   1, /* title page row spacing: Normal */
-  1, /* accent focus: Off (gray plate) */
+  0, /* estilo do foco: Claro */
   0, /* title line rating order: Default */
   0, /* art tone: Vivid, identical to existing art colors */
   0, /* Modern Stage background: Black */

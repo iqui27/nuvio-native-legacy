@@ -1,3 +1,4 @@
+#include "memtemp.h"
 #include <string.h>
 static unsigned long comparisons;
 static int counted_strcmp(const char *a,const char *b){comparisons++;return strcmp(a,b);}

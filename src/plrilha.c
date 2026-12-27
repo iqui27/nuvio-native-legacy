@@ -349,7 +349,8 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
     L->temVel = 1;
     w += (modoD21 ? 16.0f : 12.0f + 1.0f + 12.0f) + (float)L->vel.w;
   }
-  if (p && p->direita) L->dir = txt_linha(TXT_G19M, p->direita, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+  if (p && p->direita) L->dir = p->cabFontes && p->w > 400.0f ? txt_linha_corta(TXT_PAPEL_TITLE, p->direita, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, p->w - 210.0f)
+                                                 : txt_linha(p->cabFontes ? TXT_PAPEL_TITLE : TXT_G19M, p->direita, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
   L->ds = dsP ? desempenho_linha_w(dsP) : 0.0f;
   w += L->ds;
   L->w = w;
@@ -1153,7 +1154,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         }
       }
       if (conteudoVivo && p->direita && k > 0.0f)
-        txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (140.0f / 255.0f));
+        txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (p->cabFontes ? 1.0f : 140.0f / 255.0f));
       else if (conteudoVivo && titulo[0] && k > 0.0f && !(p->insetEsq > 0.0f)) {
         float max = alvoW - L.w - 28.0f - ie - 24.0f - (bordaD - 28.0f);
         if (max > 40.0f) {

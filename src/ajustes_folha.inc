@@ -147,7 +147,7 @@ static void afAvatar(GfxRect r, int i, float a) {
   while (n < sizeof ini - 1 && ((unsigned char)p->nome[n] & 192) == 128) n++;
   memcpy(ini, p->nome, n);
   if (n == 1) ini[0] = (char)toupper((unsigned char)ini[0]);
-  { TxtLinha t = txt_linha_bruta(TXT_VOD_22B, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  { TxtLinha t = txt_linha_bruta(r.w > 100.0f ? TXT_VOD_52B : TXT_VOD_22B, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
     txt_desenhar_alpha(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f, a); }
 }
 static void ajPinDono(int indice) {
@@ -505,6 +505,40 @@ static void afPontFocar(int i, int b) {
 }
 
 // --- O QUADRO -----------------------------------------------------------------------------
+// A PAGINA PARADA atras da folha aberta e pintada uma vez so: na C9 repintar tudo a cada quadro
+// custava quase quatro telas, e correr pelo teclado caia para 46 quadros por segundo.
+static int ajPisoMeu;
+static unsigned ajPisoRev(void) {
+  unsigned h = 2166136261u;
+  const int extra[] = { triUtil, focoItem, triSubmenu, tourAberto, seOn, tourFoco, (int)ajFolha.p5.curRect.x, (int)ajFolha.p5.curRect.y, (int)ajFolha.p5.curRect.w, (int)ajFolha.p5.curRect.h, (int)NV_TELA_W, (int)NV_TELA_H, psCenaTipo(), (int)(triAvisoA * 255.0f) };
+  for (int i = 0; i < AJ_N; i++) h = (h ^ (unsigned)valor[i]) * 16777619u;
+  for (int i = 0; i < (int)(sizeof extra / sizeof *extra); i++) h = (h ^ (unsigned)extra[i]) * 16777619u;
+  // O aviso do rodape mora na pagina de tras: aparecer, mudar e apagar pedem outra copia.
+  for (const char *s = triRodapeAviso() ? uxAviso : ""; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
+  return h;
+}
+// 1 = a copia vale: a pagina de tras nao precisa ser desenhada neste quadro.
+static int ajPisoPronto(void) {
+  enum { PARA_MS = 120, REFAZ_MS = 1200 };   // cada copia custa um quadro longo: so com a caixa parada, e uma vez mais pela arte que chegou depois
+  static unsigned rev;
+  static Uint32 desde;
+  static int refeitas;
+  unsigned r = ajPisoRev();
+  Uint32 t = SDL_GetTicks();
+  int parada = ajFolha.p5.estado == M21_ABERTO && ajFolha.aberta && screenReveal >= 1.0f && !layout_desktop_ativo() && layout_tv_ativo() && !gfx_snap_ativo() && !gfx_mini_ativo();
+  int meu = ajPisoMeu && ajFolha.piso && gfx_piso_geracao() == ajFolha.pisoGer;
+  ajFolha.piso = 0;
+  if (!parada) {
+    if (ajPisoMeu) { if (gfx_piso_geracao() == ajFolha.pisoGer) gfx_piso_liberar(); ajPisoMeu = 0; }
+    rev = 0; return 0;
+  }
+  if (r != rev) { rev = r; refeitas = 0; desde = t; return 0; }
+  if (t - desde < PARA_MS) return 0;
+  if (meu && gfx_piso_ok() && !(!refeitas && t - desde >= REFAZ_MS)) { ajFolha.piso = 2; return 1; }
+  if (meu) refeitas++;
+  ajFolha.piso = 1; ajPisoMeu = 1;
+  return 0;
+}
 static void ajFolhaDesenhar(void) {
   int p = afPedido;
   ajFolha.escala = ajustes_tamanho_ajustes();
@@ -535,6 +569,6 @@ static void ajFolhaDesenhar(void) {
     }
   }
   afPedido = AF_NADA;
-  psCenaDesenhar();
+  if (ajFolha.piso != 2) psCenaDesenhar();
   tfDesenhar(&ajFolha);
 }

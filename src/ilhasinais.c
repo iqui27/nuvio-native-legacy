@@ -103,7 +103,12 @@ void ilhasinais_iniciar(void) {
 
 int ilhasinais_pediu_farol(void) { int p = farolPediu; farolPediu = -1; return p; }
 
+static int pediuUsb;
+int ilhasinais_pediu_pendrive(void) { int p = pediuUsb; pediuUsb = 0; return p; }
 int ilhasinais_pediu_trakt(void) { int p = pediuTrakt; pediuTrakt = 0; return p; }
+
+static int digitarPediu;
+int ilhasinais_pediu_digitar(void) { int p = digitarPediu; digitarPediu = 0; return p; }
 
 // --- os botoes dos modais --------------------------------------------------------
 static void acoes(void) {
@@ -111,6 +116,7 @@ static void acoes(void) {
   int b = ilha_aviso_pediu(chave, sizeof chave);
   if (!b) return;
   if (!strncmp(chave, "av:", 3)) { avisos_ilha_acao(chave, b); return; }
+  if (!strcmp(chave, "digitar-celular")) { digitarPediu = b; return; }   // digitarcel.h
   if (!strcmp(chave, ILHA_ACAO_CHAVE)) { ilhaacao_botao(b); return; }
   if (!strncmp(chave, "salvar:", 7)) { ilhasalvar_acao(chave, b); return; }
 #ifdef NV_ANDROID
@@ -137,6 +143,7 @@ static void acoes(void) {
     }
     return;
   }
+  if (!strcmp(chave, "pendrive")) { pediuUsb = b == 1; return; }
   if (!strcmp(chave, "pedidos")) { pediuAmigos = 1; return; }
   if (!strncmp(chave, "vendo:", 6)) { ilhacart_vendo_acao(chave); return; }
   if (!strcmp(chave, FAROL_CHAVE)) { farolPediu = farolSintomaVez; return; }

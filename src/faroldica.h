@@ -48,7 +48,21 @@ typedef struct {
   int     alvoTemporada;                 // > 0 para serie com temporada conhecida
   int     alvoEpisodio;                  // > 0 para serie com episodio conhecido
   char    icone[FAROL_ICONE_TAM];        // nome do icone no atlas (ex.: "aj_farol")
+  // O CARD NOVO (sensecard.c, 25/12/2026): o fato em destaque e uma linha de apoio.
+  // "" = modelo sem versao curta; o card mostra l1 e l2.
+  int     tipo;                          // FC_DICA_* ou -1
+  char    fato[64], apoio[128];
+  int     vistos, total;                 // Quase no fim: episodios da temporada
+  int     posSeg, durSeg;                // Serie parada: onde o video parou
+  int     minutos;                       // filme: duracao (0 = nao se sabe)
+  int     tocavel;                       // o botao do verso pode tocar T/E (ou o filme)
+  char    alvoFundo[512], alvoLogo[512];
 } FarolDica;
+
+// As dicas que sao uma pagina do Sense (sensepag.h), fora do compositor de cenas.
+enum { FD_TIPO_HOME = 100, FD_TIPO_SEMANA, FD_TIPO_NOITE };
+// 1 = a politica do perfil (infantil, classificacao) deixa mostrar este titulo.
+int faroldica_permitido(const char *imdb, const char *tipo);
 
 // Resultado de faroldica_executar() — cada acao.tipo executa o efeito proprio.
 typedef enum {
@@ -122,6 +136,8 @@ int faroldica_adotar_cena_json(const char *json, int nCand,
 // cartao imediatamente mantendo a cota do dia gasta (nenhuma 2a dica hoje) e
 // sobe a geracao. Devolve 1 se havia dica ativa para dispensar.
 int faroldica_dispensar(void);
+// "Hoje não": some ate amanha, sem entrar em avisodisp. A cota do dia fica gasta.
+int faroldica_adiar(void);
 // Dispensa um id especifico em avisodisp; se for a dica ativa, remove-a.
 int faroldica_dispensar_id(const char *id);
 // 1 se `id` ja foi dispensada para o perfil ativo (avisodisp).
@@ -135,6 +151,13 @@ int faroldica_dispensada(const char *id);
 //   escolha  -> dispara callback e grava pedido pendente           -> FD_EXEC_ESCOLHA
 //   nada     -> nao faz nada (ok = 0)                              -> FD_EXEC_NADA
 FarolDicaExec faroldica_executar(const FarolDica *d);
+
+// O "+" do verso do card: salva, ou tira se ja estava.
+void faroldica_salvar_alternar(const FarolDica *d);
+
+// O titulo da dica no catalogo (entra nele se estava fora), para o destaque da Home seguir
+// o foco no card. -1 sem titulo.
+int faroldica_item(const FarolDica *d);
 
 // Ganchos e pedidos pendentes para telas futuras/externas (P4 comparar, P5 escolha).
 void faroldica_ao_comparar(void (*fn)(const char *imdb));
@@ -155,6 +178,7 @@ void faroldica_esquecer_disco(void);
 void faroldica_teste_relogio(long long (*s)(void));
 // Reinicia estado em RAM (callbacks, pedidos, cota carregada) para testes.
 void faroldica_teste_reiniciar(void);
+void faroldica_teste_pagina(int tipo, const char *fato, const char *apoio);
 
 #ifndef NV_FAROLDICA_PURO
 #include "gfx.h"

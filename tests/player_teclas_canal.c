@@ -29,6 +29,17 @@ int main(void) {
   // UP closes them; UP again shows them.
   toque(SDLK_UP); assert(!visivel);
   toque(SDLK_UP); assert(visivel && !pedZap);
+  // Holding UP over the controls only closes them: the repeats of that same press,
+  // flagged or not, neither bring them back nor change the channel.
+  for (int rep = 0; rep < 2; rep++) {
+    zerar(); visivel = 1; tecla(SDL_KEYDOWN, SDLK_UP, 0); assert(!visivel);
+    for (int i = 0; i < 8; i++) { tecla(SDL_KEYDOWN, SDLK_UP, rep); passar(500u + 100u * (Uint32)i); }
+    assert(!pedZap && !visivel);
+    tecla(SDL_KEYUP, SDLK_UP, 0); assert(!pedZap && !visivel && !avGesto.tecla);
+    toque(SDLK_UP); assert(visivel); }
+  // A flagged repeat after a long gap is still the same press.
+  zerar(); visivel = 1; tecla(SDL_KEYDOWN, SDLK_UP, 0); avGesto.ultimo -= 5000u;
+  tecla(SDL_KEYDOWN, SDLK_UP, 1); passar(500); assert(!pedZap && !visivel);
   // DOWN opens the quick guide, from clear video and from the controls.
   zerar(); toque(SDLK_DOWN); assert(pedGuia && !pedZap);
   zerar(); visivel = 1; tecla(SDL_KEYDOWN, SDLK_DOWN, 0); assert(pedGuia);
@@ -43,6 +54,37 @@ int main(void) {
   assert(pedZap == -1 && !visivel);
   zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); tecla(SDL_KEYDOWN, SDLK_DOWN, 1); passar(500);
   assert(pedZap == 1 && !pedGuia); tecla(SDL_KEYUP, SDLK_DOWN, 0); assert(!pedGuia);
+  // A first repeat later than the hold threshold is still a hold, not a tap.
+  zerar(); tecla(SDL_KEYDOWN, SDLK_DOWN, 0); passar(520); assert(!pedGuia && !pedZap);
+  tecla(SDL_KEYDOWN, SDLK_DOWN, 1); passar(600); assert(pedZap == 1 && !pedGuia);
+  tecla(SDL_KEYUP, SDLK_DOWN, 0); assert(!pedGuia);
+  // A lone CH+ is immediate, except on a one-connection account: there the first
+  // press waits too, so a quick sequence opens only the final channel (issue 205).
+  { int off = 0; zerar(); avZap(1);
+    assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo, &off) && off == 1);
+    snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%s", "xtream:1");
+    assert(xtream_e_id(player_id_canal()));
+    xtream_definir_conexoes_modo(2); zerar(); avZap(1);
+    assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo, &off) && off == 1);
+    xtream_definir_conexoes_modo(1); zerar(); avZap(1);
+    assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + 50u, &off)); avZap(1);
+    assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS - 1u, &off));
+    assert(aovivo_zap_pronto(&zapEst, zapEst.ultimo + AV_ZAP_MS, &off) && off == 2);
+    // The channel's own account decides, not the one picked in Settings.
+    xtream_fonte_selecionar(11);
+    xtream_definir_conexoes_modo(2);
+    assert(!xtream_conexoes_limitadas());
+    assert(xtream_canal_limitado("xtream:1"));
+    assert(!xtream_canal_limitado("xtream:@0000000b:1"));
+    zerar(); avZap(1);
+    assert(!aovivo_zap_pronto(&zapEst, zapEst.ultimo + 50u, &off));
+    assert(!xtream_conexoes_limitadas());
+    xtream_fonte_selecionar(0);
+    xtream_definir_conexoes_modo(0);
+    snprintf(itemCanal.imdb, sizeof itemCanal.imdb, "%s", "m3u:t:1"); }
+  // Asking for the last channel replaces a zap app.c has not read yet.
+  zerar(); pedZap = 1; avZap(1); tecla(SDL_KEYDOWN, SDLK_0, 0);
+  assert(!player_pediu_zap() && !zapEst.pend && player_pediu_ultimo());
   // A key held since another screen does nothing here.
   zerar(); tecla(SDL_KEYDOWN, SDLK_RETURN, 1); tecla(SDL_KEYUP, SDLK_RETURN, 0); assert(!visivel && !pedUltimo);
   // The error card keeps its keys.

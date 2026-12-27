@@ -132,6 +132,7 @@ static void clicarInterface(float x, float y) {
   ponteiro_evento(&e, ajustes_evento);
   e.type = SDL_FINGERUP; relogio += 60;
   ponteiro_evento(&e, ajustes_evento);
+  if (okN) okSoltar();   // o OK espera o botao afundar; no app, quem solta e ajustes_atualizar
   relogio += 400;
 }
 #endif
@@ -142,6 +143,7 @@ static void clicarMouseInterface(float x, float y) {
   ponteiro_evento(&e, ajustes_evento);
   e.type = SDL_MOUSEBUTTONUP; relogio += 60;
   ponteiro_evento(&e, ajustes_evento);
+  if (okN) okSoltar();   // o OK espera o botao afundar; no app, quem solta e ajustes_atualizar
   relogio += 400;
 }
 #ifndef NV_TOUCH_UI

@@ -68,6 +68,12 @@ int main(int argc,char **argv){
   assert(xtream_url_formato(xbch[0].id,"m3u8",url,sizeof url)&&strstr(url,"b.invalid/live/bob/dummy/7.m3u8"));
   const char *ext[2];assert(xtream_formatos_canal(xa[0].id,ext)==1&&!strcmp(ext[0],"ts"));
   assert(xtream_formatos_canal(xbch[0].id,ext)==1&&!strcmp(ext[0],"m3u8"));
+  // The connection policy is the channel's account's, whichever one Settings shows.
+  xtream_fonte_selecionar(0);xtream_definir_conexoes_modo(2);xtream_fonte_selecionar(xb);xtream_definir_conexoes_modo(1);
+  for(unsigned s=0;s<2;s++){xtream_fonte_selecionar(s?xb:0);
+    assert(xtream_conexoes_limitadas()==(int)s&&!xtream_canal_limitado(xa[0].id)&&xtream_canal_limitado(xbch[0].id));}
+  assert(!xtream_canal_limitado("m3u:t:1")&&!xtream_canal_limitado("")&&!xtream_canal_limitado(NULL));
+  xtream_definir_conexoes_modo(0);xtream_fonte_selecionar(0);xtream_definir_conexoes_modo(0);xtream_fonte_selecionar(xb);
   XtreamProg p[2];int status;assert(xtream_epg_curto(xa[0].id,p,2,&status)==1&&!strcmp(p[0].titulo,"A"));
   assert(xtream_epg_curto(xbch[0].id,p,2,&status)==1&&!strcmp(p[0].titulo,"B"));
   puts("PASS: two Xtream accounts with overlapping stream/EPG IDs, formats and editing selection");

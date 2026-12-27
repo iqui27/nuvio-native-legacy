@@ -44,6 +44,7 @@
 #define CAT_TEMP_MAX 64
 // One contiguous, stable-address store shared by all titles; #787 needs 4650.
 #define CAT_EP_MAX 5000
+#define CAT_EPS_CORTADA 2   // CatItem.epsParciais: selecao concluida, cortada em CAT_EP_MAX
 // Elenco guardado por titulo. O Cinemeta traz 3-5 nomes no `cast` do meta e era
 // isso que a tela mostrava (issue #94); quem completa a fileira e o TMDB, que
 // fotosDoElenco acrescenta depois de enriquecer os que ja vieram. A pagina de
@@ -130,7 +131,10 @@ typedef struct {
   // a nota sobre sizeof(CatItem) abaixo).
   int  temporadas[CAT_TEMP_MAX];
   int  nTemporadas;
-  int  epsParciais; // lista antecipada visivel; ainda falta concluir a mescla
+  // Lista antecipada visivel: ainda falta concluir a mescla (1). Com a selecao
+  // concluida e so o teto (CAT_EP_MAX) cortando o resto, CAT_EPS_CORTADA: segue
+  // incompleta, mas o que esta nela e definitivo.
+  int  epsParciais;
   // Vem do Trakt: 1 se esta na watchlist do dono, 1 se esta na colecao dele.
   // Ficam no item e nao numa tabela a parte da biblioteca porque o catalogo e
   // reconstruido da rede — uma tabela por indice apontaria para outro titulo
@@ -709,6 +713,10 @@ int  cat_completar_basico(int indice, const CatItem *item);
 // `imdb`. Campo vazio nao apaga; nada mais do item e tocado. 1 = mudou.
 int  cat_aplicar_localizado(int indice, const char *imdb, const char *titulo,
                             const char *sinopse, const char *logo, const char *fundo);
+// O mesmo para varios titulos (sem fundo), com UMA revisao de conteudo no fim.
+// Devolve quantos mudaram.
+typedef struct { int indice; char imdb[64], titulo[160], sinopse[900], logo[512]; } CatLocalizado;
+int  cat_aplicar_localizado_lote(const CatLocalizado *v, int qtd);
 
 // Titulos parecidos com o de `indice`: mesmo tipo (filme/serie) e pelo menos um
 // genero em comum, os de nota mais alta primeiro. Devolve quantos escreveu.
@@ -741,6 +749,11 @@ unsigned      cat_revisao_itens(void);
 unsigned      cat_revisao_conteudo(void);
 int           cat_n_episodios(int indiceItem);
 const CatEp  *cat_episodio(int indiceItem, int i);   // indice circular; NULL se o catalogo esta vazio
+// A lista inteira: ponteiro e quantidade da MESMA publicacao. Quem percorre a
+// partir do ponteiro usa esta, nunca cat_episodio(k, 0) com cat_n_episodios(k):
+// entre as duas outro fio publica uma lista maior e o ponteiro velho anda com o
+// tamanho novo, alem do fim do bloco. NULL e *n = 0 sem episodio.
+const CatEp  *cat_episodios(int indiceItem, int *n);
 // O id que se pede aos addons de FONTE para o episodio (t,e) do item. Serie do
 // IMDb: "tt:T:E" (o id do video so vale se tambem for "tt"); serie de outro
 // espaco de ids ("kitsu:41370"): o id do video que o /meta trouxe, e na falta
@@ -757,6 +770,9 @@ int           cat_episodio_existe_final(int indiceItem, const char *id, int t, i
 // The same, also on a list published before the extras (epsParciais): enough
 // to resume an episode the Continue Watching card already named.
 int           cat_episodio_existe(int indiceItem, const char *id, int t, int e);
+// 0 = a lista nao e uma concluida e cortada pelo teto (CAT_EPS_CORTADA);
+// 1 = e, sem o episodio (t,e); 2 = e, com ele.
+int           cat_episodio_na_cortada(int indiceItem, const char *id, int t, int e);
 int           cat_episodio_por_tvdb(int indiceItem, const char *id, int tvdb,
                                     int *t, int *e);
 

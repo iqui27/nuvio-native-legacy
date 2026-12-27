@@ -34,6 +34,8 @@
 #include "biblioteca.h"
 #include "detail_acoes.h"
 #include "filmo.h"
+#include "creditotoca.h"
+#include "teclavoltar.h"
 #include "focoprof.h"
 #include "posterprov.h"
 #include "episodios.h"
@@ -385,13 +387,14 @@ static int  pessoaFoco;
 // linhas na tela; sem isto o resto dos creditos era cortado sem aviso.
 static int  pessoaLinha;
 static int  pedAbrir = -1;
+static CreditoToca tocaCredito;   // Continuar ou Rever na ficha da pessoa
 // DE ONDE SE VEIO, quando um titulo e aberto de dentro de outro (Recomendacoes,
 // filmografia, colecao). Sem isto o Voltar fechava a pagina e caia na Home em
 // vez de voltar ao titulo anterior (dono, 05/10/2026). Zerada quando a pagina
 // nasce de fora; app.c avisa cada troca por detail_volta_notar.
 static int  voltaPilha[8], nVolta, voltando;
-static void cbPrepararVolta(int sec);
-static struct { int fileira,coluna,nivel,botao,temporada,aba,cbSec; float y; int colunas[N_SECOES]; } voltaEstado[8];
+static void cbPrepararVolta(int sec, int item, int aba);
+static struct { int fileira,coluna,nivel,botao,temporada,aba,cbSec,cbItem,cbAba; float y; int colunas[N_SECOES]; } voltaEstado[8];
 static int restaurarVolta;
 static int trilhaPendente, trilhaVolta = -1;
 // Foco DENTRO da aba "Mais como este", que e uma lista vertical propria e nao
@@ -1722,13 +1725,21 @@ static int notasCatNumero(int t, int i) {
   return 0;
 }
 static int notasCatNEps(int t) {
+  // One pass over the list: this runs several times a frame, and a search of
+  // it for each rating is 80,000 steps for a season of One Piece.
   int num = notasCatTemp(t), et = notasExtraTemp(num), n = 0;
-  for (int k = 0; k < cat_n_episodios(idx); k++) {
+  int nEx = et >= 0 ? extras_n_eps(et) : 0, nCat = cat_n_episodios(idx);
+  unsigned char tem[4096 / 8] = {0};
+  for (int k = 0; k < nCat; k++) {
     const CatEp *ep = cat_episodio(idx, k);
-    if (ep && ep->temporada == num) n++;
+    if (!ep || ep->temporada != num) continue;
+    n++;
+    if (ep->episodio >= 0 && ep->episodio < 4096) tem[ep->episodio >> 3] |= (unsigned char)(1u << (ep->episodio & 7));
   }
-  if (et >= 0) for (int k = 0; k < extras_n_eps(et); k++)
-    if (!notasCatPorNumero(num, extras_ep_numero(et, k))) n++;
+  for (int k = 0; k < nEx; k++) {
+    int e = extras_ep_numero(et, k);
+    if (e >= 0 && e < 4096 ? !(tem[e >> 3] & (1u << (e & 7))) : !notasCatPorNumero(num, e)) n++;
+  }
   return n;
 }
 static int notasCatNota(int t, int i) {
@@ -2202,7 +2213,7 @@ static void abrirInterno(const HomeItem *it) {
   toqueSecAtiva = -1; toquePessoaOffset = 0;
 #endif
   relFoco = 0; colListaAberta = 0; colListaFoco = 0;
-  colListaScroll = colListaVel = 0.0f; pedAbrir = -1; ratTemp = 0; ratSinc = 0;
+  colListaScroll = colListaVel = 0.0f; pedAbrir = -1; creditotoca_limpar(&tocaCredito); ratTemp = 0; ratSinc = 0;
   trailerDesde = 0; trailerTentado = 0;
 #ifndef __EMSCRIPTEN__
   trailerYtFalhou = 0; trailerAutoQual = 0;
@@ -2361,7 +2372,7 @@ static void abrirInterno(const HomeItem *it) {
     memcpy(foco.colunaLembrada,voltaEstado[k].colunas,sizeof voltaEstado[k].colunas);
     temporada=voltaEstado[k].temporada; abaInfo=voltaEstado[k].aba;
     scrollY=voltaEstado[k].y; pg=nivel ? 1 : 0; restaurarVolta=0;
-    cbPrepararVolta(voltaEstado[k].cbSec);
+    cbPrepararVolta(voltaEstado[k].cbSec, voltaEstado[k].cbItem, voltaEstado[k].cbAba);
   }
 }
 
@@ -2375,7 +2386,7 @@ void detail_fechar(void) {
   heroSpecFecharOverlays();
   if (!aberto || saindo) return;
   faroldetalhe_fechar();
-  pessoaAberta = 0;
+  pessoaAberta = 0; creditotoca_limpar(&tocaCredito);
   nivel = 0;
   saindo = 1;
   pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
@@ -2393,7 +2404,7 @@ void detail_fechar_seco(void) {
   heroSpecFecharOverlays();
   if (!aberto) return;
   faroldetalhe_fechar();
-  pessoaAberta = 0;
+  pessoaAberta = 0; creditotoca_limpar(&tocaCredito);
   nivel = 0;
   saindo = 1;
   pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
@@ -2631,10 +2642,15 @@ int detail_pediu_social(void) { return 0; }
 // por baixo da folha ate ser coberta.
 float detail_progresso(void) { return aberto && !carro ? t : 0.0f; }
 
+static int epAntes(const CatEp *a, const CatEp *b) {
+  return a->temporada < b->temporada || (a->temporada == b->temporada && a->episodio < b->episodio);
+}
+
 // The episode after the last one watched, in watch order. The list is not
 // kept in that order, so both are searched for. Episodes not aired yet are
 // left out: caught up on a show still airing, Play would open one with no
-// sources. One without a date counts as aired.
+// sources. One without a date counts as aired, unless one still to air comes
+// before it (One-Punch Man: S3E13 and E14 dated, E15 on without a date).
 //
 // It also runs on the early list (epsParciais), before the add-on's final
 // list arrives. On a show whose add-on list renumbers the seasons (anime:
@@ -2643,7 +2659,7 @@ float detail_progresso(void) { return aberto && !carro ? t : 0.0f; }
 // the other, and Play may show a wrong episode until the final list
 // replaces the early one.
 static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp, int *epis) {
-  const CatEp *ultimo = NULL, *prox = NULL;
+  const CatEp *ultimo = NULL, *prox = NULL, *futuro = NULL, *semData = NULL;
   int n = vistoep_conhecido(ci->imdb) ? cat_n_episodios(idx) : 0, i;
   for (i = 0; i < n; i++) {
     const CatEp *x = cat_episodio(idx, i);
@@ -2659,11 +2675,10 @@ static int proximoDosVistosContar(const CatItem *ci, long long agora, int *temp,
         x->temporada < ultimo->temporada ||
         (x->temporada == ultimo->temporada && x->episodio <= ultimo->episodio)) continue;
     { long long estreia = prox_episodio_data_ms(x);
-      if (estreia != PROX_SEM_DATA && estreia > agora) continue; }
-    if (!prox || x->temporada < prox->temporada ||
-        (x->temporada == prox->temporada && x->episodio < prox->episodio))
-      prox = x;
+      const CatEp **p = estreia == PROX_SEM_DATA ? &semData : estreia > agora ? &futuro : &prox;
+      if (!*p || epAntes(x, *p)) *p = x; }
   }
+  if (semData && (!futuro || epAntes(semData, futuro)) && (!prox || epAntes(semData, prox))) prox = semData;
   if (!prox) return 0;
   if (temp) *temp = prox->temporada;
   if (epis) *epis = prox->episodio;
@@ -2749,8 +2764,9 @@ static int episodioPadrao(int *temp, int *epis, int *origem) {
     return 1;
   }
   if (ci && rewatch_ativa(ci->imdb)) {
-    int pct = 0;
-    if (!rewatch_alvo(ci->imdb, cat_episodio(idx, 0), cat_n_episodios(idx), temp, epis, &pct)) return 0;
+    int pct = 0, nEps;
+    const CatEp *eps = cat_episodios(idx, &nEps);
+    if (!rewatch_alvo(ci->imdb, eps, nEps, temp, epis, &pct)) return 0;
     if (origem) *origem = pct ? 2 : 3;
     return 1;
   }
@@ -3424,8 +3440,9 @@ static int secaoN(int r) {
         return n < SA_EP_MAX ? n : SA_EP_MAX;
       }
       int pos = 0, num = extras_temporada_numero(t);
-      while (pos < notasDados()->nTemp && notasDados()->tempNum(pos) != num) pos++;
-      n = pos < notasDados()->nTemp ? notasDados()->nEps(pos) : 0;
+      const NotasSecao *s = notasDados();   // once: it goes through all the seasons itself
+      while (pos < s->nTemp && s->tempNum(pos) != num) pos++;
+      n = pos < s->nTemp ? s->nEps(pos) : 0;
       return n < SA_EP_MAX ? n : SA_EP_MAX;
     }
     case SEC_AUD_RADAR:
@@ -3960,6 +3977,7 @@ static void abrirCredito(void) {
   // Keep the person page visible until the router opens the title.
   const char *id = pessoa_credito_imdb(pessoaFoco);
   int alvo = id[0] ? cat_indice_por_imdb(id) : -1;
+  creditotoca_limpar(&tocaCredito);   // outro pedido: a intencao do anterior cai
   if (alvo >= 0) { pedAbrir = alvo; }
   // Nao esta no catalogo: busca o meta e abre quando chegar. Quem
   // termina o trabalho e o roteador, que ja acompanha o resultado.
@@ -4635,6 +4653,20 @@ void detail_acao_barra(int acao) {
   else if (acao == DETAIL_BARRA_LISTA) pedMarcar = 1;
 }
 
+int detail_trailer_a_caminho(void) {
+  const CatItem *ci = cat_item(idx);
+  if (!aberto || !ci) return 0;
+#ifdef NV_TRAILERIO
+  { const int ajuste = trailerfonte_ajuste();
+    if ((ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) && trailerio_id(ci->imdb, ci->tipo)) return 0; }
+#endif
+  if (trailer_suportado()) {
+    if (trailerFonte(0, NULL, 1, NULL)) return 0;
+    if (!trailerapple_respondeu(ci->imdb) || !trailerimdb_respondeu(ci->imdb)) return 1;
+  }
+  return extras_n_trailers() < 1 && extras_carregando();
+}
+
 // VITRINE x PONTEIRO (revisao da ponta 8c05c2373): o deslocamento que mantem
 // o cartao focado dentro da margem direita existe para o controle remoto. Com
 // o foco vindo do ponteiro (hover/toque), mover a fileira desloca o alvo de
@@ -4686,7 +4718,7 @@ const char *detail_transicao(void) {
   if (!aberto) return "-";
   if (cbAtivo()) {
     if (cbVis > 0 && cbVis < 1) return nivel ? "desce" : "sobe";
-    if (nivel && (cbSaida > 0 || cbArteT < 1 || cbChegaT < CB_CHEGA_S || fabsf(cbRodaPV) > 0.1f)) return "secao";
+    if (nivel && (cbSaida > 0 || cbArteT < 1 || cbChegaT < CB_CHEGA_S || (cbMenuW > 0.0f && cbMenuW < 1.0f))) return "secao";
   }
   if (fabsf(pg - alvoPg) <= 0.02f && fabsf(velY) < 5.0f) return "-";
   return alvoPg < pg || velY < 0.0f ? "sobe" : "desce";
@@ -4728,6 +4760,7 @@ static void detail_evento_(const SDL_Event *e) {
   // (vcR3S) comem o teclado enquanto abertas.
   if (dethero_nota_aberta()) { dethero_nota_evento(e); return; }
   if (rewatchui_confirmar_aberta()) { rewatchui_confirmar_evento(e); return; }
+  if (pessoaAberta && nv_tecla_voltar(e)) creditotoca_limpar(&tocaCredito);   // desistiu: se o titulo ainda abrir, nao toca
   if (pessoaAberta) { filmo_evento(e); return; }
 #ifdef NV_TOUCH_UI
   toqueDetalheSincronizarModo();
@@ -6057,8 +6090,11 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   if (!aberto) { blocoAnt[0] = blocoAnt[1] = blocoAnt[2] = -1.0f; return; }
   if (pessoaAberta) {
     if (filmo_atualizar(dt)) pessoaAberta = 0;
-    int credit = filmo_titulo();
-    if (credit >= 0) { pessoaFoco = credit; abrirCredito(); }
+    int toca = filmo_tocar(), credit = filmo_titulo();
+    if (credit >= 0) {
+      pessoaFoco = credit; abrirCredito();
+      if (toca) creditotoca_armar(&tocaCredito, pessoa_credito_imdb(credit), pessoa_credito_tmdb(credit), pessoa_credito_tipo(credit));
+    }
   }
   if (pessoaAberta && pessoa_falhou()) {
     pessoaAberta = 0;
@@ -11003,7 +11039,8 @@ static SaBloco dadosNumeros(int sel) {
   memset(&b, 0, sizeof b);
   b.temporada = numero;
   b.tempIdx = 0;
-  while (b.tempIdx < notasDados()->nTemp && notasDados()->tempNum(b.tempIdx) != numero) b.tempIdx++;
+  const NotasSecao *notas = notasDados();   // once, as in secaoN
+  while (b.tempIdx < notas->nTemp && notas->tempNum(b.tempIdx) != numero) b.tempIdx++;
   b.sel = sel;
   if (b.sel < 0 || b.sel >= secaoN(SEC_NUMEROS)) b.sel = 0;
   b.selEp = notasDados()->epNum(b.tempIdx, b.sel);
@@ -12400,6 +12437,23 @@ int detail_pediu_abrir(void) {
   if (v >= 0 && farolsinal_uso_limpar_alvo) farolsinal_uso_limpar_alvo(NULL);
   return v;
 }
+int detail_credito_episodio(int *temp, int *epis) {
+  int origem = 0, reassistindo;
+  if (!aberto || saindo || pessoaAberta) return -1;
+  if (!episodioPadrao(temp, epis, &origem)) return 0;
+  // Episodio pedido (1), parado no meio (2) ou reassistida aberta valem na hora.
+  // O primeiro da serie (0) e o que sai das marcas desta TV (3) so depois que o
+  // Trakt respondeu: as marcas podem ser so parte do historico, e quem parou em
+  // T3E5 recomecaria em T1E1 ou logo depois do ultimo visto aqui.
+  // Reassistida sem nada feito ainda e o primeiro da lista, como o caso 0.
+  if (origem == 1 || origem == 2) return 2;
+  reassistindo = rewatch_ativa(cat_item(idx)->imdb);
+  if (!reassistindo && trakt_ativo() && !extras_progresso_pronto() && extras_carregando()) return 0;
+  return origem == 3 && (!reassistindo || rewatch_feitos(cat_item(idx)->imdb) > 0) ? 2 : 1;
+}
+int detail_credito_toca(const CatItem *c) {
+  return creditotoca_tomar(&tocaCredito, c ? c->imdb : NULL, c ? c->tmdb : 0, c ? c->tipo : NULL);
+}
 void detail_trilha_notar(void) { trilhaPendente = 1; }
 void detail_volta_notar(int novo) {
   int trilha = trilhaPendente;
@@ -12416,6 +12470,8 @@ void detail_volta_notar(int novo) {
   voltaEstado[nVolta].nivel=nivel; voltaEstado[nVolta].botao=botao;
   voltaEstado[nVolta].temporada=temporada; voltaEstado[nVolta].aba=abaInfo;
   voltaEstado[nVolta].cbSec = cbAtivo() ? cbSecao() : -1;
+  voltaEstado[nVolta].cbItem = cbItemSecao();
+  voltaEstado[nVolta].cbAba = cbAtivo() ? cbAbaSecao() : 0;
   voltaEstado[nVolta].y=scrollY;
   memcpy(voltaEstado[nVolta].colunas,foco.colunaLembrada,sizeof voltaEstado[nVolta].colunas);
   voltaPilha[nVolta++] = idx;

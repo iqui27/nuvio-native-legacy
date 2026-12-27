@@ -2,6 +2,7 @@
 // tamanho, opacidade, brilho, escala, posicao, conexoes, quantidade), a lista aberta leva
 // a esquerda um desenho vivo que acompanha o valor em foco: o relogio anda, o tanque enche,
 // a letra cresce. O que nao e numero (Automatico, Sem limite) mostra o seu simbolo.
+#define INS_COR pcAcento()   // o que a medida enche: a cor de destaque, como nos emblemas
 enum { INS_NADA = 0, INS_TEMPO, INS_TAM, INS_OPAC, INS_LUZ, INS_ESCALA, INS_POS, INS_VIAS, INS_CARTAZES, INS_VAO, INS_LADO, INS_LARG, INS_CANTO, INS_PROG, INS_NIVEL, INS_ICONE };
 #define INS_W 184.0f
 static NvMola insK, insTroca;            // o ponteiro (0..1 ou o fator) e a virada do texto
@@ -142,7 +143,7 @@ static void insMostrador(float cx, float cy, float f, float a) {
     insCor(cx + 56.0f * sinf(an) - s * 0.5f, cy - 56.0f * cosf(an) - s * 0.5f, s, s, s, NV_C_GLASS_FG, (0.22f + 0.68f * on) * a);
   }
   gfx_arco((GfxRect){ x, y, d, d }, 9.0f, 0, 0.9995f, 1, 1, 1, 0.10f * a);
-  if (m > 0.002f) gfx_arco((GfxRect){ x, y, d, d }, 9.0f, f < 0 ? 1 - m : 0, m, GFX_TOK_RGB(NV_C_AJ_PECA_8FB8FF), a);
+  if (m > 0.002f) gfx_arco((GfxRect){ x, y, d, d }, 9.0f, f < 0 ? 1 - m : 0, m, GFX_TOK_RGB(INS_COR), a);
   px = cx + (d * 0.5f - 4.5f) * sinf(ang); py = cy - (d * 0.5f - 4.5f) * cosf(ang);
   insCor(px - 9, py - 9, 18, 18, 9, NV_C_GLASS_FG, a);
 }
@@ -190,7 +191,7 @@ static void insDesenhar(int op, GfxRect r, float a) {
       float base = op == AJ_LEG2_TAMANHO || op == AJ_LEG1_TAMANHO ? 34.0f : 56.0f, px = base * triClamp(k, 0.4f, 3.0f);
       TxtLinha l = txt_linha_bruta(AJ_TEXTO(TXT_AJ_NUM110), "Aa", AJ_TX);
       float z = px / 110.0f, meia = 110.0f * 0.36f * z;
-      for (i = -1; i < 2; i += 2) insCor(cx - 66, cy + (float)i * (meia + 9) - 1, 132, 2, 1, NV_C_AJ_PECA_8FB8FF, 0.8f * a);   // as guias medem a letra
+      for (i = -1; i < 2; i += 2) insCor(cx - 66, cy + (float)i * (meia + 9) - 1, 132, 2, 1, INS_COR, 0.8f * a);   // as guias medem a letra
       gfx_transformar(cx, cy, z, 0, 0);
       txt_desenhar_alpha(l, cx - l.w * 0.5f, cy - l.h * 0.5f, a);
       gfx_sem_transformar();
@@ -204,34 +205,34 @@ static void insDesenhar(int op, GfxRect r, float a) {
     } else if (t == INS_VIAS) {
       for (i = 0; i < 4; i++) {
         float on = triClamp(k - (float)i, 0, 1), y = cy - 45 + (float)i * 30, w = 118, x = cx - w * 0.5f;
-        insCor(x, y - 3, w, 6, 3, NV_C_GLASS_FG, 0.12f * a); insCor(x, y - 3, w * on, 6, 3, NV_C_AJ_PECA_8FB8FF, a);
+        insCor(x, y - 3, w, 6, 3, NV_C_GLASS_FG, 0.12f * a); insCor(x, y - 3, w * on, 6, 3, INS_COR, a);
         insCor(x + w * on - 8, y - 8, 16, 16, 8, NV_C_GLASS_FG, on * a);
       }
     } else if (t == INS_CARTAZES) {
       for (i = 0; i < 24; i++) {
         float on = triClamp(k - (float)i, 0, 1), s = 0.7f + 0.3f * on, x = cx - 70 + (float)(i % 6) * 24 + 10, y = cy - 54 + (float)(i / 6) * 29 + 13;
-        insCor(x - 9, y - 12, 18, 24, 4, NV_C_GLASS_FG, 0.08f * a); insCor(x - 9 * s, y - 12 * s, 18 * s, 24 * s, 4, i % 5 == 2 ? NV_C_AJ_PECA_8FB8FF : NV_C_GLASS_FG, 0.85f * on * a);
+        insCor(x - 9, y - 12, 18, 24, 4, NV_C_GLASS_FG, 0.08f * a); insCor(x - 9 * s, y - 12 * s, 18 * s, 24 * s, 4, i % 5 == 2 ? INS_COR : NV_C_GLASS_FG, 0.85f * on * a);
       }
     } else if (t == INS_VAO) {   // duas fileiras que se afastam
       float v = 8 + 46 * triClamp(k, 0, 1);
       for (i = 0; i < 4; i++) { insCor(cx - 70 + (float)i * 36, cy - v * 0.5f - 36, 30, 36, 5, NV_C_GLASS_FG, 0.75f * a); insCor(cx - 70 + (float)i * 36, cy + v * 0.5f, 30, 36, 5, NV_C_GLASS_FG, 0.4f * a); }
-      insCor(cx - 1.5f, cy - v * 0.5f + 2, 3, v - 4, 1.5f, NV_C_AJ_PECA_8FB8FF, a);
+      insCor(cx - 1.5f, cy - v * 0.5f + 2, 3, v - 4, 1.5f, INS_COR, a);
     } else if (t == INS_LADO) {
       float v = 4 + 34 * triClamp(k, 0, 1);
       for (i = -1; i < 2; i++) insCor(cx - 20 + (float)i * (40 + v), cy - 30, 40, 60, 6, NV_C_GLASS_FG, (i ? 0.4f : 0.85f) * a);
     } else if (t == INS_LARG) {
       float w = 46 + 78 * triClamp(k, 0, 1), hh = fminf(w * 1.3f, h - 22);
-      insCor(cx - w * 0.5f, cy - hh * 0.5f - 8, w, hh, 10, NV_C_AJ_PECA_8FB8FF, 0.9f * a);
+      insCor(cx - w * 0.5f, cy - hh * 0.5f - 8, w, hh, 10, INS_COR, 0.9f * a);
       insCor(cx - w * 0.5f, cy + hh * 0.5f + 2, w, 3, 1.5f, NV_C_GLASS_FG, a); insCor(cx - w * 0.5f, cy + hh * 0.5f - 3, 3, 13, 1.5f, NV_C_GLASS_FG, a); insCor(cx + w * 0.5f - 3, cy + hh * 0.5f - 3, 3, 13, 1.5f, NV_C_GLASS_FG, a);
     } else if (t == INS_CANTO) {
-      gfx_cor((GfxRect){ cx - 52, cy - 66, 104, 132 }, 46.0f * triClamp(k, 0, 1) / 132.0f, GFX_TOK_RGB(NV_C_AJ_PECA_8FB8FF), 0.9f * a);
+      gfx_cor((GfxRect){ cx - 52, cy - 66, 104, 132 }, 46.0f * triClamp(k, 0, 1) / 132.0f, GFX_TOK_RGB(INS_COR), 0.9f * a);
     } else if (t == INS_PROG) {   // quanto do filme ja passou
       insCor(cx - 74, cy - 50, 148, 83, 12, NV_C_GLASS_FG, 0.14f * a);
       gfx_icone((GfxRect){ cx - 18, cy - 27, 36, 36 }, op == AJ_CW_CONCLUIDO && k > 0.5f ? "aj_check" : "aj_play", GFX_TOK_RGB(NV_C_GLASS_FG), 0.9f * a);
-      insCor(cx - 74, cy + 46, 148, 9, 4.5f, NV_C_GLASS_FG, 0.16f * a); insCor(cx - 74, cy + 46, fmaxf(9, 148 * triClamp(k, 0, 1)), 9, 4.5f, NV_C_AJ_PECA_8FB8FF, a);
+      insCor(cx - 74, cy + 46, 148, 9, 4.5f, NV_C_GLASS_FG, 0.16f * a); insCor(cx - 74, cy + 46, fmaxf(9, 148 * triClamp(k, 0, 1)), 9, 4.5f, INS_COR, a);
     } else if (t == INS_NIVEL) {
       int n = OPCOES[op].max - OPCOES[op].min + 1;
-      for (i = 0; i < n; i++) { float on = triClamp(k - (float)i, 0, 1), hb = 34 + 78.0f * (float)i / (float)(n - 1), w = 18, x = cx - (float)n * 14 + (float)i * 28 + 5; insCor(x, cy + 56 - hb, w, hb, 6, NV_C_GLASS_FG, 0.12f * a); insCor(x, cy + 56 - hb * on, w, hb * on, 6, NV_C_AJ_PECA_8FB8FF, a); }
+      for (i = 0; i < n; i++) { float on = triClamp(k - (float)i, 0, 1), hb = 34 + 78.0f * (float)i / (float)(n - 1), w = 18, x = cx - (float)n * 14 + (float)i * 28 + 5; insCor(x, cy + 56 - hb, w, hb, 6, NV_C_GLASS_FG, 0.12f * a); insCor(x, cy + 56 - hb * on, w, hb * on, 6, INS_COR, a); }
     } else gfx_icone((GfxRect){ cx - 34, cy - 34, 68, 68 }, r2Icone(op), GFX_TOK_RGB(NV_C_GLASS_FG), a);
     if (sim && sim[0] && (t == INS_TAM || t == INS_CARTAZES || t == INS_POS)) {   // Automatico, Desligado: o simbolo por cima
       insCor(cx - 34, cy - 34, 68, 68, 34, NV_C_AJ_PECA_FUNDO_1, 0.96f * sa);
@@ -266,8 +267,8 @@ static void insPasso(int op, GfxRect r, float a, int viva) {   // ‹ 5 s ›, a
   if (fo) gfx_sem_transformar();
   y = q.y + q.h + 24;
   insCor(r.x + 4, y, r.w - 8, 7, 3.5f, NV_C_GLASS_FG, 0.14f * a);
-  if (o->min < 0) { float z = -(float)o->min / (float)(o->max - o->min), x0 = fminf(fr, z), x1 = fmaxf(fr, z); insCor(r.x + 4 + (r.w - 8) * x0, y, (r.w - 8) * (x1 - x0), 7, 3.5f, NV_C_AJ_PECA_8FB8FF, a); insCor(r.x + 2.5f + (r.w - 8) * z, y - 5, 3, 17, 1.5f, NV_C_GLASS_FG, 0.6f * a); }
-  else insCor(r.x + 4, y, (r.w - 8) * fr, 7, 3.5f, NV_C_AJ_PECA_8FB8FF, a);
+  if (o->min < 0) { float z = -(float)o->min / (float)(o->max - o->min), x0 = fminf(fr, z), x1 = fmaxf(fr, z); insCor(r.x + 4 + (r.w - 8) * x0, y, (r.w - 8) * (x1 - x0), 7, 3.5f, INS_COR, a); insCor(r.x + 2.5f + (r.w - 8) * z, y - 5, 3, 17, 1.5f, NV_C_GLASS_FG, 0.6f * a); }
+  else insCor(r.x + 4, y, (r.w - 8) * fr, 7, 3.5f, INS_COR, a);
   insCor(r.x + 4 + (r.w - 8) * fr - 9, y - 5.5f, 18, 18, 9, NV_C_GLASS_FG, a);
   if (viva) {
     ponteiro_alvo(q.x, q.y, q.w * 0.3f, q.h, NULL, rpPontPasso, -1, 0); ponteiro_alvo(q.x + q.w * 0.7f, q.y, q.w * 0.3f, q.h, NULL, rpPontPasso, 1, 0);

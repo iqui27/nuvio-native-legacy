@@ -159,6 +159,7 @@ int  grupo_motor_adicionar_membro(GrupoMotor *m, const char *id, const char *nom
 int  grupo_motor_carta_casa_filtro(const GrupoCarta *c, const GrupoFiltro *f);
 void grupo_motor_aplicar_filtro(GrupoMotor *m, GrupoFiltro f);
 void grupo_motor_limpar_filtros(GrupoMotor *m);
+void grupo_motor_embaralhar(GrupoMotor *m);
 
 int  grupo_motor_abrir_votacao(GrupoMotor *m);
 int  grupo_motor_super_disponivel(const GrupoMotor *m);
@@ -206,6 +207,7 @@ GrupoMotor       *grupo_motor_mut(void);
 
 void grupo_aplicar_filtro(GrupoFiltro f);
 void grupo_limpar_filtros(void);
+void grupo_embaralhar(void);
 int  grupo_sugerir(int idxSug);
 int  grupo_abrir_votacao(void);
 int  grupo_votar(int voto);

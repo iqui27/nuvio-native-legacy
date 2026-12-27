@@ -17,6 +17,8 @@ int main(void) {
   idioma = IDIOMA_EN; const char *en = nota_filme("tt0816692", NOTA_ANTES); assert(en && strcmp(pt, en));
   idioma = IDIOMA_DE; assert(nota_filme("tt0816692", NOTA_ANTES) == en);   // sem traducao: ingles
   assert(!nota_filme("tt9999999", 0) && !nota_filme("", 0) && !nota_filme(NULL, 0) && !nota_filme("tt0816692", 9));
+  const NotaFicha *f = nota_filme_ficha("tt0816692");
+  assert(f && !strcmp(f->musica, "Hans Zimmer") && f->minutos == 169 && !nota_filme_ficha("tt9999999"));
   assert(nota_decada(1994) && nota_decada(1990) == nota_decada(1999) && !nota_decada(1890));
   printf("notasfilmes: ok (%d textos em %d titulos)\n", textos, n);
   return 0;

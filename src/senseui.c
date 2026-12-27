@@ -46,6 +46,7 @@ extern __attribute__((weak)) int seguro_perfil_ativo(void);
 extern __attribute__((weak)) int farolsinal_recomendar(void);
 extern __attribute__((weak)) int sensesofa_ativo(void);
 #include "senseluz.h"
+#include "movimento.h"
 #include "sensesaude.h"
 extern __attribute__((weak)) GLuint avatar_store_textura(int indice);
 extern __attribute__((weak)) void menu_avatar_d21(float x, float y, float size, float alpha);
@@ -404,16 +405,11 @@ static float barraRecuo(void) {
   return SUI_PAD_BASE;
 }
 
-static GfxMini lavagem;
-static int lavagemRed = -1;
-static int lavagemPasso = -1;
-static int lavagemModo = -1;
+static GfxPanoCache lavagem;
 
 static void liberarMinis(void) {
-  gfx_mini_liberar(&lavagem);
-  lavagemRed = -1;
-  lavagemPasso = -1;
-  lavagemModo = -1;
+  gfx_mini_liberar(&lavagem.m);
+  lavagem.tem = 0;
 }
 
 static const char *const IDLE_SUGS[SUI_IDLE_SUG_N] = {
@@ -3074,6 +3070,7 @@ static unsigned corPx(int r, int g, int b, float a) {
   if (a > 1.0f) a = 1.0f;
   return ((unsigned)r << 24) | ((unsigned)g << 16) | ((unsigned)b << 8) | (unsigned)(a * 255.0f + 0.5f);
 }
+static unsigned corPxTok(unsigned tok, float a) { return corPx((int)(tok >> 24), (int)((tok >> 16) & 255u), (int)((tok >> 8) & 255u), GFX_TOK_A(tok) * a); }
 // UM SO MATERIAL (SENSE.md 3, 23/12): grafite do alto #1A1B1F a base #0F1012, o
 // veu de 300 px com a dobra colorida nos 760 px da direita e o fio de 6 %, em
 // Vidro e em Solido. Feito, desfeito e erro nao tingem o palco. O veu e assado
@@ -3081,24 +3078,26 @@ static unsigned corPx(int r, int g, int b, float a) {
 static void desenharPalco(GfxRect st, float a) {
   static const float POS[3] = { 0.0f, 0.22f, 1.0f };
   const unsigned cor[3] = { corPx(26, 27, 31, a), corPx(19, 20, 23, a), corPx(15, 16, 18, a) };
-  const int mw = 640, mh = 360;
   int red = ajustes_animacoes_reduzidas();
-  float raio = palcoRaio(), rn = normR(raio, st.h), faixa = st.h < 300.0f ? st.h : 300.0f, larg = SUI_W;
-  int passo = red ? 0 : (int)(S.auroraFase * 11.0f);
+  float raio = palcoRaio(), rn = normR(raio, st.h), faixa = st.h < 640.0f ? st.h : 640.0f;
   GfxRecorteAnt ant;
   gfx_sombra_caixa(st, raio, 0.0f, 20.0f, 60.0f, corPx(0, 0, 0, 0.40f * a));
   gfx_degrade(st, raio, 0, 3, POS, cor);
   S.washPasses = 1;
   ant = gfx_recorte_dentro(st.x, st.y, st.w, faixa);
-  if (!gfx_mini_ativo() && gfx_mini_alvo(&lavagem, mw, mh)) {
-    if (lavagemPasso != passo || lavagemModo != (int)larg || lavagemRed != red) {
-      gfx_mini_comecar(&lavagem, 0.0f, 0.0f, (float)mw / larg);
-      gfx_sense_material((GfxRect){ 0.0f, 0.0f, larg, 300.0f }, 0.0f, GFX_SM_PAINEL, red ? 1.0f : 0.0f, larg, 0.0f, 1.0f);
-      gfx_mini_terminar();
-      lavagemPasso = passo; lavagemModo = (int)larg; lavagemRed = red;
+  // A SEDA (Fluxo 04, 26/12): a dobra fica nos 760 px da direita e sem a linha clara, que
+  // cruzaria titulos e cartoes. Parada em repouso; anda enquanto ouve ou pensa.
+  { static float fase, vel, ativo, ativoV;
+    float vivo = S.ouvindo || S.est == SENSE_EST_PENSANDO ? 1.0f : 0.0f, dt = anim_dt_quadro;
+    GfxPano p;
+    if (!red && dt > 0.0f) {
+      ativo = mov_mola_assenta(&ativoV, ativo, vivo, dt, 5.0f, 1.0f);
+      vel += (1.1f * vivo - vel) * (1.0f - expf(-1.1f * dt));
+      if (vivo < 0.5f && vel < 0.02f) vel = 0.0f;
+      fase += vel * dt; if (fase > 6283.0f) fase -= 6283.0f;
     }
-    gfx_mini_desenhar(&lavagem, (GfxRect){ st.x, st.y, st.w, st.w * (float)mh / (float)mw }, raio, a);
-  } else gfx_sense_material((GfxRect){ st.x, st.y, st.w, 300.0f }, raio, GFX_SM_PAINEL, red ? 1.0f : 0.0f, st.w, 0.0f, a);
+    p = (GfxPano){ SUI_W, faixa, red ? 1.7f : 1.7f + fase, 1.0f, red ? 0.0f : ativo, 1.0f, 0.0f };
+    gfx_sense_pano_assado(&lavagem, st, raio, &p, a); }
   gfx_recorte_voltar(ant);
   anelTok(st, rn, 1.0f, NV_C_GLASS_SEG, a);
 }
@@ -3241,17 +3240,22 @@ static int sofaSessaoCena(void) {
   return S.est == SENSE_EST_PRONTO && S.resp.nBlocos > 1 && S.resp.blocos[0].tipo == SENSE_B_ACAO &&
          S.resp.blocos[0].acaoTipo == SENSE_AC_SOFA && acaoTemPartSessao(&S.resp.blocos[0]);
 }
-// Cartaz das pranchas: raio 18, fio claro de 1 em repouso; no foco, aro branco
-// de 4 colado na borda e sombra (com ou sem Contorno do vidro).
+// CARTAZ (26/12): sem aro. Em foco cresce 6 % com sombra neutra e as vizinhas ganham um veu na
+// propria imagem. `cartazSoma` e quanto algum cartaz do quadro tem o foco.
+static float cartazSoma, cartazSomaQ;
+static void cartazQuadro(void) { cartazSoma = cartazSomaQ; cartazSomaQ = 0.0f; }
 static void cartaz(const char *poster, GLuint tex, GfxRect r, float raio, float esp, float foco, float a) {
-  float rn = normR(raio, r.h), f = foco > 1.0f ? 1.0f : foco < 0.0f ? 0.0f : foco;
-  (void)poster;
-  if (f > 0.01f) gfx_sombra_caixa(r, raio, 0.0f, 12.0f, 28.0f, corPx(0, 0, 0, 0.42f * f * a));
+  float f = foco > 1.0f ? 1.0f : foco < 0.0f ? 0.0f : foco, e = ajustes_animacoes_reduzidas() ? 0.0f : fminf(0.06f, 24.0f / r.h) * foco, rn;
+  (void)poster; (void)esp;
+  if (f > cartazSomaQ) cartazSomaQ = f;
+  r = (GfxRect){ r.x - r.w * e * 0.5f, r.y - r.h * e * 0.5f, r.w * (1.0f + e), r.h * (1.0f + e) };
+  rn = normR(raio, r.h);
+  if (f > 0.01f) gfx_sombra_caixa(r, raio, 0.0f, 18.0f, 40.0f, corPx(0, 0, 0, 0.46f * f * a));
   /* arte cheia: o GFX_CARD escurece 20 % sem foco e as pranchas nao */
   if (tex) gfx_rect(r, tex, GFX_ARTE_M6, 0.0f, 0.0f, 0.0f, rn, 1.0f, 1, 1, a);
   else corTok(r, rn, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_INFO, a);
-  gfx_anel(r, rn, 1.0f, 1, 1, 1, 0.12f * (1.0f - f) * a);
-  if (f > 0.01f) gfx_anel_fora(r, rn, -2.0f, esp, 1, 1, 1, f * a);
+  { float k = (1.0f - f) * cartazSoma;
+    if (k > 0.004f) gfx_cor(r, rn, GFX_TOK_RGB(NV_C_DOCK_VEU), 0.40f * k * a); }
 }
 enum { LEG_RESPOSTA = 0, LEG_SOFA, LEG_MIX, LEG_JANELA, LEG_GUIADA };
 static void desenharPosterGrade(const SenseTitulo *st, GfxRect r, float foco, float a, int leg) {
@@ -3309,11 +3313,14 @@ static const char *iconeDoRotulo(const char *rot) {
 // #101827. Sem azul nem lilas em selecao e foco (SENSE.md 3).
 static void pilulaFundo(GfxRect r, float fo, float a) {
   if (fo > 0.01f) gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 10.0f, 24.0f, corPx(0, 0, 0, 0.34f * fo * a));
-  if (ajustes_vidro()) gfx_cor(r, 0.5f, 1, 1, 1, 0.063f * (1.0f - fo) * a);
-  else corTok(r, 0.5f, NV_C_SOLID_CHIP, (1.0f - fo) * a);
-  gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.07f * (1.0f - fo) * a);
+  gfx_cor(r, 0.5f, 1, 1, 1, 0.11f * (1.0f - fo) * a);
+  { GfxRecorteAnt q = gfx_recorte_dentro(r.x - 1.0f, r.y - 1.0f, r.w + 2.0f, r.h * 0.5f + 1.0f);   /* o fio de luz, so em cima */
+    gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.13f * (1.0f - fo) * a);
+    gfx_recorte_voltar(q); }
   if (fo > 0.01f) {
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F8FAFF), fo * a);
+    static const float P[2] = { 0.0f, 1.0f };
+    const unsigned c[2] = { corPxTok(NV_C_DOCK_FOLHA_1, fo * a), corPxTok(NV_C_DOCK_FOLHA_2, fo * a) };
+    gfx_degrade(r, r.h * 0.5f, 0, 2, P, c);
     if (ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * fo * a);
   }
 }
@@ -3389,22 +3396,29 @@ static void desenharChromeDireita(float a) {
   avatarRelogio(dir - REL_PAD, cy, a);
 }
 
-// O campo do pedido (V8v4O): vidro neutro com o azul leve a esquerda. A luz viva
-// so entra Ouvindo e Pensando; em foco o campo vira papel (rfEqe).
+// O campo do pedido: #0B1120 com um fio. Em foco acende por dentro, do simbolo para a direita, e
+// nunca fica branco. Ouvindo e pensando, o fio de luz do Sense (senseluz.h) anda na base.
+static SenseLuz barraLuz;
 static void barraFundo(GfxRect r, float f, float a) {
-  float raio = r.h * 0.5f, stl = ajustes_animacoes_reduzidas() ? 1.0f : 0.0f;
-  if (S.est == SENSE_EST_PENSANDO || S.ouvindo) {
-    gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_091020), 0.55f * a);
-    if (S.ouvindo) gfx_sense_material(r, raio, GFX_SM_RIM, stl, 1.0f, 0, a);
-    else gfx_sense_material(r, raio, GFX_SM_FLUIDO, stl, 0, 0, a);
-    return;
+  static Uint32 em;
+  Uint32 agora = SDL_GetTicks();
+  int red = ajustes_animacoes_reduzidas(), wash = senseWashEstado();
+  SenseLuzEstado e = S.ouvindo ? SL_OUVINDO : S.est == SENSE_EST_PENSANDO ? SL_PENSANDO : wash == 1 ? SL_FEITO : wash == 2 ? SL_ERRO : wash ? SL_DESFEITO : SL_REPOUSO;
+  if (!em || agora - em > 500u) sense_luz_zera(&barraLuz);
+  if (e != barraLuz.estado) sense_luz_estado(&barraLuz, e, 0.0f);
+  if (agora != em) sense_luz_passo(&barraLuz, em ? (float)(agora - em) / 1000.0f : 0.0f, 0.0f, red);
+  em = agora;
+  gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SENSE_CAMPO_FUNDO), (1.0f - f) * a);
+  gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.12f * (1.0f - f) * a);
+  if (f > 0.01f) {
+    static const float P[4] = { 0.0f, 0.36f, 0.75f, 1.0f }, Q[2] = { 0.0f, 0.5f };
+    const unsigned c[4] = { corPxTok(NV_C_SENSE_CAMPO_1, f * a), corPxTok(NV_C_SENSE_CAMPO_2, f * a), corPxTok(NV_C_SENSE_CAMPO_3, f * a), corPxTok(NV_C_SENSE_CAMPO_4, f * a) };
+    const unsigned l[2] = { corPx(255, 255, 255, 0.09f * f * a), corPx(255, 255, 255, 0.0f) };
+    gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 8.0f, 22.0f, corPx(0, 0, 0, 0.35f * f * a));
+    gfx_degrade(r, r.h * 0.5f, 1, 4, P, c);
+    gfx_degrade(r, r.h * 0.5f, 0, 2, Q, l);
   }
-  { static const float POS[3] = { 0.0f, 0.22f, 0.50f };
-    const unsigned cor[3] = { corPx(127, 155, 255, 0.22f * (1.0f - f) * a), corPx(160, 139, 255, 0.08f * (1.0f - f) * a), corPx(160, 139, 255, 0.0f) };
-    gfx_cor(r, 0.5f, 1, 1, 1, 0.04f * (1.0f - f) * a);
-    gfx_degrade(r, raio, 1, 3, POS, cor);
-    gfx_anel(r, 0.5f, 1.0f, 1, 1, 1, 0.07f * (1.0f - f) * a); }
-  if (f > 0.01f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F8FAFF), f * a);
+  if (barraLuz.anda || barraLuz.x[SL_BRILHO] > 0.01f) sense_luz_desenhar(&barraLuz, r, r.h * 0.5f, red, a);
 }
 static int tintaMix(int de, int para, float f);
 static void desenharPilhaFrase(float a, Uint32 agora) {
@@ -3417,11 +3431,14 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
     for (int i = 0; i < S.nTargs; i++) if (S.targs[i].tipo == TARG_INPUT) { f = S.animTarg[i]; break; }
   f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
   barraFundo(r, f, a);
-  if (f > 0.01f && ajustes_vidro_contorno()) gfx_anel_fora(r, 0.5f, 3.0f, 2.0f, 1, 1, 1, 0.92f * f * a);
+  f = 0.0f;   /* o campo nao vira papel: a letra segue branca */
 
   /* marca de 28; com estado (feito, erro, desfeito) ela encolhe para 20 dentro
      de um aro de 34 e ganha o selo de 20 no canto (G6MdXo, D8S0lj, s9twd) */
-  if (!washEst || palcoTipo() == PALCO_RESPOSTA) marcaSense((GfxRect){ r.x + 10.0f, cy - 14.0f, 28.0f, 28.0f }, a);
+  if (!washEst || palcoTipo() == PALCO_RESPOSTA) {
+    GfxRect m = { r.x + 10.0f, cy - 14.0f, 28.0f, 28.0f };
+    if (!sense_marca_desenhar(&barraLuz, m, ajustes_animacoes_reduzidas(), a)) marcaSense(m, a);
+  }
   else {
     unsigned tok = washEst == 1 ? NV_C_GREEN : washEst == 2 ? NV_C_STATUS_RED : NV_C_AMBER;
     const char *ico = washEst == 1 ? "aj_check" : washEst == 2 ? "aj_minus" : "aj_undo-2";
@@ -3541,13 +3558,6 @@ static void desenharPaginaAoLadoTitulo(float a) {
     float titW = tit && tit[0] ? tituloLarg(TXT_SENSE_40, tit) : 0.0f, mx = tituloLargMax();
     if (titW > mx) titW = mx;
     txtC(TXT_G18M, pagBuf, TINTA_APOIO, SUI_X + SUI_PAD_X + titW + 24.0f, y0 + 144.0f, 200.0f, a); }
-}
-
-// Foco circular de avatar (anel de acento fora, como nos trilhos).
-static void anelFocoRedondo(GfxRect r, float f, float a) {
-  // o9z2A: aro branco de 3 so no foco; quem esta no sofa leva o fio claro e o "No sofá".
-  if (f <= 0.02f) return;
-  gfx_anel_fora(r, 0.5f, -1.5f, 3.0f, 1, 1, 1, f * a);
 }
 
 static int acaoTemPartSessao(const SenseBloco *bl) {
@@ -3687,6 +3697,12 @@ static int sofaSlot(int idx, char *nome, size_t cap, int *est, int *sel) {
     if (senseacao_sofa_slot(s, &ix, nome, cap, est, sel) && ix == idx) return 1;
   return 0;
 }
+static void pilulaFocoNome(GfxRect r, float a) {
+  static const float P[2] = { 0.0f, 1.0f };
+  const unsigned c[2] = { corPxTok(NV_C_DOCK_FOLHA_1, a), corPxTok(NV_C_DOCK_FOLHA_2, a) };
+  gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 6.0f, 18.0f, corPx(0, 0, 0, 0.22f * a));
+  gfx_degrade(r, r.h * 0.5f, 0, 2, P, c);
+}
 static void desenharCenaSofa(float curY, float a) {
   float L = SUI_X + SUI_PAD_X, esq = L - 8.0f, dir = L + SUI_CONT_W + 8.0f;
   int n = senseacao_sofa_contagem(), antes = 0, depois = 0;
@@ -3727,12 +3743,14 @@ static void desenharCenaSofa(float curY, float a) {
       if (depois) { float s = (dir - cx) / 196.0f; k = s < 0.9f ? 0.45f : s < 1.9f ? 0.60f : 1.0f; }
       if (antes && cx - esq < 160.0f) k = 0.60f;
       k += (1.0f - k) * f;
-      if (f > 0.01f) gfx_sombra_caixa(av, 60.0f, 0.0f, 10.0f, 26.0f, corPx(0, 0, 0, 0.40f * f * a));
+      // O rosto chega perto (1,10 e 6 px acima), sem anel; o nome vira a pilula branca.
+      { float e = ajustes_animacoes_reduzidas() ? 0.0f : 0.10f * S.animTarg[i];
+        av = (GfxRect){ av.x - 60.0f * e, av.y - 60.0f * e - 6.0f * f, 120.0f * (1.0f + e), 120.0f * (1.0f + e) }; }
       avatarSense(t->idx, nome, av, TXT_PAPEL_T34, k * (bloq ? 0.55f + 0.45f * f : 1.0f) * a);
-      if (sel && !bloq) gfx_anel(av, 0.5f, 1.0f, 1, 1, 1, 0.22f * (1.0f - f) * k * a);
-      anelFocoRedondo(av, f, k * a);
       { float w = (float)txt_largura(TXT_PAPEL_BODY_L, nome); if (w > 160.0f) w = 160.0f;
-        txtC(TXT_PAPEL_BODY_L, nome, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), cx - w * 0.5f, av.y + 142.0f, 160.0f, k * a); }
+        av = (GfxRect){ t->r.x, t->r.y, 120.0f, 120.0f };
+        if (f > 0.01f) pilulaFocoNome((GfxRect){ cx - w * 0.5f - 16.0f, av.y + 124.0f, w + 32.0f, 36.0f }, f * a);
+        txtC(TXT_PAPEL_BODY_L, nome, tintaMix(243, 16, f), tintaMix(242, 24, f), tintaMix(239, 40, f), cx - w * 0.5f, av.y + 142.0f, 160.0f, k * a); }
       st = est == 2 ? i18n(FT_SENSE_SOFA_PROTEGIDO) : est == 3 ? i18n("Perfil infantil") : est == 5 ? i18n("Indisponível")
          : sel ? i18n("No sofá") : est == 4 ? i18n(FT_SENSE_SOFA_SEM_GOSTO) : "";
       if (st[0]) {
@@ -4039,16 +4057,17 @@ static void desenharCenaTempo(const SenseBloco *bl, float curY, float a) {
       snprintf(ab, sizeof ab, i18n("Até %s"), hm);
       txtC(TXT_SENSE_DIAL, hb, 255, 255, 255, ox - (float)txt_largura(TXT_SENSE_DIAL, hb) * .5f, oy - 17.0f, 360.0f, a);
       txtC(TXT_PAPEL_BODY_L, ab, 200, 214, 238, ox - (float)txt_largura(TXT_PAPEL_BODY_L, ab) * .5f, oy + 47.0f, 300.0f, a); }
-    if (fDial > 0.01f) gfx_anel_fora(ar, .5f, 14.0f, 3.0f, 1, 1, 1, fDial * a);
     /* - e + de 58, com centros a 273 e 270; apagados no limite */
     { GfxRect m = { ox - 302.0f, oy - 29.0f, 58.0f, 58.0f }, p = { ox + 241.0f, oy - 29.0f, 58.0f, 58.0f };
       float am = dialMin <= 15 ? .32f : 1.0f, ap = dialMin >= 180 ? .32f : 1.0f;
       corTok(m, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * am);
       corTok(p, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * ap);
-      gfx_cor((GfxRect){ m.x + 20.0f, m.y + 30.0f, 18.0f, 4.0f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_F2F5FF), a * am);
-      gfx_cor((GfxRect){ p.x + 20.0f, p.y + 30.0f, 19.0f, 4.0f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_F2F5FF), a * ap);
-      gfx_cor((GfxRect){ p.x + 27.5f, p.y + 22.5f, 4.0f, 7.5f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_F2F5FF), a * ap);
-      gfx_cor((GfxRect){ p.x + 27.5f, p.y + 34.0f, 4.0f, 7.5f }, 0, GFX_TOK_RGB(NV_C_HOME21_C_F2F5FF), a * ap); } }
+      /* com o foco no relogio, quem acende sao o - e o +: sao eles que as setas usam */
+      float cr = anim_mistura(0.95f, 0.063f, fDial), cg = anim_mistura(0.96f, 0.094f, fDial), cb = anim_mistura(1.0f, 0.157f, fDial);
+      if (fDial > 0.01f) { pilulaFocoNome(m, fDial * a * am); pilulaFocoNome(p, fDial * a * ap); }
+      gfx_cor((GfxRect){ m.x + 20.0f, m.y + 27.0f, 18.0f, 4.0f }, 0, cr, cg, cb, a * am);
+      gfx_cor((GfxRect){ p.x + 20.0f, p.y + 27.0f, 18.0f, 4.0f }, 0, cr, cg, cb, a * ap);
+      gfx_cor((GfxRect){ p.x + 27.0f, p.y + 20.0f, 4.0f, 18.0f }, 0, cr, cg, cb, a * ap); } }
 }
 
 // Tracos de 40 x 6 (passo 48): feitos no azul do Sense, o atual branco, os que
@@ -4686,6 +4705,7 @@ static void desenharEscutaCompacta(float a) {
 
 // O que ha dentro do palco, abaixo da barra.
 static void desenharCena(float a) {
+  cartazQuadro();
   if (S.pausa) {
     psDesenhar(a);
   } else if (S.overlay) {
@@ -5130,7 +5150,7 @@ int senseui_shot_acionar(int tipo, int idx) {
   return 1;
 }
 int senseui_shot_dot_draw_calls(void) { return S.dotDrawCalls; }
-int senseui_shot_mini_alocado(void) { return (lavagem.tex != 0) ? 1 : 0; }
+int senseui_shot_mini_alocado(void) { return (lavagem.m.tex != 0) ? 1 : 0; }
 unsigned senseui_shot_diag_no_tok(int n) {
   for (int b = 0; b < S.resp.nBlocos; b++) {
     if (S.resp.blocos[b].tipo == SENSE_B_DIAG)
