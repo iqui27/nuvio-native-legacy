@@ -538,6 +538,10 @@ float txt_bloco_corta(TxtEstilo es, const char *s, int r, int g, int b,
 }
 
 /* Inclui a unidade real sob teste! */
+/* Este teste instancia a sala sem o compositor de TV. */
+static void plDesenharSala(void) { assert(0); }
+static void plDesenharContagem(int num) { (void)num; assert(0); }
+int recomenda_contatos(RecContato *saida, int max) { (void)saida; (void)max; return 0; }
 #include "../src/juntosui_sala.inc"
 
 /* ---- Host hooks de instrumentacao ---------------------------------------- */

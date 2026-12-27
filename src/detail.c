@@ -141,6 +141,7 @@ __attribute__((weak)) int juntosui_cobre_ilha(void) { return 0; }
 #include "temporadas_grafico.h"
 #include "detrotulo.h"
 #include "dethero.h"
+#include "logotitulo.h"
 #include "okgesto.h"
 #include "video.h"
 #include "faroldetalhe.h"
@@ -7655,7 +7656,7 @@ void detail_shot_etiqueta_assistido(char *dst, size_t n) { heroSpecEtiquetaAssis
 #endif
 // O HERO [spec] (srj7l..rMVS2): monta o DetHeroDados do titulo aberto e
 // desenha pela mesma funcao que o harness das pranchas usa.
-static void heroSpec(float a, float desloc) {
+static int heroSpec(float a, float desloc, int sala) {
   const CatItem *ci = cat_item(idx);
   DetHeroDados d;
   char prim[96], meta[256], nota[16], prog[320], resta[32], falta[64], kick[200];
@@ -7814,6 +7815,12 @@ static void heroSpec(float a, float desloc) {
   d.sinopse = sinopseDe(idx);
   d.vitrine = estiloVitrine();
   d.filme = !ehSerie();
+  if (sala) {
+    logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478, 640, 106, 760, a);
+    TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, meta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1000);
+    txt_desenhar_alpha(l, 120, 612, a * 0.88f);
+    return 1;
+  }
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
   // a linha fica em repouso e sem etiqueta (BExHu, vcR3S, NjJ50).
   { int relogio = ilha_relogio_focado() || dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
@@ -7843,6 +7850,14 @@ static void heroSpec(float a, float desloc) {
       GfxRect r = heroSpecSaida.botao[heroSpecAcao(acaoEm(b))];
       if (r.w > 0.0f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroDetalhe, NULL, -1, b);
     }
+  return 0;
+}
+
+int detail_hero_sala(const char *imdb) {
+  const CatItem *ci = aberto ? cat_item(idx) : NULL;
+  size_t n = ci ? strlen(ci->imdb) : 0;
+  if (!n || !imdb || strncmp(ci->imdb, imdb, n) || (imdb[n] && imdb[n] != ':') || !heroSpecAtivo()) return 0;
+  return heroSpec(1, 0, 1);
 }
 // Os overlays do hero [spec], por cima de tudo da pagina.
 static void heroSpecOverlays(void) {
@@ -7861,7 +7876,7 @@ static void heroSpecOverlays(void) {
 
 static void heroWeb(float a, float desloc) {
   if (a <= 0.005f) return;
-  if (heroSpecAtivo()) { heroSpec(a, desloc); return; }
+  if (heroSpecAtivo()) { heroSpec(a, desloc, 0); return; }
   if (detalheRetratoFone() && !heroServidor()) { heroFone(a, desloc); return; }
   const CatItem *ci = cat_item(idx);
 

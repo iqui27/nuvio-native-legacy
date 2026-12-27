@@ -50,6 +50,9 @@ int  juntosui_codigo_tela(void);
 void juntosui_voltar_grupo(void);
 int  juntosui_evento_sdl(const SDL_Event *e);   // 1 = consumiu
 void juntosui_atualizar(Uint32 agora);
+void juntosui_arte(const char *dirArte);
+int  juntosui_digitando(void);
+void juntosui_veu_falas(void);
 void juntosui_desenhar(Uint32 agora);
 int  juntosui_cobre_tela(void);                  // Settled opaque lobby hides page/player draws.
 int  juntosui_cobre_ilha(void);                  // 1 quando o lobby ou aviso T39 ocupa a cápsula do relógio.
@@ -102,6 +105,9 @@ void juntosui_shot_player(int sim);
 void juntosui_shot_folha(int idx, const char *const *nomes, int n);
 void juntosui_shot_amigo(int i, const char *id, const char *avatar);
 void juntosui_shot_bolhas(void);
+void juntosui_shot_amigos(const char *const *nomes, int n);
+int juntosui_shot_lista_n(void);
+int juntosui_shot_conversa_n(void);
 void juntosui_shot_camada(int c, int f);
 float juntosui_shot_entrada(void);
 float juntosui_shot_foco(int i);
