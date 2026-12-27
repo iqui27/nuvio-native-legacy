@@ -40,7 +40,7 @@ static void tnGente(float y, float a, int ptr) {
     const char *nome = amigo ? am->nome : p->nome;
     TxtLinha nl = txt_linha_corta(TU_TXT_T22B, nome, 255, 255, 255, 255, TN_PASSO - 26.f);
     unsigned tn = pn_tinta(NV_C_GLASS_FG, f);
-    pn_foco((GfxRect){ x + (TN_D - nl.w) * .5f - 16, y + TN_D + 7.f, nl.w + 32, 40 }, 20, ia * f);
+    pn_foco((GfxRect){ x + (TN_D - nl.w) * .5f - 16, y + TN_D + 7.f, nl.w + 32, 40 }, 20, ia * pn_luz(f));
     txt_desenhar_tom(nl, x + (TN_D - nl.w) * .5f, y + TN_D + 27.f - nl.h * .5f, GFX_TOK_RGB(tn), ia);
     char sub[96];
     int t, e;
@@ -87,7 +87,7 @@ static void tnPin(float y, float a, int ptr) {
   const char *rot = i18n("Pedir PIN para passar na frente");
   float tw = txt_largura(TU_TXT_BODY_L, rot);
   GfxRect r = { TN_X - 20, y, tw + 180, 64 }, pista = { TN_X + tw + 60, y + 14, 64, 36 };
-  pn_foco(r, PN_CARTAO_R, a * f);
+  pn_foco(r, PN_CARTAO_R, a * pn_luz(f));
   unsigned tinta = tnTinta(f);
   gfx_icone((GfxRect){ TN_X + 4, y + 20, 24, 24 }, "aj_key-round", GFX_TOK_RGB(tinta), a);
   linhaTrava(TU_TXT_BODY_L, rot, TN_X + 42, y + 32, tw + 8, tinta, a);
@@ -140,7 +140,7 @@ static void desenhaTravaPagina(float a, int ptr) {
   float frA = fraseViva(nota, &fr), x = TN_X, y = 744 + dy;
   static const char dono;
   for (int k = 0; k < nAcoes(); k++) {
-    float f = novo ? focoAnim[R_ACOES][0] : foco_vivo(&dono, k, linha == R_ACOES && coluna == k && !confirmarApagar && !confirmarSair && !pinEstado);
+    float f = novo ? focoAnim[R_ACOES][0] : pn_vivo(&dono, k, linha == R_ACOES && coluna == k && !confirmarApagar && !confirmarSair && !pinEstado);
     float w = acaoTrava(x, y, TN_W, rotuloAcao(k), iconeAcao(k), k > 1, f, a);
     alvoTrava((GfxRect){ x, y, w, TU_BOTAO_H }, R_ACOES, k, ptr);
     x += w + 14;
@@ -194,10 +194,10 @@ static void desenhaDesfazer(float a, int interativo) {
   linhaTrava(TU_TXT_DISPLAY, cab, x, r.y + 190, w, NV_C_GLASS_FG, a);
   txt_bloco_corta(TXT_VOD_23M, det, GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 230, w, 34, .8f * a, 3);
   float y = r.y + r.h - 48 - TU_BOTAO_H;
-  float bw = acaoTrava(x, y, w * .45f, i18n("Manter trava"), "aj_lock", 0, foco_vivo(&dono, 0, !col), a);
+  float bw = acaoTrava(x, y, w * .45f, i18n("Manter trava"), "aj_lock", 0, pn_vivo(&dono, 0, !col), a);
   if (ptr) ponteiro_alvo(x, y, bw, TU_BOTAO_H, ptrDesfazerFoco, ptrDesfazerAtivar, 0, 0);
   x += bw + 14;
   bw = acaoTrava(x, y, r.x + r.w - 48 - x, i18n(sair ? "Sair desta trava" : "Desfazer trava"), sair ? "aj_log-out" : "aj_lock-open", 1,
-                 foco_vivo(&dono, 1, col), a);
+                 pn_vivo(&dono, 1, col), a);
   if (ptr) ponteiro_alvo(x, y, bw, TU_BOTAO_H, ptrDesfazerFoco, ptrDesfazerAtivar, 1, 0);
 }

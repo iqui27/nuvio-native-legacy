@@ -213,7 +213,7 @@ static int gr_focado(int zona, int i) {
 
 // O mesmo foco de 0 a 1 para a placa, a tinta, o peso e o que o foco revela.
 static float gr_foco(int zona, int i) {
-  return foco_vivo(&G.zona, zona * 256 + i, gr_focado(zona, i));
+  return pn_vivo(&G.zona, zona * 256 + i, gr_focado(zona, i));
 }
 
 static unsigned gr_pilula(GfxRect r, float f, unsigned repouso, int selecionado, float a) {
@@ -236,7 +236,7 @@ static int gr_acao_foco(GrAcao b) {
 }
 
 static float gr_acao_f(GrAcao b) {
-  return foco_vivo(&G.zona, b.zona * 256 + b.idx, gr_acao_foco(b));
+  return pn_vivo(&G.zona, b.zona * 256 + b.idx, gr_acao_foco(b));
 }
 
 static float gr_botao_w(GrAcao b) {
@@ -251,6 +251,15 @@ static void gr_botao(GrAcao b, GfxRect r, float a) {
   pn_botao(r, b.nome, b.icone, f, a);
 }
 
+// Os outros da linha abrem espaço para quem tem o foco, e a linha cede no limite.
+static float gr_lado(const GrAcao *b, int n, int i) {
+  float x[PN_LINHA_MAX];
+  int foco = -1;
+  if (n > PN_LINHA_MAX) n = PN_LINHA_MAX;
+  for (int j = 0; j < n; ++j) { x[j] = gr_acao_f(b[j]); if (gr_acao_foco(b[j])) foco = j; }
+  return pn_vizinhos(x, n, i, foco) + (foco >= 0 ? pn_limX : 0);
+}
+
 // Ajusta somente os botões que excedem a coluna, inclusive em idiomas longos.
 static void gr_acoes(const GrAcao *b, int n, float x, float y, float w, float a) {
   float larg[3], limite[3], total = (n - 1) * MODAL21_BOTAO_GAP;
@@ -260,7 +269,7 @@ static void gr_acoes(const GrAcao *b, int n, float x, float y, float w, float a)
   }
   if (total > w) modal21_botoes_dividir(w, n, larg, limite);
   for (int i = 0; i < n; ++i) {
-    GfxRect r = {x, y, total > w ? limite[i] : larg[i], MODAL21_BOTAO_H};
+    GfxRect r = {x + gr_lado(b, n, i), y, total > w ? limite[i] : larg[i], MODAL21_BOTAO_H};
     gr_botao(b[i], r, a);
     x += r.w + MODAL21_BOTAO_GAP;
   }
@@ -694,7 +703,12 @@ int grupoui_evento_sdl(const SDL_Event *e) {
     if (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN ||
         k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       ponteiro_ocultar();
-      return lidar_dpad(k);
+      int zona = G.zona, idx = G.idx, modal = G.modalIdx, r = lidar_dpad(k);
+      if (!G.sorteando && zona == G.zona && idx == G.idx && modal == G.modalIdx) {
+        if (!G.modalSugerir && (k == SDLK_LEFT || k == SDLK_RIGHT)) pn_bater(k == SDLK_RIGHT ? 1 : -1, 0);
+        if (G.modalSugerir && (k == SDLK_UP || k == SDLK_DOWN)) pn_bater(0, k == SDLK_DOWN ? 1 : -1);
+      }
+      return r;
     }
   }
   return 0;

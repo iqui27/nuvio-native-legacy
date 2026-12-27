@@ -236,7 +236,7 @@ static int tela;                  // TU_*
 static float anim, troca = 1.0f;
 static F07Folha folhaCriacao;
 static int linha, coluna;
-static float focoAnim[5][16];
+static float focoAnim[5][16], focoAnimV[5][16];
 static int idx = -1;              // catalogo da serie
 static char serie[24], titulo[160], poster[400], arte[400];
 static char idTrava[TRAVA_ID_MAX];
@@ -1780,8 +1780,7 @@ void travaui_atualizar(float dt, Uint32 agora) {
   }
   for (r = 0; r < 5; r++)
     for (c = 0; c < 16; c++)
-      focoAnim[r][c] = anim_mola(focoAnim[r][c], tela && r == linha && c == coluna ? 1.0f : 0.0f,
-                                 dt, NV_MOLA_FOCO);
+      focoAnim[r][c] = pn_anda(&focoAnimV[r][c], focoAnim[r][c], tela && r == linha && c == coluna ? 1.0f : 0.0f, dt);
   if (tela == TU_ESPERA && espModoF10 && !esp.fechando && licPedidaEsp &&
       f10_trava_license_allows_play(licPedidaEsp, juntos_trava_pode_reproduzir())) {
     juntos_trava_limpar();
@@ -2273,7 +2272,7 @@ static void desenhaTecladoPin(float a, Uint32 agora) {
     if (ptr) ponteiro_alvo(tecla.x, tecla.y, tecla.w, tecla.h, ptrTeclaPin, ptrAtivarPin, i, 0);
     float f = foco_vivo(&foco, i, i == pinTecla);
     if (f < .995f) tuCorTok(tecla, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_KEY, a * (1.f - f));
-    pn_foco(tecla, tecla.h, a * f);
+    pn_foco(tecla, tecla.h, a * pn_luz(f));
     tinta = pn_tinta(NV_C_GLASS_FG, f);
     if (i == 11) {
       float gap = (tecla.w - NV_SP_BLOCKS) * .5f;

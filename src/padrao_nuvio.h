@@ -21,14 +21,50 @@
 // 1 com o foco fora da pagina (relogio da Ilha, Sense, Ajustes rapidos): a pagina
 // larga o branco, para nunca haver dois itens acesos. Quem escreve e o app.c.
 __attribute__((weak)) int pn_fora = 0;
-// OK apertado: a placa em foco afunda e escurece, e volta com repique. A acao
-// nao espera por isso. 0 solta, 1 no fundo; quem anda e pn_toque_passo (app.c).
-__attribute__((weak)) float pn_toque = 0;
-static inline void pn_toque_passo(int apertado, float dt, int reduzida) {
+// ---- MOVIMENTO (fluxo07.pen: gQ5uO e b5O0Mg). Um foco so por vez, entao o toque,
+// o brilho e o limite sao um estado so; quem anda e pn_passo (app.c), 1x por quadro.
+//   pn_toque  OK apertado: 0 solta, 1 no fundo. A acao sai em NV_MV_TOQUE_MS.
+//   pn_idade  segundos desde que o foco chegou: o brilho cruza o botao uma vez.
+//   pn_lim*   a seta alem do ultimo item: a fileira cede e volta.
+__attribute__((weak)) float pn_toque = 0, pn_idade = 9, pn_limX = 0, pn_limY = 0, pn_limXV = 0, pn_limYV = 0;
+static inline void pn_passo(int apertado, float dt, int reduzida) {
   static float v;
-  if (reduzida) { pn_toque = v = 0; return; }
-  if (!apertado && pn_toque == 0) return;
-  pn_toque = mov_mola_assenta(&v, pn_toque, apertado ? 1.0f : 0.0f, dt, apertado ? 38.0f : 26.0f, apertado ? 1.0f : .5f);
+  pn_idade += dt;
+  if (reduzida) { pn_toque = v = pn_limX = pn_limY = pn_limXV = pn_limYV = 0; pn_idade = 9; return; }
+  if (apertado || pn_toque != 0)
+    pn_toque = mov_mola_assenta(&v, pn_toque, apertado ? 1.0f : 0.0f, dt, apertado ? 38.0f : NV_MV_TOQUE.w, apertado ? 1.0f : NV_MV_TOQUE.z);
+  pn_limX = mov_mola_assenta(&pn_limXV, pn_limX, 0, dt, NV_MV_LIMITE.w, NV_MV_LIMITE.z);
+  pn_limY = mov_mola_assenta(&pn_limYV, pn_limY, 0, dt, NV_MV_LIMITE.w, NV_MV_LIMITE.z);
+}
+static inline void pn_bater(int dx, int dy) {
+  if (anim_politica_reduzida) return;
+  pn_limXV = NV_MV_LIMITE_V * (float)dx;
+  pn_limYV = NV_MV_LIMITE_V * (float)dy;
+}
+// O foco com a mola do estudo: sobe e passa um pouco do ponto (NV_MV_FOCO), desce
+// sem repique (NV_MV_DESFOCO). O valor passa de 1 por instantes: serve para
+// tamanho e lugar; cor e opacidade ja cortam em 1.
+static inline float pn_anda(float *v, float x, float alvo, float dt) {
+  NvCurva c = alvo > 0 ? NV_MV_FOCO : NV_MV_DESFOCO;
+  if (anim_politica_reduzida) { *v = 0; return alvo; }
+  if (alvo > 0 && x < .5f && *v <= 0) pn_idade = 0;
+  return mov_mola_assenta(v, x, alvo, dt, c.w, c.z);
+}
+typedef struct { uint64_t k; float x, v; unsigned q; } PnMola;
+__attribute__((weak)) PnMola pn_tab[FOCO_VIVO_N];
+// foco_vivo (mesma identidade e mesmo nascimento), com a mola acima.
+static inline float pn_vivo(const void *dono, int item, int focado) {
+  float f = foco_vivo(dono, item, focado);
+  int n = foco_vivo_ult;
+  uint64_t k = foco_vivo_tab[n].k;
+  PnMola *m = &pn_tab[n];
+  if (anim_politica_reduzida || anim_dt_quadro <= 0) { *m = (PnMola){ k, f, 0, anim_quadro_id }; return f; }
+  if (m->k != k || anim_quadro_id - m->q > FOCO_VIVO_VAO) *m = (PnMola){ k, f, 0, anim_quadro_id };
+  if (m->q == anim_quadro_id) return m->x;
+  m->q = anim_quadro_id;
+  m->x = pn_anda(&m->v, m->x, focado ? 1.0f : 0.0f, anim_dt_quadro > .05f ? .05f : anim_dt_quadro);
+  if (m->v != 0) foco_vivo_mexeu_q = anim_quadro_id;
+  return m->x;
 }
 
 #define PN_ACAO_H   56.0f      // botao da pagina, da folha e da pergunta
@@ -82,12 +118,15 @@ static inline const PnCor *pn_cor(void) {
 // Tinta do texto principal e do apoio, da placa em repouso (f 0) ao foco (f 1).
 static inline unsigned pn_tinta_foco(void) { return ajustes_foco_acento() ? pn_rgb(pn_cor()->placa.tinta, 255) : NV_C_GLASS_BG; }
 static inline unsigned pn_tinta2_foco(void) { return (pn_tinta_foco() & ~255u) | (NV_C_PN_TINTA_2 & 255u); }
-static inline unsigned pn_tinta(unsigned repouso, float f) { return pn_mistura(repouso, pn_tinta_foco(), f); }
-static inline unsigned pn_tinta2(unsigned repouso, float f) { return pn_mistura(repouso, pn_tinta2_foco(), f); }
+// O tamanho anda na mola inteira; a luz e a letra cruzam so no meio dela, para nunca
+// haver dois itens meio acesos com letra clara sobre cinza.
+static inline float pn_luz(float f) { float u = anim_clamp((f - .30f) / .40f, 0, 1); return u * u * (3 - 2 * u); }
+static inline unsigned pn_tinta(unsigned repouso, float f) { return pn_mistura(repouso, pn_tinta_foco(), pn_luz(f)); }
+static inline unsigned pn_tinta2(unsigned repouso, float f) { return pn_mistura(repouso, pn_tinta2_foco(), pn_luz(f)); }
 // O icone da acao assina com a cor de destaque.
 static inline unsigned pn_sinal(unsigned repouso, float f) {
   const PnCor *c = pn_cor();
-  return pn_mistura(repouso, !ajustes_foco_acento() && c->cor ? pn_rgb(c->forte.baixo, 255) : pn_tinta_foco(), f);
+  return pn_mistura(repouso, !ajustes_foco_acento() && c->cor ? pn_rgb(c->forte.baixo, 255) : pn_tinta_foco(), pn_luz(f));
 }
 // O mesmo tom em cinza 0..255, para quem ainda mistura por numero.
 static inline int pn_tinta255(void) { return (int)(pn_tinta_foco() >> 24); }
@@ -112,15 +151,35 @@ static inline float pn_vizinhos(const float *x, int n, int i, int foco) {
 static inline float pn_lado(const void *dono, int base, int n, int i, int foco) {
   float x[PN_LINHA_MAX];
   if (n > PN_LINHA_MAX) n = PN_LINHA_MAX;
-  for (int j = 0; j < n; j++) x[j] = foco_vivo(dono, base + j, j == foco);
-  return pn_vizinhos(x, n, i, foco);
+  for (int j = 0; j < n; j++) x[j] = pn_vivo(dono, base + j, j == foco);
+  return pn_vizinhos(x, n, i, foco) + (foco >= 0 ? pn_limX : 0);
+}
+
+// A pose do item em foco: sobe, anda `dx` e afunda inteiro no OK, com o conteudo
+// junto. Feche com gfx_sem_transformar().
+static inline void pn_pose(GfxRect r, float dx, float f) {
+  float s = 1 - (1 - NV_MV_TOQUE_ESC) * pn_toque * (f > 1 ? 1 : f);
+  gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, s, dx, anim_politica_reduzida ? 0 : -NV_MV_FOCO_LIFT * f);
+}
+// O reflexo que cruza o botao uma vez, 90 ms depois de o foco chegar.
+static inline void pn_brilho(GfxRect r, float a) {
+  static const float p[3] = { 0, .5f, 1 };
+  float t = (pn_idade - .09f) / (NV_MV_BRILHO_MS / 1000.0f), m = r.h * .22f, x, meio, q;
+  if (t <= 0 || t >= 1 || a < .5f || r.w < r.h * 1.4f || r.h < 50 || anim_politica_reduzida || gfx_efeitos_minimos()) return;
+  x = r.x - 140 + anim_suave(t) * (r.w + 260);
+  meio = x + 55;                           // nas pontas a pilula e curva: some antes delas
+  q = (ajustes_foco_acento() ? .30f : .85f) * a * anim_clamp((meio - r.x - m) / (r.h * .9f), 0, 1) * anim_clamp((r.x + r.w - m - meio) / (r.h * .9f), 0, 1);
+  unsigned b = NV_C_QR_PAPER & ~255u, c[3] = { b, fluxo00_alfa(b, q), b };
+  GfxRecorteAnt g = gfx_recorte_dentro(r.x + m, r.y, r.w - 2 * m, r.h);
+  gfx_degrade((GfxRect){ x, r.y, 110, r.h }, 0, 1, 3, p, c);
+  gfx_recorte_voltar(g);
 }
 
 static inline void pn_foco(GfxRect r, float raio, float a) {
   static const float pos[2] = { 0, 1 };
   unsigned c[2] = { NV_C_QR_PAPER, NV_C_PN_FOCO_PE };
   if (a <= .004f) return;
-  if (pn_toque != 0) r = pn_maior(r, -4, -4, pn_toque);
+  if (pn_toque != 0 && !gfx_transformado()) r = pn_maior(r, -4, -4, pn_toque);   // sem pn_pose: so a placa
   if (raio > r.h * .5f) raio = r.h * .5f;
   if (ajustes_foco_acento()) { c[0] = pn_rgb(pn_cor()->placa.cima, 255); c[1] = pn_rgb(pn_cor()->placa.baixo, 255); }
   if (!gfx_efeitos_minimos()) {
@@ -132,17 +191,19 @@ static inline void pn_foco(GfxRect r, float raio, float a) {
     c[i] = fluxo00_alfa(c[i], a);
   }
   gfx_degrade(r, raio, 0, 2, pos, c);
+  if (raio >= r.h * .5f) pn_brilho(r, a);
 }
 // Repouso e foco da mesma placa. `ligado`: escolhida, ou o caminho.
 static inline void pn_placa(GfxRect r, float raio, int ligado, float f, float a) {
   unsigned t = ajustes_vidro() ? ligado ? NV_C_GLASS_SEG_ON : NV_C_GLASS_CHIP : ligado ? NV_C_SOLID_SEG_ON : NV_C_SOLID_CHIP;
   float rr = raio / r.h;
+  f = pn_luz(f);
   if (f < 1) gfx_cor(r, rr > .5f ? .5f : rr, GFX_TOK_RGB(t), GFX_TOK_A(t) * a * (1 - f));
   pn_foco(r, raio, a * f);
 }
 // Aba e filtro: sem fundo em repouso; a escolhida tem placa e o certo.
 static inline void pn_aba(GfxRect r, int ligado, float f, float a) {
-  if (ligado) pn_placa(r, r.h, 1, f, a); else pn_foco(r, r.h, a * f);
+  if (ligado) pn_placa(r, r.h, 1, f, a); else pn_foco(r, r.h, a * pn_luz(f));
 }
 
 // O botao inteiro. O peso do rotulo nao muda no foco: a caixa fica parada.
@@ -154,8 +215,11 @@ static inline void pn_botao(GfxRect r, const char *rotulo, const char *icone, fl
   unsigned t = pn_tinta(NV_C_GLASS_FG, f), s = pn_sinal(NV_C_GLASS_FG, f);
   TxtLinha l = txt_linha_corta_bruta(PN_TXT(LABEL), rotulo, 255, 255, 255, 255, r.w - ic - 36);
   float x = r.x + (r.w - ic - (float)l.w) * .5f;
+  int pose = f > .002f && !gfx_transformado();
+  if (pose) pn_pose(r, 0, f);
   pn_placa(pn_maior(r, 4, 2, f), r.h, 0, f, a);
   if (icone) gfx_icone((GfxRect){ x, r.y + (r.h - 22) * .5f, 22, 22 }, icone, GFX_TOK_RGB(s), a);
   txt_desenhar_tom(l, x + ic, r.y + (r.h - (float)l.h) * .5f, GFX_TOK_RGB(t), a);
+  if (pose) gfx_sem_transformar();
 }
 #endif

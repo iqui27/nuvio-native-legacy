@@ -7202,10 +7202,43 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
   return 1;
 }
 
+// O OK DO PERFIL ESPERA O BOTAO AFUNDAR (docs/motion/README.md: 130 ms). O apertar e
+// o soltar ficam guardados e saem juntos, na ordem. Outra tecla no meio solta os dois
+// na hora: nada se perde e quem digita rapido nao espera.
+static struct { SDL_Event e[2]; int n, soltando; Uint32 em; } okEspera;
+static int okEsperaAqui(void) {
+  if (ajustes_animacoes_reduzidas() || pn_fora || teclado_aberto() || ilha_modal_visivel() || menu_aberto() || player_aberto()) return 0;
+  if (conquistas_aviso_aberto() || conquistas_toque_proprio()) return 0;
+  return tela == TELA_PERFIL || tela == TELA_DIARIO || tela == TELA_SOCIAL || tela == TELA_CACA || pessoas_aberto() || grupoui_aberta();
+}
+static void okEsperaSoltar(void) {
+  int n = okEspera.n;
+  if (!n) return;
+  okEspera.n = 0; okEspera.soltando = 1;
+  for (int i = 0; i < n; i++) app_evento(&okEspera.e[i]);
+  okEspera.soltando = 0;
+}
+static int okEsperaPegar(const SDL_Event *e) {
+  int tecla = e->type == SDL_KEYDOWN || e->type == SDL_KEYUP;
+  int ok = tecla && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT);
+  if (okEspera.soltando) return 0;
+  if (okEspera.n) {
+    if (ok && e->type == SDL_KEYDOWN && e->key.repeat) return 1;
+    if (ok && e->type == SDL_KEYUP && okEspera.n == 1) { okEspera.e[okEspera.n++] = *e; return 1; }
+    if (tecla || e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_WINDOWEVENT || e->type == SDL_APP_WILLENTERBACKGROUND) okEsperaSoltar();
+  }
+  if (!ok || e->type != SDL_KEYDOWN || e->key.repeat || !okEsperaAqui()) return 0;
+  okEspera.e[0] = *e; okEspera.n = 1; okEspera.em = SDL_GetTicks();
+  return 1;
+}
+
 void app_evento(const SDL_Event *e) {
-  teclaNotar(e);
-  if (e->type == SDL_KEYDOWN && !e->key.repeat &&
-      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
+  if (!okEspera.soltando) {
+    teclaNotar(e);
+    if (e->type == SDL_KEYDOWN && !e->key.repeat &&
+        (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
+  }
+  if (okEsperaPegar(e)) return;
   ilha_ciclo_evento(e);
   // A janela pode parar de receber quadros antes da próxima atualização.
   if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);
@@ -10555,7 +10588,8 @@ void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
   testeLocalPlayer(); testeTela();
 #endif
-  pn_toque_passo(pnOkEm && agora - pnOkEm < NV_MV_TOQUE_MS, dt, ajustes_animacoes_reduzidas());
+  if (okEspera.n && SDL_GetTicks() - okEspera.em >= NV_MV_TOQUE_MS) okEsperaSoltar();
+  pn_passo(pnOkEm && agora - pnOkEm < NV_MV_TOQUE_MS, dt, ajustes_animacoes_reduzidas());
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 marcaUi = SDL_GetTicks();
 #endif

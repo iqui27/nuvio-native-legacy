@@ -85,7 +85,7 @@ static void gn_filtros(const GrupoMotor *m, float a) {
   float x = GN_X;
   for (int i = 0; i < 4; i++) {
     float w = gr_botao_w(b[i]);
-    gr_botao(b[i], (GfxRect){x, 206, w, MODAL21_BOTAO_H}, a);
+    gr_botao(b[i], (GfxRect){x + gr_lado(b, 4, i), 206, w, MODAL21_BOTAO_H}, a);
     x += w + 12;
   }
 }
@@ -107,16 +107,23 @@ static void desenhar_montando(const GrupoMotor *m, float a) {
     if (G.zona == Z_MONT_PILHA && G.idx >= G.pilhaDesl + n) G.pilhaDesl = G.idx - n + 1;
     if (G.pilhaDesl > m->nPilha - n) G.pilhaDesl = m->nPilha - n;
     if (G.pilhaX > m->nPilha - n) G.pilhaX = m->nPilha - n;
+    // O cartaz em foco cresce por cima; os vizinhos abrem 5 px e baixam 30%.
+    static const char fila;
+    const float acesa = fminf(1, pn_vivo(&fila, 0, G.aberta && !G.modalSugerir && G.zona == Z_MONT_PILHA));
+    for (int passe = 0; passe < 2; ++passe)
     for (int item = (int)G.pilhaX; item < m->nPilha && item <= G.pilhaX + n; ++item) {
       const GrupoCarta *c = &m->pilha[item];
       float pos = item - G.pilhaX, f = gr_foco(Z_MONT_PILHA, item);
-      float ia = a * anim_clamp(1 - 2 * fmaxf(-pos, pos - (n - 1)), 0, 1), k = 1 + .08f * f;
-      if (ia <= 0) continue;
-      GfxRect r = {GN_X + pos * passo, topo, cw, cw * 1.5f};
+      float ia = a * anim_clamp(1 - 2 * fmaxf(-pos, pos - (n - 1)), 0, 1), k = 1 + (PN_CARTAZ - 1) * f;
+      if (ia <= 0 || (f > .3f) != passe) continue;
+      GfxRect r = {GN_X + pos * passo + pn_limX * acesa, topo, cw, cw * 1.5f};
+      if (item) r.x += NV_MV_VIZINHO_PX * gr_foco(Z_MONT_PILHA, item - 1);
+      if (item + 1 < m->nPilha) r.x -= NV_MV_VIZINHO_PX * gr_foco(Z_MONT_PILHA, item + 1);
+      const float luz = 1 - (1 - PN_VIZINHO) * acesa * (1 - fminf(f, 1));
       registrar_foco_mouse(r, Z_MONT_PILHA, item);
-      desenhar_poster((GfxRect){r.x - r.w * (k - 1) * .5f, r.y - r.h * (k - 1) * .5f, r.w * k, r.h * k}, c, 14, ia);
-      gr_linha(TXT_VOD_22S, c->titulo, r.x, 658 + 8 * f, cw, NV_C_GLASS_FG, ia, 0);
-      gr_linha(TXT_VOD_18M, c->extra ? i18n("Sugestão da noite") : c->durLabel, r.x, 690 + 8 * f, cw, NV_C_GLASS_FG_66, ia, 0);
+      desenhar_poster((GfxRect){r.x - r.w * (k - 1) * .5f, r.y - r.h * (k - 1) * .5f - NV_MV_FOCO_LIFT * f, r.w * k, r.h * k}, c, 14, ia * luz);
+      gr_linha(TXT_VOD_22S, c->titulo, r.x, 658 + 10 * f, cw, NV_C_GLASS_FG, ia * luz, 0);
+      gr_linha(TXT_VOD_18M, c->extra ? i18n("Sugestão da noite") : c->durLabel, r.x, 690 + 10 * f, cw, NV_C_GLASS_FG_66, ia * luz, 0);
     }
   }
   const GrAcao b[] = {
@@ -147,9 +154,9 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
     int indice = G.aceitaIdx >= 0 && i > G.aceitaIdx ? i - 1 : i;
     int fora = i != G.aceitaIdx && gr_na_pilha(m, indice);
     const GrupoCarta *s = i == G.aceitaIdx ? &G.aceita : &m->sugestoes[indice];
-    const float f = foco_vivo(&dono, i, G.modalSugerir && G.modalIdx == i);
+    const float f = pn_vivo(&dono, i, G.modalSugerir && G.modalIdx == i);
     float ia = a * borda * (fora ? GFX_TOK_A(NV_C_GLASS_FG_45) : 1);
-    GfxRect r = {GN_X, 222 + pos * passo, larg, 124};
+    GfxRect r = {GN_X, 222 + pos * passo + pn_limY, larg, 124};
     if (!fora) registrar_foco_mouse(r, Z_MODAL_SUG, i);
     pn_placa(pn_maior(r, 5, 5, f), PN_CARTAO_R, 0, f, ia);
     unsigned tinta = pn_tinta(NV_C_GLASS_FG, f);
@@ -168,7 +175,7 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
     int indice = G.aceitaIdx >= 0 && i > G.aceitaIdx ? i - 1 : i;
     desenhar_poster((GfxRect){1120, 222, 400, 600}, i == G.aceitaIdx ? &G.aceita : &m->sugestoes[indice], 18, a * f);
   }
-  { const float f = foco_vivo(&dono, 99, G.modalSugerir && G.modalIdx == total);
+  { const float f = pn_vivo(&dono, 99, G.modalSugerir && G.modalIdx == total);
     const char *rot = i18n("Fechar");
     GfxRect r = {GN_X, 222 + passo * (float)n + 14, gr_medir(TXT_VOD_22S, rot) + 64, MODAL21_BOTAO_H};
     registrar_foco_mouse(r, Z_MODAL_SUG, total);

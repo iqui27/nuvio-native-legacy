@@ -559,7 +559,7 @@ static void jor_opcao(Item it, const CacaInfo *ci, float a) {
   const char *icone = it.id == B_SW_HOME ? "aj_pin" : it.id == B_SW_COL ? "aj_library" : it.id == B_SW_AMIGOS ? "aj_users"
                       : it.id == B_SW_DOC ? "aj_film" : it.id == B_SW_CURTA ? "aj_clapperboard"
                       : it.id == B_FIL_FALTA ? "aj_eye-off" : "aj_square";
-  pn_foco(r, PN_CARTAO_R, f * a);
+  pn_foco(r, PN_CARTAO_R, pn_luz(f) * a);
   Tinta t = tinta_entre(it.id == B_SW_PARAR ? NV_C_STATUS_RED : PRI, tinta_foco(), f);
   gfx_icone((GfxRect){r.x + 26, r.y + 29, 26, 26}, icone, GFX_TOK_RGB(t), a);
   if (it.id == B_SW_PARAR) { texto(PAPEL(BODY_L_STRONG), i18n("Parar"), r.x + 76, r.y + 28, 520, t, a); return; }

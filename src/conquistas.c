@@ -182,7 +182,7 @@ typedef uint32_t Tinta;
 static int aberto, view, hubSub = HUB_CONQUISTAS, foco;
 static int jorVoltaVista = -1;        // de onde a jornada foi aberta: -1 fecha, V_HUB volta aos cristais
 static float entrada;
-static float focos[MAX_FOCOS];
+static float focos[MAX_FOCOS], focosV[MAX_FOCOS];
 
 static int jornada_sob_pergunta(void) {
   return view == V_JDET && (travaui_foco_espera() || travaui_foco_origem());
@@ -1050,6 +1050,8 @@ void conquistas_desenhar(Uint32 agora) {
   snprintf((it)->titulo, sizeof (it)->titulo, i18n("%d conquistas novas"), (it)->n); } while (0)
 #include "celebracao.inc"
 
+int conquistas_toque_proprio(void) { return aberto && view == V_JDET; }
+
 void conquistas_atualizar(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
   celPasso(dt);
@@ -1064,7 +1066,7 @@ void conquistas_atualizar(float dt, Uint32 agora) {
   }
   for (int i = 0; i < MAX_FOCOS; i++) {
     float ativo = (float)(aberto && !pn_fora && foco == i);
-    focos[i] = red ? ativo : anim_mola(focos[i], ativo, dt, ativo > 0 ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+    focos[i] = red ? ativo : pn_anda(&focosV[i], focos[i], ativo, dt);
   }
   if (view == V_JDET) jor_passo(dt, red);
   ui_passo(f07_dt(dt), red, agora);

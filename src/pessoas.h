@@ -63,6 +63,7 @@ void pessoas_avatar(GfxRect r, const char *url, const char *nome, unsigned cor,
                     TxtEstilo estilo, float a);
 float pessoas_botao_largura(const char *rotulo, const char *icone, float f);
 void pessoas_botao(GfxRect r, const char *rotulo, const char *icone, float f, float a);
+float pessoas_abas_largura(const char *const *rotulos, const int *contagens, int n);
 void pessoas_abas(float x, float y, float limite, const char *const *rotulos, const int *contagens,
                   int n, float atual, float f, float a, GfxRect *alvos);
 

@@ -83,7 +83,7 @@ static void nt_pessoa(Item it, const char *papel, const char *nome, const char *
   char s[128];
   GfxRect r = it.r;
   r.y += dy;
-  pn_foco(r, PN_CARTAO_R, f * a * u);
+  pn_foco(r, PN_CARTAO_R, pn_luz(f) * a * u);
   Tinta t = pn_tinta(PRI, f), t2 = pn_tinta2(SEC, f);
   snprintf(s, sizeof s, "%s%s%s", nome, nome2[0] ? ", " : "", nome2);
   texto(PAPEL(LABEL_S), papel, r.x + 24, r.y + 31, 170, t2, a * u);

@@ -91,8 +91,9 @@ int travaui_perfil_evento(const SDL_Event *e) {
   } else if (k == SDLK_DOWN) pLinha = 0;
   else if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = k == SDLK_RIGHT ? 1 : -1;
-    if (pLinha) pBtn = d > 0;
+    if (pLinha) { if (pBtn == (d > 0)) pn_bater(d, 0); pBtn = d > 0; }
     else if (pFoco + d >= 0 && pFoco + d < tot) pFoco += d;
+    else pn_bater(d, 0);
   } else if (teclaOk(k)) tpAgir(pFoco);
   return 1;
 }
@@ -222,7 +223,7 @@ static void tpCartao(GfxRect r, const Trava *t, float f, float a) {
   const CatItem *ci = idx >= 0 ? cat_item(idx) : NULL;
   const char *arte = ci && ci->backdrop[0] ? ci->backdrop : t->poster[0] ? t->poster : ci ? ci->poster : "";
   unsigned tinta = f > .5f ? pn_tinta_foco() : NV_C_GLASS_FG, tinta2 = f > .5f ? pn_tinta2_foco() : NV_C_GLASS_FG_66;
-  gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
+  pn_pose(r, 0, f);
   pn_placa(pn_maior(r, 5, 5, f), PN_CARTAO_R, 0, f, a);
   arteTrava((GfxRect){ r.x + 20, r.y + 27, 190, 150 }, arte, 18, a);
   float x = r.x + 232, w = r.w - 252;
@@ -237,6 +238,15 @@ static void tpCartao(GfxRect r, const Trava *t, float f, float a) {
   int espera = tipo == TRAVA_FRASE_ATRAS || tipo == TRAVA_FRASE_ESPERA_UM || tipo == TRAVA_FRASE_ESPERA_VARIOS;
   linhaTrava(TU_TXT_CAPTION, frase, x, r.y + 147, w, f > .5f ? tinta : espera ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG_88, a);
   gfx_sem_transformar();
+}
+
+// Os cartoes rolam, entao so contam os vizinhos imediatos.
+static float tpLado(const void *dono, int i, int tot) {
+  int foco = !tela && !pn_fora && !pLinha ? pFoco : -1;
+  float d = foco >= 0 ? pn_limX : 0;
+  if (i > 0) d += NV_MV_VIZINHO_PX * pn_vivo(dono, i - 1, foco == i - 1);
+  if (i + 1 < tot) d -= NV_MV_VIZINHO_PX * pn_vivo(dono, i + 1, foco == i + 1);
+  return d;
 }
 
 void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
@@ -257,7 +267,7 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
                                            : i18n("Adicione um amigo ou use outro perfil desta TV."),
                     GFX_TOK_BYTES(NV_C_GLASS_FG), x, 206 + dy, 1200, 38, GFX_TOK_A(NV_C_GLASS_FG_66) * a * u, 2);
     u = tpK(2, &dy);
-    float bw = tpBotao(x, 330 + dy, podeNova ? i18n("Nova trava") : i18n("Adicionar pessoas"), podeNova ? "aj_plus" : "aj_user-plus", foco_vivo(&dono, 90, foco && !pn_fora), a * u);
+    float bw = tpBotao(x, 330 + dy, podeNova ? i18n("Nova trava") : i18n("Adicionar pessoas"), podeNova ? "aj_plus" : "aj_user-plus", pn_vivo(&dono, 90, foco && !pn_fora), a * u);
     if (ptr) ponteiro_alvo(x, 330, bw, TU_BOTAO_H, ptrTpCartao, ptrTpAgir, -1, 0);
     return;
   }
@@ -276,20 +286,20 @@ void travaui_perfil_desenhar(float x, float y, float w, float h, float a) {
     static const char *const R[2] = { "Assistir", "Opções" }, *const I[2] = { "aj_play", "aj_ellipsis" };
     for (int i = 0; i < 2; i++) {
       int bot = foco && !pn_fora && pLinha ? pBtn : -1;
-      float bw = tpBotao(bx + pn_lado(&dono, 80, 2, i, bot), TP_BTN_Y + dy, i18n(R[i]), I[i], foco_vivo(&dono, 80 + i, bot == i), a * u);
+      float bw = tpBotao(bx + pn_lado(&dono, 80, 2, i, bot), TP_BTN_Y + dy, i18n(R[i]), I[i], pn_vivo(&dono, 80 + i, bot == i), a * u);
       if (ptr) ponteiro_alvo(bx, TP_BTN_Y, bw, TU_BOTAO_H, NULL, ptrTpBotao, i, 0);
       bx += bw + 14;
     } }
   u = tpK(3, &dy);
   for (int i = 0; i < tpTotal(n); i++) {
-    GfxRect r = { x + TP_PASSO * (float)i - pRol.x, TP_CARTAO_Y + dy, TP_CARTAO_W, TP_CARTAO_H };
-    float f = foco_vivo(&dono, i, foco && !pn_fora && !pLinha && pFoco == i);
+    GfxRect r = { x + TP_PASSO * (float)i - pRol.x + tpLado(&dono, i, tpTotal(n)), TP_CARTAO_Y + dy, TP_CARTAO_W, TP_CARTAO_H };
+    float f = pn_vivo(&dono, i, foco && !pn_fora && !pLinha && pFoco == i);
     if (r.x > NV_TELA_W || r.x + r.w < 0) continue;
     if (i < n) tpCartao(r, trava_i(ix[i]), f, a * u);
     else {
       GfxRect c = { r.x, r.y, 300, r.h };
       unsigned tinta = pn_tinta(NV_C_GLASS_FG, f), sinal = pn_sinal(NV_C_GLASS_FG, f);
-      gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
+      pn_pose(c, 0, f);
       pn_placa(pn_maior(c, 5, 5, f), PN_CARTAO_R, 0, f, a * u);
       TxtLinha l = txt_linha_corta(TU_TXT_T22B, i18n("Nova trava"), 255, 255, 255, 255, 220);
       float tx = c.x + (c.w - (float)l.w - 36) * .5f;

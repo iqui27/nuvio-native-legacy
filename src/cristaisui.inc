@@ -35,7 +35,7 @@ static float ui_botao_w(const char *nome, const char *num) {
 }
 static void ui_botao(GfxRect r, int id, const char *nome, const char *icone, const char *num, float a) {
   float f = qf(id);
-  gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
+  pn_pose(r, 0, f);
   Tinta t = capsula(r, id, 0, a), sinal = pn_sinal(PRI, f);
   gfx_icone((GfxRect){r.x + 26, r.y + (r.h - 22) / 2, 22, 22}, icone, GFX_TOK_RGB(sinal), a);
   texto(PAPEL(LABEL), nome, r.x + 58, r.y + (r.h - 28) / 2, r.w - 62, t, a);
@@ -311,7 +311,7 @@ static void pagina_comecar(float a) {
       GfxRect b = {r.x + 32, r.y + r.h - 88, r.w - 64, 56};
       Tinta sinal = pn_sinal(PRI, 1);
       const char *n = i18n("Começar jornada");
-      pn_foco(b, b.h, a * u * f);
+      pn_foco(b, b.h, a * u * pn_luz(f));
       float w = largura(PAPEL(LABEL), n) + 32;
       gfx_icone((GfxRect){b.x + (b.w - w) / 2, b.y + 17, 22, 22}, "aj_play", GFX_TOK_RGB(sinal), a * u * f);
       texto(PAPEL(LABEL), n, b.x + (b.w - w) / 2 + 32, b.y + 14, b.w, tinta_foco(), a * u * f);
@@ -539,7 +539,7 @@ static GfxRect r_letra(int i) {          // 26 letras, espaco e apagar numa linh
   return (GfxRect){96 + 61.5f * (float)i + uiLimite.x * (foco < B_PESSOA0), 217, i >= 26 ? 56 : 52, 56};
 }
 static GfxRect r_rosto(int i) {
-  float f = qf(B_PESSOA0 + i), w = 200 * (1 + .15f * f), h = w * 1.3f;
+  float f = qf(B_PESSOA0 + i), w = 200 * (1 + (NV_MV_FOCO_ROSTO - 1) * f), h = w * 1.3f;
   return (GfxRect){96 + 250 * (float)(i - pesTopo) + 100 - w / 2 + uiLimite.x * (foco >= B_PESSOA0), 592 - h - 6 * f, w, h};
 }
 static const char *papel_nome(int tipo);
@@ -572,7 +572,7 @@ static void pagina_pessoas(float a) {
     r.y += dy;
     gfx_transformar(r.x + r.w / 2, r.y + r.h / 2, 1 + .10f * f, 0, 0);
     cor(r, 14, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY, a * u * (1 - f));
-    pn_foco(r, 14, a * u * f);
+    pn_foco(r, 14, a * u * pn_luz(f));
     Tinta t = tinta_entre(PRI, tinta_foco(), f);
     if (i < 26) centro(PAPEL(BODY_L_STRONG), l, r, t, a * u);
     else if (i == 26) cor((GfxRect){r.x + 14, r.y + 34, r.w - 28, 3}, 1, t, a * u);
@@ -606,9 +606,12 @@ static void pagina_pessoas(float a) {
         cor(r, 22, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * u);
         gfx_icone((GfxRect){r.x + r.w / 2 - 30, r.y + r.h / 2 - 30, 60, 60}, "aj_user", GFX_TOK_RGB(PRI), a * u * .5f);
       }
-      GfxRect n = {96 + 250 * (float)(i - pesTopo) - 25, 606 + dy, 250, 34};
-      centro(i == pesAtual ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L), p->nome, n, i == pesAtual ? PRI : SEC, a * u);
-      n.y += 32;
+      // Em foco o nome vira pilula branca, como nos Amigos; o rosto so cresce.
+      GfxRect n = {96 + 250 * (float)(i - pesTopo) - 25 + uiLimite.x * (foco >= B_PESSOA0), 606 + dy, 250, 34};
+      float nw = fminf(largura(PAPEL(BODY_L_STRONG), p->nome) + 32, 250);
+      pn_foco((GfxRect){n.x + (n.w - nw) / 2, n.y - 3, nw, 40}, 20, a * u * pn_luz(f));
+      centro(i == pesAtual ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L), p->nome, n, pn_tinta(i == pesAtual ? PRI : SEC, f), a * u);
+      n.y += 38;
       centro(PAPEL(BODY), papel_nome(pes_tipo(i)), n, SEC, a * u);
     }
   // O que a jornada desta pessoa teria: a mesma conta da jornada de verdade.

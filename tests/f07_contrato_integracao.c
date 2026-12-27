@@ -138,6 +138,7 @@ void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
   (void)ox; (void)oy; (void)s; (void)dx; (void)dy;
 }
 void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
   (void)x; (void)y; (void)w; (void)h; return (GfxRecorteAnt){0};
 }

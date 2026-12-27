@@ -11,7 +11,7 @@ static void botaoPergunta(GfxRect r, const char *rot, const char *ico, float f, 
   unsigned tinta = pn_tinta(NV_C_GLASS_FG, f), sinal = pn_sinal(NV_C_GLASS_FG, f);
   if (f < 1.f) tuCorTok(r, PN_CARTAO_R / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.f - f));
   a = fmaxf(a, f);                        // no marco a resposta em foco ja nasce opaca
-  pn_foco(r, PN_CARTAO_R, a * f);
+  pn_foco(r, PN_CARTAO_R, a * pn_luz(f));
   if (ico) gfx_icone((GfxRect){ r.x + 26, r.y + 21, 22, 22 }, ico, GFX_TOK_RGB(sinal), a);
   linhaTrava(TU_TXT_T22B, rot, r.x + 66, r.y + r.h * .5f, r.w - 92, tinta, a);
 }
@@ -97,7 +97,7 @@ static void pinSemRede(float a) {
   for (int i = 0; i < 2; i++) { TxtLinha n = txt_linha(TU_TXT_T22B, i18n(ROT[i]), 255, 255, 255, 255); w[i] = n.w + 110; }
   x = 960 - (w[0] + w[1] + 14) * .5f;
   for (int i = 0; i < 2; i++) {
-    float bw = acaoTrava(x, 612, 500, i18n(ROT[i]), ICO[i], 0, foco_vivo(&dono, i, (pinTecla == 1) == i), a);
+    float bw = acaoTrava(x, 612, 500, i18n(ROT[i]), ICO[i], 0, pn_vivo(&dono, i, (pinTecla == 1) == i), a);
     if (a > .5f && !folhaSaindo) ponteiro_alvo(x, 612, bw, TU_BOTAO_H, ptrPinSemRede, ptrPinSemRedeOk, i, 0);
     x += bw + 14;
   }
