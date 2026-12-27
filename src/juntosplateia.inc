@@ -848,7 +848,7 @@ static float plEscreverW(void) {
   for (i = 0; i < 4; i++) w += plFinoW(frase(PL_FRASES[(int)i]), NULL) + 6;
   if (plPodeDigitar() && !plRascunho[0]) w += plFinoW(i18n("Teclado da TV"), "aj_pencil") + 6;
   if (nomeCelularAtual()) w += plFinoW(i18n("Escrever no celular"), "aj_smartphone") + 6;
-  return fminf(1180, fmaxf(728, w));
+  return fminf(1180, fmaxf(804, w));
 }
 static float plEscreverMontar(void) {
   float x0 = 610 + 22, y0 = 360 - 7, larg = plEscreverW() - 40;
@@ -1208,7 +1208,7 @@ static void plDesenharContagem(int num) {
   char s[8], nomes[220] = "";
   TxtLinha l;
   int i, n;
-  plArteZ(foco_, 0.03f + 0.05f * foco_, 1);
+  plArteZ(foco_ * 0.54f, 0.03f + 0.05f * foco_, 1);
   corTok(telaReal(), 0, NV_C_BG_NEUTRAL, 0.16f + 0.34f * foco_);
   snprintf(s, sizeof s, "%d", num);
   { // Cada numero chega de tras do foco; o anterior passa pela lente e some.
@@ -1254,10 +1254,10 @@ static void plDesenharCue(void) {
   if (a > 0.004f) { plArteZ(0, 0.03f * a, a); corTok(telaReal(), 0, NV_C_BG_NEUTRAL, 0.16f * a); }
   { float e = plForma(t - 0.35f, 8, 1) * (1 - sai);
     if (e > 0.01f) PL_ITEM(e, 300, 950) { e = 1;
-      { const float p2[2] = { 0, 1 }; const unsigned c2[2] = { f10s_pack_rgba(5, 8, 11, 0), f10s_pack_rgba(5, 8, 11, (int)(184 * e)) };
+      { const float p2[2] = { 0, 1 }; const unsigned c2[2] = { f10s_pack_rgba(5, 8, 11, 0), f10s_pack_rgba(5, 8, 11, (int)(125 * e)) };
         gfx_degrade((GfxRect){ 0, 680, NV_VTELA_W, 400 }, 0, 0, 2, p2, c2); }
 
-      logotitulo_desenhar(itemSala(), plTitulo(m), TXT_PAPEL_DISPLAY, 120, 905 + (1 - e) * 14, 300, 50, 700, e);
+      logotitulo_desenhar(itemSala(), plTitulo(m), TXT_PAPEL_DISPLAY, 120, 912 + (1 - e) * 14, 260, 43, 700, e);
       plSoEpisodio(m, b, sizeof b);
       const CatItem *ci = itemSala();
       if (ci && ci->nomeEpisodio[0] && ci->episodio > 0) {
@@ -1265,7 +1265,7 @@ static void plDesenharCue(void) {
         snprintf(id, sizeof id, "%s:%d:%d", ci->imdb, ci->temporada, ci->episodio);
         if (!strcmp(id, m->sala.ep)) snprintf(b + strlen(b), sizeof b - strlen(b), " · %s", ci->nomeEpisodio);
       }
-      textoTok(TXT_PAPEL_BODY_L, b, 120, 974 + (1 - e) * 14, NV_C_GLASS_FG_88, e, 900);
+      textoTok(TXT_PAPEL_BODY_L, b, 120, 968 + (1 - e) * 14, NV_C_GLASS_FG_88, e, 900);
     } }
 }
 
@@ -1654,15 +1654,15 @@ static void plListaPasso(float dt) {
 }
 static void plListaDesenhar(float bx, float bw, float a) {
   const JsMotor *m = juntos_motor();
-  float y0 = 31 + 78, h = PL_LISTA_VIS * PL_LINHA_H, x = bx + 40, w = 0;
+  float y0 = 31 + 70, h = PL_LISTA_VIS * PL_LINHA_H, x = bx + 44, w = 0;
   int i, ativa = plListaNaTela();
   TxtLinha l;
   // o campo, no lugar do titulo
-  { GfxRect c = { bx - 14, 40, 400, 46 };
+  { GfxRect c = { bx, 40, 400, 46 };
     float f = plLFoco < 0 ? 1 : 0, pisca;
     static float fm, fv; fm = mov_mola_assenta(&fv, fm, f, plDt, 20, 1);
     if (fm > 0.01f) corTok(c, 0.5f, NV_C_GLASS_ROW_FOCUS, fm * a);
-    gfx_icone((GfxRect){ bx, 52, 22, 22 }, "aj_search", 0.95f, 0.95f, 0.94f, a * (0.66f + 0.34f * fm));
+    gfx_icone((GfxRect){ bx + 14, 54, 22, 22 }, "aj_search", 0.95f, 0.95f, 0.94f, a * (0.66f + 0.34f * fm));
     if (!plBusca[0]) { l = txt_linha_corta(TXT_PAPEL_BODY_L, i18n("Buscar amigo"), 243, 242, 239, 255, 330);
       txt_desenhar_alpha(l, x + 5, 63 - l.h * 0.5f, a * 0.55f); }
     else { GfxRecorteAnt q = gfx_recorte_dentro(x, 40, 330, 46);
@@ -1689,18 +1689,18 @@ static void plListaDesenhar(float bx, float bw, float a) {
       for (j = 0; m && j < m->sala.n; j++) dentro |= !strcmp(m->sala.m[j].id, f10.amigos[id].id);
       e = plForma(plSeg(plListaEm) - 0.05f - (i > 7 ? 7 : i) * 0.030f, 15, 1);
       PL_ITEM(e, bx + bw * 0.5f, cy) {
-        if (f > 0.01f) corTok((GfxRect){ bx - 14, y + 2, bw + 28, PL_LINHA_H - 4 }, 0.5f, NV_C_GLASS_ROW_FOCUS, f * a);
-        plRosto((GfxRect){ bx + 24 - d * 0.5f, cy - d * 0.5f, d, d }, f10.amigos[id].id, f10.amigos[id].nome, f10.amigos[id].av, a);
+        if (f > 0.01f) corTok((GfxRect){ bx, y + 2, bw, PL_LINHA_H - 4 }, 0.5f, NV_C_GLASS_ROW_FOCUS, f * a);
+        plRosto((GfxRect){ bx + 32 - d * 0.5f, cy - d * 0.5f, d, d }, f10.amigos[id].id, f10.amigos[id].nome, f10.amigos[id].av, a);
         if (dentro) { st = i18n("Na sala"); ic = "aj_check"; }
         else if (f10.amigos[id].marcado) { st = i18n("Convidado"); ic = "aj_send"; }
         else if (f > 0.5f) { st = i18n("Convidar"); cor = NV_C_GLASS_FG; }
         else st = f10.amigos[id].online ? i18n("Online agora") : "";
         dx = st[0] ? txt_largura(PL_ESTADO, st) : 0;
-        if (st[0]) textoTok(PL_ESTADO, st, bx + bw - dx, cy - 12, cor, a, 260);
-        if (ic) gfx_icone((GfxRect){ bx + bw - dx - 26, cy - 9, 18, 18 }, ic, 0.35f, 0.80f, 0.55f, a);
-        plPlaca(f10.amigos[id].nome, bx + 66, cy - 18, bw - 66 - dx - 40, 0.55f + 0.45f * f, a);
+        if (st[0]) textoTok(PL_ESTADO, st, bx + bw - dx - 16, cy - 12, cor, a, 260);
+        if (ic) gfx_icone((GfxRect){ bx + bw - dx - 42, cy - 9, 18, 18 }, ic, 0.35f, 0.80f, 0.55f, a);
+        plPlaca(f10.amigos[id].nome, bx + 72, cy - 18, bw - 72 - dx - 56, 0.55f + 0.45f * f, a);
       }
-      if (ativa) pontAlvo((GfxRect){ bx - 14, y, bw + 28, PL_LINHA_H }, plPontLinha, plPontConvidar, i, 0);
+      if (ativa) pontAlvo((GfxRect){ bx, y, bw, PL_LINHA_H }, plPontLinha, plPontConvidar, i, 0);
     }
     gfx_recorte_voltar(r); }
   // Ha mais abaixo: a lista se apaga na borda, em vez de cortar seco.
@@ -1957,7 +1957,7 @@ static void plDesenharResumo(void) {
   ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, pontSemAcao, 0, 0);
   corTok(tela, 0, NV_C_BG_NEUTRAL, a);
   if (plRes.arte[0] && (tex = tex_obter_hero(plRes.arte)) != 0) {
-    gfx_arte_cover(tela, tex, tex_aspecto(plRes.arte), 0, 0, 0.14f * a);
+    gfx_arte_cover(tela, tex, tex_aspecto(plRes.arte), 0, 0, 0.065f * a);
   }
   PL_ITEM(plForma(t - 0.05f, 13, 1), 400, 146) textoTok(TXT_PAPEL_HERO, i18n("Vocês viram juntos"), 120, 116, NV_C_GLASS_FG, a, 1500);
   plEpisodio(plRes.ep, plRes.titulo, ep, sizeof ep);
@@ -2032,9 +2032,9 @@ static void plDesenharResumo(void) {
     int n = plRes.proximo ? 3 : 1;
     if (plRes.proximo) {
       snprintf(epProx, sizeof epProx, i18n("T%d:E%d"), plRes.temporada, plRes.proximo);
-      snprintf(rot, sizeof rot, i18n("Próximo episódio · %s"), epProx);
+      snprintf(rot, sizeof rot, i18n("%s juntos"), epProx);
     } else snprintf(rot, sizeof rot, "%s", i18n("Fechar"));
-    GfxRect r = {120, 880, fmaxf(330, 100 + txt_largura(TXT_PAPEL_LABEL, rot)), 64};
+    GfxRect r = {126, 881, fmaxf(330, 100 + txt_largura(TXT_PAPEL_LABEL, rot)), 64};
     plItemN = 0;
     for (int j = 0; j < n; j++) {
       const char *ic = j == 2 ? "aj_power" : j == 1 ? "aj_rotate-ccw" : plRes.proximo ? "aj_play" : "aj_check";
