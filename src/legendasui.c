@@ -429,7 +429,7 @@ static int nGruposV;
 static int preferenciaGrupo(const char *cod) {
   if (chaveIdioma(cod)[0])
     for (int slot = 0; slot < 2; slot++)
-      if (temIdioma(slot) && mesmoGrupo(cod, prefLinha(slot))) return slot;
+      if (temIdioma(slot) && ling_casa(cod, prefLinha(slot))) return slot;
   return -1;
 }
 static int rankGrupo(const LuiGrupo *g) {

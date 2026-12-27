@@ -157,7 +157,7 @@ static void conferirTodas(int pt, int en, int es, int fr) {
   for (int i = 0; i < ltv.n; i++) {
     if (ltv.l[i].tipo != LT_CAND) continue;
     const LegUiCand *c = &cand[ltv.l[i].i];
-    if (mesmoGrupo(c->idioma, "pt")) portugues++;
+    if (ling_casa(c->idioma, "pt")) portugues++;
     else if (mesmoGrupo(c->idioma, "en")) ingles++;
     else if (mesmoGrupo(c->idioma, "es") && c->embutida) espanhol++;
     else if (mesmoGrupo(c->idioma, "fr") && !c->embutida) frances++;
@@ -178,6 +178,8 @@ int main(int argc, char **argv) {
   addon(3, "fr", "SubDL", "Film.srt", "https://h.invalid/4");
   ling_local_legenda("pt"); ling_local_legenda2("en");
   if (!strcmp(caso, "todas")) {
+    faixa(0, 3, "pob", "Português (BR)", "S_TEXT/UTF8", 0);
+    addon(0, "pt-BR", "OpenSubtitles", "Show.S01E01.WEB.srt", "https://h.invalid/1");
     tv = 1;
     legendasui_abrir_todas();
     conferirTodas(3, 2, 0, 0);
