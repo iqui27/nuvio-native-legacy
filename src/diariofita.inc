@@ -372,7 +372,7 @@ static void dfTopo(float a, int ptr) {
     float fc = pn_vivo(&D.filtro, ids[i], em), cw = dfChipLarg(ids[i], num, sizeof num);
     GfxRect c = { x, DF_CHIP_Y, cw, DF_CHIP_H };
     float lx = c.x + 18.0f, ty = c.y + (c.h - 28.0f) * .5f;
-    pn_aba(pn_maior(c, 3, 2, fc), ligado, fc, a);
+    pn_aba(pn_maior(c, 2, 2, fc), ligado, fc, a);
     if (ids[i] == DF_N) {
       unsigned sinal = pn_sinal(NV_C_GLASS_FG, fc);
       gfx_icone((GfxRect){ lx, c.y + 12.0f, 19.0f, 19.0f }, "aj_refresh-cw", GFX_TOK_RGB(sinal), a);
@@ -588,22 +588,22 @@ static void dfNota(float v, float a, int ptr) {
     for (int c = 0; c < TAG_COLS; c++) {
       int g = l * TAG_COLS + c, on = (S.folhaEnt.tags & (1u << g)) != 0;
       const char *rot = i18n(TAG_ROT[g]);
-      float f = foco_vivo(&S.notaLinha, 200 + g, S.notaLinha == 1 + l && S.notaCol == c);
-      GfxRect r = { cx, y, 36.0f + (on ? 28.0f : 0) + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface()), 48.0f };
+      float f = pn_vivo(&S.notaLinha, 200 + g, S.notaLinha == 1 + l && S.notaCol == c);
+      GfxRect r = { cx, y, 36.0f + (on ? 28.0f : 0) + (float)txt_largura_familia(papelRotulo(), rot, txt_fonte_interface()), PN_FINO_H };
       unsigned tinta = pn_tinta(NV_C_GLASS_FG, f);
-      pn_placa(pn_maior(r, 3, 2, f), r.h, on, f, k);
-      if (on) gfx_icone((GfxRect){ r.x + 18.0f, r.y + 14.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(tinta), k);
-      escreverFoco(papelRotulo(), rot, NV_C_GLASS_FG, f, r.x + 18.0f + (on ? 28.0f : 0), r.y + 10.0f, 0, k);
+      pn_aba(pn_maior(r, 2, 2, f), on, f, k);
+      if (on) gfx_icone((GfxRect){ r.x + 18.0f, r.y + 12.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(tinta), k);
+      escreverFoco(papelRotulo(), rot, on ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, f, r.x + 18.0f + (on ? 28.0f : 0), r.y + 8.0f, 0, k);
       if (ptr) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, clickTag, g, 0);
-      cx += r.w + 12.0f;
+      cx += r.w + 8.0f;
     }
   }
   k = dfK(v, 3) * a;
   { int on = (S.folhaEnt.flags & DIARIO_F_CORACAO) != 0;
     const char *rs = i18n("Salvar"), *rc = i18n(on ? "Nos favoritos" : "Adicionar aos favoritos");
     GfxRect b0 = { x, 858.0f, largChip(rs, NULL), DF_BTN_H }, b1 = { b0.x + b0.w + 14.0f, 858.0f, largChip(rc, "aj_heart"), DF_BTN_H };
-    desenharChip(b0, rs, NULL, foco_vivo(&S.notaLinha, 300, S.notaLinha == 4 && S.notaCol == 0), 0, k);
-    desenharChip(b1, rc, "aj_heart", foco_vivo(&S.notaLinha, 301, S.notaLinha == 4 && S.notaCol == 1), 0, k);
+    desenharChip(b0, rs, NULL, pn_vivo(&S.notaLinha, 300, S.notaLinha == 4 && S.notaCol == 0), 0, k);
+    desenharChip(b1, rc, "aj_heart", pn_vivo(&S.notaLinha, 301, S.notaLinha == 4 && S.notaCol == 1), 0, k);
     if (ptr) {
       ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, NULL, ptrFecharFolha, 0, 0);
       ponteiro_alvo(b1.x, b1.y, b1.w, b1.h, NULL, clickCoracao, 0, 0);
@@ -633,9 +633,11 @@ static void dfAcoes(float v, float a, int ptr) {
     int id = la.ids[i], apagar = id == ACT_APAGAR;
     const char *ico = "aj_calendar", *rot = "", *desc = "";
     char dsc[160] = "";
-    float passo = la.n > 8 ? 70.0f : la.n > 7 ? 76.0f : 88.0f;
-    GfxRect r = { x - 20.0f, y + passo * (float)i, 780.0f, passo - 4.0f };
-    float f = foco_vivo(&S.acaoLinha, 100 + id, i == S.acaoLinha), ks = dfK(v, 1 + i / 2) * a;
+    // Duas linhas ate caber; com muitas acoes, uma linha so e o valor a direita.
+    int curta = la.n > 7;
+    float passo = curta ? PN_LINHA1 + 4 : PN_LINHA2 + 4;
+    GfxRect r = { x - 20.0f, y + passo * (float)i, 780.0f, curta ? PN_LINHA1 : PN_LINHA2 };
+    float f = pn_vivo(&S.acaoLinha, 100 + id, i == S.acaoLinha), ks = dfK(v, 1 + i / 2) * a;
     if (id == ACT_EPISODIO) {               // filme visto duas vezes no dia: so a hora separa
       if (S.folhaEnt.episodio) snprintf(dsc, sizeof dsc, "S%d · E%d · ", S.folhaEnt.temporada, S.folhaEnt.episodio);
       else if (!(S.folhaEnt.flags & DIARIO_F_DATA_APROX)) {
@@ -662,12 +664,15 @@ static void dfAcoes(float v, float a, int ptr) {
       pn_foco(r, PN_CARTAO_R, ks * pn_luz(f));
     }
     uint32_t tc = apagar ? NV_C_STATUS_RED : NV_C_GLASS_FG;
-    float ir, ig, ib, ia, t2 = (float)pn_tinta255() / 255.0f, tx = r.x + 76.0f, ty = desc[0] ? r.y + (la.n > 8 ? 8.0f : 14.0f) : r.y + (r.h - 28.0f) * .5f;
+    float ir, ig, ib, ia, t2 = (float)pn_tinta255() / 255.0f, tx = r.x + 76.0f, ty = desc[0] && !curta ? r.y + 11.0f : r.y + (r.h - 33.0f) * .5f;
     tokRgba(tc, &ir, &ig, &ib, &ia);
     gfx_icone((GfxRect){ r.x + 24.0f, r.y + (r.h - 28.0f) * .5f, 28.0f, 28.0f }, ico,
               anim_mistura(ir, t2, f), anim_mistura(ig, t2, f), anim_mistura(ib, t2, f), ia * ks);
-    escreverFoco(papelBodyL(), rot, tc, f, tx, ty, 560.0f, ks);
-    if (desc[0]) escreverFoco(papelCap(), desc, NV_C_GLASS_FG_66, f, tx, ty + 32.0f, 560.0f, ks);
+    float setas = id == ACT_DATA || id == ACT_EPISODIO ? 104.0f : 24.0f;
+    float dw = curta && desc[0] ? fminf(320.0f, (float)txt_largura_familia(PN_VALOR, desc, txt_fonte_interface())) : 0;
+    escreverFoco(PN_NOME, rot, tc, f, tx, ty, r.w - 76.0f - setas - (dw > 0 ? dw + 20.0f : 0), ks);
+    if (dw > 0) escreverFoco(PN_VALOR, desc, NV_C_GLASS_FG_66, f, r.x + r.w - setas - dw, r.y + 18.0f, dw + 2.0f, ks);
+    else if (desc[0]) escreverFoco(PN_APOIO, desc, NV_C_GLASS_FG_66, f, tx, ty + 36.0f, 560.0f, ks);
     if ((id == ACT_DATA || id == ACT_EPISODIO) && f > .005f) {   // ← → andam um dia, ou uma vez do dia: as setas so aparecem quando valem
       int antes = id == ACT_DATA || qual > 1, depois = id == ACT_DATA ? podeMudarDataMais(&S.folhaEnt) : qual < vezes;
       gfx_icone((GfxRect){ r.x + r.w - 92.0f, r.y + r.h * .5f - 13.0f, 26.0f, 26.0f }, "pl_chevron-left", t2, t2, t2, ks * f * (antes ? 1 : .3f));
@@ -706,7 +711,7 @@ static void dfSync(float v, float a, int ptr) {
 
   for (int i = 0; i < 3; i++, y += 140.0f) {
     GfxRect r = { x, y, 1130.0f, 124.0f };
-    float ks = dfK(v, 1 + i) * a, f = !i ? foco_vivo(&S.syncFoco, 0, !semConta && !off && st.disponivel && (semConn || S.syncFoco == 1)) : 0;
+    float ks = dfK(v, 1 + i) * a, f = !i ? pn_vivo(&S.syncFoco, 0, !semConta && !off && st.disponivel && (semConn || S.syncFoco == 1)) : 0;
     unsigned cor = err[i] ? NV_C_STATUS_YELLOW : ligado[i] ? NV_C_STATUS_GREEN : NV_C_GLASS_FG_45;
     const char *est = i18n(err[i] ? "Esperando" : ligado[i] ? "Ligado" : "Desligado");
     pn_placa(r, PN_CARTAO_R, 0, f, ks);
@@ -729,7 +734,7 @@ static void dfSync(float v, float a, int ptr) {
   const char *ico = off ? NULL : semConta ? "aj_log-in" : "aj_refresh-cw";
   GfxRect b = { x, 736.0f, largChip(rot, ico), DF_BTN_H };
   int pode = off || semConta || (!semConn && !st.sincronizando);
-  desenharChip(b, rot, ico, foco_vivo(&S.syncFoco, 1, off || semConta || (!semConn && S.syncFoco == 0)), 0, k * (pode ? 1 : .4f));
+  desenharChip(b, rot, ico, pn_vivo(&S.syncFoco, 1, off || semConta || (!semConn && S.syncFoco == 0)), 0, k * (pode ? 1 : .4f));
   if (ptr && pode) ponteiro_alvo(b.x, b.y, b.w, b.h, NULL, off ? ptrFecharFolha : clickSyncBtn, semConta, 0);
 }
 
@@ -776,7 +781,7 @@ static void dfDias(float v, float a, int ptr) {
     for (int d = 1; d <= D.f.dias; d++) {
       if ((d == D.dia) != passe) continue;
       int casa = sem + d - 1, q = dfDoDia(d);
-      float f = foco_vivo(&D.dia, d, d == D.dia && S.folha == FOLHA_DIAS), kd = dfK(v, 1 + casa / 14) * a, g = 1 + .14f * f;
+      float f = pn_vivo(&D.dia, d, d == D.dia && S.folha == FOLHA_DIAS), kd = dfK(v, 1 + casa / 14) * a, g = 1 + .14f * f;
       GfxRect r = { FITA_X + 162.0f * (float)(casa % 7), 262.0f + 122.0f * (float)(casa / 7), 150.0f, 112.0f };
       r = (GfxRect){ r.x - r.w * (g - 1) * .5f, r.y - r.h * (g - 1) * .5f, r.w * g, r.h * g };
       GLuint t = q >= 0 && D.f.v[q].poster[0] ? tex_obter_larg(D.f.v[q].poster, 170.0f) : 0;

@@ -636,7 +636,7 @@ static Tinta tinta_foco(void) {
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
   float f = qf(id);
   Tinta repouso = id == B_SW_PARAR ? NV_C_STATUS_RED : !sel && id == B_FIL_FALTA ? SEC : PRI;
-  if (id >= T_ABA0 && id < T_ABA0 + 8) pn_aba(pn_maior(r, 3, 2, f), sel, f, a);
+  if (id >= T_ABA0 && id < T_ABA0 + 8) pn_aba(pn_maior(r, 2, 2, f), sel, f, a);
   else pn_placa(pn_maior(r, 4, 2, f), r.h, sel, f, a);
   return pn_tinta(repouso, f);
 }

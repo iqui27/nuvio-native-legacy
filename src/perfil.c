@@ -605,29 +605,10 @@ static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, 
   if (f < 0.995f) escreverTokBruta(e, s, repouso, x, y, w, a * (1.0f - f));
   if (f > 0.005f) escreverTokBruta(e, s, repouso == NV_C_GLASS_FG_66 ? pn_tinta2_foco() : pn_tinta_foco(), x, y, w, a * f);
 }
-static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
-                      int foco, float alpha) {
-  float a = alpha, f = pn_vivo(rotulo, 0, foco && hubComFoco());
-  f = pn_luz(f);
-  if (f < 0.995f) {
-    corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
-    gfx_anel(r, .5f, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT), GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a * (1.0f - f));
-  }
-  pn_foco(r, r.h, a * f);
-  float ink = anim_mistura(243.0f, (float)pn_tinta255(), f) / 255.0f;
-  float texto = (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
-  float vaoIc = icone && icone[0] ? 34.0f : 0.0f;   // icone de 24 e o vao
-  float cx = r.x + (r.w - texto - vaoIc) * .5f;
-  if (vaoIc > 0.0f)
-    gfx_icone((GfxRect){ cx, r.y + (r.h - 24.0f) * .5f, 24.0f, 24.0f }, icone, ink, ink, ink, a);
-  escreverFoco(papelBodyL(), rotulo, NV_C_GLASS_FG, f > .5f, cx + vaoIc, r.y + (r.h - NV_R_PANEL) * .5f, r.w, a);
+static void pillBotao(GfxRect r, const char *rotulo, const char *icone, int foco, float a) {
+  pn_botao(r, rotulo, icone, pn_vivo(rotulo, 0, foco && hubComFoco()), a);
 }
-
-static float pillBotaoLargura(const char *rotulo, const char *icone) {
-  float w = 2.0f * NV_R_PANEL + (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
-  if (icone && icone[0]) w += 34.0f;
-  return w < 120.0f ? 120.0f : w;
-}
+static float pillBotaoLargura(const char *rotulo, const char *icone) { return pn_botao_w(rotulo, icone); }
 
 // --- Desenho: Fundo e Cabecalho --------------------------------------------
 static void desenharFundo(float a) {

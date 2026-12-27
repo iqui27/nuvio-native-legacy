@@ -85,17 +85,15 @@ static void tnPin(float y, float a, int ptr) {
   if (v <= .01f) return;
   a *= v;
   const char *rot = i18n("Pedir PIN para passar na frente");
-  float tw = txt_largura(TU_TXT_BODY_L, rot);
-  GfxRect r = { TN_X - 20, y, tw + 180, 64 }, pista = { TN_X + tw + 60, y + 14, 64, 36 };
+  float tw = txt_largura(PN_NOME, rot), ew = fmaxf(txt_largura(PN_VALOR, i18n("Ligado")), txt_largura(PN_VALOR, i18n("Desligado")));
+  GfxRect r = { TN_X - 20, y, tw + ew + 62 + 40 + 16 + PN_CHAVE_W + 20, PN_LINHA1 };
   pn_foco(r, PN_CARTAO_R, a * pn_luz(f));
   unsigned tinta = tnTinta(f);
-  gfx_icone((GfxRect){ TN_X + 4, y + 20, 24, 24 }, "aj_key-round", GFX_TOK_RGB(tinta), a);
-  linhaTrava(TU_TXT_BODY_L, rot, TN_X + 42, y + 32, tw + 8, tinta, a);
-  // Ligada, a chave enche na tinta do texto e o botao inverte.
-  tuCorTok(pista, .5f, f > .5f ? (tinta & ~255u) | 0x33 : NV_C_GLASS_SEG_ON, a * (1.f - on));
-  tuCorTok(pista, .5f, tinta, a * on);
-  tuCorTok((GfxRect){ anim_mistura(pista.x + 4, pista.x + pista.w - 32, on), pista.y + 4, 28, 28 }, .5f,
-           pn_mistura(tinta, pn_mistura(NV_C_GLASS_BG, NV_C_QR_PAPER, f), on), a);
+  gfx_icone((GfxRect){ TN_X, y + 18, 28, 28 }, "aj_key-round", GFX_TOK_RGB(tinta), a);
+  linhaTrava(PN_NOME, rot, TN_X + 46, y + 32, tw + 8, tinta, a);
+  { const char *es = i18n(escPin ? "Ligado" : "Desligado"); float w = txt_largura(PN_VALOR, es);
+    linhaTrava(PN_VALOR, es, r.x + r.w - 20 - PN_CHAVE_W - 16 - w, y + 32, w + 4, pn_tinta2(NV_C_GLASS_FG_66, f), a); }
+  pn_chave(r.x + r.w - 20 - PN_CHAVE_W, y + 14, on, f, a);
   if (pinVisivel()) alvoTrava(r, R_PIN, 0, ptr);
 }
 
@@ -192,7 +190,7 @@ static void desenhaDesfazer(float a, int interativo) {
     snprintf(det, sizeof det, i18n("Você e %s voltam a assistir cada um no seu ritmo. %s recebe o aviso «Trava desfeita»."), nome, nome);
   } else snprintf(det, sizeof det, "%s", i18n("Cada um assiste no seu ritmo"));
   linhaTrava(TU_TXT_DISPLAY, cab, x, r.y + 190, w, NV_C_GLASS_FG, a);
-  txt_bloco_corta(TXT_VOD_23M, det, GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 230, w, 34, .8f * a, 3);
+  txt_bloco_corta(TXT_VOD_22R, det, GFX_TOK_BYTES(NV_C_GLASS_FG), x, r.y + 230, w, 34, .8f * a, 3);
   float y = r.y + r.h - 48 - TU_BOTAO_H;
   float bw = acaoTrava(x, y, w * .45f, i18n("Manter trava"), "aj_lock", 0, pn_vivo(&dono, 0, !col), a);
   if (ptr) ponteiro_alvo(x, y, bw, TU_BOTAO_H, ptrDesfazerFoco, ptrDesfazerAtivar, 0, 0);

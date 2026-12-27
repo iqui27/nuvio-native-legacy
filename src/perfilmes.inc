@@ -353,10 +353,10 @@ static void pmPlaca(GfxRect r, float f, float a) {
 static void pmFace(GfxRect r, const char *url, float a) {
   GLuint t = url && url[0] ? tex_obter_larg(url, r.w) : 0;
   float k = url && url[0] ? arte_chega(url, t != 0, SDL_GetTicks()) : 0;
-  corTok(r, 14.0f / r.h, NV_C_SOLID_INFO, a);
+  corTok(r, pn_cartaz_raio(r.w) / r.h, NV_C_SOLID_INFO, a);
   if (!t) return;
   gfx_tex_aspect_atual = tex_aspecto(url);
-  gfx_rect(r, t, GFX_VITRINE, 0, .3f, 0, 14.0f / r.h, 0, 0, 0, a * k);
+  gfx_rect(r, t, GFX_VITRINE, 0, .3f, 0, pn_cartaz_raio(r.w) / r.h, 0, 0, 0, a * k);
   gfx_tex_aspect_atual = 0;
 }
 
@@ -528,7 +528,7 @@ static void pmHoras(GfxRect r, float a) {
     unsigned tinta = pn_tinta(NV_C_GLASS_FG, fa);
     x = k ? x - w - 8.0f : r.x + r.w - w;
     GfxRect c = { x, r.y - 14.0f - PN_FINO_H, w, PN_FINO_H };
-    pn_aba(pn_maior(c, 3, 2, fa), m == horaModo, fa, a);   // e ela que anda com ← →
+    pn_aba(pn_maior(c, 2, 2, fa), m == horaModo, fa, a);   // e ela que anda com ← →
     if (on > .01f) gfx_icone((GfxRect){ x + 18.0f, c.y + 12.0f, 20.0f, 20.0f }, "aj_check", GFX_TOK_RGB(tinta), a * on);
     escreverFoco(papelRotulo(), s, m == horaModo ? NV_C_GLASS_FG : NV_C_GLASS_FG_88, fa, x + 18.0f + 28.0f * on, c.y + 8.0f, 0, a);
     alvoHub(c.x, c.y, c.w, c.h, NULL, ptrPmModo, m, 0);

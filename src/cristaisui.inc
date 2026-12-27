@@ -282,8 +282,8 @@ static void ui_leque(GfxRect r, float w, const char *chave, int previa, int fam,
     GfxRect p = {r.x + passo * (float)j, r.y, w, w * 1.5f};
     if (!ui_tres(chave, previa, j, url, sizeof url)) break;
     tem = 1;
-    jor_sombra(p, 12, .5f, a);
-    foto(p, url, 12, a);
+    jor_sombra(p, pn_cartaz_raio(w), .5f, a);
+    foto(p, url, pn_cartaz_raio(w), a);
   }
   if (!tem) emblema(r.x + r.w / 2 - w * .55f, r.y + w * .2f, w * 1.1f, &(CqEntrada){.familia = fam, .nivel = 3}, a);
 }
@@ -599,11 +599,11 @@ static void pagina_pessoas(float a) {
       float f = qf(B_PESSOA0 + i);
       if ((f > .3f) != passe || r.x > Q_W || r.x + r.w < 0) continue;
       r.y += dy;
-      if (f > .01f) jor_sombra(r, 22, f, a * u);
-      if (p->foto[0]) foto(r, p->foto, 22, a * u * (i == pesAtual ? 1 : .82f));
+      if (f > .01f) jor_sombra(r, PN_CARTAZ_R, f, a * u);
+      if (p->foto[0]) foto(r, p->foto, PN_CARTAZ_R, a * u * (i == pesAtual ? 1 : .82f));
       else {
-        if (f > .01f) cor(r, 22, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a * u * f);   // a sombra pede chao opaco
-        cor(r, 22, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * u);
+        if (f > .01f) cor(r, PN_CARTAZ_R, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a * u * f);   // a sombra pede chao opaco
+        cor(r, PN_CARTAZ_R, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * u);
         gfx_icone((GfxRect){r.x + r.w / 2 - 30, r.y + r.h / 2 - 30, 60, 60}, "aj_user", GFX_TOK_RGB(PRI), a * u * .5f);
       }
       // Em foco o nome vira pilula branca, como nos Amigos; o rosto so cresce.

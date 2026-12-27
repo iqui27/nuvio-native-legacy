@@ -701,7 +701,7 @@ static void desdeTexto(char *dst, size_t tam) {
 #define NV_AP_POSTER_H     243.f
 #define NV_AP_POSTER2_W    118.f
 #define NV_AP_POSTER2_H    177.f
-#define NV_AP_POSTER_RAIO   12.f
+#define NV_AP_POSTER_RAIO   PN_CARTAZ_R
 
 static float apTexto(TxtEstilo est, const char *s, unsigned tok, float x, float cy, float max, float a) {
   if (!s || !*s || max <= 0) return 0;
@@ -832,8 +832,7 @@ static void apPrateleira(int j, float dy, float dx, float a) {
     if (!apVisao) apAlvo(r, base, i);
     if (ativo <= .001f) continue;
     const char *s = salvos_tem(it->imdb) ? i18n("Salvo") : i18n("Salvar");
-    GfxRect chip = {r.x + NV_SP_ICON_LABEL, r.y + r.h - NV_SP_FLOW00_PANEL,
-                    r.w - NV_SP_ICON_LABEL * 2, NV_SP_COLUMNS};
+    GfxRect chip = {r.x + 8, r.y + r.h - PN_FINO_H - 8, r.w - 16, PN_FINO_H};
     gfx_cor(chip, .5f, GFX_TOK_RGB(NV_C_BG), a * ativo);
     pessoas_botao(chip, s, NULL, f, a * ativo);
     if (!apVisao) apAlvo(chip, base + 1, i);

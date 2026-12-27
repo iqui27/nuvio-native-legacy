@@ -197,7 +197,7 @@ enum { PIN_ALVO_NADA = 0, PIN_ALVO_ASSISTIR, PIN_ALVO_GERENCIAR, PIN_ALVO_DESFAZ
 static float espAltura(void);
 #define TU_ESP_X     (TU_ILHA_X + TU_ILHA_W - TU_ESP_W)
 #define TU_ESP_Y     TU_ILHA_Y
-#define TU_ESP_BTN_H  64.0f
+#define TU_ESP_BTN_H  PN_ACAO_H
 // S-32 Desfazer trava: 760 em (580,300).
 #define TU_DES_W     920.0f
 #define TU_DES_X     ((NV_TELA_W - TU_DES_W) * .5f)

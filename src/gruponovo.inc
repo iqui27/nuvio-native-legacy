@@ -84,9 +84,9 @@ static void gn_filtros(const GrupoMotor *m, float a) {
   };
   float x = GN_X;
   for (int i = 0; i < 4; i++) {
-    float w = gr_botao_w(b[i]);
-    gr_botao(b[i], (GfxRect){x + gr_lado(b, 4, i), 206, w, MODAL21_BOTAO_H}, a);
-    x += w + 12;
+    float w = pn_fino_w(b[i].nome, b[i].icone);      // filtro: o botao fino
+    gr_botao(b[i], (GfxRect){x + gr_lado(b, 4, i), 212, w, PN_FINO_H}, a);
+    x += w + 8;
   }
 }
 
@@ -100,7 +100,7 @@ static void desenhar_montando(const GrupoMotor *m, float a) {
   gn_filtros(m, a);
   gn_convite(m, a);
   if (!m->nPilha) {
-    for (int i = 0; i < 5; i++) gr_tok((GfxRect){GN_X + passo * (float)i, topo, cw, cw * 1.5f}, 14.0f / (cw * 1.5f), ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+    for (int i = 0; i < 5; i++) gr_tok((GfxRect){GN_X + passo * (float)i, topo, cw, cw * 1.5f}, PN_CARTAZ_R / (cw * 1.5f), ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
   } else {
     int n = m->nPilha < NV_GR_PILHA_VIS ? m->nPilha : NV_GR_PILHA_VIS;
     if (G.zona == Z_MONT_PILHA && G.idx < G.pilhaDesl) G.pilhaDesl = G.idx;
@@ -121,7 +121,7 @@ static void desenhar_montando(const GrupoMotor *m, float a) {
       if (item + 1 < m->nPilha) r.x -= NV_MV_VIZINHO_PX * gr_foco(Z_MONT_PILHA, item + 1);
       const float luz = 1 - (1 - PN_VIZINHO) * acesa * (1 - fminf(f, 1));
       registrar_foco_mouse(r, Z_MONT_PILHA, item);
-      desenhar_poster((GfxRect){r.x - r.w * (k - 1) * .5f, r.y - r.h * (k - 1) * .5f - NV_MV_FOCO_LIFT * f, r.w * k, r.h * k}, c, 14, ia * luz);
+      desenhar_poster((GfxRect){r.x - r.w * (k - 1) * .5f, r.y - r.h * (k - 1) * .5f - NV_MV_FOCO_LIFT * f, r.w * k, r.h * k}, c, ia * luz);
       gr_linha(TXT_VOD_22S, c->titulo, r.x, 658 + 10 * f, cw, NV_C_GLASS_FG, ia * luz, 0);
       gr_linha(TXT_VOD_18M, c->extra ? i18n("Sugestão da noite") : c->durLabel, r.x, 690 + 10 * f, cw, NV_C_GLASS_FG_66, ia * luz, 0);
     }
@@ -160,7 +160,7 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
     if (!fora) registrar_foco_mouse(r, Z_MODAL_SUG, i);
     pn_placa(pn_maior(r, 5, 5, f), PN_CARTAO_R, 0, f, ia);
     unsigned tinta = pn_tinta(NV_C_GLASS_FG, f);
-    desenhar_poster((GfxRect){r.x + 20, r.y + 14, 64, 96}, s, 8, ia);
+    desenhar_poster((GfxRect){r.x + 20, r.y + 14, 64, 96}, s, ia);
     char meta[128];
     if (fora) snprintf(meta, sizeof meta, "%s", i18n("Já está na mesa"));
     else if (s->ano > 0) snprintf(meta, sizeof meta, "%d%s%s", s->ano, s->durLabel[0] ? " · " : "", s->durLabel);
@@ -173,7 +173,7 @@ static void desenhar_modal_sugerir(const GrupoMotor *m, float pagina) {
     float f = foco_vivo(&dono, 100 + i, G.modalIdx == i);
     if (f <= .01f) continue;
     int indice = G.aceitaIdx >= 0 && i > G.aceitaIdx ? i - 1 : i;
-    desenhar_poster((GfxRect){1120, 222, 400, 600}, i == G.aceitaIdx ? &G.aceita : &m->sugestoes[indice], 18, a * f);
+    desenhar_poster((GfxRect){1120, 222, 400, 600}, i == G.aceitaIdx ? &G.aceita : &m->sugestoes[indice], a * f);
   }
   { const float f = pn_vivo(&dono, 99, G.modalSugerir && G.modalIdx == total);
     const char *rot = i18n("Fechar");
@@ -225,7 +225,7 @@ static void desenhar_votando(const GrupoMotor *m, float a) {
     gn_topo(i18n("Noite em grupo"), i18n("Seus votos estão dados"), i18n("Os votos aparecem quando todos terminarem."), a);
     int n = m->nPilha < 8 ? m->nPilha : 8;
     for (int i = 0; i < n; i++)
-      desenhar_poster((GfxRect){GN_X + 200.0f * (float)i, 296, 180, 270}, &m->pilha[i], 12, a * (m->pilha[i].meuVoto > 0 ? 1 : .35f));
+      desenhar_poster((GfxRect){GN_X + 200.0f * (float)i, 296, 180, 270}, &m->pilha[i], a * (m->pilha[i].meuVoto > 0 ? 1 : .35f));
     gn_quem_votou(m, GN_X, 612, a);
     const GrAcao fim[] = {
       {i18n("Fechar e revelar agora"), "aj_circle-check", Z_VOT_ACOES, 0, 0, 0},
@@ -239,10 +239,10 @@ static void desenhar_votando(const GrupoMotor *m, float a) {
   // A carta que saiu fica por baixo ate a nova cobrir; o texto dela sai antes.
   const int trocando = G.cartaT < 1 && G.cartaSai >= 0 && G.cartaSai < m->nPilha;
   if (trocando) {
-    desenhar_poster(poster, &m->pilha[G.cartaSai], 18, a);
+    desenhar_poster(poster, &m->pilha[G.cartaSai], a);
     gn_carta(m, G.cartaSai, a * anim_clamp(1 - G.cartaT / .4f, 0, 1));
   }
-  desenhar_poster(poster, &m->pilha[m->cartaAtual], 18, trocando ? a * G.cartaT : a);
+  desenhar_poster(poster, &m->pilha[m->cartaAtual], trocando ? a * G.cartaT : a);
   gn_carta(m, m->cartaAtual, trocando ? a * anim_clamp((G.cartaT - .3f) / .7f, 0, 1) : a);
   // Os botoes nao andam com a sinopse: o proximo voto cai no mesmo lugar.
   const GrAcao votos[] = {
@@ -266,7 +266,7 @@ static void gn_sem_match(const GrupoMotor *m, float a) {
   gn_topo(i18n("Noite em grupo"), i18n("Nada ganhou hoje"), i18n("Ninguém topou estes títulos. Mudar uma coisa só costuma resolver."), a);
   int n = m->nPilha < 8 ? m->nPilha : 8;
   for (int i = 0; i < n; i++)
-    desenhar_poster((GfxRect){GN_X + 196.0f * (float)i, 300, 180, 270}, &m->pilha[i], 12, a * .35f);
+    desenhar_poster((GfxRect){GN_X + 196.0f * (float)i, 300, 180, 270}, &m->pilha[i], a * .35f);
   const GrAcao b[] = {
     {i18n("Tentar títulos de até 2 h"), "aj_timer", Z_MATCH_ACOES, 1, 0, 0},
     {i18n("Trocar o clima"), "aj_sparkles", Z_MATCH_ACOES, 3, 0, 0},
@@ -314,7 +314,7 @@ static void desenhar_match(const GrupoMotor *m, float a) {
     float f = gr_foco(Z_MATCH_RUNNERS, i), z = 1 + .10f * f, rev = gr_revela(f);
     GfxRect r = {GN_X + 118.0f * (float)i, 842, 100, 150};
     registrar_foco_mouse(r, Z_MATCH_RUNNERS, i);
-    desenhar_poster((GfxRect){r.x - r.w * (z - 1) * .5f, r.y - r.h * (z - 1) * .5f, r.w * z, r.h * z}, &m->pilha[k], 10, a);
+    desenhar_poster((GfxRect){r.x - r.w * (z - 1) * .5f, r.y - r.h * (z - 1) * .5f, r.w * z, r.h * z}, &m->pilha[k], a);
     if (rev > 0) {
       GrAcao p = {i18n("Ficar com este"), "aj_check", Z_MATCH_RUNNERS, i, 0, 1 - rev};
       float px = GN_X + 118.0f * (float)m->nRunners + 24;

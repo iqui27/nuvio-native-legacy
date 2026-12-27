@@ -43,8 +43,8 @@
 #define PE_RODAPE      36.0f   // aviso no rodape dentro de y <= 1032
 #define PE_MAXL        64      // comunidade: REC_COMUNIDADE_MAX + secoes e acoes
 #define PE_RECUO       24.0f   // placa de foco 1000 px: [96-24 .. 96+952+24] = [72 .. 1072]
-#define PE_H_PESSOA   104.0f
-#define PE_H_NAV       72.0f
+#define PE_H_PESSOA   PN_LINHA2
+#define PE_H_NAV      PN_LINHA1   // com apoio, PN_LINHA2 (alturaLinha)
 #define PE_H_BUSCA     64.0f   // campo 720x64, raio 32
 #define PE_BUSCA_W    720.0f
 #define PE_H_SECAO     54.0f
@@ -52,8 +52,8 @@
 #define PE_GAP          NV_SP_ICON_LABEL
 #define PE_AV          NV_SP_FLOW00_IME
 #define PE_AV_CARTAO  128.0f
-#define PE_SW_W        52.0f
-#define PE_SW_H        NV_SP_FLOW00_INSET
+#define PE_SW_W       PN_CHAVE_W
+#define PE_SW_H       PN_CHAVE_H
 #define PE_FEITO_MS  2600u     // quanto o "acabou de dar certo" fica aceso
 #define PE_CONFIRMAR_MS 7000u  // um bloqueio precisa de dois OK próximos
 
@@ -153,12 +153,12 @@ void pessoas_abas(float x, float y, float limite, const char *const *rotulos, co
     unsigned t = pn_tinta(NV_C_GLASS_FG, fa);
     int pose = fa > .002f && !gfx_transformado();
     if (pose) pn_pose(r, 0, fa);
-    if (k > .001f) pn_placa(pn_maior(r, 3, 2, fa), r.h, 1, fminf(fa, 1), a * k);
+    if (k > .001f) pn_placa(pn_maior(r, 2, 2, fa), r.h, 1, fminf(fa, 1), a * k);
     tx = r.x + 18.f;
-    if (k > .001f) gfx_icone((GfxRect){tx, r.y + (r.h - 20.f) * .5f, 20, 20}, "aj_check", GFX_TOK_RGB(pn_sinal(NV_C_GLASS_FG, fa)), a * k * k * k);
+    if (k > .001f) gfx_icone((GfxRect){tx, r.y + (r.h - 20.f) * .5f, 20, 20}, "aj_check", GFX_TOK_RGB(t), a * k * k * k);
     tx += PE_ABA_CERTO * k;
     TxtLinha l = txt_linha_corta_bruta(PN_TXT(LABEL), rotulos[i], 255, 255, 255, 255, r.x + r.w - 18.f - cw - tx);
-    txt_desenhar_tom(l, tx, r.y + (r.h - (float)l.h) * .5f, GFX_TOK_RGB(t), a * (.66f + .34f * k));
+    txt_desenhar_tom(l, tx, r.y + (r.h - (float)l.h) * .5f, GFX_TOK_RGB(t), a * (.88f + .12f * k));
     if (c[0]) {
       TxtLinha q = txt_linha_bruta(PN_TXT(BODY_L), c, 255, 255, 255, 255);
       txt_desenhar_tom(q, tx + (float)l.w + 8.f, r.y + (r.h - (float)q.h) * .5f, GFX_TOK_RGB(t), a * .66f);
@@ -1556,7 +1556,7 @@ static float alturaLinha(const Linha *l) {
     case T_BUSCA:  return PE_H_BUSCA;
     case T_SECAO:  return PE_H_SECAO;
     case T_VAZIO:  return PE_H_VAZIO;
-    default:       return PE_H_NAV;
+    default:       return l->sub[0] ? PN_LINHA2 : PE_H_NAV;
   }
 }
 static void medir(void) {
@@ -1722,14 +1722,7 @@ void pessoas_atualizar(float dt, Uint32 agora) {
 // O INTERRUPTOR no acento quando ligado (o "chip ligado" da folha de Fontes),
 // trilho branco a 18 % desligado. A bola ligada vai na TINTA do acento: no
 // acento claro (o branco do padrao) uma bola branca sumia no trilho.
-static void desenhaInterruptor(float x, float y, int lig, float f, float a) {
-  GfxRect t = { x, y, PE_SW_W, PE_SW_H };
-  // f: a linha em foco e clara, entao a chave inverte junto com o texto.
-  float bola = PE_SW_H - 8.0f, bx = lig ? x + PE_SW_W - bola - 4.0f : x + 4.0f;
-  unsigned tinta = pn_tinta(NV_C_GLASS_FG, f), dentro = pn_mistura(NV_C_GLASS_BG, NV_C_QR_PAPER, f), b = lig ? dentro : tinta;
-  gfx_cor(t, 0.5f, GFX_TOK_RGB(tinta), a * (lig ? 1.0f : 0.18f + 0.02f * f));
-  gfx_rect((GfxRect){ bx, y + 4.0f, bola, bola }, 0, GFX_DISCO, 0, 0, 0, 0, GFX_TOK_RGB(b), a);
-}
+static void desenhaInterruptor(float x, float y, int lig, float f, float a) { pn_chave(x, y, (float)(lig != 0), f, a); }
 
 // Linha de texto da ilha (#f3f2ef); a hierarquia vem do alfa de quem desenha.
 static TxtLinha txtI(TxtEstilo e, const char *s, float maxW) {
@@ -1752,8 +1745,8 @@ static GfxRect retLinha(float x, float y, float h) {
 #define NV_PE_INICIAL_D      160.f
 #define NV_PE_PREV_POSTER_W  164.f
 #define NV_PE_ICON_TX         42.f
-#define NV_PE_LINHA_TIT       11.f
-#define NV_PE_LINHA_SUB       15.f
+#define NV_PE_LINHA_TIT       13.f
+#define NV_PE_LINHA_SUB       18.f
 #define NV_PE_BUSCA_TX        62.f
 
 static int coletarPosteresPrevia(const RecPessoa *p, char urls[][NV_ARTE_URL_MAX], int max);
@@ -1770,13 +1763,11 @@ static float peRotulo(TxtEstilo estilo, const char *s, float x, float cy, float 
   return t.w;
 }
 
-// Linha: um cartao em repouso; em foco, a cor de destaque de Ajustes.
+// Linha de lista: sem fundo em repouso; so o foco tem placa.
 static void peFundoLinha(float x, float y, float h, float f, float a) {
   if (a <= .001f) return;
   GfxRect r = retLinha(x, y, h);
-  pePlaca(r, NV_R_TILE / h, NV_C_GLASS_CHIP, NV_C_SOLID_CHIP, a * (1 - f));
-  if (f <= .001f) return;
-  pn_foco(r, NV_R_TILE, a * pn_luz(f));
+  if (f > .001f) pn_foco(r, PN_CARTAO_R, a * pn_luz(f));
 }
 // A tinta do texto sobre a linha: a de repouso, ou a do foco.
 static unsigned peTinta(unsigned tok, float f) {
@@ -1796,8 +1787,8 @@ int pessoas_poster(GfxRect r, const char *url, float raio, float a) {
 }
 
 static float peAcao(int i, int c, const char *s, const char *ic, float direita, float cy, float f, float a) {
-  float h = NV_PESSOAS_CONTROLE_H;
-  float w = fminf(PE_INTERNO * .4f, pessoas_botao_largura(s, ic, f));
+  float h = PN_FINO_H;           // a acao da linha e o botao fino
+  float w = fminf(PE_INTERNO * .4f, pn_fino_w(s, ic));
   GfxRect r = {direita - w, cy - h * .5f, w, h};
   pessoas_botao(r, s, ic, f, a);
   if (pnRegistrar) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, pnTopo, pnBase, ponteiroLinha, NULL, i, c);
@@ -1905,7 +1896,7 @@ static void desenhaPessoa(const PeVista *v, float x, float y, int i, Uint32 agor
   float fim = peAcoes(v, i, x + PE_INTERNO, cy, agora, a) - NV_SP_BUTTONS;
   float sw = rec_selo_pessoa_largura(p->selo);
   float ty = cy - (sub[0] ? NV_PE_LINHA_TIT : 0);
-  float nw = peRotulo(NV_PE_FONTE(BODY_L), nome, tx, ty, fim - tx - sw - NV_SP_BUTTONS,
+  float nw = peRotulo(PN_NOME, nome, tx, ty, fim - tx - sw - NV_SP_BUTTONS,
                       peTinta(NV_C_GLASS_FG, fr), a);
   if (sw > 0) rec_selo_pessoa(tx + nw + NV_SP_BUTTONS, ty - BADGE_H * .5f, p->selo, a);
   peRotulo(NV_PE_FONTE(CAPTION), sub, tx, cy + NV_PE_LINHA_SUB, fim - tx, peTinta(NV_C_GLASS_FG_66, fr), a);
@@ -1914,9 +1905,13 @@ static void desenhaPessoa(const PeVista *v, float x, float y, int i, Uint32 agor
 static void desenhaNav(const PeVista *v, float x, float y, int i, float a) {
   const Linha *l = &v->it[i];
   int bloqueio = l->acao == A_DESBLOQ;
-  float f = v->f[i], h = bloqueio ? PE_H_PESSOA : PE_H_NAV;
+  float f = v->f[i], h = alturaLinha(l);
   float cy = y + h * .5f, tx = x, fim = x + PE_INTERNO;
   float fr = bloqueio ? f * (1 - peVivo(v, &confirmando, i, v->confirmacao == i && v->linha == i)) : f;
+  if (i && v->it[i - 1].tipo == T_VAZIO && l->sw < 0 && !l->sub[0]) {   // a saida de um aviso e um botao, nao uma linha solta
+    pessoas_botao((GfxRect){x, y, pessoas_botao_largura(i18n(l->rot), l->icone, f), NV_PESSOAS_CONTROLE_H}, i18n(l->rot), l->icone, f, a);
+    return;
+  }
   peFundoLinha(x, y, h, fr, a);
   if (bloqueio) {
     pessoas_avatar((GfxRect){x, cy - PE_AV * .5f, PE_AV, PE_AV}, NULL, "X",
@@ -1932,16 +1927,21 @@ static void desenhaNav(const PeVista *v, float x, float y, int i, float a) {
   if (l->sw >= 0) {
     desenhaInterruptor(fim - PE_SW_W, cy - PE_SW_H * .5f, l->sw, f, a);
     fim -= PE_SW_W + NV_SP_ITEMS;
+    const char *es = i18n(l->sw ? "Ligado" : "Desligado");
+    float ew = txt_largura(PN_VALOR, es);
+    fim -= ew;
+    peRotulo(PN_VALOR, es, fim, cy, ew + 2, peTinta(NV_C_GLASS_FG_66, fr), a);
+    fim -= NV_SP_ITEMS;
   } else if (l->acao == A_P_APELIDO || l->acao == A_P_GEN) {
     char texto[72];
     if (l->acao == A_P_GEN) snprintf(texto, sizeof texto, i18n("%d selecionados"), l->n);
     else snprintf(texto, sizeof texto, "%s", i18n("Editar"));
-    float w = txt_largura(NV_PE_FONTE(CAPTION), texto);
+    float w = txt_largura(PN_VALOR, texto);
     fim -= w;
-    peRotulo(NV_PE_FONTE(CAPTION), texto, fim, cy, w, peTinta(NV_C_GLASS_FG_66, fr), a);
+    peRotulo(PN_VALOR, texto, fim, cy, w, peTinta(NV_C_GLASS_FG_66, fr), a);
     fim -= NV_SP_ITEMS;
   }
-  peRotulo(NV_PE_FONTE(BODY_L), bloqueio ? l->rot : i18n(l->rot), tx,
+  peRotulo(l->sub[0] ? PN_NOME : pn_estilo(26, f > .5f ? 600 : 500), bloqueio ? l->rot : i18n(l->rot), tx,
            cy - (l->sub[0] ? NV_PE_LINHA_TIT : 0), fim - tx,
            peTinta(l->perigo ? NV_C_CORAL : NV_C_GLASS_FG, fr), a);
   peRotulo(NV_PE_FONTE(CAPTION), l->sub, tx, cy + NV_PE_LINHA_SUB, fim - tx, peTinta(NV_C_GLASS_FG_66, fr), a);
@@ -1994,7 +1994,7 @@ static void desenhaSecao(float x, float y, const Linha *l, float a) {
 static void desenhaVazio(float x, float y, const Linha *l, float a) {
   TxtEstilo est = txt_largura(NV_PE_HERO, i18n(l->rot)) <= 1300 ? NV_PE_HERO : NV_PE_DISPLAY;
   peRotulo(est, i18n(l->rot), x, y + 52, NV_TELA_W - 2 * PE_SAFE_X, NV_C_GLASS_FG, a);
-  txt_bloco_bruto(TXT_VOD_25M, l->sub, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 96, 1100, 36, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 3);
+  txt_bloco_bruto(TXT_VOD_22M, l->sub, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 96, 1100, 36, GFX_TOK_A(NV_C_GLASS_FG_66) * a, 3);
 }
 
 // Esqueleto de uma linha de pessoa: disco, duas barras e a pilula.

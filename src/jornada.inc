@@ -560,24 +560,19 @@ static void jor_opcao(Item it, const CacaInfo *ci, float a) {
                       : it.id == B_SW_DOC ? "aj_film" : it.id == B_SW_CURTA ? "aj_clapperboard"
                       : it.id == B_FIL_FALTA ? "aj_eye-off" : "aj_square";
   pn_foco(r, PN_CARTAO_R, pn_luz(f) * a);
-  Tinta t = tinta_entre(it.id == B_SW_PARAR ? NV_C_STATUS_RED : PRI, tinta_foco(), f);
-  gfx_icone((GfxRect){r.x + 26, r.y + 29, 26, 26}, icone, GFX_TOK_RGB(t), a);
-  if (it.id == B_SW_PARAR) { texto(PAPEL(BODY_L_STRONG), i18n("Parar"), r.x + 76, r.y + 28, 520, t, a); return; }
-  // O nome diz a opcao; a chave ao lado diz se ela esta ligada.
+  Tinta t = pn_tinta(it.id == B_SW_PARAR ? NV_C_STATUS_RED : PRI, f);
+  gfx_icone((GfxRect){r.x + 24, r.y + 28, 28, 28}, icone, GFX_TOK_RGB(t), a);
+  if (it.id == B_SW_PARAR) { texto(PN_NOME, i18n("Parar"), r.x + 76, r.y + 25, 520, t, a); return; }
+  // O nome diz a opcao; a palavra e a chave dizem se ela esta ligada.
   const char *nome = it.id == B_SW_COL ? i18n("Criar coleção") : it.id == B_SW_AMIGOS ? i18n("Amigos veem") : i18n(it.id == B_SW_HOME ? "Fixar na Home" : it.id == B_SW_DOC ? "+ Documentários"
                                  : it.id == B_SW_CURTA ? "+ Curtas" : "Só o que falta");
-  texto(PAPEL(BODY_L_STRONG), nome, r.x + 76, r.y + 14, 540, t, a);
-  texto(PAPEL(LABEL_S), jor_opcao_ajuda(it.id), r.x + 76, r.y + 45, 560, pn_tinta2(SEC, f), a);
-  GfxRect trilho = {r.x + r.w - 88, r.y + (r.h - 36) / 2, 64, 36};
-  if (ligado) {
-    // Ligada: a chave cheia na tinta do texto, e o botao na cor contraria.
-    cor(trilho, 18, t, a);
-    cor((GfxRect){trilho.x + 32, trilho.y + 4, 28, 28}, 14, pn_mistura(NV_C_GLASS_BG, NV_C_QR_PAPER, f), a);
-    return;
-  }
-  if (f > .5f) cor(trilho, 18, (t & ~255u) | 0x33, a);
-  else cor(trilho, 18, NV_C_GLASS_SEG_ON, a);
-  cor((GfxRect){trilho.x + 4, trilho.y + 4, 28, 28}, 14, t, a);
+  const char *estado = i18n(ligado ? "Ligado" : "Desligado");
+  float ew = largura(PN_VALOR, estado), ex = r.x + r.w - 24 - PN_CHAVE_W - 16 - ew;
+  texto(PN_NOME, nome, r.x + 76, r.y + 11, ex - r.x - 96, t, a);
+  texto(PN_APOIO, jor_opcao_ajuda(it.id), r.x + 76, r.y + 47, ex - r.x - 96, pn_tinta2(SEC, f), a);
+  texto(PN_VALOR, estado, ex, r.y + 28, ew + 4, pn_tinta2(SEC, f), a);
+  static const char dono;
+  pn_chave(r.x + r.w - 24 - PN_CHAVE_W, r.y + (r.h - PN_CHAVE_H) / 2, foco_vivo(&dono, it.id, ligado), f, a);
 }
 
 static void jor_folha(float a) {

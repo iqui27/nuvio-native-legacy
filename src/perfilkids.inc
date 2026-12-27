@@ -5,7 +5,7 @@
 // nao aparece.
 #define PK_BTN_N    3
 #define PK_BTN_Y  792.0f
-#define PK_BTN_H   60.0f
+#define PK_BTN_H   PN_ACAO_H
 #define PK_CARTAZ_Y 410.0f
 #define PK_CARTAZ_W 196.0f
 #define PK_CARTAZ_H 294.0f
@@ -67,10 +67,10 @@ static void pkCartaz(GfxRect r, const char *url, float a) {
   GLuint t = tex_obter_larg(url, r.w);
   float k = arte_chega(url, t != 0, SDL_GetTicks());
   gfx_sombra_caixa_sob(r, 14.0f, 0, 14, 30, NV_C_FLOW00_SHADOW, a);
-  if (k < 1.0f) corTok(r, 14.0f / r.h, NV_C_SOLID_INFO, a);
+  if (k < 1.0f) corTok(r, 16.0f / r.h, NV_C_SOLID_INFO, a);
   if (!t) return;
   gfx_tex_aspect_atual = tex_aspecto(url);
-  gfx_rect(r, t, GFX_VITRINE, 0, .5f, 0, 14.0f / r.h, 0, 0, 0, a * k);
+  gfx_rect(r, t, GFX_VITRINE, 0, .5f, 0, 16.0f / r.h, 0, 0, 0, a * k);
   gfx_tex_aspect_atual = 0;
 }
 
@@ -127,8 +127,8 @@ static void desenharPerfilKids(Uint32 agora, float a) {
   { // O lugar do proximo: aceso junto com o botao que o preenche.
     GfxRect r = { x, PK_CARTAZ_Y, PK_CARTAZ_W, PK_CARTAZ_H };
     float f = foco_vivo("infantil:lugar", 0, pkFoco == 0 && hubComFoco()), cr, cg, cb, ca;
-    corTok(r, 14.0f / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-    if (f > .01f) corTok(r, 14.0f / r.h, NV_C_GLASS_ROW_FOCUS, a * f);
+    corTok(r, 16.0f / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+    if (f > .01f) corTok(r, 16.0f / r.h, NV_C_GLASS_ROW_FOCUS, a * f);
     tokRgba(NV_C_GLASS_FG_88, &cr, &cg, &cb, &ca);
     gfx_icone((GfxRect){ r.x + 70.0f, r.y + 119.0f, 56.0f, 56.0f }, "aj_plus", cr, cg, cb, ca * a);
     ponteiro_alvo(r.x, r.y, r.w, r.h, pkFocar, pkClique, 0, 0);

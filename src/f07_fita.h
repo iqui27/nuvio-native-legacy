@@ -170,7 +170,7 @@ static inline float fita_diario(const Fita *f, const unsigned char *fora, int se
 
 static inline void fita_cartaz(GfxRect r, const char *url, float luz, float sombra, float a) {
   if (r.w < 1 || a <= .002f || r.x > NV_TELA_W || r.x + r.w < 0) return;
-  float raio = fminf(14.0f, fmaxf(4.0f, r.w * .06f)) / r.h, k = 0;
+  float raio = fminf(16.0f, fmaxf(4.0f, r.w * .12f)) / r.h, k = 0;
   unsigned base = ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, lugar = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
   GLuint t = url && url[0] ? tex_obter_larg(url, r.w) : 0;
   unsigned s = (unsigned)((NV_C_FLOW00_SHADOW & 255u) * (.6f + sombra));

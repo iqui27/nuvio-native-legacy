@@ -86,9 +86,9 @@ static void nt_pessoa(Item it, const char *papel, const char *nome, const char *
   pn_foco(r, PN_CARTAO_R, pn_luz(f) * a * u);
   Tinta t = pn_tinta(PRI, f), t2 = pn_tinta2(SEC, f);
   snprintf(s, sizeof s, "%s%s%s", nome, nome2[0] ? ", " : "", nome2);
-  texto(PAPEL(LABEL_S), papel, r.x + 24, r.y + 31, 170, t2, a * u);
-  texto(PAPEL(BODY_L_STRONG), s, r.x + 206, r.y + 14, 390, t, a * u);
-  texto(PAPEL(LABEL_S), dica, r.x + 206, r.y + 46, 390, t2, a * u);
+  texto(PN_VALOR, papel, r.x + 24, r.y + 28, 176, t2, a * u);
+  texto(PN_NOME, s, r.x + 206, r.y + 11, 384, t, a * u);
+  texto(PN_APOIO, dica, r.x + 206, r.y + 47, 384, t2, a * u);
   gfx_icone((GfxRect){r.x + r.w - 46, r.y + 30, 24, 24}, "aj_chevron-right", GFX_TOK_RGB(t), a * u);
 }
 

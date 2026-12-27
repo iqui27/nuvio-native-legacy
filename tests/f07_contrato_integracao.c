@@ -51,6 +51,7 @@ int ajustes_tinta_foco(void) { return 0; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
 float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
 int ajustes_foco_acento(void) { return 0; }
+int ajustes_foco_branco(void) { return 1; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) { (void)r;(void)ra;(void)h;(void)n;(void)p;(void)c; }
 int gfx_efeitos_minimos(void) { return 1; }
 int companionui_aberta(void) { return 0; }

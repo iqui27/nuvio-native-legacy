@@ -1317,8 +1317,8 @@ static void escopo(Camada c, float y) {
     GfxRect r = { x, y, 36 + 28 * on + fminf(tw, NV_CP_TXT_W * .5f - 72), PN_FINO_H };
     int pose = f > .002f && !gfx_transformado();
     if (pose) pn_pose(r, focado == i ? pn_limX : 0, f);
-    if (on > .002f) pn_placa(pn_maior(r, 3, 2, f), r.h, 1, f, a * on); else pn_foco(pn_maior(r, 3, 2, f), r.h, a * pn_luz(f));
-    if (on > .002f) gfx_icone((GfxRect){ r.x + 18, r.y + 12, 20, 20 }, "aj_check", GFX_TOK_RGB(pn_sinal(NV_C_GLASS_FG, f)), a * on * on * on);
+    if (on > .002f) pn_placa(pn_maior(r, 2, 2, f), r.h, 1, f, a * on); else pn_foco(pn_maior(r, 2, 2, f), r.h, a * pn_luz(f));
+    if (on > .002f) gfx_icone((GfxRect){ r.x + 18, r.y + 12, 20, 20 }, "aj_check", GFX_TOK_RGB(pn_tinta(NV_C_GLASS_FG, f)), a * on * on * on);
     TxtLinha l = txt_linha_corta_bruta(TXT_VOD_22S, rot[i], 255, 255, 255, 255, r.w - 36 - 28 * on + 1);
     txt_desenhar_tom(l, r.x + 18 + 28 * on, r.y + (r.h - (float)l.h) * .5f, GFX_TOK_RGB(pn_tinta(NV_C_GLASS_FG, f)), a);
     if (pose) gfx_sem_transformar();

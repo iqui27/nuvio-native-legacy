@@ -724,6 +724,7 @@ static void apagarEntradaDiario(void) {
 // Superficie de repouso que cede ao acento, e a mesma linha nas duas tintas.
 static uint32_t tintaSobreFoco(void) { return pn_tinta_foco(); }
 static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, float x, float y, float w, float a) {
+  f = pn_luz(f);
   if (f < 0.995f) escreverTokBruta(e, s, repouso, x, y, w, a * (1.0f - f));
   if (f > 0.005f) escreverTokBruta(e, s, repouso == NV_C_GLASS_FG_66 ? pn_tinta2_foco() : pn_tinta_foco(), x, y, w, a * f);
 }
@@ -1020,12 +1021,13 @@ static void desenharConfirmarEnvio(float x, float y, float w, float a, int ptr) 
   escreverTokBruta(papelBody(), valor, NV_C_GLASS_FG, x, y + 74.0f, w, a);
 
   const char *cancelar = "Cancelar", *enviar = "Enviar";
-  float wc = modal21_botao_largura(cancelar, NULL), we = modal21_botao_largura(enviar, NULL);
+  static char donoEnvio;
+  cancelar = i18n(cancelar); enviar = i18n(enviar);
+  float wc = pn_botao_w(cancelar, NULL), we = pn_botao_w(enviar, NULL);
   GfxRect bc = { x, y + 144.0f, wc, MODAL21_BOTAO_H };
   GfxRect be = { x + wc + MODAL21_BOTAO_GAP, bc.y, we, bc.h };
-  modal21_botao(bc, cancelar, NULL, S.envioFoco == 0 || !pronto, MODAL21_BTN_NORMAL, a);
-  modal21_botao(be, enviar, NULL, S.envioFoco == 1 && pronto,
-                pronto ? MODAL21_BTN_NORMAL : MODAL21_BTN_DESABILITADO, a);
+  pn_botao(bc, cancelar, NULL, pn_vivo(&donoEnvio, 0, S.envioFoco == 0 || !pronto), a);
+  pn_botao(be, enviar, NULL, pn_vivo(&donoEnvio, 1, S.envioFoco == 1 && pronto), pronto ? a : a * .38f);
   S.envioVisto = pronto && ptr;
   if (ptr) {
     ponteiro_alvo(bc.x, bc.y, bc.w, bc.h, NULL, clickEnvio, 0, 0);

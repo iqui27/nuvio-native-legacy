@@ -281,6 +281,7 @@ float ajustes_vidro_opacidade(void) { return 0.78f; }
 GLuint tex_obter_logo_larg_qualquer(const char *c, float l) { (void)c; (void)l; return 0; }
 int tex_marca_escura(const char *c) { (void)c; return 0; }
 int ajustes_foco_acento(void) { return 0; }
+int ajustes_foco_branco(void) { return 1; }
 void ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w) {
   if (x) *x = padEsq;
   if (w) *w = 1920.0f - padEsq - padDir;

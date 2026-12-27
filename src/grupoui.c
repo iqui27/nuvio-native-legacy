@@ -204,7 +204,7 @@ static void gr_icone(const char *icone, float x, float cy, float d, unsigned cor
 }
 
 static void gr_painel(GfxRect r, float a) {
-  gr_tok(r, NV_R_PANEL / r.h, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, a);
+  gr_tok(r, PN_CARTAO_R / r.h, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, a);
 }
 
 static int gr_focado(int zona, int i) {
@@ -275,7 +275,8 @@ static void gr_acoes(const GrAcao *b, int n, float x, float y, float w, float a)
   }
 }
 
-static void desenhar_poster(GfxRect r, const GrupoCarta *c, float raio, float a) {
+static void desenhar_poster(GfxRect r, const GrupoCarta *c, float a) {
+  float raio = pn_cartaz_raio(r.w);
   GLuint tex = c->poster[0] ? tex_obter_larg(c->poster, r.w) : 0;
   if (r.w >= NV_GR_ALTERNATIVA_W && !gfx_efeitos_minimos())
     gfx_sombra_caixa(r, raio, 0, NV_SP_IN_BADGE, NV_SP_BLOCKS, gr_alpha(NV_C_FLOW00_SHADOW, a));
