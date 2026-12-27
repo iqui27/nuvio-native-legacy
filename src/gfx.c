@@ -468,7 +468,9 @@ static const char *VS =
   "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy - uAmostraV.zw).rgb));\n"
   "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy + vec2(uAmostraV.z, -uAmostraV.w)).rgb));\n"
   "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy - vec2(uAmostraV.z, -uAmostraV.w)).rgb));\n"
-  "    vDensNeed = lg > uDensV.x ? 1.0 - sqrt(uDensV.x / lg) : 0.0;\n"
+  // Sem `lg > x ? .. / lg : 0.0`: a GPU calcula os dois lados, e com a amostra preta
+  // (lg = 0) a divisao da infinito e o painel inteiro sai preto (C9, 26/12/2026).
+  "    vDensNeed = 1.0 - sqrt(uDensV.x / max(lg, max(uDensV.x, 0.0001)));\n"
   "  }\n"
   "#endif\n"
   "  vec2 a = mix(uSub.xy, uSub.zw, aPos);\n"
@@ -1949,7 +1951,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - uAmostra.zw, NV_NIT).rgb));\n"
   "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy + vec2(uAmostra.z, -uAmostra.w), NV_NIT).rgb));\n"
   "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - vec2(uAmostra.z, -uAmostra.w), NV_NIT).rgb));\n"
-  "    need = lg > uDens.x ? 1.0 - sqrt(uDens.x / lg) : 0.0;\n"
+  "    need = 1.0 - sqrt(uDens.x / max(lg, max(uDens.x, 0.0001)));\n"
   "  }\n"
   "#endif\n"
   "  vec4 sc = vd_scrim(fy, need);\n"
