@@ -1020,7 +1020,7 @@ static float plPainelMontar(void) {
     }
   }
   if (plHistN) y += 16 + plHistN * 42 + 8;
-  y += 12;
+  y += NV_SP_FLOW00_COMPACT;
   plFluxoX = x0; plFluxoY = y;
   for (i = 0; i < plReacN(); i++) {
     PlItem *t = &plItem[plItemN++];
@@ -1105,6 +1105,12 @@ static void plDesenharPainelIlha(float a) {
     y += 12;
   }
   plFio(642, y, 576, a);
+  for (i = 0; i < plItemN; i++) if (plItem[i].id == PLI_ESCREVER) {
+    GfxRect r = plItem[i].r;
+    const float h = NV_SP_FLOW00_COMPACT;
+    corTok((GfxRect){ r.x - h * 0.5f, r.y + (r.h - h) * 0.5f, 1, h }, 0, NV_C_GLASS_FG_32, a);
+    break;
+  }
   plItensDesenhar(0, F10_CAM_PAINEL, a);
 }
 

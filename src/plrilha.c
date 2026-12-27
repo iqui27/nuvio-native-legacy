@@ -1084,7 +1084,10 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       plrLuzPassa(R, raioPx, (float)(agora - luzT0) * 0.001f, ajustes_vidro() ? 18.0f : 21.0f,
                   R.h * 2.0f, NV_C_GLASS_CHIP, A);
     }
-    if (temUlt && ult.folha && ult.baixa && corpoA > 0.01f && layout_tv_ativo()) {
+    if (temUlt && ult.video && ult.linha && layout_tv_ativo()) {
+      // Regua e participantes da Plateia. Tinge so o fundo antes de pintar a hora D21.
+      gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_BG_NEUTRAL), GFX_TOK_A(NV_C_GLASS_FG_66) * A);
+    } else if (temUlt && ult.folha && ult.baixa && corpoA > 0.01f && layout_tv_ativo()) {
       // Guia parental (F11-17): camada lisa, sem a luz de canto das folhas.
       if (!ajustes_vidro()) gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), A * corpoA);
       else if (!gfx_efeitos_leves() && !gfx_efeitos_minimos())
