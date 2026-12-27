@@ -991,6 +991,13 @@ static int enfeitar(CatItem *d, const char *tipo, uint64_t sessao) {
   if (d->progresso == 0 && d->temporada >= 0 && d->episodio > 0 && !strcmp(tipo, "series")) {
     char quando[40] = "";
     long long ms;
+    // Simkl's next episode takes the name of the sheet, in the person's language,
+    // as Trakt's does above. When the sheet has none, the one Simkl sent stays.
+    if (simkl_e_a_seguir && simkl_e_a_seguir(d->imdb)) {
+      char nome[sizeof d->nomeEpisodio];
+      if (metaep_nome(epc, d->temporada, d->episodio, nome, sizeof nome) && nome[0])
+        snprintf(d->nomeEpisodio, sizeof d->nomeEpisodio, "%s", nome);
+    }
     if (metaep_lancamento(epc, d->temporada, d->episodio, quando, sizeof quando)) {
       ms = js_ms_iso(quando);
       if (nv_perfil_sessao_travar(sessao)) {
