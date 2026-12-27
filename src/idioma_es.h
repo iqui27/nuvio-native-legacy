@@ -8144,7 +8144,7 @@
   T("Me ajuda a escolher de novo", ""),
   T("Me ajuda a escolher?", "¿Me ayudas a elegir?"),
   T("Me ajude a escolher", "Ayúdame a elegir"),
-  T("Me lembre de assistir às 21h.", "Recuérdame verlo a las 21:00."),
+  T("Me lembre de assistir às 21h.", "¿Puedes avisarme para verlo a las 21:00?"),
   T("Me lembre às 21h de ver algo", "Recuérdame a las 21h ver algo"),
   T("Me surpreenda", "Sorpréndeme"),
   T("Medalhas, avisos e pistas.", "Medallas, avisos y pistas."),
