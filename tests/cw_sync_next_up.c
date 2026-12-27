@@ -23,6 +23,7 @@ const char *idioma_mes_data(int m, const char *s) { (void)m; return s; }
 const char *dados_dir(void) { return ""; }
 const char *sessao_usuario(void) { return ""; }
 int perfis_ativo(void) { return 1; }
+int ajustes_fonte_biblioteca(void) { return 0; }
 const char *desc_genero_pt(const char *s) { return s; }
 
 static int failures;
