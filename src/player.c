@@ -35,6 +35,9 @@
 #include "juntos.h"
 #include "juntos_regras.h"
 #include "juntosui.h"
+// Fixtures do player podem omitir o Watch Together; sem weak aqui o endereco forte
+// vira aviso em -Werror.
+extern __attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 #include "nv_ticks.h"
 #include "conquistasdados.h"
 #include "legfontes.h"
