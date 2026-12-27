@@ -129,6 +129,7 @@ static int spy_enviar(void *u, const char *json) {
 /* ---- Stubs de subsistemas ---- */
 const char *i18n(const char *s) { return s; }
 int ajustes_vidro(void) { return s_vidro; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_animacoes_reduzidas_usuario(void) { return s_reduzido; }
 int player_controles_visiveis(void) { return s_osdVisivel; }
 void player_evento(const SDL_Event *e) { (void)e; s_okCurtoCalls++; }
@@ -906,6 +907,7 @@ const JsMotor *juntos_motor(void) { return &p_motor; }
 int juntos_ao_alternar(int q) { (void)q; return 1; }
 int juntos_ao_buscar(double s) { (void)s; return 1; }
 int ajustes_vidro(void) { return 1; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_animacoes_reduzidas(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_livetv_modo(void) { return 0; }
@@ -1202,6 +1204,7 @@ const char *ilha_forte(char *d, size_t n, const char *s) { snprintf(d, n, "%s", 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.8f; *g = 0.3f; *b = 0.6f; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int ajustes_vidro(void) { return 1; }
+int ajustes_relogio_negrito(void) { return 0; }
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
 void gfx_escala_sair(float e) { (void)e; }
