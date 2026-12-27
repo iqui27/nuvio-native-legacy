@@ -76,8 +76,12 @@ static void seq(const char *nome, int n, int passo) { char c[64]; for (int k = 0
 static int filme;
 static char arte[700];
 static void quadros(int n) {
+  // A captura de um estado transitorio nao pode depender do tempo que a GPU
+  // ou o disco levam para entregar o quadro anterior. Simula 50 quadros/s.
+  static Uint32 agora;
+  if (!agora) agora = SDL_GetTicks();
   while (n-- > 0) {
-    Uint32 agora = SDL_GetTicks();
+    agora += 20;
     agoraPasso = agora;
     GLuint t;
     txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); tex_bombear(3);
@@ -231,7 +235,7 @@ int main(int argc, char **argv) {
   // convite que o servidor recusa: a pessoa volta a poder ser chamada
   snprintf(salaId, sizeof salaId, "0123456789abcdef0123456789abcdef"); tecla(SDLK_RETURN); juntosui_erro("convite"); quadros(6); captura("09b-convite-falhou");
   snprintf(urlCelular, sizeof urlCelular, "https://fixture.invalid/juntos/K7M2QX");
-  urlCelularEm = SDL_GetTicks();
+  urlCelularEm = agoraPasso;
   juntosui_shot_qr_estado(0, NULL); quadros(30); captura("10a-qr-com-busca");
   juntosui_shot_amigos((const char *const *)amigos, 3); fotosAmigos(art, 3);
   quadros(30); F(juntosui_shot_conv_scroll() == 0); captura("10-convite-qr");
@@ -245,7 +249,7 @@ int main(int argc, char **argv) {
     snprintf(j, sizeof j, M1, "false"); nEnv = 0; jsm_receber(&motor, j, SDL_GetTicks64()); snprintf(motor.sala.m[0].av, sizeof motor.sala.m[0].av, "%s", av);
     quadros(60); captura("10d-celular-piscou"); F(strstr(ult(), "celular") != NULL);
     snprintf(urlCelular, sizeof urlCelular, "https://fixture.invalid/juntos/renovado");
-    urlCelularEm = SDL_GetTicks(); quadros(40); captura("10e-qr-volta"); }
+    urlCelularEm = agoraPasso; quadros(40); captura("10e-qr-volta"); }
   tecla(SDLK_ESCAPE); quadros(35);
   // ajustes
   tecla(SDLK_RIGHT); tecla(SDLK_RETURN); quadros(45); captura("11-ajustes"); tecla(SDLK_ESCAPE); quadros(30);
