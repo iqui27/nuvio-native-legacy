@@ -100,6 +100,8 @@ static void montarBaralho(void) {
 }
 
 #include "salapagina.h"
+#include "relogiocap.h"
+#include "horafmt.h"
 
 static size_t poe(size_t k, const char *s) {
   size_t n = strlen(s);
@@ -489,6 +491,11 @@ static void suAvatar(const char *nome, float x, float cy, float d, int indice, f
 static void suRelogio(float direita, float cy, float a) {
   const ContaPerfil *pf = perfis_item_ativo();
   char hora[16];
+  if (layout_tv_ativo()) {   // na TV, a mesma hora e o mesmo rosto da capsula
+    hora_tela_t(hora, sizeof hora, time(NULL));
+    rel_desenhar(direita, cy, hora, a);
+    return;
+  }
   time_t agora = time(NULL);
   struct tm local;
   localtime_r(&agora, &local);
@@ -988,7 +995,7 @@ void salaui_desenhar(void) {
     float t = modal21_crossfade(transicaoMs, SU_TRANSICAO_MS, reduzido());
     suResultado(ap * t);
   }
-  if (!soEspera) suRelogio(1850, 63, ap);
+  if (!soEspera) suRelogio(layout_tv_ativo() ? REL_DIR : 1850, REL_YC, ap);
   if (esperaVis > 0) suEntradaSemParticipantes(a * anim_suave(esperaVis));
   modal21_p5_recorte_encerrar(recorte);
   if (interativa() && !semRede && !semBaralho && sala.fase < SALA_DECIDIDO &&

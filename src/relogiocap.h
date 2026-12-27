@@ -25,6 +25,7 @@
 #define REL_GAP      11.0f
 #define REL_FIO      18.0f
 #define REL_AV       28.0f
+#define REL_DIR      (NV_TELA_W - REL_MARGEM_D - REL_PAD)          // a borda direita do avatar (1854)
 #define REL_COLA     (REL_GAP + 1.0f + REL_GAP + REL_AV)          // do fim da vaga ao fim do avatar
 #define REL_W        (REL_PAD + REL_VAGA + REL_COLA + REL_PAD)    // a capsula em repouso (155)
 
