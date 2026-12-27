@@ -1077,7 +1077,8 @@ IGNORAR_POR_ARQUIVO = {
         "* · conversão",
     },
     # Caminhos das artes no pacote.
-    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg"},
+    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg", "guia20/%s.png", "%s-logo", "andor",
+        "blade-runner-2049", "dune-part-two", "past-lives", "hero", "cristal"},
     # Preferências de fileiras do Sense, no disco (global e por perfil).
     "src/farol.c": {"sense-fileiras.txt", "sense-fileiras-p%d.txt"},
     # noticias.c: termo de busca enviado ao Google News em catala, nunca rotulo.
