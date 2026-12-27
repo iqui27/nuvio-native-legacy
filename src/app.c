@@ -157,6 +157,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "detail.h"
 #include "musicaui.h"
 #include "menu.h"
+#include "modal21.h"
 #include "ios.h"
 #include "busca.h"
 #include "spotlight.h"
@@ -7206,6 +7207,8 @@ void app_evento(const SDL_Event *e) {
   teclaNotar(e);
   if (e->type == SDL_KEYDOWN && !e->key.repeat &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
+  if (e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_RIGHT))
+    modal21_botao_seta(e->key.keysym.sym == SDLK_LEFT ? -1 : 1);
   ilha_ciclo_evento(e);
   // A janela pode parar de receber quadros antes da próxima atualização.
   if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);

@@ -23,6 +23,9 @@
 #define MOV_MODAL_Z  NV_MOTION_ISLAND_MODAL_Z
 #define MOV_CORPO_W  10.0f
 #define MOV_CORPO_Z   1.00f
+// Pares w, z do estudo do dono (24/12/2026): mov_mola(&v, x, alvo, dt, MOV_FOLHA).
+#define MOV_FOLHA    16.0f, 0.85f   // Folha e Pergunta crescendo
+#define MOV_SAIR     30.0f, 1.00f   // o que some: duas vezes mais rapido
 
 // Mola de 2a ordem (posicao x, velocidade *v), integrada em 4 subpassos.
 static inline float mov_mola(float *v, float x, float alvo, float dt, float w, float z) {

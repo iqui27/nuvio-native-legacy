@@ -2551,6 +2551,7 @@ static float layoutModalLista(GfxRect m, float a, int desenha) {
     GfxRect r = { x, y, w, 90.0f };
     if (desenha) {
       float f = focoModal(i), tom[3];
+      GfxTransforma ant = modal21_botao_mover(r, c->botao[i], f, 1);
       if (f > 0.002f) gfx_material_tv(r, (float)NV_R_TILE / r.h, GFX_MAT_FOCO, a * f);
       tomFoco(tom, NV_C_GLASS_FG, gfx_mat_foco_tinta(), f);
       float suave = a * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 0.72f, modal21_tinta(f));
@@ -2562,6 +2563,7 @@ static float layoutModalLista(GfxRect m, float a, int desenha) {
         TxtLinha d = txt_linha_corta(TXT_PAPEL_BODY_L, c->opcaoNota[i], 255, 255, 255, 255, w - 76.0f);
         txt_desenhar_tom(d, r.x + 56.0f, r.y + 60.5f - (float)d.h * 0.5f, tom[0], tom[1], tom[2], suave);
       }
+      gfx_transforma_por(ant);
       if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
     }
     y += 90.0f + (i + 1 < c->opcoes ? 4.0f : 0.0f);
@@ -2623,9 +2625,8 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
         const char *ic = iconeBotao(i);
         GfxRect r = { bx, by, outW[i], btnH };
         int est = modalEstiloBotao(i);
+        if (!perigo) modal21_botao_repouso(0, NV_C_GLASS_DIVIDER);
         botaoModalTV(r, i, ic, est, a);
-        if (!perigo && focoModal(i) < 0.998f)
-          gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a * (1.0f - focoModal(i)));
         bx += outW[i] + MODAL21_BOTAO_GAP;
       }
     }
@@ -2717,6 +2718,7 @@ static float layoutDiarioTV(GfxRect m, float a, int desenha) {
     for (int i = 0; i < n; ++i) {
       GfxRect r = {bx, y, larg[i], MODAL21_BOTAO_H};
       float f = pronta ? focoModal(i) : 0.0f, tom[3];
+      GfxTransforma ant = modal21_botao_mover(r, rotuloBotao(i), f, 0);
       if (f < 0.998f) {
         unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
         gfx_cor(r, .5f, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a * (1.0f - f));
@@ -2730,6 +2732,7 @@ static float layoutDiarioTV(GfxRect m, float a, int desenha) {
       TxtLinha rot = txt_linha_corta(f > 0.5f ? TXT_VOD_22B : TXT_VOD_22M, rotuloBotao(i),
                                      255, 255, 255, 255, r.w - 24);
       txt_desenhar_tom(rot, bx + (r.w - rot.w) * .5f, y + (r.h - rot.h) * .5f, tom[0], tom[1], tom[2], a);
+      gfx_transforma_por(ant);
       if (pronta) ponteiro_alvo(bx, y, r.w, r.h, pontFoco, pontAtivar, i, 0);
       bx += r.w + MODAL21_BOTAO_GAP;
     }
@@ -2942,7 +2945,7 @@ static float layoutPilulaCrescida(GfxRect m, const PilulaCrescida *c, float a, i
     unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
     for (int i = 0; i < nBotoes(); i++) { x = bot[i].x; by = bot[i].y;
       GfxRect r = { x, by, modal21_botao_largura(rotuloBotao(i), iconeBotao(i)), MODAL21_BOTAO_H };
-      gfx_cor(r, 0.5f, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a * (1.0f - focoModal(i)));
+      modal21_botao_repouso(chip, 0);
       botaoModalTV(r, i, iconeBotao(i), modalAviso ? modalEstiloBotao(i) : MODAL21_BTN_NORMAL, a);
     } }
   if (c->resultado && c->estado && c->estado[0]) {   // total de votos e prazo, na ponta da linha do Ok
@@ -3662,11 +3665,10 @@ static void desenharModal(GfxRect m, float a) {
       for (i = 0; i < n; i++) {
         const char *rot = rotuloBotao(i), *ic = i == 0 ? "aj_play" : iconeBotao(i);
         GfxRect r = { bx, y0, outW[i], 60.0f };
+        modal21_botao_repouso(0, NV_C_GLASS_DIVIDER);
         modal21_botao_f(r, rot, ic, focoModal(i),
                       (i == 0 && modalQual == ILHA_VIVO) ? MODAL21_BTN_FOCO_BRANCO : MODAL21_BTN_NORMAL,
                       a);
-        if (focoModal(i) < 0.998f)
-          gfx_anel(r, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a * (1.0f - focoModal(i)));
         if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, pontAtivar, i, 0);
         bx += outW[i] + MODAL21_BOTAO_GAP;
       } }

@@ -1414,7 +1414,7 @@ static void desenharConfirma(GfxRect painel, float a) {
   GfxRect b1 = { b0.x + b0.w + MODAL21_BOTAO_GAP, by, modal21_botao_largura(rotulo, "aj_trash-2"), MODAL21_BOTAO_H };
   if (b1.x + b1.w > x + w) b1.w = x + w - b1.x;
   modal21_botao(b0, r0, NULL, foco == 0, MODAL21_BTN_NORMAL, a);
-  if (foco != 1) perfis_ui_cor(b1, b1.h * 0.5f, NV_C_STATUS_RED_TINT, a);
+  modal21_botao_repouso(NV_C_STATUS_RED_TINT, 0);
   modal21_botao(b1, rotulo, "aj_trash-2", foco == 1, MODAL21_BTN_PERIGO, a);
   if (!desenhaAntigo && !gfx_transformado()) {
     ponteiro_alvo(b0.x, b0.y, b0.w, b0.h, focarConfirma, ativarConfirma, 0, 0);
@@ -1475,8 +1475,7 @@ static void desenharNovo(GfxRect painel, float a) {
 
   const char *rot = i18n("Adicionar");
   GfxRect b = { x, painel.y + PEX_NOVO_BOTAO_Y, modal21_botao_largura(rot, "aj_plus"), MODAL21_BOTAO_H };
-  if (foco != PEX_NV_ADD)
-    perfis_ui_cor(b, b.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
+  modal21_botao_repouso(ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, 0);
   modal21_botao(b, rot, "aj_plus", foco == PEX_NV_ADD, MODAL21_BTN_NORMAL, a);
   if (alvos) ponteiro_alvo(b.x, b.y, b.w, b.h, focarNovo, ativarNovo, PEX_NV_ADD, 0);
 }

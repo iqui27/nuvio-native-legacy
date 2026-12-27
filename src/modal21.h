@@ -111,13 +111,20 @@ typedef struct {
   float   revAlfa;
   float   revFormaA;
   float   revP;
+
+  // `mola` vai de 0 a 1 no trecho atual, que comeca em iniRect (a origem, ou onde a volta
+  // foi pega); `assentando`: ABERTO, e a forma ainda passa do ponto de leve e volta.
+  float   mola, molaV;
+  GfxRect iniRect;
+  float   iniRaio, iniP;
+  int     assentando;
 } Modal21P5;
 
 // Standardized 56 px pill button (D25: 700 focused / 500 rest; COMP-1: no rest surface).
 float modal21_botao_largura(const char *rotulo, const char *icone);
 // O foco acende e apaga no lugar: `focado` 0/1 vira mola por botao. `_f` recebe o
 // valor pronto de quem ja anima o foco (ou troca de rotulo com o botao aceso).
-#define MODAL21_FOCO_K           17.0f
+#define MODAL21_FOCO_K           ((float)NV_MOTION_FOCUS_K)
 static inline float modal21_foco(const void *dono, int item, int focado) {
   return foco_vivo_k(dono, item, focado, MODAL21_FOCO_K);
 }
@@ -132,6 +139,17 @@ float modal21_botao(GfxRect r, const char *rotulo, const char *icone,
                     int focado, int estilo, float a);
 float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
                       float f, int estilo, float a);
+// O botao cresce, sobe, chega do lado da seta, abre espaco aos vizinhos e afunda no OK
+// (MOVIMENTO.md). Quem chama nao soma escala propria, registra o ponteiro no retangulo de
+// repouso e, se quer placa ou anel no repouso, pede ANTES do botao (0 = sem): pintados por
+// fora, eles ficariam parados enquanto o botao anda.
+void  modal21_botao_repouso(unsigned cor, unsigned anel);
+// A seta apertada (-1 esquerda, +1 direita): se o foco nao mudar de botao, ele cede e
+// volta. app.c avisa toda seta; 0 = ela serviu para outra coisa.
+void  modal21_botao_seta(int dir);
+// O mesmo movimento para o botao que a tela pinta sozinha: desenhe entre esta chamada e
+// gfx_transforma_por() do valor devolvido. `linha`: linha larga de lista, que nao cresce.
+GfxTransforma modal21_botao_mover(GfxRect r, const char *rotulo, float f, int linha);
 
 // Split up to N button widths inside `areaW`. Uses equal columns when all natural
 // widths fit inside `avail / n`, distributes slack when `sum <= avail`, and shrinks

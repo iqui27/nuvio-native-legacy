@@ -206,6 +206,7 @@ static void concluir(int a, int b) {
 static void ir(int p, int b) {
   (void)b;
   if (!aberto || p < 0 || p > 3 || p == pagina) return;
+  modal21_botao_seta(0);   // a seta trocou de pagina: o botao nao cede
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
   saiPag = pagina; saiA = previaA; previaA = 0;
   { float s; modal21_troca(textoMs, &s, &textoK); }
