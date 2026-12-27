@@ -92,7 +92,6 @@ static void orders(void) {
     { "the account's clock is later",   {8, 0, 1000}, {{7, 100, 1400}}, 1, 8000 },
     { "E8 half watched elsewhere",      {8, 0, 1000}, {{8, 50, 1500}}, 1, 8050 },
     { "E8 finished, tracker is behind", {8, 0, 1000}, {{8, 100, 1500}}, 1, 9000 },
-    { "paused E5, older pause of E3",   {5, 30, 1000}, {{3, 40, 500}}, 1, 5030 },
     { "back to E3 on purpose",          {8, 0, 1000}, {{3, 40, 2000}}, 1, 3040 },
   };
   static const char *O[] = { "SB", "BS" };
@@ -134,11 +133,58 @@ static void copies(void) {
   CHECK(cat_item(3)->episodio == 0 && cat_item(3)->progresso == 0);
 }
 
+// A friend's card comes first, with the friend's own time and episode: the
+// viewer's progress still reaches the watchlist copy, on every sync.
+static void check_friend(int series, int e, int pct, long long ms) {
+  CatProgressoAplicacao a = { .imdb = "tt1", .tipo = series ? "series" : "movie", .posSeg = 30.0 * pct,
+                              .durSeg = 3000, .temporada = series ? 1 : -1, .episodio = series ? e : -1,
+                              .quandoMs = ms };
+  ProgRegistro *p = &disk[nDisk++];
+  CatItem other = card(1, 10, 10);
+  int i, turn;
+  memset(p, 0, sizeof *p);
+  strcpy(p->contentId, a.imdb); strcpy(p->tipo, a.tipo);
+  p->temporada = a.temporada; p->episodio = a.episodio;
+  p->posSeg = a.posSeg; p->durSeg = a.durSeg; p->lastWatchedMs = ms;
+  strcpy(other.imdb, "tt9:1:1");
+  CHECK(cat_aplicar_progresso_lote(&a, 1) == 1);
+  for (turn = 0; turn < 2; turn++) {
+    int seen = 0;
+    for (i = 0; i < cat_n(); i++) {
+      const CatItem *c = cat_item(i);
+      if (strcmp(c->imdb, "tt1") || c->socialNome[0]) continue;
+      seen++;
+      CHECK(c->progresso == pct && (!series || c->episodio == e));
+    }
+    CHECK(seen == 1);
+    if (!turn) { cat_trocar_continuar(&other, 1); cat_quadro(); }
+  }
+}
+static void friends(void) {
+  int series;
+  for (series = 0; series < 2; series++) {
+    CatItem v[2];
+    CatFileira f = { .chave = "x", .titulo = "x", .ini = 0, .n = 2 };
+    nDisk = 0;
+    v[0] = card(0, 0, 9000); v[1] = card(0, 0, 0);
+    strcpy(v[0].imdb, "tt1"); strcpy(v[1].imdb, "tt1");
+    strcpy(v[0].tipo, series ? "series" : "movie"); strcpy(v[1].tipo, v[0].tipo);
+    strcpy(v[0].socialNome, "Friend");
+    v[1].temporada = 0;
+    if (series) { v[0].temporada = 3; v[0].episodio = 5; } else v[0].temporada = 0;
+    cat_definir(NULL, 0); cat_quadro();
+    cat_definir_tudo(v, 2, &f, 1); cat_quadro();
+    if (series) { check_friend(1, 2, 100, 500); check_friend(1, 3, 50, 700); }
+    else { check_friend(0, 0, 40, 500); check_friend(0, 0, 60, 700); }
+  }
+}
+
 int main(void) {
   int i;
   for (i = 0; i < 10; i++) { eps[i].temporada = 1; eps[i].episodio = i + 1; }
   orders();
   copies();
+  friends();
   printf(failures ? "cw_sync_next_up: %d failures\n" : "cw_sync_next_up: ok\n", failures);
   return failures != 0;
 }

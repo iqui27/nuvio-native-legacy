@@ -2236,11 +2236,12 @@ static int tituloIterProximo(CatTituloIter *it) {
   return j;
 }
 
-// The card is already past this account row (the disk path has the same rules).
-// Without this, S1E7 and S1E6 finished on another device turned a Next Up on
-// S1E8 into "S1E6 at 100%", and the card offered S1E7 again.
+// The card is a Next Up already past this account row (aSeguirAdiante, as on the
+// disk path). Without this, S1E7 and S1E6 finished on another device turned a
+// Next Up on S1E8 into "S1E6 at 100%", and the card offered S1E7 again.
+// A friend's card has the friend's episode and time, so it says nothing here.
 static int cardAdiante(const CatItem *c, const CatProgressoAplicacao *p) {
-  return c->retomadoMs > p->quandoMs ||
+  return !c->socialNome[0] &&
          aSeguirAdiante(c, p->temporada, p->episodio, p->quandoMs,
                         (int)(100.0 * p->posSeg / p->durSeg));
 }
