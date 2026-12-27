@@ -278,6 +278,7 @@ GLuint tex_obter_larg_qualquer(const char *c, float l) { (void)c; (void)l; retur
 // ------------------------------------------------------------------ ui ----
 void  ajustes_acento(float *r, float *g, float *b) { if (r) *r = 0.4f; if (g) *g = 0.7f; if (b) *b = 1.0f; }
 int   ajustes_relogio_12h(void)   { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 int   ajustes_relogio_ligado(void){ return 1; }
 int   ajustes_animacoes_reduzidas(void) { return 0; }
 int   ajustes_vidro(void)         { return 1; }

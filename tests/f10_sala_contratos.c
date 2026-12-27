@@ -1603,6 +1603,7 @@ int ajustes_idioma(void) { return 0; }
 const char *ajustes_p2p_url(void) { return ""; }
 const char *ajustes_qualidade(void) { return "Automatica"; }
 int ajustes_relogio_12h(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_selos_coloridos(void) { return 0; }
 int ajustes_selos_embaixo(void) { return 0; }
 int ajustes_tamanho_max_gb(void) { return 0; }

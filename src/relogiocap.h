@@ -9,6 +9,7 @@
 // da hora em qualquer ponto do caminho, e ela nao sai de REL_YC.
 #ifndef NV_RELOGIOCAP_H
 #define NV_RELOGIOCAP_H
+#include "ajustes.h"
 #include "gfx.h"
 #include "layout.h"
 #include "menu.h"
@@ -29,8 +30,10 @@
 #define REL_COLA     (REL_GAP + 1.0f + REL_GAP + REL_AV)          // do fim da vaga ao fim do avatar
 #define REL_W        (REL_PAD + REL_VAGA + REL_COLA + REL_PAD)    // a capsula em repouso (155)
 
-// Fora da TV a hora continua em 21/500 numa vaga de 64.
-static inline TxtEstilo rel_estilo(void) { return layout_tv_ativo() ? TXT_V2_LN : TXT_PAPEL_BODY; }
+// O peso e do dono: Ajustes > Movimento e relogio > "Números do relógio" (500 ou
+// 700, no mesmo tamanho e na mesma vaga). Fora da TV a hora continua em 21/500
+// numa vaga de 64.
+static inline TxtEstilo rel_estilo(void) { return !layout_tv_ativo() ? TXT_PAPEL_BODY : ajustes_relogio_negrito() ? TXT_V2_LN_B : TXT_V2_LN; }
 
 // A linha da hora numa superficie de topo `y`: 28 na capsula, 32 na folha, e o
 // meio do caminho enquanto uma vira a outra.
