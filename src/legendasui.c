@@ -627,7 +627,11 @@ static void montarLinhas(void) {
     linhaFixa(LR_QSEG, 0, "q|seg");
 #ifdef NV_TB_QUEIMA
     for (i = 0; i < nEmbVivo(); i++)
-      if (queimaNaLista(i)) { char k[24]; snprintf(k, sizeof k, "q|%d", i); linhaQueimarFaixa(i, k); }
+      if (mais ? queimaNaLista(i) : video_tpk_leg_queimavel(i)) {
+        char k[24];
+        snprintf(k, sizeof k, "q|%d", i);
+        linhaQueimarFaixa(i, k);
+      }
 #endif
   } else if (ver) {
     // As FONTES de um idioma: Usar como, Atraso, e entao a de topo (a escolha
