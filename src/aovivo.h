@@ -68,6 +68,15 @@ enum { AV_B_PAUSA, AV_B_GUIA, AV_B_ANT, AV_B_PROX, AV_B_FAV, AV_B_AUDIO,
        AV_B_JOGO,     // o jogo que o canal esta passando (canaljogo.inc)
        AV_B_N };
 
+// O JOGO NA LINHA DO PROGRAMA (E-23, E-24 e E-32): o placar no lugar do titulo e os
+// lances na regua. Quem monta e canallista_jogo_osd; `foco` -1 = nos botoes.
+#define AV_JOGO_LANCES 24
+typedef struct {
+  char casa[100], fora[100], placar[48], momento[80], onde[200];
+  const char *escudoCasa, *escudoFora, *siglaCasa, *siglaFora;
+  int n, foco, oculto, revendo;
+  struct { float frac; const char *icone, *titulo; char tempo[16]; int gol, cartao, apagado, idx; } l[AV_JOGO_LANCES];
+} AoVivoJogo;
 #define AV_INFO_LINHAS 7
 typedef struct {
   const char *nome, *categoria, *logo, *desc;
@@ -90,6 +99,7 @@ typedef struct {
   // 2=USB ausente, 3=USB somente leitura, 4=sem espaco livre).
   int tsUsbEstado;
   char tsUsbAviso[96];
+  const AoVivoJogo *jogo;            // NULL = programa comum
 } AoVivoOsd;
 // Foco, barra e botoes leem o acento de ajustes_acento() (via botoes.c), como
 // o guia: o OSD nao recebe cor de quem chama.

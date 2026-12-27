@@ -429,6 +429,7 @@ static void cabecalhoDir(const char *titulo, float a);
 int canallista_evento(const SDL_Event *e) {
   SDL_Keycode k;
   int sc;
+  if (!modo && e->type == SDL_KEYDOWN && !e->key.repeat && ehOk(e->key.keysym.sym) && player_canal_limpo() && jgGolOk()) return 1;
   if (!modo || (e->type != SDL_KEYDOWN && e->type != SDL_KEYUP)) return 0;
   k = e->key.keysym.sym; sc = (int)e->key.keysym.scancode;
   if (modo == M_ATALHOS) {
@@ -551,7 +552,7 @@ void canallista_passo(float dt, Uint32 agora) {
     return;
   }
   vistoPasso(agora);
-  jgPasso(agora);
+  jgPasso(agora); jgGolPasso(dt, agora);
   faixaPasso(dt, agora);
   // Entra em 280 ms e sai em 200 (T22).
   vis = red ? (modo ? 1.0f : 0.0f) : anim_rampa(vis, modo ? 1.0f : 0.0f, dt, modo ? 280.0f : 200.0f);
@@ -978,6 +979,7 @@ void canallista_desenhar(Uint32 agora) {
   int m = modo ? modo : saiModo;
   (void)agora;
   if (faixaA > 0.004f && guia_lista_revisao()) { ESCALA_INI(); faixaDesenhar(faixaA); ESCALA_FIM(); }
+  if (jgGol.a > 0.004f && !modo) { ESCALA_INI(); plrilha_suprimir_quadro(); jgGolDesenhar(); ESCALA_FIM(); }
   if (!m || vis <= 0.004f || (m != M_ATALHOS && !guia_lista_revisao())) return;
   ESCALA_INI();
   if (modo) ponteiro_camada();

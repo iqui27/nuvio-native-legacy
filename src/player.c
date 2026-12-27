@@ -316,6 +316,10 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #pragma weak guia_variante_tocou
 #pragma weak canallista_tem_jogo
 #pragma weak canallista_jogo
+#pragma weak canallista_jogo_osd
+#pragma weak canallista_jogo_rever
+#pragma weak canallista_jogo_revendo
+#pragma weak canallista_jogo_ao_vivo
 #endif
 
 static int modoCanalTentativa = -1, modoCanalUsado;
@@ -6644,7 +6648,8 @@ static void acordar(void) { abrecine_acordou(&cine, player_carregando()); visive
 // Tira os controles da frente (BAIXO na fileira, CIMA no topo, #305). Nao
 // chama acordar(): isso os recolocaria no mesmo evento e o comando pareceria
 // quebrado. O proximo toque direcional os revela de novo.
-static void esconderControles(void) { barraFoco = 0; capFoco = 0; visivel = 0; ultimoInput = SDL_GetTicks(); }
+static int avJogoFoco = -1;   // lance em foco na linha do jogo; -1 = nos botoes
+static void esconderControles(void) { avJogoFoco = -1; barraFoco = 0; capFoco = 0; visivel = 0; ultimoInput = SDL_GetTicks(); }
 
 // Os capitulos do arquivo como o Nuvio TV os mostra (PlayerChapters.normalize):
 // em ordem, um por inicio, e so com dois ou mais — "Chapter 1" sozinho no 0 nao
@@ -6972,6 +6977,7 @@ static void avRelogioAoVivo(Uint32 agora) {
 }
 // "Voltar ao vivo": a borda da janela menos a folga medida, e tocando.
 static void avVoltarAoVivo(void) {
+  { void (*f)(void) = canallista_jogo_ao_vivo; if (f) f(); }
   double alvo = video_duracao() - (avLat0 > 0.0 ? avLat0 : 0.0);
   if (avTsLocal()) {
     if (!avTsAbrir(0)) avRecuperarSemUsb(1);
@@ -7044,6 +7050,7 @@ static void avAbrirLista(int recentes) {
   if (recentes ? canallista_recentes() : canallista_abrir()) esconderControles();
   else { guia_carregar(); acordar(); }   // lista ainda chegando: ao menos os controles
 }
+int player_canal_janela_s(void) { return ehCanal() && avTsLocal() ? proxyts_timeshift_janela_s() : 0; }
 int player_canal_rever(int atrasS) {
   if (!ehCanal() || !avTsLocal() || atrasS > proxyts_timeshift_janela_s()) return 0;
   if (avTsAbrir(atrasS < 0 ? 0 : atrasS)) return 1;
@@ -7091,6 +7098,21 @@ static void avAtivar(int b) {
 
 // Reune o que o OSD do canal precisa: identidade (marca, numero, categoria),
 // programacao, botoes e o estado do fluxo.
+// O FOCO NA LINHA DO JOGO (E-23): CIMA sobe dos botoes para os lances, no mais novo.
+static AoVivoJogo avJogo;
+static int avJogoTecla(SDL_Keycode k, int ok) {
+  if (!avJogo.casa[0] || (!avJogo.n && !avJogo.oculto)) { avJogoFoco = -1; return 0; }
+  if (avJogoFoco < 0) {
+    if (k != SDLK_UP) return 0;
+    avJogoFoco = avJogo.n ? avJogo.n - 1 : 0; return 1;
+  }
+  if (k == SDLK_DOWN) avJogoFoco = -1;
+  else if (k == SDLK_UP) { avJogoFoco = -1; return 0; }   // de novo CIMA: recolhe, como nos botoes
+  else if (k == SDLK_LEFT) { if (avJogoFoco > 0 && !avJogo.oculto) avJogoFoco--; }
+  else if (k == SDLK_RIGHT) { if (avJogoFoco + 1 < avJogo.n && !avJogo.oculto) avJogoFoco++; }
+  else if (ok) canallista_jogo_rever(avJogo.oculto ? -1 : avJogo.l[avJogoFoco].idx);
+  return 1;
+}
 static void avMontarOsd(AoVivoOsd *o) {
   static char cat[64];
   int ids[AV_B_N], i, n = avBotoes(ids), w = video_largura(), h = video_altura();
@@ -7138,6 +7160,12 @@ static void avMontarOsd(AoVivoOsd *o) {
   if (shotEpgOk && shotAtras) { o->atrasoS = shotAtras; o->pausado = 0; }
 #endif
   o->pausaS = (o->pausado && avPausaDesde) ? (int)((SDL_GetTicks() - avPausaDesde) / 1000u) : 0;
+  { int (*f)(const AoVivoEpg *, AoVivoJogo *) = canallista_jogo_osd;
+    o->jogo = NULL;
+    if (f && f(&o->epg, &avJogo)) {
+      if (avJogoFoco >= avJogo.n) avJogoFoco = avJogo.oculto ? 0 : avJogo.n - 1;
+      avJogo.foco = avJogoFoco; o->jogo = &avJogo;
+    } else { avJogo.casa[0] = 0; avJogoFoco = -1; } }
   o->janelaS = avTsLocal() ? proxyts_timeshift_janela_s() : avPodePausar() ? (int)video_duracao() : 0;
   o->bufferando = comVideo && video_bufferando_ms() > 1500u;
   // RESOLUCAO pela ALTURA medida, e so onde a marca nao afirma mais do que se
@@ -7249,6 +7277,7 @@ static void avTecla(SDL_Keycode k) {
     acordar();
     return;
   }
+  if (avJogoTecla(k, ok)) { acordar(); return; }
   if (ok) {
     int idAlvo = ids[botaoAV];
     avAtivar(idAlvo);

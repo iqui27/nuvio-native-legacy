@@ -14,6 +14,8 @@ static EspEvento jgOutro[JG_OUTROS]; static int jgOutroCanal[JG_OUTROS], jgNOutr
 static int jgIdx[ESP_MAX_LANCES], jgNIdx;
 
 static double jgValor(const char *s);
+static int jgFiltra(void);
+static void jgEscudo(const EspParticipante *p, float x, float y, float l, float a);
 static int jgOculto(void) { return ajustes_esportes_sem_spoiler() && !jgMostra; }
 static int jgModalidade(const char *id) {
   for (int i = 0; i < esportes_modalidades_n(); i++) if (!strcmp(esportes_modalidade(i)->id, id)) return i;
@@ -198,6 +200,149 @@ static void jgNumeros(void) {
   }
 }
 
+// --- na linha do programa (E-23, E-24, E-32) ----------------------------------------------
+static AoVivoEpg jgEpg;                       // a faixa que o OSD esta mostrando
+static time_t jgHora(const EspLance *l) {     // quando o lance passou NESTE canal: 20 s antes, para ver a jogada
+  time_t t = l->hora ? l->hora - 20 + JG_LUGAR : 0;
+#ifdef NV_DESKTOP_MPV
+  // Prova com um jogo ja encerrado: os lances vao para dentro do programa no ar.
+  if (t && getenv("NUVIO_JOGO") && jgEpg.agoraFim > jgEpg.agoraIni) {
+    time_t p = esportes_lance(0)->hora, u = esportes_lance(esportes_lances_n() - 1)->hora, agora = time(NULL);
+    if (u > p && (p < jgEpg.agoraIni || u > agora)) t = jgEpg.agoraIni + 60 + (time_t)((double)(l->hora - p) / (double)(u - p) * (double)(agora - jgEpg.agoraIni - 90));
+  }
+#endif
+  return t;
+}
+static const char *jgIcone(const EspLance *l);
+int canallista_jogo_osd(const AoVivoEpg *epg, AoVivoJogo *j) {
+  const EspParticipante *A = &jgEv.participantes[0], *B = &jgEv.participantes[1];
+  Uint32 agora = SDL_GetTicks(); int i, n = esportes_lances_n(), janela = player_canal_janela_s();
+  double dur; time_t t = time(NULL);
+  if (!canallista_tem_jogo() || !epg->temAgora || epg->agoraFim <= epg->agoraIni) return 0;
+  jgEpg = *epg; dur = (double)(epg->agoraFim - epg->agoraIni);
+  if (modo != M_JOGO) { esportes_passo(); jgPedir(agora, 0); if (jgRev != esportes_revisao()) { jgRev = esportes_revisao(); jgCada(jgIgual, NULL); } }
+  memset(j, 0, sizeof *j);
+  snprintf(j->casa, sizeof j->casa, "%s", jgNome(A)); snprintf(j->fora, sizeof j->fora, "%s", jgNome(B));
+  j->escudoCasa = A->logo; j->escudoFora = B->logo; j->siglaCasa = A->sigla; j->siglaFora = B->sigla;
+  j->oculto = jgOculto(); j->revendo = canallista_jogo_revendo(); j->foco = -1;
+  if (j->oculto || jgEv.estado == 0) snprintf(j->placar, sizeof j->placar, "\xc3\x97");
+  else snprintf(j->placar, sizeof j->placar, "%s \xe2\x80\x93 %s", A->pontos[0] ? A->pontos : "0", B->pontos[0] ? B->pontos : "0");
+  if (j->revendo) {
+    snprintf(j->momento, sizeof j->momento, i18n("Revendo os %s"), esportes_lance(jgRevendo)->tempo);
+    snprintf(j->onde, sizeof j->onde, i18n("%d min atrás do ao vivo"), (player_canal_atraso_s() + 30) / 60);
+  } else {
+    if (jgEv.estado == 1 && jgEv.detalhe[0]) snprintf(j->momento, sizeof j->momento, i18n("Ao vivo, %s"), jgEv.detalhe);
+    else snprintf(j->momento, sizeof j->momento, "%s", jgEv.detalhe[0] ? jgEv.detalhe : i18n("Ao vivo"));
+    snprintf(j->onde, sizeof j->onde, "%s%s%s", player_titulo_canal(), jgEv.liga[0] ? ", " : "", jgEv.liga);
+  }
+  // Marcas: gols sempre; o resto cede o lugar quando encosta no vizinho. Com o placar
+  // oculto ficam so comeco e intervalos. Esporte de cesta a toda hora nao marca nada.
+  if (!jgFiltra() && n > 14) return 1;
+  for (i = 0; i < n; i++) {
+    const EspLance *l = esportes_lance(i); time_t h = jgHora(l); float f; int k = j->n - 1;
+    int pausa = !l->gol && !strstr(l->tipo, "card") && !strstr(l->tipo, "substitution");
+    if (!h || h < epg->agoraIni || h > t || (j->oculto && !pausa)) continue;
+    f = (float)((double)(h - epg->agoraIni) / dur);
+    if (k >= 0 && (f - j->l[k].frac) * 1728.0f < 36.0f) { if (!l->gol || j->l[k].gol) continue; j->n--; }
+    if (j->n == AV_JOGO_LANCES) { memmove(j->l, j->l + 1, sizeof j->l[0] * (AV_JOGO_LANCES - 1)); j->n--; }
+    k = j->n++;
+    j->l[k].frac = f; j->l[k].icone = jgIcone(l); j->l[k].titulo = l->titulo; j->l[k].gol = l->gol; j->l[k].idx = i;
+    j->l[k].cartao = strstr(l->tipo, "red") ? 2 : strstr(l->tipo, "card") ? 1 : 0;
+    j->l[k].apagado = t - h > janela;
+    snprintf(j->l[k].tempo, sizeof j->l[k].tempo, "%s", l->tempo);
+  }
+  return 1;
+}
+int canallista_jogo_revendo(void) { return jgRevendo >= 0 && jgRevendo < esportes_lances_n(); }
+void canallista_jogo_ao_vivo(void) { jgRevendo = -1; }
+int canallista_jogo_rever(int idx) {
+  const EspLance *l = idx >= 0 ? esportes_lance(idx) : NULL;
+  if (idx < 0) { jgMostra = 1; return 1; }
+  if (l && l->hora && player_canal_rever((int)(time(NULL) - jgHora(l)))) { jgRevendo = idx; return 1; }
+  player_toast(i18n("Esta TV não guardou este trecho do canal"), 2600);
+  return 0;
+}
+
+// --- gol em outro jogo (E-29) --------------------------------------------------------------
+// So futebol e hoquei, so de quem a pessoa segue, e nunca do jogo que ela ja ve. O aviso
+// espera o mesmo atraso do canal, para nao chegar antes da imagem a quem trocar.
+#define JG_AVISO_MS 8000u
+static struct { char id[100]; int a, b; } jgPlacar[32]; static int jgNPlacar;
+static struct { EspEvento ev; int quem, canal, cursor; Uint32 em, desde; float a; } jgGol;
+static int jgGolVe(const EspEvento *e, void *u) {
+  int i, a, b; (void)u;
+  if (!e || e->nParticipantes != 2 || (strcmp(e->modalidade, "soccer") && strcmp(e->modalidade, "hockey"))) return 0;
+  a = atoi(e->participantes[0].pontos); b = atoi(e->participantes[1].pontos);
+  for (i = 0; i < jgNPlacar; i++) if (!strcmp(jgPlacar[i].id, e->id)) break;
+  if (i < jgNPlacar) {
+    int subiu = a > jgPlacar[i].a ? 0 : b > jgPlacar[i].b ? 1 : -1;
+    if (subiu >= 0 && e->estado == 1 && !jgGol.em && !jgGol.desde && !(canallista_tem_jogo() && !strcmp(e->id, jgEv.id)) &&
+        (esportes_favorito(e, 0) || esportes_favorito(e, 1) || esportes_segue_evento(e))) {
+      memset(&jgGol, 0, sizeof jgGol); jgGol.ev = *e; jgGol.quem = subiu; jgGol.canal = -1; jgGol.em = (SDL_GetTicks() + JG_LUGAR * 1000u) | 1u;
+    }
+    if (e->estado == 1) { jgPlacar[i].a = a; jgPlacar[i].b = b; }
+  } else if (e->estado == 1 && jgNPlacar < 32) { snprintf(jgPlacar[i].id, sizeof jgPlacar[i].id, "%s", e->id); jgPlacar[i].a = a; jgPlacar[i].b = b; jgNPlacar++; }
+  return 0;
+}
+static void jgGolPasso(float dt, Uint32 agora) {
+  static unsigned rev; int livre = player_canal_limpo() && !modo;
+  if (ajustes_esportes_sem_spoiler()) { memset(&jgGol, 0, sizeof jgGol); return; }
+  if (rev != esportes_revisao()) { rev = esportes_revisao(); for (int i = 0; i < esportes_favoritos_n(); i++) jgGolVe(esportes_favoritos_evento(i), NULL); }
+#ifdef NV_DESKTOP_MPV
+  { static int feito;                        // prova: o jogo do canal vira "gol em outro jogo"
+    if (!feito && getenv("NUVIO_GOL") && jgTem) { feito = 1; memset(&jgGol, 0, sizeof jgGol); jgGol.ev = jgEv; jgGol.canal = -1; jgGol.em = (agora + 9000u) | 1u; } }
+#endif
+  if (jgGol.em && !jgGol.desde) {
+    // Enquanto espera, acha em que canal passa.
+    EpgProg p; GuiaListaCanal c; time_t t = time(NULL);
+    for (int k = 0; k < 150 && jgGol.canal < 0 && jgGol.cursor >= 0; k++, jgGol.cursor++) {
+      if (!guia_lista_canal(jgGol.cursor, &c)) { jgGol.cursor = -1; break; }
+      if (!c.bloqueado && guia_programa_agora(c.id, t, &p) && p.titulo && esportes_corresponde(&jgGol.ev, p.titulo, p.ini, p.fim)) jgGol.canal = jgGol.cursor;
+    }
+    if ((Sint32)(agora - jgGol.em) >= 0 && livre) jgGol.desde = agora | 1u;
+    else if ((Sint32)(agora - jgGol.em) > 60000) jgGol.em = 0;      // um minuto depois ja nao e noticia
+  }
+  if (jgGol.desde) {
+    int fora = (Uint32)(agora - jgGol.desde) > JG_AVISO_MS || !livre;
+    jgGol.a = ajustes_animacoes_reduzidas() ? !fora : anim_rampa(jgGol.a, fora ? 0.0f : 1.0f, dt, fora ? 200.0f : 320.0f);
+    if (fora && jgGol.a <= 0.0f) memset(&jgGol, 0, sizeof jgGol);
+  }
+}
+// OK vale para o aviso so depois de 600 ms: quem ja ia apertar OK nao troca de canal sem querer.
+static int jgGolOk(void) {
+  if (!jgGol.desde || jgGol.canal < 0 || (Uint32)(SDL_GetTicks() - jgGol.desde) < 600u || jgGol.a < 0.5f) return 0;
+  guardarOrigem();
+  if (guia_lista_item(jgGol.canal, &pedido.item)) pedir(CL_P_FICAR, 1);
+  memset(&jgGol, 0, sizeof jgGol);
+  return 1;
+}
+static float tinta(void);
+static void jgGolDesenhar(void) {
+  float a = jgGol.a, e = anim_saida(a), w = anim_mistura(REL_W, 640.0f, e), h = anim_mistura(REL_H, 112.0f, e), x = 1872.0f - w, resta, dir;
+  const EspParticipante *q = &jgGol.ev.participantes[jgGol.quem], *o = &jgGol.ev.participantes[!jgGol.quem];
+  char t[260]; GuiaListaCanal c; int temCanal = jgGol.canal >= 0 && guia_lista_canal(jgGol.canal, &c);
+  GfxRect r = { x, 31.0f, w, h };
+  folha(r, fminf(1.0f, a * 3.0f)); gfx_recorte(r.x, r.y, r.w, r.h);
+  jgEscudo(q, 1256.0f, 57.0f, 60.0f, e);
+  dir = 1848.0f;
+  if (temCanal) {
+    TxtLinha k = txt_linha(txt_papel_vod(20, 700), "OK", 255, 255, 255, 255), v = txt_linha(txt_papel_vod(20, 600), i18n("Ver"), 255, 255, 255, 255);
+    float bw = 48.0f + (float)k.w + (float)v.w; GfxRect b = { dir - bw, 61.0f, bw, 52.0f };
+    gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), e);
+    txt_desenhar_tom(k, b.x + 20.0f, 87.0f - (float)k.h * 0.5f, 0.045f, 0.045f, 0.045f, e); txt_desenhar_tom(v, b.x + 28.0f + (float)k.w, 87.0f - (float)v.h * 0.5f, 0.045f, 0.045f, 0.045f, e);
+    dir = b.x - 18.0f;
+  }
+  snprintf(t, sizeof t, i18n("Gol: %s, %s – %s"), jgNome(q), jgGol.ev.participantes[0].pontos, jgGol.ev.participantes[1].pontos);
+  tx(txt_papel_vod(24, 700), t, NV_C_TEXT_PRIMARY, 1334.0f, 55.0f, dir - 1334.0f, e);
+  snprintf(t, sizeof t, i18n("%s contra %s"), jgGol.ev.detalhe, jgNome(o));
+  if (temCanal) { size_t n = strlen(t); snprintf(t + n, sizeof t - n, ", %s", c.nome); }
+  tx(txt_papel_vod(20, 500), t, NV_C_GLASS_FG_88, 1334.0f, 88.0f, dir - 1334.0f, e);
+  resta = 1.0f - fminf(1.0f, (float)(Uint32)(SDL_GetTicks() - jgGol.desde) / (float)JG_AVISO_MS);
+  gfx_cor((GfxRect){ 1268.0f, 135.0f, 568.0f, 2.0f }, 0.5f, 1, 1, 1, 0.12f * e);
+  gfx_cor((GfxRect){ 1268.0f, 135.0f, 568.0f * resta, 2.0f }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), e);
+  gfx_sem_recorte();
+}
+
 // --- teclas ------------------------------------------------------------------------------
 static void jgIrAba(int a) { if (a >= 0 && a < JA_N && a != jgAba) { jgAba = a; jgTopo = 0; jgFoco = -1; } }
 static void jgAoVivo(void) { player_canal_rever(0); jgRevendo = -1; }
@@ -257,7 +402,7 @@ static float jgAltura(void) {
 }
 static void jgEscudo(const EspParticipante *p, float x, float y, float l, float a) {
   GLuint t = p->logo[0] ? tex_obter_larg(p->logo, l) : 0;
-  if (t) gfx_arte_cover((GfxRect){ x, y, l, l }, t, 1.0f, 0.0f, 0, a);
+  if (t) gfx_logo((GfxRect){ x, y, l, l }, t, a);
   else { TxtLinha s = txt_linha_corta_bruta(txt_papel_vod(17, 600), p->sigla[0] ? p->sigla : p->nome, 255, 255, 255, 255, l); txt_desenhar_alpha(s, x + (l - (float)s.w) * 0.5f, y + (l - (float)s.h) * 0.5f, a * 0.9f); }
 }
 static void jgFocarAba(int i, int b) { (void)b; if (modo == M_JOGO) { jgIrAba(i); jgFoco = -1; } }

@@ -9,6 +9,7 @@
 #define NV_CANALLISTA_H
 #include <SDL2/SDL.h>
 #include "catalogo.h"
+#include "aovivo.h"
 
 // Pedidos a app.c. `origem` e o canal que estava no ar quando a lista abriu.
 enum {
@@ -26,6 +27,11 @@ int  canallista_abrir_em(const char *id); // vindo do guia rapido, na linha dele
 // O jogo que passa no canal do ar (canaljogo.inc): o botao Jogo e a folha dele.
 int  canallista_tem_jogo(void);
 int  canallista_jogo(void);
+// Preenche a linha do jogo para o OSD, com a faixa do programa no ar. 0 = sem jogo.
+int  canallista_jogo_osd(const AoVivoEpg *epg, AoVivoJogo *jogo);
+int  canallista_jogo_rever(int idx);      // OK num lance; -1 = mostrar o placar oculto
+int  canallista_jogo_revendo(void);
+void canallista_jogo_ao_vivo(void);
 int  canallista_aberta(void);
 // O-24: 1 = CIMA e BAIXO trocam de canal; 0 = guia e controles.
 int  canallista_setas_canal(void);

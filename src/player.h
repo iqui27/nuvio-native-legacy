@@ -278,6 +278,7 @@ int   player_pausado(void);
 // Rever um trecho do canal, `atrasS` segundos atras, no que a TV guardou; 0 = ao vivo.
 // Devolve 0 quando nao ha gravacao que chegue la.
 int   player_canal_rever(int atrasS);
+int   player_canal_janela_s(void);   // quantos segundos a TV guardou para tras; 0 = nada
 int   player_pausa_pessoa(void);   // so a pausa pedida pela pessoa (#302)
 // Fator de cor do OSD do player (Ajustes > Brilho da interface no player + degrau
 // automatico com a barra parada). 1 = sem efeito. Ver esmaecer.h.
