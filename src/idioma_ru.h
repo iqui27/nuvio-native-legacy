@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Назад ко входу"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Назад, чтобы сохранить"),
+  T("Voltar para todos", "Перемотать назад для всех"),
   T("Voltar põe a retomada ali. Só você vê isto.", "«Вернуться» ставит продолжение туда. Это видите только вы."),
   T("Voltar retorna a Mais estilos", "Назад возвращает к другим стилям"),
   T("Voltar retorna ao menu", "«Назад» возвращает в меню"),

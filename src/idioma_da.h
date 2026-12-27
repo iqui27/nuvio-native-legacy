@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Tilbage til login"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Tilbage for at gemme"),
+  T("Voltar para todos", "Spol tilbage for alle"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Gå tilbage sætter genoptagelsen dér. Kun du ser dette."),
   T("Voltar retorna a Mais estilos", "Tilbage til Flere stilarter"),
   T("Voltar retorna ao menu", "Tilbage vender tilbage til menuen"),

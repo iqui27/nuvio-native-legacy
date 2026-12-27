@@ -92,7 +92,7 @@ static float corpoAlfaAtual;
 
 #ifdef NV_SHOT_HOOKS
 static int shotOsd, shotPlayer;
-static char shotArte[512], shotLogo[512], shotMeta[256], shotCinemaArte[512];
+static char shotArte[512], shotLogo[512], shotMeta[256], shotCinemaArte[512], shotTmdb[16];
 static char shotHora[16], shotInicial[8], shotCelNome[64];
 static char shotMembroDisp[5][48];
 static int shotT28, shotT38, shotQrModo = -1, shotT39Ativo, shotAmigosLock;
@@ -1641,7 +1641,7 @@ void juntosui_shot_reset(void) {
   agoraUlt = 0u;
   relogioIniciado = 0;
   shotOsd = shotPlayer = 0;
-  shotArte[0] = shotLogo[0] = shotMeta[0] = shotCinemaArte[0] = '\0';
+  shotArte[0] = shotLogo[0] = shotMeta[0] = shotCinemaArte[0] = shotTmdb[0] = '\0';
   shotHora[0] = shotInicial[0] = shotCelNome[0] = '\0';
   memset(shotMembroDisp, 0, sizeof shotMembroDisp);
   shotT28 = shotT38 = 0;
@@ -1664,6 +1664,7 @@ void juntosui_shot_perfil(const char *inicial) {
   snprintf(shotInicial, sizeof shotInicial, "%s", inicial ? inicial : "");
   snprintf(f10.shotInicial, sizeof f10.shotInicial, "%s", shotInicial);
 }
+void juntosui_shot_tmdb(const char *nota) { snprintf(shotTmdb, sizeof shotTmdb, "%s", nota ? nota : ""); }
 void juntosui_shot_meta(const char *logoCaminho, const char *metaLinha) {
   snprintf(shotLogo, sizeof shotLogo, "%s", logoCaminho ? logoCaminho : "");
   snprintf(shotMeta, sizeof shotMeta, "%s", metaLinha ? metaLinha : "");

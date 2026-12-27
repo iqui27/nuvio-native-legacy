@@ -150,7 +150,8 @@ int main(int argc, char **argv) {
     .progressoDir = "27 min restantes", .progressoPct = .51f, .vitrine = 1,
     .sinopse = "Mark lidera uma equipe de funcionários de escritório cujas memórias foram divididas cirurgicamente entre a vida no trabalho e a vida pessoal.",
     .focoEtiqueta = DET_HERO_JUNTOS };
-  for (i = 0; i < DET_HERO_N; i++) hero.tem[i] = 1;
+  for (i = 0; i < DET_HERO_N; i++) hero.tem[i] = i != DET_HERO_TRAILER; // titulo de teste sem trailer
+  juntosui_shot_tmdb(hero.tmdb);
   hero.etiqueta[DET_HERO_JUNTOS] = "Assistir Juntos";
   hero.foco[DET_HERO_JUNTOS] = 1;
   for (i = 0; i < 40; i++) {
@@ -213,7 +214,10 @@ int main(int argc, char **argv) {
   snprintf(salaId, sizeof salaId, "0123456789abcdef0123456789abcdef"); tecla(SDLK_RETURN); juntosui_erro("convite"); quadros(6); captura("09b-convite-falhou");
   snprintf(urlCelular, sizeof urlCelular, "https://fixture.invalid/juntos/K7M2QX");
   urlCelularEm = SDL_GetTicks();
-  juntosui_shot_qr_estado(0, NULL); quadros(30); captura("10-convite-qr");
+  juntosui_shot_qr_estado(0, NULL); quadros(30); captura("10a-qr-com-busca");
+  juntosui_shot_amigos((const char *const *)amigos, 3); fotosAmigos(art, 3);
+  quadros(30); F(juntosui_shot_conv_scroll() == 0); captura("10-convite-qr");
+  juntosui_shot_amigos((const char *const *)amigos, 5); fotosAmigos(art, 5);
   // O celular le o QR. Ao desconectar, a TV solicita um novo bilhete.
   { JsSala z; static const char *M1 = "{\"t\":\"membro\",\"id\":\"nuvio:h\",\"nome\":\"Henrique\",\"st\":\"pronto\",\"anf\":true,\"on\":true,\"cel\":true,\"celOn\":%s}"; char j[300]; char av[256]; (void)z;
     snprintf(av, sizeof av, "%s", motor.sala.m[0].av);

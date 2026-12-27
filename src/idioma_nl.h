@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Terug naar inloggen"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Terug om op te slaan"),
+  T("Voltar para todos", "Voor iedereen terugspoelen"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Terug zet het hervatpunt daar. Alleen jij ziet dit."),
   T("Voltar retorna a Mais estilos", "Terug naar Meer stijlen"),
   T("Voltar retorna ao menu", "Terug keert terug naar het menu"),

@@ -765,7 +765,7 @@ static void plReguaApertar(int i) {
   else { f10.camada = F10_CAM_ESCREVER; foco = 0; plRascunho[0] = 0; }
 }
 
-enum { PLI_FRASE = 10, PLI_CELULAR = 20, PLI_TECLADO, PLI_ESCREVER, PLI_CONVIDAR, PLI_FONTES, PLI_TRAVA, PLI_ESPERA,
+enum { PLI_FRASE = 10, PLI_CELULAR = 20, PLI_TECLADO, PLI_ESCREVER, PLI_TRAVA, PLI_ESPERA,
        PLI_PAUSA, PLI_SAIR, PLI_VOLTAR, PLI_NAO, PLI_PASSAR, PLI_REMOVER, PLI_PESSOA = 60 };
 // --- itens focaveis de uma folha: geometria e foco no mesmo lugar -------------------------
 #define PL_ITENS 20
@@ -830,7 +830,8 @@ static void plItensDesenhar(int chip, F10Camada dona, float a) {
         movfoco_fim(ant);
       }
       }
-      if (f10.camada == dona) pontAlvo(t->r, plPontFocar, plPontAtivar, i, 0);
+      if (f10.camada == dona && !(dona == F10_CAM_ESCREVER && plRascunho[0]))
+        pontAlvo(t->r, plPontFocar, plPontAtivar, i, 0);
     }
 }
 
@@ -845,7 +846,7 @@ static int plPodeDigitar(void) {
 static float plEscreverW(void) {
   float w = 40, i;
   for (i = 0; i < 4; i++) w += plFinoW(frase(PL_FRASES[(int)i]), NULL) + 6;
-  if (plPodeDigitar()) w += plFinoW(i18n("Teclado da TV"), "aj_pencil") + 6;
+  if (plPodeDigitar() && !plRascunho[0]) w += plFinoW(i18n("Teclado da TV"), "aj_pencil") + 6;
   if (nomeCelularAtual()) w += plFinoW(i18n("Escrever no celular"), "aj_smartphone") + 6;
   return fminf(1180, fmaxf(728, w));
 }
@@ -854,7 +855,7 @@ static float plEscreverMontar(void) {
   int i;
   plItemN = 0; plFluxoX = x0; plFluxoY = y0;
   for (i = 0; i < 4; i++) plItemPor(PLI_FRASE + i, NULL, frase(PL_FRASES[i]), x0, larg, 34, 6);
-  if (plPodeDigitar()) plItemPor(PLI_TECLADO, "aj_pencil", i18n("Teclado da TV"), x0, larg, 34, 6);
+  if (plPodeDigitar() && !plRascunho[0]) plItemPor(PLI_TECLADO, "aj_pencil", i18n("Teclado da TV"), x0, larg, 34, 6);
   if (nomeCelularAtual()) plItemPor(PLI_CELULAR, "aj_smartphone", i18n("Escrever no celular"), x0, larg, 34, 6);
   return plFluxoY + 34 + 17 - 360;
 }
@@ -909,6 +910,7 @@ static int plEscreverTecla(const SDL_Event *e, SDL_Keycode k) {
     } else juntosui_erro("rede");
     return 1;
   }
+  if (c && (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN)) return 1;
   return k >= 32 && k < 127;      // a letra em si chega por SDL_TEXTINPUT
 }
 static void plAbrirTeclado(void) {
@@ -939,7 +941,7 @@ static float plVoltarPos;
 static void plVoltarMontar(void) {
   float x0 = 610 + 32;
   plItemN = 0; plFluxoX = x0; plFluxoY = 360 + 118;
-  plItemPor(PLI_VOLTAR, "aj_rotate-ccw", i18n("Voltar 10 s"), x0, 576, 46, 10);
+  plItemPor(PLI_VOLTAR, "aj_rotate-ccw", i18n("Voltar para todos"), x0, 576, 46, 10);
   plItemPor(PLI_NAO, "aj_x", i18n("Agora não"), x0, 576, 46, 10);
 }
 static void plTempo(char *b, size_t n, float s) {
@@ -990,7 +992,7 @@ static const JsMembro *plEscolhida(void) {
 static float plCol(int n) { return 576.0f / (n > 3 ? n : 3); }
 static float plPainelMontar(void) {
   const JsMotor *m = juntos_motor();
-  float x0 = 610 + 22, y = 360 + 158, cw;
+  float x0 = 610 + 22, y = 360 + 198, cw;
   int i, n, ger = plGerencia();
   plItemN = 0;
   if (!m) return 200;
@@ -1003,7 +1005,7 @@ static float plPainelMontar(void) {
     }
     for (i = 0; i < n; i++) if (strcmp(m->sala.m[i].id, m->eu)) {
       PlItem *t = &plItem[plItemN++];
-      t->r = (GfxRect){ 642 + (576 - n * cw) * 0.5f + cw * i, 360, cw, 130 };
+      t->r = (GfxRect){ 642 + (576 - n * cw) * 0.5f + cw * i, 372, cw, 168 };
       t->id = PLI_PESSOA + i; t->ic = NULL; t->rot[0] = 0;
     }
     if (plEscolhida()) {
@@ -1025,13 +1027,12 @@ static float plPainelMontar(void) {
   }
   plFluxoX += 20;
   plItemPor(PLI_ESCREVER, "aj_pencil", "", x0, 596, 44, 6);
-  plItemPor(PLI_CONVIDAR, "aj_user-plus", "", x0, 596, 44, 6);
-  plFluxoX = x0; plFluxoY = y + 44 + 10;
+  // O convite fica nas Opcoes do player e Fontes na barra de reproducao.
+  plFluxoX = x0 + 12; plFluxoY = y + 44 + 18;
   if (juntos_sou_anfitriao()) {
     plItemPor(PLI_TRAVA, "aj_lock", m->sala.controleAnf ? i18n("Só eu controlo") : i18n("Todos controlam"), x0, 596, 40, 4);
-    { char q[48]; snprintf(q, sizeof q, "%d s", m->sala.espera); plItemPor(PLI_ESPERA, "aj_timer", q, x0, 596, 40, 4); }
+    { char q[96]; snprintf(q, sizeof q, "%s: %d s", i18n("Espera"), m->sala.espera); plItemPor(PLI_ESPERA, "aj_timer", q, x0, 596, 40, 4); }
   } else if (!juntos_pode_controlar()) plItemPor(PLI_PAUSA, "aj_pause", i18n("Pedir pausa"), x0, 596, 40, 4);
-  plItemPor(PLI_FONTES, "aj_layers", i18n("Fontes"), x0, 596, 40, 4);
   plItemPor(PLI_SAIR, "aj_log-out", i18n("Sair"), x0, 596, 40, 4);
   return plFluxoY + 40 + 20 - 360;
 }
@@ -1051,7 +1052,7 @@ static const char *plEstadoPainel(const JsMembro *p) {
 }
 static void plDesenharPainelIlha(float a) {
   const JsMotor *m = juntos_motor();
-  float cw, y = 360;
+  float cw, y = 372;
   int i, n, ger = plGerencia(), k = -1;
   if (!m) return;
   plPainelMontar();
@@ -1067,24 +1068,25 @@ static void plDesenharPainelIlha(float a) {
     if (!meu && ger) { k++; f = anim_clamp(plFolhaMov.x[k], 0, 1); ps = plItemPose(k, MOVF_EMOJI); }
     PL_ITEM(plForma(tempoEntrada - 0.06f - i * 0.034f, 15, 1), cx, y + 60) {
     rostoMembro(p, &url, &nome);
-    { float d = 86 * (1 + 0.10f * f);
-      plFocoRosto((GfxRect){ cx - d * 0.5f + ps.dx * 0.6f, y + 88 - d, d, d }, url, f, a);
-      plRosto((GfxRect){ cx - d * 0.5f + ps.dx * 0.6f, y + 88 - d, d, d }, p->id, nome, url, a * (p->on ? 1 : 0.4f)); }
+    { float d = 92 + 16 * f;
+      GfxRect rosto = { cx - d * 0.5f + ps.dx * 0.6f, y, d, d };
+      plFocoRosto(rosto, url, f, a);
+      plRosto(rosto, p->id, nome, url, a * (p->on ? 1 : 0.4f)); }
     if (p->anf) {
       gfx_cor((GfxRect){ cx + 24, y - 6, 32, 32 }, 0.5f, 0.96f, 0.96f, 0.97f, a);
       gfx_icone((GfxRect){ cx + 31.5f, y + 1.5f, 17, 17 }, "aj_crown", 0.05f, 0.05f, 0.06f, a);
     }
     rot = meu ? i18n("Você") : nome;
     { // Como no elenco e nas fileiras redondas: o nome acende, sem capsula.
-      float luz = !ger || meu ? 1 : 0.65f + 0.35f * fmaxf(f, !strcmp(plQuemId, p->id) ? 1.0f : 0.0f);
+      float luz = !ger || !strcmp(plQuemId, p->id) ? 1 : 0.65f;
       TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, rot, 243, 243, 239, 255, cw - 8);
-      txt_desenhar_alpha(l, cx - l.w * 0.5f, y + 95 + 4 * f + (36 - l.h) * 0.5f, a * luz); }
+      txt_desenhar_alpha(l, cx - l.w * 0.5f, y + 102 + 14 * f + (36 - l.h) * 0.5f, a * luz); }
     snprintf(est, sizeof est, "%s", plEstadoPainel(p));
     if (est[0] >= 'a' && est[0] <= 'z') est[0] -= 32;
-    linhaCentro(TXT_PAPEL_CAPTION, est, cx, y + 133, NV_C_GLASS_FG_66, a, cw - 8);
+    linhaCentro(TXT_PAPEL_CAPTION, est, cx, y + 145 + 14 * f, NV_C_GLASS_FG_88, a, cw - 8);
     }
   }
-  y += 158 + (ger && plEscolhida() ? 56 : 0);
+  y = 360 + 198 + (ger && plEscolhida() ? 56 : 0);
   if (plHistN) {
     plFio(642, y, 576, a);
     y += 12;
@@ -1132,8 +1134,6 @@ static void plItemApertar(int i) {
       plRemoverEm = 0;
       break;
     }
-    case PLI_CONVIDAR: juntosui_abrir_convidar_player(); break;
-    case PLI_FONTES: f10.pediuFontes = 1; f10.camada = F10_CAM_NADA; break;
     case PLI_TRAVA: if (m) juntos_controle_anfitriao(!m->sala.controleAnf); break;
     case PLI_ESPERA: if (m) juntos_definir_espera(f10s_prox_espera(m)); break;
     case PLI_PAUSA:
@@ -1475,7 +1475,11 @@ static void plDesenharSala(void) {
         logotitulo_desenhar(ci, plTitulo(m), TXT_CB_96B, 120, 478, 640, 106, 760, 1);
         if (ci && ci->meta[0]) snprintf(linha, sizeof linha, "%s%s%s", ci->genero, ci->genero[0] ? " · " : "", ci->meta);
         else plSoEpisodio(m, linha, sizeof linha);
-        textoTok(TXT_PAPEL_BODY_L, linha, 120, 612, NV_C_GLASS_FG_88, 1, 1100);
+        const char *tmdb = NULL;
+#ifdef NV_SHOT_HOOKS
+        tmdb = shotTmdb;
+#endif
+        dethero_meta_sala(linha, tmdb, NULL, 1);
       }
       if (plRec < 0.98f) { const float opA = gfx_opacidade_grupo; gfx_opacidade_grupo *= 1 - anim_clamp(plRec * 1.6f, 0, 1);
       x = 120; lw = 0;
@@ -1593,6 +1597,7 @@ static void plListaAbrir(void) {
 }
 #ifdef NV_SHOT_HOOKS
 int juntosui_shot_lista_n(void) { return plFilN; }
+float juntosui_shot_conv_scroll(void) { return convScroll; }
 #endif
 static void plListaFechar(void) { plLista = 0; plBusca[0] = 0; }
 static void plListaTeclado(void) {      // o teclado da TV, para quem so tem o controle
@@ -1712,7 +1717,7 @@ static void plCelPasso(float dt) {
 }
 static float plConviteH(int modo) {
   int botoes = convItemValido(-1, modo) || convItemValido(-3, modo);
-  float h = modo == 2 ? 473 : botoes ? 540 : 482;
+  float h = modo == 2 ? 473 : botoes ? 564 : 506;
   if (modo != 2) h += ((botoes ? 473 : 415) - h) * plCelK;
   return h + (78 + PL_LISTA_VIS * PL_LINHA_H + 14 - h) * plListaK;
 }
@@ -1791,24 +1796,24 @@ static void plConvite(void) {
         textoTok(TXT_PAPEL_BODY_L_STRONG, b, bx + 104 + w + 12, y + 65, NV_C_GLASS_FG, a, 200); }
     }
     if (ck < 0.98f) MOV_DESFOCA(ck * 12, 1 - anim_clamp(ck * 2, 0, 1)) {
-    GfxRect q = { bx, y - 4, 176, 176 };
+    GfxRect q = { bx, y, 198, 198 };
     GLuint t = f10s_qr_textura(juntos_url_celular(), modo == 1, f10.genGuard.qr_gen);
-    PL_ITEM(plFolhaItem(0, 1), q.x + 92, q.y + 92) {
+    PL_ITEM(plFolhaItem(0, 1), q.x + 99, q.y + 99) {
     corTok(q, 10 / q.h, NV_C_QR_PAPER, a);
-    if (t) gfx_rect((GfxRect){ q.x + 13, q.y + 13, 150, 150 }, t, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, a);
-    else gfx_arco((GfxRect){ q.x + 58, q.y + 58, 60, 60 }, 4, fmodf(agoraUlt / 1100.0f, 1), 0.25f, 0.05f, 0.05f, 0.06f, a);
+    if (t) gfx_rect((GfxRect){ q.x + 24, q.y + 24, 150, 150 }, t, GFX_SNAP, 0, 0, 0, 0, 1, 1, 1, a);
+    else gfx_arco((GfxRect){ q.x + 69, q.y + 69, 60, 60 }, 4, fmodf(agoraUlt / 1100.0f, 1), 0.25f, 0.05f, 0.05f, 0.06f, a);
     }
     PL_ITEM(plFolhaItem(0, 2), bx + 390, y + 90) {
-    textoTok(TXT_PAPEL_BODY_L, i18n("Aponte a câmera ou digite"), bx + 208, y + 34, NV_C_GLASS_FG_88, a, bw - 208);
-    textoTok(TXT_PAPEL_HERO, b, bx + 208, y + 62, NV_C_GLASS_FG, a, bw - 212);
+    textoTok(TXT_PAPEL_BODY_L, i18n("Aponte a câmera ou digite"), bx + 230, y + 49, NV_C_GLASS_FG_88, a, bw - 230);
+    textoTok(TXT_PAPEL_HERO, b, bx + 230, y + 79, NV_C_GLASS_FG, a, bw - 230);
     if (modo == 1) {
-      GfxRect g = { bx + 212, y + 118, plFinoW(i18n("Gerar outro"), "aj_refresh-cw") + 8, 44 };
+      GfxRect g = { bx + 230, y + 146, plFinoW(i18n("Gerar outro"), "aj_refresh-cw") + 8, 44 };
       plFino(g, "aj_refresh-cw", i18n("Gerar outro"), plConvBt.x[0], &plConvBt, 0, 1, a);
       if (ativa) pontAlvo(g, pontFocarConvite, pontAtivarConvite, -2, 0);
     }
     }
     }
-    y += 194 - 64 * ck;
+    y += 218 - 88 * ck;
   }
   PL_ITEM(plFolhaItem(0, 4), bx + bw * 0.5f, y) plFio(bx, y, bw, a);
   y += 17;
@@ -1838,8 +1843,7 @@ static void plConvite(void) {
       cx += p.dx;      // o nome anda com o rosto
       { float lw_ = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, f10.amigos[i].nome, 243, 242, 239, 255, PL_AMIGO_W - 28).w;
         plPlaca(f10.amigos[i].nome, cx - lw_ * 0.5f, y + 105 + 7 * f, PL_AMIGO_W, f, a); }
-      st = dentro ? i18n("Na sala") : f10.amigos[i].marcado ? i18n("Convidado") : f > 0.5f ? i18n("Convidar") : f10.amigos[i].online ? i18n("Online agora") : "";
-      if (!st[0]) st = " ";
+      st = dentro ? i18n("Na sala") : f10.amigos[i].marcado ? i18n("Convidado") : f > 0.5f ? i18n("Convidar") : f10.amigos[i].online ? i18n("Online agora") : i18n("Offline");
       plRolo(&plConvEst[i], st, PL_ESTADO, cx, y + 144 + 5 * f, 0.5f, NV_C_GLASS_FG_88, a, PL_AMIGO_W - 8);
       }
       if (ativa) pontAlvo((GfxRect){ cx - PL_AMIGO_W * 0.5f, y, PL_AMIGO_W, 160 }, pontFocarConvite, pontAtivarConvite, i, 0);
@@ -1919,6 +1923,27 @@ static void plPontResumo(int a, int b) {
   /* A folha permite revisar os convidados antes de criar a nova sala. */
   juntosui_abrir_folha_amigos(idx, plRes.temporada, a == 0 ? plRes.proximo : plRes.episodio, amigos, n);
 }
+// A ordem de chegada pode diferir do tempo de video depois de um recuo.
+// Em cada faixa, distribui as marcas proximas sem mudar seus tempos reais.
+static void plDistribuirMarcas(int quem, float dur, float larg, float *x, float *tam) {
+  int ordem[PL_MARCAS], n = 0;
+  for (int i = 0; i < plRes.marcas; i++) if (plMarca[i].quem == quem) {
+    int j = n++;
+    while (j && plMarca[ordem[j - 1]].pos > plMarca[i].pos) {
+      ordem[j] = ordem[j - 1]; j--;
+    }
+    ordem[j] = i;
+  }
+  if (!n) return;
+  float passo = fminf(44, larg / n);
+  for (int j = 0; j < n; j++) {
+    int i = ordem[j];
+    float alvo = larg * anim_clamp((plMarca[i].pos - plRes.ini) / dur, 0, 1);
+    float min = j ? x[ordem[j - 1]] + passo : 0;
+    x[i] = anim_clamp(alvo, min, larg - (n - 1 - j) * passo);
+    tam[i] = passo * (38.0f / 44.0f);
+  }
+}
 static void plDesenharResumo(void) {
   GfxRect tela = telaReal();
   float t, x0 = 440, larg = 1360, q, ag, a = anim_suave(tempoEntrada / .25f), dur = fmaxf(1, plRes.fim - plRes.ini), y;
@@ -1978,6 +2003,8 @@ static void plDesenharResumo(void) {
           PL_ITEM(v, cx_, topo - 83) { gfx_sombra_caixa(c, 18, 0, 16, 40, f10s_pack_rgba(0, 0, 0, (int)(140 * a)));
             gfx_arte_cover(c, tex, tex_aspecto(plRes.arte), 18.0f / 189, 0, a);
             gfx_anel(c, 18.0f / 189, 1, 1, 1, 1, 0.14f * a); } } } }
+    float marcaX[PL_MARCAS], marcaTam[PL_MARCAS];
+    for (i = 0; i < plRes.n; i++) plDistribuirMarcas(i, dur, larg, marcaX, marcaTam);
     for (i = 0; i < plRes.marcas; i++) {
       float p = anim_clamp((plMarca[i].pos - plRes.ini) / dur, 0, 1), k, desde;
       if (ag < p) continue;
@@ -1985,7 +2012,7 @@ static void plDesenharResumo(void) {
       { float lo = 0, hi = 1; int z; for (z = 0; z < 12; z++) { float md = (lo + hi) * 0.5f; if (0.6f * anim_suave(md) + 0.4f * md < p) lo = md; else hi = md; }
         desde = t - 0.5f - lo * 2.9f; }
       k = plForma(desde, 17, 0.5f);
-      plEmoji(plMarca[i].k, x0 + p * larg, topo + plMarca[i].quem * passo + 1, 38 * fmaxf(0, k), desde, a);
+      plEmoji(plMarca[i].k, x0 + marcaX[i], topo + plMarca[i].quem * passo + 1, marcaTam[i] * anim_clamp(k, 0, 1), desde, a);
     }
     if (q > 0 && q < 1) {
       float g = anim_clamp(q * 8, 0, 1) * anim_clamp((1 - q) * 8, 0, 1) * a;
@@ -2046,7 +2073,9 @@ static void plPasso(float dt) {
   { static int lig; int q = (f10.camada == F10_CAM_ESCREVER && plPodeDigitar()) || plListaNaTela();
     if (q != lig) { lig = q; if (q) SDL_StartTextInput(); else if (!teclado_aberto()) SDL_StopTextInput(); } }
 #endif
-  movfoco_passo(&plFolhaMov, folha ? foco : -1, okLobby, dt);
+  // Com texto no campo, OK envia o rascunho e nao a sugestao abaixo.
+  int editando = f10.camada == F10_CAM_ESCREVER && plRascunho[0];
+  movfoco_passo(&plFolhaMov, folha && !editando ? foco : -1, okLobby, dt);
   movfoco_passo(&plConvMov, f10.camada == F10_CAM_SALA && f10.mostrarConvite && focoConv >= 0 ? focoConv : -1, okLobby, dt);
   { static float v; int q = f10.camada == F10_CAM_REACOES && foco == plReacN();
     plLapis = mov_mola_assenta(&v, plLapis, q ? 1 : 0, dt, 18, 0.9f); }
@@ -2154,9 +2183,14 @@ static void plAtualizar(float dt, int emCinema) {
   convite = aberta;
   if (aberta && !plLista) {
     if (!convItemValido(focoConv, convModoAtual())) focoConv = convPrimeiroFoco(convModoAtual(), juntos_motor());
+    // A lista pode encolher enquanto a busca ou o QR esta aberto. Nunca
+    // mantenha uma janela de tres avatares alem do ultimo contato.
+    int nf = f10.nAmigos < 8 ? f10.nAmigos : 8;
+    float limite = nf > 3 ? (nf - 3) * PL_AMIGO_W : 0;
+    if (convScroll > limite) { convScroll = limite; vel = 0; }
     if (focoConv >= 0) {
       float alvo = anim_clamp(convScroll, (focoConv - 2) * PL_AMIGO_W, focoConv * PL_AMIGO_W);
-      convScroll = mov_mola_assenta(&vel, convScroll, alvo, dt, 18, 1);
+      convScroll = anim_clamp(mov_mola_assenta(&vel, convScroll, alvo, dt, 18, 1), 0, limite);
     }
   }
   if (f10.camada == F10_CAM_SALA && !aberta && !f10.cinemaAtivo && juntos_motor()) {

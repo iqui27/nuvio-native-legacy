@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Torna a iniciar sessió"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Enrere per desar"),
+  T("Voltar para todos", "Retrocedeix per a tothom"),
   T("Voltar põe a retomada ali. Só você vê isto.", "\"Torna enrere\" estableix el punt de represa allà. Només tu ho veuràs."),
   T("Voltar retorna a Mais estilos", "Torna a Més estils"),
   T("Voltar retorna ao menu", "Enrere torna al menú"),

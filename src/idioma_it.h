@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Torna all'accesso"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Indietro per salvare"),
+  T("Voltar para todos", "Torna indietro per tutti"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Torna imposta la ripresa lì. Lo vedi solo tu."),
   T("Voltar retorna a Mais estilos", "Indietro torna a Altri stili"),
   T("Voltar retorna ao menu", "Indietro torna al menu"),

@@ -15625,6 +15625,7 @@
   { "Voltar para o login", "Back to sign in" },
   { "Voltar para sair", "Go back to exit" },
   { "Voltar para salvar", "Back to save" },
+  { "Voltar para todos", "Rewind for everyone" },
   { "Voltar põe a retomada ali. Só você vê isto.", "Go back sets the resume point there. Only you see this." },
   { "Voltar retorna a Mais estilos", "Back returns to More styles" },
   { "Voltar retorna ao menu", "Back returns to the menu" },

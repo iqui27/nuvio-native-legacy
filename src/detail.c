@@ -7817,8 +7817,7 @@ static int heroSpec(float a, float desloc, int sala) {
   d.filme = !ehSerie();
   if (sala) {
     logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478, 640, 106, 760, a);
-    TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, meta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1000);
-    txt_desenhar_alpha(l, 120, 612, a * 0.88f);
+    dethero_meta_sala(meta, d.tmdb, d.imdb, a);
     return 1;
   }
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:

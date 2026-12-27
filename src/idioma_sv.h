@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Tillbaka till inloggning"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Tillbaka för att spara"),
+  T("Voltar para todos", "Spola tillbaka för alla"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Gå tillbaka sätter återupptagningen där. Bara du ser detta."),
   T("Voltar retorna a Mais estilos", "Tillbaka återgår till Fler stilar"),
   T("Voltar retorna ao menu", "Tillbaka går tillbaka till menyn"),

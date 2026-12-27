@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Tilbake til innlogging"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Tilbake for å lagre"),
+  T("Voltar para todos", "Spol tilbake for alle"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Gå tilbake setter gjenopptakingen der. Bare du ser dette."),
   T("Voltar retorna a Mais estilos", "Tilbake til Flere stiler"),
   T("Voltar retorna ao menu", "Tilbake går tilbake til menyen"),

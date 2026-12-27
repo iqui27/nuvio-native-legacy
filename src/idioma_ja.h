@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "ログインに戻る"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "戻るで保存"),
+  T("Voltar para todos", "全員の再生を巻き戻す"),
   T("Voltar põe a retomada ali. Só você vê isto.", "「戻る」で再開位置をそこにします。これはあなただけに表示されます。"),
   T("Voltar retorna a Mais estilos", "戻るでその他のスタイルに戻る"),
   T("Voltar retorna ao menu", "戻るでメニューに戻る"),

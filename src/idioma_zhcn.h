@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "返回登录"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "按返回键保存"),
+  T("Voltar para todos", "为所有人快退"),
   T("Voltar põe a retomada ali. Só você vê isto.", "“返回”会把继续播放点设在那里。只有你能看到。"),
   T("Voltar retorna a Mais estilos", "返回回到更多样式"),
   T("Voltar retorna ao menu", "按返回键回到菜单"),

@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Πίσω στη σύνδεση"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Πίσω για αποθήκευση"),
+  T("Voltar para todos", "Πίσω για όλους"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Το «Επιστροφή» βάζει τη συνέχιση εκεί. Μόνο εσείς το βλέπετε."),
   T("Voltar retorna a Mais estilos", "Πίσω επιστρέφει σε Περισσότερα στυλ"),
   T("Voltar retorna ao menu", "Το Πίσω επιστρέφει στο μενού"),

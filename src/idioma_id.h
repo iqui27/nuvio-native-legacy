@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Kembali ke masuk"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Kembali untuk simpan"),
+  T("Voltar para todos", "Mundur untuk semua"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Kembali menaruh titik lanjut di sana. Hanya kamu yang melihat ini."),
   T("Voltar retorna a Mais estilos", "Kembali ke Gaya lainnya"),
   T("Voltar retorna ao menu", "Kembali kembali ke menu"),

@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Quay lại đăng nhập"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Quay lại để lưu"),
+  T("Voltar para todos", "Tua lại cho mọi người"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Quay lại sẽ đặt điểm tiếp tục ở đó. Chỉ bạn thấy điều này."),
   T("Voltar retorna a Mais estilos", "Quay lại về Thêm kiểu"),
   T("Voltar retorna ao menu", "Quay lại để về menu"),

@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Oturum açmaya dön"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Geri ile kaydet"),
+  T("Voltar para todos", "Herkes için geri sar"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Geri dön, devam noktasını oraya koyar. Bunu sadece sen görürsün."),
   T("Voltar retorna a Mais estilos", "Geri Diğer stillere döner"),
   T("Voltar retorna ao menu", "Geri menüye döner"),

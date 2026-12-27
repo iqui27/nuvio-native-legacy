@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Înapoi la conectare"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Înapoi salvează"),
+  T("Voltar para todos", "Derulează înapoi pentru toți"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Înapoi pune reluarea acolo. Doar tu vezi asta."),
   T("Voltar retorna a Mais estilos", "Înapoi revine la Mai multe stiluri"),
   T("Voltar retorna ao menu", "Înapoi revine la meniu"),

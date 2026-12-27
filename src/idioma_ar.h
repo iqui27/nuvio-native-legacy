@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "العودة إلى تسجيل الدخول"),
   T("Voltar para sair", "العودة للخروج"),
   T("Voltar para salvar", "رجوع للحفظ"),
+  T("Voltar para todos", "إرجاع التشغيل للجميع"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Go back sets the resume point there. Only you see this."),
   T("Voltar retorna a Mais estilos", "رجوع يعود إلى مزيد من الأنماط"),
   T("Voltar retorna ao menu", "رجوع يعود إلى القائمة"),

@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Grįžti į prisijungimą"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Atgal išsaugo"),
+  T("Voltar para todos", "Atsukti visiems"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Grįžti nustato tęsimą ten. Tai matote tik jūs."),
   T("Voltar retorna a Mais estilos", "Atgal grįžta į Daugiau stilių"),
   T("Voltar retorna ao menu", "Atgal grįžta į meniu"),

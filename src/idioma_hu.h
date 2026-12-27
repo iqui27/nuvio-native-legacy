@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Vissza a bejelentkezéshez"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Vissza: mentés"),
+  T("Voltar para todos", "Visszatekerés mindenkinek"),
   T("Voltar põe a retomada ali. Só você vê isto.", "A Vissza oda teszi a folytatást. Ezt csak te látod."),
   T("Voltar retorna a Mais estilos", "Vissza a További stílusokhoz"),
   T("Voltar retorna ao menu", "A Vissza a menübe tér vissza"),

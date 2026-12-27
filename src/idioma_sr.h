@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Nazad na prijavu"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Nazad za čuvanje"),
+  T("Voltar para todos", "Vrati za sve"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Nazad postavlja nastavak tu. Ovo vidite samo vi."),
   T("Voltar retorna a Mais estilos", "Nazad se vraća na Više stilova"),
   T("Voltar retorna ao menu", "Nazad vraća na meni"),

@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Zurück zur Anmeldung"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Zurück speichert"),
+  T("Voltar para todos", "Für alle zurückspulen"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Zurück setzt die Fortsetzung dorthin. Nur du siehst das."),
   T("Voltar retorna a Mais estilos", "Zurück zu Weitere Stile"),
   T("Voltar retorna ao menu", "Zurück führt zum Menü"),

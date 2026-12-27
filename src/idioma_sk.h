@@ -15625,6 +15625,7 @@
   T("Voltar para o login", "Späť na prihlásenie"),
   T("Voltar para sair", ""),
   T("Voltar para salvar", "Späť uloží"),
+  T("Voltar para todos", "Pretočiť späť všetkým"),
   T("Voltar põe a retomada ali. Só você vê isto.", "Späť nastaví pokračovanie tam. Vidíte to len vy."),
   T("Voltar retorna a Mais estilos", "Späť sa vráti k ďalším štýlom"),
   T("Voltar retorna ao menu", "Späť sa vráti do ponuky"),
