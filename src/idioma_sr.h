@@ -9917,7 +9917,7 @@
   T("O preset vale nesta TV e neste perfil.", "Unapred podešeno je važeće na ovom TV-u i ovom profilu."),
   T("O preset vale nesta TV e vai para a conta.", "Preset važi na ovom TV-u i sinhronizuje se sa nalogom."),
   T("O primeiro filme acende o mês.", "Prvi film osvetli mesec."),
-  T("O primeiro longa todo feito em computador, e o que veio depois.", "Prvi dugometražni film u celosti napravljen na računaru i ono što je usledilo."),
+  T("O primeiro longa todo feito em computador, e o que veio depois.", "Prvi film u celosti napravljen na računaru i nastavci."),
   T("O problema é do add-on ou do debrid, não do app. Abra Fontes e tente outra fonte.", "This is an add-on or debrid issue, not the app. Open Sources and try another one."),
   T("O problema é do lado de lá, não da sua TV. O registro continua aqui; com “Enviar registros sozinho” ligado, ele vai no próximo envio automático.", "Problem je na drugoj strani, ne u vašem TV-u. Zapisnik ostaje ovde; sa uključenim „Automatski šalji dnevnike“ ide uz sledeće automatsko slanje."),
   T("O problema é do lado de lá, não da sua TV. O registro continua aqui; tente de novo daqui a pouco.", "Problem je na drugoj strani, ne u vašem TV-u. Zapisnik ostaje ovde; pokušajte ponovo malo kasnije."),

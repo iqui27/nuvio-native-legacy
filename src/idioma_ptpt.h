@@ -9917,7 +9917,7 @@
   T("O preset vale nesta TV e neste perfil.", "O preset é válido nesta TV e neste perfil."),
   T("O preset vale nesta TV e vai para a conta.", "O preset aplica-se nesta TV e sincroniza com a conta."),
   T("O primeiro filme acende o mês.", "O primeiro filme ilumina o mês."),
-  T("O primeiro longa todo feito em computador, e o que veio depois.", "A primeira longa-metragem toda feita em computador, e o que veio depois."),
+  T("O primeiro longa todo feito em computador, e o que veio depois.", "O primeiro filme todo feito em computador, e o que veio depois."),
   T("O problema é do add-on ou do debrid, não do app. Abra Fontes e tente outra fonte.", "This is an add-on or debrid issue, not the app. Open Sources and try another one."),
   T("O problema é do lado de lá, não da sua TV. O registro continua aqui; com “Enviar registros sozinho” ligado, ele vai no próximo envio automático.", "O problema é do lado de lá, não da sua TV. O registo continua aqui; com “Enviar registos automaticamente” ligado, vai no próximo envio automático."),
   T("O problema é do lado de lá, não da sua TV. O registro continua aqui; tente de novo daqui a pouco.", "O problema é do lado de lá, não da sua TV. O registo continua aqui; tente de novo daqui a pouco."),

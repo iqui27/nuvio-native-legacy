@@ -9917,7 +9917,7 @@
   T("O preset vale nesta TV e neste perfil.", "La preimpostazione è valida su questo televisore e su questo profilo."),
   T("O preset vale nesta TV e vai para a conta.", "Il preset vale su questa TV e si sincronizza con il tuo account."),
   T("O primeiro filme acende o mês.", "Il primo film accende il mese."),
-  T("O primeiro longa todo feito em computador, e o que veio depois.", "Il primo lungometraggio fatto tutto al computer, e quello che è venuto dopo."),
+  T("O primeiro longa todo feito em computador, e o que veio depois.", "Il primo film fatto tutto al computer, e i suoi seguiti."),
   T("O problema é do add-on ou do debrid, não do app. Abra Fontes e tente outra fonte.", "Il problema è dell'add-on o del debrid, non dell'app. Apri Fonti e prova un'altra fonte."),
   T("O problema é do lado de lá, não da sua TV. O registro continua aqui; com “Enviar registros sozinho” ligado, ele vai no próximo envio automático.", "Il problema è dall’altra parte, non nella tua TV. Il registro resta qui; con «Invia i log automaticamente» attivo, parte al prossimo invio automatico."),
   T("O problema é do lado de lá, não da sua TV. O registro continua aqui; tente de novo daqui a pouco.", "Il problema è dall’altra parte, non nella tua TV. Il registro resta qui; riprova tra poco."),

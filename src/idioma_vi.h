@@ -14724,7 +14724,7 @@
   T("Três dias", "Three days"),
   T("Três escolhas de gêneros diferentes.", ""),
   T("Três filmes seguidos da mesma pessoa, sem outro no meio.", "Ba phim liên tiếp của cùng một người, không có phim khác xen giữa."),
-  T("Três filmes, um DeLorean e a mesma cidade em épocas diferentes.", "Ba phim, một chiếc DeLorean và cùng một thị trấn ở các thời khác nhau."),
+  T("Três filmes, um DeLorean e a mesma cidade em épocas diferentes.", "Ba phim, một chiếc DeLorean và một thị trấn qua nhiều thời."),
   T("Três fontes, um lugar", "Ba nguồn, một nơi"),
   T("Três ideias para agora.", "Ba gợi ý cho lúc này."),
   T("Três layouts da Home", "Ba bố cục Trang chủ"),
