@@ -1,11 +1,6 @@
 #include "nav21.h"
 #include <SDL2/SDL_image.h>
 #include "../src/aiostreamsui.c"
-int ajustes_player_foco, gfx_foco_sem_sombra;
-int ajustes_foco_estilo(void) { return 0; }
-void gfx_foco_area_limpar(void) { }
-void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
-
 #undef ponteiro_alvo
 static int fixture;
 static void addonNavigation(void){

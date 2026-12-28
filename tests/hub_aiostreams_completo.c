@@ -11,6 +11,15 @@ static int mockPthreadCreate(pthread_t *thread, const pthread_attr_t *attr,
 }
 #define AIOUI_PTHREAD_CREATE mockPthreadCreate
 #include "../src/aiostreamsui.c"
+/* As cenas tem unidade propria (aiohub_pecas.c); aqui so importa que sejam pedidas. */
+#include "aiohub_pecas.h"
+static int cenaTipo;
+void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { (void)r; (void)a; cenaTipo = p->tipo; }
+void hubpeca_fluxo(const HubPeca *p, GfxRect r, float t, float a) { (void)p; (void)r; (void)t; (void)a; }
+int hubpeca_fala(const char *s) { return s && (!strncmp(s, "pt", 2) || !strncmp(s, "en", 2) || !strncmp(s, "es", 2)); }
+void hubpeca_liberar(void) { cenaTipo = 0; }
+void gfx_degrade(GfxRect r, float raioPx, int h, int n, const float *pos, const unsigned *cor) { (void)r; (void)raioPx; (void)h; (void)n; (void)pos; (void)cor; }
+int gfx_foco_dentro(GfxRect r) { (void)r; return 0; }
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -735,7 +744,7 @@ static void testHub1GapsAndMotion(void) {
   mudar(CATALOGOS);
   capturedText[0] = 0;
   secoes();
-  assert(strstr(capturedText, "FORMATO"));
+  assert(strstr(capturedText, "Formato"));
   {
     const char *ids[3] = {"a", "b", "c"};
     assert(hubRestaurarFocoPorId(ids, 3, "b", 0) == 1);

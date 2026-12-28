@@ -2296,7 +2296,7 @@ static void subSecoesFontes(void) {
       if (subOauthLinha >= 8 && subOauthLinha - 8 < opts) {
         const AioPresetOption *op = &mp->options[subOauthLinha - 8];
         secTopo(op->name, NULL, NULL, 0, op->description);
-        hubQrCard(celular_url(), secFX + 36.0f, secFY + 6.0f, 198.0f);
+        hubQrCard(celular_url(), secFX + HUB_INSP_PAD, secFY + 6.0f, 198.0f);
         const char *passo[] = {i18n("Aponte a câmera para o código"), i18n("Enviar pelo celular")};
         for (int k = 0; k < 2; k++) {
           char l[160]; snprintf(l, sizeof l, "%d. %s%s", k + 1, passo[k], k ? " (OK)" : "");

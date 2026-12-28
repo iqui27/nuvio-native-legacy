@@ -131,7 +131,7 @@ static void hub3EnsureFrame(void) {
     secL = HUB_LIST_X;
     secLW = HUB_LIST_W;
     secFX = HUB_INSP_X;
-    secFY = 152.0f;
+    secFY = hubInspY = 152.0f;
     secFW = HUB_INSP_W;
   }
 }
@@ -224,15 +224,11 @@ static void hub3ToggleDesenhar(HubToggleAnim *anim, uint32_t id,
   float a = alpha * (travado ? 0.48f : 1.0f);
   float tx = x + shakePx;
   GfxRect track = { tx, y, 64.0f, 36.0f };
-  unsigned offTok = hubVidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG;
-  unsigned onTok = hubVidro() ? NV_C_SURFACE_ACTIVE : NV_C_SOLID_SEG_ON;
-  hubCor(track, NV_R_PILL, offTok, a);
-  if (val > 0.002f) hubCor(track, NV_R_PILL, onTok, val * a);
-
-  GfxRect knob = { tx + 4.0f + knobDx, y + 4.0f, 28.0f, 28.0f };
-  unsigned knobTok = (ligado || val > 0.5f) ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_3;
-  float knobAlpha = red ? (a * (0.65f + 0.35f * val)) : a;
-  hubCor(knob, NV_R_PILL, knobTok, knobAlpha);
+  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(ligado ? "Ligado" : "Desligado"),
+              x - 16.0f, y + 5.0f, 150.0f, NV_C_GLASS_MUT, alpha, 1);
+  hubCor(track, NV_R_PILL, hubKeyTok(), a);
+  if (val > 0.002f) hubCor(track, NV_R_PILL, NV_C_TEXT_PRIMARY, val * a);
+  hubToggleBotao(tx, y, red && anim ? val : -1.0f, knobDx, val, a);
 }
 
 typedef struct {
@@ -244,22 +240,14 @@ typedef struct {
 static float hub3DesenharCaixaFatos(float x, float y, float w,
                                     const Hub3FatoLinha *linhas, int n, float alpha) {
   if (!linhas || n <= 0) return y;
-  float rowH = 50.0f;
-  float boxH = (float)n * rowH;
-  GfxRect box = { x, y, w, boxH };
-  hubCardSurface(box, NV_R_CARD, alpha);
-  TxtEstilo lblEst = hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT);
-  TxtEstilo valEst = hubPapel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT);
+  const float rowH = 38.0f;
+  TxtEstilo lblEst = hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), valEst = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
   for (int i = 0; i < n; i++) {
     float ry = y + (float)i * rowH;
-    if (i > 0) {
-      hubCor((GfxRect){ x + 20.0f, ry, w - 40.0f, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, alpha);
-    }
-    hubTxtBruta(lblEst, linhas[i].rotulo, x + 20.0f, ry + 15.0f, 180.0f, NV_C_TEXT_MUTED, alpha, 0);
-    unsigned vTok = linhas[i].valTok ? linhas[i].valTok : NV_C_TEXT_PRIMARY;
-    hubTxtBruta(valEst, linhas[i].valor, x + 216.0f, ry + 12.0f, w - 236.0f, vTok, alpha, 0);
+    hubTxtBruta(lblEst, linhas[i].rotulo, x, ry + 2.0f, 166.0f, NV_C_TEXT_MUTED, alpha, 0);
+    hubTxtBruta(valEst, linhas[i].valor, x + 172.0f, ry, w - 172.0f, linhas[i].valTok ? linhas[i].valTok : NV_C_TEXT_PRIMARY, alpha, 0);
   }
-  return y + boxH;
+  return y + (float)n * rowH;
 }
 
 static float hub3DesenharAlerta(float x, float y, float w, const char *ic,
@@ -289,7 +277,8 @@ static float hub3BotaoAcao(float x, float y, float h, const char *nome, const ch
   /* Um dono so: as acoes de cada pagina do hub tem o par (alvo, indice) proprio. */
   static char dono;
   const float f = foco_vivo(&dono, (int)((uintptr_t)fnFoco * 31u) ^ (a * 64 + b), !disabled && focused);
-  if (primAccent) hubCor(r, NV_R_PILL, hubChipTok(), effA);
+  (void)primAccent;
+  hubCor(r, NV_R_PILL, hubChipTok(), effA);
   hubFocusSurface(r, NV_R_PILL, f, effA, ringOk);
 
   float ix = x + 20.0f;
@@ -309,28 +298,28 @@ static float hub3BotaoAcao(float x, float y, float h, const char *nome, const ch
 static void hub3CabecalhoEsquerdo(const char *titulo, const char *sub, float alpha) {
   float lx = secL + 36.0f;
   float lw = secLW - 72.0f;
-  hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT),
+  hubTxtBruta(HUB_TITULO,
               titulo ? titulo : "", lx, 152.0f, lw, NV_C_TEXT_PRIMARY, alpha, 0);
   if (sub && sub[0]) {
-    hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
-                sub, lx, 204.0f, lw, NV_C_GLASS_MUT, alpha, 0);
+    hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT),
+                sub, lx, 198.0f, lw, NV_C_GLASS_MUT, alpha, 0);
   }
 }
 
 static float hub3CabecalhoInspetor(const char *titulo, const char *ajuda, float alpha) {
-  float ix = secFX + 36.0f;
-  float iw = secFW - 72.0f;
-  float y = 152.0f;
-  hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT),
+  float ix = secFX + HUB_INSP_PAD;
+  float iw = secFW - 2.0f * HUB_INSP_PAD;
+  float y = hubInspY;
+  hubTxtBruta(HUB_TITULO,
               titulo ? titulo : "", ix, y, iw, NV_C_TEXT_PRIMARY, alpha, 0);
-  y += 52.0f;
+  y += 48.0f;
   if (ajuda && ajuda[0]) {
     float saved = gfx_opacidade_grupo;
     gfx_opacidade_grupo = saved * 0.78f * alpha;
     float bh = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT),
                            ajuda, ix, y, iw, 28.0f, 3);
     gfx_opacidade_grupo = saved;
-    y += (bh > 0.0f ? bh : 28.0f) + 22.0f;
+    y += (bh > 0.0f ? bh : 28.0f) + 20.0f;
   } else {
     y += 14.0f;
   }
@@ -795,7 +784,7 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
   float lw = secLW - 72.0f;
   char grpL[64], grpR[96];
   snprintf(grpL, sizeof grpL, i18n("%d OPÇÕES"), n);
-  hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), grpL,
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(grpL),
               lx, 250.0f, 280.0f, NV_C_TEXT_DIM, 1.0f, 0);
 
   if (!p->multi) {
@@ -852,7 +841,7 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
     float rightLim = rx + rw - 20.0f;
     if (checked) {
       gfx_icone((GfxRect){ rightLim - 24.0f, yy + (rowH - 24.0f) * 0.5f, 24.0f, 24.0f }, "aj_check",
-                GFX_TOK_RGB(NV_C_STATUS_GREEN), rowAlpha);
+                GFX_TOK_RGB(NV_C_TEXT_PRIMARY), rowAlpha);
     }
     rightLim -= 40.0f;
     if (!p->multi && isOriginal) {
@@ -889,8 +878,8 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
   }
 
   /* Right inspector */
-  float ix = secFX + 36.0f;
-  float iw = secFW - 72.0f;
+  float ix = secFX + HUB_INSP_PAD;
+  float iw = secFW - 2.0f * HUB_INSP_PAD;
   const char *inspTit = hub3Pick.titulo;
   char inspAjuda[256];
   snprintf(inspAjuda, sizeof inspAjuda, "%s",
@@ -908,6 +897,19 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
     }
   }
 
+  /* So a lista de idiomas tem cena: a mesma fala em cada um, na ordem escolhida. */
+  int falas = 0;
+  for (int i = 0; i < n && i < 8; i++) falas += hubpeca_fala(p->valores[i]);
+  if (falas >= 3) {
+    HubPeca *pz = hubPeca(HP_IDIOMAS);
+    pz->est = !p->multi;
+    if (p->multi) { for (int i = 0; i < n && pz->n < 5; i++) if (hubMaskTem(&p->rascunhoMask, i)) hubPecaItem(pz, p->valores[i], p->rotulos[i], 0, 1); }
+    else if (p->foco >= 0 && p->foco < n) {
+      hubPecaItem(pz, p->valores[p->foco], p->rotulos[p->foco], 0, 1);
+      for (int i = 0; i < n; i++) if (i != p->foco && !strcmp(p->rotulos[i], hub3Pick.padraoLabel)) hubPecaItem(pz, p->valores[i], p->rotulos[i], 0, 1);
+    }
+    hubCenaDesenhar(pz, 1.0f);
+  }
   float iy = hub3CabecalhoInspetor(inspTit, inspAjuda, 1.0f);
 
   if (!p->multi) {
@@ -948,7 +950,7 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
       int denom = (p->hasMax && p->maxSel > 0) ? p->maxSel : n;
       char selKick[96];
       snprintf(selKick, sizeof selKick, i18n("SELECIONADOS · %d DE %d"), nSel, denom);
-      hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), selKick,
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(selKick),
                   ix, iy, iw, NV_C_TEXT_DIM, 1.0f, 0);
       iy += 30.0f;
 
@@ -992,19 +994,19 @@ HUB3_API void hub3PickerDesenhar(Uint32 agora) {
     if (!p->multi) {
       const char *k[] = { "OK", n > HUB3_PICK_VIS_ROWS ? "CH+ CH−" : "▲ ▼", "Voltar" };
       const char *l[] = { "Escolher e voltar", n > HUB3_PICK_VIS_ROWS ? "Próxima página" : "Opções", "Sair sem trocar" };
-      plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 3, ix, 952.0f, 0, 1.0f);
     } else if (concluivel != HUB_PICK_OK) {
       const char *k[] = { "OK", "Voltar" };
       const char *l[] = { "Marcar", "Sair sem trocar" };
-      plrui_dicas(k, l, 2, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, ix, 952.0f, 0, 1.0f);
     } else if (hub3Pick.focoPainel == 1) {
       const char *k[] = { "OK", "◀", "Voltar" };
       const char *l[] = { hub3Pick.focoAcao == 0 ? "Concluir" : "Limpar seleção", "Opções", "Sair sem trocar" };
-      plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 3, ix, 952.0f, 0, 1.0f);
     } else {
       const char *k[] = { "OK", "▶", "Voltar" };
       const char *l[] = { "Marcar ou desmarcar", "Concluir", "Sair sem trocar" };
-      plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 3, ix, 952.0f, 0, 1.0f);
     }
   }
 }
@@ -2089,14 +2091,27 @@ HUB3_API void hub3NntpAtualizar(float dt, Uint32 agora) {
   }
 }
 
+static void hub3NntpCena(int foco, int remover) {
+  HubPeca *p = hubPeca(HP_NNTP);
+  int n = hub3Nntp.lista.count;
+  for (int i = 0; i < n && i < HP_ITENS; i++) {
+    const HubNntpServidor *s = &hub3Nntp.lista.itens[i];
+    int ms = hub3Nntp.lastLatencyMs[i];
+    HubPecaItem *it = hubPecaItem(p, s->host, i18n(!i && !s->isBackup ? "Principal" : "Reserva"), 0, 1);
+    if (ms > 0) snprintf(it->c, sizeof it->c, "%d ms", ms); else snprintf(it->c, sizeof it->c, "%s", s->ssl ? "SSL" : i18n("sem SSL"));
+    it->cor = s->ssl ? NV_C_STATUS_GREEN : NV_C_AMBER;
+  }
+  p->foco = foco < p->n ? foco : -1; p->est = remover;
+  hubCenaDesenhar(p, 1.0f);
+}
 static void hub3NntpDesenharLista(Uint32 agora) {
   int cnt = hub3Nntp.lista.count;
   int red = hubReduzido();
   int ringOk = !hubPerguntaOpen && !lateral;
   float lx = secL + 36.0f;
   float lw = secLW - 72.0f;
-  float ix = secFX + 36.0f;
-  float iw = secFW - 72.0f;
+  float ix = secFX + HUB_INSP_PAD;
+  float iw = secFW - 2.0f * HUB_INSP_PAD;
 
   hub3CabecalhoEsquerdo(i18n("Servidores NNTP"),
                         i18n("Usados em ordem: se o primeiro falhar, o próximo assume."), 1.0f);
@@ -2121,6 +2136,7 @@ static void hub3NntpDesenharLista(Uint32 agora) {
                   hub3NntpPtrFoco, hub3NntpPtrClick, 0, 0);
 
     /* Inspector for HS-07 */
+    hub3NntpCena(-1, 0);
     float iy = hub3CabecalhoInspetor(i18n("Servidores NNTP"),
                                      i18n("Peça os dados ao seu provedor Usenet: endereço, porta, usuário e senha."), 1.0f);
     Hub3FatoLinha f0[1] = {
@@ -2136,7 +2152,7 @@ static void hub3NntpDesenharLista(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "Voltar" };
       const char *l[] = { "Adicionar servidor", "Serviços e credenciais" };
-      plrui_dicas(k, l, 2, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, ix, 952.0f, 0, 1.0f);
     }
     (void)agora;
     return;
@@ -2145,7 +2161,7 @@ static void hub3NntpDesenharLista(Uint32 agora) {
   /* ---- HS-05: Populated server list ---- */
   char capR[64];
   snprintf(capR, sizeof capR, i18n("%d · até %d"), cnt, HUB_NNTP_MAX);
-  hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("SERVIDORES"),
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("SERVIDORES")),
               lx, 250.0f, 260.0f, NV_C_TEXT_DIM, 1.0f, 0);
   hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), capR,
               lx + lw, 248.0f, 220.0f, NV_C_TEXT_DIM, 1.0f, 1);
@@ -2181,36 +2197,37 @@ static void hub3NntpDesenharLista(Uint32 agora) {
       dir -= 28.0f;
       int isPrim = (i == 0 && !s->isBackup);
       const char *roleLbl = i18n(isPrim ? "Principal" : "Reserva");
-      dir -= hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), roleLbl,
+      dir -= hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), roleLbl,
                          dir, yy + 27.0f, 140.0f, NV_C_GLASS_MUT, 1.0f, 1) + 10.0f;
       unsigned dotTok = s->ssl ? NV_C_STATUS_GREEN : NV_C_AMBER;
       hubCor((GfxRect){ dir - 10.0f, yy + 32.0f, 10.0f, 10.0f }, NV_R_PILL, dotTok, 1.0f);
       dir -= 20.0f;
 
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), s->host,
-                  rx + 80.0f, yy + 13.0f, dir - (rx + 84.0f), NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 13.0f, dir - (rx + 84.0f), NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), subLine,
-                  rx + 80.0f, yy + 43.0f, dir - (rx + 84.0f), NV_C_GLASS_MUT, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 43.0f, dir - (rx + 84.0f), NV_C_GLASS_MUT, 1.0f, 0);
     } else if (i == cnt) {
       disco("aj_plus", rx + 16.0f, yy + 13.0f, 48.0f);
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Adicionar servidor"),
-                  rx + 80.0f, yy + 13.0f, rw - 110.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 13.0f, rw - 110.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
                   i18n("Endereço, porta, usuário e senha"),
-                  rx + 80.0f, yy + 43.0f, rw - 110.0f, NV_C_GLASS_MUT, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 43.0f, rw - 110.0f, NV_C_GLASS_MUT, 1.0f, 0);
     } else {
       disco("aj_smartphone", rx + 16.0f, yy + 13.0f, 48.0f);
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Editar no celular"),
-                  rx + 80.0f, yy + 13.0f, rw - 110.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 13.0f, rw - 110.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
                   i18n("Mais rápido para digitar senhas"),
-                  rx + 80.0f, yy + 43.0f, rw - 110.0f, NV_C_GLASS_MUT, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 43.0f, rw - 110.0f, NV_C_GLASS_MUT, 1.0f, 0);
     }
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3NntpPtrFoco, hub3NntpPtrClick, i, 0);
   }
   gfx_recorte_voltar(clip);
 
   /* Right inspector */
+  if (!(hub3Nntp.qrAtivo && celular_url()[0])) hub3NntpCena(hub3Nntp.focoLista, 0);
   if (hub3Nntp.focoLista >= 0 && hub3Nntp.focoLista < cnt) {
     int idx = hub3Nntp.focoLista;
     const HubNntpServidor *s = &hub3Nntp.lista.itens[idx];
@@ -2254,19 +2271,17 @@ static void hub3NntpDesenharLista(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "CH+ CH−", "Voltar" };
       const char *l[] = { "Editar", "Mudar ordem", "Serviços e credenciais" };
-      plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 3, ix, 952.0f, 0, 1.0f);
     }
   } else {
     float iy = hub3CabecalhoInspetor(
       i18n(hub3Nntp.focoLista == cnt ? "Adicionar servidor" : "Editar no celular"),
       i18n("Peça os dados ao seu provedor Usenet: endereço, porta, usuário e senha."), 1.0f);
-    if (hub3Nntp.qrAtivo && celular_url()[0]) {
-      hubQrCard(celular_url(), ix, iy, 198.0f);
-    }
+    if (hub3Nntp.qrAtivo && celular_url()[0]) hubQrCard(celular_url(), ix, iy, 198.0f);
     if (ringOk) {
       const char *k[] = { "OK", "Voltar" };
       const char *l[] = { "Adicionar servidor", "Serviços e credenciais" };
-      plrui_dicas(k, l, 2, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, ix, 952.0f, 0, 1.0f);
     }
   }
 }
@@ -2280,8 +2295,8 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
                hub3Nntp.lista.confirmarRemId == s->id);
   float rx = secL + 16.0f;
   float rw = secLW - 32.0f;
-  float ix = secFX + 36.0f;
-  float iw = secFW - 72.0f;
+  float ix = secFX + HUB_INSP_PAD;
+  float iw = secFW - 2.0f * HUB_INSP_PAD;
 
   char sub[128];
   if (isEdit) {
@@ -2343,12 +2358,12 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
 
     if (i == HUB3_NNTP_CAMPO_CONEXOES) {
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), fieldLabels[i],
-                  rx + 74.0f, yy + 11.0f, 320.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 11.0f, 320.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("De 1 a 50"),
-                  rx + 74.0f, yy + 41.0f, 320.0f, NV_C_GLASS_MUT, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 41.0f, 320.0f, NV_C_GLASS_MUT, 1.0f, 0);
     } else {
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), fieldLabels[i],
-                  rx + 74.0f, yy + (rh - 26.0f) * 0.5f, 320.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + (rh - 26.0f) * 0.5f, 320.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     }
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3NntpPtrFoco, hub3NntpPtrClick, i, 0);
     yy += rh + 6.0f;
@@ -2356,7 +2371,7 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
 
   /* Group SERVIDOR + Remover servidor / Adicionar servidor */
   yy += 14.0f;
-  hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("SERVIDOR"),
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("SERVIDOR")),
               secL + 36.0f, yy, 260.0f, NV_C_TEXT_DIM, 1.0f, 0);
   yy += 30.0f;
   {
@@ -2372,24 +2387,25 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
                 "aj_trash-2", GFX_TOK_RGB(NV_C_STATUS_RED), 0.95f);
       if (armed) {
         hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Remover servidor"),
-                    rx + 74.0f, yy + 12.0f, rw - 96.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                    rx + HUB_LINHA_TX, yy + 12.0f, rw - 96.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
         hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
                     i18n("OK de novo para confirmar"),
-                    rx + 74.0f, yy + 42.0f, rw - 96.0f, NV_C_STATUS_RED, 1.0f, 0);
+                    rx + HUB_LINHA_TX, yy + 42.0f, rw - 96.0f, NV_C_STATUS_RED, 1.0f, 0);
       } else {
         hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Remover servidor"),
-                    rx + 74.0f, yy + (rh - 26.0f) * 0.5f, rw - 96.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                    rx + HUB_LINHA_TX, yy + (rh - 26.0f) * 0.5f, rw - 96.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       }
     } else {
       disco("aj_plus", rx + 16.0f, yy + (rh - 42.0f) * 0.5f, 42.0f);
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Adicionar servidor"),
-                  rx + 74.0f, yy + (rh - 26.0f) * 0.5f, rw - 96.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + (rh - 26.0f) * 0.5f, rw - 96.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     }
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3NntpPtrFoco, hub3NntpPtrClick,
                   HUB3_NNTP_CAMPO_FINAL, 0);
   }
 
   /* ---- Right inspector for Editor (HS-06 & HS-08) ---- */
+  if (armed || hub3Nntp.editCampo != HUB3_NNTP_CAMPO_SENHA) hub3NntpCena(isEdit ? hub3Nntp.editIdx : -1, armed);
   if (armed) {
     /* HS-08 removal confirmation inspector */
     char remTitle[160];
@@ -2411,7 +2427,7 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "▲", "Voltar" };
       const char *l[] = { "Remover", "Cancelar", "Cancelar" };
-      plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 3, ix, 952.0f, 0, 1.0f);
     }
   } else if (hub3Nntp.editCampo == HUB3_NNTP_CAMPO_SENHA) {
     /* HS-06 password QR + Digitar na TV */
@@ -2445,7 +2461,7 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "Voltar" };
       const char *l[] = { "Digitar na TV", "Servidores NNTP" };
-      plrui_dicas(k, l, 2, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, ix, 952.0f, 0, 1.0f);
     }
   } else {
     int prioUriLocked = (hub3Nntp.editCampo == HUB3_NNTP_CAMPO_PRIORIDADE &&
@@ -2476,7 +2492,7 @@ static void hub3NntpDesenharEditor(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "Voltar" };
       const char *l[] = { "Editar", "Servidores NNTP" };
-      plrui_dicas(k, l, 2, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, ix, 952.0f, 0, 1.0f);
     }
   }
 }
@@ -2736,8 +2752,8 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
   float lw = secLW - 72.0f;
   float rx = secL + 16.0f;
   float rw = secLW - 32.0f;
-  float ix = secFX + 36.0f;
-  float iw = secFW - 72.0f;
+  float ix = secFX + HUB_INSP_PAD;
+  float iw = secFW - 2.0f * HUB_INSP_PAD;
 
   int foEn = editReadBool("failover.enabled", 0);
   int64_t foMs = HUB3_FAILOVER_DEF_MS;
@@ -2768,7 +2784,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
 
   /* Group 1: FAILOVER */
   float yy = 248.0f;
-  hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("FAILOVER"),
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("FAILOVER")),
               lx, yy, 260.0f, NV_C_TEXT_DIM, 1.0f, 0);
   yy += 30.0f;
 
@@ -2786,21 +2802,21 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
 
     if (i == HUB3_PX_FAILOVER_EN) {
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Failover automático"),
-                  rx + 74.0f, yy + (rh - 26.0f) * 0.5f, rw - 170.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + (rh - 26.0f) * 0.5f, rw - 170.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hub3ToggleDesenhar(&hub3Px.toggleAnim, 1u, rx + rw - 84.0f,
                          yy + (rh - 36.0f) * 0.5f, foEn, readOnly, 1.0f);
     } else if (i == HUB3_PX_FAILOVER_TIMEOUT) {
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Tempo limite de failover"),
-                  rx + 74.0f, yy + 12.0f, rw - 230.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 12.0f, rw - 230.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
                   i18n("Espera antes de tentar a próxima fonte"),
-                  rx + 74.0f, yy + 42.0f, rw - 230.0f, NV_C_GLASS_MUT, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + 42.0f, rw - 230.0f, NV_C_GLASS_MUT, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), foStr,
                   rx + rw - 20.0f, yy + (rh - 24.0f) * 0.5f, 160.0f, NV_C_TEXT_PRIMARY, 1.0f, 1);
     } else {
       hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT),
                   i18n("Pré-carregar próximo episódio"),
-                  rx + 74.0f, yy + (rh - 26.0f) * 0.5f, rw - 170.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                  rx + HUB_LINHA_TX, yy + (rh - 26.0f) * 0.5f, rw - 170.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
       hub3ToggleDesenhar(&hub3Px.toggleAnim, 2u, rx + rw - 84.0f,
                          yy + (rh - 36.0f) * 0.5f, preNext, readOnly, 1.0f);
     }
@@ -2810,7 +2826,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
 
   /* Group 2: PROXY (kicker "Obrigatório pela instância" when any field forced) */
   yy += 16.0f;
-  hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("PROXY"),
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("PROXY")),
               lx, yy, 240.0f, NV_C_TEXT_DIM, 1.0f, 0);
   if (anyForced) {
     hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
@@ -2860,7 +2876,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
 
     disco(ic, rx + 16.0f, yy + 11.0f, 42.0f);
     hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), lbl,
-                rx + 74.0f, yy + 19.0f, 280.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                rx + HUB_LINHA_TX, yy + 19.0f, 280.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
 
     if (i == HUB3_PX_ENABLED) {
       if (rowForced) {
@@ -2903,6 +2919,19 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
   /* ---- Right Inspector (HF-01 & HF-02) ---- */
   const char *focusedPxPath = hub3ProxyRowPath(hub3Px.foco);
   int focusedForced = focusedPxPath && isProxyFieldForced(focusedPxPath);
+  if (!focusedForced && hub3Px.foco <= HUB3_PX_PRECACHE_NEXT) hubCenaDesenhar(hubCenaFailover(foMs), 1.0f);
+  else {
+    HubPeca *p = hubPeca(HP_PROXY);
+    snprintf(p->t1, sizeof p->t1, "%s", pxProv);
+    p->est = anyForced;
+    for (int k = 0; k < nSvcs && k < 3; k++) {
+      char disp[64];
+      hubNomeServicoExibicao(svcItems[k], disp, sizeof disp);
+      hubPecaItem(p, disp[0] ? disp : svcItems[k], NULL, 0, 1);
+    }
+    if (!p->n) hubPecaItem(p, svcVal, NULL, 0, 1);   /* "Todos" */
+    hubCenaDesenhar(p, 1.0f);
+  }
 
   if (focusedForced) {
     /* HF-02: Bloqueado pela instância — never contradict actual locked/free fields. */
@@ -2935,33 +2964,12 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "▲ ▼", "Voltar" };
       const char *l[] = { "Campos", "Avançado" };
-      plrui_dicas(k, l, 2, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, ix, 952.0f, 0, 1.0f);
     }
   } else if (hub3Px.foco == HUB3_PX_FAILOVER_TIMEOUT) {
     /* HF-01: Tempo limite de failover with visual Fonte 1 -> Fonte 2 flow + facts */
     float iy = hub3CabecalhoInspetor(i18n("Tempo limite de failover"),
       i18n("Se uma fonte não começa a tocar neste tempo, o Nuvio passa para a próxima da lista."), 1.0f);
-
-    /* Mini Fonte 1 -> Fonte 2 visual pill cards */
-    GfxRect c1 = { ix, iy, 232.0f, 76.0f };
-    hubCardSurface(c1, NV_R_CARD, 1.0f);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Fonte 1"),
-                c1.x + 18.0f, c1.y + 13.0f, c1.w - 36.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-    char noResp[64];
-    snprintf(noResp, sizeof noResp, i18n("Sem resposta em %d s"), (int)(foMs / 1000));
-    hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), noResp,
-                c1.x + 18.0f, c1.y + 44.0f, c1.w - 36.0f, NV_C_AMBER, 1.0f, 0);
-
-    gfx_icone((GfxRect){ c1.x + c1.w + 12.0f, iy + 28.0f, 20.0f, 20.0f }, "aj_arrow-right",
-              GFX_TOK_RGB(NV_C_TEXT_MUTED), 0.85f);
-
-    GfxRect c2 = { c1.x + c1.w + 44.0f, iy, 168.0f, 76.0f };
-    hubCardSurface(c2, NV_R_CARD, 1.0f);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Fonte 2"),
-                c2.x + 18.0f, c2.y + 13.0f, c2.w - 36.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Tocando"),
-                c2.x + 18.0f, c2.y + 44.0f, c2.w - 36.0f, NV_C_STATUS_GREEN, 1.0f, 0);
-    iy += 98.0f;
 
     char defStr[32];
     hub3FormatMsSpaced(HUB3_FAILOVER_DEF_MS, defStr, sizeof defStr);
@@ -2975,7 +2983,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "◀ ▶", "Voltar" };
       const char *l[] = { "Digitar valor", "−/+ 1 000 ms", "Avançado" };
-      plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 3, ix, 952.0f, 0, 1.0f);
     }
   } else {
     const char *inspTit = (hub3Px.foco == HUB3_PX_FAILOVER_EN) ? i18n("Failover automático")
@@ -2997,7 +3005,7 @@ HUB3_API void hub3ProxyDesenhar(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "▲ ▼", "Voltar" };
       const char *l[] = { "Editar", "Campos", "Avançado" };
-      plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 3, ix, 952.0f, 0, 1.0f);
     }
   }
 }
@@ -3328,28 +3336,25 @@ static void hub3HealthDesenharItemRow(float rx, float yy, float rw, float rh,
   GfxRect rr = { rx, yy, rw, rh };
   if (f > 0.002f) hubFocusSurface(rr, NV_R_CARD, f, rowAlpha, ringOk);
 
-  /* Left icon tile + MV-06 animated status dot */
-  float tileX = rx + 16.0f;
-  float tileY = yy + (rh - 42.0f) * 0.5f;
-  hubCor((GfxRect){ tileX, tileY, 42.0f, 42.0f }, NV_R_COMPACT, hubKeyTok(), rowAlpha);
+  /* MV-06: o ponto de estado, a esquerda do nome */
   int isWarn = (!it->ok && !strcmp(it->status, "uncertain"));
   unsigned dotTok = it->ok ? NV_C_STATUS_GREEN : isWarn ? NV_C_AMBER : NV_C_STATUS_RED;
   float dSize = 12.0f * (dotScale > 0.0f ? dotScale : 1.0f);
-  float dCx = tileX + 21.0f;
-  float dCy = tileY + 21.0f;
+  float dCx = rx + 26.0f;
+  float dCy = yy + rh * 0.5f;
   hubCor((GfxRect){ dCx - dSize * 0.5f, dCy - dSize * 0.5f, dSize, dSize },
          NV_R_PILL, dotTok, dotAlfa * rowAlpha);
 
   /* Right status label */
   const char *stTxt = it->ok ? "OK" : isWarn ? i18n("Aviso") : i18n("Falha");
   unsigned stTok = it->ok ? NV_C_GLASS_FG_2 : isWarn ? NV_C_AMBER : NV_C_STATUS_RED;
-  float rwTxt = hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT),
+  float rwTxt = hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT),
                             stTxt, rx + rw - 20.0f, yy + (rh - 20.0f) * 0.5f,
                             120.0f, stTok, rowAlpha, 1);
 
   float maxNameW = rw - 110.0f - rwTxt;
   hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), it->name,
-              rx + 74.0f, yy + 10.0f, maxNameW, NV_C_TEXT_PRIMARY, rowAlpha, 0);
+              rx + 50.0f, yy + 10.0f, maxNameW, NV_C_TEXT_PRIMARY, rowAlpha, 0);
 
   char sub[224] = "";
   if (it->message[0] && it->elapsedMs > 0.0) {
@@ -3361,13 +3366,25 @@ static void hub3HealthDesenharItemRow(float rx, float yy, float rw, float rh,
   }
   if (sub[0]) {
     hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub,
-                rx + 74.0f, yy + 39.0f, maxNameW, NV_C_GLASS_MUT, rowAlpha, 0);
+                rx + 50.0f, yy + 39.0f, maxNameW, NV_C_GLASS_MUT, rowAlpha, 0);
   }
   if (clickable) {
     ponteiro_alvo(rr.x, rr.y, rr.w, rr.h, hub3HealthPtrFoco, hub3HealthPtrClick, idx, 0);
   }
 }
 
+static void hub3HealthCena(const AioHealthResult *hr, int foco) {
+  if (!hr || hr->count <= 0) return;
+  HubPeca *p = hubPeca(HP_SAUDE);
+  int de = foco >= HP_ITENS ? foco - HP_ITENS + 1 : 0;
+  snprintf(p->t1, sizeof p->t1, "%s · ms", hubFrase(i18n("TEMPO DE RESPOSTA")));
+  for (int i = de; i < hr->count && p->n < HP_ITENS; i++) {
+    const AioHealthItem *it = &hr->items[i];
+    hubPecaItem(p, it->name, NULL, it->ok && it->elapsedMs > 0 ? (float)it->elapsedMs : 0.0f, it->ok ? 0 : !strcmp(it->status, "uncertain") ? 1 : 2);
+  }
+  p->foco = foco < 0 ? -1 : foco - de;
+  hubCenaDesenhar(p, 1.0f);
+}
 HUB3_API void hub3HealthDesenhar(Uint32 agora) {
   hub3EnsureFrame();
 
@@ -3381,8 +3398,8 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
   float lw = secLW - 72.0f;
   float rx = secL + 16.0f;
   float rw = secLW - 32.0f;
-  float ix = secFX + 36.0f;
-  float iw = secFW - 72.0f;
+  float ix = secFX + HUB_INSP_PAD;
+  float iw = secFW - 2.0f * HUB_INSP_PAD;
 
   /* ---- HF-04: Testing in progress (MV-06 spinner 900 ms/rev, no fake progress!) ---- */
   if (hub3Hlth.testando) {
@@ -3405,7 +3422,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
       if (frac > 0.0f) hubCor((GfxRect){ lx, 236.0f, lw * frac, 4.0f }, NV_R_PILL, NV_C_TEXT_PRIMARY, 0.92f);
     }
 
-    hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("RESULTADO PARCIAL"),
+    hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("RESULTADO PARCIAL")),
                 lx, 260.0f, 320.0f, NV_C_TEXT_DIM, 1.0f, 0);
 
     /* Spinner row (900 ms/rev via hubHealthSpinRad; stationary in reduced motion!) */
@@ -3457,6 +3474,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
                   rx + rw - 20.0f, yy + 24.0f, 140.0f, NV_C_GLASS_FG_2, 1.0f, 1);
     }
 
+    hub3HealthCena(hr, -1);
     float iy = hub3CabecalhoInspetor(i18n("Testando o Usenet"),
       i18n("Cada item recebe uma consulta curta. Você pode sair: o teste continua e o resultado fica aqui."), 1.0f);
     hub3HealthDesenharKpis(ix, iy, iw, u, 1, 1.0f);
@@ -3467,7 +3485,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "Voltar" };
       const char *l[] = { "Cancelar teste", "Diagnóstico · teste segue" };
-      plrui_dicas(k, l, 2, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, ix, 952.0f, 0, 1.0f);
     }
     return;
   }
@@ -3483,15 +3501,14 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
     /* Focused cooldown card */
     GfxRect coolCard = { rx, 246.0f, rw, 82.0f };
     hubFocusSurface(coolCard, NV_R_CARD, 1.0f, 1.0f, ringOk);
-    hubCor((GfxRect){ rx + 16.0f, 263.0f, 48.0f, 48.0f }, NV_R_COMPACT, hubKeyTok(), 1.0f);
-    gfx_icone((GfxRect){ rx + 28.0f, 275.0f, 24.0f, 24.0f }, "aj_hourglass",
+    gfx_icone((GfxRect){ rx + 20.0f, 275.0f, 24.0f, 24.0f }, "aj_hourglass",
               GFX_TOK_RGB(NV_C_AMBER), 1.0f);
     hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT),
                 i18n("Aguarde antes de testar de novo"),
-                rx + 80.0f, 259.0f, rw - 176.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                rx + HUB_LINHA_TX, 259.0f, rw - 176.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
                 i18n("A instância pediu uma pausa (HTTP 429)"),
-                rx + 80.0f, 290.0f, rw - 176.0f, NV_C_GLASS_MUT, 1.0f, 0);
+                rx + HUB_LINHA_TX, 290.0f, rw - 176.0f, NV_C_GLASS_MUT, 1.0f, 0);
     char secTxt[24];
     snprintf(secTxt, sizeof secTxt, "%d s", coolS);
     hubTxtBruta(hubPapel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT), secTxt,
@@ -3509,7 +3526,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
                i18n((nWarn == 1 && nFail == 1) ? "%d OK · %d aviso · %d falha"
                                                : "%d OK · %d avisos · %d falhas"),
                nOk, nWarn, nFail);
-      hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("ÚLTIMO RESULTADO"),
+      hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("ÚLTIMO RESULTADO")),
                   lx, 354.0f, 320.0f, NV_C_TEXT_DIM, 1.0f, 0);
       hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), grpR,
                   lx + lw, 352.0f, 360.0f, NV_C_GLASS_MUT, 1.0f, 1);
@@ -3522,6 +3539,13 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
       }
     }
 
+    {
+      HubPeca *p = hubPeca(HP_ESPERA);
+      p->num = (float)coolS;
+      snprintf(p->t1, sizeof p->t1, "%s", i18n("Liberado às"));
+      hub3FormatHoraFuturo(coolS, p->t2, sizeof p->t2);
+      hubCenaDesenhar(p, 1.0f);
+    }
     float iy = hub3CabecalhoInspetor(i18n("Muitas consultas"),
       i18n("A instância limita testes seguidos. O botão volta sozinho quando a espera acaba."), 1.0f);
     char freeAt[24], reqBy[48];
@@ -3540,7 +3564,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "Voltar" };
       const char *l[] = { "Diagnóstico" };
-      plrui_dicas(k, l, 1, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 1, ix, 952.0f, 0, 1.0f);
     }
     return;
   }
@@ -3572,7 +3596,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
     if (ringOk) {
       const char *k[] = { "OK", "Voltar" };
       const char *l[] = { "Testar agora", "Diagnóstico" };
-      plrui_dicas(k, l, 2, ix, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, ix, 952.0f, 0, 1.0f);
     }
     return;
   }
@@ -3596,7 +3620,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
            i18n((nWarn == 1 && nFail == 1) ? "%d OK · %d aviso · %d falha"
                                            : "%d OK · %d avisos · %d falhas"),
            nOk, nWarn, nFail);
-  hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("RESULTADO"),
+  hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("RESULTADO")),
               lx, 244.0f, 240.0f, NV_C_TEXT_DIM, 1.0f, 0);
   hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), grpR,
               lx + lw, 242.0f, 360.0f, NV_C_GLASS_MUT, 1.0f, 1);
@@ -3625,6 +3649,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
   const char *inspHelp = (cur && cur->message[0]) ? cur->message
                        : i18n("Confira indexadores, pontes e servidores NNTP.");
 
+  hub3HealthCena(hr, sel);
   float iy = hub3CabecalhoInspetor(inspTit, inspHelp, 1.0f);
   float countAlfa = hubHealthCountAlfa(&hub3Hlth.anim);
   hub3HealthDesenharKpis(ix, iy, iw, u, 0, countAlfa);
@@ -3661,7 +3686,7 @@ HUB3_API void hub3HealthDesenhar(Uint32 agora) {
   if (ringOk) {
     const char *k[] = { "OK", "▲ ▼", "Voltar" };
     const char *l[] = { (cur && !cur->ok) ? "Corrigir" : "Testar novamente", "Itens", "Diagnóstico" };
-    plrui_dicas(k, l, 3, ix, 952.0f, 0, 1.0f);
+    hubDicas(k, l, 3, ix, 952.0f, 0, 1.0f);
   }
 }
 

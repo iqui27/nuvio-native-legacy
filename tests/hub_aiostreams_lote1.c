@@ -1,5 +1,14 @@
 // Hub AIOStreams na TV (D38, HUB-1) behavioral, layout, motion & W1WJJ parity tests.
 #include "../src/aiostreamsui.c"
+/* As cenas tem unidade propria (aiohub_pecas.c); aqui so importa que sejam pedidas. */
+#include "aiohub_pecas.h"
+static int cenaTipo;
+void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { (void)r; (void)a; cenaTipo = p->tipo; }
+void hubpeca_fluxo(const HubPeca *p, GfxRect r, float t, float a) { (void)p; (void)r; (void)t; (void)a; }
+int hubpeca_fala(const char *s) { return s && (!strncmp(s, "pt", 2) || !strncmp(s, "en", 2) || !strncmp(s, "es", 2)); }
+void hubpeca_liberar(void) { cenaTipo = 0; }
+void gfx_degrade(GfxRect r, float raioPx, int h, int n, const float *pos, const unsigned *cor) { (void)r; (void)raioPx; (void)h; (void)n; (void)pos; (void)cor; }
+int gfx_foco_dentro(GfxRect r) { (void)r; return 0; }
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -272,7 +281,7 @@ static void testW1WJJAndFocusParity(void) {
     assert(foundSheet840 && foundLeftPill);
     assert(strstr(capturedText, "Agora não") != NULL);
     assert(strstr(capturedText, "Aplicar ao rascunho") != NULL);
-    assert(strstr(capturedHints, "Botões") != NULL && strstr(capturedHints, "Confirmar") != NULL && strstr(capturedHints, "Cancelar") != NULL);
+    assert(!capturedHints[0]);   /* a pergunta mostra os proprios botoes: sem dica de tecla */
     assert(strstr(capturedHints, "Detalhes") == NULL && strstr(capturedHints, "Visão geral") == NULL);
 
     // 2. W1WJJ ghost focused: "Agora não" focused with NV_C_GLASS_FG 60px pill & dynamic hint
@@ -287,7 +296,7 @@ static void testW1WJJAndFocusParity(void) {
       }
     }
     assert(foundAgoraPill == 1);
-    assert(strstr(capturedHints, "Agora não") != NULL);
+    assert(!capturedHints[0]);
   }
 }
 
