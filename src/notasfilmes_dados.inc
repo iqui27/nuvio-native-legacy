@@ -1218,6 +1218,13 @@ static const NotaFilme NOTAS[] = {
     { "A Warner Bros. duvidou do apelo comercial e sugeriu lançá-lo direto em vídeo nos EUA.", "Warner Bros. doubted its prospects and suggested a direct-to-video release in the US." },
     { "Levou oito Oscars de dez indicações em 2009. Venceu Melhor Filme sem nenhuma indicação de atuação.", "It won eight Oscars from ten nominations in 2009. It took Best Picture without a single acting nomination." },
   }, { "Danny Boyle", "A. R. Rahman", "", "Anthony Dod Mantle", 120 } },
+  { "tt1016150", {
+    { "Na Primeira Guerra, o jovem Paul Bäumer se alista no Exército Alemão com os amigos.", "In World War I, young Paul Bäumer enlists in the German Army with his friends." },
+    { "A sequência inicial mostra uma raposa e seus filhotes na toca, filmados com armadilhas fotográficas.", "The opening sequence captures a fox and her cubs inside a den with camera traps." },
+    { 0, 0 },
+    { "Os roteiristas Lesley Paterson e Ian Stokell levaram 16 anos para tirar o filme do papel.", "Writers Lesley Paterson and Ian Stokell spent 16 years getting the film made." },
+    { 0, 0 },
+  }, { "Edward Berger", "Volker Bertelmann", "", "James Friend", 147 } },
   { "tt1024648", {
     { "Em 1979, a CIA usa uma ficção científica falsa para resgatar americanos de Teerã.", "In 1979, the CIA uses a fake sci-fi film to rescue Americans from Tehran." },
     { "A Warner Bros. abre o filme com seu logotipo \"Big W\" de 1972 a 1984, criado por Saul Bass.", "Warner Bros. opens the film with its 1972 to 1984 \"Big W\" logo, designed by Saul Bass." },
@@ -1232,6 +1239,13 @@ static const NotaFilme NOTAS[] = {
     { "Dublê em Kill Bill, Zoë Bell estreou como atriz nas telas neste filme.", "Kill Bill stunt double Zoë Bell took her first on-screen acting role here." },
     { 0, 0 },
   }, { "Quentin Tarantino", "", "", "Quentin Tarantino", 96 } },
+  { "tt10288566", {
+    { 0, 0 },
+    { 0, 0 },
+    { 0, 0 },
+    { "Os quatro atores e Vinterberg viram pessoas bêbadas no YouTube para entender como agem.", "The four leads and Vinterberg watched drunk people on YouTube to study how they act." },
+    { 0, 0 },
+  }, { "Thomas Vinterberg", "", "", "Sturla Brandth Grøvlen", 116 } },
   { "tt10366460", {
     { "Única ouvinte da família surda, Ruby ajuda no negócio de pesca e quer ser cantora.", "Ruby, her deaf family's only hearing member, helps their fishing work and wants to sing." },
     { "A família mora em uma casa de tábuas com o quintal lotado de barcos, armadilhas e redes.", "The family lives in a clapboard cottage with a yard jammed with boats, traps, and nets." },
@@ -1344,6 +1358,13 @@ static const NotaFilme NOTAS[] = {
     { "Timothée Chalamet não passou no teste aqui, mas depois fez Duna com Villeneuve.", "Timothée Chalamet failed an audition here before working with Villeneuve on Dune." },
     { 0, 0 },
   }, { "Denis Villeneuve", "Jóhann Jóhannsson", "", "Roger Deakins", 153 } },
+  { "tt14039582", {
+    { 0, 0 },
+    { 0, 0 },
+    { "Em vez de \"Drive My Car\", dos Beatles, o filme traz um quarteto de cordas de Beethoven citado no conto de Murakami.", "Instead of the Beatles' \"Drive My Car\", the film plays a Beethoven string quartet referenced in Murakami's story." },
+    { "Na história original, o Saab era amarelo; no filme virou um Saab 900 Turbo vermelho.", "The original story had a yellow Saab; the film changed it to a red Saab 900 Turbo." },
+    { "Primeiro filme japonês indicado a Melhor Filme no Oscar. Teve quatro indicações e levou Melhor Filme Internacional.", "The first Japanese film nominated for Best Picture. It earned four Oscar nominations and won Best International Feature." },
+  }, { "Ryusuke Hamaguchi", "Eiko Ishibashi", "", "Hidetoshi Shinomiya", 179 } },
   { "tt14452776", {
     { "Um chef premiado volta a Chicago para tocar a casa de sanduíches do irmão falecido.", "An award-winning chef returns to Chicago to run his late brother's Italian beef shop." },
     { "A série usa câmera digital e muda para película nos episódios de flashback \"Fishes\" e \"Gary\".", "The series shoots digitally and switches to film for two flashback episodes, \"Fishes\" and \"Gary\"." },
@@ -1351,6 +1372,13 @@ static const NotaFilme NOTAS[] = {
     { "O interior da lanchonete copia o Mr. Beef, na Orleans Street, em Chicago.", "The sandwich shop interior copies Chicago's Mr. Beef on Orleans Street." },
     { 0, 0 },
   }, { "", "Jeffrey Qaiyum", "Johnny Iguana", "", 0 } },
+  { "tt14961016", {
+    { "Na ditadura militar brasileira, Eunice Paiva enfrenta o desaparecimento do marido.", "Eunice Paiva faces her husband's disappearance during Brazil's military dictatorship." },
+    { "Adrian Teijido filma em 35mm para recriar o clima do Brasil dos anos 1970, com algumas cenas em Super 8mm.", "Adrian Teijido shoots on 35mm to recreate the mood of 1970s Brazil, with selected scenes in Super 8mm." },
+    { 0, 0 },
+    { 0, 0 },
+    { "Primeiro filme produzido no Brasil a vencer um Oscar. Também concorreu a Melhor Filme e Melhor Atriz.", "The first Brazilian-produced film to win an Oscar. It also earned Best Picture and Best Actress nominations." },
+  }, { "Walter Salles", "Warren Ellis", "", "Adrian Teijido", 138 } },
   { "tt1504320", {
     { "O futuro rei George VI trata a gagueira com o fonoaudiólogo australiano Lionel Logue.", "The future King George VI sees Australian speech therapist Lionel Logue for his stammer." },
     { "Danny Cohen usa lentes grandes-angulares de 14mm a 27mm, cuja distorção sutil traduz o desconforto do rei.", "Danny Cohen uses wide 14mm to 27mm lenses, adding subtle image distortion to convey the King's discomfort." },
@@ -1477,6 +1505,13 @@ static const NotaFilme NOTAS[] = {
     { "A protagonista de Ida nunca tinha atuado quando a viram lendo num café de Varsóvia.", "To play Ida, Pawlikowski cast a non-actor spotted reading a book in a Warsaw cafe." },
     { "Em 2015, Ida se tornou o primeiro filme polonês a vencer o Oscar de Melhor Filme Estrangeiro.", "In 2015, Ida became the first Polish film to win the Academy Award for Best Foreign Language Film." },
   }, { "Paweł Pawlikowski", "Kristian Eidnes Andersen", "", "Łukasz Żal", 82 } },
+  { "tt27714581", {
+    { "As irmãs Nora e Agnes reencontram o pai distante enquanto ele prepara o próximo filme.", "Sisters Nora and Agnes reunite with their estranged father as he prepares his next film." },
+    { 0, 0 },
+    { 0, 0 },
+    { 0, 0 },
+    { "Primeiro filme norueguês a vencer o Oscar de Melhor Filme Internacional. Teve nove indicações, incluindo Melhor Filme.", "The first Norwegian film to win Best International Feature Film. It earned nine Oscar nominations, including Best Picture." },
+  }, { "Joachim Trier", "Hania Rani", "", "Kasper Tuxen Andersen", 133 } },
   { "tt28607951", {
     { "Ani, dançarina erótica de Nova York, se casa com o filho rico de um oligarca russo.", "Ani, a New York lap dancer, marries the wealthy son of a Russian oligarch." },
     { "Repare no cachecol vermelho de Ani, inspirado no filme Vampyros Lesbos (1970).", "Watch for Ani's red scarf, inspired by the 1970 film Vampyros Lesbos." },
@@ -1561,6 +1596,20 @@ static const NotaFilme NOTAS[] = {
     { "Fox Searchlight ofereceu US$ 17 mi para rodar em preto e branco ou US$ 20 mi em cores.", "Fox Searchlight offered $17 million for black and white or $20 million for color." },
     { "Segundo filme de fantasia a vencer Melhor Filme. Liderou a 90ª edição do Oscar com 13 indicações e levou quatro prêmios.", "The second fantasy film to win Best Picture. It led the 90th Oscars with 13 nominations and won four." },
   }, { "Guillermo del Toro", "Alexandre Desplat", "", "Dan Laustsen", 123 } },
+  { "tt5639354", {
+    { "Em Santiago, Marina, cantora e garçonete trans, mora com o parceiro mais velho.", "In Santiago, Marina, a trans singer and waitress, lives with her older partner." },
+    { 0, 0 },
+    { 0, 0 },
+    { 0, 0 },
+    { "O primeiro filme chileno a vencer Melhor Filme Estrangeiro, e o segundo do país a levar um Oscar.", "The first Chilean film to win Best Foreign Language Film, and the country's second film to win an Oscar." },
+  }, { "Sebastián Lelio", "Matthew Herbert", "", "Benjamín Echazarreta", 104 } },
+  { "tt6155172", {
+    { "Em 1970, Cleo mora e trabalha como empregada na Colonia Roma, Cidade do México.", "In 1970 Mexico City, Cleo lives and works as a maid in a Colonia Roma household." },
+    { "Roma chega à tela em preto e branco, filmado em cores e convertido na pós-produção.", "Roma plays in black and white, filmed in color and converted in post-production." },
+    { 0, 0 },
+    { "A Netflix comprou os direitos depois que seu chefe de filmes viu 12 minutos de cenas.", "Netflix acquired the rights after its movie chief saw 12 minutes of footage." },
+    { "Primeiro filme mexicano a vencer Melhor Filme Estrangeiro. Levou três Oscars.", "The first Mexican film to win Best Foreign Language Film. It took three Oscars." },
+  }, { "Alfonso Cuarón", "", "", "Alfonso Cuarón", 135 } },
   { "tt6710474", {
     { "Numa auditoria fiscal, Evelyn se conecta a versões paralelas para salvar o multiverso.", "During an IRS audit, Evelyn connects with parallel selves to save the multiverse." },
     { "As cenas em que Evelyn vira estrela de filmes de ação se inspiram no visual do cinema de Wong Kar-wai.", "The scenes where Evelyn becomes an action film star draw their visual style from Wong Kar-wai's films." },
@@ -1603,6 +1652,13 @@ static const NotaFilme NOTAS[] = {
     { "Tarantino guardou a única cópia do terceiro ato do roteiro num cofre.", "Tarantino kept the only copy of the script's third act in a safe." },
     { 0, 0 },
   }, { "Quentin Tarantino", "", "", "Robert Richardson", 161 } },
+  { "tt7160372", {
+    { "Em 1943, Rudolf Höss, comandante de Auschwitz, vive com a família ao lado do campo.", "In 1943, Auschwitz commandant Rudolf Höss lives with his family next to the camp." },
+    { "As cenas noturnas da garota polonesa usam uma câmera térmica das forças armadas polonesas, sem luz natural.", "The night scenes with the Polish girl use a thermal imaging camera from the Polish military, with no natural light." },
+    { "Ouça o que vem além do muro do jardim: você escuta tiros, gritos, trens e fornos com frequência.", "Listen beyond the garden wall: you often hear gunshots, screaming, trains, and furnaces." },
+    { "Até 10 câmeras embutidas rodavam juntas dentro e fora da casa, sem equipe no set.", "Up to 10 embedded cameras ran at once in and around the house, with no crew on set." },
+    { 0, 0 },
+  }, { "Jonathan Glazer", "Mica Levi", "", "Łukasz Żal", 105 } },
   { "tt8579674", {
     { "Após o recuo alemão, dois soldados britânicos levam uma ordem para parar um ataque suicida.", "After a German retreat, two British soldiers carry a message to stop a doomed attack." },
     { "Roger Deakins e o montador Lee Smith usam tomadas longas para o filme inteiro parecer dois planos contínuos.", "Roger Deakins and editor Lee Smith use long takes so the whole film appears as two continuous shots." },
