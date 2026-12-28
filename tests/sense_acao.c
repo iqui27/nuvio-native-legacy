@@ -748,7 +748,7 @@ static void testar_cenas_do_palco(void) {
   assert(!strcmp(fatoDe(b, "pill:retomar"), "Retomar T2 E4") && fatoDe(b, "pill:inicio"));
 
   /* O3-03: filme com estreia futura; o aviso liga e desliga */
-  snprintf(mockAg.imdb, sizeof mockAg.imdb, "%s", mockCat[2].imdb);
+  snprintf(mockAg.imdb, sizeof mockAg.imdb, "%.23s", mockCat[2].imdb);
   snprintf(mockAg.dataProx, sizeof mockAg.dataProx, "2099-12-12");
   assert(senseacao_pedir("abrir os suspeitos") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
   assert(b->acaoBloqueada && strstr(b->acaoResumo, "12/12/2099") && fatoDe(b, "pill:parecidos"));
