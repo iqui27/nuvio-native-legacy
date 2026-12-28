@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-27 21:39 -03** (00:39 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-27 22:33 -03** (2026-12-28 01:33 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -26,7 +26,7 @@ Atualizado em **2026-12-27 21:39 -03** (00:39 UTC). Este arquivo é o ponto púb
 - A triagem fina das **80 issues abertas** foi concluída nesta data. Cópia versionada: [`docs/issues/triagem-80-issues-2026-12-27.md`](issues/triagem-80-issues-2026-12-27.md).
 - Resultado da triagem: 2 candidatas fortes a fechar, 20 provavelmente corrigidas mas dependentes de validação, 18 ainda abertas, 21 parcialmente abertas, 8 features ausentes, 9 suporte/decisão de produto e 2 duplicadas/associadas. Complexidade: 11 P, 41 M, 28 G.
 - Bob esclareceu que a 2.1 foi publicada por engano antes de finalizar; por isso a release pública estava incompleta e só tinha parte dos artefatos Samsung. Completar/republicar os pacotes continua pendência operacional.
-- Retomada em 2026-12-27: o fallback Tizen da #1436 foi publicado em `504ffbad3`; a #1330 foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), head `22c9641f6`, com CI `3/3` verde. A causa exata da recusa Gemini ainda depende de confirmação com uma resposta de erro sanitizada do reporter; a issue não foi fechada.
+- Retomada em 2026-12-27: o fallback Tizen da #1436 foi ampliado em `957b869a6`, preservando o ABI legado e cobrindo recusa, callback tardio, saída de Cinema B e som no fallback; a CI ficou `3/3` verde. A #1330 foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), head `22c9641f6`, também com CI `3/3` verde. A causa exata da recusa Gemini ainda depende de confirmação com uma resposta de erro sanitizada do reporter; a issue não foi fechada.
 
 ## PRs da fila de bugs desta sessão
 
@@ -40,7 +40,7 @@ Todas estão abertas contra `integracao/2.1`, sem conflito no GitHub no momento 
 | [#1433](https://github.com/iqui27/nuvio-native-legacy/pull/1433) | #1316 — contorno da legenda preserva o grupo de opacidade | `a14445160` | Pixel test em Linux/Xvfb passou; gates e Review verdes. Falta revisão visual em 1920×1080 e TV. |
 | [#1434](https://github.com/iqui27/nuvio-native-legacy/pull/1434) | #979 — destravar harness de coleções da Home | `6069bf2ba` | `tests/synccolecoes.sh` passa; gates verdes. Não valida por si só a issue física em LG. |
 | [#1435](https://github.com/iqui27/nuvio-native-legacy/pull/1435) | #1304 — destravar compilação do lote F11 do player | `ba6970d60` | `tests/f11_lote1_core.sh` passa; gates verdes. É harness de validação, não prova física. |
-| [#1436](https://github.com/iqui27/nuvio-native-legacy/pull/1436) | #1334 — idioma do áudio do trailer e prioridade do vídeo anunciado | `504ffbad3` | Fallback após recusa do AppControl implementado; gates portáteis `PASS=36`, CI `3/3` verdes. Pendente: gate macOS, captura/revisão visual e canário em TV Samsung. |
+| [#1436](https://github.com/iqui27/nuvio-native-legacy/pull/1436) | #1334 — idioma do áudio do trailer e prioridade do vídeo anunciado | `957b869a6` | ABI legado preservado; fallback assíncrono v2 e regressões para recusa, callback tardio e som. Gate portátil `PASS=36`, CI `3/3` verdes; sem conflitos. Pendente: gate macOS, captura/revisão visual, build .NET Tizen e canário em TV Samsung. |
 | [#1437](https://github.com/iqui27/nuvio-native-legacy/pull/1437) | #1337 — letras/números estilizados de addons sem glifo viram ASCII legível com negrito quando possível | `71b49a049` | Regressão com `𝟒𝐊`/`𝟏𝟎𝟖𝟎𝐩`, ASan/UBSan e gates verdes. Falta revisão visual em Tizen. |
 | [#1438](https://github.com/iqui27/nuvio-native-legacy/pull/1438) | #1306 — “Só meus idiomas” filtra também “Todas as legendas” | `a1f9306ab` | Gates e Review verdes após correções de variantes regionais e queima manual. Falta captura/revisão visual e Samsung. |
 | [#1439](https://github.com/iqui27/nuvio-native-legacy/pull/1439) | #1284 — recarregar grupos Xtream/M3U ausentes em cache parcial | `fa6262693` | 39 gates da PR, ASan/UBSan e Review verdes. O caso exato “24 de 2.028 canais” ainda exige a fonte original/Tizen físico. |
@@ -62,9 +62,9 @@ Não houve validação em TV física nem camada macOS naquela validação combin
 
 ### Validação desta retomada — 2026-12-27
 
-- **#1436** — branch `devin/1798381877-1334-trailer`, commit `504ffbad3`. Gates:
+- **#1436** — branch `devin/1798381877-1334-trailer`, commit `957b869a6`. Gates:
   `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/trailer-lang-native.sh tests/trailer-fonte.sh tests/trailer-yt.sh`
-  — `PASS=36 WARN=0 SKIP=0 FAIL=0`; `bash tests/trailerio.sh --native` passou em webOS, Android e TPK; CI `3/3` verde. Pendentes: macOS, captura/revisão visual e canário Samsung.
+  — `PASS=36 WARN=0 SKIP=0 FAIL=0`; CI `3/3` verde e PR mergeável sem conflitos. Regressões cobrem ABI v1/v2, recusa sem relançar YouTube, callback tardio após fechar Cinema B e áudio explícito no fallback. Pendentes: macOS, captura/revisão visual, build .NET Tizen e canário Samsung.
 - **#1447 / #1330** — branch `devin/1798417322-1330-gemini-diagnostics`, commit `22c9641f6`. Gate:
   `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/perdi.sh`
   — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `TMPDIR=/tmp bash tests/perdi.sh` passou (`perdi ok`, `perdifio ok`); `python3 -I tools/idiomas.py` validou 16.788 entradas × 30 idiomas; varredura i18n sem novos achados nos arquivos tocados; CI `3/3` (Portable i18n/Token/C, GitGuardian e Devin Review) verde.
@@ -91,7 +91,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 |---|---|---|
 | `7b6cbedd248b4c5fb8423b9a63882bfc` — pausa/navegação/legendas | PRs #1430, #1431 e #1438 publicadas e atualizadas | Nada essencial preso conhecido. Conferir se a sessão tem trabalho local extra antes de reaproveitar. |
 | `69618c43117a4ecfa5f1d78ea65c0a58` — Sense/texto/#1330 | PRs #1432 e #1437 publicadas. A sessão não foi recuperada nesta retomada. | A correção foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), `22c9641f6`; CI `3/3` verde e causa real ainda precisa de confirmação sanitizada. |
-| `f46e42c1c939432fa4199f496a8970e4` — Astra trailer #1334 | PR #1436 atualizada até `504ffbad3` | Fallback de recusa publicado. Faltam macOS, visual 1920×1080 e canário em Samsung física. |
+| `f46e42c1c939432fa4199f496a8970e4` — Astra trailer #1334 | PR #1436 atualizada até `957b869a6` | ABI v1/v2 e regressões de fallback publicados. Faltam macOS, visual 1920×1080, build .NET Tizen e canário em Samsung física. |
 | `e909ae9b8a714465a535b948ca131e0f` — Astra guia #1284 | PR #1439 publicada em `fa6262693` | Nada essencial preso conhecido. Validar com fonte original/Tizen físico. |
 
 ## Pendências objetivas por bloco
@@ -128,7 +128,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 - #1308: “ranking numerado” antigo com números grandes laterais ainda não existe; hoje há apenas `1 TOP 10` sob o pôster.
 - #1340: opções de escala estão escondidas e `ajustes_tamanho_ui()` está forçado para `1.0`; é decisão de produto/UX, não simples bug.
 - #1306 já tem decisão implementada na #1438: “Só meus idiomas” filtra também “Todas as legendas”; “Todos” preserva lista completa.
-- #1334 tem decisão de fallback registrada acima, ainda sem implementação pública.
+- #1334 tem fallback publicado na #1436 (`957b869a6`); faltam validação macOS, visual e em Samsung física antes de considerar a correção plenamente verificada.
 
 ### Não investigar como regressão da 2.1
 
