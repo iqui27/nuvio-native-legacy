@@ -863,6 +863,7 @@ static void senseAvancarConserto(Uint32 agora);
 static void senseCancelarConserto(void);
 static int farolExecutarAcaoApp(int acao, int persistir);
 static void farolReabrirMesmaFonte(void);
+static Uint32 inicioPrazoFonte(void);
 static double posicaoRecuperacaoVOD(double pos, int falhou);
 static void retentarFonteTocada(const char *url);
 // FONTE PROVOU TOCAR: a posicao andou >= 2 s reais nesta candidata, seja qual for
@@ -1364,7 +1365,7 @@ static int armarPoliticaFonteAberta(int indice, int manual, const char *url) {
     return 0;
   fonteVODAutomatica = 1;
   fonteVODTentativas = fontefalha_tentativas(fonteFalha);
-  fonteVODDesde = SDL_GetTicks();
+  fonteVODDesde = inicioPrazoFonte();
   player_definir_tentativa(fonteVODTentativas, fontefalha_teto(fonteFalha));
   return 1;
 }
@@ -2976,7 +2977,7 @@ static void processarFonteJob(void) {
         player_definir_retomada_fonte(vodRenovarPos);
         definirFonteVOD(s->url);
         vodRenovou = 1;
-        fonteVODDesde = fonteManualDesde = SDL_GetTicks() | 1u;
+        fonteVODDesde = fonteManualDesde = inicioPrazoFonte();
       } else player_erro_fonte_motivo(i18n("A fonte não respondeu a tempo."), NULL);
     }
     addons_consulta_liberar(job->consulta); job->consulta = NULL;
@@ -3370,7 +3371,7 @@ static void processarTorrentJob(void) {
           player_definir_tentativa(fonteVODTentativas, fontefalha_teto(fonteFalha));
         } else fontefalha_url_registrar(fonteFalha, j->url);
       }
-      if (!player_id_canal()[0]) fonteManualDesde = SDL_GetTicks();
+      if (!player_id_canal()[0]) fonteManualDesde = inicioPrazoFonte();
     } else if (j->resultado == DEBRID_BAIXANDO) {
       addonguia_abrir(AG_DEBRID, stream_ordem_addon(j->indice), NULL);
       addonguia_progresso(j->servico, j->pct);
@@ -3944,7 +3945,7 @@ static void abrirAntecipada(int i) {
   definirFonteVOD(s->url);
   fonteVODAutomatica = 1;
   fonteVODTentativas++;
-  fonteVODDesde = SDL_GetTicks();
+  fonteVODDesde = inicioPrazoFonte();
   player_definir_tentativa(fonteVODTentativas, VOD_FONTE_MAX_TENTATIVAS);
 }
 // A candidata aberta nao serve (veredito, erro do player ou outra escolhida):
@@ -4926,8 +4927,8 @@ static void vigiarTbRecuperar(void) {
     if (tbRec.pos > 1.0) player_definir_retomada_fonte(tbRec.pos);
     video_definir_cabecalhos("");   // the add-on's headers are not the debrid CDN's
     definirFonteVOD(url);
-    if (manual) fonteManualDesde = SDL_GetTicks() | 1u;
-    else fonteVODDesde = SDL_GetTicks() | 1u;
+    if (manual) fonteManualDesde = inicioPrazoFonte();
+    else fonteVODDesde = inicioPrazoFonte();
     return;
   }
   printf("[tbabrir] %s recovery gave up (%s): the usual source failure\n", debrid_servico_nome(tbRec.servico), motivo);
@@ -4947,7 +4948,7 @@ static void vigiarAberturaManual(void) {
   registrarFonteVODTocando();
   if (!fonteManualDesde || tbRec.fase) return;
 #ifdef NV_TPK
-  if (video_tpk_queimar_abrindo()) { fonteManualDesde = SDL_GetTicks() | 1u; return; }
+  if (video_tpk_queimar_abrindo()) { fonteManualDesde = inicioPrazoFonte(); return; }
 #endif
   if (!player_aberto() || player_quer_sair() || player_id_canal()[0] ||
       fonteVODAutomatica || aguardandoFonte != 0) {
@@ -4987,7 +4988,7 @@ static void vigiarAberturaManual(void) {
   marcarFonteMorta(stream_atual());
   player_erro_fonte_motivo(i18n("A fonte não respondeu a tempo."), NULL);
 #ifdef NV_TPK
-  erroPrazoEm = SDL_GetTicks() | 1u; erroPrazoIdx = stream_atual(); erroPrazoBase = -1;
+  erroPrazoEm = inicioPrazoFonte(); erroPrazoIdx = stream_atual(); erroPrazoBase = -1;
 #endif
 }
 // PRAZO DE ABERTURA (#202, inicio.h): 15 s sem nenhum sinal de vida, 30 s com
@@ -5201,13 +5202,14 @@ static void renovarVodInterrompido(void) {
   fonteDepoisDe = stream_atual();
   if (fonteDepoisDe < 0 || !alvo[0] ||
       partes_sessao_lista() || parteFase != PF_NADA) return;
-  vodRenovou = 1; vodRenovarPos = fonteFalhaPos;
+  double pos = -1.0;
 #ifdef NV_ANDROID
   // Android retains the exact failure point through failed reopens.
-  if (video_pos() > 0.0) vodRenovarPos = video_pos();
+  pos = video_pos();
 #endif
+  vodRenovou = 1; vodRenovarPos = posicaoRecuperacaoVOD(pos, 1);
   unsigned geracao = novaGeracaoFonte();
-  vodRenovandoDesde = SDL_GetTicks() | 1u;
+  vodRenovandoDesde = inicioPrazoFonte();
   aguardandoFonte = 2; fontePedidoGeracao = geracao; fonteEscolhida = -2;
   limparFontePendente();
   player_voltar_a_esperar();
@@ -5229,7 +5231,7 @@ static void recarregarFonteVOD(void) {
   if (!aceita) { player_toast_ex(i18n("Não deu para recarregar a fonte"), 3500, "aj_triangle-alert", PLR_TOM_FALHA); return; }
   // A mesma fonte ganha prazo para reabrir, sem recomecar seu orcamento,
   // refazer a escolha ou marcar o episodio como concluido.
-  Uint32 agora = SDL_GetTicks() | 1u;
+  Uint32 agora = inicioPrazoFonte();
   if (fonteVODAutomatica) fonteVODDesde = agora;
   else fonteManualDesde = agora;
 }
@@ -5258,8 +5260,7 @@ static void abrirFonteManualDireta(const Stream *s) {
     fonteVODAutomatica = 0;
     fonteVODDesde = 0;
   }
-  fonteManualDesde = SDL_GetTicks();
-  if (!fonteManualDesde) fonteManualDesde = 1;
+  fonteManualDesde = inicioPrazoFonte();
 }
 static int iniciarPreparoVOD(int atual, const char *erro) {
   int http;
@@ -5291,7 +5292,7 @@ static int aguardarPreparoVOD(void) {
   if (!s || !s->url[0]) return 0;
   // A mesma candidata: definirFonteVOD zeraria o limite de uma tentativa.
   player_definir_fonte(s->url);
-  fonteVODDesde = agora ? agora : 1;
+  fonteVODDesde = inicioPrazoFonte();
   return 1;
 }
 static void tentarProximaFonteVOD(void) {
@@ -8445,7 +8446,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
         player_do_inicio(); // The room clock restores position after load.
         fonteVODAutomatica = 1;
         fonteVODTentativas = 1;
-        fonteVODDesde = SDL_GetTicks();
+        fonteVODDesde = inicioPrazoFonte();
       }
       stream_definir_atual(fonte);
       if (juntos_no_player()) juntos_fonte_escolhida();
@@ -8510,6 +8511,13 @@ static void senseCancelarConserto(void) {
   senseConsertoPosAudio = -1.0;
 }
 
+// Zero desarma o prazo. Nao arredondar um tick par para o futuro: a subtracao
+// sem sinal no mesmo quadro faria a abertura vencer em 4.294.967.295 ms.
+static Uint32 inicioPrazoFonte(void) {
+  Uint32 agora = SDL_GetTicks();
+  return agora ? agora : UINT32_MAX;
+}
+
 // O decoder pode zerar o relogio antes de perder o sinal de pronto. A amostra
 // saudavel acompanha inclusive uma busca intencional para o inicio do video.
 static double posicaoRecuperacaoVOD(double pos, int falhou) {
@@ -8530,8 +8538,7 @@ static void retentarFonteTocada(const char *url) {
   }
   player_voltar_a_esperar();
   player_definir_fonte(url);
-  fonteVODDesde = SDL_GetTicks();
-  if (!fonteVODDesde) fonteVODDesde = UINT32_MAX;
+  fonteVODDesde = inicioPrazoFonte();
 }
 static double farolPosicaoRetomada(void) {
   double pos = posicaoRecuperacaoVOD(video_pronto() ? video_pos() : -1.0,
@@ -8695,8 +8702,7 @@ static int senseTentarAutoHealEsgotamento(int estado, int motivo) {
   if (estado != FONTEFALHA_FIM || !motivo || aguardandoFonte != 2) return 0;
   aguardandoFonte = 0;
   if (senseTentarAutoHeal(motivo)) {
-    fonteVODDesde = SDL_GetTicks();
-    if (!fonteVODDesde) fonteVODDesde = UINT32_MAX;
+    fonteVODDesde = inicioPrazoFonte();
     return 1;
   }
   aguardandoFonte = 2;
@@ -10516,8 +10522,8 @@ static void senseTentarAberto(void) {
   if (!player_id_canal()[0] && !player_quer_sair() && aguardandoFonte == 0 && !player_fonte_falhou() &&
       !video_falhou() && player_recarregar_vod()) {
     // O prazo da abertura e o de recarregarFonteVOD.
-    if (fonteVODAutomatica) fonteVODDesde = SDL_GetTicks() | 1u;
-    else fonteManualDesde = SDL_GetTicks() | 1u;
+    if (fonteVODAutomatica) fonteVODDesde = inicioPrazoFonte();
+    else fonteManualDesde = inicioPrazoFonte();
     return;
   }
   playerTentarDeNovo();
@@ -12607,10 +12613,10 @@ void app_atualizar(float dt, Uint32 agora) {
               fontefalha_marcar_aberta(fonteFalha);
               fonteVODTentativas = fontefalha_tentativas(fonteFalha);
             } else fonteVODTentativas++;
-            fonteVODDesde = SDL_GetTicks();
+            fonteVODDesde = inicioPrazoFonte();
             // Zero desarma o prazo. No wrap, use o tick anterior para que
             // a subtracao sem sinal no mesmo quadro nao simule um timeout.
-            if (eraNextManual) fonteManualDesde = fonteVODDesde ? fonteVODDesde : UINT32_MAX;
+            if (eraNextManual) fonteManualDesde = fonteVODDesde;
             // "Fonte 2 de 3" na ilha do player: a troca deixa de ser muda.
             player_definir_tentativa(fonteVODTentativas,
                   fonteFalha ? fontefalha_teto(fonteFalha) : VOD_FONTE_MAX_TENTATIVAS);

@@ -61,7 +61,9 @@ void juntosui_sala_abriu(void) { foraDoCenario(__func__); }
 void partes_arquivo_limpar(void) { foraDoCenario(__func__); }
 void partes_link_cancelar(void) { foraDoCenario(__func__); }
 void partes_ponto_esquecer(const char *alvo, const char *conta, int perfil) { foraDoCenario(__func__); }
+#ifndef I613_APP
 const PartesLista *partes_sessao_lista(void) { foraDoCenario(__func__); }
+#endif
 void partes_sessao_parar(const char *porque) { foraDoCenario(__func__); }
 void partescartao_fechar(void) { foraDoCenario(__func__); }
 int perfil_infantil_ativo(void) { foraDoCenario(__func__); }

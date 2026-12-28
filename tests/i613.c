@@ -7,6 +7,13 @@ static int released;
 const CatItem *cat_item(int i) { (void)i; static CatItem c = {.imdb = "tt613", .tipo = "movie"}; return &c; }
 const char *video_erro_texto(void) { return "2004 player error:-1"; }
 void stream_definir_atual(int i) { assert(i == 0); }
+double video_duracao(void) { return 4096.0; }
+void stream_vod_tocou(int i) { (void)i; assert(!"no frame yet"); }
+void vtregenvio_resultado(int r, int trocou) { (void)r; (void)trocou; assert(!"no frame yet"); }
+void audioesc_fonte_binge(const char *grupo) { assert(grupo && !*grupo); }
+void tbabrir_procurar_cedo(const Stream *s, const char *motivo) {
+  assert(s == &fontes[0] && !strcmp(motivo, "Play"));
+}
 void video_definir_cabecalhos(const char *s) { assert(!strcmp(s, "Authorization: renewed")); }
 const PartesLista *partes_sessao_lista(void) { return NULL; }
 AddonsConsulta *addons_consulta_capturar(void) { return (AddonsConsulta *)1; }
@@ -24,15 +31,32 @@ int stream_vod_renovada_aplicar(int i, unsigned g, const Stream *s, uint64_t ses
   fontes[i] = *s; return 1;
 }
 int main(void) {
-  for (int automatic = 0; automatic <= 1; automatic++) {
+  const Uint32 instantes[] = { 1001u, 1002u, UINT32_MAX, 0u, 1u };
+  int entregas = 0;
+  for (int automatic = 0; automatic <= 1; automatic++)
+  for (unsigned k = 0; k < sizeof instantes / sizeof instantes[0]; k++) {
     resetar(); fonteVODAutomatica = automatic; posicao = 900; guardarPosicaoFonteFalha();
-    falhou = 1; renovarVodInterrompido();
+    agora = instantes[k]; falhou = 1; renovarVodInterrompido();
     assert(worker && aguardandoFonte == 2 && paradas == 1);
     concluirWorker(); processarFonteJob();
+    entregas++;
     assert(aberturas == 1 && retomada == 900 && aguardandoFonte == 0 && vodRenovou);
     assert(strstr(fontes[0].url, "/fresh"));
+    // O mesmo quadro continua apos entregar o link. Nem um tick par pode
+    // fazer o prazo da nova abertura vencer antes de chegar a primeira amostra.
+    falhou = 0;
+    if (automatic) tentarProximaFonteVOD(); else vigiarAberturaManual();
+    assert(!worker && !mortas && aberturas == 1);
+    Uint32 desde = automatic ? fonteVODDesde : fonteManualDesde;
+    assert(desde && agora - desde <= 1u);
     renovarVodInterrompido(); assert(!worker);
   }
+  // A segunda queda chegou antes da confirmacao do ponto da primeira troca.
+  resetar(); posicao = 900; guardarPosicaoFonteFalha();
+  alvoPendente = 1122.5; posicao = 0.2; falhou = 1; renovarVodInterrompido();
+  concluirWorker(); processarFonteJob();
+  assert(aberturas == 1 && retomada == 1122.5 && !aguardandoFonte);
+  alvoPendente = -1.0;
   resetar(); posicao = 900; guardarPosicaoFonteFalha(); falhou = 1;
   renovarVodInterrompido(); agora += 30001; renovarVodInterrompido();
   assert(aguardandoFonte == 0 && !vodRenovandoDesde);
@@ -40,9 +64,9 @@ int main(void) {
   resetar(); posicao = 900; guardarPosicaoFonteFalha(); falhou = 1;
   renovarVodInterrompido(); lista++;
   concluirWorker(); processarFonteJob(); assert(aberturas == 0 && aguardandoFonte == 0);
-  assert(released == 4);
+  assert(released == entregas + 3);
   limparFonteVOD();
-  puts("PASS app: manual/automatic renewal resumes at 900s; timeout/stale result cannot reopen");
+  puts("PASS app: manual/automatic renewal at 900s, clock wrap, pending 1122.5s; timeout/stale result cannot reopen");
   return 0;
 }
 #else
@@ -88,6 +112,9 @@ static pid_t server(void) {
   port = ntohs(a.sin_port);
   pid_t child = fork(); assert(child >= 0);
   if (!child) {
+    // Nao segurar o pipe do tee se o processo de teste abortar. Assim o
+    // trap do shell recebe o erro e pode encerrar este servidor local.
+    close(STDOUT_FILENO); close(STDERR_FILENO);
     signal(SIGPIPE, SIG_IGN);
     int seen[2] = {0};
     for (;;) {
