@@ -39,12 +39,14 @@ function tocar(op, campos = {}) {
 }
 
 const inicio = publicar();
+assert.equal(inicio.segundaLegenda, 2);
 assert.deepEqual(inicio.legendas, ["Português SDH", "Português", "Inglês"]);
 assert.equal(tocar("pausa").tocando, 0);
 assert.equal(tocar("seek_rel", { delta: 10 }).pos, 55);
 assert.equal(tocar("audio", { valor: "Português" }).audio, "Português");
 const principal = tocar("legenda", { valor: "Português" });
 assert.equal(principal.legenda, "Português");
+assert.equal(principal.segundaLegenda, 0);
 assert.equal(tocar("legenda", { valor: "Português SDH" }).legenda, "Português SDH");
 assert.equal(tocar("legenda", { valor: "off" }).legenda, "");
 assert.equal(tocar("play").tocando, 1);

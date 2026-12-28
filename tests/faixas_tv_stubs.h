@@ -18,14 +18,31 @@ void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float b, unsign
 #ifndef NV_TOUCH_UI   // na de toque o teste tem os seus
 int layout_modo_mobile(void) { return 0; }
 #endif
+int legenda2_traduzida(void) { return 0; }
+#ifndef NV_TESTE_TRADUCAO_UI
 void legendasui_abrir_segunda(void) {}
+void legendasui_abrir_todas(void) {}
+void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void)) { (void)s; (void)a; }
+int ialegtrad_disponibilidade(void) { return IALEGTRAD_BLOQUEADA; }
+int ialegtrad_permitir(int v) { (void)v; return 0; }
+int ialegenda_consentimento(void) { return 0; }
+int ialegenda_traducao_espera_s(void) { return 0; }
+int farolconsent_llm_ativo(void) { return 0; }
+unsigned long long farolconsent_identidade(int *t, unsigned long long *g) { (void)t; (void)g; return 1; }
+int farolconsent_definir(int v) { (void)v; return 0; }
+uint64_t legenda2_sessao(void) { return 1; }
+unsigned legenda_geracao(void) { return 1; }
+uint64_t perfis_identidade_geracao(void) { return 1; }
+#endif
 const char *legendasui_segunda_texto(void) { return ""; }
 const char *legendasui_sync_texto(void) { return ""; }
 void legendasui_sync_agir(void) {}
 float marca_linha_tinta(FormatoMarca f, float x, float y, float c, float t, float a) { (void)f; (void)x; (void)y; (void)c; (void)t; (void)a; return 0; }
 int marca_som(const char *c) { (void)c; return -1; }
 const VideoLegendaEstilo *player_leg_estilo_padrao(void) { static VideoLegendaEstilo e; return &e; }
+#ifndef NV_TESTE_TRADUCAO_UI
 int player_osd_novo(void) { return 0; }
+#endif
 void plrui_amostra(GfxRect r, float raio, unsigned c, float a) { (void)r; (void)raio; (void)c; (void)a; }
 void plrui_foco_lista(GfxRect r, float raio, float a) { plrui_linha_foco(r, raio, a); }
 PlruiSobre plrui_sobre_ini(int on) { PlruiSobre s = { 0, 1.0f }; (void)on; return s; }
@@ -44,7 +61,6 @@ FRACO void ftv_viva_textos(float f, float *c, float *k) { *c = 1 - f; *k = f; }
 FRACO float ftv_viva_y(const FtvViva *l, int i, float *h) { (void)l; if (h) *h = 1; return (float)i; }
 FRACO void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
 FRACO void legendasui_abrir_busca(void) {}
-FRACO void legendasui_abrir_todas(void) {}
 FRACO int legendasui_total_todas(void) { return 0; }
 FRACO const char *legendasui_tv_titulo(void) { return NULL; }
 #ifndef NV_TOUCH_UI   // na de toque o teste tem os seus

@@ -121,6 +121,7 @@ static int ponte(void) {
   st.pos = 45;
   st.dur = 1800;
   st.tocando = 1;
+  st.segundaLegenda = 2;
   ultima = audio = 2;
   for (int i = 0; i < 3; ++i) {
     compCopiar(st.legendas[i], sizeof st.legendas[i], faixas[i].rotulo);
@@ -139,6 +140,7 @@ static int ponte(void) {
     switch (cmd.tipo) {
       case COMP_CMD_LEGENDA:
         compTrocarLegenda(cmd.valor);
+        if (ultima != 2) st.segundaLegenda = 0;
         break;
       case COMP_CMD_AUDIO: compTrocarAudio(cmd.valor); break;
       case COMP_CMD_PAUSA: st.tocando = 0; break;
