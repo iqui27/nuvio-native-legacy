@@ -66,6 +66,7 @@
 #include "senseui.h"
 #include "avatar_kit.h"
 #include "avatar_store.h"
+#include "avatar_studio.h"
 #include "p8_veu.h"
 static GfxGrupo p8HomeGrupo;
 static float p8HomeVista;   // quanto da Home ja aparece atras da escolha de perfil
@@ -6072,6 +6073,7 @@ static void guiaComCanalNoAr(void) {
 }
 
 static void appAbrirTelaInicialPerfil(void) {
+  avatar_studio_liberar_previas();
   if (p8HomeVista < 0.002f) trocaCongelar();   // ja vinha surgindo atras da escolha
   tela = TELA_HOME;
   menu_definir_destino(MENU_INICIO);
@@ -14608,6 +14610,7 @@ int app_central_pode(void) {
 }
 
 void app_encerrar(void) {
+  avatar_studio_liberar_previas();
   if (atomic_load(&celTarefa) != 0) celTarefaColher(0);
   conquistas_aviso_fechar();
   player_som_platina_encerrar();
