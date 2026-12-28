@@ -64,7 +64,7 @@ static char trocaArq[48];
 static GCanal *canalPorId(const char *id);
 static int fonteAtiva(int fonte);
 static void trocaLer(void) {
-  char file[48];arquivoPerfil("fonte-do-canal",file,sizeof file);
+  char file[48];arquivoPerfil("troca",file,sizeof file);
   if(!strcmp(file,trocaArq))return;
   snprintf(trocaArq,sizeof trocaArq,"%s",file);nTroca=0;
   char *b=dados_ler(file);
