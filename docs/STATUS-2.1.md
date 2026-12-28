@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-28 08:35 -03** (2026-12-28 11:35 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-28 08:50 -03** (2026-12-28 11:50 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -45,6 +45,7 @@ Todas estão abertas contra `integracao/2.1`, sem conflito no GitHub no momento 
 | [#1438](https://github.com/iqui27/nuvio-native-legacy/pull/1438) | #1306 — “Só meus idiomas” filtra também “Todas as legendas” | `a1f9306ab` | Gates e Review verdes após correções de variantes regionais e queima manual. Falta captura/revisão visual e Samsung. |
 | [#1439](https://github.com/iqui27/nuvio-native-legacy/pull/1439) | #1284 — recarregar grupos Xtream/M3U ausentes em cache parcial | `fa6262693` | 39 gates da PR, ASan/UBSan e Review verdes. O caso exato “24 de 2.028 canais” ainda exige a fonte original/Tizen físico. |
 | [#1456](https://github.com/iqui27/nuvio-native-legacy/pull/1456) | #751 — reparar glifos árabes ausentes em ASS quando a fonte parcial passa no teste de alef | `8be8a926f` | Reprodução host com duas fontes árabes parciais, libass 0.17.5 sem fontconfig e ASan/UBSan passa. Gate portátil `PASS=34 WARN=0 SKIP=0 FAIL=0`; achados iniciais do Review corrigidos; CI 3/3 verde. Falta validação física Samsung/Tizen e confirmação do reporter. |
+| [#1457](https://github.com/iqui27/nuvio-native-legacy/pull/1457) | #1428 — seek longo para trás não deve virar falso `[player] VOD parado` nem acionar auto-heal | `c1d4cb085` | Regressão host falha sem a correção e passa com ela; gate portátil `PASS=34 WARN=0 SKIP=0 FAIL=0`; CI 3/3 verde. Falta validação física em webOS/Android. |
 | [#1426](https://github.com/iqui27/nuvio-native-legacy/pull/1426) | #1339 — webOS abre título por parâmetros de lançamento | `6a5ac7e1a` | PR externa. Portable local passou antes (`PASS=34`) e o fluxo `deeplink` passou na integração combinada. No GitHub só GitGuardian apareceu. |
 | [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447) | #1330 — diagnóstico Gemini em “O que eu perdi?” | `22c9641f6` | 401 e 400 explicitamente inválidos continuam como erro de chave; 403 agora orienta sobre restrições, API e permissões/cobrança. Gate portable `PASS=34`; CI `3/3` verde. Issue aberta para confirmação do reporter. |
 
@@ -89,6 +90,14 @@ Não houve validação em TV física nem camada macOS naquela validação combin
 - Comando: `NV_LIBASS_PKGCONFIG=/tmp/libass017/lib/pkgconfig NV_LIBASS_LIBRARY_PATH=/tmp/libass017/lib TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/ass_arabe_sem_glifo.sh` — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `tests/ass_arabe_sem_glifo.sh` também passou isoladamente com libass 0.17.5 sem fontconfig e ASan/UBSan.
 - CI do head `8be8a926f` terminou `3/3` verde: Portable i18n/Token/C Gates, GitGuardian e Devin Review. A nova revisão abriu um achado sobre nomes bilíngues, rejeitado na triagem porque a comparação exige nome bruto idêntico ou chave ASCII normalizada inteira, nunca apenas prefixo. Não houve merge, validação física Samsung/Tizen, captura externa nem confirmação do reporter; #751 continua aberta.
 
+
+### Atualização #1428/#1457 — 2026-12-28
+
+- Branch `devin/vodparado-seek-retorno`, head `c1d4cb085`, PR [#1457](https://github.com/iqui27/nuvio-native-legacy/pull/1457). Base verificada: `c60626645`.
+- Achado da triagem de logs tratado: fora do Tizen, uma queda de posição maior que 0,5 s não reiniciava o watchdog. Depois de seek longo para trás, a reprodução podia estar avançando e ainda assim emitir `FE_PARADO`/`[player] VOD parado`, alimentando o auto-heal como travamento.
+- Regressão `tests/player_vod_parado.sh`: sem a correção falha com 3 linhas após o seek para trás; com a correção passa. O harness também foi reparado para compilar declarando o evento do Farol.
+- Comando: `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/player_vod_parado.sh` — `PASS=34 WARN=0 SKIP=0 FAIL=0`; CI do PR terminou `3/3` verde. Não houve merge nem validação física; #1428 segue aberta porque os demais padrões de log não foram resolvidos por esta PR.
+
 ## Outras PRs abertas fora da fila executada aqui
 
 Estas PRs foram abertas por outras contas/agentes e **não foram analisadas nem validadas por esta sessão**. Quem for dono delas deve documentar aqui o estado antes de trocar de conta.
@@ -122,14 +131,15 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 3. **#722:** suítes de host passaram; aguardar/solicitar reteste físico na LG B8 com a resposta real do Torrentio. Não fechar a issue sem essa evidência.
 4. **#1304/#1435:** o lote F11 passou no host; confirmar auto-ocultação na Samsung durante a próxima rodada física. Não fechar a issue sem evidência/aprovação.
 5. **#751/#1456:** CI e Review verdes no head `8be8a926f`; falta validação em Samsung/Tizen física e confirmação do reporter. Não fechar sem essa evidência.
-6. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
+6. **#1428/#1457:** CI e Review verdes no head `c1d4cb085`; validar em webOS/Android físico que seek longo para trás não dispara recuperação indevida. A triagem de logs continua com outros padrões abertos.
+7. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
 
 ### Validação física/visual pendente
 
 - Capturas externas 1920×1080 e revisão visual para #1305, #1336, #1338, #1316, #1337, #1306 e qualquer PR visual da outra conta.
 - Samsung Tizen física: #1305, #1306, #1316, #1334/#1436 (fallback), #1337, #1284, #1378 e #751/#1456 (glifos árabes ASS).
-- Android TV física: #1288 (teclado/ciclo de alfabetos; host passou, falta aparelho).
-- LG/webOS física: #979, #1339/deeplink, #1429 e fluxos de player/legendas.
+- Android TV física: #1288 (teclado/ciclo de alfabetos; host passou, falta aparelho) e #1457 (seek para trás/VOD parado).
+- LG/webOS física: #979, #1339/deeplink, #1429, fluxos de player/legendas e #1457 (seek para trás/VOD parado).
 - macOS: camada `--layer all` não rodou; também pendente para #1436. #1447 foi validada apenas na camada portable Linux.
 
 ### Release/publicação 2.1
