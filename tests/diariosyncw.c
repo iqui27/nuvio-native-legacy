@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include "../src/diarionuvem.c"
+int layout_modo_mobile(void) { return 0; }   // TV: a folha de 640 da ilha
 
 extern long long diario_relogio_teste;
 

@@ -18,6 +18,7 @@ enum { CP_AV_NADA, CP_AV_VAZIA, CP_AV_ERRO, CP_AV_ADDON, CP_AV_TMDB, CP_AV_SERVI
 #define CP_CARD_X  1320.0f
 #define CP_CARD_W  552.0f
 #define CP_CARD_H  892.0f
+#define CP_EXIB_DIR (REL_MARGEM_D + REL_W + 16.0f)   // a pilula da exibicao termina 16 antes da capsula do relogio
 #define CP_TOPO    140.0f
 #define CP_LAT_W   400.0f
 #define CP_LAT_ANDA 440.0f
@@ -1437,7 +1438,7 @@ static void cpSeguir(float a, int n) {   // diretor com uma lista: o proximo que
 }
 static float cpExibX;   // onde comeca o bloco da direita, para o titulo parar antes
 static void cpExib(float a) {
-  const float xd = NV_TELA_W - U(253.0f), y = U(33.0f), H = U(60.0f), ab = cp01(cp.exib.x), f = foco_vivo(&cp.topo, CP_EXIB, tabFocus == 1 && !focoFora && cp.topo == CP_EXIB);
+  const float xd = NV_TELA_W - U(CP_EXIB_DIR), y = U(33.0f), H = U(60.0f), ab = cp01(cp.exib.x), f = foco_vivo(&cp.topo, CP_EXIB, tabFocus == 1 && !focoFora && cp.topo == CP_EXIB);
   const char *nome = i18n(LAY_NOME[lay]);
   const float tw = (float)txt_largura(TXT_VOD_28B, nome), x = xd - tw - U(40.0f);
   cpExibX = x;
@@ -1502,7 +1503,7 @@ static void cpCabecalho(float a, int n) {
   float tx = U(88.0f), maxW;
   char sub[200] = "", c[64];
   TxtLinha s, t;
-  if (cpSemExib(n)) cpExibX = NV_TELA_W - U(253.0f); else cpExib(a);
+  if (cpSemExib(n)) cpExibX = NV_TELA_W - U(CP_EXIB_DIR); else cpExib(a);
   ponteiro_alvo(U(40.0f), y, U(44.0f), H, NULL, ponteiroVoltar, 0, 0);
   cpIcone("aj_chevron-left", U(48.0f), U(51.0f), U(24.0f), NV_C_GLASS_FG_66, a);
   if (listaDePessoa()) {

@@ -1,26 +1,37 @@
 // Aba 3 · Configuracao e Chaves.
-// - Faixa compacta das invariantes da TV (somente leitura)
-// - Cofre de segredos por referencia (vault://...) com fluxos write-only em modal
-//   (input password limpo imediatamente ao enviar; ZERO valor bruto exibido)
-// - Configuracao por recurso (5 recursos) com edicao inline auditada.
+// - Recursos: edicao por linha. O que foi digitado vira rascunho e sobrevive ao
+//   salvamento de outra linha; sair com rascunho pede confirmacao.
+// - Chaves por referencia (vault://...): o valor so entra, nunca volta para a tela
+//   (input password limpo imediatamente ao enviar).
+// - Protecoes da TV: somente leitura, o servidor recusa qualquer tentativa.
+// - Banco fora do ar: nada de padrao com cara de valor real e nenhuma edicao.
 
 import {
   abrirModal,
   apiAdmin,
+  avisoIndisponivel,
   cabecalhoPagina,
   cabecalhoPainel,
   cabecalhoSecao,
+  confirmar,
   el,
   fmtDataHora,
   fmtEstadoSegredo,
   icone,
   limparNo,
+  plural,
+  redesenharComFoco,
+  ROTULOS_AMBIENTE,
   rotuloProvedor,
   rotuloRecurso,
   statusPonto,
   svgEl,
+  tabelaAdaptavel,
   tomEstadoSegredo,
 } from "../api.js";
+import { mostrarBloco } from "./precisa.js";
+
+const CAMPOS_NUMERICOS = new Set(["limite_rpm", "limite_tpm", "max_tokens", "timeout_ms"]);
 
 function iconeCheck() {
   return svgEl("svg", {
@@ -31,8 +42,13 @@ function iconeCheck() {
 
 export async function montarConfiguracao(container, ctx) {
   let cfg = null;
-  let segredos = [];
+  let segredos = null;
   let mostrarTodosAmbientes = false;
+  // recurso -> { campo: valor digitado }, so do que difere do valor salvo.
+  const rascunhos = new Map();
+  const nomeAmbiente = ROTULOS_AMBIENTE[ctx.ambiente] || ctx.ambiente;
+
+  ctx.definirPendencias(() => [...rascunhos.keys()].map(rotuloRecurso));
 
   async function carregar() {
     const [resCfg, resSeg] = await Promise.all([
@@ -40,9 +56,13 @@ export async function montarConfiguracao(container, ctx) {
       apiAdmin.listarSegredos(mostrarTodosAmbientes ? "" : ctx.ambiente),
     ]);
     cfg = resCfg;
-    segredos = resSeg?.segredos || [];
-    renderizar();
+    segredos = resSeg;
+    redesenharComFoco(container, renderizar);
   }
+
+  const recarregar = async () => {
+    try { await carregar(); } catch (err) { ctx.notificar("danger", err.message); }
+  };
 
   const ehViewer = () => ctx.sessao?.role !== "admin";
 
@@ -50,8 +70,8 @@ export async function montarConfiguracao(container, ctx) {
     const lista = cfg?.invariantes_lista || [];
     return el("section", null,
       cabecalhoSecao({
-        titulo: "Invariantes da TV",
-        subtitulo: "Somente leitura · qualquer tentativa de desativação é rejeitada pelo Worker (HTTP 400)",
+        titulo: "Proteções da TV",
+        subtitulo: "Sempre ligadas. Ninguém consegue desligar por aqui.",
       }),
       el("div", { class: "inv-strip", dataset: { testid: "painel-invariantes" } },
         lista.map((inv) => el("div", {
@@ -82,29 +102,28 @@ export async function montarConfiguracao(container, ctx) {
       type: "submit",
       class: "btn btn-primary",
       dataset: { testid: "btn-confirmar-rotacao" },
-    }, "Rotacionar chave");
+    }, "Trocar chave");
 
     const dialog = abrirModal("modal-rotacao", {
-      titulo: "Rotacionar chave",
-      subtitulo: `${segredo.ref_id} · versão atual v${segredo.versao}`,
+      titulo: `Trocar a chave ${segredo.rotulo || segredo.ref_id}`,
+      subtitulo: `${ROTULOS_AMBIENTE[segredo.ambiente]}, versão ${segredo.versao}. A chave antiga deixa de ser usada assim que você salvar.`,
       attrsForm: { dataset: { testid: "form-rotacionar-segredo" } },
       corpo: [
         el("div", { class: "field" },
-          el("label", { for: "vault-rot-valor" }, "Nova chave (write-only)"),
+          el("label", { for: "vault-rot-valor" }, "Nova chave"),
           inpValor,
-          el("span", { class: "field-hint" }, "Gravada cifrada; o campo é limpo no envio e apenas a máscara permanece visível.")
+          el("span", { class: "field-hint" }, "Fica guardada cifrada. Depois de salvar, só o final aparece.")
         ),
         el("div", { class: "field" },
-          el("label", { for: "vault-rot-binding" }, "Binding de ambiente (opcional)"),
+          el("label", { for: "vault-rot-binding" }, "Variável no servidor (opcional)"),
           inpBinding
         ),
       ],
-      dica: "Incrementa a versão e audita",
       botaoPrimario: btnConfirmar,
       aoEnviar: async () => {
         if (ehViewer()) {
           inpValor.value = "";
-          ctx.notificar("warn", "Perfil somente leitura (viewer): rotação exige role admin (403).");
+          ctx.notificar("warn", "Seu acesso é só de leitura.");
           return;
         }
         // Captura e limpa o input password IMEDIATAMENTE antes da requisicao.
@@ -112,7 +131,7 @@ export async function montarConfiguracao(container, ctx) {
         inpValor.value = "";
         const bindingVal = inpBinding.value.trim();
         if (!valorWriteOnly && !bindingVal) {
-          ctx.notificar("warn", "Informe a nova chave ou um binding de ambiente.");
+          ctx.notificar("warn", "Informe a nova chave ou a variável no servidor.");
           return;
         }
         btnConfirmar.disabled = true;
@@ -127,7 +146,7 @@ export async function montarConfiguracao(container, ctx) {
           await carregar();
           const masc = res?.segredo?.identificacao_mascarada || "***";
           const ver = res?.segredo?.versao || "";
-          ctx.notificar("ok", `Chave rotacionada para v${ver} · máscara ${masc}.`);
+          ctx.notificar("ok", `Chave trocada. Agora na versão ${ver}, final ${masc}.`);
         } catch (err) {
           ctx.notificar("danger", err.message);
         } finally {
@@ -154,36 +173,36 @@ export async function montarConfiguracao(container, ctx) {
     const cadBinding = el("input", { class: "input mono", id: "vault-cad-binding", placeholder: "Ex.: IA_DEV_OPENAI_SEC_KEY", spellcheck: "false" });
     const preview = el("div", { class: "ref-preview", dataset: { testid: "vault-cad-preview" } });
     const atualizarPreview = () => {
-      preview.textContent = `vault://${ctx.ambiente}/${cadProv.value}/${cadSlot.value.trim().toLowerCase() || "<slot>"}`;
+      preview.textContent = `vault://${ctx.ambiente}/${cadProv.value}/${cadSlot.value.trim().toLowerCase() || "nome"}`;
     };
     cadProv.addEventListener("change", atualizarPreview);
     cadSlot.addEventListener("input", atualizarPreview);
     atualizarPreview();
 
     const dialog = abrirModal("modal-cadastro", {
-      titulo: "Cadastrar referência",
-      subtitulo: `Nova referência no cofre de ${ctx.ambiente}. O valor salvo nunca é exibido.`,
+      titulo: "Cadastrar chave",
+      subtitulo: `Para ${nomeAmbiente}. Depois de salva, só o final da chave aparece.`,
       attrsForm: { dataset: { testid: "form-cadastrar-segredo" } },
       corpo: [
         el("div", { class: "field-row" },
           el("div", { class: "field" }, el("label", { for: "vault-cad-prov" }, "Provedor"), cadProv),
-          el("div", { class: "field" }, el("label", { for: "vault-cad-slot" }, "Slot"), cadSlot)
+          el("div", { class: "field" }, el("label", { for: "vault-cad-slot" }, "Nome curto"), cadSlot)
         ),
         preview,
-        el("div", { class: "field" }, el("label", { for: "vault-cad-rotulo" }, "Rótulo"), cadRotulo),
+        el("div", { class: "field" }, el("label", { for: "vault-cad-rotulo" }, "Descrição"), cadRotulo),
         el("div", { class: "field" },
-          el("label", { for: "vault-cad-valor" }, "Chave (write-only)"),
+          el("label", { for: "vault-cad-valor" }, "Chave"),
           cadValor,
-          el("span", { class: "field-hint" }, "Sem chave, a referência nasce pendente.")
+          el("span", { class: "field-hint" }, "Pode ficar em branco e ser preenchida depois.")
         ),
-        el("div", { class: "field" }, el("label", { for: "vault-cad-binding" }, "Binding de ambiente (opcional)"), cadBinding),
+        el("div", { class: "field" }, el("label", { for: "vault-cad-binding" }, "Variável no servidor (opcional)"), cadBinding),
       ],
       botaoPrimario: el("button", { type: "submit", class: "btn btn-primary", dataset: { testid: "btn-confirmar-cadastro" } }, "Cadastrar"),
       aoEnviar: async () => {
         const valorWriteOnly = cadValor.value.trim();
         cadValor.value = "";
         if (ehViewer()) {
-          ctx.notificar("warn", "Perfil somente leitura (viewer): cadastro exige role admin (403).");
+          ctx.notificar("warn", "Seu acesso é só de leitura.");
           return;
         }
         const prov = cadProv.value;
@@ -200,7 +219,7 @@ export async function montarConfiguracao(container, ctx) {
           });
           dialog.close();
           await carregar();
-          ctx.notificar("ok", `Referência ${refId} cadastrada (${res?.segredo?.estado || "pendente"}).`);
+          ctx.notificar("ok", `Chave cadastrada. Situação: ${fmtEstadoSegredo(res?.segredo?.estado || "pendente").rotulo.toLowerCase()}.`);
         } catch (err) {
           ctx.notificar("danger", err.message);
         }
@@ -208,12 +227,51 @@ export async function montarConfiguracao(container, ctx) {
     });
   }
 
+  // Diz o que de fato acontece no servidor: sem a chave principal o recurso nao
+  // responde (a reserva tambem nao entra); sem a de reserva ele so perde a reserva.
+  async function revogar(s) {
+    let impacto;
+    try {
+      const doAmbiente = s.ambiente === ctx.ambiente ? cfg : await apiAdmin.obterConfig(s.ambiente);
+      if (doAmbiente.banco_indisponivel) throw new Error("banco");
+      const recursos = doAmbiente.recursos || [];
+      const para = recursos.filter((r) => r.segredo_ref === s.ref_id);
+      const semReserva = recursos.filter((r) => r.provedor_fallback && r.segredo_fallback_ref === s.ref_id && r.segredo_ref !== s.ref_id);
+      const nome = (r) => `${rotuloRecurso(r.recurso)}${r.habilitado ? "" : " (já desligado)"}`;
+      const linhas = [
+        ...para.map((r) => el("li", null, el("b", null, nome(r)), " para de funcionar")),
+        ...semReserva.map((r) => el("li", null, el("b", null, nome(r)), " fica sem reserva")),
+      ];
+      impacto = linhas.length > 0
+        ? el("ul", { class: "lista-impacto" }, linhas)
+        : el("p", null, "Nenhum recurso usa esta chave agora.");
+    } catch {
+      impacto = el("p", { class: "t-warn" }, "Não foi possível conferir quais recursos usam esta chave.");
+    }
+    const sim = await confirmar({
+      titulo: `Revogar a chave ${s.rotulo || s.ref_id}?`,
+      ambiente: s.ambiente,
+      corpo: [impacto, el("p", { class: "muted" }, "Não dá para desfazer. Para voltar, cadastre outra chave com outro nome e escolha-a no recurso.")],
+      acao: "Revogar chave",
+    });
+    if (!sim) return;
+    try {
+      await apiAdmin.revogarSegredo(s.ref_id);
+      await carregar();
+      ctx.notificar("ok", `Chave ${s.rotulo || s.ref_id} revogada.`);
+    } catch (err) {
+      ctx.notificar("danger", err.message);
+    }
+  }
+
   function renderCofre(provedoresSuportados) {
     const viewer = ehViewer();
+    const semBanco = Boolean(segredos?.banco_indisponivel);
+    const lista = segredos?.segredos || [];
     return el("section", { dataset: { testid: "cofre-segredos" } },
       cabecalhoSecao({
-        titulo: "Cofre de segredos",
-        subtitulo: `Referências vault:// · ${segredos.length} ${segredos.length === 1 ? "referência" : "referências"} · valores write-only, nunca exibidos`,
+        titulo: "Chaves dos provedores",
+        subtitulo: semBanco ? "" : `${plural(lista.length, "chave", "chaves")}. O valor completo nunca aparece aqui.`,
         acoes: [
           el("button", {
             type: "button",
@@ -222,50 +280,49 @@ export async function montarConfiguracao(container, ctx) {
             dataset: { testid: "btn-todos-ambientes" },
             onClick: async () => {
               mostrarTodosAmbientes = !mostrarTodosAmbientes;
-              try { await carregar(); } catch (err) { ctx.notificar("danger", err.message); }
+              await recarregar();
             },
-          }, mostrarTodosAmbientes ? `Apenas ${ctx.ambiente}` : "Todos os ambientes"),
+          }, mostrarTodosAmbientes ? `Só ${nomeAmbiente}` : "Todos os ambientes"),
           el("button", {
             type: "button",
             class: "btn btn-primary",
-            disabled: viewer,
+            disabled: viewer || semBanco,
             dataset: { testid: "btn-cadastrar-referencia" },
             onClick: () => abrirModalCadastro(provedoresSuportados),
-          }, icone("mais", 14), "Cadastrar referência"),
+          }, icone("mais", 14), "Cadastrar chave"),
         ],
       }),
       el("div", { class: "panel" },
-        el("div", { class: "table-wrap" },
+        tabelaAdaptavel(
           el("table", { class: "table", dataset: { testid: "tabela-segredos" } },
             el("thead", null,
               el("tr", null,
-                el("th", null, "Referência"),
+                el("th", null, "Chave"),
                 el("th", null, "Provedor"),
-                el("th", null, "Estado"),
-                el("th", null, "Máscara"),
+                el("th", null, "Situação"),
+                el("th", null, "Final"),
                 el("th", { class: "num" }, "Versão"),
-                el("th", null, "Atualizado"),
+                el("th", null, "Alterada"),
                 el("th", { class: "num" }, "")
               )
             ),
             el("tbody", null,
-              segredos.length === 0
-                ? el("tr", { class: "empty-row" }, el("td", { colspan: "7" }, "Nenhuma referência neste ambiente."))
-                : segredos.map((s) => {
+              lista.length === 0
+                ? el("tr", { class: "empty-row" }, el("td", { colspan: "7" }, semBanco ? "Indisponível" : "Nenhuma chave neste ambiente."))
+                : lista.map((s) => {
                     const st = fmtEstadoSegredo(s.estado);
                     const revogada = s.estado === "revogada";
                     return el("tr", { dataset: { refRow: s.ref_id } },
                       el("td", null,
-                        el("span", { class: "cell-main mono" }, s.ref_id),
-                        s.rotulo ? el("span", { class: "cell-sub" }, s.rotulo) : null
+                        el("span", { class: "cell-main" }, s.rotulo || s.ref_id),
+                        el("span", { class: "cell-sub mono quebra" }, s.ref_id)
                       ),
                       el("td", null,
-                        el("span", { class: "soft" }, rotuloProvedor(s.provedor)),
-                        el("span", { class: "cell-sub mono" }, s.slot)
+                        el("span", { class: "soft" }, rotuloProvedor(s.provedor))
                       ),
                       el("td", null, statusPonto(tomEstadoSegredo(s.estado), st.rotulo, { class: "status-sm" })),
                       el("td", { class: "mono soft", dataset: { testid: `mascara-${s.ref_id}` } }, s.identificacao_mascarada || "—"),
-                      el("td", { class: "num soft" }, `v${s.versao}`),
+                      el("td", { class: "num soft" }, String(s.versao)),
                       el("td", { class: "nowrap" },
                         el("span", { class: "soft tabular" }, fmtDataHora(s.atualizado_em)),
                         el("span", { class: "cell-sub" }, `por ${s.atualizado_por || "sistema"}`)
@@ -278,22 +335,14 @@ export async function montarConfiguracao(container, ctx) {
                             disabled: viewer || revogada,
                             dataset: { testid: `btn-rotacionar-${s.ref_id}` },
                             onClick: () => abrirModalRotacao(s),
-                          }, "Rotacionar"),
+                          }, "Trocar"),
                           el("span", { class: "sep", "aria-hidden": "true" }, "·"),
                           el("button", {
                             type: "button",
                             class: "link-btn danger",
                             disabled: viewer || revogada,
                             dataset: { testid: `btn-revogar-${s.ref_id}` },
-                            onClick: async () => {
-                              try {
-                                await apiAdmin.revogarSegredo(s.ref_id);
-                                await carregar();
-                                ctx.notificar("ok", `Referência ${s.ref_id} revogada.`);
-                              } catch (err) {
-                                ctx.notificar("danger", err.message);
-                              }
-                            },
+                            onClick: () => revogar(s),
                           }, "Revogar")
                         )
                       )
@@ -306,18 +355,92 @@ export async function montarConfiguracao(container, ctx) {
     );
   }
 
-  function abrirModalFallback(r, provedoresSuportados, aoSalvar) {
+  const recursoSalvo = (nome) => (cfg.recursos || []).find((r) => r.recurso === nome);
+  // Valor em tela: o digitado, se houver; senao o salvo.
+  const valorAtual = (r, campo) => rascunhos.get(r.recurso)?.[campo] ?? r[campo] ?? "";
+
+  function editar(r, campo, valor) {
+    const rasc = { ...rascunhos.get(r.recurso) };
+    if (String(valor).trim() === String(r[campo] ?? "")) delete rasc[campo];
+    else rasc[campo] = valor;
+    if (Object.keys(rasc).length === 0) rascunhos.delete(r.recurso);
+    else rascunhos.set(r.recurso, rasc);
+    marcarLinha(r.recurso);
+  }
+
+  // Atualiza so os sinais de "nao salvo": redesenhar a cada tecla atrapalharia.
+  function marcarLinha(recurso) {
+    const linha = container.querySelector(`tr[data-recurso="${recurso}"]`);
+    if (linha) {
+      const mudou = rascunhos.has(recurso);
+      linha.classList.toggle("alterada", mudou);
+      linha.querySelector(".aviso-alterada").hidden = !mudou;
+      linha.querySelector(`[data-testid="btn-salvar-${recurso}"]`).disabled = !mudou || ehViewer();
+    }
+    const aviso = container.querySelector('[data-testid="config-nao-salvo"]');
+    if (aviso) aviso.replaceChildren(situacaoEdicao());
+  }
+
+  function situacaoEdicao() {
+    if (ehViewer()) return statusPonto("warn", "Só leitura", { class: "status-sm" });
+    if (rascunhos.size > 0) return statusPonto("accent", `${plural(rascunhos.size, "recurso", "recursos")} com mudança não salva`, { class: "status-sm" });
+    return el("span", { class: "panel-meta" }, "Tudo salvo");
+  }
+
+  async function salvar(nome) {
+    const base = recursoSalvo(nome);
+    const rasc = rascunhos.get(nome);
+    if (!rasc || ehViewer()) return;
+    if (ctx.ambiente === "prod" && base.habilitado && rasc.habilitado === false) {
+      const sim = await confirmar({
+        titulo: `Desligar ${rotuloRecurso(nome)}?`,
+        ambiente: ctx.ambiente,
+        corpo: [
+          el("ul", { class: "lista-impacto" }, el("li", null, el("b", null, rotuloRecurso(nome)), " para de funcionar para quem usa o app")),
+          el("p", { class: "muted" }, "Você pode ligar de novo quando quiser."),
+        ],
+        acao: "Desligar em Produção",
+      });
+      if (!sim) return;
+    }
+    // Vai so o que mudou: o servidor mantem o resto como esta.
+    const envio = { ambiente: ctx.ambiente };
+    for (const [campo, valor] of Object.entries(rasc)) {
+      if (CAMPOS_NUMERICOS.has(campo)) envio[campo] = Math.round(Number(valor));
+      else envio[campo] = typeof valor === "string" ? valor.trim() : valor;
+    }
+    const btn = container.querySelector(`[data-testid="btn-salvar-${nome}"]`);
+    if (btn) btn.disabled = true;
+    try {
+      await apiAdmin.atualizarConfigRecurso(nome, envio);
+    } catch (err) {
+      marcarLinha(nome);
+      ctx.notificar("danger", err.message);
+      return;
+    }
+    // Se algo foi digitado durante o envio, fica como rascunho.
+    const depois = { ...rascunhos.get(nome) };
+    for (const [campo, valor] of Object.entries(rasc)) if (depois[campo] === valor) delete depois[campo];
+    if (Object.keys(depois).length === 0) rascunhos.delete(nome);
+    else rascunhos.set(nome, depois);
+    await recarregar();
+    ctx.notificar("ok", `${rotuloRecurso(nome)} salvo em ${nomeAmbiente}.`);
+  }
+
+  function abrirModalFallback(r, provedoresSuportados) {
+    const v = (campo) => String(valorAtual(r, campo));
     const selProvFb = el("select", { class: "select", id: `cfg-fb-prov-${r.recurso}` },
-      el("option", { value: "", selected: !r.provedor_fallback }, "Sem fallback"),
-      provedoresSuportados.map((p) => el("option", { value: p, selected: r.provedor_fallback === p }, rotuloProvedor(p)))
+      el("option", { value: "", selected: !v("provedor_fallback") }, "Sem reserva"),
+      provedoresSuportados.map((p) => el("option", { value: p, selected: v("provedor_fallback") === p }, rotuloProvedor(p)))
     );
-    const inpModFb = el("input", { class: "input mono", id: `cfg-fb-mod-${r.recurso}`, value: r.modelo_fallback || "", placeholder: "Modelo de fallback" });
+    const inpModFb = el("input", { class: "input mono", id: `cfg-fb-mod-${r.recurso}`, value: v("modelo_fallback"), placeholder: "Modelo", spellcheck: "false" });
     const inpRefFb = el("input", {
       class: "input mono",
       id: `cfg-fb-ref-${r.recurso}`,
-      value: r.segredo_fallback_ref || "",
+      value: v("segredo_fallback_ref"),
       placeholder: "vault://… (opcional)",
       list: "datalist-segredos-refs",
+      spellcheck: "false",
     });
     const inpMaxTok = el("input", {
       class: "input num tabular",
@@ -325,28 +448,28 @@ export async function montarConfiguracao(container, ctx) {
       type: "number",
       min: "32",
       max: "32000",
-      value: String(r.max_tokens ?? 700),
+      value: v("max_tokens"),
     });
     const dialog = abrirModal("modal-fallback", {
-      titulo: `Fallback e limites · ${rotuloRecurso(r.recurso)}`,
-      subtitulo: `Ambiente ${ctx.ambiente}. Nunca informe chaves brutas — use referências vault://.`,
+      titulo: `Reserva e limite de ${rotuloRecurso(r.recurso)}`,
+      subtitulo: "A reserva entra quando o provedor principal falha.",
       corpo: [
         el("div", { class: "field-row" },
-          el("div", { class: "field" }, el("label", { for: selProvFb.id }, "Provedor de fallback"), selProvFb),
-          el("div", { class: "field" }, el("label", { for: inpModFb.id }, "Modelo de fallback"), inpModFb)
+          el("div", { class: "field" }, el("label", { for: selProvFb.id }, "Provedor de reserva"), selProvFb),
+          el("div", { class: "field" }, el("label", { for: inpModFb.id }, "Modelo de reserva"), inpModFb)
         ),
-        el("div", { class: "field" }, el("label", { for: inpRefFb.id }, "Referência do fallback"), inpRefFb),
-        el("div", { class: "field" }, el("label", { for: inpMaxTok.id }, "Máx. tokens por chamada"), inpMaxTok),
+        el("div", { class: "field" }, el("label", { for: inpRefFb.id }, "Chave de reserva"), inpRefFb),
+        el("div", { class: "field" }, el("label", { for: inpMaxTok.id }, "Máximo de tokens por chamada"), inpMaxTok),
       ],
-      botaoPrimario: el("button", { type: "submit", class: "btn btn-primary", disabled: ehViewer() }, "Salvar"),
-      aoEnviar: async () => {
-        const ok = await aoSalvar({
-          provedor_fallback: selProvFb.value,
-          modelo_fallback: inpModFb.value.trim(),
-          segredo_fallback_ref: inpRefFb.value.trim(),
-          max_tokens: Math.round(Number(inpMaxTok.value)),
-        });
-        if (ok) dialog.close();
+      dica: "Vale depois de salvar a linha",
+      botaoPrimario: el("button", { type: "submit", class: "btn btn-primary", disabled: ehViewer(), dataset: { testid: "btn-aplicar-reserva" } }, "Aplicar"),
+      aoEnviar: () => {
+        editar(r, "provedor_fallback", selProvFb.value);
+        editar(r, "modelo_fallback", inpModFb.value);
+        editar(r, "segredo_fallback_ref", inpRefFb.value);
+        editar(r, "max_tokens", inpMaxTok.value);
+        dialog.close();
+        redesenharComFoco(container, renderizar);
       },
     });
   }
@@ -354,153 +477,148 @@ export async function montarConfiguracao(container, ctx) {
   function renderLinhaRecurso(r, provedoresSuportados) {
     const viewer = ehViewer();
     const id = (p) => `cfg-${p}-${r.recurso}`;
+    const nome = rotuloRecurso(r.recurso);
+    const v = (campo) => String(valorAtual(r, campo));
+    const mudou = rascunhos.has(r.recurso);
 
     const chk = el("input", {
       type: "checkbox",
       class: "switch",
       id: id("hab"),
-      checked: Boolean(r.habilitado),
+      checked: Boolean(valorAtual(r, "habilitado")),
       disabled: viewer,
-      "aria-label": `${rotuloRecurso(r.recurso)} habilitado`,
+      "aria-label": `${nome} ligado`,
+      onChange: (e) => {
+        // Booleano nao passa por editar(): String(false) e "" confundiriam a comparacao.
+        const rasc = { ...rascunhos.get(r.recurso) };
+        if (e.target.checked === Boolean(r.habilitado)) delete rasc.habilitado;
+        else rasc.habilitado = e.target.checked;
+        if (Object.keys(rasc).length === 0) rascunhos.delete(r.recurso);
+        else rascunhos.set(r.recurso, rasc);
+        marcarLinha(r.recurso);
+      },
     });
-    const selProv = el("select", { class: "select select-sm", id: id("prov"), disabled: viewer, "aria-label": "Provedor" },
-      provedoresSuportados.map((p) => el("option", { value: p, selected: r.provedor_primario === p }, rotuloProvedor(p)))
+    const selProv = el("select", {
+      class: "select select-sm", id: id("prov"), disabled: viewer, "aria-label": `Provedor de ${nome}`,
+      onChange: (e) => editar(r, "provedor_primario", e.target.value),
+    },
+      provedoresSuportados.map((p) => el("option", { value: p, selected: v("provedor_primario") === p }, rotuloProvedor(p)))
     );
-    const inpMod = el("input", { class: "input input-sm mono", id: id("mod"), value: r.modelo_primario || "", disabled: viewer, "aria-label": "Modelo", spellcheck: "false" });
-    const inpRef = el("input", {
-      class: "input input-sm mono w-ref",
-      id: id("ref"),
-      value: r.segredo_ref || "",
-      placeholder: "Sem referência",
-      list: "datalist-segredos-refs",
+    const campo = (chave, sufixo, rotulo, classe, extra = {}) => el("input", {
+      class: `input input-sm ${classe}`,
+      id: id(sufixo),
+      value: v(chave),
       disabled: viewer,
-      "aria-label": "Referência do cofre",
+      "aria-label": `${rotulo} de ${nome}`,
       spellcheck: "false",
+      onInput: (e) => editar(r, chave, e.target.value),
+      ...extra,
     });
-    const numInput = (p, valor, min, max, classe = "w-num") => el("input", {
-      class: `input input-sm num tabular ${classe}`,
-      id: id(p),
-      type: "number",
-      min,
-      max,
-      value: String(valor),
-      disabled: viewer,
-    });
-    const inpRpm = numInput("rpm", r.limite_rpm ?? 60, "1", "100000");
-    const inpTpm = numInput("tpm", r.limite_tpm ?? 120000, "1", "100000000", "w-num-lg");
-    const inpTimeout = numInput("timeout", r.timeout_ms ?? 4500, "500", "30000");
-    inpRpm.setAttribute("aria-label", "RPM");
-    inpTpm.setAttribute("aria-label", "TPM");
-    inpTimeout.setAttribute("aria-label", "Timeout em ms");
+    const numero = (min, max) => ({ type: "number", min, max });
 
-    const salvar = async (extra = {}) => {
-      if (viewer) {
-        ctx.notificar("warn", "Perfil somente leitura (viewer): salvar configuração exige role admin (403).");
-        return false;
-      }
-      try {
-        await apiAdmin.atualizarConfigRecurso(r.recurso, {
-          ambiente: ctx.ambiente,
-          habilitado: chk.checked,
-          provedor_primario: selProv.value,
-          modelo_primario: inpMod.value.trim(),
-          segredo_ref: inpRef.value.trim(),
-          provedor_fallback: r.provedor_fallback || "",
-          modelo_fallback: r.modelo_fallback || "",
-          segredo_fallback_ref: r.segredo_fallback_ref || "",
-          limite_rpm: Math.round(Number(inpRpm.value)),
-          limite_tpm: Math.round(Number(inpTpm.value)),
-          max_tokens: Math.round(Number(r.max_tokens ?? 700)),
-          timeout_ms: Math.round(Number(inpTimeout.value)),
-          ...extra,
-        });
-        await carregar();
-        ctx.notificar("ok", `${rotuloRecurso(r.recurso)} (${ctx.ambiente}) salvo e auditado.`);
-        return true;
-      } catch (err) {
-        ctx.notificar("danger", err.message);
-        return false;
-      }
-    };
+    const reserva = v("provedor_fallback") ? `Reserva ${rotuloProvedor(v("provedor_fallback"))}` : "Sem reserva";
 
-    const fallbackTxt = r.provedor_fallback
-      ? `Fallback ${rotuloProvedor(r.provedor_fallback)}`
-      : "Sem fallback";
-
-    return el("tr", { dataset: { testid: `config-recurso-${r.recurso}`, recurso: r.recurso } },
+    return el("tr", { class: mudou ? "alterada" : "", dataset: { testid: `config-recurso-${r.recurso}`, recurso: r.recurso } },
       el("td", { class: "cfg-res" },
-        el("span", { class: "cell-main" }, rotuloRecurso(r.recurso)),
+        el("span", { class: "cell-main" }, nome),
         el("button", {
           type: "button",
           class: "link-btn cell-sub",
-          title: "Fallback e limites avançados",
           dataset: { testid: `btn-fallback-${r.recurso}` },
-          onClick: () => abrirModalFallback(r, provedoresSuportados, salvar),
-        }, `${fallbackTxt} · ${r.max_tokens ?? "—"} tokens`)
+          onClick: () => abrirModalFallback(r, provedoresSuportados),
+        }, `${reserva}, até ${v("max_tokens")} tokens`)
       ),
       el("td", null, chk),
-      el("td", null, el("div", { class: "cfg-provmodel" }, selProv, inpMod)),
-      el("td", null, inpRef),
-      el("td", { class: "num" }, inpRpm),
-      el("td", { class: "num" }, inpTpm),
-      el("td", { class: "num" }, inpTimeout),
+      el("td", null, el("div", { class: "cfg-provmodel" }, selProv, campo("modelo_primario", "mod", "Modelo", "mono"))),
+      el("td", null, campo("segredo_ref", "ref", "Chave", "mono w-ref", { placeholder: "Padrão do servidor", list: "datalist-segredos-refs" })),
+      el("td", { class: "num" }, campo("limite_rpm", "rpm", "Chamadas por minuto", "num tabular w-num", numero("1", "100000"))),
+      el("td", { class: "num" }, campo("limite_tpm", "tpm", "Tokens por minuto", "num tabular w-num-lg", numero("1", "100000000"))),
+      el("td", { class: "num" }, campo("timeout_ms", "timeout", "Tempo limite em ms", "num tabular w-num", numero("500", "30000"))),
       el("td", { class: "num" },
-        el("button", {
-          type: "button",
-          class: "btn btn-sm",
-          disabled: viewer,
-          dataset: { testid: `btn-salvar-${r.recurso}` },
-          onClick: () => salvar(),
-        }, "Salvar")
+        el("div", { class: "cfg-acoes" },
+          el("button", {
+            type: "button",
+            class: "btn btn-sm",
+            disabled: viewer || !mudou,
+            dataset: { testid: `btn-salvar-${r.recurso}` },
+            onClick: () => salvar(r.recurso),
+          }, "Salvar"),
+          el("button", {
+            type: "button",
+            class: "link-btn aviso-alterada",
+            hidden: !mudou,
+            dataset: { testid: `btn-descartar-${r.recurso}` },
+            onClick: () => {
+              rascunhos.delete(r.recurso);
+              redesenharComFoco(container, renderizar);
+            },
+          }, "Desfazer")
+        )
       )
     );
   }
 
   function renderConfigRecursos(provedoresSuportados) {
     const recursos = cfg?.recursos || [];
+    const semBanco = Boolean(cfg?.banco_indisponivel);
     return el("section", { class: "panel", dataset: { testid: "config-5-recursos" } },
       cabecalhoPainel({
-        titulo: "Configuração por recurso",
-        subtitulo: `${recursos.length} recursos em ${ctx.ambiente} · provedor, referência do cofre, limites e timeout`,
-        direita: ehViewer()
-          ? statusPonto("warn", "Somente leitura", { class: "status-sm" })
-          : el("span", { class: "panel-meta" }, "Edições auditadas"),
+        titulo: "Recursos de IA",
+        subtitulo: "Provedor, chave e limites de cada um",
+        direita: semBanco ? null : el("div", { role: "status", dataset: { testid: "config-nao-salvo" } }, situacaoEdicao()),
       }),
-      el("div", { class: "table-wrap" },
-        el("table", { class: "table table-edit" },
-          el("thead", null,
-            el("tr", null,
-              el("th", null, "Recurso"),
-              el("th", null, "Ativo"),
-              el("th", null, "Provedor / Modelo"),
-              el("th", null, "Referência do cofre"),
-              el("th", { class: "num" }, "RPM"),
-              el("th", { class: "num" }, "TPM"),
-              el("th", { class: "num" }, "Timeout ms"),
-              el("th", { class: "num" }, "")
+      semBanco
+        ? el("div", { class: "chart-empty" }, "Indisponível")
+        : tabelaAdaptavel(
+            el("table", { class: "table table-edit" },
+              el("thead", null,
+                el("tr", null,
+                  el("th", null, "Recurso"),
+                  el("th", null, "Ligado"),
+                  el("th", null, "Provedor e modelo"),
+                  el("th", null, "Chave"),
+                  el("th", { class: "num" }, "Chamadas/min"),
+                  el("th", { class: "num" }, "Tokens/min"),
+                  el("th", { class: "num" }, "Limite (ms)"),
+                  el("th", { class: "num" }, "")
+                )
+              ),
+              el("tbody", null, recursos.map((r) => renderLinhaRecurso(r, provedoresSuportados)))
             )
-          ),
-          el("tbody", null, recursos.map((r) => renderLinhaRecurso(r, provedoresSuportados)))
-        )
-      )
+          )
     );
   }
 
   function renderizar() {
     limparNo(container);
-    const provedoresSuportados = cfg?.provedores_suportados || ["openai", "anthropic", "gemini", "cloudflare", "deepl", "local"];
+    const provedoresSuportados = cfg?.provedores_suportados || [];
+    const semBanco = Boolean(cfg?.banco_indisponivel || segredos?.banco_indisponivel);
 
     container.appendChild(cabecalhoPagina({
       titulo: "Configuração e Chaves",
-      subtitulo: `Ambiente ${ctx.ambiente} · toda alteração é registrada na auditoria`,
+      ambiente: ctx.ambiente,
+      subtitulo: ctx.ambiente === "prod"
+        ? "O que você salvar aqui vale para quem usa o app."
+        : "Toda mudança fica registrada na auditoria.",
     }));
+    if (semBanco) {
+      container.appendChild(avisoIndisponivel({
+        testid: "banner-config-indisponivel",
+        texto: "O banco de dados não respondeu. Sem os valores atuais, a edição fica bloqueada.",
+        aoTentar: recarregar,
+      }));
+    }
     container.appendChild(el("datalist", { id: "datalist-segredos-refs" },
-      segredos.map((s) => el("option", { value: s.ref_id }))
+      (segredos?.segredos || []).map((s) => el("option", { value: s.ref_id }))
     ));
-    container.appendChild(renderInvariantes());
-    container.appendChild(renderCofre(provedoresSuportados));
     container.appendChild(renderConfigRecursos(provedoresSuportados));
+    container.appendChild(renderCofre(provedoresSuportados));
+    container.appendChild(renderInvariantes());
   }
 
   await carregar();
+
+  container.addEventListener("pagina-visivel", () => {
+    if (ctx.entrada?.mostrar) mostrarBloco(container, ctx.entrada.mostrar);
+  }, { once: true });
 }

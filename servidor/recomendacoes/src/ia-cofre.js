@@ -3,6 +3,8 @@
 // Adapters plugaveis: CloudflareEnvSecretAdapter (producao/Workers),
 // MemoryVaultAdapter (testes) e contrato base para EncryptedFileVaultAdapter (local).
 
+import { ErroBancoIndisponivel } from "./ia-erros.js";
+
 const REF_RE = /^vault:\/\/(dev|staging|prod)\/([a-z0-9_-]{2,24})\/([a-z0-9_-]{2,32})$/;
 const BINDING_ENV_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
 
@@ -218,8 +220,13 @@ function sanitizarMetaSaida(row) {
   };
 }
 
-export async function listarSegredos(env, { ambiente = "" } = {}) {
-  if (!env?.DB) return [];
+// `estrito`: propaga ErroBancoIndisponivel em vez de devolver lista vazia, para
+// o painel nunca mostrar "nenhuma chave" quando na verdade nao conseguiu ler.
+export async function listarSegredos(env, { ambiente = "", estrito = false } = {}) {
+  if (!env?.DB) {
+    if (estrito) throw new ErroBancoIndisponivel();
+    return [];
+  }
   const conds = [];
   const binds = [];
   if (ambiente && ["dev", "staging", "prod"].includes(ambiente)) {
@@ -233,13 +240,17 @@ export async function listarSegredos(env, { ambiente = "" } = {}) {
       `FROM ia_segredo_ref ${where} ORDER BY ambiente ASC, provedor ASC, slot ASC`
     ).bind(...binds).all();
     return (res?.results || []).map(sanitizarMetaSaida);
-  } catch {
+  } catch (err) {
+    if (estrito) throw new ErroBancoIndisponivel(err);
     return [];
   }
 }
 
-export async function buscarSegredoMeta(env, refId) {
-  if (!env?.DB) return null;
+export async function buscarSegredoMeta(env, refId, { estrito = false } = {}) {
+  if (!env?.DB) {
+    if (estrito) throw new ErroBancoIndisponivel();
+    return null;
+  }
   const norm = normalizarSegredoRef(refId);
   try {
     const row = await env.DB.prepare(
@@ -247,7 +258,8 @@ export async function buscarSegredoMeta(env, refId) {
       "FROM ia_segredo_ref WHERE ref_id = ?"
     ).bind(norm).first();
     return sanitizarMetaSaida(row);
-  } catch {
+  } catch (err) {
+    if (estrito) throw new ErroBancoIndisponivel(err);
     return null;
   }
 }
@@ -278,7 +290,7 @@ export async function cadastrarSegredo(env, payload, ator = "admin", ts = Math.f
     .trim()
     .slice(0, 80);
 
-  const existente = await buscarSegredoMeta(env, parsed.ref_id);
+  const existente = await buscarSegredoMeta(env, parsed.ref_id, { estrito: true });
   if (existente) {
     return {
       ok: false,
@@ -370,7 +382,7 @@ export async function rotacionarSegredo(env, refId, payload = {}, ator = "admin"
   const parsed = parseSegredoRef(refId || payload?.ref_id);
   if (!parsed.ok) return { ok: false, status: 400, erro: parsed.erro };
 
-  const existente = await buscarSegredoMeta(env, parsed.ref_id);
+  const existente = await buscarSegredoMeta(env, parsed.ref_id, { estrito: true });
   if (!existente) return { ok: false, status: 404, erro: "referencia de segredo nao encontrada" };
 
   const valBinding = payload?.binding_env !== undefined
@@ -440,7 +452,7 @@ export async function alterarEstadoSegredo(env, refId, novoEstado, ator = "admin
   if (!parsed.ok) return { ok: false, status: 400, erro: parsed.erro };
   if (!ESTADOS_SET.has(novoEstado)) return { ok: false, status: 400, erro: "estado invalido" };
 
-  const existente = await buscarSegredoMeta(env, parsed.ref_id);
+  const existente = await buscarSegredoMeta(env, parsed.ref_id, { estrito: true });
   if (!existente) return { ok: false, status: 404, erro: "referencia de segredo nao encontrada" };
 
   if (novoEstado === "revogada") {

@@ -76,6 +76,7 @@ const char *i18n(const char *s) { return s; }
 int ajustes_animacoes_reduzidas_usuario(void) { return fakeReduzidas; }
 int ajustes_tinta_foco(void) { return 0; }
 int ajustes_relogio_ligado(void) { return 1; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_vidro(void) { return fakeVidro; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.9f; *g = 0.4f; *b = 0.6f; }
 

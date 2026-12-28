@@ -157,6 +157,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "detail.h"
 #include "musicaui.h"
 #include "menu.h"
+#include "modal21.h"
 #include "ios.h"
 #include "busca.h"
 #include "spotlight.h"
@@ -1637,6 +1638,25 @@ static void abrirTituloDoPainel(void) {
       printf("[sense] retomar T%dE%d de %s\n", rt, re, alvo); fflush(stdout);
     }
   } else desc_pedir_titulo(alvo);
+}
+
+// "Detalhes" e "Ver filmes" da folha de acao feita (ilhaacao.h). Do lado de fora do
+// player; de outra pagina de titulo, a de baixo fecha seca, como no painel.
+static void abrirDaFolha(void) {
+  char alvo[96];
+  int p = ilhaacao_pediu_abrir(alvo, sizeof alvo);
+  const CatItem *ci = detail_aberto() ? cat_item(detail_indice()) : NULL;
+  ilhaacao_pagina(player_aberto() ? "*" : ci ? ci->imdb : "");
+  if (!p || player_aberto()) return;
+  if (p == ILHAACAO_ABRE_CACA) {
+    int i = caca_por_chave(alvo);
+    if (i >= 0) { ponteiro_ocultar(); conquistas_abrir_jornadas(i); }
+    return;
+  }
+  int k = cat_indice_por_imdb(alvo);
+  if (detail_aberto()) detail_fechar_seco();
+  if (k >= 0) abrirPorIndice(k);
+  else desc_pedir_titulo(alvo);
 }
 
 typedef struct {
@@ -3263,9 +3283,9 @@ static void pedirTorrentEscolhido(int indice) {
       addonmodo_get(escolhida->addonIdentidade) == AM_P2P)))
     addonguia_abrir(AG_INICIANDO, stream_ordem_addon(indice), NULL);
   else if (!debrid_ativo() && p2p_ativo())
-    player_toast_ex(i18n("Pedindo o torrent ao servidor P2P… pode levar até um minuto"), 30000, "aj_download", 0);
+    player_toast_ex(i18n("Pedindo o torrent ao servidor P2P… pode levar até um minuto"), 30000, "aj_download", PLR_TOM_INFO);
   else
-    player_toast_ex(i18n("Pedindo o torrent ao serviço de debrid…"), 5000, "aj_download", 0);
+    player_toast_ex(i18n("Pedindo o torrent ao serviço de debrid…"), 5000, "aj_download", PLR_TOM_INFO);
 }
 // MOTOR P2P EMBUTIDO (p2pmotor.h), a cada quadro e ANTES de qualquer return
 // de app_atualizar (login, perfis e outras telas saem cedo de la). So le
@@ -3749,7 +3769,7 @@ static void abrirProximoEpisodio(int t, int e, int apontar) {
   }
   if (!pronta && proximopreparo_em_curso(alvo)) {
     if (!proximoIntento.tem || strcmp(proximoIntento.alvo, alvo))
-      player_toast(i18n("Abrindo fonte"), 1500);
+      player_toast_ex(i18n("Abrindo fonte"), 1500, "aj_loader", PLR_TOM_INFO);
     proximoIntento.tem = 1; proximoIntento.titulo = titulo;
     proximoIntento.t = t; proximoIntento.e = e; proximoIntento.apontar = apontar;
     proximoIntento.geracao = proximopreparo_geracao();
@@ -4099,7 +4119,7 @@ static void parteAviso(int k) {
   char t[64];
   if (!l || partes_numero(l, k) <= 0) return;
   snprintf(t, sizeof t, i18n("Parte %d de %d"), partes_numero(l, k), partes_principais(l));
-  player_toast_ex(t, 3500, "aj_film", 0);
+  player_toast_ex(t, 3500, "aj_film", PLR_TOM_INFO);
 }
 static int nomeMp4(const char *nome) {
   size_t L = nome ? strlen(nome) : 0;
@@ -4499,7 +4519,7 @@ static int parteSaltoVigiar(const PartesLista *sl, const char *alvo) {
     printf("[partes] no link for part %d: staying on this part\n", partes_numero(sl, k));
     fflush(stdout);
     parteSalto = -1;
-    player_toast_ex(i18n("Não foi possível abrir esta parte"), 4000, "aj_triangle-alert", 1);
+    player_toast_ex(i18n("Não foi possível abrir esta parte"), 4000, "aj_triangle-alert", PLR_TOM_FALHA);
     return 1;
   }
   parteSalto = -1;
@@ -4594,7 +4614,7 @@ static void vigiarPartes(void) {
         if (!player_aviso_duracao_ativo()) {
           char t[128];
           snprintf(t, sizeof t, i18n("Esta fonte tem %d partes: elas tocam em sequência"), partes_principais(&l));
-          player_toast_ex(t, 6000, "aj_film", 0);
+          player_toast_ex(t, 6000, "aj_film", PLR_TOM_INFO);
         }
       } }
     return;
@@ -5184,7 +5204,7 @@ static void renovarVodInterrompido(void) {
   aguardandoFonte = 2; fontePedidoGeracao = geracao; fonteEscolhida = -2;
   limparFontePendente();
   player_voltar_a_esperar();
-  player_toast(i18n("Conexão caiu, reconectando…"), 3000);
+  player_toast_ex(i18n("Conexão caiu, reconectando…"), 3000, "aj_wifi-off", PLR_TOM_LIMITE);
   if (pedirFonteJob(FJOB_RENOVAR_VOD, geracao, alvo, 0) < 0) {
     vodRenovandoDesde = 0; aguardandoFonte = 0;
     player_erro_fonte();
@@ -5199,7 +5219,7 @@ static void recarregarFonteVOD(void) {
   // fonte corrente grava FE_ABRIR e espera o FE_PRONTO da carga nova.
   int aceita = player_recarregar_vod();
   if (!nv_perfil_sessao_atual(sessaoPerfil)) return;
-  if (!aceita) { player_toast(i18n("Indisponível agora"), 2000); return; }
+  if (!aceita) { player_toast_ex(i18n("Não deu para recarregar a fonte"), 3500, "aj_triangle-alert", PLR_TOM_FALHA); return; }
   // A mesma fonte ganha prazo para reabrir, sem recomecar seu orcamento,
   // refazer a escolha ou marcar o episodio como concluido.
   Uint32 agora = SDL_GetTicks() | 1u;
@@ -5251,7 +5271,7 @@ static int iniciarPreparoVOD(int atual, const char *erro) {
   vodPreparoIndice = atual;
   vodPreparoLista = stream_lista_geracao();
   player_voltar_a_esperar();
-  player_toast(i18n("O debrid ainda está preparando o arquivo: tentando de novo em alguns segundos"), 5000);
+  player_toast_ex(i18n("O debrid ainda prepara o arquivo. Nova tentativa em segundos."), 5000, "aj_download", PLR_TOM_INFO);
   return 1;
 }
 static int aguardarPreparoVOD(void) {
@@ -5287,7 +5307,7 @@ static void tentarProximaFonteVOD(void) {
                         : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_vod(atual) >= 0;
     if (!tem) { fonteVODAutomatica = 0; return; }
     player_voltar_a_esperar();
-    player_toast(i18n("Fonte fora do cache: o debrid começa a baixar. Se tocar um aviso curto, tente de novo em alguns minutos."), 7000);
+    player_toast_ex(i18n("Fora do cache: o debrid está baixando. Volte em alguns minutos."), 7000, "aj_download", PLR_TOM_LIMITE);
     (void)pedirProximaFonteVOD(atual, 0);
     return;
   }
@@ -5370,7 +5390,7 @@ static void tentarProximaFonteVOD(void) {
     if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
     player_voltar_a_esperar();
     if (pedirProximaFonteVOD(atual, motivo)) {
-      player_toast(i18n("Fonte falhou, tentando a próxima"), 3000);
+      player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
       player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
       printf("[fonte] failover: fonte %d falhou (motivo=%d); verificando rota seguinte\n", atual, motivo);
     }
@@ -5425,7 +5445,7 @@ static void tentarProximaFonteVOD(void) {
   }
   player_voltar_a_esperar();
   if (!pedirProximaFonteVOD(atual, 0)) return;
-  player_toast(i18n("Fonte falhou, tentando a próxima"), 3000);
+  player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
   player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
   printf("[fonte] automatico VOD descartou %d; verificando proxima (%d/%d)\n",
          atual, fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
@@ -7206,6 +7226,8 @@ void app_evento(const SDL_Event *e) {
   teclaNotar(e);
   if (e->type == SDL_KEYDOWN && !e->key.repeat &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
+  if (e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_RIGHT))
+    modal21_botao_seta(e->key.keysym.sym == SDLK_LEFT ? -1 : 1);
   ilha_ciclo_evento(e);
   // A janela pode parar de receber quadros antes da próxima atualização.
   if (ilha_janela_suspensa()) conquistas_aviso_suspender(1);
@@ -8453,7 +8475,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
         // 2501). O clipe fecha o player sem nada na tela; o aviso diz o que
         // esta acontecendo e o que fazer.
         if (s->foraCache)
-          player_toast_ex(i18n("Fonte fora do cache: o debrid começa a baixar. Se tocar um aviso curto, tente de novo em alguns minutos."), 9000, "aj_download", 0);
+          player_toast_ex(i18n("Fora do cache: o debrid está baixando. Volte em alguns minutos."), 9000, "aj_download", PLR_TOM_LIMITE);
       }
       if (juntos_precarregando()) {
         printf("[juntos] source: selected source delivered to player\n");
@@ -8565,13 +8587,13 @@ static void senseAvancarConserto(Uint32 agora) {
   int passo = farol_conserto_passo(&senseConserto, agora, pos);
   if (passo == FCP_CONSERTOU) {
     int a = farol_conserto_acao(&senseConserto);
-    player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", 0);
+    player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", PLR_TOM_FEITO);
     (void)farolilha_conserto(a, 1);
     senseCancelarConserto();
   } else if (passo == FCP_EXECUTAR_ALT) {
     int altAcao = farol_conserto_acao(&senseConserto);
     if (senseExecutarConserto(altAcao)) {
-      player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", 0);
+      player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
     } else {
       int m = senseConsertoMotivo;
       senseCancelarConserto();
@@ -8636,7 +8658,7 @@ static int senseTentarAutoHeal(int motivo) {
   }
   senseConsertoMotivo = motivo;
   senseConsertoTitulo = player_indice();
-  player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", 0);
+  player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
   printf("[sense] auto-heal iniciou acao=%d alt=%d motivo=%d\n", acao, alt, motivo);
   fflush(stdout);
   return 1;
@@ -9129,7 +9151,7 @@ static void compTrocarLegenda(const char *valor) {
   if (valor && (compIgualSemCaso(valor, "off") || compIgualSemCaso(valor, "desligar") ||
                 strcmp(valor, "-1") == 0)) {
     faixas_escolher_embutida(-1);
-    player_toast_ex(i18n("Legenda desligada"), 2200u, NULL, 0);
+    player_toast_ex(i18n("Legenda desligada"), 2200u, "aj_captions-off", PLR_TOM_INFO);
     return;
   }
 
@@ -9154,16 +9176,16 @@ static void compTrocarLegenda(const char *valor) {
 
   if (prox < 0 || tot <= 0) {
     faixas_escolher_embutida(-1);
-    player_toast_ex(i18n("Legenda desligada"), 2200u, NULL, 0);
+    player_toast_ex(i18n("Legenda desligada"), 2200u, "aj_captions-off", PLR_TOM_INFO);
   } else if (prox < nEmb) {
     const VideoFaixa *f = video_legenda(prox);
     faixas_escolher_embutida(prox);
-    if (f) player_toast_ex(f->rotulo[0] ? f->rotulo : f->idioma, 2200u, NULL, 0);
+    if (f) player_toast_ex(f->rotulo[0] ? f->rotulo : f->idioma, 2200u, "aj_captions", PLR_TOM_INFO);
   } else {
     const Legenda *lg = addons_legenda(prox - nEmb);
     if (lg && lg->url[0]) {
       faixas_escolher_externa(lg);
-      player_toast_ex(lg->rotulo[0] ? lg->rotulo : lg->idioma, 2200u, NULL, 0);
+      player_toast_ex(lg->rotulo[0] ? lg->rotulo : lg->idioma, 2200u, "aj_captions", PLR_TOM_INFO);
     } else {
       faixas_escolher_embutida(-1);
     }
@@ -9189,7 +9211,7 @@ static void compTrocarAudio(const char *valor) {
     const VideoFaixa *af = video_audio(prox);
     legsync_audio_trocou();
     video_escolher_audio(prox);
-    if (af) player_toast_ex(af->rotulo[0] ? af->rotulo : af->idioma, 2200u, NULL, 0);
+    if (af) player_toast_ex(af->rotulo[0] ? af->rotulo : af->idioma, 2200u, "aj_audio-lines", PLR_TOM_INFO);
   }
 }
 
@@ -9255,7 +9277,7 @@ static void compPassoSala(Uint32 agora) {
         if (compPediuSala) {
           compPediuSala = 0;
           compPediuSalaNome[0] = '\0';
-          ilha_avisar("companion", ILHA_INFO, "aj_smartphone",
+          ilha_avisar("companion", ILHA_OK, "aj_smartphone",
                       i18n("Convite enviado ao celular."), 2500u, 0);
         }
       }
@@ -9289,7 +9311,7 @@ static void salvarAlternarIndice(int idx) {
             ilhasalvar_aviso(c, entrar);
             if (player_aberto() && !juntosui_cobre_tela())
               player_toast_ex(entrar ? i18n("Salvo na biblioteca") : i18n("Removido da biblioteca"),
-                              2500u, "aj_smartphone", 0);
+                              2500u, entrar ? "aj_check" : "aj_bookmark-x", PLR_TOM_FEITO);
           }
         }
 }
@@ -9484,9 +9506,9 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
       msg = cmd->linkLb[0] ? i18n("Link do Letterboxd salvo pelo celular")
                            : i18n("Resenha atualizada pelo celular");
       if (player_aberto() && !juntosui_cobre_tela())
-        player_toast_ex(msg, 2500u, "aj_smartphone", 0);
+        player_toast_ex(msg, 2500u, "aj_smartphone", PLR_TOM_FEITO);
       else
-        ilha_avisar("companion", ILHA_INFO, "aj_smartphone", msg, 2500u, 0);
+        ilha_avisar("companion", ILHA_OK, "aj_smartphone", msg, 2500u, 0);
       break;
     }
     case COMP_CMD_DIARIO_ATUALIZADO: {
@@ -9500,9 +9522,9 @@ static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
         companion_definir_diario(tot);
       }
       if (player_aberto() && !juntosui_cobre_tela())
-        player_toast_ex(msg, 2500u, "aj_smartphone", 0);
+        player_toast_ex(msg, 2500u, "aj_smartphone", PLR_TOM_FEITO);
       else
-        ilha_avisar("companion", ILHA_INFO, "aj_smartphone", msg, 2500u, 0);
+        ilha_avisar("companion", ILHA_OK, "aj_smartphone", msg, 2500u, 0);
       break;
     }
     default:
@@ -9642,6 +9664,11 @@ static void pendrivePasso(Uint32 agora) {
     m.nBotoes = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Escolher usos"));
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
+    if (layout_tv_ativo()) {
+      snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Armazenamento"));
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_hard-drive");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_clock");
+    }
     a.chave = "pendrive"; a.tipo = ILHA_INFO; a.icone = "aj_usb"; a.texto = i18n("Pendrive novo"); a.meta = tam; a.ms = 9000u; a.modal = &m;
     ilha_avisar_ex(&a);
   } else if (ev < 0) {
@@ -9688,7 +9715,7 @@ static void companionPasso(float dt, Uint32 agora) {
         if (central_aberta())
           central_avisar(av);
         else if (player_aberto() && !juntosui_cobre_tela())
-          player_toast_ex(av, 3000u, "aj_smartphone", 0);
+          player_toast_ex(av, 3000u, "aj_smartphone", PLR_TOM_INFO);
         else
           ilha_avisar("companion", ILHA_INFO, "aj_smartphone", av, 3000u, 0);
       }
@@ -10741,8 +10768,8 @@ void app_atualizar(float dt, Uint32 agora) {
         : i18n("Dolby Vision não abriu nesta fonte. Continuando em HDR10.");
       // The island is hidden while a film plays: the player's own toast is
       // what the person sees there (the island alone showed it after exit).
-      if (player_aberto()) player_toast_ex(t, 6000u, "aj_info", 1);   // F2Cwo: aviso em ambar
-      else ilha_avisar("dv-mkv", ILHA_INFO, NULL, t, 6000u, 0);
+      if (player_aberto()) player_toast_ex(t, 6000u, "aj_tv", PLR_TOM_LIMITE);   // F2Cwo: aviso em ambar
+      else ilha_avisar("dv-mkv", ILHA_LIMITE, "aj_tv", t, 6000u, 0);
     } }
   player_validar_retido(agora);
 #ifdef NV_TPK
@@ -10955,10 +10982,10 @@ void app_atualizar(float dt, Uint32 agora) {
   { static int avisado;
     int fora = sync_addons_fora();
     if (fora && !avisado) {
-      ilha_avisar("conta-fora", ILHA_INFO, NULL,
+      ilha_avisar("conta-fora", ILHA_LIMITE, "aj_cloud-off",
                   fora == 1
                     ? i18n("Servidor da conta Nuvio fora do ar — usando seus addons salvos")
-                    : i18n("Servidor da conta Nuvio fora do ar — seus addons voltam quando ele responder"),
+                    : i18n("Conta Nuvio fora do ar. Os addons voltam com ela."),
                   9000u, 0);
       avisado = 1;
     } else if (!fora && avisado) {
@@ -11418,6 +11445,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // Da pagina do titulo, um titulo escolhido no painel de Salvos/avisos TROCA a
   // pagina (a de baixo fecha seca). So esse pedido: os demais seguem de fora.
   abrirTituloDoPainel();
+  abrirDaFolha();
   if (!detail_aberto() && !player_aberto()) {
     const char *alvo = recomenda_pediu_abrir();   // mesmo contrato, outra origem
     int cenaNova = 0;
@@ -12512,7 +12540,7 @@ void app_atualizar(float dt, Uint32 agora) {
         // Tocou por outra fonte, mas um servico de debrid ficou de fora por
         // conta sem plano: diz uma vez por sessao, sem bloquear nada.
         { int novo = debrid_sem_plano_novo();
-          if (novo) player_toast_ex(i18n(debrid_sem_plano_frase(novo)), 7000, "aj_triangle-alert", 1); }
+          if (novo) player_toast_ex(i18n(debrid_sem_plano_frase(novo)), 7000, "aj_triangle-alert", PLR_TOM_FALHA); }
         if (!player_id_canal()[0]) {
           fonteVODAutomatica = eraNextManual ? 0 : 1;
           // Aberta antes do veredito: a contagem e o relogio dos 15 s sem sinal
@@ -12705,7 +12733,7 @@ void app_atualizar(float dt, Uint32 agora) {
                livePos, video_bufferando_ms(), canalFonteIdx, liveStall.tentativa,
                NV_LS_MAX, nv_ls_espera_ms(liveStall.tentativa));
         fflush(stdout);
-        player_toast_ex(i18n("Conexão caiu, reconectando…"), 4000, "aj_wifi-off", 1);
+        player_toast_ex(i18n("Conexão caiu, reconectando…"), 4000, "aj_wifi-off", PLR_TOM_LIMITE);
       } else if (ls == NV_LS_REABRIR) {
         const Stream *mesma = stream_item(canalFonteIdx);
         if (mesma) {
@@ -13066,7 +13094,7 @@ void app_atualizar(float dt, Uint32 agora) {
       if (farol_registrar_resultado) farol_registrar_resultado(fa, 1);
     } else if (fa == FAROL_A_ENVIAR_REGISTRO) {
       avisos_enviar_registro_atual();
-      player_toast(i18n(FT_ENVIANDO), 3500u);
+      player_toast_ex(i18n(FT_ENVIANDO), 3500u, "aj_send", PLR_TOM_INFO);
       if (farol_registrar_resultado) farol_registrar_resultado(fa, 1);
     } else if (fa > 0) {
       int ok = farolExecutarAcaoApp(fa, 0);
