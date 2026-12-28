@@ -987,6 +987,23 @@ int main(void) {
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
   assert(!strcmp(r.blocos[0].titulos[2].imdb, "tt0816692"));
 
+  // Quando os dois nomes estao abreviados, cada metade ainda vale para a sua obra.
+  mockCatN = 5;
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt15398776");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Oppenheimer");
+  snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Drama");
+  mockCat[4].nota = 83;
+  senseacao_resolver_local("Comparar Inter e Oppen", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  { int viInter = 0, viOppen = 0;
+    for (int i = 0; i < r.blocos[0].nTitulos; i++) {
+      viInter |= !strcmp(r.blocos[0].titulos[i].imdb, "tt0816692");
+      viOppen |= !strcmp(r.blocos[0].titulos[i].imdb, "tt15398776");
+    }
+    assert(viInter && viOppen); }
+  popularCatalogo();
+
   // Duas versoes com o mesmo nome podem ser comparadas quando a frase repete
   // o titulo; sem um terceiro pedido, nenhum filme extra entra so por compartilhar
   // palavras com um titulo exato.

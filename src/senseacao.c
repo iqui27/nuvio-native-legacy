@@ -930,8 +930,9 @@ static int tituloTodoDito(const char *nt, char tokens[][32], int nTok) {
 }
 static int ehPedidoVago(const char *norm);
 static void canonFraseBusca(const char *in, char *out, size_t cap);
-static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilme,
-                            int soTipoSerie, int soCurto, SenseTitulo *out) {
+static int buscarNoCatalogoModo(const char *consulta, int maxTitulos, int soTipoFilme,
+                                int soTipoSerie, int soCurto, SenseTitulo *out,
+                                int modoComparacao) {
   char normQ[256], tokens[10][32];
   int nTok = 0, totalCat, got = 0;
   int bestIdx[64];
@@ -1055,7 +1056,7 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
         ptNome += (noTitulo ? 30 : 0) + (naDirecao ? 15 : 0);
       }
       if (ptNome && (score > 0 || !nNome || 2 * nAchou > nNome || tituloExato ||
-                     tituloTodoDito(nt, tokens, nTok)))
+                     (modoComparacao && nAchou > 0) || tituloTodoDito(nt, tokens, nTok)))
         score += ptNome;
       if (score > 0) {
         if (tituloExato) score += 32;
@@ -1137,6 +1138,11 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     preencherSenseTituloDeCat(bestIdx[k], ci, mot, &out[got++]);
   }
   return got;
+}
+
+static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilme,
+                            int soTipoSerie, int soCurto, SenseTitulo *out) {
+  return buscarNoCatalogoModo(consulta, maxTitulos, soTipoFilme, soTipoSerie, soCurto, out, 0);
 }
 
 static void canonFraseBusca(const char *in, char *out, size_t cap) {
@@ -3947,7 +3953,7 @@ void senseacao_resolver_local(const char *frase, SenseResposta *out) {
         consultaBusca = complemento;
       }
       if (buscarComplemento)
-        nAchados = buscarNoCatalogo(consultaBusca, 3, soFilme, soSerie, 0, achados);
+        nAchados = buscarNoCatalogoModo(consultaBusca, 3, soFilme, soSerie, 0, achados, 1);
       if (!buscaInfo.nTok) nAchados = 0;
     }
     for (int i = 0; i < nAchados && bc->nTitulos < 3; i++) {
