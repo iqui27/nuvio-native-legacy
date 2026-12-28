@@ -126,6 +126,13 @@ int main(int argc, char **argv) {
   assert(!ass_glifo_arabe_reparar_locked());
   pthread_mutex_unlock(&assTrava);
 
+  ass_glifo_faltando_fonte("Glyph 0x644 not found, selecting one more font for (Outra Fonte Parcial, 400, 0)");
+  assert(ass_fonte_ruim_arabe("Outra Fonte Parcial"));
+  __atomic_store_n(&assGlifoArabeFaltou, 1, __ATOMIC_RELAXED);
+  pthread_mutex_lock(&assTrava);
+  assert(ass_glifo_arabe_reparar_locked());
+  pthread_mutex_unlock(&assTrava);
+
   assrender_geracao(2);
   free(fonte);
   n = 0;

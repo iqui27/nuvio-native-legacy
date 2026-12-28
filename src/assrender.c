@@ -565,6 +565,7 @@ static int assFallbacks;      // fallback font picks since the last ass_set_font
 static int assFonteNovaTarde; // an attached font was added since the last ass_set_fonts (assTrava)
 static int assGlifoArabeFaltou;       // libass reported an Arabic glyph missing (atomic)
 static unsigned assGlifoArabeVerRefeita; // assTrackStyleVer already repaired once
+static int assGlifoArabeRuinsVistos = -1; // bad-family count covered by that repair
 
 /* Letters and digits of a font name, lower case: "Times New Roman" and
  * "TimesNewRomanPSMT" share "timesnewroman". 0 when the name has a byte
@@ -4506,13 +4507,16 @@ static int ass_trilha_arabe_refazer_locked(void) {
 
 /* A font can pass the cheap Arabic-capability probe (it has alef) and still
  * miss the other letters in the line. libass tells us only while drawing;
- * when it does, decide the authored lines again once per track/style version.
+ * when it does, decide the authored lines again once per track/style version,
+ * and once more whenever a different family is proved bad in a later scene.
  * assTrava held. 1 = the text changed and the current frame must be redone. */
 static int ass_glifo_arabe_reparar_locked(void) {
+  int ruins = assNFontesRuinsArabe;
   if (!__atomic_exchange_n(&assGlifoArabeFaltou, 0, __ATOMIC_RELAXED)) return 0;
   if (!assTrack || !assVistoNaskh || __atomic_load_n(&assTextoSimples, __ATOMIC_ACQUIRE) ||
-      assGlifoArabeVerRefeita == assTrackStyleVer) return 0;
+      (assGlifoArabeVerRefeita == assTrackStyleVer && ruins == assGlifoArabeRuinsVistos)) return 0;
   assGlifoArabeVerRefeita = assTrackStyleVer;
+  assGlifoArabeRuinsVistos = ruins;
   if (!ass_trilha_arabe_refazer_locked()) return 0;
   assGlifoArabeVerRefeita = assTrackStyleVer;
   fprintf(stderr, "[ass] glifo arabe ausente na fonte escolhida: linhas refeitas com Noto Naskh\n");
