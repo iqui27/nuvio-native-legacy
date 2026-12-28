@@ -108,14 +108,38 @@ static void um(CatItem *c, const char *imdb, const char *tipo, int t, int e, int
   snprintf(c->tipo, sizeof c->tipo, "%s", tipo);
   c->temporada = t; c->episodio = e; c->progresso = prog; c->retomadoMs = ms;
 }
+// Next episodes that both services suggest (case 6): what each one sends.
+static const struct {
+  const char *trakt, *nomeTrakt, *simkl, *nomeSimkl; int epTrakt, epSimkl; long long msTrakt, msSimkl;
+  const char *fica, *nome;
+} PROX[] = {
+  { "tt800:1:2", "", "tt800:1:2", "Simkl name", 2, 2, 500000, 500000, "tt800:1:2", "Simkl name" },  // a tie
+  { "tt801:1:2", "", "tt801:1:2", "Simkl name", 2, 2, 500009, 500000, "tt801:1:2", "Simkl name" },  // Trakt newer
+  { "tt802:1:2", "", "tt802:1:2", "Simkl name", 2, 2, 500000, 500009, "tt802:1:2", "Simkl name" },  // Simkl newer
+  { "tt803:1:3", "", "tt803:1:2", "Simkl name", 3, 2, 500009, 500000, "tt803:1:3", "" },            // another episode
+  { "tt804:1:2", "Sheet name", "tt804:1:2", "Simkl name", 2, 2, 500009, 500000, "tt804:1:2", "Sheet name" },
+  { "tt805:1:2", "", "tt805:1:2", "", 2, 2, 500009, 500000, "tt805:1:2", "" },                      // no name at all
+};
+#define N_PROX ((int)(sizeof PROX / sizeof *PROX))
+static int soProximos = 0;
+static int proximoTeste(const char *id) { return soProximos && !strncmp(id, "tt80", 4); }
+static int proximos(CatItem *s, int doSimkl) {
+  for (int i = 0; i < N_PROX; i++) {
+    um(&s[i], doSimkl ? PROX[i].simkl : PROX[i].trakt, "series", 1, doSimkl ? PROX[i].epSimkl : PROX[i].epTrakt, 0,
+       doSimkl ? PROX[i].msSimkl : PROX[i].msTrakt);
+    snprintf(s[i].nomeEpisodio, sizeof s[i].nomeEpisodio, "%s", doSimkl ? PROX[i].nomeSimkl : PROX[i].nomeTrakt);
+  }
+  return N_PROX;
+}
 int   simkl_continuar(CatItem *s, int m) {
+  if (soProximos) return m < N_PROX ? 0 : proximos(s, 1);
   if (m < 3) return 0;
   um(&s[0], "tt500:1:8", "series", 1, 8, 30, 800000);   // a mesma obra do Trakt
   um(&s[1], "tt600", "series", 1, 2, 10, 700000);
   um(&s[2], "tt600:1:2", "series", 1, 2, 10, 700001);   // duplicata dentro do Simkl
   return 3;
 }
-int   simkl_e_a_seguir(const char *id)     { (void)id; return 0; }
+int   simkl_e_a_seguir(const char *id)     { return proximoTeste(id); }
 int   simkl_plantowatch(CatItem *s, int m) { (void)s; (void)m; return 0; }
 int   ajustes_salvos_no_simkl(void)        { return 0; }
 int   trakt_enfeitar_lote(CatItem *s, int n) { (void)s; return n; }
@@ -124,7 +148,7 @@ int   trakt_lista_cresc(const char *q, CatItem **s, int m) { (void)q; (void)s; (
 // O servico social proprio (recomenda.c) fica fora deste teste: a uniao e so o que o Trakt trouxe.
 int   recomenda_social_mesclar(CatItem *i, int nTrakt, int max) { (void)i; (void)max; return nTrakt; }
 int   trakt_social(CatItem *s, int m)      { (void)s; (void)m; return 0; }
-int   trakt_e_a_seguir(const char *id)     { (void)id; return 0; }
+int   trakt_e_a_seguir(const char *id)     { return proximoTeste(id); }
 int   trakt_progresso_ocultar(const char *i, int o) { (void)i; (void)o; return 0; }
 // "A seguir" da conta (#199): sem vistos aqui, e com o Trakt "no ar" o caminho
 // nem roda. So para linkar.
@@ -152,6 +176,7 @@ int   arte_reserva_registrar(const char *url, const char *imdb, int poster) {
 int trakt_continuar(CatItem *s, int m) {
   int i;
   if (m < 6 || !traktLigado) return 0;
+  if (soProximos) return proximos(s, 0);
   // 5 gravacoes do mesmo episodio pausado (chave de episodio) + a serie por chave pura
   for (i = 0; i < 3; i++) um(&s[i], "tt500:1:8", "series", 1, 8, 30, 900000 - i);
   um(&s[3], "tt500", "series", 1, 8, 30, 899000);       // chave da serie
@@ -255,6 +280,21 @@ int main(void) {
   assert(quantos("tt500") == 0);
   agora += 10; ciclo();
   assert(quantos("tt500") == 0 && quantos("tt600") == 1);
+  // 6. Both services suggest the same next episode and only Simkl has its name: the
+  //    card is the one the usual rule picks, and it keeps the name.
+  soProximos = 1; ciclo();
+  assert(nContinuar() == N_PROX);
+  { const CatFileira *f = fileiraPorChave("continue_watching");
+    int ruins = 0;
+    for (int i = 0; i < N_PROX; i++) {
+      const CatItem *c = NULL;
+      for (int k = 0; k < f->n; k++)
+        if (!strcmp(cat_item(f->ini + k)->imdb, PROX[i].fica)) c = cat_item(f->ini + k);
+      if (c && !strcmp(c->nomeEpisodio, PROX[i].nome)) continue;
+      printf("FAIL %s: name \"%s\", expected \"%s\"\n", PROX[i].fica, c ? c->nomeEpisodio : "(no card)", PROX[i].nome);
+      ruins++;
+    }
+    assert(!ruins); }
   puts("cwdup244: tudo ok");
   return 0;
 }

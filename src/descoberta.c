@@ -4017,6 +4017,10 @@ static int montarContinuar(CatItem *saida, int max) {
     repetidos++;
     if (candidatoVence(&doSimkl[i], remotos[achou]))
       remotos[achou] = &doSimkl[i];
+    // The card that stays has no name for this same episode: keep Simkl's.
+    else if (!remotos[achou]->nomeEpisodio[0] && !strcmp(remotos[achou]->imdb, doSimkl[i].imdb))
+      snprintf(remotos[achou]->nomeEpisodio, sizeof remotos[achou]->nomeEpisodio, "%s",
+               doSimkl[i].nomeEpisodio);
   }
   // D6: server progress joins every CW source selection. Keep the same
   // newest-wins and removal rules, without importing it into account storage.
