@@ -1304,7 +1304,9 @@ int main(int argc, char **argv) {
   const char *dirArte = NULL;
   if (argc > 1 && argv[1][0] != '{') dirArte = argv[1];
   else if (argc > 1) {
-    char link[DL_URL_MAX + 1];
+    // Um byte a mais: um link grande demais fica com DL_URL_MAX + 1 depois do
+    // corte e o parser o recusa inteiro, em vez de executar so o prefixo valido.
+    char link[DL_URL_MAX + 2];
     if (js_texto(argv[1], NULL, "contentTarget", link, sizeof link) ||
         js_texto(argv[1], NULL, "url", link, sizeof link))
       deeplink_postar(link);
