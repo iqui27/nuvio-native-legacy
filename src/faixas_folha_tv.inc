@@ -10,6 +10,7 @@ typedef struct { int id, lin; GfxRect r; } HubCel;
 typedef struct { int numero, stream, indice, ordinal; } HubAudioId;
 static struct {
   int pag, volta;              // a folha aberta; de qual delas se saiu para uma lista (0 = nenhuma)
+  int atalho;                  // linha de origem ao cruzar Áudio e Legendas
   int foco, regua;             // o item em foco; regua aberta (HI_ATRASO, HI_AATRASO, HI_VEL, HI_VOL)
   int antes;                   // o valor de antes da regua, para o Voltar
   int opcao, nAudio, chaveAudio;     // em foco (-1 = recolhida), tamanho e abertura da lista
@@ -71,7 +72,7 @@ static int hubTemOutra(void) {
 
 // --- o lugar de cada item ---------------------------------------------------------
 static int hubMontar(HubCel *c, float *alt, float *fio) {
-  int n = 0, lin = 0, k = 0, par[4];
+  int n = 0, lin = 0, k = 0, par[5];
   float y = 12.0f;
 #define CEL(ID, X, W, H) c[n++] = (HubCel){ ID, lin, { X, y, W, H } }
   if (hub.pag == HB_LEGENDAS) {
@@ -85,10 +86,16 @@ static int hubMontar(HubCel *c, float *alt, float *fio) {
     if (noiteVisivel()) par[k++] = HI_NOITE;
     if (atrasoVisivel()) par[k++] = HI_AATRASO;
     if (hubTemOutra()) par[k++] = HI_OUTRA;
-    if (volFocavel() && k < 4) par[k++] = HI_VOL;
+    if (volFocavel()) par[k++] = HI_VOL;
   }
-  for (int i = 0; i < k; i += 2) {   // dois por fileira; o que sobra ocupa a fileira toda
-    if (i + 1 < k) { CEL(par[i], 28, 346, 104); CEL(par[i + 1], 386, 346, 104); } else CEL(par[i], 28, 704, 104);
+  for (int i = 0; i < k; ) {   // dois por fileira; o que sobra ocupa a fileira toda
+    // Com os cinco controles, o atraso ocupa a linha do meio. A última
+    // fileira mantém Áudio de outra versão e Volume lado a lado.
+    if (i + 1 == k || (k == 5 && par[i] == HI_AATRASO)) {
+      CEL(par[i], 28, 704, 104); i++;
+    } else {
+      CEL(par[i], 28, 346, 104); CEL(par[i + 1], 386, 346, 104); i += 2;
+    }
     lin++; y += 116;
   }
   *fio = y; y += 12.0f;
@@ -105,13 +112,18 @@ static int hubMontar(HubCel *c, float *alt, float *fio) {
   *alt = y + 24.0f;
   return n;
 }
-static int hubAchar(const HubCel *c, int n) { for (int i = 0; i < n; i++) if (c[i].id == hub.foco) return i; return 0; }
+static int hubHabilitado(int id) { return id != HI_VEL || velFocavel(); }
+static int hubAchar(const HubCel *c, int n) {
+  for (int i = 0; i < n; i++) if (c[i].id == hub.foco && hubHabilitado(c[i].id)) return i;
+  return 0;
+}
 
 static void hubIr(int pag) {
   hub.pag = pag; hub.volta = 0; hub.regua = 0; hub.opcao = -1; hub.foco = pag == HB_AUDIO ? HI_FAIXA : HI_LEG;
   modo = pag == HB_LEGENDAS; coluna = modo; ctl = -1;
 }
 static void hubAbrir(int col) {
+  hub.atalho = 0;
   hub.opcao = -1; hub.regua = 0; memset(hub.f, 0, sizeof hub.f);
   if (etvLigado() && !player_id_canal()[0]) hubIr(col == 1 ? HB_LEGENDAS : HB_AUDIO); else hub.pag = hub.volta = 0;
 }
@@ -125,6 +137,15 @@ static int hubVoltar(void) {
 }
 
 static int hubFoiOutra(void) { return hub.volta == HB_AUDIO && hub.foco == HI_OUTRA; }
+// O atalho inverso e Voltar percorrem a mesma ligação. Só há uma origem,
+// mesmo se a pessoa abrir uma lista de faixas antes de voltar.
+static void hubCruzar(int id) {
+  int origem = hub.atalho;
+  faixas_abrir_em(id == HI_IRLEG);
+  if (!hub.pag) return;
+  if (origem) hub.foco = origem;
+  else hub.atalho = id;
+}
 int faixas_previa_estilo(void) { return faixas_estilo_topo() && hub.regua != HI_ATRASO; }   // no atraso, quem serve e a fala do filme
 static int hubReguaFechou(void) { return hub.regua == HI_ATRASO && ctl < 0 && hubVoltar(); }
 
@@ -225,7 +246,7 @@ static void hubAgir(int id) {
     case HI_BUSCA: hubSair(); legendasui_abrir_busca(); break;
     case HI_TODAS: hubSair(); legendasui_abrir_todas(); break;
     case HI_ESTILO: hubSair(); coluna = FX_COL_ESTILO; ctl = ctlVis = -1; ctlAnim = 0.0f; break;
-    case HI_IRAUDIO: case HI_IRLEG: faixas_abrir_em(id == HI_IRLEG); break;
+    case HI_IRAUDIO: case HI_IRLEG: hubCruzar(id); break;
     case HI_AATRASO:
       if (!atrasoVisivel()) break;
       hub.regua = id; hub.antes = atrasoMs(); hub.reg = (float)hubRegI(); break;
@@ -266,7 +287,11 @@ static void hubTecla(const SDL_Event *e) {
     else if (k == SDLK_LEFT || k == SDLK_RIGHT) hubRegPasso(k == SDLK_RIGHT ? 1 : -1);
     return;
   }
-  if (voltar) { aberta = 0; return; }
+  if (voltar) {
+    if (hub.atalho) hubCruzar(hub.atalho == HI_IRLEG ? HI_IRAUDIO : HI_IRLEG);
+    else aberta = 0;
+    return;
+  }
   n = hubMontar(c, &h, &y); i = hubAchar(c, n); hub.foco = c[i].id;
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = k == SDLK_RIGHT ? 1 : -1;
@@ -274,16 +299,22 @@ static void hubTecla(const SDL_Event *e) {
 #ifdef NV_TPK
     else if (c[i].id == HI_AATRASO && c[i].r.w > 600.0f) { hubAgir(HI_AATRASO); hubRegPasso(d); }
 #endif
-    else if (i + d >= 0 && i + d < n && c[i + d].lin == c[i].lin) hub.foco = c[i + d].id;
+    else if (i + d >= 0 && i + d < n && c[i + d].lin == c[i].lin && hubHabilitado(c[i + d].id)) hub.foco = c[i + d].id;
   } else if (k == SDLK_UP || k == SDLK_DOWN) {
-    int lin = c[i].lin + (k == SDLK_DOWN ? 1 : -1); float melhor = 1e9f, cx = c[i].r.w > 600.0f ? 0.0f : c[i].r.x + c[i].r.w * .5f;
-    for (int j = 0; j < n; j++) if (c[j].lin == lin) { float d = c[j].r.w > 600.0f ? 0.0f : fabsf(c[j].r.x + c[j].r.w * .5f - cx); if (d < melhor) { melhor = d; alvo = j; } }
+    int passo = k == SDLK_DOWN ? 1 : -1;
+    float melhor = 1e9f, cx = c[i].r.w > 600.0f ? 0.0f : c[i].r.x + c[i].r.w * .5f;
+    for (int lin = c[i].lin + passo; alvo < 0 && lin >= 0 && lin <= c[n - 1].lin; lin += passo) {
+      for (int j = 0; j < n; j++) if (c[j].lin == lin && hubHabilitado(c[j].id)) {
+        float d = c[j].r.w > 600.0f ? 0.0f : fabsf(c[j].r.x + c[j].r.w * .5f - cx);
+        if (d < melhor) { melhor = d; alvo = j; }
+      }
+    }
     if (alvo >= 0) hub.foco = c[alvo].id;
   } else if (ok) hubAgir(c[i].id);
 }
 static int hubRaiz(void) { return aberta && hub.pag && !hub.regua && hub.opcao < 0; }
-static void hubFocarPt(int id, int b) { (void)b; if (hubRaiz()) hub.foco = id; }
-static void hubAtivarPt(int id, int b) { (void)b; if (hubRaiz()) { hub.foco = id; hubAgir(id); } }
+static void hubFocarPt(int id, int b) { (void)b; if (hubRaiz() && hubHabilitado(id)) hub.foco = id; }
+static void hubAtivarPt(int id, int b) { (void)b; if (hubRaiz() && hubHabilitado(id)) { hub.foco = id; hubAgir(id); } }
 static void hubAudioPt(int i, int chave) {
   if (aberta && hub.pag == HB_AUDIO && chave == hub.chaveAudio && hubAudioValido()) hubFocarAudio(i);
 }
@@ -332,7 +363,7 @@ static void hubIlustra(int id, float xr, float cy, float f, float a) {
     for (int i = 0; i < 5; i++) { static const float H[] = { 10, 22, 30, 18, 10 }; etvBarra(xr - 108 + 8 * i, cy + 8 - H[i] * .5f, 4, H[i], t, a * (on ? 1.0f : .45f)); }
     etvBarra(xr - 48, cy + 18, 34, 5, t, a * (on ? 1.0f : .26f));
   } else if (id == HI_AATRASO) {
-    float d = anim_clamp((float)ajustes_audio_offset_ms() / 500.0f, -1, 1) * 22.0f;
+    float d = anim_clamp((float)atrasoMs() / 500.0f, -1, 1) * 22.0f;
     for (int i = 0; i < 3; i++) gfx_cor((GfxRect){ xr - 96 + 30 * i, cy - 26, 26, 22 }, .2f, GFX_TOK_RGB(NV_C_FLOW00_PHOTO_FIXTURE_LIGHT), a);
     for (int i = 0; i < 9; i++) { static const float H[] = { 8, 18, 12, 22, 14, 20, 10, 16, 8 }; etvBarra(xr - 92 + d + 9 * i, cy + 16 - H[i] * .5f, 4, H[i], t, a); }
   }
@@ -466,7 +497,7 @@ static void hubCorpo(GfxRect c, float a) {
     if ((i == sel) != pass) continue;
     ftv_foco(&hub.f[id], i == sel, dt); f = hub.f[id].x; cy = r.y + r.h * .5f;
     if (id == HI_VEL && !velFocavel()) ac *= .45f;
-    if (a > .99f && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, hubFocarPt, hubAtivarPt, id, 0);
+    if (a > .99f && ponteiro_ativo() && hubHabilitado(id)) ponteiro_alvo(r.x, r.y, r.w, r.h, hubFocarPt, hubAtivarPt, id, 0);
     ftv_item_ini(r, f);
     if (hubGrande(id)) hubCartaoGrande(id, r, f, ac);
     else if (!hubLinha(id)) {

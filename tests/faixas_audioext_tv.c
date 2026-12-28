@@ -90,6 +90,7 @@ static int trocasAudio, lembrancasAudio, canalTv;
 static unsigned fonteTeste = 1;
 unsigned player_fonte_geracao(void) { return fonteTeste; }
 static int mockAtrasoSup = 0, mockAtrasoMs = 0;
+static int mockVolumeSup, mockNoiteSup, mockVolume = 100;
 static int viuIconeVolOk = 0, viuIconeVolRuim = 0;
 #ifdef NV_TOUCH_UI
 float nv_layout_w = 1920.0f, nv_layout_h = 1080.0f;
@@ -295,9 +296,12 @@ int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) { sta
 void audioesc_lembrar_faixa(const char *idioma, const char *codec, const char *rotulo, int canais, int numero) { lembrancasAudio++; }
 void cacheboost_backend_ganho(int pct) { }
 int cacheboost_ganho_estado(void) { static int z; return z; }
-int cacheboost_suportado(void) { static int z; return z; }
-int cacheboost_volume(void) { static int z; return z; }
-int cacheboost_volume_passo(int dir) { static int z; return z; }
+int cacheboost_suportado(void) { return mockVolumeSup; }
+int cacheboost_volume(void) { return mockVolume; }
+int cacheboost_volume_passo(int dir) {
+  if (mockVolumeSup && mockVolume + dir * 10 >= 0 && mockVolume + dir * 10 <= 200) mockVolume += dir * 10;
+  return mockVolume;
+}
 const CatEp  * cat_episodio(int indiceItem, int i) { return NULL; }
 const CatItem * cat_item(int i) { return NULL; }
 int cat_n_episodios(int indiceItem) { static int z; return z; }
@@ -353,8 +357,8 @@ void ling_normalizar(const char *raw, char *out, unsigned tam) { }
 int ling_tem_nome(const char *codigo) { return codigo && codigo[0]; }
 void mkvass_iniciar_ordinal(const char *url, int ordinalFaixa) { }
 void mkvass_parar(void) { }
-int modonoite_capacidade(void) { static int z; return z; }
-int modonoite_suportado(void) { static int z; return z; }
+int modonoite_capacidade(void) { return mockNoiteSup ? MN_CAP_PROCESSA : 0; }
+int modonoite_suportado(void) { return mockNoiteSup; }
 int player_aberto(void) { static int z; return z; }
 int player_indice(void) { static int z; return z; }
 void player_legenda_sobre_veu(void) { }
@@ -419,8 +423,8 @@ void video_tpk_tba_rotulo(int k, char *nome, unsigned long nn, char *sub, unsign
 void video_tpk_tba_soltar(void) { }
 void video_velocidade(int centesimos) { }
 int video_velocidade_atual(void) { static int z; return z; }
-int video_velocidade_bloqueada(void) { static int z; return z; }
-static int velocidadeTeste;
+static int velocidadeTeste, velocidadeBloqueadaTeste;
+int video_velocidade_bloqueada(void) { return velocidadeBloqueadaTeste; }
 int video_velocidade_suportada(void) { return velocidadeTeste; }
 int xtream_url_limitada(const char *url) { static int z; return z; }
 #pragma GCC diagnostic pop
@@ -664,8 +668,28 @@ static void testarCartoesTv(void) {
   CHECA(idiomasTeste && passoIdiomaTeste == -1, "subtitle shortcut opens the adjacent language");
   tecla(SDLK_RETURN);
   CHECA(!idiomasTeste && hub.pag == HB_LEGENDAS && hub.foco == HI_LEG, "subtitle OK returns to the card");
+  tecla(SDLK_ESCAPE);
+  CHECA(aberta && hub.pag == HB_AUDIO && hub.foco == HI_IRLEG, "Back returns to the subtitles shortcut in audio");
+  tecla(SDLK_RETURN);
+  CHECA(hub.pag == HB_LEGENDAS, "the same shortcut can be opened again");
   hubAtivarPt(HI_IRAUDIO, 0); tecla(SDLK_ESCAPE);
   CHECA(!aberta, "Back at the root closes the sheet");
+  faixas_abrir_em(1); hubAtivarPt(HI_IRAUDIO, 0);
+  tecla(SDLK_RETURN); tecla(SDLK_ESCAPE);
+  CHECA(aberta && hub.pag == HB_AUDIO && hub.foco == HI_FAIXA, "Back first closes the audio list");
+  evento(SDL_KEYDOWN, SDLK_ESCAPE, 0); evento(SDL_KEYDOWN, SDLK_ESCAPE, 0); evento(SDL_KEYUP, SDLK_ESCAPE, 0);
+  CHECA(aberta && hub.pag == HB_LEGENDAS && hub.foco == HI_IRAUDIO, "held Back returns once to the audio shortcut in subtitles");
+  tecla(SDLK_ESCAPE);
+  CHECA(!aberta, "crossing sheets does not create a Back loop");
+  velocidadeTeste = velocidadeBloqueadaTeste = 1;
+  faixas_abrir_em(0); tecla(SDLK_DOWN);
+  CHECA(hub.foco != HI_FAIXA && hub.foco != HI_VEL, "Down skips disabled speed during passthrough");
+  hubAtivarPt(HI_VEL, 0);
+  CHECA(hub.foco != HI_VEL && !hub.regua, "pointer cannot open a disabled speed ruler");
+  tecla(SDLK_UP);
+  CHECA(hub.foco == HI_FAIXA, "Up also skips a disabled speed row");
+  tecla(SDLK_ESCAPE);
+  velocidadeTeste = velocidadeBloqueadaTeste = 0;
   canalTv = 1; faixas_abrir_em(0);
   CHECA(!hub.pag, "live channels keep the previous menu");
   tecla(SDLK_ESCAPE); canalTv = 0;
@@ -691,6 +715,34 @@ int main(void) {
   testarCartoesTv();
 
 #ifdef NV_ANDROID
+  /* The full set of five controls must fit, including when the audio delay
+   * experiment is available while playing a title with a second source. */
+  osdNovoTeste = velocidadeTeste = mockAtrasoSup = mockNoiteSup = mockVolumeSup = 1;
+  totalSources = 3;
+  faixas_abrir_em(0);
+  {
+    HubCel cells[HB_MAX]; float height, line;
+    int count = hubMontar(cells, &height, &line), seen[HI_N] = {0};
+    for (int j = 0; j < count; j++) seen[cells[j].id]++;
+    CHECA(seen[HI_VEL] == 1 && seen[HI_NOITE] == 1 && seen[HI_AATRASO] == 1 &&
+          seen[HI_OUTRA] == 1 && seen[HI_VOL] == 1, "five audio controls offered together, including volume");
+    CHECA(height + 64 <= 1018 && count <= HB_MAX, "audio sheet fits the safe area");
+    tecla(SDLK_DOWN); tecla(SDLK_RIGHT);
+    CHECA(hub.foco == HI_NOITE, "night mode next to speed");
+    tecla(SDLK_DOWN);
+    CHECA(hub.foco == HI_AATRASO && cells[hubAchar(cells, count)].r.w == 704, "full-width delay row");
+    tecla(SDLK_DOWN);
+    CHECA(hub.foco == HI_OUTRA, "another version below delay");
+    tecla(SDLK_RIGHT); tecla(SDLK_RETURN); tecla(SDLK_RIGHT);
+    CHECA(hub.regua == HI_VOL && mockVolume == 110, "volume preview is reachable beside another version");
+    tecla(SDLK_ESCAPE);
+    CHECA(!hub.regua && hub.foco == HI_VOL && mockVolume == 100, "Back restores volume without losing focus");
+    hubAtivarPt(HI_VOL, 0); hubRegClique(1, HI_VOL); hubRegClique(0, HI_VOL);
+    CHECA(!hub.regua && mockVolume == 110, "pointer confirms volume in the five-control sheet");
+    tecla(SDLK_ESCAPE);
+  }
+  mockNoiteSup = mockVolumeSup = 0; mockVolume = 100;
+  OK("TV sheet keeps all five audio controls and the volume ruler");
   /* The new TV sheet lays out the delay card alone or next to speed. */
   osdNovoTeste = 1; mockAtrasoSup = 1; totalSources = 1;
   for (velocidadeTeste = 0; velocidadeTeste <= 1; velocidadeTeste++) {

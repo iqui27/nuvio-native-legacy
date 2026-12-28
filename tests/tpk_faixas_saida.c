@@ -26,6 +26,14 @@ const char *ling_do_player_tizen(const char *c) { return (c && !strcmp(c, "der")
 int ling_casa(const char *c, const char *p) { (void)c; (void)p; return 0; }
 const char *ling_audio(void) { return ""; }
 const char *ling_audio2(void) { return ""; }
+// Sem preferência regional nesta sessão. A escolha de idioma usa a mesma
+// interface de audioescolha.c mesmo depois de o player ter fechado.
+const char *ling_audio_preferido(void) { return ""; }
+int ling_prefere_original(void) { return 0; }
+int ling_prefere_regional(const char *p) { (void)p; return 0; }
+int ling_afinidade(const char *c, const char *p) { return ling_casa(c, p); }
+int ling_regiao_pref(const char *p) { (void)p; return 0; }
+int ling_regioes_rotulo(const char *rotulo) { (void)rotulo; return 0; }
 const char *ling_original(void) { return ""; }
 int ling_tipo_legenda(const char *s, int f, int d) { (void)s; (void)f; (void)d; return 0; }
 const char *ling_tipo_legenda_rotulo(int t) { (void)t; return ""; }
