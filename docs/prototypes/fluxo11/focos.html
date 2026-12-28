@@ -32,13 +32,13 @@ aside button{background:#ffffff0c}
 </footer>
 <script>
 'use strict';
-const menus={mais:'Mais',opcoes:'Opções',fontes:'Fontes',audio:'Áudio',legendas:'Legendas',estilo:'Estilo',elenco:'Elenco',episodios:'Episódios'};
+const menus={menus:'Índice',movimento:'Movimento',mais:'Mais',opcoes:'Opções',fontes:'Fontes',audio:'Áudio',legendas:'Legendas',estilo:'Estilo',elenco:'Elenco',episodios:'Episódios',marcas:'Cenas',outra:'Outra versão',detalhes:'Esta fonte',avaliar:'Avaliar'};
 const frames=[...document.querySelectorAll('iframe')];
 const nav=document.querySelector('nav');
 const size=document.getElementById('size');
 const mode=document.getElementById('focusMode');
 const material=document.getElementById('material');
-let current='mais',wide=false,second=false,solid=false;
+let current='mais',wide=false,second=false,solid=false,fitSheet=false;
 const origin=location.protocol==='file:'?'*':location.origin;
 function send(message){for(const frame of frames) frame.contentWindow.postMessage(message,origin)}
 function draw(){
@@ -48,10 +48,11 @@ function draw(){
     const hidden=wide&&k!==Number(second);
     frame.parentElement.style.display=hidden?'none':'flex';
     // No comparativo, centralize as duas folhas na mesma escala.
-    const w=wide?Math.min(width,height*16/9):Math.min(width*2.15,height*16/9);
+    const fit=wide||fitSheet;
+    const w=fit?Math.min(width,height*16/9):Math.min(width*2.15,height*16/9);
     frame.style.width=w+'px';
     const offset=Math.max(0,Math.min(w*.277,(w-width)/2));
-    frame.style.transform=wide?'none':'translateX(-'+offset+'px)';
+    frame.style.transform=fit?'none':'translateX(-'+offset+'px)';
   }
   for(const button of nav.children)button.setAttribute('aria-pressed',button.dataset.view===current);
   size.innerHTML=(wide?'Lado a lado':'Tela cheia')+' <kbd>T</kbd>';
@@ -78,8 +79,16 @@ for(const type of ['keydown','keyup'])addEventListener(type,event=>{
     if(key==='q'&&wide)return mode.click();
     if(key==='g')return material.click();
   }
-  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Backspace','i','m'].includes(key))return;
+  if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Escape','Backspace','i','m','k','v'].includes(key))return;
   event.preventDefault();send({type,key,repeat:event.repeat});
+});
+// O ajuste de escala acompanha a folha aberta pelo controle, inclusive dentro dos submenus.
+addEventListener('message',event=>{
+  if(event.source!==frames[0].contentWindow||(origin!=='*'&&event.origin!==origin))return;
+  const msg=event.data;
+  if(msg?.type!=='layout'||typeof msg.fit!=='boolean'||fitSheet===msg.fit)return;
+  fitSheet=msg.fit;
+  draw();
 });
 addEventListener('resize',draw);
 draw();

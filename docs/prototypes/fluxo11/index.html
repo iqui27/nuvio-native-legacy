@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="dark">
 <title>Nuvio · Player de TV · Fluxo 11</title>
 <link rel="stylesheet" href="player.css">
+<link rel="stylesheet" href="menus.css">
 </head>
 <body>
 <main id="demo">
@@ -42,6 +43,7 @@
 <nav id="lab" aria-label="Teste do player">
   <div class="label"><b>Fluxo 11</b><small>TV · Simulação local</small></div>
   <div id="scenes">
+    <button data-view="menus" title="Índice do estudo · V">Menus</button>
     <button data-view="barra">Barra</button>
     <button data-view="atalhos">Botões</button>
     <button data-view="legendas">Legendas</button>
@@ -52,6 +54,21 @@
   </div>
   <select id="scenario" aria-label="Outros testes">
     <option value="">Outros testes</option>
+    <optgroup label="Estudo dos menus">
+      <option value="menus">Índice do estudo</option>
+      <option value="movimento">Movimento dos menus</option>
+      <option value="sincronia">Sincronia automática</option>
+      <option value="procurar">Buscar legendas</option>
+      <option value="outra">Áudio de outra versão</option>
+      <option value="detalhes">Ações da fonte</option>
+      <option value="ocultas">Fontes ocultas</option>
+      <option value="onde">Onde assistir</option>
+      <option value="sala">Sala de TV</option>
+      <option value="marcas">Cenas marcadas</option>
+      <option value="elenco">Elenco</option>
+      <option value="mais">Mais controles</option>
+      <option value="avaliar">Avaliar nos créditos</option>
+    </optgroup>
     <optgroup label="Continuidade">
       <option value="rapida">Troca em 650 ms</option>
       <option value="retomando">Troca com aviso na Ilha</option>
@@ -75,6 +92,10 @@
     <button id="full" aria-label="Tela cheia" title="Tela cheia"></button>
   </div>
 </nav>
+<script src="controls.js"></script>
+<script src="sources.js"></script>
+<script src="study.js"></script>
+<script src="menus.js"></script>
 <script src="player.js"></script>
 </body>
 </html>

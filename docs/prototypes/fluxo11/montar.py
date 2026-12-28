@@ -24,7 +24,8 @@ def montar(saida, pasta):
         "atmos": ART / "badges/a-atmos.webp",
         "credit": ART / "guia20/severance-hero.jpg",
     }
-    elenco = ["adam-scott", "britt-lower", "john-turturro", "zach-cherry", "patricia-arquette"]
+    elenco = ["adam-scott", "britt-lower", "john-turturro", "zach-cherry", "patricia-arquette",
+              "tramell-tillman", "christopher-walken", "dichen-lachman", "jen-tullock", "michael-chernus"]
     if pasta:
         arquivos.update({
             "logo": pasta / "componentes2.lib-assets-2/f01/severance-logo.png",
@@ -53,11 +54,17 @@ def montar(saida, pasta):
     pack = json.dumps({k: dados(v) for k, v in arquivos.items()})
     html = (HERE / "index.html").read_text()
     html = html.replace('<link rel="stylesheet" href="player.css">', '<style>' + css + '</style>')
+    html = html.replace('<link rel="stylesheet" href="menus.css">',
+                        '<style>' + (HERE / "menus.css").read_text() + '</style>')
+    for nome in ("controls", "sources", "study", "menus"):
+        html = html.replace(f'<script src="{nome}.js"></script>',
+                            '<script>' + (HERE / f"{nome}.js").read_text() + '</script>')
     html = html.replace('<script src="player.js"></script>',
                         '<script>window.midia=' + pack + ';</script>\n<script>' + js + '</script>')
     saida.parent.mkdir(parents=True, exist_ok=True)
     saida.write_text(html, encoding="utf-8")
     if saida.name == "index.html":
+        (saida.parent / "menus.html").write_text(html.replace("<body>", '<body data-start="menus">'), encoding="utf-8")
         (saida.parent / "focos.html").write_bytes((HERE / "focos.html").read_bytes())
 
 

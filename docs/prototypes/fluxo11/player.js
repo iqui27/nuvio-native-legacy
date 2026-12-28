@@ -4,13 +4,15 @@ const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const tv = $('tv');
 const media = window.midia || {};
+// Os navegadores restringem máscaras de imagem entre arquivos locais diferentes.
+document.body.classList.toggle('localFiles',location.protocol==='file:'&&!window.midia);
 const assets = '../../../deploy/app/art/';
-const icones = 'pl_revela-sliders pl_revela-sliders-f pl_revela-layers pl_revela-layers-f pl_revela-episodes pl_revela-episodes-f pl_revela-captions pl_revela-captions-f pl_revela-audio pl_revela-audio-f pl_revela-next pl_revela-next-f pl_chevron-down pl_chevron-left pl_chevron-right pl_check pl_captions pl_audio-lines pl_skip-forward pl_play-f pl_pause-f pl_rotate-ccw pl_list pl_list-video pl_bookmark pl_bookmark-f pl_info pl_film pl_users pl_layers aj_clock aj_headphones aj_sliders-horizontal aj_timer aj_activity aj_list-filter aj_expand aj_image aj_bookmark-plus aj_sparkles aj_settings-2 aj_type aj_refresh-cw aj_eye aj_user-round aj_move-horizontal aj_circle-play pl_list-end';
+const icones = 'pl_revela-sliders pl_revela-sliders-f pl_revela-layers pl_revela-layers-f pl_revela-episodes pl_revela-episodes-f pl_revela-captions pl_revela-captions-f pl_revela-audio pl_revela-audio-f pl_revela-next pl_revela-next-f pl_chevron-down pl_chevron-left pl_chevron-right pl_check pl_captions pl_audio-lines pl_skip-forward pl_play-f pl_pause-f pl_rotate-ccw pl_list pl_list-video pl_bookmark pl_bookmark-f pl_info pl_film pl_users pl_layers aj_clock aj_headphones aj_sliders-horizontal aj_timer aj_activity aj_list-filter aj_expand aj_image aj_bookmark-plus aj_sparkles aj_settings-2 aj_type aj_refresh-cw aj_eye aj_user-round aj_move-horizontal aj_circle-play pl_list-end aj_search aj_keyboard aj_audio-waveform aj_external-link aj_eye-off aj_folder-open aj_copy aj_circle-help aj_text aj_cloud aj_monitor aj_cloud-check aj_languages aj_film aj_tv aj_shield aj_align-center aj_list-ordered aj_list-checks aj_user-plus aj_smile-plus aj_send aj_bookmark-x aj_thumbs-up aj_smile aj_thumbs-down aj_star aj_x aj_circle-alert aj_heart aj_pause aj_rewind aj_search-x aj_palette aj_arrow-up-down aj_audio-lines aj_fast-forward aj_moon aj_volume-2 aj_power aj_ellipsis aj_radio aj_cloud-off aj_picture-in-picture';
 const pictures = {
   hero:'guia20/severance-hero.jpg', film:'guia20/arrival-hero.jpg', logo:'guia20/severance-logo.png',
   credit:'guia20/severance-hero.jpg', dv:'badges/v-dv.webp', atmos:'badges/a-atmos.webp'
 };
-const art = key => media[key] || (/^cap[1-6]$/.test(key) && media.hero) ||
+const art = key => media[key] || (/^cap[1-6]$/.test(key) && (media.hero||assets+pictures.hero)) ||
   assets + (pictures[key] || `icones/${key}.png`);
 const cap = n => art(`cap${(Math.abs(n) % 6) + 1}`);
 const i = (name,size=28) => `<i class="icon" aria-hidden="true" style="--mask:url('${art(name)}');--size:${size}px"></i>`;
@@ -46,11 +48,7 @@ const formats = ['Dolby Atmos','Dolby Digital Plus · 5.1','Dolby Digital Plus �
 const subs = ['Desligada','Português (BR)','Inglês','Espanhol','Francês'];
 const lines = ['','Amanhã é um novo dia.','Tomorrow is a new day.','Mañana es otro día.','Demain est un autre jour.'];
 const ratios = ['Original','Recortar','Esticar','Zoom leve','Zoom cinema','Zoom ultra','Ajustar à altura','Ajustar à largura'];
-const rates = [0.5,0.75,1,1.1,1.25,1.5,1.75,2];
-const sources = [
-  ['Aurora','4K Dolby Vision','18,0 GB','Dolby Atmos'],['Órbita','4K HDR10','9,0 GB','Dolby Digital Plus'],
-  ['Horizonte','4K HDR10','6,0 GB','Dolby Digital Plus'],['Aurora','1080p HDR','4,5 GB','5.1'],['Órbita','1080p SDR','3,6 GB','Estéreo']
-];
+const rates = [0.75,1,1.25,1.5,1.75,2];
 const cuts = [0,191,754,1266,2001,2577,3271];
 const chapterNames = ['Prólogo','O elevador','Refinamento de macrodados','Bem-estar','A sala de descanso','No corredor','Créditos'];
 const labels = {opcoes:'Opções',fontes:'Fontes',episodios:'Episódios',relacionados:'Relacionados',legendas:'Legendas',audio:'Áudio',proximo:'Próximo episódio'};
@@ -60,23 +58,23 @@ const pref = {
   reduced:params.has('reduzido') || matchMedia('(prefers-reduced-motion: reduce)').matches,
   accent:params.get('cor')==='rosa'?1:params.get('cor')==='branco'?2:0,discreet:params.has('discreto')
 };
-const setting = {sub:1,sound:0,variant:0,second:0,subDelay:0,audioDelay:0,speed:2,size:120,font:0,color:0,shadow:true,
-  ratio:0,source:0,stats:false,timer:0,dv:true,atmos:true,filter:0,external:false,only4k:false,auto:true};
+const setting = {...controlDefaults,...sourceDefaults,shortcuts:shortcutDefault.slice(),sub:1,sound:0,variant:0,second:0,subDelay:0,audioDelay:0,speed:1,
+  ratio:0,source:0,stats:false,timer:0,dv:true,atmos:true,filter:0,android:params.has('android'),auto:true};
 let s;
 function initial(film=false) {
-  return {layer:'barra',id:'track',back:[],film,ep:4,t:1122,duration:film?6960:3430,playing:true,active:false,
-    last:clock(),tick:clock(),marked:[],failure:null,remaining:8,noticeUntil:0,
+  return {...initialMenu(),layer:'barra',id:'track',back:[],film,ep:4,t:1122,duration:film?6960:3430,playing:true,active:false,
+    last:clock(),tick:clock(),marked:film?[]:[771,408,135],failure:null,remaining:8,noticeUntil:0,
     chapter:2,trial:0,oldTime:0,autoShown:false,sourceError:false};
 }
 const series = () => s.film?'A Chegada':'Severance';
-const episode = (ep=s.ep) => s.film?'2016 · Ficção científica':`T1 E${ep} · ${titles[ep-1]}`;
+const episode = (ep=s.ep) => s.film?'2016 · Ficção científica':`T${s.season} E${ep} · ${seasonTitles(s.season)[ep-1]}`;
 const chapter = () => Math.max(0,cuts.findLastIndex(c=>c<=s.t));
 const rowIds = () => s.film?['opcoes','fontes','relacionados','legendas','audio']:['opcoes','fontes','episodios','legendas','audio','proximo'];
 const physical = () => pref.left ? rowIds().reverse():rowIds();
 const speed = () => `${String(rates[setting.speed]).replace('.',',')}×`;
 const still = () => !s.active;
 const canSkip = () => s.t>=20 && s.t<96 && !s.film;
-const hasNext = () => !s.film && s.ep<titles.length;
+const hasNext = () => !s.film && s.ep<seasonTitles(s.season).length;
 const onBar = () => ['barra','atalhos','capitulos','busca','pular'].includes(s.layer);
 const isSheet = () => !onBar() && !['limpo','pausa','creditos','quadro','ambiente','proporcao','sair'].includes(s.layer);
 const show = (el,on) => { $(el).classList.toggle('show',Boolean(on)); $(el).inert=!on; };
@@ -95,12 +93,15 @@ function say(message) {
   show('notice',true);
 }
 function go(layer,id='',remember=true) {
+  cancelHold();
   if (remember) s.back.push({layer:s.layer,id:s.id});
   s.layer=layer; s.id=id; s.last=clock(); s.noticeUntil=0;
   if (layer==='proporcao') s.trial=setting.ratio;
   if (layer==='capitulos') s.chapter=chapter();
   if (layer==='legList') s.variant=s.variantOf===setting.sub?setting.variant:0;
   if (layer==='fontes') setting.filter=0;
+  if (layer==='episodios') s.displaySeason=s.season;
+  if (layer==='marcas') s.sceneAction=0;
   if (layer==='creditos') {s.remaining=8;s.autoShown=true;}
   if (layer==='pausa') s.playing=false;
   render();
@@ -110,6 +111,8 @@ function base(layer,id) {
   go(layer,id,false);
 }
 function back() {
+  beforeMenuBack();
+  if(s.indexTarget!==undefined&&s.back.at(-1)?.layer==='menus')return returnToIndex();
   if (s.layer==='busca') s.t=s.oldTime;
   if (s.layer==='creditos') return base('limpo','');
   if (s.layer==='pausa') return base('barra','track');
@@ -122,13 +125,15 @@ function back() {
   if (from) {s.layer=from.layer;s.id=from.id;s.last=clock();s.noticeUntil=0;render();}
   else base('barra','track');
 }
-function choose(id) {
+function choose(id,pointer=false) {
+  focusMenu(id);
   if(s.layer==='legList'&&id!==s.id&&id.startsWith('read')){
     s.variantOf=Number(id.slice(4));
     s.variant=s.variantOf===setting.sub?setting.variant:0;
   }
-  if (s.layer==='creditos' && s.id==='stay' && id==='next') s.remaining=Math.max(2,s.remaining);
+  if (s.layer==='creditos' && s.id!=='next' && id==='next') s.remaining=Math.max(2,s.remaining);
   s.id=id;
+  if(['perdi','marcas','fontes','episodios','allSubs'].includes(s.layer))return renderFocus(pointer);
   render();
 }
 function playAt(t,keep=false) {
@@ -141,7 +146,7 @@ function togglePlayback() {
   base('barra','track');
 }
 function playEpisode(ep) {
-  if(ep<1||ep>titles.length) return;
+  if(ep<1||ep>seasonTitles(s.season).length) return;
   s.ep=ep;s.marked=[];s.failure=null;s.sourceError=false;
   playAt(0);
 }
@@ -149,8 +154,8 @@ function information(id) {
   switch(id) {
     case 'legendas':return subs[setting.sub]+(setting.sub && setting.variant?' · SDH':'');
     case 'audio':return audio[setting.sound]+' · '+formats[setting.sound];
-    case 'proximo':return hasNext()?titles[s.ep]:'Fim da temporada';
-    case 'episodios':return `T1 · ${s.ep} de ${titles.length}`;
+    case 'proximo':return hasNext()?seasonTitles(s.season)[s.ep]:'Fim da temporada';
+    case 'episodios':return `T${s.season} · ${s.ep} de ${seasonTitles(s.season).length}`;
     case 'relacionados':return 'Mais para assistir';
     case 'fontes':return `${sources[setting.source][1]} · ${sources[setting.source][0]}`;
     case 'opcoes':return `${speed()} · ${ratios[setting.ratio]}`;
@@ -206,18 +211,14 @@ const pick = (name,values,current) => values.map((v,index)=>
   row(name+index,index===current?'pl_check':null,v,index===current?'Em uso':'',false)).join('');
 const note = t=>`<p class="footnote">${t}</p>`;
 const subhead = t=>`<p class="subhead">${t}</p>`;
-const small = (id,label,value,badge='',disabled=false)=>item(id,
-  `<div class="copy"><small>${label}</small><strong>${value}</strong></div>${badge}`,'card',disabled);
 const card = (id,icon,label,value='',disabled=false)=>item(id,i(icon)+
   `<div class="copy"><strong>${label}</strong>${value?`<small>${value}</small>`:''}</div>`,'card',disabled);
-const bars = () => `<span class="meter">${[13,24,34,22,37,52,26,18,38,30,12].map(h=>`<i style="height:${h}px"></i>`).join('')}</span>`;
 const photo = (url,txt='')=>`<div class="photo" style="background-image:linear-gradient(transparent 50%,#0006),url('${url}')">${txt}</div>`;
 const hero = (id,artwork,caption,selected,detail,n,v,canCycle=true)=>
   item(id,artwork+`<div class="copy"><small>${caption}</small><strong>${selected}</strong>
     ${detail?`<small>${detail}</small>`:''}
-    ${id==='sub'?'<small>'+(n-1)+' idiomas</small>':id==='sound'?'<small>'+n+' faixas</small>':dots(n,v)}</div>
+    ${dots(n,v)}</div>
     <span class="arrows">${canCycle?sign(-1)+sign(1):i('pl_chevron-down',24)}</span>`,'card hero');
-const tag = () => setting.variant?'SDH':'Embutida';
 function speakers(){
   const places=[[13,16],[80,16],[8,47],[86,47],[18,77],[76,77],[39,84],[56,84]];
   return '<div class="photo speaker"><b></b>'+places.map(([x,y],k)=>
@@ -235,77 +236,39 @@ function languages(audioList){
   }).join('');
 }
 function episodeRows() {
-  return titles.map((title,k)=>{
-    const cue=k+1===s.ep;
-    const meta=cue?`${time(s.t)} / ${time(s.duration)}`:k+1<s.ep?'Assistido':'57 min';
+  return seasonTitles(s.displaySeason).map((title,k)=>{
+    const current=s.season===s.displaySeason;
+    const cue=current&&k+1===s.ep;
+    const meta=cue?`${time(s.t)} / ${time(s.duration)}`:current&&k+1<s.ep?'Assistido':'57 min';
     return item('ep'+(k+1),`<img alt="" src="${cap(k)}">
-      <span class="short"><small>${k+1}</small><b>${title}</b>${cue?sound:k+1<s.ep?check:''}</span>
-      <span class="more"><small>E${k+1} · ${meta}</small><b>${title}</b><small>${summaries[k]}</small></span>`,'episode');
+      <span class="short"><small>${k+1}</small><b>${title}</b>${cue?sound:current&&k+1<s.ep?check:''}</span>
+      <span class="more"><small>E${k+1} · ${meta}</small><b>${title}</b><small>${synopsis(k+1,s.displaySeason)}</small></span>`,'episode');
   }).join('');
-}
-function sourceRows() {
-  const providers=['Todas','Aurora','Órbita','Horizonte'];
-  const tabs=providers.map((p,n)=>item('filter'+n,p,setting.filter===n?'active':'')).join('');
-  const list=sources.map(([provider,quality,gb,soundLabel],k)=>{
-    if ((setting.filter && provider!==providers[setting.filter]) || (setting.only4k&&k>=3)) return '';
-    const selected=k===setting.source;
-    const status=selected?(s.sourceError?'Tentativa encerrada':'Reproduzindo agora'):(k===1?'Boa para esta TV':'Disponível');
-    return item('src'+k,`<span class="short"><b>${quality}</b><small>${provider} · ${soundLabel}</small></span>
-      <span class="short">${gb}</span><div class="more">
-      <small>${selected&&!s.sourceError?sound:''}${status}</small>
-      <div><strong>${quality}</strong><strong>${gb}</strong></div>
-      <div><span class="marks">${k===0?img('atmos'):soundLabel}</span><small>${provider}</small></div>
-      <small>${series()} ${s.film?'':`· T1 E${s.ep} `}· ${k<2?'WEB-DL':'HEVC'}</small></div>`,'source');
-  }).join('');
-  return `<div class="listtabs">${tabs}</div>`+toggle('only4k','aj_list-filter','Somente 4K',setting.only4k)+
-    list+note('OK escolhe a fonte. Segure OK ou pressione I para ver os detalhes.');
-}
-function options() {
-  return hero('ratio',photo(art(s.film?'film':'hero')),'Proporção',ratios[setting.ratio],'',ratios.length,setting.ratio)+
-    `<div class="two">${card('restart','pl_rotate-ccw','Assistir do começo','Agora '+time(s.t),s.t<2)}
-     ${card('lost','aj_clock','O que eu perdi?','Últimos minutos',s.t<60)}</div>`+
-    (s.film?'':card('cast','pl_users','Neste episódio','Elenco e personagens'))+
-    subhead(`Cenas marcadas · ${s.marked.length}`)+
-    `<div class="two">${card('mark','pl_bookmark','Salvar',time(s.t))}${card('marks','pl_list-video','Cenas',s.marked.length?time(s.marked.at(-1)):'Nenhuma cena marcada',!s.marked.length)}</div>`+
-    toggle('stats','aj_activity','Estatísticas na tela',setting.stats)+
-    row('info','pl_info','Informações de reprodução')+
-    row('more','aj_sliders-horizontal','Mais controles','Dolby Vision, Atmos, temporizador');
 }
 const rulerConfig = {
+  ...adjustControls,
   audioDelay:['Atraso do áudio',-5000,5000,50,labelTime,0],
   subDelay:['Atraso das legendas',-5000,5000,50,labelTime,0],
-  speed:['Velocidade',0,rates.length-1,1,v=>String(rates[v]).replace('.',',')+'×',2],
-  size:['Tamanho das legendas',60,200,5,v=>v+'%',120]
+  speed:['Velocidade',0,rates.length-1,1,v=>String(rates[v]).replace('.',',')+'×',1],
+  size:['Tamanho das legendas',50,300,5,v=>v+'%',120]
 };
 function ruler(){
   const [label,lo,hi,step,format]=rulerConfig[s.field];
+  if(s.field==='position')return item('apply','Setas ajustam · OK confirma · Voltar cancela','positionHelp');
   const ruler=Array.from({length:43},(_,j)=>{
     const value=s.trial+(j-21)*step;
     return `<i style="--h:${value<lo||value>hi?0:value%(step*5)===0?42:22}px" class="${j===21?'active':''}"></i>`;
   }).join('');
   return `<div class="ruler"><div><button data-do="minus" aria-label="Diminuir">${sign(-1)}</button><strong>${format(s.trial)}</strong><button data-do="plus" aria-label="Aumentar">${sign(1)}</button></div><section>${ruler}</section>
-    <small>${label} · ${format(lo)} a ${format(hi)}</small></div>`+
+    <small>${s.field==='speed'?endAt(s.trial):label+' · '+format(lo)+' a '+format(hi)}</small></div>`+
     row('apply','pl_check','Aplicar',format(s.trial),false)+row('zero','pl_rotate-ccw','Restaurar padrão','',false)+note('Use os lados para ajustar. Voltar cancela.');
 }
 function portrait(j){
-  return media['ator'+j]?img('ator'+j):`<span class="initials">${actors[j][0].split(' ').map(part=>part[0]).join('')}</span>`;
+  return media['ator'+j]?img('ator'+j):`<span class="initials">${performers()[j][0].split(' ').map(part=>part[0]).join('')}</span>`;
 }
 function people(){
   return actors.map(([name,part],j)=>item('person'+j,
     `${portrait(j)}<b>${part}</b><small>${name}</small>`,'person')).join('');
-}
-function textSample(){
-  const style=`font-size:${Math.round((s.field==='size'&&s.layer==='regua'?s.trial:setting.size)*.35)}px;
-    color:${['white','#ffde78','#a2e5ff'][setting.color]};
-    font-family:${['Inter, sans-serif','Georgia, serif','monospace'][setting.font]};
-    text-shadow:${setting.shadow?'0 2px 4px #000,0 0 12px #000':'none'}`;
-  return `<span style="${style}">${lines[setting.sub||1]}</span>`;
-}
-function moreControls(){
-  return toggle('dv','aj_image','Dolby Vision',setting.dv)+toggle('atmos','aj_headphones','Dolby Atmos',setting.atmos)+
-    row('timer','aj_timer','Temporizador',setting.timer?setting.timer+' min':'Desligado')+
-    toggle('auto','pl_skip-forward','Próximo episódio automático',setting.auto)+
-    row('setup','aj_settings-2','Botões do player',pref.left?'Esquerda':'Direita');
 }
 function preferences(){
   return row('side','aj_move-horizontal','Botões',pref.left?'Esquerda':'Direita',false)+
@@ -316,80 +279,32 @@ function preferences(){
     row('reduced','aj_activity','Reduzir movimento',pref.reduced?'Ligado':'Desligado',false)+
     card('show','aj_circle-play','Ver no player')+note('A prévia guarda seus ajustes até você recarregar a página.');
 }
-function playbackInfo(){
-  const source=sources[setting.source];
-  return `<div class="stat"><small>Taxa do vídeo · último minuto</small><strong>28,6 Mb/s</strong>
-    <svg viewBox="0 0 640 90" aria-hidden="true"><path fill="#94b6ce22" stroke="#b5cede" stroke-width="3" d="M0 90V65L26 44L50 56L100 22L140 35L170 18L210 27L260 11L295 47L340 60L386 21L420 35L473 16L505 36L550 22L590 32L640 12V90"/></svg></div>
-    <div class="two">${small('buffer','Reserva','18,4 s','',true)}${small('drops','Quadros perdidos','0','',true)}</div>`+
-    card('quality','pl_layers',source[1],source[0]+' · '+source[2],true)+
-    card('trackDetails','pl_audio-lines',audio[setting.sound],formats[setting.sound],true)+
-    toggle('stats','aj_activity','Estatísticas na tela',setting.stats);
-}
 function pages(){
   const p=s.layer;
-  const pair=(title,body,subject='')=>({title,subject,body});
+  const page=menuPage(p);
+  if(page)return page;
+  const pair=sheet;
   switch(p) {
     case 'retomar':return pair('Continuar assistindo?',
       hero('continue',photo(art('hero')),series(),time(s.t)+' de '+time(s.duration),episode(),0,0,false)+
       card('restart','pl_rotate-ccw','Assistir do começo'));
-    case 'legendas':return pair('Legendas',
-      hero('sub',photo(art(s.film?'film':'hero'),lines[setting.sub]),'Legendas',subs[setting.sub],
-        setting.sub?tag():'',subs.length,setting.sub,false)+
-      small('subDelay','Atraso',labelTime(setting.subDelay),bars())+
-      small('second','Segunda legenda',subs[setting.second],'<span class="sample"><i></i></span>')+
-      row('allSubs','pl_list','Todas as legendas','6')+
-      row('style','aj_type','Estilo das legendas',`${setting.size}% · ${['Inter','Serifada','Monoespaçada'][setting.font]}`)+
-      row('toAudio','pl_audio-lines','Áudio',audio[setting.sound]));
-    case 'audio':return pair('Áudio',
-      hero('sound',speakers(),'Áudio',audio[setting.sound],formats[setting.sound],audio.length,setting.sound,false)+
-      small('speed','Velocidade',speed(),bars())+
-      (params.has('atraso')?small('audioDelay','Atraso do áudio',labelTime(setting.audioDelay),bars()):'')+
-      (params.has('externo')?row('audioList','pl_list','Faixas de áudio',String(audio.length)):'')+
-      row('toSubs','pl_captions','Legendas',subs[setting.sub]));
     case 'legList':return pair('Legendas',languages(false)+note('OK aplica. Voltar mantém a seleção. Os lados trocam a versão do idioma.'));
     case 'audioList':return pair('Áudio',languages(true)+note('OK aplica. Voltar mantém o áudio em uso.'));
-    case 'allSubs':return pair('Todas as legendas',pick('file',['Desligada','Português · SRT','Português · SDH','Inglês · SRT','Inglês · SDH','Espanhol','Francês'],setting.sub<3?setting.sub*2-(setting.sub?1:0)+setting.variant:setting.sub+2));
     case 'second':return pair('Segunda legenda',pick('second',subs,setting.second));
-    case 'estilo':return pair('Estilo das legendas',
-      `<div class="sampleText" style="background-image:url('${cap(2)}')">${textSample()}</div>`+
-      row('size','aj_type','Tamanho',setting.size+'%')+row('font','aj_type','Fonte',['Inter','Serifada','Monoespaçada'][setting.font])+
-      row('color','aj_image','Cor',['Branca','Amarela','Azul'][setting.color])+
-      toggle('shadow','aj_eye','Sombra',setting.shadow)+row('resetStyle','pl_rotate-ccw','Restaurar padrão','',false));
-    case 'regua':return pair(rulerConfig[s.field][0],ruler());
-    case 'fontes':return pair('Fontes',sourceRows(),`${series()}${s.film?'':` · T1 E${s.ep}`}`);
-    case 'source': {
-      const [provider,label,weight,audioName]=sources[s.detail];
-      return pair('Detalhes da fonte',`<div class="stat"><small>${provider} · ${weight}</small><strong>${label}</strong><p>${audioName} · HEVC</p></div>`+
-        card('useSource','pl_play-f','Usar esta fonte','Retomar em '+time(s.t))+
-        row('return','pl_chevron-left','Voltar à lista','',false));
-    }
-    case 'episodios':return pair('Episódios',`<div class="listtabs"><div class="item active">Temporada 1</div></div>`+episodeRows(),series());
     case 'relacionados':return pair('Relacionados',card('switchTitle','pl_film','Severance','Continuar com T1 E4'),series());
-    case 'opcoes':return pair('Opções',options(),episode());
-    case 'mais':return pair('Mais controles',moreControls());
     case 'ajustes':return pair('Botões do player',preferences(),'Prévia');
-    case 'info':return pair('Reprodução',playbackInfo(),'Dados simulados');
     case 'timer':return pair('Temporizador',pick('timer',['Desligado','15 min','30 min','45 min','60 min'],setting.timer/15));
     case 'falha':return pair('Reprodução interrompida',
       `<div class="stat"><p>Não foi possível retomar ${series()}.</p><small>Seu ponto está salvo em ${time(s.t)}.</small></div>`+
       card('retry','aj_refresh-cw','Tentar novamente')+
-      row('manual','pl_layers','Escolher fonte',`${sources.length} opções`)+row('sense','aj_sparkles','Nuvio Sense'));
-    case 'perdi':return pair('O que eu perdi?',[
-      [-150,'Um encontro','O grupo encontra uma pista no corredor.'],[-75,'Uma decisão','Helly muda de ideia sobre o plano.'],[-15,'A conversa','Os colegas decidem o próximo passo.']
-    ].map(([offset,name,detail],k)=>item('moment'+k,photo(cap(k))+`<div class="copy"><small>${time(s.t+offset)}</small><strong>${name}</strong><small>${detail}</small></div>`,'card hero')).join('')+
-      row('resume','pl_play-f','Retomar',time(s.t),false));
-    case 'marcas':return pair('Cenas marcadas',s.marked.map((t,k)=>card('saved'+k,'pl_bookmark-f',time(t),chapterNames[Math.max(0,cuts.findLastIndex(c=>c<=t))])).join('')+
-      row('mark','aj_bookmark-plus','Marcar esta cena',time(s.t),false));
-    case 'cast':return pair('Neste episódio',`<div class="castGrid">${people()}</div>`,episode());
-    case 'person':return pair(actors[s.person][0],`<div class="sampleText portrait">${portrait(s.person)}</div>`+
-      card('return','pl_chevron-left',actors[s.person][1],'Voltar ao elenco'));
+      row('manual','pl_layers','Escolher fonte',`${availableSources().length} opções`)+row('sense','aj_sparkles','Nuvio Sense'));
     case 'comment':return pair('Comentário',`<div class="stat"><small>marcus.l · 10/10</small><p>Voltei duas vezes para rever a cena no corredor. A expressão de Irving diz tudo.</p></div>`+row('return','pl_chevron-left','Voltar à pausa','',false));
     case 'sense':return pair('Nuvio Sense',
       `<div class="stat"><small>${series()} · ${time(s.t)}</small><p>${s.sourceError?'As tentativas automáticas terminaram. Uma versão mais leve pode ajudar.':'Escolha onde quer continuar.'}</p></div>`+
       (s.sourceError?card('lighter','pl_play-f','Tentar em 1080p','Manter o ponto salvo'):card('replay','pl_rotate-ccw','Rever os últimos 30 segundos'))+
       row('return','pl_chevron-left','Voltar','',false),'Prévia');
     case 'ajuda':return pair('Como testar',
-      [['Setas','Mover o foco'],['OK ou Enter','Confirmar · na barra, pausar'],['Esc ou Voltar','Recuar uma camada'],['Para baixo','Revelar os botões'],['Para cima','Barra, abertura ou capítulos'],['1 a 6','Abrir as ações da fileira'],['R ou F','Recuperar ou esgotar fontes'],['P ou M','Ajustes ou reduzir movimento'],['Barra de espaço','Pausar ou retomar']].map(([k,v])=>row('tip',null,k,v,false).replace('<button ','<button disabled ')).join('')+
+      [['V','Índice dos menus'],['Setas','Mover o foco'],['OK ou Enter','Confirmar · na barra, pausar'],['Esc ou Voltar','Recuar uma camada'],['Para baixo','Revelar os botões'],['Para cima','Barra, abertura ou capítulos'],['1 a 6','Ações da fileira fora do índice'],['I ou OK longo','Explicação ou ações da fonte'],['A em Áudio','Android TV ou LG e Samsung'],['R ou F','Recuperar ou esgotar fontes'],['P ou M','Ajustes ou reduzir movimento'],['Barra de espaço','Pausar ou retomar']].map(([k,v])=>row('tip',null,k,v,false).replace('<button ','<button disabled ')).join('')+
       card('return','pl_chevron-left','Voltar')+note('Simulação sem rede. Tempos, faixas, fontes e respostas são exemplos.'));
     default:return pair('Player',row('return','pl_chevron-left','Voltar'));
   }
@@ -400,7 +315,7 @@ function pill(id,icon,title){
 function pauseView(){
   return `<div class="body"><div>${s.film?'<h1>A Chegada</h1>':img('logo','title')}
     <div class="meta"><strong>${episode()}</strong>${s.film?'':'2022'} <b class="imdb">IMDb</b>${s.film?'7,9':'8,6'}</div>
-    <p>${s.film?'Uma linguista tenta estabelecer contato com visitantes misteriosos.':summaries[s.ep-1]}</p>
+    <p>${s.film?'Uma linguista tenta estabelecer contato com visitantes misteriosos.':synopsis(s.ep)}</p>
     ${item('sense',i('aj_sparkles')+'<b>Nuvio Sense</b><small>Pergunte ou peça uma ação</small>','sense')}</div>
     <div>${item('comment','Voltei duas vezes para rever a cena no corredor. A expressão de Irving diz tudo.<small>10/10　marcus.l · 254 curtidas</small>','review')}
       ${s.film?'':`<div class="people">${people()}</div>`}</div></div>
@@ -411,18 +326,18 @@ function pauseView(){
     ${pill('ambient','aj_image','Ambiente')}</div>`;
 }
 function creditsView(){
-  const ep=hasNext(),showCount=ep&&setting.auto&&s.id!=='stay';
+  const ep=hasNext(),showCount=ep&&setting.auto&&s.id==='next';
   return `<img alt="" src="${ep?cap(s.ep):art(s.film?'hero':'film')}"><div class="copy">
     <div class="count">${showCount?'<i class="ring"></i><span id="seconds"></span>':ep&&setting.auto?'A seguir · pausado':ep?'A seguir':'Relacionado'}</div>
     <h2>${ep?episode(s.ep+1):s.film?'Severance':'A Chegada'}</h2>
-    <p>${ep?summaries[s.ep]:s.film?'2022 · Drama':'2016 · Ficção científica'}</p>
-    <div class="actrow">${pill('next','pl_skip-forward',ep?'Próximo episódio':'Assistir')}${pill('stay','pl_list-end','Ficar nos créditos')}</div></div>`;
+    <p>${ep?synopsis(s.ep+1):s.film?'2022 · Drama':'2016 · Ficção científica'}</p>
+    <div class="actrow">${pill('next','pl_skip-forward',ep?'Próximo episódio':'Assistir')}${pill('stay','pl_list-end','Ficar nos créditos')}${pill('rate','aj_star',s.rating||'Avaliar')}</div></div>`;
 }
 function visibleActions(){
   const section = isSheet()||s.layer==='sair' ? 'page':s.layer==='pausa'?'pause':s.layer==='creditos'?'credits':'buttons';
   return [...$(section).querySelectorAll('button[data-do]:not(:disabled)')].filter(b=>!b.inert);
 }
-function renderFocus(){
+function renderFocus(pointer=false){
   const layer=s.layer;
   const section = isSheet()||layer==='sair'?'page':layer==='pausa'?'pause':layer==='creditos'?'credits':layer==='pular'||layer==='ambiente'?'skip':'osd';
   const buttons=[...$(section).querySelectorAll('[data-do]:not(:disabled)')];
@@ -431,6 +346,8 @@ function renderFocus(){
     focused=buttons.find(b=>!['minus','plus'].includes(b.dataset.do));
     if(focused) s.id=focused.dataset.do;
   }
+  tv.dataset.choice=s.id;
+  if(layer==='perdi'||layer==='marcas')focusStory(focused);
   if(layer==='limpo'&&!s.failure&&canSkip()) focused=$('skip').firstElementChild;
   tv.querySelectorAll('.chosen').forEach(b=>{
     if(b!==focused) {b.classList.remove('chosen');b.removeAttribute('aria-current');}
@@ -440,8 +357,9 @@ function renderFocus(){
     const activeLabel=focused.getAttribute('aria-label')||focused.textContent;
     const live=activeLabel+(s.layer==='atalhos'?' '+information(s.id):'');
     if($('accessible').textContent!==live) $('accessible').textContent=live;
-    const parent=focused.closest('.stack');
-    if(parent) {
+    const parent=focused.closest('.sourceWindow,.stack');
+    if(parent&&!pointer&&focused.closest('.wheelRail'))centerWheel(focused,parent);
+    else if(parent) {
       const ensure=()=>{
         if(!focused.isConnected||!focused.classList.contains('chosen'))return;
         const rect=focused.getBoundingClientRect(),limit=parent.getBoundingClientRect(),scale=tv.getBoundingClientRect().width/1920;
@@ -449,7 +367,7 @@ function renderFocus(){
         if(rect.top<limit.top) parent.scrollTop-=Math.ceil((limit.top-rect.top)/scale)+6;
       };
       ensure();
-      if(!pref.reduced && (s.layer==='episodios'||s.layer==='fontes')) setTimeout(ensure,246);
+      if(!pref.reduced) setTimeout(ensure,265);
     }
   }
   for(const el of tv.querySelectorAll('button')) el.tabIndex=-1;
@@ -468,8 +386,14 @@ function island(){
 }
 function render(){
   const layer=s.layer,osd=onBar(),panel=isSheet()||layer==='sair';
+  const changed=tv.dataset.layer!==layer;
+  const oldHeight=changed&&$('panel').classList.contains('open')?$('panel').offsetHeight:0;
   tv.className=[pref.reduced?'reduced':'',pref.left?'left':'',pref.solid?'solid':'',pref.discreet?'discreet':'',['','pink','pearl'][pref.accent]].join(' ');
   tv.dataset.layer=layer;tv.dataset.choice=s.id;
+  tv.dataset.field=['regua','choice'].includes(layer)?s.field:'';
+  tv.classList.toggle('wide',layer==='estilo'||layer==='menus');
+  tv.classList.toggle('adjusting',layer==='estilo'||['regua','choice'].includes(layer)&&styleField(s.field));
+  tv.classList.toggle('rating',layer==='rate'||layer==='stars');
   const scene=s.film?'film':layer==='creditos'||s.t>=s.duration-40?'credit':'hero';
   if($('scene').dataset.key!==scene){
     $('scene').style.backgroundImage=`url('${art(scene)}')`;$('scene').dataset.key=scene;
@@ -477,29 +401,41 @@ function render(){
   const ratio=layer==='proporcao'?s.trial:setting.ratio;
   $('scene').style.transform=['none','scale(1.08)','scaleX(1.2)','scale(1.15)','scale(1.34)','scale(1.55)','scaleY(1.08)','scaleX(1.08)'][ratio];
   $('scene').style.filter=layer==='ambiente'?'brightness(.46)':'';
+  if(layer==='mini'){$('scene').style.backgroundImage="url('"+art(s.film?'hero':'film')+"')";$('scene').dataset.key='mini';}
   show('shade',osd||layer==='pausa'||layer==='creditos');
   show('osd',osd);show('details',osd&&!['capitulos','busca'].includes(layer));
-  html('details',`<span>4K</span>${setting.dv?img('dv'):''}${setting.atmos?img('atmos'):''}`);
-  show('pause',layer==='pausa'); show('credits',layer==='creditos');show('notice',clock()<s.noticeUntil);
-  show('veil',panel);$('veil').classList.toggle('light',['fontes','episodios','regua','estilo'].includes(layer));
+  html('details',`<span>${qualityOf(setting.source)}</span>${setting.dv&&setting.source===0?img('dv'):''}${setting.atmos&&formats[setting.sound].includes('Atmos')?img('atmos'):''}`);
+  show('pause',layer==='pausa'); show('credits',layer==='creditos'||tv.classList.contains('rating'));show('notice',clock()<s.noticeUntil);
+  show('veil',panel);$('veil').classList.toggle('light',['fontes','episodios','regua','estilo','choice'].includes(layer));
   $('panel').classList.toggle('open',panel);$('panel').inert=!panel;
   show('skip',layer==='ambiente'||!s.failure&&canSkip()&&['limpo','barra','pular','atalhos'].includes(layer));
   $('skip').classList.toggle('raised',osd);
   html('skip',layer==='ambiente'?pill('frame','aj_eye','Ver quadro'):pill('pular','pl_skip-forward','Pular abertura'));
   if(osd)renderRail();
   if(layer==='pausa')html('pause',pauseView());
-  if(layer==='creditos')html('credits',creditsView());
+  if(layer==='creditos'||tv.classList.contains('rating'))html('credits',creditsView());
+  if(tv.classList.contains('rating'))$('credits').inert=true;
   if(panel){
     const menu=layer==='sair'?{title:'Sair do player',body:s.sourceError?
       card('retry','pl_play-f','Tentar novamente')+row('restartDemo','pl_rotate-ccw','Reiniciar o estudo','',false):
       card('continue','pl_play-f','Continuar assistindo')+row('restartDemo','pl_rotate-ccw','Reiniciar o estudo','',false)}:pages();
-    html('page',`<header><b>${menu.title}</b><span>${menu.subject||''}</span></header><div class="stack">${menu.body}</div>`);
+    const motion=sheetVariant();
+    tv.dataset.motion=motion;
+    const example=s.studyMotion&&s.layer!=='menus';
+    const details=example?(pref.reduced?'Reduzido':motionNames[motion])+' · K alterna':menu.subject;
+    const wheel=motion==='roda'&&layer==='allSubs';
+    const body=wheel?'<div class="wheelRail">'+menu.body+'</div>':menu.body;
+    html('page',`<header><b>${menu.title}</b><span>${details||''}</span></header><div class="stack">${body}</div>`);
   }
-  html('subtitle',(layer==='regua'&&['size','subDelay'].includes(s.field))||layer==='estilo'?textSample():'');
+  html('subtitle',tv.classList.contains('adjusting')?textSample():'');
   show('stats',setting.stats&&!panel);
-  html('stats',`3840 × 2160 · 23,98 fps<br>${sources[setting.source][1]} · ${formats[setting.sound]}<br>28,6 Mb/s · ${speed()}`);
+  html('stats',`3840 × 2160 · 23,98 fps<br>${sources[setting.source][1]} · ${formats[setting.sound]}<br>${streamRate(setting.source)} Mb/s · ${speed()}`);
   island();renderFocus();syncTime();
-  tv.dataset.choice=s.id;
+  transitionSheet(changed,oldHeight);
+  if(changed&&params.has('compare')&&window.parent!==window){
+    const fit=!panel||tv.classList.contains('wide')||tv.classList.contains('adjusting');
+    window.parent.postMessage({type:'layout',fit},location.protocol==='file:'?'*':location.origin);
+  }
   document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('on',b.dataset.view===s.layer));
 }
 function syncTime(){
@@ -522,6 +458,7 @@ function recover(type){
 }
 function tick(now) {
   const delta=Math.max(0,(now-s.tick)/1000);s.tick=now;
+  menuTick(now);
   if(still())return;
   if(now>=s.noticeUntil) show('notice',false);
   if(s.failure) {
@@ -531,7 +468,7 @@ function tick(now) {
       if(type==='falha'){
         s.sourceError=true; base('falha','retry');
       } else {
-        setting.source=(setting.source+1)%sources.length;
+        setting.source=cycle(availableSources().length?availableSources():[0,1,2,3],setting.source);
         render();
       }
     } else if(!shown && elapsed>=900) { s.failure.shown=true;island(); }
@@ -539,14 +476,14 @@ function tick(now) {
   }
   if (s.sourceError) return;
   const idle=now-s.last;
-  if(s.layer==='creditos' && setting.auto && hasNext() && s.id!=='stay' && s.playing){
+  if(s.layer==='creditos' && setting.auto && hasNext() && s.id==='next' && s.playing){
     s.remaining=Math.max(0,s.remaining-delta);
     if(s.remaining===0)return playEpisode(s.ep+1);
   }
   if(s.layer==='proporcao' && idle>=4000)return back();
   if(s.layer==='busca'&&idle>1100) return playAt(s.t,true);
   const before=canSkip();
-  if(s.playing&&!['busca','capitulos','sair','ajuda','ajustes'].includes(s.layer)){
+  if(s.playing&&!['busca','capitulos','sair','ajuda','ajustes','menus','rate','stars'].includes(s.layer)){
     s.t=Math.min(s.duration,s.t+delta*rates[setting.speed]);
     if(s.t===s.duration){s.playing=false;return base('sair','continue');}
     if(s.t>s.duration-30&&!s.autoShown&&!isSheet())return base('creditos','next');
@@ -600,8 +537,7 @@ function changeValue(id,d=1){
     case 'surface':pref.solid=!pref.solid;break;
     case 'reduced':pref.reduced=!pref.reduced;break;
     case 'discreet':pref.discreet=!pref.discreet;break;
-    case 'font':case 'color':setting[id]=(setting[id]+d+3)%3;break;
-    case 'stats':case 'auto':case 'atmos':case 'dv':case 'shadow':case 'only4k':
+    case 'stats':case 'auto':case 'atmos':case 'dv':
       setting[id]=!setting[id];break;
     default:return false;
   }
@@ -625,7 +561,8 @@ function activate(id=s.id) {
   if (s.layer==='capitulos')return playAt(cuts[s.chapter],true);
   if (['quadro','ambiente'].includes(s.layer))return back();
   if (s.layer==='sair'&&id==='continue')return s.t>=s.duration?playAt(0):back();
-  if (rulerConfig[id]){
+  if(activateMenu(id))return;
+  if (Object.hasOwn(rulerConfig,id)){
     s.field=id;s.trial=setting[id];
     return go('regua','apply');
   }
@@ -640,24 +577,20 @@ function activate(id=s.id) {
     if(origin?.layer===(id==='toAudio'?'audio':'legendas'))return back();
     return id==='toAudio'?go('audio','sound'):go('legendas','sub');
   }
-  const match=/^(listen|read|file|ep|saved|src|filter|second|moment|timer|person)(\d+)$/.exec(id);
+  const match=/^(listen|read|second|timer)(\d+)$/.exec(id);
   if(match){
     const k=Number(match[2]);
     switch(match[1]){
-      case 'read':setting.sub=k;setting.variant=(k>0&&k<3)?s.variant:0;return back();
+      case 'read':
+        setting.sub=k;setting.variant=(k>0&&k<3)?s.variant:0;setting.online=null;
+        setting.subFile=Math.max(0,subFiles.findIndex(t=>t[0]===k))+setting.variant;
+        if(setting.second===k)setting.second=0;
+        return back();
       case 'listen':setting.sound=k;return back();
-      case 'file':setting.sub=[0,1,1,2,2,3,4][k];setting.variant=k===2||k===4?1:0;return back();
-      case 'second':setting.second=k;return back();
-      case 'ep':return k===s.ep?back():playEpisode(k);
-      case 'saved':return playAt(s.marked[k]);
-      case 'src':return selectSource(k);
-      case 'filter':setting.filter=k;return render();
-      case 'moment':return playAt(s.t+[-150,-75,-15][k]);
+      case 'second':
+        if(k&&k===setting.sub)return say('Este idioma já é a legenda principal');
+        setting.second=k;return back();
       case 'timer':setting.timer=k*15;s.timerEnds=k?clock()+k*900000:0;return back();
-      case 'person': {
-        s.person=k;
-        return s.layer==='pausa'?go('cast','person'+k):go('person','return');
-      }
     }
   }
   switch(id) {
@@ -665,22 +598,19 @@ function activate(id=s.id) {
     case 'return':return back();
     case 'mark': {
       const t=Math.round(s.t),pos=s.marked.indexOf(t);
-      if(pos<0)s.marked.push(t);else s.marked.splice(pos,1);
+      if(pos<0)s.marked.unshift(t);else s.marked.splice(pos,1);
       say(pos===-1?'Cena marcada · '+time(t):'Marca removida');
       return render();
     }
     case 'marks':return go('marcas',s.marked.length?'saved0':'mark');
     case 'style':return go('estilo','size');
-    case 'resetStyle':Object.assign(setting,{size:120,font:0,color:0,shadow:true});return render();
-    case 'allSubs':return go('allSubs','file'+(setting.sub>2?setting.sub+2:setting.sub?setting.sub*2-1+setting.variant:0));
     case 'second':return go('second','second'+setting.second);
     case 'setup':return go('ajustes','side');
-    case 'more':return go('mais','dv');
+    case 'more':return go('mais','quality');
     case 'info':return go('info','stats');
     case 'timer':return go('timer','timer'+setting.timer/15);
     case 'cast':return go('cast','person0');
     case 'comment':return go('comment','return');
-    case 'lost':s.playing=false;return go('perdi','moment0');
     case 'ambient':return go('ambiente','frame');
     case 'show':return base('atalhos','legendas');
     case 'restart':return playAt(0);
@@ -692,7 +622,6 @@ function activate(id=s.id) {
     case 'sense':return go('sense',s.sourceError?'lighter':'replay');
     case 'retry':return recover('retomando');
     case 'lighter':return selectSource(3);
-    case 'useSource':return selectSource(s.detail);
     case 'switchTitle':case 'restartDemo':return scenario('barra');
     default:return changeValue(id);
   }
@@ -760,42 +689,13 @@ function arrow(key) {
     return d<0?base('barra','track'):base('limpo','');
   }
   if(layer==='pausa')return movePause(d,horizontal);
-  if(layer==='cast'){
-    const k=Number(s.id.slice(6));
-    if(horizontal&&((k%4===0&&d<0)||(k%4===3&&d>0)||k+d>=actors.length))return;
-    if(!horizontal&&(k+4*d<0||Math.floor((k+4*d)/4)>Math.floor((actors.length-1)/4)))return;
-    return choose('person'+Math.min(actors.length-1,k+(horizontal?1:4)*d));
-  }
   if(layer==='creditos') {
-    if(horizontal)return moveAction(['next','stay'],d);
+    if(horizontal)return moveAction(['next','stay','rate'],d);
+    if(d<0)return go('rate','vote0');
     if(d>0)return base('barra','track');
     return;
   }
-  const buttons=visibleActions().filter(b=>!['minus','plus'].includes(b.dataset.do));
-  const ids=buttons.map(b=>b.dataset.do);
-  const tabs=ids.filter(k=>k.startsWith('filter'));
-  if(horizontal) {
-    if(layer==='regua'){s.id='apply';return changeValue('apply',d);}
-    if(s.id.startsWith('read') && ['read1','read2'].includes(s.id)){
-      s.variant=Number(!s.variant);s.variantOf=Number(s.id.slice(4));return render();
-    }
-    if(layer==='fontes' && tabs.includes(s.id)){
-      moveAction(tabs,d);setting.filter=Number(s.id.slice(6));return render();
-    }
-    const selected=buttons.find(b=>b.dataset.do===s.id);
-    if(selected?.parentElement.classList.contains('two')){
-      const siblings=[...selected.parentElement.querySelectorAll('button:not(:disabled)')];
-      return moveAction(siblings.map(b=>b.dataset.do),d);
-    }
-    return changeValue(s.id,d);
-  }
-  let lines=ids;
-  if(layer==='fontes') lines=['filter'+setting.filter,...ids.filter(k=>!tabs.includes(k))];
-  if(layer==='opcoes'){
-    const right=s.id==='lost'||s.id==='marks';
-    lines=ids.filter(k=>!((k==='lost'||k==='marks')&&!right)&&!(right&&((k==='restart'&&ids.includes('lost'))||(k==='mark'&&ids.includes('marks')))));
-  }
-  moveAction(lines,d);
+  navigateMenu(horizontal,d);
 }
 // Teclas numéricas, menu de cenários e links do Pencil chegam às mesmas ações.
 function scenario(view){
@@ -805,7 +705,8 @@ function scenario(view){
     return recover(view);
   }
   s=initial(view==='filme');
-  setting.filter=0;
+  Object.assign(setting,sourceDefaults,{filter:0});
+  if(sampleView(view))return;
   switch(view){
     case 'inicio':s.t=25;return base('pular','pular');
     case 'filme':case 'atalhos':return base('atalhos','legendas');
@@ -820,7 +721,7 @@ function scenario(view){
     case 'versoes':openQuick('legendas');return activate();
     case 'faixas':openQuick('audio');return activate();
     case 'retomar':s.playing=false;return base('retomar','continue');
-    case 'mais':openQuick('opcoes');s.id='more';return go('mais','dv');
+    case 'mais':openQuick('opcoes');s.id='more';return go('mais','quality');
     case 'elenco':openQuick('opcoes');s.id='cast';return go('cast','person0');
     case 'falhou':s.sourceError=true;return base('falha','retry');
     case 'legendas':case 'audio':case 'episodios':case 'fontes':case 'opcoes':return openQuick(view);
@@ -833,10 +734,18 @@ function touch(){
 }
 function holdSource(){
   if(s.layer!=='fontes'||!s.id.startsWith('src'))return;
-  s.detail=Number(s.id.slice(3));
-  go('source','useSource');
+  openSource(Number(s.id.slice(3)));
 }
-let held=null;
+let held=null,suppressPointer=false;
+function startHold(id,pointer=false){
+  cancelHold();
+  held={id,pointer,timeout:setTimeout(()=>{
+    held=null;
+    if(s.layer!=='fontes'||s.id!==id)return;
+    suppressPointer=pointer;
+    holdSource();
+  },540)};
+}
 function cancelHold(){if(held)clearTimeout(held.timeout);held=null;}
 function keydown(event) {
   if(event.altKey||event.metaKey||event.ctrlKey||event.key==='Tab')return;
@@ -844,7 +753,7 @@ function keydown(event) {
   const key=event.key;
   const enter=['Enter','Accept','OK','Select'].includes(key),backKey=['Escape','Backspace','Delete','BrowserBack','GoBack'].includes(key)||[461,10009].includes(event.keyCode);
   const arrows=key.startsWith('Arrow');
-  const other=/^[1-6mMpPrRfFiIgG? ]$/.test(key)||key==='MediaPlayPause';
+  const other=/^[0-9kmprfigvqatdboceswhzxjnyl? -]$/i.test(key)||/^F[1-4]$/.test(key)||key==='MediaPlayPause';
   if(!arrows&&!enter&&!backKey&&!other)return;
   event.preventDefault();
   if(event.repeat&&!arrows)return;
@@ -852,7 +761,7 @@ function keydown(event) {
   if(backKey){cancelHold();return back();}
   if(enter){
     if(s.layer==='fontes'&&s.id.startsWith('src')){
-      if(!held)held={id:s.id,timeout:setTimeout(()=>{held=null;holdSource();},540)};
+      if(!held)startHold(s.id);
       return;
     }
     return activate();
@@ -864,6 +773,7 @@ function keydown(event) {
     if(isSheet()) {s.playing=!s.playing;return render();}
     return togglePlayback();
   }
+  if(studyKey(key.toLowerCase()))return;
   if(/^[1-6]$/.test(key)) {
     const id=['opcoes','fontes',s.film?'relacionados':'episodios','legendas','audio','proximo'][Number(key)-1];
     if(!s.sourceError)openQuick(id);
@@ -875,31 +785,45 @@ function keydown(event) {
     case 'm':pref.reduced=!pref.reduced;render();return say(pref.reduced?'Movimento reduzido':'Movimento normal');
     case 'r':return recover('retomando');
     case 'f':return recover('falha');
-    case 'i':return holdSource();
     case '?':return s.layer==='ajuda'?back():go('ajuda','return');
   }
 }
 document.addEventListener('keydown',keydown);
 document.addEventListener('keyup',event=>{
-  if(held&&['Enter','Accept','OK','Select'].includes(event.key)){
+  if(held&&!held.pointer&&['Enter','Accept','OK','Select'].includes(event.key)){
     const target=held.id;cancelHold();
     if(s.layer==='fontes'&&s.id===target)activate();
   }
 });
 window.addEventListener('blur',cancelHold);
+tv.addEventListener('pointerdown',event=>{
+  suppressPointer=false;
+  const el=event.target.closest('button[data-do^="src"]');
+  if(s.layer!=='fontes'||event.button!==0||!el)return;
+  touch();choose(el.dataset.do);
+  startHold(el.dataset.do,true);
+});
+window.addEventListener('pointerup',()=>{if(held?.pointer)cancelHold()});
+window.addEventListener('pointercancel',cancelHold);
+tv.addEventListener('contextmenu',event=>{
+  const id=event.target.closest('button[data-do^="src"]')?.dataset.do;
+  if(s.layer!=='fontes'||!id)return;
+  event.preventDefault();cancelHold();touch();s.id=id;holdSource();
+});
 tv.addEventListener('pointermove',event=>{
   if(event.pointerType!=='mouse'||!event.movementX&&!event.movementY)return;
   if(s.layer==='limpo'&&!s.failure&&!s.sourceError&&!canSkip()){touch();base('barra','track');return;}
   const btn=event.target.closest('button[data-do]:not(:disabled)');
   if(!btn||btn.closest('[inert]'))return;
   const id=btn.dataset.do;
-  if(id===s.id||['expand','track','chapterLabel','pular','plus','minus','nextRatio','prevRatio'].includes(id)||s.failure)return;
+  if(id===s.id||/^(sceneOp|place)\d+$/.test(id)||['expand','track','chapterLabel','pular','plus','minus','nextRatio','prevRatio'].includes(id)||s.failure)return;
   touch();
   if(btn.closest('#buttons'))return base('atalhos',id);
   if(btn.closest('#seek'))return;
-  choose(id);
+  choose(id,true);
 });
 tv.addEventListener('click',event=>{
+  if(suppressPointer){suppressPointer=false;return;}
   let btn=event.target.closest('button[data-do]:not(:disabled)');
   tv.focus({preventScroll:true});
   touch();
@@ -915,6 +839,7 @@ tv.addEventListener('click',event=>{
     }
     if(btn.closest('#seek'))return playAt(id.startsWith('cap')?cuts[Number(id.slice(3))]:Number(id.slice(4)),true);
     if(s.layer==='legList'&&id!==s.id)choose(id);
+    focusMenu(id);
     if(!['minus','plus','prevRatio','nextRatio','chapterLabel'].includes(id))s.id=id;
     return activate(id);
   }
@@ -951,7 +876,7 @@ document.body.classList.toggle('embed',params.has('tv'));
 for(let k=1;k<=6;k++)pictures['cap'+k]=pictures.hero;
 window.addEventListener('resize',resize);
 resize();
-scenario(params.get('view')||'atalhos');
+scenario(params.get('view')||document.body.dataset.start||'atalhos');
 if(params.has('compare')&&window.parent!==window) {
   // Os dois quadros locais só aceitam ações do comparador que os abriu.
   window.addEventListener('message',event=>{
@@ -961,11 +886,11 @@ if(params.has('compare')&&window.parent!==window) {
       pref.solid=message.solid;
       return render();
     }
-    if(message?.type==='view'&&['mais','opcoes','fontes','audio','legendas','estilo','elenco','episodios'].includes(message.view)){
+    if(message?.type==='view'&&(hasExample(message.view)||['menus','movimento'].includes(message.view))){
       cancelHold();
       return scenario(message.view);
     }
-    if(!['keydown','keyup'].includes(message?.type)||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Backspace','Escape','m','i'].includes(message.key))return;
+    if(!['keydown','keyup'].includes(message?.type)||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Enter','Backspace','Escape','m','i','v','k'].includes(message.key))return;
     tv.dispatchEvent(new KeyboardEvent(message.type,{key:message.key,repeat:message.repeat===true,bubbles:true,cancelable:true}));
   });
 } else tv.focus({preventScroll:true});

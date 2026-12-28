@@ -6,15 +6,15 @@ A montagem mostra o renderizador nativo em uma cena fixa com dados simulados. A 
 
 ## Testar a prévia
 
-Abra `docs/prototypes/fluxo11/index.html` no checkout. Para levar os testes a outra máquina, gere uma cópia com a arte e os ícones incorporados. Execute na raiz do repositório com Python 3.9 ou posterior.
+Abra `docs/prototypes/fluxo11/index.html` no checkout. Pressione **V** para ir direto ao índice dos menus. Para levar os testes a outra máquina, gere uma cópia com a arte e os ícones incorporados. Execute na raiz do repositório com Python 3.9 ou posterior.
 
 ```sh
 DIR=$(mktemp -d)
 python3 docs/prototypes/fluxo11/montar.py "$DIR/index.html"
-printf '%s\n' "$DIR/index.html" "$DIR/focos.html"
+printf '%s\n' "$DIR/index.html" "$DIR/menus.html" "$DIR/focos.html"
 ```
 
-O primeiro arquivo funciona sozinho. Mantenha os dois na mesma pasta para comparar os focos. A opção `--arte "$PASTA_DO_FLUXO"` aceita a pasta local do Pencil com as fotos de elenco, capítulos e fonte do estudo. Com a arte do checkout, os atores aparecem com iniciais e os capítulos usam a imagem de capa.
+`index.html` e `menus.html` funcionam de forma independente. O segundo abre direto no índice. Mantenha `focos.html` e `index.html` na mesma pasta para comparar os focos. A opção `--arte "$PASTA_DO_FLUXO"` aceita a pasta local do Pencil com as fotos de elenco, capítulos e fonte do estudo. Com a arte do checkout, os atores aparecem com iniciais e os capítulos usam a imagem de capa.
 
 | Controle | O que conferir |
 | --- | --- |
@@ -25,10 +25,40 @@ O primeiro arquivo funciona sozinho. Mantenha os dois na mesma pasta para compar
 | Espaço | Simula a tecla física de reprodução e pausa. |
 | P, G e M | Abrem a personalização, alternam Vidro e Sólido e alternam movimento reduzido, respectivamente. |
 | R e F | Simulam uma troca que se resolve sozinha e outra que esgota as tentativas. |
-| I ou Enter mantido em Fontes | Mostra os detalhes de uma alternativa. |
+| I ou Enter mantido em Fontes | I explica a alternativa. Segurar Enter abre as ações da fonte. |
+| V e Q | Abrem o índice e alternam o foco Claro ou Discreto na prévia individual. |
 | ? | Mostra as teclas da simulação. |
 
 Em `focos.html`, use as setas para navegar nos dois menus ao mesmo tempo. **T** amplia uma tela. **Q** alterna Claro e Discreto na tela ampliada. **G** muda o material nos dois lados.
+
+## Índice dos menus
+
+Use **V** ou abra `index.html?view=menus`. No índice, suba até as abas, navegue com as setas e desça para os cartões. **OK** abre o exemplo e **Voltar** retorna ao mesmo cartão. Nos submenus, Voltar recua uma camada por vez.
+
+As oito abas reúnem 96 entradas, com variações da mesma tela. A aba **Folhas** preserva os atalhos do estudo original.
+
+| Tecla | Folha | Tecla | Folha |
+| --- | --- | --- | --- |
+| 1 | Opções | 7 | Mais controles |
+| 2 | Legendas | 8 | Neste episódio |
+| 3 | Áudio | 9 | O que eu perdi? |
+| 4 | Estilo da legenda | 0 | Cenas marcadas |
+| 5 | Fontes | − | Reprodução |
+| 6 | Episódios | H | Como foi? |
+
+Use `?tv&view=menus&estudo=folhas` para manter esses atalhos dentro das folhas. No player comum, as teclas de 1 a 6 abrem os botões da fileira.
+
+| Grupo | Percurso |
+| --- | --- |
+| Legendas | Alterne idiomas e SDH. Compare a segunda legenda, confirme ou cancele o atraso, simule busca sem resultado e refaça a busca. Compare fontes, cores e oito alturas sobre a cena. |
+| Som e imagem | Compare faixas e outra versão de áudio. **A** em Áudio alterna Android TV e LG/Samsung. Volume, atraso e modo noite dependem das capacidades do aparelho. |
+| Fontes | **OK** troca de fonte. Mantenha **OK** para ações da versão. **I** explica a recomendação. Compare arquivos, cópias, ocultas e o som de outra versão. |
+| Estados | Teste lista vazia, carregamento, falha, ausência de oferta e o primeiro acesso. Em Fontes, **T**, **D**, **B**, **O** e **C** mudam texto, expansão, selos, ordem e casos de exemplo. **E** muda o estado da busca e **W** percorre as ofertas. |
+| Sala | Compare anfitrião, convidado, espera, desconexão e convites. **S** muda a sala em Opções ou Fontes. Nenhuma ação contata outra pessoa. |
+| Momentos | Teste a retomada, a abertura, a pausa, os créditos e a recuperação automática pela Ilha. |
+| Movimento | Compare Cresce, Desdobra e Roda em uma lista, uma escolha e uma régua. **K** troca a variação no mesmo ajuste e **M** reduz o movimento. |
+
+A opção Automática usa Roda na lista de legendas, Desdobra nas escolhas curtas e Cresce nos demais ajustes. Essas variações pertencem ao estudo. A prévia simula mídia, serviços, perfis, sala e falhas. O app aplica os recursos disponíveis no aparelho.
 
 ## Percursos para revisão
 
@@ -39,7 +69,7 @@ Em `focos.html`, use as setas para navegar nos dois menus ao mesmo tempo. **T** 
 - Em **Outros testes**, compare a troca em 650 ms, a troca com aviso e o esgotamento das tentativas. Uma interrupção de um vídeo que já tocou só exibe “Retomando…” na Ilha a partir de 900 ms. A espera inclui o tempo já gasto em buffer. O prazo não recomeça a cada fonte. A seleção manual continua disponível.
 - Em **Créditos**, deixe o foco em **Ficar**. A contagem para. Ao devolver o foco ao próximo episódio, restam pelo menos dois segundos.
 
-A prancha local `fluxo11.pen` reúne o percurso na página 01, quadro `a7kKPI`. A prévia é `KqEB5` e a gravação do app é `GvhMs`. Para abrir só a área da TV, acrescente `?tv&view=atalhos&cor=rosa` a `index.html`. Outros exemplos são `?tv&view=retomar`, `?tv&view=fontes` e `?tv&view=atalhos&lado=esquerda&info=acima&reduzido&solido`.
+A prancha local `fluxo11.pen` reúne o percurso na página 01, quadro `a7kKPI`. A prévia é `KqEB5` e a gravação do app é `GvhMs`. Na mesma página, o quadro `cyqSG` reúne os menus e o índice interativo `cVSDG`. A página 03 mantém o estudo das folhas. Para abrir só a área da TV, acrescente `?tv&view=atalhos&cor=rosa` a `index.html`. Outros exemplos são `?tv&view=retomar`, `?tv&view=fontes` e `?tv&view=atalhos&lado=esquerda&info=acima&reduzido&solido`.
 
 ## Verificação automática
 
@@ -57,6 +87,10 @@ bash tests/f11_lote2_core.sh
 bash tests/ajustes_player_revela.sh
 bash tests/folhaplr_foco.sh
 bash tests/faixas_audioext_tv.sh
+bash tests/faixas_canal.sh
+bash tests/faixas_estilo_ctl.sh
+bash tests/faixas_p2b.sh
+bash tests/tpk_faixas_saida.sh
 bash tests/player_audio_lembrar.sh
 bash tests/player_loading.sh
 bash tests/abrecine.sh
