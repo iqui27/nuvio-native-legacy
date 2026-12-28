@@ -335,6 +335,7 @@ int ajustes_animacoes_reduzidas_usuario(void) { return ajustes_animacoes_reduzid
 int ajustes_tinta_foco(void) { return 0; }
 int ajustes_relogio_ligado(void) { return 0; }
 int ajustes_relogio_12h(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_menu_topo(void) { return 0; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
 const char *i18n(const char *s) { return s ? s : ""; }

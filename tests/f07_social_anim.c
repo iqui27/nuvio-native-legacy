@@ -146,10 +146,10 @@ static const int FPS[3] = { 60, 120, 1000 };
 // ------------------------------------------------------------------ T-04 r3 (puro)
 static void t04_geometria_e_veu(void) {
   GfxRect o = espRect(0.0f), d = espRect(1.0f);
-  CHECK(perto(o.x, 1683.0f, .01f) && perto(o.y, 31.0f, .01f) && perto(o.w, 189.0f, .01f) && perto(o.h, 64.0f, .01f));
+  CHECK(perto(o.x, 1717.0f, .01f) && perto(o.y, 35.0f, .01f) && perto(o.w, 155.0f, .01f) && perto(o.h, 56.0f, .01f));
   CHECK(perto(o.x + o.w, 1872.0f, .01f));  // UWhIr em JQG5w
   CHECK(perto(d.x, 540.0f, .01f) && perto(d.y, 296.0f, .01f) && perto(d.w, 840.0f, .01f) && perto(d.h, 488.0f, .01f));
-  CHECK(perto(espRaio(0.0f), 32.0f, .01f) && perto(espRaio(1.0f), 36.0f, .01f));
+  CHECK(perto(espRaio(0.0f), 28.0f, .01f) && perto(espRaio(1.0f), 36.0f, .01f));
   CHECK(NV_C_VEU_PERGUNTA_VIDRO == 0x00000073u && perto(GFX_TOK_A(NV_C_VEU_PERGUNTA_VIDRO), .45f, .005f));   // 45% Vidro
   CHECK(NV_C_VEU_TELA_SOLIDO == 0x0000006Bu && perto(GFX_TOK_A(NV_C_VEU_TELA_SOLIDO), .42f, .005f));          // 42% Solido
   CHECK(TU_CTA_BASE == 0xF4F5F7FFu && TU_CTA_INK == 0x0B0C0EFFu && TU_ESP_BTN_H == 60.0f);

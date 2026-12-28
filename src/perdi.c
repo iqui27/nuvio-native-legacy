@@ -221,16 +221,93 @@ static void limpar(char *s) {
 
 static int contem(const char *s, const char *sub) { return s && strstr(s, sub) != NULL; }
 
+static unsigned char minuscula_ascii(unsigned char c) {
+  return c >= 'A' && c <= 'Z' ? (unsigned char)(c + ('a' - 'A')) : c;
+}
+
+static int contem_i(const char *s, const char *sub) {
+  if (!s || !sub || !*sub) return 0;
+  for (; *s; s++) {
+    const unsigned char *a = (const unsigned char *)s, *b = (const unsigned char *)sub;
+    while (*a && *b && minuscula_ascii(*a) == minuscula_ascii(*b)) { a++; b++; }
+    if (!*b) return 1;
+  }
+  return 0;
+}
+
+// Google RPC ErrorInfo.reason. Só os identificadores locais podem ir ao log.
+static const struct { const char *motivo; PerdiResultado resultado; } motivos[] = {
+  { "API_KEY_EXPIRED", PERDI_CHAVE },
+  { "API_KEY_INVALID", PERDI_CHAVE },
+  { "API_KEY_SERVICE_BLOCKED", PERDI_API_RESTRITA },
+  { "API_KEY_HTTP_REFERRER_BLOCKED", PERDI_REFERRER },
+  { "API_KEY_IP_ADDRESS_BLOCKED", PERDI_IP },
+  { "API_KEY_ANDROID_APP_BLOCKED", PERDI_ANDROID },
+  { "API_KEY_IOS_APP_BLOCKED", PERDI_IOS },
+  { "SERVICE_DISABLED", PERDI_API_DESATIVADA },
+  { "BILLING_DISABLED", PERDI_FATURAMENTO },
+  { "RATE_LIMIT_EXCEEDED", PERDI_COTA },
+  { "RESOURCE_QUOTA_EXCEEDED", PERDI_COTA }
+};
+
+const char *perdi_motivo(PerdiResultado resultado) {
+  switch (resultado) {
+    case PERDI_ACESSO: return "PERMISSION_DENIED";
+    case PERDI_NAO_ENCONTRADO: return "NOT_FOUND";
+    case PERDI_PROJETO: return "FAILED_PRECONDITION";
+    case PERDI_TEMPORARIO: return "UNAVAILABLE";
+    case PERDI_FATURAMENTO: return "BILLING";
+    case PERDI_COTA: return "RESOURCE_EXHAUSTED";
+    case PERDI_CHAVE: return "KEY_REJECTED";
+    default: break;
+  }
+  for (size_t i = 0; i < sizeof motivos / sizeof motivos[0]; i++)
+    if (motivos[i].resultado == resultado) return motivos[i].motivo;
+  return "HTTP_ERROR";
+}
+
+static PerdiResultado erroGemini(int http, const char *corpo) {
+  if (http == 502 || http == 503 || http == 504) return PERDI_TEMPORARIO;
+  if (http == 429) return PERDI_COTA;
+  if (http == 404) return PERDI_NAO_ENCONTRADO;
+  if (http == 402) return PERDI_FATURAMENTO;
+  if (http != 400 && http != 401 && http != 403) return PERDI_ERRO;
+  const char *erro = js_valor_raiz_em(corpo, NULL, "error");
+  if (erro && *erro == '{') {
+    const char *fim = js_fim(erro);
+    char status[64], mensagem[256];
+    for (const char *p = js_array(erro, fim, "details"); p && p < fim && *p == '{'; p = js_prox(js_fim(p))) {
+      char motivo[64];
+      if (!js_texto_raiz_em(p, js_fim(p), "reason", motivo, sizeof motivo)) continue;
+      for (size_t i = 0; i < sizeof motivos / sizeof motivos[0]; i++)
+        if (!strcmp(motivo, motivos[i].motivo)) return motivos[i].resultado;
+    }
+    // Respostas antigas sem ErrorInfo. Mencionar "API key" não basta.
+    if (js_texto_raiz_em(erro, fim, "message", mensagem, sizeof mensagem) &&
+        (contem_i(mensagem, "api key not valid") || contem_i(mensagem, "invalid api key") ||
+         contem_i(mensagem, "api key is invalid") || contem_i(mensagem, "api key expired") ||
+         contem_i(mensagem, "api_key_invalid") || contem_i(mensagem, "api_key_expired") ||
+         contem(mensagem, "API key was reported as leaked"))) return PERDI_CHAVE;
+    if (js_texto_raiz_em(erro, fim, "status", status, sizeof status)) {
+      if (!strcmp(status, "FAILED_PRECONDITION"))
+        return contem(mensagem, "billing") || contem(mensagem, "Billing") ? PERDI_FATURAMENTO : PERDI_PROJETO;
+      if (!strcmp(status, "PERMISSION_DENIED")) return PERDI_ACESSO;
+      if (!strcmp(status, "UNAUTHENTICATED")) return PERDI_CHAVE;
+    }
+  }
+  if (http == 403) return PERDI_ACESSO;
+  if (http == 401) return PERDI_CHAVE;
+  return PERDI_ERRO;
+}
+
 PerdiResultado perdi_resposta(int http, const char *corpo, char *dst, size_t tam) {
   size_t len = 0;
   char *parte;
   if (dst && tam) dst[0] = 0;
   if (!dst || tam < 8) return PERDI_ERRO;
-  if (http <= 0 || !corpo) return PERDI_REDE;
-  if (http == 429) return PERDI_COTA;
-  if (http == 401 || http == 403) return PERDI_CHAVE;
-  if (http == 400 && (contem(corpo, "API key") || contem(corpo, "API_KEY"))) return PERDI_CHAVE;
-  if (http < 200 || http >= 300) return PERDI_ERRO;
+  if (http <= 0) return PERDI_REDE;
+  if (http < 200 || http >= 300) return erroGemini(http, corpo);
+  if (!corpo) return PERDI_REDE;
   parte = malloc(tam);
   if (!parte) return PERDI_ERRO;
   {

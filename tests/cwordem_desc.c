@@ -1,5 +1,5 @@
 // A MONTAGEM DE "CONTINUAR ASSISTINDO" OBEDECE A ORDENACAO (issue #127).
-// Parte de tests/cwordem.sh: inclui src/descoberta.c, como tests/cwremover.c,
+// Parte de tests/cwordem.sh e tests/cwordem_desc.sh: inclui src/descoberta.c, como tests/cwremover.c,
 // com um "Trakt" falso que devolve pausados e "a seguir" com estreia passada e
 // futura. Cobra, por modo, a ordem que montarContinuar entrega, quem ele
 // publica como futuro (cwo_e_futuro, que a home usa para partir a fileira) e o
@@ -131,8 +131,13 @@ int   fil_unir(const char *const *c, int n, int *s, int m) {
 }
 void  marco(const char *n)                 { (void)n; }
 static int simklAtivoTeste;
+static CatItem simklItemTeste;
+static int simklQtdTeste;
 int   simkl_ativo(void)                    { return simklAtivoTeste; }
-int   simkl_continuar(CatItem *s, int m)   { (void)s; (void)m; return 0; }
+int   simkl_continuar(CatItem *s, int m) {
+  if (simklQtdTeste > 0 && m > 0) { s[0] = simklItemTeste; return 1; }
+  return 0;
+}
 int   simkl_plantowatch(CatItem *s, int m) { (void)s; (void)m; return 0; }
 int   ajustes_salvos_no_simkl(void)        { return 0; }
 // O enfeite falso: para o "a seguir" DA CONTA (#199) faz o que trakt.c faz —
@@ -237,8 +242,11 @@ int trakt_e_a_seguir(const char *id) {
   for (i = 0; i < NFALSO; i++) if (!strcmp(tabela[i].id, id)) return tabela[i].seguir;
   return 0;
 }
-int simkl_e_a_seguir(const char *id) { (void)id; return 0; }
+int simkl_e_a_seguir(const char *id) {
+  return simklQtdTeste > 0 && !strcmp(simklItemTeste.imdb, id);
+}
 static int traktFalhouTeste;    // #151: o Trakt respondeu HTTP 500
+static const char *traktNomeTeste;
 int trakt_continuar(CatItem *s, int m) {
 #ifdef CWPROV_WAIT
   cwprov_wait();
@@ -254,6 +262,8 @@ int trakt_continuar(CatItem *s, int m) {
     if (strchr(f->id, ':')) sscanf(strchr(f->id, ':') + 1, "%d:%d", &s[i].temporada, &s[i].episodio);
     s[i].progresso = f->prog;
     s[i].retomadoMs = f->quando;
+    if (traktNomeTeste)
+      snprintf(s[i].nomeEpisodio, sizeof s[i].nomeEpisodio, "%s", traktNomeTeste);
     // O que trakt.c faz no enfeite, com o `released` do Cinemeta.
     if (f->seguir)
       cwo_marcar_estreia(f->id, semDataPrimeiro && i == 0 ? CWO_SEM_DATA
@@ -355,6 +365,56 @@ static void conferir(const char *rotulo, const char *const *esperado, int n) {
 int main(void) {
   prog_definir_relogio(relogioProg);
   agoraMs = (long long)time(NULL) * 1000LL;
+
+  // Mesma obra em Trakt e Simkl: manter nome que so existe no candidato
+  // descartado, independentemente de qual dos dois candidatos vence.
+  { static const Falso TRAKT_VENCE[] = {
+      { "ttMerge:1:2", 1, 0, 900600, -1 },
+    };
+    static const Falso SIMKL_VENCE[] = {
+      { "ttMerge:1:2", 1, 0, 900500, -1 },
+    };
+    CatItem lote[CONT_MAX];
+    int nc;
+    fonteTeste = 0;
+    tabela = TRAKT_VENCE; nTabela = 1;
+    traktNomeTeste = NULL;
+    simklAtivoTeste = 1; simklQtdTeste = 1;
+    memset(&simklItemTeste, 0, sizeof simklItemTeste);
+    snprintf(simklItemTeste.imdb, sizeof simklItemTeste.imdb, "ttMerge:1:2");
+    snprintf(simklItemTeste.tipo, sizeof simklItemTeste.tipo, "series");
+    simklItemTeste.temporada = 1; simklItemTeste.episodio = 2;
+    simklItemTeste.retomadoMs = 900500;
+    snprintf(simklItemTeste.nomeEpisodio, sizeof simklItemTeste.nomeEpisodio, "Nome Simkl");
+    nc = montarContinuar(lote, CONT_MAX);
+    assert(nc == 1 && !strcmp(lote[0].imdb, "ttMerge:1:2") &&
+           !strcmp(lote[0].nomeEpisodio, "Nome Simkl"));
+    puts("ok  Trakt vence: nome do Simkl preservado na mesma temporada/episodio");
+
+    tabela = SIMKL_VENCE; nTabela = 1;
+    traktNomeTeste = "Nome Trakt";
+    simklItemTeste.retomadoMs = 900600;
+    simklItemTeste.nomeEpisodio[0] = 0;
+    nc = montarContinuar(lote, CONT_MAX);
+    assert(nc == 1 && !strcmp(lote[0].imdb, "ttMerge:1:2") &&
+           !strcmp(lote[0].nomeEpisodio, "Nome Trakt"));
+    puts("ok  Simkl vence: nome do Trakt preservado na mesma temporada/episodio");
+
+    // A obra coincide, mas o episodio nao: nunca herdar o nome do outro.
+    tabela = TRAKT_VENCE; nTabela = 1;
+    traktNomeTeste = NULL;
+    simklItemTeste.temporada = 1; simklItemTeste.episodio = 3;
+    snprintf(simklItemTeste.imdb, sizeof simklItemTeste.imdb, "ttMerge:1:3");
+    simklItemTeste.retomadoMs = 900500;
+    snprintf(simklItemTeste.nomeEpisodio, sizeof simklItemTeste.nomeEpisodio, "Episodio diferente");
+    nc = montarContinuar(lote, CONT_MAX);
+    assert(nc == 1 && !strcmp(lote[0].imdb, "ttMerge:1:2") &&
+           lote[0].nomeEpisodio[0] == 0);
+    puts("ok  episodio diferente: nome nao atravessa a mesclagem");
+
+    tabela = FALSO; nTabela = (int)(sizeof FALSO / sizeof *FALSO);
+    traktNomeTeste = NULL; simklAtivoTeste = 0; simklQtdTeste = 0;
+  }
 
   { static const char *const e[] = { "ttA:1:3", "tt1", "ttB:2:1", "ttC:1:8", "tt2" };
     modoTeste = CWO_PADRAO;

@@ -2,6 +2,8 @@
 // Redige recursivamente chaves sensiveis, segredos, credenciais e conteudo de
 // usuario antes de qualquer gravacao no D1.
 
+import { ErroBancoIndisponivel } from "./ia-erros.js";
+
 const CHAVES_SEGURAS_META = new Set([
   "ref_id",
   "segredo_ref",
@@ -141,7 +143,7 @@ export async function registrarAuditoria(env, {
   }
 }
 
-export async function listarAuditoria(env, { ambiente = "", acao = "", limite = 100 } = {}) {
+export async function listarAuditoria(env, { ambiente = "", acao = "", limite = 100, estrito = false } = {}) {
   const lim = Math.min(200, Math.max(1, Number.isInteger(Number(limite)) ? Number(limite) : 100));
   const condicoes = [];
   const binds = [];
@@ -176,7 +178,8 @@ export async function listarAuditoria(env, { ambiente = "", acao = "", limite = 
         resumo_diff: sanitizarResumoAuditoria(parsed),
       };
     });
-  } catch {
+  } catch (err) {
+    if (estrito) throw new ErroBancoIndisponivel(err);
     return [];
   }
 }

@@ -5,6 +5,7 @@
 // `ia_admin_config` ainda nao foi inicializada no D1.
 
 import { parseSegredoRef, resolverSegredoRuntime } from "./ia-cofre.js";
+import { ErroBancoIndisponivel, MENSAGEM_BANCO_INDISPONIVEL } from "./ia-erros.js";
 
 export const AMBIENTES_VALIDOS = Object.freeze(["dev", "staging", "prod"]);
 const AMBIENTES_SET = new Set(AMBIENTES_VALIDOS);
@@ -12,10 +13,15 @@ const AMBIENTES_SET = new Set(AMBIENTES_VALIDOS);
 export const RECURSOS_IA = Object.freeze([
   "farol_busca",
   "farol_assistente",
+  "farol_compor",
+  "farol_escolha",
   "selecao_fontes",
   "escolha_legendas",
   "traducao",
 ]);
+// Entraram no painel depois dos outros. Enquanto nao houver linha gravada para eles,
+// seguem o servidor (FAROL_LLM*) como sempre, mesmo com o ambiente ja inicializado.
+const RECURSOS_SEM_LINHA_SEGUEM_SERVIDOR = new Set(["farol_compor", "farol_escolha"]);
 const RECURSOS_SET = new Set(RECURSOS_IA);
 
 export const PROVEDORES_SUPORTADOS = Object.freeze([
@@ -82,7 +88,7 @@ export const INVARIANTES_LISTA = Object.freeze([
   }),
   Object.freeze({
     chave: "coleta_conteudo_proibida",
-    titulo: "Zero coleta de conteúdo ou PII",
+    titulo: "Nada de conteúdo ou dado pessoal",
     descricao: "Falas, prompts, respostas, histórico, URLs de mídia e títulos assistidos nunca entram em telemetria.",
     valor: true,
     imutavel: true,
@@ -111,6 +117,25 @@ export const CONFIG_PADRAO_RECURSO = Object.freeze({
     limite_tpm: 180000,
     max_tokens: 700,
     timeout_ms: 4500,
+  }),
+  // Limites folgados: estas rotas nao tinham teto por minuto antes de entrar no painel.
+  farol_compor: Object.freeze({
+    habilitado: true,
+    provedor_primario: "openai",
+    modelo_primario: "gpt-4o-mini",
+    limite_rpm: 600,
+    limite_tpm: 2400000,
+    max_tokens: 1024,
+    timeout_ms: 5000,
+  }),
+  farol_escolha: Object.freeze({
+    habilitado: true,
+    provedor_primario: "openai",
+    modelo_primario: "gpt-4o-mini",
+    limite_rpm: 600,
+    limite_tpm: 1200000,
+    max_tokens: 256,
+    timeout_ms: 5000,
   }),
   selecao_fontes: Object.freeze({
     habilitado: true,
@@ -270,6 +295,7 @@ export async function obterConfigAmbiente(env, ambiente) {
   const amb = normalizarAmbiente(ambiente);
   const mapaPorRecurso = new Map();
   let linhasPersistidas = 0;
+  let bancoIndisponivel = !env?.DB;
 
   if (env?.DB) {
     try {
@@ -285,13 +311,20 @@ export async function obterConfigAmbiente(env, ambiente) {
         }
       }
     } catch {
-      // Tabela pode nao existir em cenarios legados -> usa padroes seguros.
+      bancoIndisponivel = true;
     }
   }
 
-  const recursos = RECURSOS_IA.map((rec) => mapaPorRecurso.get(rec) || defaultRowEfetivoPara(env, amb, rec));
+  // Sem leitura do banco, os padroes NAO sao o que esta valendo: devolve lista
+  // vazia e avisa, em vez de apresentar padrao como se fosse configuracao real.
+  const recursos = bancoIndisponivel
+    ? []
+    : RECURSOS_IA.map((rec) => mapaPorRecurso.get(rec) || defaultRowEfetivoPara(env, amb, rec));
   return {
     ambiente: amb,
+    status: bancoIndisponivel ? "unavailable" : "available",
+    banco_indisponivel: bancoIndisponivel,
+    ...(bancoIndisponivel ? { mensagem: MENSAGEM_BANCO_INDISPONIVEL } : {}),
     inicializado: linhasPersistidas > 0,
     recursos,
     invariantes: { ...INVARIANTES_IMUTAVEIS },
@@ -366,8 +399,9 @@ export async function atualizarConfigRecurso(env, recurso, payload, ator = "admi
     atualRow = await env.DB.prepare(
       "SELECT * FROM ia_admin_config WHERE ambiente = ? AND recurso = ?"
     ).bind(amb, rec).first();
-  } catch {
-    atualRow = null;
+  } catch (err) {
+    // Nunca completa uma edicao parcial com padroes: isso apagaria os valores reais.
+    throw new ErroBancoIndisponivel(err);
   }
   const atual = atualRow ? normalizarRowDb(atualRow, amb, rec) : defaultRowEfetivoPara(env, amb, rec);
 
@@ -546,7 +580,7 @@ function configurarLegadoEnv(env) {
   return { ok: true, provedor, modelo, url, chave };
 }
 
-// Resolve a configuracao efetiva de runtime para um dos 5 recursos de IA.
+// Resolve a configuracao efetiva de runtime para um dos recursos de IA.
 // Compativel com DBs sem migracao 028 ou sem linhas em `ia_admin_config`
 // (degrada transparentemente para env.FAROL_LLM*).
 export async function resolverConfigRuntime(env, recurso) {
@@ -610,7 +644,7 @@ export async function resolverConfigRuntime(env, recurso) {
 
   // Modo legado: ambiente comprovadamente sem tabela/linhas no D1 -> usa FAROL_LLM*,
   // EXCETO `traducao`, que permanece desligada por padrao ate liberacao explicita!
-  if (!ambienteInicializado) {
+  if (!ambienteInicializado || (!row && RECURSOS_SEM_LINHA_SEGUEM_SERVIDOR.has(recurso))) {
     if (recurso === "traducao") {
       return {
         ok: false,
@@ -635,6 +669,8 @@ export async function resolverConfigRuntime(env, recurso) {
       };
     }
     const padrao = CONFIG_PADRAO_RECURSO[recurso];
+    // Sem linha gravada, estas rotas seguem sem teto por minuto, como sempre foi.
+    const semTeto = RECURSOS_SEM_LINHA_SEGUEM_SERVIDOR.has(recurso);
     return {
       ok: true,
       modo: "legado",
@@ -646,8 +682,8 @@ export async function resolverConfigRuntime(env, recurso) {
       url: leg.url,
       chave: leg.chave,
       fallback: null,
-      limite_rpm: padrao.limite_rpm,
-      limite_tpm: padrao.limite_tpm,
+      limite_rpm: semTeto ? 0 : padrao.limite_rpm,
+      limite_tpm: semTeto ? 0 : padrao.limite_tpm,
       max_tokens: padrao.max_tokens,
       timeout_ms: padrao.timeout_ms,
     };

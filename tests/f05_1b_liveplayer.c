@@ -65,6 +65,7 @@ void  ajustes_definir_esportes_autosintonia(int v) { stAutosintonia = v ? 1 : 0;
 int   ajustes_animacoes_reduzidas(void) { return stReduzido; }
 int   ajustes_vidro(void) { return 1; }
 int   ajustes_relogio_12h(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 void  ajustes_acento(float *r, float *g, float *b) { *r = 0.85f; *g = 0.25f; *b = 0.71f; }
 int   perfis_ativo(void) { return stPerfil; }
 const char *guia_canal_grupo_id(const char *id) { return id ? id : ""; }

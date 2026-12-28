@@ -137,6 +137,7 @@ long fontesmortas_idade(const Stream *s) { (void)s; return -1; }
 static int fakePlayerAberto;
 int player_aberto(void) { return fakePlayerAberto; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 void aioui_inspecionar(const char *a, const char *b) { (void)a; (void)b; }
 void aioui_abrir(int addon) { (void)addon; }
 void audioext_lembrar_faixa_serie(const AudioExtFaixa *f) { (void)f; }

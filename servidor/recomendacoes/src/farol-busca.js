@@ -182,7 +182,7 @@ export function configurarLlm(env) {
   return { ok: true, provedor, modelo, url, chave };
 }
 
-function tetoGlobalDia(env) {
+export function tetoGlobalDia(env) {
   if (env?.FAROL_LLM_DIA_MAX === undefined || env?.FAROL_LLM_DIA_MAX === null || env?.FAROL_LLM_DIA_MAX === "")
     return FAROL_BUSCA_DIA_GLOBAL;
   const n = Number(env.FAROL_LLM_DIA_MAX);

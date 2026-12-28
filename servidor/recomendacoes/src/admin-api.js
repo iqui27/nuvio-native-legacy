@@ -11,6 +11,16 @@ import {
   verificarAuthAdmin,
   verificarConfiguracaoAuthAdmin,
 } from "./admin-auth.js";
+import {
+  consultarCodigo,
+  criarConhecido,
+  criarEnquete,
+  encerrarEnquete,
+  obterAlertasOperacao,
+  obterTvs,
+  obterUso,
+  removerConhecido,
+} from "./admin-operacao.js";
 import { listarAuditoria, registrarAuditoria } from "./ia-auditoria.js";
 import {
   alterarEstadoSegredo,
@@ -32,6 +42,7 @@ import {
   obterResumoCustos,
   salvarOrcamento,
 } from "./ia-custos.js";
+import { ehErroDeBanco, ErroBancoIndisponivel, MENSAGEM_BANCO_INDISPONIVEL } from "./ia-erros.js";
 import { obterMetricasFarol } from "./ia-farol-metricas.js";
 import { obterVisaoGeral } from "./ia-telemetria.js";
 
@@ -75,7 +86,67 @@ function extrairRefCaminho(rota, prefixo, sufixo = "") {
   return normalizarSegredoRef(resto);
 }
 
-export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Date.now() / 1000) } = {}) {
+// Consulta de lista: com o banco fora, responde 200 com `banco_indisponivel`
+// (mesmo contrato de custos e visao geral), nunca uma lista vazia que parece real.
+async function lerOuIndisponivel(ler) {
+  try {
+    return { itens: await ler(), indisponivel: null };
+  } catch (err) {
+    if (!(err instanceof ErroBancoIndisponivel)) throw err;
+    return {
+      itens: [],
+      indisponivel: { status: "unavailable", banco_indisponivel: true, mensagem: MENSAGEM_BANCO_INDISPONIVEL },
+    };
+  }
+}
+
+// Correcoes conhecidas e enquetes: as unicas escritas das abas do app inteiro.
+// Quem chama ja passou pela checagem de administrador (viewer recebe 403 antes).
+async function mutacaoOperacao(rota, metodo, req, env, ts) {
+  const resumoCorrecao = ({ conhecido: c }) => ({
+    estado: c.estado, versao: c.versao, nota_pt: c.nota_pt, nota_en: c.nota_en,
+  });
+  const alvoCorrecao = ({ conhecido: c }) => `correcao:${c.codigo}:${c.plataforma}`;
+  const alvoEnquete = ({ enquete }) => `enquete:${enquete.id}`;
+
+  if (metodo === "DELETE" && rota.startsWith("/admin/api/tvs/conhecidos/")) {
+    const res = await removerConhecido(env, rota.slice("/admin/api/tvs/conhecidos/".length));
+    return { res, acao: "remover_correcao", alvo: alvoCorrecao, resumo: resumoCorrecao, status: 200 };
+  }
+  if (metodo !== "POST") return null;
+  const encerrar = rota.match(/^\/admin\/api\/uso\/enquetes\/([A-Za-z0-9_-]{1,47})\/encerrar$/);
+  if (encerrar) {
+    const res = await encerrarEnquete(env, encerrar[1], ts);
+    return { res, acao: "encerrar_enquete", alvo: alvoEnquete, resumo: (r) => ({ pergunta: r.enquete.pergunta }), status: 200 };
+  }
+  const criaCorrecao = rota === "/admin/api/tvs/conhecidos";
+  if (!criaCorrecao && rota !== "/admin/api/uso/enquetes") return null;
+  const lido = await lerJsonLimitado(req);
+  if (!lido.ok) return { res: lido };
+  if (criaCorrecao) {
+    return { res: await criarConhecido(env, lido.corpo), acao: "criar_correcao", alvo: alvoCorrecao, resumo: resumoCorrecao, status: 201 };
+  }
+  return {
+    res: await criarEnquete(env, lido.corpo, ts), acao: "criar_enquete", alvo: alvoEnquete,
+    resumo: ({ enquete: e }) => ({ pergunta: e.pergunta, opcoes: e.opcoes, fim: e.fim }), status: 201,
+  };
+}
+
+export async function rotaAdminApi(req, env, url, opcoes = {}) {
+  try {
+    return await rotearAdminApi(req, env, url, opcoes);
+  } catch (err) {
+    if (!ehErroDeBanco(err)) throw err;
+    return respostaJsonAdmin({
+      erro: "banco_indisponivel",
+      detalhe: err instanceof ErroBancoIndisponivel
+        ? "O banco de dados não respondeu. Nada foi alterado."
+        : "O banco de dados falhou no meio da operação. Confira os valores antes de tentar de novo.",
+    }, 503);
+  }
+}
+
+async function rotearAdminApi(req, env, url, { agora = () => Math.floor(Date.now() / 1000) } = {}) {
   const rota = url.pathname;
   const metodo = req.method.toUpperCase();
   const ehHttps = url.protocol === "https:";
@@ -204,6 +275,31 @@ export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Dat
     return respostaJsonAdmin(dados);
   }
 
+  // --- TVs e Uso do app (dados do app inteiro, sem ambiente) ----------------
+  if (rota === "/admin/api/operacao/alertas" && metodo === "GET") {
+    return respostaJsonAdmin(await obterAlertasOperacao(env, { agora: ts }));
+  }
+  if (rota === "/admin/api/tvs" && metodo === "GET") {
+    return respostaJsonAdmin(await obterTvs(env, { periodo: url.searchParams.get("periodo") || "7d", agora: ts }));
+  }
+  if (rota.startsWith("/admin/api/tvs/codigo/") && metodo === "GET") {
+    const res = await consultarCodigo(env, rota.slice("/admin/api/tvs/codigo/".length));
+    return res.ok ? respostaJsonAdmin(res.registro) : respostaJsonAdmin({ erro: res.erro }, res.status);
+  }
+  if (rota === "/admin/api/uso" && metodo === "GET") {
+    return respostaJsonAdmin(await obterUso(env, { agora: ts }));
+  }
+
+  const mutacao = await mutacaoOperacao(rota, metodo, req, env, ts);
+  if (mutacao) {
+    const { res, acao, alvo, resumo, status } = mutacao;
+    if (!res.ok) return respostaJsonAdmin({ erro: res.erro }, res.status);
+    await registrarAuditoria(env, {
+      ts, ator: auth.ator, ambiente: "global", acao, alvo: alvo(res), resumo_diff: resumo(res),
+    });
+    return respostaJsonAdmin({ ...res, ok: 1 }, status);
+  }
+
   // --- Custos, Orcamentos e Tarifas ----------------------------------------
   if (rota === "/admin/api/custos" && metodo === "GET") {
     const ambiente = normalizarAmbiente(url.searchParams.get("ambiente"), "dev");
@@ -243,8 +339,8 @@ export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Dat
   }
 
   if (rota === "/admin/api/tarifas" && metodo === "GET") {
-    const tarifas = await listarTarifas(env);
-    return respostaJsonAdmin({ tarifas });
+    const { itens, indisponivel } = await lerOuIndisponivel(() => listarTarifas(env, { estrito: true }));
+    return respostaJsonAdmin({ tarifas: itens, ...indisponivel });
   }
 
   if (rota === "/admin/api/tarifas" && metodo === "POST") {
@@ -345,8 +441,11 @@ export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Dat
   if ((rota === "/admin/api/segredos" || rota === "/admin/api/chaves") && metodo === "GET") {
     const ambParam = url.searchParams.get("ambiente") || "";
     const ambiente = ambParam ? normalizarAmbiente(ambParam, "") : "";
-    const lista = await listarSegredos(env, { ambiente });
+    const { itens: lista, indisponivel } = await lerOuIndisponivel(
+      () => listarSegredos(env, { ambiente, estrito: true })
+    );
     return respostaJsonAdmin({
+      ...indisponivel,
       ambiente: ambiente || "todos",
       segredos: lista,
       chaves: lista,
@@ -466,12 +565,13 @@ export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Dat
 
   // --- Auditoria -----------------------------------------------------------
   if (rota === "/admin/api/auditoria" && metodo === "GET") {
-    const itens = await listarAuditoria(env, {
+    const { itens, indisponivel } = await lerOuIndisponivel(() => listarAuditoria(env, {
+      estrito: true,
       ambiente: url.searchParams.get("ambiente") || "",
       acao: url.searchParams.get("acao") || "",
       limite: url.searchParams.get("limite") || 100,
-    });
-    return respostaJsonAdmin({ itens });
+    }));
+    return respostaJsonAdmin({ itens, ...indisponivel });
   }
 
   return respostaJsonAdmin({ erro: "rota_admin_desconhecida" }, 404);

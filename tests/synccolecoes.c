@@ -54,10 +54,10 @@ void addons_catalogo_chave(const char *id, const char *base, const char *tipo,
                            const char *cat, char *dst, unsigned tam) {
   (void)base; snprintf(dst, tam, "%s_%s_%s", id, tipo, cat);
 }
-// No account addon list is bound here; reaching these is a fixture bug.
-unsigned addons_versao(void) { abort(); }
-int addons_travar_lista(unsigned v, int p) { (void)v; (void)p; abort(); }
-void addons_destravar_lista(void) { abort(); }
+// A lista de addons nao muda neste fixture; a versao alimenta o cache de resposta repetida.
+unsigned addons_versao(void) { return 1; }
+int addons_travar_lista(unsigned v, int p) { (void)v; (void)p; return 0; }
+void addons_destravar_lista(void) {}
 char *dados_caminho(char *dst, unsigned n, const char *nome) {
   snprintf(dst, n, "%s/%s", dados_dir(), nome); return dst;
 }

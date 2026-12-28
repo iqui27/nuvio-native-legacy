@@ -1,20 +1,26 @@
-// Aba 4 · Auditoria (trilha cronologica append-only sanitizada).
+// Aba 4 · Auditoria (historico cronologico, so de acrescimo, sem segredos).
 // O resumo_diff e interpretado para humanos: apenas campos alterados
 // (antes → depois), versoes, mascaras e [REDACTED] — nunca JSON bruto.
 
 import {
   ACOES_OPERACAO_CHAVE,
   apiAdmin,
+  avisoIndisponivel,
   cabecalhoPagina,
   el,
   fmtDataCurta,
   fmtDataHora,
-  fmtInt,
   icone,
   limparNo,
+  plural,
+  redesenharComFoco,
   ROTULOS_ACAO_AUDITORIA,
   rotuloAcao,
+  rotuloPlataforma,
   rotuloProvedor,
+  ROTULOS_AMBIENTE,
+  ROTULOS_RECURSO,
+  tabelaAdaptavel,
 } from "../api.js";
 
 const REDACTED = "[REDACTED]";
@@ -22,12 +28,13 @@ const REDACTED = "[REDACTED]";
 const NF_BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const NF_NUM = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
 
-const ROTULO_ESTADO = { ativa: "Ativa", pendente: "Pendente", revogada: "Revogada", expirada: "Expirada", ausente: "Ausente" };
+const ROTULO_ESTADO = { ativa: "Ativa", pendente: "Pendente", revogada: "Revogada", expirada: "Vencida", ausente: "Sem valor", corrigido: "Corrigido", conhecido: "Conhecido", contorno: "Com contorno" };
+const TEXTO_OCULTO = "chave oculta";
 const ROTULO_MOTIVO = {
-  credencial_invalida: "Credencial inválida",
-  credencial_ausente: "Credencial ausente",
+  credencial_invalida: "Token inválido",
+  credencial_ausente: "Token não informado",
   token_tv_recusado: "Token da TV recusado",
-  diag_token_recusado: "DIAG_TOKEN recusado",
+  diag_token_recusado: "Token de diagnóstico recusado",
 };
 
 const moeda = (v) => NF_BRL.format(Number(v));
@@ -45,29 +52,34 @@ const CAMPOS = {
   habilitado: ["Ativo", (v) => (v ? "sim" : "não")],
   provedor_primario: ["Provedor", provedor],
   modelo_primario: ["Modelo", texto],
-  segredo_ref: ["Referência", texto],
-  provedor_fallback: ["Provedor fallback", provedor],
-  modelo_fallback: ["Modelo fallback", texto],
-  segredo_fallback_ref: ["Referência fallback", texto],
-  limite_rpm: ["RPM", numero],
-  limite_tpm: ["TPM", numero],
+  segredo_ref: ["Chave", texto],
+  provedor_fallback: ["Provedor de reserva", provedor],
+  modelo_fallback: ["Modelo de reserva", texto],
+  segredo_fallback_ref: ["Chave de reserva", texto],
+  limite_rpm: ["Chamadas/min", numero],
+  limite_tpm: ["Tokens/min", numero],
   max_tokens: ["Máx. tokens", numero],
-  timeout_ms: ["Timeout", sufixo(" ms")],
-  estado: ["Estado", (v) => ROTULO_ESTADO[v] || String(v)],
+  timeout_ms: ["Tempo limite", sufixo(" ms")],
+  estado: ["Situação", (v) => ROTULO_ESTADO[v] || String(v)],
   versao: ["Versão", (v) => `v${v}`],
-  identificacao_mascarada: ["Máscara", String],
-  binding_env: ["Binding", texto],
+  identificacao_mascarada: ["Final da chave", String],
+  binding_env: ["Variável no servidor", texto],
   provedor: ["Provedor", provedor],
-  slot: ["Slot", String],
+  slot: ["Nome", String],
   moeda: ["Moeda", String],
   unit_type: ["Unidade", String],
-  confianca: ["Confiança", (v) => (v === "confirmed" ? "Confirmada" : v === "estimated" ? "Estimada" : String(v))],
+  confianca: ["Preço", (v) => (v === "confirmed" ? "Confirmado" : v === "estimated" ? "Estimado" : String(v))],
   tarifa_entrada: ["Entrada", numero],
   tarifa_saida: ["Saída", numero],
   tarifa_unidade: ["Unidade", numero],
   vigencia_inicio: ["Vigência", (v) => fmtDataCurta(v)],
-  status: ["HTTP", String],
+  status: ["Código", String],
   role: ["Perfil", String],
+  nota_pt: ["Aviso", String],
+  nota_en: ["Aviso em inglês", String],
+  pergunta: ["Pergunta", String],
+  opcoes: ["Respostas", (v) => v.join(", ")],
+  fim: ["Até", (v) => fmtDataCurta(v)],
 };
 
 function rotuloCampo(chave) {
@@ -77,7 +89,7 @@ function rotuloCampo(chave) {
 function formatarValor(chave, valor) {
   if (valor === REDACTED) return REDACTED;
   if (valor === null || valor === undefined) return "—";
-  if (typeof valor === "object") {
+  if (typeof valor === "object" && !Array.isArray(valor)) {
     return Object.entries(valor)
       .map(([k, v]) => `${rotuloCampo(k)} ${formatarValor(k, v)}`)
       .join(", ");
@@ -91,7 +103,7 @@ function formatarValor(chave, valor) {
 }
 
 function noValor(valor, classe) {
-  if (valor === REDACTED) return el("span", { class: "tag tag-redacted" }, REDACTED);
+  if (valor === REDACTED) return el("span", { class: "tag" }, TEXTO_OCULTO);
   return el("span", { class: classe }, valor);
 }
 
@@ -143,12 +155,11 @@ export function formatarAlteracao(item) {
 
   switch (item?.acao) {
     case "login_admin":
-      return linha([itemTexto(`Sessão iniciada${diff.role ? ` (${diff.role})` : ""}`)]);
+      return linha([itemTexto(diff.role === "viewer" ? "Entrou só para leitura" : "Entrou como administrador")]);
 
     case "login_negado":
       return linha([
         itemTexto(ROTULO_MOTIVO[diff.motivo] || "Acesso recusado"),
-        diff.status ? itemValor("HTTP", String(diff.status)) : null,
       ]);
 
     case "rotacionar_segredo":
@@ -160,17 +171,17 @@ export function formatarAlteracao(item) {
               el("span", { class: "change-new" }, `v${diff.versao}`)
             )
           : diff.versao !== undefined ? itemValor("Versão", `v${diff.versao}`) : null,
-        diff.identificacao_mascarada ? itemValor("máscara", el("span", { class: "change-new mono" }, diff.identificacao_mascarada)) : null,
-        itemValor("segredo", REDACTED),
+        diff.identificacao_mascarada ? itemValor("Final", el("span", { class: "change-new mono" }, diff.identificacao_mascarada)) : null,
+        itemValor("", REDACTED),
       ]);
 
     case "cadastrar_segredo":
       return linha([
-        diff.estado ? itemValor("Estado", formatarValor("estado", diff.estado)) : null,
+        diff.estado ? itemValor("Situação", formatarValor("estado", diff.estado)) : null,
         diff.versao !== undefined ? itemValor("Versão", `v${diff.versao}`) : null,
-        diff.identificacao_mascarada ? itemValor("máscara", el("span", { class: "change-new mono" }, diff.identificacao_mascarada)) : null,
-        diff.binding_env ? itemValor("binding", el("span", { class: "change-new mono" }, diff.binding_env)) : null,
-        itemValor("segredo", REDACTED),
+        diff.identificacao_mascarada ? itemValor("Final", el("span", { class: "change-new mono" }, diff.identificacao_mascarada)) : null,
+        diff.binding_env ? itemValor("Variável", el("span", { class: "change-new mono" }, diff.binding_env)) : null,
+        itemValor("", REDACTED),
       ]);
 
     case "criar_tarifa": {
@@ -179,8 +190,8 @@ export function formatarAlteracao(item) {
       const ehTokens = diff.unit_type === "tokens";
       return linha([
         itemTexto(`${provedor(diff.provedor)} · ${diff.modelo || "—"}`),
-        ehTokens && diff.tarifa_entrada !== null && diff.tarifa_entrada !== undefined ? itemValor("Entrada", `${preco(diff.tarifa_entrada)} /1M`) : null,
-        ehTokens && diff.tarifa_saida !== null && diff.tarifa_saida !== undefined ? itemValor("Saída", `${preco(diff.tarifa_saida)} /1M`) : null,
+        ehTokens && diff.tarifa_entrada !== null && diff.tarifa_entrada !== undefined ? itemValor("Entrada", `${preco(diff.tarifa_entrada)} por milhão`) : null,
+        ehTokens && diff.tarifa_saida !== null && diff.tarifa_saida !== undefined ? itemValor("Saída", `${preco(diff.tarifa_saida)} por milhão`) : null,
         !ehTokens && diff.tarifa_unidade !== null && diff.tarifa_unidade !== undefined ? itemValor("Unidade", preco(diff.tarifa_unidade)) : null,
         diff.confianca ? itemTexto(formatarValor("confianca", diff.confianca)) : null,
       ]);
@@ -196,12 +207,12 @@ export function formatarAlteracao(item) {
     const depois = diff.depois && typeof diff.depois === "object" ? diff.depois : null;
     if (antes && depois) {
       const mud = mudancasAntesDepois(antes, depois);
-      if (ehChave) mud.push(itemValor("segredo", REDACTED));
-      return linha(mud.length ? mud : [el("span", { class: "change-item change-key" }, "Sem alterações efetivas")]);
+      if (ehChave) mud.push(itemValor("", REDACTED));
+      return linha(mud.length ? mud : [el("span", { class: "change-item change-key" }, "Salvo sem mudar nada")]);
     }
     const unico = depois || antes || {};
     const itens = itensChaveValor(unico);
-    if (ehChave) itens.push(itemValor("segredo", REDACTED));
+    if (ehChave) itens.push(itemValor("", REDACTED));
     return el("div", { class: "change" },
       el("span", { class: "change-item change-key" }, depois ? "Definido" : "Removido"),
       linha(itens)
@@ -209,7 +220,7 @@ export function formatarAlteracao(item) {
   }
 
   const itens = itensChaveValor(diff, ["ref_id", "rotacionado_em"]);
-  if (ehChave) itens.push(itemValor("segredo", REDACTED));
+  if (ehChave) itens.push(itemValor("", REDACTED));
   return linha(itens.length ? itens : [el("span", { class: "change-item change-key" }, "—")]);
 }
 
@@ -226,6 +237,19 @@ export async function montarAuditoria(container, ctx) {
   ctx.filtrosAuditoria = filtros;
 
   let itens = [];
+  let bancoIndisp = false;
+
+  // "dev:farol_busca" e "orcamento:dev" viram nome de gente; o resto fica como veio.
+  const nomeDoAlvo = (alvo) => {
+    const partes = String(alvo || "").split(":");
+    const recurso = partes.length === 2 ? ROTULOS_RECURSO[partes[1]] : "";
+    if (recurso) return recurso;
+    if (partes[0] === "orcamento") return "Orçamento";
+    if (partes[0] === "enquete") return "Enquete";
+    if (partes[0] === "correcao") return `${partes[1]} · ${rotuloPlataforma(partes[2])}`;
+    if (String(alvo).startsWith("/admin/api/auth")) return "Entrada do painel";
+    return alvo || "—";
+  };
 
   async function carregar() {
     const res = await apiAdmin.listarAuditoria({
@@ -234,7 +258,8 @@ export async function montarAuditoria(container, ctx) {
       limite: filtros.limite,
     });
     itens = res?.itens || [];
-    renderizar();
+    bancoIndisp = Boolean(res?.banco_indisponivel);
+    redesenharComFoco(container, renderizar);
   }
 
   const recarregar = async () => {
@@ -251,7 +276,7 @@ export async function montarAuditoria(container, ctx) {
       onChange: async (e) => { filtros.ambiente = e.target.value; await recarregar(); },
     },
       el("option", { value: "", selected: !filtros.ambiente }, "Todos os ambientes"),
-      [["dev", "Dev"], ["staging", "Staging"], ["prod", "Prod"], ["global", "Global"]].map(([v, r]) =>
+      ["prod", "staging", "dev"].map((v) => [v, ROTULOS_AMBIENTE[v]]).concat([["global", "Geral"]]).map(([v, r]) =>
         el("option", { value: v, selected: filtros.ambiente === v }, r)
       )
     );
@@ -271,10 +296,11 @@ export async function montarAuditoria(container, ctx) {
     const btnAtualizar = el("button", {
       type: "button",
       class: "btn",
+      dataset: { foco: "atualizar" },
       onClick: async () => {
         try {
           await carregar();
-          ctx.notificar("ok", "Trilha de auditoria atualizada.");
+          ctx.notificar("ok", "Auditoria atualizada.");
         } catch (err) {
           ctx.notificar("danger", err.message);
         }
@@ -283,40 +309,47 @@ export async function montarAuditoria(container, ctx) {
 
     container.appendChild(cabecalhoPagina({
       titulo: "Auditoria",
-      subtitulo: `Trilha append-only sanitizada · ${fmtInt(itens.length)} ${itens.length === 1 ? "registro" : "registros"}`,
+      subtitulo: bancoIndisp
+        ? "Quem mudou o quê neste painel"
+        : `Quem mudou o quê neste painel. ${plural(itens.length, "registro", "registros")}.`,
       acoes: [selAmb, selAcao, btnAtualizar],
     }));
 
+    if (bancoIndisp) {
+      container.appendChild(avisoIndisponivel({
+        testid: "banner-auditoria-indisponivel",
+        texto: "O banco de dados não respondeu. Pode haver registros que não aparecem aqui.",
+        aoTentar: recarregar,
+      }));
+    }
+
     container.appendChild(el("section", { class: "panel", dataset: { testid: "tabela-auditoria" } },
-      el("div", { class: "table-wrap" },
+      tabelaAdaptavel(
         el("table", { class: "table" },
           el("thead", null,
             el("tr", null,
-              el("th", null, "Data / hora"),
-              el("th", null, "Operador"),
+              el("th", null, "Quando"),
+              el("th", null, "Quem"),
               el("th", null, "Ambiente"),
-              el("th", null, "Evento"),
-              el("th", null, "Alvo"),
-              el("th", null, "Alteração")
+              el("th", null, "O que fez"),
+              el("th", null, "Em quê"),
+              el("th", null, "Mudança")
             )
           ),
           el("tbody", null,
             itens.length === 0
-              ? el("tr", { class: "empty-row" }, el("td", { colspan: "6" }, "Nenhum evento para os filtros atuais."))
+              ? el("tr", { class: "empty-row" }, el("td", { colspan: "6" }, bancoIndisp ? "Indisponível" : "Nenhum registro com estes filtros."))
               : itens.map((item) => el("tr", { dataset: { auditoriaAcao: item.acao } },
                   el("td", { class: "nowrap soft tabular" }, fmtDataHora(item.ts)),
                   el("td", { class: "nowrap" }, item.ator),
-                  el("td", { class: "soft" }, item.ambiente),
+                  el("td", { class: "soft" }, item.ambiente === "global" ? "Geral" : ROTULOS_AMBIENTE[item.ambiente] || item.ambiente),
                   el("td", null,
                     el("div", { class: "audit-event" },
                       el("span", { class: `dot dot-${tomAcao(item.acao)}`, "aria-hidden": "true" }),
-                      el("div", null,
-                        el("span", { class: "audit-event-label" }, rotuloAcao(item.acao)),
-                        el("span", { class: "cell-sub mono" }, item.acao)
-                      )
+                      el("span", { class: "audit-event-label" }, rotuloAcao(item.acao))
                     )
                   ),
-                  el("td", null, el("span", { class: "audit-target", title: item.alvo || "" }, item.alvo || "—")),
+                  el("td", null, el("span", { class: "audit-target", title: item.alvo || "" }, nomeDoAlvo(item.alvo))),
                   el("td", { class: "audit-change" }, formatarAlteracao(item))
                 ))
           )

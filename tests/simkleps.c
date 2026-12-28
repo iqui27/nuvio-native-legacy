@@ -173,6 +173,11 @@ static void regras(void) {
   OK(simkleps_mesmo("", "The Substitute", NULL, "The Substitute!") == 1, "title alone");
   OK(simkleps_mesmo("", "Asteroid Blues", "", "Honky Tonk Women") == -1, "different titles");
   OK(simkleps_mesmo("", "Real Folk Blues Part 1", "", "Real Folk Blues (1)") == 1, "two-part spelling");
+  // What some lists put before a title.
+  OK(simkleps_mesmo("", "The Substitute", "", "64. The Substitute") == 1, "place in the show before the title");
+  OK(simkleps_mesmo("", "The Substitute", "", "[Filler] The Substitute") == 1, "filler mark before the title");
+  OK(simkleps_mesmo("", "The Substitute", "", "64. Honky Tonk Women") == -1, "place before another title");
+  OK(!simkleps_titulo_igual("3.5 Seconds", "5 Seconds"), "a number with a point is the title");
   OK(simkleps_mesmo(NULL, NULL, NULL, NULL) == 0, "nothing known");
   OK(simkleps_mesmo("rubbish", "x", "2004-1-5", "x") == 1, "unreadable dates are ignored");
   char longo[400]; memset(longo, 'a', sizeof longo - 1); longo[sizeof longo - 1] = 0;
