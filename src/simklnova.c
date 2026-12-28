@@ -408,6 +408,7 @@ static int olhar(const Passe *p, const Serie *s, Salva *a) {
   SimklepsEp *eps = NULL;
   SimklProx r = {0};
   snprintf(caminho, sizeof caminho, "/anime/%lld", s->ultima->simkl);
+  if (!f->vivo(f->ctx)) return 0;
   corpo = f->pedir(f->ctx, caminho, &st);
   if (corpo ? !inteiro(corpo, '{', '}') || !temId(corpo) : st != 404) { free(corpo); return 0; }
   n = corpo ? ligadasLer(corpo, s, p->it, p->n, lig, &nova.ligadas) : 0;
@@ -428,6 +429,7 @@ static int olhar(const Passe *p, const Serie *s, Salva *a) {
     int d = 0;
     if (!lig[i].seg && lig[i].ano >= anoDe(agora)) espera = DIA;   // its date may come any day; without a year, the links tell
     if (!serve(&lig[i], agora)) continue;
+    if (!f->vivo(f->ctx)) { free(eps); return 0; }
     if (!eps) {
       long long *ids = malloc((size_t)p->n * sizeof *ids);
       int k = 0;
@@ -439,7 +441,7 @@ static int olhar(const Passe *p, const Serie *s, Salva *a) {
     }
     tentadas++;
     SimklProxPedido q = { s->primeira->imdb, lig[i].simkl, 1, s->visto, eps, nEps, -1, lig[i].titulo, lig[i].data, &d };
-    if (simklprox_resolver(&q, &r) && r.e > 0) {
+    if (simklprox_resolver_se(&q, &r, f->vivo, f->ctx) && r.e > 0) {
       nova.simkl = lig[i].simkl;
       snprintf(nova.titulo, sizeof nova.titulo, "%s", lig[i].titulo);
       snprintf(nova.data, sizeof nova.data, "%s", lig[i].data);
@@ -535,7 +537,7 @@ void simklnova_passar(const SimklNovaItem *it, int n, const SimklNovaFontes *f) 
   Serie *s = g ? seriesLer(it, n, g, &nS) : NULL;
   Passe p = { .it = it, .n = n, .g = g, .s = s, .f = f, .epoca = simklprox_epoca() };
   pthread_t fios[FIOS_MAX];
-  if (nS && (p.fila = malloc((size_t)nS * sizeof *p.fila)) && simklprox_pronto() && f->vivo(f->ctx)) {
+  if (nS && f->vivo(f->ctx) && (p.fila = malloc((size_t)nS * sizeof *p.fila)) && simklprox_pronto() && f->vivo(f->ctx)) {
     p.assinatura = simklprox_assinatura(NULL);
     qsort(s, (size_t)nS, sizeof *s, porVisto);
     pthread_mutex_lock(&trava);

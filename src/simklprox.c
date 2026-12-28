@@ -282,6 +282,10 @@ unsigned simklprox_epoca(void) {
 }
 
 int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
+  return simklprox_resolver_se(p, r, NULL, NULL);
+}
+
+int simklprox_resolver_se(const SimklProxPedido *p, SimklProx *r, int (*vivo)(void *), void *ctx) {
   static const char *const fontes[] = { "add-on", "Nuvio", "Cinemeta" };
   SimklLista pag = {0}, ref[3] = {{0}};
   SimklProxListas de = asListas();
@@ -296,6 +300,7 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
   pthread_mutex_lock(&trava);
   daEpoca = epoca;
   pthread_mutex_unlock(&trava);
+  if (vivo && !vivo(ctx)) return 0;
   if (de.esperar && !de.esperar()) {
     printf("[simkl] next of %s E%d: another profile was opened\n", p->imdb, p->numero);
     fflush(stdout);
@@ -305,6 +310,7 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
   temVelho = p->duvida ? 0 : lerSalvo(p->imdb, p->simkl, p->numero, p->visto, assinatura, &velho);
   if (temVelho == 2) { *r = velho; return r->e > 0; }   // saved under the add-ons now known
 
+  if (vivo && !vivo(ctx)) return 0;
   daPagina = de.pagina(p->imdb, &fonte, &firme);
   simkllista_ler(daPagina, &pag);
   // No list, or maybe not the one the page ends up with: an answer that ran out
@@ -327,6 +333,7 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
     if (!falta || !de.referencia) break;
     qual = falta & SIMKLEPS_FALTA_NUVIO ? SIMKLEPS_NUVIO : SIMKLEPS_CINEMETA;
     pedidas |= qual == SIMKLEPS_NUVIO ? SIMKLEPS_FALTA_NUVIO : SIMKLEPS_FALTA_CINEMETA;
+    if (vivo && !vivo(ctx)) break;
     corpo = de.referencia(p->imdb, qual);
     simkllista_ler(corpo, &ref[qual]);
     free(corpo);
@@ -341,7 +348,7 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
   if (ok || !p->duvida) printf("[simkl] next of %s E%d: %s (list: %s, %d rows%s)\n", p->imdb, p->numero, achado, fontes[fonte], pag.n, firme < 2 ? ", a source did not answer" : "");
   fflush(stdout);
   // The profile or the add-ons may have changed meanwhile: maybe half of each.
-  if (de.assinatura && de.assinatura() != assinatura) { memset(r, 0, sizeof *r); ok = 0; }
+  if ((vivo && !vivo(ctx)) || (de.assinatura && de.assinatura() != assinatura)) { memset(r, 0, sizeof *r); ok = 0; }
   else if (p->duvida) {
     *p->duvida = faltou || firme < 2;
     if (ok) emUsoAgora(assinatura, daEpoca);

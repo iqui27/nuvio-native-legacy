@@ -297,6 +297,7 @@ static unsigned assinatura(void) { return assin; }
 static unsigned aoEsperar;   // the add-ons that arrive during the wait
 static int outroPerfil;
 static int esperar(void) { if (aoEsperar) assin = aoEsperar; return !outroPerfil; }
+static int antesDaPagina(void *ctx) { return paginas == *(int *)ctx; }
 static void reabrir(void) { free(salvos); salvos = NULL; nSalvos = carregado = 0; }   // the app starts again
 
 static int fotos; static char fotoUma[400];
@@ -436,6 +437,9 @@ static void salvas(void) {
   { SimklepsEp d[] = { {{1, 1}, {2, 1}} };
     SimklProxPedido n = { "tt4", 40, 2, 0, d, 1, 0, "", "" };
     daFonte = SIMKLEPS_ADDON; semReferencia = 1; referencias = 0;
+    int antes = paginas;
+    OK(!simklprox_resolver_se(&n, &r, antesDaPagina, &antes) && paginas == antes + 1 && !referencias,
+       "cancelled after the page: %d reference lists", referencias);
     simklprox_resolver(&n, &r);
     OK(referencias == 1 || referencias == 2, "%d reference lists", referencias);
     agora += 3700;

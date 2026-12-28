@@ -307,6 +307,9 @@ static void quando(void) {
 
   // Stopped (another profile, or something plays), forgotten.
   edgerunners("2026-12-23T12:00:00Z"); fora = 1; OK(passar() == 0, "stopped");
+  fora = 0; paraNo = 2;
+  OK(passar() == 2 && !paginas && !cartoes(), "cancelled before the catalogue");
+  paraNo = 0;
   fora = 0; passar(); simklprox_esquecer();
   OK(cartoes() == 0 && !disco[0] && !disco[1], "forgotten");
   edgerunners("2026-12-23T12:00:00Z"); esqueceNo = 2; passar();

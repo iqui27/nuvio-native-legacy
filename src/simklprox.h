@@ -107,6 +107,8 @@ void simklprox_esquecer(void);
 // The lists and the rule, and saves the answer. Thread safe; may wait for the
 // network. Returns as simklprox_escolher.
 int simklprox_resolver(const SimklProxPedido *p, SimklProx *r);
+// Check for cancellation between the wait, the page and each reference list.
+int simklprox_resolver_se(const SimklProxPedido *p, SimklProx *r, int (*vivo)(void *), void *ctx);
 
 // ---- for the new seasons (simklnova.c) ----
 

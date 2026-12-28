@@ -473,6 +473,21 @@ int main(void) {
     (void)simkl_continuar(v, 16); usleep(500000);
     assert(lerSob(&passadas) == 1);
     SOB(tocandoAgora = 0;)
+    // Turned off after the row scheduled a look, before the first request.
+    SOB(passadas = 0;)
+    (void)simkl_continuar(v, 16);
+    proximoTeste = 0;
+    usleep(400000);
+    assert(!lerSob(&passadas));
+    proximoTeste = 1;
+    // Turned off during the request: no rebuild from the old answer.
+    SOB(avisa = 1;)
+    (void)simkl_continuar(v, 16);
+    usleep(180000);
+    proximoTeste = 0;
+    usleep(300000);
+    assert(lerSob(&passadas) == 1 && !lerSob(&vivoNoFim) && !lerSob(&refeitas));
+    proximoTeste = 1;
     // Unlinked in the middle: it builds nothing. A row built meanwhile, for the
     // other account, is built once more, and has its own look then.
     SOB(passadas = 0; avisa = 1;) (void)simkl_continuar(v, 16); usleep(180000);

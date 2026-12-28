@@ -2967,7 +2967,8 @@ static int novasViva, novasOutra;   // one at a time; another profile's row aske
 static SmkPedido novasDe;
 
 static int novasVivo(void *ctx) {
-  return pedidoAtual(((NovasCorrida *)ctx)->pedido) && !(novas.tocando && novas.tocando());
+  return ajustes_cw_proximo() && !(novas.tocando && novas.tocando()) &&
+         pedidoAtual(((NovasCorrida *)ctx)->pedido);
 }
 // Public pages, kept by Simkl's cache and out of its quota: without the account.
 static char *novasPedir(void *ctx, const char *caminho, int *st) {
@@ -3004,7 +3005,7 @@ static int novasVistos(void *ctx, const long long *simkl, int n, SimklepsEp **ep
   return total;
 }
 static void novasAvisar(void *ctx) {
-  if (!desc_refazer_continuar || !pedidoAtual(((NovasCorrida *)ctx)->pedido)) return;
+  if (!desc_refazer_continuar || !novasVivo(ctx)) return;
   printf("[simkl] new anime seasons changed: building the row again\n");
   fflush(stdout);
   desc_refazer_continuar();

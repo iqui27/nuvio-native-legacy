@@ -1211,6 +1211,10 @@ static void textoRitmo(Uint32 semGesto, int transicao) {
   }
 }
 
+static int simklTocando(void) {
+  return player_aberto() || player_mini_ativo();
+}
+
 int main(int argc, char **argv) {
   // Antes de qualquer fio: nenhum arquivo core.<pid> do tamanho do processo
   // na pasta do app (LG C1, ~400 MB por queda). Ver coreguarda.h.
@@ -2146,7 +2150,7 @@ int main(int argc, char **argv) {
   desc_tmdb(dirArte);
   desc_espera_addons_definir(esperaAddonsDaConta);
   { SimklProxListas l; desc_simkl_listas(&l); simklprox_listas(&l); }
-  simkl_novas(&(SimklNovas){ simklnova_cartoes, simklnova_passar, prog_oculto_vence, player_aberto, ajustes_cw_mostrar_nao_exibidos });
+  simkl_novas(&(SimklNovas){ simklnova_cartoes, simklnova_passar, prog_oculto_vence, simklTocando, ajustes_cw_mostrar_nao_exibidos });
 #if defined(NV_DESKTOP_RELEASE) || defined(NV_LINUX_DESKTOP)
   if (!getenv("NUVIO_UI_PREVIEW") || strcmp(getenv("NUVIO_UI_PREVIEW"), "1"))
 #endif
