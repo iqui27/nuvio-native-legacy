@@ -74,7 +74,14 @@ void jsf_rotulo(const Stream *s, char *dst, size_t n) {
   char nome[600], alvo[1200];
   const char *tag = "";
   size_t i;
-  snprintf(alvo, sizeof alvo, "%s %s", s->arquivo, s->rotulo);
+  alvo[0] = 0;
+  strncat(alvo, s->arquivo, sizeof alvo - 1);
+  size_t nAlvo = strlen(alvo);
+  if (nAlvo + 1 < sizeof alvo) {
+    alvo[nAlvo++] = ' ';
+    alvo[nAlvo] = 0;
+    strncat(alvo, s->rotulo, sizeof alvo - nAlvo - 1);
+  }
   normalizar(alvo, nome, sizeof nome);
   for (i = 0; i < sizeof tags / sizeof tags[0]; i++) {
     char pad[24];
@@ -96,7 +103,7 @@ void jsf_impressao(const Stream *s, double durS, JsImpressao *o) {
   }
   o->bytes = (long long)s->tamanhoBytes;
   baseArquivo(s->arquivo, o->arquivo, sizeof o->arquivo);
-  if (!strstr(s->bingeGroup, "://")) snprintf(o->binge, sizeof o->binge, "%s", s->bingeGroup);
+  if (!strstr(s->bingeGroup, "://")) snprintf(o->binge, sizeof o->binge, "%.*s", (int)sizeof o->binge - 1, s->bingeGroup);
   o->altura = s->altura;
   o->durMs = durS > 0 ? (long long)llround(durS * 1000.0) : 0;
   jsf_rotulo(s, o->rotulo, sizeof o->rotulo);

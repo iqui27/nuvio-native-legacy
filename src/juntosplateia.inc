@@ -1146,7 +1146,7 @@ static void plItemApertar(int i) {
     case PLI_ESPERA: if (m) juntos_definir_espera(f10s_prox_espera(m)); break;
     case PLI_PAUSA:
       juntos_pedir_pausa(); f10.camada = F10_CAM_NADA;
-      player_toast_ex(i18n("Pedido de pausa enviado"), 2500, "aj_pause", 0);
+      player_toast_ex(i18n("Pedido de pausa enviado"), 2500, "aj_pause", PLR_TOM_INFO);
       break;
     case PLI_SAIR: juntosui_perguntar_sair(); break;
     case PLI_VOLTAR: { float p; f10.camada = F10_CAM_NADA; if (plPos(&p)) juntos_ao_buscar(p > 10 ? p - 10 : 0); break; }
