@@ -57,6 +57,12 @@ int  lembrete_podar(time_t agora);
 // ainda nao avisou, ou -1.
 int  lembrete_vencido(time_t agora);
 void lembrete_marcar_avisado(int i);
+// "LEMBRAR TODO DIA" (Sense, "quanto falta de X?"): um aviso por dia, na hora em
+// que foi pedido, durante `dias` dias. Mora na mesma lista, com o canal
+// "sense_dia:<imdb>" e o ultimo dia em `base`; a poda o leva para o dia seguinte.
+#define LEMBRETE_DIA "sense_dia:"
+int  lembrete_diario_ativo(const char *imdb);
+int  lembrete_diario_alternar(const char *imdb, const char *serie, int dias, time_t agora);
 // Serializacao do arquivo (exposta para o teste).
 size_t lembrete_texto(char *dst, size_t tam);
 int  lembrete_de_texto(const char *t);

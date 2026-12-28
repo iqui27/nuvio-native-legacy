@@ -621,7 +621,66 @@ static void tira(const char *que) {
   }
 }
 #define CENA(id) for (int _u = querem(argc, argv, id); _u; _u = 0)
+static int naPilula(SDL_Keycode k) {
+  SDL_Event e;
+  SDL_zero(e);
+  e.type = SDL_KEYDOWN; e.key.keysym.sym = k; e.key.state = SDL_PRESSED;
+  return spainel_ilha_evento(&e);
+}
+static void pensar(void) { padrao(); c17(SENSE_EST_PENSANDO, NULL); assentar(60); pilRecolher(); }
 static void cenas(int argc, char **argv) {
+  // Pensando, a Dock vira a pilula do relogio (28/12): sem foto, so o contrato.
+  CENA("pilula") {
+    char txt[120];
+    pensar();
+    assert(!spainel_aberto() && spainel_visivel() && spainel_ilha_estado(txt, sizeof txt) == 1 && !strncmp(txt, "Terror", 6));
+    spainel_ilha_passo(1); assert(!spainel_aberto());                 // ainda pensa
+    assentar(60); assert(!spainel_visivel());
+    assert(naPilula(SDLK_RETURN) && !pilSolta);                      // OK nao vaza para a tela
+    senseacao_shot_definir_estado(SENSE_EST_PRONTO, respSint("buscar", SENSE_B_TITULOS, 2));
+    assert(spainel_ilha_estado(NULL, 0) == 2);
+    spainel_ilha_passo(0); assert(!spainel_aberto());                 // algo por cima: espera
+    spainel_ilha_passo(1); assert(spainel_aberto() && respEst == RESP_PRONTO && !spainel_ilha_estado(NULL, 0));
+
+    pensar(); assentar(4);                                            // Voltar no meio do recolher
+    assert(naPilula(SDLK_ESCAPE) && spainel_aberto() && !respEst && senseFrase[0] && foco == 0);
+    assentar(60); assert(entrada > .999f);
+
+    pensar();                                                         // foi mexer na tela
+    assert(!naPilula(SDLK_RIGHT) && pilSolta && !naPilula(SDLK_RETURN) && !naPilula(SDLK_ESCAPE));
+    senseacao_shot_definir_estado(SENSE_EST_ERRO, respSint("prazo_servidor", SENSE_B_TEXTO, 0));
+    spainel_ilha_passo(1); assert(!spainel_aberto() && spainel_ilha_estado(NULL, 0) == 3);
+    assert(spainel_ilha_abrir() && spainel_aberto() && respEst == RESP_ERRO);
+
+    pensar(); spainel_ilha_largar();
+    assert(!respEst && !spainel_ilha_estado(NULL, 0) && !spainel_ilha_abrir());
+    assentar(60);
+    printf("[shot] pilula ok\n");
+  }
+  // ← e → na ponta da fileira passam de aba, em todas as abas (28/12).
+  CENA("lados") {
+    int seq[SP_ABA_N], n = 0;
+    for (int i = 0; i < SP_ABA_N; i++) if (abaLigada(abaOrdem[i])) seq[n++] = abaOrdem[i];
+    assert(n >= 4);
+    for (int i = 0; i < n; i++) {
+      padrao(); abrir(seq[i], 0); assentar(30);
+      for (int k = 0; k < 40 && aba == seq[i]; k++) { assert(foco != SP_FOCO_ABAS); tecla(SDLK_RIGHT); }
+      assert(aba == (i + 1 < n ? seq[i + 1] : seq[i]) && spainel_aberto());
+      if (!i) continue;
+      padrao(); abrir(seq[i], 0); assentar(30);
+      tecla(SDLK_LEFT); if (aba != seq[i - 1]) fprintf(stderr, "[shot] ← da aba %d parou em %d, foco %d, aberto %d\n", seq[i], aba, foco, aberto);
+      assert(aba == seq[i - 1] && spainel_aberto());
+    }
+    padrao(); c17(SENSE_EST_PRONTO, respSint("buscar", SENSE_B_TITULOS, 2)); assentar(30);   // da resposta, pelos botoes
+    for (int k = 0; k < 8 && aba == SP_ABA_SENSE; k++) tecla(SDLK_RIGHT);
+    assert(aba == seq[1]);
+    padrao(); abrir(SP_ABA_SENSE, 0); foco = 0; tecla(SDLK_LEFT); assert(aba == SP_ABA_SENSE && spainel_aberto());   // 1a aba: para
+    { SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT; e.key.repeat = 1;   // segurar nao troca
+      padrao(); abrir(SP_ABA_SENSE, 0); foco = 0;
+      for (int k = 0; k < 6; k++) spainel_evento(&e);
+      assert(aba == SP_ABA_SENSE); }
+    printf("[shot] lados ok\n");
+  }
   CENA("vgCDw") { padrao(); d1(); sorg_definir_grupo(SORG_GRUPO_NENHUM); sorg_definir_estilo(SORG_ESTILO_LISTA); abrir(SP_ABA_SALVOS, 0); foto("vgCDw"); }
   CENA("tahzC") { padrao(); d9(); sorg_definir_grupo(SORG_GRUPO_PROGRESSO); abrir(SP_ABA_SALVOS, 0); teclas(SDLK_UP, 2); tecla(SDLK_RIGHT); tecla(SDLK_LEFT); foco = SP_FOCO_ABAS; focoTitulo = 0; faixaExpandida = 1; foto("Sf7XR"); material(1, 0); foto("tahzC"); material(0, 0); sorg_definir_grupo(SORG_GRUPO_NENHUM); }
   CENA("SacIK") { padrao(); d1(); material(1, 0); abrir(SP_ABA_SALVOS, 0); foto("SacIK"); material(0, 0); }

@@ -1351,6 +1351,8 @@ def varrer():
     src = RAIZ / "src"
     arquivos = sorted(src.glob("*.c")) + sorted(src.rglob("*.inc"))
     for arq in sorted(arquivos):
+        if str(arq).endswith("src/sensepecafrase.c"):
+            continue                          # so palavras que o Sense procura na frase da pessoa; nada vai a tela
         # audioext_pt.inc: a coluna em portugues de chaves inglesas, lida so por idioma.c.
         if arq.name in ("idioma.c", "audioext_pt.inc"):
             continue

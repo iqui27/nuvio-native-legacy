@@ -44,6 +44,7 @@
 #include "video.h"
 #include "agenda.h"
 #include "redesaude.h"
+#include "ondever.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -51,6 +52,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #ifndef AJ_RAPIDO_COR
 #define AJ_RAPIDO_COR 9000
@@ -178,6 +180,12 @@ extern __attribute__((weak)) int32_t farolgosto_peso(const FarolGosto *g, int di
 #pragma weak sensebyok_extrair_texto_provedor
 #pragma weak sensebyok_validar_resposta
 #pragma weak cat_copiar_por_id
+#pragma weak sensepeca_entender
+#pragma weak sensepeca_responder
+#pragma weak sensepeca_data_local
+#pragma weak sensepeca_sem_rede
+#pragma weak ondever_pais
+#pragma weak agenda_hoje
 #pragma weak cat_revisao
 #pragma weak rede_pedido_capacidades
 #pragma weak sensemix_sortear
@@ -236,6 +244,12 @@ extern __attribute__((weak)) int32_t farolgosto_peso(const FarolGosto *g, int di
 #pragma weak sensebyok_extrair_texto_provedor
 #pragma weak sensebyok_validar_resposta
 #pragma weak cat_copiar_por_id
+#pragma weak sensepeca_entender
+#pragma weak sensepeca_responder
+#pragma weak sensepeca_data_local
+#pragma weak sensepeca_sem_rede
+#pragma weak ondever_pais
+#pragma weak agenda_hoje
 #pragma weak cat_revisao
 #pragma weak rede_pedido_capacidades
 #pragma weak sensemix_sortear
@@ -262,6 +276,7 @@ extern __attribute__((weak)) void stream_farol_fatos(int *fonteDv, int *fonteHdr
                                                      int *tvDv, int *vazaoMbps);
 
 #define SENSE_PRAZO_MS 5500u
+#define SENSE_PECA_MS 3500
 #define SENSE_HTTP_MAX 32768u
 #define SENSE_UNDO_ITEMS 8
 #define SENSE_SAUDE_CACHE_MAX 132
@@ -335,6 +350,9 @@ struct SenseJob {
   SenseByokCandidato byokCands[SENSE_BYOK_CAND_MAX];
   SenseTitulo byokTitulos[SENSE_BYOK_CAND_MAX];
   char        byokRestricoes[512];
+  int         temPeca;      // series, pessoas e sagas: o TMDB responde antes do servidor
+  PecaPedido  peca;
+  char        pecaHoje[12], pecaPais[8];
 };
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
@@ -4239,6 +4257,9 @@ static int blocoTravadoParaMutacao(SenseAcaoTipo t) {
   return 0;
 }
 
+static void pecaTitulo(const PecaItem *i, SenseTitulo *t);
+static void pecaFileiraFeita(SenseResposta *r, const char *chave);
+static void pecaBotao(PecaResposta *p, int acao, const char *rot, const char *icone);
 int senseacao_executar_acao(SenseResposta *resp) {
   SenseBloco *ba = NULL;
   if (!resp) return 0;
@@ -4416,7 +4437,19 @@ int senseacao_executar_acao(SenseResposta *resp) {
     int ni = 0;
     memset(items, 0, sizeof items);
 
-    for (int i = 0; i < ba->nTitulos && ni < FAROL_USR_FIL_ITENS; i++) {
+    // A fileira de um pedido sobre pessoa e so o que ele trouxe: nada do catalogo completa a conta.
+    int daPeca = resp->peca.tipo == PC_FILEIRA;
+    for (int i = 0; daPeca && i < resp->peca.nItens && ni < FAROL_USR_FIL_ITENS; i++) {
+      SenseTitulo t;
+      pecaTitulo(&resp->peca.item[i], &t);
+      copiarTxt(items[ni].imdb, sizeof items[0].imdb, t.imdb);
+      copiarTxt(items[ni].tipo, sizeof items[0].tipo, t.tipo);
+      copiarTxt(items[ni].titulo, sizeof items[0].titulo, t.titulo);
+      copiarTxt(items[ni].poster, sizeof items[0].poster, t.poster);
+      copiarTxt(items[ni].backdrop, sizeof items[0].backdrop, t.backdrop);
+      ni++;
+    }
+    for (int i = 0; !daPeca && i < ba->nTitulos && ni < FAROL_USR_FIL_ITENS; i++) {
       if (!ba->titulos[i].imdb[0] || !ba->titulos[i].titulo[0]) continue;
       copiarTxt(items[ni].imdb, sizeof items[0].imdb, ba->titulos[i].imdb);
       copiarTxt(items[ni].tipo, sizeof items[0].tipo, ba->titulos[i].tipo[0] ? ba->titulos[i].tipo : "movie");
@@ -4425,7 +4458,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
       copiarTxt(items[ni].backdrop, sizeof items[0].backdrop, ba->titulos[i].backdrop);
       ni++;
     }
-    if (ni < 4) {
+    if (ni < 4 && !daPeca) {
       SenseTitulo extra[FAROL_USR_FIL_ITENS];
       int ne = buscarNoCatalogo(nome, FAROL_USR_FIL_ITENS, 0, 0, 0, extra);
       for (int i = 0; i < ne && ni < FAROL_USR_FIL_ITENS; i++) {
@@ -4449,6 +4482,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
 
     undoAtual.ativa = 1;
     copiarTxt(undoAtual.fileiraChave, sizeof undoAtual.fileiraChave, chave);
+    pecaFileiraFeita(resp, chave);
     ba->acaoExecutada = 1;
     copiarTxt(ba->acaoUndoId, sizeof ba->acaoUndoId, chave);
     copiarTxt(nomeCurto, sizeof nomeCurto, nome);
@@ -4675,6 +4709,13 @@ int senseacao_desfazer(void) {
     respAtual.undoDisponivel = 0;
     if (u.tipo == SENSE_AC_CRIAR_LISTA && respAtual.geracao == u.geracao)
       copiarTxt(respAtual.fala, sizeof respAtual.fala, txtLoc(SENSE_LISTA_DESFEITA));
+    if (respAtual.peca.tipo == PC_FILEIRA && respAtual.geracao == u.geracao) {
+      PecaResposta *p = &respAtual.peca;
+      p->nBot = 0; p->chave[0] = p->apoio[0] = 0;
+      copiarTxt(p->linha, sizeof p->linha, i18n("A fileira saiu da Home"));
+      pecaBotao(p, PA_FILEIRA, i18n("Criar de novo"), "aj_rows-3");
+      copiarTxt(respAtual.fala, sizeof respAtual.fala, p->linha);
+    }
     for (int i = 0; i < respAtual.nBlocos; i++) {
       if (respAtual.blocos[i].tipo == SENSE_B_ACAO) {
         respAtual.blocos[i].acaoDesfeita = 1;
@@ -4941,10 +4982,70 @@ static void executarByokWorker(SenseJob *j, int *canceladoOut, int *okServOut,
   rede_resposta_limpar(&rRes);
 }
 
+static void pecaPublicar(SenseResposta *r);
+static int jobResta(void *u) {
+  SenseJob *j = (SenseJob *)u;
+  long long r = jobCancelado(j) ? 0 : j->fimMs - agoraMs();
+  return r > 0 ? (int)r : 0;
+}
+extern int roteiro_sense_lento_ms(void) __attribute__((weak));
+static int pecaResponder(SenseJob *j, SenseResposta *out) {
+  int falhas = 0, ok;
+  PecaAmbiente a = { j->pecaHoje, j->pecaPais, jobResta, j, &falhas };
+  RedePararEstado prev;
+  if (!j->temPeca || !sensepeca_responder) return 0;
+  prev = rede_parar_trocar(jobParar, j);
+  ok = sensepeca_responder(&j->peca, &a, &out->peca);
+  rede_parar_trocar(prev.parar, prev.usuario);
+  if (!ok && falhas && !j->peca.fraco && !jobCancelado(j) && sensepeca_sem_rede) {
+    sensepeca_sem_rede(&j->peca, rede_saude_offline && rede_saude_offline(), &out->peca);
+    ok = 1;
+  }
+  /* roteiro "lento N": segura Pensando, como nas respostas locais */
+  for (int ms = ok && roteiro_sense_lento_ms ? roteiro_sense_lento_ms() : 0; ms > 0 && !jobCancelado(j); ms -= 50) usleep(50000);
+  if (ok) pecaPublicar(out);
+  return ok;
+}
+
+// O servidor so entende a frase ("quer", nomes); data, elenco, papel e nota saem do TMDB, daqui.
+static int pecaDoServidor(SenseJob *j, const char *b, size_t n) {
+  static const struct { const char *s; int v; } Q[] = {
+    { "data", PQ_DATA }, { "situacao", PQ_SITUACAO }, { "elenco", PQ_ELENCO }, { "papel", PQ_PAPEL }, { "equipe", PQ_EQUIPE },
+    { "filmes", PQ_FILMES }, { "fileira", PQ_FILEIRA }, { "melhor_episodio", PQ_MELHOR_EP }, { "falta", PQ_FALTA },
+    { "ordem", PQ_ORDEM }, { "onde", PQ_ONDE }, { "pessoa", PQ_PESSOA } };
+  char t[24] = "";
+  const char *p, *f = b + n;
+  PecaPedido q;
+  if (!sensepeca_responder || !j->pecaHoje[0]) return 0;
+  js_texto_raiz_em(b, f, "intencao", t, sizeof t);
+  if (strcmp(t, "peca") || !(p = js_valor_raiz_em(b, f, "pergunta")) || *p != '{') return 0;
+  f = js_fim(p);
+  memset(&q, 0, sizeof q);
+  t[0] = 0; js_texto_raiz_em(p, f, "quer", t, sizeof t);
+  for (size_t i = 0; i < sizeof Q / sizeof *Q; i++) if (!strcmp(t, Q[i].s)) q.quer = Q[i].v;
+  js_texto_raiz_em(p, f, "obra", q.obra, sizeof q.obra);
+  js_texto_raiz_em(p, f, "pessoa", q.pessoa, sizeof q.pessoa);
+  js_texto_raiz_em(p, f, "pessoa2", q.pessoa2, sizeof q.pessoa2);
+  js_texto_raiz_em(p, f, "papel", q.papel, sizeof q.papel);
+  t[0] = 0; js_texto_raiz_em(p, f, "tipo", t, sizeof t);
+  q.midia = !strcmp(t, "filme") ? PMID_FILME : !strcmp(t, "serie") ? PMID_SERIE : PMID_TUDO;
+  t[0] = 0; js_texto_raiz_em(p, f, "ordenar", t, sizeof t);
+  q.ordem = !strcmp(t, "recente") ? PORD_RECENTE : !strcmp(t, "antigo") ? PORD_ANTIGO : PORD_NOTA;
+  t[0] = 0; js_texto_raiz_em(p, f, "equipe", t, sizeof t);
+  q.equipe = !strcmp(t, "roteiro") ? PEQ_ROTEIRO : !strcmp(t, "musica") ? PEQ_MUSICA : !strcmp(t, "criacao") ? PEQ_CRIACAO : PEQ_DIRECAO;
+  q.fato = q.quer == PQ_PESSOA ? PFATO_QUEM : 0;
+  if (!q.quer || !(q.quer == PQ_FILMES || q.quer == PQ_FILEIRA || q.quer == PQ_PESSOA ? q.pessoa[0] : q.obra[0])) return 0;
+  copiarTxt(q.frase, sizeof q.frase, j->frase);
+  j->peca = q;
+  j->temPeca = 1;
+  j->fimMs += SENSE_PECA_MS;   // a IA ja gastou parte do prazo; a busca do dado tem o seu
+  return 1;
+}
+
 static void *executarAssistente(void *u) {
   SenseJob *j = (SenseJob *)u;
   const char *cab[5];
-  int nc = 0, http = 0, cancelado = 0, okServ = 0, tentouServidor = 0, prazoEsgotado = 0;
+  int nc = 0, http = 0, cancelado = 0, okServ = 0, tentouServidor = 0, prazoEsgotado = 0, okPeca = 0;
   char *respCorpo = NULL;
   size_t respLen = 0;
   SenseResposta parsed;
@@ -4952,7 +5053,11 @@ static void *executarAssistente(void *u) {
 
   if (jobCancelado(j)) cancelado = 1;
 
-  if (!cancelado && j->byokProvedor != SENSE_BYOK_SERVIDOR) {
+  if (!cancelado) okPeca = okServ = pecaResponder(j, &parsed);
+
+  if (okPeca) {
+    /* respondido */
+  } else if (!cancelado && j->byokProvedor != SENSE_BYOK_SERVIDOR) {
     executarByokWorker(j, &cancelado, &okServ, &parsed);
   } else {
     if (!cancelado && j->url[0] && j->consentiu && !j->infantil) {
@@ -5001,6 +5106,11 @@ static void *executarAssistente(void *u) {
       }
     }
 
+    if (!cancelado && respCorpo && pecaDoServidor(j, respCorpo, respLen)) {
+      free(respCorpo);
+      respCorpo = NULL;
+      okPeca = okServ = pecaResponder(j, &parsed);
+    }
     if (!cancelado && respCorpo && senseacao_parsear_resposta(respCorpo, respLen, &parsed)) {
       char origem[16] = "";
       js_texto_raiz_em(respCorpo, respCorpo + respLen, "origem", origem, sizeof origem);
@@ -5044,7 +5154,7 @@ static void *executarAssistente(void *u) {
         j->perfilId == sessaoPerfilAtual && j->sessao == sessaoGenAtual) {
       respAtual = okServ ? parsed : j->preLocal;
       respAtual.geracao = j->gen;
-      if (j->byokProvedor != SENSE_BYOK_SERVIDOR && okServ) {
+      if (j->byokProvedor != SENSE_BYOK_SERVIDOR && okServ && !okPeca) {
         byokRespAtiva = 1;
         byokRespGen = j->gen;
         byokRespCatRev = j->byokCatRev;
@@ -5283,7 +5393,6 @@ static void escreverRestricoesJson(char *dst, size_t cap, int inf) {
 
 static uint64_t lentoGen;
 static long long lentoFim;
-extern int roteiro_sense_lento_ms(void) __attribute__((weak));
 extern int roteiro_sense_falha(void) __attribute__((weak));
 uint64_t senseacao_pedir_local(SensePedidoLocal pedido) {
   SenseSaudeLinha tmp[SENSE_SAUDE_CACHE_MAX];
@@ -5529,6 +5638,228 @@ void senseacao_janela_definir(int segundos) {
   janelaSessao = nv_perfil_sessao_ler();
 }
 
+// ---- as entregas de um pedido -----------------------------------------------------
+// Pedido novo: outra geracao, o anterior cancelado e nenhum fluxo aberto.
+static uint64_t novaGeracaoSemTrava(void) {
+  geracaoAtual++;
+  if (jobAtual) jobAtual->cancelar = 1;
+  acaoExecutadaGen = 0;
+  saudeModo = 0;
+  saudeCacheN = 0;
+  e5Ativo = 0;
+  e5PoolN = 0;
+  e5SelN = 0;
+  sofaUiAtivo = 0;
+  sofaSlotN = 0;
+  sofaDraftMask = 0;
+  limparTvSemTrava();
+  paginaAtual = 0;
+  paginaTotal = 0;
+  return geracaoAtual;
+}
+// Resposta pronta, sem fio. `lento` = aceita a espera do roteiro de captura.
+static uint64_t entregarLocal(const SenseResposta *r, int pNow, uint64_t gNow, int lento) {
+  uint64_t gen;
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  gen = novaGeracaoSemTrava();
+  respAtual = *r;
+  respAtual.geracao = gen;
+  estadoAtual = SENSE_EST_PRONTO;
+  /* roteiro `lento N`: a resposta local fica N ms em Pensando para o
+     roteiro provar a ilha (I1/I2); fora do roteiro e sempre 0 */
+  { int ms = lento && roteiro_sense_lento_ms ? roteiro_sense_lento_ms() : 0;
+    if (ms > 0) { estadoAtual = SENSE_EST_PENSANDO; lentoGen = gen; lentoFim = agoraMs() + ms; } }
+  pthread_mutex_unlock(&trava);
+  return gen;
+}
+// O fio de um pedido. Dono de `j`; sem fio, a resposta local entra na hora.
+static uint64_t dispararJob(SenseJob *j, int pNow, uint64_t gNow) {
+  pthread_t oldT;
+  pthread_attr_t attr;
+  int joinOld = 0, attrOk;
+  uint64_t gen;
+  j->perfilId = pNow;
+  j->sessao = gNow;
+  j->prazoMs = SENSE_PRAZO_MS;
+  j->fimMs = agoraMs() + (long long)j->prazoMs;
+
+  pthread_mutex_lock(&trava);
+  sincronizarSessaoSemTrava(pNow, gNow);
+  gen = j->gen = novaGeracaoSemTrava();
+  jobAtual = j;
+  estadoAtual = SENSE_EST_PENSANDO;
+  if (fioVivo) { oldT = fioAtual; joinOld = 1; fioVivo = 0; }
+  pthread_mutex_unlock(&trava);
+
+  if (joinOld) pthread_join(oldT, NULL);
+
+  attrOk = pthread_attr_init(&attr) == 0;
+  if (attrOk) pthread_attr_setstacksize(&attr, 512u * 1024u);
+  if (pthread_create(&fioAtual, attrOk ? &attr : NULL, executarAssistente, j) != 0) {
+    if (attrOk) pthread_attr_destroy(&attr);
+    if (j->byokProvedor != SENSE_BYOK_SERVIDOR) aplicarAvisoFallbackByok(&j->preLocal);
+    pthread_mutex_lock(&trava);
+    sincronizarSessaoSemTrava(pNow, gNow);
+    if (jobAtual == j) jobAtual = NULL;
+    if (gen == geracaoAtual) {
+      respAtual = j->preLocal;
+      respAtual.geracao = gen;
+      estadoAtual = SENSE_EST_PRONTO;
+    }
+    pthread_mutex_unlock(&trava);
+    limparJob(j);
+    return gen;
+  }
+  if (attrOk) pthread_attr_destroy(&attr);
+
+  pthread_mutex_lock(&trava);
+  fioVivo = 1;
+  pthread_mutex_unlock(&trava);
+  return gen;
+}
+
+// ---- series, pessoas e sagas (sensepeca) -------------------------------------------
+static void pecaHoje(char *d, size_t n) {
+  time_t t = agoraSec();
+  struct tm h;
+  if (agenda_hoje) { copiarTxt(d, n, agenda_hoje()); return; }
+  d[0] = 0;
+  if (localtime_r(&t, &h)) strftime(d, n, "%Y-%m-%d", &h);
+}
+static void pecaTitulo(const PecaItem *i, SenseTitulo *t) {
+  memset(t, 0, sizeof *t);
+  t->catIndice = -1;
+  if (i->imdb[0]) copiarTxt(t->imdb, sizeof t->imdb, i->imdb);
+  else snprintf(t->imdb, sizeof t->imdb, "tmdb:%ld", i->tmdb);
+  copiarTxt(t->tipo, sizeof t->tipo, i->tipo == PI_SERIE ? "series" : "movie");
+  copiarTxt(t->titulo, sizeof t->titulo, i->nome);
+  if (i->ano) snprintf(t->ano, sizeof t->ano, "%d", i->ano);
+  copiarTxt(t->poster, sizeof t->poster, i->img);
+  copiarTxt(t->backdrop, sizeof t->backdrop, i->fundo);
+}
+// Os blocos comuns da mesma resposta: a camada em tela cheia e a leitura em voz alta usam estes,
+// e os titulos ficam como o assunto da conversa.
+static void pecaPublicar(SenseResposta *r) {
+  PecaResposta *p = &r->peca;
+  SenseBloco *b = &r->blocos[0];
+  copiarTxt(r->intencao, sizeof r->intencao, "peca");
+  copiarTxt(r->fala, sizeof r->fala, p->linha);
+  r->nBlocos = 1;
+  b->tipo = SENSE_B_TEXTO;
+  copiarTxt(b->cabecalho, sizeof b->cabecalho, p->linha);
+  copiarTxt(b->corpo, sizeof b->corpo, p->apoio);
+  for (int i = 0; i < p->nItens && b->nTitulos < SENSE_TITULOS_MAX; i++)
+    if (p->item[i].tipo == PI_FILME || p->item[i].tipo == PI_SERIE) pecaTitulo(&p->item[i], &b->titulos[b->nTitulos++]);
+  if (b->nTitulos) b->tipo = SENSE_B_TITULOS;
+  if (p->tipo != PC_FILEIRA) return;
+  b = &r->blocos[r->nBlocos++];
+  b->tipo = SENSE_B_ACAO;
+  b->acaoTipo = SENSE_AC_CRIAR_FILEIRA;
+  copiarTxt(b->acaoAlvo, sizeof b->acaoAlvo, p->fileira);
+}
+static void pecaBotao(PecaResposta *p, int acao, const char *rot, const char *icone) {
+  if (p->nBot >= 3) return;
+  p->bot[p->nBot].acao = acao;
+  copiarTxt(p->bot[p->nBot].rot, sizeof p->bot[0].rot, rot);
+  p->bot[p->nBot++].icone = icone;
+}
+// O que a frase da fileira diz depois da tentativa (fio principal).
+static void pecaFileiraFeita(SenseResposta *r, const char *chave) {
+  PecaResposta *p = &r->peca;
+  if (p->tipo != PC_FILEIRA) return;
+  p->nBot = 0;
+  p->apoio[0] = 0;
+  copiarTxt(p->chave, sizeof p->chave, chave ? chave : "");
+  if (chave) {
+    copiarTxt(p->linha, sizeof p->linha, i18n("Fileira criada na Home"));
+    pecaBotao(p, PA_DESFAZER, i18n("Desfazer"), "aj_undo-2");
+    pecaBotao(p, PA_LUGAR, i18n("Mudar lugar"), "aj_move-vertical");
+    pecaBotao(p, PA_RENOMEAR, i18n("Renomear"), "aj_pencil");
+  } else {
+    copiarTxt(p->linha, sizeof p->linha, i18n("Não deu para criar a fileira"));
+    copiarTxt(p->apoio, sizeof p->apoio, i18n("Os títulos continuam aqui. Tente de novo."));
+    pecaBotao(p, PA_FILEIRA, i18n("Tentar de novo"), "aj_rotate-cw");
+  }
+  copiarTxt(r->fala, sizeof r->fala, p->linha);
+}
+static const PecaPedido *pecaForcada;   // so durante senseacao_pedir_peca, no fio principal
+static int pecaDaFrase(const char *limpa, PecaPedido *out) {
+  PecaPedido antes;
+  int tem = 0;
+  if (pecaForcada) { *out = *pecaForcada; return 1; }
+  if (!sensepeca_entender || !sensepeca_responder) return 0;
+  memset(&antes, 0, sizeof antes);
+  pthread_mutex_lock(&trava);
+  if (respAtual.peca.tipo) { antes = respAtual.peca.pedido; tem = 1; }
+  else if (!strcmp(respAtual.intencao, "obra") && respAtual.nBlocos && respAtual.blocos[0].nTitulos) {
+    // Da ficha de uma obra, "e quem faz?" continua sobre ela.
+    antes.quer = PQ_TITULO;
+    copiarTxt(antes.obra, sizeof antes.obra, respAtual.blocos[0].titulos[0].titulo);
+    tem = 1;
+  }
+  pthread_mutex_unlock(&trava);
+  return sensepeca_entender(limpa, tem ? &antes : NULL, out);
+}
+// "Quando sai o proximo de X?": quando a agenda desta TV ja sabe, nada sai daqui.
+static int pecaDaAgenda(const PecaPedido *p, const char *hoje, PecaResposta *out) {
+  static const char *const ST[] = { "", "Returning Series", "In Production", "Ended", "Canceled" };
+  SenseTitulo v[8];
+  char a[160], b[256];
+  int n;
+  if ((p->quer != PQ_DATA && p->quer != PQ_SITUACAO) || !agenda_registro || !sensepeca_data_local) return 0;
+  dobrarAscii(p->obra, a, sizeof a);
+  n = buscarNoCatalogo(p->obra, 8, 0, 1, 0, v);
+  for (int i = 0; i < n; i++) {
+    const AgItem *ag;
+    PecaLocal l;
+    dobrarAscii(v[i].titulo, b, sizeof b);
+    if (strcmp(a, b) || !(ag = agenda_registro(v[i].imdb))) continue;
+    memset(&l, 0, sizeof l);
+    l.imdb = v[i].imdb; l.titulo = v[i].titulo; l.poster = v[i].poster;
+    l.fundo = v[i].backdrop[0] ? v[i].backdrop : ag->fundo;
+    l.status = ag->situacao >= 0 && ag->situacao <= AG_CANCELADA ? ST[ag->situacao] : "";
+    l.dataProx = ag->dataProx; l.dataUlt = ag->dataUlt; l.t = ag->temporada; l.e = ag->episodio;
+    return sensepeca_data_local(p, &l, hoje, out);
+  }
+  return 0;
+}
+
+static void pecaNoJob(SenseJob *j, int tem, const PecaPedido *p, const char *hoje, const char *pais) {
+  if (!(j->temPeca = tem)) return;
+  j->peca = *p;
+  copiarTxt(j->pecaHoje, sizeof j->pecaHoje, hoje);
+  copiarTxt(j->pecaPais, sizeof j->pecaPais, pais);
+}
+
+int senseacao_peca_pensando(PecaPedido *out) {
+  int sim = 0;
+  pthread_mutex_lock(&trava);
+  if (estadoAtual == SENSE_EST_PENSANDO && jobAtual && jobAtual->temPeca && !jobAtual->cancelar) sim = 1;
+  else if (estadoAtual == SENSE_EST_PRONTO && respAtual.peca.tipo) sim = 2;
+  if (sim && out) *out = sim == 1 ? jobAtual->peca : respAtual.peca.pedido;
+  pthread_mutex_unlock(&trava);
+  return sim;
+}
+
+uint64_t senseacao_pedir_peca(const PecaPedido *p) {
+  uint64_t g;
+  if (!p || !p->frase[0] || !sensepeca_responder) return 0;
+  pecaForcada = p;
+  g = senseacao_pedir(p->frase);
+  pecaForcada = NULL;
+  return g;
+}
+
+uint64_t senseacao_repor_peca(const PecaResposta *p) {
+  SenseResposta r;
+  if (!p || !p->tipo) return 0;
+  memset(&r, 0, sizeof r);
+  r.peca = *p;
+  pecaPublicar(&r);
+  return entregarLocal(&r, perfis_ativo ? perfis_ativo() : 0, nv_perfil_sessao_ler(), 0);
+}
+
 uint64_t senseacao_pedir(const char *frase) {
   char limpa[SENSE_FRASE_MAX], norm[SENSE_FRASE_MAX];
   SensePedidoLocal pedLoc;
@@ -5538,7 +5869,9 @@ uint64_t senseacao_pedir(const char *frase) {
   char baseUrl[440] = "", escFrase[520], escIdioma[32], escTela[48], escRestricoes[512];
   char corpoJson[1536];
   SenseResposta preLocal;
-  uint64_t gen;
+  PecaPedido peca;
+  int temPeca;
+  char hoje[12] = "", pais[8] = "BR";
 
   limparTextoSimples(frase, limpa, sizeof limpa);
   if (!limpa[0]) return 0;
@@ -5555,9 +5888,10 @@ uint64_t senseacao_pedir(const char *frase) {
     respAntSessao = nv_perfil_sessao_ler();
   }
   pthread_mutex_unlock(&trava);
-  if (classificarPedidoLocal(limpa, norm, &pedLoc))
+  if (!pecaForcada && classificarPedidoLocal(limpa, norm, &pedLoc))
     return senseacao_pedir_local(pedLoc);
 
+  temPeca = pecaDaFrase(limpa, &peca);
   pNow = perfis_ativo ? perfis_ativo() : 0;
   gNow = nv_perfil_sessao_ler();
   senseacao_resolver_local(limpa, &preLocal);
@@ -5577,6 +5911,24 @@ uint64_t senseacao_pedir(const char *frase) {
                 (!strcmp(preLocal.intencao, "mudar_ajuste") && (preLocal.blocos[0].tipo == SENSE_B_TEXTO || !strcmp(preLocal.blocos[0].acaoChave, SENSE_CHAVE_MOTOR))) ||
                 preLocal.blocos[0].tipo == SENSE_B_DIAG;
 
+  // SERIES, PESSOAS E SAGAS: dado publico do TMDB, o mesmo que o Spotlight consulta, por isso nao
+  // depende do consentimento do Sense. O perfil infantil e o seguro ficam no caminho local. A frase
+  // que tambem pode ser outra coisa (`fraco`) cede a vez ao que so a TV sabe.
+  if (inf || seg || (temPeca && peca.fraco && soLocal)) temPeca = 0;
+  if (temPeca) {
+    SenseResposta r;
+    memset(&r, 0, sizeof r);
+    pecaHoje(hoje, sizeof hoje);
+    if (ondever_pais) ondever_pais(pais, sizeof pais);
+    if (pecaDaAgenda(&peca, hoje, &r.peca)) { pecaPublicar(&r); return entregarLocal(&r, pNow, gNow, 1); }
+    if (off && !peca.fraco && sensepeca_sem_rede) {
+      sensepeca_sem_rede(&peca, 1, &r.peca);
+      pecaPublicar(&r);
+      return entregarLocal(&r, pNow, gNow, 1);
+    }
+    if (off) temPeca = 0;
+  }
+
   const char *idi = (ajustes_tmdb_idioma && ajustes_tmdb_idioma()) ? ajustes_tmdb_idioma() : "pt-BR";
   const char *tel = (app_tela_nome && app_tela_nome()) ? app_tela_nome() : "home";
 
@@ -5586,31 +5938,10 @@ uint64_t senseacao_pedir(const char *frase) {
     int podeByok = !off && cons && !inf && !seg && !sofa && temChave &&
                    (caps & REDE_CAP_CORPO) && sensebyok_montar_envelope &&
                    sensebyok_copiar_chave_interna;
-    if (!podeByok) {
+    if (!podeByok && !temPeca) {
       if (cons && !inf && !seg && !sofa && !soLocal)
         aplicarAvisoFallbackByok(&preLocal);
-      pthread_mutex_lock(&trava);
-      sincronizarSessaoSemTrava(pNow, gNow);
-      geracaoAtual++;
-      if (jobAtual) jobAtual->cancelar = 1;
-      gen = geracaoAtual;
-      saudeModo = 0;
-      saudeCacheN = 0;
-      e5Ativo = 0;
-      e5PoolN = 0;
-      e5SelN = 0;
-      sofaUiAtivo = 0;
-      sofaSlotN = 0;
-      sofaDraftMask = 0;
-      limparTvSemTrava();
-      paginaAtual = 0;
-      paginaTotal = 0;
-      respAtual = preLocal;
-      respAtual.geracao = gen;
-      estadoAtual = SENSE_EST_PRONTO;
-      acaoExecutadaGen = 0;
-      pthread_mutex_unlock(&trava);
-      return gen;
+      return entregarLocal(&preLocal, pNow, gNow, 0);
     }
 
     SenseJob *j = calloc(1, sizeof *j);
@@ -5618,70 +5949,18 @@ uint64_t senseacao_pedir(const char *frase) {
     copiarTxt(j->frase, sizeof j->frase, limpa);
     copiarTxt(j->idioma, sizeof j->idioma, idi);
     copiarTxt(j->tela, sizeof j->tela, tel);
-    escreverRestricoesJson(j->byokRestricoes, sizeof j->byokRestricoes, inf);
-    j->perfilId = pNow;
-    j->sessao = gNow;
     j->infantil = inf;
     j->consentiu = cons;
-    j->prazoMs = SENSE_PRAZO_MS;
-    j->fimMs = agoraMs() + (long long)j->prazoMs;
     j->preLocal = preLocal;
-    j->byokProvedor = byokProv;
-    j->byokRev = sensebyok_revisao ? sensebyok_revisao() : 0;
-    j->byokCatRev = cat_revisao ? cat_revisao() : 0;
-    j->byokCandN = coletarCandidatosByok(&preLocal, j->byokCands, j->byokTitulos, SENSE_BYOK_CAND_MAX);
-
-    pthread_t oldT;
-    int joinOld = 0;
-    pthread_mutex_lock(&trava);
-    sincronizarSessaoSemTrava(pNow, gNow);
-    geracaoAtual++;
-    if (jobAtual) jobAtual->cancelar = 1;
-    gen = geracaoAtual;
-    j->gen = gen;
-    jobAtual = j;
-    estadoAtual = SENSE_EST_PENSANDO;
-    acaoExecutadaGen = 0;
-    saudeModo = 0;
-    saudeCacheN = 0;
-    e5Ativo = 0;
-    e5PoolN = 0;
-    e5SelN = 0;
-    sofaUiAtivo = 0;
-    sofaSlotN = 0;
-    sofaDraftMask = 0;
-    limparTvSemTrava();
-    paginaAtual = 0;
-    paginaTotal = 0;
-    if (fioVivo) { oldT = fioAtual; joinOld = 1; fioVivo = 0; }
-    pthread_mutex_unlock(&trava);
-
-    if (joinOld) pthread_join(oldT, NULL);
-
-    pthread_attr_t attr;
-    int attrOk = pthread_attr_init(&attr) == 0;
-    if (attrOk) pthread_attr_setstacksize(&attr, 512u * 1024u);
-    if (pthread_create(&fioAtual, attrOk ? &attr : NULL, executarAssistente, j) != 0) {
-      if (attrOk) pthread_attr_destroy(&attr);
-      aplicarAvisoFallbackByok(&preLocal);
-      pthread_mutex_lock(&trava);
-      sincronizarSessaoSemTrava(pNow, gNow);
-      if (jobAtual == j) jobAtual = NULL;
-      if (gen == geracaoAtual) {
-        respAtual = preLocal;
-        respAtual.geracao = gen;
-        estadoAtual = SENSE_EST_PRONTO;
-      }
-      pthread_mutex_unlock(&trava);
-      limparJob(j);
-      return gen;
+    pecaNoJob(j, temPeca, &peca, hoje, pais);
+    if (podeByok) {
+      escreverRestricoesJson(j->byokRestricoes, sizeof j->byokRestricoes, inf);
+      j->byokProvedor = byokProv;
+      j->byokRev = sensebyok_revisao ? sensebyok_revisao() : 0;
+      j->byokCatRev = cat_revisao ? cat_revisao() : 0;
+      j->byokCandN = coletarCandidatosByok(&preLocal, j->byokCands, j->byokTitulos, SENSE_BYOK_CAND_MAX);
     }
-    if (attrOk) pthread_attr_destroy(&attr);
-
-    pthread_mutex_lock(&trava);
-    fioVivo = 1;
-    pthread_mutex_unlock(&trava);
-    return gen;
+    return dispararJob(j, pNow, gNow);
   }
 
   if (!off && cons && !inf && !seg && !sofa && nv_rec_url_copiar) {
@@ -5692,32 +5971,12 @@ uint64_t senseacao_pedir(const char *frase) {
 
   // Sem rede / sem consentimento / infantil: entrega na hora sem spawn de fio
   if (!baseUrl[0]) {
-    pthread_mutex_lock(&trava);
-    sincronizarSessaoSemTrava(pNow, gNow);
-    geracaoAtual++;
-    if (jobAtual) jobAtual->cancelar = 1;
-    gen = geracaoAtual;
-    saudeModo = 0;
-    saudeCacheN = 0;
-    e5Ativo = 0;
-    e5PoolN = 0;
-    e5SelN = 0;
-    sofaUiAtivo = 0;
-    sofaSlotN = 0;
-    sofaDraftMask = 0;
-    limparTvSemTrava();
-    paginaAtual = 0;
-    paginaTotal = 0;
-    respAtual = preLocal;
-    respAtual.geracao = gen;
-    estadoAtual = SENSE_EST_PRONTO;
-    acaoExecutadaGen = 0;
-    /* roteiro `lento N`: a resposta local fica N ms em Pensando para o
-       roteiro provar a ilha (I1/I2); fora do roteiro e sempre 0 */
-    { int lento = roteiro_sense_lento_ms ? roteiro_sense_lento_ms() : 0;
-      if (lento > 0) { estadoAtual = SENSE_EST_PENSANDO; lentoGen = gen; lentoFim = agoraMs() + lento; } }
-    pthread_mutex_unlock(&trava);
-    return gen;
+    SenseJob *j = temPeca ? calloc(1, sizeof *j) : NULL;
+    if (!j) return entregarLocal(&preLocal, pNow, gNow, 1);
+    copiarTxt(j->frase, sizeof j->frase, limpa);
+    j->preLocal = preLocal;
+    pecaNoJob(j, 1, &peca, hoje, pais);
+    return dispararJob(j, pNow, gNow);
   }
 
   jsonEscapar(limpa, escFrase, sizeof escFrase);
@@ -5738,65 +5997,18 @@ uint64_t senseacao_pedir(const char *frase) {
   memcpy(j->corpo, corpoJson, (size_t)cw + 1);
   j->nCorpo = (size_t)cw;
   copiarTxt(j->frase, sizeof j->frase, limpa);
-  snprintf(j->url, sizeof j->url, "%s/v1/farol/assistente", baseUrl);
-  j->perfilId = pNow;
-  j->sessao = gNow;
+  // pecas=1: esta versao sabe buscar o dado; o servidor pode responder so com o que foi perguntado.
+  snprintf(j->url, sizeof j->url, "%s/v1/farol/assistente%s", baseUrl, sensepeca_responder ? "?pecas=1" : "");
   j->infantil = inf;
   j->consentiu = cons;
-  j->prazoMs = SENSE_PRAZO_MS;
-  j->fimMs = agoraMs() + (long long)j->prazoMs;
   j->preLocal = preLocal;
-
-  pthread_t oldT;
-  int joinOld = 0;
-  pthread_mutex_lock(&trava);
-  sincronizarSessaoSemTrava(pNow, gNow);
-  geracaoAtual++;
-  if (jobAtual) jobAtual->cancelar = 1;
-  gen = geracaoAtual;
-  j->gen = gen;
-  jobAtual = j;
-  estadoAtual = SENSE_EST_PENSANDO;
-  acaoExecutadaGen = 0;
-  saudeModo = 0;
-  saudeCacheN = 0;
-  e5Ativo = 0;
-  e5PoolN = 0;
-  e5SelN = 0;
-  sofaUiAtivo = 0;
-  sofaSlotN = 0;
-  sofaDraftMask = 0;
-  limparTvSemTrava();
-  paginaAtual = 0;
-  paginaTotal = 0;
-  if (fioVivo) { oldT = fioAtual; joinOld = 1; fioVivo = 0; }
-  pthread_mutex_unlock(&trava);
-
-  if (joinOld) pthread_join(oldT, NULL);
-
-  pthread_attr_t attr;
-  int attrOk = pthread_attr_init(&attr) == 0;
-  if (attrOk) pthread_attr_setstacksize(&attr, 512u * 1024u);
-  if (pthread_create(&fioAtual, attrOk ? &attr : NULL, executarAssistente, j) != 0) {
-    if (attrOk) pthread_attr_destroy(&attr);
-    pthread_mutex_lock(&trava);
-    sincronizarSessaoSemTrava(pNow, gNow);
-    if (jobAtual == j) jobAtual = NULL;
-    if (gen == geracaoAtual) {
-      respAtual = preLocal;
-      respAtual.geracao = gen;
-      estadoAtual = SENSE_EST_PRONTO;
-    }
-    pthread_mutex_unlock(&trava);
-    limparJob(j);
-    return gen;
+  pecaNoJob(j, temPeca, &peca, hoje, pais);
+  if (!temPeca) {
+    pecaHoje(j->pecaHoje, sizeof j->pecaHoje);
+    copiarTxt(j->pecaPais, sizeof j->pecaPais, "BR");
+    if (ondever_pais) ondever_pais(j->pecaPais, sizeof j->pecaPais);
   }
-  if (attrOk) pthread_attr_destroy(&attr);
-
-  pthread_mutex_lock(&trava);
-  fioVivo = 1;
-  pthread_mutex_unlock(&trava);
-  return gen;
+  return dispararJob(j, pNow, gNow);
 }
 
 int senseacao_pagina_atual(void) {
@@ -7121,6 +7333,7 @@ static SenseEstado lerEstado(SenseResposta *out, int overlay) {
           bl->acaoTipo != SENSE_AC_RETOMAR_ADDON && bl->acaoTipo != SENSE_AC_AVALIAR_TV &&
           bl->acaoTipo != SENSE_AC_REGRAS)
         copiarTxt(tmp.fala, sizeof tmp.fala, i18n("Não foi possível agora. Tente novamente."));
+      if (!bl->acaoExecutada) pecaFileiraFeita(&tmp, NULL);
       break;
     }
     registrarContextoTitulos(&tmp);

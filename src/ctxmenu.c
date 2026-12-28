@@ -651,6 +651,8 @@ static void montar(void) {
       juntar(sensefileira_auto_diario_ativo(filChave)
                ? "Atualização diária: ligada"
                : "Atualização diária: desligada", OP_SENSE_AUTO_DIARIO);
+      juntar("Mover para cima", OP_F_SUBIR);
+      juntar("Mover para baixo", OP_F_DESCER);
       juntar("Remover fileira", OP_SENSE_REMOVER);
       if (foco >= nOps) foco = nOps - 1;
       if (foco < 0) foco = 0;

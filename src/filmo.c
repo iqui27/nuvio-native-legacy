@@ -115,6 +115,7 @@ static int atualizar(float dt) {
 }
 int detail_cinema_b(void);   // detail.c: a pagina do titulo esta no Cinema B (Vitrine)
 static void fcAtualizar(float dt);
+int filmo_saindo(void) { return saindo; }
 int filmo_atualizar(float dt) {
   TXT_INI(); int saiu = atualizar(dt); if (detail_cinema_b()) fcAtualizar(dt); TXT_FIM(); return saiu;
 }
