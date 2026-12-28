@@ -113,6 +113,7 @@ static TituloTempo detalheTempo;
 #include "servidores.h"
 #include "rewatch.h"
 #include "rewatchui.h"
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -642,6 +643,26 @@ static int    trailerYtFalhou = 0;
 static int    trailerAutoQual = 0;
 #endif
 static int    trailerCartaoPend = -1;   // card whose native search is running; its YouTube opens if that finds nothing
+#ifdef NV_TPK
+static int trailerYoutubeProximo = 1;
+static int trailerYoutubePendente, trailerYoutubePedido, trailerYoutubeK;
+static unsigned trailerYoutubeCiclo;
+static int trailerYoutubeFallbackK = -1;
+static unsigned trailerYoutubeFallbackCiclo;
+static int trailerYoutubeIgnoraCartao;
+static void trailerYoutubeCancelar(void) {
+  trailerYoutubePendente = 0;
+  trailerYoutubePedido = 0;
+  trailerYoutubeFallbackK = -1;
+  trailerYoutubeFallbackCiclo = 0;
+  trailerYoutubeIgnoraCartao = 0;
+}
+static int trailerYoutubeNovoPedido(void) {
+  int id = trailerYoutubeProximo;
+  trailerYoutubeProximo = id >= INT_MAX ? 1 : id + 1;
+  return id;
+}
+#endif
 // ESCADA COM PRAZO do autoplay na Samsung: a fonte aberta (TRF_APPLE,
 // TRF_YOUTUBE de trailerfonte.h), 0 = nada aberto, -1 = acabou a escada. Antes a pagina abria a Apple e esperava para
 // sempre — o log 1646 mostra o HLS pedido e nenhuma linha depois. Agora, sem
@@ -756,7 +777,7 @@ static TrailerCinema trailerCinema;
 static char trailerCheiaLogada[32];
 #endif
 static int trailerSemFonteLogado = 0;
-static const char *trailerFonte(int k, int *qual, int cheia, int *ytTipo) {
+static const char *trailerFonte(int k, int *qual, int cheia, int *ytTipo, int *aguardando) {
   const CatItem *ci = cat_item(idx);
   TrailerCandidatos c;
   const char *u = NULL;
@@ -765,6 +786,7 @@ static const char *trailerFonte(int k, int *qual, int cheia, int *ytTipo) {
   memset(&c, 0, sizeof c);
   if (qual) *qual = 0;
   if (ytTipo) *ytTipo = TRYT_TIPO_DESCONHECIDO;
+  if (aguardando) *aguardando = 0;
   if (ci && ci->imdb[0]) {
     c.apple = trailerapple_url(ci->imdb);
     c.appleIdiomaPreferido = trailerapple_idioma_preferido(ci->imdb);
@@ -808,6 +830,7 @@ static const char *trailerFonte(int k, int *qual, int cheia, int *ytTipo) {
 #endif
   d = cheia ? trailerfonte_escolher_cheia(aj, tz, trailerfonte_com_som(tz), &c, &u, &q)
             : trailerfonte_escolher(aj, tz, &c, &u, &q);
+  if (aguardando) *aguardando = d == TRF_ESPERA;
   if (d == TRF_ABRE) {
     if (qual) *qual = q;
 #ifdef NV_TPK
@@ -2186,6 +2209,9 @@ static void abrirInterno(const HomeItem *it) {
   audAberta = 0; audTempAberta = -1; audTempVista = -1; frasesAberta = 0;
   item = *it;
   aberto = 1; saindo = 0; nivel = 0; botao = 0; focoAmigos = 0; focoServidor = -1; fonteServidorPedida = -1; servidoresDisponiveis = 0; srvAvailabilityIndex = -1;
+#ifdef NV_TPK
+  trailerYoutubeCancelar();
+#endif
   detEpAlvoT = 0; detEpAlvoE = 0;
   if (!++ciclo) ciclo = 1;
   pedReproduzir = 0; pedDoInicio = 0; pedReproduzirExterno = 0;
@@ -2385,6 +2411,9 @@ void detail_fechar(void) {
   sinopse_fechar();
   heroSpecFecharOverlays();
   if (!aberto || saindo) return;
+#ifdef NV_TPK
+  trailerYoutubeCancelar();
+#endif
   faroldetalhe_fechar();
   pessoaAberta = 0; creditotoca_limpar(&tocaCredito);
   nivel = 0;
@@ -2403,6 +2432,9 @@ void detail_fechar_seco(void) {
   sinopse_fechar();
   heroSpecFecharOverlays();
   if (!aberto) return;
+#ifdef NV_TPK
+  trailerYoutubeCancelar();
+#endif
   faroldetalhe_fechar();
   pessoaAberta = 0; creditotoca_limpar(&tocaCredito);
   nivel = 0;
@@ -2564,6 +2596,9 @@ static void carPasso(int d) {
   if (carCheia || nivel > 0) return;
   int novo = carPos + d;
   if (novo < 0 || novo >= carN) return;
+#ifdef NV_TPK
+  trailerYoutubeCancelar();
+#endif
   carPos = novo;
   carBotaoFim = d > 0;
   // O TRAILER DO CARTAO PARA NA HORA: nada de plano preso atras da tira de
@@ -3576,7 +3611,7 @@ static int temTrailer(void) {
   if ((ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) &&
       trailerio_id(ci->imdb, ci->tipo)) return 1;
 #endif
-  if (trailer_suportado() && trailerFonte(0, NULL, 1, NULL)) return 1;
+  if (trailer_suportado() && trailerFonte(0, NULL, 1, NULL, NULL)) return 1;
   return extras_n_trailers() > 0;
 }
 // "EXPLORAR" (Explorar 2.0): linha da ilha "Mais opcoes". Abre a toca
@@ -3808,19 +3843,38 @@ static int trailerPrefereCartao(int k) {
          extras_trailer_yt(k)[0];
 }
 #endif
-static void tocarTrailerCheio(int k) {
+static int tocarTrailerCheio(int k) {
   int som = ajustes_trailer_som();
+#ifndef __EMSCRIPTEN__
+  int ignorarCartao = 0;
+#endif
 #ifdef NV_TPK
+  ignorarCartao = trailerYoutubeIgnoraCartao;
+  trailerYoutubeIgnoraCartao = 0;
+  if (!ignorarCartao) {
+    trailerYoutubePendente = 0;
+    trailerYoutubePedido = 0;
+    trailerYoutubeFallbackK = -1;
+    trailerYoutubeFallbackCiclo = 0;
+  }
   const int preferido = trailerPrefereCartao(k);
   const int local = trailerfonte_yt_local();
   // O OK no video localizado pede som mesmo com a previa automatica muda.
   if (preferido && local) som = 1;
-  if (preferido && !local && extras_tpk_youtube_disponivel()) {
-    trailer_fechar();
-    trailerTentado = 1;
-    trailerCartaoPend = -1;
-    extras_trailer_abrir(k);
-    return;
+  if (preferido && !local && !ignorarCartao && extras_tpk_youtube_disponivel()) {
+    int pedido = trailerYoutubeNovoPedido();
+    trailerYoutubePendente = 1;
+    trailerYoutubePedido = pedido;
+    trailerYoutubeK = k;
+    trailerYoutubeCiclo = ciclo;
+    if (extras_tpk_youtube_abrir_trailer(k, pedido)) {
+      trailer_fechar();
+      trailerTentado = 1;
+      trailerCartaoPend = -1;
+      return 1;
+    }
+    trailerYoutubePendente = 0;
+    trailerYoutubePedido = 0;
   }
 #endif
 #ifndef __EMSCRIPTEN__
@@ -3833,7 +3887,7 @@ static void tocarTrailerCheio(int k) {
       trailerTentado = 1;
       trailerCartaoPend = k;
       (void)trailer_sem_fonte();
-      return;
+      return 1;
     }
   }
 #endif
@@ -3847,14 +3901,15 @@ static void tocarTrailerCheio(int k) {
         trailerTentado = 1;   // a fonte efetiva sai de trailer.c quando o video abrir
         trailerCartaoPend = ajuste == TRF_AUTO ? k : -1;   // "Trailerio" alone never falls to YouTube
         (void)trailer_sem_fonte();
-        return;
+        return 1;
       }
     }
   }
 #endif
   int qual = 0;
   int ytTipo = TRYT_TIPO_DESCONHECIDO;
-  const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1, &ytTipo) : NULL;
+  int aguardando = 0;
+  const char *u = trailer_suportado() ? trailerFonte(k, &qual, 1, &ytTipo, &aguardando) : NULL;
   if (u) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
 #ifndef __EMSCRIPTEN__
@@ -3871,6 +3926,7 @@ static void tocarTrailerCheio(int k) {
     trailerEtapaCheia = 1;
     trailerPrazo = SDL_GetTicks() + NV_TRAILER_PREPARA_MS;
 #endif
+    return 1;
   }
 #ifdef __EMSCRIPTEN__
   // SAMSUNG: NUNCA o navegador (#136). O window.open do wgt trocava a
@@ -3884,6 +3940,7 @@ static void tocarTrailerCheio(int k) {
     trailerEtapa = 0; trailerPrazo = 0;
     trailer_abrir(extras_trailer_yt(k), tela, ajustes_trailer_som(), 1);
     trailerCheioFonte(TRF_YOUTUBE, k);
+    return 1;
   }
 #else
   else if (trailer_suportado() && trailerfonte_yt_local() &&
@@ -3893,13 +3950,53 @@ static void tocarTrailerCheio(int k) {
       trailerTentado = 1;
       trailerCartaoPend = k;
       (void)trailer_sem_fonte();
+      return 1;
     } else {
-      extras_trailer_abrir(k);
+      if (!ignorarCartao) extras_trailer_abrir(k);
     }
   }
-  else extras_trailer_abrir(k);
+  else if (!ignorarCartao) extras_trailer_abrir(k);
 #endif
+  return aguardando ? -1 : 0;
 }
+
+#ifdef NV_TPK
+static void trailerYoutubeFallbackAtualizar(void) {
+  int k = trailerYoutubeFallbackK;
+  if (k < 0) return;
+  if (!aberto || saindo || trailerYoutubeFallbackCiclo != ciclo) {
+    trailerYoutubeFallbackK = -1;
+    trailerYoutubeFallbackCiclo = 0;
+    return;
+  }
+  trailerYoutubeIgnoraCartao = 1;
+  if (tocarTrailerCheio(k) != -1) {
+    trailerYoutubeFallbackK = -1;
+    trailerYoutubeFallbackCiclo = 0;
+  }
+}
+
+static void trailerYoutubeAtualizar(void) {
+  int accepted = 0;
+  if (trailerYoutubePendente) {
+    int pedido = trailerYoutubePedido;
+    if (!aberto || saindo || trailerYoutubeCiclo != ciclo) {
+      (void)extras_tpk_youtube_resultado(pedido, &accepted);
+      trailerYoutubePendente = 0;
+      trailerYoutubePedido = 0;
+    } else if (extras_tpk_youtube_resultado(pedido, &accepted)) {
+      int k = trailerYoutubeK;
+      trailerYoutubePendente = 0;
+      trailerYoutubePedido = 0;
+      if (!accepted) {
+        trailerYoutubeFallbackK = k;
+        trailerYoutubeFallbackCiclo = ciclo;
+      }
+    }
+  }
+  trailerYoutubeFallbackAtualizar();
+}
+#endif
 
 #ifdef __EMSCRIPTEN__
 static void trailerEscada(Uint32 agora, int topo) {
@@ -4683,7 +4780,7 @@ int detail_trailer_a_caminho(void) {
     if ((ajuste == TRF_AUTO || ajuste == TRF_TRAILERIO) && trailerio_id(ci->imdb, ci->tipo)) return 0; }
 #endif
   if (trailer_suportado()) {
-    if (trailerFonte(0, NULL, 1, NULL)) return 0;
+    if (trailerFonte(0, NULL, 1, NULL, NULL)) return 0;
     if (!trailerapple_respondeu(ci->imdb) || !trailerimdb_respondeu(ci->imdb)) return 1;
   }
   return extras_n_trailers() < 1 && extras_carregando();
@@ -6110,6 +6207,9 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     }
   }
   if (!aberto) { blocoAnt[0] = blocoAnt[1] = blocoAnt[2] = -1.0f; return; }
+#ifdef NV_TPK
+  trailerYoutubeAtualizar();
+#endif
   if (pessoaAberta) {
     if (filmo_atualizar(dt)) pessoaAberta = 0;
     int toca = filmo_tocar(), credit = filmo_titulo();
@@ -6210,7 +6310,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
         ajustes_trailer_auto()) {
       int qual = 0;
       int ytTipo = TRYT_TIPO_DESCONHECIDO;
-      const char *u = trailerFonte(0, &qual, 0, &ytTipo);
+      const char *u = trailerFonte(0, &qual, 0, &ytTipo, NULL);
       if (u) {
         GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
         trailerTentado = 1;

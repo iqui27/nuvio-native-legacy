@@ -14,35 +14,46 @@ namespace NuvioTpk
         [DllImport("libnuvio.so")] static extern void nv_tpk_apps_registrar(IntPtr listar, IntPtr abrir, IntPtr loja);
         [DllImport("libnuvio.so")] static extern void nv_tpk_app(string id, string nome);
         [DllImport("libnuvio.so")] static extern void nv_tpk_youtube_registrar(IntPtr abrir);
+        [DllImport("libnuvio.so")] static extern void nv_tpk_youtube_result(int requestId, int accepted);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void RegisterNative(IntPtr list, IntPtr launch, IntPtr store);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void AppNative(string id, string name);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void RegistrarYoutube(IntPtr abrir);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void ResultadoYoutubeNative(int requestId, int accepted);
         static RegisterNative registerNative=nv_tpk_apps_registrar;
         static AppNative appNative=nv_tpk_app;
         static RegistrarYoutube registrarYoutube=nv_tpk_youtube_registrar;
+        static ResultadoYoutubeNative resultadoYoutube=nv_tpk_youtube_result;
 
         // TPK40's ELF loader doesn't put the library in the soname link map.
         // Resolve these exports through the same route as the video bridge.
         public static void Ligar(Func<string,IntPtr> resolve) {
             IntPtr register=resolve("nv_tpk_apps_registrar"), app=resolve("nv_tpk_app"), yt=resolve("nv_tpk_youtube_registrar");
+            IntPtr ytResult=resolve("nv_tpk_youtube_result");
             if(register!=IntPtr.Zero) registerNative=Marshal.GetDelegateForFunctionPointer<RegisterNative>(register);
             if(app!=IntPtr.Zero) appNative=Marshal.GetDelegateForFunctionPointer<AppNative>(app);
             if(yt!=IntPtr.Zero) registrarYoutube=Marshal.GetDelegateForFunctionPointer<RegistrarYoutube>(yt);
+            if(ytResult!=IntPtr.Zero) resultadoYoutube=Marshal.GetDelegateForFunctionPointer<ResultadoYoutubeNative>(ytResult);
         }
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void FnSemArg();
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void FnTexto(IntPtr texto);
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void FnTextoPedido(IntPtr texto, int requestId);
 
         // Referencias vivas: o C guarda os ponteiros, o GC nao pode recolher.
         static FnSemArg fListar;
-        static FnTexto fAbrir, fLoja, fYoutube;
+        static FnTexto fAbrir, fLoja;
+        static FnTextoPedido fYoutube;
 
         public static void Registrar(Action<Action> post)
         {
             fListar = () => Task.Run(Listar);
             fAbrir = p => { string id = Marshal.PtrToStringAnsi(p); post(() => Lancar(id)); };
             fLoja = p => { string id = Marshal.PtrToStringAnsi(p); post(() => Loja(id)); };
-            fYoutube = p => { string u = Marshal.PtrToStringAnsi(p); post(() => Youtube(u)); };
+            fYoutube = (p, requestId) =>
+            {
+                try { string u = Marshal.PtrToStringAnsi(p); post(() => Youtube(u, requestId)); }
+                catch (Exception e) { Log("youtube dispatch: " + e.Message); YoutubeResultado(requestId, false); }
+            };
             registerNative(Marshal.GetFunctionPointerForDelegate(fListar),
                                   Marshal.GetFunctionPointerForDelegate(fAbrir),
                                   Marshal.GetFunctionPointerForDelegate(fLoja));
@@ -54,14 +65,25 @@ namespace NuvioTpk
         // id do YouTube, que o plano de video nao toca. O app do YouTube da
         // TV abre pela operacao VIEW com a url; sem ele instalado cai no
         // lancamento pelo pacote, e se nada atender fica so o registro.
-        static void Youtube(string url)
+        static void Youtube(string url, int requestId)
         {
             try
             {
-                var c = new AppControl { Operation = AppControlOperations.View, Uri = url };
-                AppControl.SendLaunchRequest(c);
+                var c = new AppControl(true) { Operation = AppControlOperations.View, Uri = url };
+                AppControl.SendLaunchRequest(c, (launch, reply, result) =>
+                {
+                    YoutubeResultado(requestId,
+                        result == AppControlReplyResult.AppStarted || result == AppControlReplyResult.Succeeded);
+                });
             }
-            catch (Exception e) { Log("youtube " + url + ": " + e.Message); }
+            catch (Exception e) { Log("youtube " + url + ": " + e.Message); YoutubeResultado(requestId, false); }
+        }
+
+        static void YoutubeResultado(int requestId, bool accepted)
+        {
+            if (requestId <= 0) return;
+            try { resultadoYoutube(requestId, accepted ? 1 : 0); }
+            catch (Exception e) { Log("youtube result: " + e.Message); }
         }
 
         static async Task Listar()
