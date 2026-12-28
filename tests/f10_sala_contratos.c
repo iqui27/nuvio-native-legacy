@@ -251,6 +251,7 @@ float gfx_escala_ui(void) { return 1.0f; }
 const char *i18n(const char *s) { return s ? s : ""; }
 int ajustes_vidro(void) { return g_vidro; }
 int ajustes_animacoes_reduzidas_usuario(void) { return g_reduzido; }
+int ajustes_relogio_negrito(void) { return 0; }
 int stream_folha_aberta(void) { return g_folhaAberta; }
 float stream_folha_anim(void) { return g_folhaAberta ? 1.0f : 0.0f; }
 int cat_n(void) { return 0; }
