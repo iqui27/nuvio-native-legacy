@@ -28,6 +28,9 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 }
 void gfx_tex_esquecer(GLuint tex) { (void)tex; }
 void teste_glDeleteTextures(GLsizei n, const GLuint *textures) { (void)n; (void)textures; }
+void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg) {
+  (void)corpo; (void)idiomaFaixa; (void)duracaoSeg;
+}
 static int motor = 1;
 static int ler_motor(void) { return __atomic_load_n(&motor, __ATOMIC_RELAXED); }
 
