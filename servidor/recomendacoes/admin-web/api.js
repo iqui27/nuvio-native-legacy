@@ -27,6 +27,8 @@ const DT_DATA = new Intl.DateTimeFormat("pt-BR", {
 export const ROTULOS_RECURSO = Object.freeze({
   farol_busca: "Busca do Farol",
   farol_assistente: "Assistente do Farol",
+  farol_compor: "Cena da Home",
+  farol_escolha: "Escolha guiada",
   selecao_fontes: "Seleção de fontes",
   escolha_legendas: "Escolha de legendas",
   traducao: "Tradução",
@@ -35,6 +37,8 @@ export const ROTULOS_RECURSO = Object.freeze({
 export const ORDEM_RECURSOS = Object.freeze([
   "farol_busca",
   "farol_assistente",
+  "farol_compor",
+  "farol_escolha",
   "selecao_fontes",
   "escolha_legendas",
   "traducao",
@@ -67,6 +71,10 @@ export const ROTULOS_ACAO_AUDITORIA = Object.freeze({
   rotacionar_segredo: "Chave trocada",
   alterar_estado_segredo: "Situação da chave alterada",
   revogar_segredo: "Chave revogada",
+  criar_correcao: "Correção cadastrada",
+  remover_correcao: "Correção removida",
+  criar_enquete: "Enquete publicada",
+  encerrar_enquete: "Enquete encerrada",
 });
 
 export const ACOES_OPERACAO_CHAVE = new Set([
@@ -160,6 +168,15 @@ export function fmtDataHora(tsSec) {
   const n = Number(tsSec);
   if (!Number.isFinite(n) || n <= 0) return "—";
   return DT_COMPLETA.format(new Date(n * 1000));
+}
+
+const DT_HORA = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+// Dia e hora sem ano nem segundos, para colunas estreitas.
+export function fmtDiaHora(tsSec) {
+  const n = Number(tsSec);
+  if (!Number.isFinite(n) || n <= 0) return "—";
+  return DT_HORA.format(new Date(n * 1000));
 }
 
 export function fmtDataCurta(tsSec) {
@@ -313,6 +330,21 @@ const ERROS_DE_CAMPO = Object.freeze([
   ["alerta_aviso_pct", "Nível de aviso inválido. Use de 1% a 200%."],
   ["cambio_brl", "Câmbio inválido. Use um valor entre 0 e 100."],
   ["tarifa_", "Informe os preços da tarifa."],
+  ["codigo_erro_invalido", "Esse código de erro não existe no app. Exemplos: ums_204, m3_4003, tpk_http."],
+  ["codigo_invalido", "O código tem 6 letras e números, como aparece na TV."],
+  ["codigo_nao_encontrado", "Nenhum registro com esse código. Os automáticos somem em 4 dias e os demais em 30."],
+  ["so_maior_invalido", "Versão do sistema inválida. Use só o número principal, de 0 a 99."],
+  ["versao_correcao_invalida", "Informe a versão com a correção, como 2.1.0."],
+  ["nota_incompleta", "Escreva o aviso em português e em inglês. O contorno precisa dos dois."],
+  ["nota_longa", "Aviso longo demais. Use até 200 caracteres."],
+  ["correcao_ja_existe", "Já existe uma correção para esse erro nessa plataforma. Remova a antiga antes."],
+  ["correcao_nao_encontrada", "Essa correção já foi removida."],
+  ["pergunta_invalida", "Escreva a pergunta com até 159 caracteres. Acentos contam em dobro."],
+  ["opcoes_quantidade", "A enquete precisa de 2 ou 3 respostas."],
+  ["opcao_longa", "Resposta longa demais. Use até 63 caracteres. Acentos contam em dobro."],
+  ["opcoes_repetidas", "As respostas precisam ser diferentes entre si."],
+  ["prazo_invalido", "Use um prazo de 1 a 60 dias."],
+  ["enquete_nao_aberta", "Essa enquete já estava encerrada."],
   ["segredo_ja_existe", "Já existe uma chave com esse nome. Use “Trocar” na chave existente."],
 ]);
 
@@ -436,6 +468,14 @@ export const apiAdmin = Object.freeze({
   rotacionarSegredo: (payload) => reqAdmin("/admin/api/segredos/rotacionar", { method: "POST", body: payload }),
   alterarEstadoSegredo: (payload) => reqAdmin("/admin/api/segredos/estado", { method: "POST", body: payload }),
   revogarSegredo: (refId) => reqAdmin(`/admin/api/segredos/${encodeURIComponent(refId)}`, { method: "DELETE" }),
+  obterAlertas: () => reqAdmin("/admin/api/operacao/alertas"),
+  obterTvs: (periodo) => reqAdmin(`/admin/api/tvs${queryString({ periodo })}`),
+  consultarCodigo: (codigo) => reqAdmin(`/admin/api/tvs/codigo/${encodeURIComponent(codigo)}`),
+  criarCorrecao: (payload) => reqAdmin("/admin/api/tvs/conhecidos", { method: "POST", body: payload }),
+  removerCorrecao: (id) => reqAdmin(`/admin/api/tvs/conhecidos/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  obterUso: () => reqAdmin("/admin/api/uso"),
+  criarEnquete: (payload) => reqAdmin("/admin/api/uso/enquetes", { method: "POST", body: payload }),
+  encerrarEnquete: (id) => reqAdmin(`/admin/api/uso/enquetes/${encodeURIComponent(id)}/encerrar`, { method: "POST", body: {} }),
   listarAuditoria: (params) => reqAdmin(`/admin/api/auditoria${queryString(params)}`),
 });
 
@@ -461,6 +501,47 @@ export function plural(n, singular, pluralForma) {
   return `${fmtInt(num)} ${Math.abs(num) === 1 ? singular : pluralForma}`;
 }
 
+export const ROTULOS_PLATAFORMA = Object.freeze({
+  webos: "LG webOS",
+  tizen: "Samsung Tizen",
+  tizen_wgt: "Samsung (.wgt)",
+  tizen_tpk: "Samsung (.tpk)",
+  android: "Android TV",
+  linux: "Linux",
+  macos: "macOS",
+  outro: "Outra",
+  outra: "Outra",
+});
+
+export function rotuloPlataforma(chave) {
+  return ROTULOS_PLATAFORMA[chave] || String(chave || "Não informada");
+}
+
+export const NOME_COTA = Object.freeze({
+  busca: "Busca do Farol",
+  assistente: "Assistente do Farol",
+  home: "Cena da Home e escolha guiada",
+  fontes: "Seleção de fontes",
+  legendas: "Escolha de legendas",
+  traducao: "Tradução",
+  erros: "Envio de erros de reprodução",
+  reproducao: "Registro de reproduções",
+});
+export const NOME_SERVICO = Object.freeze({ juntos: "Assistir Juntos e Companion", tv: "Site da TV" });
+
+export function taxaRecusa(login) {
+  const total = login.verificados + login.recusados;
+  return total > 0 ? (login.recusados / total) * 100 : null;
+}
+
+// Bloco das abas do app inteiro que nao pode ser lido. null = pode mostrar.
+export function motivoIndisponivel(bloco) {
+  if (bloco?.status === "ok") return null;
+  return bloco?.status === "sem_tabela"
+    ? "Indisponível: falta aplicar uma migração no banco."
+    : "Indisponível: o banco não respondeu.";
+}
+
 export function ehIndisponivel(valor) {
   return valor === null || valor === undefined || valor === "" || Number.isNaN(Number(valor));
 }
@@ -472,6 +553,8 @@ const ICONES = Object.freeze({
   custos: ["M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z", "M14.8 9.2c-.5-.9-1.5-1.4-2.8-1.4-1.6 0-2.8.8-2.8 2s1.2 1.6 2.8 1.9 2.8.8 2.8 2-1.2 2-2.8 2c-1.3 0-2.3-.5-2.8-1.4", "M12 6.3v1.5", "M12 16.2v1.5"],
   chave: ["M8.5 11a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z", "M11.7 12.3 20 4", "M16.5 7.5l2.5 2.5", "M14.5 9.5l2 2"],
   auditoria: ["M9 6h11", "M9 12h11", "M9 18h11", "M4.5 6h.01", "M4.5 12h.01", "M4.5 18h.01"],
+  tv: ["M3.5 5.5h17v11h-17z", "M8.5 20h7"],
+  uso: ["M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z", "M2.8 19.5a6.2 6.2 0 0 1 12.4 0", "M15.5 4.9a3.5 3.5 0 0 1 0 6.2", "M17.5 14.2a6.2 6.2 0 0 1 3.7 5.3"],
   sair: ["M14 4h4.5a1.5 1.5 0 0 1 1.5 1.5v13a1.5 1.5 0 0 1-1.5 1.5H14", "M10 16l4-4-4-4", "M14 12H4"],
   atualizar: ["M20 11a8 8 0 0 0-14.6-4.5L4 8", "M4 4v4h4", "M4 13a8 8 0 0 0 14.6 4.5L20 16", "M20 20v-4h-4"],
   check: ["M5 12.5l4.5 4.5L19 7.5"],
@@ -540,12 +623,13 @@ export function seloAmbiente(ambiente) {
     ROTULOS_AMBIENTE[ambiente] || ambiente);
 }
 
-export function cabecalhoPagina({ titulo, subtitulo, ambiente = "", acoes = null }) {
+// `geral`: secao com dados do app inteiro, que nao mudam com o ambiente.
+export function cabecalhoPagina({ titulo, subtitulo, ambiente = "", geral = false, acoes = null }) {
   return el("header", { class: "page-head" },
     el("div", null,
       el("div", { class: "page-title-row" },
         el("h1", { class: "page-title", tabindex: "-1" }, titulo),
-        ambiente ? seloAmbiente(ambiente) : null
+        geral ? el("span", { class: "selo-amb", dataset: { testid: "selo-ambiente" } }, "App inteiro") : ambiente ? seloAmbiente(ambiente) : null
       ),
       subtitulo ? el("p", { class: "page-sub" }, subtitulo) : null
     ),
@@ -690,7 +774,7 @@ export function abrirModal(id, {
 
 // Pergunta antes de uma acao que tira algo do ar ou joga trabalho fora.
 // Esc, clique fora e "Cancelar" respondem nao; o foco comeca no caminho seguro.
-export function confirmar({ titulo, corpo = [], acao, rotuloCancelar = "Cancelar", ambiente = "" }) {
+export function confirmar({ titulo, corpo = [], acao, rotuloCancelar = "Cancelar", ambiente = "", perigo = true }) {
   return new Promise((resolve) => {
     let resposta = false;
     const dialog = abrirModal("modal-confirmar", {
@@ -699,7 +783,7 @@ export function confirmar({ titulo, corpo = [], acao, rotuloCancelar = "Cancelar
       rotuloCancelar,
       focoNoCancelar: true,
       attrsForm: { dataset: { testid: "form-confirmar" } },
-      botaoPrimario: el("button", { type: "submit", class: "btn btn-danger", dataset: { testid: "btn-confirmar" } }, acao),
+      botaoPrimario: el("button", { type: "submit", class: `btn ${perigo ? "btn-danger" : "btn-primary"}`, dataset: { testid: "btn-confirmar" } }, acao),
       aoEnviar: () => {
         resposta = true;
         dialog.close();

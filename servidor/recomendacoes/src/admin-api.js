@@ -11,6 +11,16 @@ import {
   verificarAuthAdmin,
   verificarConfiguracaoAuthAdmin,
 } from "./admin-auth.js";
+import {
+  consultarCodigo,
+  criarConhecido,
+  criarEnquete,
+  encerrarEnquete,
+  obterAlertasOperacao,
+  obterTvs,
+  obterUso,
+  removerConhecido,
+} from "./admin-operacao.js";
 import { listarAuditoria, registrarAuditoria } from "./ia-auditoria.js";
 import {
   alterarEstadoSegredo,
@@ -88,6 +98,38 @@ async function lerOuIndisponivel(ler) {
       indisponivel: { status: "unavailable", banco_indisponivel: true, mensagem: MENSAGEM_BANCO_INDISPONIVEL },
     };
   }
+}
+
+// Correcoes conhecidas e enquetes: as unicas escritas das abas do app inteiro.
+// Quem chama ja passou pela checagem de administrador (viewer recebe 403 antes).
+async function mutacaoOperacao(rota, metodo, req, env, ts) {
+  const resumoCorrecao = ({ conhecido: c }) => ({
+    estado: c.estado, versao: c.versao, nota_pt: c.nota_pt, nota_en: c.nota_en,
+  });
+  const alvoCorrecao = ({ conhecido: c }) => `correcao:${c.codigo}:${c.plataforma}`;
+  const alvoEnquete = ({ enquete }) => `enquete:${enquete.id}`;
+
+  if (metodo === "DELETE" && rota.startsWith("/admin/api/tvs/conhecidos/")) {
+    const res = await removerConhecido(env, rota.slice("/admin/api/tvs/conhecidos/".length));
+    return { res, acao: "remover_correcao", alvo: alvoCorrecao, resumo: resumoCorrecao, status: 200 };
+  }
+  if (metodo !== "POST") return null;
+  const encerrar = rota.match(/^\/admin\/api\/uso\/enquetes\/([A-Za-z0-9_-]{1,47})\/encerrar$/);
+  if (encerrar) {
+    const res = await encerrarEnquete(env, encerrar[1], ts);
+    return { res, acao: "encerrar_enquete", alvo: alvoEnquete, resumo: (r) => ({ pergunta: r.enquete.pergunta }), status: 200 };
+  }
+  const criaCorrecao = rota === "/admin/api/tvs/conhecidos";
+  if (!criaCorrecao && rota !== "/admin/api/uso/enquetes") return null;
+  const lido = await lerJsonLimitado(req);
+  if (!lido.ok) return { res: lido };
+  if (criaCorrecao) {
+    return { res: await criarConhecido(env, lido.corpo), acao: "criar_correcao", alvo: alvoCorrecao, resumo: resumoCorrecao, status: 201 };
+  }
+  return {
+    res: await criarEnquete(env, lido.corpo, ts), acao: "criar_enquete", alvo: alvoEnquete,
+    resumo: ({ enquete: e }) => ({ pergunta: e.pergunta, opcoes: e.opcoes, fim: e.fim }), status: 201,
+  };
 }
 
 export async function rotaAdminApi(req, env, url, opcoes = {}) {
@@ -231,6 +273,31 @@ async function rotearAdminApi(req, env, url, { agora = () => Math.floor(Date.now
       agora: ts,
     });
     return respostaJsonAdmin(dados);
+  }
+
+  // --- TVs e Uso do app (dados do app inteiro, sem ambiente) ----------------
+  if (rota === "/admin/api/operacao/alertas" && metodo === "GET") {
+    return respostaJsonAdmin(await obterAlertasOperacao(env, { agora: ts }));
+  }
+  if (rota === "/admin/api/tvs" && metodo === "GET") {
+    return respostaJsonAdmin(await obterTvs(env, { periodo: url.searchParams.get("periodo") || "7d", agora: ts }));
+  }
+  if (rota.startsWith("/admin/api/tvs/codigo/") && metodo === "GET") {
+    const res = await consultarCodigo(env, rota.slice("/admin/api/tvs/codigo/".length));
+    return res.ok ? respostaJsonAdmin(res.registro) : respostaJsonAdmin({ erro: res.erro }, res.status);
+  }
+  if (rota === "/admin/api/uso" && metodo === "GET") {
+    return respostaJsonAdmin(await obterUso(env, { agora: ts }));
+  }
+
+  const mutacao = await mutacaoOperacao(rota, metodo, req, env, ts);
+  if (mutacao) {
+    const { res, acao, alvo, resumo, status } = mutacao;
+    if (!res.ok) return respostaJsonAdmin({ erro: res.erro }, res.status);
+    await registrarAuditoria(env, {
+      ts, ator: auth.ator, ambiente: "global", acao, alvo: alvo(res), resumo_diff: resumo(res),
+    });
+    return respostaJsonAdmin({ ...res, ok: 1 }, status);
   }
 
   // --- Custos, Orcamentos e Tarifas ----------------------------------------

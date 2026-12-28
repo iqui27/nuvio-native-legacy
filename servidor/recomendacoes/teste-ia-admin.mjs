@@ -316,7 +316,7 @@ test("telemetria nao-bloqueante: play/resposta segue 200 mesmo quando escrita no
   assert.ok(getFalhasTelemetria() >= 1, "a excecao simulada no D1 de telemetria foi exercitada e absorvida");
 });
 
-test("telemetria allowlist descarta falas, prompt, historico, URLs e credenciais; calcula p50/p95 e 5 recursos", async (t) => {
+test("telemetria allowlist descarta falas, prompt, historico, URLs e credenciais; calcula p50/p95 e todos os recursos", async (t) => {
   const { sqlite, DB } = criarBanco(t);
   const env = envBase(DB);
   const agora = Math.floor(Date.now() / 1000);
@@ -393,9 +393,9 @@ test("telemetria allowlist descarta falas, prompt, historico, URLs e credenciais
   assert.equal(d.kpis.latencia_p95_ms, 1900);
   assert.equal(d.kpis.cache_hits, 1);
   assert.equal(d.kpis.taxa_cache_pct, 5);
-  assert.equal(d.recursos.length, 5);
-  assert.deepEqual(d.recursos.map((x) => x.recurso), recursos);
-  for (const rec of d.recursos) assert.equal(rec.chamadas, 4);
+  assert.equal(d.recursos.length, 7);
+  assert.deepEqual(d.recursos.map((x) => x.recurso), ["farol_busca", "farol_assistente", "farol_compor", "farol_escolha", "selecao_fontes", "escolha_legendas", "traducao"]);
+  for (const rec of d.recursos) assert.equal(rec.chamadas, recursos.includes(rec.recurso) ? 4 : 0);
 
   // Filtro por recurso especifico.
   const rFilt = await reqAdmin(env, "/admin/api/visao-geral?ambiente=dev&periodo=7d&recurso=traducao", {
@@ -690,7 +690,7 @@ test("custos: cache_hit=1 custa $0 e 0 chamadas pagas; confirmed vs estimated vs
   assert.equal(cStg.mes.parcial, true);
   assert.equal(cStg.projecao.projecao_parcial, true);
   assert.equal(cStg.alertas.geral, "ok");
-  assert.equal(cStg.por_recurso.length, 5);
+  assert.equal(cStg.por_recurso.length, 7);
 
   // 2) Orcamento R$ 18/mes e R$ 18/dia -> gasto R$ 15 (83.33%) -> alerta "aviso"
   await reqAdmin(env, "/admin/api/orcamento", {
@@ -1300,7 +1300,7 @@ test("[Review R3] primeiro save preserva provedor/modelo legado e fallback nao r
   const rows = sqlite.prepare(
     "SELECT recurso, provedor_primario, modelo_primario FROM ia_admin_config WHERE ambiente = 'dev'"
   ).all();
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 7);
   for (const row of rows) {
     assert.equal(row.provedor_primario, "anthropic", `${row.recurso} nao pode virar OpenAI por padrao`);
     assert.equal(row.modelo_primario, "claude-regressao-1", `${row.recurso} deve preservar o modelo legado`);
@@ -2169,7 +2169,7 @@ test("banco fora do ar: config, chaves, tarifas e auditoria avisam em vez de dev
   // Banco saudavel continua respondendo sem o aviso.
   const ok = await (await reqAdmin(env, "/admin/api/config?ambiente=dev", { headers: authHeader })).json();
   assert.equal(ok.banco_indisponivel, false);
-  assert.equal(ok.recursos.length, 5);
+  assert.equal(ok.recursos.length, 7);
 });
 
 test("telemetria: modelo da Workers AI mantem o nome; e-mail e segredo continuam fora", () => {

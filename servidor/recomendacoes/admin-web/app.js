@@ -18,12 +18,17 @@ import {
 import { montarAuditoria } from "./views/auditoria.js";
 import { montarConfiguracao } from "./views/configuracao.js";
 import { montarCustos } from "./views/custos.js";
+import { montarTvs } from "./views/tvs.js";
+import { montarUso } from "./views/uso.js";
 import { montarVisaoGeral } from "./views/visao-geral.js";
 
 const ABAS = [
   { id: "visao-geral", titulo: "Visão Geral", icone: "visao", montar: montarVisaoGeral },
   { id: "custos", titulo: "Custos e Orçamento", icone: "custos", montar: montarCustos },
   { id: "configuracao", titulo: "Configuração e Chaves", icone: "chave", montar: montarConfiguracao },
+  // `geral`: dados do app inteiro, sem Dev/Staging/Prod.
+  { id: "tvs", titulo: "TVs", icone: "tv", geral: true, montar: montarTvs },
+  { id: "uso", titulo: "Uso do app", icone: "uso", geral: true, montar: montarUso },
   { id: "auditoria", titulo: "Auditoria", icone: "auditoria", montar: montarAuditoria },
 ];
 
@@ -52,6 +57,7 @@ const estado = {
   ...DESTINO_PADRAO,
   filtrosVisao: { periodo: "7d", recurso: "", provedor: "", modelo: "" },
   filtrosAuditoria: { ambiente: "", acao: "", limite: 100 },
+  filtrosTvs: { periodo: "7d" },
 };
 
 const appRoot = document.getElementById("app");
@@ -184,7 +190,7 @@ function renderTelaLogin(mensagemErroInicial = "") {
     el("div", { class: "login-card" },
       marcaNuvio(),
       el("h1", { class: "login-title" }, "Acesso administrativo"),
-      el("p", { class: "login-subtitle login-sub" }, "Uso, custos e chaves dos recursos de IA do Nuvio."),
+      el("p", { class: "login-subtitle login-sub" }, "TVs, uso do app, custos e chaves do Nuvio."),
       estado.erroBoot503
         ? el("div", { class: "login-form" }, el("div", { class: "login-error" }, estado.erroBoot503))
         : form
@@ -231,10 +237,13 @@ async function irPara(destino, { entrada = null, doHistorico = false } = {}) {
 }
 
 function atualizarShell() {
+  const aba = ABAS.find((a) => a.id === estado.aba);
   for (const btn of appRoot.querySelectorAll(".env-switch button")) {
     const ativo = btn.dataset.ambiente === estado.ambiente;
     btn.classList.toggle("active", ativo);
     btn.setAttribute("aria-pressed", String(ativo));
+    btn.disabled = Boolean(aba.geral);
+    btn.title = aba.geral ? "Esta seção mostra o app inteiro" : "";
   }
   for (const btn of appRoot.querySelectorAll(".nav-item")) {
     const ativo = btn.dataset.aba === estado.aba;
@@ -242,9 +251,8 @@ function atualizarShell() {
     if (ativo) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   }
-  const aba = ABAS.find((a) => a.id === estado.aba);
   const amb = AMBIENTES.find((a) => a.id === estado.ambiente);
-  document.title = `${aba.titulo} · ${amb.rotulo} · Nuvio Admin`;
+  document.title = `${aba.titulo} · ${aba.geral ? "App inteiro" : amb.rotulo} · Nuvio Admin`;
 }
 
 function renderShell() {
@@ -289,7 +297,7 @@ function renderShell() {
       marcaNuvio(),
       el("div", null,
         el("div", { class: "brand-name" }, "Nuvio"),
-        el("div", { class: "brand-sub" }, "Administração de IA")
+        el("div", { class: "brand-sub" }, "Administração")
       )
     ),
     envSwitch,
@@ -353,6 +361,7 @@ async function carregarAbaAtual() {
     set filtrosVisao(v) { estado.filtrosVisao = v; },
     get filtrosAuditoria() { return estado.filtrosAuditoria; },
     set filtrosAuditoria(v) { estado.filtrosAuditoria = v; },
+    filtrosTvs: estado.filtrosTvs,
     entrada,
     notificar,
     irPara: (aba, recado) => irPara({ aba }, { entrada: recado }),

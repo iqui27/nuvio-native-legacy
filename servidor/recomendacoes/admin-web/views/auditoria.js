@@ -16,6 +16,7 @@ import {
   redesenharComFoco,
   ROTULOS_ACAO_AUDITORIA,
   rotuloAcao,
+  rotuloPlataforma,
   rotuloProvedor,
   ROTULOS_AMBIENTE,
   ROTULOS_RECURSO,
@@ -27,7 +28,7 @@ const REDACTED = "[REDACTED]";
 const NF_BRL = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const NF_NUM = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
 
-const ROTULO_ESTADO = { ativa: "Ativa", pendente: "Pendente", revogada: "Revogada", expirada: "Vencida", ausente: "Sem valor" };
+const ROTULO_ESTADO = { ativa: "Ativa", pendente: "Pendente", revogada: "Revogada", expirada: "Vencida", ausente: "Sem valor", corrigido: "Corrigido", conhecido: "Conhecido", contorno: "Com contorno" };
 const TEXTO_OCULTO = "chave oculta";
 const ROTULO_MOTIVO = {
   credencial_invalida: "Token inválido",
@@ -74,6 +75,11 @@ const CAMPOS = {
   vigencia_inicio: ["Vigência", (v) => fmtDataCurta(v)],
   status: ["Código", String],
   role: ["Perfil", String],
+  nota_pt: ["Aviso", String],
+  nota_en: ["Aviso em inglês", String],
+  pergunta: ["Pergunta", String],
+  opcoes: ["Respostas", (v) => v.join(", ")],
+  fim: ["Até", (v) => fmtDataCurta(v)],
 };
 
 function rotuloCampo(chave) {
@@ -83,7 +89,7 @@ function rotuloCampo(chave) {
 function formatarValor(chave, valor) {
   if (valor === REDACTED) return REDACTED;
   if (valor === null || valor === undefined) return "—";
-  if (typeof valor === "object") {
+  if (typeof valor === "object" && !Array.isArray(valor)) {
     return Object.entries(valor)
       .map(([k, v]) => `${rotuloCampo(k)} ${formatarValor(k, v)}`)
       .join(", ");
@@ -239,6 +245,8 @@ export async function montarAuditoria(container, ctx) {
     const recurso = partes.length === 2 ? ROTULOS_RECURSO[partes[1]] : "";
     if (recurso) return recurso;
     if (partes[0] === "orcamento") return "Orçamento";
+    if (partes[0] === "enquete") return "Enquete";
+    if (partes[0] === "correcao") return `${partes[1]} · ${rotuloPlataforma(partes[2])}`;
     if (String(alvo).startsWith("/admin/api/auth")) return "Entrada do painel";
     return alvo || "—";
   };

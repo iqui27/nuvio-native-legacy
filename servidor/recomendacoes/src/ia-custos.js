@@ -604,7 +604,7 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
   const hoje = acumularBlocoCustos(linhasHoje);
   const mes = acumularBlocoCustos(linhasMes);
 
-  // Quebra obrigatoria pelos 5 recursos (sempre presentes, mesmo com 0 chamadas).
+  // Quebra obrigatoria pelos recursos (sempre presentes, mesmo com 0 chamadas).
   const porRecurso = RECURSOS_IA.map((recurso) => {
     const doRecursoMes = linhasMes.filter((r) => r.recurso === recurso);
     const doRecursoHoje = linhasHoje.filter((r) => r.recurso === recurso);

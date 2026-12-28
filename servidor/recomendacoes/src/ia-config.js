@@ -13,10 +13,15 @@ const AMBIENTES_SET = new Set(AMBIENTES_VALIDOS);
 export const RECURSOS_IA = Object.freeze([
   "farol_busca",
   "farol_assistente",
+  "farol_compor",
+  "farol_escolha",
   "selecao_fontes",
   "escolha_legendas",
   "traducao",
 ]);
+// Entraram no painel depois dos outros. Enquanto nao houver linha gravada para eles,
+// seguem o servidor (FAROL_LLM*) como sempre, mesmo com o ambiente ja inicializado.
+const RECURSOS_SEM_LINHA_SEGUEM_SERVIDOR = new Set(["farol_compor", "farol_escolha"]);
 const RECURSOS_SET = new Set(RECURSOS_IA);
 
 export const PROVEDORES_SUPORTADOS = Object.freeze([
@@ -112,6 +117,25 @@ export const CONFIG_PADRAO_RECURSO = Object.freeze({
     limite_tpm: 180000,
     max_tokens: 700,
     timeout_ms: 4500,
+  }),
+  // Limites folgados: estas rotas nao tinham teto por minuto antes de entrar no painel.
+  farol_compor: Object.freeze({
+    habilitado: true,
+    provedor_primario: "openai",
+    modelo_primario: "gpt-4o-mini",
+    limite_rpm: 600,
+    limite_tpm: 2400000,
+    max_tokens: 1024,
+    timeout_ms: 5000,
+  }),
+  farol_escolha: Object.freeze({
+    habilitado: true,
+    provedor_primario: "openai",
+    modelo_primario: "gpt-4o-mini",
+    limite_rpm: 600,
+    limite_tpm: 1200000,
+    max_tokens: 256,
+    timeout_ms: 5000,
   }),
   selecao_fontes: Object.freeze({
     habilitado: true,
@@ -556,7 +580,7 @@ function configurarLegadoEnv(env) {
   return { ok: true, provedor, modelo, url, chave };
 }
 
-// Resolve a configuracao efetiva de runtime para um dos 5 recursos de IA.
+// Resolve a configuracao efetiva de runtime para um dos recursos de IA.
 // Compativel com DBs sem migracao 028 ou sem linhas em `ia_admin_config`
 // (degrada transparentemente para env.FAROL_LLM*).
 export async function resolverConfigRuntime(env, recurso) {
@@ -620,7 +644,7 @@ export async function resolverConfigRuntime(env, recurso) {
 
   // Modo legado: ambiente comprovadamente sem tabela/linhas no D1 -> usa FAROL_LLM*,
   // EXCETO `traducao`, que permanece desligada por padrao ate liberacao explicita!
-  if (!ambienteInicializado) {
+  if (!ambienteInicializado || (!row && RECURSOS_SEM_LINHA_SEGUEM_SERVIDOR.has(recurso))) {
     if (recurso === "traducao") {
       return {
         ok: false,
@@ -645,6 +669,8 @@ export async function resolverConfigRuntime(env, recurso) {
       };
     }
     const padrao = CONFIG_PADRAO_RECURSO[recurso];
+    // Sem linha gravada, estas rotas seguem sem teto por minuto, como sempre foi.
+    const semTeto = RECURSOS_SEM_LINHA_SEGUEM_SERVIDOR.has(recurso);
     return {
       ok: true,
       modo: "legado",
@@ -656,8 +682,8 @@ export async function resolverConfigRuntime(env, recurso) {
       url: leg.url,
       chave: leg.chave,
       fallback: null,
-      limite_rpm: padrao.limite_rpm,
-      limite_tpm: padrao.limite_tpm,
+      limite_rpm: semTeto ? 0 : padrao.limite_rpm,
+      limite_tpm: semTeto ? 0 : padrao.limite_tpm,
       max_tokens: padrao.max_tokens,
       timeout_ms: padrao.timeout_ms,
     };

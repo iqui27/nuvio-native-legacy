@@ -23,7 +23,7 @@ export const FAROL_RETENCAO = 30 * 24 * 3600;
 export const ESTADOS_CONHECIDO = new Set(["corrigido", "conhecido", "contorno"]);
 const FAROL_HORA = 6;            // envios por CONTA por hora
 const FAROL_DIA = 20;            // envios por CONTA por dia
-const FAROL_DIA_GLOBAL = 500;    // envios no total por dia
+export const FAROL_DIA_GLOBAL = 500;    // envios no total por dia
 const FAROL_DEDUP_JANELA = 24 * 3600;
 const LINHA_MAX = 256;
 const LISTA_MAX = 64;
@@ -149,7 +149,7 @@ const nativoNumerico = (s, prefixo, faixa) => {
   if (!d.length || d.length > 5 || !/^\d+$/.test(d)) return false;
   return faixa(Number(d));
 };
-function codNativoOk(s) {
+export function codNativoOk(s) {
   if (s.length < 4 || s.length > 23) return false;
   if (CODIGOS_NATIVOS.has(s)) return true;
   if (s.startsWith("ums_"))

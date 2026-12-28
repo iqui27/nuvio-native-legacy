@@ -121,7 +121,9 @@ h1:focus, section:focus { outline: none; }
   transition: color 120ms ease, background 120ms ease;
   white-space: nowrap;
 }
-.segmented button:hover { color: var(--text-2); }
+.segmented button:hover:not(:disabled) { color: var(--text-2); }
+/* Seção do app inteiro: o ambiente escolhido fica guardado, mas não vale ali. */
+.env-switch button:disabled, .env-switch button[data-ambiente].active:disabled { background: transparent; color: var(--text-3); font-weight: 500; opacity: 0.6; }
 .segmented button.active { background: var(--seg-on); color: var(--text); }
 .env-switch button[data-ambiente="prod"].active { background: var(--producao); color: var(--acao-tinta); font-weight: 700; }
 .env-switch { margin: 24px 0 16px; }
@@ -505,6 +507,22 @@ input[type="number"] { -moz-appearance: textfield; }
 .cfg-acoes .link-btn { padding: 0; font-size: 12px; }
 /* Linha com mudança ainda não salva: tinta de destaque na linha inteira. */
 .table tr.alterada, .table tbody tr.alterada:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+/* ---------- TVs e Uso do app ---------- */
+.bloco-indisponivel { padding: 24px 20px; color: var(--text-2); }
+.busca-codigo { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.busca-codigo .field { width: 176px; }
+.busca-codigo .input { text-transform: uppercase; }
+.resultado-codigo { margin-top: 16px; }
+.enquete { padding: 20px; }
+.enquete + .enquete { border-top: 1px solid var(--line); }
+.enquete-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.enquete-pergunta { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.enquete-meta { margin-top: 4px; font-size: 12px; color: var(--text-3); }
+.enquete-opcoes { max-width: 640px; margin-top: 16px; display: flex; flex-direction: column; gap: 12px; }
+.enquete-opcao { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.enquete-opcao > :first-child { overflow-wrap: anywhere; }
+.enquete-opcao .rail-svg { grid-column: 1 / -1; }
 
 /* ---------- Precisa de você ---------- */
 .precisa-item { display: flex; align-items: center; gap: 12px; padding: 12px 20px; }

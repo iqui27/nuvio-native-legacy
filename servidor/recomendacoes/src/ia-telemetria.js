@@ -1,4 +1,4 @@
-// Telemetria nao-bloqueante de IA para os 5 recursos separados.
+// Telemetria nao-bloqueante de IA para os recursos separados.
 // Allowlist estrita de colunas, zero conteudo/PII, nunca bloqueia nem atrasa
 // a TV ou o Play mesmo quando o D1 falha.
 
@@ -521,7 +521,7 @@ export async function obterVisaoGeral(env, {
 
   const kpis = resumirLinhasMetricas(linhas);
 
-  // Sempre devolve os 5 recursos separados na ordem canonica.
+  // Sempre devolve os recursos separados na ordem canonica.
   const recursos = RECURSOS_IA.map((rec) => {
     const sub = linhas.filter((l) => l.recurso === rec);
     return { recurso: rec, ...resumirLinhasMetricas(sub) };

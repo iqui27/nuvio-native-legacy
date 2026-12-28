@@ -8,11 +8,15 @@ import {
   fmtInt,
   fmtMoedaBrlCompacta,
   fmtPctCompacto,
+  NOME_COTA,
+  NOME_SERVICO,
   plural,
   rotuloErro,
+  rotuloPlataforma,
   rotuloProvedor,
   rotuloRecurso,
   statusPonto,
+  taxaRecusa,
 } from "../api.js";
 
 const ESTADO_CHAVE = { pendente: "pendente", revogada: "revogada", expirada: "vencida", ausente: "sem valor" };
@@ -126,18 +130,71 @@ function itensErros(erros, periodo) {
   }];
 }
 
+// Alertas do app inteiro (iguais em qualquer ambiente). Limites de aviso:
+// login usa os mesmos 20% do servidor; reproducao pede volume nas duas semanas.
+const MIN_REPRODUCOES = 50;
+const QUEDA_PONTOS = 5;
+const MIN_ARRANQUES = 5;
+const RECUSA_PCT = 20;
+const MIN_LOGINS = 50;
+
+function itensApp(a) {
+  const itens = [];
+  const novo = (aba, mostrar, acao, tom, titulo, detalhe) =>
+    itens.push({ tipo: "app", tom, titulo, detalhe, acao, aba, entrada: { mostrar } });
+  const ok = (b) => b?.status === "ok";
+
+  if (ok(a.servicos)) {
+    for (const s of a.servicos.itens) {
+      novo("uso", "uso-servicos", "Ver serviços", "danger", `${NOME_SERVICO[s.id] || s.id} fora do ar`, "O serviço não respondeu agora.");
+    }
+  }
+  if (ok(a.login) && a.login.verificados + a.login.recusados >= MIN_LOGINS && taxaRecusa(a.login) > RECUSA_PCT) {
+    novo("uso", "uso-resumo", "Ver login", "danger", `${fmtPctCompacto(taxaRecusa(a.login))} dos logins recusados em 24 horas`,
+      "Recusa alta costuma ser problema no serviço de contas, não senha errada.");
+  }
+  if (ok(a.triagem) && a.triagem.regressoes > 0) {
+    novo("tvs", "tvs-triagem", "Ver problemas", "danger", plural(a.triagem.regressoes, "problema corrigido voltou", "problemas corrigidos voltaram"),
+      `${lista(a.triagem.padroes.slice(0, 3))}.`);
+  }
+  if (ok(a.arranques) && a.arranques.total >= MIN_ARRANQUES) {
+    const pior = a.arranques.itens[0];
+    novo("tvs", "tvs-arranques", "Ver TVs", "warn", `${plural(a.arranques.total, "aviso", "avisos")} de TV que não abriu o app em 7 dias`,
+      `A maioria em ${rotuloPlataforma(pior.plataforma)}, versão ${pior.versao || "não informada"}.`);
+  }
+  if (ok(a.reproducao)) {
+    const { atual, anterior } = a.reproducao;
+    if (atual.total >= MIN_REPRODUCOES && anterior.total >= MIN_REPRODUCOES) {
+      const agora = (atual.tocou / atual.total) * 100;
+      const antes = (anterior.tocou / anterior.total) * 100;
+      if (antes - agora >= QUEDA_PONTOS) {
+        novo("tvs", "tvs-formatos", "Ver formatos", "warn", "Mais reproduções falhando nesta semana",
+          `${fmtPctCompacto(agora)} tocaram, contra ${fmtPctCompacto(antes)} na semana anterior.`);
+      }
+    }
+  }
+  if (ok(a.cotas)) {
+    for (const c of a.cotas.itens) {
+      novo("uso", "uso-cotas", "Ver limites", c.pct >= 100 ? "danger" : "warn", `${NOME_COTA[c.id] || c.id} em ${fmtPctCompacto(c.pct)} do limite`,
+        `${fmtInt(c.usado)} de ${fmtInt(c.teto)} pedidos por ${c.por}.`);
+    }
+  }
+  return itens;
+}
+
 // `visaoSemFiltro` evita que um filtro da tela esconda um problema.
 export async function levantarPrecisa(ctx, periodo, visaoSemFiltro) {
-  const [custos, config, segredos, visao] = await Promise.allSettled([
+  const [custos, config, segredos, visao, alertas] = await Promise.allSettled([
     apiAdmin.obterCustos(ctx.ambiente),
     apiAdmin.obterConfig(ctx.ambiente),
     apiAdmin.listarSegredos(ctx.ambiente),
     visaoSemFiltro || apiAdmin.obterVisaoGeral({ ambiente: ctx.ambiente, periodo }),
+    apiAdmin.obterAlertas(),
   ]);
-  const expirou = [custos, config, segredos, visao].find((r) => r.reason?.status === 401);
+  const expirou = [custos, config, segredos, visao, alertas].find((r) => r.reason?.status === 401);
   if (expirou) throw expirou.reason;
   const ler = (r) => (r.status === "fulfilled" && r.value && !r.value.banco_indisponivel ? r.value : null);
-  const [c, cfg, seg, v] = [custos, config, segredos, visao].map(ler);
+  const [c, cfg, seg, v, app] = [custos, config, segredos, visao, alertas].map(ler);
 
   const itens = [];
   const semLeitura = [];
@@ -145,6 +202,8 @@ export async function levantarPrecisa(ctx, periodo, visaoSemFiltro) {
   if (cfg && seg) itens.push(...itensChaves(cfg.recursos || [], seg.segredos || [])); else semLeitura.push("chaves");
   if (c && v) itens.push(...itensTarifa(v.provedores || [], c.tarifas || [], ctx.sessao?.role !== "admin")); else semLeitura.push("tarifas");
   if (v) itens.push(...itensErros(v.erros || [], periodo)); else semLeitura.push("falhas");
+  if (app) itens.push(...itensApp(app));
+  if (!app || Object.values(app).some((b) => b?.status !== "ok")) semLeitura.push("TVs e uso do app");
   itens.sort((a, b) => (a.tom === "danger" ? 0 : 1) - (b.tom === "danger" ? 0 : 1));
   return { itens, semLeitura };
 }
@@ -159,7 +218,7 @@ export function renderPrecisa({ itens, semLeitura }, ctx, mostrarNaTela) {
         : itens.length > 0 ? el("span", { class: "panel-meta" }, plural(itens.length, "pendência", "pendências")) : null,
     }),
     tudoCerto
-      ? el("p", { class: "precisa-vazio" }, "Orçamento, chaves, tarifas e falhas conferidos. Nada pendente.")
+      ? el("p", { class: "precisa-vazio" }, "Orçamento, chaves, tarifas, falhas e TVs conferidos. Nada pendente.")
       : el("ul", { class: "precisa-lista" },
           itens.map((item, i) => el("li", { class: "precisa-item", dataset: { precisa: item.tipo } },
             el("span", { class: `dot dot-${item.tom}`, "aria-hidden": "true" }),

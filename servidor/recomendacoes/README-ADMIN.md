@@ -45,7 +45,7 @@ Opções úteis:
 
 ### B. Visão Geral + Farol “Escolheu e assistiu por 10 min”
 1. O painel abre em **Prod**, na **Visão Geral**. Ambiente e aba ficam no endereço (`#prod/visao-geral`), então recarregar e o botão Voltar funcionam. Filtre por período (`Hoje`, `7 dias`, `30 dias`, `Mês`), recurso, provedor e modelo.
-2. Confira os **5 recursos separados**: `Busca do Farol`, `Assistente do Farol`, `Seleção de fontes`, `Escolha de legendas` e `Tradução`, com tempo de resposta (típico e 95%), cache, reserva e falhas.
+2. Confira os **7 recursos separados**: `Busca do Farol`, `Assistente do Farol`, `Cena da Home`, `Escolha guiada`, `Seleção de fontes`, `Escolha de legendas` e `Tradução`, com tempo de resposta (típico e 95%), cache, reserva e falhas.
 3. Em **Dev**, a faixa **Precisa de você** lista orçamento, chave ausente, modelo sem tarifa e falhas, cada um com atalho para resolver. Sem pendência, a faixa avisa que está tudo certo.
 4. Clique em **`Staging`** (ou **`Dev`**): o painel **Farol: escolheu e assistiu por 10 minutos** mostra a taxa `%`, volumes (`visitas_sucesso_10min / visitas_elegiveis`) e comparação visual `farol-v2.0` × `farol-v2.1` (+ delta em p.p.).
 5. Troque para **`Prod`**: o mesmo painel exibe explicitamente **`Indisponível`** (nunca `0%` falso!) junto com a explicação da **lacuna** confirmando que a coleta automática segue desativada na TV e em produção.
@@ -66,11 +66,22 @@ Opções úteis:
 5. Use **Revogar**: a confirmação lista quais recursos param (chave principal) e quais só perdem a reserva. Revogar não tem volta.
 6. Em **Proteções da TV**, confira as cinco regras fixas, só para leitura.
 
-### E. Auditoria
+### E. TVs (app inteiro)
+1. Abra **TVs**: o seletor de ambiente apaga, porque estas tabelas são do app inteiro e não separam Dev, Staging e Prod.
+2. Confira quantas reproduções tocaram, a comparação com o período anterior, os formatos e modelos que mais falham, os problemas da triagem com a issue, os erros enviados, as versões em uso e as TVs que não abriram o app.
+3. Em **Procurar um registro**, use um código da lista: aparecem tipo, data, versão e plataforma. O texto do registro nunca vem ao painel.
+4. Em **Correções conhecidas**, cadastre uma: a prévia mostra o aviso que a TV vai exibir a quem enviar aquele erro. Em produção vale na hora.
+
+### F. Uso do app (app inteiro)
+1. Confira perfis ativos e novos, login recusado, uso de cada recurso, limites do servidor e serviços ligados. São só contagens: nenhum nome, conta, título ou voto individual.
+2. Em **Enquetes**, publique uma: a prévia mostra o texto e avisa qual enquete deixa de aparecer. Encerrar guarda os votos e não tem volta.
+3. Cada bloco lê sozinho. Tabela que ainda não existe no banco aparece como **Indisponível: falta aplicar uma migração**.
+
+### G. Auditoria
 1. Abra **Auditoria** e filtre por ambiente ou ação.
 2. Entradas, orçamento, recursos e chaves aparecem em ordem, com quem fez, quando e o que mudou. Valor de chave aparece como **chave oculta** (no banco, `[REDACTED]`).
 
-### F. Banco de dados fora do ar
+### H. Banco de dados fora do ar
 Quando o D1 não responde, as leituras voltam `200` com `banco_indisponivel: true` e as gravações voltam `503 banco_indisponivel`. O painel mostra **Indisponível**, bloqueia a edição e oferece **Tentar de novo**. Nunca mostra zero, lista vazia ou valor padrão como se fosse real. O teste de ponta a ponta simula esse caso.
 
 ---
@@ -80,6 +91,9 @@ Quando o D1 não responde, as leituras voltam `200` com `banco_indisponivel: tru
 ```bash
 # Suíte de backend (Onda 1)
 node --test servidor/recomendacoes/teste-ia-admin.mjs
+
+# Abas TVs e Uso do app
+node --test servidor/recomendacoes/teste-admin-operacao.mjs
 
 # Suíte E2E + Playwright + 6 capturas 1440x900 (Onda 2); também varre 1440 a 390 px
 node servidor/recomendacoes/teste-painel-admin-ui.mjs
@@ -103,7 +117,7 @@ node servidor/recomendacoes/teste-painel-admin-ui.mjs
 
 Este pacote **não faz deploy** e **não altera** o algoritmo do Farol nem o aplicativo da TV. Antes de ativar em Cloudflare Workers / produção real, é necessário:
 
-1. **Migração D1 real:** aplicar `servidor/recomendacoes/migracao-028-ia-admin.sql` no banco D1 do ambiente alvo (`wrangler d1 execute`).
+1. **Migração D1 real:** aplicar `servidor/recomendacoes/migracao-028-ia-admin.sql` no banco D1 do ambiente alvo (`wrangler d1 execute`). As abas **TVs** e **Uso do app** não pedem migração nova: leem as tabelas das migrações 003, 004, 005, 009 a 011, 015, 016, 018, 020 e 022 a 026.
 2. **Segredos dedicados do painel (`wrangler secret put`):**
    - `ADMIN_API_TOKEN` — token exclusivo do painel (o Worker recusa `503` fail-closed se ausente ou se reutilizar `DIAG_TOKEN`/`LOGLINK_TOKEN`).
    - `ADMIN_COOKIE_SECRET` — segredo dedicado para assinatura HMAC-SHA256 do cookie `nuvio_admin_sess`.

@@ -1,4 +1,4 @@
-// Aba 1 · Visao Geral (telemetria dos 5 recursos + Farol "Escolheu e assistiu por 10 min").
+// Aba 1 · Visao Geral (telemetria dos recursos + Farol "Escolheu e assistiu por 10 min").
 
 import {
   apiAdmin,
@@ -215,7 +215,7 @@ function textoIndisp() {
 }
 
 function renderTabelaRecursos(recursos = [], bancoIndisponivel = false) {
-  return el("section", { class: "panel", dataset: { testid: "tabela-5-recursos" } },
+  return el("section", { class: "panel", dataset: { testid: "tabela-recursos" } },
     cabecalhoPainel({
       titulo: "Recursos de IA",
       subtitulo: "Desempenho de cada um no período",

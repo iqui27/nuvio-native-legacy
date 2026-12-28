@@ -10,7 +10,7 @@
 // - Headers estritos de seguranca (CSP, X-Frame-Options: DENY, nosniff, no-store, sem CORS *)
 // - Auth fail-closed 401 (sem cookie/token e token errado) + RBAC 403 (viewer em mutacoes)
 // - Login via formulario -> cookie HttpOnly SameSite=Strict + 0 console.error + 0 pageerror
-// - Visao Geral: 5 recursos separados, p50/p95, card Farol 10 min em staging (farol-v2.0 x farol-v2.1)
+// - Visao Geral: recursos separados, p50/p95, card Farol 10 min em staging (farol-v2.0 x farol-v2.1)
 //   e em prod (Indisponivel + lacuna, sem 0% falso!)
 // - Custos & Orcamento: Confirmado vs Estimado vs Indisponivel, cache $0, alerta aviso em dev,
 //   edicao e persistencia de orcamento
@@ -219,7 +219,7 @@ async function main() {
       page.waitForResponse((r) => r.url().includes("/admin/api/auth/login") && r.status() === 200),
       page.click('[data-testid="btn-login"]'),
     ]);
-    await esperarSeletorVisivel(page, '[data-testid="tabela-5-recursos"]');
+    await esperarSeletorVisivel(page, '[data-testid="tabela-recursos"]');
 
     // Valida cookie HttpOnly SameSite=Strict Path=/admin no contexto do navegador
     const cookies = await context.cookies(srv.adminUrl);
@@ -231,7 +231,7 @@ async function main() {
 
     // Recarrega a pagina para provar que a sessao via cookie HttpOnly persiste
     await page.reload({ waitUntil: "networkidle" });
-    await esperarSeletorVisivel(page, '[data-testid="tabela-5-recursos"]');
+    await esperarSeletorVisivel(page, '[data-testid="tabela-recursos"]');
     logOk("Login via formulário validado: cookie HttpOnly SameSite=Strict ativo e persistente após reload");
 
     // Sem endereco, abre em Producao
@@ -246,10 +246,12 @@ async function main() {
     ]);
     await esperarSeletorVisivel(page, '[data-testid="farol-10m-card"][data-status="available"]');
 
-    const tabela5Texto = await page.locator('[data-testid="tabela-5-recursos"]').innerText();
+    const tabela5Texto = await page.locator('[data-testid="tabela-recursos"]').innerText();
     for (const nomeRec of [
       "Busca do Farol",
       "Assistente do Farol",
+      "Cena da Home",
+      "Escolha guiada",
       "Seleção de fontes",
       "Escolha de legendas",
       "Tradução",
@@ -265,7 +267,7 @@ async function main() {
     assert.ok(farolStgTexto.includes("visitas elegíveis"), "Farol staging deve exibir volumes de visitas elegíveis");
     assert.ok(farolStgTexto.includes("Coleta real desligada"), "Farol staging deve exibir selo de coleta real desligada");
     await tirarCaptura("02-visao-geral-staging-farol10m.png");
-    logOk("Visão Geral (staging): 5 recursos separados, p50/p95 e Farol 10 min (farol-v2.0 × farol-v2.1) validados");
+    logOk("Visão Geral (staging): recursos separados, p50/p95 e Farol 10 min (farol-v2.0 × farol-v2.1) validados");
 
     // --- SHOT 3: Visao Geral em prod -> Farol Indisponivel + lacuna (SEM 0%!) ---
     await Promise.all([
@@ -515,13 +517,89 @@ async function main() {
     assert.ok(page.url().endsWith("#dev/custos"), "Voltar do navegador volta de aba");
     logOk("Precisa de você: chave, tarifa e falhas com atalho; foco e botão Voltar preservados");
 
+    // --- TVs: numeros, busca por codigo, correcao conhecida com previa ---
+    await page.click('[data-testid="tab-visao-geral"]');
+    await esperarSeletorVisivel(page, '[data-testid="precisa-de-voce"]');
+    assert.ok((await page.locator('[data-precisa="app"]').count()) >= 4, "Faixa deve trazer pendências do app");
+    await page.locator('[data-precisa="app"]', { hasText: "voltou" }).locator("button").click();
+    await esperarSeletorVisivel(page, '[data-testid="tvs-triagem"]');
+    await page.waitForFunction(() => document.activeElement?.dataset.testid === "tvs-triagem");
+    assert.ok(page.url().endsWith("#dev/tvs"));
+    assert.equal(await page.locator('[data-testid="view-host"] [data-testid="selo-ambiente"]').innerText(), "App inteiro");
+    assert.ok(await page.locator('[data-testid="env-prod"]').isDisabled(), "Ambiente não vale nesta aba");
+    const tvsTexto = await page.locator('[data-testid="view-host"]').innerText();
+    for (const trecho of ["83,6%", "11,4 pontos abaixo", "Dolby Vision", "OLED55C9PSA", "Corrigido na 2.0.8", "ums_204"])
+      assert.ok(tvsTexto.includes(trecho), `TVs deve mostrar ${trecho}`);
+    assert.ok(!/nuvio:|arranque:|registro de exemplo/.test(tvsTexto), "TVs não mostra conta nem texto de registro");
+    const codigo = await page.locator('[data-testid="tvs-busca"] tbody .mono').first().innerText();
+    await page.fill("#codigo-registro", codigo.toLowerCase());
+    await page.click('[data-testid="btn-procurar-codigo"]');
+    await page.waitForFunction(() => document.querySelector('[data-testid="resultado-codigo"]')?.textContent.includes("Enviado pela pessoa"));
+
+    await page.click('[data-foco="corrigir-m3_4003-android"]');
+    await esperarSeletorVisivel(page, "#modal-correcao[open]");
+    assert.equal(await page.inputValue("#cor-codigo"), "m3_4003");
+    await page.fill("#cor-versao", "2.1.1");
+    await page.fill("#cor-pt", "Atualize o Nuvio para tocar de novo.");
+    await page.fill("#cor-en", "Update Nuvio to play again.");
+    await page.click('[data-testid="btn-revisar-correcao"]');
+    await esperarSeletorVisivel(page, "#modal-confirmar[open]");
+    assert.ok((await page.locator("#modal-confirmar").innerText()).includes("Atualize o Nuvio para tocar de novo."), "Prévia mostra o aviso");
+    const nCorrecoes = () => srv.sqlite.prepare("SELECT COUNT(*) AS n FROM farol_conhecido").get().n;
+    await page.click('#modal-confirmar [data-testid="btn-cancelar-modal"]');
+    assert.equal(nCorrecoes(), 1, "Cancelar a prévia não publica");
+    assert.equal(await page.inputValue("#cor-versao"), "2.1.1", "Formulário continua preenchido");
+    await page.click('[data-testid="btn-revisar-correcao"]');
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/tvs/conhecidos") && r.status() === 201),
+      page.click('[data-testid="btn-confirmar"]'),
+    ]);
+    await page.waitForSelector("#modal-correcao", { state: "hidden" });
+    assert.equal(nCorrecoes(), 2);
+    logOk("TVs: atalho da pendência, números, busca por código e correção com prévia");
+
+    // --- Uso do app: enquete com previa, encerrar ---
+    await page.click('[data-testid="tab-uso"]');
+    await esperarSeletorVisivel(page, '[data-testid="uso-enquetes"]');
+    const usoTexto = await page.locator('[data-testid="view-host"]').innerText();
+    for (const trecho of ["2 salas abertas", "7 celulares ligados", "84,5%", "Na TV agora", "No ar"])
+      assert.ok(usoTexto.includes(trecho), `Uso deve mostrar ${trecho}`);
+    await page.click('[data-testid="btn-nova-enquete"]');
+    await page.fill("#enq-pergunta", "Qual tela deve melhorar primeiro?");
+    await page.fill("#enq-a", "Busca");
+    await page.fill("#enq-b", "Biblioteca");
+    await page.click('[data-testid="btn-revisar-enquete"]');
+    await esperarSeletorVisivel(page, "#modal-confirmar[open]");
+    const previa = await page.locator("#modal-confirmar").innerText();
+    assert.ok(previa.includes("Biblioteca") && previa.includes("Qual ajuste de som"), "Prévia mostra respostas e qual enquete sai");
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/uso/enquetes") && r.status() === 201),
+      page.click('[data-testid="btn-confirmar"]'),
+    ]);
+    const enqueteNova = page.locator(".enquete", { hasText: "Qual tela deve melhorar primeiro?" });
+    await enqueteNova.waitFor();
+    assert.ok((await enqueteNova.innerText()).includes("Na TV agora"));
+    await enqueteNova.locator("button").click();
+    await esperarSeletorVisivel(page, "#modal-confirmar[open]");
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/encerrar") && r.status() === 200),
+      page.click('[data-testid="btn-confirmar"]'),
+    ]);
+    await page.waitForFunction(() => document.querySelector('[data-enquete="ex-som"]')?.textContent.includes("Na TV agora"));
+    await page.click('[data-testid="tab-auditoria"]');
+    await esperarSeletorVisivel(page, '[data-testid="tabela-auditoria"]');
+    const audApp = await page.locator('[data-testid="tabela-auditoria"]').innerText();
+    for (const trecho of ["Enquete publicada", "Enquete encerrada", "Correção cadastrada", "m3_4003 · Android TV", "Busca, Biblioteca"])
+      assert.ok(audApp.includes(trecho), `Auditoria deve mostrar ${trecho}`);
+    logOk("Uso do app: recursos, limites, enquete publicada com prévia e encerrada, tudo na Auditoria");
+
     // --- Nada cortado nem estourado, da tela grande ao celular ---
     const estouros = [];
     for (const largura of [1440, 1280, 1180, 1024, 768, 390]) {
       await page.setViewportSize({ width: largura, height: 900 });
       for (const amb of ["dev", "prod"]) {
         await page.click(`[data-testid="env-${amb}"]`);
-        for (const aba of ["visao-geral", "custos", "configuracao", "auditoria"]) {
+        for (const aba of ["visao-geral", "custos", "configuracao", "tvs", "uso", "auditoria"]) {
           await page.click(`[data-testid="tab-${aba}"]`);
           await page.waitForSelector('[data-testid="view-host"] .page-inner');
           await page.waitForTimeout(80);
@@ -545,7 +623,7 @@ async function main() {
     }
     assert.deepEqual(estouros, [], `Conteúdo cortado ou estourado:\n${estouros.join("\n")}`);
     await page.setViewportSize({ width: 1440, height: 900 });
-    logOk("Larguras de 1440 a 390 px: nada cortado nem estourado (4 abas, dev e prod)");
+    logOk("Larguras de 1440 a 390 px: nada cortado nem estourado (6 abas, dev e prod)");
 
     // --- Banco fora do ar: Indisponivel em todas as abas, sem edicao, com volta ---
     const antesDaQueda = networkErrors.length;
@@ -570,6 +648,13 @@ async function main() {
     assert.equal(await page.locator('[data-testid^="btn-salvar-"]').count(), 0, "Banco fora: recursos não são editáveis");
     assert.ok(await page.locator('[data-testid="btn-cadastrar-referencia"]').isDisabled(), "Banco fora: não cadastra chave");
     assert.ok(!(await page.locator('[data-testid="view-host"]').innerText()).includes("Nenhuma chave"), "Banco fora: não pode dizer que não há chaves");
+    for (const aba of ["tvs", "uso"]) {
+      await page.click(`[data-testid="tab-${aba}"]`);
+      await esperarSeletorVisivel(page, `[data-testid="banner-${aba}-indisponivel"]`);
+      const fora = await page.locator('[data-testid="view-host"]').innerText();
+      assert.ok(!/Nenhum/.test(fora), `Banco fora: ${aba} não pode dizer que não há nada`);
+    }
+    assert.ok(await page.locator('[data-testid="btn-nova-enquete"]').isDisabled(), "Banco fora: não publica enquete");
     await page.click('[data-testid="tab-auditoria"]');
     await esperarSeletorVisivel(page, '[data-testid="banner-auditoria-indisponivel"]');
     assert.ok(!(await page.locator('[data-testid="view-host"]').innerText()).includes("Nenhum registro"), "Banco fora: não pode dizer que não há registros");
@@ -587,7 +672,7 @@ async function main() {
     await page.click('[data-testid="btn-tentar-de-novo"]');
     await esperarSeletorVisivel(page, '[data-testid="tabela-auditoria"]');
     consoleErrors.splice(0, consoleErrors.length, ...consoleErrors.filter((m) => !m.includes("ERR_FAILED")));
-    logOk("Banco fora do ar: Indisponível e sem edição nas 4 abas; Tentar de novo recupera");
+    logOk("Banco fora do ar: Indisponível e sem edição nas 6 abas; Tentar de novo recupera");
 
     // --- Verificacao final de zero erros no navegador ---
     assert.deepEqual(consoleErrors, [], `console.error encontrados: ${consoleErrors.join(" | ")}`);

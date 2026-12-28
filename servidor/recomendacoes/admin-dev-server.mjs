@@ -19,7 +19,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { EncryptedFileVaultAdapter } from "./admin-vault-local.mjs";
-import { semearDadosSinteticos } from "./src/admin-seed.js";
+import { semearDadosSinteticos, semearOperacaoSintetica } from "./src/admin-seed.js";
 import worker from "./src/index.js";
 
 const DIR_BASE = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +54,13 @@ export const HEADERS_SEGURANCA_ESTATICO = Object.freeze({
 
 const ARQUIVOS_SCHEMA = [
   "schema.sql",
+  "migracao-003-registro.sql",
+  "migracao-004-triagem.sql",
+  "migracao-005-amigos.sql",
+  "migracao-009-enquete.sql",
+  "migracao-010-juntos.sql",
+  "migracao-016-jwks.sql",
+  "migracao-022-vaitocar.sql",
   "migracao-028-ia-admin.sql",
 ];
 
@@ -281,9 +288,13 @@ export async function criarServidorAdminLocal({
   };
 
   if (seedSintetico) {
+    // Servicos vizinhos de mentira: respondem aqui mesmo, sem rede.
+    env.JUNTOS = { fetch: async () => Response.json({ ok: 1, commit: "0a1b2c3d4e" }) };
+    env.TV = { fetch: async () => new Response("ok") };
     const existente = sqlite.prepare("SELECT COUNT(*) AS n FROM ia_telemetria").get();
     if (limparSeed || !existente || Number(existente.n) === 0) {
       await semearDadosSinteticos(env, { limparAntes: Boolean(limparSeed) });
+      await semearOperacaoSintetica(env);
     }
     // Popula o cofre AES-256-GCM local com placeholders sinteticos (ZERO chaves reais).
     if (!(await vault.existe("vault://dev/openai/primary"))) {
