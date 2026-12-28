@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-27 23:03 -03** (2026-12-28 02:03 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-28 00:55 -03** (2026-12-28 03:55 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -39,7 +39,7 @@ Todas estão abertas contra `integracao/2.1`, sem conflito no GitHub no momento 
 | [#1432](https://github.com/iqui27/nuvio-native-legacy/pull/1432) | #1338 — Sense em espanhol e exemplos traduzidos no momento certo | `bd91201d5` | Teste host e gates verdes. Falta validação visual. |
 | [#1433](https://github.com/iqui27/nuvio-native-legacy/pull/1433) | #1316 — contorno da legenda preserva o grupo de opacidade | `a14445160` | Pixel test em Linux/Xvfb passou; gates e Review verdes. Falta revisão visual em 1920×1080 e TV. |
 | [#1434](https://github.com/iqui27/nuvio-native-legacy/pull/1434) | #979 — destravar harness de coleções da Home | `6069bf2ba` | `tests/synccolecoes.sh` passa; gates verdes. Não valida por si só a issue física em LG. |
-| [#1435](https://github.com/iqui27/nuvio-native-legacy/pull/1435) | #1304 — destravar compilação do lote F11 do player | `ba6970d60` | `tests/f11_lote1_core.sh` passa; gates verdes. É harness de validação, não prova física. |
+| [#1435](https://github.com/iqui27/nuvio-native-legacy/pull/1435) | #1304 — destravar compilação do lote F11 do player | `ba6970d60` | Reexecução host em 2026-12-28: `PASS=34 WARN=0 SKIP=0 FAIL=0`, incluindo `f11_lote1_core`; CI `3/3`. É harness de validação, não prova física da issue. |
 | [#1436](https://github.com/iqui27/nuvio-native-legacy/pull/1436) | #1334 — idioma do áudio do trailer e prioridade do vídeo anunciado | `957b869a6` | ABI legado preservado; fallback assíncrono v2 e regressões para recusa, callback tardio e som. Gate portátil `PASS=36`, CI `3/3` verdes; sem conflitos. Pendente: gate macOS, captura/revisão visual, build .NET Tizen e canário em TV Samsung. |
 | [#1437](https://github.com/iqui27/nuvio-native-legacy/pull/1437) | #1337 — letras/números estilizados de addons sem glifo viram ASCII legível com negrito quando possível | `71b49a049` | Regressão com `𝟒𝐊`/`𝟏𝟎𝟖𝟎𝐩`, ASan/UBSan e gates verdes. Falta revisão visual em Tizen. |
 | [#1438](https://github.com/iqui27/nuvio-native-legacy/pull/1438) | #1306 — “Só meus idiomas” filtra também “Todas as legendas” | `a1f9306ab` | Gates e Review verdes após correções de variantes regionais e queima manual. Falta captura/revisão visual e Samsung. |
@@ -73,6 +73,12 @@ Não houve validação em TV física nem camada macOS naquela validação combin
   passou `PASS=35 WARN=0 SKIP=0 FAIL=0`, incluindo as duas suítes. A primeira tentativa foi bloqueada pela ausência de SDL2_image/SDL2_ttf de desenvolvimento; após instalá-los, o reteste passou. A issue permanece aberta, sem mudança de código: falta repetir Mobland S02E01 com Torrentio na LG OLED55B8PLA/webOS 4.x e comparar a fonte exibida com a faixa espanhola reproduzida.
 - A #1447 altera apenas a mensagem de erro (sem layout, foco, movimento ou shader); não houve captura visual nesta retomada. Nenhuma issue foi fechada e nenhum PR foi mergeado.
 
+### Validação adicional — 2026-12-28
+
+- **#1304 / #1435** — reteste no commit `ba6970d60` do PR [#1435](https://github.com/iqui27/nuvio-native-legacy/pull/1435):
+  `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --strict-hex --base origin/integracao/2.1 --lote-tests tests/f11_lote1_core.sh`
+  — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `f11_lote1_core` concluiu com PASS. A CI do PR está `3/3`, sem conflito nem threads de review abertas. O teste host confirma o harness, não o comportamento na Samsung física; a issue continua aberta e não foi fechada.
+
 ## Outras PRs abertas fora da fila executada aqui
 
 Estas PRs foram abertas por outras contas/agentes e **não foram analisadas nem validadas por esta sessão**. Quem for dono delas deve documentar aqui o estado antes de trocar de conta.
@@ -104,7 +110,8 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 1. **#1330/#1447:** CI e Devin Review passaram; pedir ao reporter uma resposta de erro sanitizada se a mensagem ainda não identificar a causa. Não fechar a issue sem confirmação.
 2. **#1334/#1436:** fallback publicado; concluir o gate macOS e validação visual/canário Samsung antes de considerar a correção plenamente verificada.
 3. **#722:** suítes de host passaram; aguardar/solicitar reteste físico na LG B8 com a resposta real do Torrentio. Não fechar a issue sem essa evidência.
-4. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
+4. **#1304/#1435:** o lote F11 passou no host; confirmar auto-ocultação na Samsung durante a próxima rodada física. Não fechar a issue sem evidência/aprovação.
+5. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
 
 ### Validação física/visual pendente
 
