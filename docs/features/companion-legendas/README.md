@@ -4,7 +4,9 @@ Esta integração reúne o app nativo, o Companion em `servidor/juntos` e as rot
 
 ## Primeiro acesso
 
-Na primeira Home elegível da instalação, a TV espera a abertura, o PIN, as outras folhas e a consulta de celulares. Se não houver vínculo, exibe o convite uma vez. Dispensar mantém disponível **Perfil e Stats › Celulares**. Só a ação de parear pede um código. A tela de toque não apresenta o convite da TV.
+Na TV, a [primeira abertura da 2.1](../../fluxo00/estreia-21.md) oferece **Nuvio Companion** na revisão do perfil. A opção abre o convite para parear ou mostra os celulares já vinculados. **Agora não** devolve o foco à revisão. Quem segue direto para o Início pode abrir **Perfil e Stats › Celulares** quando quiser. A TV não repete o convite no Início.
+
+Se o fluxo de estreia estiver desativado na TV, a oferta automática aguarda o PIN, o fechamento das outras telas e a consulta dos vínculos. Sem celular vinculado, aparece uma vez por instalação. Só a ação de parear pede um código. A interface de toque não apresenta o convite da TV.
 
 1. Abra **Celulares** na TV. No celular, leia o QR ou digite os seis números. A câmera é opcional. O pedido e a confirmação usam o mesmo prazo de cinco minutos.
 2. Confira o aparelho na TV e autorize. Na troca, o celular mantém a TV anterior até a nova confirmação. Se o código expirar ou a TV recusar, a pessoa pode tentar de novo.
