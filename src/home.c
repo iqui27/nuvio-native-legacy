@@ -12379,7 +12379,7 @@ void home_sair_modal_abrir(void) {
   sairFoco = 0;
   sairModalAberto = 1;
   modal21_p5_abrir(&sairP5, MODAL21_FORMA_PERGUNTA,
-                   modal21_p5_origem_padrao(), NV_ILHA_H_ABERTA * 0.5f,
+                   modal21_p5_origem_padrao(), 0.0f,
                    modal21_p5_destino_pergunta(285.0f), (float)NV_R_ISLAND,
                    1, 0, anim_politica_reduzida || ajustes_animacoes_reduzidas());
 }

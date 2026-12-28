@@ -130,23 +130,25 @@ typedef struct {
   double h;
 } F10Rect;
 
-static inline F10Rect f10_rect_island_rest(void)    { return (F10Rect){ 1683.0,  31.0,  189.0,   64.0 }; }
+/* A capsula do relogio (relogiocap.h; juntosui_player.inc confere os numeros). O
+ * aviso e a capsula alargada: mesmo topo, mesma altura. */
+static inline F10Rect f10_rect_island_rest(void)    { return (F10Rect){ 1717.0,  35.0,  155.0,   56.0 }; }
 static inline F10Rect f10_rect_lobby(void)          { return (F10Rect){ 1112.0,  31.0,  760.0,  497.0 }; }
 static inline F10Rect f10_rect_ajustes(void)        { return (F10Rect){ 1232.0,  31.0,  640.0,  488.0 }; }
 static inline F10Rect f10_rect_painel(void)         { return (F10Rect){ 1112.0,  31.0,  760.0,  842.0 }; }
 static inline F10Rect f10_rect_painel_erro(void)    { return (F10Rect){ 1112.0,  31.0,  760.0,  879.0 }; }
-static inline F10Rect f10_rect_aviso_erro(void)     { return (F10Rect){ 1367.0,  31.0,  505.0,   64.0 }; }
+static inline F10Rect f10_rect_aviso_erro(void)     { return (F10Rect){ 1367.0,  35.0,  505.0,   56.0 }; }
 static inline F10Rect f10_rect_fontes(void)         { return (F10Rect){ 1112.0,  31.0,  760.0, 1001.0 }; }
 static inline F10Rect f10_rect_pergunta(void)       { return (F10Rect){  540.0, 399.0,  840.0,  283.0 }; }
 static inline F10Rect f10_rect_trava(void)          { return (F10Rect){  540.0, 276.0,  840.0,  529.0 }; }
-static inline F10Rect f10_rect_n05(void)            { return (F10Rect){ 1419.0,  31.0,  453.0,   64.0 }; }
+static inline F10Rect f10_rect_n05(void)            { return (F10Rect){ 1419.0,  35.0,  453.0,   56.0 }; }
 static inline F10Rect f10_rect_opcoes(void)         { return (F10Rect){ 1232.0,  31.0,  640.0,  998.0 }; }
 static inline F10Rect f10_rect_regua(int infantil) {
   return infantil ? (F10Rect){ 1200.0, 31.0, 672.0, 80.0 }
                   : (F10Rect){  672.0, 31.0, 1200.0, 80.0 };
 }
-static inline F10Rect f10_rect_detalhe_capsula(void){ return (F10Rect){ 1683.0,  31.0,  189.0,   64.0 }; }
-static inline F10Rect f10_rect_t39_aviso(void)      { return (F10Rect){ 1472.0,  31.0,  400.0,   64.0 }; }
+static inline F10Rect f10_rect_detalhe_capsula(void){ return (F10Rect){ 1717.0,  35.0,  155.0,   56.0 }; }
+static inline F10Rect f10_rect_t39_aviso(void)      { return (F10Rect){ 1472.0,  35.0,  400.0,   56.0 }; }
 
 /* ---- Curvas puras compartilhadas ----------------------------------------- */
 static inline double f10_lerp(double a, double b, double t) {

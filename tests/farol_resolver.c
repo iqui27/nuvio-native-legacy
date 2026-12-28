@@ -291,6 +291,7 @@ int debrid_ativo(void) { return c_debrid; }
 int video_registro_negado(void) { return c_tvNegou; }
 const char *video_cabecalhos(void) { return c_videoCabs; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 void player_abrir(int idx, const char *url) {
   (void)url;
   c_playerAbrirN++;

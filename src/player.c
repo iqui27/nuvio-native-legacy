@@ -2212,7 +2212,7 @@ static int avFailoverTentar(const char *motivo) {
   erroFonte = 0;
   snprintf(msg, sizeof msg, i18n("Variante %s indisponível · mudando para %s"),
            prevRot[0] ? prevRot : i18n("atual"), nextRot[0] ? nextRot : vars[pick].nome);
-  player_toast_ex(msg, 3500, "aj_refresh-cw", 0);
+  player_toast_ex(msg, 3500, "aj_refresh-cw", PLR_TOM_LIMITE);
   player_definir_fonte(uEscolhida);
   { void (*fnTocou)(const char *) = guia_variante_tocou;
     if (fnTocou) fnTocou(vars[pick].id); }
@@ -3516,12 +3516,12 @@ static int modoDisponivel(int modo) {
   return !modoPrecisaRecorte(modo);
 }
 
-void player_toast_ex(const char *texto, unsigned ms, const char *icone, int ambar) {
+void player_toast_ex(const char *texto, unsigned ms, const char *icone, int tom) {
   if (!texto || !*texto) return;
   durFonteAcaoAte = 0;
   snprintf(toastTexto, sizeof toastTexto, "%s", texto);
   snprintf(toastIcone, sizeof toastIcone, "%s", icone && *icone ? icone : "aj_info");
-  toastCor = ambar ? 1 : 0;
+  toastCor = tom;
   toastAte = SDL_GetTicks() + ms;
 }
 void player_toast(const char *texto, unsigned ms) { player_toast_ex(texto, ms, NULL, 0); }
@@ -4238,7 +4238,7 @@ static void dvTelaNota(int recusa, int perfil) {
   // No relogio do quadro (como o aviso do audio que a TV nao toca): a nota
   // nasce no mesmo quadro em que a tela comeca a esvair.
   snprintf(toastTexto, sizeof toastTexto, "%s", t);
-  snprintf(toastIcone, sizeof toastIcone, "aj_info"); toastCor = 1;   // F2Cwo: recuo do DV em ambar
+  snprintf(toastIcone, sizeof toastIcone, "aj_tv"); toastCor = PLR_TOM_LIMITE;   // F2Cwo: recuo do DV em ambar
   toastAte = dvRelogio() + 7000u;
 }
 // Por quadro: os sinais reais do backend para a maquina, e o que cada saida
@@ -6381,7 +6381,7 @@ static void durFonteTentar(int a, int b) {
     duracaook_guardar(sessao_usuario(), perfis_ativo(), durFonteTitulo());
     printf("[fonte] duration: kept this source (OK); this title no longer skips sources of another length\n");
     fflush(stdout);
-    player_toast_ex(i18n("Fonte mantida neste título"), 3000, "aj_check", 0);
+    player_toast_ex(i18n("Fonte mantida neste título"), 3000, "aj_check", PLR_TOM_FEITO);
     return;
   }
   pedProximaFonte = 1; durFonteAcaoAte = toastAte = 0;
@@ -6442,7 +6442,7 @@ static void durFonteAtualizar(double real, Uint32 agora) {
   if (em < 60) snprintf(e, sizeof e, i18n("%d min"), em);
   else snprintf(e, sizeof e, i18n("%dh %dmin"), em / 60, em % 60);
   snprintf(aviso, sizeof aviso, i18n("Esta fonte parece ser outra obra (%s vs %s)"), r, e);
-  player_toast_ex(aviso, 12000, "aj_triangle-alert", 1);
+  player_toast_ex(aviso, 12000, "aj_triangle-alert", PLR_TOM_LIMITE);
   durFonteAcaoAte = toastAte = agora + 12000;
   printf("[fonte] duracao incompatível: real=%.0fs esperada=%.0fs automatico=%d\n",
          real, esperada, tentativaN > 0);
@@ -6496,7 +6496,7 @@ void player_duracao_divergente_responder(int manter) {
   durDivDialogo = 0;
   if (manter) {
     duracaook_guardar(sessao_usuario(), perfis_ativo(), durFonteTitulo());
-    player_toast_ex(i18n("Fonte mantida neste título"), 3000, "aj_check", 0);
+    player_toast_ex(i18n("Fonte mantida neste título"), 3000, "aj_check", PLR_TOM_FEITO);
     if (aberto && !saindo && !tocando) { video_pausar(0); tocando = 1; }
   } else {
     pedProximaFonte = 1;
@@ -7323,7 +7323,7 @@ static void vooPasso(Uint32 agora) {
       printf("[seek] failed: TV refused the seek to %.1f %d times, staying at %.1f\n", vooAlvo,
              NV_SEEK_MAX + 1, video_pos());
       fflush(stdout);
-      player_toast_ex("Seek failed", 3500u, "pl_triangle-alert", 1);
+      player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000u, "aj_triangle-alert", PLR_TOM_FALHA);
       vooDesistiu = 1;
       vooAtivo = 0; vooRetryEm = 0;
       return;
@@ -7341,7 +7341,7 @@ static void vooPasso(Uint32 agora) {
     if (vooDecorrido(agora, vooDesde) > VOO_PRAZO_MS) {
       printf("[seek] gave up waiting: no confirmation in %u ms, staying at %.1f\n", VOO_PRAZO_MS, video_pos());
       fflush(stdout);
-      player_toast_ex("Seek failed", 3500u, "pl_triangle-alert", 1);
+      player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000u, "aj_triangle-alert", PLR_TOM_FALHA);
       vooDesistiu = 1;
       vooAtivo = 0;
     }
@@ -8010,9 +8010,11 @@ void player_evento(const SDL_Event *e) {
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
       if (!e->key.repeat && contribBotao == 0) {
         int ok = intro_contrib_enviar(&contribPend);
-        player_toast(i18n(ok > 0 ? "Marcador na fila de envio" :
+        player_toast_ex(i18n(ok > 0 ? "Marcador na fila de envio" :
                           ok == 0 ? "Este marcador já está na fila" :
-                          "Não foi possível agora. Tente novamente."), 2600);
+                          "Não foi possível agora. Tente novamente."), 2600,
+                        ok > 0 ? "aj_send" : ok == 0 ? "aj_info" : "aj_triangle-alert",
+                        ok > 0 ? PLR_TOM_FEITO : ok == 0 ? PLR_TOM_INFO : PLR_TOM_FALHA);
       }
       contribDialogo = 0;
       return;
@@ -8199,7 +8201,7 @@ void player_evento(const SDL_Event *e) {
     if (d) {
       char rot[96];
       audioext_formatar_offset(audioext_offset_somar(d), rot, sizeof rot, "%c%u.%03u s", "%c%u min %u.%03u s");
-      player_toast(rot, 2200);
+      player_toast_ex(rot, 2200, "aj_audio-lines", PLR_TOM_INFO);
       return;
     }
   }
@@ -8259,7 +8261,7 @@ void player_evento(const SDL_Event *e) {
     if (d) {
       char rot[96];
       audioext_formatar_offset(audioext_offset_somar(d), rot, sizeof rot, "%c%u.%03u s", "%c%u min %u.%03u s");
-      player_toast(rot, 2200);
+      player_toast_ex(rot, 2200, "aj_audio-lines", PLR_TOM_INFO);
       return;
     }
   }
@@ -8605,16 +8607,16 @@ void player_atualizar(float dt, Uint32 agora) {
       // The debrid's placeholder clip: not a failure of the app, the version
       // is just not ready (not cached) on the debrid service.
       if (audioext_motivo_placeholder(falha))
-        player_toast_ex(i18n("This version is not ready on the debrid service yet (not cached)."), 6000, "aj_triangle-alert", 1);
+        player_toast_ex(i18n("This version is not ready on the debrid service yet (not cached)."), 6000, "aj_triangle-alert", PLR_TOM_FALHA);
       else {
         snprintf(t, sizeof t, i18n("Audio from the other version failed: %s"), falha);
-        player_toast(t, 5000);
+        player_toast_ex(t, 5000, "aj_triangle-alert", PLR_TOM_FALHA);
       }
     }
     { int tt, tot;
       if (audioext_preparando_consumir(&tt, &tot)) {
         snprintf(t, sizeof t, i18n("The debrid service is preparing this version… (try %d of %d)"), tt, tot);
-        player_toast(t, 4500);
+        player_toast_ex(t, 4500, "aj_loader", PLR_TOM_INFO);
       } }
     { char u[NV_MEDIA_URL_MAX];
       while (audioext_negada_consumir(u, sizeof u)) stream_marcar_fora_cache_url(u); }
@@ -8626,9 +8628,9 @@ void player_atualizar(float dt, Uint32 agora) {
         unsigned p = d.ppm < 0 ? (unsigned)-d.ppm : (unsigned)d.ppm;
         char pc[24];
         snprintf(pc, sizeof pc, i18n("%c%u.%03u%%"), d.ppm < 0 ? '-' : '+', p / 10000, p / 10 % 1000);
-        snprintf(t, sizeof t, i18n("The other version plays at another speed (%s): corrected. Sync: %s"), pc, v);
-        player_toast(t, 6000);
-      } else if (a > 0 && !d.automatico) { snprintf(t, sizeof t, i18n("Matched automatically: %s"), v); player_toast(t, 4000); }
+        snprintf(t, sizeof t, i18n("Velocidade corrigida (%s). Sincronia: %s"), pc, v);
+        player_toast_ex(t, 6000, "aj_audio-lines", PLR_TOM_FEITO);
+      } else if (a > 0 && !d.automatico) { snprintf(t, sizeof t, i18n("Matched automatically: %s"), v); player_toast_ex(t, 4000, "aj_audio-lines", PLR_TOM_FEITO); }
       /* a > 0 && automatico: the match at start (Settings) set it quietly; only a failure is said (owner, 08/11). */
       /* ...unless the offset is the series memory's (owner, 11/11): kept, nothing to say. */
       /* The audio refine (como 7) after the subtitles placed it: not sure = the subtitles' offset stays, quietly. */
@@ -8642,64 +8644,56 @@ void player_atualizar(float dt, Uint32 agora) {
       else if (a < 0 && d.dica_ms && audioext_alvo_episodio(NULL, 0, NULL, NULL)) {
         int s = d.dica_ms < 0 ? -d.dica_ms / 1000 : d.dica_ms / 1000;
         snprintf(t, sizeof t, i18n(d.dica_ms < 0
-          ? "Could not match: this version is %d s longer. It may be another episode (the releases number them differently): pick the episode in the audio menu, From another source."
-          : "Could not match: this version is %d s shorter. It may be another episode (the releases number them differently): pick the episode in the audio menu, From another source."), s);
-        player_toast_ex(t, 9000, "aj_triangle-alert", 1);
+          ? "Não sincronizou: %d s mais longa. Pode ser outro episódio."
+          : "Não sincronizou: %d s mais curta. Pode ser outro episódio."), s);
+        player_toast_ex(t, 9000, "aj_triangle-alert", PLR_TOM_FALHA);
       }
       else if (a < 0 && (d.nkand || d.dica_ms))
-        player_toast_ex(i18n("Could not match for sure: try the candidates in Audio sync (audio menu, OK on Audio sync)."), 7000, "aj_triangle-alert", 1);
+        player_toast_ex(i18n("Sincronia incerta. Veja as sugestões em Sincronia do áudio."), 7000, "aj_triangle-alert", PLR_TOM_LIMITE);
       else if (a < 0 && d.pesado)
-        player_toast_ex(i18n("Could not match automatically: a wider search would download too much of the other version. Set the sync by hand in the audio menu."), 7000, "aj_triangle-alert", 1);
+        player_toast_ex(i18n("Não sincronizou sem baixar demais. Ajuste no menu de áudio."), 7000, "aj_triangle-alert", PLR_TOM_FALHA);
 #if defined(NV_TPK) || defined(NV_WEBOS)
-      else if (a < 0) player_toast_ex(i18n("Could not sync this version by itself: set it in the audio menu (Audio sync)."), 5000, "aj_triangle-alert", 1); }
+      else if (a < 0) player_toast_ex(i18n("Não sincronizou sozinha. Ajuste no menu de áudio."), 5000, "aj_triangle-alert", PLR_TOM_FALHA); }
 #else
-      else if (a < 0) player_toast_ex(i18n("Could not match automatically: use the manual sync (CH+/CH-)."), 5000, "aj_triangle-alert", 1); }
+      else if (a < 0) player_toast_ex(i18n("Could not match automatically: use the manual sync (CH+/CH-)."), 5000, "aj_triangle-alert", PLR_TOM_FALHA); }
 #endif
     { int ms, a = audioext_seguir_aviso_consumir(&ms);
       char v[48];
       audioext_formatar_offset(ms, v, sizeof v, i18n("%c%u.%03u s"), i18n("%c%u min %u.%03u s"));
-      if (a == 1) player_toast(i18n("A scene the other version does not have: this file's own audio plays."), 4000);
-      else if (a == 2) { snprintf(t, sizeof t, i18n("The other version's audio is back (%s)."), v); player_toast(t, 3500); }
-#if defined(NV_TPK) || defined(NV_WEBOS)
-      else if (a == 3) player_toast_ex(i18n("Lost the other version's sync: set it in the audio menu (Audio sync)."), 6000, "aj_triangle-alert", 1);
-#else
-      else if (a == 3) player_toast_ex(i18n("Lost the other version: use Match automatically in the audio menu."), 6000, "aj_triangle-alert", 1);
-#endif
+      if (a == 1) player_toast_ex(i18n("A scene the other version does not have: this file's own audio plays."), 4000, "aj_audio-lines", PLR_TOM_LIMITE);
+      else if (a == 2) { snprintf(t, sizeof t, i18n("The other version's audio is back (%s)."), v); player_toast_ex(t, 3500, "aj_audio-lines", PLR_TOM_FEITO); }
+      else if (a == 3) player_toast_ex(i18n("A sincronia se perdeu. Ajuste no menu de áudio."), 6000, "aj_triangle-alert", PLR_TOM_FALHA);
       // Past the other version's end at this offset (owner's log 28/11): no searches by themselves from here.
-      else if (a == 6) player_toast(i18n("A outra versão termina aqui: o áudio deste arquivo continua"), 5000);
+      else if (a == 6) player_toast_ex(i18n("A outra versão termina aqui: o áudio deste arquivo continua"), 5000, "aj_audio-lines", PLR_TOM_LIMITE);
       else if (a == 4 && ajustes_audio_externo_aviso()) {   // Settings: the message can be hidden (the fix still happens)
-        snprintf(t, sizeof t, i18n("Audio sync adjusted by itself (%s)."), v); player_toast(t, 3000); } }
+        snprintf(t, sizeof t, i18n("Audio sync adjusted by itself (%s)."), v); player_toast_ex(t, 3000, "aj_audio-lines", PLR_TOM_FEITO); } }
     if (audioext_reconexao_consumir())
-      player_toast(i18n("The source slowed down: reconnecting…"), 3500);
+      player_toast_ex(i18n("The source slowed down: reconnecting…"), 3500, "aj_wifi-off", PLR_TOM_LIMITE);
     { int l = audioext_lento_consumir();
-      if (l == 1) player_toast(i18n("The other version downloads slowly: opening it again…"), 3500);
-#if defined(NV_TPK) || defined(NV_WEBOS)
-      else if (l == 2) player_toast_ex(i18n("This version downloads too slowly. Pick another one in the audio menu."), 7000, "aj_triangle-alert", 1);
-#else
-      else if (l == 2) player_toast_ex(i18n("This version downloads too slowly. Pick another one in the audio menu (From another source)."), 7000, "aj_triangle-alert", 1);
-#endif
-      else if (l == 3) player_toast_ex(i18n("This version doesn't respond. Pick another one in the audio menu."), 7000, "aj_triangle-alert", 1); }
+      if (l == 1) player_toast_ex(i18n("The other version downloads slowly: opening it again…"), 3500, "aj_loader", PLR_TOM_LIMITE);
+      else if (l == 2) player_toast_ex(i18n("This version downloads too slowly. Pick another one in the audio menu."), 7000, "aj_triangle-alert", PLR_TOM_FALHA);
+      else if (l == 3) player_toast_ex(i18n("This version doesn't respond. Pick another one in the audio menu."), 7000, "aj_triangle-alert", PLR_TOM_FALHA); }
     if (audioext_voltou_padrao_consumir())
-      player_toast(i18n("The other version's audio did not start last time. Playing this file's own audio."), 5000);
+      player_toast_ex(i18n("O áudio da outra versão falhou antes. Tocando o original."), 5000, "aj_audio-lines", PLR_TOM_LIMITE);
     if (audioext_tocando() && !extVisto) {
 #if defined(NV_TPK) || defined(NV_WEBOS)
       snprintf(t, sizeof t, i18n("Audio from: %s"), audioext_nome());
 #else
       snprintf(t, sizeof t, i18n("Audio from: %s · CH+/CH- to sync"), audioext_nome());
 #endif
-      player_toast(t, 4000);
+      player_toast_ex(t, 4000, "aj_audio-lines", PLR_TOM_INFO);
     }
     { int corte, vel;
       if (audioext_diferenca_consumir(&corte, &vel)) {
 #if defined(NV_TPK) || defined(NV_WEBOS)
         if (vel) snprintf(t, sizeof t, "%s", i18n("This version plays at another speed: the sync corrects it."));
 #else
-        if (vel) snprintf(t, sizeof t, "%s", i18n("This version plays at another speed: Match automatically (audio menu) corrects it."));
+        if (vel) snprintf(t, sizeof t, "%s", i18n("Esta versão tem outra velocidade. Sincronize no menu de áudio."));
 #endif
         else snprintf(t, sizeof t, i18n(corte > 0 ? "This version is %d s longer (another cut): the sync may drift."
                                                   : "This version is %d s shorter (another cut): the sync may drift."),
                       corte > 0 ? corte : -corte);
-        player_toast_ex(t, 6000, "aj_triangle-alert", 1);
+        player_toast_ex(t, 6000, "aj_triangle-alert", PLR_TOM_LIMITE);
       } }
     extVisto = audioext_tocando(); }
   // Picked or turned off in the menu: the saved source learns it now.
@@ -8729,7 +8723,7 @@ void player_atualizar(float dt, Uint32 agora) {
 #ifdef NV_TPK
   // A TV recusou um seek e o arquivo nao tem indice nenhum (mkvfix.h): diz,
   // em vez de o video seguir como se a tecla nao tivesse feito nada.
-  if (video_tpk_aviso_busca() && comVideo) player_toast(i18n("Este arquivo não deixa avançar ou voltar nesta TV"), 5000u);
+  if (video_tpk_aviso_busca() && comVideo) player_toast_ex(i18n("Este arquivo não deixa avançar ou voltar nesta TV"), 5000u, "aj_skip-forward", PLR_TOM_LIMITE);
 #endif
   // DV EM MKV NASCE NO PONTO SALVO: enquanto a retomada nao foi pedida ao
   // player da TV, a troca para o caminho do DV espera (video.c, iniciarDts le o
@@ -8744,7 +8738,7 @@ void player_atualizar(float dt, Uint32 agora) {
     avisouAudio = 1;
     snprintf(toastTexto, sizeof toastTexto, "%s",
              i18n("Esta TV não toca o áudio desta fonte. Troque a fonte ou o áudio."));
-    snprintf(toastIcone, sizeof toastIcone, "aj_triangle-alert"); toastCor = 1;
+    snprintf(toastIcone, sizeof toastIcone, "aj_volume-x"); toastCor = PLR_TOM_FALHA;
     toastAte = agora + 6000;
   }
   // SEEK RECUSADO 3x pelo pipeline (webOS "seek Failure"): a fonte segue de
@@ -8770,14 +8764,14 @@ void player_atualizar(float dt, Uint32 agora) {
       if (recusou && !seekProtegido) { seekProtegido = 1; recomecoArmar(); }
       if (aviso && !seekAvisado) {
         seekAvisado = 1;
-        player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000, "aj_triangle-alert", 1);
+        player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000, "aj_triangle-alert", PLR_TOM_FALHA);
       }
     }
   }
   // F07: the seek cache turned itself off (no free space at open, or the disk
   // filled up mid-session). Playback goes on; one short notice per session.
   if (comVideo) { const char *av = cacheboost_cache_aviso();
-    if (av) player_toast_ex(i18n(av), 5000, "aj_database", 1); }
+    if (av) player_toast_ex(i18n(av), 5000, "aj_database", PLR_TOM_LIMITE); }
   // REDE CAIU no meio do video (video_reconexao.h): um aviso por tentativa.
   { static int reconVisto;
     int t = comVideo ? video_reconectando() : 0;
@@ -8791,10 +8785,8 @@ void player_atualizar(float dt, Uint32 agora) {
         snprintf(toastTexto, sizeof toastTexto, "%s", i18n("Preparando o arquivo para avançar…"));
         snprintf(toastIcone, sizeof toastIcone, "aj_loader"); toastCor = 0;
       } else {
-        int canal = ehCanal();
         snprintf(toastTexto, sizeof toastTexto, "%s", i18n("Conexão caiu, reconectando…"));
-        snprintf(toastIcone, sizeof toastIcone, "%s", canal ? "aj_wifi-off" : "aj_info");
-        toastCor = canal ? 1 : 0;
+        snprintf(toastIcone, sizeof toastIcone, "aj_wifi-off"); toastCor = PLR_TOM_LIMITE;
       }
       toastAte = agora + 5000;
     }
@@ -9482,8 +9474,8 @@ void player_atualizar(float dt, Uint32 agora) {
       pularTrecho(tipoT == INTRO_CREDITOS ? fimT : puloDestino(fimT));
       creditosauto_buscar(&creditosAuto, posSeg);
       video_buscar(posSeg);
-      player_toast(tipoT == INTRO_RESUMO ? i18n("Resumo pulado") :
-                   tipoT == INTRO_CREDITOS ? i18n("Créditos pulados") : i18n("Abertura pulada"), 2200);
+      player_toast_ex(tipoT == INTRO_RESUMO ? i18n("Resumo pulado") :
+                   tipoT == INTRO_CREDITOS ? i18n("Créditos pulados") : i18n("Abertura pulada"), 2200, "aj_skip-forward", PLR_TOM_FEITO);
       printf("[intro] pulo automatico: tipo=%d ate %.0fs\n", tipoT, fimT); fflush(stdout);
     }
   }
@@ -9877,7 +9869,7 @@ static void seekrMiniatura(float bx, float bw, float frac, float yBarra, float a
   if (est != SEEKR_PRONTO && est != SEEKR_BUSCANDO) {
     if (!seekrSemChaveAvisado && !seekr_tem_chave()) {
       seekrSemChaveAvisado = 1;
-      player_toast_ex(i18n(seekr_estado_rotulo(SEEKR_DESLIGADO)), 2600, "aj_info", 0);
+      player_toast_ex(i18n(seekr_estado_rotulo(SEEKR_DESLIGADO)), 2600, "aj_info", PLR_TOM_INFO);
     }
     seekrStatus(bx, bw, frac, yBarra, a * sa, est);
     return;
@@ -10382,6 +10374,7 @@ static void desenharLegendaExternaCorpo(void);
 static int legSobreVeu;
 static void desenharLegendaExterna(void) {
   const float osd = gfx_osd_mult;
+  if (pausao_visivel()) return;
   if (!legSobreVeu && faixas_estilo_topo() && !telefoneui_ativo()) return;
   gfx_osd_mult = 1.0f;
   desenharLegendaExternaCorpo();
@@ -11396,9 +11389,11 @@ static void contribPonteiroAcao(int i, int b) {
   contribBotao = i ? 1 : 0;
   if (contribBotao == 0) {
     int ok = intro_contrib_enviar(&contribPend);
-    player_toast(i18n(ok > 0 ? "Marcador na fila de envio" :
+    player_toast_ex(i18n(ok > 0 ? "Marcador na fila de envio" :
                       ok == 0 ? "Este marcador já está na fila" :
-                      "Não foi possível agora. Tente novamente."), 2600);
+                      "Não foi possível agora. Tente novamente."), 2600,
+                    ok > 0 ? "aj_send" : ok == 0 ? "aj_info" : "aj_triangle-alert",
+                    ok > 0 ? PLR_TOM_FEITO : ok == 0 ? PLR_TOM_INFO : PLR_TOM_FALHA);
   }
   contribDialogo = 0;
 }
@@ -11826,7 +11821,7 @@ void player_desenhar(Uint32 agora) {
     if (pgDesde && (float)(pgQuadro - pgDesde) / 1000.0f < PG_SEG_TOTAL &&
         !plrilha_baixa_visivel()) pgDesde += dt;
     if (plrilha_baixa_visivel() && toastAte > pgQuadro &&
-        (!toastTexto[0] || !toastCor) && toastAte != durFonteAcaoAte) toastAte += dt;
+        (!toastTexto[0] || (toastCor != PLR_TOM_LIMITE && toastCor != PLR_TOM_FALHA)) && toastAte != durFonteAcaoAte) toastAte += dt;
   }
   pgQuadro = agora;
   const CatItem *c = item();
@@ -12120,7 +12115,7 @@ void player_desenhar(Uint32 agora) {
         PlrIlhaPedido pd;
         memset(&pd, 0, sizeof pd);
         pd.icone = "dts";
-        pd.corIcone = e == VIDEO_DTS_FALHOU || e == VIDEO_DTS_SEM_SOM ? 1 : 0;
+        pd.corIcone = e == VIDEO_DTS_FALHOU || e == VIDEO_DTS_SEM_SOM ? PLR_TOM_FALHA : PLR_TOM_INFO;
         pd.texto = e == VIDEO_DTS_NATIVO ? i18n("Áudio DTS nativo")
                  : e == VIDEO_DTS_CONVERTIDO ? i18n("Áudio DTS convertido nesta TV")
                  : e == VIDEO_DTS_FALHOU ? i18n("Não deu para converter o áudio DTS")
@@ -13155,7 +13150,7 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   opcoes.voltarT = 0.0f;
   opcoes.scroll = opcoes.scrollV = 0.0f;
   opcoes.scrollAlvo = 0.0f;
-  modal21_p5_abrir(&opcoes.p5, MODAL21_FORMA_FOLHA, orig, 32.0f,
+  modal21_p5_abrir(&opcoes.p5, MODAL21_FORMA_FOLHA, orig, orig.h * 0.5f,
                    dest, (float)NV_R_ISLAND, 0, viaOk, playerAnimReduzida());
   if (!ehCanal() && juntos_no_player() && focoItem == 0) {
     focoItem = opcoes.n05Ativo ? OP_JUNTOS_COMECAR_SEM : OP_JUNTOS_REAGIR;
@@ -13389,7 +13384,7 @@ static void opcoesDesenhar(Uint32 agora) {
 
   { char hStr[16];
     plrilha_hora_atual(hStr, sizeof hStr);
-    rel_desenhar(R.x + R.w - REL_PAD, R.y + REL_H * 0.5f, hStr, headAlpha);
+    rel_desenhar(R.x + R.w - REL_PAD, rel_linha(R.y), hStr, headAlpha);
   }
 
   if (ac > 0.005f) {

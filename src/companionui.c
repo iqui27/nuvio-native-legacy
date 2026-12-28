@@ -989,14 +989,14 @@ static void buscaLinha(TxtEstilo estilo, const char *texto, float x, float cy,
 }
 
 static void buscaRelogio(const BuscaQuadro *q, GfxRect box, float a) {
-  float direita = box.x + box.w - 22.0f, cy = box.y + 32.0f;
+  float direita = box.x + box.w - REL_PAD, cy = rel_linha(box.y);
   if (q->inicial && q->inicial[0]) {
-    GfxRect avatar = { direita - 36.0f, cy - 18.0f, 36.0f, 36.0f };
+    GfxRect avatar = { direita - REL_AV, cy - REL_AV * 0.5f, REL_AV, REL_AV };
     unsigned cor = q->corBadge ? q->corBadge : NV_C_PROFILE_1;
     gfx_cor(avatar, 0.5f, GFX_TOK_RGB(cor), a);
     gfx_cor(avatar, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * a);
     TxtLinha ini = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, q->inicial,
-                                         GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 32.0f);
+                                         GFX_TOK_BYTES(NV_C_GLASS_FG), 255, REL_AV - 4.0f);
     txt_desenhar_alpha(ini, avatar.x + (avatar.w - ini.w) * 0.5f, cy - ini.h * 0.5f, a);
     direita = avatar.x - REL_GAP - 1.0f;
     rel_fio(direita, cy, a);

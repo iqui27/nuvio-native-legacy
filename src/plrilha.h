@@ -28,7 +28,7 @@ typedef void (*PlrIlhaCorpo)(GfxRect corpo, float a, void *u);
 
 typedef struct {
   const char *icone;        // art/icones (pl_*, aj_*); NULL = nenhum
-  int corIcone;             // 0 = branco, 1 = ambar (aviso), 2 = acento
+  int corIcone;             // PLR_TOM_* (player.h): 0 branco, 1 ambar, 2 acento, 3 vermelho, 4 verde
   const char *texto;        // frase antes da hora (ja traduzida); NULL = so a hora
   int semFim;               // 1 = sem "termina as"
   int pontos, ponto;        // > 0: N pontos (o ciclo da proporcao), `ponto` aceso

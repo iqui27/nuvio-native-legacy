@@ -1377,7 +1377,7 @@ static void travado(void) {
   char t[200];
   for (i = 0; i < motor.sala.n; i++) if (motor.sala.m[i].anf) a = &motor.sala.m[i];
   snprintf(t, sizeof t, i18n("Só %s controla nesta sala"), a ? a->nome : "");
-  player_toast_ex(t, 3500, "aj_users", 1);
+  player_toast_ex(t, 3500, "aj_users", PLR_TOM_LIMITE);
 }
 
 int juntos_ao_alternar(int tocandoAgora) {

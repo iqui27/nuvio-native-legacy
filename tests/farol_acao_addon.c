@@ -278,7 +278,7 @@ int main(void) {
   assert(farolacao_addon_isolar_lento() == FAAD_OK);
   assert(ilhaN == 1 && farolacao_addon_isolado(fkChave[1], NULL));
   assert(!strcmp(ilhaUlt.frase, FT_ADDON_ISOLADO) && !strcmp(ilhaUlt.titulo, "PenguPlay"));
-  assert(!strcmp(ilhaUlt.onde, FT_ADDON_DE_LADO) && ilhaUlt.desfazer && ilhaUlt.tipo == ILHA_INFO);
+  assert(!strcmp(ilhaUlt.onde, FT_ADDON_DE_LADO) && ilhaUlt.desfazer && ilhaUlt.tipo == ILHA_OK);
   ilhaUlt.desfazer(ilhaUlt.ctx);                       // o botao "Desfazer" da ilha
   assert(!farolacao_addon_isolado(fkChave[1], NULL) && farolacao_addon_isolados_n() == 0);
   mundo(1);

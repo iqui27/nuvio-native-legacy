@@ -50,6 +50,7 @@ int   legendasui_teste_foco(int *alvo, int *syncAcao);
 // Abre "Todas as legendas" ja no modo Segunda.
 void legendasui_abrir_segunda(void);
 void legendasui_abrir_todas(void);
+int  legendasui_total_todas(void);
 void legendasui_abrir_busca(void);        // procura nos add-ons e mostra por idioma
 const char *legendasui_tv_titulo(void);   // NULL = a lista antiga
 const char *legendasui_segunda_texto(void);   // o idioma, o estado ou "Desligada"

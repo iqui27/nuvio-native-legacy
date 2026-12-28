@@ -1079,6 +1079,9 @@ typedef enum {
   // Celular pareado na Busca e no Spotlight (dono, 25/12/2026): Perguntar | Sempre |
   // Nunca chamar o celular no lugar do teclado. LOCAL, append-only.
   AJ_BUSCA_CELULAR,
+  // Peso da hora na capsula do relogio (dono, 27/12/2026): Normal (24/500) ou
+  // Negrito (24/700), na mesma capsula. LOCAL, append-only.
+  AJ_RELOGIO_PESO,
   // Fluxo 11: controles e informacoes do player de filmes e series, por perfil nesta TV.
   AJ_PLR_BOTOES_LADO, AJ_PLR_INFO_POS,
   AJ_N
@@ -1196,6 +1199,7 @@ static const char *V_DESCANSO_ESTILO[] = { "Vitrine", "Relógio", "Só escurecer
 // Faixa de tamanho: o INDICE e o gravado; ajustes_tamanho_*_gb() devolve os GB.
 static const char *V_TAMANHO_GB[] = { "Sem limite", "1 GB", "2 GB", "4 GB", "8 GB", "15 GB", "30 GB" };
 static const int   TAMANHO_GB[]   = { 0, 1, 2, 4, 8, 15, 30 };
+static const char *V_RELOGIO_PESO[] = { "Normal", "Negrito" };
 static const char *V_RELOGIO_12H[] = { "24 horas", "12 horas (AM/PM)" };
 static const char *V_LAYOUT_AJUSTES[] = { "Painel", "Lista" };   // #339
 static const char *V_DESCANSO_FONTE[]  = { "Catálogo", "Minha lista e Continuar", "Escolhas do Sense" };
@@ -1578,10 +1582,8 @@ _Static_assert(sizeof V_IDIOMA / sizeof *V_IDIOMA == IDIOMA_N + 1,
 // vez de serem uma segunda lista escrita a mao aqui. LING_MAX_OPC e folga: se
 // linguas.c crescer, o excedente simplesmente nao aparece — melhor que ler
 // fora do vetor.
-// 36: a lista de linguas.c tem 34 entradas (2 acoes + 31 idiomas). O valor
-// anterior era 24 e TRUNCAVA em silencio — os idiomas do fim da lista existiam
-// em linguas.c e nao apareciam na tela.
-#define LING_MAX_OPC 36
+// As variantes regionais ate es-es ja ocupam 37 entradas (#1334).
+#define LING_MAX_OPC 48
 // TEMA: a cor de DESTAQUE, e so ela.
 //
 // O app web tem doze temas e cada um troca onze variaveis de CSS, o fundo
@@ -1729,6 +1731,9 @@ static void rotulosDeIdioma(void) {
     if (!strcmp(c, "~")) continue;
     V_TRAUD[nTrAud] = V_LINGUA[i]; TRAUD_COD[nTrAud++] = c;
   }
+}
+static const char *rotuloTrailerAudio(int v) {
+  return (v >= 0 && v < nTrAud) ? V_TRAUD[v] : "Automático";
 }
 
 // Natureza da linha.
@@ -2477,6 +2482,7 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Trazer a cópia"),
   ACAO("Tailscale"),
   ESC("Digitar pelo celular na busca",   V_BUSCA_CELULAR, 3),   // local: buscaCelularLocal
+  ESC("Números do relógio",              V_RELOGIO_PESO, 2),    // local: relogioPesoLocal
   ESC("Lado dos botões", V_LADO, 2),
   ESC("Informações do botão", V_PLR_INFO_POS, 2),
 };
@@ -2950,6 +2956,7 @@ static const char *CHAVE[] = {
   "-copiaTrazer",
   "-tailnet",
   "buscaCelularLocal",
+  "relogioPesoLocal",
   "plrBotoesLadoLocal", "plrInfoPosLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
@@ -3319,6 +3326,7 @@ static int valor[] = {
   0, /* trazer a copia: acao */
   0, /* tailscale: acao */
   0, /* buscaCelularLocal: Perguntar */
+  0, /* relogioPesoLocal: Normal */
   0, 0, /* player: botoes a direita, informacoes ao lado */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
@@ -3353,6 +3361,7 @@ static const int valorPadrao[] = {
   0, /* trazer a copia: acao */
   0, /* tailscale: acao */
   0, /* buscaCelularLocal: Perguntar */
+  0, /* relogioPesoLocal: Normal */
   0, 0, /* player: botoes a direita, informacoes ao lado */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
@@ -4475,6 +4484,7 @@ void ajustes_teste_vidro_env(void) {
 int ajustes_relogio_ligado(void) { return lig(AJ_RELOGIO); }
 int ajustes_relogio_pos(void) { return valor[AJ_RELOGIO_POS]; }
 int ajustes_classif_player(void) { return lig(AJ_PLR_CLASSIF); }
+int ajustes_relogio_negrito(void) { return valor[AJ_RELOGIO_PESO] == 1; }
 int ajustes_relogio_12h(void) { return valor[AJ_RELOGIO_12H] == 1; }
 // GB da faixa de tamanho da escolha automatica; 0 = "Sem limite".
 int ajustes_tamanho_max_gb(void) { int v = valor[AJ_TAM_MAX]; return v < 0 || v >= (int)(sizeof TAMANHO_GB / sizeof *TAMANHO_GB) ? 0 : TAMANHO_GB[v]; }
@@ -8448,7 +8458,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE: /* tela de descanso: desta TV */
     case AJ_ENQUETES:       /* o web nao tem a ilha; a conta guarda o opt-out por outro caminho (enquete.c) */
     case AJ_RELOGIO: case AJ_RELOGIO_POS: case AJ_SAIDA_PLAYER: /* o web nao tem a ilha */
-    case AJ_RELOGIO_12H:    /* formato da hora: desta TV */
+    case AJ_RELOGIO_12H: case AJ_RELOGIO_PESO:   /* formato e peso da hora: desta TV */
     case AJ_PLR_CLASSIF:    /* o web nao tem esta escolha */
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: /* conquistas: por perfil desta TV */
     case AJ_CW_RETIDO_TAMBEM: /* o web nao tem a ilha */
@@ -8588,7 +8598,7 @@ static int soNaTv(int op) {
     case AJ_DVR_SMB_PASS: case AJ_DVR_SMB_TESTAR:
     case AJ_P2P_LIGADO: case AJ_JF_LIGADO: case AJ_POSTER_PROV: case AJ_EPG_PAIS:
     case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER:
-    case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: case AJ_RELOGIO_12H:
+    case AJ_P2P_LIMITE: case AJ_P2P_DESTINO: case AJ_RELOGIO_12H: case AJ_RELOGIO_PESO:
     case AJ_AUDIO_OFFSET: case AJ_DTS_AC3: case AJ_ANDROID_ESTEREO: case AJ_DV_MKV: case AJ_DV7: case AJ_DV7_MAPPING: case AJ_DV_AUDIO: case AJ_MP4_BD_TEST: case AJ_HDR10P_STRIP:
     case AJ_EXT_AUDIO: case AJ_EXT_AUDIO_CACHE: case AJ_EXT_AUDIO_PASSO: case AJ_EXT_AUDIO_GRANDE: case AJ_EXT_AUDIO_MODO: case AJ_EXT_AUDIO_SERIE: case AJ_EXT_AUDIO_SEGUIR: case AJ_EXT_AUDIO_AVISO: case AJ_EXT_AUDIO_AUTO: case AJ_EXT_AUDIO_COPIAS: case AJ_EXT_AUDIO_ORDEM:
     case AJ_RETOMADA_MORNA: case AJ_MANTER_PRAZO: case AJ_BUFFER:
@@ -11294,6 +11304,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_MENU_CARTAZ: return "Ligado (padrão): o menu de contexto traz o cartaz ampliado com logo, notas e sinopse, e a Home continua atrás. Desligado: só a lista de ações ao lado do cartaz, sem ampliar. Vale só nesta TV.";
     case AJ_ABERTURA_FUNDO: return "O fundo da tela Cinema da abertura. Desligado: preto. Arte (padrão): o backdrop do título, nítido, com véu escuro. Arte borrada: o mesmo backdrop, desfocado e escurecido, como sempre. Vale só nesta TV.";
     case AJ_PLR_CLASSIF: return "Ligado (padrão): no começo do filme, a ilha mostra a classificação indicativa e os avisos do guia parental (violência, nudez, palavrões). Desligado: o player não mostra nada disso.";
+    case AJ_RELOGIO_PESO: return "Negrito deixa a hora do canto mais grossa. O tamanho da pílula não muda. Vale só nesta TV.";
     case AJ_RELOGIO_12H: return "Como a hora aparece no relógio, na tela de descanso, no fim do filme e no guia de TV: 18:30 ou 6:30 PM.";
     case AJ_RELOGIO_POS: return "Em que canto de cima fica a pílula do relógio e dos avisos. Automática fica à direita, em qualquer layout. Esquerda no layout Dinâmica fica ao lado da pílula do menu.";
     case AJ_AVANCADAS: return "Mostra, em todas as categorias, as opções técnicas marcadas como Avançado. Vale só para esta TV.";
@@ -14720,10 +14731,7 @@ static const char *textoValor(int op) {
     int v = valor[op];
     return (v >= 0 && v < nLingua && V_LINGUA[v]) ? V_LINGUA[v] : "Da conta";
   }
-  if (op == AJ_TRAILER_AUDIO) {
-    int v = valor[op];
-    return (v >= 0 && v < nTrAud) ? V_TRAUD[v] : "Automático";
-  }
+  if (op == AJ_TRAILER_AUDIO) return rotuloTrailerAudio(valor[op]);
   if (op == AJ_TEX_MB && valor[op] > 0 && valor[op] < 7 && texAcima(valor[op])) {
     static char tex[96];
     texValorTexto(valor[op], tex, sizeof tex);
@@ -15235,7 +15243,7 @@ static AjPreview familiaPreviaOpcao(int op) {
       return AJPV_CARTAZ;
     case AJ_IDIOMA: case AJ_ANIM: case AJ_TEMA: case AJ_ARTE_TOM:
     case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ESTILO: case AJ_FUNDO_ACENTO:
-    case AJ_RELOGIO: case AJ_RELOGIO_POS: case AJ_SAIDA_PLAYER: case AJ_RELOGIO_12H:
+    case AJ_RELOGIO: case AJ_RELOGIO_POS: case AJ_SAIDA_PLAYER: case AJ_RELOGIO_12H: case AJ_RELOGIO_PESO:
     case AJ_TAMANHO_UI: case AJ_ESCALA_TEXTO: case AJ_DET_ESPACO: case AJ_TAMANHO_AJUSTES: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_TECLADO_ANDROID: case AJ_FUNDO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE:
     case AJ_AVANCADAS: case AJ_LOGO_APP: case AJ_ABERTURA:
     case AJ_ESMAECER: case AJ_BRILHO_PLAYER: case AJ_HDR_UI: case AJ_MANTER_VIDEO:

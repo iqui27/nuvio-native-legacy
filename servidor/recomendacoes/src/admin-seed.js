@@ -122,7 +122,7 @@ export async function semearDadosSinteticos(env, {
   const tsHoje = (segAtras) => Math.max(inicioHoje + 30, agora - segAtras);
   const tsMes = (segAtras) => Math.max(inicioMes + 60, agora - segAtras);
 
-  // 4. Eventos de telemetria sinteticos nos 5 recursos.
+  // 4. Eventos de telemetria sinteticos nos recursos.
   // DEV: varios eventos com custos confirmed/estimated/unavailable, cache_hit ($0),
   // fallback e erros (http_429, http_5xx, timeout), totalizando ~R$ 8,11 no mes
   // contra orcamento mensal de R$ 10,00 (81.1%) -> alerta "aviso" (>=80% e <100%).
@@ -138,6 +138,11 @@ export async function semearDadosSinteticos(env, {
     { ts: tsHoje(2400), ambiente: "dev", recurso: "farol_assistente", provedor: "openai", modelo: "gpt-4o-mini", status: "ok", latencia_ms: 610, cache_hit: 0, fallback_used: 0, input_tokens: 280000, output_tokens: 120000 },
     { ts: tsHoje(4200), ambiente: "dev", recurso: "farol_assistente", provedor: "gemini", modelo: "gemini-2.5-flash", status: "ok", latencia_ms: 540, cache_hit: 0, fallback_used: 0, input_tokens: 240000, output_tokens: 95000 },
     { ts: tsHoje(6000), ambiente: "dev", recurso: "farol_assistente", provedor: "local", modelo: "regras-locais", status: "ok", latencia_ms: 14, cache_hit: 0, fallback_used: 0, input_tokens: null, output_tokens: null, unit_type: "none" },
+
+    // farol_compor (cena da Home) + farol_escolha (escolha guiada)
+    { ts: tsHoje(1000), ambiente: "dev", recurso: "farol_compor", provedor: "openai", modelo: "gpt-4o-mini", status: "ok", latencia_ms: 730, cache_hit: 0, fallback_used: 0, input_tokens: 42000, output_tokens: 9000 },
+    { ts: tsHoje(1100), ambiente: "dev", recurso: "farol_compor", provedor: "openai", modelo: "gpt-4o-mini", status: "ok", latencia_ms: 6, cache_hit: 1, fallback_used: 0, input_tokens: null, output_tokens: null, billable_units: 0, unit_type: "none" },
+    { ts: tsHoje(2000), ambiente: "dev", recurso: "farol_escolha", provedor: "openai", modelo: "gpt-4o-mini", status: "ok", latencia_ms: 540, cache_hit: 0, fallback_used: 0, input_tokens: 18000, output_tokens: 3000 },
 
     // selecao_fontes (ok + erro 429 + modelo sem tarifa -> unavailable!)
     { ts: tsHoje(1200), ambiente: "dev", recurso: "selecao_fontes", provedor: "openai", modelo: "gpt-4o-mini", status: "ok", latencia_ms: 360, cache_hit: 0, fallback_used: 0, input_tokens: 300000, output_tokens: 80000 },
@@ -290,4 +295,100 @@ export async function semearDadosSinteticos(env, {
   });
 
   return { ok: true, agora };
+}
+
+// Dados ficticios das abas "TVs" e "Uso do app". As tabelas sao do app inteiro
+// e so existem no banco local do painel; producao nunca passa por aqui.
+export async function semearOperacaoSintetica(env, { agora = Math.floor(Date.now() / 1000) } = {}) {
+  const por = (sql, linhas) => env.DB.batch(linhas.map((l) => env.DB.prepare(sql).bind(...l)));
+  const DIA = 86400, HORA = 3600, hoje = Math.floor(agora / DIA);
+  for (const t of ["registro", "farol_registro", "farol_conhecido", "triagem", "vaitocar", "enquete", "enquete_opcao",
+    "enquete_voto", "enquete_optout", "sala", "convite", "grupo_rodada", "pessoa", "contato", "rec", "diario_rev", "resenha",
+    "companion_tv", "companion_dispositivo", "companion_push", "ident_hora", "limite"]) {
+    await env.DB.prepare(`DELETE FROM ${t}`).bind().run();
+  }
+
+  // Reproducao: a semana atual falha mais que a anterior, puxada por HEVC/DV em MKV.
+  const tocar = [
+    ["webos", "OLED55C9PSA", "05.30.25", "mkv", "hevc", "eac3", "dv", 1, "tocou", 210, 260],
+    ["webos", "OLED55C9PSA", "05.30.25", "mkv", "hevc", "truehd", "dv", 1, "decoder", 64, 12],
+    ["webos", "OLED55C9PSA", "05.30.25", "mkv", "hevc", "dts", "dv", 1, "sem_audio", 31, 9],
+    ["tizen", "QN55Q80AAG", "7.0", "mp4", "h264", "aac", "sdr", 0, "tocou", 180, 170],
+    ["tizen", "QN55Q80AAG", "7.0", "hls", "h264", "aac", "sdr", 0, "prazo", 22, 8],
+    ["android", "TCL-55C825", "11", "mkv", "hevc", "eac3", "hdr10", 0, "tocou", 340, 330],
+    ["android", "TCL-55C825", "11", "mkv", "av1", "opus", "hdr10", 0, "nao_abriu", 17, 6],
+    ["android", "?", "?", "ts", "h264", "aac", "sdr", 1, "travou", 9, 5],
+  ];
+  await por("INSERT INTO vaitocar (dia, plataforma, modelo, firmware, container, video, audio, hdr, mbps, altura, resultado, trocou, n) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 20, 2160, ?, ?, ?)",
+    tocar.flatMap(([p, m, f, c, v, a, h, troca, r, n, antes]) => [
+      [hoje - 2, p, m, f, c, v, a, h, r, troca, n], [hoje - 9, p, m, f, c, v, a, h, r, troca, antes]]));
+
+  const reg = (pessoa, versao, plataforma, tipo, atras) => [pessoa, versao, plataforma, `28/12 10:00${tipo}`, "registro de exemplo", agora - atras];
+  await por("INSERT INTO registro (pessoa, versao, plataforma, quando, texto, criado) VALUES (?, ?, ?, ?, ?, ?)", [
+    ...Array.from({ length: 14 }, (_, i) => reg(`nuvio:ex${i}:1`, "2.0.8", ["webos", "tizen_tpk", "android"][i % 3], " (auto)", HORA * (i + 1))),
+    ...Array.from({ length: 5 }, (_, i) => reg(`nuvio:ey${i}:1`, "2.1.0", ["webos", "android"][i % 2], " (auto)", HORA * (i + 2))),
+    ...Array.from({ length: 3 }, (_, i) => reg(`nuvio:ez${i}:1`, "2.0.6", "tizen_wgt", " (auto)", HORA * (i + 5))),
+    ...Array.from({ length: 6 }, (_, i) => reg("arranque:tcl", "2.1.0", "android", "", DIA * (i % 3) + HORA)),
+    reg("nuvio:ex1:1", "2.0.8", "tizen_tpk", "", 2 * HORA),
+    reg("nuvio:ey0:1", "2.1.0", "webos", "", 30 * HORA),
+  ]);
+
+  await por("INSERT INTO farol_registro (id, criado, janela, pessoa_h, versao, plataforma, so_maior, codigo, fp, fingerprint, vezes, json) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, '{}')",
+    [["ums_204", "webos", 4, "2.1.0"], ["ums_204", "webos", 4, "2.1.0"], ["ums_204", "webos", 5, "2.0.8"], ["m3_4003", "android", 11, "2.1.0"],
+      ["m3_4003", "android", 11, "2.1.0"], ["tpk_http", "tizen_tpk", 7, "2.0.8"]].map(([cod, plat, so, ver], i) =>
+      [(1 << 29) + 1 + i, agora - (i + 1) * 5 * HORA, hoje, `h${i}`, ver, plat, so, cod, `fp${i}`, i + 1]));
+  await por("INSERT INTO farol_conhecido (codigo, plataforma, so_maior, estado, versao, nota_pt, nota_en) VALUES (?, ?, NULL, ?, ?, ?, ?)", [
+    ["tpk_http", "tizen_tpk", "corrigido", "2.1.0", "Atualize o Nuvio para voltar a tocar.", "Update Nuvio to play again."],
+  ]);
+  await por("INSERT INTO triagem (criado, ultimo_log, padrao, versao, plataforma, ocorrencias, pessoas, issue, estado) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)", [
+    [agora - 8 * HORA, "áudio some ao trocar de fonte", "2.1.0", "webos", 41, 12, 1391, "regrediu"],
+    [agora - 8 * HORA, "legenda atrasada depois de pular", "2.1.0", "android", 18, 7, null, "novo"],
+    [agora - 8 * HORA, "arte da Home demora a aparecer", "2.0.8", "tizen_tpk", 33, 9, 676, "conhecido"],
+    [agora - 8 * HORA, "login pede para entrar de novo", "2.0.6", "tizen_wgt", 4, 3, 1102, "corrigido-em-2.0.8"],
+  ]);
+
+  await por("INSERT INTO pessoa (id, nome, criado, visto) VALUES (?, 'Exemplo', ?, ?)",
+    Array.from({ length: 48 }, (_, i) => [`nuvio:ex${i}:1`, agora - (i + 1) * 1.5 * DIA, agora - Math.floor(i * i * 0.012 * DIA)]).map(([a, b, c]) => [a, Math.floor(b), Math.max(Math.floor(b), c)]));
+  await por("INSERT INTO contato (a, b, criado) VALUES (?, ?, ?)", [["nuvio:ex1:1", "nuvio:ex2:1", agora], ["nuvio:ex2:1", "nuvio:ex1:1", agora], ["nuvio:ex3:1", "nuvio:ex1:1", agora]]);
+  await por("INSERT INTO rec (de, para, criado, imdb, aberto) VALUES ('nuvio:ex1:1', 'nuvio:ex2:1', ?, ?, ?)",
+    Array.from({ length: 9 }, (_, i) => [agora - i * 12 * HORA, `tt000000${i}`, i % 3 === 0 ? 0 : 1]));
+  await por("INSERT INTO diario_rev (pessoa, rev) VALUES (?, 3)", Array.from({ length: 11 }, (_, i) => [`nuvio:ex${i}:1`]));
+  await por("INSERT INTO resenha (pessoa, imdb, criado, atualizado) VALUES (?, 'tt0000001', ?, ?)",
+    Array.from({ length: 7 }, (_, i) => [`nuvio:ex${i}:1`, agora - i * 2 * DIA, agora]));
+  await por("INSERT INTO companion_tv (tv_id, conta, nome_tv, criado, atualizado) VALUES (?, ?, 'TV de exemplo', ?, ?)",
+    Array.from({ length: 6 }, (_, i) => [`tv${i}`, `c${i}`, agora - i * 3 * DIA, agora]));
+  await por("INSERT INTO companion_dispositivo (tv_id, cel_id, conta, nome, segredo_hash, estado, criado, visto_em) VALUES (?, ?, ?, 'Celular de exemplo', '', ?, ?, ?)",
+    Array.from({ length: 8 }, (_, i) => [`tv${i % 6}`, `cel${i}`, `c${i % 6}`, i === 7 ? "pendente" : "ativo", agora - i * DIA, agora - i * 2 * DIA]));
+  await por("INSERT INTO companion_push (tv_id, cel_id, endpoint, p256dh, auth, atualizado) VALUES (?, ?, 'https://push.invalid', '', '', ?)",
+    [["tv0", "cel0", agora], ["tv1", "cel1", agora], ["tv2", "cel2", agora]]);
+  await por("INSERT INTO sala (id, codigo, anfitriao, ep, criado, expira) VALUES (?, ?, 'nuvio:ex1:1', 'tt0000001', ?, ?)",
+    [["s1", "AAAAA1", agora - HORA, agora + HORA], ["s2", "AAAAA2", agora - HORA, agora + 2 * HORA]]);
+  await por("INSERT INTO convite (sala, para, de, criado, estado) VALUES (?, ?, 'nuvio:ex1:1', ?, ?)",
+    [["s1", "nuvio:ex2:1", agora, 1], ["s1", "nuvio:ex3:1", agora, 0], ["s2", "nuvio:ex4:1", agora, 2]]);
+  await por("INSERT INTO grupo_rodada (id, codigo, anfitriao, conta, criado, expira) VALUES ('g1', 'BBBBB1', 'nuvio:ex1:1', 'c1', ?, ?)", [[agora, agora + HORA]]);
+
+  await por("INSERT INTO enquete (id, pergunta, inicio, fim, ativa) VALUES (?, ?, ?, ?, ?)", [
+    ["ex-som", "Qual ajuste de som faz mais falta?", agora - 3 * DIA, agora + 4 * DIA, 1],
+    ["ex-home", "O que você quer ver primeiro na Home?", agora - 30 * DIA, agora - 23 * DIA, 1],
+  ]);
+  await por("INSERT INTO enquete_opcao (enquete, idx, texto) VALUES (?, ?, ?)", [
+    ["ex-som", 1, "Equalizador"], ["ex-som", 2, "Atraso do áudio"], ["ex-som", 3, "Volume por perfil"],
+    ["ex-home", 1, "Continuar assistindo"], ["ex-home", 2, "Novidades"],
+  ]);
+  await por("INSERT INTO enquete_voto (enquete, pessoa, opcao, criado) VALUES (?, ?, ?, ?)", [
+    ...Array.from({ length: 21 }, (_, i) => ["ex-som", `nuvio:ex${i}:1`, i % 5 === 0 ? 3 : (i % 2) + 1, agora - DIA]),
+    ...Array.from({ length: 30 }, (_, i) => ["ex-home", `nuvio:ex${i}:1`, i % 4 === 0 ? 2 : 1, agora - 25 * DIA]),
+  ]);
+  await por("INSERT INTO enquete_optout (pessoa, criado) VALUES (?, ?)", [["nuvio:ex40:1", agora]]);
+
+  const h = Math.floor(agora / HORA) * HORA;
+  await por("INSERT INTO ident_hora (hora, verif, recusa, local, assinatura) VALUES (?, ?, ?, ?, ?)",
+    Array.from({ length: 20 }, (_, i) => [h - i * HORA, 30, 2, 4, 55]));
+  await por("INSERT INTO limite (chave, janela, n, expira) VALUES (?, ?, ?, ?)", [
+    ["farol_busca:dia", hoje, 3120, agora + DIA], ["farol_assist:dia", hoje, 870, agora + DIA], ["farol_llm:dia", hoje, 16900, agora + DIA],
+    ["ia_legenda:dia", hoje, 240, agora + DIA], ["farol:dia", hoje, 61, agora + DIA], ["vaitocar:global", Math.floor(agora / HORA), 410, agora + HORA],
+  ]);
+  return { ok: true };
 }

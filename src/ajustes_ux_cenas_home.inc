@@ -253,6 +253,17 @@ static void ajcHRelogio12(int op) {
   ajcHSeta(320, 160);
   ajc_icone("aj_clock", 320, 272, 40, 0.5f);
 }
+// Peso da hora: a mesma hora em 500 e em 700, a atual em foco.
+static void ajcHRelogioPeso(int op) {
+  int on = valor[op] == 1, i;
+  for (i = 0; i < 2; i++) {
+    float x = 40 + i * 300;
+    ajcHLado(i, on, x, 100, 260, 120, 24);
+    ajcTexto("20:30", 54, i ? 1 : 0, x + 40, 124, 1);
+  }
+  ajcHSeta(320, 160);
+  ajc_icone("aj_clock", 320, 272, 40, 0.5f);
+}
 // --- FILEIRAS -----------------------------------------------------------------------------
 // Ordenar e ativar: as fileiras trocam de lugar, e cada uma tem sua chave.
 static void ajcHOrdem(void) {
@@ -758,6 +769,7 @@ static int ajcNovaHome(int sec, int op) {
     case AJ_MIC_BUSCA: ajcHMicBusca(op); return 1;
     case AJ_RELOGIO: ajcHRelogio(op); return 1;
     case AJ_RELOGIO_12H: ajcHRelogio12(op); return 1;
+    case AJ_RELOGIO_PESO: ajcHRelogioPeso(op); return 1;
     case AJ_FIL_ORDEM: ajcHOrdem(); return 1;
     case AJ_FIL_LIMITE: ajcHLimite(); return 1;
     case AJ_ITENS_FILEIRA: ajcHItens(); return 1;

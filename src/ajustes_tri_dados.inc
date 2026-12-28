@@ -624,6 +624,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_ANIM, 69, "aj_sliders-horizontal" },
   { AJ_RELOGIO, 69, "aj_circle-help" },
   { AJ_RELOGIO_12H, 69, "aj_circle-help" },
+  { AJ_RELOGIO_PESO, 69, "aj_type" },
   { AJ_ESMAECER, 70, "aj_tv" },
   { AJ_DESCANSO_ESTILO, 70, "aj_sliders-horizontal" },
   { AJ_DESCANSO_FONTE, 70, "aj_type" },

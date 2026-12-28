@@ -531,6 +531,7 @@ export async function obterMetricasFarol(env, {
   }
 
   let linhas = [];
+  let bancoIndisponivel = !env?.DB;
   if (env?.DB) {
     try {
       const res = await env.DB.prepare(
@@ -540,6 +541,7 @@ export async function obterMetricasFarol(env, {
       linhas = res?.results || [];
     } catch {
       linhas = [];
+      bancoIndisponivel = true;
     }
   }
 
@@ -581,6 +583,7 @@ export async function obterMetricasFarol(env, {
       metrica: DEFINICAO_METRICA_FAROL.metrica,
       nome: DEFINICAO_METRICA_FAROL.nome,
       status: "unavailable",
+      banco_indisponivel: bancoIndisponivel,
       coleta_ativa: false,
       origem_dados: null,
       taxa_pct: null,
@@ -637,6 +640,7 @@ export async function obterMetricasFarol(env, {
     metrica: DEFINICAO_METRICA_FAROL.metrica,
     nome: DEFINICAO_METRICA_FAROL.nome,
     status: "available",
+    banco_indisponivel: false,
     coleta_ativa: false,
     origem_dados: [...origens].sort().join(",") || "sintetico",
     taxa_pct: arredondar((totalSucesso / totalElegiveis) * 100, 2),
