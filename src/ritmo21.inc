@@ -13,7 +13,7 @@ typedef struct {
   uint64_t identidade;
   double relogio, atrasoSom;
   float tempoClick, fracao;
-  int click;
+  int click, proximoIcone;
 } Ritmo21;
 static Ritmo21 rt;
 static int rtMudo; // Só para esta execução. Não grava nas preferências do perfil.

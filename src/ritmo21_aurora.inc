@@ -302,18 +302,29 @@ static void auPreparar(const R21Quadro *q,float t) {
   } else if (q->cap==7 && t>.45f && t<4.16f) {
     // Distribua os pedidos durante o Companion. O primeiro quadro da onda
     // não deve competir com a leitura de dezenas de pequenos ícones.
+    enum { porGrupo=4, grupos=(rtmTotal+porGrupo-1)/porGrupo };
+    if (q->numDestaques<=0) return;
     int grupo=(int)((t-.45f)*5);
-    int fim=SDL_min(q->numDestaques,4*(grupo+1));
-    for (int j=grupo*4;j<fim;j++) {
+    int inicio=porGrupo*grupo;
+    int qtd=SDL_max(0,SDL_min(porGrupo,q->numDestaques-inicio));
+    // A fila pode descartar uma leitura antiga sob pressão. Na passagem para
+    // o mural, revisite as 52 peças em até sete quadros, sem pedir todas de vez.
+    if (grupo>=grupos) {
+      inicio=rt.proximoIcone;
+      qtd=SDL_min(8,q->numDestaques);
+      rt.proximoIcone=(inicio+qtd)%q->numDestaques;
+    }
+    for (int i=0;i<qtd;i++) {
+      int j=(inicio+i)%q->numDestaques;
       rtmPeca p=rtmLer(q->mural[j],0,q->temTv);
       char caminho[700];
-      int n=snprintf(caminho,sizeof caminho,"%s/aj_%s.png",dirArte,p.icone);
+      int n=snprintf(caminho,sizeof caminho,"%s/icones/aj_%s.png",dirArte,p.icone);
       if (n>0 && n<(int)sizeof caminho) (void)tex_obter_larg(caminho,49);
     }
-    if (grupo==13 || grupo==14) {
+    if (grupo==grupos || grupo==grupos+1) {
       auAquecer("ritmo21/marca.png",108);
-      auAquecer("aj_grid-2x2.png",23); auAquecer("aj_list.png",23);
-      auAquecer("aj_layers.png",23); auAquecer("aj_check.png",23);
+      auAquecer("icones/aj_grid-2x2.png",23); auAquecer("icones/aj_list.png",23);
+      auAquecer("icones/aj_layers.png",23); auAquecer("icones/aj_check.png",23);
     }
   }
 }

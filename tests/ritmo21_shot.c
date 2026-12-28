@@ -33,6 +33,38 @@ static void provarToque(void) {
   assert(alvo(1690,981).a==passos.a);
   novidades21_fechar();
 }
+// A primeira e a última peça, além dos quatro controles, devem estar
+// disponíveis antes da onda. tex_aspecto só consulta o cache, sem pedir a arte.
+static void provarPreCargaMural(void) {
+  static const char *const caminhos[] = {
+    "deploy/app/art/icones/aj_messages-square.png", "deploy/app/art/icones/aj_activity.png",
+    "deploy/app/art/icones/aj_grid-2x2.png", "deploy/app/art/icones/aj_list.png",
+    "deploy/app/art/icones/aj_layers.png", "deploy/app/art/icones/aj_check.png"
+  };
+  abrirRitmo(0); ok();
+  // No capítulo do Companion, percorra os lotes de quatro peças a cada 200 ms.
+  avancar(48.55f);
+  for (int i=0;i<15;i++) {
+    if (i) avancar(.20f);
+    quadro();
+  }
+  // A leitura é assíncrona. Mantenha o tempo da cena parado em 51,35 s.
+  Uint32 inicio=SDL_GetTicks();
+  for (;;) {
+    const char *ausente=NULL;
+    for (size_t i=0;i<sizeof caminhos/sizeof *caminhos;i++) {
+      if (tex_aspecto(caminhos[i])<=0) { ausente=caminhos[i]; break; }
+    }
+    if (!ausente) break;
+    if (SDL_GetTicks()-inicio>4000u) {
+      fprintf(stderr,"Mural sem pré-carga de %s\n",ausente);
+      abort();
+    }
+    SDL_Delay(8);
+    quadro();
+  }
+  novidades21_fechar();
+}
 // No instante do fim só muda a origem dos comandos. A imagem já está pronta.
 static void provarMuralFinal(void) {
   for (int novo=0;novo<2;novo++) {
@@ -179,6 +211,7 @@ int main(int argc,char **argv) {
   perfis_invalidar_sessao(); avancar(.06f);
   assert(!novidades21_aberto());
   provarToque();
+  provarPreCargaMural();
   provarMuralFinal();
   if (getenv("N21_IDIOMAS")) provarIdiomas();
   else provarGuia();

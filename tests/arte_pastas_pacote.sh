@@ -62,6 +62,11 @@ grep -hoE '"[a-zA-Z0-9_./-]+\.(png|jpg|webp)"' src/ritmo21_*.inc |
 [ -s "$work/imagens" ] || { echo "arte pacote: nenhuma imagem do guia FAIL"; exit 1; }
 printf '%s\n' ritmo21/{amanhecer.wav,aurora.wav,marca.png,edicao-0.png,edicao-1.png,fluxo-5.png} \
   ritmo21/{vinheta-{0..7}.jpg,lente-{0..7}.png,studio-{3,5,11}.png} >> "$work/imagens"
+# Os ícones dos destaques são montados pelo nome, sem a extensão no mural.
+sed -nE 's/.*return \(rtmPeca\)\{[[:space:]]*"([a-zA-Z0-9_-]+)".*/icones\/aj_\1.png/p' \
+  src/ritmo21_mural.inc > "$work/icones-mural"
+[ -s "$work/icones-mural" ] || { echo "arte pacote: nenhum ícone do mural FAIL"; exit 1; }
+cat "$work/icones-mural" >> "$work/imagens"
 sort -u "$work/imagens" > "$work/todas-imagens"
 while IFS= read -r f; do
   [ -s "$stage/$f" ] && cmp -s "deploy/app/art/$f" "$stage/$f" && cmp -s "$stage/$f" "$nativo/$f" ||
