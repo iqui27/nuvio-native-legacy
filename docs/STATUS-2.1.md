@@ -152,6 +152,8 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 
 ## Pendências objetivas por bloco
 
+- TV ao vivo, revisão de [#1488](https://github.com/iqui27/nuvio-native-legacy/pull/1488) (`335b0776a`) sobre #1470. Correção empilhada em `devin/1798497699-siglas-classificacao`, commit `80a1e4364`. O teste de classificação via i18n encontrou quatro idiomas com colunas repetidas antes e zero depois. Varredura idêntica à base e testes de idioma e esportes passaram. Pendentes revisão nativa das siglas, capturas 1920×1080 e TV física.
+
 ### Próximas ações imediatas
 
 1. **Validação física/visual da fila mergeada:** executar as capturas externas 1920×1080 e os testes em Samsung/webOS/Android listados abaixo. O merge não substitui essa validação e nenhuma issue deve ser fechada sem evidência.
