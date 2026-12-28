@@ -4250,7 +4250,13 @@ int ajustes_fonte_precarregar(void) {
   return 0;
 #endif
 }
-int ajustes_cw_proximo(void) { return lig(AJ_CW_PROXIMO); }
+// A busca do Simkl consulta o ajuste fora da UI. Publique o valor do perfil
+// ativo na carga e na gravacao, inclusive ao editar outro perfil.
+static int cwProximoEspelho = 1;
+static void cwProximoPublicar(void) {
+  if (!edPerfil) __atomic_store_n(&cwProximoEspelho, lig(AJ_CW_PROXIMO), __ATOMIC_RELEASE);
+}
+int ajustes_cw_proximo(void) { return __atomic_load_n(&cwProximoEspelho, __ATOMIC_ACQUIRE); }
 int ajustes_busca_nuvio(void) { int v = valor[AJ_BUSCA_NUVIO]; return v < 0 || v > 2 ? 0 : v; }
 int ajustes_busca_celular(void) { int v = valor[AJ_BUSCA_CELULAR]; return v < 0 || v > 2 ? 0 : v; }
 void ajustes_definir_busca_celular(int v) {
@@ -7019,6 +7025,7 @@ void ajustes_dir(const char *dir) {
     ajEpgMemoriaAplicar();
     legenda2_atualizar_offset_manual(ajustes_leg2_atraso());
     ajSombraSync();
+    cwProximoPublicar();
     assMotorPublicar();
     farolAvisosPublicar();
     dormiuPublicar();
@@ -7457,6 +7464,7 @@ void ajustes_dir(const char *dir) {
   ppReconciliar();
   previaAplicar();
   ajSombraSync();   // o que veio do disco nao e mudanca de ninguem
+  cwProximoPublicar();
   assMotorPublicar();   // o espelho do motor ASS reflete o arquivo inteiro lido
   farolAvisosPublicar();
   dormiuPublicar();
@@ -7526,6 +7534,7 @@ static int gravar(void) {
   memcpy(vv, valor, sizeof vv);
   if (edPerfil) for (i = 0; i < AJ_N; i++) if (dePerfil(i)) vv[i] = edSalvo[i];
   if (!gravarArquivoVetor(vv)) return 0;
+  cwProximoPublicar();
   ajSenseGen++;
   // SAMSUNG (#85, 21/09/2026): o arquivo fica no IDBFS, e o IDBFS so vai ao
   // IndexedDB quando alguem marca o sistema de arquivos como sujo. Este
@@ -8651,6 +8660,7 @@ void ajustes_perfil_padrao(void) {
     perfilAntesPadraoOk = 1;
   }
   for (i = 0; i < AJ_N; i++) if (dePerfil(i)) valor[i] = valorPadrao[i];
+  cwProximoPublicar();
   if (perfis_ativo() == herdPerfil)
     for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
   bibliotecaFonteEscolhida = 0;
@@ -8838,6 +8848,7 @@ int ajustes_perfil_restaurar(int perfil) {
     if (tem[i] && v[i] != valor[i]) { valor[i] = v[i]; mudou++; }
     else if (antesOk && valor[i] != perfilAntesPadrao[i]) mudou++;
   if (mudou) {
+    cwProximoPublicar();
     gravar();
     aplicarIdioma(AJ_LEG_LINGUA);
     aplicarIdioma(AJ_LEG_LINGUA2);
@@ -13309,6 +13320,7 @@ static int definirValorDireto(int op, int novo) {
   if (!edPerfil && op == AJ_AJUSTES_DO_PRINCIPAL) {
     if (novo == 0) ajustes_heranca_aplicar_ativo();
     else ajustes_heranca_restaurar_base();
+    cwProximoPublicar();
     aplicarIdioma(AJ_LEG_LINGUA);
     aplicarIdioma(AJ_LEG_LINGUA2);
     aplicarIdioma(AJ_AUD_LINGUA);
@@ -16175,7 +16187,11 @@ int ajustes_shot_valor(const char *chave, int v) {
   for (i = 0; i < AJ_N; i++) {
     const char *c = CHAVE[i];
     if (c && c[0] == '-') c++;
-    if (c && !strcmp(c, chave)) { valor[i] = v; return 1; }
+    if (c && !strcmp(c, chave)) {
+      valor[i] = v;
+      if (i == AJ_CW_PROXIMO) cwProximoPublicar();
+      return 1;
+    }
   }
   return 0;
 }

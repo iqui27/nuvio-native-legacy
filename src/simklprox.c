@@ -28,6 +28,11 @@ static int eOutra(const SimklProxPedido *p, const SimklepsLista *l, int linha) {
   return 0;
 }
 
+// A list can end a season with a bonus episode Simkl does not count (Dragon Ball
+// Kai S1E98). More rows than this are episodes not watched yet, maybe a whole
+// season of them.
+#define SOBRA_MAX 2
+
 int simklprox_escolher(const SimklProxPedido *p, SimklepsFonte fonte, const SimklepsLista *lista,
                        const SimklepsLista *nuvio, const SimklepsLista *cinemeta,
                        SimklProx *r, unsigned *falta) {
@@ -50,8 +55,17 @@ int simklprox_escolher(const SimklProxPedido *p, SimklepsFonte fonte, const Simk
     for (int i = 0; i < p->n; i++) if (linha[i] > fim) fim = linha[i];
     if (p->n) prox = simkleps_proximo(lista, fim);
     else for (int i = 0; i < lista->n && prox < 0; i++) if (lista->l[i].t == 1 && lista->l[i].e == 1) prox = i;
-    if (prox >= 0 && simkleps_mesmo(p->data, p->titulo, lista->l[prox].data, lista->l[prox].nome) != 1) prox = -1;
-    if (prox >= 0 && eOutra(p, lista, prox)) prox = -1;
+    for (int sobra = 0; prox >= 0; sobra++) {
+      const SimklepsLinha *l = &lista->l[prox];
+      int daMesma = fim >= 0 && l->t == lista->l[fim].t;
+      if (simkleps_mesmo(p->data, p->titulo, l->data, l->nome) == 1 && !eOutra(p, lista, prox)) {
+        // Only a season boundary can justify skipping trailing bonuses.
+        if (sobra && daMesma) prox = -1;
+        else r->mesma = daMesma;
+        break;
+      }
+      prox = daMesma && sobra < SOBRA_MAX ? simkleps_proximo(lista, prox) : -1;
+    }
   }
   free(linha);
   if (prox < 0) return 0;
@@ -183,12 +197,21 @@ static void guardar(const SimklProxPedido *p, unsigned assinatura, const SimklPr
   pthread_mutex_unlock(&trava);
 }
 
+// An answer kept elsewhere (simklnova.c) is on screen under these add-ons too.
+static void emUsoAgora(unsigned assinatura, unsigned daEpoca) {
+  pthread_mutex_lock(&trava);
+  carregar();
+  if (salvos && daEpoca == epoca && usar(assinatura)) escrever();
+  pthread_mutex_unlock(&trava);
+}
+
 void simklprox_esquecer(void) {
   pthread_mutex_lock(&trava);
   epoca++;
   nSalvos = 0;
   usada = 0;
   dados_apagar(ARQ);
+  dados_apagar(SIMKLNOVA_ARQ);
   arte_reserva_stills_esquecer();
   pthread_mutex_unlock(&trava);
 }
@@ -240,7 +263,34 @@ int simklprox_salvo(const char *imdb, long long simkl, int numero, unsigned vist
   return lerSalvo(imdb, simkl, numero, visto, de.assinatura ? de.assinatura() : 0, r) == 2;
 }
 
+int simklprox_pronto(void) {
+  SimklProxListas de = asListas();
+  return de.pagina && (!de.esperar || de.esperar());
+}
+
+unsigned simklprox_assinatura(unsigned *emUso) {
+  SimklProxListas de = asListas();
+  if (emUso) {
+    pthread_mutex_lock(&trava);
+    carregar();
+    *emUso = usada;
+    pthread_mutex_unlock(&trava);
+  }
+  return de.assinatura ? de.assinatura() : 0;
+}
+
+unsigned simklprox_epoca(void) {
+  pthread_mutex_lock(&trava);
+  unsigned e = epoca;
+  pthread_mutex_unlock(&trava);
+  return e;
+}
+
 int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
+  return simklprox_resolver_se(p, r, NULL, NULL);
+}
+
+int simklprox_resolver_se(const SimklProxPedido *p, SimklProx *r, int (*vivo)(void *), void *ctx) {
   static const char *const fontes[] = { "add-on", "Nuvio", "Cinemeta" };
   SimklLista pag = {0}, ref[3] = {{0}};
   SimklProxListas de = asListas();
@@ -251,18 +301,21 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
   char *corpo, *daPagina, achado[40] = "title only";
   memset(r, 0, sizeof *r);
   if (!de.pagina || !idServe(p->imdb)) return 0;
+  if (p->duvida) *p->duvida = 1;   // until the end is reached
   pthread_mutex_lock(&trava);
   daEpoca = epoca;
   pthread_mutex_unlock(&trava);
+  if (vivo && !vivo(ctx)) return 0;
   if (de.esperar && !de.esperar()) {
     printf("[simkl] next of %s E%d: another profile was opened\n", p->imdb, p->numero);
     fflush(stdout);
     return 0;
   }
   assinatura = de.assinatura ? de.assinatura() : 0;
-  temVelho = lerSalvo(p->imdb, p->simkl, p->numero, p->visto, assinatura, &velho);
+  temVelho = p->duvida ? 0 : lerSalvo(p->imdb, p->simkl, p->numero, p->visto, assinatura, &velho);
   if (temVelho == 2) { *r = velho; return r->e > 0; }   // saved under the add-ons now known
 
+  if (vivo && !vivo(ctx)) return 0;
   daPagina = de.pagina(p->imdb, &fonte, &firme);
   simkllista_ler(daPagina, &pag);
   // No list, or maybe not the one the page ends up with: an answer that ran out
@@ -285,6 +338,7 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
     if (!falta || !de.referencia) break;
     qual = falta & SIMKLEPS_FALTA_NUVIO ? SIMKLEPS_NUVIO : SIMKLEPS_CINEMETA;
     pedidas |= qual == SIMKLEPS_NUVIO ? SIMKLEPS_FALTA_NUVIO : SIMKLEPS_FALTA_CINEMETA;
+    if (vivo && !vivo(ctx)) break;
     corpo = de.referencia(p->imdb, qual);
     simkllista_ler(corpo, &ref[qual]);
     free(corpo);
@@ -296,10 +350,14 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
   }
   free(daPagina);
   if (ok) snprintf(achado, sizeof achado, "is S%dE%d", r->t, r->e);
-  printf("[simkl] next of %s E%d: %s (list: %s, %d rows%s)\n", p->imdb, p->numero, achado, fontes[fonte], pag.n, firme < 2 ? ", a source did not answer" : "");
+  if (ok || !p->duvida) printf("[simkl] next of %s E%d: %s (list: %s, %d rows%s)\n", p->imdb, p->numero, achado, fontes[fonte], pag.n, firme < 2 ? ", a source did not answer" : "");
   fflush(stdout);
   // The profile or the add-ons may have changed meanwhile: maybe half of each.
-  if (de.assinatura && de.assinatura() != assinatura) { memset(r, 0, sizeof *r); ok = 0; }
+  if ((vivo && !vivo(ctx)) || (de.assinatura && de.assinatura() != assinatura)) { memset(r, 0, sizeof *r); ok = 0; }
+  else if (p->duvida) {
+    *p->duvida = faltou || firme < 2;
+    if (ok) emUsoAgora(assinatura, daEpoca);
+  }
   else guardar(p, assinatura, r, faltou || firme < 2 ? VALE_DUVIDA : ok && !porEstrear(r->data) ? VALE_COM : VALE_SEM, daEpoca);
   simkllista_liberar(&pag);
   for (int i = 0; i < 3; i++) simkllista_liberar(&ref[i]);

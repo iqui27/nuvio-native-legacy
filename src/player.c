@@ -450,7 +450,9 @@ static int    posVisSolto;   // 1 = ainda deslizando ate o alvo
 // The scrub strip's reel (seekrolo.h): alive while the strip is up.
 static SeekRolo rolo;
 
-static int   aberto = 0, saindo = 0, pediuSair = 0;
+// Os fios de busca do Simkl consultam aberto e mini enquanto a UI muda de modo.
+static _Atomic int aberto;
+static int   saindo = 0, pediuSair = 0;
 static unsigned dtsAvisoSessao; // New player session, not seek/retry/track change.
 #ifdef NV_DV_TRUEHD_TEST
 static NvDtsNotice truehdConvertedNotice;
@@ -831,7 +833,8 @@ static CatItem itemCanal;
 // MINI-PLAYER (PiP): o canal saiu da tela cheia mas segue no ar num canto.
 // `querMini` e o pedido do CH+/- feito dentro do PiP: so ele mantem a
 // miniatura na troca de canal — OK num canal (guia, home) volta a tela cheia.
-static int     mini, querMini;
+static _Atomic int mini;
+static int     querMini;
 // MINI NO GUIA (25/09/2026): a mesma sessao "mini", mas o destino e o
 // PREVIEW 800x450 do guia e nao o canto da tela, e sem moldura, etiqueta nem
 // dica — quem fura a superficie e desenha em volta e o guia. E o que faz o
