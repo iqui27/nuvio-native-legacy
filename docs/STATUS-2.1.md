@@ -46,9 +46,9 @@ Atualizado em **2026-12-28 18:15 UTC**. Este arquivo é o ponto público de reto
 - [#1450](https://github.com/iqui27/nuvio-native-legacy/pull/1450) foi destravada e empurrada em `4dc05fb1c`: o conflito de `src/app.c` uniu OK segurado do Perfil com a seta dos modais; os conflitos i18n foram unidos; a parte de servidor foi removida deste PR porque entrou antes pela #1473. Gate `PASS=34 WARN=0 SKIP=0 FAIL=0`; `f07_contrato_integracao` passou 8/8 em S0/S1 com gcc e `jornadatexto`, `trilhas`, `diarioui` e `trava` passaram; CI Portable/GitGuardian verde. Capturas antes × depois 1920×1080 do Perfil e das jornadas foram anexadas na PR. Revisão visual aprovada pelo Bob em 2026-12-28 18:13 UTC; continua bloqueada por FPS/fluidez em TV real.
 - Em worktree descartável, #1445, #1452, #1451 e #1448 foram mergeadas nesta ordem sobre a integração sem conflitos textuais. Nessa árvore combinada, a camada portable passou e os módulos `farol_escolha`, `sense_acao`, `aio_wave4_test`, `hub_aiostreams_lote1`, `hub_aiostreams_contratos`, `juntos_rejoin` e `juntos_ux_i18n` passaram; `plateia_shot` exige `PLATEIA_ART`/diretório de saída e foi executado separadamente com `PLATEIA_ART=/tmp/plateia-art`, terminando com `plateia: 0 falha(s)` e 131 PNGs. Isso valida a combinação técnica; a aprovação visual externa foi registrada depois, mas essa combinação **não** substitui FPS/TV física.
 
-### Aprovação visual registrada — 2026-12-28 18:13 UTC
+### VEREDITO OK — aprovação visual registrada em 2026-12-28 18:13 UTC
 
-Bob respondeu na sessão Devin `765676b070be46189f11eae9fd045407`: **“Aprovo visualmente as 6 PRs”**. A aprovação foi registrada em comentário em cada PR, com o head exato coberto. Ela vale como revisão visual das capturas naqueles heads; **não** cobre validação física de TV/FPS/QR e não vale se o head mudar.
+Bob respondeu na sessão Devin `765676b070be46189f11eae9fd045407`: **“Aprovo visualmente as 6 PRs”**. A aprovação foi registrada como `VEREDITO OK` em comentário em cada PR, com o head exato coberto. Ela vale como revisão visual das capturas naqueles heads; **não** cobre validação física de TV/FPS/QR e não vale se o head mudar.
 
 | PR | Head visualmente aprovado | Bloqueio restante antes de merge |
 |---|---|---|
