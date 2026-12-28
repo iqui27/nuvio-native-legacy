@@ -378,60 +378,62 @@ static void ricosAparelho(void) {
 
 // ---------------------------------------------------------------- 10. perguntas e folhas
 #define S(campo, ...) snprintf(m.campo, sizeof m.campo, __VA_ARGS__)
+#define PESSOA(i, n, t) do { S(pessoas[i].nome, n); S(pessoas[i].ep, t); } while (0)
 static void perguntas(void) {
   snprintf(secao, sizeof secao, "10 Perguntas e folhas");
   { IlhaModal m = {.cabecalho = 1, .tipo = ILHA_ERRO, .nBotoes = 2};
     S(kicker, "Aviso"); S(titulo, "O Nuvio fechou de repente"); S(texto, "Enviar o registro ajuda a encontrar a causa. Ele some sozinho em 30 dias.");
-    S(icone, "aj_triangle-alert"); S(botao[0], "Agora não"); S(botao[1], "Enviar registro");
+    S(icone, "aj_triangle-alert"); S(botao[0], "Agora não"); S(botaoIcone[0], "aj_clock"); S(botao[1], "Enviar registro"); S(botaoIcone[1], "aj_send");
     folha("Queda", "Ao abrir, se o app fechou sozinho e o envio automático está desligado", "avisos.c:1424",
       (IlhaAvisoEx){.tipo = ILHA_ERRO, .prior = ILHA_P2, .icone = "aj_triangle-alert", .texto = "O app fechou sozinho da última vez"}, &m); }
   { IlhaModal m = {.nBotoes = 2};
     S(kicker, "Aviso"); S(titulo, "Manutenção na madrugada"); S(texto, "A conta Nuvio fica fora do ar das 3h às 4h. Filmes, séries e listas salvas nesta TV continuam funcionando.");
-    S(icone, "aj_megaphone"); S(botao[0], "Fechar"); S(botao[1], "Dispensar"); S(botaoIcone[1], "aj_x");
+    S(icone, "aj_megaphone"); S(botao[0], "Fechar"); S(botaoIcone[0], "aj_check"); S(botao[1], "Dispensar"); S(botaoIcone[1], "aj_x");
     folha("Aviso do Nuvio", "Você publicou um aviso para todos", "avisos.c:1447", (IlhaAvisoEx){.tipo = ILHA_INFO, .icone = "aj_megaphone", .texto = "Manutenção na madrugada"}, &m); }
-  { IlhaModal m = {.salvos = 1, .nBotoes = 3};
-    S(kicker, "Recomendação de Maya"); S(titulo, "Vidas Passadas"); S(linha, "Filme · 2023 · IMDb 7,8"); S(fala, "“Você vai chorar na cena do bar. Confia.”"); S(estado, "há 2 h");
+  { IlhaModal m = {.salvos = 1, .nBotoes = 3, .midia = ILHA_MIDIA_CENA};
+    S(kicker, "Maya recomendou"); S(cabIcone, "aj_heart"); S(titulo, "Vidas Passadas"); S(linha, "2023 · Filme"); S(fala, "“Você vai chorar na cena do bar. Confia.”"); S(estado, "IMDb 7,8 · há 2 h");
     S(arte, "%s", social); S(logo, "%s", logoSocial); S(rostoNome, "Maya");
-    S(botao[0], "Ver"); S(botaoIcone[0], "aj_info"); S(botao[1], "Salvar"); S(botaoIcone[1], "aj_plus"); S(botao[2], "Dispensar");
+    S(botao[0], "Ver"); S(botaoIcone[0], "aj_info"); S(botao[1], "Salvar"); S(botaoIcone[1], "aj_plus"); S(botao[2], "Dispensar"); S(botaoIcone[2], "aj_x");
     folha("Recomendação de amigo", "Um amigo mandou um título", "avisos.c:1350", (IlhaAvisoEx){.tipo = ILHA_ACENTO, .rosto = "", .rostoNome = "Maya", .capa = posterSocial, .texto = N("Maya") " recomendou " N("Vidas Passadas")}, &m); }
   { IlhaModal m = {.nBotoes = 2, .tipo = 0};
-    S(kicker, "Pedido de amizade"); S(titulo, "Leo quer ser seu amigo"); S(texto, "Gosta de drama, ficção científica e suspense"); S(rostoNome, "Leo");
+    S(kicker, "Pedido de amizade"); S(titulo, "Leo quer ser seu amigo"); S(linha, "Gosta de drama, ficção científica e suspense"); S(cabIcone, "aj_user-plus"); S(rostoNome, "Leo");
     S(chips[0], "Drama"); S(chips[1], "Ficção científica"); S(chips[2], "Suspense"); S(rodape, "Recusar não avisa a pessoa. O pedido também fica em Amigos.");
-    S(botao[0], "Agora não"); S(botao[1], "Aceitar");
+    S(botao[0], "Agora não"); S(botaoIcone[0], "aj_clock"); S(botao[1], "Aceitar"); S(botaoIcone[1], "aj_check");
     folha("Pedido de amizade", "Chegou um pedido", "ilhasinais.c:256", (IlhaAvisoEx){.tipo = ILHA_ACENTO, .rosto = "", .rostoNome = "Leo", .texto = N("Leo") " quer ser seu amigo"}, &m); }
   if (vez()) { cena(fundoDaVez());
     JuntosConvite c = {0};
-    snprintf(c.id, sizeof c.id, "abc"); snprintf(c.titulo, sizeof c.titulo, "Ruptura"); snprintf(c.poster, sizeof c.poster, "%s", poster); snprintf(c.deNome, sizeof c.deNome, "Maya");
+    snprintf(c.id, sizeof c.id, "abc"); snprintf(c.titulo, sizeof c.titulo, "Ruptura"); snprintf(c.poster, sizeof c.poster, "%s", poster); snprintf(c.deNome, sizeof c.deNome, "Maya"); snprintf(c.imp.rotulo, sizeof c.imp.rotulo, "4K · Dolby Vision");
     juntosui_convite(&c); folhaAberta("Convite do Assistir Juntos", "Um amigo chamou para a sala", "juntosui.c:446"); }
   { IlhaModal m = {.nBotoes = 2};
-    S(kicker, "Trava de série"); S(titulo, "Ruptura"); S(linha, "Sem passar na frente"); S(texto, "Maya convidou você para assistir Ruptura no mesmo ritmo.");
-    S(rodape, "Os membros veem em que episódio você está nesta série."); S(rostoNome, "Maya");
-    S(botao[0], "Aceitar"); S(botaoIcone[0], "check"); S(botao[1], "Recusar"); S(botaoIcone[1], "aj_x");
+    m.midia = ILHA_MIDIA_CENA; S(kicker, "Maya convidou você"); S(cabIcone, "aj_users"); S(titulo, "Ruptura"); S(linha, "Sem passar na frente"); S(estado, "Todos veem seu episódio"); S(arte, "%s", azul);
+    PESSOA(0, "Maya", "T2E4"); PESSOA(1, "Jake", "T2E2"); PESSOA(2, "Você", "T2E3"); S(rostoNome, "Maya");
+    S(botao[0], "Aceitar"); S(botaoIcone[0], "aj_check"); S(botao[1], "Recusar"); S(botaoIcone[1], "aj_x");
     folha("Convite de trava", "Alguém quer ver a série no mesmo ritmo", "travarede.c:983", (IlhaAvisoEx){.tipo = ILHA_ACENTO, .rosto = "", .rostoNome = "Maya", .capa = poster, .texto = N("Maya") " convidou você para travar Ruptura"}, &m); }
   { IlhaModal m = {.nBotoes = 2};
-    S(kicker, "Trava de série"); S(titulo, "Ruptura"); S(linha, "T2E5"); S(texto, "Maya quer assistir ao T2E5 antes de você."); S(rostoNome, "Maya");
-    S(botao[0], "Deixar"); S(botaoIcone[0], "check"); S(botao[1], "Não"); S(botaoIcone[1], "aj_x");
+    m.midia = ILHA_MIDIA_CENA; S(kicker, "Maya pede licença"); S(cabIcone, "aj_users"); S(titulo, "Ruptura · T2E5"); S(linha, "Maya quer ver antes de você"); S(estado, "Trava de série"); S(arte, "%s", azul);
+    PESSOA(0, "Maya", "T2E4"); PESSOA(1, "Você", "T2E3"); S(rostoNome, "Maya");
+    S(botao[0], "Deixar"); S(botaoIcone[0], "aj_check"); S(botao[1], "Não deixar"); S(botaoIcone[1], "aj_x");
     folha("Pedido de licença", "Alguém da trava quer passar na frente", "travarede.c:1034", (IlhaAvisoEx){.tipo = ILHA_ACENTO, .rosto = "", .rostoNome = "Maya", .capa = poster, .texto = N("Maya") " pediu licença para ver T2E5 em Ruptura"}, &m); }
   if (vez()) { cena(fundoDaVez());
     DiarioEntrada e = {.tipo = DIARIO_SERIE, .temporada = 2, .episodio = 4, .dormiuSeg = 1860, .durSeg = 3120};
     snprintf(e.id, sizeof e.id, "tt11280740"); dormiu_definir_ativo(1);
     dormiu_perguntar("Ruptura", poster, azul, &e); folhaAberta("Pegou no sono?", "O vídeo seguiu muito tempo sem ninguém tocar no controle", "dormiuilha.c:55"); }
   { IlhaModal m = {.cabecalho = 1, .tipo = ILHA_ACENTO, .nBotoes = 3, .focoInicial = 1};
-    S(kicker, "Enquete"); S(titulo, "O que vamos ver na sexta?"); S(texto, "Leva poucos segundos. Ninguém vê seu voto, só o total."); S(icone, "aj_vote");
-    S(botao[0], "Responder"); S(botao[1], "Agora não"); S(botao[2], "Sem enquetes");
+    S(kicker, "Enquete"); S(titulo, "O que vamos ver na sexta?"); m.midia = ILHA_MIDIA_CENA; S(texto, "Leva poucos segundos. Ninguém vê seu voto, só o total."); S(icone, "aj_vote"); S(arte, "%s", clara); S(estado, "Termina em 2 dias"); S(botaoIcone[0], "aj_check"); S(botaoIcone[2], "aj_bell-off");
+    S(botao[0], "Responder"); S(botao[1], "Agora não"); S(botaoIcone[1], "aj_clock"); S(botao[2], "Sem enquetes");
     folha("Enquete: convite", "Há uma enquete nova", "enquete.c:293", (IlhaAvisoEx){.tipo = ILHA_ACENTO, .icone = "aj_vote", .texto = "Tem uma enquete para você"}, &m); }
   { IlhaModal m = {.cabecalho = 1, .tipo = ILHA_ACENTO, .nBotoes = 3, .focoInicial = 1};
-    S(kicker, "Enquete"); S(titulo, "O que vamos ver na sexta?"); S(texto, "Leva poucos segundos. Ninguém vê seu voto, só o total."); S(icone, "aj_vote");
-    S(botao[0], "Responder"); S(botao[1], "Dispensar"); S(botao[2], "Sem enquetes");
+    S(kicker, "Enquete"); S(titulo, "O que vamos ver na sexta?"); m.midia = ILHA_MIDIA_CENA; S(texto, "Leva poucos segundos. Ninguém vê seu voto, só o total."); S(icone, "aj_vote"); S(arte, "%s", clara); S(estado, "Termina em 2 dias"); S(botaoIcone[0], "aj_check"); S(botaoIcone[2], "aj_bell-off");
+    S(botao[0], "Responder"); S(botao[1], "Dispensar"); S(botaoIcone[1], "aj_x"); S(botao[2], "Sem enquetes");
     if (vez()) { cena(fundoDaVez()); ilha_ponto_enquete(1); assentar(); assert(ilha_ponto_abrir("enquete:convite", &m)); assentar();
       grava("Enquete: reaberta pelo ponto", "OK no relógio com o ponto aceso: «Dispensar» no lugar de «Agora não»", "enquete.c:293", 0); ilha_ponto_enquete(0); } }
   { IlhaModal m = {.tipo = ILHA_ACENTO, .nBotoes = 3};
-    S(kicker, "Enquete"); S(titulo, "O que vamos ver na sexta?"); S(arte, "%s", clara); S(estado, "Termina em 2 dias"); S(rodape, "Voltar deixa para depois.");
-    S(botao[0], "Duna: Parte Dois"); S(botao[1], "Vidas Passadas"); S(botao[2], "Nenhum dos dois"); for (int i = 0; i < 3; i++) S(botaoIcone[i], "aj_circle");
+    S(kicker, "Enquete"); S(titulo, "O que vamos ver na sexta?"); S(arte, "%s", clara); m.opcoes = 3; m.midia = ILHA_MIDIA_CENA; S(cabIcone, "aj_vote"); S(linha, "Escolha uma opção"); S(estado, "Termina em 2 dias");
+    S(botao[0], "Duna: Parte Dois"); S(botao[1], "Vidas Passadas"); S(botao[2], "Nenhum dos dois");
     folha("Enquete: opções", "Depois de «Responder»", "enquete.c:322", (IlhaAvisoEx){.tipo = ILHA_ACENTO, .icone = "aj_vote", .texto = "Tem uma enquete para você"}, &m); }
   { IlhaModal m = {.tipo = ILHA_OK, .nBotoes = 1, .resultado = 1, .escolha = 1, .pct = {62, 27, 11}};
-    S(kicker, "Obrigado pelo voto"); S(titulo, "O que vamos ver na sexta?"); S(arte, "%s", clara); S(linha, "Termina em 2 dias"); S(estado, "184 votos");
-    S(lista[0], "Duna: Parte Dois"); S(lista[1], "Vidas Passadas"); S(lista[2], "Nenhum dos dois"); S(botao[0], "Ok");
+    S(kicker, "Obrigado pelo voto"); S(titulo, "O que vamos ver na sexta?"); S(arte, "%s", clara); m.midia = ILHA_MIDIA_CENA; S(cabIcone, "aj_vote"); S(linha, "184 votos"); S(estado, "Termina em 2 dias");
+    S(lista[0], "Duna: Parte Dois"); S(lista[1], "Vidas Passadas"); S(lista[2], "Nenhum dos dois"); S(botao[0], "Fechar"); S(botaoIcone[0], "aj_x");
     folha("Enquete: resultado", "Depois de votar", "enquete.c:346", (IlhaAvisoEx){.tipo = ILHA_OK, .icone = "aj_check", .texto = "Obrigado pelo voto"}, &m); }
   for (int k = 0; k < 4; k++) {   // ilhasalvar.c:1225, os quatro arranjos de contas
     static const char *const qual[] = {"só esta TV", "Trakt ligado", "Simkl ligado", "Trakt e Simkl ligados"};
@@ -441,30 +443,32 @@ static void perguntas(void) {
     if (k & 1) OPC("Lista do Trakt", "aj_list", "Sincronizada com sua conta Trakt");
     if (k & 2) OPC("Simkl", "aj_list", "Sincronizada com sua conta Simkl");
     if (k == 1) OPC("Ambos", "aj_copy", "Salvos e Trakt ao mesmo tempo");
-    m.opcoes = n; m.nBotoes = n + 1; m.focoInicial = n; S(botao[n], "Agora não");
-    S(kicker, "Primeira vez na lista"); S(titulo, "Onde o + salva?"); S(icone, "aj_bookmark"); S(rodape, "Voltar mantém o padrão.");
+    m.opcoes = n; m.nBotoes = n + 1; m.focoInicial = n; S(botao[n], "Agora não"); S(botaoIcone[n], "aj_clock");
+    S(kicker, "Primeira vez na lista"); S(titulo, "Onde o + salva?"); S(cabIcone, "aj_bookmark"); S(arte, "%s", posterDuna); m.midia = ILHA_MIDIA_CARTAZ;
     S(texto, "Escolha onde o botão + adiciona um título. Você pode mudar depois em Ajustes › Listas.");
     snprintf(nome, sizeof nome, "Onde o + salva? (%s)", qual[k]);
     folha(nome, "Na primeira vez que usa o botão +", "ilhasalvar.c:1193", (IlhaAvisoEx){.tipo = ILHA_ACENTO, .icone = "aj_bookmark", .texto = "Onde o + salva?"}, &m); }
   { IlhaModal m = {.cabecalho = 1, .tipo = ILHA_ACENTO, .nBotoes = 2};
-    S(kicker, "Player"); S(titulo, "Onde reproduzir?"); S(texto, "Ruptura abre no player do Nuvio ou em outro app desta TV."); S(icone, "aj_circle-play"); S(botao[0], "Player do Nuvio"); S(botao[1], "Outro app");
+    S(kicker, "Player"); S(titulo, "Onde reproduzir?"); S(texto, "Ruptura abre no player do Nuvio ou em outro app desta TV."); S(icone, "aj_circle-play"); S(botao[0], "Player do Nuvio"); S(botaoIcone[0], "aj_circle-play"); S(botao[1], "Outro app"); S(botaoIcone[1], "aj_monitor-play");
     folha("Onde reproduzir?", "Ao dar play com «Perguntar» em Ajustes", "extplayer.c:113", (IlhaAvisoEx){.tipo = ILHA_ACENTO, .icone = "aj_monitor-play", .texto = "Onde reproduzir?"}, &m); }
   { IlhaModal m = {.nBotoes = 2};
-    S(titulo, "Pendrive novo"); S(linha, "64 GB"); S(texto, "Pode guardar o cache de filmes, a pausa da TV ao vivo e uma cópia dos ajustes. Nada do que está nele muda."); S(icone, "aj_usb");
-    S(botao[0], "Escolher usos"); S(botao[1], "Agora não");
+    S(kicker, "Armazenamento"); S(titulo, "Pendrive novo"); S(linha, "64 GB"); S(texto, "Pode guardar o cache de filmes, a pausa da TV ao vivo e uma cópia dos ajustes. Nada do que está nele muda."); S(icone, "aj_usb");
+    S(botao[0], "Escolher usos"); S(botaoIcone[0], "aj_hard-drive"); S(botao[1], "Agora não"); S(botaoIcone[1], "aj_clock");
     folha("Pendrive novo", "Conectou um pendrive (não aparece na LG)", "app.c:9635", (IlhaAvisoEx){.tipo = ILHA_INFO, .icone = "aj_usb", .texto = "Pendrive novo", .meta = "64 GB"}, &m); }
   for (int liga = 1; liga >= 0; liga--) {   // digitarcel.h:33, com e sem o celular ligado
-    IlhaModal m = {.opcoes = 1, .nBotoes = 2, .tipo = liga ? ILHA_OK : ILHA_INFO};
-    S(titulo, "Digitar no celular"); S(texto, "%s", liga ? "O que você escrever no celular aparece aqui." : "Abra o Nuvio no celular para digitar");
-    S(botaoIcone[0], "aj_smartphone"); S(opcaoNota[0], "%s", liga ? "iPhone de Maya · Celular conectado" : "iPhone de Maya · Esperando o celular");
-    S(botao[0], "Chamar de novo"); S(botao[1], "Teclado da TV");
+    IlhaModal m = {.nBotoes = 2, .tipo = liga ? ILHA_OK : ILHA_INFO};
+    S(kicker, "Digitar no celular"); S(cabIcone, "%s", liga ? "aj_check" : "aj_smartphone"); S(icone, "aj_smartphone");
+    S(titulo, "iPhone de Maya"); S(linha, "%s", liga ? "O que você escrever no celular aparece aqui." : "Abra o Nuvio no celular para digitar");
+    S(estado, "%s", liga ? "Celular conectado" : "Esperando o celular");
+    S(botao[0], "Chamar de novo"); S(botaoIcone[0], "aj_refresh-cw"); S(botao[1], "Teclado da TV"); S(botaoIcone[1], "aj_keyboard");
     folha(liga ? "Digitar no celular (conectado)" : "Digitar no celular (esperando)", "Escolheu digitar pelo celular na Busca", "digitarcel.h:33",
       (IlhaAvisoEx){.tipo = m.tipo, .icone = "aj_smartphone", .texto = liga ? "Digitar no celular" : "Esperando o celular", .comHora = 1}, &m); }
   if (vez()) { cena(fundoDaVez()); diarionuvem_mostrar_pergunta(); folhaAberta("Guardar o diário", "O diário tem entradas e nunca perguntamos", "diarionuvem.c:958"); }
   if (vez()) { cena(fundoDaVez()); diarionuvem_pedir_desligar(); folhaAberta("Apagar o diário da conta", "Desligou o diário na conta em Ajustes", "diarionuvem.c:992"); }
   { IlhaModal m = {.cabecalho = 1, .tipo = ILHA_ERRO, .nBotoes = 2};
-    S(kicker, "Trakt"); S(titulo, "Trakt desconectado"); S(texto, "Até reconectar, o que você assiste não vai para o Trakt. Leva um minuto: um código na TV e o celular confirma."); S(icone, "aj_link-2-off");
-    S(botao[0], "Agora não"); S(botao[1], "Reconectar");
+    S(kicker, "Trakt desconectado"); S(cabIcone, "aj_link-2-off"); S(icone, "aj_smartphone"); S(titulo, "Reconectar o Trakt");
+    S(linha, "O que você assiste não está indo para lá"); S(estado, "Leva um minuto, com o celular");
+    S(botao[0], "Reconectar"); S(botaoIcone[0], "aj_refresh-cw"); S(botao[1], "Agora não"); S(botaoIcone[1], "aj_clock");
     folha("Trakt caiu", "A sessão do Trakt expirou", "ilhasinais.c:363", (IlhaAvisoEx){.tipo = ILHA_ERRO, .icone = "aj_link-2-off", .texto = "O Trakt desconectou"}, &m); }
 }
 
@@ -476,24 +480,24 @@ static void acoes(void) {
     ilhaacao_feita(&(IlhaAcao){.icone = "aj_bookmark", .frase = "Salvo na biblioteca", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_ACENTO, .voar = 1, .desfazer = nada});
     for (int i = 0; i < 8; i++) passo(55);
     grava("Capa voando até a pílula", "Movimento: ao salvar, a capa vai até a ilha", "ilha_voo.h", 0); }
-  A("Salvou com o botão +", "ilhasalvar.c:1095", 1, 0, .icone = "aj_bookmark", .frase = "Salvo na biblioteca", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_ACENTO);
+  A("Salvou com o botão +", "ilhasalvar.c:1095", 1, 0, .onde = "Nesta TV · 12 salvos", .icone = "aj_check", .frase = "Salvo na biblioteca", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_ACENTO, .linha = "2024 · Ficção científica", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
   A("Tirou com o botão +", "ilhasalvar.c:1096", 1, 1, .icone = "aj_bookmark", .frase = "Removido da lista", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_INFO);
-  A("Menu do cartaz", "ctxmenu.c:1430", 1, 0, .icone = "check", .frase = "Marcado como assistido", .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_OK);
+  A("Menu do cartaz", "ctxmenu.c:1430", 1, 0, .icone = "check", .frase = "Marcado como assistido", .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_OK, .linha = "2022 · Drama", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
   A("Menu do cartaz", "ctxmenu.c:1430", 1, 1, .icone = "aj_x", .frase = "Marcado como não assistido", .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_INFO);
   A("Menu de uma fileira Mix", "ctxmenu.c:1684", 1, 0, .icone = "aj_shuffle", .frase = "Mix embaralhado", .tipo = ILHA_ACENTO);
   if (vez()) { cena(escura); ilha_avisar("catalogo", ILHA_INFO, "aj_rotate-cw", "Ordem restaurada", 9000u, 0); assentar(); grava("", "Desfez o embaralhar", "ilhaacao.c", 0); }
-  A("«Não é para mim» no menu ou na página", "ctxmenu.c:1939", 1, 0, .icone = "aj_x", .frase = FT_NAO_MOSTRO_MAIS, .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_INFO);
-  A("Avaliou um título", "reacao.c:494", 1, 0, .icone = "aj_star", .frase = "Avaliação salva", .titulo = "Ruptura", .tipo = ILHA_INFO);
-  A("Recomendou a um amigo", "recenviar.c:621", 0, 0, .icone = "aj_send", .frase = "Enviado para Ana", .titulo = "Ruptura", .onde = "Você precisa ver isso", .thumb = poster, .arte = azul, .tipo = ILHA_OK);
-  A("Adicionou a uma lista do Trakt", "listasescrita.c:472", 0, 0, .icone = "aj_bookmark", .frase = "Adicionado a Ver em 2027", .titulo = "Ruptura", .onde = "", .thumb = poster, .tipo = ILHA_ACENTO);
+  A("«Não é para mim» no menu ou na página", "ctxmenu.c:1939", 1, 0, .icone = "aj_x", .frase = FT_NAO_MOSTRO_MAIS, .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_INFO, .linha = "2022 · Drama", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
+  A("Avaliou um título", "reacao.c:494", 1, 0, .icone = "aj_star", .frase = "Avaliação salva", .titulo = "Ruptura", .tipo = ILHA_INFO, .thumb = poster, .arte = azul, .linha = "2022 · Drama", .onde = "Sua nota: 9 de 10", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
+  A("Recomendou a um amigo", "recenviar.c:621", 0, 0, .icone = "aj_send", .frase = "Enviado para Ana", .titulo = "Ruptura", .fala = "Você precisa ver isso", .linha = "2022 · Drama", .thumb = poster, .arte = azul, .tipo = ILHA_OK);
+  A("Adicionou a uma lista do Trakt", "listasescrita.c:472", 0, 0, .icone = "aj_bookmark", .frase = "Adicionado a Ver em 2027", .titulo = "Ruptura", .onde = "", .thumb = poster, .tipo = ILHA_ACENTO, .linha = "2022 · Drama", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
   A("A lista recusou", "listasescrita.c:472", 0, 1, .frase = "Não foi possível adicionar à lista", .titulo = "Ruptura", .thumb = poster, .tipo = ILHA_ERRO);
   A("O título não existe no serviço da lista", "listasescrita.c:472", 0, 1, .frase = "Nada encontrado para “Ruptura”.", .titulo = "Ruptura", .thumb = poster, .tipo = ILHA_ERRO);
-  A("Marcou para quem está na trava", "travarede.c:728", 1, 0, .icone = "aj_users", .frase = "Marcado para Jake", .titulo = "Ruptura", .onde = "Trava de série · Assistir Juntos", .thumb = poster, .tipo = ILHA_ACENTO);
-  A("Ganhou uma conquista", "caca.c:909", 0, 0, .icone = "aj_trophy", .frase = "Conquista: Ouro · Denis Villeneuve", .titulo = "Denis Villeneuve", .onde = "Você viu 8 de 11", .tipo = ILHA_ACENTO);
-  A("Começou uma caça numa pessoa", "filmo.c:225", 0, 0, .icone = "aj_crosshair", .frase = "Caçando Denis Villeneuve", .titulo = "Denis Villeneuve", .onde = "Perfil · Caça", .tipo = ILHA_ACENTO);
+  A("Marcou para quem está na trava", "travarede.c:728", 1, 0, .icone = "aj_users", .frase = "Marcado para Jake", .titulo = "Ruptura", .onde = "Trava de série · Assistir Juntos", .thumb = poster, .tipo = ILHA_ACENTO, .linha = "T2E1 · Hello, Ms. Cobel", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
+  A("Ganhou uma conquista", "caca.c:909", 0, 0, .icone = "aj_trophy", .frase = "Conquista: Ouro · Denis Villeneuve", .titulo = "Denis Villeneuve", .cab = "Conquista: Ouro", .linha = "Você viu 8 de 11 filmes", .onde = "Filmes de 1998 a 2026", .vistos = 8, .total = 11, .faltaTitulo = "Incêndios", .faltaArte = posterDuna, .abre = ILHAACAO_ABRE_CACA, .alvo = "p:137427", .tipo = ILHA_ACENTO);
+  A("Começou uma caça numa pessoa", "filmo.c:225", 0, 0, .icone = "aj_crosshair", .frase = "Caçando Denis Villeneuve", .titulo = "Denis Villeneuve", .onde = "Filmes de 1998 a 2026", .linha = "Você viu 3 de 11 filmes", .vistos = 3, .total = 11, .faltaTitulo = "Duna: Parte Dois", .faltaArte = posterDuna, .abre = ILHAACAO_ABRE_CACA, .alvo = "p:137427", .tipo = ILHA_ACENTO);
   A("«Sem enquetes»", "enquete.c:399", 1, 0, .icone = "aj_bell-off", .frase = "Você não vai mais receber enquetes", .titulo = "", .onde = "Dá para ligar de novo em Ajustes.", .tipo = ILHA_INFO);
-  A("O Sense isolou um add-on", "farolacao_addon.c:164", 1, 0, .frase = FT_ADDON_ISOLADO, .titulo = "Comet", .onde = FT_ADDON_DE_LADO, .tipo = ILHA_INFO);
-  A("Ação do Sense", "farolacao_fonte.c:222", 1, 0, .icone = "check", .frase = FT_ACAO_ESCONDER_DV, .onde = "Filtros das fontes", .tipo = ILHA_INFO);
+  A("O Sense isolou um add-on", "farolacao_addon.c:164", 1, 0, .icone = "aj_gauge", .ladrilho = "aj_puzzle", .cab = "Add-on lento ficou de fora", .linha = "Demorou 7,4 s para responder", .frase = FT_ADDON_ISOLADO, .titulo = "Comet", .onde = FT_ADDON_DE_LADO, .tipo = ILHA_INFO);
+  A("Ação do Sense", "farolacao_fonte.c:222", 1, 0, .icone = "check", .ladrilho = "aj_funnel", .frase = FT_ACAO_ESCONDER_DV, .onde = "Filtros das fontes", .tipo = ILHA_INFO);
   A("Ação do Sense", "farolacao_rede.c:250", 1, 1, .icone = "check", .frase = FT_ACAO_DESLIGAR_HDR_SEMPRE, .onde = "Ajustes", .tipo = ILHA_INFO);
   A("Ação do Sense", "farolacao_audio.c:104", 1, 1, .icone = "check", .frase = FT_ACAO_CONVERTER, .titulo = "", .onde = "", .tipo = ILHA_ACENTO);
   if (vez()) { cena(escura); ilha_avisar("catalogo", ILHA_INFO, "aj_rotate-cw", "Desfeito", 9000u, 0); assentar(); grava("", "Depois de «Desfazer»", "ilhaacao.c", 0); }

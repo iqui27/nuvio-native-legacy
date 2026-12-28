@@ -7,6 +7,7 @@
 #include "idioma.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+extern unsigned addonstats_mediana(const char *nome) __attribute__((weak));
 #include <stdio.h>
 #include <string.h>
 
@@ -159,6 +160,14 @@ int farolacao_addon_isolar_lento(void) {
     a.titulo = addons_nome(i);
     a.onde = i18n(FT_ADDON_DE_LADO);
     a.tipo = ILHA_INFO;
+    a.icone = "aj_gauge"; a.ladrilho = "aj_puzzle";
+    a.cab = i18n("Add-on lento ficou de fora");
+    unsigned ms = addonstats_mediana ? addonstats_mediana(chave) : 0;
+    char demora[96];
+    if (ms > 0) {
+      snprintf(demora, sizeof demora, i18n("Demorou %u,%u s para responder"), (ms + 50) / 1000, (ms + 50) % 1000 / 100);
+      a.linha = demora;
+    }
     a.desfazer = ilhaDesfazer;
     a.ctx = &c; a.ctxN = sizeof c;
     ilhaacao_feita(&a);

@@ -316,7 +316,7 @@ void  plrui_trilho(GfxRect r, float frac, float cr, float cg, float cb, float a)
 }
 static PonteiroFn cliqueGuardar;
 void  ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int b, int c) {
-  if (f && a && b == 0 && h == 56.0f) cliqueGuardar = a;
+  if (f && a && b == 0 && h == 60.0f) cliqueGuardar = a;
   (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)b; (void)c;
 }
 void  ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1,

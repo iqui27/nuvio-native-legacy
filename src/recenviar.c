@@ -45,6 +45,7 @@
 #include "player.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+#include "ilhaobra.h"
 #define NV_ESCALA_TELA_ATIVA   // mede pela tela do fator ativo (escala.h)
 #include "escala.h"
 #include "ponteiro.h"
@@ -618,6 +619,14 @@ static void resultadoEnvio(Uint32 agora) {
     ac.thumb = item.poster;
     ac.arte = item.backdrop;
     ac.tipo = ILHA_OK;
+    static char obra[96], genero[64], fala[240];
+    if (layout_tv_ativo()) {   // a frase vai como fala; a linha 18 fica com o genero
+      if (ac.onde[0]) { snprintf(fala, sizeof fala, "\xe2\x80\x9c%s\xe2\x80\x9d", ac.onde); ac.fala = fala; }
+      ac.linha = ilhaobra_linha(&item, obra, sizeof obra);
+      ilhaobra_genero(item.genero, genero, sizeof genero);
+      ac.onde = strstr(obra, genero) ? "" : genero;
+      ac.abre = ILHAACAO_ABRE_TITULO; ac.alvo = item.imdb;
+    }
     ilhaacao_feita(&ac);
     if (player_aberto()) player_toast_ex(frase, 3500, "aj_send", 0);
     if (aberto && pagina == RE_PAG_ENVIO) {

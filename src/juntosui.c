@@ -473,7 +473,14 @@ void juntosui_convite(const JuntosConvite *c) {
              i18n("Cada pessoa assiste na própria conta. Se sua fonte for outra versão, o Nuvio avisa."));
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Agora não"));
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Entrar"));
+    m.nBotoes = 2;
     memset(m.botaoIcone, 0, sizeof m.botaoIcone);
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_clock");
+    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_check");
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_users");
+    snprintf(m.linha, sizeof m.linha, i18n("De %s"), c->deNome);
+    if (c->imp.rotulo[0]) snprintf(m.estado, sizeof m.estado, i18n("Fonte de %s: %s"), c->deNome, c->imp.rotulo);
+    m.midia = ILHA_MIDIA_CARTAZ;
   }
   snprintf(txt, sizeof txt, i18n("%s te chamou para assistir %s"), ilha_forte(f1, sizeof f1, c->deNome),
            ilha_forte(f2, sizeof f2, c->titulo));

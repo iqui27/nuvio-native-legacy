@@ -11,6 +11,7 @@
 #include "diario.h"
 #include "idioma.h"
 #include "ilha.h"
+#include "layout.h"
 #include "js.h"
 #include "jsw.h"
 #include "modal21.h"
@@ -970,6 +971,12 @@ void diarionuvem_mostrar_pergunta(void) {
   m.tipo = ILHA_ACENTO; m.nBotoes = 2;
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Guardar"));
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
+  if (layout_tv_ativo()) {
+    snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Diário"));
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_book-open");
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_check");
+    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_clock");
+  }
   a.chave = "diario-cofre"; a.tipo = ILHA_ACENTO; a.icone = "aj_shield";
   a.texto = i18n("Guardar seu diário na sua conta?"); a.ms = 15000u; a.modal = &m; a.abrir = 1;
   ilha_avisar_ex(&a);
@@ -1006,6 +1013,16 @@ void diarionuvem_pedir_desligar(void) {
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Manter"));
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Apagar da conta"));
   m.botaoEstilo[1] = MODAL21_BTN_PERIGO;
+  if (layout_tv_ativo()) {   // sem volta: a unica folha no meio da tela
+    m.centro = 1; m.texto[0] = 0;
+    snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Diário na conta"));
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_trash-2");
+    snprintf(m.icone, sizeof m.icone, "aj_cloud");
+    snprintf(m.linha, sizeof m.linha, "%s", i18n("A cópia na conta é apagada"));
+    snprintf(m.estado, sizeof m.estado, "%s", i18n("O diário nesta TV continua"));
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_shield-check");
+    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_trash-2");
+  }
   a.chave = "diario-cofre-desligar"; a.tipo = ILHA_ERRO; a.icone = "aj_shield";
   a.texto = m.titulo; a.ms = 15000u; a.modal = &m; a.abrir = 1;
   ilha_avisar_ex(&a);

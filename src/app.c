@@ -1640,6 +1640,25 @@ static void abrirTituloDoPainel(void) {
   } else desc_pedir_titulo(alvo);
 }
 
+// "Detalhes" e "Ver filmes" da folha de acao feita (ilhaacao.h). Do lado de fora do
+// player; de outra pagina de titulo, a de baixo fecha seca, como no painel.
+static void abrirDaFolha(void) {
+  char alvo[96];
+  int p = ilhaacao_pediu_abrir(alvo, sizeof alvo);
+  const CatItem *ci = detail_aberto() ? cat_item(detail_indice()) : NULL;
+  ilhaacao_pagina(player_aberto() ? "*" : ci ? ci->imdb : "");
+  if (!p || player_aberto()) return;
+  if (p == ILHAACAO_ABRE_CACA) {
+    int i = caca_por_chave(alvo);
+    if (i >= 0) { ponteiro_ocultar(); conquistas_abrir_jornadas(i); }
+    return;
+  }
+  int k = cat_indice_por_imdb(alvo);
+  if (detail_aberto()) detail_fechar_seco();
+  if (k >= 0) abrirPorIndice(k);
+  else desc_pedir_titulo(alvo);
+}
+
 typedef struct {
   const char *imdb, *tipo, *titulo, *poster;
   int t, e;
@@ -9645,6 +9664,11 @@ static void pendrivePasso(Uint32 agora) {
     m.nBotoes = 2;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Escolher usos"));
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
+    if (layout_tv_ativo()) {
+      snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Armazenamento"));
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_hard-drive");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_clock");
+    }
     a.chave = "pendrive"; a.tipo = ILHA_INFO; a.icone = "aj_usb"; a.texto = i18n("Pendrive novo"); a.meta = tam; a.ms = 9000u; a.modal = &m;
     ilha_avisar_ex(&a);
   } else if (ev < 0) {
@@ -11421,6 +11445,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // Da pagina do titulo, um titulo escolhido no painel de Salvos/avisos TROCA a
   // pagina (a de baixo fecha seca). So esse pedido: os demais seguem de fora.
   abrirTituloDoPainel();
+  abrirDaFolha();
   if (!detail_aberto() && !player_aberto()) {
     const char *alvo = recomenda_pediu_abrir();   // mesmo contrato, outra origem
     int cenaNova = 0;

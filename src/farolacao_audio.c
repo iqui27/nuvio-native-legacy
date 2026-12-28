@@ -59,7 +59,7 @@ static void pedirReabertura(void) {
 static void ilhaFeita(const char *frase, IlhaDesfazer desfazer, const void *ctx, size_t ctxN) {
   IlhaAcao a;
   memset(&a, 0, sizeof a);
-  a.icone = "check";
+  a.icone = "check"; a.ladrilho = "aj_volume-2";
   a.frase = frase;
   a.titulo = "";
   a.onde = "";

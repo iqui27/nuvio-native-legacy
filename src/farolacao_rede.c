@@ -242,7 +242,7 @@ static void desfazerHdrCb(const void *ctx) { (void)ctx; farolacao_rede_desfazer_
 static void avisarHdrPersistido(int desfazivel) {
   IlhaAcao a;
   memset(&a, 0, sizeof a);
-  a.icone = "check";
+  a.icone = "check"; a.ladrilho = "aj_tv";
   a.frase = i18n(FT_ACAO_DESLIGAR_HDR_SEMPRE);
   a.onde = i18n("Ajustes");
   a.tipo = ILHA_INFO;

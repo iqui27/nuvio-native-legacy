@@ -146,18 +146,9 @@ __attribute__((weak)) int juntosui_cobre_ilha(void) { return 0; }
 #include "faroldetalhe.h"
 #include "proximo.h"
 #include "faroltexto.h"
-#ifdef NV_ILHAACAO_H
-typedef IlhaAcao DetIlhaAcao;
-#else
-typedef struct {
-  const char *icone, *frase, *titulo, *onde, *thumb, *arte;
-  int tipo, voar;
-  void (*desfazer)(const void *);
-  const void *ctx;
-  size_t ctxN;
-} DetIlhaAcao;
-extern void ilhaacao_feita(const DetIlhaAcao *a) __attribute__((weak));
-#endif
+#include "ilhaacao.h"
+#include "ilhaobra.h"
+extern void ilhaacao_feita(const IlhaAcao *a) __attribute__((weak));
 extern int  perfis_ativo(void) __attribute__((weak));
 extern int  perfil_ajustes_travados(int idx) __attribute__((weak));
 extern int  farolsinal_recomendar(void) __attribute__((weak));
@@ -4480,13 +4471,15 @@ static void executarMais(int dm, int doMais) {
     int ativo = perfis_ativo ? perfis_ativo() : 0;
     if (ci && (!perfil_ajustes_travados || !perfil_ajustes_travados(ativo)) &&
         farolsinal_recomendar && farolsinal_recomendar()) {
-      DetIlhaAcao a;
+      IlhaAcao a;
+      static char obra[96];
       recusaUndo = *ci;
       if (farolsinal_recusar) farolsinal_recusar(&recusaUndo);
       if (farol_recusar_titulo) farol_recusar_titulo(recusaUndo.imdb);
       memset(&a, 0, sizeof a);
       a.icone = "aj_x";
       a.frase = i18n(FT_NAO_MOSTRO_MAIS);
+      a.cab = i18n("Não mostro mais"); a.linha = ilhaobra_linha(&recusaUndo, obra, sizeof obra);
       a.titulo = recusaUndo.titulo;
       a.thumb = recusaUndo.poster;
       a.arte = recusaUndo.backdrop;

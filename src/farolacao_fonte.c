@@ -214,7 +214,7 @@ static void esconderDvNestaTv(void) {
   pthread_mutex_unlock(&trava);
   IlhaAcao a;
   memset(&a, 0, sizeof a);
-  a.icone = "check";
+  a.icone = "check"; a.ladrilho = "aj_funnel";
   a.frase = i18n(FT_ACAO_ESCONDER_DV);   // chave ja traduzida em idioma_tab.h
   a.onde = i18n("Filtros das fontes");
   a.tipo = ILHA_INFO;

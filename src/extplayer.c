@@ -127,6 +127,8 @@ int extplayer_tentar(const char *url, const char *titulo, int anime,
     if (layout_tv_ativo()) {   // I01 (a0z1Rl)
       snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Player do Nuvio"));
       snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Outro app"));
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_circle-play");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_monitor-play");
       if (pendTitulo[0])
         snprintf(m.texto, sizeof m.texto, i18n("%s abre no player do Nuvio ou em outro app desta TV."), pendTitulo);
     }

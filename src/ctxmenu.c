@@ -26,6 +26,7 @@
 #include "salvos.h"
 #include "ilhasalvar.h"
 #include "ilhaacao.h"
+#include "ilhaobra.h"
 #include "ilha.h"
 #include "recomenda.h"
 #include "listasescrita.h"
@@ -1426,6 +1427,9 @@ static void anunciarAssistido(int intencao) {
   a.frase = intencao ? i18n("Marcado como assistido") : i18n("Marcado como não assistido");
   a.titulo = opItem.titulo; a.thumb = opItem.poster; a.arte = opItem.backdrop;
   a.tipo = intencao ? ILHA_OK : ILHA_INFO;
+  static char obra[96];
+  a.linha = ilhaobra_linha(&opItem, obra, sizeof obra);
+  a.abre = ILHAACAO_ABRE_TITULO; a.alvo = opItem.imdb;
   if (!(intencao && opTinhaRetomada)) { a.desfazer = desfazerAssistido; a.ctx = &c; a.ctxN = sizeof c; }
   ilhaacao_feita(&a);
 }
@@ -1929,6 +1933,8 @@ static void aplicar(void) {
       memset(&a, 0, sizeof a);
       a.icone = "aj_x";
       a.frase = i18n(FT_NAO_MOSTRO_MAIS);
+      static char obra[96];
+      a.cab = i18n("Não mostro mais"); a.linha = ilhaobra_linha(&recusaUndo, obra, sizeof obra);
       a.titulo = recusaUndo.titulo;
       a.thumb = recusaUndo.poster;
       a.arte = recusaUndo.backdrop;
@@ -1962,7 +1968,9 @@ static void tirarContinuarAgora(int catIdx, const CatItem *ci, int tempOverride,
   TirarRemoto *tr = (TirarRemoto *)calloc(1, sizeof *tr);
   char imdb[sizeof ci->imdb];
   int temp = tempOverride, ep = epOverride;
-  char tit[sizeof ci->titulo];
+  char tit[sizeof ci->titulo], obra[96], capa[sizeof ci->poster];
+  ilhaobra_linha(ci, obra, sizeof obra);
+  snprintf(capa, sizeof capa, "%s", ci->poster);
   snprintf(imdb, sizeof imdb, "%s", ci->imdb);
   snprintf(tit, sizeof tit, "%s", ci->titulo);
   if (catIdx >= 0) cat_zerar_progresso(catIdx);
@@ -1981,6 +1989,8 @@ static void tirarContinuarAgora(int catIdx, const CatItem *ci, int tempOverride,
     a.icone = "aj_x";
     a.frase = i18n(fraseIlha);
     a.titulo = tit;
+    if (layout_tv_ativo()) a.thumb = capa;
+    a.linha = obra; a.abre = ILHAACAO_ABRE_TITULO; a.alvo = imdb;
     a.tipo = ILHA_INFO;
     ilhaacao_feita(&a);
   }
