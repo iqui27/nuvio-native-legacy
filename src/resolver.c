@@ -2260,7 +2260,7 @@ static void etapas(float y, int atual, float a) {
   for (int i = 0; i < 5; i++) {
     int t = etapasTeste[i];
     float x = ox + 264 + 283 * i;
-    char info[192];
+    char info[768];
     const char *detalhe = "", *estado = i18n("Aguardando"), *icone = TESTE[t].icone;
     unsigned cor = NV_C_GLASS_FG_38;
     if (i == 2) detalhe = i18n("Testando resposta da fonte");
