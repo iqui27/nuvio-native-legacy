@@ -312,7 +312,7 @@ static int jtGol(void) {
 }
 static void jtGolDefinir(int v) {
   char a[32], b[8]; jtGol(); snprintf(a, sizeof a, "jogo-gol-p%d.txt", jtGolLido); snprintf(b, sizeof b, "%d", v);
-  if (dados_gravar(a, b)) jtGolV = v; else player_toast_ex(i18n("Não foi possível salvar"), 2600, "aj_circle-alert", PLR_TOM_ERRO);
+  if (dados_gravar(a, b)) jtGolV = v; else player_toast_ex(i18n("Não foi possível salvar"), 2600, "aj_circle-alert", PLR_TOM_FALHA);
 }
 static int jgTrocaSozinho(void) { return jtGol() == JT_TROCAR && canallista_tem_jogo() && jgGol.canal >= 0; }
 static int jgGolOk(void);
