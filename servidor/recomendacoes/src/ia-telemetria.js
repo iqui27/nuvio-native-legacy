@@ -1,4 +1,4 @@
-// Telemetria nao-bloqueante de IA para os 5 recursos separados.
+// Telemetria nao-bloqueante de IA para os recursos separados.
 // Allowlist estrita de colunas, zero conteudo/PII, nunca bloqueia nem atrasa
 // a TV ou o Play mesmo quando o D1 falha.
 
@@ -31,6 +31,8 @@ const ERROS_SET = new Set(ERROS_TELEMETRIA);
 
 const PROVEDOR_RE = /^[a-z0-9_-]{1,24}$/;
 const MODELO_RE = /^[A-Za-z0-9._:@/-]{1,96}$/;
+// Modelos da Workers AI começam com "@cf/" ou "@hf/"; só esse "@" inicial é permitido.
+const PREFIXO_WORKERS_AI_RE = /^@(?:cf|hf)\//;
 const SEGREDO_OU_PII_RE = /:\/\/|@|\bsk-|\bAIza|\bBearer\s+/i;
 
 const RETENCAO_TELEMETRIA_SEG = 90 * 86400;
@@ -72,7 +74,7 @@ export function sanitizarEventoTelemetria(ev = {}, env = null) {
   if (!PROVEDOR_RE.test(provedor) || SEGREDO_OU_PII_RE.test(provedor)) provedor = "nenhum";
 
   let modelo = typeof ev?.modelo === "string" ? ev.modelo.trim() : "desconhecido";
-  if (!MODELO_RE.test(modelo) || SEGREDO_OU_PII_RE.test(modelo)) modelo = "desconhecido";
+  if (!MODELO_RE.test(modelo) || SEGREDO_OU_PII_RE.test(modelo.replace(PREFIXO_WORKERS_AI_RE, ""))) modelo = "desconhecido";
 
   const stBruto = typeof ev?.status === "string" ? ev.status.trim().toLowerCase() : "ok";
   const status = STATUS_SET.has(stBruto) ? stBruto : "erro";
@@ -519,7 +521,7 @@ export async function obterVisaoGeral(env, {
 
   const kpis = resumirLinhasMetricas(linhas);
 
-  // Sempre devolve os 5 recursos separados na ordem canonica.
+  // Sempre devolve os recursos separados na ordem canonica.
   const recursos = RECURSOS_IA.map((rec) => {
     const sub = linhas.filter((l) => l.recurso === rec);
     return { recurso: rec, ...resumirLinhasMetricas(sub) };

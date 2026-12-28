@@ -48,7 +48,10 @@
 //   - Tetos atomicos em `limite`: `compor` 6/dia por conta, `escolha` 20/dia por conta,
 //     global `FAROL_LLM_TETO_DIA` (padrao 20 000/dia). Passou -> 429.
 
-import { llmLigado, configurarLlm } from "./farol-busca.js";
+import { llmLigado } from "./farol-busca.js";
+import { executarLlm } from "./ia-cliente.js";
+import { resolverConfigRuntime } from "./ia-config.js";
+import { registrarTelemetria } from "./ia-telemetria.js";
 
 export const FAROL_COMPOR_CORPO_MAX = 12 * 1024;
 export const FAROL_ESCOLHA_CORPO_MAX = 12 * 1024;
@@ -62,8 +65,6 @@ export const FAROL_ESCOLHA_FRASE_MAX = 200;
 const JANELA_DIA = 86400;
 const FAROL_COMPOR_CAND_MAX = 24;
 const FAROL_COMPOR_FATOS_MAX = 12;
-const PRAZO_REDE_MS = 5000;
-const UA = "nuvio-recomendacoes/1 (+https://github.com/iqui27/nuvio-native-legacy)";
 
 const ENC = new TextEncoder();
 const DEC = new TextDecoder("utf-8", { fatal: false });
@@ -4500,7 +4501,7 @@ export async function chaveCacheCompor(pedido) {
   return "farol:compor:v1:" + (await sha256Hex(JSON.stringify(canon)));
 }
 
-function tetoGlobalDia(env) {
+export function tetoGlobalDia(env) {
   const bruto = (env?.FAROL_LLM_TETO_DIA !== undefined && env?.FAROL_LLM_TETO_DIA !== null && env?.FAROL_LLM_TETO_DIA !== "")
     ? env.FAROL_LLM_TETO_DIA
     : env?.FAROL_LLM_DIA_MAX;
@@ -4509,12 +4510,20 @@ function tetoGlobalDia(env) {
   return Number.isInteger(n) && n > 0 ? n : FAROL_LLM_TETO_PADRAO;
 }
 
-function obterConfigLlm(env) {
-  if (!llmLigado(env)) return { ok: false, erro: "farol llm desligado" };
+// Mesma configuracao e o mesmo botao de desligar das outras IAs (painel de administracao).
+function obterConfigLlm(env, recurso) {
   const chave = typeof env?.FAROL_LLM_KEY === "string" && env.FAROL_LLM_KEY.trim()
     ? env.FAROL_LLM_KEY
     : (typeof env?.FAROL_LLM_CHAVE === "string" ? env.FAROL_LLM_CHAVE : "");
-  return configurarLlm({ ...env, FAROL_LLM_KEY: chave });
+  return resolverConfigRuntime({ ...env, FAROL_LLM_KEY: chave }, recurso);
+}
+
+// Resposta que veio do cache: conta como chamada sem cobranca, como nas outras IAs.
+function contarCache(env, ctx, cfg, recurso, t) {
+  registrarTelemetria(env, ctx, {
+    ts: t, ambiente: cfg.ambiente, recurso, provedor: cfg.provedor, modelo: cfg.modelo,
+    status: "ok", latencia_ms: 0, cache_hit: 1, billable_units: 0, unit_type: "none",
+  });
 }
 
 async function perfilInfantilNoBanco(env, id) {
@@ -4541,78 +4550,6 @@ const PROMPT_ESCOLHA =
   "Responda SOMENTE um JSON estrito com {\"respostas\":{<pergunta>:<opcao>},\"falta\":<pergunta|null>}, " +
   "usando apenas os ids de pergunta e opcao permitidos no pedido. " +
   "\"falta\" deve ser uma pergunta ainda nao respondida ou null.";
-
-async function chamarLlmTexto(cfg, promptSistema, cargaUsuario, maxTokens, fetchFn) {
-  let headers, body;
-  if (cfg.provedor === "openai") {
-    headers = {
-      authorization: `Bearer ${cfg.chave}`,
-      "content-type": "application/json",
-      "user-agent": UA,
-    };
-    body = JSON.stringify({
-      model: cfg.modelo,
-      temperature: 0.2,
-      max_tokens: maxTokens,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: promptSistema },
-        { role: "user", content: cargaUsuario },
-      ],
-    });
-  } else if (cfg.provedor === "anthropic") {
-    headers = {
-      "x-api-key": cfg.chave,
-      "anthropic-version": "2023-06-01",
-      "content-type": "application/json",
-      "user-agent": UA,
-    };
-    body = JSON.stringify({
-      model: cfg.modelo,
-      max_tokens: maxTokens,
-      temperature: 0.2,
-      system: promptSistema,
-      messages: [{ role: "user", content: cargaUsuario }],
-    });
-  } else {
-    headers = {
-      "x-goog-api-key": cfg.chave,
-      "content-type": "application/json",
-      "user-agent": UA,
-    };
-    body = JSON.stringify({
-      systemInstruction: { parts: [{ text: promptSistema }] },
-      contents: [{ role: "user", parts: [{ text: cargaUsuario }] }],
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: maxTokens,
-        responseMimeType: "application/json",
-      },
-    });
-  }
-
-  let r;
-  try {
-    r = await fetchFn(cfg.url, {
-      method: "POST",
-      headers,
-      body,
-      signal: AbortSignal.timeout(PRAZO_REDE_MS),
-    });
-  } catch {
-    return { ok: false, status: 502 };
-  }
-  if (!r?.ok) return { ok: false, status: 502 };
-  let d;
-  try { d = await r.json(); } catch { return { ok: false, status: 422 }; }
-  const texto = cfg.provedor === "openai"
-    ? d?.choices?.[0]?.message?.content
-    : cfg.provedor === "anthropic"
-      ? (d?.content?.find?.((b) => b?.type === "text")?.text ?? d?.content?.[0]?.text)
-      : d?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (typeof texto !== "string") return { ok: false, status: 422 };
-  return { ok: true, texto };
-}
 
 function contaDeQuem(quem) {
   const id = String(quem?.id || "");
@@ -5078,7 +5015,7 @@ async function chaveCacheRetomada(pedido) {
 
 // Cota por pessoa ja debitada por quem chama. Cache compartilhado (sem conta
 // nem perfil: so o resumo publico do episodio), teto global, LLM, validacao.
-async function comporRetomada(env, pedido, cfgLlm, t, janelaDia, chavePessoa, limitar, fetchFn, json, erro) {
+async function comporRetomada(env, pedido, cfgLlm, t, janelaDia, chavePessoa, limitar, fetchFn, json, erro, ctx) {
   const ret = pedido.retomada;
   const chaveCache = await chaveCacheRetomada(pedido);
   if (env.CATS) {
@@ -5088,7 +5025,10 @@ async function comporRetomada(env, pedido, cfgLlm, t, janelaDia, chavePessoa, li
         const d = JSON.parse(guardado);
         const resumo = ehObjPlano(d) ? validarResumoRetomada(d.resumo, ret) : null;
         const cena = resumo ? cenaRetomada(ret, resumo) : null;
-        if (cena) return json(cena);
+        if (cena) {
+          contarCache(env, ctx, cfgLlm, "farol_compor", t);
+          return json(cena);
+        }
       }
     } catch {
       // Falha pontual no KV segue sem quebrar o pedido.
@@ -5112,11 +5052,17 @@ async function comporRetomada(env, pedido, cfgLlm, t, janelaDia, chavePessoa, li
     episodio: ret.episodio,
     sinopse: ret.sinopse,
   });
-  const resLlm = await chamarLlmTexto(cfgLlm, PROMPT_RETOMADA, carga, 96, fetchFn);
+  const resLlm = await executarLlm({
+    env, ctx, cfg: cfgLlm, recurso: "farol_compor", sistema: PROMPT_RETOMADA, usuario: carga,
+    temperature: 0.2, maxTokens: 96, agora: () => t, fetchFn,
+    validar: (texto) => {
+      const resumo = validarResumoRetomadaLlm(texto, ret);
+      const cena = resumo ? cenaRetomada(ret, resumo) : null;
+      return { ok: Boolean(cena), resumo, cena };
+    },
+  });
   if (!resLlm.ok) return json({ origem: "regras" });
-  const resumo = validarResumoRetomadaLlm(resLlm.texto, ret);
-  const cena = resumo ? cenaRetomada(ret, resumo) : null;
-  if (!cena) return json({ origem: "regras" });
+  const { resumo, cena } = resLlm.validado;
   if (env.CATS) {
     await env.CATS.put(chaveCache, JSON.stringify({ resumo }), { expirationTtl: FAROL_CACHE_TTL_S }).catch(() => {});
   }
@@ -5128,7 +5074,7 @@ async function comporRetomada(env, pedido, cfgLlm, t, janelaDia, chavePessoa, li
 // =============================================================================
 
 export async function rotaFarolCompor(env, quem, corpo, h, limitar, fetchFn = globalThis.fetch) {
-  const { json, erro, agora } = h;
+  const { json, erro, agora, ctx = null } = h;
   try {
     const val = validarPedidoCompor(corpo);
     if (!val.ok) return erro(val.erro, val.status || 400);
@@ -5138,7 +5084,7 @@ export async function rotaFarolCompor(env, quem, corpo, h, limitar, fetchFn = gl
     if (pedido.infantil || !pedido.consentiu || (await perfilInfantilNoBanco(env, String(quem?.id || ""))))
       return json({ origem: "regras" });
 
-    const cfgLlm = obterConfigLlm(env);
+    const cfgLlm = await obterConfigLlm(env, "farol_compor");
     if (!cfgLlm.ok || !env?.FAROL_SAL) return json({ origem: "regras" });
 
     const t = agora();
@@ -5152,14 +5098,17 @@ export async function rotaFarolCompor(env, quem, corpo, h, limitar, fetchFn = gl
     }
 
     if (pedido.retomada)
-      return await comporRetomada(env, pedido, cfgLlm, t, janelaDia, chavePessoa, limitar, fetchFn, json, erro);
+      return await comporRetomada(env, pedido, cfgLlm, t, janelaDia, chavePessoa, limitar, fetchFn, json, erro, ctx);
 
     const chaveCache = await chaveCacheCompor(pedido);
     if (env.CATS) {
       try {
         const guardado = await env.CATS.get(chaveCache);
         const cenaCache = validarHitCacheCompor(guardado, pedido);
-        if (cenaCache) return json(cenaCache);
+        if (cenaCache) {
+          contarCache(env, ctx, cfgLlm, "farol_compor", t);
+          return json(cenaCache);
+        }
       } catch {
         // Falha pontual no KV segue sem quebrar o pedido.
       }
@@ -5181,11 +5130,12 @@ export async function rotaFarolCompor(env, quem, corpo, h, limitar, fetchFn = gl
       candidatos: pedido.candidatos,
       fatos: pedido.fatos,
     });
-    const resLlm = await chamarLlmTexto(cfgLlm, PROMPT_COMPOR, carga, 1024, fetchFn);
+    const resLlm = await executarLlm({
+      env, ctx, cfg: cfgLlm, recurso: "farol_compor", sistema: PROMPT_COMPOR, usuario: carga,
+      temperature: 0.2, agora: () => t, fetchFn, validar: (texto) => validarCenaLlm(texto, pedido, t),
+    });
     if (!resLlm.ok) return json({ origem: "regras" });
-
-    const cenaVal = validarCenaLlm(resLlm.texto, pedido, t);
-    if (!cenaVal.ok) return json({ origem: "regras" });
+    const cenaVal = resLlm.validado;
 
     if (env.CATS) {
       const jsonCache = cenaParaCache(
@@ -5206,7 +5156,7 @@ export async function rotaFarolCompor(env, quem, corpo, h, limitar, fetchFn = gl
 }
 
 export async function rotaFarolEscolha(env, quem, corpo, h, limitar, fetchFn = globalThis.fetch) {
-  const { json, erro, agora } = h;
+  const { json, erro, agora, ctx = null } = h;
   try {
     const val = validarPedidoEscolha(corpo);
     if (!val.ok) return erro(val.erro, 400);
@@ -5216,7 +5166,7 @@ export async function rotaFarolEscolha(env, quem, corpo, h, limitar, fetchFn = g
     if (pedido.infantil || !pedido.consentiu || (await perfilInfantilNoBanco(env, String(quem?.id || ""))))
       return json({ origem: "regras" });
 
-    const cfgLlm = obterConfigLlm(env);
+    const cfgLlm = await obterConfigLlm(env, "farol_escolha");
     if (!cfgLlm.ok || !env?.FAROL_SAL) return json({ origem: "regras" });
 
     const t = agora();
@@ -5245,11 +5195,13 @@ export async function rotaFarolEscolha(env, quem, corpo, h, limitar, fetchFn = g
       ...(Object.keys(pedido.gosto).length ? { gosto: pedido.gosto } : {}),
     });
 
-    const resLlm = await chamarLlmTexto(cfgLlm, PROMPT_ESCOLHA, carga, 256, fetchFn);
+    const resLlm = await executarLlm({
+      env, ctx, cfg: cfgLlm, recurso: "farol_escolha", sistema: PROMPT_ESCOLHA, usuario: carga,
+      temperature: 0.2, agora: () => t, fetchFn,
+      validar: (texto) => validarRespostaEscolhaLlm(texto, pedido.perguntas),
+    });
     if (!resLlm.ok) return json({ origem: "regras" });
-
-    const parsed = validarRespostaEscolhaLlm(resLlm.texto, pedido.perguntas);
-    if (!parsed.ok) return json({ origem: "regras" });
+    const parsed = resLlm.validado;
 
     return json({ origem: "llm", respostas: parsed.respostas, falta: parsed.falta });
   } catch {
