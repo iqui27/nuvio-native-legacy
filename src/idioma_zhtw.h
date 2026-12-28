@@ -9496,6 +9496,7 @@
   T("O Gemini não quis resumir este trecho.", "Gemini 拒絕摘要這一段。"),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini 拒絕了金鑰。請在設定中檢查 Gemini 金鑰。"),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Gemini 拒絕了該金鑰。請用手機儲存另一個。"),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google 拒絕 Gemini 存取。請檢查金鑰限制、API 是否已啟用，以及專案權限與計費設定。"),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "電視指南即開即用"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "電視節目表包含此個人檔案中所有已啟用的帳戶。"),

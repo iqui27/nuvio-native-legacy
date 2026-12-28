@@ -67,8 +67,13 @@ int main(void) {
   { char c[40]; assert(perdi_resposta(200, ok, c, sizeof c) == PERDI_OK); assert(strlen(c) < sizeof c);
     for (size_t i = 0; c[i]; i++) if (((unsigned char)c[i] & 0xE0) == 0xC0) assert(((unsigned char)c[i + 1] & 0xC0) == 0x80); }
   // Erros.
-  assert(perdi_resposta(400, "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\"}}", r, sizeof r) == PERDI_CHAVE);
-  assert(perdi_resposta(403, "{}", r, sizeof r) == PERDI_CHAVE);
+  assert(perdi_resposta(400, "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\"}}", r, sizeof r) == PERDI_CHAVE && !r[0]);
+  assert(perdi_resposta(400, "{\"error\":{\"message\":\"API_KEY_INVALID\"}}", r, sizeof r) == PERDI_CHAVE && !r[0]);
+  assert(perdi_resposta(400, "{\"error\":{\"message\":\"API key restrictions prevent this request\"}}", r, sizeof r) == PERDI_ERRO && !r[0]);
+  assert(perdi_resposta(401, "{\"error\":{\"status\":\"UNAUTHENTICATED\"}}", r, sizeof r) == PERDI_CHAVE && !r[0]);
+  assert(perdi_resposta(403, "{}", r, sizeof r) == PERDI_ACESSO && !r[0]);
+  assert(perdi_resposta(403, "{\"error\":{\"status\":\"PERMISSION_DENIED\",\"message\":\"The API key lacks permission for this resource\"}}", r, sizeof r) == PERDI_ACESSO && !r[0]);
+  assert(perdi_resposta(403, "{\"error\":{\"message\":\"Requests from this IP are blocked\",\"status\":\"PERMISSION_DENIED\"}}", r, sizeof r) == PERDI_ACESSO && !r[0]);
   assert(perdi_resposta(429, "{\"error\":{\"code\":429}}", r, sizeof r) == PERDI_COTA);
   assert(perdi_resposta(0, NULL, r, sizeof r) == PERDI_REDE);
   assert(perdi_resposta(500, "{}", r, sizeof r) == PERDI_ERRO);

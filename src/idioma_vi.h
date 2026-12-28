@@ -9496,6 +9496,7 @@
   T("O Gemini não quis resumir este trecho.", "Gemini từ chối tóm tắt đoạn này."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini đã từ chối khóa. Kiểm tra khóa Gemini trong Cài đặt."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Gemini đã từ chối khóa. Hãy lưu khóa khác từ điện thoại."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google đã từ chối quyền truy cập Gemini. Hãy kiểm tra giới hạn của khóa, API đã bật chưa, cùng quyền và thanh toán của dự án."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "Hướng dẫn TV mở ngay lập tức"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "Lịch TV gồm tất cả tài khoản được bật trong hồ sơ này."),

@@ -9496,6 +9496,7 @@
   T("O Gemini não quis resumir este trecho.", "Το Gemini αρνήθηκε να συνοψίσει αυτό το κομμάτι."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Το Gemini απέρριψε το κλειδί. Ελέγξτε το κλειδί Gemini στις Ρυθμίσεις."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Το Gemini απέρριψε το κλειδί. Αποθηκεύστε άλλο από το κινητό."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Η Google αρνήθηκε την πρόσβαση στο Gemini. Ελέγξτε τους περιορισμούς του κλειδιού, αν το API είναι ενεργό, καθώς και τα δικαιώματα και τη χρέωση του έργου."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "Ο Τηλεοπτικός Οδηγός ανοίγει αμέσως"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "Ο οδηγός TV περιλαμβάνει όλους τους ενεργούς λογαριασμούς του προφίλ."),
