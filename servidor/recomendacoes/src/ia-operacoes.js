@@ -468,7 +468,7 @@ async function debitarCotas(env, cotas, t, limitar) {
   return { ok: true, devolver };
 }
 
-function tetoGlobal(env, padrao) {
+export function tetoGlobal(env, padrao) {
   return Number.isInteger(Number(env?.IA_LLM_DIA_MAX)) && Number(env?.IA_LLM_DIA_MAX) > 0
     ? Number(env.IA_LLM_DIA_MAX) : padrao;
 }
