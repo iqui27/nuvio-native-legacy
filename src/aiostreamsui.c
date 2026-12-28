@@ -4957,7 +4957,7 @@ static const HubPeca *hubCenaSubmenu(void) {
       /* fallthrough */
     case SUB_FILTROS_PROXY:
       p = hubPeca(HP_PROXY);
-      snprintf(p->t1, sizeof p->t1, "%s", subModo == SUB_FILTROS_PROXY && secN > 1 ? secItem[1].sub : "Proxy");
+      snprintf(p->t1, sizeof p->t1, "%.*s", (int)sizeof p->t1 - 1, subModo == SUB_FILTROS_PROXY && secN > 1 ? secItem[1].sub : "Proxy");
       p->est = l0->ic && !strcmp(l0->ic, "aj_lock");
       for (int i = 0; i < snap.servicos && p->n < 3; i++) if (snap.servico[i].ativo) hubPecaItem(p, snap.servico[i].nome, NULL, 0, 1);
       if (!p->n) hubPecaItem(p, i18n("Todos"), NULL, 0, 1);

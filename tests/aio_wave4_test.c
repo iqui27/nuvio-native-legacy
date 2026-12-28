@@ -18,6 +18,7 @@ int gfx_foco_dentro(GfxRect r) { (void)r; return 0; }
 #include <assert.h>
 int ajustes_player_foco, gfx_foco_sem_sombra;
 int ajustes_foco_estilo(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 void gfx_foco_area_limpar(void) { }
 void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
 

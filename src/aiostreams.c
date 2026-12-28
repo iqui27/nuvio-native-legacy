@@ -569,8 +569,8 @@ static void parse_preset_choices(AioStatusCatalog *cat, const char *ch, AioPrese
 static void parse_preset_option(AioStatusCatalog *cat, const char *o, const char *oEnd,
                                 const char *id, const char *grupo, AioPresetOption *opt) {
   memset(opt, 0, sizeof *opt);
-  snprintf(opt->id, sizeof opt->id, "%s", id);
-  snprintf(opt->grupo, sizeof opt->grupo, "%s", grupo);
+  snprintf(opt->id, sizeof opt->id, "%.*s", (int)sizeof opt->id - 1, id);
+  snprintf(opt->grupo, sizeof opt->grupo, "%.*s", (int)sizeof opt->grupo - 1, grupo);
   js_texto_raiz_em(o, oEnd, "name", opt->name, sizeof opt->name); safe(opt->name);
   js_texto_raiz_em(o, oEnd, "description", opt->description, sizeof opt->description); safe(opt->description);
   js_texto_raiz_em(o, oEnd, "type", opt->type, sizeof opt->type); safe(opt->type);

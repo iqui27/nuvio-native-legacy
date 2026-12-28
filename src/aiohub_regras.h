@@ -980,9 +980,9 @@ static inline void hubPickerIniciar(HubPickerEstado *p, const AioPresetOption *o
   p->nOpcoes = opt->nChoices < 0 ? 0 :
                (opt->nChoices > AIO_PRESET_CHOICES_MAX ? AIO_PRESET_CHOICES_MAX : opt->nChoices);
   for (int i = 0; i < p->nOpcoes; i++) {
-    snprintf(p->valores[i], sizeof p->valores[0], "%s", opt->choices[i]);
+    snprintf(p->valores[i], sizeof p->valores[0], "%.*s", (int)sizeof p->valores[0] - 1, opt->choices[i]);
     const char *lbl = opt->choiceLabels[i][0] ? opt->choiceLabels[i] : opt->choices[i];
-    snprintf(p->rotulos[i], sizeof p->rotulos[0], "%s", lbl);
+    snprintf(p->rotulos[i], sizeof p->rotulos[0], "%.*s", (int)sizeof p->rotulos[0] - 1, lbl);
   }
   int primeiroSel = -1;
   if (selecionados && nSelecionados > 0) {
@@ -1001,7 +1001,7 @@ static inline void hubPickerIniciar(HubPickerEstado *p, const AioPresetOption *o
   p->rascunhoMask = p->originalMask;
   if (p->nOpcoes > 0) {
     p->foco = primeiroSel >= 0 ? primeiroSel : 0;
-    snprintf(p->focoId, sizeof p->focoId, "%s", p->valores[p->foco]);
+    snprintf(p->focoId, sizeof p->focoId, "%.*s", (int)sizeof p->focoId - 1, p->valores[p->foco]);
   }
 }
 
