@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-28 18:15 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-28 19:40 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -197,7 +197,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 5. **#1428/#1457/#1461:** validar seek longo para trás em webOS/Android e despedida/segundo plano em Samsung; os demais padrões de logs continuam abertos.
 6. **#1284/#1439:** validar com a fonte original o caso específico de 24/2.028 canais.
 7. **#1334/#1436:** concluir gate macOS, captura/revisão visual, build .NET Tizen e canário Samsung.
-8. **Avaliação visual do Bob:** concluída em 2026-12-28 18:13 UTC para #1440 (`cc9114e62`), #1445 (`da7eb26eb`), #1448 (`b09d1ad9b`), #1450 (`4dc05fb1c`), #1451 (`eee1d1022`) e #1452 (`aef3ba652`). Nenhuma dessas 6 foi mergeada ainda; o próximo agente deve primeiro cumprir os checks físicos/TV listados na tabela de aprovação visual e revalidar gates/CI se algum head mudar.
+8. **Validação física/T3:** usar [`docs/HANDOFF-T3-VALIDACAO-FISICA.md`](HANDOFF-T3-VALIDACAO-FISICA.md). A avaliação visual do Bob foi concluída em 2026-12-28 18:13 UTC para #1440 (`cc9114e62`), #1445 (`da7eb26eb`), #1448 (`b09d1ad9b`), #1450 (`4dc05fb1c`), #1451 (`eee1d1022`) e #1452 (`aef3ba652`). Nenhuma dessas 6 foi mergeada ainda; o próximo agente deve primeiro cumprir os checks físicos/TV listados no handoff e revalidar gates/CI se algum head mudar.
 9. **#1452:** manter os checks físicos LG C9/QR descritos na PR; a medição TCL FPS citada é anterior ao merge.
 10. **PRs visuais/drafts/compliance restantes:** #1429, #1453, #1454 e #1470 não foram validadas para merge aqui; não mergear sem capturas/revisão visual, FPS/validação em TV real quando aplicável e limpeza dos segredos da #1470.
 11. As sessões auxiliares antigas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
