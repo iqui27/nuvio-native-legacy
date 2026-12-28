@@ -969,7 +969,7 @@ int main(void) {
       plrilha_relogio_p0(1.0f);
       plrilha_desenhar(mockNow);
       assert(plrilha_rect(&rp) == 1);
-      // Geometria da capsula D21 (abertura): ancora direita e altura fixas.
+      // Geometria da capsula D21 (abertura): ancora direita e medida unica de relogiocap.h.
       assert(fabsf(rp.x + rp.w - (NV_TELA_W - REL_MARGEM_D)) <= 2.0f);
       assert(fabsf(rp.y - REL_TOPO) <= 1.0f && fabsf(rp.h - REL_H) <= 1.0f);
       mockNow += 70;

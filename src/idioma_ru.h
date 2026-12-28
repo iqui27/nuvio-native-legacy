@@ -9526,6 +9526,7 @@
   T("O Gemini não quis resumir este trecho.", "Gemini отказался пересказывать этот фрагмент."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini отклонил ключ. Проверьте ключ Gemini в Настройках."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Gemini отклонил ключ. Сохраните другой с телефона."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google запретил доступ к Gemini. Проверьте ограничения ключа, включен ли API, а также разрешения и оплату проекта."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "ТВ-гид открывается мгновенно"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "Телегид включает все включённые учётные записи этого профиля."),

@@ -6042,6 +6042,7 @@ static const char *perdiMensagem(int *pronto) {
   switch (res) {
     case PERDI_OK: *pronto = 1; return perdiTexto;
     case PERDI_CHAVE: return i18n("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.");
+    case PERDI_ACESSO: return i18n("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.");
     case PERDI_COTA: return i18n("A cota da sua chave do Gemini acabou por agora. Tente mais tarde.");
     case PERDI_BLOQUEADO: return i18n("O Gemini não quis resumir este trecho.");
     case PERDI_REDE: return i18n("Sem resposta do Gemini. Confira a internet.");
@@ -8971,11 +8972,11 @@ void player_atualizar(float dt, Uint32 agora) {
       double pos = video_pos();
       if (!comVideo || !video_pronto() || ehCanal()) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
       else if (pos > vodPos + 0.05) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
-#ifdef NV_TPK
       // A seek BACK also moves: the position drops under vodPos and must not
-      // read as a stop (log of 23/10).
+      // read as a stop (log of 23/10). This is platform-independent: without
+      // it, a long backward seek on webOS/Android looks frozen until playback
+      // reaches the pre-seek position again and can trigger the auto-heal.
       else if (pos < vodPos - 0.5) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
-#endif
       // UMA linha por PARADA, nao por quadro: a condicao antiga tinha
       // `|| buf == 0`, e `buf` e o buffering AGORA — que continua 0 enquanto o
       // pipeline nao entrega nada. A propria linha reincidia no frame seguinte

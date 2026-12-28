@@ -31,7 +31,8 @@
 
 typedef enum {
   PERDI_OK = 0,
-  PERDI_CHAVE,      // chave recusada (400 API key / 401 / 403)
+  PERDI_CHAVE,      // chave ausente ou invalida (400 explicito / 401)
+  PERDI_ACESSO,     // 403: permissoes, restricoes ou configuracao do projeto
   PERDI_COTA,       // 429
   PERDI_BLOQUEADO,  // o modelo recusou (safety/recitation)
   PERDI_REDE,       // sem resposta

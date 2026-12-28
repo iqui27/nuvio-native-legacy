@@ -9526,6 +9526,7 @@
   T("O Gemini não quis resumir este trecho.", "Gemini wilde dit deel niet samenvatten."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini heeft de sleutel geweigerd. Controleer de Gemini-sleutel in Instellingen."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Gemini heeft de sleutel geweigerd. Sla een andere op via je telefoon."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google heeft de toegang tot Gemini geweigerd. Controleer de sleutelbeperkingen, of de API actief is en de projectrechten en facturering."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "De tv-gids opent direct"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "De tv-gids bevat alle ingeschakelde accounts in dit profiel."),

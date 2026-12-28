@@ -9526,6 +9526,7 @@
   T("O Gemini não quis resumir este trecho.", "Gemini bu bölümü özetlemeyi reddetti."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini anahtarı reddetti. Ayarlar'da Gemini anahtarını kontrol edin."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Gemini anahtarı reddetti. Telefondan başka bir anahtar kaydet."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google, Gemini erişimini reddetti. Anahtar kısıtlamalarını, API'nin etkin olup olmadığını ve projenin izinleri ile faturalandırmasını kontrol edin."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "TV Rehberi anında açılır"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "TV rehberi bu profildeki tüm etkin hesapları içerir."),

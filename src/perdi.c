@@ -221,6 +221,20 @@ static void limpar(char *s) {
 
 static int contem(const char *s, const char *sub) { return s && strstr(s, sub) != NULL; }
 
+static unsigned char minuscula_ascii(unsigned char c) {
+  return c >= 'A' && c <= 'Z' ? (unsigned char)(c + ('a' - 'A')) : c;
+}
+
+static int contem_i(const char *s, const char *sub) {
+  if (!s || !sub || !*sub) return 0;
+  for (; *s; s++) {
+    const unsigned char *a = (const unsigned char *)s, *b = (const unsigned char *)sub;
+    while (*a && *b && minuscula_ascii(*a) == minuscula_ascii(*b)) { a++; b++; }
+    if (!*b) return 1;
+  }
+  return 0;
+}
+
 PerdiResultado perdi_resposta(int http, const char *corpo, char *dst, size_t tam) {
   size_t len = 0;
   char *parte;
@@ -228,8 +242,13 @@ PerdiResultado perdi_resposta(int http, const char *corpo, char *dst, size_t tam
   if (!dst || tam < 8) return PERDI_ERRO;
   if (http <= 0 || !corpo) return PERDI_REDE;
   if (http == 429) return PERDI_COTA;
-  if (http == 401 || http == 403) return PERDI_CHAVE;
-  if (http == 400 && (contem(corpo, "API key") || contem(corpo, "API_KEY"))) return PERDI_CHAVE;
+  if (http == 401) return PERDI_CHAVE;
+  if (http == 403) return PERDI_ACESSO;
+  if (http == 400 &&
+      (contem_i(corpo, "api key not valid") || contem_i(corpo, "invalid api key") ||
+       contem_i(corpo, "api key is invalid") || contem_i(corpo, "api key expired") ||
+       contem_i(corpo, "api_key_invalid") || contem_i(corpo, "api_key_expired")))
+    return PERDI_CHAVE;
   if (http < 200 || http >= 300) return PERDI_ERRO;
   parte = malloc(tam);
   if (!parte) return PERDI_ERRO;

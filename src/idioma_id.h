@@ -9526,6 +9526,7 @@
   T("O Gemini não quis resumir este trecho.", "Gemini menolak merangkum bagian ini."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini menolak kunci. Periksa kunci Gemini di Pengaturan."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Gemini menolak kunci itu. Simpan kunci lain dari ponsel."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google menolak akses ke Gemini. Periksa batasan kunci, apakah API aktif, serta izin dan penagihan project."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "Panduan TV terbuka seketika"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "Panduan TV mencakup semua akun aktif dalam profil ini."),
