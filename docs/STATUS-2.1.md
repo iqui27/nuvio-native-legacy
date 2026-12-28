@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-28 08:25 -03** (2026-12-28 11:25 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-28 08:35 -03** (2026-12-28 11:35 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -44,7 +44,7 @@ Todas estão abertas contra `integracao/2.1`, sem conflito no GitHub no momento 
 | [#1437](https://github.com/iqui27/nuvio-native-legacy/pull/1437) | #1337 — letras/números estilizados de addons sem glifo viram ASCII legível com negrito quando possível | `71b49a049` | Regressão com `𝟒𝐊`/`𝟏𝟎𝟖𝟎𝐩`, ASan/UBSan e gates verdes. Falta revisão visual em Tizen. |
 | [#1438](https://github.com/iqui27/nuvio-native-legacy/pull/1438) | #1306 — “Só meus idiomas” filtra também “Todas as legendas” | `a1f9306ab` | Gates e Review verdes após correções de variantes regionais e queima manual. Falta captura/revisão visual e Samsung. |
 | [#1439](https://github.com/iqui27/nuvio-native-legacy/pull/1439) | #1284 — recarregar grupos Xtream/M3U ausentes em cache parcial | `fa6262693` | 39 gates da PR, ASan/UBSan e Review verdes. O caso exato “24 de 2.028 canais” ainda exige a fonte original/Tizen físico. |
-| [#1456](https://github.com/iqui27/nuvio-native-legacy/pull/1456) | #751 — reparar glifos árabes ausentes em ASS quando a fonte parcial passa no teste de alef | `8be8a926f` | Reprodução host com duas fontes árabes parciais, libass 0.17.5 sem fontconfig e ASan/UBSan passa. Gate portátil `PASS=34 WARN=0 SKIP=0 FAIL=0`; achados iniciais do Review corrigidos e nova revisão iniciada. Falta validação física Samsung/Tizen e confirmação do reporter. |
+| [#1456](https://github.com/iqui27/nuvio-native-legacy/pull/1456) | #751 — reparar glifos árabes ausentes em ASS quando a fonte parcial passa no teste de alef | `8be8a926f` | Reprodução host com duas fontes árabes parciais, libass 0.17.5 sem fontconfig e ASan/UBSan passa. Gate portátil `PASS=34 WARN=0 SKIP=0 FAIL=0`; achados iniciais do Review corrigidos; CI 3/3 verde. Falta validação física Samsung/Tizen e confirmação do reporter. |
 | [#1426](https://github.com/iqui27/nuvio-native-legacy/pull/1426) | #1339 — webOS abre título por parâmetros de lançamento | `6a5ac7e1a` | PR externa. Portable local passou antes (`PASS=34`) e o fluxo `deeplink` passou na integração combinada. No GitHub só GitGuardian apareceu. |
 | [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447) | #1330 — diagnóstico Gemini em “O que eu perdi?” | `22c9641f6` | 401 e 400 explicitamente inválidos continuam como erro de chave; 403 agora orienta sobre restrições, API e permissões/cobrança. Gate portable `PASS=34`; CI `3/3` verde. Issue aberta para confirmação do reporter. |
 
@@ -87,7 +87,7 @@ Não houve validação em TV física nem camada macOS naquela validação combin
 - Correção principal `1f77dd7ec`: se uma fonte com alef passa no probe barato mas falta outro glifo árabe, o aviso do libass marca a família como ruim, reprocessa as linhas com Noto Naskh e reenfileira o mesmo instante para não exibir primeiro um quadro quebrado. Fontes baixadas tardiamente no Tizen também reprocessam a trilha.
 - Achados iniciais do Devin Review corrigidos em commits separados: `39c323b3f` permite novo reparo quando outra família parcial falha em cena posterior; `50521d6d5` reconsidera a família após nova varredura de bytes de fonte, cobrindo substituição de parcial por completa. `8be8a926f` amplia a regressão para duas fontes parciais em eventos separados.
 - Comando: `NV_LIBASS_PKGCONFIG=/tmp/libass017/lib/pkgconfig NV_LIBASS_LIBRARY_PATH=/tmp/libass017/lib TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/ass_arabe_sem_glifo.sh` — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `tests/ass_arabe_sem_glifo.sh` também passou isoladamente com libass 0.17.5 sem fontconfig e ASan/UBSan.
-- Uma nova revisão automática do head `8be8a926f` foi iniciada após o push. Não houve merge, validação física Samsung/Tizen, captura externa nem confirmação do reporter; #751 continua aberta.
+- CI do head `8be8a926f` terminou `3/3` verde: Portable i18n/Token/C Gates, GitGuardian e Devin Review. A nova revisão abriu um achado sobre nomes bilíngues, rejeitado na triagem porque a comparação exige nome bruto idêntico ou chave ASCII normalizada inteira, nunca apenas prefixo. Não houve merge, validação física Samsung/Tizen, captura externa nem confirmação do reporter; #751 continua aberta.
 
 ## Outras PRs abertas fora da fila executada aqui
 
@@ -121,7 +121,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 2. **#1334/#1436:** fallback publicado; concluir o gate macOS e validação visual/canário Samsung antes de considerar a correção plenamente verificada.
 3. **#722:** suítes de host passaram; aguardar/solicitar reteste físico na LG B8 com a resposta real do Torrentio. Não fechar a issue sem essa evidência.
 4. **#1304/#1435:** o lote F11 passou no host; confirmar auto-ocultação na Samsung durante a próxima rodada física. Não fechar a issue sem evidência/aprovação.
-5. **#751/#1456:** aguardar a nova revisão do head `8be8a926f`, CI e validação em Samsung/Tizen física; não fechar sem confirmação do reporter.
+5. **#751/#1456:** CI e Review verdes no head `8be8a926f`; falta validação em Samsung/Tizen física e confirmação do reporter. Não fechar sem essa evidência.
 6. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
 
 ### Validação física/visual pendente
