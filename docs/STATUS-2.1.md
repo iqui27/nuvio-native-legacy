@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-27 21:32 -03** (00:32 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-27 21:39 -03** (00:39 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -26,7 +26,7 @@ Atualizado em **2026-12-27 21:32 -03** (00:32 UTC). Este arquivo é o ponto púb
 - A triagem fina das **80 issues abertas** foi concluída nesta data. Cópia versionada: [`docs/issues/triagem-80-issues-2026-12-27.md`](issues/triagem-80-issues-2026-12-27.md).
 - Resultado da triagem: 2 candidatas fortes a fechar, 20 provavelmente corrigidas mas dependentes de validação, 18 ainda abertas, 21 parcialmente abertas, 8 features ausentes, 9 suporte/decisão de produto e 2 duplicadas/associadas. Complexidade: 11 P, 41 M, 28 G.
 - Bob esclareceu que a 2.1 foi publicada por engano antes de finalizar; por isso a release pública estava incompleta e só tinha parte dos artefatos Samsung. Completar/republicar os pacotes continua pendência operacional.
-- Retomada em 2026-12-27: o fallback Tizen da #1436 foi publicado em `504ffbad3`; a #1330 foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), head `22c9641f6`. A causa exata da recusa Gemini ainda depende de confirmação com uma resposta de erro sanitizada do reporter; a issue não foi fechada.
+- Retomada em 2026-12-27: o fallback Tizen da #1436 foi publicado em `504ffbad3`; a #1330 foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), head `22c9641f6`, com CI `3/3` verde. A causa exata da recusa Gemini ainda depende de confirmação com uma resposta de erro sanitizada do reporter; a issue não foi fechada.
 
 ## PRs da fila de bugs desta sessão
 
@@ -45,7 +45,7 @@ Todas estão abertas contra `integracao/2.1`, sem conflito no GitHub no momento 
 | [#1438](https://github.com/iqui27/nuvio-native-legacy/pull/1438) | #1306 — “Só meus idiomas” filtra também “Todas as legendas” | `a1f9306ab` | Gates e Review verdes após correções de variantes regionais e queima manual. Falta captura/revisão visual e Samsung. |
 | [#1439](https://github.com/iqui27/nuvio-native-legacy/pull/1439) | #1284 — recarregar grupos Xtream/M3U ausentes em cache parcial | `fa6262693` | 39 gates da PR, ASan/UBSan e Review verdes. O caso exato “24 de 2.028 canais” ainda exige a fonte original/Tizen físico. |
 | [#1426](https://github.com/iqui27/nuvio-native-legacy/pull/1426) | #1339 — webOS abre título por parâmetros de lançamento | `6a5ac7e1a` | PR externa. Portable local passou antes (`PASS=34`) e o fluxo `deeplink` passou na integração combinada. No GitHub só GitGuardian apareceu. |
-| [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447) | #1330 — diagnóstico Gemini em “O que eu perdi?” | `22c9641f6` | 401 e 400 explicitamente inválidos continuam como erro de chave; 403 agora orienta sobre restrições, API e permissões/cobrança. Gate portable `PASS=34`; CI ainda pendente. Issue aberta para confirmação do reporter. |
+| [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447) | #1330 — diagnóstico Gemini em “O que eu perdi?” | `22c9641f6` | 401 e 400 explicitamente inválidos continuam como erro de chave; 403 agora orienta sobre restrições, API e permissões/cobrança. Gate portable `PASS=34`; CI `3/3` verde. Issue aberta para confirmação do reporter. |
 
 ### Validação combinada anterior à retomada
 
@@ -67,7 +67,7 @@ Não houve validação em TV física nem camada macOS naquela validação combin
   — `PASS=36 WARN=0 SKIP=0 FAIL=0`; `bash tests/trailerio.sh --native` passou em webOS, Android e TPK; CI `3/3` verde. Pendentes: macOS, captura/revisão visual e canário Samsung.
 - **#1447 / #1330** — branch `devin/1798417322-1330-gemini-diagnostics`, commit `22c9641f6`. Gate:
   `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/perdi.sh`
-  — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `TMPDIR=/tmp bash tests/perdi.sh` passou (`perdi ok`, `perdifio ok`); `python3 -I tools/idiomas.py` validou 16.788 entradas × 30 idiomas; varredura i18n sem novos achados nos arquivos tocados. CI da #1447 ainda pendente no momento desta atualização.
+  — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `TMPDIR=/tmp bash tests/perdi.sh` passou (`perdi ok`, `perdifio ok`); `python3 -I tools/idiomas.py` validou 16.788 entradas × 30 idiomas; varredura i18n sem novos achados nos arquivos tocados; CI `3/3` (Portable i18n/Token/C, GitGuardian e Devin Review) verde.
 - A #1447 altera apenas a mensagem de erro (sem layout, foco, movimento ou shader); não houve captura visual nesta retomada. Nenhuma issue foi fechada e nenhum PR foi mergeado.
 
 ## Outras PRs abertas fora da fila executada aqui
@@ -90,15 +90,15 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 | Sessão auxiliar | Último estado público | O que retomar quando a cota voltar |
 |---|---|---|
 | `7b6cbedd248b4c5fb8423b9a63882bfc` — pausa/navegação/legendas | PRs #1430, #1431 e #1438 publicadas e atualizadas | Nada essencial preso conhecido. Conferir se a sessão tem trabalho local extra antes de reaproveitar. |
-| `69618c43117a4ecfa5f1d78ea65c0a58` — Sense/texto/#1330 | PRs #1432 e #1437 publicadas. A sessão não foi recuperada nesta retomada. | A correção foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), `22c9641f6`; CI pendente e causa real ainda precisa de confirmação sanitizada. |
+| `69618c43117a4ecfa5f1d78ea65c0a58` — Sense/texto/#1330 | PRs #1432 e #1437 publicadas. A sessão não foi recuperada nesta retomada. | A correção foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), `22c9641f6`; CI `3/3` verde e causa real ainda precisa de confirmação sanitizada. |
 | `f46e42c1c939432fa4199f496a8970e4` — Astra trailer #1334 | PR #1436 atualizada até `504ffbad3` | Fallback de recusa publicado. Faltam macOS, visual 1920×1080 e canário em Samsung física. |
 | `e909ae9b8a714465a535b948ca131e0f` — Astra guia #1284 | PR #1439 publicada em `fa6262693` | Nada essencial preso conhecido. Validar com fonte original/Tizen físico. |
 
 ## Pendências objetivas por bloco
 
-### Imediatas quando a cota voltar
+### Próximas ações imediatas
 
-1. **#1330/#1447:** aguardar CI e revisão; pedir ao reporter uma resposta de erro sanitizada se a mensagem ainda não identificar a causa. Não fechar a issue sem confirmação.
+1. **#1330/#1447:** CI e Devin Review passaram; pedir ao reporter uma resposta de erro sanitizada se a mensagem ainda não identificar a causa. Não fechar a issue sem confirmação.
 2. **#1334/#1436:** fallback publicado; concluir o gate macOS e validação visual/canário Samsung antes de considerar a correção plenamente verificada.
 3. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
 
