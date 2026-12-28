@@ -580,7 +580,7 @@ static void jogoDesenhar(float a) {
     top = meu > 4 ? meu - 4 : 0; if (top > n - v) top = n - v;
     tx(txt_papel_vod(17, 600), jgEv.liga, NV_C_GLASS_FG_88, JG_X + 92.0f, 190.0f, 300.0f, e);
     { static const char *const C[2][3] = { { "J", "V", "D" }, { "J", "SG", "Pts" } }; const float cx[3] = { 1700.0f, 1764.0f, 1828.0f };
-      for (i = 0; i < 3; i++) { TxtLinha l = txt_linha(txt_papel_vod(17, 600), i18n(C[gols][i]), 255, 255, 255, 255); txt_desenhar_alpha(l, cx[i] - (float)l.w, 190.0f, e * 0.88f); }
+      for (i = 0; i < 3; i++) { TxtLinha l = txt_linha_bruta(txt_papel_vod(17, 600), i18n(C[gols][i]), 255, 255, 255, 255); txt_desenhar_alpha(l, cx[i] - (float)l.w, 190.0f, e * 0.88f); }
       for (i = 0; i < v; i++) {
         const EspClassif *c = esportes_classificacao_item(jgTab[top + i]); float y = 224.0f + 70.0f * (float)i; char num[3][16]; EspParticipante p;
         if (!strcmp(c->id, A->id) || !strcmp(c->id, B->id)) gfx_cor((GfxRect){ JG_X, y, JG_W, 62.0f }, 16.0f / 62.0f, 1, 1, 1, 0.12f * e);
