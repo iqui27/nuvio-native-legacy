@@ -85,6 +85,7 @@ static void gravarPercurso(void) {
   static unsigned quadro;
   static unsigned char *pixels;
   if (quadro++ % 2) return;
+  conferirMaterialPlayer();
   size_t bytes = (size_t)LW * LH * 4;
   if (!pixels) { pixels = malloc(bytes); assert(pixels); }
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
@@ -350,6 +351,7 @@ int main(int argc, char **argv) {
   dados_iniciar("deploy/app/art");
   assert(iniciarFixtureGlass(3, init) == 0);
   perfis_carregar_ativo();
+  aplicarMaterialPlayer();
   if (getenv("NUVIO_SHOT_TEMA")) assert(ajustes_shot_valor("selected_theme", atoi(getenv("NUVIO_SHOT_TEMA"))));
   if (getenv("NUVIO_SHOT_HDR_UI")) assert(ajustes_shot_valor("hdrUiLocal", atoi(getenv("NUVIO_SHOT_HDR_UI"))));
   player_shot_quadro_cru(1);

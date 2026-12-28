@@ -55,8 +55,23 @@ static int LW = 1920, LH = 1080;
 static const char *saida, *material;
 static char mock[600];
 
+static void conferirMaterialPlayer(void) {
+  if (ajustes_vidro() != !strcmp(material, "vidro")) {
+    fprintf(stderr, "Material do player diferente do solicitado (%s)\n", material);
+    abort();
+  }
+}
+
+static void aplicarMaterialPlayer(void) {
+  // Na TV o padrão é automático. Um perfil novo também pode ligar o vidro.
+  // Force a escolha em memória e valide o material efetivo do renderizador.
+  if (!ajustes_shot_valor("vidroLocal", !strcmp(material, "vidro") ? 2 : 1)) abort();
+  conferirMaterialPlayer();
+}
+
 static void salvar(const char *id) {
   char nome[800];
+  conferirMaterialPlayer();
   SDL_Surface *s = SDL_CreateRGBSurface(0, LW, LH, 24, 0xff, 0xff00, 0xff0000, 0);
   int y; unsigned char *p, *t;
   glFinish(); glBindFramebuffer(GL_FRAMEBUFFER, fbo); glPixelStorei(GL_PACK_ALIGNMENT, 1);
@@ -381,8 +396,8 @@ int main(int argc, char **argv) {
     fclose(f);
     ajustes_dir(getenv("NUVIO_DADOS")); }
   ajustes_iniciar();
-  if (!strcmp(material, "vidro")) ajustes_definir_vidro(1);
   ajustes_teste_vidro_env();   // NUVIO_SHOT_VIDRO_OPAC / _FOSCO
+  aplicarMaterialPlayer();
   { struct tm lt; time_t t = time(NULL);
     localtime_r(&t, &lt); lt.tm_hour = 20; lt.tm_min = 19; lt.tm_sec = 0;
     plrilha_shot_hora(mktime(&lt)); }
