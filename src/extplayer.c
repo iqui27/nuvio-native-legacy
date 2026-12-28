@@ -87,7 +87,7 @@ static int abrirExterno(const char *url, const char *titulo, const char *pkg,
   }
   printf("[extplayer] nenhum app abriu; player interno\n");
   if (interno) {
-    player_toast(i18n("Player externo indisponível; usando o interno"), 3500u);
+    player_toast_ex(i18n("Player externo indisponível; usando o interno"), 3500u, "aj_monitor-play", PLR_TOM_LIMITE);
     interno(url);
     return 1;
   }
@@ -106,7 +106,7 @@ int extplayer_tentar(const char *url, const char *titulo, int anime,
                          extplayer_app_instalado, &pkg, &recuou);
   if (recuou) printf("[extplayer] app salvo nao esta instalado; perguntando\n");
   d = extplayer_decidir(d, video_cabecalhos(), &avisar);
-  if (avisar) player_toast(i18n("Player externo indisponível; usando o interno"), 3500u);
+  if (avisar) player_toast_ex(i18n("Player externo indisponível; usando o interno"), 3500u, "aj_monitor-play", PLR_TOM_LIMITE);
   if (d == EXTPLAYER_INTERNO) return 0;
   if (d == EXTPLAYER_EXTERNO) { abrirExterno(url, titulo, pkg ? pkg : "", interno, sair); return 1; }
   {
@@ -150,7 +150,7 @@ int extplayer_forcar(const char *url, const char *titulo, const char *cabs,
   extplayer_atualizar_apps();
   if (extplayer_decidir(EXTPLAYER_EXTERNO, cabs, &avisar) == EXTPLAYER_INTERNO) {
     if (interno) {
-      if (avisar) player_toast(i18n("Player externo indisponível; usando o interno"), 3500u);
+      if (avisar) player_toast_ex(i18n("Player externo indisponível; usando o interno"), 3500u, "aj_monitor-play", PLR_TOM_LIMITE);
       interno(url);
       return 1;
     }

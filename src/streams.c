@@ -7983,21 +7983,21 @@ static void fonteMarcarAudio(int i) {
   if (i < 0 || i >= n) return;
   s = &lista[i];
   if (!fonteAceitaAudio(i)) {
-    if (player_aberto()) player_toast(i18n("Nenhuma faixa disponível nesta fonte."), 2600);
+    if (player_aberto()) player_toast_ex(i18n("Nenhuma faixa disponível nesta fonte."), 2600, "aj_audio-lines", PLR_TOM_FALHA);
     return;
   }
   if (fonteTocando(i) && !audioext_marcada(s->url)) {
-    player_toast(i18n("This source is already playing."), 2600);
+    player_toast_ex(i18n("This source is already playing."), 2600, "aj_audio-lines", PLR_TOM_INFO);
     return;
   }
   if (audioext_marcada(s->url)) {
     if (player_aberto() && audioext_tocando()) {
       audioext_original();
-      player_toast(i18n("Áudio"), 2500);
+      player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
       aberta = 0;
     } else {
       audioext_alternar(s->url, s->cabecalhos, s->rotulo);
-      if (player_aberto()) player_toast(i18n("Áudio"), 2600);
+      if (player_aberto()) player_toast_ex(i18n("Áudio desmarcado"), 2600, "aj_audio-lines", PLR_TOM_FEITO);
     }
     return;
   }
@@ -8013,10 +8013,10 @@ static void fonteMarcarAudio(int i) {
     audioext_lembrar_serie(&id); }
   if (player_aberto() && audioext_pedido(video_url_atual())) {
     audioext_escolher(s->url, s->cabecalhos, s->rotulo, "");
-    player_toast(i18n("Carregando…"), 2500);
+    player_toast_ex(i18n("Carregando…"), 2500, "aj_loader", PLR_TOM_INFO);
     aberta = 0;
   } else if (player_aberto())
-    player_toast(i18n("Usar como áudio"), 2600);
+    player_toast_ex(i18n("Áudio marcado. Toca com a próxima fonte."), 2600, "aj_audio-lines", PLR_TOM_FEITO);
 }
 
 // Na TV as folhas abertas a partir do menu da fonte voltam para ele.
@@ -8087,7 +8087,7 @@ static void fonteMarcarFaixa(int i, const AudioExtFaixa *f) {
   const Stream *s = &lista[i];
   if (!fonteAceitaAudio(i)) return;
   if (fonteTocando(i)) {
-    player_toast(i18n("This source is already playing."), 2600);
+    player_toast_ex(i18n("This source is already playing."), 2600, "aj_audio-lines", PLR_TOM_INFO);
     return;
   }
   if (!audioext_marcada(s->url)) audioext_alternar(s->url, s->cabecalhos, s->rotulo);
@@ -8104,11 +8104,11 @@ static void fonteMarcarFaixa(int i, const AudioExtFaixa *f) {
   if (player_aberto() && audioext_pedido(video_url_atual())) {
     audioext_escolher(s->url, s->cabecalhos, s->rotulo, "");
     audioext_definir_faixa(f->stream);
-    player_toast(i18n("Carregando…"), 2500);
+    player_toast_ex(i18n("Carregando…"), 2500, "aj_loader", PLR_TOM_INFO);
     aberta = 0;
   } else {
     audioext_definir_faixa(f->stream);
-    if (player_aberto()) player_toast(i18n("Usar como áudio"), 2600);
+    if (player_aberto()) player_toast_ex(i18n("Áudio marcado. Toca com a próxima fonte."), 2600, "aj_audio-lines", PLR_TOM_FEITO);
   }
 }
 static void fonteMenuEscolher(void) {

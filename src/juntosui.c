@@ -404,21 +404,22 @@ int juntosui_suprime_plrilha_player(void) {
 }
 
 // --- avisos fora do player ---------------------------------------------------------------------
-static void avisoForaPlayer(const char *chave, const char *textoTxt, const char *icone,
+static void avisoForaPlayer(const char *chave, int tipo, const char *textoTxt, const char *icone,
                             const char *quem, unsigned ms) {
   const JsMotor *m = juntos_motor();
   const JsMembro *p = m && quem ? jsm_membro(m, quem) : NULL;
   if (!textoTxt || !*textoTxt || (juntos_ativo() && !juntos_no_player())) return;
   if (!noPlayer() && juntos_id()[0] && !juntos_banner()) return;
   if (noPlayer()) {
-    player_toast_ex(textoTxt, ms, icone ? icone : "aj_users", 0);
+    player_toast_ex(textoTxt, ms, icone ? icone : "aj_users",
+                    tipo == ILHA_ERRO ? PLR_TOM_FALHA : tipo == ILHA_LIMITE ? PLR_TOM_LIMITE : PLR_TOM_INFO);
     return;
   }
   {
     IlhaAvisoEx e;
     memset(&e, 0, sizeof e);
     e.chave = chave;
-    e.tipo = ILHA_ACENTO;
+    e.tipo = tipo;
     e.icone = icone ? icone : "aj_users";
     e.texto = textoTxt;
     e.ms = ms;
@@ -495,7 +496,7 @@ void juntosui_convite(const JuntosConvite *c) {
   e.rostoNome = c->deNome;
   e.capa = c->poster;
   ilha_avisar_ex(&e);
-  if (playerVisivel()) player_toast_ex(txt, 5000, "aj_users", 0);
+  if (playerVisivel()) player_toast_ex(txt, 5000, "aj_users", PLR_TOM_NOVO);
 }
 
 void juntosui_acao(const char *chave, int botao) {
@@ -552,17 +553,17 @@ void juntosui_evento(const JsEvento *e) {
       break;
     case JSV_RECUSADO:
       if (!strcmp(e->k, "anfitriao"))
-        avisoForaPlayer("juntos:erro", i18n("O anfitrião não aceitou a entrada"), "aj_x", NULL, 5000u);
+        avisoForaPlayer("juntos:erro", ILHA_ERRO, i18n("O anfitrião não aceitou a entrada"), "aj_user-x", NULL, 5000u);
       break;
     case JSV_AGUARDANDO:
-      avisoForaPlayer("juntos:aguarda", i18n("Esperando o anfitrião aceitar…"), "aj_users", NULL, 8000u);
+      avisoForaPlayer("juntos:aguarda", ILHA_INFO, i18n("Esperando o anfitrião aceitar…"), "aj_users", NULL, 8000u);
       break;
     case JSV_FIM: {
       char dur[48] = "";
       if (e->n >= 3600) snprintf(dur, sizeof dur, "%d h %d min", e->n / 3600, (e->n % 3600) / 60);
       else snprintf(dur, sizeof dur, "%d min", e->n / 60 > 0 ? e->n / 60 : 1);
       snprintf(t, sizeof t, i18n("Sala encerrada · %s"), dur);
-      avisoForaPlayer("juntos:fim", t, "aj_users", NULL, 6000u);
+      avisoForaPlayer("juntos:fim", ILHA_INFO, t, "aj_users", NULL, 6000u);
       break;
     }
     case JSV_ACAO:
@@ -606,7 +607,7 @@ void juntosui_erro(const char *k) {
   }
   else if (!strcmp(k, "rede")) t = i18n("Não foi possível falar com a sala agora");
   if (t) {
-    if (noPlayer()) player_toast_ex(t, 4500, "aj_users", 1);
+    if (noPlayer()) player_toast_ex(t, 4500, "aj_users", PLR_TOM_FALHA);
     else ilha_avisar("juntos:erro", ILHA_ERRO, "aj_users", t, 4500u, 0);
   }
 }
@@ -663,8 +664,8 @@ void juntosui_fonte_diferente(int v, int pal) {
       f10.focoSala.action_id = F10_ACT_ESCOLHER_FONTE;
     }
     if (pal) {
-      ilha_avisar("juntos:fonte", ILHA_INFO, "aj_layers", t, 5000u, 0);
-      if (noPlayer()) player_toast_ex(t, 5000, "aj_layers", 0);
+      ilha_avisar("juntos:fonte", ILHA_LIMITE, "aj_layers", t, 5000u, 0);
+      if (noPlayer()) player_toast_ex(t, 5000, "aj_layers", PLR_TOM_LIMITE);
       return;
     }
   } else if (v == JSF_DIFERENTE) {
@@ -676,7 +677,7 @@ void juntosui_fonte_diferente(int v, int pal) {
     f10.t38SemFonteLocal = 0;
     f10.t38NenhumaFonte = 0;
   }
-  if (t && !f10.t38NenhumaFonte) avisoForaPlayer("juntos:fonte", t, "aj_triangle-alert", NULL, 7000u);
+  if (t && !f10.t38NenhumaFonte) avisoForaPlayer("juntos:fonte", ILHA_LIMITE, t, "aj_triangle-alert", NULL, 7000u);
 }
 
 void juntosui_perguntar_sair(void) {

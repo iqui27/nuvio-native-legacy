@@ -2440,7 +2440,7 @@ static void pessoaBuscaAtualizar(void) {
       if (cat_elenco_tmdb(idx, b->imdb, b->tipo, b->nome, b->id))
         detail_mostrar_pessoa(b->id, b->nome, b->foto);
     } else if (!b->id) {
-      ilha_avisar("det-elenco-sem-pagina", ILHA_INFO, NULL,
+      ilha_avisar("det-elenco-sem-pagina", ILHA_INFO, "aj_user-round-x",
                   i18n("Esta pessoa não tem página ainda"), 4000u, 0);
     } else {
       ilha_avisar("det-elenco-falha", ILHA_ERRO, NULL,
@@ -2912,7 +2912,7 @@ static void comentariosEscolher(void) {
   foco.fileira = SEC_EPISODIOS;
   foco.coluna = foco.colunaLembrada[SEC_EPISODIOS];
   if (foco.coluna < 0 || foco.coluna >= n) foco.coluna = n - 1 < epAncora ? n - 1 : epAncora;
-  ilha_avisar("det-com-ep", ILHA_INFO, NULL,
+  ilha_avisar("det-com-ep", ILHA_INFO, "aj_list-video",
               i18n("Escolha a temporada e o episódio e aperte OK"), 6000u, 0);
 }
 
@@ -4477,13 +4477,13 @@ static void executarMais(int dm, int doMais) {
       if (farolsinal_recusar) farolsinal_recusar(&recusaUndo);
       if (farol_recusar_titulo) farol_recusar_titulo(recusaUndo.imdb);
       memset(&a, 0, sizeof a);
-      a.icone = "aj_x";
+      a.icone = "aj_eye-off";
       a.frase = i18n(FT_NAO_MOSTRO_MAIS);
       a.cab = i18n("Não mostro mais"); a.linha = ilhaobra_linha(&recusaUndo, obra, sizeof obra);
       a.titulo = recusaUndo.titulo;
       a.thumb = recusaUndo.poster;
       a.arte = recusaUndo.backdrop;
-      a.tipo = ILHA_INFO;
+      a.tipo = ILHA_OK;
       a.desfazer = detDesfazerNaoEParaMim;
       a.ctx = &recusaUndo;
       a.ctxN = sizeof recusaUndo;
@@ -6091,7 +6091,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   }
   if (pessoaAberta && pessoa_falhou()) {
     pessoaAberta = 0;
-    ilha_avisar("det-elenco-sem-pagina", ILHA_INFO, NULL,
+    ilha_avisar("det-elenco-sem-pagina", ILHA_INFO, "aj_user-round-x",
                 i18n("Esta pessoa não tem página ainda"), 4000u, 0);
   }
 #ifdef NV_TOUCH_UI
@@ -6312,7 +6312,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
   if (nivel >= 1 && foco.fileira == SEC_COMENTARIOS && ehSerie() && foco.coluna == 1 &&
       nPilulasCom() > 1 && !avisodisp_tem(COM_DICA_CHAVE)) {
     if (!comDicaPend) {
-      ilha_avisar(COM_DICA_CHAVE, ILHA_INFO, NULL,
+      ilha_avisar(COM_DICA_CHAVE, ILHA_INFO, "aj_list-video",
                   i18n("Segure OK em Episódio para escolher a temporada e o episódio"), 6000u, 0);
       comDicaPend = 1;
     }

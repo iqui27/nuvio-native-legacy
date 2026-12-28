@@ -27,7 +27,10 @@
 #include <SDL2/SDL.h>
 #include "gfx.h"
 
-enum { ILHA_INFO = 0, ILHA_OK, ILHA_ERRO, ILHA_ACENTO };
+// A cor diz o que aconteceu (docs/ui-direto/ILHA-FOLHA-640.md): INFO branco,
+// informa; OK verde, foi feito; ERRO vermelho, falhou; LIMITE ambar, deu certo
+// com limite; ACENTO so para novidade ou convite. O icone e sempre o do assunto.
+enum { ILHA_INFO = 0, ILHA_OK, ILHA_ERRO, ILHA_ACENTO, ILHA_LIMITE };
 
 // Aviso curto. `chave` identifica o aviso: repetir a chave do que esta na
 // tela troca o texto NO LUGAR (a pilula remorfa) e renova o prazo, em vez de

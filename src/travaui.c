@@ -1267,7 +1267,7 @@ static void confirmar(void) {
       else if (totOutros == 2) snprintf(nomes, sizeof nomes, i18n("%s e %s"), primeiro, segundo);
       else snprintf(nomes, sizeof nomes, i18n("%s e mais %d"), primeiro, totOutros - 1);
       snprintf(frase, sizeof frase, i18n("%s travada com %s"), ilha_forte(forte, sizeof forte, titulo), nomes);
-      ilha_avisar("trava:criada", ILHA_ACENTO, "aj_lock", frase, 6000u, 0); }
+      ilha_avisar("trava:criada", ILHA_OK, "aj_lock", frase, 6000u, 0); }
   } else {
     const Trava *atual = trava_por_id(idTrava);
     if (na > 0 || (atual && trava_tem_amigo(atual)))
@@ -1395,7 +1395,7 @@ static void acao(int k) {
     if (k == 0) confirmar();
     else if (k == 1 && t) {
       trava_definir_pausada(idTrava, !t->pausada);
-      ilha_avisar("trava:pausa", ILHA_INFO, t->pausada ? "aj_pause" : "aj_play",
+      ilha_avisar("trava:pausa", ILHA_OK, t->pausada ? "aj_pause" : "aj_play",
                   t->pausada ? i18n("Trava pausada") : i18n("Trava retomada"), 4000u, 0);
     } else if (k == 2) {
       // S-32: a confirmacao e uma folha propria (760 em (580,300)) com o foco
@@ -1408,7 +1408,7 @@ static void acao(int k) {
       coluna = 0;
     } else if (k == 3 && t) {
       travarede_sair(idTrava);
-      ilha_avisar("trava:saiu", ILHA_INFO, "aj_log-out", i18n("Você saiu da trava"), 4000u, 0);
+      ilha_avisar("trava:saiu", ILHA_OK, "aj_log-out", i18n("Você saiu da trava"), 4000u, 0);
       fechar();
     } else fechar();
   } else if (tela == TU_ESPERA) {
@@ -1425,7 +1425,7 @@ static void acao(int k) {
           if (idTrava[0]) travarede_pedir_licenca(idTrava, espT, espE);
           juntos_trava_pedir_licenca();
           licPedidaEsp = 1;
-          ilha_avisar("trava:licenca", ILHA_INFO, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
+          ilha_avisar("trava:licenca", ILHA_OK, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
         }
       } else if (k == 1) {
         if (espComPin) abrirPinPara(PIN_ALVO_ASSISTIR);
@@ -1433,7 +1433,7 @@ static void acao(int k) {
           if (idTrava[0]) travarede_pedir_licenca(idTrava, espT, espE);
           juntos_trava_pedir_licenca();
           licPedidaEsp = 1;
-          ilha_avisar("trava:licenca", ILHA_INFO, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
+          ilha_avisar("trava:licenca", ILHA_OK, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
         }
       } else {
         juntos_trava_limpar();
@@ -1454,7 +1454,7 @@ static void acao(int k) {
         if (!licPedidaEsp && !licencaDaConta(tv, eu, espT, espE)) {
           travarede_pedir_licenca(idTrava, espT, espE);
           licPedidaEsp = 1;
-          ilha_avisar("trava:licenca", ILHA_INFO, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
+          ilha_avisar("trava:licenca", ILHA_OK, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
         }
         fechar();
       } else if (k == 1) {
@@ -1490,7 +1490,7 @@ static void acao(int k) {
           licPedidaEsp = 1;
           snprintf(espFeedback, sizeof espFeedback, "%s",
                    i18n("Pedido de licença enviado · aguarde a resposta na ilha (ou 10 min)."));
-          ilha_avisar("trava:licenca", ILHA_INFO, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
+          ilha_avisar("trava:licenca", ILHA_OK, "aj_send", i18n("Pedido de licença enviado"), 4000u, 0);
         }
       } else if (temOnline && k == idxBtn++) {
         pedJuntosN = amigosOnlineEspN(pedJuntosAmigos, TRAVA_MEMBROS);
@@ -1607,12 +1607,12 @@ static void desfazerConfirmar(void) {
   if (confirmarSair) {
     confirmarSair = 0;
     travarede_sair(idTrava); // sair nunca apaga a trava dos demais
-    ilha_avisar("trava:saiu", ILHA_INFO, "aj_log-out", i18n("Você saiu da trava"), 4000u, 0);
+    ilha_avisar("trava:saiu", ILHA_OK, "aj_log-out", i18n("Você saiu da trava"), 4000u, 0);
     fechar();
     return;
   }
   trava_apagar(idTrava);
-  ilha_avisar("trava:apagada", ILHA_INFO, "aj_lock-open", i18n("Trava desfeita"), 4000u, 0);
+  ilha_avisar("trava:apagada", ILHA_OK, "aj_lock-open", i18n("Trava desfeita"), 4000u, 0);
   confirmarApagar = 0;
   fechar();
 }

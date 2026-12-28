@@ -470,7 +470,7 @@ void lstesc_passo(void) {
   else snprintf(frase, sizeof frase, "%s", i18n("Não foi possível adicionar à lista"));
   a.icone = e == LSTESC_OK ? "aj_bookmark" : NULL;
   a.frase = frase; a.titulo = avisoTitulo; a.onde = "";
-  a.thumb = avisoCapa; a.tipo = e == LSTESC_OK ? ILHA_ACENTO : ILHA_ERRO;
+  a.thumb = avisoCapa; a.tipo = e == LSTESC_OK ? ILHA_OK : ILHA_ERRO;
   a.voar = e == LSTESC_OK;
   a.linha = avisoObra; a.abre = ILHAACAO_ABRE_TITULO; a.alvo = avisoImdb;
   ilhaacao_feita(&a);

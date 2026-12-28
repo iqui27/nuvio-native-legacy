@@ -85,7 +85,7 @@ static void alternarAoVivo(int i) {
   if (i < 0 || i >= clampAddons()) return;
   fontefalha_addon_chave(addons_base(i), chave, sizeof chave);
   if (!fontefalha_addon_definir_ao_vivo(chave, !fontefalha_addon_ao_vivo(chave))) {
-    ilha_avisar("addon-live", ILHA_INFO, "aj_puzzle",
+    ilha_avisar("addon-live", ILHA_ERRO, "aj_puzzle",
                 i18n("Não foi possível agora. Tente novamente."), 4000u, 0);
     return;
   }

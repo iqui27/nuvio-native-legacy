@@ -725,7 +725,7 @@ void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto) 
     a.titulo = ultima ? ultima->titulo : "";
     a.onde = i18n("Trava de série · Assistir Juntos");
     a.thumb = ultima && ultima->poster[0] ? ultima->poster : NULL;
-    a.tipo = ILHA_ACENTO;
+    a.tipo = ILHA_OK;
     a.desfazer = desfazerJuntos;
     a.ctx = &d;
     a.ctxN = sizeof d;

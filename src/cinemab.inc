@@ -3188,7 +3188,7 @@ static int   pediuContas;         // sem Trakt: abrir Ajustes › Contas (app.c)
 static int cbRwTraktOk(void) {
   if (trakt_ativo()) return 1;
   // Sem conta ligada, o botao leva ao pareamento antes (prancha CB-14c).
-  ilha_avisar("cb-resenha", ILHA_INFO, "aj_circle-alert",
+  ilha_avisar("cb-resenha", ILHA_INFO, "aj_link-2",
               i18n("Ligue o Trakt para escrever e marcar resenhas"), 3200, 0);
   pediuContas = 1;
   return 0;
@@ -3280,7 +3280,7 @@ static void cbRwPasso(float dt) {
       const CatItem *ci = cat_item(idx);
       cbRwPublicando = 0;
       if (ci && cbRwNota > 0) trakt_avaliar(ci->imdb, ci->tipo, cbRwNota);
-      ilha_avisar("cb-resenha", ILHA_OK, "aj_circle-check", i18n("Resenha publicada no Trakt"), 3200, 0);
+      ilha_avisar("cb-resenha", ILHA_OK, "aj_check", i18n("Resenha publicada no Trakt"), 3200, 0);
       cbRwFechar();
     } else if (st == TK_RESENHA_FALHA) {
       cbRwPublicando = 0;

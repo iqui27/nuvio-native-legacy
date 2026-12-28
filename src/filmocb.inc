@@ -406,7 +406,7 @@ static void fcCacar(const FdFicha *d) {
       snprintf(frase, sizeof frase, i18n("Caçando %s"), c.nome);
       memset(&ac, 0, sizeof ac);
       ac.icone = "aj_crosshair"; ac.frase = frase; ac.titulo = c.nome; ac.onde = i18n("Perfil · Caça");
-      ac.thumb = c.foto; ac.voar = c.foto[0] != 0; ac.tipo = ILHA_ACENTO;
+      ac.thumb = c.foto; ac.voar = c.foto[0] != 0; ac.tipo = ILHA_OK;
       static CacaFolha folha;
       if (layout_tv_ativo()) cacafolha_por(i, &c, &ac, &folha);
       ilhaacao_feita(&ac);

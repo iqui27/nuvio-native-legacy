@@ -2048,7 +2048,7 @@ static void aplicarExterno(int tipo, int k) {
     if (!audioext_dopasuj_ativo()) audioext_dopasuj_pedir();
   } else if (tipo == FXA_ORIGINAL) {
     audioext_original();
-    player_toast(i18n("Back to this file's own audio…"), 2500);
+    player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
   }
 }
 #endif
@@ -2100,8 +2100,8 @@ static void extUsar(const AudioExtCand *c, const AudioExtFaixa *faixa) {
     audioext_tamanho_texto(en->bytes, tam, sizeof tam);
     plrui_decimal(tam);
     snprintf(t, sizeof t, i18n("Large file (%s): it is downloaded in full next to this video."), tam);
-    player_toast_ex(t, 6000, "aj_triangle-alert", 1);
-  } else player_toast(i18n("Loading the audio of the other version…"), 2500);
+    player_toast_ex(t, 6000, "aj_triangle-alert", PLR_TOM_LIMITE);
+  } else player_toast_ex(i18n("Loading the audio of the other version…"), 2500, "aj_loader", PLR_TOM_INFO);
 }
 
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -2131,7 +2131,7 @@ static void aplicar(void) {
 #else
       video_escolher_audio(foco[0]);
 #endif
-      player_toast(i18n("Loading the audio of the other version…"), 2500);
+      player_toast_ex(i18n("Loading the audio of the other version…"), 2500, "aj_loader", PLR_TOM_INFO);
     }
     return;
   }
@@ -2147,7 +2147,7 @@ static void aplicarFaixaArquivo(int i) {
   if (i == video_audio_arquivo_atual()) return;
   if (!player_id_canal()[0])
     audioesc_lembrar_faixa(f->idioma, f->codec, f->rotulo, f->canais, video_audio_numero_memoria(f));
-  if (audioext_tocando() || audioext_carregando()) player_toast(i18n("Back to this file's own audio…"), 2500);
+  if (audioext_tocando() || audioext_carregando()) player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
   video_escolher_audio_arquivo(i);
   arqLidoEm = 0; arqAtualEm = 0;
 }
@@ -2610,7 +2610,7 @@ static void auFocarChave(void) {
 static void ativarExterna(int row) {
   if (row == FXA_ORIGINAL) {
     audioext_original();
-    player_toast(i18n("Back to this file's own audio…"), 2500);
+    player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
 #if defined(NV_TPK) || defined(NV_WEBOS)
     // TV keeps the sheet open on the off switch so chaveAudio springs 1 -> 0.
     auAssin = 1;
@@ -2798,7 +2798,7 @@ static void scanTecla(SDL_Keycode k) {
   // A scan in progress gives way to this one (owner 28/11: it could not be stopped).
   if (audioext_dopasuj_ativo()) audioext_dopasuj_parar();
   audioext_dopasuj_pedir();
-  player_toast(i18n("Scanning the sync again: subtitles, then about 2 min of audio"), 4000);
+  player_toast_ex(i18n("Scanning the sync again: subtitles, then about 2 min of audio"), 4000, "aj_audio-lines", PLR_TOM_INFO);
   sincEd = 0; aberta = 0;
 }
 #else
@@ -2820,7 +2820,7 @@ static void sincTecla(SDL_Keycode k, int repeat) {
     if (audioext_offset_ms() != sincOrig) {
       audioext_offset_definir(sincOrig);
       sincFmt(sincOrig, v, sizeof v);
-      char t[96]; snprintf(t, sizeof t, i18n("Sync change cancelled: %s"), v); player_toast(t, 2500);
+      char t[96]; snprintf(t, sizeof t, i18n("Sync change cancelled: %s"), v); player_toast_ex(t, 2500, "aj_audio-lines", PLR_TOM_INFO);
     }
     printf("[ext-audio] sync editor: cancelled, back to %d ms\n", sincOrig); fflush(stdout);
     sincEd = 0; return;
@@ -2867,7 +2867,7 @@ static void sincTecla(SDL_Keycode k, int repeat) {
       // Scanning: OK stops it; the offset playing stays (owner 28/11).
       if (audioext_dopasuj_ativo()) {
         audioext_dopasuj_parar();
-        player_toast(i18n("Escaneamento parado: o deslocamento atual fica"), 2500);
+        player_toast_ex(i18n("Escaneamento parado: o deslocamento atual fica"), 2500, "aj_audio-lines", PLR_TOM_INFO);
         return;
       }
       scanAbrir();
@@ -2879,13 +2879,13 @@ static void sincTecla(SDL_Keycode k, int repeat) {
       printf("[ext-audio] sync editor: match here from %d ms\n", audioext_offset_ms()); fflush(stdout);
       if (!audioext_dopasuj_ativo()) {
         audioext_dopasuj_pedir();
-        player_toast(i18n("Matching the audio automatically… (about 2 min)"), 4000);
+        player_toast_ex(i18n("Matching the audio automatically… (about 2 min)"), 4000, "aj_audio-lines", PLR_TOM_INFO);
       }
       sincEd = 0; aberta = 0; return;
     }
     // OK on the offset or the step: confirmed, closed.
     sincFmt(audioext_offset_ms(), v, sizeof v);
-    { char tt[96]; snprintf(tt, sizeof tt, i18n("Audio sync saved: %s"), v); player_toast(tt, 2500); }
+    { char tt[96]; snprintf(tt, sizeof tt, i18n("Audio sync saved: %s"), v); player_toast_ex(tt, 2500, "aj_audio-lines", PLR_TOM_FEITO); }
     printf("[ext-audio] sync editor: confirmed %d ms\n", audioext_offset_ms()); fflush(stdout);
     sincEd = 0; return;
   }
@@ -3149,7 +3149,7 @@ void faixas_evento(const SDL_Event *e) {
     if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_DOPASUJ) {
       if (!audioext_dopasuj_ativo()) {
         audioext_dopasuj_pedir();
-        player_toast(i18n("Matching the audio automatically… (about 2 min)"), 4000);
+        player_toast_ex(i18n("Matching the audio automatically… (about 2 min)"), 4000, "aj_audio-lines", PLR_TOM_INFO);
       }
       aberta = 0; return;
 #endif
@@ -3174,7 +3174,7 @@ static const char *motivoNoGo(int e) {
 static void avisarQueda(int e, int pgs) {
   char b[160]; int http = 0;
   if (pgs) {
-    player_toast_ex(i18n("Legenda em imagem (PGS): não foi possível carregar"), 6000, "aj_triangle-alert", 1);
+    player_toast_ex(i18n("Legenda em imagem (PGS): não foi possível carregar"), 6000, "aj_triangle-alert", PLR_TOM_FALHA);
     return;
   }
   mkvass_ultima_falha(&http, NULL);
@@ -3187,7 +3187,7 @@ static void avisarQueda(int e, int pgs) {
              : e == MKVASS_NOGO_NAO_MKV ? i18n("Legenda ASS: a TV vai desenhar (a fonte n\xc3\xa3o \xc3\xa9 MKV)")
              : e == MKVASS_NOGO_FAIXA   ? i18n("Legenda ASS: a TV vai desenhar (faixa n\xc3\xa3o \xc3\xa9 ASS)")
              : i18n("Legenda ASS: a TV vai desenhar (arquivo sem \xc3\xadndice)"));
-  player_toast_ex(b, 6000, "aj_triangle-alert", 1);
+  player_toast_ex(b, 6000, "aj_captions", PLR_TOM_LIMITE);
 }
 
 void faixas_legenda_reaplicar(void) {
@@ -3239,19 +3239,19 @@ void faixas_atualizar(float dt, Uint32 agora) {
   // are back in Main's list, so with Main off the automatic pick runs again
   // (e.g. Signs & Songs drawn by Nuvio).
   { int v = video_tpk_queimar_voltou();
-    if (v == 1) player_toast_ex(i18n("Legenda queimada do TorBox indisponível: o Nuvio desenha a legenda"), 6000, "pl_captions", 1);
+    if (v == 1) player_toast_ex(i18n("Legenda queimada do TorBox indisponível: o Nuvio desenha a legenda"), 6000, "aj_captions", PLR_TOM_LIMITE);
     if (v && legendaAtiva() < 0) { legAuto = 1; legAutoDesde = 0; } }
   /* Re-added file ready mid-episode (owner 19/11/2026): a notice; OK switches
    * (player.c). After the switch, Main leaves the ASS track TorBox now burns. */
   { int v = video_tpk_queimar_aviso();
-    if (v == 1) player_toast_ex(i18n("Legenda queimada pronta: aperte OK para trocar"), 20000, "pl_captions", 0);
+    if (v == 1) player_toast_ex(i18n("Legenda queimada pronta: aperte OK para trocar"), 20000, "aj_captions", PLR_TOM_FEITO);
     /* The file is being registered in TorBox after a re-add (log 12): Nuvio
      * draws meanwhile and switches (with the notice) when it's ready. */
-    if (v == 2) player_toast_ex(i18n("Preparando no TorBox…"), 6000, "pl_captions", 0);
+    if (v == 2) player_toast_ex(i18n("Preparando no TorBox…"), 6000, "aj_captions", PLR_TOM_INFO);
     /* The switched-to burned stream has no picture after 10 s (owner
      * 24/11/2026): OK goes back to the original (player.c -> tardio_ok). The
      * notice goes when the stream starts or playback goes back (4). */
-    if (v == 3) player_toast_ex(i18n("Queima lenta: aperte OK para voltar ao original"), 25000, "pl_captions", 1);
+    if (v == 3) player_toast_ex(i18n("Queima lenta: aperte OK para voltar ao original"), 25000, "aj_captions", PLR_TOM_LIMITE);
     if (v == 4) player_toast_apagar_se(i18n("Queima lenta: aperte OK para voltar ao original")); }
   /* The burned picture is on (owner 22/11/2026): Nuvio stops drawing Main
    * whenever it is an embedded ASS track (burned or not); the automatic
@@ -3273,7 +3273,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
 #endif
   if (velPedidaUi != VEL_NORMAL && !video_velocidade_suportada()) {
     velPedidaUi = VEL_NORMAL; velFoco = 0;
-    player_toast_ex(i18n("Esta TV não aceitou mudar a velocidade."), 6000, "aj_triangle-alert", 1);
+    player_toast_ex(i18n("Esta TV não aceitou mudar a velocidade."), 6000, "aj_triangle-alert", PLR_TOM_FALHA);
   }
   // Audio turned passthrough while sped up (another track, a receiver): the
   // pipeline cannot keep the speed, so it goes back to 1x and the row says why.
@@ -3356,7 +3356,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
       if (legOverlayTV) {
         video_escolher_legenda(-1);
         if (voltou && !pgsOv)
-          player_toast(i18n("Legenda ASS: o app voltou a desenhar"), 4000);
+          player_toast_ex(i18n("Legenda ASS: o app voltou a desenhar"), 4000, "aj_captions", PLR_TOM_FEITO);
       }
       legOverlayTV = 0; legOverlayFalhas = 0; legOverlayColhidos = col;
     }
@@ -3392,12 +3392,12 @@ void faixas_atualizar(float dt, Uint32 agora) {
       // ENQUANTO, e a tentativa seguinte que entregar traz a faixa de volta.
       if (pgsOv) {
         if (legOverlayFalhas == MKVASS_TENTATIVAS_OVERLAY + 1)
-          player_toast_ex(i18n("Legenda PGS: falha de rede; o app tenta de novo"), 5000, "aj_wifi-off", 1);
+          player_toast_ex(i18n("Legenda PGS: falha de rede; o app tenta de novo"), 5000, "aj_wifi-off", PLR_TOM_LIMITE);
       } else if (!legOverlayTV && (col == 0 || legOverlayFalhas > MKVASS_TENTATIVAS_OVERLAY)) {
         legOverlayTV = 1;
         printf("[legenda] faixa %d: a TV desenha POR ENQUANTO (%d colhidos), o app segue tentando\n", i, col);
         fflush(stdout);
-        player_toast_ex(i18n("Legenda ASS: a TV desenha por enquanto (falha de rede); o app tenta de novo"), 6000, "aj_wifi-off", 1);
+        player_toast_ex(i18n("Falha de rede: a TV desenha a legenda por enquanto"), 6000, "aj_wifi-off", PLR_TOM_LIMITE);
         legenda_desligar();
         video_escolher_legenda(i);
       }
@@ -3463,7 +3463,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
         // Sem par no arquivo e uma falha do casamento, nao da TV: avisa, para
         // a pessoa poder mandar o log em vez de achar que a legenda e assim.
         if (f && !f->codec[0] && !ehAss(f) && video_mkv_sondado() == 1)
-          player_toast_ex(i18n("Legenda: n\xc3\xa3o deu para casar as faixas com o arquivo; a TV desenha"), 6000, "aj_triangle-alert", 1);
+          player_toast_ex(i18n("Legenda: n\xc3\xa3o deu para casar as faixas com o arquivo; a TV desenha"), 6000, "aj_captions", PLR_TOM_LIMITE);
       }
     }
   }

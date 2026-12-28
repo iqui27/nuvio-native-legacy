@@ -104,7 +104,7 @@ void ilhaacao_botao(int qual) {
     ultFn = NULL; ultCtx = NULL;   // uma vez so
     fn(c);
     free(c);
-    ilha_acao("aj_rotate-cw", ultDesfeito, ILHA_INFO, NULL, NULL, NULL);
+    ilha_acao("aj_undo-2", ultDesfeito, ILHA_OK, NULL, NULL, NULL);
   } else if (layout_tv_ativo()) {
     int abrir = ultAbre && qual == (ultFn ? 2 : 1) ? ultAbre : 0;
     ilhaacao_abrir_sessao();

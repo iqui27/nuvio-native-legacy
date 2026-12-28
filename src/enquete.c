@@ -410,7 +410,7 @@ static void optoutFeito(void) {
   memset(&a, 0, sizeof a);
   a.icone = "aj_bell-off"; a.frase = i18n("Você não vai mais receber enquetes");
   a.titulo = ""; a.onde = i18n("Dá para ligar de novo em Ajustes.");
-  a.tipo = ILHA_INFO; a.desfazer = desfazerOptout;
+  a.tipo = ILHA_OK; a.desfazer = desfazerOptout;
   ilhaacao_feita(&a);
 }
 

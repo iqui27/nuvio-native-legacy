@@ -219,8 +219,8 @@ static const Curto conexao[] = {
   {ILHA_OK, "aj_wifi", "Internet de volta", "A internet voltou", "ilhasinais.c:498"},
   {ILHA_INFO, "aj_smartphone", "Sem rede local. Conecte a TV ao Wi-Fi e aperte OK.", "Conectar o celular sem rede local", "addonguia.c:290"},
   {ILHA_ERRO, "aj_rotate-cw", "Não deu para sincronizar a conta. Tento de novo sozinho.", "A sincronização da conta falhou", "ilhasinais.c:446"},
-  {ILHA_INFO, NULL, "Servidor da conta Nuvio fora do ar — usando seus addons salvos", "Servidor fora e há addons salvos", "app.c:10961"},
-  {ILHA_INFO, NULL, "Servidor da conta Nuvio fora do ar — seus addons voltam quando ele responder", "Servidor fora e nada salvo", "app.c:10961"},
+  {ILHA_LIMITE, "aj_cloud-off", "Servidor da conta Nuvio fora do ar — usando seus addons salvos", "Servidor fora e há addons salvos", "app.c:10961"},
+  {ILHA_LIMITE, "aj_cloud-off", "Conta Nuvio fora do ar. Os addons voltam com ela.", "Servidor fora e nada salvo", "app.c:10961"},
   {ILHA_OK, "aj_cloud", "A conta voltou. Addons atualizados.", "O servidor respondeu de novo", "app.c:10970"},
   {ILHA_INFO, "aj_rotate-cw", "Entre na conta Nuvio para sincronizar os addons.", "Sincronizar addons sem conta", "addonsui.c:68"},
   {ILHA_OK, "aj_rotate-cw", "Addons sincronizados: 3 adicionados, 1 removidos", "Sincronizar addons à mão", "ilhasinais.c:431"},
@@ -228,7 +228,7 @@ static const Curto conexao[] = {
   {ILHA_OK, "aj_rotate-cw", "Addons já estão em dia", "Sincronizar à mão, nada mudou", "ilhasinais.c:432"},
   {ILHA_ERRO, "aj_rotate-cw", "Não foi possível sincronizar os addons.", "Sincronizar à mão falhou", "ilhasinais.c:428"},
   {ILHA_ERRO, "aj_puzzle", "O addon " N("Comet") " não respondeu", "Um add-on ficou fora do ar", "ilhasinais.c:510"},
-  {ILHA_INFO, "aj_puzzle", "Não foi possível agora. Tente novamente.", "Ligar ou desligar add-on falhou", "addonsui.c:88"},
+  {ILHA_ERRO, NULL, "Não foi possível agora. Tente novamente.", "Ligar ou desligar add-on falhou", "addonsui.c:88"},
   {ILHA_INFO, "aj_rotate-cw", "Testando conexão com o add-on…", "Testar um add-on à mão", "addonsui.c:210"},
   {ILHA_INFO, "aj_rotate-cw", "Saiu da quarentena; tentando novamente.", "Testar um add-on que estava de lado", "addonsui.c:210"},
   {ILHA_ERRO, "aj_triangle-alert", "Seu " N("Real-Debrid") " está sem plano. As fontes dele ficam de fora.", "O debrid recusou por falta de plano", "ilhasinais.c:409"},
@@ -238,16 +238,16 @@ static const Curto conexao[] = {
   {ILHA_OK, "aj_link-2", "Trakt reconectado", "O Trakt voltou depois de cair", "ilhasinais.c:395"},
 };
 static const Curto titulo[] = {
-  {ILHA_INFO, NULL, "Esta pessoa não tem página ainda", "OK numa pessoa sem página", "detail.c:2452"},
+  {ILHA_INFO, "aj_user-round-x", "Esta pessoa não tem página ainda", "OK numa pessoa sem página", "detail.c:2452"},
   {ILHA_ERRO, NULL, "Não foi possível agora. Tente novamente.", "A página da pessoa falhou", "detail.c:2455"},
-  {ILHA_INFO, NULL, "Escolha a temporada e o episódio e aperte OK", "Escolher o episódio dos comentários", "detail.c:2924"},
-  {ILHA_INFO, NULL, "Segure OK em Episódio para escolher a temporada e o episódio", "Dica, uma vez, nos comentários de série", "detail.c:6322"},
+  {ILHA_INFO, "aj_list-video", "Escolha a temporada e o episódio e aperte OK", "Escolher o episódio dos comentários", "detail.c:2924"},
+  {ILHA_INFO, "aj_list-video", "Segure OK em Episódio para escolher a temporada e o episódio", "Dica, uma vez, nos comentários de série", "detail.c:6322"},
   {ILHA_INFO, "aj_scale", "Ruptura (1/2) — escolha outro título", "Comparar com… no menu do cartaz", "ctxmenu.c:393"},
   {ILHA_OK, "aj_rotate-ccw-clock", "Retomada em ~48:00", "Resposta à pergunta do sono: voltar", "dormiuilha.c:168"},
   {ILHA_INFO, "aj_moon", "Certo, sem marca de sono.", "Resposta à pergunta do sono: não dormi", "dormiuilha.c:171"},
-  {ILHA_INFO, NULL, "Dolby Vision não abriu nesta fonte. Continuando em HDR10.", "O filme recuou de Dolby Vision", "app.c:10748"},
-  {ILHA_INFO, NULL, "A conexão não acompanhou o Dolby Vision. Continuando em HDR10.", "O filme recuou por falta de rede", "app.c:10748"},
-  {ILHA_ERRO, NULL, "Dolby Vision desligado: o app fechou 2 vezes com ele. Religue em Ajustes para tentar de novo.", "O app caiu duas vezes em Dolby Vision", "video.c:4857"},
+  {ILHA_LIMITE, "aj_tv", "Dolby Vision não abriu nesta fonte. Continuando em HDR10.", "O filme recuou de Dolby Vision", "app.c:10748"},
+  {ILHA_LIMITE, "aj_tv", "A conexão não acompanhou o Dolby Vision. Continuando em HDR10.", "O filme recuou por falta de rede", "app.c:10748"},
+  {ILHA_LIMITE, "aj_tv", "Dolby Vision desligado após 2 quedas. Religue em Ajustes.", "O app caiu duas vezes em Dolby Vision", "video.c:4857"},
   {ILHA_ACENTO, "aj_bell-ring", N("Jornal Nacional") " começa agora no " N("Globo"), "Lembrete do Guia, sem vídeo na tela", "guialembrete.c:549"},
   {ILHA_INFO, "aj_refresh-cw", "Na fila", "Nota ou resenha do diário espera envio", "diarioui.c:593"},
   {ILHA_ERRO, "aj_triangle-alert", "Não foi possível salvar. O valor anterior foi mantido.", "Gravar no diário falhou", "diarioui.c:597"},
@@ -256,25 +256,25 @@ static const Curto titulo[] = {
   {ILHA_OK, "aj_check", "Trakt " EP " Confirmado", "O Trakt ou Simkl recebeu a nota", "diarioui.c:983"},
   {ILHA_ERRO, "aj_triangle-alert", "Não foi possível confirmar agora.", "O envio da nota não se confirmou", "diarioui.c:985"},
   {ILHA_OK, "aj_shield-check", "Seu diário fica guardado na sua conta.", "Aceitou guardar o diário", "diarionuvem.c:981"},
-  {ILHA_INFO, "aj_shield", "Cópia da nuvem apagada.", "Apagou o diário da conta", "diarionuvem.c:803"},
-  {ILHA_INFO, "aj_circle-alert", "Ligue o Trakt para escrever e marcar resenhas", "Resenhas sem Trakt ligado", "cinemab.inc:3192"},
+  {ILHA_OK, "aj_shield", "Cópia da nuvem apagada.", "Apagou o diário da conta", "diarionuvem.c:803"},
+  {ILHA_INFO, "aj_link-2", "Ligue o Trakt para escrever e marcar resenhas", "Resenhas sem Trakt ligado", "cinemab.inc:3192"},
   {ILHA_ERRO, NULL, "Não deu para marcar a resenha como útil", "Marcar resenha falhou", "cinemab.inc:3259"},
-  {ILHA_OK, "aj_circle-check", "Resenha publicada no Trakt", "Publicou uma resenha", "cinemab.inc:3283"},
+  {ILHA_OK, "aj_check", "Resenha publicada no Trakt", "Publicou uma resenha", "cinemab.inc:3283"},
   {ILHA_ERRO, NULL, "Não deu para publicar a resenha", "Publicar resenha falhou", "cinemab.inc"},
 };
 static const Curto social_[] = {
-  {ILHA_INFO, "aj_x", "Pedido recusado", "Recusou um pedido de amizade", "ilhasinais.c:173"},
+  {ILHA_OK, "aj_user-x", "Pedido recusado", "Recusou um pedido de amizade", "ilhasinais.c:173"},
   {ILHA_ERRO, "aj_circle-alert", "Não deu para enviar o voto. Tente de novo.", "O voto da enquete falhou", "enquete.c:435"},
   {ILHA_ERRO, "aj_circle-alert", "Esta enquete já terminou.", "Votou depois do prazo", "enquete.c:435"},
   {ILHA_ERRO, NULL, "Não foi possível enviar. Tente novamente.", "Recomendar um título falhou", "recenviar.c:634"},
   {ILHA_INFO, "aj_users", "Disponível apenas em perfis adultos.", "Assistir Juntos num perfil infantil", "app.c:1798"},
   {ILHA_INFO, "aj_users", "Ligue a conta Nuvio e o Social para assistir junto", "Assistir Juntos sem conta ou sem Social", "juntosui.c:719"},
-  {ILHA_ACENTO, "aj_users", "Esperando o anfitrião aceitar…", "Pediu para entrar numa sala", "juntosui.c:551"},
-  {ILHA_ACENTO, "aj_x", "O anfitrião não aceitou a entrada", "O pedido foi negado", "juntosui.c:548"},
-  {ILHA_ACENTO, "aj_users", "Sala encerrada " EP " 1h 42min", "A sala acabou", "juntosui.c:558"},
-  {ILHA_INFO, "aj_layers", "Clipe de aviso detectado " EP " trocando de fonte…", "A fonte abriu o vídeo curto do debrid", "juntosui.c:659"},
-  {ILHA_ACENTO, "aj_triangle-alert", "Sua fonte tem duração diferente. Pode desalinhar em cenas.", "Sala: a sua versão tem outra duração", "juntosui.c:672"},
-  {ILHA_ACENTO, "aj_triangle-alert", "Sua fonte é uma versão PAL, mais rápida. Pode desalinhar.", "Sala: a sua versão é PAL", "juntosui.c:672"},
+  {ILHA_INFO, "aj_users", "Esperando o anfitrião aceitar…", "Pediu para entrar numa sala", "juntosui.c:551"},
+  {ILHA_ERRO, "aj_user-x", "O anfitrião não aceitou a entrada", "O pedido foi negado", "juntosui.c:548"},
+  {ILHA_INFO, "aj_users", "Sala encerrada " EP " 1h 42min", "A sala acabou", "juntosui.c:558"},
+  {ILHA_LIMITE, "aj_layers", "Clipe de aviso detectado " EP " trocando de fonte…", "A fonte abriu o vídeo curto do debrid", "juntosui.c:659"},
+  {ILHA_LIMITE, "aj_triangle-alert", "Sua fonte tem duração diferente. Pode desalinhar em cenas.", "Sala: a sua versão tem outra duração", "juntosui.c:672"},
+  {ILHA_LIMITE, "aj_triangle-alert", "Sua fonte é uma versão PAL, mais rápida. Pode desalinhar.", "Sala: a sua versão é PAL", "juntosui.c:672"},
   {ILHA_ERRO, "aj_users", "O pedido não foi aceito", "Erro de sala", "juntosui.c:603"},
   {ILHA_ERRO, "aj_users", "A sala já está cheia", "Erro de sala", "juntosui.c:603"},
   {ILHA_ERRO, "aj_users", "Esta sala foi encerrada", "Erro de sala", "juntosui.c:603"},
@@ -285,47 +285,47 @@ static const Curto social_[] = {
   {ILHA_ERRO, "aj_users", "Não foi possível falar com a sala agora", "Erro de sala", "juntosui.c:603"},
 };
 static const Curto travas[] = {
-  {ILHA_ACENTO, "aj_lock", N("Ruptura") " travada com Jake", "Criou uma trava de série", "travaui.c:1270"},
+  {ILHA_OK, "aj_lock", N("Ruptura") " travada com Jake", "Criou uma trava de série", "travaui.c:1270"},
   {ILHA_OK, "aj_lock", "Trava atualizada", "Mudou membros ou modo", "travaui.c:1279"},
-  {ILHA_INFO, "aj_pause", "Trava pausada", "Pausou a trava", "travaui.c:1398"},
-  {ILHA_INFO, "aj_play", "Trava retomada", "Retomou a trava", "travaui.c:1398"},
-  {ILHA_INFO, "aj_log-out", "Você saiu da trava", "Saiu da trava", "travaui.c:1411"},
-  {ILHA_INFO, "aj_send", "Pedido de licença enviado", "Pediu para ver antes", "travaui.c:1428"},
-  {ILHA_INFO, "aj_lock-open", "Trava desfeita", "Apagou a trava", "travaui.c:1615"},
+  {ILHA_OK, "aj_pause", "Trava pausada", "Pausou a trava", "travaui.c:1398"},
+  {ILHA_OK, "aj_play", "Trava retomada", "Retomou a trava", "travaui.c:1398"},
+  {ILHA_OK, "aj_log-out", "Você saiu da trava", "Saiu da trava", "travaui.c:1411"},
+  {ILHA_OK, "aj_send", "Pedido de licença enviado", "Pediu para ver antes", "travaui.c:1428"},
+  {ILHA_OK, "aj_lock-open", "Trava desfeita", "Apagou a trava", "travaui.c:1615"},
   {ILHA_ACENTO, "aj_lock", "Você alcançou " N("Jake") ". O T2E5 espera por vocês.", "Terminou o episódio junto dos outros", "travaui.c:1836"},
   {ILHA_INFO, "aj_lock", "Perfil infantil não usa travas de série", "Travar série num perfil infantil", "app.c:11542"},
   {ILHA_INFO, "aj_lock", "Adicione um amigo ou perfil para travar séries", "Travar sem ninguém para convidar", "app.c:11542"},
   {ILHA_INFO, "aj_lock", "Busque a série que vocês querem travar", "Criar trava a partir da Busca", "app.c:11576"},
 };
 static const Curto sense[] = {
-  {ILHA_OK, "aj_farol", FT_FONTE_TROCADA_SIMPLES, "Conserto automático: outra fonte", "ilhasinais.c:577"},
-  {ILHA_OK, "aj_farol", FT_AUDIO_CONVERTIDO, "Conserto automático: som", "ilhasinais.c:577"},
-  {ILHA_OK, "aj_farol", FT_AUDIO_OUTRA_FAIXA_L2, "Conserto automático: outra faixa", "ilhasinais.c:577"},
-  {ILHA_OK, "aj_farol", FT_ADDON_ISOLADO, "Conserto automático: add-on lento", "ilhasinais.c:577"},
-  {ILHA_OK, "aj_farol", FT_REDE_RECONECTADA, "Conserto automático: rede", "ilhasinais.c:577"},
-  {ILHA_OK, "aj_farol", FT_CACHE_LIMPO, "Conserto automático: cache", "ilhasinais.c:577"},
-  {ILHA_OK, "aj_farol", FT_HDR_DESLIGADO, "Conserto automático: HDR", "ilhasinais.c:577"},
-  {ILHA_OK, "aj_farol", FT_MEMORIA_LIBERADA, "Conserto automático: memória", "ilhasinais.c:577"},
-  {ILHA_OK, "aj_farol", FT_VOLTOU_A_TOCAR, "Tentou de novo e deu certo", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_FONTE_TROCADA_SIMPLES, "Conserto automático: outra fonte", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_AUDIO_CONVERTIDO, "Conserto automático: som", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_AUDIO_OUTRA_FAIXA_L2, "Conserto automático: outra faixa", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_ADDON_ISOLADO, "Conserto automático: add-on lento", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_REDE_RECONECTADA, "Conserto automático: rede", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_CACHE_LIMPO, "Conserto automático: cache", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_HDR_DESLIGADO, "Conserto automático: HDR", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_MEMORIA_LIBERADA, "Conserto automático: memória", "ilhasinais.c:577"},
+  {ILHA_OK, "aj_sparkles", FT_VOLTOU_A_TOCAR, "Tentou de novo e deu certo", "ilhasinais.c:577"},
   {ILHA_OK, "check", FT_ANOTADO, "Respondeu a uma pergunta de gosto", "ctxmenu.c:1913"},
   {ILHA_OK, "check", FT_GOSTO_ZERADO, "Zerou o gosto em Ajustes", "farolgostoui.c:250"},
   {ILHA_OK, "check", FT_SENSE_REGRA_APLICADA, "Mudou uma regra permanente", "farolgostoui.c:297"},
   {ILHA_ERRO, NULL, FT_SENSE_FALHA_GRAVAR, "Fixar ou tirar um Mix falhou", "paraagora.c:717"},
   {ILHA_ERRO, NULL, FT_SENSE_MIX_HOME_CHEIA, "Fixar um Mix com a Home cheia", "paraagora.c:732"},
   {ILHA_ERRO, NULL, "Não foi possível fixar.", "Fixar um Mix falhou", "paraagora.c:732"},
-  {ILHA_INFO, "aj_undo-2", "Desfeito", "Desfez uma ação do Mix", "paraagora.c:761"},
+  {ILHA_OK, "aj_undo-2", "Desfeito", "Desfez uma ação do Mix", "paraagora.c:761"},
 };
 static const Curto aparelho[] = {
-  {ILHA_OK, NULL, "Atualizado. Feche e abra o app para usar.", "A atualização terminou", "atualizacao.c:1462"},
-  {ILHA_INFO, NULL, "Não deu para consultar agora", "Procurar atualização falhou", "atualizacao.c:1496"},
+  {ILHA_OK, "aj_download", "Atualizado. Feche e abra o app para usar.", "A atualização terminou", "atualizacao.c:1462"},
+  {ILHA_ERRO, "aj_download", "Não deu para consultar agora", "Procurar atualização falhou", "atualizacao.c:1496"},
   {ILHA_OK, "aj_book-open", "Pronto. O guia ficou em Sobre e ajuda.", "Fechou o guia das novidades", "novidades20.c:355"},
-  {ILHA_INFO, NULL, "Interface em 1080p: esta TV não aguenta 4K", "O 4K ficou lento e o app recuou", "main.c:3112"},
+  {ILHA_LIMITE, "aj_monitor", "Interface em 1080p: esta TV não aguenta 4K", "O 4K ficou lento e o app recuou", "main.c:3112"},
   {ILHA_INFO, "aj_usb", "O pendrive saiu. A gravação continua nesta TV.", "Tirou o pendrive durante uma gravação", "app.c:9655"},
-  {ILHA_INFO, "aj_smartphone", "Convite enviado ao celular.", "Chamou o celular para digitar ou parear", "detail.c:563"},
+  {ILHA_OK, "aj_smartphone", "Convite enviado ao celular.", "Chamou o celular para digitar ou parear", "detail.c:563"},
   {ILHA_INFO, "aj_smartphone", "Chamando celular...", "O celular foi chamado", "app.c:9261"},
-  {ILHA_INFO, "aj_smartphone", "Link do Letterboxd salvo pelo celular", "O celular mandou o link", "app.c:9492"},
-  {ILHA_INFO, "aj_smartphone", "Resenha atualizada pelo celular", "O celular mudou a resenha", "app.c:9492"},
-  {ILHA_INFO, "aj_smartphone", "Diário atualizado pelo celular", "O celular mudou o diário", "app.c:9508"},
+  {ILHA_OK, "aj_smartphone", "Link do Letterboxd salvo pelo celular", "O celular mandou o link", "app.c:9492"},
+  {ILHA_OK, "aj_smartphone", "Resenha atualizada pelo celular", "O celular mudou a resenha", "app.c:9492"},
+  {ILHA_OK, "aj_smartphone", "Diário atualizado pelo celular", "O celular mudou o diário", "app.c:9508"},
 };
 
 // ---------------------------------------------------------------- avisos com rosto, capa ou duas linhas
@@ -362,7 +362,7 @@ static void ricosTravas(void) {
   R("", "Deixaram você ver antes", "travarede.c:1095", .tipo = ILHA_OK, .icone = "aj_lock-open", .capa = poster, .texto = "Licença concedida: " N("Ruptura") " " EP " T2E5");
 }
 static void ricosSense(void) {
-  R("", "O vídeo falhou ou parou várias vezes. OK abre o Sense, Voltar cala", "ilhasinais.c:544", .tipo = ILHA_ACENTO, .prior = ILHA_P1, .icone = "aj_farol", .texto = FT_PILULA_FALHA, .dica = i18n(FT_ABRE_O_FAROL), .tecla = 1, .acao = 1, .ponto = 1, .dispensavel = 1);
+  R("", "O vídeo falhou ou parou várias vezes. OK abre o Sense, Voltar cala", "ilhasinais.c:544", .tipo = ILHA_ERRO, .prior = ILHA_P1, .icone = "aj_sparkles", .texto = FT_PILULA_FALHA, .dica = i18n(FT_ABRE_O_FAROL), .tecla = 1, .acao = 1, .ponto = 1, .dispensavel = 1);
 }
 static void ricosAparelho(void) {
   R("", "Há versão nova. OK abre a folha da atualização", "avisos.c:1408", .tipo = ILHA_ACENTO, .icone = "aj_download", .titulo = "Atualização disponível", .texto = "Versão 2.1.4 disponível. Você está na 2.1.3.", .acao = 1, .dica = "Ver o que mudou");
@@ -477,30 +477,30 @@ static void perguntas(void) {
 static void acoes(void) {
   snprintf(secao, sizeof secao, "11 Ação feita");
   if (vez()) { cena(clara); assentar();
-    ilhaacao_feita(&(IlhaAcao){.icone = "aj_bookmark", .frase = "Salvo na biblioteca", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_ACENTO, .voar = 1, .desfazer = nada});
+    ilhaacao_feita(&(IlhaAcao){.icone = "aj_bookmark", .frase = "Salvo na biblioteca", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_OK, .voar = 1, .desfazer = nada});
     for (int i = 0; i < 8; i++) passo(55);
     grava("Capa voando até a pílula", "Movimento: ao salvar, a capa vai até a ilha", "ilha_voo.h", 0); }
-  A("Salvou com o botão +", "ilhasalvar.c:1095", 1, 0, .onde = "Nesta TV · 12 salvos", .icone = "aj_check", .frase = "Salvo na biblioteca", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_ACENTO, .linha = "2024 · Ficção científica", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
-  A("Tirou com o botão +", "ilhasalvar.c:1096", 1, 1, .icone = "aj_bookmark", .frase = "Removido da lista", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_INFO);
+  A("Salvou com o botão +", "ilhasalvar.c:1095", 1, 0, .onde = "Nesta TV · 12 salvos", .icone = "aj_check", .frase = "Salvo na biblioteca", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_OK, .linha = "2024 · Ficção científica", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
+  A("Tirou com o botão +", "ilhasalvar.c:1096", 1, 1, .icone = "aj_bookmark-x", .frase = "Removido da lista", .titulo = "Duna: Parte Dois", .thumb = posterDuna, .tipo = ILHA_OK);
   A("Menu do cartaz", "ctxmenu.c:1430", 1, 0, .icone = "check", .frase = "Marcado como assistido", .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_OK, .linha = "2022 · Drama", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
-  A("Menu do cartaz", "ctxmenu.c:1430", 1, 1, .icone = "aj_x", .frase = "Marcado como não assistido", .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_INFO);
-  A("Menu de uma fileira Mix", "ctxmenu.c:1684", 1, 0, .icone = "aj_shuffle", .frase = "Mix embaralhado", .tipo = ILHA_ACENTO);
-  if (vez()) { cena(escura); ilha_avisar("catalogo", ILHA_INFO, "aj_rotate-cw", "Ordem restaurada", 9000u, 0); assentar(); grava("", "Desfez o embaralhar", "ilhaacao.c", 0); }
-  A("«Não é para mim» no menu ou na página", "ctxmenu.c:1939", 1, 0, .icone = "aj_x", .frase = FT_NAO_MOSTRO_MAIS, .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_INFO, .linha = "2022 · Drama", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
-  A("Avaliou um título", "reacao.c:494", 1, 0, .icone = "aj_star", .frase = "Avaliação salva", .titulo = "Ruptura", .tipo = ILHA_INFO, .thumb = poster, .arte = azul, .linha = "2022 · Drama", .onde = "Sua nota: 9 de 10", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
+  A("Menu do cartaz", "ctxmenu.c:1430", 1, 1, .icone = "aj_circle-minus", .frase = "Marcado como não assistido", .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_OK);
+  A("Menu de uma fileira Mix", "ctxmenu.c:1684", 1, 0, .icone = "aj_shuffle", .frase = "Mix embaralhado", .tipo = ILHA_OK);
+  if (vez()) { cena(escura); ilha_avisar("catalogo", ILHA_OK, "aj_undo-2", "Ordem restaurada", 9000u, 0); assentar(); grava("", "Desfez o embaralhar", "ilhaacao.c", 0); }
+  A("«Não é para mim» no menu ou na página", "ctxmenu.c:1939", 1, 0, .icone = "aj_eye-off", .frase = FT_NAO_MOSTRO_MAIS, .titulo = "Ruptura", .thumb = poster, .arte = azul, .tipo = ILHA_OK, .linha = "2022 · Drama", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
+  A("Avaliou um título", "reacao.c:494", 1, 0, .icone = "aj_star", .frase = "Avaliação salva", .titulo = "Ruptura", .tipo = ILHA_OK, .thumb = poster, .arte = azul, .linha = "2022 · Drama", .onde = "Sua nota: 9 de 10", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
   A("Recomendou a um amigo", "recenviar.c:621", 0, 0, .icone = "aj_send", .frase = "Enviado para Ana", .titulo = "Ruptura", .fala = "Você precisa ver isso", .linha = "2022 · Drama", .thumb = poster, .arte = azul, .tipo = ILHA_OK);
-  A("Adicionou a uma lista do Trakt", "listasescrita.c:472", 0, 0, .icone = "aj_bookmark", .frase = "Adicionado a Ver em 2027", .titulo = "Ruptura", .onde = "", .thumb = poster, .tipo = ILHA_ACENTO, .linha = "2022 · Drama", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
+  A("Adicionou a uma lista do Trakt", "listasescrita.c:472", 0, 0, .icone = "aj_bookmark", .frase = "Adicionado a Ver em 2027", .titulo = "Ruptura", .onde = "", .thumb = poster, .tipo = ILHA_OK, .linha = "2022 · Drama", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
   A("A lista recusou", "listasescrita.c:472", 0, 1, .frase = "Não foi possível adicionar à lista", .titulo = "Ruptura", .thumb = poster, .tipo = ILHA_ERRO);
   A("O título não existe no serviço da lista", "listasescrita.c:472", 0, 1, .frase = "Nada encontrado para “Ruptura”.", .titulo = "Ruptura", .thumb = poster, .tipo = ILHA_ERRO);
-  A("Marcou para quem está na trava", "travarede.c:728", 1, 0, .icone = "aj_users", .frase = "Marcado para Jake", .titulo = "Ruptura", .onde = "Trava de série · Assistir Juntos", .thumb = poster, .tipo = ILHA_ACENTO, .linha = "T2E1 · Hello, Ms. Cobel", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
+  A("Marcou para quem está na trava", "travarede.c:728", 1, 0, .icone = "aj_users", .frase = "Marcado para Jake", .titulo = "Ruptura", .onde = "Trava de série · Assistir Juntos", .thumb = poster, .tipo = ILHA_OK, .linha = "T2E1 · Hello, Ms. Cobel", .abre = ILHAACAO_ABRE_TITULO, .alvo = "tt11280740");
   A("Ganhou uma conquista", "caca.c:909", 0, 0, .icone = "aj_trophy", .frase = "Conquista: Ouro · Denis Villeneuve", .titulo = "Denis Villeneuve", .cab = "Conquista: Ouro", .linha = "Você viu 8 de 11 filmes", .onde = "Filmes de 1998 a 2026", .vistos = 8, .total = 11, .faltaTitulo = "Incêndios", .faltaArte = posterDuna, .abre = ILHAACAO_ABRE_CACA, .alvo = "p:137427", .tipo = ILHA_ACENTO);
-  A("Começou uma caça numa pessoa", "filmo.c:225", 0, 0, .icone = "aj_crosshair", .frase = "Caçando Denis Villeneuve", .titulo = "Denis Villeneuve", .onde = "Filmes de 1998 a 2026", .linha = "Você viu 3 de 11 filmes", .vistos = 3, .total = 11, .faltaTitulo = "Duna: Parte Dois", .faltaArte = posterDuna, .abre = ILHAACAO_ABRE_CACA, .alvo = "p:137427", .tipo = ILHA_ACENTO);
-  A("«Sem enquetes»", "enquete.c:399", 1, 0, .icone = "aj_bell-off", .frase = "Você não vai mais receber enquetes", .titulo = "", .onde = "Dá para ligar de novo em Ajustes.", .tipo = ILHA_INFO);
-  A("O Sense isolou um add-on", "farolacao_addon.c:164", 1, 0, .icone = "aj_gauge", .ladrilho = "aj_puzzle", .cab = "Add-on lento ficou de fora", .linha = "Demorou 7,4 s para responder", .frase = FT_ADDON_ISOLADO, .titulo = "Comet", .onde = FT_ADDON_DE_LADO, .tipo = ILHA_INFO);
-  A("Ação do Sense", "farolacao_fonte.c:222", 1, 0, .icone = "check", .ladrilho = "aj_funnel", .frase = FT_ACAO_ESCONDER_DV, .onde = "Filtros das fontes", .tipo = ILHA_INFO);
-  A("Ação do Sense", "farolacao_rede.c:250", 1, 1, .icone = "check", .frase = FT_ACAO_DESLIGAR_HDR_SEMPRE, .onde = "Ajustes", .tipo = ILHA_INFO);
-  A("Ação do Sense", "farolacao_audio.c:104", 1, 1, .icone = "check", .frase = FT_ACAO_CONVERTER, .titulo = "", .onde = "", .tipo = ILHA_ACENTO);
-  if (vez()) { cena(escura); ilha_avisar("catalogo", ILHA_INFO, "aj_rotate-cw", "Desfeito", 9000u, 0); assentar(); grava("", "Depois de «Desfazer»", "ilhaacao.c", 0); }
+  A("Começou uma caça numa pessoa", "filmo.c:225", 0, 0, .icone = "aj_crosshair", .frase = "Caçando Denis Villeneuve", .titulo = "Denis Villeneuve", .onde = "Filmes de 1998 a 2026", .linha = "Você viu 3 de 11 filmes", .vistos = 3, .total = 11, .faltaTitulo = "Duna: Parte Dois", .faltaArte = posterDuna, .abre = ILHAACAO_ABRE_CACA, .alvo = "p:137427", .tipo = ILHA_OK);
+  A("«Sem enquetes»", "enquete.c:399", 1, 0, .icone = "aj_bell-off", .frase = "Você não vai mais receber enquetes", .titulo = "", .onde = "Dá para ligar de novo em Ajustes.", .tipo = ILHA_OK);
+  A("O Sense isolou um add-on", "farolacao_addon.c:164", 1, 0, .icone = "aj_sparkles", .ladrilho = "aj_puzzle", .cab = "Add-on lento ficou de fora", .linha = "Demorou 7,4 s para responder", .frase = FT_ADDON_ISOLADO, .titulo = "Comet", .onde = FT_ADDON_DE_LADO, .tipo = ILHA_OK);
+  A("Ação do Sense", "farolacao_fonte.c:222", 1, 0, .icone = "aj_sparkles", .ladrilho = "aj_funnel", .frase = FT_FEITO_ESCONDER_DV, .onde = "Filtros das fontes", .tipo = ILHA_OK);
+  A("Ação do Sense", "farolacao_rede.c:250", 1, 1, .icone = "aj_sparkles", .frase = FT_FEITO_DESLIGAR_HDR_SEMPRE, .onde = "Ajustes", .tipo = ILHA_OK);
+  A("Ação do Sense", "farolacao_audio.c:104", 1, 1, .icone = "aj_sparkles", .frase = FT_FEITO_CONVERTER, .titulo = "", .onde = "", .tipo = ILHA_OK);
+  if (vez()) { cena(escura); ilha_avisar("catalogo", ILHA_OK, "aj_undo-2", "Desfeito", 9000u, 0); assentar(); grava("", "Depois de «Desfazer»", "ilhaacao.c", 0); }
 }
 
 // ---------------------------------------------------------------- 12. player
@@ -518,129 +518,127 @@ static void playerCena(void) {
   player_shot_esconder();
   passo(16); passo(400); passo(400);
 }
-typedef struct { const char *icone; int ambar; const char *texto, *quando, *fonte; } Toast;
+typedef struct { const char *icone; int tom; const char *texto, *quando, *fonte; } Toast;
 static const Toast toasts[] = {
-  {NULL, 0, "Abrindo fonte", "Trocou de fonte", "app.c:3753"},
-  {"aj_download", 0, "Pedindo o torrent ao servidor P2P… pode levar até um minuto", "Fonte P2P", "app.c:3267"},
-  {"aj_download", 0, "Pedindo o torrent ao serviço de debrid…", "Fonte por debrid", "app.c:3269"},
-  {NULL, 0, "O debrid ainda está preparando o arquivo: tentando de novo em alguns segundos", "Debrid lento", "app.c:5255"},
-  {"aj_download", 0, "Fonte fora do cache: o debrid começa a baixar. Se tocar um aviso curto, tente de novo em alguns minutos.", "Fonte fora do cache", "app.c:8459"},
-  {NULL, 0, "Fonte falhou, tentando a próxima", "Autoplay pula uma fonte", "app.c:5374"},
-  {NULL, 0, "Conexão caiu, reconectando…", "A fonte caiu", "app.c:5188"},
-  {"aj_wifi-off", 1, "Conexão caiu, reconectando…", "A rede caiu", "app.c:12711"},
-  {NULL, 0, "Indisponível agora", "Episódio seguinte sem fonte", "app.c:5203"},
-  {"aj_film", 0, "Esta fonte tem 2 partes: elas tocam em sequência", "Filme em partes", "app.c:4598"},
-  {"aj_film", 0, "Parte 2 de 2", "Passou para a outra parte", "app.c:4103"},
-  {"aj_triangle-alert", 1, "Não foi possível abrir esta parte", "A parte falhou", "app.c:4503"},
-  {"aj_info", 1, "Dolby Vision não abriu nesta fonte. Continuando em HDR10.", "Recuo de Dolby Vision", "app.c:10747"},
-  {"aj_info", 1, "A conexão não acompanhou o Dolby Vision. Continuando em HDR10.", "Recuo por rede", "app.c:10747"},
-  {"aj_refresh-cw", 0, "Variante 4K indisponível · mudando para 1080p", "Canal: a variante caiu", "player.c:2203"},
-  {"aj_check", 0, "Fonte mantida neste título", "Manteve a fonte com duração diferente", "player.c:6333"},
-  {"aj_triangle-alert", 1, "Não foi possível pular para esse ponto. Seguindo daqui.", "A busca no vídeo falhou", "player.c:8700"},
-  {"pl_triangle-alert", 1, "Seek failed", "A busca no vídeo falhou (texto fixo em inglês)", "player.c:7268"},
-  {"aj_database", 1, "Cache de seek desligado: pouco espaço livre", "Sem espaço para o cache", "player.c:8707"},
-  {"aj_database", 1, "Cache de seek desligado: o disco encheu", "O disco encheu", "player.c:8707"},
-  {NULL, 0, "Este arquivo não deixa avançar ou voltar nesta TV", "Arquivo sem busca", "player.c:8659"},
-  {"aj_triangle-alert", 1, "Esta TV não aceitou mudar a velocidade.", "Velocidade", "faixas.c:3276"},
-  {NULL, 0, "Player externo indisponível; usando o interno", "O outro app não abriu", "extplayer.c:109"},
-  {NULL, 0, "Abertura pulada", "Pulo automático", "player.c:9412"},
-  {NULL, 0, "Resumo pulado", "Pulo automático", "player.c:9412"},
-  {NULL, 0, "Créditos pulados", "Pulo automático", "player.c:9412"},
-  {NULL, 0, "Marcador na fila de envio", "Marcou uma abertura", "player.c:7950"},
-  {NULL, 0, "Este marcador já está na fila", "Marcou de novo", "player.c:7950"},
-  {NULL, 0, "Não foi possível agora. Tente novamente.", "O marcador falhou", "player.c:7950"},
-  {NULL, 0, "Cena marcada em 48:12 · aperte de novo para enviar", "Marcou uma cena", "cenas.c:154"},
-  {NULL, 0, "Abrindo na cena marcada: 48:12", "Abriu uma cena recebida", "cenas.c:181"},
-  {NULL, 0, "Esta versão tem outra duração: a cena pode estar um pouco antes ou depois", "Cena recebida, outra versão", "cenas.c:194"},
-  {NULL, 0, "Entre na conta e adicione um amigo para enviar cenas", "Enviar cena sem amigo", "cenas.c:117"},
-  {"aj_send", 0, "Enviado para Ana", "Enviou cena ou título", "recenviar.c:622"},
-  {"aj_triangle-alert", 1, "Não foi possível enviar. Tente novamente.", "O envio falhou", "recenviar.c:632"},
-  {"aj_info", 0, "Miniaturas não solicitadas", "Miniaturas sem chave", "player.c:9804"},
-  {"aj_smartphone", 0, "Resenha atualizada pelo celular", "Pelo celular", "app.c:9490"},
-  {"aj_smartphone", 0, "Link do Letterboxd salvo pelo celular", "Pelo celular", "app.c:9490"},
-  {"aj_smartphone", 0, "Diário atualizado pelo celular", "Pelo celular", "app.c:9506"},
-  {NULL, 0, "Salvo na biblioteca", "Salvou pelo celular", "app.c:9294"},
-  {NULL, 0, "Removido da biblioteca", "Tirou pelo celular", "app.c:9294"},
-  {"aj_triangle-alert", 1, "Sua conta de debrid expirou — renove o plano em seu provedor", "O debrid recusou", "app.c:12518"},
-  {NULL, 0, FT_ENVIANDO, "Mandou o registro", "app.c:13072"},
-  {"aj_users", 1, "Só Maya controla nesta sala", "Sala: tentou pausar sem controle", "juntos.c:1380"},
-  {"aj_users", 0, "Maya te chamou para assistir Ruptura", "Convite durante um vídeo", "juntosui.c:491"},
-  {"aj_users", 1, "Não foi possível falar com a sala agora", "Erro de sala durante um vídeo", "juntosui.c:602"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_ARRUMANDO, "Sense consertando", "app.c:8577"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_TROCOU_FONTE, "Sense consertou", "app.c:8571"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_OUTRO_FORMATO, "Sense consertou", "app.c:8571"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_AUDIO, "Sense consertou", "app.c:8571"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_MEMORIA, "Sense consertou", "app.c:8571"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_REDE, "Sense consertou", "app.c:8571"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_BUFFER, "Sense consertou", "app.c:8571"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_HDR, "Sense consertou", "app.c:8571"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_ADDON, "Sense consertou", "app.c:8571"},
-  {"aj_sparkles", 0, FT_SENSE_AUTO_RESOLVIDO, "Sense consertou", "app.c:8571"},
+  {"aj_loader", PLR_TOM_INFO, "Abrindo fonte", "Trocou de fonte", "app.c:3753"},
+  {"aj_download", PLR_TOM_INFO, "Pedindo o torrent ao servidor P2P… pode levar até um minuto", "Fonte P2P", "app.c:3267"},
+  {"aj_download", PLR_TOM_INFO, "Pedindo o torrent ao serviço de debrid…", "Fonte por debrid", "app.c:3269"},
+  {"aj_download", PLR_TOM_INFO, "O debrid ainda prepara o arquivo. Nova tentativa em segundos.", "Debrid lento", "app.c:5255"},
+  {"aj_download", PLR_TOM_LIMITE, "Fora do cache: o debrid está baixando. Volte em alguns minutos.", "Fonte fora do cache", "app.c:8459"},
+  {"aj_refresh-cw", PLR_TOM_LIMITE, "Fonte falhou, tentando a próxima", "Autoplay pula uma fonte", "app.c:5374"},
+  {"aj_wifi-off", PLR_TOM_LIMITE, "Conexão caiu, reconectando…", "A fonte caiu", "app.c:5188"},
+  {"aj_wifi-off", PLR_TOM_LIMITE, "Conexão caiu, reconectando…", "A rede caiu", "app.c:12711"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Indisponível agora", "Episódio seguinte sem fonte", "app.c:5203"},
+  {"aj_film", PLR_TOM_INFO, "Esta fonte tem 2 partes: elas tocam em sequência", "Filme em partes", "app.c:4598"},
+  {"aj_film", PLR_TOM_INFO, "Parte 2 de 2", "Passou para a outra parte", "app.c:4103"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Não foi possível abrir esta parte", "A parte falhou", "app.c:4503"},
+  {"aj_tv", PLR_TOM_LIMITE, "Dolby Vision não abriu nesta fonte. Continuando em HDR10.", "Recuo de Dolby Vision", "app.c:10747"},
+  {"aj_tv", PLR_TOM_LIMITE, "A conexão não acompanhou o Dolby Vision. Continuando em HDR10.", "Recuo por rede", "app.c:10747"},
+  {"aj_refresh-cw", PLR_TOM_LIMITE, "Variante 4K indisponível · mudando para 1080p", "Canal: a variante caiu", "player.c:2203"},
+  {"aj_check", PLR_TOM_FEITO, "Fonte mantida neste título", "Manteve a fonte com duração diferente", "player.c:6333"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Não foi possível pular para esse ponto. Seguindo daqui.", "A busca no vídeo falhou", "player.c:8700"},
+  {"aj_database", PLR_TOM_LIMITE, "Cache de seek desligado: pouco espaço livre", "Sem espaço para o cache", "player.c:8707"},
+  {"aj_database", PLR_TOM_LIMITE, "Cache de seek desligado: o disco encheu", "O disco encheu", "player.c:8707"},
+  {"aj_skip-forward", PLR_TOM_LIMITE, "Este arquivo não deixa avançar ou voltar nesta TV", "Arquivo sem busca", "player.c:8659"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Esta TV não aceitou mudar a velocidade.", "Velocidade", "faixas.c:3276"},
+  {"aj_monitor-play", PLR_TOM_LIMITE, "Player externo indisponível; usando o interno", "O outro app não abriu", "extplayer.c:109"},
+  {"aj_skip-forward", PLR_TOM_FEITO, "Abertura pulada", "Pulo automático", "player.c:9412"},
+  {"aj_skip-forward", PLR_TOM_FEITO, "Resumo pulado", "Pulo automático", "player.c:9412"},
+  {"aj_skip-forward", PLR_TOM_FEITO, "Créditos pulados", "Pulo automático", "player.c:9412"},
+  {"aj_send", PLR_TOM_FEITO, "Marcador na fila de envio", "Marcou uma abertura", "player.c:7950"},
+  {"aj_info", PLR_TOM_INFO, "Este marcador já está na fila", "Marcou de novo", "player.c:7950"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Não foi possível agora. Tente novamente.", "O marcador falhou", "player.c:7950"},
+  {"pl_star-f", PLR_TOM_FEITO, "Cena marcada em 48:12 · aperte de novo para enviar", "Marcou uma cena", "cenas.c:154"},
+  {"pl_star-f", PLR_TOM_INFO, "Abrindo na cena marcada: 48:12", "Abriu uma cena recebida", "cenas.c:181"},
+  {"aj_timer", PLR_TOM_LIMITE, "Outra duração: a cena pode estar um pouco antes ou depois", "Cena recebida, outra versão", "cenas.c:194"},
+  {"aj_users", PLR_TOM_INFO, "Entre na conta e adicione um amigo para enviar cenas", "Enviar cena sem amigo", "cenas.c:117"},
+  {"aj_send", PLR_TOM_FEITO, "Enviado para Ana", "Enviou cena ou título", "recenviar.c:622"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Não foi possível enviar. Tente novamente.", "O envio falhou", "recenviar.c:632"},
+  {"aj_info", PLR_TOM_INFO, "Miniaturas não solicitadas", "Miniaturas sem chave", "player.c:9804"},
+  {"aj_smartphone", PLR_TOM_FEITO, "Resenha atualizada pelo celular", "Pelo celular", "app.c:9490"},
+  {"aj_smartphone", PLR_TOM_FEITO, "Link do Letterboxd salvo pelo celular", "Pelo celular", "app.c:9490"},
+  {"aj_smartphone", PLR_TOM_FEITO, "Diário atualizado pelo celular", "Pelo celular", "app.c:9506"},
+  {"aj_check", PLR_TOM_FEITO, "Salvo na biblioteca", "Salvou pelo celular", "app.c:9294"},
+  {"aj_bookmark-x", PLR_TOM_FEITO, "Removido da biblioteca", "Tirou pelo celular", "app.c:9294"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Sua conta de debrid expirou — renove o plano em seu provedor", "O debrid recusou", "app.c:12518"},
+  {"aj_send", PLR_TOM_INFO, FT_ENVIANDO, "Mandou o registro", "app.c:13072"},
+  {"aj_users", PLR_TOM_LIMITE, "Só Maya controla nesta sala", "Sala: tentou pausar sem controle", "juntos.c:1380"},
+  {"aj_users", PLR_TOM_NOVO, "Maya te chamou para assistir Ruptura", "Convite durante um vídeo", "juntosui.c:491"},
+  {"aj_users", PLR_TOM_FALHA, "Não foi possível falar com a sala agora", "Erro de sala durante um vídeo", "juntosui.c:602"},
+  {"aj_sparkles", PLR_TOM_INFO, FT_SENSE_AUTO_ARRUMANDO, "Sense consertando", "app.c:8577"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_TROCOU_FONTE, "Sense consertou", "app.c:8571"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_OUTRO_FORMATO, "Sense consertou", "app.c:8571"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_AUDIO, "Sense consertou", "app.c:8571"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_MEMORIA, "Sense consertou", "app.c:8571"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_REDE, "Sense consertou", "app.c:8571"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_BUFFER, "Sense consertou", "app.c:8571"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_HDR, "Sense consertou", "app.c:8571"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_ADDON, "Sense consertou", "app.c:8571"},
+  {"aj_sparkles", PLR_TOM_FEITO, FT_SENSE_AUTO_RESOLVIDO, "Sense consertou", "app.c:8571"},
 };
 static const Toast faixasT[] = {
-  {NULL, 0, "Legenda desligada", "Tecla de legenda", "app.c:9135"},
-  {NULL, 0, "Português (Brasil)", "Trocou a faixa pelo celular", "app.c:9164"},
-  {NULL, 0, "Nenhuma faixa disponível nesta fonte.", "Fonte sem áudio extra", "streams.c:7986"},
-  {NULL, 0, "This source is already playing.", "Escolheu a fonte atual", "streams.c:7990"},
-  {NULL, 0, "Áudio", "Usar o áudio de outra fonte", "streams.c:7996"},
-  {NULL, 0, "Usar como áudio", "Usar o áudio de outra fonte", "streams.c:8019"},
-  {NULL, 0, "Carregando…", "Usar o áudio de outra fonte", "streams.c:8016"},
-  {"aj_triangle-alert", 1, "Legenda em imagem (PGS): não foi possível carregar", "Legenda PGS", "faixas.c:3177"},
-  {"aj_wifi-off", 1, "Legenda PGS: falha de rede; o app tenta de novo", "Legenda PGS", "faixas.c:3395"},
-  {"aj_triangle-alert", 1, "Legenda ASS: a TV vai desenhar (o servidor recusou: HTTP 403)", "Legenda ASS", "faixas.c:3190"},
-  {"aj_triangle-alert", 1, "Legenda ASS: a TV vai desenhar (servidor sem Range)", "Legenda ASS", "faixas.c:3190"},
-  {"aj_triangle-alert", 1, "Legenda ASS: a TV vai desenhar (o servidor recusou)", "Legenda ASS", "faixas.c:3190"},
-  {"aj_triangle-alert", 1, "Legenda ASS: a TV vai desenhar (a fonte não é MKV)", "Legenda ASS", "faixas.c:3190"},
-  {"aj_triangle-alert", 1, "Legenda ASS: a TV vai desenhar (faixa não é ASS)", "Legenda ASS", "faixas.c:3190"},
-  {"aj_triangle-alert", 1, "Legenda ASS: a TV vai desenhar (arquivo sem índice)", "Legenda ASS", "faixas.c:3190"},
-  {NULL, 0, "Legenda ASS: o app voltou a desenhar", "Legenda ASS", "faixas.c:3359"},
-  {"aj_wifi-off", 1, "Legenda ASS: a TV desenha por enquanto (falha de rede); o app tenta de novo", "Legenda ASS", "faixas.c:3400"},
-  {"aj_triangle-alert", 1, "Legenda: não deu para casar as faixas com o arquivo; a TV desenha", "Legenda ASS", "faixas.c:3466"},
-  {"pl_captions", 0, "Preparando no TorBox…", "Legenda queimada", "faixas.c:3250"},
-  {"pl_captions", 0, "Legenda queimada pronta: aperte OK para trocar", "Legenda queimada", "faixas.c:3247"},
-  {"pl_captions", 1, "Queima lenta: aperte OK para voltar ao original", "Legenda queimada", "faixas.c:3254"},
-  {"pl_captions", 1, "Legenda queimada do TorBox indisponível: o Nuvio desenha a legenda", "Legenda queimada", "faixas.c:3242"},
-  {NULL, 0, "Loading the audio of the other version…", "Áudio de outra versão", "faixas.c:2104"},
-  {NULL, 0, "Back to this file's own audio…", "Voltou ao áudio do arquivo", "faixas.c:2051"},
-  {NULL, 0, "Áudio de: Torrentio · CH+/CH- sincroniza", "Áudio de outra versão", "player.c:8617"},
-  {"aj_triangle-alert", 1, "Arquivo grande (18,4 GB): ele é baixado inteiro junto com este vídeo.", "Áudio de outra versão", "faixas.c:2103"},
-  {"aj_triangle-alert", 1, "This version is not ready on the debrid service yet (not cached).", "Áudio de outra versão", "player.c:8535"},
-  {NULL, 0, "O áudio da outra versão falhou: HTTP 403", "Áudio de outra versão", "player.c:8538"},
-  {NULL, 0, "O debrid está preparando esta versão… (tentativa 1 de 3)", "Áudio de outra versão", "player.c:8544"},
-  {NULL, 0, "+0.250 s", "Acertando o tempo com CH+/CH-", "player.c:8139"},
-  {NULL, 0, "Sincronizado automaticamente: +1.250 s", "Sincronia do áudio", "player.c:8558"},
-  {NULL, 0, "A outra versão tem outra velocidade (+4.271%): corrigida. Sincronia: +1.250 s", "Sincronia do áudio", "player.c:8557"},
-  {"aj_triangle-alert", 1, "Não deu para sincronizar: esta versão é 210 s mais longa. Pode ser outro episódio (cada lançamento numera de um jeito): escolha o episódio no menu de áudio, em De outra fonte.", "Sincronia do áudio", "player.c:8574"},
-  {"aj_triangle-alert", 1, "Could not match for sure: try the candidates in Audio sync (audio menu, OK on Audio sync).", "Sincronia do áudio", "player.c:8577"},
-  {"aj_triangle-alert", 1, "Could not match automatically: a wider search would download too much of the other version. Set the sync by hand in the audio menu.", "Sincronia do áudio", "player.c:8579"},
-  {"aj_triangle-alert", 1, "Could not sync this version by itself: set it in the audio menu (Audio sync).", "Sincronia do áudio (LG e Samsung)", "player.c:8581"},
-  {NULL, 0, "A scene the other version does not have: this file's own audio plays.", "Sincronia do áudio", "player.c:8588"},
-  {NULL, 0, "O áudio da outra versão voltou (+1.250 s).", "Sincronia do áudio", "player.c:8589"},
-  {"aj_triangle-alert", 1, "Lost the other version's sync: set it in the audio menu (Audio sync).", "Sincronia do áudio (LG e Samsung)", "player.c:8591"},
-  {NULL, 0, "A outra versão termina aqui: o áudio deste arquivo continua", "Sincronia do áudio", "player.c:8596"},
-  {NULL, 0, "Sincronia do áudio ajustada sozinha (+1.250 s).", "Sincronia do áudio", "player.c:8598"},
-  {NULL, 0, "The source slowed down: reconnecting…", "Áudio de outra versão", "player.c:8600"},
-  {NULL, 0, "The other version downloads slowly: opening it again…", "Áudio de outra versão", "player.c:8602"},
-  {"aj_triangle-alert", 1, "This version downloads too slowly. Pick another one in the audio menu.", "Áudio de outra versão", "player.c:8604"},
-  {"aj_triangle-alert", 1, "This version doesn't respond. Pick another one in the audio menu.", "Áudio de outra versão", "player.c:8608"},
-  {NULL, 0, "The other version's audio did not start last time. Playing this file's own audio.", "Áudio de outra versão", "player.c:8610"},
-  {"aj_triangle-alert", 1, "This version plays at another speed: the sync corrects it.", "Áudio de outra versão", "player.c:8629"},
-  {"aj_triangle-alert", 1, "Esta versão é 24 s mais longa (outro corte): a sincronia pode variar.", "Áudio de outra versão", "player.c:8629"},
-  {NULL, 0, "Scanning the sync again: subtitles, then about 2 min of audio", "Sincronia do áudio", "faixas.c:2801"},
-  {NULL, 0, "Mudança de sincronia cancelada: +1.250 s", "Sincronia do áudio", "faixas.c:2823"},
-  {NULL, 0, "Escaneamento parado: o deslocamento atual fica", "Sincronia do áudio", "faixas.c:2870"},
-  {NULL, 0, "Matching the audio automatically… (about 2 min)", "Sincronia do áudio", "faixas.c:2882"},
-  {NULL, 0, "Sincronia do áudio salva: +1.250 s", "Sincronia do áudio", "faixas.c:2888"},
+  {"aj_captions-off", PLR_TOM_INFO, "Legenda desligada", "Tecla de legenda", "app.c:9135"},
+  {"aj_captions", PLR_TOM_INFO, "Português (Brasil)", "Trocou a faixa pelo celular", "app.c:9164"},
+  {"aj_audio-lines", PLR_TOM_FALHA, "Nenhuma faixa disponível nesta fonte.", "Fonte sem áudio extra", "streams.c:7986"},
+  {"aj_audio-lines", PLR_TOM_INFO, "This source is already playing.", "Escolheu a fonte atual", "streams.c:7990"},
+  {"aj_audio-lines", PLR_TOM_FEITO, "Áudio desmarcado", "Desmarcou o áudio de outra fonte", "streams.c:8000"},
+  {"aj_audio-lines", PLR_TOM_FEITO, "Áudio marcado. Toca com a próxima fonte.", "Usar o áudio de outra fonte", "streams.c:8019"},
+  {"aj_loader", PLR_TOM_INFO, "Carregando…", "Usar o áudio de outra fonte", "streams.c:8016"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Legenda em imagem (PGS): não foi possível carregar", "Legenda PGS", "faixas.c:3177"},
+  {"aj_wifi-off", PLR_TOM_LIMITE, "Legenda PGS: falha de rede; o app tenta de novo", "Legenda PGS", "faixas.c:3395"},
+  {"aj_captions", PLR_TOM_LIMITE, "Legenda ASS: a TV vai desenhar (o servidor recusou: HTTP 403)", "Legenda ASS", "faixas.c:3190"},
+  {"aj_captions", PLR_TOM_LIMITE, "Legenda ASS: a TV vai desenhar (servidor sem Range)", "Legenda ASS", "faixas.c:3190"},
+  {"aj_captions", PLR_TOM_LIMITE, "Legenda ASS: a TV vai desenhar (o servidor recusou)", "Legenda ASS", "faixas.c:3190"},
+  {"aj_captions", PLR_TOM_LIMITE, "Legenda ASS: a TV vai desenhar (a fonte não é MKV)", "Legenda ASS", "faixas.c:3190"},
+  {"aj_captions", PLR_TOM_LIMITE, "Legenda ASS: a TV vai desenhar (faixa não é ASS)", "Legenda ASS", "faixas.c:3190"},
+  {"aj_captions", PLR_TOM_LIMITE, "Legenda ASS: a TV vai desenhar (arquivo sem índice)", "Legenda ASS", "faixas.c:3190"},
+  {"aj_captions", PLR_TOM_FEITO, "Legenda ASS: o app voltou a desenhar", "Legenda ASS", "faixas.c:3359"},
+  {"aj_wifi-off", PLR_TOM_LIMITE, "Falha de rede: a TV desenha a legenda por enquanto", "Legenda ASS", "faixas.c:3400"},
+  {"aj_captions", PLR_TOM_LIMITE, "Legenda: não deu para casar as faixas com o arquivo; a TV desenha", "Legenda ASS", "faixas.c:3466"},
+  {"aj_captions", PLR_TOM_INFO, "Preparando no TorBox…", "Legenda queimada", "faixas.c:3250"},
+  {"aj_captions", PLR_TOM_FEITO, "Legenda queimada pronta: aperte OK para trocar", "Legenda queimada", "faixas.c:3247"},
+  {"aj_captions", PLR_TOM_LIMITE, "Queima lenta: aperte OK para voltar ao original", "Legenda queimada", "faixas.c:3254"},
+  {"aj_captions", PLR_TOM_LIMITE, "Legenda queimada do TorBox indisponível: o Nuvio desenha a legenda", "Legenda queimada", "faixas.c:3242"},
+  {"aj_loader", PLR_TOM_INFO, "Loading the audio of the other version…", "Áudio de outra versão", "faixas.c:2104"},
+  {"aj_audio-lines", PLR_TOM_INFO, "Back to this file's own audio…", "Voltou ao áudio do arquivo", "faixas.c:2051"},
+  {"aj_audio-lines", PLR_TOM_INFO, "Áudio de: Torrentio · CH+/CH- sincroniza", "Áudio de outra versão", "player.c:8617"},
+  {"aj_triangle-alert", PLR_TOM_LIMITE, "Arquivo grande (18,4 GB): ele é baixado inteiro junto com este vídeo.", "Áudio de outra versão", "faixas.c:2103"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "This version is not ready on the debrid service yet (not cached).", "Áudio de outra versão", "player.c:8535"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "O áudio da outra versão falhou: HTTP 403", "Áudio de outra versão", "player.c:8538"},
+  {"aj_loader", PLR_TOM_INFO, "O debrid está preparando esta versão… (tentativa 1 de 3)", "Áudio de outra versão", "player.c:8544"},
+  {"aj_audio-lines", PLR_TOM_INFO, "+0.250 s", "Acertando o tempo com CH+/CH-", "player.c:8139"},
+  {"aj_audio-lines", PLR_TOM_FEITO, "Sincronizado automaticamente: +1.250 s", "Sincronia do áudio", "player.c:8558"},
+  {"aj_audio-lines", PLR_TOM_FEITO, "Velocidade corrigida (+4.271%). Sincronia: +1.250 s", "Sincronia do áudio", "player.c:8557"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Não sincronizou: 210 s mais longa. Pode ser outro episódio.", "Sincronia do áudio", "player.c:8574"},
+  {"aj_triangle-alert", PLR_TOM_LIMITE, "Sincronia incerta. Veja as sugestões em Sincronia do áudio.", "Sincronia do áudio", "player.c:8577"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Não sincronizou sem baixar demais. Ajuste no menu de áudio.", "Sincronia do áudio", "player.c:8579"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Não sincronizou sozinha. Ajuste no menu de áudio.", "Sincronia do áudio (LG e Samsung)", "player.c:8581"},
+  {"aj_audio-lines", PLR_TOM_LIMITE, "A scene the other version does not have: this file's own audio plays.", "Sincronia do áudio", "player.c:8588"},
+  {"aj_audio-lines", PLR_TOM_FEITO, "O áudio da outra versão voltou (+1.250 s).", "Sincronia do áudio", "player.c:8589"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "A sincronia se perdeu. Ajuste no menu de áudio.", "Sincronia do áudio (LG e Samsung)", "player.c:8591"},
+  {"aj_audio-lines", PLR_TOM_LIMITE, "A outra versão termina aqui: o áudio deste arquivo continua", "Sincronia do áudio", "player.c:8596"},
+  {"aj_audio-lines", PLR_TOM_FEITO, "Sincronia do áudio ajustada sozinha (+1.250 s).", "Sincronia do áudio", "player.c:8598"},
+  {"aj_wifi-off", PLR_TOM_LIMITE, "The source slowed down: reconnecting…", "Áudio de outra versão", "player.c:8600"},
+  {"aj_loader", PLR_TOM_LIMITE, "The other version downloads slowly: opening it again…", "Áudio de outra versão", "player.c:8602"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "This version downloads too slowly. Pick another one in the audio menu.", "Áudio de outra versão", "player.c:8604"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "This version doesn't respond. Pick another one in the audio menu.", "Áudio de outra versão", "player.c:8608"},
+  {"aj_audio-lines", PLR_TOM_LIMITE, "O áudio da outra versão falhou antes. Tocando o original.", "Áudio de outra versão", "player.c:8610"},
+  {"aj_triangle-alert", PLR_TOM_LIMITE, "This version plays at another speed: the sync corrects it.", "Áudio de outra versão", "player.c:8629"},
+  {"aj_triangle-alert", PLR_TOM_LIMITE, "Esta versão é 24 s mais longa (outro corte): a sincronia pode variar.", "Áudio de outra versão", "player.c:8629"},
+  {"aj_audio-lines", PLR_TOM_INFO, "Scanning the sync again: subtitles, then about 2 min of audio", "Sincronia do áudio", "faixas.c:2801"},
+  {"aj_audio-lines", PLR_TOM_INFO, "Mudança de sincronia cancelada: +1.250 s", "Sincronia do áudio", "faixas.c:2823"},
+  {"aj_audio-lines", PLR_TOM_INFO, "Escaneamento parado: o deslocamento atual fica", "Sincronia do áudio", "faixas.c:2870"},
+  {"aj_audio-lines", PLR_TOM_INFO, "Matching the audio automatically… (about 2 min)", "Sincronia do áudio", "faixas.c:2882"},
+  {"aj_audio-lines", PLR_TOM_FEITO, "Sincronia do áudio salva: +1.250 s", "Sincronia do áudio", "faixas.c:2888"},
 };
 static void toastsRodar(const Toast *t, int n) {
   for (int i = 0; i < n; i++) {
     if (!vez()) continue;
     playerCena();
-    player_toast_ex(i18n(t[i].texto), 9000u, t[i].icone, t[i].ambar);
+    player_toast_ex(i18n(t[i].texto), 9000u, t[i].icone, t[i].tom);
     assentar();
-    // Único texto fixo sem i18n(). Os que levam número entram aqui já no molde pt.
-    int ingles = !strcmp(t[i].texto, "Seek failed");
-    grava(ingles ? "EM INGLÊS" : "", t[i].quando, t[i].fonte, 1);
+    // Os que levam número entram aqui já no molde pt.
+    grava("", t[i].quando, t[i].fonte, 1);
   }
 }
 static void pedido(const char *nome, const char *quando, const char *fonte, PlrIlhaPedido p) {
@@ -660,13 +658,13 @@ static void playerEstados(void) {
   P("Áudio de outra versão a caminho", "player.c:12062", .respira = 1, .texto = "Carregando…", .direita = "Áudio de outra versão");
   P("Fonte com DTS", "player.c:12046", .icone = "dts", .texto = "Áudio DTS nativo");
   P("Fonte com DTS", "player.c:12046", .icone = "dts", .texto = "Áudio DTS convertido nesta TV");
-  P("Fonte com DTS", "player.c:12046", .icone = "dts", .corIcone = 1, .texto = "Não deu para converter o áudio DTS");
-  P("Fonte com DTS", "player.c:12046", .icone = "dts", .corIcone = 1, .texto = "Esta TV não toca áudio DTS");
+  P("Fonte com DTS", "player.c:12046", .icone = "dts", .corIcone = PLR_TOM_FALHA, .texto = "Não deu para converter o áudio DTS");
+  P("Fonte com DTS", "player.c:12046", .icone = "dts", .corIcone = PLR_TOM_FALHA, .texto = "Esta TV não toca áudio DTS");
   P("Miniaturas feitas no aparelho (Android)", "player.c:12055", .icone = "aj_film", .texto = "Miniaturas iniciadas");
   P("Miniaturas feitas no aparelho (Android)", "player.c:12055", .icone = "aj_film", .texto = "Miniaturas 50%");
   P("Miniaturas feitas no aparelho (Android)", "player.c:12055", .icone = "aj_film", .texto = "Miniaturas geradas");
   P("Miniaturas feitas no aparelho (Android)", "player.c:12055", .icone = "aj_film", .texto = "Miniaturas em cache");
-  P("Sense consertou durante o vídeo", "ilhasinais.c:589", .icone = "aj_farol", .corIcone = 2, .video = 1, .texto = FT_VOLTOU_A_TOCAR);
+  P("Sense consertou durante o vídeo", "ilhasinais.c:589", .icone = "aj_sparkles", .corIcone = PLR_TOM_FEITO, .video = 1, .texto = FT_VOLTOU_A_TOCAR);
   snprintf(secao, sizeof secao, "13 Player: avisos");
   toastsRodar(toasts, (int)(sizeof toasts / sizeof toasts[0]));
   snprintf(secao, sizeof secao, "14 Player: áudio e legenda");

@@ -197,6 +197,14 @@ static int prevVolta;
 static int baixaVisivel;
 int plrilha_baixa_visivel(void) { return baixaVisivel; }
 
+// O tom do aviso na regra unica da ilha (player.h, PLR_TOM_*).
+static int pedeOlhar(int tom) { return tom == 1 || tom == 3; }
+static void corDoTom(int tom, float *r, float *g, float *b) {
+  unsigned c = tom == 1 ? NV_C_AMBER : tom == 3 ? NV_C_STATUS_RED : tom == 4 ? NV_C_STATUS_GREEN : NV_C_GLASS_FG;
+  if (tom == 2) { ajustes_acento(r, g, b); return; }
+  *r = GFX_TOK_R(c); *g = GFX_TOK_G(c); *b = GFX_TOK_B(c);
+}
+
 void plrilha_pedir(const PlrIlhaPedido *p) {
   if (p->centro && p->w > 0.0f && p->h > 0.0f) {
     copiar(&cen, p, cenT, cenD, cenI);
@@ -207,8 +215,8 @@ void plrilha_pedir(const PlrIlhaPedido *p) {
   // The opening guide yields to centered modals, panels and amber warnings, in either order.
   // Ordinary notices wait behind its body, like notices behind other panels.
   if (p->baixa && temCen && cen.modal) return;
-  if (p->baixa && temPed && (ped.w > 0.0f || ped.corIcone == 1)) return;
-  if (temPed && ped.baixa && (p->w > 0.0f || p->corIcone == 1)) temPed = 0;
+  if (p->baixa && temPed && (ped.w > 0.0f || pedeOlhar(ped.corIcone))) return;
+  if (temPed && ped.baixa && (p->w > 0.0f || pedeOlhar(p->corIcone))) temPed = 0;
   // Quem tem corpo vence quem e so aviso: a lista aberta nao vira toast.
   if (temPed && ped.w > 0.0f && p->w <= 0.0f) return;
   copiar(&ped, p, pedTexto, pedDir, pedIcone);
@@ -309,8 +317,10 @@ static void horaAgora(char *h, size_t n, char *fim, size_t nf, int maiuscula) {
 
 // O trecho esquerdo da capsula (F11-06, F11-06b, F11-07): icone de 24, vao de 14
 // ate o texto e o filete entre o texto e "Termina as".
-#define D21_ICONE     24.0f
-#define D21_ICONE_VAO 14.0f
+// A linha da pilula e a do app (ilha.c: ICONE, VAO e o corpo do aviso).
+#define D21_ICONE     28.0f
+#define D21_ICONE_VAO 12.0f
+#define D21_TXT       TXT_PAPEL_BODY_L
 #define D21_SEP_VAO   15.0f
 #define D21_SALA_VAO  10.0f
 static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
@@ -326,7 +336,7 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   if (L->temIcone) w += modoD21 ? D21_ICONE + D21_ICONE_VAO : 24.0f + 12.0f;
   if (p && p->respira) w += 10.0f + 14.0f;
   if (L->temTxt) {
-    TxtEstilo est = modoD21 ? TXT_HERO_META : (p->tituloLeve ? PLR_TIT_ESTILO : TXT_ILHA_NOME);
+    TxtEstilo est = modoD21 ? D21_TXT : (p->tituloLeve ? PLR_TIT_ESTILO : TXT_ILHA_NOME);
     if ((p->tituloP5c || p->folha) && !modoD21) est = TXT_PAPEL_TITLE;
     if (p->tituloLeve && !p->folha && !modoD21)
       L->txt = txt_linha_corta(est, p->texto, PLR_TIT_R, PLR_TIT_G, PLR_TIT_B, 255, PLR_TEXTO_MAX);
@@ -338,7 +348,7 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   if (!modoD21 && (L->temTxt || (p && p->pontos > 0))) w += 1.0f + 12.0f;
   w += (float)L->hora.w;
   if (L->temFim) {
-    L->fim = txt_linha(modoD21 ? TXT_HERO_META : TXT_G19M, fim, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    L->fim = txt_linha(modoD21 ? D21_TXT : TXT_G19M, fim, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     w += (modoD21 ? 20.0f : 12.0f + 1.0f + 12.0f) + (float)L->fim.w;
   }
   if (velCent != VEL_NORMAL) {
@@ -347,7 +357,7 @@ static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
     vel_rotulo(v, sizeof v, velCent);
     plrui_decimal(v);
     ajustes_acento(&ar, &ag, &ab);
-    L->vel = txt_linha(modoD21 ? TXT_HERO_META : TXT_G19M, v,
+    L->vel = txt_linha(modoD21 ? D21_TXT : TXT_G19M, v,
                        (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
     L->temVel = 1;
     w += (modoD21 ? 16.0f : 12.0f + 1.0f + 12.0f) + (float)L->vel.w;
@@ -387,7 +397,7 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
     w += 10.0f + 14.0f;
   }
   if (c->texto[0]) {
-    float tw = (float)txt_largura(TXT_HERO_META, c->texto);
+    float tw = (float)txt_largura(D21_TXT, c->texto);
     if (w > 0.0f && !c->icone[0] && !c->respira) w += 14.0f;
     w += tw > PLR_TEXTO_MAX ? PLR_TEXTO_MAX : tw;
   }
@@ -397,12 +407,12 @@ static float larguraEsquerdaD21(const PlrPilConteudo *c) {
     vel_rotulo(v, sizeof v, c->velCent);
     plrui_decimal(v);
     if (w > 0.0f) w += 14.0f;
-    w += (float)txt_largura(TXT_HERO_META, v);
+    w += (float)txt_largura(D21_TXT, v);
   }
   if (c->fim[0]) {
     if (w > 0.0f) w += c->texto[0] ? D21_SEP_VAO * 2.0f + 1.0f :
                       soSalaD21(c) ? D21_SALA_VAO * 2.0f + 1.0f : 16.0f;
-    w += (float)txt_largura(TXT_HERO_META, c->fim);
+    w += (float)txt_largura(D21_TXT, c->fim);
   }
   return w;
 }
@@ -494,10 +504,9 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     desenhou = 1;
   }
   if (c->icone[0]) {
-    float cr = 0.953f, cg = 0.949f, cb = 0.937f;
+    float cr, cg, cb;
     if (desenhou) x += 14.0f;
-    if (c->corIcone == 1) { cr = 0.910f; cg = 0.659f; cb = 0.294f; }
-    else if (c->corIcone == 2) ajustes_acento(&cr, &cg, &cb);
+    corDoTom(c->corIcone, &cr, &cg, &cb);
     gfx_icone((GfxRect){ x, yc - D21_ICONE * 0.5f, D21_ICONE, D21_ICONE }, c->icone, cr, cg, cb, a);
     x += D21_ICONE + D21_ICONE_VAO;
     desenhou = 1;
@@ -510,7 +519,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
   }
   if (c->texto[0]) {
     if (desenhou && !c->icone[0] && !c->respira) x += 14.0f;
-    TxtLinha lt = txt_linha_corta(TXT_HERO_META, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PLR_TEXTO_MAX);
+    TxtLinha lt = txt_linha_corta(D21_TXT, c->texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, PLR_TEXTO_MAX);
 #ifdef NV_SHOT_HOOKS
     shotTxtX = x;
 #endif
@@ -540,13 +549,13 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
     plrui_decimal(v);
     ajustes_acento(&ar, &ag, &ab);
     if (desenhou) x += 14.0f;
-    lv = txt_linha(TXT_HERO_META, v, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
+    lv = txt_linha(D21_TXT, v, (int)(ar * 255.0f), (int)(ag * 255.0f), (int)(ab * 255.0f), 255);
     txt_desenhar_alpha(lv, x, yc - (float)lv.h * 0.5f, a);
     x += (float)lv.w;
     desenhou = 1;
   }
   if (c->fim[0]) {
-    TxtLinha lf = txt_linha(TXT_HERO_META, c->fim, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    TxtLinha lf = txt_linha(D21_TXT, c->fim, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     if (c->texto[0]) {   // "Pausado | Termina as": o mesmo filete da hora (F11-07)
       gfx_cor((GfxRect){ x + D21_SEP_VAO, yc - 11.0f, 1.0f, 22.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
               fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
@@ -587,8 +596,7 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
   float cr = 1, cg = 1, cb = 1;
   if (a < 0.01f) return;
   if (L->temIcone) {
-    if (p->corIcone == 1) { cr = 0.941f; cg = 0.725f; cb = 0.290f; }
-    else if (p->corIcone == 2) ajustes_acento(&cr, &cg, &cb);
+    corDoTom(p->corIcone, &cr, &cg, &cb);
     gfx_icone((GfxRect){ x, yc - 12.0f, 24.0f, 24.0f }, p->icone, cr, cg, cb, a);
     x += 24.0f + 12.0f;
   }

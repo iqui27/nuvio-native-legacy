@@ -68,6 +68,7 @@ static int player_aberto(void) { return 1; }
 static int player_quer_sair(void) { return 0; }
 static const char *player_id_canal(void) { return ""; }
 static void player_toast(const char *text, int ms) { (void)text; (void)ms; }
+static void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 #define i18n(x) (x)
 
 static int video_pronto(void) { return pronto; }

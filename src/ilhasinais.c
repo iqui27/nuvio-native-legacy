@@ -170,7 +170,7 @@ static void responderPedido(void) {
   ok = pedOpPend == 1 ? recomenda_aceitar(pedPubPend) : recomenda_recusar(pedPubPend);
   if (!ok) return;               // ocupado: tenta de novo na proxima volta
   printf("[amigos] pedido %s pela ilha\n", pedOpPend == 1 ? "aceito" : "recusado");
-  if (pedOpPend == 2) ilha_avisar("pedido-resp", ILHA_INFO, "aj_x", i18n("Pedido recusado"), 3000u, 0);
+  if (pedOpPend == 2) ilha_avisar("pedido-resp", ILHA_OK, "aj_user-x", i18n("Pedido recusado"), 3000u, 0);
   pedOpPend = 0;
 }
 
@@ -544,8 +544,8 @@ static void farolProativo(void) {
   if (!farolilha_proativo(&f)) return;
   farolSintomaVez = ff.sintoma;
   memset(&a, 0, sizeof a);
-  a.chave = FAROL_CHAVE; a.tipo = ILHA_ACENTO; a.prior = ILHA_P1;
-  a.icone = "aj_farol"; a.texto = i18n(FT_PILULA_FALHA); a.dica = i18n(FT_ABRE_O_FAROL);
+  a.chave = FAROL_CHAVE; a.tipo = ILHA_ERRO; a.prior = ILHA_P1;
+  a.icone = "aj_sparkles"; a.texto = i18n(FT_PILULA_FALHA); a.dica = i18n(FT_ABRE_O_FAROL);
   a.ms = FAROLILHA_AVISO_MS; a.tecla = 1; a.acao = 1;
   a.ponto = 1; a.dispensavel = 1;
   ilha_avisar_ex(&a);
@@ -581,7 +581,7 @@ static void farolConserto(Uint32 agora) {
         farolConsAte = (agora ? agora : 1) + FAROLILHA_CONSERTO_MS;
         if (!farolConsAte) farolConsAte = 1;
       } else {
-        ilha_avisar(FAROL_CONS_CHAVE, ILHA_OK, "aj_farol", i18n(frase), FAROLILHA_CONSERTO_MS, 0);
+        ilha_avisar(FAROL_CONS_CHAVE, ILHA_OK, "aj_sparkles", i18n(frase), FAROLILHA_CONSERTO_MS, 0);
       }
     }
     farolConsSeq = seqFim;
@@ -591,7 +591,7 @@ static void farolConserto(Uint32 agora) {
   if (farolConsAte) {
     PlrIlhaPedido p;
     memset(&p, 0, sizeof p);
-    p.icone = "aj_farol"; p.corIcone = 2; p.texto = farolConsFrase;
+    p.icone = "aj_sparkles"; p.corIcone = PLR_TOM_FEITO; p.texto = farolConsFrase;
     p.semFim = 1; p.aberta = 1; p.video = 1;
     plrilha_pedir(&p);
   }

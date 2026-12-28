@@ -1423,10 +1423,10 @@ static void anunciarAssistido(int intencao) {
   if (!opItem.imdb[0]) return;
   c.ci = opItem; c.intencao = intencao;
   memset(&a, 0, sizeof a);
-  a.icone = intencao ? "check" : "aj_x";
+  a.icone = intencao ? "check" : "aj_circle-minus";
   a.frase = intencao ? i18n("Marcado como assistido") : i18n("Marcado como não assistido");
   a.titulo = opItem.titulo; a.thumb = opItem.poster; a.arte = opItem.backdrop;
-  a.tipo = intencao ? ILHA_OK : ILHA_INFO;
+  a.tipo = ILHA_OK;
   static char obra[96];
   a.linha = ilhaobra_linha(&opItem, obra, sizeof obra);
   a.abre = ILHAACAO_ABRE_TITULO; a.alvo = opItem.imdb;
@@ -1680,7 +1680,7 @@ static void aplicar(void) {
           a.icone = "aj_shuffle";
           a.frase = i18n("Mix embaralhado");
           a.desfeito = i18n("Ordem restaurada");
-          a.tipo = ILHA_ACENTO;
+          a.tipo = ILHA_OK;
           a.desfazer = desfazerEmbaralhar;
           a.ctx = filChave;
           a.ctxN = strlen(filChave) + 1;
@@ -1931,14 +1931,14 @@ static void aplicar(void) {
       if (farolsinal_recusar) farolsinal_recusar(&recusaUndo);
       if (farol_recusar_titulo) farol_recusar_titulo(recusaUndo.imdb);
       memset(&a, 0, sizeof a);
-      a.icone = "aj_x";
+      a.icone = "aj_eye-off";
       a.frase = i18n(FT_NAO_MOSTRO_MAIS);
       static char obra[96];
       a.cab = i18n("Não mostro mais"); a.linha = ilhaobra_linha(&recusaUndo, obra, sizeof obra);
       a.titulo = recusaUndo.titulo;
       a.thumb = recusaUndo.poster;
       a.arte = recusaUndo.backdrop;
-      a.tipo = ILHA_INFO;
+      a.tipo = ILHA_OK;
       a.desfazer = desfazerNaoEParaMim;
       a.ctx = &recusaUndo;
       a.ctxN = sizeof recusaUndo;
@@ -1986,12 +1986,12 @@ static void tirarContinuarAgora(int catIdx, const CatItem *ci, int tempOverride,
   if (fraseIlha && fraseIlha[0]) {
     IlhaAcao a;
     memset(&a, 0, sizeof a);
-    a.icone = "aj_x";
+    a.icone = "aj_list-x";
     a.frase = i18n(fraseIlha);
     a.titulo = tit;
     if (layout_tv_ativo()) a.thumb = capa;
     a.linha = obra; a.abre = ILHAACAO_ABRE_TITULO; a.alvo = imdb;
-    a.tipo = ILHA_INFO;
+    a.tipo = ILHA_OK;
     ilhaacao_feita(&a);
   }
 }

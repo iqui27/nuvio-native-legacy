@@ -1778,6 +1778,7 @@ int player_indice(void) { return -1; }
 unsigned player_recarregar_contexto(void) { return 0; }
 int player_recarregar_fonte(unsigned c) { (void)c; return 0; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 int plrilha_direita(void) { return 1; }
 void plrilha_pedir(const PlrIlhaPedido *p) { (void)p; }
 int plrilha_rect(GfxRect *r) { (void)r; return 0; }

@@ -493,7 +493,7 @@ static void confirmarNota(int nota) {
   IlhaAcao acao = {0};
   c.nota = nota; c.notaA = nota; c.varredura = 0;
   acao.icone = "aj_star"; acao.frase = i18n("Avaliação salva"); acao.titulo = c.titulo;
-  acao.tipo = ILHA_INFO; acao.desfazer = desfazerNota;
+  acao.tipo = ILHA_OK; acao.desfazer = desfazerNota;
   if (layout_tv_ativo()) {
     static char obra[96], sua[48];
     int k = cat_indice_por_imdb ? cat_indice_por_imdb(c.imdb) : -1;

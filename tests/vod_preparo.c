@@ -23,6 +23,7 @@ void player_toast(const char *texto, unsigned ms) {
   assert(texto && *texto && ms > 0);
   avisos++;
 }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 void player_definir_tentativa(int n, int total) { (void)n; (void)total; }
 void fontefalha_sessao_liberar(FonteFalhaSessao *s) { assert(!s); }
 

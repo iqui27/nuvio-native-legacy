@@ -1104,7 +1104,7 @@ void ilhasalvar_aviso(const CatItem *ci, int entrou) {
     c.autoria = autoriaBuscar(perfilAtual(), c.destino, c.ci.imdb, tp, c.conta);
   }
   memset(&a, 0, sizeof a);
-  a.icone = entrou && layout_tv_ativo() ? "aj_check" : "aj_bookmark"; a.frase = txt; a.titulo = ci->titulo;
+  a.icone = !layout_tv_ativo() ? "aj_bookmark" : entrou ? "aj_check" : "aj_bookmark-x"; a.frase = txt; a.titulo = ci->titulo;
   a.onde = "";   // fora da TV a frase ja diz onde
   static char obra[96], onde[96];
   a.linha = ilhaobra_linha(ci, obra, sizeof obra);
@@ -1115,7 +1115,7 @@ void ilhasalvar_aviso(const CatItem *ci, int entrou) {
     a.onde = onde;
   }
   a.abre = ILHAACAO_ABRE_TITULO; a.alvo = ci->imdb;
-  a.thumb = ci->poster; a.arte = ci->backdrop; a.tipo = entrou ? ILHA_ACENTO : ILHA_INFO; a.voar = entrou;
+  a.thumb = ci->poster; a.arte = ci->backdrop; a.tipo = ILHA_OK; a.voar = entrou;
   a.voltarMantem = 1;
   a.desfazer = desfazerSalvar; a.ctx = &c; a.ctxN = sizeof c;
   ilhaacao_feita(&a);

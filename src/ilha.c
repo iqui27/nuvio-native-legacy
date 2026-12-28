@@ -274,7 +274,7 @@ void ilha_ok_cancelar(void) {
 }
 
 static int priorDoTipo(int tipo) {
-  return tipo == ILHA_ERRO ? ILHA_P1 : tipo == ILHA_ACENTO ? ILHA_P2 : ILHA_P3;
+  return tipo == ILHA_ERRO ? ILHA_P1 : tipo == ILHA_ACENTO || tipo == ILHA_LIMITE ? ILHA_P2 : ILHA_P3;
 }
 
 // O "SEM INTERNET" E UM ESTADO, NAO UM ALERTA: ilhasinais.c o poe como P1 de
@@ -590,8 +590,10 @@ void ilha_acao(const char *icone, const char *texto, int tipo, const char *poste
   IlhaAvisoEx e;
   if (!texto || !texto[0]) { acaoPrazoProx = 0; return; }
   memset(&e, 0, sizeof e);
-  e.chave = SALVAR_CHAVE; e.icone = icone && icone[0] ? icone : "check"; e.texto = texto;
+  e.chave = SALVAR_CHAVE; e.icone = icone; e.texto = texto;   // sem icone vale o do tipo: erro nunca sai com o ok
   e.tipo = tipo;
+  // A resposta ao que a pessoa acabou de fazer nao espera atras de novidade.
+  if (tipo != ILHA_ERRO) e.prior = ILHA_P2;
   e.ms = acaoPrazoProx ? acaoPrazoProx : 6000u;
   acaoPrazoProx = 0;
   e.modal = modal;
@@ -1309,6 +1311,7 @@ static float molaIlha(float *v, float x, float alvo, float dt) {
 // — e um estado, nao uma novidade), ACENTO leva a cor de destaque, OK o verde e
 // ERRO o vermelho. Acento so para estado que pede olhar.
 static void corDoTipo(int tipo, float *r, float *g, float *b) {
+  if (tipo == ILHA_LIMITE) { *r = GFX_TOK_R(NV_C_AMBER); *g = GFX_TOK_G(NV_C_AMBER); *b = GFX_TOK_B(NV_C_AMBER); return; }
   if (layout_tv_ativo() && (tipo == ILHA_ERRO || tipo == ILHA_OK)) {
     unsigned c = tipo == ILHA_ERRO ? NV_C_STATUS_RED : NV_C_STATUS_GREEN;
     *r = GFX_TOK_R(c); *g = GFX_TOK_G(c); *b = GFX_TOK_B(c);
@@ -1321,9 +1324,12 @@ static void corDoTipo(int tipo, float *r, float *g, float *b) {
 }
 
 static const char *iconeDo(const Aviso *a) {
+  int tv = layout_tv_ativo();
+  if (tv && !strcmp(a->icone, "check")) return "aj_check";   // na TV o ok e um desenho so
   if (a->icone[0]) return a->icone;
-  if (a->tipo == ILHA_OK) return "check";
-  if (a->tipo == ILHA_ERRO) return "aj_triangle-alert";
+  if (a->tipo == ILHA_OK) return tv ? "aj_check" : "check";
+  if (a->tipo == ILHA_ERRO || a->tipo == ILHA_LIMITE) return "aj_triangle-alert";
+  if (tv && a->tipo == ILHA_INFO) return "aj_info";
   return "sino";
 }
 
@@ -1562,10 +1568,6 @@ static float kickerV2(const char *s, float x, float y, float cr, float cg, float
 typedef struct { TxtLinha t1, t2, dica; float kw; } LinhasV2;
 // NA TV (dRqQn, Jo1Tn): o icone de 28 na cor do tipo, sem disco, e duas linhas,
 // 22/600 em cima ("Em dia" ou o titulo) e 16/500 apagada embaixo.
-static const char *iconeV2TV(const Aviso *v) {
-  const char *ic = iconeDo(v);
-  return v->tipo == ILHA_OK && !strcmp(ic, "check") ? "aj_circle-check" : ic;
-}
 static float larguraAvisoV2TV(const Aviso *v, LinhasV2 *L) {
   float w;
   memset(L, 0, sizeof *L);
@@ -1584,7 +1586,7 @@ static void desenharAvisoV2TV(const Aviso *v, GfxRect r, float a) {
   float cw = larguraAvisoV2TV(v, &L), x = r.x + (r.w - cw - PAD_E - PAD_D) * 0.5f + PAD_E, yc = r.y + r.h * 0.5f;
   float cr, cg, cb;
   corDoTipo(v->tipo, &cr, &cg, &cb);
-  gfx_icone((GfxRect){ x, yc - ICONE * 0.5f, ICONE, ICONE }, iconeV2TV(v), cr, cg, cb, a);
+  gfx_icone((GfxRect){ x, yc - ICONE * 0.5f, ICONE, ICONE }, iconeDo(v), cr, cg, cb, a);
   x += ICONE + VAO;
   txt_desenhar_alpha(L.t1, x, yc - 10.0f - (float)L.t1.h * 0.5f, a);
   txt_desenhar_alpha(L.t2, x, yc + 15.0f - (float)L.t2.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
@@ -2311,7 +2313,8 @@ static void desenharCartao(const IlhaCartao *c, int qual, GfxRect r, float a) {
 #define MD_LOGO_W  380.0f
 #define MD_LOGO_H   80.0f
 #define AT_W       640.0f   // painel da atividade (Home loading)
-#define AT_H       292.0f   // sumw7: 32 + titulo + add-ons + barra + dois quadros + botao + 21
+#define AT_H       292.0f
+#define AT_H_TV    319.0f   // na TV e a folha de 640: 66 + add-ons + barra + tres quadros + fio + 60 + 28
 
 static float modalSinopseExtra(void) {
   return !modalAviso && !modalAtividade && modalC.sinopse[0]
@@ -2351,7 +2354,7 @@ static GfxRect modalAlvo(GfxRect p, int dir) {
     return m;
   }
   float mw = compacto ? AT_W : modalAviso && modalM.cabecalho ? MC_W : MD_W;
-  GfxRect m = { dir ? p.x + p.w - mw : p.x, p.y, mw, compacto ? AT_H : modalAviso ? modalAvisoH : MD_H };
+  GfxRect m = { dir ? p.x + p.w - mw : p.x, p.y, mw, compacto ? (layout_tv_ativo() && !telefoneui_ativo() ? AT_H_TV : AT_H) : modalAviso ? modalAvisoH : MD_H };
   if (!telefoneui_ativo()) m.h += modalSinopseExtra();
   if (telefoneui_ativo()) {
     m.w = telefoneui_largura(mw, NV_TELA_W, 40);
@@ -2687,6 +2690,22 @@ static float folhaAcoes(const IlhaModal *c, int ini, float x, float y, float w, 
   return y + (float)nl * (FO_ACAO_H + MODAL21_BOTAO_GAP) - MODAL21_BOTAO_GAP;
 }
 
+// O cabecalho de toda folha: o icone do assunto, o estado e, na linha da hora, que
+// nao sai do lugar de repouso, o relogio com o perfil. Na pergunta do diario a hora
+// e pintada por cabecalhoDiario, fora do fade do corpo.
+static void folhaCabecalho(GfxRect m, const char *ic, unsigned cor, const char *texto, float a) {
+  float yc = rel_linha(m.y), hx = m.x + FO_PAD, fim = m.x + m.w - REL_PAD - REL_COLA - REL_VAGA;
+  if (!perguntaDiario()) { atualizarHora(); fim = rel_desenhar(m.x + m.w - REL_PAD, yc, hora, a); }
+  if (ic && ic[0]) {
+    gfx_icone((GfxRect){ hx, yc - 10.0f, 20.0f, 20.0f }, ic, GFX_TOK_RGB(cor), a);
+    hx += 30.0f;
+  }
+  if (texto && texto[0]) {
+    TxtLinha k = txt_linha_corta(TXT_PAPEL_LABEL_S, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, fim - 20.0f - hx);
+    txt_desenhar_alpha(k, hx, yc - (float)k.h * 0.5f, a);
+  }
+}
+
 static float layoutFolha640(GfxRect m, float a, int desenha) {
   const IlhaModal *c = &modalM;
   float x = m.x + FO_PAD, w = m.w - 2.0f * FO_PAD, y = m.y + FO_TOPO, ad = desenha ? a : 0.0f;
@@ -2699,20 +2718,9 @@ static float layoutFolha640(GfxRect m, float a, int desenha) {
       ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
       ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
     }
-    // O cabecalho na linha da hora, que nao sai do lugar de repouso. Na pergunta
-    // do diario a hora e pintada por cabecalhoDiario, fora do fade do corpo.
-    float yc = rel_linha(m.y), hx = x, fim = m.x + m.w - REL_PAD - REL_COLA - REL_VAGA;
-    const char *ic = c->cabIcone[0] ? c->cabIcone : c->icone;
-    if (!perguntaDiario()) { atualizarHora(); fim = rel_desenhar(m.x + m.w - REL_PAD, yc, hora, ad); }
-    if (ic[0]) {
-      unsigned cor = c->tipo == ILHA_OK ? NV_C_STATUS_GREEN : c->tipo == ILHA_ERRO ? NV_C_STATUS_RED : NV_C_GLASS_FG;
-      gfx_icone((GfxRect){ hx, yc - 10.0f, 20.0f, 20.0f }, ic, GFX_TOK_RGB(cor), ad);
-      hx += 30.0f;
-    }
-    if (c->kicker[0]) {
-      TxtLinha k = txt_linha_corta(TXT_PAPEL_LABEL_S, c->kicker, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, fim - 20.0f - hx);
-      txt_desenhar_alpha(k, hx, yc - (float)k.h * 0.5f, ad);
-    }
+    folhaCabecalho(m, c->cabIcone[0] ? c->cabIcone : c->icone,
+                   c->tipo == ILHA_OK ? NV_C_STATUS_GREEN : c->tipo == ILHA_ERRO ? NV_C_STATUS_RED :
+                   c->tipo == ILHA_LIMITE ? NV_C_AMBER : NV_C_GLASS_FG, c->kicker, ad);
   } else folhaMidiaMed = lado;
   // A obra: imagem de 108 e o texto centrado na altura dela.
   float th = folhaColuna(c, tx, -4000.0f, tw, 0.0f), alt = fmaxf(temMidia ? FO_MIDIA : 0.0f, th);
@@ -3121,14 +3129,10 @@ static float layoutModalResumo(GfxRect m, float a, int desenha) {
     } else if (modalQual == ILHA_AMIGO) snprintf(t3, sizeof t3, i18n("%s \xc2\xb7 agora"), c->pessoa);
     else if (modalQual == ILHA_ESTREIA) snprintf(t3, sizeof t3, "%s", c->quando);
   }
-  // Topo: o estado (ou a pergunta) e o relogio com o perfil.
-  y = modal21_cabecalho_relogio(m, pad, m.y + pad, "", ad);
-  {
-    float yc = m.y + pad + 17.0f, r = 0.30f, g = 0.82f, b = 0.47f;
-    TxtLinha l = txt_linha_corta(TXT_PAPEL_LABEL_S, cab, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw - 200.0f);
-    if (modalQual == ILHA_AMIGO) { r = 1.0f; g = 0.353f; b = 0.322f; }
-    if (desenha) { gfx_cor((GfxRect){ x, yc - 5.0f, 10.0f, 10.0f }, 0.5f, r, g, b, ad); txt_desenhar_alpha(l, x + 20.0f, yc - (float)l.h * 0.5f, ad * GFX_TOK_A(NV_C_GLASS_FG_88)); }
-  }
+  y = m.y + FO_TOPO;
+  if (desenha)
+    folhaCabecalho(m, modalQual == ILHA_VIVO ? "aj_pause" : modalQual == ILHA_ESTREIA ? "aj_calendar" : "aj_users",
+                   NV_C_GLASS_FG, cab, ad);
   // A cena, com o fio do que ja passou. Cartaz em pe fica em 2:3.
   asp = arte[0] ? tex_aspecto(arte) : 0.0f; if (asp > 0.05f && asp < 1.0f) lw = 72.0f;
   if (desenha) {
@@ -3149,35 +3153,32 @@ static float layoutModalResumo(GfxRect m, float a, int desenha) {
     int n = nBotoes(); float nat[ILHA_MODAL_BOTOES] = {0}, w[ILHA_MODAL_BOTOES] = {0}, bx = x;
     if (a > 0.3f) { ponteiro_camada(); ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0); ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0); }
     for (int i = 0; i < n; i++) nat[i] = modal21_botao_largura(rotuloBotao(i), iconeBotao(i));
-    modal21_botoes_dividir(cw, n, nat, w);
+    if (n == 1) w[0] = fminf(cw, fmaxf(FO_ACAO_W, nat[0] - 2.0f * (MODAL21_BOTAO_PAD_X - 16.0f)));   // sozinho: um terco
+    else modal21_botoes_dividir(cw, n, nat, w);
     for (int i = 0; i < n; i++) { GfxRect r = { bx, y, w[i], 60.0f }; modal21_botao(r, rotuloBotao(i), iconeBotao(i), i == modalFoco, MODAL21_BTN_NORMAL, a); if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, NULL, i, 0); bx += w[i] + MODAL21_BOTAO_GAP; }
   }
   return y + 60.0f + pad - m.y;
 }
 
-// PAINEL DA CARGA DA HOME na TV (sumw7, I0slsC; 640x292): titulo e tempo, os
-// add-ons com a contagem, a barra branca de 6, dois quadros de 60 e Fechar.
+// PAINEL DA CARGA DA HOME na TV (sumw7, I0slsC), na folha de 640: o cabecalho com a
+// hora, os add-ons com a contagem, a barra branca de 6, tres quadros e Fechar.
 static void painelCargaTV(GfxRect m, float a) {
   const IlhaAtvCarga *k = &atvCarga;
-  float x = m.x + MD_PAD, w = m.w - 2.0f * MD_PAD, dir = x + w, fraco = a * GFX_TOK_A(NV_C_GLASS_FG_66);
+  float x = m.x + FO_PAD, w = m.w - 2.0f * FO_PAD, y = m.y + FO_TOPO, dir = x + w, fraco = a * GFX_TOK_A(NV_C_GLASS_FG_66);
   float alvoB = !k->ativo ? 1.0f : k->total > 0 ? fminf(1.0f, (float)k->prontos / (float)k->total) : 0.18f;
   int quieto = anim_politica_reduzida || ajustes_animacoes_reduzidas();
   unsigned seg = k->ms / 1000u;
   char b[32];
   TxtLinha t;
   if (a < 0.01f) return;
-  snprintf(b, sizeof b, "%u:%02u", seg / 60u, seg % 60u);
-  t = txt_linha(TXT_PAPEL_CAPTION, b, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(t, dir - (float)t.w, m.y + 49.5f - (float)t.h * 0.5f, fraco);
-  t = txt_linha_corta(TXT_PAPEL_TITLE, atvTitulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, w - (float)t.w - 24.0f);
-  txt_desenhar_alpha(t, x, m.y + 49.5f - (float)t.h * 0.5f, a);
+  folhaCabecalho(m, "aj_layout-list", NV_C_GLASS_FG, atvTitulo, a);
   t = txt_linha(TXT_PAPEL_CAPTION, i18n("Add-ons"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  txt_desenhar_alpha(t, x, m.y + 92.5f - (float)t.h * 0.5f, fraco);
+  txt_desenhar_alpha(t, x, y + 13.0f - (float)t.h * 0.5f, fraco);
   snprintf(b, sizeof b, "%d / %d", k->prontos, k->total);
   t = txt_linha(TXT_PAPEL_CAPTION_STRONG, b, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
-  txt_desenhar_alpha(t, dir - (float)t.w, m.y + 92.5f - (float)t.h * 0.5f, a);
+  txt_desenhar_alpha(t, dir - (float)t.w, y + 13.0f - (float)t.h * 0.5f, a);
   atvBarraA = quieto ? alvoB : anim_mola(atvBarraA, alvoB, ilhaDtQuadro, NV_MOTION_VEIL_K);
-  { GfxRect tr = { x, m.y + 117.0f, w, 6.0f };
+  { GfxRect tr = { x, y + 36.0f, w, 6.0f };
     float f = tr.w * anim_clamp(atvBarraA, 0.0f, 1.0f);
     gfx_cor(tr, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG_ON), GFX_TOK_A(NV_C_GLASS_SEG_ON) * a);
     if (f > 6.0f) gfx_cor((GfxRect){ tr.x, tr.y, f, tr.h }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
@@ -3187,25 +3188,27 @@ static void painelCargaTV(GfxRect m, float a) {
       float l0 = fmaxf(lx, tr.x), l1 = fminf(lx + lw, tr.x + f);
       if (l1 - l0 > 4.0f) gfx_cor((GfxRect){ l0, tr.y, l1 - l0, tr.h }, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.18f * a);
     } }
-  for (int i = 0; i < 2; i++) {
-    int v = i ? k->falhas : k->fileiras;
-    GfxRect q = { x + (float)i * ((w - 16.0f) * 0.5f + 16.0f), m.y + 139.0f, (w - 16.0f) * 0.5f, 60.0f };
-    unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
-    unsigned tom = i && v > 0 ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY;
-    gfx_cor(q, 20.0f / q.h, GFX_TOK_RGB(chip), GFX_TOK_A(chip) * a);
-    snprintf(b, sizeof b, "%d", v);
+  for (int i = 0; i < 3; i++) {
+    float qw = (w - 2.0f * MODAL21_BOTAO_GAP) / 3.0f;   // as mesmas colunas dos botoes
+    GfxRect q = { x + (float)i * (qw + MODAL21_BOTAO_GAP), y + 62.0f, qw, 62.0f };
+    unsigned tom = i == 1 && k->falhas > 0 ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY;
+    folhaPlaca(q, FO_RAIO, a);
+    if (i == 2) snprintf(b, sizeof b, "%u:%02u", seg / 60u, seg % 60u);
+    else snprintf(b, sizeof b, "%d", i ? k->falhas : k->fileiras);
     t = txt_linha(TXT_PAPEL_TITLE, b, GFX_TOK_BYTES(tom), 255);
-    txt_desenhar_alpha(t, q.x + 16.0f, m.y + 159.5f - (float)t.h * 0.5f, a);
-    t = txt_linha(TXT_PAPEL_CAPTION, i18n(i ? "Falhas" : "Fileiras"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    txt_desenhar_alpha(t, q.x + 16.0f, m.y + 187.0f - (float)t.h * 0.5f, fraco);
+    txt_desenhar_alpha(t, q.x + 16.0f, q.y + 21.0f - (float)t.h * 0.5f, a);
+    t = txt_linha(TXT_PAPEL_CAPTION, i18n(i == 0 ? "Fileiras" : i == 1 ? "Falhas" : "Tempo"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(t, q.x + 16.0f, q.y + 47.0f - (float)t.h * 0.5f, fraco);
   }
+  y += 62.0f + 62.0f + FO_VAO;
+  gfx_cor((GfxRect){ x, y, w, 1.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
+  y += 1.0f + FO_VAO;
   if (a > 0.3f) {
     ponteiro_camada();
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
     ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
   }
-  botaoModalTV((GfxRect){ x, m.y + 215.0f, modal21_botao_largura(rotuloBotao(0), NULL), MODAL21_BOTAO_H }, 0, NULL,
-               MODAL21_BTN_NORMAL, a);
+  botaoModalTV((GfxRect){ x, y, FO_ACAO_W, FO_ACAO_H }, 0, "aj_x", MODAL21_BTN_NORMAL, a);
 }
 
 static void desenharModal(GfxRect m, float a) {

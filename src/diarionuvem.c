@@ -801,7 +801,7 @@ static void tratar(Job *j) {
       zerarCursor(p);
       forcarAgora = 0;
       if (avisarExclusao)
-        ilha_avisar("diario-cofre-off", ILHA_INFO, "aj_shield", i18n("Cópia da nuvem apagada."), 4000u, 0);
+        ilha_avisar("diario-cofre-off", ILHA_OK, "aj_shield", i18n("Cópia da nuvem apagada."), 4000u, 0);
     }
   } else if (j->tipo == J_LOTE) {
     long long rev = diarionuvem_ler_rev(j->resp);

@@ -612,6 +612,10 @@
 #define FT_ACAO_ALIVIAR           "Aliviar e reabrir"
 #define FT_ACAO_MANDAR_REGISTRO   "Mandar registro"
 #define FT_ACAO_ENVIAR_REGISTRO   "Enviar um registro"       // ja existe
+// Os avisos de feito dizem o que aconteceu; FT_ACAO_* e o nome do botao.
+#define FT_FEITO_CONVERTER        "Áudio convertido e vídeo reaberto"
+#define FT_FEITO_ESCONDER_DV      "Dolby Vision escondido nesta TV"
+#define FT_FEITO_DESLIGAR_HDR_SEMPRE "HDR desligado sempre nesta TV"
 #define FT_ACAO_CONVERTER         "Converter e reabrir"
 #define FT_ACAO_TROCAR_FAIXA      "Trocar faixa"
 #define FT_ACAO_FONTE_SEM_DTS     "Fonte sem DTS"

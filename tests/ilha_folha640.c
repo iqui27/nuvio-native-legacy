@@ -124,6 +124,26 @@ static void acaoFeita(void) {
   puts("folha 3: Desfazer, Detalhes, Fechar; Detalhes entrega uma vez e some na propria pagina e no player");
 }
 
+// As folhas que nao passam por IlhaModal seguem a mesma medida.
+static void outrasFolhas(void) {
+  cena(clara);
+  ilha_atividade_detalhes(i18n("Carregamento da Home"), i18n("Carregando fileiras…"));
+  ilha_atividade_carga(&(IlhaAtvCarga){NULL, 4000u, 4, 6, 11, 0, 1});
+  ilha_atividade(i18n("Carregando fileiras…"), -1.f);
+  assentar(); abrirOk();
+  GfxRect r = medir(); presa(r); assert(fabsf(r.h - 319.f) < 1.f); fechar();
+  float alt = 0.f;
+  for (int i = 0; i < 2; i++) {   // com tres botoes e com um: a altura e a mesma
+    const int qual[] = {ILHA_VIVO, ILHA_JUNTOS};
+    cena(azul);
+    IlhaCartao c = cartao(qual[i], 0);
+    ilha_cartao(qual[i], &c); assentar(); abrirOk();
+    r = medir(); presa(r); fechar();
+    assert(!i || fabsf(r.h - alt) < 1.f); alt = r.h;
+  }
+  puts("folha 4: carga da Home, Continuar assistindo e Sala na mesma folha");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   setvbuf(stdout, NULL, _IOLBF, 0);
@@ -150,7 +170,7 @@ int main(int argc, char **argv) {
   const char *const artes[] = {clara, azul, escura, nevoa, social, estreia, poster, posterDuna, posterSocial, arteEnquete};
   for (size_t i = 0; i < sizeof artes / sizeof artes[0]; i++) carregarArte(artes[i]);
   semearCatalogo();
-  medidas(); movimento(); perguntaDaConta(); acaoFeita();
+  medidas(); movimento(); perguntaDaConta(); acaoFeita(); outrasFolhas();
   fluxo00_shot_fechar(shot);
   puts("ilha_folha640: ok");
   return 0;

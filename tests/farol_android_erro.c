@@ -199,6 +199,7 @@ const char *debrid_sem_plano_frase(int m) { (void)m; return NULL; }
 int debrid_recusa(char *d, unsigned n) { (void)d; (void)n; return 0; }
 int debrid_ativo(void) { return 1; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 void player_abrir(int idx, const char *url) { (void)idx; (void)url; }
 void player_definir_episodio(int t, int e) { (void)t; (void)e; }
 void player_voltar_a_esperar(void) {}
