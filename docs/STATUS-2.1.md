@@ -226,6 +226,9 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 
 ### Release/publicação 2.1
 
+- Auditoria Linux de 2026-12-28 sobre `72639a730`, branch `devin/1798497212-release21-tpk`, correção `b08f3e582`. A release integrada passa a conferir 2 IPKs, 3 APKs, 4 TPKs e 2 bibliotecas de atualização, além dos 2 JSON Homebrew. Desktop e iOS têm fluxos separados. PASS em `python3 tests/release.py`, `bash tests/release_apk_abis.sh`, `bash tests/webos_abi.sh` e `bash tests/atualizacao_tpk.sh`.
+- [v2.1.0](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.1.0) aponta para `645b92313`. Os seis binários Samsung públicos conferem com `SHA256SUMS-samsung` e as bibliotecas internas correspondem aos anexos. Os TPKs 6+ públicos estão sem `libnuvio_engine.so`. O endpoint latest de `repo.json` respondeu 404. Definir SHA e versão antes de reconstruir (o atualizador exige versão superior), conferir motor P2P e recriar a lib Android da #1480. Pendentes os pacotes da integração, assinatura/distribuição e validação física T3.
+
 - A release 2.1 foi publicada cedo por engano. Completar ou corrigir artefatos webOS, Android, Windows, macOS e Samsung; decidir assinatura/distribuição iOS.
 - Evidências da triagem: VIDAA `https://nuvio-tv.henriquef29.workers.dev/tv/versao.txt` retornou `2.0.0`; `releases/latest/download/repo.json` retornou 404.
 - Não iniciar release/publicação sem autorização explícita.
