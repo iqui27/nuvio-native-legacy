@@ -1,5 +1,7 @@
 // A mesma folha no hub da TV e na lista compacta. Nao concede nada ao abrir:
 // a permissao do perfil e a da sessao de traducao sao escolhas independentes.
+#include <limits.h>
+
 enum { TR_PERFIL = 1, TR_FALAS, TR_ORIGINAL, TR_OCUPADA, TR_SERVICO, TR_PRONTA,
        TR_ATIVA, TR_FALHA, TR_COTA, TR_REVOGAR, TR_ERRO_SALVAR };
 enum { TR_SAIR, TR_GERAL_SIM, TR_TRADUZIR, TR_PARAR, TR_CONFIRMAR, TR_GERAL_NAO,
@@ -38,7 +40,7 @@ static void trMostrar(int pagina) {
   tr.falas = ialegenda_consentimento();
   tr.intervalo = tr.estado == IALEGTRAD_COTA ? ialegenda_traducao_espera_s() : 0;
   tr.foco = 0;
-  tr.seq = tr.seq < 0x7fffffff ? tr.seq + 1 : 1;
+  tr.seq = tr.seq < INT_MAX ? tr.seq + 1 : 1;
   memset(tr.f, 0, sizeof tr.f);
   tr.f[0].x = 1.0f;
   if (pagina) { trPagina = pagina; return; }
