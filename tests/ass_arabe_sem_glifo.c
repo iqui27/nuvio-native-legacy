@@ -48,6 +48,25 @@ static unsigned char *ler_arquivo(const char *path, size_t *n) {
   return b;
 }
 
+
+static int trocar_nome_fonte(unsigned char *b, size_t n, const char *de, const char *para) {
+  size_t z = strlen(de), i, j;
+  int achou = 0;
+  assert(strlen(para) == z);
+  for (i = 0; i + z <= n; i++) {
+    if (!memcmp(b + i, de, z)) { memcpy(b + i, para, z); achou++; }
+    if (i + z * 2 <= n) {
+      for (j = 0; j < z; j++)
+        if (b[i + j * 2] != 0 || b[i + j * 2 + 1] != (unsigned char)de[j]) break;
+      if (j == z) {
+        for (j = 0; j < z; j++) b[i + j * 2 + 1] = (unsigned char)para[j];
+        achou++;
+      }
+    }
+  }
+  return achou;
+}
+
 static int tinta_do_quadro(double pos) {
   ASS_Image *im;
   int mudou = 0, total = 0;
@@ -65,7 +84,7 @@ static int tinta_do_quadro(double pos) {
 
 int main(int argc, char **argv) {
   const char *caminho;
-  unsigned char *fonte;
+  unsigned char *fonte, *fonte2;
   size_t fonteN;
   char doc[2048];
   int n, reparou, tinta;
@@ -73,6 +92,10 @@ int main(int argc, char **argv) {
   assert(argc == 2);
   caminho = argv[1];
   fonte = ler_arquivo(caminho, &fonteN);
+  fonte2 = malloc(fonteN);
+  assert(fonte2);
+  memcpy(fonte2, fonte, fonteN);
+  assert(trocar_nome_fonte(fonte2, fonteN, "Nuvio Arabic Partial Test", "Nuvio Arabic Partia2 Test") > 0);
 
   assert(ass_glifo_faltando_cp("Glyph 0x644 not found, selecting one more font") == 0x644u);
   assert(assrender_eh_arabe(ass_glifo_faltando_cp("Glyph 0xFE94 not found, selecting one more font")));
@@ -85,7 +108,9 @@ int main(int argc, char **argv) {
   assrender_geracao(1);
   assrender_limpar_fontes();
   assrender_adicionar_fonte("NuvioArabicPartialTest-Regular.ttf", fonte, fonteN);
+  assrender_adicionar_fonte("NuvioArabicPartia2Test-Regular.ttf", fonte2, fonteN);
   assert(fontefam_tem(&assFamAnexadas, "Nuvio Arabic Partial Test"));
+  assert(fontefam_tem(&assFamAnexadas, "Nuvio Arabic Partia2 Test"));
   assert(assVistoNaskh);
 
   snprintf(doc, sizeof doc,
@@ -95,15 +120,20 @@ int main(int argc, char **argv) {
            "Bold,Italic,Underline,StrikeOut,ScaleX,ScaleY,Spacing,Angle,BorderStyle,Outline,Shadow,"
            "Alignment,MarginL,MarginR,MarginV,Encoding\n"
            "Style: Default,Nuvio Arabic Partial Test,28,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+           "0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n"
+           "Style: Second,Nuvio Arabic Partia2 Test,28,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
            "0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n\n"
            "[Events]\nFormat: Layer,Start,End,Style,Name,MarginL,MarginR,MarginV,Effect,Text\n"
-           "Dialogue: 0,0:00:00.00,0:00:09.00,Default,,0,0,0,,"
+           "Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,"
+           "\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAB\xD8\xAC\xD8\xAD\xD8\xAE\xD8\xAF\xD8\xB0\xD8\xB1\xD8\xB2\xD8\xB3\xD8\xB4\xD8\xB5\xD8\xB6\n"
+           "Dialogue: 0,0:00:02.00,0:00:05.00,Second,,0,0,0,,"
            "\xD8\xA7\xD8\xA8\xD8\xAA\xD8\xAB\xD8\xAC\xD8\xAD\xD8\xAE\xD8\xAF\xD8\xB0\xD8\xB1\xD8\xB2\xD8\xB3\xD8\xB4\xD8\xB5\xD8\xB6\n");
   assert(assrender_carregar(doc, strlen(doc), 1));
 
   pthread_mutex_lock(&assTrava);
-  assert(assTrack && assTrack->n_events == 1);
+  assert(assTrack && assTrack->n_events == 2);
   assert(!strstr(assTrack->events[0].Text, ASS_ARABE_INI));
+  assert(!strstr(assTrack->events[1].Text, ASS_ARABE_INI));
   pthread_mutex_unlock(&assTrava);
 
   tinta = tinta_do_quadro(1.0);
@@ -115,6 +145,7 @@ int main(int argc, char **argv) {
   reparou = ass_glifo_arabe_reparar_locked();
   assert(reparou);
   assert(strstr(assTrack->events[0].Text, ASS_ARABE_INI));
+  assert(!strstr(assTrack->events[1].Text, ASS_ARABE_INI));
   assert(!__atomic_load_n(&assGlifoArabeFaltou, __ATOMIC_RELAXED));
   pthread_mutex_unlock(&assTrava);
 
@@ -122,22 +153,28 @@ int main(int argc, char **argv) {
   assert(tinta > 0);
   assert(!__atomic_load_n(&assGlifoArabeFaltou, __ATOMIC_RELAXED));
 
+  tinta = tinta_do_quadro(3.0);
+  assert(tinta > 0);
+  assert(__atomic_load_n(&assGlifoArabeFaltou, __ATOMIC_RELAXED));
+  assert(ass_fonte_ruim_arabe("Nuvio Arabic Partia2 Test"));
+  pthread_mutex_lock(&assTrava);
+  assert(ass_glifo_arabe_reparar_locked());
+  assert(strstr(assTrack->events[1].Text, ASS_ARABE_INI));
+  pthread_mutex_unlock(&assTrava);
+
+  tinta = tinta_do_quadro(3.0);
+  assert(tinta > 0);
+  assert(!__atomic_load_n(&assGlifoArabeFaltou, __ATOMIC_RELAXED));
   pthread_mutex_lock(&assTrava);
   assert(!ass_glifo_arabe_reparar_locked());
   pthread_mutex_unlock(&assTrava);
 
-  ass_glifo_faltando_fonte("Glyph 0x644 not found, selecting one more font for (Outra Fonte Parcial, 400, 0)");
-  assert(ass_fonte_ruim_arabe("Outra Fonte Parcial"));
-  __atomic_store_n(&assGlifoArabeFaltou, 1, __ATOMIC_RELAXED);
-  pthread_mutex_lock(&assTrava);
-  assert(ass_glifo_arabe_reparar_locked());
-  pthread_mutex_unlock(&assTrava);
-
   ass_fam_juntar(&assFamAnexadas, fonte, fonteN);
   assert(!ass_fonte_ruim_arabe("Nuvio Arabic Partial Test"));
-  assert(ass_fonte_ruim_arabe("Outra Fonte Parcial"));
+  assert(ass_fonte_ruim_arabe("Nuvio Arabic Partia2 Test"));
 
   assrender_geracao(2);
+  free(fonte2);
   free(fonte);
   n = 0;
   printf("ass_arabe_sem_glifo: ok\n");
