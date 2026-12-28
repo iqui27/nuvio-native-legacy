@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Không đọc được tệp. Đang phát ở HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Không thể tiếp tục video. Phát sẽ tiếp tục từ chỗ bạn dừng"),
   T("Não deu para sincronizar", "Không đồng bộ được"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Không đồng bộ được tài khoản. Tôi sẽ tự thử lại."),

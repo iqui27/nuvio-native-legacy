@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Não foi possível ler o ficheiro. A reproduzir em HDR10."),
   T("Não deu para marcar a resenha como útil", "Não foi possível marcar a crítica como útil"),
   T("Não deu para publicar a resenha", "Não foi possível publicar a crítica"),
+  T("Não deu para recarregar a fonte", "Não foi possível recarregar a fonte"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Não foi possível retomar o vídeo. Reproduzir continua onde parou"),
   T("Não deu para sincronizar", "Não foi possível sincronizar"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Não foi possível sincronizar a conta. Tento de novo sozinho."),

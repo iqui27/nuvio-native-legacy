@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Nepavyko perskaityti failo. Rodoma HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Vaizdo įrašo nepavyko pratęsti. Paleidus tęsis nuo ten, kur sustojote"),
   T("Não deu para sincronizar", "Nepavyko sinchronizuoti"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Nepavyko sinchronizuoti paskyros. Bandysiu dar kartą."),

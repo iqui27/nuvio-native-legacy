@@ -528,7 +528,7 @@ static const Toast toasts[] = {
   {"aj_refresh-cw", PLR_TOM_LIMITE, "Fonte falhou, tentando a próxima", "Autoplay pula uma fonte", "app.c:5374"},
   {"aj_wifi-off", PLR_TOM_LIMITE, "Conexão caiu, reconectando…", "A fonte caiu", "app.c:5188"},
   {"aj_wifi-off", PLR_TOM_LIMITE, "Conexão caiu, reconectando…", "A rede caiu", "app.c:12711"},
-  {"aj_triangle-alert", PLR_TOM_FALHA, "Indisponível agora", "Episódio seguinte sem fonte", "app.c:5203"},
+  {"aj_triangle-alert", PLR_TOM_FALHA, "Não deu para recarregar a fonte", "A TV não aceitou reabrir a mesma fonte", "app.c:5203"},
   {"aj_film", PLR_TOM_INFO, "Esta fonte tem 2 partes: elas tocam em sequência", "Filme em partes", "app.c:4598"},
   {"aj_film", PLR_TOM_INFO, "Parte 2 de 2", "Passou para a outra parte", "app.c:4103"},
   {"aj_triangle-alert", PLR_TOM_FALHA, "Não foi possível abrir esta parte", "A parte falhou", "app.c:4503"},

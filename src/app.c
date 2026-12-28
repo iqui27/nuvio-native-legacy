@@ -5219,7 +5219,7 @@ static void recarregarFonteVOD(void) {
   // fonte corrente grava FE_ABRIR e espera o FE_PRONTO da carga nova.
   int aceita = player_recarregar_vod();
   if (!nv_perfil_sessao_atual(sessaoPerfil)) return;
-  if (!aceita) { player_toast_ex(i18n("Indisponível agora"), 2000, "aj_triangle-alert", PLR_TOM_FALHA); return; }
+  if (!aceita) { player_toast_ex(i18n("Não deu para recarregar a fonte"), 3500, "aj_triangle-alert", PLR_TOM_FALHA); return; }
   // A mesma fonte ganha prazo para reabrir, sem recomecar seu orcamento,
   // refazer a escolha ou marcar o episodio como concluido.
   Uint32 agora = SDL_GetTicks() | 1u;

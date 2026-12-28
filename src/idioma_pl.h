@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Nie udało się odczytać pliku. Odtwarzanie w HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Nie udało się wznowić filmu. Odtwórz wznowi od miejsca, w którym skończyłeś"),
   T("Não deu para sincronizar", "Nie udało się zsynchronizować"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Nie udało się zsynchronizować konta. Spróbuję ponownie."),

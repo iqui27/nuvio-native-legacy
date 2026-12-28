@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "تعذّرت قراءة الملف. يُشغَّل بـHDR10."),
   T("Não deu para marcar a resenha como útil", "تعذّر تمييز المراجعة كمفيدة"),
   T("Não deu para publicar a resenha", "تعذّر نشر المراجعة"),
+  T("Não deu para recarregar a fonte", "Couldn't reload the source"),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "تعذّر استئناف الفيديو. التشغيل يتابع من حيث توقفت"),
   T("Não deu para sincronizar", "تعذّرت المزامنة"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "تعذّرت مزامنة حسابك. سأحاول مجددًا وحدي."),

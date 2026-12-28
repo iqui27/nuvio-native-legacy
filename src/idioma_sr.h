@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Datoteka nije mogla da se pročita. Reprodukcija u HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Video se nije mogao nastaviti. Pokreni ga da nastaviš gde si stao"),
   T("Não deu para sincronizar", "Sinhronizacija nije uspela"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Sinhronizacija naloga nije uspela. Pokušaću ponovo."),

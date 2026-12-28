@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "ファイルを読み込めませんでした。HDR10 で再生します。"),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "動画を再開できませんでした。再生すると中断した位置から続きます"),
   T("Não deu para sincronizar", "同期できませんでした"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "アカウントを同期できませんでした。自動で再試行します。"),

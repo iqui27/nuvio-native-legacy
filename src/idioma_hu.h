@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Nem sikerült beolvasni a fájlt. Lejátszás HDR10-ben."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "A videót nem sikerült folytatni. A lejátszás onnan folytatódik, ahol abbahagytad"),
   T("Não deu para sincronizar", "Nem sikerült szinkronizálni"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Nem sikerült szinkronizálni a fiókot. Újra próbálom."),

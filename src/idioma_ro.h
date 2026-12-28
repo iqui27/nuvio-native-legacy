@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Fișierul nu a putut fi citit. Redăm în HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Videoclipul nu a putut fi reluat. Redarea continuă de unde ai rămas"),
   T("Não deu para sincronizar", "Nu s-a putut sincroniza"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Contul nu s-a putut sincroniza. Încerc din nou singur."),

@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Kunne ikke lese filen. Spiller av i HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Videoen kunne ikke gjenopptas. Spill av fortsetter der du slapp"),
   T("Não deu para sincronizar", "Kunne ikke synkronisere"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Kunne ikke synkronisere kontoen. Jeg prøver igjen selv."),

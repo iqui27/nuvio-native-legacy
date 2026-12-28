@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Δεν ήταν δυνατή η ανάγνωση του αρχείου. Αναπαραγωγή σε HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Δεν ήταν δυνατή η συνέχιση του βίντεο. Η αναπαραγωγή συνεχίζει από εκεί που σταμάτησες"),
   T("Não deu para sincronizar", "Δεν ήταν δυνατός ο συγχρονισμός"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Ο συγχρονισμός απέτυχε. Θα ξαναδοκιμάσω μόνος."),

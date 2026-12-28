@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Súbor sa nepodarilo prečítať. Prehrávame v HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Video sa nepodarilo obnoviť. Prehrať pokračuje tam, kde ste skončili"),
   T("Não deu para sincronizar", "Synchronizácia sa nepodarila"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Účet sa nepodarilo synchronizovať. Skúsim to znova."),

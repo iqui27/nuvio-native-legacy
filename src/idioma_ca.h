@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "No s'ha pogut llegir el fitxer. S'està reproduint en HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "No s'ha pogut reprendre el vídeo. La reproducció continua on l'havies deixat"),
   T("Não deu para sincronizar", "No s'ha pogut sincronitzar"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "No s'ha pogut sincronitzar el teu compte. Ho tornaré a intentar pel meu compte."),

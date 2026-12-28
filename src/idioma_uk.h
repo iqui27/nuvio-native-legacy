@@ -9300,6 +9300,7 @@
   T("Não deu para ler o arquivo. Tocando em HDR10.", "Не вдалося прочитати файл. Відтворюємо в HDR10."),
   T("Não deu para marcar a resenha como útil", ""),
   T("Não deu para publicar a resenha", ""),
+  T("Não deu para recarregar a fonte", ""),
   T("Não deu para retomar o vídeo. Play continua de onde você parou", "Не вдалося продовжити відео. Відтворення продовжиться з місця, де ви зупинилися"),
   T("Não deu para sincronizar", "Не вдалося синхронізувати"),
   T("Não deu para sincronizar a conta. Tento de novo sozinho.", "Не вдалося синхронізувати акаунт. Спробую ще раз сам."),

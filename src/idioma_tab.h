@@ -9300,6 +9300,7 @@
   { "Não deu para ler o arquivo. Tocando em HDR10.", "Couldn't read the file. Playing in HDR10." },
   { "Não deu para marcar a resenha como útil", "Couldn't mark the review as helpful" },
   { "Não deu para publicar a resenha", "Couldn't post the review" },
+  { "Não deu para recarregar a fonte", "Couldn't reload the source" },
   { "Não deu para retomar o vídeo. Play continua de onde você parou", "Couldn't resume the video. Play continues where you left off" },
   { "Não deu para sincronizar", "Couldn't sync" },
   { "Não deu para sincronizar a conta. Tento de novo sozinho.", "Couldn't sync your account. I'll try again on my own." },
