@@ -42,13 +42,13 @@ typedef struct {
 int sensepeca_entender(const char *frase, const PecaPedido *antes, PecaPedido *out);
 
 typedef enum {
-  PC_NADA = 0, PC_CENA, PC_CARTAZES, PC_PESSOAS, PC_PESSOA_TITULOS, PC_FILEIRA, PC_TEMPORADAS, PC_LINHAS
+  PCT_NADA = 0, PCT_CENA, PCT_CARTAZES, PCT_PESSOAS, PCT_PESSOA_TITULOS, PCT_FILEIRA, PCT_TEMPORADAS, PCT_LINHAS
 } PecaTipo;
 typedef enum { PI_FILME = 0, PI_SERIE, PI_PESSOA, PI_EPISODIO, PI_SERVICO } PecaItemTipo;
 typedef enum {
-  PA_NADA = 0, PA_AVISAR, PA_AVISAR_SAIR, PA_PAGINA, PA_PARECIDAS, PA_FILMOGRAFIA, PA_FILEIRA, PA_ORDEM,
-  PA_DESFAZER, PA_LUGAR, PA_RENOMEAR, PA_COMPARAR, PA_TOCAR, PA_EPISODIOS, PA_RITMO, PA_LEMBRAR,
-  PA_SEQUENCIA, PA_SALVAR, PA_ELENCO, PA_DENOVO
+  PCA_NADA = 0, PCA_AVISAR, PCA_AVISAR_SAIR, PCA_PAGINA, PCA_PARECIDAS, PCA_FILMOGRAFIA, PCA_FILEIRA, PCA_ORDEM,
+  PCA_DESFAZER, PCA_LUGAR, PCA_RENOMEAR, PCA_COMPARAR, PCA_TOCAR, PCA_EPISODIOS, PCA_RITMO, PCA_LEMBRAR,
+  PCA_SEQUENCIA, PCA_SALVAR, PCA_ELENCO, PCA_DENOVO
 } PecaAcao;
 
 typedef struct {
@@ -66,7 +66,7 @@ typedef struct {
 #define PC_ITENS 12
 #define PC_TEMPS 16
 typedef struct {
-  int  tipo;             // PecaTipo; PC_NADA = a resposta nao usa peca
+  int  tipo;             // PecaTipo; PCT_NADA = a resposta nao usa peca
   int  rede;             // 0 = nada saiu da TV para responder
   char linha[200], apoio[240];
   int  nPast;

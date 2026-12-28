@@ -8225,7 +8225,7 @@ static void pecaTocar(const PecaItem *e, const PecaItem *obra, int t, int ep) {
   tocarQuando.desde = SDL_GetTicks();
 }
 static void pecaSalvar(const PecaResposta *r) {
-  int i, n = r->tipo == PC_CARTAZES ? r->nItens : 0, falta = 0;
+  int i, n = r->tipo == PCT_CARTAZES ? r->nItens : 0, falta = 0;
   if (!n) { if ((i = pecaIndiceOuCriar(&r->cena)) >= 0) salvarAlternarIndice(i); return; }
   // A saga inteira: salva o que falta; com tudo salvo, tira tudo.
   for (int passo = 0; passo < 2; passo++)
@@ -8247,17 +8247,17 @@ static void pecaDoSense(void) {
   int ac = spainel_pediu_peca(&e, &r);
   if (!ac) return;
   switch (ac) {
-    case PA_SALVAR: pecaSalvar(r); return;
-    case PA_TOCAR: pecaTocar(&e, &r->cena, e.t, e.e); return;
-    case PA_EPISODIOS:
+    case PCA_SALVAR: pecaSalvar(r); return;
+    case PCA_TOCAR: pecaTocar(&e, &r->cena, e.t, e.e); return;
+    case PCA_EPISODIOS:
       if (pecaAbrir(&e, &r->cena) && e.e > 0) detail_selecionar_episodio(e.t, e.e);
       return;
-    case PA_SEQUENCIA: {   // o primeiro que falta ver; tudo visto, recomeca do primeiro
+    case PCA_SEQUENCIA: {   // o primeiro que falta ver; tudo visto, recomeca do primeiro
       int k = 0;
       while (k < r->nItens && cat_historico_estado_id(r->item[k].imdb, "movie") == 1) k++;
       if (r->nItens) pecaTocar(&r->item[k < r->nItens ? k : 0], &r->cena, 0, 0);
       return; }
-    case PA_FILMOGRAFIA: {
+    case PCA_FILMOGRAFIA: {
       SpotPedido p = { .indice = -1 };
       p.tmdb = e.tmdb; p.tituloTmdb = e.tituloTmdb;
       snprintf(p.tituloTipo, sizeof p.tituloTipo, "%s", e.tituloSerie ? "tv" : "movie");
@@ -8267,7 +8267,7 @@ static void pecaDoSense(void) {
       if (detail_aberto()) detail_fechar_seco();
       abrirPessoa(&p);
       return; }
-    case PA_COMPARAR: {
+    case PCA_COMPARAR: {
       int v[3], n = 0;
       for (int k = 0; k < r->nItens && n < 3; k++) { int i = pecaIndiceOuCriar(&r->item[k]); if (i >= 0) v[n++] = i; }
       if (n >= 2) farolcompara_abrir_titulos(v, n, NULL, 0);

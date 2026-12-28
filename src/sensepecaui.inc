@@ -33,20 +33,20 @@ static PecaItem pcItemPedido;
 static int      pcAcaoPedida;
 
 // ---- o que tem foco --------------------------------------------------------------
-static int pcHoriz(const PecaResposta *p) { return p->tipo == PC_CARTAZES || p->tipo == PC_PESSOAS; }
+static int pcHoriz(const PecaResposta *p) { return p->tipo == PCT_CARTAZES || p->tipo == PCT_PESSOAS; }
 static int pcNItens(const PecaResposta *p) {
-  int teto = p->tipo == PC_CENA ? 2 : p->tipo == PC_PESSOA_TITULOS ? 3 : p->tipo == PC_TEMPORADAS ? 1 : p->tipo == PC_LINHAS ? 6 : PC_ITENS;
+  int teto = p->tipo == PCT_CENA ? 2 : p->tipo == PCT_PESSOA_TITULOS ? 3 : p->tipo == PCT_TEMPORADAS ? 1 : p->tipo == PCT_LINHAS ? 6 : PC_ITENS;
   return p->nItens < teto ? p->nItens : teto;
 }
 static int pcNBot(const PecaResposta *p) { return p == &respR.peca && pcLugar ? 3 : p->nBot; }
 static int pcConta(int z) {
   const PecaResposta *p = &respR.peca;
-  return z == PZ_PAST ? p->nPast : z == PZ_BOT ? pcNBot(p) : p->tipo == PC_FILEIRA ? 0 : pcNItens(p);
+  return z == PZ_PAST ? p->nPast : z == PZ_BOT ? pcNBot(p) : p->tipo == PCT_FILEIRA ? 0 : pcNItens(p);
 }
 // Na cena os botoes moram dentro da imagem, acima das linhas.
 static int pcZonaEm(int k) {
   static const int N[3] = { PZ_PAST, PZ_ITEM, PZ_BOT }, C[3] = { PZ_PAST, PZ_BOT, PZ_ITEM };
-  return (respR.peca.tipo == PC_CENA ? C : N)[k];
+  return (respR.peca.tipo == PCT_CENA ? C : N)[k];
 }
 static int pcVizinha(int dir) {
   int k = 0;
@@ -78,14 +78,14 @@ static PcGeo pcMedir(const PecaResposta *p) {
   float h = 0.0f;
   g.item = g.peca;
   switch (p->tipo) {
-    case PC_CENA:
+    case PCT_CENA:
       g.bot = g.peca + 352.0f; g.item = g.peca + 456.0f;
       g.fim = n ? g.item + (float)n * (PC_LINHA_H + PC_VAO) - PC_VAO : g.peca + 436.0f;
       return g;
-    case PC_CARTAZES: case PC_PESSOAS: h = 424.0f; break;
-    case PC_PESSOA_TITULOS: h = 328.0f; break;
-    case PC_FILEIRA: h = 312.0f; break;
-    case PC_TEMPORADAS: g.item = g.peca + 128.0f; h = n ? 128.0f + PC_LINHA_H : 108.0f; break;
+    case PCT_CARTAZES: case PCT_PESSOAS: h = 424.0f; break;
+    case PCT_PESSOA_TITULOS: h = 328.0f; break;
+    case PCT_FILEIRA: h = 312.0f; break;
+    case PCT_TEMPORADAS: g.item = g.peca + 128.0f; h = n ? 128.0f + PC_LINHA_H : 108.0f; break;
     default: h = n ? (float)n * (PC_LINHA_H + PC_VAO) - PC_VAO : 0.0f; break;
   }
   g.bot = g.peca + h + (h > 0.0f ? PC_ENTRE : 0.0f);
@@ -331,9 +331,9 @@ static void pcLinhas(const PecaResposta *p, float x, float y, float w, float h, 
   }
 }
 static int pcSalvoTodos(const PecaResposta *p) {
-  int n = p->tipo == PC_CARTAZES ? p->nItens : 1;
+  int n = p->tipo == PCT_CARTAZES ? p->nItens : 1;
   for (int i = 0; i < n; i++) {
-    const PecaItem *e = p->tipo == PC_CARTAZES ? &p->item[i] : &p->cena;
+    const PecaItem *e = p->tipo == PCT_CARTAZES ? &p->item[i] : &p->cena;
     char id[32];
     if (e->imdb[0]) snprintf(id, sizeof id, "%s", e->imdb); else snprintf(id, sizeof id, "tmdb:%ld", e->tmdb);
     if (!salvos_tem(id)) return 0;
@@ -347,10 +347,10 @@ static int pcAvisa(const PecaResposta *p) {
 static const char *pcRotulo(const PecaResposta *p, int k, const char **ic) {
   *ic = p->bot[k].icone;
   switch (p->bot[k].acao) {
-    case PA_AVISAR: case PA_AVISAR_SAIR: if (pcAvisa(p)) { *ic = "aj_bell-ring"; return i18n("Aviso ligado"); } break;
-    case PA_LEMBRAR: if (lembrete_diario_ativo(p->cena.imdb)) { *ic = "aj_bell-ring"; return i18n("Lembrete ligado"); } break;
-    case PA_SALVAR: if (pcSalvoTodos(p)) { *ic = "aj_check"; return i18n(p->tipo == PC_CARTAZES ? "Salvos" : "Salvo"); } break;
-    case PA_RITMO: if (p == &respR.peca && pcRitmo > 1) return i18n("Um por dia"); break;
+    case PCA_AVISAR: case PCA_AVISAR_SAIR: if (pcAvisa(p)) { *ic = "aj_bell-ring"; return i18n("Aviso ligado"); } break;
+    case PCA_LEMBRAR: if (lembrete_diario_ativo(p->cena.imdb)) { *ic = "aj_bell-ring"; return i18n("Lembrete ligado"); } break;
+    case PCA_SALVAR: if (pcSalvoTodos(p)) { *ic = "aj_check"; return i18n(p->tipo == PCT_CARTAZES ? "Salvos" : "Salvo"); } break;
+    case PCA_RITMO: if (p == &respR.peca && pcRitmo > 1) return i18n("Um por dia"); break;
     default: break;
   }
   return p->bot[k].rot;
@@ -424,23 +424,23 @@ static void pcDesenhar(const PecaResposta *p, float lx, float y0, float w, float
   float e = pcEntraItem(t, 0), y = y0 + g.peca;
   pcPastilhas(p, lx, y0 + g.past, w, t, vivo, a);
   switch (p->tipo) {
-    case PC_CENA:
+    case PCT_CENA:
       if (e > 0.004f) pcCena(p, (GfxRect){ lx, y + pcSobe(e), w, 436.0f }, a * e);
       pcLinhas(p, lx, y0 + g.item, w, PC_LINHA_H, 1, t, vivo, a);
       break;
-    case PC_CARTAZES: case PC_PESSOAS: pcGrade(p, lx, y, t, vivo, rol, a); break;
-    case PC_PESSOA_TITULOS:
+    case PCT_CARTAZES: case PCT_PESSOAS: pcGrade(p, lx, y, t, vivo, rol, a); break;
+    case PCT_PESSOA_TITULOS:
       if (e > 0.004f) pcArte((GfxRect){ lx, y + pcSobe(e), 224.0f, 328.0f }, p->cena.img, 20.0f, 224.0f, "aj_user-round", a * e);
       pcLinhas(p, lx + 244.0f, y, w - 244.0f, 104.0f, 1, t, vivo, a);
       break;
-    case PC_FILEIRA: pcPrevia(p, (GfxRect){ lx, y, w, 312.0f }, t, a); break;
-    case PC_TEMPORADAS:
+    case PCT_FILEIRA: pcPrevia(p, (GfxRect){ lx, y, w, 312.0f }, t, a); break;
+    case PCT_TEMPORADAS:
       if (e > 0.004f) pcTemporadas(p, lx, y + 14.0f + pcSobe(e), w, a * e);
       pcLinhas(p, lx, y0 + g.item, w, PC_LINHA_H, 1, t, vivo, a);
       break;
     default: pcLinhas(p, lx, y0 + g.item, w, PC_LINHA_H, 0, t, vivo, a); break;
   }
-  pcBotoes(p, lx + (p->tipo == PC_CENA ? 28.0f : 0.0f), y0 + g.bot, w - (p->tipo == PC_CENA ? 56.0f : 0.0f), t, vivo, a);
+  pcBotoes(p, lx + (p->tipo == PCT_CENA ? 28.0f : 0.0f), y0 + g.bot, w - (p->tipo == PCT_CENA ? 56.0f : 0.0f), t, vivo, a);
 }
 static void desenhaSensePeca(float dx, float a) {
   float lx = SP_X + dx + 32.0f, w = SP_W - 64.0f, y0 = SP_Y - scrollY, t = (float)(SDL_GetTicks() - pcT), fim;
@@ -451,7 +451,7 @@ static void desenhaSensePeca(float dx, float a) {
   if (pens) pcProcurando(h, sizeof h, p, sizeof p);
   else {
     snprintf(h, sizeof h, "%s", r->linha);
-    snprintf(p, sizeof p, "%s", r->tipo == PC_FILEIRA && r->chave[0] && !r->apoio[0] ? pcFicaDepois(r->chave) : r->apoio);
+    snprintf(p, sizeof p, "%s", r->tipo == PCT_FILEIRA && r->chave[0] && !r->apoio[0] ? pcFicaDepois(r->chave) : r->apoio);
   }
   pcCabecalho(h, p, lx, y0, w, a);
   senseLinhaCampo((GfxRect){ lx, y0 + SENSE_CAMPO_Y, w, 64.0f }, a);
@@ -513,7 +513,7 @@ static void pcPasso(float dt) {
 // ---- acoes -----------------------------------------------------------------------
 int spainel_pediu_peca(PecaItem *item, const PecaResposta **r) {
   int v = pcAcaoPedida;
-  pcAcaoPedida = PA_NADA;
+  pcAcaoPedida = PCA_NADA;
   if (v && item) *item = pcItemPedido;
   if (v && r) *r = &respR.peca;
   return v;
@@ -554,23 +554,23 @@ static void pcOkBotao(int k) {
   }
   if (k < 0 || k >= p->nBot) return;
   switch (p->bot[k].acao) {
-    case PA_AVISAR: pcAvisar(0); return;
-    case PA_AVISAR_SAIR: pcAvisar(1); return;
-    case PA_RITMO:
+    case PCA_AVISAR: pcAvisar(0); return;
+    case PCA_AVISAR_SAIR: pcAvisar(1); return;
+    case PCA_RITMO:
       pcRitmo = pcRitmo > 1 ? 1 : 2;
       sensepeca_ritmo(p, pcRitmo, agenda_hoje());
       return;
-    case PA_LEMBRAR: (void)lembrete_diario_alternar(p->cena.imdb, p->cena.nome, (p->faltam + pcRitmo - 1) / pcRitmo, time(NULL)); return;
-    case PA_PARECIDAS:
+    case PCA_LEMBRAR: (void)lembrete_diario_alternar(p->cena.imdb, p->cena.nome, (p->faltam + pcRitmo - 1) / pcRitmo, time(NULL)); return;
+    case PCA_PARECIDAS:
       snprintf(f, sizeof f, i18n("Parecidas com %s"), p->cena.nome);
       senseRespPedir(f, f);
       return;
-    case PA_ORDEM:
+    case PCA_ORDEM:
       q = p->pedido;
       q.ordem = q.ordem == PORD_NOTA ? PORD_RECENTE : PORD_NOTA;
       pcPedir(&q);
       return;
-    case PA_FILEIRA:
+    case PCA_FILEIRA:
       q = p->pedido;
       if (q.quer != PQ_FILEIRA) {
         char a[96];
@@ -580,35 +580,35 @@ static void pcOkBotao(int k) {
       }
       pcPedir(&q);
       return;
-    case PA_DESFAZER:
+    case PCA_DESFAZER:
       if (senseacao_desfazer()) { (void)senseacao_overlay_estado(&respR); pcDepois[0] = 0; pcCol[PZ_BOT] = 0; pcMarcaBotao(); }
       return;
-    case PA_LUGAR: pcLugar = 1; pcCol[PZ_BOT] = 0; pcMarcaBotao(); return;
-    case PA_RENOMEAR:
+    case PCA_LUGAR: pcLugar = 1; pcCol[PZ_BOT] = 0; pcMarcaBotao(); return;
+    case PCA_RENOMEAR:
       tecladoPara = TK_FILEIRA;
       teclado_abrir_com("Nome da fileira", "Como ela aparece na Home.", 48,
                         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 -'", p->fileira);
       teclado_aceitar_utf8(1);
       return;
-    case PA_ELENCO:   // o resto do elenco mora na mesma grade
+    case PCA_ELENCO:   // o resto do elenco mora na mesma grade
       pcZona = PZ_ITEM; pcCol[PZ_ITEM] = pcNItens(p) > 3 ? 3 : 0; pcMarcaBotao();
       return;
-    case PA_DENOVO: q = p->pedido; pcPedir(&q); return;
-    case PA_SALVAR: pcParaApp(PA_SALVAR, &p->cena, 0); return;
-    case PA_NADA: return;
+    case PCA_DENOVO: q = p->pedido; pcPedir(&q); return;
+    case PCA_SALVAR: pcParaApp(PCA_SALVAR, &p->cena, 0); return;
+    case PCA_NADA: return;
     default: pcParaApp(p->bot[k].acao, &p->cena, 1); return;
   }
 }
 static void pcRenomear(const char *nome) {
   PecaResposta *p = &respR.peca;
-  if (respEst != RESP_PECA || p->tipo != PC_FILEIRA || !nome || !nome[0]) return;
+  if (respEst != RESP_PECA || p->tipo != PCT_FILEIRA || !nome || !nome[0]) return;
   if (farol_fileira_usuario_renomear(p->chave, nome)) snprintf(p->fileira, sizeof p->fileira, "%s", nome);
 }
 static void pcOkItem(const PecaItem *e) {
   const PecaResposta *p = &respR.peca;
   PecaPedido q;
   if (e->tipo == PI_PESSOA) {
-    if (p->tipo == PC_LINHAS) q = p->pedido;   // "Qual Chris?": o mesmo pedido, agora com a pessoa certa
+    if (p->tipo == PCT_LINHAS) q = p->pedido;   // "Qual Chris?": o mesmo pedido, agora com a pessoa certa
     else {
       memset(&q, 0, sizeof q);
       q.quer = PQ_FILMES;
@@ -620,7 +620,7 @@ static void pcOkItem(const PecaItem *e) {
     pcPedir(&q);
     return;
   }
-  pcParaApp(e->tipo == PI_EPISODIO ? (p->tipo == PC_TEMPORADAS ? PA_TOCAR : PA_EPISODIOS) : PA_PAGINA, e, 1);
+  pcParaApp(e->tipo == PI_EPISODIO ? (p->tipo == PCT_TEMPORADAS ? PCA_TOCAR : PCA_EPISODIOS) : PCA_PAGINA, e, 1);
 }
 static void pcOk(void) {
   const PecaResposta *p = &respR.peca;

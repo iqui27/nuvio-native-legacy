@@ -137,7 +137,7 @@ int rede_pedir(const RedePedido *pedido, RedeResposta *resposta) {
 
 // Series e pessoas: a peca pronta e o que muda aqui e so quem pede e quem recebe.
 static PecaPedido mockPeca, pecaRecebida;
-static int mockPecaTem, mockPecaOk = 1, mockPecaFalha, mockPecaTipo = PC_CARTAZES, mockPecaChamadas;
+static int mockPecaTem, mockPecaOk = 1, mockPecaFalha, mockPecaTipo = PCT_CARTAZES, mockPecaChamadas;
 int sensepeca_entender(const char *f, const PecaPedido *antes, PecaPedido *o) {
   (void)antes;
   if (!mockPecaTem) return 0;
@@ -153,13 +153,13 @@ int sensepeca_responder(const PecaPedido *p, const PecaAmbiente *a, PecaResposta
   o->tipo = mockPecaTipo; o->rede = 1; o->pedido = *p; o->nItens = 1;
   o->item[0].tipo = PI_FILME; o->item[0].tmdb = 13; snprintf(o->item[0].nome, sizeof o->item[0].nome, "Forrest Gump");
   snprintf(o->item[0].imdb, sizeof o->item[0].imdb, "tt0109830");
-  snprintf(o->linha, sizeof o->linha, "%s", mockPecaTipo == PC_FILEIRA ? "" : "Forrest Gump tem a maior nota");
-  if (mockPecaTipo == PC_FILEIRA) snprintf(o->fileira, sizeof o->fileira, "Melhores de Tom Hanks");
+  snprintf(o->linha, sizeof o->linha, "%s", mockPecaTipo == PCT_FILEIRA ? "" : "Forrest Gump tem a maior nota");
+  if (mockPecaTipo == PCT_FILEIRA) snprintf(o->fileira, sizeof o->fileira, "Melhores de Tom Hanks");
   return 1;
 }
 int sensepeca_data_local(const PecaPedido *p, const PecaLocal *l, const char *h, PecaResposta *o) { (void)p; (void)l; (void)h; (void)o; return 0; }
 void sensepeca_sem_rede(const PecaPedido *p, int off, PecaResposta *o) {
-  memset(o, 0, sizeof *o); o->tipo = PC_LINHAS; o->rede = 1; o->pedido = *p;
+  memset(o, 0, sizeof *o); o->tipo = PCT_LINHAS; o->rede = 1; o->pedido = *p;
   snprintf(o->linha, sizeof o->linha, "%s", off ? "OFF" : "FALHOU");
 }
 
@@ -909,7 +909,7 @@ static void testar_pecas(void) {
   assert(senseacao_pedir("filmes com Tom Hanks") > 0);
   assert(senseacao_peca_pensando(&q) >= 1 && q.quer == PQ_FILMES);
   esperarPronto(&r);
-  assert(r.peca.tipo == PC_CARTAZES && !strcmp(r.intencao, "peca") && !mockHttpChamadas);
+  assert(r.peca.tipo == PCT_CARTAZES && !strcmp(r.intencao, "peca") && !mockHttpChamadas);
 
   // Voltar: a peca anterior entra pronta, sem consultar nada.
   { PecaResposta antes = r.peca; int n = mockPecaChamadas;
@@ -920,7 +920,7 @@ static void testar_pecas(void) {
 
   // A rede caiu no meio: diz isso, nunca "nada encontrado".
   mockPecaOk = 0; mockPecaFalha = 1;
-  senseacao_pedir("quem faz Silo"); esperarPronto(&r); assert(r.peca.tipo == PC_LINHAS && !strcmp(r.peca.linha, "FALHOU"));
+  senseacao_pedir("quem faz Silo"); esperarPronto(&r); assert(r.peca.tipo == PCT_LINHAS && !strcmp(r.peca.linha, "FALHOU"));
   mockPecaFalha = 0;
   senseacao_pedir("quem faz Silo"); esperarPronto(&r); assert(!r.peca.tipo);
   mockPecaOk = 1; mockOffline = 1;
@@ -934,18 +934,18 @@ static void testar_pecas(void) {
     assert(mockPecaChamadas == n && !r.peca.tipo); }
 
   // A fileira e criada, diz que foi e desfaz.
-  mockPeca.quer = PQ_FILEIRA; mockPecaTipo = PC_FILEIRA; mockFileiraAtiva = 0;
+  mockPeca.quer = PQ_FILEIRA; mockPecaTipo = PCT_FILEIRA; mockFileiraAtiva = 0;
   senseacao_pedir("crie uma fileira com os melhores do Tom Hanks"); esperarPronto(&r);
   (void)senseacao_overlay_estado(&r);
-  assert(mockFileiraAtiva == 1 && !strcmp(mockFileiraTitulo, "Melhores de Tom Hanks") && r.peca.chave[0] && r.peca.bot[0].acao == PA_DESFAZER);
+  assert(mockFileiraAtiva == 1 && !strcmp(mockFileiraTitulo, "Melhores de Tom Hanks") && r.peca.chave[0] && r.peca.bot[0].acao == PCA_DESFAZER);
   assert(senseacao_desfazer() == 1 && !mockFileiraAtiva);
-  mockPecaTipo = PC_CARTAZES;
+  mockPecaTipo = PCT_CARTAZES;
 
   // O servidor so entende a frase; quem responde e o dado.
   mockPecaTem = 0; mockConsent = FAROL_CONSENT_SIM; mockHttpChamadas = 0;
   snprintf(mockHttpCorpo, sizeof mockHttpCorpo, "{\"ok\":1,\"origem\":\"llm\",\"intencao\":\"peca\",\"blocos\":[],\"pergunta\":{\"quer\":\"filmes\",\"obra\":\"\",\"pessoa\":\"Tom Hanks\",\"tipo\":\"filme\",\"ordenar\":\"recente\"}}");
   senseacao_pedir("aquele cara do náufrago, o que ele fez por último"); esperarPronto(&r);
-  assert(mockHttpChamadas == 1 && r.peca.tipo == PC_CARTAZES);
+  assert(mockHttpChamadas == 1 && r.peca.tipo == PCT_CARTAZES);
   assert(pecaRecebida.quer == PQ_FILMES && pecaRecebida.midia == PMID_FILME && pecaRecebida.ordem == PORD_RECENTE && !strcmp(pecaRecebida.pessoa, "Tom Hanks"));
   assert(!strcmp(pecaRecebida.frase, "aquele cara do náufrago, o que ele fez por último"));
   { int n = mockPecaChamadas;   // sem nome nao ha o que buscar

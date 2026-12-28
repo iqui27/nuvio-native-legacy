@@ -85,11 +85,11 @@ static int temTexto(const char *s) { return memmem(&r, sizeof r, s, strlen(s)) !
 static void datas(void) {
   limpa(); OK(pergunta("quando sai o próximo episódio de Silo"), "sem resposta");
   IGUAL(r.linha, "8 de janeiro de 2027"); IGUAL(r.apoio, "Sexta-feira, com a estreia da segunda temporada."); IGUAL(r.grande, "11"); IGUAL(r.unidade, "dias");
-  IGUAL(r.cena.imdb, "tt100"); OK(r.bot[0].acao == PA_AVISAR && r.nBot == 2, "botoes"); OK(!temTexto("SEGREDO"), "nome do episodio vazou");
+  IGUAL(r.cena.imdb, "tt100"); OK(r.bot[0].acao == PCA_AVISAR && r.nBot == 2, "botoes"); OK(!temTexto("SEGREDO"), "nome do episodio vazou");
   OK(r.proxT == 2 && r.proxE == 1 && !strcmp(r.dataProx, "2027-01-08"), "dados do aviso");
   OK(pedidos == 2, "%d pedidos", pedidos);
   limpa(); OK(pergunta("quando sai o próximo episódio de Parada"), "sem resposta");
-  IGUAL(r.linha, "Ainda sem data"); IGUAL(r.grande, ""); OK(r.bot[0].acao == PA_AVISAR_SAIR, "avisar quando sair");
+  IGUAL(r.linha, "Ainda sem data"); IGUAL(r.grande, ""); OK(r.bot[0].acao == PCA_AVISAR_SAIR, "avisar quando sair");
   limpa(); OK(pergunta("Parada foi cancelada?"), "sem resposta"); IGUAL(r.linha, "A série continua");
   { PecaLocal l = { "tt100", "Silo", "", "", "Returning Series", "2026-12-29", "", 2, 3 };
     PecaPedido p; PecaResposta o;
@@ -101,19 +101,19 @@ static void datas(void) {
 }
 static void pessoas(void) {
   limpa(); OK(pergunta("quem faz Silo"), "sem resposta"); IGUAL(r.linha, "Rebecca Ferguson, Common e Tim Robbins"); OK(r.nItens == 3, "sem foto fica fora: %d", r.nItens);
-  limpa(); OK(pergunta("quem faz a Juliette em Silo"), "sem resposta"); IGUAL(r.linha, "Rebecca Ferguson"); OK(r.tipo == PC_PESSOA_TITULOS && r.nItens == 1, "titulos");
-  limpa(); OK(pergunta("quem faz o Zorro em Silo"), "sem resposta"); IGUAL(r.linha, "Não achei Zorro no elenco"); OK(r.tipo == PC_PESSOAS, "mostra o elenco");
+  limpa(); OK(pergunta("quem faz a Juliette em Silo"), "sem resposta"); IGUAL(r.linha, "Rebecca Ferguson"); OK(r.tipo == PCT_PESSOA_TITULOS && r.nItens == 1, "titulos");
+  limpa(); OK(pergunta("quem faz o Zorro em Silo"), "sem resposta"); IGUAL(r.linha, "Não achei Zorro no elenco"); OK(r.tipo == PCT_PESSOAS, "mostra o elenco");
   limpa(); OK(pergunta("quem faz Parada"), "sem resposta"); IGUAL(r.linha, "O elenco não foi informado");
   limpa(); OK(pergunta("quantos anos tem o Tom Hanks"), "sem resposta"); IGUAL(r.linha, "70 anos"); IGUAL(r.apoio, "Nasceu em 9 de julho de 1956.");
 }
 static void titulos(void) {
   limpa(); OK(pergunta("filmes com Tom Hanks"), "sem resposta");
-  IGUAL(r.linha, "Forrest Gump tem a maior nota"); OK(r.tipo == PC_CARTAZES && r.nItens == 5, "%d itens", r.nItens); OK(!temTexto("Conversa") && !temTexto("Tropa") && !temTexto("Aves") && !temTexto("Estreia Futura"), "entrou o que nao devia");
+  IGUAL(r.linha, "Forrest Gump tem a maior nota"); OK(r.tipo == PCT_CARTAZES && r.nItens == 5, "%d itens", r.nItens); OK(!temTexto("Conversa") && !temTexto("Tropa") && !temTexto("Aves") && !temTexto("Estreia Futura"), "entrou o que nao devia");
   IGUAL(r.item[0].sub, "1994 · 8,5"); OK(pedidos == 2, "%d pedidos", pedidos);
   OK(pergunta("e os mais recentes?"), "continuacao"); OK(strstr(r.linha, "é o mais recente") != NULL, "%s", r.linha);
   limpa(); OK(pergunta("filmes com Tom Hanks e Meg Ryan"), "sem resposta"); IGUAL(r.linha, "Mensagem Para Você"); OK(r.nPast == 2, "pastilhas"); IGUAL(r.past[0].sem, "filmes com Meg Ryan");
   limpa(); OK(pergunta("crie uma fileira com os melhores filmes do Tom Hanks"), "sem resposta");
-  OK(r.tipo == PC_FILEIRA && !r.linha[0] && !r.nBot, "a fileira ainda nao existe"); IGUAL(r.fileira, "Melhores de Tom Hanks");
+  OK(r.tipo == PCT_FILEIRA && !r.linha[0] && !r.nBot, "a fileira ainda nao existe"); IGUAL(r.fileira, "Melhores de Tom Hanks");
   limpa(); OK(pergunta("filmes com o ator Chris"), "sem resposta"); IGUAL(r.linha, "Qual Chris?"); OK(r.nItens == 2, "%d opcoes", r.nItens);
   { PecaPedido p = r.pedido; PecaAmbiente a = { "2026-12-28", "BR", NULL, NULL, NULL };
     p.pessoaId = r.item[0].tmdb; snprintf(p.pessoa, sizeof p.pessoa, "%s", r.item[0].nome);
@@ -143,11 +143,11 @@ static int semTempo(void *u) { (void)u; return 0; }
 static void rede(void) {
   PecaPedido p;
   PecaAmbiente a = { "2026-12-28", "BR", semTempo, NULL, NULL };
-  semRede = 1; limpa(); OK(!pergunta("filmes com Tom Hanks"), "respondeu sem rede"); OK(r.tipo == PC_NADA && !r.linha[0], "deixou resto");
+  semRede = 1; limpa(); OK(!pergunta("filmes com Tom Hanks"), "respondeu sem rede"); OK(r.tipo == PCT_NADA && !r.linha[0], "deixou resto");
   { int f = 0; PecaResposta s; PecaAmbiente b = { "2026-12-28", "BR", NULL, NULL, &f };
     sensepeca_entender("filmes com Tom Hanks", NULL, &p);
     OK(!sensepeca_responder(&p, &b, &r) && f == 1, "falha da rede nao foi contada: %d", f);
-    sensepeca_sem_rede(&p, 1, &s); IGUAL(s.linha, "Sem internet agora"); OK(s.bot[0].acao == PA_DENOVO && s.nBot == 1 && s.tipo && !strcmp(s.pedido.pessoa, p.pessoa), "tentar de novo guarda o pedido");
+    sensepeca_sem_rede(&p, 1, &s); IGUAL(s.linha, "Sem internet agora"); OK(s.bot[0].acao == PCA_DENOVO && s.nBot == 1 && s.tipo && !strcmp(s.pedido.pessoa, p.pessoa), "tentar de novo guarda o pedido");
     sensepeca_sem_rede(&p, 0, &s); IGUAL(s.linha, "A resposta não chegou"); }
   semRede = 0;
   sensepeca_entender("filmes com Tom Hanks", NULL, &p); pedidos = 0;

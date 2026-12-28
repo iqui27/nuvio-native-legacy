@@ -187,7 +187,7 @@ static void botaoVer(PecaResposta *o) {
   snprintf(c, sizeof c, i18n("Ver %s"), o->cena.nome);
   if (strlen(c) > 26) snprintf(b, sizeof b, "%s", i18n("Ver página"));
   else COPIA(b, c);
-  botao(o, PA_PAGINA, b, "aj_info");
+  botao(o, PCA_PAGINA, b, "aj_info");
 }
 
 typedef struct { long id; int tv, votos, nota, ano, casa; float pop, placar; char nome[120], data[12], poster[160], fundo[160]; } Tit;
@@ -424,7 +424,7 @@ static void tituloCena(PecaResposta *o, const Tit *t) { itemDe(t, &o->cena); }
 // ---- pessoas -------------------------------------------------------------------
 static int qualPessoa(const PecaPedido *q, const Pes *v, int n, PecaResposta *o) {
   char quem[sizeof q->pessoa];
-  o->tipo = PC_LINHAS;
+  o->tipo = PCT_LINHAS;
   COPIA(quem, q->pessoa); sensepeca_maiuscula(quem, 1);
   snprintf(o->linha, sizeof o->linha, i18n("Qual %s?"), quem);
   COPIA(o->apoio, i18n(q->midia == PMID_FILME ? "Escolha uma pessoa para ver os filmes." : "Escolha uma pessoa para ver a resposta."));
@@ -449,7 +449,7 @@ static int achar1(const PecaPedido *q, const PecaAmbiente *a, const char *nome, 
   if (r == 1) return 1;
   *fim = r == 2 ? qualPessoa(q, v, n, o) : 0;
   if (r == 0 && !q->fraco) {
-    o->tipo = PC_LINHAS;
+    o->tipo = PCT_LINHAS;
     snprintf(o->linha, sizeof o->linha, i18n("Não achei %s"), nome);
     COPIA(o->apoio, i18n("Confira o nome e tente de novo."));
     *fim = 1;
@@ -512,20 +512,20 @@ static int filmes(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   }
   ok = 1;
   if (!o->nItens) {
-    o->tipo = PC_LINHAS;
+    o->tipo = PCT_LINHAS;
     if (par) { COPIA(o->linha, i18n("Nenhum título com os dois")); snprintf(o->apoio, sizeof o->apoio, i18n("%s e %s não aparecem juntos."), v->nome, w->nome); }
     else if (q->naoVistos && m) { COPIA(o->linha, i18n("Você já viu todos")); snprintf(o->apoio, sizeof o->apoio, i18n("Não falta nenhum título de %s."), v->nome); }
     else { snprintf(o->linha, sizeof o->linha, i18n("Não achei títulos de %s"), v->nome); COPIA(o->apoio, i18n("Tente ver a filmografia completa.")); }
-    botao(o, PA_FILMOGRAFIA, i18n("Ver filmografia"), "aj_film");
+    botao(o, PCA_FILMOGRAFIA, i18n("Ver filmografia"), "aj_film");
     goto fora;
   }
   if (fileira) {
-    o->tipo = PC_FILEIRA;
+    o->tipo = PCT_FILEIRA;
     o->nPast = 0;
     snprintf(o->fileira, sizeof o->fileira, i18n(q->ordem == PORD_RECENTE ? "Recentes de %s" : "Melhores de %s"), v->nome);
     goto fora;   // a linha e os botoes saem depois de criar, no fio principal
   }
-  o->tipo = PC_CARTAZES;
+  o->tipo = PCT_CARTAZES;
   curto(o->item[0].nome, n0, sizeof n0);
   if (o->nItens > 1) curto(o->item[1].nome, n1, sizeof n1);
   if (o->nItens > 2) curto(o->item[2].nome, n2, sizeof n2);
@@ -542,8 +542,8 @@ static int filmes(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
       snprintf(o->item[i].sub, sizeof o->item[i].sub, "%d", o->item[i].ano);
       juntar(o->item[i].sub, sizeof o->item[i].sub, t);
     }
-    botao(o, PA_FILEIRA, i18n("Criar fileira"), "aj_rows-3");
-    if (o->nItens > 1) botao(o, PA_COMPARAR, i18n("Comparar"), "aj_scale");
+    botao(o, PCA_FILEIRA, i18n("Criar fileira"), "aj_rows-3");
+    if (o->nItens > 1) botao(o, PCA_COMPARAR, i18n("Comparar"), "aj_scale");
     goto fora;
   }
   if (q->naoVistos) snprintf(o->linha, sizeof o->linha, i18n("Comece por %s"), n0);
@@ -552,9 +552,9 @@ static int filmes(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   else snprintf(o->linha, sizeof o->linha, i18n("%s tem a maior nota"), n0);
   if (o->nItens >= 3) snprintf(o->apoio, sizeof o->apoio, i18n("Depois vêm %s e %s."), n1, n2);
   else if (o->nItens == 2) snprintf(o->apoio, sizeof o->apoio, i18n("Depois vem %s."), n1);
-  botao(o, PA_FILMOGRAFIA, i18n("Ver todos"), "aj_layout-grid");
-  botao(o, PA_FILEIRA, i18n("Criar fileira"), "aj_rows-3");
-  botao(o, PA_ORDEM, i18n(q->ordem == PORD_NOTA ? "Mais recentes" : "Maior nota"), "aj_arrow-up-down");
+  botao(o, PCA_FILMOGRAFIA, i18n("Ver todos"), "aj_layout-grid");
+  botao(o, PCA_FILEIRA, i18n("Criar fileira"), "aj_rows-3");
+  botao(o, PCA_ORDEM, i18n(q->ordem == PORD_NOTA ? "Mais recentes" : "Maior nota"), "aj_arrow-up-down");
 fora:
 
   free(c); free(d); free(v);
@@ -576,8 +576,8 @@ static int pessoaTitulos(const PecaAmbiente *a, PecaResposta *o, const Pes *p, i
   return o->nItens;
 }
 static void pessoaBotoes(PecaResposta *o) {
-  botao(o, PA_FILMOGRAFIA, i18n("Ver filmografia"), "aj_film");
-  botao(o, PA_FILEIRA, i18n("Criar fileira"), "aj_rows-3");
+  botao(o, PCA_FILMOGRAFIA, i18n("Ver filmografia"), "aj_film");
+  botao(o, PCA_FILEIRA, i18n("Criar fileira"), "aj_rows-3");
 }
 static int sobrePessoa(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   Pes *v = calloc(12, sizeof *v);
@@ -594,7 +594,7 @@ static int sobrePessoa(const PecaPedido *q, const PecaAmbiente *a, PecaResposta 
   free(b);
   if (iso(nasc, &ny, &nm, &nd) && iso(morte[0] ? morte : a->hoje, &hy, &hm, &hd)) idade = hy - ny - (hm < nm || (hm == nm && hd < nd));
   pessoaCena(o, v);
-  o->tipo = PC_PESSOA_TITULOS;
+  o->tipo = PCT_PESSOA_TITULOS;
   dataTxt(nasc, d, sizeof d);
   switch (q->fato) {
     case PFATO_IDADE:
@@ -661,7 +661,7 @@ static int elenco(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
     memset(o->item, 0, sizeof o->item); o->nItens = 0;
     pessoaCena(o, &p);
     o->cena.tituloTmdb = t.id; o->cena.tituloSerie = t.tv;
-    o->tipo = PC_PESSOA_TITULOS;
+    o->tipo = PCT_PESSOA_TITULOS;
     COPIA(o->linha, p.nome);
     k = pessoaTitulos(a, o, &p, PAPEL_ATUA, t.id);
     if (k > 1) snprintf(o->apoio, sizeof o->apoio, i18n("Também está nestes %s títulos."), quantos(k, n, sizeof n));
@@ -670,9 +670,9 @@ static int elenco(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
     return 1;
   }
   tituloCena(o, &t);
-  o->tipo = PC_PESSOAS;
+  o->tipo = PCT_PESSOAS;
   if (!o->nItens) {
-    o->tipo = PC_CENA;
+    o->tipo = PCT_CENA;
     COPIA(o->linha, i18n("O elenco não foi informado")); COPIA(o->apoio, t.nome);
     botaoVer(o);
     return 1;
@@ -686,7 +686,7 @@ static int elenco(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
     else COPIA(o->linha, o->item[0].nome);
     COPIA(o->apoio, i18n(o->nItens >= 3 ? "Os três primeiros nomes do elenco." : "Os primeiros nomes do elenco."));
   }
-  if (o->nItens > 3) botao(o, PA_ELENCO, i18n("Todo o elenco"), "aj_users");
+  if (o->nItens > 3) botao(o, PCA_ELENCO, i18n("Todo o elenco"), "aj_users");
   botaoVer(o);
   return 1;
 }
@@ -720,14 +720,14 @@ static int equipe(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   free(b);
   if (!p.id) {
     tituloCena(o, &t);
-    o->tipo = PC_CENA;
+    o->tipo = PCT_CENA;
     COPIA(o->linha, i18n("Essa informação não consta")); COPIA(o->apoio, t.nome);
     botaoVer(o);
     return 1;
   }
   pessoaCena(o, &p);
   o->cena.tituloTmdb = t.id; o->cena.tituloSerie = t.tv;
-  o->tipo = PC_PESSOA_TITULOS;
+  o->tipo = PCT_PESSOA_TITULOS;
   if (outros[0]) snprintf(o->linha, sizeof o->linha, i18n("%s e %s"), p.nome, outros); else COPIA(o->linha, p.nome);
   snprintf(o->apoio, sizeof o->apoio, i18n(FEZ[criou ? PEQ_CRIACAO : q->equipe]), t.nome);
   if (!pessoaTitulos(a, o, &p, criou ? PAPEL_QUALQUER : q->equipe == PEQ_ROTEIRO ? PAPEL_ROT : q->equipe == PEQ_MUSICA ? PAPEL_MUS : PAPEL_DIR, t.id))
@@ -805,9 +805,9 @@ static void serieData(PecaResposta *o, int quer, const char *hoje, const Ep *px,
   } else if (!strcmp(o->status, "Ended")) { COPIA(o->linha, i18n("A série terminou")); COPIA(o->apoio, i18n("Não há novos episódios previstos.")); }
   else if (!strncmp(o->status, "Cance", 5)) { COPIA(o->linha, i18n("A série foi cancelada")); COPIA(o->apoio, i18n("Não há novos episódios previstos.")); }
   else { COPIA(o->linha, i18n("Ainda sem data")); COPIA(o->apoio, i18n("A série continua, mas a estreia não foi anunciada.")); }
-  if (d >= 0) { botao(o, PA_AVISAR, i18n("Avisar na estreia"), "aj_bell"); botao(o, PA_PAGINA, i18n("Ver página"), "aj_info"); }
-  else if (!strcmp(o->status, "Ended") || !strncmp(o->status, "Cance", 5)) { botao(o, PA_PAGINA, i18n("Ver página"), "aj_info"); botao(o, PA_PARECIDAS, i18n("Parecidas"), "aj_layers"); }
-  else { botao(o, PA_AVISAR_SAIR, i18n("Avisar quando sair"), "aj_bell"); botao(o, PA_PARECIDAS, i18n("Parecidas"), "aj_layers"); }
+  if (d >= 0) { botao(o, PCA_AVISAR, i18n("Avisar na estreia"), "aj_bell"); botao(o, PCA_PAGINA, i18n("Ver página"), "aj_info"); }
+  else if (!strcmp(o->status, "Ended") || !strncmp(o->status, "Cance", 5)) { botao(o, PCA_PAGINA, i18n("Ver página"), "aj_info"); botao(o, PCA_PARECIDAS, i18n("Parecidas"), "aj_layers"); }
+  else { botao(o, PCA_AVISAR_SAIR, i18n("Avisar quando sair"), "aj_bell"); botao(o, PCA_PARECIDAS, i18n("Parecidas"), "aj_layers"); }
 }
 static int dataObra(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   Tit t;
@@ -816,7 +816,7 @@ static int dataObra(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o)
   int d;
   if (acharObra(a, q->obra, q->midia, q->fraco, &t) != 1) return 0;
   tituloCena(o, &t);
-  o->tipo = PC_CENA;
+  o->tipo = PCT_CENA;
   snprintf(cam, sizeof cam, "/%s/%ld?append_to_response=external_ids%s", t.tv ? "tv" : "movie", t.id, t.tv ? "" : ",release_dates");
   if (!(b = baixar(a, cam))) return 0;
   js_texto(b, NULL, "imdb_id", o->cena.imdb, sizeof o->cena.imdb);
@@ -829,10 +829,10 @@ static int dataObra(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o)
     COPIA(o->dataProx, dt);
     d = sensepeca_dias_entre(a->hoje, dt);
     COPIA(o->dado, t.nome);
-    if (d == -99999) { COPIA(o->linha, i18n("Ainda sem data")); COPIA(o->apoio, i18n("A estreia não foi anunciada.")); o->dado[0] = 0; botao(o, PA_AVISAR_SAIR, i18n("Avisar quando sair"), "aj_bell"); }
+    if (d == -99999) { COPIA(o->linha, i18n("Ainda sem data")); COPIA(o->apoio, i18n("A estreia não foi anunciada.")); o->dado[0] = 0; botao(o, PCA_AVISAR_SAIR, i18n("Avisar quando sair"), "aj_bell"); }
     else if (d < 0) { char x[64]; dataTxt(dt, x, sizeof x); COPIA(o->linha, i18n("Já estreou")); snprintf(o->apoio, sizeof o->apoio, i18n("Foi em %s."), x); o->dado[0] = 0; }
-    else { contagem(o, d, dt); COPIA(o->apoio, diaSemana(dt)); botao(o, PA_AVISAR, i18n("Avisar na estreia"), "aj_bell"); }
-    botao(o, PA_PAGINA, i18n("Ver página"), "aj_info");
+    else { contagem(o, d, dt); COPIA(o->apoio, diaSemana(dt)); botao(o, PCA_AVISAR, i18n("Avisar na estreia"), "aj_bell"); }
+    botao(o, PCA_PAGINA, i18n("Ver página"), "aj_info");
     return 1;
   }
   lerEp(b, "next_episode_to_air", &px); lerEp(b, "last_episode_to_air", &ul);
@@ -855,7 +855,7 @@ int sensepeca_data_local(const PecaPedido *q, const PecaLocal *l, const char *ho
   COPIA(o->status, l->status ? l->status : "");
   if (temData) { px.t = l->t; px.e = l->e; COPIA(px.data, l->dataProx); }
   if (l->dataUlt) COPIA(ul.data, l->dataUlt);
-  o->tipo = PC_CENA;
+  o->tipo = PCT_CENA;
   serieData(o, q->quer, hoje, &px, &ul, 0, 0);
   o->pedido = *q;
   return 1;
@@ -899,7 +899,7 @@ static int melhorEp(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o)
     }
     free(b);
   }
-  o->tipo = PC_CENA;
+  o->tipo = PCT_CENA;
   if (!n) {
     free(v);
     COPIA(o->linha, i18n("Ainda sem notas")); COPIA(o->apoio, i18n("Poucas pessoas avaliaram os episódios."));
@@ -931,8 +931,8 @@ static int melhorEp(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o)
     notaTxt(v[i].nota, e->dir, sizeof e->dir);
   }
   free(v);
-  botao(o, PA_TOCAR, i18n(vi ? "Rever" : "Assistir"), "aj_play");
-  botao(o, PA_EPISODIOS, i18n("Ver episódios"), "aj_list");
+  botao(o, PCA_TOCAR, i18n(vi ? "Rever" : "Assistir"), "aj_play");
+  botao(o, PCA_EPISODIOS, i18n("Ver episódios"), "aj_list");
   return 1;
 }
 
@@ -975,7 +975,7 @@ static int falta(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   }
   free(b);
   if (!total) return 0;
-  o->tipo = PC_TEMPORADAS;
+  o->tipo = PCT_TEMPORADAS;
   o->faltam = total - vistos;
   tot = o->faltam * o->minEp;
   acabou = !strcmp(o->status, "Ended") || !strncmp(o->status, "Cance", 5);
@@ -998,9 +998,9 @@ static int falta(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
     snprintf(e->nome, sizeof e->nome, i18n(vistos ? "Continuar em %s" : "Começar em %s"), te);
     duraTxt(o->minEp, e->sub, sizeof e->sub);
     if (tot >= 60) { snprintf(h, sizeof h, i18n("%d h ao todo"), (tot + 30) / 60); COPIA(e->dir, h); }
-    botao(o, PA_RITMO, i18n("Dois por dia"), "aj_gauge");
-    botao(o, PA_LEMBRAR, i18n("Lembrar todo dia"), "aj_bell");
-  } else { botao(o, PA_PARECIDAS, i18n("Parecidas"), "aj_layers"); botaoVer(o); }
+    botao(o, PCA_RITMO, i18n("Dois por dia"), "aj_gauge");
+    botao(o, PCA_LEMBRAR, i18n("Lembrar todo dia"), "aj_bell");
+  } else { botao(o, PCA_PARECIDAS, i18n("Parecidas"), "aj_layers"); botaoVer(o); }
   return 1;
 }
 
@@ -1041,7 +1041,7 @@ static int ordem(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   }
   if (!col) {
     tituloCena(o, &t);
-    o->tipo = PC_CENA;
+    o->tipo = PCT_CENA;
     COPIA(o->linha, i18n("Não faz parte de uma saga")); COPIA(o->apoio, i18n("Pode ver sem se preocupar com a ordem."));
     botaoVer(o);
     return 1;
@@ -1058,21 +1058,21 @@ static int ordem(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
     int alvo = q->fato == PSEQ_DEPOIS ? eu + 1 : eu - 1;
     if (alvo < 0 || alvo >= n) {
       tituloCena(o, &t);
-      o->tipo = PC_CENA;
+      o->tipo = PCT_CENA;
       COPIA(o->linha, i18n(q->fato == PSEQ_DEPOIS ? "É o último da saga" : "É o primeiro da saga")); COPIA(o->apoio, t.nome);
       botaoVer(o);
       return 1;
     }
     tituloCena(o, &v[alvo]);
-    o->tipo = PC_CENA;
+    o->tipo = PCT_CENA;
     COPIA(o->linha, v[alvo].nome);
     snprintf(o->apoio, sizeof o->apoio, i18n(q->fato == PSEQ_DEPOIS ? "Vem depois de %s." : "Vem antes de %s."), t.nome);
     { int m = filmeMin(a, &o->cena); duraTxt(m, d, sizeof d); snprintf(o->dado, sizeof o->dado, "%d", v[alvo].ano); juntar(o->dado, sizeof o->dado, d); }
     botaoVer(o);
-    botao(o, PA_SALVAR, i18n("Salvar"), "aj_bookmark");
+    botao(o, PCA_SALVAR, i18n("Salvar"), "aj_bookmark");
     return 1;
   }
-  o->tipo = PC_CARTAZES;
+  o->tipo = PCT_CARTAZES;
   tituloCena(o, &v[0]);
   for (i = 0; i < n && o->nItens < PC_ITENS; i++) {
     PecaItem *e = &o->item[o->nItens];
@@ -1090,9 +1090,9 @@ static int ordem(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   duraTxt(soma, d, sizeof d);
   if (todos && com > 1) snprintf(o->apoio, sizeof o->apoio, i18n("São %s filmes, %s no total."), quantos(n, k, sizeof k), d);
   else if (n > 1) snprintf(o->apoio, sizeof o->apoio, i18n("São %s filmes."), quantos(n, k, sizeof k));
-  botao(o, PA_SEQUENCIA, i18n("Ver em sequência"), "aj_list-video");
+  botao(o, PCA_SEQUENCIA, i18n("Ver em sequência"), "aj_list-video");
   if (n == 3) COPIA(k, i18n("Salvar os três")); else COPIA(k, i18n("Salvar todos"));
-  botao(o, PA_SALVAR, k, "aj_bookmark");
+  botao(o, PCA_SALVAR, k, "aj_bookmark");
   return 1;
 }
 enum { S_ASSINA = 1, S_GRATIS = 2, S_ALUGA = 4, S_COMPRA = 8 };
@@ -1123,7 +1123,7 @@ static int onde(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
     }
   free(b);
   tituloCena(o, &t);
-  if (n) o->tipo = PC_LINHAS; else o->tipo = PC_CENA;
+  if (n) o->tipo = PCT_LINHAS; else o->tipo = PCT_CENA;
   for (i = 0; i < n; i++) {
     int k = s[i].como;
     PecaItem *e;
@@ -1147,7 +1147,7 @@ static int onde(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
     } else COPIA(o->apoio, i18n("Nenhuma assinatura tem esse título agora."));
   }
   botaoVer(o);
-  botao(o, PA_SALVAR, i18n("Salvar"), "aj_bookmark");
+  botao(o, PCA_SALVAR, i18n("Salvar"), "aj_bookmark");
   return 1;
 }
 static void dinheiro(double v, char *d, size_t n) {
@@ -1172,7 +1172,7 @@ static int sobreTitulo(const PecaPedido *q, const PecaAmbiente *a, PecaResposta 
   if (!(b = baixar(a, cam))) return 0;
   tituloCena(o, &t);
   js_texto(b, NULL, "imdb_id", o->cena.imdb, sizeof o->cena.imdb);
-  o->tipo = PC_CENA;
+  o->tipo = PCT_CENA;
   if (t.ano) snprintf(o->dado, sizeof o->dado, "%d", t.ano);
   if (q->fato == PFATO_CUSTO || q->fato == PFATO_BILHETERIA) {
     v = realRaiz(b, NULL, q->fato == PFATO_CUSTO ? "budget" : "revenue");
@@ -1208,7 +1208,7 @@ static int sobreTitulo(const PecaPedido *q, const PecaAmbiente *a, PecaResposta 
   }
   free(b);
   botaoVer(o);
-  botao(o, PA_SALVAR, i18n("Salvar"), "aj_bookmark");
+  botao(o, PCA_SALVAR, i18n("Salvar"), "aj_bookmark");
   return 1;
 }
 
@@ -1240,8 +1240,8 @@ int sensepeca_responder(const PecaPedido *p, const PecaAmbiente *a, PecaResposta
 }
 void sensepeca_sem_rede(const PecaPedido *p, int offline, PecaResposta *o) {
   memset(o, 0, sizeof *o);
-  o->tipo = PC_LINHAS; o->rede = 1; o->pedido = *p;
+  o->tipo = PCT_LINHAS; o->rede = 1; o->pedido = *p;
   COPIA(o->linha, i18n(offline ? "Sem internet agora" : "A resposta não chegou"));
   COPIA(o->apoio, i18n(offline ? "Tente de novo quando a conexão voltar." : "A consulta falhou. Tente de novo em instantes."));
-  botao(o, PA_DENOVO, i18n("Tentar de novo"), "aj_rotate-cw");
+  botao(o, PCA_DENOVO, i18n("Tentar de novo"), "aj_rotate-cw");
 }

@@ -4472,7 +4472,7 @@ int senseacao_executar_acao(SenseResposta *resp) {
     memset(items, 0, sizeof items);
 
     // A fileira de um pedido sobre pessoa e so o que ele trouxe: nada do catalogo completa a conta.
-    int daPeca = resp->peca.tipo == PC_FILEIRA;
+    int daPeca = resp->peca.tipo == PCT_FILEIRA;
     for (int i = 0; daPeca && i < resp->peca.nItens && ni < FAROL_USR_FIL_ITENS; i++) {
       SenseTitulo t;
       pecaTitulo(&resp->peca.item[i], &t);
@@ -4743,11 +4743,11 @@ int senseacao_desfazer(void) {
     respAtual.undoDisponivel = 0;
     if (u.tipo == SENSE_AC_CRIAR_LISTA && respAtual.geracao == u.geracao)
       copiarTxt(respAtual.fala, sizeof respAtual.fala, txtLoc(SENSE_LISTA_DESFEITA));
-    if (respAtual.peca.tipo == PC_FILEIRA && respAtual.geracao == u.geracao) {
+    if (respAtual.peca.tipo == PCT_FILEIRA && respAtual.geracao == u.geracao) {
       PecaResposta *p = &respAtual.peca;
       p->nBot = 0; p->chave[0] = p->apoio[0] = 0;
       copiarTxt(p->linha, sizeof p->linha, i18n("A fileira saiu da Home"));
-      pecaBotao(p, PA_FILEIRA, i18n("Criar de novo"), "aj_rows-3");
+      pecaBotao(p, PCA_FILEIRA, i18n("Criar de novo"), "aj_rows-3");
       copiarTxt(respAtual.fala, sizeof respAtual.fala, p->linha);
     }
     for (int i = 0; i < respAtual.nBlocos; i++) {
@@ -5786,7 +5786,7 @@ static void pecaPublicar(SenseResposta *r) {
   for (int i = 0; i < p->nItens && b->nTitulos < SENSE_TITULOS_MAX; i++)
     if (p->item[i].tipo == PI_FILME || p->item[i].tipo == PI_SERIE) pecaTitulo(&p->item[i], &b->titulos[b->nTitulos++]);
   if (b->nTitulos) b->tipo = SENSE_B_TITULOS;
-  if (p->tipo != PC_FILEIRA) return;
+  if (p->tipo != PCT_FILEIRA) return;
   b = &r->blocos[r->nBlocos++];
   b->tipo = SENSE_B_ACAO;
   b->acaoTipo = SENSE_AC_CRIAR_FILEIRA;
@@ -5801,19 +5801,19 @@ static void pecaBotao(PecaResposta *p, int acao, const char *rot, const char *ic
 // O que a frase da fileira diz depois da tentativa (fio principal).
 static void pecaFileiraFeita(SenseResposta *r, const char *chave) {
   PecaResposta *p = &r->peca;
-  if (p->tipo != PC_FILEIRA) return;
+  if (p->tipo != PCT_FILEIRA) return;
   p->nBot = 0;
   p->apoio[0] = 0;
   copiarTxt(p->chave, sizeof p->chave, chave ? chave : "");
   if (chave) {
     copiarTxt(p->linha, sizeof p->linha, i18n("Fileira criada na Home"));
-    pecaBotao(p, PA_DESFAZER, i18n("Desfazer"), "aj_undo-2");
-    pecaBotao(p, PA_LUGAR, i18n("Mudar lugar"), "aj_move-vertical");
-    pecaBotao(p, PA_RENOMEAR, i18n("Renomear"), "aj_pencil");
+    pecaBotao(p, PCA_DESFAZER, i18n("Desfazer"), "aj_undo-2");
+    pecaBotao(p, PCA_LUGAR, i18n("Mudar lugar"), "aj_move-vertical");
+    pecaBotao(p, PCA_RENOMEAR, i18n("Renomear"), "aj_pencil");
   } else {
     copiarTxt(p->linha, sizeof p->linha, i18n("Não deu para criar a fileira"));
     copiarTxt(p->apoio, sizeof p->apoio, i18n("Os títulos continuam aqui. Tente de novo."));
-    pecaBotao(p, PA_FILEIRA, i18n("Tentar de novo"), "aj_rotate-cw");
+    pecaBotao(p, PCA_FILEIRA, i18n("Tentar de novo"), "aj_rotate-cw");
   }
   copiarTxt(r->fala, sizeof r->fala, p->linha);
 }
