@@ -690,13 +690,19 @@ static int elenco(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   botaoVer(o);
   return 1;
 }
+static const char *fezTxt(int equipe) {
+  switch (equipe) {
+    case PEQ_DIRECAO: return i18n("Dirigiu %s. Também fez estes títulos.");
+    case PEQ_ROTEIRO: return i18n("Escreveu %s. Também fez estes títulos.");
+    case PEQ_MUSICA: return i18n("Compôs a música de %s. Também fez estes títulos.");
+    default: return i18n("Criou %s. Também fez estes títulos.");
+  }
+}
 static int equipe(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   Tit t;
   Pes p;
   char cam[120], *b, outros[160] = "";
   int n = 0, criou = 0;
-  static const char *const FEZ[4] = { "Dirigiu %s. Também fez estes títulos.", "Escreveu %s. Também fez estes títulos.",
-                                      "Compôs a música de %s. Também fez estes títulos.", "Criou %s. Também fez estes títulos." };
   memset(&p, 0, sizeof p);
   if (acharObra(a, q->obra, q->equipe == PEQ_CRIACAO ? PMID_SERIE : q->midia, q->fraco, &t) != 1) return 0;
   snprintf(cam, sizeof cam, "/%s/%ld?append_to_response=credits", t.tv ? "tv" : "movie", t.id);
@@ -729,7 +735,7 @@ static int equipe(const PecaPedido *q, const PecaAmbiente *a, PecaResposta *o) {
   o->cena.tituloTmdb = t.id; o->cena.tituloSerie = t.tv;
   o->tipo = PCT_PESSOA_TITULOS;
   if (outros[0]) snprintf(o->linha, sizeof o->linha, i18n("%s e %s"), p.nome, outros); else COPIA(o->linha, p.nome);
-  snprintf(o->apoio, sizeof o->apoio, i18n(FEZ[criou ? PEQ_CRIACAO : q->equipe]), t.nome);
+  snprintf(o->apoio, sizeof o->apoio, fezTxt(criou ? PEQ_CRIACAO : q->equipe), t.nome);
   if (!pessoaTitulos(a, o, &p, criou ? PAPEL_QUALQUER : q->equipe == PEQ_ROTEIRO ? PAPEL_ROT : q->equipe == PEQ_MUSICA ? PAPEL_MUS : PAPEL_DIR, t.id))
     COPIA(o->apoio, t.nome);
   pessoaBotoes(o);

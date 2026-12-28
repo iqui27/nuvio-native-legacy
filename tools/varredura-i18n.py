@@ -1145,6 +1145,14 @@ IGNORAR_POR_ARQUIVO = {
         "o que assistir", "sem ideia", "que veo", "que regarder", "nova colecao",
         "nova fileira", "me lembra de", "sobre o que e",
     },
+    "src/sensepeca.c": {
+        # Artigo tirado por semArtigo() ao comparar nomes de obras; nunca aparece.
+        "das ",
+    },
+    "src/sensepecaui.inc": {
+        # Preposição minúscula preservada por pcNome() ao capitalizar a pergunta; nunca aparece sozinha.
+        "dos",
+    },
     "src/sensebyok.c": {
         # Contrato do prompt interno e chaves JSON enviados ao provedor BYOK.
         'Responda APENAS com JSON valido sem markdown: '
