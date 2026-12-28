@@ -39,6 +39,7 @@ void liveturbo_parar(void) {}
 void liveturbo_vivo(void) {}
 int  liveturbo_folga(void) { return 0; }
 int  liveturbo_pausa_pedida(void) { return 0; }
+int  liveturbo_limite(const char *f) { (void)f; return 0; }
 #else
 #include "dados.h"
 #include "rede.h"
@@ -677,4 +678,5 @@ void liveturbo_aquecer(const char *fonte, const char *cabs) {
   atomic_fetch_add(&aquecendo, 1);
   if (!lancar(fioAquecer, a)) { free(a); atomic_fetch_sub(&aquecendo, 1); }
 }
+int liveturbo_limite(const char *fonte) { return limiteLer(liveturbo_chave(fonte)); }
 #endif

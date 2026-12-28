@@ -71,7 +71,7 @@ static void jgPasso(Uint32 agora) {
     snprintf(jgCanal, sizeof jgCanal, "%s", id);
     jgTem = 0; jgDesde = agora; jgProcurou = 0; jgTentou = 0; jgRevendo = -1;
   }
-  if (modo == M_JOGO || (Uint32)(agora - jgDesde) < 5000u) return;
+  if (modo == M_JOGO || modo == M_JUNTOS || (Uint32)(agora - jgDesde) < 5000u) return;
   if (jgTem) {                               // o jogo acabou: o botao sai
     if (time(NULL) > jgEv.inicio + 4 * 3600) jgTem = 0;
     return;
@@ -84,7 +84,7 @@ static void jgPasso(Uint32 agora) {
     if (t && *t) {
       char m[40]; const char *b = strchr(t, '/'); EspLiga l; memset(&l, 0, sizeof l);
       snprintf(m, sizeof m, "%.*s", b ? (int)(b - t) : 0, t); snprintf(l.id, sizeof l.id, "%s", b ? b + 1 : "");
-      if (!jgTentou++) esportes_pedir_eventos(jgModalidade(m), &l, 0);
+      if (jgTentou++ % 6 == 0) esportes_pedir_eventos(jgModalidade(m), &l, 0);
       if (esportes_eventos_n()) { jgEv = *esportes_evento(0); jgAchou(); }
       return;
     } }
@@ -109,7 +109,11 @@ static void jgPedir(Uint32 agora, int ja) {
 }
 static int jgJunta(const EspEvento *e, void *u) {
   int i; (void)u;
-  if (!e || e->estado != 1 || e->nParticipantes != 2 || !strcmp(e->id, jgEv.id)) return 0;
+  int vale = e && e->estado == 1;
+#ifdef NV_DESKTOP_MPV
+  if (e && e->estado == 2 && getenv("NUVIO_OUTROS")) vale = 1;   // prova sem jogo ao vivo
+#endif
+  if (!vale || e->nParticipantes != 2 || !strcmp(e->id, jgEv.id)) return 0;
   for (i = 0; i < jgNOutros; i++) if (!strcmp(jgOutro[i].id, e->id)) { int c = jgOutroCanal[i]; if (e->obtido > jgOutro[i].obtido) jgOutro[i] = *e; jgOutroCanal[i] = c; return 0; }
   if (jgNOutros < JG_OUTROS) { jgOutroCanal[jgNOutros] = -1; jgOutro[jgNOutros++] = *e; }
   return 0;
@@ -140,15 +144,26 @@ static int jgFiltra(void) {                  // "So gols" so onde ha lance que n
   for (int i = 0; i < esportes_lances_n(); i++) if (!esportes_lance(i)->gol) return 1;
   return 0;
 }
+// As linhas da aba; os botoes vem depois delas.
+static int jgBase(void) { return jgAba == JA_OUTROS ? jgNOutros : jgNIdx; }
+static int jgBotoes(void) { return !jgVazia() && (jgAba == JA_LANCES || jgAba == JA_OUTROS); }
+static int jtQuantos(void);
 static int jgItens(void) {
   if (jgVazia()) return 1;
-  return jgAba == JA_LANCES ? jgNIdx + jgFiltra() + (jgRevendo >= 0) : jgAba == JA_OUTROS ? jgNOutros : 0;
+  return jgAba == JA_LANCES ? jgNIdx + jgFiltra() + (jgRevendo >= 0) : jgAba == JA_OUTROS ? jgNOutros + (jtQuantos() > 1) + 1 : 0;
 }
 static void jgPassoAberta(Uint32 agora) {
   esportes_passo();
   jgPedir(agora, 0);
-  if (jgRev != esportes_revisao()) { jgRev = esportes_revisao(); jgCada(jgIgual, NULL); jgCada(jgJunta, NULL); if (jgCursor < 0) jgCursor = 0; }
+  if (jgRev != esportes_revisao()) {
+    int antes = jgNOutros;
+    jgRev = esportes_revisao(); jgCada(jgIgual, NULL); jgCada(jgJunta, NULL); if (jgCursor < 0) jgCursor = 0;
+    if (jgAba == JA_OUTROS && antes && jgFoco >= antes) jgFoco += jgNOutros - antes;   // o foco continua no botao
+  }
   jgCanais(); jgLances();
+#ifdef NV_DESKTOP_MPV
+  if (getenv("NUVIO_JOGO") && getenv("NUVIO_OUTROS")) for (int i = 0; i < jgNOutros; i++) if (jgOutroCanal[i] < 0) jgOutroCanal[i] = i + 1;
+#endif
   if (jgFoco >= jgItens()) jgFoco = jgItens() - 1;
 }
 int canallista_jogo(void) {
@@ -284,9 +299,26 @@ static int jgGolVe(const EspEvento *e, void *u) {
   } else if (e->estado == 1 && jgNPlacar < 32) { snprintf(jgPlacar[i].id, sizeof jgPlacar[i].id, "%s", e->id); jgPlacar[i].a = a; jgPlacar[i].b = b; jgNPlacar++; }
   return 0;
 }
+// O QUE FAZER NO GOL DOS OUTROS (M-12): por perfil.
+enum { JT_AVISAR, JT_TROCAR, JT_NADA };
+static int jtGolLido = -1, jtGolV;
+static int jtGol(void) {
+  if (jtGolLido != perfis_ativo()) {
+    char a[32], *t; jtGolLido = perfis_ativo(); snprintf(a, sizeof a, "jogo-gol-p%d.txt", jtGolLido);
+    t = dados_ler(a); jtGolV = t ? atoi(t) : 0; free(t);
+    if (jtGolV < 0 || jtGolV > JT_NADA) jtGolV = 0;
+  }
+  return jtGolV;
+}
+static void jtGolDefinir(int v) {
+  char a[32], b[8]; jtGol(); snprintf(a, sizeof a, "jogo-gol-p%d.txt", jtGolLido); snprintf(b, sizeof b, "%d", v);
+  if (dados_gravar(a, b)) jtGolV = v; else player_toast(i18n("Não foi possível salvar"), 2600);
+}
+static int jgTrocaSozinho(void) { return jtGol() == JT_TROCAR && canallista_tem_jogo() && jgGol.canal >= 0; }
+static int jgGolOk(void);
 static void jgGolPasso(float dt, Uint32 agora) {
   static unsigned rev; int livre = player_canal_limpo() && !modo;
-  if (ajustes_esportes_sem_spoiler()) { memset(&jgGol, 0, sizeof jgGol); return; }
+  if (ajustes_esportes_sem_spoiler() || jtGol() == JT_NADA) { memset(&jgGol, 0, sizeof jgGol); return; }
   if (rev != esportes_revisao()) { rev = esportes_revisao(); for (int i = 0; i < esportes_favoritos_n(); i++) jgGolVe(esportes_favoritos_evento(i), NULL); }
 #ifdef NV_DESKTOP_MPV
   { static int feito;                        // prova: o jogo do canal vira "gol em outro jogo"
@@ -305,6 +337,10 @@ static void jgGolPasso(float dt, Uint32 agora) {
   if (jgGol.desde) {
     int fora = (Uint32)(agora - jgGol.desde) > JG_AVISO_MS || !livre;
     jgGol.a = ajustes_animacoes_reduzidas() ? !fora : anim_rampa(jgGol.a, fora ? 0.0f : 1.0f, dt, fora ? 200.0f : 320.0f);
+    // TROCAR SOZINHO: so vendo outro jogo, 2 s depois do aviso, e no maximo uma vez por
+    // minuto, para nao abrir conexao atras de conexao no provedor.
+    { static Uint32 trocou;
+      if (!fora && jgTrocaSozinho() && (Uint32)(agora - jgGol.desde) >= 2000u && (!trocou || (Uint32)(agora - trocou) > 60000u) && jgGolOk()) { trocou = agora | 1u; return; } }
     if (fora && jgGol.a <= 0.0f) memset(&jgGol, 0, sizeof jgGol);
   }
 }
@@ -326,7 +362,7 @@ static void jgGolDesenhar(void) {
   jgEscudo(q, 1256.0f, 57.0f, 60.0f, e);
   dir = 1848.0f;
   if (temCanal) {
-    TxtLinha k = txt_linha(txt_papel_vod(20, 700), "OK", 255, 255, 255, 255), v = txt_linha(txt_papel_vod(20, 600), i18n("Ver"), 255, 255, 255, 255);
+    TxtLinha k = txt_linha(txt_papel_vod(20, 700), "OK", 255, 255, 255, 255), v = txt_linha(txt_papel_vod(20, 600), i18n(jgTrocaSozinho() ? "Trocando…" : "Ver"), 255, 255, 255, 255);
     float bw = 48.0f + (float)k.w + (float)v.w; GfxRect b = { dir - bw, 61.0f, bw, 52.0f };
     gfx_cor(b, 0.5f, GFX_TOK_RGB(NV_C_HOME21_C_F4F5F7FF), e);
     txt_desenhar_tom(k, b.x + 20.0f, 87.0f - (float)k.h * 0.5f, 0.045f, 0.045f, 0.045f, e); txt_desenhar_tom(v, b.x + 28.0f + (float)k.w, 87.0f - (float)v.h * 0.5f, 0.045f, 0.045f, 0.045f, e);
@@ -343,12 +379,55 @@ static void jgGolDesenhar(void) {
   gfx_sem_recorte();
 }
 
+// --- varios jogos juntos (M-11 e M-12) ------------------------------------------------------
+static int jtFoco, jtSoAviso;                 // jtSoAviso: aberto por "Quando sair gol"
+static CanalListaJuntos jtPedido;
+// Os outros jogos que passam em canal da pessoa: seguidos primeiro, depois o mais adiantado.
+static int jtOrdem(int *o) {
+  int n = 0, i, j;
+  for (i = 0; i < jgNOutros; i++) if (jgOutroCanal[i] >= 0) o[n++] = i;
+  for (i = 1; i < n; i++) for (j = i; j > 0; j--) {
+    const EspEvento *a = &jgOutro[o[j - 1]], *b = &jgOutro[o[j]]; int sa = !!esportes_segue_evento(a), sb = !!esportes_segue_evento(b), t;
+    if (sb > sa || (sb == sa && b->inicio < a->inicio)) { t = o[j]; o[j] = o[j - 1]; o[j - 1] = t; } else break;
+  }
+  return n;
+}
+static int jtQuantos(void) { int o[JG_OUTROS], n = 1 + jtOrdem(o); return n > CL_JUNTOS ? CL_JUNTOS : n; }
+static int jtLimite(const char *id) {         // transmissoes que a conta deste canal aceita; 0 = nao se sabe
+  char u[NV_MEDIA_URL_MAX], ua[256], ref[512];
+  if (xtream_canal_limitado(id)) return 1;
+  return guia_m3u_canal(id, u, sizeof u, ua, sizeof ua, ref, sizeof ref) ? liveturbo_limite(u) : 0;
+}
+static int jtCabem(void) { int tv = video_mv_max() + 1, conta = jtLimite(player_id_canal()); return conta && conta < tv ? conta : tv; }
+static void jtAbrir(void) {
+  int o[JG_OUTROS], n = jtOrdem(o), i, max = jtCabem();
+  GuiaListaCanal c;
+  if (max < 2) { jtFoco = jtGol(); jtSoAviso = 0; modo = M_JUNTOS; return; }
+  memset(&jtPedido, 0, sizeof jtPedido);
+  snprintf(jtPedido.id[0], sizeof jtPedido.id[0], "%s", player_id_canal()); jtPedido.ev[0] = jgEv; jtPedido.n = 1;
+  for (i = 0; i < n && jtPedido.n < CL_JUNTOS && jtPedido.n < max; i++)
+    if (guia_lista_canal(jgOutroCanal[o[i]], &c)) { snprintf(jtPedido.id[jtPedido.n], sizeof jtPedido.id[0], "%s", c.id); jtPedido.ev[jtPedido.n++] = jgOutro[o[i]]; }
+  canallista_fechar();
+}
+int canallista_pediu_juntos(CanalListaJuntos *j) { if (jtPedido.n < 2) return 0; *j = jtPedido; jtPedido.n = 0; return 1; }
+static void jtOk(void) { if (jtFoco < 3) jtGolDefinir(jtFoco); else canallista_fechar(); }
+static int jtTecla(SDL_Keycode k, int repete) {
+  if (k == SDLK_UP) { if (jtFoco > 0) jtFoco--; return 1; }
+  if (k == SDLK_DOWN) { if (jtFoco < 3) jtFoco++; return 1; }
+  if (ehVoltar(k)) { if (!repete) modo = M_JOGO; return 1; }
+  return k == SDLK_LEFT || k == SDLK_RIGHT;
+}
+
 // --- teclas ------------------------------------------------------------------------------
 static void jgIrAba(int a) { if (a >= 0 && a < JA_N && a != jgAba) { jgAba = a; jgTopo = 0; jgFoco = -1; } }
 static void jgAoVivo(void) { player_canal_rever(0); jgRevendo = -1; }
 static void jgOk(void) {
   if (jgFoco < 0) { if (jgItens()) jgFoco = 0; return; }
   if (jgVazia()) { if (jgOculto() && jgAba < JA_TABELA) jgMostra = 1; else jgPedir(SDL_GetTicks(), 1); jgFoco = -1; return; }
+  if (jgAba == JA_OUTROS && jgFoco >= jgNOutros) {
+    if (jgFoco == jgNOutros && jtQuantos() > 1) jtAbrir(); else { jtFoco = jtGol(); jtSoAviso = 1; modo = M_JUNTOS; }
+    return;
+  }
   if (jgAba == JA_OUTROS) {
     int c = jgOutroCanal[jgFoco];
     if (c < 0) { player_toast(i18n("Nenhum canal seu está passando este jogo"), 2600); return; }
@@ -365,14 +444,15 @@ static void jgOk(void) {
 }
 static int jgTecla(SDL_Keycode k, int repete) {
   int n = jgItens();
+  if (modo == M_JUNTOS) return jtTecla(k, repete);
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = k == SDLK_RIGHT ? 1 : -1;
-    if (jgFoco >= 0 && jgAba == JA_LANCES && !jgVazia() && jgFoco >= jgNIdx) { if (jgFoco + d >= jgNIdx && jgFoco + d < n) jgFoco += d; }
+    if (jgFoco >= 0 && jgBotoes() && jgFoco >= jgBase()) { if (jgFoco + d >= jgBase() && jgFoco + d < n) jgFoco += d; }
     else jgIrAba(jgAba + d);
     return 1;
   }
-  if (k == SDLK_DOWN) { if (jgFoco >= jgNIdx && jgAba == JA_LANCES && !jgVazia()) return 1; if (jgFoco + 1 < n) jgFoco++; return 1; }
-  if (k == SDLK_UP) { if (jgAba == JA_LANCES && !jgVazia() && jgFoco > jgNIdx) jgFoco = jgNIdx; if (jgFoco >= 0) jgFoco--; return 1; }
+  if (k == SDLK_DOWN) { if (jgBotoes() && jgFoco >= jgBase()) return 1; if (jgFoco + 1 < n) jgFoco++; return 1; }
+  if (k == SDLK_UP) { if (jgBotoes() && jgFoco > jgBase()) jgFoco = jgBase(); if (jgFoco >= 0) jgFoco--; return 1; }
   if (ehVoltar(k)) { if (!repete) { if (jgRevendo >= 0) jgAoVivo(); else canallista_fechar(); } return 1; }
   return 0;
 }
@@ -397,7 +477,7 @@ static float jgAltura(void) {
     case JA_LANCES: return 185.0f + 72.0f * (float)(jgNIdx < 7 ? jgNIdx ? jgNIdx : 1 : 7) + (jgFiltra() || jgRevendo >= 0 ? 62.0f : -16.0f);
     case JA_NUMEROS: jgNumeros(); return 182.0f + 77.0f * (float)jgNNum + 6.0f;
     case JA_TABELA: jgOrdenar(); return 224.0f + 70.0f * (float)(jgNTab > 9 ? 9 : jgNTab) - 18.0f;
-    default: return 212.0f + 112.0f * (float)(jgNOutros > 6 ? 6 : jgNOutros) + 14.0f;
+    default: return 212.0f + 112.0f * (float)(jgNOutros > 5 ? 5 : jgNOutros) + 57.0f;
   }
 }
 static void jgEscudo(const EspParticipante *p, float x, float y, float l, float a) {
@@ -463,6 +543,11 @@ static void jogoDesenhar(float a) {
     folha(r, 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h); }
   if (jgEv.estado == 0 || jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", jgNome(A), jgNome(B));
   else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", jgNome(A), A->pontos[0] ? A->pontos : "0", B->pontos[0] ? B->pontos : "0", jgNome(B));
+  // Nome comprido nao cabe ao lado da hora: ficam as siglas, e o placar inteiro.
+  if (txt_largura(txt_papel_vod(28, 700), t) > 410 && A->sigla[0] && B->sigla[0]) {
+    if (jgEv.estado == 0 || jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", A->sigla, B->sigla);
+    else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", A->sigla, A->pontos[0] ? A->pontos : "0", B->pontos[0] ? B->pontos : "0", B->sigla);
+  }
   cabecalhoDir(t, e);
   { float x = JG_X;
     for (i = 0; i < JA_N; i++) {
@@ -510,8 +595,8 @@ static void jogoDesenhar(float a) {
         for (int k = 0; k < 3; k++) { TxtLinha l = txt_linha(txt_papel_vod(k == 2 ? 21 : 20, k == 2 ? 700 : 500), num[k], 255, 255, 255, 255); txt_desenhar_alpha(l, cx[k] - (float)l.w, y + (62.0f - (float)l.h) * 0.5f, e * (k == 2 ? 1.0f : 0.88f)); }
       } }
   } else if (jgAba == JA_OUTROS) {
-    int v = jgNOutros > 6 ? 6 : jgNOutros;
-    if (jgFoco >= 0) { if (jgFoco < jgTopo) jgTopo = jgFoco; if (jgFoco >= jgTopo + v) jgTopo = jgFoco - v + 1; }
+    int v = jgNOutros > 5 ? 5 : jgNOutros, juntos = jtQuantos();
+    if (jgFoco >= 0 && jgFoco < jgNOutros) { if (jgFoco < jgTopo) jgTopo = jgFoco; if (jgFoco >= jgTopo + v) jgTopo = jgFoco - v + 1; }
     tx(txt_papel_vod(17, 600), i18n("Outros jogos agora"), NV_C_GLASS_FG_66, JG_X, 181.0f, JG_W, e);
     for (i = 0; i < v; i++) {
       int k = jgTopo + i; const EspEvento *g = &jgOutro[k]; float y = 212.0f + 112.0f * (float)i, f = jgFoco == k ? 1.0f : 0.0f; GuiaListaCanal c;
@@ -527,6 +612,9 @@ static void jogoDesenhar(float a) {
         txFoco(txt_papel_vod(18, 500), t, f, 0.88f, JG_X + 148.0f + larg, y + 56.0f, JG_W - 168.0f - larg, e); }
       ponteiro_alvo(JG_X, y, JG_W, 104.0f, jgFocarItem, jgClicar, k, 0);
     }
+    { float x = JG_X, y = 212.0f + 112.0f * (float)v + 8.0f; int b = jgNOutros;
+      if (juntos > 1) { snprintf(t, sizeof t, i18n("Ver os %d juntos"), juntos); x += jgBotao(b++, x, y, "aj_layout-grid", t, e); }
+      jgBotao(b, x, y, "aj_bell", i18n("Quando sair gol"), e); }
   } else {
     int v = jgNIdx > 7 ? 7 : jgNIdx; float y = 185.0f;
     if (jgFoco >= 0 && jgFoco < jgNIdx) { if (jgFoco < jgTopo) jgTopo = jgFoco; if (jgFoco >= jgTopo + v) jgTopo = jgFoco - v + 1; }
@@ -545,5 +633,51 @@ static void jogoDesenhar(float a) {
     { float x = JG_X; int q = jgFiltra(); if (q) x += jgBotao(jgNIdx, x, y + 14.0f, jgSoGols ? "aj_list" : "aj_circle-dot", jgSoGols ? i18n("Todos os lances") : i18n("Só gols"), e);
       if (jgRevendo >= 0) jgBotao(jgNIdx + q, x, y + 14.0f, "aj_radio", i18n("Voltar ao vivo"), e); }
   }
+  gfx_sem_recorte();
+}
+static void jtFocar(int i, int b) { (void)b; if (modo == M_JUNTOS) jtFoco = i; }
+static void jtClicar(int i, int b) { jtFocar(i, b); if (modo == M_JUNTOS) jtOk(); }
+static void juntosDesenhar(float a) {
+  static const struct { const char *ic, *t, *d; } L[3] = {
+    { "aj_bell", "Só avisar", "Aviso de 8 segundos" }, { "aj_shuffle", "Trocar sozinho no gol", "Só dos times que você segue" }, { "aj_bell-off", "Não fazer nada", "Nenhum aviso de gol" } };
+  float e = anim_saida(a); int o[JG_OUTROS], n = jtOrdem(o), i, k; char t[260];
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_VTELA_H }, 0.0f, 0.03f, 0.035f, 0.05f, 0.86f * e);
+  // Vitrine: os jogos, qual esta na tela e em quais a TV fica de olho.
+  gfx_cor((GfxRect){ 96.0f, 150.0f, 1040.0f, 585.0f }, 28.0f / 585.0f, COR(NV_C_HOME21_C_131417) * e);
+  for (k = 0; k < n + 1 && k < 4; k++) {
+    const EspEvento *g = k ? &jgOutro[o[k - 1]] : &jgEv; float y = 195.0f + 128.0f * (float)k; GuiaListaCanal c; const char *s; TxtLinha l;
+    gfx_cor((GfxRect){ 136.0f, y, 960.0f, 112.0f }, 22.0f / 112.0f, 1, 1, 1, 0.05f * e);
+    jgEscudo(&g->participantes[0], 164.0f, y + 28.0f, 56.0f, e); jgEscudo(&g->participantes[1], 232.0f, y + 28.0f, 56.0f, e);
+    if (jgOculto()) snprintf(t, sizeof t, "%s \xc3\x97 %s", jgNome(&g->participantes[0]), jgNome(&g->participantes[1]));
+    else snprintf(t, sizeof t, "%s %s \xe2\x80\x93 %s %s", jgNome(&g->participantes[0]), g->participantes[0].pontos, g->participantes[1].pontos, jgNome(&g->participantes[1]));
+    tx(txt_papel_vod(24, 700), t, NV_C_TEXT_PRIMARY, 312.0f, y + 24.0f, 540.0f, e);
+    snprintf(t, sizeof t, "%s, %s", g->detalhe[0] ? g->detalhe : i18n("Ao vivo"), !k ? player_titulo_canal() : guia_lista_canal(jgOutroCanal[o[k - 1]], &c) ? c.nome : "");
+    tx(txt_papel_vod(21, 500), t, NV_C_GLASS_FG_88, 312.0f, y + 58.0f, 540.0f, e);
+    s = i18n(!k ? "Na tela" : jtGol() == JT_NADA ? "Sem aviso" : "De olho"); l = txt_linha(txt_papel_vod(21, 600), s, 255, 255, 255, 255);
+    txt_desenhar_alpha(l, 1068.0f - (float)l.w, y + (112.0f - (float)l.h) * 0.5f, e * 0.9f);
+    gfx_icone((GfxRect){ 1032.0f - (float)l.w, y + 44.0f, 24.0f, 24.0f }, !k ? "aj_tv" : jtGol() == JT_NADA ? "aj_bell-off" : "aj_bell", COR(k && jtGol() != JT_NADA ? NV_C_BLUE : NV_C_GLASS_FG) * e);
+  }
+  { int conta = jtLimite(player_id_canal());
+    const char *tit = jtSoAviso ? "Gol nos outros jogos" : conta == 1 ? "Sua conta permite uma transmissão" : "Esta TV mostra um jogo por vez";
+    tx(txt_papel_vod(40, 700), i18n(tit), NV_C_TEXT_PRIMARY, 96.0f, 773.0f, 1040.0f, e);
+    tx(txt_papel_vod(24, 400), i18n(jtFoco == JT_TROCAR ? "Quando um time seu marcar, a TV troca 2 segundos depois do aviso. Segurar OK volta." : "Fique em um e deixe a TV avisar, ou trocar, quando sair gol nos outros."), NV_C_GLASS_FG_88, 96.0f, 829.0f, 1080.0f, e); }
+  { float w = anim_mistura(REL_W, 640.0f, e), h = anim_mistura(REL_H, 455.0f, e); GfxRect r = { 1872.0f - w, 31.0f, w, h };
+    folha(r, 1.0f - (1.0f - e) * (1.0f - e)); gfx_recorte(r.x, r.y, r.w, r.h); }
+  cabecalhoDir(i18n("Jogos ao vivo"), e);
+  tx(txt_papel_vod(17, 600), i18n("Quando sair gol nos outros"), NV_C_GLASS_FG_66, JG_X, 118.0f, JG_W, e);
+  for (i = 0; i < 3; i++) {
+    float y = 147.0f + 72.0f * (float)i, f = jtFoco == i ? 1.0f : 0.0f, z = f > 0.5f ? tinta() : 0.95f, q = f > 0.5f ? 1.0f - z : 1.0f;
+    fundoLinha((GfxRect){ JG_X, y, JG_W, 64.0f }, 16.0f, 0.0f, f, e);
+    gfx_cor((GfxRect){ JG_X + 12.0f, y + 10.0f, 44.0f, 44.0f }, 13.0f / 44.0f, f > 0.5f ? z : 1, f > 0.5f ? z : 1, f > 0.5f ? z : 1, (f > 0.5f ? 1.0f : 0.08f) * e);
+    gfx_icone((GfxRect){ JG_X + 23.0f, y + 21.0f, 22.0f, 22.0f }, L[i].ic, q, q, q, e);
+    txFoco(txt_papel_vod(21, f > 0.5f ? 700 : 600), i18n(L[i].t), f, 0.98f, JG_X + 72.0f, y + 9.0f, JG_W - 130.0f, e);
+    txFoco(txt_papel_vod(17, 500), i18n(L[i].d), f, 0.88f, JG_X + 72.0f, y + 36.0f, JG_W - 130.0f, e);
+    if (jtGol() == i) gfx_icone((GfxRect){ JG_X + JG_W - 44.0f, y + 20.0f, 24.0f, 24.0f }, "aj_check", z, z, z, e);
+    ponteiro_alvo(JG_X, y, JG_W, 64.0f, jtFocar, jtClicar, i, 0);
+  }
+  snprintf(t, sizeof t, i18n("Assistir %s"), jgNome(&jgEv.participantes[0]));
+  { float f = jtFoco == 3 ? 1.0f : 0.0f, w = 70.0f + (float)txt_largura(txt_papel_vod(20, 700), t), z = f > 0.5f ? tinta() : 0.95f; GfxRect r = { JG_X, 373.0f, w, 52.0f };
+    fundoLinha(r, 26.0f, 0.10f, f, e); gfx_icone((GfxRect){ r.x + 20.0f, r.y + 16.0f, 20.0f, 20.0f }, "aj_tv", z, z, z, e);
+    txFoco(txt_papel_vod(20, f > 0.5f ? 700 : 600), t, f, 0.95f, r.x + 50.0f, r.y + 13.0f, w, e); ponteiro_alvo(r.x, r.y, r.w, r.h, jtFocar, jtClicar, 3, 0); }
   gfx_sem_recorte();
 }

@@ -43,6 +43,9 @@ void g5ui_liberar_canal(const char *id,const char *source,int segundos);
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source);
 int g5ui_live(const char *id, char *url, size_t cap);
 int g5ui_multiview_channel(CatItem *item);
+/* M-11: abre o Multiview ja com estes jogos, o do ar no quadro principal. */
+struct CanalListaJuntos;
+void g5ui_multiview_jogos(const struct CanalListaJuntos *j);
 int g5ui_preview_sem_som(void);
 int g5ui_m3u_channels(G5Item *out, int cap);
 const char *g5ui_xmltv(void);

@@ -13202,6 +13202,12 @@ void app_atualizar(float dt, Uint32 agora) {
       }
     } }
 
+  { static CanalListaJuntos j;
+    if (player_aberto() && aguardandoFonte != 2 && canallista_pediu_juntos(&j)) {
+      guiaComCanalNoAr();
+      if (tela == TELA_GUIA) g5ui_multiview_jogos(&j);
+    } }
+
   // ULTIMO CANAL: "0", OK segurado ou o botao do OSD na Live TV. Na primeira
   // vez da sessao, o canal anterior vem do que o perfil guardou. Espera como o zap.
   if (aguardandoFonte != 2 && player_pediu_ultimo() && player_aberto()) {

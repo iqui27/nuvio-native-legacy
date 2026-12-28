@@ -1720,6 +1720,20 @@ int main(int argc, char **argv) {
    * ========================================================================= */
   time_t fx_agora_antes = shot_agora;
   fx_hora_esportes = 15;
+  if (quer("M-11")) {
+    /* Jogos ao vivo: quatro quadros com placar. */
+    semear_esportes(); semear_multiview(4);
+    static const char *const nm[4][2] = {{"Everton","Sevilla FC"},{"Liverpool","Arsenal"},{"City","Forest"},{"Chelsea","Leicester"}};
+    static const char *const pt[4][3] = {{"1","0","67'"},{"2","2","71'"},{"0","1","55'"},{"1","0","38'"}};
+    for (int i = 0; i < 4; i++) {
+      EspEvento *e = &mv_jogo[i]; memset(e, 0, sizeof *e); e->nParticipantes = 2; e->estado = 1; snprintf(e->id, sizeof e->id, "g%d", i);
+      snprintf(e->detalhe, sizeof e->detalhe, "%s", pt[i][2]);
+      for (int k = 0; k < 2; k++) { snprintf(e->participantes[k].nome, 40, "%s", nm[i][k]); snprintf(e->participantes[k].sigla, 4, "%s", nm[i][k]); snprintf(e->participantes[k].pontos, 8, "%s", pt[i][k]); }
+      snprintf(mv_jogo_canal[i], sizeof mv_jogo_canal[0], "%s", mv_items[i].id);
+    }
+    focus = 0; captura_guia(w, dir, "M-11", 60);
+    memset(mv_jogo_canal, 0, sizeof mv_jogo_canal); mv_fixture_arte = 0;
+  }
   if (quer("D-16") || quer("D-17") || quer("D-18") || quer("D-22")) {
     /* Gravar: o jogo, o time, a serie; e a pagina de quem grava sempre. */
     semear_esportes(); semear_dvr(1);

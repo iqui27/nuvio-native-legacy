@@ -37,6 +37,8 @@ void liveturbo_vivo(void);
 int  liveturbo_folga(void);
 // Ultimo "pare um pouco" do provedor nesta sessao (HTTP 429 ou 458); 0 = nenhum.
 int  liveturbo_pausa_pedida(void);
+// Quantas conexoes o provedor desta URL aceitou no teste; 0 = ainda nao se sabe.
+int  liveturbo_limite(const char *fonte);
 // Regras puras (tests/liveturbo.c).
 // LIMITE DO PROVEDOR: o primeiro canal de cada provedor abre com uma conexao e tenta a
 // segunda com a primeira ja entregando. Recusada, o mesmo pedaco e pedido sozinho: se

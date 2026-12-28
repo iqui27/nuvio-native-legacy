@@ -5,6 +5,10 @@
 #include "avgesto.h"
 #include "dados.h"
 #include "esportes.h"
+#include "liveturbo.h"
+#include "mediaurl.h"
+#include "video.h"
+#include "xtream.h"
 #include "gfx.h"
 #include "guia.h"
 #include "guiav5ui.h"
@@ -28,7 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { M_NADA, M_LISTA, M_RECENTES, M_OPCOES, M_ATALHOS, M_PIN, M_JOGO };
+enum { M_NADA, M_LISTA, M_RECENTES, M_OPCOES, M_ATALHOS, M_PIN, M_JOGO, M_JUNTOS };
 enum { PZ_NADA, PZ_ESPIAR, PZ_SAIR };
 #define CL_FECHA_MS   1800u   // CH+/-: a lista sai sozinha
 #define CL_VISTO_MS   10000u  // no ar por isto, entra nos recentes
@@ -406,13 +410,14 @@ static void opcEscolher(void) {
     canallista_recentes();
     for (i = 0; i < nRec; i++) if (guia_lista_canal(rec[i], &c) && !strcmp(c.id, id)) focoRec = i; }
 }
-static void jgOk(void);
+static void jgOk(void), jtOk(void);
 static void okToque(void) {
   if (modo == M_LISTA) { if (categorias) catEntrar(); else ficar(1); }
   else if (modo == M_RECENTES) recEscolher();
   else if (modo == M_OPCOES) opcEscolher();
   else if (modo == M_PIN) pinAtivar(pinFoco);
   else if (modo == M_JOGO) jgOk();
+  else if (modo == M_JUNTOS) jtOk();
 }
 static void okSegurado(void) {
   if (modo == M_LISTA && !categorias) favoritar();
@@ -457,7 +462,7 @@ int canallista_evento(const SDL_Event *e) {
     else if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT) pinMover(k);
     return 1;
   }
-  if (modo == M_JOGO) { if (jgTecla(k, e->key.repeat)) return 1; }
+  if (modo == M_JOGO || modo == M_JUNTOS) { if (jgTecla(k, e->key.repeat)) return 1; }
   else if (modo == M_LISTA) {
     if (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT || ehVoltar(k)) { listaTecla(k); return 1; }
   } else if (modo == M_RECENTES) {
@@ -564,7 +569,7 @@ void canallista_passo(float dt, Uint32 agora) {
     pinPasso();
     return;
   }
-  if (modo == M_JOGO) { jgPassoAberta(agora); return; }
+  if (modo == M_JOGO || modo == M_JUNTOS) { jgPassoAberta(agora); return; }
   if (modo != M_LISTA) return;
   focoT = red ? 1.0f : anim_rampa(focoT, 1.0f, dt, 240.0f);
   catT = red ? (float)categorias : anim_mola(catT, (float)categorias, dt, NV_MOLA_FOCO);
@@ -988,6 +993,7 @@ void canallista_desenhar(Uint32 agora) {
   if (m == M_LISTA || m == M_PIN) { ESCALA_FIM(); return; }
   if (m == M_ATALHOS) { plrilha_suprimir_quadro(); atalhosDesenhar(vis); }
   else if (m == M_JOGO) { plrilha_suprimir_quadro(); jogoDesenhar(vis); }
+  else if (m == M_JUNTOS) { plrilha_suprimir_quadro(); juntosDesenhar(vis); }
   else { plrilha_suprimir_quadro(); direitaDesenhar(m, vis); }
   ESCALA_FIM();
 }

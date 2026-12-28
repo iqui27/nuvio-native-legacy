@@ -187,10 +187,47 @@ static float mv_pill(int id,const char *icon,const char *txt,float x,float y,int
   if(!sem_foco){ponteiro_alvo(ax,ay,r.w,r.h,point_focus,point_activate,id,0);reg_focus(id,ax,ay,r.w,r.h);}
   return w;
 }
+/* O jogo de cada quadro (M-11), preso ao canal: trocar o canal tira o placar. */
+static EspEvento mv_jogo[4];static char mv_jogo_canal[4][96];
+static const EspEvento *mv_jogo_de(int i){return mv_items[i].id[0]&&mv_jogo_canal[i][0]&&!strcmp(mv_jogo_canal[i],mv_items[i].id)?&mv_jogo[i]:NULL;}
+static int mv_tem_jogo(void){for(int i=0;i<mode;i++)if(mv_jogo_de(i))return 1;return 0;}
+static void mv_jogo_ver(const EspEvento *e){if(e)for(int i=0;i<4;i++)if(!strcmp(e->id,mv_jogo[i].id)&&e->obtido>mv_jogo[i].obtido)mv_jogo[i]=*e;}
+/* Placar novo: a agenda guarda cada liga por 60 s e refaz a que for pedida. */
+static void mv_jogo_passo(unsigned agora){
+  static unsigned rev,em;
+  if(!mv_tem_jogo())return;
+  esportes_passo();
+  if(agora-em>5000u){em=agora;
+    if(esportes_catalogo_n()<1)esportes_catalogo_iniciar(-1,0);
+    for(int k=0;k<4;k++)if(mv_jogo_de(k))for(int i=0;i<esportes_catalogo_n();i++){const EspLiga *l=esportes_catalogo_liga(i);if(l&&!strcmp(l->id,mv_jogo[k].ligaId)){esportes_catalogo_pedir(i);break;}}}
+  if(rev==esportes_revisao())return;
+  rev=esportes_revisao();
+  for(int i=0;i<esportes_favoritos_n();i++)mv_jogo_ver(esportes_favoritos_evento(i));
+  for(int i=0;i<esportes_eventos_n();i++)mv_jogo_ver(esportes_evento(i));
+  for(int i=0;i<esportes_catalogo_n();i++)for(int k=0;k<esportes_catalogo_eventos_n(i);k++)mv_jogo_ver(esportes_catalogo_evento(i,k));
+}
+/* Placar do quadro: escudo, resultado, escudo, minuto e canal numa pilula de 60. */
+static void mv_slot_placar(const EspEvento *e,G5Item *it,GfxRect r,float f){
+  char p[80],m[200],nb[160];const EspParticipante *A=&e->participantes[0],*B=&e->participantes[1];
+  if(ajustes_esportes_sem_spoiler()||e->estado==0)snprintf(p,sizeof p,"\xc3\x97");
+  else snprintf(p,sizeof p,"%s \xe2\x80\x93 %s",A->pontos[0]?A->pontos:"0",B->pontos[0]?B->pontos:"0");
+  snprintf(m,sizeof m,"%s%s%s",e->detalhe,e->detalhe[0]?", ":"",guia_nome_tela(it->name,nb,sizeof nb));
+  TxtEstilo ep=GD_PAPEL(24,700),em=GD_PAPEL(20,600);
+  float pw=gd_larg(ep,p),mw=fminf(gd_larg(em,m),r.w-40.0f-176.0f-pw),v=gv_ff_tinta(f);
+  GfxRect c={r.x+20.0f,r.y+r.h-80.0f,16.0f+36.0f+12.0f+pw+12.0f+36.0f+14.0f+mw+24.0f,60.0f};
+  if(f>0)gd_sombra(c,30,.65f*f);
+  gd_cor(c,30,GD_COM_ALFA(NV_C_HOME21_C_0B0D10,190),1-f);gd_cor(c,30,GD_PAPEL_COR,f);
+  unsigned ink=gd_mistura(NV_C_TEXT_PRIMARY,GD_PAPEL_TINTA,v);
+  float x=c.x+16.0f;
+  for(int k=0;k<2;k++){const EspParticipante *q=k?B:A;GLuint t=q->logo[0]?tex_obter_larg(q->logo,36):0;
+    if(t)gfx_logo((GfxRect){x,c.y+12,36,36},t,1);else gd_tx(GD_PAPEL(17,600),q->sigla,ink,x,c.y+20,40);
+    x+=48.0f;if(!k){gd_tx(ep,p,ink,x,c.y+(60-gd_caixa(ep))*.5f,pw+4);x+=pw+12.0f;}}
+  gd_tx(em,m,gd_mistura(NV_C_GLASS_FG_88,GD_PAPEL_TINTA,v),x+2.0f,c.y+(60-gd_caixa(em))*.5f,mw+4);
+}
 /* Control row (M-01..M-05): Multiview + layout pills (2, 1+2, 2x2) + Limits + Back. */
 static void mv_topo(void){
   float y=MV_CTRL_Y,x=48.0f;
-  x+=gd_tx(GD_TITLE,i18n("Multiview"),NV_C_GLASS_FG,x,y+(56.0f-gd_caixa(GD_TITLE))*0.5f,220.0f)+40.0f;
+  x+=gd_tx(GD_TITLE,i18n(mv_tem_jogo()?"Jogos ao vivo":"Multiview"),NV_C_GLASS_FG,x,y+(56.0f-gd_caixa(GD_TITLE))*0.5f,220.0f)+40.0f;
   static const char *const m_ico[3]={"aj_columns-2","aj_layout-panel-left","aj_layout-grid"};
   static const char *const m_lbl[3]={"2","1 + 2","2 × 2"};
   for(int i=0;i<3;i++){
@@ -226,6 +263,7 @@ static int mv_quick_audio_slot(int slot){
 #define MV_LEG_H 55.0f
 static void mv_slot_overlay(int i,G5Item *it,GfxRect r,float f,int pausado){
   char fonte[96],disp[160],sub[160];
+  if(!pausado&&!restricted(it)&&mv_jogo_de(i)){mv_slot_placar(mv_jogo_de(i),it,r,f);return;}
   mv_fonte_nome(mv_fonte[i],fonte,sizeof fonte);
   int cnum=mv_canal_num(it->id);
   if(cnum>0)snprintf(sub,sizeof sub,i18n("Canal %d"),cnum);
@@ -531,7 +569,7 @@ static void mv_tick(void){
   unsigned agora=SDL_GetTicks();
   int extras=video_mv_max();
   static int main_ant=-1;
-  mv_boxes_step(agora);
+  mv_boxes_step(agora);mv_jogo_passo(agora);
   if(!modal_tela(screen)&&focus>=mode&&focus<4)focus=mode-1;
   /* Se a promocao de audio bateu no limite da conta/falhou e existe anterior
    * valido, restaura o indicador para o audio realmente disponivel. */
@@ -1057,4 +1095,22 @@ static int mv_event_arrow(SDL_Keycode k){
   }
   nav_spatial(k);
   return 1;
+}
+void g5ui_multiview_jogos(const struct CanalListaJuntos *j){
+  int m=j->n>3?4:j->n>2?3:2;
+  memset(mv_jogo,0,sizeof mv_jogo);memset(mv_jogo_canal,0,sizeof mv_jogo_canal);
+  g5ui_open(mv_tela_modo(m));   /* poe no quadro 0 o canal do ar */
+  mv_target=-1;
+  for(int i=0;i<j->n&&i<4;i++){
+    if(i||strcmp(mv_items[0].id,j->id[0])){
+      const char *id;int g=-1;MvPick p;
+      for(int k=0;guia_canal_regra_campos(k,NULL,NULL,NULL,NULL,NULL);k++)if(guia_canal_campos(k,&id,NULL,NULL,NULL,NULL)&&!strcmp(id,j->id[i])){g=k;break;}
+      if(g<0)continue;
+      mv_pick_fill(&p,g,NULL);mv_items[i]=p.it;snprintf(mv_fonte[i],sizeof mv_fonte[0],"%s",p.fonte_key);
+      if(i)mv_born[i]=SDL_GetTicks();
+      if(i>=mv_count)mv_count=i+1;
+    }
+    mv_jogo[i]=j->ev[i];snprintf(mv_jogo_canal[i],sizeof mv_jogo_canal[0],"%s",mv_items[i].id);
+  }
+  mv_target=0;focus=0;
 }

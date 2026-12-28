@@ -10,6 +10,7 @@
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 #include "aovivo.h"
+#include "esportes.h"
 
 // Pedidos a app.c. `origem` e o canal que estava no ar quando a lista abriu.
 enum {
@@ -27,6 +28,10 @@ int  canallista_abrir_em(const char *id); // vindo do guia rapido, na linha dele
 // O jogo que passa no canal do ar (canaljogo.inc): o botao Jogo e a folha dele.
 int  canallista_tem_jogo(void);
 int  canallista_jogo(void);
+// VARIOS JOGOS JUNTOS (M-11): os canais e os jogos escolhidos, o do ar primeiro.
+#define CL_JUNTOS 4
+typedef struct CanalListaJuntos { int n; char id[CL_JUNTOS][96]; EspEvento ev[CL_JUNTOS]; } CanalListaJuntos;
+int  canallista_pediu_juntos(CanalListaJuntos *j);
 // Preenche a linha do jogo para o OSD, com a faixa do programa no ar. 0 = sem jogo.
 int  canallista_jogo_osd(const AoVivoEpg *epg, AoVivoJogo *jogo);
 int  canallista_jogo_rever(int idx);      // OK num lance; -1 = mostrar o placar oculto
