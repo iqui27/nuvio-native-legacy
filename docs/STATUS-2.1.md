@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-28 17:50 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-28 18:00 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -21,7 +21,7 @@ Atualizado em **2026-12-28 17:50 UTC**. Este arquivo é o ponto público de reto
 
 ## Estado verificado agora
 
-- `origin/integracao/2.1`: **`6fcbbbfe6`** — head publicado depois do merge server-only [#1473](https://github.com/iqui27/nuvio-native-legacy/pull/1473), separado da #1450.
+- `origin/integracao/2.1`: **`524e38075`** — head publicado depois da documentação [#1474](https://github.com/iqui27/nuvio-native-legacy/pull/1474); o último commit de código foi o server-only [#1473](https://github.com/iqui27/nuvio-native-legacy/pull/1473), separado da #1450.
 - A fila de bugs desta sessão foi mergeada em 2026-12-28: #1430–#1439, #1447, #1456, #1457, #1459, #1460, #1461, #1462, #1463, #1464, #1466, #1467, #1465, #1468, #1469 e #1473; a documentação anterior entrou pela #1471/#1472. Nada disso foi squash/rebaseado; os merge commits foram preservados. As PRs externas/originais #1426, #1441, #1444 e #1425 foram fechadas como substituídas pelas PRs carregadas/corrigidas.
 - A triagem fina das **80 issues abertas** foi concluída nesta data. Cópia versionada: [`docs/issues/triagem-80-issues-2026-12-27.md`](issues/triagem-80-issues-2026-12-27.md).
 - Resultado da triagem: 2 candidatas fortes a fechar, 20 provavelmente corrigidas mas dependentes de validação, 18 ainda abertas, 21 parcialmente abertas, 8 features ausentes, 9 suporte/decisão de produto e 2 duplicadas/associadas. Complexidade: 11 P, 41 M, 28 G.
@@ -43,7 +43,7 @@ Atualizado em **2026-12-28 17:50 UTC**. Este arquivo é o ponto público de reto
 
 - [#1473](https://github.com/iqui27/nuvio-native-legacy/pull/1473) foi aberta como split server-only da [#1450](https://github.com/iqui27/nuvio-native-legacy/pull/1450), preservando autoria de Henrique no commit `6fcbbbfe6`: a trilha internacional do Oscar no worker vai de 71 para 78 filmes e corrige o título de Forrest Gump. Validação: `node --check` e `teste-conquista.mjs` com Node v24.24.0 passaram; CI/Review/GitGuardian ficaram verdes. O merge foi fast-forward para `6fcbbbfe6`; deploy de produção continua separado e pendente.
 - [#1440](https://github.com/iqui27/nuvio-native-legacy/pull/1440) foi destravada e empurrada em `cc9114e62`: os 62 blocos de conflito das 31 tabelas i18n foram unidos em ordem posicional e a reestruturação nova de Ajustes foi preservada. Gate `PASS=34 WARN=0 SKIP=0 FAIL=0`; `tests/ajustes_ux_dados.sh` e `tests/ajustes_tri.sh` passaram; CI Portable/GitGuardian verde. Capturas 1920×1080 do novo ajuste estão anexadas na PR. Falta somente revisão visual externa/`VEREDITO OK` e confirmação em TV.
-- [#1450](https://github.com/iqui27/nuvio-native-legacy/pull/1450) foi destravada e empurrada em `4dc05fb1c`: o conflito de `src/app.c` uniu OK segurado do Perfil com a seta dos modais; os conflitos i18n foram unidos; a parte de servidor foi removida deste PR porque entrou antes pela #1473. Gate `PASS=34 WARN=0 SKIP=0 FAIL=0`; `f07_contrato_integracao` passou 8/8 em S0/S1 com gcc e `jornadatexto`, `trilhas`, `diarioui` e `trava` passaram; CI Portable/GitGuardian verde. Continua bloqueada por capturas/revisão visual e FPS em TV real.
+- [#1450](https://github.com/iqui27/nuvio-native-legacy/pull/1450) foi destravada e empurrada em `4dc05fb1c`: o conflito de `src/app.c` uniu OK segurado do Perfil com a seta dos modais; os conflitos i18n foram unidos; a parte de servidor foi removida deste PR porque entrou antes pela #1473. Gate `PASS=34 WARN=0 SKIP=0 FAIL=0`; `f07_contrato_integracao` passou 8/8 em S0/S1 com gcc e `jornadatexto`, `trilhas`, `diarioui` e `trava` passaram; CI Portable/GitGuardian verde. Capturas antes × depois 1920×1080 do Perfil e das jornadas foram anexadas na PR; continua bloqueada por revisão visual externa e FPS em TV real.
 - Em worktree descartável, #1445, #1452, #1451 e #1448 foram mergeadas nesta ordem sobre a integração sem conflitos textuais. Nessa árvore combinada, a camada portable passou e os módulos `farol_escolha`, `sense_acao`, `aio_wave4_test`, `hub_aiostreams_lote1`, `hub_aiostreams_contratos`, `juntos_rejoin` e `juntos_ux_i18n` passaram; `plateia_shot` exige `PLATEIA_ART`/diretório de saída e foi executado separadamente com `PLATEIA_ART=/tmp/plateia-art`, terminando com `plateia: 0 falha(s)` e 131 PNGs. Isso valida a combinação técnica, mas **não** substitui a aprovação visual externa nem FPS/TV física.
 
 ## PRs da fila de bugs desta sessão
@@ -145,7 +145,7 @@ Resultado final da árvore mergeada: **`PASS=56 WARN=0 SKIP=0 FAIL=0`**. A únic
 
 ## Outras PRs abertas fora da fila executada aqui
 
-Estado revalidado em 2026-12-28 17:50 UTC. As PRs externas pequenas de bug que podiam ser validadas em host já foram carregadas/corrigidas e mergeadas (#1464, #1466, #1467, #1465); a externa #1469 também entrou após validação host. O restante é visual, draft, feature de fluxo, dependente de hardware ou bloqueado por compliance; não deve ser mergeado automaticamente.
+Estado revalidado em 2026-12-28 18:00 UTC. As PRs externas pequenas de bug que podiam ser validadas em host já foram carregadas/corrigidas e mergeadas (#1464, #1466, #1467, #1465); a externa #1469 também entrou após validação host. O restante é visual, draft, feature de fluxo, dependente de hardware ou bloqueado por compliance; não deve ser mergeado automaticamente.
 
 | PR | Branch/estado observado | Estado para continuidade |
 |---|---|---|
@@ -153,7 +153,7 @@ Estado revalidado em 2026-12-28 17:50 UTC. As PRs externas pequenas de bug que p
 | [#1468](https://github.com/iqui27/nuvio-native-legacy/pull/1468) | `devin/1798470174-sense-servidor-palavra` | Mergeada em `03b7aa9c0`; deploy de produção do serviço continua pendente e separado. |
 | [#1440](https://github.com/iqui27/nuvio-native-legacy/pull/1440) | `feat/ajuste-cartoes` | Head `cc9114e62`, mergeável. Gate/CI verdes e capturas 1920×1080 anexadas; falta só `VEREDITO OK` externo e confirmação em TV. |
 | [#1448](https://github.com/iqui27/nuvio-native-legacy/pull/1448) | `feat/plateia-tv` | Head `b09d1ad9b`, mergeável. Gate `PASS=44 FAIL=0`, CI verde e 131 capturas pós-merge; combinação técnica com #1445/#1451/#1452 passou. Falta `VEREDITO OK` externo sobre as capturas atuais. |
-| [#1450](https://github.com/iqui27/nuvio-native-legacy/pull/1450) | `fix/perfil-movimento-estudo` | Head `4dc05fb1c`, mergeável, sem diff de servidor depois da #1473. Gate/CI verdes e testes de módulo passaram; falta capturas/`VEREDITO OK` e FPS em TV real. |
+| [#1450](https://github.com/iqui27/nuvio-native-legacy/pull/1450) | `fix/perfil-movimento-estudo` | Head `4dc05fb1c`, mergeável, sem diff de servidor depois da #1473. Gate/CI verdes e testes de módulo passaram; falta `VEREDITO OK` externo e FPS em TV real. |
 | [#1451](https://github.com/iqui27/nuvio-native-legacy/pull/1451) | `fix/home-hero-acetinado-paginacao` | Head `eee1d1022`, mergeável. Merge limpo validado com `PASS=36 FAIL=0`; capturas estão na PR, mas falta `VEREDITO OK` externo e validação em TV física. |
 | [#1452](https://github.com/iqui27/nuvio-native-legacy/pull/1452) | `fix/hub-aiostreams-campos` | Head `aef3ba652`. Merge limpo com a integração `6ac06b229`; falhas objetivas Linux de compilação/link foram corrigidas na própria branch. Gate local `PASS=42 WARN=0 SKIP=0 FAIL=0`; GitHub Portable/GitGuardian verdes; capturas antes/depois 1920×1080 estão incorporadas no corpo da PR. Continua bloqueada por revisão visual externa (`VEREDITO OK`) e pelos checks físicos LG C9/QR descritos na PR. A medição TCL FPS citada no corpo é anterior ao merge com a integração. |
 | [#1453](https://github.com/iqui27/nuvio-native-legacy/pull/1453) | `lote/fluxo05-1s-guia-recovery` | Fluxo visual/movimento; exige revisão visual e de fluxo. Validação local do merge limpo sobre `a6297bf0e`: camada portable passou, mas `varredura-i18n` reprovou com 10 achados novos por strings de usuário fora das tabelas i18n (`PASS=34 WARN=0 SKIP=0 FAIL=1`). Além disso há sobreposição funcional com a #1470 em fonte do canal/PIN; resolver a duplicidade antes de gastar revisão visual. |
@@ -184,7 +184,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 5. **#1428/#1457/#1461:** validar seek longo para trás em webOS/Android e despedida/segundo plano em Samsung; os demais padrões de logs continuam abertos.
 6. **#1284/#1439:** validar com a fonte original o caso específico de 24/2.028 canais.
 7. **#1334/#1436:** concluir gate macOS, captura/revisão visual, build .NET Tizen e canário Samsung.
-8. **Avaliação visual do Bob:** #1440 (`cc9114e62`), #1445 (`da7eb26eb`), #1448 (`b09d1ad9b`), #1451 (`eee1d1022`) e #1452 (`aef3ba652`) estão tecnicamente preparadas/verdes e com capturas na PR; todas aguardam `VEREDITO OK`/aprovação visual explícita antes de merge. #1450 (`4dc05fb1c`) também está tecnicamente verde, mas ainda sem capturas 1920×1080 suficientes.
+8. **Avaliação visual do Bob:** #1440 (`cc9114e62`), #1445 (`da7eb26eb`), #1448 (`b09d1ad9b`), #1451 (`eee1d1022`) e #1452 (`aef3ba652`) estão tecnicamente preparadas/verdes e com capturas na PR; todas aguardam `VEREDITO OK`/aprovação visual explícita antes de merge. #1450 (`4dc05fb1c`) também está tecnicamente verde e agora tem capturas antes × depois 1920×1080; aguarda o mesmo `VEREDITO OK` e FPS em TV real.
 9. **#1452:** além do `VEREDITO`, manter os checks físicos LG C9/QR descritos na PR; a medição TCL FPS citada é anterior ao merge.
 10. **PRs visuais/drafts/compliance restantes:** #1429, #1453, #1454 e #1470 não foram validadas para merge aqui; não mergear sem capturas/revisão visual, FPS/validação em TV real quando aplicável e limpeza dos segredos da #1470.
 11. As sessões auxiliares antigas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
