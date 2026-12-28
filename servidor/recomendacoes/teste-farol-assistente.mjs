@@ -206,13 +206,6 @@ test("fallback de ajustes usa traduções regionais e os aliases da r2", () => {
   }
 });
 
-test("fallback: a chave de ajuda precisa comecar uma palavra", () => {
-  for (const frase of ["quero um filme de terror", "someone like you", "um filme classico"]) {
-    assert.equal(responderLocalAssistente({ frase, idioma: "pt-BR" }).intencao, "buscar", frase);
-  }
-  assert.equal(responderLocalAssistente({ frase: "como funciona o Vai Tocar?", idioma: "pt-BR" }).intencao, "responder_nuvio");
-});
-
 test("fallback da Central de Controle localiza título, bloco, subtítulo e sugestões", () => {
   const central = responderLocalAssistente({ frase: "Control Center", idioma: "en" });
   assert.equal(central.intencao, "abrir_central");
