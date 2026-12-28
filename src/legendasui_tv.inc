@@ -28,8 +28,9 @@ static void ltvFontesDo(const char *cod, int soAddon) {
 int legendasui_total_todas(void) {
   capturar();
   agrupar();
-  int n = 0, limite = gruposTodas();
-  for (int g = 0; g < limite; g++) n += grupos[g].n;
+  int n = 0;
+  for (int g = 0; g < nGruposV; g++)
+    if (idiomaEmTodas(grupos[g].cod)) n += grupos[g].n;
 #ifdef NV_TB_QUEIMA
   if (queimarVisivel())
     for (int i = 0; i < nEmbVivo(); i++) if (queimaNaLista(i)) n++;
@@ -47,9 +48,8 @@ static void ltvMontar(void) {
   } else {
     ltvPor(LT_NENHUMA, 0, 0);
     if (!ltvSlot() && faixas_legenda_temporaria_ativa()) ltvPor(LT_MANTER, 0, 0);
-    int limite = ltvSlot() ? nGruposV : gruposTodas();
-    for (int g = 0; g < limite; g++) {
-      if (ltvSlot() && bloqueadoNaSegunda(grupos[g].cod)) continue;
+    for (int g = 0; g < nGruposV; g++) {
+      if (ltvSlot() ? bloqueadoNaSegunda(grupos[g].cod) : !idiomaEmTodas(grupos[g].cod)) continue;
       ltvPor(LT_CAB, g, grupos[g].n);
       ltvFontesDo(grupos[g].cod, 0);
     }

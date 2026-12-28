@@ -197,6 +197,13 @@ int main(int argc, char **argv) {
     ling_local_legenda2("");
     ltvMontar();
     conferirTodas(3, 2, 1, 1);
+    // A busca tem tres abas. Variantes de pt nao devem deslocar en.
+    ling_local_legenda("pt"); ling_local_legenda2("en");
+    addon(1, "pt", "OpenSubtitles", "Other.srt", "https://h.invalid/2");
+    addon(3, "pt-PT", "SubDL", "Film.srt", "https://h.invalid/4");
+    ltv.modo = LTV_BUSCA;
+    ltvMontar();
+    assert(ltv.nAba == 3 && mesmoGrupo(ltv.abas[0], "pt") && mesmoGrupo(ltv.abas[1], "en"));
     puts("legendasui_425: todas OK");
     return 0;
   }

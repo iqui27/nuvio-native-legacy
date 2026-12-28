@@ -426,16 +426,10 @@ static LuiGrupo grupos[LEGUI_MAX_CAND];
 static int nGruposV;
 // Ordem da lista inteira: preferidos (na ordem), idiomas dos addons (mais
 // resultados primeiro), Desconhecido, os outros so embutidos (pelo nome).
-static int preferenciaGrupo(const char *cod) {
-  if (chaveIdioma(cod)[0])
-    for (int slot = 0; slot < 2; slot++)
-      if (temIdioma(slot) && ling_casa(cod, prefLinha(slot))) return slot;
-  return -1;
-}
 static int rankGrupo(const LuiGrupo *g) {
-  int pref = preferenciaGrupo(g->cod);
-  if (pref >= 0) return pref;
   if (!chaveIdioma(g->cod)[0]) return 3;
+  for (int slot = 0; slot < 2; slot++)
+    if (temIdioma(slot) && mesmoGrupo(g->cod, prefLinha(slot))) return slot;
   return g->nAdd ? 2 : 4;
 }
 static int cmpGrupo(const void *a, const void *b) {
@@ -471,15 +465,12 @@ static void agrupar(void) {
   qsort(grupos, (size_t)nGruposV, sizeof *grupos, cmpGrupo);
 }
 // #1306: filtra a folha Todas, sem descartar candidatos da busca ou da faixa ativa.
-static int filtrarTodas(void) {
-  return !ajustes_legendas_todas() && (temIdioma(0) || temIdioma(1));
-}
-static int gruposTodas(void) {
-  int n = 0;
-  if (!filtrarTodas()) return nGruposV;
-  // rankGrupo coloca os dois idiomas escolhidos no inicio.
-  while (n < nGruposV && preferenciaGrupo(grupos[n].cod) >= 0) n++;
-  return n;
+static int idiomaEmTodas(const char *cod) {
+  if (ajustes_legendas_todas() || (!temIdioma(0) && !temIdioma(1))) return 1;
+  if (!chaveIdioma(cod)[0]) return 0;
+  for (int slot = 0; slot < 2; slot++)
+    if (temIdioma(slot) && ling_casa(cod, prefLinha(slot))) return 1;
+  return 0;
 }
 static void linhaIdiomaCod(const char *cod, int n, const char *prefixo, int slot) {
   char k[96];
@@ -582,7 +573,7 @@ static int queimarVisivel(void) {
 #ifdef NV_TB_QUEIMA
 static int queimaNaLista(int i) {
   const VideoFaixa *f = video_legenda(i);
-  return f && video_tpk_leg_queimavel(i) && (!filtrarTodas() || preferenciaGrupo(f->idioma) >= 0);
+  return f && video_tpk_leg_queimavel(i) && idiomaEmTodas(f->idioma);
 }
 #endif
 static int queimarLigado(void) {
@@ -712,9 +703,9 @@ static void montarLinhas(void) {
     if (estadoSync(alvo)) linhaFixa(LR_SYNC, alvo, alvo ? "m|sync|s" : "m|sync|p");
     // Usar como: Segunda — the main's language is not offered (except with a
     // Signs & Songs main); the rows mark what the chosen slot plays.
-    int limite = alvo ? nGruposV : gruposTodas();
-    for (g = 0; g < limite && nLinhasV < LUI_MAX_LINHAS; g++)
-      if (!alvo || !bloqueadoNaSegunda(grupos[g].cod)) linhaIdioma(&grupos[g], "m|", alvo);
+    for (g = 0; g < nGruposV && nLinhasV < LUI_MAX_LINHAS; g++)
+      if (alvo ? !bloqueadoNaSegunda(grupos[g].cod) : idiomaEmTodas(grupos[g].cod))
+        linhaIdioma(&grupos[g], "m|", alvo);
     if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "m|online");
   }
   // FOCUS BY IDENTITY: find the row with the remembered key; if it vanished
