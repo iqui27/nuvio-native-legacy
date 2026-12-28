@@ -11,6 +11,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef FONTE_SERIE_REAL
+// Sem resposta de ranking, o laco de producao deve tocar as mesmas URLs.
+static void iaAplicar(int *fila, int nf, int pin) { (void)fila; (void)nf; (void)pin; }
+#include "serie.inc"
+#endif
+
 static int falhas;
 #define CONFERE(c, ...) do { if (!(c)) { falhas++; printf("FALHOU %s:%d: ", __FILE__, __LINE__); \
   printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -43,7 +49,11 @@ static int escolher(Cena *c, int modo, int pedidas, int preferida,
   int fila[16], nf;
   nf = fonteauto_fila(modo, N, preferida, pontos, acima, c->excl,
                       fonteauto_tentativas(modo, pedidas), fila);
+#ifdef FONTE_SERIE_REAL
+  return iaSerie(fila, nf, verificar, falhou, c, tocadas);
+#else
   return fonteauto_primeira(fila, nf, verificar, falhou, c, tocadas);
+#endif
 }
 
 // A REPRODUCAO INTEIRA, como app.c a conduz: escolhe, entrega ao player, e se
