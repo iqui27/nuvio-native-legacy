@@ -3,6 +3,8 @@
 // token nem client_id de verdade. Pendente, 429, 5xx, corpo vazio e HTML NAO
 // encerram; so negado/expirado ou o prazo do expires_in.
 #include "simklauth.h"
+// O relógio sintético precisa esperar a publicação atômica do fio anterior.
+#include "../src/simklauth.c"
 #include "prov_auth_stub.h"
 #include "sync.h"
 #include <assert.h>
@@ -58,7 +60,17 @@ char *rede_baixar_st(const char *url, int seg, const char *const *cab, int *st) 
 #include <unistd.h>
 // avanca o relogio em 1 s por volta ate `ate_ms`, deixando o fio terminar
 static void anda(unsigned ate_ms) {
-  while (teste_agora < ate_ms) { teste_agora += 1000; simklauth_passo(teste_agora); usleep(1500); }
+  for (;;) {
+    // Dormir um tempo fixo deixava o relógio avançar enquanto o poll ainda
+    // lia teste_agora. Uma máquina ocupada simulava intervalos menores.
+    for (int i = 0; fioVivo && !fioPronto; i++) {
+      assert(i < 5000);
+      usleep(1000);
+    }
+    if (teste_agora >= ate_ms) break;
+    teste_agora += 1000;
+    simklauth_passo(teste_agora);
+  }
 }
 
 // Optional in simklauth.c, but macOS does not link a weak symbol nobody defines.
