@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-28 21:45 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-28 22:20 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -21,7 +21,7 @@ Atualizado em **2026-12-28 21:45 UTC**. Este arquivo é o ponto público de reto
 
 ## Estado verificado agora
 
-- `origin/integracao/2.1`: **`9741ab7a2`** — head publicado depois do merge server-only [#1482](https://github.com/iqui27/nuvio-native-legacy/pull/1482). Também entraram nesta rodada [#1479](https://github.com/iqui27/nuvio-native-legacy/pull/1479), [#1480](https://github.com/iqui27/nuvio-native-legacy/pull/1480) e [#1481](https://github.com/iqui27/nuvio-native-legacy/pull/1481); deploy de produção dos serviços continua separado.
+- `origin/integracao/2.1`: **`ec28b588f`** — head publicado depois da documentação [#1486](https://github.com/iqui27/nuvio-native-legacy/pull/1486); antes disso entrou o server-only [#1482](https://github.com/iqui27/nuvio-native-legacy/pull/1482). Também entraram nesta rodada [#1479](https://github.com/iqui27/nuvio-native-legacy/pull/1479), [#1480](https://github.com/iqui27/nuvio-native-legacy/pull/1480) e [#1481](https://github.com/iqui27/nuvio-native-legacy/pull/1481); deploy de produção dos serviços continua separado.
 - A fila de bugs desta sessão foi mergeada em 2026-12-28: #1430–#1439, #1447, #1456, #1457, #1459, #1460, #1461, #1462, #1463, #1464, #1466, #1467, #1465, #1468, #1469 e #1473; a documentação anterior entrou pela #1471/#1472. Nada disso foi squash/rebaseado; os merge commits foram preservados. As PRs externas/originais #1426, #1441, #1444 e #1425 foram fechadas como substituídas pelas PRs carregadas/corrigidas.
 - A triagem fina das **80 issues abertas** foi concluída nesta data. Cópia versionada: [`docs/issues/triagem-80-issues-2026-12-27.md`](issues/triagem-80-issues-2026-12-27.md).
 - Resultado da triagem: 2 candidatas fortes a fechar, 20 provavelmente corrigidas mas dependentes de validação, 18 ainda abertas, 21 parcialmente abertas, 8 features ausentes, 9 suporte/decisão de produto e 2 duplicadas/associadas. Complexidade: 11 P, 41 M, 28 G.
@@ -67,6 +67,7 @@ Bob respondeu na sessão Devin `765676b070be46189f11eae9fd045407`: **“Aprovo v
 - [#1482](https://github.com/iqui27/nuvio-native-legacy/pull/1482) entrou em `9741ab7a2` como split server-only da [#1475](https://github.com/iqui27/nuvio-native-legacy/pull/1475), preservando autoria de Henrique: `?pecas=1` faz a IA devolver só a pergunta estruturada de séries/pessoas e ficha não aceita data/elenco/nota inventados pela IA. Validação: Node v24 `teste-farol-assistente.mjs` 11/11 e portable `PASS=34 WARN=0 SKIP=0 FAIL=0`; CI/Review/GitGuardian verdes. Deploy de produção continua pendente.
 - [#1478](https://github.com/iqui27/nuvio-native-legacy/pull/1478) foi mergeada dentro da branch da [#1470](https://github.com/iqui27/nuvio-native-legacy/pull/1470), não diretamente na integração. Verificação por ancestralidade: a head da [#1453](https://github.com/iqui27/nuvio-native-legacy/pull/1453), `b6445464e`, já está contida em `feat/tv-ao-vivo-windows`. A #1453 continua aberta no GitHub; não fechei porque a #1470 ainda não entrou.
 - `git merge-tree` contra `9741ab7a2` mostra merge limpo, sem conflitos, para as 6 PRs visuais aprovadas #1440/#1445/#1448/#1450/#1451/#1452. Isso não substitui validação física; apenas remove o risco atual de rebase/conflito.
+- [#1470](https://github.com/iqui27/nuvio-native-legacy/pull/1470): os incidentes GitGuardian `44107367`/`44300828` foram classificados como falsos positivos e fechados pela API com autorização explícita do Bob; o check run `148839657` ficou `skipped`. Isso destrava compliance, mas não altera as pendências de captura, revisão visual e validação física.
 - [#1475](https://github.com/iqui27/nuvio-native-legacy/pull/1475) está aberta como PR empilhada em `sense/bloco1-parar-de-errar`. Validação host do head `87350f97d`: servidor 11/11, `tools/idiomas.py` ok, `tests/sense_peca.sh` e `tests/sense_acao.sh` PASS; portable contra a branch-mãe `PASS=33 FAIL=1`, único FAIL `varredura-i18n` com 172 achados novos. `filmografia`/`filmo_pessoa` não rodam neste Linux por dependerem de `/Volumes` do Mac. Ela tem UI/movimento e não deve entrar na branch da #1445 antes de decisão, porque mudaria o head `da7eb26eb` e invalidaria o `VEREDITO OK` já registrado.
 
 ## PRs da fila de bugs desta sessão
@@ -168,7 +169,7 @@ Resultado final da árvore mergeada: **`PASS=56 WARN=0 SKIP=0 FAIL=0`**. A únic
 
 ## Outras PRs abertas fora da fila executada aqui
 
-Estado revalidado em 2026-12-28 21:45 UTC. As PRs externas pequenas de bug que podiam ser validadas em host já foram carregadas/corrigidas e mergeadas (#1464, #1466, #1467, #1465); a externa #1469 também entrou após validação host. O restante é visual, draft, feature de fluxo, dependente de hardware ou bloqueado por compliance; não deve ser mergeado automaticamente.
+Estado revalidado em 2026-12-28 22:20 UTC. As PRs externas pequenas de bug que podiam ser validadas em host já foram carregadas/corrigidas e mergeadas (#1464, #1466, #1467, #1465); a externa #1469 também entrou após validação host. O restante é visual, draft, feature de fluxo, dependente de hardware ou bloqueado por compliance; não deve ser mergeado automaticamente.
 
 | PR | Branch/estado observado | Estado para continuidade |
 |---|---|---|
@@ -185,7 +186,7 @@ Estado revalidado em 2026-12-28 21:45 UTC. As PRs externas pequenas de bug que p
 | [#1453](https://github.com/iqui27/nuvio-native-legacy/pull/1453) | `lote/fluxo05-1s-guia-recovery` | Head `b6445464e` já está contida na branch da #1470 depois da #1478. Não fechar/mergear separadamente sem decidir o destino da #1470; validação visual/i18n da tela final continua pendente. |
 | [#1454](https://github.com/iqui27/nuvio-native-legacy/pull/1454) | `lote/fluxo11-08-player-revela` | Draft de fluxo/player; não mexer enquanto draft/fluxo ativo. |
 | [#1429](https://github.com/iqui27/nuvio-native-legacy/pull/1429) | `fix/vidro-preto` | Draft visual/GPU; exige validação na LG C9. |
-| [#1470](https://github.com/iqui27/nuvio-native-legacy/pull/1470) | `feat/tv-ao-vivo-windows` | Head `64fe8c500`, mergeável no GitHub e Portable verde depois da #1478. GitGuardian continua vermelho com 2 incidentes; inspeção sem expor valores indica ao menos um caso sintético de teste, mas nada foi suprimido/rewriteado porque é gate de compliance. Também faltam capturas, revisão visual e validações físicas. |
+| [#1470](https://github.com/iqui27/nuvio-native-legacy/pull/1470) | `feat/tv-ao-vivo-windows` | Head `64fe8c500`, mergeável no GitHub e Portable verde depois da #1478. Compliance destravado: incidentes GitGuardian fechados como `false_positive` e check `skipped` com autorização do Bob. Também faltam capturas, revisão visual e validações físicas. |
 
 ## Sessões auxiliares suspensas na pausa por cota de 2026-12-27
 
@@ -212,7 +213,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 7. **#1334/#1436:** concluir gate macOS, captura/revisão visual, build .NET Tizen e canário Samsung.
 8. **Validação física/T3:** usar [`docs/HANDOFF-T3-VALIDACAO-FISICA.md`](HANDOFF-T3-VALIDACAO-FISICA.md). A avaliação visual do Bob foi concluída em 2026-12-28 18:13 UTC para #1440 (`cc9114e62`), #1445 (`da7eb26eb`), #1448 (`b09d1ad9b`), #1450 (`4dc05fb1c`), #1451 (`eee1d1022`) e #1452 (`aef3ba652`). Nenhuma dessas 6 foi mergeada ainda; o próximo agente deve primeiro cumprir os checks físicos/TV listados no handoff e revalidar gates/CI se algum head mudar.
 9. **#1452:** manter os checks físicos LG C9/QR descritos na PR; a medição TCL FPS citada é anterior ao merge.
-10. **PRs visuais/drafts/compliance restantes:** #1429, #1454, #1470 e #1475 não foram validadas para merge aqui; não mergear sem capturas/revisão visual, FPS/validação em TV real quando aplicável, limpeza/decisão dos segredos da #1470 e solução dos 172 achados i18n da #1475. A #1453 já está contida na branch da #1470, mas a tela final continua pendente.
+10. **PRs visuais/drafts restantes:** #1429, #1454, #1470 e #1475 não foram validadas para merge aqui; não mergear sem capturas/revisão visual, FPS/validação em TV real quando aplicável, solução dos 172 achados i18n da #1475. A #1453 já está contida na branch da #1470, mas a tela final continua pendente.
 11. As sessões auxiliares antigas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
 
 ### Validação física/visual pendente
