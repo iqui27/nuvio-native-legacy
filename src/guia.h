@@ -153,6 +153,11 @@ void guia_preview_rect(float *x, float *y, float *w, float *h);
 // O CatItem do canal de um lembrete (e a origem para a busca de fonte): o do
 // guia quando a lista esta carregada, senao so id + nome guardados. 0 sem id.
 typedef struct { char id[80]; char nome[140]; int altura; } GuiaVariante;
+// TROCAR A FONTE (J-25): as versoes do mesmo canal em todas as fontes ligadas.
+typedef struct { char id[80], nome[140], fonte[80]; int altura, f, uso; } GuiaOutra;
+int guia_canal_outras(const char *id, GuiaOutra *o, int max);   // [0] = a que esta em uso
+const char *guia_canal_fonte_em_uso(const char *id);
+int guia_canal_trocar(const char *id, const char *para);        // 0 = nao gravou
 // Group variants preserve provider IDs and labels; preferred successful source first.
 int  guia_variantes(const char *id, GuiaVariante *out, int max);
 const char *guia_canal_grupo_id(const char *id);

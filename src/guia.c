@@ -3499,13 +3499,40 @@ static int previewFocoEh(const char *id) {
   return previewId[0] && id && id[0] && !strcmp(guia_canal_grupo_id(previewId), guia_canal_grupo_id(id));
 }
 
+// De onde o canal vai abrir de verdade: com a fonte trocada, a da outra lista.
+static void pedidoOrigem(const GCanal *c) {
+  c = varianteMelhor(c);
+  snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
+  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
+}
 static void previewPedir(GCanal *c) {
   if (!c || !c->id[0] || !gLiberado(c)) return;
   canalParaItem(c, &pedPreviewItem);
-  snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
-  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
+  pedidoOrigem(c);
   snprintf(previewId, sizeof previewId, "%s", c->id);
   pedPreview = 1;
+}
+int guia_canal_trocar(const char *id, const char *para) {
+  GCanal *c = canalPorId(id), *v = canalPorId(para);
+  char buf[GTROCA_MAX * 162], *p = buf;
+  int r, t, mesma;
+  if (!c || !v) return 0;
+  r = varianteRaiz((int)(c - canais)); c = &canais[r];
+  mesma = varianteRaiz((int)(v - canais)) == r;
+  t = trocaDe(c->id);
+  if (t >= 0) { memmove(&gTroca[t], &gTroca[t + 1], (size_t)(nTroca - t - 1) * sizeof *gTroca); nTroca--; }
+  // Dentro da mesma linha, a preferida ja tem arquivo proprio.
+  if (mesma) guia_variante_tocou(v->id);
+  else {
+    if (nTroca == GTROCA_MAX) { memmove(gTroca, gTroca + 1, (GTROCA_MAX - 1) * sizeof *gTroca); nTroca--; }
+    snprintf(gTroca[nTroca].de, 80, "%s", c->id); snprintf(gTroca[nTroca++].para, 80, "%s", v->id);
+  }
+  buf[0] = 0;
+  for (t = 0; t < nTroca; t++) p += sprintf(p, "%s\t%s\n", gTroca[t].de, gTroca[t].para);
+  dados_gravar(trocaArq, buf);
+  // A previa deste canal passa para a fonte nova na hora.
+  if (previewFocoEh(c->id)) previewPedir(c);
+  return 1;
 }
 // Para o preview (sair do guia, desligar o preview). Quem para e o app: a
 // sessao e do player.
@@ -3850,7 +3877,7 @@ static void acaoOk(void) {
 // quando a lista ja esta carregada; senao so a identidade guardada.
 int guia_item_do_canal(const char *id, const char *nome, const char *base, CatItem *it) {
   GCanal *c = canalPorIdBase(id, base);
-  if (c) { canalParaItem(c, it); snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base); snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo); return 1; }
+  if (c) { canalParaItem(c, it); pedidoOrigem(c); return 1; }
   if (!id || !id[0]) return 0;
   memset(it, 0, sizeof *it);
   snprintf(it->imdb, sizeof it->imdb, "%s", id);
@@ -3879,8 +3906,7 @@ static void pedirCanal(GCanal *c) {
   }
   pedPreview = 0; previewId[0] = 0; previewPreso = 0;
   canalParaItem(c, &pedido);
-  snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
-  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
+  pedidoOrigem(c);
   guia_registrar_reproducao(c->id);
   pediuCanal = 1;
   // No overlay o OK TROCA o canal e volta ao video: ficar aberto por cima da
@@ -3917,8 +3943,7 @@ static int zapAlvo(const char *idAtual, int dir, CatItem *saida, int aplicar) {
   if (i >= n) return 0;
   canalParaItem(&canais[idx], saida);
   // A origem so muda quando o zap VAI tocar; o banner do zapping so espia.
-  if (aplicar) { snprintf(pedidoBase, sizeof pedidoBase, "%s", canais[idx].base);
-    snprintf(pedidoTipo, sizeof pedidoTipo, "%s", canais[idx].tipo); }
+  if (aplicar) { pedidoOrigem(&canais[idx]); }
   return 1;
 }
 int guia_zap(const char *idAtual, int dir, CatItem *saida) {
@@ -3953,8 +3978,7 @@ int guia_zap_ponta(int dir, CatItem *saida) {
     int idx = inteira ? k : zapL[k];
     if (!varianteVisivel(idx) || !gLiberado(&canais[idx])) continue;
     canalParaItem(&canais[idx], saida);
-    snprintf(pedidoBase, sizeof pedidoBase, "%s", canais[idx].base);
-    snprintf(pedidoTipo, sizeof pedidoTipo, "%s", canais[idx].tipo);
+    pedidoOrigem(&canais[idx]);
     return 1;
   }
   return 0;
@@ -4019,8 +4043,7 @@ int guia_numero_canal(int numero, CatItem *saida, char *fonte, size_t nf, int ap
   if (saida) {
     canalParaItem(&canais[idx], saida);
     if (aplicar) {
-    snprintf(pedidoBase, sizeof pedidoBase, "%s", canais[idx].base);
-    snprintf(pedidoTipo, sizeof pedidoTipo, "%s", canais[idx].tipo);
+    pedidoOrigem(&canais[idx]);
   }
   }
   return 1;

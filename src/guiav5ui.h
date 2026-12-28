@@ -19,6 +19,7 @@ int g5ui_event(const SDL_Event *e);
 void g5ui_update(void);
 int g5ui_draw(void);
 int g5ui_changed(void);
+int g5ui_pediu_ajustes_tv(void);    /* the live TV page of the app settings (consumes) */
 int g5ui_pediu_minha_noite(void);   /* "Minha noite" chip (consumes) */
 int g5ui_livetv_diag_requested(char *canal, size_t n);
 int g5ui_play(CatItem *item, char *url, size_t cap);

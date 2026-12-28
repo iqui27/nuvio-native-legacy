@@ -62,70 +62,141 @@ static float gf_pilula(int id,const char *ic,const char *t,float x,float y){
   float p=gd_pad_pilula;gd_pad_pilula=16;float w=gd_pilula(id,ic,t,x,y,56,0);gd_pad_pilula=p;return w+12;
 }
 
-/* --- G-04 · Opcoes do Guia --------------------------------------------------- */
+/* --- J-21 a J-23 · Opcoes do Guia -------------------------------------------- *
+ * So o que muda o que se ve agora. Cada escolha abre na propria folha e o foco
+ * volta para a linha; o resto mora em «Todos os ajustes da TV ao vivo». */
 static int gf_fontes_ligadas(void){GuiaFonteSaude f;int n=0;for(int i=0;guia_fonte_saude(i,&f);i++)n+=guia_fonte_ligada(i)!=0;return n;}
+static int gd_op_ordem(void){return ajustes_guia_ordem()!=0;}
+/* O que o Guia mostra agora: id do filtro, ou da fonte. */
+static int gd_op_mostra(void){
+  int sport=gd_filtro_cat("sport"),film=gd_filtro_cat("film");GuiaFonteSaude f;
+  if(gv_past())return 5102;
+  if(gv_fonte[0])for(int i=0;guia_fonte_saude(i,&f);i++)if(f.chave&&!strcmp(gv_fonte,f.chave))return GD_OP_FONTE_ID+i;
+  if(!gv_grupo[0])return 5100;
+  if(!strcmp(gv_grupo,GV_FAV))return 5101;
+  if(!strcmp(gv_grupo,GV_RECENT))return 5103;
+  if(sport>=0&&!strcmp(gv_grupo,gv_cat[sport]))return 5104;
+  if(film>=0&&!strcmp(gv_grupo,gv_cat[film]))return 5105;
+  return 0;
+}
+static int gd_op_escolhido(int sub){
+  if(sub==5120){int m=gd_op_mostra();return m?m:5100;}
+  if(sub==5121)return !guia_preview_ligado()?5127:ajustes_guia_previa_destacar()?5125:5126;
+  if(sub==5110)return gd_doca_alta?5129:5128;
+  return gd_op_ordem()?5131:5130;
+}
+static const struct{int id;const char *t,*i;}GD_OP_FILTRO[]={
+  {5100,"Ao vivo","aj_radio"},{5101,"Favoritos","aj_star"},{5103,"Recentes","aj_clock-3"},
+  {5104,"Esportes","aj_trophy"},{5105,"Filmes","aj_film"},{5102,"Rever (guia)","aj_history"}};
+static void gd_op_escolha(void){
+  int s=gd_op_sub,sel=gd_op_escolhido(s);char a[160];GuiaFonteSaude f;
+#define M(i) ((i)==sel?GF_MARCA:GF_NADA)
+  if(s==5120){
+    int nf=gf_fontes_ligadas(),mostra=nf>1?(nf>4?4:nf):0;
+    gf_abrir(mostra?1:0,6+mostra,0,i18n("Mostrar"));
+    for(int i=0;i<6;i++)gf(GD_OP_FILTRO[i].id,GD_OP_FILTRO[i].i,gd_ctx(GD_OP_FILTRO[i].t),NULL,NULL,M(GD_OP_FILTRO[i].id));
+    if(mostra){   /* tres a vista: a janela anda com o foco e deixa a proxima aparecendo */
+      static int topo;int foco=-1;
+      gf_grupo(i18n("Ver só uma fonte"));
+      for(int i=0,n=0;guia_fonte_saude(i,&f);i++)if(guia_fonte_ligada(i)){if(focus==GD_OP_FONTE_ID+i)foco=n;n++;}
+      topo=foco>=0?gd_topo(topo,foco,mostra,nf,1):0;
+      if(topo>nf-mostra)topo=nf-mostra;
+      for(int i=0,n=-topo;n<mostra&&guia_fonte_saude(i,&f);i++){
+        if(!guia_fonte_ligada(i))continue;
+        if(n<0){n++;continue;}
+        snprintf(a,sizeof a,i18n(f.canais==1?"%s canal":"%s canais"),gd_int(f.canais));
+        gf(GD_OP_FONTE_ID+i,"aj_radio-tower",f.nome,a,NULL,M(GD_OP_FONTE_ID+i));n++;
+      }
+    }
+  }else if(s==5121){
+    gf_abrir(0,3,0,i18n("Prévia"));
+    gf(5125,"aj_scan",i18n("Ao destacar"),i18n("Começa assim que o foco para no canal"),NULL,M(5125));
+    gf(5126,"aj_mouse-pointer-click",i18n("Ao selecionar"),i18n("Começa quando você aperta OK"),NULL,M(5126));
+    gf(5127,"aj_video-off",i18n("Desligada"),i18n("Mostra só a imagem do programa"),NULL,M(5127));
+  }else if(s==5110){
+    gf_abrir(0,2,0,i18n("Altura do guia"));
+    gf(5128,"aj_panel-bottom",i18n("Baixa"),i18n("Deixa o programa em destaque"),NULL,M(5128));
+    gf(5129,"aj_layers",i18n("Alta"),i18n("Mostra mais canais de uma vez"),NULL,M(5129));
+  }else{
+    gf_abrir(0,2,0,i18n("Ordem dos canais"));
+    gf(5130,"aj_layout-list",i18n("Por categoria"),i18n("Junta as categorias iguais de todas as fontes"),NULL,M(5130));
+    gf(5131,"aj_server",i18n("Por fonte"),i18n("Uma lista de cada vez, na ordem do provedor"),NULL,M(5131));
+  }
+#undef M
+  gf_fechar();
+}
+static void gd_op_ultima(char *d,size_t n){
+  long min=-1;GuiaFonteSaude f;
+  for(int i=0;guia_fonte_saude(i,&f);i++)if(guia_fonte_ligada(i)&&f.atualizada){long m=(long)((time(NULL)-(time_t)f.atualizada)/60);if(min<0||m<min)min=m;}
+  if(gd_op_atualiza&&SDL_GetTicks()-gd_op_atualiza<6000)snprintf(d,n,"%s",i18n("Atualizando os canais"));
+  else if(min<0)d[0]=0;
+  else if(min<1)snprintf(d,n,"%s",i18n("Atualizado agora"));
+  else snprintf(d,n,i18n(min<60?"Última vez há %ld min":"Última vez há %ld h"),min<60?min:min/60);
+}
 static void gd_opcoes_folha(void){
-  char sub[160];GuiaFonteSaude f;
-  int nf=gf_fontes_ligadas(),mostra=nf>1?(nf>3?3:nf):0;
-  gd_texto_inter=1;
-  float base=314+5*72-8;
-  gd_folha_corpo_w(640,(int)(base+(mostra?8+27+72*mostra-8:0)+28-GD_ILHA_Y),i18n("Opções do Guia"));
-  float x=GF_X;
-  gd_tx(GD_PAPEL(16,500),i18n("Filtros"),NV_C_GLASS_FG_66,x,116,GF_W);
-  int sport=gd_filtro_cat("sport"),film=gd_filtro_cat("film");
-  struct{int id;const char *t,*i;int sel;}ch[6]={
-    {5100,"Ao vivo","aj_check",!gv_grupo[0]&&!gv_fonte[0]&&!gv_past()},
-    {5101,"Favoritos","aj_star",!strcmp(gv_grupo,GV_FAV)},
-    {5102,"Rever (guia)","aj_history",gv_past()},
-    {5103,"Recentes","aj_clock-3",!strcmp(gv_grupo,GV_RECENT)},
-    {5104,"Esportes","aj_trophy",sport>=0&&!strcmp(gv_grupo,gv_cat[sport])},
-    {5105,"Filmes","aj_film",film>=0&&!strcmp(gv_grupo,gv_cat[film])}};
-  float pad=gd_pad_pilula;gd_pad_pilula=16;
-  for(int r=0;r<2;r++){float cx=x;
-    for(int k=r*3;k<r*3+3;k++)cx+=gd_pilula(ch[k].id,ch[k].sel?"aj_check":ch[k].i,gd_ctx(ch[k].t),cx,147+r*68,56,ch[k].sel)+12;}
-  gd_pad_pilula=pad;
-  gd_tx(GD_PAPEL(16,500),i18n("Ações rápidas"),NV_C_GLASS_FG_66,x,283,GF_W);
-  gf_y=314;
-  gf(5110,"aj_layers",i18n("Altura do guia"),i18n("Baixa exibe o programa. Alta exibe mais canais."),i18n(gd_doca_alta?"Alta":"Baixa"),GF_SETA);
+  char sub[160],val[80]="";GuiaFonteSaude f;int m=gd_op_mostra();
+  if(gd_op_sub){gd_op_escolha();return;}
+  if(m>=GD_OP_FONTE_ID&&guia_fonte_saude(m-GD_OP_FONTE_ID,&f))snprintf(val,sizeof val,"%s",f.nome);
+  else if(!m)snprintf(val,sizeof val,"%s",gv_grupo);
+  else for(int i=0;i<6;i++)if(GD_OP_FILTRO[i].id==m)snprintf(val,sizeof val,"%s",gd_ctx(GD_OP_FILTRO[i].t));
+  gf_abrir(3,10,0,i18n("Opções do Guia"));
+  gf_grupo(i18n("No Guia"));
+  gf(5120,"aj_list-filter",i18n("Mostrar"),NULL,val,GF_SETA);
+  gf(5121,"aj_tv",i18n("Prévia"),NULL,i18n(!guia_preview_ligado()?"Desligada":ajustes_guia_previa_destacar()?"Ao destacar":"Ao selecionar"),GF_SETA);
+  gf(5122,"aj_volume-x",i18n("Prévia sem som"),NULL,NULL,ajustes_guia_previa_sem_som()?GF_LIGA:GF_DESLIGA);
+  gf(5110,"aj_layers",i18n("Altura do guia"),NULL,i18n(gd_doca_alta?"Alta":"Baixa"),GF_SETA);
+  gf(5123,"aj_arrow-up-down",i18n("Ordem dos canais"),NULL,i18n(gd_op_ordem()?"Por fonte":"Por categoria"),GF_SETA);
+  gf_grupo(i18n("Canais"));
+  gf(5135,"aj_folder",i18n("Suas pastas"),NULL,NULL,GF_SETA);
   snprintf(sub,sizeof sub,i18n("%d agendadas · %d salvas"),dvr_listar_agendados(NULL,0),dvr_listar_gravacoes(NULL,0));
   gf(5132,"aj_circle-dot",i18n("Gravações"),sub,NULL,GF_SETA);
-  gf(5133,"aj_smartphone",i18n("Editar no celular"),i18n("Renomeie, oculte e reordene canais"),NULL,GF_SETA);
-  gf(5135,"aj_folder",i18n("Suas pastas"),i18n("Junte categorias de várias fontes"),NULL,GF_SETA);
-  gf(5134,"aj_settings-2",i18n("Ajustes do Guia"),i18n("Prévia, período, fontes e proteção"),NULL,GF_SETA);
-  /* Com mais de uma fonte, ver so os canais de uma delas. */
-  if(mostra){
-    gf_grupo(i18n("Ver só uma fonte"));
-    /* Tres a vista: a janela anda com o foco e deixa sempre a proxima aparecendo. */
-    static int topo;int sel=-1;
-    for(int i=0,n=0;guia_fonte_saude(i,&f);i++)if(guia_fonte_ligada(i)){if(focus==GD_OP_FONTE_ID+i)sel=n;n++;}
-    topo=sel>=0?gd_topo(topo,sel,mostra,nf,1):focus==5134?0:topo;
-    if(topo>nf-mostra)topo=nf-mostra;
-    for(int i=0,n=-topo;n<mostra&&guia_fonte_saude(i,&f);i++){
-      if(!guia_fonte_ligada(i))continue;
-      if(n<0){n++;continue;}
-      snprintf(sub,sizeof sub,i18n(f.canais==1?"%s canal":"%s canais"),gd_int(f.canais));
-      gf(GD_OP_FONTE_ID+i,"aj_radio-tower",f.nome,sub,NULL,f.chave&&!strcmp(gv_fonte,f.chave)?GF_MARCA:GF_SETA);n++;
-    }
-  }
+  gf(5133,"aj_smartphone",i18n("Editar no celular"),NULL,NULL,GF_SETA);
+  gd_op_ultima(sub,sizeof sub);
+  gf(5124,"aj_rotate-cw",i18n("Atualizar agora"),sub,NULL,GF_NADA);
+  gf_grupo(i18n("Configurar"));
+  gf(5134,"aj_settings-2",i18n("Todos os ajustes da TV ao vivo"),i18n("Fontes, proteção, esportes e diagnóstico"),NULL,GF_SETA);
   gf_fechar();
 }
 
 /* --- G-14 e G-24 · Opcoes do canal ------------------------------------------- */
 static const char *gf_tier_nome(int t){return t==EPG_TIER_PROVEDOR?"Provedor":t==EPG_TIER_PUBLICO?"EPG público":t==EPG_TIER_MANUAL?"Manual":"Sem grade";}
+/* J-25: o mesmo canal, vindo de outra fonte ou em outra versao. */
+#define GD_CF_ID 5170
+#define GD_CF_MAX 8
+static GuiaOutra gd_cf[GD_CF_MAX];static int gd_ncf;
+static void gd_canal_fontes(const GVCh *c,const char *nd){
+  char t[220],a[260];int fontes=0;
+  gd_ncf=guia_canal_outras(c->id,gd_cf,GD_CF_MAX);
+  for(int i=1;i<gd_ncf;i++)fontes|=gd_cf[i].f!=gd_cf[0].f;
+  gf_abrir(1,gd_ncf?gd_ncf:1,0,i18n("Trocar a fonte"));
+  snprintf(t,sizeof t,i18n(fontes?"%s em outras fontes":"%s nesta fonte"),nd);gf_grupo(t);
+  for(int i=0;i<gd_ncf;i++){
+    const GuiaOutra *o=&gd_cf[i];const char *q=o->altura>=2160?"4K":o->altura>=1080?"Full HD":o->altura>=720?"HD":o->altura>0?"SD":"";
+    /* Com mais de uma fonte, a fonte e o nome da linha; numa so, a versao. */
+    snprintf(a,sizeof a,"%s%s%s",fontes?o->nome:o->fonte,q[0]?" · ":"",q);
+    gf(GD_CF_ID+i,i&&o->f!=gd_cf[0].f?"aj_link":"aj_server",fontes?o->fonte:o->nome,a,NULL,o->uso?GF_MARCA:GF_NADA);
+  }
+  gf_fechar();
+}
+/* Sem PIN no perfil, bloquear um canal o deixaria sem saida. */
+static int gd_perfil_pin(void){return perfis_acao(perfis_indice_sugerido())==PERFIL_ACAO_PIN;}
 static void gd_canal_folha(void){
   GVCh *c=gv_canal_focado_ou_primeiro();
   char disp[160],sub[200],rot[220],fn[80],hi[16];
   const char *nd=c?gv_nome_disp(c,disp,sizeof disp):"";
-  gf_abrir(2,7,0,nd);
+  if(gd_canal_sub&&c){gd_canal_fontes(c,nd);return;}
+  gf_abrir(2,9,0,nd);
   if(!c){gf_fechar();return;}
   int tier=guia_canal_epg_tier(c->id,fn,sizeof fn);
   snprintf(sub,sizeof sub,i18n("Canal %d"),c->num);gf_grupo(sub);
   gf(1920,"aj_star",i18n(c->fav?"Remover dos favoritos":"Adicionar aos favoritos"),NULL,NULL,GF_NADA);
+  gf(1927,"aj_shuffle",i18n("Trocar a fonte"),NULL,guia_canal_fonte_em_uso(c->id),GF_SETA);
+  gf(1928,"aj_lock",i18n("Pedir PIN neste canal"),pr_tem(1,c->id)?i18n("Pede o PIN para desligar"):gd_perfil_pin()?NULL:i18n("Crie um PIN para este perfil primeiro"),NULL,pr_tem(1,c->id)?GF_LIGA:GF_DESLIGA);
+  gf(1925,"aj_folders",i18n("Adicionar a uma pasta"),NULL,NULL,GF_SETA);
   gf(1921,"aj_pencil",i18n("Mudar nome"),NULL,NULL,GF_SETA);
   gf(1924,"aj_image",i18n("Buscar logo"),NULL,NULL,GF_SETA);
   snprintf(sub,sizeof sub,i18n("Em uso: %s"),i18n(gf_tier_nome(tier)));
-  gf(1923,"aj_calendar",i18n("Vincular ao EPG"),sub,NULL,GF_SETA);
-  gf(1925,"aj_folders",i18n("Adicionar a uma pasta"),NULL,NULL,GF_SETA);
+  gf(1923,"aj_calendar",i18n("Vincular à programação"),sub,NULL,GF_SETA);
   gf_grupo(i18n("Programa"));
   time_t now=time(NULL);EpgProg *g=gv_prog(c),*p=g,nx;
   if(!p||p->ini<=now)p=guia_programa_proximo(c->id,now,0,&nx)&&nx.ini>now?&nx:NULL;
@@ -148,7 +219,7 @@ static void gd_vincular_folha(void){
   if(c){guia_nome_limpo(c->nome,limpo,sizeof limpo);
     gv_epg_nsug=epg_sugerir_pct(limpo[0]?limpo:c->nome,gv_epg_sug,gd_epg_pct,3);
     if(!gv_epg_nsug)gv_epg_nsug=epg_sugerir_pct(c->nome,gv_epg_sug,gd_epg_pct,3);}
-  gf_abrir(3,3+(gv_epg_nsug?gv_epg_nsug:1),0,i18n("Vincular ao EPG"));
+  gf_abrir(3,3+(gv_epg_nsug?gv_epg_nsug:1),0,i18n("Vincular à programação"));
   if(!c){gf_fechar();return;}
   const char *nd=gv_nome_disp(c,disp,sizeof disp);
   int tier=guia_canal_epg_tier(c->id,fn,sizeof fn);
@@ -295,11 +366,8 @@ static void gd_ajustes_folha(void){
   int com=0,tot=0,nf=0;long min=-1;GuiaFonteSaude f;
   for(int i=0;guia_fonte_saude(i,&f);i++){nf++;com+=f.comGuia;tot+=f.canais;
     if(f.atualizada){long m=(long)((time(NULL)-(time_t)f.atualizada)/60);if(min<0||m<min)min=m;}}
-  gf_abrir(4,10,0,i18n("Ajustes do Guia"));
-  gf_grupo(i18n("Prévia"));
-  gf(1940,"aj_tv",i18n("Prévia ao vivo"),i18n("Mostra o canal atrás do Guia"),NULL,guia_preview_ligado()?GF_LIGA:GF_DESLIGA);
-  gf(1944,"aj_play",i18n("Quando iniciar"),NULL,i18n(ajustes_guia_previa_destacar()?"Ao destacar":"Ao selecionar"),GF_SETA);
-  gf(1945,"aj_volume-x",i18n("Prévia sem som"),NULL,NULL,ajustes_guia_previa_sem_som()?GF_LIGA:GF_DESLIGA);
+  /* A previa fica em Opcoes, a um OK do Guia; aqui, o que se escolhe uma vez. */
+  gf_abrir(4,8,0,i18n("TV ao vivo"));
   gf_grupo(i18n("Grade e canal"));
   gf(1947,"aj_calendar-days",i18n("Período"),i18n("Menos dias usam menos memória"),i18n(ajustes_guia_dias()==7?"7 dias":ajustes_guia_dias()==3?"3 dias":"1 dia"),GF_SETA);
   gf(1948,"aj_palette",i18n("Interface de vidro"),NULL,NULL,ajustes_vidro()?GF_LIGA:GF_DESLIGA);
@@ -312,6 +380,8 @@ static void gd_ajustes_folha(void){
   gf_grupo(i18n("Proteção e suporte"));
   gf(1938,"aj_shield-check",i18n("Controle parental"),i18n("Pede o PIN do perfil"),NULL,GF_SETA);
   gf(1959,"aj_stethoscope",i18n("Diagnóstico da TV ao vivo"),NULL,NULL,GF_SETA);
+  gf_grupo(i18n("Nos Ajustes do Nuvio"));
+  gf(1966,"aj_settings-2",i18n("Contas, esportes e mais opções"),i18n("Abre a página da TV ao vivo. Voltar traz o Guia"),NULL,GF_SETA);
   gf_fechar();
 }
 
@@ -428,6 +498,12 @@ static void gv_vit_mini(void){
   }
   {float gp[2]={0,1};unsigned gc[2]={ajustes_vidro()?0xFFFFFF2Bu:0x1B1E26FFu,ajustes_vidro()?0xFFFFFF12u:0x1B1E26FFu};
    gfx_degrade((GfxRect){122,428,988,280},22,0,2,gp,gc);}
+  if(!strcmp(screen,"opcoes")&&gd_op_sub==5121&&focus>=5125&&focus<=5127){   /* J-22 */
+    const char *t=i18n(focus==5125?"Troca com o foco":focus==5126?"Troca com OK":"Só a imagem");
+    float w=gd_larg(GD_PAPEL(18,600),t);
+    gd_cor((GfxRect){1112-w-36,174,w+36,44},22,NV_C_HOME21_C_0B0D10,.92f);
+    gd_tx(GD_PAPEL(18,600),t,NV_C_TEXT_PRIMARY,1112-w-18,186,w+8);
+  }
   int i0=gv_lin-gv_off;if(i0>gv_n-4)i0=gv_n-4;if(i0<0)i0=0;
   static const float cx[3]={298,604,852},cw[3]={298,240,240};
   for(int r=0;r<4&&i0+r<gv_n;r++){
@@ -525,9 +601,21 @@ static void gv_vit_texto(const char *s,char *tit,size_t nt,char *exp,size_t ne){
     {5104,"Esportes","Só os canais de esporte da sua lista."},
     {5105,"Filmes","Só os canais de filme da sua lista."},
     {5110,"Altura do guia","Baixa mostra o programa em destaque. Alta mostra mais canais."},
+    {5120,"Mostrar","Ao vivo, uma categoria, uma fonte ou programas para rever."},
+    {5122,"Prévia sem som","O canal só faz som depois que você abre."},
+    {5123,"Ordem dos canais","Por categoria ou uma fonte de cada vez."},
+    {5124,"Atualizar agora","Busca de novo os canais e os horários de todas as fontes."},
+    {5125,"Ao destacar","O vídeo troca assim que o foco para no canal."},
+    {5126,"Ao selecionar","O vídeo só troca com OK. Gasta menos internet."},
+    {5127,"Desligada","O Guia mostra a imagem do programa, sem vídeo."},
+    {5128,"Baixa","O programa em destaque aparece grande, com o vídeo atrás."},
+    {5129,"Alta","Mais canais de uma vez, para procurar rápido."},
+    {5130,"Por categoria","Notícias com notícias, filmes com filmes, de todas as fontes."},
+    {5131,"Por fonte","Primeiro todos os canais de uma fonte, depois os da próxima."},
+    {1966,"Contas, esportes e mais opções","Tudo o que se escolhe uma vez, na página de Ajustes."},
     {5132,"Gravações","O que está agendado e o que já foi salvo."},
     {5133,"Editar no celular","Aponte a câmera e organize a lista por lá."},
-    {5134,"Ajustes do Guia","Prévia, período, fontes e proteção em um lugar só."},
+    {5134,"Todos os ajustes da TV ao vivo","Fontes, proteção, esportes e diagnóstico em um lugar só."},
     {5135,"Suas pastas","Junte categorias de várias fontes. Os canais ficam nas originais."},
     {1940,"Prévia ao vivo","O canal em foco aparece atrás do Guia enquanto você escolhe."},
     {1943,"Ao destacar","O vídeo troca assim que o foco para no canal."},
@@ -540,7 +628,8 @@ static void gv_vit_texto(const char *s,char *tit,size_t nt,char *exp,size_t ne){
     {1964,"Mudar de canal","As setas trocam de canal na hora. O Guia fica em Voltar."},
     {1965,"Ver os atalhos","O desenho do controle, com a função de cada tecla."}};
   int id=focus;const char *t=NULL,*e=NULL;
-  if(!strcmp(s,"erros")){t="Sua grade continua aqui";e="Os canais e horários salvos seguem na tela enquanto você resolve.";}
+  if(id==5121){t="Prévia";e=!guia_preview_ligado()?"O Guia mostra a imagem do programa, sem vídeo.":ajustes_guia_previa_destacar()?"O vídeo começa assim que o foco para no canal.":"O vídeo começa quando você aperta OK.";}
+  else if(!strcmp(s,"erros")){t="Sua grade continua aqui";e="Os canais e horários salvos seguem na tela enquanto você resolve.";}
   else if(id==1944&&!gv_aj_sub){t="Quando iniciar";e=ajustes_guia_previa_destacar()?"O vídeo troca assim que o foco para no canal.":"O vídeo só começa quando você aperta OK.";}
   else if(id==1944){t="Ao selecionar";e="O vídeo só começa quando você aperta OK.";}
   else if(id==1947){t="Período";e="Quantos dias de programação o Guia guarda.";}
@@ -555,6 +644,13 @@ static void gv_vit_texto(const char *s,char *tit,size_t nt,char *exp,size_t ne){
 static void gv_vit_texto_canal(const char *s,char *tit,size_t nt,char *exp,size_t ne){
   GvCanal c;char q[24]="";
   if(!gv_vit_canal(s,&c))return;
+  if(focus>=GD_CF_ID&&focus<GD_CF_ID+gd_ncf&&gd_canal_sub){
+    const GuiaOutra *o=&gd_cf[focus-GD_CF_ID];
+    snprintf(tit,nt,"%s",o->f!=gd_cf[0].f?o->fonte:o->nome);
+    snprintf(exp,ne,"%s",i18n(gd_ncf<2?"Este canal só aparece uma vez nas suas fontes.":o->uso?"É de onde o vídeo vem agora.":"O canal é o mesmo. Muda só de onde o vídeo vem."));return;}
+  if(focus==1928&&pr_tem(1,c.id)){
+    snprintf(tit,nt,i18n("%s está protegido"),c.nome);
+    snprintf(exp,ne,"%s",i18n("O Guia pede o PIN do perfil antes de abrir. Os outros canais não mudam."));return;}
   snprintf(tit,nt,"%s",c.nome);
   if(!strcmp(s,"busca-tv")){
     GVCh *g=gv_canal_focado_ou_primeiro();(void)g;(void)q;
@@ -562,7 +658,7 @@ static void gv_vit_texto_canal(const char *s,char *tit,size_t nt,char *exp,size_
     else snprintf(exp,ne,"%s",i18n("Digite o nome de um canal ou programa."));
     return;
   }
-  const char *e=focus==1920?"Os favoritos ficam na faixa do Guia e no filtro Favoritos.":focus==1921?"O nome muda só nesta TV.":
+  const char *e=focus==1927?"Travou ou não abre? O mesmo canal pode vir de outra fonte.":focus==1928?"O Guia passa a pedir o PIN do perfil antes de abrir este canal.":focus==1920?"Os favoritos ficam na faixa do Guia e no filtro Favoritos.":focus==1921?"O nome muda só nesta TV.":
     focus==1924?"Use a imagem de um link como marca do canal.":focus==1923?"Horários errados ou em branco? Vincule outra fonte de programação.":
     focus==1925?"O canal continua também na categoria original.":focus==1926?"A TV avisa quando o programa começar.":
     gv_prog(gv_canal_focado_ou_primeiro())?"A gravação fica em Gravações.":"Sem horário de fim, a gravação dura 1 hora. Dá para parar antes em Gravações.";

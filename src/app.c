@@ -2048,6 +2048,7 @@ static void voltarTela(void) {
     if(tela==TELA_AJUSTES)ajustes_retomar();
     else if(tela==TELA_BIBLIOTECA)biblioteca_retomar();
     else if(tela==TELA_PERFIL)perfil_retomar();
+    else if(tela==TELA_GUIA)guia_abrir();   // o Guia fecha ao sair: Voltar abre de novo
     return;
   }
   routeCount=0;trocarTela(TELA_HOME);menu_definir_destino(MENU_INICIO);
@@ -5967,6 +5968,7 @@ static void mnAtualizar(Uint32 agora) {
   int noAr = player_aberto() && player_minha_noite();
   zapMedir();
   if (mnArmado && SDL_GetTicks() - mnArmadoEm > 5000) mnArmado = 0;
+  if (tela == TELA_GUIA && g5ui_pediu_ajustes_tv()) { ajustes_abrir_na_tv(); abrirTelaFilha(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
   if (tela == TELA_GUIA && guia_pediu_minha_noite() && aguardandoFonte != 2) tocarMinhaNoite("guia");
   if (mnOferta && !mnOfertaIdentidadeValida()) mnOfertaFechar(agora);
   if (mnZapPedido) {

@@ -575,18 +575,12 @@ int main(void) {
    * D-pad path and Back returns to the originating channel row consuming long-OK KEYUP. */
   gv_off=gv_lin=gd_cart_lin=2;gd_cart_lado=1;gv_zone=6;gv_snap_force=1;gv_snapshot();
   gv_ok_pressionado=1;gv_ok_longo=1;gv_ok_segurado();
-  CHECK(!strcmp(screen,"canal-opcoes")&&focus==1923,"G-14 channel menu opens on EPG action");
+  CHECK(!strcmp(screen,"canal-opcoes")&&focus==1927,"J-24 channel menu opens on Change source");
   num_focus=0;gv_folha_t=1;gv_screen();
   gv_event(SDLK_UP,0);
-  CHECK(focus==1924,"G-14 channel menu reaches logo action");
-  gv_event(SDLK_UP,0);
-  CHECK(focus==1921,"G-14 channel menu reaches rename action");
-  gv_event(SDLK_UP,0);
-  CHECK(focus==1920,"G-14 channel menu reaches favorite action");
-  for(int i=0;i<3;i++)gv_event(SDLK_DOWN,0);
-  CHECK(focus==1923,"G-14 channel menu returns to EPG action");
-  gv_event(SDLK_DOWN,0);
-  CHECK(focus==1925,"G-14 channel menu reaches folder action");
+  CHECK(focus==1920,"J-24 channel menu reaches favorite action");
+  {static const int ord[]={1927,1928,1925,1921,1924,1923};
+   for(int i=0;i<6;i++){gv_event(SDLK_DOWN,0);CHECK(focus==ord[i],"J-24 channel menu follows the board order");}}
   gv_event(SDLK_DOWN,0);
   CHECK(focus==1926,"G-14 channel menu reaches reminder action");
   gv_event(SDLK_DOWN,0);
@@ -611,14 +605,14 @@ int main(void) {
     sGrupoInfo(f,c.grupo,1);sCanalAdd(f,&c);sLtvF[f].total++;
   }
   adotarStaging();estado=G_PRONTO;gv_grupo[0]=0;gv_fonte[0]=0;
-  saw_fonte_d=0;gv_go("opcoes");focus=GD_OP_FONTE_ID+2;gd_opcoes_folha();
+  saw_fonte_d=0;gv_go("opcoes");gd_op_sub=5120;focus=GD_OP_FONTE_ID+2;gd_opcoes_folha();
   CHECK(saw_fonte_d,"Options draws the fourth source filter");
   focus=GD_OP_FONTE_ID+3;gv_activate();
   CHECK(!strcmp(gv_fonte,chave_d),"Options activates the fourth source filter");
   {LtvPref *pd=ltv_pref(chave_d,1);assert(pd);pd->desligada=1;
    gv_snap_force=1;gv_snapshot();
    CHECK(!gv_fonte[0],"disabled source filter falls back to all channels");
-   saw_fonte_d=0;gv_go("opcoes");gd_opcoes_folha();
+   saw_fonte_d=0;gv_go("opcoes");gd_op_sub=5120;gd_opcoes_folha();
    CHECK(!saw_fonte_d,"Options hides a disabled source filter");}
   /* Review #983: «Digitar no celular» abre o pareamento, nao o formulario da TV. */
   stagingZerar();adotarStaging();estado=G_PRONTO;snprintf(screen,sizeof screen,"vazio");focus=1703;gv_activate();
@@ -770,8 +764,8 @@ int main(void) {
    * legado não pode continuar navegável como se ainda tivesse efeito. */
   { int sem_tamanho=1;for(size_t ai=0;ai<sizeof gv_aj_ids/sizeof *gv_aj_ids;ai++)if(gv_aj_ids[ai]==1942)sem_tamanho=0;
     CHECK(sem_tamanho,"guide options remove the ineffective preview-size row");
-    gv_aj_sub=0;focus=1940;gv_ajustes_move(SDLK_DOWN);
-    CHECK(focus==1944,"guide options navigation skips the removed preview-size row"); }
+    gv_aj_sub=0;focus=1947;gv_ajustes_move(SDLK_DOWN);
+    CHECK(focus==1948,"guide options navigation skips the removed preview-size row"); }
   /* Review #983: em retrato, um programa de 15 min pode ficar abaixo de 60 px,
    * mas o slot nao pode sumir: o titulo entra em forma compacta cortada. */
   { EpgProg curto={0};curto.ini=gd_t_base()+3600;curto.fim=curto.ini+900;curto.titulo="Portrait short";curto.desc="";

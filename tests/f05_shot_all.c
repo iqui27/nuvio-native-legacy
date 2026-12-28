@@ -1260,7 +1260,7 @@ int main(int argc, char **argv) {
   if (quer("G-04")) {
     base_guia("grade");
     for (int f = 0; f < 4; f++) { quadro_guia(); SDL_GL_SwapWindow(w); }
-    abre_folha("opcoes", 5100);
+    abre_folha("opcoes", 5121);
     captura_guia(w, dir, "G-04", 45);
   }
   if (quer("G-07")) {
@@ -1306,7 +1306,10 @@ int main(int argc, char **argv) {
     ltvF[0].saude = LTV_SAUDE_OK;
     ltvF[0].atualizada = (long long)(shot_agora - 240);
   }
-  if (quer("G-14")) { base_guia("grade"); abre_folha("canal-opcoes", 1923); captura_guia(w, dir, "G-14", 45); }
+  if (quer("G-14")) { base_guia("grade"); abre_folha("canal-opcoes", 1927); captura_guia(w, dir, "G-14", 45); }
+  if (quer("J-22")) { base_guia("grade"); abre_folha("opcoes", 5121); gd_op_sub = 5121; focus = 5126; captura_guia(w, dir, "J-22", 45); gd_op_sub = 0; }
+  if (quer("J-25")) { base_guia("grade"); abre_folha("canal-opcoes", 1927); gd_canal_sub = 1; focus = 5170; captura_guia(w, dir, "J-25", 45); gd_canal_sub = 0; }
+  if (quer("J-ajustes")) { base_guia("grade"); abre_folha("ajustes", 1947); captura_guia(w, dir, "J-ajustes", 45); }
   if (quer("G-15")) {
     semear_guia(1, 1);
     base_guia("grade");
@@ -2097,7 +2100,7 @@ int main(int argc, char **argv) {
     ajustes_definir_vidro(0);
     base_guia("grade");
     for (int f = 0; f < 4; f++) { quadro_guia(); SDL_GL_SwapWindow(w); }
-    abre_folha("opcoes", 5100);
+    abre_folha("opcoes", 5121);
     captura_guia(w, dir, "G-04-solido", 45);
     ajustes_definir_vidro(1);
   }
@@ -2107,7 +2110,7 @@ int main(int argc, char **argv) {
     assert(gv_reduzir_movimento() == 1);
     base_guia("grade");
     for (int f = 0; f < 4; f++) { quadro_guia(); SDL_GL_SwapWindow(w); }
-    abre_folha("opcoes", 5100);
+    abre_folha("opcoes", 5121);
     captura_guia(w, dir, "F05-REDUZIDO", 20);
     anim_politica_reduzida = 0;
   }

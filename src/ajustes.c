@@ -3727,6 +3727,12 @@ int  ajustes_opcao_em_foco(void) { return focoOp; }
 // Categoria mostrada na lista. Com o foco no indice ela e a categoria em foco
 // la; com o foco na lista, a do item.
 static int secAtual = 0;
+// "Contas, esportes e mais opcoes" do Guia: a secao TV ao vivo ja aberta.
+#define SEC_TV 3   // a ordem de ajustes_ux_tela.inc
+static int abrirNaTv;
+static void triFocarSecao(int i);
+static void triEntrar(int s);
+void ajustes_abrir_na_tv(void) { abrirNaTv = 1; }
 void ajustes_abrir_na_secao(int s) { if (s >= 0 && s < nSecoes) secAtual = s; }
 // 1 = o foco esta na COLUNA DE CATEGORIAS. E ONDE A TELA ABRE (como o web, que
 // abre na navegacao lateral): a primeira coisa que a pessoa ve e o mapa das
@@ -9499,6 +9505,7 @@ int ajustes_iniciar(void) {
   // trocar a cor, nao achar onde ela mora.
   if (abrirNaCor) { abrirNaCor = 0; focarOpcao(AJ_TEMA); }
   if (abrirNaFonte) { abrirNaFonte = 0; focarOpcao(AJ_FONTE_UI); }
+  if (abrirNaTv) { abrirNaTv = 0; if (SEC_TV < nSecoes) { triFocarSecao(SEC_TV); triEntrar(SEC_TV); } }
   if (abrirFileiras) {
     abrirFileiras = 0; focarOpcao(AJ_FIL_ORDEM);
     fil_normalizar(); filAberta = 1; filFoco = filCampo = filPegou = filTopo = 0;
