@@ -28,6 +28,11 @@ Atualizado em **2026-12-28 22:20 UTC**. Este arquivo é o ponto público de reto
 - Bob esclareceu que a 2.1 foi publicada por engano antes de finalizar; por isso a release pública estava incompleta e só tinha parte dos artefatos Samsung. Completar/republicar os pacotes continua pendência operacional.
 - Retomada em 2026-12-27: o fallback Tizen da #1436 foi ampliado em `957b869a6`, preservando o ABI legado e cobrindo recusa, callback tardio, saída de Cinema B e som no fallback; a CI ficou `3/3` verde. A #1330 foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), head `22c9641f6`, também com CI `3/3` verde. A causa exata da recusa Gemini ainda depende de confirmação com uma resposta de erro sanitizada do reporter; a issue não foi fechada.
 
+### Prontidão do Worker de recomendações — 2026-12-28
+
+- Base `72639a730`, branch `devin/1798497263-worker-e2e-linux`, testes `dd2dbf89b` e `dd8892059`. Node 24.22.3 com os registros de `vtregenvio` e Playwright local passou 286/286. As cinco suítes HTTP com D1 local passaram 292 verificações, incluindo a ordenação da comunidade com datas distintas. A rota do Oscar devolveu 78 filmes internacionais distintos e Forrest Gump na trilha de melhor filme.
+- #1468, #1473 e #1482 entram juntas no Worker `nuvio-recomendacoes`. O diff de servidor de `03b7aa9c0^..72639a730` dispensa novas migrações e bindings. Em `servidor/recomendacoes`, `npx wrangler@4.177.0 deploy --dry-run --keep-vars` passou pelo guard. Publicação pendente. Antes de publicar, conferir versão ativa e ponto de rollback, diferenças desde essa versão, D1, KVs, serviços, Durable Objects, variáveis e configuração de IA da conta. Seguir [publicação da API](../servidor/recomendacoes/README-ADMIN.md) com `--keep-vars`. Conferir saúde, trilhas e assistente autenticado com e sem `?pecas=1`. Validação física T3 continua pendente.
+
 ### Rodada de integração externa — 2026-12-28 tarde UTC
 
 - [#1462](https://github.com/iqui27/nuvio-native-legacy/pull/1462) entrou antes desta rodada em `507735d52` com diagnóstico Gemini sanitizado/especifico; #1330 continua aberta até confirmação do reporter.
