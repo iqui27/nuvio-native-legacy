@@ -370,6 +370,10 @@ static int lerAssistindoImpl(const char *json, CatItem *dst, int max, int soComH
     d->temporada = t;
     d->episodio = e;
     d->progresso = 0;
+    // The next episode's name. An anime's comes with its number (animesFechar).
+    const char *ni, *nf;
+    if (k == 0 && objetoRaiz(p, f, "next_to_watch_info", &ni, &nf))
+      js_texto_raiz_em(ni, nf, "title", d->nomeEpisodio, sizeof d->nomeEpisodio);
     if (e > 0) snprintf(d->imdb, sizeof d->imdb, "%s:%d:%d", imdb, t, e);
     else snprintf(d->imdb, sizeof d->imdb, "%s", imdb);
     snprintf(d->tipo, sizeof d->tipo, "series");
