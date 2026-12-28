@@ -1431,7 +1431,7 @@ void atualizacao_teste_f03(int est, float pct, const char *passo, const char *ta
   float alt = alturaFolhaF03(estado, instPct);
   memset(&atP5, 0, sizeof atP5);
   modal21_p5_abrir(&atP5, MODAL21_FORMA_FOLHA,
-                   modal21_p5_origem_padrao(), NV_ILHA_H_ABERTA * 0.5f,
+                   modal21_p5_origem_padrao(), 0.0f,
                    modal21_p5_destino_folha(MODAL21_FOLHA_W, alt), (float)NV_R_ISLAND,
                    1, 0, 1);
   atP5.estado = M21_ABERTO;
@@ -1459,7 +1459,7 @@ void atualizacao_atualizar(float dt, Uint32 agora) {
                         pct < 0.0f && etapa == 0 ? -1.0f : pctDaEtapa(etapa, pct) / 100.0f, "aj_download");
     }
     if (!aberto && estAnt == AT_INSTALANDO && est == AT_PRONTO)
-      ilha_avisar("atualizacao", ILHA_OK, NULL, i18n("Atualizado. Feche e abra o app para usar."), 7000u, 0);
+      ilha_avisar("atualizacao", ILHA_OK, "aj_download", i18n("Atualizado. Feche e abra o app para usar."), 7000u, 0);
     if (est != estAnt) {
       foco = focoInicialEstado(est);
     }
@@ -1493,7 +1493,7 @@ void atualizacao_atualizar(float dt, Uint32 agora) {
         e.kicker = i18n("Em dia"); e.ms = 6000u;
         ilha_avisar_ex(&e);
       } else if (b == ATUALIZACAO_BUSCA_ERRO)
-        ilha_avisar("atualizacao", ILHA_INFO, NULL, i18n("Não deu para consultar agora"), 6000u, 0);
+        ilha_avisar("atualizacao", ILHA_ERRO, "aj_download", i18n("Não deu para consultar agora"), 6000u, 0);
     }
   }
   if (!aberto && atP5.estado != M21_FECHADO) {

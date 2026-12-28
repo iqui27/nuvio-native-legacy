@@ -4854,8 +4854,8 @@ static int dvLiberadoNestaTv(void) {
     printf("[dv] Dolby Vision in MKV off: the app died twice with it open\n"); fflush(stdout);
     if (!avisado) {
       avisado = 1;
-      ilha_avisar("dv-guard", ILHA_ERRO, NULL,
-        i18n("Dolby Vision desligado: o app fechou 2 vezes com ele. Religue em Ajustes para tentar de novo."), 10000u, 0);
+      ilha_avisar("dv-guard", ILHA_LIMITE, "aj_tv",
+        i18n("Dolby Vision desligado após 2 quedas. Religue em Ajustes."), 10000u, 0);
     }
     return 0;
   }

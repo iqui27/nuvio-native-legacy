@@ -27,7 +27,10 @@
 #include <SDL2/SDL.h>
 #include "gfx.h"
 
-enum { ILHA_INFO = 0, ILHA_OK, ILHA_ERRO, ILHA_ACENTO };
+// A cor diz o que aconteceu (docs/ui-direto/ILHA-FOLHA-640.md): INFO branco,
+// informa; OK verde, foi feito; ERRO vermelho, falhou; LIMITE ambar, deu certo
+// com limite; ACENTO so para novidade ou convite. O icone e sempre o do assunto.
+enum { ILHA_INFO = 0, ILHA_OK, ILHA_ERRO, ILHA_ACENTO, ILHA_LIMITE };
 
 // Aviso curto. `chave` identifica o aviso: repetir a chave do que esta na
 // tela troca o texto NO LUGAR (a pilula remorfa) e renova o prazo, em vez de
@@ -119,7 +122,20 @@ typedef struct {
   // So na TV; nas outras telas os botoes seguem lado a lado.
   int  opcoes;
   char opcaoNota[3][96];
+  // A FOLHA DE 640 (docs/ui-direto/ILHA-FOLHA-640.md): na TV todo aviso que cresce
+  // usa a mesma folha, presa ao relogio. Os campos acima viram as partes dela:
+  // `kicker` = a frase do cabecalho; `titulo`, `linha`, `estado` = as tres linhas ao
+  // lado da imagem; `fala` = a frase da pessoa; `lista`/`pct`/`escolha` = o resultado.
+  // Os de baixo so a folha le: as outras telas os ignoram.
+  char cabIcone[32];        // icone do cabecalho; "" = `icone`
+  int  midia;               // ILHA_MIDIA_*: a forma da imagem antes de ela carregar
+  int  centro;              // 1 = no meio da tela: so para o que nao tem volta
+  struct { char nome[64], rosto[256], ep[24]; } pessoas[3];
+  int  vistos, total;       // o progresso em segmentos; total 0 = sem ele
+  char faltaTitulo[160];    // "Falta ver": o proximo titulo e o cartaz dele
+  char faltaArte[NV_ARTE_URL_MAX];
 } IlhaModal;
+enum { ILHA_MIDIA_AUTO = 0, ILHA_MIDIA_CENA, ILHA_MIDIA_CARTAZ };
 
 // O aviso completo. `texto` aceita ENFASE: o trecho entre dois ILHA_FORTE sai
 // em negrito (o nome da pessoa, o titulo) — use ilha_forte para embrulhar o

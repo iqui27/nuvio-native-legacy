@@ -3109,7 +3109,7 @@ int main(int argc, char **argv) {
               gpun_alvo_1080();
               dados_gravar(RES_ARQ_AUTO, "1080 " NV_VERSAO "\n");
               if (autoEst == RES_AUTO_4K)
-                ilha_avisar("res-4k-recuo", ILHA_INFO, NULL,
+                ilha_avisar("res-4k-recuo", ILHA_LIMITE, "aj_monitor",
                             i18n("Interface em 1080p: esta TV não aguenta 4K"), 8000u, 0);
             } else if (r == RES_AUTO_INCONCLUSIVA) {
               printf("[4k] automatico: 1080p nesta sessao (sonda sem janela limpa)\n");
@@ -3132,7 +3132,7 @@ int main(int argc, char **argv) {
                    "sessao e nas proximas\n", gN > 0 ? gMed : 0.0, fpsJan, RES_4K_SEGUIDAS);
             gpun_alvo_1080();
             dados_gravar(RES_ARQ_RECUO, "1\n");
-            ilha_avisar("res-4k-recuo", ILHA_INFO, NULL,
+            ilha_avisar("res-4k-recuo", ILHA_LIMITE, "aj_monitor",
                         i18n("Interface em 1080p: esta TV não aguenta 4K"), 8000u, 0);
           }
         } }

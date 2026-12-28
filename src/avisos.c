@@ -1384,12 +1384,25 @@ static void anunciarItem(const Aviso *it) {
         if (ci) snprintf(m.logo, sizeof m.logo, "%s", ci->logo); }
       snprintf(m.rosto, sizeof m.rosto, "%s", r->deAvatar);
       snprintf(m.rostoNome, sizeof m.rostoNome, "%s", r->deNome[0] ? r->deNome : "?");
+      m.midia = ILHA_MIDIA_CENA;
+      if (layout_tv_ativo()) {
+        char quando[80];
+        snprintf(quando, sizeof quando, "%s", m.estado);
+        snprintf(m.kicker, sizeof m.kicker, i18n("%s recomendou"), r->deNome[0] ? r->deNome : "?");
+        snprintf(m.cabIcone, sizeof m.cabIcone, "aj_heart");
+        snprintf(m.linha, sizeof m.linha, "%s%s%s", r->ano, r->ano[0] ? " · " : "",
+                 i18n(!strncmp(r->tipo, "series", 6) ? "Série" : "Filme"));
+        m.estado[0] = 0;
+        if (r->nota > 0) snprintf(m.estado, sizeof m.estado, "IMDb %d,%d%s", r->nota / 10, r->nota % 10, quando[0] ? " · " : "");
+        snprintf(m.estado + strlen(m.estado), sizeof m.estado - strlen(m.estado), "%s", quando);
+      }
       m.salvos = 1; m.nBotoes = 3;
       snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Ver"));
       snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "%s", layout_tv_ativo() ? "aj_info" : "play");
       snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Salvar"));
       snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "%s", layout_tv_ativo() ? "aj_plus" : "aj_bookmark");
       snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Dispensar"));
+      if (layout_tv_ativo()) snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_x");
       e.modal = &m;
       break; }
     case AV_AGENDA: {
@@ -1443,6 +1456,8 @@ static void anunciarItem(const Aviso *it) {
         snprintf(m.titulo, sizeof m.titulo, "%s", i18n("O Nuvio fechou de repente"));
         snprintf(m.texto, sizeof m.texto, "%s",
                  i18n("Enviar o registro ajuda a encontrar a causa. Ele some sozinho em 30 dias."));
+        snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_clock");
+        snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_send");
       }
       e.modal = &m;
       break;
@@ -1461,6 +1476,7 @@ static void anunciarItem(const Aviso *it) {
         snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Fechar"));
         snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Dispensar"));
         snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_x");
+        if (layout_tv_ativo()) snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_check");
         e.modal = &m;
       }
       break;
