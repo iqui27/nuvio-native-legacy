@@ -232,7 +232,7 @@ static inline void pn_material(GfxRect r, int aba, float sel, float f, float a) 
   }
   if (aba) { if (sel > .004f) gfx_cor(r, .5f, 1, 1, 1, .15f * a * sel * q); }
   else {
-    gfx_cor(r, .5f, .02f, .024f, .03f, .30f * a * q);      // escurece a arte sob o vidro
+    gfx_cor(r, .5f, GFX_TOK_RGB(NV_C_SENSE_VEU), .30f * a * q);      // escurece a arte sob o vidro
     gfx_cor(r, .5f, 1, 1, 1, (.10f + .10f * sel) * a * q);
   }
   if (!aba || k > .004f) movfoco_acetinado(r, pn_idade, k, aba ? k * a : a);
