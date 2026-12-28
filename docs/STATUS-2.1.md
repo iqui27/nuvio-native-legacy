@@ -214,6 +214,10 @@ Estas informações foram copiadas do snapshot de 2026-12-02 e **precisam ser re
 - A fila restaura a baseline depois de cada rodada. Relatórios e capturas ficam em `/Volumes/PlayportWork/nuvio-21/`.
 - Samsung: não há TV física na rede. Teste real depende de tester externo.
 
+## Revisão host do DVR da #1470 — 2026-12-28
+
+- D-19 em `64fe8c500` acusava choque com duas conexões e programas consecutivos. Correção `37ad479c2` em `devin/1798497612-dvr-choque-simultaneo` para `feat/tv-ao-vivo-windows`. O teste de regressão em `bash tests/dvrregra.sh` falhou antes e passou depois com ASan/UBSan. Pendente repetir o agendamento e o choque com provedor real em TV.
+
 ## Checklist obrigatório ao trocar de conta/agente
 
 Antes de encerrar qualquer sessão, preencher aqui ou na PR correspondente:

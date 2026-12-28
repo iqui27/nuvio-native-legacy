@@ -164,9 +164,25 @@ int dvrregra_choque(const char *id, time_t ini, time_t fim, DvrAgendamento *out)
     if ((a[j].estado != DVR_AG_PENDENTE && a[j].estado != DVR_AG_GRAVANDO) || a[j].doArquivo || ini >= a[j].fim || fim <= a[j].ini) continue;
     if (!strcmp(a[j].canalId, id) && a[j].ini == ini) continue;
     if (!guia_fonte_do_canal(a[j].canalId, g, sizeof g) || strcmp(f, g)) continue;
-    if (!m++ && out) *out = a[j];
+    if (m != j) a[m] = a[j];
+    m++;
   }
-  return m >= teto;
+  // A ocupação só aumenta no início da janela ou de uma gravação.
+  // Intervalos consecutivos podem usar a mesma conexão.
+  if (m < teto) return 0;
+  for (int i = 0; i < m; i++) {
+    time_t instante = a[i].ini > ini ? a[i].ini : ini;
+    int simultaneas = 0, primeira = -1;
+    for (int j = 0; j < m; j++) {
+      if (a[j].ini > instante || a[j].fim <= instante) continue;
+      if (primeira < 0) primeira = j;
+      if (++simultaneas == teto) {
+        if (out) *out = a[primeira];
+        return 1;
+      }
+    }
+  }
+  return 0;
 }
 static void agendar(int i, unsigned item, const char *canal, const char *nome, const char *titulo, time_t ini, time_t fim) {
   time_t t = time(NULL);
