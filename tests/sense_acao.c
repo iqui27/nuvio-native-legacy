@@ -1094,7 +1094,7 @@ int main(void) {
   senseacao_resolver_local("quem dirige?", &r);
   assert(r.blocos[0].nTitulos == 0);
   // Negacao em frances e turco (que nega depois) tira o genero em vez de busca-lo.
-  { static const char *const N[] = { "quelque chose sans horreur", "korku olmayan bir film", "etwas ohne horror" };
+  { static const char *const N[] = { "quelque chose sans horreur", "un film sans scènes d’horreur", "korku olmayan bir film", "etwas ohne horror" };
     int g = -1; char antes[sizeof mockCat[0].genero];
     for (int i = 0; i < mockCatN; i++) if (!strcmp(mockCat[i].tipo, "movie")) { g = i; break; }
     assert(g >= 0);

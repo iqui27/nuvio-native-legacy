@@ -817,6 +817,14 @@ static int ehNegacao(const char *w) {
   for (int i = 0; N[i]; i++) if (!strcmp(w, N[i])) return 1;
   return 0;
 }
+/* Miolo sintatico da negacao: «sans scenes d'horreur» e «sem cenas de
+   terror» negam o genero no fim do complemento, nao o substantivo generico. */
+static int ehMioloNegacao(const char *w) {
+  static const char *const M[] = { "cena", "cenas", "scene", "scenes", "the", "of", NULL };
+  if (strlen(w) < 3) return 1;
+  for (int i = 0; M[i]; i++) if (!strcmp(w, M[i])) return 1;
+  return 0;
+}
 static int generoExcluido(const CatItem *ci, const char *const *excl, int n) {
   char ng[180];
   dobrarAscii(ci->genero, ng, sizeof ng);
@@ -852,7 +860,7 @@ static const char *generoNegadoDaFrase(const char *norm) {
       const char *ga = mapearGeneroAlias(w);
       if (ga) for (size_t i = 0; i < sizeof NOMES / sizeof NOMES[0]; i++)
         if (!strcmp(NOMES[i].alias, ga)) return NOMES[i].nome;
-      neg = !strcmp(w, "de");
+      neg = ehMioloNegacao(w);
     }
   }
   return NULL;
@@ -874,7 +882,7 @@ static int generosNegadosDaFrase(const char *norm, char *consulta, size_t cap, c
       const char *ga = mapearGeneroAlias(w);
       size_t u = strlen(consulta);
       if (ga && u + strlen(w) + 6 < cap) { snprintf(consulta + u, cap - u, "sem %s ", w); excl[n++] = ga; }
-      neg = !strcmp(w, "de");
+      neg = ehMioloNegacao(w);
     }
   }
   return n;
@@ -966,7 +974,7 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
         const char *ga = mapearGeneroAlias(w);
         neg = 0;
         if (ga && nExcl < 4) { excl[nExcl++] = ga; continue; }
-        if (!strcmp(w, "de")) { neg = 1; continue; }   /* «nada de terror» */
+        if (ehMioloNegacao(w)) { neg = 1; continue; }   /* «nada de terror», «sans scenes d'horreur» */
       }
       if (!strcmp(w, "olmayan") && nTok > 0) {   /* turco nega depois: «korku olmayan» */
         const char *ga = mapearGeneroAlias(tokens[nTok - 1]);
