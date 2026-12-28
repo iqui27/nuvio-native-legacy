@@ -122,6 +122,48 @@ int simklprox_resolver(const SimklProxPedido *p, SimklProx *r) {
   return 1;
 }
 
+// simklnova.c, fake: the cards it has, and what its look is given.
+#include "simklnova.h"
+static SimklNova novas_[70]; static int nNovas, passadas, avisa, passadaMs, vivoNoFim, epsNova, ped404, tocandoAgora;
+static const char *tirado = "";
+static SimklNovaItem itensVistos[16]; static int nItensVistos;
+static int novaCartoes(const SimklNovaItem *it, int n, SimklNova *v, int max) {
+  nItensVistos = n < 16 ? n : 16;
+  memcpy(itensVistos, it, (size_t)nItensVistos * sizeof *it);
+  int k = lerSob(&nNovas);
+  if (k > max) k = max;
+  memcpy(v, novas_, (size_t)k * sizeof *v);
+  return k;
+}
+static void novaPassar(const SimklNovaItem *it, int n, const SimklNovaFontes *f) {
+  static const long long quais[] = { 38636, 50 };
+  SimklepsEp *eps = NULL;
+  int st = 0, k = f->vistos(f->ctx, quais, 2, &eps);
+  char *a = f->pedir(f->ctx, "/anime/38636", &st), *b = f->pedir(f->ctx, "/anime/404", &st);
+  assert(n > 0 && it[0].simkl > 0 && f->fios == 3 && (!a || st == 404) && !b);
+  usleep((useconds_t)lerSob(&passadaMs) * 1000);
+  SOB(passadas++; epsNova = k; ped404 = st == 404;)
+  int vivo = f->vivo(f->ctx);
+  SOB(vivoNoFim = vivo;)
+  if (lerSob(&avisa)) f->avisar(f->ctx);
+  free(eps); free(a); free(b);
+}
+static int novaOculto(const char *imdb, long long ms) { assert(ms > 0); return !strcmp(imdb, tirado); }
+static int novaTocando(void) { return lerSob(&tocandoAgora); }
+static int mostraFuturos = 1;
+static int novaNaoExibidos(void) { return mostraFuturos; }
+static SimklNova nova(const char *imdb, int t, int e, const char *visto, const char *estreia) {
+  SimklNova n = {0};
+  snprintf(n.imdb, sizeof n.imdb, "%s", imdb);
+  snprintf(n.titulo, sizeof n.titulo, "Show %s", imdb);
+  n.ano = 2022; n.vistoMs = js_ms_iso(visto); n.estreiaMs = js_ms_iso(estreia);
+  n.quandoMs = n.estreiaMs > n.vistoMs && n.estreiaMs <= (long long)time(NULL) * 1000 ? n.estreiaMs : n.vistoMs;
+  n.r.t = t; n.r.e = e; n.r.absoluto = 11;
+  snprintf(n.r.titulo, sizeof n.r.titulo, "First of %s", imdb);
+  snprintf(n.r.data, sizeof n.r.data, "%s", estreia);
+  return n;
+}
+
 // simklvisto.c, fake: told once the library is gone, and only then.
 static int semMarcas;
 void simklvisto_esquecer(void) {
@@ -311,6 +353,164 @@ int main(void) {
       assert(n == 4 && !strcmp(estreiaId, "tt0388629:22:38") && estreiaMs == js_ms_iso(d[i].vale));
     }
     SOB(listaData = ""; temSalvo = 0;) }
+
+  // THE NEW SEASONS of finished shows. One out since the show was watched goes
+  // by its date; an older one, and one still to come, by when it was watched.
+  { SOB(temSalvo = 1;)   // the numbers of the shows being watched are not the subject here
+    time_t daqui = time(NULL) + 17 * 86400; struct tm g; char depois[40];
+    gmtime_r(&daqui, &g); strftime(depois, sizeof depois, "%Y-%m-%dT00:00:00Z", &g);
+    novas_[0] = nova("tt31", 2, 1, "2022-01-01T10:00:00Z", "2026-02-01T00:00:00Z");
+    novas_[1] = nova("tt32", 4, 1, "2025-06-01T10:00:00Z", "2022-10-10T00:00:00Z");
+    novas_[2] = nova("tt33", 3, 13, "2025-05-01T10:00:00Z", depois);
+    novas_[3] = nova("tt0388629", 23, 1, "2025-05-01T10:00:00Z", "2026-02-02T00:00:00Z");   // being watched: no second card
+    snprintf(novas_[0].data, sizeof novas_[0].data, "2026-02-01T23:30:00+09:00");
+    SOB(nNovas = 4;)
+    n = simkl_continuar(v, 16);
+    assert(n == 4 && !passadas);   // nobody handed the functions over: as before
+    simkl_novas(&(SimklNovas){ novaCartoes, novaPassar, novaOculto, novaTocando, novaNaoExibidos });
+    n = simkl_continuar(v, 16);
+    const char *ordem[] = { "tt12590266:2:1", "tt31:2:1", "tt0388629:22:38", "tt7", "tmdb:123", "tt32:4:1", "tt33:3:13" };
+    assert(n == 7);
+    for (int i = 0; i < 7; i++) if (strcmp(v[i].imdb, ordem[i])) { fprintf(stderr, "%d: %s, not %s\n", i, v[i].imdb, ordem[i]); assert(0); }
+    assert(v[1].temporada == 2 && v[1].episodio == 1 && v[1].progresso == 0 && !strcmp(v[1].tipo, "series"));
+    assert(!strcmp(v[1].titulo, "Show tt31") && !strcmp(v[1].nomeEpisodio, "First of tt31") && !strcmp(v[1].meta, "2022"));
+    assert(v[6].retomadoMs == js_ms_iso("2025-05-01T10:00:00Z"));   // never a time still to come
+    assert(simkl_e_a_seguir("tt31:2:1") && simkl_e_a_seguir("tt33:3:13") && !simkl_e_a_seguir("tt0388629:23:1"));
+    // Its date goes to the row, which can leave out what is not out yet; the hour is Simkl's.
+    assert(!strcmp(estreiaId, "tt33:3:13") && estreiaMs == js_ms_iso(depois));
+    SOB(nNovas = 1;) n = simkl_continuar(v, 16);
+    assert(n == 5 && !strcmp(estreiaId, "tt31:2:1") && estreiaMs == js_ms_iso("2026-02-01T14:30:00Z"));
+    // Taken off the row, and nothing watched since: a release does not bring it back.
+    tirado = "tt31"; n = simkl_continuar(v, 16); assert(n == 4 && !simkl_e_a_seguir("tt31:2:1"));
+    tirado = "";
+    // A full row: the oldest go, never what is newer.
+    SOB(nNovas = 3;) n = simkl_continuar(v, 3);
+    assert(n == 3 && !strcmp(v[0].imdb, ordem[0]) && !strcmp(v[1].imdb, ordem[1]) && !strcmp(v[2].imdb, ordem[2]));
+    // One still to come, in a full row: it takes the place of a show that is out,
+    // but not when the row leaves out what is not out yet. Nobody gives it back.
+    { SimklNova guarda = novas_[0];
+      novas_[0] = nova("tt34", 2, 1, "2027-03-01T10:00:00Z", depois);
+      SOB(nNovas = 1;)
+      for (mostraFuturos = 1; mostraFuturos >= 0; mostraFuturos--) {
+        int futuro = 0, fora = 0;
+        n = simkl_continuar(v, 4);
+        for (int i = 0; i < n; i++) { futuro += !strcmp(v[i].imdb, "tt34:2:1"); fora += !strcmp(v[i].imdb, "tmdb:123"); }
+        assert(n == 4 && futuro == mostraFuturos && fora == !mostraFuturos && simkl_e_a_seguir("tt34:2:1") == mostraFuturos);
+      }
+      // Many still to come do not use up the places of those that are out.
+      { static SimklNova antes[70]; memcpy(antes, novas_, sizeof antes);
+        for (int i = 0; i < 70; i++) { char id[24]; snprintf(id, sizeof id, "tt9%03d", i); novas_[i] = nova(id, 2, 1, "2027-03-01T10:00:00Z", i < 64 ? depois : "2026-02-01T00:00:00Z"); }
+        mostraFuturos = 0; SOB(nNovas = 70;)
+        int ha = 0; n = simkl_continuar(v, 16);
+        for (int i = 0; i < n; i++) ha += !strncmp(v[i].imdb, "tt9", 3);
+        if (ha != 6) { fprintf(stderr, "%d of the 6 that are out\n", ha); assert(0); }
+        memcpy(novas_, antes, sizeof antes); SOB(nNovas = 1;) }
+      mostraFuturos = 0; novas_[0] = guarda;   // out already: as before
+      n = simkl_continuar(v, 16); assert(n == 5 && !strcmp(v[1].imdb, "tt31:2:1"));
+      mostraFuturos = 1; }
+    // Many shows being watched, and many newer new seasons: those take the free
+    // places, and only ten in all when there is none.
+    { const char *antes = WATCHING; static char muitas[20000]; static CatItem cheia[64]; static const int vendo[] = { 12, 45 };
+      for (int i = 0; i < 70; i++) { char id[24]; snprintf(id, sizeof id, "tt9%03d", i); novas_[i] = nova(id, 2, 1, "2020-01-01T10:00:00Z", "2026-02-01T00:00:00Z"); }
+      SOB(nNovas = 70;)
+      for (int c = 0; c < 2; c++) {
+        size_t k = (size_t)snprintf(muitas, sizeof muitas, "{\"shows\":[");
+        for (int i = 0; i < vendo[c]; i++)
+          k += (size_t)snprintf(muitas + k, sizeof muitas - k, "%s{\"next_to_watch\":\"S01E05\",\"last_watched_at\":\"2024-01-%02dT%02d:00:00Z\","
+            "\"show\":{\"title\":\"W\",\"ids\":{\"imdb\":\"tt8%03d\"}}}", i ? "," : "", 28 - i / 24, 23 - i % 24, i);
+        snprintf(muitas + k, sizeof muitas - k, "]}");
+        WATCHING = muitas; simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+        n = simkl_continuar(cheia, 40);
+        int w = 0, nv = 0, outros = 0;
+        for (int i = 0; i < n; i++) { if (!strncmp(cheia[i].imdb, "tt8", 3)) w++; else if (!strncmp(cheia[i].imdb, "tt9", 3)) nv++; else outros++; }
+        if (n != 40 || (c ? nv != 10 : w != 12) || w + nv + outros != 40) { fprintf(stderr, "%d: %d watching, %d new, %d others\n", c, w, nv, outros); assert(0); }
+        // Those that leave are the ones not watched for longest.
+        for (int i = 0; i < w; i++) { char id[24]; int ha = 0; snprintf(id, sizeof id, "tt8%03d:1:5", i); for (int j = 0; j < n; j++) ha |= !strcmp(cheia[j].imdb, id); assert(ha); }
+      }
+      WATCHING = antes; simkl_esquecer(); free(bibTexto); bibTexto = NULL; }
+
+    // THE LIBRARY as it is given.
+    { const char *feito = FEITO_ANIME;
+      novas_[0] = nova("tt31", 2, 1, "2022-01-01T10:00:00Z", "2026-02-01T00:00:00Z"); SOB(nNovas = 1;)
+      FEITO_ANIME = "{\"anime\":["
+        "{\"last_watched_at\":\"2027-02-01T10:00:00Z\",\"last_watched\":\"E10\",\"watched_episodes_count\":10,\"anime_type\":\"ova\","
+        "\"show\":{\"title\":\"Extra\",\"year\":2023,\"ids\":{\"simkl\":31,\"imdb\":\"tt31\",\"tmdb\":5,\"tmdbtv\":6}}},"
+        "{\"last_watched_at\":\"2027-02-01T10:00:00Z\",\"anime_type\":\"movie\"," SHOW("Film", "tt31", "32") "},"
+        "{\"status\":\"hold\",\"anime_type\":\"ova\"," SHOW("Bonus", "tt31", "33") ",\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":1,\"watched_at\":\"2027-01-01T10:00:00Z\",\"tvdb\":{\"season\":0,\"episode\":4}}]}]},"
+        "{\"status\":\"hold\",\"anime_type\":\"special\"," SHOW("Part", "tt31", "34") ",\"seasons\":[{\"number\":1,\"episodes\":[{\"number\":1,\"watched_at\":\"2027-01-01T10:00:00Z\",\"tvdb\":{\"season\":0,\"episode\":5},\"tmdb\":{\"season\":4,\"episode\":29}}]}]},"
+        "{\"status\":\"dropped\",\"anime_type\":\"tv\"," SHOW("Season", "tt31", "35") "}]}";
+      simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+      n = simkl_continuar(v, 16);
+      const SimklNovaItem *e = NULL, *filme = NULL, *vendo = NULL;
+      for (int i = 0; i < nItensVistos; i++) { const SimklNovaItem *x = &itensVistos[i]; if (x->simkl == 31) e = x; if (x->simkl == 32) filme = x; if (x->simkl == 38636) vendo = x; }
+      assert(e && !strcmp(e->imdb, "tt31") && !strcmp(e->titulo, "Extra") && e->ano == 2023 && e->tmdb == 6 && !e->filme && !e->principal);
+      assert(e->estado == SIMKLNOVA_VISTA && e->visto && e->vistoMs == js_ms_iso("2027-02-01T10:00:00Z"));
+      assert(filme && filme->filme && vendo && vendo->principal && vendo->estado == SIMKLNOVA_OUTRA);
+      for (int i = 0, vistos = 0; i < nItensVistos; i++) {
+        const SimklNovaItem *x = &itensVistos[i];
+        if (x->simkl == 33 || x->simkl == 34 || x->simkl == 35) { vistos++; assert(x->extra == (x->simkl == 33)); }
+        if (i == nItensVistos - 1) assert(vistos == 3);
+      }
+      FEITO_ANIME = feito; simkl_esquecer(); free(bibTexto); bibTexto = NULL; }
+
+    // THE LOOK runs after the row, one at a time, and asks without the account.
+    usleep(400000);
+    SOB(passadas = refeitas = 0; passadaMs = 200;) publicos = comConta = 0;
+    { struct timespec a, b;
+      clock_gettime(CLOCK_MONOTONIC, &a); n = simkl_continuar(v, 16); clock_gettime(CLOCK_MONOTONIC, &b);
+      assert((b.tv_sec - a.tv_sec) * 1000 + (b.tv_nsec - a.tv_nsec) / 1000000 < 700 && !lerSob(&passadas)); }
+    for (int i = 0; i < 3; i++) (void)simkl_continuar(v, 16);
+    usleep(500000);
+    assert(lerSob(&passadas) == 1 && publicos == 2 && !comConta && !lerSob(&refeitas));
+    assert(lerSob(&epsNova) == 5 && ped404 == 1 && lerSob(&vivoNoFim) == 1);   // both entries' episodes, no other's
+    // It found one: the row is built again.
+    SOB(avisa = 1;) (void)simkl_continuar(v, 16); usleep(500000);
+    assert(lerSob(&refeitas) == 1);
+    // Something starts to play: it is told to stop. While it plays none starts.
+    SOB(refeitas = passadas = avisa = 0;) (void)simkl_continuar(v, 16); usleep(180000);
+    SOB(tocandoAgora = 1;) usleep(300000);
+    assert(lerSob(&passadas) == 1 && !lerSob(&vivoNoFim));
+    (void)simkl_continuar(v, 16); usleep(500000);
+    assert(lerSob(&passadas) == 1);
+    SOB(tocandoAgora = 0;)
+    // Turned off after the row scheduled a look, before the first request.
+    SOB(passadas = 0;)
+    (void)simkl_continuar(v, 16);
+    proximoTeste = 0;
+    usleep(400000);
+    assert(!lerSob(&passadas));
+    proximoTeste = 1;
+    // Turned off during the request: no rebuild from the old answer.
+    SOB(avisa = 1;)
+    (void)simkl_continuar(v, 16);
+    usleep(180000);
+    proximoTeste = 0;
+    usleep(300000);
+    assert(lerSob(&passadas) == 1 && !lerSob(&vivoNoFim) && !lerSob(&refeitas));
+    proximoTeste = 1;
+    // Unlinked in the middle: it builds nothing. A row built meanwhile, for the
+    // other account, is built once more, and has its own look then.
+    SOB(passadas = 0; avisa = 1;) (void)simkl_continuar(v, 16); usleep(180000);
+    simkl_esquecer(); usleep(300000);
+    assert(lerSob(&passadas) == 1 && !lerSob(&refeitas) && !lerSob(&vivoNoFim));
+    SOB(passadas = avisa = 0;) (void)simkl_continuar(v, 16); usleep(180000);
+    simkl_esquecer(); (void)simkl_continuar(v, 16); usleep(400000);
+    assert(lerSob(&passadas) == 1 && lerSob(&refeitas) == 1);
+    // "Next episode" off: neither.
+    proximoTeste = 0; SOB(passadas = 0;)
+    assert(simkl_continuar(v, 16) == 0); usleep(400000);
+    assert(!lerSob(&passadas));
+    proximoTeste = 1;
+    // Paused in the show: its resume card only.
+    PLAYBACK = "[{\"id\":6,\"progress\":40,\"paused_at\":\"2027-01-23T10:00:00Z\",\"type\":\"episode\","
+      "\"episode\":{\"season\":1,\"number\":2,\"tvdb_season\":1,\"tvdb_number\":2},"
+      "\"anime\":{\"title\":\"Show\",\"ids\":{\"simkl\":31,\"imdb\":\"tt31\"}}}]";
+    simkl_esquecer();
+    n = simkl_continuar(v, 16);
+    assert(n == 5 && !strcmp(v[0].imdb, "tt31:1:2") && !simkl_e_a_seguir("tt31:2:1"));
+    PLAYBACK = "[]"; usleep(400000);
+    simkl_novas(&(SimklNovas){0}); simkl_esquecer();
+    SOB(nNovas = passadaMs = temSalvo = refeitas = 0;) }
 
   // THE NEXT SEASON SIMKL MOVED TO WATCHING when the last one ended: nothing
   // watched in it, so no date. It goes by the season just finished.

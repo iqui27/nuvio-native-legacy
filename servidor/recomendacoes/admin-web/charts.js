@@ -1,19 +1,20 @@
 // Graficos SVG nativos e minimalistas (zero innerHTML, zero style= inline,
 // compativeis com CSP style-src 'self'). Trilhos finos, gridlines discretas,
-// uma unica cor de destaque (#818CF8) para series comparativas.
+// uma unica cor de destaque para a serie principal. As cores vem dos tokens de
+// styles.css: nenhum valor literal aqui.
 
 import { el, fmtInt, fmtMs, svgEl } from "./api.js";
 
-const COR_TRILHO = "rgba(255,255,255,0.06)";
-const COR_BASE = "#52525B";
-const COR_ACCENT = "#818CF8";
-const COR_GRID = "rgba(255,255,255,0.04)";
-const COR_EIXO_TXT = "#52525B";
+const COR_TRILHO = "var(--line)";
+const COR_BASE = "var(--dado-neutro)";
+const COR_ACCENT = "var(--accent)";
+const COR_GRID = "var(--line-soft)";
+const COR_EIXO_TXT = "var(--text-3)";
 const CORES_STATUS = Object.freeze({
-  ok: "#34D399",
-  aviso: "#FBBF24",
-  critico: "#F87171",
-  indisponivel: "#3F3F46",
+  ok: "var(--ok)",
+  aviso: "var(--warn)",
+  critico: "var(--danger)",
+  indisponivel: "var(--dado-neutro)",
 });
 
 function encurtarBucket(bucket) {
@@ -60,7 +61,7 @@ export function criarTrilhoVersao(taxaPct, ehAtual) {
 }
 
 // Mini-barra inline de 4 px para tabelas.
-export function criarMiniBarra(fracao, cor = "#A1A1AA") {
+export function criarMiniBarra(fracao, cor = "var(--dado-neutro)") {
   return criarTrilho(fracao, { cor, altura: 4, classe: "mini-bar" });
 }
 
@@ -88,7 +89,7 @@ export function criarBarraOrcamento({ pct = null, avisoPct = 80, criticoPct = 10
       width: Math.max(trilhoH, xDe(pctNum)).toFixed(1),
       height: trilhoH,
       rx: 4,
-      fill: CORES_STATUS[status] || "#A1A1AA",
+      fill: CORES_STATUS[status] || "var(--dado-neutro)",
       "fill-opacity": "0.9",
     }));
   }
@@ -96,7 +97,7 @@ export function criarBarraOrcamento({ pct = null, avisoPct = 80, criticoPct = 10
     const x = xDe(marca).toFixed(1);
     svg.appendChild(svgEl("line", {
       x1: x, x2: x, y1: 3, y2: trilhoY + trilhoH + 4,
-      stroke: "rgba(255,255,255,0.28)",
+      stroke: "var(--text-3)",
       "stroke-width": "1",
       "vector-effect": "non-scaling-stroke",
     }));
@@ -104,51 +105,78 @@ export function criarBarraOrcamento({ pct = null, avisoPct = 80, criticoPct = 10
   return svg;
 }
 
-// Serie temporal: barras finas de chamadas + linhas de latencia p50 (accent) e p95 (tracejada).
+// Escala com 2 a 4 divisoes em numeros redondos, sem rotulo repetido.
+export function escalaRedonda(maximo) {
+  const alvo = Math.max(1, Math.ceil(Number(maximo) || 0));
+  const potencia = 10 ** Math.floor(Math.log10(alvo));
+  for (const base of [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5]) {
+    const passo = base * potencia;
+    if (!Number.isInteger(passo)) continue;
+    const divisoes = Math.ceil(alvo / passo);
+    if (divisoes <= 4) return { passo, divisoes, topo: passo * divisoes };
+  }
+  return { passo: alvo, divisoes: 1, topo: alvo };
+}
+
+// Serie temporal: barras finas de chamadas + tempo de resposta tipico (destaque) e
+// de 95% das chamadas (tracejado). Redesenha na largura real, entao a letra do
+// eixo fica sempre no tamanho certo e nada sai da borda.
 export function criarGraficoSerieTemporal(serie = []) {
   if (!Array.isArray(serie) || serie.length === 0) {
-    return el("div", { class: "chart-empty" }, "Sem eventos de telemetria no período selecionado.");
+    return el("div", { class: "chart-empty" }, "Nenhuma chamada neste período.");
   }
+  const host = el("div", { class: "chart-host" });
+  let largura = 0;
+  const desenhar = (nova) => {
+    if (nova < 1 || nova === largura) return;
+    largura = nova;
+    host.replaceChildren(desenharSerie(serie, largura));
+  };
+  new ResizeObserver(([medida]) => desenhar(Math.round(medida.contentRect.width))).observe(host);
+  return host;
+}
 
-  const W = 640;
-  const H = 210;
-  const padL = 34;
-  const padR = 50;
-  const padT = 14;
-  const padB = 26;
-  const innerW = W - padL - padR;
-  const innerH = H - padT - padB;
-
+function desenharSerie(serie, W) {
   const maxChamadas = Math.max(1, ...serie.map((d) => Number(d.chamadas) || 0));
   const maxLat = Math.max(100, ...serie.map((d) => Math.max(Number(d.latencia_p95_ms) || 0, Number(d.latencia_p50_ms) || 0)));
-  const escalaCham = Math.ceil(maxChamadas * 1.15);
-  const escalaLat = Math.ceil((maxLat * 1.15) / 50) * 50;
+  const eixoCham = escalaRedonda(maxChamadas);
+  const eixoLat = escalaRedonda(maxLat);
+  const escalaCham = eixoCham.topo;
+  const escalaLat = eixoLat.topo;
+
+  // Cada eixo reserva o espaco do seu maior rotulo (12 px, cerca de 7 px por letra).
+  const H = 230;
+  const padL = 16 + fmtInt(escalaCham).length * 7;
+  const padR = 16 + `${fmtInt(escalaLat)} ms`.length * 7;
+  const padT = 14;
+  const padB = 28;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
 
   const svg = svgEl("svg", {
     class: "chart-svg",
     viewBox: `0 0 ${W} ${H}`,
+    width: W,
+    height: H,
     role: "img",
-    "aria-label": "Chamadas por período e latência p50/p95",
+    "aria-label": `Chamadas por período, até ${fmtInt(maxChamadas)}, e tempo de resposta, até ${fmtMs(maxLat)}`,
   });
 
-  for (let i = 0; i <= 3; i++) {
-    const frac = i / 3;
-    const y = padT + innerH - frac * innerH;
+  const rotuloEixo = (x, y, ancora, texto) => svgEl("text", {
+    x, y: (y + 4).toFixed(1), fill: COR_EIXO_TXT, "font-size": "12", "text-anchor": ancora, text: texto,
+  });
+  for (let i = 0; i <= eixoCham.divisoes; i++) {
+    const y = padT + innerH - (i / eixoCham.divisoes) * innerH;
     svg.appendChild(svgEl("line", {
       x1: padL, x2: W - padR, y1: y.toFixed(1), y2: y.toFixed(1),
-      stroke: i === 0 ? "rgba(255,255,255,0.08)" : COR_GRID,
+      stroke: i === 0 ? COR_TRILHO : COR_GRID,
       "stroke-width": "1",
     }));
-    svg.appendChild(svgEl("text", {
-      x: padL - 8, y: (y + 3.5).toFixed(1),
-      fill: COR_EIXO_TXT, "font-size": "10", "text-anchor": "end",
-      text: fmtInt(Math.round(escalaCham * frac)),
-    }));
-    svg.appendChild(svgEl("text", {
-      x: W - padR + 8, y: (y + 3.5).toFixed(1),
-      fill: COR_EIXO_TXT, "font-size": "10", "text-anchor": "start",
-      text: `${fmtInt(Math.round(escalaLat * frac))} ms`,
-    }));
+    svg.appendChild(rotuloEixo(padL - 8, y, "end", fmtInt(eixoCham.passo * i)));
+  }
+  for (let i = 0; i <= eixoLat.divisoes; i++) {
+    const y = padT + innerH - (i / eixoLat.divisoes) * innerH;
+    svg.appendChild(rotuloEixo(W - padR + 8, y, "start", `${fmtInt(eixoLat.passo * i)} ms`));
   }
 
   const n = serie.length;
@@ -158,7 +186,7 @@ export function criarGraficoSerieTemporal(serie = []) {
   const yCham = (v) => padT + innerH - (v / escalaCham) * innerH;
   const yLat = (v) => padT + innerH - (v / escalaLat) * innerH;
 
-  const passoRotulo = Math.max(1, Math.ceil(n / 8));
+  const passoRotulo = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(innerW / 60))));
   serie.forEach((d, i) => {
     const x = xCentro(i);
     const total = Number(d.chamadas) || 0;
@@ -168,12 +196,12 @@ export function criarGraficoSerieTemporal(serie = []) {
       svg.appendChild(svgEl("rect", {
         x: (x - barW / 2).toFixed(1), y: yTop.toFixed(1),
         width: barW.toFixed(1), height: (padT + innerH - yTop).toFixed(1),
-        rx: Math.min(2, barW / 2), fill: "#3F3F46",
-      }, svgEl("title", { text: `${encurtarBucket(d.bucket)} · ${fmtInt(total)} chamadas (${fmtInt(cache)} em cache)` })));
+        rx: Math.min(2, barW / 2), fill: COR_BASE,
+      }, svgEl("title", { text: `${encurtarBucket(d.bucket)}: ${fmtInt(total)} chamadas (${fmtInt(cache)} em cache)` })));
     }
     if (i % passoRotulo === 0) {
       svg.appendChild(svgEl("text", {
-        x: x.toFixed(1), y: H - 8, fill: COR_EIXO_TXT, "font-size": "10", "text-anchor": "middle",
+        x: x.toFixed(1), y: H - 8, fill: COR_EIXO_TXT, "font-size": "12", "text-anchor": "middle",
         text: encurtarBucket(d.bucket),
       }));
     }
@@ -197,11 +225,11 @@ export function criarGraficoSerieTemporal(serie = []) {
     for (const p of pts) {
       svg.appendChild(svgEl("circle", {
         cx: p.x.toFixed(1), cy: yLat(Number(p.v)).toFixed(1), r: "2.5",
-        fill: "#111114", "stroke-width": "1.5", stroke: attrs.stroke,
-      }, svgEl("title", { text: `${campo === "latencia_p50_ms" ? "p50" : "p95"}: ${fmtMs(p.v)}` })));
+        fill: "var(--surface)", "stroke-width": "1.5", stroke: attrs.stroke,
+      }, svgEl("title", { text: `${campo === "latencia_p50_ms" ? "Metade em até" : "95% em até"} ${fmtMs(p.v)}` })));
     }
   };
-  desenharLinha("latencia_p95_ms", { stroke: "#A1A1AA", "stroke-dasharray": "3 4" });
+  desenharLinha("latencia_p95_ms", { stroke: "var(--text-2)", "stroke-dasharray": "3 4" });
   desenharLinha("latencia_p50_ms", { stroke: COR_ACCENT });
 
   return svg;
@@ -210,7 +238,7 @@ export function criarGraficoSerieTemporal(serie = []) {
 export function legendaSerieTemporal() {
   return el("div", { class: "chart-legend" },
     el("span", null, el("i", { class: "legend-swatch bar" }), "Chamadas"),
-    el("span", null, el("i", { class: "legend-swatch accent" }), "p50"),
-    el("span", null, el("i", { class: "legend-swatch dashed" }), "p95")
+    el("span", null, el("i", { class: "legend-swatch accent" }), "Resposta típica"),
+    el("span", null, el("i", { class: "legend-swatch dashed" }), "95% das chamadas")
   );
 }

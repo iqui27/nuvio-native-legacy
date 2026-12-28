@@ -27,6 +27,7 @@
 #include "dados.h"
 #include "gfx.h"
 #include "guiapecas.h"
+#include "relogiocap.h"
 #include "tex_cache.h"
 #include "home.h"
 #include "idioma.h"
@@ -205,6 +206,7 @@ static void concluir(int a, int b) {
 static void ir(int p, int b) {
   (void)b;
   if (!aberto || p < 0 || p > 3 || p == pagina) return;
+  modal21_botao_seta(0);   // a seta trocou de pagina: o botao nao cede
   if (compAberto >= 0) { compFechar(compAberto); compAberto = -1; }
   saiPag = pagina; saiA = previaA; previaA = 0;
   { float s; modal21_troca(textoMs, &s, &textoK); }
@@ -573,7 +575,7 @@ static void desenharTV(int modo, float prensa, float gesto, float a) {
     TxtLinha m = txt_linha_corta_bruta(TXT_PAPEL_CAPTION, meta, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 480);
     txt_desenhar_alpha(tit, x, 63 - tit.h * .5f, a);
     txt_desenhar_alpha(m, x + tit.w + 24, 63 - m.h * .5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
-    gpc_relogio(1850, 63, a);
+    gpc_relogio(REL_DIR, REL_YC, a);
   }
   // O controle desta TV.
   {

@@ -78,10 +78,13 @@ static void categoriasCopiar(void) {
   memcpy(sCategoriasOcultas,categoriasOcultas,(size_t)nCategoriasOcultas*sizeof *categoriasOcultas);
   memcpy(sCategoriasVisiveis,categoriasVisiveis,(size_t)nCategoriasVisiveis*sizeof *categoriasVisiveis);
 }
-static int sCategoriaOculta(int f,const char *nome) {
-  uint64_t chave=categoriaChaveFonte(&sLtvF[f],nome);
+static int sCategoriaOcultaFonte(const GFonteLtv *fonte,const char *nome) {
+  uint64_t chave=categoriaChaveFonte(fonte,nome);
   if(bsearch(&chave,sCategoriasVisiveis,(size_t)sNCategoriasVisiveis,sizeof chave,categoriaComparar))return 0;
   return bsearch(&chave,sCategoriasOcultas,(size_t)sNCategoriasOcultas,sizeof chave,categoriaComparar)!=NULL;
+}
+static int sCategoriaOculta(int f,const char *nome) {
+  return sCategoriaOcultaFonte(&sLtvF[f],nome);
 }
 int guia_categorias(GuiaCategoria *out,int max) {
   categoriasGarantir();int n=0;

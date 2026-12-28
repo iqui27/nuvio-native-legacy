@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include "../src/diarionuvem.c"
+int layout_modo_mobile(void) { return 0; }   // TV: a folha de 640 da ilha
 
 static int active = 1, logged;
 static ContaPerfil profiles[2] = {{.indice = 1, .primario = 1}, {.indice = 2}};

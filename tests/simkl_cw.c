@@ -103,7 +103,7 @@ char *metaprov_meta_cinemeta_com(const char *tipo, const char *id, int seg,
 }
 void fichameta_gravar(const char *key, const char *body) { (void)key; (void)body; }
 #endif
-static int proximoTeste = 1;
+static _Atomic int proximoTeste = 1;
 int ajustes_cw_proximo(void) { return proximoTeste; }
 int ajustes_cw_minimo(void) { return 1; }
 int ajustes_cw_concluido(void) { return 90; }

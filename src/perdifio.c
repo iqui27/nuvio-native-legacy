@@ -64,6 +64,8 @@ static void *buscar(void *arg) {
   rede_parar_quando(NULL, NULL);
   res = perdi_resposta(http, r, texto, sizeof texto);
   free(r);
+  if (http >= 400 && !parar(pd))
+    printf("[perdi] HTTP %d (%s)\n", http, perdi_motivo(res));
   pthread_mutex_lock(&mtx);
   if (!encerrando && pd->id == corrente) {
     resultado = res;

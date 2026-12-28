@@ -711,6 +711,7 @@ void  ajustes_ui_saida(int w, int h);
 // continuam saindo dela). _pos: 0 automatica, 1 esquerda, 2 direita.
 int   ajustes_relogio_ligado(void);
 int   ajustes_relogio_pos(void);
+int   ajustes_relogio_negrito(void);   // 1 = a hora da capsula em 700 (relogiocap.h)
 int   ajustes_relogio_12h(void);   // 1 = 12 h com AM/PM (relogio.h)
 // Local interface factor: 0.8..1.5, or automatic from physical panel size.
 // #477: synopsis typography follows the local Synopsis size (Normal/Grande).

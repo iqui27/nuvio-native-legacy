@@ -17,6 +17,7 @@ const CatEp *cat_episodio(int ix, int i) { (void)ix; (void)i; return 0; }
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+int layout_modo_mobile(void) { return 0; }   // TV: a folha de 640 da ilha
 
 static char pasta[256];
 int perfis_ativo(void) { return 1; }

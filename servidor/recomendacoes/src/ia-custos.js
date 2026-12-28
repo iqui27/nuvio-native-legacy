@@ -3,6 +3,7 @@
 // controle de orcamentos com alertas (ok | aviso | critico | indisponivel).
 
 import { normalizarAmbiente, RECURSOS_IA } from "./ia-config.js";
+import { ErroBancoIndisponivel } from "./ia-erros.js";
 
 const CAMBIO_PADRAO_BRL = 5.8;
 const UNIT_TYPES = new Set(["tokens", "chars", "requests"]);
@@ -291,7 +292,7 @@ function maiorSeveridade(lista) {
   return melhor;
 }
 
-export async function obterOrcamento(env, ambiente) {
+export async function obterOrcamento(env, ambiente, { estrito = false } = {}) {
   const amb = normalizarAmbiente(ambiente);
   const padrao = {
     ambiente: amb,
@@ -305,7 +306,10 @@ export async function obterOrcamento(env, ambiente) {
     atualizado_em: 0,
     atualizado_por: "padrao",
   };
-  if (!env?.DB) return padrao;
+  if (!env?.DB) {
+    if (estrito) throw new ErroBancoIndisponivel();
+    return padrao;
+  }
   try {
     const row = await env.DB.prepare(
       "SELECT ambiente, orcamento_mensal_brl, orcamento_diario_brl, alerta_aviso_pct, alerta_critico_pct, moeda_exibicao, atualizado_em, atualizado_por " +
@@ -324,7 +328,8 @@ export async function obterOrcamento(env, ambiente) {
       atualizado_em: Number(row.atualizado_em) || 0,
       atualizado_por: row.atualizado_por || "sistema",
     };
-  } catch {
+  } catch (err) {
+    if (estrito) throw new ErroBancoIndisponivel(err);
     return padrao;
   }
 }
@@ -336,7 +341,7 @@ export async function salvarOrcamento(env, payload, ator = "admin", ts = Math.fl
   const amb = normalizarAmbiente(payload.ambiente, "");
   if (!amb) return { ok: false, status: 400, erro: "ambiente invalido" };
 
-  const atual = await obterOrcamento(env, amb);
+  const atual = await obterOrcamento(env, amb, { estrito: true });
   const mensal = payload.orcamento_mensal_brl !== undefined
     ? Number(payload.orcamento_mensal_brl)
     : payload.limite_mensal !== undefined
@@ -388,8 +393,11 @@ export async function salvarOrcamento(env, payload, ator = "admin", ts = Math.fl
   return { ok: true, status: 200, orcamento: salvo, anterior: atual };
 }
 
-export async function listarTarifas(env) {
-  if (!env?.DB) return [];
+export async function listarTarifas(env, { estrito = false } = {}) {
+  if (!env?.DB) {
+    if (estrito) throw new ErroBancoIndisponivel();
+    return [];
+  }
   try {
     const res = await env.DB.prepare(
       "SELECT id, provedor, modelo, moeda, cambio_brl, unit_type, tarifa_entrada, tarifa_saida, tarifa_unidade, " +
@@ -403,7 +411,8 @@ export async function listarTarifas(env) {
       tipo_unidade: t.unit_type,
       fonte_tarifa: t.confianca === "estimated" ? "estimada" : "confirmada",
     }));
-  } catch {
+  } catch (err) {
+    if (estrito) throw new ErroBancoIndisponivel(err);
     return [];
   }
 }
@@ -532,6 +541,8 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
   const diasDecorridos = Math.max(1, diaMes);
 
   let linhasMes = [];
+  let orcamento = null;
+  let tarifas = [];
   let bancoIndisponivel = !env?.DB;
   if (env?.DB) {
     try {
@@ -540,6 +551,12 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
         "FROM ia_telemetria WHERE ambiente = ? AND ts >= ? AND ts <= ?"
       ).bind(amb, inicioMes, agora).all();
       linhasMes = res?.results || [];
+      // Orcamento e tarifas tambem precisam ser lidos de verdade: o limite padrao
+      // mostrado como real faria o alerta de orcamento mentir.
+      [orcamento, tarifas] = await Promise.all([
+        obterOrcamento(env, amb, { estrito: true }),
+        listarTarifas(env, { estrito: true }),
+      ]);
     } catch {
       bancoIndisponivel = true;
     }
@@ -587,7 +604,7 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
   const hoje = acumularBlocoCustos(linhasHoje);
   const mes = acumularBlocoCustos(linhasMes);
 
-  // Quebra obrigatoria pelos 5 recursos (sempre presentes, mesmo com 0 chamadas).
+  // Quebra obrigatoria pelos recursos (sempre presentes, mesmo com 0 chamadas).
   const porRecurso = RECURSOS_IA.map((recurso) => {
     const doRecursoMes = linhasMes.filter((r) => r.recurso === recurso);
     const doRecursoHoje = linhasHoje.filter((r) => r.recurso === recurso);
@@ -616,8 +633,6 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
       hoje: acumularBlocoCustos(dados.hoje),
       mes: acumularBlocoCustos(dados.mes),
     }));
-
-  const orcamento = await obterOrcamento(env, amb);
 
   let projecao;
   if (mes.custo_conhecido_brl === null) {
@@ -670,8 +685,6 @@ export async function obterResumoCustos(env, { ambiente = "prod", agora = Math.f
     orcamento.alerta_critico_pct,
     projecao.parcial
   );
-
-  const tarifas = await listarTarifas(env);
 
   return {
     ambiente: amb,

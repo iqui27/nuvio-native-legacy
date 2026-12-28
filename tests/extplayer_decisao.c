@@ -20,6 +20,7 @@ const char *video_cabecalhos(void) { return ""; }
 int android_abrir_externo(const char *u, const char *t, const char *p) { (void)u; (void)t; (void)p; return 1; }
 const char *i18n(const char *s) { return s; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 void ilha_avisar_ex(const IlhaAvisoEx *e) { if (e) modalVisto = (IlhaModal *)e->modal; }
 int ilha_tem(const char *c) { (void)c; return 0; }
 int ilha_modal_aberto(void) { return 0; }

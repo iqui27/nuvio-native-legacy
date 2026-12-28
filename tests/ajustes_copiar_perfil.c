@@ -91,6 +91,7 @@ void testarHeranca(void) {
   for (int i = 0; i < AJ_N; i++) valor[i] = valorPadrao[i];
   valor[AJ_VIDRO_OPAC] = 3;
   valor[AJ_HERO_TAMANHO] = 2;
+  valor[AJ_CW_PROXIMO] = 1;
   ajustes_perfil_guardar(1);
   ajustes_perfil_padrao();
   { static const char *const nomes[2] = { "Principal", "Secundario" };
@@ -107,7 +108,9 @@ void testarHeranca(void) {
     ajustes_perfil_guardar(2);
     ajustes_perfil_restaurar(2);
     assert(valor[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
+    assert(ajustes_cw_proximo());
     assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 0));
+    assert(!ajustes_cw_proximo());
     assert(valor[AJ_AJUSTES_DO_PRINCIPAL] == 0);
     assert(valor[AJ_VIDRO_OPAC] == 3 && valor[AJ_HERO_TAMANHO] == 2);
 
@@ -117,10 +120,14 @@ void testarHeranca(void) {
     assert(ajustes_edicao_iniciar(1));
     assert(!ajOpcaoDisponivel(AJ_VIDRO_OPAC) && !definirValorDireto(AJ_VIDRO_OPAC, 4));
     assert(definirValorDireto(AJ_HERO_TAMANHO, 1));
+    assert(definirValorDireto(AJ_CW_PROXIMO, 0));
+    assert(!ajustes_cw_proximo());
     ajustes_edicao_encerrar();
+    assert(!ajustes_cw_proximo());
     assert(valor[AJ_HERO_TAMANHO] == 2 && herdado[AJ_HERO_TAMANHO]);
     assert(valor[AJ_VIDRO_OPAC] == 3 && herdado[AJ_VIDRO_OPAC]);
     assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 1));
+    assert(ajustes_cw_proximo());
     assert(valor[AJ_HERO_TAMANHO] == valorPadrao[AJ_HERO_TAMANHO]);
     assert(valor[AJ_VIDRO_OPAC] == valorPadrao[AJ_VIDRO_OPAC]);
     assert(definirValorDireto(AJ_AJUSTES_DO_PRINCIPAL, 0));

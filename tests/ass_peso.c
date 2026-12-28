@@ -56,7 +56,10 @@ static char *placa(void) {
 }
 
 // Toca `seg` segundos a 60 Hz a partir de 1 s; devolve em quantos quadros o
-// libass desenhou alguma coisa.
+// libass desenhou alguma coisa. A parte pesada usa a saida 4K real do app
+// (layout 1080p x2): o proprio volume de alfa por quadro ultrapassa o limite
+// do ajuste; sem isso o teste dependia da velocidade da maquina e podia
+// passar ou falhar com o codigo de producao igual.
 static int tocar(double seg, int *maiorDiv) {
   double t; int com = 0, d;
   *maiorDiv = 1;
@@ -94,8 +97,10 @@ int main(void) {
 
   printf("[3] a mesma placa, Automatico\n");
   assrender_definir_peso(ASSPESO_AUTO);
-  { int antes = com; com = tocar(3.0, &div);
-    printf("    %d quadros com placa (antes %d em 2 s), divisor maximo %d\n", com, antes, div);
+  { int antes = com;
+    assrender_pixels_por_unidade(2.0f);   // saida 4K: o app continua em layout 1920x1080
+    com = tocar(3.0, &div);
+    printf("    %d quadros com placa em 4K (antes %d em 2 s a 1080p), divisor maximo %d\n", com, antes, div);
     ok(div > 1, "o render desce de resolucao na placa pesada");
     ok(com > 60, "a placa aparece com o render reduzido"); }
 

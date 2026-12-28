@@ -522,6 +522,7 @@ typedef struct {
   const char *imdb, *tipo;
   double posSeg, durSeg;
   int temporada, episodio;
+  long long quandoMs;   // when it was watched
 } CatProgressoAplicacao;
 void cat_aplicar_progresso(int indice, double posSeg, double durSeg, int temporada, int episodio);
 // Resolve id+tipo e aplica cada evento na ordem do lote, sob uma trava atomica.

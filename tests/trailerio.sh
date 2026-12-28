@@ -12,7 +12,7 @@ if [[ ${1:-} == --native ]]; then
   # Same flow on every native target: webOS, Android and the .tpk.
   for target in NV_WEBOS NV_ANDROID NV_TPK; do
     "${CC:-cc}" "${flags[@]/-DNV_WEBOS/-D$target}" tests/trailerio_native.c src/trailer.c src/trailerfonte.c \
-      -Wl,--gc-sections -o "$scratch/native"
+      -Wl,--gc-sections -lm -o "$scratch/native"
     "$scratch/native"
     echo "Trailerio native flow passed ($target)."
   done

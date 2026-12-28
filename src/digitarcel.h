@@ -47,6 +47,18 @@ static inline void digitarcel_avisar(void) {
            i18n(liga ? "Celular conectado" : "Esperando o celular"));
   snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Chamar de novo"));
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Teclado da TV"));
+  if (layout_tv_ativo()) {   // o aparelho e as duas saidas, lado a lado
+    m.opcoes = 0;
+    snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Digitar no celular"));
+    snprintf(m.cabIcone, sizeof m.cabIcone, "%s", liga ? "aj_check" : "aj_smartphone");
+    snprintf(m.icone, sizeof m.icone, "aj_smartphone");
+    snprintf(m.titulo, sizeof m.titulo, "%s", nome[0] ? nome : i18n("Celular"));
+    snprintf(m.linha, sizeof m.linha, "%s", m.texto);
+    snprintf(m.estado, sizeof m.estado, "%s", i18n(liga ? "Celular conectado" : "Esperando o celular"));
+    m.texto[0] = 0;
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_refresh-cw");
+    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_keyboard");
+  }
   e.chave = DIGITARCEL_AVISO; e.tipo = m.tipo; e.icone = "aj_smartphone";
   e.texto = i18n(liga ? "Digitar no celular" : "Esperando o celular");   // curto: a barra da Busca esta ao lado
   e.ms = 8000u; e.modal = &m; e.comHora = 1;

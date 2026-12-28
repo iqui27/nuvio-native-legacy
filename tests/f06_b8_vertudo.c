@@ -1345,6 +1345,7 @@ static void teste_reproduzir_tmdb_intencao(void) {
 int gfx_modal_blur_w = 0, gfx_modal_blur_h = 0;
 int ajustes_nota_titulo(int fonte) { (void)fonte; return 0; }
 int ajustes_relogio_12h(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 const char *extras_caminho_marca(int fonte) { (void)fonte; return ""; }
 int extras_hero_trailer_ficha(const char *imdb, char *direcao, unsigned cap) {
   (void)imdb; if (direcao && cap) direcao[0] = 0; return -1;
