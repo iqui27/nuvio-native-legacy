@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-27 22:33 -03** (2026-12-28 01:33 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-27 23:03 -03** (2026-12-28 02:03 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -68,6 +68,9 @@ Não houve validação em TV física nem camada macOS naquela validação combin
 - **#1447 / #1330** — branch `devin/1798417322-1330-gemini-diagnostics`, commit `22c9641f6`. Gate:
   `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/perdi.sh`
   — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `TMPDIR=/tmp bash tests/perdi.sh` passou (`perdi ok`, `perdifio ok`); `python3 -I tools/idiomas.py` validou 16.788 entradas × 30 idiomas; varredura i18n sem novos achados nos arquivos tocados; CI `3/3` (Portable i18n/Token/C, GitGuardian e Devin Review) verde.
+- **#722** — no host da branch `devin/1798381877-1334-trailer` (`957b869a6`, base `7a14eaccc`), o gate
+  `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/source_audio_language.sh tests/fv_fon722_spanish.sh`
+  passou `PASS=35 WARN=0 SKIP=0 FAIL=0`, incluindo as duas suítes. A primeira tentativa foi bloqueada pela ausência de SDL2_image/SDL2_ttf de desenvolvimento; após instalá-los, o reteste passou. A issue permanece aberta, sem mudança de código: falta repetir Mobland S02E01 com Torrentio na LG OLED55B8PLA/webOS 4.x e comparar a fonte exibida com a faixa espanhola reproduzida.
 - A #1447 altera apenas a mensagem de erro (sem layout, foco, movimento ou shader); não houve captura visual nesta retomada. Nenhuma issue foi fechada e nenhum PR foi mergeado.
 
 ## Outras PRs abertas fora da fila executada aqui
@@ -100,7 +103,8 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 
 1. **#1330/#1447:** CI e Devin Review passaram; pedir ao reporter uma resposta de erro sanitizada se a mensagem ainda não identificar a causa. Não fechar a issue sem confirmação.
 2. **#1334/#1436:** fallback publicado; concluir o gate macOS e validação visual/canário Samsung antes de considerar a correção plenamente verificada.
-3. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
+3. **#722:** suítes de host passaram; aguardar/solicitar reteste físico na LG B8 com a resposta real do Torrentio. Não fechar a issue sem essa evidência.
+4. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
 
 ### Validação física/visual pendente
 
