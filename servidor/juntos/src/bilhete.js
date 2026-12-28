@@ -88,7 +88,7 @@ export async function conferir(segredos, bilhete, agoraS) {
 //   tipo === "tv":  exige tvId (32 hex), conta, geracao (>= 1), exp;
 //                   opcionais: nomeTv, perfil, perfilNome, inf (0|1)
 //   tipo === "cel": exige tvId (32 hex), celId, conta, escopo ("perfil"|"casa"), exp;
-//                   opcionais: perfilDono, nome, pendente (0|1)
+//                   opcionais: perfilDono, nome, pendente (0|1), expira, parReqId
 export async function assinarCompanion(segredo, carga) {
   return assinar(segredo, carga);
 }
@@ -114,9 +114,23 @@ export async function conferirCompanion(segredos, bilhete, agoraS = Math.floor(D
     if (typeof c.celId !== "string" || !c.celId || c.celId.length > 64) return null;
     if (c.escopo !== "perfil" && c.escopo !== "casa") return null;
     if (!optPerfil(c.perfilDono) || !optTexto(c.nome, 64) || !optBit(c.pendente)) return null;
+    if (c.expira !== undefined && (!Number.isSafeInteger(c.expira) || c.expira <= agoraS)) return null;
+    if (c.parReqId !== undefined && (!Number.isInteger(c.parReqId) || c.parReqId <= 0 || c.parReqId > 0xffffffff)) return null;
     return c;
   }
   return null;
+}
+
+// Canal de serviço. Uma revogação não dá direito a abrir um WebSocket.
+export async function conferirRevogacaoCompanion(segredos, req, agoraS = Math.floor(Date.now() / 1000)) {
+  if (req.method !== "POST") return null;
+  const auth = req.headers.get("authorization") || "";
+  if (!auth.startsWith("Bearer ") || auth.length > 4096) return null;
+  const c = await verificarHmac(segredos, auth.slice(7));
+  if (!c || c.tipo !== "revogar_companion" || !Number.isSafeInteger(c.exp) || c.exp <= agoraS) return null;
+  if (typeof c.tvId !== "string" || !HEX32.test(c.tvId) || typeof c.celId !== "string" || !HEX32.test(c.celId)) return null;
+  if (typeof c.conta !== "string" || !c.conta || c.conta.length > 128) return null;
+  return c;
 }
 
 // Bilhete de votacao em grupo (mesmo formato e segredo SALA_SEGREDO).

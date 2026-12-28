@@ -396,7 +396,7 @@ export function linhaLbOk(l) {
   return { titulo, ano, quando: dataParaEpoch(l.data), nota10, rever, tags: textoParaTags(l.tags), link, chave, tmdb };
 }
 
-export async function exportarLetterboxdCsv(env, pessoa, parteParam, h, { comResenha = false } = {}) {
+export async function exportarLetterboxdCsv(env, pessoa, parteParam, h, { comResenha = false, pessoaResenha = pessoa, legado = null } = {}) {
   const { erro } = h;
   let parte = 1;
   const p = parteParam === undefined || parteParam === null ? null : String(parteParam);
@@ -412,8 +412,11 @@ export async function exportarLetterboxdCsv(env, pessoa, parteParam, h, { comRes
   if (comResenha) {
     resenhasPorImdb = new Map();
     try {
-      const rs = await env.DB.prepare("SELECT imdb, texto FROM resenha WHERE pessoa = ? AND texto <> ''")
-        .bind(pessoa).all();
+      // A versao atual tem precedencia inclusive se o texto foi apagado.
+      const rs = await env.DB.prepare(
+        "SELECT r.imdb, r.texto FROM resenha r WHERE r.pessoa IN (?1, ?2) AND r.texto <> '' " +
+        "AND (r.pessoa = ?1 OR NOT EXISTS (SELECT 1 FROM resenha c WHERE c.pessoa = ?1 AND c.imdb = r.imdb))"
+      ).bind(pessoaResenha, legado).all();
       for (const x of rs.results || []) resenhasPorImdb.set(x.imdb, x.texto);
     } catch {}
   }

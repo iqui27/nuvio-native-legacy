@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import worker from "./src/index.js";
+import { conferirCompanion, conferirRevogacaoCompanion } from "../juntos/src/bilhete.js";
+import { TvLogica } from "../juntos/src/tvlogica.js";
 import {
   assinarVapidJwt,
   b64url,
@@ -30,12 +32,15 @@ const MIGRACOES = [
   "migracao-007-resposta.sql",
   "migracao-008-identidade.sql",
   "migracao-009-enquete.sql",
+  "migracao-010-juntos.sql",
   "migracao-011-diario.sql",
+  "migracao-022-vaitocar.sql",
   "migracao-023-diario-sync.sql",
   "migracao-024-companion.sql",
   "migracao-025-jornadas-social.sql",
   "migracao-026-grupo.sql",
   "migracao-029-companion-avisos.sql",
+  "migracao-030-companion-pareamento.sql",
 ];
 
 const SEGREDO = "segredo-companion-teste";
@@ -68,6 +73,10 @@ function banco(t, semCompanion = false) {
       },
       _exec() {
         if (isSelect) return { results: st.all(...valores) };
+        if (/\bRETURNING\b/i.test(sql)) {
+          const results = st.all(...valores);
+          return { results, meta: { changes: results.length } };
+        }
         const r = st.run(...valores);
         return { meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
       },
@@ -840,4 +849,513 @@ test("Companion Onda 5: 503 limpo sem tabelas resenha/diario", async (t) => {
   assert.equal((await apiPub("/v1/companion/celular/resenha/obter", { ...creds, imdb: "tt0133093" })).status, 503);
   assert.equal((await apiPub("/v1/companion/celular/diario/resumo", creds)).status, 503);
   assert.equal((await apiPub("/v1/companion/celular/letterboxd/exportar", creds)).status, 503);
+});
+
+function fluxoPareamento(t) {
+  const c = cenario(t);
+  const tv = (rota, dados = {}, token = "tok-a") =>
+    c.apiTv(token, "POST", "/v1/companion/" + rota, { tvId: TV_A, ...dados });
+  const iniciar = (opcoes = {}) => tv("parear/iniciar", { perfil: 2, escopo: "casa", ...opcoes });
+  const resgatar = (codigo) => c.apiPub("/v1/companion/parear/resgatar", { codigo });
+  const sessao = (cred) => c.apiPub("/v1/companion/celular/sessao", cred);
+  const confirmar = (celId, aceitar = 1) => tv("parear/confirmar", { celId, aceitar });
+  const pedir = async (opcoes = {}) => {
+    const ini = await iniciar(opcoes);
+    assert.equal(ini.status, 200);
+    const { codigo, expira } = ini.body;
+    const res = await resgatar(codigo);
+    assert.equal(res.status, 200);
+    const { tvId, celId, celSegredo } = res.body;
+    return { cred: { tvId, celId, celSegredo }, codigo, expira, res: res.body };
+  };
+  return { ...c, tv, iniciar, resgatar, sessao, confirmar, pedir };
+}
+
+test("pareamento: resgatar no ultimo segundo e renovar bilhete nunca estende o prazo de cinco minutos", async (t) => {
+  let agora = 1_800_000_000;
+  t.mock.method(Date, "now", () => agora * 1000);
+  const { sqlite, env, iniciar, resgatar, sessao, confirmar, pedir, apiTv } = fluxoPareamento(t);
+  for (const parReqId of [0, -1, 1.2, 0x100000000, "42"]) {
+    assert.equal((await iniciar({ parReqId })).status, 400);
+  }
+  const parReqId = 0xffffffff;
+  const { codigo, expira } = (await iniciar({ parReqId })).body;
+  assert.equal(expira, agora + 300);
+  agora += 299;
+  const res = (await resgatar(codigo)).body;
+  const cred = { tvId: TV_A, celId: res.celId, celSegredo: res.celSegredo };
+  for (const r of [res, (await sessao(cred)).body]) {
+    assert.deepEqual([r.estado, r.expira, r.parReqId, r.perfilDono], ["pendente", expira, parReqId, 2]);
+    const b = await verificarBilheteHmac(r.bilhete);
+    assert.deepEqual([b.exp, b.expira, b.parReqId, b.pendente], [expira, expira, parReqId, 1]);
+    assert.equal(b.codigo, undefined);
+    assert.ok(await conferirCompanion(SEGREDO, r.bilhete, expira - 1));
+    assert.equal(await conferirCompanion(SEGREDO, r.bilhete, expira), null, "Juntos nao aceita no limite");
+  }
+  agora++;
+  assert.equal((await confirmar(res.celId)).status, 404, "aceite no instante de expirar");
+  assert.equal((await sessao(cred)).status, 403);
+  assert.equal(sqlite.prepare("SELECT estado FROM companion_dispositivo WHERE cel_id=?").get(res.celId).estado, "revogado");
+
+  // Tambem expira sem tentar confirmar, pelo celular, pela lista ou pela limpeza.
+  for (const caminho of ["sessao", "lista", "scheduled"]) {
+    const p = await pedir();
+    agora = p.expira;
+    if (caminho === "sessao") assert.equal((await sessao(p.cred)).status, 403);
+    if (caminho === "lista") {
+      const lista = await apiTv("tok-a", "GET", "/v1/companion/dispositivos?tvId=" + TV_A);
+      assert.deepEqual(lista.body.dispositivos, []);
+    }
+    if (caminho === "scheduled") await worker.scheduled({}, env);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM companion_dispositivo WHERE revogado=0").get().n, 0, caminho);
+  }
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM companion_codigo").get().n, 0);
+});
+
+test("renovar, cancelar, recusar, revogar e sair nao deixam um pedido solto nem afetam outro celular", async (t) => {
+  t.mock.method(Date, "now", () => 1_800_000_000_000);
+  const { sqlite, tv, apiPub, iniciar, pedir, resgatar, confirmar, sessao } = fluxoPareamento(t);
+  const cancelar = (codigo, token) => tv("parear/cancelar", { codigo }, token);
+  const antigo = (await iniciar()).body.codigo;
+  assert.equal((await cancelar(antigo, "tok-b")).status, 403);
+  assert.equal((await cancelar("123")).status, 400);
+  assert.equal((await cancelar(antigo)).status, 200);
+  assert.equal((await resgatar(antigo)).status, 404);
+
+  const a = await pedir({ parReqId: 1 });
+  const b = await pedir({ parReqId: 2 });
+  assert.notEqual(a.codigo, b.codigo);
+  assert.equal(a.expira, b.expira);
+  assert.equal((await resgatar(a.codigo)).status, 404);
+  assert.equal((await sessao(a.cred)).status, 403);
+  assert.equal((await confirmar(a.cred.celId)).status, 404);
+  await cancelar(a.codigo);
+  assert.equal((await sessao(b.cred)).body.parReqId, 2);
+  assert.equal((await tv("parear/confirmar", { celId: b.cred.celId, codigo: a.codigo, aceitar: 1 })).status, 404);
+  assert.equal((await tv("parear/confirmar", { celId: b.cred.celId, codigo: b.codigo, aceitar: 1 })).body.estado, "ativo");
+  assert.equal((await confirmar(b.cred.celId, 0)).status, 404, "recusa tardia");
+  await cancelar(b.codigo);
+
+  for (const acao of ["cancelar", "recusar", "revogar", "sair"]) {
+    const { cred, codigo } = await pedir();
+    if (acao === "cancelar") {
+      assert.equal((await cancelar(codigo, "tok-b")).status, 403);
+      assert.equal((await cancelar(codigo)).status, 200);
+      assert.equal((await cancelar(codigo)).status, 200);
+    }
+    if (acao === "recusar") assert.equal((await confirmar(cred.celId, 0)).body.estado, "revogado");
+    if (acao === "revogar") assert.equal((await tv("dispositivos/revogar", { celId: cred.celId })).status, 200);
+    if (acao === "sair") assert.equal((await apiPub("/v1/companion/celular/desconectar", cred)).status, 200);
+    assert.equal((await resgatar(codigo)).status, 404, acao);
+    assert.equal((await confirmar(cred.celId)).status, 404, acao);
+    assert.equal((await sessao(cred)).status, 403, acao);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM companion_codigo").get().n, 0);
+    assert.equal((await sessao(b.cred)).body.estado, "ativo");
+  }
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM companion_dispositivo WHERE revogado=0").get().n, 1);
+});
+
+test("troca de perfil cancela QR e pendencia, reconectar com o mesmo adulto conserva ambos", async (t) => {
+  const { tv, iniciar, pedir, resgatar, confirmar, sessao, apiTv } = fluxoPareamento(t);
+  const qr = (await iniciar()).body.codigo;
+  await tv("tv/sessao", { perfil: 3 });
+  assert.equal((await resgatar(qr)).status, 404);
+  const p = await pedir();
+  assert.equal((await tv("tv/sessao", { perfil: 2 })).body.dispositivos[0].celId, p.cred.celId);
+  assert.equal((await sessao(p.cred)).body.estado, "pendente");
+  await tv("tv/sessao", { perfil: 3 });
+  await tv("tv/sessao", { perfil: 2 });
+  assert.equal((await confirmar(p.cred.celId)).status, 404);
+  const atrasado = await pedir();
+  assert.equal((await apiTv("tok-a", "POST", "/v1/companion/parear/confirmar", {
+    tvId: TV_A, celId: atrasado.cred.celId, aceitar: 1,
+  }, 3)).status, 404, "perfil no cabecalho mudou antes da sessao da TV");
+  assert.equal((await sessao(atrasado.cred)).status, 403);
+  const q = await pedir();
+  await tv("tv/sessao", { perfil: 2, inf: 1 });
+  assert.equal((await sessao(q.cred)).status, 403);
+  assert.equal((await iniciar()).status, 403);
+  assert.equal((await iniciar({ perfil: 1, inf: 1 })).status, 403);
+  assert.equal((await iniciar({ perfil: 1, infantil: true })).status, 403);
+  assert.equal((await confirmar(q.cred.celId)).status, 404);
+});
+
+test("Diario na TV infantil: resumo, resenhas, importacao, link e CSV pertencem somente ao adulto", async (t) => {
+  const { sqlite, apiPub, tv, pedir, confirmar, sessao } = fluxoPareamento(t);
+  const { cred, res } = await pedir({ perfil: 4, perfilPrincipal: 4 });
+  assert.equal(res.perfilDono, 4);
+  assert.equal((await confirmar(cred.celId)).status, 200);
+  assert.equal((await sessao(cred)).body.perfilDono, 4);
+  const rota = (nome, dados = {}) => apiPub("/v1/companion/celular/" + nome, { ...cred, ...dados });
+  const resumo = (dados = {}) => rota("diario/resumo", { diarioDono: 1, ...dados });
+  assert.deepEqual((await resumo()).body, { ok: 1, cofreLigado: 0, totalTitulos: 0, titulos: [] });
+
+  // O cofre do principal (indice 4) e o da conta, sem sufixo. Dar aos demais
+  // valores bem distintos para detectar qualquer uso do perfil errado.
+  const inserir = sqlite.prepare("INSERT INTO diario (pessoa, chave, quando, titulo, flags, atualizado) VALUES (?, ?, ?, ?, ?, 1)");
+  for (const [id, titulo] of [["nuvio:aaa", "Adulto"], ["nuvio:aaa:3", "Crianca"], ["nuvio:aaa:4", "Outro"]]) {
+    sqlite.prepare("INSERT INTO diario_cofre VALUES (?, 1, 1)").run(id);
+    inserir.run(id, "tt100", 1000, titulo, 0);
+  }
+  inserir.run("nuvio:aaa", "tt200_s1e1", 900, "Episodio inicial", 0);
+  inserir.run("nuvio:aaa", "tt200_s2e1", 1100, "A serie", 0);
+  inserir.run("nuvio:aaa", "tt300", 1200, "Parcial", 256);
+  inserir.run("nuvio:aaa", "tmdb:456", 1300, "Sem IMDb", 0);
+  const esperado = { ok: 1, cofreLigado: 1, totalTitulos: 3, titulos: [
+    { imdb: "tt200", titulo: "A serie", midia: "series" },
+    { imdb: "tt100", titulo: "Adulto", midia: "movie" },
+  ] };
+
+  // A troca ja chegou pelo WebSocket, mas D1 ainda pensa que a TV esta em outro adulto.
+  await tv("tv/sessao", { perfil: 3, perfilPrincipal: 4 });
+  sqlite.exec("INSERT INTO sala_infantil VALUES ('nuvio:aaa:3', 1)");
+  assert.equal((await rota("diario/resumo", { incluirTitulos: 1, perfil: 3 })).status, 403);
+  assert.equal((await rota("letterboxd/exportar", { perfil: 3 })).status, 403);
+  assert.equal((await rota("diario/resumo", { diarioDono: "1" })).status, 400);
+  await tv("tv/sessao", { perfil: 2, perfilPrincipal: 4 });
+  assert.deepEqual((await rota("diario/resumo", { incluirTitulos: 1, perfil: 2 })).body.titulos, []);
+  assert.equal((await rota("diario/resumo", { incluirTitulos: 1, perfil: 4 })).status, 409);
+  assert.deepEqual((await resumo()).body, esperado);
+  assert.deepEqual((await resumo({ perfil: 3, perfilAtivo: 3 })).body, esperado);
+  await tv("tv/sessao", { perfil: 3, perfilPrincipal: 4, inf: 1 });
+  assert.equal((await rota("diario/resumo", { incluirTitulos: 1, perfil: 3 })).status, 409);
+  assert.deepEqual((await resumo()).body, esperado);
+  assert.equal((await rota("diario/resumo")).status, 409);
+  assert.equal((await tv("dispositivos/escopo", { celId: cred.celId, escopo: "perfil", perfil: 3 })).status, 403);
+
+  const gravou = await rota("resenha", { diarioDono: 1, imdb: "tt100", nota10: 8, texto: "do adulto" });
+  assert.equal(gravou.body.resenha.pessoaId, "nuvio:aaa");
+  const url = "https://boxd.it/abc";
+  assert.equal((await rota("letterboxd/link", { diarioDono: 1, imdb: "tt100", url })).status, 200);
+  const obtida = await rota("resenha/obter", { diarioDono: 1, imdb: "tt100" });
+  assert.equal(obtida.body.resenha.texto, "do adulto");
+  assert.equal(obtida.body.linkLb, url);
+  const linhas = [{ titulo: "Importacao", ano: 2020, data: "2025-03-10", imdb: "tt400", nota10: 7 }];
+  assert.equal((await rota("letterboxd/importar", { diarioDono: 1, linhas })).status, 200);
+  const csv = await rota("letterboxd/exportar", { perfil: 3, diarioDono: 1 });
+  assert.equal(csv.status, 200);
+  assert.match(csv.txt, /Adulto/);
+  assert.match(csv.txt, /Importacao/);
+  assert.doesNotMatch(csv.txt, /Crianca|Outro/);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM diario WHERE pessoa='nuvio:aaa:3' AND link=''").get().n, 1);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM resenha WHERE pessoa='nuvio:aaa:3'").get().n, 0);
+
+  // Perfil antes adulto agora marcado infantil: bloquear inclusive o proprio dono.
+  await tv("tv/sessao", { perfil: 4, inf: 1 });
+  assert.equal((await resumo()).status, 403);
+  assert.equal((await rota("letterboxd/exportar", { diarioDono: 1 })).status, 403);
+});
+
+test("Diario do principal e do adicional usam a mesma identidade que a TV e preservam o adulto ao compartilhar", async (t) => {
+  const { sqlite, tv, apiPub, pedir, confirmar, sessao } = fluxoPareamento(t);
+  for (const [perfil, principal, pessoa] of [[1, 1, "nuvio:aaa"], [1, 4, "nuvio:aaa:1"], [2, 4, "nuvio:aaa:2"]]) {
+    const { cred } = await pedir({ escopo: "perfil", perfil, perfilPrincipal: principal });
+    assert.equal((await confirmar(cred.celId)).status, 200);
+    const casa = await tv("dispositivos/escopo", { celId: cred.celId, escopo: "casa", perfil: 3 });
+    assert.equal(casa.body.perfilDono, perfil);
+    assert.equal((await sessao(cred)).body.perfilDono, perfil);
+    const r = await apiPub("/v1/companion/celular/resenha", { ...cred, diarioDono: 1, imdb: "tt42", nota10: 9 });
+    assert.equal(r.body.resenha.pessoaId, pessoa);
+  }
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM resenha WHERE imdb='tt42'").get().n, 3);
+});
+
+test("Diario: 40 titulos unicos mais recentes, sem historico parcial nem episodios repetidos", async (t) => {
+  const { sqlite, apiPub, pedir, confirmar } = fluxoPareamento(t);
+  const { cred } = await pedir({ perfil: 2, perfilPrincipal: 1 });
+  assert.equal((await confirmar(cred.celId)).status, 200);
+  sqlite.exec("INSERT INTO diario_cofre VALUES ('nuvio:aaa:2', 1, 1)");
+  const inserir = sqlite.prepare("INSERT INTO diario (pessoa, chave, quando, atualizado) VALUES ('nuvio:aaa:2', ?, ?, 1)");
+  for (let i = 1; i <= 60; i++) inserir.run("tt" + i, 1000 + i);
+  for (let i = 1; i <= 45; i++) inserir.run("tt60_s2e" + i, 2000 + i);
+  const { body } = await apiPub("/v1/companion/celular/diario/resumo", { ...cred, diarioDono: 1 });
+  assert.equal(body.totalTitulos, 60);
+  assert.deepEqual(body.titulos.map((x) => x.imdb), Array.from({ length: 40 }, (_, i) => "tt" + (60 - i)));
+  assert.deepEqual(body.titulos[0], { imdb: "tt60", titulo: "tt60", midia: "series" });
+});
+
+test("migracao 030: TV antiga mantem controle e escopo adulto, sem inferir dono de casa nem aceitar pedido orfao", async (t) => {
+  const { sqlite, apiPub, tv, pedir, confirmar, sessao } = fluxoPareamento(t);
+  const a = await pedir({ perfil: 0 });
+  assert.equal((await confirmar(a.cred.celId)).status, 200);
+  const b = await pedir({ perfil: 2 });
+  // Banco vindo da 029: o QR ja resgatado nao existe mais, e nao ha como
+  // reconstruir o prazo. A migracao nao toca as credenciais dos ativos.
+  sqlite.exec("DELETE FROM companion_codigo; ALTER TABLE companion_codigo DROP COLUMN cel_id;" +
+    "ALTER TABLE companion_codigo DROP COLUMN par_req_id; ALTER TABLE companion_tv DROP COLUMN perfil_principal;");
+  assert.equal((await tv("tv/sessao", { perfil: 2 })).status, 503);
+  sqlite.exec(readFileSync(new URL("migracao-030-companion-pareamento.sql", import.meta.url), "utf8"));
+  assert.equal((await confirmar(b.cred.celId)).status, 404);
+  assert.equal((await sessao(b.cred)).status, 403);
+  const ativa = await sessao(a.cred);
+  assert.deepEqual([ativa.body.estado, ativa.body.perfilDono], ["ativo", 0]);
+  const resumo = (dados) => apiPub("/v1/companion/celular/diario/resumo", { ...a.cred, ...dados });
+  assert.equal((await resumo({ perfil: 2 })).status, 200);
+  assert.equal((await resumo({ diarioDono: 1, perfil: 2 })).status, 403);
+  await tv("tv/sessao", { perfil: 3, inf: 1, perfilPrincipal: 1 });
+  for (const rota of ["resenha", "resenha/obter", "letterboxd/importar", "letterboxd/exportar", "letterboxd/link", "diario/resumo"]) {
+    assert.equal((await apiPub("/v1/companion/celular/" + rota, { ...a.cred, diarioDono: 1 })).status, 403, rota);
+    assert.equal((await apiPub("/v1/companion/celular/" + rota, { ...a.cred, perfil: 3 })).status, 409, rota);
+  }
+  assert.equal((await sessao(a.cred)).body.estado, "ativo");
+});
+
+test("decisoes simultaneas: o QR cancelado nao deixa pendente e o celular aceito nao perde a sessao", async (t) => {
+  const { env, sqlite, tv, iniciar, resgatar, pedir, sessao, confirmar } = fluxoPareamento(t);
+  const batch = env.DB.batch.bind(env.DB);
+  let antes;
+  t.mock.method(env.DB, "batch", async (lote) => {
+    const intercalar = antes;
+    antes = null;
+    if (intercalar) await intercalar();
+    return batch(lote);
+  });
+  const { codigo } = (await iniciar()).body;
+  antes = async () => assert.equal((await tv("parear/cancelar", { codigo })).status, 200);
+  assert.equal((await resgatar(codigo)).status, 404);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM companion_dispositivo").get().n, 0);
+
+  const p = await pedir();
+  antes = async () => assert.equal((await confirmar(p.cred.celId)).status, 200);
+  const ligada = await sessao(p.cred);
+  assert.equal(ligada.body.estado, "ativo");
+  assert.equal(ligada.body.expira, undefined);
+  assert.equal((await verificarBilheteHmac(ligada.body.bilhete)).pendente, 0);
+
+  const q = await pedir();
+  antes = async () => assert.equal((await tv("parear/cancelar", { codigo: q.codigo })).status, 200);
+  assert.equal((await sessao(q.cred)).status, 403);
+  assert.equal((await confirmar(q.cred.celId)).status, 404);
+  assert.equal((await sessao(p.cred)).body.estado, "ativo");
+});
+
+test("limite de 20 celulares: o resgate recusado descarta a reserva e nao altera os ativos", async (t) => {
+  const { sqlite, iniciar, resgatar } = fluxoPareamento(t);
+  const ativo = sqlite.prepare("INSERT INTO companion_dispositivo " +
+    "(tv_id, cel_id, conta, nome, segredo_hash, estado, criado, visto_em) VALUES (?, ?, 'nuvio:aaa', 'Ativo', 'h', 'ativo', 1, 1)");
+  for (let i = 0; i < 20; i++) ativo.run(TV_A, i.toString(16).padStart(32, "0"));
+  const { codigo } = (await iniciar()).body;
+  assert.equal((await resgatar(codigo)).status, 429);
+  assert.equal((await resgatar(codigo)).status, 404);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM companion_codigo").get().n, 0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM companion_dispositivo WHERE revogado=0 AND estado='ativo'").get().n, 20);
+});
+
+test("Diario 2.1: na volta do infantil aguarda D1 e repete no adulto escolhido, nunca no dono do celular", async (t) => {
+  const { sqlite, tv, apiPub, pedir, confirmar } = fluxoPareamento(t);
+  const { cred } = await pedir({ perfil: 1, perfilPrincipal: 1 });
+  await confirmar(cred.celId);
+  const rota = (nome, dados) => apiPub("/v1/companion/celular/" + nome, { ...cred, ...dados });
+  const imagem = { diarioDono: 0, perfil: 2 };
+  const avaliacao = { ...imagem, imdb: "tt123", nota10: 9, texto: "do segundo adulto" };
+  const linhas = [{ titulo: "Teste", ano: 2020, data: "2025-03-10", imdb: "tt400", nota10: 7 }];
+  for (const estado of [{ perfil: 3, inf: 1 }, { perfil: 1, inf: 0 }]) {
+    await tv("tv/sessao", { ...estado, perfilPrincipal: 1 });
+    for (const [caminho, dados] of [
+      ["resenha", avaliacao], ["resenha/obter", { ...imagem, imdb: "tt123" }],
+      ["diario/resumo", { ...imagem, incluirTitulos: 1 }],
+      ["letterboxd/importar", { ...imagem, linhas, ligarCofre: 1 }],
+      ["letterboxd/exportar", imagem],
+      ["letterboxd/link", { ...imagem, imdb: "tt123", url: "https://boxd.it/abc" }],
+      ["resenha", { perfil: 2, imdb: "tt123", nota10: 7 }],
+    ]) {
+      const r = await rota(caminho, dados);
+      assert.equal(r.status, 409, caminho);
+      assert.deepEqual(r.body, { codigo: "perfil_em_transicao", erro: "perfil_em_transicao", retryAfterMs: 500 });
+      assert.equal(r.headers.get("cache-control"), "no-store");
+    }
+    for (const tabela of ["resenha", "diario", "diario_cofre"]) {
+      assert.equal(sqlite.prepare("SELECT count(*) AS n FROM " + tabela).get().n, 0, tabela);
+    }
+  }
+  await tv("tv/sessao", { perfil: 2, perfilPrincipal: 1, inf: 0 });
+  const gravou = await rota("resenha", avaliacao);
+  assert.equal(gravou.status, 200);
+  assert.equal(gravou.body.resenha.pessoaId, "nuvio:aaa:2");
+  assert.equal((await rota("resenha/obter", { diarioDono: 1, imdb: "tt123" })).body.resenha, null);
+  assert.equal((await rota("diario/resumo", { diarioDono: 0 })).status, 400);
+  assert.equal((await rota("letterboxd/importar", { ...imagem, linhas })).body.erro, "cofre", "409 de consentimento continua distinto");
+
+  // O perfil exclusivo do aparelho tambem e autoritativo na volta de uma troca.
+  await tv("dispositivos/escopo", { celId: cred.celId, escopo: "perfil", perfil: 1 });
+  assert.equal((await rota("resenha", avaliacao)).status, 403);
+  assert.equal((await rota("resenha/obter", { diarioDono: 1, imdb: "tt123" })).body.resenha, null);
+});
+
+test("Diario com TV antiga: a PWA 2.1 pode seguir o adulto do WebSocket sem inventar um dono", async (t) => {
+  const { tv, apiPub, pedir, confirmar } = fluxoPareamento(t);
+  const { cred } = await pedir({ perfil: 0 });
+  await confirmar(cred.celId);
+  await tv("tv/sessao", { perfil: 2 });
+  const r = await apiPub("/v1/companion/celular/resenha", { ...cred, diarioDono: 0, perfil: 4, imdb: "tt100", nota10: 8 });
+  assert.equal(r.body.resenha.pessoaId, "nuvio:aaa:4");
+  assert.equal((await apiPub("/v1/companion/celular/diario/resumo", { ...cred, diarioDono: 1 })).status, 403);
+});
+
+test("desvincular e revogar fecham a aba anterior no Juntos com prova exclusiva e sem segredo do celular", async (t) => {
+  const agora = 1_800_000_000;
+  t.mock.method(Date, "now", () => agora * 1000);
+  const { env, sqlite, apiPub, tv, pedir, confirmar, sessao } = fluxoPareamento(t);
+  const interno = [];
+  const motor = new TvLogica();
+  env.JUNTOS = { fetch: async (req) => {
+    const c = await conferirRevogacaoCompanion(SEGREDO, req);
+    if (!c) return new Response(null, { status: 401 });
+    const out = { envios: [], fechar: [] };
+    motor.revogarCel(c.celId, out);
+    const estado = sqlite.prepare("SELECT estado FROM companion_dispositivo WHERE cel_id = ?").get(c.celId).estado;
+    interno.push({ req, c, out, estado });
+    return new Response(null, { status: 204 });
+  } };
+  const a = await pedir();
+  await confirmar(a.cred.celId);
+  const bilhete = (await sessao(a.cred)).body.bilhete;
+  const ativo = await conferirCompanion(SEGREDO, bilhete);
+  assert.ok(motor.conectar(ativo).ok);
+  const segundaAba = motor.conectar(ativo);
+  assert.equal(segundaAba.fechar[0].motivo, "substituido");
+  assert.equal(interno.length, 0);
+
+  const sair = await apiPub("/v1/companion/celular/desconectar", a.cred);
+  assert.deepEqual(sair.body, { ok: 1 });
+  assert.equal(interno.length, 1);
+  assert.equal(interno[0].out.fechar[0].para, "cel:" + a.cred.celId);
+  assert.equal(interno[0].out.fechar[0].codigo, 4403);
+  assert.equal(motor.conectar(ativo).motivo, "revogado", "bilhete emitido antes da troca nao volta");
+
+  const b = await pedir();
+  await confirmar(b.cred.celId);
+  assert.equal((await tv("dispositivos/revogar", { celId: b.cred.celId }, "tok-b")).status, 403);
+  assert.equal(interno.length, 1);
+  await tv("dispositivos/revogar", { celId: b.cred.celId });
+  const p = await pedir();
+  await tv("parear/cancelar", { codigo: p.codigo });
+  await tv("parear/cancelar", { codigo: p.codigo });
+  const q = await pedir();
+  await confirmar(q.cred.celId, 0);
+  const r = await pedir();
+  const s = await pedir();
+  await tv("tv/sessao", { perfil: 3, inf: 1 });
+  assert.deepEqual(interno.map(({ c }) => c.celId), [a, b, p, q, r, s].map((v) => v.cred.celId));
+  for (const { req, c, estado } of interno) {
+    assert.equal(estado, "revogado", "a transacao D1 terminou antes do aviso");
+    assert.equal(req.url, "https://juntos.local/interno/companion/revogar");
+    assert.equal(req.method, "POST");
+    assert.equal(req.redirect, "manual");
+    assert.equal(req.body, null);
+    assert.deepEqual(Object.keys(c).sort(), ["celId", "conta", "exp", "n", "tipo", "tvId", "v"]);
+    assert.deepEqual([c.tipo, c.tvId, c.conta, c.exp], ["revogar_companion", TV_A, "nuvio:aaa", agora + 30]);
+    assert.equal(await conferirRevogacaoCompanion(SEGREDO, req, agora + 30), null);
+    assert.equal(await conferirCompanion(SEGREDO, req.headers.get("authorization").slice(7)), null);
+  }
+});
+
+test("revogacao D1 sobrevive a falta, 503 e excecao do binding sem recorrer a fetch publico", async (t) => {
+  const { env, apiPub, pedir, confirmar, sessao } = fluxoPareamento(t);
+  const avisos = [], publico = [];
+  t.mock.method(globalThis, "fetch", async (...args) => { publico.push(args); throw new Error("rede publica"); });
+  t.mock.method(console, "warn", (...args) => avisos.push(args.join(" ")));
+  for (const juntos of [undefined, { fetch: async () => new Response(null, { status: 503 }) },
+    { fetch: async (r) => { throw new Error(r.headers.get("authorization")); } }]) {
+    env.JUNTOS = juntos;
+    const { cred } = await pedir();
+    await confirmar(cred.celId);
+    assert.equal((await apiPub("/v1/companion/celular/desconectar", cred)).status, 200);
+    assert.equal((await sessao(cred)).status, 403);
+  }
+  assert.equal(publico.length, 0);
+  assert.equal(avisos.length, 2);
+  assert.doesNotMatch(avisos.join(" "), /Bearer|nuvio:aaa|[0-9a-f]{32}/);
+});
+
+for (const principal of [1, 4]) {
+  test("resenhas do principal " + principal + ": atualizar uma TV preserva a outra, a versao canonica e o perfil adicional", async (t) => {
+    const { sqlite, tv, apiTv, apiPub, pedir, confirmar } = fluxoPareamento(t);
+    const conta = "nuvio:aaa", legado = conta + ":" + principal;
+    const adicional = principal === 1 ? 4 : 1;
+    const { cred } = await pedir({ perfil: principal });
+    await confirmar(cred.celId);
+    const outra = await parearEConfirmar(apiTv, apiPub, "tok-a", TV_B, { escopo: "casa", perfil: principal });
+    sqlite.exec("UPDATE companion_dispositivo SET perfil_dono = '0' WHERE escopo = 'casa'");
+    const ler = async (c, imdb, perfil = principal) =>
+      (await apiPub("/v1/companion/celular/resenha/obter", { ...c, perfil, imdb })).body.resenha;
+    const gravar = async (c, imdb, texto) =>
+      (await apiPub("/v1/companion/celular/resenha", { ...c, perfil: principal, imdb, texto, nota10: 9, amei: 1 })).body.resenha;
+    const minha = async (imdb) => (await apiTv("tok-a", "GET", "/v1/resenhas?imdb=" + imdb)).body.minha;
+    const apagar = async (imdb) => (await apiTv("tok-a", "DELETE", "/v1/resenha?imdb=" + imdb)).body.n;
+
+    assert.equal((await gravar(cred, "tt100", "Primeira versao")).pessoaId, legado);
+    await gravar(outra, "tt101", "Versao em conflito");
+    await gravar(cred, "tt102", "Texto retirado");
+    assert.equal(await minha("tt100"), null, "sem prova nao infere nem mesmo o indice 1");
+    await apiTv("tok-a", "POST", "/v1/resenha", { imdb: "tt101", nota10: 8, texto: "Versao atual", visivel: 0 });
+    await apiTv("tok-a", "POST", "/v1/resenha", { imdb: "tt102", nota10: 0, texto: "", amei: 0 });
+    await apiTv("tok-a", "POST", "/v1/resenha", { imdb: "tt103", texto: "Do perfil adicional" }, adicional);
+    await apiTv("tok-a", "POST", "/v1/resenha", { imdb: "tt100", texto: "Nao apagar" }, adicional);
+    sqlite.prepare("UPDATE resenha SET atualizado = 9999999999 WHERE pessoa = ?").run(legado);
+    await tv("tv/sessao", { perfil: principal, perfilPrincipal: principal });
+
+    for (const c of [cred, outra]) {
+      const recuperada = await ler(c, "tt100");
+      assert.equal(recuperada.pessoaId, conta);
+      assert.equal(recuperada.texto, "Primeira versao");
+      assert.equal(recuperada.amei, 1);
+      assert.equal((await ler(c, "tt101")).texto, "Versao atual", "versao canonica vence mesmo se a legada e posterior");
+      assert.equal((await ler(c, "tt101")).visivel, 0);
+      const apagada = await ler(c, "tt102");
+      assert.deepEqual([apagada.texto, apagada.nota10, apagada.amei], ["", 0, 0]);
+      assert.equal(await ler(c, "tt103"), null);
+    }
+    assert.equal((await minha("tt100")).texto, "Primeira versao");
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM resenha WHERE pessoa=? AND imdb='tt100'").get(conta).n, 0,
+      "a leitura privada nao republica a resenha pela conta");
+    assert.equal((await apiPub("/v1/companion/celular/resenha/obter", { ...cred, diarioDono: 1, imdb: "tt100" })).status, 403,
+      "descobrir o principal nao inventa um dono para o pareamento antigo");
+
+    // O CSV usa as mesmas prioridades, sem transferir consentimento de cofre.
+    await apiTv("tok-a", "POST", "/v1/diario/cofre", { ligado: 1 });
+    const inserir = sqlite.prepare("INSERT INTO diario (pessoa, chave, quando, titulo, atualizado) VALUES (?, ?, 1000, ?, 1)");
+    for (const imdb of ["tt100", "tt101", "tt102", "tt103"]) inserir.run(conta, imdb, "Filme " + imdb);
+    const csv = await apiPub("/v1/companion/celular/letterboxd/exportar", { ...cred, perfil: principal });
+    assert.match(csv.txt, /Primeira versao/);
+    assert.match(csv.txt, /Versao atual/);
+    assert.doesNotMatch(csv.txt, /Texto retirado|Versao em conflito|Do perfil adicional/);
+    assert.equal(sqlite.prepare("SELECT count(*) AS n FROM diario_cofre WHERE pessoa = ?").get(legado).n, 0);
+
+    // Segunda TV ainda antiga grava para o principal comprovado. A primeira
+    // volta a uma sessao sem perfilPrincipal e mantem a mesma resenha.
+    assert.equal((await gravar(outra, "tt100", "Editada na segunda TV")).pessoaId, conta);
+    await tv("tv/sessao", { perfil: principal });
+    assert.equal((await ler(cred, "tt100")).texto, "Editada na segunda TV");
+    await gravar(cred, "tt100", "Editada na primeira TV");
+    assert.equal((await ler(outra, "tt100")).texto, "Editada na primeira TV");
+    await tv("tv/sessao", { tvId: TV_B, perfil: principal, perfilPrincipal: principal });
+    assert.equal((await minha("tt100")).texto, "Editada na primeira TV");
+    assert.equal(await apagar("tt100"), 1);
+    assert.equal(await apagar("tt100"), 0);
+    assert.equal(await ler(cred, "tt100"), null, "a versao legada nao ressurge apos exclusao");
+    await tv("tv/sessao", { perfil: adicional, perfilPrincipal: principal });
+    assert.equal((await ler(cred, "tt100", adicional)).texto, "Nao apagar");
+    assert.equal((await ler(cred, "tt103", adicional)).texto, "Do perfil adicional");
+  });
+}
+
+test("resenhas antigas: indicacoes conflitantes ou infantis nao autorizam acesso a outro indice", async (t) => {
+  const { sqlite, tv, apiTv, apiPub, pedir, confirmar } = fluxoPareamento(t);
+  const { cred } = await pedir({ perfil: 4, perfilPrincipal: 4 });
+  await confirmar(cred.celId);
+  const ler = async () => (await apiPub("/v1/companion/celular/resenha/obter", { ...cred, perfil: 4, imdb: "tt777" })).body.resenha;
+  const apagar = async () => (await apiTv("tok-a", "DELETE", "/v1/resenha?imdb=tt777")).body.n;
+  for (const perfil of [1, 4]) {
+    await apiTv("tok-a", "POST", "/v1/resenha", { imdb: "tt777", texto: "Registro " + perfil }, perfil);
+  }
+  await tv("tv/sessao", { tvId: TV_B, perfil: 1, perfilPrincipal: 1 });
+  assert.equal(await ler(), null);
+  assert.equal(await apagar(), 0);
+  await tv("tv/sessao", { tvId: TV_B, perfil: 1, perfilPrincipal: 4 });
+  assert.equal((await ler()).texto, "Registro 4");
+  sqlite.exec("INSERT INTO sala_infantil VALUES ('nuvio:aaa:4', 1)");
+  assert.equal((await apiPub("/v1/companion/celular/resenha/obter", { ...cred, perfil: 4, imdb: "tt777" })).status, 403);
+  assert.equal(await apagar(), 0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM resenha WHERE imdb='tt777'").get().n, 2);
 });

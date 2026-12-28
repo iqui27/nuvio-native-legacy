@@ -83,6 +83,10 @@ test("apaga tudo do perfil removido e nada do irmao", async (t) => {
   sqlite.prepare("INSERT INTO bloqueio (quem, alvo, criado) VALUES (?, ?, 1)").run(AMIGO, C);
   for (const [cel, dono, escopo] of [["c3", "3", "perfil"], ["c2", "2", "perfil"], ["casa", "3", "casa"]])
     sqlite.prepare("INSERT INTO companion_dispositivo (tv_id, cel_id, conta, nome, escopo, perfil_dono, segredo_hash, estado, criado, visto_em) VALUES ('tv', ?, 'nuvio:aaa', 'x', ?, ?, 'h', 'ativo', 1, 1)").run(cel, escopo, dono);
+  sqlite.exec("INSERT INTO companion_dispositivo (tv_id, cel_id, conta, nome, escopo, perfil_dono, segredo_hash, criado, visto_em) VALUES ('tv', 'pend', 'nuvio:aaa', 'x', 'casa', '3', 'h', 1, 1)");
+  sqlite.exec("INSERT INTO companion_codigo (codigo, tv_id, conta, nome_tv, perfil_dono, expira, criado) VALUES ('123456','tv','nuvio:aaa','sala','3',300,1),('654321','tv2','nuvio:aaa','sala','2',300,1)");
+  sqlite.exec("INSERT INTO companion_tv (tv_id, conta, nome_tv, perfil_principal, criado, atualizado) VALUES " +
+    "('tv','nuvio:aaa','sala',3,1,1),('tv2','nuvio:aaa','sala',2,1,1),('tv3','nuvio:bbb','sala',3,1,1)");
 
   const r = await api("nuvio", "tok-a", "POST", "/v1/pessoa/apagar", {}, 3);
   assert.deepEqual([r.status, r.body.ok, r.body.perfil], [200, 1, 3]);
@@ -95,6 +99,9 @@ test("apaga tudo do perfil removido e nada do irmao", async (t) => {
   assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM fusao").get().n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) n FROM bloqueio WHERE quem = ? AND alvo = ?").get(AMIGO, C).n, 1, "bloqueio de outra pessoa fica");
   assert.deepEqual(sqlite.prepare("SELECT cel_id FROM companion_dispositivo WHERE revogado = 0 ORDER BY 1").all().map((x) => x.cel_id), ["c2", "casa"]);
+  assert.equal(sqlite.prepare("SELECT perfil_dono FROM companion_dispositivo WHERE cel_id='casa'").get().perfil_dono, "0");
+  assert.deepEqual(sqlite.prepare("SELECT codigo FROM companion_codigo").all().map((x) => x.codigo), ["654321"]);
+  assert.deepEqual(sqlite.prepare("SELECT perfil_principal FROM companion_tv ORDER BY tv_id").all().map((x) => x.perfil_principal), [null, 2, 3]);
 
   // O perfil novo na mesma vaga nasce vazio e com outro codigo.
   await api("nuvio", "tok-a", "POST", "/v1/eu", { nome: "Nina" }, 3);
@@ -102,7 +109,8 @@ test("apaga tudo do perfil removido e nada do irmao", async (t) => {
   assert.equal(nova.nome, "Nina"); assert.notEqual(nova.codigo, codigo);
   assert.equal(nova.descobrivel, 0);
   assert.deepEqual((await api("nuvio", "tok-a", "GET", "/v1/contatos", null, 3)).body.contatos, []);
-  // Repetir (a TV reenvia sem saber se chegou) nao quebra.
+  // O mesmo pedido continua compativel antes da migracao 030.
+  sqlite.exec("ALTER TABLE companion_tv DROP COLUMN perfil_principal");
   assert.equal((await api("nuvio", "tok-a", "POST", "/v1/pessoa/apagar", {}, 4)).status, 200);
 });
 
