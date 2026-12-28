@@ -479,6 +479,17 @@ function idiomaAjusteFallback(locale, base) {
   return AJUSTE_FALLBACK_I18N.en;
 }
 
+// A chave precisa comecar uma palavra («erro» nao vale em «terror»); as curtas
+// valem so inteiras («som» nao vale em «someone»).
+function comecaPalavra(f, w) {
+  const letra = /[\p{L}\p{N}]/u;
+  for (let i = f.indexOf(w); i >= 0; i = f.indexOf(w, i + 1)) {
+    const fim = f[i + w.length] || "";
+    if ((i === 0 || !letra.test(f[i - 1])) && (w.length > 3 || !letra.test(fim))) return true;
+  }
+  return false;
+}
+
 export function responderLocalAssistente(pedido) {
   const f = pedido.frase.toLowerCase();
   const locale = (pedido.idioma || "en").toLowerCase();
@@ -611,7 +622,7 @@ export function responderLocalAssistente(pedido) {
   }
 
   for (const k of BASE_NUVIO_KB) {
-    if (k.chaves.some((w) => f.includes(w))) {
+    if (k.chaves.some((w) => comecaPalavra(f, w))) {
       const [titulo, corpo, tags, sugestoes] = tr(
         [k.titulo, k.corpo, k.tags, k.sugestoes], k.en, k.es);
       return {
