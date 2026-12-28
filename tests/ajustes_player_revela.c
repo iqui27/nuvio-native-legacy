@@ -66,6 +66,9 @@ int main(int argc, char **argv) {
 #endif
   assert(!strcmp(CHAVE[lado], "plrBotoesLadoLocal") && !strcmp(CHAVE[info], "plrInfoPosLocal"));
   assert(!strcmp(CHAVE[AJ_RELOGIO_PESO], "relogioPesoLocal"));
+  assert(rpEmblema(AJ_RELOGIO_PESO, 0) && rpEmblema(AJ_RELOGIO_PESO, 1));
+  assert(rpEmblema(AJ_RELOGIO_PESO, 0) != rpEmblema(AJ_RELOGIO_PESO, 1));
+  assert(rpEmblema(AJ_FONTE_TEXTO, 3) && rpEmblema(AJ_FONTE_TEXTO, 1) != rpEmblema(AJ_FONTE_TEXTO, 3));
   assert(!ajustes_relogio_negrito());
   assert(ajustes_op_definir(AJ_RELOGIO_PESO, 1) && ajustes_relogio_negrito());
   assert(!ajustes_player_botoes_esquerda() && !ajustes_player_info_acima());

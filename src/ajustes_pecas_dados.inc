@@ -408,7 +408,7 @@ static void pc_esconder(void) {
 }
 static void pc_cartaofonte(void) {
   int t1 = pcV(AJ_FONTE_TEXTO) == 2.0f;
-  int t2 = pcV(AJ_FONTE_TEXTO) == 1.0f;
+  float t2 = pcOuN((float)(pcV(AJ_FONTE_TEXTO) == 1.0f), (float)(pcV(AJ_FONTE_TEXTO) == 3.0f));
   float t3 = pcV(AJ_SOURCE_BADGE_POSITION);
   int t4 = pcV(AJ_SELOS_CORES) > 0.5f;
   pcTexto(24.0f, 14.0f, 170.0f, i18n("Uma fonte na lista"), 9.0f, PC_C(NV_C_GLASS_FG), 0.6f, 500, 0, NULL);
@@ -416,7 +416,7 @@ static void pc_cartaofonte(void) {
   if (t1) {
     pcArte(36.0f, 46.0f, 120.0f, 22.0f, 0.0f, 9, 1.0f, 1);
   } else {
-    pcTexto(36.0f, 48.0f, 230.0f, (t2 ? "[RD+] Duna 2 | WEB 2160p" : i18n("Duna: Parte Dois")), pcOuN((t2 ? 11.0f : 14.0f), 9.0f), PC_C(NV_C_GLASS_FG), 1.0f, 700, 0, NULL);
+    pcTexto(36.0f, 48.0f, 230.0f, (t2 != 0.0f ? "[RD+] Duna 2 | WEB 2160p" : i18n("Duna: Parte Dois")), pcOuN((t2 != 0.0f ? 11.0f : 14.0f), 9.0f), PC_C(NV_C_GLASS_FG), 1.0f, 700, 0, NULL);
   }
   pcRet(36.0f, 76.0f, 150.0f, 3.4f, 1.7f, PC_C(NV_C_GLASS_FG), 0.35f);
   pcTexto(36.0f, ((t3 != 0.0f ? 102.0f : 88.0f) + 3.0f), 46.0f, "4K", 9.5f, (t4 ? PC_C(NV_C_GOLD) : PC_C(NV_C_GLASS_FG)), 1.0f, 700, 0, NULL);
@@ -7796,27 +7796,28 @@ static void pc_c_FONTE_REGEX_MODELO(void) {
   }
 }
 static void pc_c_FONTE_TEXTO(void) {
-  int t0 = pcV(AJ_FONTE_TEXTO) > -0.5f;
-  float t1 = (t0 ? (float)(pcV(AJ_FONTE_TEXTO) < 0.5f) : 0.0f);
-  int t2 = pcV(AJ_FONTE_TEXTO) > 0.5f;
-  float t3 = (t2 ? (float)(pcV(AJ_FONTE_TEXTO) < 1.5f) : 0.0f);
-  int t4 = pcV(AJ_FONTE_TEXTO) > 1.5f;
-  float t5 = (t4 ? (float)(pcV(AJ_FONTE_TEXTO) < 2.5f) : 0.0f);
-  pcRet(16.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t1 != 0.0f ? 0.2f : 0.035f));
-  pcTexto(26.0f, 46.0f, 74.0f, "4K WEB-DL", 12.0f, PC_C(NV_C_GLASS_FG), (t1 != 0.0f ? 1.0f : 0.4f), 700, 0, NULL);
-  pcRet(26.0f, 68.0f, 34.0f, 16.0f, 8.0f, PC_C(NV_C_GOLD), (t1 != 0.0f ? 1.0f : 0.4f));
-  pcTexto(26.0f, 71.0f, 34.0f, i18n("HDR"), 9.0f, PC_C(NV_C_AJ_FOCO_TINTA), (t1 != 0.0f ? 1.0f : 0.4f), 700, 1, NULL);
-  pcTexto(26.0f, 94.0f, 74.0f, "18 GB", 10.0f, PC_C(NV_C_GLASS_FG), ((t1 != 0.0f ? 1.0f : 0.4f) * 0.7f), 500, 0, NULL);
-  pcTexto(16.0f, 144.0f, 92.0f, i18n("Do Nuvio"), 10.5f, PC_C(NV_C_GLASS_FG), (t1 != 0.0f ? 1.0f : 0.5f), (int)(t1 != 0.0f ? 700.0f : 500.0f), 1, NULL);
-  pcRet(114.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t3 != 0.0f ? 0.2f : 0.035f));
-  pcRet(124.0f, 46.0f, 72.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t3 != 0.0f ? 1.0f : 0.4f) * 0.7f));
-  pcRet(124.0f, 59.0f, 64.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t3 != 0.0f ? 1.0f : 0.4f) * 0.7f));
-  pcRet(124.0f, 72.0f, 70.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t3 != 0.0f ? 1.0f : 0.4f) * 0.7f));
-  pcRet(124.0f, 85.0f, 40.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t3 != 0.0f ? 1.0f : 0.4f) * 0.7f));
-  pcTexto(114.0f, 144.0f, 92.0f, i18n("Do add-on"), 10.5f, PC_C(NV_C_GLASS_FG), (t3 != 0.0f ? 1.0f : 0.5f), (int)(t3 != 0.0f ? 700.0f : 500.0f), 1, NULL);
-  pcRet(212.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t5 != 0.0f ? 0.2f : 0.035f));
-  pcArte(222.0f, 50.0f, 72.0f, 40.0f, 0.0f, 12, (t5 != 0.0f ? 1.0f : 0.4f), 1);
-  pcTexto(212.0f, 144.0f, 92.0f, i18n("Logo do título"), 10.5f, PC_C(NV_C_GLASS_FG), (t5 != 0.0f ? 1.0f : 0.5f), (int)(t5 != 0.0f ? 700.0f : 500.0f), 1, NULL);
+  int t0 = pcV(AJ_FONTE_TEXTO) > 2.5f;
+  int t1 = (t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) > -0.5f;
+  float t2 = (t1 ? (float)((t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) < 0.5f) : 0.0f);
+  int t3 = (t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) > 0.5f;
+  float t4 = (t3 ? (float)((t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) < 1.5f) : 0.0f);
+  int t5 = (t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) > 1.5f;
+  float t6 = (t5 ? (float)((t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) < 2.5f) : 0.0f);
+  pcRet(16.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t2 != 0.0f ? 0.2f : 0.035f));
+  pcTexto(26.0f, 46.0f, 74.0f, "4K WEB-DL", 12.0f, PC_C(NV_C_GLASS_FG), (t2 != 0.0f ? 1.0f : 0.4f), 700, 0, NULL);
+  pcRet(26.0f, 68.0f, 34.0f, 16.0f, 8.0f, PC_C(NV_C_GOLD), (t2 != 0.0f ? 1.0f : 0.4f));
+  pcTexto(26.0f, 71.0f, 34.0f, i18n("HDR"), 9.0f, PC_C(NV_C_AJ_FOCO_TINTA), (t2 != 0.0f ? 1.0f : 0.4f), 700, 1, NULL);
+  pcTexto(26.0f, 94.0f, 74.0f, "18 GB", 10.0f, PC_C(NV_C_GLASS_FG), ((t2 != 0.0f ? 1.0f : 0.4f) * 0.7f), 500, 0, NULL);
+  pcTexto(16.0f, 144.0f, 92.0f, i18n("Do Nuvio"), 10.5f, PC_C(NV_C_GLASS_FG), (t2 != 0.0f ? 1.0f : 0.5f), (int)(t2 != 0.0f ? 700.0f : 500.0f), 1, NULL);
+  pcRet(114.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t4 != 0.0f ? 0.2f : 0.035f));
+  pcRet(124.0f, 46.0f, 72.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t4 != 0.0f ? 1.0f : 0.4f) * 0.7f));
+  pcRet(124.0f, 59.0f, 64.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t4 != 0.0f ? 1.0f : 0.4f) * 0.7f));
+  pcRet(124.0f, 72.0f, 70.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t4 != 0.0f ? 1.0f : 0.4f) * 0.7f));
+  pcRet(124.0f, 85.0f, 40.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t4 != 0.0f ? 1.0f : 0.4f) * 0.7f));
+  pcTexto(114.0f, 144.0f, 92.0f, (t0 ? i18n("Completo") : i18n("Do add-on")), 10.5f, PC_C(NV_C_GLASS_FG), (t4 != 0.0f ? 1.0f : 0.5f), (int)(t4 != 0.0f ? 700.0f : 500.0f), 1, NULL);
+  pcRet(212.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t6 != 0.0f ? 0.2f : 0.035f));
+  pcArte(222.0f, 50.0f, 72.0f, 40.0f, 0.0f, 12, (t6 != 0.0f ? 1.0f : 0.4f), 1);
+  pcTexto(212.0f, 144.0f, 92.0f, i18n("Logo do título"), 10.5f, PC_C(NV_C_GLASS_FG), (t6 != 0.0f ? 1.0f : 0.5f), (int)(t6 != 0.0f ? 700.0f : 500.0f), 1, NULL);
 }
 static void pc_c_SELOS_CORES(void) {
   int t0 = !(pcV(AJ_SELOS_CORES) != 0.0f);
@@ -12753,6 +12754,12 @@ static void em_v333(void) {
   pcDisco(43.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcDisco(49.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
+static void em_v334(void) {
+  pcTexto(2.0f, 10.0f, 60.0f, "21:20", 16.0f, PC_C(NV_C_GLASS_FG), 1.0f, 500, 1, NULL);
+}
+static void em_v335(void) {
+  pcTexto(2.0f, 10.0f, 60.0f, "21:20", 16.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
+}
 static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {
   { "fcache", em_fcache },
   { "fres", em_fres },
@@ -13193,6 +13200,8 @@ static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {
   { "v331", em_v331 },
   { "v332", em_v332 },
   { "v333", em_v333 },
+  { "v334", em_v334 },
+  { "v335", em_v335 },
 };
 
 // op, emblema, valor em portugues; -1 vale para qualquer opcao.
@@ -13325,6 +13334,7 @@ static const struct { short op, em; const char *valor; } VALORES_EM[] = {
   { AJ_FONTE_OCULTAR_VIDEO, 109, "Desligado" },
   { AJ_FONTE_TEXTO, 185, "Do Nuvio" },
   { AJ_FONTE_TEXTO, 186, "Logo do título" },
+  { AJ_FONTE_TEXTO, 177, "Do add-on completo" },
   { AJ_FONTE_ORDEM_ADDON, 187, "Por qualidade" },
   { AJ_SOURCE_BADGE_POSITION, 188, "No topo" },
   { AJ_SOURCE_BADGE_POSITION, 189, "Embaixo" },
@@ -13693,4 +13703,9 @@ static const struct { short op, em; const char *valor; } VALORES_EM[] = {
   { AJ_PLR_BOTOES_LADO, 437, "Esquerda" },
   { AJ_PLR_INFO_POS, 438, "Ao lado" },
   { AJ_PLR_INFO_POS, 439, "Acima" },
+  { AJ_BUSCA_CELULAR, 241, "Perguntar" },
+  { AJ_BUSCA_CELULAR, 393, "Sempre" },
+  { AJ_BUSCA_CELULAR, 394, "Nunca" },
+  { AJ_RELOGIO_PESO, 440, "Normal" },
+  { AJ_RELOGIO_PESO, 441, "Negrito" },
 };

@@ -849,7 +849,7 @@ static void ajcRepFonte(int A) {
     for (k = 0; k < 4; k++) if (SEL[i][k]) m |= badges_bit(SEL[i][k]);
     if (i == 0) gfx_cor(CR(230, by, 376, 58), 0.3f, 1, 1, 1, 0.12f);
     { char n[4]; snprintf(n, sizeof n, "%d", i + 1); ajcTxt(n, 11, 1, 240, by + 8, 0, 0.45f); }
-    if (valor[AJ_FONTE_TEXTO] == 1) { CBAR(260, by + 12, 200, 0.7f); CBAR(260, by + 26, 150, 0.4f); }
+    if (ajustes_fonte_texto_addon()) { CBAR(260, by + 12, 200, 0.7f); CBAR(260, by + 26, 150, 0.4f); }
     else ajcTxt(ADD[i], 12, i == 0, 260, by + 6, 200, i == 0 ? 1.0f : 0.75f);
     if (cores) badges_desenhar_selos(m, CX(260), CY(by + 32), 300 * ajc.s, 16 * ajc.s, 1);
     else badges_desenhar(m, CX(260), CY(by + 32), 300 * ajc.s, 16 * ajc.s, 0.85f);
