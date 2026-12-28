@@ -28,6 +28,7 @@ void player_episodio_atual(int *t, int *e) { *t = epT; *e = epE; }
 void player_do_inicio(void) { doInicio++; retomada = -1.0; }
 void player_definir_retomada_fonte(double s) { retomada = s; }
 void player_toast(const char *t, unsigned ms) { (void)ms; snprintf(toast, sizeof toast, "%s", t); }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 int recenviar_abrir_cena(const CatItem *ci, const char *texto) {
   assert(ci == &titulo);
   snprintf(enviado, sizeof enviado, "%s", texto);

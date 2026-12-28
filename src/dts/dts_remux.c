@@ -353,11 +353,24 @@ static void tapPacket(AVFormatContext *ic, const AVPacket *p) {
 }
 static int videoOk(enum AVCodecID id) { return id == AV_CODEC_ID_HEVC || id == AV_CODEC_ID_H264; }
 
-/* HEVC NAL types of one packet (hvcC length prefix or Annex B), for the GOP
- * line of the log. Bit k of the result = NAL type k seen (types 0..31 only). */
+/* HEVC NAL types: the GOP log and the TS writer must agree on framing. */
+static int hevcStartsAnnexB(const uint8_t *d, int n, int lenSize) {
+  if (n < 4 || d[0] || d[1]) return 0;
+  if (d[2] == 0) return d[3] == 1;
+#if defined(NV_TPK) && !defined(NV_TPK40)
+  /* With four-byte hvcC lengths, 00 00 01 xx means 256..511 bytes.
+   * Let the existing length pass validate the whole packet before writing. */
+  if (lenSize == 4) return 0;
+#else
+  (void)lenSize;
+#endif
+  return d[2] == 1;
+}
+
+/* Bit k of the result = NAL type k seen (types 0..31 only). */
 static uint32_t hevcTipos(const uint8_t *d, int n, int lenSize) {
   uint32_t m = 0;
-  if (n >= 4 && !d[0] && !d[1] && (d[2] == 1 || (!d[2] && d[3] == 1))) {
+  if (hevcStartsAnnexB(d, n, lenSize)) {
     for (int i = 0; i + 3 < n; i++)
       if (!d[i] && !d[i + 1] && d[i + 2] == 1) { int t = (d[i + 3] >> 1) & 0x3F; if (t < 32) m |= 1u << t; i += 2; }
     return m;
@@ -398,9 +411,9 @@ static int dts_remux_hevc_annexb(const uint8_t *hvccB, int hvccBN, int lenSize,
 #ifdef NV_WEBOS_HLS_TEST
   /* A first NAL of 256-511 bytes with 4-byte lengths also starts 00 00 01:
    * packets this file converted itself are never sniffed. */
-  if (!lengthsKnown && n >= 4 && !d[0] && !d[1] && (d[2] == 1 || (!d[2] && d[3] == 1))) return 0;
+  if (!lengthsKnown && hevcStartsAnnexB(d, n, lenSize)) return 0;
 #else
-  if (n >= 4 && !d[0] && !d[1] && (d[2] == 1 || (!d[2] && d[3] == 1))) return 0;
+  if (hevcStartsAnnexB(d, n, lenSize)) return 0;
 #endif
   for (i = 0; i < n;) {   /* pass 1: sizes, the first IRAP, the sets before it */
     uint32_t l = 0; int t;

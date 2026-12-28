@@ -224,6 +224,33 @@ static void regra(void) {
   OK(ESC() == 0, "first episode, same day, other order");
   p.titulo = "The Beginning";
   OK(ESC() == 1 && r.e == 1, "first episode, same day");
+  // The next entry's first episode, after one or two bonus episodes of the
+  // season watched (Dragon Ball Kai S1E98): only when its date or title says so.
+  { SimklepsLinha k[] = { {1, 1, "2020-01-01", "One"}, {1, 2, "2020-01-08", "Two"}, {1, 3, "2020-03-01", "Bonus"},
+                          {1, 4, "2020-03-08", "Bonus Again"}, {2, 1, "2021-01-01", "Back"}, {2, 2, "2021-01-08", "Again"} };
+    SimklepsLista kai = { k, 6 };
+#define KAI() simklprox_escolher(&p, SIMKLEPS_CINEMETA, &kai, NULL, NULL, &r, &falta)
+    p = (SimklProxPedido){ "tt9", 3, 1, 0, e, 2, -1, "Back", "2021-01-01" };
+    OK(KAI() == 1 && r.t == 2 && r.e == 1 && !r.mesma, "after two bonus episodes: S%dE%d %d", r.t, r.e, r.mesma);
+    p.titulo = "Unknown"; p.data = "2022-01-01";
+    OK(KAI() == 0 && !r.mesma, "nothing on the list fits: S%dE%d", r.t, r.e);
+    // One step into another season is not a leftover.
+    p.titulo = "Again"; p.data = "2021-01-08";
+    OK(KAI() == 0, "second episode of the next season: S%dE%d", r.t, r.e);
+    // Three rows are a season somebody has not watched.
+    k[4] = (SimklepsLinha){1, 5, "2020-03-15", "Bonus Three"}; k[5] = (SimklepsLinha){2, 1, "2021-01-01", "Back"};
+    p.titulo = "Back"; p.data = "2021-01-01";
+    OK(KAI() == 0, "after three rows: S%dE%d", r.t, r.e);
+    // A second half the list keeps in the season watched.
+    p.titulo = "Bonus"; p.data = "2020-03-01";
+    OK(KAI() == 1 && r.t == 1 && r.e == 3 && r.mesma == 1, "same season: S%dE%d %d", r.t, r.e, r.mesma);
+    p.titulo = "Bonus Again"; p.data = "2020-03-08";
+    OK(KAI() == 0, "do not skip an unwatched row inside the same season");
+    // An episode in the middle of an entry never steps over anything.
+    p = (SimklProxPedido){ "tt9", 1, 3, 0, e, 2, 1, "Back", "2021-01-01" };
+    OK(KAI() == 0, "only for a first episode: S%dE%d", r.t, r.e);
+#undef KAI
+  }
   lista = nada;
   OK(ESC() == 0, "no list");
   lista = (SimklepsLista){ l, 4 };
@@ -240,7 +267,10 @@ static int trocaNoMeio, saiNoMeio;
 static pthread_mutex_t gm = PTHREAD_MUTEX_INITIALIZER;
 char *dados_ler(const char *nome) { OK(!strcmp(nome, "simkl-proximos.txt"), "%s", nome); return disco ? strdup(disco) : NULL; }
 int dados_gravar_leve(const char *nome, const char *t) { (void)nome; free(disco); disco = strdup(t); gravacoes++; return 1; }
-int dados_apagar(const char *nome) { OK(!strcmp(nome, "simkl-proximos.txt"), "%s", nome); free(disco); disco = NULL; return 1; }
+static int temporadas;
+int dados_apagar(const char *nome) {
+  if (!strcmp(nome, SIMKLNOVA_ARQ)) { temporadas++; return 1; }   // goes with it (simklnova.c)
+  OK(!strcmp(nome, "simkl-proximos.txt"), "%s", nome); free(disco); disco = NULL; return 1; }
 
 static const char LISTA[] = "{\"meta\":{\"videos\":["
   "{\"season\":0,\"episode\":1,\"title\":\"Special\"},"
@@ -269,6 +299,7 @@ static unsigned assinatura(void) { return assin; }
 static unsigned aoEsperar;   // the add-ons that arrive during the wait
 static int outroPerfil;
 static int esperar(void) { if (aoEsperar) assin = aoEsperar; return !outroPerfil; }
+static int antesDaPagina(void *ctx) { return paginas == *(int *)ctx; }
 static void reabrir(void) { free(salvos); salvos = NULL; nSalvos = carregado = 0; }   // the app starts again
 
 static int fotos; static char fotoUma[400];
@@ -291,6 +322,41 @@ static void *concorrente(void *u) {
     if (r.t != 1 || r.e != 2) { pthread_mutex_lock(&gm); falhas++; pthread_mutex_unlock(&gm); }
   }
   return NULL;
+}
+
+// THE FIRST EPISODE OF A NEW SEASON (simklnova.c), which keeps the answer itself:
+// none of it is saved here, and it is told when a source did not answer.
+static void novas(void) {
+  SimklepsEp a[] = { {{1, 1}, {1, 1}}, {{1, 2}, {1, 2}} };
+  int duvida = 0, g = gravacoes, n = nSalvos, p;
+  SimklProxPedido s = { "tt70", 700, 1, 5, a, 2, -1, "B 1", "2021-01-01", &duvida };
+  SimklProx r;
+  unsigned uso, ep = simklprox_epoca();
+  semLista = semReferencia = 1;
+  OK(!simklprox_resolver(&s, &r) && duvida == 1, "no list: may be there (%d)", duvida);
+  semLista = semReferencia = 0; firmeza = 1;
+  OK(simklprox_resolver(&s, &r) && duvida == 1, "an add-on did not answer (%d)", duvida);
+  firmeza = 2;
+  s.titulo = "Not there"; s.data = "2029-01-01"; p = paginas;
+  OK(!simklprox_resolver(&s, &r) && duvida == 0 && paginas == p + 1, "not on the list (%d)", duvida);
+  s.titulo = "B 1"; s.data = "2021-01-01";
+  for (int i = 0; i < 2; i++) OK(simklprox_resolver(&s, &r) && r.t == 2 && r.e == 1 && !r.mesma && r.absoluto == 3 && duvida == 0, "found: S%dE%d", r.t, r.e);
+  s = (SimklProxPedido){ "tt71", 710, 1, 5, a, 1, -1, "", "2020-01-08", &duvida };
+  OK(simklprox_resolver(&s, &r) && r.t == 1 && r.e == 2 && r.mesma == 1 && r.foto[0], "same season: S%dE%d %d", r.t, r.e, r.mesma);
+  OK(nSalvos == n && gravacoes == g, "saved here: %d answers, %d writes", nSalvos - n, gravacoes - g);
+  // At launch the add-ons are not known yet: those of the answers on screen are,
+  // also when all of them are kept elsewhere.
+  assin = 8;
+  OK(simklprox_resolver(&s, &r) && gravacoes == g + 1, "other add-ons");
+  assin = 1; reabrir();
+  OK(simklprox_assinatura(&uso) == 1 && uso == 8, "in use: %x", uso);
+  assin = 7;
+  outroPerfil = 1; OK(!simklprox_pronto(), "the profile changed"); outroPerfil = 0;
+  OK(simklprox_pronto() && simklprox_assinatura(NULL) == 7, "ready");
+  OK(simklprox_epoca() == ep, "nothing was forgotten");
+  g = temporadas;
+  simklprox_esquecer();
+  OK(simklprox_epoca() != ep && temporadas == g + 1, "signed out: both files go");
 }
 
 static void salvas(void) {
@@ -373,6 +439,9 @@ static void salvas(void) {
   { SimklepsEp d[] = { {{1, 1}, {2, 1}} };
     SimklProxPedido n = { "tt4", 40, 2, 0, d, 1, 0, "", "" };
     daFonte = SIMKLEPS_ADDON; semReferencia = 1; referencias = 0;
+    int antes = paginas;
+    OK(!simklprox_resolver_se(&n, &r, antesDaPagina, &antes) && paginas == antes + 1 && !referencias,
+       "cancelled after the page: %d reference lists", referencias);
     simklprox_resolver(&n, &r);
     OK(referencias == 1 || referencias == 2, "%d reference lists", referencias);
     agora += 3700;
@@ -461,6 +530,7 @@ int main(int argc, char **argv) {
   varredura();
   regra();
   salvas();
+  novas();
   printf("%s: %d checks, %d failed\n", falhas ? "FAIL" : "PASS", provas, falhas);
   return falhas != 0;
 }

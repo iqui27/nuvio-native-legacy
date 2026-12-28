@@ -880,7 +880,7 @@ static void celPasso(float dt) {
 // Geometria do atlas Rtf01. A Ilha do player (A-01, A-10, A-11) e compacta.
 // Fora do player J-12/J-17 usam a versao larga, com ate tres cristais.
 enum {
-  NV_CEL_ILHA_Y = 31, NV_CEL_CAPSULA_W = (int)REL_W, NV_CEL_CAPSULA_H = 64,
+  NV_CEL_ILHA_Y = 31, NV_CEL_CAB_H = 64, NV_CEL_CAPSULA_W = (int)REL_W, NV_CEL_CAPSULA_H = (int)REL_H,
   NV_CEL_ILHA_W = 640, NV_CEL_ILHA_H = 176, NV_CEL_J_W = 700, NV_CEL_J_H = 200,
   NV_CEL_SELO_ILHA = 80, NV_CEL_SELO_J = 96, NV_CEL_SELO_ALTO = 260, NV_CEL_SELO_PLATINA = 300,
   NV_CEL_BRILHO = 820, NV_CEL_BRILHO_PECAS = 620, NV_CEL_FLASH = 720, NV_CEL_PECA = 120,
@@ -946,19 +946,18 @@ static void celDesenharComum(const CelAtiva *c) {
   float direita = NV_TELA_W - NV_SP_TV_SAFE;
   float ca = c->cam.pres * (c->reduzido ? c->x : f07_c01(c->x * 4.0f));
   if (ca < .002f) return;
-  GfxRect r = {direita - w, NV_CEL_ILHA_Y, w, h};
+  GfxRect r = {direita - w, REL_TOPO + (NV_CEL_ILHA_Y - REL_TOPO) * ilha, w, h};
   float raio = fminf(NV_R_ISLAND, h * .5f);
   if (larga) t21_ilha(r, raio, ca);
   else if (ajustes_vidro()) t21_ilha_folha(r, raio, ca);
   else cor(r, raio, NV_C_GLASS_SOLID, ca);
-  relogio(direita - NV_SP_IN_BADGE,
-          r.y + NV_SP_IN_BADGE - NV_SP_FLOW00_HAIRLINE, 1, ca);
+  relogio(direita, REL_TOPO, 1, ca);   /* parado no lugar da capsula */
   float sa = c->cam.seloA * ca;
   if (sa < .002f) return;
   GfxRecorteAnt rec = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
   float inicio = direita - largura + (larga ? NV_SP_BLOCKS : NV_SP_FLOW00_COMPACT);
   float lado = larga ? NV_CEL_SELO_J : NV_CEL_SELO_ILHA;
-  float cy = r.y + NV_CEL_CAPSULA_H + lado * .5f + (larga ? NV_SP_FLOW00_HAIRLINE : 0);
+  float cy = NV_CEL_ILHA_Y + NV_CEL_CAB_H + lado * .5f + (larga ? NV_SP_FLOW00_HAIRLINE : 0);
   int anel = c->faixa == CEL_FX_LENDARIA && !larga;
   int n = c->it.nE;
   for (int i = 0; i < n; i++) {
@@ -979,7 +978,7 @@ static void celDesenharComum(const CelAtiva *c) {
     celLinha(PAPEL(CAPTION), c->it.sub, (GfxRect){tx, cy + NV_SP_FLOW00_COMPACT, tw, 0}, SEC, sa);
   }
   if (c->cam.fio > 0.0f)
-    celFio(inicio, r.y + altura - (larga ? NV_SP_BLOCKS : NV_SP_FLOW00_COMPACT) - NV_SP_FLOW00_HAIRLINE,
+    celFio(inicio, NV_CEL_ILHA_Y + altura - (larga ? NV_SP_BLOCKS : NV_SP_FLOW00_COMPACT) - NV_SP_FLOW00_HAIRLINE,
            direita - inicio - NV_SP_ITEMS, c->cam.fio, sa);
   gfx_recorte_voltar(rec);
 }

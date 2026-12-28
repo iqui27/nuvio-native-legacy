@@ -15,6 +15,10 @@
 #include "jsw.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+#include "catalogo.h"
+#include "layout.h"
+extern int cat_indice_por_imdb(const char *imdb) __attribute__((weak));
+extern const CatItem *cat_item(int i) __attribute__((weak));
 #include "idioma.h"
 #include "player.h"
 #include <ctype.h>
@@ -721,10 +725,18 @@ void travarede_visto(const char *imdb, const VistoPar *pares, int n, int visto) 
     a.titulo = ultima ? ultima->titulo : "";
     a.onde = i18n("Trava de série · Assistir Juntos");
     a.thumb = ultima && ultima->poster[0] ? ultima->poster : NULL;
-    a.tipo = ILHA_ACENTO;
+    a.tipo = ILHA_OK;
     a.desfazer = desfazerJuntos;
     a.ctx = &d;
     a.ctxN = sizeof d;
+    char ep[180];
+    int ci = cat_indice_por_imdb ? cat_indice_por_imdb(serie) : -1;
+    const CatItem *it = ci >= 0 && cat_item ? cat_item(ci) : NULL;
+    trava_ep_texto(mt, me, ep, 32);
+    if (it && it->temporada == mt && it->episodio == me && it->nomeEpisodio[0])
+      snprintf(ep + strlen(ep), sizeof ep - strlen(ep), " · %s", it->nomeEpisodio);
+    a.linha = ep;
+    a.abre = ILHAACAO_ABRE_TITULO; a.alvo = serie;
     ilhaacao_feita(&a);
     printf("[trava] juntos: T%dE%d de %s marcado para %d perfis\n", mt, me, serie, d.np);
   }
@@ -980,6 +992,31 @@ static const char *nomePessoaTrava(const Trava *tv, const char *pessoa, const ch
   return pessoa && pessoa[0] ? pessoa : i18n("Amigo");
 }
 
+// A folha da trava: a cena da serie e quem esta nela, com o episodio de cada um.
+// `so` = so esta pessoa e eu (o pedido de licenca); NULL = todos os que cabem.
+static void folhaDaTrava(IlhaModal *m, const Trava *tv, const char *so) {
+  int k, n = 0, eu = trava_membro_do_perfil(tv, trava_perfil_ativo());
+  int idx = cat_indice_por_imdb ? cat_indice_por_imdb(tv->serie) : -1;
+  const CatItem *ci = idx >= 0 && cat_item ? cat_item(idx) : NULL;
+  snprintf(m->arte, sizeof m->arte, "%s", ci && ci->backdrop[0] ? ci->backdrop : tv->poster);
+  m->midia = ILHA_MIDIA_CENA;
+  if (!m->arte[0]) snprintf(m->icone, sizeof m->icone, "aj_users");
+  snprintf(m->cabIcone, sizeof m->cabIcone, "aj_users");
+  for (k = 0; k <= tv->n && n < 3; k++) {   // eu por ultimo
+    int i = k < tv->n ? k : eu;
+    const TravaMembro *t;
+    if (i < 0 || (k < tv->n && i == eu) || (k < tv->n && n == 2)) continue;
+    t = &tv->m[i];
+    if (t->estado == TRAVA_SAIU || (so && i != eu && strcmp(t->pessoa, so))) continue;
+    const char *av = t->avatar;
+    if (t->perfil > 0) { const TravaPerfil *p = trava_perfil_indice(t->perfil); if (p) av = p->avatar; }
+    snprintf(m->pessoas[n].nome, sizeof m->pessoas[n].nome, "%s", i == eu ? i18n("Você") : nomeMembro(tv, i));
+    snprintf(m->pessoas[n].rosto, sizeof m->pessoas[n].rosto, "%s", av);
+    if (t->t > 0) trava_ep_texto(t->t, t->e, m->pessoas[n].ep, sizeof m->pessoas[n].ep);
+    n++;
+  }
+}
+
 static void emitirConvite(const Trava *tv, unsigned ident) {
   static IlhaModal m;
   IlhaAvisoEx e;
@@ -1019,6 +1056,13 @@ static void emitirConvite(const Trava *tv, unsigned ident) {
   snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Recusar"));
   snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_x");
+  if (layout_tv_ativo()) {
+    snprintf(m.kicker, sizeof m.kicker, i18n("%s convidou você"), invNome);
+    snprintf(m.estado, sizeof m.estado, "%s", i18n("Todos veem seu episódio"));
+    m.texto[0] = m.rodape[0] = 0;
+    folhaDaTrava(&m, tv, NULL);
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_check");
+  }
   e.chave = chave;
   e.tipo = ILHA_ACENTO;
   e.texto = txt;
@@ -1064,6 +1108,16 @@ static void emitirLicencaPedida(const Trava *tv, const TravaLicenca *lic, unsign
   snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "check");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Não"));
   snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_x");
+  if (layout_tv_ativo()) {
+    snprintf(m.kicker, sizeof m.kicker, i18n("%s pede licença"), deNome);
+    snprintf(m.titulo, sizeof m.titulo, "%s · %s", tit, lic->ep);
+    snprintf(m.linha, sizeof m.linha, i18n("%s quer ver antes de você"), deNome);
+    snprintf(m.estado, sizeof m.estado, "%s", i18n("Trava de série"));
+    m.texto[0] = 0;
+    folhaDaTrava(&m, tv, lic->de);
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_check");
+    snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Não deixar"));
+  }
   e.chave = chaveFull;
   e.tipo = ILHA_ACENTO;
   e.texto = txt;

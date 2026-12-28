@@ -6,6 +6,7 @@
 #include "idioma.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+#include "layout.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -142,6 +143,13 @@ static void ouvinte(int perfil, int evento, const DiarioEntrada *e, void *ctx) {
   a.titulo = m.titulo;
   a.onde = "";
   a.tipo = ILHA_OK;
+  char ep[32];
+  trava_ep_texto(m.t, m.e, ep, sizeof ep);
+  if (layout_tv_ativo()) {
+    a.onde = i18n("Trava de série · Assistir Juntos");
+    if (ni > 0) a.thumb = trava_i(ids[0])->poster;
+  }
+  a.linha = ep; a.abre = ILHAACAO_ABRE_TITULO; a.alvo = m.serie;
   a.desfazer = desfazer; a.ctx = &m; a.ctxN = sizeof m;
   ilhaacao_feita(&a);
 }

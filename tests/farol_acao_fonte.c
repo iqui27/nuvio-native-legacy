@@ -299,7 +299,7 @@ static void esconder_dv_persistente(const char *dir) {
   // Escolha explicita: grava os bits de DV, avisa na ilha com Desfazer.
   farolacao_fonte_encerrar(); listaPadrao(); zerarRegistros();
   assert(farolacao_fonte_executar(FAROL_A_FONTE_SEM_DV, 1) == 1 && ultimaTroca == 2);
-  assert(ilhas == 1 && ilhaFn && !strcmp(ilhaFrase, FT_ACAO_ESCONDER_DV));
+  assert(ilhas == 1 && ilhaFn && !strcmp(ilhaFrase, FT_FEITO_ESCONDER_DV));
   assert(bitsTemp(FONTEFILTRO_VISUAL) == BITS_DV);   // a reproducao atual tambem
   FonteFiltroConfig g; fontefalha_config_ler(); fontefalha_filtro(&g);
   assert(g.excluir[FONTEFILTRO_VISUAL] == (BITS_DV | (UINT64_C(1) << 12)));

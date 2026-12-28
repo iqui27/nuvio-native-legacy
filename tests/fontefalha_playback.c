@@ -65,6 +65,7 @@ void player_definir_retomada_fonte(double p) {
 void player_definir_fonte(const char *url) { (void)url; aberturas++; }
 void player_definir_tentativa(int n, int t) { tentativaN = n; tentativaT = t; }
 void player_toast(const char *txt, unsigned ms) { (void)txt; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 void player_erro_fonte(void) {}
 void player_erro_fonte_motivo(const char *titulo, const char *subtitulo) { (void)titulo; (void)subtitulo; }
 void player_fechar_mini(void) { mini = 0; }
