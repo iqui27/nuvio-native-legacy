@@ -133,6 +133,10 @@ int main(int argc, char **argv) {
   assert(ass_glifo_arabe_reparar_locked());
   pthread_mutex_unlock(&assTrava);
 
+  ass_fam_juntar(&assFamAnexadas, fonte, fonteN);
+  assert(!ass_fonte_ruim_arabe("Nuvio Arabic Partial Test"));
+  assert(ass_fonte_ruim_arabe("Outra Fonte Parcial"));
+
   assrender_geracao(2);
   free(fonte);
   n = 0;

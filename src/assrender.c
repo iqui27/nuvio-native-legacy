@@ -565,7 +565,7 @@ static int assFallbacks;      // fallback font picks since the last ass_set_font
 static int assFonteNovaTarde; // an attached font was added since the last ass_set_fonts (assTrava)
 static int assGlifoArabeFaltou;       // libass reported an Arabic glyph missing (atomic)
 static unsigned assGlifoArabeVerRefeita; // assTrackStyleVer already repaired once
-static int assGlifoArabeRuinsVistos = -1; // bad-family count covered by that repair
+static unsigned assGlifoArabeRuinsVistos; // bad-family version covered by that repair
 
 /* Letters and digits of a font name, lower case: "Times New Roman" and
  * "TimesNewRomanPSMT" share "timesnewroman". 0 when the name has a byte
@@ -699,19 +699,39 @@ static FonteFamilias assFamAnexadas, assFamLocal;
 typedef struct { char bruto[192]; char chave[128]; } AssFonteRuim;
 static AssFonteRuim assFontesRuinsArabe[ASS_FONTES_RUINS_MAX];
 static int assNFontesRuinsArabe;
-static void ass_fam_nome(const char *nome, void *u) { fontefam_por((FonteFamilias *)u, nome, strlen(nome)); }
-static void ass_fam_juntar(FonteFamilias *s, const void *dados, size_t n) {
-  fontefam_nomes_com((const unsigned char *)dados, n, 0x0627, ass_fam_nome, s);
+static unsigned assFontesRuinsArabeVersao = 1;
+static int ass_fonte_ruim_casa(const AssFonteRuim *r, const char *familia, const char *chave) {
+  if (!strcmp(r->bruto, familia)) return 1;
+  return chave[0] && r->chave[0] && !strcmp(r->chave, chave);
 }
 static int ass_fonte_ruim_arabe(const char *familia) {
-  char chave[128];
-  size_t n = familia ? ass_nome_chave(familia, strlen(familia), chave, sizeof chave) : 0;
+  char chave[128] = "";
   if (!familia) return 0;
-  for (int i = 0; i < assNFontesRuinsArabe; i++) {
-    if (!strcmp(assFontesRuinsArabe[i].bruto, familia)) return 1;
-    if (n && assFontesRuinsArabe[i].chave[0] && !strcmp(assFontesRuinsArabe[i].chave, chave)) return 1;
-  }
+  ass_nome_chave(familia, strlen(familia), chave, sizeof chave);
+  for (int i = 0; i < assNFontesRuinsArabe; i++)
+    if (ass_fonte_ruim_casa(&assFontesRuinsArabe[i], familia, chave)) return 1;
   return 0;
+}
+static void ass_fonte_ruim_arabe_remover(const char *familia) {
+  char chave[128] = "";
+  if (!familia) return;
+  ass_nome_chave(familia, strlen(familia), chave, sizeof chave);
+  for (int i = 0; i < assNFontesRuinsArabe; i++)
+    if (ass_fonte_ruim_casa(&assFontesRuinsArabe[i], familia, chave)) {
+      memmove(&assFontesRuinsArabe[i], &assFontesRuinsArabe[i + 1],
+              (size_t)(assNFontesRuinsArabe - i - 1) * sizeof assFontesRuinsArabe[0]);
+      assNFontesRuinsArabe--; assFontesRuinsArabeVersao++; i--;
+    }
+}
+static void ass_fam_nome(const char *nome, void *u) {
+  fontefam_por((FonteFamilias *)u, nome, strlen(nome));
+  /* A new scan means new font bytes may have arrived under this family. Give
+   * the face another chance; if it is still partial, the next Arabic glyph
+   * missing report marks it bad again. */
+  ass_fonte_ruim_arabe_remover(nome);
+}
+static void ass_fam_juntar(FonteFamilias *s, const void *dados, size_t n) {
+  fontefam_nomes_com((const unsigned char *)dados, n, 0x0627, ass_fam_nome, s);
 }
 static void ass_fonte_ruim_arabe_add(const char *familia, size_t len) {
   char nome[192];
@@ -723,7 +743,7 @@ static void ass_fonte_ruim_arabe_add(const char *familia, size_t len) {
   assFontesRuinsArabe[assNFontesRuinsArabe].chave[0] = 0;
   ass_nome_chave(nome, len, assFontesRuinsArabe[assNFontesRuinsArabe].chave,
                  sizeof assFontesRuinsArabe[assNFontesRuinsArabe].chave);
-  assNFontesRuinsArabe++;
+  assNFontesRuinsArabe++; assFontesRuinsArabeVersao++;
 }
 static int ass_fam_tem(const char *familia, void *u) {
   (void)u;
@@ -4511,7 +4531,7 @@ static int ass_trilha_arabe_refazer_locked(void) {
  * and once more whenever a different family is proved bad in a later scene.
  * assTrava held. 1 = the text changed and the current frame must be redone. */
 static int ass_glifo_arabe_reparar_locked(void) {
-  int ruins = assNFontesRuinsArabe;
+  unsigned ruins = assFontesRuinsArabeVersao;
   if (!__atomic_exchange_n(&assGlifoArabeFaltou, 0, __ATOMIC_RELAXED)) return 0;
   if (!assTrack || !assVistoNaskh || __atomic_load_n(&assTextoSimples, __ATOMIC_ACQUIRE) ||
       (assGlifoArabeVerRefeita == assTrackStyleVer && ruins == assGlifoArabeRuinsVistos)) return 0;
