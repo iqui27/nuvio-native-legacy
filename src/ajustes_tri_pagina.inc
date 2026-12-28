@@ -351,6 +351,7 @@ static const struct PgTop {
   { "Imagem e som", "aj_monitor-play", "Resolução, HDR, Dolby Vision e o som que a TV ou o receiver recebe.", 0, AJ_QUALIDADE },
   { "Escolha da fonte", "aj_list-ordered", "Como o Nuvio escolhe a fonte de cada filme e episódio.", 0, AJ_FONTE_PRIORIDADE },
   { "Painel e informações", "aj_panel-bottom", "O que aparece quando você pausa e as informações que o player mostra.", PV_A_PAUSA, AJ_PAUSA_OVERLAY, NULL, NULL, "Painel ao pausar ligado" },
+  { "Botões do player", "aj_panel-bottom", "Posição dos botões e das informações.", 0, AJ_PLR_BOTOES_LADO },
   { "Capítulos e pulos", "aj_list-video", "Pular abertura e créditos, capítulos e a barra de tempo.", 0, PGE_NADA },
   { "Abertura e fim da reprodução", "aj_circle-play", "O que acontece quando o vídeo começa, termina ou o episódio acaba.", 0, AJ_ABERTURA_ESTILO },
   { "Teclas coloridas no player", "aj_sliders-horizontal", "O que cada tecla colorida do controle faz durante o vídeo.", 0, PGE_NADA },
@@ -885,7 +886,7 @@ static void pgFocarPrimeira(void) {
 // Na rodada 2 a previa e a peca do menu, com a parte da funcao em foco contornada.
 static void pgPecaPor(PvEst *e, int item, int op) {
   int menu = -1, p = pcDoItem(item, &menu);
-  if (!r2Ativo() || !p) return;
+  if (!p) return;
   { int i; for (i = 0; op >= 0 && i < (int)(sizeof CENAS / sizeof *CENAS); i++) if (CENAS[i].op == op) { p = CENAS[i].peca; break; } }
   e->peca = (short)p; e->menu = (short)menu; e->opFoco = (short)op;
   if (r2Vale() && e->H > 300.0f) e->H = PV_HP;
@@ -900,7 +901,10 @@ static void pgPrevia(PvEst *e, int op, int v, float H) {
   if (ajTipo(op) == AJL_ESC || ajTipo(op) == AJL_NUM) uxValorTexto(op, v, e->val, sizeof e->val);
   else if (ajTipo(op) != AJL_TOG) pgValorDe(op, e->val, sizeof e->val);
   snprintf(e->rot, sizeof e->rot, "%s", pgRotulo(op));
-  if (r2Ativo()) { int i; for (i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) { pgPecaPor(e, i, op); break; } }
+  // Fluxo 11: a mesma previa do player serve nas colunas e na lista.
+  if (r2Ativo() || op == AJ_PLR_BOTOES_LADO || op == AJ_PLR_INFO_POS) {
+    for (int i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) { pgPecaPor(e, i, op); break; }
+  }
 }
 // "Vale para" com as palavras das pranchas: as chaves de sempre, para traduzir.
 static const char *pgEscopo(const char *e) {

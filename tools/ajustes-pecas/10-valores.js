@@ -180,6 +180,10 @@ const VALEM={
  FAROL_AVISOS:{'Só quando eu abrir':iC('bell-off',CZ),'Ligado':iC('bell-ring',AM)},
  SENSE_SEGURAR_ILHA:{'Nuvio Sense (falar)':iC('mic',LV),'Central de controle':iC('sliders-horizontal',AZ)},
  SENSE_BYOK_PROVEDOR:{'Servidor Nuvio':iC('cloud',MAG),'Gemini':iC('sparkle',AZ),'OpenAI':iC('hexagon',VE),'Claude':iC('sun-medium',LJ),'Groq':iC('zap',VM)},
+ PLR_BOTOES_LADO:{'Direita':scr([fr(13,18,38,2),seq(3).map(i=>C(37+i*6,26,2.4,i?L:MAG))]),
+                  'Esquerda':scr([fr(13,18,38,2),seq(3).map(i=>C(15+i*6,26,2.4,i==2?MAG:L))])},
+ PLR_INFO_POS:{'Ao lado':scr([fr(13,18,38,2),fr(15,24,15,4,MAG),seq(3).map(i=>C(37+i*6,26,2.4,L))]),
+               'Acima':scr([fr(13,18,38,2),fr(35,11,15,4,MAG),seq(3).map(i=>C(37+i*6,26,2.4,L))])},
 };
 // Aqui a cor e a informacao: fica como esta.
 const COR_PROPRIA='EPG_PAIS FUNDO_DIN ARTE_TOM FUNDO VIDRO VIDRO_FOSCO SUAVIZAR_DEGRADES NT_EP HERO_FUNDO TRAILER_FONTE CW_FONTE SALVOS_DEST'.split(' ');

@@ -293,6 +293,8 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_PLR_FORMATO, 8, "aj_play" },
   { AJ_PLR_FORMATO_POS, 8, "aj_play" },
   { AJ_PLR_CODEC, 8, "aj_audio-lines" },
+  { AJ_PLR_BOTOES_LADO, 0, "aj_move-horizontal" },
+  { AJ_PLR_INFO_POS, 0, "aj_move-vertical" },
   { AJ_PULAR_ABERTURA, 9, "aj_skip-forward" },
   { AJ_PULAR_RESUMO, 9, "aj_skip-forward" },
   { AJ_PULAR_CREDITOS, 9, "aj_skip-forward" },

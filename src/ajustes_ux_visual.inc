@@ -188,6 +188,8 @@ static const char *ajVisualIcone(int op) {
     case AJ_ABERTURA_ADDON: return "aj_clapperboard";
     case AJ_PLR_FORMATO: return "aj_monitor-play";
     case AJ_PLR_FORMATO_POS: return "aj_panel-top";
+    case AJ_PLR_BOTOES_LADO: return "aj_move-horizontal";
+    case AJ_PLR_INFO_POS: return "aj_move-vertical";
     case AJ_PLR_CODEC: return "aj_audio-lines";
     case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: return "aj_clapperboard";
     case AJ_EP_TAMANHO: return "aj_layout-dashboard";
@@ -426,7 +428,7 @@ static TxtEstilo ajEstiloPxS(float px, int forte) { return ajEstiloPx(px < 6.0f 
 // Os blocos de "Mais opcoes" (depois do MAIS() da categoria) repetem a arte de
 // um bloco basico: e a mesma parte do app, so que tecnica.
 static const signed char AJ_ARTE_SEC[AJS_N + 1][AJ_ARTE_BLOCOS] = {
-  { 18,  7, 22, 22, 22, 22, 32, 18, 19, -1 },   // Reproducao: Imagem e som, Escolha da fonte, Painel, Capitulos, Abertura e fim, Teclas coloridas, Miniatura; som e video, P2P
+  { 18,  7, 22, 22, 22, 22, 22, 32, 18, 19 },   // Reproducao: Imagem e som, Escolha da fonte, Painel, Botoes do player, Capitulos, Abertura e fim, Teclas coloridas, Miniatura; som e video, P2P
   { 21, 34, 34, 34, 24, -1, -1, -1, -1, -1 },   // Idiomas e legendas: Idioma e audio, Legenda automatica, Sincronia, Legenda principal, Segunda legenda
   {  5, 28, 37, 10, 10, -1, -1, -1, -1, -1 },   // Fontes e addons: Addons, Falha na reproducao, Debrid, Servidores, Fora de casa
   {  2, 19, 19, 19, 19, 19, 14, -1, -1, -1 },   // TV ao vivo: Contas, Fontes, Exibicao, Esportes, Teclas do guia, DVR, Se o canal nao abre
