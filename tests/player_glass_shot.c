@@ -90,7 +90,9 @@ static void fundoClaro(void) { gfx_cor((GfxRect){ 0, 0, 1920, 1080 }, 0, 0.92f, 
 static void fundoEscuro(void) { gfx_cor((GfxRect){ 0, 0, 1920, 1080 }, 0, 0.03f, 0.03f, 0.04f, 1.0f); }
 static void quadros(int n) {
   int i;
+  int passoMs = getenv("NUVIO_SHOT_COESAO") ? 16 : 1;
   for (i = 0; i < n; i++) {
+    Uint32 inicio = SDL_GetTicks();
     relogio += 16;
     SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(8);
     player_atualizar(1.f / 60, relogio);
@@ -107,7 +109,9 @@ static void quadros(int n) {
     plrilha_desenhar(relogio);
     gfx_hdr_ui = 1.0f;
     if (extra) extra();
-    SDL_Delay(1);
+    // As molas em outros módulos consultam o SDL diretamente.
+    Uint32 gasto = SDL_GetTicks() - inicio;
+    SDL_Delay(passoMs > 1 && gasto < (Uint32)passoMs ? passoMs - gasto : 1);
   }
 }
 
@@ -182,6 +186,8 @@ static void simularFaixas(void) {
   faixa(&v.leg[3], "Ingl\xc3\xaas \xe2\x80\x94 SDH", "en", "S_TEXT/UTF8");
   faixa(&v.leg[4], "Espanhol", "es", "S_TEXT/UTF8");
   faixa(&v.leg[5], "Franc\xc3\xaas", "fr", "S_TEXT/UTF8");
+  for (int j = 0; j < v.nLeg; j++) v.leg[j].numero = j;
+  for (int j = 0; j < v.nAudio; j++) v.audio[j].numero = j;
   video_simular(&v);
 }
 static void teclaFaixas(SDL_Keycode k) {

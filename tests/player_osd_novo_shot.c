@@ -78,10 +78,33 @@ static void lerRGB(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, v
 
 static Uint32 tempoPlayer(void) { return relogio; }
 
+// A gravação é opcional. Entrega um em cada dois quadros do FBO ao
+// codificador, sem gravar imagens intermediárias nem capturar a tela do Mac.
+static FILE *videoPercurso;
+static void gravarPercurso(void) {
+  static unsigned quadro;
+  static unsigned char *pixels;
+  if (quadro++ % 2) return;
+  size_t bytes = (size_t)LW * LH * 4;
+  if (!pixels) { pixels = malloc(bytes); assert(pixels); }
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glReadPixels(0, 0, LW, LH, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+  if (fwrite(pixels, 1, bytes, videoPercurso) != bytes) abort();
+}
+
 static GLuint carregar(const char *p) {
   SDL_Surface *sf = IMG_Load(p), *t; GLuint tex = 0;
   if (!sf) return 0;
   t = SDL_ConvertSurfaceFormat(sf, SDL_PIXELFORMAT_ABGR8888, 0); SDL_FreeSurface(sf);
+  if (!t) return 0;
+  if (getenv("NUVIO_SHOT_COESAO") && !strcmp(p, serie.backdrop) && ajustes_cor_viva()) {
+    CorvivaPaleta paleta;
+    if (corviva_extrair(t->pixels, t->w, t->h, t->pitch, &paleta)) {
+      corviva_anotar(p, &paleta);
+      corviva_definir(p, 1);
+      corviva_quadro(1.f / 60, ajustes_cor_viva(), ajustes_cor_logo(), 1);
+    }
+  }
   glGenTextures(1, &tex); glBindTexture(GL_TEXTURE_2D, tex);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -95,6 +118,7 @@ static void tecla(SDL_Keycode k) {
   SDL_Event e; memset(&e, 0, sizeof e);
   e.type = SDL_KEYDOWN; e.key.keysym.sym = k;
   player_evento(&e);
+  e.type = SDL_KEYUP; player_evento(&e);
   ultimoInput = relogio;   // the fixture's clock, not SDL's: the OSD stays up
 }
 
@@ -140,6 +164,174 @@ static void posicao(int esquerda, int acima) {
   assert(ajustes_player_botoes_esquerda() == esquerda);
   assert(ajustes_player_info_acima() == acima);
 }
+
+// Mesmo percurso de um controle, incluindo a soltura de OK que chega à folha.
+static void teclaFolha(void (*entregar)(const SDL_Event *), SDL_Keycode k) {
+  SDL_Event e = { .key = { .type = SDL_KEYDOWN, .keysym.sym = k } };
+  entregar(&e);
+  e.type = SDL_KEYUP;
+  entregar(&e);
+}
+static void verificarFundo(int livre) {
+  ponteiro_teste_toque(1);
+  assert(ponteiroNoTransporte() == livre);
+  ponteiro_teste_toque(0);
+}
+static void menusTV(void) {
+  static const char *provedores[] = {"Aurora", "Órbita", "Horizonte", "Aurora", "Órbita"};
+  static Stream st[5];
+  simularFaixas();
+  player_shot_estado(relogio, instante, 3430, 1, PLR_CC, 1, 0);
+  verificarFundo(1);
+  if (videoPercurso) quadrosFoto(42, 1);
+  tecla(SDLK_DOWN);
+  if (videoPercurso) quadrosFoto(42, 1);
+  assert(!barraFoco && botao == PLR_CC);
+  for (int leg = 1; leg >= 0; --leg) {
+    if (!leg) { tecla(SDLK_RIGHT); if (videoPercurso) quadrosFoto(38, 1); }
+    int b = leg ? PLR_CC : PLR_AUDIO;
+    assert(botao == b);
+    tecla(SDLK_RETURN);
+    int pedido = player_pediu_faixas();
+    assert(pedido == (leg ? 2 : 1));
+    faixas_abrir_em(pedido - 1);
+    verificarFundo(0);
+    foto(leg ? "60-legendas" : "62-audio");
+    int antes = leg ? video_legenda_atual() : video_audio_atual();
+    teclaFolha(faixas_evento, SDLK_RETURN);
+    quadrosFoto(24, 1);
+    teclaFolha(faixas_evento, leg ? SDLK_UP : SDLK_DOWN);
+    foto(leg ? "61-legendas-escolha" : "63-audio-escolha");
+    assert(faixas_aberta());
+    assert(antes == (leg ? video_legenda_atual() : video_audio_atual()));
+    teclaFolha(faixas_evento, SDLK_ESCAPE);
+    quadrosFoto(40, 1);
+    assert(faixas_aberta());
+    assert(antes == (leg ? video_legenda_atual() : video_audio_atual()));
+    teclaFolha(faixas_evento, SDLK_ESCAPE);
+    quadrosFoto(40, 1);
+    assert(!faixas_aberta() && botao == b && !barraFoco);
+    verificarFundo(1);
+  }
+  tecla(SDLK_LEFT); tecla(SDLK_LEFT); assert(botao == PLR_EPISODIOS);
+  if (videoPercurso) quadrosFoto(38, 1);
+  tecla(SDLK_RETURN);
+  assert(episodios_aberto()); verificarFundo(0);
+  foto("64-episodios");
+  teclaFolha(episodios_evento, SDLK_DOWN);
+  quadrosFoto(6, 1); salvar("64-episodios-meio");
+  foto("65-episodio-seguinte");
+  { SDL_Event voltar = { .key = { .type = SDL_KEYDOWN, .repeat = 1, .keysym.scancode = NV_SCANCODE_BACK } };
+    episodios_evento(&voltar);
+    assert(episodios_aberto());
+    voltar.key.repeat = 0;
+    episodios_evento(&voltar);
+  }
+  quadrosFoto(40, 1);
+  assert(!episodios_aberto() && botao == PLR_EPISODIOS);
+
+  for (int i = 0; i < 5; i++) {
+    snprintf(st[i].provedor, sizeof st[i].provedor, "%s", provedores[i]);
+    snprintf(st[i].rotulo, sizeof st[i].rotulo, "Severance");
+    snprintf(st[i].url, sizeof st[i].url, "https://example.invalid/%d.mkv", i);
+    st[i].tamanhoMB = 18400 / (i + 1);
+    st[i].altura = i < 3 ? 2160 : 1080;
+    st[i].fileIdx = -1;
+    st[i].badges = badges_bit(i < 3 ? "r-4k" : "r-1080") | badges_bit(i ? "a-ddp" : "a-atmos")
+                   | badges_bit(i ? "v-hdr10" : "v-dv");
+  }
+  stream_definir_lista(st, 5);
+  stream_definir_atual(0);
+  tecla(SDLK_LEFT); assert(botao == PLR_FONTES);
+  if (videoPercurso) quadrosFoto(38, 1);
+  tecla(SDLK_RETURN); assert(player_pediu_fontes());
+  stream_folha_contexto("Severance · T1 E4");
+  stream_folha_abrir(); verificarFundo(0);
+  foto("66-fontes");
+  teclaFolha(stream_folha_evento, SDLK_DOWN);
+  foto("67-fonte-alternativa");
+  teclaFolha(stream_folha_evento, SDLK_ESCAPE); quadrosFoto(40, 1);
+  assert(!stream_folha_aberta() && botao == PLR_FONTES);
+  playinfo_open(); verificarFundo(0);
+  playinfo_close(); verificarFundo(1);
+  anim_politica_reduzida = 1;
+  tecla(SDLK_RIGHT); quadrosFoto(1, 1);
+  assert(botao == PLR_EPISODIOS && osdn.foco[PLR_EPISODIOS].x == 1 && osdn.foco[PLR_FONTES].x == 0);
+  salvar("68-movimento-reduzido");
+  anim_politica_reduzida = 0;
+  player_shot_esconder();
+  quadrosFoto(60, 1);
+  player_shot_recuperacao(1, relogio, 0);
+  quadrosFoto(55, 1);
+  assert(recuperacao.ativa && !plrilha_baixa_visivel());
+  salvar("70-antes-900ms");
+  quadrosFoto(44, 1);
+  assert(plrilha_baixa_visivel() && !plrilha_centro_visivel());
+  salvar("71-retomando");
+  player_shot_recuperacao(0, relogio, 0);
+  quadrosFoto(45, 1);
+  assert(!plrilha_baixa_visivel() && !visivel);
+  salvar("72-retomada");
+  player_shot_estado(relogio, instante, 3430, 1, PLR_CC, 1, 0);
+}
+static void elencoNaPausa(void) {
+  const PonteiroAlvo *alvos;
+  assert(ajustes_shot_valor("relogioTelaLocal", 1) && !ajustes_relogio_ligado());
+  assert(pausao_visivel() && !tocando);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); quadros(12);
+  assert(!strcmp(pausao_pessoa_focada(), "John Turturro"));
+  tecla(SDLK_RETURN);
+  assert(nesteAberto && pausao_visivel());
+  quadros(48);
+  assert(mtv.pes_ == 2 && mtv.cobrePausa == 1);
+  ponteiro_teste_toque(1);
+  ponteiro_quadro(relogio);
+  quadros(1);
+  ponteiro_desenhar();
+  salvar("55-elenco-sem-relogio");
+  int n = ponteiro_teste_lista(&alvos);
+  int fundoHit = ponteiro_teste_hit(48, 900), pessoa = -1;
+  assert(fundoHit >= 0 && fundoHit < n && alvos[fundoHit].ativar == mtvFora);
+  for (int j = 0; j < n; j++) {
+    if (alvos[j].ativar == nesteTvAtivar && alvos[j].a == 2) {
+      pessoa = ponteiro_teste_hit(alvos[j].x + 40, alvos[j].y + 70);
+      break;
+    }
+  }
+  assert(pessoa >= 0 && pessoa < n && alvos[pessoa].ativar == nesteTvAtivar);
+  alvos[pessoa].ativar(alvos[pessoa].a, alvos[pessoa].b);
+  ponteiro_teste_toque(0);
+  assert(pes1.on && !tocando);
+  assert(!strcmp(pes1.p.nome, "John Turturro"));
+  tecla(SDLK_ESCAPE);
+  assert(nesteAberto && !pes1.on);
+  mtvFora(0, 0);
+  assert(!nesteAberto && pausao_visivel() && !tocando);
+  assert(ajustes_shot_valor("relogioTelaLocal", 0));
+}
+static void creditosTV(void) {
+  VideoSimulacao v = { .largura = 3840, .altura = 2160, .pronto = 1, .duracao = 3430, .pos = 3390 };
+  SDL_Event e = { .key = { .type = SDL_KEYDOWN, .keysym.sym = SDLK_RIGHT } };
+  pausao_fechar();
+  assert(ajustes_shot_valor("proximoAutoLocal", 0) && ajustes_proximo_auto());
+  pausaPessoa = 0;
+  player_shot_estado(relogio, (float)v.pos, (float)v.duracao, 1, PLR_CC, 1, 0);
+  player_shot_esconder();
+  video_simular(&v);
+  player_shot_video(1);
+  quadros(36);
+  posplay_shot(0, 1, 1, 5, relogio + 8720);
+  quadros(45);
+  assert(posplay_visivel());
+  salvar("80-creditos");
+  assert(posplay_evento(&e));
+  quadros(45);
+  assert(posplay_visivel());
+  salvar("81-ficar");
+  posplay_fechar();
+  player_shot_video(0);
+}
 int main(int argc, char **argv) {
   static const MkvCap caps[] = {
     { 0, "Cold Open" }, { 191, "The Elevator" }, { 754, "Macrodata Refinement" }, { 1266, "Wellness" },
@@ -165,7 +357,13 @@ int main(int argc, char **argv) {
   { time_t agora = time(NULL); struct tm hora;
     localtime_r(&agora, &hora); hora.tm_hour = 21; hora.tm_min = 20; hora.tm_sec = 0;
     plrilha_shot_hora(mktime(&hora)); }
-  for (i = 0; i < 12; i++) { char p[64]; snprintf(p, sizeof p, "deploy/app/art/%02d.jpg", i + 2); artes[i] = carregar(p); }
+  for (i = 0; i < 12; i++) {
+    char p[1024];
+    if (getenv("NUVIO_SHOT_CAPS"))
+      snprintf(p, sizeof p, "%s/sev-cap%d.jpg", getenv("NUVIO_SHOT_CAPS"), 1 + i % 6);
+    else snprintf(p, sizeof p, "deploy/app/art/%02d.jpg", i + 2);
+    artes[i] = carregar(p);
+  }
   nCapFix = 7;
   ajustes_shot_valor("seekrLocal", 0);
   ajustes_shot_valor("seekrFitaLocal", 0);
@@ -193,7 +391,13 @@ int main(int argc, char **argv) {
   for (i = 0; i < nEps; i++) {
     eps[i].temporada = 1; eps[i].episodio = i + 1;
     snprintf(eps[i].nome, sizeof eps[i].nome, "%s", nomes[i]);
-    if (getenv("THUMB")) snprintf(eps[i].thumb, sizeof eps[i].thumb, "%s", getenv("THUMB"));
+    if (getenv("NUVIO_SHOT_COESAO") && (i == 3 || i == 4))
+      snprintf(eps[i].sinopse, sizeof eps[i].sinopse, "%s", i == 3
+               ? "Mark descobre mais sobre Petey. Helly decide ir além, enquanto Irving recebe uma visita inesperada."
+               : "Mark e Helly exploram os corredores da Lumon. Irving tenta entender o que aconteceu na sala de descanso.");
+    if (getenv("NUVIO_SHOT_CAPS"))
+      snprintf(eps[i].thumb, sizeof eps[i].thumb, "%s/sev-cap%d.jpg", getenv("NUVIO_SHOT_CAPS"), 1 + i % 6);
+    else if (getenv("THUMB")) snprintf(eps[i].thumb, sizeof eps[i].thumb, "%s", getenv("THUMB"));
   }
   cat_definir_episodios(0, eps, nEps);
   { VideoSimulacao v = { .largura = 3840, .altura = 2160, .dv = 1, .atmos = 1,
@@ -210,6 +414,19 @@ int main(int argc, char **argv) {
   assert(osdRevela());
   assert(!ajustes_player_botoes_esquerda() && !ajustes_player_info_acima());
   foto("01-barra");
+  if (getenv("NUVIO_SHOT_VIDEO") && *getenv("NUVIO_SHOT_VIDEO")) {
+    videoPercurso = fdopen(3, "wb");
+    assert(videoPercurso);
+    extra = gravarPercurso;
+    quadrosFoto(60, 1);
+    tecla(SDLK_DOWN);
+    quadrosFoto(54, 1);
+    for (int b = 0; b < 3; b++) { tecla(SDLK_LEFT); quadrosFoto(36, 1); }
+    assert(botao == PLR_OPTIONS);
+    tecla(SDLK_UP);
+    quadrosFoto(36, 1);
+    extra = NULL;
+  }
   player_shot_foco(PLR_CC, 0); quadros(6); salvar("01-revela-meio");
   foto("03-legendas");
   posicao(0, 1); foto("03-direita-acima");
@@ -258,26 +475,65 @@ int main(int argc, char **argv) {
     quadros(40); salvar("10-tempos-longos");
     player_shot_estado(relogio, instante, 3430, 1, PLR_CC, 1, 0);
   }
+#ifdef NV_PLAYER_DEBUG
   for (i = 1; i < OSDN_VAR_N; i++) { char n[32]; osdnTesteCiclar(0); snprintf(n, sizeof n, "1%d-botoes", i); foto(n); }
   osdnTesteCiclar(0);
   osdnTesteCiclar(1); foto("20-veu-forte"); osdnTesteCiclar(1); foto("21-veu-leve"); osdnTesteCiclar(1);
+#endif
   player_shot_foco(PLR_CC, 0); quadros(45); fotoClara();
   player_shot_foco(PLR_CC, 1); foto("30-barra");
   player_shot_buscando(1); foto("31-busca"); player_shot_buscando(0);
   tecla(SDLK_UP); tecla(SDLK_UP); foto("32-capitulos");
   capFoco = 0; quadros(40);
+  if (getenv("NUVIO_SHOT_COESAO")) {
+    VideoSimulacao v = { .largura = 3840, .altura = 1606, .aceita = 1, .pronto = 1,
+                         .tocando = 1, .pos = instante, .duracao = 3430, .buscaMove = 1 };
+    video_simular(&v);
+    player_shot_tocou("fixture://episodio.mp4", instante, 3430);
+    player_shot_video(1);
+    assert(ajustes_perdi() && opcoesComecarHabilitado());
+  }
+  if (videoPercurso) extra = gravarPercurso;
   player_shot_foco(PLR_OPTIONS, 0); player_shot_opcoes(relogio, 1, 0, 0); foto("40-opcoes");
   assert(player_proximo_episodio() && cat_n_episodios(idxAtual()) == nEps);
-  tecla(SDLK_RIGHT); quadros(4); salvar("41-opcoes-proporcao-meio"); foto("41-opcoes-proporcao");
+  { SDL_Event e = { .key = { .type = SDL_KEYUP, .keysym.sym = SDLK_RETURN } };
+    int original = player_aspecto();
+    player_evento(&e);
+    verificarFundo(0);
+    tecla(SDLK_RETURN); assert(aspIlha.ativa && aspectoVideo() == original);
+    tecla(SDLK_RIGHT); quadros(4); salvar("41-opcoes-proporcao-meio"); foto("41-opcoes-proporcao");
+    verificarFundo(0);
+    assert(player_aspecto() == original && aspectoVideo() != original);
+    tecla(SDLK_ESCAPE); quadros(40);
+    assert(!aspIlha.ativa && player_opcoes_aberta() && aspectoVideo() == original);
+  }
   tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto("42-opcoes-perdi");
-  tecla(SDLK_DOWN); foto("43-opcoes-neste"); tecla(SDLK_DOWN); foto("44-opcoes-cena"); tecla(SDLK_DOWN); foto("45-opcoes-linha");
+  if (getenv("NUVIO_SHOT_COESAO")) assert(opn.id == OP_PERDI);
+  tecla(SDLK_DOWN); foto("43-opcoes-neste");
+  if (getenv("NUVIO_SHOT_COESAO")) assert(opn.id == OP_NESTE);
+  tecla(SDLK_DOWN); foto("44-opcoes-cena");
+  if (getenv("NUVIO_SHOT_COESAO")) assert(opn.id == OP_MARCAR);
+  tecla(SDLK_DOWN); foto("45-opcoes-linha");
   tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto("46-opcoes-teste");
   player_shot_opcoes(relogio, 0, 0, 0);
+  if (getenv("NUVIO_SHOT_COESAO")) { player_shot_video(0); menusTV(); }
   // Pausa: 4 s parado sobe o painel; depois, um foco por vez.
   player_shot_foco(PLR_CC, 1); tocando = 0; pausaPessoa = 1; fundo = cenaTex ? cenaFundo : NULL;
-  quadrosFoto(300, 0); assert(pausao_visivel()); salvar("50-pausa");
+  if (videoPercurso) {
+    extra = NULL;
+    quadrosFoto(210, 0);   // corte da espera antes de abrir a pausa
+    extra = gravarPercurso;
+    quadrosFoto(90, 0);
+  } else quadrosFoto(300, 0);
+  assert(pausao_visivel()); salvar("50-pausa");
   { static const struct { int k; const char *n; } P[] = { { SDLK_RIGHT, "51-pausa-perdi" }, { SDLK_UP, "52-pausa-sense" }, { SDLK_RIGHT, "53-pausa-elenco" }, { SDLK_UP, "54-pausa-comentario" } };
     for (i = 0; i < 4; i++) { SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = P[i].k; player_evento(&e); quadros(45); salvar(P[i].n); } }
+  if (getenv("NUVIO_SHOT_COESAO")) { elencoNaPausa(); creditosTV(); }
+  if (videoPercurso) {
+    quadros(60);
+    if (fclose(videoPercurso)) abort();
+    videoPercurso = NULL;
+  }
   printf("ok\n");
   return 0;
 }

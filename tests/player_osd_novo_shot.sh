@@ -7,9 +7,18 @@
 # CENA, LOGO e THUMB aceitam imagens locais. NUVIO_SHOT_IDIOMA usa o indice IDIOMA_*.
 # NUVIO_SHOT_TEMA usa selected_theme. NUVIO_SHOT_HDR_UI=1 desliga a redução de brilho.
 # VIDRO=1 inclui o material de vidro. O padrao e Solido.
+# NUVIO_SHOT_COESAO=1 percorre as folhas, o retorno, a Ilha e os créditos.
+# NUVIO_SHOT_RELEASE=1 retira as variações de depuração. NUVIO_SHOT_CAPS é a
+# pasta opcional com sev-cap1.jpg a sev-cap6.jpg do estudo para os episódios.
+# NUVIO_SHOT_VIDEO=/caminho/novo.mp4 grava o percurso do controle com FFmpeg.
 set -eu
 cd "$(dirname "$0")/.."
-flags="-O1 -w -DNV_SHOT_HOOKS -DNV_PLAYER_DEBUG -Isrc"
+if [ -n "${NUVIO_SHOT_VIDEO:-}" ]; then
+  command -v ffmpeg >/dev/null
+  export NUVIO_SHOT_COESAO=1 NUVIO_SHOT_RELEASE=1
+fi
+flags="-O1 -w -DNV_SHOT_HOOKS -Isrc"
+if [ "${NUVIO_SHOT_RELEASE:-0}" != 1 ]; then flags="-O1 -w -DNV_SHOT_HOOKS -DNV_PLAYER_DEBUG -Isrc"; fi
 runner=()
 if [ "$(uname -s)" = Darwin ]; then
   flags+=" -I/opt/homebrew/include -I/opt/homebrew/include/SDL2"
@@ -39,5 +48,20 @@ dados=$(mktemp -d "$obj/dados.XXXXXX")
 trap 'rm -rf "$dados"' EXIT
 printf '1\t0\t1\t0\t#643F93\tAna\t\t\t0\n' > "$dados/perfis.txt"
 printf '1\n' > "$dados/perfil.txt"
-NUVIO_SHOT_VIDRO="${VIDRO:-0}" NUVIO_DADOS="$dados" NUVIO_TESTE_DIR="$dados" \
-  "${runner[@]+"${runner[@]}"}" "$obj/shot" "$1"
+if [ -n "${NUVIO_SHOT_COESAO:-}" ]; then
+  # Habilita o item opcional da folha em modo offline. Nenhum pedido é enviado.
+  printf 'fixture-offline\n' > "$dados/gemini.txt"
+fi
+rodar_player() {
+  NUVIO_SHOT_VIDRO="${VIDRO:-0}" NUVIO_DADOS="$dados" NUVIO_TESTE_DIR="$dados" \
+    "${runner[@]+"${runner[@]}"}" "$obj/shot" "$1"
+}
+if [ -n "${NUVIO_SHOT_VIDEO:-}" ]; then
+  set -o pipefail
+  rodar_player "$1" 3>&1 >&2 | ffmpeg -loglevel error -nostdin -n -f rawvideo \
+    -pixel_format rgba -video_size 1920x1080 -framerate 30 -i pipe:0 \
+    -an -vf vflip -c:v libx264 -threads 3 -crf 16 -preset veryfast -pix_fmt yuv420p \
+    -movflags +faststart "$NUVIO_SHOT_VIDEO"
+else
+  rodar_player "$1"
+fi
