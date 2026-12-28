@@ -9,6 +9,8 @@
 #include "anim.h"
 #include "animdt.h"
 #include "streams.h"
+#include "deeplink.h"   // deeplink_postar: deep link dos parametros de lancamento
+#include "js.h"         // js_texto
 #ifdef NV_DTS_DEBUG
 #include "dts/dts_engine.h"
 #include "dts/dts_pipeline.h"
@@ -1293,10 +1295,22 @@ int main(int argc, char **argv) {
   if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
 
   // O SAM lanca o app passando o JSON de launch como argv[1], entao so tratamos
-  // argv[1] como caminho quando NAO for JSON.
+  // argv[1] como caminho quando NAO for JSON. Sendo JSON, pode trazer um deep
+  // link: o Nuvio TV oficial e o lado Tizen (#807) usam "contentTarget"; "url"
+  // tambem serve (docs/deeplink.md). O primeiro que casar vai para o roteador,
+  // que ignora em silencio o que nao for link valido (ver #1339). Falta ainda o
+  // relaunch com o app ja aberto, que depende do SDL no webOS.
   char dirBuf[512];
   const char *dirArte = NULL;
   if (argc > 1 && argv[1][0] != '{') dirArte = argv[1];
+  else if (argc > 1) {
+    // Um byte a mais: um link grande demais fica com DL_URL_MAX + 1 depois do
+    // corte e o parser o recusa inteiro, em vez de executar so o prefixo valido.
+    char link[DL_URL_MAX + 2];
+    if (js_texto_raiz(argv[1], "contentTarget", link, sizeof link) ||
+        js_texto_raiz(argv[1], "url", link, sizeof link))
+      deeplink_postar(link);
+  }
 #ifdef NV_ANDROID
   // Sem argv util no Android: o NuvioActivity exporta NUVIO_ARTE antes do SDL.
   if (!dirArte && getenv("NUVIO_ARTE") && getenv("NUVIO_ARTE")[0]) dirArte = getenv("NUVIO_ARTE");
