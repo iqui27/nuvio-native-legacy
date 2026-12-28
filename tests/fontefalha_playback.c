@@ -249,6 +249,7 @@ static void resetar(void) {
   aberto = pronto = 1; mini = sair = carregando = falhou = playerFalhou = 0;
   reconectando = tocou = dv = bufferMs = proximaSemPerda = 0;
   posicao = bufferFim = 0.0; agora = 1001;
+  alvoPendente = -1.0;
   paradas = retomadas = aberturas = aplicacoes = legadas = mortas = irmas = 0;
   evento = eventoRetomada = eventoParada = tentativaN = tentativaT = workerEsperar = 0;
   workerEscolhida = -1;

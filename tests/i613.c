@@ -30,55 +30,67 @@ int stream_vod_renovada_aplicar(int i, unsigned g, const Stream *s, uint64_t ses
   if (g != lista || session != 1) return 0;
   fontes[i] = *s; return 1;
 }
-int main(void) {
-  const Uint32 instantes[] = { 1001u, 1002u, UINT32_MAX, 0u, 1u };
-  int entregas = 0;
-  for (int automatic = 0; automatic <= 1; automatic++)
-  for (unsigned k = 0; k < sizeof instantes / sizeof instantes[0]; k++) {
-    resetar(); fonteVODAutomatica = automatic; posicao = 900; guardarPosicaoFonteFalha();
-    agora = instantes[k]; falhou = 1; renovarVodInterrompido();
-    assert(worker && aguardandoFonte == 2 && paradas == 1);
-    concluirWorker(); processarFonteJob();
-    entregas++;
-    assert(aberturas == 1 && retomada == 900 && aguardandoFonte == 0 && vodRenovou);
-    assert(strstr(fontes[0].url, "/fresh"));
-    // O mesmo quadro continua apos entregar o link. Nem um tick par pode
-    // fazer o prazo da nova abertura vencer antes de chegar a primeira amostra.
-    falhou = 0;
-    if (automatic) tentarProximaFonteVOD(); else vigiarAberturaManual();
-    assert(!worker && !mortas && aberturas == 1);
-    Uint32 desde = automatic ? fonteVODDesde : fonteManualDesde;
-    assert(desde && agora - desde <= 1u);
-    renovarVodInterrompido(); assert(!worker);
-  }
+enum Cenario {
+  IMEDIATA, ANTES_DO_PRAZO, VOLTAR, VOLTAR_COM_RESPOSTA, FECHAR, PRAZO, OUTRA_LISTA, N_CENARIOS
+};
+
+static void testarRenovacao(int automatica, int politica, int pendente,
+                            Uint32 tick, double ponto, enum Cenario caso) {
+  int liberadas = released;
+  resetar();
+  if (!politica) { fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL; }
+  fonteVODAutomatica = automatica; fonteVODTentativas = 1;
+  posicao = pendente ? 900.0 : ponto; guardarPosicaoFonteFalha();
   // A segunda queda chegou antes da confirmacao do ponto da primeira troca.
-  resetar(); posicao = 900; guardarPosicaoFonteFalha();
-  alvoPendente = 1122.5; posicao = 0.2; falhou = 1; renovarVodInterrompido();
-  concluirWorker(); processarFonteJob();
-  assert(aberturas == 1 && retomada == 1122.5 && !aguardandoFonte);
-  alvoPendente = -1.0;
-  resetar(); posicao = 900; guardarPosicaoFonteFalha(); falhou = 1;
-  renovarVodInterrompido(); agora += 30001; renovarVodInterrompido();
-  assert(aguardandoFonte == 0 && !vodRenovandoDesde);
-  concluirWorker(); processarFonteJob(); assert(aberturas == 0);
-  resetar(); posicao = 900; guardarPosicaoFonteFalha(); falhou = 1;
-  renovarVodInterrompido(); lista++;
-  concluirWorker(); processarFonteJob(); assert(aberturas == 0 && aguardandoFonte == 0);
-  // Voltar cancela a consulta e o prazo, inclusive sem fila de provedores.
-  for (int pronta = 0; pronta <= 1; pronta++) {
-    resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
-    posicao = 900; guardarPosicaoFonteFalha(); falhou = 1;
-    renovarVodInterrompido(); assert(worker && vodRenovandoDesde);
-    if (pronta) concluirWorker();
-    sair = 1; cancelarFonteSeSaiu();
-    if (!pronta) concluirWorker();
-    processarFonteJob();
-    assert(!aberturas && !aguardandoFonte && !vodRenovandoDesde && !fioFonteVivo);
-    entregas++;
+  if (pendente) alvoPendente = ponto;
+  posicao = pendente ? 0.2 : 0.0;
+  agora = tick; falhou = 1; renovarVodInterrompido();
+  assert(worker && aguardandoFonte == 2 && vodRenovandoDesde && paradas == 1);
+
+  switch (caso) {
+    case IMEDIATA: break;
+    case ANTES_DO_PRAZO: agora += 29998u; break;
+    case VOLTAR_COM_RESPOSTA: concluirWorker(); sair = 1; cancelarFonteSeSaiu(); break;
+    case VOLTAR: sair = 1; cancelarFonteSeSaiu(); break;
+    case FECHAR: aberto = 0; cancelarFonteSeSaiu(); break;
+    case PRAZO: agora += 30001u; renovarVodInterrompido(); break;
+    case OUTRA_LISTA: lista++; break;
+    default: assert(0);
   }
-  assert(released == entregas + 3);
+  if (caso != VOLTAR_COM_RESPOSTA) concluirWorker();
+  processarFonteJob();
+  processarFonteJob(); // O resultado e de uso unico.
+  assert(!worker && !fioFonteVivo && released == liberadas + 1);
+  // Voltar cancela a consulta e o prazo, inclusive sem fila de provedores.
+  assert(!aguardandoFonte && !vodRenovandoDesde);
+  if (caso != IMEDIATA && caso != ANTES_DO_PRAZO) {
+    assert(!aberturas && !retomadas);
+    return;
+  }
+  assert(aberturas == 1 && retomadas == 1 && retomada == ponto && vodRenovou);
+  assert(strstr(fontes[0].url, "/fresh"));
+  // O mesmo quadro continua apos entregar o link. Nem um tick par pode
+  // fazer o prazo da nova abertura vencer antes de chegar a primeira amostra.
+  falhou = 0;
+  if (automatica) tentarProximaFonteVOD(); else vigiarAberturaManual();
+  Uint32 desde = automatica ? fonteVODDesde : fonteManualDesde;
+  assert(desde && agora - desde <= 1u);
+  renovarVodInterrompido();
+  assert(!worker && !mortas && aberturas == 1);
+}
+
+int main(void) {
+  const Uint32 instantes[] = { 0, 1, 2, 1001, 1002, UINT32_MAX, UINT32_MAX-1, UINT32_MAX-60, UINT32_MAX-15500 };
+  const double pontos[] = { 0.125, 1, 1.375, 3.25, 10, 120.25, 471.625, 610.125, 900, 1122.5, 2040.75, 4089.25 };
+  for (unsigned k = 0; k < sizeof instantes / sizeof *instantes; k++)
+    for (unsigned p = 0; p < sizeof pontos / sizeof *pontos; p++)
+      for (int automatic = 0; automatic <= 1; automatic++)
+        for (int politica = 0; politica <= 1; politica++)
+          for (int pendente = 0; pendente <= 1; pendente++)
+            for (int caso = 0; caso < N_CENARIOS; caso++)
+              testarRenovacao(automatic, politica, pendente, instantes[k], pontos[p], (enum Cenario)caso);
   limparFonteVOD();
-  puts("PASS app: manual/automatic renewal at 900s, clock wrap, pending 1122.5s; timeout/stale result cannot reopen");
+  printf("PASS app: %d renewal cases (clock wrap, position, cancellation, timeout, stale list)\n", released);
   return 0;
 }
 #else
