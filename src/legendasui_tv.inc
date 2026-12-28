@@ -25,6 +25,18 @@ static void ltvFontesDo(const char *cod, int soAddon) {
   qsort(ord + a0, (size_t)(n - a0), sizeof *ord, cmpAddonOrdem);
   for (int i = 0; i < n; i++) ltvPor(LT_CAND, ord[i], 0);
 }
+int legendasui_total_todas(void) {
+  capturar();
+  agrupar();
+  int n = 0;
+  for (int g = 0; g < nGruposV; g++)
+    if (idiomaEmTodas(grupos[g].cod)) n += grupos[g].n;
+#ifdef NV_TB_QUEIMA
+  if (queimarVisivel())
+    for (int i = 0; i < nEmbVivo(); i++) if (queimaNaLista(i)) n++;
+#endif
+  return n;
+}
 static void ltvMontar(void) {
   int best = -1;
   capturar(); agrupar(); ltv.n = 0;
@@ -36,9 +48,17 @@ static void ltvMontar(void) {
   } else {
     ltvPor(LT_NENHUMA, 0, 0);
     if (!ltvSlot() && faixas_legenda_temporaria_ativa()) ltvPor(LT_MANTER, 0, 0);
-    for (int g = 0; g < nGruposV; g++) { if (ltvSlot() && bloqueadoNaSegunda(grupos[g].cod)) continue; ltvPor(LT_CAB, g, grupos[g].n); ltvFontesDo(grupos[g].cod, 0); }
+    for (int g = 0; g < nGruposV; g++) {
+      if (ltvSlot() ? bloqueadoNaSegunda(grupos[g].cod) : !idiomaEmTodas(grupos[g].cod)) continue;
+      ltvPor(LT_CAB, g, grupos[g].n);
+      ltvFontesDo(grupos[g].cod, 0);
+    }
 #ifdef NV_TB_QUEIMA
-    if (!ltvSlot() && queimarVisivel()) { ltvPor(LT_CAB, -1, 0); ltvPor(LT_QOFF, 0, 0); for (int i = 0; i < nEmbVivo(); i++) if (video_tpk_leg_queimavel(i)) ltvPor(LT_QUEIMA, i, 0); }
+    if (!ltvSlot() && queimarVisivel()) {
+      ltvPor(LT_CAB, -1, 0);
+      ltvPor(LT_QOFF, 0, 0);
+      for (int i = 0; i < nEmbVivo(); i++) if (queimaNaLista(i)) ltvPor(LT_QUEIMA, i, 0);
+    }
 #endif
   }
   // O foco segue a legenda, nao a posicao: resultados chegando tarde nao puxam a linha.
