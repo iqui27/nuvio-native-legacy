@@ -88,6 +88,10 @@ const char *player_id_canal(void) { return ""; }
 void player_definir_fonte(const char *u) { (void)u; }
 void player_definir_retomada_fonte(double seconds) { (void)seconds; }
 int addons_consulta_atual(const AddonsConsulta *query) { (void)query; return 1; }
+int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const char *tipo,
+                              int fios, int (*cancelado)(void *), void *ctx, void *saida) {
+  foraDoCenario(__func__);
+}
 void addons_consulta_liberar(AddonsConsulta *query) { (void)query; }
 void player_definir_tentativa(int i, int n) { (void)i; (void)n; }
 void video_definir_dv(int d) { (void)d; }
@@ -99,6 +103,7 @@ int addons_busca_parcial(void) { return 0; }
 int debrid_recusa(char *s, unsigned n) { (void)s; (void)n; return 0; }
 int debrid_sem_plano_novo(void) { return 0; }
 int debrid_sem_plano(void) { return 0; }
+int debrid_aviso_expiracao(int servico, DebridStatusConta *out) { return 0; }
 int debrid_fora_de_cache(void) { return 0; }
 const char *debrid_sem_plano_frase(int m) { (void)m; return ""; }
 void player_toast_ex(const char *s, Uint32 ms, const char *i, int t) { (void)s; (void)ms; (void)i; (void)t; }
