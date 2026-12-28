@@ -1170,7 +1170,7 @@ IGNORAR_POR_ARQUIVO = {
     } | {   # creditos: nomes de pessoas
         n for v in (json.loads((RAIZ / "tools/notas-filmes.json").read_text(encoding="utf-8")).values()
                     if (RAIZ / "tools/notas-filmes.json").exists() else ())
-        for k in ("direcao", "musica", "fotografia") for n in v.get("ficha", {}).get(k, [])
+        for k in ("direcao", "musica", "fotografia") for n in (*v.get("ficha", {}).get(k, []), " · ".join(v.get("ficha", {}).get(k, [])))
     },
     # Nomes de bloco do medidor de tempo da UI (APP_TEMPO -> log [ritmo-ui]), nunca tela.
     "src/app.c": {
