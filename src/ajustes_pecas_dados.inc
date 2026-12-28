@@ -13232,6 +13232,7 @@ static const struct { short op, em; const char *valor; } VALORES_EM[] = {
   { AJ_FONTE_OCULTAR_VIDEO, 109, "Desligado" },
   { AJ_FONTE_TEXTO, 185, "Do Nuvio" },
   { AJ_FONTE_TEXTO, 186, "Logo do título" },
+  { AJ_FONTE_TEXTO, 177, "Do add-on completo" },
   { AJ_FONTE_ORDEM_ADDON, 187, "Por qualidade" },
   { AJ_SOURCE_BADGE_POSITION, 188, "No topo" },
   { AJ_SOURCE_BADGE_POSITION, 189, "Embaixo" },
@@ -13596,4 +13597,7 @@ static const struct { short op, em; const char *valor; } VALORES_EM[] = {
   { AJ_SENSE_BYOK_PROVEDOR, 434, "OpenAI" },
   { AJ_SENSE_BYOK_PROVEDOR, 435, "Claude" },
   { AJ_SENSE_BYOK_PROVEDOR, 169, "Groq" },
+  { AJ_BUSCA_CELULAR, 241, "Perguntar" },
+  { AJ_BUSCA_CELULAR, 393, "Sempre" },
+  { AJ_BUSCA_CELULAR, 427, "Nunca" },
 };

@@ -9,17 +9,38 @@
 //
 // A segunda faixa so e usada SE ESTIVER LIVRE (legenda2 NENHUMA); a faixa
 // principal e a escolha da pessoa continuam intactas — isto e um acrescimo
-// experimental, nunca uma substituicao. Cue sem traducao pronta a tempo
-// mostra o ORIGINAL: o documento montado nunca deixa buraco.
+// experimental, nunca uma substituicao. Uma fala ainda sem traducao fica
+// somente na faixa original, sem repeti-la na segunda.
+
+enum {
+  IALEGTRAD_SEM_FAIXA = 0, // selecione uma legenda SRT/VTT em ingles
+  IALEGTRAD_DISPONIVEL,    // pode iniciar o fluxo de consentimento
+  IALEGTRAD_OCUPADA,       // outra segunda faixa foi selecionada
+  IALEGTRAD_BLOQUEADA,     // perfil infantil ou ajustes travados
+  IALEGTRAD_INDISPONIVEL,  // servico desligado ou sem servidor
+  IALEGTRAD_ATIVA,         // preparando ou exibindo a traducao
+  IALEGTRAD_FALHA,         // rede ou formato: repetir exige uma acao
+  IALEGTRAD_COTA,          // HTTP 429: nunca insistir automaticamente
+  IALEGTRAD_DESLIGADA      // o Worker declarou a traducao indisponivel
+};
+int ialegtrad_disponibilidade(void);
+// Companion: cobertura da janela no tempo efetivo da principal. Inclui
+// silencios entre falas traduzidas e nunca devolve texto.
+int ialegtrad_cobre(double posOriginal);
+// Fio da UI. 1 exige as duas permissoes e usa a faixa ATUAL, sem baixar
+// de novo. 0 encerra o envio e revoga a permissao de falas. Retorna sucesso.
+int ialegtrad_permitir(int permitir);
+// A troca de perfil ou revogacao no Farol cancela tambem o desempate.
+void ialegtrad_revogar_ia(void);
 
 /* Alimenta o corpo da legenda principal recem-carregada (SRT/VTT; ASS fica
  * fora nesta etapa — o worker piloto e en->pt-BR em texto simples). So age
  * com consentimento ligado; idioma declarado da faixa tem de ser ingles. */
 void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double duracaoSeg);
 
-/* Batida de reproducao: informa a posicao atual. O driver dispara janelas a
- * frente e publica/atualiza a segunda faixa quando ha novidade. Chamar uma
- * vez por quadro e barato: tudo pesado roda fora deste fio. */
+/* Batida de reproducao. O player fornece o instante efetivo da principal
+ * quando o tradutor esta ativo. posSeg e o relogio reserva da bancada.
+ * NAN durante a previa de salto apenas revalida a autorizacao. */
 void ialegtrad_quadro(double posSeg);
 
 /* Salto ou troca de episodio/faixa: cancela a fila e o que esta a caminho. */

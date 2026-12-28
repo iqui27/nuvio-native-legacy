@@ -65,7 +65,12 @@ typedef struct {
 } FarolConsentGrupo;
 
 int  farolconsent_presente(void);
+// Identidade opaca da conta e do provedor que recomenda_cabecalhos usa.
+// Sem rede nem leitura de token. Zero indica troca durante a consulta.
+// A geracao muda inclusive em renovacoes da mesma autorizacao.
+unsigned long long farolconsent_identidade(int *viaTrakt, unsigned long long *geracao);
 int  farolconsent_estado(void);
+// Perfil inativo: no maximo SO_TV, pois seu provedor nao esta carregado.
 int  farolconsent_estado_perfil(int perfil);
 int  farolconsent_llm_ativo(void);
 int  farolconsent_deve_perguntar(void);
@@ -73,6 +78,9 @@ int  farolconsent_definir(int estado);
 int  farolconsent_definir_perfil(int perfil, int estado);
 void farolconsent_trocar_perfil(int perfil);
 void farolconsent_esquecer(void);
+// Exclusao de perfil. Descarta apenas o indice informado, sem abrir ou
+// inicializar os dados de outro perfil.
+void farolconsent_esquecer_perfil(int perfil);
 
 // Sincronizacao interna usada por farolcompor.c ao carregar cache/trocar perfil.
 void farolconsent_sincronizar_ativo(void);

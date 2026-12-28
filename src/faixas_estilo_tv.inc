@@ -221,7 +221,7 @@ static void etvRotulo(int i, int v, char *b, size_t n) {
 static void etvRegua(int i, GfxRect c, float a, int vivo) {
   const EstSlider *s = &EST_SL[i];
   int atraso = i == 7 || i == EST2_ATRASO, passo = s->toque, grupo = atraso ? 10 : (i == 3 || i == EST_FUNDO_OPAC) ? 4 : 5;
-  int max = s->max, n, padrao = -1 << 30;
+  int max = s->max, n, padrao = -(1 << 30);
   float px = atraso ? 17.0f : 26.0f, cx = c.x + c.w - ETV_W * .5f, y = c.y + 150.0f, pos, ar, ag, ab;
   char v[64], b[96];
   if (est2Op(i) >= 0 && ajustes_op_n(est2Op(i)) > 0) max = ajustes_op_n(est2Op(i)) - 1;

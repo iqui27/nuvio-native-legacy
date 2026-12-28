@@ -7,6 +7,8 @@
 #include "companion.h"
 
 void companionui_abrir_gerenciar(void);
+/* Primeira abertura ou atalho genérico. O QR só nasce após "Parear agora". */
+void companionui_abrir_convite(void);
 void companionui_abrir_parear(void);
 /* A folha "Digitar pelo celular" (Iikw8) por cima da Busca ou do Spotlight.
  * `onde` ja no idioma de quem ve. */

@@ -85,7 +85,10 @@ int ialegenda_ativo(void) { return 0; }
 int legmem_exata(const LegMem *m, const int *nums, const char *const *embI, const char *const *nomes, int nE, const char *const *ids, int nA) {
   (void)m; (void)nums; (void)embI; (void)nomes; (void)nE; (void)ids; (void)nA; return -1; }
 int video_n_audio(void) { return 1; }
-int ialegenda_desempate_pedir(const char *c, const char *p, const IaLegCandidata *cd, int n) { (void)c; (void)p; (void)cd; (void)n; return 0; }
+int ialegenda_desempate_pedir_midia(const char *c, const char *p, const IaLegCandidata *cd, int n, int t, int e) {
+  (void)c; (void)p; (void)cd; (void)n; (void)t; (void)e; return 0;
+}
+void player_episodio_atual(int *t, int *e) { *t = *e = 0; }
 int ialegenda_desempate_estado(unsigned *g) { (void)g; return 0; }
 int ialegenda_desempate_resultado(unsigned g, char ids[][24], int max) { (void)g; (void)ids; (void)max; return 0; }
 int ajustes_modo_noite(void) { return 0; }
