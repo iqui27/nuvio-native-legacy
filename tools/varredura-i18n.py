@@ -1065,6 +1065,8 @@ IGNORAR = {
 # Exceções por arquivo, conferidas no consumidor de cada literal. Palavras
 # comuns do parser podem ser texto de UI em outros pontos do app.
 IGNORAR_POR_ARQUIVO = {
+    # Nome da tela (screen) da troca de fonte do Guia; so entra em strcmp e gv_go.
+    "src/guiav5ui.c": {"canal-fontes"},
     # NV_PLAYER_DEBUG: escolhas da compilacao de teste do player, fora das versoes publicas.
     "src/player.c": {"Desenho dos botões", "Véu do player"},
     "src/player_osd_novo.inc": {"Botão com nome", "Material da Ilha", "Sem caixa", "Vidro com brilho"},
