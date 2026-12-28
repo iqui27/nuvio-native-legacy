@@ -31,12 +31,18 @@
 
 typedef enum {
   PERDI_OK = 0,
-  PERDI_CHAVE,      // chave recusada (400 API key / 401 / 403)
+  PERDI_CHAVE,      // chave explicitamente recusada
   PERDI_COTA,       // 429
   PERDI_BLOQUEADO,  // o modelo recusou (safety/recitation)
   PERDI_REDE,       // sem resposta
-  PERDI_ERRO        // qualquer outra coisa
+  PERDI_ERRO,       // qualquer outra coisa
+  PERDI_AUTENTICACAO, PERDI_ACESSO, PERDI_NAO_ENCONTRADO,
+  PERDI_API_DESATIVADA, PERDI_API_RESTRITA, PERDI_REFERRER, PERDI_IP,
+  PERDI_ANDROID, PERDI_IOS, PERDI_FATURAMENTO, PERDI_PROJETO, PERDI_TEMPORARIO
 } PerdiResultado;
+
+// Identificador fixo para diagnóstico, nunca texto recebido do provedor.
+const char *perdi_motivo(PerdiResultado resultado);
 
 // Corte de texto em buffer fixo pode partir um caractere UTF-8 no meio:
 // apara a sequencia incompleta do FIM, no lugar. Devolve o novo tamanho.

@@ -6016,6 +6016,21 @@ static const char *perdiMensagem(int *pronto) {
   switch (res) {
     case PERDI_OK: *pronto = 1; return perdiTexto;
     case PERDI_CHAVE: return i18n("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.");
+    case PERDI_AUTENTICACAO: return i18n("O provedor recusou o acesso. Confira suas credenciais.");
+    case PERDI_TEMPORARIO: return i18n("Tente novamente mais tarde");
+    case PERDI_NAO_ENCONTRADO:
+      snprintf(perdiTexto, sizeof perdiTexto, "%s · %s", PERDI_MODELO, i18n("Indisponível"));
+      return perdiTexto;
+    case PERDI_PROJETO: case PERDI_FATURAMENTO:
+      snprintf(perdiTexto, sizeof perdiTexto, "%s\n%s · %s", i18n("O Gemini não atendeu esse pedido."),
+               perdi_motivo(res), res == PERDI_FATURAMENTO ? "https://aistudio.google.com/billing" : "https://aistudio.google.com");
+      return perdiTexto;
+    case PERDI_ACESSO: case PERDI_API_RESTRITA: case PERDI_REFERRER: case PERDI_IP:
+    case PERDI_ANDROID: case PERDI_IOS: case PERDI_API_DESATIVADA:
+      snprintf(perdiTexto, sizeof perdiTexto, "%s\n%s · %s",
+               i18n("O servidor recusou o acesso: chave ou conta sem permissão."), perdi_motivo(res),
+               "https://aistudio.google.com/apikey");
+      return perdiTexto;
     case PERDI_COTA: return i18n("A cota da sua chave do Gemini acabou por agora. Tente mais tarde.");
     case PERDI_BLOQUEADO: return i18n("O Gemini não quis resumir este trecho.");
     case PERDI_REDE: return i18n("Sem resposta do Gemini. Confira a internet.");
