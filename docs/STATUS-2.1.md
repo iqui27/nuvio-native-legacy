@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-28 00:55 -03** (2026-12-28 03:55 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-28 08:25 -03** (2026-12-28 11:25 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -21,7 +21,7 @@ Atualizado em **2026-12-28 00:55 -03** (2026-12-28 03:55 UTC). Este arquivo é o
 
 ## Estado verificado agora
 
-- `origin/integracao/2.1`: **`7a14eaccc`** — merge da [#1389](https://github.com/iqui27/nuvio-native-legacy/pull/1389), em 2026-12-26 11:51:57 -03.
+- `origin/integracao/2.1`: **`c60626645`** — merge da [#1455](https://github.com/iqui27/nuvio-native-legacy/pull/1455), conforme `git fetch` nesta atualização.
 - Nenhuma das PRs #1430–#1439 foi mergeada nesta sessão.
 - A triagem fina das **80 issues abertas** foi concluída nesta data. Cópia versionada: [`docs/issues/triagem-80-issues-2026-12-27.md`](issues/triagem-80-issues-2026-12-27.md).
 - Resultado da triagem: 2 candidatas fortes a fechar, 20 provavelmente corrigidas mas dependentes de validação, 18 ainda abertas, 21 parcialmente abertas, 8 features ausentes, 9 suporte/decisão de produto e 2 duplicadas/associadas. Complexidade: 11 P, 41 M, 28 G.
@@ -44,6 +44,7 @@ Todas estão abertas contra `integracao/2.1`, sem conflito no GitHub no momento 
 | [#1437](https://github.com/iqui27/nuvio-native-legacy/pull/1437) | #1337 — letras/números estilizados de addons sem glifo viram ASCII legível com negrito quando possível | `71b49a049` | Regressão com `𝟒𝐊`/`𝟏𝟎𝟖𝟎𝐩`, ASan/UBSan e gates verdes. Falta revisão visual em Tizen. |
 | [#1438](https://github.com/iqui27/nuvio-native-legacy/pull/1438) | #1306 — “Só meus idiomas” filtra também “Todas as legendas” | `a1f9306ab` | Gates e Review verdes após correções de variantes regionais e queima manual. Falta captura/revisão visual e Samsung. |
 | [#1439](https://github.com/iqui27/nuvio-native-legacy/pull/1439) | #1284 — recarregar grupos Xtream/M3U ausentes em cache parcial | `fa6262693` | 39 gates da PR, ASan/UBSan e Review verdes. O caso exato “24 de 2.028 canais” ainda exige a fonte original/Tizen físico. |
+| [#1456](https://github.com/iqui27/nuvio-native-legacy/pull/1456) | #751 — reparar glifos árabes ausentes em ASS quando a fonte parcial passa no teste de alef | `8be8a926f` | Reprodução host com duas fontes árabes parciais, libass 0.17.5 sem fontconfig e ASan/UBSan passa. Gate portátil `PASS=34 WARN=0 SKIP=0 FAIL=0`; achados iniciais do Review corrigidos e nova revisão iniciada. Falta validação física Samsung/Tizen e confirmação do reporter. |
 | [#1426](https://github.com/iqui27/nuvio-native-legacy/pull/1426) | #1339 — webOS abre título por parâmetros de lançamento | `6a5ac7e1a` | PR externa. Portable local passou antes (`PASS=34`) e o fluxo `deeplink` passou na integração combinada. No GitHub só GitGuardian apareceu. |
 | [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447) | #1330 — diagnóstico Gemini em “O que eu perdi?” | `22c9641f6` | 401 e 400 explicitamente inválidos continuam como erro de chave; 403 agora orienta sobre restrições, API e permissões/cobrança. Gate portable `PASS=34`; CI `3/3` verde. Issue aberta para confirmação do reporter. |
 
@@ -79,6 +80,15 @@ Não houve validação em TV física nem camada macOS naquela validação combin
   `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --strict-hex --base origin/integracao/2.1 --lote-tests tests/f11_lote1_core.sh`
   — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `f11_lote1_core` concluiu com PASS. A CI do PR está `3/3`, sem conflito nem threads de review abertas. O teste host confirma o harness, não o comportamento na Samsung física; a issue continua aberta e não foi fechada.
 
+
+### Atualização #751/#1456 — 2026-12-28
+
+- Branch `devin/751-arabe-ass-cobertura`, head `8be8a926f`, PR [#1456](https://github.com/iqui27/nuvio-native-legacy/pull/1456). Base verificada: `c60626645`.
+- Correção principal `1f77dd7ec`: se uma fonte com alef passa no probe barato mas falta outro glifo árabe, o aviso do libass marca a família como ruim, reprocessa as linhas com Noto Naskh e reenfileira o mesmo instante para não exibir primeiro um quadro quebrado. Fontes baixadas tardiamente no Tizen também reprocessam a trilha.
+- Achados iniciais do Devin Review corrigidos em commits separados: `39c323b3f` permite novo reparo quando outra família parcial falha em cena posterior; `50521d6d5` reconsidera a família após nova varredura de bytes de fonte, cobrindo substituição de parcial por completa. `8be8a926f` amplia a regressão para duas fontes parciais em eventos separados.
+- Comando: `NV_LIBASS_PKGCONFIG=/tmp/libass017/lib/pkgconfig NV_LIBASS_LIBRARY_PATH=/tmp/libass017/lib TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/ass_arabe_sem_glifo.sh` — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `tests/ass_arabe_sem_glifo.sh` também passou isoladamente com libass 0.17.5 sem fontconfig e ASan/UBSan.
+- Uma nova revisão automática do head `8be8a926f` foi iniciada após o push. Não houve merge, validação física Samsung/Tizen, captura externa nem confirmação do reporter; #751 continua aberta.
+
 ## Outras PRs abertas fora da fila executada aqui
 
 Estas PRs foram abertas por outras contas/agentes e **não foram analisadas nem validadas por esta sessão**. Quem for dono delas deve documentar aqui o estado antes de trocar de conta.
@@ -111,12 +121,13 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 2. **#1334/#1436:** fallback publicado; concluir o gate macOS e validação visual/canário Samsung antes de considerar a correção plenamente verificada.
 3. **#722:** suítes de host passaram; aguardar/solicitar reteste físico na LG B8 com a resposta real do Torrentio. Não fechar a issue sem essa evidência.
 4. **#1304/#1435:** o lote F11 passou no host; confirmar auto-ocultação na Samsung durante a próxima rodada física. Não fechar a issue sem evidência/aprovação.
-5. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
+5. **#751/#1456:** aguardar a nova revisão do head `8be8a926f`, CI e validação em Samsung/Tizen física; não fechar sem confirmação do reporter.
+6. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
 
 ### Validação física/visual pendente
 
 - Capturas externas 1920×1080 e revisão visual para #1305, #1336, #1338, #1316, #1337, #1306 e qualquer PR visual da outra conta.
-- Samsung Tizen física: #1305, #1306, #1316, #1334/#1436 (fallback), #1337, #1284 e #1378.
+- Samsung Tizen física: #1305, #1306, #1316, #1334/#1436 (fallback), #1337, #1284, #1378 e #751/#1456 (glifos árabes ASS).
 - Android TV física: #1288 (teclado/ciclo de alfabetos; host passou, falta aparelho).
 - LG/webOS física: #979, #1339/deeplink, #1429 e fluxos de player/legendas.
 - macOS: camada `--layer all` não rodou; também pendente para #1436. #1447 foi validada apenas na camada portable Linux.
