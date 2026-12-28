@@ -144,6 +144,21 @@ function wrapDb(sqlite) {
       return { s: r.status, j: await r.json() };
     };
 
+    // #1473: inclui os sete vencedores honorarios, mesmo quando a lista crescer.
+    const internacional = await api("tok-a", "/v1/trilha?id=oscar-filme-internacional");
+    assert.equal(internacional.s, 200);
+    const filmes = internacional.j.filmes;
+    assert.ok(filmes.length >= 78);
+    assert.equal(new Set(filmes.map(f => f.tmdb)).size, filmes.length);
+    assert.equal(new Set(filmes.map(f => f.imdb)).size, filmes.length);
+    for (const titulo of ["Shoeshine", "Monsieur Vincent", "Bicycle Thieves", "Rashomon",
+                          "Forbidden Games", "Gate of Hell", "Samurai I: Musashi Miyamoto"]) {
+      assert.ok(filmes.some(f => f.titulo === titulo), titulo);
+    }
+    const melhor = await api("tok-a", "/v1/trilha?id=oscar-melhor-filme");
+    assert.equal(melhor.s, 200);
+    assert.equal(melhor.j.filmes.find(f => f.tmdb === 13)?.titulo, "Forrest Gump");
+
     // Sem diario e < 10 perfis: raridade = {}, mapa.ok = 0
     await api("tok-a", "/v1/conquista", "POST", {
       chave: "trilha:oscar-melhor-filme", nivel: 2, visivel: 1, nome: "Oscar", vistos: 48, total: 96,

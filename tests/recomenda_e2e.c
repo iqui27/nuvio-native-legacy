@@ -62,9 +62,14 @@ int main(void) {
                "e2e.eyJzdWIiOiJlMmUiLCJleHAiOjk5OTk5OTk5OTl9.e2e\n\n0\n");
   sessao_iniciar();
   CONFERE(sessao_logada(), "sessao sem token de usuario");
+  // O app so inicia as recomendacoes depois da escolha do perfil principal.
+  perfis_manter_ativo();
   if (!mtx) mtx = SDL_CreateMutex();
 
-  CONFERE(identidade(cab), "identidade montou os cabecalhos");
+  if (!identidade(cab)) {
+    printf("FALHA: identidade nao montou os cabecalhos\n");
+    return 1;
+  }
   CONFERE(strstr(cab[0], "Bearer e2e.") != NULL, "Authorization: [%s]", cab[0]);
   CONFERE(!strcmp(cab[1], "X-Nuvio-Auth: nuvio"), "via: [%s]", cab[1]);
 
