@@ -185,6 +185,31 @@ static void provarGuia(void) {
   ok(); ok(); ok(); ok(); cena("manual",.46f);
   novidades21_fechar();
 }
+// Temas abertos por "Mais exemplos", na letra e no palco do passeio.
+static void provarTemas(void) {
+  static const struct {int idioma; const char *codigo;} idiomas[]={
+    {IDIOMA_PT,"temas"},{IDIOMA_DE,"temas-de"},{IDIOMA_AR,"temas-ar"}
+  };
+  for (unsigned i=0;i<SDL_arraysize(idiomas);i++) {
+    const char *codigo=idiomas[i].codigo;
+    ajustar(idiomas[i].idioma,0,1);
+    abrirRitmo(0); tecla(SDLK_m); avancar(3.4f);
+    direita(); direita(); ok(); nomear(codigo,0,0,.73f);
+    PonteiroAlvo experimentar=alvo(1080,968);
+    tecla(SDLK_LEFT); direita(); ok(); nomear(codigo,0,1,.73f);
+    tecla(SDLK_LEFT); tecla(SDLK_LEFT); ok();
+    direita(); nomear(codigo,0,2,.73f);
+    assert(alvo(1080,968).a==experimentar.a);
+    ok();
+    for (int tema=0;tema<12;tema++) {
+      nomear(codigo,tema+1,0,.9f);
+      if (!i || tema==2) { ok(); nomear(codigo,tema+1,1,.9f); }
+      if (tema<11) { direita(); ok(); }
+    }
+    novidades21_fechar();
+  }
+  ajustar(IDIOMA_PT,0,1);
+}
 int main(int argc,char **argv) {
   const char *dir=getenv("NUVIO_DADOS");
   if (!dir || !*dir || argc!=2) return 2;
@@ -210,11 +235,14 @@ int main(int argc,char **argv) {
   assert(novidades21_aberto());
   perfis_invalidar_sessao(); avancar(.06f);
   assert(!novidades21_aberto());
-  provarToque();
-  provarPreCargaMural();
-  provarMuralFinal();
-  if (getenv("N21_IDIOMAS")) provarIdiomas();
-  else provarGuia();
+  if (getenv("N21_TEMAS")) provarTemas();
+  else {
+    provarToque();
+    provarPreCargaMural();
+    provarMuralFinal();
+    if (getenv("N21_IDIOMAS")) provarIdiomas();
+    else { provarGuia(); provarTemas(); }
+  }
   novidades21_liberar();
   avatar_store_liberar();
   fluxo00_shot_encerrar(shot);

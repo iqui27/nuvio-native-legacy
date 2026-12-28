@@ -163,7 +163,24 @@ static void pessoa(int i, float x, float y, float d) {
 
 // A Inter do Fluxo 00 tem pares exatos de peso e corpo. Nos corpos maiores
 // usamos o par vizinho e escalamos o glifo, sem rasterizar a cada quadro.
+static float escalaTexto(int corpo);
+static TxtEstilo rtEstilo(float z, int peso, float *esc);
+static int rtBloqueado;
+// As telas de temas abertas pelo passeio da TV usam a letra, o fundo e os
+// botões dele. A versão compacta mantém o desenho do guia anterior.
+static int noPasseio(void) {
+  int t = guia.local.tela;
+  return rt.q.tela && (t == INDICE || t == EXEMPLO) && !estreita();
+}
+static unsigned corPasseio(unsigned cor) {
+  return noPasseio() && rt.q.contraste && (cor == MUTED || cor == SUAVE) ? BRANCO : cor;
+}
 static TxtEstilo estilo(int corpo, int peso, float *fator) {
+  if (noPasseio()) {
+    TxtEstilo e = rtEstilo(corpo, peso, fator);
+    *fator /= escalaTexto(corpo);
+    return e;
+  }
   if (peso == 700 && corpo > 66) {
     *fator = corpo / 88.0f;
     return fluxo00_txt(88, 700);
@@ -185,6 +202,7 @@ static float escalaTexto(int corpo) {
 static float linhaBruta(const char *s, float x, float y, float w, int px, int peso,
                         unsigned cor, float align) {
   if (!s || !*s || w <= 0) return 0;
+  cor = corPasseio(cor);
   float k;
   TxtEstilo e = estilo(px, peso, &k);
   TxtLinha l = txt_linha_bruta(e, s, 255, 255, 255, 255);
@@ -205,6 +223,7 @@ static void direita(const char *s, float x, float y, float w, int px, int peso, 
 }
 static void bloco(const char *s, float x, float y, float w, int px, int peso,
                   unsigned cor, int linhas, float passo) {
+  cor = corPasseio(cor);
   float k;
   TxtEstilo e = estilo(px, peso, &k);
   const char *trad = i18n(s);
@@ -276,7 +295,34 @@ static float realce(int f) {
   float k = guia.manual ? 1 : fase(guia.tempoFoco, 0, .15f);
   return guia.local.foco == f ? k : guia.focoAnterior == f ? 1 - k : 0;
 }
+static unsigned tintaPasseio(void) {
+  return ajustes_foco_branco() || rt.q.contraste ? RT_TINTA : BRANCO;
+}
+static void palcoPasseio(const char *detalhe, unsigned cor) {
+  rtCaixa(0,0,1920,1080,0,rt.q.contraste ? RT_PRETO : RT_RGB(6,7,9));
+  if (!rt.q.contraste && !rt.q.opaco) rtLuz(1376,470,1734,1488,rtAlfa(cor,.12f));
+  rtMarca(64,51,64,1);
+  direita(detalhe,1157,63,650,25,500,SUAVE);
+}
+// Mesmo botão do passeio. O foco e o toque seguem o controle desta tela.
+static void botaoPasseio(int f, GfxRect r, const char *nome, const char *ic) {
+  static const char *const pares[][2] = {
+    {"aj_gamepad-2","sparkles"}, {"aj_images","list-video"}, {"aj_arrow-left","corner-up-left"}
+  };
+  const char *desenho = ic ? ic + 3 : NULL;
+  for (size_t i = 0; ic && i < sizeof pares / sizeof *pares; ++i)
+    if (!strcmp(ic,pares[i][0])) desenho = pares[i][1];
+  R21Quadro q = rt.q;
+  q.foco = guia.local.foco; q.anterior = guia.focoAnterior;
+  q.tempoFoco = guia.tempoFoco; q.reduzido |= guia.manual;
+  int antes = rtBloqueado;
+  alvo(r,f);
+  rtBloqueado = 1;
+  rtBotao(&q,f,r.x,r.y,r.w,r.h,desenho,i18n(nome),tons[guia.itens[guia.local.indice] % 6]);
+  rtBloqueado = antes;
+}
 static void botao(int f, GfxRect r, const char *nome, const char *ic) {
+  if (noPasseio()) { botaoPasseio(f,r,nome,ic); return; }
   float k = realce(f);
   int grande = r.h >= 78;
   int px = grande ? 29 : r.h < 52 ? 19 : 21;

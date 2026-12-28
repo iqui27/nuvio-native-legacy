@@ -78,7 +78,7 @@ static void amostraDiario(int passo) {
     float x = 32+i*254;
     foto(fotos[i],(GfxRect){x,179,231,205},15,1);
     dataFilme(data,sizeof data,i);
-    snprintf(tempo,sizeof tempo,i18n("%d min"),minutos[i]);
+    tempoFilme(tempo,sizeof tempo,minutos[i]);
     texto(data,x,406,109,19,500,MUTED);
     direita(tempo,x+111,406,120,19,500,MUTED);
     texto(nomes[i],x,441,232,24,600,BRANCO);
@@ -318,23 +318,28 @@ static void indice(void) {
   int i = guia.local.indice, tema = guia.itens[i], categoria = secao(tema);
   int ini = primeiro(categoria), fim = primeiro(categoria+1);
   const Tema *item = &temas[tema];
-  luz((GfxRect){721,92,1140,946},tons[tema%6],.12f);
-  topo(N21_TITULO,N21_TODOS);
-  texto(N21_TEMAS,104,122,793,52,700,BRANCO);
-  float x = 105;
+  // No passeio, as bordas acompanham o índice e o detalhe dos destaques.
+  int rt = noPasseio();
+  if (rt) palcoPasseio(N21_TODOS,tons[tema%6]);
+  else {
+    luz((GfxRect){721,92,1140,946},tons[tema%6],.12f);
+    topo(N21_TITULO,N21_TODOS);
+  }
+  texto(N21_TEMAS,rt ? 114 : 104,rt ? 135 : 122,793,52,700,BRANCO);
+  float x = rt ? 112 : 105;
   const int largura[] = {184,220,178};
   for (int j=0;j<3;j++) {
     botao(ABA+j,(GfxRect){x,225,largura[j],52},secoes[j],NULL);
     if (j==categoria) placa((GfxRect){x+32,269,largura[j]-64,2},1,
-                            guia.local.foco == j ? foco_tinta() : BRANCO,1);
+                            guia.local.foco != j ? BRANCO : rt ? tintaPasseio() : foco_tinta(),1);
     x += largura[j]+11;
   }
   for (int j=ini;j<fim;j++) {
     int id = guia.itens[j];
-    linhaTema(ITEM+j-ini,(GfxRect){101,321+(j-ini)*94,729,89},
+    linhaTema(ITEM+j-ini,(GfxRect){rt ? 112 : 101,321+(j-ini)*94,rt ? 718 : 729,89},
               temas[id].nome,temas[id].resumo,id,j==i,-1);
   }
-  bloco(N21_REVER_TEXTO,113,960,770,21,500,MUTED,2,28);
+  bloco(N21_REVER_TEXTO,rt ? 118 : 113,960,770,21,500,MUTED,2,28);
   icone(item->icone,966,152,30,BRANCO);
   texto(item->nome,1016,150,777,27,600,BRANCO);
   amostra(966,219,tema,0,IND_ABRIR);
@@ -386,8 +391,11 @@ static void demonstracao(void) {
   char n[64], info[224];
   snprintf(n,sizeof n,i18n("%d de %d"),i+1,guia.nItens);
   snprintf(info,sizeof info,"%s   ·   %s",i18n(N21_EXEMPLO),n);
-  luz((GfxRect){672,52,1314,975},tons[tema%6],.13f);
-  topo(N21_TITULO,info);
+  if (noPasseio()) palcoPasseio(info,tons[tema%6]);
+  else {
+    luz((GfxRect){672,52,1314,975},tons[tema%6],.13f);
+    topo(N21_TITULO,info);
+  }
   Grupo g = subir(entrada(.028f),21);
   icone(item->icone,121,230,30,BRANCO);
   texto(item->nome,170,227,687,27,600,BRANCO);
@@ -407,8 +415,10 @@ static void demonstracao(void) {
   botao(PASSO,(GfxRect){113,777,280,59},item->passos[p],NULL);
   float w = retorno ? 220 : 165;
   botao(SEGUINTE,(GfxRect){403,777,w,59},retorno ? N21_RETORNO : proximo ? "Próximo" : "Concluir","aj_arrow-right");
-  botao(TUDO,(GfxRect){413+w,777,168,59},"Ver tudo","aj_list");
-  botao(SAIR,(GfxRect){591+w,777,129,59},"Voltar",NULL);
+  // O botão do passeio reserva mais margem. Idiomas longos pedem a sobra.
+  float tudo = noPasseio() ? 206 : 168;
+  botao(TUDO,(GfxRect){413+w,777,tudo,59},"Ver tudo","aj_list");
+  botao(SAIR,(GfxRect){423+w+tudo,777,129,59},"Voltar",NULL);
   restaurar(g);
   amostra(988,226,tema,p,PASSO);
   int quantos = nPassos(tema);
@@ -417,7 +427,9 @@ static void demonstracao(void) {
     float fracao = j<p ? 1 : j==p ? passoEm(0) : 0;
     barra((GfxRect){988+j*(tamanho+11),812,tamanho,5},BRANCO,fracao);
   }
-  bloco(resultado(tema,p),988,847,824,23,500,BRANCO,3,31);
+  // A legenda da prévia só entra quando acrescenta algo ao resumo ao lado.
+  const char *legenda = resultado(tema,p);
+  if (strcmp(legenda,resumo)) bloco(legenda,988,847,824,23,500,BRANCO,3,31);
   texto(N21_NOTA,119,963,806,20,500,MUTED);
   if (retorno) direita(N21_RETORNO,969,963,837,20,500,MUTED);
   else if (proximo) {

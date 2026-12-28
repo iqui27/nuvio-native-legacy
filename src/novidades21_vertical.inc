@@ -87,7 +87,8 @@ static void exemploVertical(float h) {
   restaurar(g);
   float w = (980-12*(n-1))/n;
   for (int j=0;j<n;j++) barra((GfxRect){50+j*(w+12),1245+d,w,7},BRANCO,j<=p);
-  bloco(resultado(tema,p),50,1294+d,978,32,500,BRANCO,3,41);
+  const char *legenda = resultado(tema,p);
+  if (strcmp(legenda,item->resumo)) bloco(legenda,50,1294+d,978,32,500,BRANCO,3,41);
   const char *seguir = deOnde()==FILME ? N21_RETORNO : i+1==guia.nItens ? "Concluir" : "Próximo";
   botao(PASSO,(GfxRect){50,h-320,482,96},item->passos[p],NULL);
   botao(SEGUINTE,(GfxRect){548,h-320,482,96},seguir,"aj_arrow-right");

@@ -228,13 +228,13 @@ static void cenaDiario(float t, int n) {
     fluxo00_sombra(poster,24,9,25,NV_C_FLOW00_SHADOW,.8f);
     foto(post[i],poster,24,1);
     borda(poster,24,1.5f,.20f);
-    placa((GfxRect){x + 42,584,199,52},26,NV_C_GLASS_BG,.82f);
-    meio(tempo,x+49,596,185,23,600,BRANCO);
     restaurar(g);
     g = grupo(0,0,1,k);
     luz((GfxRect){x + 84,709,116,116},tons[2],.52f);
     placa((GfxRect){x + 130,755,23,23},12,tons[2],1);
     meio(data,x,807,283,28,600,BRANCO);
+    // A duração fica fora do cartaz, onde não cobre o nome do filme.
+    meio(tempo,x,849,283,23,500,SUAVE);
     restaurar(g);
   }
   tempoFilme(total,sizeof total,soma);
