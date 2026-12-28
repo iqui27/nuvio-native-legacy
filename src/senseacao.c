@@ -929,6 +929,7 @@ static int tituloTodoDito(const char *nt, char tokens[][32], int nTok) {
   return n > 0;
 }
 static int ehPedidoVago(const char *norm);
+static void canonFraseBusca(const char *in, char *out, size_t cap);
 static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilme,
                             int soTipoSerie, int soCurto, SenseTitulo *out) {
   char normQ[256], tokens[10][32];
@@ -954,6 +955,22 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
 
   dobrarAscii(consulta, normQ, sizeof normQ);
   const char *tituloPedido = consultaSemComandoBusca(normQ);
+  char pedidoCan[256];
+  int temExato = 0;
+  canonFraseBusca(tituloPedido, pedidoCan, sizeof pedidoCan);
+  totalCat = cat_n();
+  if (pedidoCan[0]) {
+    for (int i = 0; i < totalCat && !temExato; i++) {
+      const CatItem *ci = cat_item(i);
+      char nt[180], ntCan[180];
+      if (!ci || !ci->imdb[0] || !ci->titulo[0]) continue;
+      if (soTipoFilme && strcmp(ci->tipo, "movie") != 0) continue;
+      if (soTipoSerie && strcmp(ci->tipo, "series") != 0) continue;
+      dobrarAscii(ci->titulo, nt, sizeof nt);
+      canonFraseBusca(nt, ntCan, sizeof ntCan);
+      temExato = !strcmp(ntCan, pedidoCan);
+    }
+  }
   /* «sem terror», «no horror», «without anime»: o genero depois da negacao
      sai desta busca (nao pontua e exclui o titulo). */
   const char *excl[4];
@@ -990,12 +1007,11 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
   for (int t = 0; t < nTok; t++) if (mapearGeneroAlias(tokens[t])) buscaInfo.genero = 1;
   // Frase sem nome, genero nem condicao: so um pedido vago («me recomenda algo») ganha o topo.
   if (normQ[0] && !nTok && !nExcl && !soTipoFilme && !soTipoSerie && !soCurto && !buscaLimiteMin &&
-      !ehPedidoVago(normQ)) return 0;
+      !temExato && !ehPedidoVago(normQ)) return 0;
 
-  totalCat = cat_n();
   for (int i = 0; i < totalCat; i++) {
     const CatItem *ci = cat_item(i);
-    char nt[180], ng[180], nd[140];
+    char nt[180], ntCan[180], ng[180], nd[140];
     int score = 0;
     int dup = 0;
 
@@ -1011,10 +1027,14 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
     if (dup) continue;
 
     dobrarAscii(ci->titulo, nt, sizeof nt);
+    canonFraseBusca(nt, ntCan, sizeof ntCan);
     dobrarAscii(ci->genero, ng, sizeof ng);
     dobrarAscii(ci->direcao, nd, sizeof nd);
+    int tituloExato = pedidoCan[0] && !strcmp(ntCan, pedidoCan);
 
-    if (nTok == 0) {
+    if (temExato) {
+      score = tituloExato ? 1000 + (ci->nota / 10) : 0;
+    } else if (nTok == 0) {
       score = 10 + (ci->nota / 10);
     } else {
       /* Genero dito vale sozinho. O resto da frase precisa ser nome: a maioria das
@@ -1034,11 +1054,11 @@ static int buscarNoCatalogo(const char *consulta, int maxTitulos, int soTipoFilm
         if (!gAlias && !noGenero) { nNome++; nAchou += noTitulo || naDirecao; }
         ptNome += (noTitulo ? 30 : 0) + (naDirecao ? 15 : 0);
       }
-      if (ptNome && (score > 0 || !nNome || 2 * nAchou > nNome || !strcmp(nt, tituloPedido) ||
+      if (ptNome && (score > 0 || !nNome || 2 * nAchou > nNome || tituloExato ||
                      tituloTodoDito(nt, tokens, nTok)))
         score += ptNome;
       if (score > 0) {
-        if (!strcmp(nt, tituloPedido)) score += 32;
+        if (tituloExato) score += 32;
         if (ci->nota >= 70) score += 3;
       }
     }

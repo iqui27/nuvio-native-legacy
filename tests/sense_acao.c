@@ -933,6 +933,18 @@ int main(void) {
   assert(!strcmp(r.intencao, "buscar"));
   assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_TITULOS && r.blocos[0].nTitulos >= 2);
 
+  // Titulo exato formado so por stopwords/curtas nao vira busca vazia.
+  mockCatN = 5;
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt10168312");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "series");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "What If...?");
+  snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Animação · Ação");
+  mockCat[4].nota = 74;
+  senseacao_resolver_local("Buscar What If…?", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt10168312"));
+  popularCatalogo();
+
   senseacao_resolver_local("Comparar Duna e Matrix", &r);
   assert(!strcmp(r.intencao, "comparar"));
   assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_COMPARAR && r.blocos[0].nTitulos >= 2);
