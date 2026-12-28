@@ -19,6 +19,8 @@ __attribute__((weak)) void farol_esquecer(void) {}
 __attribute__((weak)) void faroldica_esquecer_disco(void) {}
 __attribute__((weak)) void homekit_esquecer_disco(void) {}
 __attribute__((weak)) void farol_fileiras_usuario_esquecer(void) {}
+// Adaptadores isolados que não incluem a tela de ajustes.
+__attribute__((weak)) int ajustes_estreia_enviada(void) { return 1; }
 #endif
 #if defined(__APPLE__) && (defined(__GNUC__) || defined(__clang__))
 extern void senseregras_esquecer(void) __attribute__((weak_import));
@@ -73,6 +75,15 @@ extern void sensebyok_esquecer_tudo(void);
 #include "syncprog.h"
 #include "contapend.h"
 #include "ajustes.h"
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) int ajustes_aplicar_blob_com_locais(const char *json, unsigned *mantidas) {
+  *mantidas = 0;
+  return ajustes_aplicar_blob(json);
+}
+__attribute__((weak)) int ajustes_mesclar_blob_estado(const char *base, char **saida) {
+  return ajustes_mesclar_blob(base, saida);
+}
+#endif
 #include "idioma.h"
 #include "segfontes.h"
 #include "introcontrib.h"
@@ -174,6 +185,9 @@ static int addonsCedo;   // PRONTO_PUBLICAR/PRONTO_LER, ver fioPronto
 // contagem no proprio ciclo e nao volta a le-la enquanto ela e consumida.
 static int progressoCedo;
 static int progressoAplicadoCedo; // so o principal: reavaliar se os ajustes da conta mudarem
+// O fio entrega o resultado junto de fioPronto. Só o ciclo aceito em
+// sync_passo pode mudar a pendência que a interface mostra para este perfil.
+static int historicoCiclo, historicoPendente;
 // Ordem e colecoes nao dependem do progresso nem das subidas deste ciclo.
 // Os dois corpos deixam de pertencer ao fio depois desta porteira; nenhum
 // push os consulta. A prontidao da Home e distinta do ciclo completo aplicado.
@@ -230,6 +244,18 @@ static int ajustesRestaurando = 1;
 static unsigned long long ajustesUltimoLocal;
 static int ajustesTemLocal;
 static unsigned ajustesLocalGer;   // sobe em sync_reaplicar_ajustes
+static unsigned ajustesEdicao;     // uma escolha mais recente não foi enviada pelo pedido anterior
+// Só o fio do ciclo acessa a baixa. Se faltar a gravação da confirmação, o
+// ciclo seguinte repete só o trabalho local, sem reenviar a cópia antiga.
+static int ajustesBaixaPendente;
+static unsigned ajustesBaixaEdicao;
+
+static void confirmarEdicao(unsigned edicao) {
+  if (edicao != __atomic_load_n(&ajustesEdicao, __ATOMIC_ACQUIRE)) return;
+  ajustesBaixaPendente = !ajustes_estreia_enviada();
+  ajustesBaixaEdicao = edicao;
+  if (!ajustesBaixaPendente) sujoAjustes = 0;
+}
 static void ajustesDetectarMudancas(void) {
   if (__atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
   unsigned long long hash = ajustes_sync_hash();
@@ -1259,6 +1285,14 @@ static void empurrarAjustes(void) {
   // nothing changed on this TV. Each pulled blob is checked once.
   static unsigned blobConferido;
   int conferir = blobConferido != ajustesBlobGeracao;
+  if (ajustesBaixaPendente) {
+    if (!nv_perfil_sessao_travar(sessaoDoCiclo)) return;
+    if (ajustesBaixaEdicao == __atomic_load_n(&ajustesEdicao, __ATOMIC_ACQUIRE))
+      confirmarEdicao(ajustesBaixaEdicao);
+    else ajustesBaixaPendente = 0;
+    nv_perfil_sessao_destravar();
+    if (ajustesBaixaPendente) return;
+  }
   if (rewatch_sujo()) rewatchPendente = 1;
   if ((!sujoAjustes && !rewatchPendente && !conferir) || !temAjustesPerfil || temAjustesBlob ||
       __atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
@@ -1273,13 +1307,22 @@ static void empurrarAjustes(void) {
   }
   copia = strdup(ajustesBlob);
   geracao = ajustesBlobGeracao;
+  unsigned edicao = __atomic_load_n(&ajustesEdicao, __ATOMIC_ACQUIRE);
   nv_perfil_sessao_destravar();
   if (!copia) return;   // sem memoria: a pendencia fica para o proximo ciclo
-  if (sujoAjustes && (ajustes_mesclar_blob(copia, &mesclado) <= 0 || !mesclado)) {
-    // Nada diferente do que a conta ja tem: pendencia resolvida sem viagem.
-    free(mesclado);
-    mesclado = NULL;
-    semAjustes = 1;
+  int levarAjustes = sujoAjustes;
+  if (levarAjustes) {
+    int mescla = ajustes_mesclar_blob_estado(copia, &mesclado);
+    if (mescla < 0 || (mescla > 0 && !mesclado)) {
+      free(copia);
+      free(mesclado);
+      return;
+    }
+    if (mescla == 0) {
+      free(mesclado);
+      mesclado = NULL;
+      semAjustes = 1;
+    }
   }
   if (rewatchPendente) {
     // As sessoes de reassistir entram como UMA chave nova do blob (rewatch.h),
@@ -1305,7 +1348,7 @@ static void empurrarAjustes(void) {
     return;
   }
   if (semSegredo) blobConferido = geracao;
-  if (semAjustes) sujoAjustes = 0;
+  if (semAjustes) confirmarEdicao(edicao);
   if (semRewatch) rewatchPendente = 0;
   nv_perfil_sessao_destravar();
   if (!mesclado) return;
@@ -1320,7 +1363,7 @@ static void empurrarAjustes(void) {
   jsw_livre(&w);
   if (!nv_perfil_sessao_travar(sessaoDoCiclo)) { free(r); free(mesclado); return; }
   if (ok2xx(r, st)) {
-    sujoAjustes = 0;
+    if (levarAjustes && !semAjustes) confirmarEdicao(edicao);
     rewatchPendente = 0;
     free(ajustesBlob);
     ajustesBlob = mesclado;
@@ -1629,6 +1672,7 @@ static void *rodar(void *u) {
   ProgressoSync *progresso = NULL;
   (void)u;
   cicloInicioMs = contapend_agora_ms();
+  historicoCiclo = 0;
   bibPullFresco = 0;
   foraCiclo = 0;
   copiaCiclo = 0;
@@ -1763,7 +1807,11 @@ static void *rodar(void *u) {
   // "Enviar histórico para a conta Nuvio" desligado neste perfil: o progresso
   // nao sobe (o pull continua, a conta pode ter coisa de outra TV).
   if (!ajustes_hist_conta()) sujoProgresso = 0;
-  else if (syncprog_empurrar_sessao(perfilDoCiclo, sessaoDoCiclo) >= 0) sujoProgresso = 0;
+  else {
+    int envio = syncprog_empurrar_sessao(perfilDoCiclo, sessaoDoCiclo);
+    if (envio >= 0) sujoProgresso = 0;
+    historicoCiclo = nProgresso < 0 || envio < 0;
+  }
   // O JORNAL DA CONTA (vistos e Salvos marcados nesta TV): DEPOIS do pull,
   // como o resto. E a repeticao de quem falhou offline — cada ciclo tenta de
   // novo o que ainda nao teve 2xx.
@@ -2236,8 +2284,13 @@ void sync_passo(unsigned agoraMs) {
   else if (soFileiras) desc_remontar_fileiras();
   spMarcar(SP_REMONTAR); }
   int blobAplicado = 0, ajustesMudaram = 0;
-  if (temAjustesBlob && ajustesBlob && !ajustes_edicao_perfil()) {
-    ajustesMudaram = ajustes_aplicar_blob(ajustesBlob);
+  unsigned mantidas = 0;
+  // Trava concorrente ou perfil ilegível: não consumir a restauração como se
+  // fosse uma conta sem escolhas locais. Um ciclo posterior pode retomar.
+  if (temAjustesBlob && ajustesBlob && !ajustes_edicao_perfil())
+    ajustesMudaram = ajustes_aplicar_blob_com_locais(ajustesBlob, &mantidas);
+  if (ajustesMudaram < 0) ajustesMudaram = 0;
+  else if (temAjustesBlob && ajustesBlob && !ajustes_edicao_perfil()) {
     blobAplicado = 1;
     // O BLOB NAO E LIBERADO AQUI (mudou em #85): ele e a base da costura que
     // sobe no proximo ciclo. Quem o libera e o pull seguinte, que o substitui,
@@ -2245,6 +2298,9 @@ void sync_passo(unsigned agoraMs) {
     temAjustesBlob = 0;
     aplicarAjustes = 0;   // daqui para frente, o que a pessoa mudar na TV fica
     __atomic_store_n(&ajustesRestaurando, 0, __ATOMIC_RELEASE);
+    // A cópia local preservou somente as escolhas da estreia. O restante já
+    // veio do blob deste perfil e pode seguir pela fila normal de envio.
+    if (mantidas) sync_proteger_ajustes_locais();
     ajustesDetectarMudancas();
   }
   // #187: uma linha por blob novo (aplicado ou protegido) dizendo qual idioma
@@ -2281,6 +2337,7 @@ void sync_passo(unsigned agoraMs) {
   }
   if (!cicloInterrompido) {
     perfilAplicado = perfilDoCiclo;
+    historicoPendente = historicoCiclo;
     PRONTO_PUBLICAR(estruturaSessaoAplicada, sessaoDoCiclo);
     PRONTO_PUBLICAR(estruturaPerfilAplicado, perfilDoCiclo);
     PRONTO_PUBLICAR(estruturaAplicada, 1);
@@ -2583,6 +2640,7 @@ void sync_reaplicar_ajustes(void) {
   // O fio do ciclo pode estar em ajustesDetectarNoCiclo: ou ele ja terminou, e
   // as linhas abaixo apagam o que marcou, ou ve o contador novo e nao marca.
   __atomic_add_fetch(&ajustesLocalGer, 1u, __ATOMIC_ACQ_REL);
+  __atomic_add_fetch(&ajustesEdicao, 1u, __ATOMIC_RELEASE);
   if (nv_perfil_sessao_travar(nv_perfil_sessao_ler())) nv_perfil_sessao_destravar();
   ajustesTemLocal = 0;
   cat_historico_contexto(sessao_usuario(), perfis_ativo());
@@ -2670,7 +2728,7 @@ void sync_trocar_perfil(int antes) {
   }
   free(t);
   dados_apagar(nome);
-  perfilAplicado = 0;
+  perfilAplicado = historicoPendente = 0;
   PRONTO_PUBLICAR(estruturaAplicada, 0);
   __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
   syncprog_esquecer();
@@ -2687,8 +2745,11 @@ void sync_abrir_sessao(int antes) {
   char *c;
   if (antes > 0 && antes != perfis_ativo()) sync_trocar_perfil(antes);
   // A fresh opening of the same profile also starts a new history map.
+  // A renovação pode invalidar o perfil com a trava do token já tomada.
+  // Consulte o login primeiro e depois valide a geração sob a trava do perfil.
+  int logada = sessao_logada();
   if (nv_perfil_sessao_travar(sessao)) {
-    if (sessao_logada()) mdblist_sync_contexto(sessao_usuario(), perfis_ativo(), sessao);
+    if (logada) mdblist_sync_contexto(sessao_usuario(), perfis_ativo(), sessao);
     else mdblist_sync_contexto(NULL, 0, sessao);
     contalib_esquecer();
     vistoep_esquecer();
@@ -2696,7 +2757,7 @@ void sync_abrir_sessao(int antes) {
     cat_historico_contexto(sessao_usuario(), perfis_ativo());
     nv_perfil_sessao_destravar();
   }
-  perfilAplicado = 0;
+  perfilAplicado = historicoPendente = 0;
   PRONTO_PUBLICAR(estruturaAplicada, 0);
   __atomic_store_n(&estruturaCedo, 0, __ATOMIC_RELAXED);
   syncprog_esquecer();
@@ -2732,15 +2793,23 @@ int sync_perfil_pronto(void) {
   return !fioVivo && perfilAplicado == perfis_ativo();
 }
 
+int sync_historico_pendente(void) {
+  return historicoPendente && perfilAplicado == perfis_ativo() &&
+         sync_home_fontes_prontas() && ajustes_hist_conta();
+}
+
 int sync_home_fontes_prontas(void) {
   return PRONTO_LER(estruturaAplicada) &&
          PRONTO_LER(estruturaPerfilAplicado) == perfis_ativo() &&
          nv_perfil_sessao_atual(PRONTO_LER(estruturaSessaoAplicada));
 }
 
-void sync_proteger_ajustes_locais(void) {
-  // Cloud wins while a login/profile restore is pending, including retries.
-  if (sessao_logada() && __atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE)) return;
+int sync_ajustes_restaurando(void) {
+  return __atomic_load_n(&ajustesRestaurando, __ATOMIC_ACQUIRE);
+}
+
+static void marcarAjustesLocais(void) {
+  __atomic_add_fetch(&ajustesEdicao, 1u, __ATOMIC_RELEASE);
   aplicarAjustes = 0;
   dados_gravar(SY_AJUSTES_LOCAIS, "1\n");
   // E MARCA PARA SUBIR (#85). As duas coisas andam juntas de proposito: a
@@ -2751,9 +2820,21 @@ void sync_proteger_ajustes_locais(void) {
   sujoAjustes = 1;
 }
 
+void sync_proteger_ajustes_confirmados(void) {
+  // O chamador já conferiu a conta antes de travar o perfil. Não adquirir
+  // tokTrava aqui: a renovação recusada usa a ordem token -> perfil.
+  if (!sync_ajustes_restaurando()) marcarAjustesLocais();
+}
+
+void sync_proteger_ajustes_locais(void) {
+  if (sync_ajustes_restaurando() && sessao_logada()) return;
+  marcarAjustesLocais();
+}
+
 void sync_esquecer_usuario(void) {
   // Reject old worker publications before any private cache is purged.
   perfis_invalidar_sessao();
+  __atomic_add_fetch(&ajustesEdicao, 1u, __ATOMIC_RELEASE);
   ajustesTemLocal = 0;   // depois: o fio do ciclo ainda o escreve na sessao velha
   mdblist_sync_logout();
   extras_definir_chave("");
@@ -2876,7 +2957,7 @@ void sync_esquecer_usuario(void) {
   ajustes_perfil_esquecer();
   { char nome[40]; int i;
     for (i = 1; i <= 32; i++) { nomeLocaisPerfil(nome, sizeof nome, i); dados_apagar(nome); } }
-  perfilAplicado = 0;
+  perfilAplicado = historicoPendente = 0;
   perfis_esquecer();
   perfil_infantil_esquecer();   // tambem apaga as marcas de ajustes travados
   prog_esquecer_tudo();

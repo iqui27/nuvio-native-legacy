@@ -24,6 +24,8 @@
 #include <stdint.h>
 
 void perfilsel_iniciar(void);
+// Mesma inicial do seletor quando não há foto nem receita local.
+void perfilsel_inicial_ativa(float x, float y, float lado, float opacidade);
 // Abertura da sessão que pode se dispensar sozinha quando o perfil lembrado é
 // confirmado destravado. Não usar no "trocar de perfil" explícito.
 void perfilsel_iniciar_arranque(void);

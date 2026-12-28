@@ -20,6 +20,7 @@
 #include "legfontes.h"
 #include "logrede.h"
 #include "jsw.h"
+#include <errno.h>
 #include <limits.h>
 #include "player.h"
 #include "legenda.h"
@@ -589,6 +590,7 @@ typedef enum {
   AJ_ESMAECER, AJ_BRILHO_PLAYER,
   // 2.0: "Novidades 2.0" (Sobre e ajuda) reabre o guia da 2.0 (novidades20.h).
   // Acao. No fim: valor[]/CHAVE[] posicionais.
+  // 2.1 mantém o mesmo identificador para busca, favoritos e controle remoto.
   AJ_NOVIDADES20,
   // RETOMADA (05/10): manter a sessao do player pausada por ate 2 min ao sair
   // para a ilha (player.c, PLR_RETIDO_MS). Avancada, LOCAL, padrao DESLIGADO:
@@ -2140,7 +2142,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Buscar no Cinemeta",              V_LIGA, 2),             // local: buscaCinemetaLocal
   ESC("Tela de descanso",                V_ESMAECER, 6),         // local: esmaecerLocal
   ESC("Brilho da interface no player",   V_BRILHO_PLAYER, 4),    // local: brilhoPlayerLocal
-  ACAO("Novidades 2.0"),
+  ACAO("Novidades da 2.1"),
   ESC("Manter o vídeo pronto ao sair",   V_LIGA, 2),             // local: manterVideoLocal
   ESC("Estilo do descanso",              V_DESCANSO_ESTILO, 3),  // local: descansoEstiloLocal
   ESC("Títulos da vitrine",              V_DESCANSO_FONTE, 3),   // local: descansoFonteLocal
@@ -3243,7 +3245,9 @@ static int gravar(void);
 static int dePerfil(int i);
 static int perfilGravarVetor(int perfil, const int *v);
 static int perfilLerVetor(int perfil, int *v, char *tem);
-static void perfilMigrarContorno21(int perfil);
+static int migrarContorno21(void);
+static int e21EspelharFilaTV(FILE *f);
+static int contornoPendente, ajustesCargaPendente;
 static int limita(int op, int v);
 // 2.1: sessao de edicao dos ajustes de OUTRO perfil (ver ajustes_edicao_iniciar).
 static int edPerfil;
@@ -6957,7 +6961,8 @@ static const char *urlAddTexto(void) {
 static const char *URL_ALFA =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789:/.-_?=&%#+~@!,;|";
 
-void ajustes_dir(const char *dir) {
+static int ajustesCarregarTrancado(void *contexto) {
+  const char *dir = contexto;
   FILE *f;
   char caminho[600], linha[96];
   int viuLingua[3] = { 0, 0, 0 };
@@ -6969,8 +6974,8 @@ void ajustes_dir(const char *dir) {
   /* viuLingua: [AJ_LEG_LINGUA, AJ_LEG_LINGUA2, AJ_AUD_LINGUA] vistos no
      ajustes.txt — a migracao idiomas-206 so pode tocar o que o arquivo
      trouxe, nunca o padrao de valor[] */
-  if (!dir || !*dir) return;
-  snprintf(dirAjustes, sizeof dirAjustes, "%s", dir);
+  if (dir != dirAjustes) snprintf(dirAjustes, sizeof dirAjustes, "%s", dir);
+  ajustesCargaPendente = 0;
   memoriaEscolhida = 0;
   bibliotecaFonteEscolhida = 0;
   valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
@@ -7006,6 +7011,10 @@ void ajustes_dir(const char *dir) {
   int migrarAmigosEstilo = 0;
   f = fopen(caminho, "r");
   if (!f) {
+    if (errno != ENOENT) return 0;
+    // A instalação nova já usa os índices definitivos. Sem a marca, escolher
+    // hr/sr/bs na primeira abertura deslocava a escolha no arranque seguinte.
+    dados_gravar("idiomas-206.txt", "1\n");
     efeitos720Migrar(0);
     // Nunca gravou nada: o idioma nasce automatico (o padrao de valor[]).
     valor[AJ_IDIOMA] = 0;
@@ -7014,11 +7023,7 @@ void ajustes_dir(const char *dir) {
     memoriaMigrar();
     if (valor[AJ_TEX_MB] > 0) tex_definir_orcamento_mb(ajustes_tex_mb());
 #endif
-    // Fresh install already starts with Contorno Off (1); mark it so subsequent
-    // explicit enables survive restarts.
-    { char *mc = dados_ler("contorno-21.txt");
-      if (mc) free(mc);
-      else dados_gravar("contorno-21.txt", "1\n"); }
+    contornoPendente = !migrarContorno21();
     gfx_escala_ui_definir(ajustes_tamanho_ui());
     gfx_escala_txt_definir(ajustes_escala_texto());
     interfaceAplicar();
@@ -7031,7 +7036,7 @@ void ajustes_dir(const char *dir) {
     dormiuPublicar();
     farolGostoEspelhar();
     ajSenseGen++;
-    return;
+    return 1;
   }
   { int viuIdioma = 0, viuAuto = 0, idiomaGravado = IDIOMA_EN, autoGravado = 0;
     int medidorAntigo = -1, viuMedidor = 0, resAntiga = -1, viuRes = 0, prazoAntigo = -1, viuEspera = 0;
@@ -7248,7 +7253,8 @@ void ajustes_dir(const char *dir) {
   }
     if (amigosEstiloVersao < 1 && amigosEstiloCru >= 0) migrarAmigosEstilo = 1;
   }
-  fclose(f);
+  int leituraFalhou = ferror(f);
+  if (fclose(f) || leituraFalhou) return 0;
   efeitos720Migrar(1);
   if (escalaVersao < ESCALA_TEXTO_VERSAO || migrarAmigosEstilo) gravar();
   // "DINAMICA ESTILIZADA" SAIU (03/10/2026): a base tingida virou o Fundo
@@ -7396,19 +7402,7 @@ void ajustes_dir(const char *dir) {
   // MIGRACAO UNICA (2.1, P0-1): legacy 2.0 saves wrote vidroContornoLocal 0 or 2.
   // Switch Contorno do vidro once to Desligado (1) across main & profile files,
   // preserving AJ_VIDRO so upgrading users never lose glass.
-  { char *m = dados_ler("contorno-21.txt");
-    if (m) free(m);
-    else {
-      int mudou = valor[AJ_VIDRO_CONTORNO] != 1;
-      if (mudou) {
-        valor[AJ_VIDRO_CONTORNO] = 1;
-        printf("[ajustes] contorno do vidro -> Desligado (migracao unica da 2.1)\n");
-      }
-      for (int p = 1; p <= CONTA_PERFIL_MAX; p++)
-        perfilMigrarContorno21(p);
-      dados_gravar("contorno-21.txt", "1\n");
-      if (mudou) gravar();
-    } }
+  contornoPendente = !migrarContorno21();
 #ifdef NV_TEX_MB_FIXO
   memoriaMigrar();
 #endif
@@ -7431,9 +7425,11 @@ void ajustes_dir(const char *dir) {
       static const int L[3] = { AJ_LEG_LINGUA, AJ_LEG_LINGUA2, AJ_AUD_LINGUA };
       int k, mexeu = 0;
       for (k = 0; k < 3; k++)
-        if (viuLingua[k] && valor[L[k]] > LING_OPC_ORIGINAL) { valor[L[k]] -= 3; mexeu = 1; }
+        if (viuLingua[k] && valor[L[k]] > LING_OPC_ORIGINAL && valor[L[k]] <= 33) {
+          valor[L[k]] -= 3; mexeu = 1;
+        }
       if (mexeu)
-        printf("[ajustes] idiomas 31+ -> -3 (migracao unica da 2.0.6, #429)\n");
+        printf("[ajustes] idiomas 31..33 -> -3 (migracao unica da 2.0.6, #429)\n");
       dados_gravar("idiomas-206.txt", "1\n");
       if (mexeu) gravar();
     } }
@@ -7470,9 +7466,21 @@ void ajustes_dir(const char *dir) {
   dormiuPublicar();
   farolGostoEspelhar();
   ajSenseGen++;
+  return 1;
 }
 
-static int gravarArquivoVetor(const int *vv) {
+void ajustes_dir(const char *dir) {
+  if (!dir || !*dir) return;
+  // Se outra instância tirou ajustes.txt do lugar por alguns milissegundos,
+  // não interpretar o intervalo como instalação nova nem gravar os padrões.
+  if (!dados_lote_tentar(ajustesCarregarTrancado, (void *)dir)) {
+    ajustesCargaPendente = 1;
+    dirAjustes[0] = 0;
+  }
+}
+
+static int gravarArquivoTrancado(void *contexto) {
+  const int *vv = contexto;
   char caminho[600], tmp[600];
   FILE *f;
   int i;
@@ -7507,7 +7515,7 @@ static int gravarArquivoVetor(const int *vv) {
   if (memoriaEscolhida) fprintf(f, "texturasEscolhaLocal 1\n");
   if (bibliotecaFonteEscolhida) fprintf(f, "bibliotecaFonteEscolhidaLocal 1\n");
   {
-    int erro = ferror(f);
+    int erro = !e21EspelharFilaTV(f) || ferror(f);
     if (fflush(f)) erro = 1;
 #ifdef AJUSTES_TESTE
     if (ajSenseFalhaEtapa == 1) erro = 1;
@@ -7523,6 +7531,10 @@ static int gravarArquivoVetor(const int *vv) {
     if (rename(tmp, caminho)) { remove(tmp); return 0; }
   }
   return 1;
+}
+
+static int gravarArquivoVetor(const int *vv) {
+  return !ajustesCargaPendente && dados_lote_tentar(gravarArquivoTrancado, (void *)vv);
 }
 
 static int gravar(void) {
@@ -8198,15 +8210,27 @@ static const char *chaveConta(int i) {
 }
 
 static int ajustesExtrasAplicar(const char *json, const char *web);
+static int e21Preservar(int op);
+static int e21Pendentes(unsigned *mantidas);
+static unsigned e21Reservadas;
 
 static char *ajustesWebBlob(const char *json);
 int ajustes_aplicar_blob(const char *json) {
+  int mudou = ajustes_aplicar_blob_com_locais(json, NULL);
+  return mudou < 0 ? 0 : mudou;
+}
+
+int ajustes_aplicar_blob_com_locais(const char *json, unsigned *mantidas) {
   const char *fim;
   int i, mudou = 0, reconhecidas = 0;
+  if (mantidas) *mantidas = 0;
   if (!json || !*json || edPerfil) return 0;
   const char *original = json;
   char *web = ajustesWebBlob(json);
   if (!web) return 0;
+  int pendentes = e21Pendentes(mantidas);
+  if (pendentes < 0) { free(web); return -1; }
+  e21Reservadas = (unsigned)pendentes;
   json = web;
   // Os pacotes de selos da conta (features.stream_badge_settings) vivem em
   // selospacote.c, que guarda por perfil; nao sao uma opcao desta tabela.
@@ -8226,7 +8250,7 @@ int ajustes_aplicar_blob(const char *json) {
     // (heroCatalogKeys, versao, espaco) e nao vem do blob.
     if (OPCOES[i].tipo == OP_LEITURA || OPCOES[i].tipo == OP_ACAO) continue;
     if (!CHAVE[i] || CHAVE[i][0] == '-') continue;
-    if (somenteDesteAparelho(i)) continue;
+    if (somenteDesteAparelho(i) || e21Preservar(i)) continue;
     // MEDIDO na TV, com uma conta de verdade: o blob NAO e um mapa plano de
     // camelCase. Ele e
     //   {"version":1,"features":{"layout_settings":{
@@ -8312,6 +8336,7 @@ int ajustes_aplicar_blob(const char *json) {
   printf("[ajustes] blob da conta: %d chave(s) reconhecida(s), %d mudou(aram)\n",
          reconhecidas, mudou);
   mudou += ajustesExtrasAplicar(original, web);
+  e21Reservadas = 0;
   free(web);
   return mudou;
 }
@@ -8673,91 +8698,146 @@ static void nomePerfil(char *dst, size_t tam, int perfil) {
   snprintf(dst, tam, "ajustes-p%d.txt", perfil);
 }
 
-// Grava o vetor `v` (um valor por opcao) como copia do perfil: so chaves
-// dePerfil, nunca um arquivo pela metade. 1 se gravou.
-static int perfilGravarVetor(int perfil, const int *v) {
-  char nome[32], buf[AJ_N * 56];
+// Procura uma chave inteira no início de uma linha, inclusive sem valor.
+// A migração não pode corrigir silenciosamente um valor que precisará de revisão.
+static const char *perfilCampo(const char *texto, const char *chave) {
+  if (!texto || !chave) return NULL;
+  size_t tam = strlen(chave);
+  for (const char *l = texto; l && *l;) {
+    l += strspn(l, " \t");
+    if (!strncmp(l, chave, tam) && (!l[tam] || strchr(" \t\r\n", l[tam])))
+      return l + tam + strspn(l + tam, " \t");
+    const char *fim = strchr(l, '\n');
+    l = fim ? fim + 1 : NULL;
+  }
+  return NULL;
+}
+
+static int perfilEscolheuFonte(const char *texto) {
+  const char *s = perfilCampo(texto, "bibliotecaFonteEscolhidaLocal");
+  if (!s || *s != '1') return 0;
+  s += 1 + strspn(s + 1, " \t\r");
+  return !*s || *s == '\n';
+}
+
+#include "estreia21_ajustes_fila.inc"
+
+// Na migração, preservar todas as linhas recebidas, inclusive as que esta
+// versão não conhece. O leitor continua interpretando os formatos antigos.
+#define AJ_PERFIL_BYTES (AJ_N * 56)
+static int perfilTextoVetor(int perfil, const int *v, char *buf, size_t tam, const char *manter) {
   size_t p = 0;
-  int i;
+  int i, fonteEscolhida = 0;
   if (perfil <= 0) return 0;
-  nomePerfil(nome, sizeof nome, perfil);
-  char *anterior = dados_ler(nome);
-  int fonteEscolhida = perfil == perfis_ativo() && !edPerfil ? bibliotecaFonteEscolhida :
-                       anterior && strstr(anterior, "bibliotecaFonteEscolhidaLocal 1\n");
-  free(anterior);
-  p = (size_t)snprintf(buf, sizeof buf, "bibliotecaFonteEscolhidaLocal %d\nfriendsRowStyleVersaoLocal 1\nescalaTextoVersaoLocal %d\n", fonteEscolhida, ESCALA_TEXTO_VERSAO);
+  if (manter) {
+    p = strlen(manter);
+    if (p + 1 >= tam) return 0;
+    memcpy(buf, manter, p);
+    if (p && buf[p - 1] != '\n') buf[p++] = '\n';
+    buf[p] = 0;
+  } else {
+    char nome[32];
+    DadosLerEstado estado;
+    nomePerfil(nome, sizeof nome, perfil);
+    size_t tamanho;
+    char *anterior = dados_ler_bytes(nome, &tamanho, &estado);
+    if (estado == DADOS_LER_ERRO || (anterior && strlen(anterior) != tamanho)) {
+      free(anterior);
+      return 0;
+    }
+    fonteEscolhida = perfilEscolheuFonte(anterior);
+    unsigned pendentes = e21Mascara(anterior, perfil);
+    free(anterior);
+    if (pendentes && !e21Anotar(buf, tam, &p, perfil, pendentes)) return 0;
+  }
+  if (perfil == perfis_ativo() && !edPerfil) fonteEscolhida = bibliotecaFonteEscolhida;
+  // Os marcadores descrevem os respectivos valores. Não atualizar o marcador
+  // de um valor legado que foi mantido exatamente como estava.
+  const struct { const char *chave; int valor, op; } metadados[] = {
+    { "bibliotecaFonteEscolhidaLocal", fonteEscolhida, -1 },
+    { "friendsRowStyleVersaoLocal", 1, AJ_AMIGOS_ESTILO },
+    { "escalaTextoVersaoLocal", ESCALA_TEXTO_VERSAO, AJ_ESCALA_TEXTO }
+  };
+  for (size_t j = 0; j < sizeof metadados / sizeof *metadados; j++) {
+    int op = metadados[j].op;
+    if (perfilCampo(manter, metadados[j].chave) || (op >= 0 && perfilCampo(manter, CHAVE[op]))) continue;
+    int n = snprintf(buf + p, tam - p, "%s %d\n", metadados[j].chave, metadados[j].valor);
+    if (n < 0 || (size_t)n >= tam - p) return 0;
+    p += (size_t)n;
+  }
   for (i = 0; i < AJ_N; i++) {
     int k, val;
-    if (!dePerfil(i)) continue;
+    if (!dePerfil(i) || perfilCampo(manter, CHAVE[i])) continue;
     val = perfil == herdPerfil && herdado[i] ? herdadoBase[i] : v[i];
-    k = snprintf(buf + p, sizeof buf - p, "%s %d\n", CHAVE[i], val);
-    if (k < 0 || (size_t)k >= sizeof buf - p) return 0;
+    k = snprintf(buf + p, tam - p, "%s %d\n", CHAVE[i], val);
+    if (k < 0 || (size_t)k >= tam - p) return 0;
     p += (size_t)k;
   }
+  return 1;
+}
+static int perfilGravarVetor(int perfil, const int *v) {
+  char nome[32], buf[AJ_PERFIL_BYTES];
+  if (ajustesCargaPendente || contornoPendente) return 0;
+  if (!perfilTextoVetor(perfil, v, buf, sizeof buf, NULL)) return 0;
   nomePerfil(nome, sizeof nome, perfil);
   return dados_gravar(nome, buf);
 }
 
-// Rewrite only an existing vidroContornoLocal != 1 line in old profile files;
-// leave absent keys unpopulated so TV choices keep taking precedence.
-static void perfilMigrarContorno21(int perfil) {
-  char nome[32], *t;
-  if (perfil <= 0) return;
-  nomePerfil(nome, sizeof nome, perfil);
-  t = dados_ler(nome);
-  if (!t) return;
-  size_t len = strlen(t), cap = len + 64, p = 0;
-  char *out = malloc(cap);
-  if (!out) { free(t); return; }
-  int alterou = 0;
-  for (const char *l = t; l && *l; ) {
-    const char *fim = strchr(l, '\n');
-    size_t nlin = fim ? (size_t)(fim - l) + 1 : strlen(l);
-    char linha[128], chave[64];
-    int x = -1;
-    size_t cp = nlin < sizeof linha - 1 ? nlin : sizeof linha - 1;
-    memcpy(linha, l, cp);
-    linha[cp] = 0;
-    if (sscanf(linha, "%63s %d", chave, &x) == 2 &&
-        !strcmp(chave, CHAVE[AJ_VIDRO_CONTORNO]) && x != 1) {
-      const char *sub = fim ? "vidroContornoLocal 1\n" : "vidroContornoLocal 1";
-      size_t slen = strlen(sub);
-      if (p + slen + 1 > cap) {
-        size_t ncap = p + slen + 64;
-        char *grown = realloc(out, ncap);
-        if (!grown) { free(out); free(t); return; }
-        out = grown; cap = ncap;
+// Os valores legados de Contorno ocupam um dígito. Alterar apenas esse byte
+// conserva as demais linhas, o formato CRLF e a ausência de LF no fim.
+static int migrarContorno21(void) {
+  DadosLerEstado estado;
+  free(dados_ler_estado("contorno-21.txt", &estado));
+  if (estado != DADOS_LER_AUSENTE) return estado == DADOS_LER_OK;
+  DadosGravacao lote[CONTA_PERFIL_MAX + 2];
+  char *textos[CONTA_PERFIL_MAX + 1] = {0};
+  char nomes[CONTA_PERFIL_MAX + 1][32] = {"ajustes.txt"};
+  const char *chave = CHAVE[AJ_VIDRO_CONTORNO];
+  size_t tam = strlen(chave);
+  int ok = 0, n = 0;
+  for (int p = 0; p <= CONTA_PERFIL_MAX; p++) {
+    if (p) nomePerfil(nomes[p], sizeof nomes[p], p);
+    size_t len;
+    char *t = textos[p] = dados_ler_bytes(nomes[p], &len, &estado);
+    if (estado == DADOS_LER_ERRO || (t && strlen(t) != len)) goto fim;
+    int mudou = 0;
+    for (char *l = t; l && *l;) {
+      char *fimLinha = strchr(l, '\n');
+      l += strspn(l, " \t");
+      if (!strncmp(l, chave, tam) && (l[tam] == ' ' || l[tam] == '\t')) {
+        char *v = l + tam + strspn(l + tam, " \t");
+        if (*v == '0' || *v == '2') {
+          char *fimValor = v + 1 + strspn(v + 1, " \t\r");
+          if (!*fimValor || *fimValor == '\n') { *v = '1'; mudou = 1; }
+        }
       }
-      memcpy(out + p, sub, slen);
-      p += slen;
-      alterou = 1;
-    } else {
-      if (p + nlin + 1 > cap) {
-        size_t ncap = p + nlin + 64;
-        char *grown = realloc(out, ncap);
-        if (!grown) { free(out); free(t); return; }
-        out = grown; cap = ncap;
-      }
-      memcpy(out + p, l, nlin);
-      p += nlin;
+      l = fimLinha ? fimLinha + 1 : NULL;
     }
-    l = fim ? fim + 1 : NULL;
+    if (mudou) lote[n++] = (DadosGravacao){nomes[p], t};
   }
-  out[p] = 0;
-  if (alterou) dados_gravar(nome, out);
-  free(out);
-  free(t);
+  lote[n++] = (DadosGravacao){"contorno-21.txt", "1\n"};
+  ok = dados_gravar_lote(lote, n);
+  if (ok) valor[AJ_VIDRO_CONTORNO] = 1;
+fim:
+  for (int p = 0; p <= CONTA_PERFIL_MAX; p++) free(textos[p]);
+  return ok;
 }
 
 // Le a copia do perfil: tem[i] = 1 para cada chave dePerfil presente e v[i] o
 // valor (limitado). Devolve 0 quando nao ha arquivo.
-static int perfilLerVetor(int perfil, int *v, char *tem) {
+static int perfilLerVetorEstado(int perfil, int *v, char *tem, DadosLerEstado *estado, char **original) {
   char nome[32], *t, *l;
+  size_t len;
   memset(tem, 0, AJ_N);
   if (perfil <= 0) return 0;
   nomePerfil(nome, sizeof nome, perfil);
-  t = dados_ler(nome);
+  t = dados_ler_bytes(nome, &len, estado);
   if (!t) return 0;
+  if (original && (strlen(t) != len || !(*original = strdup(t)))) {
+    free(t);
+    *estado = DADOS_LER_ERRO;
+    return 0;
+  }
   int focoAntigo = -1, leg2OpacidadeAntiga = -1, paginaEstiloAntigo = -1;
   int amigosVersao = 0, amigosCru = -1, escalaVersao = 0;
   // Missing V2 means this profile still carries the old mute default.
@@ -8809,6 +8889,10 @@ static int perfilLerVetor(int perfil, int *v, char *tem) {
   return 1;
 }
 
+static int perfilLerVetor(int perfil, int *v, char *tem) {
+  return perfilLerVetorEstado(perfil, v, tem, NULL, NULL);
+}
+
 void ajustes_perfil_guardar(int perfil) {
   if (perfil <= 0 || edPerfil) return;   // com a edicao de outro perfil em curso valor[] nao e do ativo
   perfilGravarVetor(perfil, valor);
@@ -8838,7 +8922,7 @@ int ajustes_perfil_restaurar(int perfil) {
   char nome[32], *texto;
   nomePerfil(nome, sizeof nome, perfil);
   texto = dados_ler(nome);
-  int fonteEscolhida = texto && strstr(texto, "bibliotecaFonteEscolhidaLocal 1\n");
+  int fonteEscolhida = perfilEscolheuFonte(texto);
   free(texto);
   int antesOk = perfilAntesPadraoOk;
   perfilAntesPadraoOk = 0;
@@ -8919,46 +9003,22 @@ void ajustes_perfil_esquecer(void) {
 // Backup unico do ajustes.txt
 // antes de qualquer coisa. Idempotente: o marcador so e gravado com perfis na
 // mao (sem perfis nao ha para quem copiar; roda de novo quando a lista chegar).
-int ajustes_migrar_escopo_para(const int *perfis, int n, int ativo) {
-  char *m, *bk;
-  int k, gravados = 0;
-  (void)ativo;
-  if (n <= 0 || !perfis) return 0;
-  m = dados_ler("ajustes-escopo.txt");
-  if (m && atoi(m) >= 2) { free(m); return 0; }
-  free(m);
-  bk = dados_ler("ajustes.txt.pre21");
-  if (!bk) {
-    char *t = dados_ler("ajustes.txt");
-    if (t) {
-      int ok = dados_gravar("ajustes.txt.pre21", t);
-      free(t);
-      if (!ok) return 0;
-    }
-  } else free(bk);
-  for (k = 0; k < n; k++) {
-    int v[AJ_N];
-    char tem[AJ_N];
-    if (perfis[k] <= 0) continue;
-    memcpy(v, valor, sizeof v);
-    perfilLerVetor(perfis[k], v, tem);
-    if (!perfilGravarVetor(perfis[k], v)) return 0;
-    gravados++;
-  }
-  if (!gravados || !dados_gravar("ajustes-escopo.txt", "2\n")) return 0;
-  printf("[ajustes] migracao 2.1: %d perfil(is) partem dos ajustes desta TV\n", n);
-  fflush(stdout);
-  return 1;
-}
+#include "estreia21_ajustes_migracao.inc"
 
 int ajustes_migrar_escopo(void) {
   int ids[CONTA_PERFIL_MAX + 1], n = 0, i;
+  if (ajustesCargaPendente) ajustes_dir(dados_dir());
+  if (ajustesCargaPendente || nv_perfil_sessao_tentar(nv_perfil_sessao_ler()) != 1) return 0;
   for (i = 0; i < perfis_n() && n < CONTA_PERFIL_MAX; i++) {
     const ContaPerfil *p = perfis_item(i);
     if (p && p->indice > 0) ids[n++] = p->indice;
   }
-  return ajustes_migrar_escopo_para(ids, n, perfis_ativo());
+  int ok = ajustes_migrar_escopo_para(ids, n, perfis_ativo());
+  nv_perfil_sessao_destravar();
+  return ok;
 }
+
+#include "estreia21_ajustes.inc"
 
 // Efeitos que o valor[] do perfil dispara fora desta tabela (idiomas de
 // legenda/audio e o tamanho da UI). Chamado depois de trocar o valor[] inteiro.
@@ -9228,7 +9288,7 @@ static int ajustesMesclarWeb(const char *base, char **saida) {
   cap = strlen(base) + 1;
   for (i = 0; i < n; i++) cap += strlen(troca[i].texto);
   out = (char *)malloc(cap);
-  if (!out) return 0;
+  if (!out) return -1;
   p = base;
   for (i = 0; i < n; i++) {
     size_t pre = (size_t)(troca[i].vi - p), t = strlen(troca[i].texto);
@@ -11372,7 +11432,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_ARMAZENAMENTO: return "Mostra quanto espaço livre há nesta TV e no pendrive, e o que o Nuvio guarda em cada um. OK mede de novo.";
     case AJ_CEL_CONECTAR: return "Conecte o celular para digitar, buscar e controlar esta TV. A página do Nuvio abre no navegador, sem instalar nada, e você permite com o controle.";
     case AJ_SESSAO_SALA: return "A TV mostra um código. Cada pessoa entra pelo celular, sem instalar nada, e diz sim ou não aos mesmos títulos. A TV abre o primeiro em que todos disseram sim.";
-    case AJ_NOVIDADES20: return "O tour do que mudou na 2.0, capítulo por capítulo, com o que vale neste aparelho. Abre do começo.";
+    case AJ_NOVIDADES20: return "Conheça as novidades da 2.1 e reveja os capítulos quando quiser.";
     case AJ_APOIAR: return "Se o Nuvio te ajuda e você quiser apoiar quem faz o app, aponte a câmera do celular para um dos códigos. É opcional: nada muda no app.";
     case AJ_LOG_REDE: return "Mostra o registro desta TV numa página da sua rede: abra o endereço abaixo no celular ou no computador, na mesma rede. Sem senhas nem chaves; endereços vão cortados no host. Desligue quando terminar.";
     case AJ_DIAGNOSTICS_QR: return "Ativa o cartão de baixar o registro no painel do registro (Azul/F10). Desligado por padrão. O registro normal continua ativo. A cópia temporária só é criada ao abrir.";

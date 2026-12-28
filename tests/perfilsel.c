@@ -65,6 +65,15 @@ void senseregras_apagar_perfil(int perfil) { (void)perfil; }
 void senseregras_esquecer(void) {}
 void sensebyok_esquecer_tudo(void) {}
 static int avatarApagados[CONTA_PERFIL_MAX], avatarApagadosN;
+static unsigned vagasEncerradas, permissoesEncerradas;
+void farolconsent_esquecer_perfil(int perfil) {
+  assert(perfil >= 1 && perfil <= CONTA_PERFIL_MAX);
+  permissoesEncerradas |= 1u << (perfil - 1);
+}
+void estreia21_esquecer_vaga(int perfil, const char *conta) {
+  assert(perfil >= 1 && perfil <= CONTA_PERFIL_MAX && conta && !strcmp(conta, "usuario-de-teste"));
+  vagasEncerradas |= 1u << (perfil - 1);
+}
 void avatar_store_apagar_perfil(int perfil) {
   if (avatarApagadosN < CONTA_PERFIL_MAX) avatarApagados[avatarApagadosN++] = perfil;
 }
@@ -165,7 +174,7 @@ static const char *UM_LOCK_TRAVADO = "[{\"profile_id\":1,\"pin_enabled\":true}]"
 static const char *respPerfis = NULL, *respLocks = NULL;
 // O PIN que o "servidor" aceita. Guardado aqui, no teste, e nunca no app.
 static const char *pinBom = "4271";
-static int pinsPedidos;
+static int pinsPedidos, relendoEdicao;
 // 1 = o servidor nao responde (TV sem rede). Existe para provar que "nao deu
 // para perguntar" nao se confunde com "voce errou o PIN".
 static int redeCaida;
@@ -215,6 +224,11 @@ char *sessao_rpc(const char *funcao, const char *corpoJson, int *status) {
     r = "[]";
   }
   else if (!strcmp(funcao, "sync_pull_profiles")) {
+    if (relendoEdicao) {
+      // Quadro da estreia enquanto o servidor ainda não respondeu ao editor.
+      assert(!perfis_precisa_escolher());
+      relendoEdicao = 0;
+    }
     if (corridaAtiva && corridaPapel == 3) r = COM_QUARTO_JSON;
     else if (corridaAtiva && corridaPapel == 4) {
       pthread_mutex_lock(&corridaTrava);
@@ -458,6 +472,29 @@ static void etapaUm(void) {
   assert(perfis_precisa_escolher() == 0);
   assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
   assert(perfis_entrada_autorizada(0, 0));
+
+  // A releitura de uma edição autorizada não é uma nova entrada. Um PIN
+  // efetivamente descoberto, porém, tem prioridade sobre o editor.
+  {
+    PerfisPush p;
+    atomic_uint edicao = 1;
+    pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+    for (int proteger = 0; proteger < 2; proteger++) {
+      assert(perfis_push_atuais(&p,1) == 1);
+      snprintf(p.nome,sizeof p.nome,"Ana");
+      snprintf(p.corHex,sizeof p.corHex,"#26A69A");
+      respPerfis = "[{\"profile_index\":1,\"name\":\"Ana\",\"avatar_color_hex\":\"#26A69A\"}]";
+      respLocks = proteger ? UM_LOCK_TRAVADO : UM_LOCK_LIVRE;
+      relendoEdicao = 1;
+      assert(perfis_editar_sessao(perfis_identidade_geracao(),sessao_usuario(),"test-token",
+                                  &p,1,0,&edicao,1,&trava) == 1);
+      assert(!relendoEdicao && perfis_precisa_escolher() == proteger);
+      assert(!strcmp(perfis_item(0)->nome,"Ana") && !strcmp(perfis_item(0)->corHex,"#26A69A"));
+    }
+    pthread_mutex_destroy(&trava);
+    respPerfis = UM_PERFIL_JSON; respLocks = UM_LOCK_LIVRE;
+    assert(perfis_puxar() == 1 && !perfis_precisa_escolher());
+  }
 
   // Uma falha ou resposta incompleta no endpoint de PIN não transforma ausência
   // de confirmação em perfil livre.
@@ -709,11 +746,13 @@ static void etapaDois(void) {
   // completa posterior confirma que o perfil lembrado saiu da conta, o sync
   // volta a parar na escolha em vez de continuar usando o ID excluído.
   avatarApagadosN = 0;
+  vagasEncerradas = permissoesEncerradas = 0;
   respPerfis = SEM_ALVARO_JSON; respLocks = SEM_ALVARO_LOCKS;
   assert(perfis_puxar() == 2);
   assert(perfis_ativo() == 2 && perfis_item_ativo() == NULL);
   assert(perfis_precisa_escolher() == 1);
   assert(avatarApagadosN == 1 && avatarApagados[0] == 2);
+  assert(vagasEncerradas == (1u << 1) && permissoesEncerradas == vagasEncerradas);
 
   // A mesma revalidação não depende da preferência continuar ligada: mesmo
   // quando resta apenas um perfil livre, um ID salvo que a conta confirmou

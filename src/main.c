@@ -108,6 +108,7 @@
 #include "simklprox.h"
 #include "app.h"
 #include "okgesto.h"
+#include "estreia21.h"
 #include "conquistas.h"
 #include "registro.h"
 #include "desempenho.h"
@@ -2347,6 +2348,8 @@ int main(int argc, char **argv) {
         // app_evento consome estes avisos antes de entregar teclas as paginas.
         // MINIMIZED tambem e perda real de foco para o OK retido (okgesto.h):
         // o mesmo predicado decide, antes do descarte dos avisos de janela.
+        if (e.window.event == SDL_WINDOWEVENT_FOCUS_GAINED || e.window.event == SDL_WINDOWEVENT_RESTORED ||
+            e.window.event == SDL_WINDOWEVENT_SHOWN) estreia21_retomar(SDL_GetTicks());
         if (okgesto_perdeu_foco(&e))
           app_evento(&e);
         else

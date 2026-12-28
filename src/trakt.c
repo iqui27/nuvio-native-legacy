@@ -34,6 +34,7 @@ extern int simkl_e_a_seguir(const char *) NV_PERFIL_OPCIONAL;
 
 static char token[128], cliente[80];
 static _Atomic int ligado;
+static _Atomic int continuarFalhou;
 // Sessao confirmada morta (401 e o refresh tambem recusado): nenhum pedido
 // autenticado sai ate um token novo (trakt_definir) — cada um era um 401 no log.
 static _Atomic int sessaoMorta;
@@ -375,6 +376,7 @@ static void escritasEsquecerOperacoes(void);
 void trakt_abrir_sessao(void) {
   pthread_mutex_lock(&travaCred);
   if (!++credGeracao) ++credGeracao;
+  continuarFalhou = 0;
   filmesAtiv[0] = 0;
   vistosLimpar();
   nUlt = nProxIds = nEpVistos = 0;
@@ -427,6 +429,7 @@ static int definirInterno(const char *tk, const char *cli, int perfil, const cha
       (cli && strlen(cli) >= sizeof cliente)) return 0;
   pthread_mutex_lock(&travaCred);
   if (!++credGeracao) ++credGeracao;
+  continuarFalhou = 0;
   sessaoMorta = 0;
   filmesAtiv[0] = 0;   // conta nova: o mapa de filmes vistos vem de novo
   vistosLimpar();
@@ -2023,7 +2026,6 @@ static void carregarFilmesVistos(const char *const *cab, HistoricoPedido pedido)
   free(v.titulos);
 }
 
-static _Atomic int continuarFalhou;
 int trakt_continuar_falhou(void) { return continuarFalhou; }
 
 // UMA OBRA, UM CARD (#244). /sync/playback traz um registro por pausa: o mesmo
@@ -2097,7 +2099,7 @@ int trakt_continuar(CatItem *saida, int max) {
   TkProximo proxIdsLocal[TK_ULT_MAX] = {0}; int nProxLocal = 0;
   HistoricoPedido pedido = historicoPedido();
   if (!cabecalhosPedido(pedido, cab, aut, sizeof aut, chave, sizeof chave)) return 0;
-  if (pedidoTravar(pedido)) { continuarFalhou = 0; pedidoDestravar(); } else return 0;
+  if (!historicoPedidoAtual(pedido)) return 0;
   if (!(ultLocal = calloc(TK_ULT_MAX, sizeof *ultLocal))) {
     if (pedidoTravar(pedido)) { continuarFalhou = 1; pedidoDestravar(); }
     return 0;
@@ -2316,6 +2318,7 @@ int trakt_continuar(CatItem *saida, int max) {
   // Publish only complete request-owned tables. No old worker can refill
   // them after a new profile opening clears them.
   if (pedidoTravar(pedido)) {
+    continuarFalhou = 0;
     if (ultCap < nUltLocal) {
       TkUltimo *novo = realloc(ult, sizeof *ult * (size_t)nUltLocal);
       if (novo) { ult = novo; ultCap = nUltLocal; }

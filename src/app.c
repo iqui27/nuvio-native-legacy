@@ -208,6 +208,9 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "novidades20.h"
 #include "novidades201.h"
 #include "novidades202.h"
+#include "novidades21.h"
+#include "estreia21.h"
+#include "avatar_studio.h"
 #include "novidades_cartao.h"
 #include "resolver.h"
 #include "dicascontrole.h"
@@ -1766,10 +1769,17 @@ static NvPerfilSessao sessaoDoPainel;
 typedef enum { GRUPO_SEM_ORIGEM, GRUPO_SALVOS, GRUPO_JUNTOS, GRUPO_PERFIL } OrigemGrupo;
 static struct { OrigemGrupo origem; Tela tela; NvPerfilSessao sessao; int consentindo; } voltaGrupo;
 
-static int compRestritoAtual(void) {
+static int apresentacao21(void) {
+  return estreia21_aberta() || novidades21_aberto();
+}
+
+static int compEscolhaPendente(void) {
   return tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
-         !login_concluido() || !perfilsel_concluido() ||
-         perfil_infantil_ativo() || travaui_pin_ativo();
+         !login_concluido() || !perfilsel_concluido() || perfis_precisa_escolher();
+}
+
+static int compRestritoAtual(void) {
+  return compEscolhaPendente() || perfil_infantil_ativo() || travaui_pin_ativo();
 }
 
 // S-21 é uma explicação local. Não abre uma sessão nem autoriza comandos.
@@ -5541,6 +5551,7 @@ static char   zapDe[80], zapPara[80];
 
 // Conta e perfil escolhidos (ou o preview de interface, que nao tem conta).
 static int mnAppPronto(void) {
+  if (apresentacao21()) return 0;
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
   if (uiPreview) return 1;   // uiPreview so existe no desktop
 #endif
@@ -6072,15 +6083,27 @@ static void guiaComCanalNoAr(void) {
   fflush(stdout);
 }
 
-static void appAbrirTelaInicialPerfil(void) {
-  if (p8HomeVista < 0.002f) trocaCongelar();   // ja vinha surgindo atras da escolha
-  tela = TELA_HOME;
-  menu_definir_destino(MENU_INICIO);
+static int perfilPrecisaSincronizar(SyncEstado estado) {
+  // A dispensa automática só acontece depois que o primeiro ciclo terminou.
+  // Repeti-lo aqui invalidaria a confirmação de PIN que permitiu a dispensa.
+  return estado != SYNC_PRONTO || !perfis_sem_escolha();
+}
+
+static void appDestinoInicial(void) {
+  if (perfis_precisa_escolher()) return;
   if (ajustes_tela_inicial() == AJ_TELA_GUIA_AO_VIVO && appLiveTvPermitida() &&
       !ajustes_abrir_tocando()) {
     trocarTela(TELA_GUIA);
     if (tela == TELA_GUIA) menu_definir_destino(MENU_GUIA);
   }
+}
+
+static void appAbrirTelaInicialPerfil(void) {
+  avatar_studio_liberar_previas();
+  if (p8HomeVista < 0.002f) trocaCongelar();   // ja vinha surgindo atras da escolha
+  tela = TELA_HOME;
+  menu_definir_destino(MENU_INICIO);
+  if (!estreia21_perfil(SDL_GetTicks())) appDestinoInicial();
 }
 
 static int appTeclaCorIndice(const SDL_Event *e, int *viaRemoto) {
@@ -6209,6 +6232,8 @@ static void salvoParaConta(const CatItem *ci, int salvo) {
 // Finish under the outgoing identity. Selection advances the session epoch
 // immediately afterwards; old jobs may finish but cannot update the new UI.
 static void perfilEncerrarSessao(void) {
+  if (estreia21_aberta()) estreia21_cancelar();
+  if (novidades21_aberto()) novidades21_fechar();
   audioext_perfil("");
   // End input capture before resetting the Home it belongs to. Hit targets
   // from the outgoing frame cannot activate under the destination profile.
@@ -6403,6 +6428,11 @@ int app_iniciar(const char *dirArte) {
   // Antes de tudo que mexe na conta: o login e o sync criam os arquivos que o
   // Começar olha para saber se esta instalacao ja vem de uso anterior.
   comecar_marcar_dados();
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+  estreia21_iniciar(layout_tv_ativo() && !uiPreview);
+#else
+  estreia21_iniciar(layout_tv_ativo());
+#endif
   arranque_etapa("app_iniciar/ajustes_recursos");
   ajustes_recursos(dirArte);
   arranque_etapa("app_iniciar/login_recursos");
@@ -6421,6 +6451,7 @@ int app_iniciar(const char *dirArte) {
   novidades20_dir(dirArte);
   novidades201_dir(dirArte);
   novidades202_dir(dirArte);
+  novidades21_dir(dirArte);
   novcartao_dir(dirArte);
   arranque_etapa("app_iniciar/apoio_dir");
   apoio_dir(dirArte);
@@ -6567,6 +6598,7 @@ int app_iniciar(const char *dirArte) {
     arranque_etapa("app_iniciar/login_iniciar");
     login_boot_iniciar();
     login_iniciar();
+    estreia21_login(SDL_GetTicks());
   }
   arranque_etapa("app_iniciar/fim");
   return 1;
@@ -6779,7 +6811,7 @@ int app_no_login(void) { return tela == TELA_LOGIN; }
 int app_na_home(void) {
   return tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() &&
          !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() &&
-         !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !calibra_aberta() && !dicascontrole_ocupado();
+         !apresentacao21() && !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !calibra_aberta() && !dicascontrole_ocupado();
 }
 
 // ONDE A AZUL/CH+ ABRE O PAINEL DE SALVOS/AVISOS (dono, 04/10: "tem que dar
@@ -7178,7 +7210,7 @@ static void abrirEstiloPaginaDetalhe(void) {
 }
 
 static int appLembreteAdiado(void) {
-  return travaui_aberta() || travaui_pin_ativo() || g5ui_camada_bloqueante() ||
+  return apresentacao21() || travaui_aberta() || travaui_pin_ativo() || g5ui_camada_bloqueante() ||
          companionui_aberta() || home_sair_modal_aberto() ||
          rewatchui_confirmar_aberta() || player_duracao_divergente_aberta();
 }
@@ -7190,7 +7222,7 @@ static int conquistasEmPrimeiroPlano(void) {
 }
 
 static int celebracaoCoberta(void) {
-  return ilha_janela_suspensa() || registro_aberto() || tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
+  return apresentacao21() || ilha_janela_suspensa() || registro_aberto() || tela == TELA_LOGIN || tela == TELA_ESCOLHA_PERFIL ||
          (conquistas_aberto() && conquistasEmPrimeiroPlano()) || trilhas_aberta() ||
          (player_aberto() && !player_visivel()) || travaui_aberta() ||
          travaui_transicao_ativa() || companionui_aberta() || pessoas_aberto() ||
@@ -7244,18 +7276,30 @@ void app_evento(const SDL_Event *e) {
   // OK segurado no Login e um gesto so ate o KEYUP, em qualquer tela
   // (okgesto.h). PRIMEIRO de tudo: nenhum atalho ou painel abaixo pode comer
   // o KEYUP ou o aviso de perda de foco que soltam o gesto.
+  int retido21 = estreia21_gesto(e);
+  // Uma troca durante a pressão pode ter deixado o mesmo OK registrado na
+  // tela de origem. Entregue a soltura aos filtros antes de descartá-la.
+  if (retido21 && e->type != SDL_KEYUP) return;
   if (companionui_gesto(e)) return;
   if (spainel_gesto(e)) return;
   if (amigoperfil_gesto(e) || pessoas_gesto(e)) return;
   if (conquistas_aviso_ok_retido(e)) return;
   { static OkGesto okLogin;
-    if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN ? (int)TELA_LOGIN : -1, (int)tela))
+    if (okgesto_filtrar(&okLogin, e, tela == TELA_LOGIN && !estreia21_capa() ? (int)TELA_LOGIN : -1, (int)tela))
       return;
     if (okCanceladoFiltrar(e)) return;
     // O Comecar segue o mesmo gesto para o OK e o Back, antes do teclado da TV
     // e do cartao do celular que ele hospeda (comecar.h).
     if (comecar_gesto(e)) return;
-    if (perfilsel_gesto(e, tela == TELA_ESCOLHA_PERFIL)) return;
+    if (perfilsel_gesto(e, tela == TELA_ESCOLHA_PERFIL) || retido21) return;
+    // Um controle segurado na migração nunca pode começar a tocar a Home.
+    if (!registro_aberto() && !player_aberto() && e->type != SDL_QUIT && e->type != SDL_APP_TERMINATING) {
+      if (novidades21_aberto()) { novidades21_evento(e); return; }
+      if (estreia21_aberta() && !companionui_aberta() && !comecar_aberto()) {
+        estreia21_evento(e);
+        return;
+      }
+    }
     // MINIMIZED so chega aqui para soltar o gesto (main.c): nada mais o via.
     if (e->type == SDL_WINDOWEVENT && e->window.event == SDL_WINDOWEVENT_MINIMIZED) return; }
 #ifdef NV_TPK
@@ -7503,7 +7547,7 @@ void app_evento(const SDL_Event *e) {
   if (sensepag_aberta()) { sensepag_evento(e); return; }
   if (comecar_aberto()) {
     comecar_evento(e);
-    if (comecar_pedido() == COMECAR_PEDIU_TOUR) novidades20_abrir(loginNovo);
+    if (comecar_pedido() == COMECAR_PEDIU_TOUR) novidades21_abrir_nova(SDL_GetTicks());
     return;
   }
   if (novcartao_aberto()) {
@@ -7638,7 +7682,9 @@ void app_evento(const SDL_Event *e) {
   // resto do app nao tem dado nenhum para operar. A escolha de perfil vem logo
   // depois, porque e ela que define para QUEM o resto do app vai sincronizar.
   if (tela == TELA_LOGIN) {
+    if (estreia21_capa() && estreia21_evento(e)) return;
     login_evento(e);
+    if (estreia21_capa()) estreia21_retorno_login();
     if (loginRetornoTela >= 0 && login_pediu_voltar()) {
       Tela dest = (Tela)loginRetornoTela;
       loginRetornoTela = -1;
@@ -8282,7 +8328,8 @@ static const char *homeTrailerBloqueio(void) {
   if (calibra_aberta()) return "calibra";
   if (sensecard_aberta()) return "sense-card";
   if (sensepag_aberta()) return "sense-page";
-  if (comecar_aberto()) return "comecar";
+  if (comecar_aberto() || estreia21_aberta()) return "comecar";
+  if (novidades21_aberto()) return "whats-new";
   if (conquistas_aberto()) return "achievements";
   if (novidades_aberto() || novidades11_aberto() || novidades12_aberto() ||
       novidades13_aberto() || novidades131_aberto() || novidades132_aberto() ||
@@ -8956,14 +9003,9 @@ static void companionPublicarEstado(void) {
   CompEstadoTela st;
   memset(&st, 0, sizeof st);
   st.perfil = perfis_ativo();
-  {
-    const ContaPerfil *pa = perfis_item_ativo();
-    if (pa && pa->nome[0]) compCopiar(st.perfilNome, sizeof st.perfilNome, pa->nome);
-  }
   st.infantil = perfil_infantil_ativo() ? 1 : 0;
 
-  if (tela == TELA_LOGIN || !login_concluido() ||
-      tela == TELA_ESCOLHA_PERFIL || !perfilsel_concluido()) {
+  if (compEscolhaPendente()) {
     st.emEscolha = 1;
     compCopiar(st.tela, sizeof st.tela, "escolha");
     companion_publicar_estado(&st);
@@ -8981,6 +9023,19 @@ static void companionPublicarEstado(void) {
     return;
   }
 
+  if (apresentacao21()) {
+    // A folha pedida no controle precisa de autorização para gerar o código.
+    // Continua sem título, busca, teclado ou comandos remotos na revisão.
+    st.perfilNome[0] = 0;
+    st.emEscolha = !estreia21_companion_ativo();
+    compCopiar(st.tela, sizeof st.tela, st.emEscolha ? "escolha" : "home");
+    companion_publicar_estado(&st);
+    return;
+  }
+  {
+    const ContaPerfil *pa = perfis_item_ativo();
+    if (pa && pa->nome[0]) compCopiar(st.perfilNome, sizeof st.perfilNome, pa->nome);
+  }
   companionAcento(&st);
   compCofreCampo(&st);
 
@@ -9207,7 +9262,7 @@ static void salvarAlternarIndice(int idx) {
 }
 
 static void companionExecutarCmd(const CompCmd *cmd, Uint32 agora) {
-  if (!cmd || compRestritoAtual()) return;
+  if (!cmd || compRestritoAtual() || apresentacao21()) return;
   switch (cmd->tipo) {
     case COMP_CMD_PLAY:
     case COMP_CMD_PAUSA:
@@ -9439,7 +9494,7 @@ static void companionSincronizarContexto(void) {
   static int  diaInit, diaTotal = -1;
   static unsigned diaGen;
 
-  if (compRestritoAtual()) {
+  if (compRestritoAtual() || apresentacao21()) {
     if (grAtivo) {
       companion_definir_grupo("", "", "", 0, 0);
       grAtivo = 0; grCod[0] = grFase[0] = grVenc[0] = '\0'; grMembros = grProntos = -1;
@@ -9570,17 +9625,32 @@ static void pendrivePasso(Uint32 agora) {
   }
 }
 #include "companionconvite.inc"
+static void companionConviteEstreia(void) {
+  if (estreia21_pediu_companion() && celularesPermitidos()) {
+    if (companion_tem_vinculo()) companionui_abrir_gerenciar();
+    else companionui_abrir_convite();
+    if (companionui_aberta() && dados_gravar("companion-convite-21.txt", "1")) dados_sincronizar_logo();
+  }
+}
+#if defined(AJUSTES_TESTE) && defined(NV_SHOT_HOOKS)
+void app_teste_convite_estreia(void) { companionConviteEstreia(); }
+int app_teste_comp_restrito(void) { return compRestritoAtual(); }
+int app_teste_perfil_sincronizar(SyncEstado estado) { return perfilPrecisaSincronizar(estado); }
+#endif
 static void companionPasso(float dt, Uint32 agora) {
+  companionConviteEstreia();
   if ((companionui_aberta() || companionui_folha_fechando()) && !celularesPermitidos())
     companionui_fechar_imediato();
   if (grupoui_visivel() && !grupoNaSessaoAtual()) fecharGrupo();
 
+  // Publicar antes de drenar o socket. Uma nova exigência de PIN já vale
+  // neste quadro, mesmo que o seletor só desenhe no próximo.
+  companionSincronizarContexto();
+  companionPublicarEstado();
   companion_atualizar(agora);
   // A porta do Perfil já avança T-01 e T8. As demais entradas são globais.
   if (tela != TELA_PERFIL || !perfil_celulares_abertos()) companionui_atualizar(dt, agora);
   if (companionui_digitar_conectou()) { digitarcel_chamar(); busca_celular_novo(); spot_celular_novo(); }
-  companionSincronizarContexto();
-  companionPublicarEstado();
   { int b = ilhasinais_pediu_digitar();   // o aviso aberto na ilha do relogio
     if (b == 1) digitarcel_chamar();
     else if (b == 2) { if (spot_aberto()) spot_teclado_da_tv(); else if (tela == TELA_BUSCA) busca_teclado_da_tv(); } }
@@ -9589,13 +9659,13 @@ static void companionPasso(float dt, Uint32 agora) {
   if (!compRestritoAtual() && sessao_logada()) {
     CompConfirmacao conf;
     CompCmd cmd;
-    if (!companionui_aberta() && !central_aberta() && !registro_aberto() && !tecladocel_aberta() &&
+    if (!apresentacao21() && !companionui_aberta() && !central_aberta() && !registro_aberto() && !tecladocel_aberta() &&
         !ajustes_celular_pareando() && companion_pegar_confirmacao(&conf)) {
       companionui_abrir_confirmacao(&conf);
     }
     while (companion_pegar_cmd(&cmd))
       companionExecutarCmd(&cmd, agora);
-    compCofrePasso();
+    if (!apresentacao21()) compCofrePasso();
   }
 
   if (!companionui_aberta()) {
@@ -10609,6 +10679,9 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
   estatvivo_atualizar(agora);
+  estreia21_atualizar(dt, agora);
+  novidades21_atualizar(dt, agora); // também recolhe o fio da trilha depois da saída
+  if (estreia21_pediu_inicio() && tela == TELA_HOME && sessao_logada()) appDestinoInicial();
   companionPasso(dt, agora);
   // OK na vitrine da tela de descanso (descanso.h): abre o titulo, so com a
   // Home na frente. Em outra tela o OK so acordou.
@@ -10620,7 +10693,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // OK segurado em "Buscar" (menu.c) abre por aqui, no quadro em que cruza.
   spot_atualizar(dt, agora);
   celb_atualizar(dt);
-  pecatv_atualizar(dt, !player_aberto() && tela != TELA_LOGIN && !novidades20_aberto() && !comecar_aberto());
+  pecatv_atualizar(dt, !apresentacao21() && !player_aberto() && tela != TELA_LOGIN && !novidades20_aberto() && !comecar_aberto());
   if (menu_pediu_spotlight() && spotPode()) spotAbrir(0);
   if (spot_aberto() && !spotPode()) spot_fechar();
   cancelarFonteSeSaiu();
@@ -10675,6 +10748,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // instante em que o servidor respondeu. Assim a home nunca abre com uma
     // sessao pela metade.
     if (login_concluido()) {
+      estreia21_fim_login();
       loginRetornoTela = -1;
       login_permitir_voltar(0);
       // Logo apos entrar, o primeiro ciclo de sync: e ele que descobre quantos
@@ -10692,6 +10766,7 @@ void app_atualizar(float dt, Uint32 agora) {
       perfilsel_iniciar();
       menu_definir_destino(MENU_INICIO);
     } else if (login_convidado_concluido() || login_upgrade_dispensado()) {
+      estreia21_fim_login();
       loginRetornoTela = -1;
       login_permitir_voltar(0);
       if (!perfilSessaoAplicada || perfis_sessao_geracao() != perfilSessaoAplicada) {
@@ -10720,6 +10795,7 @@ void app_atualizar(float dt, Uint32 agora) {
     perfilSessaoAplicada = 0;
     tela = TELA_LOGIN;
     login_iniciar();
+    estreia21_login(agora);
     return;
   }
 
@@ -10804,6 +10880,7 @@ void app_atualizar(float dt, Uint32 agora) {
         trocaCongelar();
         tela = TELA_LOGIN;
         login_iniciar();
+        estreia21_login(agora);
         return;
       }
       // Voltar = "segue com quem ja estava". So vale quando ha uma escolha
@@ -10846,7 +10923,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // after the check above ran. Stay one frame so that check opens it;
     // otherwise discovery refuses every round of the unopened session.
     if (perfilsel_concluido() && perfis_sessao_geracao() == perfilSessaoAplicada) {
-      sync_iniciar();
+      if (perfilPrecisaSincronizar(sync_estado())) sync_iniciar();
       appAbrirTelaInicialPerfil();
     }
     return;
@@ -10896,6 +10973,8 @@ void app_atualizar(float dt, Uint32 agora) {
   // sempre nessa primeira sessao.
   if (tela == TELA_HOME && !player_aberto() && !detail_aberto() &&
       perfis_precisa_escolher()) {
+    estreia21_cancelar();
+    novidades21_fechar();
     player_descartar_retido();
     tela = TELA_ESCOLHA_PERFIL;
     perfilAntes = perfis_ativo();
@@ -10928,21 +11007,24 @@ void app_atualizar(float dt, Uint32 agora) {
   // A CALIBRACAO (calibra.h) vem depois de todos eles: so com a Home limpa.
   calibra_decidir(homeTrailerBloqueio() == NULL);
   if (ajustes_pediu_calibrar()) calibra_abrir();
-  novcartao_decidir(tela == TELA_HOME && homePronta, player_aberto(), detail_aberto());
+  // Na TV a capa, a revisão e o guia da 2.1 substituem os cartões automáticos.
+  if (!estreia21_habilitada() && !apresentacao21())
+    novcartao_decidir(tela == TELA_HOME && homePronta, player_aberto(), detail_aberto());
   if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto()) {
     // O COMECAR da 2.1 primeiro: e ele o primeiro uso. Quando abre, o guia da
     // 2.0 fica so gravado (novidades20_suprimir) — o tour sai do proprio
     // Comecar — e a fila antiga nao abre nada embaixo dele.
-    comecar_decidir(loginNovo);
-    if (comecar_aberto()) novidades20_suprimir();
+    if (!estreia21_habilitada() && !apresentacao21()) comecar_decidir(loginNovo);
+    if (comecar_aberto() || estreia21_habilitada()) novidades20_suprimir();
   }
-  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !comecar_aberto()) {
+  if (!estreia21_habilitada() && !apresentacao21() && tela == TELA_HOME && homePronta &&
+      !player_aberto() && !detail_aberto() && !comecar_aberto()) {
     // A 2.0.2 antes da 2.0.1: ela substitui o cartao da 2.0.1.
     novidades202_primeira_vez();
     novidades201_primeira_vez();
     novidades20_primeira_vez();
   }
-  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !companionui_aberta() && !dicascontrole_ocupado()) {
+  if (!apresentacao21() && tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !companionui_aberta() && !dicascontrole_ocupado()) {
     // Esta e a primeira explicacao da versao: aparece antes dos demais
     // cartoes de onboarding. Depois de OK, o bloco abaixo continua a fila
     // antiga no quadro seguinte.
@@ -11085,7 +11167,9 @@ void app_atualizar(float dt, Uint32 agora) {
   }
 
 #ifndef NV_TOUCH_UI
-  companionOferecerNaHome(agora);
+  // O Fluxo 00 já oferece a explicação e o pareamento na própria página.
+  // Respeitar quem escolheu ir direto ao Início.
+  if (!estreia21_habilitada()) companionOferecerNaHome(agora);
 #endif
 
   // E o ciclo automatico — nunca com o player aberto: rajada de HTTP no meio
@@ -11336,7 +11420,7 @@ void app_atualizar(float dt, Uint32 agora) {
   }
   { DeepLink dl;
     if (tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL &&
-        !desc_titulo_buscando() && deeplink_pegar(&dl)) deeplinkAbrir(&dl); }
+        !apresentacao21() && !desc_titulo_buscando() && deeplink_pegar(&dl)) deeplinkAbrir(&dl); }
   // Da pagina do titulo, um titulo escolhido no painel de Salvos/avisos TROCA a
   // pagina (a de baixo fecha seca). So esse pedido: os demais seguem de fora.
   abrirTituloDoPainel();
@@ -11431,6 +11515,7 @@ void app_atualizar(float dt, Uint32 agora) {
       ponteiro_ocultar();
       tela = TELA_LOGIN;
       login_iniciar();
+      estreia21_login(agora);
       login_permitir_voltar(1);
     }
     if (tela == TELA_CACA && cacaui_pediu_busca()) {
@@ -11648,7 +11733,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // e o cartao de novo, com o foco no guia.
   // Ajustes › Sobre e ajuda › Novidades 2.0: o guia por cima de Ajustes, do
   // comeco; ao fechar, Ajustes continua onde estava.
-  if (tela == TELA_AJUSTES && ajustes_pediu_novidades20()) novidades20_abrir(0);
+  if (tela == TELA_AJUSTES && ajustes_pediu_novidades20()) novidades21_abrir(agora);
   if (tela == TELA_AJUSTES && ajustes_pediu_dicascontrole()) dicascontrole_abrir();
   if (tela == TELA_AJUSTES) { char frase[140]; if (ajustes_pediu_sense(frase, sizeof frase)) senseui_abrir_frase(frase); }
   if (tela == TELA_AJUSTES && ajustes_pediu_sessao_sala()) salaui_abrir();
@@ -11831,6 +11916,8 @@ void app_atualizar(float dt, Uint32 agora) {
   if (menu_pediu_trocar() || (tela == TELA_AJUSTES && ajustes_pediu_trocar_perfil()) ||
       (roteiro_pediu_trocar_perfil && roteiro_pediu_trocar_perfil())) {
     player_descartar_retido();
+    estreia21_cancelar();
+    novidades21_fechar();
     fontevolta_esquecer("troca de usuario");
     trocaCongelarTudo();
     invalidarPerfil();
@@ -12780,7 +12867,7 @@ void app_atualizar(float dt, Uint32 agora) {
   acertaFotosPasso(agora);
   fitPassivaPermitir();
   addonguia_atualizar(tela == TELA_HOME && homePronta && !player_aberto() &&
-      !detail_aberto() && !resolver_aberto() && !novcartao_aberto() && !comecar_aberto());
+      !apresentacao21() && !detail_aberto() && !resolver_aberto() && !novcartao_aberto() && !comecar_aberto());
   {
     int p = addonguia_pedido();
     if (p == AGP_FONTES && player_aberto()) {
@@ -13468,7 +13555,7 @@ void app_atualizar(float dt, Uint32 agora) {
   conquistas_atualizar(dt, agora);
   // O pedido de tour sai de ok() (tecla ou ponteiro): conferir aqui cobre os
   // dois caminhos sem duplicar — comecar_pedido consome.
-  if (comecar_pedido() == COMECAR_PEDIU_TOUR) novidades20_abrir(loginNovo);
+  if (comecar_pedido() == COMECAR_PEDIU_TOUR) novidades21_abrir_nova(SDL_GetTicks());
   novidades201_atualizar(dt, agora);
   novidades202_atualizar(dt, agora);
   if (passoVez(PASSO_AVISOS)) resolver_atualizar(dt, agora);
@@ -13618,7 +13705,10 @@ static void trocaCongelarCom(int tudo) {
   gfx_mini_comecar(&novo, 0.0f, 0.0f, esc);
   gfx_opacidade_grupo = 1.0f;
   gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B, 1.0f);
-  if (tela == TELA_LOGIN) login_desenhar(agora);
+  if (tela == TELA_LOGIN) {
+    if (estreia21_capa()) estreia21_desenhar(agora);
+    else login_desenhar(agora);
+  }
   else if (tela == TELA_ESCOLHA_PERFIL) perfilsel_desenhar(agora);
   else if (sala) juntosui_desenhar(agora);
   else {
@@ -13762,7 +13852,11 @@ static void desenharAtrasDoPainel(void *ctx) {
 
 static void desenharTelas(Uint32 agora) {
   if (tela == TELA_LOGIN) {
-    if (!trocaSoCopia()) { login_desenhar(agora); trocaDesenhar(); }
+    if (!trocaSoCopia()) {
+      if (estreia21_capa()) estreia21_desenhar(agora);
+      else login_desenhar(agora);
+      trocaDesenhar();
+    }
     return;
   }
   if (tela == TELA_ESCOLHA_PERFIL) {
@@ -14071,6 +14165,17 @@ void app_desenhar(Uint32 agora) {
     return;
   }
   // O COMECAR da 2.1 e tela inteira e opaco, como o guia da 2.0.
+  if (apresentacao21() && !comecar_aberto() && !registro_aberto() && !player_aberto()) {
+    gfx_sem_recorte();
+    ponteiro_camada();
+    if (novidades21_aberto()) novidades21_desenhar(agora);
+    else {
+      estreia21_desenhar(agora);
+      if (companionui_aberta()) { ponteiro_camada(); companionui_desenhar(agora); }
+      if (companionui_folha_fechando()) companionui_desenhar_folha_saida();
+    }
+    return;
+  }
   if (comecar_aberto() && !registro_aberto() && !player_aberto()) {
     gfx_sem_recorte();
     gfx_cor((GfxRect){0, 0, NV_TELA_W, NV_TELA_H}, 0,
@@ -14497,12 +14602,15 @@ int app_central_pode(void) {
          !registro_aberto() && !spot_aberto() &&
          !teclado_aberto() && !diagnostico_intro_aberto() && !novidades20_aberto() &&
          !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() &&
-         !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() &&
+         !apresentacao21() && !resolver_aberto() && !comecar_aberto() && !conquistas_aberto() && !trilhas_aberta() &&
          !dicascontrole_ocupado() && !companionui_aberta() && !grupoui_aberta() &&
          (!calibra_aberta() || player_aberto());   // sob o video ela nem aparece
 }
 
 void app_encerrar(void) {
+  novidades21_liberar();
+  estreia21_liberar();
+  avatar_studio_liberar_previas();
   if (atomic_load(&celTarefa) != 0) celTarefaColher(0);
   conquistas_aviso_fechar();
   player_som_platina_encerrar();

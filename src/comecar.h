@@ -27,11 +27,21 @@
 // Uma vez no arranque, ANTES do login e do sync: anota se a instalacao ja tinha
 // dados de pessoa (sessao, perfis, progresso). Quem tem nunca ve o Começar.
 void comecar_marcar_dados(void);
+int comecar_possuia_dados(void);
 // Uma vez, com a home de pe. `loginNovo` = 1 quando a conta entrou agora por
 // login, 0 quando a sessao veio restaurada (ver comecarregra_decidir).
 void comecar_decidir(int loginNovo);
 // Abre o fluxo completo de qualquer lugar (Ajustes › Sobre e ajuda).
 void comecar_abrir(void);
+
+// A estreia pode usar só o painel de um serviço dos passos 2 e 3.
+// Voltar e Concluir devolvem o controle sem gravar nem decidir o Começar.
+enum { COMECAR_STREMIO = 1, COMECAR_AIOM, COMECAR_TRAKT, COMECAR_SIMKL };
+int comecar_servico_permitido(void);
+int comecar_abrir_servico(int servico);
+void comecar_cancelar_servico(void);
+// Contagem da última importação aplicada nesta visita ao perfil, ou NULL.
+const char *comecar_importado(int servico);
 
 int  comecar_aberto(void);
 int  comecar_visivel(void);

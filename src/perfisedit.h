@@ -27,6 +27,8 @@
 // Só o seletor de TV do Fluxo00 pede a lista vertical e o teclado de seis colunas.
 enum { PERFISEDIT_ADICIONAR = 1, PERFISEDIT_FLUXO00 = 2 };
 void perfisedit_abrir(int opcoes);
+// Primeira abertura após a autorização. Nunca entra na grade nem oferece exclusão.
+int perfisedit_abrir_ativo(void);
 int  perfisedit_aberto(void);
 int  perfisedit_em_studio(void);
 // De quem é a luz atrás do modal: o índice do perfil em edição, ou um destes.

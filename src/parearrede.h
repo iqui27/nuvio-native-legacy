@@ -15,6 +15,11 @@ const char *parear_rede_codigo(void);
 // "exemplo.com/c": onde quem ajuda digita o codigo.
 const char *parear_rede_pagina(void);
 int parear_rede_falhou(void);
+// Rota configurada e endereço aceito para pareamento. NULL consulta só a
+// configuração do pacote enquanto o login prepara o endereço.
+int parear_rede_disponivel(const char *urlLogin);
+// Validade do código remoto atual (legado ou D64). -1 sem código, 0 vencido.
+int parear_rede_restante(void);
 // Segundos restantes no contrato D64, 0 vencido e -1 antes da negociação/legado.
 int parear_rede_d64_restante(void);
 // Esquece codigo e tentativas (a tela de login abriu de novo).

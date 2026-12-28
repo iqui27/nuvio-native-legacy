@@ -96,6 +96,7 @@ static void testar_dedup_e_privacidade(void) {
   /* Enter profile choice -> bumps geracao (1 -> 2), clears queues, scrubs consulta/titulo. */
   st.emEscolha = 1;
   assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(m.estado.perfilNome[0] == '\0');
   assert(m.geracao == 2u);
   assert(m.temBusca == 0);
   assert(m.cmdN == 0);
@@ -105,6 +106,7 @@ static void testar_dedup_e_privacidade(void) {
   assert(comp_motor_pegar_cmd(&m, &cmd) == 0);
   assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
   assert(strstr(buf, "\"tela\":\"escolha\"") != NULL);
+  assert(!strstr(buf, "Henrique"));
   assert(strstr(buf, "\"geracao\":2") != NULL);
   assert(strstr(buf, "\"consulta\":\"\"") != NULL);
   assert(strstr(buf, "segredo") == NULL);

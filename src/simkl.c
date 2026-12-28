@@ -669,6 +669,7 @@ static char *pedirComToken(char metodo, const char *caminho, const char *consult
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t cacheGeracao = 1;
+static _Atomic unsigned long long falhaContinuarCred;
 typedef SimklDestino SmkPedido;
 static SmkPedido pedidoCapturar(void) {
   SmkPedido p = {0}; p.sessao = nv_perfil_sessao_ler();
@@ -1454,6 +1455,7 @@ static void esquecerTudo(void) {
   scrobbleZerar();
   pthread_mutex_lock(&trava);
   if (!++cacheGeracao) ++cacheGeracao;
+  falhaContinuarCred = 0;
   listaFioVivo = 0;
   __atomic_store_n(&listaEstado, SMK_OP_NENHUMA, __ATOMIC_RELEASE);
   nPlay = nProx = nPtw = 0;
@@ -3281,6 +3283,11 @@ static long long animeVistoNaSerie(const char *lib, const char *p) {
   return maior;
 }
 
+int simkl_continuar_falhou(void) {
+  unsigned long long cred = falhaContinuarCred;
+  return cred && cred == simklauth_credencial_copiar(NULL, 0);
+}
+
 int simkl_continuar(CatItem *saida, int max) {
   CatItem *prox;
   long long ids[SMK_PLAY_MAX];
@@ -3288,16 +3295,17 @@ int simkl_continuar(CatItem *saida, int max) {
   char *cPlay = NULL, *cAssist = NULL, *cAnime = NULL;
   char proxLocal[SMK_PLAY_MAX][28]; int nProxLocal = 0;
   int n, nP, nA, i, k;
+  unsigned long long cred = simklauth_credencial_copiar(NULL, 0);
   SmkPedido pedido = pedidoCapturar();
   char *lib, *ativ = NULL;
-  int perfil;
+  int perfil, conferida;
   if (!saida || max <= 0 || !pedido.aut[0]) return 0;
   if (max > SMK_PLAY_MAX) max = SMK_PLAY_MAX;
   if ((perfil = pedidoPerfil(pedido)) < 0) return 0;
   // The lists come from the library (status watching); only playback is not
   // in it. Playback is asked again when its own timestamps move
   // (assinarPlayback) or after a write from this app.
-  lib = bibAtualizada(pedido, perfil, &ativ, NULL);
+  lib = bibAtualizada(pedido, perfil, &ativ, &conferida);
   h = assinarPlayback(ativ);
   // A write from this app asks again whatever the timestamps say.
   if (!__atomic_exchange_n(&playSujo, 0, __ATOMIC_ACQ_REL) && pedidoTravar(pedido)) {
@@ -3328,7 +3336,13 @@ int simkl_continuar(CatItem *saida, int max) {
   // fica fora da retomada, como sempre.
   char *cPtwS = bibLista(lib, "shows", "plantowatch");
   char *cPtwA = bibLista(lib, "anime", "plantowatch");
-  if (!pedidoAtual(pedido) || !cPlay || !cAssist || !cAnime) {
+  int atual = pedidoTravar(pedido);
+  if (atual) {
+    // Uma biblioteca antiga preserva a fileira, mas a sincronização segue pendente.
+    falhaContinuarCred = (!conferida || !cPlay || !cAssist || !cAnime) ? cred : 0;
+    pedidoDestravar();
+  }
+  if (!atual || !cPlay || !cAssist || !cAnime) {
     free(ativ); free(lib); free(cPlay); free(cAssist); free(cAnime); free(cPtwS); free(cPtwA); return 0;
   }
   long long simklPausados[SMK_PLAY_MAX] = {0};

@@ -160,7 +160,7 @@ enum { PEX_COR_NOVA_PADRAO = 3 };
 typedef enum { PEX_LISTA, PEX_ACAO, PEX_COR, PEX_CONFIRMA, PEX_SALVANDO, PEX_ERRO, PEX_NOVO, PEX_AVATAR } PEXEstado;
 
 static PEXEstado est;
-static int aberto, foco;
+static int aberto, foco, somenteAtivo;
 static int alvo;             // identidade da conta, -1 para um novo perfil
 static int focoLista, focoChave, direto, ponteiroGradeSuspenso, fluxo00;
 enum { PEX_CHAVE_ADICIONAR = -2 };
@@ -191,7 +191,7 @@ static _Atomic int pexFiosEmVoo;
 #endif
 
 static int podeAdicionar(void) { return perfis_n() < CONTA_PERFIL_MAX && perfis_indice_livre() > 0; }
-static int podeRemover(void) { return perfis_n() > 1; }
+static int podeRemover(void) { return !somenteAtivo && perfis_n() > 1; }
 static int nAcoes(void) { return podeRemover() ? 4 : 3; }
 
 static int posDaChave(int chave) {
@@ -279,6 +279,7 @@ static void abrirNovo(void) {
 void perfisedit_sem_desfoque(int sem) { semDesfoque = sem; }
 
 void perfisedit_abrir(int opcoes) {
+  somenteAtivo = 0;
   int adicionar = opcoes & PERFISEDIT_ADICIONAR;
   fluxo00 = (opcoes & PERFISEDIT_FLUXO00) != 0;
   invalidar();
@@ -310,6 +311,19 @@ void perfisedit_abrir(int opcoes) {
   nivelAtual.est = nivelAnterior.est = est;
 }
 
+int perfisedit_abrir_ativo(void) {
+  const ContaPerfil *p = perfis_item_ativo();
+  if (!p || p->indice < 1 || p->indice > CONTA_PERFIL_MAX || aberto) return 0;
+  perfisedit_abrir(PERFISEDIT_FLUXO00);
+  somenteAtivo = 1;
+  alvo = focoChave = p->indice;
+  est = nivelAtual.est = nivelAnterior.est = PEX_ACAO;
+  foco = PEX_PERSONALIZAR_AVATAR;
+  nivelAtual.foco = foco;
+  nivelAtual.alvo = alvo;
+  return 1;
+}
+
 int perfisedit_aberto(void) { return aberto; }
 int perfisedit_veu(void) {
   if (!aberto) return PERFISEDIT_VEU_GERENCIAR;
@@ -332,6 +346,7 @@ void perfisedit_fechar(void) {
 }
 
 static void voltarLista(void) {
+  if (somenteAtivo) { perfisedit_fechar(); return; }
   est = PEX_LISTA;
   alvo = -1;
   sincronizarLista();
@@ -1258,7 +1273,7 @@ static void desenharAcoes(GfxRect painel, float a) {
   float y = 0;
   if (fluxo00) {
     tituloPainel(painel, p ? p->nome : "", a);
-    dicaTV(painel, "Voltar à lista", a);
+    dicaTV(painel, somenteAtivo ? "Fechar" : "Voltar à lista", a);
   } else y = cabecalho(painel, p ? p->indice : 0, cr, cg, cb, p ? p->nome : "", p ? p->nome : "", a) + NV_SP_BLOCKS;
   int linhas = nAcoes();
   for (int i = 0; i < linhas; i++) {
@@ -1586,7 +1601,7 @@ static void desenharEspera(GfxRect painel, Uint32 agora, float a) {
       GFX_TOK_BYTES(cor), 255, painel.w - 2 * PEX_PAD);
   txt_desenhar_alpha(t, cx - t.w * 0.5f, painel.y + 218.0f, a * GFX_TOK_A(cor));
   if (fluxo00 && erro && !pexCriacaoPendente) {
-    const char *acao = alvo < 0 && nomeValido(nomeNovo) ? "Voltar" : "Voltar à lista";
+    const char *acao = somenteAtivo || (alvo < 0 && nomeValido(nomeNovo)) ? "Voltar" : "Voltar à lista";
     float y = painel.y + painel.h - NV_SP_FLOW00_PANEL - NV_TXT_BODY_SIZE;
     float x = perfis_ui_hint(painel.x + NV_SP_FLOW00_PANEL, y, "OK", acao, 0, a);
     perfis_ui_hint(x + NV_SP_ITEMS, y, "Voltar", acao, 0, a);

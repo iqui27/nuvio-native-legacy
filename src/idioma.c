@@ -435,3 +435,31 @@ const char *i18n(const char *s) {
   // vezes na varredura estatica, e ela erra igual em "Detalhes" e "Cartazes".
   return s;
 }
+
+// Traduções da mesma fala por código de faixa. Aqui o idioma é o da legenda
+// que a pessoa está experimentando, mesmo que o menu use outra língua.
+const char *idioma_amostra_legenda(const char *iso) {
+  static const struct { const char *iso, *fala; } falas[] = {
+    { "pt", "Vamos voltar para casa." }, { "en", "Let’s go home." },
+    { "es", "Volvamos a casa." }, { "de", "Gehen wir nach Hause." },
+    { "ar", "لنعد إلى المنزل." }, { "zh", "我们回家吧。" },
+    { "da", "Lad os tage hjem." }, { "ko", "집에 가자." },
+    { "fr", "Rentrons à la maison." }, { "el", "Πάμε σπίτι." },
+    { "he", "בואו נחזור הביתה." }, { "nl", "Laten we naar huis gaan." },
+    { "hi", "चलो घर चलते हैं।" }, { "hu", "Menjünk haza." },
+    { "id", "Ayo pulang." }, { "it", "Torniamo a casa." },
+    { "ja", "家に帰ろう。" }, { "no", "La oss dra hjem." },
+    { "pl", "Wracajmy do domu." }, { "ro", "Hai să mergem acasă." },
+    { "ru", "Поехали домой." }, { "sv", "Nu åker vi hem." },
+    { "th", "กลับบ้านกันเถอะ" }, { "cs", "Pojďme domů." },
+    { "tr", "Eve dönelim." }, { "uk", "Ходімо додому." },
+    { "vi", "Về nhà thôi." }, { "fi", "Lähdetään kotiin." },
+    { "hr", "Vratimo se kući." }, { "sr", "Hajde da se vratimo kući." },
+    { "bs", "Vratimo se kući." }, { "pt-pt", "Vamos para casa." },
+    { "es-es", "Volvamos a casa." }, { "es-419", "Regresemos a casa." }
+  };
+  if (!iso || !*iso) return NULL;
+  for (size_t i = 0; i < sizeof falas / sizeof *falas; i++)
+    if (!strcmp(iso, falas[i].iso)) return falas[i].fala;
+  return NULL;
+}

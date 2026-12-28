@@ -38,6 +38,7 @@ extern void senseregras_esquecer(void) __attribute__((weak_import));
 extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
 extern void avatar_store_apagar_perfil(int indice) __attribute__((weak_import));
 extern void farolconsent_esquecer_perfil(int indice) __attribute__((weak_import));
+extern void estreia21_esquecer_vaga(int, const char *) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak sensesofa_reavaliar
 #pragma weak senseregras_apagar_perfil
@@ -49,11 +50,13 @@ extern void senseregras_esquecer(void);
 extern void sensebyok_esquecer_tudo(void);
 extern void avatar_store_apagar_perfil(int indice) __attribute__((weak));
 extern void farolconsent_esquecer_perfil(int indice) __attribute__((weak));
+extern void estreia21_esquecer_vaga(int, const char *) __attribute__((weak));
 #endif
 
 static void esquecerPermissaoDaVaga(int indice) {
 #if defined(__GNUC__) || defined(__clang__)
   if (farolconsent_esquecer_perfil) farolconsent_esquecer_perfil(indice);
+  if (estreia21_esquecer_vaga) estreia21_esquecer_vaga(indice, sessao_usuario());
 #else
   (void)indice;
 #endif
@@ -470,7 +473,13 @@ static int puxarPerfisInterno(PedidoPerfis *pedido, PullOrdem *ordemPull) {
         ARRANQUE_AUTO_AGUARDA_CONFIRMACAO, memory_order_acq_rel, memory_order_acquire);
     }
   }
-  atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
+  // A edição do único perfil livre já autorizado continua na mesma tela.
+  // Invalidar o próprio snapshot aqui faria a estreia fechar o editor e
+  // cancelar a geração da leitura antes que os PINs pudessem chegar.
+  // A publicação abaixo sempre substitui a confirmação pela resposta nova.
+  int revalidarEditor = pedido->edicao && n == 1 && lista[0].indice == ativo &&
+                        !perfis_acesso_protegido(&lista[0]);
+  if (!revalidarEditor) atomic_store_explicit(&pinEstadoConfirmado, 0, memory_order_release);
   perfis_sessao_destravar();
 
   lerDono(pedido, novoDono);

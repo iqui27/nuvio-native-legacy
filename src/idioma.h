@@ -29,6 +29,10 @@
 // devolvido vive tanto quanto o programa (tabela estatica).
 const char *i18n(const char *s);
 
+// Uma fala de exemplo para um código de faixa, independente do idioma da
+// interface. Devolve NULL se a faixa não tiver uma amostra específica.
+const char *idioma_amostra_legenda(const char *iso);
+
 // Nome do mes para uma DATA por extenso ("29 de julho de 2026"), mes = 1..12,
 // `nomePt` = o nome portugues que e a chave da tabela. Existe porque russo,
 // ucraniano, polones, tcheco, eslovaco, esloveno, lituano, bosnio, servio e grego

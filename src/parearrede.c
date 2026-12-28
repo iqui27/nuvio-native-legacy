@@ -124,14 +124,21 @@ void parear_rede_passo(const char *urlLogin, int ligado) {
   }
 }
 
-int parear_rede_d64_restante(void) {
+int parear_rede_disponivel(const char *urlLogin) {
+  return base()[0] && (!urlLogin || parear_endereco_ok(urlLogin));
+}
+
+static int restante(int soD64) {
   int s = -1;
   long agora = (long)time(NULL);
   SDL_AtomicLock(&trava);
-  if (parear_codigo_d64(ctl.codigo)) s = ctl.expira > agora ? (int)(ctl.expira - agora) : 0;
+  if (ctl.codigo[0] && (!soD64 || parear_codigo_d64(ctl.codigo)))
+    s = ctl.expira > agora ? (int)(ctl.expira - agora) : 0;
   SDL_AtomicUnlock(&trava);
   return s;
 }
+int parear_rede_restante(void) { return restante(0); }
+int parear_rede_d64_restante(void) { return restante(1); }
 
 const char *parear_rede_codigo(void) {
   char c[16];

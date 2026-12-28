@@ -23,13 +23,6 @@ static float lg_corpo_y(void);
 #define LG_P1_LINHA 96.0f
 #define LG_P1_PAINEL_MIN 440.0f
 
-static const char *const lg_SUB[PASSOS] = {
-  "Cada perfil tem o próprio Continuar, as próprias listas e os próprios Ajustes. Dá para criar outros depois.",
-  "Add-ons, catálogos e o que estava assistindo. Escolha uma; dá para juntar outra depois.",
-  "O Nuvio avisa o tracker quando você termina um episódio e lê de lá o que falta ver. Pode ligar mais de um.",
-  "Arrumamos isto enquanto você lia:",
-};
-
 static void lg_origem(void) {
   lg_ox = LG_ANC(MARGEM) - MARGEM;   // the mock's 120 px on both sides at every text scale
   lg_oy = 0;
@@ -58,7 +51,7 @@ static float lg_sub_y(void)    { return lg_titulo_y() + 67.0f + 18.0f; }
 static float lg_titulo_largura(void) { return passo == 2 ? lg_largura : lg_coluna; }
 static float lg_corpo_y(void) {
   static const float VAO[PASSOS] = { 30.0f, 34.0f, 40.0f, 20.0f };
-  return lg_sub_y() + txt_bloco(TXT_V2_26, i18n(lg_SUB[passo]), 0, 0, 0, 0, 0, lg_titulo_largura(), 34.0f, 0, 3) + VAO[passo];
+  return lg_sub_y() + txt_bloco(TXT_V2_26, subtitulo(), 0, 0, 0, 0, 0, lg_titulo_largura(), 34.0f, 0, 3) + VAO[passo];
 }
 // Right column of the mock (.dir): flush with the right margin.
 static float lg_dir_x(float w) { return lg_ox + MARGEM + lg_largura - w; }
@@ -153,7 +146,7 @@ static int lg_montar(Item *it) {
     }
   }
   lg_rodape(it, &n);
-  return n;
+  return itensServico(it, n);
 }
 
 // ----------------------------------------------------------- foco geometrico
@@ -303,7 +296,7 @@ static void lg_titulo(const char *t, float a) {
   if (txt_tracking(TXT_AJ_NUM64, t, 0, 0, 0, -1, 0, 0, -1.28f) <= w)   // mock letter-spacing -.02em
     txt_tracking(TXT_AJ_NUM64, t, 248, 249, 252, lg_ox + MARGEM, lg_titulo_y(), a, -1.28f);
   else lg_txt_em(TXT_AJ_NUM64, t, lg_ox + MARGEM, lg_titulo_y(), w, 248, 249, 252, a);
-  txt_bloco(TXT_V2_26, i18n(lg_SUB[passo]), 160, 160, 158, lg_ox + MARGEM, lg_sub_y(), w, 34.0f, a, 3);
+  txt_bloco(TXT_V2_26, subtitulo(), 160, 160, 158, lg_ox + MARGEM, lg_sub_y(), w, 34.0f, a, 3);
 }
 
 static void lg_desenha_passo0(float a) {
@@ -716,7 +709,7 @@ static void lg_desenha_passo2(float a) {
     lg_alvo(r, id);
     gfx_opacidade_grupo = grupo;
   }
-  lg_kicker("Escolhemos por você · mude se quiser", lg_ox + MARGEM, lg_corpo_y() + lg_tracker_altura() + 46.0f - 4.0f, a);
+  if (!servico) lg_kicker("Escolhemos por você · mude se quiser", lg_ox + MARGEM, lg_corpo_y() + lg_tracker_altura() + 46.0f - 4.0f, a);
 }
 
 // Mock 3D check (status, never focusable): accent disc with tick (or ring while working), title, detail, hairline.
@@ -830,6 +823,7 @@ static void lg_desenha_rodape(float a) {
     if (id != B_PULAR) fim = fmaxf(fim, it[i].r.x + it[i].r.w);
     else dx = it[i].r.x - T21_GAP_BIG;   // the hint sits left of "Skip all"
   }
+  if (servico) return;
   { const char *d = i18n(DICA[passo]);
     float lw = dx - fim - T21_GAP_BIG, w = fminf(lg_txt_w(TXT_ILHA_SUB, d), lw);
     if (lw > 120.0f) lg_txt_em(TXT_ILHA_SUB, d, dx - w, lg_rodape_centro() - 13.0f, lw, 130, 136, 148, a); }

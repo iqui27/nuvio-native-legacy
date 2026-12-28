@@ -36,6 +36,25 @@ void login_evento(const SDL_Event *e);
 void login_atualizar(float dt, Uint32 agora);
 void login_desenhar(Uint32 agora);
 
+// Primeira abertura da TV. Ative depois de login_iniciar() e continue chamando
+// login_atualizar() por quadro. Enquanto painel() for 1, os eventos e o desenho
+// ficam com o login (inclusive quando a leitura chega sem apertar um botão).
+// Voltar devolve o controle à capa. login_iniciar() desativa esta integração.
+enum { LOGIN_ESTREIA_CELULAR, LOGIN_ESTREIA_EMAIL, LOGIN_ESTREIA_CODIGO };
+typedef struct {
+  int servidor, qr, codigoAtivo, segundos;
+  SesEstado estado;
+  // Textos do quadro atual. codigo já vem formatado e fica vazio fora do
+  // prazo. codigoAtivo indica suporte, segundos fica em -1 sem prazo conhecido.
+  const char *codigo, *pagina, *status;
+} LoginEstreia;
+void login_estreia_ativar(int sim);
+int login_estreia_abrir(int entrada);
+int login_estreia_painel(void);
+LoginEstreia login_estreia_dados(void);
+// r cobre só os módulos. O papel branco e a margem ficam a cargo da capa.
+int login_estreia_qr(GfxRect r, float alfa);
+
 // 1 quando a tela terminou o trabalho dela (ha sessao) e o app deve seguir.
 int  login_concluido(void);
 void login_permitir_voltar(int sim);
@@ -60,6 +79,7 @@ typedef struct {
   SesEmailErro classe;
   int convidado, d64Restante;
   const char *codigoD64;
+  int semCodigo, segundosCodigo;
 } LoginTeste;
 void login_teste_estado(const LoginTeste *t);
 void login_teste_campos(const char *email, const char *senha);

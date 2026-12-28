@@ -133,6 +133,7 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
       !acharValor(a, b, "values", &v, &f) || *v != '{') return mudou;
   ajustesSnapshotAtual();
   for (int i = 0; i < AJ_N; i++) if (ajustePortavel(i) && !ajusteAparelho(i)) {
+    if (e21Preservar(i)) continue;
     const char *p, *end;
     char key[96];
     snprintf(key, sizeof key, "c_%s", CHAVE[i]);
@@ -186,18 +187,25 @@ static int ajustesExtrasAplicar(const char *json, const char *web) {
 }
 
 int ajustes_mesclar_blob(const char *base, char **saida) {
+  int n = ajustes_mesclar_blob_estado(base, saida);
+  return n < 0 ? 0 : n;
+}
+
+int ajustes_mesclar_blob_estado(const char *base, char **saida) {
   char *web = NULL, *ext;
   if (saida) *saida = NULL;
-  if (!base || !*base || !saida || *base != '{') return 0;
+  if (!base || !saida || *base != '{') return -1;
   int n = ajustesMesclarWeb(base, &web);
+  if (n < 0 || (n && !web)) { free(web); return -1; }
   const char *src = web ? web : base, *fim = js_fim(src);
-  if (!fim || fim <= src + 1 || fim[-1] != '}' || !(ext = ajustesExtras())) { free(web); return 0; }
+  if (!fim || fim <= src + 1 || fim[-1] != '}' || fim[strspn(fim, " \t\r\n")] ||
+      !(ext = ajustesExtras())) { free(web); return -1; }
   Jsw patch; jsw_iniciar(&patch); jsw_obj_ini(&patch);
   jsw_chave(&patch, "c_settings_v1"); jsw_bruto(&patch, ext); free(ext);
   const char *id = dados_aparelho_id();
   if (*id) {
     char *device = ajustesDeviceSnapshot();
-    if (!device) { jsw_livre(&patch); free(web); return 0; }
+    if (!device) { jsw_livre(&patch); free(web); return -1; }
     jsw_chave(&patch, "c_devices_v1"); jsw_obj_ini(&patch);
     jsw_chave(&patch, id); jsw_bruto(&patch, device); free(device);
     jsw_obj_fim(&patch);
@@ -206,7 +214,7 @@ int ajustes_mesclar_blob(const char *base, char **saida) {
   const char *p = jsw_texto_final(&patch);
   char *merged = p ? ajJsonMerge(src, fim, p, p + strlen(p)) : NULL;
   jsw_livre(&patch);
-  if (!merged) { free(web); return 0; }
+  if (!merged) { free(web); return -1; }
   if (!strcmp(merged, src)) { free(merged); *saida = web; return n; }
   *saida = merged; free(web);
   return n + 1;

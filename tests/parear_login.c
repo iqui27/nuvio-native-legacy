@@ -31,6 +31,8 @@ const char *sessao_erro_email(void) { return ""; }
 SesEmailErro sessao_erro_email_classe(void) { return SES_EMAIL_ERRO_NENHUM; }
 SesQrMotivo sessao_qr_motivo(void) { return SES_QR_OK; }
 int ajustes_login_codigo(void) { return 1; }
+int parear_rede_disponivel(const char *url) { (void)url; return 1; }
+int parear_rede_restante(void) { return codigo[0] ? 281 : -1; }
 void ajustes_acento(float *r, float *g, float *b) { *r = *g = *b = 1.0f; }
 unsigned ajustes_tinta_sobre_acento(void) { return TINTA_TESTE; }
 void parear_rede_passo(const char *url, int ligado) { (void)url; (void)ligado; }
@@ -73,7 +75,8 @@ int parear_codigo_d64(const char *s) {
     if (s[i] < 'A' || s[i] > 'Z' || s[5 + i] < '0' || s[5 + i] > '9') return 0;
   return 1;
 }
-int parear_rede_d64_restante(void) { return -1; }
+static int segundosD64 = 75;
+int parear_rede_d64_restante(void) { return parear_codigo_d64(codigo) ? segundosD64 : -1; }
 void sessao_convidado_comecar(void) {}
 void sessao_convidado_cancelar(void) {}
 void boot_atualizar(float dt, int red) { (void)dt; (void)red; }
@@ -203,6 +206,40 @@ static void conferirRenovacao(Uint32 inicio, int status) {
   conferirColuna(0, 0);
 }
 
+static void conferirEstreia(void) {
+  estado = SES_AGUARDANDO;
+  codigo = "012 345";
+  pedidos = redeFalhou = 0;
+  login_iniciar();
+  login_estreia_ativar(1);
+  login_atualizar(0, tick);
+  assert(login_estreia_abrir(LOGIN_ESTREIA_CODIGO));
+  assert(!strcmp(login_estreia_dados().codigo, "012 345"));
+  lg21Tocar(LA_RENOVAR, 1);
+  lg21Tocar(LA_RENOVAR, 1);
+  LoginEstreia d = login_estreia_dados();
+  assert(pedidos == 1 && d.qr && !d.codigo[0] && !strcmp(d.status, "Gerando um código novo…"));
+  redeFalhou = 1;
+  login_atualizar(0, tick += 4000);
+  d = login_estreia_dados();
+  assert(d.qr && !d.codigo[0] && !strcmp(d.status, "Código indisponível"));
+  tecla(SDLK_RETURN);
+  assert(pedidos == 2);
+  codigo = "890 123";
+  login_atualizar(0, ++tick);
+  lg21Tocar(LA_CAPA, 1);
+  assert(!login_estreia_painel() && !strcmp(login_estreia_dados().codigo, "890 123"));
+
+  codigo = "GKXP-0017";
+  login_atualizar(0, ++tick);
+  d = login_estreia_dados();
+  assert(d.qr && !strcmp(d.codigo, codigo) && d.segundos == segundosD64);
+  segundosD64 = 0;
+  login_atualizar(0, ++tick);
+  d = login_estreia_dados();
+  assert(!d.qr && !d.codigo[0] && !strcmp(d.status, "Código expirado"));
+}
+
 int main(void) {
   pagina = "parear.exemplo/c";
   assert(!strcmp(lgPaginaExibicao(), "parear.exemplo/c"));
@@ -211,6 +248,7 @@ int main(void) {
   pagina = "parear.exemplo/c";
   conferirRenovacao(1000, 0);
   conferirRenovacao(1001, 503);
+  conferirEstreia();
   puts("parear login: ok");
   return 0;
 }

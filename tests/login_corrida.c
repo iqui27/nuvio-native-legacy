@@ -21,6 +21,8 @@
 //   ui_parear     o 6 digitos (parearrede.c real) da tentativa 1 retido; OK
 //                 abre o formulario; a resposta chega e NAO e publicada; Back:
 //                 o pareamento da tentativa nova e o do endereco novo (c0de2).
+//   ui_estreia    a capa, o QR e o codigo usam a mesma tentativa, inclusive
+//                 durante a renovacao dos numeros pelo servico de pareamento.
 //   ui_signup_retry  (rodada 5) o 1o /auth/v1/signup retido e respondido com
 //                 503 (transitorio: o loginPost repetiria apos 1 s). OK abre o
 //                 formulario, Back: a tentativa velha nao reenvia o signup e
@@ -38,7 +40,7 @@
 
 static int falhas;
 static unsigned relogio = 1000;
-#define CONF(c, o) do { printf("  %-66s %s\n", o, (c) ? "ok" : "FALHOU"); if (!(c)) falhas++; } while (0)
+#define CONF(c, o) do { int ok_ = !!(c); printf("  %-66s %s\n", o, ok_ ? "ok" : "FALHOU"); if (!ok_) falhas++; } while (0)
 
 static const char *pasta(void) { const char *d = getenv("NV_T_DIR"); return d && *d ? d : nvt_dir(); }
 static const char *ctl(void) { const char *d = getenv("NV_T_CTL"); return d && *d ? d : "."; }
@@ -59,7 +61,6 @@ int dados_apagar(const char *nome) {
   char c[600]; snprintf(c, sizeof c, "%s/%s", pasta(), nome); return remove(c) == 0;
 }
 void dados_uuid(char *dst, unsigned tam) { snprintf(dst, tam, "00000000-0000-4000-8000-000000000000"); }
-void trava_invalidar_autorizacoes(void) {}
 const char *i18n(const char *texto) { return texto; }
 
 Uint32 SDL_GetTicks(void) { return relogio; }
@@ -72,6 +73,8 @@ void teclado_tipo(int tipo) { (void)tipo; }
 void teclado_mascarar(int mascara) { (void)mascara; }
 int teclado_mascarado(void) { return 1; }
 int teclado_aberto(void) { return 0; }
+int teclado_fluxo00_ativo(void) { return 0; }
+int teclado_credencial_ime(void) { return 0; }
 void teclado_evento(const SDL_Event *evento) { (void)evento; }
 void teclado_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
 int teclado_resultado(void) { return TECLADO_NADA; }
@@ -209,6 +212,45 @@ static void casoParear(void) {
   CONF(!sessao_logada(), "sem conta");
 }
 
+static void casoEstreia(void) {
+  ctlEscrever("modo", "qr_pendente");
+  login_iniciar();
+  login_estreia_ativar(1);
+  CONF(ate(comParear, 3000), "D00.1 recebe pedido e pareamento sem abrir painel");
+  quadro();
+  LoginEstreia d = login_estreia_dados();
+  CONF(!login_estreia_painel() && d.servidor && d.codigoAtivo && d.qr &&
+       !strcmp(d.codigo, "111 111") && !strcmp(d.pagina, "127.0.0.1/c"),
+       "dados formatados com a pagina recebida");
+  CONF(d.segundos > 0 && d.segundos <= 600 && parear_rede_d64_restante() == -1,
+       "prazo real do codigo sem alterar o contrato D64");
+  CONF(login_estreia_abrir(LOGIN_ESTREIA_CELULAR), "celular abre sobre o QR existente");
+  tecla(SDLK_ESCAPE);
+  CONF(login_estreia_abrir(LOGIN_ESTREIA_CODIGO), "A01.3 abre sobre a mesma tentativa");
+  CONF(!strcmp(login_estreia_dados().codigo, "111 111"), "os mesmos seis numeros");
+  ctlEscrever("portao", "/v1/parear");
+  tecla(SDLK_RETURN);
+  tecla(SDLK_RETURN);
+  CONF(ate(recebido, 3000), "pedido de novo codigo em voo");
+  tecla(SDLK_ESCAPE);
+  d = login_estreia_dados();
+  CONF(!login_estreia_painel() && d.qr && !d.codigo[0],
+       "Back durante a renovacao exibe QR sem os numeros antigos");
+  ctlEscrever("libera", "1");
+  CONF(ate(comParear, 3000), "o codigo renovado chega na capa");
+  quadro();
+  d = login_estreia_dados();
+  CONF(!strcmp(d.codigo, "222 222") && contador("parear") == 2 && ultimoParearDe("c0de1"),
+       "um unico pedido novo para o mesmo endereco");
+  CONF(contador("codigos") == 1 && codigoE("c0de1") && !sessao_logada(),
+       "nenhuma tentativa ou conta extra ao navegar e renovar");
+  CONF(login_estreia_abrir(LOGIN_ESTREIA_EMAIL) && !login_estreia_dados().qr && !comParear(),
+       "abrir e-mail cancela a tentativa e retira o codigo antigo");
+  tecla(SDLK_ESCAPE);
+  CONF(!login_estreia_painel() && ate(comParear, 3000) && codigoE("c0de2") && contador("codigos") == 2,
+       "Back do e-mail cria apenas a tentativa substituta");
+}
+
 static double agoraSeg(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -269,6 +311,7 @@ int main(int argc, char **argv) {
   if (!strcmp(caso, "ui_signup")) casoSignup();
   else if (!strcmp(caso, "ui_email_back")) casoEmailBack();
   else if (!strcmp(caso, "ui_parear")) casoParear();
+  else if (!strcmp(caso, "ui_estreia")) casoEstreia();
   else if (!strcmp(caso, "ui_signup_retry")) casoRetry("qr_signup503", "/auth/v1/signup", "signups", 2, "c0de1");
   else if (!strcmp(caso, "ui_codigo_retry"))
     casoRetry("qr_codigo503", "start_tv_login_session", "codigos", 2, "c0de2");

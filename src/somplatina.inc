@@ -5,6 +5,9 @@
 #include <SDL2/SDL.h>
 #include <math.h>
 #include <string.h>
+#include "som_interface.h"
+
+atomic_int nvSomInterfaceReservado;
 
 enum { PLAT_HZ = 48000, PLAT_N = PLAT_HZ * 9 / 10 };
 
@@ -18,7 +21,8 @@ static struct {
   SDL_Thread *fio;
   SDL_sem *fim;
   SDL_AudioDeviceID saida;
-  SDL_atomic_t pronta, concluida;
+  // A publicação também torna a escrita de saida e a faixa visíveis à UI.
+  atomic_int pronta, concluida;
   int liberada, inicializou, emitida;
 } platSom;
 
@@ -70,8 +74,9 @@ static int SDLCALL platAbrir(void *u) {
 #ifdef NV_TPK
   // Neste alvo só a interface usa áudio SDL. O contato com o serviço
   // opcional da TV e o encerramento do driver ficam no mesmo fio.
-  if (SDL_AudioInit(NULL) < 0) {
-    SDL_AtomicSet(&platSom.concluida, 1);
+  if (SDL_GetCurrentAudioDriver() || SDL_AudioInit(NULL) < 0) {
+    som_interface_devolver();
+    atomic_store(&platSom.concluida, 1);
     return -1;
   }
 #endif
@@ -86,14 +91,15 @@ static int SDLCALL platAbrir(void *u) {
   // Flags zero mantêm a taxa e o formato da callback mesmo com conversão.
   platSom.saida = SDL_OpenAudioDevice(NULL, 0, &spec, NULL, 0);
   if (platSom.saida) {
-    SDL_AtomicSet(&platSom.pronta, 1);
+    atomic_store(&platSom.pronta, 1);
     SDL_SemWait(platSom.fim);
     SDL_CloseAudioDevice(platSom.saida);
   }
 #ifdef NV_TPK
   SDL_AudioQuit();
 #endif
-  SDL_AtomicSet(&platSom.concluida, 1);
+  som_interface_devolver();
+  atomic_store(&platSom.concluida, 1);
   return 0;
 }
 
@@ -104,36 +110,42 @@ static void platColher(void) {
   platSom.fim = NULL;
   platSom.saida = 0;
   platSom.liberada = platSom.emitida = 0;
-  SDL_AtomicSet(&platSom.concluida, 0);
-  SDL_AtomicSet(&platSom.pronta, 0);
+  atomic_store(&platSom.concluida, 0);
+  atomic_store(&platSom.pronta, 0);
 }
 
 int player_som_platina_preparar(void) {
   if (platSom.fio) {
     // Na retomada o fio anterior ainda pode estar fechando a saída.
     // Ocioso ou abrindo, o fio só serve ao pedido se não foi liberado.
-    if (!SDL_AtomicGet(&platSom.concluida)) return !platSom.liberada;
+    if (!atomic_load(&platSom.concluida)) return !platSom.liberada;
     platColher();
   }
+  // celPassoSom repete o pedido no próximo quadro se a saída ainda está em uso.
+  if (!som_interface_reservar()) return 0;
 #ifndef NV_TPK
   if (!platSom.inicializou) {
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return -1;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
+      som_interface_devolver();
+      return -1;
+    }
     platSom.inicializou = 1;
   }
 #endif
   platSom.fim = SDL_CreateSemaphore(0);
-  if (!platSom.fim) return -1;
+  if (!platSom.fim) { som_interface_devolver(); return -1; }
   platSom.fio = SDL_CreateThread(platAbrir, "nv-platina", NULL);
   if (!platSom.fio) {
     SDL_DestroySemaphore(platSom.fim);
     platSom.fim = NULL;
+    som_interface_devolver();
     return -1;
   }
   return 1;
 }
 
 static int platDisponivel(void) {
-  return !platSom.liberada && SDL_AtomicGet(&platSom.pronta);
+  return !platSom.liberada && atomic_load(&platSom.pronta);
 }
 
 int player_som_platina_pronto(void) {
@@ -160,7 +172,7 @@ void player_som_platina_parar(int fadeMs) {
 
 void player_som_platina_liberar(void) {
   if (!platSom.fio) return;
-  if (SDL_AtomicGet(&platSom.concluida)) { platColher(); return; }
+  if (atomic_load(&platSom.concluida)) { platColher(); return; }
   if (platSom.liberada) return;
   platSom.liberada = 1;
   SDL_SemPost(platSom.fim);

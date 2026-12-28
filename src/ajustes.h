@@ -1022,6 +1022,11 @@ int         ajustes_nota_fonte(int pos);
 // blob e o retrato inteiro dela: chave ausente = a conta nao tem idioma (sem
 // isso, os do perfil anterior ficavam valendo). A escolha local nao e tocada.
 int ajustes_aplicar_blob(const char *json);
+// Aplica o blob mantendo apenas as linhas salvas antes do primeiro envio.
+// -1 quando a cópia do perfil ainda não pôde ser lida. O sync deve retentar.
+int ajustes_aplicar_blob_com_locais(const char *json, unsigned *mantidas);
+int ajustes_estreia_pendentes(void);
+int ajustes_estreia_enviada(void);
 // #378: so os idiomas de legenda/audio da conta, para o blob que chega com os
 // ajustes locais protegidos (sync.c nao o aplica). Nao mexe em escolha local.
 // NULL esquece os idiomas da conta (troca de perfil/conta).
@@ -1041,6 +1046,8 @@ int  ajustes_escopo(int op);
 // Migracao unica para o escopo por perfil (ver ajustes.c). Devolve 1 quando rodou.
 int  ajustes_migrar_escopo(void);
 int  ajustes_migrar_escopo_para(const int *perfis, int n, int ativo);
+// Consulta sem gravação. 1 confirmado, 0 ainda sem migração, -1 falha de leitura.
+int  ajustes_escopo_migrado(void);
 // 2.1: copia dos ajustes DO PERFIL (escopos 2 e 3; nunca os da TV) de `origem`
 // para `destino`. Devolve quantas opcoes mudaram no destino, ou -1 se falhou.
 // Nunca toca em credencial; a parte da conta fica como PENDENTE do destino e so
@@ -1067,6 +1074,8 @@ void ajustes_padroes_infantis(int perfil);
 // live under c_settings_v1. Device/display/decoder budgets, local endpoints
 // and credentials are excluded; see ajustePortavel in ajustes_sync.inc.
 int ajustes_mesclar_blob(const char *base, char **saida);
+// O sync precisa distinguir igualdade comprovada (0) de falha de mescla (-1).
+int ajustes_mesclar_blob_estado(const char *base, char **saida);
 // Removes the credential copies that older versions left in the device backup,
 // for every TV in the blob. Returns how many were removed; 0 leaves *saida NULL.
 int ajustes_limpar_segredos(const char *base, char **saida);

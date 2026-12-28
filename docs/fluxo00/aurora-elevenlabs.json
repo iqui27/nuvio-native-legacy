@@ -1,0 +1,192 @@
+{
+  "model_id": "music_v2_5",
+  "composition_plan": {
+    "chunks": [
+      {
+        "text": "[Prelude]",
+        "duration_ms": 6000,
+        "positive_styles": [
+          "instrumental symphonic film score",
+          "60 BPM, broad 3/4 pulse",
+          "contemporary cosmic organ symphony, awe of seeing the earth from space, intimate and luminous",
+          "featured acoustic cathedral pipe organ and full symphony orchestra, detailed scoring stage mix",
+          "start on the first instant with a tender, memorable, arching pipe organ melody on the soft flute stops in G minor",
+          "rounded close grand piano answers high above, a single clear celesta accent",
+          "deep organ pedal blooms into the second bar, bow noise as the strings rise",
+          "deep wide stereo, precise attacks in a vast hall, high fidelity"
+        ],
+        "negative_styles": [
+          "vocals",
+          "choir",
+          "speech",
+          "EDM beat",
+          "trailer sound effects",
+          "corporate pop",
+          "waltz accompaniment",
+          "dark horror",
+          "drone intro",
+          "silence",
+          "long fade in"
+        ],
+        "context_adherence": "high"
+      },
+      {
+        "text": "[First ascent]",
+        "duration_ms": 12000,
+        "positive_styles": [
+          "instrumental symphonic film score",
+          "60 BPM, broad 3/4 pulse",
+          "a neo-romantic orchestral score for space flight, driven by the real pipe organ",
+          "clear singing top line over flowing electric currents of interlocking piano and harp sixteenths",
+          "long legato cellos introduce the theme, French horn answers, inner violas push against the beat",
+          "a gentle low orchestral drum marks the seconds, deep resonant pedal bass",
+          "a fresh chord each bar, warm suspensions give way to a surprising major vista in the second half",
+          "restless movement and a sense of lifting into orbit"
+        ],
+        "negative_styles": [
+          "vocals",
+          "choir",
+          "speech",
+          "EDM beat",
+          "trailer sound effects",
+          "corporate pop",
+          "waltz accompaniment",
+          "static harmony",
+          "ending",
+          "military march"
+        ],
+        "context_adherence": "high"
+      },
+      {
+        "text": "[Panorama]",
+        "duration_ms": 9000,
+        "positive_styles": [
+          "instrumental symphonic film score",
+          "60 BPM, broad 3/4 pulse",
+          "expansive instrumental organ concerto with full live orchestra, first wave of wonder",
+          "the organ opens its principal stops, bold counterpoint between long singing horns and high violins",
+          "quick bubbling clarinet and flute figures pass over rolling harp and piano",
+          "contrabasses and soft timpani across the low end",
+          "sweep upward through luminous changing chords then ease back, save the greatest release for later"
+        ],
+        "negative_styles": [
+          "vocals",
+          "choir",
+          "speech",
+          "EDM beat",
+          "trailer sound effects",
+          "corporate pop",
+          "waltz accompaniment",
+          "brassy fanfare",
+          "final cadence",
+          "synthetic strings"
+        ],
+        "context_adherence": "high"
+      },
+      {
+        "text": "[Weightless interlude]",
+        "duration_ms": 6000,
+        "positive_styles": [
+          "instrumental symphonic film score",
+          "60 BPM, broad 3/4 pulse",
+          "a sudden intimate close up in the same acoustic space, hushed suspended harmony",
+          "a gentle exposed grand piano figure answered by solo cello with real bow texture and vibrato",
+          "the original organ tune as a quiet high echo, harmonics hang in the air",
+          "a vulnerable pause, homesick but hopeful, a heartbeat of space before the climb"
+        ],
+        "negative_styles": [
+          "vocals",
+          "choir",
+          "speech",
+          "EDM beat",
+          "trailer sound effects",
+          "corporate pop",
+          "waltz accompaniment",
+          "drums",
+          "big brass",
+          "full ensemble",
+          "ending"
+        ],
+        "context_adherence": "medium"
+      },
+      {
+        "text": "[Acceleration]",
+        "duration_ms": 9000,
+        "positive_styles": [
+          "instrumental symphonic film score",
+          "60 BPM, broad 3/4 pulse",
+          "urgent emotional symphonic crescendo, the vast pipe organ returns with a mighty bass pedal",
+          "the pulse stays steady as the parts subdivide faster, low strings in sixteenths, soaring violins in contrary motion",
+          "celesta and woodwinds glitter over the climbing strings, trombones swell from below",
+          "pounding concert bass drum and timpani rolls, suspended cymbal rising",
+          "sequence climbs by steps to a held dominant, overwhelming anticipation"
+        ],
+        "negative_styles": [
+          "vocals",
+          "choir",
+          "speech",
+          "EDM beat",
+          "trailer sound effects",
+          "corporate pop",
+          "waltz accompaniment",
+          "loop",
+          "hard clipping",
+          "lead synthesizer",
+          "outro"
+        ],
+        "context_adherence": "medium"
+      },
+      {
+        "text": "[Apotheosis]",
+        "duration_ms": 9000,
+        "positive_styles": [
+          "instrumental symphonic film score",
+          "60 BPM, broad 3/4 pulse",
+          "rapturous full cathedral pipe organ and huge symphony orchestra together at last, radiant major key release",
+          "foreground blazing but warm organ pipes with sub-bass pedal and majestic high registers",
+          "the opening lyrical melody now in the unison horns and first violins, strings rushing underneath, powerful countermelody",
+          "a real orchestral percussion section, cymbal bloom and resonant tubular bells on the crest",
+          "staggering scale, joy mixed with longing, breathtaking final crescendo toward home"
+        ],
+        "negative_styles": [
+          "vocals",
+          "choir",
+          "speech",
+          "EDM beat",
+          "trailer sound effects",
+          "corporate pop",
+          "waltz accompaniment",
+          "military brass",
+          "apocalyptic",
+          "abrasive distortion",
+          "early fade"
+        ],
+        "context_adherence": "high"
+      },
+      {
+        "text": "[Resolution]",
+        "duration_ms": 3000,
+        "positive_styles": [
+          "instrumental symphonic film score",
+          "60 BPM, broad 3/4 pulse",
+          "a single decisive major chord with added ninth on the full pipe organ and orchestra, a clear bright piano overtone above it",
+          "all movement stops on that downbeat",
+          "deep luminous church resonance ringing down into silence, complete ending"
+        ],
+        "negative_styles": [
+          "vocals",
+          "choir",
+          "speech",
+          "EDM beat",
+          "trailer sound effects",
+          "corporate pop",
+          "waltz accompaniment",
+          "rhythm continuing",
+          "abrupt cut",
+          "new phrase"
+        ],
+        "context_adherence": "high"
+      }
+    ]
+  }
+}

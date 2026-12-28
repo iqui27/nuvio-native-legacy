@@ -306,6 +306,7 @@ static void ajustesSnapshotAtual(void) {
     "contorno-21.txt"
   };
   for (size_t i = 0; i < sizeof markers / sizeof *markers; i++) {
+    if (contornoPendente && !strcmp(markers[i], "contorno-21.txt")) continue;
     char *old = dados_ler(markers[i]);
     if (!old || strcmp(old, "1\n")) dados_gravar(markers[i], "1\n");
     free(old);
@@ -326,6 +327,7 @@ static int ajustesDeviceAplicar(const char *json) {
       if (tail == f && n >= 0 && n <= INT_MAX) escalaVersao = (int)n;
     }
     for (int i = 0; i < AJ_N; i++) if (ajusteAparelho(i)) {
+      if (e21Preservar(i)) continue;
       char key[96]; snprintf(key, sizeof key, "c_%s", CHAVE[i]);
       int legacyOpacity = 0;
       if (!ajJsonGet(values, ve, key, &v, &f)) {

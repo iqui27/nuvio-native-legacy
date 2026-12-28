@@ -37,8 +37,10 @@
 #include "tex_cache.h"
 #include "ponteiro.h"
 #include "salvos.h"
+#include "sessao.h"
 #include "simkl.h"
 #include "simklauth.h"
+#include "sync.h"
 #include "teclado.h"
 #include "text.h"
 #include "trakt.h"
@@ -109,7 +111,9 @@ enum { B_VOLTAR = 100, B_PRINC, B_SEC, B_PULAR };
 
 typedef struct { int id; GfxRect r; } Item;
 
-static int   aberto, passo, foco = B_PRINC, pedido, esperaTeclado, decidido, temDados;
+static int   aberto, passo, foco = B_PRINC, pedido, esperaTeclado, decidido, temDados, dadosAnteriores;
+static int servico, iniciouVinculo;
+static struct { uint64_t identidade; int addons, titulos; } importados[2];
 static int   focoAnterior[PASSOS];
 static float entrada, pagina, tempoPasso, focoAnim[B_PULAR + 1];
 static int passoAnterior = -1, sentido, lendoAnterior, fechouBack;
@@ -200,7 +204,7 @@ void comecar_teste_nome(const char *nome) { snprintf(dados.nome, sizeof dados.no
 #define CM_T(campo, real) (real)
 #endif
 
-static int cmTrakt(void) { return CM_T(traktLigado, trakt_ativo()); }
+static int cmTrakt(void) { return CM_T(traktLigado, trakt_ativo() && (!servico || !trakt_sessao_e_morta())); }
 static int cmSimkl(void) { return CM_T(simklLigado, simkl_ativo()); }
 static TraEstado cmTraEstado(void) { return CM_T(traEstado, traktauth_estado()); }
 static SmkEstado cmSmkEstado(void) { return CM_T(smkEstado, simklauth_estado()); }
@@ -260,7 +264,9 @@ int comecar_visivel(void) { return aberto || entrada >= 0.002f; }
 int comecar_passo(void) { return passo; }
 int comecar_foco(void) { return foco; }
 void comecar_teste_esquecer(void) {
-  aberto = 0; entrada = 0.0f; decidido = 0; temDados = 0;
+  aberto = 0; entrada = 0.0f; decidido = 0; temDados = dadosAnteriores = 0;
+  servico = iniciouVinculo = 0;
+  memset(importados, 0, sizeof importados);
   memset(&dados, 0, sizeof dados);
   memset(&antes, 0, sizeof antes);
 }
@@ -290,8 +296,12 @@ static int existe_dado(const char *arq) {
 // Chamada uma vez no arranque, ANTES do login e do sync: eles criam estes
 // arquivos, e ai nao daria mais para distinguir uma instalacao que vem da 2.0.x
 // de uma limpa.
+int comecar_possuia_dados(void) { return dadosAnteriores; }
+
 void comecar_marcar_dados(void) {
-  temDados = existe_dado("sessao.txt") || existe_dado("perfis.txt") || existe_dado("progresso.txt");
+  // Um código QR não concluído pode ter deixado só a sessão anônima.
+  dadosAnteriores = existe_dado("perfis.txt") || existe_dado("progresso.txt");
+  temDados = dadosAnteriores || existe_dado("sessao.txt");
 }
 
 static void carregar(void) {
@@ -304,7 +314,12 @@ static void carregar(void) {
 // Foco inicial de cada passo (parecer UX): nome vazio no campo, senao
 // Continuar; passo 2 na primeira opcao; passo 3 em Continuar; passo 4 em Ir
 // para a Home.
+static int itemServico(void) {
+  return servico - (servico <= COMECAR_AIOM ? COMECAR_STREMIO : COMECAR_TRAKT);
+}
+
 static int foco_padrao(void) {
+  if (servico) return itemServico();
   if (passo == 0) return dados.nome[0] ? B_PRINC : I_NOME;
   if (passo == 1) return I_STREMIO;
   return B_PRINC;
@@ -326,6 +341,7 @@ static void ir_passo(int p) {
 
 static void abrir(void) {
   aberto = 1;
+  servico = iniciouVinculo = 0;
   rostos.perfil = perfis_ativo();
   rostos.identidade = perfis_identidade_geracao();
   rostos.escolheu = 0;
@@ -378,13 +394,54 @@ static void pular(void) {
   gravar_feito();
 }
 
-// Back no passo 1: volta para a tela de onde veio, sem gravar nada.
+static int mesmoPerfil(void) {
+  return perfis_ativo() == rostos.perfil && perfis_identidade_atual(rostos.identidade);
+}
+
+static int vinculando(int id) {
+  if (id == COMECAR_TRAKT) {
+    TraEstado e = cmTraEstado();
+    return e == TRA_PEDINDO || e == TRA_AGUARDANDO;
+  }
+  SmkEstado e = cmSmkEstado();
+  return e == SMK_PEDINDO || e == SMK_AGUARDANDO;
+}
+
+int comecar_servico_permitido(void) {
+  if (!sessao_logada() || perfil_infantil_ativo() || perfil_ajustes_travados(perfis_ativo()) ||
+      (perfis_n() && !perfis_item_ativo())) return 0;
+  // O pull periódico invalida temporariamente o snapshot. Ele não pode
+  // abrir um painel novo nem cancelar o QR de uma visita já autorizada.
+  if (!perfis_pin_snapshot_confirmado()) return servico && mesmoPerfil() && sync_estado() == SYNC_RODANDO;
+  return !perfis_precisa_escolher();
+}
+
+// Back no passo 1 ou no painel avulso: volta para a tela de onde veio.
 static void fechar(void) {
   aberto = 0;
   pedido = COMECAR_PEDIU_NADA;
   fechouBack = 1;
   tempoSaida = 0;
-  importarfluxo_cancelar();
+  if (servico) {
+    if (passo == 1 && mesmoPerfil() && importarfluxo_estado() == IMPF_OK) {
+      int i = servico - COMECAR_STREMIO;
+      importados[i].identidade = rostos.identidade;
+      importados[i].addons = importarfluxo_addons();
+      importados[i].titulos = importarfluxo_titulos();
+    }
+    if (iniciouVinculo && mesmoPerfil() && vinculando(servico)) {
+      if (servico == COMECAR_TRAKT) traktauth_cancelar();
+      if (servico == COMECAR_SIMKL) simklauth_cancelar();
+    }
+    soltar_codigo_stremio();
+    entrada = 0;   // nunca pintar o QR cancelado sobre a estreia
+  }
+  if (!servico || passo == 1) importarfluxo_cancelar();
+  servico = iniciouVinculo = 0;
+}
+
+void comecar_cancelar_servico(void) {
+  if (servico) fechar();
 }
 
 static int importando(void) {
@@ -395,13 +452,18 @@ static int importando(void) {
 // Back (tecla ou botao): passo 1 fecha; passo 2 com importacao em curso
 // cancela e fica; nos demais, volta um passo.
 static void voltar(void) {
-  if (passo == 0) fechar();
+  if (servico || passo == 0) fechar();
   else if (passo == 1 && importando()) importarfluxo_cancelar();
   else ir_passo(passo - 1);
 }
 
 // ------------------------------------------------------------------- rotulos
 static const char *rotulo_botao(int id) {
+  if (servico) {
+    int pronto = passo == 1 ? importarfluxo_estado() == IMPF_OK :
+                 servico == COMECAR_TRAKT ? cmTrakt() : cmSimkl();
+    return i18n(pronto ? "Concluir" : "Voltar");
+  }
   if (id == B_PULAR) return i18n("Pular tudo");
   if (id == B_VOLTAR) return i18n("Voltar");
   switch (passo) {
@@ -431,6 +493,12 @@ static const char *const SUB[PASSOS] = {
   "O Nuvio avisa o tracker quando você termina um episódio e lê de lá o que falta ver. Pode ligar mais de um.",
   "Arrumamos isto enquanto você lia:",
 };
+
+static const char *subtitulo(void) {
+  if (servico == COMECAR_STREMIO) return i18n("Trazer biblioteca e add-ons");
+  if (servico == COMECAR_AIOM) return i18n("Trazer uma configuração existente");
+  return i18n(SUB[passo]);
+}
 
 // ------------------------------------------------------------------- layout
 static float txt_w(TxtEstilo est, const char *s) { return (float)txt_largura(est, s); }
@@ -483,6 +551,19 @@ static int cm_spec(void) {
   return NV_LAYOUT_REAL_W == 1920.0f && NV_LAYOUT_REAL_H == 1080.0f && fabsf(gfx_escala_txt() - 1.0f) < 0.01f;
 }
 
+// No acesso pelo catálogo só o serviço escolhido e o botão de saída
+// participam do desenho, da navegação e dos alvos de ponteiro.
+static int itensServico(Item *it, int n) {
+  if (!servico) return n;
+  it[0].id = itemServico();
+  for (int i = 1; i < n; i++) if (it[i].id == B_PRINC) {
+    it[1] = it[i];
+    it[1].r.x = it[0].r.x;
+    return 2;
+  }
+  return 1;
+}
+
 #include "comecar_legado.inc"
 
 static int montar(Item *it) {
@@ -513,7 +594,7 @@ static int montar(Item *it) {
     }
   }
   rodape(it, &n);
-  return n;
+  return itensServico(it, n);
 }
 
 // ----------------------------------------------------------- foco geometrico
@@ -598,6 +679,10 @@ static void importar(int fonte) {
 }
 
 static void ok(void) {
+  if (servico && (foco != itemServico() || !mesmoPerfil() || !comecar_servico_permitido() ||
+      (passo == 1 && importarfluxo_estado() == IMPF_OK) ||
+      (servico == COMECAR_TRAKT && cmTrakt()) ||
+      (servico == COMECAR_SIMKL && cmSimkl()))) { fechar(); return; }
   if (foco == B_VOLTAR) { voltar(); return; }
   if (foco == B_PULAR) { pular(); return; }
   if (foco == B_PRINC || foco == B_SEC) {
@@ -619,12 +704,26 @@ static void ok(void) {
     else if (foco == I_STREMIO) importar(IMPF_STREMIO);
     else if (foco == I_AIO) importar(IMPF_AIOM);
   } else if (passo == 2) {
+    if (servico && !vinculando(servico)) iniciouVinculo = 1;
     if (foco == I_TRAKT && !cmTrakt()) traktauth_comecar();
     else if (foco == I_SIMKL && !cmSimkl()) simklauth_comecar();
     else if (foco == I_TV) ir_passo(3);
     else if (foco == I_CH_HIST) { if (cmTrakt() || cmSimkl()) desc_refazer_continuar(); else traktauth_comecar(); }
     else if (foco >= I_CH_CW) ajustes_rapido_passo(op_chip(foco), 1);
   }
+}
+
+int comecar_abrir_servico(int id) {
+  if (aberto || id < COMECAR_STREMIO || id > COMECAR_SIMKL || !comecar_servico_permitido() ||
+      (id == COMECAR_TRAKT && cmTrakt() && !trakt_sessao_e_morta()) ||
+      (id == COMECAR_SIMKL && cmSimkl()) || (id <= COMECAR_AIOM && importando())) return 0;
+  abrir();
+  servico = id;
+  passo = id <= COMECAR_AIOM ? 1 : 2;
+  foco = itemServico();
+  if (passo == 1) importar(id == COMECAR_STREMIO ? IMPF_STREMIO : IMPF_AIOM);
+  else ok();
+  return aberto;
 }
 
 // OK E BACK SEGURADOS SAO UM GESTO SO (okgesto.h), por tecla fisica e sem
@@ -678,7 +777,8 @@ void comecar_atualizar(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
   if (comecar_visivel() && cm_spec()) boot_atualizar(dt, red);
   dt = anim_clamp(dt, 0, 0.05f);
-  if (aberto) importarfluxo_passo();
+  if (servico && (!mesmoPerfil() || !comecar_servico_permitido())) fechar();
+  if (aberto && (!servico || passo == 1)) importarfluxo_passo();
   if (aberto && passo == 0 && cm_spec() && layout_tv_ativo()) prepararRosto(dados.cor);
   if (esperaTeclado) {
     int r;
@@ -934,7 +1034,7 @@ static void cabecalho(float a) {
 static void titulo(const char *t, int bruto, float a) {
   if (bruto) com_tracking(CM_TXT(HERO), CM_CAIXA(HERO), t, NV_C_GLASS_FG, CM_X, 184.0f, (float)NV_TRACKING_FLOW00_HERO, a);
   else com_tracking(CM_TXT(HERO), CM_CAIXA(HERO), i18n(t), NV_C_GLASS_FG, CM_X, 184.0f, (float)NV_TRACKING_FLOW00_HERO, a);
-  paragrafo(CM_TXT(BODY_L), 30.0f, i18n(SUB[passo]), NV_C_GLASS_FG_62, CM_X, 263.0f,
+  paragrafo(CM_TXT(BODY_L), 30.0f, subtitulo(), NV_C_GLASS_FG_62, CM_X, 263.0f,
             passo == 2 ? 1680.0f : 820.0f, a, 2);
 }
 
@@ -1031,13 +1131,24 @@ static void codigo_espacado(const char *c, char *dst, size_t tam) {
   else snprintf(dst, tam, "%s", c);
 }
 
-static void texto_importado(char *b, size_t n, int fonte) {
-  int ad = importarfluxo_addons(), sv = importarfluxo_titulos();
+static void contagem_importada(char *b, size_t n, int fonte, int ad, int sv) {
   const char *k;
   if (fonte == IMPF_AIOM) k = ad == 1 ? "Entrou %d add-on." : "Entraram %d add-ons.";   // AIOManager: so add-ons
   else k = ad == 1 ? (sv == 1 ? "Entrou %d add-on e %d salvo." : "Entrou %d add-on e %d salvos.")
                    : (sv == 1 ? "Entraram %d add-ons e %d salvo." : "Entraram %d add-ons e %d salvos.");
   snprintf(b, n, i18n(k), ad, sv);
+}
+static void texto_importado(char *b, size_t n, int fonte) {
+  contagem_importada(b, n, fonte, importarfluxo_addons(), importarfluxo_titulos());
+}
+const char *comecar_importado(int id) {
+  static char texto[2][200];
+  if (id < COMECAR_STREMIO || id > COMECAR_AIOM) return NULL;
+  int i = id - COMECAR_STREMIO;
+  if (!importados[i].identidade || !perfis_identidade_atual(importados[i].identidade)) return NULL;
+  contagem_importada(texto[i], sizeof texto[i], i ? IMPF_AIOM : IMPF_STREMIO,
+                     importados[i].addons, importados[i].titulos);
+  return texto[i];
 }
 
 // Stremio esperando o celular: QR 260, coluna de texto, codigo, status, nota.
@@ -1217,7 +1328,7 @@ static void desenha_passo2(float a) {
     }
     alvo(r, id);
   }
-  kicker("Escolhemos por você · mude se quiser", CM_X, 748.0f, a);
+  if (!servico) kicker("Escolhemos por você · mude se quiser", CM_X, 748.0f, a);
 }
 
 // Resultado (nunca focavel): marcador 36 (aplicado: $glass-seg-on com check;
@@ -1317,6 +1428,7 @@ static void desenha_rodape(float a) {
     if (id == B_PULAR) skipX = it[i].r.x;
     else fim = fmaxf(fim, it[i].r.x + it[i].r.w);
   }
+  if (servico) return;
   if (passo == PASSOS - 1) {   // selo "Voltar" + "Rever o passo anterior"
     TxtLinha b = txt_linha(CM_TXT(MIN), i18n("Voltar"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     GfxRect s = { fim + 16.0f, 965.5f, (float)b.w + 2.0f * (float)NV_SP_IN_BADGE, 22.0f };
@@ -1349,7 +1461,7 @@ void comecar_desenhar(Uint32 agora) {
       ponteiro_camada();
       ponteiro_alvo(0, 0, LG_W, LG_H, NULL, NULL, 0, 0);
     }
-    lg_cabecalho(a);
+    if (!servico) lg_cabecalho(a);
     p = anim_saida(pagina);
     gfx_transformar(0, 0, 1, (1 - p) * T21_GAP_CARD, 0);
     if (passo == PASSOS - 1) lg_desenha_passo3(a * p);
@@ -1377,7 +1489,7 @@ void comecar_desenhar(Uint32 agora) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   }
   login_logo_desenhar(a);
-  cabecalho(a);
+  if (!servico) cabecalho(a);
   int red = ajustes_animacoes_reduzidas();
   float w = NV_MOTION_GLIDE_W * tempoPasso;
   p = red ? fminf(1, tempoPasso * 1000.0f / NV_MOTION_FADE_REDUCED_MS) : 1 - (1 + w) * expf(-w);

@@ -68,6 +68,10 @@ int dados_lote_executar(int (*fn)(void *), void *contexto) {
   return fn ? fn(contexto) : 0;
 }
 
+int dados_lote_tentar(int (*fn)(void *), void *contexto) {
+  return dados_lote_executar(fn, contexto);
+}
+
 __attribute__((weak)) int dados_gravar_lote(const DadosGravacao *gravacoes, int n) {
   for (int i = 0; i < n; i++)
     if (!dados_gravar(gravacoes[i].nome, gravacoes[i].conteudo)) return 0;

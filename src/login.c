@@ -11,6 +11,8 @@
 #include "anim.h"
 #include "layout.h"
 #include "fluxo00_ui.h"
+#include "estreia21_ui.h"
+#include "estreia21_tokens.h"
 #include "teclado.h"
 #include "teclavoltar.h"
 #include "sistexto.h"
@@ -113,6 +115,15 @@ static int d64Visto;
 static char d64Codigo[16];
 static int d64Restante;
 
+// A capa e os painéis de acesso compartilham a tentativa de login. Só a TV
+// habilita o fluxo novo, por abertura. O formulário continua sendo o do app.
+static struct {
+  int ativa, painel, codigo, acao, anterior;
+  Uint32 focoDesde;
+} lg21;
+static int lg21Evento(SDL_Keycode k, int ok, int voltar);
+static void lg21Mostrar(int entrada);
+
 static float glideTempo(float t) {
   float x = NV_MOTION_GLIDE_W * fmaxf(0.0f, t);
   return 1.0f - (1.0f + x) * expf(-x);
@@ -158,7 +169,7 @@ static char paginaMostrada[200];
 static const char *codigoVista(void) { return conteudoAntigo ? codigoMostrado : lgCodigo(); }
 static const char *paginaVista(void) { return conteudoAntigo ? paginaMostrada : lgPagina(); }
 static const char *lgPaginaExibicao(void) { return paginaVista()[0] ? paginaVista() : "nuvio.app/tv"; }
-static int lgConvidado(void) { return layout_tv_ativo() && lgNuvem() && LG_T(convidado, convidadoHabilitado); }
+static int lgConvidado(void) { return !lg21.ativa && layout_tv_ativo() && lgNuvem() && LG_T(convidado, convidadoHabilitado); }
 static int lgRedeFalhou(void) { return LG_T(codigoFalhou, parear_rede_falhou()); }
 static const char *lgErroEmail(void) { return LG_T(erroEmail, sessao_erro_email()); }
 static SesEmailErro lgClasse(void) { return LG_T(classe, sessao_erro_email_classe()); }
@@ -178,7 +189,11 @@ static void lgComecar(void) {
 }
 static int lgRenovar(void) {
 #ifdef AJUSTES_TESTE
-  if (lgTAtivo) { lgTPedidosNovo++; return 1; }
+  if (lgTAtivo) {
+    lgTPedidosNovo++;
+    if (lg21.ativa) { lgT.codigo = ""; lgT.codigoFalhou = 0; }
+    return 1;
+  }
 #endif
   return parear_rede_renovar();
 }
@@ -192,14 +207,22 @@ static void lgEnviarEmail(const char *e, const char *s) {
 // codigo remoto (parear) da tentativa velha e esquecido (geracao nova la).
 static void lgUiEmail(void) {
 #ifdef AJUSTES_TESTE
-  if (lgTAtivo) { lgTUiEmail++; return; }
+  if (lgTAtivo) {
+    lgTUiEmail++;
+    if (lg21.ativa) lgT.estado = SES_DESLOGADO;
+    return;
+  }
 #endif
   sessao_login_ui_email();
   parear_rede_esquecer();
 }
 static void lgUiQr(void) {
 #ifdef AJUSTES_TESTE
-  if (lgTAtivo) { lgTUiQr++; return; }
+  if (lgTAtivo) {
+    lgTUiQr++;
+    if (lg21.ativa) { lgT.estado = SES_PEDINDO; lgT.motivo = SES_QR_OK; }
+    return;
+  }
 #endif
   parear_rede_esquecer();
   sessao_login_ui_qr();
@@ -238,7 +261,7 @@ static struct { char url[512]; int longa, ok, pronto, marca, novo; Qr q; } lgQr;
 static void qrResolver(void) {
   const char *u = lgUrl() ? lgUrl() : "";
   int longa = strlen(u) >= sizeof lgQr.url;
-  int d64 = layout_tv_ativo() && (d64Visto || lgConvidado() || lgEstado() == SES_ESCANEADO);
+  int d64 = !lg21.ativa && layout_tv_ativo() && (d64Visto || lgConvidado() || lgEstado() == SES_ESCANEADO);
   if (lgQr.pronto && d64 == lgQr.novo && longa == lgQr.longa && !strncmp(lgQr.url, u, sizeof lgQr.url - 1)) return;
   lgQr.pronto = 1;
   lgQr.longa = longa;
@@ -320,6 +343,7 @@ static void abrirEmail(void) {
 static void voltarQr(void) {
   modo = LG_QR; vistaAnt = -1; aviso[0] = 0; mostrarErroEmail = 0; esperando = 0;
   apagarTexto(senha, sizeof senha);
+  if (lg21.ativa) senhaVisivel = 0;
   renovando = 0;
   d64Visto = 0; d64Codigo[0] = 0; d64Restante = -1;
   lgQr.pronto = 0;
@@ -716,6 +740,7 @@ void login_boot_iniciar(void) {
 
 void login_iniciar(void) {
   int i;
+  memset(&lg21, 0, sizeof lg21);
   pulso = entradaTempo = sucessoTempo = saida = 0.0f;
   painelW = painelH = painelVW = painelVH = trocaVel = 0.0f;
   troca = codigoOp = codigoChegada = 1.0f;
@@ -806,6 +831,13 @@ static void eventoEmail(SDL_Keycode k, int ok, int voltar) {
   foco = novo;
 }
 
+static void renovarCodigo(void) {
+  if (renovando == 1 || !lgRenovar()) return;
+  snprintf(codigoAnterior, sizeof codigoAnterior, "%s", codigoMostrado);
+  codigoMostrado[0] = 0;
+  renovando = 1; renovandoDesde = SDL_GetTicks();
+}
+
 static void eventoQr(SDL_Keycode k, int ok, int voltar) {
   LgVista v = vista();
   int novo = focoQr;
@@ -874,12 +906,7 @@ static void eventoQr(SDL_Keycode k, int ok, int voltar) {
     case QF_NOVO:
       // NOVO CODIGO: quem ditou errado, ou desconfia que o codigo vazou, troca
       // na hora. Durante a renovacao o OK nao pede outro.
-      if (renovando == 1) break;
-      if (lgRenovar()) {
-        snprintf(codigoAnterior, sizeof codigoAnterior, "%s", codigoMostrado);
-        codigoMostrado[0] = 0;
-        renovando = 1; renovandoDesde = SDL_GetTicks();
-      }
+      renovarCodigo();
       break;
     case QF_RETRY: if (v == LV_D64_EXPIRADO) voltarQr(); else lgComecar(); break;
     case QF_CONVIDADO: lgEntrarConvidado(); break;
@@ -903,8 +930,10 @@ void login_evento(const SDL_Event *e) {
   ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && !e->key.repeat;
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && e->key.repeat) return;
   voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || (permitirVoltar && k == SDLK_BACKSPACE) || e->key.keysym.scancode == NV_SCANCODE_BACK;
+  if (lg21.ativa) voltar = nv_tecla_voltar(e);
   if (voltar && e->key.repeat) return;
   qrResolver();
+  if (lg21.ativa && lg21Evento(k, ok, voltar)) return;
   if (modo == LG_EMAIL && lgNuvem()) eventoEmail(k, ok, voltar);
   else eventoQr(k, ok, voltar);
 }
@@ -947,6 +976,9 @@ void login_atualizar(float dt, Uint32 agora) {
   }
   if (lgEstado() == SES_ESCANEADO) d64Visto = 1;
   qrResolver();
+  if (lg21.ativa && !lg21.painel &&
+      (lgEstado() == SES_ESCANEADO || lgEstado() == SES_TROCANDO || lgLogada()))
+    lg21Mostrar(LOGIN_ESTREIA_CELULAR);
   int red = ajustes_animacoes_reduzidas();
   boot_atualizar(dt, red);
   dt = anim_clamp(dt, 0.0f, 0.05f);
@@ -1016,6 +1048,10 @@ void login_atualizar(float dt, Uint32 agora) {
     vistaAnt = (int)v;
   }
   int visual = modo == LG_EMAIL && lgNuvem() && !lgLogada() ? LV_EMAIL_MOTION : (int)v;
+  // O painel novo não é o cartão antigo. Um erro não deve fazer reaparecer
+  // o QR ou o código anterior durante a animação de saída desse cartão.
+  if (lg21.ativa && (visual == LV_ERRO_REDE || visual == LV_SEM_SERVIDOR) && visual != telaMotion)
+    telaMotion = telaAnterior = -1;
   // O codigo que chega depois do QR abre a segunda coluna: e outra pose da mesma vista.
   int largoAgora = visual == LV_AGUARDANDO ? qrTemNovo() : largoMostrado;
   if (visual != telaMotion || (visual == LV_AGUARDANDO && largoAgora != largoMostrado)) {
@@ -1341,10 +1377,10 @@ static void desenharSemServidor(void) {
   y += blocoEstado(x, y, in, "aj_server-off", 1, "O login não está disponível",
                    "Este pacote foi montado sem servidor.",
                    "Quem gerou o pacote precisa informar a URL e a chave do projeto.", 0.0f, 1, vidro) + LG_GAP;
-  cta((GfxRect){ x, y, in, LG_CTA_H }, "Sair", "aj_log-out", animFocoQr[QF_SAIR],
+  cta((GfxRect){ x, y, in, LG_CTA_H }, lg21.ativa ? "Voltar" : "Sair", lg21.ativa ? "aj_arrow-left" : "aj_log-out", animFocoQr[QF_SAIR],
       focoQr == QF_SAIR, 0, 1.0f, ptFocoQr, QF_SAIR);
   y += LG_CTA_H + LG_GAP;
-  dicaTecla(x, y, in, i18n("Voltar"), i18n("Sair do Nuvio"), 1);
+  dicaTecla(x, y, in, i18n("Voltar"), i18n(lg21.ativa ? "Voltar para o login" : "Sair do Nuvio"), 1);
 }
 
 // --- vistas de estado do QR (ljmO9, pRoie, yRf5i, zUuc6, efx73) -------------
@@ -1389,7 +1425,10 @@ static void desenharEstadoQr(LgVista v) {
     case LV_TROCANDO: icone = "aj_circle-check"; msg = "Autorizado. Entrando…"; break;
     case LV_PRONTO: icone = "aj_circle-check"; msg = "Pronto."; break;
     case LV_EXPIRADO: icone = "aj_timer-off"; msg = "o código expirou"; erro = 1; n = 2; break;
-    default: icone = "aj_wifi-off"; msg = "Não consegui falar com o servidor."; erro = 1; n = 2; break;
+    default:
+      icone = "aj_wifi-off"; msg = "Não consegui falar com o servidor."; erro = 1; n = 2;
+      if (lg21.ativa && lgMotivo() == SES_QR_RECUSA) { icone = "aj_circle-alert"; msg = "Acesso recusado"; }
+      break;
   }
   hb = blocoEstado(0, 0, in, icone, erro, msg, extra1, extra2, 0.0f, 0, 0);
   h = LG_PAD + cabecalho(0, 0, in, NULL, NULL, 0) + LG_GAP + hb +
@@ -2009,6 +2048,8 @@ static void loginConteudo(int visual) {
   }
 }
 
+#include "login_estreia.inc"
+
 void login_desenhar(Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
   int visual = telaMotion >= 0 ? telaMotion : (int)vista();
@@ -2025,6 +2066,12 @@ void login_desenhar(Uint32 agora) {
   ponteiro_camada();
   ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   qrResolver();
+  if (lg21.ativa && lg21Proprio()) {
+    if (comFuro) gfx_furo_limpar();
+    lg21Desenhar(agora);
+    ajustes_acento_entrada(acentoAnterior);
+    return;
+  }
   medirPainel = 1;
   loginConteudo(visual);
   medirPainel = 0;
@@ -2156,6 +2203,16 @@ int login_teste_modo_email(void) { return modo == LG_EMAIL; }
 const char *login_teste_codigo_mostrado(void) { return codigoMostrado; }
 // O rotulo (no idioma da tela) do alvo com foco; "" quando nada recebe foco.
 const char *login_teste_foco(void) {
+  if (lg21.ativa) {
+    if (!lg21.painel) return "";
+    if (!lgNuvem()) return i18n("Voltar");
+    if (lg21Proprio()) {
+      int a[4], n = lg21Acoes(login_estreia_dados(), a);
+      if (!n) return "";
+      int i = lg21Indice(a, n, lg21.acao);
+      return i18n(lg21Botoes[a[i < 0 ? 0 : i]].rotulo);
+    }
+  }
   if (modo == LG_EMAIL && lgNuvem()) {
     if (lgEstado() == SES_EMAIL || teclado_aberto()) return "";
     switch (foco) {

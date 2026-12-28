@@ -74,7 +74,10 @@ void sessao_login_ui_qr(void) {
 const char *sessao_erro_email(void) { return erroEmailTxt; }
 SesEmailErro sessao_erro_email_classe(void) { return classe; }
 SesQrMotivo sessao_qr_motivo(void) { return estado == SES_ERRO ? motivo : SES_QR_OK; }
-int ajustes_login_codigo(void) { return 1; }
+static int codigoLigado = 1, codigoServico = 1, codigoValidade = 296;
+int ajustes_login_codigo(void) { return codigoLigado; }
+int parear_rede_disponivel(const char *url) { return codigoServico && (!url || strlen(url) <= 400); }
+int parear_rede_restante(void) { return codigoValidade; }
 void parear_rede_passo(const char *url, int ligado) { (void)url; (void)ligado; }
 const char *parear_rede_codigo(void) { return codigoRemoto; }
 const char *parear_rede_pagina(void) { return "example.test/pair"; }
@@ -111,7 +114,8 @@ const char *teclado_texto(void) { return ""; }
 void teclado_fechar_imediato(void) { editando = 0; resultadoTeclado = TECLADO_NADA; }
 void teclado_esquecer(void) {}
 const char *i18n(const char *texto) { return texto; }
-int layout_modo_mobile(void) { return 0; }
+static int mobile;
+int layout_modo_mobile(void) { return mobile; }
 int ajustes_animacoes_reduzidas(void) { return 0; }
 int gfx_transformado(void) { return 0; }
 int parear_codigo_d64(const char *s) {
@@ -406,6 +410,124 @@ static void envioImediato(void) {
        "Back antes do quadro: sem erro tardio e sem reenvio");
 }
 
+static void estreia(void) {
+  puts("-- D00.1 e A01: a capa compartilha o login, sem convidado");
+  entrar(SES_AGUARDANDO, 1);
+  login_convidado_habilitar(1);
+  login_estreia_ativar(1);
+  LoginEstreia d = login_estreia_dados();
+  CONF(!login_estreia_painel() && !lgConvidado(), "capa nao abre painel nem oferece convidado");
+  CONF(d.qr && !strcmp(d.codigo, "123 456") && !strcmp(d.pagina, "example.test/pair") &&
+       d.segundos == 296 && !strcmp(d.status, "Válido por 4:56"), "QR, numeros e prazo reais");
+  CONF(!login_estreia_abrir(-1) && !login_estreia_painel(), "destino invalido ignorado");
+  int antigos = esquecidos, qr = uiQr;
+  CONF(login_estreia_abrir(LOGIN_ESTREIA_CELULAR), "celular abre o QR da capa");
+  CONF(!login_estreia_abrir(LOGIN_ESTREIA_EMAIL), "nova abertura nao sobrepoe o painel");
+  teclaR(SDLK_ESCAPE, 1);
+  CONF(login_estreia_painel(), "Back retido nao fecha a camada");
+  tecla(SDLK_RETURN);
+  CONF(lg21.codigo && !strcmp(login_estreia_dados().codigo, d.codigo), "Usar codigo preserva numeros");
+  tecla(SDLK_DELETE);
+  CONF(!login_estreia_painel(), "Delete no codigo retorna a capa");
+  login_estreia_abrir(LOGIN_ESTREIA_CELULAR);
+  tecla(SDLK_AC_BACK);
+  CONF(!login_estreia_painel() && esquecidos == antigos && uiQr == qr && !pedidosQr,
+       "QR e codigo voltam sem descartar nem duplicar a tentativa");
+
+  codigoLigado = 0;
+  d = login_estreia_dados();
+  CONF(d.qr && !d.codigoAtivo && !d.codigo[0], "ajuste desligado oculta numeros sem ocultar QR");
+  codigoLigado = 1; codigoServico = 0;
+  d = login_estreia_dados();
+  CONF(!d.codigoAtivo && !d.codigo[0] && d.qr, "pacote sem servico de codigo ainda aceita QR");
+  codigoServico = 1;
+  const char *curta = urlLogin;
+  char longa[480];
+  snprintf(longa, sizeof longa, "https://example.test/login?code=%0200d", 1);
+  urlLogin = longa;
+  d = login_estreia_dados();
+  CONF(!d.qr && !strcmp(d.codigo, "123 456"), "URL que nao cabe no QR ainda permite a entrada manual");
+  login_estreia_abrir(LOGIN_ESTREIA_CELULAR);
+  int a[4];
+  CONF(lg21Acoes(d, a) && a[0] == LA_RENOVAR, "sem QR, o codigo exibido tambem pode ser renovado");
+  tecla(SDLK_ESCAPE);
+  snprintf(longa, sizeof longa, "https://example.test/login?code=%0420d", 1);
+  d = login_estreia_dados();
+  CONF(!d.qr && !d.codigoAtivo && !d.codigo[0], "URL recusada pelo pareamento nao deixa o codigo em espera");
+  urlLogin = curta;
+  codigoValidade = 0;
+  d = login_estreia_dados();
+  CONF(!d.qr && !d.codigo[0] && !d.pagina[0] && !d.segundos, "prazo esgotado retira QR e codigo");
+  login_estreia_abrir(LOGIN_ESTREIA_CODIGO);
+  tecla(SDLK_RETURN);
+  CONF(pedidosQr == 1 && estado == SES_PEDINDO && !login_estreia_dados().qr,
+       "Gerar novo codigo pede uma unica tentativa, sem mostrar URL velha");
+  codigoValidade = 296;
+  estado = SES_AGUARDANDO;
+  quadro();
+  tecla(SDLK_ESCAPE);
+  estado = SES_ESCANEADO;
+  quadro();
+  d = login_estreia_dados();
+  CONF(login_estreia_painel() && !d.qr && !d.codigo[0], "leitura na capa abre confirmacao e esconde dados");
+  lg21Tocar(LA_EMAIL, 0);
+  CONF(login_estreia_painel() && estado == SES_ESCANEADO && modo == LG_QR, "toque da tela anterior e descartado");
+  tecla(SDLK_ESCAPE);
+  CONF(!login_estreia_painel() && estado == SES_PEDINDO && pedidosQr == 2,
+       "cancelar leitura reinicia uma unica vez e devolve a capa");
+  estado = SES_ERRO; motivo = SES_QR_RECUSA;
+  quadro();
+  d = login_estreia_dados();
+  CONF(!d.qr && !d.codigo[0] && !strcmp(d.status, "Acesso recusado"), "recusa e diferente de rede ou prazo");
+  CONF(telaAnterior < 0, "recusa nao redesenha o codigo antigo na transicao");
+  login_estreia_abrir(LOGIN_ESTREIA_CELULAR);
+  tecla(SDLK_RETURN);
+  CONF(estado == SES_PEDINDO && pedidosQr == 3, "Tentar de novo na recusa reabre o pedido");
+  tecla(SDLK_ESCAPE);
+
+  email[0] = 0;
+  login_estreia_abrir(LOGIN_ESTREIA_EMAIL);
+  tecla(SDLK_RETURN);
+  CONF(modo == LG_EMAIL && editando && abriuCampo == 1 && !login_estreia_dados().qr,
+       "e-mail entra no formulario real com teclado e cancela a tentativa antiga");
+  tecla(SDLK_ESCAPE); quadro();
+  CONF(login_estreia_painel() && !editando && modo == LG_EMAIL, "primeiro Back fecha so o teclado");
+  snprintf(email, sizeof email, "pessoa@example.test");
+  snprintf(senha, sizeof senha, "teste");
+  foco = LE_ENTRAR; senhaVisivel = 1;
+  tecla(SDLK_RETURN);
+  tecla(SDLK_BACKSPACE);
+  CONF(!login_estreia_painel() && cancelados == 1 && !senha[0] && !senhaVisivel &&
+       !esperando && estado == SES_PEDINDO && pedidosQr == 4,
+       "Back no envio cancela, descarta senha e retoma uma unica tentativa na capa");
+  estado = SES_TROCANDO;
+  quadro();
+  tecla(SDLK_ESCAPE);
+  CONF(login_estreia_painel() && !login_concluido() && pedidosQr == 4, "troca nao e sucesso nem reabre sessao");
+  estado = SES_LOGADO; logada = 1;
+  for (int i = 0; i < 60; i++) quadro();
+  CONF(login_concluido(), "a sessao real conclui depois da saida");
+  login_estreia_ativar(0);
+  login_convidado_habilitar(0);
+
+  entrar(SES_DESLOGADO, 0);
+  login_estreia_ativar(1);
+  d = login_estreia_dados();
+  CONF(!d.servidor && !d.codigoAtivo && !d.qr && !d.codigo[0], "sem servidor, nenhum dado inventado");
+  for (int i = LOGIN_ESTREIA_CELULAR; i <= LOGIN_ESTREIA_CODIGO; i++) {
+    CONF(login_estreia_abrir(i) && vista() == LV_SEM_SERVIDOR && modo == LG_QR,
+         "todos os acessos mostram a informacao do pacote sem servidor");
+    tecla(i == LOGIN_ESTREIA_EMAIL ? SDLK_ESCAPE : SDLK_RETURN);
+    CONF(!login_estreia_painel() && !pedidosQr && !saidas, "Voltar sem servidor retorna a capa, sem sair");
+  }
+  entrar(SES_AGUARDANDO, 1);
+  CONF(!login_estreia_abrir(LOGIN_ESTREIA_EMAIL), "login_iniciar desativa a integracao");
+  mobile = 1;
+  login_estreia_ativar(1);
+  CONF(!login_estreia_abrir(LOGIN_ESTREIA_CELULAR), "modo mobile conserva o login anterior");
+  mobile = 0;
+}
+
 int main(void) {
   anim_politica_reduzida = 0;
   // Arranque com sessao restaurada: sem passar por login_iniciar nem pela
@@ -421,6 +543,7 @@ int main(void) {
   transicoes();
   formulario();
   envioImediato();
+  estreia();
   {
     puts("-- P1-1 voltar para tela chamadora");
     entrar(SES_AGUARDANDO, 1);

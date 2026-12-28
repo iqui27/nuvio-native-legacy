@@ -444,6 +444,11 @@ static void perfiseditFecharRegressao(Fluxo00Shot shot) {
   perfisedit_abrir(0);
   avancarPerfisedit(60, &agora);
   assert(perfisedit_aberto() && !teclado_aberto() && !teclado_fluxo00_ativo());
+  // O primeiro quadro pede o lápis ao cache. Depois do upload, gfx_icone
+  // anima a entrada por 120 ms no relógio SDL. Compare os dois estados
+  // em repouso sem relaxar a verificação de pixels.
+  capturarFbo(shot, agora, 0, refPixels);
+  SDL_Delay(130);
   capturarFbo(shot, agora, 0, refPixels);
   for (size_t i = 4; i < frameBytes; i += 4) {
     if (memcmp(refPixels + i, refPixels, 3) != 0) { naoUniforme = 1; break; }

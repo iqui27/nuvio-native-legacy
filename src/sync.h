@@ -160,6 +160,9 @@ void sync_trocar_perfil(int antes);
 // 1 quando o ultimo ciclo terminado e aplicado e do perfil ativo e nao ha
 // ciclo no ar. E a metade "conta" de "a home do perfil novo esta pronta".
 int  sync_perfil_pronto(void);
+// Falha de leitura ou envio do progresso no último ciclo aplicado a esta
+// sessão. O fio da interface consulta depois de sync_passo. Vazio vale sucesso.
+int  sync_historico_pendente(void);
 // Addons, colecoes e ordem deste perfil ja podem alimentar a descoberta;
 // progresso e pushes podem continuar sem prender a Home.
 int  sync_home_fontes_prontas(void);
@@ -183,6 +186,10 @@ int  sync_home_fontes_prontas(void);
 // Limpa-se em sync_reaplicar_ajustes (login / troca de perfil / "Atualizar"),
 // que tambem descarta a pendencia de subida — ela e do perfil anterior.
 void sync_proteger_ajustes_locais(void);
+// Apenas a flag de restauração. A sessão deve ser confirmada pelo chamador
+// antes de adquirir a trava de perfil.
+int sync_ajustes_restaurando(void);
+void sync_proteger_ajustes_confirmados(void);
 // 2.1: marca ajustes pendentes de OUTRO perfil (copia/edicao do administrador).
 // So escreve a marca local; o push acontece quando aquele perfil for o ativo.
 void sync_marcar_ajustes_pendentes_perfil(int perfil);
