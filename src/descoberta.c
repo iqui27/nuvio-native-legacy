@@ -3659,6 +3659,15 @@ static int candidatoVence(const CatItem *novo, const CatItem *velho) {
   return ms > antes;
 }
 
+static void preservarNomeEpisodio(CatItem *destino, const CatItem *origem) {
+  if (destino->nomeEpisodio[0] || !origem->nomeEpisodio[0] ||
+      destino->temporada < 0 || destino->episodio <= 0 ||
+      destino->temporada != origem->temporada ||
+      destino->episodio != origem->episodio) return;
+  snprintf(destino->nomeEpisodio, sizeof destino->nomeEpisodio, "%s",
+           origem->nomeEpisodio);
+}
+
 // Um candidato da fileira, com o que se sabe sobre QUANDO ele aconteceu.
 typedef struct { CatItem *item; long long ms; int ord; } Cand;
 
@@ -4015,8 +4024,12 @@ static int montarContinuar(CatItem *saida, int max) {
       if (mesmaObra(remotos[k], &doSimkl[i])) achou = k;
     if (achou < 0) { remotos[nR++] = &doSimkl[i]; continue; }
     repetidos++;
-    if (candidatoVence(&doSimkl[i], remotos[achou]))
+    if (candidatoVence(&doSimkl[i], remotos[achou])) {
+      preservarNomeEpisodio(&doSimkl[i], remotos[achou]);
       remotos[achou] = &doSimkl[i];
+    } else {
+      preservarNomeEpisodio(remotos[achou], &doSimkl[i]);
+    }
   }
   // D6: server progress joins every CW source selection. Keep the same
   // newest-wins and removal rules, without importing it into account storage.
