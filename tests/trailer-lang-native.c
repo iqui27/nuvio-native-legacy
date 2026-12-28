@@ -15,7 +15,7 @@ const char *desc_tmdb_idioma(void) { return "de-DE"; }
 
 // Drive the actual Trailer button. A title-level lookup would select IMDb.
 static CatItem filmeTeste;
-static int fonteTeste, buscasPorTitulo, somPedido;
+static int fonteTeste, buscasPorTitulo, somPedido, ultimoSomCheio;
 static int trailerioDisponivel = 1, imdbDisponivel = 1;
 static int trailerAberto, nTrailerAberto;
 static char ultimoTrailer[128];
@@ -47,7 +47,8 @@ void video_definir_cabecalhos(const char *c) { (void)c; }
 void video_definir_dv(int d) { (void)d; }
 void video_definir_mp4(int d) { (void)d; }
 void trailer_abrir(const char *url, GfxRect r, int som, int cheia) {
-  (void)url; (void)r; (void)som; (void)cheia;
+  (void)r; (void)cheia;
+  ultimoSomCheio = som;
   snprintf(ultimoTrailer, sizeof ultimoTrailer, "%s", url ? url : "");
   trailerAberto = 1;
   nTrailerAberto++;
@@ -55,13 +56,18 @@ void trailer_abrir(const char *url, GfxRect r, int som, int cheia) {
 int trailer_abrir_yt_local(int k, GfxRect r, int som) { (void)k; (void)r; (void)som; return 0; }
 void trailer_definir_fonte(int f, const char *nome, int k) { (void)f; (void)nome; (void)k; }
 
-// The external launcher extras_trailer_abrir uses on the .tpk build: the
-// host registers it through nv_tpk_youtube_registrar (Apps.cs -> AppControl).
-// Here we register an observer to see what the C side hands the platform.
-void nv_tpk_youtube_registrar(void (*f)(const char *url, int requestId));
+// The host registers the legacy one-argument launch callback or the v2
+// request-aware callback (Apps.cs -> AppControl).
+void nv_tpk_youtube_registrar(void (*f)(const char *url));
+void nv_tpk_youtube_registrar_v2(void (*f)(const char *url, int requestId));
 static char lancado[128];
 static int  nLancado;
 static int ultimoPedido;
+static void observarLegado(const char *url) {
+  if (url) snprintf(lancado, sizeof lancado, "%s", url);
+  ultimoPedido = 0;
+  nLancado++;
+}
 static void observar(const char *url, int requestId) {
   if (url) snprintf(lancado, sizeof lancado, "%s", url);
   ultimoPedido = requestId;
@@ -95,11 +101,13 @@ int main(void) {
         germanIdx >= 0 && extras_trailer_idioma_preferido(germanIdx));
 
   // The native video plane cannot take a YouTube ID. Verify the host bridge.
-  nv_tpk_youtube_registrar(observar);
+  nv_tpk_youtube_registrar(observarLegado);
   lancado[0] = 0; nLancado = 0; ultimoPedido = -1;
   extras_trailer_abrir(germanIdx);
   check("native target launches the localized YouTube trailer",
         nLancado == 1 && ultimoPedido == 0 && strstr(lancado, "germanT001"));
+  check("legacy host has no async-result capability",
+        extras_tpk_youtube_disponivel() && !extras_tpk_youtube_resultado_disponivel());
 
   // Same localized choice on a native source decision: the candidate pipeline
   // (youtubeIdiomaPreferido) still marks the match so callers can prefer it.
@@ -125,6 +133,15 @@ int main(void) {
   extras_teste_trailer_audio("es");
   n = extras_teste_trailers_ficha(dune, 0, "en-US", yt, EX_TRAILER_MAX);
   check("button names Spanish video", n == 2 && !strcmp(extras_trailer_nome(0), "Dune | Trailer Oficial"));
+  aberto = 1; saindo = 0; idx = 0; ciclo = 1;
+  fonteTeste = TRF_AUTO;
+  trailerioDisponivel = 0; imdbDisponivel = 0; nLancado = 0;
+  tocarTrailerCheio(0);
+  check("legacy host launches without leaving an async request pending",
+        nLancado == 1 && ultimoPedido == 0 && !trailerYoutubePendente);
+  nv_tpk_youtube_registrar(NULL);
+  nv_tpk_youtube_registrar_v2(observar);
+  trailerioDisponivel = 1; imdbDisponivel = 1;
   nLancado = 0; ultimoPedido = -1;
   aberto = 1; saindo = 0; idx = 0; ciclo = 1;
   tocarTrailerCheio(0);
@@ -153,7 +170,7 @@ int main(void) {
   trailerfonte_definir_imdb_tizen(1);
   imdbDisponivel = 0;
   trailerAberto = 0; nTrailerAberto = 0;
-  tocarTrailerCheio(0);
+  tocarTrailerCheioSom(0, 1);
   int pedidoFalho = ultimoPedido;
   nv_tpk_youtube_result(pedidoFalho, 0);
   trailerYoutubeAtualizar();
@@ -164,7 +181,7 @@ int main(void) {
   trailerYoutubeFallbackAtualizar();
   check("rejected YouTube falls back to IMDb without relaunching it",
         trailerAberto && !strcmp(ultimoTrailer, "imdb.mp4") &&
-        nLancado == 2 && trailerYoutubeFallbackK < 0);
+        ultimoSomCheio == 1 && nLancado == 2 && trailerYoutubeFallbackK < 0);
 
   // A callback from an earlier request cannot resolve a newer attempt.
   trailer_fechar();
@@ -182,14 +199,40 @@ int main(void) {
   check("current AppControl failure triggers fallback",
         trailerAberto && !strcmp(ultimoTrailer, "imdb.mp4") && nLancado == 4);
 
+  // A rejected YouTube may fall back to Trailerio, whose stream can fail later.
+  // Do not retain the card token that would launch the same YouTube again.
+  trailerioDisponivel = 1; imdbDisponivel = 0; trailer_fechar();
+  tocarTrailerCheioSom(0, 1);
+  int pedidoTrailerio = ultimoPedido;
+  nv_tpk_youtube_result(pedidoTrailerio, 0);
+  trailerYoutubeAtualizar();
+  check("Trailerio fallback does not retain a YouTube relaunch token",
+        pedidoTrailerio > 0 && trailerAberto && trailerCartaoPend < 0 &&
+        trailerYoutubeFallbackK < 0 && buscasPorTitulo == 3 && nLancado == 5);
+
+  // Leaving Cinema B cancels a request; a later rejection must not open full screen.
+  trailer_fechar();
+  tocarTrailerCheioSom(0, 1);
+  int pedidoTardio = ultimoPedido;
+  int lancamentosAntesDoAtraso = nLancado;
+  cbTrFechar();
+  nv_tpk_youtube_result(pedidoTardio, 0);
+  trailerYoutubeAtualizar();
+  check("late AppControl rejection after leaving Cinema B is ignored",
+        pedidoTardio > 0 && !trailerYoutubePendente &&
+        trailerYoutubeFallbackK < 0 && !trailerAberto &&
+        nLancado == lancamentosAntesDoAtraso);
+
   nv_tpk_youtube_registrar(NULL);
+  nv_tpk_youtube_registrar_v2(NULL);
+  trailerioDisponivel = 0;
   trailer_fechar();
   trailerYoutubeCancelar();
   trailerfonte_definir_imdb_tizen(1);
   imdbDisponivel = 1;
   tocarTrailerCheio(0);
   check("missing host bridge falls back internally",
-        buscasPorTitulo == 2 && nLancado == 4 && trailerAberto &&
+        buscasPorTitulo == 3 && nLancado == 6 && trailerAberto &&
         !strcmp(ultimoTrailer, "imdb.mp4"));
 
   puts(falhas ? "trailer-lang-native: FALHOU" : "trailer-lang-native: tudo ok");

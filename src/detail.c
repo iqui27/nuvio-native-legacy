@@ -650,12 +650,14 @@ static unsigned trailerYoutubeCiclo;
 static int trailerYoutubeFallbackK = -1;
 static unsigned trailerYoutubeFallbackCiclo;
 static int trailerYoutubeIgnoraCartao;
+static int trailerYoutubeSom;
 static void trailerYoutubeCancelar(void) {
   trailerYoutubePendente = 0;
   trailerYoutubePedido = 0;
   trailerYoutubeFallbackK = -1;
   trailerYoutubeFallbackCiclo = 0;
   trailerYoutubeIgnoraCartao = 0;
+  trailerYoutubeSom = 0;
 }
 static int trailerYoutubeNovoPedido(void) {
   int id = trailerYoutubeProximo;
@@ -3843,8 +3845,7 @@ static int trailerPrefereCartao(int k) {
          extras_trailer_yt(k)[0];
 }
 #endif
-static int tocarTrailerCheio(int k) {
-  int som = ajustes_trailer_som();
+static int tocarTrailerCheioSom(int k, int som) {
 #ifndef __EMSCRIPTEN__
   int ignorarCartao = 0;
 #endif
@@ -3856,17 +3857,26 @@ static int tocarTrailerCheio(int k) {
     trailerYoutubePedido = 0;
     trailerYoutubeFallbackK = -1;
     trailerYoutubeFallbackCiclo = 0;
+    trailerYoutubeSom = 0;
   }
   const int preferido = trailerPrefereCartao(k);
   const int local = trailerfonte_yt_local();
   // O OK no video localizado pede som mesmo com a previa automatica muda.
   if (preferido && local) som = 1;
   if (preferido && !local && !ignorarCartao && extras_tpk_youtube_disponivel()) {
+    if (!extras_tpk_youtube_resultado_disponivel()) {
+      extras_trailer_abrir(k);
+      trailer_fechar();
+      trailerTentado = 1;
+      trailerCartaoPend = -1;
+      return 1;
+    }
     int pedido = trailerYoutubeNovoPedido();
     trailerYoutubePendente = 1;
     trailerYoutubePedido = pedido;
     trailerYoutubeK = k;
     trailerYoutubeCiclo = ciclo;
+    trailerYoutubeSom = som;
     if (extras_tpk_youtube_abrir_trailer(k, pedido)) {
       trailer_fechar();
       trailerTentado = 1;
@@ -3875,6 +3885,7 @@ static int tocarTrailerCheio(int k) {
     }
     trailerYoutubePendente = 0;
     trailerYoutubePedido = 0;
+    trailerYoutubeSom = 0;
   }
 #endif
 #ifndef __EMSCRIPTEN__
@@ -3885,7 +3896,7 @@ static int tocarTrailerCheio(int k) {
     GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
     if (trailer_abrir_yt_local(k, tela, som)) {
       trailerTentado = 1;
-      trailerCartaoPend = k;
+      trailerCartaoPend = ignorarCartao ? -1 : k;
       (void)trailer_sem_fonte();
       return 1;
     }
@@ -3899,7 +3910,7 @@ static int tocarTrailerCheio(int k) {
       GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
       if (trailer_abrir_trailerio(ci->imdb, ci->tipo, tela, som, ajuste == TRF_AUTO)) {
         trailerTentado = 1;   // a fonte efetiva sai de trailer.c quando o video abrir
-        trailerCartaoPend = ajuste == TRF_AUTO ? k : -1;   // "Trailerio" alone never falls to YouTube
+        trailerCartaoPend = ajuste == TRF_AUTO && !ignorarCartao ? k : -1;   // "Trailerio" alone never falls to YouTube
         (void)trailer_sem_fonte();
         return 1;
       }
@@ -3959,6 +3970,9 @@ static int tocarTrailerCheio(int k) {
 #endif
   return aguardando ? -1 : 0;
 }
+static int tocarTrailerCheio(int k) {
+  return tocarTrailerCheioSom(k, ajustes_trailer_som());
+}
 
 #ifdef NV_TPK
 static void trailerYoutubeFallbackAtualizar(void) {
@@ -3970,9 +3984,10 @@ static void trailerYoutubeFallbackAtualizar(void) {
     return;
   }
   trailerYoutubeIgnoraCartao = 1;
-  if (tocarTrailerCheio(k) != -1) {
+  if (tocarTrailerCheioSom(k, trailerYoutubeSom) != -1) {
     trailerYoutubeFallbackK = -1;
     trailerYoutubeFallbackCiclo = 0;
+    trailerYoutubeSom = 0;
   }
 }
 
@@ -3991,7 +4006,7 @@ static void trailerYoutubeAtualizar(void) {
       if (!accepted) {
         trailerYoutubeFallbackK = k;
         trailerYoutubeFallbackCiclo = ciclo;
-      }
+      } else trailerYoutubeSom = 0;
     }
   }
   trailerYoutubeFallbackAtualizar();

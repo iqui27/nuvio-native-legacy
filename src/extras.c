@@ -2861,15 +2861,19 @@ int extras_hero_trailer_idioma_preferido(const char *imdb) {
 // ou o browser do desktop (open). Na Samsung .tpk, o app do YouTube por
 // AppControl (ponte do host; o .wgt continua sem abrir nada fora, #136).
 #ifdef NV_TPK
-// O host .NET (tizen-tpk/Apps.cs) registra o lancador de verdade por esta
-// exportacao; sem ele (host antigo, mesa) fica o log de antes.
+// v1 keeps the original one-argument host ABI; v2 adds request results.
+static void (*tpkYoutubeLegado)(const char *url);
 static void (*tpkYoutube)(const char *url, int requestId);
 static pthread_mutex_t tpkYoutubeTrava = PTHREAD_MUTEX_INITIALIZER;
 static int tpkYoutubeRequest;
 static int tpkYoutubeResultadoPronto;
 static int tpkYoutubeAceito;
 __attribute__((visibility("default")))
-void nv_tpk_youtube_registrar(void (*f)(const char *url, int requestId)) {
+void nv_tpk_youtube_registrar(void (*f)(const char *url)) {
+  tpkYoutubeLegado = f;
+}
+__attribute__((visibility("default")))
+void nv_tpk_youtube_registrar_v2(void (*f)(const char *url, int requestId)) {
   tpkYoutube = f;
   if (!f) {
     pthread_mutex_lock(&tpkYoutubeTrava);
@@ -2888,7 +2892,8 @@ void nv_tpk_youtube_result(int requestId, int accepted) {
   }
   pthread_mutex_unlock(&tpkYoutubeTrava);
 }
-int extras_tpk_youtube_disponivel(void) { return tpkYoutube != NULL; }
+int extras_tpk_youtube_disponivel(void) { return tpkYoutube != NULL || tpkYoutubeLegado != NULL; }
+int extras_tpk_youtube_resultado_disponivel(void) { return tpkYoutube != NULL; }
 int extras_tpk_youtube_resultado(int requestId, int *accepted) {
   int pronto = 0;
   if (requestId <= 0 || !accepted) return 0;
@@ -2903,15 +2908,22 @@ int extras_tpk_youtube_resultado(int requestId, int *accepted) {
   return pronto;
 }
 static int tpk_youtube_abrir_url(const char *url, int requestId) {
-  if (!url || !*url || !tpkYoutube) return 0;
+  if (!url || !*url) return 0;
   if (requestId > 0) {
+    if (!tpkYoutube) return 0;
     pthread_mutex_lock(&tpkYoutubeTrava);
     tpkYoutubeRequest = requestId;
     tpkYoutubeResultadoPronto = 0;
     tpkYoutubeAceito = 0;
     pthread_mutex_unlock(&tpkYoutubeTrava);
+    tpkYoutube(url, requestId);
+  } else if (tpkYoutube) {
+    tpkYoutube(url, 0);
+  } else if (tpkYoutubeLegado) {
+    tpkYoutubeLegado(url);
+  } else {
+    return 0;
   }
-  tpkYoutube(url, requestId);
   return 1;
 }
 int extras_tpk_youtube_abrir_trailer(int i, int requestId) {
@@ -2930,8 +2942,8 @@ int extras_youtube_abrir_url(const char *url) {
   return 0;
 #elif defined(NV_TPK)
   // SAMSUNG .tpk: o plano de video nao toca a pagina do YouTube. O host .NET
-  // entrega o watch ao app do YouTube da TV por AppControl VIEW; sem a ponte
-  // (host antigo) fica o registro e o chamador pode cair no erro de sempre.
+  // entrega o watch ao app do YouTube da TV por AppControl VIEW; sem callback
+  // registrado, o chamador pode cair no erro de sempre.
   if (tpk_youtube_abrir_url(url, 0)) return 1;
   printf("[extras] youtube externo sem lancador neste host (%s)\n", url);
   fflush(stdout);

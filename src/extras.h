@@ -265,9 +265,11 @@ const char *extras_trailer_miniatura(int i);
 void        extras_trailer_abrir(int i);
 #ifdef NV_TPK
 int         extras_tpk_youtube_disponivel(void);
+int         extras_tpk_youtube_resultado_disponivel(void);
 int         extras_tpk_youtube_abrir_trailer(int i, int requestId);
 int         extras_tpk_youtube_resultado(int requestId, int *accepted);
-void        nv_tpk_youtube_registrar(void (*abrir)(const char *url, int requestId));
+void        nv_tpk_youtube_registrar(void (*abrir)(const char *url));
+void        nv_tpk_youtube_registrar_v2(void (*abrir)(const char *url, int requestId));
 void        nv_tpk_youtube_result(int requestId, int accepted);
 #endif
 // Abre uma URL canonica do YouTube no app/navegador da plataforma. Devolve 1

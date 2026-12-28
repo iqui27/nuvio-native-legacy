@@ -2626,6 +2626,10 @@ static int cbTrPrevia(void) {
   return cbAtivo() && cbTrDono && nivel && cbSecao() == CB_TRAIL;
 }
 static void cbTrFechar(void) {
+#ifdef NV_TPK
+  trailerYoutubeCancelar();
+  trailerCartaoPend = -1;
+#endif
   if (cbTrDono && trailer_aberto()) trailer_fechar();
   cbTrDono = 0; cbTrUrl[0] = 0; cbTrAviso = 0.0f;
 }
@@ -2657,7 +2661,7 @@ static int cbTrTecla(SDL_Keycode k, int ok) {
     if ((!cbTrDono || cbTrQual != TRF_YOUTUBE) && trailerPrefereCartao(cbTrFoco) &&
         (trailerfonte_yt_local() || extras_tpk_youtube_disponivel())) {
       cbTrFechar();
-      tocarTrailerCheio(cbTrFoco);
+      tocarTrailerCheioSom(cbTrFoco, 1);
     } else
 #endif
     // "Assistir com som": o video que ja toca vai para a tela cheia.
@@ -2666,7 +2670,7 @@ static int cbTrTecla(SDL_Keycode k, int ok) {
       int q;
       const char *u = cbTrFonte(cbTrFoco, &q);
       if (u) cbTrAbrir(u, q, 1, 1);
-      else { cbTrFechar(); tocarTrailerCheio(cbTrFoco); }
+      else { cbTrFechar(); tocarTrailerCheioSom(cbTrFoco, 1); }
     }
     cbTrCheiaEm = SDL_GetTicks(); cbTrCheiaQuadro = 0;
     cbTrOsd = 0.0f; cbTrBarra = 0.0f; cbTrBarraV = 0.0f;
