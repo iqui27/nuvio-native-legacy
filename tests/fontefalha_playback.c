@@ -24,17 +24,23 @@ void memlog_devolver(void) {}
 
 static Uint32 agora;
 static unsigned lista = 41;
-static Stream fontes[2];
+static Stream fontes[3];
+static int reservaSense;
 static int aberto, mini, sair, carregando, pronto, falhou, playerFalhou;
 static int reconectando, tocou, dv, bufferMs, proximaSemPerda;
 static double posicao, bufferFim;
 static int paradas, retomadas, aberturas, aplicacoes, legadas, mortas, irmas;
 static int tentativaN, tentativaT, evento, eventoRetomada, eventoParada;
 static double retomada;
+static double alvoPendente = -1.0;
+double player_retomada_fonte_pendente(void) { return alvoPendente; }
 static void *(*worker)(void *);
 static void *workerArg;
 static FonteFalhaConfig configuracao;
 static int workerEsperar, workerEscolhida;
+#ifdef FONTEFALHA_PLAYBACK_ISOLADO
+#include "fontefalha_playback_stubs.h"
+#endif
 
 static int fake_create(pthread_t *t, const pthread_attr_t *attr,
                        void *(*fn)(void *), void *arg) {
@@ -83,8 +89,8 @@ const char *video_erro_texto(void) { return "fixture playback error"; }
 #endif
 int stream_atual(void) { return 0; }
 unsigned stream_lista_geracao(void) { return lista; }
-int stream_n(void) { return 2; }
-const Stream *stream_item(int i) { return i >= 0 && i < 2 ? &fontes[i] : NULL; }
+int stream_n(void) { return reservaSense ? 3 : 2; }
+const Stream *stream_item(int i) { return i >= 0 && i < stream_n() ? &fontes[i] : NULL; }
 int stream_proxima_sem_perda(int i) { (void)i; return proximaSemPerda; }
 void stream_vod_falhou(int i) { (void)i; mortas++; }
 int stream_automatico_excluir(int i) { (void)i; mortas++; return 1; }
@@ -136,7 +142,7 @@ void stream_filtro_dados(const Stream *s, FonteFiltroDados *dados) {
   *dados = s ? s->filtro : (FonteFiltroDados){0};
 }
 int stream_verificar_proxima_vod(int i, int n, int *conferidas) {
-  (void)i; (void)n; legadas++; *conferidas = 1; return 1;
+  (void)i; (void)n; legadas++; *conferidas = 1; return reservaSense ? -1 : 1;
 }
 int stream_verificar_proxima_vod_sessao(int i, int n, int *conferidas, uint64_t sessao) {
   (void)sessao; return stream_verificar_proxima_vod(i, n, conferidas);
@@ -227,6 +233,13 @@ int stream_falha_aplicar(int idx, unsigned ger, int serv, const char *url) {
 void stream_falha_identidade(const Stream *s, char *dst, unsigned tam) {
   assert(s == &fontes[0] || s == &fontes[1]);
   snprintf(dst, tam, "%s", s == &fontes[0] ? "hash-a:0" : "hash-b:0");
+}
+
+int stream_falha_semear_manual(FonteFalhaSessao *sessao, int indice, unsigned ger, const char *url) {
+  assert(ger == lista && indice == 0 && fontes[0].debridServico == 1);
+  FonteFalhaCandidata c = { .indice = 0, .nativa = 1, .identidade = "hash-a:0" };
+  strcpy(c.addon, "addon-a");
+  return fontefalha_semear(sessao, &c, 0, url);
 }
 
 static void resetar(void) {
@@ -362,11 +375,12 @@ static void listaParcialPreservaEspera(void) {
   assert(!aplicacoes && !aberturas && fontefalha_tentativas(fonteFalha) == 1);
 }
 static void escolhaManualContaPrimeiroLink(void) {
-  resetar();
+  resetar(); limparFonteVOD();
+  assert(stream_falha_aplicar(0, lista, 0, "https://resolved.invalid/first.mp4"));
   assert(!fontefalha_ativa());
-  assert(!armarPoliticaFonteAberta(0, 0, fontes[0].url));
+  assert(!armarPoliticaFonteAberta(0, 1, fontes[0].url));
   assert(fontefalha_definir_provedores(1));
-  assert(armarPoliticaFonteAberta(0, 0, fontes[0].url));
+  assert(armarPoliticaFonteAberta(0, 1, fontes[0].url));
   assert(fonteVODAutomatica && fonteVODTentativas == 1 && fonteFalhaManual == 0);
   assert(fontefalha_tentativas(fonteFalha) == 1 && fontes[0].debridServico == 1);
   assert(aplicacoes == 1 && !paradas && !aberturas && !worker);
@@ -386,6 +400,63 @@ static void escolhaManualContaPrimeiroLink(void) {
   assert(fontefalha_tentativas(fonteFalha) == 1 && !aberturas && !legadas);
   assert(fontefalha_definir_provedores(0));
 }
+static void retomadaSemPoliticaComDecoderZerado(void) {
+  resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+  fonteVODTentativas = 1; tocou = 1;
+  posicao = 1122.5; guardarPosicaoFonteFalha();
+  posicao = 0.0; falhou = 1;
+  tentarProximaFonteVOD();
+  assert(retomadas == 1 && retomada == 1122.5 && eventoRetomada < eventoParada);
+  assert(aberturas == 1 && !worker);
+  // O backend ja esta pronto, mas ainda nao confirmou o seek da reabertura.
+  pronto = 1; falhou = 0; tocou = 0; alvoPendente = 1122.5;
+  posicao = 0.0; guardarPosicaoFonteFalha(); assert(fonteFalhaPos == alvoPendente);
+  posicao = 0.2; guardarPosicaoFonteFalha(); assert(fonteFalhaPos == alvoPendente);
+  falhou = 1; tentarProximaFonteVOD(); alvoPendente = -1.0;
+  assert(retomadas == 2 && retomada == 1122.5 && worker);
+  concluirWorker(); processarFonteJob();
+  assert(fonteEscolhida == 1);
+}
+static void cancelarTrocaComum(void) {
+  for (int concluida = 0; concluida <= 1; concluida++) {
+    resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+    fonteVODTentativas = falhou = 1;
+    tentarProximaFonteVOD();
+    assert(worker && fonteJob.tipo == FJOB_PROXIMA_VOD && aguardandoFonte == 2);
+    if (concluida) concluirWorker();
+    int antes = legadas;
+    sair = 1; cancelarFonteSeSaiu();
+    assert(!aguardandoFonte && !fonteVODAutomatica && !fonteFalhaAutoHealMotivo);
+    if (!concluida) concluirWorker();
+    processarFonteJob();
+    assert(!fioFonteVivo && fonteEscolhida == -1 && !aberturas && legadas == antes);
+  }
+  resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+  fonteVODTentativas = falhou = 1;
+  tentarProximaFonteVOD();
+  aberto = 0; mini = 1; cancelarFonteSeSaiu();
+  assert(aguardandoFonte == 2 && worker);
+  concluirWorker(); processarFonteJob();
+  assert(fonteEscolhida == 1 && !aberturas);
+}
+#ifdef FONTEFALHA_PLAYBACK_ISOLADO
+static void outraFonteRecusadaChegaAoSense(void) {
+  resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+  reservaSense = fonteVODTentativas = tocou = 1;
+  posicao = 1122.5; guardarPosicaoFonteFalha();
+  posicao = 0.0; falhou = 1;
+  tentarProximaFonteVOD();       // A falhou e reabriu.
+  tocou = 0; tentarProximaFonteVOD();
+  assert(aguardandoFonte == 2 && worker && !trocaSense);
+  concluirWorker();              // B foi recusada na verificacao.
+  assert(!trocaSense);
+  processarFonteJob();           // Sense selecionou C, de outro formato.
+  assert(!aguardandoFonte && trocaSense == 2 && !folhaParaTocar);
+  assert(farolPosicaoRetomada() == 1122.5);
+  assert(farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO);
+  senseCancelarConserto(); reservaSense = 0;
+}
+#endif
 static void autoplayPostOpenRetry(void) {
   resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fonteVODTentativas = 1; tocou = 1; posicao = 42.0; falhou = 1;
@@ -402,11 +473,16 @@ static void autoplayPostOpenRetry(void) {
 int main(int argc, char **argv) {
   assert(argc == 2); fontefalha_dir(argv[1]); assert(!fontefalha_ativa());
   autoplayPostOpenRetry();
+  retomadaSemPoliticaComDecoderZerado();
+  cancelarTrocaComum();
   erroRetomaAntesDeParar(); ultimoQuadroSobreviveAoBackendZerado(); seekParaInicioRetomaZero();
   amostrasInvalidasNaoSubstituemQuadro(); prazoDeAbertura();
   sinaisQueNaoTrocamFonte(); respostaObsoletaNaoGastaSessaoAtual();
   cancelarNaoPublicaWorker(); pedidoNovoEsperaSlotSemHerdarOrcamento();
   listaParcialPreservaEspera(); escolhaManualContaPrimeiroLink();
+#ifdef FONTEFALHA_PLAYBACK_ISOLADO
+  outraFonteRecusadaChegaAoSense();
+#endif
   limparFonteVOD(); puts("fontefalha playback: trigger, resume and stale-worker regressions passed");
   return 0;
 }
