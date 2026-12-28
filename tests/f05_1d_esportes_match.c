@@ -447,8 +447,8 @@ int main(void) {
   /* 4. E-02 T6 a partir da E-05: nasce da capsula do relogio e se molda para a esquerda, borda direita em 1872. */
   focus = 3100;
   send_key(SDLK_RETURN);
-  CHECK(gs_picker_open == 1 && fabsf(gs_picker_origem.x + gs_picker_origem.w - 1872.0f) < 0.6f && fabsf(gs_picker_origem.y - 31.0f) < 0.6f,
-        "T6 nasce da capsula do relogio, encostada em x=1872");
+  CHECK(gs_picker_open == 1 && fabsf(gs_picker_origem.x + gs_picker_origem.w - 1872.0f) < 0.6f && fabsf(gs_picker_origem.y - REL_TOPO) < 0.6f,
+        "T6 nasce da capsula do relogio (topo REL_TOPO), encostada em x=1872");
   test_watch_preview_guard = (GfxRect){1152.0f, 324.0f, 720.0f, 405.0f};
   test_watch_preview_guard_on = 1;
   test_scrim_hits_preview = 0;
