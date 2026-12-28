@@ -13309,6 +13309,7 @@ static int definirValorDireto(int op, int novo) {
   if (!edPerfil && op == AJ_AJUSTES_DO_PRINCIPAL) {
     if (novo == 0) ajustes_heranca_aplicar_ativo();
     else ajustes_heranca_restaurar_base();
+    cwProximoPublicar();
     aplicarIdioma(AJ_LEG_LINGUA);
     aplicarIdioma(AJ_LEG_LINGUA2);
     aplicarIdioma(AJ_AUD_LINGUA);
@@ -16178,7 +16179,11 @@ int ajustes_shot_valor(const char *chave, int v) {
   for (i = 0; i < AJ_N; i++) {
     const char *c = CHAVE[i];
     if (c && c[0] == '-') c++;
-    if (c && !strcmp(c, chave)) { valor[i] = v; return 1; }
+    if (c && !strcmp(c, chave)) {
+      valor[i] = v;
+      if (i == AJ_CW_PROXIMO) cwProximoPublicar();
+      return 1;
+    }
   }
   return 0;
 }
