@@ -81,7 +81,15 @@ int main(void) {
   assert(!strcmp(ler(), "fim\n"));
   printf("ok  fim nunca e sobrescrito\n");
 
-  // 7. Linhas comuns nao mexem em nada.
+  // 7. O rastro reenviado da sessao anterior nao decide a despedida desta.
+  zerar();
+  tpkdesp_linha("[etapa-anterior] host note main-window visible=False t=22.7s calls=1200 frames=1180 paused=False @22.66s");
+  tpkdesp_linha("[etapa-anterior] host note pause t=363.9s calls=16824 frames=16614 paused=True @363.89s");
+  tpkdesp_linha("[etapa-anterior] host note terminate t=364.4s calls=16824 frames=16614 paused=True @364.36s");
+  assert(!strcmp(ler(), ""));
+  printf("ok  etapa-anterior nao mascara queda nova\n");
+
+  // 8. Linhas comuns nao mexem em nada.
   zerar();
   tpkdesp_linha("[janela] gl visivel=True t=1286.6s");
   tpkdesp_linha("[tv] modelo=X tizen=9.0 host=api11");
