@@ -5804,7 +5804,8 @@ static void desenhar(Uint32 agora) {
   hubDestinoPagina = pagina;
   gfx_opacidade_grupo = alpha * entry;
   hubCor((GfxRect){0, 0, 1920, 1080}, 0, hubVidro() ? NV_C_GLASS_BG : NV_C_BG_NEUTRAL, 1.0f);
-  if (hubVidro()) {
+  if (layout_tv_ativo()) ajustes_ui_fundo();   // o mesmo fundo de Gerenciar add-ons: entrar no Hub nao troca a cor da tela
+  else if (hubVidro()) {
     GLuint fundo = tex_obter_hero(arteFundo);
     if (fundo) gfx_textura((GfxRect){0, 0, 1920, 1080}, fundo);
     else {
