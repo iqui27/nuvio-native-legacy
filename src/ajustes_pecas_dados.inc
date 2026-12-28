@@ -13596,4 +13596,7 @@ static const struct { short op, em; const char *valor; } VALORES_EM[] = {
   { AJ_SENSE_BYOK_PROVEDOR, 434, "OpenAI" },
   { AJ_SENSE_BYOK_PROVEDOR, 435, "Claude" },
   { AJ_SENSE_BYOK_PROVEDOR, 169, "Groq" },
+  { AJ_BUSCA_CELULAR, 241, "Perguntar" },
+  { AJ_BUSCA_CELULAR, 393, "Sempre" },
+  { AJ_BUSCA_CELULAR, 427, "Nunca" },
 };
