@@ -13,7 +13,12 @@ int dados_gravar(const char *n, const char *c) { (void)n; free(disco); disco = s
 int perfis_ativo(void) { return 1; }
 int xtream_canal_limitado(const char *id) { (void)id; return limitado; }
 static int arquivoDias, guardados;
-int xtream_conta_canal(const char *id, XtreamConta *c) { (void)id; (void)c; return 0; }
+static int tetoConta;
+int xtream_conta_canal(const char *id, XtreamConta *c) {
+  (void)id;
+  c->maxConexoes = tetoConta;
+  return tetoConta > 0;
+}
 int guia_m3u_canal(const char *id, char *u, size_t n, char *a, size_t na, char *r, size_t nr) { (void)id; (void)u; (void)n; (void)a; (void)na; (void)r; (void)nr; return 0; }
 int liveturbo_limite(const char *f) { (void)f; return 0; }
 int guia_fonte_do_canal(const char *id, char *c, size_t n) { (void)id; snprintf(c, n, "conta"); return 1; }
@@ -78,5 +83,18 @@ int main(void) {
   assert(dvrregra_salvar(&r)); rodar(); assert(nAg == 1);
   ag[0].estado = DVR_AG_CANCELADO; rodar(); assert(nAg == 2 && !strcmp(ag[1].canalId, "c1") && ag[1].ini == agora + 40000 - 300 && ag[1].fim == agora + 40000 + 8100 + 1800);
   rodar(); assert(nAg == 2);
+  // D-19: duas conexões permitem atravessar a troca de um programa pelo outro.
+  limitado = 0;
+  tetoConta = 2;
+  nAg = 0;
+  dvr_agendar("a", "A", "A", 100, 200, 0);
+  dvr_agendar("b", "B", "B", 200, 300, 0);
+  assert(!dvrregra_choque("c", 150, 250, &p));
+  dvr_agendar("d", "D", "D", 220, 280, 0);
+  assert(dvrregra_choque("c", 150, 250, &p));
+  assert(!strcmp(p.canalId, "b") || !strcmp(p.canalId, "d"));
+  assert(dvrregra_choque("c", 230, 240, NULL));
+  ag[2].doArquivo = 1;
+  assert(!dvrregra_choque("c", 150, 250, NULL));
   puts("dvrregra: ok"); return 0;
 }
