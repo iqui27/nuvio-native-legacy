@@ -37,6 +37,8 @@ int  cat_home_fresca_valida(long long agora, int validadeS) { (void)agora; (void
 void cat_home_fresca(long long quando) { (void)quando; }
 int  fil_estado(int i) { (void)i; return FIL_NA_HOME; }
 const char *fil_titulo(int i) { (void)i; return ""; }
+int  cat_indice_vivo(int indice, const char *imdb) { (void)imdb; return indice; }
+int  arte_reserva_episodios(const char *imdb, const char *corpo) { (void)imdb; (void)corpo; return 0; }
 Uint32 SDL_GetTicks(void) { return 0; }
 unsigned recomenda_geracao(void) { return 1; }
 
