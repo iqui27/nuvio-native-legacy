@@ -33,6 +33,14 @@ int main(void) {
   CK.estado = COMP_PAR_EXPIRADO; clPasso(); assert(CL.foco == CL_F_OUTRO);
   clEvento(SDLK_RETURN); CK.estado = COMP_PAR_PENDENTE; clPasso();
   clEvento(SDLK_RIGHT); clEvento(SDLK_RETURN); assert(CK.decidiu == 1);
+  CK.estado = COMP_PAR_CONFIRMANDO; clPasso();
+  assert(CL.pendente && clAberta());
+  clEvento(SDLK_LEFT); clEvento(SDLK_RETURN);
+  assert(CK.estado == COMP_PAR_CONFIRMANDO);
+  CK.estado = COMP_PAR_EXPIRADO; clPasso();
+  assert(!CL.pendente && clFalhou() && CL.foco == CL_F_OUTRO);
+  clEvento(SDLK_RETURN); CK.estado = COMP_PAR_PENDENTE; clPasso();
+  clEvento(SDLK_RIGHT); clEvento(SDLK_RETURN);
   clPasso(); assert(!clAberta() && !ajustes_celular_pareando());
   // Gerenciar: chamar, e desconectar so no segundo OK.
   CK.n = 3; clLer(1); p = clPagina();

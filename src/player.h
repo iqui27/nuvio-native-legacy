@@ -278,6 +278,9 @@ float player_posicao_seg(void);
 // posSeg no eixo do FILME INTEIRO (partes.h): marcas de cena de filme em
 // partes gravam este, nao o segundo do arquivo que toca.
 double player_posicao_filme_seg(void);
+// Instante de busca na legenda principal, com relogio, mapa do AutoSync
+// e atraso do usuario ja aplicados. Nao somar offsets novamente.
+double player_posicao_legenda_efetiva(void);
 int   player_pausado(void);
 int   player_pausa_pessoa(void);   // so a pausa pedida pela pessoa (#302)
 // Fator de cor do OSD do player (Ajustes > Brilho da interface no player + degrau

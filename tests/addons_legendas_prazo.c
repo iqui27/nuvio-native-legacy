@@ -3,9 +3,10 @@
 // ---- stubs de bancada: IA do worker (modulo #1115) — fora do escopo deste harness
 #include "../src/ialegenda.h"
 int ialegenda_ativo(void) { return 0; }
-int ialegenda_desempate_pedir(const char *c, const char *i, const IaLegCandidata *v, int n) {
-  (void)c; (void)i; (void)v; (void)n; return 0;
+int ialegenda_desempate_pedir_midia(const char *c, const char *i, const IaLegCandidata *v, int n, int t, int e) {
+  (void)c; (void)i; (void)v; (void)n; (void)t; (void)e; return 0;
 }
+void player_episodio_atual(int *t, int *e) { *t = *e = 0; }
 int ialegenda_desempate_estado(unsigned *g) { if (g) *g = 0; return IALEG_DESOCUPADO; }
 int ialegenda_desempate_resultado(unsigned g, char out[][24], int max) {
   (void)g; (void)out; (void)max; return 0;

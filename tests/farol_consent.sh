@@ -33,6 +33,15 @@ fi
 
 ccbin="${CC:-cc}"
 flags=(-Wall -Wextra -O1 -g -std=gnu11 -DRESOLVER_TESTE -DNV_LINUX_DESKTOP)
+case "$(uname -s)" in
+  Darwin) strip=-Wl,-dead_strip ;;
+  *) strip=-Wl,--gc-sections ;;
+esac
+if command -v pkg-config >/dev/null && pkg-config --exists sdl2 glesv2; then
+  read -r -a sdl_cf <<< "$(pkg-config --cflags sdl2 glesv2)"
+else
+  read -r -a sdl_cf <<< "$(sdl2-config --cflags) -I$(sdl2-config --prefix)/include"
+fi
 case "${SANITIZE:-1}" in
   1) flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer) ;;
   0) ;;
@@ -42,16 +51,16 @@ esac
 
 # farolconsent.c deve compilar puro SEM headers SDL; arquivos novos com -Werror.
 "$ccbin" -Wall -Wextra -Werror -O1 -g -std=gnu11 -Isrc -fsyntax-only src/farolconsent.c
-"$ccbin" "${flags[@]}" -Werror $(pkg-config --cflags sdl2 glesv2) -Isrc -fsyntax-only src/farolconsentui.c
+"$ccbin" "${flags[@]}" -Werror "${sdl_cf[@]}" -Isrc -fsyntax-only src/farolconsentui.c
 "$ccbin" "${flags[@]}" -Werror -Isrc -fsyntax-only src/farolcompor.c
-"$ccbin" "${flags[@]}" -Werror $(pkg-config --cflags sdl2 glesv2) -Isrc -Itests -fsyntax-only tests/farol_consent.c
+"$ccbin" "${flags[@]}" -Werror "${sdl_cf[@]}" -Isrc -Itests -fsyntax-only tests/farol_consent.c
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-farol-consent.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/dados"
 
 "$ccbin" "${flags[@]}" -Isrc -Itests \
-  $(pkg-config --cflags sdl2 glesv2) \
+  "${sdl_cf[@]}" -ffunction-sections -fdata-sections \
   tests/farol_consent.c \
   src/farolconsent.c src/farolconsentui.c \
   src/farolcompor.c src/farolgosto.c src/farolinfo.c src/farolrec.c src/farolpeca.c src/faroltexto.c \
@@ -59,7 +68,7 @@ mkdir -p "$work/dados"
   src/resolver.c src/resolverregra.c \
   src/fontesonda.c src/extplayer.c src/addonmodo.c src/segurar.c \
   src/js.c src/rede.c src/redeurl.c \
-  $(pkg-config --libs sdl2) -lm -lpthread -ldl \
+  "$strip" -lm -lpthread -ldl \
   -o "$work/consent"
 
 "$work/consent" "$work/dados" >"$work/log" 2>&1 || { cat "$work/log" >&2; falha "testes funcionais"; }
@@ -67,6 +76,7 @@ cat "$work/log"
 
 # 2. Captura PNG 1920x1080 no FBO GLES2 (com limpeza garantida via trap EXIT).
 if [ "${FAROL_CONSENT_SKIP_SHOT:-0}" != 1 ] && \
+   command -v pkg-config >/dev/null && \
    pkg-config --exists sdl2 SDL2_image SDL2_ttf glesv2 && \
    { [ -n "${DISPLAY:-}" ] || command -v xvfb-run >/dev/null 2>&1; }; then
   if [ "${SDL_VIDEODRIVER:-}" = dummy ]; then unset SDL_VIDEODRIVER; fi
