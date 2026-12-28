@@ -127,10 +127,13 @@ static void acaoFeita(void) {
 // As folhas que nao passam por IlhaModal seguem a mesma medida.
 static void outrasFolhas(void) {
   cena(clara);
-  ilha_atividade_detalhes(i18n("Carregamento da Home"), i18n("Carregando fileiras…"));
-  ilha_atividade_carga(&(IlhaAtvCarga){NULL, 4000u, 4, 6, 11, 0, 1});
-  ilha_atividade(i18n("Carregando fileiras…"), -1.f);
-  assentar(); abrirOk();
+  for (int i = 0; i < 52; i++) {   // a carga vive 400 ms: o app a reposta a cada quadro
+    ilha_atividade_detalhes(i18n("Carregamento da Home"), i18n("Carregando fileiras…"));
+    ilha_atividade_carga(&(IlhaAtvCarga){NULL, 4000u, 4, 6, 11, 0, 1});
+    ilha_atividade(i18n("Carregando fileiras…"), -1.f);
+    if (i == 24) { ilha_relogio_focar(1); ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO); ilha_relogio_focar(0); }
+    passo(84);
+  }
   GfxRect r = medir(); presa(r); assert(fabsf(r.h - 319.f) < 1.f); fechar();
   float alt = 0.f;
   for (int i = 0; i < 2; i++) {   // com tres botoes e com um: a altura e a mesma
