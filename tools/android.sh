@@ -14,7 +14,7 @@
 # Sem keystore o release fica de fora (e o debug NAO leva o nome final, para
 # ninguem publicar um APK de debug por engano).
 #
-# (O estagio da arte e relativo: o tizen-art.sh nao aguenta espaco no caminho.)
+# O estágio de arte é relativo à raiz e conserva os atlas WebP do Studio.
 # Preparo: fontes do SDL em ~/.cache/nuvio-android/src (mesmas URLs/versoes do
 # tools/tpk.sh), arte reduzida (tools/tizen-art.sh), fontes, o arquivo de chaves
 # do tools/env.sh (build/android/nuvio-env.cmake, FORA DO GIT) e as libs nativas
@@ -57,7 +57,7 @@ done
 
 echo "[2/5] arte e fontes -> $EST/assets"
 rm -rf "$EST/assets"; mkdir -p "$EST/assets"
-NUVIO_ARTE_ESTAGIO="build/android/assets/art" bash tools/tizen-art.sh >/dev/null
+NUVIO_AVATAR_WEBP=1 NUVIO_ARTE_ESTAGIO="build/android/assets/art" bash tools/tizen-art.sh >/dev/null
 python3 tools/android-art-check.py "$EST/assets/art"
 mkdir -p "$EST/assets/fonts"
 cp deploy/app/fonts/* "$EST/assets/fonts/"

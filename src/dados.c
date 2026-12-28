@@ -506,8 +506,19 @@ static void loteSair(void) {
   }
 }
 
+// O comparador publica apenas o ponteiro da receita e a decisão, juntos.
+// O PNG, imutável e versionado, já existe antes desta publicação.
+static int receitaDeLote(const char *nome) {
+  const char prefixo[] = "avatar-v1-";
+  if (strncmp(nome, prefixo, sizeof prefixo - 1)) return 0;
+  const char *p = nome + sizeof prefixo - 1;
+  return strspn(p, "0123456789abcdef") == 16 && p[16] == '-' && p[17] == 'p' &&
+         p[18] >= '1' && p[18] <= '8' && !strcmp(p + 19, ".txt");
+}
+
 static int arquivoDeLote(const char *nome) {
   return nome && (!strncmp(nome, "kit-home-", sizeof "kit-home-" - 1) ||
+                  receitaDeLote(nome) ||
                   !strncmp(nome, "fileirasui", sizeof "fileirasui" - 1) ||
                   !strncmp(nome, "colfixada", sizeof "colfixada" - 1) ||
                   !strncmp(nome, "ocultavistos", sizeof "ocultavistos" - 1));
@@ -1070,6 +1081,12 @@ static int gravarAvulso(char *caminho, const char *conteudo, int duravel) {
 // Posicao de cursor e re-obtivel — perde-la ao fechar o app custa uma rolagem,
 // contra 30-52 ms de quadro travado a cada passo.
 static int gravarInterno(const char *nome, const char *conteudo, int leve) {
+  // O Studio também salva sem o comparador. Só libere a remoção do PNG
+  // anterior depois de persistir a receita nova e a entrada no diretório.
+  if (nome && receitaDeLote(nome)) {
+    const DadosGravacao item = {nome, conteudo ? conteudo : ""};
+    return dados_gravar_lote(&item, 1);
+  }
   char caminho[600];
   int lote = arquivoDeLote(nome);
   if (loteNomeTrava(nome) || !travarArquivo(nome, lote)) return 0;
