@@ -23,6 +23,7 @@
 #include "dados.h"
 #include "gfx.h"
 #include "guiapecas.h"
+#include "relogiocap.h"
 #include "idioma.h"
 #include "idiomacod.h"
 #include "ilha.h"
@@ -676,7 +677,7 @@ static void desenhaTopoTela(const char *tituloBruto, const char *metaBruta, int 
                                           GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 480.0f);
     txtMeio(meta, 120.0f + (float)tit.w + 24.0f, 39.0f, 48.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
   }
-  if (!ocultarRelogio) gpc_relogio(1850.0f, 63.0f, a);
+  if (!ocultarRelogio) gpc_relogio(REL_DIR, REL_YC, a);
 }
 
 static void desenhaTrilhoInferior(int ativoCap, int concluido, const char *dirBruto, float a) {
@@ -1372,7 +1373,7 @@ void novidades20_desenhar(Uint32 agora) {
       modal21_troca(cenaMs, &sai, &entra);
       desenharTelaIdx(cenaSai, a * sai * cenaK, 1, 1);
       desenharTelaIdx(idx, a * entra, 1, 0);
-      if (!sairVis) gpc_relogio(1850.0f, 63.0f, a);
+      if (!sairVis) gpc_relogio(REL_DIR, REL_YC, a);
     } else {
       desenharTelaIdx(idx, a, sairVis, 0);
     }

@@ -59,11 +59,11 @@ static void pedirReabertura(void) {
 static void ilhaFeita(const char *frase, IlhaDesfazer desfazer, const void *ctx, size_t ctxN) {
   IlhaAcao a;
   memset(&a, 0, sizeof a);
-  a.icone = "check";
+  a.icone = "aj_sparkles"; a.ladrilho = "aj_volume-2";
   a.frase = frase;
   a.titulo = "";
   a.onde = "";
-  a.tipo = ILHA_ACENTO;
+  a.tipo = ILHA_OK;
   a.desfazer = desfazer;
   a.ctx = ctx;
   a.ctxN = ctxN;
@@ -101,8 +101,8 @@ static int converter(const FarolFatos *f) {
   }
   pedirReabertura();
   // Sem mudanca de ajuste nao ha o que desfazer (so reabrimos).
-  if (c.alvo != c.antes) ilhaFeita(i18n(FT_ACAO_CONVERTER), desfazerConverter, &c, sizeof c);
-  else ilhaFeita(i18n(FT_ACAO_CONVERTER), NULL, NULL, 0);
+  if (c.alvo != c.antes) ilhaFeita(i18n(FT_FEITO_CONVERTER), desfazerConverter, &c, sizeof c);
+  else ilhaFeita(i18n(FT_FEITO_CONVERTER), NULL, NULL, 0);
   return 1;
 }
 

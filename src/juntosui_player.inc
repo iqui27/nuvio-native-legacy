@@ -19,6 +19,7 @@
 #include "layout.h"
 #include "player.h"
 #include "recomenda.h"
+#include "relogiocap.h"
 #include "teclavoltar.h"
 #include "tex_cache.h"
 #include <math.h>
@@ -132,6 +133,14 @@ static void f10p_desenhar_foco_linha(const F10UiCtx *ctx, GfxRect r, float raioP
   f10p_anel_tok(r, raio, pal.inner_stroke_px, NV_C_TEXT_PRIMARY, alpha);
 }
 
+/* juntos_mov.h e so conta e nao inclui o desenho: os numeros da capsula de la
+ * tem de ser os de relogiocap.h. */
+_Static_assert((int)REL_W == 155 && (int)REL_H == 56 && (int)REL_TOPO == 35, "f10_rect_island_rest != relogiocap.h");
+/* Da borda direita da superficie ate o fio que separa o texto da hora. */
+#define F10P_REL_BLOCO (REL_PAD + REL_COLA + REL_VAGA)
+#define F10P_REL_SEP   (F10P_REL_BLOCO + REL_GAP + 1.0f)
+/* O `y` do relogio (20 acima da linha dele) numa superficie que vira folha. */
+static inline float f10p_rel_y(float topo) { return rel_linha(topo) - 20.0f; }
 static void f10p_desenhar_relogio(const F10UiCtx *ctx, float rightEdge, float y, float alpha) {
   if (alpha <= 0.004f) return;
   if (ctx && ctx->host.desenhar_relogio) {
@@ -562,9 +571,9 @@ static double f10p_ilha_medir_largura(F10IlhaAvisoTipo tipo, const char *texto, 
   if (tipo == F10_AVISO_CAIU) return f10_rect_aviso_erro().w;     /* 505 px exatos (M1c) */
   tl = txt_linha(TXT_PAPEL_BODY, (texto && texto[0]) ? texto : "",
                  GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-  /* P-04 a P-22: 22 | marca 24 | 14 | texto | 15 | fio 1 | 14 | relogio 129 | 22. */
+  /* P-04 a P-22: 22 | marca 24 | 14 | texto | 15 | fio 1 e o relogio. */
   (void)temRosto;
-  w = 22.0 + 24.0 + 14.0 + (double)tl.w + 15.0 + 1.0 + 14.0 + 129.0 + 22.0;
+  w = 22.0 + 24.0 + 14.0 + (double)tl.w + 15.0 + (double)F10P_REL_SEP;
   if (w < 320.0) w = 320.0;
   if (w > 980.0) w = 980.0;
   return w;
@@ -780,10 +789,10 @@ static void f10p_ilha_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraM
 static void f10p_ilha_conteudo(const F10UiCtx *ctx, F10IlhaAvisoTipo tipo, const char *icone,
                                const char *rostoUrl, const char *rostoNome, const char *texto,
                                float esq, float sepX, uint64_t agoraMs, float a) {
-  const float y = 31.0f, h = 64.0f, textoX = esq + 22.0f + 24.0f + 14.0f;
+  const float y = REL_TOPO, h = REL_H, textoX = esq + 22.0f + 24.0f + 14.0f;
   /* No N05 a pilula tem largura fixa (453): a folga ate o fio cobre os digitos mais largos. */
   float maxTxtW = sepX - (tipo == F10_AVISO_N05_ESPERA ? 6.0f : 15.0f) - textoX;
-  GfxRect marca = { esq + 22.0f, y + 20.0f, 24.0f, 24.0f };
+  GfxRect marca = { esq + 22.0f, y + (h - 24.0f) * 0.5f, 24.0f, 24.0f };
   if (a <= 0.01f) return;
 
   if (tipo == F10_AVISO_RECONECTANDO) {
@@ -834,7 +843,7 @@ static void f10p_ilha_conteudo(const F10UiCtx *ctx, F10IlhaAvisoTipo tipo, const
     txt_desenhar_alpha(lSeg, dx, y + (h - (float)lSeg.h) * 0.5f, a);
   } else if (maxTxtW > 20.0f) {
     /* P-10: na queda so o icone e vermelho; a frase fica branca. */
-    f10p_texto_tok(TXT_PAPEL_BODY, texto, textoX, y + 19.0f, NV_C_GLASS_FG, a, maxTxtW + 2.0f);
+    f10p_texto_tok(TXT_PAPEL_BODY, texto, textoX, y + 15.0f, NV_C_GLASS_FG, a, maxTxtW + 2.0f);
   }
 }
 
@@ -861,8 +870,8 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
   alpha = trocando ? 1.0f : f10p_caixa_alfa(ctx, fr, !f10p_osd_visivel(ctx));
 
   vid = f10p_vidro(ctx);
-  r = (GfxRect){ (float)(1872.0 - wCur), 31.0f, (float)wCur, 64.0f };
-  gfx_sombra_caixa(r, 32.0f, 0.0f, 6.0f, 18.0f,
+  r = (GfxRect){ (float)(1872.0 - wCur), REL_TOPO, (float)wCur, REL_H };
+  gfx_sombra_caixa(r, REL_H * 0.5f, 0.0f, 6.0f, 18.0f,
                    f10p_pack_rgba(0, 0, 0, (int)((vid ? 150.0f : 190.0f) * alpha)));
   if (vid) {
     int rim = gfx_vidro_sem_aro;
@@ -875,7 +884,7 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
   f10p_anel_tok(r, 0.5f, 1.0f, vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE, alpha);
 
   {
-    const float sepX = r.x + r.w - 22.0f - 129.0f - 15.0f;
+    const float sepX = r.x + r.w - F10P_REL_SEP;
     GfxRecorteAnt clip = gfx_recorte_dentro(r.x + 8.0f, r.y, r.w - 16.0f, r.h);
     /* O aviso velho sai antes de o novo entrar; os dois nunca dividem a linha. */
     if (trocando) {
@@ -886,13 +895,13 @@ static void f10p_ilha_desenhar(const F10UiCtx *ctx, uint64_t agoraMs) {
     f10p_ilha_conteudo(ctx, ctx->ilhaAvisoAtual, ctx->ilhaIcone, ctx->ilhaRostoUrl, ctx->ilhaRostoNome,
                        ctx->ilhaTexto, (float)(1872.0 - ctx->ilhaLarguraAlvo), sepX, agoraMs,
                        trocando && ctx->reduzido ? (float)f10_unit(fr.g / 0.4 - 1.5) : (float)fr.body);
-    f10p_cor_tok((GfxRect){ sepX, r.y + 22.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER,
+    f10p_cor_tok((GfxRect){ sepX, r.y + (r.h - REL_FIO) * 0.5f, 1.0f, REL_FIO }, 0.0f, NV_C_GLASS_DIVIDER,
                  trocando ? 1.0f : (float)fr.body);
     gfx_recorte_voltar(clip);
   }
 
   /* Relogio + avatar unicos a direita, sempre 100% visiveis. */
-  f10p_desenhar_relogio(ctx, r.x + r.w - 22.0f, r.y + 12.0f, alpha);
+  f10p_desenhar_relogio(ctx, r.x + r.w - REL_PAD, f10p_rel_y(r.y), alpha);
 }
 
 /* ---- Painel da sala (P-03 / P-11 / P-19 / P-20): construcao por ID estavel ---- */
@@ -1441,10 +1450,10 @@ static void f10p_desenhar_regua(F10UiCtx *ctx, const JsMotor *m) {
   }
 
   if (bodyA > 0.01f) {
-    f10p_cor_tok((GfxRect){ r.x + r.w - 160.0f, r.y + 30.0f, 1.0f, 20.0f }, 0.0f, NV_C_GLASS_DIVIDER, bodyA);
+    f10p_cor_tok((GfxRect){ r.x + r.w - F10P_REL_SEP, r.y + (r.h - REL_FIO) * 0.5f, 1.0f, REL_FIO }, 0.0f, NV_C_GLASS_DIVIDER, bodyA);
   }
   /* Unico relogio nativo no canto direito da regua. */
-  f10p_desenhar_relogio(ctx, cx.x + cx.w - 22.0f, cx.y + (cx.h - 40.0f) * 0.5f, a);
+  f10p_desenhar_relogio(ctx, cx.x + cx.w - REL_PAD, cx.y + (cx.h - 40.0f) * 0.5f, a);
 }
 
 /* Faixa de conexao do painel: icone e frase centrados na mesma linha. */
@@ -1538,7 +1547,7 @@ static void f10p_desenhar_painel(F10UiCtx *ctx, const JsMotor *m) {
   }
 
   f10p_desenhar_casca(ctx, cx, (float)NV_R_ISLAND, ctx->reduzido ? 1.0f : (float)fr.g, (float)veu, caixaA);
-  f10p_desenhar_relogio(ctx, cx.x + cx.w - 22.0f, cx.y + 12.0f, caixaA);
+  f10p_desenhar_relogio(ctx, cx.x + cx.w - REL_PAD, f10p_rel_y(cx.y), caixaA);
 
   /* Cabecalho com titulo "Sala" e relogio unico */
   f10p_texto_tok(TXT_PAPEL_TITLE, i18n("Sala"), r.x + 32.0f,
@@ -1971,7 +1980,7 @@ static void f10p_desenhar_pergunta(F10UiCtx *ctx, const JsMotor *m) {
   g = ctx->reduzido ? 1.0f : (float)fr.g;
   caixaA = f10p_caixa_alfa(ctx, fr, !f10p_osd_visivel(ctx));
   f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, g, (float)pose.veil, caixaA);
-  f10p_desenhar_relogio(ctx, r.x + r.w - anim_mistura(22.0f, 48.0f, g), r.y + anim_mistura(12.0f, 44.0f, g), caixaA);
+  f10p_desenhar_relogio(ctx, r.x + r.w - anim_mistura(REL_PAD, 48.0f, g), r.y + anim_mistura(REL_H * 0.5f - 20.0f, 44.0f, g), caixaA);
 
   bodyA = f10_corpo_longe(fr, ctx->reduzido);
   if (bodyA <= 0.01f) return;
@@ -2055,7 +2064,7 @@ static void f10p_desenhar_trava(F10UiCtx *ctx) {
   g = ctx->reduzido ? 1.0f : (float)fr.g;
   caixaA = f10p_caixa_alfa(ctx, fr, !f10p_osd_visivel(ctx));
   f10p_desenhar_casca(ctx, r, (float)NV_R_ISLAND, g, (float)pose.veil, caixaA);
-  f10p_desenhar_relogio(ctx, r.x + r.w - anim_mistura(22.0f, 48.0f, g), r.y + anim_mistura(12.0f, 40.0f, g), caixaA);
+  f10p_desenhar_relogio(ctx, r.x + r.w - anim_mistura(REL_PAD, 48.0f, g), r.y + anim_mistura(REL_H * 0.5f - 20.0f, 40.0f, g), caixaA);
 
   bodyA = f10_corpo_longe(fr, ctx->reduzido);
   if (bodyA <= 0.01f) return;

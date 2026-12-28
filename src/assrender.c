@@ -563,6 +563,9 @@ static void ass_diag(const char *s) {
  * -> the next load rebuilds the selector (ass_aplicar_fontes_locked), once. */
 static int assFallbacks;      // fallback font picks since the last ass_set_fonts (atomic)
 static int assFonteNovaTarde; // an attached font was added since the last ass_set_fonts (assTrava)
+static int assGlifoArabeFaltou;       // libass reported an Arabic glyph missing (atomic)
+static unsigned assGlifoArabeVerRefeita; // assTrackStyleVer already repaired once
+static unsigned assGlifoArabeRuinsVistos; // bad-family version covered by that repair
 
 /* Letters and digits of a font name, lower case: "Times New Roman" and
  * "TimesNewRomanPSMT" share "timesnewroman". 0 when the name has a byte
@@ -607,10 +610,39 @@ static int ass_fontselect_trocou(const char *linha) {
   return strncmp(pedida, achada, a < b ? a : b) != 0;
 }
 
+static void ass_fonte_ruim_arabe_add(const char *familia, size_t len);
+/* libass warning "Glyph 0x627 not found, selecting one more font ...": the
+ * codepoint, or 0 when the line is not a missing-glyph report. */
+static unsigned ass_glifo_faltando_cp(const char *linha) {
+  const char *p = linha ? strstr(linha, "Glyph 0x") : NULL;
+  char *fim = NULL;
+  unsigned long cp;
+  if (!p || !strstr(linha, "not found")) return 0;
+  cp = strtoul(p + 8, &fim, 16);
+  return fim && fim != p + 8 && cp <= 0x10FFFFul ? (unsigned)cp : 0;
+}
+
+/* "Glyph 0x628 not found, selecting one more font for (Family, 400, 0)":
+ * remember the family that proved not to cover Arabic. */
+static void ass_glifo_faltando_fonte(const char *linha) {
+  static const char marca[] = "not found, selecting one more font for (";
+  const char *p = linha ? strstr(linha, marca) : NULL, *virg;
+  if (!p) return;
+  p += sizeof marca - 1;
+  virg = strchr(p, ',');
+  if (virg && virg > p) ass_fonte_ruim_arabe_add(p, (size_t)(virg - p));
+}
+
 static void ass_mensagem(int nivel, const char *fmt, va_list args, void *dados) {
   char linha[768];
+  unsigned cp;
   (void)dados;
   vsnprintf(linha, sizeof linha, fmt, args);
+  cp = ass_glifo_faltando_cp(linha);
+  if (assrender_eh_arabe(cp)) {
+    ass_glifo_faltando_fonte(linha);
+    __atomic_store_n(&assGlifoArabeFaltou, 1, __ATOMIC_RELAXED);
+  }
   if (strstr(linha, "fontselect:")) assResolucaoFonte++;
   /* libass 0.17.5 (the .tpk's) says "fontselect: Using default font: (...)";
    * older ones "Using default font family". Log 19 (owner 24/11/2026, Kaguya):
@@ -663,12 +695,59 @@ static int assNFontesVistas;
  * Emptied with the fonts (ass_clear_fonts). assFamLocal empty while the
  * user's font is active = that font has no Arabic. */
 static FonteFamilias assFamAnexadas, assFamLocal;
-static void ass_fam_nome(const char *nome, void *u) { fontefam_por((FonteFamilias *)u, nome, strlen(nome)); }
+#define ASS_FONTES_RUINS_MAX 32
+typedef struct { char bruto[192]; char chave[128]; } AssFonteRuim;
+static AssFonteRuim assFontesRuinsArabe[ASS_FONTES_RUINS_MAX];
+static int assNFontesRuinsArabe;
+static unsigned assFontesRuinsArabeVersao = 1;
+static int ass_fonte_ruim_casa(const AssFonteRuim *r, const char *familia, const char *chave) {
+  if (!strcmp(r->bruto, familia)) return 1;
+  return chave[0] && r->chave[0] && !strcmp(r->chave, chave);
+}
+static int ass_fonte_ruim_arabe(const char *familia) {
+  char chave[128] = "";
+  if (!familia) return 0;
+  ass_nome_chave(familia, strlen(familia), chave, sizeof chave);
+  for (int i = 0; i < assNFontesRuinsArabe; i++)
+    if (ass_fonte_ruim_casa(&assFontesRuinsArabe[i], familia, chave)) return 1;
+  return 0;
+}
+static void ass_fonte_ruim_arabe_remover(const char *familia) {
+  char chave[128] = "";
+  if (!familia) return;
+  ass_nome_chave(familia, strlen(familia), chave, sizeof chave);
+  for (int i = 0; i < assNFontesRuinsArabe; i++)
+    if (ass_fonte_ruim_casa(&assFontesRuinsArabe[i], familia, chave)) {
+      memmove(&assFontesRuinsArabe[i], &assFontesRuinsArabe[i + 1],
+              (size_t)(assNFontesRuinsArabe - i - 1) * sizeof assFontesRuinsArabe[0]);
+      assNFontesRuinsArabe--; assFontesRuinsArabeVersao++; i--;
+    }
+}
+static void ass_fam_nome(const char *nome, void *u) {
+  fontefam_por((FonteFamilias *)u, nome, strlen(nome));
+  /* A new scan means new font bytes may have arrived under this family. Give
+   * the face another chance; if it is still partial, the next Arabic glyph
+   * missing report marks it bad again. */
+  ass_fonte_ruim_arabe_remover(nome);
+}
 static void ass_fam_juntar(FonteFamilias *s, const void *dados, size_t n) {
   fontefam_nomes_com((const unsigned char *)dados, n, 0x0627, ass_fam_nome, s);
 }
+static void ass_fonte_ruim_arabe_add(const char *familia, size_t len) {
+  char nome[192];
+  if (!familia || !len || len >= sizeof nome) return;
+  memcpy(nome, familia, len); nome[len] = 0;
+  if (ass_fonte_ruim_arabe(nome) || assNFontesRuinsArabe >= ASS_FONTES_RUINS_MAX) return;
+  snprintf(assFontesRuinsArabe[assNFontesRuinsArabe].bruto,
+           sizeof assFontesRuinsArabe[assNFontesRuinsArabe].bruto, "%s", nome);
+  assFontesRuinsArabe[assNFontesRuinsArabe].chave[0] = 0;
+  ass_nome_chave(nome, len, assFontesRuinsArabe[assNFontesRuinsArabe].chave,
+                 sizeof assFontesRuinsArabe[assNFontesRuinsArabe].chave);
+  assNFontesRuinsArabe++; assFontesRuinsArabeVersao++;
+}
 static int ass_fam_tem(const char *familia, void *u) {
   (void)u;
+  if (ass_fonte_ruim_arabe(familia)) return 0;
   return fontefam_tem(&assFamAnexadas, familia) || fontefam_tem(&assFamLocal, familia);
 }
 static size_t assBytesFontesVistas;
@@ -1130,9 +1209,12 @@ static const char *ass_fonte_estilo_nome(const char *nome, void *u) {
  * anything else would fall to Inter, which has no Arabic. Before, a file
  * with ANY attached font was never marked, so a style naming a font the file
  * does not carry (or an add-on .ass over an MKV with fonts) showed boxes.
- * "Loaded" means loaded WITH Arabic letters (ass_fam_juntar). The user's own
- * font replaces every style's font only through player.c's PLAIN_ASS_FONT
- * override; merely registering the file must not hide the authored style.
+ * "Loaded" means loaded WITH Arabic letters. The cheap probe is alef in the
+ * cmap (ass_fam_juntar); a partial fansub face can pass it and still miss the
+ * rest, so assFontesRuinsArabe removes a family once libass reports an Arabic
+ * glyph absent while drawing. The user's own font replaces every style's font
+ * only through player.c's PLAIN_ASS_FONT override; merely registering the file
+ * must not hide the authored style.
  * A font picked in Subtitles > Style replaces them the same way (the bundled
  * families have no Arabic, so Noto Naskh). Each call first removes this
  * rule's own marks, so a line can be decided again when the fonts change
@@ -1154,6 +1236,7 @@ static void ass_trilha_arabe(ASS_Track *t, int de) {
   }
 }
 static int ass_trilha_arabe_refazer_locked(void);
+static int ass_glifo_arabe_reparar_locked(void);
 static void ass_trilha_escritas(ASS_Track *t, int de, int simples) {
   if (assVistoThai) ass_trilha_marcar(t, de, assrender_marcar_tailandes);
   if (simples) return;
@@ -2959,7 +3042,7 @@ static void *ass_worker_loop(void *unused) {
     PlainAssStyle plain;
     struct timespec a, b, c0;
     ASS_Image *images = NULL;
-    int changed = 0, pronto = 0, igual = 0, seq = 0;
+    int changed = 0, pronto = 0, igual = 0, seq = 0, reparouArabe = 0;
     long long validoDe = LLONG_MAX, validoAte = LLONG_MAX;
     double cu[CU_N] = {0};
     struct timespec cuT;
@@ -3320,6 +3403,7 @@ static void *ass_worker_loop(void *unused) {
       }
       rigid_done:;
       if (ass_novo_ligado() && pronto && assperf_pesado()) ass_diag_tiras(images, imagesB, t, resol, dividir ? resolB : 0.0, baseH * k, k);
+      reparouArabe = ass_glifo_arabe_reparar_locked();
     }
     pthread_mutex_unlock(&assTrava);
     ass_pouca_memoria_texturas();
@@ -3342,6 +3426,24 @@ static void *ass_worker_loop(void *unused) {
     if (ass_novo_ligado() && pronto) assperf_escala_custo(ass_ms_entre(&c0, &b));
 
     pthread_mutex_lock(&assFilaTrava);
+    if (reparouArabe) {
+      /* The frame just rendered still has the missing-glyph boxes. Drop it by
+       * epoch and queue the same instant again; the next loop renders the
+       * repaired text instead of showing one wrong frame first. */
+      ++assEpoch;
+      assValidoDe = LLONG_MAX; assValidoAte = LLONG_MIN;
+      ass_fila_limpar_locked();
+      ass_frame_liberar(&assAtual); assAtualValido = 0; assTexResetar = 1;
+      assUltimoPedidoMs = ms;
+      assUltimoPedidoGeracao = generation;
+      assTemUltimoPedido = 1;
+      assPedidoMs = ms;
+      assPedidoGeracao = generation;
+      assPedidoSerial = ++assSerial;
+      assPedidoForcado = 1;
+      assPedidoPendente = 1;
+      pthread_cond_signal(&assFilaCond);
+    }
     { unsigned long long us = (unsigned long long)((b.tv_sec - a.tv_sec) * 1000000ll +
                               (b.tv_nsec - a.tv_nsec) / 1000ll);
       { double puro = ass_ms_entre(&c0, &b), pico;   // render without the wait for the lock
@@ -4394,8 +4496,14 @@ static void ass_garantir_naskh(void) {
      * fontes) e o seletor e refeito com a lista completa. */
     assrender_ler_pasta_fontes(assPastaExtra, ass_fonte_da_pasta, NULL, NULL);
     ass_aplicar_fontes_locked();
+    ass_trilha_arabe_refazer_locked();
   }
   pthread_mutex_unlock(&assTrava);
+  pthread_mutex_lock(&assFilaTrava);
+  assPedidoPendente = 0; ++assEpoch; assTemUltimoPedido = 0;
+  ass_fila_limpar_locked();
+  ass_frame_liberar(&assAtual); assAtualValido = 0; assTexResetar = 1;
+  pthread_mutex_unlock(&assFilaTrava);
   return;
 falhou:
   pthread_mutex_lock(&assTrava);
@@ -4414,6 +4522,24 @@ static int ass_trilha_arabe_refazer_locked(void) {
   ass_rigid_free_ctx_locked();
   ass_rigid_clear();
   assTrackStyleVer++;
+  return 1;
+}
+
+/* A font can pass the cheap Arabic-capability probe (it has alef) and still
+ * miss the other letters in the line. libass tells us only while drawing;
+ * when it does, decide the authored lines again once per track/style version,
+ * and once more whenever a different family is proved bad in a later scene.
+ * assTrava held. 1 = the text changed and the current frame must be redone. */
+static int ass_glifo_arabe_reparar_locked(void) {
+  unsigned ruins = assFontesRuinsArabeVersao;
+  if (!__atomic_exchange_n(&assGlifoArabeFaltou, 0, __ATOMIC_RELAXED)) return 0;
+  if (!assTrack || !assVistoNaskh || __atomic_load_n(&assTextoSimples, __ATOMIC_ACQUIRE) ||
+      (assGlifoArabeVerRefeita == assTrackStyleVer && ruins == assGlifoArabeRuinsVistos)) return 0;
+  assGlifoArabeVerRefeita = assTrackStyleVer;
+  assGlifoArabeRuinsVistos = ruins;
+  if (!ass_trilha_arabe_refazer_locked()) return 0;
+  assGlifoArabeVerRefeita = assTrackStyleVer;
+  fprintf(stderr, "[ass] glifo arabe ausente na fonte escolhida: linhas refeitas com Noto Naskh\n");
   return 1;
 }
 

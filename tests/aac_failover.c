@@ -1,6 +1,8 @@
 // Run the real auto-next completion consumer without SDL, network or a TV.
 #include <assert.h>
 #include <stdio.h>
+// Os tons do aviso: o trecho extraido usa os de player.h, que nao cabe aqui.
+enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FEITO };
 typedef unsigned Uint32;
 typedef struct { char *url, *rotulo, *cabecalhos; int dolbyVision; } Stream;
 static Stream next = {"https://example.invalid/next.mp4", "next", "", 0};

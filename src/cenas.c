@@ -114,7 +114,7 @@ int cenas_enviar_marca(const MarcaCena *m) {
   char texto[MARCACENA_TEXTO_MAX + 1];
   if (!m || !marcacena_valida(m)) return 0;
   if (ci && marcacena_texto(m, texto, sizeof texto) && recenviar_abrir_cena(ci, texto)) return 1;
-  player_toast(i18n("Entre na conta e adicione um amigo para enviar cenas"), 3500);
+  player_toast_ex(i18n("Entre na conta e adicione um amigo para enviar cenas"), 3500, "aj_users", PLR_TOM_INFO);
   return 0;
 }
 
@@ -142,7 +142,7 @@ void cenas_tecla(void) {
       ultima.episodio == m.episodio && ultima.temporada == m.temporada) {
     ultimaEm = 0;
     if (marcacena_texto(&ultima, texto, sizeof texto) && recenviar_abrir_cena(ci, texto)) return;
-    player_toast(i18n("Entre na conta e adicione um amigo para enviar cenas"), 3500);
+    player_toast_ex(i18n("Entre na conta e adicione um amigo para enviar cenas"), 3500, "aj_users", PLR_TOM_INFO);
     return;
   }
   carregar();
@@ -151,7 +151,7 @@ void cenas_tecla(void) {
   ultima = m; ultimaEm = agora ? agora : 1;
   marcacena_tempo(m.seg, tempo, sizeof tempo);
   snprintf(aviso, sizeof aviso, i18n("Cena marcada em %s · aperte de novo para enviar"), tempo);
-  player_toast(aviso, 3500);
+  player_toast_ex(aviso, 3500, "pl_star-f", PLR_TOM_FEITO);
 }
 
 void cenas_armar(const char *imdb, int temporada, int episodio, int seg, int durOrigem) {
@@ -178,7 +178,7 @@ int cenas_aplicar_ao_abrir(void) {
   conferirDur = armada.dur; conferirSeg = armada.seg;
   marcacena_tempo(armada.seg, tempo, sizeof tempo);
   snprintf(aviso, sizeof aviso, i18n("Abrindo na cena marcada: %s"), tempo);
-  player_toast(aviso, 3500);
+  player_toast_ex(aviso, 3500, "pl_star-f", PLR_TOM_INFO);
   return 1;
 }
 
@@ -191,5 +191,5 @@ void cenas_atualizar(void) {
   // -1: the marked second is past the end of this version.
   if (marcacena_ancorar(conferirSeg, conferirDur, (int)local, &incerto) < 0) incerto = 1;
   conferirDur = 0;
-  if (incerto) player_toast(i18n("Esta versão tem outra duração: a cena pode estar um pouco antes ou depois"), 5000);
+  if (incerto) player_toast_ex(i18n("Outra duração: a cena pode estar um pouco antes ou depois"), 5000, "aj_timer", PLR_TOM_LIMITE);
 }

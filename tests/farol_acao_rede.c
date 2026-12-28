@@ -5,6 +5,7 @@
 #include "farolacao_rede.h"
 #include "cachearte.h"
 #include "farolregra.h"
+#include "faroltexto.h"
 #include "ilhaacao.h"
 #include "rede.h"
 #include <assert.h>
@@ -314,7 +315,7 @@ static void caso_hdr(void) {
   assert(farolacao_rede_executar(FAROL_A_DESLIGAR_HDR, 1) == 1);
   assert(dvGravado == 0 && escritas == 1 && hdrOverride);
   assert(ilhaFeitas == 1 && ilhaUlt.desfazer != NULL);
-  assert(!strcmp(ilhaFrase, "Desligar o HDR sempre nesta TV"));
+  assert(!strcmp(ilhaFrase, FT_FEITO_DESLIGAR_HDR_SEMPRE));
   assert(farolacao_rede_reabertura_pedida(&pos, NULL));
   farolacao_rede_reabrir_fim(1);
   // Desfazer devolve o valor ANTERIOR (ligado), e solta o override.

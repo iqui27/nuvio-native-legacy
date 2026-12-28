@@ -28,6 +28,7 @@ static int medidor = 0;
 int ajustes_animacoes_reduzidas(void) { return 0; }
 int ajustes_medidor_desempenho(void) { return medidor; }
 int ajustes_relogio_12h(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 int cacheboost_suportado(void) { return 0; }
 int gfx_sense_luz(GfxRect r, float rp, float f, const float a[4], const float b[4], const float c[4], const float d[4], float op) {

@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <pthread.h>
+// Os tons do aviso: o trecho extraido usa os de player.h, que nao cabe aqui.
+enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FEITO };
 
 typedef unsigned Uint32;
 static int durFonteAvisada, durFontePulou, durFonteCurta, durFonteForaCache;

@@ -251,6 +251,7 @@ float gfx_escala_ui(void) { return 1.0f; }
 const char *i18n(const char *s) { return s ? s : ""; }
 int ajustes_vidro(void) { return g_vidro; }
 int ajustes_animacoes_reduzidas_usuario(void) { return g_reduzido; }
+int ajustes_relogio_negrito(void) { return 0; }
 int stream_folha_aberta(void) { return g_folhaAberta; }
 float stream_folha_anim(void) { return g_folhaAberta ? 1.0f : 0.0f; }
 int cat_n(void) { return 0; }
@@ -1281,11 +1282,11 @@ static void test_d01_t39_passivo_e_m15(void) {
     assert(f10_sala_evento(&ctx, &g_motor, &ev, 1600u + (uint64_t)i * 10u) == 0);
   }
 
-  /* M15 expandido (320 ms): 1472, 31 . 400x64 + "Sala descartada" (Vidro via gfx_vidro_folha) */
+  /* M15 expandido (320 ms): 1472, 35 . 400x56 + "Sala descartada" (Vidro via gfx_vidro_folha) */
   f10_sala_atualizar(&ctx, &g_motor, 1850u, 0.35f);
   reset_draws();
   f10_sala_desenhar_t39(&ctx, 1850u);
-  assert(has_vidro_rect_near(1472.0f, 31.0f, 400.0f, 64.0f));
+  assert(has_vidro_rect_near(1472.0f, 35.0f, 400.0f, 56.0f));
   assert(has_text("Sala descartada"));
 
   /* Apos 4000 ms fecha em 180 ms ate voltar a 1743,32 . 113x60 */
@@ -1607,6 +1608,7 @@ int ajustes_idioma(void) { return 0; }
 const char *ajustes_p2p_url(void) { return ""; }
 const char *ajustes_qualidade(void) { return "Automatica"; }
 int ajustes_relogio_12h(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_selos_coloridos(void) { return 0; }
 int ajustes_selos_embaixo(void) { return 0; }
 int ajustes_tamanho_max_gb(void) { return 0; }
@@ -1781,6 +1783,7 @@ int player_indice(void) { return -1; }
 unsigned player_recarregar_contexto(void) { return 0; }
 int player_recarregar_fonte(unsigned c) { (void)c; return 0; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 int plrilha_direita(void) { return 1; }
 void plrilha_pedir(const PlrIlhaPedido *p) { (void)p; }
 int plrilha_rect(GfxRect *r) { (void)r; return 0; }
