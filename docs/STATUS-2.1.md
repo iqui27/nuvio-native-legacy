@@ -28,6 +28,11 @@ Atualizado em **2026-12-28 22:20 UTC**. Este arquivo é o ponto público de reto
 - Bob esclareceu que a 2.1 foi publicada por engano antes de finalizar; por isso a release pública estava incompleta e só tinha parte dos artefatos Samsung. Completar/republicar os pacotes continua pendência operacional.
 - Retomada em 2026-12-27: o fallback Tizen da #1436 foi ampliado em `957b869a6`, preservando o ABI legado e cobrindo recusa, callback tardio, saída de Cinema B e som no fallback; a CI ficou `3/3` verde. A #1330 foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), head `22c9641f6`, também com CI `3/3` verde. A causa exata da recusa Gemini ainda depende de confirmação com uma resposta de erro sanitizada do reporter; a issue não foi fechada.
 
+### Tailnet Android 16 KB — 2026-12-28
+
+- Linux em `5f146fe75`, Go 1.27.5 e NDK 27.2.12479018. Antes da #1480 o RELRO arm64 terminava em `0x14b5000` e falhava. Com a #1480 termina em `0x14b8000`. APKs debug completo e Lite arm64 passaram com 7/7 bibliotecas de 64 bits alinhadas. Lite armv7 contém a biblioteca de 32 bits. Os três passaram no zipalign. Em `acbe8fad0`, branch `devin/1798499160-android-kotlin-release`, correção `77ba89ada` para o log gerado pelo daemon Kotlin que fazia `--check-tree` falhar após build bem-sucedido.
+- Na máquina de assinatura, com Go e SDK configurados, executar `bash tools/tailnet/build.sh android` e `bash tools/release-android.sh` com o mesmo cache (`NUVIO_TAILNET`, padrão `~/.cache/nuvio-tailnet`). Conferir `lib/<abi>/libnuviotail.so` nas duas ABIs do completo e na ABI de cada Lite. Sem ela o build avisa e o menu Fora de casa some. Pendentes configuração de servidor, motor P2P do completo, assinatura oficial, conferência dos APKs finais e validação física em aparelho de 16 KB.
+
 ### Prontidão do Worker de recomendações — 2026-12-28
 
 - Base `72639a730`, branch `devin/1798497263-worker-e2e-linux`, testes `dd2dbf89b` e `dd8892059`. Node 24.22.3 com os registros de `vtregenvio` e Playwright local passou 286/286. As cinco suítes HTTP com D1 local passaram 292 verificações, incluindo a ordenação da comunidade com datas distintas. A rota do Oscar devolveu 78 filmes internacionais distintos e Forrest Gump na trilha de melhor filme.
