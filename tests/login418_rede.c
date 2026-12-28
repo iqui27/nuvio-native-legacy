@@ -5,6 +5,9 @@
 void nv_tpk40_etapa(const char *s) { (void)s; }
 #endif
 #include "../src/rede.c"
+void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) {
+  (void)segundo; (void)kbps; (void)esperaMs;
+}
 static int result, noHandle, http, verifyPeer, verifyHost;
 static long timeoutMs, connectMs;
 static void *init(void) { return noHandle ? NULL : malloc(1); }

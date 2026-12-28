@@ -124,7 +124,11 @@ int main(void) {
     for (int i = 0; i < n; i++) assert(c[i].id != HI_TRAD);
   }
   disponibilidade = IALEGTRAD_SEM_FAIXA;
-  entrar(); assert(trPagina == TR_ORIGINAL);
+  tr.seq = INT_MAX;
+  entrar(); assert(trPagina == TR_ORIGINAL && tr.seq == 1);
+  // O toque da folha anterior pode chegar depois da troca de geração.
+  trAtivarPt(0, INT_MAX);
+  assert(trPagina == TR_ORIGINAL && !lista && !traducoes);
   acao(); assert(!trPagina && lista == 1 && !traducoes);
   disponibilidade = IALEGTRAD_OCUPADA;
   entrar(); assert(trPagina == TR_OCUPADA);
