@@ -172,6 +172,12 @@ Resultado final da árvore mergeada: **`PASS=56 WARN=0 SKIP=0 FAIL=0`**. A únic
 - `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/dts_tpk_hevc.sh tests/dts_tpk_legacy_gate.sh tests/dts-qcap.sh tests/hevc_annexb.sh` — `PASS=37 WARN=0 SKIP=0 FAIL=0`. Regressão passou também com ASan/UBSan. `tests/dts_tpk_servidor.sh` passou com CLI 7.0.2, pulando a comparação histórica com `f4c5f25` ausente. A CLI 4.4.2 reproduziu na base e na PR duas falhas de playlist H.264 e áudio doador.
 - Próxima evidência na QN90B física — consultar `QZK9MA` e comparar um filme afetado e um controle. Verificar `[dts-tpk] sessao ... fonte`, codecs, modo de entrega, primeiro quadro e buffering. Se houver HEVC convertido para TS, contar por segmento os pacotes hvcC de quatro bytes cuja primeira NAL mede 256–511 bytes e repetir o mesmo arquivo, faixa e ponto com e sem a PR. Se o player abriu a mídia diretamente, investigar a resposta Range da CDN e os eventos do player nativo. O gate macOS também segue pendente.
 
+### Cartão em foco da #1484 — 2026-12-28
+
+- `devin/1798498466-pv-card-foco`, código `629df75b1` sobre `5f146fe75`. Extração parcial de `5fbe2943c` com autoria original, limitada a `PV_CARD_FOCO` e seu teste. A amostragem mantém `NV_NIT` da integração.
+- Linux portable 34/34. O recorte de cartões em GLES com ASan/UBSan passou 8/8. Nas capturas sintéticas 1920×1080 sem dithering, 32 pixels RGB mudaram em até 1 nível por canal. A suíte completa `gfx_programas_enxutos.sh` reproduziu as mesmas 13 falhas de pausa e empurra da base com o stub de `ajustes_player_foco`.
+- Pendente de revisão visual e navegação com medição de FPS em TV física. A sombra do cartão é a próxima fatia separada.
+
 ## Outras PRs abertas fora da fila executada aqui
 
 Estado revalidado em 2026-12-28 22:20 UTC. As PRs externas pequenas de bug que podiam ser validadas em host já foram carregadas/corrigidas e mergeadas (#1464, #1466, #1467, #1465); a externa #1469 também entrou após validação host. O restante é visual, draft, feature de fluxo, dependente de hardware ou bloqueado por compliance; não deve ser mergeado automaticamente.
