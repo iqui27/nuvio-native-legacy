@@ -21,9 +21,11 @@ int tpkdesp_classificar_linha(const char *l) {
   if (!l) return 0;
   if (strstr(l, "[janela] principal visivel=False") ||
       strstr(l, "[janela] saida:") ||
+      strstr(l, "host note main-window visible=False") ||
       strstr(l, "host note pause") ||
       strstr(l, "host note terminate")) return 1;
   if (strstr(l, "[janela] principal visivel=True") ||
+      strstr(l, "host note main-window visible=True") ||
       strstr(l, "host note resume")) return -1;
   return 0;
 }
