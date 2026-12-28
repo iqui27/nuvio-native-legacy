@@ -203,27 +203,32 @@ static void osdnLente(int id, float cx, float f, float pressionado, int habilita
   if (!habilitada) a *= 0.45f + 0.55f * f;
   if (f < 0.996f) {
     float repouso = (1 - f) * a;
-    if (ajustes_vidro()) gfx_cor(base, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.08f * repouso);
-    else gfx_cor(base, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), repouso);
+    plr_botao_repouso(base, repouso);
     movfoco_fio(base, 0.17f, repouso);
   }
   if (luz > 0.004f) {
     float diam = red ? d : d * (0.8f + 0.2f * f);
     movfoco_acetinado(osdnDisco(cx, cy, diam), 0, 1, a * luz);
   }
-  if (f < 0.4f) {
+  // As duas poses já estão no cache. Cruze somente enquanto o foco muda.
+  float cheio = anim_suave(anim_clamp((f - 0.25f) * 2, 0, 1));
+  const char *linha = osdnSimbolo(id, 0), *solido = osdnSimbolo(id, 1);
+  if (cheio < 1) {
     GfxRect sombra = simbolo;
     sombra.y += 1.5f;
-    gfx_icone(sombra, osdnSimbolo(id, 0), 0, 0, 0, a * 0.45f);
+    gfx_icone(sombra, linha, 0, 0, 0, a * 0.45f * (1 - cheio));
   }
-  gfx_icone(simbolo, osdnSimbolo(id, f >= 0.5f), GFX_TOK_RGB(tinta), a * (habilitada ? 1.0f : 0.58f));
+  float tintaA = a * (habilitada ? 1.0f : 0.58f);
+  if (cheio > 0 && cheio < 1 && !strcmp(linha, solido)) cheio = 1;
+  if (cheio < 1) gfx_icone(simbolo, linha, GFX_TOK_RGB(tinta), tintaA * (1 - cheio));
+  if (cheio > 0) gfx_icone(simbolo, solido, GFX_TOK_RGB(tinta), tintaA * cheio);
 }
 
 static void osdnRevelar(Uint32 agora, float dt, float a) {
   PlrAcao itens[PLR_NBTNS];
   int esq = ajustes_player_botoes_esquerda(), n = transporteAcoes(itens);
   int red = playerAnimReduzida(), aberto_ = !barraFoco && !capFoco && !scrubbing && !skipFoco;
-  int foco = aberto_ ? botao : -1, ptr = visivel && ponteiroNoPlayer() && a > 0.3f;
+  int foco = aberto_ ? botao : -1, ptr = visivel && ponteiroNoTransporte() && a > 0.3f;
   if (foco != osdn.botao) {
     osdn.toque = (OsdnM){0};
     if (osdn.botao < 0) osdn.abriu = agora;
@@ -255,7 +260,7 @@ static void osdnRevelar(Uint32 agora, float dt, float a) {
       if (*extra <= 0.004f) { *m = (OsdnM){0}; continue; }
       alfa *= *extra;
     }
-    if (red) { m->x = passoFadeReduzido(m->x, on, dt); m->v = 0; }
+    if (red) { m->x = (float)on; m->v = 0; }
     else osdnMola(&m->x, &m->v, on, dt, on ? 32 : 38, 1);
     osdnLente(id, cx, anim_clamp(m->x, 0, 1), on ? osdn.toque.x : 0, itens[k].habilitada, red, alfa);
     if (ptr && (ordem < 0 || aberto_) && alfa > 0.3f) {

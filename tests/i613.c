@@ -44,8 +44,10 @@ static void testarRenovacao(int automatica, int politica, int pendente,
   // A segunda queda chegou antes da confirmacao do ponto da primeira troca.
   if (pendente) alvoPendente = ponto;
   posicao = pendente ? 0.2 : 0.0;
+  esperaTV.tocou = 1;
   agora = tick; falhou = 1; renovarVodInterrompido();
   assert(worker && aguardandoFonte == 2 && vodRenovandoDesde && paradas == 1);
+  assert(esperaTV.ativa && esperaTV.desde == tick && !avisosRecuperacao);
 
   switch (caso) {
     case IMEDIATA: break;

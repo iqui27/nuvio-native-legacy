@@ -10,6 +10,7 @@
 //   5. Geometria P3: acoes de 60 px com rotulos persistentes, Linha Sense 728x52,
 //      "Ver quadro" em P3-Amb.
 //   6. Motion M5: fade linear 120 ms sem deslocamento em reduzido + invariancia a dt no normal.
+//   7. TV: acetinado, tinta dinamica, alvos estaveis, ampliacao e clique em Ver quadro.
 #include "pausao.h"
 #include "pausacom.h"
 #include "catalogo.h"
@@ -40,6 +41,11 @@ static int stPausaElenco = 1;
 static int stPausaCom = 1;
 static int stPausaNotas = 0;
 static int stRelogioLigado = 1;
+static int stTV, stCorClara, stGradientes, stAlvos, stEpTV;
+static int stArtePronta = 1;
+static float stEscala = 1.0f, stTintaRetomar;
+static PonteiroAlvo stBotoes[5], stSetas[2], stSegundaFoto;
+static GfxRect stSetasDesenho[2];
 
 static CatItem stItem;
 static int stIlhaPedidos = 0;
@@ -57,6 +63,11 @@ static float stVeuBordaFim = 0.0f;
 static float stVeuPonto, stVeuFim;
 
 static void resetSpy(void) {
+  stGradientes = stAlvos = stEpTV = 0;
+  stSegundaFoto = (PonteiroAlvo){0};
+  memset(stSetas, 0, sizeof stSetas);
+  memset(stSetasDesenho, 0, sizeof stSetasDesenho);
+  stTintaRetomar = -1.0f;
   stIlhaPedidos = 0;
   stIlhaTexto[0] = 0;
   stViuContinuar = 0;
@@ -88,6 +99,14 @@ int ajustes_pausa_elenco(void) { return stPausaElenco; }
 int ajustes_pausa_ambiente(void) { return stPausaAmbiente; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_vidro(void) { return stVidro; }
+void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) {
+  float v = stCorClara ? 0.08f : 1.0f;
+  if (r) *r = v;
+  if (g) *g = v;
+  if (b) *b = v;
+  return v;
+}
 int ajustes_animacoes_reduzidas(void) { return stReduzido; }
 int ajustes_nota_episodio(int f) { (void)f; return 0; }
 int ajustes_nota_titulo(int f) { (void)f; return 0; }
@@ -109,7 +128,7 @@ NesteEstado neste_estado(const char *id, int t, int e, NesteElenco *out) {
 }
 const char *artehero_url(const CatItem *c) { return c ? c->backdrop : ""; }
 const char *artehero_logo_sessao(const CatItem *c) { (void)c; return NULL; }
-GLuint tex_obter_hero(const char *u) { return (u && u[0]) ? 1u : 0u; }
+GLuint tex_obter_hero(const char *u) { return (stArtePronta && u && u[0]) ? 1u : 0u; }
 GLuint tex_obter_larg(const char *u, float l) { (void)u; (void)l; return 0u; }
 GLuint tex_obter_larg_qualquer(const char *u, float l) { (void)u; (void)l; return 0u; }
 float  tex_aspecto(const char *u) { (void)u; return 16.0f / 9.0f; }
@@ -153,7 +172,20 @@ void plrui_tempo(char *b, size_t n, double seg) {
   snprintf(b, n, "%d:%02d", t / 60, t % 60);
 }
 void ponteiro_alvo(float x, float y, float w, float h, void (*f)(int, int), void (*a)(int, int), int p1, int p2) {
-  (void)x; (void)y; (void)f; (void)a; (void)p1; (void)p2;
+  if (stTV) {
+    stAlvos++;
+    assert(x >= 0 && y >= 0 && x + w <= 1920.0f / stEscala + 0.01f && y + h <= 1080.0f / stEscala + 0.01f);
+    PonteiroAlvo alvo = {.x=x, .y=y, .w=w, .h=h, .focar=f, .ativar=a, .a=p1, .b=p2};
+    // O ultimo alvo sobre o centro da foto vence o fundo Retomar.
+    if (x <= 1264 && x + w > 1264 && y <= 776 && y + h > 776) stSegundaFoto = alvo;
+    if (w == 60 && h == 48) stSetas[p1 > 0] = alvo;
+    if (h == 60) {
+      assert(stAcoes60 < 5 && fabsf(y - (1080.0f / stEscala - 136.0f)) < 0.01f);
+      if (stAcoes60) assert(x >= stBotoes[stAcoes60 - 1].x + stBotoes[stAcoes60 - 1].w);
+      stBotoes[stAcoes60++] = alvo;
+    }
+    return;
+  }
   if (fabsf(h - 60.0f) < 0.5f && fabsf(y - 944.0f) < 0.5f && w > 100.0f && x + w <= 1824.5f) stAcoes60++;
   if (fabsf(w - 728.0f) < 0.5f && fabsf(h - 52.0f) < 0.5f) stViuSense728 = 1;
 }
@@ -165,6 +197,7 @@ static void espionarTexto(const char *s) {
   if (!strcmp(s, "Retomar")) stViuRetomar = 1;
   if (!strcmp(s, "Nuvio Sense")) stViuSense = 1;
   if (!strcmp(s, "Ver quadro")) stViuVerQuadro = 1;
+  if (!strcmp(s, "T1 E4 · O Voce Que Voce E")) stEpTV = 1;
   if (!strcmp(s, "YV")) stViuIniciaisYV = 1;
 }
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
@@ -172,6 +205,10 @@ TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) {
   (void)e; (void)r; (void)g; (void)b; (void)a;
   espionarTexto(s);
   memset(&l, 0, sizeof l);
+  if (stTV && s && !strcmp(s, "Retomar")) {
+    assert(r == 255 && g == 255 && b == 255 && a == 255);
+    l.tex = 1;
+  }
   l.w = s ? (int)strlen(s) * 10 : 0;
   l.h = 24;
   return l;
@@ -188,7 +225,8 @@ int txt_largura(TxtEstilo e, const char *s) {
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a);
 void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, float a) {
-  (void)r; (void)g; (void)b;
+  (void)g; (void)b;
+  if (stTV && l.tex == 1 && a > 0.5f) stTintaRetomar = r;
   txt_desenhar_alpha(l, x, y, a);
 }
 void txt_desenhar_rect(TxtLinha l, GfxRect q, float r, float g, float b, float a) {
@@ -203,7 +241,7 @@ void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {
 float gfx_tex_aspect_atual = 0.0f;
 float gfx_card_forcar_cover_atual = 0.0f;
 float gfx_escala(void) { return 1.0f; }
-float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_ui(void) { return stEscala; }
 float gfx_escala_entrar(void) { return 1.0f; }
 void  gfx_escala_sair(float ant) { (void)ant; }
 void  gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
@@ -219,6 +257,10 @@ void  gfx_rect(GfxRect r, GLuint t, GfxModo m, float fo, float px, float py, flo
 }
 void  gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)n; (void)cr; (void)cg; (void)cb;
+  if (stTV && ca > 0.5f && r.w == 22 && n) {
+    if (!strcmp(n, "pl_chevron-left")) stSetasDesenho[0] = r;
+    if (!strcmp(n, "pl_chevron-right")) stSetasDesenho[1] = r;
+  }
   if (fabsf(r.y + r.h * 0.5f - 974.0f) < 0.5f && r.w >= 18 && ca > 0.5f) stIcones++;
 }
 void  gfx_luz_canto(GfxRect r, float ra, float cx, float cy, float alc,
@@ -241,6 +283,14 @@ void gfx_arte_cover(GfxRect r, GLuint tex, float asp, float raio, int topo, floa
   (void)r; (void)tex; (void)asp; (void)raio; (void)topo; (void)a;
 }
 void gfx_degrade(GfxRect r, float raio, int horizontal, int n, const float *pos, const unsigned *cor) {
+  if (stTV) {
+    if (n == 2) {
+      assert(!horizontal && raio == r.h * 0.5f && pos[0] == 0 && pos[1] == 1 && cor[0] != cor[1]);
+      if (stReduzido) assert(r.h == 60 && r.y == 1080.0f / stEscala - 136.0f);
+      stGradientes++;
+    } else assert(n == 4 && !raio && !horizontal && r.h > 0);
+    return;
+  }
   if (horizontal) {   // a luz da Linha Nuvio Sense (F11-07): nasce azul na ponta esquerda e apaga
     assert(r.h >= 52.0f && r.h < 54.0f && fabsf(raio - r.h * 0.5f) < 0.01f && n == 4);
     assert(pos[0] == 0 && pos[1] < pos[2] && pos[2] < pos[3] && pos[3] == 1);
@@ -542,13 +592,134 @@ static void testarMotionM5(void) {
   assert(fabsf(a60 - a120) < 0.01f);
 }
 
-// O painel novo da TV (pausao_tv.inc) fica fora daqui: vale o painel de sempre.
-int layout_modo_mobile(void) { return 1; }
+int layout_modo_mobile(void) { return !stTV; }
 void gfx_veu_css(GfxRect r, int d, float a, float b, float c) { (void)r; (void)d; (void)a; (void)b; (void)c; }
 float notasui_plano_largura(const NotasPlano *p, float v) { (void)p; (void)v; return 0; }
 float notasui_desenhar_linha_vao(const NotasPlano *p, float x, float y, float v, float a) { (void)p; (void)x; (void)y; (void)v; (void)a; return 0; }
 void plrui_foco_cinza(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
 void plrui_foco_claro(GfxRect r, float raio, float a) { (void)r; (void)raio; (void)a; }
+
+static void testarDesenhoTV(void) {
+  PausaoCena cena = {.temPerdi = 1, .temMarcar = 1, .nCenas = 2};
+  const char *linha = "T1:E4 · O Voce Que Voce E";
+  stTV = stVidro = 1;
+  subirPainel(80000u, 2);
+  pausao_atualizar(0.35f, 84350u, 1, 0, "tt11280740", 1, 4, linha, "");
+  resetSpy();
+  pausao_desenhar(84350u, &cena);
+  assert(stAcoes60 == 5 && stViuRetomar && stViuSense && stEpTV && stIlhaPedidos == 1);
+  assert(stGradientes == 1 && stTintaRetomar > 0.95f);
+  PonteiroAlvo alvo = stBotoes[1];
+  stCorClara = 1;
+  resetSpy();
+  pausao_desenhar(84366u, &cena);
+  assert(stTintaRetomar >= 0 && stTintaRetomar < 0.2f);
+  alvo.focar(alvo.a, alvo.b);
+  resetSpy();
+  pausao_desenhar(84382u, &cena);
+  assert(stGradientes == 2 && stTintaRetomar > 0.2f && stTintaRetomar < 0.95f);
+  assert(stBotoes[1].x == alvo.x && stBotoes[1].y == alvo.y && stBotoes[1].w == alvo.w);
+
+  // Reduzido pelo ajuste local, sem depender da politica global.
+  stReduzido = cena.semIlha = 1; stVidro = 0; stEscala = 1.25f;
+  resetSpy();
+  pausao_desenhar(84400u, &cena);
+  assert(!stIlhaPedidos && stGradientes == 1 && stAcoes60 == 5);
+  alvo = stBotoes[4];
+  alvo.ativar(alvo.a, alvo.b);
+  pausao_activity(); // movimento do ponteiro no mesmo quadro do clique
+  pausao_atualizar(0.060f, 84460u, 1, 0, "tt11280740", 1, 4, linha, "");
+  assert(fabsf(pausao_alfa_barra() - 0.5f) < 0.01f);
+  pausao_atualizar(0.060f, 84520u, 1, 0, "tt11280740", 1, 4, linha, "");
+  resetSpy();
+  pausao_desenhar(84520u, &cena);
+  assert(pausao_ambiente_ativo() && stViuVerQuadro && stGradientes == 1);
+  assert(stAlvos == 2 && stAcoes60 == 1); // fundo e Ver quadro
+  alvo = stBotoes[0];
+  alvo.ativar(alvo.a, alvo.b);
+  assert(!pausao_consumir_acao() && pausao_visivel() && pausao_foco_acao_idx() == 4);
+  pausao_atualizar(0.060f, 84580u, 1, 0, "tt11280740", 1, 4, linha, "");
+  assert(fabsf(pausao_alfa_barra() - 0.5f) < 0.01f);
+  pausao_atualizar(0.060f, 84640u, 1, 0, "tt11280740", 1, 4, linha, "");
+  assert(!pausao_ambiente_ativo() && pausao_visivel());
+  // Uma seta enquanto se le o painel adia Ambiente. Depois de inativo,
+  // ele continua entrando sozinho e Voltar deixa o filme pausado.
+  subirPainel(90000u, 0);
+  pausao_activity();
+  pausao_atualizar(0.120f, 103000u, 1, 0, "tt11280740", 1, 4, linha, "");
+  pausao_atualizar(0.120f, 105000u, 1, 0, "tt11280740", 1, 4, linha, "");
+  pausao_atualizar(0.120f, 109000u, 1, 0, "tt11280740", 1, 4, linha, "");
+  assert(!pausao_ambiente_ativo());
+  pausao_atualizar(0.120f, 113000u, 1, 0, "tt11280740", 1, 4, linha, "");
+  pausao_atualizar(0.120f, 113120u, 1, 0, "tt11280740", 1, 4, linha, "");
+  assert(pausao_ambiente_ativo() && pausao_voltar() && pausao_visivel());
+  stTV = stReduzido = stCorClara = 0;
+  stEscala = 1.0f;
+}
+
+static void testarFotosEComentariosTV(void) {
+  PausaoCena cena = {.temPerdi = 1, .temMarcar = 1, .nCenas = 2};
+  SDL_Event cima = tecla(SDLK_UP), direita = tecla(SDLK_RIGHT), ok = tecla(SDLK_RETURN);
+  stTV = stReduzido = 1;
+  stItem.elenco[1].nome[0] = 0; // o terceiro nome e a segunda foto
+  subirPainel(120000u, 3);
+  pausao_atualizar(0.120f, 124120u, 1, 0, "tt11280740", 1, 4, "", "");
+  resetSpy();
+  pausao_desenhar(124120u, &cena);
+  assert(!*pausao_pessoa_focada());
+  assert(pausao_evento(&cima) == PAUSAO_INTERNO && pausao_evento(&direita) == PAUSAO_INTERNO);
+  assert(!strcmp(pausao_pessoa_focada(), "Adam Scott"));
+  assert(pausao_evento(&direita) == PAUSAO_INTERNO && pausao_evento(&ok) == PAUSAO_NESTE);
+  assert(!strcmp(pausao_pessoa_focada(), "Zach Cherry"));
+  assert(stSetas[0].focar);
+  stSetas[0].focar(-1, 0);
+  assert(!*pausao_pessoa_focada() && pausao_foco_zona() == PAUSAO_FOCO_COM);
+  resetSpy();
+  pausao_desenhar(124136u, &cena);
+  for (int i = 0; i < 2; i++) {
+    GfxRect ic = stSetasDesenho[i];
+    PonteiroAlvo p = stSetas[i];
+    assert(p.ativar && ic.w > 0 && p.a == (i ? 1 : -1));
+    assert(ic.x + ic.w * 0.5f == p.x + p.w * 0.5f && ic.y + ic.h * 0.5f == p.y + p.h * 0.5f);
+    p.ativar(p.a, p.b);
+    assert(pausao_com_indice() == (i ? 0 : 2));
+  }
+  PonteiroAlvo foto = stSegundaFoto;
+  assert(foto.focar && foto.ativar);
+  foto.ativar(foto.a, foto.b);
+  assert(pausao_consumir_acao() == PAUSAO_NESTE && !strcmp(pausao_pessoa_focada(), "Zach Cherry"));
+  pausao_dispensar();
+  assert(!*pausao_pessoa_focada());
+
+  // Filme sem folha de elenco. A foto existe e absorve o clique sem OK.
+  pausao_fechar();
+  snprintf(stItem.tipo, sizeof stItem.tipo, "movie");
+  stPausaCom = 0;
+  pausao_atualizar(0.016f, 130000u, 1, 0, "tt11280740", 0, 0, "", "");
+  pausao_atualizar(0.120f, 134000u, 1, 0, "tt11280740", 0, 0, "", "");
+  resetSpy();
+  pausao_desenhar(134000u, &cena);
+  assert(stViuIniciaisYV && stSegundaFoto.w > 0 && !stSegundaFoto.focar && !stSegundaFoto.ativar);
+  assert(pausao_evento(&cima) == PAUSAO_INTERNO && pausao_evento(&direita) == PAUSAO_INTERNO);
+  assert(pausao_foco_zona() == PAUSAO_FOCO_SENSE && !*pausao_pessoa_focada());
+  foto.ativar(foto.a, foto.b); // callback antigo nao reabre Neste episodio
+  assert(!pausao_consumir_acao() && pausao_visivel());
+
+  // A arte nao chegou. O controle e o ponteiro continuam na ficha.
+  stArtePronta = 0;
+  stBotoes[4].ativar(4, 0);
+  pausao_atualizar(0.120f, 134120u, 1, 0, "tt11280740", 0, 0, "", "");
+  resetSpy();
+  pausao_desenhar(134120u, &cena);
+  assert(stAcoes60 == 5 && !stViuVerQuadro && !pausao_voltar());
+  pausao_activity();
+  SDL_Event esquerda = tecla(SDLK_LEFT);
+  assert(pausao_evento(&esquerda) == PAUSAO_INTERNO && pausao_foco_acao_idx() == 3);
+  stArtePronta = stPausaCom = 1;
+  pausao_atualizar(0.120f, 134240u, 1, 0, "tt11280740", 0, 0, "", "");
+  assert(!pausao_ambiente_ativo());
+  stTV = stReduzido = 0;
+}
 
 int main(void) {
   assert(PAUSAO_ACOES_H_PX == 60.0f);
@@ -559,7 +730,9 @@ int main(void) {
   testarMapaFoco();
   testarDesenhoESemIlha();
   testarMotionM5();
+  testarDesenhoTV();
+  testarFotosEComentariosTV();
   pausao_fechar();
-  puts("PASS: f11_lote2_core: Sense D6, mapa foco M5, iniciais 2 letras, semIlha, 60px Continuar e M5 120ms");
+  puts("PASS: f11_lote2_core: Sense, foco, iniciais, semIlha, TV acetinado, escala, Ambiente e M5 120ms");
   return 0;
 }

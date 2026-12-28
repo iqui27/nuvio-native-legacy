@@ -14,6 +14,7 @@ void playinfo_model(PlayInfo *m, const Stream *s, const VideoStats *stats,
                     int externalSubtitle, const P2pmEstado *p2p, int declaredKbps);
 void playinfo_open(void);
 void playinfo_close(void);
+int playinfo_aberto(void);
 int playinfo_event(const SDL_Event *e);
 void playinfo_draw(Uint32 now);
 // TV (Fluxo 11): a folha nasce da Ilha, entao o pedido vem antes de plrilha_desenhar.

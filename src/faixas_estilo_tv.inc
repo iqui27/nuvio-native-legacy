@@ -13,6 +13,7 @@ static struct {
   VideoLegendaEstilo antes; int antesFonte, antesTocado, antesV;   // para o Voltar
   int lin, col;            // cores: lin -1 = as prontas; 0..5 = a grade
   FtvMola f[EST_TOTAL]; float cel; int celId;
+  PlrRola rol; int topo;
   Uint32 t;
 } etv;
 
@@ -60,6 +61,7 @@ static void etvAbriu(int i) {   // chamada por estAbrir depois de escolher o con
   etv.antesV = estSlider(i) ? estLer(i) : 0;
   if (etvTipo(i) == ETV_BORDA) ctlSub = player_leg_estilo()->borda;
   if (etvTipo(i) == ETV_CORES) etvCorAchar();
+  etv.topo = -1;
   etv.cel = 0.0f;
 }
 static void etvDesfazer(int i) {
@@ -119,28 +121,26 @@ static void etvDisco(float cx, float cy, float d, unsigned rgb, float a) {
   for (int k = 3; k > 0; k--) { float D = d + 3.0f * k; gfx_cor((GfxRect){ cx - D * .5f, cy - D * .5f + 1.5f, D, D }, .5f, 0, 0, 0, .10f * a); }
   plrui_amostra((GfxRect){ cx - d * .5f, cy - d * .5f, d, d }, d * .5f, rgb, a);
 }
-static void etvLetra(TxtEstilo e, const char *s, float cx, float cy, int t, float a) {
-  TxtLinha l = txt_linha(e, s, t, t, t, 255); txt_desenhar_alpha(l, cx - (float)l.w * .5f, cy - (float)l.h * .5f, a);
+static void etvLetra(TxtEstilo e, const char *s, float cx, float cy, float t, float a) {
+  TxtLinha l = txt_linha(e, s, 255, 255, 255, 255);
+  txt_desenhar_tom(l, cx - (float)l.w * .5f, cy - (float)l.h * .5f, t, t, t, a);
 }
 static void etvIlustra(int i, float xr, float cy, float f, float a) {
   const VideoLegendaEstilo *e = player_leg_estilo();
   float t = ftv_tinta(f) / 255.0f, x = xr - 104.0f;
-  int ti = ftv_tinta(f);
   GfxRect q = { xr - 100.0f, cy - 28.0f, 100.0f, 56.0f };
   if (i == 0) {
     int k = e->tamanho <= 90 ? 0 : e->tamanho <= 160 ? 1 : 2;
-    etvLetra(TXT_G22M, "A", x + 14, cy + 8, ti, a * (k == 0 ? 1 : .30f));
-    etvLetra(TXT_G30B, "A", x + 44, cy + 4, ti, a * (k == 1 ? 1 : .30f));
-    etvLetra(TXT_G52B, "A", x + 84, cy - 4, ti, a * (k == 2 ? 1 : .30f));
+    etvLetra(TXT_G22M, "A", x + 14, cy + 8, t, a * (k == 0 ? 1 : .30f));
+    etvLetra(TXT_G30B, "A", x + 44, cy + 4, t, a * (k == 1 ? 1 : .30f));
+    etvLetra(TXT_G52B, "A", x + 84, cy - 4, t, a * (k == 2 ? 1 : .30f));
   } else if (i == EST_FONTE) {
     int loc = legfontes_selecionada(0);
-    TxtLinha l = loc >= 0 ? txt_linha(TXT_ILHA_TITULO, "Ag", ti, ti, ti, 255)
-                          : txt_linha_corta_familia(TXT_ILHA_TITULO, "Ag", ti, ti, ti, 255, 110, (TxtFamilia)e->familia);
-    txt_desenhar_alpha(l, xr - (float)l.w, cy - (float)l.h * .5f, a);
+    TxtLinha l = loc >= 0 ? txt_linha(TXT_ILHA_TITULO, "Ag", 255, 255, 255, 255)
+                          : txt_linha_corta_familia(TXT_ILHA_TITULO, "Ag", 255, 255, 255, 255, 110, (TxtFamilia)e->familia);
+    txt_desenhar_tom(l, xr - (float)l.w, cy - (float)l.h * .5f, t, t, t, a);
   } else if (i == 8) {
-    float k = chaveNegrito;
-    etvBarra(xr - 62, cy - 17, 62, 34, t, a * (.22f + .78f * k));
-    { float c = k > .5f ? 1.0f - t : 1.0f; gfx_cor((GfxRect){ xr - 58 + 28 * k, cy - 13, 26, 26 }, .5f, c, c, c, a); }
+    ftv_chave(xr - 58, cy, chaveNegrito, f, a);
   } else if (i == EST_ESPACO) {
     float g = 5.0f + video_leg_espaco(e) * 0.55f;
     etvBarra(xr - 88, cy - g * .5f - 9, 88, 9, t, a); etvBarra(xr - 74, cy + g * .5f, 60, 9, t, a);
@@ -218,10 +218,14 @@ static void etvRotulo(int i, int v, char *b, size_t n) {
   else if (i >= EST2_TAM && i <= EST2_RESTAURAR) b[0] = 0;
   else snprintf(b, n, "%d%%", v);
 }
+static void etvReguaClique(int d, int i) {
+  if (!aberta || ctl != i || ctlVis != i || i < 0 || etvTipo(i) != ETV_REGUA) return;
+  estPasso(i, d, 0);
+}
 static void etvRegua(int i, GfxRect c, float a, int vivo) {
   const EstSlider *s = &EST_SL[i];
   int atraso = i == 7 || i == EST2_ATRASO, passo = s->toque, grupo = atraso ? 10 : (i == 3 || i == EST_FUNDO_OPAC) ? 4 : 5;
-  int max = s->max, n, padrao = -1 << 30;
+  int max = s->max, n, padrao = -(1 << 30);
   float px = atraso ? 17.0f : 26.0f, cx = c.x + c.w - ETV_W * .5f, y = c.y + 150.0f, pos, ar, ag, ab;
   char v[64], b[96];
   if (est2Op(i) >= 0 && ajustes_op_n(est2Op(i)) > 0) max = ajustes_op_n(est2Op(i)) - 1;
@@ -248,30 +252,42 @@ static void etvRegua(int i, GfxRect c, float a, int vivo) {
   gfx_cor((GfxRect){ cx - 2.5f, y - 28, 5, 56 }, .045f, ar, ag, ab, a);
   etvAjuda(cx, c.y + 250, a);
   if (vivo) {   // um clique leva a regua ao traco tocado
+    for (int d = -1; d <= 1; d += 2)
+      ponteiro_alvo(cx + 160 * d - 60, c.y + 8, 120, 76, NULL, etvReguaClique, d, i);
     sliderTw = (float)(s->max - s->min) / (float)passo * px; sliderTx = cx - pos * px;
     ponteiro_alvo(cx - 340, y - 40, 680, 100, NULL, ponteiroSlider, 0, 0);
   }
 }
 static void etvLista(int i, GfxRect c, float a, int vivo) {
-  int n = etvListaN(i), vis = n > ETV_LIN_MAX ? ETV_LIN_MAX : n, topo = ctlSub - vis / 2;
+  int n = etvListaN(i), vis = n > ETV_LIN_MAX ? ETV_LIN_MAX : n, nova = etv.topo < 0;
   int era = i == 6 ? etv.antes.borda : etv.antesFonte >= 0 ? TXT_FAMILIA_N + etv.antesFonte : etv.antes.familia;
   float x = c.x + c.w - ETV_W + 28.0f, w = ETV_W - 56.0f;
-  if (topo > n - vis) topo = n - vis;
-  if (topo < 0) topo = 0;
-  for (int k = 0; k < vis; k++) {
-    int j = topo + k, sel = j == ctlSub, t = ftv_tinta(sel ? 1 : 0);
-    GfxRect r = { x, c.y + 14 + ETV_LIN_H * k, w, ETV_LIN_H };
+  float mola = ajustes_animacoes_reduzidas() ? 0 : NV_MOTION_FOCUS_K;
+  // Centraliza uma vez. Se houver fontes importadas, rola so ao chegar a borda.
+  etv.topo = plrRolaTopo(nova ? ctlSub - vis / 2 : etv.topo, ctlSub, n, vis);
+  if (nova || !mola) etv.rol = (PlrRola){ .pos = (float)etv.topo };
+  float rol = plrRola(&etv.rol, (float)etv.topo);
+  GfxRecorteAnt rec = {0};
+  if (rol != etv.topo) rec = plrRecorte((GfxRect){ x - 18, c.y + 14, w + 36, ETV_LIN_H * vis });
+  for (int j = (int)rol; j < n && j < rol + vis; j++) {
+    float f = foco_vivo_k(&etv.f[i], j, j == ctlSub, mola), t = ftv_tinta(f) / 255.0f;
+    GfxRect r = { x, c.y + 14 + ETV_LIN_H * (j - rol), w, ETV_LIN_H };
     float cy = r.y + r.h * .5f;
     TxtLinha l;
-    PLRUI_SOBRE_FOCO(sel);
-    if (sel) plrui_foco_lista(r, 20, a);
-    if (i == 6) l = txt_linha(TXT_V2_LN_B, i18n(EST_BORDA[j]), t, t, t, 255);
-    else if (j >= TXT_FAMILIA_N) l = txt_linha_corta(TXT_G28B, legfontes_nome(j - TXT_FAMILIA_N), t, t, t, 255, w - 100);
-    else l = txt_linha_corta_familia(TXT_G28B, TXT_FAMILIAS_PT[j], t, t, t, 255, w - 100, (TxtFamilia)j);
-    txt_desenhar_alpha(l, r.x + 24, cy - (float)l.h * .5f, a);
-    if (j == era) ftv_icone("pl_check", r.x + w - 50, cy, 26, sel ? 1 : 0, 1, a);
-    if (vivo) ponteiro_alvo(r.x, r.y, r.w, r.h, NULL, ponteiroEscolherLista, j, 0);
+    ftv_item_ini(r, f);
+    ftv_linha(r, 20, f, a);
+    if (i == 6) l = txt_linha(TXT_V2_LN_B, i18n(EST_BORDA[j]), 255, 255, 255, 255);
+    else if (j >= TXT_FAMILIA_N) l = txt_linha_corta(TXT_G28B, legfontes_nome(j - TXT_FAMILIA_N), 255, 255, 255, 255, w - 100);
+    else l = txt_linha_corta_familia(TXT_G28B, TXT_FAMILIAS_PT[j], 255, 255, 255, 255, w - 100, (TxtFamilia)j);
+    txt_desenhar_tom(l, r.x + 24, cy - (float)l.h * .5f, t, t, t, a);
+    if (j == era) ftv_icone("pl_check", r.x + w - 50, cy, 26, f, 1, a);
+    ftv_item_fim();
+    if (vivo) {
+      float y = fmaxf(r.y, c.y + 14), fim = fminf(r.y + r.h, c.y + 14 + ETV_LIN_H * vis);
+      if (fim > y) ponteiro_alvo(r.x, y, r.w, fim - y, NULL, ponteiroEscolherLista, j, 0);
+    }
   }
+  if (rol != etv.topo) gfx_recorte_voltar(rec);
   etvAjuda(x + w * .5f, c.y + 14 + ETV_LIN_H * vis + 32, a);
 }
 static void etvCorPt(int l, int c) { if (ctl >= 0) { etv.lin = l; etv.col = c; etvCorAplicar(); } }
@@ -279,7 +295,7 @@ static void etvCores(GfxRect c, float a, float dt, int vivo) {
   float x = c.x + c.w - ETV_W + 28.0f, w = ETV_W - 56.0f, cw = w / 12.0f, ch = 44.0f, y = c.y + 98.0f, k;
   int id = (etv.lin + 1) * 16 + etv.col;
   if (id != etv.celId) { etv.celId = id; etv.cel = .35f; }
-  etv.cel = anim_mola(etv.cel, 1.0f, dt, 22.0f);
+  etv.cel = ajustes_animacoes_reduzidas() ? 1.0f : anim_mola(etv.cel, 1.0f, dt, 22.0f);
   k = etv.cel;
   for (int i = 0; i < VIDEO_LEG_NCORES; i++) {
     unsigned rgb = ctlVis == EST_COR_BORDA ? video_legenda_borda_rgb(i) : video_leg_cor_rgb(i);

@@ -2,7 +2,6 @@
 // Incluido por player.c: usa os estados estaticos de la. Medidas em 1920 x 1080.
 // So TV, filme e serie; canal ao vivo, toque e janela estreita seguem no OSD de antes.
 // Foco nunca tem contorno: e superficie clara, tamanho e sombra.
-#include "movfoco.h"
 #define OSDN_BARRA_Y PLR_BARRA_Y
 #define OSDN_BARRA_H 4.0f
 #define OSDN_TRILHO_CY (OSDN_BARRA_Y + OSDN_BARRA_H * 0.5f)
@@ -101,11 +100,17 @@ static void osdnTexto(TxtEstilo e, const char *s, float x, float y, float max, i
 
 static float osdnVeuK(void) { return osdnVeu == 0 ? 0.75f : 1.0f; }
 static void osdnVeus(float a) {
-  static const float p[] = { 0.0f, 0.23f, 0.58f, 1.0f }, pt[] = { 0.0f, 1.0f };
+  static const float pt[] = { 0.0f, 1.0f };
+  // Ao buscar, o tempo e o capítulo sobem junto com os quadros. Desloque
+  // os pontos do mesmo véu para manter a leitura sobre uma cena clara.
+  float busca = anim_clamp(seekAnim, 0, 1);
+  float altura = 620.0f + 280.0f * busca;
+  float p[] = { 0.0f, 0.23f, 0.58f - 0.16f * busca, 1.0f };
   float k = osdnVeuK() * a;
   // A faixa escurece junto ao texto e aos botões, mesmo em uma cena branca.
-  unsigned c[4] = {0, (unsigned)(48 * k), (unsigned)(170 * k), (unsigned)(227 * k)}, t[2];
-  gfx_degrade((GfxRect){ 0, NV_VTELA_H - 620, NV_VTELA_W, 620 }, 0, 0, 4, p, c);
+  unsigned c[4] = {0, (unsigned)(48 * k), (unsigned)anim_mistura(170 * k, 198 * a, busca),
+                   (unsigned)anim_mistura(227 * k, 227 * a, busca)}, t[2];
+  gfx_degrade((GfxRect){ 0, NV_VTELA_H - altura, NV_VTELA_W, altura }, 0, 0, 4, p, c);
   if (osdnVeu == 2) {
     static const float forte[] = { 0.0f, 0.45f, 1.0f };
     c[1] = (unsigned)(0.18f * a * 255.0f); c[2] = (unsigned)(0.24f * a * 255.0f);
@@ -253,7 +258,7 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
         txt_desenhar_alpha(l, ix + ic + 10.0f, cy - (float)l.h * 0.5f, al * anim_clamp((fc - 0.45f) / 0.4f, 0, 1));
         gfx_sem_recorte();
       }
-      if (ponteiroNoPlayer() && a > 0.3f)
+      if (ponteiroNoTransporte() && a > 0.3f)
         ponteiro_alvo(r.x, r.y, r.w, r.h, ac[k].habilitada ? ponteiroBotao : NULL,
                       ac[k].habilitada ? ponteiroAtivarBotao : ponteiroBotaoInativo, i, 0);
     }
@@ -304,7 +309,7 @@ static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
     if (red) osdn.cab.x = alvo; else osdnMola(&osdn.cab.x, &osdn.cab.v, alvo, dt, 22.0f, 0.72f); }
   barraPtrX = x0; barraPtrW = x1 - x0;
   osdn.ini = OSDN_MARGEM; osdn.fim = NV_VTELA_W - OSDN_MARGEM;
-  if (visivel && ponteiroNoPlayer() && a > 0.3f) {
+  if (visivel && ponteiroNoTransporte() && a > 0.3f) {
     ponteiro_alvo(x0, OSDN_TRILHO_CY - 32.0f, x1 - x0, 64.0f, ponteiroBarra, ponteiroBuscar, 0, 0);
     ponteiro_alvo_arrastavel();
   }
@@ -332,11 +337,7 @@ static void osdnTitulo(const CatItem *c, float a) {
   char ep[384] = "";
   float dy = ajustes_plr_formato_pos() == PLR_POS_ABAIXO && ajustes_plr_formato() != PLR_FMT_OFF ? -64 : 0;
   float max = NV_VTELA_W - 2 * OSDN_MARGEM - osdnLargInfo() - OSDN_INFO_INTERVALO;
-  if (epE > 0) {
-    const char *nome = strstr(linhaEp, " · ");
-    snprintf(ep, sizeof ep, i18n("T%d E%d"), epT, epE);
-    if (nome) metaAdicionar(ep, sizeof ep, nome + strlen(" · "));
-  } else snprintf(ep, sizeof ep, "%s", partesRotulo());
+  rotuloEpisodioTV(ep, sizeof ep);
   float base = OSDN_EP_CY + dy + (ep[0] ? -28.0f : 16.0f);
   if (logo) {
     float ar = tex_aspecto(marca);
@@ -359,7 +360,7 @@ static void osdnCapitulo(const OsdnGeo *g, float a) {
   const char *valor = g->cc[k].nome[0] ? capituloNome(g->cc, k, nome, sizeof nome) : num;
   if (valor != num) osdnTexto(TXT_V2_LN, num, x, OSDN_EP_CY - 38, max, 1, 0.9f * a);
   osdnTexto(TXT_G30B, valor, x, OSDN_EP_CY, max, 1, a);
-  if (visivel && ponteiroNoPlayer() && a > 0.3f && !capFoco) {
+  if (visivel && ponteiroNoTransporte() && a > 0.3f && !capFoco) {
     float w = fminf(max, fmaxf((float)txt_largura(TXT_G30B, valor), (float)txt_largura(TXT_V2_LN, num)));
     ponteiro_alvo(x - w, OSDN_EP_CY - 64, w, 86, NULL, ponteiroAbrirCapitulos, 0, 0);
   }

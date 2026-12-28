@@ -14,6 +14,7 @@ enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FE
 #include "resolverregra.h"
 #include "faroltexto.h"
 #include "fontefalha.h"
+#include "player_recuperacao.h"
 void stream_filtro_atualizar(void) {}
 
 void farol_registrar_acao(int acao) { (void)acao; }
@@ -172,6 +173,13 @@ static void testa_loop_conserto(void) {
 
 // Dispatch real de app.c, com o pipeline e os executores como fronteiras.
 static int videoAtivo, nParadas, trocas, acaoPrincipal, acaoAlternativa;
+static PlrRecuperacao esperaTV;
+static int avisos;
+static PlrRecuperacao player_recuperacao_automatica(void) {
+  plr_recuperacao_esperar(&esperaTV, gAgora, 0);
+  return esperaTV;
+}
+static void player_recuperacao_restaurar(PlrRecuperacao estado) { esperaTV = estado; }
 static double fonteFalhaPos, videoAmostra = 42.0, posAberta;
 static int fonteVODAutomatica, folhaParaTocar, aguardandoFonte;
 static int playerAberto = 1;
@@ -221,6 +229,7 @@ static void player_limpar_erro_fonte(void) {}
 static void player_voltar_a_esperar(void) { nParadas++; videoAtivo = 0; }
 static void tocarFonteInterno(int i, int manual, int reabrir, double pos) {
   assert(i == 0 && (manual == 2 || (manual == 0 && reabrir)));
+  esperaTV = (PlrRecuperacao){0}; // player_abrir zera o estado da sessao
   posAberta = pos;
   videoAtivo = 1;
 }
@@ -250,7 +259,9 @@ static void player_erro_fonte(void) {}
 static void nomeParaFolha(void) {}
 static void stream_folha_abrir(void) {}
 static void stream_folha_contexto(const char *t) { (void)t; }
-static void player_toast_ex(const char *a, Uint32 ms, const char *b, int c) { (void)a; (void)ms; (void)b; (void)c; }
+static void player_toast_ex(const char *a, Uint32 ms, const char *b, int c) {
+  (void)a; (void)ms; (void)b; (void)c; avisos++;
+}
 static int farolilha_conserto(int a, int b) { (void)a; (void)b; return 1; }
 int farol_julgar(int s) { (void)s; regra.acao = acaoPrincipal; regra.acaoAlt = acaoAlternativa; return 1; }
 const FarolVeredito *farol_veredito(void) { return &veredito; }
@@ -291,15 +302,20 @@ static void testa_continuidade_vod(void) {
 static void testa_despacho_app(void) {
   farolanel_zerar();
   gAgora += 1000;
+  esperaTV = (PlrRecuperacao){ .tocou = 1 };
+  Uint32 iniciou = gAgora;
+  avisos = 0;
   videoAtivo = 1;
   acaoPrincipal = FAROL_A_LIMPAR_CACHE;
   acaoAlternativa = FAROL_A_TROCAR_FAIXA;
   assert(senseTentarAutoHeal(1));
   assert(nParadas == 1 && videoAtivo);
+  assert(!avisos && esperaTV.ativa && esperaTV.desde == iniciou);
 
   farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, 0, 0, "codec");
   senseAvancarConserto(++gAgora);
   assert(trocas == 1 && nParadas == 1 && videoAtivo);
+  assert(!avisos && esperaTV.desde == iniciou);
   uint64_t seq = farolanel_seq();
   videoAmostra += 0.25;
   senseAvancarConserto(++gAgora);
@@ -312,14 +328,18 @@ static void testa_despacho_app(void) {
   videoAmostra += 1.0;
   senseAvancarConserto(gAgora += 1000);
   assert(farol_conserto_estado(&senseConserto) == FCS_OCIOSO);
+  assert(!avisos && !senseEspera.ativa);
 
+  esperaTV = (PlrRecuperacao){0};
   acaoPrincipal = FAROL_A_TROCAR_FAIXA;
   acaoAlternativa = FAROL_A_LIMPAR_CACHE;
   assert(senseTentarAutoHeal(1));
+  assert(avisos == 1);
   assert(trocas == 2 && nParadas == 1 && videoAtivo);
   farol_ev(FM_PLAYER, FE_ERRO_FONTE, 2, 0, 0, "codec");
   senseAvancarConserto(++gAgora);
   assert(nParadas == 2 && videoAtivo);
+  assert(avisos == 2);
   senseCancelarConserto();
 }
 
@@ -413,6 +433,8 @@ static void testa_autoheal_apos_exaurir_fontes(void) {
   fonteVODDesde = 1;
   gAgora = 50000;
   geracaoFonte = 10;
+  esperaTV = (PlrRecuperacao){ .tocou = 1, .ativa = 1, .desde = gAgora - 899u };
+  avisos = 0;
   fonteTrocada = 0;
   acaoPrincipal = FAROL_A_PROXIMA_FONTE;
   acaoAlternativa = FAROL_A_NENHUMA;
@@ -428,6 +450,9 @@ static void testa_autoheal_apos_exaurir_fontes(void) {
   assert(aguardandoFonte == 0 && fonteTrocada && fonteVODDesde == gAgora);
   despacharTrocaFonte();
   assert(nParadas == paradasAntes + 1 && videoAtivo && posAberta == 42.0);
+  assert(!avisos && !plr_recuperacao_mostrar(esperaTV, gAgora));
+  assert(plr_recuperacao_mostrar(esperaTV, gAgora + 1u));
+  esperaTV = (PlrRecuperacao){0};
 
   senseCancelarConserto();
   aguardandoFonte = 0;

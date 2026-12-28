@@ -6,6 +6,7 @@
 #include "stub_perfisessao.h"
 #include "../src/streams.c"
 #include "stub_player_source_actions.h"
+#include "f10_farol_stub.h"
 #include <errno.h>
 #include <assert.h>
 int xtream_url_limitada(const char *url) { (void)url; return 0; }
@@ -15,6 +16,12 @@ int xtream_url_limitada(const char *url) { (void)url; return 0; }
 #include <time.h>
 #include "addonmodo.h"
 #include "addons.h"
+
+// As sondas simuladas não fazem transferência nem registram metadados.
+int rede_url_final_curl(void) { return 0; }
+void debrid_dica_fonte(const char *hash, int idx, const char *arq, const char *fontes) {
+  (void)hash; (void)idx; (void)arq; (void)fontes;
+}
 
 #ifndef FONTESMORTAS_ORCAMENTO  // fontesmortas_orcamento.c define estes
 AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }

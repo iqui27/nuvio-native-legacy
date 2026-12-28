@@ -11,5 +11,5 @@ cc ${flags[@]+"${flags[@]}"} tests/legendasui_425.c src/linguas.c src/bidi.c src
   -std=gnu11 -g -ffunction-sections -fdata-sections "${ldgc[@]}" \
   -Wall -Wextra -Wno-unused-function -Wno-macro-redefined -o "$work/t" -lm
 rc=0
-for caso in lista todas direita segurar voltar atraso ponteiro; do "$work/t" "$caso" || rc=1; done
+for caso in lista todas cartao direita segurar voltar atraso ponteiro; do "$work/t" "$caso" || rc=1; done
 exit "$rc"

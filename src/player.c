@@ -130,6 +130,7 @@ extern __attribute__((weak)) void usofil_tocou(const char *imdb);
 #include "relogiocap.h"
 #include "playerosd.h"
 #include "plracao.h"
+#include "plrbotao.h"
 #include "telefoneui.h"
 #include "catalogo.h"
 #include "artehero.h"
@@ -282,6 +283,8 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "playinfo.h"
 #include "central.h"
 #include "modal21.h"
+#include "okgesto.h"
+#include "teclavoltar.h"
 #include "menu.h"
 #include "estatvivoui.h"
 #include "legendasui.h"   /* F04: second subtitle band */
@@ -555,6 +558,7 @@ static float focoB[PLR_NBTNS];     // mola de foco de cada botao
 // fecharia, e a mao nao teria onde achar os botoes de volta.
 static float fileira = 1.0f;
 static int ponteiroNoPlayer(void);
+static int ponteiroNoTransporte(void);
 static float entrada = 0.0f;       // 0..1 fade de abertura/fechamento da tela
 static Uint32 ultimoInput = 0;
 // Foco no botao "Pular abertura/resumo". Ele e um alvo de foco de verdade no
@@ -1101,6 +1105,7 @@ static double duracaoTexto(const char *s) {
 }
 static int credFonteAtual;
 static int retomadaAplicada, retomarPct;
+static PlrRecuperacao recuperacao;
 #ifdef NV_SHOT_HOOKS
 // Capturas (Fluxo 02): o ponto de retomada que esta abertura vai aplicar (%%
 // do episodio; 0 = do inicio). So le.
@@ -2276,6 +2281,7 @@ static void erroFonteSemFailover(void) {
   }
 #endif
   esperandoFonte = 0; erroFonte = 1; visivel = 0; tocando = 0; soBarra = 0;
+  recuperacao = (PlrRecuperacao){0};
   erroBotao = 0;
   erroAnim = 0.0f; erroCurva = (PlrCurvaAnim){0}; erroAnimAtivo = 0;
   retomarDialogo = 0; retomarAnim = 0.0f; retomarCurva = (PlrCurvaAnim){0}; retomarAnimAtivo = 0; contribDialogo = 0;
@@ -2748,6 +2754,7 @@ void player_definir_episodio(int t, int e) {
   if (t != epT || e != epE) {
     if (!abrindoSessao) farolTentativaIniciar();
     perdiResetarSessao();
+    recuperacao = (PlrRecuperacao){0};
     retomarFonteSeg = -1.0;
     memset(&scrobbleAlvo, 0, sizeof scrobbleAlvo); scrobbleAlvoPronto = 0;
     scrobbleTvdbCapturado = 0;
@@ -2974,6 +2981,12 @@ PLR_MAYBE_UNUSED static void frasePrimeira(char *dst, size_t n, const char *src,
 // o erro passar — o log dizia sucesso, a captura era preta de qualquer jeito, e
 // so quem olhou a TV viu. Conferir zoom exige olhar o aparelho.
 static int    aspecto = PLR_ASP_ORIGINAL;
+// A prévia da Ilha só muda o quadro. Gravar outra preferência (por exemplo
+// a da legenda) enquanto ela está aberta ainda grava a proporção confirmada.
+static struct { int ativa, modo, voltar; Uint32 ate; unsigned fonte; } aspIlha;
+static int aspectoVideo(void) {
+  return aspIlha.ativa && aspIlha.fonte == fonteAcaoGeracao ? aspIlha.modo : aspecto;
+}
 static Uint32 toastAte = 0;      // ate quando o aviso de modo fica de pe
 // Texto do aviso quando NAO e o modo de proporcao (vazio = rotulo do modo).
 // Hoje so o audio nao suportado usa: um aviso por fonte, ver player_atualizar.
@@ -3426,13 +3439,16 @@ static void aplicarAspecto(void) {
   // ou um modo que existia numa versao anterior — pode trazer um modo que esta
   // TV nao honra. Cair no ORIGINAL e melhor que esticar a imagem: esticar muda
   // a proporcao das pessoas na tela e ninguem pediu isso.
-  if (!video_recorte_fonte() && modoPrecisaRecorte(aspecto))
-    aspecto = PLR_ASP_ORIGINAL;
+  int modo = aspectoVideo();
+  if (!video_recorte_fonte() && modoPrecisaRecorte(modo)) {
+    modo = PLR_ASP_ORIGINAL;
+    if (!aspIlha.ativa) aspecto = modo;
+  }
 
   decoderAnunciou = decoderDimensoesVideo(&qwI, &qhI);
   q = aspectoQuadroDim(qwI, qhI);
-  r = aspectoRectQ(aspecto, q);
-  d = aspectoVisivelQ(aspecto, q);
+  r = aspectoRectQ(modo, q);
+  d = aspectoVisivelQ(modo, q);
   if (d.w < 1.0f || d.h < 1.0f || r.w < 1.0f || r.h < 1.0f) return;
 
   qw = (float)qwI;
@@ -3472,7 +3488,7 @@ static void aplicarAspecto(void) {
   // ao plano fica visivel no registro da TV.
   { PlrRect o = destinoComRecuo(d);
     printf("[aspecto] modo=%d rect=%d,%d %dx%d crop=%d,%d %dx%d\n",
-           aspecto, (int)(o.x + 0.5f), (int)(o.y + 0.5f),
+           modo, (int)(o.x + 0.5f), (int)(o.y + 0.5f),
            (int)(o.w + 0.5f), (int)(o.h + 0.5f), sx, sy, sw, sh);
     fflush(stdout);
     video_janela_fonte(sx, sy, sw, sh,
@@ -3493,6 +3509,7 @@ static void playerTelaAtualizar(void) {
 
 void player_aspecto_definir(int modo) {
   if (modo < 0 || modo >= PLR_ASP_N) modo = PLR_ASP_ORIGINAL;
+  aspIlha.ativa = aspIlha.voltar = 0;
   aspecto = modo;
   prefsGravar();
 #ifdef NV_ANDROID
@@ -3539,8 +3556,7 @@ void player_toast_apagar_se(const char *texto) {
   if (texto && toastAte && !strcmp(toastTexto, texto)) toastAte = 0;
 }
 
-static int opnAspectoTecla(const SDL_Event *e);
-static Uint32 aspIlhaAte;   // a Ilha com os pontos manda nas teclas ate aqui (player_opcoes_tv.inc)
+static void opnAspectoClique(int cancelar, int b);
 void player_aspecto_ciclar(void) {
   durFonteAcaoAte = 0;
   int m = aspecto, i;
@@ -3572,6 +3588,7 @@ static void armarTituloGuardado(void) {
 }
 
 void player_abrir(int indiceCatalogo, const char *url) {
+  recuperacao = (PlrRecuperacao){0};
   dtsAvisoSessao++;
   int abrindoPassivo = proxPassiva;
   proxPassiva = 0;
@@ -3796,6 +3813,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
 
 // Contador da abertura, estável em seek, reenvio da fonte e atualização do catálogo.
 unsigned player_reproducao_seq(void) { return dtsAvisoSessao; }
+unsigned player_fonte_geracao(void) { return fonteAcaoGeracao; }
 int player_aberto(void)    { return aberto; }
 int player_visivel(void)   { return aberto && !juntosui_escolhendo_filme(); }
 int player_quer_sair(void) { return pediuSair; }
@@ -4296,6 +4314,52 @@ void player_definir_retomada_fonte(double segundos) {
 double player_retomada_fonte_pendente(void) {
   return (aberto || mini) && !ehCanal() && !retomadaAplicada ? retomarFonteSeg : -1.0;
 }
+
+static int recuperacaoTV(void) {
+  return aberto && !saindo && !mini && !miniGuia && !ehCanal() && !trocaEpisodio &&
+         layout_tv_ativo() && !telefoneui_ativo() && !retomandoFundo();
+}
+
+static int recuperacaoInterrompida(void) {
+  return pausaPessoa || scrubbing || retomandoSalto || creditosAuto.buscaPendente ||
+         retomarDialogo || durDivDialogo || pedRecarregar;
+}
+
+static int recuperandoNaIlha(void) {
+  return recuperacao.ativa && !saindo && !erroFonte && !ehCanal() && !dvtela_visivel();
+}
+
+// Entre parar a fonte e aplicar o ponto na proxima, "tocando" e a intencao
+// da retomada. Uma tecla nao pode pausar um decoder ausente ou trocar o alvo.
+static int recuperacaoSemVideo(void) {
+  return recuperandoNaIlha() && (!comVideo || esperandoFonte || !video_pronto() || !retomadaAplicada);
+}
+
+static int recuperacaoIgnoraTecla(SDL_Keycode k) {
+  if (!recuperacaoSemVideo()) return 0;
+  if (k == SDLK_PAUSE || k == SDLK_AUDIOPLAY) return 1;
+  if (k == SDLK_LEFT || k == SDLK_RIGHT) return !visivel || barraFoco;
+  if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)
+    return !visivel || barraFoco || skipFoco || capFoco || botao == PLR_PLAY;
+  return 0; // Cima/Baixo revelam os atalhos. A fileira e suas folhas continuam navegaveis.
+}
+
+PlrRecuperacao player_recuperacao_automatica(void) {
+  if (!recuperacaoTV() || recuperacaoInterrompida() || erroFonte) return (PlrRecuperacao){0};
+  plr_recuperacao_esperar(&recuperacao, SDL_GetTicks(), comVideo ? video_bufferando_ms() : 0);
+  return recuperacao;
+}
+
+void player_recuperacao_restaurar(PlrRecuperacao espera) {
+  if (!espera.ativa || !recuperacaoTV() || erroFonte) return;
+  recuperacao = espera;
+  // A mesma sessao continua em tela cheia. Nao revelar a pagina de detalhe
+  // durante a mola de entrada de uma abertura normal.
+  entrada = 1.0f;
+  aberturaPagina = 0;
+  if (cine.calado) visivel = 0;
+}
+
 void player_definir_fonte(const char *url) {
   if ((!aberto && !mini) || !url || !*url) return;
   farolTentativaIniciar();
@@ -4353,6 +4417,7 @@ void player_definir_fonte(const char *url) {
 // muda); so uma carga aceita grava FE_ABRIR e espera um FE_PRONTO novo.
 int player_recarregar_vod(void) {
   if (!video_recarregar()) return 0;
+  recuperacao = (PlrRecuperacao){0};
   farolRearmar();
   return 1;
 }
@@ -4363,8 +4428,9 @@ void player_voltar_a_esperar(void) {
   perdiResetarSessao();
   fonteAcaoInvalidar();
   legenda_pre_descartar(i18n("fonte descartada"));
-  // A fonte foi descartada: a tela do DV sai e o cartao de sempre conta a
-  // troca ("Fonte falhou, tentando a proxima"); a proxima, se for DV, a traz.
+  // A proxima fonte, se for DV, traz a tela dela. So uma interrupcao
+  // automatica conserva a espera entre duas tentativas.
+  if (!recuperacao.ativa) recuperacao = (PlrRecuperacao){0};
   if (dvtela_ativa()) { dvtela_sair(DVT_SAIDA_FONTE, dvRelogio()); video_dv_tela(0); }
   if (comVideo) { video_parar(); comVideo = 0; }
   mkvass_parar();
@@ -4406,14 +4472,14 @@ int player_duracao_midia(double *seg) {
 // Esta abrindo o fluxo: ha video pedido, mas ainda nao ha imagem.
 int  player_carregando(void) { return esperandoFonte || (comVideo && !video_pronto()); }
 int  player_controles_visiveis(void) { return visivel; }
-int  player_opcoes_aberta(void) { return opcoesAberta(); }
+int  player_opcoes_aberta(void) { return opcoesAberta() || aspIlha.ativa || aspIlha.voltar; }
 int   player_foco_na_barra(void) { return barraFoco; }
 // UP belongs to the player while controls are up (button row -> seek bar, bar ->
 // Skip Intro), the loading card expands, or the pause panel is shown.
-int   player_cima_dele(void) { return retomarDialogo || visivel || skipFoco || player_carregando() || pausao_visivel() || opcoesAberta(); }
+int   player_cima_dele(void) { return retomarDialogo || visivel || skipFoco || player_carregando() || pausao_visivel() || player_opcoes_aberta(); }
 int   player_overlay_ativo(void) {
   return visivel || erroFonte || retomarDialogo || dvtela_ativa() || pausao_visivel() ||
-         posplay_visivel() || reacao_visivel() || skipFoco || opcoesAberta();
+         posplay_visivel() || reacao_visivel() || skipFoco || player_opcoes_aberta();
 }
 float player_fileira(void) { return fileira; }
 int   player_so_barra(void) { return soBarra && visivel; }
@@ -5295,6 +5361,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   retido = manter; if (!manter) retidoVoo = 0;
   prepararRetencao = 0; saidaIlhaDesde = 0;
   esperandoFonte = 0; aberto = 0; saindo = 0; pediuSair = 0;
+  recuperacao = (PlrRecuperacao){0};
   erroBotao = 0; erroFarolAcao = FAROL_A_NENHUMA; pedFarolAcao = 0;
   cinemaArteIniciar(NULL);
   pedProxT = pedProxE = trocaEpisodio = pedRecarregar = 0;
@@ -6621,7 +6688,8 @@ int player_janela_proximo(double antecedencia) {
 static void acordar(void) {
   recolhidosPorVoltar = 0;
   if (!visivel && osdRevela()) osdnReiniciar();
-  abrecine_acordou(&cine, player_carregando()); visivel = 1; ultimoInput = SDL_GetTicks();
+  abrecine_acordou(&cine, player_carregando() && !recuperandoNaIlha());
+  visivel = 1; ultimoInput = SDL_GetTicks();
 }
 // Tira os controles da frente (BAIXO na fileira, CIMA no topo, #305). Nao
 // chama acordar(): isso os recolocaria no mesmo evento e o comando pareceria
@@ -6830,6 +6898,7 @@ static void avRecuperarSemUsb(int estavaInterrompido) {
   avFocoPosAnt = 0;
 }
 static void alternarTocando(void) {
+  if (recuperacaoSemVideo()) return; // inclui player_pausar e a tecla de midia
   // Canal sem janela de tempo nao pausa (ver avPodePausar): a tecla fisica de
   // Pause tambem cai aqui, e congelar um ao vivo so desincroniza o som.
   if (ehCanal() && !avPodePausar()) {
@@ -7653,6 +7722,7 @@ static int ativarAcaoInterna(int i, int repetiu) {
       return 1;
     }
     case PLR_REINICIAR: {
+      if (recuperacaoSemVideo()) return 0;
       // A held OK (including firmware repeat=0) restarts only once. This is
       // a user seek: preserve pause, tracks, opening policy and current URL.
       double de = video_pos();
@@ -7758,7 +7828,7 @@ static void cenasAbrirLista(void) {
 static void cenasPular(const MarcaCena *m) {
   double de = posSeg, alvo;
   char t[16];
-  if (!m) return;
+  if (!m || recuperacaoSemVideo()) return;
   alvo = (double)m->seg;
   cenasAberto = 0;
   pausao_dispensar();
@@ -8016,7 +8086,7 @@ void player_evento(const SDL_Event *e) {
     fflush(stdout);
     return;
   }
-  if (e->key.repeat && confirmacaoTransporteRetida &&
+  if (e->key.repeat && (confirmacaoTransporteRetida || (osdRevela() && pausao_visivel())) &&
       (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) return;
 
   if (contribDialogo && !ehCanal()) {
@@ -8075,7 +8145,6 @@ void player_evento(const SDL_Event *e) {
   // Left/Right - never has it reappear under their hands and take the controls
   // away. Called before any handler returns.
   pausao_activity();
-  if (opnAspectoTecla(e)) return;
   if (mtvTecla(e)) return;
   if (nesteAberto) { nesteAberto = 0; return; }
   if (perdiAberto) { perdiFechar(); return; }
@@ -8121,8 +8190,7 @@ void player_evento(const SDL_Event *e) {
       }
     }
   }
-  if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
-      k == SDLK_DELETE) {
+  if (nv_tecla_voltar(e)) {
     // Back dismisses exactly one layer. Loading/buffering keeps its exit path.
     if (e->key.repeat) return;
     if (pausao_voltar()) return;
@@ -8187,12 +8255,14 @@ void player_evento(const SDL_Event *e) {
     return;
   }
 
+  if (recuperacaoIgnoraTecla(k)) return;
+
   // ABRINDO A FONTE: BAIXO expande o cartao e CIMA o recolhe. Antes o BAIXO aqui
   // so movia o foco dos botoes do OSD, que fica apagado enquanto a fonte abre
   // (anim = 0): a tecla nao fazia nada visivel. Voltar continua cancelando (acima)
   // e o OK/Fontes nao mudam. Com a folha de Fontes aberta a tecla e dela
   // (app.c nem chega aqui). Canal sintonizando fica de fora.
-  if (player_carregando() && !ehCanal() && !stream_folha_aberta()) {
+  if (player_carregando() && !recuperandoNaIlha() && !ehCanal() && !stream_folha_aberta()) {
     // Na CINEMA, Para cima/Para baixo primeiro mostra a detalhada (#205).
     if (abrecine_tecla(&cine, k)) { abrindoExp = 1; abrindoT = 1.0f; return; }
     if (k == SDLK_DOWN) { abrindoExp = 1; return; }
@@ -8613,6 +8683,22 @@ static void openseekAltPasso(const char *imdb, int temporada, int episodio, long
   }
 }
 
+// Buffer, reconexao nativa e troca de URL compartilham uma espera.
+// Um simples "pronto" do decoder nao garante que voltou a tocar no ponto.
+static void recuperacaoAtualizar(Uint32 agora, int reconectando, int preparandoBusca) {
+  if (!recuperacaoTV() || erroFonte || recuperacaoInterrompida() || preparandoBusca ||
+      (comVideo && video_terminou())) {
+    recuperacao = (PlrRecuperacao){0};
+    return;
+  }
+  if (!comVideo || esperandoFonte || dvtela_visivel()) return;
+  Uint32 bufferMs = video_bufferando_ms();
+  if (reconectando || bufferMs) plr_recuperacao_esperar(&recuperacao, agora, bufferMs);
+  else if (retomadaAplicada && video_pronto() && video_tocando() && !video_falhou() &&
+           !video_iniciando() && !buscaEmVoo() && fontePrincipal())
+    recuperacao = (PlrRecuperacao){ .tocou = 1 };
+}
+
 void player_atualizar(float dt, Uint32 agora) {
   if (!ajustes_audio_externo() && audioext_tem_marca()) audioext_limpar();
   audioext_preferencias(ajustes_audio_externo_so_audio(), ajustes_audio_externo_serie());
@@ -8792,14 +8878,14 @@ void player_atualizar(float dt, Uint32 agora) {
   // filled up mid-session). Playback goes on; one short notice per session.
   if (comVideo) { const char *av = cacheboost_cache_aviso();
     if (av) player_toast_ex(i18n(av), 5000, "aj_database", PLR_TOM_LIMITE); }
-  // REDE CAIU no meio do video (video_reconexao.h): um aviso por tentativa.
   { static int reconVisto;
     int t = comVideo ? video_reconectando() : 0;
-    if (t && t != reconVisto) {
-      int preparo = 0;
+    int preparo = 0;
 #ifdef NV_TPK
-      preparo = video_tpk_reconexao_preparo();
+    if (t) preparo = video_tpk_reconexao_preparo();
 #endif
+    recuperacaoAtualizar(agora, t, preparo);
+    if (t && t != reconVisto && !recuperacao.ativa) {
       // Arquivo sendo preparado para o seek (mkvfix): nao e a rede.
       if (preparo) {
         snprintf(toastTexto, sizeof toastTexto, "%s", i18n("Preparando o arquivo para avançar…"));
@@ -8876,7 +8962,8 @@ void player_atualizar(float dt, Uint32 agora) {
   // A fonte que toca, para lembrarFonte (barato: so copia quando a URL muda).
   if (comVideo && video_pronto() && !ehCanal()) fonteTocandoCopiar();
   if (!inicioImagem && comVideo && video_pronto()) {
-    inicioImagem = agora; acordar();
+    inicioImagem = agora;
+    if (!recuperandoNaIlha()) acordar();
     if (medirAbertura && !ehCanal()) {
       printf("[player] pronto em %u ms desde a abertura (retomada %d%%)\n",
              (unsigned)(SDL_GetTicks() - abertoEm), retomarPct);
@@ -9607,7 +9694,7 @@ void player_atualizar(float dt, Uint32 agora) {
                    // longo — o "componente que aparece quando ta pausado
                    // piscando" do relato.
                    !ehCanal() && !abrecine_osd_calado(&cine) && !tocando && !scrubbing && !retomandoSalto && !saindo && !erroFonte &&
-                   !player_carregando() &&
+                   !player_carregando() && !recuperacao.ativa &&
                    // O preroll do caminho proprio (DV/DTS) nao e pausa: o
                    // fluxo carregou e o primeiro quadro ainda nao veio. Era o
                    // "comeca pausado" do Dolby Vision em MKV (video_iniciando).
@@ -9619,7 +9706,7 @@ void player_atualizar(float dt, Uint32 agora) {
                    !reacao_visivel() && !partescartao_visivel() &&
                    // Options stays on top: the pause panel must not rise behind
                    // it, or closing the sheet lands on another screen.
-                   !(opcoesAberta() && !pausao_visivel());
+                   !(player_opcoes_aberta() && !pausao_visivel());
     // ENGASGOS para o Nuvio Sense do painel: o video parou esperando buffer
     // com o filme andando (busca e troca de fonte nao contam).
     { int b = comVideo && tocando && !scrubbing && !player_carregando() && video_bufferando_ms() > 0;
@@ -9643,6 +9730,8 @@ void player_atualizar(float dt, Uint32 agora) {
     else if (pa == PAUSAO_CENAS) cenasAbrirLista(); }
   if (pausao_sense_consumir()) pedSense = 1;
   if (pausao_focar_barra_consumir()) { barraFoco = 1; skipFoco = 0; soBarra = 0; acordar(); }
+  // A ficha preserva a seleção atrás da Ilha sem repetir elenco e rodapé.
+  mtv.cobrePausa = pausao_visivel() ? passoFadeReduzido(mtv.cobrePausa, mtvAberta(), dt) : 0;
   if (reacao_p5c_ativa()) { visivel = 0; ultimoInput = agora; }
   if (retomarDialogo) { visivel = 0; retomarAnimAtivo = 1; }
   // F11-24: o cartao de erro fica sozinho sobre a imagem, sem a barra por tras.
@@ -9651,7 +9740,7 @@ void player_atualizar(float dt, Uint32 agora) {
   // M7 (P5a), M11b (rebuffer), M11a (P6a erro e P8 retomar)
   { int red = playerAnimReduzida();
     int querSkip = skipDisponivel() && !capFoco && trechoPulavel(NULL);
-    int querRebuf = comVideo && !erroFonte && !saindo && !ehCanal() && !retomarDialogo &&
+    int querRebuf = comVideo && !recuperacao.ativa && !erroFonte && !saindo && !ehCanal() && !retomarDialogo &&
                     video_bufferando_ms() >= 600 && cine.veu <= 0.01f;
     if (querSkip) skipAnimAtivo = 1;
     skipAnim = passoCurvaAnim(&skipCurva, skipAnim, querSkip, 320.0f, 180.0f, dt, red);
@@ -9703,7 +9792,7 @@ void player_atualizar(float dt, Uint32 agora) {
   // primeira imagem os controles entram pela mola e somem no prazo normal.
   // O erro nao passa aqui (o modal da ilha e a saida), nem o canal, cujo
   // banner de zapping e o OSD proprio contam a troca.
-  if (player_carregando() && !erroFonte && !ehCanal()) { anim = 0.0f; ultimoInput = agora; }
+  if (player_carregando() && !recuperandoNaIlha() && !erroFonte && !ehCanal()) { anim = 0.0f; ultimoInput = agora; }
   // Com os controles apagando, `cheio` NAO volta a 1: o resto nao pode
   // reaparecer no meio do fade-out da barra. Ele so sobe quando alguem pediu
   // os controles inteiros com eles em pe.
@@ -10052,7 +10141,7 @@ static void desenharFileiraCap(Uint32 agora, float bx, float bw, float frac, flo
     for (int k = 0; k < ni; k++) if (idx[k] >= 0 && idx[k] < shotCapTexN && shotCapTex[idx[k]]) tex[k] = shotCapTex[idx[k]];
   }
 #endif
-  pont = ponteiroNoPlayer() && a > 0.3f && capFoco && up > 0.9f;
+  pont = ponteiroNoTransporte() && a > 0.3f && capFoco && up > 0.9f;
   for (i = 0; i < n; i++) {
     float d = (float)i - capPos, ad = fabsf(d), w, h, x, y, ca, na;
     GLuint t = 0;
@@ -10334,9 +10423,9 @@ static PlrRect areaVideoLegenda(void) {
   if (video_largura() < 2 || video_altura() < 2) return r;
   if (mini) return miniDestino();
   if (janAtiva) return janAgora;
-  r = aspectoRect(aspecto);
+  r = aspectoRect(aspectoVideo());
   if (encolhe > 0.999f) return r;
-  d = aspectoVisivel(aspecto);
+  d = aspectoVisivel(aspectoVideo());
   o = destinoComRecuo(d);
   r.x = o.x + (r.x - d.x) * encolhe;
   r.y = o.y + (r.y - d.y) * encolhe;
@@ -10691,6 +10780,16 @@ static int ponteiroNoPlayer(void) {
   return ponteiro_ativo() && aberto && !saindo &&
          !posplay_visivel() && !pausao_visivel() && !(reacao_visivel() && !visivel);
 }
+// Uma folha já é dona do controle enquanto nasce da Ilha. O fundo não deve
+// pausar, buscar nem deslocar o foco até que ela devolva o controle.
+static int ponteiroNoTransporte(void) {
+  if (!ponteiroNoPlayer()) return 0;
+  if (!osdRevela()) return 1;
+  return !recuperacaoSemVideo() && !player_opcoes_aberta() && !central_aberta() && !playinfo_aberto() &&
+         !episodios_aberto() && !faixas_aberta() && !stream_folha_aberta() &&
+         !cenasAberto && !perdiAberto && !nesteAberto && !juntosui_aberta() &&
+         !retomarDialogo && !durDivDialogo && !erroFonte && !addonguia_aberto();
+}
 // DEDO (#216): tocar no video com os controles escondidos so os mostra (o
 // gesto de todo player de celular); com eles na tela, tocar no video os
 // esconde. Play/Pause por dedo e o botao. O Magic Remote segue como antes.
@@ -10779,6 +10878,15 @@ static int skipDisponivel(void) {
 static void ponteiroSkip(int a, int b) { (void)a; (void)b; if (!trechoPulavel(NULL)) return; skipFoco = 1; barraFoco = 1; acordar(); }
 
 static void desenharAcoesEpisodioCorpo(void);
+static GfxRect pularTV(PlrAcaoTV b, float x, float y, float a) {
+  GfxRect r = {x, y, b.largura, PLR_ACAO_H};
+  unsigned tinta = plr_botao_acetinado(r, b.foco, a);
+  TxtLinha l = txt_linha_corta(TXT_G21B, b.rotulo, 255, 255, 255, 255, r.w - 88);
+  float ix = x + (r.w - l.w - 30) * 0.5f, cy = y + r.h * 0.5f;
+  gfx_icone((GfxRect){ix, cy - 10, 20, 20}, b.icone, GFX_TOK_RGB(tinta), a);
+  txt_desenhar_tom(l, ix + 30, cy - l.h * 0.5f, GFX_TOK_RGB(tinta), a);
+  return r;
+}
 // O botao de pular e OSD: camada ampliada (escala.h), na tela virtual.
 static void desenharAcoesEpisodio(void){
   ESCALA_INI();
@@ -10827,9 +10935,14 @@ static void desenharAcoesEpisodioCorpo(void){
     // vale 0, senao o botao pisca inteiro por um quadro antes de entrar.
     float sa = skipAnimAtivo || comVideo ? skipAnim : 1.0f;
     float dy = playerAnimReduzida() ? 0.0f : (1.0f - sa) * 16.0f;
-    PlrAcaoTV acao = plrAcaoMedir("pl_skip-forward", i18n(rot), foco_vivo(&skipFoco, 0, sel), NULL, 0);
-    acao.largura = fminf(acao.largura, NV_VTELA_W - 2 * PLR_MARGEM);
-    float x = NV_VTELA_W - PLR_MARGEM - acao.largura;
+    int tv = osdRevela();
+    float margem = tv ? NV_ILHA_MARGEM_D : PLR_MARGEM;
+    float f = tv && playerAnimReduzida() ? (float)sel : foco_vivo(&skipFoco, 0, sel);
+    // Reserve a largura do foco, inclusive em repouso, para manter o alvo fixo.
+    PlrAcaoTV acao = plrAcaoMedir("pl_skip-forward", i18n(rot), tv ? 1 : f, NULL, 0);
+    acao.foco = f;
+    acao.largura = fminf(acao.largura, NV_VTELA_W - 2 * margem);
+    float x = NV_VTELA_W - margem - acao.largura;
     float y = anim_mistura(NV_VTELA_H - PLR_ACAO_BASE, (osdNovo() ? NV_VTELA_H - 346.0f : transporteBarraY() - 48) - PLR_ACAO_H, anim) + dy;
     float alfa = entrada * sa * (1.0f - capAnim);
     if (alfa <= 0.005f) return;
@@ -10839,8 +10952,8 @@ static void desenharAcoesEpisodioCorpo(void){
     if (veu > 0.004f) {
       plrVeuBase(NV_VTELA_W, NV_VTELA_H, 300, 0, 0.45f, 0.55f * veu, 0.60f * veu);
     }
-    GfxRect p = plrAcaoDesenhar(acao, x, y, alfa);
-    if (!sai && !capFoco && ponteiroNoPlayer()) ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroSkip, NULL, 0, 0);
+    GfxRect p = tv ? pularTV(acao, x, y, alfa) : plrAcaoDesenhar(acao, x, y, alfa);
+    if (!sai && !capFoco && ponteiroNoTransporte()) ponteiro_alvo(p.x, p.y, p.w, p.h, ponteiroSkip, NULL, 0, 0);
   }
 }
 
@@ -11833,6 +11946,24 @@ static void avisarTruehd(Uint32 agora) {
 }
 #endif
 
+// A troca automatica nao abre uma nova tela nem cria alvo de foco. A
+// mesma pilula da volta do Home cede lugar a folhas e avisos do player.
+static int pedirIlhaRetomada(Uint32 agora, int recuperando) {
+  if (!retomandoFundo() && !(recuperando && plr_recuperacao_mostrar(recuperacao, agora))) return 0;
+  if (ehCanal() || erroFonte || addonguia_aberto() || stream_folha_aberta()) return 0;
+  if (recuperando && (opcoesAberta() || central_aberta() || pausao_visivel() || posplay_visivel() ||
+      faixas_aberta() || episodios_aberto() || reacao_visivel() || partescartao_visivel() ||
+      retomarDialogo || durDivDialogo || cenasAberto || perdiAberto || nesteAberto ||
+      stream_folha_anim() >= 0.05f || faixas_anim() >= 0.05f || episodios_anim() >= 0.05f)) return 0;
+  PlrIlhaPedido pd = {0};
+  pd.baixa = recuperando;
+  pd.respira = 1;
+  pd.texto = i18n("Retomando…");
+  pd.semFim = 1; pd.aberta = 1;
+  plrilha_pedir(&pd);
+  return 1;
+}
+
 void player_desenhar(Uint32 agora) {
   if (!player_visivel()) return;
   // Keep the established reading windows while their island content is hidden.
@@ -11869,6 +12000,7 @@ void player_desenhar(Uint32 agora) {
   // raio 0 e o quad de tela inteira: o recorte (cover) do shader e o que impede
   // a arte 16:9 de esticar quando a tela nao for exatamente 16:9.
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  int recuperando = recuperandoNaIlha();
   int quadroMorno = player_carregando() && !retomandoFundo() && !erroFonte && cacheboost_backend_quadro(3);
   int furar = (player_com_video() && !esperandoFonte) || quadroMorno;   // abrindo a fonte: sem furo, so preto
   if (retomandoFundo() && !video_pronto() && !ehCanal()) furar = 0;
@@ -11908,9 +12040,9 @@ void player_desenhar(Uint32 agora) {
     if (!player_com_video()) imagem = 1;
     cineUlt = agora;
     // The DV screen keeps the opening alive: it only falls with the real frame, DV or not.
-    abrecine_passo(&cine, ((player_carregando() && !retomandoFundo()) || dvtela_ativa()) && !ehCanal(), imagem, ajustes_abertura_detalhada(),
+    abrecine_passo(&cine, ((player_carregando() && !retomandoFundo() && !recuperando) || dvtela_ativa()) && !ehCanal(), imagem, ajustes_abertura_detalhada(),
                    agora, dtc, ajustes_animacoes_reduzidas());
-    if (erroFonte || saindo || ehCanal()) cine.veu = 0.0f;
+    if (erroFonte || saindo || ehCanal() || recuperando) cine.veu = 0.0f;
     if (aberturaPagina && (cine.veu >= 1.0f || !player_abertura_cruzando())) aberturaPagina = 0; }
   // Live video below (hardware plane): the glass of the frame is translucent
   // flat glass, no capture, no blur; the video shows through the hole.
@@ -11920,7 +12052,7 @@ void player_desenhar(Uint32 agora) {
     // na tela. Furar sempre a tela inteira, como antes, deixava faixa preta nos
     // modos que nao ocupam tudo ("Original" num 2.39:1 entregue como 2.39:1):
     // o furo mostrava o nada atras do plano em vez de mostrar o plano.
-    PlrRect r = destinoComRecuo(aspectoVisivel(aspecto));
+    PlrRect r = destinoComRecuo(aspectoVisivel(aspectoVideo()));
     GfxRect furo;
     // OS MESMOS PIXELS INTEIROS QUE FORAM AO PLANO (video_janela arredonda com
     // +0,5). Furo fracionario e plano inteiro discordam em ate 1 px, e esse px
@@ -12016,8 +12148,8 @@ void player_desenhar(Uint32 agora) {
 #endif
     GLuint tex = arte ? tex_obter_hero(arte) : 0;   // ocupa a tela inteira
     // ABRINDO A FONTE A TELA E PRETA (pedido do dono, 03/10): sem a arte e sem
-    // o logo; na retomada pos-Home webOS mantem a arte suave com veu.
-    if (player_carregando() && !retomandoFundo()) tex = 0;
+    // o logo. Na retomada, sem plano de video, mantem a arte suave com veu.
+    if (player_carregando() && !retomandoFundo() && !recuperando) tex = 0;
     if (tex) {
       GfxModo modoQuadro = GFX_CARD;
 #ifdef NV_SHOT_HOOKS
@@ -12026,7 +12158,8 @@ void player_desenhar(Uint32 agora) {
       gfx_tex_aspect_atual = tex_aspecto(arte);
       gfx_rect(tela, tex, modoQuadro, 0, 0, 0, 0.0f, 0, 0, 0, entrada);
       gfx_tex_aspect_atual = 0.0f;
-      if (retomandoFundo()) gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, 0.58f * entrada);
+      if (retomandoFundo() || (recuperando && player_carregando()))
+        gfx_cor(tela, 0.0f, 0.0f, 0.0f, 0.0f, 0.58f * entrada);
     } else if (player_id_canal()[0] || player_carregando()) {
       // PRETO de verdade no canal, e nao o quase-preto da interface: com o
       // video entrando por tras da pagina, qualquer tinta aqui e uma camada a
@@ -12055,7 +12188,7 @@ void player_desenhar(Uint32 agora) {
     // A CINEMA tem o proprio crossfade (o veu dela), que espera o quadro real.
     // F11-23 (M11b): no REBUFFER (a imagem ja apareceu) nao ha preto da abertura —
     // zero veus sobre o video, so o anel de 56 px.
-    if (quadroMorno || abrecine_cinema(&cine) || retomandoFundo() ||
+    if (quadroMorno || abrecine_cinema(&cine) || retomandoFundo() || recuperando ||
         (!ehCanal() && inicioImagem && (rebufAnim > 0.005f || video_bufferando_ms() >= 600))) abrindoFundo = 0.0f;
     else if (player_carregando() && !ehCanal()) abrindoFundo = 1.0f;
     else if (abrindoFundo > 0.0f) {
@@ -12084,7 +12217,7 @@ void player_desenhar(Uint32 agora) {
   // Uma abertura NOVA (a anterior acabou, ou o player reabriu): volta ao compacto
   // e zera o relogio. Ao acabar, o estado fica como esta para o cartao sair com o
   // mesmo conteudo (a saida e a da ilha, plrilha.c).
-  if (player_carregando() && !ehCanal()) {
+  if (player_carregando() && !ehCanal() && !recuperando) {
     if (!abrindoViva) { abrindoDesde = agora; abrindoExp = 1; abrindoT = 1.0f; abrFitIdx = -2; }
     abrindoViva = 1;
   } else abrindoViva = 0;
@@ -12169,14 +12302,8 @@ void player_desenhar(Uint32 agora) {
     pd.semFim = 1; pd.aberta = 1;
     plrilha_pedir(&pd);
   }
-  if (retomandoFundo() && !ehCanal() && !erroFonte && !addonguia_aberto() && !stream_folha_aberta()) {
-    PlrIlhaPedido pd;
-    memset(&pd, 0, sizeof pd);
-    pd.respira = 1;
-    pd.texto = i18n("Retomando…");
-    pd.semFim = 1; pd.aberta = 1;
-    plrilha_pedir(&pd);
-  } else if (player_carregando() && ehCanal()) {
+  int retomadaNaIlha = pedirIlhaRetomada(agora, recuperando);
+  if (player_carregando() && ehCanal()) {
     // CANAL SINTONIZANDO: a versao COMPACTA, uma linha na propria ilha do
     // relogio (dono, 03/10: "no player do live tv vamos usar a versao compacta
     // do opening source, sendo na mesma linha do relogio, uma linha"). O ponto
@@ -12189,7 +12316,8 @@ void player_desenhar(Uint32 agora) {
     else snprintf(lin, sizeof lin, "%s", i18n("Sintonizando…"));
     pd.texto = lin; pd.respira = 1; pd.semFim = 1; pd.aberta = 1;
     plrilha_pedir(&pd);
-  } else if (player_carregando() && !addonguia_aberto() && !stream_folha_aberta() && stream_folha_anim() < 0.05f &&
+  } else if (player_carregando() && !recuperando && !retomadaNaIlha &&
+             !addonguia_aberto() && !stream_folha_aberta() && stream_folha_anim() < 0.05f &&
              // F11-22 (P9b): quando dvtela_visivel() esta ativo, dvtelaui.c ja desenha o cartao 720 px.
              !dvtela_visivel() &&
              // A CINEMA (#205) esta no lugar do cartao.
@@ -12208,7 +12336,7 @@ void player_desenhar(Uint32 agora) {
       if (ajustes_relogio_ligado()) plrilha_relogio_p0(entrada); }
   }
   // M11b: rebuffer (anti-pisca 600 ms, min 400 ms, handoff limpo 180 ms -> M11a).
-  if (rebufAnim > 0.01f && !ehCanal() && !saindo) {
+  if (rebufAnim > 0.01f && !recuperando && !ehCanal() && !saindo) {
     ESCALA_INI();
     plrui_anel_rebuffer(NV_VTELA_W * 0.5f, NV_VTELA_H * 0.5f, agora, entrada * rebufAnim);
     ESCALA_FIM();
@@ -12341,8 +12469,9 @@ void player_desenhar(Uint32 agora) {
   // posicao do modo entre os disponiveis, para saber quantas vezes apertar.
   // Desenhado ANTES do corte por `a`: a tecla de proporcao funciona com os
   // controles escondidos, e o aviso e a unica confirmacao da troca.
-  if (toastAte > agora) {
+  if (aspIlha.ativa || toastAte > agora) {
     PlrIlhaPedido pd;
+    char previa[192];
     memset(&pd, 0, sizeof pd);
     pd.aberta = 1; pd.semFim = 1;
     if (toastTexto[0]) {
@@ -12353,9 +12482,14 @@ void player_desenhar(Uint32 agora) {
         pd.w = 1000; pd.h = 88; pd.corpo = corpoDurFonte; pd.video = 1;
       }
     } else {
-      int m, n = 0, k = 0;
-      for (m = 0; m < PLR_ASP_N; m++) if (modoDisponivel(m)) { if (m == aspecto) k = n; n++; }
-      pd.texto = i18n(player_aspecto_rotulo(aspecto));
+      int m, n = 0, k = 0, modo = aspectoVideo();
+      for (m = 0; m < PLR_ASP_N; m++) if (modoDisponivel(m)) { if (m == modo) k = n; n++; }
+      pd.texto = i18n(player_aspecto_rotulo(modo));
+      if (aspIlha.ativa) {
+        snprintf(previa, sizeof previa, "‹ %s ›   ·   %s", pd.texto, i18n("OK escolhe  ·  Voltar cancela"));
+        pd.texto = previa;
+        pd.ponteiroOk = opnAspectoClique;
+      }
       pd.icone = "pl_ratio";
       pd.pontos = n > 1 ? n : 0; pd.ponto = k;
     }
@@ -12396,8 +12530,12 @@ void player_desenhar(Uint32 agora) {
     cena.barra = ehCanal() || osdNovo() ? NULL : barraPausa;
     cena.semIlha = juntos_no_player();
     pausao_definir_sem_ilha(cena.semIlha);
+    float opacidade = gfx_opacidade_grupo;
+    gfx_opacidade_grupo *= 1 - mtv.cobrePausa;
     pausao_desenhar(agora, &cena);
     if (osdNovo()) osdnTrilhoPausa(agora, pausao_alfa_barra());
+    gfx_opacidade_grupo = opacidade;
+    if (mtvAberta()) ponteiro_camada();
   }
 
   // O PAINEL DE POS-REPRODUCAO DESENHA AQUI, e o lugar importa.
@@ -12507,7 +12645,7 @@ void player_desenhar(Uint32 agora) {
   // P6c-D e P9a/b mantem o relogio no canto durante a abertura.
   // Com o filme tocando e os controles escondidos fica so o video, sem relogio
   // (dono, 22/12/2026; substitui o repouso da F11-01). A hora volta com o OSD.
-  if (!ehCanal() && (dvtela_visivel() || (player_carregando() && cine.detalhada && cine.viva)) &&
+  if (!ehCanal() && (dvtela_visivel() || (player_carregando() && !recuperando && cine.detalhada && cine.viva)) &&
       !erroFonte && !retomarDialogo && !saindo &&
       !pausao_visivel() && !posplay_visivel() && !reacao_visivel() &&
       !(skipAnim > 0.01f && !visivel) &&
@@ -12515,7 +12653,7 @@ void player_desenhar(Uint32 agora) {
       !opcoesAberta() && !central_aberta() && ajustes_relogio_ligado())
     plrilha_relogio_p0(entrada);
   if (!ehCanal() && (opcoesAberta() || juntosui_suprime_plrilha_player() ||
-      (pausao_visivel() && (pausao_sem_ilha() || !ajustes_relogio_ligado()) && !juntos_no_player())))
+      (pausao_visivel() && !mtvAberta() && (pausao_sem_ilha() || !ajustes_relogio_ligado()) && !juntos_no_player())))
     plrilha_suprimir_quadro();
   plrilha_velocidade(ehCanal() ? VEL_NORMAL : velMed.efetiva);
   { const CatItem *ct = item(); plrilha_titulo(ct ? ct->titulo : NULL); }
@@ -12536,7 +12674,7 @@ void player_desenhar(Uint32 agora) {
   // O que NAO e barra nem tempo (titulo, meta, botoes, relogio, selos, veu de
   // cima) segue `ac`: some na busca so com a barra (#128).
   float ac = a * cheio;
-  if (ponteiroNoPlayer())
+  if (ponteiroNoTransporte())
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, ponteiroAcordar, ponteiroPlayPause, 0, 0);
   // O botao de pular fica POR CIMA dos degrades e dos controles: desenhado
   // antes deles, o veu de 400px do rodape o afogava assim que a barra subia —
@@ -12752,6 +12890,15 @@ static void metaAdicionar(char *linha, size_t cap, const char *campo) {
   if (campo && campo[0] && n < cap) snprintf(linha + n, cap - n, "%s%s", n ? " · " : "", campo);
 }
 
+// A barra e a folha de Opções identificam o mesmo episódio, mesmo sem nome.
+static void rotuloEpisodioTV(char *ep, size_t n) {
+  if (epE > 0) {
+    const char *nome = strstr(linhaEp, " · ");
+    snprintf(ep, n, i18n("T%d E%d"), epT, epE);
+    if (nome) metaAdicionar(ep, n, nome + strlen(" · "));
+  } else snprintf(ep, n, "%s", partesRotulo());
+}
+
 static float fileiraFormato(Uint32 agora, float x, float y, float ac, int medir, float *larg) {
   const float mh = 34.0f;
   const int estilo = ajustes_plr_formato(), pil = estilo == PLR_FMT_PILULA;
@@ -12963,6 +13110,7 @@ static void osdnTesteCiclar(int veu);
 
 static struct {
   Modal21P5 p5;
+  OkGesto gesto;
   int foco;
   int focoId;
   int n05Ativo;
@@ -12988,6 +13136,11 @@ static float opcoesVeuA(void) {
 }
 
 static void opcoesFecharAgora(void) {
+  aspIlha.voltar = 0;
+  if (aspIlha.ativa) {
+    aspIlha.ativa = 0;
+    if (aberto && !saindo && aspIlha.fonte == fonteAcaoGeracao) aplicarAspecto();
+  }
   memset(&opcoes, 0, sizeof opcoes);
   opcoes.p5.estado = M21_FECHADO;
   opcoes.focoId = -1;
@@ -13112,6 +13265,7 @@ static void opcoesGarantirFocoVisivel(const int *itens, int n, GfxRect dest) {
  * durante Opcoes, remove "Comecar sem <Nome>" imediatamente e restaura foco valido). */
 static int opcoesSincronizarItens(int itens[OP_N]) {
   int n = opcoesItensVisiveis(itens);
+  int tv = osdNovo();
   int mudou = (n != opcoes.ultimoN);
   if (!mudou) {
     for (int i = 0; i < n; i++) {
@@ -13133,7 +13287,7 @@ static int opcoesSincronizarItens(int itens[OP_N]) {
       memset(&fi[i], 0, sizeof fi[i]);
       fi[i].kind = F10_FK_ACTION;
       fi[i].action_id = itens[i];
-      fi[i].enabled = 1;
+      fi[i].enabled = !tv || opnHabilitado(itens[i]);
       fi[i].destructive = 0;
     }
     resolvido = f10_focus_resolve(fi, n, &want, OP_JUNTOS_REAGIR);
@@ -13173,10 +13327,11 @@ static void opcoesAbrir(int viaOk, int focoItem) {
   opcoes.scrollAlvo = 0.0f;
   modal21_p5_abrir(&opcoes.p5, MODAL21_FORMA_FOLHA, orig, orig.h * 0.5f,
                    dest, (float)NV_R_ISLAND, 0, viaOk, playerAnimReduzida());
-  if (!ehCanal() && juntos_no_player() && focoItem == 0) {
+  if (!aspIlha.voltar && !ehCanal() && juntos_no_player() && focoItem == 0) {
     focoItem = opcoes.n05Ativo ? OP_JUNTOS_COMECAR_SEM : OP_JUNTOS_REAGIR;
   }
-  opn.id = focoItem; opn.valA = 1.0f; memset(opn.fid, 0, sizeof opn.fid);
+  aspIlha.voltar = 0;
+  opn.id = focoItem; memset(opn.fid, 0, sizeof opn.fid);
   opcoes.foco = 0;
   for (int i = 0; i < n; i++) if (itens[i] == focoItem) { opcoes.foco = i; break; }
   opcoes.focoId = n > 0 ? itens[opcoes.foco] : -1;
@@ -13192,10 +13347,13 @@ static void voltarDaInfo(void) { if (aberto && !saindo) { visivel = 1; opcoesAbr
 static void opcoesReabrirDeCentral(void) {
   int itens[OP_N], n = opcoesItensVisiveis(itens);
   GfxRect dest = opcoesDestinoRect(itens, n);
+  // A folha cobre o transporte até o próximo Voltar, quando ele precisa
+  // reaparecer no botão que abriu Opções.
+  if (osdNovo()) acordar();
   opcoesAbrir(0, OP_MAIS);
   opcoes.p5.estado = M21_ABERTO;
   opcoes.p5.curRect = dest;
-  opcoes.p5.curRaio = (float)NV_R_PANEL_LG;
+  opcoes.p5.curRaio = opcoes.p5.rDestino;
   opcoes.p5.p = 1.0f;
   opcoes.p5.veuA = 1.0f;
   opcoes.p5.formaA = 1.0f;
@@ -13224,7 +13382,8 @@ static void opcoesExecutarItem(int id) {
       (void)juntosui_abrir_regua_player();
       break;
     case OP_PROPORCAO:
-      player_aspecto_ciclar();
+      if (osdNovo()) opnAspecto(0);
+      else player_aspecto_ciclar();
       break;
     case OP_COMECAR:
       if (opcoesComecarHabilitado()) {
@@ -13240,6 +13399,7 @@ static void opcoesExecutarItem(int id) {
     case OP_PERDI:
       modal21_p5_fechar(&opcoes.p5);
       if (aberto && !saindo) ativarAcaoInterna(PLR_PERDI, 0);
+      if (perdiAberto) mtv.origem = id + 1;
       break;
     case OP_MARCAR:
       modal21_p5_fechar(&opcoes.p5);
@@ -13282,7 +13442,7 @@ static void opcoesExecutarItem(int id) {
 static void opcoesPonteiroFocar(int idx, int b) {
   int itens[OP_N], n = opcoesSincronizarItens(itens);
   (void)b;
-  if (!opcoesAberta() || idx < 0 || idx >= n) return;
+  if (!opcoesAberta() || idx < 0 || idx >= n || (osdNovo() && !opnHabilitado(itens[idx]))) return;
   opcoes.foco = idx;
   opcoes.focoId = itens[idx];
   opcoesGarantirFocoVisivel(itens, n, opcoes.p5.destino);
@@ -13291,7 +13451,7 @@ static void opcoesPonteiroFocar(int idx, int b) {
 static void opcoesPonteiroAtivar(int idx, int b) {
   int itens[OP_N], n = opcoesSincronizarItens(itens);
   (void)b;
-  if (!modal21_p5_pode_ativar(&opcoes.p5) || idx < 0 || idx >= n) return;
+  if (!modal21_p5_pode_ativar(&opcoes.p5) || idx < 0 || idx >= n || (osdNovo() && !opnHabilitado(itens[idx]))) return;
   opcoes.foco = idx;
   opcoes.focoId = itens[idx];
   opcoesExecutarItem(itens[idx]);
@@ -13304,10 +13464,16 @@ static void opcoesPonteiroFechar(int a, int b) {
 
 static void opcoesAtualizar(float dt, Uint32 agora) {
   int itens[OP_N], n;
-  (void)agora;
+  if (aspIlha.ativa) opnAspectoAtualizar(agora);
+  if (opcoesAberta()) {
+    opcoes.p5.reduzida = playerAnimReduzida();
+    modal21_p5_atualizar(&opcoes.p5, dt);
+  }
+  if (aspIlha.voltar && !opcoesAberta()) {
+    if (opnAspectoPode() && aspIlha.fonte == fonteAcaoGeracao) { acordar(); opcoesAbrir(0, OP_PROPORCAO); }
+    else aspIlha.voltar = 0;
+  }
   if (!opcoesAberta()) return;
-  opcoes.p5.reduzida = playerAnimReduzida();
-  modal21_p5_atualizar(&opcoes.p5, dt);
   n = opcoesSincronizarItens(itens);
   opcoesGarantirFocoVisivel(itens, n, opcoes.p5.destino);
   opcoes.scroll = anim_mola2_reduzida(&opcoes.scrollV, opcoes.scroll, opcoes.scrollAlvo, dt, NV_MOLA2_SCROLL,
@@ -13323,11 +13489,13 @@ static int opcoesEvento(const SDL_Event *e) {
   int acAtivar = 0, acVoltar = 0;
   int itens[OP_N], n;
   SDL_Keycode k;
+  if (opnEvento(e)) return 1;
   if (!opcoesAberta()) return 0;
   if (modal21_p5_evento(&opcoes.p5, e, &acAtivar, &acVoltar)) {
     if (acVoltar) { modal21_p5_fechar(&opcoes.p5); return 1; }
     if (acAtivar) {
       if (opnCabe()) { opnExecutar(opn.id); return 1; }
+      if (osdNovo() && !opnHabilitado(opcoes.focoId)) return 1;
       n = opcoesSincronizarItens(itens);
       if (opcoes.foco >= 0 && opcoes.foco < n) opcoesExecutarItem(itens[opcoes.foco]);
       return 1;
@@ -13340,17 +13508,16 @@ static int opcoesEvento(const SDL_Event *e) {
   n = opcoesSincronizarItens(itens);
   if (n <= 0) return 1;
   if (opcoes.foco >= n) opcoes.foco = n - 1;
-  if (k == SDLK_UP) {
-    if (opcoes.foco > 0) {
-      opcoes.foco--;
-      opcoes.focoId = itens[opcoes.foco];
+  if (osdNovo() && itens[opcoes.foco] == OP_PROPORCAO && (k == SDLK_LEFT || k == SDLK_RIGHT)) {
+    if (!e->key.repeat) opnAspecto(k == SDLK_RIGHT ? 1 : -1);
+  } else if (k == SDLK_UP || k == SDLK_DOWN) {
+    int d = k == SDLK_DOWN ? 1 : -1;
+    for (int i = opcoes.foco + d; i >= 0 && i < n; i += d) {
+      if (osdNovo() && !opnHabilitado(itens[i])) continue;
+      opcoes.foco = i;
+      opcoes.focoId = itens[i];
       opcoesGarantirFocoVisivel(itens, n, opcoes.p5.destino);
-    }
-  } else if (k == SDLK_DOWN) {
-    if (opcoes.foco + 1 < n) {
-      opcoes.foco++;
-      opcoes.focoId = itens[opcoes.foco];
-      opcoesGarantirFocoVisivel(itens, n, opcoes.p5.destino);
+      break;
     }
   } else if (!e->key.repeat && modal21_p5_pode_ativar(&opcoes.p5) &&
              (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) {
@@ -13360,6 +13527,17 @@ static int opcoesEvento(const SDL_Event *e) {
 }
 
 static void opcoesDesenhar(Uint32 agora) {
+  // Na prévia, mover o ponteiro não abre o OSD. Clicar fora da Ilha
+  // equivale a Voltar, inclusive durante a animação de saída da folha.
+  if (aspIlha.ativa && ponteiroNoPlayer()) {
+    GfxRect ilha;
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, opnAspectoClique, 1, 0);
+    // Até a cápsula assentar e registrar o OK por cima, um clique nela
+    // não deve alcançar o alvo de cancelamento do fundo.
+    if (!opcoesAberta() && plrilha_rect(&ilha))
+      ponteiro_alvo(ilha.x, ilha.y, ilha.w, ilha.h, NULL, NULL, 0, 0);
+  }
   if (!opcoesAberta() || ehCanal()) return;
   ESCALA_INI();
   int itens[OP_N], n = opcoesSincronizarItens(itens);
@@ -13387,7 +13565,7 @@ static void opcoesDesenhar(Uint32 agora) {
   opcoes.ultimoRect = mDraw.curRect;
   if (mDraw.estado == M21_FECHANDO && !mDraw.reduzida) plrilha_nascer_de(mDraw.curRect);
 
-  if (ponteiroNoPlayer()) {
+  if (!aspIlha.ativa && ponteiroNoPlayer()) {
     ponteiro_camada();
     if (mDraw.alfaConteudo > 0.5f) {
       ponteiro_alvo(0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H, NULL, opcoesPonteiroFechar, 0, 0);
@@ -13399,6 +13577,12 @@ static void opcoesDesenhar(Uint32 agora) {
   GfxRect R = mDraw.curRect;
   float ac = mDraw.alfaConteudo * a * voltarAlfa;
   float headAlpha = mDraw.formaA * a;
+  // Na transição para a prévia de proporção, o recorte acompanha a folha
+  // até sobrar só o relógio. Não deixe um painel vazio no meio da cena.
+  if (aspIlha.ativa && mDraw.estado == M21_FECHANDO && !mDraw.reduzida && opnCabe()) {
+    float resto = anim_clamp((R.h - REL_H) / 240.0f, 0, 1);
+    ac = fmaxf(ac, resto * headAlpha);
+  }
   if (solido && layout_tv_ativo())             // a folha solida e $solid-sheet-bg, como as outras
     gfx_cor(R, fminf(0.5f, mDraw.curRaio / fmaxf(1.0f, R.h)), GFX_TOK_RGB(NV_C_SOLID_SHEET_BG), headAlpha);
   plrui_folha_leitura(R, mDraw.curRaio, ac);   // acompanha a abertura da folha
@@ -13428,11 +13612,11 @@ static void opcoesDesenhar(Uint32 agora) {
     float secY[OP_N], rowY[OP_N], rowH[OP_N];
     opcoesLayoutMedidas(itens, n, secY, rowY, rowH, NULL);
     int estatLigado = estatvivo_aberto() || estatvivo_fixado();
-    int comecarOk = opcoesComecarHabilitado();
+    int tv = osdNovo();
     for (int i = 0; i < n; i++) {
       int id = itens[i];
       float f = foco_vivo(&opcoes, id, i == opcoes.foco);   // por id: a lista muda com a sala
-      int desab = (id == OP_COMECAR && !comecarOk);
+      int desab = (tv || id == OP_COMECAR) && !opnHabilitado(id);
       float itemA = desab ? (ac * 0.45f) : ac;
       float rh = rowH[i];
       char rotFmt[128];
@@ -13477,7 +13661,7 @@ static void opcoesDesenhar(Uint32 agora) {
           gfx_anel(rowR, (float)NV_R_CARD / rh, 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), ac * f);
         }
 
-        if (ponteiroNoPlayer() && mDraw.alfaConteudo > 0.5f &&
+        if (!aspIlha.ativa && (!tv || !desab) && ponteiroNoPlayer() && mDraw.alfaConteudo > 0.5f &&
             rowR.y + rowR.h > listTop && rowR.y < listBot)
           ponteiro_alvo_faixa(rowR.x, rowR.y, rowR.w, rowR.h, listTop, listBot,
                               opcoesPonteiroFocar, opcoesPonteiroAtivar, i, 0);
@@ -14115,6 +14299,7 @@ void player_shot_canal(const AoVivoEpg *e, int numero, int atrasS, int botaoFoco
 void player_shot_favorito(int f) { shotFav = f; }
 void player_shot_estado(Uint32 agora, float pos, float dur, int toca, int bt,
                         int barra, int so) {
+  recuperacao = (PlrRecuperacao){0};
   posSeg = posVis = pos; posVisSolto = 0;
   if (dur > 0.0f) { duracaoSeg = dur; duracaoReal = 1; }
   tocando = toca; botao = bt; barraFoco = barra; soBarra = so;
@@ -14156,6 +14341,10 @@ void player_shot_retomar(Uint32 agora, double pos, double dur, int foco) {
 // O aviso da ilha que esta no ar ("" sem aviso): a nota do HDR10 (dvtela.h).
 const char *player_shot_toast_texto(Uint32 agora) { return toastAte > agora ? toastTexto : ""; }
 void player_shot_carregando(int sim) { esperandoFonte = sim; erroFonte = 0; }
+void player_shot_recuperacao(int ativo, Uint32 agora, Uint32 esperaMs) {
+  recuperacao = (PlrRecuperacao){ .tocou = ativo };
+  plr_recuperacao_esperar(&recuperacao, agora, esperaMs);
+}
 void player_shot_buscando(int sim) {
   if (sim && !scrubbing) scrubInicio = posSeg;
   if (sim) scrubUltimo = SDL_GetTicks();
@@ -14192,7 +14381,7 @@ void player_shot_opcoes(Uint32 agora, int abrir, int foco, int deCentral) {
     opcoes.focoId = (n > 0 && opcoes.foco < n) ? itens[opcoes.foco] : -1;
     opcoes.p5.estado = M21_ABERTO;
     opcoes.p5.curRect = dest;
-    opcoes.p5.curRaio = (float)NV_R_PANEL_LG;
+    opcoes.p5.curRaio = opcoes.p5.rDestino;
     opcoes.p5.p = 1.0f;
     opcoes.p5.veuA = 1.0f;
     opcoes.p5.formaA = 1.0f;

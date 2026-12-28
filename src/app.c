@@ -865,6 +865,7 @@ static int farolExecutarAcaoApp(int acao, int persistir);
 static void farolReabrirMesmaFonte(void);
 static Uint32 inicioPrazoFonte(void);
 static double posicaoRecuperacaoVOD(double pos, int falhou);
+static int esperarRecuperacaoVOD(void);
 static void retentarFonteTocada(const char *url);
 // FONTE PROVOU TOCAR: a posicao andou >= 2 s reais nesta candidata, seja qual for
 // a duracao da midia e o estado de aguardandoFonte (automatica, manual, aberta
@@ -2575,7 +2576,7 @@ static void vigiarFonteGuardada(void) {
   { char alvo[64]; alvoPlayer(alvo, sizeof alvo);
     fontevolta_esquecer_alvo(alvo, sessao_usuario(), perfis_ativo(), motivo); }
   if (fonteFalhaPos > 0.0) player_definir_retomada_fonte(fonteFalhaPos);
-  player_voltar_a_esperar();
+  esperarRecuperacaoVOD();
   limparFonteVOD();
   renovarListaDoPlayer();
   aguardandoFonte = 1;
@@ -5215,8 +5216,8 @@ static void renovarVodInterrompido(void) {
   vodRenovandoDesde = inicioPrazoFonte();
   aguardandoFonte = 2; fontePedidoGeracao = geracao; fonteEscolhida = -2;
   limparFontePendente();
-  player_voltar_a_esperar();
-  player_toast_ex(i18n("Conexão caiu, reconectando…"), 3000, "aj_wifi-off", PLR_TOM_LIMITE);
+  if (!esperarRecuperacaoVOD())
+    player_toast_ex(i18n("Conexão caiu, reconectando…"), 3000, "aj_wifi-off", PLR_TOM_LIMITE);
   if (pedirFonteJob(FJOB_RENOVAR_VOD, geracao, alvo, 0) < 0) {
     vodRenovandoDesde = 0; aguardandoFonte = 0;
     player_erro_fonte();
@@ -5281,8 +5282,8 @@ static int iniciarPreparoVOD(int atual, const char *erro) {
   vodPreparoDesde = SDL_GetTicks();
   vodPreparoIndice = atual;
   vodPreparoLista = stream_lista_geracao();
-  player_voltar_a_esperar();
-  player_toast_ex(i18n("O debrid ainda prepara o arquivo. Nova tentativa em segundos."), 5000, "aj_download", PLR_TOM_INFO);
+  if (!esperarRecuperacaoVOD())
+    player_toast_ex(i18n("O debrid ainda prepara o arquivo. Nova tentativa em segundos."), 5000, "aj_download", PLR_TOM_INFO);
   return 1;
 }
 static int aguardarPreparoVOD(void) {
@@ -5399,9 +5400,10 @@ static void tentarProximaFonteVOD(void) {
     // ultimo quadro valido fica na sessao, antes de parar o pipeline.
     guardarPosicaoFonteFalha();
     if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
-    player_voltar_a_esperar();
+    int silenciosa = esperarRecuperacaoVOD();
     if (pedirProximaFonteVOD(atual, motivo)) {
-      player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+      if (!silenciosa)
+        player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
       player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
       printf("[fonte] failover: fonte %d falhou (motivo=%d); verificando rota seguinte\n", atual, motivo);
     }
@@ -5446,9 +5448,10 @@ static void tentarProximaFonteVOD(void) {
     stream_folha_contexto(i18n("Abra Fontes para escolher outra opção ou recarregar."));
     return;
   }
-  player_voltar_a_esperar();
+  int silenciosa = esperarRecuperacaoVOD();
   if (!pedirProximaFonteVOD(atual, motivo)) return;
-  player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+  if (!silenciosa)
+    player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
   player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
   printf("[fonte] automatico VOD descartou %d; verificando proxima (%d/%d)\n",
          atual, fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
@@ -8502,6 +8505,7 @@ static void tocarFonteEscolhida(int fonte, int manual) {
 }
 
 static FarolConserto senseConserto;
+static PlrRecuperacao senseEspera;
 static int senseConsertoMotivo;
 static int senseConsertoTitulo = -1;
 static double senseConsertoPosAudio = -1.0;
@@ -8510,6 +8514,7 @@ static void senseCancelarConserto(void) {
   if (farol_conserto_estado(&senseConserto) != FCS_OCIOSO)
     farol_conserto_cancelar(&senseConserto);
   senseConsertoMotivo = 0;
+  senseEspera = (PlrRecuperacao){0};
   senseConsertoTitulo = -1;
   senseConsertoPosAudio = -1.0;
 }
@@ -8531,6 +8536,14 @@ static double posicaoRecuperacaoVOD(double pos, int falhou) {
   if (isfinite(pos) && (pos > 0.0 || (pos == 0.0 && !falhou))) return pos;
   return fonteFalhaPos >= 0.0 ? fonteFalhaPos : pos;
 }
+// O player ainda conhece o ultimo quadro e o tempo de buffer antes de
+// parar o pipeline. Depois da parada a mesma espera acompanha o job.
+static int esperarRecuperacaoVOD(void) {
+  int silenciosa = player_recuperacao_automatica().ativa;
+  player_voltar_a_esperar();
+  return silenciosa;
+}
+
 static void retentarFonteTocada(const char *url) {
   double pos = posicaoRecuperacaoVOD(video_pos(), 1);
   fonteVODRetentou = 1;
@@ -8539,7 +8552,7 @@ static void retentarFonteTocada(const char *url) {
     fonteFalhaPos = pos;
     player_definir_retomada_fonte(pos);
   }
-  player_voltar_a_esperar();
+  esperarRecuperacaoVOD();
   player_definir_fonte(url);
   fonteVODDesde = inicioPrazoFonte();
 }
@@ -8550,12 +8563,19 @@ static double farolPosicaoRetomada(void) {
   return pos >= 0.0 && isfinite(pos) ? pos : -1.0;
 }
 
+// O Sense pode fechar e reabrir o player inteiro. So restaura a espera
+// apos tocarFonteInterno verificar a identidade do titulo e do episodio.
+static void farolReabrirFonte(int fonte, int manual, double pos) {
+  player_voltar_a_esperar();
+  tocarFonteInterno(fonte, manual, 1, pos);
+  if (senseEspera.ativa && farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO && player_aberto())
+    player_recuperacao_restaurar(senseEspera);
+}
+
 static void farolReabrirMesmaFonte(void) {
   int atual = stream_atual();
   if (atual < 0 || !stream_item(atual)) return;
-  double pos = farolPosicaoRetomada();
-  player_voltar_a_esperar();
-  tocarFonteInterno(atual, 0, 1, pos);
+  farolReabrirFonte(atual, 0, farolPosicaoRetomada());
 }
 
 static int farolExecutarAcaoApp(int acao, int persistir) {
@@ -8624,13 +8644,16 @@ static void senseAvancarConserto(Uint32 agora) {
   int passo = farol_conserto_passo(&senseConserto, agora, pos);
   if (passo == FCP_CONSERTOU) {
     int a = farol_conserto_acao(&senseConserto);
-    player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", PLR_TOM_FEITO);
+    if (!senseEspera.ativa)
+      player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", PLR_TOM_FEITO);
     (void)farolilha_conserto(a, 1);
     senseCancelarConserto();
   } else if (passo == FCP_EXECUTAR_ALT) {
     int altAcao = farol_conserto_acao(&senseConserto);
+    senseEspera = player_recuperacao_automatica();
     if (senseExecutarConserto(altAcao)) {
-      player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
+      if (!senseEspera.ativa)
+        player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
     } else {
       int m = senseConsertoMotivo;
       senseCancelarConserto();
@@ -8674,6 +8697,7 @@ static int senseTentarAutoHeal(int motivo) {
   else if (alt == FAROL_A_NENHUMA && acao != FAROL_A_FONTE_OUTRO_FORMATO)
     alt = FAROL_A_FONTE_OUTRO_FORMATO;
   if (!farol_conserto_iniciar(&senseConserto, acao, alt, agora, farolanel_seq())) return 0;
+  senseEspera = player_recuperacao_automatica();
   int execOk = senseExecutarConserto(acao);
   if (!execOk && alt != FAROL_A_NENHUMA && farol_conserto_acao_automatica(alt)) {
     farol_conserto_cancelar(&senseConserto);
@@ -8690,12 +8714,13 @@ static int senseTentarAutoHeal(int motivo) {
     execOk = senseExecutarConserto(acao);
   }
   if (!execOk) {
-    farol_conserto_cancelar(&senseConserto);
+    senseCancelarConserto();
     return 0;
   }
   senseConsertoMotivo = motivo;
   senseConsertoTitulo = player_indice();
-  player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
+  if (!senseEspera.ativa)
+    player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
   printf("[sense] auto-heal iniciou acao=%d alt=%d motivo=%d\n", acao, alt, motivo);
   fflush(stdout);
   return 1;
@@ -13072,9 +13097,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // Troca pedida pelo Farol (acoes de fonte): abre como escolha manual, mas sem
   // guardar a fonte como preferencia do titulo (manual == 2).
   if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte)) {
-    double pos = farolPosicaoRetomada();
-    player_voltar_a_esperar();
-    tocarFonteInterno(fonte, 2, 1, pos);
+    farolReabrirFonte(fonte, 2, farolPosicaoRetomada());
   }
   // Farol (#34): "Buffer maior" / "Desligar o HDR" pedem para reabrir a MESMA
   // fonte na posicao atual, sem gravar preferencia manual de fonte e mantendo os
@@ -13087,8 +13110,7 @@ void app_atualizar(float dt, Uint32 agora) {
       int reabriu = 0;
       if (fonteFarol < 0) fonteFarol = stream_atual();
       if (fonteFarol >= 0 && stream_item(fonteFarol)) {
-        player_voltar_a_esperar();
-        tocarFonteInterno(fonteFarol, 0, 1, posFarol);
+        farolReabrirFonte(fonteFarol, 0, posFarol);
         reabriu = player_aberto();
       }
       farolacao_rede_reabrir_fim(reabriu);

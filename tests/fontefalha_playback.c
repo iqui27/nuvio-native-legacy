@@ -30,6 +30,8 @@ static int aberto, mini, sair, carregando, pronto, falhou, playerFalhou;
 static int reconectando, tocou, dv, bufferMs, proximaSemPerda;
 static double posicao, bufferFim;
 static int paradas, retomadas, aberturas, aplicacoes, legadas, mortas, irmas;
+static int avisosRecuperacao;
+static PlrRecuperacao esperaTV;
 static int tentativaN, tentativaT, evento, eventoRetomada, eventoParada;
 static double retomada;
 static double alvoPendente = -1.0;
@@ -62,6 +64,11 @@ const char *player_id_canal(void) { return ""; }
 const char *player_tipo_canal(void) { return ""; }
 int player_carregando(void) { return carregando; }
 int player_fonte_falhou(void) { return playerFalhou; }
+PlrRecuperacao player_recuperacao_automatica(void) {
+  plr_recuperacao_esperar(&esperaTV, agora, bufferMs);
+  return esperaTV;
+}
+void player_recuperacao_restaurar(PlrRecuperacao estado) { esperaTV = estado; }
 void player_voltar_a_esperar(void) {
   paradas++; eventoParada = ++evento; posicao = 0.0; pronto = 0; carregando = 1;
 }
@@ -70,7 +77,10 @@ void player_definir_retomada_fonte(double p) {
 }
 void player_definir_fonte(const char *url) { (void)url; aberturas++; }
 void player_definir_tentativa(int n, int t) { tentativaN = n; tentativaT = t; }
-void player_toast(const char *txt, unsigned ms) { (void)txt; (void)ms; }
+void player_toast(const char *txt, unsigned ms) {
+  assert(txt && ms);
+  avisosRecuperacao++;
+}
 void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 void player_erro_fonte(void) {}
 void player_erro_fonte_motivo(const char *titulo, const char *subtitulo) { (void)titulo; (void)subtitulo; }
@@ -248,6 +258,7 @@ static void resetar(void) {
   fonteEscolhida = -2; fontePedidoGeracao = novaGeracaoFonte(); aguardandoFonte = 0;
   aberto = pronto = 1; mini = sair = carregando = falhou = playerFalhou = 0;
   reconectando = tocou = dv = bufferMs = proximaSemPerda = 0;
+  esperaTV = (PlrRecuperacao){0}; avisosRecuperacao = 0;
   posicao = bufferFim = 0.0; agora = 1001;
   alvoPendente = -1.0;
   paradas = retomadas = aberturas = aplicacoes = legadas = mortas = irmas = 0;
@@ -274,7 +285,9 @@ static void resetar(void) {
 
 static void erroRetomaAntesDeParar(void) {
   resetar(); posicao = 123.5; guardarPosicaoFonteFalha(); falhou = 1;
+  esperaTV.tocou = 1;
   tentarProximaFonteVOD();
+  assert(esperaTV.ativa && !avisosRecuperacao);
   assert(paradas == 1 && retomadas == 1 && retomada == 123.5);
   assert(eventoRetomada < eventoParada && posicao == 0.0);
   assert(aguardandoFonte == 2 && fonteJob.tipo == FJOB_FALHA && worker);
@@ -371,6 +384,7 @@ static void pedidoNovoEsperaSlotSemHerdarOrcamento(void) {
 }
 static void listaParcialPreservaEspera(void) {
   resetar(); falhou = 1; workerEsperar = 1; tentarProximaFonteVOD();
+  assert(!esperaTV.ativa && avisosRecuperacao == 1); // primeira abertura
   concluirWorker(); processarFonteJob();
   assert(fonteFalhaEsperando && fonteEscolhida == -2 && aguardandoFonte == 2);
   assert(!aplicacoes && !aberturas && fontefalha_tentativas(fonteFalha) == 1);
@@ -404,17 +418,22 @@ static void escolhaManualContaPrimeiroLink(void) {
 static void retomadaSemPoliticaComDecoderZerado(void) {
   resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fonteVODTentativas = 1; tocou = 1;
+  esperaTV.tocou = 1;
   posicao = 1122.5; guardarPosicaoFonteFalha();
   posicao = 0.0; falhou = 1;
   tentarProximaFonteVOD();
   assert(retomadas == 1 && retomada == 1122.5 && eventoRetomada < eventoParada);
   assert(aberturas == 1 && !worker);
+  assert(esperaTV.ativa && !avisosRecuperacao);
+  agora += 899u;
   // O backend ja esta pronto, mas ainda nao confirmou o seek da reabertura.
   pronto = 1; falhou = 0; tocou = 0; alvoPendente = 1122.5;
   posicao = 0.0; guardarPosicaoFonteFalha(); assert(fonteFalhaPos == alvoPendente);
   posicao = 0.2; guardarPosicaoFonteFalha(); assert(fonteFalhaPos == alvoPendente);
   falhou = 1; tentarProximaFonteVOD(); alvoPendente = -1.0;
   assert(retomadas == 2 && retomada == 1122.5 && worker);
+  assert(!avisosRecuperacao && !plr_recuperacao_mostrar(esperaTV, agora));
+  assert(plr_recuperacao_mostrar(esperaTV, agora + 1u));
   concluirWorker(); processarFonteJob();
   assert(fonteEscolhida == 1);
 }
