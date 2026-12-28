@@ -4146,7 +4146,7 @@ static int gv_activate(void){
       if(dvrregra_n()&&layout_tv_ativo()&&!dvr_listar_agendados(NULL,0)&&!dvr_listar_gravacoes(NULL,0)){gr_sel=-1;gv_go("dvr-regras");focus=GR_REGRA;return 1;}
       gv_go("dvr-lista");return 1;}
     if(focus==5133){gv_edremoto_abrir();return 1;}
-    if(focus==5134){gv_go("ajustes");return 1;}
+    if(focus==5134){sources_options=0;gv_go("ajustes");return 1;}
     if(focus==5135){gv_go("pastas");return 1;}
     return 1;}
   if(!strcmp(screen,"busca-tv")){
