@@ -18,7 +18,7 @@ fi
 grep -q 'farolilha_definir_ativo' src/farolilha.h || { echo "farol_ilha: falta o gancho da #27" >&2; exit 1; }
 grep -q 'FT_PILULA_FALHA' src/ilhasinais.c || { echo "farol_ilha: aviso sem a frase de faroltexto.h" >&2; exit 1; }
 grep -q 'FT_ABRE_O_FAROL' src/ilhasinais.c || { echo "farol_ilha: tecla sem 'abre o Farol'" >&2; exit 1; }
-grep -q '"aj_farol"' src/ilhasinais.c || { echo "farol_ilha: aviso sem o icone aj_farol" >&2; exit 1; }
+grep -q '"aj_sparkles"' src/ilhasinais.c || { echo "farol_ilha: aviso sem a marca do Sense (aj_sparkles)" >&2; exit 1; }
 [ -f deploy/app/art/icones/aj_farol.png ] || { echo "farol_ilha: falta deploy/app/art/icones/aj_farol.png" >&2; exit 1; }
 [ -f deploy/app/art/icones/lucide/farol.svg ] || { echo "farol_ilha: falta o SVG fonte do aj_farol" >&2; exit 1; }
 grep -qw farol tools/icones-lucide.sh || { echo "farol_ilha: aj_farol fora de tools/icones-lucide.sh" >&2; exit 1; }
