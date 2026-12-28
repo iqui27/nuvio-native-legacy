@@ -6019,7 +6019,18 @@ static const char *perdiMensagem(int *pronto) {
   switch (res) {
     case PERDI_OK: *pronto = 1; return perdiTexto;
     case PERDI_CHAVE: return i18n("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.");
-    case PERDI_ACESSO: return i18n("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.");
+    case PERDI_TEMPORARIO: return i18n("Tente novamente mais tarde");
+    case PERDI_NAO_ENCONTRADO:
+      snprintf(perdiTexto, sizeof perdiTexto, "%s · %s", PERDI_MODELO, i18n("Indisponível"));
+      return perdiTexto;
+    case PERDI_PROJETO: case PERDI_FATURAMENTO:
+    case PERDI_ACESSO: case PERDI_API_RESTRITA: case PERDI_REFERRER: case PERDI_IP:
+    case PERDI_ANDROID: case PERDI_IOS: case PERDI_API_DESATIVADA: {
+      const char *aviso = i18n("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.");
+      if (res == PERDI_ACESSO) return aviso;
+      snprintf(perdiTexto, sizeof perdiTexto, "%s\n%s", aviso, perdi_motivo(res));
+      return perdiTexto;
+    }
     case PERDI_COTA: return i18n("A cota da sua chave do Gemini acabou por agora. Tente mais tarde.");
     case PERDI_BLOQUEADO: return i18n("O Gemini não quis resumir este trecho.");
     case PERDI_REDE: return i18n("Sem resposta do Gemini. Confira a internet.");
