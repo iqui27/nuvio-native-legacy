@@ -1307,8 +1307,8 @@ int main(int argc, char **argv) {
     // Um byte a mais: um link grande demais fica com DL_URL_MAX + 1 depois do
     // corte e o parser o recusa inteiro, em vez de executar so o prefixo valido.
     char link[DL_URL_MAX + 2];
-    if (js_texto(argv[1], NULL, "contentTarget", link, sizeof link) ||
-        js_texto(argv[1], NULL, "url", link, sizeof link))
+    if (js_texto_raiz(argv[1], "contentTarget", link, sizeof link) ||
+        js_texto_raiz(argv[1], "url", link, sizeof link))
       deeplink_postar(link);
   }
 #ifdef NV_ANDROID
