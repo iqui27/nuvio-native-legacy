@@ -92,11 +92,12 @@ static int b3Ativo = -1;
 // programa sozinho quando os uniforms garantem o MESMO pixel (varEscolher).
 enum { PV_CARD, PV_CARD_VEU, PV_FUNDO, PV_SOMBRA, PV_BRILHO, PV_ARTE, PV_ARTE_VEU, PV_FUNDO_VEU, PV_JANELA_VEUS, PV_FUNDO_TAB,
        PV_VITRINE_DIN, PV_VEU_CSS, PV_VITRINE_DUAS, PV_COPIA, PV_GRAD, PV_GRAD_LEVE,
-       PV_RADIAL, PV_RADIAL_LEVE, PV_CANTO, PV_CANTO_LEVE, PV_N };
+       PV_RADIAL, PV_RADIAL_LEVE, PV_CANTO, PV_CANTO_LEVE, PV_CARD_FOCO, PV_N };
 static const struct { short modo; const char *defs; } PV[PV_N] = {
   [PV_COPIA]     = { GFX_COPIA,    "#define NV_VAR_COPIA 1\n" },
   [PV_CARD]     = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n" },
   [PV_CARD_VEU] = { GFX_CARD,      "#define NV_VAR_REPOUSO 1\n#define NV_VAR_VEU 1\n" },
+  [PV_CARD_FOCO] = { GFX_CARD,     "#define NV_VAR_FOCO 1\n" },
   [PV_FUNDO]    = { GFX_FUNDO_DIN, "#define NV_VAR_OPACO 1\n" },
   [PV_SOMBRA]   = { GFX_SOMBRA_CX, "#define NV_VAR_TABELA 1\n#define NV_SOMBRA_R 2.9\n" },
   [PV_BRILHO]   = { GFX_BRILHO,    "#define NV_VAR_DESENHO 1\n" },
@@ -787,6 +788,26 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  cor = mix(cor, vec3(0.02, 0.02, 0.03), v);\n"
   "#endif\n"
   "  gl_FragColor = vec4(cor, m * uCor.a);\n"
+  "}\n"
+  // O CARTAO EM FOCO, sem `discard`, sem contain e sem os veus dos perfis: o miolo
+  // opaco (varMiolo) sai sem mistura e a GPU nem sombreia o fundo e a sombra que
+  // ele esconde. O mesmo pixel do corpo inteiro.
+  "#elif defined(NV_VAR_FOCO)\n"
+  "void main(){\n"
+  "  float d = sdf(vUv, uRaio, uAspect);\n"
+  "  vec3 cor = texture2D(uTex, clamp(cover(vUv), 0.0, 1.0), NV_NIT).rgb;\n"
+  "  float e = (dot(vUv-0.5, vec2(0.5029,-0.8644)) + uPar.x*3.0 + uVarre) * 3.0;\n"
+  "  cor += exp(-e*e) * (0.16 + 0.10*min(abs(uVarre),1.0)) * uFoco * uReflexo;\n"
+  "  cor *= (0.80 + 0.20*uFoco);\n"
+  "  cor += smoothstep(0.010,0.0,abs(d)) * uFoco * 0.35 * uBorda;\n"
+  "  if (uVeu.y > 0.0 || uVeu.w > 0.0) {\n"
+  "    float yb = 1.0 - vUv.y;\n"
+  "    float t1 = 1.0 - smoothstep(0.42, 1.0, yb / max(uVeu.x, 0.001));\n"
+  "    float t2 = 1.0 - smoothstep(0.42, 1.0, yb / max(uVeu.z, 0.001));\n"
+  "    float v = 1.0 - (1.0 - uVeu.y * t1 * t1) * (1.0 - uVeu.w * t2 * t2);\n"
+  "    cor = mix(cor, vec3(0.02, 0.02, 0.03), v);\n"
+  "  }\n"
+  "  gl_FragColor = vec4(cor, borda(d) * uCor.a);\n"
   "}\n"
   "#else\n"
   "void main(){\n"
@@ -4384,8 +4405,10 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
     const float *u = gfx_veu_na_arte ? zero : gfx_veu_card_atual;
     float asp = gfx_tex_aspect_atual, ra = razao / (asp > 0.01f ? asp : 0.01f);
     int contem = gfx_card_forcar_cover_atual < 0.5f && asp > 0.05f && (ra < 0.80f || ra > 1.25f);
-    if (foco <= 0.004f && !contem && gfx_card_veu_tela_atual <= 0.5f && u[0] >= 0.0f)
-      v = u[1] > 0.0f || u[3] > 0.0f ? PV_CARD_VEU : PV_CARD;
+    if (!contem && gfx_card_veu_tela_atual <= 0.5f && u[0] >= 0.0f) {
+      if (foco > 0.004f) v = PV_CARD_FOCO;
+      else v = u[1] > 0.0f || u[3] > 0.0f ? PV_CARD_VEU : PV_CARD;
+    }
   } else if (modo == GFX_SOMBRA_CX) {
     if (gfxG4c[0][1] <= 0.0f && gfxG4p[2] * razao >= 6.0f * gfxG4c[0][0] && gfxG4p[3] >= 6.0f * gfxG4c[0][0]) v = PV_SOMBRA;
   } else if (modo == GFX_GRAD4) {
@@ -4974,7 +4997,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   }
   int miolo = 0;
   { int v = varEscolher(modo, r, raio, foco, parx, pary, (const float[3]){ cr, cg, cb }, ca, &tex);
-    miolo = (v == PV_CARD || v == PV_CARD_VEU || v == PV_ARTE || v == PV_ARTE_VEU) && varMiolo(r, raio, ca);
+    miolo = (v == PV_CARD || v == PV_CARD_VEU || v == PV_CARD_FOCO || v == PV_ARTE || v == PV_ARTE_VEU) && varMiolo(r, raio, ca);
     if (v >= 0) { P = &progsVar[v]; progId = GFX_NMODOS + 2 + v; } }
   if (progAtual != progId) { glUseProgram(P->prog); progAtual = progId; gfx_n_prog++; }
   // Uniform que o shader do modo nao declara volta como -1 do link; passar -1
