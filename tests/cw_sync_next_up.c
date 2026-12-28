@@ -171,6 +171,38 @@ static void nextUpCopyFirst(int failIndex) {
   CHECK(cat_item(3)->episodio == 0 && cat_item(3)->progresso == 0);
 }
 
+// A zero-percent account row must not borrow the newer date of the preserved
+// Next Up copy and then mask a newer local resume when the catalog is rebuilt.
+static void nextUpZeroPercentTimestamp(int failIndex) {
+  CatItem v[2], copy;
+  CatFileira f = { .chave = "x", .titulo = "x", .ini = 0, .n = 2 };
+  CatProgressoAplicacao a = {
+    .imdb = "tt1", .tipo = "series", .posSeg = 1, .durSeg = 3000,
+    .temporada = 1, .episodio = 4, .quandoMs = 500,
+  };
+  ProgRegistro *p;
+  nDisk = 0;
+  v[0] = card(8, 0, 1000); v[1] = card(0, 0, 0);
+  strcpy(v[1].imdb, "tt1");
+  cat_definir(NULL, 0); cat_quadro();
+  cat_definir_tudo(v, 2, &f, 1); cat_quadro();
+  if (failIndex) {
+    failNextCatalogoMalloc = 1;
+    failedCatalogoMalloc = 0;
+  }
+  CHECK(cat_aplicar_progresso_lote(&a, 1) == 1);
+  CHECK(!failIndex || failedCatalogoMalloc);
+  CHECK(cat_item(0)->episodio == 8 && cat_item(0)->progresso == 0);
+  CHECK(cat_item(1)->episodio == 4 && cat_item(1)->progresso == 0);
+  CHECK(cat_item(1)->retomadoMs == 500);
+  copy = *cat_item(1);
+  p = &disk[0]; memset(p, 0, sizeof *p); nDisk = 1;
+  strcpy(p->contentId, "tt1"); strcpy(p->tipo, "series");
+  p->temporada = 1; p->episodio = 5; p->posSeg = 30; p->durSeg = 3000; p->lastWatchedMs = 800;
+  cat_definir_tudo(&copy, 1, NULL, 0);
+  CHECK(cat_item(0)->episodio == 5 && cat_item(0)->progresso == 1);
+}
+
 // A friend's card comes first, with the friend's own time and episode: the
 // viewer's progress still reaches the watchlist copy, on every sync.
 static void check_friend(int series, int e, int pct, long long ms) {
@@ -224,6 +256,8 @@ int main(void) {
   copies();
   nextUpCopyFirst(0);
   nextUpCopyFirst(1);
+  nextUpZeroPercentTimestamp(0);
+  nextUpZeroPercentTimestamp(1);
   friends();
   printf(failures ? "cw_sync_next_up: %d failures\n" : "cw_sync_next_up: ok\n", failures);
   return failures != 0;

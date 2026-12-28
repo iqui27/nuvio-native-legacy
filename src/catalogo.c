@@ -2262,7 +2262,7 @@ int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
   temIx = tituloIndiceMontar(&ix, itens, n);
   if (!temIx) {
     for (k = 0; k < qtd; k++) {
-      int indice = -1, j, aplicou = 0;
+      int indice = -1, j, aplicou = 0, indiceAdiante;
       if (!v[k].imdb || !v[k].imdb[0] || !tipo_certo(v[k].tipo) || !itens || n < 1) continue;
       for (j = 0; j < n; j++)
         if (tipo_certo(itens[j].tipo) &&
@@ -2271,14 +2271,16 @@ int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
       if (indice < 0) continue;
       encontrados++;
       if (v[k].durSeg <= 1.0) continue;
-      if (!cardAdiante(&itens[indice], &v[k])) {
+      indiceAdiante = cardAdiante(&itens[indice], &v[k]);
+      if (!indiceAdiante) {
         aplicarUm(indice, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
         aplicou = 1;
       }
       for (j = 0; j < n; j++)
         if (j != indice && mesmaCopia(indice, j) && !cardAdiante(&itens[j], &v[k])) {
           aplicarUm(j, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
-          itens[j].retomadoMs = itens[indice].retomadoMs;
+          itens[j].retomadoMs = indiceAdiante && v[k].quandoMs > 0
+                                ? v[k].quandoMs : itens[indice].retomadoMs;
           aplicou = 1;
         }
       if (aplicou) mudou();
@@ -2288,7 +2290,7 @@ int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
   }
   for (k = 0; k < qtd; k++) {
     CatTituloIter it;
-    int indice = -1, j, aplicou = 0;
+    int indice = -1, j, aplicou = 0, indiceAdiante;
     if (!v[k].imdb || !v[k].imdb[0] || !tipo_certo(v[k].tipo) || !itens || n < 1) continue;
     tituloIterInicio(&it, itens, n, &ix, v[k].imdb);
     while ((j = tituloIterProximo(&it)) >= 0)
@@ -2298,7 +2300,8 @@ int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
     if (indice < 0) continue;
     encontrados++;
     if (v[k].durSeg <= 1.0) continue;
-    if (!cardAdiante(&itens[indice], &v[k])) {
+    indiceAdiante = cardAdiante(&itens[indice], &v[k]);
+    if (!indiceAdiante) {
       aplicarUm(indice, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
       aplicou = 1;
     }
@@ -2306,7 +2309,8 @@ int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
     while ((j = tituloIterProximo(&it)) >= 0)
       if (mesmaCopia(indice, j) && !cardAdiante(&itens[j], &v[k])) {
         aplicarUm(j, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
-        itens[j].retomadoMs = itens[indice].retomadoMs;
+        itens[j].retomadoMs = indiceAdiante && v[k].quandoMs > 0
+                              ? v[k].quandoMs : itens[indice].retomadoMs;
         aplicou = 1;
       }
     if (aplicou) mudou();
