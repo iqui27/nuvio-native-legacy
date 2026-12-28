@@ -4074,7 +4074,9 @@ void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float alpha) {
   const float m = 4.f;  // margem para a estampa de +-2 e o canto AA
   float esc = gfx_px_por_unidade();
   int mw = (int)((b.w + 2.f * m) * esc + 0.5f), mh = (int)((b.h + 2.f * m) * esc + 0.5f);
-  if (esc <= 0.0f || mw < 4 || mh < 4 || !gfx_mini_alvo(&bordaMini, mw, mh)) {
+  // Minis nao aninham. No GfxGrupo da legenda, desenhamos direto com alpha 1
+  // e o dono do alvo aplica a opacidade ao fechar o bloco inteiro.
+  if (gfx_mini_ativo() || esc <= 0.0f || mw < 4 || mh < 4 || !gfx_mini_alvo(&bordaMini, mw, mh)) {
     for (i = 0; i < 8; i++) txt_desenhar_alpha(b, x + dir[i][0] * 2.f, y + dir[i][1] * 2.f, alpha);
     return;
   }
