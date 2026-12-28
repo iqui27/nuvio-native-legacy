@@ -410,7 +410,7 @@ static int gd_doca_opcoes_oculta(void){
 }
 static int gd_folha_ajuste(const char *s);
 static int gd_doca_folha_t5_esconde(const char *s){
-  return !strcmp(s,"busca-tv")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
+  return !strcmp(s,"busca-tv")||!strcmp(s,"canal-opcoes")||!strcmp(s,"canal-fontes")||!strcmp(s,"vincular-epg")
     ||!strcmp(s,"epg-saude")||gd_folha_ajuste(s);
 }
 static int gd_doca_t5_oculta_visual(void){
@@ -2029,7 +2029,7 @@ static void gd_canal_folha(void){
   char disp[160],tt[200],sub[200],fn[80];
   const char *nd=c?gv_nome_disp(c,disp,sizeof disp):"";
   if(c)snprintf(tt,sizeof tt,"%d %s",c->num,nd);else tt[0]=0;
-  gd_folha_corpo_w(640,625,tt);
+  gd_folha_corpo_w(640,840,tt);
   if(!c){gd_folha_fim();return;}
   float x=GD_FOLHA_X+GD_PAD,w=GD_FOLHA_W-2*GD_PAD;
   int tier=guia_canal_epg_tier(c->id,fn,sizeof fn);
@@ -2039,22 +2039,25 @@ static void gd_canal_folha(void){
   gd_tx(GD_BODY,sub,NV_C_GLASS_FG_88,x,118,w);
   gd_linha(1920,"aj_star",i18n(c->fav?"Remover dos favoritos":"Adicionar aos favoritos"),NULL,NULL,x,159,w);
   gd_linha(1921,"aj_pencil",i18n("Editar nome do canal"),NULL,NULL,x,218,w);
+  gd_linha(1922,"aj_radio-tower",i18n("Trocar fonte do canal"),i18n("Escolha uma fonte alternativa sem sair do Guia"),NULL,x,277,w);
   snprintf(sub,sizeof sub,i18n("%s · alterar fonte da grade"),i18n(trot));
-  gd_linha(1923,"aj_calendar",i18n("Vincular canal ao EPG"),sub,NULL,x,277,w);
-  gd_linha(1924,"aj_search",i18n("Buscar logo do canal"),NULL,NULL,x,360,w);
-  gd_linha(1925,"aj_folders",i18n("Adicionar à pasta"),NULL,NULL,x,419,w);
+  gd_linha(1923,"aj_calendar",i18n("Vincular canal ao EPG"),sub,NULL,x,354,w);
+  gd_linha(1924,"aj_search",i18n("Buscar logo do canal"),NULL,NULL,x,437,w);
+  gd_linha(1925,"aj_folders",i18n("Adicionar à pasta"),NULL,NULL,x,496,w);
   /* O mesmo programa que o OK marca (gv_activate): o focado se ainda nao
    * comecou, senao o proximo do canal. */
   time_t now=time(NULL);EpgProg *p=gv_prog(c),nx;char hi[16];
   if(!p||p->ini<=now)p=guia_programa_proximo(c->id,now,0,&nx)&&nx.ini>now?&nx:NULL;
   if(p){gd_hora(p->ini,hi,sizeof hi);snprintf(sub,sizeof sub,"%s · %s",p->titulo,hi);}else snprintf(sub,sizeof sub,"%s",i18n("Sem programação"));
-  gd_linha(1926,"aj_bell",i18n("Criar lembrete"),sub,NULL,x,478,w);
+  gd_linha(1926,"aj_bell",i18n("Criar lembrete"),sub,NULL,x,555,w);
+  gd_linha(1927,"aj_lock",i18n(gv_canal_bloqueado(c->id)?"Desproteger canal":"Proteger canal"),
+           i18n(gv_canal_bloqueado(c->id)?"PIN necessário para desproteger":"Bloqueia este canal neste perfil"),NULL,x,638,w);
   {EpgProg *g=gv_prog(c);
    int ok=dvr_suportado(NULL,0),grav=ok&&g&&dvr_agendado(c->id,g->ini);
    if(!ok)snprintf(sub,sizeof sub,"%s",i18n("Indisponível nesta TV"));
    else if(g){gd_hora(g->fim,hi,sizeof hi);snprintf(sub,sizeof sub,i18n("%s · até %s"),g->titulo,hi);}
    else snprintf(sub,sizeof sub,"%s",i18n("Gravar 1h agora"));
-   gd_linha(1916,"aj_circle-dot",i18n(grav?"Cancelar gravação":"Gravar programa"),sub,NULL,x,561,w);}
+   gd_linha(1916,"aj_circle-dot",i18n(grav?"Cancelar gravação":"Gravar programa"),sub,NULL,x,721,w);}
   gd_folha_fim();
 }
 
