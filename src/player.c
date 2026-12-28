@@ -11191,12 +11191,12 @@ void player_morph_linha(GfxRect trilho, float pct, const float cor[3]) {
 }
 
 // A LINHA QUE VIRA ANEL. Um arco cujo meio vai do centro do trilho a base do
-// anel; k = 0 e a reta, k = 1 a volta fechada, com as pontas se encontrando no
+// anel; curva = 0 e a reta, curva = 1 a volta fechada, com as pontas se encontrando no
 // topo. `ate` = fracao desenhada a partir da ponta esquerda. 0 = sem shader.
-static int linhaAnel(GfxRect t, GfxRect anel, float k, float ate, const float cor[3], float a) {
+static int linhaAnel(GfxRect t, GfxRect anel, float k, float curva, float ate, const float cor[3], float a) {
   enum { SEG = 72 };
   static GfxVeuVert v[2 * (SEG + 1)];
-  const float giro = 2.0f * (float)M_PI * k, volta = (float)M_PI * (anel.w - 3.0f);
+  const float giro = 2.0f * (float)M_PI * curva, volta = (float)M_PI * (anel.w - 3.0f);
   const float comp = t.w + (volta - t.w) * k, meia = (t.h + (3.0f - t.h) * k) * 0.5f, borda = meia + 1.0f;
   const float mx = t.x + t.w * 0.5f + (anel.x + anel.w * 0.5f - t.x - t.w * 0.5f) * k;
   const float my = t.y + t.h * 0.5f + (anel.y + anel.h - 1.5f - t.y - t.h * 0.5f) * k;
@@ -11338,6 +11338,9 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
 
   // O LOGO: a mesma textura do detalhe, so o quad anda e escala ate o centro.
   lg = marca ? tex_obter_larg_qualquer(marca, 640) : 0;
+  // Sem origem para o logo, mantenha o titulo acima da linha que ainda desce.
+  if (canto && linha && (!lg || l0.w <= 0.0f))
+    geom.logoBase -= fmaxf(0.0f, geom.logoBase + 16.0f - t0.y) * (1.0f - k);
   if (lg) {
     float ar = tex_aspecto(marca), lw = geom.logoMaxW, lh = ar > 0.0f ? lw / ar : geom.logoMaxH;
     GfxRect r;
@@ -11364,8 +11367,11 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   // o avanco segue nela ate fechar e da lugar ao arco da espera.
   if (linha) {
     float kl = tm * tm * (3.0f - 2.0f * tm);
-    if (tm < 1.0f) linhaAnel(t0, anel, kl, 1.0f, (const float[3]){ 1, 1, 1 }, 0.16f * v);
-    linhaAnel(t0, anel, kl, pct0, cor0, 0.9f * v * anim_clamp(1.0f - (t - 0.9f) / 0.2f, 0.0f, 1.0f));
+    // No Canto a linha desce e encolhe no ritmo do logo. So a curvatura
+    // espera os 900 ms, para as pontas nao subirem por dentro da marca.
+    float pos = canto ? k : kl;
+    if (tm < 1.0f) linhaAnel(t0, anel, pos, kl, 1.0f, (const float[3]){ 1, 1, 1 }, 0.16f * v);
+    linhaAnel(t0, anel, pos, kl, pct0, cor0, 0.9f * v * anim_clamp(1.0f - (t - 0.9f) / 0.2f, 0.0f, 1.0f));
   } else if (morph) {
     float aw = 1.0f - tm / 0.45f;
     ra.x = p0.x + (anel.x - p0.x) * k; ra.y = p0.y + (anel.y - p0.y) * k;
@@ -11388,6 +11394,8 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
 
   // P6c: o episodio antecede o anel no centro. P9a reserva a linha
   // seguinte ao episodio para o passo DV, mesmo com o provedor ligado.
+  // No Canto, revele o texto lateral quando a curva ja liberou a coluna.
+  if (canto && linha) entra = anim_clamp((tm - 0.7f) / 0.3f, 0.0f, 1.0f);
   base = canto ? geom.epY : 808.0f;
   y = base;
   tx = canto ? geom.epX : cx;
