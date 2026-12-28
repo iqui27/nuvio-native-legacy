@@ -28,6 +28,15 @@ int cat_copiar_por_id(const char *id, const char *tipo, CatItem *item) {
   (void)id; (void)tipo; (void)item; return 0;
 }
 #include "jellyfin_stub.inc"
+int  prog_oculto_vence(const char *imdb, long long ms) { (void)imdb; (void)ms; return 0; }
+int  prog_oculto_soltar(const char *imdb, long long ms) { (void)imdb; (void)ms; return 0; }
+int  trakt_cw_concluiu(const char *id, long long ms) { (void)id; (void)ms; return 0; }
+int  trakt_e_a_seguir(const char *id) { (void)id; return 0; }
+int  vistoep_estado(const char *imdb, int t, int e) { (void)imdb; (void)t; (void)e; return -1; }
+int  cat_home_fresca_valida(long long agora, int validadeS) { (void)agora; (void)validadeS; return 0; }
+void cat_home_fresca(long long quando) { (void)quando; }
+int  fil_estado(int i) { (void)i; return FIL_NA_HOME; }
+const char *fil_titulo(int i) { (void)i; return ""; }
 Uint32 SDL_GetTicks(void) { return 0; }
 unsigned recomenda_geracao(void) { return 1; }
 
@@ -355,6 +364,11 @@ int main(void) {
     assert(!strcmp(it[3].imdb, "tt_preserved"));
     preservarFileirasAusentes(&it, &n, &cap, rows, &nr);
     assert(nr == 4 && n == 4); // idempotent and quota remains bounded
+    // Marcada showInHome:false pelo addon: a home guardada nao a traz de volta.
+    nr = n = 3; foraHomeGuardar("old-row");
+    preservarFileirasAusentes(&it, &n, &cap, rows, &nr);
+    assert(nr == 3 && n == 3);
+    nForaHomeVolta = 0;
     free(it); preservarFixture = snapshotValido = snapshotTem = 0;
     limiteFileiras = 16;
     puts("ok  #233: missing-source preservation keeps catalogue quota independent of fixed rows");
@@ -407,6 +421,36 @@ int main(void) {
   assert(nPublicadas == 2);
   assert(temFileira("solto_a") && temFileira("solto_b"));
   puts("ok  #18: colecao que chega tarde nao deixa a home abaixo do limite");
+
+  // ---------------------------------------------------------------- caso 4
+  // showInHome:false: nao vira fileira da home, com ou sem colecao que o use.
+  // Dentro da colecao ele continua valendo, e o nome segue registrado para ela.
+  {
+    const char *antes = MANIFESTO;
+    MANIFESTO =
+      "{\"id\":\"" AID "\",\"name\":\"Addon\",\"resources\":[\"catalog\"],\"catalogs\":["
+      "{\"type\":\"movie\",\"id\":\"solto_a\",\"name\":\"Solto A\",\"showInHome\":true},"
+      "{\"extra\":[{\"name\":\"genre\",\"showInHome\":false}],\"type\":\"movie\",\"id\":\"solto_b\",\"name\":\"Solto B\"},"
+      "{\"type\":\"movie\",\"id\":\"col_a\",\"name\":\"Col A\",\"showInHome\":false},"
+      "{\"type\":\"movie\",\"id\":\"person_1\",\"name\":\"Pessoa A\",\"showInHome\":false},"
+      "{\"type\":\"all\",\"id\":\"person_2\",\"name\":\"Pessoa B\",\"showInHome\" : false},"
+      "{\"type\":\"all\",\"id\":\"person_3\",\"name\":\"Pessoa C\",\"showInHome\":false}]}";
+    maniCacheLimpar();
+    limiteFileiras = 16;
+    pedidosDeCatalogo = 0;
+    desc_iniciar();
+    esperarCiclo();
+    listar("caso 4");
+    assert(nPublicadas == 2 && temFileira("solto_a") && temFileira("solto_b"));
+    assert(pedidosDeCatalogo == 2 && nForaHomeVolta == 4);
+    assert(!strcmp(desc_nome_catalogo(BASE, "all", "person_3"), "Pessoa C"));
+    zerarColecoes();
+    desc_iniciar();
+    esperarCiclo();
+    assert(nPublicadas == 2 && !temFileira("col_a"));
+    MANIFESTO = antes; maniCacheLimpar();
+    puts("ok  catalogo showInHome:false nao vira fileira nem ocupa vaga");
+  }
 
   // NOME DO CATALOGO PARA A ABA DA COLECAO (01/10, pasta Netflix): a base da
   // fonte da conta nao era a do addon instalado byte a byte e a aba mostrava

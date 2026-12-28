@@ -2857,8 +2857,16 @@ static void foraCotaSoltar(void) {
   free(foraCota); foraCota = NULL; nForaCota = capForaCota = 0;
 }
 
+// `"showInHome": false` NO CATALOGO: o addon o oferece para as colecoes, a busca
+// e o "ver tudo", e nao como fileira da home. O app oficial obedece
+// (AddonMapper.kt, shouldShowOnHome). Catalogo que a pessoa adicionou na TV vence.
+static int foraDaHome(const char *ini, const char *fim, const char *chave) {
+  const char *v = js_valor_raiz_em(ini, fim, "showInHome");
+  return v && v + 5 <= fim && !strncmp(v, "false", 5) && !fil_adicionada_na_tv(chave);
+}
+
 // PRIMEIRA VARREDURA: so decide. Devolve um vetor de 0/1 por catalogo ELEGIVEL
-// (tipo+id validos e que nao exige busca), na ordem do manifesto, dizendo quais
+// (tipo+id validos, que nao exige busca nem fica fora da home), na ordem do manifesto, dizendo quais
 // a cota le — ou NULL quando cabem todos (o caso comum, sem custo extra alem da
 // contagem) ou quando faltou memoria (vale a regra antiga).
 static char *escolherPelaCota(const char *corpo, const char *fim,
@@ -2875,7 +2883,8 @@ static char *escolherPelaCota(const char *corpo, const char *fim,
     js_texto_raiz_em(p, f, "type", tipo, sizeof tipo);
     js_texto_raiz_em(p, f, "id", id, sizeof id);
     js_texto_raiz_em(p, f, "name", nome, sizeof nome);
-    if (tipo[0] && id[0] && !exigeBusca(p, f)) {
+    addons_catalogo_chave(addonId, base, tipo, id, chave, sizeof chave);
+    if (tipo[0] && id[0] && !exigeBusca(p, f) && !foraDaHome(p, f, chave)) {
       if (n >= cap) {
         CotaPrio *novo;
         cap = cap ? cap * 2 : 64;
@@ -2884,7 +2893,6 @@ static char *escolherPelaCota(const char *corpo, const char *fim,
         pr = novo;
       }
       // As MESMAS duas chaves que lerManifesto monta para o Decl.
-      addons_catalogo_chave(addonId, base, tipo, id, chave, sizeof chave);
       snprintf(desativar, sizeof desativar, "%s_%s_%s_%s", base, tipo, id, nome);
       pr[n].nivel = prioCatalogo(chave, desativar, base, tipo, id, &pr[n].pos);
       n++;
@@ -2911,6 +2919,24 @@ static FilPassada passadaVolta;
 // Catalogos que so respondem com busca, somados na volta: nao entram mais no
 // vetor de Decl (nao gastam cota), e a linha do log que os contava continua.
 static int nSoBuscaVolta;
+// Os declarados com showInHome:false (ver foraDaHome). As chaves ficam porque a
+// home guardada da volta anterior pode te-las, e preservarFileirasAusentes nao
+// deve traze-las de volta. So o fio que monta mexe.
+static int nForaHomeVolta, capForaHome;
+static char (*foraHome)[192];
+static void foraHomeGuardar(const char *chave) {
+  if (nForaHomeVolta >= capForaHome) {
+    int cap = capForaHome ? capForaHome * 2 : 64;
+    char (*novo)[192] = realloc(foraHome, sizeof *foraHome * (size_t)cap);
+    if (!novo) return;
+    foraHome = novo; capForaHome = cap;
+  }
+  snprintf(foraHome[nForaHomeVolta++], sizeof *foraHome, "%s", chave);
+}
+static int foraHomeTem(const char *chave) {
+  for (int i = 0; i < nForaHomeVolta; i++) if (!strcmp(foraHome[i], chave)) return 1;
+  return 0;
+}
 
 // Manifestos de addon LIGADO que nao responderam nesta volta. Com algum, o
 // snapshot nao e gravado: as chaves daquele addon nem existem nesta volta, e um
@@ -2995,7 +3021,10 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
     // que nao responde e pior que uma fileira a menos.
     if (tipo[0] && id[0]) {
       Decl local, *d;
-      int exige = exigeBusca(p, f), guardar = 0;
+      int exige = exigeBusca(p, f), guardar = 0, fora;
+      char chave[sizeof local.chave];
+      addons_catalogo_chave(addonId, base, tipo, id, chave, sizeof chave);
+      fora = !exige && foraDaHome(p, f, chave);
       registrarNomeCatalogo(base, tipo, id, nome);
       registrarExtrasCatalogo(base, tipo, id, p, f);
       registrarGenerosCatalogo(base, tipo, id, p, f);
@@ -3005,6 +3034,7 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
       // que exige busca nao entra nunca: ele e retirado logo depois em montar(),
       // e ate a 1.4.5 ocupava vaga da cota ate la.
       if (exige) nSoBuscaVolta++;
+      else if (fora) foraHomeGuardar(chave);
       else {
         guardar = (escolhido && e < nEleg) ? escolhido[e] : (n < max);
         if (n >= max) guardar = 0;
@@ -3061,7 +3091,7 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
       d->paginavel = aceitaSkip(p, f);
       snprintf(d->tipo, sizeof d->tipo, "%s", tipo);
       snprintf(d->id,   sizeof d->id,   "%s", id);
-      addons_catalogo_chave(addonId, base, tipo, id, d->chave, sizeof d->chave);
+      snprintf(d->chave, sizeof d->chave, "%s", chave);
       snprintf(d->desativar, sizeof d->desativar, "%s_%s_%s_%s", base, tipo, id, nome);
       formatarTitulo(nome, tipo, d->titulo, sizeof d->titulo);
       // Nome legivel do addon, para a linha "de <addon>" sob o titulo da
@@ -3071,7 +3101,7 @@ static int lerManifesto(int iAddon, const char *base, Decl *saida, int max,
         snprintf(d->nomeAddon, sizeof d->nomeAddon, "%s",
                  an[0] ? an : (addonId[0] ? addonId : "addon")); }
       if (guardar) n++;
-      else if (!exige) foraCotaGuardar(d);
+      else if (!exige && !fora) foraCotaGuardar(d);
     }
     p = js_prox(f);
   }
@@ -3339,7 +3369,7 @@ static void preservarFileirasAusentes(CatItem **lote, int *n, int *cap,
     // Reuse bytes only from the accepted snapshot for this exact owner,
     // profile, and configuration. A still-configured URL does not make items
     // from the previous profile safe to copy.
-    if (!fileiraPodeSerPreservada(old)) continue;
+    if (!fileiraPodeSerPreservada(old) || foraHomeTem(old->chave)) continue;
     got = linhaAnterior(old->chave, tmp, HOME_VISTOS_MAX, NULL);
     got = homeVistosLimitar(got, *n, teto - *nFil - 1, homeVistosReserva());
     if (!got && !old->estado) continue;
@@ -5467,7 +5497,7 @@ static void *montar(void *u) {
     // sozinho la dentro, na hora em que e lido.
     desc_alvos_busca_zerar();
     foraCotaSoltar();
-    nSoBuscaVolta = 0;
+    nSoBuscaVolta = nForaHomeVolta = 0;
     // Sem `nDecl < DECL_MAX` no laco: com o vetor cheio o manifesto do addon
     // seguinte nem era baixado, e AIOStreams e Akashi TV ficavam invisiveis
     // para o app inteiro so porque o Xperience, lido antes, declara 605
@@ -5610,6 +5640,8 @@ static void *montar(void *u) {
       if (cortados)
         printf("[desc] %d catalogo(s) so respondem com busca e nao viram fileira\n", cortados);
       nDecl = w2; }
+    if (nForaHomeVolta)
+      printf("[desc] %d catalogo(s) que o addon marca como fora da home\n", nForaHomeVolta);
     printf("[desc] %d catalogos declarados pelos addons\n", nDecl);
     // FANTASMAS. Addon removido da conta deixava os catalogos dele na lista de
     // fileiras — e na home — ate o proximo login (@rawldon). Aqui TODOS os
