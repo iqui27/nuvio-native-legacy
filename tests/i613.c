@@ -64,6 +64,18 @@ int main(void) {
   resetar(); posicao = 900; guardarPosicaoFonteFalha(); falhou = 1;
   renovarVodInterrompido(); lista++;
   concluirWorker(); processarFonteJob(); assert(aberturas == 0 && aguardandoFonte == 0);
+  // Voltar cancela a consulta e o prazo, inclusive sem fila de provedores.
+  for (int pronta = 0; pronta <= 1; pronta++) {
+    resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+    posicao = 900; guardarPosicaoFonteFalha(); falhou = 1;
+    renovarVodInterrompido(); assert(worker && vodRenovandoDesde);
+    if (pronta) concluirWorker();
+    sair = 1; cancelarFonteSeSaiu();
+    if (!pronta) concluirWorker();
+    processarFonteJob();
+    assert(!aberturas && !aguardandoFonte && !vodRenovandoDesde && !fioFonteVivo);
+    entregas++;
+  }
   assert(released == entregas + 3);
   limparFonteVOD();
   puts("PASS app: manual/automatic renewal at 900s, clock wrap, pending 1122.5s; timeout/stale result cannot reopen");

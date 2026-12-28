@@ -3092,10 +3092,13 @@ static void cancelarFonteSeSaiu(void) {
   int proximaVOD = aguardandoFonte == 2 &&
       ((fioFonteVivo && fonteJob.tipo == FJOB_PROXIMA_VOD && fonteJob.geracao == fontePedidoGeracao) ||
        fontePendenteTipo == FJOB_PROXIMA_VOD);
+  // O link expirado tambem pode ser renovado sem politica de provedores.
+  // Ao sair, o prazo dessa consulta nao pode sobreviver a reproducao.
+  int recuperandoVOD = fonteFalha || proximaVOD || vodRenovandoDesde;
   int jobSessao = (fioFonteVivo && (fonteJob.tipo == FJOB_STALKER || fonteJob.tipo == FJOB_FALHA ||
                                                   fonteJob.tipo == FJOB_RENOVAR_VOD)) ||
                    fontePendenteTipo == FJOB_STALKER || fontePendenteTipo == FJOB_FALHA ||
-                   fontePendenteTipo == FJOB_RENOVAR_VOD || fonteFalha || proximaVOD;
+                   fontePendenteTipo == FJOB_RENOVAR_VOD || recuperandoVOD;
   if (jobSessao &&
       (player_quer_sair() || (!player_aberto() && !player_mini_ativo()))) {
     novaGeracaoFonte();
@@ -3103,7 +3106,7 @@ static void cancelarFonteSeSaiu(void) {
     fonteEscolhida = -1;
     canalFonteIdx = -1;
     limparFontePendente();
-    if (fonteFalha || proximaVOD) { aguardandoFonte = 0; limparFonteVOD(); }
+    if (recuperandoVOD) { aguardandoFonte = 0; limparFonteVOD(); }
     // POST de metadados do servidor P2P EXTERNO ("Sem limite" = 7 dias):
     // Voltar tem de cortar na hora, nao so quando o motor embutido esta de pe.
     p2p_cancelar();
