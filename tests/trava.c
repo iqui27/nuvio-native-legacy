@@ -624,6 +624,7 @@ static void ui_testes(void) {
 #ifdef TESTE_TRAVAREDE_AMIGOS
 #include "travarede.h"
 #include "travajuntos.h"
+int layout_modo_mobile(void) { return 0; }   // TV: a folha de 640 da ilha
 #include "perfis.h"
 #include "perfilinfantil.h"
 #include "visto.h"

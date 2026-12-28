@@ -51,7 +51,7 @@ int player_aberto(void) { return 0; }
 int player_com_video(void) { return 0; }
 const char *player_id_canal(void) { return ""; }
 int player_indice(void) { return 0; }
-void player_toast_ex(const char *t, unsigned ms, const char *ic, int am) { (void)t; (void)ms; (void)ic; (void)am; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int am) { (void)ic; (void)am; player_toast(t, ms); }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int addons_n_legendas(void) { return 0; }
 const Legenda *addons_legenda(int i) { (void)i; return NULL; }

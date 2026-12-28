@@ -98,6 +98,7 @@ static int navigationMove(SDL_Keycode);
 #include "escala.h"
 #include "nv_tokens.h"
 #include "juntos_mov.h"
+#include "relogiocap.h"
 extern __attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 extern __attribute__((weak)) float f10_streams_sala_bloco_h(void);
 extern __attribute__((weak)) void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a);
@@ -7982,21 +7983,21 @@ static void fonteMarcarAudio(int i) {
   if (i < 0 || i >= n) return;
   s = &lista[i];
   if (!fonteAceitaAudio(i)) {
-    if (player_aberto()) player_toast(i18n("Nenhuma faixa disponível nesta fonte."), 2600);
+    if (player_aberto()) player_toast_ex(i18n("Nenhuma faixa disponível nesta fonte."), 2600, "aj_audio-lines", PLR_TOM_FALHA);
     return;
   }
   if (fonteTocando(i) && !audioext_marcada(s->url)) {
-    player_toast(i18n("This source is already playing."), 2600);
+    player_toast_ex(i18n("This source is already playing."), 2600, "aj_audio-lines", PLR_TOM_INFO);
     return;
   }
   if (audioext_marcada(s->url)) {
     if (player_aberto() && audioext_tocando()) {
       audioext_original();
-      player_toast(i18n("Áudio"), 2500);
+      player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
       aberta = 0;
     } else {
       audioext_alternar(s->url, s->cabecalhos, s->rotulo);
-      if (player_aberto()) player_toast(i18n("Áudio"), 2600);
+      if (player_aberto()) player_toast_ex(i18n("Áudio desmarcado"), 2600, "aj_audio-lines", PLR_TOM_FEITO);
     }
     return;
   }
@@ -8012,10 +8013,10 @@ static void fonteMarcarAudio(int i) {
     audioext_lembrar_serie(&id); }
   if (player_aberto() && audioext_pedido(video_url_atual())) {
     audioext_escolher(s->url, s->cabecalhos, s->rotulo, "");
-    player_toast(i18n("Carregando…"), 2500);
+    player_toast_ex(i18n("Carregando…"), 2500, "aj_loader", PLR_TOM_INFO);
     aberta = 0;
   } else if (player_aberto())
-    player_toast(i18n("Usar como áudio"), 2600);
+    player_toast_ex(i18n("Áudio marcado. Toca com a próxima fonte."), 2600, "aj_audio-lines", PLR_TOM_FEITO);
 }
 
 // Na TV as folhas abertas a partir do menu da fonte voltam para ele.
@@ -8086,7 +8087,7 @@ static void fonteMarcarFaixa(int i, const AudioExtFaixa *f) {
   const Stream *s = &lista[i];
   if (!fonteAceitaAudio(i)) return;
   if (fonteTocando(i)) {
-    player_toast(i18n("This source is already playing."), 2600);
+    player_toast_ex(i18n("This source is already playing."), 2600, "aj_audio-lines", PLR_TOM_INFO);
     return;
   }
   if (!audioext_marcada(s->url)) audioext_alternar(s->url, s->cabecalhos, s->rotulo);
@@ -8103,11 +8104,11 @@ static void fonteMarcarFaixa(int i, const AudioExtFaixa *f) {
   if (player_aberto() && audioext_pedido(video_url_atual())) {
     audioext_escolher(s->url, s->cabecalhos, s->rotulo, "");
     audioext_definir_faixa(f->stream);
-    player_toast(i18n("Carregando…"), 2500);
+    player_toast_ex(i18n("Carregando…"), 2500, "aj_loader", PLR_TOM_INFO);
     aberta = 0;
   } else {
     audioext_definir_faixa(f->stream);
-    if (player_aberto()) player_toast(i18n("Usar como áudio"), 2600);
+    if (player_aberto()) player_toast_ex(i18n("Áudio marcado. Toca com a próxima fonte."), 2600, "aj_audio-lines", PLR_TOM_FEITO);
   }
 }
 static void fonteMenuEscolher(void) {
@@ -9725,7 +9726,7 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
     gfx_vidro_sem_aro = rim;
     GfxRecorteAnt clip = gfx_recorte_dentro(corpo.x, corpo.y, corpo.w, corpo.h);
     if (bodyA > 0.005f) corpoFolha(corpo.x, corpo.w, bodyA, agora, 0);
-    else if (juntosui_desenhar_relogio) juntosui_desenhar_relogio(corpo.x + corpo.w - 22.0f, 43.0f, gAlpha);
+    else if (juntosui_desenhar_relogio) juntosui_desenhar_relogio(corpo.x + corpo.w - REL_PAD, REL_YC - 20.0f, gAlpha);
     gfx_recorte_voltar(clip);
     return;
   }
@@ -10258,7 +10259,7 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
     float subY = abasVod ? 92.0f : 86.0f;
     char fimF11[48] = "";
     txt_desenhar_alpha(txt_linha_corta(TXT_PAPEL_TITLE, i18n("Fontes"), 243, 242, 239, 255, 420.0f), lx, titY, anim);
-    if (f10 && juntosui_desenhar_relogio) juntosui_desenhar_relogio(x + w - 22.0f, 43.0f, anim);
+    if (f10 && juntosui_desenhar_relogio) juntosui_desenhar_relogio(x + w - REL_PAD, REL_YC - 20.0f, anim);
     if (ajuda && !vodF11) {
       cbTextoVivo(&ajudaTxt, TXT_PAPEL_CAPTION, i18n(ajuda), NV_C_GLASS_FG_55, lx, subY, 696.0f, 0, anim);
     } else if (vodGuia || (vodF11 && !(n > 0 && addons_ocupado()) && plrilha_fim_atual(fimF11, sizeof fimF11))) {

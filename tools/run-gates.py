@@ -75,6 +75,7 @@ PORTABLE_C_TESTS = [
     ("test-lunaapp-vida", "tests/lunaapp_vida.sh"),
     ("test-colordem-bench", "tests/colordem_bench.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
+    ("test-ilha-avisos-regra", "tests/ilha_avisos_regra.sh"),
     # Regressoes eternizadas nas rodadas #1262-#1273 (custo total medido no
     # host: ~7 s) — transporte/retry do login, XMLTV hostil, overflow de
     # distribuicao de episodios, traversal de dados e esquemas de URL.

@@ -200,10 +200,12 @@ static int gs_picker_open, gs_picker_col, gs_picker_sport, gs_picker_league, gs_
 static unsigned gs_picker_gen;
 static int gs_picker_req_sport;
 static F05Ilha gs_picker_ilha;
-static GfxRect gs_picker_origem = {1690.0f, 31.0f, 182.0f, 58.0f};
+/* As folhas de Esportes nascem da capsula do relogio (relogiocap.h). */
+#define GS_CAPSULA {1872.0f - REL_W, REL_TOPO, REL_W, REL_H}
+static GfxRect gs_picker_origem = GS_CAPSULA;
 
 static F05Ilha gs_ajustes_ilha;
-static GfxRect gs_ajustes_origem = {1690.0f, 31.0f, 182.0f, 58.0f};
+static GfxRect gs_ajustes_origem = GS_CAPSULA;
 static int gs_ajustes_ligas[4], gs_ajustes_nligas;
 static int gs_so_meus_times;
 
@@ -409,7 +411,7 @@ static void gs_open(const char *page) {
   gv_go(page);
   gv_zone = 0;
   if (!strcmp(page, "esportes-ajustes")) {
-    gs_ajustes_origem = (GfxRect){1690.0f, 31.0f, 182.0f, 58.0f};
+    gs_ajustes_origem = (GfxRect)GS_CAPSULA;
     f05_ilha_iniciar_abrir(&gs_ajustes_ilha, gv_reduzir_movimento());
     gs_ajustes_montar_ligas();
     focus = gs_ajustes_nligas > 0 ? 2050 : 2036;
@@ -1031,12 +1033,12 @@ static void gs_picker_draw(void) {
 
   GfxRect pr = gs_picker_rect_atual();
   float k = (float)f05_ilha_caixa_frac(&gs_picker_ilha);
-  float radPx = (float)f05_mix(29.0, NV_R_ISLAND, k);
+  float radPx = (float)f05_mix(REL_H * 0.5, NV_R_ISLAND, k);
   gd_sombra(pr, radPx, formaA);
   gd_painel(pr, radPx, 1, formaA);
 
   /* A hora e o avatar viajam com a ilha, sem apagar nem duplicar. */
-  gfx_transformar(0.0f, 0.0f, 1.0f, 0.0f, pr.y - 31.0f);
+  gfx_transformar(0.0f, 0.0f, 1.0f, 0.0f, rel_linha(pr.y) - REL_YC);
   gd_relogio_cresce(pr.x + pr.w, k, 2);
   gfx_sem_transformar();
 
@@ -2059,7 +2061,7 @@ static void gs_ajustes_draw(void) {
   float formaA = (float)f05_ilha_forma_alfa(&gs_ajustes_ilha);
   float contA = (float)f05_ilha_conteudo_alfa_atual(&gs_ajustes_ilha);
   float k = (float)f05_ilha_caixa_frac(&gs_ajustes_ilha);
-  float raio = (float)f05_mix(29.0, NV_R_ISLAND, k);
+  float raio = (float)f05_mix(REL_H * 0.5, NV_R_ISLAND, k);
 
   if (gv_reg) ponteiro_camada();
   gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);

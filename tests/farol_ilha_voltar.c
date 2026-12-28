@@ -128,6 +128,12 @@ float modal21_botao_f(GfxRect r, const char *rotulo, const char *icone,
                       float foco, int estilo, float a) {
   return modal21_botao(r, rotulo, icone, foco > 0.5f, estilo, a);
 }
+void modal21_botao_repouso(unsigned cor, unsigned anel) { (void)cor; (void)anel; }
+GfxTransforma modal21_botao_mover(GfxRect r, const char *rotulo, float f, int linha) {
+  GfxTransforma t; (void)r; (void)rotulo; (void)f; (void)linha; memset(&t, 0, sizeof t); return t;
+}
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+float gfx_opacidade_grupo = 1.0f;
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
@@ -259,6 +265,7 @@ GLuint tex_obter_larg_qualquer(const char *c, float l) { (void)c; (void)l; retur
 void  ajustes_acento(float *r, float *g, float *b) { if (r) *r = 0.4f; if (g) *g = 0.7f; if (b) *b = 1.0f; }
 int   ajustes_farol_avisos(void)  { return 1; }
 int   ajustes_relogio_12h(void)   { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 int   ajustes_relogio_ligado(void){ return 1; }
 int   ajustes_animacoes_reduzidas(void) { return 0; }
 int   ajustes_vidro(void)         { return 1; }

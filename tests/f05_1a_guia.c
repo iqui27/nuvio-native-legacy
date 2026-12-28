@@ -410,10 +410,10 @@ int main(void) {
   step_draw(40);
   CHECK(gd_ilha_k == 1.0f && gd_folha_morph_ativo == 1 && fabsf(gd_folha_h_vis - h_g14) > 1.0f && spy_avatar_n == 1,
         "G-05 folha-sobre-folha faz morph de altura sem recolher capsula e com relogio 1x");
-  CHECK(reg_tem_foco(5140) && reg_tem_foco(5146) && reg_tem_foco(5144) && reg_tem_foco(5145),
-        "G-05 vazio oferece 5140 Buscar canal e 5146 Voltar alem de Mais");
-  /* 5146 Voltar retorna a G-14 em 1923; Back fecha G-14 e consome KEYUP do OK longo. */
-  focus = 5146; gv_activate();
+  CHECK(reg_tem_foco(5140) && reg_tem_foco(5144) && reg_tem_foco(5145),
+        "G-23 vazio oferece buscar, voltar ao automatico e deixar sem programacao");
+  /* A prancha nao tem botao Voltar: a tecla retorna a G-14 em 1923; Back fecha G-14 e consome KEYUP do OK longo. */
+  gv_voltar();
   CHECK(!strcmp(screen, "canal-opcoes") && focus == 1923, "G-05 Voltar retorna a G-14 em 1923");
   { CatItem tmp; while (guia_pediu_preview(&tmp)); guia_pediu_restaurar(); }
   send_key(SDL_KEYDOWN, SDLK_ESCAPE, 0);

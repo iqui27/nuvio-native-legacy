@@ -137,6 +137,14 @@ int dados_gravar(const char *nome, const char *conteudo) {
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.52f; *b = 0.96f; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
+int ajustes_relogio_negrito(void) { return 0; }
+int ajustes_foco_branco(void) { return 0; }
+int gfx_piso_copiar(void) { return 0; }
+unsigned gfx_piso_geracao(void) { return 0; }
+void logexport_redact(const char *input, char *output, size_t size) { if (size) snprintf(output, size, "%s", input ? input : ""); }
+GfxTransforma gfx_transforma_ler(void) { GfxTransforma t; memset(&t, 0, sizeof t); return t; }
+void gfx_transforma_por(GfxTransforma t) { (void)t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) { (void)cx; (void)cy; (void)s; (void)dx; (void)dy; }
 int ajustes_diagnostics_qr(void) { return stDiagQr; }
 int ajustes_envio_auto(void) { return 0; }
 int ajustes_idioma(void) { return stIdioma; }

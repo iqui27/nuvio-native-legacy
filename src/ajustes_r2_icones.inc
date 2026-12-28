@@ -382,6 +382,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_LAYOUT_AJUSTES] = { "aj_layout-list", NULL },
   [AJ_RELOGIO] = { "aj_clock", NULL },
   [AJ_RELOGIO_12H] = { "aj_clock-12", NULL },
+  [AJ_RELOGIO_PESO] = { "aj_bold", NULL },
   [AJ_ANIM] = { "aj_activity", NULL },
   [AJ_DET_BLUR_NAO_VISTOS] = { "aj_eye-off", "aj_eye" },
   [AJ_PAGINA_ESTILO] = { "aj_layout-template", NULL },

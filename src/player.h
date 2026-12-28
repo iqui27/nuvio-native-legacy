@@ -204,9 +204,13 @@ void player_erro_fonte_motivo(const char *titulo, const char *dica);
 // Aviso curto no alto da tela do player (a mesma pilula do modo de aspecto),
 // por `ms`. Some sozinho; a sessao nova do player apaga o que estiver de pe.
 void player_toast(const char *texto, unsigned ms);
-// O mesmo aviso com o icone (art/icones) e, `ambar` = 1, a cor de aviso: a
-// pilula da ilha abre com ele (plrilha.h). player_toast e o informativo.
-void player_toast_ex(const char *texto, unsigned ms, const char *icone, int ambar);
+// A COR DO AVISO, a mesma regra da ilha do app (docs/ui-direto/ILHA-FOLHA-640.md):
+// branco informa, ambar deu certo com limite, acento e novidade ou convite,
+// vermelho falhou, verde foi feito. 0, 1 e 2 sao os valores de antes.
+enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FEITO };
+// O mesmo aviso com o icone do assunto (art/icones) e a cor (PLR_TOM_*): a
+// pilula da ilha abre com eles (plrilha.h). player_toast e o informativo.
+void player_toast_ex(const char *texto, unsigned ms, const char *icone, int tom);
 void player_toast_apagar_se(const char *texto);
 void player_limpar_erro_fonte(void);   // fonte "morta" que voltou a entregar
 // FAROL (6B): o erro nativo ja normalizado do ultimo player_erro_fonte

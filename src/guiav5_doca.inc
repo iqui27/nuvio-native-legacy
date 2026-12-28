@@ -48,10 +48,10 @@
 #define GD_DX (GD_ILHA_R-1872.0f)
 #define GD_FOLHA_W fminf(640.0f,NV_TELA_W-96.0f)
 #define GD_FOLHA_X (GD_ILHA_R-GD_FOLHA_W)
-#define GD_CAPS_R GD_ILHA_R               /* capsula do relogio D21 (lib inTkf): x1872, y31, h64 */
-#define GD_CAPS_Y 31.0f
-#define GD_CAPS_H 64.0f
-#define GD_REL_PAD REL_PAD                /* a capsula do relogio e a do app inteiro (relogiocap.h) */
+#define GD_CAPS_R GD_ILHA_R               /* a capsula do relogio e a do app inteiro (relogiocap.h) */
+#define GD_CAPS_Y REL_TOPO
+#define GD_CAPS_H REL_H
+#define GD_REL_PAD REL_PAD
 #define GD_IRCANAL_W 540.0f
 #define GD_IRCANAL_H 80.0f
 #define GD_T4_MS 500.0f

@@ -2679,10 +2679,14 @@ static void estadoLista(Uint32 agora, float a) {
     static char focoCarga;
     int focado = acaoDaCarga() == i;
     float f = p8EhTv() ? foco_vivo(&focoCarga, i, focado) : focado;
-    if (f < 1.0f)
-      perfis_ui_cor(r, r.h * 0.5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a);
-    if (p8EhTv()) perfis_ui_acao(r, nomes[i], icones[i], f, a);
-    else modal21_botao(r, nomes[i], icones[i], focado, MODAL21_BTN_NORMAL, a);
+    unsigned chip = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
+    if (p8EhTv()) {
+      if (f < 1.0f) perfis_ui_cor(r, r.h * 0.5f, chip, a);
+      perfis_ui_acao(r, nomes[i], icones[i], f, a);
+    } else {
+      modal21_botao_repouso(chip, 0);
+      modal21_botao(r, nomes[i], icones[i], focado, MODAL21_BTN_NORMAL, a);
+    }
     ponteiro_alvo(r.x, r.y, r.w, r.h, cargaFocar, i ? voltarLogin : perfisRetentar, i, 0);
     x += r.w + NV_SP_BUTTONS;
   }
