@@ -29,6 +29,16 @@ const char *desc_genero_pt(const char *s) { return s; }
 static int failures;
 #define CHECK(c) do { if (!(c)) { failures++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 
+static int failNextCatalogoMalloc, failedCatalogoMalloc;
+void *nvTestMalloc(size_t size) {
+  if (failNextCatalogoMalloc) {
+    failNextCatalogoMalloc = 0;
+    failedCatalogoMalloc = 1;
+    return NULL;
+  }
+  return malloc(size);
+}
+
 // The disk, newest record first, as progresso.c returns it.
 static ProgRegistro disk[8];
 static int nDisk;
@@ -133,6 +143,34 @@ static void copies(void) {
   CHECK(cat_item(3)->episodio == 0 && cat_item(3)->progresso == 0);
 }
 
+// The Next Up copy can be the first match. It stays ahead while a regular
+// catalog copy still receives the account's progress, including on OOM.
+static void nextUpCopyFirst(int failIndex) {
+  CatItem v[4];
+  CatFileira f = { .chave = "x", .titulo = "x", .ini = 0, .n = 4 };
+  CatProgressoAplicacao a = {
+    .imdb = "tt1", .tipo = "series", .posSeg = 1500, .durSeg = 3000,
+    .temporada = 1, .episodio = 4, .quandoMs = 50,
+  };
+  nDisk = 0;
+  v[0] = card(8, 0, 1000); v[1] = card(0, 0, 0);
+  v[2] = card(0, 0, 0); v[3] = card(0, 0, 0);
+  strcpy(v[1].imdb, "tt1"); strcpy(v[2].imdb, "tt1"); strcpy(v[3].imdb, "tt2");
+  strcpy(v[2].tipo, "movie");
+  cat_definir(NULL, 0); cat_quadro();
+  cat_definir_tudo(v, 4, &f, 1); cat_quadro();
+  if (failIndex) {
+    failNextCatalogoMalloc = 1;
+    failedCatalogoMalloc = 0;
+  }
+  CHECK(cat_aplicar_progresso_lote(&a, 1) == 1);
+  CHECK(!failIndex || failedCatalogoMalloc);
+  CHECK(cat_item(0)->episodio == 8 && cat_item(0)->progresso == 0);
+  CHECK(cat_item(1)->episodio == 4 && cat_item(1)->progresso == 50);
+  CHECK(cat_item(2)->episodio == 0 && cat_item(2)->progresso == 0);
+  CHECK(cat_item(3)->episodio == 0 && cat_item(3)->progresso == 0);
+}
+
 // A friend's card comes first, with the friend's own time and episode: the
 // viewer's progress still reaches the watchlist copy, on every sync.
 static void check_friend(int series, int e, int pct, long long ms) {
@@ -184,6 +222,8 @@ int main(void) {
   for (i = 0; i < 10; i++) { eps[i].temporada = 1; eps[i].episodio = i + 1; }
   orders();
   copies();
+  nextUpCopyFirst(0);
+  nextUpCopyFirst(1);
   friends();
   printf(failures ? "cw_sync_next_up: %d failures\n" : "cw_sync_next_up: ok\n", failures);
   return failures != 0;

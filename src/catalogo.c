@@ -2251,7 +2251,8 @@ static int cardAdiante(const CatItem *c, const CatProgressoAplicacao *p) {
 // cat_aplicar_progresso; o indice temporario so evita reler o catalogo inteiro
 // para procurar o titulo e as copias. Resolver e aplicar juntos tambem impede
 // que uma republicacao no meio transforme o indice em apontador para outro
-// titulo. Sem memoria para o indice, o fallback reproduz a sequencia antiga.
+// titulo. Sem memoria para o indice, o fallback varre linearmente com as
+// mesmas guardas por copia.
 int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
   CatTituloIndice ix;
   int k, encontrados = 0, temIx;
@@ -2260,19 +2261,34 @@ int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
   catTravar();
   temIx = tituloIndiceMontar(&ix, itens, n);
   if (!temIx) {
-    pthread_mutex_unlock(&pubTrava);
     for (k = 0; k < qtd; k++) {
-      int indice = cat_indice_por_imdb_tipo(v[k].imdb, v[k].tipo);
+      int indice = -1, j, aplicou = 0;
+      if (!v[k].imdb || !v[k].imdb[0] || !tipo_certo(v[k].tipo) || !itens || n < 1) continue;
+      for (j = 0; j < n; j++)
+        if (tipo_certo(itens[j].tipo) &&
+            !strcmp(tipo_base(itens[j].tipo), tipo_base(v[k].tipo)) &&
+            mesmoTitulo(itens[j].imdb, v[k].imdb)) { indice = j; break; }
       if (indice < 0) continue;
-      cat_aplicar_progresso(indice, v[k].posSeg, v[k].durSeg,
-                            v[k].temporada, v[k].episodio);
       encontrados++;
+      if (v[k].durSeg <= 1.0) continue;
+      if (!cardAdiante(&itens[indice], &v[k])) {
+        aplicarUm(indice, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
+        aplicou = 1;
+      }
+      for (j = 0; j < n; j++)
+        if (j != indice && mesmaCopia(indice, j) && !cardAdiante(&itens[j], &v[k])) {
+          aplicarUm(j, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
+          itens[j].retomadoMs = itens[indice].retomadoMs;
+          aplicou = 1;
+        }
+      if (aplicou) mudou();
     }
+    pthread_mutex_unlock(&pubTrava);
     return encontrados;
   }
   for (k = 0; k < qtd; k++) {
     CatTituloIter it;
-    int indice = -1, j;
+    int indice = -1, j, aplicou = 0;
     if (!v[k].imdb || !v[k].imdb[0] || !tipo_certo(v[k].tipo) || !itens || n < 1) continue;
     tituloIterInicio(&it, itens, n, &ix, v[k].imdb);
     while ((j = tituloIterProximo(&it)) >= 0)
@@ -2282,15 +2298,18 @@ int cat_aplicar_progresso_lote(const CatProgressoAplicacao *v, int qtd) {
     if (indice < 0) continue;
     encontrados++;
     if (v[k].durSeg <= 1.0) continue;
-    if (cardAdiante(&itens[indice], &v[k])) continue;
-    aplicarUm(indice, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
+    if (!cardAdiante(&itens[indice], &v[k])) {
+      aplicarUm(indice, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
+      aplicou = 1;
+    }
     tituloIterInicio(&it, itens, n, &ix, itens[indice].imdb);
     while ((j = tituloIterProximo(&it)) >= 0)
       if (mesmaCopia(indice, j) && !cardAdiante(&itens[j], &v[k])) {
         aplicarUm(j, v[k].posSeg, v[k].durSeg, v[k].temporada, v[k].episodio);
         itens[j].retomadoMs = itens[indice].retomadoMs;
+        aplicou = 1;
       }
-    mudou();
+    if (aplicou) mudou();
   }
   tituloIndiceLibertar(&ix);
   pthread_mutex_unlock(&pubTrava);
