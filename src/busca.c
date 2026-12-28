@@ -1883,11 +1883,9 @@ static void busca_evento_(const SDL_Event *e) {
       else if (focus_mover(&focoRes, -1, 0)) motfoco_andou(&motRes, -1, 0);
       break;
     case SDLK_RIGHT:
-      // `fastHorizontalNavigationEnabled`: o web pula de 3 em 3 dentro da
-      // fileira quando a preferencia esta ligada. Numa fileira de 12 cards, 4
-      // toques em vez de 12 para chegar ao fim.
+      // Um toque anda um item. So a repeticao da tecla acelera ate tres.
       if (focus_mover(&focoRes, 1, 0)) motfoco_andou(&motRes, 1, 0); else motfoco_limite(&motRes, 1, 0);
-      if (ajustes_navegacao_horizontal_rapida()) {
+      if (e->key.repeat && ajustes_navegacao_horizontal_rapida()) {
         focus_mover(&focoRes, 1, 0);
         focus_mover(&focoRes, 1, 0);
       }
