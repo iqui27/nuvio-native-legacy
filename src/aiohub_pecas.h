@@ -52,5 +52,10 @@ void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a);
 // da legenda, `tp` = desde a ultima tecla. `antes` = o passo de onde veio (tipo HP_NADA = abertura).
 void hubpeca_assistente(const HubPeca *antes, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a);
 int hubpeca_fala(const char *idioma);   // ha fala para este codigo ou nome de idioma?
+// O fundo e as ilhas de uma pagina parada, numa copia opaca da tela (como pgBase* nos Ajustes): sao
+// quase todo o preenchimento do quadro. usar = 1 quando a copia desta chave ja esta na tela; senao
+// quem chama pinta tudo e entrega a guardar.
+int hubpeca_base_usar(unsigned chave);
+void hubpeca_base_guardar(unsigned chave);
 void hubpeca_liberar(void);
 #endif

@@ -361,7 +361,9 @@ static int catalogoSelecionado, linkSelecionado=-1, linkInstQr, maisHosts;
  * (as iguais nao piscam) e o texto dela so sobe quando o da copia quase saiu, para as duas
  * listas nao se lerem juntas. Troca que chega pela rede cai na do corpo. */
 static struct { GfxMini m; float t; int ativa; } hubTroca;
+static int hubBasePronta;   /* fundo e ilhas ja sairam neste quadro */
 static void hubIlha(GfxRect r) {
+  if (hubBasePronta) return;
   float a = gfx_opacidade_grupo;
   if (hubTroca.ativa) gfx_opacidade_grupo = hubShellAlpha;
   plrui_material(r, NV_R_ISLAND, 0, 1.0f);
@@ -4466,7 +4468,7 @@ static void sidebar(void) {
   float savedAlpha = gfx_opacidade_grupo;
   gfx_opacidade_grupo = hubShellAlpha;
   GfxRect rail = {HUB_RAIL_X, HUB_ISLAND_Y, HUB_RAIL_W, HUB_ISLAND_H};
-  plrui_material(rail, NV_R_ISLAND, 0, 1.0f);
+  if (!hubBasePronta) plrui_material(rail, NV_R_ISLAND, 0, 1.0f);
 
   gfx_icone((GfxRect){80.0f, 176.0f, 24.0f, 24.0f}, "aj_arrow-left", GFX_TOK_RGB(NV_C_GLASS_FG), 0.85f);
   ponteiro_alvo(64.0f, 160.0f, 56.0f, 56.0f, NULL, voltarClick, 0, 0);
@@ -5791,6 +5793,33 @@ void aioui_desenhar(Uint32 agora) {
   ajustes_player_foco = focoAnt; gfx_foco_sem_sombra = sombraAnt;
   gfx_foco_area_limpar();
 }
+/* Parada, a pagina comeca numa copia do fundo com as ilhas. A chave tem tudo o que muda a pintura delas. */
+static void hubBaseDesenhar(int parada) {
+  const int pg = paginaAnterior < 0 ? pagina : paginaAnterior;
+  struct { int forma, vidro, fosco, acento; float cor[6]; } k;
+  unsigned h = 2166136261u;
+  if (!parada) { ajustes_ui_fundo(); return; }
+  memset(&k, 0, sizeof k);
+  k.forma = pg < PAINEL ? 1 : pg == PAINEL ? 2 : 3;
+  k.vidro = ajustes_vidro(); k.fosco = ajustes_vidro_fosco(); k.acento = ajustes_fundo_acento();
+  ajustes_acento(&k.cor[0], &k.cor[1], &k.cor[2]);
+  ajustes_acento_luz(&k.cor[3], &k.cor[4], &k.cor[5]);
+  for (size_t i = 0; i < sizeof k; i++) h = (h ^ ((const unsigned char *)&k)[i]) * 16777619u;
+  if (!hubpeca_base_usar(h)) {
+    ajustes_ui_fundo();
+    if (k.forma == 1) hubIlha((GfxRect){HUB_WIZ_X, HUB_ISLAND_Y, HUB_WIZ_W, HUB_ISLAND_H});
+    else {
+      hubIlha((GfxRect){HUB_RAIL_X, HUB_ISLAND_Y, HUB_RAIL_W, HUB_ISLAND_H});
+      if (k.forma == 2) hubIlha((GfxRect){HUB_LIST_X, HUB_ISLAND_Y, HUB_WIDE_W, HUB_ISLAND_H});
+      else {
+        hubIlha((GfxRect){HUB_LIST_X, HUB_ISLAND_Y, HUB_LIST_W, HUB_ISLAND_H});
+        hubIlha((GfxRect){HUB_INSP_X, HUB_ISLAND_Y, HUB_INSP_W, HUB_ISLAND_H});
+      }
+    }
+    hubpeca_base_guardar(h);
+  }
+  hubBasePronta = 1;
+}
 static void desenhar(Uint32 agora) {
   if (!aberto) return;
   if (pagina != IMPORTAR && mensagem[0] && strcmp(mensagem, toastUltimoMsg)) {
@@ -5803,9 +5832,11 @@ static void desenhar(Uint32 agora) {
   hubShellAlpha = alpha * entry;
   hubDestinoPagina = pagina;
   gfx_opacidade_grupo = alpha * entry;
-  hubCor((GfxRect){0, 0, 1920, 1080}, 0, hubVidro() ? NV_C_GLASS_BG : NV_C_BG_NEUTRAL, 1.0f);
-  if (layout_tv_ativo()) ajustes_ui_fundo();   // o mesmo fundo de Gerenciar add-ons: entrar no Hub nao troca a cor da tela
-  else if (hubVidro()) {
+  /* Na TV, o mesmo fundo de Gerenciar add-ons: entrar no Hub nao troca a cor da tela. */
+  hubBasePronta = 0;
+  if (layout_tv_ativo()) hubBaseDesenhar(alpha >= 0.999f && entry >= 0.999f && corpo >= 0.999f && !hubTroca.ativa);
+  else hubCor((GfxRect){0, 0, 1920, 1080}, 0, hubVidro() ? NV_C_GLASS_BG : NV_C_BG_NEUTRAL, 1.0f);
+  if (!layout_tv_ativo() && hubVidro()) {
     GLuint fundo = tex_obter_hero(arteFundo);
     if (fundo) gfx_textura((GfxRect){0, 0, 1920, 1080}, fundo);
     else {
@@ -5843,6 +5874,7 @@ static void desenhar(Uint32 agora) {
   }
   gfx_opacidade_grupo = alpha;
   if (teclado_aberto()) teclado_desenhar(agora);
+  hubBasePronta = 0;
 }
 #ifdef NV_SHOT_HOOKS
 void aioui_shot_submenu(int k) {   // k = posicao em SUB_*; 0 = aba Estatisticas da inspecao

@@ -929,7 +929,45 @@ void hubpeca_assistente(const HubPeca *antes, const HubPeca *p, GfxRect r, float
   gfx_transforma_por(tr);
   gfx_opacidade_grupo = g;
 }
+// --- A BASE PARADA ------------------------------------------------------------------------------
+static struct { GLuint t; int w, h, vistos; unsigned chave, ctx; } base;
+static int baseServe(int vp[4]) {
+  glGetIntegerv(GL_VIEWPORT, vp);
+  if (base.ctx != gfx_ctx_geracao()) { memset(&base, 0, sizeof base); base.ctx = gfx_ctx_geracao(); }
+  return gfx_opacidade_grupo >= .999f && !gfx_transformado() && !gfx_mini_ativo() && !gfx_snap_ativo() && vp[2] >= 16 && vp[2] <= 2560 && vp[3] <= 1440;
+}
+int hubpeca_base_usar(unsigned chave) {
+  int vp[4];
+  if (!baseServe(vp) || !base.t || base.chave != chave || base.w != vp[2] || base.h != vp[3]) return 0;
+  if (++base.vistos == 90) return 0;   // uma vez mais, com a luz do fundo ja assentada
+  glDisable(GL_BLEND);
+  gfx_tex_aspect_atual = 0;
+  gfx_rect((GfxRect){ 0, 0, 1920, 1080 }, base.t, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+  glEnable(GL_BLEND);
+  return 1;
+}
+void hubpeca_base_guardar(unsigned chave) {
+  int vp[4];
+  if (!baseServe(vp)) return;
+  if (chave != base.chave) { base.chave = chave; base.vistos = 0; base.w = 0; return; }   // so no segundo quadro igual
+  gfx_ambiente_descarregar();
+  if (!base.t) glGenTextures(1, &base.t);
+  glBindTexture(GL_TEXTURE_2D, base.t);
+  if (base.w != vp[2] || base.h != vp[3]) {
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, vp[2], vp[3], 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    base.w = vp[2]; base.h = vp[3];
+  }
+  glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vp[0], vp[1], vp[2], vp[3]);
+  gfx_tex_esquecer(0);
+}
+
 void hubpeca_liberar(void) {
+  if (base.t && base.ctx == gfx_ctx_geracao()) { gfx_tex_esquecer(base.t); glDeleteTextures(1, &base.t); }
+  memset(&base, 0, sizeof base);
   fiosLiberar();
   for (int i = 0; i < 4; i++) { if (vagas[i].ctx == gfx_ctx_geracao()) gfx_mini_liberar(&vagas[i].m); memset(&vagas[i], 0, sizeof vagas[i]); }
 }
