@@ -194,6 +194,10 @@ static void regra(void) {
       int tem = 0;
       for (int k = 0, n = cartoes(); k < n; k++) tem += !strcmp(v[k].imdb, "tt1");
       OK(tem == (e == SIMKLNOVA_QUER), "new season in state %d, %s id: %d", e, mesma ? "same" : "other", tem);
+      if (e == SIMKLNOVA_QUER) {
+        itens[1].vistoMs = agora * 1000LL;
+        OK(!cartoes(), "already started, %s id", mesma ? "same" : "other");
+      }
     }
   // A bonus episode on hold or dropped is no season left to finish. One that is
   // part of a season is, and so is a season.

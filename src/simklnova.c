@@ -79,7 +79,10 @@ static Serie *seriesLer(const SimklNovaItem *it, int n, int *g, int *quantas) {
 
 // Watched, being watched, on hold or dropped: not a season to offer.
 static int estaFora(const SimklNovaItem *it, int n, long long simkl) {
-  for (int i = 0; i < n; i++) if (it[i].simkl == simkl) return it[i].estado != SIMKLNOVA_QUER;
+  // Plan to Watch with history already has its own next-up entry, even
+  // when this season has a different IMDb id from the finished one.
+  for (int i = 0; i < n; i++)
+    if (it[i].simkl == simkl) return it[i].estado != SIMKLNOVA_QUER || it[i].vistoMs > 0;
   return 0;
 }
 
