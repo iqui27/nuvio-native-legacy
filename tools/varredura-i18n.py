@@ -1088,6 +1088,8 @@ IGNORAR_POR_ARQUIVO = {
         "* · conversão",
     },
     # Nome da peca do inspetor (GRU/SUB, spec do Fluxo 08), nunca desenhado.
+    # Falas da cena de idiomas do Hub AIOStreams: cada uma ja esta no proprio idioma.
+    "src/aiohub_pecas.c": {"Tenemos que volver."},
     "src/ajustes_ux_tela.inc": {"destaque"},
     # Nome do arquivo da imagem de cada cartao do tour (art/ajustes/tour).
     "src/ajustes_ux_tour.inc": {

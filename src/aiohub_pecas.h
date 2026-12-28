@@ -48,8 +48,9 @@ typedef struct {
 
 // Zere a estrutura inteira antes de preencher: os bytes dela sao a chave do desenho.
 void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a);
-// O que anda por cima da cena do assistente: as gotas nas linhas. `t` em segundos.
-void hubpeca_fluxo(const HubPeca *p, GfxRect r, float t, float a);
+// A cena do assistente, viva (MV-11): `t` = segundos desde a troca de passo, `tl` = desde a troca
+// da legenda, `tp` = desde a ultima tecla. `antes` = o passo de onde veio (tipo HP_NADA = abertura).
+void hubpeca_assistente(const HubPeca *antes, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a);
 int hubpeca_fala(const char *idioma);   // ha fala para este codigo ou nome de idioma?
 void hubpeca_liberar(void);
 #endif

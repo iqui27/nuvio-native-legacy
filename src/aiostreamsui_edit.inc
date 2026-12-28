@@ -2225,7 +2225,7 @@ static void subSecoesFontes(void) {
     p4->tipo = SV_SELO; p4->on = meta; snprintf(p4->val, sizeof p4->val, "%s", i18n(meta ? "Ativado" : "Desligado"));
     int ids[] = {5}; const char *nomes[] = {i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 1));
-    secTopo(i18n("Pôsteres"), pSvc, NULL, 0, i18n("Chaves ficam mascaradas."));
+    secTopo(i18n("Pôsteres"), strcmp(pSvc, "none") ? pSvc : NULL, NULL, 0, i18n("Chaves ficam mascaradas."));
   } else if (subModo == SUB_FONTES_PRESETS) {
     EditPresetInfo prs[AIO_MARKETPLACE_MAX]; int pn = readPresetList(prs, AIO_MARKETPLACE_MAX);
     for (int i = 0; i < pn; i++) {

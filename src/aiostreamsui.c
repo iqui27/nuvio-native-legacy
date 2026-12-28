@@ -280,6 +280,7 @@ static const char *hubFrase(const char *s) {
   char *d = b[vez++ % 8u], *ini = d, *fim = d + 156;
   int palavra = 0, aberta = 0;
   if (!s || !strcmp(i18n("Instância"), "Instanz")) return s;
+  for (const char *p = s; *p; p++) if (islower((unsigned char)*p)) return s;   /* ja em frase, ou nome tecnico */
   for (const unsigned char *p = (const unsigned char *)s; *p && d < fim;) {
     int c1 = p[0], c2 = c1 >= 0xC2 && c1 <= 0xDF ? p[1] : 0, letra = isalpha(c1) || c2;
     if (!letra) { if (isdigit(c1)) aberta = 1; palavra = 0; *d++ = (char)*p++; continue; }
@@ -3486,9 +3487,9 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
   hubTxtBruta(HUB_TITULO, rTitle, rx, 148.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
 
   if (passo == SEM) {
-    const char *ic0[] = {"aj_globe", "aj_server", "aj_link"};
-    const char *nm0[] = {i18n("Instância pública"), i18n("Meu servidor"), i18n("Já tenho o link")};
-    const char *sb0[] = {i18n("Escolher um servidor pronto · recomendado"), i18n("Digitar URL própria · com HTTPS"), i18n("Colar manifesto em Salvar e instalar")};
+    const char *ic0[] = {"aj_globe", "aj_server", "aj_download"};
+    const char *nm0[] = {i18n("Usar uma instância pública"), i18n("Conectar meu servidor"), i18n("Importar configuração existente")};
+    const char *sb0[] = {i18n("Mais rápido: escolha um servidor da comunidade"), i18n("Você hospeda o AIOStreams"), i18n("Cole o link de instalação que você já usa")};
     for (int i = 0; i < 3; i++) {
       float ry = 216.0f + i * 220.0f, alpha = itemInicio(0, i, &ry);
       GfxRect row = {rx - 12.0f, ry, rw + 24.0f, 208.0f};
@@ -3501,7 +3502,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
       if (interactive) ponteiro_alvo(row.x, row.y, row.w, row.h, pointer, click, i, 0);
       gfx_opacidade_grupo = alpha;
     }
-    hubTxt(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), i18n("O celular faz o ajuste fino; a TV só valida e aplica."), rx, 912.0f, rw, NV_C_GLASS_MUT, 1.0f, 0);
+    hubTxt(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), i18n("Debrid é opcional. Dá para começar sem e ligar depois."), rx, 912.0f, rw, NV_C_GLASS_MUT, 1.0f, 0);
     if (interactive && !hubPerguntaOpen) {
       const char *k[] = {"OK", "Voltar"}, *l[] = {"Escolher", "Gerenciar add-ons"};
       hubDicas(k, l, 2, rx, 952.0f, 0, 1.0f);
@@ -3581,7 +3582,7 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
     char dom[160]; hubHostCurto(host[0] ? host : hosts[hostIdx], dom, sizeof dom);
     hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), dom, tx, ty, tw, NV_C_GLASS_MUT, 1.0f, 0);
     hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), "/stremio/configure", tx, ty + 26.0f, tw, NV_C_GLASS_MUT, 1.0f, 0);
-    (void)hubPillButton(4, i18n("Tenho meu link de instalação"), "aj_link", rx, 866.0f, 56.0f, 1, focoPasso(4, interactive), 1.0f, interactive);
+    (void)hubPillButton(4, i18n("Já tenho o link"), "aj_link", rx, 866.0f, 56.0f, 1, focoPasso(4, interactive), 1.0f, interactive);
     if (interactive && !hubPerguntaOpen) {
       const char *k[] = {"OK", "Voltar"}, *l[] = {"Colar link", "Instância"};
       hubDicas(k, l, 2, rx, 952.0f, 0, 1.0f);
@@ -3606,11 +3607,27 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
       gfx_icone((GfxRect){rx + rw - 32.0f, 242.0f, 24.0f, 24.0f}, "aj_circle-alert", hubR(NV_C_STATUS_RED), hubG(NV_C_STATUS_RED), hubB(NV_C_STATUS_RED), 1.0f);
       gfx_icone((GfxRect){rx, 318.0f, 24.0f, 24.0f}, "aj_circle-alert", hubR(NV_C_STATUS_YELLOW), hubG(NV_C_STATUS_YELLOW), hubB(NV_C_STATUS_YELLOW), 1.0f);
       blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), mensagem, rx + 38.0f, 316.0f, rw - 38.0f, 28.0f, 3);
+      /* O endereco lado a lado com o certo: a diferenca esta no fim dele. */
+      hubCor((GfxRect){rx, 400.0f, rw, 304.0f}, NV_R_CARD, hubCardTok(), 1.0f);
+      hubCor((GfxRect){rx + 28.0f, 552.0f, rw - 56.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
+      for (int k = 0; k < 2; k++) {
+        float by = 424.0f + k * 152.0f;
+        char ini[256];
+        snprintf(ini, sizeof ini, "%s", k ? "https://…/stremio/<uuid>/<chave>/manifest.json" : cfgUrl);
+        char *f = strrchr(ini, '/'), ult[96];
+        snprintf(ult, sizeof ult, "%.95s", f && f[1] ? f + 1 : f ? "" : ini);
+        if (f) f[1] = 0; else ini[0] = 0;
+        unsigned tk = k ? NV_C_STATUS_GREEN : NV_C_STATUS_YELLOW;
+        gfx_icone((GfxRect){rx + 28.0f, by, 20.0f, 20.0f}, k ? "aj_check" : "aj_x", hubR(tk), hubG(tk), hubB(tk), 1.0f);
+        hubTxt(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_LABEL_S_WEIGHT), i18n(k ? "O certo termina assim" : "Você colou"), rx + 58.0f, by - 2.0f, rw - 90.0f, tk, 1.0f, 0);
+        hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), ini, rx + 28.0f, by + 34.0f, rw - 56.0f, NV_C_GLASS_MUT, 1.0f, 0);
+        hubTxtBruta((TxtEstilo)TXT_VOD_26S, ult, rx + 28.0f, by + 70.0f, rw - 56.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      }
     } else {
       hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Cole o endereço terminado em /manifest.json"), rx + 50.0f, 259.0f, rw - 100.0f, NV_C_GLASS_MUT, 1.0f, 0);
     }
     if (interactive) ponteiro_alvo(inRow.x, inRow.y, inRow.w, inRow.h, pointer, click, 2, 0);
-    hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Exemplo: https://.../stremio/<uuid>/<chave>/manifest.json"), rx, mensagem[0] ? 420.0f : 316.0f, rw, NV_C_TEXT_DIM, 1.0f, 0);
+    if (!mensagem[0]) hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), i18n("Exemplo: https://.../stremio/<uuid>/<chave>/manifest.json"), rx, 316.0f, rw, NV_C_TEXT_DIM, 1.0f, 0);
     float bw = hubGhostButton(0, i18n("Enviar pelo celular"), "aj_smartphone", rx, 868.0f, 52.0f, focoPasso(0, interactive), 1.0f, interactive);
     hubGhostButton(1, i18n("Voltar"), "aj_arrow-left", rx + bw + 12.0f, 868.0f, 52.0f, focoPasso(1, interactive), 1.0f, interactive);
     if (interactive && !hubPerguntaOpen) {
@@ -3652,17 +3669,25 @@ static void setupActionCol(int passo, float dx, float colAlpha, int interactive)
 static int setupEtapa(int p) { return p == PRONTO ? 2 : (p == IMPORTAR || p == SERVICOS) ? 1 : 0; }
 static int setupEstado(int p, int i) { return p == PRONTO || i < setupEtapa(p) ? 2 : i == setupEtapa(p); }   // 0 falta, 1 agora, 2 feito
 static const char *setupHero(int p) {
-  return p == SEM ? "Escolha como conectar"
+  return p == SEM ? "De onde vêm as suas fontes?"
     : p == INSTANCIA ? "Escolha uma instância pública."
-    : p == SERVICOS ? "Configure no celular. A TV acompanha."
+    : p == SERVICOS ? "Configure no celular. Termine aqui."
     : p == IMPORTAR ? (mensagem[0] ? "Quase lá. Falta o link certo." : "Cole seu link de instalação.")
     : "Pronto. Suas fontes já aparecem nos títulos.";
+}
+static const char *setupApoio(int p) {
+  if (p == SEM) return "O AIOStreams junta tudo em um só add-on.";
+  if (p == INSTANCIA) return "É o servidor onde o seu AIOStreams vai morar.";
+  if (p == SERVICOS) return "Quando terminar, traga o link de instalação para cá.";
+  if (p == PRONTO) return "Aperte Assistir em qualquer filme ou série.";
+  if (p == IMPORTAR && mensagem[0] && (!importarDraftLink[0] || strstr(importarDraftLink, "/configure"))) return "Este abre a página de configuração, não o add-on.";
+  return NULL;
 }
 static void setupTitulo(int p, float alpha) {
   float prevA = gfx_opacidade_grupo;
   gfx_opacidade_grupo = prevA * alpha;
   float h = blocoEstilo(hubPapel(NV_TXT_HERO_SIZE, NV_TXT_HERO_WEIGHT), i18n(setupHero(p)), HUB_RAIL_X, 142.0f, 960.0f, 62.0f, 3);
-  if (p == SEM) hubTxt(hubPapel(NV_TXT_NUM_SIZE, NV_TXT_BODY_WEIGHT), i18n("Um addon, todas as suas fontes"), HUB_RAIL_X, 142.0f + h + 10.0f, 960.0f, NV_C_GLASS_MUT, 1.0f, 0);
+  if (setupApoio(p)) hubTxt(hubPapel(NV_TXT_NUM_SIZE, NV_TXT_BODY_WEIGHT), i18n(setupApoio(p)), HUB_RAIL_X, 142.0f + h + 10.0f, 960.0f, NV_C_GLASS_MUT, 1.0f, 0);
   gfx_opacidade_grupo = prevA;
 }
 /* Os tres passos: uma barra cada, cheia no que passou e pela metade no de agora. */
@@ -3682,14 +3707,14 @@ static void setupMarca(int p, int i, float alpha) {
  * que e dele, e a cena velha cede a nova no lugar. */
 static void setupCena(void) {
   static HubPeca atual, velha;
-  static float mistura = 1.0f;
-  static Uint32 antes, parada;
+  static Uint32 passo, legenda, visto;
   const GfxRect r = {64.0f, 372.0f, HP_AS_W, HP_AS_H};
   Uint32 t = SDL_GetTicks();
   HubPeca *p = hubPeca(HP_ASSISTENTE);
   p->foco = pagina == SEM ? 0 : pagina == INSTANCIA ? 1 : pagina == SERVICOS ? 2 : pagina == IMPORTAR ? 3 : 4;
   p->est = pagina == IMPORTAR && mensagem[0];
-  if (pagina == SEM) snprintf(p->t1, sizeof p->t1, "%s", i18n(foco == 1 ? "Meu servidor" : foco == 2 ? "Já tenho o link" : "Instância pública"));
+  if (pagina == SEM) snprintf(p->t1, sizeof p->t1, "%s", i18n(foco == 1 ? "No seu próprio servidor" : foco == 2 ? "Com o link que você já tem" : "Num servidor da comunidade"));
+  else if (p->est) snprintf(p->t1, sizeof p->t1, "%s", i18n("Falta o endereço do manifesto"));
   else {
     int h = pagina == INSTANCIA && foco >= 0 && foco < 7 ? foco : hostIdx;
     const char *u = pagina == INSTANCIA || !host[0] ? hosts[h] : host;
@@ -3698,17 +3723,22 @@ static void setupCena(void) {
 #endif
     hubHostCurto(u, p->t1, sizeof p->t1);
   }
-  int red = hubReduzido(), pronta = red;
+  if (!visto || t - visto > 500u) memset(&atual, 0, sizeof atual);   // tela aberta agora
+  visto = t;
+  if (atual.foco != p->foco || atual.est != p->est || !atual.tipo) { velha = atual; passo = legenda = t; }
+  else if (strcmp(atual.t1, p->t1)) legenda = t;
+  atual = *p;
+  float dt = (float)(t - passo) / 1000.0f, dl = (float)(t - legenda) / 1000.0f;
 #ifdef NV_SHOT_HOOKS
-  if (hubShotId) pronta = 1;
+  if (hubShotId) {   /* parada; HUB_CENA_T=segundos fotografa o meio da troca */
+    const char *e = getenv("HUB_CENA_T");
+    dt = dl = e ? (float)atof(e) : 99.0f;
+    if (e && !strcmp(e, "0")) dt = dl = 0.0f;
+    velha = atual; velha.foco = atual.foco ? atual.foco - 1 : 0; velha.est = 0;
+    if (!atual.foco) velha.tipo = HP_NADA;
+  }
 #endif
-  if (memcmp(&atual, p, sizeof atual)) { velha = atual; atual = *p; mistura = pronta || !velha.tipo || t - antes > 500u ? 1.0f : 0.0f; parada = t; }
-  else if (mistura < 1.0f) mistura = fminf(1.0f, mistura + (float)(t - antes) / 320.0f);
-  antes = t;
-  if (mistura < 1.0f) hubpeca_desenhar(&velha, r, 1.0f - anim_suave(mistura));
-  hubpeca_desenhar(&atual, r, anim_suave(mistura));
-  /* As gotas param com a tela esquecida: 19 s sem mudar nada. */
-  hubpeca_fluxo(&atual, r, red ? 0.9f : (float)(t - parada > 19000u ? 19000u : t - parada) / 1000.0f + 0.9f, anim_suave(mistura));
+  hubpeca_assistente(&velha, &atual, r, dt, dl, dl, hubReduzido(), 1.0f);
 }
 
 // Onboarding Wizard (HW-01..HW-05): cena solta a esquerda, painel de 768 em x1104.
@@ -3796,6 +3826,7 @@ static const char *evidenciaStatusTxt(int st) {
 
 static float hubTamanhoGb(const char *s);
 static const HubPeca *hubCenaFontes(const char *addon, int temCache, int temFora);
+static const HubPeca *hubCenaEvidencia(int sel);
 static void tituloDesenhar(void) {
   hubInspY = 152.0f;
   hubIlha((GfxRect){HUB_LIST_X, HUB_ISLAND_Y, HUB_LIST_W, HUB_ISLAND_H});
@@ -3842,17 +3873,19 @@ static void tituloDesenhar(void) {
     gfx_recorte_voltar(clip);
 
     int sel = (foco >= 2 && foco - 2 < snap.evidencias) ? foco - 2 : 0;
-    hubTxt(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), i18n("Estatísticas"), rx, 152.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    if (snap.evidencias > 0) hubCenaDesenhar(hubCenaEvidencia(sel), 1.0f);
+    hubTxt(HUB_TITULO, i18n("Estatísticas"), rx, hubInspY, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
     if (snap.evidencias > 0) {
       AioEvidencia *se = &snap.evidencia[sel];
-      blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), se->descricao, rx, 200.0f, rw, 28.0f, 3);
+      float ey = hubInspY + 48.0f;
+      ey += blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), se->descricao, rx, ey, rw, 28.0f, 2) + 20.0f;
       char mline[128];
       snprintf(mline, sizeof mline, "%.0f ms", se->elapsedMs >= 0 ? se->elapsedMs : (double)snap.ms[3]);
-      hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Provedor"), rx, 290.0f, 180.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), se->provider[0] ? se->provider : "AIOStreams", rx + 180.0f, 289.0f, rw - 190.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-      hubTxt(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Tempo total"), rx, 330.0f, 180.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-      hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), mline, rx + 180.0f, 329.0f, rw - 190.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-      float py = 374.0f;
+      hubTxt(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), i18n("Provedor"), rx, ey + 2.0f, 166.0f, NV_C_TEXT_MUTED, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), se->provider[0] ? se->provider : "AIOStreams", rx + 172.0f, ey, rw - 190.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      hubTxt(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), i18n("Tempo total"), rx, ey + 40.0f, 166.0f, NV_C_TEXT_MUTED, 1.0f, 0);
+      hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), mline, rx + 172.0f, ey + 38.0f, rw - 190.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+      float py = ey + 84.0f;
       int pStart = (tituloPointOff >= 0 && tituloPointOff < se->points) ? tituloPointOff : 0;
       for (int p = pStart; p < se->points && p < pStart + 6 && py < 880.0f; p++) {
         AioPoint *pt = &se->point[p];
@@ -4510,8 +4543,13 @@ static float secTexto(const char *s, float y, int linhas) {
   float h = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), s, secFX + HUB_INSP_PAD, y, secFW - 2.0f * HUB_INSP_PAD, 28.0f, linhas);
   gfx_opacidade_grupo = a; return h;
 }
+static const HubPeca *hubCenaSubmenu(void);
 static void secTopo(const char *kicker, const char *grande, const float *cor, int numero, const char *txt) {
   (void)numero;
+  if (secFY == 152.0f && entrada != 30) {   /* pagina que nao trouxe cena propria */
+    const HubPeca *p = hubCenaSubmenu();
+    if (p) secCena(p);
+  }
   const char *heading = (grande && !numero && strcmp(grande, "OK") && !isdigit((unsigned char)grande[0])) ? grande : kicker;
   if (!heading || !heading[0]) heading = kicker;
   unsigned hTok = NV_C_TEXT_PRIMARY;
@@ -4807,6 +4845,167 @@ static const HubPeca *hubCenaRascunho(int n, int aplicado) {
 static const HubPeca *hubCenaFechado(const char *atras, int busca) {
   HubPeca *p = hubPeca(HP_FECHADO);
   snprintf(p->t1, sizeof p->t1, "%s", atras); p->est = busca;
+  return p;
+}
+static const HubPeca *hubCenaTempos(void) {
+  const char *nm[] = {i18n("Manifesto"), i18n("Status da instância"), i18n("Configuração"), i18n("Consulta de fontes"), i18n("Legendas"), i18n("Inspeção do título")};
+  HubPeca *p = hubPeca(HP_SAUDE);
+  int tem = 0;
+  snprintf(p->t1, sizeof p->t1, "%s · ms", hubFrase(i18n("TEMPO DE RESPOSTA")));
+  for (int i = 0; i < 6; i++) {
+    tem += snap.http[i] != 0;
+    hubPecaItem(p, nm[i], NULL, snap.http[i] ? (float)snap.ms[i] : 0.0f, !snap.http[i] ? 3 : snap.http[i] >= 400 ? 2 : snap.ms[i] >= 2000 ? 1 : 0);
+  }
+  return tem ? p : NULL;
+}
+static const HubPeca *hubCenaHistorico(void) {
+  if (histCount < 2) return hubCenaTempos();
+  HubPeca *p = hubPeca(HP_HISTORICO);
+  for (int k = (histCount < 10 ? histCount : 10) - 1; k >= 0; k--) hubPecaItem(p, NULL, NULL, (float)histCache[k].http, 1);
+  snprintf(p->t1, sizeof p->t1, "%s · %lu ms", i18n("Agora"), histCache[0].clientMs);
+  return p;
+}
+/* As fileiras vizinhas da Home, ate dar quatro. */
+static void hubCenaCompletar(HubPeca *p) {
+  for (int i = 0; i < snap.catalogos && p->n < 4; i++) {
+    int ja = 0;
+    for (int k = 0; k < p->n; k++) ja |= !strcmp(p->item[k].a, snap.catalogo[i].nome);
+    if (!ja) hubPecaItem(p, snap.catalogo[i].nome, NULL, (float)(p->n + 1), 1);
+  }
+}
+/* Quatro linhas da lista em volta do foco, com o estado de cada uma. */
+static const HubPeca *hubCenaLinhas(void) {
+  int ix[64], n = 0, sel = -1;
+  for (int k = 0; k < secN && n < 64; k++) if (secItem[k].id >= 0 && (secItem[k].tipo == SV_SELO || subModo == SUB_CATALOGOS_REMOTOS)) {
+    if (secItem[k].id == foco) sel = n;
+    ix[n++] = k;
+  }
+  HubPeca *p = hubPeca(HP_CATALOGOS);
+  if (!n) {
+    for (int i = 0; i < snap.catalogos && i < 4; i++) hubPecaItem(p, snap.catalogo[i].nome, NULL, (float)(i + 1), hubCatalogoVisivel(i));
+    return p->n ? p : NULL;
+  }
+  int de = sel - 2;
+  if (de > n - 4) de = n - 4;
+  if (de < 0) de = 0;
+  for (int i = de; i < n && i < de + 4; i++) {
+    const SecLinha *e = &secItem[ix[i]];
+    hubPecaItem(p, e->nome, NULL, (float)(i + 1), e->tipo == SV_SELO ? e->on : strstr(e->sub, i18n("Ativado")) != NULL);
+  }
+  p->foco = sel < 0 ? -1 : sel - de;
+  hubCenaCompletar(p);
+  return p;
+}
+/* Os submenus do editor. Tudo sai das linhas ja montadas e do retrato lido: nada e relido aqui. */
+static const HubPeca *hubCenaSubmenu(void) {
+  if (pagina == FILTROS && subModo == SUB_NENHUM) return hubCenaFiltro(editState.cachedExcludeUncached == 1 || (editState.cachedExcludeUncached < 0 && snap.regraUncached == 1));
+  if (subModo == SUB_NENHUM || !secN) return NULL;
+  const SecLinha *l0 = &secItem[0], *lf = l0;
+  for (int k = 0; k < secN; k++) if (secItem[k].id == foco && foco >= 0) lf = &secItem[k];
+  HubPeca *p;
+  switch (subModo) {
+    case SUB_CONTA_STATUS: return hubCenaTempos();
+    case SUB_CONTA_EXPORT: return hubCenaFechado(i18n("Credenciais ocultas"), 0);
+    case SUB_FONTES_SERVICOS: case SUB_FONTES_SERVICO_ADD: case SUB_FONTES_SERVICO_DET: {
+      char nome[64];
+      p = hubPeca(HP_ADDON);
+      hubCenaAddon(p, "aiostreams", "debrid");
+      if (subModo == SUB_FONTES_SERVICO_DET) {
+        p->est = !l0->on;
+        hubNomeServicoExibicao(l0->grupo ? l0->grupo : "", nome, sizeof nome);
+        hubPecaItem(p, nome, NULL, 0, 1);
+        return p;
+      }
+      for (int k = 0; k < secN && p->n < 3; k++) {
+        const SecLinha *e = k ? &secItem[k - (&secItem[k] <= lf)] : lf;   /* a em foco primeiro, depois a ordem da lista */
+        if (e->id < 0 || (e->tipo == SV_SELO && !e->on)) continue;
+        hubNomeServicoExibicao(e->nome, nome, sizeof nome);
+        hubPecaItem(p, nome[0] ? nome : e->nome, NULL, 0, 1);
+      }
+      if (!p->n) hubPecaItem(p, i18n("Esta TV"), NULL, 0, 1);
+      return p;
+    }
+    case SUB_FONTES_PRESETS: case SUB_FONTES_PRESET_DET: {
+      const char *nm = subModo == SUB_FONTES_PRESETS ? lf->nome : l0->grupo ? l0->grupo : l0->nome;
+      int on = subModo == SUB_FONTES_PRESETS ? lf->tipo != SV_SELO || lf->on : l0->on;
+      p = hubPeca(HP_ADDON);
+      hubCenaAddon(p, nm, NULL);
+      p->est = !on;
+      for (int i = 0; i < snap.servicos && p->n < 3; i++) if (snap.servico[i].ativo) hubPecaItem(p, snap.servico[i].nome, NULL, 0, 1);
+      if (!p->n) hubPecaItem(p, i18n("Esta TV"), NULL, 0, 1);
+      return p;
+    }
+    case SUB_FONTES_MARKETPLACE:
+      return !editState.statusCat || !editState.statusCat->loaded ? hubPeca(HP_FALHA) : NULL;
+    case SUB_FILTROS_BUCKET: {
+      int falas = 0;
+      p = hubPeca(HP_IDIOMAS);
+      for (int k = 0; k < secN; k++) if (hubpeca_fala(secItem[k].nome)) {
+        falas++;
+        if (secItem[k].on && p->n < 5) hubPecaItem(p, secItem[k].nome, i18n(valorRegra(secItem[k].nome)), 0, 1);
+      }
+      if (falas >= 3) return p;
+      return hubCenaFiltro(subBucket == 0 || subBucket == 2);
+    }
+    case SUB_FILTROS_LISTAS: case SUB_FILTROS_LIMITES: case SUB_FILTROS_REGRAS_BOOL: case SUB_FILTROS_ORDEM: case SUB_FILTROS_ORDEM_ADD:
+    case SUB_AV_SEL_SYNC:
+      return hubCenaFiltro(editState.cachedExcludeUncached == 1);
+    case SUB_AV_SYNC_LIST:
+      if (subGrupo < 100) return hubCenaFiltro(editState.cachedExcludeUncached == 1);
+      /* fallthrough */
+    case SUB_FILTROS_PROXY:
+      p = hubPeca(HP_PROXY);
+      snprintf(p->t1, sizeof p->t1, "%s", subModo == SUB_FILTROS_PROXY && secN > 1 ? secItem[1].sub : "Proxy");
+      p->est = l0->ic && !strcmp(l0->ic, "aj_lock");
+      for (int i = 0; i < snap.servicos && p->n < 3; i++) if (snap.servico[i].ativo) hubPecaItem(p, snap.servico[i].nome, NULL, 0, 1);
+      if (!p->n) hubPecaItem(p, i18n("Todos"), NULL, 0, 1);
+      return p;
+    case SUB_FONTES_POSTERS: case SUB_CATALOGOS_REMOTOS: case SUB_CATALOGOS_MODS: case SUB_CATALOGOS_MERGED:
+      if (subModo != SUB_FONTES_POSTERS) return hubCenaLinhas();
+      p = hubPeca(HP_CATALOGOS);
+      hubCenaCompletar(p);
+      return p->n ? p : NULL;
+    case SUB_CATALOGOS_MOD_DET: case SUB_CATALOGOS_MERGED_DET:
+      p = hubPeca(HP_CATALOGOS);
+      hubPecaItem(p, l0->grupo ? l0->grupo : l0->nome, NULL, 1.0f, l0->on);
+      p->foco = 0;
+      hubCenaCompletar(p);
+      return p;
+    case SUB_CATALOGOS_FORMATTER: return hubCenaFiltro(0);
+    case SUB_AV_GROUPS: case SUB_AV_GROUP_DET: return hubCenaFontes(NULL, 0, 0);
+    case SUB_AV_PLAYBACK: { int64_t ms = 0; editReadInt64("failover.timeout", &ms, 0); return hubCenaFailover(ms); }
+    case SUB_AV_VARIANTS: case SUB_AV_VARIANT_DET: case SUB_AV_PROFILES_CLIENTS: case SUB_AV_WATCHSTATE:
+      return hubCenaRascunho(editState.cachedPendingCount, !editState.cachedPendingCount && snap.valida);
+    case SUB_AV_ANALYTICS: return hubCenaHistorico();
+    default: return NULL;
+  }
+}
+/* Estatisticas: o tempo de cada etapa da evidencia em foco ou, sem etapas, o de cada fonte. */
+static const HubPeca *hubCenaEvidencia(int sel) {
+  HubPeca *p = hubPeca(HP_SAUDE);
+  const AioEvidencia *e = &snap.evidencia[sel];
+  int tem = 0;
+  snprintf(p->t1, sizeof p->t1, "%s · ms", hubFrase(i18n("TEMPO DE RESPOSTA")));
+  if (e->points > 1) for (int i = 0; i < e->points && p->n < 8; i++) {
+    tem += e->point[i].ms > 0;
+    hubPecaItem(p, e->point[i].label, NULL, e->point[i].ms > 0 ? (float)e->point[i].ms : 0.0f, e->point[i].error > 0 ? 2 : e->point[i].ms < 0 ? 3 : 0);
+  }
+  if (tem) return p;
+  p->n = 0; memset(p->item, 0, sizeof p->item);
+  int de = sel > 7 ? sel - 7 : 0;
+  for (int i = de; i < snap.evidencias && p->n < 8; i++) {
+    const AioEvidencia *v = &snap.evidencia[i];
+    tem += v->elapsedMs > 0;
+    hubPecaItem(p, v->titulo, NULL, v->elapsedMs > 0 ? (float)v->elapsedMs : 0.0f, v->erro || v->status == 3 ? 2 : v->status == 2 ? 1 : v->elapsedMs > 0 ? 0 : 3);
+  }
+  if (!tem) {   /* a instancia nao mediu: valem os tempos desta TV */
+    HubPeca guarda = *p;
+    const HubPeca *q = hubCenaTempos();
+    if (q) return q;
+    hubPz = guarda;
+    p = &hubPz;
+  }
+  p->foco = sel - de;
   return p;
 }
 static void secoes(void) {
@@ -5197,18 +5396,7 @@ static void secoes(void) {
                      editState.cachedUsenetDiag.status == AIO_USENET_UNCERTAIN;
     int estado = !snap.valida ? 2 : (falhas || cooldown > 0 || lento > 0 || usenetWarn) ? 1 : 0;
     const float *cor = estado == 2 ? aioErr : estado == 1 ? aioWarn : aioOk;
-    if (histCount > 1) {
-      HubPeca *p = hubPeca(HP_HISTORICO);
-      for (int k = (histCount < 10 ? histCount : 10) - 1; k >= 0; k--) hubPecaItem(p, NULL, NULL, (float)histCache[k].http, 1);
-      snprintf(p->t1, sizeof p->t1, "%s · %lu ms", i18n("Agora"), histCache[0].clientMs);
-      secCena(p);
-    } else if (snap.http[0]) {
-      HubPeca *p = hubPeca(HP_SAUDE);
-      snprintf(p->t1, sizeof p->t1, "%s · ms", hubFrase(i18n("TEMPO DE RESPOSTA")));
-      for (int i = 0; i < 6; i++)
-        hubPecaItem(p, names[i], NULL, snap.http[i] ? (float)snap.ms[i] : 0.0f, !snap.http[i] ? 3 : snap.http[i] >= 400 ? 2 : snap.ms[i] >= 2000 ? 1 : 0);
-      secCena(p);
-    }
+    { const HubPeca *p = hubCenaHistorico(); if (p) secCena(p); }
     secTopo(i18n("Diagnóstico"), cooldown > 0 ? "HTTP 429" : i18n(estado == 2 ? "Indisponível" : estado == 1 ? "Atenção" : "Saudável"), NULL, 0,
             i18n(estado == 1 ? "A instância responde, mas um endpoint passou de 2 s ou houve falha." : "Cota restante não informada. Nenhuma sondagem de reprodução."));
     secFato(i18n("Estado"), i18n(estado == 2 ? "Indisponível" : estado == 1 ? "Atenção" : "Saudável"), cor);
@@ -5656,6 +5844,12 @@ static void desenhar(Uint32 agora) {
   if (teclado_aberto()) teclado_desenhar(agora);
 }
 #ifdef NV_SHOT_HOOKS
+void aioui_shot_submenu(int k) {   // k = posicao em SUB_*; 0 = aba Estatisticas da inspecao
+  if (!k) { pagina = paginaAnterior = TITULO; evidenciaSelecionada = evidenciaVisivel = 1; foco = 2; lateral = 0; memset(focoAnim, 0, sizeof focoAnim); focoAnim[0][2] = 1; scrollFoco = 2; return; }
+  pagina = k <= SUB_CONTA_EXPORT ? CONTA : k <= SUB_FONTES_MARKETPLACE ? FONTES : k <= SUB_FILTROS_PROXY ? FILTROS : k <= SUB_CATALOGOS_FORMATTER ? CATALOGOS : k == SUB_SAUDE_TESTE ? SAUDE : AVANCADO;
+  paginaAnterior = pagina; subModo = k; subIdx = 0; subBucket = 0; subGrupo = 0; foco = 0; lateral = 0;
+  memset(focoAnim, 0, sizeof focoAnim); focoAnim[0][0] = 1; scrollFoco = 0;
+}
 void aioui_shot_connect(int state) {
   pagina = CONTA;
   paginaAnterior = CONTA;

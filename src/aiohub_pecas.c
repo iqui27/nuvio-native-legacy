@@ -130,18 +130,18 @@ static void bez(const float b[8], float t, float *x, float *y) {
   *x = a * b[0] + c * b[2] + d * b[4] + e * b[6];
   *y = a * b[1] + c * b[3] + d * b[5] + e * b[7];
 }
-static void traco(unsigned c, float e, float o) {
+static GLuint rasteriza(unsigned c, float e, float o, GfxRect *r) {   // a textura e de quem chama
   float m = e * pxu * .5f, x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
   c = al(c, o);
-  if (npts < 2 || !(c & 255u)) return;
+  if (npts < 2 || !(c & 255u)) return 0;
   for (int i = 0; i < npts; i++) {
     x0 = fminf(x0, pts[i * 2]); x1 = fmaxf(x1, pts[i * 2]); y0 = fminf(y0, pts[i * 2 + 1]); y1 = fmaxf(y1, pts[i * 2 + 1]);
   }
   int ox = (int)floorf(x0 * pxu - m - 1), oy = (int)floorf(y0 * pxu - m - 1);
   int w = (int)ceilf(x1 * pxu + m + 1) - ox, h = (int)ceilf(y1 * pxu + m + 1) - oy;
-  if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return;
+  if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return 0;
   unsigned char *px = calloc((size_t)w * (size_t)h, 4);
-  if (!px) return;
+  if (!px) return 0;
   for (int i = 1; i < npts; i++) {
     float ax = pts[i * 2 - 2] * pxu - ox, ay = pts[i * 2 - 1] * pxu - oy, vx = pts[i * 2] * pxu - ox - ax, vy = pts[i * 2 + 1] * pxu - oy - ay, l2 = vx * vx + vy * vy;
     int xa = (int)fmaxf(0, fminf(ax, ax + vx) - m - 1), xb = (int)fminf((float)w - 1, fmaxf(ax, ax + vx) + m + 1);
@@ -160,9 +160,18 @@ static void traco(unsigned c, float e, float o) {
   }
   GLuint t = gfx_tex_rgba_criar(w, h, px);
   free(px);
-  if (!t) return;
+  *r = (GfxRect){ ox / pxu, oy / pxu, w / pxu, h / pxu };
+  return t;
+}
+static void estampa(GLuint t, GfxRect r, float o) {
   gfx_tex_aspect_atual = 0;
-  gfx_rect((GfxRect){ ox / pxu, oy / pxu, w / pxu, h / pxu }, t, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, 1);
+  gfx_rect(r, t, GFX_TEXTO, 0, 0, 0, 0, 1, 1, 1, o);
+}
+static void traco(unsigned c, float e, float o) {
+  GfxRect r;
+  GLuint t = rasteriza(c, e, o, &r);
+  if (!t) return;
+  estampa(t, r, 1);
   gfx_ambiente_descarregar();
   gfx_tex_rgba_destruir(t);
 }
@@ -385,6 +394,7 @@ static void pFailover(const HubPeca *p) {
   texto(532, 214, i18n("Fonte 2"), 20, L, 1, 600, 120, 0); texto(632, 214, i18n("Tocando"), 20, VE, 1, 500, 184, 2);
   snprintf(s, sizeof s, p->num == floorf(p->num) ? "%.0f s" : "%.1f s", p->num);
   texto(350, 62, s, 46, L, 1, 700, 172, 1);
+  texto(350, 156, i18n("de espera"), 18, L, .62f, 500, 172, 1);
   reta(376, 132, 496, 132, AM, 3, 1);
   npts = 0; ponto(484, 120); ponto(496, 132); ponto(484, 144); traco(AM, 3, 1);
   for (int i = 0; i < 13; i++) ret(x0 + w * i / 12 - 1, 298, 2, i % 3 ? 7 : 13, 1, L, i % 3 ? .18f : .4f);
@@ -521,10 +531,10 @@ static void pCache(const HubPeca *p) {
   for (int i = 0; i < pn; i++) disco(x2 + (float)(i / r) * pa, 46 + (float)(i % r) * pa, d, L, .17f);
   char b[16];
   icone("zap", 72, 240, 34, VE, 1);
-  snprintf(b, sizeof b, "%d", s); texto(102, 208, b, 54, L, 1, 700, 200, 0); texto(54, 278, i18n("Em cache"), 21, L, .8f, 500, 320, 0);
+  snprintf(b, sizeof b, "%d", s); texto(102, 208, b, 54, L, 1, 700, 200, 0); texto(54, 278, i18n("começam na hora"), 21, L, .8f, 500, 320, 0);
   x2 = 640;
   icone("cloud-off", x2 + 4, 240, 32, L, .5f);
-  snprintf(b, sizeof b, "%d", n); texto(x2 + 34, 208, b, 54, L, .6f, 700, 150, 0); texto(x2 - 10, 278, i18n("Fora do cache"), 21, L, .6f, 500, 200, 0);
+  snprintf(b, sizeof b, "%d", n); texto(x2 + 34, 208, b, 54, L, .6f, 700, 150, 0); texto(x2 - 10, 278, i18n("precisam baixar"), 21, L, .6f, 500, 220, 0);
 }
 static void pFiltro(const HubPeca *p) {
   int n = p->n < 5 ? p->n : 5;
@@ -541,6 +551,7 @@ static void pFiltro(const HubPeca *p) {
   halo(706, 150, 190, VE, .14f);
   tv(596, 82, 232, 130, 0, 1); disco(712, 147, 24, L, 1); icone("play", 714, 147, 21, K, 1);
   texto(596, 248, i18n("Esta TV"), 21, L, 1, 600, 232, 1);
+  if (p->est) texto(580, 276, i18n("só o que está em cache"), 19, L, .62f, 500, 264, 1);
 }
 static void pCatalogos(const HubPeca *p) {
   static const int AR[4][5] = { { 0, 8, 12, 3, 2 }, { 6, 7, 4, 6, 7 }, { 5, 3, 1, 2, 4 }, { 12, 0, 5, 8, 3 } };
@@ -614,7 +625,7 @@ static void pLegenda(const HubPeca *p) {
     if (i) ret(548, y, 296, 108, 22, L, .07f); else chapa(548, y, 296, 108, 22, .16f);
     texto(570, y + 20, o, 20, i ? L : MG, i ? .6f : 1, 700, 40, 0);
     texto(610, y + 18, p->item[i].b, 23, L, i ? .72f : 1, 700, 222, 0);
-    texto(610, y + 54, i18n(i ? "Secundária" : "Principal"), 19, L, i ? .6f : .86f, 500, 222, 0);
+    texto(610, y + 54, i18n(i ? "Se a primeira faltar" : "Procurada antes"), 19, L, i ? .6f : .86f, 500, 222, 0);
   }
 }
 static void pTamanho(const HubPeca *p) {
@@ -639,7 +650,7 @@ static void pTamanho(const HubPeca *p) {
   ret(lx, 20, lw, 40, 20, MG, 1); texto(lx + 12, 28, p->t1, 18, L, 1, 700, lw - 24, 1);
 }
 static void pTitulo(const HubPeca *p) {
-  static const struct { const char *ic, *n; unsigned c; } D[3] = { { "play", "Mostrada na TV", VE }, { "eye-off", "Oculto", AM }, { "x", "Falhou", VM } };
+  static const struct { const char *ic, *n; unsigned c; } D[3] = { { "play", "Mostrada", VE }, { "eye-off", "Escondida", AM }, { "x", "Falhou", VM } };
   chapa(44, 30, 190, 280, 18, .06f);
   halo(139, 120, 120, AZ, .2f);
   icone("clapperboard", 139, 130, 54, L, .5f);
@@ -683,24 +694,42 @@ static const struct { float x, y; const char *ic; unsigned c; } FT[6] = {
 static void asFonte(int i, float b[8]) { entre(b, FT[i].x + 44, FT[i].y, 418, 216 + ((float)i - 2.5f) * 13); }
 static const float AS_SAIDA[8] = { 582, 216, 612, 216, 652, 216, 682, 216 }, AS_FONE[8] = { 500, 384, 500, 350, 500, 330, 500, 298 };
 static unsigned asCor(int i) { return FT[i].c ? FT[i].c : VE; }
+// Partes que a textura deixa de fora enquanto se mexem (HubPeca.mapa[0]).
+enum { SEM_FONTES = 1, SEM_CELULAR = 2, SEM_CORTE = 4 };
+static const float AMX = 500, AMY = 216, ATV[4] = { 692, 132, 300, 169 };
+static void asPlaca(int i, int acesa) {
+  float x = FT[i].x, y = FT[i].y;
+  if (acesa) halo(x, y, fminf(74, fminf(x, y + 16)), asCor(i), .22f);
+  if (FT[i].c) tingida(x - 38, y - 38, 76, 76, 22, FT[i].c, acesa ? 1 : .5f); else chapa(x - 38, y - 38, 76, 76, 22, acesa ? .1f : 0);
+  if (FT[i].ic[0] == '=') { char rel[64]; snprintf(rel, sizeof rel, "ajustes/marcas/%s.png", FT[i].ic + 1); imagem(rel, x - 21, y - 21, 42, 42, acesa ? 1 : .42f, 0); }
+  else icone(FT[i].ic, x, y, 38, L, acesa ? 1 : .5f);
+}
+static void asCelular(void) {
+  ret(AMX - 40, 390, 80, 128, 18, S1, 1); ret(AMX - 34, 396, 68, 116, 13, F2, 1);
+  for (int i = 0; i < 4; i++) { ret(AMX - 24, 412 + (float)i * 22, 24, 6, 3, L, .55f); ret(AMX + 6, 409 + (float)i * 22, 20, 12, 6, L, .22f); }
+  texto(AMX + 56, 440, i18n("Seu celular"), 20, L, 1, 600, 200, 0);
+}
+static void asCorte(float k) {   // o elo partido; k = tamanho
+  disco(631, AMY, 23 * k, S1, 1); disco(631, AMY, 23 * k, AM, .3f); icone("unlink", 631, AMY, fmaxf(1, 23 * k), AM, 1);
+}
+static void asTela(float o) {
+  float x = ATV[0], y = ATV[1], w = ATV[2], h = ATV[3];
+  arte(0, x, y, w, h, 13, o);
+  grad(x, y, w, h, 13, 0, al(F2, 0), al(F2, .9f * o), .35f, 1);
+  ret(x + 18, y + 118, 104, 34, 17, L, o); icone("play", x + 42, y + 135, 15, K, o); ret(x + 58, y + 132, 44, 6, 3, K, .75f * o);
+}
 static void pAssistente(const HubPeca *p) {
-  int s = p->foco, cheio = s == AS_PRONTO, erro = s == AS_LINK && p->est;
-  float mx = 500, my = 216, tx = 692, ty = 132, tw = 300, th = 169, b[8];
+  int s = p->foco, cheio = s == AS_PRONTO, erro = s == AS_LINK && p->est, sem = p->mapa[0];
+  float mx = AMX, my = AMY, tx = ATV[0], ty = ATV[1], tw = ATV[2], th = ATV[3], b[8];
   // O alcance da luz cabe na caixa: a cena se dissolve no fundo sem degrau.
   halo(mx, my, 214, cheio ? VE : erro ? AM : LI, cheio ? .3f : .24f);
-  for (int i = 0; i < 3; i++) gfx_anel((GfxRect){ mx - (i == 0 ? 120 : i == 1 ? 164 : 208), my - (i == 0 ? 120 : i == 1 ? 164 : 208), i == 0 ? 240 : i == 1 ? 328 : 416, i == 0 ? 240 : i == 1 ? 328 : 416 },
-                                       .5f, 1.5f, GFX_TOK_RGB(L), (erro ? .06f : .12f) - (float)i * .03f);
-  for (int i = 0; i < 6; i++) { asFonte(i, b); curva(b, cheio ? asCor(i) : L, cheio ? 2.5f : 2, cheio ? .8f : .11f); }
-  for (int i = 0; i < 6; i++) {
-    float x = FT[i].x, y = FT[i].y;
-    if (cheio) halo(x, y, fminf(74, fminf(x, y + 16)), asCor(i), .22f);
-    if (FT[i].c) tingida(x - 38, y - 38, 76, 76, 22, FT[i].c, cheio ? 1 : .5f); else chapa(x - 38, y - 38, 76, 76, 22, cheio ? .1f : 0);
-    if (FT[i].ic[0] == '=') { char rel[64]; snprintf(rel, sizeof rel, "ajustes/marcas/%s.png", FT[i].ic + 1); imagem(rel, x - 21, y - 21, 42, 42, cheio ? 1 : .42f, 0); }
-    else icone(FT[i].ic, x, y, 38, L, cheio ? 1 : .5f);
+  if (!(sem & SEM_FONTES)) {
+    for (int i = 0; i < 6; i++) { asFonte(i, b); curva(b, cheio ? asCor(i) : L, cheio ? 2.5f : 2, cheio ? .8f : .11f); }
+    for (int i = 0; i < 6; i++) asPlaca(i, cheio);
   }
   if (erro) {
     reta(582, my, 604, my, L, 2.5f, .3f); reta(660, my, 682, my, L, 2.5f, .3f);
-    disco(631, my, 23, S1, 1); disco(631, my, 23, AM, .3f); icone("unlink", 631, my, 23, AM, 1);
+    if (!(sem & SEM_CORTE)) asCorte(1);
   } else curva(AS_SAIDA, L, cheio ? 3 : 2, cheio ? .8f : .13f);
   chapa(mx - 78, my - 78, 156, 156, 44, .08f);
   logoAio(mx, my, 74, 1);
@@ -708,18 +737,10 @@ static void pAssistente(const HubPeca *p) {
   if (cheio) selo(mx + 62, my - 62, 23, "check", VE);
   ret(tx - 8, ty - 8, tw + 16, th + 16, 20, S1, 1);
   ret(tx + tw * .5f - 46, ty + th + 20, 92, 5, 2.5f, L, .22f);
-  if (cheio) {
-    arte(0, tx, ty, tw, th, 13, 1);
-    grad(tx, ty, tw, th, 13, 0, al(F2, 0), al(F2, .9f), .35f, 1);
-    ret(tx + 18, ty + 118, 104, 34, 17, L, 1); icone("play", tx + 42, ty + 135, 15, K, 1); ret(tx + 58, ty + 132, 44, 6, 3, K, .75f);
-  } else { grad(tx, ty, tw, th, 13, 0, S2, F2, 0, 1); icone(erro ? "link-2-off" : "tv", tx + tw * .5f, ty + th * .5f, 44, L, .2f); }
+  grad(tx, ty, tw, th, 13, 0, S2, F2, 0, 1);
+  if (cheio) asTela(1); else icone(erro ? "link-2-off" : "tv", tx + tw * .5f, ty + th * .5f, 44, L, .2f);
   texto(tx, ty + th + 42, i18n("Esta TV"), 20, L, cheio ? 1 : .6f, 600, tw, 1);
-  if (s == AS_CELULAR) {
-    curva(AS_FONE, MG, 2.5f, .7f);
-    ret(mx - 40, 390, 80, 128, 18, S1, 1); ret(mx - 34, 396, 68, 116, 13, F2, 1);
-    for (int i = 0; i < 4; i++) { ret(mx - 24, 412 + (float)i * 22, 24, 6, 3, L, .55f); ret(mx + 6, 409 + (float)i * 22, 20, 12, 6, L, .22f); }
-    texto(mx + 56, 440, i18n("No celular"), 20, L, 1, 600, 200, 0);
-  } else if (p->t1[0]) texto(mx - 180, my + 106, p->t1, 20, erro ? AM : L, erro ? 1 : .86f, 600, 360, 1);
+  if (s == AS_CELULAR && !(sem & SEM_CELULAR)) { curva(AS_FONE, MG, 2.5f, .7f); asCelular(); }
 }
 
 static void (*const CENA[])(const HubPeca *) = {
@@ -774,15 +795,141 @@ void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) {
   }
   gfx_mini_desenhar(&v->m, r, as ? 0 : 22 * r.w / w, a);
 }
-void hubpeca_fluxo(const HubPeca *p, GfxRect r, float t, float a) {
-  if (!p || p->tipo != HP_ASSISTENTE || a <= .002f || (p->foco != AS_PRONTO && p->foco != AS_CELULAR)) return;
-  float k = r.w / HP_AS_W, b[8];
-  #define NA_TELA(o) for (int j = 0; j < 8; j++) b[j] = (o)[j] * k + (j & 1 ? r.y : r.x)
-  if (p->foco == AS_CELULAR) { NA_TELA(AS_FONE); gota(b, fmodf(t * .55f, 1), MG, a); return; }
-  for (int i = 0; i < 6; i++) { float q[8]; asFonte(i, q); NA_TELA(q); gota(b, fmodf(t * .42f + (float)i * .29f, 1), asCor(i), a); }
-  NA_TELA(AS_SAIDA); gota(b, fmodf(t * .8f, 1), VE, a);
-  #undef NA_TELA
+// --- O ASSISTENTE VIVO (MV-11) ----------------------------------------------------------------
+// Parado, a cena e uma textura e as gotas por cima. Na troca de passo so o que e dele se mexe;
+// as linhas acesas sao texturas, abertas da fonte para a marca por recorte.
+static struct { GLuint t; GfxRect r; } fio[7];
+static unsigned fioCtx;
+static float fioPx;
+static void fiosLiberar(void) {
+  for (int i = 0; i < 7; i++) if (fio[i].t && fioCtx == gfx_ctx_geracao()) gfx_tex_rgba_destruir(fio[i].t);
+  memset(fio, 0, sizeof fio);
+}
+static void fiosAprontar(void) {
+  if (fioCtx != gfx_ctx_geracao() || fioPx != pxu) { fiosLiberar(); fioCtx = gfx_ctx_geracao(); fioPx = pxu; }
+  for (int i = 0; i < 7; i++) if (!fio[i].t) {   // uma por quadro: a troca nao engasga
+    float b[8];
+    if (i < 6) asFonte(i, b); else memcpy(b, AS_SAIDA, sizeof b);
+    npts = 0;
+    for (int k = 0; k <= 28; k++) { float x, y; bez(b, (float)k / 28, &x, &y); ponto(x, y); }
+    fio[i].t = i < 6 ? rasteriza(asCor(i), 2.5f, .8f, &fio[i].r) : rasteriza(L, 3, .8f, &fio[i].r);
+    return;
+  }
+}
+static float mola(float t, float w, float z) {   // de 0 a 1, forma fechada das molas de motion_nuvio.h
+  if (t <= 0) return 0;
+  if (z >= .999f) return 1 - (1 + w * t) * expf(-w * t);
+  float q = w * sqrtf(1 - z * z), a = z * w;
+  return 1 - expf(-a * t) * (cosf(q * t) + a / q * sinf(q * t));
+}
+static float lim(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+static void onda(float r, float e, float o) {
+  if (o > .003f) gfx_anel((GfxRect){ AMX - r, AMY - r, 2 * r, 2 * r }, .5f, e, GFX_TOK_RGB(L), o);
+}
+void hubpeca_assistente(const HubPeca *antes, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a) {
+  const float g = gfx_opacidade_grupo, kx = r.w / HP_AS_W, fim = 2.4f;
+  int s = p->foco, abre = !antes->tipo, pronto = s == AS_PRONTO, erro = s == AS_LINK && p->est;
+  HubPeca q = *p, v = *antes;
+  q.t1[0] = v.t1[0] = 0;   // a legenda e viva: mover o foco nao repinta a cena
+  if (a <= .002f) return;
+  if (red) t = tl = 99;
+  float mist = lim(t / .32f), idade = tp < 0 ? 0 : tp > 19 ? 19 : tp;   // 19 s sem tecla: congela
+  mist = mist * mist * (3 - 2 * mist);
+  if (t < fim) {
+    if (abre) q.mapa[0] |= SEM_FONTES;
+    else if (pronto) { q = v; q.foco = AS_COMECAR; q.est = 0; }
+    else if (s == AS_CELULAR) q.mapa[0] |= SEM_CELULAR;
+    else if (erro) q.mapa[0] |= SEM_CORTE;
+  }
+  if (!abre && mist < 1) hubpeca_desenhar(&v, r, a * (1 - mist));
+  hubpeca_desenhar(&q, r, a * mist);
+  // Coordenadas da cena daqui em diante.
+  GfxTransforma tr = gfx_transforma_ler();
+  gfx_transformar_sobre(0, 0, kx, r.x, r.y);
+  pxu = gfx_px_por_unidade() * kx;
+  gfx_opacidade_grupo = g * a;
+  {
+    GfxRecorteAnt c = gfx_recorte_dentro(0, -40, 682, HP_AS_H + 40);   // a onda para antes da TV (o recorte segue a transformacao)
+    for (int i = 0; i < 3; i++) {
+      float k = red ? (float)(i + 1) / 3 : fmodf(idade * .16f + (float)i / 3, 1);
+      onda(96 + 150 * k, 1.5f, (erro ? .08f : .15f) * sinf(3.1416f * k) * mist);
+    }
+    if (!red && tl < .9f) { float k = tl / .9f, e = 1 - k; onda(84 + 190 * (1 - e * e * e), 2.5f * e + .5f, .5f * e * e); }
+    gfx_recorte_voltar(c);
+  }
+  if (t < fim && abre) for (int i = 0; i < 6; i++) {
+    float n = mola(t - .3f - (float)i * .07f, 22, .72f);
+    if (n <= .01f) continue;
+    GfxTransforma aqui = gfx_transforma_ler();
+    gfx_transformar_sobre(FT[i].x, FT[i].y, n, 0, 0);
+    gfx_opacidade_grupo = g * a * lim(n);
+    asPlaca(i, 0);
+    gfx_transforma_por(aqui);
+  }
+  gfx_opacidade_grupo = g * a;
+  if (pronto || s == AS_LINK || s == AS_CELULAR) fiosAprontar();
+  if (t < fim && pronto) {
+    float fecha = lim((t - 2.0f) / .3f);   // a cena inteira, ja pintada, assume sem salto
+    for (int i = 0; i < 6; i++) {
+      float x = lim(mola(t - .25f - (float)i * .09f, 15, 1));
+      if (x <= .01f || !fio[i].t) continue;
+      GfxRect f = fio[i].r;
+      GfxRecorteAnt c = gfx_recorte_dentro(f.x, f.y, f.w * x, f.h);
+      estampa(fio[i].t, f, 1);
+      gfx_recorte_voltar(c);
+    }
+    for (int i = 0; i < 6; i++) {   // por cima das linhas: a de uma passa atras da outra
+      float x = lim(mola(t - .25f - (float)i * .09f, 15, 1));
+      asPlaca(i, 0);
+      gfx_opacidade_grupo = g * a * x; asPlaca(i, 1); gfx_opacidade_grupo = g * a;
+    }
+    float x = lim(mola(t - .85f, 15, 1)), k = mola(t - .85f, 18, .55f), tela = lim(mola(t - 1.1f, 6, 1) * 1.6f);
+    if (x > .01f && fio[6].t) {
+      GfxRect f = fio[6].r;
+      GfxRecorteAnt c = gfx_recorte_dentro(f.x, f.y, f.w * x, f.h);
+      estampa(fio[6].t, f, 1);
+      gfx_recorte_voltar(c);
+    }
+    if (k > .02f) {
+      GfxTransforma aqui = gfx_transforma_ler();
+      gfx_transformar_sobre(AMX + 62, AMY - 62, k, 0, 0);
+      selo(AMX + 62, AMY - 62, 23, "check", VE);
+      gfx_transforma_por(aqui);
+    }
+    if (tela > .01f) asTela(tela);
+    if (t > 1.7f) {   // pinta antes de aparecer
+      gfx_transforma_por(tr); gfx_opacidade_grupo = g;
+      q = *p; q.t1[0] = 0;
+      hubpeca_desenhar(&q, r, a * fmaxf(.004f, fecha));
+      gfx_transformar_sobre(0, 0, kx, r.x, r.y); gfx_opacidade_grupo = g * a;
+    }
+  }
+  if (t < fim && !abre && s == AS_CELULAR) {
+    float y = mola(t, 22, .72f);
+    ret(AMX - 1.25f, 384 - 86 * lim(y), 2.5f, 86 * lim(y), 1.2f, MG, .7f);
+    GfxTransforma aqui = gfx_transforma_ler();
+    gfx_transformar_sobre(0, 0, 1, 0, 46 * (1 - y));
+    gfx_opacidade_grupo = g * a * lim(y); asCelular(); gfx_opacidade_grupo = g * a;
+    gfx_transforma_por(aqui);
+  }
+  if (t < fim && !abre && erro) asCorte(fmaxf(.02f, mola(t - .1f, 18, .55f)));
+  // O fluxo corre so no que ja esta aceso.
+  if (s == AS_CELULAR && t > .5f) gota(AS_FONE, red ? .7f : fmodf(idade * .55f, 1), MG, 1);
+  if (pronto) {
+    for (int i = 0; i < 6; i++) if (t > .7f + (float)i * .09f) { 
+      float b[8], k = red ? .35f + (float)(i % 3) * .2f : fmodf(idade * .34f + (float)i * .29f, 1), x, y;
+      int sob = 0;
+      asFonte(i, b); bez(b, k, &x, &y);
+      for (int j = 0; j < 6; j++) sob |= j != i && fabsf(x - FT[j].x) < 46 && fabsf(y - FT[j].y) < 46;   // a linha passa atras da placa
+      if (!sob) gota(b, k, asCor(i), 1);
+    }
+    if (t > 1.2f) gota(AS_SAIDA, red ? .5f : fmodf(idade * .7f, 1), VE, 1);
+  }
+  if (p->t1[0] && s != AS_CELULAR) texto(AMX - 180, AMY + 106 + 12 * (1 - lim(mola(tl, 15, 1))), p->t1, 20, erro ? AM : L, (erro ? 1 : .86f) * lim(mola(tl - .04f, 15, 1)), 600, 360, 1);
+  gfx_transforma_por(tr);
+  gfx_opacidade_grupo = g;
 }
 void hubpeca_liberar(void) {
+  fiosLiberar();
   for (int i = 0; i < 4; i++) { if (vagas[i].ctx == gfx_ctx_geracao()) gfx_mini_liberar(&vagas[i].m); memset(&vagas[i], 0, sizeof vagas[i]); }
 }
