@@ -6019,6 +6019,7 @@ static const char *perdiMensagem(int *pronto) {
   switch (res) {
     case PERDI_OK: *pronto = 1; return perdiTexto;
     case PERDI_CHAVE: return i18n("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.");
+    case PERDI_ACESSO: return i18n("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.");
     case PERDI_COTA: return i18n("A cota da sua chave do Gemini acabou por agora. Tente mais tarde.");
     case PERDI_BLOQUEADO: return i18n("O Gemini não quis resumir este trecho.");
     case PERDI_REDE: return i18n("Sem resposta do Gemini. Confira a internet.");

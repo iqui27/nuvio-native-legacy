@@ -9518,6 +9518,7 @@
   T("O Gemini não quis resumir este trecho.", "A Gemini nem akarta összefoglalni ezt a részt."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "A Gemini elutasította a kulcsot. Ellenőrizd a Gemini-kulcsot a Beállításokban."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "A Gemini elutasította a kulcsot. Ments el egy másikat a telefonról."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "A Google megtagadta a Gemini-hozzáférést. Ellenőrizd a kulcs korlátozásait, hogy aktív-e az API, valamint a projekt jogosultságait és számlázását."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "A TV-útmutató azonnal megnyílik"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "A műsorújság a profil összes engedélyezett fiókját tartalmazza."),
