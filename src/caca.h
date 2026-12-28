@@ -5,6 +5,8 @@
 // lista de filmes que o fecha:
 //   DIRECAO / ATUACAO  filmografia do TMDB (longas lancados; "+ Documentarios"
 //                      e "+ Curtas" entram por escolha; filme de TV nunca);
+//   MUSICA / FOTOGRAFIA  os filmes mais votados da pessoa como compositor ou
+//                      diretor de fotografia (CACA_ESSENCIAIS);
 //   SAGA               uma colecao do TMDB (/collection/<id>);
 //   TOP_TMDB           os 250 mais bem avaliados do TMDB (/movie/top_rated);
 //   LISTA_TRAKT        uma lista publica do Trakt (o dono escolhe qual em
@@ -33,8 +35,25 @@
 
 typedef enum {
   CACA_NADA = 0, CACA_DIRECAO, CACA_ATUACAO, CACA_SAGA, CACA_TOP_TMDB,
-  CACA_LISTA_TRAKT, CACA_TRILHA, CACA_TIPO_N
+  CACA_LISTA_TRAKT, CACA_TRILHA,
+  CACA_MUSICA, CACA_FOTOGRAFIA,   // no fim: o numero vai para o arquivo do perfil
+  CACA_TIPO_N
 } CacaTipo;
+
+// Jornadas de uma pessoa, em qualquer papel.
+static inline int caca_tipo_pessoa(int tipo) {
+  return tipo == CACA_DIRECAO || tipo == CACA_ATUACAO || tipo == CACA_MUSICA ||
+         tipo == CACA_FOTOGRAFIA;
+}
+// Musica e fotografia: carreiras longas demais para "ver tudo". A jornada e a
+// selecao dos CACA_ESSENCIAIS filmes mais votados do TMDB. Mesma conta do
+// Worker (servidor/recomendacoes/src/conquista.js).
+#define CACA_ESSENCIAIS 20
+static inline int caca_tipo_selecao(int tipo) {
+  return tipo == CACA_MUSICA || tipo == CACA_FOTOGRAFIA;
+}
+// O papel no contrato do Worker (/v1/filmografia?papel=) e no prefixo da chave.
+const char *caca_papel(int tipo);
 
 // Classe do filme dentro de uma filmografia.
 enum { CACA_LONGA = 0, CACA_DOC = 1, CACA_CURTA = 2, CACA_TV = 3 };
@@ -102,6 +121,8 @@ int  caca_aviso_recente(const char *chave, unsigned janelaMs);
 int  caca_criar(int tipo, long alvo, const char *lista, const char *nome,
                 const char *foto);
 void caca_parar(int i);
+// Pede a lista de filmes outra vez (depois de uma falha de rede).
+void caca_recarregar(int i);
 void caca_alternar_escopo(int i, int bit);
 // Fileira/colecao/privacidade: alterna a marca e devolve o estado novo.
 int  caca_alternar(int i, int marca);
@@ -146,7 +167,7 @@ int  caca_classe(const int *generos, int nGeneros, int duracao);
 int  caca_no_escopo(int classe, int escopo);
 // "AAAA-MM-DD" -> AAAAMMDD (0 vazio/invalido).
 long caca_data(const char *iso);
-// Le o corpo de /person/<id>/movie_credits. `papel` CACA_DIRECAO/CACA_ATUACAO.
+// Le o corpo de /person/<id>/movie_credits. `papel` e um CacaTipo de pessoa.
 // `hoje` AAAAMMDD: o que nao saiu ainda fica fora. Devolve quantos.
 int  caca_ler_creditos(const char *json, int papel, long hoje,
                        CacaFilme *dst, int max);

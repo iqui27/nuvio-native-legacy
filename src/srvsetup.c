@@ -26,7 +26,8 @@
 #include "teclavoltar.h"
 #include "ponteiro.h"
 #include "focus.h"
-#include "folhatv.h"
+#include "ajustes_cena.h"
+#include "motion_nuvio.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +49,10 @@ static int opened, screen, provider, selected, profile, field, restartPin, enter
 static struct { int screen, selected; } history[16];
 static int nHistory, keepHistory, backward, pageDir = 1, freshSetup, libraryRetry;
 static unsigned libraryVersion;
+static Uint32 okEm;   // OK sinks the item first; the action runs when it lands
+static int sfPag, esperaRede;   // hosted by the Settings page; a discovery waiting for the previous worker
+#define SP_LIBS 12
+static char spLib[SP_LIBS][5][NV_ARTE_URL_MAX];   // posters shown on each library card
 static int authReturned, navigationCount;
 static GfxRect navigationRects[SRV_VISAO_MAX + 8];
 static int navigationIds[SRV_VISAO_MAX + 8];
@@ -112,6 +117,7 @@ static struct {
   EmConnectServidor connect[SRV_SETUP_MAX];
   PxServidor plex[PX_SERVIDORES_MAX];
   CatFileira libraries[SRV_VISAO_MAX];
+  char capas[SP_LIBS][5][NV_ARTE_URL_MAX];
   CatItem *items;
   char token[128], user[64], pin[24], input[512], username[128], password[256];
 } worker;
@@ -206,7 +212,8 @@ static void *work(void *unused) {
       PxBiblioteca px[PX_FIL_MAX]; JfBiblioteca jf[JF_FIL_MAX];
       worker.n = worker.provider == 0 ? px_bibliotecas(&worker.px, worker.job, px, PX_FIL_MAX) : jf_bibliotecas(&worker.jf, worker.job, jf, JF_FIL_MAX);
       if (worker.n < 0) { e = worker.n; break; }
-      CatItem *tmp = calloc(1, sizeof *tmp);
+      CatItem *tmp = calloc(5, sizeof *tmp);
+      memset(worker.capas, 0, sizeof worker.capas);
       for (int i = 0; i < worker.n && !cancelled(); i++) {
         CatFileira *f = &worker.libraries[i]; memset(f, 0, sizeof *f);
         const char *libId = worker.provider == 0 ? px[i].id : jf[i].id;
@@ -216,8 +223,9 @@ static void *work(void *unused) {
         if (tmp) {
           int total = 0;
           int got = worker.provider == 0
-            ? px_itens(&worker.px, worker.job, libId, 0, 1, tmp, 1, &total)
-            : jf_itens(&worker.jf, worker.job, libId, 0, 1, tmp, 1, &total);
+            ? px_itens(&worker.px, worker.job, libId, 0, 5, tmp, 5, &total)
+            : jf_itens(&worker.jf, worker.job, libId, 0, 5, tmp, 5, &total);
+          for (int k = 0; k < got && k < 5 && i < SP_LIBS; k++) snprintf(worker.capas[i][k], sizeof worker.capas[i][k], "%s", tmp[k].poster);
           f->n = total > 0 ? total : (got > 0 ? got : 0);
         }
       }
@@ -291,6 +299,7 @@ static int startWorker(int kind) {
   return worker.alive;
 }
 static int sfTv(void);
+static void spEsquecer(void);
 static int sfAtivar(void);
 static int sfMostra;   // "Mostrar" da senha na folha da TV
 static void change(int next) {
@@ -376,7 +385,13 @@ void srvsetup_fechar(void) {
   if (!worker.alive) { wipe(worker.token, sizeof worker.token); wipe(worker.user, sizeof worker.user); wipe(worker.connect, sizeof worker.connect); wipe(worker.plex, sizeof worker.plex); }
 }
 static Folha sf;
-int srvsetup_aberto(void) { return opened || (sfTv() ? tfVisivel(&sf) : entry > .002f); }
+// The first step of a service: inside the Settings page there is no "how" step, because
+// the code page already offers the other ways (svODf).
+static int primeira(void) { return sfPag ? provider == 1 ? DISCOVER : provider ? CONNECT_CODE : CODE : sfTv() ? HOW : provider ? DISCOVER : CODE; }
+static void sfEntrar(void) { sfPag = sfTv() && ajustes_pagina(NULL, NULL, NULL); sf.aberta = sf.montou = sf.desliza = 0; esperaRede = 0; memset(spLib, 0, sizeof spLib); spEsquecer(); }
+// Leaving a code page: its worker may still be winding down.
+static void sfBuscar(void) { if (!startWorker(JOB_DISCOVER)) esperaRede = 1; }
+int srvsetup_aberto(void) { return opened || (sfPag ? sf.aberta : sfTv() ? tfVisivel(&sf) : entry > .002f); }
 void srvsetup_abrir(int p) {
   if (opened) srvsetup_fechar();
   if (p >= -1) ajustes_definir_servidores(1);
@@ -386,8 +401,10 @@ void srvsetup_abrir(int p) {
   entry = page = pageSeconds = 0; motionTime = 0; stepAnim = -1; nHistory = 0;
   nDiscovered = nUsers = nPlexServers = nConnectServers = -1; worker.n = 0; worker.kind = 0; worker.chosen = 0;
   opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0;
-  replaceScreen(p == -2 ? MANAGE : p < 0 ? CHOOSE : connected(provider) ? LIBRARIES : sfTv() ? HOW : provider ? DISCOVER : CODE);
-  if (screen == DISCOVER) startWorker(JOB_DISCOVER);
+  sfEntrar();
+  replaceScreen(p == -2 ? MANAGE : p < 0 ? CHOOSE : connected(provider) ? LIBRARIES : primeira());
+  if (screen == CONNECT_CODE) connectCode();
+  else if (screen == DISCOVER) sfBuscar();
   else if (screen == CODE) enterCode(); else if (screen == LIBRARIES) librariesLoad();
 }
 void srvsetup_abrir_servidor(int p) {
@@ -400,6 +417,7 @@ void srvsetup_abrir_servidor(int p) {
   entry = page = pageSeconds = 0; motionTime = 0; stepAnim = -1; nHistory = 0;
   nDiscovered = nUsers = nPlexServers = nConnectServers = -1; worker.n = 0; worker.kind = 0; worker.chosen = 0;
   opened = 1; rowChoice = rowStyle = 0; restartPin = enterManual = 0; username[0] = password[0] = addressText[0] = code[0] = qrUrl[0] = 0; qr.lado = 0;
+  sfEntrar();
   if (!p) {
     PxConta px; int pf;
     px_setup_conta(&px, &pf);
@@ -409,15 +427,20 @@ void srvsetup_abrir_servidor(int p) {
     else enterCode();
   } else {
     replaceScreen(DISCOVER);
-    startWorker(JOB_DISCOVER);
+    sfBuscar();
   }
+}
+// Settings page: the servers list with this one selected.
+void srvsetup_gerir(int p) {
+  srvsetup_abrir(-2);
+  if (sfPag && p >= 0 && p < 3) selected = p;
 }
 void srvsetup_abrir_codigo(int p) {
   srvsetup_abrir(p);
   if(p==2)connectCode();
   else if(p==0 && screen!=CODE)enterCode();
 }
-static void discover(void) { cancelLogin(); change(DISCOVER); nDiscovered = 0; startWorker(JOB_DISCOVER); }
+static void discover(void) { cancelLogin(); stopWorker(); change(DISCOVER); nDiscovered = 0; sfBuscar(); }
 static void userLogin(void) { cancelLogin(); change(USERS); nUsers = 0; startWorker(JOB_USERS); }
 static void back(void) {
   cancelLogin(); stopWorker(); wipe(password, sizeof password);
@@ -444,6 +467,7 @@ static void playbackSave(void) {
   wipe(&jf, sizeof jf); wipe(&px, sizeof px);
   if (ok) back(); else snprintf(message, sizeof message, "%s", i18n("Falhou"));
 }
+static void sfComecar(void), sfGerirAbrir(void);
 static void activate(void) {
   if (sfTv() && sfAtivar()) return;
   if ((screen == ADDRESS || screen == PASSWORD) && selected >= KEY_FIRST) { inlineKey(selected); return; }
@@ -467,10 +491,11 @@ static void activate(void) {
   switch (screen) {
     case CHOOSE:
       provider = selected; if (connected(provider)) { freshSetup = 0; change(LIBRARIES); librariesLoad(); }
-      else if (sfTv()) change(HOW);
+      else if (sfTv()) sfComecar();
       else if (!provider) enterCode(); else discover(); break;
     case MANAGE:
-      if (selected < 3) { provider = selected; freshSetup = 0; change(connected(provider) ? LIBRARIES : sfTv() ? HOW : provider ? DISCOVER : CODE); if (screen == LIBRARIES) librariesLoad(); else if (screen == HOW) break; else if (screen == DISCOVER) startWorker(JOB_DISCOVER); else enterCode(); }
+      if (sfPag && selected < 3) sfGerirAbrir();
+      else if (selected < 3) { provider = selected; freshSetup = 0; change(connected(provider) ? LIBRARIES : sfTv() ? HOW : provider ? DISCOVER : CODE); if (screen == LIBRARIES) librariesLoad(); else if (screen == HOW) break; else if (screen == DISCOVER) startWorker(JOB_DISCOVER); else enterCode(); }
       else if (selected == 3) change(CHOOSE);
       else if (selected >= 4 && selected < 7) {
         int target = selected - 4;
@@ -670,13 +695,22 @@ static int targets(void) {
   }
 }
 static void syncLabel(int p, char *out, size_t n);
+static void discover(void);
+static void sfComecar(void) {
+  if (!sfPag) { change(HOW); return; }
+  if (provider == 1) discover(); else if (provider) connectCode(); else enterCode();
+}
 #include "srvsetup_folha.inc"
+#include "srvsetup_pagina.inc"
+static void sfGerirAbrir(void) { provider = spSrv = selected; freshSetup = 0; if (connected(provider)) selected = SF_ABRIR; else sfComecar(); }
+static void spEsquecer(void) { okEm = 0; memset(spAc, 0, sizeof spAc); spSrv = 0; }
 void srvsetup_evento(const SDL_Event *e) {
   if (!opened) return;
   sfSujo = 1;
   if (teclado_aberto()) { teclado_evento(e); return; }
   if (e->type != SDL_KEYDOWN || e->key.repeat) return;
   SDL_Keycode k = e->key.keysym.sym;
+  if (okEm) { okEm = 0; activate(); if (!opened) return; }   // another key never waits for the press
   if (nv_tecla_voltar(e)) back();
   else if (k == SDLK_LEFT || k == SDLK_UP || k == SDLK_RIGHT || k == SDLK_DOWN) {
     if (sfTv() && sfSeta(k)) return;
@@ -702,7 +736,7 @@ void srvsetup_evento(const SDL_Event *e) {
       (k==SDLK_RIGHT)-(k==SDLK_LEFT),(k==SDLK_DOWN)-(k==SDLK_UP));
     if (next>=0) selected=navigationIds[next];
   }
-  else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) activate();
+  else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) { if (sfPag && !ajustes_animacoes_reduzidas()) { tfTocar(&sf); okEm = SDL_GetTicks() + NV_MV_TOQUE_MS; if (!okEm) okEm = 1; } else activate(); }
 }
 static int stepOf(int s) {
   return s==CHOOSE?0:s==LIBRARIES?3:s==READY?4:s==DISCOVER||s==ADDRESS||s==LOGIN||s==PLEX_SERVERS?1:2;
@@ -711,6 +745,8 @@ void srvsetup_atualizar(Uint32 now) {
   float dt = motionTime ? fminf((Uint32)(now - motionTime) / 1000.0f, .05f) : 1.0f / 60;
   motionTime = now;
   int reduced = ajustes_animacoes_reduzidas();
+  if (okEm && (Sint32)(now - okEm) >= 0) { okEm = 0; if (opened && !teclado_aberto()) { sfSujo = 1; activate(); } }
+  if (sfPag) spAtualizar(dt);
   if (sfTv()) sfAtualizar(dt);
   entry = t21_entrada(entry, dt, opened);
   page = reduced ? 1 : anim_rampa(page, 1, dt, T21_ENTER_MS);
@@ -785,6 +821,7 @@ void srvsetup_atualizar(Uint32 now) {
         libraryRetry = 0; message[0] = 0;
         if (selected >= nLibraries) selected = worker.n;
         nLibraries = worker.n; memcpy(libraries, worker.libraries, sizeof *libraries * nLibraries);
+        memcpy(spLib, worker.capas, sizeof spLib);
         const char *selection = provider ? worker.jf.bibliotecas : worker.px.bibliotecas;
         for (int i = 0; i < nLibraries; i++) checked[i] = srv_biblioteca_selecionada(selection, libraries[i].chave + strlen(prefix[provider]));
       }
@@ -1020,6 +1057,7 @@ static void drawQR(void) {
 }
 void srvsetup_desenhar(Uint32 now) {
   if (!srvsetup_aberto()) return;
+  if (sfPag) { spDesenhar(now); return; }
   if (sfTv()) { sfDesenhar(now); return; }
   navigationCount = 0;
   TXT_INI();

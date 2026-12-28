@@ -3,6 +3,8 @@
 // O teste existe para olhar a distancia de sofa: campo ativo, foco da grade,
 // cursor e estado vazio depois de duas letras. A lista real e assincrona e fica
 // para o teste manual do aparelho; aqui o importante e a casca da interacao.
+#include <sys/stat.h>
+#include "descoberta.h"
 #include "busca.h"
 #include "nvtmp.h"
 #include "buscasrec.h"
@@ -10,6 +12,7 @@
 #include "ajustes.h"
 #include "rail_shot.h"
 #include "gfx.h"
+#include "anim.h"
 #include "text.h"
 #include "tex_cache.h"
 #include "catalogo.h"
@@ -44,12 +47,14 @@ static void tecla(SDL_Keycode k) {
   busca_evento(&e);
 }
 
+int busca_n_resultados_teste(void);
 static void quadro(void) {
   SDL_PumpEvents();
   txt_novo_quadro();
   tex_novo_quadro();
   tex_bombear(12);
   gfx_novo_quadro();
+  anim_dt_quadro = 1.0f / 60.0f;
   vt_antes();
   busca_atualizar(1.0f / 60.0f, SDL_GetTicks());
   glClearColor(0.051f, 0.051f, 0.051f, 1.0f);
@@ -109,10 +114,47 @@ int main(int argc, char **argv) {
   gfx_icones_dir("deploy/app/art");
   dados_iniciar(dir);
   assert(!strcmp(dados_dir(), dir));
+  if (getenv("NUVIO_SHOT_TEMA")) {   // indice de TEMA_ACENTO, para ver com o acento de quem reclamou
+    char ta[700]; FILE *tf; snprintf(ta, sizeof ta, "%s/ajustes.txt", dir);
+    if ((tf = fopen(ta, "w"))) { fprintf(tf, "selected_theme %s\n", getenv("NUVIO_SHOT_TEMA")); fclose(tf); }
+  }
   ajustes_iniciar();
   if (getenv("NUVIO_SHOT_SOLIDO")) ajustes_aplicar_blob("{\"vidro\":false}");
   if (getenv("NUVIO_SHOT_ESCALA")) gfx_escala_txt_definir((float)atof(getenv("NUVIO_SHOT_ESCALA")));
   busca_iniciar();
+  // NUVIO_SHOT_VIVO: como em spotlight_shot.c (rede de verdade, sem conta).
+  if (getenv("NUVIO_SHOT_VIVO") && getenv("NUVIO_TMDB_DIR")) {
+    char termos[200], cd[700], *t, *ctx = NULL;
+    desc_tmdb(getenv("NUVIO_TMDB_DIR")); desc_alvos_busca_zerar();
+    { static CatItem sem; memset(&sem, 0, sizeof sem);   // sem Home o catalogo recusa os itens da busca
+      snprintf(sem.imdb, sizeof sem.imdb, "tt0000001"); snprintf(sem.titulo, sizeof sem.titulo, "zzz");
+      snprintf(sem.tipo, sizeof sem.tipo, "movie"); cat_definir(&sem, 1); }
+    snprintf(cd, sizeof cd, "%s/img", dir); mkdir(cd, 0755); tex_cache_dir(cd);
+    snprintf(termos, sizeof termos, "%s", getenv("NUVIO_SHOT_VIVO"));
+    for (t = strtok_r(termos, ",", &ctx); t; t = strtok_r(NULL, ",", &ctx)) {
+      Uint32 t0 = SDL_GetTicks();
+      busca_iniciar(); busca_definir_consulta(t);
+      // PISCA? Le o pixel da tecla focada e o de uma ilha a cada quadro.
+      { unsigned char p[4]; int ant = -1, saltos = 0, mn = 999, mx = 0, quadros = 0;
+        while (SDL_GetTicks() - t0 < 9000) {
+          int v; quadro(); glReadPixels(120, 1080 - 200, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
+          v = p[0] + p[1] + p[2]; quadros++;
+          // com resultado na tela, o foco vai para eles e a placa nao pode piscar
+          { static const char *deste; static Uint32 em; static int va, sl, foiLa;
+            if (deste != t) { deste = t; em = 0; va = -1; sl = foiLa = 0; }
+            if (!foiLa && busca_n_resultados_teste() > 0) { int q; for (q = 0; q < 6; q++) tecla(SDLK_RIGHT); foiLa = 1; em = SDL_GetTicks(); }
+            if (foiLa && SDL_GetTicks() - em > 600) {
+              unsigned char o[4]; int w; glReadPixels(655, 1080 - 210, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, o);
+              w = o[0] + o[1] + o[2]; if (va >= 0 && abs(w - va) > 6) printf("vivo %s: placa salta %d->%d (%d no total) aos %u ms\n", t, va, w, ++sl, SDL_GetTicks() - t0);
+              va = w; } }
+          if (SDL_GetTicks() - t0 > 600 && busca_n_resultados_teste() <= 0) { if (ant >= 0 && abs(v - ant) > 6) saltos++; if (v < mn) mn = v; if (v > mx) mx = v; }
+          ant = v;
+        }
+        printf("vivo %s: tecla focada, %d quadros, %d saltos, soma rgb %d a %d\n", t, quadros, saltos, mn, mx); }
+      snprintf(nome, sizeof nome, "%s-vivo-%s.bmp", saida, t); captura(nome);
+    }
+    return 0;
+  }
   // NUVIO_VIDRO_TELAS=<dir> (tests/vidro_telas.sh): glass budget, popular grid.
   if (vt_ligado()) {
     int i;
@@ -186,7 +228,7 @@ int main(int argc, char **argv) {
     snprintf(nome, sizeof nome, "%s-cirilico.bmp", saida);
     captura(nome);
     for (i = 0; i < 4; i++) tecla(SDLK_LEFT);      /* espaco (coluna 0) */
-    for (i = 0; i < 7; i++) tecla(SDLK_UP);        /* primeira fileira: "а" */
+    for (i = 0; i < 6; i++) tecla(SDLK_UP);        /* seis fileiras (7 colunas na TV); primeira fileira: "а" */
     tecla(SDLK_RETURN);                            /* а */
     tecla(SDLK_RIGHT); tecla(SDLK_RETURN);         /* б */
     assert(!strcmp(busca_consulta(), "\xd0\xb0\xd0\xb1"));

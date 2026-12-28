@@ -129,6 +129,7 @@ static int spy_enviar(void *u, const char *json) {
 /* ---- Stubs de subsistemas ---- */
 const char *i18n(const char *s) { return s; }
 int ajustes_vidro(void) { return s_vidro; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_animacoes_reduzidas_usuario(void) { return s_reduzido; }
 int player_controles_visiveis(void) { return s_osdVisivel; }
 void player_evento(const SDL_Event *e) { (void)e; s_okCurtoCalls++; }
@@ -906,6 +907,7 @@ const JsMotor *juntos_motor(void) { return &p_motor; }
 int juntos_ao_alternar(int q) { (void)q; return 1; }
 int juntos_ao_buscar(double s) { (void)s; return 1; }
 int ajustes_vidro(void) { return 1; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_animacoes_reduzidas(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
 int ajustes_livetv_modo(void) { return 0; }
@@ -917,6 +919,7 @@ int cat_n(void) { return 0; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int cat_n_episodios(int i) { (void)i; return 0; }
 const CatEp *cat_episodio(int i, int e) { (void)i; (void)e; return NULL; }
+const CatEp *cat_episodios(int i, int *n) { (void)i; *n = 0; return NULL; }
 int cat_id_stream(int i, int t, int e, char *d, unsigned tam) { (void)i; (void)t; (void)e; if (d && tam) d[0] = 0; return 0; }
 int cat_indice_titulo(const char *im, int p) { (void)im; (void)p; return -1; }
 int cat_acrescentar(const CatItem *it) { (void)it; return -1; }
@@ -969,7 +972,7 @@ void perdifio_cancelar(void) {}
 unsigned perdifio_pedir(const char *c, char *b) { (void)c; free(b); return 0u; }
 void playinfo_open(void) {}
 void plrilha_hora_atual(char *h, size_t n) { snprintf(h, n, "21:30"); }
-int plrilha_rect(GfxRect *r) { if (r) *r = (GfxRect){ 1683.0f, 31.0f, 189.0f, 64.0f }; return 1; }
+int plrilha_rect(GfxRect *r) { if (r) *r = (GfxRect){ 1717.0f, 35.0f, 155.0f, 56.0f }; return 1; }
 void plrilha_nascer_de(GfxRect r) { (void)r; }
 void ponteiro_alvo(float x, float y, float w, float h, PonteiroFn f, PonteiroFn a, int ia, int ib) { (void)x; (void)y; (void)w; (void)h; (void)f; (void)a; (void)ia; (void)ib; }
 void ponteiro_alvo_faixa(float x, float y, float w, float h, float y0, float y1, PonteiroFn f, PonteiroFn a, int ia, int ib) { (void)x; (void)y; (void)w; (void)h; (void)y0; (void)y1; (void)f; (void)a; (void)ia; (void)ib; }
@@ -1190,6 +1193,7 @@ const CatItem *cat_item(int i) { return i == 0 ? &t_cat[0] : NULL; }
 int cat_indice_por_imdb(const char *id) { (void)id; return 0; }
 int cat_n_episodios(int i) { (void)i; return 0; }
 const CatEp *cat_episodio(int i, int e) { (void)i; (void)e; return NULL; }
+const CatEp *cat_episodios(int i, int *n) { (void)i; *n = 0; return NULL; }
 int vistoep_estado(const char *id, int t, int e) { (void)id; (void)t; (void)e; return -1; }
 int vistoep_ate_aqui(const char *id, int t, int e, VistoPar *o, int m) { (void)id; (void)t; (void)e; (void)o; (void)m; return 0; }
 void travarede_atualizar_ja(void) {}
@@ -1200,6 +1204,7 @@ const char *ilha_forte(char *d, size_t n, const char *s) { snprintf(d, n, "%s", 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.8f; *g = 0.3f; *b = 0.6f; }
 int ajustes_animacoes_reduzidas(void) { return 1; }
 int ajustes_vidro(void) { return 1; }
+int ajustes_relogio_negrito(void) { return 0; }
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
 void gfx_escala_sair(float e) { (void)e; }

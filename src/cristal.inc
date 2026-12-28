@@ -530,10 +530,72 @@ static const CrSlot *crObterSlot(int fam, int nivel, int texS, int metal) {
   return &crCache[dst];
 }
 
+// ------------------------------------------------ o cristal de vidro (GPU)
+// O desenho aprovado (GFX_CRISTAL_F07) custa caro por pixel, entao cada cristal e
+// pintado UMA vez num alvo e reaproveitado. Sem alvo (dentro de outra
+// miniatura, GPU sem FBO) o chamador cai no cristal antigo, em textura.
+#define CV_N 28
+#define CV_QUADRO 1.6f        // o alvo leva o halo: 1,6 x o lado da pedra
+__attribute__((weak)) int gfx_mini_ativo(void) { return 1; }
+__attribute__((weak)) int gfx_snap_ativo(void) { return 0; }
+__attribute__((weak)) int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+__attribute__((weak)) void gfx_mini_comecar(GfxMini *m, float x, float y, float e) { (void)m; (void)x; (void)y; (void)e; }
+__attribute__((weak)) void gfx_mini_terminar(void) {}
+__attribute__((weak)) void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raio, float a) { (void)m; (void)r; (void)raio; (void)a; }
+__attribute__((weak)) void gfx_mini_liberar(GfxMini *m) { (void)m; }
+
+typedef struct { int fam, n20, px; unsigned lru; GfxMini m; } CvSlot;
+static CvSlot cvSlots[CV_N];
+static unsigned cvLru, cvCtx;
+
+static int cvLado(float lado) {
+  float q = lado * CV_QUADRO;
+  return q <= 72 ? 72 : q <= 112 ? 112 : q <= 176 ? 176 : q <= 288 ? 288 : 464;
+}
+
+// Nivel com fracao, em passos de 1/20: e o que deixa o cristal encher.
+static int cristal_vidro(float x, float y, float lado, int fam, float nivel, float a) {
+  int px = cvLado(lado), n20 = (int)lroundf(fmaxf(0, fminf(5, nivel)) * 20), velho = 0;
+  float r, g, b, q = lado * CV_QUADRO;
+  CvSlot *s = NULL;
+  if (cvCtx != gfx_ctx_geracao()) { memset(cvSlots, 0, sizeof cvSlots); cvCtx = gfx_ctx_geracao(); }
+  for (int i = 0; i < CV_N && !s; i++) {
+    if (cvSlots[i].m.tex && cvSlots[i].fam == fam && cvSlots[i].n20 == n20 && cvSlots[i].px == px) s = &cvSlots[i];
+    if (cvSlots[i].lru < cvSlots[velho].lru) velho = i;
+  }
+  if (!s) {
+    if (gfx_mini_ativo() || gfx_snap_ativo()) return 0;
+    // Enchendo: o passo anterior da mesma pedra sai do lugar, sem ocupar outro.
+    for (int i = 0; n20 % 20 && i < CV_N; i++)
+      if (cvSlots[i].m.tex && cvSlots[i].fam == fam && cvSlots[i].px == px && cvSlots[i].n20 % 20) velho = i;
+    s = &cvSlots[velho];
+    if (!gfx_mini_alvo(&s->m, px, px)) return 0;
+    s->fam = fam; s->n20 = n20; s->px = px;
+    cristal_cor_familia(fam, &r, &g, &b);
+    gfx_mini_comecar(&s->m, 0, 0, 1);
+    gfx_rect((GfxRect){ 0, 0, (float)px, (float)px }, 0, GFX_CRISTAL_F07, n20 / 20.0f, (float)fam, (float)px, 0, r, g, b, 1);
+    gfx_mini_terminar();
+  }
+  s->lru = ++cvLru;
+  gfx_mini_desenhar(&s->m, (GfxRect){ x + (lado - q) * .5f, y + (lado - q) * .5f, q, q }, 0, a);
+  return 1;
+}
+
+static void cristal_simbolo(float x, float y, float lado, const char *icone, float nivel, float a) {
+  float s = lado * (lado >= 104 ? .35f : .40f), dy = lado >= 104 ? lado * .065f : 0;
+  float t = nivel <= 0 ? 1 : nivel >= 4.5f ? .10f : .97f;      // na platina o fundo e claro
+  gfx_icone((GfxRect){ x + (lado - s) * .5f, y + (lado - s) * .5f - dy, s, s }, icone, t, t, nivel >= 4.5f ? .14f : t,
+            (nivel <= 0 ? .26f : 1) * a);
+}
+
 static void cristal_desenhar(float x, float y, float lado, int fam, int nivel, int metal, float a) {
   if (a < 0.002f || lado < 4.0f) return;
   if (fam < 0 || fam >= CQ_FAM_N) fam = 0;
   int tier = crResolverTier(nivel, metal);
+  if (cristal_vidro(x, y, lado, fam, (float)tier, a)) {
+    cristal_simbolo(x, y, lado, CR_FAM_ICO[fam], (float)tier, a);
+    return;
+  }
   int texS = crBucketTamanho(lado);
   const CrSlot *sl = crObterSlot(fam, nivel, texS, metal);
   if (sl && sl->tex) {

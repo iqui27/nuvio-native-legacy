@@ -435,7 +435,8 @@ static void rOrdemFontes(void) {
   }
 }
 static void rTexto(void) {   // Do Nuvio / Do addon / Logo do titulo
-  int v = rInt(AJ_FONTE_TEXTO, 2), i;
+  int v = rInt(AJ_FONTE_TEXTO, 3), i;
+  if (v == 3) v = 1;   // completo: o mesmo desenho do addon
   for (i = 0; i < 3; i++) {
     float y = 30 + i * 100, al = i == v ? 1.0f : 0.3f;
     ajc_neutro(40, y, 560, 84, 14, al);

@@ -42,6 +42,13 @@ int         buscasrec_registrar(const char *termo);
 void        buscasrec_remover(int i);
 // Remove todos os termos do perfil ativo (apaga o arquivo).
 void        buscasrec_limpar(void);
+// A CAPA de uma pesquisa: o que a pessoa abriu com ela (ou o primeiro resultado), para a
+// pesquisa ter a cara do resultado na lista. `redonda` = foto de pessoa. Mora em
+// buscasarte-p<N>.txt e segue o termo: remover, limpar e sair da conta levam a capa.
+typedef struct { char termo[BUSCASREC_TERMO]; int redonda; char arte[240]; char sub[120]; } BuscaCapa;
+// `trocar` 0 = so se o termo ainda nao tem capa. Termo fora da lista e ignorado.
+void             buscasrec_vestir(const char *termo, const char *arte, const char *sub, int redonda, int trocar);
+const BuscaCapa *buscasrec_capa(int i);   // NULL = sem capa
 // Logout: apaga o arquivo de TODOS os perfis (0..16) e a lista em memoria.
 void        buscasrec_esquecer(void);
 

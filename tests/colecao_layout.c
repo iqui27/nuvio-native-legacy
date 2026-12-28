@@ -27,14 +27,20 @@ int main(void) {
     float start = vtInicio(), end = vtFim(), width = end - start;
     float height = NV_TELA_H - VT_TOPO;
     lay = VT_LAY_MURAL; timeline = 0; montar(122);
-    for (int block = 0; block < 24; block++) {
-      float left = width, right = 0;
-      for (int i = block * 5; i < block * 5 + 5; i++) {
-        left = fminf(left, celX[i]); right = fmaxf(right, celX[i] + celW[i]);
-        CHECK(celX[i] >= -.01f && celX[i] + celW[i] <= width + .01f);
+    {   // Mosaico: dentro da area, sem sobrepor e ate a borda direita.
+      const float area = U(CP_CARD_X + CP_CARD_W - cpX0());
+      const int pecas = cpNv(122);
+      float right = 0;
+      CHECK(pecas >= 119);
+      for (int i = 0; i < pecas; i++) {
+        right = fmaxf(right, celX[i] + celW[i]);
+        CHECK(celX[i] >= -.01f && celX[i] + celW[i] <= area + .01f);
+        for (int j = 0; j < i; j++)
+          CHECK(celX[i] + celW[i] <= celX[j] + .01f || celX[j] + celW[j] <= celX[i] + .01f ||
+                celY[i] + celH[i] <= celY[j] + .01f || celY[j] + celH[j] <= celY[i] + .01f);
       }
-      CHECK(right - left >= width * .95f);
-      CHECK(fabsf(left - (width - right)) < 1.f);
+      CHECK(fabsf(area - right) < 1.f);
+      CHECK(fabsf(area * scale - (CP_CARD_X + CP_CARD_W - cpX0())) < 1.f);   // a pagina mede o mesmo em qualquer escala
     }
     lay = VT_LAY_LINHA; timeline = 1; montar(122);
     GfxRect card = vtTimelineCard(VT_TOPO), art = vtTimelineArte(card);

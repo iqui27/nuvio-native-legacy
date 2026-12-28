@@ -191,7 +191,9 @@ typedef struct {
 static GSStep gs_history[12];
 static int gs_depth;
 
-static EspEvento gs_games[ESP_MAX_EVENTOS], gs_selected;
+/* 1,3 MiB: alocado na primeira coleta de Esportes (gs_collect), antes de gs_n
+ * deixar de ser 0. Toda leitura e guardada por gs_n ou por ids tirados dele. */
+static EspEvento *gs_games, gs_selected;
 static int gs_n, gs_indices[ESP_MAX_FILEIRAS], gs_count, gs_article;
 static Uint32 gs_refresh;
 static int gs_started;
@@ -207,10 +209,12 @@ static int gs_picker_open, gs_picker_col, gs_picker_sport, gs_picker_league, gs_
 static unsigned gs_picker_gen;
 static int gs_picker_req_sport;
 static F05Ilha gs_picker_ilha;
-static GfxRect gs_picker_origem = {1690.0f, 31.0f, 182.0f, 58.0f};
+/* As folhas de Esportes nascem da capsula do relogio (relogiocap.h). */
+#define GS_CAPSULA {1872.0f - REL_W, REL_TOPO, REL_W, REL_H}
+static GfxRect gs_picker_origem = GS_CAPSULA;
 
 static F05Ilha gs_ajustes_ilha;
-static GfxRect gs_ajustes_origem = {1690.0f, 31.0f, 182.0f, 58.0f};
+static GfxRect gs_ajustes_origem = GS_CAPSULA;
 static int gs_ajustes_ligas[4], gs_ajustes_nligas;
 static int gs_so_meus_times;
 
@@ -416,7 +420,7 @@ static void gs_open(const char *page) {
   gv_go(page);
   gv_zone = 0;
   if (!strcmp(page, "esportes-ajustes")) {
-    gs_ajustes_origem = (GfxRect){1690.0f, 31.0f, 182.0f, 58.0f};
+    gs_ajustes_origem = (GfxRect)GS_CAPSULA;
     f05_ilha_iniciar_abrir(&gs_ajustes_ilha, gv_reduzir_movimento());
     gs_ajustes_montar_ligas();
     focus = gs_ajustes_nligas > 0 ? 2050 : 2036;
@@ -620,10 +624,11 @@ static void gs_add(const EspEvento *e) {
   if (!gs_accept(e)) return;
   for (int i = 0; i < gs_n; i++)
     if (!strcmp(gs_games[i].id, e->id) && !strcmp(gs_games[i].ligaId, e->ligaId) && !strcmp(gs_games[i].modalidade, e->modalidade)) return;
-  if (gs_n < ESP_MAX_EVENTOS) gs_games[gs_n++] = *e;
+  if (gs_games && gs_n < ESP_MAX_EVENTOS) gs_games[gs_n++] = *e;
 }
 static void gs_collect(void) {
   char selected[100] = "", sport[32] = "", league[80] = "";
+  if (!gs_games) gs_games = calloc(ESP_MAX_EVENTOS, sizeof *gs_games);
   if (strcmp(gs_collection_page, screen)) gs_n = 0;
   int old = focus >= 2200 && focus < 2200 + GS_LISTA_VIS ? gs_page * GS_LISTA_COLS + focus - 2200 : -1;
   if (old >= 0 && old < gs_n) {
@@ -662,7 +667,7 @@ static void gs_collect(void) {
       for (int i = 0; i < esportes_jogos_seguidos_n(); i++) gs_add(esportes_jogo_seguido(i));
     }
   }
-  qsort(gs_games, (size_t)gs_n, sizeof *gs_games, gs_order);
+  if (gs_n > 1) qsort(gs_games, (size_t)gs_n, sizeof *gs_games, gs_order);
   memset(gs_shelf_n, 0, sizeof gs_shelf_n);
   for (int i = 0; i < gs_n; i++) {
     const EspEvento *e = &gs_games[i];
@@ -974,9 +979,7 @@ static void gs_picker_abrir(int opener_focus, int sport, int start_col) {
   gs_picker_league = 0;
   gs_picker_gen++;
   gs_picker_req_sport = gs_picker_sport;
-  gs_picker_origem = (!strcmp(screen, "esportes-liga"))
-                       ? (GfxRect){1515.0f, 31.0f, 334.0f, 58.0f}
-                       : (GfxRect){1690.0f, 31.0f, 182.0f, 58.0f};
+  gs_picker_origem = (GfxRect)GS_CAPSULA;
   f05_ilha_iniciar_abrir(&gs_picker_ilha, gv_reduzir_movimento());
   esportes_catalogo_iniciar(gs_picker_sport, 0);
 
@@ -1045,12 +1048,12 @@ static void gs_picker_draw(void) {
 
   GfxRect pr = gs_picker_rect_atual();
   float k = (float)f05_ilha_caixa_frac(&gs_picker_ilha);
-  float radPx = (float)f05_mix(29.0, NV_R_ISLAND, k);
+  float radPx = (float)f05_mix(REL_H * 0.5, NV_R_ISLAND, k);
   gd_sombra(pr, radPx, formaA);
   gd_painel(pr, radPx, 1, formaA);
 
   /* A hora e o avatar viajam com a ilha, sem apagar nem duplicar. */
-  gfx_transformar(0.0f, 0.0f, 1.0f, 0.0f, pr.y - 31.0f);
+  gfx_transformar(0.0f, 0.0f, 1.0f, 0.0f, rel_linha(pr.y) - REL_YC);
   gd_relogio_cresce(pr.x + pr.w, k, 2);
   gfx_sem_transformar();
 
@@ -2072,7 +2075,7 @@ static void gs_ajustes_draw(void) {
   float formaA = (float)f05_ilha_forma_alfa(&gs_ajustes_ilha);
   float contA = (float)f05_ilha_conteudo_alfa_atual(&gs_ajustes_ilha);
   float k = (float)f05_ilha_caixa_frac(&gs_ajustes_ilha);
-  float raio = (float)f05_mix(29.0, NV_R_ISLAND, k);
+  float raio = (float)f05_mix(REL_H * 0.5, NV_R_ISLAND, k);
 
   if (gv_reg) ponteiro_camada();
   gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, veuA);

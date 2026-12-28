@@ -278,8 +278,8 @@ int main(void) {
   AJ_LINK_REUSAR == AJ_FONTE_GRUPO_SESSOES + 1 &&
   AJ_LINK_PRAZO == AJ_LINK_REUSAR + 1 &&
   AJ_DET_ESPACO == AJ_LINK_PRAZO + 1 &&   // title page row spacing (local)
-  AJ_FOCO_ACENTO == AJ_DET_ESPACO + 1 &&   // accent focus plate (local)
-  AJ_NT_ORDEM == AJ_FOCO_ACENTO + 1 &&
+  AJ_FOCO_ESTILO == AJ_DET_ESPACO + 1 &&   // accent focus plate (local)
+  AJ_NT_ORDEM == AJ_FOCO_ESTILO + 1 &&
   AJ_ARTE_TOM == AJ_NT_ORDEM + 1 &&
   AJ_PALCO_FUNDO == AJ_ARTE_TOM + 1 &&
   AJ_URL_LISTA == AJ_PALCO_FUNDO + 1 &&   // URL lists and guides (local)

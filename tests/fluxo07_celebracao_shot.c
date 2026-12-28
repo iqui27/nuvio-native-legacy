@@ -550,10 +550,10 @@ static void t5_quadro(Fluxo00Shot s, int ms, const char *slug) {
   if (!ajustes_vidro()) assert(!t5Capturas && !t5Passadas);
   if (visivel) {
     float p = c->reduzido ? 1 : c->cam.ilha * c->x;
-    assert(fabsf(t5Cartao.w - (173 + 527 * p)) < .01f);
-    assert(fabsf(t5Cartao.h - (64 + 136 * p)) < .01f);
+    assert(fabsf(t5Cartao.w - (155 + 545 * p)) < .01f);
+    assert(fabsf(t5Cartao.h - (56 + 144 * p)) < .01f);
     assert(fabsf(t5Cartao.x + t5Cartao.w - 1872) < .01f);
-    assert(t5Cartao.y == 31 && t5Cartao.y + t5Cartao.h <= 231);
+    assert(fabsf(t5Cartao.y - (35 - 4 * p)) < .01f && t5Cartao.y + t5Cartao.h <= 231);
   }
 }
 

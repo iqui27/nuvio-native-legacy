@@ -16,6 +16,7 @@ const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : N
 int ajustes_audio_externo(void) { return 0; }
 int audioext_tem_marca(void) { return 0; }
 int audioext_tocando(void) { return 0; }
+const char *audioext_url(void) { return ""; }
 int audioext_carregando(void) { return 0; }
 void ajustes_modo_noite_definir(int n) { (void)n; }
 int video_legenda_atual(void) { return -1; }

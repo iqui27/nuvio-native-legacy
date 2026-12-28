@@ -124,6 +124,7 @@ int player_engasgos(int *minutos);
 // FAROL (#21): acao do botao primario do cartao de erro delegada ao app
 // (debrid, enviar registro, tentar de novo). Devolve FAROL_A_* ou 0 e zera.
 int player_pediu_farol_acao(void);
+int player_pediu_pessoa(long *tmdb, const char **nome, const char **foto);   // abrir o perfil de alguem do elenco; zera ao ler
 int player_pediu_marcar_cena(void);   // tecla de marcar cena (cenas.h); zera ao ler
 // Troca pelo caminho VOD existente: 1 = OK no aviso, 2 = salto automatico.
 int player_pediu_proxima_fonte(void);
@@ -132,6 +133,7 @@ int player_pediu_proxima_fonte(void);
 // Fontes e addons > Escolha da fonte; o app.c consome com este.
 void player_definir_motivo_inicio(const char *texto);
 int  player_pediu_ajustes_fonte(void);
+void player_pedir_ajustes_fonte(void);   // a folha de Fontes so com P2P: o botao Abrir Ajustes
 // Ha quantos ms o player abriu (o Play); 0 fechado. Para o log do inicio (#202).
 Uint32 player_aberto_ha_ms(void);
 int player_pediu_proximo(int *temporada, int *episodio);
@@ -202,9 +204,13 @@ void player_erro_fonte_motivo(const char *titulo, const char *dica);
 // Aviso curto no alto da tela do player (a mesma pilula do modo de aspecto),
 // por `ms`. Some sozinho; a sessao nova do player apaga o que estiver de pe.
 void player_toast(const char *texto, unsigned ms);
-// O mesmo aviso com o icone (art/icones) e, `ambar` = 1, a cor de aviso: a
-// pilula da ilha abre com ele (plrilha.h). player_toast e o informativo.
-void player_toast_ex(const char *texto, unsigned ms, const char *icone, int ambar);
+// A COR DO AVISO, a mesma regra da ilha do app (docs/ui-direto/ILHA-FOLHA-640.md):
+// branco informa, ambar deu certo com limite, acento e novidade ou convite,
+// vermelho falhou, verde foi feito. 0, 1 e 2 sao os valores de antes.
+enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FEITO };
+// O mesmo aviso com o icone do assunto (art/icones) e a cor (PLR_TOM_*): a
+// pilula da ilha abre com eles (plrilha.h). player_toast e o informativo.
+void player_toast_ex(const char *texto, unsigned ms, const char *icone, int tom);
 void player_toast_apagar_se(const char *texto);
 void player_limpar_erro_fonte(void);   // fonte "morta" que voltou a entregar
 // FAROL (6B): o erro nativo ja normalizado do ultimo player_erro_fonte
@@ -511,6 +517,7 @@ const VideoLegendaEstilo *player_leg_estilo_padrao(void);
 #define PLR_LEG_FUNDO 16
 #define PLR_LEG_POSICAO 32
 #define PLR_LEG_NEGRITO 64
+int  player_osd_novo(void);   // 1 = o OSD novo da TV esta no ar (Fluxo 11)
 void player_leg_estilo_tocou(int campos);  // PLR_LEG_NADA zera
 int  player_leg_estilo_tocado(int campo);
 // Diretorio de DADOS (nao de arte) onde art/player.txt e gravado. Chamada por

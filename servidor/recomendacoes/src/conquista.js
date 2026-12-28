@@ -2,7 +2,9 @@
 // Tabelas: migracao-013-conquista.sql. Mesma autenticacao das demais rotas
 // (index.js resolve `quem` antes de chamar).
 //
-//   GET  /v1/filmografia?pessoa=<tmdb>&papel=dir|ator
+//   GET  /v1/filmografia?pessoa=<tmdb>&papel=dir|ator|mus|fot
+//        mus = compositor, fot = diretor de fotografia: so os ESSENCIAIS longas
+//        mais votados (carreiras longas demais para "ver tudo").
 //        A filmografia ja classificada (longa / documentario pelo genero 99 /
 //        curta < 40 min / filme de TV pelo genero 10770) com o imdb de cada
 //        filme. Guardada no D1 por 14 dias e COMPARTILHADA: a segunda TV que
@@ -32,7 +34,13 @@ const IMG = "https://image.tmdb.org/t/p/w185";
 // completa na fila lenta dela.
 const DETALHES_MAX = 40;
 const FILMES_MAX = 260;
-const CHAVE_RE = /^(dir|ator|saga|top|trakt|trilha):[A-Za-z0-9._\/-]{1,80}$/;
+export const ESSENCIAIS = 20;   // = CACA_ESSENCIAIS de src/caca.h
+const CARGOS = {
+  dir: ["Director"],
+  mus: ["Original Music Composer", "Music"],
+  fot: ["Director of Photography", "Cinematography"],
+};
+const CHAVE_RE = /^(dir|ator|mus|fot|saga|top|trakt|trilha):[A-Za-z0-9._\/-]{1,80}$/;
 export const CONQUISTAS_AMIGO = 6;
 const RARIDADE_AMOSTRA_MIN = 10;
 const AMIGOS_TRILHA_MAX = 6;
@@ -60,16 +68,23 @@ export function classe(generos, duracao) {
 // Os creditos de /person/<id>/movie_credits -> filmes, sem repeticao, so os
 // lancados, em ordem de lancamento. Pura (testada em teste-conquista.mjs).
 export function filmesDosCreditos(corpo, papel, dia = hoje()) {
-  const lista = papel === "dir" ? (corpo?.crew || []).filter((c) => c.job === "Director")
-                                : (corpo?.cast || []).filter((c) => !COMO_SI.test(c.character || ""));
-  const vistos = new Set(), out = [];
+  const cargos = CARGOS[papel];
+  const lista = cargos ? (corpo?.crew || []).filter((c) => cargos.includes(c.job))
+                       : (corpo?.cast || []).filter((c) => !COMO_SI.test(c.character || ""));
+  const vistos = new Set(), votos = new Map();
+  let out = [];
   for (const c of lista) {
     const data = dataNum(c.release_date);
     if (!c.id || vistos.has(c.id) || c.adult || !data || data > dia || !c.title) continue;
     vistos.add(c.id);
+    votos.set(c.id, Number(c.vote_count) || 0);
     out.push({ tmdb: c.id, imdb: "", titulo: String(c.title).slice(0, 95),
                poster: c.poster_path || "", data, classe: classe(c.genre_ids, 0) });
   }
+  // Empate: menor id primeiro, igual a caca_ler_creditos na TV.
+  if (papel === "mus" || papel === "fot")
+    out = out.filter((f) => f.classe === 0)
+      .sort((a, b) => votos.get(b.tmdb) - votos.get(a.tmdb) || a.tmdb - b.tmdb).slice(0, ESSENCIAIS);
   out.sort((a, b) => a.data - b.data);
   return out.slice(0, FILMES_MAX);
 }
@@ -83,7 +98,8 @@ async function tmdb(env, caminho, fetchFn) {
 
 async function rotaFilmografia(env, url, h, fetchFn) {
   const pessoa = parseInt(url.searchParams.get("pessoa") || "", 10);
-  const papel = url.searchParams.get("papel") === "ator" ? "ator" : "dir";
+  const papel = url.searchParams.get("papel") || "dir";
+  if (papel !== "ator" && !CARGOS[papel]) return h.erro("papel invalido", 400);
   if (!Number.isInteger(pessoa) || pessoa <= 0) return h.erro("pessoa invalida", 400);
   const t = h.agora();
   const guardada = await env.DB.prepare(

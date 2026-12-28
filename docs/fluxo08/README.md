@@ -1,5 +1,7 @@
 # Fluxo 08 · Ajustes — lote PR 1294
 
+> **Rodada 2 (PR #1385):** as decisões atuais dos Ajustes na TV estão em [`DECISOES-AJUSTES.md`](DECISOES-AJUSTES.md).
+
 ## Escopo
 
 Fluxo 08 usa atlas visual, lote de telas, pilotos de UX, contratos de movimento, componentes compartilhados, implementação nativa e provas por plataforma.

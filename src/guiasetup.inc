@@ -1,6 +1,7 @@
 /* One TV setup page: source actions, guide options and category visibility. */
 static float sources_on[4],sources_velocity[4];
-static GuiaCategoria sources_categories[30000];
+/* Do tamanho exato do inventario; 30000 vagas fixas eram 5,3 MiB parados. */
+static GuiaCategoria *sources_categories;
 static int sources_category_count;
 static unsigned sources_category_revision=~0u;
 static uint64_t sources_category_session;
@@ -65,8 +66,13 @@ static void sources_screen(void){
   unsigned revision=guia_busca_revisao();uint64_t session=perfis_sessao_geracao();
   int language=ajustes_idioma();
   if(sources_category_revision!=revision||sources_category_session!=session||sources_category_language!=language){
-    sources_category_count=guia_categorias(sources_categories,30000);
-    sources_category_revision=revision;sources_category_session=session;sources_category_language=language;
+    int precisa=guia_categorias(NULL,0);if(precisa>30000)precisa=30000;
+    free(sources_categories);
+    sources_categories=precisa>0?malloc((size_t)precisa*sizeof *sources_categories):NULL;
+    sources_category_count=sources_categories?guia_categorias(sources_categories,precisa):0;
+    /* Sem memoria a lista nao foi lida: revisao invalida, e o quadro seguinte tenta de novo. */
+    sources_category_revision=precisa>0&&!sources_categories?~0u:revision;
+    sources_category_session=session;sources_category_language=language;
   }
   if(sources_category_offset>=sources_category_count)sources_category_offset=0;
   for(int i=0;i<3&&sources_category_offset+i<sources_category_count;i++){

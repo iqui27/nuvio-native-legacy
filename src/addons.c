@@ -2775,6 +2775,28 @@ void addons_legendas_fonte(const char *imdb, const char *tipo, const char *arqui
   dispararLegendas(juntar);
 }
 
+// So a thread da UI solicita uma nova busca, como em addons_legendas_fonte.
+// O worker publica por geracao e soma os resultados sem mover os indices.
+int addons_legendas_busca_manual(int pedir) {
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_LEGENDAS")) return 1;
+#endif
+  pthread_mutex_lock(&legTrava);
+  int estado = !legId[0] || legParar || !nv_perfil_sessao_atual(legSessao) ? 0 :
+               fioLegVivo ? 2 : 1;
+  int juntar = fioLegCriado;
+  if (pedir && estado == 1) {
+    legGeracao++;
+    legManter = 1;
+  }
+  pthread_mutex_unlock(&legTrava);
+  if (pedir && estado == 1) {
+    dispararLegendas(juntar);
+    return addons_legendas_busca_manual(0);
+  }
+  return estado;
+}
+
 static void dispararLegendas(int juntar) {
   if (juntar) pthread_join(fioLeg, NULL);
   pthread_mutex_lock(&legTrava);

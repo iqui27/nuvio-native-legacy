@@ -1,0 +1,62 @@
+// Fontes, player, som, memoria e TV ao vivo.
+const barrasN=(x,y,n,k,c)=>seq(n).map(i=>i<k?R(x+i*26,y,20,46,5,c||AZ,.9):B(x+i*26,y,20,46,5,L,1.200,.3));
+const medida=(f,s,ico,c)=>[g(ico,136,26,48),R(40,96,240,20,10,L,.12),R(40,96,240*f,20,10,c||AZ),T(24,136,272,s,19,L,1,700,'center')];
+const fluxo=(a,ia,b,ib,on,mid)=>[R(24,56,92,74,12,L,.08),g(ia,55,66,30),T(24,104,92,a,10.500,L,.85,600,'center'),R(204,56,92,74,12,L,.08),g(ib,235,66,30),T(204,104,92,b,10.500,L,.85,600,'center'),P('M122 93H196',on||L,2.400),P('M189 87L196 93L189 99',on||L,2.400),mid?T(116,70,88,mid,10,on||L,1,700,'center'):[]];
+const selo=(x,y,w,s,o,c,k)=>[R(x,y,w,16,k?3:8,c||L,o*(c?1:.16)),T(x,y+3,w,s,9,c?K:L,o,700,'center')];
+const canalL=(X,y,o,n,k)=>[R(X+10,y,112,20,5,L,o*(k||.07)),C(X+22,y+10,5,AZ,o),T(X+32,y+4.500,84,n,9.500,L,o,600)];
+const vezes=(X,o)=>P(`M${X+50} 54L${X+82} 86M${X+82} 54L${X+50} 86`,VM,3,o);
+const tresT=(i,l,d)=>l.map((s,k)=>{const X=[16,114,212][k],on=i>k-.5?i<k+.5:0;return [R(X,24,92,112,11,L,on?.2:.035),d(k,X,on?1:.4),T(X,144,92,s,10.500,L,on?1:.5,on?700:500,'center')]});
+Object.assign(PECA,{
+ c_FONTE_IDIOMA_AUDIO:v=>ab(v('FONTE_IDIOMA_AUDIO'),(X,o)=>rol(X,o,['4K · EN','4K · PT-BR','4K · DUAL']),(X,o)=>rol(X,o,['4K · PT-BR','4K · DUAL','4K · EN'])),
+ c_FOLHA_CLASSICA:v=>ab(v('FOLHA_CLASSICA')>.5,(X,o)=>[tvz(X,o),R(X+66,43,46,54,6,'#2B2D34',o),[0,1,2].map(i=>R(X+71,50+i*14,36,8,3,L,o*(i?.3:.9)))],(X,o)=>[tvz(X,o*.5),[0,1,2,3].map(i=>R(X+22,46+i*13,88,9,3,L,o*(i?.3:.9)))],'Nova (ilha)','Clássica'),
+ c_FONTE_CARGA_BRILHO:v=>ab(v('FONTE_CARGA_BRILHO')>.5,(X,o)=>[tvz(X,o*.5),O(X+66,70,11,L,2.400,.8)],(X,o)=>[tvz(X,o),O(X+66,70,11,L,2.400,1)],'Padrão','Mais claro'),
+ c_DET_FONTE_ANTECIP:v=>ab(v('DET_FONTE_ANTECIP'),(X,o)=>[tvz(X,o),R(X+22,82,40,11,5,L,o)],(X,o)=>[tvz(X,o),R(X+22,82,40,11,5,L,o),T(X+66,83.500,50,'4K WEB-DL',7.500,L,o,700),pe1(X,o,'Melhor fonte')]),
+ c_FONTE_OUTROS:v=>ab(v('FONTE_OUTROS'),(X,o)=>[lnh(X,36,o,.2,'AIOStreams'),nao(X+110,45,o),pe1(X,o,'Para aqui')],(X,o)=>[lnh(X,36,o,.07,'AIOStreams'),nao(X+110,45,o),lnh(X,66,o,.24,'Cinemeta'),ok(X+110,75,o),P(`M${X+66} 56V64`,L,1.600,o)]),
+ c_SELOS_PACOTE:(v,x)=>[I(24,24,272,88,10,0),[['4K',34],['HDR10',50],['Atmos',50],['DV',34]].map((q,i)=>selo([34,76,134,192][i],90,q[1],q[0],1,[L,AM,AZ,VE][v('SELOS_PACOTE')],v('SELOS_PACOTE')%2)),T(24,136,272,x('SELOS_PACOTE'),17,L,1,700,'center')],
+ c_ESTAT_TAMANHO:(v,x)=>[quadroL([R(48,28,[120,180,120,74][v('ESTAT_TAMANHO')],[52,108,52,20][v('ESTAT_TAMANHO')],6,K,.75),seq(6).map(i=>i*17<[34,100,34,8][v('ESTAT_TAMANHO')]?[R(55,35+i*17,34,5,2.500,L,.5),R(95,35+i*17,[44,60,30,52,40,56][i]*(v('ESTAT_TAMANHO')>2.5?.4:1),5,2.500,L)]:[])]),T(40,168,240,x('ESTAT_TAMANHO'),14,L,1,700,'center')],
+ c_SHOW_SKIP_RECAP:v=>ab(v('SHOW_SKIP_RECAP'),(X,o)=>tvz(X,o),(X,o)=>[tvz(X,o),R(X+60,80,52,14,5,L,o),T(X+60,82.500,52,'Pular resumo',7,K,o,700,'center')]),
+ c_SHOW_SKIP_CREDITS:v=>ab(v('SHOW_SKIP_CREDITS'),(X,o)=>[tvz(X,o*.5),[0,1,2,3].map(i=>R(X+46,48+i*9,40,3,1.500,L,o*.7))],(X,o)=>[tvz(X,o*.5),[0,1,2,3].map(i=>R(X+46,48+i*9,40,3,1.500,L,o*.7)),R(X+58,82,54,14,5,L,o),T(X+58,84.500,54,'Pular créditos',7,K,o,700,'center')]),
+ c_PROPORCAO_PADRAO:(v,x)=>{const i=v('PROPORCAO_PADRAO');return [R(60,28,200,113,8,K),B(60,28,200,113,8,L,2,.35),I(60+[0,0,0,0,0,0,0,25,0][i],28+[14,14,0,0,8,4,0,0,14][i],200-[0,0,0,0,0,0,0,50,0][i],113-[28,28,0,0,16,8,0,0,28][i],4,[0,0,2,0,0,0,2,0,0][i]),T(40,158,240,x('PROPORCAO_PADRAO'),16,L,1,700,'center')]},
+ c_HDR_UI:v=>ab(v('HDR_UI')<.5,(X,o)=>[tvz(X,o),R(X+28,54,76,34,7,'#FFFFFF',o*.95),R(X+36,63,50,5,2.500,K,o*.6),R(X+36,74,34,5,2.500,K,o*.4)],(X,o)=>[tvz(X,o),R(X+28,54,76,34,7,'#2B2D34',o*.95),R(X+36,63,50,5,2.500,L,o*.8),R(X+36,74,34,5,2.500,L,o*.5)],'Desligado','Automático'),
+ c_DV_AUDIO:(v,x)=>fluxo('Dolby Vision','sparkles',x('DV_AUDIO'),'speaker',v('DV_AUDIO')>.5?AZ:VE,v('DV_AUDIO')>.5?'converte':'direto'),
+ c_EXT_AUDIO_AVISO:v=>ab(v('EXT_AUDIO_AVISO'),(X,o)=>tvz(X,o),(X,o)=>[tvz(X,o),R(X+34,44,64,14,7,K,o*.8),T(X+34,46.500,64,'Áudio ajustado',7,L,o,700,'center')]),
+ c_EXT_AUDIO_GRANDE:v=>ab(v('EXT_AUDIO_GRANDE'),(X,o)=>[icg(X,o,'arrow-down-to-line'),pe1(X,o,'Baixa direto')],(X,o)=>[icg(X,o,'circle-help'),pe1(X,o,'2 GB: baixar?')]),
+ c_EXT_AUDIO_COPIAS:v=>ab(v('EXT_AUDIO_COPIAS'),(X,o)=>rol(X,o,['PT 5.1','PT 5.1','EN 2.0','PT 5.1']),(X,o)=>rol(X,o,['PT 5.1','EN 2.0'])),
+ c_EXT_AUDIO_ORDEM:v=>ab(v('EXT_AUDIO_ORDEM'),(X,o)=>[rol(X,o,['PT 5.1','PT 2.0','EN 5.1']),pe1(X,o,'Por qualidade')],(X,o)=>[rol(X,o,['EN 5.1','PT 2.0','PT 5.1']),pe1(X,o,'Como chegaram')]),
+ c_EXT_AUDIO_CACHE:v=>ab(v('EXT_AUDIO_CACHE')>.5,(X,o)=>[lnh(X,32,o,.24,'PT 5.1'),ok(X+110,41,o),lnh(X,56,o*.45,.1,'EN 5.1'),lnh(X,80,o*.45,.1,'ES 2.0')],(X,o)=>[lnh(X,32,o,.24,'PT 5.1'),ok(X+110,41,o)],'Mostrar apagadas','Ocultar'),
+ c_HDR10P_STRIP:v=>ab(v('HDR10P_STRIP'),(X,o)=>[tvz(X,o),selo(X+36,108,60,'HDR10+',o,AM)],(X,o)=>[tvz(X,o),selo(X+36,108,60,'HDR10',o,L)]),
+ c_TUNNELING:v=>ab(v('TUNNELING')>.5,(X,o)=>[g('film',X+26,40,28,o),g('volume-2',X+78,40,28,o),P(`M${X+40} 76V104M${X+92} 76V92`,L,2.400,o)],(X,o)=>[g('film',X+26,40,28,o),g('volume-2',X+78,40,28,o),P(`M${X+40} 76V104H${X+92}V76`,VE,2.400,o)]),
+ c_DV_MKV:v=>ab(v('DV_MKV'),(X,o)=>[tvz(X,o*.8),selo(X+36,108,60,'HDR10',o,L)],(X,o)=>[tvz(X,o),selo(X+26,108,80,'Dolby Vision',o,AZ)]),
+ c_DV7:v=>ab(v('DV7'),(X,o)=>[tvz(X,o*.6),selo(X+36,108,60,'P7',o,L)],(X,o)=>[tvz(X,o),selo(X+26,108,34,'P7',o),P(`M${X+64} 116H${X+74}`,L,2,o),selo(X+78,108,34,'P8.1',o,VE)]),
+ c_DV7_MAPPING:v=>ab(v('DV7_MAPPING'),(X,o)=>[P(`M${X+22} 96L${X+110} 40`,L,3,o),pe1(X,o,'Curva padrão')],(X,o)=>[P(`M${X+22} 96C${X+50} 92 ${X+56} 50 ${X+110} 40`,AZ,3,o),pe1(X,o,'Curva original')]),
+ c_MP4_BD_TEST:v=>ab(v('MP4_BD_TEST'),(X,o)=>[icg(X,o,'file-video'),nao(X+92,88,o),pe1(X,o,'MP4 Dolby Vision')],(X,o)=>[icg(X,o,'file-video'),ok(X+92,88,o),pe1(X,o,'MP4 Dolby Vision')]),
+ c_RETOMADA_MORNA:v=>ab(v('RETOMADA_MORNA'),(X,o)=>[relo(X+66,66,28,.6),pe1(X,o,'Abre do zero')],(X,o)=>[relo(X+66,66,28,.08,VE),pe1(X,o,'Já conectado')]),
+ c_CACHE_SEEK:(v,x)=>medida([0,.25,.5,1][v('CACHE_SEEK')],x('CACHE_SEEK'),'hard-drive'),
+ c_P2P_LIMITE:(v,x)=>medida([.4,.13,.25,.5,1][v('P2P_LIMITE')],x('P2P_LIMITE'),'hard-drive',MAG),
+ c_BUFFER:(v,x)=>medida([.5,.25,.5,1][v('BUFFER')],x('BUFFER'),'memory-stick'),
+ c_TEX_MB:(v,x)=>medida([.5,.19,.31,.47,.59,.78,1][v('TEX_MB')],x('TEX_MB'),'images',MAG),
+ c_MINIATURA_RES:(v,x)=>[I(160-60-40*v('MINIATURA_RES'),84-34-22*v('MINIATURA_RES'),120+80*v('MINIATURA_RES'),68+44*v('MINIATURA_RES'),8,0),T(24,154,272,x('MINIATURA_RES'),17,L,1,700,'center')],
+ c_BUFFER_NATIVE_CONNECTIONS:(v,x)=>canos(v('BUFFER_NATIVE_CONNECTIONS'),x('BUFFER_NATIVE_CONNECTIONS'),'tv'),
+ c_BUFFER_CONVERSION_CONNECTIONS:(v,x)=>canos(v('BUFFER_CONVERSION_CONNECTIONS'),x('BUFFER_CONVERSION_CONNECTIONS'),'audio-waveform'),
+ c_BUFFER_DADOS:v=>ab(v('BUFFER_DADOS'),(X,o)=>tvz(X,o),(X,o)=>[tvz(X,o),R(X+20,44,56,26,4,K,o*.75),R(X+25,50,44,4,2,L,o*.3),R(X+25,50,30,4,2,AZ,o),T(X+25,58,48,'64 MB · 42 s',6.500,L,o,600)]),
+ c_RAM_OVERLAY:v=>ab(v('RAM_OVERLAY'),(X,o)=>tvz(X,o),(X,o)=>[tvz(X,o),R(X+66,44,46,24,4,K,o*.75),T(X+70,47,40,'RAM',6.500,L,o*.7,600),T(X+70,56,40,'214 MB',8,L,o,700)]),
+ c_RAM_VERDE:v=>ab(v('RAM_VERDE'),(X,o)=>[R(X+48,34,36,68,14,L,o*.14),R(X+57,72,18,8,4,VE,o*.35),pe1(X,o,'Não faz nada')],(X,o)=>[R(X+18,34,36,68,14,L,o*.14),R(X+27,72,18,8,4,VE,o),P(`M${X+58} 68H${X+70}`,L,2,o),T(X+74,56,54,'214 MB',12,L,o,700),T(X+74,72,54,'RAM',9,L,o*.7,600)]),
+ c_BUFFER_RAM_REDUZ:v=>ab(v('BUFFER_RAM_REDUZ'),(X,o)=>[seq(3).map(i=>R(X+22+i*32,40,24,58,5,VM,o*.8)),pe1(X,o,'256 MB sempre')],(X,o)=>[seq(3).map(i=>R(X+22+i*32,[40,69,84][i],24,[58,29,14][i],5,VE,o)),pe1(X,o,'256 › 128 › 64 MB')]),
+ c_PLAYER_ANIME:(v,x)=>tresT(v('PLAYER_ANIME'),['Interno','Externo','Perguntar sempre'],(k,X,o)=>[g(['circle-play','arrow-up-right','circle-help'][k],X+26,48,40,o)]),
+ c_P2P_DESTINO:v=>ab(v('P2P_DESTINO')>.5,(X,o)=>icg(X,o,'tv',L,48),(X,o)=>icg(X,o,'usb',L,48),'Interno','Pendrive USB'),
+ c_DIRECT_CACHE_USB:v=>ab(v('DIRECT_CACHE_USB'),(X,o)=>[icg(X,o,'memory-stick'),pe1(X,o,'Na memória da TV')],(X,o)=>[icg(X,o,'usb'),pe1(X,o,'No pendrive')]),
+ c_DVR_SMB_ATIVO:v=>ab(v('DVR_SMB_ATIVO'),(X,o)=>[icg(X,o,'tv'),pe1(X,o,'Só nesta TV')],(X,o)=>[g('tv',X+20,50,34,o),P(`M${X+58} 68H${X+74}`,VE,2.400,o),g('server',X+80,50,34,o),pe1(X,o,'TV e pasta da rede')]),
+ c_GUIA_FONTE:(v,x)=>[[['Xtream',AZ],['M3U',AM],['Stalker','#9B8CFF'],['Add-ons',VE]].map((q,i)=>{const on=v('GUIA_FONTE')<.5||v('GUIA_FONTE')==i+1;return [R(40,24+i*32,240,26,7,L,on?.14:.04),C(56,37+i*32,5,q[1],on?1:.3),T(70,30.500+i*32,150,q[0],12,L,on?1:.35,600),on?ok(262,37+i*32):[]]}),T(24,160,272,x('GUIA_FONTE'),15,L,1,700,'center')],
+ c_ABRIR_TOCANDO:v=>ab(v('ABRIR_TOCANDO'),(X,o)=>[icg(X,o,'house'),pe1(X,o,'Tela inicial')],(X,o)=>[tvz(X,o),F(`M${X+59} 59L${X+77} 70L${X+59} 81Z`,L,o),pe1(X,o,'Minha noite')]),
+ c_GUIA_PREVIA_DESTACAR:v=>ab(v('GUIA_PREVIA_DESTACAR')>.5,(X,o)=>[canalL(X,32,o,'Um HD',.28),R(X+36,60,60,38,5,'#2B2D34',o),I(X+38,62,56,34,4,2,o)],(X,o)=>[canalL(X,32,o,'Um HD',.28),C(X+66,80,17,L,o*.16),T(X+49,73,34,'OK',12,L,o,700,'center')],'Ao destacar','Ao selecionar'),
+ c_GUIA_ORDEM:v=>ab(v('GUIA_ORDEM')>.5,(X,o)=>[T(X+10,28,100,'Filmes',9,L,o*.7,600),canalL(X,40,o,'Um HD'),T(X+10,68,100,'Esportes',9,L,o*.7,600),canalL(X,80,o,'Dois FHD')],(X,o)=>[T(X+10,28,100,'Sala',9,L,o*.7,600),canalL(X,40,o,'Um HD'),T(X+10,68,100,'Quarto',9,L,o*.7,600),canalL(X,80,o,'Dois FHD')],'Categoria','Conta'),
+ c_GUIA_DIAS:(v,x)=>{const n=[1,3,7][v('GUIA_DIAS')];return [seq(7).map(i=>[R(20+i*41,44,35,64,8,i<n?AZ:L,i<n?.85:.07),T(20+i*41,54,35,['S','T','Q','Q','S','S','D'][i],11,i<n?K:L,i<n?.7:.4,600,'center'),T(20+i*41,74,35,String(i+22),17,i<n?K:L,i<n?1:.4,700,'center')]),T(24,136,272,x('GUIA_DIAS'),18,L,1,700,'center')]},
+ c_TELA_INICIAL:v=>ab(v('TELA_INICIAL')>.5,(X,o)=>[tvz(X,o),[0,1,2,3].map(i=>R(X+20+i*24,82,20,14,3,L,o*.7))],(X,o)=>[R(X+14,38,104,64,7,'#2B2D34',o),[0,1,2,3].map(i=>[R(X+20,45+i*13,20,9,3,L,o*.5),R(X+44,45+i*13,[30,44,20,38][i],9,3,L,o*.22),R(X+78+(i%2)*12,45+i*13,[34,20,34,20][i],9,3,L,o*.22)]),P(`M${X+62} 42V98`,MAG,1.600,o)],'Home','Guia ao vivo'),
+ c_LIVETV_MODO:(v,x)=>tresT(v('LIVETV_MODO'),['Padrão','Sem faixas','Payload de live'],(k,X,o)=>[T(X,50,92,['A','B','C'][k],38,L,o,700,'center')]),
+ c_LIVETV_PROXY:v=>ab(v('LIVETV_PROXY'),(X,o)=>[seq(4).map(i=>R(X+14+i*27,60,20,20,4,L,o*.5)),pe1(X,o,'Pedaços HLS')],(X,o)=>[R(X+14,60,104,20,4,VE,o),pe1(X,o,'Fluxo TS contínuo')]),
+ c_XTREAM_CONEXOES:(v,x)=>tresT(v('XTREAM_CONEXOES'),['Automático','Ligado','Desligado'],(k,X,o)=>k<.5?g('wand-sparkles',X+28,56,36,o):[g('tv',X+30,40,32,o),k<1.5?T(X,90,92,'1 conexão',10,L,o,600,'center'):T(X,90,92,'Várias',10,L,o,600,'center')]),
+ c_LIVETV_RES:(v,x)=>[[['4K',100],['1080p',78],['720p',56],['SD',36]].map((q,i)=>[B(160-q[1],24,q[1]*2,q[1]*1.12,8,v('LIVETV_RES')==i+1?AZ:L,v('LIVETV_RES')==i+1?3:1.200,v('LIVETV_RES')==i+1?1:.3)]),T(24,154,272,x('LIVETV_RES'),17,L,1,700,'center')],
+ c_LOG_REDE:v=>ab(v('LOG_REDE'),(X,o)=>[icg(X,o,'tv'),pe1(X,o,'Só na TV')],(X,o)=>[g('tv',X+16,48,34,o),g('wifi',X+56,56,18,o,VE),g('smartphone',X+80,48,34,o),pe1(X,o,'Abre no celular')]),
+ c_DIAGNOSTICS_QR:v=>ab(v('DIAGNOSTICS_QR'),(X,o)=>[icg(X,o,'file-text')],(X,o)=>[icg(X,o,'qr-code',L,48)]),
+});
+const canos=(k,s,ico)=>[g('cloud',30,64,40),g(ico,250,64,40),seq(4).map(i=>k>i-.5?[P(`M78 ${48+i*24}H240`,AZ,5),C(112+i*32,48+i*24,3.500,L)]:P(`M78 ${48+i*24}H240`,L,2,.15)),T(24,154,272,s,19,L,1,700,'center')];

@@ -494,6 +494,9 @@ long stream_pontos(const Stream *s);
 // UMA resposta para o cartao (MP4/MKV) e para o anuncio ao video
 // (video_definir_mp4), que decide se a tela/sonda do Dolby Vision em MKV entra.
 int  stream_e_mp4(const Stream *s);
+// TV (Fluxo 11): as marcas de formato numa fileira (devolve a largura) e "4K HDR10".
+float stream_marcas_fileira(const Stream *s, float x, float yc, float cap, float max, int res, float f, float a);
+void  stream_qualidade_texto(const Stream *s, char *b, size_t n);
 // R9b: o que a tela mostra (1/0; -1 = desconhecido, o padrao, nao penaliza).
 void stream_definir_tela(int hdr, int dv);
 /* Observed hardware capability, -1 when the backend has not reported it. */

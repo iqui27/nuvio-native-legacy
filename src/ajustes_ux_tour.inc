@@ -1,30 +1,30 @@
 // Functional tour: settings routes reuse the v4 focus and draft editor.
-typedef struct { int op; const char *tit, *txt; int novo; const char *curto, *txCurto; } TourCartao;   // curto: o da grade da TV
+typedef struct { int op; const char *tit, *txt; int novo; const char *curto, *txCurto, *img; } TourCartao;   // curto: o da grade da TV; img: art/ajustes/tour, NULL = o desenho da opcao
 #define TOUR_NOVO_DIAS 30
 static const TourCartao TOUR[] = {
 #ifdef NV_ANDROID
-  { AJ_LEG_SYNC_AUDIO, "Legendas que se acertam sozinhas", "Baixa e sincroniza a legenda pelo áudio, sem mexer no atraso.", 0, "Legenda que se acerta", "Sincronia automática da legenda pelo áudio" },
+  { AJ_LEG_SYNC_AUDIO, "Legendas que se acertam sozinhas", "Baixa e sincroniza a legenda pelo áudio, sem mexer no atraso.", 0, "Legenda que se acerta", "Sincronia automática da legenda pelo áudio", "legenda-sincronia" },
 #else
-  { AJ_LEG_SYNC_AUTO, "Legendas que se acertam sozinhas", "Baixa e sincroniza a legenda pelo áudio, sem mexer no atraso.", 0, "Legenda que se acerta", "Sincronia automática da legenda pelo áudio" },
+  { AJ_LEG_SYNC_AUTO, "Legendas que se acertam sozinhas", "Baixa e sincroniza a legenda pelo áudio, sem mexer no atraso.", 0, "Legenda que se acerta", "Sincronia automática da legenda pelo áudio", "legenda-sincronia" },
 #endif
-  { AJ_LEG_LINGUA2, "Duas legendas ao mesmo tempo", "Para aprender idioma ou assistir com quem lê outra língua.", 0, "Duas legendas", "Uma segunda legenda em outro idioma" },
-  { AJ_SEEKR_LIGADO, "Miniatura ao avançar", "Veja a cena antes de soltar o botão. Funciona no próprio aparelho, com OpenSeek ou com Seekr.", 1, NULL, "Veja a cena antes de soltar o botão" },
-  { AJ_PERFIL_ATIVO, "Cada pessoa com o seu Nuvio", "Perfis com ajustes próprios, perfil infantil com trava e cópia de ajustes.", 0, "Perfis", "Cada pessoa com o seu gosto e o seu progresso" },
-  { AJ_XTREAM_SERVIDOR, "TV ao vivo com guia", "Canais do provedor, grade de programação e zapping com CH+ e CH−.", 0, "TV ao vivo", "Xtream, M3U e Stalker no Guia de TV" },
-  { AJ_JF_LIGADO, "Seu servidor de mídia", "Veja na Home os filmes e séries do seu Jellyfin, Emby ou Plex. Ainda é experimental.", 0, "Servidor de mídia", "Plex, Jellyfin e Emby na Biblioteca" },
-  { AJ_ATMOS, "Som Dolby Atmos", "Fontes com Atmos passam na frente da fila. O som final depende da sua TV ou caixa.", 0, "Dolby Atmos", "Som em Atmos quando a TV e a fonte permitem" },
-  { AJ_MODO_NOITE, "Modo noite", "Sobe as vozes e segura explosões, ou prefere a faixa estéreo.", 1, NULL, "Diálogos claros sem picos de volume" },
-  { AJ_RELOGIO, "Avisos e Salvos no CH+ ou AZUL", "A pílula do canto guarda o episódio pela metade, estreias e enquetes.", 0, "Avisos e Salvos", NULL },
-  { AJ_FONTE_PRIORIDADE, "Fonte escolhida do seu jeito", "Só os add-ons que você quer e um limite de tamanho para poupar internet.", 0, "Fonte do seu jeito", "Só os add-ons que você quer, com limite de tamanho" },
-  { AJ_DTS_AC3, "Dolby Vision e DTS nesta TV", "Na LG: MKV em Dolby Vision e DTS convertido para 5.1. Na Samsung, veja o que dá.", 0, "Dolby Vision e DTS", "O que esta TV toca em Dolby Vision e em DTS" },
-  { AJ_PERFIL_PESQ, "Meu perfil público", "Amigos do Nuvio além do Trakt. Perfil público só se você ligar.", 0 },
-  { AJ_TAM_MAX, "Economizar dados", "Fontes maiores que o limite vão para o fim da fila. Bom para quem tem internet com franquia.", 0, NULL, "Fontes acima do limite vão para o fim da fila" },
-  { AJ_ESMAECER, "Tela de descanso", "Vitrine do seu catálogo, Relógio com a próxima estreia, ou só escurecer. Nunca entra com algo tocando.", 0, NULL, "Vitrine, relógio ou só escurecer com a TV parada" },
-  { -1, "Assistir Juntos", "Escolha um título na Biblioteca. Abra Assistir Juntos na página do título.", 0 },
-  { AJ_DV_MKV, "Dolby Vision em MKV nas TVs LG (experimental)", "Deixa tocar fontes em Dolby Vision quando a TV aceita.", 0, "Dolby Vision em MKV", NULL },
-  { AJ_QUALIDADE, "Qualidade de vídeo", "Escolha até que resolução o Nuvio busca. Ele escolhe a melhor fonte dentro desse teto.", 0, NULL, "Até que resolução o Nuvio busca a melhor fonte" },
-  { AJ_HOME_LAYOUT, "Layout da Home", "Moderna, Padrão ou Dinâmica, no estilo Apple TV. Troque quando quiser, sem perder nada.", 0, NULL, "Moderna, Padrão ou Dinâmica, sem perder nada" },
-  { AJ_HERO_TRAILER, "Trailer no destaque", "Com o foco parado no destaque, o trailer toca no lugar da arte. Mexeu o foco, a arte volta.", 0, NULL, "O trailer toca no lugar da arte com o foco parado" },
+  { AJ_LEG_LINGUA2, "Duas legendas ao mesmo tempo", "Para aprender idioma ou assistir com quem lê outra língua.", 0, "Duas legendas", "Uma segunda legenda em outro idioma", "duas-legendas" },
+  { AJ_SEEKR_LIGADO, "Miniatura ao avançar", "Veja a cena antes de soltar o botão. Funciona no próprio aparelho, com OpenSeek ou com Seekr.", 1, NULL, "Veja a cena antes de soltar o botão", "miniatura" },
+  { AJ_PERFIL_ATIVO, "Cada pessoa com o seu Nuvio", "Perfis com ajustes próprios, perfil infantil com trava e cópia de ajustes.", 0, "Perfis", "Cada pessoa com o seu gosto e o seu progresso", "perfis" },
+  { AJ_XTREAM_SERVIDOR, "TV ao vivo com guia", "Canais do provedor, grade de programação e zapping com CH+ e CH−.", 0, "TV ao vivo", "Xtream, M3U e Stalker no Guia de TV", "tv-ao-vivo" },
+  { AJ_JF_LIGADO, "Seu servidor de mídia", "Veja na Home os filmes e séries do seu Jellyfin, Emby ou Plex. Ainda é experimental.", 0, "Servidor de mídia", "Plex, Jellyfin e Emby na Biblioteca", "servidor" },
+  { AJ_ATMOS, "Som Dolby Atmos", "Fontes com Atmos passam na frente da fila. O som final depende da sua TV ou caixa.", 0, "Dolby Atmos", "Som em Atmos quando a TV e a fonte permitem", "atmos" },
+  { AJ_MODO_NOITE, "Modo noite", "Sobe as vozes e segura explosões, ou prefere a faixa estéreo.", 1, NULL, "Diálogos claros sem picos de volume", "modo-noite" },
+  { AJ_RELOGIO, "Avisos e Salvos no CH+ ou AZUL", "A pílula do canto guarda o episódio pela metade, estreias e enquetes.", 0, "Avisos e Salvos", NULL, "avisos-salvos" },
+  { AJ_FONTE_PRIORIDADE, "Fonte escolhida do seu jeito", "Só os add-ons que você quer e um limite de tamanho para poupar internet.", 0, "Fonte do seu jeito", "Só os add-ons que você quer, com limite de tamanho", "fonte" },
+  { AJ_DTS_AC3, "Dolby Vision e DTS nesta TV", "Na LG: MKV em Dolby Vision e DTS convertido para 5.1. Na Samsung, veja o que dá.", 0, "Dolby Vision e DTS", "O que esta TV toca em Dolby Vision e em DTS", "dolby-vision" },
+  { AJ_PERFIL_PESQ, "Meu perfil público", "Amigos do Nuvio além do Trakt. Perfil público só se você ligar.", 0, NULL, NULL, "perfil-publico" },
+  { AJ_TAM_MAX, "Economizar dados", "Fontes maiores que o limite vão para o fim da fila. Bom para quem tem internet com franquia.", 0, NULL, "Fontes acima do limite vão para o fim da fila", "economizar" },
+  { AJ_ESMAECER, "Tela de descanso", "Vitrine do seu catálogo, Relógio com a próxima estreia, ou só escurecer. Nunca entra com algo tocando.", 0, NULL, "Vitrine, relógio ou só escurecer com a TV parada", "descanso" },
+  { -1, "Assistir Juntos", "Escolha um título na Biblioteca. Abra Assistir Juntos na página do título.", 0, NULL, NULL, "juntos" },
+  { AJ_DV_MKV, "Dolby Vision em MKV nas TVs LG (experimental)", "Deixa tocar fontes em Dolby Vision quando a TV aceita.", 0, "Dolby Vision em MKV", NULL, "dv-mkv" },
+  { AJ_QUALIDADE, "Qualidade de vídeo", "Escolha até que resolução o Nuvio busca. Ele escolhe a melhor fonte dentro desse teto.", 0, NULL, "Até que resolução o Nuvio busca a melhor fonte", "qualidade" },
+  { AJ_HOME_LAYOUT, "Layout da Home", "Moderna, Padrão ou Dinâmica, no estilo Apple TV. Troque quando quiser, sem perder nada.", 0, NULL, "Moderna, Padrão ou Dinâmica, sem perder nada", "layout" },
+  { AJ_HERO_TRAILER, "Trailer no destaque", "Com o foco parado no destaque, o trailer toca no lugar da arte. Mexeu o foco, a arte volta.", 0, NULL, "O trailer toca no lugar da arte com o foco parado", "trailer" },
   { AJ_TEMA, "Cor de destaque", "Troque a cor do botão em foco e das marcas de estado. O texto sempre fica legível.", 0, NULL, "A cor do botão em foco e das marcas de estado" },
   { AJ_LEG_TEMPORARIA, "Legenda ao silenciar ou voltar", "Aparece sozinha ao recuar alguns segundos ou deixar no mudo.", 1, "Legenda ao silenciar", NULL },
   { AJ_PAUSA_AMBIENTE, "Tela ambiente ao pausar", "Mostra a arte do título em tela cheia por baixo da ficha de pausa.", 1 },
@@ -88,7 +88,7 @@ int tourNovoJanela(long inicio, long agora) {
 static int tourNovo(int i) { return TOUR[i].novo && tourNovoJanela(tourInicio, (long)time(NULL)); }
 static void tourSair(void);
 static void tourIr(int i, int editar) {
-  if (!tourDisponivel(i)) return;
+  if (!tourDisponivel(i) || pfBloqueado()) return;
   if (TOUR[i].op < 0) { pediuTela = GT_BIBLIOTECA; tourSair(); return; }
   uxAbrirOp = TOUR[i].op; uxAbrirEdicao = editar;
   tourAberto = 0; tourPend = 1;
@@ -96,6 +96,8 @@ static void tourIr(int i, int editar) {
 void tourLigar(int i) { tourIr(i, 1); }
 void tourOnde(int i) { tourIr(i, 0); }
 
+static int seTourEvento(const SDL_Event *e);
+static void seEsquecer(void);
 static void tourAbrir(void) {
   char *s = dados_ler("tour-visto.txt");
   tourInicio = s ? atol(s) : 0;
@@ -112,8 +114,16 @@ static void tourAbrir(void) {
   tourRol = tourRolV = tourRolAlvo = 0;
   tourVis = tourVisV = tourBtnA = 0;
   memset(tourFocoA, 0, sizeof tourFocoA);
+  seReset(0);
 }
 static void tourSair(void) { tourAberto = 0; focoIndice = 1; triUtil = TRI_U_NADA; triIlha = TRI_CHIPS; triChip = TRI_C_TOUR; }
+
+// Fecha sem animar e esquece a resposta: a pagina e de uma visita e de um perfil so.
+static void tourDescartar(void) {
+  tourAberto = tourPend = uxAbrirEdicao = 0;
+  tourVis = tourVisV = 0;
+  seEsquecer();
+}
 
 static float pgMola(float *v, float x, float alvo, float dt, float w);
 static float pgRampa(float v, float alvo, float dt, float ms);
@@ -150,15 +160,17 @@ static void tourMirar(void) {
   int r = tourFoco / TOUR_COLS;
   if (r < tourTopo) tourTopo = r;
   else if (r > tourTopo + 1) tourTopo = r - 1;
-  tourRolAlvo = tourTopo * (triBladeLayout() ? 424.0f : TOUR_CH + TOUR_GAP);   // TT_LIN na TV
+  tourRolAlvo = tourTopo * (triBladeLayout() ? 432.0f : TOUR_CH + TOUR_GAP);   // TT_LIN na TV
 }
 static int tourSeta(SDL_Keycode k) {
+  if (triBladeLayout()) return k==SDLK_LEFT || k==SDLK_RIGHT || k==SDLK_UP || k==SDLK_DOWN;   // a barra do Sense e a resposta tambem sao daqui
   return k==SDLK_LEFT || k==SDLK_RIGHT ||
     (k==SDLK_DOWN && tourFoco+TOUR_COLS<TOUR_N) ||
     (k==SDLK_UP && tourFoco>=TOUR_COLS);
 }
 static void tourEvento(const SDL_Event *e) {
   SDL_Keycode k;
+  if (e && seTourEvento(e)) return;
   if (!e || e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   if (guiaVoltar(k, e)) { tourSair(); return; }

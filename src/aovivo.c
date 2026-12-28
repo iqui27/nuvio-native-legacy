@@ -7,6 +7,8 @@
 // --- zapping ------------------------------------------------------------------
 void aovivo_zap_apertar(AoVivoZap *z, int dir, Uint32 agora) {
   if (!z || !dir) return;
+  z->sozinho = !z->pend && (!z->visto || (Uint32)(agora - z->ultimo) >= AV_ZAP_SOZINHO_MS);
+  z->visto = 1;
   z->pend += dir > 0 ? 1 : -1;
   if (z->pend > AV_ZAP_MAX) z->pend = AV_ZAP_MAX;
   if (z->pend < -AV_ZAP_MAX) z->pend = -AV_ZAP_MAX;
@@ -15,7 +17,7 @@ void aovivo_zap_apertar(AoVivoZap *z, int dir, Uint32 agora) {
 
 int aovivo_zap_pronto(AoVivoZap *z, Uint32 agora, int *offset) {
   if (!z || !z->pend) return 0;
-  if ((Uint32)(agora - z->ultimo) < AV_ZAP_MS) return 0;
+  if (!z->sozinho && (Uint32)(agora - z->ultimo) < AV_ZAP_MS) return 0;
   if (offset) *offset = z->pend;
   z->pend = 0;
   return 1;

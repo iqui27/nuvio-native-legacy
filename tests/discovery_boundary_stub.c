@@ -17,6 +17,7 @@ __attribute__((weak)) int caca_por_chave(const char *chave) { (void)chave; retur
 __attribute__((weak)) int caca_itens(int i, int soFaltam, void *dst, int max) { (void)i;(void)soFaltam;(void)dst;(void)max; return 0; }
 __attribute__((weak)) int cat_indice_titulo(const char *id, int i) { (void)id;(void)i;return -1; }
 __attribute__((weak)) const CatEp *cat_episodio(int i, int e) { (void)i;(void)e;return NULL; }
+__attribute__((weak)) const CatEp *cat_episodios(int i, int *n) { (void)i;*n=0;return NULL; }
 __attribute__((weak)) int ajustes_fonte_biblioteca(void) { return 0; }
 __attribute__((weak)) int ajustes_nota_episodio(int f) { (void)f;return 1; }
 __attribute__((weak)) int ajustes_ocultar_nao_lancados(void) { return 0; }

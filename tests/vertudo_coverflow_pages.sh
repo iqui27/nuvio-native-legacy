@@ -17,18 +17,19 @@ def function(name):
 code = r'''
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #define VT_UI_MAX 32
 #define VT_LAY_FLUXO 2
-typedef struct { char imdb[64], tipo[8]; long tmdb; int year; } CatItem;
+typedef struct { char imdb[64], tipo[8]; long tmdb; int year, nota; } CatItem;
 typedef struct { char id[64], tipo[8]; long tmdb; } VtChave;
 static CatItem items[VT_UI_MAX];
 static int n, done, lay=VT_LAY_FLUXO, foco, focoLembrado=-1;
 static int order[VT_UI_MAX], orderN=-1, celLay=-1, celN, hold;
 static unsigned revision, gradeRevisao;
 static int gradeRevisaoValida, fluxoPendente;
-static VtChave focoChave, fluxoChaves[VT_UI_MAX];
-static int fluxoChavesN;
+static VtChave focoChave, *fluxoChaves;
+static int fluxoChavesN, fluxoChavesCap;
 static int nItens(void) { return n; }
 static unsigned desc_vertudo_revisao(void) { return revision; }
 static int desc_vertudo_fim(void) { return done; }
@@ -37,9 +38,13 @@ static int itemDaLista(int i, CatItem *out) { if(i<0 || i>=n) return 0; *out=ite
 static int viewItem(int i, CatItem *out) { return itemDaLista(i<orderN?order[i]:i,out); }
 static int yearOf(const CatItem *it) { return it->year; }
 static void ctxhold_cancelar(int *p) { (void)p; }
+static int cpPorNota(void) { return 0; }
+static int cpAtivo(void) { return 0; }
+static void cpVirarAchar(int count, unsigned rev) { (void)count; (void)rev; }
+static int imdbnota_obter(const char *id, int nota, int serie) { (void)id; (void)serie; return nota; }
 static int precisaMontar(int count) { return celLay!=lay || celN!=count; }
 '''
-code += '\n'.join(function(f) for f in ('guardarChave','mesmaChave','lembrarFoco','ordenar'))
+code += '\n'.join(function(f) for f in ('fluxoChavesCabe','guardarChave','mesmaChave','lembrarFoco','ordenar'))
 code += r'''
 static void montar(int count) {
   if(count!=orderN) ordenar(count);

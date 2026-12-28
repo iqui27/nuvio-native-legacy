@@ -13,6 +13,9 @@
 #include <sys/time.h>
 #include <errno.h>
 #include <unistd.h>
+#ifdef _WIN32
+#define lstat stat
+#endif
 
 #ifdef __EMSCRIPTEN__
 int directcache_ativo(void) { return 0; }
@@ -22,6 +25,7 @@ const char *directcache_preparar(const char *url, const char *cabecalhos, char *
   return buf ? buf : url;
 }
 void directcache_encerrar(void) {}
+void directcache_limpar(const char *volume) { (void)volume; }
 #else
 
 #define DC_MAX_BYTES_PADRAO (8ull << 30)
@@ -153,6 +157,8 @@ static void expurgarTeto(const char *dir, unsigned long long teto, const char *p
     snprintf(ent[ne].nome, sizeof ent[ne].nome, "%s", n);
 #ifdef __APPLE__
     ent[ne].mt = st.st_mtimespec;  /* macOS: so nos testes do Mac */
+#elif defined(_WIN32)
+    ent[ne].mt = (struct timespec){.tv_sec = st.st_mtime};
 #else
     ent[ne].mt = st.st_mtim;
 #endif
@@ -351,6 +357,25 @@ void directcache_encerrar(void) {
   jobUrl[0] = jobPart[0] = jobFinal[0] = 0;
   jobServindo[0] = 0;
   pthread_mutex_unlock(&trava);
+}
+
+void directcache_limpar(const char *volume) {
+  char dir[760], path[900];
+  struct dirent *de;
+  struct stat st;
+  DIR *d;
+  if (!volume || !volume[0] || snprintf(dir, sizeof dir, "%s/wa", volume) >= (int)sizeof dir) return;
+  if (!(d = opendir(dir))) return;
+  pthread_mutex_lock(&trava);
+  if (!jobRodando) limparPartAntigos(dir);
+  while ((de = readdir(d))) {
+    const char *n = de->d_name;
+    if (!n[0] || n[strspn(n, "0123456789")] || (jobServindo[0] && !strcmp(n, jobServindo))) continue;   // os nossos sao so digitos (fnv)
+    snprintf(path, sizeof path, "%s/%s", dir, n);
+    if (lstat(path, &st) == 0 && S_ISREG(st.st_mode)) unlink(path);
+  }
+  pthread_mutex_unlock(&trava);
+  closedir(d);
 }
 
 #endif

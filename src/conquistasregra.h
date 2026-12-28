@@ -43,7 +43,7 @@ typedef struct {
   int n;
 } CqEstado;
 
-// Mesmo regex do servidor: ^(dir|ator|saga|top|trakt|trilha):[A-Za-z0-9._/-]{1,80}$
+// Mesmo regex do servidor: ^(dir|ator|mus|fot|saga|top|trakt|trilha):[A-Za-z0-9._/-]{1,80}$
 int  cqregra_chave_valida(const char *chave);
 
 // Nivel de uma trilha: 1 = ao menos um filme, 2 = metade, 3 = 75%, 4 = todos,

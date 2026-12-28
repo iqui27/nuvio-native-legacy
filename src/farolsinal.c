@@ -16,6 +16,11 @@
 // K_VEZ e K_GESTO dividem o dominio das vezes assistidas: o eco que a conta
 // devolve de um gesto manual (ou a entrada do player que chega DEPOIS do
 // check otimista) casa pela hb e vira ajuste, nunca segundo credito.
+#ifdef _WIN32
+#define NV_LINK nv_link
+#else
+#define NV_LINK link
+#endif
 #include "farolsinal.h"
 #include "senserede.h"
 #include "dados.h"
@@ -2258,6 +2263,8 @@ static int destinoRegular(const char *cam, int *existe, struct stat *st) {
 static struct timespec destinoMtime(const struct stat *st) {
 #ifdef __APPLE__
   return st->st_mtimespec;
+#elif defined(_WIN32)
+  return (struct timespec){.tv_sec = st->st_mtime};
 #else
   return st->st_mtim;
 #endif
@@ -2316,7 +2323,7 @@ static int preparaLoteDisco(LoteDisco *lote, const char *dir, int perfil,
     if (!lote->arq[i].tinhaDestino) continue;
     const char *cam = lote->arq[i].cam, *bak = lote->arq[i].bak;
     struct stat st;
-    if (link(cam, bak) == 0) {
+    if (NV_LINK(cam, bak) == 0) {
       lote->arq[i].temBak = 1;
       if (stat(bak, &st) || !S_ISREG(st.st_mode)) goto falha;
     } else {

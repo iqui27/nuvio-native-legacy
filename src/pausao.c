@@ -107,6 +107,11 @@ static int   semIlhaModo;      // P3-F10 (F11-08): suprime plrilha_pedir("Pausad
 static char  senseTexto[160];  // resumo de estado exibido na Linha Nuvio Sense D6
 static int   senseAlerta;      // 1 = estado de alerta (ponto ambar em destaque)
 
+// O painel novo da TV (pausao_tv.inc) tem o proprio foco: acoes, Sense, elenco e comentario.
+static int senseFoco, temSense, comFoco, elFoco;
+static int ptvAtivo(void);
+static int ptvTecla(SDL_Keycode k);
+
 static int pausaoReduzido(void) {
   return ajustes_animacoes_reduzidas() || anim_politica_reduzida;
 }
@@ -128,6 +133,7 @@ static float pausaoFadeLinear(float atual, float alvo, float dt, float durMs) {
 }
 
 static void painelResetInteracao(void) {
+  senseFoco = temSense = comFoco = elFoco = 0;
   int i;
   acaoIdx = 0;
   focoZona = PAUSAO_FOCO_ACOES;
@@ -459,7 +465,8 @@ static void passoComentario(int d) {
   base = comManual >= 0 && comManual < ultimoNCom ? comManual : comAtualVisivel;
   novo = (base + d + ultimoNCom) % ultimoNCom;
   comManual = novo;
-  focoZona = PAUSAO_FOCO_COM;
+  if (ptvAtivo()) { senseFoco = 0; comFoco = 1; }   // o painel da TV tem o proprio foco; focoZona fica nas acoes
+  else focoZona = PAUSAO_FOCO_COM;
   iniciarTrocaComentario(novo);
 }
 
@@ -479,6 +486,8 @@ int pausao_evento(const SDL_Event *e) {
     return PAUSAO_RETOMAR;
   }
 
+  if (ptvAtivo()) { int t = ptvTecla(k); if (t >= 0) return t; }
+
   // Modo Ambiente (F11-09): a pilula "Ver quadro" esta em foco; OK devolve o quadro P3.
   if (ambAlfa > 0.5f && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
     ambOverride = -1;
@@ -487,7 +496,7 @@ int pausao_evento(const SDL_Event *e) {
 
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = (k == SDLK_RIGHT) ? 1 : -1;
-    if (focoZona == PAUSAO_FOCO_COM) {
+    if (focoZona == PAUSAO_FOCO_COM || (ptvAtivo() && comFoco)) {
       if (ultimoNCom > 1) passoComentario(d);
       return PAUSAO_INTERNO;
     }
@@ -534,11 +543,11 @@ int pausao_evento(const SDL_Event *e) {
   }
 
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-    if (focoZona == PAUSAO_FOCO_SENSE) {
+    if (focoZona == PAUSAO_FOCO_SENSE || (ptvAtivo() && senseFoco)) {
       sensePedido = 1;
       return PAUSAO_SENSE;
     }
-    if (focoZona == PAUSAO_FOCO_COM) {
+    if (focoZona == PAUSAO_FOCO_COM || (ptvAtivo() && comFoco)) {
       if (ultimoNCom > 1) passoComentario(1);
       return PAUSAO_INTERNO;
     }
@@ -617,7 +626,7 @@ static void ponteiroFicha(int a, int b) { (void)a; (void)b; }
 static void ponteiroFichaRetomar(int a, int b) { (void)a; (void)b; if (visivel) acaoPendente = PAUSAO_RETOMAR; }
 static void ponteiroAcaoFocar(int idx, int b) {
   (void)b;
-  if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; focoZona = PAUSAO_FOCO_ACOES; }
+  if (visivel && idx >= 0 && idx < nAcoes) { acaoIdx = idx; focoZona = PAUSAO_FOCO_ACOES; senseFoco = comFoco = elFoco = 0; }
 }
 static void ponteiroAcaoAtivar(int idx, int b) {
   int ac;
@@ -886,6 +895,14 @@ static void desenharTextoComentario(const PcComentario *cm, int idx, int nCom,
 }
 
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena);
+static void ponteiroSense(int i, int b) { (void)i; (void)b; if (visivel && temSense) { senseFoco = 1; comFoco = elFoco = 0; } }
+static void ativarSense(int i, int b) { ponteiroSense(i, b); if (visivel && senseFoco) acaoPendente = PAUSAO_SENSE; }
+#include "pausao_tv.inc"
+int pausao_voltar(void) {
+  if (!visivel || !ptvAtivo() || ptvAmb() <= 0.3f) return 0;
+  ambOverride = -1;
+  return 1;
+}
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void pausao_desenhar(Uint32 agora, const PausaoCena *cena) {
   ESCALA_INI();
@@ -894,6 +911,7 @@ void pausao_desenhar(Uint32 agora, const PausaoCena *cena) {
 }
 
 static void pausao_desenharCorpo_(Uint32 agora, const PausaoCena *cena) {
+  if (ptvAtivo()) { ptvDesenhar(agora, cena); return; }
   const CatItem *c;
   float luzT = pausaoLuzT(agora);
   float a = anim, sobe, altEsq = 0.0f, altDir = 0.0f, hSin = 0.0f, hMeta = 0.0f, lw = 0.0f, lh = 0.0f;

@@ -5,7 +5,22 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.decoder.DecoderInputBuffer
 import androidx.media3.exoplayer.ExoPlaybackException
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
+import java.nio.ByteBuffer
+import kotlin.math.roundToLong
+
+internal object AudioVideoSyncOffset {
+    // Positive audio delay means sound lags the picture. The Media3 video
+    // release clock is media-time based, so scale the wall-clock delay by the
+    // playback speed before shifting the position used only for frame release.
+    fun positionUs(positionUs: Long, delayMs: Int, playbackSpeed: Float): Long {
+        if (delayMs == 0) return positionUs
+        val speed = if (playbackSpeed > 0f) playbackSpeed else 1f
+        return positionUs + (delayMs * 1000.0 * speed).roundToLong()
+    }
+
+}
 
 /** Media3 video renderer with the device-local HDR10+ metadata strip (#605). */
 @UnstableApi
@@ -15,6 +30,8 @@ class Hdr10PlusVideoRenderer(
 ) : MediaCodecVideoRenderer(builder) {
     private var strippedMessages = 0
     private var logged = false
+
+    private val syncExperiment = BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT
 
     @Throws(ExoPlaybackException::class)
     override fun onQueueInputBuffer(buffer: DecoderInputBuffer) {
@@ -33,5 +50,51 @@ class Hdr10PlusVideoRenderer(
             }
         }
         super.onQueueInputBuffer(buffer)
+    }
+
+    @Throws(ExoPlaybackException::class)
+    override fun processOutputBuffer(
+        positionUs: Long,
+        elapsedRealtimeUs: Long,
+        codec: MediaCodecAdapter?,
+        buffer: ByteBuffer?,
+        bufferIndex: Int,
+        bufferFlags: Int,
+        sampleCount: Int,
+        bufferPresentationTimeUs: Long,
+        isDecodeOnlyBuffer: Boolean,
+        isLastBuffer: Boolean,
+        format: androidx.media3.common.Format,
+    ): Boolean {
+        if (!syncExperiment) {
+            return super.processOutputBuffer(
+                positionUs,
+                elapsedRealtimeUs,
+                codec,
+                buffer,
+                bufferIndex,
+                bufferFlags,
+                sampleCount,
+                bufferPresentationTimeUs,
+                isDecodeOnlyBuffer,
+                isLastBuffer,
+                format,
+            )
+        }
+        val delayMs = NvPlayer.nativeAudioAtrasoMs()
+        val posicaoQuadro = AudioVideoSyncOffset.positionUs(positionUs, delayMs, playbackSpeed)
+        return super.processOutputBuffer(
+            posicaoQuadro,
+            elapsedRealtimeUs,
+            codec,
+            buffer,
+            bufferIndex,
+            bufferFlags,
+            sampleCount,
+            bufferPresentationTimeUs,
+            isDecodeOnlyBuffer,
+            isLastBuffer,
+            format,
+        )
     }
 }

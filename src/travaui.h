@@ -100,10 +100,8 @@ void travaui_perfil_entrar(void);
 int  travaui_perfil_evento(const SDL_Event *e);
 void travaui_perfil_atualizar(float dt);
 void travaui_perfil_desenhar(float x, float y, float w, float h, float a);
-// P5 compartilha o título com a porta. Em movimento reduzido, a página
-// traz o próprio título. Sem foco nem alvos durante a volta.
-void travaui_perfil_desenhar_p5(float x, float y, float w, float h, float a, int ativa, int titulo);
-void travaui_perfil_desenhar_saida(float x, float y, float w, float h, float a);
+// Travas: "Assistir" na trava em foco pede a pagina da serie (id do IMDb).
+int  travaui_pediu_serie(char *id, size_t tam);
 // Botao "+ Nova trava" em T6, consumido uma vez.
 int  travaui_pediu_nova_trava(void);
 

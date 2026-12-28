@@ -17,6 +17,7 @@ static void teste_sp_free(void *ptr);
 #define spotpessoa_n teste_pessoas_n
 #define spotpessoa_geracao teste_pessoas_geracao
 #define guia_preparar_busca teste_guia
+#define desc_ficha_curta teste_ficha
 #define guia_logo_desenhar teste_logo
 #define gfx_recorte teste_recorte
 #define tex_obter_larg teste_tex
@@ -28,6 +29,8 @@ static void teste_sp_free(void *ptr);
 #define txt_linha_corta teste_linha_corta
 #define txt_desenhar_alpha teste_texto
 #define txt_tracking teste_tracking
+#define companion_pegar_busca teste_companion
+#define celb_pegar teste_celb
 #ifndef SPOTLIGHT_SOURCE
 #define SPOTLIGHT_SOURCE "../src/spotlight.c"
 #endif
@@ -45,6 +48,8 @@ static char generoDesenhado[160];
 static CatItem publicacao;
 static CatFileira fileiraPublicacao;
 static int publicarNaMontagem, focoDesenhado;
+static int pedidosRede;                       // termos diferentes pedidos aos addons
+static const char *doCompanion, *doQR;        // o que o celular mandou
 static const char *nomeFoco;
 // Intercept only Spotlight's new temporary buffer, not catalogue allocations.
 static int bufferFalhar, bufferPedidos, bufferLiberacoes, bufferVivos;
@@ -69,7 +74,17 @@ static void bufferZerar(void) {
   bufferFalhar = bufferPedidos = bufferLiberacoes = 0;
   ultimoItemLido = -1;
 }
-void teste_buscar(const char *t) { montagens++; snprintf(termo, sizeof termo, "%s", t); }
+void teste_buscar(const char *t) {
+  montagens++; pedidosRede += strcmp(t, termo) != 0;
+  snprintf(termo, sizeof termo, "%s", t);
+}
+static int entregarTexto(const char **de, char *dst, size_t n) {
+  if (!*de) return 0;
+  snprintf(dst, n, "%s", *de); *de = NULL;
+  return 1;
+}
+int teste_companion(char *dst, size_t n) { return entregarTexto(&doCompanion, dst, n); }
+int teste_celb(int dono, char *dst, size_t n) { return dono == CELB_SPOT && entregarTexto(&doQR, dst, n); }
 int teste_alvos(void) { return nAlvosTeste; }
 int teste_n(int a, const char *t) { return !strcmp(t, termo) ? quant[a] : 0; }
 int teste_item(int a, int i, CatItem *it) {
@@ -98,6 +113,8 @@ void teste_pessoas_atualizar(unsigned a) { (void)a; }
 int teste_pessoas_n(const char *t) { (void)t; return 0; }
 unsigned teste_pessoas_geracao(void) { return 0; }
 void teste_guia(void) {}
+static int fichas, fichaIdx = -1;
+void teste_ficha(const int *idx, int n) { fichas += n; fichaIdx = idx[0]; }
 void teste_logo(const char *url, const char *nome, GfxRect r, float w, float h, float c, float a) {
   (void)url; (void)nome; (void)r; (void)w; (void)h; (void)c; (void)a;
 }
@@ -130,6 +147,7 @@ void teste_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float 
   artes++;
   if (r.y + r.h > fimRecorte + 0.1f) cortadas++;
 }
+void perfilCarregadoTeste(void);
 static void check(int ok, const char *msg) {
   printf("%s %s\n", ok ? "PASS" : "FAIL", msg);
   if (!ok) falhas++;
@@ -163,6 +181,8 @@ static void focoImediato(int tipo, const char *msg) {
   lin[ultimo].tipo = tipo;
   strcpy(lin[ultimo].t1, "Alvo do foco");
   nomeFoco = lin[ultimo].t1; focoDesenhado = 0;
+  // A lista da TV mostra mais linhas desde o lote 2: a ultima vai para fora da janela.
+  lin[ultimo].y = fmaxf(lin[ultimo].y, tvAlto() + 10.0f);
   assert(lin[ultimo].y + lin[ultimo].h - scrollY > listaVisivel());
   SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_DOWN;
   spot_evento(&e);
@@ -373,9 +393,12 @@ int main(void) {
   strcpy(lote[0].genero, "Documentary");
   strcpy(lote[1].backdrop, "fundo-novo-A");
   cat_definir_tudo(lote, 2, &cw, 1);
+  kbAnim = 1;   // na TV o genero aparece no melhor resultado grande (teclado aberto)
   desenhaLinha(1, 0, 0, 1);
+  kbAnim = 0;
   check(!strcmp(generoDesenhado, "Drama"), "publicacao entre update e desenho nao mistura titulo e genero");
   spot_atualizar(.016f, 1);
+  spot_atualizar(.016f, 5000);   // passado o prazo do TMDB, que aqui nao responde
   check(lin[1].ref == 1 && !strcmp(lin[1].arte, "fundo-novo-A"),
         "revisao do catalogo atualiza indice e arte sem nova consulta");
 
@@ -384,7 +407,7 @@ int main(void) {
   publicarNaMontagem = 1;
   remontar();
   assert(!publicarNaMontagem && !strcmp(lin[1].arte, "fundo-novo-A"));
-  spot_atualizar(.016f, 2);
+  spot_atualizar(.016f, 6000);
   check(lin[1].ref == 0 && !strcmp(lin[1].arte, publicacao.backdrop),
         "publicacao durante montagem e observada no quadro seguinte");
   // OK chega antes do proximo atualizar (ordem dos eventos no app).
@@ -473,6 +496,164 @@ int main(void) {
   check(spot_aberto() && painel == P_CAMPO && st_estado() == ST_DIGITANDO,
         "Back from native results restores focused field and IME");
   spot_fechar(); st_teste_ligar(0);
+
+  // TEXTO DE FORA DO TECLADO DO APP: letra a letra (celular pareado, teclado do
+  // sistema) respeita a pausa; o texto pronto (Concluir, envio do QR) busca na hora.
+  { static const char *const letras[] = { "si", "sil", "silo" }, *const sis[] = { "Tsi", "Tsil", "Tsilo" };
+    nAlvosTeste = 1; quant[0] = 1; quant[1] = 0; rem[0][0] = item("ttPausa", "series", "2023", 81);
+    for (int modo = 0; modo < 2; modo++) {   // 0 = celular pareado, 1 = teclado do sistema
+      Uint32 t = 100000u + (Uint32)modo * 10000u;
+      termo[0] = 0; aberto = 0; spot_abrir(0); spot_atualizar(1.0f / 60, t); pedidosRede = 0;
+      if (modo) { st_teste_ligar(1); abrirTecladoSis(); }
+      for (int i = 0; i < 3; i++) {
+        if (modo) st_teste_evento(sis[i]); else doCompanion = letras[i];
+        spot_atualizar(1.0f / 60, t += 100u);
+      }
+      check(!strcmp(consulta, "silo") && !pedidosRede, modo ? "teclado do sistema: sem pedido entre as letras" : "celular: sem pedido entre as letras");
+      if (modo) {
+        st_teste_evento("Dsilo"); spot_atualizar(1.0f / 60, t += 16u);
+        check(pedidosRede == 1 && !strcmp(termo, "silo"), "Concluir dentro da pausa busca na hora");
+        st_teste_ligar(0);
+      } else {
+        spot_atualizar(1.0f / 60, t += SP_PAUSA_MS);
+        check(pedidosRede == 1 && !strcmp(termo, "silo"), "celular: um pedido com o texto parado");
+      }
+      for (int q = 0; q < 100; q++) spot_atualizar(1.0f / 60, t += 16u);
+      check(pedidosRede == 1 && painel == P_LISTA && !strcmp(montada, "silo"), "o foco vai para os resultados");
+    }
+    termo[0] = 0; aberto = 0; spot_abrir(0); spot_atualizar(1.0f / 60, 130000u); pedidosRede = 0;
+    quant[0] = 0; doQR = "zzqr"; spot_atualizar(1.0f / 60, 130016u);   // nada parecido no catalogo local
+    check(pedidosRede == 1 && painel == P_CAMPO, "envio do QR busca na hora");
+    quant[0] = 1;
+    for (int q = 0; q < 100; q++) spot_atualizar(1.0f / 60, 130032u + (Uint32)q * 16u);
+    check(painel == P_LISTA, "resposta que chega depois do envio leva o foco");
+    nAlvosTeste = 2; spot_fechar(); }
+
+  // TECLADO COMUM COM A BUSCA (lote 2): o campo nao anda, a ilha do teclado tem a
+  // mesma altura em qualquer alfabeto e nenhuma tecla sai dela.
+  { aberto = 0; spot_abrir(0);
+    ESCALA_MIN_INI(SP_ESCALA_MIN);
+    const float bx = SP_BX, bw = SP_BW, alt = alturaTeclado();
+    int dentro = 1, juntas = 1, seis = 1;
+    okCampo();
+    for (int q = 0; q < 60; q++) spot_atualizar(1.0f / 60, (unsigned)q);
+    check(kbAberto && SP_BX == bx && SP_BW == bw, "abrir o teclado nao move nem alarga o campo");
+    check(SP_CORPO_Y + corpoAlvo() <= NV_TELA_H, "a ilha do teclado cabe na tela");
+    for (int passo = 0; passo < 4; passo++) {   // latino, arabe, cirilico (ou o inverso), sinais
+      if (passo == 3) { pagSim = 1; kbMontar(); }
+      seis &= kbFil == 6 && alturaTeclado() == alt;
+      for (int f = 0; f <= kbFil; f++) {
+        float dir = 0;
+        for (int c = 0; c < kbColunas(f); c++) {
+          GfxRect t = teclaRect(f, c);
+          dentro &= t.w > 0 && t.x >= SP_KB_X - .1f && t.x + t.w <= SP_KB_X + SP_KB_W + .1f;
+          dir = fmaxf(dir, t.x + t.w);
+        }
+        if (f == 0 || f == kbFil) juntas &= fabsf(dir - (SP_KB_X + SP_KB_W)) < .2f;
+      }
+      if (passo < 2) { kbF = kbFil; kbC = 4; aplicarTecla(); }
+      if (passo == 2) { kbF = kbFil; kbC = 4; aplicarTecla(); check(layoutKb == KB_LAYOUT_LATINO, "tres trocas voltam ao latino"); }
+    }
+    check(seis, "todo alfabeto usa seis fileiras e a mesma altura");
+    check(dentro && juntas, "teclas dentro da ilha e fileiras ate a borda");
+    kbF = kbFil; kbC = 3; aplicarTecla(); check(!pagSim, "abc sai da pagina de sinais");
+    layoutKb = KB_LAYOUT_ARABE; kbMontar(); kbF = 0; kbC = 0;
+    kbMover(-1, 0); check(kbC == 1, "arabe: Esquerda segue o desenho");
+    aplicarTecla(); check(!strcmp(consulta, "\xd8\xa8"), "arabe digita a letra em foco");
+    // PREVIA (prancha "resultado em foco"): toma o lugar do teclado, um de cada vez.
+    layoutKb = KB_LAYOUT_LATINO; kbMontar();
+    quant[0] = 2; quant[1] = 0;
+    rem[0][0] = item("ttPrevA", "movie", "2021", 60); rem[0][1] = item("ttPrevB", "movie", "2015", 89);
+    snprintf(consulta, sizeof consulta, "silo"); nConsulta = 4; remontar();
+    { int junto = 0; float alto;
+      for (int q = 0; q < 90; q++) spot_atualizar(1.0f / 60, 300u + (unsigned)q);
+      alto = corpoH;
+      check(kbAberto && prevA == 0, "com o teclado aberto nao ha previa");
+      fichas = 0;
+      entrarLista();
+      for (int q = 0; q < 90; q++) { spot_atualizar(1.0f / 60, 400u + (unsigned)q); junto |= prevA > .3f && kbAnim > .3f; }
+      check(!kbAberto && prevA == 1 && !strcmp(prevL.chave, lin[focoL].chave), "o resultado em foco vira a previa");
+      check(!junto && corpoH > alto + SP_R(100) && fabsf(corpoH - tvAlto()) < 1.0f, "teclado e previa nao se sobrepoem e os resultados descem ate as dicas");
+      check(SP_CORPO_Y + tvAlto() < NV_TELA_H - SP_R(71) - 14.0f - SP_R(8), "a ilha alta nao encosta nas dicas");
+      { int nr = buscasrec_n(); const BuscaCapa *c;   // a capa segue o termo, sobrevive ao disco e sai com ele
+        buscasrec_registrar("teste capa"); buscasrec_vestir("teste capa", "https://x/a.jpg", "Titulo", 0, 1);
+        buscasrec_vestir("Teste Capa", "https://x/b.jpg", "Outro", 1, 0); c = buscasrec_capa(0);
+        check(c && !strcmp(c->arte, "https://x/a.jpg") && !c->redonda, "capa: a primeira fica");
+        perfilCarregadoTeste(); c = buscasrec_capa(0);
+        check(c && !strcmp(c->sub, "Titulo"), "capa: relida do disco");
+        buscasrec_vestir("nunca buscado", "https://x/c.jpg", "", 0, 1); buscasrec_remover(0);
+        check(buscasrec_n() == nr || nr == BUSCASREC_MAX, "capa: remover o termo");
+        buscasrec_registrar("teste capa"); check(!buscasrec_capa(0), "capa: saiu com o termo"); buscasrec_remover(0); }
+      check(fabsf(lin[focoL].h - SP_R(80)) < .1f, "linha de 80 na tela");
+      check(fichas == 1 && fichaIdx == lin[focoL].ref, "parar num titulo pede a ficha dele uma vez");
+      { int f0 = fichas;   // correndo pela lista ninguem para: nenhum pedido
+        for (int p = 0; p < 6; p++) { tvMover(0, p % 2 ? -1 : 1); for (int q = 0; q < 6; q++) spot_atualizar(1.0f / 60, 700u + (unsigned)(p * 6 + q)); }
+        check(fichas == f0, "passar correndo nao pede ficha"); }
+      { char quem[64]; float f0;   // resposta da rede com o foco na lista: nada pisca nem troca de lugar
+        snprintf(quem, sizeof quem, "%s", lin[focoL].id); f0 = animLin[focoL];
+        remontar();
+        check(!strcmp(quem, lin[focoL].id) && animLin[focoL] == f0 && f0 > .5f, "remontar com o foco na lista nao apaga o foco");
+        // e a mola segue dali ate assentar, sem recuar
+        { float menor = f0; for (int q = 0; q < 30; q++) { spot_atualizar(1.0f / 60, 740u + (unsigned)q); if (animLin[focoL] < menor) menor = animLin[focoL]; }
+          check(menor >= f0 && animLin[focoL] > .99f, "depois de remontar o foco assenta sem voltar atras"); } }
+      { char antes[64]; int l0 = nLin;   // letra nova: a lista fica ate a proxima estar pronta
+        snprintf(antes, sizeof antes, "%s", montada);
+        snprintf(consulta, sizeof consulta, "silox"); nConsulta = 5; textoMudou();
+        spot_atualizar(1.0f / 60, 20000u); spot_atualizar(1.0f / 60, 20100u);
+        check(!strcmp(montada, antes) && nLin == l0, "entre uma letra e outra a lista nao some");
+        snprintf(consulta, sizeof consulta, "silo"); nConsulta = 4;
+        spot_atualizar(1.0f / 60, 20200u); }
+      { int antes = focoL; tvMover(0, 1); check(focoL > antes, "Baixo desce uma linha"); }
+      { int vaza = 0, parou = 1;   // desce a lista toda, quadro a quadro
+        quant[0] = 12;
+        for (int i = 0; i < 12; i++) { char id[24]; snprintf(id, sizeof id, "ttRola%d", i); rem[0][i] = item(id, "movie", "2015", 50); }
+        remontar();
+        for (int p = 0; p < 14; p++) {
+          tvMover(0, 1);
+          for (int q = 0; q < 40; q++) {
+            float vis = corpoH - SP_CPAD_T - SP_CPAD_B;
+            spot_atualizar(1.0f / 60, 900u + (unsigned)(p * 40 + q));
+            for (int i = 0; i < nLin; i++) {
+              float y = lin[i].y - scrollY, b = tvBorda(y, lin[i].h, 0, vis);
+              if (b > .01f && (y < -SP_ILHA_PAD || y + lin[i].h > vis + SP_ILHA_PAD)) vaza = 1;
+              if (q == 39 && b > .01f && b < .97f) parou = 0;
+            }
+          }
+        }
+        check(!vaza, "rolando, nenhuma linha visivel passa da borda da ilha");
+        check(parou && scrollY > 0, "em repouso so ha linhas inteiras"); }
+      tvMover(-1, 0);
+      check(kbAberto && painel == P_TECLADO, "Esquerda na lista reabre o teclado"); }
+    { // O melhor titulo vem do ultimo addon: sobe se ninguem andou, fica no fim se andou.
+      for (int andou = 0; andou < 2; andou++) {
+        int topo = -1, extra = -1;
+        quant[0] = 2; quant[1] = 0;
+        rem[0][0] = item("ttParcA", "movie", "2015", 0); rem[0][1] = item("ttParcB", "movie", "2014", 0);
+        snprintf(rem[0][0].titulo, sizeof rem[0][0].titulo, "Silo Um"); snprintf(rem[0][1].titulo, sizeof rem[0][1].titulo, "Silo Dois");
+        snprintf(consulta, sizeof consulta, "sil"); nConsulta = 3; remontar();
+        snprintf(consulta, sizeof consulta, "silo"); nConsulta = 4; remontar();
+        painel = P_LISTA; focoL = 1; pendDesde = relogio; pendPediu = 1;
+        if (andou) tvMover(0, 1);
+        quant[1] = 1; rem[1][0] = item(andou ? "ttTarde2" : "ttTarde1", "series", "2023", 81);
+        remontar();
+        for (int i = 0; i < nLin; i++) if (!strncmp(lin[i].id, "ttTarde", 7)) { extra = i; break; }
+        for (int i = 0; i < nLin; i++) if (!strcmp(lin[i].id, "ttParcA")) topo = i;
+        if (!andou) check(extra >= 0 && extra < topo && focoL == 1, "melhor titulo atrasado sobe e o foco fica no primeiro");
+        else check(extra > topo && topo >= 0, "depois de andar na lista a novidade entra no fim");
+      } }
+    { int preso = 0;   // termo sem resultado: "Buscando" sai mesmo se a rede nao muda nada
+      quant[0] = quant[1] = 0;
+      snprintf(consulta, sizeof consulta, "zzqx"); nConsulta = 4; painel = P_CAMPO; textoMudou();
+      for (int q = 0; q < 200; q++) spot_atualizar(1.0f / 60, 40000u + (unsigned)q * 16u);
+      for (int i = 0; i < nLin; i++) preso |= lin[i].tipo == L_AVISO && !lin[i].t2[0];
+      check(!strcmp(montada, "zzqx") && !preso, "sem resultado: o aviso de busca nao fica preso"); }
+    gfx_escala_txt_definir(1.5f);   // texto no maximo: a grade encolhe para caber
+    { float base = SP_KB_Y + SP_KB_PASSO * (kbFil + 1) - SP_TECLA_GAP;
+      check(base < NV_TELA_H && SP_CORPO_Y + corpoAlvo() <= NV_TELA_H + .1f &&
+            SP_BX >= 0 && SP_LISTA_XF - SP_LISTA_X1 > 300, "texto a 150%: teclado e lista cabem na tela"); }
+    gfx_escala_txt_definir(1.0f);
+    ESCALA_MIN_FIM();
+    spot_fechar(); }
 
   // CH− da LG (481 cru) fecha o Spotlight, como a AMARELA.
   { aberto = 1;

@@ -183,6 +183,18 @@ int metaprov_busca_valida(const char *corpo) {
   return *pulaEsp(p + 1) == '[';
 }
 
+int metaprov_quem(const char *corpo) {
+  const char *v = corpo ? strstr(corpo, "\"videos\"") : NULL;
+  int nuvio, cine;
+  if (!v) return -1;
+  // Checked on 349 answers (2026-12-22): every Nuvio list has seasonPoster in
+  // its videos and no "number"; every Cinemeta list the other way around.
+  nuvio = strstr(v, "\"seasonPoster\"") != NULL;
+  cine = strstr(v, "\"number\"") != NULL;
+  if (nuvio == cine) return -1;
+  return nuvio ? METAPROV_NUVIO : METAPROV_CINEMETA;
+}
+
 static int falhaDeRede(int st) { return st == 0 || st >= 500; }
 
 char *metaprov_meta_com(const char *tipo, const char *id, int seg_cine,

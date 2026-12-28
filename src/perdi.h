@@ -31,12 +31,19 @@
 
 typedef enum {
   PERDI_OK = 0,
-  PERDI_CHAVE,      // chave recusada (400 API key / 401 / 403)
+  PERDI_CHAVE,      // chave ausente ou invalida (400 explicito / 401)
+  PERDI_ACESSO,     // 403: permissoes, restricoes ou configuracao do projeto
   PERDI_COTA,       // 429
   PERDI_BLOQUEADO,  // o modelo recusou (safety/recitation)
   PERDI_REDE,       // sem resposta
-  PERDI_ERRO        // qualquer outra coisa
+  PERDI_ERRO,       // qualquer outra coisa
+  PERDI_NAO_ENCONTRADO,
+  PERDI_API_DESATIVADA, PERDI_API_RESTRITA, PERDI_REFERRER, PERDI_IP,
+  PERDI_ANDROID, PERDI_IOS, PERDI_FATURAMENTO, PERDI_PROJETO, PERDI_TEMPORARIO
 } PerdiResultado;
+
+// Identificador fixo para diagnóstico, nunca texto recebido do provedor.
+const char *perdi_motivo(PerdiResultado resultado);
 
 // Corte de texto em buffer fixo pode partir um caractere UTF-8 no meio:
 // apara a sequencia incompleta do FIM, no lugar. Devolve o novo tamanho.
@@ -56,6 +63,15 @@ char *perdi_trecho(const LegendaCue *v, int n, double posSeg, int atrasoMs,
 // tag da interface (pt-BR, en...). malloc; o chamador libera.
 char *perdi_pedido(const char *titulo, const char *episodio, double posSeg,
                    const char *idioma, const char *trecho);
+// O mesmo pedido, mas em momentos: "[0:02:15] Titulo | frase", para a folha da TV, que
+// leva a cada um deles. perdi_momentos le a resposta ja limpa por perdi_resposta.
+char *perdi_pedido_momentos(const char *titulo, const char *episodio, double posSeg,
+                            const char *idioma, const char *trecho);
+#define PERDI_MOMENTOS_MAX 5
+typedef struct { int seg; char nome[72], frase[220]; } PerdiMomento;
+// Em ordem de tempo; o que passa de `posSeg` fica de fora (seria spoiler). 0 = a resposta
+// veio em texto corrido e e mostrada como texto.
+int perdi_momentos(const char *txt, double posSeg, PerdiMomento *v, int max);
 
 // Le a resposta. PERDI_OK poe o resumo limpo (sem markdown) em dst.
 PerdiResultado perdi_resposta(int http, const char *corpo, char *dst, size_t tam);

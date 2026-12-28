@@ -834,6 +834,23 @@ static const struct { int corpo, peso; } ESTILOS[TXT_NFONTES] = {
   { 24, PESO_LEVE    },   // TXT_CB_24L (300)
   { 28, PESO_TXT_S},   // TXT_CB_28B
   { 40, PESO_SERIFA  },   // TXT_CB_40S
+  { 40, PESO_TXT_M},   // TXT_CB_40M
+  { 28, PESO_TXT_M},   // TXT_CB_28M
+  { 26, PESO_TXT_R},   // TXT_CB_26R
+  { 19, PESO_TXT_M},   // TXT_CB_19M
+  { 40, PESO_TXT_B},   // TXT_CB_40B
+  { 60, PESO_BOLD    },   // TXT_CB_60B
+  { 26, PESO_TXT_S},   // TXT_CB_26B
+  { 28, PESO_TXT_R},   // TXT_CB_28T
+  { 96, PESO_BOLD   },   // TXT_CB_96B
+  { 84, PESO_BOLD   },   // TXT_CB_84B
+  { 44, PESO_TXT_B},   // TXT_CB_44B
+  { 38, PESO_TXT_B},   // TXT_CB_38B
+  { 30, PESO_TXT_R},   // TXT_CB_30T
+  { 26, PESO_TXT_M},   // TXT_CB_26M
+  { 21, PESO_TXT_S},   // TXT_CB_21B
+  { 20, PESO_TXT_S},   // TXT_CB_20B
+  { 20, PESO_TXT_M},   // TXT_CB_20M
   { 60, PESO_TXT_B },   // TXT_VOD_60B
   { 58, PESO_TXT_B },   // TXT_VOD_58B
   { 28, PESO_TXT_B },   // TXT_VOD_28B
@@ -2462,6 +2479,27 @@ static void addonEmojiAsciiMontar(void) {
   addonEmojiAsciiPronto = 1;
 }
 
+// #1337: letras matemáticas em negrito (serifa, itálica, cursiva, fraktur
+// e sem serifa) e as duas séries de dígitos em negrito.
+static int addonNegrito(Uint32 cp) {
+  return (cp >= 0x1D400 && cp <= 0x1D433) || (cp >= 0x1D468 && cp <= 0x1D49B) ||
+         (cp >= 0x1D4D0 && cp <= 0x1D503) || (cp >= 0x1D56C && cp <= 0x1D59F) ||
+         (cp >= 0x1D5D4 && cp <= 0x1D607) || (cp >= 0x1D63C && cp <= 0x1D66F) ||
+         (cp >= 0x1D7CE && cp <= 0x1D7D7) || (cp >= 0x1D7EC && cp <= 0x1D7F5);
+}
+
+static TTF_Font *addonFonteComum(TxtFamilia family, TxtEstilo style, Uint32 cp, char comum) {
+  char letra[] = { comum, 0 };
+  if (addonNegrito(cp) && !familiaImportada(family) && pesoBase(ESTILOS[style].peso) != PESO_BOLD) {
+    TxtEstilo bold = txt_papel_vod(ESTILOS[style].corpo, 700);
+    if (pesoBase(ESTILOS[bold].peso) == PESO_BOLD && corpoAtual(bold) == corpoAtual(style)) {
+      TTF_Font *forte = fonteDe(family, bold, letra);
+      if (forte && TTF_GlyphIsProvided(forte, comum)) return forte;
+    }
+  }
+  return fonteDe(family, style, letra);
+}
+
 static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
                     char *run, int *emoji, TTF_Font **font) {
   int nb;
@@ -2491,9 +2529,18 @@ static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
     else if (!importada && k == 1 && c0 < 0x80) f = asciiPrincipal;
     else { char point[5]; memcpy(point, p + n, (size_t)k); point[k] = 0;
            f = fonteDe(family, style, point); }
+    // Só dobra no buffer de desenho, depois de tentar o glifo original.
+    // n continua contando bytes da fonte do addon, mesmo se used avançar só um.
+    char comum = 0;
+    if (cp >= 0x1D400 && cp <= 0x1D7FF && (!f || !TTF_GlyphIsProvided32(f, cp))) {
+      comum = nv_dobra_estilizada(cp);
+      if (comum) f = addonFonteComum(family, style, cp, comum);
+    }
     if (*font && f != *font) break;
     *font = f;
-    memcpy(run + used, p + n, (size_t)k); used += k; n += k;
+    if (comum) run[used++] = comum;
+    else { memcpy(run + used, p + n, (size_t)k); used += k; }
+    n += k;
   }
   run[used] = 0;
   return n;
@@ -4057,7 +4104,9 @@ void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float alpha) {
   const float m = 4.f;  // margem para a estampa de +-2 e o canto AA
   float esc = gfx_px_por_unidade();
   int mw = (int)((b.w + 2.f * m) * esc + 0.5f), mh = (int)((b.h + 2.f * m) * esc + 0.5f);
-  if (esc <= 0.0f || mw < 4 || mh < 4 || !gfx_mini_alvo(&bordaMini, mw, mh)) {
+  // Minis nao aninham. No GfxGrupo da legenda, desenhamos direto com alpha 1
+  // e o dono do alvo aplica a opacidade ao fechar o bloco inteiro.
+  if (gfx_mini_ativo() || esc <= 0.0f || mw < 4 || mh < 4 || !gfx_mini_alvo(&bordaMini, mw, mh)) {
     for (i = 0; i < 8; i++) txt_desenhar_alpha(b, x + dir[i][0] * 2.f, y + dir[i][1] * 2.f, alpha);
     return;
   }
@@ -4080,6 +4129,13 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   txt_desenhar_rect(l, r, cr, cg, cb, alpha);
 }
 
+// Texto sobre a luz do foco (gfx.h): a linha e branca e a cor entra no desenho, entao basta trocar a
+// tinta aqui, seja pelo bloco aberto (PLRUI_SOBRE_FOCO) ou pela area que gfx_foco_pintar marcou.
+static void tintaNaArea(GfxRect r, float *cr, float *cg, float *cb, float *alpha) {
+  int ant = gfx_sobre_claro, d = ant ? ant : gfx_foco_dentro(r);
+  if (!d) return;
+  gfx_sobre_claro = d; gfx_tinta_sobre_claro(0, cr, cg, cb, alpha); gfx_sobre_claro = ant;
+}
 // TITULO QUE NAO CABE ENCOLHE (pedido do dono, 17/12/2026): a linha inteira
 // e desenhada menor ate caber em `maxW`, no maximo ate `kMin` do corpo; so
 // abaixo disso corta com reticencias. A base da linha fica no lugar (o
@@ -4106,6 +4162,7 @@ float txt_cabe_bruta(TxtEstilo estilo, const char *s, int r, int g, int b, float
 void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float alpha) {
   if (!l.tex || alpha <= 0.0f || r.w <= 0.0f || r.h <= 0.0f) return;
   corDaLinha(&l, &cr, &cg, &cb);
+  tintaNaArea(r, &cr, &cg, &cb, &alpha);
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0 || atlasDesenhar(slot, r, cr, cg, cb, alpha)) return;

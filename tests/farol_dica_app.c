@@ -320,6 +320,8 @@ int detail_pedido_usuario_pendente(void) {
 }
 int detail_pediu_do_inicio(void) { return 0; }
 int detail_pediu_abrir(void) { int v = espDetailPedAbrir; espDetailPedAbrir = -1; return v; }
+int detail_credito_toca(const CatItem *c) { (void)c; return 0; }   // tests/creditotoca.sh
+static void creditoTocar(const CatItem *c) { (void)c; }
 void detail_volta_notar(int n) { (void)n; }
 void detail_mostrar_pessoa(long t, const char *n, const char *a) { (void)t; (void)n; (void)a; }
 int detail_ep_foco(int *t, int *e) {
@@ -505,6 +507,7 @@ static int tela = TELA_HOME;
 static void trocarTela(int t) { tela = t; }
 static int homeAcaoDet = -1;
 static Uint32 homeAcaoDetEm = 0;
+static void acaoDetArmar(int acao) { homeAcaoDet = acao; homeAcaoDetEm = SDL_GetTicks(); }
 static int cwRewatch, cwTocarT, cwTocarE, cwEspera;
 static CatItem cwEsperaItem;
 static Uint32 cwEsperaDesde;

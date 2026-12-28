@@ -39,6 +39,11 @@ int visto_episodios(const char *imdb, const char *tipo, const VistoPar *pares,
                     int n, int visto, int destinos);
 int visto_episodios_item(int indice, const char *imdb, const char *tipo,
                         const VistoPar *pares, int n, int visto, int destinos);
+// The same gesture when Simkl already has some of the episodes (`tem[i]`): those
+// go to every destination but Simkl. One gesture to the listeners all the same.
+int visto_episodios_item_simkl(int indice, const char *imdb, const char *tipo,
+                               const VistoPar *pares, const unsigned char *tem,
+                               int n, int visto, int destinos);
 // Async actions freeze their original tracker authentication at enqueue;
 // late workers never use the destination profile's accounts.
 // O mesmo, SINCRONO — para o teste e para quem ja esta num fio.

@@ -95,6 +95,10 @@ static int rodaAte(int (*c)(void), int ms) {
 }
 static int ligadoP2(void) { return contem("simkl-p2.txt", "SIMKL-FALSO-P2"); }
 
+// Optional in simklauth.c, but macOS does not link a weak symbol nobody defines.
+static int limpezas;
+void simklprox_esquecer(void) { limpezas++; }
+
 int main(void) {
   simklauth_esquecer();
   dados_gravar("simkl.txt", "SIMKL-FALSO-P1\n");
@@ -125,7 +129,9 @@ int main(void) {
   unsigned long long cargaCred = simklauth_credencial_copiar(NULL, 0);
   assert(simklauth_credencial_travar(cargaCred, 2, "Authorization: Bearer SIMKL-FALSO-P2"));
   simklauth_credencial_destravar();
+  int antes = limpezas;
   simklauth_desconectar();
+  assert(limpezas == antes + 1);
   assert(!simklauth_credencial_travar(cargaCred, 2, "Authorization: Bearer SIMKL-FALSO-P2"));
   assert(!existe("simkl-biblioteca-p2.txt") && existe("simkl-biblioteca-p1.txt"));
   assert(simklauth_trocar_perfil(1) == 1 && !strcmp(simklauth_token(), "SIMKL-FALSO-P1"));

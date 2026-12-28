@@ -4,6 +4,7 @@
 // que mais custa nesta GPU.
 #ifndef NV_GFX_H
 #define NV_GFX_H
+#include <math.h>
 #include "gl_compat.h"
 extern int gfx_hdr_output; // 0 SDR, 1 PQ, 2 linear scRGB, 3 HLG, 4 linear BT.2020, 5 limited PQ.
 
@@ -358,7 +359,9 @@ typedef enum {
   GFX_FUNDO_FINO = 76,  // poe o fundo da sala na tela: decodifica e pontilha com ruido azul
   GFX_BANNER = 77,      // arte da colecao atras do cabecalho: alisa os degraus e se dissolve no fundo
   GFX_HERO_DUO = 78,    // troca do destaque: as duas artes e o veu numa passada opaca
-  GFX_NMODOS = 79
+  // O cristal do Fluxo 07: nivel em `foco`, forma em `parx`, lado em px em `pary`.
+  GFX_CRISTAL_F07 = 79,
+  GFX_NMODOS = 80
 } GfxModo;
 
 
@@ -455,16 +458,31 @@ void gfx_sem_transformar(void);
 // atraso de ate `atraso` s pela propria altura (topo primeiro). `t` e o relogio
 // da entrada, em s. amp 0 (ou t alem do fim) desliga.
 void gfx_cascata(float amp, float t, float atraso, float dur);
+// Dentro da cascata: tudo o que vier usa a altura `y` (fundo, icone e rotulo de um botao
+// andam juntos). -1 = cada desenho por si; -2 = parado (fundo de tela). Devolve o de antes.
+float gfx_cascata_grupo(float y);
 // Ha um gfx_transformar ativo? Durante uma transicao o desenho sai escalado
 // e os retangulos das funcoes nao sao os da tela: quem registra alvos de
 // ponteiro/toque espera ele voltar 0.
 int  gfx_transformado(void);
+// COMPOR com a transformacao ativa (gfx_transformar nao aninha): escala `s` em
+// torno de (cx, cy) e desloca (dx, dy) DENTRO da que ja vale. Quem chama le a
+// de antes com gfx_transforma_ler e a devolve com gfx_transforma_por.
+typedef struct { int on; float ox, oy, s, dx, dy; } GfxTransforma;
+GfxTransforma gfx_transforma_ler(void);
+void gfx_transforma_por(GfxTransforma t);
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy);
 // GIRO DE GRUPO: todo retangulo desenhado ate gfx_sem_girar sai girado `rad`
 // radianos em torno de (cx, cy), em coordenadas de layout. Existe para a parede
 // inclinada da escolha de perfil e o feixe do projetor (perfilsel.c). O recorte
 // (tesoura) NAO gira. Nao aninha; passadas internas ficam de fora.
 void gfx_girar(float rad, float cx, float cy);
 void gfx_sem_girar(void);
+// GIRO EM TORNO DO EIXO VERTICAL que passa por (cx, cy), com perspectiva: a
+// carta que vira (Mural da colecao). `dist` e a distancia do olho em unidades
+// de layout. As mesmas regras do gfx_girar; o recorte tambem nao acompanha.
+void gfx_virar(float rad, float cx, float cy, float dist);
+void gfx_sem_virar(void);
 // Janela do GFX_JANELA: x, y, w, h do rect no quadro da arte em tela cheia,
 // em fracao (0..1). Quem desenha devolve a {0,0,1,1}.
 extern float gfx_janela_atual[4];
@@ -567,6 +585,8 @@ int  gfx_piso_copiar(void);
 int  gfx_piso_ok(void);
 void gfx_piso_desenhar(void);
 void gfx_piso_liberar(void);
+// Cresce a cada copia: ha uma textura so, e quem copiou sabe se outro passou por cima.
+unsigned gfx_piso_geracao(void);
 // Conta `r` como vidro ja pintado (ele veio na copia do piso).
 void gfx_vidro_registrar(GfxRect r);
 
@@ -582,6 +602,8 @@ float gfx_px_por_unidade(void);   // pixels do alvo da tela por unidade de layou
 typedef struct { GLuint fbo, tex; int w, h; } GfxMini;
 int  gfx_mini_alvo(GfxMini *m, int w, int h);   // cria ou recria; 0 = sem FBO
 void gfx_mini_comecar(GfxMini *m, float x0, float y0, float esc);
+// Como comecar, sem limpar: acrescenta ao que o alvo ja tem.
+void gfx_mini_retomar(GfxMini *m, float x0, float y0, float esc);
 void gfx_mini_terminar(void);
 int  gfx_mini_ativo(void);
 void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a);
@@ -754,6 +776,29 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
 extern float gfx_osd_mult;
 // UI em HDR (esmaecer.h): HDR_UI_BRILHO enquanto o video do player esta em
 // HDR/DV, 1 fora. Vale para texto, cor e logos; quem muda restaura.
+// SOBRE O FOCO (0 nao, 1 Claro, 2 Discreto). SOBRE O FOCO CLARO (plrui.h, PLRUI_SOBRE_FOCO): a linha foi desenhada para fundo escuro.
+// Enquanto ligado, tinta clara neutra vira escura, cinza vira escura mais fraca, chapa escura
+// vira um cinza leve e cor viva escurece. No Discreto o cinza vira branco a 82% e a cor clareia. Texto (text.c), icone, marca e chapa; foto nao muda.
+extern int gfx_sobre_claro;
+// O FOCO NO APP INTEIRO (26/12/2026). Pinta a superficie de foco no estilo escolhido (Claro ou
+// Discreto) e guarda a AREA dela: ate o proximo foco, tudo o que for desenhado com o centro ali
+// dentro (texto, icone, chapa) troca de tinta sozinho, e o contorno que viria na borda nao sai.
+// Assim uma tela feita para fundo escuro nao precisa ser reescrita linha a linha. So age com
+// ajustes_player_foco ligado; nas folhas novas do player quem manda e o PLRUI_SOBRE_FOCO.
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a);
+int  gfx_foco_dentro(GfxRect r);   // 0 fora, 1 sobre o Claro, 2 sobre o Discreto
+void gfx_foco_area_limpar(void);
+static inline void gfx_tinta_sobre_claro(int chapa, float *r, float *g, float *b, float *a) {
+  float mx = fmaxf(*r, fmaxf(*g, *b)), mn = fminf(*r, fminf(*g, *b));
+  if (gfx_sobre_claro == 2) {
+    if (mx - mn > 0.12f) { if (mx > 0.45f) { *r += (1 - *r) * 0.48f; *g += (1 - *g) * 0.48f; *b += (1 - *b) * 0.48f; } }
+    else if (!chapa && mx > 0.35f) { if (mx < 0.86f) *a *= 0.82f; *r = *g = *b = 1.0f; }
+    return;
+  }
+  if (mx - mn > 0.12f) { if (mx > 0.45f) { *r *= 0.58f; *g *= 0.58f; *b *= 0.58f; } return; }
+  if (mx > 0.35f) { if (mx < 0.78f) *a *= 0.72f; *r = 0.043f; *g = 0.047f; *b = 0.055f; }
+  else if (chapa && mx > 0.08f) { *r = *g = *b = 0.0f; *a *= 0.09f; }
+}
 extern float gfx_hdr_ui;
 // A mancha GFX_SOMBRA em `s` sem o miolo `furo`, que um painel OPACO pintado em
 // seguida cobre inteiro (mesmo pixel, menos preenchimento). Ver gfx.c.
@@ -768,6 +813,10 @@ void gfx_sombra_sob(GfxRect s, float foco, float parx, float raio, float cr, flo
 // Cinema B: os mesmos alfas e recortes do caminho em camadas. Retorno 0
 // solicita o caminho original (por exemplo para HDR ou shader indisponivel).
 int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspAnt, float base);
+// A troca de cena em cortina: `e` 0..1 ja com a curva, (dx, dy) o sentido da
+// tecla. Uma passada, duas leituras, nenhum par de fotos somado. `nova` 0:
+// a anterior se recolhe e revela o que ja foi desenhado. 0 = nao pode.
+int gfx_cortina_cb(GLuint nova, float asp, GLuint anterior, float aspAnt, float e, float dx, float dy, float a);
 // `horizontal` do segundo veu: 0 = de baixo para cima, 1 = da esquerda,
 // GFX_VEU_RADIAL = eliptico com centro (0, cy) e semi-eixos rx/ry em fracao
 // da tela (o "R c=0,cy s=2rx x 2ry" do Pencil).
@@ -989,7 +1038,6 @@ void gfx_vidro_cartao(GfxRect r, float raio, float foco, float a);
 // Returns 0 without drawing when disabled; the caller keeps its legacy gray.
 int gfx_foco_placa(GfxRect r, float raio, float foco, float a);
 // Alpha of the accent tint in that plate (lower for light accents, for text contrast).
-float gfx_foco_placa_alfa(float cr, float cg, float cb);
 // FOCO de botao de acao e item de menu: a pilula vira BRANCA cheia (a mola
 // interpola a opacidade), e o texto passa a escuro em foco >= 0,5 — quem chama
 // escolhe a tinta com gfx_vidro_tinta.
@@ -1076,8 +1124,16 @@ void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
 // de 300 px; p1 = largura em px logicos; a dobra fica nos 760 px da direita).
 // `still` 1 = parado (reduzido). Relogio comum: gfx_sense_relogio. 0 = sem
 // shader (use fundo solido e luz estatica).
-enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU, GFX_SM_PAINEL };
+enum { GFX_SM_SEDA, GFX_SM_FLUIDO, GFX_SM_RIM, GFX_SM_ILHA, GFX_SM_VEU, GFX_SM_PAINEL, GFX_SM_PANO };
 int   gfx_sense_material(GfxRect r, float raioPx, int mat, float still, float p1, float p2, float a);
+// A SEDA do Sense (Fluxo 04, 26/12): uma dobra azul que nasce do icone na faixa. `entra` 0..1
+// abre a cor, `ativo` 0..1 cresce ao ouvir e pensar, `fio` e a linha clara (0 quando cruza
+// texto) e `fundo` o azul por baixo (0,62 sobre vidro).
+// `alt`: onde a luz ja se apagou (a base do painel, 640 no maximo).
+typedef struct { float larg, alt, fase, entra, ativo, fundo, fio; } GfxPano;
+typedef struct { GfxMini m; GfxPano p; int tem; unsigned ctx; } GfxPanoCache;
+int   gfx_sense_pano(GfxRect r, float raioPx, const GfxPano *p, float a);
+void  gfx_sense_pano_assado(GfxPanoCache *c, GfxRect r, float raioPx, const GfxPano *p, float a);
 float gfx_sense_relogio(void);
 // A LUZ DA ILHA (senseluz.h, prancha MTIq8): um fio na base cujo desenho sai das
 // medidas do estado. `a` base, altura, abertura, brilho; `b` centro, alcance,

@@ -45,10 +45,16 @@
 #include "player.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+#include "ilhaobra.h"
 #define NV_ESCALA_TELA_ATIVA   // mede pela tela do fator ativo (escala.h)
 #include "escala.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
+#include "folhaplr.h"
+#include "plrilha.h"
+#include "socialvis.h"
+#include <math.h>
+#include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -217,6 +223,9 @@ static void ordenarContatos(void) {
 
 static void recarregarContatos(void) {
   nCtts = recomenda_contatos(ctts, REC_CONTATOS_MAX);
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_SALA") && getenv("NUVIO_TESTE_SALA")[0]) { static const char *const N[4] = { "Bruno", "Rafa", "Lia", "Teo" }; memset(ctts, 0, sizeof ctts); nCtts = 4; for (int i = 0; i < 4; i++) { snprintf(ctts[i].nome, 64, "%s", N[i]); snprintf(ctts[i].id, 96, "nuvio:%d", i + 2); snprintf(ctts[i].origem, 8, "nuvio"); } }
+#endif
   ordenarContatos();
 }
 
@@ -363,6 +372,9 @@ static void irPara(int pag, int novoFoco) {
 // --- EVENTOS -----------------------------------------------------------------
 
 static void enviar(void) {
+#ifdef NV_PLAYER_DEBUG
+  if (getenv("NUVIO_TESTE_SALA") && getenv("NUVIO_TESTE_SALA")[0]) { envEstado = RE_ENV_OK; return; }   // captura: nada sai do aparelho
+#endif
   // O INDICE DO MODELO E O QUE VIAJA, nao a frase: assim a mesma
   // recomendacao chega em portugues numa TV e em ingles na outra.
   if (cenaTexto[0] ? recomenda_enviar(&item, alvoId, -1, cenaTexto)
@@ -607,8 +619,16 @@ static void resultadoEnvio(Uint32 agora) {
     ac.thumb = item.poster;
     ac.arte = item.backdrop;
     ac.tipo = ILHA_OK;
+    static char obra[96], genero[64], fala[240];
+    if (layout_tv_ativo()) {   // a frase vai como fala; a linha 18 fica com o genero
+      if (ac.onde[0]) { snprintf(fala, sizeof fala, "\xe2\x80\x9c%s\xe2\x80\x9d", ac.onde); ac.fala = fala; }
+      ac.linha = ilhaobra_linha(&item, obra, sizeof obra);
+      ilhaobra_genero(item.genero, genero, sizeof genero);
+      ac.onde = strstr(obra, genero) ? "" : genero;
+      ac.abre = ILHAACAO_ABRE_TITULO; ac.alvo = item.imdb;
+    }
     ilhaacao_feita(&ac);
-    if (player_aberto()) player_toast_ex(frase, 3500, "aj_send", 0);
+    if (player_aberto()) player_toast_ex(frase, 3500, "aj_send", PLR_TOM_FEITO);
     if (aberto && pagina == RE_PAG_ENVIO) {
       envEstado = RE_ENV_OK;
       fecharEm = agora + 1600;
@@ -618,7 +638,7 @@ static void resultadoEnvio(Uint32 agora) {
       envEstado = RE_ENV_FALHA;
       foco = 0;
     } else if (player_aberto()) {
-      player_toast_ex(i18n("Não foi possível enviar. Tente novamente."), 5000, "aj_triangle-alert", 1);
+      player_toast_ex(i18n("Não foi possível enviar. Tente novamente."), 5000, "aj_triangle-alert", PLR_TOM_FALHA);
     } else
       ilha_avisar("recenviar-falha", ILHA_ERRO, NULL,
                   i18n("Não foi possível enviar. Tente novamente."), 5000, 0);
@@ -1054,9 +1074,11 @@ static void desenhaEnvio(float x, float y, float w, float h, float a, Uint32 ago
     desenhaLinha(0, x, y + 120.0f, w, a); }
 }
 
+#include "recenviar_tv.inc"
 static void recenviar_desenharCorpo_(Uint32 agora);
 // Cartao de tela quase cheia: ampliado so se ainda couber (escala.h).
 void recenviar_desenhar(Uint32 agora) {
+  if (retvLigada()) { if (aberto) teclado_desenhar(agora); return; }
   ESCALA_SE_COUBER_INI(RE_W_ENVIO, alturaCartao());
   recenviar_desenharCorpo_(agora);
   ESCALA_SE_COUBER_FIM();

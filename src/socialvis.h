@@ -295,6 +295,7 @@ void socialvis_definir_perfil_extra(const char *id, const SvPerfil *extra);
 // DADOS DE EXEMPLO, so para as capturas (*_shot). 0 = ninguem, 1 = um amigo,
 // 3 = tres amigos, 4 = tres com um assistindo agora e novidade.
 void socialvis_demo(int cenario);
+extern int socialvis_demo_local;
 #endif
 
 #endif

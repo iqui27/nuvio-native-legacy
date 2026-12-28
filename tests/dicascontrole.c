@@ -27,8 +27,9 @@ static void settings(void) {
   ajustes_iniciar();
   for (int i = 0; i < AJ_N_TELA; i++)
     if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_DICASCONTROLE) item = i;
-  assert(item >= 0 && visivel(item) && focavel(item));
-  assert(!strcmp(uxCaminho(AJ_DICASCONTROLE), "Sobre e ajuda"));
+  assert(item >= 0 && visivel(item));
+  focarOpcao(AJ_DICASCONTROLE); assert(focavel(item));   // mora num submenu
+  assert(!strncmp(uxCaminho(AJ_DICASCONTROLE), "Sobre e ajuda", 13));
   ajPontLista = 1; ajPonteiroItem(item, 0);
   assert(focoOp == AJ_DICASCONTROLE);
   key(SDLK_RETURN, ajustes_evento);

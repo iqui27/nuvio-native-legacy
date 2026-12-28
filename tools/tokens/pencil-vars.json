@@ -1663,6 +1663,254 @@
     "type": "number",
     "value": 25
   },
+  "aj-peca-00a4dc": {
+    "type": "color",
+    "value": "#00A4DC"
+  },
+  "aj-peca-00e054": {
+    "type": "color",
+    "value": "#00E054"
+  },
+  "aj-peca-01b4e4": {
+    "type": "color",
+    "value": "#01B4E4"
+  },
+  "aj-peca-04bf8a": {
+    "type": "color",
+    "value": "#04BF8A"
+  },
+  "aj-peca-0c0e14": {
+    "type": "color",
+    "value": "#0C0E14"
+  },
+  "aj-peca-101116": {
+    "type": "color",
+    "value": "#101116"
+  },
+  "aj-peca-1276ce": {
+    "type": "color",
+    "value": "#1276CE"
+  },
+  "aj-peca-218649": {
+    "type": "color",
+    "value": "#218649"
+  },
+  "aj-peca-26272e": {
+    "type": "color",
+    "value": "#26272E"
+  },
+  "aj-peca-4284ca": {
+    "type": "color",
+    "value": "#4284CA"
+  },
+  "aj-peca-52b54b": {
+    "type": "color",
+    "value": "#52B54B"
+  },
+  "aj-peca-5c6270": {
+    "type": "color",
+    "value": "#5C6270"
+  },
+  "aj-peca-85878e": {
+    "type": "color",
+    "value": "#85878E"
+  },
+  "aj-peca-8a8c93": {
+    "type": "color",
+    "value": "#8A8C93"
+  },
+  "aj-peca-8c7f6a": {
+    "type": "color",
+    "value": "#8C7F6A"
+  },
+  "aj-peca-8fb8ff": {
+    "type": "color",
+    "value": "#8FB8FF"
+  },
+  "aj-peca-9b54c8": {
+    "type": "color",
+    "value": "#9B54C8"
+  },
+  "aj-peca-9b8cff": {
+    "type": "color",
+    "value": "#9B8CFF"
+  },
+  "aj-peca-b79cff": {
+    "type": "color",
+    "value": "#B79CFF"
+  },
+  "aj-peca-b85a09": {
+    "type": "color",
+    "value": "#B85A09"
+  },
+  "aj-peca-b8d995": {
+    "type": "color",
+    "value": "#B8D995"
+  },
+  "aj-peca-c8a24b": {
+    "type": "color",
+    "value": "#C8A24B"
+  },
+  "aj-peca-e8e8e8": {
+    "type": "color",
+    "value": "#E8E8E8"
+  },
+  "aj-peca-ed1c24": {
+    "type": "color",
+    "value": "#ED1C24"
+  },
+  "aj-peca-f0905a": {
+    "type": "color",
+    "value": "#F0905A"
+  },
+  "aj-peca-f5c518": {
+    "type": "color",
+    "value": "#F5C518"
+  },
+  "aj-peca-f7c600": {
+    "type": "color",
+    "value": "#F7C600"
+  },
+  "aj-peca-fa320a": {
+    "type": "color",
+    "value": "#FA320A"
+  },
+  "aj-peca-fac333": {
+    "type": "color",
+    "value": "#FAC333"
+  },
+  "aj-peca-ffcc00": {
+    "type": "color",
+    "value": "#FFCC00"
+  },
+  "aj-emblema-1": {
+    "type": "color",
+    "value": "#2E2E36"
+  },
+  "aj-emblema-2": {
+    "type": "color",
+    "value": "#1D1D23"
+  },
+  "aj-fundo-base": {
+    "type": "color",
+    "value": "#120A12"
+  },
+  "aj-fundo-esq": {
+    "type": "color",
+    "value": "#2A1027"
+  },
+  "aj-fundo-meio": {
+    "type": "color",
+    "value": "#4A1C3E"
+  },
+  "aj-fundo-violeta": {
+    "type": "color",
+    "value": "#1E1538"
+  },
+  "aj-fundo-azul": {
+    "type": "color",
+    "value": "#162238"
+  },
+  "aj-fundo-veu": {
+    "type": "color",
+    "value": "#0000008C"
+  },
+  "aj-foco-claro-2": {
+    "type": "color",
+    "value": "#ECEEF2"
+  },
+  "aj-foco-tinta": {
+    "type": "color",
+    "value": "#0B0C0E"
+  },
+  "aj-peca-legenda-amarela": {
+    "type": "color",
+    "value": "#FFDE30"
+  },
+  "aj-peca-legenda-preta": {
+    "type": "color",
+    "value": "#121212"
+  },
+  "aj-peca-pastel": {
+    "type": "color",
+    "value": "#F1BDAB"
+  },
+  "aj-peca-grafite": {
+    "type": "color",
+    "value": "#A6ABB2"
+  },
+  "aj-marca-realdebrid": {
+    "type": "color",
+    "value": "#9CCB6B"
+  },
+  "aj-marca-torbox": {
+    "type": "color",
+    "value": "#04BF8A"
+  },
+  "aj-marca-premiumize": {
+    "type": "color",
+    "value": "#E0565B"
+  },
+  "aj-marca-alldebrid": {
+    "type": "color",
+    "value": "#FAC333"
+  },
+  "aj-marca-plex": {
+    "type": "color",
+    "value": "#E5A00D"
+  },
+  "aj-marca-jellyfin": {
+    "type": "color",
+    "value": "#00A4DC"
+  },
+  "aj-marca-emby": {
+    "type": "color",
+    "value": "#52B54B"
+  },
+  "aj-marca-trakt": {
+    "type": "color",
+    "value": "#ED1C24"
+  },
+  "aj-marca-simkl": {
+    "type": "color",
+    "value": "#D9DDE8"
+  },
+  "aj-marca-discord": {
+    "type": "color",
+    "value": "#5865F2"
+  },
+  "aj-marca-xtream": {
+    "type": "color",
+    "value": "#5AA9F0"
+  },
+  "aj-marca-stalker": {
+    "type": "color",
+    "value": "#9B8CFF"
+  },
+  "aj-marca-m3u": {
+    "type": "color",
+    "value": "#F0905A"
+  },
+  "aj-peca-fundo-1": {
+    "type": "color",
+    "value": "#222228"
+  },
+  "aj-peca-fundo-2": {
+    "type": "color",
+    "value": "#131318"
+  },
+  "motion-aj-foco-w": {
+    "type": "number",
+    "value": 40
+  },
+  "motion-aj-painel-w": {
+    "type": "number",
+    "value": 18
+  },
+  "motion-aj-popup-w": {
+    "type": "number",
+    "value": 20
+  },
   "motion-settings-depth-ms": {
     "type": "number",
     "value": 320
@@ -2590,5 +2838,125 @@
   "sense-sem-foto": {
     "type": "color",
     "value": "#1B1E2B"
+  },
+  "dock-tinta": {
+    "type": "color",
+    "value": "#101828FF"
+  },
+  "dock-folha-1": {
+    "type": "color",
+    "value": "#FFFFFFFF"
+  },
+  "dock-folha-2": {
+    "type": "color",
+    "value": "#ECEDF0FF"
+  },
+  "dock-vidro": {
+    "type": "color",
+    "value": "#FFFFFF1C"
+  },
+  "dock-escolhido": {
+    "type": "color",
+    "value": "#FFFFFF40"
+  },
+  "dock-ativo": {
+    "type": "color",
+    "value": "#FFFFFF24"
+  },
+  "dock-trilho": {
+    "type": "color",
+    "value": "#FFFFFF0F"
+  },
+  "dock-nota": {
+    "type": "color",
+    "value": "#FFFFFF12"
+  },
+  "dock-veu": {
+    "type": "color",
+    "value": "#080B14FF"
+  },
+  "dock-segurar": {
+    "type": "color",
+    "value": "#D5D8DEFF"
+  },
+  "dock-campo-1": {
+    "type": "color",
+    "value": "#FFFFFF42"
+  },
+  "dock-campo-2": {
+    "type": "color",
+    "value": "#FFFFFF2B"
+  },
+  "sense-campo-fundo": {
+    "type": "color",
+    "value": "#0B1120FF"
+  },
+  "sense-campo-1": {
+    "type": "color",
+    "value": "#2B5CB8FF"
+  },
+  "sense-campo-2": {
+    "type": "color",
+    "value": "#244491FF"
+  },
+  "sense-campo-3": {
+    "type": "color",
+    "value": "#1D2C62FF"
+  },
+  "sense-campo-4": {
+    "type": "color",
+    "value": "#1B2350FF"
+  },
+  "sense-campo-luz": {
+    "type": "color",
+    "value": "#FFFFFF17"
+  },
+  "sense-botao": {
+    "type": "color",
+    "value": "#FFFFFF1F"
+  },
+  "sense-botao-seta": {
+    "type": "color",
+    "value": "#FFFFFFA6"
+  },
+  "sense-botao-icone": {
+    "type": "color",
+    "value": "#FFFFFFD0"
+  },
+  "sense-porta": {
+    "type": "color",
+    "value": "#17191FFF"
+  },
+  "sense-atencao": {
+    "type": "color",
+    "value": "#F0B05EFF"
+  },
+  "sense-anotado": {
+    "type": "color",
+    "value": "#B6C5FFFF"
+  },
+  "dock-assistindo": {
+    "type": "color",
+    "value": "#4CC38AFF"
+  },
+  "pn-foco-pe": {
+    "type": "color",
+    "value": "#ECEEF2"
+  },
+  "pn-tinta-2": {
+    "type": "color",
+    "value": "#0B0C0EB8"
+  },
+  "pn-sombra-larga": {
+    "type": "color",
+    "value": "#0000006B"
+  },
+  "pn-sombra-justa": {
+    "type": "color",
+    "value": "#0000004D"
+  },
+  "pn-foco-aperto": {
+    "type": "color",
+    "value": "#DDE0E6"
   }
 }

@@ -73,6 +73,8 @@ static inline int nv_res_preferida(int altura, int alvo) {
 // NOME-BASE do canal: o nome sem as marcas de resolucao e de codec, em
 // minusculas e com espacos simples. "RO| CINEMAX FHD" e "RO| Cinemax HD" dao
 // "ro| cinemax"; e assim que as variantes de um mesmo canal Xtream se acham.
+// Numero depois da qualidade FICA ("Premiere FHD 2" nao e "Premiere FHD 3"): so
+// alt/backup e o expoente numeram copia. O + do nome tambem ("Canal+", "HBO +1").
 static inline void nv_dobrar(const char *s, char *d, size_t n);
 static inline void nv_nome_limpo(const char *nome, char *dst, size_t n) {
   static const char *const MARCAS[] = {
@@ -81,8 +83,8 @@ static inline void nv_nome_limpo(const char *nome, char *dst, size_t n) {
     "hevc", "h265", "h.265", "h264", "h.264", "50fps", "60fps", "alt", "backup", NULL
   };
   size_t u = 0;
-  const char *p = nome ? nome : "";
-  int espaco = 0, variante = 0;
+  const char *p = nome ? nome : "", *fimMarca = NULL;
+  int espaco = 0, variante = 0;   // variante: acabou de sair um alt/backup
   if (!n) return;
   while (*p && u + 1 < n) {
     int k, pulou = 0;
@@ -100,12 +102,23 @@ static inline void nv_nome_limpo(const char *nome, char *dst, size_t n) {
         }
       }
     }
-    if (pulou) { espaco = 1; variante = 1; continue; }
-    if (*p == '+' || *p == ' ' || *p == '\t' || *p == '-' || *p == '_' || *p == '(' || *p == ')' ||
+    if (pulou) {
+      espaco = 1; fimMarca = p;
+      variante = !strcmp(MARCAS[k], "alt") || !strcmp(MARCAS[k], "backup");
+      continue;
+    }
+    if (*p == '+') {
+      // "FHD+" e so a qualidade; "HD+1" e a hora do canal.
+      if (u && !(p == fimMarca && !isdigit((unsigned char)p[1])) && dst[u - 1] != '+') {
+        dst[u++] = '+'; espaco = 0;
+      } else espaco = 1;
+      p++; continue;
+    }
+    if (*p == ' ' || *p == '\t' || *p == '-' || *p == '_' || *p == '(' || *p == ')' ||
         *p == '[' || *p == ']') {
       espaco = 1; p++; continue;
     }
-    if (espaco && u) dst[u++] = ' ';
+    if (espaco && u && !(dst[u - 1] == '+' && isdigit((unsigned char)*p))) dst[u++] = ' ';
     espaco = 0;
     if (u + 1 < n) dst[u++] = *p;
     variante = 0;

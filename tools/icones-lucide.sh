@@ -45,13 +45,14 @@ SVG="$DIR/lucide"
 # fileiras. O menu do cartaz (ctxmenu.c) usa info/library/eye/eye-off/users/
 # x/rows-3/folders, o traco do mockup "ilha" tela 7.
 NOMES="
+gallery-horizontal-end gallery-vertical rocket laugh siren ghost ticket popcorn cassette-tape disc-3 flag
 circle-play columns-2 pin-off file-text folders house
 images info layout-dashboard monitor-cog palette panel-top plug puzzle
 rotate-ccw-clock rows-3 star user-round mic keyboard smartphone shuffle undo-2
 rotate-cw x library eye eye-off users
 clock triangle-alert tv-minimal-play calendar download wifi-off wifi link-2-off
 cloud megaphone bookmark music
-clapperboard languages search chevron-right check plus minus memory-stick delete
+clapperboard languages search chevron-right check plus minus memory-stick delete space
 activity gauge zap database
 arrow-up-down heart moon sun-dim
 arrow-up arrow-down pencil
@@ -70,7 +71,7 @@ mail mail-warning qr-code server-off timer-off circle-alert loader-circle
 smile list-plus check-check layout-template thumbs-down
 list-music copy-plus circle-user
 cake map-pin id-card drama
-image-off file-pen
+image-off file-pen dices
 search-x clock-3 calendar-range list-checks
 usb monitor-x calendar-clock calendar-plus calendar-x skip-back arrow-up-right layout-panel-left
 library-big triangle diamond notebook-pen
@@ -81,6 +82,27 @@ headphones cable panel-bottom message-square-text expand award target corner-dow
 git-compare circle-x chart-gantt rectangle-vertical
 target
 link-2 vote
+a-large-small align-center align-left align-vertical-space-between app-window arrow-down-a-z
+arrow-down-to-line arrow-down-wide-narrow arrow-left-right arrow-right-left arrow-up-to-line
+audio-waveform baby badge ban bot box brain brush building-2 calendar-days calendar-off captions-off
+chart-no-axes-column chart-no-axes-gantt cherry chevrons-left chevrons-right chevrons-up-down
+circle-check-big circle-dashed circle-stop clipboard-list clock-12 cloud-fog cloud-upload copy
+copy-check copy-minus database-zap droplets ear ear-off equal equal-not eraser external-link
+fast-forward file-audio file-video filter fingerprint flame flame-kindling flask-conical
+flask-conical-off focus folder-down folder-heart folder-minus folder-open gallery-horizontal
+gallery-horizontal-end gallery-vertical-end gem gift git-branch git-merge grid-2x2 grid-3x3 group
+hand handshake hard-drive-upload hash headphone-off heart-handshake heart-off history hourglass
+house-plug image-play lightbulb lightbulb-off list list-end list-restart maximize message-square-off
+messages-square mic-off mic-vocal minimize monitor monitor-smartphone mouse-pointer-click
+move-vertical notepad-text-dashed package-check package-minus package-open package-plus package-x
+paintbrush panel-left-close panel-right pen-line pen-tool pencil-line picture-in-picture pin
+plug-zap popcorn power proportions radio redo-2 refresh-ccw refresh-cw refresh-cw-off regex repeat-1
+rewind rocket rotate-ccw route route-off ruler satellite-dish save scaling scan scan-search
+search-check settings share-2 shopping-bag shrink sigma skip-forward speaker spline square star-half
+star-off sun sun-medium swords tags text text-cursor ticket timer timer-reset trash-2 tv-minimal
+unfold-horizontal unfold-vertical ungroup user user-check user-minus user-round-check user-round-cog
+user-round-x user-search user-x video-off volleyball wallpaper waves waypoints weight wrench zap-off
+zoom-in zoom-out sofa
 "
 # DESENHO PROPRIO, no MESMO estilo (grade 24, traco 2, ponta e junta redondas):
 # o Lucide nao tem farol. O SVG mora em $SVG ao lado dos do upstream, nao e
@@ -89,7 +111,7 @@ link-2 vote
 # "smile" e do Lucide 1.48.0, mas a arvore icons/ da tag nao tem o arquivo (so
 # o pacote lucide-static@1.48.0 publica icons/smile.svg): o SVG guardado veio
 # de la, sem editar, e nao e baixado de novo.
-LOCAIS="farol smile"
+LOCAIS="farol smile align-left align-center building-2 file-audio file-video filter fingerprint history text trash-2 waves"
 # A linha "headphones cable ..." e dos AJUSTES em ilhas (Fluxo 08, 22/12): icones
 # dos topicos e das previas. SVG da tag 1.48.0 transcritos a mao.
 # A linha "library-big triangle diamond notebook-pen" e da BIBLIOTECA (fluxo 06):
@@ -114,6 +136,9 @@ LOCAIS="farol smile"
 # A linha "folder search-x ..." e do FLUXO 05 VOD (13/12): a pasta de cada
 # categoria nas linhas e1x0M9 (V-03, V-11), o vazio da busca (qV5KP), a
 # miniatura sem arte, e os icones das folhas Fontes e Pausa (V-19, V-20).
+# Do "a-large-small" em diante, NOMES e do FLUXO 08 rodada 2: um icone por menu e
+# por funcao dos Ajustes (src/ajustes_r2_icones.inc). Os doze depois de "smile"
+# em LOCAIS vieram de lucide-static@1.48.0.
 # A linha "smile list-plus check-check layout-template thumbs-down" e do FLUXO
 # 02 (hero do titulo e "Mais opcoes", 30/11): o circular Avaliar, "Adicionar a
 # uma lista", "Marcar como assistido", "Estilo da pagina" e o "Nao e pra mim".
@@ -144,6 +169,8 @@ LOCAIS="farol smile"
 # barra do mes. SVG da tag 1.48.0 transcritos a mao, como os da trava.
 # A linha "link-2 vote" e da ILHA na TV (fluxo 09, 22/12): Trakt reconectado
 # (qmFBZ) e a enquete (M5YocL). SVG da tag 1.48.0 transcritos a mao.
+# A linha "gallery-horizontal-end gallery-vertical ..." e da PAGINA DA COLECAO
+# (24/12): exibicoes, generos e listas. SVG da tag 1.48.0 transcritos a mao.
 # Conferencia: todo aj_* citado em src/ tem de estar em NOMES, e todo NOMES
 # tem de ser citado — senao sobra PNG morto no pacote ou falta icone na tela
 # (gfx_icone falha em silencio).

@@ -1,6 +1,7 @@
 /* Approved Guide v5, native renderer. No network work in drawing. */
 #include "ilha.h"
 #include "guiav5ui.h"
+#include "memtemp.h"
 #include "xtream.h"
 #include "perfis.h"
 #include "perfilinfantil.h"
@@ -231,7 +232,8 @@ static G5Item mv_items[4], locked_item;
 /* Picker rows: a header per configured Live TV source, then its channels
  * (favourites first), disabled when the source is at its connection limit. */
 typedef struct{G5Item it;char fonte_nome[96],fonte_key[24];int cap,uso,fav,header,disabled;}MvPick;
-static MvPick picks[192];
+#define MV_PICKS 192
+static MvPick *picks;   /* alocado em mv_picker_build; npicks e 0 ate la */
 static int npicks;
 static MvPick mv_alts[32];
 static int mv_nalt;
@@ -2402,9 +2404,25 @@ static GVCh gv_ch[GV_WIN];
 static GVCh gv_pins[6]; static int gv_npins;
 #define GV_NCAT 30000                  /* same bound as the guide inventory */
 #define GV_CAT_WIN 8                   /* rows that fit in the sidebar */
-static char gv_cat[GV_NCAT][64]; static int gv_cat_n[GV_NCAT];
+/* Crescem juntos com o numero real de categorias (gv_cat_cabe): as 30000 vagas
+ * fixas eram 2,1 MiB, e uma lista comum tem de dezenas a poucas centenas. */
+static char (*gv_cat)[64]; static int *gv_cat_n;
 /* Até três canais por categoria, na ordem da fonte. Índice + 1 reserva zero. */
-static uint16_t gv_cat_amostra[GV_NCAT][3];
+static uint16_t (*gv_cat_amostra)[3];
+static int gv_cat_cabe(int n){
+  static int cap;
+  if(n<=cap)return 1;
+  if(n>GV_NCAT)return 0;
+  int novo=cap?cap*2:256;while(novo<n)novo*=2;if(novo>GV_NCAT)novo=GV_NCAT;
+  char (*a)[64]=realloc(gv_cat,(size_t)novo*sizeof *a);if(!a)return 0;
+  gv_cat=a;
+  int *b=realloc(gv_cat_n,(size_t)novo*sizeof *b);if(!b)return 0;
+  gv_cat_n=b;
+  uint16_t (*c)[3]=realloc(gv_cat_amostra,(size_t)novo*sizeof *c);if(!c)return 0;
+  gv_cat_amostra=c;
+  cap=novo;
+  return 1;
+}
 static int gv_cat_off;               /* first category row drawn (scroll) */
 static char gv_fonte[LTV_CHAVE]; /* Stable source selection; empty means all live. */
 static char gv_grupo[64];   /* filtro de categoria ("Todos ao vivo" quando vazio) */
@@ -2553,7 +2571,7 @@ static void gv_snapshot(void){
     const char *catv=(cat&&cat[0])?cat:i18n("Outros");
     {
       int g;for(g=0;g<gv_cats;g++)if(!strcmp(gv_cat[g],catv))break;
-      if(g==gv_cats&&g<GV_NCAT){snprintf(gv_cat[g],sizeof gv_cat[g],"%s",catv);gv_cat_n[g]=1;gv_cats=g+1;}
+      if(g==gv_cats&&gv_cat_cabe(g+1)){snprintf(gv_cat[g],sizeof gv_cat[g],"%s",catv);gv_cat_n[g]=1;gv_cats=g+1;}
       else if(g<gv_cats)gv_cat_n[g]++;
       if(g<gv_cats && gv_cat_n[g]<=3)
         gv_cat_amostra[g][gv_cat_n[g]-1]=hidden||i>=UINT16_MAX?0:(uint16_t)(i+1);

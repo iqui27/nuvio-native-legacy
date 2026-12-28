@@ -2033,7 +2033,9 @@ static const char *arte_card_retomada(const CatItem *item) {
     // Match continuar_desenhar: a completed card advertises the next episode.
     if (item->progresso >= ajustes_cw_concluido()) {
       int idx = cat_indice_titulo(item->imdb, cat_indice_por_imdb(item->imdb));
-      if (idx >= 0 && prox_seguinte(item, cat_episodio(idx, 0), cat_n_episodios(idx),
+      int nEps = 0;
+      const CatEp *eps = idx >= 0 ? cat_episodios(idx, &nEps) : NULL;
+      if (eps && prox_seguinte(item, eps, nEps,
                                   ajustes_cw_concluido(), (long long)time(NULL) * 1000LL, &prox)) {
         copia.temporada = prox.temporada;
         copia.episodio = prox.episodio;
@@ -5185,6 +5187,7 @@ void home_sob_menu(int sim) { homeSobMenu = sim ? 1 : 0; }
 // baixa. Barato no quadro: depois de pedidos os dois, so compara dois inteiros;
 // enquanto a URL nao resolve (catalogo chegando) tenta no maximo a cada 250 ms.
 static void heroPedirLogo(const CatItem *ci, int lay, int cheio);
+extern __attribute__((weak)) void desc_localizar_destaque(const int *idx, int n);
 static int heroInfoItem = -1;
 static void heroPreBuscarInfo(int indice) {
   if (indice < 0 || heroInfoItem == indice) return;
@@ -5201,6 +5204,7 @@ static void heroPreBuscarInfo(int indice) {
     }
   }
   desc_sinopse_hero(lista, n);
+  if (desc_localizar_destaque) desc_localizar_destaque(lista, n);
   heroPedirLogo(cat_item_exato(indice), ajustes_home_layout(), focoHero);
   // Logo dos vizinhos: nivel de logo (fura os fundos) e o MESMO teto do hero,
   // para a chegada nao promover nem decodificar de novo.
@@ -6099,7 +6103,9 @@ static void m6LuzDin(Uint32 agora) {
     static float sx = 0.3f, sy = 0.6f; static Uint32 ult;
     float dt = ult ? fminf((float)(agora - ult) / 1000.0f, 0.1f) : 0.0f, ax = sx, ay = sy;
     ult = agora ? agora : 1u;
-    if (temItemFoco && !focoHero) { ax = (itemFoco.rect.x + itemFoco.rect.w * 0.5f) / NV_TELA_W;
+    // temItemFoco zera antes do fundo e so volta quando o cartao e desenhado: vale o
+    // retangulo do quadro anterior, senao a luz ficava parada onde nasceu.
+    if (itemFoco.rect.w > 0.0f && !focoHero) { ax = (itemFoco.rect.x + itemFoco.rect.w * 0.5f) / NV_TELA_W;
                                     ay = (itemFoco.rect.y + itemFoco.rect.h * 0.5f) / NV_TELA_H; }
     ax = anim_clamp(ax, 0.0f, 1.0f); ay = anim_clamp(ay, 0.1f, 1.0f);
     sx = anim_mola(sx, ax, dt, 2.4f); sy = anim_mola(sy, ay, dt, 2.4f);
@@ -6408,6 +6414,15 @@ static void heroPedirLogo(const CatItem *ci, int lay, int cheio) {
   }
 }
 
+// O logo do titulo em primeiro plano. Quando o traduzido chega depois de o
+// destaque ja estar na tela, o antigo fica ate o novo decodificar: trocar antes
+// deixava o lugar do logo vazio.
+static const char *heroLogoObservar(const CatItem *ci, float maxW) {
+  const char *novo = artehero_logo_sessao_troca(ci);
+  if (novo && tex_obter_logo_larg_qualquer(novo, maxW)) artehero_logo_sessao_trocar(ci, novo);
+  return artehero_logo_sessao_observar(ci);
+}
+
 // A LINHA DE META DO DESTAQUE, pronta para desenhar: o episodio em andamento
 // ("S1 E2 nome", dono 20/09/2026: "A SEGUIR" e o PROXIMO episodio, quem
 // parou no meio "continua de onde parou"), o genero (com o ajuste "Mostrar
@@ -6646,7 +6661,7 @@ static float desenhaCopiaHero(const CatItem *ci, int principal, float x,
   // O titulo que SAI deslizando so e lido: quem observa e o que fica.
   const char *urlLogo = ci ? ((!principal || detail_aberto() || player_aberto())
                               ? artehero_logo_sessao(ci)
-                              : artehero_logo_sessao_observar(ci)) : NULL;
+                              : heroLogoObservar(ci, heroLogoMaxW(lay, cheio))) : NULL;
   float maxWLogo = heroLogoMaxW(lay, cheio);
   // Durante a troca de enquadramento o decode pede a largura maior (uma textura
   // so) e o desenho mistura as duas larguras junto com a arte.
@@ -6997,7 +7012,7 @@ static void desenhaCopiaRetrato(const CatItem *ci, int principal, float cx, floa
 
   // Logo (o mesmo pedido e o mesmo cache do destaque largo), centrado.
   const char *urlLogo = (!principal || detail_aberto() || player_aberto())
-                      ? artehero_logo_sessao(ci) : artehero_logo_sessao_observar(ci);
+                      ? artehero_logo_sessao(ci) : heroLogoObservar(ci, heroLogoMaxW(lay, cheio));
   float maxWLogo = heroLogoMaxW(lay, cheio);
   GLuint tlogo = urlLogo ? tex_obter_logo_larg_qualquer(urlLogo, maxWLogo) : 0;
   if (principal) {
@@ -11856,6 +11871,12 @@ static void home_desenhar_(Uint32 agora) {
           }
           if(tipo==FILEIRA_TOP10 && fileiras[r].stackN) {
             pilhaFoco = focoHero ? 0.0f : f;
+            if (pilhaFoco > 0.01f && gfx_home_estilo == 3) {   // Projecao: a luz da arte do painel, como nos outros cartoes
+              const char *luz = arte_por_identidade(fileiraItemIndice(&fileiras[r], c * 3), 1);
+              float asp = luz && luz[0] ? tex_aspecto(luz) : 0.0f;
+              brilhoGuardar(r, (GfxRect){ px, py, w, h }, (GfxRect){ px, py, w, h }, luz, larguraDe(FILEIRA_TOP10),
+                            asp > 0.01f ? asp : w / h, pilhaFoco);
+            }
             desenhaPilha(&fileiras[r], c, fileiras[r].stackN, px, py, h, 1.0f);
             pilhaFoco = 0.0f;
             if(foco.fileira==r)temItemFoco=0;
@@ -12038,8 +12059,7 @@ static void home_desenhar_(Uint32 agora) {
           // (brilhosPintar), e nenhum cartao fica sob a luz. O halo atras do
           // cartao saiu de todos os acabamentos (dono, 24/12/2026).
           if (t && f > 0.01f && !focoHero && tipo != FILEIRA_SOCIAL &&
-              tipo != FILEIRA_CATALOGOS && tipo != FILEIRA_HEROI && tipo != FILEIRA_FICHA &&
-              gfx_home_estilo == 3) {
+              tipo != FILEIRA_CATALOGOS && gfx_home_estilo == 3) {
             // Aberto, sao DUAS luzes paradas (a do cartaz fechado e a da arte
             // deitada aberta) que se fundem: nenhuma e desfocada de novo pela
             // largura do quadro.
@@ -12369,7 +12389,7 @@ void home_sair_modal_abrir(void) {
   sairFoco = 0;
   sairModalAberto = 1;
   modal21_p5_abrir(&sairP5, MODAL21_FORMA_PERGUNTA,
-                   modal21_p5_origem_padrao(), NV_ILHA_H_ABERTA * 0.5f,
+                   modal21_p5_origem_padrao(), 0.0f,
                    modal21_p5_destino_pergunta(285.0f), (float)NV_R_ISLAND,
                    1, 0, anim_politica_reduzida || ajustes_animacoes_reduzidas());
 }

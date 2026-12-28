@@ -1,6 +1,7 @@
 // O hero [spec] da pagina do titulo e as pecas dos overlays — ver dethero.h.
 #include "dethero.h"
 #include "okgesto.h"
+#include "detail_troca.inc"
 // Desenha na camada de quem chama (o detalhe liga a escala de texto): a tela
 // e a da escala ATIVA, e a coluna se ancora na base dela (escala.h).
 #define NV_ESCALA_TELA_ATIVA
@@ -93,35 +94,28 @@ static float dy(void) { return NV_TELA_H - NV_TELA_BASE_H; }
 // a coluna e ancorada na base. Com sinopse mais curta tudo desce 30 por linha
 // que falta (cbLinhasDesce). O logo cabe em 640 x 180 com a base 26 acima da
 // meta: o empilhado do Blade Runner sai 365 x 180, o largo de Ruptura 640 x 106.
-#define DHV_LOGO_BASE 552.0f
+#define DHV_LOGO_BASE 689.0f
 #define DHV_LOGO_W    640.0f
 #define DHV_LOGO_H    180.0f
-#define DHV_META_Y    578.0f
-#define DHV_ACOES_Y   635.0f
-#define DHV_PROG_Y    725.0f
-#define DHV_TRILHO_Y  769.0f
+#define DHV_META_Y    715.0f
+#define DHV_ACOES_Y   776.0f
+#define DHV_PROG_Y    862.0f
+#define DHV_TRILHO_Y  906.0f
 #define DHV_TRILHO_W  760.0f
 #define DHV_TRILHO_H  8.0f
-#define DHV_SIN_Y     803.0f
+#define DHV_SIN_Y     940.0f
 #define DHV_SIN_W     760.0f
 #define DHV_SIN_LEAD  30.0f
 #define DHV_SIN_LINHAS 3
-// O primario: serie (CB-01) 330 com icone 26, vao 10 e 59 de cada lado, 22/700;
-// filme (CF-01) 236 com icone 28, vao 12, 43 a esquerda e 48 a direita, 22/600.
-#define DHV_PRIM_PAD   59.0f
-#define DHV_PRIM_VAO   10.0f
-#define DHV_PRIMF_PAD  43.0f
-#define DHV_PRIMF_DIR  48.0f
-#define DHV_PRIMF_VAO  12.0f
-#define DHV_PRIMF_ICONE 28.0f
+// Os botoes sao os de sempre (bt, detail_troca.inc): 56 de altura, vao de 12.
 // Onde a obra existe (servidores): marca de 26 e o nome, no fim da meta.
 #define DHV_SRV_ICONE 26.0f
 #define DHV_ETIQ_GAP  20.0f   // do ultimo circular ate a pilula do nome (CB-19)
-#define DHV_ETIQ_DY   8.0f    // pilula de 47 em y 675
+#define DHV_ETIQ_DY   4.5f    // pilula de 47 no centro da linha
 #define DHV_ETIQ_H    47.0f
 #define DHV_ETIQ_PAD  18.0f
 #define DHV_PISO      (DHV_SIN_Y + DHV_SIN_LEAD * (float)DHV_SIN_LINHAS)
-static int vitrineAtiva = 0, vitrineFilme = 0;
+static int vitrineAtiva = 0;
 static float colX(void) { return vitrineAtiva ? DHV_X : DH_X; }
 // Cinema B sem a linha do episodio (nada em andamento): a coluna continua
 // ancorada na base. Logo, meta e acoes descem o que a linha e o trilho
@@ -147,7 +141,8 @@ static float progY(void) { return (vitrineAtiva ? DHV_PROG_Y + vitrineLinhas : D
 static float trilhoY(void) { return (vitrineAtiva ? DHV_TRILHO_Y + vitrineLinhas : DH_TRILHO_Y) + dy(); }
 static float trilhoW(void) { return vitrineAtiva ? DHV_TRILHO_W : DH_TRILHO_W; }
 static float trilhoH(void) { return vitrineAtiva ? DHV_TRILHO_H : DH_TRILHO_H; }
-static float vaoAcoes(void) { return vitrineAtiva ? (float)NV_SP_ITEMS : (float)NV_SP_BUTTONS; }
+static float vaoAcoes(void) { return vitrineAtiva ? 12.0f : (float)NV_SP_BUTTONS; }
+static float ladoAcoes(void) { return vitrineAtiva ? BT_ACAO : DH_BOTAO; }
 float dethero_piso(void) {
   if (vitrineAtiva) return DHV_PISO + dy();
   return DH_SIN_Y + dy() + DH_SIN_LEAD * (float)DH_SIN_LINHAS;
@@ -258,14 +253,7 @@ static const char *iconeAcao(int acao, int salvo) {
 }
 
 static float larguraPrimario(const char *rot) {
-  if (vitrineAtiva && vitrineFilme) {
-    float tw = rot && rot[0] ? (float)txt_largura(TXT_CB_22B, rot) : 0.0f;
-    return DHV_PRIMF_PAD + DHV_PRIMF_ICONE + DHV_PRIMF_VAO + tw + DHV_PRIMF_DIR;
-  }
-  if (vitrineAtiva) {
-    float tw = rot && rot[0] ? (float)txt_largura(TXT_CB_22X, rot) : 0.0f;
-    return 2.0f * DHV_PRIM_PAD + DH_ICONE_CIRC + DHV_PRIM_VAO + tw;
-  }
+  if (vitrineAtiva) return bt_larg("aj_play", rot, NULL, BT_ACAO);
   float tw = rot && rot[0] ? (float)txt_largura(DH_TXT(LABEL), rot) : 0.0f;
   return 2.0f * (float)NV_SP_FLOW00_INSET + DH_ICONE_PRIM + (float)NV_SP_BUTTONS + tw;
 }
@@ -287,22 +275,9 @@ static void fundoFoco(GfxRect r, float raioPx, float k, float a) {
 
 void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, float a) {
   if (a <= 0.002f || r.w <= 0.0f) return;
+  if (vitrineAtiva) { bt(r.x, r.y, r.h, iconeAcao(acao, salvo), acao == DET_HERO_CONTINUAR ? rotulo : NULL, NULL, 0, NULL, k, BT_PAGINA, a); return; }
   brilho(r, k, a);
   fundoFoco(r, r.h * 0.5f, k, a);
-  if (acao == DET_HERO_CONTINUAR && vitrineAtiva) {
-    // CB-01/CB-19: no foco o texto e $accent-ink sobre $accent-title; em
-    // repouso, vidro $glass-chip com $glass-fg-88. O conteudo fica no centro
-    // da pilula tambem quando ela cresce no foco.
-    unsigned cor = tintaviva(NV_C_GLASS_FG_88, NV_C_ACCENT_INK, k);
-    TxtEstilo est = vitrineFilme ? TXT_CB_22B : TXT_CB_22X;
-    float ic = vitrineFilme ? DHV_PRIMF_ICONE : DH_ICONE_CIRC;
-    float x = r.x + (vitrineFilme ? DHV_PRIMF_PAD : DHV_PRIM_PAD) + (r.w - larguraPrimario(rotulo)) * 0.5f;
-    gfx_icone((GfxRect){ x, r.y + (r.h - ic) * 0.5f, ic, ic },
-              iconeAcao(acao, salvo), GFX_TOK_RGB(cor), GFX_TOK_A(cor) * a);
-    x += ic + (vitrineFilme ? DHV_PRIMF_VAO : DHV_PRIM_VAO);
-    textoEm(est, rotulo, cor, x, r.y, r.h, r.x + r.w - x, a);
-    return;
-  }
   if (acao == DET_HERO_CONTINUAR) {
     unsigned cor = tintaviva(NV_C_GLASS_FG_88, NV_C_GLASS_FG, k);
     float x = r.x + (float)NV_SP_FLOW00_INSET;
@@ -322,14 +297,13 @@ void dethero_medir(const DetHeroDados *d, DetHeroSaida *out) {
   float x;
   int i;
   vitrineAtiva = d->vitrine != 0;
-  vitrineFilme = d->filme != 0;
   x = colX();
   memset(out, 0, sizeof *out);
   for (i = 0; i < DET_HERO_N; i++) {
     float w;
     if (i != DET_HERO_CONTINUAR && !d->tem[i]) continue;
-    w = i == DET_HERO_CONTINUAR ? larguraPrimario(d->primario) : DH_BOTAO;
-    out->botao[i] = (GfxRect){ x, acoesY(), w, DH_BOTAO };
+    w = i == DET_HERO_CONTINUAR ? larguraPrimario(d->primario) : ladoAcoes();
+    out->botao[i] = (GfxRect){ x, acoesY(), w, ladoAcoes() };
     x += w + vaoAcoes();
     // STAGE (iqYfG): a pilula "S2:E2 · 22m left" gruda no primario com 4 px e
     // ocupa lugar na linha — sem a reserva ela cobria o circular seguinte.
@@ -531,15 +505,9 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     if (r.w <= 0.0f) continue;
     fimLinha = r.x + r.w;
     if (i == DET_HERO_MAIS && d->maisOculto) continue;
-    // Cinema B (M-11): o botao em foco cresce $focus-scale pelo centro, sem
-    // empurrar os vizinhos (a linha e a etiqueta seguem a medida de repouso).
-    // Movimento reduzido: so a troca de cor.
-    if (vitrineAtiva && !ajustes_animacoes_reduzidas() && d->foco[i] > 0.001f) {
-      float e = 1.0f + (NV_FOCUS_SCALE - 1.0f) * anim_clamp(d->foco[i], 0.0f, 1.0f);
-      r.x -= r.w * (e - 1.0f) * 0.5f; r.y -= r.h * (e - 1.0f) * 0.5f;
-      r.w *= e; r.h *= e;
-    }
-    dethero_botao(r, i, d->primario, d->salvo, d->foco[i], a);
+    // Cinema B: a luz vem do foco vivo, para o botao subir e assentar com a mola dele.
+    static const char dono;
+    dethero_botao(r, i, d->primario, d->salvo, vitrineAtiva ? foco_vivo(&dono, i, i == d->focoEtiqueta) : d->foco[i], a);
   }
   { // M-11: a etiqueta sai (rampa curta), troca o nome e entra deslizando 10 px
     // a partir dos botoes. Movimento reduzido e os outros estilos: troca seca.

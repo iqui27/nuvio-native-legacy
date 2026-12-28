@@ -100,6 +100,22 @@ int main(int argc, char **argv) {
             l2[0], l2[1], l2[2], l2[3]);
     for (x = 0; x < 4; x++) if (l2[x] < 120 || l2[x] > 200) {
       printf("legenda_contorno_shot: FAIL (alfa composto: lado %d = %d)\n", x, l2[x]); return 1; } }
+  // #1316: como em desenharBloco, o grupo aplica o alfa ao contorno e ao texto juntos.
+  GfxGrupo grupo = {0};
+  GfxRect caixa = { X, Y, cor.w + 6, cor.h + 6 };
+  glClearColor(.5f, .5f, .5f, 1); glClear(GL_COLOR_BUFFER_BIT);
+  int aberto = gfx_grupo_comecar(&grupo, caixa, .25f);
+  assert(aberto);
+  txt_desenhar_borda(bor, X, Y, 1, 1.0f);
+  assert(gfx_mini_ativo());
+  txt_desenhar_alpha(cor, X, Y, 1.0f);
+  gfx_grupo_terminar(&grupo, .25f);
+  assert(!gfx_mini_ativo());
+  ler();
+  // Preto e branco a 25% sobre cinza medio resultam em ~96 e ~160.
+  assert(abs(px(x0 - 1, ym) - 96) <= 8);
+  assert(abs(px(xm, ym) - 160) <= 8);
+  gfx_mini_liberar(&grupo.m);
   printf("legenda_contorno_shot: ok\n");
   return 0;
 }

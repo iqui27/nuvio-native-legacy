@@ -3,6 +3,7 @@
 #include "sessao.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+#include "ilhaobra.h"
 #include "ajustes.h"
 #include "atividade.h"
 #include "dados.h"
@@ -1103,9 +1104,18 @@ void ilhasalvar_aviso(const CatItem *ci, int entrou) {
     c.autoria = autoriaBuscar(perfilAtual(), c.destino, c.ci.imdb, tp, c.conta);
   }
   memset(&a, 0, sizeof a);
-  a.icone = "aj_bookmark"; a.frase = txt; a.titulo = ci->titulo;
-  a.onde = "";   // a frase ja diz onde
-  a.thumb = ci->poster; a.arte = ci->backdrop; a.tipo = entrou ? ILHA_ACENTO : ILHA_INFO; a.voar = entrou;
+  a.icone = !layout_tv_ativo() ? "aj_bookmark" : entrou ? "aj_check" : "aj_bookmark-x"; a.frase = txt; a.titulo = ci->titulo;
+  a.onde = "";   // fora da TV a frase ja diz onde
+  static char obra[96], onde[96];
+  a.linha = ilhaobra_linha(ci, obra, sizeof obra);
+  if (layout_tv_ativo()) {
+    int n = salvos_n();
+    const char *lugar = c.destino == AJ_SALVOS_TRAKT ? "Trakt" : c.destino == AJ_SALVOS_SIMKL ? "Simkl" : i18n("Nesta TV");
+    snprintf(onde, sizeof onde, n == 1 ? i18n("%s · 1 salvo") : i18n("%s · %d salvos"), lugar, n);
+    a.onde = onde;
+  }
+  a.abre = ILHAACAO_ABRE_TITULO; a.alvo = ci->imdb;
+  a.thumb = ci->poster; a.arte = ci->backdrop; a.tipo = ILHA_OK; a.voar = entrou;
   a.voltarMantem = 1;
   a.desfazer = desfazerSalvar; a.ctx = &c; a.ctxN = sizeof c;
   ilhaacao_feita(&a);
@@ -1253,6 +1263,11 @@ int ilhasalvar_perguntar(const CatItem *ci, int entrar) {
                : trakt ? i18n("Sincronizada com sua conta Trakt") : i18n("Sincronizada com sua conta Simkl"));
     }
     m.opcoes = nOpcao;
+    m.rodape[0] = 0;
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_bookmark");
+    snprintf(m.arte, sizeof m.arte, "%s", ci->poster);
+    m.midia = ILHA_MIDIA_CARTAZ;
+    snprintf(m.botaoIcone[nOpcao], sizeof m.botaoIcone[0], "aj_clock");
     m.nBotoes = nOpcao + 1;
     m.focoInicial = nOpcao;   // "Agora não": mantem o padrao, como Voltar
     snprintf(m.botao[nOpcao], sizeof m.botao[nOpcao], "%s", i18n("Agora não"));

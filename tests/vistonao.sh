@@ -42,8 +42,8 @@ exige '^\[vistoep\] tt14688458: trakt \+25 \(bloqueados 3: T2E8 T2E9 T2E10; remo
 exige '^\[vistoep\] conta: \+1 episodios \(bloqueados 0; remoto mais novo 0\) \| 1 seguros pelo jornal \(intencao de visto preservada\)$'
 
 # NENHUMA FONTE ESCREVE "VISTO" NO MAPA SEM PASSAR PELO JUIZ. vistoep_definir e
-# do gesto local (player, tela); leitor de rede usa vistoep_fonte. O Simkl nao
-# le episodio nenhum para o mapa — se um dia ler, e por vistoep_fonte.
+# do gesto local (player, tela); leitor de rede usa vistoep_fonte. O Simkl
+# usa vistoep_simkl, que consulta o mesmo juiz (tests/vistoep.c).
 echo
 echo "fontes passam pelo juiz:"
 for f in src/extras.c src/contalib.c src/contapend.c src/simkl.c src/trakt.c; do

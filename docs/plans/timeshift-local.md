@@ -47,8 +47,10 @@ substitui o pendrive.
   vídeo real nem por captura de tela; só compilada. O caminho de dados foi.
 - Só canais que o proxy converte (HLS). TS contínuo segue por 302 e **não** é
   gravado; gravar exigiria o proxy ficar no meio desse caminho.
-- Samsung `.wgt` (WASM), Android e Windows: sem proxy nativo ou sem a sonda de
-  pendrive, o ajuste não tem efeito. Decidir por plataforma.
+- Samsung `.wgt` (WASM) e Windows: sem proxy nativo ou sem a sonda de
+  pendrive, o ajuste não aparece. Decidir por plataforma.
+- Android: o ajuste aparece, e o proxy só entra com ele ligado e um pendrive na
+  TV; sem isso o canal vai direto ao player, como sempre foi.
 - O pendrive só é achado com o **P2P ligado**: a sonda é a do cache USB
   (`p2pmotor_usb_presente`), que devolve 0 com o P2P desligado. Soltar essa
   dependência mexe no `p2pmotor.c`, fora desta etapa.

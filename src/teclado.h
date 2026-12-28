@@ -130,6 +130,9 @@ void teclado_fechar_imediato(void);
 // fixa na direita, com o campo e a grade na MESMA ilha (o teclado embutido do
 // mock de servidores). O modo volta a 0 depois de abrir.
 void teclado_apresentacao(int modo);
+// Depois de abrir: a modal central vai para o meio dos primeiros `vao` pixels da tela, sem
+// escurecer o painel da direita. A proxima abertura volta ao centro.
+void teclado_ao_lado(float vao);
 // O teclado da folha da TV (teclado_folha.inc): quem abre monta e desenha a folha
 // com teclado_folha_montar (folhatv.h) enquanto teclado_folha() for 1.
 enum { TECLADO_FOLHA_TV = 2 };
@@ -179,6 +182,20 @@ int  teclado_resultado(void);
 int  teclado_campo_id(void);
 void teclado_campo_info(char *titulo, size_t nT, char *dica, size_t nD, int *senha, int *max);
 int  teclado_campo_receber(int id, const char *t, int pronto);
+// A FOLHA DO CELULAR (tecladocel.c) no lugar do teclado da TV. Sem ninguem ligado, o botao
+// do celular abre o QR da rede de casa, como sempre. `folha` e um Folha (folhatv.h).
+typedef struct {
+  int  (*pode)(void);
+  int  (*abrir)(const char *contexto, const char *campo, int senha);
+  int  (*evento)(const SDL_Event *e);
+  void (*atualizar)(float dt);
+  int  (*montar)(void *folha, int id);
+  int  (*recebeu)(void);      // 1 = a folha mostra o que chegou; o teclado nao conclui sozinho
+  void (*fechou)(void);
+} TecladoCel;
+void teclado_ligar_celular(const TecladoCel *c);
+void teclado_folha_salvar(void);   // conclui com o que esta no campo
+void teclado_qr_rede(void);        // o QR da rede de casa, dentro da folha do teclado
 // O que foi digitado. Continua valido depois de teclado_resultado(); so a
 // proxima abertura o zera.
 const char *teclado_texto(void);

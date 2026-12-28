@@ -37,8 +37,22 @@ adb shell am start -a android.intent.action.VIEW -d 'nuvio-legacy://play/series/
 adb shell am start -a android.intent.action.VIEW -d 'nuvio-legacy://search?q=the+matrix' space.nuvio.nativelegacy
 ```
 
-## webOS / Tizen
+## webOS
 
-TODO: not wired. webOS passes launch params (JSON, `relaunch` event / `webOSLaunch`)
-to the page; the app should pass a `url` field to `deeplink_postar()`. The C side
-is platform-neutral already.
+Cold start: the SAM launches the app with the launch params as JSON in `argv[1]`.
+`main.c` reads `contentTarget` (the key the official Nuvio TV and the Tizen side,
+#807, use) or `url` and hands it to `deeplink_postar()`. The C side is
+platform-neutral already.
+
+```
+luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"space.nuvio.native.legacy","params":{"contentTarget":"nuvio-legacy://play/series/tt0903747/2/5"}}'
+```
+
+A launcher can close the app and relaunch it with the link to resume an episode.
+
+TODO: warm relaunch (app already running). webOS delivers the new params with a
+`relaunch` event / `webOSLaunch`; getting them through SDL on webOS is still open.
+
+## Tizen
+
+TODO: not wired (#807). Same `contentTarget`/`url` field; the C side is ready.

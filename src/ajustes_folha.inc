@@ -14,7 +14,7 @@ enum { AF_NADA = 0, AF_PERGUNTA, AF_ACOES, AF_BUSCA, AF_PRESETS, AF_DIF, AF_VINC
 static int afPedido, afEtapa, afQuadro, afVista;
 static void ajFolhaPedir(int id, int etapa) { afPedido = id; afEtapa = etapa; }
 // Com a folha (daqui ou do assistente de servidores) a linha de tras perde a placa do foco.
-static int ajFolhaVisivel(void) { return tfVisivel(&ajFolha) || (triBladeLayout() && (srvsetup_aberto() || addonguia_aberto())); }
+static int ajFolhaVisivel(void) { return tfVisivel(&ajFolha) || (triBladeLayout() && ((srvsetup_aberto() && !srvsetup_na_pagina()) || addonguia_aberto())); }
 // O OK so vale quando a folha ja chegou; a mesma regra vale para o ponteiro.
 static int ajFolhaAbrindo(void) { return ajFolha.aberta && ajFolha.p5.estado == M21_ABRINDO && ajFolha.p5.p < 0.8f; }
 
@@ -147,7 +147,7 @@ static void afAvatar(GfxRect r, int i, float a) {
   while (n < sizeof ini - 1 && ((unsigned char)p->nome[n] & 192) == 128) n++;
   memcpy(ini, p->nome, n);
   if (n == 1) ini[0] = (char)toupper((unsigned char)ini[0]);
-  { TxtLinha t = txt_linha_bruta(TXT_VOD_22B, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
+  { TxtLinha t = txt_linha_bruta(r.w > 100.0f ? TXT_VOD_52B : TXT_VOD_22B, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
     txt_desenhar_alpha(t, r.x + (r.w - t.w) * 0.5f, r.y + (r.h - t.h) * 0.5f, a); }
 }
 static void ajPinDono(int indice) {
@@ -164,29 +164,32 @@ static AjusteBuscaResultado *afBR;
 static int afBN, afBFoco, afBDigita;   // foco: 0 o campo, 1 o celular (vazio), depois as linhas
 static char afBTxt[96];
 static int afBuscaCelular(void) { return !afBTxt[0] && celb_digitar_disponivel(); }
-static int afBuscaTotal(void) { return 1 + afBuscaCelular() + (afBTxt[0] ? afBN : 4); }
+static int afBuscaTotal(void) { return 1 + afBuscaCelular() + (afBTxt[0] ? afBN ? afBN : 1 : 4); }   // sem resultado: a linha do Sense
 static void afBuscaRodar(void) {
   if (!afBR) afBR = calloc(AF_BUSCA_MAX, sizeof *afBR);
   afBN = afBR && afBTxt[0] ? ajustes_buscar(afBTxt, afBR, AF_BUSCA_MAX) : 0;
 }
 static void afBuscaAbrir(void) { afBTxt[0] = 0; afBFoco = 0; afBDigita = 0; afBuscaRodar(); triUtilAbrir(TRI_U_BUSCA); }
 static void afBuscaVoltar(void) { int f = afBFoco; triUtilAbrir(TRI_U_BUSCA); afBuscaRodar(); afBFoco = f < afBuscaTotal() ? f : 0; }
+#define AF_ALFA_FRASE "abcdefghijklmnopqrstuvwxyz0123456789 ?-"   // com espaco: aqui se escrevem palavras
 static void afBuscaDigitar(int celular) {
   afBDigita = 1;
-  teclado_abrir_com("Buscar ajuste", "Digite o nome de um ajuste", 40, NULL, afBTxt);
+  teclado_abrir_com("Buscar ajuste", "Digite o nome de um ajuste", 40, AF_ALFA_FRASE, afBTxt);
+  teclado_aceitar_utf8(1);
   teclado_permitir_vazio(1);
   if (celular) teclado_celular_abrir();
 }
-static int gtBuscaTeclado(int r);
+static int gtBuscaTeclado(int r), seTeclado(int r);
+static void seVoltarAqui(void), sePerguntar(const char *s);
 static void gtBuscaVoltar(void);
 static int afBuscaTeclado(int r) {   // o que veio do teclado; 1 = era da busca
-  if (gtBuscaTeclado(r)) return 1;
+  if (gtBuscaTeclado(r) || seTeclado(r)) return 1;
   if (!afBDigita || r == TECLADO_NADA) return 0;
   afBDigita = 0;
   if (r == TECLADO_PRONTO) {
     snprintf(afBTxt, sizeof afBTxt, "%s", teclado_texto());
     afBuscaRodar();
-    afBFoco = afBTxt[0] && afBN ? 1 : 0;
+    afBFoco = afBTxt[0] ? 1 : 0;
   }
   teclado_esquecer();
   return 1;
@@ -204,6 +207,7 @@ static int triBuscaFolhaEvento(SDL_Keycode k) {
   if (!uxOk(k)) return 1;
   if (afBFoco == 0) afBuscaDigitar(0);
   else if (afBFoco < base) afBuscaDigitar(1);
+  else if (afBTxt[0] && !afBN) { triUtil = TRI_U_NADA; tourAbrir(); sePerguntar(afBTxt); }
   else if (afBTxt[0]) { if (afBFoco - base < afBN) afIrPara(afBR[afBFoco - base].op, afBR[afBFoco - base].subacao, 1); }
   else afIrPara(AF_COMUNS[afBFoco - base], 0, 1);
   return 1;
@@ -246,6 +250,7 @@ static void afMontarBusca(void) {
     }
     tfRolaFim(c, total);
   }
+  if (afBTxt[0] && !n) { afLinha(c, y + 34, 80, afBFoco == base, "aj_sparkles", i18n("Pergunte ao Sense"), i18n("Entende frases, como “a legenda está pequena”"), "", 0, base); y += 108; }
   tfPronta(&ajFolha, y + (n ? jan : 24) + 22);
 }
 
@@ -473,18 +478,22 @@ static void uxVoltarBusca(void) {
   if (uxBuscaLocal == 1) afBuscaVoltar();
   else if (uxBuscaLocal == 2) { int f = uxDifFoco; triUtilAbrir(TRI_U_DIF); uxDifFoco = f < uxNDifs ? f : 0; }
   else if (uxBuscaLocal == 3) gtBuscaVoltar();
+  else if (uxBuscaLocal == 4) seVoltarAqui();
   else uxPediuBusca = 2;
   uxBuscaLocal = 0;
 }
 
 #include "ajustes_folha_listas.inc"
 #include "ajustes_folha_contas.inc"
+#include "ajustes_sense.inc"
 #include "ajustes_guia_tv.inc"
+#include "ajustes_r2_filtros.inc"
+#include "ajustes_r2_conta.inc"
 
 // --- O PONTEIRO ------------------------------------------------------------------------------
 static void afPontFocar(int i, int b) {
   afSujo = 1;
-  if (ajFolha.id == AF_CONTAS) { afCt.foco = i; return; }
+  if (afCt.passo) { afCt.foco = i; return; }
   if (afPontListas(i, b)) return;
   switch (ajFolha.id) {
     case AF_BUSCA: afBFoco = i; break;
@@ -496,12 +505,47 @@ static void afPontFocar(int i, int b) {
 }
 
 // --- O QUADRO -----------------------------------------------------------------------------
+// A PAGINA PARADA atras da folha aberta e pintada uma vez so: na C9 repintar tudo a cada quadro
+// custava quase quatro telas, e correr pelo teclado caia para 46 quadros por segundo.
+static int ajPisoMeu;
+static unsigned ajPisoRev(void) {
+  unsigned h = 2166136261u;
+  const int extra[] = { triUtil, focoItem, triSubmenu, tourAberto, seOn, tourFoco, (int)ajFolha.p5.curRect.x, (int)ajFolha.p5.curRect.y, (int)ajFolha.p5.curRect.w, (int)ajFolha.p5.curRect.h, (int)NV_TELA_W, (int)NV_TELA_H, psCenaTipo(), (int)(triAvisoA * 255.0f) };
+  for (int i = 0; i < AJ_N; i++) h = (h ^ (unsigned)valor[i]) * 16777619u;
+  for (int i = 0; i < (int)(sizeof extra / sizeof *extra); i++) h = (h ^ (unsigned)extra[i]) * 16777619u;
+  // O aviso do rodape mora na pagina de tras: aparecer, mudar e apagar pedem outra copia.
+  for (const char *s = triRodapeAviso() ? uxAviso : ""; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
+  return h;
+}
+// 1 = a copia vale: a pagina de tras nao precisa ser desenhada neste quadro.
+static int ajPisoPronto(void) {
+  enum { PARA_MS = 120, REFAZ_MS = 1200 };   // cada copia custa um quadro longo: so com a caixa parada, e uma vez mais pela arte que chegou depois
+  static unsigned rev;
+  static Uint32 desde;
+  static int refeitas;
+  unsigned r = ajPisoRev();
+  Uint32 t = SDL_GetTicks();
+  int parada = ajFolha.p5.estado == M21_ABERTO && ajFolha.aberta && screenReveal >= 1.0f && !layout_desktop_ativo() && layout_tv_ativo() && !gfx_snap_ativo() && !gfx_mini_ativo();
+  int meu = ajPisoMeu && ajFolha.piso && gfx_piso_geracao() == ajFolha.pisoGer;
+  ajFolha.piso = 0;
+  if (!parada) {
+    if (ajPisoMeu) { if (gfx_piso_geracao() == ajFolha.pisoGer) gfx_piso_liberar(); ajPisoMeu = 0; }
+    rev = 0; return 0;
+  }
+  if (r != rev) { rev = r; refeitas = 0; desde = t; return 0; }
+  if (t - desde < PARA_MS) return 0;
+  if (meu && gfx_piso_ok() && !(!refeitas && t - desde >= REFAZ_MS)) { ajFolha.piso = 2; return 1; }
+  if (meu) refeitas++;
+  ajFolha.piso = 1; ajPisoMeu = 1;
+  return 0;
+}
 static void ajFolhaDesenhar(void) {
   int p = afPedido;
   ajFolha.escala = ajustes_tamanho_ajustes();
   if (teclado_folha()) p = AF_TECLADO;
   if (!p) { if (triUtil == TRI_U_BUSCA) p = AF_BUSCA; else if (triUtil == TRI_U_PRESETS) p = AF_PRESETS;
     else if (triUtil == TRI_U_REVISAO) p = AF_PRESETS; else if (triUtil == TRI_U_DIF) p = AF_DIF; }
+  if ((p == AF_VINCULO || p == AF_CONTAS || p == AF_FILTROS || p == AF_ORDEM || p == AF_PERMITIDOS) && psCenaTipo()) p = 0;   // a pagina de servico mostra no lugar dela
   if (!p) { tfFechar(&ajFolha); afVista = 0; }
   else if (afSujo || p != afVista || !ajFolha.montou || ++afQuadro % (ponteiro_ativo() ? 3 : 12) == 0) {
     afVista = p; afSujo = 0;
@@ -525,5 +569,6 @@ static void ajFolhaDesenhar(void) {
     }
   }
   afPedido = AF_NADA;
+  if (ajFolha.piso != 2) psCenaDesenhar();
   tfDesenhar(&ajFolha);
 }

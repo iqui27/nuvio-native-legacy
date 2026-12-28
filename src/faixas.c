@@ -29,6 +29,7 @@
 #include "tbburn.h"
 #include "assrender.h"
 #include "ajustes.h"
+#include "audsync.h"
 #include "legenda2.h"
 #include "catalogo.h"
 #include "linguas.h"
@@ -62,14 +63,17 @@
 #if defined(NV_TPK) || defined(NV_WEBOS)
 #else
 #include "audioextep.h"
-#include "tex_cache.h"
 #endif
+#include "tex_cache.h"
 #include "ctxlista.h"
 #include "streams.h"
 #include "farolacao_audio.h"
 #include <stdlib.h>
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
+#include "folhaplr.h"
+#include "badges.h"
+#include "audioinfo.h"
 #include "assperf.h"   // ASS_NOVO: the new engine's Subtitles > Style rows
 #include "legimagem.h"
 #include <stdio.h>
@@ -86,6 +90,7 @@
 static int aberta, coluna, foco[3];
 // #202: foco na linha da velocidade e o ultimo valor pedido pela folha.
 static int velFoco, velPedidaUi = VEL_NORMAL, volFoco, noiteFoco, atrasoFoco, legAtalhoFoco;
+static char atrasoTitulo[64];   // titulo dono do atraso do audio pedido
 #ifndef NV_VIDEO_AUDIO_ATRASO_STUB_EXTERN
 __attribute__((weak)) int  video_audio_atraso_suportado(void) { return 0; }
 __attribute__((weak)) int  video_audio_atraso_obter(void) { return 0; }
@@ -117,6 +122,14 @@ static void exAbrir(int g);
 #else
 static void exAbrir(void);
 #endif
+static void hubAbrir(int col);
+static int  hubAberto(void);
+static int  hubVoltar(void);
+static int  hubFoiOutra(void);
+static int  hubReguaFechou(void);
+static void hubTecla(const SDL_Event *e);
+static void hubPasso(Uint32 agora);
+
 static int exPagAtiva(void);
 static void exEvento(const SDL_Event *e);
 static void exPasso(Uint32 agora);
@@ -131,10 +144,8 @@ static float animTopo;
 #define FX_BARRA_COLS 4
 // As cores das legendas, na ordem de VIDEO_LEG_CORES (a mesma de player.c).
 static void corLegenda(int i, int *r, int *g, int *b) {
-  static const unsigned char c[VIDEO_LEG_NCORES][3] = {
-    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
-  if (i < 0 || i >= VIDEO_LEG_NCORES) i = 0;
-  *r = c[i][0]; *g = c[i][1]; *b = c[i][2];
+  unsigned c = video_leg_cor_rgb(i);
+  *r = (c >> 16) & 255; *g = (c >> 8) & 255; *b = c & 255;
 }
 
 // Qual legenda EXTERNA (OpenSubtitles) esta valendo, em indice da lista
@@ -604,7 +615,13 @@ static void reiniciarFaixas(int preservarPrebusca) {
   legendasui_reiniciar();   // F04: the second subtitle belongs to the session too
   // #202: speed is per playback: a new title starts at 1x.
   volFoco = 0; velFoco = 0; noiteFoco = 0; atrasoFoco = 0; velPedidaUi = VEL_NORMAL; video_velocidade(VEL_NORMAL);
-  if (video_audio_atraso_suportado()) video_audio_atraso_definir(0);
+  // O atraso do audio e do TITULO: reabrir o mesmo (ou ir para outra parte
+  // dele) o mantem. Sem perguntar "suportado": no Android a saida da sessao
+  // nova ainda nao foi confirmada aqui, e o pedido do titulo anterior ficaria.
+  { const CatItem *ci = player_id_canal()[0] ? NULL : cat_item(player_indice());
+    const char *id = ci ? ci->imdb : "";
+    if (!id[0] || strcmp(id, atrasoTitulo)) video_audio_atraso_definir(0);
+    snprintf(atrasoTitulo, sizeof atrasoTitulo, "%s", id); }
 }
 void faixas_reiniciar(void) { reiniciarFaixas(0); }
 #ifdef NV_ANDROID
@@ -705,6 +722,7 @@ static int noiteVisivel(void) {
 static int atrasoVisivel(void) {
   return video_audio_atraso_suportado() && !player_id_canal()[0];
 }
+static int atrasoMs(void) { return video_audio_atraso_obter(); }
 
 static void extMontar(int forcar);
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -816,6 +834,7 @@ void faixas_abrir_em(int col) {
   else if (!modo && !nLinhas(0) && velFocavel()) velFoco = 1;
   else if (!modo && !nLinhas(0) && noiteVisivel()) noiteFoco = 1;
   else if (!modo && !nLinhas(0) && atrasoVisivel()) atrasoFoco = 1;
+  hubAbrir(col);
 }
 
 int faixas_aberta(void) { return aberta; }
@@ -1311,6 +1330,7 @@ static int tipoLinha(int i, int *k) {
   if (k) *k = auL[i].g;
   return auL[i].tipo;
 #else
+  if (extMenu() && audioOutraVersao() && i == 0) return FXA_ORIGINAL;
   return FXA_ENTRADA;
 #endif
 }
@@ -1529,7 +1549,9 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
         snprintf(dst, tam, "%d%%", e->tamanho);
       break;
     case 1: snprintf(dst, tam, "%s", legfontes_selecionada(0) >= 0 ? legfontes_nome(legfontes_selecionada(0)) : TXT_FAMILIAS_PT[e->familia >= 0 && e->familia < TXT_FAMILIA_N ? e->familia : 0]); break;
-    case 2: snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[e->cor % VIDEO_LEG_NCORES]); break;
+    case 2: if (e->cor >= VIDEO_LEG_COR_LIVRE) snprintf(dst, tam, "#%06X", video_leg_cor_rgb(e->cor));
+      else snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[e->cor % VIDEO_LEG_NCORES]);
+      break;
     case 3: snprintf(dst, tam, "%d%%", leg_opacidade_pct(e->opacidade)); break;
     case 4: snprintf(dst, tam, "%s", i18n(e->fundo ? "Preto" : "Nenhum")); break;
     // O uMS aceita -3..4; a folha mostra 1..8 porque "posicao -3" nao diz nada
@@ -1545,6 +1567,7 @@ static void valorEstilo(int linha, char *dst, size_t tam) {
     // a faixa que o player da TV desenha segue o peso do aparelho.
     case 8: snprintf(dst, tam, "%s", i18n(e->negrito ? "Ligado" : "Desligado")); break;
     case EST_COR_BORDA: {
+      if (e->corBorda >= VIDEO_LEG_COR_LIVRE) { snprintf(dst, tam, "#%06X", video_leg_cor_rgb(e->corBorda)); break; }
       int c = e->corBorda >= 0 && e->corBorda < VIDEO_LEG_NCORES ? e->corBorda : 0;
       snprintf(dst, tam, "%s", VIDEO_LEG_CORES_PT[c ? c - 1 : VIDEO_LEG_NCORES - 1]);
       break; }
@@ -1733,6 +1756,10 @@ static void estDeFrac(int i, float f) {
   int v = s->min + (int)lroundf((f < 0 ? 0 : f > 1 ? 1 : f) * (float)(s->max - s->min) / (float)s->toque) * s->toque;
   estGravar(i, v);
 }
+static int  etvLigado(void);
+static int  hubDeOnde(void);   // a folha nova da TV (faixas_folha_tv.inc): 0 = nenhuma
+static void etvAbriu(int i);
+static void etvTecla(int ok, int voltar, int dx, int dy, int rep);
 static void estAbrir(int i) {
   if (i == EST_FUNDO_OPAC && !player_leg_estilo()->fundo) return;
   if (i == EST_ESPACO && estiloPreservadoAss(i)) return;
@@ -1747,6 +1774,7 @@ static void estAbrir(int i) {
       if (video_legenda_borda_rgb(c) == rgb) { ctlSub = c; break; }
   }
   if (estSlider(i)) ctlFrac = estFrac(i);
+  if (etvLigado()) etvAbriu(i);
 }
 static void estEscolher(int i) {   // amostra / fonte `i`: aplica ao vivo
   VideoLegendaEstilo *e = player_leg_estilo();
@@ -2020,7 +2048,7 @@ static void aplicarExterno(int tipo, int k) {
     if (!audioext_dopasuj_ativo()) audioext_dopasuj_pedir();
   } else if (tipo == FXA_ORIGINAL) {
     audioext_original();
-    player_toast(i18n("Back to this file's own audio…"), 2500);
+    player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
   }
 }
 #endif
@@ -2072,8 +2100,8 @@ static void extUsar(const AudioExtCand *c, const AudioExtFaixa *faixa) {
     audioext_tamanho_texto(en->bytes, tam, sizeof tam);
     plrui_decimal(tam);
     snprintf(t, sizeof t, i18n("Large file (%s): it is downloaded in full next to this video."), tam);
-    player_toast_ex(t, 6000, "aj_triangle-alert", 1);
-  } else player_toast(i18n("Loading the audio of the other version…"), 2500);
+    player_toast_ex(t, 6000, "aj_triangle-alert", PLR_TOM_LIMITE);
+  } else player_toast_ex(i18n("Loading the audio of the other version…"), 2500, "aj_loader", PLR_TOM_INFO);
 }
 
 #if defined(NV_TPK) || defined(NV_WEBOS)
@@ -2103,7 +2131,7 @@ static void aplicar(void) {
 #else
       video_escolher_audio(foco[0]);
 #endif
-      player_toast(i18n("Loading the audio of the other version…"), 2500);
+      player_toast_ex(i18n("Loading the audio of the other version…"), 2500, "aj_loader", PLR_TOM_INFO);
     }
     return;
   }
@@ -2119,7 +2147,7 @@ static void aplicarFaixaArquivo(int i) {
   if (i == video_audio_arquivo_atual()) return;
   if (!player_id_canal()[0])
     audioesc_lembrar_faixa(f->idioma, f->codec, f->rotulo, f->canais, video_audio_numero_memoria(f));
-  if (audioext_tocando() || audioext_carregando()) player_toast(i18n("Back to this file's own audio…"), 2500);
+  if (audioext_tocando() || audioext_carregando()) player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
   video_escolher_audio_arquivo(i);
   arqLidoEm = 0; arqAtualEm = 0;
 }
@@ -2582,7 +2610,7 @@ static void auFocarChave(void) {
 static void ativarExterna(int row) {
   if (row == FXA_ORIGINAL) {
     audioext_original();
-    player_toast(i18n("Back to this file's own audio…"), 2500);
+    player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
 #if defined(NV_TPK) || defined(NV_WEBOS)
     // TV keeps the sheet open on the off switch so chaveAudio springs 1 -> 0.
     auAssin = 1;
@@ -2619,6 +2647,7 @@ static int estiloTecla(SDL_Keycode k, int rep) {
     for (j = 0; j < nEst(); j++) if (estLinhas[j] == ctl) break;
     if (j >= nEst()) { ctl = -1; return 1; }
     t = estTipo(ctl);
+    if (t != 4 && etvLigado()) { etvTecla(ok, voltar, dx, dy, rep); return 1; }
     if (voltar) { ctl = -1; return 1; }
 #if ASS_NOVO
     if (t == 4) {   // picture sync: Left/Right 1 ms (held: faster), OK switches normal / busy
@@ -2639,7 +2668,7 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   if (voltar) return 0;
   // A grade de FX_BARRA_COLS colunas: as quatro setas andam nela; a esquerda da
   // primeira coluna volta para a lista de legendas.
-  if (dx < 0) { if (*f % FX_BARRA_COLS) (*f)--; else coluna = 1; }
+  if (dx < 0) { if (*f % FX_BARRA_COLS) (*f)--; else if (!hubDeOnde()) coluna = 1; }
   else if (dx > 0) { if (*f % FX_BARRA_COLS < FX_BARRA_COLS - 1 && *f + 1 < nEst()) (*f)++; }
   else if (dy < 0) { if (*f >= FX_BARRA_COLS) *f -= FX_BARRA_COLS; }
   else if (dy > 0) {
@@ -2649,7 +2678,7 @@ static int estiloTecla(SDL_Keycode k, int rep) {
   }
   else if (ok) {
     int id = estId(*f);
-    if (estTipo(id)) estAbrir(id); else ciclarEstilo(id);
+    if (estTipo(id) || (id == 6 && etvLigado())) estAbrir(id); else ciclarEstilo(id);
   }
   return 1;
 }
@@ -2769,7 +2798,7 @@ static void scanTecla(SDL_Keycode k) {
   // A scan in progress gives way to this one (owner 28/11: it could not be stopped).
   if (audioext_dopasuj_ativo()) audioext_dopasuj_parar();
   audioext_dopasuj_pedir();
-  player_toast(i18n("Scanning the sync again: subtitles, then about 2 min of audio"), 4000);
+  player_toast_ex(i18n("Scanning the sync again: subtitles, then about 2 min of audio"), 4000, "aj_audio-lines", PLR_TOM_INFO);
   sincEd = 0; aberta = 0;
 }
 #else
@@ -2791,7 +2820,7 @@ static void sincTecla(SDL_Keycode k, int repeat) {
     if (audioext_offset_ms() != sincOrig) {
       audioext_offset_definir(sincOrig);
       sincFmt(sincOrig, v, sizeof v);
-      char t[96]; snprintf(t, sizeof t, i18n("Sync change cancelled: %s"), v); player_toast(t, 2500);
+      char t[96]; snprintf(t, sizeof t, i18n("Sync change cancelled: %s"), v); player_toast_ex(t, 2500, "aj_audio-lines", PLR_TOM_INFO);
     }
     printf("[ext-audio] sync editor: cancelled, back to %d ms\n", sincOrig); fflush(stdout);
     sincEd = 0; return;
@@ -2838,7 +2867,7 @@ static void sincTecla(SDL_Keycode k, int repeat) {
       // Scanning: OK stops it; the offset playing stays (owner 28/11).
       if (audioext_dopasuj_ativo()) {
         audioext_dopasuj_parar();
-        player_toast(i18n("Escaneamento parado: o deslocamento atual fica"), 2500);
+        player_toast_ex(i18n("Escaneamento parado: o deslocamento atual fica"), 2500, "aj_audio-lines", PLR_TOM_INFO);
         return;
       }
       scanAbrir();
@@ -2850,13 +2879,13 @@ static void sincTecla(SDL_Keycode k, int repeat) {
       printf("[ext-audio] sync editor: match here from %d ms\n", audioext_offset_ms()); fflush(stdout);
       if (!audioext_dopasuj_ativo()) {
         audioext_dopasuj_pedir();
-        player_toast(i18n("Matching the audio automatically… (about 2 min)"), 4000);
+        player_toast_ex(i18n("Matching the audio automatically… (about 2 min)"), 4000, "aj_audio-lines", PLR_TOM_INFO);
       }
       sincEd = 0; aberta = 0; return;
     }
     // OK on the offset or the step: confirmed, closed.
     sincFmt(audioext_offset_ms(), v, sizeof v);
-    { char tt[96]; snprintf(tt, sizeof tt, i18n("Audio sync saved: %s"), v); player_toast(tt, 2500); }
+    { char tt[96]; snprintf(tt, sizeof tt, i18n("Audio sync saved: %s"), v); player_toast_ex(tt, 2500, "aj_audio-lines", PLR_TOM_FEITO); }
     printf("[ext-audio] sync editor: confirmed %d ms\n", audioext_offset_ms()); fflush(stdout);
     sincEd = 0; return;
   }
@@ -2887,11 +2916,12 @@ void faixas_evento(const SDL_Event *e) {
 #endif
   SDL_Keycode k;
   if (!aberta) return;
+  if (hubAberto()) { hubTecla(e); return; }
   // F04: the subtitle LIST is the selector of legendasui.c (simple view and
   // "Mais opções"); the Estilo bar below stays here.
   if (modo && coluna == 1) {
     int r = legendasui_evento(e);
-    if (r == LEGUI_FECHAR) aberta = 0;
+    if (r == LEGUI_FECHAR) { if (!hubVoltar()) aberta = 0; }
     else if (r == LEGUI_ESTILO) coluna = FX_COL_ESTILO;
     else if (r == LEGUI_AUDIO) faixas_abrir_em(0);
     return;
@@ -2901,11 +2931,11 @@ void faixas_evento(const SDL_Event *e) {
   if (!modo && e->type == SDL_KEYDOWN && e->key.repeat &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SPACE)) return;
   // "From another source": its pages take every key (and the hold of OK).
-  if (!modo && exPagAtiva()) { exEvento(e); return; }
+  if (!modo && exPagAtiva()) { exEvento(e); if (aberta && !exPagAtiva() && hubFoiOutra()) hubVoltar(); return; }
   if (e->type != SDL_KEYDOWN) return;
   k = e->key.keysym.sym;
   // ESTILO: Voltar fecha antes o controle aberto (slider, paleta, fontes).
-  if (coluna == FX_COL_ESTILO && estiloTecla(k, e->key.repeat)) return;
+  if (coluna == FX_COL_ESTILO) { int tratou = estiloTecla(k, e->key.repeat); if (hubReguaFechou() || tratou) return; }
   if (sincEd) { sincTecla(k, e->key.repeat); return; }
 #if defined(NV_TPK) || defined(NV_WEBOS)
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
@@ -2916,11 +2946,18 @@ void faixas_evento(const SDL_Event *e) {
       ajustarRolagem();
       return;
     }
-    aberta = 0; return;
+    if (!hubVoltar()) aberta = 0;
+    return;
   }
 #else
-  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) { aberta = 0; return; }
+  if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) { if (!hubVoltar()) aberta = 0; return; }
 #endif
+  // Nas listas da TV que saem da folha Audio, os ajustes de som ficam na folha de cima: aqui so ha linhas.
+  if (!modo && coluna == 0 && hubDeOnde() && (k == SDLK_UP || k == SDLK_DOWN)) {
+    volFoco = velFoco = noiteFoco = atrasoFoco = legAtalhoFoco = 0;
+    if (k == SDLK_UP) { if (foco[0] > 0) foco[0]--; } else if (foco[0] < nLinhas(0) - 1) foco[0]++;
+    return;
+  }
   // F11-12: ordem P4c Audio = Faixas de audio -> Som -> Mais -> Legendas >.
   { int n = !modo ? nLinhas(0) : 0;
     int extIni = !modo ? extInicioSecao() : -1;
@@ -3112,7 +3149,7 @@ void faixas_evento(const SDL_Event *e) {
     if (!modo && coluna == 0 && tipoLinha(foco[0], NULL) == FXA_DOPASUJ) {
       if (!audioext_dopasuj_ativo()) {
         audioext_dopasuj_pedir();
-        player_toast(i18n("Matching the audio automatically… (about 2 min)"), 4000);
+        player_toast_ex(i18n("Matching the audio automatically… (about 2 min)"), 4000, "aj_audio-lines", PLR_TOM_INFO);
       }
       aberta = 0; return;
 #endif
@@ -3137,7 +3174,7 @@ static const char *motivoNoGo(int e) {
 static void avisarQueda(int e, int pgs) {
   char b[160]; int http = 0;
   if (pgs) {
-    player_toast_ex(i18n("Legenda em imagem (PGS): não foi possível carregar"), 6000, "aj_triangle-alert", 1);
+    player_toast_ex(i18n("Legenda em imagem (PGS): não foi possível carregar"), 6000, "aj_triangle-alert", PLR_TOM_FALHA);
     return;
   }
   mkvass_ultima_falha(&http, NULL);
@@ -3150,7 +3187,7 @@ static void avisarQueda(int e, int pgs) {
              : e == MKVASS_NOGO_NAO_MKV ? i18n("Legenda ASS: a TV vai desenhar (a fonte n\xc3\xa3o \xc3\xa9 MKV)")
              : e == MKVASS_NOGO_FAIXA   ? i18n("Legenda ASS: a TV vai desenhar (faixa n\xc3\xa3o \xc3\xa9 ASS)")
              : i18n("Legenda ASS: a TV vai desenhar (arquivo sem \xc3\xadndice)"));
-  player_toast_ex(b, 6000, "aj_triangle-alert", 1);
+  player_toast_ex(b, 6000, "aj_captions", PLR_TOM_LIMITE);
 }
 
 void faixas_legenda_reaplicar(void) {
@@ -3202,19 +3239,19 @@ void faixas_atualizar(float dt, Uint32 agora) {
   // are back in Main's list, so with Main off the automatic pick runs again
   // (e.g. Signs & Songs drawn by Nuvio).
   { int v = video_tpk_queimar_voltou();
-    if (v == 1) player_toast_ex(i18n("Legenda queimada do TorBox indisponível: o Nuvio desenha a legenda"), 6000, "pl_captions", 1);
+    if (v == 1) player_toast_ex(i18n("Legenda queimada do TorBox indisponível: o Nuvio desenha a legenda"), 6000, "aj_captions", PLR_TOM_LIMITE);
     if (v && legendaAtiva() < 0) { legAuto = 1; legAutoDesde = 0; } }
   /* Re-added file ready mid-episode (owner 19/11/2026): a notice; OK switches
    * (player.c). After the switch, Main leaves the ASS track TorBox now burns. */
   { int v = video_tpk_queimar_aviso();
-    if (v == 1) player_toast_ex(i18n("Legenda queimada pronta: aperte OK para trocar"), 20000, "pl_captions", 0);
+    if (v == 1) player_toast_ex(i18n("Legenda queimada pronta: aperte OK para trocar"), 20000, "aj_captions", PLR_TOM_FEITO);
     /* The file is being registered in TorBox after a re-add (log 12): Nuvio
      * draws meanwhile and switches (with the notice) when it's ready. */
-    if (v == 2) player_toast_ex(i18n("Preparando no TorBox…"), 6000, "pl_captions", 0);
+    if (v == 2) player_toast_ex(i18n("Preparando no TorBox…"), 6000, "aj_captions", PLR_TOM_INFO);
     /* The switched-to burned stream has no picture after 10 s (owner
      * 24/11/2026): OK goes back to the original (player.c -> tardio_ok). The
      * notice goes when the stream starts or playback goes back (4). */
-    if (v == 3) player_toast_ex(i18n("Queima lenta: aperte OK para voltar ao original"), 25000, "pl_captions", 1);
+    if (v == 3) player_toast_ex(i18n("Queima lenta: aperte OK para voltar ao original"), 25000, "aj_captions", PLR_TOM_LIMITE);
     if (v == 4) player_toast_apagar_se(i18n("Queima lenta: aperte OK para voltar ao original")); }
   /* The burned picture is on (owner 22/11/2026): Nuvio stops drawing Main
    * whenever it is an embedded ASS track (burned or not); the automatic
@@ -3236,7 +3273,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
 #endif
   if (velPedidaUi != VEL_NORMAL && !video_velocidade_suportada()) {
     velPedidaUi = VEL_NORMAL; velFoco = 0;
-    player_toast_ex(i18n("Esta TV não aceitou mudar a velocidade."), 6000, "aj_triangle-alert", 1);
+    player_toast_ex(i18n("Esta TV não aceitou mudar a velocidade."), 6000, "aj_triangle-alert", PLR_TOM_FALHA);
   }
   // Audio turned passthrough while sped up (another track, a receiver): the
   // pipeline cannot keep the speed, so it goes back to 1x and the row says why.
@@ -3253,6 +3290,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
   // ESTILO: a grade vira o controle aberto (mola da tela); o marcador do
   // slider e a amostra em foco perseguem o alvo (segurar a seta desliza).
   if (!aberta) ctl = -1;
+  hubPasso(agora);
   moverChaves(dt);
   ctlAnim = anim_mola(ctlAnim, ctl >= 0 ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (estSlider(ctl)) ctlFrac = anim_mola(ctlFrac, estFrac(ctl), dt, NV_MOLA_FOCO);
@@ -3318,7 +3356,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
       if (legOverlayTV) {
         video_escolher_legenda(-1);
         if (voltou && !pgsOv)
-          player_toast(i18n("Legenda ASS: o app voltou a desenhar"), 4000);
+          player_toast_ex(i18n("Legenda ASS: o app voltou a desenhar"), 4000, "aj_captions", PLR_TOM_FEITO);
       }
       legOverlayTV = 0; legOverlayFalhas = 0; legOverlayColhidos = col;
     }
@@ -3354,12 +3392,12 @@ void faixas_atualizar(float dt, Uint32 agora) {
       // ENQUANTO, e a tentativa seguinte que entregar traz a faixa de volta.
       if (pgsOv) {
         if (legOverlayFalhas == MKVASS_TENTATIVAS_OVERLAY + 1)
-          player_toast_ex(i18n("Legenda PGS: falha de rede; o app tenta de novo"), 5000, "aj_wifi-off", 1);
+          player_toast_ex(i18n("Legenda PGS: falha de rede; o app tenta de novo"), 5000, "aj_wifi-off", PLR_TOM_LIMITE);
       } else if (!legOverlayTV && (col == 0 || legOverlayFalhas > MKVASS_TENTATIVAS_OVERLAY)) {
         legOverlayTV = 1;
         printf("[legenda] faixa %d: a TV desenha POR ENQUANTO (%d colhidos), o app segue tentando\n", i, col);
         fflush(stdout);
-        player_toast_ex(i18n("Legenda ASS: a TV desenha por enquanto (falha de rede); o app tenta de novo"), 6000, "aj_wifi-off", 1);
+        player_toast_ex(i18n("Falha de rede: a TV desenha a legenda por enquanto"), 6000, "aj_wifi-off", PLR_TOM_LIMITE);
         legenda_desligar();
         video_escolher_legenda(i);
       }
@@ -3425,7 +3463,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
         // Sem par no arquivo e uma falha do casamento, nao da TV: avisa, para
         // a pessoa poder mandar o log em vez de achar que a legenda e assim.
         if (f && !f->codec[0] && !ehAss(f) && video_mkv_sondado() == 1)
-          player_toast_ex(i18n("Legenda: n\xc3\xa3o deu para casar as faixas com o arquivo; a TV desenha"), 6000, "aj_triangle-alert", 1);
+          player_toast_ex(i18n("Legenda: n\xc3\xa3o deu para casar as faixas com o arquivo; a TV desenha"), 6000, "aj_captions", PLR_TOM_LIMITE);
       }
     }
   }
@@ -3482,7 +3520,23 @@ static int ilVisN(int extra) {
 #define IL_VIS        ilVisN(0)
 // The audio sheet spends one row each on volume (F07), speed (#202) and
 // night mode when shown, plus section headers.
-#define IL_VIS_COL(c) ilVisN((c) == 0 ? 2 + (velVisivel() ? 1 : 0) + (noiteVisivel() ? 1 : 0) : 0)
+#define VOL_VAO 12.0f
+static int somCompacto(void) { return NV_TELA_H < 800.0f; }
+static float alturaControleSom(void) { return somCompacto() ? 68.0f : IL_LN_H; }
+static float alturaSom(void) {
+  int controles = 1 + !!velVisivel() + !!noiteVisivel();
+  return controles * (alturaControleSom() + IL_LN_VAO) + atrasoVisivel() * (IL_LN_H + IL_LN_VAO)
+         + VOL_VAO - IL_LN_VAO;
+}
+static int linhasAudioVisiveis(void) {
+  // Reserve the clock, footer and section headers even when focus crosses
+  // from local tracks to external sources. At 150% keep one whole track.
+  float fixo = 2 * MODAL21_FOLHA_TOPO + 64 + 2 * IL_PAD_Y + IL_TIT_H + 28 + IL_PE_H;
+  float secoes = somCompacto() ? 0 : (extMenu() ? 3 : 2) * IL_SEC_H;
+  int n = (int)((NV_TELA_H - fixo - alturaSom() - secoes + IL_LN_VAO) / (IL_LN_H + IL_LN_VAO));
+  return n < 1 ? 1 : n > 6 ? 6 : n;
+}
+#define IL_VIS_COL(c) ((c) == 0 ? linhasAudioVisiveis() : IL_VIS)
 // O canvas Mobile normaliza a borda curta em 1080: 144 unidades sao
 // 48 dp num telefone de 360 dp, antes da escala escolhida para a interface.
 static float estiloToqueMin(void) {
@@ -3640,6 +3694,7 @@ static const char *extNomeIdioma(const char *idioma) {
 // F11-11 / F11-12: placa de foco com anel branco 2 px ($text-primary) nas folhas P4b/P4c.
 static void focoLinhaFolha(GfxRect lr, float raioPx, float a) {
   if (a <= 0.002f) return;
+  if (ajustes_player_foco) { gfx_foco_pintar(lr, raioPx / (lr.h > 1.0f ? lr.h : 1.0f), 1.0f, a); return; }   // sem contorno na TV
   if (telefoneui_ativo()) plrui_linha_foco_aro(lr, raioPx, a);
   else gfx_cor(lr, raioPx / lr.h, GFX_TOK_RGB(NV_C_GLASS_FG_38), GFX_TOK_A(NV_C_GLASS_FG_38) * a);
   gfx_anel(lr, raioPx / (lr.h > 1.0f ? lr.h : 1.0f), (float)NV_BORDER_FLOW00_FIELD,
@@ -3998,7 +4053,6 @@ static void alvoDisco(GfxRect d, PonteiroFn focar, PonteiroFn ativar, int passo)
 // F07: the island's red (the live dot of ilha.c), the app's alert color.
 #define VOL_VERMELHO 1.0f, 0.353f, 0.322f
 #define VOL_BARRA_W 112.0f
-#define VOL_VAO     12.0f   // gap between the volume row and the track list
 
 // As pecas das linhas de som. `f` e o foco da linha (0..1).
 static void iconeLinha(GfxRect lr, const char *icone, const char *grande, float f, float a) {
@@ -4155,7 +4209,7 @@ static void linhaNoite(float x, float y, float w, float a) {
 }
 
 static void linhaAtrasoAudio(float x, float y, float w, float a) {
-  int ms = video_audio_atraso_obter();
+  int ms = atrasoMs();
   int sel = atrasoFoco && !modo;
   float lh = !telefoneui_ativo() ? AU_SOM_H : IL_LN_H, f = fv(FV_SOM + 4, sel);
   float fim, tx = x + (!telefoneui_ativo() ? 56.0f : 92.0f);
@@ -4798,12 +4852,17 @@ static void controleEstilo(int i, GfxRect g, float a, int ativo) {
     if (estTipo(i) == 1) sliderCtl(i, rb, a, ativo); else paletaCtl(rb, a, ativo); }
 }
 
+static void ponteiroEscolherLista(int i, int b);
+#include "faixas_estilo_tv.inc"
+#include "faixas_folha_tv.inc"
+static void ponteiroEscolherLista(int i, int b) { (void)b; if (ctl >= 0) { etvListaIr(i); ctl = -1; } }
 static float alturaEstilo(void) {
   float rod = estTemRodape() ? (IL_EST_DIV_GAP + 1.0f + IL_EST_PAD_RODAPE + IL_EST_RODAPE_H) : 0.0f;
   return IL_EST_TOPO_GRADE + IL_EST_GRADE_H + rod + (telefoneui_ativo() ? 18.0f : 24.0f);
 }
 
 static void corpoEstilo(GfxRect c, float a) {
+  if (etvLigado() && (ctlVis < 0 || etvCtl())) { etvCorpo(c, a); return; }
   float pad = estiloPadX(), x0 = c.x + pad, w = c.w - pad * 2.0f, y = c.y + IL_EST_TOPO_GRADE;
   float gapX = !telefoneui_ativo() && w >= 1560.0f ? 24.0f : 6.0f;
   float cw = (w - (FX_BARRA_COLS - 1) * gapX) / FX_BARRA_COLS;
@@ -5099,6 +5158,7 @@ static void corpoSinc(GfxRect c, float a) {
     plrui_dicas(k, rt, 3, x0 + w - 10.0f, yc, 1, a); }
 }
 #include "faixas_fonte.inc"
+#include "faixas_lista_tv.inc"
 
 // TROCA DE PAGINA DENTRO DA MESMA ILHA: o corpo antigo sai em 80 ms e o novo
 // entra em 160, cada um no tamanho FINAL dele e preso a borda direita. A caixa
@@ -5125,6 +5185,12 @@ static void corpoPagina(int pag, int sub, GfxRect c, float a) {
 static void corpoIlha(GfxRect c, float a, void *u) {
   int pag = pagDeAgora(), sub = pag == PG_LEGENDAS ? legendasui_pagina() : 0;
   (void)u;
+  if (hub.pag) { hubCorpo(c, a); return; }
+  if (etvLigado()) {   // folhas novas da TV
+    if (faixas_estilo_topo() || (!aberta && animTopo > 0.5f)) { corpoEstilo(c, a); return; }
+    if (!modo && auvCorpo(c, a)) return;
+    if (modo) { legendasui_corpo(c, a); return; }
+  }
   if (!anim_quadro_id || ilPag.quadro != anim_quadro_id) {
     ilPag.ms = fminf(1000.0f, ilPag.ms + anim_dt_quadro * 1000.0f);
     if (anim_dt_quadro <= 0.0f || anim_quadro_id - ilPag.quadro > 12u) {   // a ilha acabou de abrir
@@ -5184,6 +5250,17 @@ static void faixas_desenharCorpo_(Uint32 agora) {
       p.h = est ? alturaEstilo() : modo ? legendasui_altura() : sincEd ? alturaSinc() : exPagAtiva() ? alturaExt() : alturaLista(0);
       { int pg = pagDeAgora(); ilPag.w[pg] = p.w; ilPag.h[pg] = p.h; }
       p.corpo = corpoIlha;
+      if (!hub.pag && !est && !modo && auvLigada()) { p.w = HB_W; p.h = auvAltura(); p.direita = auvTitulo(); p.cabFontes = 1; p.semFim = 1; }
+      if (!hub.pag && !est && modo && legendasui_tv_titulo()) { p.w = HB_W; p.direita = legendasui_tv_titulo(); p.cabFontes = 1; p.semFim = 1; }
+      if (hub.pag) { p.w = HB_W; p.h = hubAltura(); p.direita = hubTitulo(); p.cabFontes = 1; p.semFim = 1; }
+      if (est && etvLigado() && (ctlVis < 0 || etvCtl())) {
+        static char tit[96];
+        if (ctl >= 0) snprintf(tit, sizeof tit, "%s", i18n(EST_ROT[ctl]));
+        else snprintf(tit, sizeof tit, "%s  \xc2\xb7  %s", i18n("Legendas"), i18n("Estilo"));
+        p.w = etvLargura(); p.h = etvAltura(); p.direita = tit; p.cabFontes = 1; p.semFim = 1;
+        if (ctlVis == 5 && ctlAnim > .01f) etvPosicao(anim * ctlAnim);
+      }
+      if (p.cabFontes) { p.texto = NULL; p.insetEsq = 0; p.topoPersonalizado = 0; }   // o titulo da folha nova ja vai em `direita`
       plrilha_pedir(&p); } }
 }
 

@@ -98,7 +98,9 @@ static int pfPedidoAtual(void) {
   return p && !strcmp(p->nome, pfPendNome);
 }
 
+static int pfSemTeclado;   // quem pergunta tem o proprio teclado (ajustes_r2_pin.inc)
 static void pfAbrirPin(const char *titulo, const char *dica) {
+  if (pfSemTeclado) return;
   teclado_abrir_com(titulo, dica, ADMIN_PIN_MAX, "0123456789", NULL);
   teclado_tipo(TECLADO_TIPO_SENHA);
   teclado_mascarar(1);teclado_ocultar_contador(1);
@@ -289,6 +291,7 @@ static void pfVigiar(void) {
     ajustes_edicao_encerrar();
     uxCancelar();
     if (guiaAberto) guiaFechar();
+    tourDescartar();
     triBuscaAuthOp = -1; triBuscaAuthSub = 0; triSheetModo = 0;
     pfFechar();
     pfTela = PF_BLOQUEIO;
@@ -301,7 +304,7 @@ static void pfEntrada(void) {
   pfParentalTarget=0;
   pfAdminOk = 0; pfDesbloq = 0; pfPend = PA_NADA;
   memset(pfMarca, 0, sizeof pfMarca);
-  if (pfTravado()) { pfTela = PF_BLOQUEIO; }
+  if (pfTravado()) { tourDescartar(); pfTela = PF_BLOQUEIO; }
 }
 // A saida dos Ajustes encerra a edicao de outro perfil e o PIN.
 static void pfSaida(void) {

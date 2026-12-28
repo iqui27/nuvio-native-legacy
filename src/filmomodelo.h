@@ -111,7 +111,7 @@ typedef struct { int ordem, tipo, papel, status, ano; } FmFiltro;   // ano 0 = t
 enum { FM_O_NOVOS, FM_O_ANTIGOS, FM_O_VOTOS, FM_O_N };
 enum { FM_T_TODOS, FM_T_FILME, FM_T_SERIE, FM_T_N };
 enum { FM_P_TODOS, FM_P_ATUA, FM_P_DIR, FM_P_ROT, FM_P_VOZ, FM_P_N };
-enum { FM_S_TODOS, FM_S_VISTOS, FM_S_NAO, FM_S_N };
+enum { FM_S_TODOS, FM_S_VISTOS, FM_S_NAO, FM_S_BREVE, FM_S_N };
 // Gira a opcao de um filtro (0 ordem, 1 tipo, 2 papel, 3 status).
 void fm_girar(FmFiltro *f, int qual);
 // Indices de `l` que passam no filtro, na ordem pedida. Devolve quantos.

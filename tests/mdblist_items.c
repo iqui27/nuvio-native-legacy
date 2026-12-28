@@ -21,12 +21,15 @@ const char *i18n(const char *s) { return s; }
 const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nomePt; }
 // Chave do MDBList de mentira (descoberta.c so le; nunca escreve).
 int extras_mdblist_chave(char *dst, unsigned n) { snprintf(dst, n, "%s", "chave-de-teste"); return 1; }
-const char *nuvem_trakt_cliente(void) { return ""; }
+const char *nuvem_trakt_cliente(void) { return "cliente-de-teste"; }
 char *rede_baixar_com(const char *u, int t, const char *const *c) {
   (void)c; return rede_baixar(u, t); }
 // Pass-through: descEnfeitar (prov trakt/mdblist) devolve o que o enfeite
 // aceitar; um duble que devolve 0 apagaria a lista inteira (o mesmo efeito
 // que um enfeite que falha em producao nao pode ter).
+int trakt_cabecalhos(const char **cab, char *auth, size_t na, char *chave, size_t nc) {
+  (void)cab; (void)auth; (void)na; (void)chave; (void)nc; return 0;
+}
 int trakt_enfeitar_lote(CatItem *s, int n) { return n; }
 int trakt_enfeitar_lote_sessao(CatItem *s, int n, uint64_t session) {
   (void)s; (void)session; return n;
@@ -90,6 +93,12 @@ char *rede_baixar(const char *url, int timeout) {
     // o fim vem pela pagina curta, nao pelos validos.
     return strdup("{\"movies\":[{\"title\":\"Sem imdb\",\"release_year\":2001}],\"shows\":[]}");
   }
+  // Lista do Trakt na ordem do dono: o rank 2 e uma serie, que esta fonte de
+  // filmes nao recebe. O "rank" de dentro do filme nao e o da lista.
+  if (strstr(url, "api.trakt.tv/lists/55/items/movie"))
+    return strdup("["
+      "{\"rank\":1,\"id\":901,\"type\":\"movie\",\"movie\":{\"title\":\"Um\",\"year\":2001,\"rank\":77,\"ids\":{\"imdb\":\"tt0000001\"}}},"
+      "{\"rank\":3,\"id\":903,\"type\":\"movie\",\"movie\":{\"title\":\"Tres\",\"year\":2003,\"ids\":{\"imdb\":\"tt0000003\"}}}]");
   return NULL;
 }
 char *rede_baixar_st(const char *url, int timeout, const char *const *headers, int *status) {
@@ -203,6 +212,24 @@ int main(void) {
   desc_vertudo_fonte(&f); esperar();
   assert(!desc_vertudo_erro());
   assert(desc_vertudo_n_bruto() == 0 && desc_vertudo_fim());
+
+  // 6. Trakt: a posicao do dono chega ao item so quando a ordem pedida e rank.
+  memset(&f, 0, sizeof f);
+  snprintf(f.prov, sizeof f.prov, "trakt");
+  snprintf(f.title, sizeof f.title, "Do dono");
+  snprintf(f.midia, sizeof f.midia, "MOVIE");
+  snprintf(f.ordenar, sizeof f.ordenar, "rank");
+  f.traktLista = 55;
+  desc_vertudo_fonte(&f); esperar();
+  { CatItem it;
+    assert(desc_vertudo_n_bruto() == 2);
+    assert(desc_vertudo_item_bruto(0, &it) && !strcmp(it.imdb, "tt0000001") && it.ranking == 1);
+    assert(desc_vertudo_item_bruto(1, &it) && !strcmp(it.imdb, "tt0000003") && it.ranking == 3); }
+  snprintf(f.ordenar, sizeof f.ordenar, "added");
+  desc_vertudo_fonte(&f); esperar();
+  { CatItem it;
+    assert(desc_vertudo_n_bruto() == 2);
+    assert(desc_vertudo_item_bruto(1, &it) && it.ranking == 0); }
 
   puts("mdblist_items: ok");
   return 0;

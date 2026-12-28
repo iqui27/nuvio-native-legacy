@@ -9,6 +9,8 @@
 #include "anim.h"
 #include "animdt.h"
 #include "streams.h"
+#include "deeplink.h"   // deeplink_postar: deep link dos parametros de lancamento
+#include "js.h"         // js_texto
 #ifdef NV_DTS_DEBUG
 #include "dts/dts_engine.h"
 #include "dts/dts_pipeline.h"
@@ -103,6 +105,7 @@
 #include "sync.h"
 #include "traktauth.h"
 #include "simklauth.h"
+#include "simklprox.h"
 #include "app.h"
 #include "okgesto.h"
 #include "conquistas.h"
@@ -126,6 +129,8 @@
 #include "trakt.h"
 #include "provnota.h"
 #include "player.h"
+#include "progresso.h"
+#include "simkl.h"
 #include "retomamorna.h"
 #include "ilha.h"
 #include "resolucao.h"
@@ -789,6 +794,15 @@ static int telaHz(void) {
   SDL_DisplayMode modo;
   return SDL_GetCurrentDisplayMode(0, &modo) == 0 ? modo.refresh_rate : 0;
 }
+// O painel que a escada de efeitos usa como meta. No modo celular so conta abaixo
+// de 60: a 50 Hz a meta de 60 nunca chega e o efeito reduzido nao voltava; acima
+// de 60 a meta continua 60 (telefone de 120 Hz).
+#if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
+static int hzDaUi(void) {
+  int hz = telaHz();
+  return resolucaoDaTv() || hz < 60 ? hz : 0;
+}
+#endif
 static int resolucaoTvJanela(Uint32 agora, Uint32 inicio, int w, int h, int pedidoW, int pedidoH) {
 #ifdef NV_TOUCH_UI
   if (!resolucaoDaTv()) return 0;
@@ -1199,6 +1213,10 @@ static void textoRitmo(Uint32 semGesto, int transicao) {
   }
 }
 
+static int simklTocando(void) {
+  return player_aberto() || player_mini_ativo();
+}
+
 int main(int argc, char **argv) {
   // Antes de qualquer fio: nenhum arquivo core.<pid> do tamanho do processo
   // na pasta do app (LG C1, ~400 MB por queda). Ver coreguarda.h.
@@ -1283,10 +1301,22 @@ int main(int argc, char **argv) {
   if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
 
   // O SAM lanca o app passando o JSON de launch como argv[1], entao so tratamos
-  // argv[1] como caminho quando NAO for JSON.
+  // argv[1] como caminho quando NAO for JSON. Sendo JSON, pode trazer um deep
+  // link: o Nuvio TV oficial e o lado Tizen (#807) usam "contentTarget"; "url"
+  // tambem serve (docs/deeplink.md). O primeiro que casar vai para o roteador,
+  // que ignora em silencio o que nao for link valido (ver #1339). Falta ainda o
+  // relaunch com o app ja aberto, que depende do SDL no webOS.
   char dirBuf[512];
   const char *dirArte = NULL;
   if (argc > 1 && argv[1][0] != '{') dirArte = argv[1];
+  else if (argc > 1) {
+    // Um byte a mais: um link grande demais fica com DL_URL_MAX + 1 depois do
+    // corte e o parser o recusa inteiro, em vez de executar so o prefixo valido.
+    char link[DL_URL_MAX + 2];
+    if (js_texto_raiz(argv[1], "contentTarget", link, sizeof link) ||
+        js_texto_raiz(argv[1], "url", link, sizeof link))
+      deeplink_postar(link);
+  }
 #ifdef NV_ANDROID
   // Sem argv util no Android: o NuvioActivity exporta NUVIO_ARTE antes do SDL.
   if (!dirArte && getenv("NUVIO_ARTE") && getenv("NUVIO_ARTE")[0]) dirArte = getenv("NUVIO_ARTE");
@@ -1343,6 +1373,10 @@ int main(int argc, char **argv) {
 #endif
   NV_ETAPA("SDL_Init");
   arranque_etapa("SDL_Init");
+#ifdef _WIN32
+  // Sem isto o Windows desenha a janela em 96 dpi e a amplia: 4K a 150% saia borrado.
+  SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+#endif
   if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("SDL_Init: %s\n", SDL_GetError()); return 1; }
 #ifdef NV_DESKTOP_RELEASE
   SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
@@ -1356,7 +1390,7 @@ int main(int argc, char **argv) {
   // Antes de qualquer fio: ver nv_blindar_formatos em sdlcompat.h (issue #65).
   nv_blindar_formatos();
 
-#if (defined(__APPLE__) && !defined(NV_IOS)) || defined(_WIN32)
+#if (defined(__APPLE__) && !defined(NV_IOS)) || defined(_WIN32) || (defined(NV_LINUX_DESKTOP) && defined(NV_DESKTOP_MPV))
   // Perfil de compatibilidade: e o unico do macOS que ainda aceita GLSL 1.20 e
   // as funcoes fixas que o GLES2 tem como core.
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
@@ -1560,6 +1594,10 @@ int main(int argc, char **argv) {
     SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 2);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
   }
+#endif
+#if defined(_WIN32) && !defined(NV_DESKTOP_UI)
+  // Tela de TV no PC: tela cheia na resolucao do monitor. NUVIO_JANELA=1 abre em janela.
+  if (getenv("NUVIO_JANELA")) flags |= SDL_WINDOW_RESIZABLE; else flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 #endif
 #ifdef NV_DESKTOP_UI
   pedeW = NV_DESKTOP_WINDOW_W; pedeH = NV_DESKTOP_WINDOW_H;
@@ -2022,6 +2060,7 @@ int main(int argc, char **argv) {
   // passar do metahub (1920, barato) para a reserva do TMDB sem pedir duas
   // vezes a mesma arte que nao existe. Ver artehero.h.
   artehero_definir_falhou(tex_falhou);
+  artehero_definir_foto(arte_reserva_foto);
   // "Destaque com outra arte" confere se a outra arte nao e o MESMO arquivo
   // do card (mesma url real ou mesmos bytes) — artereserva.h.
   artehero_definir_igual(arte_mesma_imagem);
@@ -2048,6 +2087,8 @@ int main(int argc, char **argv) {
   // Se a tela de escolha trocar o perfil, app.c chama traktauth_trocar_perfil.
   traktauth_carregar_perfil(perfis_ativo());
   simklauth_carregar_perfil(perfis_ativo());
+  simklprox_fotos();
+  simklnova_fotos();
   NV_ETAPA("app_iniciar");
   arranque_etapa("app_iniciar");
   if (!app_iniciar(dirArte)) return 1;
@@ -2122,6 +2163,8 @@ int main(int argc, char **argv) {
   trakt_carregar(dirArte);
   desc_tmdb(dirArte);
   desc_espera_addons_definir(esperaAddonsDaConta);
+  { SimklProxListas l; desc_simkl_listas(&l); simklprox_listas(&l); }
+  simkl_novas(&(SimklNovas){ simklnova_cartoes, simklnova_passar, prog_oculto_vence, simklTocando, ajustes_cw_mostrar_nao_exibidos });
 #if defined(NV_DESKTOP_RELEASE) || defined(NV_LINUX_DESKTOP)
   if (!getenv("NUVIO_UI_PREVIEW") || strcmp(getenv("NUVIO_UI_PREVIEW"), "1"))
 #endif
@@ -2149,7 +2192,7 @@ int main(int argc, char **argv) {
 #if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
   int gpuRelatoCena = 0, gpuRelatoCheia = 0, gpuRelatoMisto = 0;
   RitmoUi ritmoUi = {0}, ritmoMov = {0};
-  int hzUi = resolucaoDaTv() ? telaHz() : 0;
+  int hzUi = hzDaUi();
   // Swap cadence can fall with FPS; prefer the panel's advertised refresh.
   double gpuRelatoPeriodo = hzUi > 0 ? 1000.0 / hzUi : 16.70;
 #endif
@@ -2760,6 +2803,7 @@ int main(int argc, char **argv) {
     gpun_quadro_fim();
 #ifdef NV_DESKTOP_MPV
     video_desktop_render(dw, dh);
+    video_desktop_opaca();
 #endif
     fDes = NV_DT(t0);
     fGfxMs = gfx_ms_rect; fTexMs = tex_ms_busca;
@@ -2946,11 +2990,11 @@ int main(int argc, char **argv) {
           setlocale(LC_NUMERIC, "C");
         } }
 #if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
-      int hzAgora = resolucaoDaTv() ? telaHz() : 0;
+      int hzAgora = hzDaUi();
       if (hzAgora != hzUi) {
         gpuRelatoMisto = 1;  // a janela atravessou uma troca de frequencia
         hzUi = hzAgora;
-        if (hzUi > 0) gpuRelatoPeriodo = 1000.0 / hzUi;
+        gpuRelatoPeriodo = hzUi > 0 ? 1000.0 / hzUi : 16.70;
       } else if (ritmoUi.n) {
         printf("[ritmo-ui] hz=%d n=%u fps=%.1f atrasos=%u acima100=%u movDetalhe=%u/%.1fms atrasosMov=%u\n",
                hzUi, ritmoUi.n, 1000.0 * ritmoUi.n / ritmoUi.ms, ritmoUi.atrasados, ritmoUi.pausas,
@@ -3087,7 +3131,7 @@ int main(int argc, char **argv) {
               gpun_alvo_1080();
               dados_gravar(RES_ARQ_AUTO, "1080 " NV_VERSAO "\n");
               if (autoEst == RES_AUTO_4K)
-                ilha_avisar("res-4k-recuo", ILHA_INFO, NULL,
+                ilha_avisar("res-4k-recuo", ILHA_LIMITE, "aj_monitor",
                             i18n("Interface em 1080p: esta TV não aguenta 4K"), 8000u, 0);
             } else if (r == RES_AUTO_INCONCLUSIVA) {
               printf("[4k] automatico: 1080p nesta sessao (sonda sem janela limpa)\n");
@@ -3110,7 +3154,7 @@ int main(int argc, char **argv) {
                    "sessao e nas proximas\n", gN > 0 ? gMed : 0.0, fpsJan, RES_4K_SEGUIDAS);
             gpun_alvo_1080();
             dados_gravar(RES_ARQ_RECUO, "1\n");
-            ilha_avisar("res-4k-recuo", ILHA_INFO, NULL,
+            ilha_avisar("res-4k-recuo", ILHA_LIMITE, "aj_monitor",
                         i18n("Interface em 1080p: esta TV não aguenta 4K"), 8000u, 0);
           }
         } }

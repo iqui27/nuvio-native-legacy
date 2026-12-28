@@ -16,6 +16,9 @@ int main(void) {
   CK(neste_interpretar(ok, &el) == 2);
   CK(!strcmp(el.p[0].nome, "Ana Souza") && !strcmp(el.p[0].personagem, "Dr. Lima"));
   CK(!strcmp(el.p[1].nome, "Bob Roe") && !el.p[1].personagem[0]);
+  CK(el.nf == 0);
+  CK(neste_interpretar("{\"cast\":[{\"name\":\"Zoe\",\"character\":\"Rita\",\"profile_path\":\"/z.jpg\"}],\"guest_stars\":[]}", &el) == 0);
+  CK(el.nf == 1 && !strcmp(el.f[0].foto, "https://image.tmdb.org/t/p/w185/z.jpg"));
   CK(neste_interpretar("{\"guest_stars\":[]}", &el) == 0);
   CK(neste_interpretar("lixo", &el) == 0);
   CK(neste_interpretar(NULL, &el) == 0);

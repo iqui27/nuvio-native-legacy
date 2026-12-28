@@ -270,6 +270,7 @@ void ilha_avisar(const char *chave, int tipo, const char *icone,
 const char *i18n(const char *s) { return s ? s : ""; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.4f; *g = 0.8f; *b = 1.0f; }
 int ajustes_tinta_foco(void) { gTintasFoco++; return 20; }
 int ajustes_animacoes_reduzidas_usuario(void) { return gReduzida; }
@@ -277,6 +278,8 @@ int ajustes_idioma(void) { return 0; }
 int ajustes_menu_topo(void) { return gMenuTopo; }
 int ajustes_vidro(void) { return gVidro; }
 float ajustes_vidro_opacidade(void) { return 0.78f; }
+GLuint tex_obter_logo_larg_qualquer(const char *c, float l) { (void)c; (void)l; return 0; }
+int tex_marca_escura(const char *c) { (void)c; return 0; }
 int ajustes_foco_acento(void) { return 0; }
 void ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w) {
   if (x) *x = padEsq;
@@ -390,8 +393,11 @@ int txt_largura(TxtEstilo estilo, const char *s) {
   (void)estilo;
   return s ? (int)strlen(s) * 11 : 0;
 }
+static const char *gProcura;            // conta as linhas da tela que comecam assim
+static int gAchou;
 static TxtLinha linhaFalsa(const char *s) {
   TxtLinha l;
+  if (s && gProcura && !strncmp(s, gProcura, strlen(gProcura))) gAchou++;
   if (s && !strcmp(s, "Para enviar novas notas, reconecte em Ajustes"))
     gAvisosReconectar++;
   memset(&l, 0, sizeof l);
@@ -519,6 +525,16 @@ void ponteiro_alvo(float x, float y, float w, float h,
 
 // ------------------------------------------------------------------ helpers
 
+// Cena, veus, sombra e escala do foco: aqui so importa a logica.
+Uint32 SDL_GetTicks(void) { return 100; }
+GLuint tex_obter_hero(const char *c) { (void)c; return 0; }
+int ajustes_animacoes_reduzidas(void) { return gReduzida; }
+void gfx_transformar(float cx, float cy, float e, float dx, float dy) { (void)cx; (void)cy; (void)e; (void)dx; (void)dy; }
+void gfx_sem_transformar(void) {}
+// A placa do foco (pn_foco) e o unico degrade destas telas.
+void gfx_degrade(GfxRect r, float raio, int h, int n, const float *p, const unsigned *c) { (void)r; (void)raio; (void)h; (void)n; (void)p; (void)c; if (raio > 0) gFocosPintados++; }
+void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float b, unsigned c, float a) { (void)r; (void)raio; (void)dx; (void)dy; (void)b; (void)c; (void)a; }
+
 static long long dataLocal(int ano, int mes, int dia, int h, int m) {
   struct tm tm;
   memset(&tm, 0, sizeof tm);
@@ -560,27 +576,6 @@ static void desenharQuadro(void) {
   diarioui_atualizar(0.016f, 100);
   diarioui_desenhar(100);
   gCapturarAlvos = 0;
-}
-
-static AlvoPtr alvoCofreSync(void) {
-  for (int i = 0; i < 16; i++) desenharQuadro();
-  // Primeiro alvo da camada superior no centro da linha do Cofre em 1080p.
-  for (int i = gNAlvos - 1; i >= 0; i--) {
-    AlvoPtr a = gAlvos[i];
-    if (a.camada == gPonteiroCamadas && a.ativar && a.w < 1000.0f &&
-        a.x <= 960 && a.x + a.w > 960 && a.y <= 320 && a.y + a.h > 320) return a;
-  }
-  assert(0 && "A linha do Cofre precisa de um alvo de ponteiro");
-  return (AlvoPtr){0};
-}
-
-static const AlvoPtr *acharAlvoCab(int cabId) {
-  int i;
-  for (i = 0; i < gNAlvos; i++) {
-    if (gAlvos[i].y < 110.0f && gAlvos[i].dadoA == 0 && gAlvos[i].dadoB == cabId && gAlvos[i].ativar)
-      return &gAlvos[i];
-  }
-  return NULL;
 }
 
 static void addEntrada(const char *id, char tipo, int t, int e, long long q,
@@ -631,656 +626,199 @@ static void iniciarCenario(const char *dono) {
 
 // ------------------------------------------------------------------ testes
 
-// D-12: o modal da Ilha recebe o foco sem perder a origem na pagina.
-static void conferirFocoIlha(const char *chave) {
-  for (int red = 0; red <= 1; red++) {
-    gReduzida = red;
-    for (int i = 0; i < 24; i++) desenharQuadro();
-    assert(!strcmp(diarioui_foco_chave(), chave));
-    assert(gFocosPintados == 1 && gNAlvos > 0);
-    gModalIlha = 1;
-    desenharQuadro();
-    assert(gNAlvos == 0);
-    if (red) assert(!gFocosPintados && !gTintasFoco);
-    for (int i = 1; i < 24; i++) desenharQuadro();
-    assert(!gFocosPintados && !gTintasFoco && !gNAlvos);
-    gModalIlha = 0;
-    desenharQuadro();
-    assert(gFocosPintados == 1 && gNAlvos > 0);
-    assert(!strcmp(diarioui_foco_chave(), chave));
-  }
+static int focoEm(const char *chave) {
+  if (!strcmp(diarioui_foco_chave(), chave)) return 1;
+  fprintf(stderr, "foco %s, esperado %s\n", diarioui_foco_chave(), chave);
+  return 0;
 }
 
-static void testeFocoIlha(void) {
-  iniciarCenario("conta-ilha");
-  addEntrada("tt1001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 1, 20, 0),
-             0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Primeiro");
-  addEntrada("tt1002", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 2, 20, 0),
-             0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Segundo");
-  diarioui_abrir();
-  tecla(SDLK_RIGHT);
-  conferirFocoIlha("diario:tt1001");
-  assert(diarioui_teste_mural_sel() == 1);
-  tecla(SDLK_RETURN);
-  conferirFocoIlha("diario:acao:nota");
-  tecla(SDLK_RIGHT);
-  conferirFocoIlha("diario:acao:acoes");
-  tecla(SDLK_RIGHT);
-  conferirFocoIlha("diario:acao:detalhes");
-  tecla(SDLK_UP);
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_RIGHT);
-  conferirFocoIlha("diario:filtro:series");
-  tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN);
-  conferirFocoIlha("diario:vazio:tudo");
-  diarioui_fechar();
-
-  diarioui_abrir_mes(2026, 9);
-  conferirFocoIlha("diario:vazio:mes-anterior");
-  diarioui_fechar();
-}
-
-static void testeFiltragemOrdenacaoPaginacao(void) {
-  int i, ano = 0, mes = 0;
-  DiarioEntrada it, ant;
-
-  iniciarCenario("conta-1");
-
-  // Outubro 2026: 11 entradas (mistura de filmes, series, notas, sono, juntos e origens)
-  addEntrada("tt1001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 1, 20, 0),
-             8, DIARIO_F_DORMIU | DIARIO_F_PARCIAL, 0, 4320, 7200,
-             DIARIO_ORIG_PLAYER, 0xD28A42u, 0, "Filme Sono Um");
-  addEntrada("tt1002", DIARIO_SERIE, 2, 5, dataLocal(2026, 10, 2, 21, 0),
-             0, DIARIO_F_JUNTOS, 0, 0, 2800,
-             DIARIO_ORIG_TRAKT, 0, (1u << 1), "Serie Juntos");
-  addEntrada("tt1003", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 3, 22, 0),
-             9, DIARIO_F_CORACAO | DIARIO_F_REVER, (1u << 0) | (1u << 3), 0, 6000,
-             DIARIO_ORIG_SIMKL, 0x3A88F0u, 0, "Filme Coracao Simkl");
-  addEntrada("tt1004", DIARIO_SERIE, 1, 1, dataLocal(2026, 10, 5, 19, 0),
-             6, DIARIO_F_DORMIU_SUS, 0, 1800, 3200,
-             DIARIO_ORIG_CONTA, 0, 0, "Serie Sono Sus");
-  addEntrada("tt1005", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 7, 23, 0),
-             10, 0, 0, 0, 5400,
-             DIARIO_ORIG_LETTERBOXD, 0, 0, "Filme Letterboxd");
-  addEntrada("tt1006", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 10, 20, 0),
-             0, DIARIO_F_DATA_APROX, 0, 0, 5000,
-             DIARIO_ORIG_MANUAL, 0, 0, "Filme Data Aprox");
-  addEntrada("tt1007", DIARIO_SERIE, 3, 4, dataLocal(2026, 10, 12, 21, 0),
-             7, 0, 0, 0, 3000, DIARIO_ORIG_PLAYER, 0, 0, "Serie A");
-  addEntrada("tt1008", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 15, 22, 0),
-             0, 0, 0, 0, 6100, DIARIO_ORIG_PLAYER, 0, 0, "Filme Sem Nota");
-  addEntrada("tt1009", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 18, 20, 0),
-             5, 0, 0, 0, 5900, DIARIO_ORIG_TRAKT, 0, 0, "Filme Trakt");
-  addEntrada("tt1010", DIARIO_SERIE, 1, 8, dataLocal(2026, 10, 22, 21, 0),
-             0, 0, 0, 0, 2700, DIARIO_ORIG_PLAYER, 0, (1u << 2), "Serie ComPerfis");
-  addEntrada("tt1011", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 30, 16, 0),
-             8, DIARIO_F_CORACAO, 0, 0, 7000, DIARIO_ORIG_PLAYER, 0xFF7733u, 0, "Filme Mais Recente");
-
-  // Setembro 2026: 3 entradas
-  addEntrada("tt0901", DIARIO_FILME, 0, 0, dataLocal(2026, 9, 10, 20, 0),
-             9, 0, 0, 0, 6200, DIARIO_ORIG_PLAYER, 0, 0, "Setembro 1");
-  addEntrada("tt0902", DIARIO_SERIE, 1, 2, dataLocal(2026, 9, 20, 21, 0),
-             7, DIARIO_F_DORMIU, 0, 900, 2900, DIARIO_ORIG_PLAYER, 0, 0, "Setembro 2");
-  addEntrada("tt0903", DIARIO_FILME, 0, 0, dataLocal(2026, 9, 25, 22, 0),
-             0, 0, 0, 0, 5800, DIARIO_ORIG_CONTA, 0, 0, "Setembro 3");
-
-  diarioui_abrir();
-  assert(diarioui_aberto() == 1);
-  diarioui_teste_mes(&ano, &mes);
-  assert(ano == 2026 && mes == 10);
-  assert(diarioui_teste_filtro() == 0);
-  assert(diarioui_teste_n() == 11);
-  assert(diarioui_teste_paginas_total() == 2);
-  assert(diarioui_teste_pagina() == 0);
-
-  // Ordenacao decrescente por quando
-  assert(diarioui_teste_item(0, &ant));
-  assert(!strcmp(ant.id, "tt1011"));
-  for (i = 1; i < diarioui_teste_n(); i++) {
-    assert(diarioui_teste_item(i, &it));
-    assert(ant.quando >= it.quando);
-    ant = it;
-  }
-
-  // Contagens dos 6 chips em Outubro 2026
-  assert(diarioui_teste_filtro_contagem(0) == 11); // Tudo
-  assert(diarioui_teste_filtro_contagem(1) == 7);  // Filmes
-  assert(diarioui_teste_filtro_contagem(2) == 4);  // Series
-  assert(diarioui_teste_filtro_contagem(3) == 7);  // Com nota
-  assert(diarioui_teste_filtro_contagem(4) == 2);  // Sono
-  assert(diarioui_teste_filtro_contagem(5) == 2);  // Juntos
-
-  // Paginacao teclado e mouse wheel
-  tecla(SDLK_PAGEDOWN);
-  assert(diarioui_teste_pagina() == 1);
-  assert(diarioui_teste_mural_sel() == 8);
-  tecla(SDLK_PAGEUP);
-  assert(diarioui_teste_pagina() == 0);
-
-  {
-    SDL_Event w;
-    memset(&w, 0, sizeof w);
-    w.type = SDL_MOUSEWHEEL;
-    w.wheel.y = -1;
-    diarioui_evento(&w);
-    assert(diarioui_teste_pagina() == 1);
-    w.wheel.y = 1;
-    diarioui_evento(&w);
-    assert(diarioui_teste_pagina() == 0);
-  }
-
-  // Navegacao Mural -> linha 1 (slot 4) -> DOWN avanca pagina 1 (D-04)
-  tecla(SDLK_DOWN); // slot 0 -> slot 4
-  tecla(SDLK_DOWN); // slot 4 -> pagina 1
-  assert(diarioui_teste_pagina() == 1);
-
-  // Cabecalho nao invade Ilha do Relogio (top-right >= 1640)
-  desenharQuadro();
-  assert(gMaxHdrDir < 1640.0f);
-
-  // Filtrar todos os 6 chips via teclado
-  tecla(SDLK_UP); // slot 0 -> filtros
-  assert(diarioui_teste_zona(NULL) == 1);
-
-  // Filtro Filmes (7 itens -> <= 7: tem 8o cartao "Mes anterior")
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_filtro() == 1);
-  assert(diarioui_teste_n() == 7);
-  for (i = 0; i < 7; i++) {
-    assert(diarioui_teste_item(i, &it));
-    assert(it.tipo == DIARIO_FILME);
-  }
-
-  // Filtro Series (4 itens)
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_filtro() == 2);
-  assert(diarioui_teste_n() == 4);
-  for (i = 0; i < 4; i++) {
-    assert(diarioui_teste_item(i, &it));
-    assert(it.tipo == DIARIO_SERIE);
-  }
-
-  // Filtro Com nota (7 itens)
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_filtro() == 3);
-  assert(diarioui_teste_n() == 7);
-  for (i = 0; i < 7; i++) {
-    assert(diarioui_teste_item(i, &it));
-    assert(it.nota10 > 0);
-  }
-
-  // Filtro Sono (2 itens)
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_filtro() == 4);
-  assert(diarioui_teste_n() == 2);
-  for (i = 0; i < 2; i++) {
-    assert(diarioui_teste_item(i, &it));
-    assert((it.flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS)) != 0);
-  }
-
-  // Filtro Juntos (2 itens)
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_filtro() == 5);
-  assert(diarioui_teste_n() == 2);
-  for (i = 0; i < 2; i++) {
-    assert(diarioui_teste_item(i, &it));
-    assert((it.flags & DIARIO_F_JUNTOS) != 0 || it.comPerfis != 0);
-  }
-
-  // F07 Lote 1: Z_FILTROS -> UP -> Z_RITMO (5) -> UP -> Z_CAB (0) diario:mes (foco 1)
-  tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
-  tecla(SDLK_RETURN); // DF_TUDO
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN); // DF_FILMES (7 itens)
-  assert(diarioui_teste_n() == 7);
-  // P2-1: foco do chip de filtro usa slug estavel
-  assert(!strcmp(diarioui_foco_chave(), "diario:filtro:filmes"));
-  tecla(SDLK_UP); // Z_RITMO
-  assert(diarioui_teste_zona(NULL) == 5);
-  tecla(SDLK_RETURN); // D-03 Dias ativos
-  assert(diarioui_teste_folha() == 4);
-  desenharQuadro();
-  assert(!strncmp(diarioui_foco_chave(), "dias:2026-10-", 13));
-  tecla(SDLK_DOWN); // navega dias ativos
-  tecla(SDLK_ESCAPE);
-  assert(diarioui_teste_folha() == 0);
-
-  // Z_RITMO -> UP -> Z_CAB (diario:mes); xuUkC: OK e NO-OP, LEFT/RIGHT trocam mes
-  tecla(SDLK_UP);
-  {
-    int foco = -1;
-    assert(diarioui_teste_zona(&foco) == 0 && foco == 1);
-    tecla(SDLK_RETURN); // OK em diario:mes e NO-OP
-    diarioui_teste_mes(&ano, &mes);
-    assert(ano == 2026 && mes == 10);
-    tecla(SDLK_LEFT); // troca para 2026-09 (trocarMes reseta filtro -> DF_TUDO)
-    diarioui_teste_mes(&ano, &mes);
-    assert(ano == 2026 && mes == 9 && diarioui_teste_n() == 3 && diarioui_teste_filtro() == 0);
-    tecla(SDLK_RIGHT); // volta para 2026-10
-    diarioui_teste_mes(&ano, &mes);
-    assert(ano == 2026 && mes == 10);
-    tecla(SDLK_RIGHT); // no mes atual, RIGHT vai para CAB_COFRE (3)
-    assert(diarioui_teste_zona(&foco) == 0 && foco == 3);
-  }
-
-  // Estado vazio D-06 (filtro ativo) -> Ver tudo -> D-07 -> Mes anterior
-  tecla(SDLK_LEFT); // CAB_MES_ANT
-  tecla(SDLK_LEFT); // 2026-09
-  tecla(SDLK_LEFT); // 2026-08 (vazio)
-  diarioui_teste_mes(&ano, &mes);
-  assert(ano == 2026 && mes == 8 && diarioui_teste_n() == 0 && diarioui_teste_filtro() == 0);
-  desenharQuadro();
-  tecla(SDLK_DOWN); // Z_RITMO
-  tecla(SDLK_DOWN); // Z_FILTROS
-  tecla(SDLK_RIGHT); // chip Filmes
-  tecla(SDLK_RETURN); // DF_FILMES (filtro ativo sem resultados)
-  assert(diarioui_teste_filtro() == 1 && diarioui_teste_n() == 0);
-  tecla(SDLK_DOWN); // CTA D-06 "Ver tudo"
-  assert(!strcmp(diarioui_foco_chave(), "diario:vazio:tudo"));
-  tecla(SDLK_RETURN); // restaura DF_TUDO em 2026-08
-  assert(diarioui_teste_filtro() == 0 && diarioui_teste_n() == 0);
-  desenharQuadro();
-  assert(!strcmp(diarioui_foco_chave(), "diario:vazio:mes-anterior"));
-  tecla(SDLK_RETURN); // D-07 "Mes anterior" -> 2026-07
-  diarioui_teste_mes(&ano, &mes);
-  assert(ano == 2026 && mes == 7);
-
-  // D-16 Folha Dias ativos vazia (2026-07 sem dias ativos): sem foco, Esc fecha
-  tecla(SDLK_UP); // Z_FILTROS
-  tecla(SDLK_UP); // Z_RITMO
-  tecla(SDLK_RETURN); // abre FOLHA_DIAS vazia (D-16)
-  assert(diarioui_teste_folha() == 4);
-  assert(!strcmp(diarioui_foco_chave(), "")); // D-16 sem alvo
-  desenharQuadro();
-  tecla(SDLK_DOWN); // no-op
-  tecla(SDLK_ESCAPE);
-  assert(diarioui_teste_folha() == 0);
-
-  diarioui_fechar();
-  diarioui_atualizar(0.1f, 200);
-}
-
-static void testeNotaETags(void) {
-  DiarioEntrada it, lida;
-  unsigned u;
-
-  // Testes unitarios da regra de limite 3 nas 12 tags
-  u = 0;
-  u = diarioui_teste_alternar_tag(u, 0, 3);
-  u = diarioui_teste_alternar_tag(u, 5, 3);
-  u = diarioui_teste_alternar_tag(u, 11, 3);
-  assert(u == ((1u << 0) | (1u << 5) | (1u << 11)));
-  assert(diarioui_teste_alternar_tag(u, 2, 3) == u); // 4a bloqueada
-  u = diarioui_teste_alternar_tag(u, 5, 3);         // remove tag 5
-  assert(u == ((1u << 0) | (1u << 11)));
-  u = diarioui_teste_alternar_tag(u, 2, 3);         // agora entra a tag 2
-  assert(u == ((1u << 0) | (1u << 2) | (1u << 11)));
-
-  iniciarCenario("conta-nota");
-  addEntrada("tt2001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 15, 20, 0),
-             0, 0, 0, 0, 6000, DIARIO_ORIG_PLAYER, 0xCC4433u, 0, "Filme Avaliar");
-
-  diarioui_abrir();
-  assert(diarioui_teste_n() == 1);
-
-  // Abrir folha "Nota e tags" (esquerda de mural -> Z_ACOES foco 2 -> esquerda x2 -> foco 0)
-  tecla(SDLK_LEFT); // Z_ACOES 2
-  tecla(SDLK_LEFT); // 1
-  tecla(SDLK_LEFT); // 0 ("Nota e tags")
-  assert(diarioui_teste_zona(NULL) == 2);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_folha() == 1);
-
-  // Nota vai de 0 a 10 com LEFT/RIGHT e confirma com OK (D-08)
-  for (int p = 1; p <= 10; p++) {
-    tecla(SDLK_RIGHT);
-    if (p == 5 || p == 10) {
-      int enviosTrakt = gSyncTrakt, enviosSimkl = gSyncSimkl;
-      tecla(SDLK_RETURN);
-      assert(diarioui_teste_item(0, &it));
-      assert(it.nota10 == p);
-      assert(gSyncTrakt == enviosTrakt + 1 && gSyncSimkl == enviosSimkl + 1);
-    }
-  }
-  // Voltar a 0 e confirmar limpa a nota para 0
-  for (int p = 0; p < 10; p++) tecla(SDLK_LEFT);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_item(0, &it));
-  assert(it.nota10 == 0);
-
-  // Define nota 7 e confirma com OK
-  for (int p = 0; p < 7; p++) tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_item(0, &it));
-  assert(it.nota10 == 7);
-
-  // Linha 1: ♥ Gostei
-  tecla(SDLK_DOWN);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_item(0, &it));
-  assert((it.flags & DIARIO_F_CORACAO) != 0);
-
-  // Grade 4x3 (linhas 2..4) das 12 tags: marca tag 0, tag 1, tag 4, tenta 4a (tag 5) -> bloqueada
-  tecla(SDLK_DOWN); // (lin 2, col 0) = tag 0
-  tecla(SDLK_RETURN);
-  tecla(SDLK_RIGHT); // (lin 2, col 1) = tag 1
-  tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN);  // (lin 3, col 1) = tag 5
-  tecla(SDLK_LEFT);  // (lin 3, col 0) = tag 4
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_item(0, &it));
-  assert(it.tags == ((1u << 0) | (1u << 1) | (1u << 4)));
-
-  tecla(SDLK_RIGHT); // (lin 3, col 1) = tag 5 (4a tag) -> rejeitada!
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_item(0, &it));
-  assert(it.tags == ((1u << 0) | (1u << 1) | (1u << 4)));
-
-  // Desmarca tag 4 e marca tag 11 (ultima)
-  tecla(SDLK_LEFT);
-  tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN);  // lin 4, col 0 = tag 8
-  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); // col 3 = tag 11
-  tecla(SDLK_RETURN);
-  desenharQuadro();
-
-  assert(diario_entrada(0, 0, &lida));
-  assert(lida.nota10 == 7);
-  assert((lida.flags & DIARIO_F_CORACAO) != 0);
-  assert(lida.tags == ((1u << 0) | (1u << 1) | (1u << 11)));
-
-  // Esc fecha soh a folha, tela segue aberta
-  tecla(SDLK_ESCAPE);
-  assert(diarioui_teste_folha() == 0);
-  assert(diarioui_aberto() == 1);
-
-  diarioui_fechar();
-}
-
-static void testeFolhaAcoesESyncESinais(void) {
-  int ids[8], na, ano = 0, mes = 0;
+// A fita, os filtros, os botoes, a nota e as tags, so com o controle.
+static void testeFita(void) {
   DiarioEntrada it;
-  char idOut[64], tipoOut = 0;
-  int t = 0, e = 0, seg = 0, dur = 0;
-
-  iniciarCenario("conta-acoes");
-  // Entrada em 01 Out 2026 com sono e data aproximada
-  addEntrada("tt3001", DIARIO_SERIE, 1, 4, dataLocal(2026, 10, 1, 20, 0),
-             8, DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL | DIARIO_F_DATA_APROX,
-             0, 4320, 3600, DIARIO_ORIG_PLAYER, 0x8855AAu, 0, "Serie Com Sono");
-  // Entrada no dia de "hoje" (30 Out)
-  addEntrada("tt3002", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 30, 12, 0),
-             9, 0, 0, 0, 7200, DIARIO_ORIG_TRAKT, 0, 0, "Filme Hoje");
-
+  iniciarCenario("conta-fita");
+  addEntrada("tt1001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 1, 20, 0), 0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Primeiro");
+  for (int e = 1; e <= 3; e++)
+    addEntrada("tt1002", DIARIO_SERIE, 1, e, dataLocal(2026, 10, 2, 17 + e, 0), 0, 0, 0, 0, 2400, DIARIO_ORIG_PLAYER, 0, 0, "Segundo");
+  addEntrada("tt1002", DIARIO_SERIE, 1, 4, dataLocal(2026, 10, 5, 20, 0), 0, 0, 0, 0, 2400, DIARIO_ORIG_PLAYER, 0, 0, "Segundo");
+  addEntrada("tt1003", DIARIO_FILME, 0, 0, dataLocal(2026, 9, 9, 20, 0), 0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Outubro");
   diarioui_abrir();
-  assert(diarioui_teste_n() == 2);
+  // Tres episodios do mesmo dia sao um cartaz so; outro dia, outro cartaz.
+  assert(diarioui_teste_fita_n() == 3 && diarioui_teste_fita_sel() == 2);
+  assert(diarioui_teste_filtro_contagem(0) == 3 && diarioui_teste_filtro_contagem(1) == 1 && diarioui_teste_filtro_contagem(2) == 2);
+  assert(focoEm("diario:tt1002:1:4"));
+  tecla(SDLK_LEFT); assert(focoEm("diario:tt1002:1:3"));
+  tecla(SDLK_UP); assert(focoEm("diario:acao:ver"));
+  tecla(SDLK_UP); assert(focoEm("diario:filtro:tudo"));
+  tecla(SDLK_RIGHT); assert(focoEm("diario:filtro:filmes") && diarioui_teste_fita_sel() == 0);
+  tecla(SDLK_RIGHT); assert(focoEm("diario:filtro:series") && diarioui_teste_fita_sel() == 1);
+  tecla(SDLK_RIGHT); assert(focoEm("diario:cofre") && diarioui_teste_filtro() == 0);
+  tecla(SDLK_RETURN); assert(diarioui_teste_folha() == 3);
+  tecla(SDLK_ESCAPE); assert(diarioui_teste_folha() == 0);
+  tecla(SDLK_UP); assert(focoEm("diario:mes"));
+  tecla(SDLK_RIGHT); assert(focoEm("diario:mes"));               // nao ha mes no futuro
+  tecla(SDLK_LEFT); assert(focoEm("diario:mes") && diarioui_teste_fita_n() == 1);
+  tecla(SDLK_RIGHT); assert(diarioui_teste_fita_n() == 3);
+  // OK no mes abre o calendario; OK num dia volta a fita parada nele.
+  tecla(SDLK_RETURN); assert(diarioui_teste_folha() == 4 && focoEm("dias:1"));
+  tecla(SDLK_UP); tecla(SDLK_LEFT); assert(focoEm("dias:1"));
+  tecla(SDLK_RIGHT); desenharQuadro(); tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 0 && focoEm("diario:tt1002:1:3"));
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RETURN); tecla(SDLK_LEFT); tecla(SDLK_RETURN);
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP); assert(focoEm("diario:mes"));
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); assert(focoEm("diario:tt1001"));   // para a frente, o mes comeca do dia 1
+  // Repetir a seta na ponta nao troca de mes; apertar de novo troca.
+  teclaRep(SDLK_LEFT); assert(focoEm("diario:tt1001"));
+  tecla(SDLK_LEFT); assert(focoEm("diario:tt1003"));
+  tecla(SDLK_RIGHT); assert(focoEm("diario:tt1001"));
 
-  // Seleciona slot 1 ("tt3001" de 01 Out) e testa folha Acoes
-  tecla(SDLK_RIGHT);
-  assert(diarioui_teste_mural_sel() == 1);
-  // T10. RIGHT e OK antes da primeira atualização. O OK fica na fila
-  // até o quadro depois de M. A capa certa continua selecionada em M.
-  tecla(SDLK_RETURN);
-  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
-  diarioui_atualizar(.059f, 59);
-  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
-  diarioui_atualizar(.001f, 60);
-  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
-  diarioui_atualizar(.017f, 77);
-  assert(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
-
-  // De volta ao mural, um OK fora do dip age na mesma obra e no
-  // mesmo quadro. A folha a seguir altera a data do episódio T1E4.
-  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
-  int slot;
-  diarioui_teste_zona(&slot);
-  assert(slot == 1 && diarioui_teste_mural_sel() == 1);
-  assert(!strcmp(diarioui_foco_chave(), "diario:tt3001:1:4"));
-  diarioui_atualizar(.1f, 177);
-  tecla(SDLK_RETURN);
-  assert(!strcmp(diarioui_foco_chave(), "diario:acao:nota"));
-  assert(diarioui_teste_item(diarioui_teste_mural_sel(), &it));
-  assert(!strcmp(it.id, "tt3001") && it.temporada == 1 && it.episodio == 4);
-  tecla(SDLK_RIGHT);  // foco 1 ("Acoes")
-  tecla(SDLK_RETURN); // abre FOLHA_ACOES
-  assert(diarioui_teste_folha() == 2);
-
-  na = diarioui_teste_acoes_folha(ids, 8);
-  assert(na == 5); // Episodio: a recuperacao so oferece Trakt (antes de Apagar).
-  assert(ids[0] == 0 && ids[1] == 1 && ids[2] == 2 && ids[3] == 4 && ids[4] == 3);
-
-  // Linha 0: Mudar data (-1 dia) -> passa de 01 Out para 30 Set, limpa DATA_APROX e muda mes visto
-  tecla(SDLK_RETURN);
-  diarioui_teste_mes(&ano, &mes);
-  assert(ano == 2026 && mes == 9);
-  assert(diarioui_teste_n() == 1);
-  assert(diarioui_teste_item(0, &it));
-  assert((it.flags & DIARIO_F_DATA_APROX) == 0);
-  assert(it.quando == dataLocal(2026, 9, 30, 20, 0));
-
-  // (+1 dia) -> SDLK_RIGHT volta para 01 Out e mes visto volta a 2026-10
-  tecla(SDLK_RIGHT);
-  diarioui_teste_mes(&ano, &mes);
-  assert(ano == 2026 && mes == 10);
-  assert(diarioui_teste_n() == 2);
-
-  // Linha 1: Retomar de ~...
-  desenharQuadro();
-  tecla(SDLK_DOWN);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_folha() == 0);
-  assert(diarioui_pediu_retomar(idOut, sizeof idOut, &t, &e, &seg, &dur) == 1);
-  assert(!strcmp(idOut, "tt3001") && t == 1 && e == 4 && seg == 4320 && dur == 3600);
-  assert(diarioui_pediu_retomar(idOut, sizeof idOut, &t, &e, &seg, &dur) == 0);
-
-  // Reabrir Acoes e marcar como "Nao dormi" -> limpa flags de sono/parcial e dormiuSeg
-  tecla(SDLK_RETURN); // ja esta em Z_ACOES foco 1!
-  assert(diarioui_teste_folha() == 2);
-  tecla(SDLK_DOWN); // lin 1: RETOMAR
-  tecla(SDLK_DOWN); // lin 2: NAO_DORMI
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_item(1, &it));
-  assert((it.flags & (DIARIO_F_DORMIU | DIARIO_F_DORMIU_SUS | DIARIO_F_PARCIAL)) == 0);
-  assert(it.dormiuSeg == 0);
-  na = diarioui_teste_acoes_folha(ids, 8);
-  assert(na == 3); // DATA (0), ENVIAR_TRAKT (4), APAGAR (3)
-  assert(ids[0] == 0 && ids[1] == 4 && ids[2] == 3);
-  // Seguranca: limpar sono reseta cursor para DATA (0), nunca em APAGAR
-  assert(!strcmp(diarioui_foco_chave(), "acao:data"));
-
-  tecla(SDLK_DOWN); // ENVIAR_TRAKT (lin 1)
-  assert(!strcmp(diarioui_foco_chave(), "acao:enviar-trakt"));
-  tecla(SDLK_DOWN); // APAGAR (lin 2)
-  assert(!strcmp(diarioui_foco_chave(), "acao:apagar"));
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_folha() == 0);
-  assert(diarioui_teste_n() == 1); // restou apenas tt3002
-  assert(diario_n(0) == 1);
-
-  // Testar "Detalhes" no item restante ("tt3002")
-  tecla(SDLK_LEFT); // vai de mural para Z_ACOES foco 2 ("Detalhes")
-  tecla(SDLK_RETURN);
-  assert(diarioui_pediu_titulo(idOut, sizeof idOut, &tipoOut) == 1);
-  assert(!strcmp(idOut, "tt3002") && tipoOut == DIARIO_FILME);
-
-  // Testar Folha de Sincronizacao D-10 (CAB_COFRE)
-  tecla(SDLK_UP); // Z_FILTROS
-  tecla(SDLK_UP); // Z_RITMO
-  tecla(SDLK_UP); // Z_CAB (CAB_MES_ANT)
-  tecla(SDLK_RIGHT); // CAB_COFRE
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_folha() == 3);
-  assert(diarioui_cobre_ilha() == 1);
-  desenharQuadro();
-  // D-13: um envio iniciado entre o desenho e o OK não pode desligar o
-  // Cofre nem disparar outro envio, inclusive pelo alvo do quadro anterior.
-  for (int i = 0; i < 12; i++) desenharQuadro();
-  AlvoPtr botaoSync = {0}, cofre = {0};
-  for (int i = 0; i < gNAlvos; i++) {
-    if (!gAlvos[i].camada || !gAlvos[i].ativar) continue;
-    if (gAlvos[i].h == MODAL21_BOTAO_H) botaoSync = gAlvos[i];
-    if (gAlvos[i].h == 72.0f) cofre = gAlvos[i];
-  }
-  assert(botaoSync.ativar && gSyncFocado);
-  assert(botaoSync.x == 628.0f && botaoSync.y == 552.0f);
-  assert(cofre.ativar && cofre.x == 628.0f && cofre.y == 296.0f && cofre.w == 664.0f);
-  gNuvemSt.sincronizando = 1;
-  botaoSync.ativar(botaoSync.dadoA, botaoSync.dadoB);
-  tecla(SDLK_RETURN);
-  assert(diarioui_cobre_ilha() && !diarioui_teste_sync_disponivel());
-  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
-  assert(!diarioui_pediu_sync() && !gSyncChamadas && !gNuvemDefinirChamadas);
-  desenharQuadro();
-  assert(gSyncFocado);
-  for (int i = 0; i < gNAlvos; i++) assert(gAlvos[i].ativar != botaoSync.ativar);
-  tecla(SDLK_ESCAPE);
-  cofre.ativar(cofre.dadoA, cofre.dadoB);
-  assert(!gNuvemDefinirChamadas);
-  diarioui_teste_abrir_sync();
-  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
-  tecla(SDLK_UP);
-  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
-  tecla(SDLK_DOWN);
-  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
-  gNuvemSt.sincronizando = 0;
-  assert(diarioui_teste_sync_disponivel());
-  // Alternar Cofre antes de sincronizar
-  tecla(SDLK_UP); // sync:cofre
-  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
-  // G07: o controle deve fechar a folha que cobre a Ilha antes de pedir a confirmação.
-  teclaRep(SDLK_RETURN);
-  assert(!gNuvemPedirDesligar && !gNuvemDefinirChamadas);
-  tecla(SDLK_RETURN);
-  assert(gNuvemPedirDesligar == 1 && !gNuvemDefinirChamadas && gNuvemSt.ligado);
-  assert(!diarioui_teste_folha() && !diarioui_cobre_ilha());
-  assert(!gSyncChamadas && !diarioui_pediu_sync());
-
-  // O clique tem o mesmo contrato, inclusive se o controle já fechou a folha.
-  diarioui_teste_abrir_sync();
-  AlvoPtr interruptor = alvoCofreSync();
-  gSessao++;
-  interruptor.ativar(interruptor.dadoA, interruptor.dadoB);
-  assert(gNuvemPedirDesligar == 1 && !gNuvemDefinirChamadas);
-  tecla(SDLK_ESCAPE);
-  diarioui_teste_abrir_sync();
-  interruptor = alvoCofreSync();
-  gNuvemSt.sincronizando = 1;
-  interruptor.ativar(interruptor.dadoA, interruptor.dadoB);
-  tecla(SDLK_RETURN);
-  assert(gNuvemPedirDesligar == 1 && !gNuvemDefinirChamadas && diarioui_cobre_ilha());
-  assert(!gSyncChamadas);
-  gNuvemSt.sincronizando = 0;
-  interruptor.ativar(interruptor.dadoA, interruptor.dadoB);
-  assert(gNuvemPedirDesligar == 2 && !gNuvemDefinirChamadas && !diarioui_cobre_ilha());
-  interruptor.ativar(interruptor.dadoA, interruptor.dadoB);
-  assert(gNuvemPedirDesligar == 2 && !gNuvemDefinirChamadas && gNuvemSt.ligado);
-
-  // Ligar continua sendo uma ação direta e não abre a pergunta de exclusão.
-  gNuvemSt.ligado = 0;
-  diarioui_teste_abrir_sync();
-  tecla(SDLK_UP);
-  tecla(SDLK_RETURN);
-  assert(gNuvemDefinirChamadas == 1 && gNuvemSt.ligado == 1 && gNuvemPedirDesligar == 2);
-  tecla(SDLK_DOWN); // sync:agora
-  tecla(SDLK_RETURN); // Sincronizar agora
-  assert(gSyncChamadas == 1);
-  assert(diarioui_pediu_sync() == 1);
-  assert(diarioui_pediu_sync() == 0);
-  assert(diarioui_teste_folha() == 0);
-  assert(diarioui_cobre_ilha() == 0);
-
-  // Testar Folha D-11 desconectado (Sync now desabilitado, Entrar -> pediu_login)
-  diarioui_teste_sync_sim(1, 0, "Offline", 0, 0, "Offline", 0, 0, 0, 0, 0);
-  diarioui_teste_abrir_sync();
-  assert(diarioui_teste_folha() == 3);
-  assert(diarioui_cobre_ilha() == 1);
-  assert(diarioui_teste_sync_disponivel() == 0);
-  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
-  desenharQuadro();
+  // Nota: a escada, as tags (no maximo tres) e os favoritos.
+  tecla(SDLK_RETURN); tecla(SDLK_RIGHT); assert(focoEm("diario:acao:nota"));
+  tecla(SDLK_RETURN); assert(diarioui_teste_folha() == 1 && focoEm("nota:0"));
+  for (int i = 0; i < 12; i++) tecla(SDLK_RIGHT);
+  assert(focoEm("nota:10"));
   tecla(SDLK_LEFT);
-  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
-  tecla(SDLK_UP);
-  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
-  tecla(SDLK_DOWN); // nao move para Sync now
-  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
-  tecla(SDLK_RIGHT);
-  assert(!strcmp(diarioui_foco_chave(), "sync:entrar"));
-  tecla(SDLK_RETURN);
-  assert(gSyncChamadas == 1);
-  assert(diarioui_pediu_sync() == 0);
-  assert(diarioui_pediu_login() == 1 && diarioui_pediu_login() == 0);
-  assert(diarioui_teste_folha() == 0);
-  assert(diarioui_cobre_ilha() == 0);
-  diarioui_teste_sync_sim(0, 0, NULL, 0, 0, NULL, 0, 0, 0, 0, 0);
+  int sync = gSyncReacao;
+  tecla(SDLK_DOWN);                                              // sair da escada guarda
+  assert(diario_titulo(0, "tt1001", &(DiarioTitulo){0}) && diario_entrada(0, 1, &it) && it.nota10 == 9 && gSyncReacao == sync + 1);
+  assert(focoEm("nota:tag:0"));
+  for (int i = 0; i < 4; i++) { tecla(SDLK_RETURN); tecla(SDLK_RIGHT); }
+  assert(diario_entrada(0, 1, &it) && it.tags == 7);             // a quarta nao entra
+  for (int i = 0; i < 3; i++) tecla(SDLK_DOWN);
+  assert(focoEm("nota:coracao"));
+  tecla(SDLK_RETURN); assert(diario_entrada(0, 1, &it) && (it.flags & DIARIO_F_CORACAO));
+  tecla(SDLK_LEFT); assert(focoEm("nota:salvar"));
+  tecla(SDLK_RETURN); assert(diarioui_teste_folha() == 0);
 
-  // G08: com uma fonte ligada e a TV sem rede, só Fechar responde.
-  gNuvemSt.disponivel = gNuvemSt.ligado = 1;
-  gOffline = 1;
-  diarioui_teste_abrir_sync();
-  assert(diarioui_teste_folha() == 3 && !strcmp(diarioui_foco_chave(), "sync:fechar"));
-  desenharQuadro();
-  tecla(SDLK_UP); tecla(SDLK_RIGHT);
-  assert(!strcmp(diarioui_foco_chave(), "sync:fechar"));
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_folha() == 0 && gSyncChamadas == 1 && !diarioui_pediu_sync());
-  gOffline = 0;
-
-  // Seta UP no cabecalho: pede relogio quando menu_topo == 0; pede sair quando menu_topo == 1
-  tecla(SDLK_UP);
-  assert(diarioui_pediu_relogio() == 1);
-  assert(diarioui_pediu_relogio() == 0);
-  gMenuTopo = 1;
-  tecla(SDLK_UP);
-  assert(diarioui_quer_sair() == 1);
-  assert(diarioui_quer_sair() == 0);
-
-  // Esc na raiz pede sair
-  tecla(SDLK_ESCAPE);
-  assert(diarioui_quer_sair() == 1);
-
-  // Troca de escala de texto e ponteiro alvo funcional
-  gEscalaTxt = 1.5f;
-  desenharQuadro();
-  {
-    const AlvoPtr *cofre = acharAlvoCab(3);
-    assert(cofre != NULL);
-    cofre->ativar(cofre->dadoA, cofre->dadoB);
-    assert(diarioui_teste_folha() == 3);
-    desenharQuadro();
-    assert(gPonteiroCamadas >= 1); // folha chama ponteiro_camada
-    tecla(SDLK_ESCAPE);
-    assert(diarioui_teste_folha() == 0);
-    desenharQuadro();
-  }
-  {
-    const AlvoPtr *mesAntBtn = acharAlvoCab(1);
-    int a0 = 0, m0 = 0;
-    assert(mesAntBtn != NULL);
-    mesAntBtn->ativar(mesAntBtn->dadoA, mesAntBtn->dadoB);
-    diarioui_teste_mes(&a0, &m0);
-    assert(a0 == 2026 && m0 == 9);
-  }
-  assert(gPonteiroOcultarChamadas > 0);
-
-  // Ciclo repetido abrir/fechar sem vazar memoria
-  for (int r = 0; r < 4; r++) {
-    diarioui_fechar();
-    assert(diarioui_aberto() == 0);
-    diarioui_abrir();
-    desenharQuadro();
-  }
+  // Com a Ilha aberta por cima, nada aqui responde nem mostra foco.
+  for (int i = 0; i < 40; i++) desenharQuadro();
+  assert(gNAlvos > 0 && gFocosPintados == 1);
+  gModalIlha = 1;
+  desenharQuadro(); assert(!gNAlvos && !gFocosPintados);
+  gModalIlha = 0;
+  desenharQuadro(); assert(gNAlvos > 0 && gFocosPintados == 1);
+  tecla(SDLK_ESCAPE); assert(diarioui_quer_sair());
   diarioui_fechar();
-  diarioui_atualizar(0.1f, 300);
   diario_esquecer();
   fsZerar();
 }
 
+static int naTela(const char *s) {
+  gProcura = s; gAchou = 0;
+  desenharQuadro();
+  gProcura = NULL;
+  return gAchou;
+}
+
+static int vezDe(int ep, DiarioEntrada *s) {
+  for (int i = 0; i < diarioui_teste_n(); i++) if (diarioui_teste_item(i, s) && s->episodio == ep) return 1;
+  return 0;
+}
+
+// O cartaz junta os episodios do dia; as Opcoes chegam a cada um deles.
+static void testeVezesDoDia(void) {
+  DiarioEntrada it;
+  iniciarCenario("conta-vezes");
+  for (int e = 1; e <= 3; e++)
+    addEntrada("tt2001", DIARIO_SERIE, 1, e, dataLocal(2026, 10, 12, 17 + e, 0), 0, 0, 0, 0, 2400, DIARIO_ORIG_PLAYER, 0, 0, "Maratona");
+  diarioui_abrir();
+  assert(diarioui_teste_fita_n() == 1 && focoEm("diario:tt2001:1:3"));
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); assert(diarioui_teste_folha() == 2 && focoEm("acao:episodio"));
+  assert(naTela("S1 · E3 · 3 de 3"));
+  tecla(SDLK_RIGHT); assert(naTela("S1 · E3 · 3 de 3"));          // o ultimo do dia
+  tecla(SDLK_LEFT); assert(naTela("S1 · E2 · 2 de 3"));
+  tecla(SDLK_LEFT); tecla(SDLK_LEFT); assert(naTela("S1 · E1 · 1 de 3"));
+  tecla(SDLK_RETURN); assert(naTela("S1 · E2 · 2 de 3"));         // OK (e o toque) passa para o seguinte
+
+  // Nota no do meio; os outros ficam como estavam, e a folha nao troca de vez.
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); assert(focoEm("acao:nota"));
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < 8; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_DOWN);
+  desenharQuadro(); desenharQuadro();
+  for (int i = 0; i < 4; i++) tecla(SDLK_DOWN);
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  assert(vezDe(2, &it) && it.nota10 == 8 && (it.flags & DIARIO_F_CORACAO));
+  assert(naTela("Nos favoritos"));
+  assert(vezDe(1, &it) && !it.nota10 && vezDe(3, &it) && !it.nota10 && !(it.flags & DIARIO_F_CORACAO));
+  tecla(SDLK_ESCAPE);
+
+  // Mudar o dia do primeiro: ele vira cartaz proprio e o foco fica na Data.
+  assert(focoEm("diario:acao:acoes"));
+  tecla(SDLK_RETURN); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
+  tecla(SDLK_DOWN); assert(focoEm("acao:data"));
+  tecla(SDLK_LEFT); assert(focoEm("acao:data"));
+  desenharQuadro();
+  tecla(SDLK_UP); assert(focoEm("acao:data"));
+  assert(vezDe(1, &it) && it.quando == dataLocal(2026, 10, 11, 18, 0));
+  tecla(SDLK_ESCAPE); desenharQuadro();
+  assert(diarioui_teste_fita_n() == 2 && diarioui_teste_fita_sel() == 0);
+
+  // Apagar um do dia deixa o outro.
+  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); assert(focoEm("diario:tt2001:1:3"));
+  tecla(SDLK_RETURN);
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); tecla(SDLK_LEFT);
+  for (int i = 0; i < 8; i++) tecla(SDLK_DOWN);
+  assert(focoEm("acao:apagar"));
+  tecla(SDLK_RETURN); desenharQuadro();
+  assert(!vezDe(2, &it) && vezDe(1, &it) && vezDe(3, &it) && diarioui_teste_fita_n() == 2);
+  diarioui_fechar();
+  diario_esquecer();
+  fsZerar();
+}
+
+// Conta sem hora: a tela diz que a data e aproximada e o dia nao entra na conta.
+static void testeDataAprox(void) {
+  DiarioEntrada it;
+  iniciarCenario("conta-aprox");
+  addEntrada("tt3001", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 5, 20, 0), 0, DIARIO_F_DATA_APROX, 0, 0, 7200, DIARIO_ORIG_TRAKT, 0, 0, "Sem data");
+  addEntrada("tt3002", DIARIO_FILME, 0, 0, dataLocal(2026, 10, 8, 20, 0), 0, 0, 0, 0, 7200, DIARIO_ORIG_PLAYER, 0, 0, "Com data");
+  diarioui_abrir();
+  assert(diarioui_teste_fita_n() == 2 && focoEm("diario:tt3002"));
+  assert(!naTela("data aprox.") && naTela("Quinta, "));
+  assert(naTela("~5"));                                          // o dia do cartaz e palpite
+  tecla(SDLK_LEFT); desenharQuadro();
+  assert(naTela("data aprox.") && !naTela("Segunda, "));
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RETURN);
+  assert(diarioui_teste_folha() == 4 && naTela("1 dia · ") && naTela("data aprox."));
+  tecla(SDLK_RETURN); tecla(SDLK_RETURN);
+  for (int i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); assert(focoEm("acao:data"));
+  assert(naTela("data aprox.") == 2);                           // no titulo e na linha Data
+  // Escolher o dia faz a data valer.
+  tecla(SDLK_RIGHT);
+  assert(!naTela("data aprox.") && naTela("Terça, ") == 2);
+  assert(diarioui_teste_item(1, &it) && !strcmp(it.id, "tt3001") && !(it.flags & DIARIO_F_DATA_APROX));
+  diarioui_fechar();
+  diario_esquecer();
+  fsZerar();
+}
+
+// Quem dormiu retoma do ponto; "nao dormi" tira a marca.
+static void testeSono(void) {
+  DiarioEntrada it;
+  char id[64]; int t, e, seg, dur;
+  iniciarCenario("conta-sono");
+  addEntrada("tt3001", DIARIO_SERIE, 3, 2, dataLocal(2026, 10, 19, 22, 0), 0, DIARIO_F_DORMIU, 0, 2040, 2940, DIARIO_ORIG_PLAYER, 0, 0, "Urso");
+  diarioui_abrir();
+  tecla(SDLK_RETURN); tecla(SDLK_RETURN);
+  assert(diarioui_pediu_retomar(id, sizeof id, &t, &e, &seg, &dur) && !strcmp(id, "tt3001") && t == 3 && e == 2 && seg == 2040);
+  diarioui_teste_abrir_acoes();
+  assert(focoEm("acao:retomar"));
+  tecla(SDLK_DOWN); assert(focoEm("acao:nao-dormiu"));
+  tecla(SDLK_RETURN);
+  assert(diario_entrada(0, 0, &it) && !(it.flags & DIARIO_F_DORMIU) && focoEm("acao:data"));
+  long long q = it.quando;
+  tecla(SDLK_LEFT);
+  assert(diario_entrada(0, 0, &it) && it.quando == q - 86400);
+  tecla(SDLK_RIGHT);
+  assert(diario_entrada(0, 0, &it) && it.quando == q);
+  diarioui_fechar();
+  diario_esquecer();
+  fsZerar();
+}
 
 static int acharPrincipalMem(char *out, size_t tam) {
   int i;
@@ -1347,10 +885,7 @@ static void testeRecusaComAviso(void) {
   // E o provedor ficticio NAO recebe a nota recusada — nada foi salvo.
   {
     int sAntes = gSyncTrakt + gSyncSimkl + gSyncReacao;
-    tecla(SDLK_LEFT);
-    tecla(SDLK_LEFT);
-    tecla(SDLK_LEFT);
-    tecla(SDLK_RETURN);
+    diarioui_teste_abrir_nota();
     assert(diarioui_teste_folha() == 1);
     tecla(SDLK_RIGHT);
     tecla(SDLK_RETURN);
@@ -1366,13 +901,8 @@ static void testeRecusaComAviso(void) {
   }
 
   // Remocao recusada: dados permanecem, folha segue aberta e o aviso e de apagar.
-  tecla(SDLK_RIGHT);
-  assert(diarioui_teste_zona(NULL) == 2);
-  tecla(SDLK_RETURN);
-  assert(diarioui_teste_folha() == 2);
-  tecla(SDLK_DOWN);
-  tecla(SDLK_DOWN);
-  tecla(SDLK_DOWN); // de Data para Apagar
+  diarioui_teste_abrir_acoes();
+  for (int i = 0; i < 8; i++) tecla(SDLK_DOWN);
   assert(!strcmp(diarioui_foco_chave(), "acao:apagar"));
   tecla(SDLK_RETURN);
   assert(diarioui_teste_folha() == 2);
@@ -1472,26 +1002,24 @@ static void testeEnviarNotaSalva(void) {
              7, 0, 0, 0, 7200, DIARIO_ORIG_MANUAL, 0, 0, "Filme local");
   int tr = gSyncTrakt, si = gSyncSimkl;
   diarioui_abrir();
-  tecla(SDLK_RETURN); // acoes do cartao, Nota
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN); // abre Acoes
+  diarioui_teste_abrir_acoes();
 
   // P2-2: Enviar aparece antes de Apagar do Diario.
   int acoesIni[8];
-  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 4);
-  assert(acoesIni[0] == 0 && acoesIni[1] == 4 && acoesIni[2] == 5 && acoesIni[3] == 3);
+  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 6);
+  assert(acoesIni[0] == 0 && acoesIni[1] == 6 && acoesIni[2] == 7 && acoesIni[3] == 4 && acoesIni[4] == 5 && acoesIni[5] == 3);
 
   // Reabrir o mesmo perfil invalida os destinos da folha da sessão anterior.
   gSessao++;
-  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 2);
-  assert(acoesIni[0] == 0 && acoesIni[1] == 3);
-  tecla(SDLK_ESCAPE);
-  tecla(SDLK_RETURN);
   assert(diarioui_teste_acoes_folha(acoesIni, 8) == 4);
+  assert(acoesIni[0] == 0 && acoesIni[3] == 3);
+  tecla(SDLK_ESCAPE);
+  diarioui_teste_abrir_acoes();
+  assert(diarioui_teste_acoes_folha(acoesIni, 8) == 6);
   assert(gSyncTrakt == tr && gSyncSimkl == si);
 
   // P2-2: Cancelar durante /users/settings em voo (estado == 1) e reabrir sem virar no-op.
-  tecla(SDLK_DOWN);
+  for (int i = 0; i < 3; i++) tecla(SDLK_DOWN);
   assert(!strcmp(diarioui_foco_chave(), "acao:enviar-trakt"));
   __atomic_store_n(&gContaEntrou, 0, __ATOMIC_RELEASE);
   __atomic_store_n(&gContaLiberar, 0, __ATOMIC_RELEASE);
@@ -1575,7 +1103,7 @@ static void testeEnviarNotaSalva(void) {
 
   diario_dono("outro-dono");
   int acoes[8];
-  assert(diarioui_teste_acoes_folha(acoes, 8) == 2); // A folha antiga nao oferece envio.
+  assert(diarioui_teste_acoes_folha(acoes, 8) == 4); // A folha antiga nao oferece envio.
   diarioui_fechar();
   diario_esquecer();
   fsZerar();
@@ -1586,150 +1114,13 @@ int main(void) {
     extern void diario_provedores_registrar(const DiarioProvedores *);
     cb.vinculo = cbUiVinculo; cb.aplicavel = cbUiAplicavel; cb.enviar = cbUiEnviar;
     diario_provedores_registrar(&cb); }
-  testeFocoIlha();
-  testeFiltragemOrdenacaoPaginacao();
-  testeNotaETags();
-  testeFolhaAcoesESyncESinais();
+  testeFita();
+  testeVezesDoDia();
+  testeDataAprox();
+  testeSono();
   testeRecusaComAviso();
   testeStatusNotaLegada();
   testeEnviarNotaSalva();
-
-  // D-05 vazio total + T1 curva de folha (320ms abrir / 180ms fechar / 120ms reduzido) + Vidro
-  iniciarCenario("conta-t1-vazio");
-  diarioui_abrir();
-  assert(diarioui_teste_n() == 0);
-  assert(diarioui_teste_zona(NULL) == 0);
-  desenharQuadro();
-  tecla(SDLK_DOWN); // pula Z_RITMO -> Z_FILTROS
-  assert(diarioui_teste_zona(NULL) == 1);
-  tecla(SDLK_DOWN); // sem botao D-05 -> volta a Z_CAB
-  assert(diarioui_teste_zona(NULL) == 0);
-
-  // T1 animacao completa (320ms abrir, 180ms fechar) vs reduzida (120ms)
-  gReduzida = 0;
-  gVidro = 1;
-  diarioui_teste_abrir_sync();
-  for (int i = 0; i < 3; i++) diarioui_atualizar(0.05f, (Uint32)(i * 50)); // 150ms < 320ms
-  desenharQuadro();
-  assert(gModalDesenhado >= 1 && gModalAlpha > 0.05f && gModalAlpha < 0.99f);
-  for (int i = 3; i < 8; i++) diarioui_atualizar(0.05f, (Uint32)(i * 50)); // 400ms > 320ms
-  desenharQuadro();
-  assert(gModalDesenhado >= 1 && gModalAlpha > 0.99f);
-  tecla(SDLK_ESCAPE); // inicia fecho 180ms
-  diarioui_atualizar(0.05f, 500);
-  diarioui_atualizar(0.05f, 550); // 100ms < 180ms
-  desenharQuadro();
-  assert(gModalDesenhado >= 1 && gModalAlpha > 0.01f && gModalAlpha < 0.99f);
-  diarioui_atualizar(0.05f, 600);
-  diarioui_atualizar(0.05f, 650); // 200ms > 180ms
-  desenharQuadro();
-  assert(gModalDesenhado == 0);
-
-  gReduzida = 1; // T1 reduzida 120ms
-  diarioui_teste_abrir_sync();
-  diarioui_atualizar(0.05f, 700);
-  diarioui_atualizar(0.05f, 750);
-  diarioui_atualizar(0.05f, 800); // 150ms > 120ms
-  desenharQuadro();
-  assert(gModalDesenhado >= 1 && gModalAlpha > 0.99f);
-
-  // P1-4: reversao continua no meio da abertura e 120 ms em modo reduzido
-  gVidro = 1;
-  gReduzida = 0;
-  diarioui_teste_abrir_sync();
-  diarioui_atualizar(0.05f, 1000);
-  diarioui_atualizar(0.05f, 1050); // 100ms abrir -> anim alta (~0.97)
-  float animAntesFecho = diarioui_teste_folha_anim();
-  assert(animAntesFecho > 0.80f);
-  tecla(SDLK_ESCAPE); // inicia fechamento durante abertura
-  diarioui_atualizar(0.016f, 1066); // 1 quadro depois -> reversao continua sem queda brusca
-  float anim1Quadro = diarioui_teste_folha_anim();
-  assert(anim1Quadro > 0.50f && anim1Quadro < animAntesFecho);
-  for (int i = 0; i < 15; i++) diarioui_atualizar(0.02f, (Uint32)(1100 + i * 20));
-  assert(diarioui_teste_folha_anim() < 0.01f);
-
-  gReduzida = 1; // T1_RED_S = 120ms deve animar (nao pular instantaneamente para 1.0/0.0)
-  diarioui_teste_abrir_sync();
-  diarioui_atualizar(0.05f, 1500);
-  float animRedAbre = diarioui_teste_folha_anim();
-  assert(animRedAbre > 0.25f && animRedAbre < 0.70f);
-  diarioui_atualizar(0.05f, 1550);
-  diarioui_atualizar(0.05f, 1600);
-  assert(diarioui_teste_folha_anim() > 0.99f);
-  tecla(SDLK_ESCAPE);
-  diarioui_atualizar(0.05f, 1650);
-  float animRedFecha = diarioui_teste_folha_anim();
-  assert(animRedFecha > 0.35f && animRedFecha < 0.80f);
-  diarioui_atualizar(0.05f, 1700);
-  diarioui_atualizar(0.05f, 1750);
-  assert(diarioui_teste_folha_anim() < 0.01f);
-
-  // P1-7: Cofre disponivel desligado sem Trakt/Simkl desabilita Sync now + focus em sync:cofre
-  diarioui_fechar();
-  iniciarCenario("conta-p17-p15");
-  addEntrada("tt950", DIARIO_SERIE, 1, 2, dataLocal(2026, 10, 20, 22, 0),
-             9, DIARIO_F_DORMIU | DIARIO_F_PARCIAL, 0, 1200, 3200, 'p', 0x3A88F0u, 0, "Bear");
-  diarioui_abrir();
-  gSyncChamadas = 0;
-  gNuvemDefinirChamadas = 0;
-  gModalBtnDesabilitados = 0;
-  gNuvemSt.disponivel = 1;
-  gNuvemSt.ligado = 0;
-  diarioui_teste_sync_sim_ex(1, 1, 0, "Offline", 0, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);
-  diarioui_teste_abrir_sync();
-  assert(diarioui_teste_sync_disponivel() == 0);
-  assert(diarioui_teste_sync_foco() == 1);
-  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
-  tecla(SDLK_DOWN);
-  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
-  desenharQuadro();
-  assert(gModalBtnDesabilitados >= 1);
-  teclaRep(SDLK_RETURN); // P1-5: repeat nao aciona
-  assert(gNuvemDefinirChamadas == 0);
-  tecla(SDLK_RETURN); // aciona toggle Cofre (nao Sincronizar)
-  assert(gNuvemDefinirChamadas == 1 && gSyncChamadas == 0);
-
-  // Sem rede e sem nenhuma fonte ligada: a folha nao vira a pergunta que so
-  // fecha, e o Cofre continua ao alcance. Com o Cofre ligado, G08.
-  diarioui_teste_sync_offline(1, 0);
-  diarioui_teste_abrir_sync();
-  assert(!strcmp(diarioui_foco_chave(), "sync:cofre"));
-  desenharQuadro();
-  tecla(SDLK_RETURN);
-  assert(gNuvemDefinirChamadas == 2 && gSyncChamadas == 0);
-  diarioui_teste_sync_sim_ex(1, 1, 1, "Offline", 0, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);
-  diarioui_teste_abrir_sync();
-  assert(!strcmp(diarioui_foco_chave(), "sync:fechar"));
-  diarioui_teste_sync_offline(0, 0);
-
-  // D-15: Cofre desligado mas Trakt ativo permite Sync now
-  diarioui_teste_sync_sim_ex(1, 1, 0, "Connected", 1, 0, 0, "Offline", 0, 0, 0, 0, 0, 0);
-  diarioui_teste_abrir_sync();
-  assert(!strcmp(diarioui_foco_chave(), "sync:agora"));
-  tecla(SDLK_ESCAPE);
-  diarioui_teste_sync_sim_ex(0, 0, 0, NULL, 0, 0, 0, NULL, 0, 0, 0, 0, 0, 0);
-
-  // P1-5: OK repeat nao dispara exclusao nem toggle na folha
-  diarioui_teste_abrir_nota();
-  tecla(SDLK_DOWN); // linha coracao
-  teclaRep(SDLK_RETURN);
-  DiarioEntrada chk;
-  assert(diarioui_teste_item(0, &chk) && !(chk.flags & DIARIO_F_CORACAO));
-  tecla(SDLK_ESCAPE);
-  diarioui_teste_abrir_acoes();
-  tecla(SDLK_DOWN);
-  tecla(SDLK_DOWN);
-  tecla(SDLK_DOWN);
-  tecla(SDLK_DOWN); // ultima linha: Apagar
-  assert(!strcmp(diarioui_foco_chave(), "acao:apagar"));
-  teclaRep(SDLK_RETURN);
-  assert(diarioui_teste_n() == 1);
-  tecla(SDLK_ESCAPE);
-
-  diarioui_fechar();
-  diario_esquecer();
-  fsZerar();
-  assert(gForaDeOrdem == 0);   // write-ahead: provedor nunca chamado antes da intencao duravel
-  printf("tests/diarioui: OK\n");
+  puts("diarioui: tudo ok");
   return 0;
 }

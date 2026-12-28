@@ -8,6 +8,9 @@
 #include "linguas.h"
 #include "../src/legauto.c"
 #include <assert.h>
+static int tv;
+int player_osd_novo(void) { return tv; }
+int layout_modo_mobile(void) { return 0; }
 
 // --- the world around the selector ------------------------------------------------
 static VideoFaixa emb[8];
@@ -35,6 +38,7 @@ const char *player_id_canal(void) { return ""; }
 // place, so the stub version is a fingerprint of what a copy would return
 // (plus addVersao, bumped where the tests edit add[]).
 static int copias;
+int addons_legendas_busca_manual(int pedir) { (void)pedir; return 0; }
 uint64_t addons_legendas_versao(void) {
   const unsigned char *b = (const unsigned char *)add;
   size_t k, n = (size_t)(nAdd > 0 ? nAdd : 0) * sizeof *add;
@@ -146,6 +150,22 @@ static int syncAcoes(int slot, const char **r, int max, void *u) {
 }
 static void syncRodar(int slot, int acao, void *u) { (void)u; syncExec[slot] = acao; }
 
+static void conferirTodas(int pt, int en, int es, int fr) {
+  int portugues = 0, ingles = 0, espanhol = 0, frances = 0;
+  assert(ltvLigada() && ltv.modo == LTV_TODAS);
+  assert(legendasui_total_todas() == pt + en + es + fr);
+  for (int i = 0; i < ltv.n; i++) {
+    if (ltv.l[i].tipo != LT_CAND) continue;
+    const LegUiCand *c = &cand[ltv.l[i].i];
+    if (ling_casa(c->idioma, "pt")) portugues++;
+    else if (mesmoGrupo(c->idioma, "en")) ingles++;
+    else if (mesmoGrupo(c->idioma, "es") && c->embutida) espanhol++;
+    else if (mesmoGrupo(c->idioma, "fr") && !c->embutida) frances++;
+    else assert(0);
+  }
+  assert(portugues == pt && ingles == en && espanhol == es && frances == fr);
+}
+
 int main(int argc, char **argv) {
   const char *caso = argc > 1 ? argv[1] : "lista";
   nEmb = 3; nAdd = 4;
@@ -157,6 +177,36 @@ int main(int argc, char **argv) {
   addon(2, "en", "OpenSubtitles", "Show.S01E01.WEB.srt", "https://h.invalid/3");
   addon(3, "fr", "SubDL", "Film.srt", "https://h.invalid/4");
   ling_local_legenda("pt"); ling_local_legenda2("en");
+  if (!strcmp(caso, "todas")) {
+    faixa(0, 3, "pob", "Português (BR)", "S_TEXT/UTF8", 0);
+    addon(0, "pt-BR", "OpenSubtitles", "Show.S01E01.WEB.srt", "https://h.invalid/1");
+    tv = 1;
+    legendasui_abrir_todas();
+    conferirTodas(3, 2, 0, 0);
+    todas = 1;
+    ltvMontar();
+    conferirTodas(3, 2, 1, 1);
+    todas = 0;
+    ling_local_legenda("de"); ling_local_legenda2("");
+    ltvMontar();
+    conferirTodas(0, 0, 0, 0);
+    assert(ltv.n == 1 && ltv.l[0].tipo == LT_NENHUMA);
+    ling_local_legenda("*"); ling_local_legenda2("fr");
+    ltvMontar();
+    conferirTodas(0, 0, 0, 1);
+    ling_local_legenda2("");
+    ltvMontar();
+    conferirTodas(3, 2, 1, 1);
+    // A busca tem tres abas. Variantes de pt nao devem deslocar en.
+    ling_local_legenda("pt"); ling_local_legenda2("en");
+    addon(1, "pt", "OpenSubtitles", "Other.srt", "https://h.invalid/2");
+    addon(3, "pt-PT", "SubDL", "Film.srt", "https://h.invalid/4");
+    ltv.modo = LTV_BUSCA;
+    ltvMontar();
+    assert(ltv.nAba == 3 && mesmoGrupo(ltv.abas[0], "pt") && mesmoGrupo(ltv.abas[1], "en"));
+    puts("legendasui_425: todas OK");
+    return 0;
+  }
   legendasui_abrir();
   // 06/11: Off + the pt GROUP + the en GROUP + All. OK on a group opens its
   // sources; picking happens there. Rows 2.. of a source list are the sources.

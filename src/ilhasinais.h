@@ -58,6 +58,7 @@ void ilhasinais_perfil_trocado(void);
 void ilhasinais_debrid_baixando(const char *servico, const char *titulo);
 // app.c: o "Reconectar" do Trakt pediu os Ajustes (consumido uma vez).
 int  ilhasinais_pediu_trakt(void);
+int  ilhasinais_pediu_pendrive(void);   // "Pendrive novo" › Escolher usos
 // OK no aviso agregado "N pedidos de amizade": app.c abre a aba Amigos.
 int  ilhasinais_pediu_amigos(void);
 // FAROL (issue 20): AZUL/CH+ no aviso "Algo impediu o vídeo · abre o Farol"
@@ -65,4 +66,6 @@ int  ilhasinais_pediu_amigos(void);
 // -1 = nada. A politica de quando falar mora em farolilha.h.
 int  ilhasinais_pediu_farol(void);
 
+// Botao do aviso "Digitar no celular", uma vez: 1 = chamar de novo, 2 = teclado da TV.
+int ilhasinais_pediu_digitar(void);
 #endif

@@ -32,6 +32,13 @@
 // escurecer 74% deixaria o Dourado marrom com tinta escura a menos de 7:1, e
 // tiraria do botao a assinatura que liga Gradiente e Textura (gfx_rect).
 float botao_cor_foco(float *r, float *g, float *b) {
+  if (ajustes_player_foco) {   // Claro ou Discreto (gfx.h)
+    float c = ajustes_player_foco == 1 ? 0.957f : 0.30f;
+    if (r) *r = c;
+    if (g) *g = c;
+    if (b) *b = c;
+    return ajustes_player_foco == 1 ? 0.043f : 1.0f;
+  }
   return ajustes_acento_tinta(r, g, b);
 }
 
@@ -49,7 +56,7 @@ void botao_luz(GfxRect r, float foco, float a) {
   GfxRect luz;
   if (foco < 0.01f) return;
   // Vidro: foco e a pilula branca, sem brilho colorido por tras.
-  if (ajustes_vidro()) return;
+  if (ajustes_vidro() || ajustes_player_foco) return;
   botao_cor_foco(&fr, &fg, &fb);
   // 0,9x a altura de folga em cada lado e alpha 0,35 x mola: a luz da pilula
   // em foco do menu lateral, copiada e nao reinterpretada.

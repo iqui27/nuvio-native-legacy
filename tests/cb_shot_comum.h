@@ -15,7 +15,7 @@
 static int shJuntos, shServidores, shTrakt;   // shTrakt: conta ligada so no estado que a pede (CB-14c)
 static double shVideoPos, shVideoDur, shPrevia = -1.0;
 static int shPreviaFaixa;
-static int shTrilhoFecha;   // 1 = deixa o trilho de secoes recolher (CB-18)
+static int shTrilhoAberto;   // 1 = o trilho com os nomes (CB-18)
 #define juntos_disponivel() (shJuntos)
 #define ctx_listas_disponivel_item(ci) (1)
 #define recomenda_ativo() (1)
@@ -75,9 +75,10 @@ static void tecla(SDL_Keycode k) {
 }
 static void quadro(float dt) {
   Uint32 agora = SDL_GetTicks();
+  if (getenv("CB_MOV")) { anim_dt_quadro = dt; anim_quadro_id++; }   // focos e botoes em movimento, como no app
   SDL_PumpEvents(); tex_bombear(12);
   if (shServidores >= 0) servidoresDisponiveis = (unsigned char)shServidores;
-  if (!shTrilhoFecha) cbUltTecla = agora;   // a prancha mostra o trilho aberto
+  cbTrilhoT = shTrilhoAberto ? 0.5f : fmaxf(cbTrilhoT, 9.0f);   // a prancha mostra o trilho em repouso
   detail_atualizar(dt, agora);
   if (vertudo_aberta()) vertudo_atualizar(dt, agora);   // a grade do estudio (CF-20), como em app.c
   txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); ponteiro_quadro(agora);

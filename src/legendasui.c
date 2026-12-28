@@ -26,11 +26,15 @@
 #include "rolagemtoque.h"
 #include "telefoneui.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
 #include "bidi.h"
 #include "layout.h"
+#include "folhaplr.h"
+#include "streams.h"
+#include <math.h>
 
 // --- identity -------------------------------------------------------------------
 // FNV-1a 64 over the fields that identify a candidate within one media session.
@@ -186,6 +190,12 @@ static void capturar(void) {
   if (capOk && versao == capVersao && canal == capCanal && h == capEmb) return;
   // Live channels have no addon subtitles (faixas.c, tests/faixas_canal).
   if (!canal) nA = addons_legendas_copiar(capturaAdd, LEG_MAX, NULL, NULL);
+#ifdef NV_PLAYER_DEBUG
+  if (!canal && getenv("NUVIO_TESTE_LEGENDAS")) {   // exemplo para as capturas
+    static const char *const X[9][3] = { { "eng", "OpenSubtitles", "Severance.S01E04.2160p.ATVP.WEB-DL.DV.HDR10.DDP5.1.Atmos.srt" }, { "eng", "OpenSubtitles", "Severance.S01E04.SDH.1080p.WEB.srt" }, { "eng", "SubDL", "Severance.S01E04.720p.HDTV.srt" }, { "por", "OpenSubtitles", "Severance.S01E04.WEB-DL.pt-BR.srt" }, { "por", "SubDL", "Severance.1x04.The.You.You.Are.srt" }, { "spa", "SubDL", "Severance.S01E04.LATAM.srt" }, { "spa", "OpenSubtitles", "Severance.S01E04.Castellano.srt" }, { "fre", "OpenSubtitles", "Severance.S01E04.VOSTFR.srt" }, { "ger", "SubDL", "Severance.S01E04.German.srt" } };
+    for (nA = 0; nA < 9; nA++) { Legenda *l = &capturaAdd[nA]; memset(l, 0, sizeof *l); snprintf(l->idioma, sizeof l->idioma, "%s", X[nA][0]); snprintf(l->provedor, sizeof l->provedor, "%s", X[nA][1]); snprintf(l->arquivo, sizeof l->arquivo, "%s", X[nA][2]); snprintf(l->rotulo, sizeof l->rotulo, "%s", X[nA][0]); snprintf(l->url, sizeof l->url, "https://exemplo.invalid/%d.srt", nA); l->addonIndice = nA % 2; }
+  }
+#endif
   nCand = legendasui_montar(emb, nE, capturaAdd, nA, cand, LEGUI_MAX_CAND);
   capOk = 1; capVersao = versao; capCanal = canal; capEmb = h;
   candSujo = gruposSujos = 1;
@@ -388,8 +398,8 @@ static uint64_t recAssinatura(void) {
   return h * 33u + candAssin;
 }
 
-static int temPreferencia(void) {
-  const char *p = prefLinha(0);
+static int temIdioma(int slot) {
+  const char *p = prefLinha(slot);
   return p[0] && strcmp(p, "forced") && strcmp(p, "*");
 }
 
@@ -417,10 +427,9 @@ static int nGruposV;
 // Ordem da lista inteira: preferidos (na ordem), idiomas dos addons (mais
 // resultados primeiro), Desconhecido, os outros so embutidos (pelo nome).
 static int rankGrupo(const LuiGrupo *g) {
-  const char *p0 = prefLinha(0), *p1 = prefLinha(1);
-  if (p0[0] && strcmp(p0, "forced") && strcmp(p0, "*") && mesmoGrupo(g->cod, p0) && chaveIdioma(g->cod)[0]) return 0;
-  if (p1[0] && strcmp(p1, "forced") && mesmoGrupo(g->cod, p1) && chaveIdioma(g->cod)[0]) return 1;
   if (!chaveIdioma(g->cod)[0]) return 3;
+  for (int slot = 0; slot < 2; slot++)
+    if (temIdioma(slot) && mesmoGrupo(g->cod, prefLinha(slot))) return slot;
   return g->nAdd ? 2 : 4;
 }
 static int cmpGrupo(const void *a, const void *b) {
@@ -454,6 +463,14 @@ static void agrupar(void) {
     if (!cand[i].embutida) grupos[g].nAdd++;
   }
   qsort(grupos, (size_t)nGruposV, sizeof *grupos, cmpGrupo);
+}
+// #1306: filtra a folha Todas, sem descartar candidatos da busca ou da faixa ativa.
+static int idiomaEmTodas(const char *cod) {
+  if (ajustes_legendas_todas() || (!temIdioma(0) && !temIdioma(1))) return 1;
+  if (!chaveIdioma(cod)[0]) return 0;
+  for (int slot = 0; slot < 2; slot++)
+    if (temIdioma(slot) && ling_casa(cod, prefLinha(slot))) return 1;
+  return 0;
 }
 static void linhaIdiomaCod(const char *cod, int n, const char *prefixo, int slot) {
   char k[96];
@@ -553,6 +570,12 @@ static int queimarVisivel(void) {
   return 0;
 #endif
 }
+#ifdef NV_TB_QUEIMA
+static int queimaNaLista(int i) {
+  const VideoFaixa *f = video_legenda(i);
+  return f && video_tpk_leg_queimavel(i) && idiomaEmTodas(f->idioma);
+}
+#endif
 static int queimarLigado(void) {
 #ifdef NV_TB_QUEIMA
   return video_tpk_queimada() >= 0;
@@ -595,7 +618,11 @@ static void montarLinhas(void) {
     linhaFixa(LR_QSEG, 0, "q|seg");
 #ifdef NV_TB_QUEIMA
     for (i = 0; i < nEmbVivo(); i++)
-      if (video_tpk_leg_queimavel(i)) { char k[24]; snprintf(k, sizeof k, "q|%d", i); linhaQueimarFaixa(i, k); }
+      if (mais ? queimaNaLista(i) : video_tpk_leg_queimavel(i)) {
+        char k[24];
+        snprintf(k, sizeof k, "q|%d", i);
+        linhaQueimarFaixa(i, k);
+      }
 #endif
   } else if (ver) {
     // As FONTES de um idioma: Usar como, Atraso, e entao a de topo (a escolha
@@ -624,7 +651,7 @@ static void montarLinhas(void) {
     // Recomendadas (Desligado + faixas), Sincronia (Atraso, Sincronia automatica)
     // e Mais (Segunda legenda >, Buscar legendas online >, Todas as legendas >,
     // Estilo das legendas >, Audio >).
-    const LuiGrupo *gp = temPreferencia() ? grupoDe(prefLinha(0)) : NULL;
+    const LuiGrupo *gp = temIdioma(0) ? grupoDe(prefLinha(0)) : NULL;
     const LuiGrupo *gs = prefLinha(1)[0] ? grupoDe(prefLinha(1)) : NULL;
     const LuiGrupo *ga = NULL, *g2 = NULL;
     const char *si = sec[0] ? idiomaSegunda() : "";
@@ -638,7 +665,7 @@ static void montarLinhas(void) {
     if (gs && gs != gp && chaveIdioma(gs->cod)[0] && !(sec[0] && mesmoGrupo(gs->cod, si))) {
       linhaIdioma(gs, "", 0); adicionados++;
     }
-    if (!temPreferencia()) {
+    if (!temIdioma(0)) {
       for (g = 0; g < nGruposV && adicionados < 2; g++) {
         if (!chaveIdioma(grupos[g].cod)[0]) continue;
         if (sec[0] && mesmoGrupo(grupos[g].cod, si)) continue;
@@ -677,7 +704,8 @@ static void montarLinhas(void) {
     // Usar como: Segunda — the main's language is not offered (except with a
     // Signs & Songs main); the rows mark what the chosen slot plays.
     for (g = 0; g < nGruposV && nLinhasV < LUI_MAX_LINHAS; g++)
-      if (!alvo || !bloqueadoNaSegunda(grupos[g].cod)) linhaIdioma(&grupos[g], "m|", alvo);
+      if (alvo ? !bloqueadoNaSegunda(grupos[g].cod) : idiomaEmTodas(grupos[g].cod))
+        linhaIdioma(&grupos[g], "m|", alvo);
     if (buscaOnlineVisivel()) linhaFixa(LR_BUSCAR, 0, "m|online");
   }
   // FOCUS BY IDENTITY: find the row with the remembered key; if it vanished
@@ -744,6 +772,15 @@ void legendasui_abrir(void) {
     } }
   focar(escolha >= 0 && escolha < nLinhasV ? escolha : 0);
 }
+
+static void ltvAbrir(int modo);
+void legendasui_abrir_segunda(void) {
+  if (player_osd_novo() && layout_tv_ativo()) { ltvAbrir(2); return; }
+  legendasui_abrir();
+  mais = 1; alvo = 1; rolagemZerar(); focoChave[0] = 0; foco = 0;
+  montarLinhas(); focar(0);
+}
+const char *legendasui_sync_texto(void) { const char *s = estadoSync(0); return s ? s : ""; }
 
 int legendasui_mais(void) { return aberto && mais; }
 int legendasui_versoes(void) { return aberto && ver; }
@@ -930,7 +967,12 @@ static void menuEscolher(void) {
   }
 }
 
+static int ltvLigada(void);
+static int ltvEvento(const SDL_Event *e);
+static float ltvAltura(void);
+static void ltvCorpo(GfxRect c, float a);
 int legendasui_evento(const SDL_Event *e) {
+  if (ltvLigada() && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP)) return ltvEvento(e);
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo() && toquerol_navegacao(e)) {
     rolagem = (int)(toqueLegendasOffset / 92.0f);
@@ -1159,6 +1201,7 @@ static int luVis(void) {
 
 float legendasui_altura(void) {
   int n;
+  if (ltvLigada()) return ltvAltura();
   montarLinhas();
   if (luModoP4a()) return luAlturaP4a(NULL);
   n = nLinhasV < luVis() ? nLinhasV : luVis();
@@ -1265,6 +1308,16 @@ static const char *estadoSecundaria(void) {
 }
 
 
+const char *legendasui_segunda_texto(void) {
+  const char *s = estadoSecundaria(), *id = idiomaSegunda();
+  if (s) return s;
+  if (legenda2_estado() != LEG2_ATIVA) return i18n("Desligada");
+  return id && id[0] ? nomeIdioma(id) : i18n("Ligada");
+}
+void legendasui_sync_agir(void) {
+  const char *rot[4];
+  if (nAcoes(0, rot, 4) > 0 && sync && sync->executar) sync->executar(0, 0, sync->u);
+}
 static void textoLinha(const LuiLinha *l, char *nome, size_t tn, char *sub, size_t ts,
                        const char **idioma, const char **icone, int *ativo, int *apagada) {
   const LegUiCand *c = l->cand >= 0 ? &cand[l->cand] : NULL;
@@ -1694,7 +1747,9 @@ static void desenharMenu(GfxRect c, float a) {
   }
 }
 
+#include "legendasui_tv.inc"
 void legendasui_corpo(GfxRect c, float a) {
+  if (ltv.modo && player_osd_novo() && layout_tv_ativo()) { ltvCorpo(c, a); return; }
   float x0 = c.x + LU_PAD_X, w = c.w - LU_PAD_X * 2.0f, y = c.y + LU_PAD_Y;
   int vis = luVis(), fim, i;
   montarLinhas();
@@ -1821,10 +1876,8 @@ static float bandaFim;
 static float larguraSecundaria(void) { return NV_TELA_W - 120.0f; }
 
 static void corEstilo(int i, int *r, int *g, int *b) {
-  static const unsigned char c[VIDEO_LEG_NCORES][3] = {
-    {255,255,255},{255,222,48},{64,224,112},{78,156,255},{255,80,80},{18,18,18}};
-  if (i < 0 || i >= VIDEO_LEG_NCORES) i = 0;
-  *r = c[i][0]; *g = c[i][1]; *b = c[i][2];
+  unsigned c = video_leg_cor_rgb(i);
+  *r = (c >> 16) & 255; *g = (c >> 8) & 255; *b = c & 255;
 }
 
 typedef struct { TxtLinha cor, borda; } Leg2Linha;

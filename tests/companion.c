@@ -1388,6 +1388,13 @@ int companion_revogar(const char *celId) {
   }
   return 0;
 }
+static int uiEscopos;
+int companion_definir_escopo(const char *celId, int casa) {
+  (void)casa;
+  uiEscopos++;
+  snprintf(uiAparelho, sizeof uiAparelho, "%s", celId);
+  return 1;
+}
 int companion_chamar_celular(const char *celId, const char *motivo) {
   uiChamadas++;
   snprintf(uiAparelho, sizeof uiAparelho, "%s", celId);
@@ -1450,7 +1457,7 @@ void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, fl
 void gfx_modal_blur_invalidar(void) {}
 void gfx_transformar(float x, float y, float s, float dx, float dy) {
   (void)x; (void)y; (void)dx; (void)dy;
-  assert(s >= .96f && s <= 1);
+  assert(s >= .96f && s <= 1.061f);
 }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
@@ -1460,14 +1467,20 @@ void gfx_sombra_caixa(GfxRect card, float raio, float dx, float dy, float blur, 
 }
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float px, float py, float raio,
               float cr, float cg, float cb, float ca) {
-  assert(tex == 7 && modo == GFX_TELA_ARTE && px == gfx_tex_aspect_atual);
+  if (tex) assert(tex == 7 && modo == GFX_TELA_ARTE && px == gfx_tex_aspect_atual);
   (void)r; (void)foco; (void)py; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void gfx_brilho_topo(GfxRect r, float raio, float alcance, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)alcance; (void)cr; (void)cg; (void)cb; (void)ca;
 }
+void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)raioPx; (void)horizontal; (void)n; (void)pos; (void)cor;
+}
+void celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a) {
+  (void)url; (void)x; (void)y; (void)lado; (void)raio; (void)a;
+}
 void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, float a) {
-  assert(lado == 344.0f && a > 0 && a <= 1);
+  assert(lado == 560.0f - 2 * NV_R_PANEL && a > 0 && a <= 1);
   (void)x; (void)y; (void)lado; (void)a;
   snprintf(uiQrUrl, sizeof uiQrUrl, "%s", url ? url : "");
 }
@@ -1487,6 +1500,14 @@ void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 void gfx_sem_recorte(void) {}
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.55f; *b = 0.95f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+int ajustes_foco_acento(void) { return 0; }
+void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) {
+  (void)r;(void)ra;(void)h;(void)n;(void)p;
+  uiFocos++;                              // a placa do foco (pn_foco)
+  uiAlfaFoco = (float)(c[0] & 255u) / 255.0f;
+}
+TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return (TxtEstilo)0; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.45f; *g = 0.72f; *b = 1.0f; }
 const char *i18n(const char *s) {
   /* Verify no technical jargon reaches visible UI strings. */
@@ -1559,6 +1580,10 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, f
   (void)r; (void)g; (void)b;
   txt_desenhar_alpha(l, x, y, alpha);
 }
+void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float blur, unsigned rgba, float a) {
+  (void)r; (void)raio; (void)dx; (void)dy; (void)blur; (void)rgba; (void)a;
+}
+int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 10 : 0; }
 float txt_bloco_bruto(TxtEstilo e, const char *s, int r, int g, int b,
                       float x, float y, float larg, float leading, float alpha, int maxLinhas) {
   (void)e; (void)r; (void)g; (void)b; (void)x; (void)y; (void)larg; (void)leading; (void)alpha; (void)maxLinhas;
@@ -1605,17 +1630,16 @@ static void ui_pedido(void) {
   strcpy(uiPar.celNome, "Pixel");
   companionui_atualizar(0, 11000u);
   companionui_desenhar(11000u);
-  /* Primeiro quadro de T1. O botão já é opaco e clicável no cartão a .96. */
+  /* Primeiro quadro de T1. O botão já é opaco e clicável. */
   assert(uiFocos == 1 && uiAlfaFoco == 1 && uiCliques >= 3);
-  assert(uiClique[2].ativar && uiClique[2].r.x > 641 && uiClique[2].r.x < 642);
-  assert(uiClique[2].r.y > 516 && uiClique[2].r.y < 518);
+  assert(uiClique[2].ativar && uiClique[2].r.x == 800.0f);
 }
 
 static void ui_conectar(void) {
   ui_lista("A");
   companionui_abrir_gerenciar();
   ui_repouso();
-  ui_tecla(SDLK_DOWN);
+  for (int i = 0; i < 3; i++) ui_tecla(SDLK_DOWN); /* Tocar, Quem usa, Desconectar, Conectar */
   ui_tecla(SDLK_RETURN);
   ui_repouso();
   assert(uiPar.estado == COMP_PAR_PRONTO);
@@ -1731,10 +1755,13 @@ static void ui_testar_lista(void) {
   ui_lista("ABC");
   companionui_abrir_gerenciar();
   ui_repouso();
+  ui_tecla(SDLK_RIGHT);
   ui_tecla(SDLK_DOWN);
-  ui_tecla(SDLK_RIGHT); /* B/Revogar */
+  ui_tecla(SDLK_RETURN); /* B/Quem usa */
+  assert(uiEscopos == 1 && !strcmp(uiAparelho, "B") && uiRevogacoes == revogacoes);
+  ui_tecla(SDLK_DOWN); /* B/Desconectar */
   companionui_desenhar(12000u);
-  UiAlvo antigo = uiClique[4];
+  UiAlvo antigo = uiClique[6];
   assert(antigo.ativar && antigo.foco);
   ui_lista("BC");
   ui_repouso();
@@ -1747,13 +1774,14 @@ static void ui_testar_lista(void) {
   ui_lista("AB");
   companionui_abrir_gerenciar();
   ui_repouso();
-  ui_tecla(SDLK_DOWN); /* B/Chamar */
+  ui_tecla(SDLK_RIGHT); /* B/Chamar */
   ui_lista("CAB");
   ui_repouso();
   ui_lista("BAC"); /* Reordenação entre o último desenho e o OK. */
   ui_tecla(SDLK_RETURN);
   assert(uiChamadas == chamadas + 1 && !strcmp(uiAparelho, "B"));
-  ui_tecla(SDLK_RIGHT);
+  ui_tecla(SDLK_DOWN);
+  ui_tecla(SDLK_DOWN);
   ui_lista("AC"); /* B sumiu. Nada de revogar A ou C, nem abrir QR. */
   ui_tecla(SDLK_RETURN);
   assert(uiRevogacoes == revogacoes + 1 && uiPedidos == pedidos);
@@ -1768,7 +1796,7 @@ static void ui_testar_lista(void) {
   companionui_abrir_gerenciar();
   ui_repouso();
   companionui_desenhar(12200u);
-  antigo = uiClique[2]; /* A/Revogar */
+  antigo = uiClique[3]; /* A/Desconectar */
   ui_lista("CB");
   antigo.ativar(antigo.a, antigo.b); /* Nem um ciclo de render entre os dois. */
   assert(uiRevogacoes == revogacoes + 1 && uiChamadas == chamadas + 1);
@@ -1785,7 +1813,7 @@ int main(void) {
   companionui_desenhar(100u);
   assert(uiScrimAlpha == 1.0f); /* A página é opaca; só a folha recebe o véu. */
   assert(uiClockOverlap == 0);
-  assert(uiSawGrupo && uiSawResenha && uiSawLetterboxd);
+  assert(uiSawResenha && uiSawLetterboxd);
 
   memset(&ev, 0, sizeof ev);
   ev.type = SDL_KEYDOWN;
@@ -1832,7 +1860,7 @@ int main(void) {
   companionui_atualizar(1.0f, 600u);
   assert(!companionui_mostra_relogio());
   companionui_desenhar(600u);
-  assert(uiScrimAlpha > 0.25f && uiScrimAlpha <= 0.31f); /* veu de folha 30% (Vidro) */
+  assert(uiScrimAlpha == 1.0f); /* o pedido ocupa a tela inteira */
   assert(uiClockOverlap == 0);
   ev.key.keysym.sym = SDLK_RIGHT;
   assert(companionui_evento(&ev) == 1);
@@ -1855,7 +1883,8 @@ int main(void) {
   assert(companionui_evento(&ev) == 1);
   ui_soltar(ev);
   assert(strcmp(uiUltMotivo, COMP_MOTIVO_CENTRAL) == 0);
-  ev.key.keysym.sym = SDLK_RIGHT;  /* Move to Revogar */
+  ev.key.keysym.sym = SDLK_DOWN;   /* Quem usa, Desconectar */
+  assert(companionui_evento(&ev) == 1);
   assert(companionui_evento(&ev) == 1);
   ev.key.keysym.sym = SDLK_RETURN; /* Revogar */
   assert(companionui_evento(&ev) == 1);

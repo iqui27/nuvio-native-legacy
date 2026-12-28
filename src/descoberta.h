@@ -13,6 +13,7 @@
 #include <stddef.h>
 #include "catalogo.h"
 #include "colecoes.h"
+#include "simklprox.h"
 #include "perfisessao.h"
 
 // Solta a cache de corpos de manifesto entre ciclos e zera o estado da
@@ -242,6 +243,8 @@ int  desc_busca_base_oculta(const char *base);
 // lista vazia. `f` devolve 0 (nao espere: sem conta), 1 (espere: perfil ainda
 // nao escolhido) ou 2 (espere ate 10 s). Sem gancho, nao ha espera.
 void desc_espera_addons_definir(int (*f)(void));
+// The lists simklprox.c looks the next anime episode up in (main.c hands them over).
+void desc_simkl_listas(SimklProxListas *l);
 // Troca de perfil: a proxima volta espera de novo o ciclo da conta antes de ler a lista.
 void desc_esperar_conta(void);
 void desc_alvo_busca(const char *base, const char *tipo, const char *id,
@@ -301,7 +304,8 @@ int desc_estudio_total(long tmdbId, int rede, int serie);
 // [limite,limite+extraN).
 // 1 = terminou nesta sessao (erro distingue falha de lista vazia); 0 = pedido
 // invalido ou de sessao antiga. Quem chama possui fonte/base/buffers.
-typedef struct { int n, extraN, erro, pagina, mais; } DescColecaoResultado;
+// `total` = titulos distintos lidos; e o tamanho da lista quando `mais` e 0.
+typedef struct { int n, extraN, erro, pagina, mais, total; } DescColecaoResultado;
 int desc_colecao_inicial(const ColSource *fonte, const char *base,
                          NvPerfilSessao sessao, CatItem *itens, int limite,
                          DescColecaoResultado *resultado);
@@ -378,6 +382,10 @@ void desc_localizar_indices(const int *idx, int n);
 // /meta do detalhe, em fio proprio e um pedido por vez. Quem falha segue sem
 // sinopse, com a falha no log. Ver o bloco em descoberta.c.
 void desc_sinopse_hero(const int *idx, int n);
+// Titulo, sinopse e logo do TMDB no idioma dos metadados para o titulo em
+// destaque e os vizinhos (home e tela de descanso), em fio proprio. Em ingles,
+// ou com o TMDB desligado, nao faz nada. Barata e repetivel.
+void desc_localizar_destaque(const int *idx, int n);
 // Direcao, generos, duracao e sinopse dos titulos do Explorar (Para agora),
 // do mesmo /meta da pagina do titulo, em fio proprio. So lacunas.
 void desc_ficha_curta(const int *idx, int n);

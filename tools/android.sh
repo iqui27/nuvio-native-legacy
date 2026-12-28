@@ -91,6 +91,9 @@ for abi in arm64-v8a armeabi-v7a; do
       echo "ERRO: $abi/libcurl.so ausente em $CACHE/prefix (NUVIO_SEM_CURL=1 para seguir sem)" >&2; exit 1
     else echo "  aviso: $abi/$so ausente em $CACHE/prefix (o APK segue sem ela)"; fi
   done
+  # Tailscale (tools/tailnet/build.sh android). Sem ele, "Fora de casa" some dos Ajustes.
+  f="${NUVIO_TAILNET:-$HOME/.cache/nuvio-tailnet}/$abi/libnuviotail.so"
+  if [ -f "$f" ]; then mkdir -p "$EST/jnilibs/$abi"; cp "$f" "$EST/jnilibs/$abi/"; else echo "  aviso: $abi sem Tailscale"; fi
 done
 
 echo "[4/5] gradle"
@@ -122,6 +125,9 @@ if [ "${NUVIO_LIBASS:-0}" = 1 ]; then
   bash tools/android/libass.sh arm64-v8a armeabi-v7a >&2
   GR+=(-Pnuvio.libass="$CACHE/prefix")
 fi
+# Atraso do audio no player, ligado por padrao (decisao do dono);
+# NV_ANDROID_AUDIO_DELAY_EXPERIMENT=0 compila sem ele.
+GR+=(-Pnuvio.audioDelayExperiment="${NV_ANDROID_AUDIO_DELAY_EXPERIMENT:-1}")
 TAREFAS=()
 [ "$RELEASE_ONLY" = 1 ] || TAREFAS=(assembleDebug)
 # Chave de release FIXA (o Android so atualiza por cima com a mesma

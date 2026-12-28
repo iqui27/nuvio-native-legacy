@@ -117,6 +117,7 @@ int ajustes_idioma(void) { return 0; }
 const char *ajustes_p2p_url(void) { return ""; }
 const char *ajustes_qualidade(void) { return "Automatica"; }
 int ajustes_relogio_12h(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
 int ajustes_selos_coloridos(void) { return 0; }
 int ajustes_selos_embaixo(void) { return 0; }
 int ajustes_tamanho_max_gb(void) { return 0; }
@@ -316,6 +317,7 @@ int player_indice(void) { return -1; }
 unsigned player_recarregar_contexto(void) { return 0; }
 int player_recarregar_fonte(unsigned c) { (void)c; return 0; }
 void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
+void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 
 int plrilha_direita(void) { return 1; }
 int plrilha_fim_atual(char *out, size_t n) { if (n) out[0] = 0; return 0; }
@@ -549,6 +551,22 @@ static void test_f13_dpad_fallback_order(void) {
   // In the classic sheet, legacy -1 <-> 0 <-> 1 order holds
   classica = 1;
   stream_folha_sala_h = NULL;
+  stream_folha_abrir();
+  folhaGeometria();
+  assert(!modoSalaF10() && modoPlayerF11() && folhaIlha());
+  assert(FOLHA_W == 760 && FOLHA_TOPO == 245 && folhaBase == NV_TELA_H - 137);
+  navigationCount = 0; anim = .2f; grupo = 1; foco = 0;
+  keyEv(SDLK_UP);
+  assert(grupo == -1);
+  keyEv(SDLK_UP);
+  assert(grupo == 0);
+  stream_folha_nome("Severance");
+  char nome[96], ep[64];
+  tituloConteudo(&lista[0], nome, sizeof nome, ep, sizeof ep);
+  assert(!strcmp(ep, "T2:E4") && strstr(lista[0].arquivo, "S02E04"));
+
+  // Classic keeps the legacy -1 <-> 0 <-> 1 order.
+  folhaClassica = 1;
   stream_folha_abrir();
   navigationCount = 0; anim = 0.2f;
   grupo = -1; foco = 0;

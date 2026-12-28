@@ -30,6 +30,7 @@ const DISPOSITIVOS_MAX = 20;
 // url: tela que o toque abre no Companion.
 const PUSH_POR_MOTIVO = {
   chamar_busca: { ttl: 120, urgency: "high", url: "/c" },
+  chamar_texto: { ttl: 300, urgency: "high", url: "/c#texto" },   // um campo aberto na TV; o nome do campo nao vai no aviso
   chamar_central: { ttl: 120, urgency: "high", url: "/c" },
   chamar_editor: { ttl: 300, urgency: "high", url: "/c#editor" },
   chamar_grupo: { ttl: 300, urgency: "high", url: "/c#votacao" },
@@ -41,7 +42,7 @@ const PUSH_POR_MOTIVO = {
 // O que a pessoa liga e desliga no celular. Resenha nasce desligada.
 const TIPOS_AVISO = { texto: 1, convites: 1, votacao: 1, resenha: 0 };
 const TIPO_POR_MOTIVO = {
-  chamar_busca: "texto", chamar_central: "texto", chamar_editor: "texto",
+  chamar_busca: "texto", chamar_texto: "texto", chamar_central: "texto", chamar_editor: "texto",
   convite_sala: "convites", convite_trava: "convites",
   chamar_grupo: "votacao",
   chamar_resenha: "resenha", chamar_diario: "resenha",
@@ -222,6 +223,8 @@ function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
   switch (motivo) {
     case "chamar_busca":
       return { title: cab, body: "Toque para digitar a busca na TV" };
+    case "chamar_texto":
+      return { title: cab, body: "A TV pede um texto. Toque para digitar." };
     case "chamar_grupo":
       return { title: cab, body: "Entre na votação da noite usando o código da TV no mesmo Wi-Fi." };
     case "chamar_editor":
@@ -781,6 +784,25 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       if (falha) return falha;
       const dispositivos = await listarDispositivos(env, tvId, conta);
       return noStore(h.json({ ok: 1, dispositivos }));
+    }
+
+    // Quem pode usar o aparelho: so um perfil, ou todos desta TV.
+    if (rota === "/v1/companion/dispositivos/escopo" && metodo === "POST") {
+      const tvId = typeof corpo?.tvId === "string" ? corpo.tvId : "";
+      const celId = typeof corpo?.celId === "string" ? corpo.celId : "";
+      const escopo = corpo?.escopo;
+      const dono = Number(corpo?.perfil);
+      if (!ID_HEX_32.test(celId)) return noStore(h.erro("celId invalido", 400));
+      if (escopo !== "perfil" && escopo !== "casa") return noStore(h.erro("escopo invalido", 400));
+      if (escopo === "perfil" && !(Number.isInteger(dono) && dono > 0)) return noStore(h.erro("perfil invalido", 400));
+      const { falha } = await exigirTvDaConta(env, tvId, conta, h);
+      if (falha) return falha;
+      const r = await env.DB.prepare(
+        "UPDATE companion_dispositivo SET escopo = ?, perfil_dono = ? " +
+        "WHERE tv_id = ? AND cel_id = ? AND conta = ? AND revogado = 0 AND estado = 'ativo'"
+      ).bind(escopo, escopo === "casa" ? "0" : String(dono), tvId, celId, conta).run();
+      if (!r.meta?.changes) return noStore(h.erro("dispositivo desconhecido", 404));
+      return noStore(h.json({ ok: 1, escopo, perfilDono: escopo === "casa" ? 0 : dono }));
     }
 
     if (rota === "/v1/companion/dispositivos/revogar" && metodo === "POST") {

@@ -442,7 +442,9 @@ static void mv_pick_fill(MvPick *p,int guia_idx,const G5Item *inv){
  * guide's sources), favourites first inside each, query-filtered. */
 static void mv_picker_build(void){
   npicks=0;
-  static MvPick raw[192];int nr=0;
+  if(!picks&&!(picks=malloc(MV_PICKS*sizeof *picks)))return;
+  MvPick *raw NV_TEMP=malloc(MV_PICKS*sizeof *raw);int nr=0;
+  if(!raw)return;
   static int skipped[192];int nsk=0;
   for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL)&&nr<160;i++){
     const char *id,*title,*logo,*group,*base;

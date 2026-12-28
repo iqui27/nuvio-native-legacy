@@ -37,6 +37,7 @@ void ajustes_desenhar(Uint32 agora);
 int  ajustes_quer_sair(void);
 // 1 quando a linha "Addons" foi acionada. Lido e zerado na chamada.
 int  ajustes_pediu_addons(void);
+int  ajustes_pediu_sense(char *frase, size_t n);   // "Perguntar ao Sense completo": o app.c abre o Sense com a frase
 int  ajustes_pediu_dicascontrole(void); // Settings > About and help
 int  ajustes_pediu_sessao_sala(void);   // Settings > Account and services > Session (salaui.h)
 int  ajustes_pediu_novidades20(void);   // OK em Sobre e ajuda › Novidades 2.0: o app.c abre o guia
@@ -80,6 +81,7 @@ void ajustes_abrir_na_secao(int s);
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
+void ajustes_abrir_no_servico(int servico);   // a fonte de uma colecao: 1 TMDB, 2 MDBList, 3 Trakt
 void ajustes_abrir_no_simkl(void);   // D4-06: o Conectar Simkl dos Salvos
 void ajustes_abrir_no_gosto(void);
 void ajustes_abrir_na_permissao_sense(void);
@@ -225,6 +227,7 @@ int ajustes_fonte_ordem_addon(void);
 // 0 = DV without fallback, 1 = audio, 2 = video decoder limits; device-local.
 int ajustes_fonte_ocultar(int regra);
 int ajustes_fonte_texto_addon(void);
+int ajustes_fonte_texto_completo(void);
 int ajustes_fonte_texto_logo(void);
 // "Outra fonte se falhar": quantas OUTRAS fontes o automatico tenta quando a
 // escolhida nao abre (0..3; 0 = nenhuma). Nao vale para escolha manual nem
@@ -317,7 +320,21 @@ int  ajustes_vidro(void);
 // "Contorno do vidro": 1 = o fio fino dos cartoes/linhas em repouso aparece.
 int  ajustes_vidro_contorno(void);
 // Accent focus is independent of glass: tinted glass or a solid tinted plate.
-int  ajustes_foco_acento(void);
+int  ajustes_foco_acento(void);          // o foco tingido saiu (AJ_FOCO_ESTILO): sempre 0, ate as telas deixarem de perguntar
+enum { AJ_FOCO_CLARO = 0, AJ_FOCO_DISCRETO };
+int  ajustes_foco_estilo(void);
+// Todo quadro: pendrive que entra ou sai, limpeza e copia dos ajustes (lugares.h). 1 = entrou, -1 = saiu.
+int  ajustes_lugares_passo(Uint32 agora, int ocupado);
+void ajustes_abrir_no_armazenamento(void);
+int  ajustes_pediu_gravacao(char *id, size_t nid, char *tit, size_t ntit, char *arq, size_t narq);   // tocar uma gravacao
+int  ajustes_pediu_celulares(void);      // abrir a tela de Celulares (fora das colunas)
+int  ajustes_celular_pareando(void);     // a pagina Celulares responde ao pedido de pareamento
+void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes
+// 1 enquanto o player da TV desenha: botao em foco e branco com texto escuro, e nao a cor de destaque.
+extern int ajustes_player_foco;   // 0 = fora do player da TV, 1 = Claro, 2 = Discreto
+int  ajustes_fundo_acento(void);   // 1 = o fundo e os detalhes dos Ajustes seguem a cor de destaque
+int  ajustes_foco_escuro(void);    // "Cor do foco": 1 = placa escura, letra clara
+int  ajustes_foco_branco(void);    // 1 = a placa do foco e a branca (nem escura, nem na cor)
 // Calibracao da interface (calibra.h). `_k` = o fator do nivel; provar(-1,-1) desfaz.
 int   ajustes_luz_fundo(void);
 int   ajustes_texto_brilho(void);
@@ -659,6 +676,7 @@ void ajustes_definir_vaitocar(int ligado);
 int   ajustes_enquetes(void);
 // 2.1 Conquistas (Ajustes › Conta e serviços): chave geral, aviso depois dos creditos e dicas das secretas.
 int   ajustes_conquistas(void);
+void  ajustes_definir_conquistas(int ligado);
 int   ajustes_conquistas_aviso(void);   // chave geral E aviso
 int   ajustes_conquistas_dicas(void);
 void  ajustes_espelhar_enquetes(int ligado);
@@ -694,6 +712,7 @@ void  ajustes_ui_saida(int w, int h);
 // continuam saindo dela). _pos: 0 automatica, 1 esquerda, 2 direita.
 int   ajustes_relogio_ligado(void);
 int   ajustes_relogio_pos(void);
+int   ajustes_relogio_negrito(void);   // 1 = a hora da capsula em 700 (relogiocap.h)
 int   ajustes_relogio_12h(void);   // 1 = 12 h com AM/PM (relogio.h)
 // Local interface factor: 0.8..1.5, or automatic from physical panel size.
 // #477: synopsis typography follows the local Synopsis size (Normal/Grande).
@@ -772,6 +791,9 @@ int   ajustes_legenda_sync_auto(void);       // local, ligada por padrão
 int   ajustes_audio_original(void);
 int   ajustes_audio_normalizar(void);
 int   ajustes_legenda_estilo_ligado(void);
+#ifdef NV_TPK
+void  ajustes_audio_offset_definir(int ms);
+#endif
 int   ajustes_audio_offset_ms(void);        // Converted audio presentation, -500..500 ms; default 0.
 int   ajustes_legenda_sync_audio(void);      // 1 = offer "Por audio" in subtitle AutoSync (F06; local, default off)
 int   ajustes_legenda_sync_audio_movel(void); // 1 = it may sample the film on mobile data (local, default off)
@@ -902,6 +924,8 @@ int   ajustes_botao_trailer(void);           // detailPageTrailerButtonEnabled
 int   ajustes_meta_externo(void);            // preferExternalMetaAddonDetail
 // "Usar sempre o Cinemeta": 1 = a ficha e os episodios vem so do Cinemeta (como
 // antes); 0 (padrao) = catalogo primeiro, ver descoberta.c (metaCatalogo).
+int   ajustes_busca_celular(void);    // celular pareado no lugar do teclado: 0 = Perguntar (padrao), 1 = Sempre, 2 = Nunca
+void  ajustes_definir_busca_celular(int v);
 int   ajustes_busca_nuvio(void);      // 0 = Primeiro (padrao), 1 = Por ultimo, 2 = Desligado (#311)
 int   ajustes_busca_origem(void);     // 0 = sem "de <fonte>" nos grupos da busca (#311)
 int   ajustes_busca_cinemeta(void);   // 0 = Cinemeta fora da busca (#231)
@@ -1044,6 +1068,9 @@ void ajustes_padroes_infantis(int perfil);
 // live under c_settings_v1. Device/display/decoder budgets, local endpoints
 // and credentials are excluded; see ajustePortavel in ajustes_sync.inc.
 int ajustes_mesclar_blob(const char *base, char **saida);
+// Removes the credential copies that older versions left in the device backup,
+// for every TV in the blob. Returns how many were removed; 0 leaves *saida NULL.
+int ajustes_limpar_segredos(const char *base, char **saida);
 // Main-thread local edit detector; avoids building the account JSON snapshot.
 unsigned long long ajustes_sync_hash(void);
 // #187: uma linha "[tmdb] idioma dos metadados: ..." com o que a TV pede ao
@@ -1145,6 +1172,20 @@ typedef struct {
   AjSenseMudanca itens[AJ_SENSE_PACOTE_MAX];
 } AjSensePacote;
 
+// O MOTOR DE FRASES DOS AJUSTES (ajustes_sense_motor.inc) para o Sense completo. `entender` so
+// le: nada muda, nada sai da TV. Quem executa chama `mudar`, que confere tudo de novo e recusa
+// se o valor ja nao for `de`. Fio principal.
+enum { AJ_ENT_NADA = 0, AJ_ENT_MUDAR, AJ_ENT_IGUAL, AJ_ENT_NAO_PODE, AJ_ENT_AJUSTE, AJ_ENT_OPCOES, AJ_ENT_PROBLEMA, AJ_ENT_TV };
+typedef struct {
+  int  tipo, op, de, para;
+  int  receita;                 // AJ_ENT_PROBLEMA: 0 = video travando; AJ_ENT_TV: a capacidade
+  char titulo[120], texto[240]; // ja traduzidos
+  char valDe[64], valPara[64];
+  int  n;                       // linhas: ajuste e valor de agora, ou formato e o que a TV diz
+  char linha[8][2][96];
+} AjSenseEntendido;
+int         ajustes_sense_entender(const char *frase, AjSenseEntendido *out);
+int         ajustes_sense_mudar(int op, int de, int para, int desfazendo);
 int         ajustes_sense_aplicar(const AjSensePacote *p);
 int         ajustes_sense_desfazer(const AjSensePacote *p);
 uint64_t    ajustes_sense_geracao(void);
@@ -1155,6 +1196,10 @@ const char *ajustes_sense_op_valor_nome(AjSenseOp op, int idx);
 // Devolve o id da conta nova, 0 se os dados nao servem ou nao ha vaga.
 unsigned ajustes_celular_fonte(int tipo, const char *nome, const char *a, const char *b, const char *senha);
 
+// A pagina de servico dos Ajustes em colunas, para quem mostra uma cena no lugar dela
+// (srvsetup). 0 = ela nao esta na tela. `a` = quanto a cena ja entrou.
+#include "gfx.h"
+int ajustes_pagina(GfxRect *pag, GfxRect *col, float *a);
 #endif
 
 // External audio uses the webOS converter; disabled by default.

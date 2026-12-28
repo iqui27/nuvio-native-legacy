@@ -1,4 +1,4 @@
-import { filmesDosCreditos, classe, rotaCaca, conquistasDe } from "./src/conquista.js";
+import { filmesDosCreditos, ESSENCIAIS, classe, rotaCaca, conquistasDe } from "./src/conquista.js";
 import worker from "./src/index.js";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -10,6 +10,19 @@ const c = { crew: [{id:1,title:"A",job:"Director",release_date:"2010-01-01",genr
 const d = filmesDosCreditos(c, "dir", 20261006);
 assert.deepEqual(d.map(f=>f.tmdb), [3,1]); assert.equal(d[0].classe, 3);
 assert.deepEqual(filmesDosCreditos(c,"ator",20261006).map(f=>f.tmdb),[8]);
+// Musica e fotografia: so o cargo pedido, longas, os mais votados, em ordem de lancamento.
+{
+  const crew = [];
+  for (let i = 1; i <= ESSENCIAIS + 5; i++)
+    crew.push({id:i,title:`M${i}`,job:i%2?"Original Music Composer":"Music",release_date:`20${String(i).padStart(2,"0")}-01-01`,genre_ids:[18],vote_count:i*10});
+  crew.push({id:90,title:"Doc",job:"Music",release_date:"2020-01-01",genre_ids:[99],vote_count:9999},
+            {id:91,title:"Foto",job:"Director of Photography",release_date:"2019-01-01",genre_ids:[18],vote_count:1},
+            {id:92,title:"Consultor",job:"Music Consultant",release_date:"2019-01-01",genre_ids:[18],vote_count:9999});
+  const m = filmesDosCreditos({crew}, "mus", 20301231);
+  assert.equal(m.length, ESSENCIAIS); assert.equal(m[0].tmdb, 6); assert.equal(m.at(-1).tmdb, ESSENCIAIS + 5);
+  assert.deepEqual(filmesDosCreditos({crew}, "fot", 20301231).map(f=>f.tmdb), [91]);
+  assert.deepEqual(filmesDosCreditos({crew:[{id:7,title:"b",job:"Music",release_date:"2001-01-01"},{id:5,title:"a",job:"Music",release_date:"2002-01-01"}]}, "mus", 20301231).map(f=>f.tmdb), [7,5]);
+}
 assert.equal(classe([99],0),1); assert.equal(classe([18],30),2);
 // Import the actual entry point: duplicate imports must fail module loading.
 assert.equal(typeof worker.fetch, "function");

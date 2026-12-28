@@ -106,8 +106,10 @@ int main(void) {
   printf("ok  nao grava corpo vazio nem sem vinculo\n");
 
   // Estragos: cada um cai na leitura cheia.
-  { char *v = strdup(txt);
-    v[strlen("nuvio-simkl-biblioteca ")] = '9';
+  // 2 has no title and date for the next episodes.
+  for (const char *o = "129"; *o; o++) {
+    char *v = strdup(txt);
+    v[strlen("nuvio-simkl-biblioteca ")] = *o;
     recusa(v, a, "outra versao"); free(v); }
   recusa("outra coisa\n", a, "outro formato");
   { char *v = strdup(txt);
@@ -126,8 +128,9 @@ int main(void) {
     p = strstr(v, "atividades ");
     memcpy(p, "atividadez", 10);
     recusa(v, a, "rotulo errado"); free(v); }
-  recusa("nuvio-simkl-biblioteca 1\nconta 00000000000000ff\natividades 99999999999999999999999\nx\n",
-         0xff, "tamanho absurdo");
+  { char v[160];   // with the current version, or it is refused for that
+    snprintf(v, sizeof v, "%.*s\nconta 00000000000000ff\natividades 99999999999999999999999\nx\n", (int)strcspn(txt, "\n"), txt);
+    recusa(v, 0xff, "tamanho absurdo"); }
 
   free(txt);
   printf("simklbib: tudo ok\n");

@@ -13,6 +13,7 @@
 #include "sinopse.h"
 #include "tex_cache.h"
 #include "catalogo.h"
+#include "descoberta.h"
 #include "agenda.h"
 #include "ajustes.h"
 #include "idioma.h"
@@ -61,6 +62,7 @@ static float esperaT;              // preto esperando a arte seguinte
 static int   atual = -1;           // indice de catalogo na tela (ou -1)
 static GLuint texArte, texLogo, texProx;
 static int   pedidoAbrir = -1;
+static int   locPedido = -1;       // ultimo `atual` que pediu o texto no idioma
 static char  proxLinha[256];       // "Proxima estreia" do relogio, montada ao entrar
 
 static unsigned sorteio(unsigned *e) { *e = *e * 1664525u + 1013904223u; return *e >> 8; }
@@ -123,7 +125,7 @@ static void montarProxima(void) {
 static void entrar(unsigned agora) {
   tempoAtivo = 0.0f;
   itemT = 0.0f; esperaT = 0.0f;
-  atual = -1; texArte = texLogo = texProx = 0;
+  atual = locPedido = -1; texArte = texLogo = texProx = 0;
   montarFila(agora ^ 0x9e3779b9u);
   atual = itemDaFila(0);
   if (fonteAt == DESC_FONTE_SENSE && estiloAt == ESM_ESTILO_VITRINE) (void)sensedesc_entrar(agora);
@@ -178,6 +180,13 @@ void descanso_quadro(unsigned agora, float dt, int ativo, int estilo, int fonte)
   // Catalogo trocado no meio (sync, perfil): sorteia de novo, sem cortar o atual.
   if (filaRev != cat_revisao()) { montarFila(agora); filaPos = 0; }
   if (atual < 0) { atual = itemDaFila(filaPos); itemT = 0.0f; }
+  // O texto no idioma do titulo na tela e do seguinte, que so aparece em
+  // DESC_ITEM_S: da tempo de a traducao chegar antes dele.
+  if (atual >= 0 && atual != locPedido) {
+    int par[2] = { atual, itemDaFila(filaPos + 1) };
+    locPedido = atual;
+    desc_localizar_destaque(par, 2);
+  }
   c = atual >= 0 ? cat_item(atual) : NULL;
   texArte = c ? tex_obter_larg(c->backdrop, DESC_ARTE_LARG) : 0;
   texLogo = c && c->logo[0] ? tex_obter_logo_larg(c->logo, DESC_LOGO_W) : 0;

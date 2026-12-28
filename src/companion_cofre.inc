@@ -14,6 +14,7 @@ static void compCofreExecutar(const CompCofre *de, const char *j) {
   if (!strcmp(op, "campo")) {
     a[0] = 0;
     js_texto_raiz_em(j, fim, "texto", a, sizeof a);
+    tecladocel_remetente(de->celNome);
     ok = teclado_campo_receber(js_int(j, fim, "id", 0), a, js_int(j, fim, "pronto", 0));
   } else if (!strcmp(op, "canais")) {
     int k, n, de0 = js_int(j, fim, "de", 0);

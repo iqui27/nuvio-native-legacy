@@ -141,8 +141,8 @@ int main(int argc, char **argv) {
   if (quer("elenco")) { CONF(ir_secao(CB_ELENCO), "Elenco"); assentar(); gravar("CF-05_NYsxa"); }
   if (quer("col")) {
     CONF(ir_secao(CB_COL), "Colecao"); assentar(); gravar("CF-12_XI03p");
-    tecla(SDLK_DOWN); assentar(); assentar(); gravar("CF-14_ZhZ2N"); tecla(SDLK_UP); assentar();
-    ok(); assentar(); assentar(); gravar("CF-13_OFHVl"); tecla(SDLK_ESCAPE); assentar();
+    tecla(SDLK_RIGHT); assentar(); assentar(); gravar("CF-12_outro"); tecla(SDLK_LEFT); assentar();
+    tecla(SDLK_UP); assentar(); ok(); assentar(); assentar(); gravar("CF-13_OFHVl"); tecla(SDLK_ESCAPE); assentar();
   }
   if (quer("trail")) { CONF(ir_secao(CB_TRAIL), "Trailers");
     trailer_teste_falso(1); shVideoDur = 151; shVideoPos = 29; cbTrAbrir("falso", TRF_YOUTUBE, 0, 0); assentar();
@@ -158,9 +158,10 @@ int main(int argc, char **argv) {
   if (quer("det")) { fxChave = 1; fxEst[0].id = extras_estudio_tmdb(0); fxEst[1].id = extras_estudio_tmdb(2);
     CONF(ir_secao(CB_DET), "Detalhes"); assentar(); gravar("CF-19_Che8Q");
     // OK na placa da produtora: Alcon (a primeira) e Scott Free (a terceira).
-    while (cbDeFoco > 0) tecla(SDLK_UP), tecla(SDLK_LEFT);
+    tecla(SDLK_DOWN); assentar(); assentar(); gravar("CF-19_quem-fez");
     ok(); assentar(); assentar(); gravar("CF-20_oyMvJ"); tecla(SDLK_ESCAPE); assentar();
     vai(SDLK_RIGHT, 2); ok(); assentar(); assentar(); gravar("CF-21_uI1HV"); tecla(SDLK_ESCAPE); assentar(); }
+  if (quer("rel")) { CONF(ir_secao(CB_REL), "Mais como este"); assentar(); gravar("CF-14_ZhZ2N"); }
   printf("cinemab_filme_shot: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;
 }

@@ -3,6 +3,7 @@ nuvio-proto.arm
 *.ipk
 local.properties
 deploy/app/nuvio-proto
+deploy/app/libnuviotail.so
 deploy/app/art/cache/
 # catalogo-rede.bin e CACHE DE EXECUCAO do catalogo vindo dos addons — o
 # proprio app o descarta quando muda de build ("[cat] cache descartado").

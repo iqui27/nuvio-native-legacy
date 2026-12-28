@@ -50,6 +50,8 @@ RETIRADAS = {
     # contextual service sheets / guided setup. Provider test actions moved
     # into each provider's Debrid sheet.
     "AJ_AVANCADAS",
+    # Fluxo 08, rodada 2: o getter devolve 0; a linha saiu e o slot fica no enum.
+    "AJ_HDR_INTERFACE",
     "AJ_DEBRID_RD_TESTAR", "AJ_DEBRID_TB_TESTAR", "AJ_DEBRID_PM_TESTAR", "AJ_DEBRID_AD_TESTAR",
 }
 opcoes = [op for op in opcoes if op not in RETIRADAS]
@@ -61,7 +63,7 @@ corpo_tela = re.sub(r"/\*.*?\*/", "", tabela.group(1), flags=re.S)
 corpo_tela = re.sub(r"//[^\n]*", "", corpo_tela)
 itens = []
 for m in re.finditer(
-    r'\b(SEC|GRP|ROT|OPC)A?\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)|\{\s*IT_OPC\s*,\s*(AJ_[A-Z_0-9]+)',
+    r'\b(SEC|GRP|ROT|SUB|GRU|OPC)A?\(\s*("(?:[^"\\]|\\.)*"|AJ_[A-Z_0-9]+)|\{\s*IT_OPC\s*,\s*(AJ_[A-Z_0-9]+)',
     corpo_tela,
 ):
     itens.append((m.group(1), m.group(2)) if m.group(1) else ("OPC", m.group(3)))

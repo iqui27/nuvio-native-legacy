@@ -162,9 +162,9 @@ static void test_q4_reversal_and_m1_m2_m15(void) {
     F10M15Pose d0 = f10_m15_eval(f10_open(0.0, 0), 0);
     F10M15Pose d1 = f10_m15_eval(f10_open(320.0, 0), 0);
     F10M15Pose dr = f10_m15_eval(f10_open(60.0, 1), 1);
-    assert(d0.rect.x == 1683.0 && d0.rect.y == 31.0 && d0.rect.w == 189.0 && d0.rect.h == 64.0);
+    assert(d0.rect.x == 1717.0 && d0.rect.y == 35.0 && d0.rect.w == 155.0 && d0.rect.h == 56.0);
     assert(d0.avatar_alpha == 0.0);
-    assert(d1.rect.x == 1472.0 && d1.rect.y == 31.0 && d1.rect.w == 400.0 && d1.rect.h == 64.0);
+    assert(d1.rect.x == 1472.0 && d1.rect.y == 35.0 && d1.rect.w == 400.0 && d1.rect.h == 56.0);
     assert(d1.avatar_alpha == 1.0 && d1.content_alpha == 1.0);
     assert(dr.rect.x == 1472.0 && dr.rect.w == 400.0 && approx(dr.avatar_alpha, 0.5, 1e-9));
   }
@@ -278,7 +278,7 @@ static void test_m3_m4_m5_m6_m7_m9_m10_m12_m13_m14(void) {
     assert(approx(f10_m9_width(173.0, 453.0, 0.1, 1), 453.0, 1e-9));
     f10_m9_swap_alpha(0.41, &oa, &na);
     assert(approx(oa + na, 1.0, 1e-12) && approx(oa, 0.59, 1e-12));
-    assert(f10_rect_n05().x == 1419.0 && f10_rect_n05().w == 453.0 && f10_rect_n05().h == 64.0);
+    assert(f10_rect_n05().x == 1419.0 && f10_rect_n05().w == 453.0 && f10_rect_n05().h == 56.0);
   }
 
   /* M10 / M10b: Spinner arc, freeze/resume exact phase, 220 ms resolve */

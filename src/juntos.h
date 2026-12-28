@@ -28,6 +28,9 @@ typedef enum {
   JF_AGUARDANDO,    // entrada por codigo esperando o anfitriao aceitar
 } JuntosFase;
 
+#ifdef NV_PLAYER_DEBUG
+void juntos_teste_sala(int estado);
+#endif
 int  juntos_disponivel(void);   // pacote com servico social e conta ligada
 int  juntos_ativo(void);        // numa sala (de PREPARADO em diante)
 int  juntos_no_player(void);    // Sole playback/UI ownership gate, including source retry/switch.

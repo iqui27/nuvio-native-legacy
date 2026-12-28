@@ -14,7 +14,8 @@ static volatile int entrou, abortados, respondidos, segurar = 1;
 void rede_parar_quando(int (*p)(void *), void *u) { pararFn = p; pararU = u; }
 char *rede_postar_seguro_st(const char *url, int segundos, const char *const *cab,
                             const char *corpo, int *status) {
-  (void)url; (void)segundos; (void)corpo;
+  assert(!strcmp(url, PERDI_URL));
+  (void)segundos;
   __sync_fetch_and_add(&entrou, 1);
   assert(cab && cab[0] && !strncmp(cab[0], "x-goog-api-key: ", 16));
   for (int i = 0; i < 500; i++) {                 // ate 5 s, como uma rede parada
@@ -23,6 +24,10 @@ char *rede_postar_seguro_st(const char *url, int segundos, const char *const *ca
     usleep(10000);
   }
   __sync_fetch_and_add(&respondidos, 1);
+  if (!strcmp(corpo, "{\"erro\":true}")) {
+    *status = 403;
+    return strdup("{\"error\":{\"message\":\"privado\",\"details\":[{\"reason\":\"API_KEY_IP_ADDRESS_BLOCKED\"}]}}");
+  }
   *status = 200;
   return strdup("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Ana procura o Rui.\"}]}}]}");
 }
@@ -61,6 +66,11 @@ int main(void) {
   assert(perdifio_estado(c, &r, txt, sizeof txt) == PERDIFIO_PRONTO && r == PERDI_OK);
   assert(!strcmp(txt, "Ana procura o Rui."));
   assert(perdifio_estado(b, NULL, NULL, 0) == PERDIFIO_NADA);
+
+  unsigned erro = perdifio_pedir("teste", strdup("{\"erro\":true}"));
+  t0 = agora();
+  while (perdifio_estado(erro, &r, txt, sizeof txt) != PERDIFIO_PRONTO && agora() - t0 < 3.0) usleep(5000);
+  assert(perdifio_estado(erro, &r, txt, sizeof txt) == PERDIFIO_PRONTO && r == PERDI_IP && !txt[0]);
 
   // Encerrar: cancela o que esta em voo e JUNTA (volta rapido, nada vivo).
   segurar = 1;

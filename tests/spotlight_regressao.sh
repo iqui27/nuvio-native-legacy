@@ -17,7 +17,7 @@ fi
 if [ -n "${SPOTLIGHT_SOURCE:-}" ]; then
   flags+=("-DSPOTLIGHT_SOURCE=\"$SPOTLIGHT_SOURCE\"")
 fi
-"${CC:-cc}" "${sources[@]}" tests/spotlight_regressao.c -Isrc -o "$tmp/t" -O1 -g \
+"${CC:-cc}" "${sources[@]}" tests/spotlight_regressao.c -DNV_BUSCASREC_TESTE -Isrc -o "$tmp/t" -O1 -g \
   "${flags[@]}" \
   -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib \
   -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \

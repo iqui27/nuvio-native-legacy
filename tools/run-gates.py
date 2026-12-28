@@ -68,11 +68,14 @@ PORTABLE_C_TESTS = [
     ("test-js-int-sat", "tests/js_int_sat.sh"),
     ("test-diariosimkl", "tests/diariosimkl.sh"),
     ("test-perfilvaga", "tests/perfilvaga.sh"),
+    ("test-notasfilmes", "tests/notasfilmes.sh"),
+    ("test-f07-jornada", "tests/f07_jornada.sh"),
     ("test-epg-extra-oom", "tests/epg_extra_oom.sh"),
     ("test-tex-ticks-wrap", "tests/tex_ticks_wrap.sh"),
     ("test-lunaapp-vida", "tests/lunaapp_vida.sh"),
     ("test-colordem-bench", "tests/colordem_bench.sh"),
     ("test-varredura-includes", "tests/varredura_includes.sh"),
+    ("test-ilha-avisos-regra", "tests/ilha_avisos_regra.sh"),
     # Regressoes eternizadas nas rodadas #1262-#1273 (custo total medido no
     # host: ~7 s) — transporte/retry do login, XMLTV hostil, overflow de
     # distribuicao de episodios, traversal de dados e esquemas de URL.

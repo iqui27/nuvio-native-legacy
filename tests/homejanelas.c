@@ -56,6 +56,7 @@ void addons_catalogo_chave(const char *id, const char *base, const char *type,
   (void)base; snprintf(dst, size, "%s_%s_%s", id, type, catalogue);
 }
 const CatEp *cat_episodio(int item, int ep) { (void)item; (void)ep; return NULL; }
+const CatEp *cat_episodios(int item, int *n) { (void)item; *n = 0; return NULL; }
 int cat_gravar_cache_se_sessao(const char *d, const char *u, int p, uint64_t s) {
   (void)d; (void)u; (void)p; (void)s; return 1;
 }
@@ -320,6 +321,7 @@ int   cat_copiar_item(int i, CatItem *s) { if (i < 0 || i >= nPub || !s) return 
 int   cat_completar_sinopse(int i, const char *im, const char *si, const char *ti) { (void)i; (void)im; (void)si; (void)ti; return 0; }
 int cat_completar_basico(int i, const CatItem *c) { (void)i; (void)c; return 0; }
 int   cat_aplicar_localizado(int i, const char *im, const char *ti, const char *si, const char *lo, const char *fu) { (void)i; (void)im; (void)ti; (void)si; (void)lo; (void)fu; return 0; }
+int   cat_aplicar_localizado_lote(const CatLocalizado *v, int n) { (void)v; (void)n; return 0; }
 void  cat_cache_substituido(void)          { }
 void  cat_definir_episodios(int i, const CatEp *l, int n) { (void)i; (void)l; (void)n; }
 int   cat_gravar_cache(const char *d)      { (void)d; return 0; }

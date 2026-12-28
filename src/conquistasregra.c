@@ -4,7 +4,7 @@
 #include <string.h>
 
 int cqregra_chave_valida(const char *chave) {
-  static const char *const pref[] = { "dir:", "ator:", "saga:", "top:", "trakt:", "trilha:" };
+  static const char *const pref[] = { "dir:", "ator:", "mus:", "fot:", "saga:", "top:", "trakt:", "trilha:" };
   if (!chave) return 0;
   for (size_t i = 0; i < sizeof pref / sizeof *pref; i++) {
     size_t lp = strlen(pref[i]);

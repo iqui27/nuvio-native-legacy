@@ -85,6 +85,18 @@ void dormiu_perguntar(const char *titulo, const char *poster, const char *arte, 
   snprintf(m.botao[0], sizeof m.botao[0], "%s ~%s", i18n("Voltar para"), rot);
   snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_rotate-ccw");
   snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Não dormi"));
+  if (layout_tv_ativo()) {   // a cena com o ponto, a hora em que parou e dois botoes
+    char te[16] = "";
+    m.cabecalho = 0; m.midia = ILHA_MIDIA_CENA; m.texto[0] = 0;
+    if (e->temporada || e->episodio) snprintf(te, sizeof te, i18n("T%dE%d"), e->temporada, e->episodio);
+    snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Você pegou no sono?"));
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_moon");
+    snprintf(m.titulo, sizeof m.titulo, "%s%s%s", titulo, te[0] ? " \xc2\xb7 " : "", te);
+    snprintf(m.linha, sizeof m.linha, "%s %s.", i18n("Você parou de mexer no controle por volta de"), rot);
+    snprintf(m.estado, sizeof m.estado, "%s", i18n("Voltar põe a retomada ali. Só você vê isto."));
+    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_x");
+    m.progresso = e->durSeg > 1 ? (float)e->dormiuSeg / (float)e->durSeg : 0.0f;
+  }
   a.chave = chave; a.tipo = ILHA_ACENTO; a.icone = "aj_moon";
   a.texto = texto; a.ms = 12000u; a.modal = &m; a.capa = poster;
   ilha_avisar_ex(&a);

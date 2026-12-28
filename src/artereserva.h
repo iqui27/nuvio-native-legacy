@@ -32,6 +32,19 @@ int arte_reserva_url(const char *url, char *saida, size_t tam);
 // quantos guardou. Copia; `corpo` pode ser liberado depois.
 int arte_reserva_episodios(const char *imdb, const char *corpo);
 
+// THE PICTURE OF ONE EPISODE, for a card whose show page was never opened (the
+// next episode of a Simkl anime, simklprox.h). Its number is the list's own,
+// which metahub and TMDB may not have (One Piece is S22E38 on one list and
+// S22E1123 on TMDB), or may give to another episode (Cowboy Bebop S1E16). So
+// `foto`, the list's picture, comes before metahub's (arte_reserva_foto); "" =
+// none, or metahub's. If metahub fails too, `absoluto` (the row's place in the
+// list, from 1) and `data` find the episode on TMDB, as above. Copies.
+void arte_reserva_still(const char *imdb, int temp, int ep, const char *foto, int absoluto, const char *data);
+// Forgets them all: another list of episodes is in use.
+void arte_reserva_stills_esquecer(void);
+// The picture given above. 1 = there is one and it fits.
+int arte_reserva_foto(const char *imdb, int temp, int ep, char *foto, size_t tam);
+
 // ARTE DE OUTRO HOST (#67, 20/09/2026): a biblioteca da Owlphibia vinha com
 // cartazes de bingecat.com, que responde 404 — e a URL nao carrega o id do
 // IMDb, entao a reserva acima nao tinha por onde procurar. O catalogo registra

@@ -1,6 +1,7 @@
 // Pecas do player no Glass UI — ver plrui.h.
 #include "plrui.h"
 #include "ajustes.h"
+#include "esmaecer.h"
 #include "anim.h"
 #include "focovivo.h"
 #include "idioma.h"
@@ -62,6 +63,82 @@ void plrui_cartao(GfxRect r, float raioPx, float a) {
   else gfx_vidro_material(r, raio, GFX_VIDRO_DENS, a);
 }
 
+static unsigned claraHdr(float c, float a) {
+  float r = c, g = c + (c < 1.0f ? 0.008f : 0.0f), b = c + (c < 1.0f ? 0.023f : 0.0f);
+  // gfx_degrade nao passa pelo fator de HDR (esmaecer.h): sem isto o foco sairia a 100% em Dolby Vision.
+  if (gfx_hdr_ui < 0.999f) esmaecer_cor_hdr(gfx_hdr_ui, &r, &g, &b, &a);
+  return ((unsigned)(r * 255.0f) << 24) | ((unsigned)(g * 255.0f) << 16) | ((unsigned)(b * 255.0f) << 8) | (unsigned)(anim_clamp(a, 0, 1) * 255.0f);
+}
+void plrui_superficie(GfxRect r, float raioPx, float c0, float a0, float c1, float a1) {
+  static const float p[] = { 0.0f, 1.0f };
+  unsigned c[2] = { claraHdr(c0, a0), claraHdr(c1, a1) };
+  gfx_degrade(r, raioPx, 0, 2, p, c);
+}
+void plrui_amostra(GfxRect r, float raioPx, unsigned rgb, float a) {
+  static const float p[] = { 0.0f, 1.0f };
+  float R = (float)((rgb >> 16) & 255) / 255.0f, G = (float)((rgb >> 8) & 255) / 255.0f, B = (float)(rgb & 255) / 255.0f, A = a;
+  unsigned c[2];
+  if (gfx_hdr_ui < 0.999f) esmaecer_cor_hdr(gfx_hdr_ui, &R, &G, &B, &A);
+  c[0] = c[1] = ((unsigned)(R * 255.0f + .5f) << 24) | ((unsigned)(G * 255.0f + .5f) << 16) | ((unsigned)(B * 255.0f + .5f) << 8) | (unsigned)(anim_clamp(A, 0, 1) * 255.0f);
+  gfx_degrade(r, raioPx, 0, 2, p, c);
+}
+void plrui_foco_claro(GfxRect r, float raioPx, float a) {
+  if (a <= 0.002f) return;
+  gfx_sombra_caixa(r, raioPx, 0, 12, 30, (unsigned)(0.42f * a * 255.0f));
+  plrui_superficie(r, raioPx, 1.0f, a, 0.925f, a);
+}
+void plrui_foco_cinza(GfxRect r, float raioPx, float a) {
+  if (a <= 0.002f) return;
+  gfx_sombra_caixa(r, raioPx, 0, 14, 32, (unsigned)(0.45f * a * 255.0f));
+  { static const float p[] = { 0.0f, 1.0f }, C[2][3] = { { 83, 85, 91 }, { 67, 69, 73 } };   // #53555B -> #434549
+    unsigned c[2];
+    for (int i = 0; i < 2; i++) {
+      float R = C[i][0] / 255.0f, G = C[i][1] / 255.0f, B = C[i][2] / 255.0f, A = a;
+      if (gfx_hdr_ui < 0.999f) esmaecer_cor_hdr(gfx_hdr_ui, &R, &G, &B, &A);
+      c[i] = ((unsigned)(R * 255.0f + .5f) << 24) | ((unsigned)(G * 255.0f + .5f) << 16) | ((unsigned)(B * 255.0f + .5f) << 8) | (unsigned)(anim_clamp(A, 0, 1) * 255.0f);
+    }
+    gfx_degrade(r, raioPx, 0, 2, p, c); }
+}
+
+static float sobreOpac = 1.0f;   // a opacidade de fora do bloco aberto
+PlruiSobre plrui_sobre_ini(int on) {
+  PlruiSobre ant = { gfx_sobre_claro, gfx_opacidade_grupo };
+  gfx_sobre_claro = on ? ajustes_player_foco : 0;
+  sobreOpac = gfx_opacidade_grupo;
+  if (ajustes_player_foco == 2) gfx_opacidade_grupo *= PLRUI_APAGADO;
+  return ant;
+}
+void plrui_sobre_fim(PlruiSobre *ant) {
+  if (ajustes_player_foco == 2) gfx_sem_transformar();
+  gfx_sobre_claro = ant->tinta; gfx_opacidade_grupo = ant->opac;
+}
+// 16 px de cada lado, no maximo 6%: a linha larga nao encosta na borda da folha.
+void plrui_cresce(GfxRect r, float f) {
+  float s = r.w > 1.0f ? fminf(32.0f / r.w, 0.06f) : 0.0f;
+  gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 1.0f + s * f, 0, 0);
+}
+void plrui_foco_lista_f(GfxRect r, float raioPx, float a, float f) {
+  if (ajustes_player_foco == 1) plrui_foco_claro(r, raioPx, a);
+  else if (ajustes_player_foco == 2) {
+    gfx_opacidade_grupo = sobreOpac * (PLRUI_APAGADO + (1.0f - PLRUI_APAGADO) * anim_clamp(f, 0, 1));
+    plrui_cresce(r, f);
+  } else plrui_linha_foco(r, raioPx, a);
+}
+void plrui_foco_lista(GfxRect r, float raioPx, float a) {
+  // Uma mola so: a lista que muda de linha pula mais de meia altura; rolar anda menos que isso por quadro.
+  static struct { float x, y, f, v; Uint32 t; } m;
+  Uint32 t = SDL_GetTicks();
+  if (ajustes_player_foco == 2) {
+    float dt = (float)(t - m.t) / 1000.0f;
+    if (t - m.t > 200 || fabsf(r.y - m.y) > r.h * 0.5f || fabsf(r.x - m.x) > 60.0f) { m.f = m.v = 0.0f; dt = 0.016f; }
+    if (dt > 0.05f) dt = 0.05f;
+    if (dt > 0.0f) anim_mola_exata(&m.f, &m.v, 1.0f, dt, 22.0f, 0.72f);
+    m.x = r.x; m.y = r.y; m.t = t;
+  }
+  plrui_foco_lista_f(r, raioPx, a, m.f);
+}
+int plrui_tinta_video(void) { return ajustes_player_foco ? PLRUI_TINTA_CLARO : ajustes_tinta_foco(); }
+
 // Token 0xRRGGBBAA com o alfa trocado por `a` (0..1): os tokens neutros de
 // nv_tokens.h entram nos degrades sem literal hex novo.
 static unsigned tokAlfa(unsigned c, float a) {
@@ -73,6 +150,7 @@ static unsigned tokAlfa(unsigned c, float a) {
 // Linha focada comum: so a superficie sobe, sem aro.
 void plrui_linha_foco(GfxRect r, float raioPx, float a) {
   if (a <= 0.002f) return;
+  if (ajustes_player_foco) { gfx_foco_pintar(r, raioDe(r, raioPx), 1.0f, a); return; }
   gfx_vidro_foco(r, raioDe(r, raioPx), 1.0f, a);
 }
 
@@ -83,7 +161,7 @@ void plrui_linha_foco(GfxRect r, float raioPx, float a) {
 void plrui_linha_foco_aro(GfxRect r, float raioPx, float a) {
   if (a <= 0.002f) return;
   plrui_linha_foco(r, raioPx, a);
-  if (!layout_desktop_ativo())
+  if (!layout_desktop_ativo() && !ajustes_player_foco)   // na TV o foco nao tem contorno
     gfx_anel(r, raioDe(r, raioPx), 2.0f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
 }
 
@@ -97,8 +175,12 @@ void plrui_pilula_foco_video(GfxRect r, float a) {
 static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
-  if (!video && layout_tv_ativo()) {
-    gfx_material_tv(r, 0.5f, GFX_MAT_FOCO_ACENTO, a);
+  if (layout_tv_ativo()) {
+    // Direto sobre o video, sempre Claro: so o tamanho nao avisa na cena.
+    if (ajustes_player_foco == 2 && !video)   // Discreto: o mesmo vidro do botao, um pouco maior e mais cheio
+      gfx_cor((GfxRect){ r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f }, 0.5f, 1, 1, 1, 0.17f * a);
+    else if (ajustes_player_foco) plrui_foco_claro(r, r.h * 0.5f, a);
+    else gfx_material_tv(r, 0.5f, GFX_MAT_FOCO_ACENTO, a);
     return;
   }
   ajustes_acento(&ar, &ag, &ab);

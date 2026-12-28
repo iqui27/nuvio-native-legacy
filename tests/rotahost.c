@@ -54,6 +54,15 @@ int main(void) {
   recarregar(); assert(rotahost_rota(e.url) == -1 && rotahost_modo(e.url) == -1);
   rotahost_funcionou(e.url, 1, 0);
   assert(rotahost_plano(&e, p, 8) == 3); par(p, 0, 0, 1); par(p, 1, 0, 0); par(p, 2, 2, 1);
+  // Rota que nao foi escolha: so o modo muda; sem rota lembrada, segue sem.
+  rotahost_funcionou(e.url, -1, 2);
+  assert(rotahost_rota(e.url) == 1 && rotahost_modo(e.url) == 2);
+  rotahost_falhou(e.url, 1); rotahost_falhou(e.url, 1);
+  rotahost_funcionou(e.url, -1, 2);
+  assert(rotahost_rota(e.url) == -1 && rotahost_modo(e.url) == 2);
+  rotahost_limpar();
+  rotahost_funcionou(e.url, -1, 2); recarregar();
+  assert(rotahost_rota(e.url) == -1 && rotahost_modo(e.url) == 2);
   rotahost_limpar();
   assert(rotahost_plano(&e, p, 8) == 3); par(p, 0, 0, 1);
   e.proxyForcado = 0;

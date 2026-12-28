@@ -66,6 +66,51 @@ static int iguais(const char *a, const char *b) {
   }
 }
 
+static BuscaCapa capas[BUSCASREC_MAX];
+static int nCapas;
+static const char *arquivoCapas(int p) {
+  static char nome[48];
+  if (p <= 0) snprintf(nome, sizeof nome, "buscasarte.txt");
+  else        snprintf(nome, sizeof nome, "buscasarte-p%d.txt", p);
+  return nome;
+}
+static int capaDe(const char *termo) {
+  for (int i = 0; i < nCapas; i++) if (iguais(capas[i].termo, termo)) return i;
+  return -1;
+}
+static void gravarCapas(void) {
+  static char txt[64 + BUSCASREC_MAX * (sizeof(BuscaCapa) + 8)];
+  size_t k;
+  int i, j, w = 0;
+  for (i = 0; i < nCapas; i++) {   // capa de termo que saiu da lista sai junto
+    for (j = 0; j < nTermos; j++) if (iguais(termos[j], capas[i].termo)) break;
+    if (j < nTermos) { if (w != i) capas[w] = capas[i]; w++; }
+  }
+  nCapas = w;
+  if (!nCapas) { dados_apagar(arquivoCapas(perfilCarregado)); return; }
+  k = (size_t)snprintf(txt, sizeof txt, "# Capas das buscas recentes: termo, redonda, arte, legenda.\n");
+  for (i = 0; i < nCapas && k < sizeof txt; i++)
+    k += (size_t)snprintf(txt + k, sizeof txt - k, "%s\t%d\t%s\t%s\n", capas[i].termo, capas[i].redonda, capas[i].arte, capas[i].sub);
+  dados_gravar(arquivoCapas(perfilCarregado), txt);
+}
+static void lerCapas(int p) {
+  char *b = dados_ler(arquivoCapas(p)), *l, *prox;
+  nCapas = 0;
+  for (l = b; l && *l && nCapas < BUSCASREC_MAX; l = prox) {
+    char *c1, *c2, *c3;
+    prox = strchr(l, '\n');
+    if (prox) *prox++ = 0;
+    if (l[0] == '#' || !(c1 = strchr(l, '\t')) || !(c2 = strchr(c1 + 1, '\t')) || !(c3 = strchr(c2 + 1, '\t'))) continue;
+    *c1 = *c2 = *c3 = 0;
+    if (!l[0] || capaDe(l) >= 0) continue;
+    { BuscaCapa *c = &capas[nCapas++];
+      memset(c, 0, sizeof *c);
+      aparar(l, c->termo, sizeof c->termo); c->redonda = c1[1] == '1';
+      aparar(c2 + 1, c->arte, sizeof c->arte); aparar(c3 + 1, c->sub, sizeof c->sub); }
+  }
+  free(b);
+}
+
 static void gravar(void) {
   char txt[64 + BUSCASREC_MAX * (BUSCASREC_TERMO + 1)];
   size_t k;
@@ -87,6 +132,7 @@ static void garantir(void) {
   if (p == perfilCarregado) return;
   perfilCarregado = p;
   nTermos = 0;
+  lerCapas(p);
   b = dados_ler(arquivo(p));
   if (!b) return;
   for (linha = b; linha && *linha && nTermos < BUSCASREC_MAX; linha = prox) {
@@ -132,18 +178,47 @@ int buscasrec_registrar(const char *termo) {
   return 1;
 }
 
+void buscasrec_vestir(const char *termo, const char *arte, const char *sub, int redonda, int trocar) {
+  char t[BUSCASREC_TERMO];
+  BuscaCapa c;
+  int i, k;
+  garantir();
+  aparar(termo, t, sizeof t);
+  for (i = 0; i < nTermos && !iguais(termos[i], t); i++) {}
+  if (i == nTermos || !arte || strncmp(arte, "http", 4) || strlen(arte) >= sizeof c.arte) return;
+  k = capaDe(t);
+  if (k >= 0 && !trocar) return;
+  memset(&c, 0, sizeof c);
+  memcpy(c.termo, t, sizeof t); c.redonda = !!redonda;
+  aparar(arte, c.arte, sizeof c.arte); aparar(sub, c.sub, sizeof c.sub);
+  if (k >= 0 && !memcmp(&capas[k], &c, sizeof c)) return;
+  if (k < 0) {
+    if (nCapas == BUSCASREC_MAX) gravarCapas();   // solta as que perderam o termo
+    if (nCapas == BUSCASREC_MAX) return;
+    k = nCapas++;
+  }
+  capas[k] = c;
+  gravarCapas();
+}
+const BuscaCapa *buscasrec_capa(int i) {
+  int k;
+  garantir();
+  if (i < 0 || i >= nTermos || (k = capaDe(termos[i])) < 0) return NULL;
+  return &capas[k];
+}
+
 void buscasrec_remover(int i) {
   garantir();
   if (i < 0 || i >= nTermos) return;
   memmove(termos[i], termos[i + 1], (size_t)(nTermos - i - 1) * BUSCASREC_TERMO);
   nTermos--;
-  gravar();
+  gravar(); gravarCapas();
 }
 
 void buscasrec_limpar(void) {
   garantir();
   nTermos = 0;
-  gravar();
+  gravar(); gravarCapas();
 }
 
 void buscasrec_esquecer(void) {
@@ -152,7 +227,11 @@ void buscasrec_esquecer(void) {
   // (perfis_esquecer), e um buscas-p3.txt que ficasse seria lido pela proxima
   // pessoa que caisse no perfil 3 da conta dela. Mesmo argumento de
   // fontepref_esquecer.
-  for (p = 0; p <= BR_PERFIS; p++) dados_apagar(arquivo(p));
-  nTermos = 0;
+  for (p = 0; p <= BR_PERFIS; p++) { dados_apagar(arquivo(p)); dados_apagar(arquivoCapas(p)); }
+  nTermos = nCapas = 0;
   perfilCarregado = -1;
 }
+
+#ifdef NV_BUSCASREC_TESTE
+void perfilCarregadoTeste(void) { perfilCarregado = -1; }   // a proxima leitura vem do disco
+#endif

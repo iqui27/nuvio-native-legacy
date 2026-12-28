@@ -4854,8 +4854,8 @@ static int dvLiberadoNestaTv(void) {
     printf("[dv] Dolby Vision in MKV off: the app died twice with it open\n"); fflush(stdout);
     if (!avisado) {
       avisado = 1;
-      ilha_avisar("dv-guard", ILHA_ERRO, NULL,
-        i18n("Dolby Vision desligado: o app fechou 2 vezes com ele. Religue em Ajustes para tentar de novo."), 10000u, 0);
+      ilha_avisar("dv-guard", ILHA_LIMITE, "aj_tv",
+        i18n("Dolby Vision desligado após 2 quedas. Religue em Ajustes."), 10000u, 0);
     }
     return 0;
   }
@@ -6517,8 +6517,7 @@ static void aplicarEstilo(void) {
   { int p=estilo.tamanho, t=p<=70?0:p<=100?1:p<=130?2:p<=165?3:4;
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"fontSize\":%d}", midia, t);
     chamar("setSubtitleFontSize", b, soLog); }
-  { int c = estilo.cor;
-    if (c < 0 || c >= VIDEO_LEG_NCORES) c = 0;
+  { int c = video_leg_cor_indice(estilo.cor, 0);
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"charColor\":\"%s\"}",
              midia, VIDEO_LEG_CORES[c]);
     chamar("setSubtitleCharacterColor", b, soLog); }
@@ -6550,8 +6549,7 @@ static void aplicarEstilo(void) {
              midia, ed);
     chamar("setSubtitleCharacterEdge", b, soLog);
     static const char *const colors[] = {"black", "white", "yellow", "green", "blue", "red"};
-    int c = estilo.corBorda;
-    if (c < 0 || c >= VIDEO_LEG_NCORES) c = 0;
+    int c = video_leg_cor_indice(estilo.corBorda, 1);
     snprintf(b, sizeof b, "{\"mediaId\":\"%s\",\"charEdgeColor\":\"%s\"}", midia, colors[c]);
     chamar("setSubtitleCharacterEdgeColor", b, soLog); }
   if (estilo.atrasoMs) {

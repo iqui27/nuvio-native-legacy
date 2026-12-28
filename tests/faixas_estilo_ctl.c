@@ -81,6 +81,11 @@ int  ajustes_op_definir(int op, int v) { (void)op; (void)v; return 0; }
 int  ajustes_op_n(int op) { (void)op; return 0; }
 void ajustes_leg2_restaurar(void) {}
 
+static int osdNovoTeste;
+int layout_modo_mobile(void) { return 0; }
+int layout_modo_desktop(void) { return 0; }
+float gfx_escala_ui(void) { return 1.0f; }
+int player_osd_novo(void) { return osdNovoTeste; }
 static int tecla(SDL_Keycode k, int rep) { return estiloTecla(k, rep); }
 static void irPara(int item) { foco[FX_COL_ESTILO] = item; ctl = -1; }
 int main(void) {
@@ -232,6 +237,32 @@ int main(void) {
   assert(ctlAnim == 1.0f);
   anim_politica_reduzida = 0;
   ctl = -1;
+  // TV, new OSD: Back gives the value back, OK keeps it, Position uses Up/Down,
+  // Edge is a list and the colour grid stores a free RGB.
+  osdNovoTeste = 1;
+  if (etvLigado()) {
+    player_leg_estilo_restaurar(); estilo.posicao = 3; fonteLocal = -1;
+    irPara(0); tecla(SDLK_RETURN, 0); tecla(SDLK_RIGHT, 0); assert(estilo.tamanho == 130);
+    tecla(SDLK_ESCAPE, 0); assert(ctl == -1 && estilo.tamanho == 120);
+    tecla(SDLK_RETURN, 0); tecla(SDLK_RIGHT, 0); tecla(SDLK_RETURN, 0); assert(ctl == -1 && estilo.tamanho == 130);
+    irPara(estPos(5)); tecla(SDLK_RETURN, 0); tecla(SDLK_UP, 0); assert(estilo.posicao == 4);
+    assert(camposTocados & PLR_LEG_POSICAO);
+    tecla(SDLK_ESCAPE, 0); assert(estilo.posicao == 3 && !(camposTocados & PLR_LEG_POSICAO));
+    irPara(estPos(6)); estilo.borda = 1; tecla(SDLK_RETURN, 0); assert(ctl == 6 && ctlSub == 1);
+    tecla(SDLK_DOWN, 0); tecla(SDLK_DOWN, 0); assert(estilo.borda == 2);   // the last row holds
+    tecla(SDLK_ESCAPE, 0); assert(estilo.borda == 1);
+    irPara(EST_FONTE); tecla(SDLK_RETURN, 0); tecla(SDLK_DOWN, 0); assert(estilo.familia == 1);
+    tecla(SDLK_ESCAPE, 0); assert(estilo.familia == 0 && fonteLocal == -1);
+    irPara(estPos(EST_COR)); tecla(SDLK_RETURN, 0); assert(etv.lin == -1 && etv.col == 0);
+    tecla(SDLK_DOWN, 0); tecla(SDLK_DOWN, 0); tecla(SDLK_RIGHT, 0);
+    assert(estilo.cor == (int)(VIDEO_LEG_COR_LIVRE | etvTom(1, 1)));
+    tecla(SDLK_RETURN, 0); tecla(SDLK_RETURN, 0); assert(etv.lin == 1 && etv.col == 1);   // reopens on it
+    tecla(SDLK_UP, 0); tecla(SDLK_UP, 0); assert(etv.lin == -1 && estilo.cor == etv.col);
+    tecla(SDLK_ESCAPE, 0); assert(estilo.cor == (int)(VIDEO_LEG_COR_LIVRE | etvTom(1, 1)));
+    assert(video_leg_cor_indice(VIDEO_LEG_COR_LIVRE | 0xffdd33, 0) == 1 && video_leg_cor_indice(3, 0) == 3);
+    puts("tv: ok");
+  } else puts("tv: SKIPPED (layout)");
+  osdNovoTeste = 0; ctl = -1; player_leg_estilo_restaurar();
 
   // Image subtitles (PGS/VobSub/DVB): style grid only offers Opacity (3) and Delay (7).
   memset(&emb[0], 0, sizeof emb[0]);
