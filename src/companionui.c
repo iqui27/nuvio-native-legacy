@@ -1494,7 +1494,7 @@ static void desenhar_convite(Camada c) {
   const float cx = 1448 + c.dx, cy = 576 + (1 - chega) * NV_MOTION_ENTER_DY + 5 * pulso;
   GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
   GLuint fundo = arte_convite("marcas/companion-noite.jpg", 1440);
-  GLuint marca = arte_convite("marcas/companion-512.bmp", 384);
+  GLuint marca = arte_convite("marcas/companion-512.png", 384);
   if (fundo) gfx_rect(tela, fundo, GFX_ARTE, 0, 0, 0, 0, 1, 1, 1, a);
   const float pos[] = { 0, .39f, .78f, 1 };
   const unsigned veu[] = { fluxo00_alfa(NV_C_GLASS_BG, a * .85f), fluxo00_alfa(NV_C_GLASS_BG, a * .70f),
