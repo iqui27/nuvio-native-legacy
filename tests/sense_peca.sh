@@ -13,6 +13,6 @@ flags=(-O1 -g -Isrc -D_GNU_SOURCE -Wall -Wextra -Werror)
 link=()
 [ "$(uname -s)" = Darwin ] && link+=(-Wl,-undefined,dynamic_lookup)
 cc "${flags[@]}" tests/sense_peca_frase.c src/sensepecafrase.c "${link[@]}" -lm -o "$work/frase"
-cc "${flags[@]}" -Wno-format-truncation -Wno-unknown-warning-option tests/sense_peca.c src/sensepeca.c src/sensepecafrase.c src/js.c "${link[@]}" -lm -o "$work/peca"
+cc "${flags[@]}" -Wno-format-truncation -Wno-unknown-warning-option tests/sense_peca.c src/sensepeca.c src/sensepecafrase.c src/js.c src/idioma.c "${link[@]}" -lm -o "$work/peca"
 "$work/frase"
 "$work/peca"

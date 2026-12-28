@@ -1,6 +1,7 @@
 // As respostas do Sense sobre series, pessoas e sagas, com o TMDB trocado por JSON fixo.
 //   bash tests/sense_peca.sh
 #include "sensepeca.h"
+#include "idiomacod.h"
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,7 +12,8 @@ static int falhas, pedidos, semRede;
 #define IGUAL(a, b) OK(!strcmp(a, b), "\"%s\" != \"%s\"", a, b)
 
 // ---- o que o app fornece ----------------------------------------------------------
-const char *i18n(const char *s) { return s; }
+static int idioma = IDIOMA_PT;
+int ajustes_idioma(void) { return idioma; }
 const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 const char *desc_chave_tmdb(void) { return ""; }
 char *rede_baixar(const char *u, int s) { (void)u; (void)s; return NULL; }
@@ -134,6 +136,20 @@ static void obras(void) {
   limpa(); OK(pergunta("quanto custou Anel"), "sem resposta"); IGUAL(r.linha, "O valor não foi informado");
   limpa(); OK(pergunta("Anel é baseado em livro?"), "sem resposta"); IGUAL(r.linha, "É baseado em um livro");
 }
+// A varredura estatica nao cobre chaves escolhidas por indice ou condicao.
+static void respostasEmIngles(void) {
+  idioma = IDIOMA_EN;
+  limpa();
+  OK(pergunta("qual a ordem para ver Anel"), "sem resposta");
+  IGUAL(r.apoio, "There are two films, 5 h 57 in total.");
+  limpa();
+  OK(pergunta("quando sai o próximo episódio de Silo"), "sem resposta");
+  IGUAL(r.apoio, "Friday, with the second season premiere.");
+  limpa();
+  OK(pergunta("onde assistir Silo"), "sem resposta");
+  IGUAL(r.item[0].sub, "Subscription");
+  idioma = IDIOMA_PT;
+}
 static void escrita(void) {
   char a[40] = "tom hanks", b[40] = "ícaro da silva", c[40] = "Álvaro e ana";
   sensepeca_maiuscula(a, 0); IGUAL(a, "Tom hanks"); sensepeca_maiuscula(a, 1); IGUAL(a, "Tom Hanks");
@@ -156,6 +172,7 @@ static void rede(void) {
 int main(void) {
   sensepeca_teste_baixar = baixar;
   datas(); pessoas(); titulos(); series(); obras(); escrita(); rede();
+  respostasEmIngles();
   printf("sense_peca: %s (%d falhas)\n", falhas ? "FALHA" : "ok", falhas);
   return falhas != 0;
 }
