@@ -49,6 +49,9 @@ int   legendasui_teste_foco(int *alvo, int *syncAcao);
 // --- a folha Legendas da TV (faixas_folha_tv.inc) ------------------------------
 // Abre "Todas as legendas" ja no modo Segunda.
 void legendasui_abrir_segunda(void);
+// Na lista compacta e no toque, a mesma folha de consentimento da TV.
+// Um resumo NULL omite a acao (canal ao vivo, perfil restrito).
+void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void));
 void legendasui_abrir_todas(void);
 int  legendasui_total_todas(void);
 void legendasui_abrir_busca(void);        // procura nos add-ons e mostra por idioma
@@ -63,7 +66,7 @@ typedef struct {
   float videoX, videoY, videoW, videoH;  // where the picture is this frame
   float osd;       // 0..1 controls on screen (the clock island moves the band)
   float alpha;     // player fade-in
-  double pos;      // playback position used by the primary overlay (s)
+  double pos;      // manual: playback clock (s), translation: effective primary cue time (s)
   // R4: "Junto da principal". 1 = stacked: the block ends `baseY` (y of the TOP of
   // the primary's bottom stack, 1080 coordinates) minus a gap and grows upward.
   int   junto;

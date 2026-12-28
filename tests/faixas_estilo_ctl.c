@@ -72,9 +72,11 @@ Uint32 SDL_GetTicks(void) { return 0; }
 const char *audioext_url(void) { return ""; }
 // "Edit: Main / Second" (owner 12/11): no second subtitle here, so the tab
 // edits the main one, as before the switch existed.
-Leg2Estado legenda2_estado(void) { return LEG2_NENHUMA; }
-int  legenda2_offset_manual(void) { return 0; }
-void legenda2_definir_offset_manual(int ms) { (void)ms; }
+static int segundaAtiva, segundaTraduzida, atrasoSegunda;
+Leg2Estado legenda2_estado(void) { return segundaAtiva ? LEG2_ATIVA : LEG2_NENHUMA; }
+int legenda2_traduzida(void) { return segundaTraduzida; }
+int legenda2_offset_manual(void) { return atrasoSegunda; }
+void legenda2_definir_offset_manual(int ms) { atrasoSegunda = ms; }
 int  ajustes_leg2_op(int campo) { (void)campo; return -1; }
 int  ajustes_op_indice(int op) { (void)op; return 0; }
 int  ajustes_op_definir(int op, int v) { (void)op; (void)v; return 0; }
@@ -271,6 +273,17 @@ int main(void) {
   assert(faixas_legenda_eh_pgs() == 1);
   assert(nEst() == 2 && estId(0) == 3 && estId(1) == 7);
   nEmb = 0;
+  segundaAtiva = segundaTraduzida = estAlvo = 1;
+  atrasoSegunda = 1250; ctl = -1;
+  assert(estPos(EST2_RESTAURAR) > 0 && !estPos(EST2_ATRASO));
+  estAbrir(EST2_ATRASO); assert(ctl == -1);
+  estGravar(EST2_ATRASO, 500);
+  ciclarEstilo(EST2_RESTAURAR);
+  assert(atrasoSegunda == 1250);
+  segundaTraduzida = 0;
+  assert(estPos(EST2_ATRASO) > 0);
+  ciclarEstilo(EST2_RESTAURAR); assert(!atrasoSegunda);
+  puts("estilo: traducao oculta o atraso e preserva o ajuste da segunda manual");
   puts("estilo controls: sliders, palette, PGS, ASS spacing and font list ok");
   return 0;
 }

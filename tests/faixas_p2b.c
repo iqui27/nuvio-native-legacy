@@ -13,6 +13,9 @@
 #include "audioext.h"
 #include "audioextlista.h"
 #include "streams.h"
+#ifdef __APPLE__
+#include "gl_compat.h" // Select desktop GL before simulating webOS.
+#endif
 #undef __APPLE__
 void ajustes_modo_noite_definir(int nivel);
 #include "../src/faixas.c"

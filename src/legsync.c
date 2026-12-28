@@ -411,7 +411,7 @@ double legsync_posicao(double pos) {
 // de segunda legenda ainda nao vista por segundaPasso fica sem mapa.
 static double posicaoSegunda(double pos) {
   double t = pos;
-  LegendaDocumento *d = legenda2_documento();
+  LegendaDocumento *d = legenda2_documento_manual();
   pthread_mutex_lock(&M);
   if (L.criado && L.segDoc && d && d == L.segOrig) t = autosync_posicao(L.sync, 1, pos);
   pthread_mutex_unlock(&M);
@@ -708,7 +708,9 @@ unsigned legsync_manual_seq(void) { return __atomic_load_n(&manualSeq, __ATOMIC_
 // principal, lida uma vez por midia. So um ACEITO mexe nela: offset puro vai
 // para legenda2_definir_offset_auto, escala/trechos pelo mapa (posicaoSegunda).
 static void segundaPasso(int sensivel) {
-  LegendaDocumento *d = legenda2_sessao() && legenda2_estado() == LEG2_ATIVA ? legenda2_documento() : NULL;
+  // A traducao segue os tempos da principal. Reanalisar cada lote no slot
+  // manual gastaria uma referencia e poderia aplicar a correcao duas vezes.
+  LegendaDocumento *d = legenda2_documento_manual();
   if (d != L.segOrig) {
     soltarSegunda();
     L.segOrig = d; d = NULL;
