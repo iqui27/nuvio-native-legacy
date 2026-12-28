@@ -210,11 +210,12 @@ static int temSeg(LtSessao *s, const char *url) {
   for (int i = s->nSegs - 1; i >= 0; i--) if (!strcmp(s->segs[i]->url, url)) return i;
   return -1;
 }
-static unsigned chaveId(LtSessao *s, const char *url) {
-  for (int i = 0; i < s->nChaves; i++) if (!strcmp(s->chaves[i], url)) return (unsigned)i;
-  if (s->nChaves == 8) { memmove(s->chaves[0], s->chaves[1], sizeof s->chaves[0] * 7); s->nChaves = 7; }
+static int chaveId(LtSessao *s, const char *url) {
+  for (int i = 0; i < s->nChaves; i++) if (!strcmp(s->chaves[i], url)) return i;
+  // O player ainda pode pedir qualquer índice já publicado nesta sessão.
+  if (s->nChaves == (int)(sizeof s->chaves / sizeof s->chaves[0])) return -1;
   snprintf(s->chaves[s->nChaves], sizeof s->chaves[0], "%s", url);
-  return (unsigned)s->nChaves++;
+  return s->nChaves++;
 }
 // Escolhe a variante da mestre: a altura pedida nos Ajustes, senao a maior banda.
 static int mestre(const char *x, const char *base, char *d, size_t n) {
@@ -243,6 +244,8 @@ static int midia(LtSessao *s, const char *x, const char *base, int *alvo) {
   *alvo = 4;
   if (strstr(x, "#EXT-X-PART") || strstr(x, "#EXT-X-BYTERANGE") || strstr(x, "BYTERANGE=")) return -1;
   for (const char *p = x; *p;) { size_t k = strcspn(p, "\r\n"); if (k && *p != '#') total++; p += k; while (*p == '\r' || *p == '\n') p++; }
+  // Não anunciar segmentos que a própria montagem da lista descartaria.
+  if (total > LT_SEGS) return -1;
   if (!total) return 0;
   esconder = strstr(x, "#EXT-X-ENDLIST") ? 0 : liveturbo_esconder_regra(total, LT_FOLGA);
   visivel = total - esconder;
@@ -262,6 +265,13 @@ static int midia(LtSessao *s, const char *x, const char *base, int *alvo) {
           else novos++;
           s->segs[j = s->nSegs++] = g;
         } else free(g);
+      } else if (j < s->nSegs - 1) {
+        // Mantenha os segmentos desta lista no fim da fila, inclusive se
+        // a janela encolheu. Só os anteriores podem sair pela frente.
+        LtSeg *g = s->segs[j];
+        memmove(s->segs + j, s->segs + j + 1, (size_t)(s->nSegs - j - 1) * sizeof *s->segs);
+        j = s->nSegs - 1;
+        s->segs[j] = g;
       }
       if (j >= 0 && i < visivel) { snprintf(o, sizeof o, "/s%u-%u.ts\n", s->num, s->segs[j]->id); por(&t, junto.p ? junto.p : "", junto.n); por(&t, o, strlen(o)); }
       junto.n = 0; i++; dur = 0;
@@ -274,7 +284,13 @@ static int midia(LtSessao *s, const char *x, const char *base, int *alvo) {
       if (uri) {
         char r[NV_MEDIA_URL_MAX]; size_t z = strcspn(uri + 5, "\"");
         snprintf(r, sizeof r, "%.*s", (int)z, uri + 5); juntar(base, r, u, sizeof u);
-        snprintf(o, sizeof o, "%.*s/k%u-%u%s\n", (int)(uri + 5 - l), l, s->num, chaveId(s, u), uri + 5 + z);
+        int id = chaveId(s, u);
+        if (id < 0) {
+          free(junto.p);
+          free(t.p);
+          return -1;
+        }
+        snprintf(o, sizeof o, "%.*s/k%u-%d%s\n", (int)(uri + 5 - l), l, s->num, id, uri + 5 + z);
       } else snprintf(o, sizeof o, "%s\n", l);
       // EXT-X-START conta do fim da playlist inteira; com o fim escondido ele nao vale mais.
       if (strncmp(l, "#EXT-X-START", 12)) por(doSeg ? &junto : &t, o, strlen(o));
@@ -464,7 +480,14 @@ static void *fioBaixar(void *u) {
   while (VIVA(s)) {
     LtSeg *g = NULL;
     pthread_mutex_lock(&s->trava);
-    if (a.n < s->par && !s->naFila) for (int i = 0; i < s->nSegs; i++) if (!s->segs[i]->pego && (!g || (s->segs[i]->quer && !g->quer))) g = s->segs[i];
+    if (a.n < s->par && !s->naFila) {
+      for (int i = 0; i < s->nSegs; i++) {
+        LtSeg *seg = s->segs[i];
+        // Em modo direto, só atender pedidos pendentes da lista anterior.
+        if (seg->pego || (s->direto && !seg->quer)) continue;
+        if (!g || (seg->quer && !g->quer)) g = seg;
+      }
+    }
     if (g) { g->pego = 1; g->refs++; } else esperar(s, 500);
     pthread_mutex_unlock(&s->trava);
     if (g) baixar(s, g);
@@ -545,7 +568,7 @@ static void servirSeg(LtSessao *s, int k, unsigned id) {
 }
 static void servirChave(LtSessao *s, int k, unsigned i) {
   char url[NV_MEDIA_URL_MAX] = "", copia[512]; const char *v[16]; RedePedido p = {0}; RedeResposta r = {0};
-  pthread_mutex_lock(&s->trava); if ((int)i < s->nChaves) snprintf(url, sizeof url, "%s", s->chaves[i]); pthread_mutex_unlock(&s->trava);
+  pthread_mutex_lock(&s->trava); if (i < (unsigned)s->nChaves) snprintf(url, sizeof url, "%s", s->chaves[i]); pthread_mutex_unlock(&s->trava);
   snprintf(copia, sizeof copia, "%s", s->cabs);
   p.url = url; p.cabecalhos = cabVetor(copia, v); p.prazo_ms = 15000; p.max_bytes = 4u << 20; p.seguir = 1;
   if (url[0]) rede_pedir(&p, &r);
