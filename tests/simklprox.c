@@ -244,6 +244,8 @@ static void regra(void) {
     // A second half the list keeps in the season watched.
     p.titulo = "Bonus"; p.data = "2020-03-01";
     OK(KAI() == 1 && r.t == 1 && r.e == 3 && r.mesma == 1, "same season: S%dE%d %d", r.t, r.e, r.mesma);
+    p.titulo = "Bonus Again"; p.data = "2020-03-08";
+    OK(KAI() == 0, "do not skip an unwatched row inside the same season");
     // An episode in the middle of an entry never steps over anything.
     p = (SimklProxPedido){ "tt9", 1, 3, 0, e, 2, 1, "Back", "2021-01-01" };
     OK(KAI() == 0, "only for a first episode: S%dE%d", r.t, r.e);

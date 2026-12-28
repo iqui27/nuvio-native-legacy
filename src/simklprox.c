@@ -58,7 +58,12 @@ int simklprox_escolher(const SimklProxPedido *p, SimklepsFonte fonte, const Simk
     for (int sobra = 0; prox >= 0; sobra++) {
       const SimklepsLinha *l = &lista->l[prox];
       int daMesma = fim >= 0 && l->t == lista->l[fim].t;
-      if (simkleps_mesmo(p->data, p->titulo, l->data, l->nome) == 1 && !eOutra(p, lista, prox)) { r->mesma = daMesma; break; }
+      if (simkleps_mesmo(p->data, p->titulo, l->data, l->nome) == 1 && !eOutra(p, lista, prox)) {
+        // Only a season boundary can justify skipping trailing bonuses.
+        if (sobra && daMesma) prox = -1;
+        else r->mesma = daMesma;
+        break;
+      }
       prox = daMesma && sobra < SOBRA_MAX ? simkleps_proximo(lista, prox) : -1;
     }
   }

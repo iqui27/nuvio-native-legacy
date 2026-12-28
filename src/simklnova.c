@@ -326,11 +326,33 @@ static void limpar(char *c, char por) {
 
 // The whole of a JSON object or array, and not half of it or some other page (a
 // network's login, an error): those say nothing about the show.
-static int inteiro(const char *c, char abre, char fecha) {
-  const char *f = c + strlen(c);
-  while (*c == ' ' || *c == '\n' || *c == '\r' || *c == '\t') c++;
-  while (f > c && (f[-1] == ' ' || f[-1] == '\n' || f[-1] == '\r' || f[-1] == '\t')) f--;
-  return *c == abre && f - c > 1 && f[-1] == fecha;
+static int inteiro(const char *c, char raiz) {
+  const char *espacos = " \n\r\t";
+  char fecha[64];
+  size_t n = 0;
+  c += strspn(c, espacos);
+  if (raiz == '[' && !strncmp(c, "null", 4)) {
+    c += 4;
+    return c[strspn(c, espacos)] == 0;
+  }
+  if (*c != raiz) return 0;
+  // A closing brace may belong to a nested object in a truncated response.
+  for (; *c; c++) {
+    if (*c == '"') {
+      for (c++; *c && *c != '"'; c++) if (*c == '\\' && c[1]) c++;
+      if (!*c) return 0;
+    } else if (*c == '{' || *c == '[') {
+      if (n == sizeof fecha) return 0;
+      fecha[n++] = *c == '{' ? '}' : ']';
+    } else if (*c == '}' || *c == ']') {
+      if (!n || *c != fecha[n - 1]) return 0;
+      if (--n == 0) {
+        c++;
+        return c[strspn(c, espacos)] == 0;
+      }
+    }
+  }
+  return 0;
 }
 
 static int temId(const char *corpo) {   // the show's page always has its own id
@@ -344,7 +366,7 @@ static int primeiroLer(const SimklNovaFontes *f, Ligada *l) {
   int st = 0;
   snprintf(caminho, sizeof caminho, "/anime/episodes/%lld", l->simkl);
   corpo = f->pedir(f->ctx, caminho, &st);
-  if (corpo ? !inteiro(corpo, '[', ']') && strncmp(corpo, "null", 4) : st != 404) { free(corpo); return 0; }
+  if (corpo ? !inteiro(corpo, '[') : st != 404) { free(corpo); return 0; }
   l->tmdb = l->tvdb = (SimklepsPar){ -1, -1 };
   for (const char *p = corpo ? js_raiz_array(corpo) : NULL; p && *p == '{'; p = js_prox(js_fim(p))) {
     const char *pf = js_fim(p);
@@ -410,7 +432,7 @@ static int olhar(const Passe *p, const Serie *s, Salva *a) {
   snprintf(caminho, sizeof caminho, "/anime/%lld", s->ultima->simkl);
   if (!f->vivo(f->ctx)) return 0;
   corpo = f->pedir(f->ctx, caminho, &st);
-  if (corpo ? !inteiro(corpo, '{', '}') || !temId(corpo) : st != 404) { free(corpo); return 0; }
+  if (corpo ? !inteiro(corpo, '{') || !temId(corpo) : st != 404) { free(corpo); return 0; }
   n = corpo ? ligadasLer(corpo, s, p->it, p->n, lig, &nova.ligadas) : 0;
   free(corpo);
   nova.confere = agora + DIA;

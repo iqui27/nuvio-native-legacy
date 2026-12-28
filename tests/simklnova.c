@@ -417,8 +417,10 @@ static void centenas(void) {
 static void estranhas(void) {
   // A page of the network's own (a hotel's login), an error or half an answer
   // instead of Simkl's: as no answer.
-  static const char *ruins[] = { "<html><body>Log in</body></html>", "{\"error\":\"x\"}", "", "{\"title\":\"x\",\"ids\":{\"simkl\":100},\"relations\":[{\"year\":2026,\"anime_" };
-  for (int i = 0; i < 4; i++)
+  static const char *ruins[] = { "<html><body>Log in</body></html>", "{\"error\":\"x\"}", "", "{\"title\":\"x\",\"ids\":{\"simkl\":100},\"relations\":[{\"year\":2026,\"anime_",
+                                 "{\"ids\":{\"simkl\":100}", "[{\"ids\":[1]", "nullx" };
+  OK(inteiro(" {\"title\":\"\\\"}][\", \"ids\":{}} \n", '{'), "escaped quote and brackets in a title");
+  for (int i = 0; i < (int)(sizeof ruins / sizeof *ruins); i++)
     for (int qual = 0; qual < 2; qual++) {
       edgerunners("2026-12-23T12:00:00Z"); passar();
       agora += 7 * DIA + 1;
