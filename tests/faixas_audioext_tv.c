@@ -411,7 +411,8 @@ void video_tpk_tba_soltar(void) { }
 void video_velocidade(int centesimos) { }
 int video_velocidade_atual(void) { static int z; return z; }
 int video_velocidade_bloqueada(void) { static int z; return z; }
-int video_velocidade_suportada(void) { static int z; return z; }
+static int velocidadeTeste;
+int video_velocidade_suportada(void) { return velocidadeTeste; }
 int xtream_url_limitada(const char *url) { static int z; return z; }
 #pragma GCC diagnostic pop
 
@@ -580,6 +581,34 @@ int main(void) {
   audioext_inicio_reproducao(curVideoUrl);
 
 #ifdef NV_ANDROID
+  /* The new TV sheet lays out the delay card alone or next to speed. */
+  osdNovoTeste = 1; mockAtrasoSup = 1; totalSources = 1;
+  for (velocidadeTeste = 0; velocidadeTeste <= 1; velocidadeTeste++) {
+    faixas_abrir_em(0);
+    tecla(SDLK_DOWN);
+    if (velocidadeTeste) tecla(SDLK_RIGHT);
+    CHECA(hub.foco == HI_AATRASO, "delay reachable in either layout");
+    tecla(SDLK_RETURN);
+    CHECA(hub.regua == HI_AATRASO && !strcmp(hubTitulo(), "Atraso do áudio"), "OK opens audio ruler");
+    tecla(SDLK_RIGHT);
+    CHECA(mockAtrasoMs == 50, "preview +50 ms");
+    tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_RETURN);
+    CHECA(!hub.regua && mockAtrasoMs == -50 && hub.foco == HI_AATRASO, "OK keeps delay and focus");
+    tecla(SDLK_RETURN);
+    for (int j = 0; j < 103; j++) tecla(SDLK_RIGHT);
+    CHECA(mockAtrasoMs == 5000 && hubRegI() == hubRegN() - 1, "upper bound");
+    for (int j = 0; j < 205; j++) tecla(SDLK_LEFT);
+    CHECA(mockAtrasoMs == -5000 && !hubRegI(), "lower bound");
+    tecla(SDLK_ESCAPE);
+    CHECA(mockAtrasoMs == -50 && aberta && !hub.regua, "Back restores exact previous delay");
+    hubAtivarPt(HI_AATRASO, 0); hubRegClique(1, HI_AATRASO); hubRegClique(0, HI_AATRASO);
+    CHECA(mockAtrasoMs == 0 && !hub.regua, "pointer also adjusts and confirms");
+    tecla(SDLK_RETURN); mockAtrasoSup = 0; tecla(SDLK_RIGHT);
+    CHECA(!hub.regua && !mockAtrasoMs, "unsupported output closes the ruler safely");
+    tecla(SDLK_ESCAPE); mockAtrasoSup = 1;
+  }
+  osdNovoTeste = velocidadeTeste = mockAtrasoSup = 0;
+  OK("new TV audio delay ruler, preview, bounds, undo and output loss");
   /* 0. The setting is off out of the box: the switch is still on the sheet
    * while there are other sources, and OK on it turns the setting on. */
   mockExt = 0;

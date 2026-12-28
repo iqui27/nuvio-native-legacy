@@ -536,6 +536,7 @@ static int osdnPressionado;
 // ESQUERDA/DIREITA muda de significado (procura, em vez de trocar de foco).
 static int   barraFoco = 0;
 static int   visivel = 0;          // alvo dos controles (1 = em pe)
+static int   recolhidosPorVoltar;  // um novo toque ja pode sair durante a animacao
 static float anim = 0.0f;          // 0..1 seguindo `visivel`, por mola
 // SO A BARRA (#128). A busca que comeca com os controles escondidos (#121)
 // sobe so o trilho e o tempo: titulo, botoes, relogio e selos continuam fora,
@@ -2030,7 +2031,15 @@ static void erroCausaDoPlayer(void) {
       int acao = erroAcaoDoVeredito(v->regra);
       const char *l2 = (acao == FAROL_A_PLAYER_EXTERNO && v->regra->acao != FAROL_A_PLAYER_EXTERNO)
                          ? FT_L2_PLAYER_EXTERNO : v->regra->l2;
-      snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n(v->regra->l1));
+      const char *l1 = v->regra->l1;
+      if (v->regra->codigo == FAROL_C_ADDON_NENHUM) {
+        // O player abre Fontes, nunca a instalacao pelo celular. Uma lista
+        // obtida por outro caminho tambem pode existir sem addons instalados.
+        if (stream_n() > 0) l1 = "Não foi possível abrir a fonte";
+        l2 = erroTemProxima() ? "Tente a próxima fonte ou abra Fontes para escolher outro formato."
+                              : "Abra Fontes para escolher outra opção ou recarregar.";
+      }
+      snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n(l1));
       snprintf(erroDica, sizeof erroDica, "%s", i18n(l2));
 #ifndef RESOLVER_TESTE
       if (debrid_recusa) {
@@ -3660,6 +3669,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
     // A grade EPG comeca a baixar ja: o banner "agora/a seguir" do OSD e o
     // overlay do guia dependem dela. Idempotente.
     if (canalSessao) { guia_carregar(); epg_iniciar(); } }
+  recolhidosPorVoltar = 0;
   tocando = 1; pausaPessoa = 0; retomandoSalto = 0; visivel = 1; anim = 0.0f; entrada = 0.0f; soBarra = 0; cheio = 1.0f; fileira = 1.0f; seekAnim = 0.0f;
   seekCurva = (PlrCurvaAnim){0}; capFocoCurva = (PlrCurvaAnim){0};
   skipCurva = (PlrCurvaAnim){0}; rebufCurva = (PlrCurvaAnim){0};
@@ -4282,6 +4292,9 @@ static void dvTelaAtualizar(float dt, Uint32 agora) {
 void player_definir_retomada_fonte(double segundos) {
   if ((aberto || mini) && !ehCanal() && isfinite(segundos) && segundos >= 0.0)
     retomarFonteSeg = segundos;
+}
+double player_retomada_fonte_pendente(void) {
+  return (aberto || mini) && !ehCanal() && !retomadaAplicada ? retomarFonteSeg : -1.0;
 }
 void player_definir_fonte(const char *url) {
   if ((!aberto && !mini) || !url || !*url) return;
@@ -6605,6 +6618,7 @@ int player_janela_proximo(double antecedencia) {
 // aparelho nao existe comando que aconteca com a barra escondida sem trazer a
 // barra junto — o usuario precisa ver o efeito do que apertou.
 static void acordar(void) {
+  recolhidosPorVoltar = 0;
   if (!visivel && osdRevela()) osdnReiniciar();
   abrecine_acordou(&cine, player_carregando()); visivel = 1; ultimoInput = SDL_GetTicks();
 }
@@ -8109,6 +8123,7 @@ void player_evento(const SDL_Event *e) {
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE) {
     // Back dismisses exactly one layer. Loading/buffering keeps its exit path.
+    if (e->key.repeat) return;
     if (pausao_voltar()) return;
     if (pausao_visivel()) { pausao_dispensar(); acordar(); return; }
     if (!erroFonte && !player_carregando() && !video_bufferando_ms()) {
@@ -8119,11 +8134,15 @@ void player_evento(const SDL_Event *e) {
         if (soBarra) esconderControles();
         return;
       }
-      if (visivel || anim > 0.004f) {
+      // app_evento ja filtra a tecla mantida. A saida automatica da barra
+      // ainda consome o primeiro Voltar, a pedida por Voltar nao consome dois.
+      if (visivel || (anim > 0.004f && !recolhidosPorVoltar)) {
         esconderControles();
+        recolhidosPorVoltar = 1;
         intro_botao_esconder(monoSeg());
         return;
       }
+      recolhidosPorVoltar = 0;
       // CANAL ATRASADO: Voltar leva ao vivo e o seguinte sai. O prazo garante a
       // saida mesmo que a TV recuse o salto e o atraso continue la.
       if (ehCanal() && avAtrasoS(SDL_GetTicks()) >= AV_ATRASO_BOTAO_S &&
@@ -9668,6 +9687,7 @@ void player_atualizar(float dt, Uint32 agora) {
 
   { int red = playerAnimReduzida();
     int osdAlvo = visivel && !opcoesAberta() && !central_aberta();
+    if (visivel || anim <= 0.004f) recolhidosPorVoltar = 0;
     // M2: a barra sozinha entra em 320 ms expo-out e sai em 180 ms ease-in; os
     // controles inteiros, e a promocao da barra a eles, seguem na mola (M1).
     anim = soBarra || red ? passoCurvaAnim(&soBarraCurva, anim, osdAlvo, PLR_CURVA_ABRE_MS, PLR_CURVA_FECHA_MS, dt, red)

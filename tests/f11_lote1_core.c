@@ -5,6 +5,7 @@
 #include "dados.h"
 #include "central.h"
 #include "plrilha.h"
+#include "relogiocap.h"
 #include "cenas.h"
 #include "estatvivoui.h"
 #include "perfis.h"
@@ -278,6 +279,41 @@ static int findSpyBar(SpyAlvo *out) {
   return 0;
 }
 
+static void testeRetomadaPendente(void) {
+  int aplicada = retomadaAplicada;
+  double alvo = retomarFonteSeg;
+  player_definir_retomada_fonte(1122.5);
+  retomadaAplicada = 0;
+  assert(player_retomada_fonte_pendente() == 1122.5);
+  retomadaAplicada = 1;
+  assert(player_retomada_fonte_pendente() < 0.0);
+  retomadaAplicada = aplicada; retomarFonteSeg = alvo;
+}
+
+static void testeFalhaSemAddon(void) {
+  static Stream st[2];
+  for (int i = 0; i < 2; i++) {
+    snprintf(st[i].url, sizeof st[i].url, "https://example.invalid/%d.mkv", i);
+    st[i].altura = 1080; st[i].fileIdx = -1;
+  }
+  for (int n = 0; n <= 2; n++) {
+    char dica[640], corpo[640];
+    stream_definir_lista(st, n);
+    if (n) stream_definir_atual(0);
+    player_erro_fonte();
+    erroDicaTv(dica, sizeof dica); erroCorpoExibido(corpo, sizeof corpo);
+    assert(!strstr(dica, "celular") && !strstr(corpo, "celular"));
+    assert(erroBotaoTipo(0) == (n == 2 ? ERRO_BTN_PROXIMA : ERRO_BTN_FONTES));
+    assert(strstr(dica, n == 2 ? "próxima fonte" : "Abra Fontes"));
+    assert((strstr(erroTitulo, "Falta um add-on") != NULL) == !n);
+    player_limpar_erro_fonte();
+  }
+  player_erro_fonte_motivo("Falha específica", "Instrução específica");
+  assert(!strcmp(erroTitulo, "Falha específica") && !strcmp(erroDica, "Instrução específica"));
+  player_limpar_erro_fonte();
+  stream_definir_lista(st, 0);
+}
+
 static void testeAvaliacaoNoFim(void) {
   eofDesde = -1.0;
   assert(tempoEscolhaEof(1, 0) == 0);
@@ -378,6 +414,9 @@ int main(void) {
   }
 
   CatItem itemSer;
+  setupSeries(&itemSer, 1);
+  testeRetomadaPendente();
+  testeFalhaSemAddon();
   setupSeries(&itemSer, 1);
 
   // 1. Filme tocando com o OSD fechado: so o video, sem relogio (dono, 22/12/2026).
@@ -931,8 +970,8 @@ int main(void) {
       plrilha_desenhar(mockNow);
       assert(plrilha_rect(&rp) == 1);
       // Geometria da capsula D21 (abertura): ancora direita e altura fixas.
-      assert(fabsf(rp.x + rp.w - 1872.0f) <= 2.0f);
-      assert(fabsf(rp.y - 31.0f) <= 1.0f && fabsf(rp.h - 64.0f) <= 1.0f);
+      assert(fabsf(rp.x + rp.w - (NV_TELA_W - REL_MARGEM_D)) <= 2.0f);
+      assert(fabsf(rp.y - REL_TOPO) <= 1.0f && fabsf(rp.h - REL_H) <= 1.0f);
       mockNow += 70;
       plrilha_relogio_p0(1.0f);
       plrilha_desenhar(mockNow);

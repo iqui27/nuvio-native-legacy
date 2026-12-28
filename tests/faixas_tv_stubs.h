@@ -1,5 +1,6 @@
 // A folha nova da TV (faixas_folha_tv.inc, faixas_estilo_tv.inc) fica desligada nestes testes:
 // so precisa ligar o executavel. Inclua depois de "../src/faixas.c".
+// Excecao: faixas_audioext_tv.c liga a folha com osdNovoTeste para testar a regua de audio.
 const int VEL_LISTA[VEL_N] = { 75, 100, 125, 150, 175, 200 };
 int addons_legendas_busca_manual(int p) { (void)p; return 0; }
 __attribute__((weak)) int ajustes_audio_offset_ms(void) { return 0; }
@@ -25,7 +26,8 @@ void legendasui_sync_agir(void) {}
 float marca_linha_tinta(FormatoMarca f, float x, float y, float c, float t, float a) { (void)f; (void)x; (void)y; (void)c; (void)t; (void)a; return 0; }
 int marca_som(const char *c) { (void)c; return -1; }
 const VideoLegendaEstilo *player_leg_estilo_padrao(void) { static VideoLegendaEstilo e; return &e; }
-int player_osd_novo(void) { return 0; }
+static int osdNovoTeste;
+int player_osd_novo(void) { return osdNovoTeste; }
 void plrui_amostra(GfxRect r, float raio, unsigned c, float a) { (void)r; (void)raio; (void)c; (void)a; }
 void plrui_foco_lista(GfxRect r, float raio, float a) { plrui_linha_foco(r, raio, a); }
 PlruiSobre plrui_sobre_ini(int on) { PlruiSobre s = { 0, 1.0f }; (void)on; return s; }

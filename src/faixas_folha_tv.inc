@@ -9,7 +9,7 @@ enum { HI_LEG = 1, HI_ATRASO, HI_SYNC, HI_SEG, HI_BUSCA, HI_TODAS, HI_ESTILO, HI
 typedef struct { int id, lin; GfxRect r; } HubCel;
 static struct {
   int pag, volta;              // a folha aberta; de qual delas se saiu para uma lista (0 = nenhuma)
-  int foco, regua;             // o item em foco; regua aberta (HI_ATRASO, HI_VEL, HI_VOL)
+  int foco, regua;             // o item em foco; regua aberta (HI_ATRASO, HI_AATRASO, HI_VEL, HI_VOL)
   int antes;                   // o valor de antes da regua, para o Voltar
   int pend; Uint32 pendEm;     // faixa escolhida nas setas: aplica quando a mao para
   Legenda ext; int temExt;     // a ultima legenda de addon em uso, para a seta voltar nela
@@ -128,34 +128,66 @@ int faixas_previa_estilo(void) { return faixas_estilo_topo() && hub.regua != HI_
 static int hubReguaFechou(void) { return hub.regua == HI_ATRASO && ctl < 0 && hubVoltar(); }
 
 // --- regua de valores soltos (velocidade e volume) ---------------------------------
-static int hubRegN(void) { return hub.regua == HI_VEL ? VEL_N : 21; }
+enum { HB_AUDIO_ZERO = VIDEO_AUDIO_ATRASO_MAX_MS / VIDEO_AUDIO_ATRASO_PASSO_MS };
+static int hubRegN(void) {
+  if (hub.regua == HI_AATRASO) return 2 * HB_AUDIO_ZERO + 1;
+  return hub.regua == HI_VEL ? VEL_N : 21;
+}
 static int hubRegI(void) {
+  if (hub.regua == HI_AATRASO) return HB_AUDIO_ZERO + atrasoMs() / VIDEO_AUDIO_ATRASO_PASSO_MS;
   if (hub.regua == HI_VEL) { int v = video_velocidade_atual(); for (int i = 0; i < VEL_N; i++) if (VEL_LISTA[i] == v) return i; return 1; }
   return cacheboost_volume() / 10;
 }
+static void hubAtrasoTxt(int ms, char *b, size_t n) {
+  snprintf(b, n, ms > 0 ? "+%d ms" : "%d ms", ms);
+}
 static void hubRegTxt(int i, char *b, size_t n) {
+  if (hub.regua == HI_AATRASO) { hubAtrasoTxt((i - HB_AUDIO_ZERO) * VIDEO_AUDIO_ATRASO_PASSO_MS, b, n); return; }
   if (hub.regua == HI_VEL) { vel_rotulo(b, n, VEL_LISTA[i]); plrui_decimal(b); } else snprintf(b, n, "%d%%", i * 10);
 }
 static void hubRegVoltar(void) {
+  if (hub.regua == HI_AATRASO) {
+    if (atrasoVisivel() && atrasoMs() != hub.antes) video_audio_atraso_definir(hub.antes);
+    return;
+  }
   int g = 0;
   while (hubRegI() != hub.antes && g++ < 30) { if (hub.regua == HI_VEL) passoVelocidade(hub.antes > hubRegI() ? 1 : -1); else passoVolume(hub.antes > hubRegI() ? 1 : -1); }
+}
+static void hubRegPasso(int d) {
+  if (hub.regua == HI_AATRASO) passoAtrasoAudio(d);
+  else if (hub.regua == HI_VEL) passoVelocidade(d);
+  else if (hub.regua == HI_VOL) passoVolume(d);
+}
+static void hubRegClique(int d, int id) {
+  if (!aberta || !hub.pag || hub.regua != id) return;
+  if (d) hubRegPasso(d);
+  else hub.regua = 0;
 }
 static void hubRegua(GfxRect c, float a, float dt) {
   float cx = c.x + c.w - HB_W * .5f, y = c.y + 150.0f, px = hub.regua == HI_VEL ? 104.0f : 34.0f, ar, ag, ab; char b[32];
   int n = hubRegN(), at = hubRegI(), pad = hub.regua == HI_VEL ? 1 : 10;
+  if (hub.regua == HI_AATRASO) pad = HB_AUDIO_ZERO;
   for (int i = 0; hub.regua == HI_VEL && i < VEL_N; i++) if (VEL_LISTA[i] == VEL_NORMAL) pad = i;
   hub.reg = anim_mola(hub.reg, (float)at, dt, NV_MOLA_FOCO);
   ajustes_acento_marca(&ar, &ag, &ab);
-  hubRegTxt(at, b, sizeof b); ftv_texto(TXT_ILHA_TITULO, b, cx, c.y + 46, 420, 2, 0, 1, a);
+  if (hub.regua == HI_AATRASO) hubAtrasoTxt(atrasoMs(), b, sizeof b);
+  else hubRegTxt(at, b, sizeof b);
+  ftv_texto(TXT_ILHA_TITULO, b, cx, c.y + 46, hub.regua == HI_AATRASO ? 260 : 420, 2, 0, 1, a);
   { char p[24], t[64]; hubRegTxt(pad, p, sizeof p); snprintf(t, sizeof t, "%s  %s", i18n("Padrão"), p); ftv_texto(TXT_G22M, t, cx, c.y + 90, 420, 2, 0, .66f, a); }
   ftv_icone("pl_chevron-left", cx - 176, c.y + 46, 32, 0, at > 0 ? .92f : .22f, a);
   ftv_icone("pl_chevron-right", cx + 144, c.y + 46, 32, 0, at < n - 1 ? .92f : .22f, a);
-  for (int i = 0; i < n; i++) {
+  if (a > .99f && ponteiro_ativo()) {
+    for (int d = -1; d <= 1; d++)
+      ponteiro_alvo(cx + 160 * d - 60, c.y + 8, 120, 76, NULL, hubRegClique, d, hub.regua);
+  }
+  // So os tracos no alcance do degradê. A regua de audio tem 201 posicoes.
+  int inicio = (int)fmaxf(0.0f, hub.reg - 340.0f / px);
+  for (int i = inicio; i < n && (float)i <= hub.reg + 340.0f / px; i++) {
     float d = ((float)i - hub.reg) * px, q = 1.0f - anim_clamp((fabsf(d) - 210.0f) / 130.0f, 0, 1); int maior = hub.regua == HI_VEL || i % 5 == 0;
     if (q < .01f) continue;
     gfx_cor((GfxRect){ cx + d - 1.5f, y - (maior ? 18 : 9), maior ? 3 : 2, maior ? 36 : 18 }, .04f, 1, 1, 1, a * q * (maior ? .84f : .38f));
     if (i == pad) gfx_cor((GfxRect){ cx + d - 3, y + 24, 6, 6 }, .5f, 1, 1, 1, a * q * .74f);
-    if (maior) { hubRegTxt(i, b, sizeof b); ftv_texto(TXT_G20M, b, cx + d, y + 46, 90, 2, 0, .66f, a * q); }
+    if (maior) { hubRegTxt(i, b, sizeof b); ftv_texto(TXT_G20M, b, cx + d, y + 46, hub.regua == HI_AATRASO ? 120 : 90, 2, 0, .66f, a * q); }
   }
   gfx_cor((GfxRect){ cx - 2.5f, y - 28, 5, 56 }, .045f, ar, ag, ab, a);
   etvAjuda(cx, c.y + 250, a);
@@ -174,6 +206,9 @@ static void hubAgir(int id) {
     case HI_ESTILO: hubSair(); coluna = FX_COL_ESTILO; ctl = ctlVis = -1; ctlAnim = 0.0f; break;
     case HI_IRAUDIO: hubIr(HB_AUDIO); break;
     case HI_IRLEG: hubIr(HB_LEGENDAS); video_sondar_mkv_agora(); break;
+    case HI_AATRASO:
+      if (!atrasoVisivel()) break;
+      hub.regua = id; hub.antes = atrasoMs(); hub.reg = (float)hubRegI(); break;
     case HI_VEL: if (!velFocavel()) break;   // fall through
     case HI_VOL: hub.regua = id; hub.antes = hubRegI(); hub.reg = (float)hub.antes; break;
     case HI_NOITE: { int max = modonoite_capacidade() == MN_CAP_PROCESSA ? 2 : 1; if (ajustes_modo_noite() >= max) passoNoite(-2); else passoNoite(1); break; }
@@ -194,9 +229,10 @@ static void hubTecla(const SDL_Event *e) {
   int voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE, ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
   if (e->type != SDL_KEYDOWN) return;
   if (hub.regua) {
-    if (voltar) { hubRegVoltar(); hub.regua = 0; }
+    if (hub.regua == HI_AATRASO && !atrasoVisivel()) hub.regua = 0;
+    else if (voltar) { hubRegVoltar(); hub.regua = 0; }
     else if (ok && !e->key.repeat) hub.regua = 0;
-    else if (k == SDLK_LEFT || k == SDLK_RIGHT) { int d = k == SDLK_RIGHT ? 1 : -1; if (hub.regua == HI_VEL) passoVelocidade(d); else passoVolume(d); }
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) hubRegPasso(k == SDLK_RIGHT ? 1 : -1);
     return;
   }
   if (voltar) { if (hub.pend >= 0) hubAplicar(); aberta = 0; return; }
@@ -272,7 +308,7 @@ static void hubTextos(int id, char *rot, char *val, char *sub, size_t n) {
       snprintf(rot, n, "%s", i18n("Modo noite")); snprintf(val, n, "%s", i18n(!v ? "Desligado" : proc ? (v > 1 ? "Forte" : "Leve") : "Ligado")); break; }
     case HI_VOL: snprintf(rot, n, "%s", i18n("Volume")); snprintf(val, n, "%d%%", cacheboost_volume()); snprintf(sub, n, "%s", i18n("Só neste vídeo")); break;
     case HI_OUTRA: snprintf(rot, n, "%s", i18n("Áudio de outra versão")); snprintf(val, n, "%s", i18n(audioOutraVersao() ? "Ligado" : "Desligado")); break;
-    case HI_AATRASO: snprintf(rot, n, "%s", i18n("Atraso")); snprintf(val, n, "%+d ms", atrasoMs()); break;
+    case HI_AATRASO: snprintf(rot, n, "%s", i18n("Atraso")); hubAtrasoTxt(atrasoMs(), val, n); break;
     default: break;
   }
 }
@@ -369,5 +405,13 @@ static void hubCorpo(GfxRect c, float a) {
     ftv_item_fim();
   }
 }
-static float hubAltura(void) { HubCel c[HB_MAX]; float h, y; if (hub.regua) return 284.0f; hubMontar(c, &h, &y); return h; }
-static const char *hubTitulo(void) { return i18n(hub.regua == HI_VEL ? "Velocidade" : hub.regua == HI_VOL ? "Volume" : hub.pag == HB_AUDIO ? "Áudio" : "Legendas"); }
+static float hubAltura(void) {
+  HubCel c[HB_MAX]; float h, y;
+  if (hub.regua == HI_AATRASO && !atrasoVisivel()) hub.regua = 0;
+  if (hub.regua) return 284.0f;
+  hubMontar(c, &h, &y); return h;
+}
+static const char *hubTitulo(void) {
+  if (hub.regua == HI_AATRASO) return i18n("Atraso do áudio");
+  return i18n(hub.regua == HI_VEL ? "Velocidade" : hub.regua == HI_VOL ? "Volume" : hub.pag == HB_AUDIO ? "Áudio" : "Legendas");
+}

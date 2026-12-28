@@ -65,12 +65,18 @@ int main(int argc, char **argv) {
   return 0;
 #endif
   assert(!strcmp(CHAVE[lado], "plrBotoesLadoLocal") && !strcmp(CHAVE[info], "plrInfoPosLocal"));
+  assert(!strcmp(CHAVE[AJ_RELOGIO_PESO], "relogioPesoLocal"));
+  assert(!ajustes_relogio_negrito());
+  assert(ajustes_op_definir(AJ_RELOGIO_PESO, 1) && ajustes_relogio_negrito());
   assert(!ajustes_player_botoes_esquerda() && !ajustes_player_info_acima());
   assert(ajustes_plr_formato() == PLR_FMT_MARCAS && ajustes_plr_formato_pos() == PLR_POS_CANTO);
   assert(ajustes_op_definir(AJ_PLR_FORMATO_POS, PLR_POS_ABAIXO));
   editar(lado);
   assert(ajustes_player_botoes_esquerda() && !ajustes_player_info_acima());
   editar(info);
+  assert(ajustes_player_botoes_esquerda() && ajustes_player_info_acima());
+  assert(ajustes_relogio_negrito());
+  assert(ajustes_op_definir(AJ_RELOGIO_PESO, 0) && !ajustes_relogio_negrito());
   assert(ajustes_player_botoes_esquerda() && ajustes_player_info_acima());
   assert(ajustes_plr_formato_pos() == PLR_POS_ABAIXO);
 

@@ -297,6 +297,8 @@ void player_definir_fonte(const char *url);
 // quando a sessao foi iniciada com "Assistir do comeco". Chamar antes de parar.
 // Zero e um ponto valido (a pessoa voltou ao inicio), nao retomada ausente.
 void player_definir_retomada_fonte(double segundos);
+// Alvo da troca antes de o player aplicar a retomada. -1 se nao ha alvo pendente.
+double player_retomada_fonte_pendente(void);
 // Recarga manual do VOD (o botao da ilha/transporte): repassa ao backend e,
 // se a carga foi aceita, rearma o ciclo FE_ABRIR/FE_PRONTO da fonte corrente.
 // Devolve 0 quando o backend recusa — o chamador avisa "Indisponível agora".
