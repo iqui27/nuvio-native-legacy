@@ -274,7 +274,7 @@ int canallista_jogo_rever(int idx) {
   const EspLance *l = idx >= 0 ? esportes_lance(idx) : NULL;
   if (idx < 0) { jgMostra = 1; return 1; }
   if (l && l->hora && player_canal_rever((int)(time(NULL) - jgHora(l)))) { jgRevendo = idx; return 1; }
-  player_toast(i18n("Esta TV não guardou este trecho do canal"), 2600);
+  player_toast_ex(i18n("Esta TV não guardou este trecho do canal"), 2600, "aj_history", PLR_TOM_LIMITE);
   return 0;
 }
 
@@ -312,7 +312,7 @@ static int jtGol(void) {
 }
 static void jtGolDefinir(int v) {
   char a[32], b[8]; jtGol(); snprintf(a, sizeof a, "jogo-gol-p%d.txt", jtGolLido); snprintf(b, sizeof b, "%d", v);
-  if (dados_gravar(a, b)) jtGolV = v; else player_toast(i18n("Não foi possível salvar"), 2600);
+  if (dados_gravar(a, b)) jtGolV = v; else player_toast_ex(i18n("Não foi possível salvar"), 2600, "aj_circle-alert", PLR_TOM_ERRO);
 }
 static int jgTrocaSozinho(void) { return jtGol() == JT_TROCAR && canallista_tem_jogo() && jgGol.canal >= 0; }
 static int jgGolOk(void);
@@ -430,7 +430,7 @@ static void jgOk(void) {
   }
   if (jgAba == JA_OUTROS) {
     int c = jgOutroCanal[jgFoco];
-    if (c < 0) { player_toast(i18n("Nenhum canal seu está passando este jogo"), 2600); return; }
+    if (c < 0) { player_toast_ex(i18n("Nenhum canal seu está passando este jogo"), 2600, "aj_tv", PLR_TOM_LIMITE); return; }
     if (guia_lista_item(c, &pedido.item)) pedir(CL_P_FICAR, 1);
     canallista_fechar(); return;
   }
@@ -440,7 +440,7 @@ static void jgOk(void) {
   { const EspLance *l = esportes_lance(jgIdx[jgFoco]);
     int atras = l->hora ? (int)(time(NULL) - l->hora) + 20 - JG_LUGAR : 0;
     if (atras > 0 && player_canal_rever(atras)) jgRevendo = jgIdx[jgFoco];
-    else player_toast(i18n("Esta TV não guardou este trecho do canal"), 2600); }
+    else player_toast_ex(i18n("Esta TV não guardou este trecho do canal"), 2600, "aj_history", PLR_TOM_LIMITE); }
 }
 static int jgTecla(SDL_Keycode k, int repete) {
   int n = jgItens();
