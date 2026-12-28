@@ -32,6 +32,7 @@ import {
   obterResumoCustos,
   salvarOrcamento,
 } from "./ia-custos.js";
+import { ehErroDeBanco, ErroBancoIndisponivel, MENSAGEM_BANCO_INDISPONIVEL } from "./ia-erros.js";
 import { obterMetricasFarol } from "./ia-farol-metricas.js";
 import { obterVisaoGeral } from "./ia-telemetria.js";
 
@@ -75,7 +76,35 @@ function extrairRefCaminho(rota, prefixo, sufixo = "") {
   return normalizarSegredoRef(resto);
 }
 
-export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Date.now() / 1000) } = {}) {
+// Consulta de lista: com o banco fora, responde 200 com `banco_indisponivel`
+// (mesmo contrato de custos e visao geral), nunca uma lista vazia que parece real.
+async function lerOuIndisponivel(ler) {
+  try {
+    return { itens: await ler(), indisponivel: null };
+  } catch (err) {
+    if (!(err instanceof ErroBancoIndisponivel)) throw err;
+    return {
+      itens: [],
+      indisponivel: { status: "unavailable", banco_indisponivel: true, mensagem: MENSAGEM_BANCO_INDISPONIVEL },
+    };
+  }
+}
+
+export async function rotaAdminApi(req, env, url, opcoes = {}) {
+  try {
+    return await rotearAdminApi(req, env, url, opcoes);
+  } catch (err) {
+    if (!ehErroDeBanco(err)) throw err;
+    return respostaJsonAdmin({
+      erro: "banco_indisponivel",
+      detalhe: err instanceof ErroBancoIndisponivel
+        ? "O banco de dados não respondeu. Nada foi alterado."
+        : "O banco de dados falhou no meio da operação. Confira os valores antes de tentar de novo.",
+    }, 503);
+  }
+}
+
+async function rotearAdminApi(req, env, url, { agora = () => Math.floor(Date.now() / 1000) } = {}) {
   const rota = url.pathname;
   const metodo = req.method.toUpperCase();
   const ehHttps = url.protocol === "https:";
@@ -243,8 +272,8 @@ export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Dat
   }
 
   if (rota === "/admin/api/tarifas" && metodo === "GET") {
-    const tarifas = await listarTarifas(env);
-    return respostaJsonAdmin({ tarifas });
+    const { itens, indisponivel } = await lerOuIndisponivel(() => listarTarifas(env, { estrito: true }));
+    return respostaJsonAdmin({ tarifas: itens, ...indisponivel });
   }
 
   if (rota === "/admin/api/tarifas" && metodo === "POST") {
@@ -345,8 +374,11 @@ export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Dat
   if ((rota === "/admin/api/segredos" || rota === "/admin/api/chaves") && metodo === "GET") {
     const ambParam = url.searchParams.get("ambiente") || "";
     const ambiente = ambParam ? normalizarAmbiente(ambParam, "") : "";
-    const lista = await listarSegredos(env, { ambiente });
+    const { itens: lista, indisponivel } = await lerOuIndisponivel(
+      () => listarSegredos(env, { ambiente, estrito: true })
+    );
     return respostaJsonAdmin({
+      ...indisponivel,
       ambiente: ambiente || "todos",
       segredos: lista,
       chaves: lista,
@@ -466,12 +498,13 @@ export async function rotaAdminApi(req, env, url, { agora = () => Math.floor(Dat
 
   // --- Auditoria -----------------------------------------------------------
   if (rota === "/admin/api/auditoria" && metodo === "GET") {
-    const itens = await listarAuditoria(env, {
+    const { itens, indisponivel } = await lerOuIndisponivel(() => listarAuditoria(env, {
+      estrito: true,
       ambiente: url.searchParams.get("ambiente") || "",
       acao: url.searchParams.get("acao") || "",
       limite: url.searchParams.get("limite") || 100,
-    });
-    return respostaJsonAdmin({ itens });
+    }));
+    return respostaJsonAdmin({ itens, ...indisponivel });
   }
 
   return respostaJsonAdmin({ erro: "rota_admin_desconhecida" }, 404);

@@ -36,6 +36,8 @@ const TIPOS_MIME = Object.freeze({
   ".svg": "image/svg+xml; charset=utf-8",
   ".png": "image/png",
   ".ico": "image/x-icon",
+  ".woff2": "font/woff2",
+  ".txt": "text/plain; charset=utf-8",
 });
 
 // Headers estritos de seguranca para o painel estatico (sem CORS * e sem inline scripts/styles).

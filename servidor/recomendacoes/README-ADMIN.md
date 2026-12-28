@@ -44,29 +44,34 @@ Opções úteis:
 4. Clique em **Sair** e entre com o **Token Admin** → recebe cookie HMAC `HttpOnly; SameSite=Strict; Path=/admin` e libera todas as ações administrativas.
 
 ### B. Visão Geral + Farol “Escolheu e assistiu por 10 min”
-1. Na aba **Visão Geral**, filtre por período (`Hoje`, `7 dias`, `30 dias`, `Mês`), recurso, provedor e modelo.
-2. Confira os **5 recursos separados**: `Busca do Farol`, `Assistente do Farol`, `Seleção de fontes`, `Escolha de legendas` e `Tradução`, além de latências `p50`/`p95`, taxa de cache, fallback e erros sanitizados.
-3. No seletor superior, clique em **`staging`** (ou **`dev`**): o card de destaque **Farol · “Escolheu e assistiu por 10 min”** mostra o estado **Disponível (dados sintéticos)** com taxa `%`, volumes (`visitas_sucesso_10min / visitas_elegiveis`) e comparação visual `farol-v2.0` × `farol-v2.1` (+ delta em p.p.).
-4. Troque para **`prod`**: o mesmo card exibe explicitamente **`Indisponível`** (nunca `0%` falso!) junto com a explicação da **lacuna** confirmando que a coleta automática segue desativada na TV e em produção.
+1. O painel abre em **Prod**, na **Visão Geral**. Ambiente e aba ficam no endereço (`#prod/visao-geral`), então recarregar e o botão Voltar funcionam. Filtre por período (`Hoje`, `7 dias`, `30 dias`, `Mês`), recurso, provedor e modelo.
+2. Confira os **5 recursos separados**: `Busca do Farol`, `Assistente do Farol`, `Seleção de fontes`, `Escolha de legendas` e `Tradução`, com tempo de resposta (típico e 95%), cache, reserva e falhas.
+3. Em **Dev**, a faixa **Precisa de você** lista orçamento, chave ausente, modelo sem tarifa e falhas, cada um com atalho para resolver. Sem pendência, a faixa avisa que está tudo certo.
+4. Clique em **`Staging`** (ou **`Dev`**): o painel **Farol: escolheu e assistiu por 10 minutos** mostra a taxa `%`, volumes (`visitas_sucesso_10min / visitas_elegiveis`) e comparação visual `farol-v2.0` × `farol-v2.1` (+ delta em p.p.).
+5. Troque para **`Prod`**: o mesmo painel exibe explicitamente **`Indisponível`** (nunca `0%` falso!) junto com a explicação da **lacuna** confirmando que a coleta automática segue desativada na TV e em produção.
 
-### C. Custos & Orçamento (Confirmado, Estimado, Indisponível e Cache `$0`)
-1. Selecione **`dev`** e abra **Custos & Orçamento**:
+### C. Custos e Orçamento (Confirmado, Estimado, Indisponível e cache sem custo)
+1. Selecione **`dev`** e abra **Custos e Orçamento**:
    - Veja a distinção explícita entre **Confirmado**, **Estimado** e **Parcial/Indisponível** (eventos sem tarifa vigente nunca viram `R$ 0,00` falso).
-   - Confira o card **Economia de Cache** (`cache_hits` com `0` chamadas pagas e `R$ 0,00` marginal confirmado).
-   - Observe o alerta **`Aviso (≥80%)`** nas barras de orçamento e teste salvar novos limites diário/mensal.
-   - Cadastre uma nova tarifa vigente no formulário de **Tarifas e Vigência**.
+   - Confira o cartão **Respostas do cache**: quantas chamadas foram atendidas sem cobrança e quanto isso é do total.
+   - Observe o alerta **Aviso** (a partir de 80%) nas barras de orçamento e teste salvar novos limites diário/mensal.
+   - Cadastre uma nova tarifa vigente em **Tarifas**, no botão **Nova tarifa**.
 2. Troque para **`prod`**: sem tarifa/uso real, os cards exibem **`Indisponível`** (jamais `R$ 0,00`).
 
-### D. Configuração por Recurso, Invariantes & Cofre Write-Only
-1. Abra **Configuração & Chaves**:
-   - Confira o painel fixo somente-leitura das **Invariantes de Privacidade & Experiência da TV** (consentimento obrigatório, tradução desligada por padrão, escolha manual prevalece, reprodução nunca espera IA, zero coleta de conteúdo/PII).
-   - Altere `timeout_ms` ou outro parâmetro de um dos 5 recursos e clique em **Salvar recurso**.
-   - Na tabela do **Cofre de Segredos**, confira os 5 estados (`ativa`, `pendente`, `revogada`, `expirada`, `ausente`) exibindo apenas a máscara (`sk-...7a9f`).
-   - Clique em **Rotacionar** em uma referência, cole um valor fictício claramente marcado como teste e confirme: o campo `password` é limpo imediatamente, a versão sobe (`v2 → v3`), apenas a máscara aparece e o valor bruto nunca sai do cofre cifrado.
+### D. Configuração e Chaves
+1. Altere o limite de tempo de um recurso. A linha fica marcada, o botão **Salvar** dela acende e aparece **Desfazer**. Altere outra linha e salve só a primeira: a segunda continua como você deixou.
+2. Com mudança pendente, troque de aba ou de ambiente: o painel pergunta antes de descartar.
+3. Em **Prod**, desligue um recurso e salve: a confirmação diz o que para de funcionar.
+4. Em **Chaves dos provedores**, use **Trocar** e cole um valor fictício: o campo é limpo, a versão sobe e só a máscara aparece (`sk-...7a9f`).
+5. Use **Revogar**: a confirmação lista quais recursos param (chave principal) e quais só perdem a reserva. Revogar não tem volta.
+6. Em **Proteções da TV**, confira as cinco regras fixas, só para leitura.
 
-### E. Auditoria Sanitizada
+### E. Auditoria
 1. Abra **Auditoria** e filtre por ambiente ou ação.
-2. Verifique que login, edição de orçamento, alteração de recurso e rotação/revogação de chaves aparecem em ordem cronológica com ator, timestamp pt-BR, alvo e diff sanitizado (com `[REDACTED]` garantindo que nenhum segredo bruto é gravado ou exibido).
+2. Entradas, orçamento, recursos e chaves aparecem em ordem, com quem fez, quando e o que mudou. Valor de chave aparece como **chave oculta** (no banco, `[REDACTED]`).
+
+### F. Banco de dados fora do ar
+Quando o D1 não responde, as leituras voltam `200` com `banco_indisponivel: true` e as gravações voltam `503 banco_indisponivel`. O painel mostra **Indisponível**, bloqueia a edição e oferece **Tentar de novo**. Nunca mostra zero, lista vazia ou valor padrão como se fosse real. O teste de ponta a ponta simula esse caso.
 
 ---
 
@@ -76,13 +81,25 @@ Opções úteis:
 # Suíte de backend (Onda 1)
 node --test servidor/recomendacoes/teste-ia-admin.mjs
 
-# Suíte E2E + Playwright + 6 capturas 1440x900 (Onda 2)
+# Suíte E2E + Playwright + 6 capturas 1440x900 (Onda 2); também varre 1440 a 390 px
 node servidor/recomendacoes/teste-painel-admin-ui.mjs
 ```
 
 ---
 
-## 4. O que depende de configuração real antes de qualquer produção
+## 4. Padrão visual
+
+- Mesmas cores do Nuvio, em variáveis no topo de `admin-web/styles.css`. Fora dali, só preto de sombra e branco puro.
+- Fonte Inter (400, 500 e 700), servida de `admin-web/fontes/` com a licença `OFL.txt`. Tamanhos: 12, 13, 15, 22 e 26 px.
+- Marca real em `admin-web/marca.svg`.
+- Laranja é só Produção. Verde, amarelo e vermelho são só estado, sempre com texto ao lado. Rosa é destaque: mudança não salva e série atual do gráfico.
+- Foco do teclado sempre visível. Em coluna de até 1000 px, tabela larga vira ficha; nada corta até 390 px.
+- Texto curto e simples, sem código interno. Dado não lido é **Indisponível**.
+- Zero `innerHTML`, zero estilo inline, zero recurso externo (CSP estrita).
+
+---
+
+## 5. O que depende de configuração real antes de qualquer produção
 
 Este pacote **não faz deploy** e **não altera** o algoritmo do Farol nem o aplicativo da TV. Antes de ativar em Cloudflare Workers / produção real, é necessário:
 

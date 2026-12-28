@@ -51,21 +51,21 @@ export const ROTULOS_PROVEDOR = Object.freeze({
 });
 
 export const ROTULOS_AMBIENTE = Object.freeze({
-  dev: "Desenvolvimento (dev)",
-  staging: "Homologação (staging)",
-  prod: "Produção (prod)",
-  global: "Global",
+  dev: "Desenvolvimento",
+  staging: "Homologação",
+  prod: "Produção",
+  global: "Todos",
 });
 
 export const ROTULOS_ACAO_AUDITORIA = Object.freeze({
-  login_admin: "Login administrativo",
-  login_negado: "Acesso negado (login)",
-  atualizar_config: "Configuração atualizada",
-  atualizar_orcamento: "Orçamento atualizado",
+  login_admin: "Entrada no painel",
+  login_negado: "Entrada recusada",
+  atualizar_config: "Configuração alterada",
+  atualizar_orcamento: "Orçamento alterado",
   criar_tarifa: "Tarifa cadastrada",
-  cadastrar_segredo: "Referência de chave cadastrada",
-  rotacionar_segredo: "Chave rotacionada",
-  alterar_estado_segredo: "Estado de chave alterado",
+  cadastrar_segredo: "Chave cadastrada",
+  rotacionar_segredo: "Chave trocada",
+  alterar_estado_segredo: "Situação da chave alterada",
   revogar_segredo: "Chave revogada",
 });
 
@@ -77,18 +77,18 @@ export const ACOES_OPERACAO_CHAVE = new Set([
 ]);
 
 export const ROTULOS_ERRO_TELEMETRIA = Object.freeze({
-  http_429: "Limite HTTP 429",
-  http_5xx: "Erro HTTP 5xx",
-  http_4xx: "Erro HTTP 4xx",
-  timeout: "Timeout",
-  schema_invalido: "Schema inválido",
+  http_429: "Provedor limitou as chamadas",
+  http_5xx: "Provedor fora do ar",
+  http_4xx: "Provedor recusou o pedido",
+  timeout: "Tempo esgotado",
+  schema_invalido: "Resposta em formato errado",
   rede: "Falha de rede",
   desligado: "Recurso desligado",
   sem_chave: "Sem chave configurada",
-  cota_excedida: "Cota excedida",
-  limite_rpm_excedido: "Limite RPM excedido",
-  limite_tpm_excedido: "Limite TPM excedido",
-  erro_config_d1: "Erro de configuração D1",
+  cota_excedida: "Cota do provedor esgotada",
+  limite_rpm_excedido: "Limite de chamadas por minuto",
+  limite_tpm_excedido: "Limite de tokens por minuto",
+  erro_config_d1: "Configuração não pôde ser lida",
   sem_consentimento: "Sem consentimento",
   desconhecido: "Desconhecido",
 });
@@ -201,8 +201,8 @@ export function fmtEstadoSegredo(estado) {
     case "ativa": return { rotulo: "Ativa", classe: "badge-ok" };
     case "pendente": return { rotulo: "Pendente", classe: "badge-warn" };
     case "revogada": return { rotulo: "Revogada", classe: "badge-danger" };
-    case "expirada": return { rotulo: "Expirada", classe: "badge-danger" };
-    case "ausente": return { rotulo: "Ausente", classe: "badge-unavail" };
+    case "expirada": return { rotulo: "Vencida", classe: "badge-danger" };
+    case "ausente": return { rotulo: "Sem valor", classe: "badge-unavail" };
     default: return { rotulo: String(estado || "Pendente"), classe: "badge-muted" };
   }
 }
@@ -297,20 +297,39 @@ export class ErroApiAdmin extends Error {
   }
 }
 
+// Validacoes do servidor traduzidas para quem esta preenchendo o campo.
+const ERROS_DE_CAMPO = Object.freeze([
+  ["timeout_ms", "Tempo limite inválido. Use de 500 a 30.000 ms."],
+  ["limite_rpm", "Chamadas por minuto inválidas. Use de 1 a 100.000."],
+  ["limite_tpm", "Tokens por minuto inválidos. Use de 1 a 100.000.000."],
+  ["max_tokens", "Máximo de tokens inválido. Use de 32 a 32.000."],
+  ["modelo_primario", "Informe o modelo sem espaços."],
+  ["modelo_fallback", "Modelo de reserva inválido. Informe sem espaços."],
+  ["segredo_fallback_ref", "A chave de reserva precisa ter o formato vault://ambiente/provedor/nome."],
+  ["segredo_ref", "A chave precisa ter o formato vault://ambiente/provedor/nome."],
+  ["orcamento_mensal_brl", "Limite mensal inválido. Use um valor maior que zero."],
+  ["orcamento_diario_brl", "Limite diário inválido. Use um valor maior que zero."],
+  ["alerta_critico_pct", "O nível crítico precisa ser igual ou maior que o de aviso."],
+  ["alerta_aviso_pct", "Nível de aviso inválido. Use de 1% a 200%."],
+  ["cambio_brl", "Câmbio inválido. Use um valor entre 0 e 100."],
+  ["tarifa_", "Informe os preços da tarifa."],
+  ["segredo_ja_existe", "Já existe uma chave com esse nome. Use “Trocar” na chave existente."],
+]);
+
 function mensagemErroLegivel(status, codigo, detalhe) {
   if (status === 503) {
-    return detalhe || "Painel administrativo indisponível (503 fail-closed): verifique ADMIN_API_TOKEN.";
+    return detalhe || "O painel está fora do ar: falta configurar o acesso no servidor.";
   }
-  if (status === 403) {
-    return detalhe || "Ação bloqueada (403): esta operação exige perfil administrador (role admin).";
-  }
+  if (status === 403) return "Seu acesso é só de leitura. Entre com o token de administrador para alterar.";
   if (status === 401) {
-    if (codigo === "credencial_invalida") return "Token administrativo inválido ou recusado (401).";
-    return "Sessão ausente ou expirada (401). Faça login novamente.";
+    return codigo === "credencial_invalida" ? "Token inválido." : "Sua sessão terminou. Entre de novo.";
   }
+  const campo = ERROS_DE_CAMPO.find(([trecho]) => String(codigo).includes(trecho));
+  if (campo) return campo[1];
+  if (status >= 500) return "O servidor falhou ao responder. Tente de novo em instantes.";
   if (detalhe) return detalhe;
-  if (codigo) return `Erro na API (${status}): ${codigo}`;
-  return `Falha ao comunicar com o servidor (${status || "rede"}).`;
+  if (codigo) return `O servidor não aceitou: ${codigo.replace(/_/g, " ")}.`;
+  return "Não foi possível falar com o servidor.";
 }
 
 export async function reqAdmin(caminho, {
@@ -335,7 +354,7 @@ export async function reqAdmin(caminho, {
       body: corpoStr,
     });
   } catch {
-    throw new ErroApiAdmin("Não foi possível alcançar a API do painel local.", {
+    throw new ErroApiAdmin("Sem conexão com o servidor do painel.", {
       status: 0,
       codigo: "erro_rede",
     });
@@ -474,8 +493,8 @@ export function icone(nome, tam = 16, strokeWidth = 1.6) {
   }, paths.map((d) => svgEl("path", { d })));
 }
 
-export function marcaNuvio(extraClasse = "") {
-  return el("div", { class: `brand-mono${extraClasse ? ` ${extraClasse}` : ""}`, "aria-hidden": "true" }, "N");
+export function marcaNuvio() {
+  return el("img", { class: "marca", src: "/admin/marca.svg", alt: "", width: 28, height: 31 });
 }
 
 // tom: ok | warn | danger | accent | muted
@@ -515,14 +534,88 @@ export function tomEstadoSegredo(estado) {
   }
 }
 
-export function cabecalhoPagina({ titulo, subtitulo, acoes = null }) {
+// Selo do ambiente ao lado do titulo. Producao tem cor propria em todo o painel.
+export function seloAmbiente(ambiente) {
+  return el("span", { class: `selo-amb${ambiente === "prod" ? " prod" : ""}`, dataset: { testid: "selo-ambiente" } },
+    ROTULOS_AMBIENTE[ambiente] || ambiente);
+}
+
+export function cabecalhoPagina({ titulo, subtitulo, ambiente = "", acoes = null }) {
   return el("header", { class: "page-head" },
     el("div", null,
-      el("h1", { class: "page-title" }, titulo),
+      el("div", { class: "page-title-row" },
+        el("h1", { class: "page-title", tabindex: "-1" }, titulo),
+        ambiente ? seloAmbiente(ambiente) : null
+      ),
       subtitulo ? el("p", { class: "page-sub" }, subtitulo) : null
     ),
     acoes ? el("div", { class: "page-actions" }, acoes) : null
   );
+}
+
+// Aviso de dado que nao pode ser lido, sempre com um jeito de tentar de novo.
+export function avisoIndisponivel({ testid, texto, aoTentar }) {
+  const btn = el("button", {
+    type: "button",
+    class: "btn btn-sm",
+    dataset: { testid: "btn-tentar-de-novo" },
+    onClick: async () => {
+      btn.disabled = true;
+      try { await aoTentar(); } finally { btn.disabled = false; }
+    },
+  }, icone("atualizar", 14), "Tentar de novo");
+  return el("div", { class: "notice", role: "status", dataset: { testid } },
+    el("span", { class: "dot dot-warn", "aria-hidden": "true" }),
+    el("span", { class: "notice-text" }, texto),
+    btn
+  );
+}
+
+// Tabela que vira ficha por linha quando nao cabe: copia o titulo de cada coluna
+// para a celula e mantem os papeis de tabela, que o CSS de ficha apagaria.
+export function tabelaAdaptavel(tabela) {
+  const titulos = Array.from(tabela.querySelectorAll("thead th")).map((th) => {
+    th.setAttribute("role", "columnheader");
+    return th.textContent;
+  });
+  tabela.setAttribute("role", "table");
+  tabela.classList.add("adaptavel");
+  for (const grupo of tabela.querySelectorAll("thead, tbody")) grupo.setAttribute("role", "rowgroup");
+  for (const tr of tabela.querySelectorAll("tr")) tr.setAttribute("role", "row");
+  for (const tr of tabela.querySelectorAll("tbody tr")) {
+    Array.from(tr.children).forEach((td, i) => {
+      td.setAttribute("role", "cell");
+      if (titulos[i] && !td.hasAttribute("colspan")) td.dataset.rotulo = titulos[i];
+    });
+  }
+  return el("div", { class: "table-wrap" }, tabela);
+}
+
+// Redesenha sem perder o foco do teclado nem a posicao do cursor no campo.
+export function redesenharComFoco(container, desenhar) {
+  const ativo = document.activeElement;
+  const dentro = ativo && ativo !== container && container.contains(ativo);
+  let seletor = "";
+  let selecao = null;
+  if (dentro) {
+    if (ativo.id) seletor = `#${CSS.escape(ativo.id)}`;
+    else if (ativo.dataset.testid) seletor = `[data-testid="${CSS.escape(ativo.dataset.testid)}"]`;
+    else if (ativo.dataset.foco) seletor = `[data-foco="${CSS.escape(ativo.dataset.foco)}"]`;
+    try {
+      if (ativo.selectionStart !== null && ativo.selectionStart !== undefined) {
+        selecao = [ativo.selectionStart, ativo.selectionEnd];
+      }
+    } catch { /* campo numerico nao tem selecao */ }
+  }
+  desenhar();
+  if (!dentro) return;
+  const novo = seletor ? container.querySelector(seletor) : null;
+  const alvo = novo && !novo.disabled ? novo : container.querySelector("h1");
+  if (!alvo) return;
+  alvo.focus({ preventScroll: true });
+  if (selecao && alvo === novo) {
+    try { alvo.setSelectionRange(selecao[0], selecao[1]); } catch { /* idem */ }
+  }
 }
 
 export function cabecalhoSecao({ titulo, subtitulo, acoes = null }) {
@@ -547,10 +640,13 @@ export function cabecalhoPainel({ titulo, subtitulo, direita = null }) {
 
 // Modal <dialog> persistente: o elemento permanece no <body> apos fechar
 // (inputs password ja limpos), e o conteudo e reconstruido a cada abertura.
-export function abrirModal(id, { titulo, subtitulo = "", corpo = [], dica = "", botaoPrimario = null, aoEnviar, largo = false, attrsForm = {} }) {
+export function abrirModal(id, {
+  titulo, subtitulo = "", corpo = [], dica = "", botaoPrimario = null, aoEnviar,
+  largo = false, attrsForm = {}, rotuloCancelar = "Cancelar", focoNoCancelar = false,
+}) {
   let dialog = document.getElementById(id);
   if (!dialog) {
-    dialog = el("dialog", { id, class: "modal" });
+    dialog = el("dialog", { id, class: "modal", "aria-labelledby": `${id}-titulo` });
     dialog.addEventListener("click", (ev) => {
       if (ev.target === dialog) dialog.close();
     });
@@ -558,6 +654,10 @@ export function abrirModal(id, { titulo, subtitulo = "", corpo = [], dica = "", 
   }
   dialog.className = largo ? "modal modal-wide" : "modal";
   limparNo(dialog);
+
+  const btnCancelar = el("button", {
+    type: "button", class: "btn", dataset: { testid: "btn-cancelar-modal" }, onClick: () => dialog.close(),
+  }, rotuloCancelar);
 
   const form = el("form", {
     class: "modal-form",
@@ -569,19 +669,42 @@ export function abrirModal(id, { titulo, subtitulo = "", corpo = [], dica = "", 
     },
   },
     el("div", { class: "modal-head" },
-      el("h2", { class: "modal-title" }, titulo),
+      el("h2", { class: "modal-title", id: `${id}-titulo` }, titulo),
       subtitulo ? el("p", { class: "modal-sub" }, subtitulo) : null
     ),
     el("div", { class: "modal-body" }, corpo),
     el("div", { class: "modal-foot" },
       dica ? el("span", { class: "field-hint" }, dica) : null,
-      el("button", { type: "button", class: "btn", onClick: () => dialog.close() }, "Cancelar"),
+      btnCancelar,
       botaoPrimario
     )
   );
   dialog.appendChild(form);
   if (!dialog.open) dialog.showModal();
-  const primeiro = form.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled)");
+  const primeiro = focoNoCancelar
+    ? btnCancelar
+    : form.querySelector("input:not([type=hidden]):not(:disabled), select:not(:disabled)");
   if (primeiro) primeiro.focus();
   return dialog;
+}
+
+// Pergunta antes de uma acao que tira algo do ar ou joga trabalho fora.
+// Esc, clique fora e "Cancelar" respondem nao; o foco comeca no caminho seguro.
+export function confirmar({ titulo, corpo = [], acao, rotuloCancelar = "Cancelar", ambiente = "" }) {
+  return new Promise((resolve) => {
+    let resposta = false;
+    const dialog = abrirModal("modal-confirmar", {
+      titulo,
+      corpo: [ambiente ? el("div", null, seloAmbiente(ambiente)) : null, corpo],
+      rotuloCancelar,
+      focoNoCancelar: true,
+      attrsForm: { dataset: { testid: "form-confirmar" } },
+      botaoPrimario: el("button", { type: "submit", class: "btn btn-danger", dataset: { testid: "btn-confirmar" } }, acao),
+      aoEnviar: () => {
+        resposta = true;
+        dialog.close();
+      },
+    });
+    dialog.addEventListener("close", () => resolve(resposta), { once: true });
+  });
 }

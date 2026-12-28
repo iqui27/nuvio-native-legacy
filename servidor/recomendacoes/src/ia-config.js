@@ -5,6 +5,7 @@
 // `ia_admin_config` ainda nao foi inicializada no D1.
 
 import { parseSegredoRef, resolverSegredoRuntime } from "./ia-cofre.js";
+import { ErroBancoIndisponivel, MENSAGEM_BANCO_INDISPONIVEL } from "./ia-erros.js";
 
 export const AMBIENTES_VALIDOS = Object.freeze(["dev", "staging", "prod"]);
 const AMBIENTES_SET = new Set(AMBIENTES_VALIDOS);
@@ -82,7 +83,7 @@ export const INVARIANTES_LISTA = Object.freeze([
   }),
   Object.freeze({
     chave: "coleta_conteudo_proibida",
-    titulo: "Zero coleta de conteúdo ou PII",
+    titulo: "Nada de conteúdo ou dado pessoal",
     descricao: "Falas, prompts, respostas, histórico, URLs de mídia e títulos assistidos nunca entram em telemetria.",
     valor: true,
     imutavel: true,
@@ -270,6 +271,7 @@ export async function obterConfigAmbiente(env, ambiente) {
   const amb = normalizarAmbiente(ambiente);
   const mapaPorRecurso = new Map();
   let linhasPersistidas = 0;
+  let bancoIndisponivel = !env?.DB;
 
   if (env?.DB) {
     try {
@@ -285,13 +287,20 @@ export async function obterConfigAmbiente(env, ambiente) {
         }
       }
     } catch {
-      // Tabela pode nao existir em cenarios legados -> usa padroes seguros.
+      bancoIndisponivel = true;
     }
   }
 
-  const recursos = RECURSOS_IA.map((rec) => mapaPorRecurso.get(rec) || defaultRowEfetivoPara(env, amb, rec));
+  // Sem leitura do banco, os padroes NAO sao o que esta valendo: devolve lista
+  // vazia e avisa, em vez de apresentar padrao como se fosse configuracao real.
+  const recursos = bancoIndisponivel
+    ? []
+    : RECURSOS_IA.map((rec) => mapaPorRecurso.get(rec) || defaultRowEfetivoPara(env, amb, rec));
   return {
     ambiente: amb,
+    status: bancoIndisponivel ? "unavailable" : "available",
+    banco_indisponivel: bancoIndisponivel,
+    ...(bancoIndisponivel ? { mensagem: MENSAGEM_BANCO_INDISPONIVEL } : {}),
     inicializado: linhasPersistidas > 0,
     recursos,
     invariantes: { ...INVARIANTES_IMUTAVEIS },
@@ -366,8 +375,9 @@ export async function atualizarConfigRecurso(env, recurso, payload, ator = "admi
     atualRow = await env.DB.prepare(
       "SELECT * FROM ia_admin_config WHERE ambiente = ? AND recurso = ?"
     ).bind(amb, rec).first();
-  } catch {
-    atualRow = null;
+  } catch (err) {
+    // Nunca completa uma edicao parcial com padroes: isso apagaria os valores reais.
+    throw new ErroBancoIndisponivel(err);
   }
   const atual = atualRow ? normalizarRowDb(atualRow, amb, rec) : defaultRowEfetivoPara(env, amb, rec);
 

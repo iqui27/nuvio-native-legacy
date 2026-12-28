@@ -1,10 +1,11 @@
 // Aba 2 · Custos e Orcamento.
-// Distingue Confirmado, Estimado e Indisponivel (NUNCA R$ 0,00 falso), mostra a
-// economia de cache ($0 marginal) e permite editar orcamento e cadastrar tarifas.
+// Distingue Confirmado, Estimado e Indisponivel (NUNCA R$ 0,00 falso), mostra
+// quanto veio do cache e permite editar orcamento e cadastrar tarifas.
 
 import {
   abrirModal,
   apiAdmin,
+  avisoIndisponivel,
   cabecalhoPagina,
   cabecalhoPainel,
   ehIndisponivel,
@@ -18,13 +19,17 @@ import {
   icone,
   limparNo,
   plural,
+  redesenharComFoco,
+  ROTULOS_AMBIENTE,
   rotuloProvedor,
   rotuloRecurso,
   statusPonto,
+  tabelaAdaptavel,
   tomStatusAlerta,
   tomStatusCusto,
 } from "../api.js";
 import { criarBarraOrcamento, criarMiniBarra } from "../charts.js";
+import { mostrarBloco } from "./precisa.js";
 
 const ROTULO_STATUS_CUSTO = {
   confirmed: "Confirmado",
@@ -57,13 +62,13 @@ function metrica({ rotulo, valor, rodape, rodape2 = null, status = null, testid,
 
 function rodapeBreakdown(bloco) {
   const partes = [
-    ["Confirmado", fmtMoedaBrlCompacta(bloco.custo_confirmado_brl)],
-    ["Estimado", fmtMoedaBrlCompacta(bloco.custo_estimado_brl)],
+    ["confirmado", fmtMoedaBrlCompacta(bloco.custo_confirmado_brl)],
+    ["estimado", fmtMoedaBrlCompacta(bloco.custo_estimado_brl)],
   ];
   const nos = [];
   partes.forEach(([k, v], i) => {
-    if (i > 0) nos.push(" · ");
-    nos.push(`${k} `, el("b", null, v));
+    if (i > 0) nos.push(", ");
+    nos.push(el("b", null, v), ` ${k}`);
   });
   return nos;
 }
@@ -78,11 +83,11 @@ function metricaCusto(rotulo, bloco, testid, bancoIndisp) {
     status: bancoIndisp ? null : statusPonto(tomStatusCusto(bloco?.cost_status), rotuloStatusCusto(bloco?.cost_status), { class: "status-sm" }),
     rodape: indisp
       ? (bancoIndisp
-          ? "Banco D1 indisponível"
-          : `${plural(bloco?.eventos_indisponiveis, "evento", "eventos")} sem tarifa vigente`)
+          ? "—"
+          : `${plural(bloco?.eventos_indisponiveis, "chamada", "chamadas")} sem custo apurado`)
       : rodapeBreakdown(bloco),
     rodape2: !indisp && Number(bloco?.eventos_indisponiveis) > 0
-      ? statusPonto("warn", `${plural(bloco.eventos_indisponiveis, "evento indisponível", "eventos indisponíveis")} (sem tarifa)`)
+      ? statusPonto("warn", `${plural(bloco.eventos_indisponiveis, "chamada", "chamadas")} sem custo apurado`)
       : (!indisp ? `${plural(bloco?.chamadas_pagas, "chamada paga", "chamadas pagas")} de ${fmtInt(bloco?.chamadas_totais)}` : null),
   });
 }
@@ -91,7 +96,8 @@ function renderMetricas(dados, bancoIndisp) {
   const proj = dados.projecao || {};
   const projIndisp = bancoIndisp || proj.status === "unavailable" || ehIndisponivel(proj.valor_brl);
   const mes = dados.mes || {};
-  const cacheIndisp = bancoIndisp || ehIndisponivel(mes.chamadas_cache);
+  const cacheIndisp = bancoIndisp || ehIndisponivel(mes.chamadas_cache) || ehIndisponivel(mes.chamadas_totais);
+  const totalMes = Number(mes.chamadas_totais) || 0;
 
   return el("section", { class: "metric-strip cols-4 cost-strip" },
     metricaCusto("Hoje", dados.hoje, "custo-hoje", bancoIndisp),
@@ -103,25 +109,26 @@ function renderMetricas(dados, bancoIndisp) {
       valor: projIndisp ? null : fmtMoedaBrlCompacta(proj.valor_brl),
       status: bancoIndisp ? null : statusPonto(tomStatusCusto(proj.status), rotuloStatusCusto(proj.status), { class: "status-sm" }),
       rodape: projIndisp
-        ? `Dia ${fmtInt(proj.dias_decorridos)} de ${fmtInt(proj.dias_no_mes)} · sem base confiável`
-        : [`Dia ${fmtInt(proj.dias_decorridos)} de ${fmtInt(proj.dias_no_mes)} · `, el("b", null, fmtMoedaUsd(proj.valor_usd))],
-      rodape2: projIndisp ? null : (proj.parcial ? "Exclui eventos sem tarifa" : "Base linear do mês"),
+        ? (bancoIndisp ? "—" : "Falta custo apurado para projetar")
+        : [`Dia ${fmtInt(proj.dias_decorridos)} de ${fmtInt(proj.dias_no_mes)}, `, el("b", null, fmtMoedaUsd(proj.valor_usd))],
+      rodape2: projIndisp ? null : (proj.parcial ? "Não conta chamadas sem custo" : "Mantido o ritmo do mês"),
     }),
     metrica({
-      rotulo: "Economia de cache",
+      rotulo: "Respostas do cache",
       testid: "custo-cache-card",
       testidValor: "custo-cache-valor",
-      valor: cacheIndisp ? null : fmtMoedaBrlCompacta(0),
-      status: cacheIndisp ? null : statusPonto("ok", "$0 marginal", { class: "status-sm" }),
+      valor: cacheIndisp ? null : fmtInt(mes.chamadas_cache),
       rodape: cacheIndisp
-        ? "Banco D1 indisponível"
-        : `${plural(mes.chamadas_cache, "hit", "hits")} no mês · 0 chamadas pagas`,
-      rodape2: cacheIndisp ? null : "Cache não gera custo",
+        ? "—"
+        : totalMes === 0
+          ? "Nenhuma chamada no mês"
+          : `${fmtPctCompacto((Number(mes.chamadas_cache) / totalMes) * 100)} das ${fmtInt(totalMes)} chamadas do mês`,
+      rodape2: cacheIndisp ? null : "Não geram cobrança",
     })
   );
 }
 
-function renderOrcamento(dados, ctx, ehViewer, recarregar) {
+function renderOrcamento(dados, ctx, ehViewer, recarregar, bancoIndisp, rascunho) {
   const orc = dados.orcamento || {};
   const geral = dados.alertas?.geral || "indisponivel";
   const normAlerta = (a) => (typeof a === "string"
@@ -143,8 +150,8 @@ function renderOrcamento(dados, ctx, ehViewer, recarregar) {
         el("span", { class: `budget-pct${pctIndisp ? " is-unavail" : ""}` }, pctIndisp ? "Indisponível" : fmtPctCompacto(a.pct))
       ),
       el("div", { class: "budget-amount" },
-        ehIndisponivel(a.gasto_brl)
-          ? `Indisponível de ${fmtMoedaBrlCompacta(a.limite_brl)}`
+        bancoIndisp ? "—" : ehIndisponivel(a.gasto_brl)
+          ? `Limite de ${fmtMoedaBrlCompacta(a.limite_brl)}`
           : `${fmtMoedaBrlCompacta(a.gasto_brl)} de ${fmtMoedaBrlCompacta(a.limite_brl)}`
       ),
       el("div", { class: "budget-rail" },
@@ -172,8 +179,12 @@ function renderOrcamento(dados, ctx, ehViewer, recarregar) {
         step,
         min,
         max,
-        value: String(valor),
+        value: String(rascunho[id] ?? valor),
         disabled: ehViewer,
+        onInput: (e) => {
+          if (e.target.value === String(valor)) delete rascunho[id];
+          else rascunho[id] = e.target.value;
+        },
       }),
       sufixo ? el("span", { class: "affix post" }, sufixo) : null
     )
@@ -185,7 +196,7 @@ function renderOrcamento(dados, ctx, ehViewer, recarregar) {
     onSubmit: async (e) => {
       e.preventDefault();
       if (ehViewer) {
-        ctx.notificar("warn", "Perfil somente leitura (viewer): alterar orçamento exige role admin (403).");
+        ctx.notificar("warn", "Seu acesso é só de leitura.");
         return;
       }
       const v = (id) => Number(form.querySelector(`#${id}`).value);
@@ -197,8 +208,9 @@ function renderOrcamento(dados, ctx, ehViewer, recarregar) {
           alerta_aviso_pct: Math.round(v("orc-aviso")),
           alerta_critico_pct: Math.round(v("orc-critico")),
         });
+        for (const id of Object.keys(rascunho)) delete rascunho[id];
         await recarregar();
-        ctx.notificar("ok", `Orçamento de ${ctx.ambiente} salvo e registrado na auditoria.`);
+        ctx.notificar("ok", `Orçamento de ${ROTULOS_AMBIENTE[ctx.ambiente]} salvo.`);
       } catch (err) {
         ctx.notificar("danger", err.message);
       }
@@ -210,8 +222,10 @@ function renderOrcamento(dados, ctx, ehViewer, recarregar) {
     campo("orc-critico", "Crítico em", orc.alerta_critico_pct ?? 100, { sufixo: "%", step: "1", min: "1", max: "500" }),
     el("span", { class: "field-hint" },
       ehViewer
-        ? "Somente leitura (viewer)"
-        : `Atualizado por ${orc.atualizado_por || "sistema"}${orc.atualizado_em ? ` · ${fmtDataHora(orc.atualizado_em)}` : ""}`
+        ? "Só leitura"
+        : orc.atualizado_em
+          ? `Alterado por ${orc.atualizado_por || "sistema"} em ${fmtDataHora(orc.atualizado_em)}`
+          : "Valores iniciais, ainda não ajustados"
     ),
     el("button", {
       type: "submit",
@@ -224,19 +238,21 @@ function renderOrcamento(dados, ctx, ehViewer, recarregar) {
   return el("section", { class: "panel", dataset: { testid: "card-orcamento" } },
     cabecalhoPainel({
       titulo: "Orçamento e alertas",
-      subtitulo: `Limiares em ${fmtInt(orc.alerta_aviso_pct ?? 80)}% (aviso) e ${fmtInt(orc.alerta_critico_pct ?? 100)}% (crítico)`,
+      subtitulo: bancoIndisp ? "" : `Avisa em ${fmtInt(orc.alerta_aviso_pct ?? 80)}% e fica crítico em ${fmtInt(orc.alerta_critico_pct ?? 100)}% do limite`,
       direita: statusPonto(tomStatusAlerta(geral), ROTULO_ALERTA[geral] || "Indisponível", {
         dataset: { testid: "alerta-orcamento-geral", status: geral },
       }),
     }),
     el("div", { class: "budget-grid" }, blocos),
-    form
+    bancoIndisp
+      ? el("p", { class: "panel-foot" }, "Os limites voltam a ser editáveis quando o banco de dados responder.")
+      : form
   );
 }
 
 function celulaCusto(valor) {
   return ehIndisponivel(valor)
-    ? el("span", { class: "cell-unavail-plain" }, "Indisponível")
+    ? el("span", { class: "cell-unavail" }, "Indisponível")
     : fmtMoedaBrlCompacta(valor);
 }
 
@@ -244,14 +260,14 @@ function renderPorRecurso(porRecurso) {
   const max = Math.max(0, ...porRecurso.map((r) => Number(r.mes?.custo_conhecido_brl) || 0));
   return el("section", { class: "panel" },
     cabecalhoPainel({ titulo: "Por recurso", subtitulo: "Custo conhecido no mês" }),
-    el("div", { class: "table-wrap" },
+    tabelaAdaptavel(
       el("table", { class: "table table-compact" },
         el("thead", null,
           el("tr", null,
             el("th", null, "Recurso"),
             el("th", null, ""),
             el("th", { class: "num" }, "Mês"),
-            el("th", null, "Status")
+            el("th", null, "Situação")
           )
         ),
         el("tbody", null,
@@ -274,17 +290,17 @@ function renderPorRecurso(porRecurso) {
 
 function renderPorProvedor(porProvedor, bancoIndisp) {
   return el("section", { class: "panel" },
-    cabecalhoPainel({ titulo: "Por provedor / modelo", subtitulo: "Eventos sem tarifa vigente ficam Indisponível" }),
+    cabecalhoPainel({ titulo: "Por provedor", subtitulo: "Modelo sem tarifa aparece como Indisponível" }),
     porProvedor.length === 0
-      ? el("div", { class: "chart-empty" }, bancoIndisp ? "Indisponível — falha ao consultar o banco D1." : "Sem eventos de provedor no mês.")
-      : el("div", { class: "table-wrap" },
+      ? el("div", { class: "chart-empty" }, bancoIndisp ? "Indisponível" : "Nenhuma chamada neste mês.")
+      : tabelaAdaptavel(
           el("table", { class: "table table-compact" },
             el("thead", null,
               el("tr", null,
                 el("th", null, "Provedor"),
-                el("th", { class: "num" }, "Pagas · Cache"),
+                el("th", { class: "num" }, "Pagas / cache"),
                 el("th", { class: "num" }, "Mês"),
-                el("th", null, "Status")
+                el("th", null, "Situação")
               )
             ),
             el("tbody", null,
@@ -293,9 +309,9 @@ function renderPorProvedor(porProvedor, bancoIndisp) {
                 return el("tr", null,
                   el("td", null,
                     el("span", { class: "cell-main" }, rotuloProvedor(p.provedor)),
-                    el("span", { class: "cell-sub mono" }, (p.modelos || []).join(", ") || "—")
+                    el("span", { class: "cell-sub mono quebra" }, (p.modelos || []).join(", ") || "—")
                   ),
-                  el("td", { class: "num" }, `${fmtInt(m.chamadas_pagas)} · ${fmtInt(m.chamadas_cache)}`),
+                  el("td", { class: "num" }, `${fmtInt(m.chamadas_pagas)} / ${fmtInt(m.chamadas_cache)}`),
                   el("td", { class: "num" }, celulaCusto(m.custo_conhecido_brl)),
                   el("td", null, statusPonto(tomStatusCusto(m.cost_status), rotuloStatusCusto(m.cost_status), { class: "status-sm" }))
                 );
@@ -306,31 +322,31 @@ function renderPorProvedor(porProvedor, bancoIndisp) {
   );
 }
 
-function abrirModalTarifa(ctx, ehViewer, recarregar) {
-  const tProv = el("input", { class: "input", id: "tarifa-prov", value: "openai", required: true });
-  const tMod = el("input", { class: "input mono", id: "tarifa-mod", placeholder: "gpt-4.1-mini", required: true });
+function abrirModalTarifa(ctx, ehViewer, recarregar, modelo = null) {
+  const tProv = el("input", { class: "input", id: "tarifa-prov", value: modelo?.provedor || "openai", required: true });
+  const tMod = el("input", { class: "input mono", id: "tarifa-mod", value: modelo?.modelo || "", placeholder: "gpt-4.1-mini", required: true });
   const tMoeda = el("select", { class: "select", id: "tarifa-moeda" },
     el("option", { value: "USD", selected: true }, "USD"),
     el("option", { value: "BRL" }, "BRL")
   );
   const tCambio = el("input", { class: "input num tabular", id: "tarifa-cambio", type: "number", step: "0.01", value: "5.80" });
   const tUnidadeTipo = el("select", { class: "select", id: "tarifa-unit-type" },
-    el("option", { value: "tokens", selected: true }, "Tokens (por 1M)"),
-    el("option", { value: "chars" }, "Caracteres (por 1M)"),
-    el("option", { value: "requests" }, "Requisições (por 1k)")
+    el("option", { value: "tokens", selected: true }, "Tokens (por milhão)"),
+    el("option", { value: "chars" }, "Caracteres (por milhão)"),
+    el("option", { value: "requests" }, "Chamadas (por mil)")
   );
-  const tEntrada = el("input", { class: "input num tabular", id: "tarifa-entrada", type: "number", step: "0.001", value: "0.15" });
-  const tSaida = el("input", { class: "input num tabular", id: "tarifa-saida", type: "number", step: "0.001", value: "0.60" });
+  const tEntrada = el("input", { class: "input num tabular", id: "tarifa-entrada", type: "number", step: "0.001", placeholder: "0,00" });
+  const tSaida = el("input", { class: "input num tabular", id: "tarifa-saida", type: "number", step: "0.001", placeholder: "0,00" });
   const tUnidadeVal = el("input", { class: "input num tabular", id: "tarifa-unidade", type: "number", step: "0.001", placeholder: "—" });
   const tConfianca = el("select", { class: "select", id: "tarifa-confianca" },
-    el("option", { value: "confirmed", selected: true }, "Confirmada"),
-    el("option", { value: "estimated" }, "Estimada")
+    el("option", { value: "confirmed", selected: true }, "Confirmado"),
+    el("option", { value: "estimated" }, "Estimado")
   );
-  const tNota = el("input", { class: "input", id: "tarifa-nota", placeholder: "Observação de vigência (opcional)" });
+  const tNota = el("input", { class: "input", id: "tarifa-nota", placeholder: "Opcional" });
 
   const camposTokens = el("div", { class: "field-row" },
-    el("div", { class: "field" }, el("label", { for: "tarifa-entrada" }, "Entrada (por 1M)"), tEntrada),
-    el("div", { class: "field" }, el("label", { for: "tarifa-saida" }, "Saída (por 1M)"), tSaida)
+    el("div", { class: "field" }, el("label", { for: "tarifa-entrada" }, "Entrada (por milhão)"), tEntrada),
+    el("div", { class: "field" }, el("label", { for: "tarifa-saida" }, "Saída (por milhão)"), tSaida)
   );
   const campoUnidade = el("div", { class: "field", hidden: true },
     el("label", { for: "tarifa-unidade" }, "Preço por unidade"), tUnidadeVal
@@ -343,7 +359,7 @@ function abrirModalTarifa(ctx, ehViewer, recarregar) {
 
   const dialog = abrirModal("modal-tarifa", {
     titulo: "Nova tarifa",
-    subtitulo: "Tarifas são versionadas por vigência; o histórico anterior nunca é sobrescrito.",
+    subtitulo: "Vale a partir de agora. As tarifas anteriores continuam no histórico.",
     largo: true,
     attrsForm: { dataset: { testid: "form-tarifa" } },
     corpo: [
@@ -354,20 +370,19 @@ function abrirModalTarifa(ctx, ehViewer, recarregar) {
       el("div", { class: "field-row cols-3" },
         el("div", { class: "field" }, el("label", { for: "tarifa-unit-type" }, "Unidade"), tUnidadeTipo),
         el("div", { class: "field" }, el("label", { for: "tarifa-moeda" }, "Moeda"), tMoeda),
-        el("div", { class: "field" }, el("label", { for: "tarifa-cambio" }, "Câmbio para BRL"), tCambio)
+        el("div", { class: "field" }, el("label", { for: "tarifa-cambio" }, "Reais por dólar"), tCambio)
       ),
       camposTokens,
       campoUnidade,
       el("div", { class: "field-row" },
-        el("div", { class: "field" }, el("label", { for: "tarifa-confianca" }, "Confiança"), tConfianca),
+        el("div", { class: "field" }, el("label", { for: "tarifa-confianca" }, "Preço"), tConfianca),
         el("div", { class: "field" }, el("label", { for: "tarifa-nota" }, "Nota"), tNota)
       ),
     ],
-    dica: "Registrada na auditoria",
     botaoPrimario: el("button", { type: "submit", class: "btn btn-primary", disabled: ehViewer, dataset: { testid: "btn-confirmar-tarifa" } }, "Cadastrar tarifa"),
     aoEnviar: async () => {
       if (ehViewer) {
-        ctx.notificar("warn", "Perfil somente leitura (viewer): cadastro de tarifa exige role admin (403).");
+        ctx.notificar("warn", "Seu acesso é só de leitura.");
         return;
       }
       const num = (inp) => {
@@ -390,7 +405,7 @@ function abrirModalTarifa(ctx, ehViewer, recarregar) {
         });
         dialog.close();
         await recarregar();
-        ctx.notificar("ok", "Nova tarifa vigente cadastrada e registrada na auditoria.");
+        ctx.notificar("ok", "Tarifa cadastrada. Ela vale para as próximas chamadas.");
       } catch (err) {
         ctx.notificar("danger", err.message);
       }
@@ -398,7 +413,7 @@ function abrirModalTarifa(ctx, ehViewer, recarregar) {
   });
 }
 
-function renderTarifas(tarifas, ctx, ehViewer, recarregar) {
+function renderTarifas(tarifas, ctx, ehViewer, recarregar, bancoIndisp) {
   const fmtPreco = (v, moeda) => {
     if (ehIndisponivel(v)) return "—";
     const n = Number(v);
@@ -406,33 +421,33 @@ function renderTarifas(tarifas, ctx, ehViewer, recarregar) {
   };
   return el("section", { class: "panel", dataset: { testid: "tabela-tarifas" } },
     cabecalhoPainel({
-      titulo: "Tarifas e vigência",
-      subtitulo: `${tarifas.length} tarifas versionadas usadas pelo motor de custos`,
+      titulo: "Tarifas",
+      subtitulo: bancoIndisp ? "" : `${plural(tarifas.length, "tarifa usada", "tarifas usadas")} para calcular o custo`,
       direita: el("button", {
         type: "button",
         class: "btn btn-sm",
-        disabled: ehViewer,
+        disabled: ehViewer || bancoIndisp,
         dataset: { testid: "btn-nova-tarifa" },
         onClick: () => abrirModalTarifa(ctx, ehViewer, recarregar),
       }, icone("mais", 14), "Nova tarifa"),
     }),
-    el("div", { class: "table-wrap" },
-      el("table", { class: "table table-compact" },
+    tabelaAdaptavel(
+      el("table", { class: "table" },
         el("thead", null,
           el("tr", null,
-            el("th", null, "Provedor / Modelo"),
+            el("th", null, "Provedor e modelo"),
             el("th", null, "Unidade"),
             el("th", { class: "num" }, "Entrada"),
             el("th", { class: "num" }, "Saída"),
             el("th", { class: "num" }, "Câmbio"),
-            el("th", null, "Confiança"),
+            el("th", null, "Preço"),
             el("th", null, "Vigência"),
             el("th", null, "Nota")
           )
         ),
         el("tbody", null,
           tarifas.length === 0
-            ? el("tr", { class: "empty-row" }, el("td", { colspan: "8" }, "Nenhuma tarifa cadastrada."))
+            ? el("tr", { class: "empty-row" }, el("td", { colspan: "8" }, bancoIndisp ? "Indisponível" : "Nenhuma tarifa cadastrada. Sem tarifa, o custo do modelo fica Indisponível."))
             : tarifas.map((t) => {
                 const ehTokens = t.unit_type === "tokens";
                 return el("tr", null,
@@ -440,13 +455,15 @@ function renderTarifas(tarifas, ctx, ehViewer, recarregar) {
                     el("span", { class: "cell-main" }, rotuloProvedor(t.provedor)),
                     el("span", { class: "cell-sub mono" }, t.modelo)
                   ),
-                  el("td", { class: "soft" }, ehTokens ? "Tokens · 1M" : t.unit_type === "chars" ? "Caracteres · 1M" : "Requisições · 1k"),
+                  el("td", { class: "soft" }, ehTokens ? "Milhão de tokens" : t.unit_type === "chars" ? "Milhão de caracteres" : "Mil chamadas"),
                   el("td", { class: "num" }, ehTokens ? fmtPreco(t.tarifa_entrada, t.moeda) : fmtPreco(t.tarifa_unidade, t.moeda)),
                   el("td", { class: "num" }, ehTokens ? fmtPreco(t.tarifa_saida, t.moeda) : el("span", { class: "cell-dim" }, "—")),
                   el("td", { class: "num soft" }, t.moeda === "BRL" ? "—" : `× ${Number(t.cambio_brl).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`),
-                  el("td", null, statusPonto(t.confianca === "confirmed" ? "ok" : "warn", t.confianca === "confirmed" ? "Confirmada" : "Estimada", { class: "status-sm" })),
+                  el("td", null, statusPonto(t.confianca === "confirmed" ? "ok" : "warn", t.confianca === "confirmed" ? "Confirmado" : "Estimado", { class: "status-sm" })),
                   el("td", { class: "nowrap soft tabular" },
-                    `${fmtDataCurta(t.vigencia_inicio)} → ${t.vigencia_fim ? fmtDataCurta(t.vigencia_fim) : "vigente"}`
+                    t.vigencia_fim
+                      ? `${fmtDataCurta(t.vigencia_inicio)} a ${fmtDataCurta(t.vigencia_fim)}`
+                      : `Desde ${fmtDataCurta(t.vigencia_inicio)}`
                   ),
                   el("td", { class: "muted" }, t.nota || "—")
                 );
@@ -459,24 +476,32 @@ function renderTarifas(tarifas, ctx, ehViewer, recarregar) {
 
 export async function montarCustos(container, ctx) {
   let dados = null;
+  // Campos do orcamento editados e ainda nao salvos: sobrevivem a "Atualizar".
+  const rascunho = {};
+  ctx.definirPendencias(() => (Object.keys(rascunho).length > 0 ? ["Orçamento e alertas"] : []));
 
   async function carregar() {
     dados = await apiAdmin.obterCustos(ctx.ambiente);
-    renderizar();
+    redesenharComFoco(container, renderizar);
   }
+
+  const recarregar = async () => {
+    try { await carregar(); } catch (err) { ctx.notificar("danger", err.message); }
+  };
 
   function renderizar() {
     limparNo(container);
     const ehViewer = ctx.sessao?.role !== "admin";
     const bancoIndisp = Boolean(dados?.banco_indisponivel);
-    const refTxt = dados?.referencia_ts ? ` · referência ${fmtDataCurta(dados.referencia_ts)}` : "";
 
     container.appendChild(cabecalhoPagina({
       titulo: "Custos e Orçamento",
-      subtitulo: `Ambiente ${ctx.ambiente}${refTxt} · valores em BRL`,
+      ambiente: ctx.ambiente,
+      subtitulo: "Valores em reais",
       acoes: el("button", {
         type: "button",
         class: "btn",
+        dataset: { foco: "atualizar" },
         onClick: async () => {
           try {
             await carregar();
@@ -489,19 +514,29 @@ export async function montarCustos(container, ctx) {
     }));
 
     if (bancoIndisp) {
-      container.appendChild(el("div", { class: "notice", dataset: { testid: "banner-custos-indisponivel" } },
-        dados.mensagem || "Banco de dados (D1) indisponível; custos e alertas exibidos como Indisponível."
-      ));
+      container.appendChild(avisoIndisponivel({
+        testid: "banner-custos-indisponivel",
+        texto: "O banco de dados não respondeu. Custos, limites e tarifas estão indisponíveis, não zerados.",
+        aoTentar: recarregar,
+      }));
     }
 
     container.appendChild(renderMetricas(dados, bancoIndisp));
-    container.appendChild(renderOrcamento(dados, ctx, ehViewer, carregar));
+    container.appendChild(renderOrcamento(dados, ctx, ehViewer, carregar, bancoIndisp, rascunho));
     container.appendChild(el("div", { class: "grid-2" },
       renderPorRecurso(dados.por_recurso || []),
       renderPorProvedor(dados.por_provedor || [], bancoIndisp)
     ));
-    container.appendChild(renderTarifas(dados.tarifas || [], ctx, ehViewer, carregar));
+    container.appendChild(renderTarifas(dados.tarifas || [], ctx, ehViewer, carregar, bancoIndisp));
   }
 
   await carregar();
+
+  container.addEventListener("pagina-visivel", () => {
+    if (ctx.entrada?.mostrar) mostrarBloco(container, ctx.entrada.mostrar);
+    if (ctx.entrada?.novaTarifa && !dados.banco_indisponivel) {
+      mostrarBloco(container, "tabela-tarifas");
+      abrirModalTarifa(ctx, ctx.sessao?.role !== "admin", carregar, ctx.entrada.novaTarifa);
+    }
+  }, { once: true });
 }

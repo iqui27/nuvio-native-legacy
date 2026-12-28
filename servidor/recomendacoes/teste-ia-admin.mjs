@@ -2120,3 +2120,63 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   assert.equal(rt3.status, 429);
   assert.equal(tradFetchCalls, 1);
 });
+
+test("banco fora do ar: config, chaves, tarifas e auditoria avisam em vez de devolver padrao ou lista vazia, e nada e gravado", async (t) => {
+  const { DB, sqlite } = criarBanco(t);
+  const env = envBase(DB);
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+  const put = (caminho, corpo, alvo = env) => reqAdmin(alvo, caminho, {
+    method: "PUT", headers: { ...authHeader, "content-type": "application/json" }, body: JSON.stringify(corpo),
+  });
+  assert.equal((await put("/admin/api/config/farol_busca", { ambiente: "dev", timeout_ms: 7777, limite_rpm: 11 })).status, 200);
+
+  // So a leitura falha: a escrita funcionaria, que e o caso em que padroes apagariam valores reais.
+  const envFora = envBase({
+    prepare(sql) {
+      if (!/^\s*SELECT/i.test(sql)) return DB.prepare(sql);
+      const falhar = async () => { throw new Error("D1_ERROR: database unavailable"); };
+      const st = { first: falhar, all: falhar, run: falhar };
+      return { ...st, bind: () => st };
+    },
+    batch: (l) => DB.batch(l),
+  });
+
+  for (const [rota, campo] of [
+    ["/admin/api/config?ambiente=dev", "recursos"],
+    ["/admin/api/segredos?ambiente=dev", "segredos"],
+    ["/admin/api/tarifas", "tarifas"],
+    ["/admin/api/auditoria", "itens"],
+  ]) {
+    const resp = await reqAdmin(envFora, rota, { headers: authHeader });
+    assert.equal(resp.status, 200, rota);
+    const dados = await resp.json();
+    assert.equal(dados.banco_indisponivel, true, rota);
+    assert.equal(dados.status, "unavailable", rota);
+    assert.deepEqual(dados[campo], [], rota);
+  }
+
+  for (const [rota, corpo] of [
+    ["/admin/api/config/farol_busca", { ambiente: "dev", limite_rpm: 22 }],
+    ["/admin/api/orcamento", { ambiente: "dev", orcamento_mensal_brl: 99 }],
+  ]) {
+    const resp = await put(rota, corpo, envFora);
+    assert.equal(resp.status, 503, rota);
+    assert.equal((await resp.json()).erro, "banco_indisponivel", rota);
+  }
+  const linha = sqlite.prepare("SELECT timeout_ms, limite_rpm FROM ia_admin_config WHERE ambiente='dev' AND recurso='farol_busca'").get();
+  assert.deepEqual({ ...linha }, { timeout_ms: 7777, limite_rpm: 11 }, "Edicao parcial sem leitura nao pode gravar padroes por cima");
+
+  // Banco saudavel continua respondendo sem o aviso.
+  const ok = await (await reqAdmin(env, "/admin/api/config?ambiente=dev", { headers: authHeader })).json();
+  assert.equal(ok.banco_indisponivel, false);
+  assert.equal(ok.recursos.length, 5);
+});
+
+test("telemetria: modelo da Workers AI mantem o nome; e-mail e segredo continuam fora", () => {
+  const modelo = (m) => sanitizarEventoTelemetria({ recurso: "farol_busca", provedor: "cloudflare", modelo: m }).modelo;
+  assert.equal(modelo("@cf/meta/llama-3.1-8b-instruct"), "@cf/meta/llama-3.1-8b-instruct");
+  assert.equal(modelo("@hf/mistral/mistral-7b"), "@hf/mistral/mistral-7b");
+  for (const ruim of ["pessoa@exemplo.com", "@cf/pessoa@exemplo.com", "@outro/modelo", "@cf/sk-abc123", "https://x.y/z"]) {
+    assert.equal(modelo(ruim), "desconhecido", ruim);
+  }
+});
