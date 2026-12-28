@@ -1261,7 +1261,7 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
     float f=gv_ff_de(&donoCel,id,k->pf==p),v=fmaxf(gv_ff_tinta(f),faixa),vista=gd_cel_vista(d,p);
     /* Bloco por programa; so o em foco cresce, os outros ficam com 77 no meio da linha. */
     float hb=anim_mistura(GV_ROW_H,h,f);
-    gd_cor((GfxRect){l,y+(h-hb)*.5f,r-l,hb},14,ajustes_vidro()?0xFFFFFF0Du:NV_C_SOLID_KEY,(1-f)*(1-faixa));
+    gd_cor((GfxRect){l,y+(h-hb)*.5f,r-l,hb},14,ajustes_vidro()?NV_C_CARD_SOFT:NV_C_SOLID_KEY,(1-f)*(1-faixa));
     gd_papel_foco(gv_ff_ceder((GfxRect){l,y+(h-hb)*.5f,r-l,hb},f),16,f);
     float x=l+gv_edge_x*f,by=y+gv_edge_y*f;
     unsigned tc=gd_mistura(NV_C_EO_TEXT,GD_PAPEL_TINTA,v),sc=gd_mistura(NV_C_GLASS_FG_66,GD_PAPEL_TINTA,v);

@@ -782,10 +782,10 @@ static void gs_draw_form_badges(const char *res, int n, float x, float y, float 
   for (int i = 0; i < n; i++) {
     GfxRect br = {x + (float)i * (sz + gap), y, sz, sz};
     char ch[2] = {res[i], 0};
-    unsigned cor = res[i] == 'V' ? 0x4ADE80FFu : res[i] == 'D' ? 0xFF7A7AFFu : NV_C_GOLD;
+    unsigned cor = res[i] == 'V' ? NV_C_GREEN : res[i] == 'D' ? NV_C_HOME21_C_FF6B6E : NV_C_GOLD;
     TxtEstilo e = sz >= 44.0f ? GD_PAPEL(20, 700) : GD_PAPEL(17, 600);
     const char *t = i18n(ch);
-    gs_cor(br, rad, 0x0B0C0ECCu, 1.0f);
+    gs_cor(br, rad, NV_C_FLOW00_VIGNETTE_EDGE, 1.0f);
     gd_tx(e, t, cor, br.x + (br.w - gd_larg(e, t)) * 0.5f, br.y + (br.h - gd_caixa(e)) * 0.5f, br.w);
   }
 }

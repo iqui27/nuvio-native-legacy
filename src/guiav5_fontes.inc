@@ -46,7 +46,7 @@ static void fn_vitrine(GfxRect q,const char *chave,const char *destaque,float a)
     gd_cor((GfxRect){x-4,y-4,84,84},42,NV_C_HOME21_C_131417,1);guia_logo_placa(logo,nome,(GfxRect){x,y,76,76},38,.66f,0,1);x+=66;
   }
   if(c->canais>c->na){char m[24];snprintf(m,sizeof m,"+%s",gd_int(c->canais-c->na));
-    gd_cor((GfxRect){x-4,y-4,84,84},42,NV_C_HOME21_C_131417,1);gd_cor((GfxRect){x,y,76,76},38,0x2A2C33FFu,1);
+    gd_cor((GfxRect){x-4,y-4,84,84},42,NV_C_HOME21_C_131417,1);gd_cor((GfxRect){x,y,76,76},38,NV_C_HOME21_C_292B33,1);
     gd_tx(GD_PAPEL(17,600),m,NV_C_TEXT_PRIMARY,x+(76-gd_larg(GD_PAPEL(17,600),m))*.5f,y+28,76);}
   for(int i=0;i<c->ncat;i++){
     float by=q.y+172+74.0f*(float)i;int on=!destaque||!strcmp(destaque,group_label(c->cat[i].nome))||!strcmp(destaque,c->cat[i].nome);

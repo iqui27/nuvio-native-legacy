@@ -60,7 +60,7 @@ static void gj_estatisticas(const EspEvento *e, int spoiler) {
     gs_tx_dir(GD_PAPEL(28, 700), vb, NV_C_TEXT_PRIMARY, GJ_X + GJ_W, y, 140.0f);
     if (ok) {
       float wa = (GJ_W - 8.0f) * (float)(a / (a + b));
-      if (wa > 1.0f) gs_cor((GfxRect){GJ_X, y + 44.0f, wa, 8.0f}, 4.0f, 0x4C7DF0FFu, 1.0f);
+      if (wa > 1.0f) gs_cor((GfxRect){GJ_X, y + 44.0f, wa, 8.0f}, 4.0f, NV_C_HOME21_C_5C80F2, 1.0f);
       if (GJ_W - 8.0f - wa > 1.0f) gs_cor((GfxRect){GJ_X + wa + 8.0f, y + 44.0f, GJ_W - 8.0f - wa, 8.0f}, 4.0f, NV_C_HOME21_C_E5484D, 1.0f);
     } else gs_cor((GfxRect){GJ_X, y + 44.0f, GJ_W, 8.0f}, 4.0f, NV_C_GLASS_SEG, 1.0f);
   }
@@ -103,7 +103,7 @@ static void gj_tabela(const EspEvento *e, int spoiler) {
     int joga = 0;
     for (int q = 0; q < e->nParticipantes && q < 2; q++)
       joga |= (e->participantes[q].id[0] && !strcmp(it->id, e->participantes[q].id)) || !strcmp(it->nome, e->participantes[q].nome);
-    if (joga) gs_cor((GfxRect){GJ_X - 20.0f, y - 16.0f, GJ_W + 40.0f, 61.0f}, 14.0f, ajustes_vidro() ? 0xFFFFFF0Du : NV_C_SOLID_KEY, 1.0f);
+    if (joga) gs_cor((GfxRect){GJ_X - 20.0f, y - 16.0f, GJ_W + 40.0f, 61.0f}, 14.0f, ajustes_vidro() ? NV_C_CARD_SOFT : NV_C_SOLID_KEY, 1.0f);
     snprintf(d, sizeof d, "%d", it->pos > 0 ? it->pos : i + 1);
     gd_tx(l, d, NV_C_TEXT_PRIMARY, GJ_X, y, 50.0f);
     gd_tx(l, it->nome, joga ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_88, 156.0f, y, 480.0f);
@@ -124,7 +124,7 @@ static void gj_canal(int id, int j, float x, float y, float w, int interativo) {
   char d[160];
   int canal = gs_canal_info(gs_watch[j].id, NULL, 0);
   r = gv_ff_ceder(r, f);
-  gs_cor(r, 18.0f, ajustes_vidro() ? 0xFFFFFF0Du : NV_C_SOLID_KEY, 1.0f - f);
+  gs_cor(r, 18.0f, ajustes_vidro() ? NV_C_CARD_SOFT : NV_C_SOLID_KEY, 1.0f - f);
   gd_papel_foco(r, 18.0f, f);
   unsigned t1 = gd_mistura(NV_C_GLASS_FG, NV_C_HOME21_C_0B0D10, gv_ff_tinta(f)), t2 = gd_mistura(NV_C_GLASS_FG_66, NV_C_HOME21_C_393D47, gv_ff_tinta(f));
   GfxRect lb = {r.x + 14.0f, r.y + 14.0f, 96.0f, 56.0f};
@@ -285,7 +285,7 @@ static void gj_cena(const EspEvento *e, int sport, GfxRect film, float t, float 
     gfx_degrade((GfxRect){0.0f, 0.0f, NV_TELA_W, 220.0f}, 0.0f, 0, 2, p, topo);
     gfx_degrade((GfxRect){0.0f, 440.0f, NV_TELA_W, 640.0f}, 0.0f, 0, 2, p, baixo);
     if (t > 0.004f) gfx_degrade((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, 1, 3, pe, esq); }
-  gs_cor((GfxRect){1817.0f, 985.0f, 54.0f, 54.0f}, 27.0f, 0x00000066u, 1.0f);
+  gs_cor((GfxRect){1817.0f, 985.0f, 54.0f, 54.0f}, 27.0f, NV_C_HOME21_C_00000066, 1.0f);
   gd_icone(ajustes_guia_previa_sem_som() ? "aj_volume-x" : "aj_volume-2", 1832.0f, 1000.0f, 24.0f, NV_C_GLASS_FG_88);
   gfx_recorte_voltar(r);
   gfx_opacidade_grupo = og;

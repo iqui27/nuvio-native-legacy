@@ -34,7 +34,7 @@ static void gt_vitrine_jogo(const EspEvento *e, int spoiler) {
   if (sport < 0) sport = 0;
   gs_preview_veu = 0;
   gs_preview_desenhar(q, e, sport, 1.0f, 28.0f, 0, 0, 0);
-  gs_cor(q, 28.0f, 0x080B1266u, 1.0f);
+  gs_cor(q, 28.0f, NV_C_HOME21_C_080B1266, 1.0f);
   for (int p = 0; p < e->nParticipantes && p < 2 && e->nParticipantes == 2; p++) {
     float cx = p ? 791.0f : 441.0f;
     gs_team(&e->participantes[p], sport, cx - 85.0f, 325.0f, 170.0f);
@@ -44,7 +44,7 @@ static void gt_vitrine_jogo(const EspEvento *e, int spoiler) {
   if (e->estado == 1) snprintf(t, sizeof t, "%s%s%s", i18n("Ao vivo"), min[0] ? " · " : "", min);
   else snprintf(t, sizeof t, "%s · %s", gs_dia(e->inicio), gs_hora(e->inicio));
   float w = gd_larg(GD_PAPEL(18, 600), t) + 36.0f + (e->estado == 1 ? 30.0f : 0.0f), x = 1112.0f - w;
-  gs_cor((GfxRect){x, 174.0f, w, 44.0f}, 22.0f, 0x0B0C0ECCu, 1.0f);
+  gs_cor((GfxRect){x, 174.0f, w, 44.0f}, 22.0f, NV_C_FLOW00_VIGNETTE_EDGE, 1.0f);
   if (e->estado == 1) { gd_icone("aj_radio", x + 18.0f, 186.0f, 20.0f, NV_C_TEXT_PRIMARY); x += 30.0f; }
   gd_tx(GD_PAPEL(18, 600), t, NV_C_TEXT_PRIMARY, x + 18.0f, 185.0f, 320.0f);
   if (e->nParticipantes == 2) snprintf(t, sizeof t, "%s × %s", e->participantes[0].nome, e->participantes[1].nome);
@@ -65,7 +65,7 @@ static void gt_vitrine_times(int n) {
     EspEvento e = gs_team_event(gs_team_ids[gs_page + j]);
     GfxRect c = {136.0f + 244.0f * (float)(j % 4), 198.0f + 252.0f * (float)(j / 4), 228.0f, 236.0f};
     int on = esportes_segue_time(&e, 0);
-    gs_cor(c, 22.0f, on ? 0xFFFFFF24u : 0xFFFFFF12u, 1.0f);
+    gs_cor(c, 22.0f, on ? NV_C_DOCK_ATIVO : NV_C_DOCK_NOTA, 1.0f);
     float og = gfx_opacidade_grupo;
     gfx_opacidade_grupo = og * (on ? 1.0f : 0.5f);
     esportesui_logo(t->logo, gs_sport < 0 ? 0 : gs_sport, (GfxRect){c.x + 61.0f, c.y + 44.0f, 106.0f, 106.0f});

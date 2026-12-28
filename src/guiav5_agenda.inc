@@ -87,7 +87,7 @@ static unsigned ga_placa(int id, GfxRect *r, float *v) {
   float f = gs_ff(id);
   *v = gv_ff_tinta(f);
   *r = gv_ff_ceder(*r, f);
-  gs_cor(*r, 18.0f, ajustes_vidro() ? 0xFFFFFF0Du : NV_C_SOLID_KEY, 1.0f - f);
+  gs_cor(*r, 18.0f, ajustes_vidro() ? NV_C_CARD_SOFT : NV_C_SOLID_KEY, 1.0f - f);
   gd_papel_foco(*r, 18.0f, f);
   return gd_mistura(NV_C_GLASS_FG, NV_C_HOME21_C_0B0D10, *v);
 }
@@ -183,7 +183,7 @@ static void ga_marca(int id, const char *logo, int m, const char *nome, const ch
 /* --- previa a direita --------------------------------------------------------- */
 static void ga_aviso(const char *t, const char *icone, int vivo) {
   float w = gd_larg(GD_PAPEL(18, 600), t) + 32.0f + (icone ? 30.0f : vivo ? 19.0f : 0.0f), x = GA_X2 + 38.0f;
-  gs_cor((GfxRect){GA_X2 + 22.0f, 314.0f, w, 40.0f}, 20.0f, 0x0B0C0ECCu, 1.0f);
+  gs_cor((GfxRect){GA_X2 + 22.0f, 314.0f, w, 40.0f}, 20.0f, NV_C_FLOW00_VIGNETTE_EDGE, 1.0f);
   if (icone) { gd_icone(icone, x, 324.0f, 20.0f, NV_C_TEXT_PRIMARY); x += 30.0f; }
   else if (vivo) { gs_cor((GfxRect){x, 330.0f, 9.0f, 9.0f}, 4.5f, NV_C_STATUS_RED, 1.0f); x += 19.0f; }
   gd_tx(GD_PAPEL(18, 600), t, NV_C_TEXT_PRIMARY, x, 323.0f, 300.0f);
@@ -202,7 +202,7 @@ static void ga_previa(int base, int i, int spoiler) {
     gs_preview_veu = 0;
     gs_preview_desenhar(q, e, sport < 0 ? 0 : sport, 1.0f, 24.0f, 0, 0, 0);
     if (e->estado != 1 && e->nParticipantes == 2) {
-      gs_cor(q, 24.0f, 0x080B1299u, 1.0f);
+      gs_cor(q, 24.0f, NV_C_HOME21_C_080B12A6, 1.0f);
       for (int p = 0; p < 2; p++) {
         float cx = GA_X2 + (p ? 559.0f : 161.0f);
         gs_team(&e->participantes[p], sport < 0 ? 0 : sport, cx - 62.0f, 411.0f, 124.0f);

@@ -602,7 +602,7 @@ static void desenharReguaJogo(const AoVivoOsd *o, float a) {
       focoA[i] = osdDt > 0.0f ? anim_mola(focoA[i], alvo, osdDt, NV_MOLA_FOCO) : alvo;
       f = focoA[i]; d = anim_mistura(30.0f, 52.0f, f); ic = d * 0.5f;
       { GfxRect r = { cx - d * 0.5f, yc - d * 0.5f, d, d }; float al = a * (j->l[i].apagado && f < 0.5f ? 0.82f : 1.0f);
-        if (f < 0.995f) gfx_cor(r, 0.5f, 0.169f, 0.184f, 0.224f, al);
+        if (f < 0.995f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), al);
         if (f > 0.005f) { float c[3]; focoBotaoAv(r, f, a, c); }
         t = 0.045f;
         if (f > 0.5f) gfx_icone((GfxRect){ cx - ic * 0.5f, yc - ic * 0.5f, ic, ic }, j->l[i].icone, t, t, t, a);

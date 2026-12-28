@@ -219,7 +219,7 @@ static void pr_canais(void){
   gd_sombra(q,28,1);guia_logo_placa(logo,nome,q,28,.4f,2,1);
   gv_sombra_base(q);
   {const char *av=i18n(on?"Pede o PIN":"Sem PIN");float w=gd_larg(GD_PAPEL(18,600),av)+66;
-   gd_cor((GfxRect){1840-w,256,w,44},22,0x0B0C0ECCu,1);gd_icone(on?"aj_lock":"aj_lock-open",1858-w,268,20,NV_C_TEXT_PRIMARY);
+   gd_cor((GfxRect){1840-w,256,w,44},22,NV_C_FLOW00_VIGNETTE_EDGE,1);gd_icone(on?"aj_lock":"aj_lock-open",1858-w,268,20,NV_C_TEXT_PRIMARY);
    gd_tx(GD_PAPEL(18,600),av,NV_C_TEXT_PRIMARY,1888-w,267,w);}
   if(guia_programa_agora(id,now,&p)&&p.titulo){
     gd_tx(GD_PAPEL(40,700),p.titulo,NV_C_TEXT_PRIMARY,856,624,960);
@@ -282,7 +282,7 @@ static void pr_bloqueado(void){
   gd_tx(GD_PAPEL(28,500),i18n("Imagem, som e detalhes ficam ocultos até você liberar."),NV_C_GLASS_FG_88,56,535,1500);
   for(int i=0;i<3;i++){
     float f=gv_ff(i),v=gv_ff_tinta(f);GfxRect a={48+461.0f*(float)i,660,441,300},r=gv_ff_ceder(a,f);
-    gd_cor(r,30,0x1B1E26FFu,1-f);gd_papel_foco(r,30,f);
+    gd_cor(r,30,NV_C_SOLID_SEG,1-f);gd_papel_foco(r,30,f);
     unsigned c1=gd_mistura(NV_C_TEXT_PRIMARY,NV_C_HOME21_C_0B0D10,v),c2=gd_mistura(NV_C_GLASS_FG_88,NV_C_HOME21_C_393D47,v);
     GfxRect s={r.x+30,r.y+30,76,76};
     gd_cor(s,22,NV_C_GLASS_SEG,1-v);gd_cor(s,22,NV_C_HOME21_C_0B0D10,v);

@@ -561,7 +561,7 @@ static void jogoDesenhar(float a) {
     } }
   if (jgVazia()) { jgMensagem(e); gfx_sem_recorte(); return; }
   if (jgAba == JA_NUMEROS) {
-    int n = jgNNum; unsigned ca = jgCor(A, 0x3D6BFFFFu), cb = jgCor(B, 0xF25C5CFFu);
+    int n = jgNNum; unsigned ca = jgCor(A, NV_C_SENSE_BLUE), cb = jgCor(B, NV_C_V3_ERRO);
     if (ca == cb) cb = 0xF25C5CFFu;
     for (i = 0; i < n && i < 9; i++) {
       const JgNum *s = &jgNum[i]; float y = 185.0f + 77.0f * (float)i, w; double va = s->a, vb = s->b;
@@ -641,7 +641,7 @@ static void juntosDesenhar(float a) {
   static const struct { const char *ic, *t, *d; } L[3] = {
     { "aj_bell", "Só avisar", "Aviso de 8 segundos" }, { "aj_shuffle", "Trocar sozinho no gol", "Só dos times que você segue" }, { "aj_bell-off", "Não fazer nada", "Nenhum aviso de gol" } };
   float e = anim_saida(a); int o[JG_OUTROS], n = jtOrdem(o), i, k; char t[260];
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_VTELA_H }, 0.0f, 0.03f, 0.035f, 0.05f, 0.86f * e);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_VTELA_H }, 0.0f, GFX_TOK_RGB(NV_C_HOME21_C_080B12A6), 0.86f * e);
   // Vitrine: os jogos, qual esta na tela e em quais a TV fica de olho.
   gfx_cor((GfxRect){ 96.0f, 150.0f, 1040.0f, 585.0f }, 28.0f / 585.0f, COR(NV_C_HOME21_C_131417) * e);
   for (k = 0; k < n + 1 && k < 4; k++) {

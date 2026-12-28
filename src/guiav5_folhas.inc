@@ -496,7 +496,7 @@ static void gv_vit_mini(void){
     gd_cor((GfxRect){128,380,180,4},2,NV_C_GLASS_SEG_ON,1);
     if(p.fim>p.ini)gd_cor((GfxRect){128,380,180*anim_clamp((float)(now-p.ini)/(float)(p.fim-p.ini),0,1),4},2,NV_C_TEXT_PRIMARY,1);
   }
-  {float gp[2]={0,1};unsigned gc[2]={ajustes_vidro()?0xFFFFFF2Bu:0x1B1E26FFu,ajustes_vidro()?0xFFFFFF12u:0x1B1E26FFu};
+  {float gp[2]={0,1};unsigned gc[2]={ajustes_vidro()?NV_C_DOCK_CAMPO_2:NV_C_SOLID_SEG,ajustes_vidro()?NV_C_DOCK_NOTA:NV_C_SOLID_SEG};
    gfx_degrade((GfxRect){122,428,988,280},22,0,2,gp,gc);}
   if(!strcmp(screen,"opcoes")&&gd_op_sub==5121&&focus>=5125&&focus<=5127){   /* J-22 */
     const char *t=i18n(focus==5125?"Troca com o foco":focus==5126?"Troca com OK":"Só a imagem");

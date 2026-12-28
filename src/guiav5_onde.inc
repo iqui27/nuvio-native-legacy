@@ -20,7 +20,7 @@ static void gs_watch_sheet_draw(void) {
   gj_cena(e, sport, (GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, 1.0f);
   gj_cabecalho(1.0f);
   gj_copia(e, sport, gs_sem_spoiler(), 0.0f, 0.0f, 0, 1);
-  gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, 0x080809A6u, k);
+  gs_cor((GfxRect){0.0f, 0.0f, NV_TELA_W, NV_TELA_H}, 0.0f, NV_C_FLOW00_HERO_SCRIM_65, k);
   gv_reg = reg; gd_sem_ponteiro = sp;
   if (gv_reg) ponteiro_camada();
 

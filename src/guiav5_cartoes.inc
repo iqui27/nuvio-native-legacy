@@ -89,7 +89,7 @@ static void gk_regua(float x,float y,float w,time_t ini,time_t fim,int grossa){
 /* Sem video: a marca grande sobre um claro da cor dela, e nao um quadro vazio. */
 static void gk_capa(const GkLinha *l,GfxRect q){
   float c[3]={.14f,.15f,.17f};
-  gd_cor(q,24,0x0D0E12FFu,1);
+  gd_cor(q,24,NV_C_HOME21_C_0D0E11,1);
   if(guia_logo_cor(l->logo,c)){float m=fmaxf(c[0],fmaxf(c[1],c[2]));if(m>.01f)for(int k=0;k<3;k++)c[k]=c[k]/m*.30f;}
   float p[2]={0,1};unsigned t=((unsigned)(c[0]*255)<<24)|((unsigned)(c[1]*255)<<16)|((unsigned)(c[2]*255)<<8);
   unsigned g[2]={t|0xD0u,t};
@@ -223,7 +223,7 @@ static void gk_cat(int k,GfxRect base,float f){
   GdTile t;if(!gd_tile_get(k,&t))return;
   GfxRect r=gv_ff_ceder(base,f);float v=gv_ff_tinta(f);char s[140];
   int ativo=!strcmp(gv_grupo,t.grupo)&&!gv_fonte[0];
-  gd_cor(r,20,0x15161BFFu,1);gd_papel_foco(r,20,f);
+  gd_cor(r,20,NV_C_GLASS_SOLID,1);gd_papel_foco(r,20,f);
   unsigned c1=gd_mistura(NV_C_TEXT_PRIMARY,NV_C_HOME21_C_0B0D10,v),c2=gd_mistura(NV_C_TEXT_SECONDARY,NV_C_HOME21_C_393D47,v);
   /* Categoria sem icone proprio mostra a marca do primeiro canal dela, como HBO e Telecine. */
   const char *logo=NULL,*nome=NULL;
@@ -288,7 +288,7 @@ static void gk_rodape(void){
     snprintf(r.fonte,sizeof r.fonte,"%s%s%s",nome,q[0]?" · ":"",q);r.cob=c>0?(int)(100.0f*(float)g/(float)c+.5f):-1;em=SDL_GetTicks()|1;
   }
   char b[160];const char *t=gv_grupo[0]?(!strcmp(gv_grupo,GV_FAV)?i18n("Favoritos"):!strcmp(gv_grupo,GV_RECENT)?i18n("Recentes"):gv_grupo):i18n("Todos os canais");
-  gd_cor((GfxRect){GK_X,1014,1824,48},14,0x11131ACCu,1);
+  gd_cor((GfxRect){GK_X,1014,1824,48},14,NV_C_GLASS_ISLAND,1);
   float x=GK_X+16;TxtEstilo e=GD_PAPEL(18,600),n=GD_PAPEL(18,500);
   float tw=fminf(gd_larg(e,t),420),nw=gd_larg(e,gd_int(gv_match));
   gd_cor((GfxRect){x,1019,tw+nw+86,38},12,NV_C_GLASS_SEG_ON,1);
