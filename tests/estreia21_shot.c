@@ -23,6 +23,7 @@
 #include "perfilsel.h"
 #include "sessao.h"
 #include "sync.h"
+#include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -381,7 +382,7 @@ static void revisar(void) {
   desenhar();
   // A atualização parcial não deve oferecer a imagem anterior como novidade.
   // Repor os recursos e repetir tenta a prévia, sem adotar ou perder o rascunho.
-  char arte[1024];
+  char arte[PATH_MAX];
   assert(realpath("deploy/app/art", arte));
   avatar_studio_liberar_previas();
   avatar_kit_dir(dados_dir());
@@ -468,7 +469,7 @@ int main(int argc, char **argv) {
   pixels = malloc(SHOT_W*SHOT_H*4);
   assert(pixels);
   if (getenv("NV_ESTREIA_VIDEO_FD3")) { video = fdopen(3,"wb"); assert(video); }
-  char arte[1024];
+  char arte[PATH_MAX];
   assert(realpath("deploy/app/art",arte));
   gfx_icones_dir(arte);
   logoapp_iniciar(arte);

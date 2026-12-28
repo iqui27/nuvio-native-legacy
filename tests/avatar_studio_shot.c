@@ -7,6 +7,7 @@
 #include "layout.h"
 #include "logoapp.h"
 #include "perfis.h"
+#include <limits.h>
 
 static Fluxo00Shot shot;
 static const char *saida;
@@ -133,7 +134,7 @@ int main(int argc, char **argv) {
   assert(dados_gravar("ajustes.txt","idioma 0\nidiomaAutoLocal 0\nanimacoes 0\nperformanceAutoVersaoLocal 1\n"));
   ajustes_dir(dados_dir());
   assert(!ajustes_animacoes_reduzidas());
-  char arte[1024];
+  char arte[PATH_MAX];
   assert(realpath("deploy/app/art",arte));
   gfx_icones_dir(arte);
   logoapp_iniciar(arte);
