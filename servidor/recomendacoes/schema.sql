@@ -191,6 +191,7 @@ CREATE TABLE IF NOT EXISTS companion_tv (
   conta        TEXT NOT NULL,
   nome_tv      TEXT NOT NULL,
   perfil_ativo INTEGER NOT NULL DEFAULT 0,
+  perfil_principal INTEGER, -- 030: diario do principal usa a identidade da conta
   perfil_nome  TEXT NOT NULL DEFAULT '',
   inf          INTEGER NOT NULL DEFAULT 0,
   geracao      INTEGER NOT NULL DEFAULT 1,
@@ -206,6 +207,9 @@ CREATE TABLE IF NOT EXISTS companion_codigo (
   nome_tv     TEXT NOT NULL,
   perfil_dono TEXT NOT NULL DEFAULT '0',
   escopo      TEXT NOT NULL DEFAULT 'perfil',
+  -- 030: o primeiro resgate reserva o codigo ate a decisao da TV.
+  cel_id      TEXT,
+  par_req_id  INTEGER,
   expira      INTEGER NOT NULL,
   criado      INTEGER NOT NULL
 );

@@ -259,6 +259,46 @@ test("traduzir: resposta exige cobertura exata de ids", () => {
   assert.equal(boa.resposta.falas.b1, "Olá, como vai?");
 });
 
+test("traduzir: limite da TV e de 767 bytes UTF-8 por fala, inclusive no meio do lote", () => {
+  const ids = new Set(["b1", "b2"]);
+  const validar = (b2) => validarRespostaTraduzir(JSON.stringify({ falas: { b1: "Oi", b2 } }), ids);
+  const limite = "á".repeat(381) + "🙂!";
+  assert.equal(Buffer.byteLength(limite), 767);
+  assert.equal(validar(limite).resposta.falas.b2, limite);
+  for (const v of [limite + "a", "á".repeat(400), "Olá\tmundo", "A\u0000B", "A\uD800",
+    "www.exemplo.invalid", "WWW.exemplo.invalid", "abc@exemplo.invalid", "https://exemplo.invalid", "00 --> 05"]) {
+    assert.deepEqual(validar(v), { ok: false, status: 422 });
+  }
+});
+
+test("traduzir: lote recusado pela TV nao e salvo e cache antigo invalido e substituido", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const env = { ...ENV_LLM, DB };
+  const quem = { id: "nuvio:teste-tv:1" };
+  const chamar = (b2) => rotaIaTraduzir(env, quem, pedidoTraduzirBase(), h, limitar,
+    fetchLlmFalso({ falas: { b1: "Oi", b2 } }));
+  const invalida = "á".repeat(384);
+  assert.equal((await chamar(invalida)).status, 422);
+  const n = await DB.prepare("SELECT COUNT(*) AS n FROM ia_traducao_cache").bind().first();
+  assert.equal(n.n, 0);
+  const limite = "á".repeat(383) + "!";
+  assert.equal((await (await chamar(limite)).json()).cache, 0);
+  const acerto = await (await chamar("outra")).json();
+  assert.equal(acerto.cache, 1);
+  assert.equal(acerto.falas.b2, limite);
+  for (const b2 of [invalida, "www.exemplo.invalid", "a@b", "-->"]) {
+    await DB.prepare("UPDATE ia_traducao_cache SET falas_json = ?")
+      .bind(JSON.stringify({ b1: "Oi", b2 })).run();
+    const refeita = await (await chamar("atual")).json();
+    assert.equal(refeita.cache, 0);
+    assert.equal(refeita.falas.b2, "atual");
+    const salva = await (await chamar("outra")).json();
+    assert.equal(salva.cache, 1);
+    assert.equal(salva.falas.b2, "atual");
+  }
+});
+
 test("traduzir: rota traduz, cobra chars e acerta cache sem cobrar de novo", async (t) => {
   const { DB } = criarBanco(t);
   const h = helpers({ t: 1796000000 });
@@ -304,7 +344,8 @@ test("todas as rotas: rejeitam campo desconhecido e prototipo envenenado", () =>
 });
 test("traduzir: cache responde mesmo com cota de requisicao esgotada", async (t) => {
   const { DB } = criarBanco(t);
-  const h = helpers({ t: 1796000000 });
+  const relogio = { t: 1796000000 };
+  const h = helpers(relogio);
   const env = { ...ENV_LLM, DB };
   const quem = { id: "nuvio:conta-tr:1" };
   // Fake que responde com os MESMOS ids recebidos — cobertura exata sempre.
@@ -328,11 +369,74 @@ test("traduzir: cache responde mesmo com cota de requisicao esgotada", async (t)
   const pNovo = { ...pedidoTraduzirBase(), conjunto: "novo99", blocos: [{ id: "z9", texto: "brand new text" }] };
   const rNovo = await rotaIaTraduzir(env, quem, pNovo, h, limitar, fetchContado);
   assert.equal(rNovo.status, 429);
+  const ateMeiaNoite = 86400 - (relogio.t % 86400);
+  assert.equal(rNovo.headers.get("Retry-After"), String(ateMeiaNoite));
   const r2 = await rotaIaTraduzir(env, quem, pedidoTraduzirBase(), h, limitar, fetchContado);
   assert.equal(r2.status, 200);
   const d2 = await r2.json();
   assert.equal(d2.cache, 1);
   assert.equal(d2.falas.b1, "Olá, como vai?");
+  assert.equal(r2.headers.has("Retry-After"), false);
+  relogio.t += ateMeiaNoite;
+  assert.equal((await rotaIaTraduzir(env, quem, pNovo, h, limitar, fetchContado)).status, 200);
+});
+
+test("traduzir: Retry-After acompanha a janela, preserva cache e devolve cotas", async (t) => {
+  const { DB } = criarBanco(t);
+  await DB.prepare("UPDATE ia_admin_config SET limite_rpm = ? WHERE recurso = 'traducao'").bind(1).run();
+  const relogio = { t: 1796000000 };
+  const h = helpers(relogio);
+  const quem = { id: "nuvio:teste-relogio:1" };
+  let chamadas = 0;
+  const fetchContado = async () => {
+    chamadas++;
+    return fetchLlmFalso({ falas: { b1: "Tudo bem?" } })();
+  };
+  const pedir = (texto) => rotaIaTraduzir({ ...ENV_LLM, DB }, quem, {
+    ...pedidoTraduzirBase(), blocos: [{ id: "b1", texto }],
+  }, h, limitar, fetchContado);
+  const cota = async (prefixo) => (await DB.prepare("SELECT n FROM limite WHERE chave LIKE ?")
+    .bind(prefixo + ":d:%").first()).n;
+  assert.equal((await pedir("Hello!")).status, 200);
+  const chars = await cota("ia_traduzir_chars");
+  relogio.t += 17;
+  const bloqueada = await pedir("How are you?");
+  assert.equal(bloqueada.status, 429);
+  assert.equal(bloqueada.headers.get("Retry-After"), "43");
+  assert.equal((await pedir("Hello!")).status, 200);
+  assert.equal(await cota("ia_traduzir"), 1);
+  assert.equal(await cota("ia_traduzir_chars"), chars);
+  assert.equal(chamadas, 1);
+  relogio.t += 43;
+  assert.equal((await pedir("How are you?")).status, 200);
+  assert.equal(chamadas, 2);
+  const { IA_TRADUZIR_CHARS_DIA } = await import("./src/ia-operacoes.js");
+  await DB.prepare("UPDATE limite SET n = ? WHERE chave LIKE 'ia_traduzir_chars:d:%'")
+    .bind(IA_TRADUZIR_CHARS_DIA).run();
+  const dia = await pedir("Thank you!");
+  assert.equal(dia.status, 429);
+  assert.equal(dia.headers.get("Retry-After"), String(86400 - (relogio.t % 86400)));
+  assert.equal(await cota("ia_traduzir"), 2);
+  assert.equal(await cota("ia_traduzir_chars"), IA_TRADUZIR_CHARS_DIA);
+  assert.equal(chamadas, 2);
+});
+
+test("traduzir: falha ao reservar caracteres não consome cota nem bloqueia o dia", async (t) => {
+  const { DB } = criarBanco(t);
+  const h = helpers({ t: 1796000000 });
+  const prepare = DB.prepare;
+  DB.prepare = (sql) => {
+    if (sql.startsWith("INSERT INTO limite") && sql.includes("limite.n + excluded.n")) {
+      throw new Error("falha de escrita");
+    }
+    return prepare(sql);
+  };
+  const r = await rotaIaTraduzir({ ...ENV_LLM, DB }, { id: "nuvio:teste-falha:1" },
+    pedidoTraduzirBase(), h, limitar, () => assert.fail("não deve chamar o provedor"));
+  assert.equal(r.status, 503);
+  assert.equal(r.headers.has("Retry-After"), false);
+  const conta = await DB.prepare("SELECT n FROM limite WHERE chave LIKE ?").bind("ia_traduzir:d:%").first();
+  assert.equal(conta.n, 0);
 });
 
 test("traduzir: fala com quebra de linha e aceita na ida e na volta", async (t) => {
