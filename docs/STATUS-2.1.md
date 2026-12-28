@@ -1,6 +1,5 @@
 # Status do lançamento Nuvio 2.1
-
-**Canto/B3 · 2026-12-28** — Correção sobre #1485 em `devin/1798498394-canto-b3`, commit `511fd5a01` (base `fa3b31347`). Host Linux GLES2 1920×1080, FROM a 40% com trilhos de 760 e 420 px, sem sobreposição nas capturas corrigidas de 350, 400 e 550 ms. Passou `tests/abrecine.sh`. O harness `tests/player_loading.sh` falha ao compilar também na base. Pendentes revisão visual e FPS em TV real.
+> **Canto/B3 · 2026-12-28** — Correção sobre #1485 em `devin/1798498394-canto-b3`, commit `511fd5a01` (base `fa3b31347`). Host Linux GLES2 1920×1080, FROM a 40% com trilhos de 760 e 420 px, sem sobreposição nas capturas corrigidas de 350, 400 e 550 ms. Passou `tests/abrecine.sh`. O harness `tests/player_loading.sh` falha ao compilar também na base. Pendentes revisão visual e FPS em TV real.
 
 Atualizado em 2026-12-02 (madrugada, horário de Brasília). Este arquivo é o ponto de retomada: quem continuar o trabalho, em qualquer conta Devin, começa por aqui.
 
