@@ -423,6 +423,18 @@ static void publicaB(void) {
   cat_atualizar_item(0, &it);
 }
 
+// Continue watching is rebuilt while the details are on their way: the card
+// they started from (S1E6, finished) is now the Next Up, S1E8.
+static void cardAndou(void) {
+  CatItem it;
+  assert(cat_copiar_item(0, &it));
+  it.temporada = 1; it.episodio = 8; it.progresso = 0; it.retomadoMs = 1000;
+  strcpy(it.nomeEpisodio, "Eight"); it.tvdbEp = 88; it.restanteMin = 7; it.restanteSeg = 420;
+  it.rewatch = 1; it.naLista = 1; it.naColecao = 1; it.fontes = 3; it.listaFontes = 5;
+  cat_atualizar_item(0, &it);
+}
+static void cardAndouMeta(const char *u) { if (strstr(u, "/meta/")) { pedidoMetaHook = NULL; cardAndou(); } }
+
 static void catalogoCom(const char *imdb, const char *tipo, const char *titulo) {
   CatItem it;
   memset(&it, 0, sizeof it);
@@ -1439,6 +1451,35 @@ int main(void) {
     assert(cat_item(0)->temporadas[2] == 3);
     puts("ok  #372: cauda do fio velho nao repoe as abas que o fio novo trocou");
     nRotas = 0; limparCacheMeta(); }
+
+  // The card moved on during the fetch: before the first write of the details,
+  // or before the late one. Both bring the details and keep what was watched.
+  for (int tail = 0; tail < 2; tail++) {
+    static char body[16384];
+    CatItem it;
+    const CatItem *c;
+    corpoSerie(body, sizeof body, "tt0000373", (const int[]){10}, 1);
+    limparCacheMeta(); nRotas = 0; nFake = 0; metaprov_zerar_pausa();
+    rota("catalog.nuvio.tv", body);
+    rota("v3-cinemeta", NULL);
+    addonMeta = 0;
+    catalogoCom("tt0000373", "series", "Show");
+    assert(cat_copiar_item(0, &it));
+    it.temporada = 1; it.episodio = 6; it.progresso = 100; it.retomadoMs = 900;
+    cat_atualizar_item(0, &it);
+    if (tail) caudaB = cardAndou; else pedidoMetaHook = cardAndouMeta;
+    abrir();
+    assert(tail || !pedidoMetaHook);
+    caudaB = NULL;
+    c = cat_item(0);
+    assert(c->temporada == 1 && c->episodio == 8 && c->progresso == 0 && c->retomadoMs == 1000);
+    assert(!strcmp(c->nomeEpisodio, "Eight") && c->tvdbEp == 88);
+    assert(c->restanteMin == 7 && c->restanteSeg == 420 && c->rewatch == 1);
+    assert(c->naLista == 1 && c->naColecao == 1 && c->fontes == 3 && c->listaFontes == 5);
+    assert(cat_n_episodios(0) == 10 && c->nTemporadas == 1);
+    nRotas = 0; limparCacheMeta();
+  }
+  puts("ok  late details: the card keeps the episode it moved on to");
 
   // #205: filme com elenco so em memoria (nomes do catalogo, sem id de pessoa)
   // ainda pede o casamento /credits do TMDB ao abrir.

@@ -252,6 +252,9 @@ void simklauth_desconectar(void) {
   dados_gravar(arq(perfil).s, "!");
   bibliotecaApagar(perfil);
   pthread_mutex_unlock(&trava);
+  // As respostas derivadas sao compartilhadas, sem identificador de perfil.
+  // Invalida tambem as escritas em voo, preservando os demais vinculos.
+  if (simklprox_esquecer) simklprox_esquecer();
 }
 
 void simklauth_esquecer(void) {
