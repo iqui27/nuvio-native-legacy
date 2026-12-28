@@ -113,15 +113,20 @@ node servidor/recomendacoes/teste-painel-admin-ui.mjs
 
 ---
 
-## 5. O que depende de configuração real antes de qualquer produção
+## 5. Produção
 
-Este pacote **não faz deploy** e **não altera** o algoritmo do Farol nem o aplicativo da TV. Antes de ativar em Cloudflare Workers / produção real, é necessário:
+Dois Workers, publicados nesta ordem:
 
-1. **Migração D1 real:** aplicar `servidor/recomendacoes/migracao-028-ia-admin.sql` no banco D1 do ambiente alvo (`wrangler d1 execute`). As abas **TVs** e **Uso do app** não pedem migração nova: leem as tabelas das migrações 003, 004, 005, 009 a 011, 015, 016, 018, 020 e 022 a 026.
-2. **Segredos dedicados do painel (`wrangler secret put`):**
-   - `ADMIN_API_TOKEN` — token exclusivo do painel (o Worker recusa `503` fail-closed se ausente ou se reutilizar `DIAG_TOKEN`/`LOGLINK_TOKEN`).
-   - `ADMIN_COOKIE_SECRET` — segredo dedicado para assinatura HMAC-SHA256 do cookie `nuvio_admin_sess`.
-   - `ADMIN_VIEWER_TOKEN` *(opcional)* — token somente-leitura.
-3. **Chaves de provedores via Cloudflare Secrets (nunca no D1):** configurar os bindings correspondentes (`IA_PROD_OPENAI_KEY`, etc.) via `wrangler secret put` e apontar cada `ia_segredo_ref.binding_env` para o binding certo; em produção o `CloudflareEnvSecretAdapter` é somente-leitura por referência.
-4. **Hospedagem segura da UI estática:** **NUNCA** adicionar `[assets]` ao `servidor/recomendacoes/wrangler.toml` (restrição do incidente `#135`). Em produção, a UI pode ser servida por Cloudflare Pages/Worker dedicado atrás de Cloudflare Access ou embutida em rota controlada do mesmo domínio, sempre preservando CSP estrita, `X-Frame-Options: DENY` e `Cache-Control: no-store`.
-5. **Coleta real da métrica Farol 10 min:** permanece **desativada por padrão**. Só deverá exibir números reais em `prod` após aprovação explícita e implementação de pipeline de agregados anônimos sem nenhum `user_id`, `perfil_id`, `titulo_id` ou histórico individual.
+1. **`nuvio-recomendacoes`** (`servidor/recomendacoes`): a API `/admin/api/*`, o banco e os segredos. Publicar de `integracao/2.1` com `npx wrangler@4 deploy --keep-vars`.
+2. **`nuvio-admin`** (`servidor/admin`): o site do painel, em https://nuvio-admin.henriquef29.workers.dev/admin. Publicar **só** por `tools/admin-publicar.sh`; use `--ensaio` para conferir sem publicar. Ele entrega os arquivos de `admin-web/` e repassa `/admin/api/*` à API, na mesma origem.
+
+Se o painel ganhar rota nova, o site publicado antes da API mostra erro nas abas novas.
+
+Regras:
+
+- **Banco:** a migração 028 cria as tabelas do painel. As abas **TVs** e **Uso do app** leem as tabelas das migrações 003, 004, 005, 009 a 011, 015, 016, 018, 020 e 022 a 026.
+- **Segredos (`wrangler secret put`, no `nuvio-recomendacoes`):** `ADMIN_API_TOKEN` é obrigatório e não pode repetir `DIAG_TOKEN` nem `LOGLINK_TOKEN` (sem isso, a API responde `503`). `ADMIN_COOKIE_SECRET` assina a sessão. `ADMIN_VIEWER_TOKEN` é opcional, só leitura.
+- **Chaves de provedores:** só em Cloudflare Secrets, nunca no D1. Aponte cada `ia_segredo_ref.binding_env` para o segredo certo; em produção o cofre é somente leitura.
+- **NUNCA** adicionar `[assets]` ao `servidor/recomendacoes/wrangler.toml` (incidente #135).
+- **Login:** a página é pública e a API não limita tentativas. Use token longo e aleatório.
+- **Coleta real da métrica Farol 10 min:** segue **desligada**. Só mostra número real em `prod` com aprovação explícita e agregados anônimos, sem `user_id`, `perfil_id`, `titulo_id` ou histórico individual.
