@@ -411,6 +411,9 @@ int main(int argc, char **argv) {
   player_shot_estado(relogio, instante, 3430.0f, 1, PLR_CC, 1, 0);
   player_shot_ep(1, 4, nomes[3], serie.meta);
   if (cenaTex) fundo = cenaFundo;
+#ifdef NV_SHOT_MENUS
+  return capturarFolha(getenv("NUVIO_SHOT_FOLHA"));
+#endif
   // Começa com os padrões de uma instalação nova. As quatro combinações
   // mantêm a mesma legenda ativa, para a comparação ser só de posição.
   assert(osdRevela());

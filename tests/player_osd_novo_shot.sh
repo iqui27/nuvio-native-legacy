@@ -12,8 +12,14 @@
 # pasta opcional com sev-cap1.jpg a sev-cap6.jpg do estudo para os episódios.
 # NUVIO_SHOT_VIDEO=/caminho/novo.mp4 grava o percurso do controle com FFmpeg.
 # Com <dir> --nav21, testa as setas nas oito fileiras de filmes e séries.
+# Com <dir> --menus, percorre as 12 folhas do Fluxo 11 com dados locais.
+# NUVIO_SHOT_CREDITOS aceita uma imagem para o fundo da avaliação.
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${2:-}" = --menus ]; then
+  export NUVIO_SHOT_COESAO=1 NUVIO_SHOT_RELEASE=1
+  unset NUVIO_SHOT_VIDEO
+fi
 if [ "${2:-}" = --nav21 ]; then
   export NUVIO_SHOT_RELEASE=1
   unset NUVIO_SHOT_VIDEO
@@ -37,6 +43,7 @@ fi
 # Cada fixture inclui o proprio player.c ou pausao.c. O make acompanha tambem
 # os .inc e .h de cada objeto, inclusive depois de uma mudanca nos ajustes.
 src=(tests/player_osd_novo_shot.c tests/player_osd_novo_pausa.c tests/nav21_network.c)
+if [ "${2:-}" = --menus ]; then src[0]=tests/player_menus_shot.c; fi
 if [ "${2:-}" = --nav21 ]; then src=(src/pausao.c tests/nav21_network.c); fi
 for f in src/*.c src/dts/*.c; do
   case "$f" in src/main.c|src/player.c|src/pausao.c|src/rede.c) continue;; esac
@@ -73,7 +80,16 @@ rodar_player() {
   NUVIO_SHOT_VIDRO="${VIDRO:-0}" NUVIO_DADOS="$dados" NUVIO_TESTE_DIR="$dados" \
     "${runner[@]+"${runner[@]}"}" "$obj/shot" "$1"
 }
-if [ -n "${NUVIO_SHOT_VIDEO:-}" ]; then
+if [ "${2:-}" = --menus ]; then
+  # Cada processo começa com a mesma cena e o mesmo foco, sem herdar a folha anterior.
+  for folha in principais estilo mais elenco resumo marcas info avaliar; do
+    export NUVIO_SHOT_FOLHA="$folha"
+    if [ "$folha" = avaliar ] && [ -n "${NUVIO_SHOT_CREDITOS:-}" ]; then
+      export CENA="$NUVIO_SHOT_CREDITOS"
+    fi
+    rodar_player "$1"
+  done
+elif [ -n "${NUVIO_SHOT_VIDEO:-}" ]; then
   set -o pipefail
   rodar_player "$1" 3>&1 >&2 | ffmpeg -loglevel error -nostdin -n -f rawvideo \
     -pixel_format rgba -video_size 1920x1080 -framerate 30 -i pipe:0 \

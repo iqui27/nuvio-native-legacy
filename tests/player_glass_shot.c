@@ -111,6 +111,9 @@ static void quadros(int n) {
     relogio += 16;
     SDL_PumpEvents(); txt_novo_quadro(); tex_novo_quadro(); tex_bombear(8);
     player_atualizar(1.f / 60, relogio);
+#ifdef NV_SHOT_MENUS
+    central_atualizar(1.f / 60, relogio);
+#endif
     episodios_atualizar(1.f / 60);
     stream_folha_atualizar(1.f / 60, relogio); faixas_atualizar(1.f / 60, relogio);
     glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, LW, LH);
@@ -121,7 +124,15 @@ static void quadros(int n) {
     episodios_desenhar();
     stream_folha_desenhar(relogio);
     faixas_desenhar(relogio);
+#ifdef NV_SHOT_MENUS
+    // Mesma ordem de app.c. As duas folhas fazem o pedido à Ilha antes do desenho.
+    central_desenhar(relogio);
+    playinfo_ilha(relogio);
+#endif
     plrilha_desenhar(relogio);
+#ifdef NV_SHOT_MENUS
+    playinfo_draw(relogio);
+#endif
     gfx_hdr_ui = 1.0f;
     if (extra) extra();
     // As molas em outros módulos consultam o SDL diretamente.

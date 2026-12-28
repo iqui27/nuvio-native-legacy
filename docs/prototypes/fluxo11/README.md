@@ -69,7 +69,7 @@ A opção Automática usa Roda na lista de legendas, Desdobra nas escolhas curta
 - Em **Outros testes**, compare a troca em 650 ms, a troca com aviso e o esgotamento das tentativas. Uma interrupção de um vídeo que já tocou só exibe “Retomando…” na Ilha a partir de 900 ms. A espera inclui o tempo já gasto em buffer. O prazo não recomeça a cada fonte. A seleção manual continua disponível.
 - Em **Créditos**, deixe o foco em **Ficar**. A contagem para. Ao devolver o foco ao próximo episódio, restam pelo menos dois segundos.
 
-A prancha local `fluxo11.pen` reúne o percurso na página 01, quadro `a7kKPI`. A prévia é `KqEB5` e a gravação do app é `GvhMs`. Na mesma página, o quadro `cyqSG` reúne os menus e o índice interativo `cVSDG`. A página 03 mantém o estudo das folhas. Para abrir só a área da TV, acrescente `?tv&view=atalhos&cor=rosa` a `index.html`. Outros exemplos são `?tv&view=retomar`, `?tv&view=fontes` e `?tv&view=atalhos&lado=esquerda&info=acima&reduzido&solido`.
+A prancha local `fluxo11.pen` reúne o percurso na página 01, quadro `a7kKPI`. A prévia é `KqEB5` e a gravação do app é `GvhMs`. Na mesma página, o quadro `cyqSG` reúne os menus e o índice interativo `cVSDG`. O quadro `z2HO4` mostra, na ordem da aba **Folhas**, as 12 capturas do app em Rosa com Vidro. A página 03 mantém o estudo das folhas. Para abrir só a área da TV, acrescente `?tv&view=atalhos&cor=rosa` a `index.html`. Outros exemplos são `?tv&view=retomar`, `?tv&view=fontes` e `?tv&view=atalhos&lado=esquerda&info=acima&reduzido&solido`.
 
 ## Verificação automática
 
@@ -105,7 +105,7 @@ bash tests/i613.sh
 
 ## Capturar o app
 
-O teste usa SDL2, SDL2_image, SDL2_ttf e a pilha gráfica do build local. No Linux usa Xvfb. Cada material produz 49 BMPs de 1920 × 1080. A pasta de objetos é reutilizável.
+O teste usa SDL2, SDL2_image, SDL2_ttf e a pilha gráfica do build local. No Linux usa Xvfb. No percurso completo com `NUVIO_SHOT_COESAO=1`, cada material produz 49 BMPs de 1920 × 1080. A pasta de objetos é reutilizável.
 
 ```sh
 export NV_OBJ="$DIR/objetos"
@@ -118,6 +118,14 @@ VIDRO=0 bash tests/player_osd_novo_shot.sh "$DIR/solido"
 ```
 
 Use `NUVIO_SHOT_TEMA=6` para Rosa e `NUVIO_SHOT_TEMA=10` para Azul ártico. Para comparar os materiais, mantenha a mesma cor e o mesmo ajuste de brilho HDR nas duas capturas.
+
+O modo `--menus` captura as 12 folhas do índice e dez estados intermediários. Ele usa o renderizador do app com mídia e faixas simuladas, três cenas marcadas e um resumo local. O teste percorre Opções com as setas, abre cada destino com OK e confere se Voltar recupera a linha de origem e depois o botão. Em Legendas, volta do tamanho para o estilo, para a lista e para o botão. A avaliação verifica que a contagem do próximo episódio está suspensa.
+
+```sh
+VIDRO=1 bash tests/player_osd_novo_shot.sh "$DIR/menus" --menus
+```
+
+Cada execução gera 22 BMPs. A variável opcional `NUVIO_SHOT_CREDITOS` define a imagem de fundo da avaliação. As medições de rede continuam vazias na captura offline. Para testar outros recursos de som, use a aba **Som e imagem** da prévia. A disponibilidade no app depende do aparelho e da faixa.
 
 O recorte do Nav21 desenha as quatro posições dos controles em filmes e séries. Confere o sentido das setas, os alvos de clique durante a animação e o primeiro quadro com movimento reduzido. A saída inclui `targets.tsv` e `violacoes.md`. Com `TELASPOLIR_OUT=1`, inclui também uma captura de cada posição.
 
