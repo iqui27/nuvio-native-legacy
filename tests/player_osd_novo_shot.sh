@@ -11,8 +11,13 @@
 # NUVIO_SHOT_RELEASE=1 retira as variações de depuração. NUVIO_SHOT_CAPS é a
 # pasta opcional com sev-cap1.jpg a sev-cap6.jpg do estudo para os episódios.
 # NUVIO_SHOT_VIDEO=/caminho/novo.mp4 grava o percurso do controle com FFmpeg.
+# Com <dir> --nav21, testa as setas nas oito fileiras de filmes e séries.
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${2:-}" = --nav21 ]; then
+  export NUVIO_SHOT_RELEASE=1
+  unset NUVIO_SHOT_VIDEO
+fi
 if [ -n "${NUVIO_SHOT_VIDEO:-}" ]; then
   command -v ffmpeg >/dev/null
   export NUVIO_SHOT_COESAO=1 NUVIO_SHOT_RELEASE=1
@@ -32,6 +37,7 @@ fi
 # Cada fixture inclui o proprio player.c ou pausao.c. O make acompanha tambem
 # os .inc e .h de cada objeto, inclusive depois de uma mudanca nos ajustes.
 src=(tests/player_osd_novo_shot.c tests/player_osd_novo_pausa.c tests/nav21_network.c)
+if [ "${2:-}" = --nav21 ]; then src=(src/pausao.c tests/nav21_network.c); fi
 for f in src/*.c src/dts/*.c; do
   case "$f" in src/main.c|src/player.c|src/pausao.c|src/rede.c) continue;; esac
   src+=("$f")
@@ -42,6 +48,17 @@ mkdir -p "$obj" "$1"
 make -s -f tools/native-objects.mk -j "${NUVIO_SHOT_JOBS:-$(getconf _NPROCESSORS_ONLN)}" \
   CC=cc OBJDIR="$obj" SOURCES="${src[*]}" NATIVE_FLAGS="$flags"
 objects=("${src[@]/%.c/.o}")
+if [ "${2:-}" = --nav21 ]; then
+  # O Nav21 inclui player.c para observar o foco no despacho de teclas real.
+  # Mantenha o estado de teste separado e compartilhe os objetos da captura.
+  dados=$(mktemp -d "$obj/nav.XXXXXX")
+  trap 'rm -rf "$dados"' EXIT
+  cc $flags -Itests -DNV_NAV21_PLAYER_ONLY tests/nav21_gate.c tests/nav21_player.c \
+    "${objects[@]/#/$obj/}" -o "$dados/controle" "${libs[@]}"
+  NAV21_SCREEN=Player NAV21_OUT="$1" NUVIO_DADOS="$dados" NUVIO_TESTE_DIR="$dados" \
+    "${runner[@]+"${runner[@]}"}" "$dados/controle" "$1/violacoes.md"
+  exit 0
+fi
 cc "${objects[@]/#/$obj/}" -o "$obj/shot" "${libs[@]}"
 
 dados=$(mktemp -d "$obj/dados.XXXXXX")

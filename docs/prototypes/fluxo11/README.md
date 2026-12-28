@@ -57,6 +57,10 @@ bash tests/f11_lote2_core.sh
 bash tests/ajustes_player_revela.sh
 bash tests/folhaplr_foco.sh
 bash tests/faixas_audioext_tv.sh
+bash tests/player_audio_lembrar.sh
+bash tests/player_loading.sh
+bash tests/abrecine.sh
+bash tests/dvtela.sh
 bash tests/f11_pausa.sh
 bash tests/posplay.sh
 bash tests/player_recuperacao.sh
@@ -71,12 +75,20 @@ O teste usa SDL2, SDL2_image, SDL2_ttf e a pilha gráfica do build local. No Lin
 
 ```sh
 export NV_OBJ="$DIR/objetos"
-export NUVIO_SHOT_RELEASE=1 NUVIO_SHOT_COESAO=1 NUVIO_SHOT_TEMA=12
+export NUVIO_SHOT_RELEASE=1 NUVIO_SHOT_COESAO=1 NUVIO_SHOT_TEMA=6
 export CENA="$PWD/deploy/app/art/guia20/severance-hero.jpg"
 export LOGO="$PWD/deploy/app/art/guia20/severance-logo.png"
 export THUMB="$CENA"
 VIDRO=1 bash tests/player_osd_novo_shot.sh "$DIR/vidro"
 VIDRO=0 bash tests/player_osd_novo_shot.sh "$DIR/solido"
+```
+
+Use `NUVIO_SHOT_TEMA=6` para Rosa e `NUVIO_SHOT_TEMA=10` para Azul ártico. Para comparar os materiais, mantenha a mesma cor e o mesmo ajuste de brilho HDR nas duas capturas.
+
+O recorte do Nav21 desenha as quatro posições dos controles em filmes e séries. Confere o sentido das setas, os alvos de clique durante a animação e o primeiro quadro com movimento reduzido. A saída inclui `targets.tsv` e `violacoes.md`. Com `TELASPOLIR_OUT=1`, inclui também uma captura de cada posição.
+
+```sh
+TELASPOLIR_OUT=1 bash tests/player_osd_novo_shot.sh "$DIR/nav" --nav21
 ```
 
 Opcionais para a arte do estudo são `ELENCO` com as fotos `elenco-<nome>.jpg` e `NUVIO_SHOT_CAPS` com `sev-cap1.jpg` a `sev-cap6.jpg`. Para gravar o percurso em MP4, instale FFmpeg com libx264 e use um nome de saída novo.
