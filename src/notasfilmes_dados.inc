@@ -159,7 +159,7 @@ static const NotaFilme NOTAS[] = {
     { 0, 0 },
     { 0, 0 },
     { "O filme inspirou a série em quadrinhos Sciuscià, que durou de 1949 a 1956.", "It inspired a comic book series called Sciuscià that ran from 1949 to 1956." },
-    { 0, 0 },
+    { "Recebeu um prêmio honorário no Oscar de 1948, antes de a categoria ter disputa.", "It received an Honorary Award at the 1948 Academy Awards, before this Oscar became a competitive category." },
   }, { "Vittorio De Sica", "Alessandro Cicognini", "", "Anchise Brizzi", 93 } },
   { "tt0039416", {
     { "Gregory Peck vive um jornalista que se passa por judeu para investigar o antissemitismo.", "Gregory Peck plays a journalist who pretends to be Jewish to research antisemitism." },
@@ -172,7 +172,7 @@ static const NotaFilme NOTAS[] = {
     { "No século 17, o padre Vicente de Paulo luta para ajudar os pobres diante da Peste Negra.", "17th-century priest Vincent de Paul struggles to help the poor amid the Black Death." },
     { 0, 0 },
     { 0, 0 },
-    { 0, 0 },
+    { "Em 1995, o Vaticano pôs o filme na sua lista de grandes filmes.", "The Vatican placed the film on its 1995 list of great films." },
     { "Filme francês de 1947, recebeu um Oscar honorário em 1949 como melhor filme em língua estrangeira lançado nos EUA em 1948.", "This 1947 French film received an honorary Oscar in 1949 as the best foreign-language film released in the US in 1948." },
   }, { "Maurice Cloche", "Jean-Jacques Grünenwald", "", "Claude Renoir", 114 } },
   { "tt0040137", {
@@ -373,7 +373,7 @@ static const NotaFilme NOTAS[] = {
   }, { "Serge Bourguignon", "Maurice Jarre", "", "Henri Decaë", 111 } },
   { "tt0056172", {
     { "Na 1ª Guerra, um tenente britânico desajustado vai à revolta de Feisal contra os turcos.", "In WWI, a misfit British lieutenant is sent to Prince Feisal's revolt against the Turks." },
-    { 0, 0 },
+    { "Feito para a tela larga de 70 mm, o filme usa planos mais longos e fluidos, porque cortes rápidos incomodavam.", "Shot for a wide 70 mm screen, the film uses longer, more fluid takes because rapid cutting was disturbing." },
     { "A marcha The Voice of the Guns (1917), de Kenneth Alford, toca com destaque na trilha sonora.", "Kenneth Alford's 1917 march The Voice of the Guns plays prominently on the soundtrack." },
     { "Nenhuma mulher tem falas no filme. Elas aparecem só em multidões ou como figurantes.", "The film has no female speaking roles. Women appear only in crowd scenes or as extras." },
     { "É o filme mais longo a vencer o Oscar de Melhor Filme: dura pouco mais de um minuto além de E o Vento Levou.", "The longest movie ever to win a Best Picture Oscar, just over a minute longer than Gone With the Wind." },
@@ -393,7 +393,7 @@ static const NotaFilme NOTAS[] = {
     { "A antologia cômica de 1963 dirigida por Vittorio De Sica venceu o Oscar de Filme Estrangeiro na 37ª cerimônia.", "Vittorio De Sica's 1963 comedy anthology won Best Foreign Language Film at the 37th Academy Awards." },
   }, { "Vittorio De Sica", "Armando Trovajoli", "", "Giuseppe Rotunno", 118 } },
   { "tt0057590", {
-    { 0, 0 },
+    { "O fidalgo Allworthy encontra um bebê em sua cama e o cria como filho: Tom Jones.", "Squire Allworthy finds a baby in his bed and raises him as his own son, Tom Jones." },
     { "Personagens encaram a câmera para falar com o público. Em uma cena, Tom cobre a lente com o chapéu.", "Characters look straight into the camera to address the audience. In one scene, Tom covers the lens with his hat." },
     { "Micheál Mac Liammóir dá voz a um narrador fora de tela, com comentários falsamente sérios entre cenas.", "Micheál Mac Liammóir voices an unseen narrator who delivers mock-serious commentary between scenes." },
     { "O diretor Tony Richardson escreveu que achava o filme incompleto e mal executado.", "Director Tony Richardson wrote that he felt the film was incomplete and botched." },
@@ -556,7 +556,7 @@ static const NotaFilme NOTAS[] = {
   { "tt0071562", {
     { "Continua e antecede O Poderoso Chefão. Em 1958, Michael protege o negócio familiar.", "Sequel and prequel to The Godfather. In 1958, Michael protects the family business." },
     { "Gordon Willis fotografa o filme em tons quentes e ricos.", "Gordon Willis photographs the film in rich, warm tones." },
-    { 0, 0 },
+    { "Ouça as primeiras notas quando o carro grande entra em Miami: Nino Rota ecoa a trilha de Bernard Herrmann em Cidadão Kane.", "Listen as the big car drives into Miami: Nino Rota's first notes echo Bernard Herrmann's score for Citizen Kane." },
     { "Mario Puzo começou o roteiro em dezembro de 1971, antes de O Poderoso Chefão estrear.", "Mario Puzo began the script in December 1971, before The Godfather was released." },
     { "A primeira sequência a vencer o Oscar de Melhor Filme. Levou seis estatuetas em onze indicações.", "The first sequel to win Best Picture. It took six Oscars from eleven nominations." },
   }, { "Francis Ford Coppola", "Nino Rota", "", "Gordon Willis", 202 } },
@@ -635,7 +635,7 @@ static const NotaFilme NOTAS[] = {
     { 0, 0 },
     { "Repare no Cânone de Pachelbel, pouco conhecido por séculos até este filme ajudar a levá-lo à cultura popular.", "Listen for Pachelbel's Canon, relatively obscure for centuries until this film helped bring it into popular culture." },
     { "Este drama de 1980 marcou a estreia de Robert Redford na direção.", "This 1980 drama was Robert Redford's directorial debut." },
-    { 0, 0 },
+    { "Levou quatro Oscars em seis indicações. Timothy Hutton, aos 20, foi o mais jovem vencedor em Ator Coadjuvante.", "It won four Oscars from six nominations. Timothy Hutton, at 20, became the youngest Supporting Actor winner." },
   }, { "Robert Redford", "Marvin Hamlisch", "", "John Bailey", 124 } },
   { "tt0082158", {
     { "Dois britânicos correm na Olimpíada de 1924: um por Deus, outro contra o preconceito.", "Two British athletes run in the 1924 Olympics: one for God, one against prejudice." },
@@ -1223,7 +1223,7 @@ static const NotaFilme NOTAS[] = {
     { "A sequência inicial mostra uma raposa e seus filhotes na toca, filmados com armadilhas fotográficas.", "The opening sequence captures a fox and her cubs inside a den with camera traps." },
     { 0, 0 },
     { "Os roteiristas Lesley Paterson e Ian Stokell levaram 16 anos para tirar o filme do papel.", "Writers Lesley Paterson and Ian Stokell spent 16 years getting the film made." },
-    { 0, 0 },
+    { "Levou quatro Oscars e empatou como o filme não falado em inglês mais premiado da história do Oscar.", "It won four Oscars, tying as the most-awarded non-English language film in Oscar history." },
   }, { "Edward Berger", "Volker Bertelmann", "", "James Friend", 147 } },
   { "tt1024648", {
     { "Em 1979, a CIA usa uma ficção científica falsa para resgatar americanos de Teerã.", "In 1979, the CIA uses a fake sci-fi film to rescue Americans from Tehran." },
@@ -1240,11 +1240,11 @@ static const NotaFilme NOTAS[] = {
     { 0, 0 },
   }, { "Quentin Tarantino", "", "", "Quentin Tarantino", 96 } },
   { "tt10288566", {
-    { 0, 0 },
+    { "Quatro professores testam manter um nível constante de álcool no sangue para ter mais criatividade e confiança.", "Four teachers test a constant blood alcohol level to boost creativity and confidence." },
     { 0, 0 },
     { 0, 0 },
     { "Os quatro atores e Vinterberg viram pessoas bêbadas no YouTube para entender como agem.", "The four leads and Vinterberg watched drunk people on YouTube to study how they act." },
-    { 0, 0 },
+    { "Levou o Oscar de Melhor Filme Internacional. É dedicado a Ida, filha de Vinterberg, que morreu durante a produção.", "It won Best International Feature. The film is dedicated to Vinterberg's daughter, Ida, who died during production." },
   }, { "Thomas Vinterberg", "", "", "Sturla Brandth Grøvlen", 116 } },
   { "tt10366460", {
     { "Única ouvinte da família surda, Ruby ajuda no negócio de pesca e quer ser cantora.", "Ruby, her deaf family's only hearing member, helps their fishing work and wants to sing." },
@@ -1265,7 +1265,7 @@ static const NotaFilme NOTAS[] = {
     { "O branco se destaca ao longo do filme, na neve e nos crisântemos.", "White stands out throughout the film, appearing in snow and chrysanthemums." },
     { "Joe Hisaishi centra a trilha sonora no violoncelo, acompanhando o peso do instrumento na trama.", "Joe Hisaishi centers the score on the cello, matching the instrument's role in the story." },
     { "Uma versão menor e mais barata do carro funerário do filme chegou ao mercado em 2009.", "A smaller, cheaper version of the film's hearse went on the market in 2009." },
-    { 0, 0 },
+    { "Em 2009, deu ao Japão o Oscar de Filme Estrangeiro. As vitórias japonesas anteriores desta lista foram honorárias.", "In 2009, it brought Japan the Oscar for Best Foreign Language Film. The earlier Japanese wins here were honorary." },
   }, { "Yōjirō Takita", "Joe Hisaishi", "", "Takeshi Hamada", 130 } },
   { "tt1074638", {
     { "Dado como morto, Bond volta a Londres após a explosão do prédio do MI6.", "Presumed dead, Bond returns to London after the MI6 building explodes." },
@@ -1359,7 +1359,7 @@ static const NotaFilme NOTAS[] = {
     { 0, 0 },
   }, { "Denis Villeneuve", "Jóhann Jóhannsson", "", "Roger Deakins", 153 } },
   { "tt14039582", {
-    { 0, 0 },
+    { "Em Hiroshima, um diretor monta um Tio Vânia multilíngue e é obrigado a ter motorista.", "In Hiroshima, a director stages a multilingual Uncle Vanya with a required driver." },
     { 0, 0 },
     { "Em vez de \"Drive My Car\", dos Beatles, o filme traz um quarteto de cordas de Beethoven citado no conto de Murakami.", "Instead of the Beatles' \"Drive My Car\", the film plays a Beethoven string quartet referenced in Murakami's story." },
     { "Na história original, o Saab era amarelo; no filme virou um Saab 900 Turbo vermelho.", "The original story had a yellow Saab; the film changed it to a red Saab 900 Turbo." },
@@ -1376,7 +1376,7 @@ static const NotaFilme NOTAS[] = {
     { "Na ditadura militar brasileira, Eunice Paiva enfrenta o desaparecimento do marido.", "Eunice Paiva faces her husband's disappearance during Brazil's military dictatorship." },
     { "Adrian Teijido filma em 35mm para recriar o clima do Brasil dos anos 1970, com algumas cenas em Super 8mm.", "Adrian Teijido shoots on 35mm to recreate the mood of 1970s Brazil, with selected scenes in Super 8mm." },
     { 0, 0 },
-    { 0, 0 },
+    { "Adaptado do livro de memórias Ainda Estou Aqui, de Marcelo Rubens Paiva, filho de Eunice.", "Adapted from the memoir Ainda Estou Aqui, by Eunice's son Marcelo Rubens Paiva." },
     { "Primeiro filme produzido no Brasil a vencer um Oscar. Também concorreu a Melhor Filme e Melhor Atriz.", "The first Brazilian-produced film to win an Oscar. It also earned Best Picture and Best Actress nominations." },
   }, { "Walter Salles", "Warren Ellis", "", "Adrian Teijido", 138 } },
   { "tt1504320", {
@@ -1459,7 +1459,7 @@ static const NotaFilme NOTAS[] = {
   { "tt1895587", {
     { "A equipe Spotlight do Boston Globe investiga o acobertamento de abusos por padres.", "The Boston Globe's Spotlight team investigates a cover-up of child abuse by priests." },
     { 0, 0 },
-    { 0, 0 },
+    { "Numa cena breve, Rezendes assiste a um coro infantil cantar \"Noite Feliz\" na igreja.", "A children's church choir performs \"Silent Night\" in a brief scene Rezendes watches." },
     { "A Rádio Vaticano revelou que clérigos em Roma recomendaram o filme entre si.", "Vatican Radio revealed that clerics in Rome recommended the film to each other." },
     { "Primeiro vencedor de Melhor Filme desde um longa de 1952 a levar só mais um Oscar: Melhor Roteiro Original.", "The first Best Picture winner since The Greatest Show on Earth (1952) to win only one other Oscar: Best Original Screenplay." },
   }, { "Tom McCarthy", "Howard Shore", "", "Masanobu Takayanagi", 128 } },
@@ -1507,9 +1507,9 @@ static const NotaFilme NOTAS[] = {
   }, { "Paweł Pawlikowski", "Kristian Eidnes Andersen", "", "Łukasz Żal", 82 } },
   { "tt27714581", {
     { "As irmãs Nora e Agnes reencontram o pai distante enquanto ele prepara o próximo filme.", "Sisters Nora and Agnes reunite with their estranged father as he prepares his next film." },
+    { "A maior parte do filme usa película 35mm; os flashbacks dos anos 1920 e 1930 passam para 16mm.", "Most of the film uses 35mm stock; flashbacks set in the 1920s and 1930s switch to 16mm." },
     { 0, 0 },
-    { 0, 0 },
-    { 0, 0 },
+    { "Trier se inspirou no avô, o cineasta Erik Løchen, que atuou na resistência quando estudante.", "Trier drew on his grandfather, filmmaker Erik Løchen, who joined the resistance as a student." },
     { "Primeiro filme norueguês a vencer o Oscar de Melhor Filme Internacional. Teve nove indicações, incluindo Melhor Filme.", "The first Norwegian film to win Best International Feature Film. It earned nine Oscar nominations, including Best Picture." },
   }, { "Joachim Trier", "Hania Rani", "", "Kasper Tuxen Andersen", 133 } },
   { "tt28607951", {
@@ -1600,7 +1600,7 @@ static const NotaFilme NOTAS[] = {
     { "Em Santiago, Marina, cantora e garçonete trans, mora com o parceiro mais velho.", "In Santiago, Marina, a trans singer and waitress, lives with her older partner." },
     { 0, 0 },
     { 0, 0 },
-    { 0, 0 },
+    { "Daniela Vega entrou como consultora cultural antes de Lelio convidá-la para viver Marina.", "Daniela Vega joined as a cultural consultant before Lelio asked her to play Marina." },
     { "O primeiro filme chileno a vencer Melhor Filme Estrangeiro, e o segundo do país a levar um Oscar.", "The first Chilean film to win Best Foreign Language Film, and the country's second film to win an Oscar." },
   }, { "Sebastián Lelio", "Matthew Herbert", "", "Benjamín Echazarreta", 104 } },
   { "tt6155172", {
@@ -1657,7 +1657,7 @@ static const NotaFilme NOTAS[] = {
     { "As cenas noturnas da garota polonesa usam uma câmera térmica das forças armadas polonesas, sem luz natural.", "The night scenes with the Polish girl use a thermal imaging camera from the Polish military, with no natural light." },
     { "Ouça o que vem além do muro do jardim: você escuta tiros, gritos, trens e fornos com frequência.", "Listen beyond the garden wall: you often hear gunshots, screaming, trains, and furnaces." },
     { "Até 10 câmeras embutidas rodavam juntas dentro e fora da casa, sem equipe no set.", "Up to 10 embedded cameras ran at once in and around the house, with no crew on set." },
-    { 0, 0 },
+    { "Primeiro filme britânico não falado em inglês a vencer Melhor Filme Internacional. Teve cinco indicações e levou também Melhor Som.", "The first non-English British film to win Best International Feature. It earned five nominations and also won Best Sound." },
   }, { "Jonathan Glazer", "Mica Levi", "", "Łukasz Żal", 105 } },
   { "tt8579674", {
     { "Após o recuo alemão, dois soldados britânicos levam uma ordem para parar um ataque suicida.", "After a German retreat, two British soldiers carry a message to stop a doomed attack." },
