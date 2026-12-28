@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-28 08:50 -03** (2026-12-28 11:50 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-28 09:22 -03** (2026-12-28 12:22 UTC). Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -21,7 +21,7 @@ Atualizado em **2026-12-28 08:50 -03** (2026-12-28 11:50 UTC). Este arquivo é o
 
 ## Estado verificado agora
 
-- `origin/integracao/2.1`: **`c60626645`** — merge da [#1455](https://github.com/iqui27/nuvio-native-legacy/pull/1455), conforme `git fetch` nesta atualização.
+- `origin/integracao/2.1`: **`348f108bd`** — merge da [#1458](https://github.com/iqui27/nuvio-native-legacy/pull/1458), conforme `git fetch` nesta atualização. A #1458 mexeu apenas em ferramentas/site admin do servidor, fora do runtime do app.
 - Nenhuma das PRs #1430–#1439 foi mergeada nesta sessão.
 - A triagem fina das **80 issues abertas** foi concluída nesta data. Cópia versionada: [`docs/issues/triagem-80-issues-2026-12-27.md`](issues/triagem-80-issues-2026-12-27.md).
 - Resultado da triagem: 2 candidatas fortes a fechar, 20 provavelmente corrigidas mas dependentes de validação, 18 ainda abertas, 21 parcialmente abertas, 8 features ausentes, 9 suporte/decisão de produto e 2 duplicadas/associadas. Complexidade: 11 P, 41 M, 28 G.
@@ -47,6 +47,8 @@ Todas estão abertas contra `integracao/2.1`, sem conflito no GitHub no momento 
 | [#1456](https://github.com/iqui27/nuvio-native-legacy/pull/1456) | #751 — reparar glifos árabes ausentes em ASS quando a fonte parcial passa no teste de alef | `8be8a926f` | Reprodução host com duas fontes árabes parciais, libass 0.17.5 sem fontconfig e ASan/UBSan passa. Gate portátil `PASS=34 WARN=0 SKIP=0 FAIL=0`; achados iniciais do Review corrigidos; CI 3/3 verde. Falta validação física Samsung/Tizen e confirmação do reporter. |
 | [#1457](https://github.com/iqui27/nuvio-native-legacy/pull/1457) | #1428 — seek longo para trás não deve virar falso `[player] VOD parado` nem acionar auto-heal | `c1d4cb085` | Regressão host falha sem a correção e passa com ela; gate portátil `PASS=34 WARN=0 SKIP=0 FAIL=0`; CI 3/3 verde. Falta validação física em webOS/Android. |
 | [#1460](https://github.com/iqui27/nuvio-native-legacy/pull/1460) | #1403 — corrupção de HEVC no remux TPK para TS | `3d6c3d7c6` | Defeito confirmado no host. Falta confirmar a rota de reprodução na QN90B. |
+| [#1459](https://github.com/iqui27/nuvio-native-legacy/pull/1459) | harnesses ASS que falhavam no link e flake de `ass_peso` em host rápido | `5f934dbe1` | Somente testes; gates locais `PASS=37`; `ass_peso` passou 5/5 isolado; CI/Review 3/3 verdes. |
+| [#1461](https://github.com/iqui27/nuvio-native-legacy/pull/1461) | #1428 — reconhecer janela principal escondida no rastro TPK sem tratar replay antigo como sessão atual | `a92a60f59` | Gates locais iniciais `PASS=34`; `tests/tpkdesp.sh` passa, incluindo regressão de `[etapa-anterior]`; Review verde e Portable CI em andamento. Falta validação Samsung física. |
 | [#1426](https://github.com/iqui27/nuvio-native-legacy/pull/1426) | #1339 — webOS abre título por parâmetros de lançamento | `6a5ac7e1a` | PR externa. Portable local passou antes (`PASS=34`) e o fluxo `deeplink` passou na integração combinada. No GitHub só GitGuardian apareceu. |
 | [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447) | #1330 — diagnóstico Gemini em “O que eu perdi?” | `22c9641f6` | 401 e 400 explicitamente inválidos continuam como erro de chave; 403 agora orienta sobre restrições, API e permissões/cobrança. Gate portable `PASS=34`; CI `3/3` verde. Issue aberta para confirmação do reporter. |
 
@@ -83,6 +85,16 @@ Não houve validação em TV física nem camada macOS naquela validação combin
   — `PASS=34 WARN=0 SKIP=0 FAIL=0`; `f11_lote1_core` concluiu com PASS. A CI do PR está `3/3`, sem conflito nem threads de review abertas. O teste host confirma o harness, não o comportamento na Samsung física; a issue continua aberta e não foi fechada.
 
 
+### Validação combinada da fila — 2026-12-28
+
+Em `/tmp/pr-integration-test` (worktree local descartável, não publicado), as PRs #1430, #1431, #1432, #1433, #1434, #1435, #1436, #1437, #1438, #1439, #1447, #1456, #1457, #1459 (`5f934dbe1`), #1460 e #1461 (`a92a60f59`) foram mergeadas sem conflitos textuais sobre `origin/integracao/2.1` `348f108bd`. O head local final foi `8a670c086`; nada disso foi publicado nem mergeado em `integracao/2.1`.
+
+Comando portátil com um único `--lote-tests` cobrindo os módulos das PRs (`player_legenda_pausa`, `busca_horizontal`, `synccolecoes`, `f11_lote1_core`, `dobra`, `legendasui`, `legendasui_425`, `guia_grande`, `trailer-lang-native`, `trailerio`, `perdi`, `ass_arabe_sem_glifo`, `player_vod_parado`, `ass_matriz`, `ass_salto772`, `fallback_ativo`, `ass_peso`, `dts_tpk_hevc`, `dts_tpk_legacy_gate`, `dts-qcap`, `hevc_annexb` e `tpkdesp`):
+
+`NV_LIBASS_PKGCONFIG=/tmp/libass017/lib/pkgconfig NV_LIBASS_LIBRARY_PATH=/tmp/libass017/lib PKG_CONFIG_PATH=/tmp/libass017/lib/pkgconfig LD_LIBRARY_PATH=/tmp/libass017/lib TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests ...`
+
+Resultado final: **`PASS=55 WARN=0 SKIP=0 FAIL=0`**. A falha intermitente anterior de `ass_peso` era do harness dependente da velocidade do host e foi corrigida na #1459 antes desta execução. Não houve validação física nem camada macOS.
+
 ### Atualização #751/#1456 — 2026-12-28
 
 - Branch `devin/751-arabe-ass-cobertura`, head `8be8a926f`, PR [#1456](https://github.com/iqui27/nuvio-native-legacy/pull/1456). Base verificada: `c60626645`.
@@ -98,6 +110,11 @@ Não houve validação em TV física nem camada macOS naquela validação combin
 - Achado da triagem de logs tratado: fora do Tizen, uma queda de posição maior que 0,5 s não reiniciava o watchdog. Depois de seek longo para trás, a reprodução podia estar avançando e ainda assim emitir `FE_PARADO`/`[player] VOD parado`, alimentando o auto-heal como travamento.
 - Regressão `tests/player_vod_parado.sh`: sem a correção falha com 3 linhas após o seek para trás; com a correção passa. O harness também foi reparado para compilar declarando o evento do Farol.
 - Comando: `TMPDIR=/tmp python3 -I tools/run-gates.py --repo . --layer portable --base origin/integracao/2.1 --lote-tests tests/player_vod_parado.sh` — `PASS=34 WARN=0 SKIP=0 FAIL=0`; CI do PR terminou `3/3` verde. Não houve merge nem validação física; #1428 segue aberta porque os demais padrões de log não foram resolvidos por esta PR.
+
+### Atualização #1459/#1461 — 2026-12-28
+
+- **#1459** — branch `devin/testes-ass-links`, head `5f934dbe1`, PR [#1459](https://github.com/iqui27/nuvio-native-legacy/pull/1459). Além dos links de `ass_matriz`, `ass_salto772` e `fallback_ativo`, o commit `5f934dbe1` estabiliza `ass_peso`: a etapa pesada passa a usar a saída 4K real do app (layout 1080p ×2). Em 1080p o teste dependia de a placa ultrapassar 45 ms na máquina específica; o mesmo código passava ou falhava em host rápido. Depois da correção, `tests/ass_peso.sh` passou 5/5 isolado, sempre com divisor máximo 2, e o gate da PR passou `PASS=37 WARN=0 SKIP=0 FAIL=0`.
+- **#1461** — branch `devin/tpkdesp-janela-escondida`, head `a92a60f59`, PR [#1461](https://github.com/iqui27/nuvio-native-legacy/pull/1461). `tpkdesp` agora reconhece `host note main-window visible=False/True` da janela principal, cobrindo firmware que esconde a janela sem `OnPause` ou perde a linha `[janela]` na fila. O achado do Review era real: o replay `[etapa-anterior]` podia gravar `oculto` na sessão nova e mascarar uma queda em primeiro plano. O commit `a92a60f59` ancora a classificação no prefixo `[etapa] host note ` da sessão atual e adiciona regressão; `tests/tpkdesp.sh` passa. GL escondido sozinho continua fora da regra porque não prova segundo plano.
 
 ### Atualização #1403/#1460 — 2026-12-28
 
@@ -129,6 +146,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 | `69618c43117a4ecfa5f1d78ea65c0a58` — Sense/texto/#1330 | PRs #1432 e #1437 publicadas. A sessão não foi recuperada nesta retomada. | A correção foi reimplementada e publicada na [#1447](https://github.com/iqui27/nuvio-native-legacy/pull/1447), `22c9641f6`; CI `3/3` verde e causa real ainda precisa de confirmação sanitizada. |
 | `f46e42c1c939432fa4199f496a8970e4` — Astra trailer #1334 | PR #1436 atualizada até `957b869a6` | ABI v1/v2 e regressões de fallback publicados. Faltam macOS, visual 1920×1080, build .NET Tizen e canário em Samsung física. |
 | `e909ae9b8a714465a535b948ca131e0f` — Astra guia #1284 | PR #1439 publicada em `fa6262693` | Nada essencial preso conhecido. Validar com fonte original/Tizen físico. |
+| `2a986c959e204871915b1c40539e48fb` — Astra Samsung #1403 | PR #1460 publicada em `3d6c3d7c6` | Sessão concluída; nada preso. Confirmar rota real na QN90B/log `QZK9MA` ou teste físico. |
 
 ## Pendências objetivas por bloco
 
@@ -140,12 +158,14 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 4. **#1304/#1435:** o lote F11 passou no host; confirmar auto-ocultação na Samsung durante a próxima rodada física. Não fechar a issue sem evidência/aprovação.
 5. **#751/#1456:** CI e Review verdes no head `8be8a926f`; falta validação em Samsung/Tizen física e confirmação do reporter. Não fechar sem essa evidência.
 6. **#1428/#1457:** CI e Review verdes no head `c1d4cb085`; validar em webOS/Android físico que seek longo para trás não dispara recuperação indevida. A triagem de logs continua com outros padrões abertos.
-7. As sessões auxiliares suspensas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
+7. **#1428/#1461:** corrigir falso crash por janela principal escondida sem `OnPause`; aguardar o Portable CI do head `a92a60f59` (Review já verde) e validar em Samsung física. A PR não resolve todos os encerramentos sem despedida.
+8. **#1403/#1460:** CI/Review verdes; confirmar na QN90B/log `QZK9MA` se a rota real usa remux HEVC para TS antes de atribuir o relato à correção.
+9. As sessões auxiliares antigas não foram recuperadas; considerar apenas o trabalho publicado e retomar qualquer item restante a partir deste documento.
 
 ### Validação física/visual pendente
 
 - Capturas externas 1920×1080 e revisão visual para #1305, #1336, #1338, #1316, #1337, #1306 e qualquer PR visual da outra conta.
-- Samsung Tizen física: #1305, #1306, #1316, #1334/#1436 (fallback), #1337, #1284, #1378 e #751/#1456 (glifos árabes ASS).
+- Samsung Tizen física: #1305, #1306, #1316, #1334/#1436 (fallback), #1337, #1284, #1378, #751/#1456 (glifos árabes ASS), #1403/#1460 (HEVC remuxado) e #1428/#1461 (despedida/segundo plano).
 - Android TV física: #1288 (teclado/ciclo de alfabetos; host passou, falta aparelho) e #1457 (seek para trás/VOD parado).
 - LG/webOS física: #979, #1339/deeplink, #1429, fluxos de player/legendas e #1457 (seek para trás/VOD parado).
 - macOS: camada `--layer all` não rodou; também pendente para #1436. #1447 foi validada apenas na camada portable Linux.
@@ -158,7 +178,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 
 ### Bugs que dependem de dados externos
 
-- #648, #1402 e #1403 precisam de logs/backend privado ou conta reproduzível. Esta sessão não tinha secrets disponíveis.
+- #648 e #1402 precisam de logs/backend privado ou conta reproduzível. Esta sessão não tinha secrets disponíveis. #1403 já tem um defeito HEVC reproduzido e corrigido na #1460, mas a rota exata da QN90B ainda depende do log `QZK9MA` ou de validação física.
 - #1330/#1447 melhora a distinção entre chave inválida e acesso negado, mas não confirma a causa exata; ainda precisa de resposta real/sanitizada do Gemini ou revalidação pelo reporter.
 - #1284 tem correção de cache/grupo publicada, mas a foto específica de 24/2.028 canais exige a fonte original.
 
