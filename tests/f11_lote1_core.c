@@ -546,7 +546,7 @@ int main(void) {
     assert(botao == PLR_PROXIMO && !transporteHabilitado(botao));
     OsdnLeitura l;
     osdnLeitura(&l, botao, 1);
-    assert(!l.mini && strcmp(l.valor, i18n("Fim da temporada")) == 0);
+    assert(!l.reservarMini && !l.mini && strcmp(l.valor, i18n("Fim da temporada")) == 0);
     player_shot_foco(PLR_AUDIO, 0);
     for (int i = 0; i < 18; i++) renderFrame(1.0f / 60.0f);
     SpyAlvo fim = {0};

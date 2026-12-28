@@ -11,6 +11,7 @@
 typedef struct {
   char acao[160], valor[384];
   GLuint mini;
+  int reservarMini;
   float aspecto;
 } OsdnLeitura;
 
@@ -73,6 +74,8 @@ static void osdnLeitura(OsdnLeitura *l, int id, int mini) {
       snprintf(l->valor, sizeof l->valor, "%s", e->nome[0] ? e->nome : tmp);
       if (mini && e->thumb[0]) {
         l->mini = tex_obter_larg_qualquer(e->thumb, 480);
+        // O título mantém a posição enquanto a miniatura chega.
+        l->reservarMini = l->mini || !tex_falhou(e->thumb);
         if (l->mini) l->aspecto = tex_aspecto(e->thumb);
       }
     }
@@ -94,12 +97,16 @@ static void osdnInformacao(int id, int n, int esq, float dy, float a) {
   float y = (acima ? OSDN_EP_CY : OSDN_BTN_CY) + dy;
   OsdnLeitura l;
   osdnLeitura(&l, id, !acima && max >= 480.0f);
-  if (l.mini) {
+  if (l.reservarMini) {
     GfxRect r = {dir ? x - OSDN_MINI_W : x, y - OSDN_MINI_H * 0.5f, OSDN_MINI_W, OSDN_MINI_H};
-    float ant = gfx_tex_aspect_atual;
-    gfx_tex_aspect_atual = l.aspecto;
-    gfx_rect(r, l.mini, GFX_ARTE_M6, 0, 0, 0, 10.0f / OSDN_MINI_H, 1, 1, 1, a);
-    gfx_tex_aspect_atual = ant;
+    if (l.mini) {
+      float ant = gfx_tex_aspect_atual;
+      gfx_tex_aspect_atual = l.aspecto;
+      gfx_rect(r, l.mini, GFX_ARTE_M6, 0, 0, 0, 10.0f / OSDN_MINI_H, 1, 1, 1, a);
+      gfx_tex_aspect_atual = ant;
+    } else {
+      gfx_cor(r, 10.0f / OSDN_MINI_H, GFX_TOK_RGB(NV_C_GLASS_FG), 0.08f * a);
+    }
     max -= OSDN_MINI_W + 18.0f;
     x += (dir ? -1 : 1) * (OSDN_MINI_W + 18.0f);
   }

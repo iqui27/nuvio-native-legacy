@@ -9,6 +9,7 @@
 #define GL_UNPACK_ROW_LENGTH 0x0CF2   /* GLES2 headers (Linux): Mesa takes it */
 #endif
 static GLuint artes[12];
+void nav21_offline(void);
 static int estadoFix(void) { return SEEKR_PRONTO; }
 static int chaveFix(void) { return 1; }
 static void pedirFix(const char *id, int t, int e, long d) { (void)id; (void)t; (void)e; (void)d; }
@@ -38,7 +39,11 @@ static int capitulosLig(void) { return 7; }
 #define seekr_quadro_velho velhoFix
 #define seekr_capitulo_quadros capQuadrosFix
 #define ajustes_capitulos capitulosLig
+// O halo do cursor e os eventos usam o mesmo relógio da captura.
+static Uint32 tempoPlayer(void);
+#define SDL_GetTicks tempoPlayer
 #include "../src/player.c"
+#undef SDL_GetTicks
 #undef seekr_estado
 #undef seekr_tem_chave
 #undef seekr_pedir
@@ -71,6 +76,8 @@ static void lerRGB(GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum t, v
 #undef SDL_GL_SetAttribute
 #undef glReadPixels
 
+static Uint32 tempoPlayer(void) { return relogio; }
+
 static GLuint carregar(const char *p) {
   SDL_Surface *sf = IMG_Load(p), *t; GLuint tex = 0;
   if (!sf) return 0;
@@ -98,14 +105,21 @@ static void cenaFundo(void) {
 // A mola avança e a cena não. Assim a barra mantém o mesmo cursor e os
 // mesmos tempos nas quatro posições, inclusive na comparação por pixels.
 static const float instante = 1122.0f;
-static void foto(const char *n) {
-  for (int k = 0; k < 45; k++) {
-    if (!scrubbing && !capFoco) posSeg = instante;
-    ultimoInput = relogio;
+static void quadrosFoto(int total, int fixar) {
+  unsigned faltas = tex_n_falta;
+  for (int k = 0; k < total; k++) {
+    if (fixar) {
+      if (!scrubbing && !capFoco) posSeg = instante;
+      ultimoInput = relogio;
+    }
+    // O ícone que precisou de decode acende em 120 ms de tempo real.
+    // Deixe essa transição terminar antes do último quadro da foto.
+    if (k == total - 1 && tex_n_falta != faltas) SDL_Delay(130);
     quadros(1);
-    // O cache de ícones usa o tempo real, fora do relógio simulado da mola.
-    if (k == 18 && n[0] == '0') SDL_Delay(130);
   }
+}
+static void foto(const char *n) {
+  quadrosFoto(45, 1);
   salvar(n);
 }
 static void fotoClara(void) {
@@ -140,6 +154,7 @@ int main(int argc, char **argv) {
   const char *lingua = getenv("NUVIO_SHOT_IDIOMA");
   int i;
   assert(argc == 2);
+  nav21_offline();
   dados_iniciar("deploy/app/art");
   assert(iniciarFixtureGlass(3, init) == 0);
   perfis_carregar_ativo();
@@ -155,6 +170,10 @@ int main(int argc, char **argv) {
   ajustes_shot_valor("seekrLocal", 0);
   ajustes_shot_valor("seekrFitaLocal", 0);
   { const char *b = getenv("CENA"), *lg = getenv("LOGO");
+    // O catálogo e o player devem apontar para os mesmos episódios até a pausa.
+    snprintf(serie.imdb, sizeof serie.imdb, "tt11280740");
+    serie.temporada = 1;
+    serie.episodio = 4;
     snprintf(serie.titulo, sizeof serie.titulo, "Severance");
     if (b) snprintf(serie.backdrop, sizeof serie.backdrop, "%s", b);
     cenaTex = carregar(serie.backdrop);
@@ -203,7 +222,22 @@ int main(int argc, char **argv) {
       { PLR_OPTIONS, "06-opcoes" }, { PLR_AUDIO, "07-audio" } };
     for (i = 0; i < (int)(sizeof B / sizeof *B); i++) {
       player_shot_foco(B[i].b, 0);
-      if (i == 0) { quadros(6); salvar("02-proximo-meio"); }
+      if (i == 0) {
+        OsdnLeitura l;
+        osdnLeitura(&l, PLR_PROXIMO, 0);
+        assert(!l.reservarMini && !l.mini);
+        if (eps[4].thumb[0]) {
+          // Aguarde a foto local sem avançar a animação de foco.
+          osdnLeitura(&l, PLR_PROXIMO, 1);
+          assert(l.reservarMini);
+          for (int k = 0; !l.mini && k < 100; k++) {
+            SDL_Delay(5); tex_novo_quadro(); tex_bombear(8);
+            osdnLeitura(&l, PLR_PROXIMO, 1);
+          }
+          assert(l.reservarMini && l.mini);
+        }
+        quadros(6); salvar("02-proximo-meio");
+      }
       foto(B[i].n);
       assert(!barraFoco && botao == B[i].b);
     } }
@@ -233,7 +267,7 @@ int main(int argc, char **argv) {
   tecla(SDLK_UP); tecla(SDLK_UP); foto("32-capitulos");
   capFoco = 0; quadros(40);
   player_shot_foco(PLR_OPTIONS, 0); player_shot_opcoes(relogio, 1, 0, 0); foto("40-opcoes");
-  { MarcaCena mc; int s0 = (int)posSeg; (void)mc; snprintf(itemFixo.imdb, sizeof itemFixo.imdb, "tt11280740"); (void)s0; }
+  assert(player_proximo_episodio() && cat_n_episodios(idxAtual()) == nEps);
   tecla(SDLK_RIGHT); quadros(4); salvar("41-opcoes-proporcao-meio"); foto("41-opcoes-proporcao");
   tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto("42-opcoes-perdi");
   tecla(SDLK_DOWN); foto("43-opcoes-neste"); tecla(SDLK_DOWN); foto("44-opcoes-cena"); tecla(SDLK_DOWN); foto("45-opcoes-linha");
@@ -241,7 +275,7 @@ int main(int argc, char **argv) {
   player_shot_opcoes(relogio, 0, 0, 0);
   // Pausa: 4 s parado sobe o painel; depois, um foco por vez.
   player_shot_foco(PLR_CC, 1); tocando = 0; pausaPessoa = 1; fundo = cenaTex ? cenaFundo : NULL;
-  quadros(300); printf("pausa %d\n", pausao_visivel()); salvar("50-pausa");
+  quadrosFoto(300, 0); assert(pausao_visivel()); salvar("50-pausa");
   { static const struct { int k; const char *n; } P[] = { { SDLK_RIGHT, "51-pausa-perdi" }, { SDLK_UP, "52-pausa-sense" }, { SDLK_RIGHT, "53-pausa-elenco" }, { SDLK_UP, "54-pausa-comentario" } };
     for (i = 0; i < 4; i++) { SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = P[i].k; player_evento(&e); quadros(45); salvar(P[i].n); } }
   printf("ok\n");

@@ -22,9 +22,9 @@ fi
 
 # Cada fixture inclui o proprio player.c ou pausao.c. O make acompanha tambem
 # os .inc e .h de cada objeto, inclusive depois de uma mudanca nos ajustes.
-src=(tests/player_osd_novo_shot.c tests/player_osd_novo_pausa.c)
+src=(tests/player_osd_novo_shot.c tests/player_osd_novo_pausa.c tests/nav21_network.c)
 for f in src/*.c src/dts/*.c; do
-  case "$f" in src/main.c|src/player.c|src/pausao.c) continue;; esac
+  case "$f" in src/main.c|src/player.c|src/pausao.c|src/rede.c) continue;; esac
   src+=("$f")
 done
 key=$(printf '%s\n' "$PWD" "$flags" | cksum | cut -d' ' -f1)

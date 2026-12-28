@@ -479,6 +479,10 @@ int pausao_evento(const SDL_Event *e) {
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE) return PAUSAO_LIVRE;
 
+  // Segurar OK na barra não deve ativar uma segunda ação quando o painel sobe.
+  if (e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && ptvAtivo())
+    return PAUSAO_INTERNO;
+
   if (k == SDLK_SPACE) {
     visivel = 0;
     desdeQuando = 0;
