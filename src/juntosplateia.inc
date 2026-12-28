@@ -246,7 +246,7 @@ static void plRosto(GfxRect r, const char *id, const char *nome, const char *av,
 static void plVidro(GfxRect R, float a) {
   float raio = fminf(36.0f, R.h * 0.5f) / R.h;
   gfx_sombra_caixa(R, raio * R.h, 0, 14, 40, f10s_pack_rgba(0, 0, 0, (int)(110 * a)));
-  if (ajustes_vidro()) { gfx_vidro_painel(R, raio, 0.80f, a); gfx_cor(R, raio, 0.045f, 0.052f, 0.064f, 0.46f * a); }
+  if (ajustes_vidro()) { gfx_vidro_painel(R, raio, 0.80f, a); gfx_cor(R, raio, GFX_TOK_RGB(NV_C_GLASS_BG), 0.46f * a); }
   else corTok(R, raio, NV_C_GLASS_SOLID, a);
   gfx_luz_canto(R, raio, 0.0f, 0.0f, 0.65f, 1.0f, 1.0f, 1.0f, 0.05f * a);
   gfx_anel(R, raio, 1, 1, 1, 1, 0.09f * a);
@@ -269,7 +269,7 @@ static void plSombraRosto(GfxRect av, const char *url, float luz, float a) {
     if (y1 - y0 < 0.2f) continue;
     q = gfx_recorte_dentro(av.x - 2, y0, av.w + 4, y1 - y0);
     if (rec) { gfx_tex_aspect_atual = 0.0f; gfx_rect(av, rec, GFX_MARCA, 0, 0, 0, 0, 0.030f, 0.040f, 0.050f, 0.86f * f * a); }
-    else gfx_cor(d, 0.5f, 0.018f, 0.028f, 0.036f, 0.84f * f * a);
+    else gfx_cor(d, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.84f * f * a);
     gfx_recorte_voltar(q);
   }
 }
@@ -880,7 +880,7 @@ static void plCampo(GfxRect r, float a, void *u) {
   }
   if (plPodeDigitar()) {
     float pisca = ajustes_animacoes_reduzidas_usuario() ? 1 : anim_clamp(0.5f + 2.2f * cosf(agoraUlt / 1000.0f * 6.0f), 0, 1);
-    gfx_cor((GfxRect){ x + w, cy - 14, 2.5f, 28 }, 0, 0.35f, 0.72f, 0.88f, a * pisca);
+    gfx_cor((GfxRect){ x + w, cy - 14, 2.5f, 28 }, 0, GFX_TOK_RGB(NV_C_SKY), a * pisca);
   }
 }
 // 1 = a tecla era do texto.
@@ -963,7 +963,7 @@ static void plDesenharVoltar(float a) {
   k = plForma(t - 0.7f, 6.5f, 1);
   { float px = x + 96, pw = w - 96, agora_ = px + pw * 0.75f, antes_ = px + pw * 0.25f, ag = agora_ + (antes_ - agora_) * k;
     gfx_cor((GfxRect){ px, 360 + 52, pw, 4 }, 0.5f, 1, 1, 1, 0.18f * a);
-    gfx_cor((GfxRect){ ag, 360 + 52, agora_ - ag + 1, 4 }, 0.5f, 0.95f, 0.95f, 0.94f, a);
+    gfx_cor((GfxRect){ ag, 360 + 52, agora_ - ag + 1, 4 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
     gfx_cor((GfxRect){ ag - 8, 360 + 46, 16, 16 }, 0.5f, 1, 1, 1, a);
     plTempo(b, sizeof b, plVoltarPos - 10 * k);
     l = txt_linha(TXT_PAPEL_CAPTION_STRONG, b, 243, 242, 239, 255);
@@ -1075,7 +1075,7 @@ static void plDesenharPainelIlha(float a) {
       plFocoRosto(rosto, url, f, a);
       plRosto(rosto, p->id, nome, url, a * (p->on ? 1 : 0.4f)); }
     if (p->anf) {
-      gfx_cor((GfxRect){ cx + 24, y - 6, 32, 32 }, 0.5f, 0.96f, 0.96f, 0.97f, a);
+      gfx_cor((GfxRect){ cx + 24, y - 6, 32, 32 }, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), a);
       gfx_icone((GfxRect){ cx + 31.5f, y + 1.5f, 17, 17 }, "aj_crown", 0.05f, 0.05f, 0.06f, a);
     }
     rot = meu ? i18n("Você") : nome;
@@ -1315,7 +1315,7 @@ static void plLugar(int i, const JsMembro *p, float x, float y, float w, float f
   if (podeFocar) pontAlvo((GfxRect){ x, y, w - 8, 72 }, f10s_ptr_focar_sala, f10s_ptr_ativar_sala, -(i + 1), -(i + 1));
   if (!p) {
     float c = 0.95f;
-    if (f > 0.01f) { gfx_sombra_caixa(av, s * 0.5f, 0, 10, 24, f10s_pack_rgba(0, 0, 0, (int)(120 * f * a))); gfx_cor(av, 0.5f, 0.96f, 0.96f, 0.97f, f * a); }
+    if (f > 0.01f) { gfx_sombra_caixa(av, s * 0.5f, 0, 10, 24, f10s_pack_rgba(0, 0, 0, (int)(120 * f * a))); gfx_cor(av, 0.5f, GFX_TOK_RGB(NV_C_AC_GRAFITE), f * a); }
     corTok(av, 0.5f, NV_C_GLASS_CHIP, (1 - f) * a);
     if (f > 0.5f) c = 0.05f;
     gfx_icone((GfxRect){ cx - 13, cy - 13 - 2.5f * f, 26, 26 }, "aj_user-plus", c, c, c, a);
@@ -1343,9 +1343,9 @@ static void plLugar(int i, const JsMembro *p, float x, float y, float w, float f
       float k = plForma(desde - 0.10f, 18, 0.55f), o = plForma(desde, 5, 1), okR, okG, okB, okA;
       unpackTok(NV_C_PRESSURE_OK, &okR, &okG, &okB, &okA);
       if (o < 0.98f) { float os = s * (1 + 0.55f * o);
-        gfx_anel((GfxRect){ cx - os * 0.5f, cy - os * 0.5f, os, os }, 0.5f, 2, 0.81f, 0.94f, 0.97f, 0.8f * (1 - o) * a); }
+        gfx_anel((GfxRect){ cx - os * 0.5f, cy - os * 0.5f, os, os }, 0.5f, 2, GFX_TOK_RGB(NV_C_SENSE_GELO), 0.8f * (1 - o) * a); }
       if (k > 0.01f) { GfxRect sl = { cx + 26 - 13 * k, cy + 25 - 13 * k - 5 * f, 26 * k, 26 * k };
-        gfx_cor((GfxRect){ sl.x - 3 * k, sl.y - 3 * k, sl.w + 6 * k, sl.h + 6 * k }, 0.5f, 0.045f, 0.05f, 0.055f, a);
+        gfx_cor((GfxRect){ sl.x - 3 * k, sl.y - 3 * k, sl.w + 6 * k, sl.h + 6 * k }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), a);
         gfx_cor(sl, 0.5f, okR, okG, okB, a);
         gfx_icone((GfxRect){ sl.x + 5 * k, sl.y + 5 * k, 16 * k, 16 * k }, "aj_check", 0.02f, 0.12f, 0.07f, a); }
     } else if (membroSemFonte(i, p)) {
@@ -1519,7 +1519,7 @@ static void plDesenharSala(void) {
           TxtLinha l = txt_linha(TXT_PAPEL_BODY_L_STRONG, t, 243, 242, 239, 255);
           (void)rEtq; (void)etqX;
           w = l.w + 36;
-          gfx_cor((GfxRect){ lw - (1 - v) * 14, 680.5f, w, 43 }, 0.5f, 0.055f, 0.059f, 0.071f, 0.80f * v);
+          gfx_cor((GfxRect){ lw - (1 - v) * 14, 680.5f, w, 43 }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.80f * v);
           txt_desenhar_alpha(l, lw + 18 - (1 - v) * 14, 680.5f + (43 - l.h) * 0.5f, v);
         } }
       { float w = fminf(256.0f, 1680.0f / (cad > 0 ? cad : 1)), yP = plProgresso(m, ci) ? 838 : 772;
@@ -1681,7 +1681,7 @@ static void plListaDesenhar(float bx, float bw, float a) {
       gfx_recorte_voltar(q);
       w = l.w - mais + 4; }
     pisca = ajustes_animacoes_reduzidas_usuario() ? 1 : anim_clamp(0.5f + 2.2f * cosf(agoraUlt / 1000.0f * 6.0f), 0, 1);
-    if (plLFoco < 0) gfx_cor((GfxRect){ x + w, 50, 2.5f, 26 }, 0, 0.35f, 0.72f, 0.88f, a * pisca);
+    if (plLFoco < 0) gfx_cor((GfxRect){ x + w, 50, 2.5f, 26 }, 0, GFX_TOK_RGB(NV_C_SKY), a * pisca);
     if (ativa) pontAlvo(c, NULL, plPontConvidar, -1, 0); }
   if (!plFilN) {
     textoTok(TXT_PAPEL_BODY_L, i18n("Ninguém com esse nome"), bx, y0 + 24, NV_C_GLASS_FG_66, a, bw);
@@ -2013,7 +2013,7 @@ static void plDesenharResumo(void) {
         if (c > mq) { mq = c; melhor = z; px = plMarca[z].pos; } }
       if (melhor >= 0 && q >= 1) { float f = plForma(t - 3.4f, 10, 0.9f), h = (plRes.n - 1) * passo + 120; float fx;
         fx = x0 + anim_clamp((px - plRes.ini) / dur, 0, 1) * larg; hx = fx; plTempo(ht, sizeof ht, px);
-        gfx_cor((GfxRect){ fx - 34, topo - 80 + (h + 30) * (1 - f), 68, (h + 30) * f }, 34 / fmaxf(68, (h + 30) * f), 0.72f, 0.80f, 0.84f, 0.20f * a);
+        gfx_cor((GfxRect){ fx - 34, topo - 80 + (h + 30) * (1 - f), 68, (h + 30) * f }, 34 / fmaxf(68, (h + 30) * f), GFX_TOK_RGB(NV_C_SENSE_GELO), 0.20f * a);
         // A cena do titulo, sobre o instante.
         if (plRes.arte[0] && (tex = tex_obter_hero(plRes.arte)) != 0 && topo > 420) {
           float v = plForma(t - 3.6f, 13, 0.85f), cx_ = fminf(fmaxf(fx, x0 + 168), x0 + larg - 168);
