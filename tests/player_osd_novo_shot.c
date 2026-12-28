@@ -1,6 +1,9 @@
 // OSD novo da TV (player_osd_novo.inc) desenhado pelo player de verdade.
 //   bash tests/player_osd_novo_shot.sh <dir>
 #include "../src/seekr.h"
+#include "../src/idiomacod.h"
+#include "../src/perfis.h"
+#include "../src/dados.h"
 #include <SDL2/SDL_image.h>
 #ifndef GL_UNPACK_ROW_LENGTH
 #define GL_UNPACK_ROW_LENGTH 0x0CF2   /* GLES2 headers (Linux): Mesa takes it */
@@ -92,26 +95,72 @@ static GLuint cenaTex;
 static void cenaFundo(void) {
   gfx_rect((GfxRect){ 0, 0, 1920, 1080 }, cenaTex, GFX_ARTE, 0, 0, 0, 0, 1, 1, 1, 1);
 }
-static void foto(const char *n) { int k; for (k = 0; k < 45; k++) { ultimoInput = relogio; quadros(1); } salvar(n); }
+// A mola avança e a cena não. Assim a barra mantém o mesmo cursor e os
+// mesmos tempos nas quatro posições, inclusive na comparação por pixels.
+static const float instante = 1122.0f;
+static void foto(const char *n) {
+  for (int k = 0; k < 45; k++) {
+    if (!scrubbing && !capFoco) posSeg = instante;
+    ultimoInput = relogio;
+    quadros(1);
+    // O cache de ícones usa o tempo real, fora do relógio simulado da mola.
+    if (k == 18 && n[0] == '0') SDL_Delay(130);
+  }
+  salvar(n);
+}
+static void fotoClara(void) {
+  // Desenhe a mesma camada de controles sobre cor uniforme, sem que a arte
+  // de abertura da simulação pinte a cena por cima do fundo de teste.
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, LW, LH);
+  fundoClaro();
+  gfx_hdr_ui = player_ui_hdr();
+  osdnVeus(1);
+  osdNovoDesenhar(relogio, 1, 1, item());
+  plrilha_desenhar(relogio);
+  gfx_hdr_ui = 1;
+  salvar("22-cena-branca");
+}
+static void posicao(int esquerda, int acima) {
+  assert(ajustes_shot_valor("plrBotoesLadoLocal", esquerda));
+  assert(ajustes_shot_valor("plrInfoPosLocal", acima));
+  assert(ajustes_player_botoes_esquerda() == esquerda);
+  assert(ajustes_player_info_acima() == acima);
+}
 int main(int argc, char **argv) {
   static const MkvCap caps[] = {
     { 0, "Cold Open" }, { 191, "The Elevator" }, { 754, "Macrodata Refinement" }, { 1266, "Wellness" },
     { 2001, "The Break Room" }, { 2577, "Chapter 6" }, { 3271, "Credits" } };
   char *init[] = { argv[0], argv[1], "capitulos-init" };
-  CatEp eps[6];
+  static const char *nomes[] = {
+    "Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are",
+    "The Grim Barbarity of Optics and Design", "Hide and Seek", "Defiant Jazz",
+    "What's for Dinner?", "The We We Are" };
+  enum { nEps = sizeof nomes / sizeof *nomes };
+  CatEp eps[nEps];
+  const char *lingua = getenv("NUVIO_SHOT_IDIOMA");
   int i;
   assert(argc == 2);
+  dados_iniciar("deploy/app/art");
   assert(iniciarFixtureGlass(3, init) == 0);
+  perfis_carregar_ativo();
+  if (getenv("NUVIO_SHOT_TEMA")) assert(ajustes_shot_valor("selected_theme", atoi(getenv("NUVIO_SHOT_TEMA"))));
+  if (getenv("NUVIO_SHOT_HDR_UI")) assert(ajustes_shot_valor("hdrUiLocal", atoi(getenv("NUVIO_SHOT_HDR_UI"))));
+  player_shot_quadro_cru(1);
+  assert(ajustes_shot_valor("idioma", (lingua ? atoi(lingua) : IDIOMA_PT) + 1));
+  { time_t agora = time(NULL); struct tm hora;
+    localtime_r(&agora, &hora); hora.tm_hour = 21; hora.tm_min = 20; hora.tm_sec = 0;
+    plrilha_shot_hora(mktime(&hora)); }
   for (i = 0; i < 12; i++) { char p[64]; snprintf(p, sizeof p, "deploy/app/art/%02d.jpg", i + 2); artes[i] = carregar(p); }
   nCapFix = 7;
   ajustes_shot_valor("seekrLocal", 0);
   ajustes_shot_valor("seekrFitaLocal", 0);
   { const char *b = getenv("CENA"), *lg = getenv("LOGO");
     snprintf(serie.titulo, sizeof serie.titulo, "Severance");
-    if (b) { cenaTex = carregar(b); snprintf(serie.backdrop, sizeof serie.backdrop, "%s", b); }
-    if (lg) snprintf(serie.logo, sizeof serie.logo, "%s", lg); }
+    if (b) snprintf(serie.backdrop, sizeof serie.backdrop, "%s", b);
+    cenaTex = carregar(serie.backdrop);
+    snprintf(serie.logo, sizeof serie.logo, "%s", lg ? lg : ""); }
   snprintf(serie.meta, sizeof serie.meta, "2022 \xc2\xb7 57 min \xc2\xb7 Drama");
-  snprintf(serie.nomeEpisodio, sizeof serie.nomeEpisodio, "The You You Are");
+  snprintf(serie.nomeEpisodio, sizeof serie.nomeEpisodio, "%s", nomes[3]);
   snprintf(serie.sinopse, sizeof serie.sinopse, "Mark's outie learns more about Petey. Helly's rebellion gets louder, and a wellness session leaves Irving shaken.");
   { static const char *E[][3] = { { "Adam Scott", "Mark", "adam-scott" }, { "Britt Lower", "Helly", "britt-lower" }, { "John Turturro", "Irving", "john-turturro" }, { "Zach Cherry", "Dylan", "zach-cherry" }, { "Patricia Arquette", "Cobel", "patricia-arquette" } };
     for (i = 0; i < 5; i++) { snprintf(serie.elenco[i].nome, 64, "%s", E[i][0]); snprintf(serie.elenco[i].papel, 64, "%s", E[i][1]);
@@ -122,24 +171,64 @@ int main(int argc, char **argv) {
   abrir(&serie);
   memset(eps, 0, sizeof eps);
   eps[3].notaImdb = 86; eps[3].nota = 84;
-  { static const char *N[] = { "Good News About Hell", "Half Loop", "In Perpetuity", "The You You Are", "The Grim Barbarity of Optics and Design", "Hide and Seek" };
-    for (i = 0; i < 6; i++) { eps[i].temporada = 1; eps[i].episodio = i + 1; snprintf(eps[i].nome, sizeof eps[i].nome, "%s", N[i]);
-      if (getenv("THUMB")) snprintf(eps[i].thumb, sizeof eps[i].thumb, "%s", getenv("THUMB")); } }
-  cat_definir_episodios(0, eps, 6);
-  simular(3840, 2160, "", 1, 1);
+  for (i = 0; i < nEps; i++) {
+    eps[i].temporada = 1; eps[i].episodio = i + 1;
+    snprintf(eps[i].nome, sizeof eps[i].nome, "%s", nomes[i]);
+    if (getenv("THUMB")) snprintf(eps[i].thumb, sizeof eps[i].thumb, "%s", getenv("THUMB"));
+  }
+  cat_definir_episodios(0, eps, nEps);
+  { VideoSimulacao v = { .largura = 3840, .altura = 2160, .dv = 1, .atmos = 1,
+                         .nAudio = 1, .nLeg = 1, .bufferFim = 1576 };
+    faixa(&v.audio[0], "English", "en", "A_TRUEHD");
+    faixa(&v.leg[0], "Português (Brasil)", "pt-BR", "S_TEXT/UTF8");
+    video_simular(&v); }
   capmkv_aplicar(caps, 7);
-  player_shot_estado(relogio, 1122.0f, 3430.0f, 1, PLR_PLAY, 0, 0);
-  player_shot_ep(1, 4, "The You You Are", serie.meta);
+  player_shot_estado(relogio, instante, 3430.0f, 1, PLR_CC, 1, 0);
+  player_shot_ep(1, 4, nomes[3], serie.meta);
   if (cenaTex) fundo = cenaFundo;
-  foto("01-pausa");
-  { static const struct { int b; const char *n; } B[] = { { PLR_PROXIMO, "02-proximo" }, { PLR_CC, "03-legendas" }, { PLR_FONTES, "04-fontes" }, { PLR_EPISODIOS, "05-episodios" }, { PLR_OPTIONS, "06-opcoes" } };
-    for (i = 0; i < 5; i++) { player_shot_foco(B[i].b, 0); if (i == 0) { quadros(6); salvar("02-proximo-meio"); } foto(B[i].n); } }
+  // Começa com os padrões de uma instalação nova. As quatro combinações
+  // mantêm a mesma legenda ativa, para a comparação ser só de posição.
+  assert(osdRevela());
+  assert(!ajustes_player_botoes_esquerda() && !ajustes_player_info_acima());
+  foto("01-barra");
+  player_shot_foco(PLR_CC, 0); quadros(6); salvar("01-revela-meio");
+  foto("03-legendas");
+  posicao(0, 1); foto("03-direita-acima");
+  posicao(1, 1); foto("03-esquerda-acima");
+  posicao(1, 0); foto("03-esquerda-ao-lado");
+  player_shot_foco(PLR_CC, 1); foto("01-barra-esquerda");
+  posicao(0, 0);
+  { static const struct { int b; const char *n; } B[] = {
+      { PLR_PROXIMO, "02-proximo" }, { PLR_FONTES, "04-fontes" }, { PLR_EPISODIOS, "05-episodios" },
+      { PLR_OPTIONS, "06-opcoes" }, { PLR_AUDIO, "07-audio" } };
+    for (i = 0; i < (int)(sizeof B / sizeof *B); i++) {
+      player_shot_foco(B[i].b, 0);
+      if (i == 0) { quadros(6); salvar("02-proximo-meio"); }
+      foto(B[i].n);
+      assert(!barraFoco && botao == B[i].b);
+    } }
+  player_shot_ep(1, nEps, nomes[nEps - 1], serie.meta);
   player_shot_foco(PLR_PROXIMO, 0);
-  for (i = 1; i < 6; i++) { char n[32]; osdnTesteCiclar(0); snprintf(n, sizeof n, "1%d-botoes", i); foto(n); }
+  foto("08-fim-temporada");
+  assert(botao == PLR_PROXIMO && !transporteHabilitado(PLR_PROXIMO));
+  player_shot_ep(1, 4, nomes[3], serie.meta);
+  {
+    IntroTrecho abertura = { .inicio = 20, .fim = 96, .tipo = INTRO_ABERTURA };
+    intro_shot_definir(&abertura, 1);
+    player_shot_estado(relogio, 25, 3430, 1, PLR_CC, 1, 0);
+    quadros(40); tecla(SDLK_UP); quadros(24);
+    assert(skipFoco && trechoPulavel(NULL));
+    salvar("09-pular");
+    tecla(SDLK_DOWN); intro_shot_definir(NULL, 0);
+    player_shot_estado(relogio, 4321, 45231, 1, PLR_AUDIO, 0, 0);
+    quadros(40); salvar("10-tempos-longos");
+    player_shot_estado(relogio, instante, 3430, 1, PLR_CC, 1, 0);
+  }
+  for (i = 1; i < OSDN_VAR_N; i++) { char n[32]; osdnTesteCiclar(0); snprintf(n, sizeof n, "1%d-botoes", i); foto(n); }
   osdnTesteCiclar(0);
   osdnTesteCiclar(1); foto("20-veu-forte"); osdnTesteCiclar(1); foto("21-veu-leve"); osdnTesteCiclar(1);
-  fundo = fundoClaro; foto("22-cena-branca"); if (cenaTex) fundo = cenaFundo;
-  player_shot_foco(PLR_PLAY, 1); foto("30-barra");
+  player_shot_foco(PLR_CC, 0); quadros(45); fotoClara();
+  player_shot_foco(PLR_CC, 1); foto("30-barra");
   player_shot_buscando(1); foto("31-busca"); player_shot_buscando(0);
   tecla(SDLK_UP); tecla(SDLK_UP); foto("32-capitulos");
   capFoco = 0; quadros(40);
@@ -151,7 +240,7 @@ int main(int argc, char **argv) {
   tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); foto("46-opcoes-teste");
   player_shot_opcoes(relogio, 0, 0, 0);
   // Pausa: 4 s parado sobe o painel; depois, um foco por vez.
-  player_shot_foco(PLR_PLAY, 0); tocando = 0; pausaPessoa = 1; fundo = cenaTex ? cenaFundo : NULL;
+  player_shot_foco(PLR_CC, 1); tocando = 0; pausaPessoa = 1; fundo = cenaTex ? cenaFundo : NULL;
   quadros(300); printf("pausa %d\n", pausao_visivel()); salvar("50-pausa");
   { static const struct { int k; const char *n; } P[] = { { SDLK_RIGHT, "51-pausa-perdi" }, { SDLK_UP, "52-pausa-sense" }, { SDLK_RIGHT, "53-pausa-elenco" }, { SDLK_UP, "54-pausa-comentario" } };
     for (i = 0; i < 4; i++) { SDL_Event e; memset(&e, 0, sizeof e); e.type = SDL_KEYDOWN; e.key.keysym.sym = P[i].k; player_evento(&e); quadros(45); salvar(P[i].n); } }

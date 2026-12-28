@@ -1,3 +1,7 @@
+// Fluxo 11, estudo 08. Em filmes e séries na TV, osdRevela() seleciona a
+// barra com tempos nas pontas e os atalhos em player_osd_revela.inc.
+// As notas de layout a seguir descrevem o transporte clássico.
+//
 // Tela de reproducao, no formato do NOSSO APP WEB.
 //
 // A referencia mudou: esta variante legacy segue o player do app web (o bloco
@@ -35,6 +39,9 @@
 #include "juntos.h"
 #include "juntos_regras.h"
 #include "juntosui.h"
+// Fixtures do player podem omitir o Watch Together; sem weak aqui o endereco forte
+// vira aviso em -Werror.
+extern __attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 #include "nv_ticks.h"
 #include "conquistasdados.h"
 #include "legfontes.h"
@@ -518,6 +525,11 @@ static char retidoConta[96], retidoUrl[NV_MEDIA_URL_MAX];
 // Botao em foco na fileira de transporte. Comeca no PLAY porque e a resposta
 // que nove de cada dez aberturas quer: o dedo para no centro e o OK decide.
 static int   botao = PLR_PLAY;
+static int osdRevela(void);
+static void transporteInicio(void);
+static void osdnReiniciar(void);
+static Uint32 osdnPressao;
+static int osdnPressionado;
 // A barra de progresso e um alvo de foco, como no web: `.player-progress-shell`
 // engorda de 6 para 10px e clareia o trilho quando focada. Fica FORA do enum
 // dos botoes porque nao e um botao — o OK nela nao 'aperta' nada, e o
@@ -3688,7 +3700,8 @@ void player_abrir(int indiceCatalogo, const char *url) {
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   retomadaNaPreparacao = 0;
 #endif
-  botao = PLR_PLAY;
+  osdnReiniciar();
+  transporteInicio();
   memset(focoB, 0, sizeof focoB);
   posSeg = 0.0f; relogio_zerar(&relLeg); velmed_zerar(&velMed);
   ultimoInput = SDL_GetTicks();
@@ -6114,36 +6127,74 @@ static void perdiAbrir(void) {
 static void osdnVeus(float a);
 static void osdnTrilhoPausa(Uint32 agora, float a);
 typedef struct { int id, habilitada; } PlrAcao;
+// Na TV, OK na barra assume o papel do Play. Baixo sempre encontra Legendas,
+// mesmo depois de mudar de lado ou fechar uma folha sobre outra ação.
+static void transporteInicio(void) {
+  osdnPressao = 0;
+  barraFoco = osdRevela();
+  botao = barraFoco ? PLR_CC : PLR_PLAY;
+  skipFoco = 0;
+}
+static void transporteRevelar(void) {
+  if (osdRevela()) botao = PLR_CC;
+  barraFoco = skipFoco = 0;
+}
 static int transporteSerie(void) { return !ehCanal() && epT >= 0 && epE > 0; }
+static int transportePodeTrocar(void) {
+  return transporteSerie() && !trocaEpisodio && !pedRecarregar && !player_carregando() && !erroFonte && !saindo;
+}
 static int transporteAcoes(PlrAcao a[PLR_NBTNS]) {
-  int n = 0, serie = transporteSerie();
-  int pronto = serie && !trocaEpisodio && !pedRecarregar && !player_carregando() && !erroFonte && !saindo;
-  a[n++] = (PlrAcao){PLR_PLAY, 1};
-  if (serie) a[n++] = (PlrAcao){PLR_PROXIMO, pronto && player_proximo_episodio() != NULL};
+  int n = 0, serie = transporteSerie(), revela = osdRevela();
+  int pronto = transportePodeTrocar();
+  if (revela) {
+    a[n++] = (PlrAcao){PLR_OPTIONS, 1};
+    a[n++] = (PlrAcao){PLR_FONTES, 1};
+  } else {
+    a[n++] = (PlrAcao){PLR_PLAY, 1};
+    if (serie) a[n++] = (PlrAcao){PLR_PROXIMO, pronto && player_proximo_episodio() != NULL};
+  }
   { int ant = 0, prox = 0;
     if (partesVizinhas(&ant, &prox)) {
       int livre = !saindo && !erroFonte && !player_carregando();
       if (ant) a[n++] = (PlrAcao){PLR_PARTE_ANT, livre};
       if (prox) a[n++] = (PlrAcao){PLR_PARTE_PROX, livre};
     } }
-  a[n++] = (PlrAcao){PLR_CC, 1};
-  a[n++] = (PlrAcao){PLR_FONTES, 1};
-  if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
-  a[n++] = (PlrAcao){PLR_OPTIONS, 1};
+  if (revela) {
+    if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
+    a[n++] = (PlrAcao){PLR_CC, 1};
+    a[n++] = (PlrAcao){PLR_AUDIO, 1};
+    if (serie) a[n++] = (PlrAcao){PLR_PROXIMO, pronto && player_proximo_episodio() != NULL};
+    // A ordem é a da tela. Espelhar também a navegação mantém o trio na borda.
+    if (ajustes_player_botoes_esquerda()) {
+      for (int i = 0; i < n / 2; i++) {
+        PlrAcao tmp = a[i]; a[i] = a[n - 1 - i]; a[n - 1 - i] = tmp;
+      }
+    }
+  } else {
+    a[n++] = (PlrAcao){PLR_CC, 1};
+    a[n++] = (PlrAcao){PLR_FONTES, 1};
+    if (temUltimoBotao()) a[n++] = (PlrAcao){PLR_EPISODIOS, 1};
+    a[n++] = (PlrAcao){PLR_OPTIONS, 1};
+  }
   return n;
 }
-static int transporteHabilitado(int id) {
+// No fim da temporada, o botão continua indicando o motivo sem aceitar OK.
+static int transporteFocavel(PlrAcao a) {
+  return a.habilitada || (a.id == PLR_PROXIMO && osdRevela() && transportePodeTrocar());
+}
+static int transporteDisponivel(int id, int foco) {
   PlrAcao a[PLR_NBTNS]; int n = transporteAcoes(a);
-  for (int i = 0; i < n; i++) if (a[i].id == id) return a[i].habilitada;
+  for (int i = 0; i < n; i++) if (a[i].id == id) return foco ? transporteFocavel(a[i]) : a[i].habilitada;
   return 0;
 }
+static int transporteHabilitado(int id) { return transporteDisponivel(id, 0); }
 static void transporteMover(int direcao) {
   if (direcao != -1 && direcao != 1) return;
   PlrAcao a[PLR_NBTNS]; int n = transporteAcoes(a), atual = -1;
   for (int i = 0; i < n; i++) if (a[i].id == botao) atual = i;
-  if (atual < 0) { botao = PLR_PLAY; return; }
+  if (atual < 0) { botao = osdRevela() ? PLR_CC : PLR_PLAY; return; }
   for (int i = atual + direcao; i >= 0 && i < n; i += direcao)
-    if (a[i].habilitada) { botao = a[i].id; return; }
+    if (transporteFocavel(a[i])) { botao = a[i].id; return; }
 }
 static int transporteToque(void) { return telefoneui_ativo() && !ehCanal(); }
 static int transporteDuasLinhas(void) {
@@ -6553,11 +6604,18 @@ int player_janela_proximo(double antecedencia) {
 // Toda tecla acorda os controles, inclusive a que ja executou alguma acao: no
 // aparelho nao existe comando que aconteca com a barra escondida sem trazer a
 // barra junto — o usuario precisa ver o efeito do que apertou.
-static void acordar(void) { abrecine_acordou(&cine, player_carregando()); visivel = 1; ultimoInput = SDL_GetTicks(); }
+static void acordar(void) {
+  if (!visivel && osdRevela()) osdnReiniciar();
+  abrecine_acordou(&cine, player_carregando()); visivel = 1; ultimoInput = SDL_GetTicks();
+}
 // Tira os controles da frente (BAIXO na fileira, CIMA no topo, #305). Nao
 // chama acordar(): isso os recolocaria no mesmo evento e o comando pareceria
 // quebrado. O proximo toque direcional os revela de novo.
-static void esconderControles(void) { barraFoco = 0; capFoco = 0; visivel = 0; ultimoInput = SDL_GetTicks(); }
+static void esconderControles(void) {
+  // Ao fechar a barra, mantenha o trio compacto até o fim da saída.
+  if (!osdRevela()) barraFoco = 0;
+  capFoco = 0; visivel = 0; ultimoInput = SDL_GetTicks();
+}
 
 // Os capitulos do arquivo como o Nuvio TV os mostra (PlayerChapters.normalize):
 // em ordem, um por inicio, e so com dois ou mais — "Chapter 1" sozinho no 0 nao
@@ -7542,6 +7600,11 @@ static void terminarSalto(void) {
 
 static int ativarBotao(int i, int repetiu) {
   if (!aberto || saindo || !transporteHabilitado(i)) return 0;
+  if (osdRevela()) {
+    if (repetiu) return 0;
+    osdnPressao = SDL_GetTicks();
+    osdnPressionado = i;
+  }
   return ativarAcaoInterna(i, repetiu);
 }
 static int ativarAcaoInterna(int i, int repetiu) {
@@ -8155,14 +8218,15 @@ void player_evento(const SDL_Event *e) {
   // SDLK_PAUSE) e o C trata como o que e. SDLK_AUDIOPLAY/STOP cobrem o SDL que
   // mapeia teclas de midia (Mac; LG, se o firmware entregar — nao verificado).
   if (k == SDLK_PAUSE || k == SDLK_AUDIOPLAY) {
-    alternarTocando(); botao = PLR_PLAY; barraFoco = 0; skipFoco = 0;
+    if (e->key.repeat && osdRevela()) return;
+    alternarTocando(); transporteInicio();
     acordar(); return;
   }
 #ifdef NV_DESKTOP_UI
   // Desktop: Space is play/pause and F is fullscreen wherever the focus is.
   if (!(e->key.keysym.mod & (KMOD_GUI | KMOD_CTRL | KMOD_ALT)) && !pausao_visivel()) {
     if (k == SDLK_SPACE && !scrubbing && !skipFoco && !capFoco && !erroFonte) {
-      if (!e->key.repeat) { alternarTocando(); botao = PLR_PLAY; barraFoco = 0; skipFoco = 0; acordar(); }
+      if (!e->key.repeat) { alternarTocando(); transporteInicio(); acordar(); }
       return;
     }
     if (k == SDLK_f) {
@@ -8278,7 +8342,8 @@ void player_evento(const SDL_Event *e) {
       // O OK com os controles escondidos e o Play/Pause: os controles sobem
       // com o foco NO PLAY, nao onde ficou da ultima vez (Legendas, Audio,
       // Proporcao). Sem isto o OK seguinte abria aquela folha (#109).
-      botao = PLR_PLAY; barraFoco = 0;
+      if (e->key.repeat && osdRevela()) return;
+      transporteInicio();
       alternarTocando(); acordar(); return;
     }
     // ESQUERDA/DIREITA ESCONDIDOS SAO BUSCA (#121), o gesto do YouTube e da
@@ -8298,7 +8363,11 @@ void player_evento(const SDL_Event *e) {
       acordar();
       // M7: com o Pular na tela o OSD sobe com o foco no Pausar; CIMA a partir
       // da barra leva ao Pular. OK com o Pular sozinho ja foi tratado acima.
-      if (trechoPulavel(NULL)) { botao = PLR_PLAY; barraFoco = skipFoco = 0; }
+      if (osdRevela()) {
+        transporteInicio();
+        if (k == SDLK_DOWN) transporteRevelar();
+      }
+      else if (trechoPulavel(NULL)) { botao = PLR_PLAY; barraFoco = skipFoco = 0; }
       else if (k == SDLK_DOWN) barraFoco = 0;   // BAIXO revela a fileira
     }
     return;
@@ -8357,7 +8426,7 @@ void player_evento(const SDL_Event *e) {
   if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
     // Na barra o OK pausa/retoma: e o que sobra de util, ja que a barra nao
     // tem acao propria no web.
-    if (barraFoco) { alternarTocando(); acordar(); return; }
+    if (barraFoco) { if (!e->key.repeat || !osdRevela()) alternarTocando(); acordar(); return; }
     ativarBotao(botao, e->key.repeat);
     acordar();
     return;
@@ -8385,7 +8454,11 @@ void player_evento(const SDL_Event *e) {
     // Na barra, ESQUERDA e DIREITA procuram no filme em vez de trocar de botao.
     if (k == SDLK_LEFT)       saltar(-1, e->key.repeat, e->key.timestamp);
     else if (k == SDLK_RIGHT) saltar(1, e->key.repeat, e->key.timestamp);
-    else if (k == SDLK_DOWN)  barraFoco = 0;
+    else if (k == SDLK_DOWN) {
+      // A seta que abre a fileira encerra a busca. O próximo OK já é da ação visível.
+      if (osdRevela() && scrubbing) terminarSalto();
+      transporteRevelar();
+    }
     acordar();
     return;
   }
@@ -9636,8 +9709,11 @@ void player_atualizar(float dt, Uint32 agora) {
             ? passoFadeReduzido(fileira, alvoF, dt)
             : anim_mola(fileira, alvoF, dt, alvoF > fileira ? NV_MOLA_FOCO : NV_MOLA_DESFOCO); }
   PlrAcao acoes[PLR_NBTNS]; int nAcoes = transporteAcoes(acoes), habilitadas[PLR_NBTNS] = {0};
-  for (int i = 0; i < nAcoes; i++) habilitadas[acoes[i].id] = acoes[i].habilitada;
-  if (botao < 0 || botao >= PLR_NBTNS || !habilitadas[botao]) botao = PLR_PLAY;
+  for (int i = 0; i < nAcoes; i++) habilitadas[acoes[i].id] = transporteFocavel(acoes[i]);
+  if (botao < 0 || botao >= PLR_NBTNS || !habilitadas[botao]) {
+    if (osdRevela()) { if (botao == PLR_PLAY) barraFoco = 1; botao = PLR_CC; }
+    else botao = PLR_PLAY;
+  }
   for (int i = 0; i < PLR_NBTNS; i++) {
     // Foco na barra: o botao fecha (antes ficava aberto sem texto).
     float alvo = (visivel && habilitadas[i] && botao == i && !barraFoco) ? 1.0f : 0.0f;
@@ -10046,7 +10122,7 @@ static const char *iconeBotao(int i) {
 static const char *rotuloBotao(int i) {
   switch (i) {
     case PLR_PLAY:      return tocando ? "Pausar" : "Continuar";
-    case PLR_CC:        return ehCanal() ? "Legendas" : "Legendas e áudio";
+    case PLR_CC:        return ehCanal() || osdRevela() ? "Legendas" : "Legendas e áudio";
     case PLR_AUDIO:     return "\xc3\x81udio";
     case PLR_ASPECTO:   return "Propor\xc3\xa7\xc3\xa3o";
     case PLR_FONTES:    return "Fontes";
@@ -10608,17 +10684,18 @@ static int visivelAntesDoToque;
 static void ponteiroAcordar(int a, int b) {
   (void)a; (void)b;
   if (ponteiro_toque()) visivelAntesDoToque = visivel;
+  if (!visivel && osdRevela()) transporteInicio();
   soBarra = 0; acordar();
 }
 static void ponteiroPlayPause(int a, int b) {
   (void)a; (void)b;
   if (ponteiro_toque()) { if (visivelAntesDoToque) visivel = 0; return; }
-  botao = PLR_PLAY; barraFoco = 0; skipFoco = 0;
+  transporteInicio();
   alternarTocando(); acordar();
 }
 static void ponteiroBotao(int i, int b) {
   (void)b;
-  if (i < 0 || i >= PLR_NBTNS || !transporteHabilitado(i)) return;
+  if (i < 0 || i >= PLR_NBTNS || !transporteDisponivel(i, 1)) return;
   botao = i; barraFoco = 0; skipFoco = 0; acordar();
 }
 static void ponteiroAtivarBotao(int i, int b) {
@@ -10631,6 +10708,11 @@ static void ponteiroAtivarBotao(int i, int b) {
   e.type = SDL_KEYUP; player_evento(&e);
 }
 static void ponteiroBotaoInativo(int i, int b) { (void)i; (void)b; }
+static void ponteiroRevelar(int a, int b) {
+  (void)a; (void)b;
+  if (!osdRevela() || !barraFoco || capFoco || skipFoco || scrubbing) return;
+  soBarra = 0; transporteRevelar(); acordar();
+}
 static void ponteiroBarra(int a, int b) { (void)a; (void)b; barraFoco = 1; skipFoco = 0; acordar(); }
 // Clique na barra PROCURA ali — o que o mouse faz em qualquer player. Canal ao
 // vivo nao tem para onde ir.
@@ -10669,6 +10751,7 @@ static void ponteiroBuscar(int a, int b) {
 static int skipDisponivel(void) {
   if (player_carregando() || erroFonte || saindo || cine.veu > 0.01f || dvtela_ativa()) return 0;
   if (ehCanal()) return 0;   // canal ao vivo nao tem trecho de titulo
+  if ((scrubbing || seekAnim > 0.01f) && osdNovo()) return 0; // a prévia ocupa a área de Pular
   if (posplay_visivel()) return 0;   // F11-27: o cartao "A seguir" ocupa o canto do pular
   if (!comVideo) return 1;   // host/screenshot: no pipeline to wait for
   if (!skipLiberado)
@@ -10733,7 +10816,7 @@ static void desenharAcoesEpisodioCorpo(void){
     PlrAcaoTV acao = plrAcaoMedir("pl_skip-forward", i18n(rot), foco_vivo(&skipFoco, 0, sel), NULL, 0);
     acao.largura = fminf(acao.largura, NV_VTELA_W - 2 * PLR_MARGEM);
     float x = NV_VTELA_W - PLR_MARGEM - acao.largura;
-    float y = anim_mistura(NV_VTELA_H - PLR_ACAO_BASE, (osdNovo() ? 734.0f : transporteBarraY() - 48) - PLR_ACAO_H, anim) + dy;
+    float y = anim_mistura(NV_VTELA_H - PLR_ACAO_BASE, (osdNovo() ? NV_VTELA_H - 346.0f : transporteBarraY() - 48) - PLR_ACAO_H, anim) + dy;
     float alfa = entrada * sa * (1.0f - capAnim);
     if (alfa <= 0.005f) return;
     // Cruza com o veu dos controles: tira-lo no quadro em que eles sao pedidos
@@ -13651,7 +13734,12 @@ static void plrTempoAlfas(float cheioVal, int emScrub, float seekVal,
 #include "player_osd_novo.inc"
 int player_osd_novo(void) { return osdNovo(); }
 static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) {
-  if (osdNovo()) { osdNovoDesenhar(agora, a, ac, c); return; }
+  if (osdNovo()) {
+    osdNovoDesenhar(agora, a, ac, c);
+    // O botão de pular continua visível ao receber foco acima da barra.
+    desenharAcoesEpisodioCorpo();
+    return;
+  }
   // O bloco inteiro desliza junto: titulo, barra e botoes sao UM objeto que
   // sobe, acompanhando o OSD (`anim`) e a abertura da tela (`entrada`, numa
   // desaceleracao: a mola crua repica e num bloco alto isso le como tremida).

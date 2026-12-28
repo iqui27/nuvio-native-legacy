@@ -1,14 +1,17 @@
-// OSD NOVO DO PLAYER NA TV (Fluxo 11, versao final de 24/12/2026).
+// OSD DO PLAYER NA TV (Fluxo 11, estudo 08, Revela e Lente).
 // Incluido por player.c: usa os estados estaticos de la. Medidas em 1920 x 1080.
 // So TV, filme e serie; canal ao vivo, toque e janela estreita seguem no OSD de antes.
 // Foco nunca tem contorno: e superficie clara, tamanho e sombra.
-#define OSDN_BARRA_Y 922.0f
-#define OSDN_BARRA_H 10.0f
-#define OSDN_BTN_CY  990.0f   // 58 px ate a borda: a margem segura da TV
+#include "movfoco.h"
+#define OSDN_BARRA_Y PLR_BARRA_Y
+#define OSDN_BARRA_H 4.0f
+#define OSDN_TRILHO_CY (OSDN_BARRA_Y + OSDN_BARRA_H * 0.5f)
+#define OSDN_BTN_CY  (NV_VTELA_H - 106.0f)
+#define OSDN_MARGEM  NV_ILHA_MARGEM_D
 
 // Cinco desenhos do grupo de botoes para comparar na TV; 5 = o OSD de antes.
 #ifdef NV_PLAYER_DEBUG
-static const char *OSDN_VAR_NOME[] = { "Sem caixa", "Material da Ilha", "Vidro liso", "Vidro com brilho", "Botão com nome", "Atual" };
+static const char *OSDN_VAR_NOME[] = { "Revela", "Material da Ilha", "Vidro liso", "Vidro com brilho", "Botão com nome", "Atual" };
 static const char *OSDN_VEU_NOME[] = { "Leve", "Médio", "Forte" };
 #endif
 enum { OSDN_VAR_N = 6, OSDN_VEU_N = 3 };
@@ -53,14 +56,26 @@ static int osdNovo(void) {
          NV_VTELA_W - PLR_MARGEM * 2.0f >= 1280.0f;
 }
 
+static int osdRevela(void) { return osdNovo() && osdnVar == 0; }
+
 #define osdnMola anim_mola_exata
 typedef struct { float x, v; } OsdnM;
 static struct {
   OsdnM foco[PLR_NBTNS], dx[PLR_NBTNS], viz[PLR_NBTNS], larg[PLR_NBTNS], cab;
-  int botao, info, pronto;
-  float infoA, ini, fim;   // as pontas da barra: botoes e textos comecam e terminam nelas
-  Uint32 t, trocou;
-} osdn;
+  int botao, pronto;
+  float infoA, ini, fim;
+  float extra[PLR_NBTNS], saida;
+  unsigned char pediu[PLR_NBTNS];
+  int anterior;
+  OsdnM toque;
+  Uint32 t, trocou, abriu;
+} osdn = { .botao = -1 };
+
+static void osdnReiniciar(void) {
+  memset(&osdn, 0, sizeof osdn);
+  osdn.botao = -1;
+  osdnPressao = 0;
+}
 
 static const char *osdnIcone(int i) {
   switch (i) {
@@ -86,23 +101,25 @@ static void osdnTexto(TxtEstilo e, const char *s, float x, float y, float max, i
 
 static float osdnVeuK(void) { return osdnVeu == 0 ? 0.75f : 1.0f; }
 static void osdnVeus(float a) {
-  static const float p[] = { 0.0f, 0.45f, 1.0f }, pt[] = { 0.0f, 1.0f };
+  static const float p[] = { 0.0f, 0.23f, 0.58f, 1.0f }, pt[] = { 0.0f, 1.0f };
   float k = osdnVeuK() * a;
-  unsigned c[3], t[2];
-  c[0] = 0; c[1] = (unsigned)(0.35f * k * 255.0f); c[2] = (unsigned)(0.62f * k * 255.0f);
-  gfx_degrade((GfxRect){ 0, 460, NV_VTELA_W, 620 }, 0, 0, 3, p, c);
+  // A faixa escurece junto ao texto e aos botões, mesmo em uma cena branca.
+  unsigned c[4] = {0, (unsigned)(48 * k), (unsigned)(170 * k), (unsigned)(227 * k)}, t[2];
+  gfx_degrade((GfxRect){ 0, NV_VTELA_H - 620, NV_VTELA_W, 620 }, 0, 0, 4, p, c);
   if (osdnVeu == 2) {
+    static const float forte[] = { 0.0f, 0.45f, 1.0f };
     c[1] = (unsigned)(0.18f * a * 255.0f); c[2] = (unsigned)(0.24f * a * 255.0f);
-    gfx_degrade((GfxRect){ 0, 280, NV_VTELA_W, 800 }, 0, 0, 3, p, c);
+    gfx_degrade((GfxRect){ 0, NV_VTELA_H - 800, NV_VTELA_W, 800 }, 0, 0, 3, forte, c);
   }
   if (cheio < 0.01f) return;   // so a barra: nada no alto, nada a escurecer
-  t[0] = (unsigned)(0.35f * a * cheio * 255.0f); t[1] = 0;
+  t[0] = (unsigned)(48 * a * cheio); t[1] = 0;
   gfx_degrade((GfxRect){ 0, 0, NV_VTELA_W, 220 }, 0, 0, 2, pt, t);
 }
 
-static void osdnBarra(float x, float w, float frac, float buf, float atual, int fantasma, int foco,
+static void osdnBarra(float x, float w, float frac, float buf, float atual, int fantasma,
                       const float *ticks, int nt, const float *marcas, int nm, float a) {
-  float y = OSDN_BARRA_Y, h = OSDN_BARRA_H, ini[MKV_MAX_CAPS + 2], cy = y + h * 0.5f;
+  float f = anim_clamp(osdn.cab.x, 0, 1), cy = OSDN_TRILHO_CY;
+  float h = OSDN_BARRA_H * (1.0f + 0.7f * f), y = cy - h * 0.5f, ini[MKV_MAX_CAPS + 2];
   int n = 0, i;
   ini[n++] = 0.0f;
   for (i = 0; i < nt && n < MKV_MAX_CAPS + 1; i++)
@@ -121,168 +138,40 @@ static void osdnBarra(float x, float w, float frac, float buf, float atual, int 
       gfx_cor((GfxRect){ x + w * marcas[i] - 3.0f, y - 11.0f, 6.0f, 6.0f }, 0.5f, 1, 1, 1, 0.88f * a);
   if (fantasma && fabsf(atual - frac) * w >= 7.0f)
     gfx_cor((GfxRect){ x + w * atual - 2.0f, cy - 9.0f, 4.0f, 18.0f }, 0.5f, 1, 1, 1, 0.66f * a);
-  { float r = 9.0f * (1.0f + 0.25f * osdn.cab.x), cx = x + w * frac;
-    (void)foco;
+  { float r = 7.0f * (1.0f + 0.32f * f), cx = x + w * frac;
     for (i = 2; i > 0; i--) { float R = r + 1.5f * i; gfx_cor((GfxRect){ cx - R, cy - R + 1.0f, R * 2, R * 2 }, 0.5f, 0, 0, 0, 0.18f * a); }
     gfx_cor((GfxRect){ cx - r, cy - r, r * 2, r * 2 }, 0.5f, 1, 1, 1, a); }
 }
 
-// AS INFORMACOES SOBRE A BARRA. Um par so, em todos os botoes e no capitulo: rotulo
-// apagado em cima, valor forte embaixo e, na mesma linha, um detalhe apagado.
-#define OSDN_ROT_Y 818.0f
-#define OSDN_VAL_Y 858.0f
-#define OSDN_APAG 0.84f
-static float osdnLarg(TxtEstilo e, const char *s, float max) { return s && s[0] ? fminf((float)txt_largura(e, s), max) : 0.0f; }
-// UMA LINHA DE PECAS, texto ou marca, que termina em xr. `vao` e o espaco DEPOIS da peca.
-typedef struct { int marca; const char *txt; TxtEstilo est; float cap, vao, forca, max; } OsdnPc;
-static float osdnPecas(const OsdnPc *p, int n, float xr, float yc, float a) {
-  float w[8], tot = 0.0f, x;
-  for (int i = 0; i < n; i++) {
-    w[i] = p[i].marca >= 0 ? marca_linha_largura((FormatoMarca)p[i].marca, p[i].cap) : osdnLarg(p[i].est, p[i].txt, p[i].max);
-    tot += w[i] + (i < n - 1 ? p[i].vao : 0.0f);
+#include "player_osd_selos.inc"
+#include "player_osd_revela.inc"
+
+// A coluna do dígito é fixa. A área reservada depende da duração inteira,
+// para a barra não saltar quando o contador cruza uma hora ou dez minutos.
+static void osdnTempo(const char *tempo, int restante, float passo, float a) {
+  TxtEstilo e = TXT_PA_CAP;
+  float sep = (float)txt_largura(e, ":"), menos = (float)txt_largura(e, "−");
+  float x = OSDN_MARGEM;
+  if (restante) {
+    x = NV_VTELA_W - OSDN_MARGEM - menos;
+    for (const char *p = tempo; *p; p++) x -= *p == ':' ? sep : passo;
+    osdnTexto(e, "−", x, OSDN_TRILHO_CY, menos, 0, a);
+    x += menos;
   }
-  if (a < 0.004f) return tot;
-  x = xr - tot;
-  for (int i = 0; i < n; i++) {
-    if (p[i].marca >= 0) marca_linha((FormatoMarca)p[i].marca, x, yc, p[i].cap, a * p[i].forca);
-    else osdnTexto(p[i].est, p[i].txt, x, yc, p[i].max, 0, a * p[i].forca);
-    x += w[i] + p[i].vao;
+  for (const char *p = tempo; *p; p++) {
+    char b[2] = {*p, 0};
+    float w = (float)txt_largura(e, b), cel = *p == ':' ? sep : passo;
+    osdnTexto(e, b, x + (cel - w) * 0.5f, OSDN_TRILHO_CY, w, 0, a);
+    x += cel;
   }
-  return tot;
 }
-#define OSDN_TXT(S, E, F, V) (OsdnPc){ -1, S, E, 0, V, F, 640.0f }
-#define OSDN_MARCA(M, C, F, V) (OsdnPc){ M, NULL, TXT_G22M, C, V, F, 0 }
-// O som que toca: idioma, a marca do codec e o que sobra do texto (canais, superficie).
-static int osdnSom(char *idioma, size_t ni, const char **resto) {
-  static const struct { const char *pre; int marca, corta; } C[] = {
-    { "DTS-HD", FMT_DTSHD, 6 }, { "DTS:X", FMT_DTSX, 5 }, { "DTS", FMT_DTS, 3 }, { "E-AC-3", FMT_DDP, 6 },
-    { "AC-3", FMT_DD, 4 }, { "TrueHD", FMT_TRUEHD, 6 } };
-  const char *au = rotuloAudioOsd(), *p = strstr(au, " \xc2\xb7 "), *r;
-  const VideoFaixa *f = video_audio(video_audio_atual());
-  int temIdioma = f && f->idioma[0] && strcasecmp(f->idioma, "und"), dts = marcaDtsAtual();
-  idioma[0] = 0; r = au;
-  if (temIdioma) {
-    snprintf(idioma, ni, "%.*s", p ? (int)(p - au) : (int)strlen(au), au);
-    r = p ? p + 4 : "";
-  }
-  *resto = r;
-  for (size_t i = 0; i < sizeof C / sizeof *C; i++) if (!strncmp(r, C[i].pre, strlen(C[i].pre))) {
-    r += C[i].corta; while (*r == ' ') r++;
-    *resto = r;
-    return video_tem_atmos() ? FMT_ATMOS : dts >= 0 ? dts : C[i].marca;
-  }
-  return video_tem_atmos() ? FMT_ATMOS : dts;
-}
-// Um par que termina em xr. Devolve a largura, para o par seguinte comecar a esquerda.
-static float osdnPar(float xr, float dy, const char *rot, const OsdnPc *p, int n, float a) {
-  float w = osdnPecas(p, n, xr, OSDN_VAL_Y + dy, a);
-  osdnTexto(TXT_V2_LN, rot, xr, OSDN_ROT_Y + dy, 620, 1, a * OSDN_APAG);
-  return fmaxf(osdnLarg(TXT_V2_LN, rot, 620.0f), w);
-}
-static float osdnParTxt(float xr, float dy, const char *rot, const char *val, const char *det, float a) {
-  OsdnPc p[2]; int n = 0;
-  p[n++] = OSDN_TXT(val, TXT_G30B, 1.0f, 12.0f);
-  if (det && det[0]) p[n++] = OSDN_TXT(det, TXT_V2_LN, OSDN_APAG, 0);
-  return osdnPar(xr, dy, rot, p, n, a);
-}
-static float osdnFilete(float xr, float dy, float a) {
-  gfx_cor((GfxRect){ xr - 32.0f, OSDN_ROT_Y - 10.0f + dy, 1, 60 }, 0, 1, 1, 1, 0.22f * a);
-  return xr - 64.0f;
-}
-static void osdnInfo(Uint32 agora, int id, const CatItem *c, float dy, float a) {
-  float xr = osdn.fim;
-  char b[220] = "", d[120] = "";
-  if (a < 0.004f) return;
-  if (id == PLR_PLAY) {
-    // Repouso: uma linha so, tudo na mesma altura. Pilulas e selos escolhidos nos Ajustes ficam como sao.
-    float y = OSDN_VAL_Y + dy, x = xr;
-    int est = ajustes_plr_formato();
-    OsdnPc p[8]; int n = 0;
-    if (c && c->meta[0]) {
-      const char *f = strstr(c->meta, " \xc2\xb7 ");
-      int k = f ? (int)(f - c->meta) : (int)strlen(c->meta);
-      snprintf(b, sizeof b, "%.*s", k > 60 ? 60 : k, c->meta);
-    }
-    if (est == PLR_FMT_MARCAS) {
-      FormatoMarca img[4]; const char *resto; int k = formatoImagem(img), som = osdnSom(d, sizeof d, &resto);
-      if (b[0]) p[n++] = OSDN_TXT(b, TXT_G22M, 0.9f, 24.0f);
-      for (int i = 0; i < k && i < 3; i++) p[n++] = OSDN_MARCA((int)img[i], 17.0f, 0.94f, 24.0f);
-      if (d[0]) p[n++] = OSDN_TXT(d, TXT_G22M, 0.9f, 12.0f);
-      if (som >= 0) p[n++] = OSDN_MARCA(som, 17.0f, 0.94f, 12.0f);
-      if (resto[0]) p[n++] = OSDN_TXT(resto, TXT_G22M, 0.9f, 0);
-      osdnPecas(p, n, x, y, a);
-    } else {
-      float lw = 0.0f, h = fileiraFormato(agora, 0, 0, a, 1, &lw);
-      if (h > 0.0f) { x -= lw; fileiraFormato(agora, x, y - h * 0.5f, a, 0, NULL); x -= 18.0f; }
-      osdnTexto(TXT_G22M, b, x, y, 300, 1, a * 0.9f);
-    }
-    return;
-  }
-  if (id == PLR_PROXIMO) {
-    const CatEp *e = player_proximo_episodio();
-    GLuint t;
-    if (!e) return;
-    t = e->thumb[0] ? tex_obter_larg_qualquer(e->thumb, 480) : 0;
-    if (t) {
-      GfxRect r = { xr - 208.0f, 764.0f + dy, 208.0f, 117.0f };
-      gfx_sombra_caixa(r, 14.0f, 0, 6, 18, (unsigned)(0.36f * a * 255.0f));
-      gfx_tex_aspect_atual = tex_aspecto(e->thumb);
-      gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, 14.0f / 117.0f, 1, 1, 1, a);
-      gfx_tex_aspect_atual = 0.0f;
-      xr -= 232.0f; dy -= 15.0f;   // o par fica no meio da foto
-    }
-    snprintf(d, sizeof d, i18n("T%d:E%d"), e->temporada, e->episodio);
-    snprintf(b, sizeof b, "%s  \xc2\xb7  %s", i18n("A seguir"), d);
-    osdnParTxt(xr, dy, b, e->nome[0] ? e->nome : d, "", a);
-    return;
-  }
-  if (id == PLR_CC) {
-    // Idioma no valor; o tipo da legenda e o formato do som ficam no detalhe.
-    int i = video_legenda_atual();
-    const VideoFaixa *f = i >= 0 ? video_legenda(i) : NULL;
-    const char *resto; int som = osdnSom(b, sizeof b, &resto), n = 0;
-    OsdnPc p[3];
-    if (b[0]) p[n++] = OSDN_TXT(b, TXT_G30B, 1.0f, 14.0f);
-    if (som >= 0) p[n++] = OSDN_MARCA(som, 19.0f, 0.94f, 12.0f);
-    if (resto[0]) p[n++] = OSDN_TXT(resto, TXT_V2_LN, OSDN_APAG, 0);
-    if (n) xr = osdnFilete(xr - osdnPar(xr, dy, i18n("\xc3\x81udio"), p, n, a), dy, a);
-    d[0] = 0;
-    if (f && f->idioma[0] && strcasecmp(f->idioma, "und")) {
-      snprintf(b, sizeof b, "%s", i18n(ling_nome(f->idioma)));
-      if (f->tipoLeg == LING_LEG_SDH) snprintf(d, sizeof d, "SDH");
-      else if (f->tipoLeg == LING_LEG_FORCADA) snprintf(d, sizeof d, "%s", i18n("Forçada"));
-      else if (f->tipoLeg == LING_LEG_LETREIROS) snprintf(d, sizeof d, "%s", i18n("Letreiros"));
-    } else snprintf(b, sizeof b, "%s", f && f->rotulo[0] ? f->rotulo : i18n(i >= 0 || legenda_ligada_em(legenda_geracao()) ? "Ligada" : "Desligada"));
-    osdnParTxt(xr, dy, i18n("Legendas"), b, d, a);
-    return;
-  }
-  if (id == PLR_OPTIONS) {
-    // Os dois ajustes que mais mudam a imagem, como estao agora.
-    char v[16];
-    vel_rotulo(v, sizeof v, player_velocidade_efetiva());
-    plrui_decimal(v);
-    xr = osdnFilete(xr - osdnParTxt(xr, dy, i18n("Velocidade"), v, "", a), dy, a);
-    osdnParTxt(xr, dy, i18n("Proporção"), i18n(player_aspecto_rotulo(player_aspecto())), "", a);
-    return;
-  }
-  if (id == PLR_FONTES) {
-    // O que esta tocando, medido, e de onde vem.
-    FormatoMarca img[4]; OsdnPc p[6]; int k = formatoImagem(img), n = 0;
-    const Stream *st = stream_item(stream_atual());
-    for (int i = 0; i < k && i < 3; i++) p[n++] = OSDN_MARCA((int)img[i], 21.0f, 1.0f, 20.0f);
-    if (video_tem_atmos()) p[n++] = OSDN_MARCA(FMT_ATMOS, 21.0f, 1.0f, 20.0f);
-    if (st && st->provedor[0]) p[n++] = OSDN_TXT(st->provedor, TXT_V2_LN, OSDN_APAG, 0);
-    if (n) { osdnPar(xr, dy, i18n(rotuloBotao(id)), p, n, a); return; }
-  } else if (id == PLR_EPISODIOS && epE > 0) {
-    // O alto da tela ja diz qual e: aqui, quanto falta da temporada.
-    int ix = idxAtual(), n = cat_n_episodios(ix), k, tot = 0, pos = 0;
-    for (k = 0; k < n; k++) { const CatEp *e = cat_episodio(ix, k);
-      if (e && e->temporada == epT) { tot++; if (e->episodio <= epE) pos++; } }
-    if (tot > 1 && pos > 0) { snprintf(b, sizeof b, i18n("%d de %d"), pos, tot); snprintf(d, sizeof d, i18n("Temporada %d"), epT); }
-    else snprintf(b, sizeof b, i18n("T%d:E%d"), epT, epE);
-  }
-  if (b[0]) osdnParTxt(xr, dy, i18n(rotuloBotao(id)), b, d, a);
-  else osdnParTxt(xr, dy, "", i18n(rotuloBotao(id)), "", a);
+
+static float osdnTempoReserva(double dur, float passo) {
+  int horas = (int)(dur / 3600.0 + 0.5 / 3600.0);
+  float w = 4 * passo + (float)txt_largura(TXT_PA_CAP, ":");
+  if (horas) w += (float)txt_largura(TXT_PA_CAP, ":");
+  while (horas > 0) { w += passo; horas /= 10; }
+  return fmaxf(92, w + 18);
 }
 
 static void osdnCaixa(int tipo, GfxRect r, float a) {
@@ -372,12 +261,12 @@ static void osdnBotoes(Uint32 agora, float dt, float a) {
 }
 
 // A barra, com capitulos, cortes, marcas e os dois tempos. O OSD e o painel de pausa usam a mesma.
-typedef struct { MkvCap cc[MKV_MAX_CAPS]; int nc, filme, pausa; float x0, x1, frac; double off, tot; char resta[28]; } OsdnGeo;
+typedef struct { MkvCap cc[MKV_MAX_CAPS]; int nc, filme; float x0, x1, frac; double off, tot; } OsdnGeo;
 static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
   double off = 0, tot = 0, dur, val;
   int filme = barraFilme(&off, &tot), red = playerAnimReduzida(), nc = 0, nCaps = 0, nT = 0, nM = 0, i;
   float frac, atual, buf, caps[16], ticks[MKV_MAX_CAPS + 16], marcas[16], x0, x1;
-  char t1[24], t2[24], tr[28];
+  char t1[24], t2[24];
   MkvCap *cc = G->cc;
   dur = filme ? tot : (double)duracaoSeg;
   if (dur < 1.0) dur = 1.0;
@@ -404,28 +293,22 @@ static void osdnTrilho(Uint32 agora, float dt, float a, OsdnGeo *G) {
   if (ajustes_marcar_cena()) nM = cenasMarcasBarra(marcas, 16, 0.0, dur, NULL, NULL);
   // Os dois tempos moram na linha da barra: o decorrido e o que falta.
   val = frac * dur;
-  plrui_tempo(t1, sizeof t1, (float)val);
-  plrui_tempo(t2, sizeof t2, (float)(dur - val));
-  snprintf(tr, sizeof tr, "\xe2\x88\x92%s", t2);
-  x0 = PLR_MARGEM; x1 = NV_VTELA_W - PLR_MARGEM;
+  plrui_tempo(t1, sizeof t1, val);
+  plrui_tempo(t2, sizeof t2, vel_tempo_real(dur - val, velMed.efetiva));
+  float passo = (float)txt_largura(TXT_PA_CAP, "0");
+  x0 = OSDN_MARGEM + osdnTempoReserva(dur, passo);
+  x1 = NV_VTELA_W - OSDN_MARGEM - osdnTempoReserva(vel_tempo_real(dur, velMed.efetiva), passo) - 12;
+  osdnTempo(t1, 0, passo, a * 0.94f);
+  osdnTempo(t2, 1, passo, a * 0.94f);
   { float alvo = barraFoco || scrubbing || capFoco ? 1.0f : 0.0f;
     if (red) osdn.cab.x = alvo; else osdnMola(&osdn.cab.x, &osdn.cab.v, alvo, dt, 22.0f, 0.72f); }
-  barraPtrX = x0; barraPtrW = x1 - x0; osdn.ini = x0; osdn.fim = x1;
-  if (ponteiroNoPlayer() && a > 0.3f) {
-    ponteiro_alvo(x0, OSDN_BARRA_Y - 14.0f, x1 - x0, OSDN_BARRA_H + 28.0f, ponteiroBarra, ponteiroBuscar, 0, 0);
+  barraPtrX = x0; barraPtrW = x1 - x0;
+  osdn.ini = OSDN_MARGEM; osdn.fim = NV_VTELA_W - OSDN_MARGEM;
+  if (visivel && ponteiroNoPlayer() && a > 0.3f) {
+    ponteiro_alvo(x0, OSDN_TRILHO_CY - 32.0f, x1 - x0, 64.0f, ponteiroBarra, ponteiroBuscar, 0, 0);
     ponteiro_alvo_arrastavel();
   }
-  osdnBarra(x0, x1 - x0, frac, buf, atual, scrubbing || capAnim > 0.01f, barraFoco, ticks, nT, marcas, nM, a);
-  // Os tempos aparecem com a barra em uso: o decorrido sobre a bolinha, o restante acima
-  // da ponta direita. Com miniatura, o decorrido ja esta em cima do quadro.
-  snprintf(G->resta, sizeof G->resta, "%s", tr);
-  { int mini = (scrubbing || seekAnim > 0.01f) && ajustes_seekr_habilitado() && seekr_tem_chave() && seekr_estado() == SEEKR_PRONTO;
-    float m = (float)txt_largura(TXT_G26B, t1) * 0.5f, f = G->pausa ? 0.0f : anim_clamp(osdn.cab.x * (1.0f - capAnim), 0, 1);
-    float y = OSDN_BARRA_Y - 30.0f + (red ? 0.0f : 8.0f * (1.0f - f)), fimT = x1 - (float)txt_largura(TXT_G26B, tr) - 28.0f;
-    if (f > 0.01f) {
-      osdnTexto(TXT_G26B, tr, x1, y, 260, 1, a * f * 0.88f);
-      if (!mini) osdnTexto(TXT_G26B, t1, anim_clamp(x0 + (x1 - x0) * frac, x0 + m, fimT - m) - m, y, 260, 0, a * f);
-    } }
+  osdnBarra(x0, x1 - x0, frac, buf, atual, scrubbing || capAnim > 0.01f, ticks, nT, marcas, nM, a);
   desenharCapitulos(agora, x0, x1 - x0, OSDN_BARRA_Y, a, -1.0f);   // so a mola e os limites da fileira
   G->nc = nc; G->filme = filme; G->x0 = x0; G->x1 = x1; G->frac = frac; G->off = off; G->tot = tot;
 }
@@ -437,72 +320,71 @@ static float osdnDt(Uint32 agora) {
 static void osdnTrilhoPausa(Uint32 agora, float a) {
   static OsdnGeo g;
   if (a <= 0.004f || !osdNovo()) return;
-  g.pausa = 1;
   ESCALA_INI(); osdnTrilho(agora, osdnDt(agora), a, &g);
-  osdnTexto(TXT_G26B, g.resta, NV_VTELA_W - PLR_MARGEM, OSDN_BTN_CY, 260, 1, a * 0.88f);   // na linha das acoes
   ESCALA_FIM();
 }
+
+// Logo e identificação dividem a faixa acima do trilho com o capítulo
+// ou com o valor do botão. Nunca desenhar atrás das prévias de busca.
+static void osdnTitulo(const CatItem *c, float a) {
+  const char *marca = c ? artehero_logo_sessao(c) : NULL;
+  GLuint logo = marca ? tex_obter_larg_qualquer(marca, 480) : 0;
+  char ep[384] = "";
+  float dy = ajustes_plr_formato_pos() == PLR_POS_ABAIXO && ajustes_plr_formato() != PLR_FMT_OFF ? -64 : 0;
+  float max = NV_VTELA_W - 2 * OSDN_MARGEM - osdnLargInfo() - OSDN_INFO_INTERVALO;
+  if (epE > 0) {
+    const char *nome = strstr(linhaEp, " · ");
+    snprintf(ep, sizeof ep, i18n("T%d E%d"), epT, epE);
+    if (nome) metaAdicionar(ep, sizeof ep, nome + strlen(" · "));
+  } else snprintf(ep, sizeof ep, "%s", partesRotulo());
+  float base = OSDN_EP_CY + dy + (ep[0] ? -28.0f : 16.0f);
+  if (logo) {
+    float ar = tex_aspecto(marca);
+    float h = ar > 0 && ar < 2 ? 78 : 55;
+    float w = ar > 0 ? h * ar : 330;
+    if (w > 330) { w = 330; h = w / ar; }
+    gfx_rect((GfxRect){OSDN_MARGEM, base - h, w, h}, logo, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO,
+             0, 0, 0, 0, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+  } else if (c) osdnTexto(TXT_G52B, c->titulo, OSDN_MARGEM, base - 27, max, 0, a);
+  osdnTexto(TXT_V2_LN, ep, OSDN_MARGEM, OSDN_EP_CY + dy, max, 0, a);
+}
+
+static void osdnCapitulo(const OsdnGeo *g, float a) {
+  if (g->nc < 2 || a <= 0.005f) return;
+  int k = capituloEm(g->cc, g->nc, posSeg);
+  if (k < 0) return;
+  char num[48], nome[48];
+  float x = NV_VTELA_W - OSDN_MARGEM, max = osdnLargInfo();
+  snprintf(num, sizeof num, i18n("Capítulo %d"), k + 1);
+  const char *valor = g->cc[k].nome[0] ? capituloNome(g->cc, k, nome, sizeof nome) : num;
+  if (valor != num) osdnTexto(TXT_V2_LN, num, x, OSDN_EP_CY - 38, max, 1, 0.9f * a);
+  osdnTexto(TXT_G30B, valor, x, OSDN_EP_CY, max, 1, a);
+  if (visivel && ponteiroNoPlayer() && a > 0.3f && !capFoco) {
+    float w = fminf(max, fmaxf((float)txt_largura(TXT_G30B, valor), (float)txt_largura(TXT_V2_LN, num)));
+    ponteiro_alvo(x - w, OSDN_EP_CY - 64, w, 86, NULL, ponteiroAbrirCapitulos, 0, 0);
+  }
+}
+
 static void osdNovoDesenhar(Uint32 agora, float a, float ac, const CatItem *c) {
   static OsdnGeo g;
-  const MkvCap *cc = g.cc;
-  float dt = osdnDt(agora), abre = fmaxf(seekAnim, capAnim), solto = ac * (1.0f - abre), x0, x1, frac;
-  int red = playerAnimReduzida(), nc, filme;
-  double off, tot;
+  float dt = osdnDt(agora), abre = fmaxf(seekAnim, capAnim), solto = ac * (1.0f - abre);
   osdnTrilho(agora, dt, a, &g);
-  nc = g.nc; filme = g.filme; x0 = g.x0; x1 = g.x1; frac = g.frac; off = g.off; tot = g.tot;
-
-  // Titulo no alto: logo, filete e episodio. Com a Ilha a esquerda, comeca depois dela.
-  // Vem com os controles; a busca a partir da tela limpa mostra so a barra (contrato M2).
-  float alto = ac;
-  if (alto > 0.005f) {
-    const char *marca = c ? artehero_logo_sessao(c) : NULL;
-    GLuint logo = marca ? tex_obter_larg_qualquer(marca, 480) : 0;
-    float x = PLR_MARGEM, cy = 63.0f;
-    GfxRect ir;
-    if (!plrilha_direita() && plrilha_rect(&ir)) x = ir.x + ir.w + 32.0f;
-    if (logo) {
-      float ar = tex_aspecto(marca), h = 40.0f, w = ar > 0.0f ? h * ar : 240.0f;
-      // Logo quase quadrado ganha altura; o muito comprido para em 300 px.
-      if (w < 120.0f) { h = 64.0f; w = ar > 0.0f ? h * ar : w; }
-      if (w > 300.0f) { w = 300.0f; h = w / ar; }
-      gfx_rect((GfxRect){ x, cy - h * 0.5f, w, h }, logo, tex_marca_escura(marca) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0, .95f, .95f, .97f, alto);
-      x += w;
-    } else if (c && c->titulo[0]) {
-      osdnTexto(TXT_G30B, c->titulo, x, cy, 620, 0, alto);
-      x += fminf((float)txt_largura(TXT_G30B, c->titulo), 620.0f);
+  if (solto > 0.005f) {
+    osdnTitulo(c, solto);
+    osdnSelos(agora, solto);
+    if (osdnVar == 0) osdnRevelar(agora, dt, solto);
+    else {
+      osdnBotoes(agora, dt, solto);
+      if (!barraFoco && !skipFoco && botao != PLR_PLAY && !OSDN_VAR[osdnVar].nome)
+        osdnInformacao(botao, 0, 0, 0, solto);
     }
-    { char ep[300]; const char *pr = partesRotulo();
-      snprintf(ep, sizeof ep, "%s", linhaEp[0] ? linhaEp : pr);
-      if (ep[0]) {
-        gfx_cor((GfxRect){ x + 24.0f, cy - 15.0f, 1, 30 }, 0, 1, 1, 1, 0.24f * alto);
-        osdnTexto(TXT_TV_ROTULO, ep, x + 49.0f, cy, 700, 0, alto);
-      } }
-  }
-  // Capitulo que toca, a esquerda; a direita, o que o botao em foco faz.
-  if (solto > 0.005f && nc >= 2) {
-    int k = capituloEm(cc, nc, posSeg);
-    char b[40], nb[48];
-    float sobe = -14.0f * osdn.cab.x;   // com a barra em uso, abre lugar para o tempo sobre a bolinha
-    if (k >= 0) {
-      snprintf(b, sizeof b, i18n("Capítulo %d"), k + 1);
-      if (cc[k].nome[0]) { osdnTexto(TXT_V2_LN, b, x0, OSDN_ROT_Y + sobe, 600, 0, solto * OSDN_APAG); osdnTexto(TXT_G30B, capituloNome(cc, k, nb, sizeof nb), x0, OSDN_VAL_Y + sobe, 770, 0, solto); }
-      else osdnTexto(TXT_G30B, b, x0, OSDN_VAL_Y + sobe, 600, 0, solto);
-      // Clicar no nome abre a fileira (Magic Remote). Para antes da faixa da barra: arrastar no trilho continua buscando.
-      if (ponteiroNoPlayer() && a > 0.3f && !capFoco) {
-        float w = fminf((float)txt_largura(TXT_G30B, cc[k].nome[0] ? capituloNome(cc, k, nb, sizeof nb) : b), 770.0f);
-        ponteiro_alvo(x0 - 6.0f, 788.0f, w + 12.0f, 96.0f, NULL, ponteiroAbrirCapitulos, 0, 0);
-      }
+    if (barraFoco && !skipFoco) {
+      float cap = osdnVar == 0 && ajustes_player_info_acima() ? fmaxf(0, 1 - 2 * osdn.saida) : 1;
+      if (cap > 0) osdnCapitulo(&g, solto * cap);
     }
   }
-  { int alvo = OSDN_VAR[osdnVar].nome ? PLR_PLAY : botao;
-    if (alvo != osdn.info) { osdn.info = alvo; osdn.infoA = 0.0f; }
-    osdn.infoA = red ? passoFadeReduzido(osdn.infoA, 1.0f, dt) : anim_mola(osdn.infoA, 1.0f, dt, 18.0f);
-    if (solto > 0.005f && !barraFoco) {
-      osdnInfo(agora, osdn.info, c, red ? 0.0f : 12.0f * (1.0f - osdn.infoA), solto * osdn.infoA);
-    } }
-  seekrMiniatura(x0, x1 - x0, frac, OSDN_BARRA_Y, a);
-  desenharFileiraCap(agora, x0, x1 - x0, frac, OSDN_BARRA_Y, a);
-  if (ac > 0.01f) osdnBotoes(agora, dt, ac);
+  seekrMiniatura(g.x0, g.x1 - g.x0, g.frac, OSDN_BARRA_Y, a);
+  desenharFileiraCap(agora, g.x0, g.x1 - g.x0, g.frac, OSDN_BARRA_Y, a);
   plrilha_relogio(a * fmaxf(cheio, abre),
-                  vel_tempo_real((filme ? tot - off : (double)duracaoSeg) - (scrubbing ? scrubInicio : (double)posSeg), velMed.efetiva));
+                  vel_tempo_real((g.filme ? g.tot - g.off : (double)duracaoSeg) - (scrubbing ? scrubInicio : (double)posSeg), velMed.efetiva));
 }

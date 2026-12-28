@@ -31,6 +31,8 @@
 
 static Uint32 mockNow = 100000u;
 static int mockPonteiro = 0;
+static float mockX;
+static int mockToque;
 
 typedef struct {
   float x, y, w, h;
@@ -106,6 +108,8 @@ static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
 #define ponteiro_alvo spyPonteiroAlvo
 #define ponteiro_alvo_faixa spyPonteiroAlvoFaixa
 #define ponteiro_ativo() mockPonteiro
+#define ponteiro_x() mockX
+#define ponteiro_toque() mockToque
 #define seekr_capitulo_quadros spyCapQuadros
 #define intro_pedir_ids fxIntroPedirIds
 #define intro_pedir_ids_mapeados fxIntroPedirIdsMap
@@ -124,6 +128,8 @@ static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
 #undef ponteiro_alvo
 #undef ponteiro_alvo_faixa
 #undef ponteiro_ativo
+#undef ponteiro_x
+#undef ponteiro_toque
 #undef seekr_capitulo_quadros
 #undef intro_pedir_ids
 #undef intro_pedir_ids_mapeados
@@ -402,14 +408,16 @@ int main(void) {
   player_shot_esconder();
   for (int i = 0; i < 40; i++) renderFrame(1.0f / 60.0f);
 
-  // 3. 6-action transport row, #13 parts preservation, 64px boxless targets, and bar y=922 zero-jump
+  // 3. Revela na TV. O ponteiro, a navegação e o desenho leem a mesma ordem.
   {
     PlrAcao ac[PLR_NBTNS];
     int n = transporteAcoes(ac);
+    assert(osdRevela());
     assert(n == 6);
-    assert(ac[0].id == PLR_PLAY && ac[1].id == PLR_PROXIMO && ac[2].id == PLR_CC &&
-           ac[3].id == PLR_FONTES && ac[4].id == PLR_EPISODIOS && ac[5].id == PLR_OPTIONS);
-    assert(strcmp(rotuloBotao(PLR_CC), "Legendas e áudio") == 0);
+    assert(ac[0].id == PLR_OPTIONS && ac[1].id == PLR_FONTES && ac[2].id == PLR_EPISODIOS &&
+           ac[3].id == PLR_CC && ac[4].id == PLR_AUDIO && ac[5].id == PLR_PROXIMO);
+    assert(!transporteHabilitado(PLR_PLAY));
+    assert(strcmp(rotuloBotao(PLR_CC), "Legendas") == 0);
 
     ParteArq arqs[3];
     PartesLista pl;
@@ -434,28 +442,163 @@ int main(void) {
   }
 
   mockPonteiro = 1;
-  player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 0, 0);
-  renderFrame(1.0f / 60.0f);
+  for (int esq = 0; esq <= 1; esq++) for (int acima = 0; acima <= 1; acima++) {
+    assert(ajustes_shot_valor("plrBotoesLadoLocal", esq));
+    assert(ajustes_shot_valor("plrInfoPosLocal", acima));
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_CC, 1, 0);
+    renderFrame(1.0f / 60.0f);
+    SpyAlvo cc = {0}, audio = {0}, bar = {0};
+    assert(findSpyBtn(PLR_CC, &cc) && findSpyBtn(PLR_AUDIO, &audio));
+    assert(!findSpyBtn(PLR_PLAY, NULL) && !findSpyBtn(PLR_OPTIONS, NULL));
+    assert(findSpyBar(&bar));
+    assert(fabsf(bar.x - 156) < 0.5f && fabsf(bar.w - 1596) < 0.5f);
+    assert(fabsf(bar.y + bar.h / 2 - 902) < 0.5f && bar.h == 64);
+    assert(cc.x == (esq ? 248 : 1600) && cc.y == 938 && cc.w == 72 && cc.h == 72);
+    assert(audio.x - cc.x == (esq ? -92 : 92));
+    int seta = 0;
+    for (int j = 0; j < spyN; j++) if (spyAlvos[j].ativar == ponteiroRevelar) {
+      assert(spyAlvos[j].x + spyAlvos[j].w * 0.5f == (esq ? 356 : 1564));
+      seta++;
+    }
+    assert(seta == 1);
+    if (acima) ponteiroRevelar(0, 0); else sendKey(SDLK_DOWN, 0);
+    assert(!barraFoco && botao == PLR_CC);
+    for (int i = 0; i < 21; i++) renderFrame(1.0f / 60.0f);
+    SpyAlvo opt = {0};
+    assert(findSpyBtn(PLR_OPTIONS, &opt) && opt.x == (esq ? 524 : 1324));
+    assert(findSpyBtn(PLR_CC, &cc) && cc.x == (esq ? 248 : 1600));
+    assert(!findSpyBtn(PLR_PLAY, NULL));
+    assert(osdn.foco[PLR_CC].x > 0.98f);
+    sendKey(SDLK_RETURN, 0);
+    assert(player_pediu_faixas() == 2);
+    sendKey(esq ? SDLK_LEFT : SDLK_RIGHT, 0);
+    assert(botao == PLR_AUDIO);
+    sendKey(SDLK_RETURN, 0);
+    assert(player_pediu_faixas() == 1);
+    assert(tocando);
+    sendKey(esq ? SDLK_LEFT : SDLK_RIGHT, 0);
+    assert(botao == PLR_PROXIMO);
+    sendKey(esq ? SDLK_LEFT : SDLK_RIGHT, 1);
+    assert(botao == PLR_PROXIMO);
+    for (int i = 0; i < 6; i++) sendKey(esq ? SDLK_RIGHT : SDLK_LEFT, 0);
+    assert(botao == PLR_OPTIONS);
+    renderFrame(1.0f / 60.0f);
+    sendKey(SDLK_UP, 0);
+    assert(barraFoco);
+    renderFrame(1.0f / 60.0f);
+    assert(osdn.saida > 0 && osdn.saida < 1 && osdn.anterior == PLR_OPTIONS);
+    assert(osdn.extra[PLR_OPTIONS] > 0 && !findSpyBtn(PLR_OPTIONS, NULL));
+    for (int i = 0; i < 8; i++) renderFrame(1.0f / 60.0f);
+    assert(!osdn.saida && !osdn.extra[PLR_OPTIONS]);
+    sendKey(SDLK_DOWN, 0);
+    assert(!barraFoco && botao == PLR_CC);
+    sendKey(SDLK_DOWN, 0);
+    assert(!visivel);
+    sendKey(SDLK_UP, 0);
+    assert(visivel && barraFoco);
+    renderFrame(1.0f / 60.0f);
+    sendKey(SDLK_ESCAPE, 0);
+    renderFrame(1.0f / 60.0f);
+    assert(!visivel && osdn.botao == -1 && !findSpyBar(NULL) && !findSpyBtn(PLR_CC, NULL));
+    sendKey(SDLK_DOWN, 0);
+    renderFrame(1.0f / 60.0f);
+    assert(visivel && !barraFoco && osdn.botao == PLR_CC && osdn.abriu == mockNow);
+    assert(!findSpyBtn(PLR_OPTIONS, NULL) && osdn.foco[PLR_AUDIO].x == 0.0f);
+  }
+  assert(ajustes_shot_valor("plrBotoesLadoLocal", 0));
+  assert(ajustes_shot_valor("plrInfoPosLocal", 0));
   {
-    SpyAlvo playBtn = {0}, ccBtn = {0}, optBtn = {0}, barOsd = {0};
-    assert(findSpyBtn(PLR_PLAY, &playBtn));
-    assert(findSpyBtn(PLR_CC, &ccBtn));
-    assert(findSpyBtn(PLR_OPTIONS, &optBtn));
-    assert(findSpyBar(&barOsd));
-    // 24/12/2026: o alvo tem 64 px e o focado cresce ate 10% (a mola passa um pouco).
-    assert(playBtn.h >= 63.5f && playBtn.h < 73.0f && fabsf(playBtn.w - playBtn.h) < 0.5f);
-    assert(fabsf(ccBtn.w - 64.0f) < 0.5f && fabsf(ccBtn.h - 64.0f) < 0.5f);
-    assert(fabsf(optBtn.w - 64.0f) < 0.5f && fabsf(optBtn.h - 64.0f) < 0.5f);
-    float barOsdY = barOsd.y + (barOsd.h - 10.0f) * 0.5f;
-    assert(fabsf(barOsdY - 922.0f) < 0.5f);
-
-    // Switch to M2 solo-bar and confirm zero vertical jump at y=878
-    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 1, 1);
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_CC, 1, 1);
     for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
-    SpyAlvo barSolo = {0};
-    assert(findSpyBar(&barSolo));
-    float barSoloY = barSolo.y + (barSolo.h - 10.0f) * 0.5f;
-    assert(fabsf(barSoloY - barOsdY) < 0.1f);
+    SpyAlvo bar = {0};
+    assert(findSpyBar(&bar) && bar.y + bar.h * 0.5f == 902);
+    assert(!findSpyBtn(PLR_CC, NULL));
+    assert(bar.x == barraPtrX && bar.w == barraPtrW);
+    mockX = bar.x + bar.w * 0.5f;
+    mockToque = 1;
+    ponteiroBuscar(0, 0);
+    assert(scrubbing && fabsf(posSeg - 1715.0f) < 0.1f);
+    mockX = bar.x + bar.w;
+    ponteiroBuscar(0, 0);
+    assert(fabsf(posSeg - 3430.0f) < 0.1f);
+    mockX = bar.x;
+    ponteiroBuscar(0, 0);
+    assert(fabsf(posSeg) < 0.1f);
+    cancelarSalto();
+    mockToque = 0;
+    assert(fabsf(posSeg - 1122) < 1);
+    sendKey(SDLK_RETURN, 0); assert(!tocando);
+    sendKey(SDLK_RETURN, 1); assert(!tocando);
+    sendKey(SDLK_RETURN, 0); assert(tocando);
+    sendKey(SDLK_DOWN, 0);
+    sendKey(SDLK_PAUSE, 0); assert(!tocando && barraFoco);
+    sendKey(SDLK_PAUSE, 0); assert(tocando && barraFoco);
+    sendKey(SDLK_RIGHT, 0);
+    assert(scrubbing && barraFoco);
+    sendKey(SDLK_DOWN, 0);
+    assert(!scrubbing && !barraFoco && botao == PLR_CC);
+    sendKey(SDLK_RIGHT, 0);
+    sendKey(SDLK_RETURN, 0);
+    assert(player_pediu_faixas() == 1);
+    player_shot_ep(1, 5, "Episódio 5", itemSer.meta);
+    player_shot_foco(PLR_AUDIO, 0);
+    sendKey(SDLK_RIGHT, 0);
+    assert(botao == PLR_PROXIMO && !transporteHabilitado(botao));
+    OsdnLeitura l;
+    osdnLeitura(&l, botao, 1);
+    assert(!l.mini && strcmp(l.valor, i18n("Fim da temporada")) == 0);
+    player_shot_foco(PLR_AUDIO, 0);
+    for (int i = 0; i < 18; i++) renderFrame(1.0f / 60.0f);
+    SpyAlvo fim = {0};
+    assert(findSpyBtn(PLR_PROXIMO, &fim));
+    fim.focar(fim.a, fim.b);
+    assert(botao == PLR_PROXIMO && !barraFoco);
+    fim.ativar(fim.a, fim.b);
+    sendKey(SDLK_RETURN, 0);
+    assert(!trocaEpisodio && !pedProxE);
+    player_shot_ep(1, 4, itemSer.nomeEpisodio, itemSer.meta);
+  }
+  {
+    // Texto longo, ampliação e movimento reduzido não deslocam o alvo de busca.
+    SpyAlvo bar = {0}, cc = {0};
+    assert(ajustes_shot_valor("animacoes", 1));
+    gfx_escala_ui_definir(1.2f);
+    player_shot_video(0);  // preserva a duração longa em vez dos 57 min do vídeo simulado
+    player_shot_estado(mockNow, 3901.0f, 45231.0f, 1, PLR_CC, 1, 0);
+    renderFrame(1.0f / 60.0f);
+    assert(osdRevela() && findSpyBar(&bar));
+    assert(duracaoSeg == 45231.0f && bar.x > 156 && bar.w == barraPtrW);
+    sendKey(SDLK_DOWN, 0);
+    renderFrame(1.0f / 60.0f);
+    assert(findSpyBtn(PLR_CC, &cc) && findSpyBtn(PLR_OPTIONS, NULL));
+    assert(cc.y > bar.y + bar.h && fabsf(cc.y - 758.0f) < 0.1f);
+    assert(osdn.foco[PLR_CC].v == 0 && osdn.toque.x == 0);
+    IntroTrecho abertura = { .inicio = 10, .fim = 90, .tipo = INTRO_ABERTURA };
+    intro_shot_definir(&abertura, 1);
+    player_shot_estado(mockNow, 20.0f, 3430.0f, 1, PLR_CC, 1, 0);
+    for (int i = 0; i < 16; i++) renderFrame(1.0f / 60.0f);
+    SpyAlvo pular = {0};
+    for (int i = 0; i < spyN; i++) if (spyAlvos[i].focar == ponteiroSkip) pular = spyAlvos[i];
+    assert(pular.w > 0 && pular.y + pular.h < bar.y);
+    sendKey(SDLK_UP, 0); assert(skipFoco);
+    sendKey(SDLK_DOWN, 0); assert(!skipFoco && barraFoco);
+    pular.focar(pular.a, pular.b); assert(skipFoco);
+    sendKey(SDLK_RETURN, 0); assert(!skipFoco && posSeg >= 89);
+    intro_shot_definir(NULL, 0);
+    MkvCap caps[] = {{0, "Início"}, {310, "Despertar"}};
+    player_shot_capitulos(mockNow, caps, 2, 0, 0);
+    for (int i = 0; i < 12; i++) renderFrame(1.0f / 60.0f);
+    int alvoCap = 0;
+    for (int i = 0; i < spyN; i++) if (spyAlvos[i].ativar == ponteiroAbrirCapitulos) alvoCap++;
+    assert(alvoCap == 1);
+    sendKey(SDLK_ESCAPE, 0); renderFrame(1.0f / 60.0f);
+    for (int i = 0; i < spyN; i++) assert(spyAlvos[i].ativar != ponteiroAbrirCapitulos);
+    player_shot_capitulos(mockNow, NULL, 0, 0, 0);
+    gfx_escala_ui_definir(1.5f);
+    assert(!osdRevela());
+    gfx_escala_ui_definir(1);
+    player_shot_video(1);
+    assert(ajustes_shot_valor("animacoes", 0));
   }
   mockPonteiro = 0;
 
@@ -593,6 +736,13 @@ int main(void) {
   // Movie hides OP_NESTE (8 items)
   setupSeries(&itemSer, 0);
   {
+    osdnVar = 0;
+    assert(!transporteHabilitado(PLR_PROXIMO) && !transporteHabilitado(PLR_PLAY));
+    assert(transporteHabilitado(PLR_CC) && transporteHabilitado(PLR_AUDIO));
+    OsdnLeitura l;
+    osdnLeitura(&l, PLR_PROXIMO, 0);
+    assert(!strcmp(l.valor, i18n("Indisponível")));
+    osdnVar = 5;
     int mvItens[OP_N];
     int mvN = opcoesItensVisiveis(mvItens);
     assert(mvN == 8);
