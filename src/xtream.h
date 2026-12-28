@@ -122,6 +122,7 @@ typedef struct {
   int  teste;              // is_trial
   int  formatosDeclarados; // allowed_output_formats veio
   int  temM3u8, temTs;
+  int  fusoS, temFuso;     // relogio do painel, em segundos a leste de UTC (catch-up)
 } XtreamConta;
 // Vai a rede (BLOQUEIA: fio do guia) e guarda a copia. 1 se veio user_info.
 int xtream_conta_ler(XtreamConta *c);

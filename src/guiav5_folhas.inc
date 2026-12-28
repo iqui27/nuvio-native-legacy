@@ -404,7 +404,7 @@ static void gd_erros_folha(void){
 #define GV_VIT ((GfxRect){96,150,1040,585})
 static float gd_vit_k,gd_vit_v;
 static int gd_vit_tem(const char *s){
-  static const char *const t[]={"opcoes","ajustes","canal-opcoes","vincular-epg","epg-saude","busca-tv","erros","parental-pin","dvr-lista","dvr-gravar","dvr-regras"};
+  static const char *const t[]={"opcoes","ajustes","canal-opcoes","vincular-epg","epg-saude","busca-tv","erros","parental-pin","dvr-lista","dvr-gravar","dvr-regras","arquivo"};
   if(!layout_tv_ativo()||!gv_total_n)return 0;
   /* Gravacoes vazias ou sem suporte ficam sobre o Guia (D-02 e D-03). */
   if(!strcmp(s,"dvr-lista")&&(!dvr_suportado(NULL,0)||(!dvr_listar_agendados(NULL,0)&&!dvr_listar_gravacoes(NULL,0))))return 0;
@@ -665,6 +665,7 @@ static void gv_vit_texto_canal(const char *s,char *tit,size_t nt,char *exp,size_
   snprintf(exp,ne,"%s",i18n(e));
 }
 static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne);
+static void gv_vit_arquivo(char *tit,size_t nt,char *exp,size_t ne);
 static void gv_vit_gravar(char *tit,size_t nt,char *exp,size_t ne),gv_vit_regras(char *tit,size_t nt,char *exp,size_t ne);
 static void gd_vitrine(const char *s,float k){
   static char ult[2][2][260];static int q;static GDTroca troca;static unsigned visto;
@@ -677,6 +678,7 @@ static void gd_vitrine(const char *s,float k){
   else if(!strcmp(s,"parental-pin"))gv_vit_pin(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"dvr-lista"))gv_vit_dvr(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"dvr-gravar"))gv_vit_gravar(tit,sizeof tit,exp,sizeof exp);
+  else if(!strcmp(s,"arquivo"))gv_vit_arquivo(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"dvr-regras"))gv_vit_regras(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"ajustes")&&gv_aj_sub==1947)gv_vit_periodo(tit,sizeof tit,exp,sizeof exp);
   else if(!strcmp(s,"canal-opcoes")||!strcmp(s,"busca-tv")){gv_vit_do_canal(s);gv_vit_texto_canal(s,tit,sizeof tit,exp,sizeof exp);}

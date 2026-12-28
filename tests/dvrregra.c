@@ -2,6 +2,7 @@
  * canal do jogo, conta de uma transmissao, limite de guardar e remover. */
 #include "../src/dvrregra.h"
 #include "../src/guia.h"
+#include "../src/xtream.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -11,6 +12,13 @@ char *dados_ler(const char *n) { (void)n; return disco ? strdup(disco) : NULL; }
 int dados_gravar(const char *n, const char *c) { (void)n; free(disco); disco = strdup(c); return 1; }
 int perfis_ativo(void) { return 1; }
 int xtream_canal_limitado(const char *id) { (void)id; return limitado; }
+static int arquivoDias, guardados;
+int xtream_conta_canal(const char *id, XtreamConta *c) { (void)id; (void)c; return 0; }
+int guia_m3u_canal(const char *id, char *u, size_t n, char *a, size_t na, char *r, size_t nr) { (void)id; (void)u; (void)n; (void)a; (void)na; (void)r; (void)nr; return 0; }
+int liveturbo_limite(const char *f) { (void)f; return 0; }
+int guia_fonte_do_canal(const char *id, char *c, size_t n) { (void)id; snprintf(c, n, "conta"); return 1; }
+int guia_canal_arquivo_dias(const char *id) { (void)id; return arquivoDias; }
+int dvr_guardar_arquivo(const char *id, const char *nome, const char *tit, time_t i, time_t f) { (void)id; (void)nome; (void)tit; (void)i; (void)f; guardados++; return 1; }
 void guia_carregar(void) {}
 unsigned guia_lista_revisao(void) { return 1; }
 int dvr_suportado(char *m, size_t n) { (void)m; (void)n; return 1; }

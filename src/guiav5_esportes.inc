@@ -2683,7 +2683,7 @@ static int gs_activate(void) {
     else if (focus == 2095) gs_watch_abrir(&gs_selected, gs_evento_video_rect_atual());
     else if (focus == 2096) gs_gravar();
     else if (focus >= 2090 && focus <= 2093) gs_tab_definir(focus - 2090);
-    else if (focus == 2080 && gs_watch_n > 0) guia_pedir_canal_id(gs_watch[0].id);
+    else if (focus == 2080 && gs_watch_n > 0) { if (!aq_jogo(&gs_selected, gs_watch[0].id, gs_watch[0].name)) guia_pedir_canal_id(gs_watch[0].id); }
     else if (focus >= GS_MC_CANAL && focus < GS_MC_CANAL + 3 && focus - GS_MC_CANAL < gs_watch_n)
       gs_watch_escolher(focus - GS_MC_CANAL, 0);
     else if (focus == 2088) gs_remind();

@@ -99,6 +99,7 @@ extern int ajustes_guia_transparente(void);
 #include "livetv_regras.h" /* variantes FHD/HD/SD do mesmo canal */
 #include "teclado.h"       /* a busca do guia */
 #include "buscanorm.h"     /* guia_buscar_canais (Spotlight) */
+#include "canalarquivo.h"
 #include "ltv.h"           /* modelo por fonte: arena, teto, numeracao, M3U */
 #include "perfiltv.h"      /* ptv_plataforma: o teto de canais da TV */
 #include <stdio.h>
@@ -289,6 +290,7 @@ typedef struct {
   const char *tvgNome;  // tvg-name (M3U)
   const char *url;      // M3U: a URL do canal (nunca em log)
   const char *ua, *ref; // M3U: cabecalhos do canal
+  const char *arq;      // arquivo do canal (canalarquivo.h); "" = nao tem
   unsigned long long logoId, logoNome;  // donor lookup keys; provider metadata stays intact
   int  cat;             // indice em cats[]
   int  epg;             // -1 = ainda nao resolvido; -2 = sem grade real
@@ -648,6 +650,7 @@ static int sCanalPorId(int f, const char *id) {
 // Store bounded candidates from JSON, M3U or cache; visible quotas apply later.
 typedef struct {
   const char *id, *nome, *logo, *desc, *epgId, *tvgNome, *url, *ua, *ref, *grupo, *tipo;
+  const char *arq;
   int numero;
   int sug;              // 1 = sem categoria (livecat.h sugere uma depois da carga)
 } GCru;
@@ -784,7 +787,7 @@ static int sCanalAdd(int f, const GCru *c) {
   if (antigo) {
     sAltAdd(antigo, antigo, g->nome);
     const char *fields[] = {g->id, g->nome, g->logo, g->desc, g->epgId, g->tvgNome,
-                            g->url, g->ua, g->ref, g->tipo, g->grupoOriginal};
+                            g->url, g->ua, g->ref, g->tipo, g->grupoOriginal, g->arq};
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++)
       sTextoSubstituido += strlen(fields[i]) + 1;
   }
@@ -802,6 +805,7 @@ static int sCanalAdd(int f, const GCru *c) {
   g->url = ltv_dup(&sArena, c->url);
   g->ua = ltv_dup(&sArena, c->ua);
   g->ref = ltv_dup(&sArena, c->ref);
+  g->arq = ltv_dup(&sArena, c->arq);
   g->base = sLtvF[f].base;
   g->tipo = ltv_dup(&sArena, c->tipo);
   g->cat = cat;
@@ -1793,6 +1797,8 @@ static int xtCanal(const XtreamItem *it, void *u) {
   }
   c.numero = it->num;
   c.desc = c.tvgNome = c.url = c.ua = c.ref = "";
+  char arq[16];
+  if (it->arquivo && carq_codificar("xc", "", it->arquivoDias, NULL, arq, sizeof arq)) c.arq = arq;
   sCanalAdd(x->fl, &c);
   return 1;
 }
@@ -1859,6 +1865,8 @@ static int m3uCanal(const LtvM3uCanal *m, void *u) {
   c.url = m->url; c.ua = m->ua; c.ref = m->referer; c.grupo = g; c.numero = m->chno;
   c.desc = "";
   c.sug = semCat;
+  char arq[1200];
+  if (carq_codificar(m->catchup, m->catchupSrc, m->catchupDias, m->url, arq, sizeof arq)) c.arq = arq;
   int antes=sNCanais;
   if(sCanalAdd(x->fl, &c) && x->conta && sNCanais>antes)x->indice[slot]=antes+1;
   return 1;
@@ -1908,7 +1916,7 @@ static int m3uCarregar(const LtvUrl *u, const char *chave, const char *epgUrl) {
 // struct crua: uma build que mude GCanal le o mesmo arquivo), e
 // ltv-indice-p<perfil>.txt com as chaves na ordem da barra.
 #define GC_MAGIA  0x324c564eu   /* "NVL2" */
-#define GC_VERSAO 4u
+#define GC_VERSAO 5u   // 5: o arquivo do canal; a 4 ainda e lida
 static int cacheLido;          // ja tentou ler nesta sessao
 static unsigned long assinaturaPublicada;
 
@@ -1962,9 +1970,9 @@ static int cacheGrupoComparar(const void *a, const void *b) {
 
 static void cacheCru(int f, const char *grupo, const GCru *c) {
   if (sCacheErro[f]) return;
-  size_t bytes = 2 * sizeof(long long) + 11 * sizeof(unsigned short);
+  size_t bytes = 2 * sizeof(long long) + 12 * sizeof(unsigned short);
   const char *fields[] = {grupo, c->id, c->nome, c->logo, c->desc, c->epgId,
-                         c->tvgNome, c->url, c->ua, c->ref, c->tipo};
+                         c->tvgNome, c->url, c->ua, c->ref, c->tipo, c->arq};
   for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
     size_t n = fields[i] ? strlen(fields[i]) : 0;
     bytes += n > 65535 ? 65535 : n;
@@ -1978,7 +1986,7 @@ static void cacheCru(int f, const char *grupo, const GCru *c) {
   if (!fp || !(cStr(fp, grupo) && cInt(fp, c->numero) && cStr(fp, c->id) &&
       cStr(fp, c->nome) && cStr(fp, c->logo) && cStr(fp, c->desc) &&
       cStr(fp, c->epgId) && cStr(fp, c->tvgNome) && cStr(fp, c->url) &&
-      cStr(fp, c->ua) && cStr(fp, c->ref) && cStr(fp, c->tipo) && cInt(fp, c->sug))) {
+      cStr(fp, c->ua) && cStr(fp, c->ref) && cStr(fp, c->tipo) && cInt(fp, c->sug) && cStr(fp, c->arq))) {
     sCacheErro[f] = 1;
     return;
   }
@@ -2042,7 +2050,7 @@ static void cacheFonteGravar(int f) {
       if (c->fonte != f) continue;
       ok = cStr(fp, c->sug ? c->grupoOriginal : cats[c->cat].nome) && cInt(fp, c->numero) && cStr(fp, c->id) && cStr(fp, c->nome) &&
            cStr(fp, c->logo) && cStr(fp, c->desc) && cStr(fp, c->epgId) && cStr(fp, c->tvgNome) &&
-           cStr(fp, c->url) && cStr(fp, c->ua) && cStr(fp, c->ref) && cStr(fp, c->tipo) && cInt(fp, c->sug);
+           cStr(fp, c->url) && cStr(fp, c->ua) && cStr(fp, c->ref) && cStr(fp, c->tipo) && cInt(fp, c->sug) && cStr(fp, c->arq);
     }
     int mixed = 0;
     for (i = 0; i < nMixedVod; i++) if (!strcmp(mixedVod[i].source, F->chave)) mixed++;
@@ -2108,7 +2116,7 @@ static int cacheFonteLer(const char *chave) {
   l.p = b; l.fim = b + n; l.ok = 1;
   if (lInt(&l) != GC_MAGIA) { free(b); return -1; }
   versao = (int)lInt(&l);
-  if (versao != GC_VERSAO) { free(b); return -1; }
+  if (versao != GC_VERSAO && versao != 4) { free(b); return -1; }
   tipo = (int)lInt(&l); nc = (int)lInt(&l); ngi = (int)lInt(&l);
   total = (int)lInt(&l); cortada = (int)lInt(&l); quando = lInt(&l);
   long long identity = lInt(&l), stamp = lInt(&l);
@@ -2123,6 +2131,7 @@ static int cacheFonteLer(const char *chave) {
     lStr(&check, s1, sizeof s1); (void)lInt(&check);
     for (int k = 0; k < 10; k++) lStr(&check, s1, sizeof s1);
     (void)lInt(&check);
+    if (versao >= 5) lStr(&check, s1, sizeof s1);
   }
   long long mixed = lInt(&check);
   if (mixed < 0 || mixed > 30000) check.ok = 0;
@@ -2155,7 +2164,9 @@ static int cacheFonteLer(const char *chave) {
     c.desc = lStr(&l, ds, sizeof ds); c.epgId = lStr(&l, ei, sizeof ei); c.tvgNome = lStr(&l, tn, sizeof tn);
     c.url = lStr(&l, ur, sizeof ur); c.ua = lStr(&l, ua, sizeof ua); c.ref = lStr(&l, rf, sizeof rf);
     char tipoCanal[16]; c.tipo = lStr(&l, tipoCanal, sizeof tipoCanal);
+    static char ar[2048];
     if (versao >= 3) c.sug = (int)lInt(&l);
+    if (versao >= 5) c.arq = lStr(&l, ar, sizeof ar);
     if (l.ok) sCanalAdd(fl, &c);
   }
   mixed = lInt(&l);
@@ -2502,7 +2513,7 @@ static void *fioGuia(void *u) {
       char id[96];
       G5Item *g = &cargaG5[i];
       snprintf(id, sizeof id, "g5live:%s", g->id);
-      GCru c = { id, g->name, g->poster, "", g->epg, "", g->url, "", "", g->group, "tv", i + 1, 0 };
+      GCru c = { id, g->name, g->poster, "", g->epg, "", g->url, "", "", g->group, "tv", NULL, i + 1, 0 };
       if (sCanalAdd(fl, &c)) ok = 1;
     }
   }
@@ -2777,7 +2788,7 @@ static int compactarStaging(void) {
 #define CHANNEL_TEXT(field) COPY_TEXT(cs[i].field, g->field)
     CHANNEL_TEXT(id); CHANNEL_TEXT(nome); CHANNEL_TEXT(logo); CHANNEL_TEXT(desc);
     CHANNEL_TEXT(epgId); CHANNEL_TEXT(tvgNome); CHANNEL_TEXT(url);
-    CHANNEL_TEXT(ua); CHANNEL_TEXT(ref); CHANNEL_TEXT(tipo); CHANNEL_TEXT(grupoOriginal);
+    CHANNEL_TEXT(ua); CHANNEL_TEXT(ref); CHANNEL_TEXT(arq); CHANNEL_TEXT(tipo); CHANNEL_TEXT(grupoOriginal);
 #undef CHANNEL_TEXT
     for (int k = 0; k < sNAlts; k++) {
       if (sAlts[k].dono != g->id) continue;
@@ -4009,6 +4020,39 @@ int guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua, c
   return 1;
 }
 
+// ARQUIVO DO CANAL (canalarquivo.h). Vale a fonte de onde o video vem agora.
+static const GCanal *arqDe(const char *id) {
+  GCanal *c = canalPorId(id);
+  if (!c || !gLiberado(c)) return NULL;
+  { const GCanal *v = varianteMelhor(c);
+    if (v->arq && v->arq[0]) return v; }
+  // Outra versao da mesma linha pode ter arquivo quando a preferida nao tem.
+  for (int i = varianteRaiz((int)(c - canais)); i >= 0; i = canais[i].varianteProxima - 1)
+    if (canais[i].arq && canais[i].arq[0] && gLiberado(&canais[i])) return &canais[i];
+  return NULL;
+}
+int guia_canal_arquivo_dias(const char *id) { const GCanal *c = arqDe(id); return c ? carq_dias(c->arq) : 0; }
+int guia_canal_arquivo_tem(const char *id, time_t ini) { const GCanal *c = arqDe(id); return c && carq_guarda(c->arq, ini, time(NULL)); }
+int guia_canal_arquivo_url(const char *id, time_t ini, time_t fim, int ts, char *url, size_t nu, char *cabs, size_t nc) {
+  const GCanal *c = arqDe(id);
+  char viva[2048] = "";
+  int fuso = CARQ_LOCAL;
+  if (url && nu) url[0] = 0;
+  if (cabs && nc) cabs[0] = 0;
+  if (!c || !url || !carq_guarda(c->arq, ini, time(NULL))) return 0;
+  if (c->url && c->url[0]) {
+    snprintf(viva, sizeof viva, "%s", c->url);
+    if (cabs && nc)
+      snprintf(cabs, nc, "%s%s%s%s%s", c->ua && c->ua[0] ? "User-Agent: " : "", c->ua ? c->ua : "",
+               c->ua && c->ua[0] && c->ref && c->ref[0] ? "\n" : "", c->ref && c->ref[0] ? "Referer: " : "", c->ref ? c->ref : "");
+  } else {
+    XtreamConta conta;
+    if (!xtream_url(c->id, viva, sizeof viva)) return 0;
+    if (xtream_conta_canal(c->id, &conta) && conta.temFuso) fuso = conta.fusoS;
+  }
+  return carq_url(c->arq, viva, ini, fim, time(NULL), fuso, ts, url, nu);
+}
+
 // DIGITAR O NUMERO (M7, decisao 7): o canal que o numero digitado leva, pela
 // regra do ltv.h (fonte filtrada: so ela; "Todas": favoritos primeiro, depois
 // as fontes na ordem da barra). `aplicar` 0 so espia (o selo do player chama a
@@ -4329,7 +4373,7 @@ static void fCanaisCache(const char *chave, const char *cat) {
   FILE *fp;
   cacheNomeFonte(chave, nome, sizeof nome);
   if (!dados_caminho(caminho, sizeof caminho, nome) || !(fp = fopen(caminho, "rb"))) return;
-  if (fread(header, sizeof header, 1, fp) != 1 || header[0] != GC_MAGIA || header[1] != GC_VERSAO ||
+  if (fread(header, sizeof header, 1, fp) != 1 || header[0] != GC_MAGIA || (header[1] != GC_VERSAO && header[1] != 4) ||
       header[3] < 0 || header[3] > INT_MAX || header[4] < 0 || header[4] > INT_MAX) {
     fclose(fp); return;
   }
@@ -4351,6 +4395,7 @@ static void fCanaisCache(const char *chave, const char *cat) {
       if (field == 0 && fseek(fp, sizeof(long long), SEEK_CUR) != 0) goto fim;
     }
     if (header[1] >= 3 && fseek(fp, sizeof(long long), SEEK_CUR) != 0) goto fim;
+    if (header[1] >= 5) { unsigned short n; if (fread(&n, sizeof n, 1, fp) != 1 || fseek(fp, n, SEEK_CUR) != 0) goto fim; }
     if (!strcmp(grupo, cat)) fCanalAdd(chave, id, canal);
   }
 fim:

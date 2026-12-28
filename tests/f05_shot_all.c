@@ -1737,6 +1737,28 @@ int main(int argc, char **argv) {
     focus = 0; captura_guia(w, dir, "M-11", 60);
     memset(mv_jogo_canal, 0, sizeof mv_jogo_canal); mv_fixture_arte = 0;
   }
+  if (quer("D-19") || quer("D-20") || quer("D-21") || quer("E-26")) {
+    /* Do arquivo do canal: o que ja passou, dois na mesma hora e o jogo pelo meio. */
+    EpgProg p = { 0 };
+    semear_esportes(); semear_dvr(1); base_guia("grade");
+    p.ini = shot_agora - 4 * 3600; p.fim = p.ini + 45 * 60; p.titulo = "The Bear";
+    aq_abrir_passou("c104", "TNT S\xc3\xa9ries", &p); gv_folha_t = 1; aq.dias = 7; aq.nprox = 1; aq.prox.ini = shot_agora + 6 * 86400; focus = AQ_ID + 1;
+    captura_guia(w, dir, "D-20", 60);
+    aq.modo = AQ_CHOQUE; aq.teto = 1; aq.guardar = 1; aq.podeNovo = 3; aq.podeOutro = 0; aq.outro = fk_ag[1];
+    aq.outro.ini = shot_agora + 86400; aq.outro.fim = aq.outro.ini + 7500; snprintf(aq.outro.titulo, sizeof aq.outro.titulo, "Everton \xc3\x97 Chelsea"); snprintf(aq.outro.canalNome, sizeof aq.outro.canalNome, "Sky Sports");
+    aq.ini = aq.outro.ini + 1200; aq.fim = aq.ini + 7500; snprintf(aq.titulo, sizeof aq.titulo, "Leicester \xc3\x97 Forest"); snprintf(aq.nome, sizeof aq.nome, "TNT Sports");
+    focus = AQ_ID; captura_guia(w, dir, "D-19", 40);
+    { const EspEvento *e = NULL;
+      for (int i = 0; i < esportes_catalogo_n() && !e; i++) for (int k = 0; k < esportes_catalogo_eventos_n(i) && !e; k++) if (esportes_catalogo_evento(i, k)->nParticipantes == 2 && esportes_catalogo_evento(i, k)->estado == 1) e = esportes_catalogo_evento(i, k);
+      if (e) { aq.modo = AQ_JOGO; aq.ev = *e; aq.ini = shot_agora - 4000; snprintf(aq.titulo, sizeof aq.titulo, "%s \xc3\x97 %s", e->participantes[0].nome, e->participantes[1].nome); focus = AQ_ID; captura_guia(w, dir, "E-26", 40); } }
+    base_guia("grade");
+    fk_nag = 3; fk_ag[2] = fk_ag[1]; fk_ag[1] = fk_ag[0]; memset(&fk_ag[0], 0, sizeof fk_ag[0]);
+    snprintf(fk_ag[0].canalId, sizeof fk_ag[0].canalId, "c104"); snprintf(fk_ag[0].canalNome, sizeof fk_ag[0].canalNome, "TNT Sports"); snprintf(fk_ag[0].titulo, sizeof fk_ag[0].titulo, "The Bear");
+    snprintf(fk_ag[0].arquivo, sizeof fk_ag[0].arquivo, "/tmp/x.ts"); fk_ag[0].ini = shot_agora - 14400; fk_ag[0].fim = fk_ag[0].ini + 2700; fk_ag[0].estado = DVR_AG_GRAVANDO;
+    fk_ag[0].doArquivo = 1; fk_ag[0].bytes = 1700000000ull; fk_ag[0].durS = 2700; fk_ag[0].feitoS = 1530;
+    abre_folha("dvr-lista", 2900); captura_guia(w, dir, "D-21", 90);
+    dvr_aberto = 0; semear_dvr(0);
+  }
   if (quer("D-16") || quer("D-17") || quer("D-18") || quer("D-22")) {
     /* Gravar: o jogo, o time, a serie; e a pagina de quem grava sempre. */
     semear_esportes(); semear_dvr(1);

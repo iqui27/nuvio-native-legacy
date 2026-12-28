@@ -743,6 +743,21 @@ int xtream_conta_parse(const char *json, XtreamConta *c) {
         c->temTs = strstr(lista, "\"ts\"") != NULL;
       }
     } }
+  // O catch-up e pedido na hora LOCAL do painel: time_now e a parede dele,
+  // timestamp_now o instante. A diferenca e o fuso, em quartos de hora.
+  { const char *s = strstr(json, "\"server_info\""), *f;
+    char q[40];
+    int a, m, d, h, mi, se = 0;
+    if (s && (s = strchr(s, '{')) && (f = js_fim(s)) && js_texto(s, f, "time_now", q, sizeof q) &&
+        sscanf(q, "%d-%d-%d %d:%d:%d", &a, &m, &d, &h, &mi, &se) >= 5 &&
+        campoTextoOuNumero(s, f, "timestamp_now", b, sizeof b) && atoll(b) > 0 && a > 2000 && m >= 1 && m <= 12) {
+      long long y = m <= 2 ? a - 1 : a, era = y / 400, yoe = y - era * 400;
+      long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+      long long dias = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+      long long dif = dias * 86400 + h * 3600 + mi * 60 + se - atoll(b);
+      dif = (dif >= 0 ? dif + 450 : dif - 450) / 900 * 900;
+      if (dif >= -14 * 3600 && dif <= 14 * 3600) { c->fusoS = (int)dif; c->temFuso = 1; }
+    } }
   return 1;
 }
 

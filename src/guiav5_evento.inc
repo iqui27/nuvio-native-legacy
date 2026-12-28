@@ -726,6 +726,8 @@ static int gs_dvr_cancelar(const char *cid, time_t ini) {
 #endif
 }
 
+static int aq_choque(const char *canal, const char *nome, const char *titulo, time_t ini, time_t fim);
+static int aq_jogo(const EspEvento *e, const char *canal, const char *nome);
 static void gs_dvr_alternar(void) {
   char cid[128], cnome[160], motivo[120] = "";
   if (!dvr_suportado(motivo, sizeof motivo)) {
@@ -741,6 +743,7 @@ static void gs_dvr_alternar(void) {
     glem_aviso_curto(i18n(ok ? "Gravação cancelada" : "Não foi possível salvar"));
   } else {
     time_t fim = gs_selected.fim > gs_selected.inicio ? gs_selected.fim : gs_selected.inicio + 7200;
+    if (aq_choque(cid, cnome, gs_selected.nome, gs_selected.inicio, fim)) return;
     int ok = dvr_agendar(cid, cnome, gs_selected.nome, gs_selected.inicio, fim, 0);
     glem_aviso_curto(i18n(ok ? "Gravação agendada" : "Não foi possível salvar"));
   }

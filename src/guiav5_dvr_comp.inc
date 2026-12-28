@@ -204,6 +204,23 @@ static void gv_edremoto_novo(void){
 static int dvr_ag_elegivel(const DvrAgendamento *a){
   return a&&(a->estado==DVR_AG_PENDENTE||a->estado==DVR_AG_GRAVANDO);
 }
+/* D-21: chegando do arquivo do canal, e ja da para assistir ao comeco. */
+#define GV_DVR_ID_CANCELAR 2950
+static int dvr_ag_chega(const DvrAgendamento *a){return a&&a->doArquivo&&a->estado==DVR_AG_GRAVANDO&&a->bytes>8000000ull&&a->arquivo[0];}
+/* "1,7 de 3 GB, faltam 2 min": o ritmo e o medido nesta tela. */
+static void dvr_fmt_bytes(unsigned long long bytes,char *out,size_t cap);
+static void dvr_ag_andamento(const DvrAgendamento *a,char *o,size_t n){
+  static time_t de,ini;static int s0;char b[32],t[32],f[64]="";
+  if(a->estado!=DVR_AG_GRAVANDO){snprintf(o,n,"%s",i18n(a->fim>time(NULL)?"Depois que o programa terminar":"Na fila do arquivo do canal"));return;}
+  dvr_fmt_bytes(a->bytes,b,sizeof b);
+  if(a->feitoS<=0||a->durS<=0||!a->bytes){snprintf(o,n,i18n("%s até agora"),b);return;}
+  if(ini!=a->ini||a->feitoS<s0){ini=a->ini;de=time(NULL);s0=a->feitoS;}
+  dvr_fmt_bytes((unsigned long long)((double)a->bytes*a->durS/a->feitoS),t,sizeof t);
+  long dt=(long)(time(NULL)-de);
+  if(dt>=5&&a->feitoS>s0){long falta=(long)((double)(a->durS-a->feitoS)*(double)dt/(double)(a->feitoS-s0));snprintf(f,sizeof f,i18n(falta<60?"falta menos de 1 min":"faltam %ld min"),(falta+59)/60);}
+  snprintf(o,n,i18n("%s de %s"),b,t);
+  if(f[0]&&strlen(o)+strlen(f)+3<n){strcat(o,", ");strcat(o,f);}
+}
 static int dvr_primeiro_ag_elegivel(const DvrAgendamento *ag,int nag){
   int n=nag>GV_DVR_MAX_AG?GV_DVR_MAX_AG:nag;
   for(int i=0;i<n;i++)if(dvr_ag_elegivel(&ag[i]))return i;
@@ -229,6 +246,7 @@ static int dvr_foco_valido(int f,const DvrAgendamento *ag,int nag,int ng){
   int na=nag>GV_DVR_MAX_AG?GV_DVR_MAX_AG:nag;
   int ngr=ng>GV_DVR_MAX_GR?GV_DVR_MAX_GR:ng;
   if(f>=2900&&f<2900+na)return dvr_ag_elegivel(&ag[f-2900]);
+  if(f>=GV_DVR_ID_CANCELAR&&f<GV_DVR_ID_CANCELAR+na)return dvr_ag_chega(&ag[f-GV_DVR_ID_CANCELAR]);
   if(f>=2910&&f<2910+ngr)return 1;
   if(f>=2920&&f<2920+ngr)return 1;
   if(f==GV_DVR_ID_REGRAS)return dvrregra_n()>0;
@@ -452,6 +470,7 @@ static void dvr_dia(time_t t,char *dst,size_t n){
 static int dvr_idx_scroll(int id){
   if(id==GV_DVR_ID_REGRAS)return 31;
   if(id>=2900&&id<2900+GV_DVR_MAX_AG)return id-2900;
+  if(id>=GV_DVR_ID_CANCELAR&&id<GV_DVR_ID_CANCELAR+GV_DVR_MAX_AG)return id-GV_DVR_ID_CANCELAR;
   if(id>=2910&&id<2910+GV_DVR_MAX_GR)return 8+(id-2910);
   if(id>=2920&&id<2920+GV_DVR_MAX_GR)return 8+(id-2920);
   if(id==GV_DVR_ID_VOLTAR)return 16;
@@ -530,7 +549,7 @@ static void gv_dvr_sheet(void){
   for(int g=0;g<2;g++){
     int n=g?ng:nag;if(n)h+=27;
     for(int i=0;i<n;i++){
-      int on=conf>=0?g&&i==conf:g?focus==2910+i||focus==2920+i:focus==2900+i;
+      int on=conf>=0?g&&i==conf:g?focus==2910+i||focus==2920+i:focus==2900+i||focus==GV_DVR_ID_CANCELAR+i;
       if(gv_reg)abre[g][i]=novo?(float)on:gv_ramp_ms(abre[g][i],gv_dt,on,160);
       h+=72+74*anim_suave(abre[g][i]);
     }
@@ -576,6 +595,8 @@ static void gv_dvr_sheet(void){
         ic=ag[i].estado==DVR_AG_GRAVANDO?"aj_circle-dot":"aj_calendar-clock";
         val=ag[i].estado==DVR_AG_GRAVANDO?"Gravando":ag[i].estado==DVR_AG_CONCLUIDO?"Concluída":
             ag[i].estado==DVR_AG_CANCELADO?"Cancelada":ag[i].estado==DVR_AG_ERRO?"Falhou":"Agendada";
+        if(ag[i].doArquivo&&eleg){char an[96];ic="aj_download";val=ag[i].estado==DVR_AG_GRAVANDO?"Chegando":"Do arquivo";
+          dvr_ag_andamento(&ag[i],an,sizeof an);snprintf(sub,sizeof sub,"%s",an);}
       }
       float a=anim_suave(abre[g][i]);
       dvr_marca_scroll((g?8:0)+i,y,64+74*a);
@@ -589,7 +610,8 @@ static void gv_dvr_sheet(void){
         /* A primeira pilula repete o OK da linha: o clique nela vale o mesmo. */
         if(conf>=0){
           if(i==conf){bx+=gf_pilula(GV_DVR_ID_CONF_CANCEL,"aj_x",i18n("Cancelar"),bx,y+74)-2;gf_pilula(GV_DVR_ID_CONF_APAGAR,"aj_trash-2",i18n("Apagar gravação"),bx,y+74);}
-        }else bx=dvr_acao(id,g?"aj_play":"aj_x",i18n(g?"Assistir":"Cancelar gravação"),bx,y+74);
+        }else if(!g&&dvr_ag_chega(&ag[i])){bx=dvr_acao(id,"aj_play",i18n("Assistir"),bx,y+74);gf_pilula(GV_DVR_ID_CANCELAR+i,"aj_x",i18n("Cancelar"),bx,y+74);}
+        else bx=dvr_acao(id,g?"aj_play":"aj_x",i18n(g?"Assistir":"Cancelar gravação"),bx,y+74);
         if(g&&conf<0)gf_pilula(2920+i,"aj_trash-2",i18n("Apagar"),bx,y+74);
         gfx_opacidade_grupo=og;gv_reg=reg;
       }
@@ -618,14 +640,24 @@ static void gv_vit_dvr(char *tit,size_t nt,char *exp,size_t ne){
   DvrAgendamento ag[GV_DVR_MAX_AG];int nag=dvr_listar_agendados(ag,GV_DVR_MAX_AG);
   DvrGravacao gr[GV_DVR_MAX_GR];int ng=dvr_listar_gravacoes(gr,GV_DVR_MAX_GR);
   GfxRect q=GV_VIT;char dia[48],h[16],t[220],b[32];
-  int ig=focus>=2920?focus-2920:focus-2910,ia=focus-2900,conf=0;
+  int ig=focus>=2920?focus-2920:focus-2910,ia=focus>=GV_DVR_ID_CANCELAR?focus-GV_DVR_ID_CANCELAR:focus-2900,conf=0;
   if(dvr_conf_ativo)for(int i=0;i<ng;i++)if(!strcmp(gr[i].id,dvr_conf_id)){ig=i;ia=99;conf=1;}
   const char *cid=NULL,*nome=NULL;unsigned long long bytes=0;
   if(!conf&&focus>=2900&&ia<nag&&ia<10){
     cid=ag[ia].canalId;nome=ag[ia].canalNome;
     snprintf(tit,nt,"%s",ag[ia].titulo[0]?ag[ia].titulo:nome);
     dvr_dia(ag[ia].ini,dia,sizeof dia);gv_hora(ag[ia].estado==DVR_AG_GRAVANDO?ag[ia].fim:ag[ia].ini,h,sizeof h);
-    if(ag[ia].estado==DVR_AG_GRAVANDO)snprintf(exp,ne,i18n("Gravando agora em %s, até %s."),nome,h);
+    if(ag[ia].doArquivo){
+      if(dvr_ag_chega(&ag[ia]))snprintf(exp,ne,"%s",i18n("Você já pode assistir ao que chegou."));
+      else snprintf(exp,ne,i18n("Vem do arquivo de %s, sem perder nada."),nome);
+      if(ag[ia].estado==DVR_AG_GRAVANDO&&ag[ia].feitoS>0){   /* no lugar do disco, quanto ja chegou */
+        char an[96],logo[512]="";float k=fminf(1,(float)ag[ia].feitoS/(float)(ag[ia].durS>0?ag[ia].durS:1));dvr_ag_andamento(&ag[ia],an,sizeof an);
+        gv_cartao(q);guia_canal_logo_url(cid,logo,sizeof logo);guia_logo_placa(logo,nome,(GfxRect){q.x+q.w*.5f-190,q.y+60,380,300},40,.8f,2,1);
+        gd_tx(GD_PAPEL(24,700),an,NV_C_TEXT_PRIMARY,128,570,900);
+        gd_cor((GfxRect){128,613,976,10},5,NV_C_GLASS_SEG_ON,1);gd_cor((GfxRect){128,613,fmaxf(10,976*k),10},5,NV_C_TEXT_PRIMARY,1);
+        return;
+      }
+    }else if(ag[ia].estado==DVR_AG_GRAVANDO)snprintf(exp,ne,i18n("Gravando agora em %s, até %s."),nome,h);
     else snprintf(exp,ne,i18n("Começa %s às %s em %s."),dia,h,nome);
   }else if(focus>=2910&&ig>=0&&ig<ng){
     cid=gr[ig].canalId;nome=gr[ig].canalNome;bytes=gr[ig].bytes;
@@ -894,7 +926,7 @@ static void dvr_tocar(const DvrGravacao *g){
     snprintf(dvr_play_id,sizeof dvr_play_id,"%s",g->id);
     snprintf(dvr_play_title,sizeof dvr_play_title,"%s",g->titulo[0]?g->titulo:g->canalNome);
     snprintf(dvr_play_path,sizeof dvr_play_path,"%s",g->arquivoLocal);
-    dvr_play_pending=1;guia_fechar();g5ui_close();
+    dvr_play_pending=1;   /* o Guia fica por baixo: Voltar traz a lista */
   }else glem_aviso_curto(i18n("Arquivo de gravação indisponível"));
 }
 static int gv_dvr_comp_activate(void){
@@ -906,8 +938,14 @@ static int gv_dvr_comp_activate(void){
     }
     if(!dvr_suportado(NULL,0)){dvr_aberto=0;dvr_conf_reset();gv_voltar();return 1;}
     if(focus==GV_DVR_ID_REGRAS){gr_sempre_abrir();return 1;}
-    if(focus>=2900&&focus<2900+GV_DVR_MAX_AG){
-      DvrAgendamento ag[GV_DVR_MAX_AG];int nag=dvr_listar_agendados(ag,GV_DVR_MAX_AG),idx=focus-2900;
+    int canc=focus>=GV_DVR_ID_CANCELAR&&focus<GV_DVR_ID_CANCELAR+GV_DVR_MAX_AG;
+    if(canc||(focus>=2900&&focus<2900+GV_DVR_MAX_AG)){
+      DvrAgendamento ag[GV_DVR_MAX_AG];int nag=dvr_listar_agendados(ag,GV_DVR_MAX_AG),idx=canc?focus-GV_DVR_ID_CANCELAR:focus-2900;
+      if(!canc&&idx<nag&&dvr_ag_chega(&ag[idx])){
+        DvrGravacao g;memset(&g,0,sizeof g);snprintf(g.id,sizeof g.id,"%.60s:%lld",ag[idx].canalId,(long long)ag[idx].ini);
+        snprintf(g.titulo,sizeof g.titulo,"%s",ag[idx].titulo);snprintf(g.canalNome,sizeof g.canalNome,"%s",ag[idx].canalNome);snprintf(g.arquivoLocal,sizeof g.arquivoLocal,"%s",ag[idx].arquivo);
+        dvr_tocar(&g);return 1;
+      }
       if(idx<nag&&dvr_ag_elegivel(&ag[idx])){
         int ok=dvr_cancelar(ag[idx].canalId,ag[idx].ini);
         glem_aviso_curto(i18n(ok?"Gravação cancelada":"Não foi possível cancelar"));
@@ -997,6 +1035,11 @@ static int gv_dvr_comp_event(SDL_Keycode k,int repeat){
     if(!dvr_suportado(NULL,0)||(nag==0&&ng==0)){focus=GV_DVR_ID_VOLTAR;return 1;}
     /* D-01: CIMA e BAIXO andam pelas linhas e pulam as encerradas; DIREITA vai a
      * Apagar e ESQUERDA volta a linha. */
+    if(focus>=GV_DVR_ID_CANCELAR&&focus<GV_DVR_ID_CANCELAR+nag){
+      if(k==SDLK_RIGHT)return 1;
+      focus=2900+focus-GV_DVR_ID_CANCELAR;if(k==SDLK_LEFT)return 1;
+    }
+    if(focus>=2900&&focus<2900+nag&&k==SDLK_RIGHT&&dvr_ag_chega(&ag[focus-2900])){focus=GV_DVR_ID_CANCELAR+focus-2900;return 1;}
     if(focus>=2900&&focus<2900+nag){
       int cur=focus-2900;
       if(k==SDLK_DOWN){

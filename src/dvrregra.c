@@ -5,6 +5,8 @@
 #include "guia.h"
 #include "guiav5ui.h"
 #include "idioma.h"
+#include "liveturbo.h"
+#include "mediaurl.h"
 #include "perfis.h"
 #include "xtream.h"
 #include <ctype.h>
@@ -148,14 +150,34 @@ static void guardarSo(int i) {
 // --- agendar ------------------------------------------------------------------------------
 static Uint32 proxima; static int vez, cursorEv, cursorCanal;
 static int salvou;
+int dvrregra_conexoes(const char *id) {
+  XtreamConta c; char u[NV_MEDIA_URL_MAX], ua[256], ref[512];
+  if (xtream_canal_limitado(id)) return 1;
+  if (xtream_conta_canal(id, &c)) return c.maxConexoes > 0 ? c.maxConexoes : 0;
+  return guia_m3u_canal(id, u, sizeof u, ua, sizeof ua, ref, sizeof ref) ? liveturbo_limite(u) : 0;
+}
+int dvrregra_choque(const char *id, time_t ini, time_t fim, DvrAgendamento *out) {
+  static DvrAgendamento a[64]; char f[128] = "", g[128]; int n, m = 0, teto = dvrregra_conexoes(id);
+  if (teto <= 0 || !guia_fonte_do_canal(id, f, sizeof f)) return 0;
+  n = dvr_listar_agendados(a, 64);
+  for (int j = 0; j < n; j++) {
+    if ((a[j].estado != DVR_AG_PENDENTE && a[j].estado != DVR_AG_GRAVANDO) || a[j].doArquivo || ini >= a[j].fim || fim <= a[j].ini) continue;
+    if (!strcmp(a[j].canalId, id) && a[j].ini == ini) continue;
+    if (!guia_fonte_do_canal(a[j].canalId, g, sizeof g) || strcmp(f, g)) continue;
+    if (!m++ && out) *out = a[j];
+  }
+  return m >= teto;
+}
 static void agendar(int i, unsigned item, const char *canal, const char *nome, const char *titulo, time_t ini, time_t fim) {
-  time_t t = time(NULL); DvrAgendamento a[64]; int n = dvr_listar_agendados(a, 64);
+  time_t t = time(NULL);
   ini -= regras[i].antes * 60; fim += regras[i].depois * 60;
   if (ini < t) ini = t;
-  // Conta de uma transmissao: quem chegou primeiro fica. O jogo volta a ser tentado
-  // enquanto nao comecar, se a outra gravacao sair da frente.
-  if (xtream_canal_limitado(canal))
-    for (int j = 0; j < n && j < 64; j++) if ((a[j].estado == DVR_AG_PENDENTE || a[j].estado == DVR_AG_GRAVANDO) && xtream_canal_limitado(a[j].canalId) && ini < a[j].fim && fim > a[j].ini) return;
+  // Conta cheia: quem chegou primeiro fica. Se este canal guarda o que passa, o programa
+  // vem do arquivo depois; senao volta a ser tentado enquanto nao comecar.
+  if (dvrregra_choque(canal, ini, fim, NULL)) {
+    if (guia_canal_arquivo_dias(canal) && dvr_guardar_arquivo(canal, nome, titulo, ini, fim)) { anotar(chave(&regras[i]), item, canal, ini); salvou = 1; }
+    return;
+  }
   if (dvr_agendar(canal, nome, titulo, ini, fim, 0)) {
     anotar(chave(&regras[i]), item, canal, ini); salvou = 1;
     printf("[dvr] regra %d agendou um programa\n", i); fflush(stdout);

@@ -698,7 +698,8 @@ void g5ui_remove_source(void){
   char file[64];filename(file,sizeof file,"source");dados_apagar(file);clear_catalog();erase(&draft,sizeof draft);committed=0;catalog_fetch_pending=0;
 }
 static unsigned gv_edremoto_reset_seq;
-static int dvr_play_pending;
+static int dvr_play_pending;   /* 1 = gravacao desta TV, 2 = do arquivo do canal */
+static time_t dvr_play_ini,dvr_play_fim;static char dvr_play_cabs[900];
 static char dvr_play_id[96], dvr_play_title[160], dvr_play_path[512];
 void g5ui_forget(void){
   g5ui_close();dvr_play_pending=0;clear_catalog();erase(&lease,sizeof lease);erase(&draft,sizeof draft);committed=0;
@@ -2318,7 +2319,19 @@ int g5ui_play_recomecar(void){return v21_recomecar_agora;}
  * o par T:E inteiro; o app o usa como alvo da busca (T0 e 2+ digitos incluidos). */
 static char v21_toca_alvo[64];
 const char *g5ui_play_alvo(void){return v21_toca_alvo;}
+const char *g5ui_play_cabecalhos(void){return dvr_play_cabs;}
 int g5ui_play(CatItem *item,char *url,size_t cap){
+  if(dvr_play_pending==2){
+    dvr_play_pending=0;
+    if(!guia_canal_arquivo_url(dvr_play_id,dvr_play_ini,dvr_play_fim,0,url,cap,dvr_play_cabs,sizeof dvr_play_cabs)){
+      dvr_play_cabs[0]=0;glem_aviso_curto(i18n("O canal não guarda mais este programa"));return 0;}
+    memset(item,0,sizeof *item);
+    snprintf(item->imdb,sizeof item->imdb,"arq:%lld:%.60s",(long long)dvr_play_ini,dvr_play_id);
+    snprintf(item->titulo,sizeof item->titulo,"%s",dvr_play_title);
+    snprintf(item->tipo,sizeof item->tipo,"movie");
+    return 1;
+  }
+  dvr_play_cabs[0]=0;
   if(dvr_play_pending){
     dvr_play_pending=0;
     if(!dvr_play_path[0]||access(dvr_play_path,R_OK)!=0)return 0;
@@ -2540,7 +2553,7 @@ static const char *gv_nome_disp(const GVCh *c,char *buf,size_t cap){
 static int gv_is(const char *s){
   static const char *const ss[]={"grade","cartoes","preview","preview-grade","preview-foco",
     "preview-hero-cheio","preview-troca","dock","catchup","categorias","numero","opcoes","vincular-epg","busca-tv",
-    "canal-opcoes","dvr-lista","dvr-gravar","dvr-regras","edremoto-tv","ajustes","pastas","epg-saude","epg-verificando","epg-adicionado","epg-falha",
+    "canal-opcoes","dvr-lista","dvr-gravar","dvr-regras","arquivo","edremoto-tv","ajustes","pastas","epg-saude","epg-verificando","epg-adicionado","epg-falha",
     "erros","vazio","fontes-erro","esportes-ligas","esportes-liga","esportes-favoritos",
     "esportes-ajustes","esportes-onde-assistir","esportes-noticias","esportes-hoje",
     "esportes-proximos","esportes-resultados","esportes-modalidades","esportes-catalogo",
@@ -2809,7 +2822,7 @@ static void gv_iniciais(const char *nome,char *dst,size_t n){
 /* Folhas e modais por cima da pagina: a pagina de baixo perde o foco. */
 static int gv_overlay_nome(const char *s){
   return !strcmp(s,"numero")||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")
-    ||!strcmp(s,"vincular-epg")||!strcmp(s,"busca-tv")||!strcmp(s,"dvr-lista")||!strcmp(s,"dvr-gravar")||!strcmp(s,"dvr-regras")||!strcmp(s,"edremoto-tv")
+    ||!strcmp(s,"vincular-epg")||!strcmp(s,"busca-tv")||!strcmp(s,"dvr-lista")||!strcmp(s,"dvr-gravar")||!strcmp(s,"dvr-regras")||!strcmp(s,"arquivo")||!strcmp(s,"edremoto-tv")
     ||!strcmp(s,"ajustes")||!strcmp(s,"pastas")||!strncmp(s,"epg-",4)||!strcmp(s,"erros")
     ||!strcmp(s,"fontes-erro")||!strcmp(s,"esportes-ajustes")||!strcmp(s,"esportes-onde-assistir");
 }
@@ -3329,6 +3342,7 @@ static size_t gv_json_esc(char *dst,size_t cap,const char *src){
 #include "dvrregra.h"
 #include "guiav5_dvr_comp.inc"
 #include "guiav5_gravar.inc"
+#include "guiav5_arquivo.inc"
 #include "guiav5_multiview.inc"
 #include "guiav5_vod21.inc"
 /* Pecas do Guia para as paginas v5 fora dele (label, panel, button, modal). A
@@ -4120,7 +4134,7 @@ static int gv_activate(void){
     if(focus>=5100&&focus<=5105){
       int filtro=focus;gd_op_sub=0;int sport=gd_filtro_cat("sport"),film=gd_filtro_cat("film");
       gv_voltar();
-      if(filtro==5102){gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_go("catchup");gv_zone=0;return 1;}
+      if(filtro==5102){gd_doca_opcoes_ret_ativo=0;gv_zone=0;focus=-1;gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_go("catchup");gv_zone=0;focus=-1;return 1;}
       gv_fonte[0]=0;
       const char *g=filtro==5101?GV_FAV:filtro==5103?GV_RECENT:filtro==5104&&sport>=0?gv_cat[sport]:filtro==5105&&film>=0?gv_cat[film]:"";
       char grupo[64];snprintf(grupo,sizeof grupo,"%s",g);
@@ -4227,6 +4241,7 @@ static int gv_activate(void){
     }
     return 1;}
   if(gr_ativar())return 1;
+  if(aq_ativar())return 1;
   if(gv_dvr_comp_activate())return 1;
   if(gv_sheet()||!strncmp(screen,"epg-",4)){
     if(!strcmp(screen,"ajustes")){
@@ -4340,6 +4355,7 @@ static int gv_activate(void){
        * programa. Ele nao vira lembrete no OK do agora; isso so vale depois
        * de a pessoa navegar explicitamente no tempo. */
       if(p&&p->ini>time(NULL)&&!gv_tfoc)p=NULL;
+      if(aq_passou(c->id,p)){aq_tocar(c->id,p->titulo&&p->titulo[0]?p->titulo:c->nome,p->ini,p->fim);return 1;}
       if(!gv_lembrete(c,p))gv_assistir(c->id);}
     return 1;}
   return 1;
@@ -4350,6 +4366,10 @@ static void gv_ok_segurado(void){
     int i=gs_page*GS_LISTA_COLS+focus-2200;if(i<gs_n){gs_selected=gs_games[i];gs_open("esportes-onde-assistir");}return;
   }
   if(gv_zone==1){GVCh *c=gv_canal_focado();if(c){guia_alternar_favorito(c->id);gv_snap_force=1;if(gv_pin>0&&gv_pin>=gv_npins-1)gv_pin--;}return;}
+  if((gv_zone==0||(gv_zone==6&&gd_cart_lado))&&gv_canal_focado()&&layout_tv_ativo()){   /* D-20 */
+    GVCh *c=gv_canal_focado();EpgProg *p=gv_prog(c);char d[160];
+    if(aq_passou(c->id,p)){aq_abrir_passou(c->id,gv_nome_disp(c,d,sizeof d),p);return;}
+  }
   if((gv_zone==0||(gv_zone==6&&gd_cart_lado))&&gv_canal_focado()){gv_go("canal-opcoes");focus=1927;}
 }
 static int gv_zona_ok(int z){

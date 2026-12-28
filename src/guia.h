@@ -158,6 +158,12 @@ typedef struct { char id[80], nome[140], fonte[80]; int altura, f, uso; } GuiaOu
 int guia_canal_outras(const char *id, GuiaOutra *o, int max);   // [0] = a que esta em uso
 const char *guia_canal_fonte_em_uso(const char *id);
 int guia_canal_trocar(const char *id, const char *para);        // 0 = nao gravou
+// ARQUIVO DO CANAL (catch-up): quantos dias o provedor guarda (0 = nao guarda), se este
+// instante ainda esta la, e o endereco do trecho. `ts` 1 = um TS so, para guardar.
+// `cabs`: "Nome: valor" separados por \n. O endereco leva credencial: nunca no log.
+int guia_canal_arquivo_dias(const char *id);
+int guia_canal_arquivo_tem(const char *id, time_t ini);
+int guia_canal_arquivo_url(const char *id, time_t ini, time_t fim, int ts, char *url, size_t nu, char *cabs, size_t nc);
 // Group variants preserve provider IDs and labels; preferred successful source first.
 int  guia_variantes(const char *id, GuiaVariante *out, int max);
 const char *guia_canal_grupo_id(const char *id);

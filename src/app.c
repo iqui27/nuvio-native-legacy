@@ -10157,6 +10157,10 @@ static struct {
   CatItem item;
   char url[4096];
 } guiaTrava;
+// Guardar do arquivo usa uma conexao: com uma so na conta, espera a TV parar o canal.
+static int dvrContaEmUso(const char *canalId) {
+  return player_id_canal()[0] && (player_aberto() || player_mini_no_guia_ativo()) && dvrregra_conexoes(canalId) == 1;
+}
 static void guiaTocarVod(const CatItem *origem, const char *url) {
   CatItem item = *origem;
   ProgRegistro reg;
@@ -10259,7 +10263,11 @@ static int guiaFolhaVod(void) {
 // OK no Guia vai ao player com a sua T/E.
 static void guiaVodEntrada(void) {
   CatItem item; char url[4096];
-  if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) guiaTocarVod(&item, url);
+  if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) {
+    if (player_mini_no_guia_ativo()) player_fechar_mini();   // a previa do Guia sai da frente
+    video_definir_cabecalhos(g5ui_play_cabecalhos());
+    guiaTocarVod(&item, url);
+  }
   { char id[96], tit[160];   // uma gravacao, pelos Ajustes: o mesmo item que o Guia monta
     if (aguardandoFonte != 2 && ajustes_pediu_gravacao(id, sizeof id, tit, sizeof tit, url, sizeof url)) {
       memset(&item, 0, sizeof item);
@@ -13627,6 +13635,7 @@ void app_atualizar(float dt, Uint32 agora) {
     espcasar_passo(time(NULL));
     { int adiar = appLembreteAdiado();
       glem_passo(adiar ? -1.0f : (dt < 0.0f ? 0.0f : dt), agora);
+      dvr_definir_arquivo(guia_canal_arquivo_url); dvr_definir_ocupado(dvrContaEmUso);
       dvr_passo(); dvrregra_passo(agora);
       // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
       if (!adiar && aguardandoFonte != 2 &&

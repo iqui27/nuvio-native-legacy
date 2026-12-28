@@ -12,6 +12,7 @@ static struct{
 }gr;
 static int gr_sel=-1,gr_foco0;   /* regra aberta em Gravar sempre; -1 = a lista */
 
+static int aq_choque(const char *canal,const char *nome,const char *titulo,time_t ini,time_t fim);
 static const int GR_FOLGA[3][2]={{0,0},{2,10},{5,30}};
 static const int GR_GUARDA[4]={3,5,10,0};
 static void gr_girar_folga(DvrRegra *r){int i=0;while(i<3&&!(GR_FOLGA[i][0]==r->antes&&GR_FOLGA[i][1]==r->depois))i++;i=(i+1)%3;r->antes=GR_FOLGA[i][0];r->depois=GR_FOLGA[i][1];}
@@ -201,6 +202,7 @@ static int gr_ativar(void){
     return 1;
   }
   if(!gr.modo){
+    if(k==0&&aq_choque(gr.canal,gr.canalNome,gr.titulo,gr.ini,gr.fim))return 1;
     if(k==0){int ok=dvr_agendar(gr.canal,gr.canalNome,gr.titulo,gr.ini,gr.fim,0);glem_aviso_curto(i18n(ok?"Gravação agendada":"Não foi possível agendar a gravação"));gv_voltar();}
     else if(k==1||k==2){gr.r.todas=k==2;gr_salvar(&gr.r,"Vai gravar sempre");gv_voltar();}
     else if(k==3)gr_girar_folga(&gr.r);else if(k==4)gr_girar_guarda(&gr.r);

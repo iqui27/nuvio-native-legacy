@@ -731,7 +731,7 @@ static void gd_heroi_montar(GDHeroi *h,GVCh *c){
     if(futuro)snprintf(h->antes,sizeof h->antes,i18n("A seguir na %s"),h->nome);
     else snprintf(h->antes,sizeof h->antes,i18n("Rever · %s"),hi);
     if(futuro)snprintf(h->tempo,sizeof h->tempo,i18n("%s – %s · começa em %ld min"),hi,hf,(long)((p->ini-now+59)/60));
-    else snprintf(h->tempo,sizeof h->tempo,"%s – %s",hi,hf);
+    else snprintf(h->tempo,sizeof h->tempo,"%s – %s · %s",hi,hf,i18n(guia_canal_arquivo_tem(c->id,p->ini)?"OK assiste do arquivo":"O canal não guardou"));
     int pi=(int)(p-c->p);EpgProg *nx=pi+1<c->np?&c->p[pi+1]:NULL;
     if(nx){gd_hora(nx->ini,hi,sizeof hi);snprintf(h->depois,sizeof h->depois,i18n("Depois · %s · %s"),hi,nx->titulo);}
     return;
@@ -1313,8 +1313,8 @@ static void gd_celulas(GfxRect d,float y,float h,GVCh *c,const GDLinhaFoco *k,in
       if(vivo)snprintf(q,sizeof q,i18n("Ao vivo · faltam %ld min"),falta);
       else if(futuro){long m=(long)((p->ini-now+59)/60);
         if(m<60)snprintf(q,sizeof q,i18n("Começa em %d min"),(int)m);else snprintf(q,sizeof q,i18n("Começa em %d h %d min"),(int)(m/60),(int)(m%60));}
-      else snprintf(q,sizeof q,"%s",i18n("Já passou"));
-      const char *ac=i18n(vivo?"Assistir":futuro?(bell>0?"Cancelar lembrete":"Lembrar"):"Rever (guia)");ac=vivo||futuro?ac:gd_ctx("Rever (guia)");
+      else snprintf(q,sizeof q,"%s",i18n(guia_canal_arquivo_tem(c->id,p->ini)?"Do arquivo":"Já passou"));
+      const char *ac=i18n(vivo?"Assistir":futuro?(bell>0?"Cancelar lembrete":"Lembrar"):"Rever (guia)");ac=vivo||futuro?ac:guia_canal_arquivo_tem(c->id,p->ini)?gd_ctx("Rever (guia)"):i18n("Ao vivo");
       float aw=gd_larg(GD_PAPEL(18,600),ac),ow=gd_larg(GD_PAPEL(18,700),"OK"),sw=gd_larg(es,q);
       int cabe=maxw>sw+aw+ow+40;
       gd_tx(es,q,sf,x+20,ay,cabe?maxw-aw-ow-24:maxw);
@@ -1872,7 +1872,7 @@ static int gd_folha_ajuste(const char *s){
     ||(!strncmp(s,"epg-",4)&&strcmp(s,"epg-saude")));
 }
 static int gd_folha_ilha(const char *s){
-  return !strcmp(s,"dvr-lista")||!strcmp(s,"dvr-gravar")||!strcmp(s,"dvr-regras")||gd_folha_ajuste(s)||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
+  return !strcmp(s,"dvr-lista")||!strcmp(s,"dvr-gravar")||!strcmp(s,"dvr-regras")||!strcmp(s,"arquivo")||gd_folha_ajuste(s)||!strcmp(s,"opcoes")||!strcmp(s,"canal-opcoes")||!strcmp(s,"vincular-epg")
     ||!strcmp(s,"epg-saude")||!strcmp(s,"busca-tv")||!strcmp(s,"edremoto-tv")
     ||!strcmp(s,"parental-pin");
 }
@@ -2255,11 +2255,13 @@ static void gd_ilha_passo(float t,int abrindo){
     gd_ilha_a=gd_ilha_k;
   }
 }
+static void aq_folha(void);
 static void gv_dvr_sheet(void),gr_folha(void),gr_regras_folha(void);
 static void gd_ilha_desenhar(const char *s){
   if(!strcmp(s,"dvr-lista")){gv_dvr_sheet();return;}
   if(!strcmp(s,"dvr-gravar")){gr_folha();return;}
   if(!strcmp(s,"dvr-regras")){gr_regras_folha();return;}
+  if(!strcmp(s,"arquivo")){aq_folha();return;}
   if(!strcmp(s,"numero"))gd_ircanal();
   else if(!strcmp(s,"opcoes"))gd_opcoes_folha();
   else if(!strcmp(s,"canal-opcoes"))gd_canal_folha();

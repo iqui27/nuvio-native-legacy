@@ -41,6 +41,10 @@ int  dvrregra_proximo(int i, DvrAgendamento *out);
 // Quantos programas da grade a regra pegaria nos proximos dias, sem agendar nada.
 typedef struct { time_t ini, fim; char titulo[160], canal[128]; } DvrRegraVez;
 int  dvrregra_prever_serie(const char *canalId, const char *titulo, int todas, DvrRegraVez *out, int max);
+// Quantas transmissoes a conta deste canal aceita ao mesmo tempo. 0 = nao se sabe.
+int  dvrregra_conexoes(const char *canalId);
+// 1 = gravar este trecho passaria do limite da conta; `out` = a gravacao que ja ocupa a hora (D-19).
+int  dvrregra_choque(const char *canalId, time_t ini, time_t fim, DvrAgendamento *out);
 void dvrregra_alvo_time(const EspEvento *e, int p, char *out, size_t n);
 void dvrregra_alvo_liga(const EspEvento *e, char *out, size_t n);
 
