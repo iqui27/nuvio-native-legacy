@@ -50,12 +50,12 @@ static int      pedAssistir;
 static int    (*canalDoJogo)(const Lembrete *, char *, size_t, char *, size_t, char *, size_t);
 
 // Geometria T10-PAAPc (refs/VMxv6.png -> refs/b1omps.png):
-// capsula de repouso (1682,35,182,58) <-> ilha E-04 (1232,31,640,258).
-#define GLEM_PAAPC_X   1682.0f
-#define GLEM_PAAPC_Y     35.0f
-#define GLEM_PAAPC_W    182.0f
-#define GLEM_PAAPC_H     58.0f
-#define GLEM_PAAPC_R     29.0f
+// capsula de repouso (relogiocap.h) <-> ilha E-04 (1232,31,640,258).
+#define GLEM_PAAPC_X   (1872.0f - REL_W)
+#define GLEM_PAAPC_Y   REL_TOPO
+#define GLEM_PAAPC_W   REL_W
+#define GLEM_PAAPC_H   REL_H
+#define GLEM_PAAPC_R   (REL_H * 0.5f)
 #define GLEM_E04_X     1232.0f
 #define GLEM_E04_Y       31.0f
 #define GLEM_E04_W      640.0f

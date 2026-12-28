@@ -776,7 +776,7 @@ static void testar_cenas_do_palco(void) {
   assert(!strcmp(fatoDe(b, "pill:retomar"), "Retomar T2 E4") && fatoDe(b, "pill:inicio"));
 
   /* O3-03: filme com estreia futura; o aviso liga e desliga */
-  snprintf(mockAg.imdb, sizeof mockAg.imdb, "%s", mockCat[2].imdb);
+  snprintf(mockAg.imdb, sizeof mockAg.imdb, "%.23s", mockCat[2].imdb);
   snprintf(mockAg.dataProx, sizeof mockAg.dataProx, "2099-12-12");
   assert(senseacao_pedir("abrir os suspeitos") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
   assert(b->acaoBloqueada && strstr(b->acaoResumo, "12/12/2099") && fatoDe(b, "pill:parecidos"));
@@ -1017,6 +1017,18 @@ int main(void) {
   assert(!strcmp(r.intencao, "buscar"));
   assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_TITULOS && r.blocos[0].nTitulos >= 2);
 
+  // Titulo exato formado so por stopwords/curtas nao vira busca vazia.
+  mockCatN = 5;
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt10168312");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "series");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "What If...?");
+  snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Animação · Ação");
+  mockCat[4].nota = 74;
+  senseacao_resolver_local("Buscar What If…?", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt10168312"));
+  popularCatalogo();
+
   senseacao_resolver_local("Comparar Duna e Matrix", &r);
   assert(!strcmp(r.intencao, "comparar"));
   assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_COMPARAR && r.blocos[0].nTitulos >= 2);
@@ -1058,6 +1070,23 @@ int main(void) {
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
   assert(!strcmp(r.blocos[0].titulos[2].imdb, "tt0816692"));
+
+  // Quando os dois nomes estao abreviados, cada metade ainda vale para a sua obra.
+  mockCatN = 5;
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt15398776");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Oppenheimer");
+  snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Drama");
+  mockCat[4].nota = 83;
+  senseacao_resolver_local("Comparar Inter e Oppen", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  { int viInter = 0, viOppen = 0;
+    for (int i = 0; i < r.blocos[0].nTitulos; i++) {
+      viInter |= !strcmp(r.blocos[0].titulos[i].imdb, "tt0816692");
+      viOppen |= !strcmp(r.blocos[0].titulos[i].imdb, "tt15398776");
+    }
+    assert(viInter && viOppen); }
+  popularCatalogo();
 
   // Duas versoes com o mesmo nome podem ser comparadas quando a frase repete
   // o titulo; sem um terceiro pedido, nenhum filme extra entra so por compartilhar
@@ -1178,7 +1207,7 @@ int main(void) {
   senseacao_resolver_local("quem dirige?", &r);
   assert(r.blocos[0].nTitulos == 0);
   // Negacao em frances e turco (que nega depois) tira o genero em vez de busca-lo.
-  { static const char *const N[] = { "quelque chose sans horreur", "korku olmayan bir film", "etwas ohne horror" };
+  { static const char *const N[] = { "quelque chose sans horreur", "un film sans scènes d’horreur", "korku olmayan bir film", "etwas ohne horror" };
     int g = -1; char antes[sizeof mockCat[0].genero];
     for (int i = 0; i < mockCatN; i++) if (!strcmp(mockCat[i].tipo, "movie")) { g = i; break; }
     assert(g >= 0);

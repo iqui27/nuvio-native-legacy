@@ -45,6 +45,7 @@ FRACO float ftv_viva_y(const FtvViva *l, int i, float *h) { (void)l; if (h) *h =
 FRACO void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
 FRACO void legendasui_abrir_busca(void) {}
 FRACO void legendasui_abrir_todas(void) {}
+FRACO int legendasui_total_todas(void) { return 0; }
 FRACO const char *legendasui_tv_titulo(void) { return NULL; }
 #ifndef NV_TOUCH_UI   // na de toque o teste tem os seus
 FRACO void ponteiro_alvo_faixa(float x, float y, float w, float h, float a, float b, PonteiroFn f, PonteiroFn g, int i, int j) { (void)x; (void)y; (void)w; (void)h; (void)a; (void)b; (void)f; (void)g; (void)i; (void)j; }

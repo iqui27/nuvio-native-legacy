@@ -572,7 +572,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   osdExtraAlvo = o->foco >= AV_BTN_PRIM - 1;
   osdTic();
 
-  // Passa o tempo restante do programa para a ilha do relogio unica (1542, 31, 330, 64).
+  // Passa o tempo restante do programa para a ilha do relogio unica (relogiocap.h).
   if (e->temAgora && e->agoraFim > agoraT)
     plrilha_relogio(a, (double)(e->agoraFim - agoraT));
 
@@ -682,7 +682,7 @@ void aovivo_info_corpo(GfxRect c, float a, void *u) {
 #define AV_TR_H     80.0f
 #define AV_TR_H_ZAP 122.0f
 #define AV_TR_CAPS_W REL_W                 // a capsula do relogio (plrilha.c)
-#define AV_TR_CAPS_H 64.0f
+#define AV_TR_CAPS_H REL_H
 typedef struct {
   int zap, numero, salto, achou;
   float resta;
@@ -743,7 +743,7 @@ static void trocaCorpo(float a) {
   wFim = w; w = trocaW; h = trocaH;
   { float rw = (float)f05_mix(AV_TR_CAPS_W, w, k), rh = (float)f05_mix(AV_TR_CAPS_H, h, k);
     float raio = (float)f05_mix(AV_TR_CAPS_H * 0.5f, 40.0, k);
-    GfxRect R = { AV_TR_DIR - rw, AV_TR_Y, rw, rh };
+    GfxRect R = { AV_TR_DIR - rw, (float)f05_mix(REL_TOPO, AV_TR_Y, k), rw, rh };
     const float gp[2] = { 0.0f, 1.0f };
     const unsigned ga = (unsigned)((ajustes_vidro() ? 0.96f : 1.0f) * fa * 255.0f + 0.5f);
     const unsigned gc[2] = { (NV_C_HOME21_C_1B2029 & ~255u) | ga, (NV_C_GLASS_TINTA & ~255u) | ga };

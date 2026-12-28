@@ -530,6 +530,7 @@ static const Item TELA[] = {
     SUB("Movimento e relógio", "Animações e a hora no canto.", "aj_activity", "movimento"),
         OPC(AJ_RELOGIO),
         OPC(AJ_RELOGIO_12H),
+        OPC(AJ_RELOGIO_PESO),
         OPC(AJ_ANIM),
     SUB("Página do título", "O estilo da página e os spoilers.", "aj_file-text", "estilopagina"),
         OPC(AJ_DET_BLUR_NAO_VISTOS),

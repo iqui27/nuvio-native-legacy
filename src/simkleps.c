@@ -35,13 +35,32 @@ static int dias(const char *s, long *out) {
   return 1;
 }
 
+// Past what some add-ons put before a title: "64. " (Xperience), "[Filler] "
+// (AIOMetadata). A title that is nothing else stays whole.
+static const char *semPrefixo(const char *s) {
+  for (;;) {
+    const char *p = s;
+    if (*p == '[') {
+      for (p++; isalpha((unsigned char)*p) || *p == ' ' || *p == '-'; p++) ;
+      if (p == s + 1 || *p++ != ']') return s;
+    } else {
+      while (isdigit((unsigned char)*p)) p++;
+      if (p == s || p - s > 4 || *p++ != '.') return s;
+    }
+    if (*p != ' ') return s;
+    while (*p == ' ') p++;
+    if (!*p) return s;
+    s = p;
+  }
+}
+
 // Lower-case ASCII letters and digits only, without the word "part" or a "(1)"
 // marker: the catalogs disagree on how they write two-part episodes. `partes`
 // keeps the marker's number, so "(1)" is "Part 1".
 static int normalizar(const char *s, char *d, int partes) {
   int n = 0;
   char antes = 0;
-  if (!s) s = "";
+  s = s ? semPrefixo(s) : "";
   while (*s && n < NOME_MAX) {
     unsigned char c = (unsigned char)*s;
     if (c == '(' && isdigit((unsigned char)s[1]) && s[2] == ')') { if (partes) d[n++] = s[1]; antes = ')'; s += 3; continue; }

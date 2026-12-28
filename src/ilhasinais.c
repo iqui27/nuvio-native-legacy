@@ -53,7 +53,7 @@ int ajustes_farol_avisos(void);
 // leva menos que isso e piscaria a pilula a cada abertura.
 #define SYNC_ATIVIDADE_MS 3000u
 
-static int pedidoSeguro, traktSeguro;   // na TV a saida segura e o primeiro botao
+static int pedidoSeguro;   // na TV a saida segura do pedido e o primeiro botao
 static int pediuTrakt;
 static int pedOpPend;
 static char pedPubPend[16];
@@ -147,7 +147,7 @@ static void acoes(void) {
   if (!strcmp(chave, "pedidos")) { pediuAmigos = 1; return; }
   if (!strncmp(chave, "vendo:", 6)) { ilhacart_vendo_acao(chave); return; }
   if (!strcmp(chave, FAROL_CHAVE)) { farolPediu = farolSintomaVez; return; }
-  if (!strcmp(chave, "trakt") && b == (traktSeguro ? 2 : 1)) pediuTrakt = 1;
+  if (!strcmp(chave, "trakt") && b == 1) pediuTrakt = 1;
 }
 
 // --- social: pedido de amizade e amizade nova ----------------------------------
@@ -170,7 +170,7 @@ static void responderPedido(void) {
   ok = pedOpPend == 1 ? recomenda_aceitar(pedPubPend) : recomenda_recusar(pedPubPend);
   if (!ok) return;               // ocupado: tenta de novo na proxima volta
   printf("[amigos] pedido %s pela ilha\n", pedOpPend == 1 ? "aceito" : "recusado");
-  if (pedOpPend == 2) ilha_avisar("pedido-resp", ILHA_INFO, "aj_x", i18n("Pedido recusado"), 3000u, 0);
+  if (pedOpPend == 2) ilha_avisar("pedido-resp", ILHA_OK, "aj_user-x", i18n("Pedido recusado"), 3000u, 0);
   pedOpPend = 0;
 }
 
@@ -287,7 +287,11 @@ static void pedidosDeAmizade(void) {
       else if (k == 2) snprintf(gostos, sizeof gostos, i18n("%s e %s"), gs[0], gs[1]);
       else if (k == 3) snprintf(gostos, sizeof gostos, i18n("%s, %s e %s"), gs[0], gs[1], gs[2]);
       snprintf(m.titulo, sizeof m.titulo, i18n("%s quer ser seu amigo"), nome);
-      if (gostos[0]) snprintf(m.texto, sizeof m.texto, i18n("Gosta de %s"), gostos);
+      if (gostos[0]) snprintf(m.linha, sizeof m.linha, i18n("Gosta de %s"), gostos);
+      if (gostos[0]) m.texto[0] = 0;   // sem os gostos, fica a bio
+      snprintf(m.cabIcone, sizeof m.cabIcone, "aj_user-plus");
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_clock");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_check");
       m.nBotoes = 2;
       m.focoInicial = 0;
       snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Agora não"));
@@ -375,14 +379,17 @@ static void trakt(void) {
     m.focoInicial = 1;
     snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Reconectar"));
     snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Agora não"));
-    traktSeguro = layout_tv_ativo();
-    if (traktSeguro) {   // I08 (ii1aC): a saida segura primeiro e em foco
-      snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Trakt desconectado"));
-      snprintf(m.texto, sizeof m.texto, "%s",
-               i18n("Até reconectar, o que você assiste não vai para o Trakt. Leva um minuto: um código na TV e o celular confirma."));
+    if (layout_tv_ativo()) {   // nada se perde ao reconectar: a acao que resolve vem primeiro
+      snprintf(m.kicker, sizeof m.kicker, "%s", i18n("Trakt desconectado"));
+      snprintf(m.cabIcone, sizeof m.cabIcone, "aj_link-2-off");
+      snprintf(m.icone, sizeof m.icone, "aj_smartphone");
+      snprintf(m.titulo, sizeof m.titulo, "%s", i18n("Reconectar o Trakt"));
+      snprintf(m.linha, sizeof m.linha, "%s", i18n("O que você assiste não está indo para lá"));
+      snprintf(m.estado, sizeof m.estado, "%s", i18n("Leva um minuto, com o celular"));
+      m.texto[0] = 0;
       m.focoInicial = 0;
-      snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Agora não"));
-      snprintf(m.botao[1], sizeof m.botao[1], "%s", i18n("Reconectar"));
+      snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_refresh-cw");
+      snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "aj_clock");
     }
     e.chave = "trakt"; e.tipo = ILHA_ERRO; e.icone = "aj_link-2-off";
     e.texto = i18n("O Trakt desconectou"); e.ms = 9000u; e.modal = &m;
@@ -537,8 +544,8 @@ static void farolProativo(void) {
   if (!farolilha_proativo(&f)) return;
   farolSintomaVez = ff.sintoma;
   memset(&a, 0, sizeof a);
-  a.chave = FAROL_CHAVE; a.tipo = ILHA_ACENTO; a.prior = ILHA_P1;
-  a.icone = "aj_farol"; a.texto = i18n(FT_PILULA_FALHA); a.dica = i18n(FT_ABRE_O_FAROL);
+  a.chave = FAROL_CHAVE; a.tipo = ILHA_ERRO; a.prior = ILHA_P1;
+  a.icone = "aj_sparkles"; a.texto = i18n(FT_PILULA_FALHA); a.dica = i18n(FT_ABRE_O_FAROL);
   a.ms = FAROLILHA_AVISO_MS; a.tecla = 1; a.acao = 1;
   a.ponto = 1; a.dispensavel = 1;
   ilha_avisar_ex(&a);
@@ -574,7 +581,7 @@ static void farolConserto(Uint32 agora) {
         farolConsAte = (agora ? agora : 1) + FAROLILHA_CONSERTO_MS;
         if (!farolConsAte) farolConsAte = 1;
       } else {
-        ilha_avisar(FAROL_CONS_CHAVE, ILHA_OK, "aj_farol", i18n(frase), FAROLILHA_CONSERTO_MS, 0);
+        ilha_avisar(FAROL_CONS_CHAVE, ILHA_OK, "aj_sparkles", i18n(frase), FAROLILHA_CONSERTO_MS, 0);
       }
     }
     farolConsSeq = seqFim;
@@ -584,7 +591,7 @@ static void farolConserto(Uint32 agora) {
   if (farolConsAte) {
     PlrIlhaPedido p;
     memset(&p, 0, sizeof p);
-    p.icone = "aj_farol"; p.corIcone = 2; p.texto = farolConsFrase;
+    p.icone = "aj_sparkles"; p.corIcone = PLR_TOM_FEITO; p.texto = farolConsFrase;
     p.semFim = 1; p.aberta = 1; p.video = 1;
     plrilha_pedir(&p);
   }

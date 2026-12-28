@@ -307,6 +307,12 @@ static void mostrarConvite(int doPonto) {
   if (layout_tv_ativo()) {   // I04 (bmJgC)
     snprintf(m.texto, sizeof m.texto, "%s", i18n("Leva poucos segundos. Ninguém vê seu voto, só o total."));
     snprintf(m.botao[2], sizeof m.botao[2], "%s", i18n("Sem enquetes"));
+    snprintf(m.arte, sizeof m.arte, "%s", cur.arte);
+    m.midia = ILHA_MIDIA_CENA;
+    prazoTexto(&cur, m.estado, sizeof m.estado);
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_check");
+    snprintf(m.botaoIcone[1], sizeof m.botaoIcone[1], "%s", doPonto ? "aj_x" : "aj_clock");
+    snprintf(m.botaoIcone[2], sizeof m.botaoIcone[2], "aj_bell-off");
   }
   memset(&e, 0, sizeof e);
   e.chave = CH_CONVITE; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
@@ -332,9 +338,11 @@ static void mostrarOpcoes(void) {
   prazoTexto(&cur, m.estado, sizeof m.estado);
   snprintf(m.rodape, sizeof m.rodape, "%s", i18n("Voltar deixa para depois."));
   m.tipo = ILHA_ACENTO; m.nBotoes = cur.n;
-  for (i = 0; i < cur.n; i++) {
-    snprintf(m.botao[i], sizeof m.botao[i], "%s", cur.texto[i]);
-    if (layout_tv_ativo()) snprintf(m.botaoIcone[i], sizeof m.botaoIcone[i], "aj_circle");
+  for (i = 0; i < cur.n; i++) snprintf(m.botao[i], sizeof m.botao[i], "%s", cur.texto[i]);
+  if (layout_tv_ativo()) {   // uma linha por opcao, sem botao embaixo
+    m.opcoes = cur.n; m.midia = ILHA_MIDIA_CENA; m.rodape[0] = 0;
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_vote");
+    snprintf(m.linha, sizeof m.linha, "%s", i18n("Escolha uma opção"));
   }
   memset(&e, 0, sizeof e);
   e.chave = CH_OPCOES; e.tipo = ILHA_ACENTO; e.icone = "aj_vote";
@@ -364,7 +372,14 @@ static void mostrarResultado(void) {
   prazoTexto(&cur, m.linha, sizeof m.linha);
   snprintf(m.estado, sizeof m.estado, "%s", fr);
   m.nBotoes = 1;
-  snprintf(m.botao[0], sizeof m.botao[0], "%s", i18n("Ok"));
+  snprintf(m.botao[0], sizeof m.botao[0], "%s", layout_tv_ativo() ? i18n("Fechar") : i18n("Ok"));
+  if (layout_tv_ativo()) {
+    snprintf(m.estado, sizeof m.estado, "%s", m.linha);
+    snprintf(m.linha, sizeof m.linha, "%s", fr);
+    m.midia = ILHA_MIDIA_CENA;
+    snprintf(m.cabIcone, sizeof m.cabIcone, "aj_vote");
+    snprintf(m.botaoIcone[0], sizeof m.botaoIcone[0], "aj_x");
+  }
   memset(&e, 0, sizeof e);
   e.chave = CH_RESULTADO; e.tipo = ILHA_OK; e.icone = "aj_check";
   e.texto = i18n("Obrigado pelo voto"); e.ms = 30000u; e.modal = &m; e.abrir = 1;
@@ -395,7 +410,7 @@ static void optoutFeito(void) {
   memset(&a, 0, sizeof a);
   a.icone = "aj_bell-off"; a.frase = i18n("Você não vai mais receber enquetes");
   a.titulo = ""; a.onde = i18n("Dá para ligar de novo em Ajustes.");
-  a.tipo = ILHA_INFO; a.desfazer = desfazerOptout;
+  a.tipo = ILHA_OK; a.desfazer = desfazerOptout;
   ilhaacao_feita(&a);
 }
 

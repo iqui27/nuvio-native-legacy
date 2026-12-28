@@ -19,6 +19,7 @@
 #include "perfilsel.h"
 #include "player.h"
 #include "plrilha.h"
+#include "relogiocap.h"
 #include "salvos.h"
 #include "salvospainel.h"
 #include <time.h>
@@ -492,8 +493,8 @@ static GfxRect rect(void) {
 
 static void direita(void) {
   GfxRect r = rect();
-  assert(fabsf(r.x + r.w - (SHOT_W - NV_ILHA_MARGEM_D)) < 1.f);
-  assert(fabsf(r.y - NV_ILHA_Y) < 1.f);
+  assert(fabsf(r.x + r.w - (SHOT_W - REL_MARGEM_D)) < 1.f);
+  assert(fabsf(r.y - REL_TOPO) < 1.f);
 }
 
 static void track4(void) {
@@ -613,13 +614,13 @@ static void playerCapsula(void) {
     assentar();
   }
   capturar("XfFd3", "Player, OSD e relógio");
-  assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
+  assert(plrilha_rect(&r) && fabsf(r.h - REL_H) < 1.f);
   player_shot_esconder();
   player_toast_ex("Dolby Vision didn't start. Using HDR10.", 5000u, "aj_info", 1);   // como app.c ao recuar do Dolby Vision
-  assentar(); assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
+  assentar(); assert(plrilha_rect(&r) && fabsf(r.h - REL_H) < 1.f);
   capturar("F2Cwo", "Player, chamada real de player_toast com OSD oculto");
   player_shot_toast(agora, NULL, NULL, 0, PLR_ASP_ORIGINAL);
-  assentar(); assert(plrilha_rect(&r) && fabsf(r.h - 64.f) < 1.f);
+  assentar(); assert(plrilha_rect(&r) && fabsf(r.h - REL_H) < 1.f);
   capturar("zej5X", "Player, ciclo de proporção e pontos do renderer de produção");
   agora += 60000u;
   assentar(); assert(!plrilha_rect(&r));
@@ -746,9 +747,10 @@ static void materialERegras(void) {
   ilha_cartao(ILHA_VIVO, &vivo);
   assert(ilha_minimizar(NULL) && !ilha_minimizando());
   assentar();
-  assert(fabsf(rect().h - 60.f) < .1f);
+  assert(fabsf(rect().h - REL_H) < .1f);
   ilha_ok_armar(); assert(ilha_ok_soltar() == ILHA_OK_CONSUMIDO && ilha_modal_aberto());
-  passo(16); GfxRect alvo = rect(); assert(alvo.w >= 639.f);   // o cartao do player minimizado (F11-29)
+  passo(16); passo(48);   // no reduzido o conteudo velho apaga em 48 ms antes da folha
+  GfxRect alvo = rect(); assert(alvo.w >= 639.f);   // o cartao do player minimizado (F11-29)
   int cx = (int)(alvo.x + alvo.w - 24.f), cy = (int)(alvo.y + 24.f);
   float l0 = luminanciaPixel(cx, cy);
   logRect("reduzido abrir", 0, alvo); capturar("motion-reduzido-000", "Movimento");
@@ -760,7 +762,9 @@ static void materialERegras(void) {
   logRect("reduzido abrir", NV_MOTION_FADE_REDUCED_MS, rect()); capturar("motion-reduzido-120", "Movimento");
   fprintf(motion, "reduzido: luminância medida 0/60/120 ms %.4f %.4f %.4f\n", l0, l60, l120);
   teclaModal(SDLK_ESCAPE); passo(16);
-  assert(fabsf(rect().h - 60.f) < .1f);
+  // no reduzido a folha some parada e a capsula volta de uma vez, dentro da fusao
+  for (int q = 16; q < NV_MOTION_FADE_REDUCED_MS && fabsf(rect().h - alvo.h) < .1f; q += 16) passo(16);
+  assert(fabsf(rect().h - REL_H) < .1f);
   capturar("motion-reduzido-fecha-000", "Movimento");
   passo(60); passo(60);
   logRect("reduzido fechar", NV_MOTION_FADE_REDUCED_MS, rect()); capturar("motion-reduzido-fecha-120", "Movimento");

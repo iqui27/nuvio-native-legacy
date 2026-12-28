@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "farolanel.h"
+
 typedef uint32_t Uint32;
 static unsigned T;
 static double POS = 409.641;
@@ -20,6 +22,9 @@ static void tex_estatisticas(int *i, void *a, long *b, void *c, void *d) {
   (void)a; (void)c; (void)d; *i = 151; *b = 127402393;
 }
 static void memlog_amostra(char *m, int n) { snprintf(m, n, " | mem=454.1/395.8MB"); }
+void farol_ev(FarolMod mod, int ev, int sev, int32_t a, int32_t b, const char *tok) {
+  (void)mod; (void)ev; (void)sev; (void)a; (void)b; (void)tok;
+}
 
 static void quadro(void) {
 #include "bloco.inc"
@@ -58,6 +63,21 @@ int main(int argc, char **argv) {
   n = linhas(cam);
   if (n != 2) {
     fprintf(stderr, "FAIL: %d linhas depois de andar e parar de novo (esperado 2)\n", n);
+    return 1;
+  }
+
+  // Um seek longo para tras tambem e movimento. Sem isso, a posicao demora
+  // mais de 8 s para alcancar o ponto anterior e o bloco acusa parada mesmo
+  // com a reproducao avancando (o que alimenta o auto-heal do Farol). Antes
+  // dele, destrava vodLogado com avanco positivo — senao a parada anterior
+  // ja teria consumido a unica linha.
+  for (f = 0; f < 600; f++) { T += 16; POS += 0.1; quadro(); }
+  POS -= 30.0;
+  for (f = 0; f < 60 * 20; f++) { T += 16; POS += 0.016; quadro(); }
+  fflush(stdout);
+  n = linhas(cam);
+  if (n != 2) {
+    fprintf(stderr, "FAIL: %d linhas depois do seek para tras (esperado 2, sem linha nova)\n", n);
     return 1;
   }
 

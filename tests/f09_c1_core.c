@@ -3,6 +3,8 @@
 #include "text.h"
 #include "ajustes.h"
 #include "anim.h"
+#include "movfoco.h"
+#include "padrao_nuvio.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -24,6 +26,7 @@ static float lastFioW = 0.0f;
 int ajustes_vidro(void) { return stVidro; }
 int ajustes_vidro_contorno(void) { return stContorno; }
 int ajustes_animacoes_reduzidas(void) { return stReduzida; }
+int ajustes_relogio_negrito(void) { return 0; }
 unsigned ajustes_tinta_sobre_acento(void) { return stTintaAcento; }
 unsigned gfx_mat_foco_tinta(void) { return 0x0B0C0EFFu; }
 int gfx_efeitos_leves(void) { return stLeves; }
@@ -84,7 +87,7 @@ TxtLinha txt_linha(TxtEstilo est, const char *texto, int r, int g, int b, int a)
   lastTxtEstilo = (int)est;
   snprintf(lastTxtStr, sizeof lastTxtStr, "%s", texto ? texto : "");
   int pesoMult = (est == TXT_PAPEL_BODY_L_STRONG) ? 12 : 10;
-  TxtLinha l = { 1u, (int)(texto ? strlen(texto) * (size_t)pesoMult : 0u), 24, 0, 0 };
+  TxtLinha l = { .tex = 1u, .w = (int)(texto ? strlen(texto) * (size_t)pesoMult : 0u), .h = 24 };
   return l;
 }
 
@@ -112,6 +115,17 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, f
 }
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
+static GfxTransforma trAgora = { 0, 0, 0, 1, 0, 0 };
+static float maiorEscala = 1.0f;
+static MovPose poseBotao = { 1, 0, 0 };   /* a do ultimo botao desenhado */
+GfxTransforma gfx_transforma_ler(void) { return trAgora; }
+void gfx_transforma_por(GfxTransforma t) { trAgora = t; }
+void gfx_transformar_sobre(float cx, float cy, float s, float dx, float dy) {
+  (void)cx; (void)cy;
+  trAgora = (GfxTransforma){ 1, 0, 0, s, dx, dy };
+  if (s > maiorEscala) maiorEscala = s;
+  poseBotao = (MovPose){ s, dx, dy };
+}
 
 static SDL_Event mkKey(Uint32 tipo, SDL_Keycode sym, int repeat) {
   SDL_Event e;
@@ -153,6 +167,55 @@ static void testarBotoesD25Comp1(void) {
                 "Unavailable", NULL, 1, MODAL21_BTN_DESABILITADO, 1.0f);
   assert(cntFocoDraw == 0);
   assert(lastTxtEstilo == TXT_PAPEL_BODY_L);
+}
+
+/* O botao cresce no lugar, chega do lado da seta, abre espaco, afunda e cede na ponta. */
+static void quadroBotoes(int foco) {
+  anim_quadro_id++;
+  poseBotao = (MovPose){ 1, 0, 0 };
+  modal21_botao((GfxRect){ 100, 100, 200, MODAL21_BOTAO_H }, "Um", NULL, foco == 0, MODAL21_BTN_NORMAL, 1.0f);
+  poseBotao = (MovPose){ 1, 0, 0 };
+  modal21_botao((GfxRect){ 312, 100, 200, MODAL21_BOTAO_H }, "Dois", NULL, foco == 1, MODAL21_BTN_NORMAL, 1.0f);
+}
+static void testarBotaoMovimento(void) {
+  anim_dt_quadro = 1.0f / 60.0f;
+  for (int i = 0; i < 40; i++) quadroBotoes(0);
+  assert(fabsf(poseBotao.dx - MOVF_VIZ_PX) < 0.1f && poseBotao.s == 1.0f);
+  maiorEscala = 1.0f;
+  quadroBotoes(1);
+  assert(poseBotao.dx < 0.0f);                     /* veio da esquerda */
+  for (int i = 0; i < 60; i++) quadroBotoes(1);
+  assert(maiorEscala > MOVF_BOTAO && maiorEscala < 1.07f);   /* repique curto */
+  assert(fabsf(poseBotao.s - MOVF_BOTAO) < 0.001f && fabsf(poseBotao.dx) < 0.1f);
+  /* A ponta: a seta que nao mudou de botao faz ceder; a que foi gasta em outra coisa, nao. */
+  modal21_botao_seta(0);
+  for (int i = 0; i < 4; i++) quadroBotoes(1);
+  assert(fabsf(poseBotao.dx) < 0.1f);
+  modal21_botao_seta(1);
+  float maior = 0.0f;
+  for (int i = 0; i < 40; i++) { quadroBotoes(1); if (poseBotao.dx > maior) maior = poseBotao.dx; }
+  assert(maior > 1.0f && maior < 6.0f && fabsf(poseBotao.dx) < 0.1f);
+  /* O OK afunda e solta. */
+  for (int i = 0; i < 6; i++) { pn_toque_passo(1, anim_dt_quadro, 0); quadroBotoes(1); }
+  assert(poseBotao.s < 1.0f);
+  for (int i = 0; i < 60; i++) { pn_toque_passo(0, anim_dt_quadro, 0); quadroBotoes(1); }
+  assert(fabsf(poseBotao.s - MOVF_BOTAO) < 0.002f);
+  /* Botao que nasce com o OK ainda no fundo nao afunda. */
+  pn_toque = 1.0f;
+  anim_quadro_id += 60;
+  quadroBotoes(1);
+  assert(poseBotao.s >= 1.0f);
+  pn_toque = 0.0f;
+  /* Linha larga: so acende. */
+  anim_quadro_id++;
+  poseBotao = (MovPose){ 1, 0, 0 };
+  gfx_transforma_por(modal21_botao_mover((GfxRect){ 0, 0, 900, 70 }, "Linha", 1.0f, 1));
+  assert(poseBotao.s == 1.0f && poseBotao.dy == 0.0f);
+  anim_politica_reduzida = 1;
+  quadroBotoes(0); quadroBotoes(1);
+  assert(poseBotao.s == 1.0f && poseBotao.dx == 0.0f);
+  anim_politica_reduzida = 0;
+  anim_dt_quadro = 0.0f;
 }
 
 static void testarP6(void) {
@@ -273,7 +336,14 @@ static void testarP5(void) {
   assert(modal21_p5_evento(&m, &arrowDown, &act, &back) == 1 && act == 0);
   assert(modal21_p5_evento(&m, &okDown, &act, &back) == 1 && act == 0);
 
-  for (int i = 0; i < 20; i++) modal21_p5_atualizar(&m, 0.016f);
+  float maior = 0.0f;
+  for (int i = 0; i < 40; i++) {
+    modal21_p5_atualizar(&m, 0.016f);
+    if (m.curRect.w > maior) maior = m.curRect.w;
+    assert(m.p >= 0.0f && m.p <= 1.0f && m.veuA <= 1.0f);
+  }
+  assert(maior > dest.w && maior < dest.w * 1.012f);   /* passa do ponto de leve */
+  assert(!m.assentando);
   assert(m.estado == M21_ABERTO && fabsf(m.alfaConteudo - 1.0f) < 1e-4f);
   assert(modal21_p5_pode_ativar(&m) == 0);
   assert(modal21_p5_evento(&m, &okDown, &act, &back) == 1 && act == 0);
@@ -284,22 +354,25 @@ static void testarP5(void) {
   modal21_p5_relogio_inset(&m, &dx, &dy);
   assert(fabsf(dx - 48.0f) < 0.01f && fabsf(dy - 48.0f) < 0.01f);
 
-  /* Mid-open Back reversal: proportional 180*p, <= 1 px visual jump, no reopen while closing */
+  /* Voltar no meio da abertura: nenhum salto; reabrir no meio da saida parte de onde esta */
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
                           dest, NV_R_ISLAND, 1, 0, 0) == 1);
   for (int i = 0; i < 6; i++) modal21_p5_atualizar(&m, 0.016f); /* 96 ms */
   assert(modal21_p5_capsula_oculta(&m) == 1);
   GfxRect antes = m.curRect;
-  float pAntes = m.p;
   SDL_Event backDown = mkKey(SDL_KEYDOWN, SDLK_AC_BACK, 0);
   assert(modal21_p5_evento(&m, &backDown, &act, &back) == 1 && back == 0);
   assert(m.estado == M21_FECHANDO);
-  assert(fabsf(m.durMs - 180.0f * pAntes) < 0.1f);
+  assert(m.molaV < 0.0f);   /* a velocidade continua: a forma ainda freia antes de voltar */
   assert(fabsf(m.curRect.x - antes.x) < 0.01f && fabsf(m.curRect.w - antes.w) < 0.01f);
   assert(modal21_p5_capsula_oculta(&m) == 1);
   assert(modal21_p5_abrir(&m, MODAL21_FORMA_PERGUNTA, orig, orig.h * 0.5f,
-                          dest, NV_R_ISLAND, 1, 0, 0) == 0);
-  for (int i = 0; i < 15; i++) modal21_p5_atualizar(&m, 0.016f);
+                          dest, NV_R_ISLAND, 1, 0, 0) == 1);
+  assert(m.estado == M21_ABRINDO && fabsf(m.curRect.w - antes.w) < 0.01f && m.molaV > 0.0f);
+  modal21_p5_atualizar(&m, 0.016f);
+  assert(m.curRect.w > antes.w);
+  assert(modal21_p5_fechar(&m) == 1);
+  for (int i = 0; i < 19; i++) modal21_p5_atualizar(&m, 0.016f);
   assert(m.estado == M21_FECHADO && modal21_p5_capsula_oculta(&m) == 0);
 
   /* Dropped frames (>2 consecutive dt > 33.3 ms) */
@@ -376,6 +449,7 @@ static void testarP5(void) {
                           dest, NV_R_ISLAND, 1, 0, 0) == 1);
   modal21_p5_atualizar(&m, 0.400f);
   assert(m.estado == M21_ABERTO);
+  modal21_p5_atualizar(&m, 1.0f);   /* assenta */
   stVidro = 1; stLeves = 1; stMinimos = 0;
   cntBlurObter = 0; cntMatTv = 0; lastVeuAlpha = 0.0f;
   modal21_p5_desenhar_fundo(&m, 1.0f);
@@ -433,6 +507,7 @@ static void testarP5(void) {
 
 int main(void) {
   testarBotoesD25Comp1();
+  testarBotaoMovimento();
   testarP6();
   testarP5();
 

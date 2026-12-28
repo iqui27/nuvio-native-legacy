@@ -10,6 +10,8 @@
 #include "idioma.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+#include "cacafolha.h"
+#include "layout.h"
 #include "js.h"
 #include "nuvem.h"
 #include "perfis.h"
@@ -906,6 +908,17 @@ static void avisar(int i, int extras) {
   a.thumb = s->i.foto;
   a.tipo = ILHA_ACENTO;
   a.voar = s->i.foto[0] != 0;
+  static CacaFolha folha;
+  static char cab[96];
+  if (layout_tv_ativo()) {
+    snprintf(cab, sizeof cab, i18n("Conquista: %s"), i18n(conq_rotulo(d)));
+    a.cab = cab;
+    cacafolha_por(i, &s->i, &a, &folha);
+    if (extras > 0) {
+      snprintf(onde, sizeof onde, i18n("E mais %d conquistas"), extras);
+      a.onde = onde;
+    }
+  }
   ilhaacao_feita(&a);
 }
 

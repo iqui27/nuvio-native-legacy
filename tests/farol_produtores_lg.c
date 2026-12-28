@@ -19,6 +19,8 @@
 #include <math.h>
 #include <assert.h>
 #include <pthread.h>
+// Os tons do aviso: o trecho extraido usa os de player.h, que nao cabe aqui.
+enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FEITO };
 
 typedef uint32_t Uint32;
 typedef uint64_t Uint64;
@@ -68,6 +70,7 @@ static int player_aberto(void) { return 1; }
 static int player_quer_sair(void) { return 0; }
 static const char *player_id_canal(void) { return ""; }
 static void player_toast(const char *text, int ms) { (void)text; (void)ms; }
+static void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 #define i18n(x) (x)
 
 static int video_pronto(void) { return pronto; }

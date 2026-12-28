@@ -414,10 +414,10 @@ static void testarG07(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2, const ch
     diarionuvem_pedir_desligar();
     abrirModalIlha(t0, t1, t2, 0);
     if (layout_tv_ativo()) {
-      // G07 em 1920 x 1080: Manter ocupa x=588..954 e y=579..635.
+      // G07 no meio da tela, folha de 640 x 303: Manter ocupa y=604..664.
       unsigned char dentro[3], fora[3];
-      px(760, 628, dentro);
-      px(760, 646, fora);
+      px(700, 616, dentro);
+      px(700, 680, fora);
       assert(dentro[0] + dentro[1] + dentro[2] > fora[0] + fora[1] + fora[2] + 150);
     }
     salvarPng(dir, vidro == 0 ? "g07_diario_glass" : "g07_diario_solido");
@@ -479,10 +479,14 @@ static void rodarIlhaCaso(SDL_Window *win, GLuint t0, GLuint t1, GLuint t2,
 
     abrirModalIlha(t0, t1, t2, espFoco);
     if (vidro == 1) {
-      /* P1-5: Sólido 100% opaco nao vaza a fenda vertical escura em x=1250..1280 vs t1 em x=1230 */
+      /* P1-5: Sólido 100% opaco nao vaza a fenda vertical escura em x=1250..1280. Na folha
+         presa ao relogio, a faixa livre e a margem de baixo. */
+      float fx, fy, fw, fh;
+      assert(ilha_rect(&fx, &fy, &fw, &fh) && fx < 1250.f && fw > 600.f);
+      int py = (int)(fy + fh) - 9;
       unsigned char seam[3], adj[3];
-      px(1265, 540, seam);
-      px(1230, 540, adj);
+      px(1265, py, seam);
+      px(1320, py, adj);
       assert(abs((int)seam[0] - (int)adj[0]) <= 2 &&
              abs((int)seam[1] - (int)adj[1]) <= 2 &&
              abs((int)seam[2] - (int)adj[2]) <= 2);

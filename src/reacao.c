@@ -13,6 +13,7 @@
 #include "gfx.h"
 #include "idioma.h"
 #include "ilhaacao.h"
+#include "ilhaobra.h"
 #include "ilha.h"
 #include "layout.h"
 #include "perfis.h"
@@ -71,6 +72,8 @@ int reacao_nota_trakt(int r) {
 }
 
 extern const char *cat_tipo_por_imdb(const char *imdb);
+extern int cat_indice_por_imdb(const char *imdb) __attribute__((weak));
+extern const CatItem *cat_item(int i) __attribute__((weak));
 static char *campo(char **p);
 // --- nota (meia estrela, 1 a 10 = a escala do Trakt e do Simkl) ---------------------
 //
@@ -490,7 +493,16 @@ static void confirmarNota(int nota) {
   IlhaAcao acao = {0};
   c.nota = nota; c.notaA = nota; c.varredura = 0;
   acao.icone = "aj_star"; acao.frase = i18n("Avaliação salva"); acao.titulo = c.titulo;
-  acao.tipo = ILHA_INFO; acao.desfazer = desfazerNota;
+  acao.tipo = ILHA_OK; acao.desfazer = desfazerNota;
+  if (layout_tv_ativo()) {
+    static char obra[96], sua[48];
+    int k = cat_indice_por_imdb ? cat_indice_por_imdb(c.imdb) : -1;
+    const CatItem *ci = k >= 0 && cat_item ? cat_item(k) : NULL;
+    snprintf(sua, sizeof sua, i18n("Sua nota: %d de 10"), nota);
+    acao.thumb = c.poster; acao.onde = sua;
+    if (ci) acao.linha = ilhaobra_linha(ci, obra, sizeof obra);
+    acao.abre = ILHAACAO_ABRE_TITULO; acao.alvo = c.imdb;
+  }
   ilhaacao_feita(&acao);
 }
 

@@ -5,6 +5,7 @@
 #include "dados.h"
 #include "central.h"
 #include "plrilha.h"
+#include "relogiocap.h"
 #include "cenas.h"
 #include "estatvivoui.h"
 #include "perfis.h"
@@ -780,9 +781,9 @@ int main(void) {
       plrilha_relogio_p0(1.0f);
       plrilha_desenhar(mockNow);
       assert(plrilha_rect(&rp) == 1);
-      // Geometria da capsula D21 (abertura): ancora direita e altura fixas.
+      // Geometria da capsula D21 (abertura): ancora direita e medida unica de relogiocap.h.
       assert(fabsf(rp.x + rp.w - 1872.0f) <= 2.0f);
-      assert(fabsf(rp.y - 31.0f) <= 1.0f && fabsf(rp.h - 64.0f) <= 1.0f);
+      assert(fabsf(rp.y - REL_TOPO) <= 1.0f && fabsf(rp.h - REL_H) <= 1.0f);
       mockNow += 70;
       plrilha_relogio_p0(1.0f);
       plrilha_desenhar(mockNow);

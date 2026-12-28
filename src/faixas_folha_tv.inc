@@ -356,7 +356,7 @@ static void hubCorpo(GfxRect c, float a) {
       int m, ch;
       val[0] = 0;
       if (id == HI_BUSCA) { if (addons_legendas_busca_manual(0) == 2) snprintf(val, sizeof val, "%s", i18n("Procurando…")); }
-      else if (id == HI_TODAS) snprintf(val, sizeof val, "%d", nLegendas());
+      else if (id == HI_TODAS) snprintf(val, sizeof val, "%d", legendasui_total_todas());
       else if (id == HI_TFAIXAS) snprintf(val, sizeof val, "%d", video_n_audio());
       else if (id == HI_ESTILO) { char fo[80]; valorEstilo(EST_FONTE, fo, sizeof fo); snprintf(val, sizeof val, "%d%% \xc2\xb7 %s", player_leg_estilo()->tamanho, i18n(fo)); }
       else { int p = hub.pag, pe = hub.pend; hub.pag = id == HI_IRAUDIO ? HB_AUDIO : HB_LEGENDAS; hub.pend = -1; hubFaixaTexto(val, sizeof val, sub, sizeof sub, &m, &ch); hub.pag = p; hub.pend = pe; }

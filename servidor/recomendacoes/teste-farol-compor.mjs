@@ -23,6 +23,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import worker from "./src/index.js";
 import { limitar } from "./src/amigos.js";
+import { atualizarConfigRecurso, obterConfigAmbiente } from "./src/ia-config.js";
 import * as farolGostoMod from "./src/farolgosto.js";
 import {
   FAROL_CACHE_TTL_S,
@@ -4382,4 +4383,35 @@ test("retomada: cota diaria por pessoa vale para o modo retomada (7a chamada = 4
   }
   const r = await post("/v1/farol/compor", pedidoRetomada({}, { episodio: 50 }));
   assert.equal(r.status, 429);
+});
+
+test("painel: cena da Home e escolha guiada entram na conta de custo e tem botao de desligar", async (t) => {
+  const { post, chamadasLlm, env, sqlite, relogio } = cenario(t);
+  const pedidoEscolha = {
+    v: 1, idioma: "pt-BR", consentiu: 1, frase: "algo leve de uma hora",
+    perguntas: ["tempo", "peso", "companhia", "formato"], gosto: { generos: [] },
+  };
+  await post("/v1/farol/compor", pedidoHomeBase());
+  await post("/v1/farol/compor", pedidoHomeBase());
+  await post("/v1/farol/escolha", pedidoEscolha);
+  await new Promise((r) => setTimeout(r, 20));
+  const linhas = q(sqlite, "SELECT * FROM ia_telemetria ORDER BY id");
+  assert.deepEqual(linhas.map((l) => [l.recurso, l.cache_hit]), [["farol_compor", 0], ["farol_compor", 1], ["farol_escolha", 0]]);
+  const texto = JSON.stringify(linhas);
+  for (const proibido of ["algo leve", "tt11280740", "tok-gosto", "chave-llm"]) assert.ok(!texto.includes(proibido), proibido);
+
+  // Banco de quem ja usava o painel: so os cinco recursos antigos tem linha.
+  await atualizarConfigRecurso(env, "farol_busca", { ambiente: "prod", timeout_ms: 5000 }, "teste", relogio());
+  sqlite.prepare("DELETE FROM ia_admin_config WHERE recurso IN ('farol_compor', 'farol_escolha')").run();
+  assert.equal((await obterConfigAmbiente(env, "prod")).recursos.length, 7, "o painel mostra os dois mesmo sem linha");
+  assert.equal((await post("/v1/farol/compor", pedidoHomeBase())).body.origem, "llm", "sem linha, segue como sempre foi");
+
+  for (const recurso of ["farol_compor", "farol_escolha"]) {
+    const r = await atualizarConfigRecurso(env, recurso, { ambiente: "prod", habilitado: 0 }, "teste", relogio());
+    assert.equal(r.ok, true, r.erro);
+  }
+  const depois = chamadasLlm.length;
+  assert.deepEqual((await post("/v1/farol/compor", pedidoHomeBase())).body, { origem: "regras" });
+  assert.deepEqual((await post("/v1/farol/escolha", pedidoEscolha)).body, { origem: "regras" });
+  assert.equal(chamadasLlm.length, depois, "desligado no painel nao chama o provedor");
 });

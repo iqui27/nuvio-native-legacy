@@ -375,6 +375,7 @@ int syncprog_aplicar(int *casaram) {
     aplicacoes[aceitos].durSeg = caixa[i].durSeg;
     aplicacoes[aceitos].temporada = caixa[i].temporada;
     aplicacoes[aceitos].episodio = caixa[i].episodio;
+    aplicacoes[aceitos].quandoMs = caixa[i].lastWatchedMs;
     aceitos++;
   }
   if (aceitos) noCatalogo = cat_aplicar_progresso_lote(aplicacoes, aceitos);
