@@ -8883,11 +8883,11 @@ void player_atualizar(float dt, Uint32 agora) {
       double pos = video_pos();
       if (!comVideo || !video_pronto() || ehCanal()) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
       else if (pos > vodPos + 0.05) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
-#ifdef NV_TPK
       // A seek BACK also moves: the position drops under vodPos and must not
-      // read as a stop (log of 23/10).
+      // read as a stop (log of 23/10). This is platform-independent: without
+      // it, a long backward seek on webOS/Android looks frozen until playback
+      // reaches the pre-seek position again and can trigger the auto-heal.
       else if (pos < vodPos - 0.5) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
-#endif
       // UMA linha por PARADA, nao por quadro: a condicao antiga tinha
       // `|| buf == 0`, e `buf` e o buffering AGORA — que continua 0 enquanto o
       // pipeline nao entrega nada. A propria linha reincidia no frame seguinte
