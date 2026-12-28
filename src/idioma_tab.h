@@ -9927,6 +9927,7 @@
   { "O Gemini não quis resumir este trecho.", "Gemini declined to recap this part." },
   { "O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini rejected the key. Check the Gemini key in Settings." },
   { "O Gemini recusou a chave. Salve outra pelo celular.", "Gemini rejected the key. Save another one from your phone." },
+  { "O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google denied access to Gemini. Check key restrictions, API status, and project permissions/billing." },
   { "O Grande Truque", "The Prestige" },
   { "O Guia de TV abre na hora", "The TV Guide opens instantly" },
   { "O Guia de TV reúne todas as contas ativadas deste perfil.", "The TV guide includes all enabled accounts in this profile." },

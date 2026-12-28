@@ -9927,6 +9927,7 @@
   T("O Gemini não quis resumir este trecho.", "Gemini odmietol túto časť zhrnúť."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini kľúč odmietol. Skontrolujte kľúč Gemini v Nastaveniach."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Gemini kľúč odmietol. Uložte z telefónu iný."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google zamietol prístup ku Gemini. Skontrolujte obmedzenia kľúča, či je API aktívne, a povolenia a fakturáciu projektu."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "TV sprievodca sa otvorí okamžite"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "TV program zahŕňa všetky zapnuté účty v tomto profile."),

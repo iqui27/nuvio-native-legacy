@@ -35,6 +35,9 @@
 #include "juntos.h"
 #include "juntos_regras.h"
 #include "juntosui.h"
+// Fixtures do player podem omitir o Watch Together; sem weak aqui o endereco forte
+// vira aviso em -Werror.
+extern __attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 #include "nv_ticks.h"
 #include "conquistasdados.h"
 #include "legfontes.h"
@@ -456,7 +459,9 @@ static int    posVisSolto;   // 1 = ainda deslizando ate o alvo
 // The scrub strip's reel (seekrolo.h): alive while the strip is up.
 static SeekRolo rolo;
 
-static int   aberto = 0, saindo = 0, pediuSair = 0;
+// Os fios de busca do Simkl consultam aberto e mini enquanto a UI muda de modo.
+static _Atomic int aberto;
+static int   saindo = 0, pediuSair = 0;
 static unsigned dtsAvisoSessao; // New player session, not seek/retry/track change.
 #ifdef NV_DV_TRUEHD_TEST
 static NvDtsNotice truehdConvertedNotice;
@@ -837,7 +842,8 @@ static CatItem itemCanal;
 // MINI-PLAYER (PiP): o canal saiu da tela cheia mas segue no ar num canto.
 // `querMini` e o pedido do CH+/- feito dentro do PiP: so ele mantem a
 // miniatura na troca de canal — OK num canal (guia, home) volta a tela cheia.
-static int     mini, querMini;
+static _Atomic int mini;
+static int     querMini;
 // MINI NO GUIA (25/09/2026): a mesma sessao "mini", mas o destino e o
 // PREVIEW 800x450 do guia e nao o canto da tela, e sem moldura, etiqueta nem
 // dica — quem fura a superficie e desenha em volta e o guia. E o que faz o
@@ -6107,6 +6113,18 @@ static const char *perdiMensagem(int *pronto) {
   switch (res) {
     case PERDI_OK: *pronto = 1; return perdiTexto;
     case PERDI_CHAVE: return i18n("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.");
+    case PERDI_TEMPORARIO: return i18n("Tente novamente mais tarde");
+    case PERDI_NAO_ENCONTRADO:
+      snprintf(perdiTexto, sizeof perdiTexto, "%s · %s", PERDI_MODELO, i18n("Indisponível"));
+      return perdiTexto;
+    case PERDI_PROJETO: case PERDI_FATURAMENTO:
+    case PERDI_ACESSO: case PERDI_API_RESTRITA: case PERDI_REFERRER: case PERDI_IP:
+    case PERDI_ANDROID: case PERDI_IOS: case PERDI_API_DESATIVADA: {
+      const char *aviso = i18n("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.");
+      if (res == PERDI_ACESSO) return aviso;
+      snprintf(perdiTexto, sizeof perdiTexto, "%s\n%s", aviso, perdi_motivo(res));
+      return perdiTexto;
+    }
     case PERDI_COTA: return i18n("A cota da sua chave do Gemini acabou por agora. Tente mais tarde.");
     case PERDI_BLOQUEADO: return i18n("O Gemini não quis resumir este trecho.");
     case PERDI_REDE: return i18n("Sem resposta do Gemini. Confira a internet.");
@@ -9029,11 +9047,11 @@ void player_atualizar(float dt, Uint32 agora) {
       double pos = video_pos();
       if (!comVideo || !video_pronto() || ehCanal()) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
       else if (pos > vodPos + 0.05) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
-#ifdef NV_TPK
       // A seek BACK also moves: the position drops under vodPos and must not
-      // read as a stop (log of 23/10).
+      // read as a stop (log of 23/10). This is platform-independent: without
+      // it, a long backward seek on webOS/Android looks frozen until playback
+      // reaches the pre-seek position again and can trigger the auto-heal.
       else if (pos < vodPos - 0.5) { vodPos = pos; vodPosEm = agora; vodLogado = 0; }
-#endif
       // UMA linha por PARADA, nao por quadro: a condicao antiga tinha
       // `|| buf == 0`, e `buf` e o buffering AGORA — que continua 0 enquanto o
       // pipeline nao entrega nada. A propria linha reincidia no frame seguinte

@@ -1,7 +1,7 @@
 // "O que eu perdi?": o pedido ao Gemini, fora do fio da interface.
 // Um pedido por vez; um pedido novo (ou cancelar) descarta o anterior.
 // A chave so vive na memoria do fio e no cabecalho x-goog-api-key do POST
-// para PERDI_URL (Google). Nada aqui escreve log.
+// para PERDI_URL (Google). O log de erro contém só HTTP e motivo fixo.
 #ifndef NV_PERDIFIO_H
 #define NV_PERDIFIO_H
 #include "perdi.h"

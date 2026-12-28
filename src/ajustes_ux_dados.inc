@@ -133,6 +133,8 @@ static void uxValorTexto(int op, int v, char *buf, size_t tam) {
   } else if (o->tipo == OP_NUMERO) {
     snprintf(buf, tam, "%d%s", v, o->sufixo ? o->sufixo : "");
     return;
+  } else if (op == AJ_TRAILER_AUDIO) {
+    texto = i18n(rotuloTrailerAudio(v));
   } else if (op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2) {
     const char *cod = ling_opcao_codigo(v >= 0 && v < ling_opcao_n() ? v : 0);
     texto = !cod || !cod[0] ? "Da conta" : !strcmp(cod, "*") ? "Todas"

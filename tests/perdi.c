@@ -67,8 +67,40 @@ int main(void) {
   { char c[40]; assert(perdi_resposta(200, ok, c, sizeof c) == PERDI_OK); assert(strlen(c) < sizeof c);
     for (size_t i = 0; c[i]; i++) if (((unsigned char)c[i] & 0xE0) == 0xC0) assert(((unsigned char)c[i + 1] & 0xC0) == 0x80); }
   // Erros.
-  assert(perdi_resposta(400, "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\"}}", r, sizeof r) == PERDI_CHAVE);
-  assert(perdi_resposta(403, "{}", r, sizeof r) == PERDI_CHAVE);
+  assert(perdi_resposta(400, "{\"error\":{\"code\":400,\"message\":\"API key not valid. Please pass a valid API key.\",\"status\":\"INVALID_ARGUMENT\"}}", r, sizeof r) == PERDI_CHAVE && !r[0]);
+  assert(perdi_resposta(400, "{\"error\":{\"message\":\"API_KEY_INVALID\"}}", r, sizeof r) == PERDI_CHAVE && !r[0]);
+  assert(perdi_resposta(400, "{\"error\":{\"message\":\"API key restrictions prevent this request\"}}", r, sizeof r) == PERDI_ERRO && !r[0]);
+  assert(perdi_resposta(401, "{\"error\":{\"status\":\"UNAUTHENTICATED\"}}", r, sizeof r) == PERDI_CHAVE && !r[0]);
+  assert(perdi_resposta(403, "{}", r, sizeof r) == PERDI_ACESSO && !r[0]);
+  assert(perdi_resposta(403, "{\"error\":{\"status\":\"PERMISSION_DENIED\",\"message\":\"The API key lacks permission for this resource\"}}", r, sizeof r) == PERDI_ACESSO && !r[0]);
+  assert(perdi_resposta(403, "{\"error\":{\"message\":\"Requests from this IP are blocked\",\"status\":\"PERMISSION_DENIED\"}}", r, sizeof r) == PERDI_ACESSO && !r[0]);
+  assert(perdi_resposta(403, "{\"error\":{\"message\":\"Your API key was reported as leaked. Please use another API key.\"}}", r, sizeof r) == PERDI_CHAVE);
+  assert(perdi_resposta(400, "{\"error\":{\"message\":\"API key restriction\",\"status\":\"PERMISSION_DENIED\"}}", r, sizeof r) == PERDI_ACESSO);
+  assert(perdi_resposta(400, "{\"error\":{\"message\":\"API key\",\"status\":\"FAILED_PRECONDITION\"}}", r, sizeof r) == PERDI_PROJETO);
+  assert(perdi_resposta(400, "{\"error\":{\"message\":\"API key\"}}", r, sizeof r) == PERDI_ERRO);
+  assert(perdi_resposta(402, NULL, r, sizeof r) == PERDI_FATURAMENTO);
+  assert(perdi_resposta(400, "{\"error\":{\"status\":\"FAILED_PRECONDITION\",\"message\":\"Please enable billing\"}}", r, sizeof r) == PERDI_FATURAMENTO);
+  assert(perdi_resposta(503, NULL, r, sizeof r) == PERDI_TEMPORARIO);
+  assert(perdi_resposta(404, "{\"error\":{\"status\":\"NOT_FOUND\"}}", r, sizeof r) == PERDI_NAO_ENCONTRADO);
+  {
+    const struct { const char *reason; PerdiResultado esperado; } casos[] = {
+      { "API_KEY_INVALID", PERDI_CHAVE }, { "SERVICE_DISABLED", PERDI_API_DESATIVADA },
+      { "API_KEY_SERVICE_BLOCKED", PERDI_API_RESTRITA }, { "API_KEY_IP_ADDRESS_BLOCKED", PERDI_IP },
+      { "API_KEY_HTTP_REFERRER_BLOCKED", PERDI_REFERRER }, { "API_KEY_ANDROID_APP_BLOCKED", PERDI_ANDROID },
+      { "API_KEY_IOS_APP_BLOCKED", PERDI_IOS }, { "BILLING_DISABLED", PERDI_FATURAMENTO },
+      { "RESOURCE_QUOTA_EXCEEDED", PERDI_COTA }, { "API_KEY_DESCONHECIDA", PERDI_ACESSO }
+    };
+    for (size_t i = 0; i < sizeof casos / sizeof casos[0]; i++) {
+      char erro[512];
+      snprintf(erro, sizeof erro, "{\"error\":{\"status\":\"PERMISSION_DENIED\",\"message\":\"privado\","
+               "\"details\":[{\"metadata\":{\"reason\":\"API_KEY_INVALID\"}},"
+               "{\"@type\":\"type.googleapis.com/google.rpc.ErrorInfo\",\"reason\":\"%s\"}]}}", casos[i].reason);
+      PerdiResultado res = perdi_resposta(403, erro, r, sizeof r);
+      assert(res == casos[i].esperado && !r[0]);
+      assert(!strstr(perdi_motivo(res), "privado") && !strstr(perdi_motivo(res), "DESCONHECIDA"));
+    }
+    assert(!strcmp(perdi_motivo(PERDI_IP), "API_KEY_IP_ADDRESS_BLOCKED"));
+  }
   assert(perdi_resposta(429, "{\"error\":{\"code\":429}}", r, sizeof r) == PERDI_COTA);
   assert(perdi_resposta(0, NULL, r, sizeof r) == PERDI_REDE);
   assert(perdi_resposta(500, "{}", r, sizeof r) == PERDI_ERRO);

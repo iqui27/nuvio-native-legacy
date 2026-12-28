@@ -9927,6 +9927,7 @@
   T("O Gemini não quis resumir este trecho.", "Gemini atsisakė apibendrinti šią dalį."),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Gemini atmetė raktą. Patikrinkite Gemini raktą Nustatymuose."),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Gemini atmetė raktą. Išsaugokite kitą telefonu."),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "„Google“ uždraudė prieigą prie „Gemini“. Patikrinkite rakto apribojimus, ar API įjungta, taip pat projekto leidimus ir atsiskaitymą."),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "TV vadovas atsidaro akimirksniu"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "TV gidas apima visas šiame profilyje įjungtas paskyras."),

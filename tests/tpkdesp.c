@@ -44,14 +44,26 @@ int main(void) {
   assert(!strcmp(ler(), "oculto\n"));
   printf("ok  so a linha de janela (sem Etapa) grava oculto\n");
 
-  // 3. Desligar: so a tecla chega antes de a TV matar o processo.
+  // 3. Firmware que esconde a janela sem OnPause: a Etapa ja e a prova.
+  // Sem esta forma, a saida em segundo plano voltava a contar como queda se a
+  // linha [janela] ficasse presa na fila do host ou o processo fosse morto antes.
+  zerar();
+  tpkdesp_linha("[etapa] host note main-window visible=False t=22.7s calls=1200 frames=1180 paused=False @22.66s");
+  assert(!strcmp(ler(), "oculto\n"));
+  tpkdesp_linha("[etapa] host note main-window visible=True t=35.0s calls=1600 frames=1580 paused=False @34.96s");
+  assert(!strcmp(ler(), ""));
+  tpkdesp_linha("[etapa] host note gl-window visible=False t=42.0s calls=1900 frames=1880 paused=False @41.96s");
+  assert(!strcmp(ler(), ""));
+  printf("ok  Etapa da principal escondida grava; GL sozinho nao prova fundo\n");
+
+  // 4. Desligar: so a tecla chega antes de a TV matar o processo.
   zerar();
   tpkdesp_tecla("XF86PowerOff");
   tpkdesp_linha("[etapa] host note gl-window focus=False t=120.1s calls=5887 frames=5757 paused=False @120.05s");
   assert(!strcmp(ler(), "oculto\n"));
   printf("ok  PowerOff grava oculto\n");
 
-  // 4. Escondeu e voltou: a marca sai (uma queda depois disso e queda).
+  // 5. Escondeu e voltou: a marca sai (uma queda depois disso e queda).
   zerar();
   tpkdesp_linha("[etapa] host note pause t=363.9s calls=16824 frames=16614 paused=True @363.89s");
   tpkdesp_linha("[janela] principal visivel=True t=400.0s");
@@ -61,7 +73,7 @@ int main(void) {
   assert(!strcmp(ler(), ""));
   printf("ok  voltar a janela ou outra tecla apaga o oculto\n");
 
-  // 5. Saida limpa gravada pelo app vence.
+  // 6. Saida limpa gravada pelo app vence.
   zerar();
   { FILE *f = fopen(arq, "wb"); fputs("fim\n", f); fclose(f); }
   tpkdesp_linha("[janela] saida: principal escondida t=231.1s");
@@ -69,7 +81,15 @@ int main(void) {
   assert(!strcmp(ler(), "fim\n"));
   printf("ok  fim nunca e sobrescrito\n");
 
-  // 6. Linhas comuns nao mexem em nada.
+  // 7. O rastro reenviado da sessao anterior nao decide a despedida desta.
+  zerar();
+  tpkdesp_linha("[etapa-anterior] host note main-window visible=False t=22.7s calls=1200 frames=1180 paused=False @22.66s");
+  tpkdesp_linha("[etapa-anterior] host note pause t=363.9s calls=16824 frames=16614 paused=True @363.89s");
+  tpkdesp_linha("[etapa-anterior] host note terminate t=364.4s calls=16824 frames=16614 paused=True @364.36s");
+  assert(!strcmp(ler(), ""));
+  printf("ok  etapa-anterior nao mascara queda nova\n");
+
+  // 8. Linhas comuns nao mexem em nada.
   zerar();
   tpkdesp_linha("[janela] gl visivel=True t=1286.6s");
   tpkdesp_linha("[tv] modelo=X tizen=9.0 host=api11");

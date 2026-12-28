@@ -1648,25 +1648,15 @@ static int lerPagina(const GFonte *f, int fl, int skip, int *novos) {
 // With no filter rules, later pages cannot change a full final visible list.
 // Count eligible rows without applying caps or discarding staging candidates.
 static int sCotaCompleta(void) {
-  int nc = 0, n = 0, visiveis[G_CATEGORIAS_MAX];
   if (sInventarioCat[0]) return sInventarioMais;
   if (sFltLive.modo != GF_TODAS || sFltLive.nCat || sFltLive.nCan || sPendentes || sCategoriasTemOcultas()) return 0;
-  // The scan can only reach the ceiling after that many candidates exist;
-  // checking it here avoids quadratic work on large interleaved lists.
+  // At most one category per candidate. Don't recount every category for
+  // every remaining channel once a large playlist fills the TV's quota.
+  _Static_assert(G_CANDIDATOS_MAX <= G_CATEGORIAS_MAX, "candidate categories must fit");
   if (sNCanais < sTeto) return 0;
-  for (int i = 0; i < sNCanais; i++) {
-    const GCanal *g = &sCanais[i];
-    int j;
-    // Suggestions can still move a channel into or out of an admitted row.
-    if (g->sug && ajustes_livetv_sugerir()) return 0;
-    for (j = 0; j < nc && visiveis[j] != g->cat; j++) {}
-    if (j == nc) {
-      if (nc == G_CATEGORIAS_MAX) continue;
-      visiveis[nc++] = g->cat;
-    }
-    if (++n >= sTeto) return 1;
-  }
-  return 0;
+  if (ajustes_livetv_sugerir())
+    for (int i = 0; i < sTeto; i++) if (sCanais[i].sug) return 0;
+  return 1;
 }
 static int carregarCatalogo(const GFonte *f, int fl) {
   int ok = 0;
@@ -1840,7 +1830,10 @@ static int m3uCanal(const LtvM3uCanal *m, void *u) {
   if (!g) g = "Outros";
   gi = sGrupoInfo(x->fl, g, 1);
   sLtvF[x->fl].total++;
-  if (x->nsel && !(semCat && ajustes_livetv_sugerir()) && !nomeNaLista(g, x->sel, x->nsel)) { if (gi >= 0) sLtvF[x->fl].gi[gi].entra = 0; return 1; }
+  if (!sInventarioCat[0] && x->nsel && !(semCat && ajustes_livetv_sugerir()) && !nomeNaLista(g, x->sel, x->nsel)) {
+    if (gi >= 0) sLtvF[x->fl].gi[gi].entra = 0;
+    return 1;
+  }
   // ID ESTAVEL sem a URL (que pode ter token que muda e credencial): tvg-id,
   // nome e grupo. Repetido exato e o mesmo canal duas vezes na lista.
   snprintf(chave, sizeof chave, "%s|%s|%s", m->tvgId, m->nome, g);
@@ -2088,9 +2081,16 @@ static const char *lStr(CLeitor *l, char *buf, size_t n) {
   return buf;
 }
 
+static int cacheGrupoPedido(const GFonteLtv *fonte, const char *grupo, const char *const *sel, int ns) {
+  if (sInventarioCat[0]) return !strcmp(grupo, sInventarioCat);
+  if (ns && !nomeNaLista(grupo, sel, ns)) return 0;
+  if (sCategoriasTemOcultas() && sCategoriaOcultaFonte(fonte, grupo)) return 0;
+  return !guiafiltro_cat_oculta(&sFltLive, grupo);
+}
+
 // Le a fonte `chave` do disco PARA O STAGING (do fio, ou do arranque com o fio
 // parado). Devolve quantos canais entraram, -1 sem cache que sirva.
-static int cacheFonteLer(const char *chave) {
+static int cacheFonteLerModo(const char *chave, int exigirCobertura) {
   char nome[64], caminho[600], *b = NULL;
   long n = 0;
   FILE *fp;
@@ -2123,12 +2123,31 @@ static int cacheFonteLer(const char *chave) {
   if (!l.ok || identity != cacheIdentidade(chave)) { free(b); return -1; }
   lStr(&l, s1, sizeof s1); lStr(&l, s2, sizeof s2); lStr(&l, s3, sizeof s3);
   if (!l.ok || nc < 0 || ngi < 0) { free(b); return -1; }
+  // A lista salva pode conter apenas o prefixo que coube ou os grupos
+  // escolhidos na carga anterior. Confira a cobertura antes de tocar no staging.
+  int parcial = exigirCobertura && nc < total && (tipo == LTV_XTREAM || tipo == LTV_M3U);
+  GFonteLtv fonte = {.tipo = tipo};
+  snprintf(fonte.chave, sizeof fonte.chave, "%s", chave);
+  const LtvPref *pref = parcial ? ltv_pref(chave, 0) : NULL;
+  const char *sel[256];
+  int ns = pref ? ltv_pref_grupos(pref, sel, 256) : 0;
+  long long pedidos = 0, disponiveis = 0;
+  int grupoOmitido = 0;
   CLeitor check = l;
   for (i = 0; i < ngi && check.ok; i++) {
-    lStr(&check, s1, sizeof s1); (void)lInt(&check); (void)lInt(&check);
+    lStr(&check, s1, sizeof s1);
+    long long quantidade = lInt(&check);
+    long long entra = lInt(&check);
+    if (parcial && quantidade > 0 && quantidade <= INT_MAX && cacheGrupoPedido(&fonte, s1, sel, ns)) {
+      pedidos += quantidade;
+      if (!entra) grupoOmitido = 1;
+    }
   }
+  // Uma M3U com duplicatas tambem tem nc < total, mesmo sem corte ou selecao.
+  int conferir = parcial && (cortada || grupoOmitido);
   for (i = 0; i < nc && check.ok; i++) {
     lStr(&check, s1, sizeof s1); (void)lInt(&check);
+    if (conferir && cacheGrupoPedido(&fonte, s1, sel, ns)) disponiveis++;
     for (int k = 0; k < 10; k++) lStr(&check, s1, sizeof s1);
     (void)lInt(&check);
     if (versao >= 5) lStr(&check, s1, sizeof s1);
@@ -2140,6 +2159,10 @@ static int cacheFonteLer(const char *chave) {
     for (int k = 0; k < 5; k++) lStr(&check, s1, sizeof s1);
   }
   if (!check.ok || check.p != check.fim) { free(b); return -1; }
+  if (conferir && disponiveis < pedidos && (sInventarioCat[0] || disponiveis < sTeto - sNCanais)) {
+    free(b);
+    return -1;
+  }
   l.p = b + 10 * sizeof(long long);
   lStr(&l, s1, sizeof s1); lStr(&l, s2, sizeof s2); lStr(&l, s3, sizeof s3);
   // A chave vem do nome do arquivo; o tipo e o nome de exibicao, de dentro.
@@ -2183,6 +2206,10 @@ static int cacheFonteLer(const char *chave) {
   return sNCanais - antes;
 }
 
+static int cacheFonteLer(const char *chave) {
+  return cacheFonteLerModo(chave, 0);
+}
+
 static int cacheFonteFresca(const char *chave) {
   char nome[64], path[600];
   long long header[10];
@@ -2194,7 +2221,7 @@ static int cacheFonteFresca(const char *chave) {
   if (!readable) return 0;
   if (catsnap_needs_fetch(header[0] == GC_MAGIA, header[1] == GC_VERSAO ? CATSNAP_VERSION : 0,
         header[8] == cacheIdentidade(chave), header[9] != cargaSnapshotStamp, header[7], time(NULL))) return 0;
-  return cacheFonteLer(chave) >= 0;
+  return cacheFonteLerModo(chave, 1) >= 0;
 }
 
 static void cacheGravar(void) {

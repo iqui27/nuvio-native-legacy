@@ -282,12 +282,11 @@ int main(void) {
     memcpy(emb, sal, sizeof sal); }
 
 
-  // Full list: Usar como, Atraso, Desligada, then one group per language:
-  // preferred (pt, en), then add-on languages (es).
+  // #1306: opening Todas from Recommended still respects the language filter.
   focarChave("mais"); tecla(SDLK_RETURN);
-  assert(mais && nLinhasV == 3 + 3 + 1 && linhas[nLinhasV - 1].tipo == LR_BUSCAR);
+  assert(mais && nLinhasV == 3 + 2 + 1 && linhas[nLinhasV - 1].tipo == LR_BUSCAR);
   assert(linhas[3].tipo == LR_IDIOMA && mesmoGrupo(linhas[3].idioma, "pt"));
-  assert(mesmoGrupo(linhas[4].idioma, "en") && mesmoGrupo(linhas[5].idioma, "es"));
+  assert(mesmoGrupo(linhas[4].idioma, "en"));
   char key[96], missing[96], gpt[96];
   snprintf(gpt, sizeof gpt, "m|g|%s", chaveIdioma("pt"));
   focarChave(gpt); tecla(SDLK_RETURN); assert(ver && mais);
@@ -415,6 +414,7 @@ int main(void) {
   // Settings explicit full list; without preference P4a still opens clean 3-section view.
   escolhidaEmb = -99; escolhidasExt = 0;
   todas = 1; legendasui_abrir(); assert(mais);
+  assert(mesmoGrupo(linhas[5].idioma, "es"));
   assert(tecla(SDLK_ESCAPE) == LEGUI_FECHAR);
   todas = 0; ling_local_legenda("*"); legendasui_abrir(); assert(!mais);
   assert(escolhidaEmb == -99 && !escolhidasExt);
@@ -577,6 +577,7 @@ int main(void) {
   { MkvFaixa fx[] = {{.tipo = 17, .codec = "S_HDMV/PGS", .idioma = "eng"},
                      {.tipo = 17, .codec = "S_HDMV/PGS", .idioma = "por"},
                      {.tipo = 17, .codec = "S_HDMV/PGS", .idioma = "spa"}};
+    todas = 1;
     nAdd = 0; addVersao++; ativaEmb = -1; alvo = 0; mais = 1; escolhidaEmb = -99;
     nEmb = faixasmkv_acrescentar_imagem(emb, 0, 8, fx, 3); assert(nEmb == 3);
     montarLinhas();
@@ -594,7 +595,7 @@ int main(void) {
       }
       assert(achou && escolhidaEmb == i);
     }
-    mais = ver = 0; }
+    todas = mais = ver = 0; }
 
   // 06/11: inside a language the top source is the automatic pick: embedded
   // ASS before SRT before PGS, and it is listed once.
@@ -617,12 +618,12 @@ int main(void) {
     addon(0, "sv", "A", "", "https://h.invalid/s1"); addon(1, "fr", "A", "", "https://h.invalid/f1");
     addon(2, "fr", "A", "", "https://h.invalid/f2"); addon(3, "en", "A", "", "https://h.invalid/e1");
     addon(4, "sv", "A", "", "https://h.invalid/s2");
-    ling_local_legenda("en"); mais = 1; ver = 0; montarLinhas();
+    ling_local_legenda("en"); todas = mais = 1; ver = 0; montarLinhas();
     // en (preferred), then add-on languages by count (fr 2, sv 2 -> by name), Unknown, de (embedded only), then Buscar online
     assert(nLinhasV == 3 + 5 + 1 && linhas[nLinhasV - 1].tipo == LR_BUSCAR);
     assert(mesmoGrupo(linhas[3].idioma, "en"));
     assert(linhas[4].n == 2 && linhas[5].n == 2 && !chaveIdioma(linhas[6].idioma)[0] && mesmoGrupo(linhas[7].idioma, "de"));
-    mais = 0; }
+    todas = mais = 0; }
 
   // Same-count replacements, late MKV track numbers, and live-channel transitions.
   {

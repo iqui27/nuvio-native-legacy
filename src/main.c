@@ -9,6 +9,8 @@
 #include "anim.h"
 #include "animdt.h"
 #include "streams.h"
+#include "deeplink.h"   // deeplink_postar: deep link dos parametros de lancamento
+#include "js.h"         // js_texto
 #ifdef NV_DTS_DEBUG
 #include "dts/dts_engine.h"
 #include "dts/dts_pipeline.h"
@@ -127,6 +129,8 @@
 #include "trakt.h"
 #include "provnota.h"
 #include "player.h"
+#include "progresso.h"
+#include "simkl.h"
 #include "retomamorna.h"
 #include "ilha.h"
 #include "resolucao.h"
@@ -1209,6 +1213,10 @@ static void textoRitmo(Uint32 semGesto, int transicao) {
   }
 }
 
+static int simklTocando(void) {
+  return player_aberto() || player_mini_ativo();
+}
+
 int main(int argc, char **argv) {
   // Antes de qualquer fio: nenhum arquivo core.<pid> do tamanho do processo
   // na pasta do app (LG C1, ~400 MB por queda). Ver coreguarda.h.
@@ -1293,10 +1301,22 @@ int main(int argc, char **argv) {
   if (!getenv("XDG_RUNTIME_DIR")) setenv("XDG_RUNTIME_DIR", "/tmp/xdg", 1);
 
   // O SAM lanca o app passando o JSON de launch como argv[1], entao so tratamos
-  // argv[1] como caminho quando NAO for JSON.
+  // argv[1] como caminho quando NAO for JSON. Sendo JSON, pode trazer um deep
+  // link: o Nuvio TV oficial e o lado Tizen (#807) usam "contentTarget"; "url"
+  // tambem serve (docs/deeplink.md). O primeiro que casar vai para o roteador,
+  // que ignora em silencio o que nao for link valido (ver #1339). Falta ainda o
+  // relaunch com o app ja aberto, que depende do SDL no webOS.
   char dirBuf[512];
   const char *dirArte = NULL;
   if (argc > 1 && argv[1][0] != '{') dirArte = argv[1];
+  else if (argc > 1) {
+    // Um byte a mais: um link grande demais fica com DL_URL_MAX + 1 depois do
+    // corte e o parser o recusa inteiro, em vez de executar so o prefixo valido.
+    char link[DL_URL_MAX + 2];
+    if (js_texto_raiz(argv[1], "contentTarget", link, sizeof link) ||
+        js_texto_raiz(argv[1], "url", link, sizeof link))
+      deeplink_postar(link);
+  }
 #ifdef NV_ANDROID
   // Sem argv util no Android: o NuvioActivity exporta NUVIO_ARTE antes do SDL.
   if (!dirArte && getenv("NUVIO_ARTE") && getenv("NUVIO_ARTE")[0]) dirArte = getenv("NUVIO_ARTE");
@@ -2068,6 +2088,7 @@ int main(int argc, char **argv) {
   traktauth_carregar_perfil(perfis_ativo());
   simklauth_carregar_perfil(perfis_ativo());
   simklprox_fotos();
+  simklnova_fotos();
   NV_ETAPA("app_iniciar");
   arranque_etapa("app_iniciar");
   if (!app_iniciar(dirArte)) return 1;
@@ -2143,6 +2164,7 @@ int main(int argc, char **argv) {
   desc_tmdb(dirArte);
   desc_espera_addons_definir(esperaAddonsDaConta);
   { SimklProxListas l; desc_simkl_listas(&l); simklprox_listas(&l); }
+  simkl_novas(&(SimklNovas){ simklnova_cartoes, simklnova_passar, prog_oculto_vence, simklTocando, ajustes_cw_mostrar_nao_exibidos });
 #if defined(NV_DESKTOP_RELEASE) || defined(NV_LINUX_DESKTOP)
   if (!getenv("NUVIO_UI_PREVIEW") || strcmp(getenv("NUVIO_UI_PREVIEW"), "1"))
 #endif

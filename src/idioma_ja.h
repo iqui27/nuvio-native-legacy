@@ -9927,6 +9927,7 @@
   T("O Gemini não quis resumir este trecho.", "Geminiはこの部分の要約を拒否しました。"),
   T("O Gemini recusou a chave. Confira a Chave do Gemini em Ajustes.", "Geminiがキーを拒否しました。設定でGeminiのキーを確認してください。"),
   T("O Gemini recusou a chave. Salve outra pelo celular.", "Geminiがキーを拒否しました。スマホから別のキーを保存してください。"),
+  T("O Google negou acesso ao Gemini. Confira as restrições da chave, se a API está ativa e as permissões/cobrança do projeto.", "Google が Gemini へのアクセスを拒否しました。キーの制限、API の有効化、プロジェクトの権限と請求設定を確認してください。"),
   T("O Grande Truque", "The Prestige"),
   T("O Guia de TV abre na hora", "テレビガイドがすぐに開きます"),
   T("O Guia de TV reúne todas as contas ativadas deste perfil.", "番組表には、このプロフィールで有効なすべてのアカウントが表示されます。"),

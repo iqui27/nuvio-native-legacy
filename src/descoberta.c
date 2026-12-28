@@ -3659,6 +3659,15 @@ static int candidatoVence(const CatItem *novo, const CatItem *velho) {
   return ms > antes;
 }
 
+static void preservarNomeEpisodio(CatItem *destino, const CatItem *origem) {
+  if (destino->nomeEpisodio[0] || !origem->nomeEpisodio[0] ||
+      destino->temporada < 0 || destino->episodio <= 0 ||
+      destino->temporada != origem->temporada ||
+      destino->episodio != origem->episodio) return;
+  snprintf(destino->nomeEpisodio, sizeof destino->nomeEpisodio, "%s",
+           origem->nomeEpisodio);
+}
+
 // Um candidato da fileira, com o que se sabe sobre QUANDO ele aconteceu.
 typedef struct { CatItem *item; long long ms; int ord; } Cand;
 
@@ -4015,8 +4024,12 @@ static int montarContinuar(CatItem *saida, int max) {
       if (mesmaObra(remotos[k], &doSimkl[i])) achou = k;
     if (achou < 0) { remotos[nR++] = &doSimkl[i]; continue; }
     repetidos++;
-    if (candidatoVence(&doSimkl[i], remotos[achou]))
+    if (candidatoVence(&doSimkl[i], remotos[achou])) {
+      preservarNomeEpisodio(&doSimkl[i], remotos[achou]);
       remotos[achou] = &doSimkl[i];
+    } else {
+      preservarNomeEpisodio(remotos[achou], &doSimkl[i]);
+    }
   }
   // D6: server progress joins every CW source selection. Keep the same
   // newest-wins and removal rules, without importing it into account storage.
@@ -11089,6 +11102,20 @@ static int preCede(const char *id) {
   return 1;
 }
 
+// The details started from a copy of the item that is seconds old. What was
+// watched and saved stays as the item has it NOW: a Continue watching card
+// rebuilt meanwhile went back to the episode it showed before.
+static void manterVisto(int i, CatItem *edit) {
+  CatItem v;
+  if (!cat_copiar_item(i, &v) || strcmp(v.imdb, edit->imdb)) return;
+  edit->temporada = v.temporada; edit->episodio = v.episodio; edit->tvdbEp = v.tvdbEp;
+  memcpy(edit->nomeEpisodio, v.nomeEpisodio, sizeof v.nomeEpisodio);
+  edit->progresso = v.progresso; edit->rewatch = v.rewatch; edit->retomadoMs = v.retomadoMs;
+  edit->restanteMin = v.restanteMin; edit->restanteSeg = v.restanteSeg;
+  edit->naLista = v.naLista; edit->naColecao = v.naColecao;
+  edit->fontes = v.fontes; edit->listaFontes = v.listaFontes;
+}
+
 static void *buscarEps(void *u) {
   EpPedido *pedido = epPedidoAtual();
   int alvoItem = pedido ? pedido->item : epItem;
@@ -11373,7 +11400,10 @@ static void *buscarEps(void *u) {
     // Publica texto, generos e temporadas antes do enriquecimento de imagens.
     edit.epsParciais = ehFilme ? 0 : epsParciaisDe(metaContarEpisodios(corpo, NULL), cat_n_episodios(alvoItem));
     alvoItem = epPublicacaoIniciar(alvoItem);
-    if (alvoItem >= 0) descCatAtualizar(cat_atualizar_item, alvoItem, &edit);
+    if (alvoItem >= 0) {
+      manterVisto(alvoItem, &edit);
+      descCatAtualizar(cat_atualizar_item, alvoItem, &edit);
+    }
     pthread_mutex_unlock(&epPedidoTrava);
     marco("detalhe: meta basico na tela");
     // A FICHA ESTA NA TELA: ESTE FIO JA NAO SEGURA O PROXIMO TITULO (R2). O que
@@ -11425,7 +11455,10 @@ static void *buscarEps(void *u) {
     // (T1 com 72 episodios em T1-T3: T2/T3 carregados e escondidos). As abas
     // ficam as que estao no item; o resto (elenco, arte, texto) e desta cauda.
     alvoItem = epPublicacaoIniciar(alvoItem);
-    if (alvoItem >= 0) descCatAtualizar(cat_atualizar_item_sem_abas, alvoItem, &edit);
+    if (alvoItem >= 0) {
+      manterVisto(alvoItem, &edit);
+      descCatAtualizar(cat_atualizar_item_sem_abas, alvoItem, &edit);
+    }
     pthread_mutex_unlock(&epPedidoTrava);
     if (descSessaoAtual())
       locDetalheGuardar(tituloAntes, sinopseAntes, logoAntes, &edit);

@@ -2613,7 +2613,7 @@ static const char *cbTrFonte(int k, int *qual) {
 #ifdef __EMSCRIPTEN__
   if (k > 0) return extras_trailer_yt(k)[0] ? extras_trailer_yt(k) : NULL;
 #endif
-  if (k == 0) u = trailerFonte(0, qual, 0, NULL);
+  if (k == 0) u = trailerFonte(0, qual, 0, NULL, NULL);
 #if defined(__APPLE__) || defined(NV_LINUX_DESKTOP)
   // So com o trailer falso dos testes (sem ele trailer_suportado e 0 aqui).
   if (!u && extras_trailer_yt(k)[0]) { u = extras_trailer_yt(k); *qual = TRF_YOUTUBE; }
@@ -2626,6 +2626,10 @@ static int cbTrPrevia(void) {
   return cbAtivo() && cbTrDono && nivel && cbSecao() == CB_TRAIL;
 }
 static void cbTrFechar(void) {
+#ifdef NV_TPK
+  trailerYoutubeCancelar();
+  trailerCartaoPend = -1;
+#endif
   if (cbTrDono && trailer_aberto()) trailer_fechar();
   cbTrDono = 0; cbTrUrl[0] = 0; cbTrAviso = 0.0f;
 }
@@ -2652,13 +2656,21 @@ static int cbTrTecla(SDL_Keycode k, int ok) {
   }
   if (ok == 2 && cbAcZ && !cbFo) { cbFoAbrir(CB_TRAIL); return 1; }
   if (ok == 2) {
+#ifdef NV_TPK
+    // A previa por titulo pode ter aberto antes de chegar o video no idioma pedido.
+    if ((!cbTrDono || cbTrQual != TRF_YOUTUBE) && trailerPrefereCartao(cbTrFoco) &&
+        (trailerfonte_yt_local() || extras_tpk_youtube_disponivel())) {
+      cbTrFechar();
+      tocarTrailerCheioSom(cbTrFoco, 1);
+    } else
+#endif
     // "Assistir com som": o video que ja toca vai para a tela cheia.
     if (cbTrDono && trailer_aberto() && !trailer_cheia() && cbTrUrl[0]) cbTrAbrir(cbTrUrl, cbTrQual, 1, 1);
     else {
       int q;
       const char *u = cbTrFonte(cbTrFoco, &q);
       if (u) cbTrAbrir(u, q, 1, 1);
-      else { cbTrFechar(); tocarTrailerCheio(cbTrFoco); }
+      else { cbTrFechar(); tocarTrailerCheioSom(cbTrFoco, 1); }
     }
     cbTrCheiaEm = SDL_GetTicks(); cbTrCheiaQuadro = 0;
     cbTrOsd = 0.0f; cbTrBarra = 0.0f; cbTrBarraV = 0.0f;
