@@ -540,6 +540,20 @@ static void cbLogo(float a) {
   GLuint tex = 0;
   if (a <= 0.002f) return;
   if (arq && !tex_falhou(arq)) tex = tex_obter_logo_larg(arq, CB_LOGO_WMAX);
+  if (tex && ajustes_pagina_corrida()) {
+    // Pagina corrida: mesmo peso para todo logo (11.000 px2, ate 280 x 72), na
+    // margem e na linha do relogio.
+    float asp = tex_aspecto(arq), h, w, fr, fg, fb;
+    if (asp <= 0.0f) asp = 1.0f;
+    h = sqrtf(11000.0f / asp); w = h * asp;
+    if (h > 72.0f) { h = 72.0f; w = h * asp; }
+    if (w > 280.0f) { w = 280.0f; h = w / asp; }
+    gfx_tex_aspect_atual = 0.0f;
+    gfx_rect((GfxRect){ 96.0f, 63.0f - h * 0.5f, w, h }, tex,
+             tex_logo_tom_unico(arq) == 1 || (tex_cor_fundo(arq, &fr, &fg, &fb) == 2 && tex_luminancia(arq) < 80) ? GFX_MARCA : GFX_TEXTO, 0, 0, 0, 0.0f,
+             GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    return;
+  }
   if (tex) {
     // Logo empilhado (duas linhas) em 36 de altura fica minusculo: a altura
     // cresce ate 60 para a marca ocupar perto de 200 de largura. Logo recortado
@@ -3978,6 +3992,8 @@ static void cbDetalhes(float a, float t) {
 }
 
 #include "vinil.h"
+#include "amigostitulo.h"
+#include "equipe.h"
 #include "cinemablista.inc"
 
 static void cbZerarSecoes(void) {

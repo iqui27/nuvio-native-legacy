@@ -86,3 +86,10 @@ O destaque segue Ajustes > Notas no titulo e a Ordem das notas, com no maximo tr
 - Musica: vinil saindo da capa, estrelas nas resenhas, "Ver faixas" e Apple Music abrem o painel do album, saiu "Ver todas".
 - Sem colecao: trailer grande. Mais como este: nota no cartaz (Trakt agora pede `extended=full,images`).
 - Falta: "Ver todos" dos episodios (serie) ainda abre a lista antiga; o desenho novo nao esta mais no canvas. Testes do repo nao foram rodados.
+
+## Terceira passada (29/12)
+
+- Logo no topo (corrida): area 11.000 px2, ate 280x72, x 96, centro y 63.
+- Sobre: creditos com foto (equipe.c), classificacao/ano/duracao/generos numa linha.
+- Progresso (`src/corrida_telas.inc`): cartao + anel; capitulos, fita (sem capitulos: 7 partes com fundos do titulo, sem Seekr e sem marcar creditos) ou linhas por temporada. Amigos: posicao so em serie; filme nao tem o minuto.
+- Sem musica / sem resenha / colecao sem trailers. "Vistos" da colecao nao existe: o anel mostra "Parte x de n".
