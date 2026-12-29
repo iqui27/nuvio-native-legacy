@@ -10,6 +10,8 @@
 // de quem nunca abriu o app) e a captura nao mexe no fileirasui.txt de quem
 // roda o teste.
 #include "ajustes.h"
+#include "equipamentos.h"
+#include "idioma.h"
 #include "nvtmp.h"
 #include "ajustes_ux.h"
 #include "atualizacao.h"
@@ -78,6 +80,7 @@ extern void ajustes_teste_ux_captura(int cenario);
 extern void atualizacao_teste_estado(int busca, const char *tag);
 extern int ajustes_teste_op_atualizar(void);
 extern int ajustes_teste_op_icone(int escolha);
+extern void ajustes_teste_equip_captura(int cenario, const EquipSonda *sonda, const char *horaTexto);
 extern int ajustes_teste_familia_previa(int op);
 extern void ajustes_teste_fonte_interface(int familia);
 extern void ajustes_teste_tema(int tema, int vidro);
@@ -554,6 +557,74 @@ int main(int argc, char **argv) {
       }
     }
     fclose(manifest);
+    goto fim_capturas;
+  }
+
+  if (getenv("NUVIO_SHOT_EQUIP")) {
+    static const char *const nomes[] = {
+      "01-inicio", "02-formatos", "03-tela", "04-acessorios",
+      "05-prefs", "06-detectar", "07-saidas", "08-teste",
+      "09-teste-51-modal", "10-resultados", "11-origem", "12-restaurar-modal"
+    };
+    EquipSonda s;
+    char hora[48];
+    memset(&s, 0, sizeof s);
+    s.plataforma = EQUIP_PLAT_ANDROID_TV;
+    snprintf(s.platRotulo, sizeof s.platRotulo, "Google TV");
+    s.telaW = 3840; s.telaH = 2160; s.telaHz = 60; s.uiW = 1920; s.uiH = 1080;
+    s.hdr10 = 1; s.dolbyVision = 1; s.hevc = 1; s.vp9 = 1; s.av1 = -1;
+    s.capTruehd = 1; s.capDts = 1; s.capDtshd = 1; s.capEac3 = 1; s.capAc3 = 1;
+    s.passthrough = 1; s.bitTruehd = 1; s.bitDtshd = 1; s.bitEac3 = 1;
+    s.tocando = 1;
+    snprintf(s.faixaCodec, sizeof s.faixaCodec, "Dolby TrueHD");
+    s.faixaCanais = 8; s.faixaHz = 48000;
+    s.saidasN = 3;
+    snprintf(s.saidas[0].id, sizeof s.saidas[0].id, "hdmi-earc-sala");
+    snprintf(s.saidas[0].nome, sizeof s.saidas[0].nome, "Living Room Soundbar");
+    s.saidas[0].conexao = EQUIP_CON_HDMI_EARC; s.saidas[0].origem = EQUIP_ORIG_SISTEMA; s.saidas[0].ativa = 1;
+    snprintf(s.saidas[1].id, sizeof s.saidas[1].id, "bt-fones");
+    snprintf(s.saidas[1].nome, sizeof s.saidas[1].nome, "Bluetooth Headphones");
+    s.saidas[1].conexao = EQUIP_CON_BLUETOOTH; s.saidas[1].origem = EQUIP_ORIG_SISTEMA; s.saidas[1].ativa = 0;
+    snprintf(s.saidas[2].id, sizeof s.saidas[2].id, "tv-interna");
+    snprintf(s.saidas[2].nome, sizeof s.saidas[2].nome, "%s", i18n("Alto-falantes da TV"));
+    s.saidas[2].conexao = EQUIP_CON_INTERNA; s.saidas[2].origem = EQUIP_ORIG_SISTEMA; s.saidas[2].ativa = 0;
+    s.acessN = 5;
+    s.acess[0].tipo = EQUIP_ACESS_CONTROLE; snprintf(s.acess[0].id, sizeof s.acess[0].id, "ctl");
+    snprintf(s.acess[0].nome, sizeof s.acess[0].nome, "%s", i18n("Controle da TV"));
+    snprintf(s.acess[0].estado, sizeof s.acess[0].estado, "%s", i18n("Em uso"));
+    snprintf(s.acess[0].conexao, sizeof s.acess[0].conexao, "%s", i18n("Sistema"));
+    snprintf(s.acess[0].atividade, sizeof s.acess[0].atividade, "%s", i18n("Agora"));
+    s.acess[0].conectado = 1;
+    s.acess[1].tipo = EQUIP_ACESS_CELULAR; snprintf(s.acess[1].id, sizeof s.acess[1].id, "cel-marina");
+    snprintf(s.acess[1].nome, sizeof s.acess[1].nome, "Marina's Phone");
+    snprintf(s.acess[1].estado, sizeof s.acess[1].estado, "%s", i18n("Online agora"));
+    snprintf(s.acess[1].conexao, sizeof s.acess[1].conexao, "%s", i18n("Rede local"));
+    snprintf(s.acess[1].atividade, sizeof s.acess[1].atividade, "%s", i18n("Agora"));
+    s.acess[1].conectado = 1; s.acess[1].revogavel = 1;
+    s.acess[2].tipo = EQUIP_ACESS_GAMEPAD; snprintf(s.acess[2].id, sizeof s.acess[2].id, "pad-1");
+    snprintf(s.acess[2].nome, sizeof s.acess[2].nome, "%s", i18n("Controle de jogos"));
+    snprintf(s.acess[2].estado, sizeof s.acess[2].estado, "%s", i18n("Nenhum conectado"));
+    snprintf(s.acess[2].conexao, sizeof s.acess[2].conexao, "Bluetooth");
+    snprintf(s.acess[2].atividade, sizeof s.acess[2].atividade, "—");
+    s.acess[3].tipo = EQUIP_ACESS_USB; snprintf(s.acess[3].id, sizeof s.acess[3].id, "usb-1");
+    snprintf(s.acess[3].nome, sizeof s.acess[3].nome, "%s", i18n("Armazenamento USB"));
+    snprintf(s.acess[3].estado, sizeof s.acess[3].estado, "42 GB / 64 GB");
+    snprintf(s.acess[3].conexao, sizeof s.acess[3].conexao, "USB");
+    snprintf(s.acess[3].atividade, sizeof s.acess[3].atividade, "%s", i18n("Montado"));
+    s.acess[3].conectado = 1;
+    s.acess[4].tipo = EQUIP_ACESS_AUDIO_EXT; snprintf(s.acess[4].id, sizeof s.acess[4].id, "hdmi-earc-sala");
+    snprintf(s.acess[4].nome, sizeof s.acess[4].nome, "%s", i18n("Áudio externo"));
+    snprintf(s.acess[4].estado, sizeof s.acess[4].estado, "Living Room Soundbar · HDMI eARC");
+    snprintf(s.acess[4].conexao, sizeof s.acess[4].conexao, "HDMI eARC");
+    snprintf(s.acess[4].atividade, sizeof s.acess[4].atividade, "%s", i18n("Em uso"));
+    s.acess[4].conectado = 1;
+    snprintf(hora, sizeof hora, "%s 21:20", i18n("Hoje às"));
+    quadrosCaptura = 45;
+    for (i = 0; i < (int)(sizeof nomes / sizeof *nomes); i++) {
+      ajustes_teste_equip_captura(i, &s, hora);
+      snprintf(nome, sizeof nome, "%s-eq-%s.png", saida, nomes[i]);
+      captura(nome, w);
+    }
     goto fim_capturas;
   }
 

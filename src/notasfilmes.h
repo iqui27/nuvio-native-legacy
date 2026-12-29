@@ -4,7 +4,7 @@
 // a linha nao aparece na tela, nunca um texto inventado.
 #ifndef NV_NOTASFILMES_H
 #define NV_NOTASFILMES_H
-enum { NOTA_ANTES = 0, NOTA_OLHE, NOTA_OUCA, NOTA_CURIOSIDADE, NOTA_N };
+enum { NOTA_ANTES = 0, NOTA_OLHE, NOTA_OUCA, NOTA_CURIOSIDADE, NOTA_PORQUE, NOTA_N };
 const char *nota_filme(const char *imdb, int campo);
 int nota_filme_tem(const char *imdb);
 // Creditos e duracao, da mesma fonte. Campo desconhecido = "" ou 0.

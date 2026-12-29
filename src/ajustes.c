@@ -1085,6 +1085,8 @@ typedef enum {
   // Forma dos cartoes (dono, 26/12/2026): o que "Automatico" quer dizer nas fileiras de
   // catalogo, do servidor e do Sense. A fileira que a pessoa mudou uma a uma nao muda.
   AJ_CARTAO_FORMA,
+  // Equipamentos e capacidades (Fluxo 08 · EQ A1..L6). Acao; append-only.
+  AJ_EQUIPAMENTOS,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2486,6 +2488,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Digitar pelo celular na busca",   V_BUSCA_CELULAR, 3),   // local: buscaCelularLocal
   ESC("Números do relógio",              V_RELOGIO_PESO, 2),    // local: relogioPesoLocal
   ESC("Forma dos cartões", V_FIL_FORMA, 8),             // local: formaCartoesLocal (26/12/2026)
+  ACAO("Equipamentos e capacidades"),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2959,6 +2962,7 @@ static const char *CHAVE[] = {
   "buscaCelularLocal",
   "relogioPesoLocal",
   "formaCartoesLocal",
+  "-equipamentos",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3169,6 +3173,9 @@ static void uxNotificar(const char *s);
 static int clAberta(void);                 // ajustes_r2_celular.inc
 static void clConectar(void), clFechar(void), clEvento(SDL_Keycode k);
 static const char *clResumo(void);
+static int eqModalAberta(void);            // ajustes_r2_equip.inc
+static void eqModalFechar(void), eqModalEvento(SDL_Keycode k), eqModalDesenhar(void), eqAtualizar(float dt), eqGarantir(int forcarSonda);
+static const char *eqResumo(void);
 static void lgTrazer(void);
 static const char *lgCopiaData(void);
 static const char *lgResumo(void);         // ajustes_r2_lugares.inc
@@ -3329,6 +3336,7 @@ static int valor[] = {
   0, /* buscaCelularLocal: Perguntar */
   0, /* relogioPesoLocal: Normal */
   0, /* formaCartoesLocal: Automatica (26/12/2026) */
+  0, /* equipamentos: acao */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3364,6 +3372,7 @@ static const int valorPadrao[] = {
   0, /* buscaCelularLocal: Perguntar */
   0, /* relogioPesoLocal: Normal */
   0, /* formaCartoesLocal: Automatica (26/12/2026) */
+  0, /* equipamentos: acao */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4603,6 +4612,7 @@ static int ajOpcaoDisponivel(int op) {
 #endif
   if (op == AJ_SESSAO_SALA || op == AJ_CEL_CONECTAR) return !edPerfil;
   if (op == AJ_TAILNET) return !edPerfil && tnHa();
+  if (op == AJ_EQUIPAMENTOS) return !edPerfil;
 #ifdef __EMSCRIPTEN__
   if (op == AJ_ARMAZENAMENTO || (op >= AJ_GRAV_LUGAR && op <= AJ_COPIA_TRAZER)) return 0;   // no .wgt nao ha disco do app para medir
 #else
@@ -9564,6 +9574,7 @@ static void pgLiberar(void);
 void ajustes_encerrar(void) {
   debFolhaFechar();
   if (clAberta()) clFechar();
+  if (eqModalAberta()) eqModalFechar();
 #ifndef NV_ANDROID
   // A later Settings editor must not inherit a cancelled font-URL prompt.
   ajFonteUrlOp = 0;
@@ -11382,6 +11393,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_TAILNET: return "Abre o NAS e o Jellyfin da sua casa de qualquer lugar, pela sua conta do Tailscale. Só o Nuvio entra nessa rede.";
     case AJ_COPIA_TRAZER: return "Aplica nesta TV a cópia mais nova do pendrive. Serve para quem trocou de TV.";
     case AJ_ARMAZENAMENTO: return "Mostra quanto espaço livre há nesta TV e no pendrive, e o que o Nuvio guarda em cada um. OK mede de novo.";
+    case AJ_EQUIPAMENTOS: return "Mostra a saída de áudio em uso, os formatos informados pela TV, a tela, os acessórios conectados e permite testar os canais de som.";
     case AJ_CEL_CONECTAR: return "Conecte o celular para digitar, buscar e controlar esta TV. A página do Nuvio abre no navegador, sem instalar nada, e você permite com o controle.";
     case AJ_SESSAO_SALA: return "A TV mostra um código. Cada pessoa entra pelo celular, sem instalar nada, e diz sim ou não aos mesmos títulos. A TV abre o primeiro em que todos disseram sim.";
     case AJ_NOVIDADES20: return "O tour do que mudou na 2.0, capítulo por capítulo, com o que vale neste aparelho. Abre do começo.";
@@ -13682,7 +13694,7 @@ static void ajustes_evento_ja(const SDL_Event *e) {
     if (isOk && e->key.repeat && triSegDesde) return;
     if (isOk && !e->key.repeat && !guiaAberto && !tourAberto && !apoioAberto && !teclado_aberto() &&
         !pfTela && !afCt.passo && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
-        !debFolhaOp && !clAberta() &&
+        !debFolhaOp && !clAberta() && !eqModalAberta() &&
         !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && triIlha == TRI_LISTA &&
         focoOp >= 0 && triSegElegivel(focoOp)) {
       Uint32 ts = e->key.timestamp ? e->key.timestamp : SDL_GetTicks();
@@ -13818,6 +13830,7 @@ static void eventoTela(const SDL_Event *e) {
   if (frAberta) { frEvento(k); return; }
   if (debFolhaOp) { if (triBladeLayout()) pgDebEvento(k); else debFolhaEvento(k); return; }
   if (clAberta()) { clEvento(k); return; }
+  if (eqModalAberta()) { eqModalEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
   if (filAberta) { if (triBladeLayout()) afFilEvento(k); else eventoFileiras(k); return; }
   if (triBuscaAuthEvento(k)) return;
@@ -13904,6 +13917,7 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_ARMAZENAMENTO) { lugares_medir(1); return; }
     if (focoOp == AJ_COPIA_TRAZER) { lgTrazer(); return; }
     if (focoOp == AJ_TAILNET) { tnOk(); return; }
+    if (focoOp == AJ_EQUIPAMENTOS) { eqGarantir(1); return; }
     if (focoOp == AJ_NOVIDADES20) { pediuNovidades20 = 1; return; }
     if (focoOp == AJ_APOIAR) { apoioAbrir(); return; }
     if (focoOp == AJ_ADDONS) { pediuAddons = 1; return; }
@@ -14193,6 +14207,7 @@ void ajustes_fontes_atualizar(void) {
 }
 void ajustes_atualizar(float dt, Uint32 agora) {
   okPasso();
+  eqAtualizar(dt);
 #ifndef NV_ANDROID
   // A trava infantil fecha a importacao de fonte como a troca de perfil.
   if (ajFonteUrlOp && (!nv_perfil_sessao_atual(ajFonteUrlSessao) || pfBloqueado())) {
@@ -15271,7 +15286,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_SAIR: case AJ_LOGIN_CODIGO:
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_ADDONS_LIGADO: case AJ_DEBRID_LIGADO: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
     case AJ_AMIGOS_PERFIS:
-    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: case AJ_ARMAZENAMENTO: case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: case AJ_TAILNET:
+    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: case AJ_ARMAZENAMENTO: case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: case AJ_TAILNET: case AJ_EQUIPAMENTOS:
       return AJPV_CONTA;
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL: case AJ_DIARIO_NUVEM:
       return AJPV_RASTREIO;
@@ -15675,6 +15690,7 @@ static void ajDesenharTudo(Uint32 agora) {
   if (apoioAberto) { if (triBladeLayout()) ajFolhaPedir(AF_APOIO, 0); else apoioDesenhar(); }
   if (byokEditorAberto && !triBladeLayout()) byokEditorDesenhar();
   if (triBladeLayout()) ajFolhaDesenhar(); else tfSumir(&ajFolha);
+  if (eqModalAberta()) { ponteiro_camada(); eqModalDesenhar(); }
   if (teclado_aberto() && !teclado_folha()) teclado_desenhar(agora);
 }
 

@@ -82,6 +82,7 @@ static const PsPagina PS_PAGINAS[] = {
   // Os itens destas vem do estado (psViva, ajustes_r2_lugares.inc).
   { "armazenamento", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "armusos", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "armliberar", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } },
   { "tailnet", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } },
+  { "equipamentos", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } },
   { "gravacao", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "gravrede", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "acertar", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } }, { "addons", "", "", -1, NULL, { { PS_NOTA, -1, -1, "" } } },
   { "celulares", "Seu celular junto da TV", "", -1, NULL, { { PS_BOTAO, AJ_CEL_CONECTAR, -1, "Conectar celular", NULL, "aj_plus" } } },   // os itens vem de clPagina
   { "servidor", "Servidor da sua conta", "Quase ninguém precisa mexer aqui.", -1, NULL, {

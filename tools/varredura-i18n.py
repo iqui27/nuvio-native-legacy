@@ -1155,6 +1155,14 @@ IGNORAR_POR_ARQUIVO = {
         "o que assistir", "sem ideia", "que veo", "que regarder", "nova colecao",
         "nova fileira", "me lembra de", "sobre o que e",
     },
+    "src/sensepeca.c": {
+        # Artigo tirado por semArtigo() ao comparar nomes de obras; nunca aparece.
+        "das ",
+    },
+    "src/sensepecaui.inc": {
+        # Preposição minúscula preservada por pcNome() ao capitalizar a pergunta; nunca aparece sozinha.
+        "dos",
+    },
     "src/sensebyok.c": {
         # Contrato do prompt interno e chaves JSON enviados ao provedor BYOK.
         'Responda APENAS com JSON valido sem markdown: '
@@ -1180,11 +1188,11 @@ IGNORAR_POR_ARQUIVO = {
         re.sub(r"\s+", " ", v[k][i]).strip()
         for v in (json.loads((RAIZ / "tools/notas-filmes.json").read_text(encoding="utf-8")).values()
                   if (RAIZ / "tools/notas-filmes.json").exists() else ())
-        for k in ("intro", "look", "listen", "note") if k in v for i in ("pt", "en")
+        for k in ("intro", "look", "listen", "note", "why") if k in v for i in ("pt", "en")
     } | {   # creditos: nomes de pessoas
         n for v in (json.loads((RAIZ / "tools/notas-filmes.json").read_text(encoding="utf-8")).values()
                     if (RAIZ / "tools/notas-filmes.json").exists() else ())
-        for k in ("direcao", "musica", "fotografia") for n in v.get("ficha", {}).get(k, [])
+        for k in ("direcao", "musica", "fotografia") for n in (*v.get("ficha", {}).get(k, []), " · ".join(v.get("ficha", {}).get(k, [])))
     },
     # Nomes de bloco do medidor de tempo da UI (APP_TEMPO -> log [ritmo-ui]), nunca tela.
     "src/app.c": {
@@ -1361,6 +1369,8 @@ def varrer():
     src = RAIZ / "src"
     arquivos = sorted(src.glob("*.c")) + sorted(src.rglob("*.inc"))
     for arq in sorted(arquivos):
+        if str(arq).endswith("src/sensepecafrase.c"):
+            continue                          # so palavras que o Sense procura na frase da pessoa; nada vai a tela
         # audioext_pt.inc: a coluna em portugues de chaves inglesas, lida so por idioma.c.
         if arq.name in ("idioma.c", "audioext_pt.inc"):
             continue

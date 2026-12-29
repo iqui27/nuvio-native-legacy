@@ -36,6 +36,7 @@ static int psDoMenu(int menu) {
   return 0;
 }
 #include "ajustes_r2_lugares.inc"
+#include "ajustes_r2_equip.inc"
 static Uint32 psVista;                        // a pagina estava na tela neste instante
 static float psHosp, psHospV, psEtA, psEtV;   // a cena de segundo nivel; as etapas na coluna
 static int psCenaTipo(void);
@@ -195,6 +196,7 @@ static int psEvento(SDL_Keycode k) {
   PsAl al[PS_AL_N];
   float alt, ms = 1e9f;
   int n, f, i, m = -1, dx = 0, dy = 0;
+  if (eqEh(psQuer())) return eqEvento(k);
   if (psAjuda) {
     if (psAjuda == PS_AJ_TRAKT) {
       int ops[3], total = psCompararAcoes(ops);
@@ -286,7 +288,7 @@ static void psAtualizar(float dt, int red, int abrindo) {
   psCenaAtualizar(dt, red);
   lgAtualizar(dt, red);
   lkAtualizar(dt, red);
-  if (!psAtiva()) { psAjuda = 0; psLink = 0; }
+  if (!psAtiva()) { psAjuda = 0; psLink = 0; if (!eqModalAberta()) eqPag = EQ_PAG_INICIO; }
   if (red || abrindo) { psL = q ? 1.0f : 0.0f; psLV = 0; }
   else psL = r2Mola(&psLV, psL, q ? 1.0f : 0.0f, dt, NV_MOTION_AJ_PAINEL_W);
   if (psAtiva() && !psAjuda && psNaPagina()) {
@@ -481,6 +483,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
   else if (psHosp > 0) return;   // a cena veio de uma lista: nao ha pagina por baixo
   if (!psPag || a * some <= 0.004f) return;
   a *= some;
+  if (eqEh(psPag)) { eqDesenhar(b, viva, a); return; }
   p = psPg(psPag);
   gfx_opacidade_grupo = gt * a * anim_mistura(0.8f, 1.0f, viva);
   ra = gfx_recorte_dentro(b.x, b.y, b.w, b.h);

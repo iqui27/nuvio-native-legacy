@@ -400,8 +400,8 @@ static void logo(const DetHeroDados *d, float a, GfxRect *onde) {
   }
 }
 
-static void metaLinha(const DetHeroDados *d, float a) {
-  float caixa = DH_CAIXA(vitrineAtiva ? 26 : NV_TXT_BODY_L_SIZE), x = colX(), my = metaY();
+static void metaLinha(const DetHeroDados *d, float a, float my) {
+  float caixa = DH_CAIXA(vitrineAtiva ? 26 : NV_TXT_BODY_L_SIZE), x = colX();
   x += textoEm(vitrineAtiva ? TXT_CB_22M : DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa,
                logoW() * 2.0f, a);
   if (vitrineAtiva && d->tmdb && d->tmdb[0]) {
@@ -444,6 +444,14 @@ static void metaLinha(const DetHeroDados *d, float a) {
       x += DHV_SRV_ICONE + (float)NV_SP_IN_BADGE;
       x += textoEm(est, NOME[p], NV_C_GLASS_FG_88, x, my, caixa, logoW(), a);
     } }
+}
+
+void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a) {
+  const DetHeroDados d = { .meta = meta, .tmdb = tmdb, .imdb = imdb };
+  const int anterior = vitrineAtiva;
+  vitrineAtiva = 1;
+  metaLinha(&d, a, 610);
+  vitrineAtiva = anterior;
 }
 
 static void etiqueta(const char *s, float x, float a) {
@@ -500,7 +508,7 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   if (a <= 0.002f) return;
   fimLinha = colX();
   logo(d, a, &s.logo);
-  metaLinha(d, a);
+  metaLinha(d, a, metaY());
   for (i = 0; i < DET_HERO_N; i++) {
     GfxRect r = s.botao[i];
     if (r.w <= 0.0f) continue;

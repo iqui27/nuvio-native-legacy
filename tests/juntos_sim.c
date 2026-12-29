@@ -246,6 +246,37 @@ static double p95(int i) {
   return erros[i][(int)(0.95 * (nErros[i] - 1))];
 }
 
+static int capturarChat(void *u, const char *j) {
+  snprintf((char *)u, 512, "%s", j);
+  return 0;
+}
+
+static void chatTvRegression(void) {
+  static JsMotor m;
+  JsPlayer p = {0};
+  JsEvento ev;
+  char enviado[512] = "", longo[202];
+  jsm_iniciar(&m, "p0", "test", "test", 'A', &p, capturarChat, enviado);
+  m.temSala = m.conectado = 1;
+  assert(!jsm_chat(&m, "a") && !jsm_digitando(&m));
+  m.sala.chatTv = 1;
+  m.conectado = 0;
+  assert(!jsm_chat(&m, "a") && !jsm_digitando(&m));
+  m.conectado = 1;
+  jsm_definir_infantil(&m, 1);
+  assert(!jsm_chat(&m, "a") && !jsm_digitando(&m) && !enviado[0]);
+  jsm_definir_infantil(&m, 0);
+  memset(longo, 'a', 201); longo[201] = 0;
+  assert(jsm_chat(&m, "") < 0 && jsm_chat(&m, longo) < 0 && !enviado[0]);
+  assert(jsm_digitando(&m) == 1 && !strcmp(enviado, "{\"t\":\"digitando\"}"));
+  assert(jsm_chat(&m, "\"Olá\"") == 1 && !strcmp(enviado, "{\"t\":\"chat\",\"txt\":\"\\\"Olá\\\"\"}"));
+  jsm_receber(&m, "{\"t\":\"digitando\",\"de\":\"p1\"}", 1);
+  assert(jsm_evento(&m, &ev) && ev.tipo == JSV_DIGITANDO && !strcmp(ev.quem, "p1"));
+  jsm_receber(&m, "{\"t\":\"chat\",\"de\":\"p1\",\"tv\":1,\"txt\":\"Oi\"}", 2);
+  assert(jsm_evento(&m, &ev) && ev.tipo == JSV_CHAT && ev.n == 1 && !strcmp(ev.txt, "Oi"));
+  puts("PASS: chat TV, digitando, escape, limite, perfil infantil e servidor sem suporte");
+}
+
 static void readinessRegression(void) {
   static JsMotor m;
   SimP p = { .vel = 100 };
@@ -283,6 +314,7 @@ int main(void) {
   JsPlayer jp = { spPos, spTocando, spPronto, spBuf, spDur, spPausar, spBuscar, spVel, NULL };
   const char *plats[N] = { "android", "lg", "wgt", "tpk" };
   char niveis[N] = { 'A', 'A', 'B', 'A' };
+  chatTvRegression();
   readinessRegression();
   depurar = getenv("JS_DEPURAR") != NULL;
   memset(&S, 0, sizeof S);
