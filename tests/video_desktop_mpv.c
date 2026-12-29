@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+void liveturbo_vivo(void) {}   // o turbo da TV ao vivo fica fora deste teste
 
 static SDL_Window *window;
 static void frame(void) {

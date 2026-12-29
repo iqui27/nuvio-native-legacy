@@ -263,6 +263,8 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 
 ## Pendências objetivas por bloco
 
+- TV ao vivo, revisão de [#1488](https://github.com/iqui27/nuvio-native-legacy/pull/1488) (`335b0776a`) sobre #1470. Correção empilhada em `devin/1798497699-siglas-classificacao`, commit `80a1e4364`. O teste de classificação via i18n encontrou quatro idiomas com colunas repetidas antes e zero depois. Varredura idêntica à base e testes de idioma e esportes passaram. Pendentes revisão nativa das siglas, capturas 1920×1080 e TV física.
+
 ### Próximas ações imediatas
 
 1. **Validação física/visual da fila mergeada:** executar as capturas externas 1920×1080 e os testes em Samsung/webOS/Android listados abaixo. O merge não substitui essa validação e nenhuma issue deve ser fechada sem evidência.
@@ -315,6 +317,11 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 - #1000, #765 e #1341 são casos WGT-only; WGT está descontinuado.
 - #1335 não reproduziu falha no fluxo atual `integracao/2.1`; o seletor adaptativo do Sense mudou. Só retomar se houver reprodução em Tizen físico.
 
+## Revisão host do Turbo da #1470 — 2026-12-28
+
+- A revisão de `64fe8c500` contra `72639a730` passou no portátil (33 PASS, 1 WARN de hex). Com 97 segmentos, o Turbo anunciava o primeiro após descartá-lo. O nono mapa HLS trocava o destino dos índices publicados.
+- Correção isolada em `devin/1798497267-turbo-hls-limits`, commit `769fecd0e`, para `feat/tv-ao-vivo-windows`. O teste `bash tests/liveturbo.sh` passou no Linux, inclusive com ASan/UBSan no binário de teste. Conferir reprodução direta nos limites com provedor real. A #1470 continua pendente de revisão visual e validação física.
+
 ## Infraestrutura de teste físico registrada no snapshot antigo
 
 Estas informações foram copiadas do snapshot de 2026-12-02 e **precisam ser revalidadas antes de uso**:
@@ -324,6 +331,10 @@ Estas informações foram copiadas do snapshot de 2026-12-02 e **precisam ser re
 - TCL Android TV (`192.168.1.34`, APK release): baseline `int5f2e-release/Nuvio-2.1.0-android.apk`, versão 2.1.0/20100.
 - A fila restaura a baseline depois de cada rodada. Relatórios e capturas ficam em `/Volumes/PlayportWork/nuvio-21/`.
 - Samsung: não há TV física na rede. Teste real depende de tester externo.
+
+## Revisão host do DVR da #1470 — 2026-12-28
+
+- D-19 em `64fe8c500` acusava choque com duas conexões e programas consecutivos. Correção `37ad479c2` em `devin/1798497612-dvr-choque-simultaneo` para `feat/tv-ao-vivo-windows`. O teste de regressão em `bash tests/dvrregra.sh` falhou antes e passou depois com ASan/UBSan. Pendente repetir o agendamento e o choque com provedor real em TV.
 
 ## Checklist obrigatório ao trocar de conta/agente
 

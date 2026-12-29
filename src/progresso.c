@@ -442,6 +442,7 @@ static int progGravarLocalVideo(const char *imdb, int temporada, int episodio,
 int prog_gravar_local_video(const char *imdb, int temporada, int episodio,
                             double posSeg, double durSeg, int tocou,
                             const char *videoId) {
+  if (imdb && !strncmp(imdb, "arq:", 4)) return 0;   // do arquivo do canal: o endereco vence
   return progGravarLocalVideo(imdb, temporada, episodio, posSeg, durSeg,
                               tocou, videoId);
 }

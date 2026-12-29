@@ -13,11 +13,14 @@ void g5ui_remove_source(void); // Active profile only; retain the setup page and
 int g5ui_active(void);
 void g5ui_focar_canal(const char *id);   /* the channel on air takes the page focus */
 int g5ui_camada_bloqueante(void);
-int g5ui_cobre_ilha(void);   /* 1: ilha global waits under the guide's own island */
+int g5ui_cobre_ilha(void);
+int g5ui_digitando(void);   /* 1 no passo dos dados do provedor, na TV */   /* 1: ilha global waits under the guide's own island */
 int g5ui_event(const SDL_Event *e);
 void g5ui_update(void);
 int g5ui_draw(void);
 int g5ui_changed(void);
+const char *g5ui_play_cabecalhos(void);   /* headers of the last g5ui_play URL ("" = none) */
+int g5ui_pediu_ajustes_tv(void);    /* the live TV page of the app settings (consumes) */
 int g5ui_pediu_minha_noite(void);   /* "Minha noite" chip (consumes) */
 int g5ui_livetv_diag_requested(char *canal, size_t n);
 int g5ui_play(CatItem *item, char *url, size_t cap);
@@ -37,9 +40,14 @@ const char *g5ui_play_alvo(void);
 int g5ui_play_recomecar(void);
 int g5ui_channel_allowed(const char *id, const char *name, const char *group, const char *source);
 int g5ui_check_channel(const CatItem *item);
+// PIN ja conferido pela lista do player (O-25): libera so este canal por `segundos`.
+void g5ui_liberar_canal(const char *id,const char *source,int segundos);
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source);
 int g5ui_live(const char *id, char *url, size_t cap);
 int g5ui_multiview_channel(CatItem *item);
+/* M-11: abre o Multiview ja com estes jogos, o do ar no quadro principal. */
+struct CanalListaJuntos;
+void g5ui_multiview_jogos(const struct CanalListaJuntos *j);
 int g5ui_preview_sem_som(void);
 int g5ui_m3u_channels(G5Item *out, int cap);
 const char *g5ui_xmltv(void);

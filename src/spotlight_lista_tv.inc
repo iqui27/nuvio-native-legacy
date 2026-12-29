@@ -189,8 +189,7 @@ static void tvArte(const Linha *l, GfxRect r, float raio, float a) {
       else tvLadrilho(r, r.h * .5f, "aj_user-round", r.h * .5f, a);
       break;
     case L_CANAL:
-      tvLadrilho(r, raio, NULL, 0, a);
-      guia_logo_desenhar(l->arte, l->t1, r, r.w * .72f, r.h * .72f, .965f, a);
+      guia_logo_placa(l->arte, l->t1, r, raio, 0.0f, l >= lin && l < lin + nLin ? animLin[l - lin] : 0.0f, a);
       break;
     case L_CATALOGO: case L_ADDON: case L_AJUSTE: case L_GUIA:
       tvLadrilho(r, raio, l->icone, fminf(SP_R(96), r.h * .5f), a);

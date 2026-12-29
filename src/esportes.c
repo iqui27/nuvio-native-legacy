@@ -27,6 +27,7 @@ typedef struct {
   EspParticipante *times;
   EspClassif *classif;
   EspEstatistica *stats;
+  EspLance *lances; int nLances;
   char url[500], arquivo[160], time[100], idioma[8];
 } EspJob;
 static EspLiga *ligas;
@@ -44,6 +45,8 @@ static unsigned classifGeracao;
 static EspJob *classifJob(void);
 static EspEstatistica stats[ESP_MAX_STATS];
 static int nStats, statsPedido, statsModalidade = -1, statsIdioma = -1;
+static EspLance lances[ESP_MAX_LANCES];
+static int nLances;
 static char statsLiga[80], statsEventoId[100];
 static time_t statsDesde;
 static unsigned statsGeracao;
@@ -62,7 +65,10 @@ typedef struct { int linha, n, estado, dia, visivel; time_t desde, instante; uns
 static EspFileira *catalogo;
 static int nCatalogo, catalogoAtivo, catalogoPreferido=-1, catalogoIdioma=-1, catalogoAtualizar;
 static unsigned catalogoGeracao, catalogoFeitos, catalogoUso;
-static EspRowCache rowCache[8];
+#ifndef ESP_FILEIRAS_CACHE
+#define ESP_FILEIRAS_CACHE 16   /* a Agenda junta ligas de varios esportes */
+#endif
+static EspRowCache rowCache[ESP_FILEIRAS_CACHE];
 static int eventosModalidade=-1, eventosIdioma=-1;
 static char eventosLiga[80];
 static EspRowCache *cacheLiga(int m,const char *id);
@@ -94,7 +100,7 @@ static unsigned hash(const char *s) {
 static void soltar(EspJob *j) {
   if (!j) return;
   free(j->ligas); free(j->eventos); free(j->noticias); free(j->times);
-  free(j->classif); free(j->stats); free(j);
+  free(j->classif); free(j->stats); free(j->lances); free(j);
 }
 void esportes_cancelar(void) {
   geracao++;soltar(fila);fila=NULL;
@@ -268,7 +274,7 @@ static void *buscar(void *arg) {
     long long t = strtoll(cache, NULL, 10), idade = (long long)time(NULL) - t;
     unsigned chave = 0; char *espaco = strchr(cache, ' ');
     if (espaco) chave = (unsigned)strtoul(espaco + 1, NULL, 16);
-    if (nl && chave == hash(j->url) && idade >= 0 && idade < ((j->tipo == 1 || j->tipo == 5) ? 86400 : (j->tipo == 10 ? 300 : 60))) corpo = nl + 1;
+    if (nl && chave == hash(j->url) && idade >= 0 && idade < ((j->tipo == 1 || j->tipo == 5) ? 86400 : (j->tipo == 10 ? 300 : j->tipo == 11 ? 25 : 60))) corpo = nl + 1;
   }
   struct timespec fetched={0};
   if(corpo){
@@ -290,7 +296,9 @@ static void *buscar(void *arg) {
     if(j->tipo==11) {
       j->stats=calloc(ESP_MAX_STATS,sizeof *j->stats);
       if(j->stats)j->n=esportes_estatisticas_ler(corpo,j->stats,ESP_MAX_STATS);
-      j->erro=!j->stats;
+      j->lances=calloc(ESP_MAX_LANCES,sizeof *j->lances);
+      if(j->lances)j->nLances=esportes_lances_ler(corpo,j->lances,ESP_MAX_LANCES);
+      j->erro=!j->stats || !j->lances;
     } else if(j->tipo==10) {
       j->classif=calloc(ESP_MAX_CLASSIF,sizeof *j->classif);
       if(j->classif)j->n=esportes_classificacao_ler(corpo,j->classif,ESP_MAX_CLASSIF);
@@ -392,7 +400,7 @@ void esportes_passo(void) {
     atomic_store_explicit(&pronto, 0, memory_order_release); ocupado = 0; ocupadoTipo = 0;
     if(j && j->tipo==11) {
       if(j->geracao==statsGeracao && j->perfil==perfil && nv_perfil_sessao_atual(perfil)) {
-        if(!j->erro){nStats=j->n;if(nStats>0)memcpy(stats,j->stats,(size_t)nStats*sizeof *stats);statsDesde=time(NULL);}
+        if(!j->erro){nStats=j->n;if(nStats>0)memcpy(stats,j->stats,(size_t)nStats*sizeof *stats);nLances=j->nLances;if(nLances>0)memcpy(lances,j->lances,(size_t)nLances*sizeof *lances);statsDesde=time(NULL);}
         revisao++;
       }
     } else if(j && j->tipo==10) {
@@ -528,9 +536,9 @@ void esportes_pedir_estatisticas(int modalidade, const EspLiga *liga, const char
   char *sep = strchr(evClean, ':');
   if (sep && sep > evClean) *sep = 0;
   if (modalidade == statsModalidade && idioma == statsIdioma && !strcmp(liga->id, statsLiga) &&
-      !strcmp(evClean, statsEventoId) && statsDesde && time(NULL) - statsDesde < 60) return;
+      !strcmp(evClean, statsEventoId) && statsDesde && time(NULL) - statsDesde < 25) return;
   if (modalidade != statsModalidade || idioma != statsIdioma || strcmp(liga->id, statsLiga) || strcmp(evClean, statsEventoId)) {
-    nStats = 0; statsDesde = 0; statsGeracao++;
+    nStats = nLances = 0; statsDesde = 0; statsGeracao++;
   }
   statsModalidade = modalidade; statsIdioma = idioma;
   snprintf(statsLiga, sizeof statsLiga, "%s", liga->id);
@@ -540,6 +548,8 @@ void esportes_pedir_estatisticas(int modalidade, const EspLiga *liga, const char
 
 int esportes_estatisticas_carregando(void) { return statsPedido || (ocupado && ocupadoTipo == 11); }
 int esportes_estatisticas_n(void) { return nStats; }
+int esportes_lances_n(void) { return nLances; }
+const EspLance *esportes_lance(int i) { return i >= 0 && i < nLances ? &lances[i] : NULL; }
 const EspEstatistica *esportes_estatistica_item(int i) { return i >= 0 && i < nStats ? &stats[i] : NULL; }
 int esportes_erro(void) { return erro; }
 unsigned esportes_revisao(void) { return revisao; }
@@ -685,7 +695,7 @@ int esportes_favoritos_erro(void){return erroFav;}
  * Requests reuse the foreground worker, without an extra thread or fanout. */
 static void limparCatalogo(void) {
   free(catalogo);catalogo=NULL;nCatalogo=0;catalogoFeitos=0;catalogoIdioma=-1;
-  for(int i=0;i<8;i++){free(rowCache[i].eventos);memset(&rowCache[i],0,sizeof rowCache[i]);rowCache[i].linha=-1;}
+  for(int i=0;i<ESP_FILEIRAS_CACHE;i++){free(rowCache[i].eventos);memset(&rowCache[i],0,sizeof rowCache[i]);rowCache[i].linha=-1;}
 }
 static int chaveLiga(int m,const char *id,char *out,size_t n) {
   if(!esportes_modalidade(m)||!id||!idSeguro(id))return 0;
@@ -715,13 +725,13 @@ void esportes_catalogo_iniciar(int m,int atualizar) {
   int idioma=ajustes_idioma();
   if(idioma!=catalogoIdioma){catalogoGeracao++;limparCatalogo();catalogoIdioma=idioma;revisao++;}
   catalogoAtivo=1;catalogoPreferido=m;catalogoAtualizar=atualizar;
-  if(atualizar){catalogoFeitos=0;for(int i=0;i<8;i++){rowCache[i].desde=0;rowCache[i].dia=0;}}
+  if(atualizar){catalogoFeitos=0;for(int i=0;i<ESP_FILEIRAS_CACHE;i++){rowCache[i].desde=0;rowCache[i].dia=0;}}
 }
 int esportes_catalogo_n(void){return nCatalogo;}
 int esportes_catalogo_modalidade(int i){return i>=0 && i<nCatalogo?catalogo[i].modalidade:-1;}
 const EspLiga *esportes_catalogo_liga(int i){return i>=0 && i<nCatalogo?&catalogo[i].liga:NULL;}
 static EspRowCache *rowObter(int linha) {
-  for(int i=0;i<8;i++)if(rowCache[i].linha==linha)return &rowCache[i];
+  for(int i=0;i<ESP_FILEIRAS_CACHE;i++)if(rowCache[i].linha==linha)return &rowCache[i];
   return NULL;
 }
 static EspRowCache *cacheLiga(int m,const char *id) {
@@ -740,13 +750,13 @@ static void cacheEventos(const EspJob *j) {
   else if(r->dia>7)r->desde=time(NULL);
 }
 void esportes_catalogo_suspender(void){catalogoAtivo=0;esportes_catalogo_visiveis();}
-void esportes_catalogo_visiveis(void){for(int i=0;i<8;i++)rowCache[i].visivel=0;}
+void esportes_catalogo_visiveis(void){for(int i=0;i<ESP_FILEIRAS_CACHE;i++)rowCache[i].visivel=0;}
 void esportes_catalogo_pedir(int linha) {
   if(linha<0 || linha>=nCatalogo)return;
   int m=catalogo[linha].modalidade;if(!esportes_habilitado(m)||!esportes_liga_habilitada(m,catalogo[linha].liga.id))return;
   EspRowCache *r=rowObter(linha);
   if(!r){
-    for(int i=0;i<8;i++)if(!rowCache[i].visivel && (!r || rowCache[i].uso<r->uso))r=&rowCache[i];
+    for(int i=0;i<ESP_FILEIRAS_CACHE;i++)if(!rowCache[i].visivel && (!r || rowCache[i].uso<r->uso))r=&rowCache[i];
     if(!r)return;
     free(r->eventos);memset(r,0,sizeof *r);r->linha=linha;
   }
@@ -755,6 +765,7 @@ void esportes_catalogo_pedir(int linha) {
 }
 int esportes_catalogo_eventos_n(int i){EspRowCache *r=rowObter(i);return r?r->n:0;}
 const EspEvento *esportes_catalogo_evento(int i,int e){EspRowCache *r=rowObter(i);return r && e>=0 && e<r->n?&r->eventos[e]:NULL;}
+int esportes_catalogo_buscando(void){for(int i=0;i<ESP_FILEIRAS_CACHE;i++)if(rowCache[i].visivel && !rowCache[i].dia && !rowCache[i].desde)return 1;return 0;}
 int esportes_catalogo_estado(int i){EspRowCache *r=rowObter(i);return r?r->estado:0;}
 int esportes_catalogo_carregando(void) {
   if(!catalogoAtivo)return 0;
@@ -767,7 +778,7 @@ static EspJob *catalogoJob(void) {
   if(m<0 || !esportes_habilitado(m) || (catalogoFeitos&(1u<<m)))
     for(m=0;m<esportes_modalidades_n();m++)if(esportes_habilitado(m) && !(catalogoFeitos&(1u<<m)))break;
   /* Each newly visible row gets its default scoreboard before date expansion. */
-  for(int i=0;i<8;i++)if(rowCache[i].visivel && !rowCache[i].desde && rowCache[i].linha>=0 && rowCache[i].linha<nCatalogo &&
+  for(int i=0;i<ESP_FILEIRAS_CACHE;i++)if(rowCache[i].visivel && !rowCache[i].desde && rowCache[i].linha>=0 && rowCache[i].linha<nCatalogo &&
       esportes_habilitado(catalogo[rowCache[i].linha].modalidade) &&
       esportes_liga_habilitada(catalogo[rowCache[i].linha].modalidade,catalogo[rowCache[i].linha].liga.id) && (slot<0 || rowCache[i].dia<rowCache[slot].dia))slot=i;
   if(slot>=0 && (!rowCache[slot].dia || m==esportes_modalidades_n())) {

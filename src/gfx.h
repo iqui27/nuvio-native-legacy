@@ -362,7 +362,11 @@ typedef enum {
   GFX_HERO_DUO = 78,    // troca do destaque: as duas artes e o veu numa passada opaca
   // O cristal do Fluxo 07: nivel em `foco`, forma em `parx`, lado em px em `pary`.
   GFX_CRISTAL_F07 = 79,
-  GFX_NMODOS = 80
+  // Placa de logo numa passada: a marca recortada (gfx_janela_atual) sobre uCor,
+  // que segue ate os cantos. parx inverte tudo e pary so a marca (claro <-> escuro,
+  // com a cor mantida). Ver guia_logo_placa.
+  GFX_LOGO = 80,
+  GFX_NMODOS = 81
 } GfxModo;
 
 
@@ -569,6 +573,7 @@ void gfx_snap_comecar(void);   // redireciona o desenho para o snapshot
 void gfx_snap_terminar(void);   // volta para a tela
 int  gfx_snap_vazio(int *maxCanal);   // 1 = o snapshot (alvo ligado) saiu preto
 void gfx_snap_desenhar(void);  // pinta o snapshot ocupando a tela toda
+void gfx_snap_desenhar_veu(float r, float g, float b, float forca); // o mesmo, ja com o veu, numa passada so
 void gfx_snap_encerrar(void);
 int  gfx_snap_ativo(void);     // 1 enquanto o desenho vai para o snapshot
 // Cresce a cada gfx_snap_comecar: quem guardou algo no FBO sabe se outro

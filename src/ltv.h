@@ -157,6 +157,7 @@ void ltv_urls_carregar(int perfil);
 int  ltv_urls_copiar(LtvUrl *out, int max);
 int  ltv_urls_adicionar(int tipo, const char *nome, const char *url);   // indice ou -1
 void ltv_urls_remover(int i);
+int  ltv_urls_trocar(int i, const char *url);   // mesma posicao e mesmo nome; 0 = URL invalida ou repetida
 int  ltv_urls_de_texto(const char *t, LtvUrl *out, int max);
 size_t ltv_urls_texto(const LtvUrl *v, int n, char *dst, size_t tam);
 // "host" da URL para a tela (sem usuario, senha, caminho nem consulta).

@@ -1985,6 +1985,9 @@ const char *proxyts_resolver(const char *url, char *buf, size_t n) {
 int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
   (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return -1;
 }
+int  proxyts_dvr_iniciar_arquivo(const char *url, const char *cabs, const char *arquivoSaida, int durS) {
+  (void)url; (void)cabs; (void)arquivoSaida; (void)durS; return -1;
+}
 int  proxyts_dvr_ativo(int slot) { (void)slot; return 0; }
 int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
   (void)slot; if (out) memset(out, 0, sizeof *out); return 0;
@@ -1997,6 +2000,9 @@ int  proxyts_dvr_parte(int slot, int i, char *out, size_t n, unsigned long long 
 #elif defined(_WIN32)
 int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
   (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return -1;
+}
+int  proxyts_dvr_iniciar_arquivo(const char *url, const char *cabs, const char *arquivoSaida, int durS) {
+  (void)url; (void)cabs; (void)arquivoSaida; (void)durS; return -1;
 }
 int  proxyts_dvr_ativo(int slot) { (void)slot; return 0; }
 int  proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
@@ -2039,6 +2045,8 @@ typedef struct {
   unsigned long long bytes;
   long long inicioEm;
   long long fimEpoch;
+  int durS;                      // > 0 = trecho do arquivo do canal
+  double feitoS;
   char url[1024];
   char cabs[512];
   char arquivo[512];
@@ -2344,6 +2352,109 @@ static void dvrParseM3u8(const char *txt, const char *base, DvrHlsLista *out) {
   }
 }
 
+// --- do arquivo do canal --------------------------------------------------------
+typedef struct { DvrSinkCtx c; uint64_t pular, recebido; } DvrArqCtx;
+// O servidor recomeca do inicio a cada conexao: o que ja foi gravado e pulado.
+static int dvrArqSink(const char *d, size_t n, void *u) {
+  DvrArqCtx *a = (DvrArqCtx *)u;
+  if (a->c.s->parar) return 0;
+  if (a->pular) {
+    size_t k = a->pular < n ? (size_t)a->pular : n;
+    a->pular -= k; d += k; n -= k;
+    if (!n) return 1;
+  }
+  if (!dvrSinkCb(d, n, &a->c)) return 0;
+  a->recebido += n;
+  return 1;
+}
+static void dvrArqErro(DvrCapSlot *s, const char *msg) {
+  pthread_mutex_lock(&dvrCapTrava);
+  if (!s->erro) { s->erro = 1; snprintf(s->erroMsg, sizeof s->erroMsg, "%s", i18n(msg)); }
+  pthread_mutex_unlock(&dvrCapTrava);
+}
+// Um pedaco inteiro, com novas tentativas. 1 = chegou, 0 = desistiu, -1 = e uma playlist.
+static int dvrArqPedaco(DvrCapSlot *s, const char *url, const char *const *cabs, int sondar, int prazo) {
+  uint64_t tem = 0;
+  int parado = 0;
+  while (!s->parar && !s->erro && parado < 5) {
+    DvrArqCtx a = { { s, sondar && !tem, 0, {0}, 0, 0 }, tem, 0 };
+    int st = 0;
+    long long b = 0;
+    int ok = rede_baixar_fluxo(url, prazo, cabs, dvrArqSink, &a, 0, &st, &b);
+    if (a.c.detectouHls) return -1;
+    if (s->parar || s->erro) return 0;
+    if (a.c.checandoHls && a.c.probeN && !dvrEscrever(s, a.c.probeBuf, a.c.probeN)) return 0;
+    tem += a.recebido;
+    if (ok && st >= 200 && st < 300 && tem) return 1;
+    if (st == 404 || st == 410) return 0;
+    parado = a.recebido ? 0 : parado + 1;
+    if (!dvrDormirPasso(s, 1000 + 1000 * parado)) return 0;
+  }
+  return 0;
+}
+static void dvrArquivo(DvrCapSlot *s, const char *const *cabs) {
+  char url[1024];
+  long long ultimo = -1;
+  int falhas = 0, perdidos = 0, hls;
+  snprintf(url, sizeof url, "%s", s->url);
+  hls = strstr(url, ".m3u8") != NULL;
+  if (!hls) {
+    int k = dvrArqPedaco(s, url, cabs, 1, 24 * 3600);
+    if (k == 1 || s->parar) return;
+    if (!k) { dvrArqErro(s, "O canal não entregou este trecho"); return; }
+  }
+  while (!s->parar && !s->erro) {
+    long mlen = 0;
+    RedeMedida md = {0};
+    RedeControle ctl = { 4 * 1024 * 1024, &s->parar };
+    char *txt = rede_baixar_bin_medido_controle(url, 15, cabs, &ctl, &mlen, &md), *p, melhor[1024] = "";
+    long long seq = 0;
+    long bw = -1, melhorBw = -1;
+    double dur = 0;
+    int fim = 0, alvo = 4, novos = 0, mestre = 0;
+    if (txt && mlen > 0) { char *t = realloc(txt, (size_t)mlen + 1); if (t) { txt = t; txt[mlen] = 0; } else { free(txt); txt = NULL; } }
+    if (!txt || mlen <= 0 || !strstr(txt, "#EXTM3U")) {
+      free(txt);
+      if (++falhas >= 4) { dvrArqErro(s, "O canal não entregou este trecho"); return; }
+      if (!dvrDormirPasso(s, 1500)) return;
+      continue;
+    }
+    falhas = 0;
+    for (p = txt; *p && !s->parar && !s->erro; ) {
+      char *f = strpbrk(p, "\r\n"), *prox = f ? f + 1 : p + strlen(p);
+      if (f) *f = 0;
+      if (!strncmp(p, "#EXT-X-TARGETDURATION:", 22)) { alvo = atoi(p + 22); if (alvo < 1 || alvo > 30) alvo = 4; }
+      else if (!strncmp(p, "#EXT-X-MEDIA-SEQUENCE:", 22)) seq = atoll(p + 22);
+      else if (!strncmp(p, "#EXT-X-ENDLIST", 14)) fim = 1;
+      else if (!strncmp(p, "#EXT-X-STREAM-INF:", 18)) { const char *b = strstr(p, "BANDWIDTH="); mestre = 1; bw = b ? atol(b + 10) : 0; }
+      else if (!strncmp(p, "#EXTINF:", 8)) dur = strtod(p + 8, NULL);
+      else if ((!strncmp(p, "#EXT-X-KEY:", 11) && !strstr(p, "METHOD=NONE")) || !strncmp(p, "#EXT-X-MAP:", 11)) {
+        dvrArqErro(s, "Este canal usa um formato que o Nuvio não consegue guardar");
+      } else if (*p && *p != '#') {
+        char seg[1024];
+        dvrUrlJuntar(url, p, seg, sizeof seg);
+        if (mestre) { if (bw >= 0 && bw >= melhorBw) { melhorBw = bw; snprintf(melhor, sizeof melhor, "%s", seg); } bw = -1; }
+        else {
+          if (seq > ultimo) {
+            if (!dvrArqPedaco(s, seg, cabs, 0, 60)) { if (!s->parar && ++perdidos > 8) dvrArqErro(s, "O canal não entregou este trecho"); }
+            else perdidos = 0;
+            ultimo = seq; novos++;
+            pthread_mutex_lock(&dvrCapTrava); s->feitoS += dur; pthread_mutex_unlock(&dvrCapTrava);
+            if (s->feitoS >= s->durS) { free(txt); return; }   // o endereco segue ate o ao vivo
+          }
+          seq++;
+        }
+      }
+      p = prox;
+    }
+    free(txt);
+    if (melhor[0]) { if (!strcmp(melhor, url)) return; snprintf(url, sizeof url, "%s", melhor); continue; }
+    if (fim || s->parar || s->erro) return;
+    if (!novos && ++perdidos > 20) return;   // parou de andar: fica o que chegou
+    if (!dvrDormirPasso(s, alvo * 500)) return;
+  }
+}
+
 static void *dvrCapFio(void *u) {
   DvrCapSlot *s = (DvrCapSlot *)u;
   char cabBuf[512];
@@ -2369,7 +2480,8 @@ static void *dvrCapFio(void *u) {
   memset(vistos, 0, sizeof vistos);
   rede_parar_quando(dvrCapPararCb, s);
 
-  while (!s->parar && (s->fimEpoch <= 0 || (long long)time(NULL) < s->fimEpoch)) {
+  if (s->durS > 0) dvrArquivo(s, cabs);
+  while (s->durS <= 0 && !s->parar && (s->fimEpoch <= 0 || (long long)time(NULL) < s->fimEpoch)) {
     if (!modoHls) {
       DvrSinkCtx ctx = { s, !recebeu, 0, {0}, 0, 0 };
       int status = 0;
@@ -2479,7 +2591,7 @@ static void *dvrCapFio(void *u) {
   return NULL;
 }
 
-int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
+static int dvrIniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch, int durS) {
   int idx = -1;
   if (!url || !url[0] || !arquivoSaida || !arquivoSaida[0]) return -1;
   pthread_mutex_lock(&dvrCapTrava);
@@ -2516,6 +2628,7 @@ int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSa
     s->ativo = 1;
     s->inicioEm = (long long)time(NULL);
     s->fimEpoch = fimEpoch;
+    s->durS = durS;
     snprintf(s->url, sizeof s->url, "%s", url);
     snprintf(s->cabs, sizeof s->cabs, "%s", cabs ? cabs : "");
     snprintf(s->arquivo, sizeof s->arquivo, "%s", arquivoSaida);
@@ -2529,6 +2642,13 @@ int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSa
   }
   pthread_mutex_unlock(&dvrCapTrava);
   return idx + 1;
+}
+
+int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
+  return dvrIniciar(url, cabs, arquivoSaida, fimEpoch, 0);
+}
+int proxyts_dvr_iniciar_arquivo(const char *url, const char *cabs, const char *arquivoSaida, int durS) {
+  return durS > 0 ? dvrIniciar(url, cabs, arquivoSaida, 0, durS) : -1;
 }
 
 void proxyts_dvr_reserva(int slot, const char *arquivo) {
@@ -2573,6 +2693,8 @@ int proxyts_dvr_estado(int slot, ProxytsDvrEstado *out) {
   out->bytes = dvrSlots[i].bytes;
   out->nPartes = dvrSlots[i].nPartes;
   out->inicioEm = dvrSlots[i].inicioEm;
+  out->durS = dvrSlots[i].durS;
+  out->feitoS = (int)dvrSlots[i].feitoS;
   snprintf(out->url, sizeof out->url, "%s", dvrSlots[i].url);
   snprintf(out->arquivo, sizeof out->arquivo, "%s", dvrSlots[i].arquivo);
   snprintf(out->erroMsg, sizeof out->erroMsg, "%s", dvrSlots[i].erroMsg);

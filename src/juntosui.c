@@ -3,6 +3,9 @@
 // Detalhe D-01), Trilha B (juntosui_player.inc: Player P-01..P-23), folhas
 // pre-sala (FOLHA/CODIGO) e pedido de entrada F09 (CAMADA_PEDIDO, prazo 30 s).
 #include "juntosui.h"
+#ifdef _WIN32
+void app_cena_congelar(void);
+#endif
 #include "juntos_mov.h"
 #include "juntos_regras.h"
 #include "juntosui_priv.h"
