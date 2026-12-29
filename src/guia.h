@@ -23,6 +23,7 @@
 #include "catalogo.h"
 #include "guiav5.h"
 #include "epg.h"
+#include "iptvfontes.h"
 #include <stdint.h>
 #include "gfx.h"   /* GfxRect de guia_logo_desenhar */
 
@@ -235,6 +236,12 @@ int guia_fonte_ligada(int i);
 int guia_fonte_playback_permitida(const char *base);
 int guia_fonte_alternar(int i);
 int guia_fonte_remover(int i);
+// Vai a rede so por esta fonte; as outras ficam com a lista que tem.
+int guia_fonte_recarregar(int i);
+// A conta IPTV por tras da fonte; 0 quando ela e addon ou lista por URL.
+int guia_fonte_conta_ler(int i, IptvConta *o);
+int guia_fonte_url_ler(int i, char *url, size_t n);
+int guia_fonte_url_trocar(int i, const char *url, char *nova, size_t n);
 int guia_vod_item(int i,G5Item *out);
 const char *guia_vod_origem(const char *source);
 int  guia_canal_campos(int i, const char **id, const char **nome, const char **logo,

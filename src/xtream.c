@@ -1035,6 +1035,21 @@ void xtream_formato_canal_funcionou(const char *id, const char *url) {
   unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return;
   unsigned a = usarFonte(f); xtream_formato_funcionou(url); usarFonte(a);
 }
+// Editar a conta sem devolver a senha a tela: sai so servidor e usuario, e uma
+// senha vazia na volta quer dizer "a que ja estava".
+void xtream_fonte_dados(unsigned id, char *server, unsigned ns, char *user, unsigned nu) {
+  char p[sizeof ((FonteContexto *)0)->senha_];
+  unsigned a = usarFonte(id); xtream_dados_copiar(server, ns, user, nu, p, sizeof p); usarFonte(a);
+  memset(p, 0, sizeof p);
+}
+int xtream_fonte_definir(unsigned id, const char *s, const char *u, const char *p) {
+  char sv[sizeof ((FonteContexto *)0)->servidor_], us[sizeof ((FonteContexto *)0)->usuario_], pw[sizeof ((FonteContexto *)0)->senha_];
+  unsigned a = usarFonte(id);
+  xtream_dados_copiar(sv, sizeof sv, us, sizeof us, pw, sizeof pw);
+  int r = xtream_conta_definir(s, u, p && *p ? p : pw);
+  usarFonte(a); memset(pw, 0, sizeof pw);
+  return r;
+}
 void xtream_fonte_esquecer(unsigned id) {
   unsigned a = usarFonte(id); xtream_esquecer(); usarFonte(a);
 }

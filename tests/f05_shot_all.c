@@ -1836,7 +1836,7 @@ int main(int argc, char **argv) {
       captura_guia(w, dir, FP[i].nome, 40);
       if (!strcmp(FP[i].tela, "parental-lista")) { rules_mode = 0; pr_listar(); focus = PR_LINHA; pr_ativar(PR_LINHA); captura_guia(w, dir, "FP-categorias-pin", 40); pr_ativar(PR_LINHA); }
       if (!i) {
-        focus = 103; sources_remove = 0; captura_guia(w, dir, "FP-fontes-remover", 40); sources_remove = -1;
+        focus = 103; fn_ativar(103); captura_guia(w, dir, "FP-fontes-remover", 45); pg_tras();
         focus = 205; fn_ativar(205); fn_seta(SDLK_DOWN); captura_guia(w, dir, "FP-fontes-categorias", 45); go("fontes-gerenciar");
         snprintf(draft.xmltv, sizeof draft.xmltv, "https://exemplo.net/guia.xml");
         go("fontes-xmltv"); fx.estado = 2; fx.com0 = 1392; focus = 50; captura_guia(w, dir, "FP-xmltv-ok", 40);
