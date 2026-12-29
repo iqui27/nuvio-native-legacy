@@ -3744,13 +3744,12 @@ void ajustes_abrir_na_secao(int s) { if (s >= 0 && s < nSecoes) secAtual = s; }
 // nove categorias, e nao a quinta linha de uma delas.
 static int focoIndice = 1;
 int ajustes_foco_no_indice(void) { return focoIndice; }
-// ACOES QUE APAGAM pedem o OK DUAS vezes: o primeiro arma, qualquer outra
-// tecla desarma. "Sair da conta" apaga sessao, addons e progresso desta TV (um
-// OK errado custava um novo login por QR); remover o portal Stalker ou o
-// Xtream apaga uma credencial que foi digitada letra a letra no D-pad.
-// `sairArmado` guarda QUAL linha esta armada (0 = nenhuma; nenhuma das tres
-// e a opcao 0 do enum).
-static int sairArmado;
+// Na TV, sair da conta abre uma confirmação com "Continuar conectado" selecionado.
+// Nas demais ações destrutivas, o primeiro OK arma a linha em sairArmado
+// e o segundo confirma. Zero indica que não há confirmação pendente.
+static int sairArmado, sairConfirmar;
+static int perguntaSair(void) { return sairArmado == AJ_SAIR && r2Ativo(); }
+
 static int pedeConfirmacao(int op) {
   return op == AJ_SAIR || op == AJ_IPTV_REMOVER || op == AJ_STALKER_LIMPAR || op == AJ_XTREAM_LIMPAR || op == AJ_M3U_LIMPAR || op == AJ_JF_SAIR ||
          op == AJ_EM_SAIR || op == AJ_PX_SAIR ||
@@ -3876,6 +3875,7 @@ static int uxBuscaLocal;
 static void uxVoltarBusca(void);
 static Folha ajFolha;   // a folha da TV (ajustes_folha.inc)
 static int afSujo = 1;
+static void sairFoco(int sim, int b) { (void)b; sairConfirmar = sim; afSujo = 1; }
 static int ajFolhaAbrindo(void), afVinculoEvento(SDL_Keycode k, int erro), afBuscaTeclado(int r);
 static int triBladeLayout(void);
 static void afFilEvento(SDL_Keycode k), afAtualizar(float dt);
@@ -10039,7 +10039,7 @@ static const char *textoLeitura(int op) {
   }
   if (op == AJ_NUVIO_BACKEND_URL) {
     static char recUrl[400];
-    return nv_rec_url_copiar(recUrl, sizeof recUrl) ? recUrl : i18n("Não configurado");
+    return nvbackend_url_personalizada(recUrl, sizeof recUrl) ? recUrl : i18n("Padrão do aplicativo");
   }
   if (op == AJ_P2P_TESTAR) return p2pTesteTexto();
   if (op >= AJ_POSTER_INST && op <= AJ_POSTER_TESTAR) return pstTexto(op);
@@ -13727,6 +13727,31 @@ static void ajustes_evento_ja(const SDL_Event *e) {
   AJ_ESCALA_FIM();
 }
 
+static void sairDaConta(void) {
+  // Fileiras do Farol: saem do snapshot do perfil ANTES de a sessao mudar
+  // a identidade (CONTRATO-HOME-POKE, item 5) — depois do sessao_sair a
+  // regravacao do cache cairia na pasta/nome do perfil novo.
+  farol_remover_fileiras(NULL);
+  sessao_sair();
+  traktauth_esquecer();
+  simklauth_esquecer();
+  simkl_esquecer();
+  // A ordem e o liga/desliga das fileiras sao da home de QUEM SAIU, como a
+  // ordem que vem da conta (ver catordem_esquecer). Sem isto, a proxima
+  // pessoa herda a home montada pela anterior.
+  fil_esquecer();
+  // As listas FIXADAS tambem sao da conta que saiu: uma lista do Trakt
+  // presa na Biblioteca continuaria ali, com o nome de quem foi embora, e
+  // a fileira dela na home tentaria buscar itens com o token novo.
+  lst_esquecer_conta();
+  // A sessao sozinha nao basta: addons, Trakt, perfil e progresso ficariam
+  // para a proxima pessoa. Ver o cabecalho de sync_esquecer_usuario.
+  sync_esquecer_usuario();
+  byokEditorFechar();
+  byokEspelhar();
+  sair = 1;   // volta para a home, que cai no login no proximo quadro
+}
+
 static void eventoTela(const SDL_Event *e) {
   // A MODAL DE DIGITACAO VEM ANTES DE TUDO, como em biblioteca.c e recenviar.c:
   // enquanto ela esta em pe, nenhuma tecla pertence a lista de opcoes atras.
@@ -13776,6 +13801,15 @@ static void eventoTela(const SDL_Event *e) {
     } }
   // A folha de aviso de memoria (mais fileiras/itens) e modal e vem antes de tudo.
   if (lkAtiva()) { lkEvento(k); return; }
+  if (perguntaSair()) {
+    if (uxVoltar(k) || focoOp != AJ_SAIR || pfTela) sairArmado = 0;
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) sairFoco(k == SDLK_LEFT, 0);
+    else if (uxOk(k)) {
+      sairArmado = 0;
+      if (sairConfirmar && ajOpcaoDisponivel(AJ_SAIR)) sairDaConta();
+    }
+    return;
+  }
   if (pfTela) { pfEvento(k); return; }
   if (afCt.passo) { afCtEvento(k); return; }
   if (riscoFolha) { riscoFolhaEvento(k); return; }
@@ -13919,7 +13953,7 @@ static void eventoTela(const SDL_Event *e) {
     // Na TV deitada a remocao confirma no editor do inspetor ("Remover a conta X?").
     if(focoOp==AJ_IPTV_REMOVER && triBladeLayout()) { if(ajIptvAlvoAtual())uxAbrirEditor(AJ_IPTV_EXCLUIR);return; }
     // O primeiro OK so arma (ver pedeConfirmacao); o segundo age.
-    if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
+    if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; sairConfirmar = 0; return; }
     sairArmado = 0;
     if (focoOp == AJ_KIT_HOME_REMOVER) {
       if (homekit_remover()) uxNotificar("Kit de Home removido.");
@@ -14102,9 +14136,10 @@ static void eventoTela(const SDL_Event *e) {
     }
     if (focoOp == AJ_NUVIO_BACKEND_URL) {
       stCampo = focoOp;
-      { char rec[400]; nv_rec_url_copiar(rec, sizeof rec);
+      { char rec[400]; nvbackend_url_personalizada(rec, sizeof rec);
         teclado_abrir_com("URL do servidor Nuvio", "https://seu-servidor — vazio usa o padrão da build.",
-                          299, CUR_ALFA_URL, rec[0] ? rec : NULL); }
+                          299, CUR_ALFA_URL, rec[0] ? rec : NULL);
+        teclado_permitir_vazio(1); }
       return;
     }
     if (focoOp == AJ_SRV_GUIADO) { srvsetup_abrir(-1); return; }
@@ -14142,33 +14177,7 @@ static void eventoTela(const SDL_Event *e) {
       if (discord_estado() == DIS_LIGADO) discord_esquecer(); else discord_comecar();
       return;
     }
-    if (focoOp == AJ_SAIR) {
-      // Sair apaga a sessao do disco. Chega aqui so no SEGUNDO OK (ver
-      // pedeConfirmacao, acima): o primeiro arma e a linha diz o que o
-      // proximo faz; qualquer movimento desarma (focar).
-      // Fileiras do Farol: saem do snapshot do perfil ANTES de a sessao mudar
-      // a identidade (CONTRATO-HOME-POKE, item 5) — depois do sessao_sair a
-      // regravacao do cache cairia na pasta/nome do perfil novo.
-      farol_remover_fileiras(NULL);
-      sessao_sair();
-      traktauth_esquecer();
-      simklauth_esquecer();
-      simkl_esquecer();
-      // A ordem e o liga/desliga das fileiras sao da home de QUEM SAIU, como a
-      // ordem que vem da conta (ver catordem_esquecer). Sem isto, a proxima
-      // pessoa herda a home montada pela anterior.
-      fil_esquecer();
-      // As listas FIXADAS tambem sao da conta que saiu: uma lista do Trakt
-      // presa na Biblioteca continuaria ali, com o nome de quem foi embora, e
-      // a fileira dela na home tentaria buscar itens com o token novo.
-      lst_esquecer_conta();
-      // A sessao sozinha nao basta: addons, Trakt, perfil e progresso ficariam
-      // para a proxima pessoa. Ver o cabecalho de sync_esquecer_usuario.
-      sync_esquecer_usuario();
-      byokEditorFechar();
-      byokEspelhar();
-      sair = 1;   // volta para a home, que cai no login no proximo quadro
-    }
+    if (focoOp == AJ_SAIR) sairDaConta();
   }
   else if (k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) {
     int s = secAtual + (k == SDLK_PAGEDOWN ? 1 : -1);
@@ -15618,6 +15627,11 @@ static void ajDesenharTudo(Uint32 agora) {
     ajToqueCamada();
 #endif
     ESCALA_REAL_INI(); desenhaFileiras(); ESCALA_REAL_FIM(); }
+  if (perguntaSair()) {
+    ajFolhaPergunta(0, "Sair da conta nesta TV?", "Apaga daqui a sessão, os add-ons e o progresso guardado.",
+                    "Conectado", "Desconectado", "Sair da conta", "Continuar conectado", sairConfirmar, sairFoco);
+    if (sync_servidor_fora()) ajFolhaAviso("O servidor da conta está fora do ar. Talvez você não consiga entrar de novo agora.");
+  }
   if (riscoFolha) desenhaRiscoFolha();
   if (pfTela && triBladeLayout()) afPerfilPedir();
   else if (pfTela) pfDesenhar();
@@ -15948,7 +15962,7 @@ int ajustes_teste_quadro(const char *id) {
     triIniciar(); pfTela = 0; uxVeioBusca = 0;
     tourAbrir(); tourInicio = (long)time(NULL);
     if (!strcmp(id, "tour-more")) { tourFoco = 8; tourTopo = 2; tourRol = tourRolAlvo = 808; }
-    if (!strcmp(id, "tour-last")) { tourFoco = 16; tourTopo = 3; tourRol = tourRolAlvo = 1212; }
+    if (!strcmp(id, "tour-last")) { tourFoco = TOUR_N - 1; tourMirar(); tourRol = tourRolAlvo; }
     if (!strcmp(id, "tour-where")) { tourVis = 1; tourOnde(2); tourAtualizar(0); }   // exit from a settled page
     if (!strcmp(id, "tour-edit")) { tourVis = 1; tourLigar(2); tourAtualizar(0); }
     return 1;
