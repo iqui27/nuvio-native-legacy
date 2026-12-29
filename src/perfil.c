@@ -174,7 +174,6 @@ static TxtEstilo papelHero(void)    { return F00_TXT(HERO); }
 static TxtEstilo papelDisplay(void) { return F00_TXT(DISPLAY); }
 static TxtEstilo papelTitle(void)   { return PN_TXT(TITLE); }
 static TxtEstilo papelBodyL(void)   { return PN_TXT(BODY_L); }
-static TxtEstilo papelRotulo(void)  { return PN_TXT(LABEL); }     // botao e cartao, sempre no mesmo peso
 static TxtEstilo papelBody(void)    { return PN_TXT(BODY); }
 static TxtEstilo papelCap(void)     { return PN_TXT(CAPTION); }
 static TxtEstilo papelMetric(void)  { return F00_TXT(METRIC); }
@@ -601,31 +600,14 @@ static void alvoHub(float x, float y, float w, float h,
 
 // A mesma linha nas duas tintas: a de repouso cede a do acento pela entrada do foco.
 static void escreverFoco(TxtEstilo e, const char *s, uint32_t repouso, float f, float x, float y, float w, float a) {
+  f = pn_luz(f);
   if (f < 0.995f) escreverTokBruta(e, s, repouso, x, y, w, a * (1.0f - f));
   if (f > 0.005f) escreverTokBruta(e, s, repouso == NV_C_GLASS_FG_66 ? pn_tinta2_foco() : pn_tinta_foco(), x, y, w, a * f);
 }
-static void pillBotao(GfxRect r, const char *rotulo, const char *icone,
-                      int foco, float alpha) {
-  float a = alpha, f = foco_vivo(rotulo, 0, foco && hubComFoco());
-  if (f < 0.995f) {
-    corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.0f - f));
-    gfx_anel(r, .5f, 1.f, GFX_TOK_RGB(NV_C_GLASS_HIGHLIGHT), GFX_TOK_A(NV_C_GLASS_HIGHLIGHT) * a * (1.0f - f));
-  }
-  pn_foco(r, r.h, a * f);
-  float ink = anim_mistura(243.0f, (float)pn_tinta255(), f) / 255.0f;
-  float texto = (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
-  float vaoIc = icone && icone[0] ? 34.0f : 0.0f;   // icone de 24 e o vao
-  float cx = r.x + (r.w - texto - vaoIc) * .5f;
-  if (vaoIc > 0.0f)
-    gfx_icone((GfxRect){ cx, r.y + (r.h - 24.0f) * .5f, 24.0f, 24.0f }, icone, ink, ink, ink, a);
-  escreverFoco(papelBodyL(), rotulo, NV_C_GLASS_FG, f, cx + vaoIc, r.y + (r.h - NV_R_PANEL) * .5f, r.w, a);
+static void pillBotao(GfxRect r, const char *rotulo, const char *icone, int foco, float a) {
+  pn_botao(r, rotulo, icone, pn_vivo(rotulo, 0, foco && hubComFoco()), a);
 }
-
-static float pillBotaoLargura(const char *rotulo, const char *icone) {
-  float w = 2.0f * NV_R_PANEL + (float)txt_largura_familia(papelBodyL(), rotulo, txt_fonte_interface());
-  if (icone && icone[0]) w += 34.0f;
-  return w < 120.0f ? 120.0f : w;
-}
+static float pillBotaoLargura(const char *rotulo, const char *icone) { return pn_botao_w(rotulo, icone); }
 
 // --- Desenho: Fundo e Cabecalho --------------------------------------------
 static void desenharFundo(float a) {
@@ -1148,10 +1130,15 @@ void perfil_evento(const SDL_Event *e) {
     return;
   }
   if (perfil_infantil_ativo()) { pkEvento(k, ok, voltar); return; }
+  // Seta que nao tinha para onde ir: a fileira cede e volta (o mes troca de valor, nao de lugar).
+  int lado = k == SDLK_RIGHT ? 1 : k == SDLK_LEFT ? -1 : 0, pag = pagAtual;
+  char antes[96];
+  snprintf(antes, sizeof antes, "%s", perfil_foco_chave());
   if (pagAtual == 0) eventoVisaoGeral(k, ok, voltar);
   else if (pagAtual == 1) eventoSobreVoce(k, ok, voltar);
   else if (pagAtual == 2) eventoMapaCheio(k, ok, voltar);
   else eventoAmigos(k, ok, voltar);
+  if (lado && aberto && pag == pagAtual && (pag == 0 || pag == 3) && strcmp(antes, "perfil:mes") && !strcmp(antes, perfil_foco_chave())) pn_bater(lado, 0);
 }
 
 void perfil_atualizar(float dt, Uint32 agora) {

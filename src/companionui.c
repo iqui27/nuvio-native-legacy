@@ -747,17 +747,20 @@ static int evento_real(const SDL_Event *e) {
     if (k == SDLK_LEFT || k == SDLK_RIGHT) {
       int novo = U.gerRow + (k == SDLK_RIGHT ? 1 : -1);
       if (U.gerRow < U.nDisps && novo >= 0 && novo < U.nDisps) { U.gerPerdeuAlvo = 0; U.gerRow = novo; ajustar_scroll_gerenciar(); }
+      else pn_bater(k == SDLK_RIGHT ? 1 : -1, 0);
       return 1;
     }
     if (k == SDLK_UP) {
       U.gerPerdeuAlvo = 0;
       if (U.gerRow == U.nDisps) { U.gerRow = gerUltimo < U.nDisps ? gerUltimo : U.nDisps - 1; U.gerCol = GER_SAIR; }
       else if (U.gerCol) U.gerCol--;
+      else pn_bater(0, -1);
       return 1;
     }
     if (k == SDLK_DOWN) {
       if (U.gerRow < U.nDisps && U.gerCol == GER_SAIR) { U.gerRow = U.nDisps; U.gerCol = 0; }
       else if (U.gerRow < U.nDisps) U.gerCol++;
+      else pn_bater(0, 1);
       return 1;
     }
     if (tecla_ok(k)) {
@@ -775,6 +778,7 @@ static int evento_real(const SDL_Event *e) {
       if (k == SDLK_UP) { U.parRow = 0; U.parCol = U.parEscopo; return 1; }
       if (k == SDLK_DOWN) { U.parRow = 1; U.parCol = 0; return 1; }
       if (U.parRow == 0) {
+        if ((k == SDLK_LEFT && !U.parCol) || (k == SDLK_RIGHT && U.parCol)) pn_bater(k == SDLK_RIGHT ? 1 : -1, 0);
         if (k == SDLK_LEFT) {
           ptr_par_escopo(0, versaoAlvos);
           return 1;
@@ -1224,7 +1228,7 @@ static void pilula(GfxRect r, const char *texto, const char *ico, float f, float
   if (r.h == NV_CTRL_H) { pn_botao(r, texto, ico, f, a); return; }
   unsigned t = pn_tinta(NV_C_GLASS_FG, f);   // dentro do segmentado: a trilha ja e o fundo
   TxtLinha l = txt_linha_corta_bruta(TXT_VOD_22S, texto, 255, 255, 255, 255, r.w - NV_SP_ITEMS);
-  pn_foco(r, r.h, a * f);
+  pn_foco(r, r.h, a * pn_luz(f));
   txt_desenhar_tom(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, GFX_TOK_RGB(t), a);
 }
 static float camadaFoco(Camada c, float f) { return anim_mistura(c.a, c.foco, f); }
@@ -1270,7 +1274,7 @@ static void desenhar_lista(Camada c, int comFoco) {
   for (int i = 0; i < U.nDisps; i++) {
     const CompDispositivo *d = &U.disps[i];
     int sel = U.gerRow == i || (U.gerRow == U.nDisps && gerUltimo == i);
-    float g = modal21_foco(&U.gerScroll, i, sel), k = .78f + .22f * g;
+    float g = pn_vivo(&U.gerScroll, i, sel), k = .78f + .22f * g;
     float x = NV_CP_SAFE_X + (float)i * NV_CP_COL - U.gerScroll + c.dx;
     if (x > NV_TELA_W || x + NV_CP_COL < 0) continue;
     GfxRect fone = { x, NV_CP_FONE_Y + NV_CP_FONE_H * (1 - k) * .5f, NV_CP_FONE_W * k, NV_CP_FONE_H * k };
@@ -1285,8 +1289,13 @@ static void desenhar_lista(Camada c, int comFoco) {
     static const char *const ICO[GER_N] = { "aj_bell-ring", "aj_users", "aj_unlink" };
     const char *rot[GER_N] = { i18n("Fazer tocar"), i18n(d->escopoCasa ? "Usar só neste perfil" : "Usar em todos os perfis"), i18n("Desconectar") };
     for (int b = 0; b < GER_N; b++) {
-      float f = modal21_foco(&U.gerRow, GER_N * i + b, linhaFoco && U.gerCol == b);
-      botao(c, tx - c.dx, ty + 92 + 76.0f * (float)b, largura_botao(rot[b], ICO[b]), rot[b], ICO[b], f,
+      float f = pn_vivo(&U.gerRow, GER_N * i + b, linhaFoco && U.gerCol == b);
+      // Em pe, os vizinhos abrem na vertical.
+      float abre = 0;
+      if (b) abre += 3 * pn_vivo(&U.gerRow, GER_N * i + b - 1, linhaFoco && U.gerCol == b - 1);
+      if (b + 1 < GER_N) abre -= 3 * pn_vivo(&U.gerRow, GER_N * i + b + 1, linhaFoco && U.gerCol == b + 1);
+      if (linhaFoco) abre += pn_limY;
+      botao(c, tx - c.dx + (linhaFoco ? pn_limX : 0), ty + 92 + 76.0f * (float)b + abre, largura_botao(rot[b], ICO[b]), rot[b], ICO[b], f,
             ptr_ger_focar, ptr_ger_ativar, GER_N * i + b, versaoAlvos);
     }
   }
@@ -1327,8 +1336,8 @@ static void desenhar_gerenciar(Camada c, Uint32 agora, int comFoco, int titulo) 
   /* Se o aparelho saiu, uma tecla anterior ao redesenho não pode
    * acionar o rodapé que ainda não foi apresentado ao usuário. */
   if (sel && c.ptr && c.foco > 0) U.gerPerdeuAlvo = 0;
-  float fs = modal21_foco(&U.gerRow, -1, sel);
-  botao(c, xAcao, yAcao, largura_botao(texto, "aj_plus"), texto, "aj_plus",
+  float fs = pn_vivo(&U.gerRow, -1, sel);
+  botao(c, xAcao + (sel ? pn_limX : 0), yAcao + (sel ? pn_limY : 0), largura_botao(texto, "aj_plus"), texto, "aj_plus",
         fs, ptr_ger_focar, ptr_ger_ativar, GER_N * U.nDisps, versaoAlvos);
   if (U.toast[0] && (Sint32)(U.toastAteMs - agora) > 0)
     desenhar_pill_aviso(NV_TELA_W * .5f + c.dx, NV_CP_TOAST_Y, U.toast, c.a);
@@ -1377,29 +1386,16 @@ static void desenhar_qr(const CompPareamentoInfo *pi, float dx, float a, float t
 
 static void escopo(Camada c, float y) {
   const char *rot[2] = { i18n("Só este perfil"), i18n("Perfis desta TV") };
-  const float pad = NV_SP_ICON_LABEL;
-  float x = NV_CP_TXT_X + c.dx, w[2];
+  float x = NV_CP_TXT_X + c.dx, pos = U.parSeg.red ? (float)U.parEscopo : U.parSeg.atual;
   int focado = U.parRow ? -1 : U.parCol;
+  y += (NV_CTRL_H - PN_FINO_H) * .5f;
   for (int i = 0; i < 2; i++) {
-    TxtLinha l = txt_linha_bruta(TXT_VOD_22S, rot[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-    w[i] = fminf(NV_CP_TXT_W * .5f - 2 * pad, l.w + 2 * NV_TXT_BODY_L_SIZE);
-  }
-  GfxRect r = { x, y, w[0] + w[1] + 3 * pad, NV_CTRL_H };
-  tok_cor(r, NV_RAIO_PILL, ajustes_vidro() ? NV_C_GLASS_SEG : NV_C_SOLID_SEG, c.a);
-  float pos = U.parSeg.red ? (float)U.parEscopo : U.parSeg.atual;
-  // A opcao marcada acende no lugar; a placa nao atravessa o controle.
-  for (int i = 0; i < 2; i++) {
-    float on = anim_clamp(1.0f - fabsf(pos - (float)i), 0.0f, 1.0f);
-    if (on > 0.002f) tok_cor((GfxRect){ x + pad + i * (w[0] + pad), y + pad, w[i], r.h - 2 * pad }, NV_RAIO_PILL,
-                             ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, c.a * on);
-  }
-  for (int i = 0; i < 2; i++) {
-    float f = modal21_foco(&U.parCol, i, focado == i);
-    GfxRect chip = { x + pad, y + pad, w[i], r.h - 2 * pad };
-    pilula(chip, rot[i], NULL, f, camadaFoco(c, f));
-    if (c.ptr && (f > 0.5f || c.a > 0))
-      ponteiro_alvo(chip.x, chip.y, chip.w, chip.h, ptr_par_escopo_focar, ptr_par_escopo, i, versaoAlvos);
-    x += w[i] + pad;
+    float on = anim_clamp(1.0f - fabsf(pos - (float)i), 0.0f, 1.0f), f = pn_vivo(&U.parCol, i, focado == i);
+    GfxRect r = { x, y, fminf(pn_aba_w(rot[i], NULL), NV_CP_TXT_W * .5f - 8), PN_FINO_H };
+    if (focado == i) r.x += pn_limX;
+    pn_aba(r, rot[i], NULL, on, f, camadaFoco(c, fminf(f, 1)));
+    if (c.ptr && (f > 0.5f || c.a > 0)) ponteiro_alvo(r.x, r.y, r.w, r.h, ptr_par_escopo_focar, ptr_par_escopo, i, versaoAlvos);
+    x += r.w + 8;
   }
 }
 
@@ -1602,7 +1598,7 @@ static void desenhar_folha(Camada c, float a, const char *nome, int casa, int li
   float bx = x;
   for (int i = 0; i < 2; i++) {
     int f0 = !U.folhaSaindo && (col != 0) == i;
-    float f = U.folhaSaindo ? (float)((col != 0) == i) : modal21_foco(&U.folha, i, f0), bw = largura_botao(rot[i], ico[i]);
+    float f = U.folhaSaindo ? (float)((col != 0) == i) : pn_vivo(&U.folha, i, f0), bw = largura_botao(rot[i], ico[i]);
     GfxRect r = { bx, y, bw, NV_CTRL_H };
     pilula(r, rot[i], ico[i], f, camadaFoco(c, f));
     if (c.ptr && (f0 || c.a > 0)) ponteiro_alvo(r.x, r.y, r.w, r.h, focar, ativar, i, versaoAlvos);

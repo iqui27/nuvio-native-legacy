@@ -24,6 +24,8 @@
 #include <stdint.h>
 
 void perfilsel_iniciar(void);
+// "Trocar de perfil" pedido pela pessoa: com um perfil so, nao se dispensa sozinha.
+void perfilsel_iniciar_troca(void);
 // Abertura da sessão que pode se dispensar sozinha quando o perfil lembrado é
 // confirmado destravado. Não usar no "trocar de perfil" explícito.
 void perfilsel_iniciar_arranque(void);

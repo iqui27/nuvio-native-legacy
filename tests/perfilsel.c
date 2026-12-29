@@ -479,6 +479,27 @@ static void etapaUm(void) {
   assert(perfis_puxar() == 1);
   assert(perfis_acao(0) == PERFIL_ACAO_ENTRAR);
 
+  // Dispensada uma vez, a tela nao volta so porque o sync esta reconferindo os
+  // PINs (ou o token renovou), mas o perfil segue bloqueado ate a resposta.
+  perfis_sem_escolha_manter();
+  perfis_invalidar_token();
+  assert(!perfis_pin_snapshot_confirmado() && perfis_precisa_escolher() == 0);
+  respLocks = NULL;
+  assert(perfis_puxar() == 1);
+  assert(perfis_precisa_escolher() == 0 && perfis_acao(0) == PERFIL_ACAO_BLOQUEADA);
+  // PIN criado em outro aparelho: a pergunta volta na resposta e nao some mais.
+  respLocks = UM_LOCK_TRAVADO;
+  assert(perfis_puxar() == 1 && perfis_precisa_escolher() == 1);
+  perfis_invalidar_token();
+  assert(perfis_precisa_escolher() == 1);
+  // Outra conta ou outro perfil: a dispensa nao vale.
+  respLocks = UM_LOCK_LIVRE;
+  assert(perfis_puxar() == 1);
+  perfis_sem_escolha_manter();
+  perfis_invalidar_sessao();
+  assert(perfis_precisa_escolher() == 1);
+  assert(perfis_puxar() == 1);
+
   // C) O MESMO perfil, agora com PIN: a pergunta volta. Pular aqui seria o
   //    mesmo que desligar a trava.
   respLocks = UM_LOCK_TRAVADO;

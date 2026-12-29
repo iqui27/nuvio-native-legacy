@@ -4,16 +4,7 @@
 static float espAltura(void) {
   static int n = 3;
   if (tela == TU_ESPERA) n = nAcoes();
-  return 236.f + 74.f * (float)n;
-}
-
-static void botaoPergunta(GfxRect r, const char *rot, const char *ico, float f, float a) {
-  unsigned tinta = pn_tinta(NV_C_GLASS_FG, f), sinal = pn_sinal(NV_C_GLASS_FG, f);
-  if (f < 1.f) tuCorTok(r, PN_CARTAO_R / r.h, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * (1.f - f));
-  a = fmaxf(a, f);                        // no marco a resposta em foco ja nasce opaca
-  pn_foco(r, PN_CARTAO_R, a * f);
-  if (ico) gfx_icone((GfxRect){ r.x + 26, r.y + 21, 22, 22 }, ico, GFX_TOK_RGB(sinal), a);
-  linhaTrava(TU_TXT_T22B, rot, r.x + 66, r.y + r.h * .5f, r.w - 92, tinta, a);
+  return 236.f + (PN_ACAO_H + PN_VAO) * (float)n;
 }
 
 static void espFrases(char *cab, size_t tc, char *sub, size_t ts) {
@@ -36,7 +27,7 @@ static void espFrases(char *cab, size_t tc, char *sub, size_t ts) {
   } else snprintf(sub, ts, "%s", i18n("Vocês combinaram de ver juntos."));
 }
 
-static void desenhaEspera(const EspVis *v) {
+static void desenhaEspera_(const EspVis *v) {
   GfxRect s = espRect(v->p);
   float c = v->cont, x = TU_ESP_X + 36, w = TU_ESP_W - 72, y = TU_ESP_Y;
   int interativo = tela == TU_ESPERA && !esp.fechando && esp.mFeito && !folhaSaindo;
@@ -64,19 +55,23 @@ static void desenhaEspera(const EspVis *v) {
   float mola = tinhaFoco ? (float)NV_MOTION_FOCUS_K : 0.f;
   tinhaFoco = temFoco;
   for (int i = 0; i < n; i++) {
-    GfxRect r = { x, y + 200 + 74.f * (float)i, w, TU_ESP_BTN_H };
-    botaoPergunta(r, rotuloAcao(i), iconeAcao(i), foco_vivo_k(&dono, i, temFoco && linha == R_ACOES && coluna == i, mola), c);
+    // As respostas sao botoes do padrao, um por linha; a em foco ja nasce opaca no marco.
+    int em = temFoco && linha == R_ACOES && coluna == i;
+    float f = mola > 0 ? pn_vivo(&dono, i, em) : foco_vivo_k(&dono, i, em, 0);
+    GfxRect r = { x, y + 200 + (PN_ACAO_H + PN_VAO) * (float)i, fminf(w, pn_botao_w(rotuloAcao(i), iconeAcao(i))), PN_ACAO_H };
+    pn_botao(r, rotuloAcao(i), iconeAcao(i), f, fmaxf(c, fminf(f, 1)));
     if (interativo) ponteiro_alvo(r.x, r.y, r.w, r.h, ptrModalAlvo, NULL, R_ACOES, i);
   }
   gfx_sem_recorte();
 }
+static void desenhaEspera(const EspVis *v) { pn_ilha = 1; desenhaEspera_(v); pn_ilha = 0; }   // folha: foco branco
 
 static void ptrPinSemRede(int i, int b) { (void)b; if (pinEstado == PIN_SEM_REDE) pinTecla = i; }
 static void ptrPinSemRedeOk(int i, int b) { ptrPinSemRede(i, b); if (pinEstado == PIN_SEM_REDE) eventoPin(SDLK_RETURN); }
 
 // O PIN de outra pessoa so se confere pela internet. A tela diz isso e oferece
 // o que da para fazer.
-static void pinSemRede(float a) {
+static void pinSemRede_(float a) {
   static const char *const ROT[] = { "Tentar de novo", "Ver outra coisa" }, *const ICO[] = { "aj_rotate-cw", "aj_shuffle" };
   static const char dono;
   int com[TRAVA_MEMBROS], nc = membrosComPin(com, TRAVA_MEMBROS);
@@ -92,13 +87,14 @@ static void pinSemRede(float a) {
   else snprintf(cab, sizeof cab, "%s", i18n("Sem conexão para conferir o PIN."));
   TxtLinha l = txt_linha_corta(TU_TXT_DISPLAY, cab, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, r.w - 80);
   txt_desenhar_alpha(l, 960 - l.w * .5f, 428, a);
-  txt_bloco_centro_bruto(TXT_VOD_23M, i18n("O PIN fica guardado na conta e esta TV está sem internet. Nada se perdeu."), GFX_TOK_BYTES(NV_C_GLASS_FG), 580, 492, 760, 34, .8f * a, 3);
+  txt_bloco_centro_bruto(TXT_VOD_22R, i18n("O PIN fica guardado na conta e esta TV está sem internet. Nada se perdeu."), GFX_TOK_BYTES(NV_C_GLASS_FG), 580, 492, 760, 34, .8f * a, 3);
   float w[2], x;
   for (int i = 0; i < 2; i++) { TxtLinha n = txt_linha(TU_TXT_T22B, i18n(ROT[i]), 255, 255, 255, 255); w[i] = n.w + 110; }
   x = 960 - (w[0] + w[1] + 14) * .5f;
   for (int i = 0; i < 2; i++) {
-    float bw = acaoTrava(x, 612, 500, i18n(ROT[i]), ICO[i], 0, foco_vivo(&dono, i, (pinTecla == 1) == i), a);
+    float bw = acaoTrava(x, 612, 500, i18n(ROT[i]), ICO[i], 0, pn_vivo(&dono, i, (pinTecla == 1) == i), a);
     if (a > .5f && !folhaSaindo) ponteiro_alvo(x, 612, bw, TU_BOTAO_H, ptrPinSemRede, ptrPinSemRedeOk, i, 0);
     x += bw + 14;
   }
 }
+static void pinSemRede(float a) { pn_ilha = 1; pinSemRede_(a); pn_ilha = 0; }   // folha: foco branco

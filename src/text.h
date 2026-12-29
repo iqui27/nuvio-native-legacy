@@ -428,6 +428,9 @@ typedef enum {
   TXT_VOD_25B,  // nome do canal nos cartoes (Fluxo 05, G-13)
   TXT_VOD_29B,  // jogo na troca automatica de canal (Fluxo 05, E-04)
   TXT_VOD_112S, // numero da contagem do Assistir Juntos (Fluxo 10, C-01 a C-03)
+  TXT_VOD_104B, // o numero da resposta do Sense (Fluxo 13, 18)
+  TXT_VOD_44S,  // o nome sobre a cena da resposta (Fluxo 13, 18)
+  TXT_VOD_29S,  // o titulo da previa da fileira (Fluxo 13, 18)
   TXT_NFONTES
 } TxtEstilo;
 

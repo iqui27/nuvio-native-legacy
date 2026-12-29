@@ -2843,6 +2843,23 @@ int farol_fileira_usuario_remover(const char *chave) {
   return 0;
 }
 
+int farol_fileira_usuario_renomear(const char *chave, const char *titulo) {
+  int ok = 0;
+  if (!chave || !chave[0] || !titulo || !titulo[0] || seguro_perfil_ativo() || !usrTravar_()) return 0;
+  for (int k = 0; k < FAROL_USR_FIL_MAX && !ok; k++) {
+    char antes[sizeof usrFil[0].titulo];
+    if (!usrFil[k].ativa || strcmp(usrFil[k].chave, chave)) continue;
+    snprintf(antes, sizeof antes, "%s", usrFil[k].titulo);
+    snprintf(usrFil[k].titulo, sizeof usrFil[k].titulo, "%s", titulo);
+    ok = usrGravarLocked_();
+    if (ok) (void)usrPublicarCatalogo_(&usrFil[k]);
+    else snprintf(usrFil[k].titulo, sizeof usrFil[k].titulo, "%s", antes);
+    break;
+  }
+  usrDestravar_();
+  return ok;
+}
+
 int farol_fileira_usuario_n(void) {
   int c = 0;
   if (seguro_perfil_ativo() || !usrTravar_()) return 0;

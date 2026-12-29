@@ -197,7 +197,7 @@ enum { PIN_ALVO_NADA = 0, PIN_ALVO_ASSISTIR, PIN_ALVO_GERENCIAR, PIN_ALVO_DESFAZ
 static float espAltura(void);
 #define TU_ESP_X     (TU_ILHA_X + TU_ILHA_W - TU_ESP_W)
 #define TU_ESP_Y     TU_ILHA_Y
-#define TU_ESP_BTN_H  64.0f
+#define TU_ESP_BTN_H  PN_ACAO_H
 // S-32 Desfazer trava: 760 em (580,300).
 #define TU_DES_W     920.0f
 #define TU_DES_X     ((NV_TELA_W - TU_DES_W) * .5f)
@@ -236,7 +236,7 @@ static int tela;                  // TU_*
 static float anim, troca = 1.0f;
 static F07Folha folhaCriacao;
 static int linha, coluna;
-static float focoAnim[5][16];
+static float focoAnim[5][16], focoAnimV[5][16];
 static int idx = -1;              // catalogo da serie
 static char serie[24], titulo[160], poster[400], arte[400];
 static char idTrava[TRAVA_ID_MAX];
@@ -1780,8 +1780,7 @@ void travaui_atualizar(float dt, Uint32 agora) {
   }
   for (r = 0; r < 5; r++)
     for (c = 0; c < 16; c++)
-      focoAnim[r][c] = anim_mola(focoAnim[r][c], tela && r == linha && c == coluna ? 1.0f : 0.0f,
-                                 dt, NV_MOLA_FOCO);
+      focoAnim[r][c] = pn_anda(&focoAnimV[r][c], focoAnim[r][c], tela && r == linha && c == coluna ? 1.0f : 0.0f, dt);
   if (tela == TU_ESPERA && espModoF10 && !esp.fechando && licPedidaEsp &&
       f10_trava_license_allows_play(licPedidaEsp, juntos_trava_pode_reproduzir())) {
     juntos_trava_limpar();
@@ -1970,15 +1969,8 @@ static void arteTrava(GfxRect r, const char *url, float raio, float a) {
 
 static float acaoTrava(float x, float y, float limite, const char *rot, const char *icone,
                        int perigo, float f, float a) {
-  float extra = icone ? 32.f : 0.f;
-  TxtLinha l = txt_linha_corta(TU_TXT_T22B, rot, 255, 255, 255, 255, limite - 52.f - extra);
-  GfxRect r = { x, y, l.w + 52.f + extra, TU_BOTAO_H };
-  unsigned base = perigo ? NV_C_STATUS_RED : NV_C_GLASS_FG;
-  unsigned tinta = pn_tinta(base, f), sinal = perigo ? tinta : pn_sinal(base, f);
-  y -= 2.5f * f;
-  pn_placa(pn_maior((GfxRect){ r.x, y, r.w, r.h }, 4, 2, f), r.h, 0, f, a);
-  if (icone) gfx_icone((GfxRect){ x + 26, y + (r.h - 22) * .5f, 22, 22 }, icone, GFX_TOK_RGB(sinal), a);
-  txt_desenhar_tom(l, x + 26 + extra, y + (r.h - l.h) * .5f, GFX_TOK_RGB(tinta), a);
+  GfxRect r = { x, y, fminf(limite, pn_botao_w(rot, icone)), TU_BOTAO_H };
+  pn_pilula(r, rot, icone, NULL, perigo ? NV_C_STATUS_RED : NV_C_GLASS_FG, 0, 0, f, a);
   return r.w;
 }
 
@@ -2273,7 +2265,7 @@ static void desenhaTecladoPin(float a, Uint32 agora) {
     if (ptr) ponteiro_alvo(tecla.x, tecla.y, tecla.w, tecla.h, ptrTeclaPin, ptrAtivarPin, i, 0);
     float f = foco_vivo(&foco, i, i == pinTecla);
     if (f < .995f) tuCorTok(tecla, .5f, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_KEY, a * (1.f - f));
-    pn_foco(tecla, tecla.h, a * f);
+    pn_foco(tecla, tecla.h, a * pn_luz(f));
     tinta = pn_tinta(NV_C_GLASS_FG, f);
     if (i == 11) {
       float gap = (tecla.w - NV_SP_BLOCKS) * .5f;

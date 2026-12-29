@@ -18,6 +18,7 @@ void partirMeta(const char *meta, char *ano, size_t na, char *resto, size_t nr);
 // titulo abre a pagina dele e o painel dela na mesma tecla. Sem pagina aberta
 // nao faz nada; Voltar fecha o painel e deixa a pagina do titulo.
 void detail_mostrar_pessoa(long tmdb, const char *nome, const char *foto);
+int  detail_pessoa_estado(void);   // 0 fechada, 1 aberta, 2 o Voltar ja a dispensou
 int  detail_aberto(void);
 void detail_teste_progresso(double posSeg, double durSeg);   // roteiro: so memoria
 // Active open cycle of the Detail screen (0 when closed or exiting).
@@ -505,4 +506,5 @@ void detail_evento(const SDL_Event *e);
 void detail_atualizar(float dt, Uint32 agora);
 void detail_desenhar(Uint32 agora);   // desenhe DEPOIS da home: ele cobre
 
+int detail_hero_sala(const char *imdb);   // logo e meta do titulo aberto (juntosplateia.inc)
 #endif

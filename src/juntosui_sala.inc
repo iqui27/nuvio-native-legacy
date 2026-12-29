@@ -470,17 +470,34 @@ static void f10s_carregar_amigos(F10UiCtx *ctx) {
   for (i = 0; i < ctx->nAmigos; i++)
     if (ctx->amigos[i].marcado) f10_focus_copy_str(ids[marcados++], JSP_ID, ctx->amigos[i].id);
   ctx->nAmigos = 0;
-  for (i = 0; i < n && ctx->nAmigos < F10_UI_FRIENDS_MAX; i++) {
+  for (i = 0; i < n && ctx->nAmigos < (ctx->plateia ? F10_UI_FRIENDS_MAX : 8); i++) {
     const SvAmigo *a = socialvis_amigo(i);
     if (!a || !a->id[0]) continue;
     snprintf(ctx->amigos[ctx->nAmigos].id, sizeof ctx->amigos[0].id, "%s", a->id);
     snprintf(ctx->amigos[ctx->nAmigos].nome, sizeof ctx->amigos[0].nome, "%s",
              a->apelido[0] ? a->apelido : a->nome);
     snprintf(ctx->amigos[ctx->nAmigos].av, sizeof ctx->amigos[0].av, "%s", a->avatar);
+    ctx->amigos[ctx->nAmigos].online = a->agora;
     ctx->amigos[ctx->nAmigos].marcado = 0;
     for (int j = 0; j < marcados; j++)
       if (!strcmp(ids[j], a->id)) ctx->amigos[ctx->nAmigos].marcado = 1;
     ctx->nAmigos++;
+  }
+  if (ctx->plateia) {
+    static RecContato contatos[REC_CONTATOS_MAX];
+    int nc = recomenda_contatos(contatos, REC_CONTATOS_MAX);
+    for (i = 0; i < nc && ctx->nAmigos < F10_UI_FRIENDS_MAX; i++) {
+      const RecContato *c = &contatos[i];
+      int j;
+      for (j = 0; j < ctx->nAmigos && strcmp(ctx->amigos[j].id, c->id); j++) {}
+      if (!c->id[0] || j < ctx->nAmigos) continue;
+      F10AmigoItem *a = &ctx->amigos[ctx->nAmigos++];
+      memset(a, 0, sizeof *a);
+      f10_focus_copy_str(a->id, sizeof a->id, c->id);
+      f10_focus_copy_str(a->nome, sizeof a->nome, c->apelido[0] ? c->apelido : c->nome);
+      f10_focus_copy_str(a->av, sizeof a->av, c->avatar);
+      for (j = 0; j < marcados; j++) if (!strcmp(ids[j], a->id)) a->marcado = 1;
+    }
   }
 }
 
@@ -637,7 +654,7 @@ static int f10s_sala_build_items(const F10UiCtx *ctx, const JsMotor *m,
   int nSeats = 0, nActs = 0;
 
   /* Fileira 0: lugares (3 lugares de 232 px no padrao 2 membros + 1 livre) */
-  if (!t28b) {
+  if (!t28b && !ctx->plateia) {
     for (i = 0; i < nm && k < F10S_MAX_ITEMS; i++) {
       memset(&items[k], 0, sizeof items[k]);
       items[k].kind = F10_FK_MEMBER;
@@ -690,7 +707,7 @@ static int f10s_sala_build_items(const F10UiCtx *ctx, const JsMotor *m,
       items[k].destructive = 0;
       k++; nActs++;
     }
-    if (nm >= F10_UI_SEATS_MAX) {
+    if (ctx->plateia || nm >= F10_UI_SEATS_MAX) {
       memset(&items[k], 0, sizeof items[k]);
       items[k].kind = F10_FK_ACTION;
       items[k].action_id = F10_ACT_CONVIDAR;
@@ -718,7 +735,8 @@ static int f10s_sala_build_items(const F10UiCtx *ctx, const JsMotor *m,
   if (nActsOut) *nActsOut = nActs;
   if (prefSafeOut) {
     *prefSafeOut = t28b ? F10_ACT_TENTAR_NOVO
-                        : semLocal ? F10_ACT_ESCOLHER_FONTE : F10_ACT_CONVIDAR;
+                        : semLocal ? F10_ACT_ESCOLHER_FONTE
+                        : ctx->plateia && host ? F10_ACT_COMECAR : F10_ACT_CONVIDAR;
   }
   return k;
 }
@@ -1609,6 +1627,8 @@ void f10_sala_atualizar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, float
   }
 
   /* 6. M6 Cinema -> Player (fila de 1 comando entregue em q34) */
+  if (ctx->plateia && ctx->cinemaAtivo && !ctx->cinemaStartMs && ctx->camada == F10_CAM_SALA)
+    f10s_iniciar_m6(ctx, agoraMs);
   if (ctx->cinemaAtivo && ctx->cinemaStartMs > 0u) {
     double elapsed = (agoraMs >= ctx->cinemaStartMs) ? (double)(agoraMs - ctx->cinemaStartMs) : 0.0;
     F10M6Frame m6 = f10_m6_eval(elapsed, vid, red);
@@ -3264,6 +3284,9 @@ static F10Frame f10s_frame_sala(F10UiCtx *ctx, uint64_t agoraMs) {
 
 static int f10s_desenhar_volta_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs);
 
+static void plDesenharSala(void);
+static void plDesenharContagem(int num);
+
 void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   F10Frame fr;
   float islandA;
@@ -3279,6 +3302,16 @@ void f10_sala_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   f10s_ptr_m = m;
   f10s_ptr_agora = agoraMs;
 
+  if (ctx->plateia && m && ctx->camada != F10_CAM_SAIR && (ctx->countdown.active || ctx->cinemaAtivo)) {
+    if (ctx->countdown.active) plDesenharContagem(ctx->countdown.last_digit);
+    return;
+  }
+  if (ctx->plateia && m && !ctx->cinemaAtivo && !ctx->countdown.active) {
+    plDesenharSala();
+    if (ctx->surfAjustes.active || ctx->surfPergunta.active)
+      f10s_desenhar_camadas(ctx, m, agoraMs, 0, (F10Frame){0}, 1.0f);
+    return;
+  }
   if (ctx->countdown.active) {
     f10_sala_desenhar_contagem(ctx, m, agoraMs);
     return;

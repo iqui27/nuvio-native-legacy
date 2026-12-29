@@ -729,6 +729,8 @@ static const Item TELA[] = {
 #if defined(NV_ANDROID)
         OPC(AJ_TV_HOME),
 #endif
+    SUB("Equipamentos e capacidades", "Saída de áudio, formatos, tela e acessórios.", "aj_audio-lines", "equipamentos"),
+        OPC(AJ_EQUIPAMENTOS),
     MAIS(),
   SEC("Sobre e ajuda", "Aprender, atualizar e pedir ajuda.", "aj_info"),
     SUB("Ajuda", "Guia, novidades e teclas do controle.", "aj_book-open", "ajuda"),

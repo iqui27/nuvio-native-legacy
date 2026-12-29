@@ -118,6 +118,24 @@ int main(void) {
   confere("ao liberar antes do fim, lembrete adiado reavalia valido",
           lembrete_podar(ini + 10) == 0 && lembrete_vencido(ini + 10) == 0);
 
+  // "Lembrar todo dia" do Sense: um so registro, que anda um dia por vez ate a data final.
+  lembrete_esquecer_todos();
+  lembrete_carregar(1);
+  confere("lembrete diario liga", lembrete_diario_alternar("tt100", "Silo", 3, agora) == 1 && lembrete_diario_ativo("tt100"));
+  { time_t um = lembrete_item(0)->ini;
+    confere("comeca no dia seguinte, na mesma hora", um > agora + 22 * 3600 && um < agora + 26 * 3600);
+    confere("vence no horario", lembrete_vencido(um) == 0);
+    lembrete_marcar_avisado(0);
+    (void)lembrete_podar(um + 7200);
+    confere("depois de avisar vai para o dia seguinte", lembrete_n() == 1 && lembrete_item(0)->ini > um + 22 * 3600 && !lembrete_item(0)->avisado);
+    lembrete_carregar(1);
+    confere("o dia seguinte sobrevive ao reinicio", lembrete_n() == 1 && lembrete_item(0)->ini > um + 22 * 3600);
+    (void)lembrete_podar(um + 10 * 86400);
+    confere("acaba na data final", lembrete_n() == 0 && !lembrete_diario_ativo("tt100")); }
+  (void)lembrete_diario_alternar("tt100", "Silo", 5, agora);
+  confere("apertar de novo desliga", lembrete_diario_alternar("tt100", "Silo", 5, agora) == 0 && lembrete_n() == 0);
+  confere("sem dias a lembrar nao cria", lembrete_diario_alternar("tt100", "Silo", 0, agora) == -1 && lembrete_n() == 0);
+
   lembrete_esquecer_todos();
   lembrete_carregar(1);
   confere("logout apaga as listas", lembrete_n() == 0);

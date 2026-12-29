@@ -153,6 +153,8 @@ typedef int (*FarolSorteio)(const char *tag, FarolUsrItem *itens, int n);
 int farol_fileira_auto(const char *chave, int alternarDia);
 int farol_fileira_renovar(const char *chave, int dia, FarolSorteio sortear);
 int  farol_fileira_usuario_remover(const char *chave);
+// Troca so o nome; itens, chave e lugar na Home ficam. 1 = gravou.
+int  farol_fileira_usuario_renomear(const char *chave, const char *titulo);
 int  farol_fileira_usuario_n(void);
 void farol_fileiras_usuario_esquecer(void);
 int  farol_fileira_usuario_ativa(const char *chave);
