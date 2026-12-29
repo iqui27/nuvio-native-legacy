@@ -1185,8 +1185,9 @@ void perfil_desenhar(Uint32 agora) {
   float a = entrada > 0.0f ? entrada : 1.0f;
   Uint32 ms = atualMs(agora);
 
+  int cenaCobre = !emTravas && !perfil_infantil_ativo() && pmCenaCobreTela(a);
   if (emTravas) f07_social_fundo(a);
-  else desenharFundo(a);
+  else if (!cenaCobre) desenharFundo(a);
   if (!emTravas && !perfil_infantil_ativo()) pmCena(a);
   gfx_recorte(0.0f, 0.0f, NV_TELA_W, PF_LIM_Y);
   if (emTravas) travaui_perfil_desenhar(PF_PAGE_X, PF_AV_Y, PF_PAGE_R - PF_PAGE_X, PF_LIM_Y - PF_AV_Y, a);
