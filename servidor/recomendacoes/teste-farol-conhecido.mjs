@@ -391,7 +391,13 @@ test("GET /v1/farol/r/<codigo>: sem auth, sem nenhum campo do registro e 404 ide
   assert.ok(pag.text.includes(new Date(envio.body.vence * 1000).toISOString()));
   assert.ok(pag.text.includes("Copiar"));
   assert.ok(pag.text.includes("Abrir Discord"));
-  assert.ok(pag.text.includes("Abrir issue"));
+  assert.ok(pag.text.includes("Relatar no GitHub"));
+  assert.ok(pag.text.includes("Copiar código"));
+  assert.equal(pag.text.includes("Abrir issue"), false);
+  for (const [, href] of pag.text.matchAll(/href="([^"]+)"/g)) {
+    assert.equal(new URL(href).search, "");
+    assert.equal(href.includes(cod), false);
+  }
 
   // Normalizacao de Crockford (minusculas, O->0, I/L->1) abre a mesma pagina canonica.
   const apelido = cod.toLowerCase().replace(/0/g, "o").replace(/1/g, "l");
@@ -454,6 +460,9 @@ test("GET /v1/farol/r/<codigo>: sem auth, sem nenhum campo do registro e 404 ide
   assert.equal(rVencido.text, rInexistente.text);
   assert.deepEqual(rVencido.headers, rInexistente.headers);
   assert.equal(rInvalido.text, rInexistente.text);
+  assert.match(rInvalido.text, /Não achamos este código/);
+  assert.match(rInvalido.text, /Consultar código/);
+  assert.equal(rInvalido.text.includes("INVALIDO"), false);
   assert.equal(rLegado.text, rInexistente.text);
   assert.equal(rVencido.text.includes(cod), false);
   assert.equal(rInexistente.text.includes(codInexistente), false);

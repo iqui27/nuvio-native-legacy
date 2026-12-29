@@ -5,7 +5,7 @@
 import json, pathlib, re, sys
 R = pathlib.Path(__file__).resolve().parent.parent
 d = json.load(open(R / "tools/notas-filmes.json", encoding="utf-8"))
-C = ("intro", "look", "listen", "note")
+C = ("intro", "look", "listen", "note", "why")
 def c(s):
     s = re.sub(r"\s+", " ", s).strip()
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'

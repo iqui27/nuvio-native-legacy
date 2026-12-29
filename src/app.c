@@ -66,6 +66,7 @@
 #include "senseui.h"
 #include "avatar_kit.h"
 #include "avatar_store.h"
+#include "avatar_studio.h"
 #include "p8_veu.h"
 static GfxGrupo p8HomeGrupo;
 static float p8HomeVista;   // quanto da Home ja aparece atras da escolha de perfil
@@ -861,10 +862,15 @@ static int guiaVodIdx;   // o titulo que o Guia mandou tocar (V-19), mais abaixo
 static int tocarParteGuardada(void);   // partes.h, mais abaixo
 static int senseTentarAutoHeal(int motivo);
 static int senseTentarAutoHealEsgotamento(int estado, int motivo);
+static void concluirProximaVOD(int resultado, int conferidas, unsigned lista);
 static void senseAvancarConserto(Uint32 agora);
 static void senseCancelarConserto(void);
 static int farolExecutarAcaoApp(int acao, int persistir);
 static void farolReabrirMesmaFonte(void);
+static Uint32 inicioPrazoFonte(void);
+static double posicaoRecuperacaoVOD(double pos, int falhou);
+static int esperarRecuperacaoVOD(void);
+static void retentarFonteTocada(const char *url);
 // FONTE PROVOU TOCAR: a posicao andou >= 2 s reais nesta candidata, seja qual for
 // a duracao da midia e o estado de aguardandoFonte (automatica, manual, aberta
 // antes do veredito). E a UNICA porta da marca de fonte morta: so se grava com
@@ -1091,10 +1097,11 @@ static void *escolherFonteNextManual(void *u) {
 // guia fica travando"). O prazo do watchdog e decidido aqui tambem, com a
 // classe da escolhida, e lido pelo laco quando fonteEscolhida deixa de ser -2.
 static Uint32 canalFontePrazo;
+static int fonteJobCancelado(void *u);
 static void *escolherProximaVOD(void *u) {
   FonteJob *job = u;
   debrid_contexto_entrar(&job->debrid);
-  job->resultado = perfis_sessao_atual(job->sessaoPerfil)
+  job->resultado = !fonteJobCancelado(job)
       ? stream_verificar_proxima_vod_sessao(job->depoisDe, job->tentativas, &job->conferidas, job->sessaoPerfil) : -1;
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
@@ -1363,7 +1370,7 @@ static int armarPoliticaFonteAberta(int indice, int manual, const char *url) {
     return 0;
   fonteVODAutomatica = 1;
   fonteVODTentativas = fontefalha_tentativas(fonteFalha);
-  fonteVODDesde = SDL_GetTicks();
+  fonteVODDesde = inicioPrazoFonte();
   player_definir_tentativa(fonteVODTentativas, fontefalha_teto(fonteFalha));
   return 1;
 }
@@ -1387,6 +1394,7 @@ static int armarPoliticaFonteAberta(int indice, int manual, const char *url) {
 
 static Tela tela = TELA_HOME;
 static int tituloDoPainel;
+static int filmoDaDock;   // a filmografia veio da resposta do Sense: -1 = pedida, n + 1 = na pagina do titulo n
 static int emblemaDaTrilha;
 static void voltarAoPainel(void) {
   if (tituloDoPainel && detail_aberto()) tituloDoPainel = 2;
@@ -2576,7 +2584,7 @@ static void vigiarFonteGuardada(void) {
   { char alvo[64]; alvoPlayer(alvo, sizeof alvo);
     fontevolta_esquecer_alvo(alvo, sessao_usuario(), perfis_ativo(), motivo); }
   if (fonteFalhaPos > 0.0) player_definir_retomada_fonte(fonteFalhaPos);
-  player_voltar_a_esperar();
+  esperarRecuperacaoVOD();
   limparFonteVOD();
   renovarListaDoPlayer();
   aguardandoFonte = 1;
@@ -2978,7 +2986,7 @@ static void processarFonteJob(void) {
         player_definir_retomada_fonte(vodRenovarPos);
         definirFonteVOD(s->url);
         vodRenovou = 1;
-        fonteVODDesde = fonteManualDesde = SDL_GetTicks() | 1u;
+        fonteVODDesde = fonteManualDesde = inicioPrazoFonte();
       } else player_erro_fonte_motivo(i18n("A fonte não respondeu a tempo."), NULL);
     }
     addons_consulta_liberar(job->consulta); job->consulta = NULL;
@@ -3061,14 +3069,12 @@ static void processarFonteJob(void) {
       canalFontePrazo=CANAL_FONTE_PRAZO_MS;
     }
     free(job->fontesVariantes);job->fontesVariantes=NULL;
+  } else if (aplicar && tipo == FJOB_PROXIMA_VOD) {
+    concluirProximaVOD(resultado, job->conferidas, job->listaGeracao);
   } else if (aplicar) {
-    fonteEscolhida = (tipo == FJOB_PROXIMA_VOD || tipo == FJOB_NEXT_MANUAL) &&
+    fonteEscolhida = tipo == FJOB_NEXT_MANUAL &&
                      job->listaGeracao != stream_lista_geracao()
                       ? -1 : resultado;
-    // O consumidor ja cobra a candidata final; somar as anteriores do job.
-    if (tipo == FJOB_PROXIMA_VOD && job->listaGeracao == stream_lista_geracao() &&
-        job->conferidas > 1)
-      fonteVODTentativas += job->conferidas - 1;
     if (tipo == FJOB_CANAL) canalFontePrazo = prazo;
   }
 iniciarPendente:
@@ -3090,10 +3096,18 @@ iniciarPendente:
   }
 }
 static void cancelarFonteSeSaiu(void) {
+  // Voltar pode chegar antes de o worker iniciar ou depois de ele publicar
+  // DONE. Invalide a troca desta sessao nos dois casos, sem cancelar o PiP.
+  int proximaVOD = aguardandoFonte == 2 &&
+      ((fioFonteVivo && fonteJob.tipo == FJOB_PROXIMA_VOD && fonteJob.geracao == fontePedidoGeracao) ||
+       fontePendenteTipo == FJOB_PROXIMA_VOD);
+  // O link expirado tambem pode ser renovado sem politica de provedores.
+  // Ao sair, o prazo dessa consulta nao pode sobreviver a reproducao.
+  int recuperandoVOD = fonteFalha || proximaVOD || vodRenovandoDesde;
   int jobSessao = (fioFonteVivo && (fonteJob.tipo == FJOB_STALKER || fonteJob.tipo == FJOB_FALHA ||
                                                   fonteJob.tipo == FJOB_RENOVAR_VOD)) ||
                    fontePendenteTipo == FJOB_STALKER || fontePendenteTipo == FJOB_FALHA ||
-                   fontePendenteTipo == FJOB_RENOVAR_VOD || fonteFalha;
+                   fontePendenteTipo == FJOB_RENOVAR_VOD || recuperandoVOD;
   if (jobSessao &&
       (player_quer_sair() || (!player_aberto() && !player_mini_ativo()))) {
     novaGeracaoFonte();
@@ -3101,7 +3115,7 @@ static void cancelarFonteSeSaiu(void) {
     fonteEscolhida = -1;
     canalFonteIdx = -1;
     limparFontePendente();
-    if (fonteFalha) { aguardandoFonte = 0; limparFonteVOD(); }
+    if (recuperandoVOD) { aguardandoFonte = 0; limparFonteVOD(); }
     // POST de metadados do servidor P2P EXTERNO ("Sem limite" = 7 dias):
     // Voltar tem de cortar na hora, nao so quando o motor embutido esta de pe.
     p2p_cancelar();
@@ -3369,7 +3383,7 @@ static void processarTorrentJob(void) {
           player_definir_tentativa(fonteVODTentativas, fontefalha_teto(fonteFalha));
         } else fontefalha_url_registrar(fonteFalha, j->url);
       }
-      if (!player_id_canal()[0]) fonteManualDesde = SDL_GetTicks();
+      if (!player_id_canal()[0]) fonteManualDesde = inicioPrazoFonte();
     } else if (j->resultado == DEBRID_BAIXANDO) {
       addonguia_abrir(AG_DEBRID, stream_ordem_addon(j->indice), NULL);
       addonguia_progresso(j->servico, j->pct);
@@ -3943,7 +3957,7 @@ static void abrirAntecipada(int i) {
   definirFonteVOD(s->url);
   fonteVODAutomatica = 1;
   fonteVODTentativas++;
-  fonteVODDesde = SDL_GetTicks();
+  fonteVODDesde = inicioPrazoFonte();
   player_definir_tentativa(fonteVODTentativas, VOD_FONTE_MAX_TENTATIVAS);
 }
 // A candidata aberta nao serve (veredito, erro do player ou outra escolhida):
@@ -3987,7 +4001,7 @@ static void vigiarAntecipada(void) {
 static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   unsigned geracao = novaGeracaoFonte();
   juntos_preferir_reserva();
-  fonteFalhaAutoHealMotivo = fonteFalha ? motivo : 0;
+  fonteFalhaAutoHealMotivo = motivo;
   aguardandoFonte = 2;
   fontePedidoGeracao = geracao;
   fonteEscolhida = -2;
@@ -4925,8 +4939,8 @@ static void vigiarTbRecuperar(void) {
     if (tbRec.pos > 1.0) player_definir_retomada_fonte(tbRec.pos);
     video_definir_cabecalhos("");   // the add-on's headers are not the debrid CDN's
     definirFonteVOD(url);
-    if (manual) fonteManualDesde = SDL_GetTicks() | 1u;
-    else fonteVODDesde = SDL_GetTicks() | 1u;
+    if (manual) fonteManualDesde = inicioPrazoFonte();
+    else fonteVODDesde = inicioPrazoFonte();
     return;
   }
   printf("[tbabrir] %s recovery gave up (%s): the usual source failure\n", debrid_servico_nome(tbRec.servico), motivo);
@@ -4946,7 +4960,7 @@ static void vigiarAberturaManual(void) {
   registrarFonteVODTocando();
   if (!fonteManualDesde || tbRec.fase) return;
 #ifdef NV_TPK
-  if (video_tpk_queimar_abrindo()) { fonteManualDesde = SDL_GetTicks() | 1u; return; }
+  if (video_tpk_queimar_abrindo()) { fonteManualDesde = inicioPrazoFonte(); return; }
 #endif
   if (!player_aberto() || player_quer_sair() || player_id_canal()[0] ||
       fonteVODAutomatica || aguardandoFonte != 0) {
@@ -4986,7 +5000,7 @@ static void vigiarAberturaManual(void) {
   marcarFonteMorta(stream_atual());
   player_erro_fonte_motivo(i18n("A fonte não respondeu a tempo."), NULL);
 #ifdef NV_TPK
-  erroPrazoEm = SDL_GetTicks() | 1u; erroPrazoIdx = stream_atual(); erroPrazoBase = -1;
+  erroPrazoEm = inicioPrazoFonte(); erroPrazoIdx = stream_atual(); erroPrazoBase = -1;
 #endif
 }
 // PRAZO DE ABERTURA (#202, inicio.h): 15 s sem nenhum sinal de vida, 30 s com
@@ -5175,7 +5189,7 @@ static void guardarPosicaoFonteFalha(void) {
   if (player_aberto() && !player_quer_sair() && !player_id_canal()[0] &&
       aguardandoFonte == 0 && video_pronto() && !video_reconectando() &&
       !video_falhou() && !player_fonte_falhou()) {
-    double pos = video_pos();
+    double pos = posicaoRecuperacaoVOD(video_pos(), 0);
     if (pos >= 0.0 && isfinite(pos)) fonteFalhaPos = pos;
   }
 }
@@ -5200,17 +5214,18 @@ static void renovarVodInterrompido(void) {
   fonteDepoisDe = stream_atual();
   if (fonteDepoisDe < 0 || !alvo[0] ||
       partes_sessao_lista() || parteFase != PF_NADA) return;
-  vodRenovou = 1; vodRenovarPos = fonteFalhaPos;
+  double pos = -1.0;
 #ifdef NV_ANDROID
   // Android retains the exact failure point through failed reopens.
-  if (video_pos() > 0.0) vodRenovarPos = video_pos();
+  pos = video_pos();
 #endif
+  vodRenovou = 1; vodRenovarPos = posicaoRecuperacaoVOD(pos, 1);
   unsigned geracao = novaGeracaoFonte();
-  vodRenovandoDesde = SDL_GetTicks() | 1u;
+  vodRenovandoDesde = inicioPrazoFonte();
   aguardandoFonte = 2; fontePedidoGeracao = geracao; fonteEscolhida = -2;
   limparFontePendente();
-  player_voltar_a_esperar();
-  player_toast_ex(i18n("Conexão caiu, reconectando…"), 3000, "aj_wifi-off", PLR_TOM_LIMITE);
+  if (!esperarRecuperacaoVOD())
+    player_toast_ex(i18n("Conexão caiu, reconectando…"), 3000, "aj_wifi-off", PLR_TOM_LIMITE);
   if (pedirFonteJob(FJOB_RENOVAR_VOD, geracao, alvo, 0) < 0) {
     vodRenovandoDesde = 0; aguardandoFonte = 0;
     player_erro_fonte();
@@ -5228,7 +5243,7 @@ static void recarregarFonteVOD(void) {
   if (!aceita) { player_toast_ex(i18n("Não deu para recarregar a fonte"), 3500, "aj_triangle-alert", PLR_TOM_FALHA); return; }
   // A mesma fonte ganha prazo para reabrir, sem recomecar seu orcamento,
   // refazer a escolha ou marcar o episodio como concluido.
-  Uint32 agora = SDL_GetTicks() | 1u;
+  Uint32 agora = inicioPrazoFonte();
   if (fonteVODAutomatica) fonteVODDesde = agora;
   else fonteManualDesde = agora;
 }
@@ -5257,8 +5272,7 @@ static void abrirFonteManualDireta(const Stream *s) {
     fonteVODAutomatica = 0;
     fonteVODDesde = 0;
   }
-  fonteManualDesde = SDL_GetTicks();
-  if (!fonteManualDesde) fonteManualDesde = 1;
+  fonteManualDesde = inicioPrazoFonte();
 }
 static int iniciarPreparoVOD(int atual, const char *erro) {
   int http;
@@ -5276,8 +5290,8 @@ static int iniciarPreparoVOD(int atual, const char *erro) {
   vodPreparoDesde = SDL_GetTicks();
   vodPreparoIndice = atual;
   vodPreparoLista = stream_lista_geracao();
-  player_voltar_a_esperar();
-  player_toast_ex(i18n("O debrid ainda prepara o arquivo. Nova tentativa em segundos."), 5000, "aj_download", PLR_TOM_INFO);
+  if (!esperarRecuperacaoVOD())
+    player_toast_ex(i18n("O debrid ainda prepara o arquivo. Nova tentativa em segundos."), 5000, "aj_download", PLR_TOM_INFO);
   return 1;
 }
 static int aguardarPreparoVOD(void) {
@@ -5290,7 +5304,7 @@ static int aguardarPreparoVOD(void) {
   if (!s || !s->url[0]) return 0;
   // A mesma candidata: definirFonteVOD zeraria o limite de uma tentativa.
   player_definir_fonte(s->url);
-  fonteVODDesde = agora ? agora : 1;
+  fonteVODDesde = inicioPrazoFonte();
   return 1;
 }
 static void tentarProximaFonteVOD(void) {
@@ -5394,9 +5408,10 @@ static void tentarProximaFonteVOD(void) {
     // ultimo quadro valido fica na sessao, antes de parar o pipeline.
     guardarPosicaoFonteFalha();
     if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
-    player_voltar_a_esperar();
+    int silenciosa = esperarRecuperacaoVOD();
     if (pedirProximaFonteVOD(atual, motivo)) {
-      player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+      if (!silenciosa)
+        player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
       player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
       printf("[fonte] failover: fonte %d falhou (motivo=%d); verificando rota seguinte\n", atual, motivo);
     }
@@ -5410,15 +5425,7 @@ static void tentarProximaFonteVOD(void) {
 #endif
   if (atual >= 0 && motivo == 1 && abriu && !fonteVODRetentou) {
     const Stream *s = stream_item(atual);
-    if (s && s->url[0]) {
-      double pos = video_pos();
-      fonteVODRetentou = 1;
-      if (pos >= 0.0 && isfinite(pos)) player_definir_retomada_fonte(pos);
-      player_voltar_a_esperar();
-      player_definir_fonte(s->url);
-      fonteVODDesde = SDL_GetTicks();
-      return;
-    }
+    if (s && s->url[0]) { retentarFonteTocada(s->url); return; }
   }
   guardarPosicaoFonteFalha();
   if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
@@ -5449,9 +5456,10 @@ static void tentarProximaFonteVOD(void) {
     stream_folha_contexto(i18n("Abra Fontes para escolher outra opção ou recarregar."));
     return;
   }
-  player_voltar_a_esperar();
-  if (!pedirProximaFonteVOD(atual, 0)) return;
-  player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+  int silenciosa = esperarRecuperacaoVOD();
+  if (!pedirProximaFonteVOD(atual, motivo)) return;
+  if (!silenciosa)
+    player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
   player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
   printf("[fonte] automatico VOD descartou %d; verificando proxima (%d/%d)\n",
          atual, fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
@@ -6083,6 +6091,7 @@ static void guiaComCanalNoAr(void) {
 }
 
 static void appAbrirTelaInicialPerfil(void) {
+  avatar_studio_liberar_previas();
   if (p8HomeVista < 0.002f) trocaCongelar();   // ja vinha surgindo atras da escolha
   tela = TELA_HOME;
   menu_definir_destino(MENU_INICIO);
@@ -6352,6 +6361,7 @@ static void fonteEmFoco(const Stream *s) {
 
 static void onSegurarIlha(void) {
   // O atalho reabre o alvo da ilha (pedido recolhido) e nunca cancela.
+  if (ajustes_segurar_ilha() == 0 && spainel_ilha_abrir()) return;
   if (ajustes_segurar_ilha() == 0) senseui_abrir(senseui_ilha_estado(NULL, 0) ? 0 : 1);
   else central_abrir();
 }
@@ -6385,6 +6395,7 @@ static void dicaComparar(const char *imdb) {
 }
 
 int app_iniciar(const char *dirArte) {
+  juntosui_arte(dirArte);
   aioui_arte(dirArte);
   esportesui_recursos(dirArte);
   if (stream_foco_demorado != fonteEmFoco) focoAnterior = stream_foco_demorado;
@@ -6850,6 +6861,7 @@ static int ilhaPodeReceberOk(void) {
 static int abrirSenseDaIlha(void) {
   int est = senseui_ilha_estado(NULL, 0);
   if (est < 1 || est > 3 || senseui_aberto()) return 0;
+  if (spainel_ilha_abrir()) return 1;   // o pedido e da Dock: a resposta cresce nela
   if (est == 2) {
     char tit[160]; int idx[14];
     int n = senseui_ilha_resposta_titulos(tit, sizeof tit, idx, 14);
@@ -7233,10 +7245,48 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
   return 1;
 }
 
+// O OK DO PERFIL ESPERA O BOTAO AFUNDAR (docs/motion/README.md: 130 ms). O apertar e
+// o soltar ficam guardados e saem juntos, na ordem. Outra tecla no meio solta os dois
+// na hora: nada se perde e quem digita rapido nao espera.
+static struct { SDL_Event e[2]; int n, soltando; Uint32 em; } okEspera;
+static int okEsperaAqui(void) {
+  if (ajustes_animacoes_reduzidas() || pn_fora || teclado_aberto() || ilha_modal_visivel() || menu_aberto() || player_aberto()) return 0;
+  if (conquistas_aviso_aberto() || conquistas_toque_proprio()) return 0;
+  return tela == TELA_PERFIL || tela == TELA_DIARIO || tela == TELA_SOCIAL || tela == TELA_CACA || pessoas_aberto() || grupoui_aberta();
+}
+static void okEsperaSoltar(void) {
+  int n = okEspera.n;
+  if (!n) return;
+  okEspera.n = 0; okEspera.soltando = 1;
+  for (int i = 0; i < n; i++) app_evento(&okEspera.e[i]);
+  okEspera.soltando = 0;
+}
+static int okEsperaPegar(const SDL_Event *e) {
+  int tecla = e->type == SDL_KEYDOWN || e->type == SDL_KEYUP;
+  int ok = tecla && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT);
+  if (okEspera.soltando) return 0;
+  if (okEspera.n) {
+    if (ok && e->type == SDL_KEYDOWN && e->key.repeat) return 1;
+    if (ok && e->type == SDL_KEYUP && okEspera.n == 1) { okEspera.e[okEspera.n++] = *e; return 1; }
+    if (tecla || e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_WINDOWEVENT || e->type == SDL_APP_WILLENTERBACKGROUND) okEsperaSoltar();
+  }
+  if (!ok || e->type != SDL_KEYDOWN || e->key.repeat || !okEsperaAqui()) return 0;
+  okEspera.e[0] = *e; okEspera.n = 1; okEspera.em = SDL_GetTicks();
+  return 1;
+}
+
 void app_evento(const SDL_Event *e) {
-  teclaNotar(e);
-  if (e->type == SDL_KEYDOWN && !e->key.repeat &&
-      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
+  // Letras no campo da sala precedem os atalhos globais do player.
+  if (e && juntosui_digitando() && (e->type == SDL_TEXTINPUT ||
+      (e->type == SDL_KEYDOWN && !(e->key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) &&
+       ((e->key.keysym.sym >= 32 && e->key.keysym.sym < 127) || e->key.keysym.sym == SDLK_BACKSPACE))) &&
+      juntosui_evento_sdl(e)) return;
+  if (!okEspera.soltando) {
+    teclaNotar(e);
+    if (e->type == SDL_KEYDOWN && !e->key.repeat &&
+        (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
+  }
+  if (okEsperaPegar(e)) return;
   if (e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_RIGHT))
     modal21_botao_seta(e->key.keysym.sym == SDLK_LEFT ? -1 : 1);
   ilha_ciclo_evento(e);
@@ -7427,6 +7477,7 @@ void app_evento(const SDL_Event *e) {
   // o teclado todo, por cima do player, das folhas e das ilhas.
   // A CENTRAL DE CONTROLE e o NUVIO SENSE OVERLAY (central.h / senseui.h):
   // abertos, comem o teclado todo por cima do player, das folhas e das ilhas.
+  if (!senseui_aberto() && spainel_ilha_evento(e)) return;   // a Dock espera na pilula
   // I1-02: com uma resposta pronta recolhida na pilula, um OK NOVO na Home
   // reabre a resposta (e nao dispara a ficha sob o foco).
   if (!senseui_aberto() && e->type == SDL_KEYDOWN && !e->key.repeat &&
@@ -8160,7 +8211,7 @@ static void creditoEsperar(void) {
 
 // ASSISTIR vindo do Perfil e do Diario: abre a pagina e ja toca. Fora do
 // catalogo, espera o titulo chegar; se demorar, fica so a pagina.
-static struct { char id[64]; int t, e, inicio; Uint32 desde; } tocarQuando;
+static struct { char id[64]; long tmdb; int t, e, inicio; Uint32 desde; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
 static int tocarInicio;                  // o pedido desta pagina comeca do zero
 
 static void tocarPagina(int t, int e, int inicio) {
@@ -8176,13 +8227,116 @@ static void tocarPorId(const char *id, int t, int e, int inicio) {
   if (!id || !id[0]) return;
   diario_separar_id(id, base, sizeof base, NULL, NULL);
   if (!base[0]) snprintf(base, sizeof base, "%s", id);
-  tocarQuando.id[0] = 0;
+  tocarQuando.id[0] = 0; tocarQuando.tmdb = 0;
   idx = cat_indice_por_imdb(base);
   if (idx >= 0) { if (abrirPorIndice(idx)) tocarPagina(t, e, inicio); return; }
   snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", base);
   tocarQuando.t = t; tocarQuando.e = e; tocarQuando.inicio = inicio;
   tocarQuando.desde = SDL_GetTicks();
   desc_pedir_titulo(base);
+}
+
+// A PECA DO SENSE (Fluxo 13): o que a Dock pede e so o app sabe fazer. O titulo pode
+// nao estar no catalogo: ai a descoberta o busca, como na filmografia de um ator.
+static void salvarAlternarIndice(int idx);
+static int pecaIndice(const PecaItem *e) {
+  const char *tipo = e->tipo == PI_FILME ? "movie" : "series";
+  int i = e->imdb[0] ? cat_indice_por_imdb(e->imdb) : -1;
+  for (int k = 0; i < 0 && e->tmdb > 0 && k < cat_n(); k++) {
+    const CatItem *c = cat_item(k);
+    if (c && c->tmdb == e->tmdb && !strcmp(c->tipo, tipo)) i = k;
+  }
+  return i;
+}
+static int pecaIndiceOuCriar(const PecaItem *e) {
+  CatItem s;
+  int i = pecaIndice(e);
+  if (i >= 0) return i;
+  memset(&s, 0, sizeof s);
+  if (e->imdb[0]) snprintf(s.imdb, sizeof s.imdb, "%s", e->imdb);
+  else snprintf(s.imdb, sizeof s.imdb, "tmdb:%ld", e->tmdb);
+  s.tmdb = e->tmdb;
+  snprintf(s.tipo, sizeof s.tipo, "%s", e->tipo == PI_FILME ? "movie" : "series");
+  snprintf(s.titulo, sizeof s.titulo, "%s", e->nome);
+  snprintf(s.poster, sizeof s.poster, "%s", e->img);
+  snprintf(s.backdrop, sizeof s.backdrop, "%s", e->fundo);
+  if (e->ano) snprintf(s.meta, sizeof s.meta, "%d", e->ano);
+  return cat_acrescentar(&s);
+}
+// 1 = a pagina ja abriu; 0 = a descoberta vai trazer.
+static int pecaAbrir(const PecaItem *e, const PecaItem *obra) {
+  const PecaItem *o = e->tipo == PI_EPISODIO ? obra : e;
+  char ano[12] = "";
+  int i = pecaIndice(o);
+  tituloDoPainel = 1;   // Voltar devolve a Dock com a resposta
+  if (detail_aberto()) detail_fechar_seco();
+  if (i >= 0) return abrirPorIndice(i);
+  if (o->ano) snprintf(ano, sizeof ano, "%d", o->ano);
+  desc_pedir_titulo_semente(o->imdb, o->tmdb, o->tipo == PI_FILME ? "movie" : "tv", o->nome, ano, o->img);
+  return 0;
+}
+static void pecaTocar(const PecaItem *e, const PecaItem *obra, int t, int ep) {
+  const PecaItem *o = e->tipo == PI_EPISODIO ? obra : e;
+  if (pecaAbrir(e, obra)) { tocarPagina(t, ep, 0); return; }
+  if (o->imdb[0]) snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", o->imdb);
+  else snprintf(tocarQuando.id, sizeof tocarQuando.id, "tmdb:%ld", o->tmdb);
+  tocarQuando.tmdb = o->tmdb;
+  tocarQuando.t = t; tocarQuando.e = ep; tocarQuando.inicio = 0;
+  tocarQuando.desde = SDL_GetTicks();
+}
+static void pecaSalvar(const PecaResposta *r) {
+  int i, n = r->tipo == PCT_CARTAZES ? r->nItens : 0, falta = 0;
+  if (!n) { if ((i = pecaIndiceOuCriar(&r->cena)) >= 0) salvarAlternarIndice(i); return; }
+  // A saga inteira: salva o que falta; com tudo salvo, tira tudo.
+  for (int passo = 0; passo < 2; passo++)
+    for (int k = 0; k < n; k++) {
+      const CatItem *c;
+      if ((i = pecaIndiceOuCriar(&r->item[k])) < 0 || !(c = cat_item(i))) continue;
+      if (!passo) { falta |= !biblioteca_na_lista(i); continue; }
+      if (biblioteca_na_lista(i) == falta) continue;
+      biblioteca_alternar_lista(i);
+      salvos_definir(c, falta);
+      atividade_salvo(c, falta);
+      if (c->imdb[0]) ilhasalvar_remoto_fila(c, falta);
+      cat_definir_na_lista(i, falta);
+    }
+}
+static void pecaDoSense(void) {
+  PecaItem e;
+  const PecaResposta *r;
+  int ac = spainel_pediu_peca(&e, &r);
+  if (!ac) return;
+  switch (ac) {
+    case PCA_SALVAR: pecaSalvar(r); return;
+    case PCA_TOCAR: pecaTocar(&e, &r->cena, e.t, e.e); return;
+    case PCA_EPISODIOS:
+      if (pecaAbrir(&e, &r->cena) && e.e > 0) detail_selecionar_episodio(e.t, e.e);
+      return;
+    case PCA_SEQUENCIA: {   // o primeiro que falta ver; tudo visto, recomeca do primeiro
+      int k = 0;
+      while (k < r->nItens && cat_historico_estado_id(r->item[k].imdb, "movie") == 1) k++;
+      if (r->nItens) pecaTocar(&r->item[k < r->nItens ? k : 0], &r->cena, 0, 0);
+      return; }
+    case PCA_FILMOGRAFIA: {
+      SpotPedido p = { .indice = -1 };
+      p.tmdb = e.tmdb; p.tituloTmdb = e.tituloTmdb;
+      snprintf(p.tituloTipo, sizeof p.tituloTipo, "%s", e.tituloSerie ? "tv" : "movie");
+      snprintf(p.nome, sizeof p.nome, "%s", e.nome);
+      snprintf(p.arte, sizeof p.arte, "%s", e.img);
+      tituloDoPainel = 1; filmoDaDock = -1;
+      if (detail_aberto()) detail_fechar_seco();
+      abrirPessoa(&p);
+      return; }
+    case PCA_COMPARAR: {
+      int v[3], n = 0;
+      for (int k = 0; k < r->nItens && n < 3; k++) { int i = pecaIndiceOuCriar(&r->item[k]); if (i >= 0) v[n++] = i; }
+      if (n >= 2) farolcompara_abrir_titulos(v, n, NULL, 0);
+      return; }
+    default:
+      if (e.tipo == PI_SERVICO) { (void)ondever_abrir(e.nome); return; }
+      (void)pecaAbrir(&e, &r->cena);
+      return;
+  }
 }
 
 static void trocaDeTituloSeSolicitada(void) {
@@ -8218,7 +8372,8 @@ static void trocaDeTituloSeSolicitada(void) {
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
         if (toca) creditoTocar(c, toca == 2);
-        if (tocarQuando.id[0] && detail_aberto() && !strcmp(c->imdb, tocarQuando.id) &&
+        if (tocarQuando.id[0] && detail_aberto() &&
+            (!strcmp(c->imdb, tocarQuando.id) || (tocarQuando.tmdb > 0 && c->tmdb == tocarQuando.tmdb)) &&
             SDL_GetTicks() - tocarQuando.desde < 15000u)
           tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
         tocarQuando.id[0] = 0;
@@ -8459,7 +8614,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
         player_do_inicio(); // The room clock restores position after load.
         fonteVODAutomatica = 1;
         fonteVODTentativas = 1;
-        fonteVODDesde = SDL_GetTicks();
+        fonteVODDesde = inicioPrazoFonte();
       }
       stream_definir_atual(fonte);
       if (juntos_no_player()) juntos_fonte_escolhida();
@@ -8490,6 +8645,10 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
         if (s->foraCache)
           player_toast_ex(i18n("Fora do cache: o debrid está baixando. Volte em alguns minutos."), 9000, "aj_download", PLR_TOM_LIMITE);
       }
+      // A abertura direta monta outra sessao de fontes. Se nem o primeiro
+      // quadro chegar, o Sense ainda precisa do ponto deste mesmo episodio.
+      if (farolReabrir && farolPos >= 0.0 && isfinite(farolPos) && !player_id_canal()[0])
+        fonteFalhaPos = farolPos;
       if (juntos_precarregando()) {
         printf("[juntos] source: selected source delivered to player\n");
         juntosui_sala_abriu();
@@ -8508,6 +8667,7 @@ static void tocarFonteEscolhida(int fonte, int manual) {
 }
 
 static FarolConserto senseConserto;
+static PlrRecuperacao senseEspera;
 static int senseConsertoMotivo;
 static int senseConsertoTitulo = -1;
 static double senseConsertoPosAudio = -1.0;
@@ -8516,22 +8676,68 @@ static void senseCancelarConserto(void) {
   if (farol_conserto_estado(&senseConserto) != FCS_OCIOSO)
     farol_conserto_cancelar(&senseConserto);
   senseConsertoMotivo = 0;
+  senseEspera = (PlrRecuperacao){0};
   senseConsertoTitulo = -1;
   senseConsertoPosAudio = -1.0;
 }
 
+// Zero desarma o prazo. Nao arredondar um tick par para o futuro: a subtracao
+// sem sinal no mesmo quadro faria a abertura vencer em 4.294.967.295 ms.
+static Uint32 inicioPrazoFonte(void) {
+  Uint32 agora = SDL_GetTicks();
+  return agora ? agora : UINT32_MAX;
+}
+
+// O decoder pode zerar o relogio antes de perder o sinal de pronto. A amostra
+// saudavel acompanha inclusive uma busca intencional para o inicio do video.
+static double posicaoRecuperacaoVOD(double pos, int falhou) {
+  // Pronto nao implica seek aplicado. Mesmo uma amostra positiva pode
+  // ser o inicio da fonte nova, antes de chegar ao ponto prometido.
+  double alvo = player_retomada_fonte_pendente();
+  if (alvo >= 0.0) return alvo;
+  if (isfinite(pos) && (pos > 0.0 || (pos == 0.0 && !falhou))) return pos;
+  return fonteFalhaPos >= 0.0 ? fonteFalhaPos : pos;
+}
+// O player ainda conhece o ultimo quadro e o tempo de buffer antes de
+// parar o pipeline. Depois da parada a mesma espera acompanha o job.
+static int esperarRecuperacaoVOD(void) {
+  int silenciosa = player_recuperacao_automatica().ativa;
+  player_voltar_a_esperar();
+  return silenciosa;
+}
+
+static void retentarFonteTocada(const char *url) {
+  double pos = posicaoRecuperacaoVOD(video_pos(), 1);
+  fonteVODRetentou = 1;
+  if (pos >= 0.0 && isfinite(pos)) {
+    // Se a reabertura falhar antes do primeiro quadro, a proxima fonte herda o ponto.
+    fonteFalhaPos = pos;
+    player_definir_retomada_fonte(pos);
+  }
+  esperarRecuperacaoVOD();
+  player_definir_fonte(url);
+  fonteVODDesde = inicioPrazoFonte();
+}
 static double farolPosicaoRetomada(void) {
-  double pos = video_pronto() ? video_pos() : fonteFalhaPos;
+  double pos = posicaoRecuperacaoVOD(video_pronto() ? video_pos() : -1.0,
+                                    video_falhou() || player_fonte_falhou());
   if (!(pos >= 0.0 && isfinite(pos))) pos = player_posicao_seg();
   return pos >= 0.0 && isfinite(pos) ? pos : -1.0;
+}
+
+// O Sense pode fechar e reabrir o player inteiro. So restaura a espera
+// apos tocarFonteInterno verificar a identidade do titulo e do episodio.
+static void farolReabrirFonte(int fonte, int manual, double pos) {
+  player_voltar_a_esperar();
+  tocarFonteInterno(fonte, manual, 1, pos);
+  if (senseEspera.ativa && farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO && player_aberto())
+    player_recuperacao_restaurar(senseEspera);
 }
 
 static void farolReabrirMesmaFonte(void) {
   int atual = stream_atual();
   if (atual < 0 || !stream_item(atual)) return;
-  double pos = farolPosicaoRetomada();
-  player_voltar_a_esperar();
-  tocarFonteInterno(atual, 0, 1, pos);
+  farolReabrirFonte(atual, 0, farolPosicaoRetomada());
 }
 
 static int farolExecutarAcaoApp(int acao, int persistir) {
@@ -8600,13 +8806,16 @@ static void senseAvancarConserto(Uint32 agora) {
   int passo = farol_conserto_passo(&senseConserto, agora, pos);
   if (passo == FCP_CONSERTOU) {
     int a = farol_conserto_acao(&senseConserto);
-    player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", PLR_TOM_FEITO);
+    if (!senseEspera.ativa)
+      player_toast_ex(i18n(farol_conserto_frase_acao(a)), 5000u, "aj_sparkles", PLR_TOM_FEITO);
     (void)farolilha_conserto(a, 1);
     senseCancelarConserto();
   } else if (passo == FCP_EXECUTAR_ALT) {
     int altAcao = farol_conserto_acao(&senseConserto);
+    senseEspera = player_recuperacao_automatica();
     if (senseExecutarConserto(altAcao)) {
-      player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
+      if (!senseEspera.ativa)
+        player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
     } else {
       int m = senseConsertoMotivo;
       senseCancelarConserto();
@@ -8650,6 +8859,7 @@ static int senseTentarAutoHeal(int motivo) {
   else if (alt == FAROL_A_NENHUMA && acao != FAROL_A_FONTE_OUTRO_FORMATO)
     alt = FAROL_A_FONTE_OUTRO_FORMATO;
   if (!farol_conserto_iniciar(&senseConserto, acao, alt, agora, farolanel_seq())) return 0;
+  senseEspera = player_recuperacao_automatica();
   int execOk = senseExecutarConserto(acao);
   if (!execOk && alt != FAROL_A_NENHUMA && farol_conserto_acao_automatica(alt)) {
     farol_conserto_cancelar(&senseConserto);
@@ -8666,12 +8876,13 @@ static int senseTentarAutoHeal(int motivo) {
     execOk = senseExecutarConserto(acao);
   }
   if (!execOk) {
-    farol_conserto_cancelar(&senseConserto);
+    senseCancelarConserto();
     return 0;
   }
   senseConsertoMotivo = motivo;
   senseConsertoTitulo = player_indice();
-  player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
+  if (!senseEspera.ativa)
+    player_toast_ex(i18n(FT_SENSE_AUTO_ARRUMANDO), 3500u, "aj_sparkles", PLR_TOM_INFO);
   printf("[sense] auto-heal iniciou acao=%d alt=%d motivo=%d\n", acao, alt, motivo);
   fflush(stdout);
   return 1;
@@ -8681,11 +8892,40 @@ static int senseTentarAutoHealEsgotamento(int estado, int motivo) {
   if (estado != FONTEFALHA_FIM || !motivo || aguardandoFonte != 2) return 0;
   aguardandoFonte = 0;
   if (senseTentarAutoHeal(motivo)) {
-    fonteVODDesde = SDL_GetTicks() | 1u;
+    fonteVODDesde = inicioPrazoFonte();
     return 1;
   }
   aguardandoFonte = 2;
   return 0;
+}
+
+// A verificacao das alternativas comuns tambem pode esgotar a lista no
+// worker. So uma falha real da reproducao atual chega ao Sense. Uma escolha
+// explicita, uma lista substituida ou ainda parcial seguem o fluxo original.
+static void concluirProximaVOD(int resultado, int conferidas, unsigned lista) {
+  int motivo = fonteFalhaAutoHealMotivo;
+  fonteFalhaAutoHealMotivo = 0;
+  if (lista != stream_lista_geracao()) { fonteEscolhida = -1; return; }
+  fonteEscolhida = resultado;
+  // O consumidor ja cobra a candidata final; somar as anteriores do job.
+  if (conferidas > 1) fonteVODTentativas += conferidas - 1;
+  if (resultado < 0 && motivo && !addons_busca_parcial() &&
+      !stream_regra_bloqueou() && !stream_folha_aberta())
+    (void)senseTentarAutoHealEsgotamento(FONTEFALHA_FIM, motivo);
+}
+
+// O guia toma o foco. Aguarde as tentativas do player e do Sense e deixe
+// uma unica folha resolver a falha, inclusive depois de a pessoa voltar.
+static void orientarFalhaVOD(void) {
+  static int mostrada;
+  if (!player_aberto() || player_quer_sair() || player_id_canal()[0] || !player_fonte_falhou()) {
+    mostrada = 0;
+    return;
+  }
+  if (mostrada || aguardandoFonte || tbRec.fase || video_reconectando() ||
+      vodPreparo == PREPARO_ESPERANDO || farol_conserto_estado(&senseConserto) == FCS_OBSERVANDO) return;
+  mostrada = 1;
+  if (!stream_folha_aberta() && !addonguia_aberto()) addonguia_falha();
 }
 
 // WATCH TOGETHER: o titulo que a sala pediu (convidado entrando, ou a sala
@@ -10480,8 +10720,8 @@ static void senseTentarAberto(void) {
   if (!player_id_canal()[0] && !player_quer_sair() && aguardandoFonte == 0 && !player_fonte_falhou() &&
       !video_falhou() && player_recarregar_vod()) {
     // O prazo da abertura e o de recarregarFonteVOD.
-    if (fonteVODAutomatica) fonteVODDesde = SDL_GetTicks() | 1u;
-    else fonteManualDesde = SDL_GetTicks() | 1u;
+    if (fonteVODAutomatica) fonteVODDesde = inicioPrazoFonte();
+    else fonteManualDesde = inicioPrazoFonte();
     return;
   }
   playerTentarDeNovo();
@@ -10603,7 +10843,8 @@ void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
   testeLocalPlayer(); testeTela();
 #endif
-  pn_toque_passo(pnOkEm && agora - pnOkEm < NV_MV_TOQUE_MS, dt, ajustes_animacoes_reduzidas());
+  if (okEspera.n && SDL_GetTicks() - okEspera.em >= NV_MV_TOQUE_MS) okEsperaSoltar();
+  pn_passo(pnOkEm && agora - pnOkEm < NV_MV_TOQUE_MS, dt, ajustes_animacoes_reduzidas());
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 marcaUi = SDL_GetTicks();
 #endif
@@ -10673,10 +10914,16 @@ void app_atualizar(float dt, Uint32 agora) {
     else if (senseui_pediu_resposta()) {
       char frase[SENSE_FRASE_MAX] = "";
       senseui_frase_atual(frase, sizeof frase);
-      if (spainel_sense_assumir(frase)) { senseui_passar_dock(); spainel_retomar_sense(); }
+      if (spainel_sense_assumir(frase)) {
+        senseui_passar_dock();
+        if (!spainel_ilha_estado(NULL, 0)) spainel_retomar_sense();   // pensando: fica na pilula
+      }
       senseDockPedido = SP_SENSE_NADA;
     }
   }
+  spainel_ilha_passo((tela != TELA_HOME || detail_aberto() || app_na_home()) && !player_aberto() && !player_retido() && !ctx_aberto() && !menu_aberto() && !central_aberta() &&
+                     !senseui_aberto() && !ilha_modal_aberto() && !teclado_aberto() && !avisos_aberto() &&
+                     !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta() && !spot_visivel());
   if (senseui_pediu_central()) central_abrir();
   {
     char simdb[64] = "";
@@ -11682,6 +11929,19 @@ void app_atualizar(float dt, Uint32 agora) {
     trocarTela(TELA_BUSCA);
     menu_definir_destino(MENU_BUSCAR);
   }
+  if (!player_aberto()) pecaDoSense();
+  // A filmografia pedida na Dock mora na pagina de um titulo que ninguem pediu: Voltar
+  // dela pula essa pagina e devolve a Dock com a resposta.
+  if (filmoDaDock) {
+    int est = detail_pessoa_estado();
+    if (!tituloDoPainel) filmoDaDock = 0;
+    else if (filmoDaDock < 0) { if (est == 1) filmoDaDock = detail_indice() + 1; }
+    else if (est == 2 && detail_indice() + 1 == filmoDaDock) {
+      filmoDaDock = 0;
+      trocaCongelar();
+      detail_fechar_seco();
+    }
+  }
   { int sArg = 0, sAcao = spainel_pediu_sense(&sArg);
     if (sAcao) {
       senseDockPedido = sAcao;
@@ -11962,7 +12222,7 @@ void app_atualizar(float dt, Uint32 agora) {
     invalidarPerfil();
     tela = TELA_ESCOLHA_PERFIL;
     perfilAntes = perfis_ativo();
-    perfilsel_iniciar();
+    perfilsel_iniciar_troca();
     return;
   }
 
@@ -12571,10 +12831,10 @@ void app_atualizar(float dt, Uint32 agora) {
               fontefalha_marcar_aberta(fonteFalha);
               fonteVODTentativas = fontefalha_tentativas(fonteFalha);
             } else fonteVODTentativas++;
-            fonteVODDesde = SDL_GetTicks();
+            fonteVODDesde = inicioPrazoFonte();
             // Zero desarma o prazo. No wrap, use o tick anterior para que
             // a subtracao sem sinal no mesmo quadro nao simule um timeout.
-            if (eraNextManual) fonteManualDesde = fonteVODDesde ? fonteVODDesde : UINT32_MAX;
+            if (eraNextManual) fonteManualDesde = fonteVODDesde;
             // "Fonte 2 de 3" na ilha do player: a troca deixa de ser muda.
             player_definir_tentativa(fonteVODTentativas,
                   fonteFalha ? fontefalha_teto(fonteFalha) : VOD_FONTE_MAX_TENTATIVAS);
@@ -12968,12 +13228,6 @@ void app_atualizar(float dt, Uint32 agora) {
       ajustes_abrir_fileiras(); trocarTela(TELA_AJUSTES);
     }
   }
-  {
-    static int falhaMostrada;
-    int falhou = player_aberto() && !player_id_canal()[0] && player_fonte_falhou();
-    if (!falhou) falhaMostrada = 0;
-    else if (!falhaMostrada && !addonguia_aberto()) { addonguia_falha(); falhaMostrada = 1; }
-  }
   // Mesmo resolver/ranking da troca VOD. A trava de UMA vez mora no player;
   // sem candidata, conserva o video e o aviso (o OK abre a folha existente).
   if (player_aberto() && !player_quer_sair() &&
@@ -13034,6 +13288,7 @@ void app_atualizar(float dt, Uint32 agora) {
     trocarTela(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES);
   }
   vigiarAberturaManual();
+  orientarFalhaVOD();
   processarTorrentJob();
 
   // UM ARQUIVO escolhido em "Arquivos desta fonte" (segurar OK na folha).
@@ -13043,9 +13298,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // Troca pedida pelo Farol (acoes de fonte): abre como escolha manual, mas sem
   // guardar a fonte como preferencia do titulo (manual == 2).
   if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte)) {
-    double pos = farolPosicaoRetomada();
-    player_voltar_a_esperar();
-    tocarFonteInterno(fonte, 2, 1, pos);
+    farolReabrirFonte(fonte, 2, farolPosicaoRetomada());
   }
   // Farol (#34): "Buffer maior" / "Desligar o HDR" pedem para reabrir a MESMA
   // fonte na posicao atual, sem gravar preferencia manual de fonte e mantendo os
@@ -13058,8 +13311,7 @@ void app_atualizar(float dt, Uint32 agora) {
       int reabriu = 0;
       if (fonteFarol < 0) fonteFarol = stream_atual();
       if (fonteFarol >= 0 && stream_item(fonteFarol)) {
-        player_voltar_a_esperar();
-        tocarFonteInterno(fonteFarol, 0, 1, posFarol);
+        farolReabrirFonte(fonteFarol, 0, posFarol);
         reabriu = player_aberto();
       }
       farolacao_rede_reabrir_fim(reabriu);
@@ -13640,7 +13892,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (passoVez(PASSO_AVISOS)) resolver_atualizar(dt, agora);
   novcartao_atualizar(dt, agora);
 #ifndef NV_DESKTOP_UI
-  dicascontrole_home_livre(app_home_recebe_teclas(), dt);
+  dicascontrole_home_livre(app_home_recebe_teclas() && !spainel_ilha_estado(NULL, 0), dt);
 #endif
   dicascontrole_atualizar(dt, agora);
   salaui_verificar_destino(tela == TELA_ADDONS ? SALAUI_FONTES :
@@ -13940,8 +14192,10 @@ static void desenharTelas(Uint32 agora) {
         perfis_sessao_geracao() == perfilSessaoAplicada) {
       float homeVis = p8HomeVista = perfilsel_opacidade_home();
       if (homeVis > 0.002f) {
-        gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
-                        1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
+        // Com a arte da previa subindo por tras, a Home surge parada: dois
+        // movimentos juntos leriam como tremor.
+        float solta = perfilsel_leva_arte() ? 0.0f : 1.0f - homeVis;
+        gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, 1.0f + 0.045f * solta, 0.0f, 22.0f * solta);
         if (gfx_grupo_comecar(&p8HomeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, homeVis)) {
           home_desenhar(agora);
           gfx_grupo_terminar(&p8HomeGrupo, homeVis);
@@ -14075,6 +14329,7 @@ static void desenharTelas(Uint32 agora) {
     if (!registro_aberto()) recenviar_ilha();
     if (conquistas_aviso_aberto() && !celebracaoCoberta())
       plrilha_ceder_relogio();
+    juntosui_veu_falas();
     plrilha_desenhar(agora);
     playinfo_draw(agora);
     if (episodios_aberto() && sinopse_aberta()) sinopse_desenhar();
@@ -14519,7 +14774,7 @@ void app_desenhar(Uint32 agora) {
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
     ilhaSocial = relogioSocial();
     const int sobGuia = relogioSobGuia();
-    ilha_relogio_visivel((ilhaSocial || sobGuia || relogioCabe() || spainel_da_ilha()) && ajustes_relogio_ligado());
+    ilha_relogio_visivel((ilhaSocial || sobGuia || relogioCabe() || spainel_da_ilha() || spainel_ilha_estado(NULL, 0)) && ajustes_relogio_ligado());
     int perfilTv = layout_tv_ativo() && !detail_aberto() &&
                    (tela == TELA_PERFIL || tela == TELA_DIARIO ||
                     (tela == TELA_EXPLORAR && paraagora_ativo()));   // EI-15: hora com avatar
@@ -14533,13 +14788,14 @@ void app_desenhar(Uint32 agora) {
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.
     { float ix = 0, iy = 0, iw = 0, ih = 0;
-      int ok = ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih);
+      int ok = (ajustes_relogio_ligado() || spainel_ilha_estado(NULL, 0)) && ilha_rect(&ix, &iy, &iw, &ih);
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
     // Quem nasce da pilula a desenha: a da ilha sai seca e volta seca. Sob uma
     // camada que so passa por cima, ela apaga e acende no lugar.
-    int some = sobGuia || spainel_visivel() || atualizacao_cobre_ilha() || novidades20_visivel() ||
+    float revelaIlha = spainel_ilha_revelar();
+    int some = sobGuia || (spainel_visivel() && revelaIlha <= 0.0f) || atualizacao_cobre_ilha() || novidades20_visivel() ||
                (detail_aberto() && detail_cobre_ilha()) || home_cobre_ilha() || g5ui_cobre_ilha() ||
                ctx_cobre_ilha() || juntosui_cobre_ilha() || travaui_cobre_ilha();
     int funde = salaui_aberta() || companionui_busca_folha() || farolvozui_ativo() || farolconsentui_visivel() ||
@@ -14556,6 +14812,7 @@ void app_desenhar(Uint32 agora) {
       float opIlha = gfx_opacidade_grupo;
       if (layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta())
         gfx_opacidade_grupo *= (1.0f - biblioteca_veu()) * (1.0f - ctx_veu());
+      if (revelaIlha > 0.0f) gfx_opacidade_grupo *= revelaIlha;
       ilha_relogio_clicavel(!relogioSemClique());
       ilha_desenhar(agora);
       gfx_opacidade_grupo = opIlha;
@@ -14671,6 +14928,7 @@ int app_central_pode(void) {
 }
 
 void app_encerrar(void) {
+  avatar_studio_liberar_previas();
   if (atomic_load(&celTarefa) != 0) celTarefaColher(0);
   conquistas_aviso_fechar();
   player_som_platina_encerrar();

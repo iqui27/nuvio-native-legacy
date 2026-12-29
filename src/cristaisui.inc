@@ -2,6 +2,7 @@
 // (piloto g7w1uz; pranchas M5gIz, wEF53, XHyjG e DH6ij). Incluido por
 // src/conquistas.c, que guarda os dados, a jornada aberta e a celebracao.
 #include "diario.h"
+#include "jornadatexto.h"
 
 __attribute__((weak)) int diario_titulo(int perfil, const char *id, DiarioTitulo *t) { (void)perfil; (void)id; (void)t; return 0; }
 __attribute__((weak)) int diario_titulo_i(int perfil, int i, DiarioTitulo *t) { (void)perfil; (void)i; (void)t; return 0; }
@@ -30,18 +31,8 @@ static void ui_limite(int dx) {
 }
 
 // Botao: cresce no lugar, com o acento de Ajustes.
-static float ui_botao_w(const char *nome, const char *num) {
-  return 84 + largura(PAPEL(LABEL), nome) + (num && num[0] ? 8 + largura(PAPEL(BODY_L), num) : 0);
-}
-static void ui_botao(GfxRect r, int id, const char *nome, const char *icone, const char *num, float a) {
-  float f = qf(id);
-  gfx_transformar(0, 0, 1, 0, -NV_MV_FOCO_LIFT * f);
-  Tinta t = capsula(r, id, 0, a), sinal = pn_sinal(PRI, f);
-  gfx_icone((GfxRect){r.x + 26, r.y + (r.h - 22) / 2, 22, 22}, icone, GFX_TOK_RGB(sinal), a);
-  texto(PAPEL(LABEL), nome, r.x + 58, r.y + (r.h - 28) / 2, r.w - 62, t, a);
-  if (num && num[0]) texto(PAPEL(BODY_L), num, r.x + 66 + largura(PAPEL(LABEL), nome), r.y + (r.h - 28) / 2, 80, pn_tinta2(SEC, f), a);
-  gfx_sem_transformar();
-}
+static float ui_botao_w(const char *nome, const char *num) { return pn_pilula_w(nome, "", num, 0); }
+static void ui_botao(GfxRect r, int id, const char *nome, const char *icone, const char *num, float a) { pn_pilula(r, nome, icone, num, PRI, 0, 0, qf(id), a); }
 
 static void ui_titulo(const char *pagina, const char *frase, const char *apoio, float a) {
   float dy, u = ui_chega(0, &dy);
@@ -138,27 +129,74 @@ static int cq_vistos(const CqEntrada *e) {
   return ci.total && ci.total == e->total ? ci.vistos : e->vistos;
 }
 
-// Ate dez cartazes em volta do proximo filme, vistos acesos.
-static void cr_cartazes(const CqEntrada *e, float y, float a) {
-  int ci = caca_por_chave(e->chave), n, ini;
+// Os botoes do cristal escolhido: o que fazer agora por ele.
+enum { CRB_NADA = 0, CRB_PROXIMO, CRB_ABRIR, CRB_ESCOLHER, CRB_PESSOA, CRB_TODAS, CRB_COMECAR };
+static int cr_botoes(int q[2], CacaFilme *prox) {
+  int modo = cr_abre(), n = 0;
+  if (!ajustes_conquistas() || FAM[crSel / 3].l[crSel % 3].breve) return 0;
+  if (modo == 1) {
+    if (caca_proximo_filme(caca_por_chave(st.e[crSlot[crSel].e].chave), prox) >= 0) q[n++] = CRB_PROXIMO;
+    q[n++] = CRB_ABRIR;
+  } else if (modo == 2) q[n++] = CRB_ABRIR;
+  else if (crSel / 3 == CQ_FAM_DIRETOR) q[n++] = CRB_PESSOA;
+  else if (crSel / 3 == CQ_FAM_TRILHA) q[n++] = CRB_ESCOLHER;
+  else if (crSel / 3 == CQ_FAM_PREMIO && caca_n() < CACA_MAX) q[n++] = CRB_COMECAR;
+  if (n < 2) q[n++] = CRB_TODAS;
+  return n;
+}
+static void cr_botao(int que, const CacaFilme *prox, char *s, size_t tam, const char **ico) {
+  static const char *const ROT[] = { "", "", "Abrir jornada", "Escolher uma jornada", "Encontrar uma pessoa", "Todas as jornadas", "Começar jornada" };
+  static const char *const ICO[] = { "", "aj_play", "aj_layout-grid", "aj_plus", "aj_search", "aj_layout-grid", "aj_play" };
+  *ico = ICO[que];
+  if (que == CRB_PROXIMO) snprintf(s, tam, i18n("Próximo: %s"), prox->titulo);
+  else snprintf(s, tam, "%s", i18n(ROT[que]));
+}
+static int cr_por_botoes(Item *it, int *n) {
+  int q[2], k;
+  float x = 860;
+  CacaFilme p = {0};
+  k = cr_botoes(q, &p);
+  for (int i = 0; i < k; i++) {
+    char s[160];
+    const char *ico;
+    cr_botao(q[i], &p, s, sizeof s, &ico);
+    float w = i ? pn_abre_w(s, ico, 56, qf(C_BTN0 + i)) : fminf(520, pn_botao_w(s, ico));
+    poe(it, n, C_BTN0 + i, (GfxRect){x, 722, w, 56});
+    x += w + 12;
+  }
+  return k;
+}
+
+// Os filmes que ja contaram para este cristal, na ordem da jornada; passando de
+// nove, os nove ultimos.
+#define CR_VISTOS 9
+static int cr_cartazes(const CqEntrada *e, float y, float a) {
+  int ci = caca_por_chave(e->chave), n, k = 0, v[CR_VISTOS];
   const CqTrilha *tr = cqd_trilha_buscar(e->chave);
   n = ci >= 0 ? caca_n_filmes(ci) : tr ? tr->n : 0;
-  if (!n) return;
-  int prox = ci >= 0 ? caca_proximo_filme(ci, NULL) : e->vistos;
-  ini = prox > 5 ? prox - 5 : 0;
-  if (prox < 0) ini = 0;
-  if (ini > n - 10) ini = n > 10 ? n - 10 : 0;
-  for (int i = 0; i < 10 && ini + i < n; i++) {
-    CatItem arte;
+  for (int i = n - 1; i >= 0 && k < CR_VISTOS; i--) {
     CacaFilme f = {0};
     DiarioTitulo dt;
-    if (ci >= 0) { if (!caca_filme(ci, ini + i, &f)) continue; }
-    else { snprintf(f.imdb, sizeof f.imdb, "%s", tr->p[ini + i].imdb); f.visto = diario_titulo(0, f.imdb, &dt) && dt.vezes > 0; }
-    arte_filme(&f, &arte);
-    GfxRect r = {900 + 92 * i, y, 82, 123};
-    cor(r, 6, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a);
-    foto(r, arte.poster, 6, a * (f.visto ? 1 : .34f));
+    if (ci >= 0) { if (!caca_filme(ci, i, &f)) continue; }
+    else f.visto = diario_titulo(0, tr->p[i].imdb, &dt) && dt.vezes > 0;
+    if (f.visto) v[k++] = i;
   }
+  if (!k || a <= 0) return k;
+  for (int i = 0; i < k; i++) {
+    CatItem arte;
+    CacaFilme f = {0};
+    if (ci >= 0) caca_filme(ci, v[k - 1 - i], &f); else snprintf(f.imdb, sizeof f.imdb, "%s", tr->p[v[k - 1 - i]].imdb);
+    arte_filme(&f, &arte);
+    GfxRect r = {860 + 102 * (float)i, y, 90, 135};
+    cor(r, 10, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a);
+    foto(r, arte.poster, 10, a);
+  }
+  return k;
+}
+
+static float cr_bloco(const char *nome, const char *s, float x, float y, float w, float a) {
+  texto(PAPEL(BODY_L_STRONG), nome, x, y, w, PRI, a);
+  return txt_bloco_corta_bruto(PAPEL(BODY_L), s, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 34, w, 32, .86f * a, 4);
 }
 
 static void pagina_cristais(float a) {
@@ -174,11 +212,11 @@ static void pagina_cristais(float a) {
   if (ligado) texto(PAPEL(BODY_L), s, 96 + w + 22, 76 + dy, 400, SEC, a * u);
 
   jor_cor(fam, &cr, &cg, &cb);
-  if (ajustes_vidro()) gfx_luz_canto((GfxRect){0, 0, Q_W, Q_H}, 0, 470, 440, 820, cr, cg, cb, (.03f + .03f * crSlot[crSel].nivel) * a);
+  if (ajustes_vidro()) gfx_luz_canto((GfxRect){0, 0, Q_W, Q_H}, 0, 430, 440, 820, cr, cg, cb, (.03f + .03f * crSlot[crSel].nivel) * a);
   // O cristal escolhido gira um pouco ao trocar e enche ate o nivel dele.
   float g = f07_c01(uiGira.x), lado = 400 * (.94f + .06f * g);
   u = ui_chega(1, &dy);
-  cristal_grande(470 - lado / 2, 440 - lado / 2 + dy, lado, fam, ligado ? crSlot[crSel].nivel * g : 0, a * u * (.4f + .6f * g));
+  cristal_grande(430 - lado / 2, 440 - lado / 2 + dy, lado, fam, ligado ? crSlot[crSel].nivel * g : 0, a * u * (.4f + .6f * g));
 
   u = ui_chega(2, &dy) * g;
   if (!ligado) {
@@ -193,48 +231,78 @@ static void pagina_cristais(float a) {
       bx += b.w + 14;
     }
   } else {
-    texto(PAPEL(HERO), i18n(regra->nome), 900, 178 + dy, 920, PRI, a * u);
-    texto(PAPEL(SECTION), i18n(regra->desc), 900, 256 + dy, 920, NV_C_GLASS_FG_88, a * u);
-    int unico = fam == CQ_FAM_TRILHA && !k, passos = fam == CQ_FAM_PREMIO && k != 1 ? 5 : fam == CQ_FAM_TRILHA && k == 1 ? 5 : 4;
-    float y = 330 + dy;
-    if (e && !unico) {
+    const JorTxtCristal *que = &JORTXT_CRISTAL[crSel];
+    int unico = fam == CQ_FAM_TRILHA && !k, top = fam == CQ_FAM_PREMIO && k == 1;
+    int passos = fam == CQ_FAM_PREMIO && k != 1 ? 5 : fam == CQ_FAM_TRILHA && k == 1 ? 5 : 4;
+    int andando = e && e->total && !unico && !regra->breve;
+    float y = (andando ? 150 : 186) + dy;
+    texto(pn_estilo(60, 700), i18n(regra->nome), 860, y, 960, PRI, a * u);
+    texto(pn_estilo(26, 600), i18n(fam == CQ_FAM_PREMIO && k != 1 && que->que ? que->que : regra->desc), 860, y + 84, 960, NV_C_GLASS_FG_88, a * u);
+    if (andando) {
+      // Em andamento: cada degrau diz quantos filmes pede, e os cartazes mostram quais ja contaram.
+      static const int TOP[] = { 25, 50, 100, 250 };
+      int v = cq_vistos(e), prox = 0, falta = 0;
+      y = 316 + dy;
       for (int i = 0; i < passos; i++) {
-        GfxRect t = {900 + 176 * i, y, 164, 6};
-        float parte = e->nivel > i ? 1 : e->nivel == i && e->total ? fminf(.9f, (float)cq_vistos(e) / (float)alvo_nivel(e, i + 1)) : 0;
+        int alvo = top ? TOP[i] : alvo_nivel(e, i + 1), de = !i ? 0 : top ? TOP[i - 1] : alvo_nivel(e, i);
+        GfxRect t = {860 + 192 * (float)i, y + 14, 176, 6};
+        float parte = e->nivel > i ? 1 : e->nivel == i && alvo > de ? fminf(.96f, (float)(v - de) / (float)(alvo - de)) : 0;
         cor(t, 3, NV_C_GLASS_SEG_ON, a * u);
         if (parte > .02f) gfx_cor((GfxRect){t.x, t.y, fmaxf(6, t.w * parte * g), t.h}, .5f, cr, cg, cb, a * u);
-        texto(PAPEL(CAPTION), i18n(PASSOS_REGUA[i]), t.x, y + 18, 168, e->nivel > i ? PRI : SEC, a * u);
+        int vez = e->nivel >= i;            // o que ja tem e o proximo; os outros ficam baixos
+        texto(PAPEL(BODY), i18n(PASSOS_REGUA[i]), t.x, y + 34, 140, vez ? PRI : SEC, a * u);
+        snprintf(s, sizeof s, "%d", alvo);
+        texto(PAPEL(BODY), s, t.x + fminf(140, largura(PAPEL(BODY), i18n(PASSOS_REGUA[i]))) + 8, y + 34, 44, SEC, a * u);
+        if (!falta && alvo > v) { falta = alvo - v; prox = i; }
       }
-      y += 92;
+      snprintf(s, sizeof s, i18n("%d de %d vistos"), v, e->total);
+      if (falta && fam != CQ_FAM_EXPLORADOR) {
+        size_t m = strlen(s);
+        snprintf(s + m, sizeof s - m, " · ");
+        m = strlen(s);
+        if (falta == 1) snprintf(s + m, sizeof s - m, i18n("Falta 1 filme para %s"), i18n(PASSOS_REGUA[prox]));
+        else snprintf(s + m, sizeof s - m, i18n("Faltam %d filmes para %s"), falta, i18n(PASSOS_REGUA[prox]));
+      } else if (crSlot[crSel].obtido && e->ganho) {
+        char dt[64];
+        size_t m = strlen(s);
+        jor_data(e->ganho, dt, sizeof dt);
+        snprintf(s + m, sizeof s - m, " · %s", dt);
+      }
+      texto(PAPEL(BODY_L), s, 860, y + 112, 960, PRI, a * u);
+      cr_cartazes(e, y + 162, a * u);
+    } else if (regra->breve) texto(PAPEL(SECTION), i18n("Em breve"), 860, y + 156, 900, SEC, a * u);
+    else {
+      y = 366 + dy;
+      if (que->que && (fam != CQ_FAM_PREMIO || k == 1)) cr_bloco(i18n("O que é"), i18n(que->que), 860, y, 440, a * u);
+      if (crSlot[crSel].obtido && e) {
+        jor_data(e->ganho, s, sizeof s);
+        cr_bloco(i18n(e->nome), s, 1360, y, 440, a * u);
+      } else if (que->fora) cr_bloco(i18n("O que não conta aqui"), i18n(que->fora), 1360, y, 440, a * u);
     }
-    if (regra->breve) texto(PAPEL(SECTION), i18n("Em breve"), 900, y, 900, SEC, a * u);
-    else if (e) {
-      cr_cartazes(e, y, a * u);
-      y += 150;
-      char dt[64] = "";
-      if (crSlot[crSel].obtido && e->ganho && (unico || e->nivel >= 4)) jor_data(e->ganho, dt, sizeof dt);
-      if (dt[0]) snprintf(s, sizeof s, "%s · %s", i18n(e->nome), dt);
-      else if (e->total) {
-        char q[64];
-        snprintf(q, sizeof q, i18n("%d de %d vistos"), cq_vistos(e), e->total);
-        snprintf(s, sizeof s, "%s · %s", i18n(e->nome), q);
-      } else snprintf(s, sizeof s, "%s", i18n(e->nome));
-      texto(PAPEL(BODY_L), s, 900, y, 920, PRI, a * u);
-      if (cr_abre()) texto(PAPEL(BODY_L), i18n("Abrir jornada"), 900, y + 38, 920, SEC, a * u);
-    } else texto(PAPEL(SECTION), i18n("Ainda não"), 900, y, 900, SEC, a * u);
+    Item bt[2];
+    int nb = 0, q[2];
+    CacaFilme pf = {0};
+    cr_por_botoes(bt, &nb);
+    cr_botoes(q, &pf);
+    for (int i = 0; i < nb; i++) {
+      char rot[160];
+      const char *ico;
+      cr_botao(q[i], &pf, rot, sizeof rot, &ico);
+      bt[i].r.y += dy;
+      if (i) pn_abre(bt[i].r, rot, ico, qf(C_BTN0 + i), a * u); else pn_botao(bt[i].r, rot, ico, qf(C_BTN0 + i), a * u);
+    }
   }
 
   // A prateleira: as seis familias, tres cristais cada.
-  cor((GfxRect){96 + 20, 950, 1688, 2}, 1, NV_C_GLASS_DIVIDER, a);
   for (int i = 0; i < CR_N; i++) {
     u = ui_chega(i / 3, &dy);
     GfxRect r = r_cristal(i);
     r.y += dy;
     if (ligado && crSlot[i].nivel) emblema(r.x, r.y, r.w, &(CqEntrada){.familia = i / 3, .nivel = crSlot[i].nivel}, a * u);
     else emblema(r.x, r.y, r.w, &(CqEntrada){.familia = i / 3}, a * u);
-    if (i % 3) continue;
+    if (i % 3 || i / 3 != fam) continue;            // so a familia escolhida diz o nome
     static const char *const CURTO[CQ_FAM_N] = {"Trilhas", "Diretores", "Explorador", "Prêmios", "Comunidade", "Temporadas"};
-    centro(PAPEL(BODY), i18n(CURTO[i / 3]), (GfxRect){96 + 292 * (i / 3) + 126 - 140, 962, 280, 36}, i / 3 == fam ? PRI : SEC, a * u);
+    centro(PAPEL(BODY), i18n(CURTO[i / 3]), (GfxRect){96 + 292 * (i / 3) + 126 - 140, 962, 280, 36}, SEC, a * u);
   }
 }
 
@@ -282,8 +350,8 @@ static void ui_leque(GfxRect r, float w, const char *chave, int previa, int fam,
     GfxRect p = {r.x + passo * (float)j, r.y, w, w * 1.5f};
     if (!ui_tres(chave, previa, j, url, sizeof url)) break;
     tem = 1;
-    jor_sombra(p, 12, .5f, a);
-    foto(p, url, 12, a);
+    jor_sombra(p, pn_cartaz_raio(w), .5f, a);
+    foto(p, url, pn_cartaz_raio(w), a);
   }
   if (!tem) emblema(r.x + r.w / 2 - w * .55f, r.y + w * .2f, w * 1.1f, &(CqEntrada){.familia = fam, .nivel = 3}, a);
 }
@@ -309,12 +377,7 @@ static void pagina_comecar(float a) {
     texto(PAPEL(BODY_L), s, r.x + 160, r.y + 364, r.w - 190, SEC, a * u);
     if (f > .01f) {
       GfxRect b = {r.x + 32, r.y + r.h - 88, r.w - 64, 56};
-      Tinta sinal = pn_sinal(PRI, 1);
-      const char *n = i18n("Começar jornada");
-      pn_foco(b, b.h, a * u * f);
-      float w = largura(PAPEL(LABEL), n) + 32;
-      gfx_icone((GfxRect){b.x + (b.w - w) / 2, b.y + 17, 22, 22}, "aj_play", GFX_TOK_RGB(sinal), a * u * f);
-      texto(PAPEL(LABEL), n, b.x + (b.w - w) / 2 + 32, b.y + 14, b.w, tinta_foco(), a * u * f);
+      pn_botao(b, i18n("Começar jornada"), "aj_play", 1, a * u * pn_luz(f));
     }
     gfx_sem_transformar();
   }
@@ -325,6 +388,7 @@ enum { CF_TUDO = 0, CF_SAGA, CF_PREMIO, CF_TRILHA, CF_TEMPORADA, CF_N };
 static const char *const CF_ROT[CF_N] = {"Tudo", "Sagas", "Prêmios", "Trilhas", "Temporadas"};
 static int catFiltro, catTopo, catVis[CATALOGO_N], catNVis, catVolta = -1;
 static NvMola catRol;
+static int catDoCristal;       // catalogo ou busca abertos por um cristal: Voltar volta a ele
 
 static void cat_chave(const CacaTrilha *t, char *k, size_t tam) { caca_chave(t->tipo, t->alvo, t->lista, k, tam); }
 static int cat_familia(const CacaTrilha *t, const char *k) {
@@ -374,11 +438,12 @@ static void catalogo_montar(void) {
 }
 
 static GfxRect r_cat(int i) {
-  return (GfxRect){96 + 439 * (float)(i % CAT_COL) + uiLimite.x, 226 + 388 * ((float)(i / CAT_COL) - catRol.x), 411, 360};
+  return (GfxRect){96 + 439 * (float)(i % CAT_COL) + uiLimite.x, 256 + 384 * ((float)(i / CAT_COL) - catRol.x), 411, 356};
 }
 
 static void catalogo_abrir(int volta) {
   catVolta = volta;
+  catDoCristal = 0;
   catFiltro = catTopo = 0;
   catRol = nv_mola(0, NV_MV_VIZINHO);
   view = V_CAT;
@@ -386,51 +451,62 @@ static void catalogo_abrir(int volta) {
   foco = catNVis ? K_ITEM0 : T_ABA0;
 }
 
-static float cat_aba_w(int i, const char *num) {
-  return 44 + 28 * foco_vivo(&catFiltro, i, i == catFiltro) + largura(PAPEL(LABEL), i18n(CF_ROT[i])) + largura(PAPEL(BODY_L), num);
+static GfxRect r_cat_pessoa(void) {
+  float w = pn_abre_w(i18n("Encontrar uma pessoa"), "aj_search", PN_FINO_H, qf(B_JOR_CACAR));
+  return (GfxRect){1824 - w, 180, w, PN_FINO_H};
 }
 
+static float cat_aba_w(int i, const char *num) { return pn_aba_w(i18n(CF_ROT[i]), num); }
+
 static void pagina_catalogo(float a) {
-  char s[128], k[96];
+  char s[320], k[96];
   float dy, u = ui_chega(0, &dy), x = 96;
-  texto(PAPEL(DISPLAY), i18n("Todas as jornadas"), 96, 58 + dy, 1200, PRI, a * u);
+  texto(PAPEL(DISPLAY), i18n("Todas as jornadas"), 96, 54 + dy, 1200, PRI, a * u);
+  texto(PAPEL(SECTION), i18n("Uma jornada reúne filmes que valem ser vistos juntos."), 96, 118 + dy, 1540, NV_C_GLASS_FG_88, a * u);
   for (int i = 0; i < CF_N; i++) {
     int n = catalogo_contar(i), id = T_ABA0 + i;
     if (!n) continue;
     snprintf(s, sizeof s, "%d", n);
     float on = foco_vivo(&catFiltro, i, i == catFiltro), w = cat_aba_w(i, s);
-    GfxRect r = {x, 138 + dy, w, PN_FINO_H};
-    Tinta t = capsula(r, id, i == catFiltro, a * u);
-    if (on > .01f) gfx_icone((GfxRect){x + 18, r.y + 12, 20, 20}, "aj_check", GFX_TOK_RGB(t), a * u * on);
-    texto(PAPEL(LABEL), i18n(CF_ROT[i]), x + 18 + 28 * on, r.y + 8, w, t, a * u);
-    texto(PAPEL(BODY_L), s, x + w - 18 - largura(PAPEL(BODY_L), s), r.y + 8, 80, pn_tinta2(SEC, qf(id)), a * u);
+    GfxRect r = {x, 180 + dy, w, PN_FINO_H};
+    pn_aba(r, i18n(CF_ROT[i]), s, on, qf(id), a * u);
     x += w + 8;
   }
-  GfxRecorteAnt rec = gfx_recorte_dentro(0, 200, Q_W, Q_H - 200);
+  { GfxRect r = r_cat_pessoa();
+    r.y += dy;
+    pn_abre(r, i18n("Encontrar uma pessoa"), "aj_search", qf(B_JOR_CACAR), a * u); }
+  GfxRecorteAnt rec = gfx_recorte_dentro(0, 238, Q_W, Q_H - 238);
   for (int i = 0; i < catNVis; i++) {
     CacaTrilha t;
     GfxRect r = r_cat(i);
     int total, v, id = K_ITEM0 + i;
-    if (r.y > Q_H || r.y + r.h < 200 || !caca_trilha(catVis[i], &t)) continue;
+    if (r.y > Q_H || r.y + r.h < 238 || !caca_trilha(catVis[i], &t)) continue;
     cat_chave(&t, k, sizeof k);
     v = cat_vistos(k, &total);
     int fam = cat_familia(&t, k);
     float f = qf(id);
     u = ui_chega(1 + (i % CAT_COL + i / CAT_COL) / 2, &dy);
     r.y += dy;
-    ui_placa((GfxRect){r.x - 5 * f, r.y - 5 * f, r.w + 10 * f, r.h + 10 * f}, id, a * u);
+    float cr, cg, cb;
+    GfxRect g = pn_maior(r, 5, 5, f), fio = pn_maior(g, 1.5f, 1.5f, 1);
+    jor_cor(fam, &cr, &cg, &cb);
+    // Como os cartoes do Perfil: parado, cartazes, nome e conta; em foco o texto sobe e explica.
+    if (pn_luz(f) > .004f && !gfx_efeitos_minimos()) gfx_sombra_caixa_sob(g, PN_CARTAO_R, 0, 16, 40, NV_C_PN_SOMBRA_LARGA, a * u * pn_luz(f));
+    gfx_cor(fio, (PN_CARTAO_R + 1.5f) / fio.h, 1, 1, 1, a * u * (.08f + .48f * pn_luz(f)));
+    cor(g, PN_CARTAO_R, ajustes_vidro() ? NV_C_PANEL : NV_C_SOLID_INFO, a * u);
+    if (ajustes_vidro()) gfx_luz_canto(g, PN_CARTAO_R, g.w * .5f, 40, 330, cr, cg, cb, (.05f + .11f * pn_luz(f)) * a * u);
     ui_leque((GfxRect){r.x + 24, r.y + 24, r.w - 48, 0}, 115, k, -1, fam, a * u);
-    emblema(r.x + 22, r.y + 232, 88, &(CqEntrada){.familia = fam, .nivel = cqregra_nivel(v, total, 0)}, a * u);
-    // Nome comprido ocupa duas linhas: "Oscar de Melhor..." cortado iguala os premios.
-    int duas = largura(PAPEL(LABEL), i18n(t.nome)) > r.w - 144;
-    float ny = r.y + (duas ? 230 : 244);
-    unsigned tn = pn_tinta(PRI, f);
-    if (duas) txt_bloco_corta_bruto(PAPEL(LABEL), i18n(t.nome), GFX_TOK_BYTES(tn), r.x + 126, ny, r.w - 144, 28, a * u, 2);
-    else texto(PAPEL(LABEL), i18n(t.nome), r.x + 126, ny, r.w - 144, tn, a * u);
+    float lk = pn_luz(f), y = r.y + 242 - 28 * f07_c01(f);
+    int nivel = cqregra_nivel(v, total, 0);
+    if (nivel) emblema(r.x + r.w - 72, y + 24, 48, &(CqEntrada){.familia = fam, .nivel = nivel}, a * u);
+    // O nome inteiro do Oscar internacional nao cabe e, cortado, igualava os dois premios.
+    texto(TXT_CB_24B, strstr(t.lista, "oscar-filme-internacional") ? i18n("Melhor Filme Internacional") : i18n(t.nome), r.x + 24, y, r.w - 44, PRI, a * u);
     if (total && v) snprintf(s, sizeof s, i18n("%d de %d vistos"), v, total);
     else if (total) snprintf(s, sizeof s, i18n("%d títulos"), total);
     else snprintf(s, sizeof s, "%s", tipo_jornada_txt(t.tipo));
-    texto(PAPEL(BODY), s, r.x + 126, ny + (duas ? 64 : 36), r.w - 144, pn_tinta2(SEC, f), a * u);
+    { const float c[3] = {cr + (1 - cr) * .25f, cg + (1 - cg) * .25f, cb + (1 - cb) * .25f};
+      texto(PAPEL(BODY), s, r.x + 24, y + 34, 300, v ? pn_rgb(c, 255) : SEC, a * u); }
+    if (lk > .004f) txt_bloco_corta_bruto(PAPEL(BODY), jortxt_jornada(t.tipo, t.alvo, t.lista), GFX_TOK_BYTES(NV_C_GLASS_FG), r.x + 24, y + 68, r.w - (nivel ? 104 : 46), 26, .86f * a * u * lk, 2);
   }
   gfx_recorte_voltar(rec);
 }
@@ -539,13 +615,13 @@ static GfxRect r_letra(int i) {          // 26 letras, espaco e apagar numa linh
   return (GfxRect){96 + 61.5f * (float)i + uiLimite.x * (foco < B_PESSOA0), 217, i >= 26 ? 56 : 52, 56};
 }
 static GfxRect r_rosto(int i) {
-  float f = qf(B_PESSOA0 + i), w = 200 * (1 + .15f * f), h = w * 1.3f;
+  float f = qf(B_PESSOA0 + i), w = 200 * (1 + (NV_MV_FOCO_ROSTO - 1) * f), h = w * 1.3f;
   return (GfxRect){96 + 250 * (float)(i - pesTopo) + 100 - w / 2 + uiLimite.x * (foco >= B_PESSOA0), 592 - h - 6 * f, w, h};
 }
 static const char *papel_nome(int tipo);
 static GfxRect r_papel(int i) {           // encostados na margem direita, cada um do tamanho do nome
   float x = 1824, w = 0;
-  for (int k = 3; k >= i; k--) { w = fmaxf(130, largura(PAPEL(BODY_L), papel_nome(PES_TIPO[k])) + 56); x -= w + (k < 3 ? 12 : 0); }
+  for (int k = 3; k >= i; k--) { w = fmaxf(130, pn_botao_w(papel_nome(PES_TIPO[k]), NULL)); x -= w + (k < 3 ? 12 : 0); }
   return (GfxRect){x, 712, w, 56};
 }
 
@@ -572,7 +648,7 @@ static void pagina_pessoas(float a) {
     r.y += dy;
     gfx_transformar(r.x + r.w / 2, r.y + r.h / 2, 1 + .10f * f, 0, 0);
     cor(r, 14, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY, a * u * (1 - f));
-    pn_foco(r, 14, a * u * f);
+    pn_foco(r, 14, a * u * pn_luz(f));
     Tinta t = tinta_entre(PRI, tinta_foco(), f);
     if (i < 26) centro(PAPEL(BODY_L_STRONG), l, r, t, a * u);
     else if (i == 26) cor((GfxRect){r.x + 14, r.y + 34, r.w - 28, 3}, 1, t, a * u);
@@ -599,16 +675,19 @@ static void pagina_pessoas(float a) {
       float f = qf(B_PESSOA0 + i);
       if ((f > .3f) != passe || r.x > Q_W || r.x + r.w < 0) continue;
       r.y += dy;
-      if (f > .01f) jor_sombra(r, 22, f, a * u);
-      if (p->foto[0]) foto(r, p->foto, 22, a * u * (i == pesAtual ? 1 : .82f));
+      if (f > .01f) jor_sombra(r, PN_CARTAZ_R, f, a * u);
+      if (p->foto[0]) foto(r, p->foto, PN_CARTAZ_R, a * u * (i == pesAtual ? 1 : .82f));
       else {
-        if (f > .01f) cor(r, 22, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a * u * f);   // a sombra pede chao opaco
-        cor(r, 22, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * u);
+        if (f > .01f) cor(r, PN_CARTAZ_R, ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, a * u * f);   // a sombra pede chao opaco
+        cor(r, PN_CARTAZ_R, ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP, a * u);
         gfx_icone((GfxRect){r.x + r.w / 2 - 30, r.y + r.h / 2 - 30, 60, 60}, "aj_user", GFX_TOK_RGB(PRI), a * u * .5f);
       }
-      GfxRect n = {96 + 250 * (float)(i - pesTopo) - 25, 606 + dy, 250, 34};
-      centro(i == pesAtual ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L), p->nome, n, i == pesAtual ? PRI : SEC, a * u);
-      n.y += 32;
+      // Em foco o nome vira pilula branca, como nos Amigos; o rosto so cresce.
+      GfxRect n = {96 + 250 * (float)(i - pesTopo) - 25 + uiLimite.x * (foco >= B_PESSOA0), 606 + dy, 250, 34};
+      float nw = fminf(largura(PAPEL(BODY_L_STRONG), p->nome) + 32, 250);
+      pn_material((GfxRect){n.x + (n.w - nw) / 2, n.y - 3, nw, 40}, 1, 0, f, a * u);
+      centro(i == pesAtual ? PAPEL(BODY_L_STRONG) : PAPEL(BODY_L), p->nome, n, pn_tinta_botao(i == pesAtual ? PRI : SEC, f), a * u);
+      n.y += 38;
       centro(PAPEL(BODY), papel_nome(pes_tipo(i)), n, SEC, a * u);
     }
   // O que a jornada desta pessoa teria: a mesma conta da jornada de verdade.
@@ -629,8 +708,7 @@ static void pagina_pessoas(float a) {
     GfxRect r = r_papel(i);
     if (!consulta[0]) break;             // a sugestao ja traz o papel certo
     r.y += dy;
-    Tinta t = capsula(r, id, sel, a * u);
-    centro(PAPEL(BODY_L), papel_nome(PES_TIPO[i]), r, sel || qf(id) > .5f ? t : pn_tinta2(SEC, qf(id)), a * u);
+    pn_pilula(r, papel_nome(PES_TIPO[i]), NULL, NULL, PRI, 0, (float)sel, qf(id), a * u);
   }
   if (!tem) return;
   int n = caca_n_filmes(idx), cabe = 13, vao = 134, ini = 0;
@@ -649,6 +727,7 @@ static void pagina_pessoas(float a) {
 
 static void busca_abrir(int volta) {
   pesVolta = volta;
+  catDoCristal = 0;
   pesNotas = 0;
   view = V_BUSCA;
   pesTopo = pesAtual = cheia = 0;
@@ -680,15 +759,19 @@ static int ui_montar(Item *it) {
       if (!q) continue;
       snprintf(s, sizeof s, "%d", q);
       float w = cat_aba_w(i, s);
-      poe(it, &n, T_ABA0 + i, (GfxRect){x, 138, w, PN_FINO_H});
+      poe(it, &n, T_ABA0 + i, (GfxRect){x, 180, w, PN_FINO_H});
       x += w + 8;
     }
-    for (int i = 0; i < catNVis; i++) { GfxRect r = r_cat(i); if (r.y > 190 && r.y < Q_H - 100) poe(it, &n, K_ITEM0 + i, r); }
+    poe(it, &n, B_JOR_CACAR, r_cat_pessoa());
+    for (int i = 0; i < catNVis; i++) { GfxRect r = r_cat(i); if (r.y > 230 && r.y < Q_H - 100) poe(it, &n, K_ITEM0 + i, r); }
   } else if (hubSub == HUB_CONQUISTAS) {
     if (!ajustes_conquistas()) {
       float x = 900;
       for (int i = 0; i < 2; i++) { float w = ui_botao_w(i18n(CR_DESL[i]), ""); poe(it, &n, C_CARD0 + i, (GfxRect){x, 470, w, 56}); x += w + 14; }
-    } else for (int i = 0; i < CR_N; i++) poe(it, &n, C_CARD0 + i, r_cristal(i));
+    } else {
+      for (int i = 0; i < CR_N; i++) poe(it, &n, C_CARD0 + i, r_cristal(i));
+      cr_por_botoes(it, &n);
+    }
   } else {
     char q[16];
     for (int i = 0; i < nSug; i++) poe(it, &n, B_SUG0 + i, r_comecar(i));
@@ -735,14 +818,24 @@ static void ui_mover(int dx, int dy) {
       return;
     }
     if (dy > 0 && catNVis) { foco = K_ITEM0; return; }
+    if (foco == B_JOR_CACAR) { if (dx < 0) foco = T_ABA0 + catFiltro; else if (dx) ui_limite(dx); return; }
     for (int i = foco - T_ABA0 + dx; dx && i >= 0 && i < CF_N; i += dx)
       if (catalogo_contar(i)) { foco = T_ABA0 + i; catFiltro = i; catTopo = 0; catalogo_montar(); return; }
-    if (dx) ui_limite(dx);
+    if (dx > 0) foco = B_JOR_CACAR; else if (dx) ui_limite(dx);
     return;
   }
   if (hubSub == HUB_CONQUISTAS) {
     int i = crSel + dx;
     int n = ajustes_conquistas() ? CR_N : 2;      // desligados: so os dois botoes
+    CacaFilme p;
+    int q[2], nb = cr_botoes(q, &p);
+    if (foco >= C_BTN0 && foco < C_BTN0 + 2) {
+      int b = foco - C_BTN0 + dx;
+      if (dy > 0) foco = C_CARD0 + crSel;
+      else if (dx) { if (b < 0 || b >= nb) ui_limite(dx); else foco = C_BTN0 + b; }
+      return;
+    }
+    if (dy < 0 && nb) { foco = C_BTN0; return; }
     if (dy) return;
     if (i < 0 || i >= n) { ui_limite(dx); return; }
     crSel = i; foco = C_CARD0 + i;
@@ -759,6 +852,7 @@ static void ui_mover(int dx, int dy) {
 }
 
 static void ui_criada(int novo) {
+  catDoCristal = 0;
   jorIdx = novo;
   hubSub = HUB_JORNADAS;
   cqd_atualizar_local();
@@ -792,6 +886,7 @@ static void ui_ok(void) {
   if (view == V_CAT) {
     CacaTrilha t;
     int i = foco - K_ITEM0;
+    if (foco == B_JOR_CACAR) { busca_abrir(V_HUB); return; }
     if (i < 0 || i >= catNVis) { if (catNVis) foco = K_ITEM0; return; }
     if (!caca_trilha(catVis[i], &t)) return;
     int novo = caca_criar(t.tipo, t.alvo, t.lista, t.nome, t.foto);
@@ -804,7 +899,27 @@ static void ui_ok(void) {
       else { ajustes_definir_conquistas(1); cqd_atualizar_local(); carregar_emblemas(); uiGira = nv_mola(0, NV_MV_CHEGAR); nv_mola_vai(&uiGira, 1, (NvCurva){7, 1}); }
       return;
     }
-    int modo = cr_abre();
+    CacaFilme p = {0};
+    int q[2], nb = cr_botoes(q, &p), b = foco - C_BTN0, modo = cr_abre();
+    int que = b >= 0 && b < nb ? q[b] : nb && !modo ? q[0] : CRB_ABRIR;   // na prateleira, OK abre a jornada
+    if (que == CRB_TODAS || que == CRB_ESCOLHER) { catalogo_abrir(V_HUB); catDoCristal = 1; return; }
+    if (que == CRB_COMECAR) {
+      static const char *const L[3] = { "oscar-melhor-filme", "", "oscar-filme-internacional" };
+      int k = crSel % 3;
+      const CqTrilha *tr = L[k][0] ? cqd_trilha_buscar(L[k]) : NULL;
+      int novo = caca_criar(tr ? CACA_TRILHA : CACA_TOP_TMDB, 0, L[k], tr ? tr->nome : i18n("250 mais bem avaliados (TMDB)"), "");
+      if (novo < 0) { ui_limite(1); return; }
+      ui_criada(novo);
+      jorVoltaVista = V_HUB;
+      return;
+    }
+    if (que == CRB_PESSOA) { busca_abrir(V_HUB); catDoCristal = 1; return; }
+    if (que == CRB_PROXIMO) {
+      pediuFilme = p;
+      snprintf(pediuImdb, sizeof pediuImdb, "%s", p.imdb);
+      pediuTitulo = 1;
+      return;
+    }
     if (modo == 1) { jorVoltaVista = V_HUB; abrir_detalhe_jornada(caca_por_chave(st.e[crSlot[crSel].e].chave)); }
     else if (modo == 2) conquistas_abrir_trilha(st.e[crSlot[crSel].e].chave);
     else ui_limite(1);
@@ -820,6 +935,12 @@ static void ui_ok(void) {
 }
 
 static void ui_voltar(void) {
+  if (catDoCristal && (view == V_BUSCA || view == V_CAT)) {
+    if (view == V_BUSCA) spotpessoa_pedir("", SDL_GetTicks());
+    catDoCristal = 0;
+    view = V_HUB; hubSub = HUB_CONQUISTAS; foco = C_CARD0 + crSel;
+    return;
+  }
   if (view == V_BUSCA) {
     spotpessoa_pedir("", SDL_GetTicks());
     if (pesVolta < 0) aberto = 0;

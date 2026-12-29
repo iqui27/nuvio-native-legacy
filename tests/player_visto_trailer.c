@@ -219,23 +219,29 @@ static void actionKey(Uint32 type, SDL_Keycode key, int repeat) {
   player_evento(&event);
 }
 static void testarRestartReload(void) {
-  for (int pause = 0; pause < 2; pause++) {
-    sessao(pause ? "tt90000563" : "tt90000562", 0, 1800);
+  for (int lado = 0; lado < 2; lado++) for (int pause = 0; pause < 2; pause++) {
+    assert(ajustes_shot_valor("plrBotoesLadoLocal", lado));
+    const char *id = lado ? (pause ? "tt90000566" : "tt90000565") : (pause ? "tt90000563" : "tt90000562");
+    sessao(id, 0, 1800);
     pos = 240; quadro();
     if (pause) {
       actionKey(SDL_KEYDOWN, SDLK_PAUSE, 0);
       actionKey(SDL_KEYUP, SDLK_PAUSE, 0);
     }
     assert(pausado == pause);
-    // Play -> Legendas -> Fontes -> Opcoes -> Assistir do comeco.
-    player_shot_estado(nv_test_ticks(), pos, dur, !pause, 0, 0, 0);
+    // Na TV, descer da barra abre Legendas. Atravesse Fontes até Opções
+    // na direção da fileira. O transporte clássico ainda começa em Play.
+    int tv = player_osd_novo();
+    player_shot_estado(nv_test_ticks(), pos, dur, !pause, 0, tv, 0);
     for (int i = 0; i < 3; i++) {
-      actionKey(SDL_KEYDOWN, SDLK_RIGHT, 0);
-      actionKey(SDL_KEYUP, SDLK_RIGHT, 0);
+      SDL_Keycode tecla = !tv ? SDLK_RIGHT : i == 0 ? SDLK_DOWN : lado ? SDLK_RIGHT : SDLK_LEFT;
+      actionKey(SDL_KEYDOWN, tecla, 0);
+      actionKey(SDL_KEYUP, tecla, 0);
     }
     actionKey(SDL_KEYDOWN, SDLK_RETURN, 0);
     actionKey(SDL_KEYUP, SDLK_RETURN, 0);
     for (int i = 0; i < 30; i++) quadro();
+    assert(player_opcoes_aberta());
     actionKey(SDL_KEYDOWN, SDLK_DOWN, 0);
     actionKey(SDL_KEYUP, SDLK_DOWN, 0);
     int seeks = nBuscas, opens = nAberturas;
@@ -250,6 +256,7 @@ static void testarRestartReload(void) {
     player_encerrar();
   }
 
+  assert(ajustes_shot_valor("plrBotoesLadoLocal", 0));
   sessao("tt90000564", 0, 1800);
   pos = 175; quadro();
   unsigned token = player_recarregar_contexto();

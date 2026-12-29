@@ -55,6 +55,8 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_PAUSA_NOTAS] = { "aj_star", "aj_star-off" },
   [AJ_PAUSA_ELENCO] = { "aj_users", "aj_user-x" },
   [AJ_PAUSA_AMBIENTE] = { "aj_image", "aj_image-off" },
+  [AJ_PLR_BOTOES_LADO] = { "aj_move-horizontal", NULL },
+  [AJ_PLR_INFO_POS] = { "aj_move-vertical", NULL },
   [AJ_ESTAT_TAMANHO] = { "aj_gauge", NULL },
   [AJ_ESTAT_LADO] = { "aj_panel-right", NULL },
   [AJ_PLR_CLASSIF] = { "aj_shield-check", "aj_shield-off" },
@@ -546,6 +548,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_VAITOCAR] = { "aj_handshake", NULL },
   [AJ_LOG_REDE] = { "aj_wifi", "aj_wifi-off" },
   [AJ_DIAGNOSTICS_QR] = { "aj_qr-code", NULL },
+  [AJ_EQUIPAMENTOS] = { "aj_audio-lines", NULL },
 #ifdef NV_ANDROID
   [AJ_BAIXAR_REGISTRO] = { "aj_download", NULL },
 #endif

@@ -175,16 +175,17 @@ int ajustes_pausa_elenco(void);
 // Tela ambiente (ambiente.h): a arte do titulo em tela cheia por baixo do
 // painel de pausa, numa pausa longa. Ligado de fabrica.
 int ajustes_pausa_ambiente(void);
+// Filmes e series na TV: controles a direita e detalhes ao lado por padrao.
+int ajustes_player_botoes_esquerda(void);
+int ajustes_player_info_acima(void);
 int ajustes_classif_player(void);   // 1 = mostra a classificacao/guia parental no player (padrao)
 // "O que achou?" nos creditos (reacao.h). Ligado de fabrica.
 int ajustes_reacao_creditos(void);
 // "Pegou no sono" (dormiu.h): detecta sessao que morreu tocando. Ligado de fabrica.
 int ajustes_dormiu(void);
-// Formato do player (4K, HDR, Atmos, idioma do audio). Estilo: PLR_FMT_*; padrao
-// Pilula; a posicao e outro ajuste (PLR_POS_*).
+// Formato do player (4K, HDR, Atmos, idioma do audio). Estilo padrao: Marcas.
 enum { PLR_FMT_TEXTO = 0, PLR_FMT_PILULA, PLR_FMT_MARCAS, PLR_FMT_SELOS, PLR_FMT_OFF, PLR_FMT_N };
-// Posicao: embaixo do titulo (padrao) ou no canto de cima da tela, onde ficava
-// antes (o oposto ao da ilha da hora): "Original".
+// Posicao: embaixo do titulo ou no canto superior oposto a hora ("Original", padrao).
 enum { PLR_POS_ABAIXO = 0, PLR_POS_CANTO, PLR_POS_N };
 int ajustes_plr_formato(void);
 int ajustes_plr_formato_pos(void);
@@ -343,6 +344,7 @@ float ajustes_texto_brilho_k(int nivel);
 void  ajustes_calibra_provar(int luz, int texto);
 void  ajustes_calibra_gravar(int luz, int texto);
 int   ajustes_pediu_calibrar(void);
+int  ajustes_fil_forma(void);       // forma dos cartoes nas fileiras em Automatico, 0..7 (home.c, formaGeral; local)
 int  ajustes_cartao_acab(void);     // acabamento dos cartoes da Home: 0 Padrao, 1 Cristal, 2 Projecao (local)
 // Ajustes > Conta, "Usar os addons do perfil principal" (padrao ligado): o
 // perfil que nao e o principal le os addons do principal. Ver perfis_ativo_addons.
@@ -1214,3 +1216,9 @@ int ajustes_audio_externo_aviso(void);
 int ajustes_audio_externo_auto(void);
 int   ajustes_audio_externo_ocultar_copias(void);    // "From another source": one row per file (default on)
 int   ajustes_audio_externo_ordem_addon(void);       // "Sort like the addons" (default off: sorted for audio)
+
+// Preferencias locais de Equipamentos e capacidades (Fluxo 08 · EQ A5/J1/J4).
+int   ajustes_equip_modo_audio(void);                // 0 Automatico, 1 Compativel, 2 Direto
+int   ajustes_equip_ao_falhar(void);                 // 0 Tentar PCM estereo, 1 Manter silencio e avisar
+int   ajustes_equip_deve_avisar(int ehProblema);     // 1 mostrar aviso na ilha, 0 silenciado
+int   ajustes_equip_pausar_ao_perder_fones(void);    // 1 pausar video ao desconectar fones

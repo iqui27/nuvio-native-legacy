@@ -138,13 +138,54 @@ void lembrete_ajustar(int i, time_t ini, time_t fim) {
   gravar();
 }
 
+static int diario(const char *imdb) {
+  size_t k = strlen(LEMBRETE_DIA);
+  if (!imdb || !imdb[0]) return -1;
+  for (int i = 0; i < n; i++)
+    if (!strncmp(lista[i].canal, LEMBRETE_DIA, k) && !strcmp(lista[i].canal + k, imdb)) return i;
+  return -1;
+}
+int lembrete_diario_ativo(const char *imdb) { return diario(imdb) >= 0; }
+// O mesmo horario do relogio no dia seguinte, tambem quando a hora oficial muda.
+static time_t diaSeguinte(time_t t, int dias) {
+  struct tm m;
+  if (!localtime_r(&t, &m)) return t + (time_t)dias * 86400;
+  m.tm_mday += dias; m.tm_isdst = -1;
+  return mktime(&m);
+}
+int lembrete_diario_alternar(const char *imdb, const char *serie, int dias, time_t agora) {
+  int i = diario(imdb);
+  if (i >= 0) {
+    memmove(&lista[i], &lista[i + 1], sizeof(Lembrete) * (size_t)(n - i - 1));
+    n--;
+    gravar();
+    return 0;
+  }
+  if (!imdb || !imdb[0] || dias < 1 || n >= LEMBRETE_MAX) return -1;
+  { char canal[80], ate[32];
+    time_t ini = diaSeguinte(agora, 1);
+    snprintf(canal, sizeof canal, LEMBRETE_DIA "%s", imdb);
+    snprintf(ate, sizeof ate, "%lld", (long long)diaSeguinte(agora, dias));
+    return lembrete_alternar(canal, "Sense", serie, ate, ini, ini + 3600); }
+}
+
 int lembrete_podar(time_t agora) {
-  int i, w = 0, tirou;
+  int i, w = 0, tirou, andou = 0;
+  for (i = 0; i < n; i++) {
+    Lembrete *l = &lista[i];
+    time_t ate;
+    if (l->fim > agora || strncmp(l->canal, LEMBRETE_DIA, strlen(LEMBRETE_DIA))) continue;
+    ate = (time_t)strtoll(l->base, NULL, 10);
+    while (l->fim <= agora && diaSeguinte(l->ini, 1) <= ate) {
+      l->ini = diaSeguinte(l->ini, 1); l->fim = l->ini + 3600; l->avisado = 0;
+      andou = 1;
+    }
+  }
   for (i = 0; i < n; i++)
     if (lista[i].fim > agora) { if (w != i) lista[w] = lista[i]; w++; }
   tirou = n - w;
   n = w;
-  if (tirou) gravar();
+  if (tirou || andou) gravar();
   return tirou;
 }
 

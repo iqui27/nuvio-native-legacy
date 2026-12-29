@@ -11,6 +11,7 @@
 #include "text.h"
 #include "sinopse.h"
 #include "layout.h"
+#include "teclavoltar.h"
 #include "anim.h"
 #include "detail_troca.inc"
 #include "vistoep.h"
@@ -1255,8 +1256,9 @@ void episodios_evento(const SDL_Event *ev) {
   if ((k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && grupo >= 0)
     return;
   if(k==SDLK_r) { desc_episodios(titulo,numTemporada(temporada)); return; }
-  if (k == SDLK_ESCAPE || k == SDLK_BACKSPACE || k == SDLK_DELETE || k == SDLK_AC_BACK) {
-    aberto = 0; return;
+  if (nv_tecla_voltar(ev)) {
+    if (!ev->key.repeat) aberto = 0;
+    return;
   }
   int nt = nTemporadas(), n = nLinhas();
   if (k == SDLK_UP) { if (grupo == 1 && foco > 0) foco--; else grupo--; }

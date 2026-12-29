@@ -413,7 +413,7 @@ export const TRILHAS_PREMIOS = {
    {
     "tmdb": 13,
     "imdb": "tt0109830",
-    "titulo": "Q134773",
+    "titulo": "Forrest Gump",
     "data": 19940623
    },
    {
@@ -619,10 +619,52 @@ export const TRILHAS_PREMIOS = {
   "ordem": "lancamento",
   "filmes": [
    {
+    "tmdb": 43469,
+    "imdb": "tt0038913",
+    "titulo": "Shoeshine",
+    "data": 19460427
+   },
+   {
+    "tmdb": 43460,
+    "imdb": "tt0039632",
+    "titulo": "Monsieur Vincent",
+    "data": 19470101
+   },
+   {
+    "tmdb": 5156,
+    "imdb": "tt0040522",
+    "titulo": "Bicycle Thieves",
+    "data": 19480101
+   },
+   {
     "tmdb": 65718,
     "imdb": "tt0040137",
     "titulo": "The Walls of Malapaga",
     "data": 19490919
+   },
+   {
+    "tmdb": 548,
+    "imdb": "tt0042876",
+    "titulo": "Rashomon",
+    "data": 19500825
+   },
+   {
+    "tmdb": 5000,
+    "imdb": "tt0043686",
+    "titulo": "Forbidden Games",
+    "data": 19520509
+   },
+   {
+    "tmdb": 43349,
+    "imdb": "tt0045935",
+    "titulo": "Gate of Hell",
+    "data": 19530101
+   },
+   {
+    "tmdb": 31372,
+    "imdb": "tt0047444",
+    "titulo": "Samurai I: Musashi Miyamoto",
+    "data": 19540101
    },
    {
     "tmdb": 405,

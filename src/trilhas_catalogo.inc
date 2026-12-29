@@ -101,7 +101,14 @@ static const CqPassoG G_OSCAR_MELHOR_FILME[] = {
   { "One Battle After Another", "tt30144839", 1054867, 2025 },
 };
 static const CqPassoG G_OSCAR_FILME_INTERNACIONAL[] = {
+  { "Shoeshine", "tt0038913", 43469, 1946 },
+  { "Monsieur Vincent", "tt0039632", 43460, 1947 },
+  { "Bicycle Thieves", "tt0040522", 5156, 1948 },
   { "The Walls of Malapaga", "tt0040137", 65718, 1949 },
+  { "Rashomon", "tt0042876", 548, 1950 },
+  { "Forbidden Games", "tt0043686", 5000, 1952 },
+  { "Gate of Hell", "tt0045935", 43349, 1953 },
+  { "Samurai I: Musashi Miyamoto", "tt0047444", 31372, 1954 },
   { "La Strada", "tt0047528", 405, 1954 },
   { "Nights of Cabiria", "tt0050783", 19426, 1957 },
   { "Mon Oncle", "tt0050706", 427, 1958 },
@@ -175,6 +182,6 @@ static const CqPassoG G_OSCAR_FILME_INTERNACIONAL[] = {
 };
 static const CqTrilha TRILHAS_G[] = {
   { "oscar-melhor-filme", "Oscar de Melhor Filme", "ordem de lançamento", 98, (const CqPasso *)G_OSCAR_MELHOR_FILME },
-  { "oscar-filme-internacional", "Oscar de Melhor Filme Internacional", "ordem de lançamento", 71, (const CqPasso *)G_OSCAR_FILME_INTERNACIONAL },
+  { "oscar-filme-internacional", "Oscar de Melhor Filme Internacional", "ordem de lançamento", 78, (const CqPasso *)G_OSCAR_FILME_INTERNACIONAL },
 };
 static const int TRILHAS_G_N = (int)(sizeof TRILHAS_G / sizeof TRILHAS_G[0]);

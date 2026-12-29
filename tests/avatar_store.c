@@ -43,6 +43,23 @@ void dados_marcar_sujo(int leve) { if (!leve) stubSujoCalls++; }
 void dados_fs_travar(void) { stubLockBalance++; }
 void dados_fs_liberar(void) { stubLockBalance--; }
 
+char *dados_ler_bytes_ate(const char *nome, size_t max, size_t *tam, DadosLerEstado *estado) {
+  char path[1024];
+  snprintf(path, sizeof path, "%s/%s", stubDadosDir, nome);
+  if (estado) *estado = DADOS_LER_AUSENTE;
+  FILE *f = fopen(path, "rb");
+  if (!f) return NULL;
+  char *s = malloc(max + 1);
+  size_t n = s ? fread(s, 1, max + 1, f) : 0;
+  int ok = s && n <= max && !ferror(f);
+  fclose(f);
+  if (!ok) { free(s); return NULL; }
+  if (estado) *estado = DADOS_LER_OK;
+  if (tam) *tam = n;
+  s[n] = 0;
+  return s;
+}
+
 int dados_gravar(const char *nome, const char *conteudo) {
   char path[1024];
   char tmp[1088];
@@ -403,6 +420,11 @@ int main(int argc, char **argv) {
   char txtBad[1024];
   EXIGIR(avatar_store_caminho_receita(4, txtBad, sizeof txtBad) == 1, "caminho txtBad");
   static const char *const ruins[] = {
+    "v3 000000000311\n",
+    "v3 000000000312 0123456789abcdef lixo\n",
+    "v3 d00000000311 0123456789abcdef\n",
+    "v3 00000a100311 0123456789abcdef\n",
+    "v3 000000000311 0123456789abcde/\n",
     "v2 1 0 3 3 0 1\n",
     "v1 9 0 0 0 0 0\n",
     "v1 1 0 3 3 0 1 lixo\n",
@@ -417,12 +439,72 @@ int main(int argc, char **argv) {
       fclose(f);
     }
     EXIGIR(avatar_store_carregar_receita(4, &lido) == 0, "receita invalida[%zu] aceita", i);
+    EXIGIR(!avatar_store_carregar_3d(4, NULL), "receita 3D invalida[%zu] aceita",i);
   }
 
   EXIGIR(avatar_store_salvar(0, l0) == -1, "indice 0 aceito");
   EXIGIR(avatar_store_salvar(CONTA_PERFIL_MAX + 1, l0) == -1, "indice 9 aceito");
   EXIGIR(avatar_store_existe(0) == 0 && avatar_store_existe(9) == 0, "existe aceitou indice fora da faixa");
   EXIGIR(avatar_store_textura(1) == 0u, "textura sem GL deve retornar 0");
+
+  // v1 usava um PNG sem sufixo. A consulta e a sugestão de transformação
+  // precisam preservar inclusive o conteúdo original da receita.
+  {
+    const char *v1 = "v1 1 0 3 3 0 1\n";
+    FILE *f = fopen(txtBad,"wb");
+    EXIGIR(f && fputs(v1,f) >= 0, "receita v1");
+    if (f) fclose(f);
+    char legado[1024] = {0};
+    EXIGIR(avatar_store_caminho_png(4,legado,sizeof legado) && strstr(legado,"-p4.png"),
+           "caminho v1");
+    SDL_Surface *ref = avatar_kit_compor(dirArte,l0);
+    EXIGIR(ref && !avatar_kit_salvar_png(ref,legado) && avatar_store_existe(4), "PNG v1");
+    EXIGIR(avatar_store_carregar_receita(4,&lido) && looksIguais(lido,l0), "leitura v1");
+    EXIGIR(avatar_kit_valido_3d(avatar_kit_adaptar_3d(4,lido)) && !avatar_store_carregar_3d(4,NULL),
+           "sugestao escreveu receita");
+    unsigned char *bytes = lerArquivo(txtBad,&txtLen);
+    EXIGIR(bytes && !strcmp(v1,(char *)bytes) && !compararSuperficieComPng(ref,legado),
+           "sugestao alterou o par v1");
+    SDL_FreeSurface(ref);
+    free(bytes);
+    avatar_store_apagar_perfil(4);
+    EXIGIR(access(legado,F_OK) != 0 && access(txtBad,F_OK) != 0,"exclusao v1");
+    puts("ok  v1 sem sufixo: consulta, sugestão sem escrita e exclusão");
+  }
+
+  // 8. A troca só acontece no commit. Cobrir todos os 12 campos, inclusive
+  //     os dois índices hexadecimais e o PNG estático para clientes sem GL.
+  avatar_store_definir_conta_teste(NULL);
+  avatar_store_definir_dir_teste(NULL);
+  NvLook3D novo = {11,6,3,4,3,10,0,6,2,3,2,0}, salvo;
+  EXIGIR(!avatar_store_salvar(8,l0), "gravacao classica de controle");
+  EXIGIR(!avatar_store_carregar_3d(8,NULL), "receita classica tratada como Studio");
+  stubFalharDadosGravar = 1;
+  EXIGIR(avatar_store_salvar_3d(8,novo) == -1, "erro de commit 3D ignorado");
+  stubFalharDadosGravar = 0;
+  EXIGIR(avatar_store_carregar_receita(8,&lido) && looksIguais(l0,lido),
+         "falha 3D perdeu o classico");
+  EXIGIR(!avatar_store_salvar_3d(8,novo) && avatar_store_existe(8), "gravacao 3D");
+  EXIGIR(!avatar_store_carregar_receita(8,NULL), "receita 3D lida como classica");
+  EXIGIR(avatar_store_carregar_3d(8,&salvo) && !memcmp(&salvo,&novo,sizeof novo), "reload 3D");
+  char png3d[1024];
+  EXIGIR(avatar_store_caminho_png(8,png3d,sizeof png3d), "caminho 3D");
+  SDL_Surface *ref3d = avatar_kit_compor_3d(dirArte,novo,0);
+  EXIGIR(ref3d && !compararSuperficieComPng(ref3d,png3d), "PNG 3D divergente");
+  SDL_FreeSurface(ref3d);
+  avatar_store_definir_conta_teste("outra-conta");
+  EXIGIR(!avatar_store_carregar_3d(8,NULL), "vazou entre contas");
+  avatar_store_apagar_perfil(8);
+  avatar_store_definir_conta_teste(NULL);
+  EXIGIR(avatar_store_existe(8), "perdeu avatar 3D de outra conta");
+  novo.frame = 3; novo.lens = 4;
+  EXIGIR(!avatar_store_salvar_3d(8,novo) && access(png3d,F_OK) != 0, "edicao 3D");
+  EXIGIR(avatar_store_caminho_png(8,png3d,sizeof png3d), "novo caminho 3D");
+  avatar_store_apagar_perfil(8);
+  EXIGIR(!avatar_store_existe(8) && !avatar_store_carregar_3d(8,NULL) &&
+         access(png3d,F_OK) != 0, "exclusao 3D nao removeu o par");
+  EXIGIR(!stubLockBalance && !contarTemporarios(dirTmp), "resto de transacao 3D");
+  puts("ok  Studio 3D: falha de commit, troca explícita, edição e exclusão isoladas");
 
   avatar_store_liberar();
   avatar_kit_liberar_cache();

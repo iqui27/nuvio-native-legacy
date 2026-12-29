@@ -24,6 +24,29 @@ export const tabelaResenhaAusente = (err) =>
 const colunaAmeiAusente = (err) =>
   /no such column:\s*amei/i.test(String(err?.message || err?.cause?.message || err || ""));
 
+// Antes da 2.1 o Companion gravava inclusive o principal em conta:indice.
+// Somente TVs autenticadas da propria conta confirmam o indice. Sem indicacao,
+// com TVs em desacordo ou com esse perfil infantil, nao procurar outro id.
+// Nao fundir pessoas ou publicar a resenha legada no perfil social da conta.
+export async function principalLegadoCompanion(env, conta) {
+  if (!/^nuvio:[^:]+$/.test(conta)) return null;
+  try {
+    const r = await env.DB.prepare(
+      "SELECT MIN(perfil_principal) AS indice FROM companion_tv WHERE conta = ? " +
+      "HAVING MIN(perfil_principal) = MAX(perfil_principal) " +
+      "AND MAX(CASE WHEN inf = 1 AND perfil_ativo = perfil_principal THEN 1 ELSE 0 END) = 0"
+    ).bind(conta).first();
+    if (!Number.isInteger(r?.indice) || r.indice < 1 || r.indice > 32) return null;
+    const legado = conta + ":" + r.indice;
+    const infantil = await env.DB.prepare("SELECT 1 FROM sala_infantil WHERE pessoa IN (?, ?) LIMIT 1")
+      .bind(conta, legado).first();
+    return infantil ? null : legado;
+  } catch (err) {
+    if (/no such (?:table:\s*(?:companion_tv|sala_infantil)|column:\s*perfil_principal)/i.test(String(err?.message || err))) return null;
+    throw err;
+  }
+}
+
 export function contarBits(n) {
   let c = 0;
   for (let x = n >>> 0; x; x &= x - 1) c++;
@@ -150,26 +173,27 @@ export async function salvarResenha(env, pessoa, dados, t, { preservarAmeiOmitid
   };
 }
 
-export async function obterResenhaPessoa(env, pessoa, imdb) {
+export async function obterResenhaPessoa(env, pessoa, imdb, legado = null) {
   if (!IMDB_RE.test(String(imdb || ""))) return null;
   let row = null;
   let temColunaAmei = true;
+  // A linha canonica vence inteira, inclusive quando texto, nota ou amei
+  // forem vazios. Nunca remendar a versao atual com campos de uma antiga.
+  const onde = "FROM resenha WHERE pessoa IN (?1, ?2) AND imdb = ?3 ORDER BY pessoa = ?1 DESC LIMIT 1";
   try {
     row = await env.DB.prepare(
-      "SELECT pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, amei, atualizado " +
-      "FROM resenha WHERE pessoa = ? AND imdb = ?"
-    ).bind(pessoa, imdb).first();
+      "SELECT pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, amei, atualizado " + onde
+    ).bind(pessoa, legado, imdb).first();
   } catch (err) {
     if (!colunaAmeiAusente(err)) throw err;
     temColunaAmei = false;
     row = await env.DB.prepare(
-      "SELECT pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, atualizado " +
-      "FROM resenha WHERE pessoa = ? AND imdb = ?"
-    ).bind(pessoa, imdb).first();
+      "SELECT pessoa, imdb, midia, nota10, tags, texto, spoiler, visivel, atualizado " + onde
+    ).bind(pessoa, legado, imdb).first();
   }
   if (!row) return null;
   return {
-    pessoaId: row.pessoa,
+    pessoaId: pessoa,
     imdb: row.imdb,
     midia: row.midia === "series" ? "series" : "movie",
     nota10: Number(row.nota10) || 0,
@@ -203,6 +227,7 @@ export async function resenhasDe(env, alvo) {
 
 async function resenhasPorImdb(env, quem, imdb, h) {
   if (!IMDB_RE.test(imdb)) return h.erro("imdb invalido", 400);
+  const legado = await principalLegadoCompanion(env, quem.id);
   const [rItens, minhaRow] = await Promise.all([
     env.DB.prepare(
       "SELECT r.pessoa AS pessoaId, COALESCE(p.nome, '') AS pessoaNome, " +
@@ -212,17 +237,17 @@ async function resenhasPorImdb(env, quem, imdb, h) {
       "JOIN pessoa p ON p.id = r.pessoa " +
       "JOIN contato c1 ON c1.a = ?1 AND c1.b = r.pessoa " +
       "JOIN contato c2 ON c2.a = r.pessoa AND c2.b = ?1 " +
-      "WHERE r.imdb = ?2 AND r.pessoa <> ?1 AND r.visivel = 1 AND p.alcance >= 1 " +
+      "WHERE r.imdb = ?2 AND r.pessoa <> ?1 AND r.pessoa IS NOT ?4 AND r.visivel = 1 AND p.alcance >= 1 " +
       "AND NOT EXISTS (SELECT 1 FROM bloqueio b WHERE (b.quem = ?1 AND b.alvo = r.pessoa) OR (b.quem = r.pessoa AND b.alvo = ?1)) " +
       "ORDER BY r.atualizado DESC LIMIT ?3"
-    ).bind(quem.id, imdb, RESENHAS_TITULO_MAX).all(),
+    ).bind(quem.id, imdb, RESENHAS_TITULO_MAX, legado).all(),
     env.DB.prepare(
-      "SELECT r.pessoa AS pessoaId, COALESCE(p.nome, '') AS pessoaNome, " +
+      "SELECT ?1 AS pessoaId, COALESCE(p.nome, '') AS pessoaNome, " +
       "COALESCE(p.avatar, '') AS pessoaAvatar, r.imdb, r.midia, r.nota10, " +
       "r.tags, r.texto, r.spoiler, r.visivel, r.atualizado " +
-      "FROM resenha r LEFT JOIN pessoa p ON p.id = r.pessoa " +
-      "WHERE r.pessoa = ?1 AND r.imdb = ?2"
-    ).bind(quem.id, imdb).first(),
+      "FROM resenha r LEFT JOIN pessoa p ON p.id = ?1 " +
+      "WHERE r.pessoa IN (?1, ?3) AND r.imdb = ?2 ORDER BY r.pessoa = ?1 DESC LIMIT 1"
+    ).bind(quem.id, imdb, legado).first(),
   ]);
   const itens = (rItens.results || []).map(formatar);
   const minha = minhaRow ? { ...formatar(minhaRow), visivel: minhaRow.visivel ? 1 : 0 } : null;
@@ -282,9 +307,12 @@ export async function rotaResenha(rota, metodo, env, quem, corpo, url, h, limita
       if (metodo === "DELETE") {
         const imdb = h.limpar(url.searchParams.get("imdb"), 16);
         if (!IMDB_RE.test(imdb)) return h.erro("imdb invalido", 400);
-        const res = await env.DB.prepare("DELETE FROM resenha WHERE pessoa = ? AND imdb = ?")
-          .bind(quem.id, imdb).run();
-        return h.json({ ok: 1, n: res?.meta?.changes ?? res?.changes ?? 0 });
+        // Uma exclusao explicita da propria avaliacao nao pode fazer
+        // reaparecer a copia do mesmo titulo gravada pelo Companion anterior.
+        const legado = await principalLegadoCompanion(env, quem.id);
+        const res = await env.DB.prepare("DELETE FROM resenha WHERE pessoa IN (?, ?) AND imdb = ?")
+          .bind(quem.id, legado, imdb).run();
+        return h.json({ ok: 1, n: (res?.meta?.changes ?? res?.changes) ? 1 : 0 });
       }
       return h.erro("metodo nao suportado", 405);
     }

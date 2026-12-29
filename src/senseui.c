@@ -968,6 +968,8 @@ static int feitoFora;   /* o Desfazer deste Feito esta em ilhaacao.c (a fileira 
 static int feitoVivo(void);
 extern __attribute__((weak)) int paraagora_ilha_estado(char *txt, size_t tam);
 extern __attribute__((weak)) int paraagora_ilha_desfazer(void);
+extern __attribute__((weak)) int spainel_ilha_estado(char *txt, size_t tam);
+extern __attribute__((weak)) void spainel_ilha_largar(void);
 int senseui_ilha_estado(char *txt, size_t tam) {
   SenseResposta r;
   SenseEstado e;
@@ -977,6 +979,8 @@ int senseui_ilha_estado(char *txt, size_t tam) {
   if (S.aberta && escutaCompacta() && S.alpha > 0.01f) return 4;
   /* O Explorar fala no mesmo lugar: Buscando conexoes e o Feito dele. */
   if (!S.aberta && paraagora_ilha_estado) { int px = paraagora_ilha_estado(txt, tam); if (px) return px; }
+  /* O pedido da Dock espera na mesma pilula (salvospainel.h). */
+  if (!S.aberta && spainel_ilha_estado) { int d = spainel_ilha_estado(txt, tam); if (d) return d; }
   /* O Feito vale por cima da resposta reabrivel (a mesma resposta ficou
      recolhida ao fechar): Pensando/Erro de outro pedido ainda ganham. */
   if (!S.aberta && feitoVivo() &&
@@ -1062,6 +1066,7 @@ void senseui_abrir(int iniciarOuvindo) {
   /* reaberto por dentro (limpar, tentar, outra pergunta): segue sendo da pausa */
   int daPausa = S.aberta && S.daPausa;
   if (S.pausa && diagnostico_vazao_pausa_encerrar) diagnostico_vazao_pausa_encerrar();
+  if (spainel_ilha_largar) spainel_ilha_largar();
   daDock = voltarDock = 0;
   abertaDaIlha = recolhida && !iniciarOuvindo;
   duracaoA = .48f;
@@ -2755,6 +2760,25 @@ static void moverFocoHorizontal(int dir) {
   if (S.nTargs < 2) return;
   garantirFocoValido();
   if (cenaSaude()) { sauMover(dir, 0); return; }
+  if (S.targs[S.foco].tipo == TARG_PERGUNTA) {
+    const SuiTarg *cur = &S.targs[S.foco];
+    float cx = cur->r.x + cur->r.w * 0.5f;
+    int best = -1;
+    float bestD = 1e9f;
+    // A grade 2x2 da escolha guiada nao segue a ordem linear dos alvos:
+    // horizontal fica na mesma linha visual; vertical cuida da outra linha.
+    for (int i = 0; i < S.nTargs; i++) {
+      const SuiTarg *t = &S.targs[i];
+      float tx, d;
+      if (t->tipo != TARG_PERGUNTA || t->bloco != cur->bloco || t->row != cur->row) continue;
+      tx = t->r.x + t->r.w * 0.5f;
+      if (dir > 0 ? tx <= cx + 1.0f : tx >= cx - 1.0f) continue;
+      d = fabsf(tx - cx);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    if (best >= 0) S.foco = best;
+    return;
+  }
   for (int i = S.foco + dir; i >= 0 && i < S.nTargs; i += dir)
     if (!alvoInerte(&S.targs[i])) { S.foco = i; return; }
 }

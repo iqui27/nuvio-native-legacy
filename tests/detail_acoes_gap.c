@@ -58,6 +58,7 @@ static int travaui_tem_trava(const char *imdb) { return 0; }
 static void desenhaDicaBotao(GfxRect r,const char *texto,float a) {}
 #define foco_anel(...) ((void)0)
 #define player_morph_de(...) ((void)0)
+#define player_morph_linha(...) ((void)0)
 #define ponteiro_alvo(...) ((void)0)
 #define gfx_icone(...) ((void)0)
 #define txt_desenhar_alpha(...) ((void)0)

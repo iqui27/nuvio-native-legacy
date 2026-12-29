@@ -13,6 +13,7 @@
 #include "plrui.h"
 #include "plrcurva.h"
 #include "plracao.h"
+#include "plrbotao.h"
 #include "plrilha.h"
 #include "artehero.h"
 #include "pausacom.h"
@@ -89,6 +90,7 @@ static char   epSinopse[420];  // sinopse do EPISODIO; vazia cai na da serie
 static Ambiente amb;
 static float    ambAlfa;
 static int      ambOverride;   // 0 = automatico, 1 = forcar ambiente, -1 = forcar quadro
+static int      ambAguardaArte; // a TV ja tentou abrir Ambiente, textura ainda ausente
 
 enum { PAC_RETOMAR = 0, PAC_PERDI, PAC_MARCAR, PAC_CENAS, PAC_AMBIENTE, PAC_N };
 static int   acaoLista[PAC_N], nAcoes, acaoIdx;
@@ -110,10 +112,15 @@ static int   senseAlerta;      // 1 = estado de alerta (ponto ambar em destaque)
 // O painel novo da TV (pausao_tv.inc) tem o proprio foco: acoes, Sense, elenco e comentario.
 static int senseFoco, temSense, comFoco, elFoco;
 static int ptvAtivo(void);
+static void ptvReset(void);
 static int ptvTecla(SDL_Keycode k);
 
 static int pausaoReduzido(void) {
   return ajustes_animacoes_reduzidas() || anim_politica_reduzida;
+}
+
+static float ambienteReduzido(float alvo, float dt) {
+  return ptvAtivo() ? passoFadeReduzido(ambAlfa, alvo, dt) : alvo;
 }
 
 // Relogio das luzes em laco do painel (P3 · M5, prancha u5l3PM): segundos desde
@@ -133,8 +140,8 @@ static float pausaoFadeLinear(float atual, float alvo, float dt, float durMs) {
 }
 
 static void painelResetInteracao(void) {
-  senseFoco = temSense = comFoco = elFoco = 0;
   int i;
+  ptvReset();
   acaoIdx = 0;
   focoZona = PAUSAO_FOCO_ACOES;
   comManual = -1;
@@ -143,7 +150,7 @@ static void painelResetInteracao(void) {
   comCurIdx = -1;
   comFade = 1.0f;
   ultimoNCom = 0;
-  ambOverride = 0;
+  ambOverride = ambAguardaArte = 0;
   acaoPendente = 0;
   sensePedido = 0;
   nesteProntoSubida = 0;
@@ -158,7 +165,7 @@ static void painelResetInteracao(void) {
 static void painelSaindo(void) {
   acaoIdx = 0;
   focoZona = PAUSAO_FOCO_ACOES;
-  ambOverride = 0;
+  ambOverride = ambAguardaArte = 0;
   acaoPendente = 0;
   sensePedido = 0;
 }
@@ -167,6 +174,9 @@ static void painelSaindo(void) {
 // on the next frame, which is exactly what the web's schedulePauseOverlay() does.
 void pausao_activity(void) {
   desdeQuando = 0;
+  // O proprio clique tambem conta como atividade. So cancele a espera se
+  // ja houve uma tentativa de mostrar a arte e a pessoa voltou a navegar.
+  if (ambAguardaArte) { ambOverride = -1; ambAguardaArte = 0; }
 }
 
 // O Sense aberto por cima da pausa: ler o painel dele nao conta como espera, e
@@ -221,7 +231,12 @@ int pausao_focar_barra_consumir(void) {
   return p;
 }
 
-int   pausao_foco_zona(void)     { return focoZona; }
+int pausao_foco_zona(void) {
+  if (!visivel || !ptvAtivo()) return focoZona;
+  if (senseFoco) return PAUSAO_FOCO_SENSE;
+  if (elFoco) return PAUSAO_FOCO_ELENCO;
+  return comFoco ? PAUSAO_FOCO_COM : PAUSAO_FOCO_ACOES;
+}
 int   pausao_foco_acao_idx(void) { return acaoIdx; }
 float pausao_anim_alfa(void)     { return anim; }
 float pausao_anim_desloc(void)   { return pausaoReduzido() ? 0.0f : (1.0f - anim) * (float)NV_MOTION_ENTER_DY; }
@@ -380,7 +395,11 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     desdeQuando = 0;
     painelSaindo();
   } else {
-    if (!desdeQuando) desdeQuando = agora;
+    if (!desdeQuando) {
+      desdeQuando = agora;
+      // Navegar pela ficha adia a arte automatica enquanto a pessoa a le.
+      if (visivel && ptvAtivo()) pausao_segurar_ambiente(agora);
+    }
     if (!visivel && agora - desdeQuando >= PAUSAO_ESPERA_MS) {
       painelResetInteracao();
       visivel = 1; comT0 = ambT0 = agora;
@@ -432,14 +451,15 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
     if (ambOverride > 0) {
       GLuint t = (liga && arte && arte[0]) ? tex_obter_hero(arte) : 0;
       float alvo = t ? 1.0f : 0.0f;
-      ambAlfa = red ? alvo : anim_mola(ambAlfa, alvo, dt, t ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+      ambAguardaArte = !t && ptvAtivo();
+      ambAlfa = red ? ambienteReduzido(alvo, dt) : anim_mola(ambAlfa, alvo, dt, t ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
     } else if (ambOverride < 0) {
-      ambAlfa = red ? 0.0f : anim_mola(ambAlfa, 0.0f, dt, NV_MOLA_DESFOCO);
+      ambAlfa = red ? ambienteReduzido(0.0f, dt) : anim_mola(ambAlfa, 0.0f, dt, NV_MOLA_DESFOCO);
       if (ambAlfa < 0.004f) ambAlfa = 0.0f;
     } else {
       GLuint t = ambiente_pedir(ms, liga, arte && arte[0]) ? tex_obter_hero(arte) : 0;
       float aPasso = ambiente_passo(&amb, agora, ms, liga, t != 0);
-      ambAlfa = red ? (aPasso > 0.0f ? 1.0f : 0.0f) : aPasso;
+      ambAlfa = red ? ambienteReduzido(aPasso > 0.0f ? 1.0f : 0.0f, dt) : aPasso;
     }
   } else {
     ambiente_zerar(&amb);
@@ -465,7 +485,7 @@ static void passoComentario(int d) {
   base = comManual >= 0 && comManual < ultimoNCom ? comManual : comAtualVisivel;
   novo = (base + d + ultimoNCom) % ultimoNCom;
   comManual = novo;
-  if (ptvAtivo()) { senseFoco = 0; comFoco = 1; }   // o painel da TV tem o proprio foco; focoZona fica nas acoes
+  if (ptvAtivo()) { senseFoco = elFoco = 0; comFoco = 1; }
   else focoZona = PAUSAO_FOCO_COM;
   iniciarTrocaComentario(novo);
 }
@@ -479,6 +499,10 @@ int pausao_evento(const SDL_Event *e) {
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE) return PAUSAO_LIVRE;
 
+  // Segurar OK na barra não deve ativar uma segunda ação quando o painel sobe.
+  if (e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) && ptvAtivo())
+    return PAUSAO_INTERNO;
+
   if (k == SDLK_SPACE) {
     visivel = 0;
     desdeQuando = 0;
@@ -489,7 +513,7 @@ int pausao_evento(const SDL_Event *e) {
   if (ptvAtivo()) { int t = ptvTecla(k); if (t >= 0) return t; }
 
   // Modo Ambiente (F11-09): a pilula "Ver quadro" esta em foco; OK devolve o quadro P3.
-  if (ambAlfa > 0.5f && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
+  if (ambAlfa > 0.5f && !ptvAtivo() && (k == SDLK_RETURN || k == SDLK_KP_ENTER)) {
     ambOverride = -1;
     return PAUSAO_INTERNO;
   }
@@ -557,7 +581,7 @@ int pausao_evento(const SDL_Event *e) {
         case PAC_MARCAR: return PAUSAO_MARCAR_CENA;
         case PAC_CENAS:  return PAUSAO_CENAS;
         case PAC_AMBIENTE:
-          ambOverride = (ambAlfa > 0.5f) ? -1 : 1;
+          ambOverride = (!ptvAtivo() && ambAlfa > 0.5f) ? -1 : 1;
           return PAUSAO_INTERNO;
         case PAC_RETOMAR:
         default:
@@ -630,12 +654,11 @@ static void ponteiroAcaoFocar(int idx, int b) {
 }
 static void ponteiroAcaoAtivar(int idx, int b) {
   int ac;
-  (void)b;
   if (!visivel || idx < 0 || idx >= nAcoes) return;
-  acaoIdx = idx; focoZona = PAUSAO_FOCO_ACOES;
+  ponteiroAcaoFocar(idx, b);
   ac = acaoLista[idx];
   switch (ac) {
-    case PAC_AMBIENTE: ambOverride = (ambAlfa > 0.5f) ? -1 : 1; break;
+    case PAC_AMBIENTE: ambOverride = (!ptvAtivo() && ambAlfa > 0.5f) ? -1 : 1; break;
     case PAC_PERDI:    acaoPendente = PAUSAO_PERDI; break;
     case PAC_MARCAR:   acaoPendente = PAUSAO_MARCAR_CENA; break;
     case PAC_CENAS:    acaoPendente = PAUSAO_CENAS; break;
@@ -899,7 +922,7 @@ static void ponteiroSense(int i, int b) { (void)i; (void)b; if (visivel && temSe
 static void ativarSense(int i, int b) { ponteiroSense(i, b); if (visivel && senseFoco) acaoPendente = PAUSAO_SENSE; }
 #include "pausao_tv.inc"
 int pausao_voltar(void) {
-  if (!visivel || !ptvAtivo() || ptvAmb() <= 0.3f) return 0;
+  if (!visivel || !ptvAtivo() || !ptvEmAmbiente()) return 0;
   ambOverride = -1;
   return 1;
 }

@@ -6,6 +6,7 @@
 #include "stub_perfisessao.h"
 #include "../src/streams.c"
 #include "stub_player_source_actions.h"
+#include "f10_farol_stub.h"
 #include <errno.h>
 #include <assert.h>
 int xtream_url_limitada(const char *url) { (void)url; return 0; }
@@ -15,6 +16,12 @@ int xtream_url_limitada(const char *url) { (void)url; return 0; }
 #include <time.h>
 #include "addonmodo.h"
 #include "addons.h"
+
+// As sondas simuladas não fazem transferência nem registram metadados.
+int rede_url_final_curl(void) { return 0; }
+void debrid_dica_fonte(const char *hash, int idx, const char *arq, const char *fontes) {
+  (void)hash; (void)idx; (void)arq; (void)fontes;
+}
 
 #ifndef FONTESMORTAS_ORCAMENTO  // fontesmortas_orcamento.c define estes
 AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
@@ -37,11 +44,13 @@ int dados_gravar(const char *nome, const char *s) {
 }
 Uint32 SDL_GetTicks(void) { return 1000; }
 int debrid_ativo(void) { return 0; }
+#ifndef FONTESMORTAS_ORCAMENTO
 // list cache check (streams.c cacheLoteConferir): no service answers here
 int debrid_servico_disponivel(int q) { (void)q; return 0; }
 void debrid_contexto_capturar(DebridContexto *c) { (void)c; }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
+#endif
 int debrid_cache_lote(int q, const char (*h)[48], int n, signed char *r, unsigned t) {
   (void)q; (void)h; (void)t; for (int i = 0; i < n; i++) r[i] = -1; return -1;
 }

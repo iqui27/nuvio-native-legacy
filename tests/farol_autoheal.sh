@@ -8,6 +8,8 @@ trap 'rm -rf "$dir"' EXIT
 sdl=()
 if command -v pkg-config >/dev/null && pkg-config --exists sdl2; then
   read -r -a sdl <<< "$(pkg-config --cflags sdl2)"
+elif [ "$(uname -s)" = Darwin ] && [ -d /opt/homebrew/include/SDL2 ]; then
+  sdl=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
 fi
 
 python3 - "$dir/autoheal_app.inc" <<'PY_APP'
@@ -19,6 +21,10 @@ job_start = app.index('  } else if (tipo == FJOB_FALHA) {')
 job_end = app.index('  } else if (tipo == FJOB_STALKER) {', job_start)
 if 'senseTentarAutoHealEsgotamento(job->falhaEstado, motivo)' not in app[job_start:job_end]:
     raise SystemExit('FJOB_FALHA exhaustion must reach Sense auto-heal')
+if 'concluirProximaVOD(resultado, job->conferidas, job->listaGeracao)' not in app[job_end:app.index('iniciarPendente:', job_end)]:
+    raise SystemExit('FJOB_PROXIMA_VOD must handle verified exhaustion')
+if 'if (!pedirProximaFonteVOD(atual, motivo))' not in app:
+    raise SystemExit('The ordinary VOD retry lost its playback failure reason')
 start = app.index('static FarolConserto senseConserto;')
 end = app.index('// WATCH TOGETHER:', start)
 startTroca = app.index('  if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte))')

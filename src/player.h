@@ -11,6 +11,7 @@ int player_modo_canal_usado(void);
 #include "video.h"
 #include "catalogo.h"
 #include "farolerro.h"
+#include "player_recuperacao.h"
 #ifdef NV_ANDROID
 #include "streams.h"
 #endif
@@ -25,6 +26,8 @@ void player_abrir(int indiceCatalogo, const char *url);
 // A3: o logo e o Play do detalhe neste quadro; a abertura que comeca logo
 // depois parte deles (o logo vai ao centro, o Play vira o anel).
 void player_morph_de(GfxRect logo, GfxRect play);
+// Logo depois dela: a linha de progresso da pagina (0..1), que vira o anel no lugar do Play.
+void player_morph_linha(GfxRect trilho, float pct, const float cor[3]);
 void player_definir_episodio(int temporada, int episodio);
 int player_reassistindo(void);
 void player_rewatch(int sim); // 0: retomada normal mesmo com reprise ativa
@@ -114,6 +117,8 @@ void player_precarregar_adotar(unsigned token);
 #endif
 void player_episodio_atual(int *temporada, int *episodio);
 unsigned player_reproducao_seq(void);
+// Muda também ao substituir a fonte do mesmo título. Identifica prévias obsoletas.
+unsigned player_fonte_geracao(void);
 void player_aprender_creditos(void);
 int player_indice(void);
 const char *player_linha_episodio(void);
@@ -301,6 +306,12 @@ void player_definir_fonte(const char *url);
 // quando a sessao foi iniciada com "Assistir do comeco". Chamar antes de parar.
 // Zero e um ponto valido (a pessoa voltou ao inicio), nao retomada ausente.
 void player_definir_retomada_fonte(double segundos);
+// Alvo da troca antes de o player aplicar a retomada. -1 se nao ha alvo pendente.
+double player_retomada_fonte_pendente(void);
+// Antes de uma recuperacao automatica. Se o VOD da TV ja tocou, a espera
+// segue na ilha. O Sense pode levar o mesmo relogio pela reabertura do titulo.
+PlrRecuperacao player_recuperacao_automatica(void);
+void player_recuperacao_restaurar(PlrRecuperacao espera);
 // Recarga manual do VOD (o botao da ilha/transporte): repassa ao backend e,
 // se a carga foi aceita, rearma o ciclo FE_ABRIR/FE_PRONTO da fonte corrente.
 // Devolve 0 quando o backend recusa — o chamador avisa "Indisponível agora".
@@ -550,6 +561,7 @@ void player_shot_esconder(void);
 void player_shot_retomar(Uint32 agora, double pos, double dur, int foco);
 const char *player_shot_toast_texto(Uint32 agora);
 void player_shot_carregando(int sim);
+void player_shot_recuperacao(int ativo, Uint32 agora, Uint32 esperaMs);
 void player_shot_buscando(int sim);
 void player_shot_video(int sim);
 void player_shot_engasgos(Uint32 agora, int n);   // n engasgos nos ultimos 2 min

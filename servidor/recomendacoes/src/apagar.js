@@ -47,7 +47,9 @@ export async function rotaPessoaApagar(env, quem, h) {
   if (!m) return h.erro("so perfil adicional", 400);
   const [id, conta, n] = m, t = h.agora();
   // Tabela de migracao que ainda nao subiu nao pode derrubar o lote inteiro.
-  const r = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all();
+  const r = await env.DB.prepare(
+    "SELECT name, CASE WHEN name = 'companion_tv' THEN sql END AS definicao FROM sqlite_master WHERE type = 'table'"
+  ).all();
   const ha = new Set((r.results || []).map((x) => x.name));
   const P = (sql, ...v) => env.DB.prepare(sql).bind(...v);
   const cmds = [];
@@ -68,10 +70,17 @@ export async function rotaPessoaApagar(env, quem, h) {
       P("DELETE FROM trava_licenca WHERE de = ?1 OR trava NOT IN (SELECT id FROM trava)", id),
       P("DELETE FROM trava_rev WHERE pessoa = ?1", id));
   }
-  // Celular pareado por este perfil controlaria a TV em nome do proximo.
+  // O perfil pode ser recriado na mesma vaga. O controle da casa permanece
+  // ativo, mas perde o dono do Diario. O QR e pedidos em aberto nao sobrevivem.
+  if ((r.results || []).some((x) => /\bperfil_principal\b/i.test(x.definicao || ""))) cmds.push(
+    P("UPDATE companion_tv SET perfil_principal = NULL WHERE conta = ?1 AND perfil_principal = ?2", conta, Number(n)));
+  if (ha.has("companion_codigo")) cmds.push(
+    P("DELETE FROM companion_codigo WHERE conta = ?1 AND perfil_dono = ?2", conta, n));
   if (ha.has("companion_dispositivo")) cmds.push(
     P("UPDATE companion_dispositivo SET revogado = 1, estado = 'revogado', visto_em = ?3 " +
-      "WHERE conta = ?1 AND perfil_dono = ?2 AND escopo <> 'casa' AND revogado = 0", conta, n, t));
+      "WHERE conta = ?1 AND perfil_dono = ?2 AND (escopo <> 'casa' OR estado = 'pendente') AND revogado = 0", conta, n, t),
+    P("UPDATE companion_dispositivo SET perfil_dono = '0' " +
+      "WHERE conta = ?1 AND perfil_dono = ?2 AND escopo = 'casa' AND estado = 'ativo' AND revogado = 0", conta, n));
   for (const [tabela, onde] of APAGAR)
     if (ha.has(tabela)) cmds.push(P(`DELETE FROM ${tabela} WHERE ${onde}`, id));
   await env.DB.batch(cmds);          // uma transacao: ou sai tudo, ou nada

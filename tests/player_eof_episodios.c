@@ -2,8 +2,15 @@
 #define main visto_trailer_main
 #include "player_visto_trailer.c"
 #undef main
+#include "episodios.h"
 #include "posplay.h"
 #include "reacao.h"
+
+static void controleEpisodio(SDL_Keycode key) {
+  SDL_Event ev = {0};
+  ev.type = SDL_KEYDOWN; ev.key.keysym.sym = key; player_evento(&ev);
+  ev.type = SDL_KEYUP; player_evento(&ev);
+}
 
 int main(void) {
   static const char *const nomes[] = {
@@ -89,26 +96,41 @@ int main(void) {
     strcpy(c.imdb, "tt12409194"); strcpy(c.tipo, "series"); c.episodio = 1;
     eps[0].episodio = 1; eps[1].episodio = 2;
     cat_definir(&c, 1); cat_definir_episodios(0, eps, 2); carregando = 0; dur = 3600;
-    for (int anterior = 0; anterior < 2; anterior++) {
+    for (int caso = 0; caso < 4; caso++) {
       int t = -1, e = -1;
+      int esquerda = caso % 2, anterior = caso >= 2;
+      SDL_Keycode borda = esquerda ? SDLK_LEFT : SDLK_RIGHT;
+      assert(ajustes_shot_valor("plrBotoesLadoLocal", esquerda));
       // Pedidos independentes: reabrir conserva o debounce de 400 ms.
       // O relogio SDL e real; a contagem nao usa o clock simulado dos quadros.
-      if (anterior) while ((Uint32)(SDL_GetTicks() - ultimoPedido) < 401u) SDL_Delay(1);
+      if (caso) while ((Uint32)(SDL_GetTicks() - ultimoPedido) < 401u) SDL_Delay(1);
       posplay_fechar(); player_abrir(0, fonte); player_definir_episodio(0, anterior ? 2 : 1);
-      player_shot_estado(SDL_GetTicks(), 30, 3600, 1, 0, 0, 0); // foco Play
-      ev.type = SDL_KEYDOWN; ev.key.keysym.sym = anterior ? SDLK_LEFT : SDLK_RIGHT;
-      player_evento(&ev); ev.type = SDL_KEYUP; player_evento(&ev);
-      ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_RETURN; player_evento(&ev);
+      player_shot_estado(SDL_GetTicks(), 30, 3600, 1, 0, 1, 0); // barra
+      controleEpisodio(SDLK_DOWN); // Legendas
+      if (anterior) {
+        controleEpisodio(esquerda ? SDLK_RIGHT : SDLK_LEFT); // Episódios
+      } else {
+        controleEpisodio(borda); // Áudio
+        assert(!player_transporte_pedido_pendente());
+        controleEpisodio(borda); // Próximo
+      }
+      assert(!player_transporte_pedido_pendente());
+      controleEpisodio(SDLK_RETURN);
       ultimoPedido = SDL_GetTicks();
-      // Series have no Previous button: Left+OK never requests an episode.
-      if (anterior) { assert(!player_transporte_pedido_pendente() && !player_pediu_proximo(NULL, NULL)); ev.type = SDL_KEYUP; player_evento(&ev); player_encerrar(); continue; }
-      assert(player_transporte_pedido_pendente());
-      assert(player_pediu_proximo(&t, &e) && t == 0 && e == 2);
+      // Series have no Previous button. Moving inward opens the episode list.
+      if (anterior) {
+        assert(episodios_aberto());
+        ev.type = SDL_KEYDOWN; ev.key.keysym.sym = SDLK_AC_BACK; episodios_evento(&ev);
+        assert(!episodios_aberto());
+      } else {
+        assert(player_transporte_pedido_pendente());
+        assert(player_pediu_proximo(&t, &e) && t == 0 && e == 2);
+      }
       assert(!player_transporte_pedido_pendente() && !player_pediu_proximo(NULL, NULL));
-      ev.type = SDL_KEYUP; player_evento(&ev);
       player_encerrar();
     }
-    puts("PASS season zero remote Next delivers once, no Previous");
+    assert(ajustes_shot_valor("plrBotoesLadoLocal", 0));
+    puts("PASS season zero remote Next delivers once on both sides, no Previous");
   }
   // #675: dismissing Up next must not leave an empty player at EOF.
   // Keep the manual card at EOF until dismissed; both Back and Down count.

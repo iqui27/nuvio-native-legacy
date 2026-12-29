@@ -61,6 +61,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_EXPANDIR: return "aj_maximize-2";
     case AJ_EXPANDIR_ATRASO: return "aj_clock";
     case AJ_CARTAO_ACAB: return "aj_sparkles";
+    case AJ_CARTAO_FORMA: return "aj_rows-3";
     case AJ_BORDA_FOCO: return "aj_maximize-2";
     case AJ_GRAD_CLASSICO: return "aj_maximize-2";
     case AJ_LARGURA_DP: return "aj_images";
@@ -188,6 +189,8 @@ static const char *ajVisualIcone(int op) {
     case AJ_ABERTURA_ADDON: return "aj_clapperboard";
     case AJ_PLR_FORMATO: return "aj_monitor-play";
     case AJ_PLR_FORMATO_POS: return "aj_panel-top";
+    case AJ_PLR_BOTOES_LADO: return "aj_move-horizontal";
+    case AJ_PLR_INFO_POS: return "aj_move-vertical";
     case AJ_PLR_CODEC: return "aj_audio-lines";
     case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: return "aj_clapperboard";
     case AJ_EP_TAMANHO: return "aj_layout-dashboard";
@@ -375,6 +378,7 @@ static const char *ajVisualIcone(int op) {
     case AJ_NOVIDADES20: return "aj_sparkles";
     case AJ_ARMAZENAMENTO: case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: return "aj_hard-drive";
     case AJ_TAILNET: return "aj_globe";
+    case AJ_EQUIPAMENTOS: return "aj_audio-lines";
     case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: return "aj_smartphone";
     case AJ_APOIAR: return "aj_heart";
     case AJ_VERSAO_I: return "aj_info";
@@ -428,11 +432,11 @@ static TxtEstilo ajEstiloPxS(float px, int forte) { return ajEstiloPx(px < 6.0f 
 // Os blocos de "Mais opcoes" (depois do MAIS() da categoria) repetem a arte de
 // um bloco basico: e a mesma parte do app, so que tecnica.
 static const signed char AJ_ARTE_SEC[AJS_N + 1][AJ_ARTE_BLOCOS] = {
-  { 18,  7, 22, 22, 22, 22, 32, 18, 19, -1 },   // Reproducao: Imagem e som, Escolha da fonte, Painel, Capitulos, Abertura e fim, Teclas coloridas, Miniatura; som e video, P2P
+  { 18,  7, 22, 22, 22, 22, 22, 32, 18, 19 },   // Reproducao: Imagem e som, Escolha da fonte, Painel, Botoes do player, Capitulos, Abertura e fim, Teclas coloridas, Miniatura; som e video, P2P
   { 21, 34, 34, 34, 24, -1, -1, -1, -1, -1 },   // Idiomas e legendas: Idioma e audio, Legenda automatica, Sincronia, Legenda principal, Segunda legenda
   {  5, 28, 37, 10, 10, -1, -1, -1, -1, -1 },   // Fontes e addons: Addons, Falha na reproducao, Debrid, Servidores, Fora de casa
   {  2, 19, 19, 19, 19, 19, 14, -1, -1, -1 },   // TV ao vivo: Contas, Fontes, Exibicao, Esportes, Teclas do guia, DVR, Se o canal nao abre
-  { 12,  0, 29, 20,  1, 31, -1, -1, -1, -1 },   // Tela inicial: Estilo, Fileiras, Colecoes, Continuar, Barra lateral, Escolha de perfil
+  { 12, 35,  0, 29, 20,  1, 31, -1, -1, -1 },   // Tela inicial: Estilo, Cartoes (divide a arte de Forma), Fileiras, Colecoes, Continuar, Barra lateral, Escolha de perfil
   {  9, 38,  6,  3, 39, 11, 38, -1, -1, -1 },   // Aparencia: Cores e vidro, Texto e tamanho, Movimento e relogio, Pagina do titulo, Logo e abertura, Tela de descanso, Modo e teclado
   {  3,  4, 17, -1, -1, -1, -1, -1, -1, -1 },   // Pagina do titulo: O que aparece, Notas, Dados do titulo
   { 13, 35, 27, 15, 16, -1, -1, -1, -1, -1 },   // Cartazes e trailers: Cartaz em foco, Forma, Arte, Trailers, Som e imagem

@@ -68,8 +68,8 @@ atribuicao = ed.index('t->lista[slot].indice = pexNovoIndice;', novo)
 assert ed.index('avatar_store_apagar_perfil(pexNovoIndice)', novo) < atribuicao
 app = Path('src/app.c').read_text()
 troca = app[app.index('if (menu_pediu_trocar()'):]
-troca = troca[:troca.index('return;', troca.index('perfilsel_iniciar();'))]
-assert 'perfilsel_iniciar();' in troca and 'perfilsel_iniciar_arranque' not in troca
+troca = troca[:troca.index('return;', troca.index('perfilsel_iniciar_troca();'))]
+assert 'perfilsel_iniciar_troca();' in troca and 'perfilsel_iniciar_arranque' not in troca
 assert app.count('perfilsel_iniciar_arranque()') == 2
 print('perfilsel arranque automatico: condicao ligada')
 PY
