@@ -212,6 +212,7 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
   if (esc || pin || inf) {
     copiar_str(out->tela, sizeof out->tela,
                pin ? "pin" : (esc ? "escolha" : "infantil"));
+    out->perfilNome[0] = '\0';
     out->consulta[0] = '\0';
     out->titulo[0] = '\0';
     out->ep[0] = '\0';
