@@ -125,10 +125,12 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "livetvdiag.h"
 #include "proxyts.h"
 #include "dvr.h"
+#include "dvrregra.h"
 #include "edremoto.h"
 #include "webosver.h"
 #include "livetv_regras.h"
 #include "livestall.h"
+#include "liveturbo.h"
 #include "bufavanco.h"
 #include "guialembrete.h"   /* aviso do lembrete de programa do guia */
 #include "epg.h"
@@ -248,6 +250,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "lugares.h"
 #include "perdifio.h"
 #include "player.h"
+#include "canallista.h"
 #include "farolacao_rede.h"
 #include "farolanel.h"
 #include "farolconserto.h"
@@ -1402,6 +1405,8 @@ static void voltarAoPainel(void) {
 }
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
 static int uiPreview;
+#else
+#define uiPreview 0
 #endif
 static int sair = 0;
 
@@ -2071,6 +2076,7 @@ static void voltarTela(void) {
     if(tela==TELA_AJUSTES)ajustes_retomar();
     else if(tela==TELA_BIBLIOTECA)biblioteca_retomar();
     else if(tela==TELA_PERFIL)perfil_retomar();
+    else if(tela==TELA_GUIA)guia_abrir();   // o Guia fecha ao sair: Voltar abre de novo
     return;
   }
   routeCount=0;trocarTela(TELA_HOME);menu_definir_destino(MENU_INICIO);
@@ -5473,6 +5479,11 @@ static void tentarProximaFonteVOD(void) {
 // em toda troca de canal; o "0" e o botao do OSD voltam a ele (e trocam de lugar).
 static char ultCanalId[80], ultCanalNome[140], ultCanalBase[600];
 static char atualCanalBase[600];
+static void ultimoCanalDefinir(const char *id, const char *nome, const char *base) {
+  snprintf(ultCanalId, sizeof ultCanalId, "%s", id);
+  snprintf(ultCanalNome, sizeof ultCanalNome, "%s", nome);
+  snprintf(ultCanalBase, sizeof ultCanalBase, "%s", base);
+}
 static void tocarCanal(const CatItem *it) {
   int ni;
   if (!appLiveTvPermitida()) {
@@ -5481,9 +5492,7 @@ static void tocarCanal(const CatItem *it) {
   }
   if (!it || !it->imdb[0] || !g5ui_check_channel(it)) return;
   if (player_aberto() && player_id_canal()[0] && strcmp(player_id_canal(), it->imdb)) {
-    snprintf(ultCanalId, sizeof ultCanalId, "%s", player_id_canal());
-    snprintf(ultCanalNome, sizeof ultCanalNome, "%s", player_titulo_canal());
-    snprintf(ultCanalBase, sizeof ultCanalBase, "%s", atualCanalBase);
+    ultimoCanalDefinir(player_id_canal(), player_titulo_canal(), atualCanalBase);
   }
   snprintf(atualCanalBase, sizeof atualCanalBase, "%s", guia_canal_origem());
   ni = cat_indice_por_imdb(it->imdb);
@@ -5522,6 +5531,7 @@ static void tocarCanal(const CatItem *it) {
   }
   aguardandoFonte = 1;
   marco("guia: buscando fontes do canal");
+  if (!canallista_aberta() && !player_mini_no_guia_ativo()) canallista_faixa();
 }
 
 // ---- MINHA NOITE (minhanoite.h) — "Ligou, tocou", pesquisa de mercado 4.1 ----
@@ -5986,6 +5996,7 @@ static void mnAtualizar(Uint32 agora) {
   int noAr = player_aberto() && player_minha_noite();
   zapMedir();
   if (mnArmado && SDL_GetTicks() - mnArmadoEm > 5000) mnArmado = 0;
+  if (tela == TELA_GUIA && g5ui_pediu_ajustes_tv()) { ajustes_abrir_na_tv(); abrirTelaFilha(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
   if (tela == TELA_GUIA && guia_pediu_minha_noite() && aguardandoFonte != 2) tocarMinhaNoite("guia");
   if (mnOferta && !mnOfertaIdentidadeValida()) mnOfertaFechar(agora);
   if (mnZapPedido) {
@@ -6150,7 +6161,7 @@ static int appTratarTeclaCor(const SDL_Event *e, int contexto) {
     (void)viaRemoto;
     // Quem digita num campo do Guia nao troca de tela nem favorita o canal de
     // tras: a tecla segue para o teclado, que e o dono da vez.
-    if (teclado_aberto()) return 0;
+    if (teclado_aberto() || g5ui_digitando()) return 0;
     acao = ajustes_tecla_cor(AJ_COR_CTX_GUIA, cor);
     switch (acao) {
       case AJ_COR_GUIA_NADA: return 0;
@@ -7876,6 +7887,7 @@ void app_evento(const SDL_Event *e) {
   if (faixas_aberta()) { faixas_evento(e); return; }
   if (episodios_aberto()) { episodios_evento(e); return; }
   if (stream_folha_aberta()) { stream_folha_evento(e); return; }
+  if (canallista_atalhos_aberto() && canallista_evento(e)) return;
   // O OVERLAY DO GUIA fica acima do player: aberto, ele e quem recebe o D-pad
   // (e o KEYUP do OK longo que marca favorito — por isso esta guarda vem antes
   // do player e nao dentro do switch de telas).
@@ -7934,6 +7946,7 @@ void app_evento(const SDL_Event *e) {
   if (spotAtalho(e) && spotPode()) { spotAbrir(e->key.keysym.sym == SPOT_TECLA_VOZ); return; }
   if (player_visivel() && mnEvento(e)) return;
   if (player_visivel() && appTratarTeclaCor(e, AJ_COR_CTX_PLAYER)) return;
+  if (player_visivel() && canallista_evento(e)) return;
   if (player_visivel()) { player_evento(e); return; }
   if (srvsetup_aberto()) { srvsetup_evento(e); return; }
   // A BARRA LATERAL POR CIMA DA PAGINA DO TITULO (dono, 03/10: "pode abrir por
@@ -10412,6 +10425,10 @@ static struct {
   CatItem item;
   char url[4096];
 } guiaTrava;
+// Guardar do arquivo usa uma conexao: com uma so na conta, espera a TV parar o canal.
+static int dvrContaEmUso(const char *canalId) {
+  return player_id_canal()[0] && (player_aberto() || player_mini_no_guia_ativo()) && dvrregra_conexoes(canalId) == 1;
+}
 static void guiaTocarVod(const CatItem *origem, const char *url) {
   CatItem item = *origem;
   ProgRegistro reg;
@@ -10514,7 +10531,11 @@ static int guiaFolhaVod(void) {
 // OK no Guia vai ao player com a sua T/E.
 static void guiaVodEntrada(void) {
   CatItem item; char url[4096];
-  if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) guiaTocarVod(&item, url);
+  if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) {
+    if (player_mini_no_guia_ativo()) player_fechar_mini();   // a previa do Guia sai da frente
+    video_definir_cabecalhos(g5ui_play_cabecalhos());
+    guiaTocarVod(&item, url);
+  }
   { char id[96], tit[160];   // uma gravacao, pelos Ajustes: o mesmo item que o Guia monta
     if (aguardandoFonte != 2 && ajustes_pediu_gravacao(id, sizeof id, tit, sizeof tit, url, sizeof url)) {
       memset(&item, 0, sizeof item);
@@ -12954,7 +12975,16 @@ void app_atualizar(float dt, Uint32 agora) {
       if (paradoMs > NV_LS_PARADO_MS) travaMs = paradoMs + 4000u;
     }
 #endif
-    int morta = player_fonte_falhou() || video_falhou() ||
+    if (!video_falhou() && !video_terminou()) liveturbo_vivo();
+    // QUEDA DEPOIS DA IMAGEM (turbo): o erro do player no meio do canal vale como
+    // fim de fluxo, e o vigia reabre a mesma fonte antes de trocar ou mostrar erro.
+    // Conta recusada nao: insistir so piora.
+    // O turbo ja insiste sozinho no segmento: encher o buffer ganha mais prazo antes
+    // de jogar fora o que baixou e reabrir.
+    if (bufferMs && liveturbo_disponivel()) { paradoMs = 20000u; travaMs = 26000u; }
+    int caiu = liveturbo_disponivel() && video_falhou() && !player_fonte_falhou() && (liveStall.andou || liveStall.tentativa) &&
+        !liveturbo_pausa_pedida() && !(limitedError && (strstr(limitedError, "401") || strstr(limitedError, "458") || strstr(limitedError, "509")));
+    int morta = player_fonte_falhou() || (video_falhou() && !caiu) ||
         (player_carregando() && desde > prazo && video_buffer_fim() <= 0.5) ||
         (player_carregando() && desde > teto) ||
         bufferMs > travaMs || semDecoder;
@@ -12981,7 +13011,7 @@ void app_atualizar(float dt, Uint32 agora) {
 #endif
       int estavaPendente = liveStall.pendente;
       ls = nv_ls_passo_buf_prazo(&liveStall, SDL_GetTicks(), livePos,
-                           video_pronto(), player_pausa_pessoa(), video_terminou(),
+                           video_pronto() || caiu, player_pausa_pessoa(), video_terminou() || caiu,
                            bufferMs, liveFim, paradoMs);
       if (morta) {
         nv_ls_zerar(&liveStall);
@@ -12994,7 +13024,9 @@ void app_atualizar(float dt, Uint32 agora) {
                livePos, video_bufferando_ms(), canalFonteIdx, liveStall.tentativa,
                NV_LS_MAX, nv_ls_espera_ms(liveStall.tentativa));
         fflush(stdout);
-        player_toast_ex(i18n("Conexão caiu, reconectando…"), 4000, "aj_wifi-off", PLR_TOM_LIMITE);
+        // A primeira volta costuma levar um ou dois segundos: so avisa se insistir.
+        if (!liveturbo_disponivel() || liveStall.tentativa > 1)
+          player_toast_ex(i18n("Conexão caiu, reconectando…"), 4000, "aj_wifi-off", PLR_TOM_LIMITE);
       } else if (ls == NV_LS_REABRIR) {
         const Stream *mesma = stream_item(canalFonteIdx);
         if (mesma) {
@@ -13439,6 +13471,34 @@ void app_atualizar(float dt, Uint32 agora) {
   mnAtualizar(agora);
   canalNoAr();
 
+  // A LISTA SOBRE O VIDEO (canallista.h). Espiar e voltar nao contam como troca:
+  // o "ultimo canal" so muda quando a pessoa escolhe.
+  { char id[80];
+    if (guia_pediu_lista(id, sizeof id) && player_aberto()) canallista_abrir_em(id); }
+  { CanalListaPedido p;
+    if (player_aberto() && aguardandoFonte != 2 && canallista_pediu(&p)) {
+      char id[80], nome[140], base[600];
+      int igual = !strcmp(guia_canal_grupo_id(player_id_canal()), guia_canal_grupo_id(p.item.imdb));
+      snprintf(id, sizeof id, "%s", ultCanalId); snprintf(nome, sizeof nome, "%s", ultCanalNome);
+      snprintf(base, sizeof base, "%s", ultCanalBase);
+      if (!igual) tocarCanal(&p.item);
+      if (p.tipo == CL_P_FICAR) canallista_faixa();
+      if (p.tipo != CL_P_FICAR) ultimoCanalDefinir(id, nome, base);
+      else {
+        if (strcmp(guia_canal_grupo_id(p.origemId), guia_canal_grupo_id(p.item.imdb))) {
+          ultimoCanalDefinir(p.origemId, p.origemNome, p.origemBase);
+          zapMarcar(p.origemId, p.item.imdb);
+        }
+        if (p.comOk) guia_registrar_visto(p.item.imdb);
+      }
+    } }
+
+  { static CanalListaJuntos j;
+    if (player_aberto() && aguardandoFonte != 2 && canallista_pediu_juntos(&j)) {
+      guiaComCanalNoAr();
+      if (tela == TELA_GUIA) g5ui_multiview_jogos(&j);
+    } }
+
   // ULTIMO CANAL: "0", OK segurado ou o botao do OSD na Live TV. Na primeira
   // vez da sessao, o canal anterior vem do que o perfil guardou. Espera como o zap.
   if (aguardandoFonte != 2 && player_pediu_ultimo() && player_aberto()) {
@@ -13661,6 +13721,7 @@ void app_atualizar(float dt, Uint32 agora) {
   APP_TEMPO("faixas-e-folha");
   NV_PASSO("app: player_atualizar");
   player_atualizar(dt, agora);
+  canallista_passo(dt, agora);
   NV_PASSO("app: depois do player");
 #ifdef NV_TPK
   tpkborda_quadro();   // premult do GLView so enquanto o libass desenha (tpkborda.c)
@@ -13855,7 +13916,8 @@ void app_atualizar(float dt, Uint32 agora) {
     espcasar_passo(time(NULL));
     { int adiar = appLembreteAdiado();
       glem_passo(adiar ? -1.0f : (dt < 0.0f ? 0.0f : dt), agora);
-      dvr_passo();
+      dvr_definir_arquivo(guia_canal_arquivo_url); dvr_definir_ocupado(dvrContaEmUso);
+      dvr_passo(); dvrregra_passo(agora);
       // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
       if (!adiar && aguardandoFonte != 2 &&
           glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome, lbase, sizeof lbase)) {
@@ -14233,6 +14295,7 @@ static void desenharTelas(Uint32 agora) {
   ajustes_player_foco = player_visivel() && layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
+  if ((player_visivel() && !guia_overlay_aberta()) || canallista_atalhos_aberto()) canallista_desenhar(agora);
   mnDesenhar(agora);
   // O overlay do guia vai POR CIMA do player — o video continua atras do fundo
   // a 94%, que e o que diz "a TV nao parou" enquanto se troca de canal.

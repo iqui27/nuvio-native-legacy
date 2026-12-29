@@ -133,7 +133,9 @@ int main(int argc,char **argv){
   puts("CHECK: source identity after publication");g5ui_open("fontes-gerenciar");focus=100;nav=-1;settle(w);
   nLtvF=2;ltvF[1]=ltvF[0];snprintf(ltvF[1].chave,sizeof ltvF[1].chave,"another");
   focus=102;key(SDLK_RETURN);settle(w);
-  check(teclado_aberto(),"Edit opens rename keyboard");
+  check(fn_pagina()==5,"Edit opens the source data sheet");
+  focus=FA_ID;key(SDLK_RETURN);settle(w);
+  check(teclado_aberto(),"Name opens rename keyboard");
   GFonteLtv swap=ltvF[0];ltvF[0]=ltvF[1];ltvF[1]=swap;settle(w);
   SDL_Event keyboard={.type=SDL_KEYDOWN};keyboard.key.keysym.sym=SDLK_RETURN;teclado_evento(&keyboard);
   char expected_name[96];snprintf(expected_name,sizeof expected_name,"%s",teclado_texto());
@@ -143,6 +145,7 @@ int main(int argc,char **argv){
   keyboard.key.keysym.sym=SDLK_RIGHT;for(int i=0;i<24;i++)teclado_evento(&keyboard);
   keyboard.key.keysym.sym=SDLK_RETURN;teclado_evento(&keyboard);g5ui_update();settle(w);
   check(!teclado_aberto(),"rename keyboard completes");
+  focus=FA_ID+fe_linhas()-1;key(SDLK_RETURN);settle(w);
   GuiaFonteSaude renamed,untouched;guia_fonte_saude(1,&renamed);guia_fonte_saude(0,&untouched);
   check(!strcmp(renamed.nome,expected_name)&&strcmp(untouched.nome,expected_name),"rename follows original source key across publication");
   check(focus>=104&&focus<108&&!strcmp(sources_key,"fixture"),"background publication follows source key rather than row index");

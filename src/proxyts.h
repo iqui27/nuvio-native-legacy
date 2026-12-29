@@ -95,10 +95,14 @@ typedef struct {
   char arquivo[512];
   char erroMsg[160];
   int nPartes;        // arquivos com dados: ver proxyts_dvr_parte
+  int durS, feitoS;   // so do arquivo do canal: o trecho pedido e o que ja chegou (0 = nao se sabe)
 } ProxytsDvrEstado;
 
 // Captura em segundo plano para DVR agendado (Android TV e Desktop; bloqueada em webOS/Tizen/WASM).
 int  proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch);
+// Do ARQUIVO do canal: um trecho de `durS` segundos que ja passou, na velocidade da rede.
+// Se a conexao cair, continua de onde parou.
+int  proxyts_dvr_iniciar_arquivo(const char *url, const char *cabs, const char *arquivoSaida, int durS);
 // Onde continuar se o destino falhar (pendrive retirado ou cheio): o caminho
 // completo do arquivo de reserva. Chamar logo depois de iniciar.
 void proxyts_dvr_reserva(int slot, const char *arquivo);

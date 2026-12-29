@@ -49,8 +49,9 @@ android {
         targetSdk = 35
         versionCode = vx * 10000 + vy * 100 + vz
         versionName = versao
+        // -Pnuvio.abi=armeabi-v7a: teste rapido numa TV so.
+        ndk { if (!lite) abiFilters += (findProperty("nuvio.abi") as String?)?.split(",") ?: if (playerTeste) listOf("armeabi-v7a") else listOf("arm64-v8a", "armeabi-v7a") }
         manifestPlaceholders["rotulo"] = "@string/app_name"
-        ndk { if (!lite) abiFilters += if (playerTeste) listOf("armeabi-v7a") else listOf("arm64-v8a", "armeabi-v7a") }
         externalNativeBuild {
             cmake {
                 arguments += listOf(
@@ -105,10 +106,11 @@ android {
     buildTypes {
         debug {
             // Nunca substituir a instalacao de producao durante diagnosticos.
-            // -Pnuvio.playerTeste=1: outro id, para comparar o player novo lado a lado sem tocar em nenhum app instalado.
-            applicationIdSuffix = if (playerTeste) ".playerteste" else ".strictdebug"
-            versionNameSuffix = if (playerTeste) "-playerteste" else "-strictdebug"
-            if (playerTeste) manifestPlaceholders["rotulo"] = "Nuvio Player teste"
+            // -Pnuvio.sufixo=nome (ou -Pnuvio.playerTeste=1) instala ao lado das outras copias de teste.
+            val sufixo = (findProperty("nuvio.sufixo") as String?) ?: if (playerTeste) "playerteste" else "strictdebug"
+            applicationIdSuffix = ".$sufixo"
+            versionNameSuffix = "-$sufixo"
+            if (sufixo != "strictdebug") manifestPlaceholders["rotulo"] = if (playerTeste) "Nuvio Player teste" else "Nuvio $sufixo"
         }
         release {
             isMinifyEnabled = false
