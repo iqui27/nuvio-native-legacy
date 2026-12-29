@@ -166,7 +166,39 @@ static int buscarInterno(const char *url,char **corpo,int *status);
 // CADA RESULTADO TRAZ `episodeLength`, a duracao do lancamento em que foi
 // marcado. Como o AIOMetadata: fica o mais perto da nossa duracao, e se ele
 // difere mais que INTRO_ANISKIP_TOLERA (10%) e outro corte e nao vale.
-int intro_extrair_aniskip(const char *j,double dur,IntroTrecho *out,int max){
+// O AniSkip escolhe um unico resultado por categoria. O subtipo original
+// distingue, por exemplo, op de mixed-op mesmo depois da normalizacao.
+typedef struct {
+  char skipId[37];
+  char subtipo[9];
+} IdentidadeAni;
+typedef struct {
+  long mal;
+  int episodio;
+  IdentidadeAni porTipo[INTRO_CREDITOS+1];
+} CacheAni;
+static CacheAni redeAni; // junto de rede[], sob trava
+
+static IdentidadeAni identidadeAni(const char *p,const char *fim,const char *nome){
+  IdentidadeAni resultado={0};
+  const char *id=js_valor_raiz_em(p,fim,"skipId");
+  const char *tipo=js_valor_raiz_em(p,fim,"skipType");
+  size_t n=strlen(nome);
+  if(!tipo||(size_t)(fim-tipo)<n||memcmp(tipo,nome,n))return resultado;
+  if(!id||fim-id<38||id[0]!='"'||id[37]!='"')return resultado;
+  id++;
+  for(int i=0;i<36;i++){
+    if(i==8||i==13||i==18||i==23){
+      if(id[i]!='-')return resultado;
+    }else if(!isxdigit((unsigned char)id[i]))return resultado;
+  }
+  if(!memcmp(id,"00000000-0000-0000-0000-000000000000",36))return resultado;
+  memcpy(resultado.skipId,id,36);
+  memcpy(resultado.subtipo,nome+1,n-2);
+  return resultado;
+}
+
+static int extrairAniskip(const char *j,double dur,IntroTrecho *out,int max,CacheAni *cache){
   // mixed-op/mixed-ed (abertura/encerramento por cima de cena) contam como
   // abertura/creditos, como no Nuvio TV (AutoSkipSegmentType.fromSkipIntervalType).
   static const struct{const char *nome;int tipo,slot;}T[]={
@@ -191,15 +223,23 @@ int intro_extrair_aniskip(const char *j,double dur,IntroTrecho *out,int max){
       dif=(dur>1.0&&len>1.0)?(len>dur?len-dur:dur-len)/dur:0.0;
       if(dur>1.0&&len>1.0&&dif>INTRO_ANISKIP_TOLERA)break;
       if(melhorIdx[s]<0||dif<melhorDif[s]){
+        if(cache)cache->porTipo[T[k].tipo]=identidadeAni(p,f,T[k].nome);
         melhorIdx[s]=1;melhorDif[s]=dif;
         // fim no fim da midia (ED ate o ultimo segundo): "ate o fim".
         cand[s]=(IntroTrecho){a,(len>1.0&&b>=len-0.5)?0.0:b,T[k].tipo,1};
+      }else if(cache&&dif==melhorDif[s]){
+        // Empate: o player mantem o primeiro intervalo, mas o alvo e ambiguo.
+        cache->porTipo[T[k].tipo]=(IdentidadeAni){0};
       }
       break;
     }
   }
   for(k=0;k<3&&n<max;k++)if(melhorIdx[k]>=0)out[n++]=cand[k];
   return n;
+}
+
+int intro_extrair_aniskip(const char *j,double dur,IntroTrecho *out,int max){
+  return extrairAniskip(j,dur,out,max,NULL);
 }
 
 void intro_montar_url_aniskip(char *url,size_t n,long mal,int ep,double dur){
@@ -621,13 +661,17 @@ static void idsAnime(const Pedido *p,long *mal,long *anilist,int *ep){
   }
 }
 
-static int pedirAniskipIds(const Pedido *p,long mal,int ep,IntroTrecho *v,int max,int *falha){
+static int pedirAniskipIds(const Pedido *p,long mal,int ep,IntroTrecho *v,int max,int *falha,CacheAni *cache){
   char url[320],*j=NULL;int st=0,n=0;
   *falha=0;
   if(mal<=0||ep<1)return 0;
   intro_montar_url_aniskip(url,sizeof url,mal,ep,p->dur);
   buscar(url,&j,&st);
-  if(st>=200&&st<=299&&j)n=intro_extrair_aniskip(j,p->dur,v,max);
+  if(st>=200&&st<=299&&j){
+    cache->mal=mal;
+    cache->episodio=ep;
+    n=extrairAniskip(j,p->dur,v,max,cache);
+  }
   else if(st!=404&&st!=204)*falha=1;
   free(j);
   printf("[seg] AniSkip mal %ld ep %d: HTTP %d, %d trechos\n",mal,ep,st,n);fflush(stdout);
@@ -677,10 +721,23 @@ static int juntar(IntroTrecho *v,int n,const IntroTrecho *w,int nw,IntroTrecho *
   if(n>n0){size_t l=strlen(log);snprintf(log+l,nlog-l,"%s%s(%d)",l?" + ":"",fonte,n-n0);}
   return n;
 }
-static void publicarRede(const Pedido *p,const IntroTrecho *v,int n,const IntroTrecho *lim,int nl){
+// Publicacoes parciais e final usam o mesmo instantaneo. So um trecho
+// aceito pelo merge de prioridades pode carregar identidade.
+static void guardarRede(const IntroTrecho *v,int n,const CacheAni *ani){
+  memcpy(rede,v,(size_t)n*sizeof *v);
+  nRede=n;
+  redeAni=(CacheAni){0};
+  for(int i=0;i<n;i++){
+    if(!v[i].ani||v[i].tipo<INTRO_ABERTURA||v[i].tipo>INTRO_CREDITOS)continue;
+    redeAni.mal=ani->mal;
+    redeAni.episodio=ani->episodio;
+    redeAni.porTipo[v[i].tipo]=ani->porTipo[v[i].tipo];
+  }
+}
+static void publicarRede(const Pedido *p,const IntroTrecho *v,int n,const IntroTrecho *lim,int nl,const CacheAni *ani){
   pthread_mutex_lock(&trava);
   if(p->g==geracao&&n>0){
-    memcpy(rede,v,(size_t)n*sizeof *v);nRede=n;
+    guardarRede(v,n,ani);
     memcpy(creditosLimitados,lim,(size_t)nl*sizeof *lim);nCreditosLimitados=nl;
     fundirCapitulos();
   }
@@ -697,12 +754,13 @@ static void *baixar(void *u){
   int n=0,nl=0,nw,f,falha=0,r,caps=0,total=0,vale,temCred=0,deAni=0,deAs=0;
   int filme=p->e<=0;
   int temIdOutro=p->tmdb>0||!strncmp(p->id,"tt",2);
+  CacheAni ani={0};
   char log[160]="";
   // 1. IntroDB.
   if(geracaoVale(p->g)&&imdbValido(p->id)){
     nw=pedirBackup(p,w,&f);if(f)falha=1;
     n=juntar(v,n,w,nw,limitados,&nl,NULL,0,0,"IntroDB",log,sizeof log);
-    publicarRede(p,v,n,limitados,nl);
+    publicarRede(p,v,n,limitados,nl,&ani);
   }
   if(!filme&&geracaoVale(p->g)&&faltaCategoria(v,n,0)){
     long mal,anilist;int ep;
@@ -712,15 +770,15 @@ static void *baixar(void *u){
       char cid[96];segfontes_animeskip_id(cid,sizeof cid);
       nw=segfontes_animeskip(anilist,ep,cid,w,8,&f);if(f)falha=1;
       {int n0=n;n=juntar(v,n,w,nw,limitados,&nl,NULL,0,0,"Anime-Skip",log,sizeof log);if(nw>0)deAs=1;(void)n0;}
-      publicarRede(p,v,n,limitados,nl);
+      publicarRede(p,v,n,limitados,nl,&ani);
     }
     // 3. AniSkip.
     if(mal>0&&faltaCategoria(v,n,0)&&geracaoVale(p->g)){
       int n0=n;
-      nw=pedirAniskipIds(p,mal,ep,w,8,&f);if(f)falha=1;
+      nw=pedirAniskipIds(p,mal,ep,w,8,&f,&ani);if(f)falha=1;
       n=juntar(v,n,w,nw,limitados,&nl,NULL,0,1,"AniSkip",log,sizeof log);
       deAni=n>n0;
-      publicarRede(p,v,n,limitados,nl);
+      publicarRede(p,v,n,limitados,nl,&ani);
     }
   }
   // 4. TheIntroDB, so pelo que ainda falta.
@@ -746,7 +804,7 @@ static void *baixar(void *u){
     falhou=r==R_FALHA;
     if(falhou)falhouEm=(long)time(NULL);
     if(!falhou||n>0){
-      memcpy(rede,v,(size_t)n*sizeof *v);nRede=n;
+      guardarRede(v,n,&ani);
       memcpy(creditosLimitados,limitados,(size_t)nl*sizeof *limitados);nCreditosLimitados=nl;
     }
     fundirCapitulos();caps=nCapTr;total=nTrechos;
@@ -771,6 +829,7 @@ static void disparar(const Pedido *base,double dur,int novo){
   pthread_mutex_lock(&trava);
   if(novo){
     marcasLimparCapitulos(p->id,p->t,p->e);
+    redeAni=(CacheAni){0};
     nTrechos=nRede=nCreditosLimitados=nCapTr=nCapPalp=redeAnime=refeitos=tentativas=0;
   }
   falhou=0;
@@ -973,7 +1032,7 @@ void intro_definir_capitulos(const IntroTrecho *v,int n){
       ultimo.id,ultimo.t,ultimo.e,nTrechos);fflush(stdout);}
   pthread_mutex_unlock(&trava);
 }
-void intro_desligar(void){pthread_mutex_lock(&trava);geracao++;nTrechos=nRede=nCreditosLimitados=0;nCapTr=0;nCapPalp=0;nMarcas=0;redeAnime=0;botaoVis=0;botaoIdx=-1;temUltimo=0;falhou=0;pthread_mutex_unlock(&trava);}
+void intro_desligar(void){pthread_mutex_lock(&trava);geracao++;redeAni=(CacheAni){0};nTrechos=nRede=nCreditosLimitados=0;nCapTr=0;nCapPalp=0;nMarcas=0;redeAnime=0;botaoVis=0;botaoIdx=-1;temUltimo=0;falhou=0;pthread_mutex_unlock(&trava);}
 
 // DURACAO DA MIDIA E O TIPO (filme/serie), para recusar janelas absurdas.
 // E O GATILHO DO PEDIDO DE NOVO (2.0.3, como o plugin oficial): a duracao real
@@ -1329,10 +1388,32 @@ int intro_creditos_limitados(IntroTrecho *saida,int max){
   }
   pthread_mutex_unlock(&trava);return n;
 }
+// Consulta atomica do marcador ativo. Ha no maximo um AniSkip por tipo.
+// Capitulo local (inclusive tempos ajustados) nao identifica um alvo remoto.
+int intro_identidade_aniskip(int tipo,long *mal,int *episodio,char id[37],char subtipo[9]){
+  if(!mal||!episodio||!id||!subtipo)return 0;
+  *mal=0;
+  *episodio=0;
+  id[0]=subtipo[0]=0;
+  if(tipo<INTRO_ABERTURA||tipo>INTRO_CREDITOS)return 0;
+  pthread_mutex_lock(&trava);
+  const IdentidadeAni *alvo=&redeAni.porTipo[tipo];
+  for(int i=0;i<nTrechos;i++){
+    if(trechos[i].tipo!=tipo||!trechos[i].ani||trechoArquivo[i]||!alvo->skipId[0])continue;
+    *mal=redeAni.mal;
+    *episodio=redeAni.episodio;
+    memcpy(id,alvo->skipId,sizeof alvo->skipId);
+    memcpy(subtipo,alvo->subtipo,sizeof alvo->subtipo);
+    break;
+  }
+  pthread_mutex_unlock(&trava);
+  return id[0]!=0;
+}
 #ifdef NV_SHOT_HOOKS
 // Teste: trechos da REDE (passam pela fusao com capitulos/marcas).
 void intro_shot_rede(const IntroTrecho *v,int n,const IntroTrecho *lim,int nl){
   pthread_mutex_lock(&trava);geracao++;
+  redeAni=(CacheAni){0};
   nRede=n<8?n:8;if(nRede>0)memcpy(rede,v,(size_t)nRede*sizeof *v);
   nCreditosLimitados=nl<8?nl:8;if(nCreditosLimitados>0)memcpy(creditosLimitados,lim,(size_t)nCreditosLimitados*sizeof *lim);
   fundirCapitulos();
@@ -1341,6 +1422,7 @@ void intro_shot_rede(const IntroTrecho *v,int n,const IntroTrecho *lim,int nl){
 void intro_shot_definir(const IntroTrecho *v,int n){
   pthread_mutex_lock(&trava);geracao++;
   nCreditosLimitados=0;
+  redeAni=(CacheAni){0};
   nRede=n<8?n:8;if(nRede>0)memcpy(rede,v,(size_t)nRede*sizeof *v);
   fundirCapitulos();
   pthread_mutex_unlock(&trava);
