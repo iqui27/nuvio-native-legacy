@@ -344,6 +344,7 @@ float ajustes_texto_brilho_k(int nivel);
 void  ajustes_calibra_provar(int luz, int texto);
 void  ajustes_calibra_gravar(int luz, int texto);
 int   ajustes_pediu_calibrar(void);
+int  ajustes_fil_forma(void);       // forma dos cartoes nas fileiras em Automatico, 0..7 (home.c, formaGeral; local)
 int  ajustes_cartao_acab(void);     // acabamento dos cartoes da Home: 0 Padrao, 1 Cristal, 2 Projecao (local)
 // Ajustes > Conta, "Usar os addons do perfil principal" (padrao ligado): o
 // perfil que nao e o principal le os addons do principal. Ver perfis_ativo_addons.
@@ -1214,3 +1215,9 @@ int ajustes_audio_externo_aviso(void);
 int ajustes_audio_externo_auto(void);
 int   ajustes_audio_externo_ocultar_copias(void);    // "From another source": one row per file (default on)
 int   ajustes_audio_externo_ordem_addon(void);       // "Sort like the addons" (default off: sorted for audio)
+
+// Preferencias locais de Equipamentos e capacidades (Fluxo 08 · EQ A5/J1/J4).
+int   ajustes_equip_modo_audio(void);                // 0 Automatico, 1 Compativel, 2 Direto
+int   ajustes_equip_ao_falhar(void);                 // 0 Tentar PCM estereo, 1 Manter silencio e avisar
+int   ajustes_equip_deve_avisar(int ehProblema);     // 1 mostrar aviso na ilha, 0 silenciado
+int   ajustes_equip_pausar_ao_perder_fones(void);    // 1 pausar video ao desconectar fones

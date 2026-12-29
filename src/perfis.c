@@ -161,6 +161,9 @@ static atomic_int ativo = 1;
 // Voltar dispensar a tela sem escolher nada, e o que faz o cursor nascer no
 // perfil certo.
 static int escolhido;      // 1 depois que o usuario decidiu NESTA sessao
+// A identidade (+1) em que a tela se dispensou por nao haver escolha: um perfil
+// so, sem PIN. Ver perfis_sem_escolha_manter.
+static _Atomic uint64_t semEscolhaIdentidade;
 static int gravado;        // 1 quando perfil.txt existia no arranque
 static int lembrarUltimo;  // opt-in startup policy, supplied by device Settings
 
@@ -825,6 +828,11 @@ int perfis_sem_escolha(void) {
   return 0;
 }
 
+void perfis_sem_escolha_manter(void) {
+  if (n == 1 && perfis_sem_escolha())
+    atomic_store_explicit(&semEscolhaIdentidade, perfis_identidade_geracao() + 1, memory_order_release);
+}
+
 int perfis_arranque_automatico_pronto(void) {
   return !escolhido && lembrarUltimo && gravado && perfis_pode_dispensar();
 }
@@ -844,7 +852,21 @@ int perfis_precisa_escolher(void) {
     return !p || perfis_acesso_protegido(p);
   }
   if (perfis_arranque_automatico_pronto()) return 0;
-  return !escolhido && !perfis_sem_escolha();
+  if (escolhido || perfis_sem_escolha()) return 0;
+  // Todo ciclo de sync (e toda renovacao do token) desconfirma os PINs ate a
+  // resposta chegar. Sem isto a conta de um perfil so, sem PIN, via a escolha
+  // passar por cima da home a cada ciclo. So atravessa essa janela: com a
+  // resposta confirmada, a regra normal decide.
+  if (!atomic_load_explicit(&pinEstadoConfirmado, memory_order_acquire)) {
+    if (n == 1 && !lista[0].temPin && !admin_perfil_pin_definido(lista[0].indice) &&
+        !perfil_regra_tempo(0) &&
+        atomic_load_explicit(&semEscolhaIdentidade, memory_order_acquire) == perfis_identidade_geracao() + 1)
+      return 0;
+  } else {
+    // Confirmado que ha escolha (PIN novo, outro perfil): a dispensa acabou.
+    atomic_store_explicit(&semEscolhaIdentidade, 0, memory_order_release);
+  }
+  return 1;
 }
 
 int perfis_pode_dispensar(void) {

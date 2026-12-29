@@ -34,7 +34,7 @@ extern __attribute__((weak)) void simklprox_esquecer(void);   // the tests link 
 // Wi-Fi ou um 5xx/429 passageiro NAO e o codigo recusado.
 #define SMK_FALHAS_MAX 8
 
-static SmkEstado estado = SMK_PARADO;
+static _Atomic SmkEstado estado = SMK_PARADO;
 static char userCode[48];
 static char url[200];
 static char erro[200];
@@ -45,7 +45,10 @@ static unsigned ultimoAgora;
 static int falhasSeguidas;
 
 static pthread_t fio;
-static int fioVivo, fioPronto, tokenNovo, notaEpocaPendente;
+static int fioVivo, tokenNovo, notaEpocaPendente;
+static _Atomic int fioPronto;
+// Há um único pedido/poll em voo. Voltar revoga só a resposta desse código.
+static int codigoCancelado;
 static int trocaPendente, contaTrocada;   // o PIN novo entrou no lugar de outra conta
 static char notaEpoca[PROV_EPOCA_TAM];
 
@@ -252,6 +255,9 @@ void simklauth_desconectar(void) {
   dados_gravar(arq(perfil).s, "!");
   bibliotecaApagar(perfil);
   pthread_mutex_unlock(&trava);
+  // As respostas derivadas sao compartilhadas, sem identificador de perfil.
+  // Invalida tambem as escritas em voo, preservando os demais vinculos.
+  if (simklprox_esquecer) simklprox_esquecer();
 }
 
 void simklauth_esquecer(void) {
@@ -299,7 +305,7 @@ static void *fioPedir(void *u) {
 
   if (!nuvem_simkl_cliente()[0]) {
     pthread_mutex_lock(&trava);
-    if (gerFio == geracao && mesmaConta(usuarioFio)) {
+    if (!codigoCancelado && gerFio == geracao && mesmaConta(usuarioFio)) {
       snprintf(erro, sizeof erro, "pacote sem a chave do Simkl");
       estado = SMK_ERRO;
     }
@@ -324,7 +330,7 @@ static void *fioPedir(void *u) {
   }
   pthread_mutex_lock(&trava);
   // PIN pedido por um perfil que ja saiu da tela: ninguem vai digita-lo.
-  if (gerFio != geracao || !mesmaConta(usuarioFio)) {
+  if (codigoCancelado || gerFio != geracao || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
     fioPronto = 1;
@@ -393,7 +399,7 @@ static void *fioPoll(void *u) {
   snprintf(caminho, sizeof caminho, "/oauth/pin/%s", userCodeFio);
   r = pegar(caminho, &st);
   pthread_mutex_lock(&trava);
-  if (!mesmaConta(usuarioFio)) {
+  if (codigoCancelado || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
     fioPronto = 1;
@@ -466,6 +472,7 @@ static void *fioPoll(void *u) {
 
 static void soltar(void *(*rotina)(void *)) {
   if (fioVivo) return;
+  codigoCancelado = 0;
   usuarioCopiar(usuarioFio);
   if (strcmp(usuarioFio, usuarioEstado)) return;
   fioPronto = 0;
@@ -554,8 +561,13 @@ void simklauth_passo(unsigned agoraMs) {
 
 int simklauth_conta_trocada(void) { int t = contaTrocada; contaTrocada = 0; return t; }
 void simklauth_cancelar(void) {
-  if (estado == SMK_PEDINDO || estado == SMK_AGUARDANDO || estado == SMK_ERRO)
+  pthread_mutex_lock(&trava);
+  if (estado == SMK_PEDINDO || estado == SMK_AGUARDANDO || estado == SMK_ERRO) {
+    if (gerFio == geracao) codigoCancelado = 1;
+    userCode[0] = 0;
     estado = token[0] ? SMK_LIGADO : SMK_PARADO;
+  }
+  pthread_mutex_unlock(&trava);
 }
 
 SmkEstado   simklauth_estado(void) { return estado; }

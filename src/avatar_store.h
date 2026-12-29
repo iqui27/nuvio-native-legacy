@@ -1,4 +1,4 @@
-// Persistencia local transacional de avatares (PNG 512x512 versionado + receita v1/v2)
+// Persistencia local transacional de avatares (PNG 512x512 versionado + receita v1/v2/v3)
 // chaveada por conta + indice estavel do perfil, com cache de textura GL na TV.
 // Contrato: nunca grava caminho local nem base64 em ContaPerfil.avatarUrl.
 #ifndef NV_AVATAR_STORE_H
@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 #include "avatar_kit.h"
+#include "dados.h"
 
 #ifndef NV_AVATAR_STORE_SEM_GL
 #include "gfx.h"
@@ -22,6 +23,16 @@ int avatar_store_existe(int indice);
 
 // Carrega a receita v1/v2 do perfil. Devolve 1 se valida, 0 senao.
 int avatar_store_carregar_receita(int indice, NvLook *out);
+
+// A receita v3 guarda os 12 índices do Studio 3D e o token do PNG.
+// Não converte receitas v1/v2. Carregar devolve 1 em sucesso, salvar 0.
+int avatar_store_carregar_3d(int indice, NvLook3D *out);
+int avatar_store_salvar_3d(int indice, NvLook3D look);
+// Publica a receita pelo gravador fornecido, que confirma seu próprio lote
+// antes de liberar a versão antiga. Mesmo retorno de avatar_store_salvar_3d.
+int avatar_store_salvar_3d_com(int indice, NvLook3D look, DadosPersistir publicar, void *contexto);
+// Receita associada à textura já aberta na UI. Nunca acessa o disco.
+int avatar_store_3d_em_cache(int indice, NvLook3D *out);
 
 // Compõe o avatar, publica o par PNG/receita pela receita atomica e invalida o slot GL.
 // Retorna 0 em sucesso ou -1 em erro, preservando arquivos anteriores em falha.

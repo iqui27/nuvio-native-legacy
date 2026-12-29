@@ -24,6 +24,8 @@
 #include <stdint.h>
 
 void perfilsel_iniciar(void);
+// "Trocar de perfil" pedido pela pessoa: com um perfil so, nao se dispensa sozinha.
+void perfilsel_iniciar_troca(void);
 // Abertura da sessão que pode se dispensar sozinha quando o perfil lembrado é
 // confirmado destravado. Não usar no "trocar de perfil" explícito.
 void perfilsel_iniciar_arranque(void);
@@ -47,6 +49,7 @@ int  perfilsel_preparando(void);
 float perfilsel_transicao_home(void);
 float perfilsel_opacidade_home(void);
 int   perfilsel_em_transicao_home(void);
+int   perfilsel_leva_arte(void);   // a arte da previa sobe por tras da Home que entra
 
 #ifdef NV_PERFILSEL_TEST
 typedef struct {

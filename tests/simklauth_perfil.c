@@ -61,6 +61,7 @@ void nuvem_url_escapar(const char *v, char *d, unsigned t) { snprintf(d, t, "%s"
 uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_sessao_travar(uint64_t g) { return g == 1; }
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
 void perfis_sessao_destravar(void) {}
 const char *sessao_usuario(void) { return ""; }
 int sessao_identidade_local_copiar(char *u, size_t nu, char *jwt, size_t nj) {
@@ -96,7 +97,8 @@ static int rodaAte(int (*c)(void), int ms) {
 static int ligadoP2(void) { return contem("simkl-p2.txt", "SIMKL-FALSO-P2"); }
 
 // Optional in simklauth.c, but macOS does not link a weak symbol nobody defines.
-void simklprox_esquecer(void) {}
+static int limpezas;
+void simklprox_esquecer(void) { limpezas++; }
 
 int main(void) {
   simklauth_esquecer();
@@ -128,7 +130,9 @@ int main(void) {
   unsigned long long cargaCred = simklauth_credencial_copiar(NULL, 0);
   assert(simklauth_credencial_travar(cargaCred, 2, "Authorization: Bearer SIMKL-FALSO-P2"));
   simklauth_credencial_destravar();
+  int antes = limpezas;
   simklauth_desconectar();
+  assert(limpezas == antes + 1);
   assert(!simklauth_credencial_travar(cargaCred, 2, "Authorization: Bearer SIMKL-FALSO-P2"));
   assert(!existe("simkl-biblioteca-p2.txt") && existe("simkl-biblioteca-p1.txt"));
   assert(simklauth_trocar_perfil(1) == 1 && !strcmp(simklauth_token(), "SIMKL-FALSO-P1"));

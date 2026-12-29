@@ -6,6 +6,7 @@
 // uma e pousa na outra.
 #ifndef NV_F07_FITA_H
 #define NV_F07_FITA_H
+#include "corviva.h"
 #include "ajustes.h"
 #include "arteurl.h"
 #include "artechega.h"
@@ -24,7 +25,7 @@
 #define FITA_MAX     160          // cartazes de um mes; acima disso ficam os mais novos
 #define FITA_X        96.0f
 #define FITA_W      1728.0f
-#define FITA_HUB_Y   484.0f       // topo do cartaz no Perfil
+#define FITA_HUB_Y   392.0f       // topo do cartaz no Perfil
 #define FITA_HUB_PW   92.0f
 #define FITA_DIA_Y   968.0f       // pe do cartaz no Diario
 
@@ -170,7 +171,7 @@ static inline float fita_diario(const Fita *f, const unsigned char *fora, int se
 
 static inline void fita_cartaz(GfxRect r, const char *url, float luz, float sombra, float a) {
   if (r.w < 1 || a <= .002f || r.x > NV_TELA_W || r.x + r.w < 0) return;
-  float raio = fminf(14.0f, fmaxf(4.0f, r.w * .06f)) / r.h, k = 0;
+  float raio = fminf(16.0f, fmaxf(4.0f, r.w * .12f)) / r.h, k = 0;
   unsigned base = ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL, lugar = ajustes_vidro() ? NV_C_GLASS_CHIP : NV_C_SOLID_CHIP;
   GLuint t = url && url[0] ? tex_obter_larg(url, r.w) : 0;
   unsigned s = (unsigned)((NV_C_FLOW00_SHADOW & 255u) * (.6f + sombra));
@@ -232,6 +233,7 @@ static inline void f07_cena_veus(float a, float forca) {
 // `url` e a cena que se quer agora; troca quando a imagem chega. "" = sem cena.
 static inline void f07_cena_desenhar(F07Cena *c, const char *url, float forca, float dt, float a) {
   float total = 0;
+  corviva_definir(url, CORVIVA_DETALHE);   // o botao em foco leva a cor da cena, como na pagina do titulo
   int outra = strcmp(url, c->url[c->vez]) != 0, pronta = !url[0] || tex_obter_hero(url);
   // Imagem que demora: a cena do titulo anterior apaga em vez de mentir.
   c->espera = outra && !pronta ? c->espera + dt : 0;

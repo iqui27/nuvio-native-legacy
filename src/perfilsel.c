@@ -6,6 +6,7 @@
 #include "gfx.h"
 #include "text.h"
 #include "tex_cache.h"
+#include "horizonte.h"
 #include "gif.h"
 #include "anim.h"
 #include "f07_motion.h"
@@ -63,8 +64,13 @@ extern float    p8_intro(const P8 *s, int order) P8_WEAK;
 extern void     p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) P8_WEAK;
 extern void     p8_veu_liberar(void) P8_WEAK;
 extern GLuint   avatar_store_textura(int indice) P8_WEAK;
+extern int      avatar_studio_cobre_tela(void) P8_WEAK;
+extern unsigned avatar_studio_reacao_perfil(int indice, Uint32 focoMs) P8_WEAK;
 extern int      layout_modo_mobile(void) P8_WEAK;
 extern GLuint   tex_obter_hero(const char *caminho) P8_WEAK;
+extern int tex_horizonte(const char *caminho, unsigned char *out) P8_WEAK;
+extern int gfx_cinema_horizonte(GfxRect r, GLuint tex, float ancora, const unsigned char *hz, int n,
+                         const float veu[3], float a) P8_WEAK;
 extern GLuint   tex_obter_logo_larg_qualquer(const char *caminho, float largLayout) P8_WEAK;
 extern int      tex_falhou(const char *caminho) P8_WEAK;
 extern float    tex_aspecto(const char *caminho) P8_WEAK;
@@ -205,6 +211,8 @@ static float muralLuzTempo;
 // que sobrevive à reordenação da lista. O tile de criação tem chave própria.
 enum { PS_SEM_PERFIL = 0, PS_ADICIONAR = -1 };
 static int foco, chavePerfil;
+static int rostoFoco;
+static Uint32 rostoDesde;
 static int perfilNosSlots[CONTA_PERFIL_MAX];
 static Uint32 cargaDesde;
 static int aguardandoLista, cargaDemorada, loginFocado;
@@ -214,6 +222,9 @@ static uint64_t saidaSessao;
 // lembrado. Toda reinicialização zera: um "trocar de perfil" explícito nunca
 // herda essa dispensa automática.
 static int arranqueAutomatico;
+// 1 quando a pessoa pediu "Trocar de perfil": com um perfil so a tela se
+// dispensava no quadro seguinte e o botao parecia morto.
+static int trocaPedida;
 // 2.1: a fileira ganhou um cartao "+" e o rodape ganhou dois botoes —
 // "Adicionar perfil" e "Gerenciar perfis" (perfisedit.c). `fase` separa a
 // fileira (0) dos botoes (1): BAIXO desce, CIMA volta, e o D-pad continua
@@ -456,6 +467,8 @@ static int tituloDeVerdade(const PerfilCont *c) {
   return strcmp(c->titulo, "Movie") && strcmp(c->titulo, "Series");
 }
 
+static void p8LevaCapturar(void);
+static void p8LevaConfirmar(int indice);
 static void p8AtualizarMidia(unsigned allowed, int bloqueado) {
   int i, m = perfis_n();
   for (i = 0; i < CONTA_PERFIL_MAX; i++) {
@@ -1419,12 +1432,13 @@ static int acaoDaCarga(void) {
 
 void perfilsel_iniciar(void) {
   int i;
+  rostoFoco = 0;
   gifReset();
 #ifdef NV_TOUCH_UI
   psToqueX = 0.0f; psToqueLivre = 0;
 #endif
   concluido = sair = repetir = 0;
-  arranqueAutomatico = 0;
+  arranqueAutomatico = trocaPedida = 0;
   preparando = 0;
   pinDe = pinVisivel = -1;
   pinInvalidar();
@@ -1487,6 +1501,11 @@ void perfilsel_iniciar(void) {
   muralLuzTempo = 0.30f;
 }
 
+void perfilsel_iniciar_troca(void) {
+  perfilsel_iniciar();
+  trocaPedida = 1;
+}
+
 void perfilsel_iniciar_arranque(void) {
   perfilsel_iniciar();
   arranqueAutomatico = 1;
@@ -1521,6 +1540,7 @@ static void confirmarPerfilManual(int indice) {
     if (!p8Cena.initialized) p8_init(&p8Cena, foco);
     p8EntradaIdentidade = perfis_identidade_geracao();
     p8IdentidadeVista = p8EntradaIdentidade;
+    p8LevaConfirmar(indice);
     p8_enter(&p8Cena);
   }
   concluido = 1;
@@ -1953,6 +1973,7 @@ void perfilsel_evento(const SDL_Event *e) {
     else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SELECT) tecla = P8_OK;
     else return;
     P8Input entrada = p8MontarEntrada(ajustes_animacoes_reduzidas());
+    if (tecla == P8_OK && !e->key.repeat) p8LevaCapturar();   // p8_key esconde a previa
     P8Action acao = p8_key(&p8Cena, entrada, tecla, e->key.repeat != 0);
     selecionarSlot(p8Cena.slot);
     fase = p8Cena.manage ? 1 : 0;
@@ -2112,6 +2133,7 @@ static int atualizarArranque(float dt, int reduzida) {
       p8Cena.manage = false;
       p8EntradaIdentidade = perfis_identidade_geracao();
       p8Cena.time = fminf(perfilTempo, P8_HOME_AUTO_S);
+      p8LevaConfirmar(-1);   // a automatica nao leva a previa de outro cartao
       p8_enter(&p8Cena);
     }
   }
@@ -2328,7 +2350,8 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // pergunta com a edicao ainda no ar — e o "sem escolha" de um perfil so
   // dispensava a tela exatamente quando quem ia adicionar o segundo chegava.
   if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
-      perfis_sem_escolha()) {
+      !(trocaPedida && perfis_n()) && perfis_sem_escolha()) {
+    perfis_sem_escolha_manter();
     concluido = 1;
   }
 }
@@ -2350,7 +2373,15 @@ float perfilsel_transicao_home(void) {
   if (p8Cena.automatic && !mesmoPerfilDeArranque()) return 0.0f;
   return ((p8Ativo || p8Cena.entering) && P8_TEM(p8_home)) ? p8_home(&p8Cena) : 1.0f;
 }
+// Com a arte da previa subindo, os dois tempos nao se cruzam: ela assenta em
+// 62% da passagem e a Home, com a mesma arte, so aparece a partir dai. Juntas,
+// o assunto da arte saia duplicado.
+static float p8Trecho(float ini, float fim) {
+  float t = anim_clamp((p8Cena.landing / 0.94f - ini) / (fim - ini), 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
 float perfilsel_opacidade_home(void) {
+  if (perfilsel_leva_arte()) return p8Trecho(0.60f, 1.0f);
   float h = anim_clamp(perfilsel_transicao_home(), 0.0f, 1.0f);
   // Na escolha manual, a fila sai antes de a Home surgir atrás dela.
   return p8Cena.automatic ? h : anim_clamp((h - 0.30f) / 0.70f, 0.0f, 1.0f);
@@ -2442,8 +2473,18 @@ static void discoInicial(GfxRect r, const ContaPerfil *p, TxtEstilo estilo, floa
   perfis_ui_texto(txt_linha_bruta(estilo, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255), r, op);
 }
 
+
+static GLuint rostoLocal(const ContaPerfil *p, int emFoco, Uint32 agora) {
+  GLuint foto = P8_TEM(avatar_store_textura) ? avatar_store_textura(p->indice) : 0;
+  if (foto && emFoco && rostoFoco == p->indice && P8_TEM(avatar_studio_reacao_perfil)) {
+    GLuint reacao = avatar_studio_reacao_perfil(p->indice, agora - rostoDesde);
+    if (reacao) return reacao;
+  }
+  return foto;
+}
+
 static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int focado, float a, Uint32 agora) {
-  GLuint avLocal = P8_TEM(avatar_store_textura) ? avatar_store_textura(p->indice) : 0;
+  GLuint avLocal = rostoLocal(p, focado && slot >= 0, agora);
   if (avLocal) {
     gfx_tex_aspect_atual = 0.0f;
     gfx_rect(r, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
@@ -2772,6 +2813,62 @@ static void p8TruncarGrafemas(TxtEstilo estilo, const char *src, float maxW,
   snprintf(dst, tam, "\xe2\x80\xa6");
 }
 
+// A PREVIA VAI JUNTO PARA A HOME. No OK o motor apaga preview/cinema; a copia
+// abaixo mantem na tela o que ja estava nela: a arte sobe ate a tela cheia e a
+// Home surge por cima. So copia o que estava visivel (perfil com PIN nao tem
+// previa), e nao depende de geracao ou sessao, que mudam durante a espera.
+static struct { int ativa; float a; P8Midia md; PSCont k; } p8Leva;
+static void p8LevaCapturar(void) {
+  int pv = p8Cena.preview;
+  memset(&p8Leva, 0, sizeof p8Leva);
+  if (pv < 0 || pv >= perfis_n() || pv >= CONTA_PERFIL_MAX || p8Cena.manage || p8Cena.automatic ||
+      p8Cena.cinema <= 0.05f) return;
+  const ContaPerfil *pp = perfis_item(pv);
+  const P8Midia *md = &p8Midia[pv];
+  if (!pp || pp->temPin || perfis_acesso_protegido(pp) || !contCard[pv].tem || !md->pronto ||
+      md->geracao != p8Geracao || md->perfilIndice != pp->indice ||
+      strcmp(md->contentId, contCard[pv].c.contentId) != 0) return;
+  p8Leva.ativa = 1;
+  p8Leva.a = anim_clamp(p8Cena.cinema, 0.0f, 1.0f);
+  p8Leva.md = *md;
+  p8Leva.k = contCard[pv];
+}
+// Na confirmacao: so segue se a copia e do perfil que entrou, ainda sem PIN.
+// -1 (entrada automatica) descarta. O OK do 8/8 ja escondeu a previa e a copia
+// foi feita antes da tecla; nos outros caminhos ela ainda esta visivel aqui.
+static void p8LevaConfirmar(int indice) {
+  int i, serve = 0;
+  if (p8Cena.preview >= 0) p8LevaCapturar();
+  if (!p8Leva.ativa) return;
+  for (i = 0; i < perfis_n(); i++) {
+    const ContaPerfil *pp = perfis_item(i);
+    if (pp && pp->indice == indice) serve = !pp->temPin && !perfis_acesso_protegido(pp);
+  }
+  if (!serve || indice < 0 || p8Leva.md.perfilIndice != indice) p8Leva.ativa = 0;
+}
+int perfilsel_leva_arte(void) { return p8Leva.ativa && p8Cena.entering; }
+
+static void p8CinemaPintar(const P8Midia *md, const PSCont *k, float cinA, float h);
+static void p8LevaDesenhar(void) {
+  if (!perfilsel_leva_arte()) return;
+  // Pedida a cada quadro: a espera da Home pode durar segundos e o cache
+  // despejaria uma textura que ninguem pede.
+  p8Leva.md.texBackdrop = P8_TEM(tex_obter_hero) ? tex_obter_hero(p8Leva.md.backdropUrl) : 0;
+  if (!p8Leva.md.texBackdrop) return;
+  if (p8Leva.md.logoUrl[0])
+    p8Leva.md.texLogo = P8_TEM(tex_obter_logo_larg_qualquer)
+      ? tex_obter_logo_larg_qualquer(p8Leva.md.logoUrl, 490.0f) : 0;
+  p8CinemaPintar(&p8Leva.md, &p8Leva.k, p8Leva.a, p8Trecho(0.0f, 0.62f));
+}
+
+// SO O DESENHO do selo. Na entrada a sessao e revalidada e, sem o snapshot dos
+// PINs, todo perfil conta como protegido (e o acesso segue assim): o selo piscava
+// em quem nao tem PIN. Ate a resposta chegar vale o ultimo estado conhecido.
+static int seloPin(const ContaPerfil *p, int i) {
+  if (p8Cena.entering && !perfis_pin_snapshot_confirmado()) return perfis_acao(i) == PERFIL_ACAO_PIN;
+  return perfis_acesso_protegido(p);
+}
+
 static void p8DesenharCinema(float a) {
   int pv = p8Cena.preview;
   int m = perfis_n();
@@ -2786,23 +2883,51 @@ static void p8DesenharCinema(float a) {
   if (!md->pronto || md->geracao != p8Geracao || md->perfilIndice != pp->indice ||
       strcmp(md->contentId, k->c.contentId) != 0) return;
 
-  float cinA = anim_clamp(p8Cena.cinema * a, 0.0f, 1.0f);
+  p8CinemaPintar(md, k, anim_clamp(p8Cena.cinema * a, 0.0f, 1.0f), 0.0f);
+}
+
+// h = 0 no seletor; ate 1 na entrada da Home (a arte sobe e o ceu dela fecha).
+static void p8CinemaPintar(const P8Midia *md, const PSCont *k, float cinA, float h) {
   if (cinA <= 0.002f) return;
 
   // Ponte suave a partir de Y=630. Como em martian-fade, a arte passa
-  // de transparente a opaca nos primeiros 45% e deixa o veu vivo por baixo.
-  GfxRect painel = { 0.0f, 630.0f, 1920.0f, 450.0f };
+  // de transparente a opaca nos primeiros 62% e deixa o veu vivo por baixo.
   float asp = P8_TEM(tex_aspecto) ? tex_aspecto(md->backdropUrl) : (16.0f / 9.0f);
-  gfx_tex_aspect_atual = asp > 0.01f ? asp : 16.0f / 9.0f;
-  gfx_rect(painel, md->texBackdrop, GFX_VITRINE, 0.0f, 0.59f, -0.45f, 0.0f,
-           GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_L), GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_R),
-           GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_B), cinA);
+  if (asp <= 0.01f) asp = 16.0f / 9.0f;
+  // Altura da arte na largura da tela e o topo dela atras do painel. Fora de
+  // ~16:9 ela nao fecha a tela subindo: ai so a Home surge por cima.
+  float altura = 1920.0f / asp, topo = 630.0f - 0.59f * (altura - 450.0f);
+  float sobe = asp > 1.6f && asp < 1.9f ? topo * h : 0.0f;
+  GfxRect painel = { 0.0f, 630.0f - sobe, 1920.0f, 450.0f + sobe };
+  float ancora = sobe > 0.0f ? fminf(1.0f, 0.59f * (altura - 450.0f) / fmaxf(altura - painel.h, 1.0f)) : 0.59f;
+  gfx_tex_aspect_atual = asp;
+  const float veu[3] = { GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_L), GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_R),
+                         GFX_TOK_A(NV_C_P8_CINEMA_SCRIM_B) };
+  unsigned char hz[HORIZ_N];
+  int temHz = P8_TEM(tex_horizonte) && tex_horizonte(md->backdropUrl, hz);
+  if (sobe > 0.0f) {
+    gfx_rect((GfxRect){ 0.0f, topo - sobe, 1920.0f, 1080.0f }, md->texBackdrop, GFX_VITRINE,
+             0.0f, 0.5f, -fmaxf(0.001f, 0.7f * (1.0f - h)), 0.0f, veu[0], veu[1], veu[2], cinA * anim_clamp(h / 0.6f, 0.0f, 1.0f));
+    // As alturas sao fracao do painel, que cresceu.
+    for (int i = 0; temHz && i < HORIZ_N; i++)
+      hz[i] = (unsigned char)((float)hz[i] * 450.0f / painel.h + 0.5f);
+  }
+  // Com ceu, a paisagem e recortada no horizonte e o veu continua atras dela.
+  // Sem horizonte claro (rosto, interior), um degrade longo.
+  if (!temHz || !P8_TEM(gfx_cinema_horizonte) ||
+      !gfx_cinema_horizonte(painel, md->texBackdrop, ancora, hz, HORIZ_N, veu, cinA))
+    gfx_rect(painel, md->texBackdrop, GFX_VITRINE, 0.0f, ancora, -0.62f * 450.0f / painel.h, 0.0f,
+             veu[0], veu[1], veu[2], cinA);
   gfx_tex_aspect_atual = 0.0f;
+
+  // Nome, tempo e linha sobem com a arte e saem antes do texto da Home.
+  cinA *= 1.0f - anim_clamp(h / 0.45f, 0.0f, 1.0f);
+  if (cinA <= 0.002f) return;
 
   // Kicker em X=128, Y=805
   txt_tracking(fluxo00_txt(17, 700), i18n("CONTINUAR ASSISTINDO"),
                GFX_TOK_BYTES(NV_C_P8_CINEMA_KICKER),
-               128.0f, 805.0f, cinA * GFX_TOK_A(NV_C_P8_CINEMA_KICKER), 2.1f);
+               128.0f, 805.0f - sobe, cinA * GFX_TOK_A(NV_C_P8_CINEMA_KICKER), 2.1f);
 
   // Logotipo em X=128, Y=844 (490x82 contain) ou fallback titulo 40/700
   GLuint texLg = md->texLogo;
@@ -2812,7 +2937,7 @@ static void p8DesenharCinema(float a) {
     float lw = 490.0f, lh = 82.0f;
     if (lw / lh > lasp) lw = lh * lasp;
     else lh = lw / lasp;
-    GfxRect lr = { 128.0f, 844.0f + (82.0f - lh) * 0.5f, lw, lh };
+    GfxRect lr = { 128.0f, 844.0f - sobe + (82.0f - lh) * 0.5f, lw, lh };
     int escura = (P8_TEM(tex_marca_escura) && P8_TEM(tex_logo_tom_unico) && md->logoUrl[0])
       ? (tex_marca_escura(md->logoUrl) && tex_logo_tom_unico(md->logoUrl) == 1) : 0;
     gfx_tex_aspect_atual = 0.0f;
@@ -2821,7 +2946,7 @@ static void p8DesenharCinema(float a) {
   } else {
     TxtLinha tit = txt_linha_corta_bruta(F00_TXT(DISPLAY), k->c.titulo,
                                          GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, 490.0f);
-    txt_desenhar_alpha(tit, 128.0f, 844.0f + (82.0f - (float)tit.h) * 0.5f,
+    txt_desenhar_alpha(tit, 128.0f, 844.0f - sobe + (82.0f - (float)tit.h) * 0.5f,
                        cinA * GFX_TOK_A(NV_C_TEXT_PRIMARY));
   }
 
@@ -2848,24 +2973,24 @@ static void p8DesenharCinema(float a) {
     TxtLinha pctL = txt_linha_bruta(txt_papel_vod(20, 600), pctTxt,
                                     GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255);
     pctW = (float)pctL.w + 16.0f;
-    txt_desenhar_alpha(pctL, 618.0f - (float)pctL.w, 946.0f, cinA);
+    txt_desenhar_alpha(pctL, 618.0f - (float)pctL.w, 946.0f - sobe, cinA);
   }
   {
     float maxMeta = 490.0f - pctW;
     if (maxMeta < 80.0f) maxMeta = 80.0f;
     TxtLinha metaL = txt_linha_corta_bruta(txt_papel_vod(20, 500), metaTxt,
                                            GFX_TOK_BYTES(NV_C_GLASS_FG), 255, maxMeta);
-    txt_desenhar_alpha(metaL, 128.0f, 946.0f, cinA * GFX_TOK_A(NV_C_GLASS_FG_88));
+    txt_desenhar_alpha(metaL, 128.0f, 946.0f - sobe, cinA * GFX_TOK_A(NV_C_GLASS_FG_88));
   }
 
   // Trilho Y=986 (490x6) somente quando durSeg > 0
   if (temDur) {
-    GfxRect trilho = { 128.0f, 986.0f, 490.0f, 6.0f };
+    GfxRect trilho = { 128.0f, 986.0f - sobe, 490.0f, 6.0f };
     gfx_cor(trilho, 0.5f, GFX_TOK_RGB(NV_C_FLOW00_PROGRESS_TRACK),
             (64.0f / 255.0f) * cinA);
     float fillW = 490.0f * (float)frac;
     if (fillW > 0.5f) {
-      GfxRect barra = { 128.0f, 986.0f, fillW, 6.0f };
+      GfxRect barra = { 128.0f, 986.0f - sobe, fillW, 6.0f };
       gfx_cor(barra, 0.5f, GFX_TOK_RGB(NV_C_P8_CINEMA_FILL),
               GFX_TOK_A(NV_C_P8_CINEMA_FILL) * cinA);
     }
@@ -3018,7 +3143,7 @@ static void desenharP8(Uint32 agora, float a) {
 
     // Hierarquia: (1) avatar_store_textura -> (2) avatarUrl -> (3) iniciais
     GfxRect caixa = { ar.x, ar.y, ar.w, ar.h };
-    GLuint texLocal = P8_TEM(avatar_store_textura) ? avatar_store_textura(p->indice) : 0;
+    GLuint texLocal = rostoLocal(p, i == p8Cena.slot && !p8Cena.manage, agora);
     GLuint texUrl = texLocal ? 0 : texturaAvatar(caixa, p, i == p8Cena.slot && !p8Cena.manage);
     GLuint avTex = texLocal ? texLocal : texUrl;
     if (avTex) {
@@ -3038,7 +3163,7 @@ static void desenharP8(Uint32 agora, float a) {
     // Nome em Y=584, centrado em 202 + 216*i (w=192): selo PIN medido primeiro
     float cxCol = 202.0f + 216.0f * (float)i;
     unsigned corNome = perfis_ui_meio(NV_C_P8_NAME_REST, NV_C_TEXT_PRIMARY, f);
-    float pinW = perfis_acesso_protegido(p) ? perfis_ui_largura_pin(0) + NV_SP_ITEMS : 0.0f;
+    float pinW = seloPin(p, i) ? perfis_ui_largura_pin(0) + NV_SP_ITEMS : 0.0f;
     TxtLinha nomes[2];
     for (int k = 0; k < 2; k++) {
       char nomeBuf[128];
@@ -3169,7 +3294,7 @@ static void desenharSeletor(Uint32 agora, float a, float subida) {
       perfis_ui_texto(kids, selo, op);
     }
     float limite = d + gap - NV_SP_IN_BADGE;
-    int comPin = p && perfis_acesso_protegido(p);
+    int comPin = p && seloPin(p, i);
     const float seloVao = NV_SP_ITEMS + NV_SP_FLOW00_HAIRLINE;
     float seloW = fluxo00 && comPin ? perfis_ui_largura_pin(1) + seloVao : 0;
     TxtEstilo estilo = fluxo00 ? TXT_VOD_30S : F00_TXT(BODY_L);
@@ -3311,6 +3436,13 @@ static void muralSeletor(float a) {
 
 void perfilsel_desenhar(Uint32 agora) {
   int reduzida = ajustes_animacoes_reduzidas(), modo = modoFundo();
+  const ContaPerfil *atual = perfis_item(p8Ativo ? p8Cena.slot : foco);
+  int indice = atual && !reduzida && !anim_politica_reduzida && !perfisedit_aberto() &&
+      !concluido && !preparando && pinDe < 0 && !(p8Ativo && p8Cena.manage) ? atual->indice : 0;
+  if (rostoFoco != indice) {
+    rostoFoco = indice;
+    rostoDesde = agora;
+  }
   float a = animEntrada, subida = reduzida ? 0 : (1 - a) * NV_MOTION_ENTER_DY;
   int acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
   ponteiro_camada();
@@ -3321,6 +3453,13 @@ void perfilsel_desenhar(Uint32 agora) {
     // duas camadas ao mesmo tempo escureceria a imagem no meio da entrada.
     p8_veu_desenhar(&p8Cena, reduzida || anim_politica_reduzida, 1.0f);
     desenharMarcaTV(1.0f);
+    ajustes_acento_entrada(acentoAnterior);
+    return;
+  }
+
+  // Evita rasterizar e enviar o véu do seletor por baixo do Studio 3D.
+  if (perfisedit_em_studio() && P8_TEM(avatar_studio_cobre_tela) && avatar_studio_cobre_tela()) {
+    perfisedit_desenhar(agora);
     ajustes_acento_entrada(acentoAnterior);
     return;
   }
@@ -3351,6 +3490,7 @@ void perfilsel_desenhar(Uint32 agora) {
     if (modo == PS_FUNDO_ARTE) ambDesenhar(a);
     else if (modo != PS_FUNDO_LISTRAS) muralDesenhar(a, reduzida);
   }
+  p8LevaDesenhar();
 #if defined(NV_DESKTOP_UI) && defined(__APPLE__)
   if (layout_desktop_ativo()) {
     if (!perfis_n() && cargaComSaida()) {

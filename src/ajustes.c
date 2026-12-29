@@ -1082,6 +1082,11 @@ typedef enum {
   // Peso da hora na capsula do relogio (dono, 27/12/2026): Normal (24/500) ou
   // Negrito (24/700), na mesma capsula. LOCAL, append-only.
   AJ_RELOGIO_PESO,
+  // Forma dos cartoes (dono, 26/12/2026): o que "Automatico" quer dizer nas fileiras de
+  // catalogo, do servidor e do Sense. A fileira que a pessoa mudou uma a uma nao muda.
+  AJ_CARTAO_FORMA,
+  // Equipamentos e capacidades (Fluxo 08 · EQ A1..L6). Acao; append-only.
+  AJ_EQUIPAMENTOS,
   // Fluxo 11: controles e informacoes do player de filmes e series, por perfil nesta TV.
   AJ_PLR_BOTOES_LADO, AJ_PLR_INFO_POS,
   AJ_N
@@ -1125,6 +1130,8 @@ static const char *V_DEGRADES[] = { "Automático", "Forte", "Desligado" };
 static const char *V_AFR[] = { "Desligado", "Automático" };
 static const char *V_VIDRO_QUALIDADE[] = { "Automática", "Desempenho", "Alta" };
 static const char *V_CARTAO_ACAB[] = { "Padrão", "Cristal", "Projeção" };
+// Indices de ajustes_fil_forma(); a traducao para FIL_TIPO_* e de home.c (formaGeral).
+static const char *V_FIL_FORMA[] = { "Automática", "Pôsteres", "Rico", "Pôster grande", "Paisagem média", "Faixa com título", "Destaque 4:3", "Palco" };
 static const char *V_LUZ_FUNDO[] = { "Mínimo", "Mais suave", "Normal", "Forte" };
 static const char *V_TEXTO_BRILHO[] = { "Mais suave", "Normal", "Mais claro", "Máximo" };
 static const char *V_FUNDO_DIN[] = { "Cinza", "Cor", "Imersivo", "Cinza escuro", "Brilho" };
@@ -2483,6 +2490,8 @@ static const Opcao OPCOES[AJ_N] = {
   ACAO("Tailscale"),
   ESC("Digitar pelo celular na busca",   V_BUSCA_CELULAR, 3),   // local: buscaCelularLocal
   ESC("Números do relógio",              V_RELOGIO_PESO, 2),    // local: relogioPesoLocal
+  ESC("Forma dos cartões", V_FIL_FORMA, 8),             // local: formaCartoesLocal (26/12/2026)
+  ACAO("Equipamentos e capacidades"),
   ESC("Lado dos botões", V_LADO, 2),
   ESC("Informações do botão", V_PLR_INFO_POS, 2),
 };
@@ -2957,6 +2966,8 @@ static const char *CHAVE[] = {
   "-tailnet",
   "buscaCelularLocal",
   "relogioPesoLocal",
+  "formaCartoesLocal",
+  "-equipamentos",
   "plrBotoesLadoLocal", "plrInfoPosLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
@@ -3168,6 +3179,9 @@ static void uxNotificar(const char *s);
 static int clAberta(void);                 // ajustes_r2_celular.inc
 static void clConectar(void), clFechar(void), clEvento(SDL_Keycode k);
 static const char *clResumo(void);
+static int eqModalAberta(void);            // ajustes_r2_equip.inc
+static void eqModalFechar(void), eqModalEvento(SDL_Keycode k), eqModalDesenhar(void), eqAtualizar(float dt), eqGarantir(int forcarSonda);
+static const char *eqResumo(void);
 static void lgTrazer(void);
 static const char *lgCopiaData(void);
 static const char *lgResumo(void);         // ajustes_r2_lugares.inc
@@ -3327,6 +3341,8 @@ static int valor[] = {
   0, /* tailscale: acao */
   0, /* buscaCelularLocal: Perguntar */
   0, /* relogioPesoLocal: Normal */
+  0, /* formaCartoesLocal: Automatica (26/12/2026) */
+  0, /* equipamentos: acao */
   0, 0, /* player: botoes a direita, informacoes ao lado */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
@@ -3362,6 +3378,8 @@ static const int valorPadrao[] = {
   0, /* tailscale: acao */
   0, /* buscaCelularLocal: Perguntar */
   0, /* relogioPesoLocal: Normal */
+  0, /* formaCartoesLocal: Automatica (26/12/2026) */
+  0, /* equipamentos: acao */
   0, 0, /* player: botoes a direita, informacoes ao lado */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
@@ -3743,13 +3761,12 @@ void ajustes_abrir_na_secao(int s) { if (s >= 0 && s < nSecoes) secAtual = s; }
 // nove categorias, e nao a quinta linha de uma delas.
 static int focoIndice = 1;
 int ajustes_foco_no_indice(void) { return focoIndice; }
-// ACOES QUE APAGAM pedem o OK DUAS vezes: o primeiro arma, qualquer outra
-// tecla desarma. "Sair da conta" apaga sessao, addons e progresso desta TV (um
-// OK errado custava um novo login por QR); remover o portal Stalker ou o
-// Xtream apaga uma credencial que foi digitada letra a letra no D-pad.
-// `sairArmado` guarda QUAL linha esta armada (0 = nenhuma; nenhuma das tres
-// e a opcao 0 do enum).
-static int sairArmado;
+// Na TV, sair da conta abre uma confirmação com "Continuar conectado" selecionado.
+// Nas demais ações destrutivas, o primeiro OK arma a linha em sairArmado
+// e o segundo confirma. Zero indica que não há confirmação pendente.
+static int sairArmado, sairConfirmar;
+static int perguntaSair(void) { return sairArmado == AJ_SAIR && r2Ativo(); }
+
 static int pedeConfirmacao(int op) {
   return op == AJ_SAIR || op == AJ_IPTV_REMOVER || op == AJ_STALKER_LIMPAR || op == AJ_XTREAM_LIMPAR || op == AJ_M3U_LIMPAR || op == AJ_JF_SAIR ||
          op == AJ_EM_SAIR || op == AJ_PX_SAIR ||
@@ -3875,6 +3892,7 @@ static int uxBuscaLocal;
 static void uxVoltarBusca(void);
 static Folha ajFolha;   // a folha da TV (ajustes_folha.inc)
 static int afSujo = 1;
+static void sairFoco(int sim, int b) { (void)b; sairConfirmar = sim; afSujo = 1; }
 static int ajFolhaAbrindo(void), afVinculoEvento(SDL_Keycode k, int erro), afBuscaTeclado(int r);
 static int triBladeLayout(void);
 static void afFilEvento(SDL_Keycode k), afAtualizar(float dt);
@@ -4260,7 +4278,13 @@ int ajustes_fonte_precarregar(void) {
   return 0;
 #endif
 }
-int ajustes_cw_proximo(void) { return lig(AJ_CW_PROXIMO); }
+// A busca do Simkl consulta o ajuste fora da UI. Publique o valor do perfil
+// ativo na carga e na gravacao, inclusive ao editar outro perfil.
+static int cwProximoEspelho = 1;
+static void cwProximoPublicar(void) {
+  if (!edPerfil) __atomic_store_n(&cwProximoEspelho, lig(AJ_CW_PROXIMO), __ATOMIC_RELEASE);
+}
+int ajustes_cw_proximo(void) { return __atomic_load_n(&cwProximoEspelho, __ATOMIC_ACQUIRE); }
 int ajustes_busca_nuvio(void) { int v = valor[AJ_BUSCA_NUVIO]; return v < 0 || v > 2 ? 0 : v; }
 int ajustes_busca_celular(void) { int v = valor[AJ_BUSCA_CELULAR]; return v < 0 || v > 2 ? 0 : v; }
 void ajustes_definir_busca_celular(int v) {
@@ -4443,6 +4467,7 @@ void ajustes_calibra_gravar(int luz, int texto) {
 }
 static int pediuCalibrar;
 int ajustes_pediu_calibrar(void) { int v = pediuCalibrar; pediuCalibrar = 0; return v; }
+int ajustes_fil_forma(void) { int v = valor[AJ_CARTAO_FORMA]; return v >= 0 && v <= 7 ? v : 0; }
 int ajustes_cartao_acab(void) { int v = valor[AJ_CARTAO_ACAB]; return v >= 0 && v <= 2 ? v : 0; }
 float ajustes_vidro_opacidade(void) {
   static const float F[] = { 0.60f, 0.70f, 0.78f, 0.86f, 0.92f };
@@ -4598,6 +4623,7 @@ static int ajOpcaoDisponivel(int op) {
 #endif
   if (op == AJ_SESSAO_SALA || op == AJ_CEL_CONECTAR) return !edPerfil;
   if (op == AJ_TAILNET) return !edPerfil && tnHa();
+  if (op == AJ_EQUIPAMENTOS) return !edPerfil;
 #ifdef __EMSCRIPTEN__
   if (op == AJ_ARMAZENAMENTO || (op >= AJ_GRAV_LUGAR && op <= AJ_COPIA_TRAZER)) return 0;   // no .wgt nao ha disco do app para medir
 #else
@@ -7030,6 +7056,7 @@ void ajustes_dir(const char *dir) {
     ajEpgMemoriaAplicar();
     legenda2_atualizar_offset_manual(ajustes_leg2_atraso());
     ajSombraSync();
+    cwProximoPublicar();
     assMotorPublicar();
     farolAvisosPublicar();
     dormiuPublicar();
@@ -7468,6 +7495,7 @@ void ajustes_dir(const char *dir) {
   ppReconciliar();
   previaAplicar();
   ajSombraSync();   // o que veio do disco nao e mudanca de ninguem
+  cwProximoPublicar();
   assMotorPublicar();   // o espelho do motor ASS reflete o arquivo inteiro lido
   farolAvisosPublicar();
   dormiuPublicar();
@@ -7537,6 +7565,7 @@ static int gravar(void) {
   memcpy(vv, valor, sizeof vv);
   if (edPerfil) for (i = 0; i < AJ_N; i++) if (dePerfil(i)) vv[i] = edSalvo[i];
   if (!gravarArquivoVetor(vv)) return 0;
+  cwProximoPublicar();
   ajSenseGen++;
   // SAMSUNG (#85, 21/09/2026): o arquivo fica no IDBFS, e o IDBFS so vai ao
   // IndexedDB quando alguem marca o sistema de arquivos como sujo. Este
@@ -8490,6 +8519,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_FOCO_ESTILO:    /* local appearance */
     case AJ_FUNDO_ACENTO:   /* idem */
     case AJ_BUSCA_CELULAR: case AJ_CARTAO_ACAB:  /* idem */
+    case AJ_CARTAO_FORMA:
     case AJ_CALIBRAR: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:   /* deste painel */
     case AJ_LAYOUT_AJUSTES: /* #339: o arranjo dos Ajustes e desta TV */
     case AJ_INTERFACE_MODO: /* TV/Mobile follows this device, never the account */
@@ -8662,6 +8692,7 @@ void ajustes_perfil_padrao(void) {
     perfilAntesPadraoOk = 1;
   }
   for (i = 0; i < AJ_N; i++) if (dePerfil(i)) valor[i] = valorPadrao[i];
+  cwProximoPublicar();
   if (perfis_ativo() == herdPerfil)
     for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
   bibliotecaFonteEscolhida = 0;
@@ -8849,6 +8880,7 @@ int ajustes_perfil_restaurar(int perfil) {
     if (tem[i] && v[i] != valor[i]) { valor[i] = v[i]; mudou++; }
     else if (antesOk && valor[i] != perfilAntesPadrao[i]) mudou++;
   if (mudou) {
+    cwProximoPublicar();
     gravar();
     aplicarIdioma(AJ_LEG_LINGUA);
     aplicarIdioma(AJ_LEG_LINGUA2);
@@ -9553,6 +9585,7 @@ static void pgLiberar(void);
 void ajustes_encerrar(void) {
   debFolhaFechar();
   if (clAberta()) clFechar();
+  if (eqModalAberta()) eqModalFechar();
 #ifndef NV_ANDROID
   // A later Settings editor must not inherit a cancelled font-URL prompt.
   ajFonteUrlOp = 0;
@@ -10028,7 +10061,7 @@ static const char *textoLeitura(int op) {
   }
   if (op == AJ_NUVIO_BACKEND_URL) {
     static char recUrl[400];
-    return nv_rec_url_copiar(recUrl, sizeof recUrl) ? recUrl : i18n("Não configurado");
+    return nvbackend_url_personalizada(recUrl, sizeof recUrl) ? recUrl : i18n("Padrão do aplicativo");
   }
   if (op == AJ_P2P_TESTAR) return p2pTesteTexto();
   if (op >= AJ_POSTER_INST && op <= AJ_POSTER_TESTAR) return pstTexto(op);
@@ -11119,6 +11152,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_CALIBRAR: return "Duas perguntas rápidas para acertar a luz do fundo e o brilho do texto nesta TV.";
     case AJ_LUZ_FUNDO: return "Quanto da cor da arte aparece no fundo da Home Dinâmica.";
     case AJ_TEXTO_BRILHO: return "Deixa os textos do app mais suaves ou mais claros nesta TV.";
+    case AJ_CARTAO_FORMA: return "A forma dos cartões nas fileiras de filmes e séries. As fileiras que você já mudou uma a uma, segurando OK num cartão, ficam como estão.";
     case AJ_CARTAO_ACAB: return "Padrão: arte com sombra no foco. Cristal: vidro com luz na borda e texto sobre a arte desfocada. Projeção: o Cristal com a luz do cartão em foco caindo embaixo dele.";
     case AJ_EXPANDIR: return "O cartaz em foco cresce e abre a arte deitada atrás dele depois de um instante parado.";
     case AJ_EXPANDIR_ATRASO: return "Quanto tempo o foco precisa ficar parado antes de o cartaz expandir.";
@@ -11372,6 +11406,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_TAILNET: return "Abre o NAS e o Jellyfin da sua casa de qualquer lugar, pela sua conta do Tailscale. Só o Nuvio entra nessa rede.";
     case AJ_COPIA_TRAZER: return "Aplica nesta TV a cópia mais nova do pendrive. Serve para quem trocou de TV.";
     case AJ_ARMAZENAMENTO: return "Mostra quanto espaço livre há nesta TV e no pendrive, e o que o Nuvio guarda em cada um. OK mede de novo.";
+    case AJ_EQUIPAMENTOS: return "Mostra a saída de áudio em uso, os formatos informados pela TV, a tela, os acessórios conectados e permite testar os canais de som.";
     case AJ_CEL_CONECTAR: return "Conecte o celular para digitar, buscar e controlar esta TV. A página do Nuvio abre no navegador, sem instalar nada, e você permite com o controle.";
     case AJ_SESSAO_SALA: return "A TV mostra um código. Cada pessoa entra pelo celular, sem instalar nada, e diz sim ou não aos mesmos títulos. A TV abre o primeiro em que todos disseram sim.";
     case AJ_NOVIDADES20: return "O tour do que mudou na 2.0, capítulo por capítulo, com o que vale neste aparelho. Abre do começo.";
@@ -13322,6 +13357,7 @@ static int definirValorDireto(int op, int novo) {
   if (!edPerfil && op == AJ_AJUSTES_DO_PRINCIPAL) {
     if (novo == 0) ajustes_heranca_aplicar_ativo();
     else ajustes_heranca_restaurar_base();
+    cwProximoPublicar();
     aplicarIdioma(AJ_LEG_LINGUA);
     aplicarIdioma(AJ_LEG_LINGUA2);
     aplicarIdioma(AJ_AUD_LINGUA);
@@ -13671,7 +13707,7 @@ static void ajustes_evento_ja(const SDL_Event *e) {
     if (isOk && e->key.repeat && triSegDesde) return;
     if (isOk && !e->key.repeat && !guiaAberto && !tourAberto && !apoioAberto && !teclado_aberto() &&
         !pfTela && !afCt.passo && !riscoFolha && !hcAberta && !frAberta && !filAberta && !uxEditor &&
-        !debFolhaOp && !clAberta() &&
+        !debFolhaOp && !clAberta() && !eqModalAberta() &&
         !triSheetModo && triBuscaAuthOp < 0 && !triUtil && !focoIndice && triIlha == TRI_LISTA &&
         focoOp >= 0 && triSegElegivel(focoOp)) {
       Uint32 ts = e->key.timestamp ? e->key.timestamp : SDL_GetTicks();
@@ -13714,6 +13750,31 @@ static void ajustes_evento_ja(const SDL_Event *e) {
   // curso e um no-op.
   if (!(emEdicao && focoOp == AJ_FIL_LIMITE) || sair) fil_confirmar_limite();
   AJ_ESCALA_FIM();
+}
+
+static void sairDaConta(void) {
+  // Fileiras do Farol: saem do snapshot do perfil ANTES de a sessao mudar
+  // a identidade (CONTRATO-HOME-POKE, item 5) — depois do sessao_sair a
+  // regravacao do cache cairia na pasta/nome do perfil novo.
+  farol_remover_fileiras(NULL);
+  sessao_sair();
+  traktauth_esquecer();
+  simklauth_esquecer();
+  simkl_esquecer();
+  // A ordem e o liga/desliga das fileiras sao da home de QUEM SAIU, como a
+  // ordem que vem da conta (ver catordem_esquecer). Sem isto, a proxima
+  // pessoa herda a home montada pela anterior.
+  fil_esquecer();
+  // As listas FIXADAS tambem sao da conta que saiu: uma lista do Trakt
+  // presa na Biblioteca continuaria ali, com o nome de quem foi embora, e
+  // a fileira dela na home tentaria buscar itens com o token novo.
+  lst_esquecer_conta();
+  // A sessao sozinha nao basta: addons, Trakt, perfil e progresso ficariam
+  // para a proxima pessoa. Ver o cabecalho de sync_esquecer_usuario.
+  sync_esquecer_usuario();
+  byokEditorFechar();
+  byokEspelhar();
+  sair = 1;   // volta para a home, que cai no login no proximo quadro
 }
 
 static void eventoTela(const SDL_Event *e) {
@@ -13765,6 +13826,15 @@ static void eventoTela(const SDL_Event *e) {
     } }
   // A folha de aviso de memoria (mais fileiras/itens) e modal e vem antes de tudo.
   if (lkAtiva()) { lkEvento(k); return; }
+  if (perguntaSair()) {
+    if (uxVoltar(k) || focoOp != AJ_SAIR || pfTela) sairArmado = 0;
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) sairFoco(k == SDLK_LEFT, 0);
+    else if (uxOk(k)) {
+      sairArmado = 0;
+      if (sairConfirmar && ajOpcaoDisponivel(AJ_SAIR)) sairDaConta();
+    }
+    return;
+  }
   if (pfTela) { pfEvento(k); return; }
   if (afCt.passo) { afCtEvento(k); return; }
   if (riscoFolha) { riscoFolhaEvento(k); return; }
@@ -13773,6 +13843,7 @@ static void eventoTela(const SDL_Event *e) {
   if (frAberta) { frEvento(k); return; }
   if (debFolhaOp) { if (triBladeLayout()) pgDebEvento(k); else debFolhaEvento(k); return; }
   if (clAberta()) { clEvento(k); return; }
+  if (eqModalAberta()) { eqModalEvento(k); return; }
   // A folha de fileiras e modal, como a do vinculo acima.
   if (filAberta) { if (triBladeLayout()) afFilEvento(k); else eventoFileiras(k); return; }
   if (triBuscaAuthEvento(k)) return;
@@ -13859,6 +13930,7 @@ static void eventoTela(const SDL_Event *e) {
     if (focoOp == AJ_ARMAZENAMENTO) { lugares_medir(1); return; }
     if (focoOp == AJ_COPIA_TRAZER) { lgTrazer(); return; }
     if (focoOp == AJ_TAILNET) { tnOk(); return; }
+    if (focoOp == AJ_EQUIPAMENTOS) { eqGarantir(1); return; }
     if (focoOp == AJ_NOVIDADES20) { pediuNovidades20 = 1; return; }
     if (focoOp == AJ_APOIAR) { apoioAbrir(); return; }
     if (focoOp == AJ_ADDONS) { pediuAddons = 1; return; }
@@ -13908,7 +13980,7 @@ static void eventoTela(const SDL_Event *e) {
     // Na TV deitada a remocao confirma no editor do inspetor ("Remover a conta X?").
     if(focoOp==AJ_IPTV_REMOVER && triBladeLayout()) { if(ajIptvAlvoAtual())uxAbrirEditor(AJ_IPTV_EXCLUIR);return; }
     // O primeiro OK so arma (ver pedeConfirmacao); o segundo age.
-    if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; return; }
+    if (pedeConfirmacao(focoOp) && sairArmado != focoOp) { sairArmado = focoOp; sairConfirmar = 0; return; }
     sairArmado = 0;
     if (focoOp == AJ_KIT_HOME_REMOVER) {
       if (homekit_remover()) uxNotificar("Kit de Home removido.");
@@ -14091,9 +14163,10 @@ static void eventoTela(const SDL_Event *e) {
     }
     if (focoOp == AJ_NUVIO_BACKEND_URL) {
       stCampo = focoOp;
-      { char rec[400]; nv_rec_url_copiar(rec, sizeof rec);
+      { char rec[400]; nvbackend_url_personalizada(rec, sizeof rec);
         teclado_abrir_com("URL do servidor Nuvio", "https://seu-servidor — vazio usa o padrão da build.",
-                          299, CUR_ALFA_URL, rec[0] ? rec : NULL); }
+                          299, CUR_ALFA_URL, rec[0] ? rec : NULL);
+        teclado_permitir_vazio(1); }
       return;
     }
     if (focoOp == AJ_SRV_GUIADO) { srvsetup_abrir(-1); return; }
@@ -14131,33 +14204,7 @@ static void eventoTela(const SDL_Event *e) {
       if (discord_estado() == DIS_LIGADO) discord_esquecer(); else discord_comecar();
       return;
     }
-    if (focoOp == AJ_SAIR) {
-      // Sair apaga a sessao do disco. Chega aqui so no SEGUNDO OK (ver
-      // pedeConfirmacao, acima): o primeiro arma e a linha diz o que o
-      // proximo faz; qualquer movimento desarma (focar).
-      // Fileiras do Farol: saem do snapshot do perfil ANTES de a sessao mudar
-      // a identidade (CONTRATO-HOME-POKE, item 5) — depois do sessao_sair a
-      // regravacao do cache cairia na pasta/nome do perfil novo.
-      farol_remover_fileiras(NULL);
-      sessao_sair();
-      traktauth_esquecer();
-      simklauth_esquecer();
-      simkl_esquecer();
-      // A ordem e o liga/desliga das fileiras sao da home de QUEM SAIU, como a
-      // ordem que vem da conta (ver catordem_esquecer). Sem isto, a proxima
-      // pessoa herda a home montada pela anterior.
-      fil_esquecer();
-      // As listas FIXADAS tambem sao da conta que saiu: uma lista do Trakt
-      // presa na Biblioteca continuaria ali, com o nome de quem foi embora, e
-      // a fileira dela na home tentaria buscar itens com o token novo.
-      lst_esquecer_conta();
-      // A sessao sozinha nao basta: addons, Trakt, perfil e progresso ficariam
-      // para a proxima pessoa. Ver o cabecalho de sync_esquecer_usuario.
-      sync_esquecer_usuario();
-      byokEditorFechar();
-      byokEspelhar();
-      sair = 1;   // volta para a home, que cai no login no proximo quadro
-    }
+    if (focoOp == AJ_SAIR) sairDaConta();
   }
   else if (k == SDLK_PAGEUP || k == SDLK_PAGEDOWN) {
     int s = secAtual + (k == SDLK_PAGEDOWN ? 1 : -1);
@@ -14173,6 +14220,7 @@ void ajustes_fontes_atualizar(void) {
 }
 void ajustes_atualizar(float dt, Uint32 agora) {
   okPasso();
+  eqAtualizar(dt);
 #ifndef NV_ANDROID
   // A trava infantil fecha a importacao de fonte como a troca de perfil.
   if (ajFonteUrlOp && (!nv_perfil_sessao_atual(ajFonteUrlSessao) || pfBloqueado())) {
@@ -15233,7 +15281,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_TRAILER_AUDIO:
       return AJPV_DETALHE;
     case AJ_EXPANDIR: case AJ_EXPANDIR_ATRASO: case AJ_NAV_RAPIDA:
-    case AJ_BORDA_FOCO: case AJ_CARTAO_ACAB: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
+    case AJ_BORDA_FOCO: case AJ_CARTAO_ACAB: case AJ_CARTAO_FORMA: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
       return AJPV_FOCO;
     case AJ_PROF: case AJ_PROF_BORDA: case AJ_PROF_BRILHO:
     case AJ_PROF_COBERTURA: case AJ_PROF_POSTERS: case AJ_PROF_CW:
@@ -15252,7 +15300,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_PERFIL_ATIVO: case AJ_REMEMBER_PROFILE: case AJ_AJUSTES_DO_PRINCIPAL: case AJ_SYNC: case AJ_SAIR: case AJ_LOGIN_CODIGO:
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL: case AJ_ADDONS_LIGADO: case AJ_DEBRID_LIGADO: case AJ_ADDONS_PRINCIPAL: case AJ_PROVEDORES_ESCOPO: case AJ_ENQUETES:
     case AJ_AMIGOS_PERFIS:
-    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: case AJ_ARMAZENAMENTO: case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: case AJ_TAILNET:
+    case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: case AJ_SESSAO_SALA: case AJ_CEL_CONECTAR: case AJ_ARMAZENAMENTO: case AJ_GRAV_LUGAR: case AJ_CACHE_AUTO: case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: case AJ_TAILNET: case AJ_EQUIPAMENTOS:
       return AJPV_CONTA;
     case AJ_SALVOS_DEST: case AJ_TRAKT: case AJ_SIMKL: case AJ_DISCORD: case AJ_HIST_CONTA: case AJ_SOCIAL: case AJ_DIARIO_NUVEM:
       return AJPV_RASTREIO;
@@ -15608,6 +15656,11 @@ static void ajDesenharTudo(Uint32 agora) {
     ajToqueCamada();
 #endif
     ESCALA_REAL_INI(); desenhaFileiras(); ESCALA_REAL_FIM(); }
+  if (perguntaSair()) {
+    ajFolhaPergunta(0, "Sair da conta nesta TV?", "Apaga daqui a sessão, os add-ons e o progresso guardado.",
+                    "Conectado", "Desconectado", "Sair da conta", "Continuar conectado", sairConfirmar, sairFoco);
+    if (sync_servidor_fora()) ajFolhaAviso("O servidor da conta está fora do ar. Talvez você não consiga entrar de novo agora.");
+  }
   if (riscoFolha) desenhaRiscoFolha();
   if (pfTela && triBladeLayout()) afPerfilPedir();
   else if (pfTela) pfDesenhar();
@@ -15651,6 +15704,7 @@ static void ajDesenharTudo(Uint32 agora) {
   if (apoioAberto) { if (triBladeLayout()) ajFolhaPedir(AF_APOIO, 0); else apoioDesenhar(); }
   if (byokEditorAberto && !triBladeLayout()) byokEditorDesenhar();
   if (triBladeLayout()) ajFolhaDesenhar(); else tfSumir(&ajFolha);
+  if (eqModalAberta()) { ponteiro_camada(); eqModalDesenhar(); }
   if (teclado_aberto() && !teclado_folha()) teclado_desenhar(agora);
 }
 
@@ -15698,6 +15752,7 @@ int ajustes_teste_focar_opcao(int op) {
 // O id interno da opcao "Estilo de página" (P-01), para a captura do Fluxo 02
 // nao copiar o enum privado.
 int ajustes_teste_op_pagina_estilo(void) { return AJ_PAGINA_ESTILO; }
+const char *ajustes_teste_rotulo_pt(int op) { return op >= 0 && op < AJ_N && OPCOES[op].rotulo ? OPCOES[op].rotulo : ""; }
 
 // Inventario das previas: a i-esima opcao visivel da TELA (op, categoria,
 // chave do disco e rotulo) e a cena dela desenhada sozinha num instante fixo.
@@ -15937,7 +15992,7 @@ int ajustes_teste_quadro(const char *id) {
     triIniciar(); pfTela = 0; uxVeioBusca = 0;
     tourAbrir(); tourInicio = (long)time(NULL);
     if (!strcmp(id, "tour-more")) { tourFoco = 8; tourTopo = 2; tourRol = tourRolAlvo = 808; }
-    if (!strcmp(id, "tour-last")) { tourFoco = 16; tourTopo = 3; tourRol = tourRolAlvo = 1212; }
+    if (!strcmp(id, "tour-last")) { tourFoco = TOUR_N - 1; tourMirar(); tourRol = tourRolAlvo; }
     if (!strcmp(id, "tour-where")) { tourVis = 1; tourOnde(2); tourAtualizar(0); }   // exit from a settled page
     if (!strcmp(id, "tour-edit")) { tourVis = 1; tourLigar(2); tourAtualizar(0); }
     return 1;
@@ -16189,7 +16244,11 @@ int ajustes_shot_valor(const char *chave, int v) {
   for (i = 0; i < AJ_N; i++) {
     const char *c = CHAVE[i];
     if (c && c[0] == '-') c++;
-    if (c && !strcmp(c, chave)) { valor[i] = v; return 1; }
+    if (c && !strcmp(c, chave)) {
+      valor[i] = v;
+      if (i == AJ_CW_PROXIMO) cwProximoPublicar();
+      return 1;
+    }
   }
   return 0;
 }

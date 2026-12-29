@@ -3,7 +3,7 @@
 #include "gfx.h"
 #include <assert.h>
 #include <stdio.h>
-int gfx_sobre_claro;
+int gfx_sobre_claro, gfx_foco_sem_sombra;
 static float lin(float v) { return v <= 0.04045f ? v / 12.92f : powf((v + 0.055f) / 1.055f, 2.4f); }
 static float lum(const float *c) { return 0.2126f * lin(c[0]) + 0.7152f * lin(c[1]) + 0.0722f * lin(c[2]); }
 static float contraste(float t, float g, float b, const float *fundo) {
@@ -22,6 +22,16 @@ int main(void) {
       printf("estilo %d, tinta %d: %.1f:1\n", gfx_sobre_claro, CINZA[i], k);
       assert(k >= 4.5f);
     }
+  {   /* Hub: verde, vermelho e ambar de estado passam de 4,5:1 no papel claro */
+    static const unsigned E[4] = { NV_C_STATUS_GREEN, NV_C_STATUS_RED, NV_C_STATUS_YELLOW, NV_C_AMBER };
+    gfx_sobre_claro = 1; gfx_foco_sem_sombra = 1;
+    for (int k = 0; k < 4; k++) {
+      float r = GFX_TOK_R(E[k]), g = GFX_TOK_G(E[k]), b = GFX_TOK_B(E[k]), a = 1;
+      gfx_tinta_sobre_claro(0, &r, &g, &b, &a);
+      assert(contraste(r, g, b, FUNDO[1]) >= 4.5f);
+    }
+    gfx_foco_sem_sombra = 0;
+  }
   { float r = .95f, g = .95f, b = .94f, a = .7f; gfx_sobre_claro = 1; gfx_tinta_sobre_claro(0, &r, &g, &b, &a);
     float r2 = r, g2 = g, b2 = b, a2 = a; gfx_tinta_sobre_claro(0, &r2, &g2, &b2, &a2);
     assert(r < .1f && r2 == r && g2 == g && b2 == b && a2 == a); }   // a segunda passada nao muda nada

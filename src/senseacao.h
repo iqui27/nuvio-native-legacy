@@ -18,6 +18,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "sensepeca.h"
 
 #define SENSE_BLOCOS_MAX    4
 #define SENSE_FATOS_MAX     16
@@ -121,8 +122,11 @@ typedef struct {
   char acaoUndoId[64];
 } SenseBloco;
 
+typedef enum { SENSE_VAZIO_NENHUM = 0, SENSE_VAZIO_SEM_PAR, SENSE_VAZIO_NAO_SEI, SENSE_VAZIO_CARREGANDO, SENSE_VAZIO_PERFIL } SenseVazio;
+
 typedef struct {
   uint64_t   geracao;
+  int        vazio;            // SenseVazio: por que nao ha titulos (0 = ha resposta)
   char       intencao[32];
   char       fala[280];
   int        usouServidor;
@@ -134,6 +138,9 @@ typedef struct {
   int        undoDisponivel;
   int        undoDesfeito;
   char       undoResumo[160];
+  // Series, pessoas e sagas (Fluxo 13, 18 e 19): com `peca.tipo` a Dock desenha a peca, e os blocos
+  // acima trazem a mesma resposta para quem nao a desenha.
+  PecaResposta peca;
 } SenseResposta;
 
 void        senseacao_iniciar(void);
@@ -142,6 +149,14 @@ void        senseacao_cancelar(void);
 void        senseacao_limpar(void);
 
 uint64_t    senseacao_pedir(const char *frase);
+// O mesmo pedido ja entendido: a pessoa escolhida em "Qual Chris?", outra ordem, a fileira do que esta
+// na tela. `p->frase` e o que aparece no campo.
+uint64_t    senseacao_pedir_peca(const PecaPedido *p);
+// Voltar: poe de novo no ar uma peca que ja tinha chegado, sem consultar nada.
+uint64_t    senseacao_repor_peca(const PecaResposta *p);
+// 1 = o pedido em andamento procura uma peca; 2 = a peca ja esta pronta (nada saiu da TV).
+// `out` recebe o que foi pedido.
+int         senseacao_peca_pensando(PecaPedido *out);
 // Janela de tempo informada nesta sessao (segundos; 0 = nenhuma ou invalida
 // para o perfil/sessao atuais). So uma frase explicita a define (D8-13).
 int  senseacao_janela_segundos(void);

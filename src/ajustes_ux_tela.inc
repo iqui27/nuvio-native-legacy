@@ -441,6 +441,9 @@ static const Item TELA[] = {
         OPC(AJ_HERO_ANO),
         OPC(AJ_HERO_DURACAO),
         OPC(AJ_HERO_PASTA_DETALHES),
+    SUB("Cartões", "O acabamento e a forma dos cartões da Home.", "aj_rectangle-horizontal", "cartoes"),
+        OPC(AJ_CARTAO_ACAB),
+        OPC(AJ_CARTAO_FORMA),
     SUB("Fileiras", "Quais aparecem, e em que ordem.", "aj_rows-3", ""),
       GRU("Ordem e espaço", "Quantas fileiras e o respiro entre elas.", "aj_arrow-up-down", "fileiras"),
         OPC(AJ_FIL_ORDEM),
@@ -613,7 +616,6 @@ static const Item TELA[] = {
         OPC(AJ_EXPANDIR),
         OPC(AJ_EXPANDIR_ATRASO),
         OPC(AJ_MENU_CARTAZ),
-        OPC(AJ_CARTAO_ACAB),
         OPCA(AJ_GRAD_CLASSICO),
         OPCA(AJ_MURAL_TITULOS),
     SUB("Forma", "Largura, cantos e profundidade.", "aj_square", "forma"),
@@ -730,6 +732,8 @@ static const Item TELA[] = {
 #if defined(NV_ANDROID)
         OPC(AJ_TV_HOME),
 #endif
+    SUB("Equipamentos e capacidades", "Saída de áudio, formatos, tela e acessórios.", "aj_audio-lines", "equipamentos"),
+        OPC(AJ_EQUIPAMENTOS),
     MAIS(),
   SEC("Sobre e ajuda", "Aprender, atualizar e pedir ajuda.", "aj_info"),
     SUB("Ajuda", "Guia, novidades e teclas do controle.", "aj_book-open", "ajuda"),

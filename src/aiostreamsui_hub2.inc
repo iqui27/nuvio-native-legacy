@@ -54,6 +54,22 @@ static float hubToggleKickerAlfa(const HubToggleAnim *anim) {
   return anim ? hubMovClamp(anim->kickerAlfa, 0.0f, 1.0f) : 1.0f;
 }
 
+/* Botao escuro no trilho branco (ligado), branco no trilho apagado. Sobre a linha em foco o trilho
+ * inverte sozinho, e o botao precisa ir junto. `troca` >= 0: reduzido, um some e o outro aparece. */
+static void hubToggleBotao(float x, float y, float troca, float dx, float val, float a) {
+  GfxRect t = {x, y, HUB_TOGGLE_W, HUB_TOGGLE_H};
+  const int claro = gfx_foco_dentro(t) == 1;
+  for (int i = 0; i < 2; i++) {   /* 0 = desligado, 1 = ligado */
+    float o = troca >= 0.0f ? (i ? troca : 1.0f - troca) : ((val >= 0.5f) == i ? 1.0f : 0.0f);
+    GfxRect k = {x + HUB_TOGGLE_PAD_X + (troca >= 0.0f ? (i ? HUB_MOV_TOGGLE_TRAVEL_PX : 0.0f) : dx), y + HUB_TOGGLE_PAD_Y,
+                 HUB_TOGGLE_KNOB_D, HUB_TOGGLE_KNOB_D};
+    if (o <= 0.002f) continue;
+    if (i && claro) {   /* o degrade nao troca de tinta sobre o foco */
+      const unsigned c = (NV_C_TEXT_PRIMARY & ~255u) | (unsigned)(anim_clamp(o * a, 0.0f, 1.0f) * 255.0f + 0.5f);
+      gfx_degrade(k, HUB_TOGGLE_KNOB_D * 0.5f, 0, 2, (const float[2]){0.0f, 1.0f}, (const unsigned[2]){c, c});
+    } else hubCor(k, NV_R_PILL, i ? NV_C_AJ_FOCO_TINTA : NV_C_TEXT_PRIMARY, o * a);
+  }
+}
 static void hubToggleDesenhar(const HubToggleAnim *anim, uint32_t id,
                               float x, float y, int ligado,
                               int travado, int desabilitado, float alpha) {
@@ -67,53 +83,27 @@ static void hubToggleDesenhar(const HubToggleAnim *anim, uint32_t id,
   float dim = desabilitado ? 0.38f : 1.0f;
   GfxRect tr = {tx, y, HUB_TOGGLE_W, HUB_TOGGLE_H};
 
+  /* A palavra ao lado: a cor do interruptor nao e a unica a dizer o estado. */
+  if (!desabilitado) hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n(ligado ? "Ligado" : "Desligado"),
+                                 x - 16.0f, y + 5.0f, 150.0f, NV_C_GLASS_MUT, a, 1);
   unsigned tokOff = vid ? NV_C_GLASS_KEY : NV_C_SOLID_KEY;
-  unsigned tokOn  = vid ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON;
-  unsigned tokRim = vid ? NV_C_STROKE_SOFT : NV_C_ISLAND_SOLID_STROKE;
+  unsigned tokOn  = NV_C_TEXT_PRIMARY;
 
   hubCor(tr, NV_R_PILL, tokOff, a * dim);
   if (val > 0.002f) {
     hubCor(tr, NV_R_PILL, tokOn, a * dim * val);
   }
-  hubAnel(tr, NV_R_PILL, 1.5f, tokRim, a * dim * (0.65f + 0.35f * val));
-  if (val > 0.002f) {
-    hubAnel(tr, NV_R_PILL, 1.0f, NV_C_GLASS_FG_55, a * dim * 0.45f * val);
-  }
 
-  float knobY = y + HUB_TOGGLE_PAD_Y;
-  float knobLockMul = travado ? 0.56f : 1.0f;
-  if (red && anim && val > 0.002f && val < 0.998f) {
-    /* Modo reduzido (MV-03): troca por alfa 120 ms linear, sem deslize horizontal. */
-    GfxRect kOff = {tx + HUB_TOGGLE_PAD_X, knobY, HUB_TOGGLE_KNOB_D, HUB_TOGGLE_KNOB_D};
-    GfxRect kOn  = {tx + HUB_TOGGLE_PAD_X + HUB_MOV_TOGGLE_TRAVEL_PX, knobY,
-                    HUB_TOGGLE_KNOB_D, HUB_TOGGLE_KNOB_D};
-    hubCor(kOff, NV_R_PILL, NV_C_GLASS_FG_45, a * dim * knobLockMul * (1.0f - val));
-    hubCor(kOn,  NV_R_PILL, NV_C_TEXT_PRIMARY, a * dim * knobLockMul * val);
-  } else {
-    float dx = anim ? hubToggleKnobDx(anim, id, ligado, red)
-                    : (ligado ? HUB_MOV_TOGGLE_TRAVEL_PX : 0.0f);
-    GfxRect knob = {tx + HUB_TOGGLE_PAD_X + dx, knobY, HUB_TOGGLE_KNOB_D, HUB_TOGGLE_KNOB_D};
-    unsigned knobTok = (val >= 0.5f) ? NV_C_TEXT_PRIMARY : NV_C_GLASS_FG_45;
-    float knobA = a * dim * knobLockMul * (0.62f + 0.38f * val);
-    hubCor(knob, NV_R_PILL, knobTok, knobA);
-  }
+  hubToggleBotao(tx, y, red && anim ? val : -1.0f,
+                 anim ? hubToggleKnobDx(anim, id, ligado, red) : (ligado ? HUB_MOV_TOGGLE_TRAVEL_PX : 0.0f), val,
+                 a * dim * (travado ? 0.62f : 1.0f));
 }
 
-/* ============================================================================
- * Helpers internos compartilhados por HUB-2 (cartoes de fatos, texto, cores)
- * ============================================================================ */
-
-static void hub2UpperLabel(const char *src, char *dst, size_t cap) {
+static void hub2RotuloGrupo(const char *src, char *dst, size_t cap) {
   if (!dst || !cap) return;
   dst[0] = '\0';
   if (!src || !src[0]) return;
-  size_t i = 0;
-  for (; src[i] && i + 1 < cap; i++) {
-    unsigned char c = (unsigned char)src[i];
-    if (c >= 'a' && c <= 'z') dst[i] = (char)(c - 'a' + 'A');
-    else dst[i] = (char)c;
-  }
-  dst[i] = '\0';
+  snprintf(dst, cap, "%s", src);
 }
 
 static unsigned hub2AddonCorTok(const char *key) {
@@ -179,7 +169,6 @@ static void hub2AddonTileDesenhar(const AioMarketplacePreset *mp, float x, float
   const char *key = (mp && mp->type[0]) ? mp->type : (mp ? mp->name : "");
   unsigned tok = hub2AddonCorTok(key);
   hubCor(r, NV_R_COMPACT, tok, alpha * 0.42f);
-  hubAnel(r, NV_R_COMPACT, 1.0f, tok, alpha * 0.55f);
   const char *ic = hub2PresetIcone(mp);
   if (ic) {
     float isz = d * 0.52f;
@@ -215,24 +204,14 @@ static float hub2FatosCaixaDesenhar(float x, float y, float w,
                                     const unsigned *valToks,
                                     int nLinhas, float alpha) {
   if (nLinhas <= 0) return 0.0f;
-  float rowH = 52.0f;
-  float padV = 6.0f;
-  float h = padV * 2.0f + (float)nLinhas * rowH;
-  hubCardSurface((GfxRect){x, y, w, h}, NV_R_CARD, alpha);
-  TxtEstilo kEst = hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT);
-  TxtEstilo vEst = hubPapel(NV_TXT_BODY_L_SIZE, NV_TXT_BODY_L_WEIGHT);
+  const float rowH = 38.0f;
+  TxtEstilo kEst = hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), vEst = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
   for (int i = 0; i < nLinhas; i++) {
-    float ry = y + padV + (float)i * rowH;
-    if (i > 0) {
-      hubCor((GfxRect){x + 22.0f, ry, w - 44.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, alpha);
-    }
-    hubTxtBruta(kEst, chaves[i] ? chaves[i] : "", x + 22.0f, ry + 16.0f,
-                172.0f, NV_C_TEXT_MUTED, alpha, 0);
-    unsigned vt = (valToks && valToks[i]) ? valToks[i] : NV_C_TEXT_PRIMARY;
-    hubTxtBruta(vEst, valores[i] ? valores[i] : "", x + 206.0f, ry + 12.0f,
-                w - 228.0f, vt, alpha, 0);
+    float ry = y + (float)i * rowH;
+    hubTxtBruta(kEst, chaves[i] ? chaves[i] : "", x, ry + 2.0f, 166.0f, NV_C_TEXT_MUTED, alpha, 0);
+    hubTxtBruta(vEst, valores[i] ? valores[i] : "", x + 172.0f, ry, w - 172.0f, (valToks && valToks[i]) ? valToks[i] : NV_C_TEXT_PRIMARY, alpha, 0);
   }
-  return h;
+  return (float)nLinhas * rowH;
 }
 
 static void hub2PopUtf8Char(char *s) {
@@ -627,7 +606,7 @@ static int hub2MpAtivarPresetFocado(Uint32 agora) {
     startCustomAddonInput();
     return 1;
   }
-  char elem[1024];
+  char elem[8192];
   if (buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem)) {
     int pos = editArrCount("presets");
     if (editArrInsertRaw("presets", pos, elem)) {
@@ -966,13 +945,38 @@ static void hub2MpPtrClick(int area, int idx) {
   }
 }
 
+/* As fichas da instancia, acesas so as que o filtro ou a busca deixam passar. cat -1 = o que a lista mostra. */
+static void hub2MpCenaGrade(int cat, float alpha) {
+  const AioStatusCatalog *sc = editState.statusCat;
+  if (!sc || !sc->loaded || sc->nPresets <= 0) return;
+  HubPeca *p = hubPeca(HP_GRADE);
+  int aceso = 0;
+  p->num = (float)sc->nPresets;
+  if (cat >= 0) {
+    for (int i = 0; i < sc->nPresets && i < 256; i++) {
+      if (cat > 0 && !hubStrEqCi(sc->presets[i].category, hub2MpCatRotulo(cat))) continue;
+      p->mapa[i >> 3] |= (unsigned char)(1u << (i & 7)); aceso++;
+    }
+    snprintf(p->icone, sizeof p->icone, "%s", hub2MpCatIcone(cat, cat > 0 ? hub2Mp.filtro.categorias[cat].nome : NULL) + 3);
+    snprintf(p->t1, sizeof p->t1, "/ %d · %s", sc->nPresets, hub2MpCatRotulo(cat));
+  } else {
+    for (int i = 0; i < hub2Mp.filtro.nFiltrados; i++) {
+      const AioMarketplacePreset *mp = hub2MpPresetVisivel(i);
+      ptrdiff_t k = mp ? mp - sc->presets : -1;
+      if (k >= 0 && k < 256) { p->mapa[k >> 3] |= (unsigned char)(1u << (k & 7)); aceso++; }
+    }
+    snprintf(p->t2, sizeof p->t2, "%.40s", hub2Mp.consulta[0] ? hub2Mp.consulta : " ");
+    snprintf(p->t1, sizeof p->t1, i18n("%d de %d"), aceso, sc->nPresets);
+  }
+  hubCenaDesenhar(p, alpha);
+}
 static void hub2MpDesenharEsqueleto(float alpha) {
   float lx = HUB_LIST_X + 36.0f;
   float lw = HUB_LIST_W - 72.0f;
-  float rx = HUB_INSP_X + 36.0f;
-  float rw = HUB_INSP_W - 72.0f;
+  float rx = HUB_INSP_X + HUB_INSP_PAD;
+  float rw = HUB_INSP_W - 2.0f * HUB_INSP_PAD;
 
-  hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n("Marketplace"),
+  hubTxt(HUB_TITULO, i18n("Marketplace"),
          lx, 152.0f, lw, NV_C_TEXT_PRIMARY, alpha, 0);
   hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
          i18n("Carregando a lista da sua instância…"),
@@ -986,7 +990,7 @@ static void hub2MpDesenharEsqueleto(float alpha) {
     cx += chipWidths[i] + 10.0f;
   }
 
-  hubTxt(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("CARREGANDO"),
+  hubTxt(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("CARREGANDO")),
          lx, 318.0f, lw, NV_C_TEXT_DIM, alpha, 0);
   for (int i = 0; i < 6; i++) {
     float ry = 352.0f + (float)i * 84.0f;
@@ -998,26 +1002,32 @@ static void hub2MpDesenharEsqueleto(float alpha) {
   }
 
   /* Inspetor direito (HM-04): titulo + pilula de estado jdivB. */
-  hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n("Marketplace"),
-         rx, 152.0f, rw, NV_C_TEXT_PRIMARY, alpha, 0);
+  {
+    HubPeca *p = hubPeca(HP_GRADE);
+    p->num = 64; p->est = 1;
+    snprintf(p->t1, sizeof p->t1, "%s", i18n("Carregando a lista da sua instância…"));
+    hubCenaDesenhar(p, alpha);
+  }
+  hubTxt(HUB_TITULO, i18n("Marketplace"),
+         rx, hubInspY, rw, NV_C_TEXT_PRIMARY, alpha, 0);
   char dom[128], statusPill[224];
   hubHostCurto(host[0] ? host : snap.host, dom, sizeof dom);
   snprintf(statusPill, sizeof statusPill, "%s · %s", dom, i18n("Lendo /api/v1/status…"));
-  hubSelo(rx, 214.0f, statusPill, NV_C_TEXT_DIM, 1, NV_C_TEXT_SECONDARY, hubChipTok(), alpha, 0, 1);
+  hubSelo(rx, hubInspY + 56.0f, statusPill, NV_C_TEXT_DIM, 1, NV_C_TEXT_SECONDARY, hubChipTok(), alpha, 0, 1);
   if (!hubPerguntaOpen) {
     const char *k[] = {"Voltar"}, *l[] = {"Add-ons e serviços"};
-    plrui_dicas(k, l, 1, rx, 952.0f, 0, alpha);
+    hubDicas(k, l, 1, rx, 952.0f, 0, alpha);
   }
 }
 
 static void hub2MpDesenharErro(float alpha) {
   float lx = HUB_LIST_X + 36.0f;
   float lw = HUB_LIST_W - 72.0f;
-  float rx = HUB_INSP_X + 36.0f;
-  float rw = HUB_INSP_W - 72.0f;
+  float rx = HUB_INSP_X + HUB_INSP_PAD;
+  float rw = HUB_INSP_W - 2.0f * HUB_INSP_PAD;
   float cx = HUB_LIST_X + HUB_LIST_W * 0.5f;
 
-  hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n("Marketplace"),
+  hubTxt(HUB_TITULO, i18n("Marketplace"),
          lx, 152.0f, lw, NV_C_TEXT_PRIMARY, alpha, 0);
 
   /* Estado hMMUV centrado na Ilha 2 (HM-05) com CTA magenta (Gate R1 G3). */
@@ -1041,28 +1051,27 @@ static void hub2MpDesenharErro(float alpha) {
   float bx = cx - bw * 0.5f;
   GfxRect br = {bx, 526.0f, bw, 56.0f};
   int ctaFoc = (hub2Mp.focoArea == HUB2_MP_AREA_LISTA);
-  if (ctaFoc) {
-    float ar, ag, ab;
-    ajustes_acento(&ar, &ag, &ab);
-    gfx_cor(br, hubRaio(br.h, NV_R_PILL), ar, ag, ab, alpha);
-    if (!hubPerguntaOpen) hubAnel(br, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.92f * alpha);
-  } else {
-    hubCor(br, NV_R_PILL, hubChipTok(), alpha);
-  }
+  hubCor(br, NV_R_PILL, hubChipTok(), alpha);
+  if (ctaFoc) hubFocusSurface(br, NV_R_PILL, 1.0f, alpha, !hubPerguntaOpen);
   gfx_icone((GfxRect){br.x + 22.0f, br.y + 17.0f, 22.0f, 22.0f}, "aj_rotate-cw",
             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha);
   hubTxtBruta(bEst, ctaLbl, br.x + 54.0f, br.y + 15.0f, bw - 68.0f, NV_C_TEXT_PRIMARY, alpha, 0);
   ponteiro_alvo(br.x, br.y, br.w, br.h, hub2MpPtrFocus, hub2MpPtrClick, HUB2_MP_AREA_LISTA, 0);
 
   /* Inspetor direito (HM-05). */
-  hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n("Marketplace"),
-         rx, 152.0f, rw, NV_C_TEXT_PRIMARY, alpha, 0);
+  {
+    HubPeca *p = hubPeca(HP_FALHA);
+    if (hub2Mp.ultimoHttp > 0) snprintf(p->t1, sizeof p->t1, "HTTP %d", hub2Mp.ultimoHttp);
+    hubCenaDesenhar(p, alpha);
+  }
+  hubTxt(HUB_TITULO, i18n("Marketplace"),
+         rx, hubInspY, rw, NV_C_TEXT_PRIMARY, alpha, 0);
   {
     float prevA = gfx_opacidade_grupo;
     gfx_opacidade_grupo = prevA * 0.78f * alpha;
     blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT),
                 i18n("Sem a lista da instância, só dá para adicionar um add-on pelo link do manifesto."),
-                rx, 208.0f, rw, 28.0f, 3);
+                rx, hubInspY + 48.0f, rw, 28.0f, 3);
     gfx_opacidade_grupo = prevA;
   }
   char vErr[64], vTent[48];
@@ -1075,13 +1084,14 @@ static void hub2MpDesenharErro(float alpha) {
   snprintf(vTent, sizeof vTent, i18n("%d de %d"), hub2Mp.tentativas > 0 ? hub2Mp.tentativas : 1, 3);
   const char *fChaves[2] = {i18n("Último erro"), i18n("Tentativas")};
   const char *fVals[2] = {vErr, vTent};
-  (void)hub2FatosCaixaDesenhar(rx, 294.0f, rw, fChaves, fVals, NULL, 2, alpha);
+  (void)hub2FatosCaixaDesenhar(rx, hubInspY + 124.0f, rw, fChaves, fVals, NULL, 2, alpha);
 
   /* Acao de fallback: Add-on personalizado (URL). */
   int ro = hubReadOnlyWgt();
   const char *fbLbl = i18n("Add-on personalizado (URL)");
   float fbw = largura(bEst, fbLbl) + 74.0f;
-  GfxRect fbr = {rx, 856.0f, fbw, 52.0f};
+  GfxRect fbr = {rx, 868.0f, fbw, 52.0f};
+  hubCor(fbr, NV_R_PILL, hubChipTok(), alpha);
   int fbFoc = (hub2Mp.focoArea == HUB2_MP_AREA_INSPETOR);
   if (fbFoc) hubFocusSurface(fbr, NV_R_PILL, 1.0f, alpha, !hubPerguntaOpen);
   gfx_icone((GfxRect){fbr.x + 18.0f, fbr.y + 15.0f, 22.0f, 22.0f}, ro ? "aj_lock" : "aj_link",
@@ -1093,7 +1103,7 @@ static void hub2MpDesenharErro(float alpha) {
   if (!hubPerguntaOpen) {
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {fbFoc ? "Add-on personalizado (URL)" : "Tentar de novo", "Add-ons e serviços"};
-    plrui_dicas(k, l, 2, rx, 952.0f, 0, alpha);
+    hubDicas(k, l, 2, rx, 952.0f, 0, alpha);
   }
 }
 
@@ -1180,15 +1190,8 @@ static void hub2MpDesenharBarraTopo(float alpha, int totalPresets) {
     int isFoc = (hub2Mp.focoArea == HUB2_MP_AREA_CHIPS && hub2Mp.filtro.chipFocado == i);
     int isAct = (hub2Mp.filtro.categoriaAtiva == i);
 
-    if (isFoc && isAct) {
-      /* MV-04 / HM-07: nflOs foco selecionada = pilula de acento + anel 2 px. */
-      float ar, ag, ab;
-      ajustes_acento(&ar, &ag, &ab);
-      gfx_cor(cr, hubRaio(cr.h, NV_R_PILL), ar, ag, ab, alpha);
-      if (!hubPerguntaOpen) hubAnel(cr, NV_R_PILL, 2.0f, NV_C_TEXT_PRIMARY, 0.92f * alpha);
-    } else if (isFoc) {
-      /* Focado sem estar aplicado: superficie de foco + anel 2 px. */
-      hubCor(cr, NV_R_PILL, hubChipTok(), alpha);
+    if (isFoc) {
+      hubCor(cr, NV_R_PILL, isAct ? hubSegOnTok() : hubChipTok(), alpha);
       hubFocusSurface(cr, NV_R_PILL, 1.0f, alpha, !hubPerguntaOpen);
     } else if (isAct) {
       /* Aplicado em repouso: seg-on sem anel. */
@@ -1223,15 +1226,15 @@ static void hub2MpDesenharBarraTopo(float alpha, int totalPresets) {
 static void hub2MpDesenharConteudo(float alpha) {
   float lx = HUB_LIST_X + 36.0f;
   float lw = HUB_LIST_W - 72.0f;
-  float rx = HUB_INSP_X + 36.0f;
-  float rw = HUB_INSP_W - 72.0f;
+  float rx = HUB_INSP_X + HUB_INSP_PAD;
+  float rw = HUB_INSP_W - 2.0f * HUB_INSP_PAD;
   const AioStatusCatalog *cat = editState.statusCat;
   int totalPresets = (cat && cat->loaded) ? cat->nPresets : 0;
   int red = hubReduzido();
   int ro = hubReadOnlyWgt();
 
   /* Cabecalho Ilha 2. */
-  hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n("Marketplace"),
+  hubTxt(HUB_TITULO, i18n("Marketplace"),
          lx, 152.0f, lw, NV_C_TEXT_PRIMARY, alpha, 0);
   char sub[192];
   if (hub2Mp.buscaAberta || hub2Mp.consulta[0]) {
@@ -1247,8 +1250,8 @@ static void hub2MpDesenharConteudo(float alpha) {
              i18n("%d add-ons da sua instância. O que você adicionar entra no rascunho."),
              totalPresets);
   }
-  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), sub,
-              lx, 204.0f, lw, NV_C_GLASS_MUT, alpha, 0);
+  hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), sub,
+              lx, 198.0f, lw, NV_C_GLASS_MUT, alpha, 0);
 
   hub2MpDesenharBarraTopo(alpha, totalPresets);
 
@@ -1279,7 +1282,6 @@ static void hub2MpDesenharConteudo(float alpha) {
       GfxRect br = {cx - bw * 0.5f, 560.0f, bw, 52.0f};
       int btnFoc = (hub2Mp.focoArea == HUB2_MP_AREA_LISTA);
       hubCor(br, NV_R_PILL, hubChipTok(), listAlpha);
-      hubAnel(br, NV_R_PILL, 1.0f, hubStrokeTok(), 0.72f * listAlpha);
       if (btnFoc) hubFocusSurface(br, NV_R_PILL, 1.0f, listAlpha, !focoBloq);
       gfx_icone((GfxRect){br.x + 20.0f, br.y + 15.0f, 20.0f, 20.0f}, "aj_x",
                 GFX_TOK_RGB(NV_C_TEXT_PRIMARY), listAlpha);
@@ -1288,30 +1290,31 @@ static void hub2MpDesenharConteudo(float alpha) {
     }
 
     /* Inspetor direito (HM-03): Busca no Marketplace. */
-    hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n("Busca no Marketplace"),
-           rx, 152.0f, rw, NV_C_TEXT_PRIMARY, alpha, 0);
+    hub2MpCenaGrade(-1, alpha);
+    hubTxt(HUB_TITULO, i18n("Busca no Marketplace"),
+           rx, hubInspY, rw, NV_C_TEXT_PRIMARY, alpha, 0);
     {
       float prevA = gfx_opacidade_grupo;
       gfx_opacidade_grupo = prevA * 0.78f * alpha;
       blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT),
                   i18n("A busca olha nome, descrição e categoria. Os filtros continuam valendo."),
-                  rx, 208.0f, rw, 28.0f, 3);
+                  rx, hubInspY + 48.0f, rw, 28.0f, 3);
       gfx_opacidade_grupo = prevA;
     }
     char dispBuf[24];
     snprintf(dispBuf, sizeof dispBuf, "%d", totalPresets);
     const char *fChaves[2] = {i18n("Categoria"), i18n("Disponíveis")};
     const char *fVals[2] = {hub2MpCatRotulo(hub2Mp.filtro.categoriaAtiva), dispBuf};
-    (void)hub2FatosCaixaDesenhar(rx, 294.0f, rw, fChaves, fVals, NULL, 2, alpha);
+    (void)hub2FatosCaixaDesenhar(rx, hubInspY + 124.0f, rw, fChaves, fVals, NULL, 2, alpha);
     if (!hubPerguntaOpen) {
       if (hub2Mp.focoArea == HUB2_MP_AREA_LISTA) {
         const char *k[] = {"OK", "Voltar"};
         const char *l[] = {"Limpar busca", "Sair da busca"};
-        plrui_dicas(k, l, 2, rx, 952.0f, 0, alpha);
+        hubDicas(k, l, 2, rx, 952.0f, 0, alpha);
       } else {
         const char *k[] = {"OK", "▼", "Voltar"};
         const char *l[] = {"Digitar", "Limpar busca", "Sair da busca"};
-        plrui_dicas(k, l, 3, rx, 952.0f, 0, alpha);
+        hubDicas(k, l, 3, rx, 952.0f, 0, alpha);
       }
     }
     return;
@@ -1320,10 +1323,6 @@ static void hub2MpDesenharConteudo(float alpha) {
   /* Ilha 2: lista filtrada com cabecalhos de categoria. */
   float listTop = 318.0f;
   float listFim = HUB_ISLAND_Y + HUB_ISLAND_H - 22.0f;
-  if (toastTexto[0]) {
-    float tf = HUB_TOAST_BASE_Y - HUB_TOAST_H - 16.0f;
-    if (tf < listFim) listFim = tf;
-  }
   float rxList = HUB_LIST_X + 18.0f;
   float rwList = HUB_LIST_W - 36.0f;
   float y = 0.0f;
@@ -1347,14 +1346,14 @@ static void hub2MpDesenharConteudo(float alpha) {
     } else if (hub2Mp.filtro.categoriaAtiva > 0) {
       if (i == 0) {
         showHdr = 1;
-        hub2UpperLabel(hub2MpCatRotulo(hub2Mp.filtro.categoriaAtiva), hdrTxt, sizeof hdrTxt);
+        hub2RotuloGrupo(hub2MpCatRotulo(hub2Mp.filtro.categoriaAtiva), hdrTxt, sizeof hdrTxt);
       }
     } else {
       const char *catNm = mp->category[0] ? mp->category : i18n("Fontes");
       if (!lastCat[0] || !hubStrEqCi(lastCat, catNm)) {
         snprintf(lastCat, sizeof lastCat, "%s", catNm);
         showHdr = 1;
-        hub2UpperLabel(catNm, hdrTxt, sizeof hdrTxt);
+        hub2RotuloGrupo(catNm, hdrTxt, sizeof hdrTxt);
       }
     }
 
@@ -1399,19 +1398,17 @@ static void hub2MpDesenharConteudo(float alpha) {
 
     int inDraft = !mp->disabled && hub2MpTipoNoRascunho(mp->type);
     if (mp->disabled) {
-      float bw = hubSelo(dirX, rr.y + 24.0f, i18n("Desativado pela instância"),
-                         0, 0, NV_C_TEXT_MUTED, hubChipTok(), ra * 0.90f, 1, 1);
+      float bw = hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), i18n("Desativado pela instância"), dirX, rr.y + 28.0f, 260.0f, NV_C_GLASS_MUT, ra * 0.90f, 1);
       dirX -= bw + 12.0f;
     } else if (inDraft) {
-      TxtEstilo dEst = hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT);
+      TxtEstilo dEst = hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT);
       const char *dLbl = i18n("No rascunho");
       float dw = hubTxtBruta(dEst, dLbl, dirX, rr.y + 29.0f, 150.0f, NV_C_GLASS_MUT, ra, 1);
       gfx_icone((GfxRect){dirX - dw - 24.0f, rr.y + 30.0f, 18.0f, 18.0f}, "aj_check",
                 hubR(NV_C_STATUS_GREEN), hubG(NV_C_STATUS_GREEN), hubB(NV_C_STATUS_GREEN), ra);
       dirX -= dw + 34.0f;
     } else if (mp->builtin) {
-      float bw = hubSelo(dirX, rr.y + 24.0f, i18n("Nativo"),
-                         0, 0, NV_C_TEXT_PRIMARY, hubChipTok(), ra, 1, 1);
+      float bw = hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT), i18n("Nativo"), dirX, rr.y + 28.0f, 260.0f, NV_C_GLASS_MUT, ra, 1);
       dirX -= bw + 12.0f;
     }
 
@@ -1457,8 +1454,9 @@ static void hub2MpDesenharConteudo(float alpha) {
         if (hub2MpTipoNoRascunho(cat->presets[i].type)) draftNaCat++;
       }
     }
-    hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), catNome,
-                rx, 152.0f, rw, NV_C_TEXT_PRIMARY, alpha, 0);
+    hub2MpCenaGrade(cf, alpha);
+    hubTxtBruta(HUB_TITULO, catNome,
+                rx, hubInspY, rw, NV_C_TEXT_PRIMARY, alpha, 0);
     {
       char catDesc[192];
       if (cf > 0) {
@@ -1471,7 +1469,7 @@ static void hub2MpDesenharConteudo(float alpha) {
                  totalPresets);
       }
       hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), catDesc,
-                  rx, 208.0f, rw, NV_C_GLASS_MUT, alpha, 0);
+                  rx, hubInspY + 48.0f, rw, NV_C_GLASS_MUT, alpha, 0);
     }
     char fltVal[96], pairBuf[32], drfBuf[24];
     snprintf(pairBuf, sizeof pairBuf, i18n("%d de %d"), catTotal, totalPresets);
@@ -1479,17 +1477,17 @@ static void hub2MpDesenharConteudo(float alpha) {
     snprintf(drfBuf, sizeof drfBuf, "%d", draftNaCat);
     const char *fChaves[2] = {i18n("Filtro"), i18n("No rascunho")};
     const char *fVals[2] = {fltVal, drfBuf};
-    (void)hub2FatosCaixaDesenhar(rx, 266.0f, rw, fChaves, fVals, NULL, 2, alpha);
+    (void)hub2FatosCaixaDesenhar(rx, hubInspY + 96.0f, rw, fChaves, fVals, NULL, 2, alpha);
 
     if (!hubPerguntaOpen) {
       if (cf != hub2Mp.filtro.categoriaAtiva) {
         const char *k[] = {"OK", "◀ ▶", "▼", "Voltar"};
         const char *l[] = {"Filtro", "Categorias", "Lista", "Add-ons e serviços"};
-        plrui_dicas(k, l, 4, rx, 952.0f, 0, alpha);
+        hubDicas(k, l, 4, rx, 952.0f, 0, alpha);
       } else {
         const char *k[] = {"◀ ▶", "▼", "Voltar"};
         const char *l[] = {"Categorias", "Lista", "Add-ons e serviços"};
-        plrui_dicas(k, l, 3, rx, 952.0f, 0, alpha);
+        hubDicas(k, l, 3, rx, 952.0f, 0, alpha);
       }
     }
     return;
@@ -1499,10 +1497,22 @@ static void hub2MpDesenharConteudo(float alpha) {
   const AioMarketplacePreset *mp = hub2MpPresetVisivel(hub2Mp.focoLinha);
   if (!mp) return;
 
-  hub2AddonTileDesenhar(mp, rx, 150.0f, 56.0f, mp->disabled, alpha);
-  hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT),
-              mp->name[0] ? mp->name : mp->type,
-              rx + 74.0f, 152.0f, rw - 80.0f, NV_C_TEXT_PRIMARY, alpha, 0);
+  {
+    HubPeca *p = hubPeca(HP_ADDON);
+    const char *ic = hub2PresetIcone(mp);
+    p->est = mp->disabled;
+    p->cor = hub2AddonCorTok(mp->type[0] ? mp->type : mp->name);
+    snprintf(p->icone, sizeof p->icone, "%s", ic ? ic + 3 : "puzzle");
+    for (int s = 0; s < mp->nServices && p->n < 3; s++) {
+      char nome[64];
+      if (!mp->supportedServices[s][0]) continue;
+      hubNomeServicoExibicao(mp->supportedServices[s], nome, sizeof nome);
+      hubPecaItem(p, nome[0] ? nome : mp->supportedServices[s], NULL, 0, 1);
+    }
+    if (!p->n) hubPecaItem(p, i18n("Esta TV"), NULL, 0, 1);   /* sem debrid: entrega direto */
+    hubCenaDesenhar(p, alpha);
+  }
+  hubTxtBruta(HUB_TITULO, mp->name[0] ? mp->name : mp->type, rx, hubInspY, rw, NV_C_TEXT_PRIMARY, alpha, 0);
 
   const char *descTxt = mp->description;
   if (mp->disabled) {
@@ -1515,11 +1525,11 @@ static void hub2MpDesenharConteudo(float alpha) {
     float prevA = gfx_opacidade_grupo;
     gfx_opacidade_grupo = prevA * 0.80f * alpha;
     descH = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), descTxt,
-                        rx, 224.0f, rw, 28.0f, 3);
+                        rx, hubInspY + 48.0f, rw, 28.0f, 2);
     gfx_opacidade_grupo = prevA;
   }
 
-  float factsY = 224.0f + (descH > 0.0f ? descH + 22.0f : 18.0f);
+  float factsY = hubInspY + 48.0f + (descH > 0.0f ? descH + 18.0f : 0.0f);
   char resStr[128], typStr[96], origStr[128];
   hub2FormatarRecursosPreset(mp, resStr, sizeof resStr);
   hub2FormatarTiposPreset(mp, typStr, sizeof typStr);
@@ -1529,7 +1539,7 @@ static void hub2MpDesenharConteudo(float alpha) {
     const char *fChaves[3] = {i18n("Estado"), i18n("Recursos"), i18n("Tipos")};
     const char *fVals[3] = {stStr, resStr, typStr};
     unsigned fToks[3] = {NV_C_TEXT_MUTED, NV_C_TEXT_PRIMARY, NV_C_TEXT_PRIMARY};
-    factsY += hub2FatosCaixaDesenhar(rx, factsY, rw, fChaves, fVals, fToks, 3, alpha) + 28.0f;
+    factsY += hub2FatosCaixaDesenhar(rx, factsY, rw, fChaves, fVals, fToks, 3, alpha) + 12.0f;
   } else {
     const char *baseOrig = mp->builtin ? i18n("Nativo da instância") : i18n("Marketplace da instância");
     if (!mp->builtin && cat && cat->version[0]) {
@@ -1539,14 +1549,14 @@ static void hub2MpDesenharConteudo(float alpha) {
     }
     const char *fChaves[3] = {i18n("Recursos"), i18n("Tipos"), i18n("Origem")};
     const char *fVals[3] = {resStr, typStr, origStr};
-    factsY += hub2FatosCaixaDesenhar(rx, factsY, rw, fChaves, fVals, NULL, 3, alpha) + 28.0f;
+    factsY += hub2FatosCaixaDesenhar(rx, factsY, rw, fChaves, fVals, NULL, 3, alpha) + 12.0f;
   }
 
   /* Pilulas de servicos compativeis + overflow +N (HM-01, HM-02). */
   if (!mp->disabled && mp->nServices > 0) {
-    hubTxt(hubPapel(NV_TXT_BODY_L_STRONG_SIZE, NV_TXT_BODY_L_STRONG_WEIGHT),
-           i18n("Serviços compatíveis"), rx, factsY, rw, NV_C_TEXT_PRIMARY, alpha, 0);
-    float py = factsY + 38.0f;
+    hubTxt(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT),
+           i18n("Serviços compatíveis"), rx, factsY, rw, NV_C_TEXT_MUTED, alpha, 0);
+    float py = factsY + 32.0f;
     float px = rx;
     int maxShow = mp->nServices > 4 ? 4 : mp->nServices;
     for (int s = 0; s < maxShow; s++) {
@@ -1577,7 +1587,7 @@ static void hub2MpDesenharConteudo(float alpha) {
 
   /* Botoes de acao no rodape do inspetor. */
   TxtEstilo bEst = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
-  float actY = 856.0f;
+  float actY = 868.0f;
   float bx = rx;
   int inDraft = hub2MpTipoNoRascunho(mp->type);
   const char *act0Lbl = inDraft ? i18n("No rascunho") : i18n("Adicionar ao rascunho");
@@ -1605,6 +1615,7 @@ static void hub2MpDesenharConteudo(float alpha) {
   int act1Foc = (hub2Mp.focoArea == HUB2_MP_AREA_INSPETOR && hub2Mp.inspFoco == 1);
   float w1 = largura(bEst, act1Lbl) + 72.0f;
   GfxRect r1 = {bx, actY, w1, 54.0f};
+  hubCor(r1, NV_R_PILL, hubChipTok(), alpha);
   if (act1Foc) hubFocusSurface(r1, NV_R_PILL, 1.0f, alpha, !focoBloq);
   gfx_icone((GfxRect){r1.x + 18.0f, r1.y + 16.0f, 22.0f, 22.0f}, act1Ic,
             GFX_TOK_RGB(NV_C_TEXT_PRIMARY), alpha * (act1Foc ? 1.0f : 0.85f));
@@ -1618,20 +1629,20 @@ static void hub2MpDesenharConteudo(float alpha) {
       if (hub2Mp.focoLinha + 1 < hub2Mp.filtro.nFiltrados) {
         const char *k[] = {"▼", "Voltar"};
         const char *l[] = {"Próximo add-on", "Add-ons e serviços"};
-        plrui_dicas(k, l, 2, rx, 952.0f, 0, alpha);
+        hubDicas(k, l, 2, rx, 952.0f, 0, alpha);
       } else {
         const char *k[] = {"▲", "Voltar"};
         const char *l[] = {"Add-ons", "Add-ons e serviços"};
-        plrui_dicas(k, l, 2, rx, 952.0f, 0, alpha);
+        hubDicas(k, l, 2, rx, 952.0f, 0, alpha);
       }
     } else if (inSearch) {
       const char *k[] = {"OK", "▲", "Voltar"};
       const char *l[] = {ro ? "Abrir" : "Adicionar", "Campo de busca", "Limpar busca"};
-      plrui_dicas(k, l, 3, rx, 952.0f, 0, alpha);
+      hubDicas(k, l, 3, rx, 952.0f, 0, alpha);
     } else {
       const char *k[] = {"OK", "◀ ▶", "Voltar"};
       const char *l[] = {(inDraft || ro) ? "Abrir" : "Adicionar", "Categorias", "Add-ons e serviços"};
-      plrui_dicas(k, l, 3, rx, 952.0f, 0, alpha);
+      hubDicas(k, l, 3, rx, 952.0f, 0, alpha);
     }
   }
 }
@@ -2142,21 +2153,21 @@ static void hub2ResDesenhar(Uint32 agora) {
 
   float lx = HUB_LIST_X + 36.0f;
   float lw = HUB_LIST_W - 72.0f;
-  float rx = HUB_INSP_X + 36.0f;
-  float rw = HUB_INSP_W - 72.0f;
+  float rx = HUB_INSP_X + HUB_INSP_PAD;
+  float rw = HUB_INSP_W - 2.0f * HUB_INSP_PAD;
   float rowX = HUB_LIST_X + 18.0f;
   float rowW = HUB_LIST_W - 36.0f;
   int ro = hubReadOnlyWgt();
   int ringOk = !hubPerguntaOpen;
 
   /* Cabecalho Ilha 2: nome do preset + posicao no rascunho. */
-  hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT),
+  hubTxtBruta(HUB_TITULO,
               hub2Res.presetName, lx, 148.0f, lw, NV_C_TEXT_PRIMARY, 1.0f, 0);
   char posSub[128];
   int tot = hub2Res.totalAddons > 0 ? hub2Res.totalAddons : 1;
   snprintf(posSub, sizeof posSub, i18n("Add-on do rascunho · posição %d de %d"),
            hub2Res.addonIdx + 1, tot);
-  hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
+  hubTxtBruta(hubPapel(NV_TXT_LABEL_S_SIZE, NV_TXT_BODY_WEIGHT),
               posSub, lx, 198.0f, lw, NV_C_GLASS_MUT, 1.0f, 0);
 
   unsigned ligados = hubChecklistContarLigados(&hub2Res.check);
@@ -2171,10 +2182,10 @@ static void hub2ResDesenhar(Uint32 agora) {
     hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2ResFoco, 0, foc), 1.0f, ringOk);
     disco("aj_power", rr.x + 16.0f, rr.y + 10.0f, 44.0f);
     hubTxt(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Ativado"),
-           rr.x + 76.0f, rr.y + 8.0f, rowW - 176.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+           rr.x + HUB_LINHA_TX, rr.y + 8.0f, rowW - 176.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     hubTxt(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT),
            i18n("Usado nas buscas desta configuração"),
-           rr.x + 76.0f, rr.y + 36.0f, rowW - 176.0f, NV_C_GLASS_MUT, 1.0f, 0);
+           rr.x + HUB_LINHA_TX, rr.y + 36.0f, rowW - 176.0f, NV_C_GLASS_MUT, 1.0f, 0);
     hubToggleDesenhar(&hub2Res.toggleAnim, HUB2_RES_TOG_ENABLED_ID,
                       rr.x + rr.w - HUB_TOGGLE_W - 18.0f, rr.y + (rr.h - HUB_TOGGLE_H) * 0.5f,
                       hub2Res.presetAtivo, ro, 0, 1.0f);
@@ -2183,7 +2194,7 @@ static void hub2ResDesenhar(Uint32 agora) {
   }
 
   /* Grupo RECURSOS + kicker com crossfade 120 ms (MV-03 / HR-01). */
-  hubTxt(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("RECURSOS"),
+  hubTxt(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("RECURSOS")),
          rowX + 18.0f, y, rowW - 220.0f, NV_C_TEXT_DIM, 1.0f, 0);
   {
     float kAlfa = hubToggleKickerAlfa(&hub2Res.toggleAnim);
@@ -2217,13 +2228,12 @@ static void hub2ResDesenhar(Uint32 agora) {
     hubFocusSurface(rr, NV_R_CARD, foco_vivo(&hub2ResFoco, rowIdx, foc), 1.0f, ringOk);
 
     float rowA = sup ? 1.0f : 0.45f;
-    hubCor((GfxRect){rr.x + 16.0f, rr.y + 9.0f, 44.0f, 44.0f}, NV_R_COMPACT, hubKeyTok(), rowA);
-    gfx_icone((GfxRect){rr.x + 27.0f, rr.y + 20.0f, 22.0f, 22.0f}, hub2ResIconeRecurso(i),
+    gfx_icone((GfxRect){rr.x + 20.0f, rr.y + 19.0f, 24.0f, 24.0f}, hub2ResIconeRecurso(i),
               GFX_TOK_RGB(NV_C_GLASS_FG), rowA * 0.90f);
 
     float rightReserve = sup ? (HUB_TOGGLE_W + 36.0f) : 168.0f;
     hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), hub2ResTituloRecurso(i),
-                rr.x + 76.0f, rr.y + 7.0f, rowW - 84.0f - rightReserve,
+                rr.x + HUB_LINHA_TX, rr.y + 7.0f, rowW - 84.0f - rightReserve,
                 sup ? NV_C_TEXT_PRIMARY : NV_C_TEXT_DIM, rowA, 0);
 
     char subBuf[160];
@@ -2235,7 +2245,7 @@ static void hub2ResDesenhar(Uint32 agora) {
       snprintf(subBuf, sizeof subBuf, "%s", hub2ResDescRecurso(i));
     }
     hubTxtBruta(hubPapel(NV_TXT_CAPTION_SIZE, NV_TXT_CAPTION_WEIGHT), subBuf,
-                rr.x + 76.0f, rr.y + 35.0f, rowW - 84.0f - rightReserve,
+                rr.x + HUB_LINHA_TX, rr.y + 35.0f, rowW - 84.0f - rightReserve,
                 NV_C_GLASS_MUT, rowA, 0);
 
     if (sup) {
@@ -2252,7 +2262,7 @@ static void hub2ResDesenhar(Uint32 agora) {
 
   /* Grupo TIPOS DE MIDIA: Filme, Serie, Anime (rTBUI). */
   y += 10.0f;
-  hubTxt(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), i18n("TIPOS DE MÍDIA"),
+  hubTxt(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(i18n("TIPOS DE MÍDIA")),
          rowX + 18.0f, y, rowW - 40.0f, NV_C_TEXT_DIM, 1.0f, 0);
   y += 28.0f;
 
@@ -2268,7 +2278,7 @@ static void hub2ResDesenhar(Uint32 agora) {
 
     disco(kTypeIc[i], rr.x + 16.0f, rr.y + 8.0f, 40.0f);
     hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), kTypeLbl[i],
-                rr.x + 72.0f, rr.y + 15.0f, rowW - 172.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                rr.x + HUB_LINHA_TX, rr.y + 15.0f, rowW - 172.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
     hubToggleDesenhar(&hub2Res.toggleAnim, HUB2_RES_TOG_TYPE_BASE + i,
                       rr.x + rr.w - HUB_TOGGLE_W - 18.0f, rr.y + (rr.h - HUB_TOGGLE_H) * 0.5f,
                       on, isUltimo || ro, 0, 1.0f);
@@ -2291,18 +2301,27 @@ static void hub2ResDesenhar(Uint32 agora) {
   hub2FormatarMaskRecursos(hub2Res.check.suporteMask, declStr, sizeof declStr);
   hub2FormatarMaskRecursos(hub2Res.check.ativosMask, ligStr, sizeof ligStr);
 
+  {
+    HubPeca *p = hubPeca(HP_RECURSOS);
+    for (unsigned i = 0; i < HUB_RES_COUNT; i++) {
+      int tem = hubChecklistRecursoSuportado(&hub2Res.check, i), on = tem && (hub2Res.check.ativosMask & (1u << i)) != 0u;
+      hubPecaItem(p, hub2ResTituloRecurso(i), i18n(!tem ? "Não suportado" : on ? "Ligado" : "Desligado"), (float)tem, on);
+    }
+    p->foco = focoResIdx;
+    hubCenaDesenhar(p, 1.0f);
+  }
   if (isHr03) {
     /* HR-03: recurso nao declarado pelo add-on. */
-    hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT),
+    hubTxtBruta(HUB_TITULO,
                 hub2ResTituloRecurso((unsigned)focoResIdx),
-                rx, 152.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+                rx, hubInspY, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
     char dBuf[256];
     snprintf(dBuf, sizeof dBuf,
              i18n("O %s não declara este recurso no manifesto. Ele aparece para você saber que existe, mas não pode ser ligado aqui."),
              hub2Res.presetName);
     float prevA = gfx_opacidade_grupo;
     gfx_opacidade_grupo = prevA * 0.80f;
-    float dh = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), dBuf, rx, 208.0f, rw, 28.0f, 4);
+    float dh = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), dBuf, rx, (hubInspY + 48.0f), rw, 28.0f, 4);
     gfx_opacidade_grupo = prevA;
 
     char manVal[96], lidoBuf[48];
@@ -2313,12 +2332,12 @@ static void hub2ResDesenhar(Uint32 agora) {
 
     const char *fChaves[2] = {i18n("Declara"), i18n("Manifesto")};
     const char *fVals[2] = {declStr, manVal};
-    (void)hub2FatosCaixaDesenhar(rx, 208.0f + dh + 24.0f, rw, fChaves, fVals, NULL, 2, 1.0f);
+    (void)hub2FatosCaixaDesenhar(rx, (hubInspY + 48.0f) + dh + 20.0f, rw, fChaves, fVals, NULL, 2, 1.0f);
 
     if (!hubPerguntaOpen) {
       const char *k[] = {"▲ ▼", "Voltar"};
       const char *l[] = {"Recursos", "Configurar add-ons"};
-      plrui_dicas(k, l, 2, rx, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, rx, 952.0f, 0, 1.0f);
     }
     return;
   }
@@ -2326,16 +2345,16 @@ static void hub2ResDesenhar(Uint32 agora) {
   if (isHr02) {
     /* HR-02: ultimo recurso ligado travado + aviso curto K3WVV. */
     const char *tit = focoResIdx >= 0 ? hub2ResTituloRecurso((unsigned)focoResIdx) : i18n("Recursos");
-    hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), tit,
-                rx, 152.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    hubTxtBruta(HUB_TITULO, tit,
+                rx, hubInspY, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
     float prevA = gfx_opacidade_grupo;
     gfx_opacidade_grupo = prevA * 0.80f;
     float dh = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT),
                            i18n("É o único recurso ligado. Ligue outro antes de desligar este; um add-on sem recursos não faz nada."),
-                           rx, 208.0f, rw, 28.0f, 3);
+                           rx, (hubInspY + 48.0f), rw, 28.0f, 3);
     gfx_opacidade_grupo = prevA;
 
-    float ay = 208.0f + dh + 22.0f;
+    float ay = (hubInspY + 48.0f) + dh + 22.0f;
     GfxRect warn = {rx, ay, rw, 56.0f};
     hubCardSurface(warn, NV_R_CARD, 1.0f);
     gfx_icone((GfxRect){warn.x + 18.0f, warn.y + 16.0f, 22.0f, 22.0f}, "aj_triangle-alert",
@@ -2352,25 +2371,25 @@ static void hub2ResDesenhar(Uint32 agora) {
     if (!hubPerguntaOpen) {
       const char *k[] = {"▲ ▼", "Voltar"};
       const char *l[] = {"Recursos", "Configurar add-ons"};
-      plrui_dicas(k, l, 2, rx, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, rx, 952.0f, 0, 1.0f);
     }
     return;
   }
 
   if (isHr04) {
     /* HR-04: sem /api/v1/status — aviso + Tentar novamente; nunca apaga opcoes. */
-    hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), i18n("Recursos"),
-           rx, 152.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    hubTxt(HUB_TITULO, i18n("Recursos"),
+           rx, hubInspY, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
     char dBuf[320];
     snprintf(dBuf, sizeof dBuf,
              i18n("A instância não respondeu /api/v1/status, então os cinco recursos aparecem. Ligar um que o %s não entrega não quebra nada: ele só fica sem resposta."),
              hub2Res.presetName);
     float prevA = gfx_opacidade_grupo;
     gfx_opacidade_grupo = prevA * 0.80f;
-    float dh = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), dBuf, rx, 208.0f, rw, 28.0f, 4);
+    float dh = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), dBuf, rx, (hubInspY + 48.0f), rw, 28.0f, 4);
     gfx_opacidade_grupo = prevA;
 
-    float ay = 208.0f + dh + 22.0f;
+    float ay = (hubInspY + 48.0f) + dh + 22.0f;
     GfxRect warn = {rx, ay, rw, 64.0f};
     hubCardSurface(warn, NV_R_CARD, 1.0f);
     gfx_icone((GfxRect){warn.x + 18.0f, warn.y + 21.0f, 22.0f, 22.0f}, "aj_wifi-off",
@@ -2408,7 +2427,7 @@ static void hub2ResDesenhar(Uint32 agora) {
       const char *k[] = {"OK", "▶", "Voltar"};
       const char *l[] = {rFoc ? "Tentar novamente" : "Ligar ou desligar",
                          "Tentar novamente", "Configurar add-ons"};
-      plrui_dicas(k, l, 3, rx, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 3, rx, 952.0f, 0, 1.0f);
     }
     return;
   }
@@ -2417,8 +2436,8 @@ static void hub2ResDesenhar(Uint32 agora) {
   const char *hdrTit = hub2Res.focoTipo == 1 ? i18n("Tipos de mídia")
                      : hub2Res.focoLinha == 0 ? i18n("Ativado")
                      : i18n("Recursos");
-  hubTxtBruta(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT), hdrTit,
-              rx, 152.0f, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+  hubTxtBruta(HUB_TITULO, hdrTit,
+              rx, hubInspY, rw, NV_C_TEXT_PRIMARY, 1.0f, 0);
   {
     char dBuf[256];
     snprintf(dBuf, sizeof dBuf,
@@ -2426,7 +2445,7 @@ static void hub2ResDesenhar(Uint32 agora) {
              hub2Res.presetName);
     float prevA = gfx_opacidade_grupo;
     gfx_opacidade_grupo = prevA * 0.80f;
-    float dh = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), dBuf, rx, 208.0f, rw, 28.0f, 3);
+    float dh = blocoEstilo(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), dBuf, rx, (hubInspY + 48.0f), rw, 28.0f, 3);
     gfx_opacidade_grupo = prevA;
 
     int pend = editPendingCount();
@@ -2437,7 +2456,7 @@ static void hub2ResDesenhar(Uint32 agora) {
 
     const char *fChaves[3] = {i18n("Declara"), i18n("Ligados"), i18n("Rascunho")};
     const char *fVals[3] = {declStr, ligStr, pendVal};
-    float fy = 208.0f + dh + 24.0f;
+    float fy = (hubInspY + 48.0f) + dh + 24.0f;
     fy += hub2FatosCaixaDesenhar(rx, fy, rw, fChaves, fVals, NULL, 3, 1.0f) + 22.0f;
 
     if (ro) {
@@ -2454,7 +2473,8 @@ static void hub2ResDesenhar(Uint32 agora) {
       snprintf(revTxt, sizeof revTxt, "%s  %d", i18n("Revisar e aplicar"), pend);
       TxtEstilo bEst = hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT);
       float bw = largura(bEst, revTxt) + 74.0f;
-      GfxRect rbr = {rx, 856.0f, bw, 52.0f};
+      GfxRect rbr = {rx, 868.0f, bw, 52.0f};
+      hubCor(rbr, NV_R_PILL, hubChipTok(), 1.0f);
       int rFoc = (hub2Res.focoTipo == 2);
       const float rf = foco_vivo(&hub2ResFoco, 100, rFoc);
       hubFocusSurface(rbr, NV_R_PILL, rf, 1.0f, ringOk);
@@ -2470,6 +2490,6 @@ static void hub2ResDesenhar(Uint32 agora) {
     const char *k[] = {"OK", "▲ ▼", "Voltar"};
     const char *l[] = {hub2Res.focoTipo == 2 ? "Revisar e aplicar" : "Ligar ou desligar",
                        "Recursos", "Configurar add-ons"};
-    plrui_dicas(k, l, 3, rx, 952.0f, 0, 1.0f);
+    hubDicas(k, l, 3, rx, 952.0f, 0, 1.0f);
   }
 }

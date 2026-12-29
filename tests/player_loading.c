@@ -36,7 +36,8 @@ float dvtela_abertura_linha(int canto, float x, float y, float a) {
 static GfxModo arteModo;
 static GfxRect rLogo, rVeu, rAnel, rArco, rBranco;
 // A3: what the title page leaves for the morph (player.c, player_morph_de).
-static GfxRect morphLogo, morphPlay;
+static GfxRect morphLogo, morphPlay, morphTrilho;
+static float morphPct, morphCor[3];
 static Uint32 morphEm;
 float gfx_tex_aspect_atual;
 int ajustes_animacoes_reduzidas(void) { return reduz; }
@@ -98,6 +99,14 @@ TxtLinha txt_linha_corta(TxtEstilo es, const char *s, int r, int g, int b, int a
   return txt_linha(es, s, r, g, b, a);
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) {}
+static int malhas;
+int gfx_veu_pronto(void) { return 1; }
+int gfx_veu_malha(GfxRect r, const GfxVeuVert *v, int qtd, int modo,
+                  const float cor[3], float linha, float a) {
+  assert(v && qtd > 0 && a > 0);
+  malhas++;
+  return 1;
+}
 #include "render.c"
 static int tem(const char *s) {
   for (int i = 0; i < n; i++) if (strstr(linhas[i], s)) return 1;
@@ -204,6 +213,15 @@ int main(void) {
   brancos = logoFills = fills = 0; desenharCinema(20000 + 1500, &c, 0);
   assert(brancos == 0 && rAnel.x == 932.0f && rAnel.y + rAnel.h * .5f == 756.0f && rAnel.w == 56.0f);
   assert(fabsf(rLogo.x + rLogo.w * .5f - 960.0f) < .5f && fills + logoFills == 1);
+  // A retomada desenha o trilho e o progresso antes de fechar o anel.
+  morphTrilho = (GfxRect){ 96, 700, 321, 4 };
+  morphPct = 0.5f;
+  morphCor[1] = 1.0f;
+  cine.desde = 30000; morphEm = 29950;
+  aneis = 0;
+  desenharCinema(30000 + 150, &c, 0);
+  assert(malhas == 2 && aneis == 0);
+  morphTrilho.w = 0;
   // An opening with no title page on screen just before it fades in place.
   cine.desde = 40000; brancos = 0; desenharCinema(40000 + 150, &c, 0);
   assert(brancos == 0 && rAnel.x == 932.0f);

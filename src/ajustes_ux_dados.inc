@@ -239,6 +239,7 @@ static const char *uxSinonimos(int op) {
     case AJ_CACHE_AUTO: return "apagar limpar cache automatico sozinho espaco cheio auto clear";
     case AJ_COPIA_AJUSTES: case AJ_COPIA_TRAZER: return "copia backup ajustes salvar exportar importar restaurar trazer trocar tv nova pendrive export import restore";
     case AJ_TAILNET: return "tailscale vpn fora de casa remoto acesso nas jellyfin servidor viagem rede remote access away home network";
+    case AJ_EQUIPAMENTOS: return "equipamentos capacidades saida audio hdmi earc arc soundbar receiver formatos dolby truehd dts pcm fones bluetooth acessorios controle gamepad usb testar som 5.1 7.1 equipment audio output";
     case AJ_ARMAZENAMENTO: return "armazenamento espaco livre disco cheio memoria pendrive usb limpar apagar cache imagens gravacoes storage space free full drive clear";
     case AJ_CEL_CONECTAR: return "celular celulares telefone companion parear conectar qr controle remoto digitar aparelho desconectar phone pair connect remote";
     case AJ_SESSAO_SALA: return "sessao sala celular qr escolher filme grupo votar sim nao deslizar movie night session phone vote swipe";
@@ -391,6 +392,8 @@ static const char *uxSinonimos(int op) {
       return "lento lenta lentidao travando desempenho fileira catalogo home memoria ram";
     case AJ_GPU_EFEITOS: return "lento lenta lentidao travando desempenho gpu efeitos brilho blur desfoque";
     case AJ_TEX_MB: case AJ_ESPACO: return "lento lenta lentidao travando memoria ram textura cache imagens";
+    case AJ_CARTAO_ACAB: return "cartao cartoes card cards acabamento cristal vidro projecao estilo novo cartaz poster capa";
+    case AJ_CARTAO_FORMA: return "cartao cartoes card cards forma formato estilo fileira rico paisagem palco poster capa tamanho";
     case AJ_CALIBRAR: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:
       return "calibrar calibracao painel oled lcd miniled brilho contraste cor claro escuro tela";
     case AJ_DIAGNOSTICO: case AJ_VELOCIDADE:

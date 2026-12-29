@@ -27,6 +27,7 @@ void aioui_inspecionar_em(int addon, const char *id, const char *tipo);
 #ifdef NV_SHOT_HOOKS
 void aioui_shot(int pagina, const AioSnapshot *s);
 void aioui_shot_connect(int state);
+void aioui_shot_submenu(int k);   // depois de aioui_shot_hub1: troca para o submenu SUB_* de numero k
 
 typedef enum {
   AIO_HUB1_SHOT_HV01 = 1,

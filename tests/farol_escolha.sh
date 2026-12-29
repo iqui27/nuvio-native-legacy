@@ -98,6 +98,10 @@ shots="$work/shots"
 mkdir -p "$shots"
 # O driver "dummy" do SDL nao abre GL: a janela escondida precisa do X.
 if [ "${SDL_VIDEODRIVER:-}" = dummy ]; then unset SDL_VIDEODRIVER; fi
+# No app grafico inteiro, Xfixes/Xrandr retem 112 B ate a saida do processo em
+# algumas maquinas Linux. O motor puro acima continua com LSAN; aqui o sanitizer
+# procura corrupcao/UB, nao o shutdown das bibliotecas X11.
+if [ "$san" = "1" ]; then export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}detect_leaks=0"; fi
 if [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
   xvfb-run -a "$work/t" "$shots"
 else

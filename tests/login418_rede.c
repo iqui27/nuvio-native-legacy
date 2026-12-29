@@ -6,7 +6,7 @@ void nv_tpk40_etapa(const char *s) { (void)s; }
 #endif
 #include "../src/rede.c"
 #ifdef __APPLE__
-// O linker do Mac pede o observador opcional mesmo sem uma medição ativa.
+// The standalone Darwin test links rede.c without the optional diagnostics UI.
 void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) {
   (void)segundo; (void)kbps; (void)esperaMs;
 }

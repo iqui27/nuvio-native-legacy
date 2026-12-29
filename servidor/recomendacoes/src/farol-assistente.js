@@ -186,6 +186,44 @@ const PROMPT_SISTEMA =
   '  "sugestoes": ["ate 3 sugestoes curtas de proximo passo"]\n' +
   "}";
 
+// So para o app que sabe buscar o dado (?pecas=1). A IA entende a frase; quem responde e o TMDB.
+const QUER_PECA = new Set([
+  "data", "situacao", "elenco", "papel", "equipe", "filmes", "fileira",
+  "melhor_episodio", "falta", "ordem", "onde", "pessoa",
+]);
+const PROMPT_PECAS =
+  "\nPerguntas sobre UMA serie, UM filme, UMA saga ou UMA pessoa do cinema e da TV NAO sao respondidas por voce: " +
+  "o app busca o dado. Nesses casos devolva so isto:\n" +
+  '{"intencao":"peca","pergunta":{"quer":"' + [...QUER_PECA].join("|") + '","obra":"","pessoa":"","pessoa2":"","papel":"",' +
+  '"tipo":"filme|serie|qualquer","ordenar":"nota|recente|antigo","equipe":"direcao|roteiro|musica|criacao"}}\n' +
+  "data: quando sai ou volta. situacao: foi cancelada, acabou, continua. elenco: quem atua na obra. papel: quem faz tal personagem (papel = personagem). " +
+  "equipe: quem dirigiu, escreveu, compos ou criou a obra. filmes: titulos de uma pessoa (pessoa2 = quando pede duas juntas). " +
+  "fileira: criar na Home uma fileira com titulos de uma pessoa. falta: quanto falta para terminar a serie. ordem: ordem para ver a saga. " +
+  "onde: em que servico assistir. pessoa: quem e tal pessoa.\n" +
+  "Escreva obra e pessoa pelo nome oficial, corrigindo erros de digitacao e de fala. Se nao souber de qual obra ou pessoa se trata, deixe vazio. " +
+  "Nunca escreva data, elenco, papel, nota ou servico na resposta.";
+const FATO_DE_DADO = /estre|lan[cç]|data|elenco|ator|atriz|papel|personagem|nota|dire[cç]|diretor|temporada|epis[oó]dio|onde|release|date|cast|actor|rating|score|director|season|episode|estreno|reparto|puntuaci/i;
+
+function validarPecaServidor(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p) || !QUER_PECA.has(p.quer)) return null;
+  const nome = (v, max) => {
+    const s = typeof v === "string" ? limparCurto(v, max) : "";
+    return temControle(s) || /:\/\/|www\./i.test(s) ? "" : s;
+  };
+  const um = (v, lista) => (lista.includes(v) ? v : lista[0]);
+  const out = {
+    quer: p.quer,
+    obra: nome(p.obra, 90), pessoa: nome(p.pessoa, 72), pessoa2: nome(p.pessoa2, 72), papel: nome(p.papel, 72),
+    tipo: um(p.tipo, ["qualquer", "filme", "serie"]),
+    ordenar: um(p.ordenar, ["nota", "recente", "antigo"]),
+    equipe: um(p.equipe, ["direcao", "roteiro", "musica", "criacao"]),
+  };
+  const dePessoa = p.quer === "filmes" || p.quer === "fileira" || p.quer === "pessoa";
+  if (!(dePessoa ? out.pessoa : out.obra)) return null;
+  if (p.quer === "papel" && !out.papel) out.quer = "elenco";
+  return out;
+}
+
 function temControle(s) {
   return /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s);
 }
@@ -338,7 +376,7 @@ function limparConsultas(v, max = 6) {
   return out;
 }
 
-export function validarRespostaAssistente(bruto, infantil = false) {
+export function validarRespostaAssistente(bruto, infantil = false, pecas = false) {
   let obj = bruto;
   if (typeof bruto === "string") {
     const clean = bruto.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1").trim();
@@ -346,6 +384,11 @@ export function validarRespostaAssistente(bruto, infantil = false) {
   }
   if (typeof obj !== "object" || obj === null || Array.isArray(obj))
     return { ok: false, status: 422, erro: "objeto_esperado" };
+  if (pecas && obj.intencao === "peca") {
+    const pergunta = validarPecaServidor(obj.pergunta);
+    if (!pergunta) return { ok: false, status: 422, erro: "pergunta_invalida" };
+    return { ok: true, status: 200, dados: { intencao: "peca", titulo: "", subtitulo: "", blocos: [], sugestoes: [], pergunta } };
+  }
   if (!INTENCOES_VALIDAS.has(obj.intencao))
     return { ok: false, status: 422, erro: "intencao_invalida" };
   if (!Array.isArray(obj.blocos) || !obj.blocos.length)
@@ -364,8 +407,8 @@ export function validarRespostaAssistente(bruto, infantil = false) {
         tags: limparConsultas(b.tags, 4),
       });
     } else if (b.tipo === "ficha") {
-      const fatos = Array.isArray(b.fatos)
-        ? b.fatos.slice(0, 6).filter((f) => f && f.k && f.v).map((f) => ({ k: limparCurto(f.k, 24), v: limparCurto(f.v, 48) }))
+      const fatos = Array.isArray(b.fatos)   // data, elenco e nota nao saem da IA: o app mostra os da ficha
+        ? b.fatos.slice(0, 6).filter((f) => f && f.k && f.v && !FATO_DE_DADO.test(String(f.k))).map((f) => ({ k: limparCurto(f.k, 24), v: limparCurto(f.v, 48) }))
         : [];
       blocos.push({
         tipo: "ficha",
@@ -477,6 +520,17 @@ function idiomaAjusteFallback(locale, base) {
   if (Object.hasOwn(AJUSTE_FALLBACK_I18N, locale)) return AJUSTE_FALLBACK_I18N[locale];
   if (Object.hasOwn(AJUSTE_FALLBACK_I18N, alternativo)) return AJUSTE_FALLBACK_I18N[alternativo];
   return AJUSTE_FALLBACK_I18N.en;
+}
+
+// A chave precisa comecar uma palavra («erro» nao vale em «terror»); as curtas
+// valem so inteiras («som» nao vale em «someone»).
+function comecaPalavra(f, w) {
+  const letra = /[\p{L}\p{N}]/u;
+  for (let i = f.indexOf(w); i >= 0; i = f.indexOf(w, i + 1)) {
+    const fim = f[i + w.length] || "";
+    if ((i === 0 || !letra.test(f[i - 1])) && (w.length > 3 || !letra.test(fim))) return true;
+  }
+  return false;
 }
 
 export function responderLocalAssistente(pedido) {
@@ -611,7 +665,7 @@ export function responderLocalAssistente(pedido) {
   }
 
   for (const k of BASE_NUVIO_KB) {
-    if (k.chaves.some((w) => f.includes(w))) {
+    if (k.chaves.some((w) => comecaPalavra(f, w))) {
       const [titulo, corpo, tags, sugestoes] = tr(
         [k.titulo, k.corpo, k.tags, k.sugestoes], k.en, k.es);
       return {
@@ -822,12 +876,12 @@ export async function rotaFarolAssistente(env, quem, corpo, h, limitar, fetchFn 
         ctx,
         cfg,
         recurso: "farol_assistente",
-        sistema: PROMPT_SISTEMA,
+        sistema: h.pecas ? PROMPT_SISTEMA + PROMPT_PECAS : PROMPT_SISTEMA,
         usuario: carga,
         temperature: 0.2,
         maxTokens: cfg.modo === "admin" ? cfg.max_tokens : 700,
         jsonMode: true,
-        validar: (txt) => validarRespostaAssistente(txt, pedido.infantil),
+        validar: (txt) => validarRespostaAssistente(txt, pedido.infantil, !!h.pecas),
         agora,
         fetchFn,
       });

@@ -11,7 +11,7 @@ const N_TEXTOS = {
     buscaSub: "A busca abre na TV e você digita por aqui.", buscaPara: "Isso fecha o vídeo que está na TV.", tema: "Aparência clara",
     ligados: "Ligados", desligados: "Desligados", perg: "Permitir esta conexão?", sim: "Permitir", nao: "Recusar", de: "{a} de {b}",
     lbSub: "Trazer, levar e ligar resenhas", perfil: "Este celular controla o perfil {n}", sairTit: "Desconectar da {n}?", sairSub: "Para controlar de novo, será preciso um código novo da TV.",
-    outraTv: "Trocar ou desconectar TV", votarCod: "Entrar com um código", avisosSub: "A TV chama você com o celular bloqueado", instSub: "Abre em tela cheia e recebe avisos",
+    outraTv: "Trocar ou desconectar TV", votarCod: "Entrar na votação", avisosSub: "A TV chama você com o celular bloqueado", instSub: "Abre em tela cheia e recebe avisos",
     amei: "Amei", superV: "Super-voto", digitos: "Dígitos do código", aoVivo: "Ao vivo", tvLigada: "A TV está ligada?", tvLigadaSub: "O Nuvio precisa estar aberto nela", net: "O celular está na internet?", netSub: "Wi-Fi ou dados móveis, tanto faz" },
   en: { agora: "Now", buscar: "Search", juntos: "Together", diario: "Diary", tv: "TV", principal: "Main", voltar: "Back",
     aberto: "Open on your TV now.", faltam: "{t} left", tvEm: "TV at {t}", posicao: "Video position", faixas: "Subtitles and audio",
@@ -19,7 +19,7 @@ const N_TEXTOS = {
     buscaSub: "Search opens on the TV and you type here.", buscaPara: "This closes the video on the TV.", tema: "Light appearance",
     ligados: "On", desligados: "Off", perg: "Allow this connection?", sim: "Allow", nao: "Decline", de: "{a} of {b}",
     lbSub: "Import, export and link reviews", perfil: "This phone controls the {n} profile", sairTit: "Disconnect from {n}?", sairSub: "To control it again you will need a new code from the TV.",
-    outraTv: "Switch or disconnect TV", votarCod: "Join with a code", avisosSub: "Your TV can call you while the phone is locked", instSub: "Opens full screen and gets notifications",
+    outraTv: "Switch or disconnect TV", votarCod: "Join a vote", avisosSub: "Your TV can call you while the phone is locked", instSub: "Opens full screen and gets notifications",
     amei: "Loved it", superV: "Super vote", digitos: "Code digits", aoVivo: "Live", tvLigada: "Is the TV on?", tvLigadaSub: "Nuvio must be open on it", net: "Is the phone online?", netSub: "Wi-Fi or mobile data both work" },
   es: { agora: "Ahora", buscar: "Buscar", juntos: "Juntos", diario: "Diario", tv: "TV", principal: "Principal", voltar: "Volver",
     aberto: "Abierto en la TV ahora.", faltam: "Faltan {t}", tvEm: "TV en {t}", posicao: "Posición del video", faixas: "Subtítulos y audio",
@@ -27,7 +27,7 @@ const N_TEXTOS = {
     buscaSub: "La búsqueda se abre en la TV y escribes aquí.", buscaPara: "Esto cierra el video de la TV.", tema: "Apariencia clara",
     ligados: "Activados", desligados: "Desactivados", perg: "¿Permitir esta conexión?", sim: "Permitir", nao: "Rechazar", de: "{a} de {b}",
     lbSub: "Traer, llevar y enlazar reseñas", perfil: "Este teléfono controla el perfil {n}", sairTit: "¿Desconectar de {n}?", sairSub: "Para controlarla de nuevo necesitarás otro código de la TV.",
-    outraTv: "Cambiar o desconectar TV", votarCod: "Entrar con un código", avisosSub: "La TV te llama con el teléfono bloqueado", instSub: "Se abre a pantalla completa y recibe avisos",
+    outraTv: "Cambiar o desconectar TV", votarCod: "Entrar a la votación", avisosSub: "La TV te llama con el teléfono bloqueado", instSub: "Se abre a pantalla completa y recibe avisos",
     amei: "Me encantó", superV: "Supervoto", digitos: "Dígitos del código", aoVivo: "En vivo", tvLigada: "¿La TV está encendida?", tvLigadaSub: "Nuvio debe estar abierto en ella", net: "¿El teléfono tiene internet?", netSub: "Sirve Wi-Fi o datos móviles" },
 };
 const N = N_TEXTOS[lang] || N_TEXTOS.en;
@@ -52,11 +52,11 @@ const nPes = (nome, i, s) => '<span class="pes p' + ((i % 4) + 1) + ' ' + (s || 
 const nErro = (t) => '<p class="erro" role="alert">' + esc(t) + '</p>';
 const nCapa = (c, k) => posterOk(c.poster) ? '<img class="' + (k || "") + '" src="' + esc(c.poster) + '" alt="' + esc(c.titulo) + '">'
   : '<span class="vazia ' + (k || "") + '">' + esc(c.titulo) + '</span>';
-function nDigs(id, val, rot) {
+function nDigs(id, val, rot, bloqueado = false) {
   const d = String(val || "").replace(/\D/g, "").slice(0, 6);
   let h = "";
   for (let i = 0; i < 6; i++) h += '<span class="' + (i === d.length ? "f" : "") + '">' + (d[i] ? '<b>' + d[i] + '</b>' : "") + '</span>';
-  return '<div class="digs">' + h + '<input id="' + id + '" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="' + esc(rot) + '" value="' + esc(fmtCod(d)) + '"></div>';
+  return '<div class="digs">' + h + '<input id="' + id + '"' + (bloqueado ? " readonly" : "") + ' inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="' + esc(rot) + '" value="' + esc(fmtCod(d)) + '"></div>';
 }
 
 // ---- Arte do titulo ---------------------------------------------------------
@@ -126,10 +126,24 @@ function nFaixa(campo, valor, rot, atual) {
   const on = valor === atual;
   return '<button class="li ' + (on ? "sel" : "") + '" style="min-height:52px" ' + nFaz(campo, valor) + ' aria-pressed="' + on + '">' + ph(on ? "check-circle" : "circle", on) + '<div><b>' + esc(rot) + '</b></div></button>';
 }
+const nLocal = (pt, en, es) => lang === "pt" ? pt : lang === "es" ? es : en;
+function nSegunda(e, compacta) {
+  const manual = e.segundaLegenda === 1, traduzida = e.segundaLegenda === 2;
+  if (!manual && !traduzida && compacta) return "";
+  const nome = traduzida ? nLocal("Tradução para português", "Portuguese translation", "Traducción al portugués") :
+    manual ? nLocal("Segunda legenda ativa", "Second subtitle on", "Segunda pista de subtítulos activa") :
+    nLocal("Duas legendas na TV", "Two subtitles on TV", "Dos subtítulos en la TV");
+  const detalhe = traduzida ? nLocal("A TV mostra a original e a tradução. Desative em Legendas na TV.", "The TV shows both tracks. Turn translation off in Subtitles on TV.", "La TV muestra ambas pistas. Desactiva la traducción en Subtítulos en la TV.") :
+    manual ? nLocal("Troque a segunda faixa em Legendas na TV.", "Change the second track in Subtitles on TV.", "Cambia la segunda pista en Subtítulos en la TV.") :
+    nLocal("Abra Legendas na TV para escolher uma segunda faixa ou autorizar a tradução do inglês.", "Open Subtitles on TV to choose a second track or allow translation from English.", "Abre Subtítulos en la TV para elegir otra pista o autorizar la traducción del inglés.");
+  return compacta ? '<button class="dupla" ' + nFaz("folha", "faixas") + '>' + ph("closed-captioning", 1) + esc(nome) + ph("caret-right") + '</button>' :
+    nBl(nLin("closed-captioning", nome, detalhe));
+}
 function nListas(e) {
   const leg = Array.isArray(e.legendas) ? e.legendas : [], aud = Array.isArray(e.audios) ? e.audios : [];
   const una = (l, a) => [...new Set([...l, a].filter(Boolean))];
   return '<small>' + esc(T.legendas) + '</small>' + nBl(...una(leg, e.legenda).map((x) => nFaixa("legenda", x, x, e.legenda)), nFaixa("legenda", "", T.desligadas, e.legenda || "")) +
+    (e.segundaLegenda !== undefined ? nSegunda(e, false) : "") +
     (una(aud, e.audio).length ? '<small>' + esc(T.audio) + '</small>' + nBl(...una(aud, e.audio).map((x) => nFaixa("audio", x, x, e.audio))) : "");
 }
 function nControle(e) {
@@ -138,7 +152,7 @@ function nControle(e) {
     (e.imdb ? nTecla("bookmark-simple", e.salvo ? T.salvo : T.salvar, 'type="button" data-cmd="salvar" aria-pressed="' + !!e.salvo + '"', "pq" + (e.salvo ? " on" : ""), e.salvo) : "") + '</div>' +
     (dur ? '<div><div class="scrub" id="nScrub" role="slider" tabindex="0" aria-label="' + esc(N.posicao) + '" aria-valuemin="0" aria-valuemax="' + dur + '" aria-valuenow="' + Math.round(pos) + '" aria-valuetext="' + fmtTempo(pos) + '">' +
       '<i id="progBar" style="width:' + Math.min(100, 100 * pos / dur) + '%"></i><em id="nBalao"></em></div>' +
-      '<div class="tempos"><b id="progCur">' + fmtTempo(pos) + '</b><small id="nResta">' + esc(fmt(N.faltam, { t: fmtTempo(dur - pos) })) + '</small></div></div>' : "") +
+      '<div class="tempos"><b id="progCur">' + fmtTempo(pos) + '</b><small id="nResta">' + esc(fmt(N.faltam, { t: fmtTempo(dur - pos) })) + '</small></div></div>' + nDica("arrastar") : "") +
     '<div class="lado meio" style="gap:28px">' + (dur ? nTecla("arrow-counter-clockwise", N.atras, 'type="button" data-cmd="seek_rel" data-delta="-10"') : "") +
     nTecla(e.tocando ? "pause" : "play", e.tocando ? T.pausar : T.continuar, 'type="button" data-cmd="' + (e.tocando ? "pausa" : "play") + '"', "g", 1) +
     (dur ? nTecla("arrow-clockwise", N.frente, 'type="button" data-cmd="seek_rel" data-delta="10"') : "") + '</div>';
@@ -147,23 +161,25 @@ const nLargo = () => nPose === "aberto" || nPose === "mesa";
 function nVerPlayer(e) {
   const fx = (icone, rot, v) => '<button class="fx" ' + nFaz("folha", "faixas") + '>' + ph(icone) + '<div style="min-width:0"><small>' + esc(rot) + '</small>' + esc(v) + '</div></button>';
   return { k: "player", esq: nControle(e), html:
-    (nLargo() ? nListas(e) : '<div class="lado">' + fx("closed-captioning", T.legendas, e.legenda || T.desligadas) + fx("speaker-high", T.audio, e.audio || T.original) + '</div>') +
-    nSala(e) + (nImdb(e.imdb) ? nBot(N.resenhar, nAct("tab-resenha"), "", "notebook") : "") + nEspelho(e) };
+    (nLargo() ? nListas(e) : '<div class="lado">' + fx("closed-captioning", T.legendas, e.legenda || T.desligadas) + fx("speaker-high", T.audio, e.audio || T.original) + '</div>' + nSegunda(e, true)) +
+    nSala(e) + (nImdb(e.imdb) ? nBot(N.resenhar, nAct("tab-resenha") + ' data-imdb="' + esc(nImdb(e.imdb)) + '"', "", "notebook") : "") + nEspelho(e) };
 }
 function nVerTitulo(e) {
   return { k: "titulo-" + (nImdb(e.imdb) || "x"), esq: nCh(e.titulo, N.aberto), html:
     nBot(T.assistirNaTv, 'type="button" data-cmd="assistir"', "pri", "play", 1) +
     nBot(e.salvo ? T.salvo.replace(/^\W+/, "") : T.salvar, 'type="button" data-cmd="salvar" aria-pressed="' + !!e.salvo + '"', "", "bookmark-simple", e.salvo) +
     (e.trava ? nBl(nLin("lock-key", T.travaAtiva, "")) : "") +
-    nBl(nLin("notebook", N.resenhar, "", nAct("tab-resenha"))) + nEspelho(e) + nSala(e) };
+    nBl(nLin("notebook", N.resenhar, "", nAct("tab-resenha") + ' data-imdb="' + esc(nImdb(e.imdb)) + '"')) + nEspelho(e) + nSala(e) };
 }
 function nVerInicio(e) {
   const u = nUltimo && nUltimo.perfil === st.snap.perfil ? nUltimo : null;
   const quad = (icone, rot, at) => '<button class="quad" ' + at + '>' + ph(icone) + esc(rot) + '</button>';
-  const avisos = st.vapidPublica && st.pushEstado === "idle" ? nBl(nLin("bell-ringing", T.ativarAvisos, N.avisosSub, nAct("ativar-avisos"))) : "";
-  return { k: "inicio", esq: nCh(T.homeTitulo, T.homeSub), html:
-    nSala(e) + nEspelho(e) + (u ? nBl(nLin("play-circle", fmt(N.continuar, { n: u.titulo }), N.continuarSub, nFaz("continuar"))) : "") +
-    '<div class="lado">' + quad("magnifying-glass", N.buscar, nFaz("aba", "buscar")) + quad("cards", N.juntos, nFaz("aba", "juntos")) + quad("notebook", N.diario, nFaz("aba", "diario")) + '</div>' + avisos };
+  const avisos = !nGuiaPendente() && st.vapidPublica && st.pushEstado === "idle" ? nBl(nLin("bell-ringing", T.ativarAvisos, N.avisosSub, nAct("ativar-avisos"))) : "";
+  const busca = nBot(T.abrirBusca, 'type="button" data-cmd="abrir_busca"', "pri", "magnifying-glass") + nDica("olhar");
+  const juntoAosAtalhos = nPose === "aberto" && nGuia.dica === "olhar";
+  return { k: "inicio", esq: nCh(T.homeTitulo, T.homeSub) + (juntoAosAtalhos ? "" : busca), html:
+    (juntoAosAtalhos ? busca : "") + nSala(e) + nEspelho(e) + (u ? nBl(nLin("play-circle", fmt(N.continuar, { n: u.titulo }), N.continuarSub, nFaz("continuar"))) : "") +
+    '<div class="lado">' + quad("cards", N.juntos, nFaz("aba", "juntos")) + quad("notebook", N.diario, nFaz("aba", "diario")) + '</div>' + avisos };
 }
 
 // ---- Buscar -----------------------------------------------------------------
@@ -173,9 +189,9 @@ function nVerBusca(s, e) {
     nBot(T.abrirBusca, 'type="button" data-cmd="abrir_busca"', "pri", "magnifying-glass") + (nTelaTv() === "player" ? '<small class="meio">' + esc(N.buscaPara) + '</small>' : "") + nMicrofone(false) + nSituacaoVoz() + link };
   const foco = s.focoTeclado, outro = foco && foco.celId && foco.celId !== st.cred.celId;
   const rec = (Array.isArray(e.recentes) ? e.recentes : []).slice(0, 8);
-  return { k: "buscar", esq: '<div class="busca">' + ph("magnifying-glass") + '<input id="query" type="search" enterkeyhint="search" autocomplete="off" aria-label="' + esc(T.buscarTitulo) + '" placeholder="' + esc(T.buscarPlaceholder) + '" value="' + esc(st.textoLocal) + '"' + (outro ? " disabled" : "") + '>' + nMicrofone(true) + '</div>' + nSituacaoVoz() +
+  return { k: "buscar", esq: '<div class="busca">' + ph("magnifying-glass") + '<input id="query" type="search" enterkeyhint="search" autocomplete="off" aria-label="' + esc(T.buscarTitulo) + '" placeholder="' + esc(T.buscarPlaceholder) + '" value="' + esc(st.textoLocal) + '"' + (outro ? " disabled" : "") + '>' + nMicrofone(true) + '</div>' + nDica("escrever") + nSituacaoVoz() +
       (outro ? '<div class="area"><div class="lado" style="gap:14px">' + nPes(foco.nome || T.celPadrao, 1) + '<b>' + esc(fmt(T.outroDigitando, { n: foco.nome || T.celPadrao })) + '</b></div>' + nBot(T.assumirTeclado, nAct("assumir-foco"), "cla", "keyboard") + '</div>' : ""),
-    html: '<small>' + esc(T.buscarDica) + '</small>' + (rec.length ? '<h2>' + esc(T.buscasRapidas) + '</h2><div class="chips">' + rec.map((c) => '<button type="button" class="c" data-quick="' + esc(c) + '"' + (outro ? " disabled" : "") + '>' + esc(c) + '</button>').join("") + '</div>' : "") + link };
+    html: (outro || nGuia.dica === "escrever" ? "" : '<small>' + esc(T.buscarDica) + '</small>') + (rec.length ? '<h2>' + esc(T.buscasRapidas) + '</h2><div class="chips">' + rec.map((c) => '<button type="button" class="c" data-quick="' + esc(c) + '"' + (outro ? " disabled" : "") + '>' + esc(c) + '</button>').join("") + '</div>' : "") + link };
 }
 
 // ---- Juntos: votacao em grupo -----------------------------------------------
@@ -188,15 +204,23 @@ const nMetaCarta = (c) => [c.ano, c.durLabel, ...(c.generos || []).slice(0, 2)].
 function nVerGrupo() {
   const g = st.grupo, gs = g.snap, e = nEstado();
   const sair = nBot(T.grupoSairRodada, nAct("g-sair"));
-  if (!gs || g.wsStatus === "idle" || g.wsStatus === "encerrada") return { k: "juntos", esq: nSala(e) + (e.grupoCod ? nBot(fmt(T.grupoEntrarDaTv, { c: fmtCod(e.grupoCod) }), nAct("grupo-entrar-tv"), "cla", "cards") : "") + nCh(T.grupoEntrarTitulo, T.grupoEntrarSub), html:
+  if (g.bilhete && g.wsStatus !== "idle" && (g.wsStatus !== "online" || !gs)) {
+    const outra = g.wsStatus === "substituido", fora = g.wsStatus === "offline";
+    const titulo = outra ? T.outraAbaTitulo : fora ? T.offlineTitulo : T.grupoEntrando;
+    const detalhe = outra ? nLocal("A votação está aberta em outra aba.", "Voting is open in another tab.", "La votación está abierta en otra pestaña.") :
+      fora ? nLocal("Ao reconectar, seus votos confirmados continuam valendo.", "Your confirmed votes will be there when you reconnect.", "Al reconectar, tus votos confirmados seguirán contando.") : "";
+    return { k: "votacao-conexao", esq: nCh(titulo, detalhe),
+      html: nFim(outra || fora ? nBot(outra ? T.reconectarAqui : T.tentarAgora, nAct("g-retomar"), "pri", "arrow-clockwise") : "", sair) };
+  }
+  if (!gs || g.wsStatus === "idle" || g.wsStatus === "encerrada") return { k: "juntos", esq: nSala(e) + (e.grupoCod ? nBot(fmt(T.grupoEntrarDaTv, { c: fmtCod(e.grupoCod) }), nAct("grupo-entrar-tv"), "cla", "cards") : "") + nCh(T.grupoEntrarTitulo, T.grupoEntrarSub) + '<small>' + esc(T.grupoVisibilidade) + '</small>', html:
     '<form id="grupoForm" autocomplete="off">' + nDigs("gCodInput", g.codForm, T.grupoCodLabel) +
     nCampo(T.grupoSeuNome, '<input id="gNomeInput" maxlength="32" value="' + esc(g.nomeForm) + '">') + nErro(g.erro || g.aviso) +
-    '<button type="submit" class="b pri"' + (g.conectando ? " disabled" : "") + '>' + esc(g.conectando ? T.grupoEntrando : T.grupoEntrarBtn) + '</button></form>' +
+    '<button id="entrarGrupo" type="submit" class="b pri"' + (g.conectando || g.codForm.replace(/\D/g, "").length !== 6 ? " disabled" : "") + '>' + esc(g.conectando ? T.grupoEntrando : T.grupoEntrarBtn) + '</button></form>' +
     (!st.cred ? nBot(T.irParearTv, nAct("ir-parear"), "", "television-simple") : "") };
   const pilha = gs.pilha || [], gente = gs.membros || [];
   const lugar = (m) => { const i = gente.findIndex((x) => x.id === m); return i < 0 ? 0 : i; };
   const aviso = g.aviso ? '<p class="erro" role="status">' + esc(g.aviso) + '</p>' : "";
-  if (gs.fase === "montando") return { k: "montando", luz: pilha[0], esq: nCh(T.grupoMontandoTitulo, T.grupoMontandoSub) +
+  if (gs.fase === "montando") return { k: "montando", luz: pilha[0], esq: nCh(T.grupoMontandoTitulo, T.grupoMontandoSub) + '<small>' + esc(T.grupoVisibilidade) + '</small>' +
       nBl(...gente.map((m, i) => '<div class="li">' + nPes(m.nome, i) + '<div><b>' + esc(m.nome) + '</b></div></div>')), html:
       (pilha.length ? '<small>' + esc(fmt(T.grupoTitulosPilha, { n: pilha.length })) + '</small><div class="fila">' + pilha.slice(0, 12).map((c) => nCapa(c)).join("") + '</div>' : '<small>' + esc(T.grupoPilhaVazia) + '</small>') +
       '<form id="gSugerirForm" autocomplete="off"><div class="busca"><input id="gSugerirInput" maxlength="100" aria-label="' + esc(T.grupoSugerirLabel) + '" placeholder="' + esc(T.grupoSugerirPh) + '" value="' + esc(g.sugestaoTxt) + '">' +
@@ -204,13 +228,14 @@ function nVerGrupo() {
   if (gs.fase === "votando") {
     const falta = nCartaAtual(gs), feitas = pilha.length - falta.length, usado = !!gs.meuSuperVotoUsado;
     const anda = '<div class="lado meio" style="flex-wrap:wrap;font-size:13px;color:var(--fg66)">' + gente.map((m, i) => nPes(m.nome, i, "s") + '<span>' + esc(fmt(N.de, { a: m.respondidas, b: m.total })) + '</span>').join("") + '</div>';
-    const desfaz = nTecla("arrow-u-up-left", T.grupoDesfazer, nAct("g-desfazer") + (feitas ? "" : " disabled"));
+    const tecla = (icone, rot, at, k, f) => '<button class="votarBotao ' + (k || "") + '" ' + at + '><span>' + ph(icone, f) + '</span>' + esc(rot) + '</button>';
+    const desfaz = tecla("arrow-u-up-left", T.grupoDesfazer, nAct("g-desfazer") + (feitas ? "" : " disabled"));
     if (!falta.length) return { k: "votei", luz: pilha[0], esq: nCh(T.grupoVotosEnviados, T.grupoAguardandoOutros), html:
       nBl(...gente.map((m, i) => '<div class="li">' + nPes(m.nome, i) + '<div><b>' + esc(m.nome) + '</b><small>' + esc(fmt(N.de, { a: m.respondidas, b: m.total })) + '</small></div>' + (m.pronto ? ph("check-circle", 1) : ph("circle-notch", 0, "gira")) + '</div>')) +
       nFim(nBot(T.grupoDesfazer, nAct("g-desfazer"), "", "arrow-u-up-left"), sair) };
-    const vota = (v, icone, rot, k, f) => nTecla(icone, rot, nAct("g-votar") + ' data-carta="' + esc(falta[0].id) + '" data-voto="' + v + '"' + (v === 2 && usado ? " disabled" : ""), k, f);
+    const vota = (v, icone, rot, k, f) => tecla(icone, rot, nAct("g-votar") + ' data-carta="' + esc(falta[0].id) + '" data-voto="' + v + '"' + (v === 2 && usado ? " disabled" : ""), k, f);
     return { k: "votar", luz: falta[0], depois: true,
-      esq: '<div class="lado meio" style="gap:20px">' + vota(0, "x", T.grupoPasso) + vota(2, "star", N.superV, "", 1) + vota(1, "heart", T.grupoTopo, "vt", 1) + desfaz + '</div>' + anda + '<small class="meio">' + esc(usado ? T.grupoSuperUsado : T.grupoSuperDica) + '</small>',
+      esq: '<div class="votarOpcoes">' + vota(0, "x", T.grupoPasso) + vota(2, "star", N.superV, "", 1) + vota(1, "heart", T.grupoTopo, "vt", 1) + desfaz + '</div>' + anda + '<small class="meio">' + esc(usado ? T.grupoSuperUsado : T.grupoSuperDica) + (feitas === 0 ? '<br>' + esc(T.grupoVisibilidade) : "") + '</small>' + (!st.cred ? sair : ''),
       html: '<div class="passos" role="img" aria-label="' + esc(fmt(T.grupoCartaDe, { a: feitas + 1, b: pilha.length })) + '">' + pilha.map((_, i) => '<i class="' + (i <= feitas ? "on" : "") + '"></i>').join("") + '</div>' + aviso +
         '<div class="pilha">' + falta.slice(0, 3).map((c, f) => '<article class="carta" id="c-' + esc(c.id) + '" style="' + esc((posterOk(c.poster) ? "background-image:url('" + c.poster + "');" : "background-color:#24262C;") +
           "transform:translateY(" + f * -12 + "px) scale(" + (1 - f * 0.05) + ") rotate(" + (f ? (f % 2 ? -4 : 4) : 0) + "deg);z-index:" + (3 - f) + (f > 1 ? ";opacity:.5" : "")) + '"' + (f ? ' aria-hidden="true"' : "") + '>' +
@@ -231,43 +256,51 @@ function nVerGrupo() {
   }).join("");
   const pode = nAtivo() && st.snap.tvOnline !== 0 && gs.fase === "match";
   return { k: "match", luz: v, esq: '<div class="meio" style="display:block"><h1 style="font-size:34px">' + esc(T.grupoMatchTitulo) + '</h1><p>' + esc([v.titulo, nMetaCarta(v)].filter(Boolean).join(", ")) + '</p></div>' +
-      (rk && rk.votos ? '<div class="lado meio" style="gap:22px;flex-wrap:wrap">' + rk.votos.map((x) => '<div class="voto">' + nPes(x.nome, lugar(x.pessoaId || x.id)) + '<small>' + esc(x.valor === 2 ? T.grupoVotoSuper : T.grupoVotoTopo) + '</small></div>').join("") + '</div>' : ""), depois: true,
+      (rk && rk.votos ? '<div class="lado meio" style="gap:16px;flex-wrap:wrap">' + rk.votos.map((x) => '<div class="voto">' + nPes(x.nome, lugar(x.pessoa || x.pessoaId || x.id)) + '<bdi>' + esc(x.nome) + '</bdi><small>' + esc(x.valor === 2 ? T.grupoVotoSuper : T.grupoVotoTopo) + '</small></div>').join("") + '</div>' : ""), depois: true,
     html: '<div class="leque">' + leque + '</div>', pe: nFim(gs.fase === "sala" ? '<b class="meio">' + esc(T.grupoSalaPronta) + '</b>' : "", pode ? '<button class="b pri" ' + nAct("g-abrir-tv") + (g.abrindoTv ? " disabled" : "") + '>' + ph("users-three") + esc(g.abrindoTv ? T.grupoAbrindoTv : T.grupoAbrirTv) + '</button>' : "", sair) };
 }
 
 // ---- Diario -----------------------------------------------------------------
 function nVerResenha() {
   const lb = nBl(nLin("export", "Letterboxd", N.lbSub, nAct("tab-letterboxd")));
-  const titulos = nAtivo() ? titulosDisponiveisResenha() : [];
+  const titulos = titulosDisponiveisResenha();
   const imdb = st.resenha.imdbAtivo || (titulos[0] && titulos[0].imdb) || "";
-  if (!nAtivo() || !imdb) return { k: "diario-vazio", esq: nCh(T.resenhaTitulo, nAtivo() ? T.resenhaSemTitulo : T.resenhaPrecisaTv), html: nAtivo() ? lb : "" };
+  if (!diarioDisponivel() || !imdb) {
+    const erro = st.lb.erroResumo;
+    const acao = erro === T.diarioParear ? nBot(N.outra, nFaz("qr"), "pri", "qr-code") :
+      erro ? nBot(T.tentarAgora, nFaz("diarioLer"), "pri", "arrow-clockwise") : "";
+    const texto = !diarioDisponivel() ? T.resenhaPrecisaTv : erro || (st.lb.lendo ? T.diarioLendo : diarioDoDono() ? T.diarioVazio : T.resenhaSemTitulo);
+    return { k: "diario-vazio", esq: nCh(T.diarioPessoal, texto), html: acao + (diarioDisponivel() && !erro ? lb : "") };
+  }
   st.resenha.imdbAtivo = imdb;
   const x = titulos.find((y) => y.imdb === imdb) || { imdb, titulo: st.resenha.tituloAtivo || imdb, poster: st.resenha.posterAtivo };
   const d = rascunhoAtual(imdb), n = popcount12(d.tags), p = contarPalavras(d.texto);
   const est = Array(6).join(String.fromCharCode(parseInt(N_ICONES.star, 16)));
   const marca = (id, on, rot) => '<label class="c"><input type="checkbox" id="' + id + '"' + (on ? " checked" : "") + '>' + esc(rot) + '</label>';
-  return { k: "diario-" + imdb, luz: x, esq:
+  return { k: "diario-" + imdb, luz: x, esq: (diarioDoDono() ? nCh(T.diarioPessoal, T.infantilSub) : "") +
       '<div class="lado" style="gap:16px;align-items:flex-end">' + nCapa(x, "cart nCap") + '<div style="min-width:0;flex:1">' +
       '<select id="revTitle" class="tit" aria-label="' + esc(T.resenhaTituloLabel) + '">' + titulos.map((y) => '<option value="' + esc(y.imdb) + '"' + (y.imdb === imdb ? " selected" : "") + '>' + esc(y.titulo) + '</option>').join("") + '</select>' +
       '<div class="estrelas"><span aria-hidden="true">' + est + '</span><span aria-hidden="true" id="revStarFill" style="width:' + d.nota10 * 10 + '%">' + est + '</span>' +
       '<input type="range" id="revRating" min="0" max="10" step="1" value="' + d.nota10 + '" aria-label="' + esc(T.resenhaNotaLabel) + '" aria-valuetext="' + esc(fmtEstrelas(d.nota10)) + '"></div><small id="revScore">' + esc(fmtEstrelas(d.nota10)) + '</small></div></div>' +
-      '<div class="chips"><button class="c" ' + nAct("rev-love") + ' aria-pressed="' + !!d.amei + '">' + esc(N.amei) + '</button>' + marca("revSpoiler", d.spoiler, T.resenhaSpoiler) +
-      '<select id="revVis" class="c" aria-label="' + esc(T.resenhaVisibilidade) + '"><option value="1"' + (d.visivel ? " selected" : "") + '>' + esc(T.resenhaAmigos) + '</option><option value="0"' + (d.visivel ? "" : " selected") + '>' + esc(T.resenhaSoEu) + '</option></select></div>', html:
+      '<div class="chips escolhasDiario"><button class="c" ' + nAct("rev-love") + ' aria-pressed="' + !!d.amei + '">' + esc(N.amei) + '</button>' + marca("revSpoiler", d.spoiler, T.resenhaSpoiler) +
+      '<label class="c privacidade"><span aria-hidden="true">' + esc(d.visivel ? T.resenhaAmigos : T.resenhaSoEu) + '</span>' +
+      ph("caret-right") + '<select id="revVis" aria-label="' + esc(T.resenhaVisibilidade) + '"><option value="1"' + (d.visivel ? " selected" : "") + '>' + esc(T.resenhaAmigos) + '</option><option value="0"' + (d.visivel ? "" : " selected") + '>' + esc(T.resenhaSoEu) + '</option></select></label></div>', html:
       '<div class="area"><textarea id="revText" maxlength="500" aria-label="' + esc(T.resenhaTextoLabel) + '" placeholder="' + esc(T.resenhaPlaceholder) + '">' + esc(d.texto) + '</textarea><div class="entre"><small id="revTrakt">' +
       esc(fmt(p > 200 ? T.resenhaTraktPassou : p >= 5 ? T.resenhaTraktOk : T.resenhaTraktCurto, { n: p })) + '</small><small id="revCount">' + d.texto.length + '/500</small></div></div>' +
+      (d.visivel ? "" : nBl(nLin("lock-key", nLocal("Só você pode ler esta resenha no Nuvio.", "Only you can read this review on Nuvio.", "Solo tú puedes leer esta reseña en Nuvio.")))) +
       '<div class="entre"><b style="font-size:17px">' + esc(T.resenhaOQueMarcou) + '</b><small>' + esc(fmt(N.de, { a: n, b: 3 })) + '</small></div><div class="chips">' +
       T.tags.map((r, i) => { const on = !!(d.tags & (1 << i)); return '<button class="c" ' + nAct("rev-tag") + ' data-bit="' + i + '" aria-pressed="' + on + '"' + (!on && n >= 3 ? " disabled" : "") + '>' + esc(r) + '</button>'; }).join("") + '</div>' +
-      nErro(d.erro) + '<button class="b pri" ' + nAct("rev-save") + (d.salvando ? " disabled" : "") + '>' + ph(d.salvando ? "circle-notch" : "check", 0, d.salvando ? "gira" : "") + esc(d.salvando ? T.resenhaSalvando : d.salvo ? T.resenhaSalva : T.resenhaSalvar) + '</button>' +
+      nErro(d.erro) + '<button class="b pri" ' + nAct("rev-save") + (d.salvando ? " disabled" : "") + '>' + ph(d.salvando ? "circle-notch" : "check", 0, d.salvando ? "gira" : "") + esc(d.salvando ? T.resenhaSalvando : d.salvo ? T.resenhaSalva.replace(" ✓", "") : T.resenhaSalvar) + '</button>' +
       nBot(T.resenhaLevarLb, nAct("rev-toggle-lb"), "", "arrow-square-out") + (st.resenha.mostrarLb ? '<div class="area"><p>' + esc(T.resenhaLbDica) + '</p><button class="b" ' + nAct("rev-copy") + (d.texto.trim() ? "" : " disabled") + '>' + ph("copy") + esc(T.resenhaCopiar) + '</button>' +
         '<a class="b" target="_blank" rel="noopener noreferrer" href="https://letterboxd.com/imdb/' + imdb + '/">' + esc(T.resenhaAbrirLb) + '</a>' + (st.resenha.copiaMsg ? '<small role="status">' + esc(st.resenha.copiaMsg) + '</small>' : "") + '</div>' : "") + lb };
 }
 function nVerLetterboxd() {
-  const lb = st.lb, volta = nBot(N.voltar, nAct("tab-resenha"), "", "caret-left");
-  if (!nAtivo()) return { k: "lb-vazio", esq: nCh("Letterboxd", T.lbPrecisaTv), html: volta };
+  const lb = st.lb, volta = nVoltaTopo(nAct("tab-resenha"));
+  if (!diarioDisponivel()) return { k: "lb-vazio", esq: volta + nCh("Letterboxd", T.lbPrecisaTv), html: "" };
   const titulos = titulosDisponiveisResenha(), url = lb.linkUrl.trim(), vale = !!url && linkReviewOk(url);
   if (!lb.linkImdb) lb.linkImdb = (titulos[0] && titulos[0].imdb) || nImdb(nEstado().imdb);
   const sec = (t, d, x) => '<div class="area" style="gap:14px"><div><h2>' + esc(t) + '</h2>' + (d ? '<small style="margin-top:6px">' + esc(d) + '</small>' : "") + '</div>' + x + '</div>';
-  return { k: "letterboxd", esq: nCh("Letterboxd", lb.totalTitulos > 0 ? fmt(T.lbResumo, { n: lb.totalTitulos }) : ""), html:
+  return { k: "letterboxd", esq: volta + nCh("Letterboxd", lb.totalTitulos > 0 ? fmt(T.lbResumo, { n: lb.totalTitulos }) : ""), html:
     sec(T.lbTrazerTitulo, T.lbTrazerDesc, '<label class="b arquivo">' + ph("export") + esc(T.lbEscolherArqs) + '<input id="lbFiles" type="file" multiple accept=".csv,.zip"></label>' +
       (lb.msgImport ? '<p role="status" class="' + (lb.erroImport ? "erro" : "") + '">' + esc(lb.msgImport) + '</p>' : "") +
       (lb.pendentes && !lb.cofreLigado ? '<label class="entre">' + esc(T.lbLigarCofreCheck) + '<input type="checkbox" class="sw" id="lbCofre"' + (lb.ligarCofre ? " checked" : "") + '></label>' : "") +
@@ -275,7 +308,7 @@ function nVerLetterboxd() {
     sec(T.lbLevarTitulo, T.lbLevarDesc, '<button class="b" ' + nAct("lb-exportar") + (lb.baixando ? " disabled" : "") + '>' + ph("download-simple") + esc(lb.baixando ? T.lbBaixandoCsv : T.lbBaixarCsv) + '</button>' + (lb.msgExport ? '<small role="status">' + esc(lb.msgExport) + '</small>' : "")) +
     sec(T.lbLigarTitulo, "", (titulos.length ? nCampo(T.resenhaTituloLabel, '<select id="lbTitle" style="width:100%">' + titulos.map((y) => '<option value="' + esc(y.imdb) + '"' + (y.imdb === lb.linkImdb ? " selected" : "") + '>' + esc(y.titulo) + '</option>').join("") + '</select>') : "") +
       nCampo(T.lbUrlLabel, '<input id="lbUrl" type="url" placeholder="' + esc(T.lbUrlPh) + '" value="' + esc(lb.linkUrl) + '" aria-invalid="' + (!!url && !vale) + '">') + '<small id="lbUrlMsg" class="status-msg ' + (url && !vale ? "err" : "") + '">' + esc(url ? (vale ? T.lbUrlValida : T.lbUrlInvalida) : lb.msgLink) + '</small>' +
-      '<button class="b" ' + nAct("lb-salvar-link") + (!vale || !lb.linkImdb || lb.salvandoLink ? " disabled" : "") + '>' + esc(T.lbSalvarLink) + '</button>') + volta };
+      '<button class="b" ' + nAct("lb-salvar-link") + (!vale || !lb.linkImdb || lb.salvandoLink ? " disabled" : "") + '>' + esc(T.lbSalvarLink) + '</button>') };
 }
 
 // ---- TV ---------------------------------------------------------------------
@@ -286,17 +319,20 @@ function nVerTv(s) {
     : p === "busy" ? nLin("bell", T.ativandoAvisos, "") : nLin("bell-ringing", T.ativarAvisos, p === "erro" ? T.avisosErro : N.avisosSub, nAct("ativar-avisos"));
   return { k: "tv", esq: nCh(s.nomeTv || st.cred.nomeTv || T.tvPadrao, s.perfilNome ? fmt(N.perfil, { n: s.perfilNome }) : ""), html:
     nMenuTv() + nBl(av, EH_CELULAR && !instalado() ? nLin("device-mobile", T.instalarApp, N.instSub, nAct("instalar")) : "") +
-    nBl('<label class="li">' + ph("squares-four") + '<div><b>' + esc(N.tema) + '</b></div><input type="checkbox" class="sw" id="nTema"' + (nClaro ? " checked" : "") + '></label>', nOpcaoTela()) + nMenuSuporte() +
+    nBl('<label class="li">' + ph("squares-four") + '<div><b>' + esc(N.tema) + '</b></div><input type="checkbox" class="sw" id="nTema"' + (nClaro ? " checked" : "") + '></label>', nOpcaoTela()) +
+    (nAtivo() && s.tvOnline !== 0 && st.wsStatus === "online" ? nBl(nLin("play-circle", G.ajuda, G.rever, nFaz("guia", "rever"))) : "") + nMenuSuporte() +
     nBl(nLin("qr-code", N.outra, N.outraSub, nFaz("qr"))) +
     nBot(T.desconectarTv, nFaz("folha", "sair"), "per", "sign-out") };
 }
 
 // ---- Entrada e bloqueios ----------------------------------------------------
+const nNomeAparelho = (id) => nCampo(T.nomeLabel,
+  '<input id="' + id + '" maxlength="40" placeholder="' + esc(T.celPadrao) + '" value="' + esc(st.nomeForm) + '">');
 function nVerParear() {
-  return { k: "parear", esq: nCh(T.conectarTitulo, T.conectarSub), html:
+  return { k: "parear", esq: (st.pareando ? "" : nVoltaTopo(nFaz("guia", "onde"))) + nCh(G.codigo, G.codigoSub), html:
     '<form id="pairForm" autocomplete="off">' + nDigs("codInput", st.codigoForm, T.codLabel) +
-    nCampo(T.nomeLabel, '<input id="nomeInput" maxlength="40" placeholder="' + esc(T.celPadrao) + '" value="' + esc(st.nomeForm) + '">') + nErro(st.erroParear) +
-    '<button id="pairBtn" type="submit" class="b pri"' + (st.pareando ? " disabled" : "") + '>' + ph(st.pareando ? "circle-notch" : "television-simple", 0, st.pareando ? "gira" : "") + esc(st.pareando ? T.confirmandoTitulo : T.conectarBtn) + '</button></form>' +
+    nNomeAparelho("nomeInput") + nErro(st.erroParear) +
+    '<button id="pairBtn" type="submit" class="b pri"' + (st.pareando || st.codigoForm.replace(/\D/g, "").length !== 6 ? " disabled" : "") + '>' + ph(st.pareando ? "circle-notch" : "television-simple", 0, st.pareando ? "gira" : "") + esc(st.pareando ? T.confirmandoTitulo : T.conectarBtn) + '</button></form>' +
     '<small>' + esc(T.conectarDica) + '</small>' + nFim(nBot(N.lerQr, nFaz("qr"), "", "qr-code"), nBot(N.votarCod, nAct("tab-grupo"), "", "cards")) };
 }
 const nTvIcone = (id, icone, x) => nTvLisa(id, '<span class="' + (x || "") + '">' + ph(icone, 1) + '</span>');
@@ -307,13 +343,12 @@ function nGuarda(k, icone, t, d, extra, tv) {
 function nBloqueio(s) {
   const tentar = nFim(nBot(T.tentarAgora, nAct("reconectar"), "pri", "arrow-clockwise"));
   if (st.wsStatus === "substituido") return nGuarda("outra-aba", "device-mobile", T.outraAbaTitulo, T.outraAbaSub, nFim(nBot(T.reconectarAqui, nAct("reconectar"), "pri")));
+  if (s.status === "pendente") return nPendente(s);
   if (st.wsStatus === "offline") return nGuarda("offline", "wifi-slash", T.offlineTitulo, T.offlineSub, nBl(nLin("power", N.tvLigada, N.tvLigadaSub), nLin("wifi-high", N.net, N.netSub)) + tentar);
-  if (s.status === "pendente") return nGuarda("pendente", "television-simple", T.confirmandoTitulo, T.confirmandoSub, nFim(nBot(T.cancelar, nAct("desconectar"))),
-    nTvLisa("pendente", '<div class="painel"><b>' + esc(N.perg) + '</b><small>' + esc(st.cred.nomeCel || st.nomeForm) + '</small><div><span class="on pulsa">' + esc(N.sim) + '</span><span>' + esc(N.nao) + '</span></div></div>'));
   if (s.status === "restrito") {
     const t = s.tela || (s.estado && s.estado.tela);
     if (t === "pin") return nGuarda("pin", "lock-key", T.pinTitulo, T.pinSub, "", nTvLisa("pin", ph("lock-key", 1) + '<div class="pinos">' + [0, 1, 2, 3].map((i) => '<i style="animation-delay:' + i * 350 + 'ms"></i>').join("") + '</div>'));
-    if (t === "infantil") return nGuarda("infantil", "balloon", T.infantilTitulo, T.infantilSub);
+    if (t === "infantil") return nGuarda("infantil", "balloon", T.infantilTitulo, T.infantilSub, nFim(nBot(T.abrirDiario, nFaz("aba", "diario"), "pri", "notebook")));
     return nGuarda("escolha", "users-three", T.escolhaTitulo, T.escolhaSub);
   }
   if (s.status === "pausado_perfil") return nGuarda("outro-perfil", "users-three", T.pausadoPerfilTitulo, T.pausadoPerfilSub);
@@ -332,14 +367,7 @@ function nCamada(e) {
       (local ? '<form id="votacaoLocal"><label class="campo"><input id="enderecoLocal" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="' + esc(rot) + '" placeholder="192.168.1.10:12345/abcdefgh"></label><button class="b pri" type="submit">' + esc(T.entrarSala) + '</button></form>' : "") +
       (aqui ? nBot(N.canais, nFaz("chamadoCanais"), "pri", "list-dashes") : "") + nBot(T.fecharAviso, nAct("fechar-chamado"), local || aqui ? "" : "cla") + '</div></div>';
   }
-  if (st.instalar) {
-    const direto = !EH_IOS && conviteInstalar, passos = DENTRO_DE_APP || direto ? [] : EH_IOS ? T.instIos : T.instAndroid;
-    const ics = EH_IOS ? ["export", "plus-square", "check-circle"] : ["dots-three-vertical", "device-mobile"];
-    const t = DENTRO_DE_APP ? T.instDentroTitulo : T.instTitulo;
-    return nFolhaHtml("instalar", t, '<div class="casa" aria-hidden="true"><i></i><i></i><span><img src="/c/icone-192.png" alt=""></span><i></i></div><div class="ch meio"><h2>' + esc(t) + '</h2><p>' + esc(DENTRO_DE_APP ? T.instDentroSub : T.instSub) + '</p></div>' +
-      (passos.length ? '<ol class="inst">' + passos.map((p, i) => '<li>' + ph(ics[i]) + '<div><b>' + esc(p) + '</b></div></li>').join("") + '</ol>' : "") +
-      nFim(DENTRO_DE_APP ? nBot(T.instCopiar, nAct("instalar-copiar"), "pri", "copy") : direto ? nBot(T.instBtn, nAct("instalar-ja"), "pri", "download-simple") : "", nBot(passos.length ? T.fecharAviso : T.agoraNao, nAct("instalar-fechar"), passos.length ? "pri" : "")));
-  }
+  if (st.instalar) return nInstalacao();
   if (st.ajAvisos && st.prefs) {
     const { tipos, silencio } = st.prefs;
     const li = (k, icone, rot, on) => '<label class="li" style="min-height:54px">' + ph(icone) + '<div><b>' + esc(rot) + '</b></div><input type="checkbox" class="sw" data-pref="' + k + '"' + (on ? " checked" : "") + '></label>';
@@ -351,7 +379,8 @@ function nCamada(e) {
   if (nFolha === "filme" && nFilme && nOnline()) return nVerFilme();
   if (nFolha === "qr") return nVerQr();
   if (nFolha === "canal") return nFolhaCanal();
-  if (nFolha === "faixas" && nTelaTv() === "player") return nFolhaHtml("faixas", N.faixas, '<h2>' + esc(N.faixas) + '</h2>' + nListas(e));
+  if (nFolha === "faixas" && nTelaTv() === "player") return nFolhaHtml("faixas", N.faixas,
+    '<div class="entre"><h2>' + esc(N.faixas) + '</h2>' + nTecla("x", N.voltar, nFaz("fecha"), "pq") + '</div>' + nListas(e));
   if (nFolha === "sair" && st.cred) return nFolhaHtml("sair", T.desconectarTv, '<div class="ch"><h2>' + esc(fmt(N.sairTit, { n: st.cred.nomeTv || T.tvPadrao })) + '</h2><p>' + esc(N.sairSub) + '</p></div>' + nBot(T.desconectarTv, nAct("desconectar"), "per", "sign-out") + nBot(N.voltar, nFaz("fecha")));
   return "";
 }
@@ -366,11 +395,16 @@ function nFecha() {
 const N_ABAS = [["agora", "play-circle"], ["buscar", "magnifying-glass"], ["juntos", "users-three"], ["diario", "notebook"], ["tv", "television-simple"]];
 const nAba = () => (st.tab === "grupo" ? "juntos" : st.tab === "controle" ? nSub : "diario");
 function nSelecionarAba(a) {
-  nFolha = ""; nPag = ""; nVezPag++; nOcupado = ""; nRuim = "";
-  if (a === "juntos") st.tab = "grupo";
+  nFolha = ""; nPag = ""; nVezPag++; nOutra = null; nOcupado = ""; nRuim = "";
+  if (a === "juntos") {
+    st.tab = "grupo";
+    if (st.grupo.bilhete && st.grupo.wsStatus === "idle" && (!st.cred ||
+        (nAtivo() && st.grupo.perfil === (st.snap.perfil || 1)))) conectarGrupoWs();
+  }
   else if (a === "diario") {
     st.tab = "resenha";
-    const l = nAtivo() ? titulosDisponiveisResenha() : [], id = st.resenha.imdbAtivo || (l[0] && l[0].imdb) || "";
+    carregarResumoDiario();
+    const l = titulosDisponiveisResenha(), id = st.resenha.imdbAtivo || (l[0] && l[0].imdb) || "";
     if (id) { st.resenha.imdbAtivo = id; if (st.resenha.carregadoImdb !== id) carregarResenhaServidor(id); }
   } else {
     st.tab = "controle"; nSub = a;
@@ -398,11 +432,18 @@ function nSegue() {
 }
 function nVista(s) {
   const e = nEstado();
-  if (!st.cred) return st.tab === "grupo" ? nVerGrupo() : nVerParear();
-  if (st.codigoUrl && !st.substituirConfirmado) return { k: "trocar", semAbas: true, esq: nCh(T.substituirTitle, fmt(T.substituirSub, { n: st.cred.nomeTv || T.tvPadrao, c: fmtCod(st.codigoUrl) })),
-    html: nFim(nBot(T.usarNovoCodigo, nAct("usar-novo-codigo"), "pri"), nBot(T.voltarTvAtual, nAct("manter-tv"))) };
+  if (!st.cred) return st.tab === "grupo" ? nVerGrupo() : nPrimeira();
+  if (st.codigoUrl && !st.substituirConfirmado) return nTrocar();
+  const guia = nVerGuia();
+  if (guia) return guia;
   const fechada = s.status === "restrito" || s.status === "pausado_perfil";
-  if (nAba() === "tv" && s.status !== "pendente") return (nPag && (nBloqueio(s) || nPagina(e))) || nVerTv(s);
+  if (diarioDoDono(s) && st.tab === "resenha") return nVerResenha();
+  if (diarioDoDono(s) && st.tab === "letterboxd") return nVerLetterboxd();
+  if (nAba() === "tv" && s.status !== "pendente") {
+    const pagina = nPag && (nBloqueio(s) || nPagina(e));
+    if (!pagina) return nVerTv(s);
+    return { ...pagina, esq: nVoltaTopo(nFaz("pag", "")) + pagina.esq };
+  }
   if (st.tab === "grupo" && !fechada && s.status !== "pendente") return nVerGrupo();
   const b = nBloqueio(s);
   if (b) return b;
@@ -418,7 +459,9 @@ function nVista(s) {
 }
 function nTvDe(v) {
   if (v.tv) return v.tv;
-  if (!nAtivo() || nAba() === "tv" && !nLargo() || v.k === "trocar") return "";
+  if (!nAtivo() || nAba() === "tv" && !nLargo() || v.k === "trocar" || v.k === "aprendi") return "";
+  if (v.k === "boas-noticias") return nTvLisa("guiado", ph("bell-ringing", 1));
+  if (!nEstado().titulo && v.k === "inicio" && nGuia.dica === "olhar") return nTvLisa("guiado", '<h2>Nuvio</h2>', false);
   const e = nEstado(), t = nTelaTv();
   if (nAba() === "buscar" && t === "busca") return nTvLisa("busca", '<div class="tvbusca">' + ph("magnifying-glass") + '<span id="nEco">' + esc(st.textoLocal || T.buscarPlaceholder) + '</span></div>', false);
   if ((nAba() === "agora" || nLargo()) && e.titulo) return nTvArte(e);
@@ -436,7 +479,12 @@ function render() {
   if (!app) return;
   if (nPega) { nDeve = true; return; }
   nSegue();
+  if (nOutra && (nPag !== "conta" || !nAtivo() || nAba() !== "tv")) {
+    nOutra = null;
+    if (nPag === "conta") nPag = "";
+  }
   nAplicarEntrada();
+  nAcompanharGuia();
   if (!nPodeOuvir() || (nVoz && nTelaVoz !== nTelaTv())) { nVozParar(); nErroVoz = ""; }
   if (nFilme && (!nOnline() || nFolha !== "filme")) { nFilme = null; if (nFolha === "filme") nFolha = ""; }
   const foco = document.activeElement, fId = foco?.id, fAct = foco?.dataset?.act, endereco = $("enderecoLocal")?.value;
@@ -444,9 +492,9 @@ function render() {
   const v = nVista(s), tv = nTvDe(v), info = statusCabecalho(), aba = nAba(), k = N_ABAS.findIndex((a) => a[0] === aba);
   nManterTela(v.k);
   const abas = !!st.cred && !v.semAbas && s.status !== "pendente", camada = nCamada(nEstado()), preso = camada && !st.chamado ? " inert" : "";
-  const quem = s.perfilNome || st.cred?.nomeCel || "N", largo = nLargo();
+  const quem = (!diarioDoDono(s) && s.perfilNome) || st.cred?.nomeCel || "N", largo = nLargo();
   const corpo = (largo ? "" : v.depois ? v.html + v.esq : v.esq + v.html) + (largo ? v.html : "") + (v.pe || "");
-  pintar(app, '<header id="topo" class="' + (st.cred ? "" : "fora ") + info.cls + '"' + preso + '><button id="ilha" ' + nFaz("aba", "tv") + '><i class="ponto"></i><b>' + esc(s.nomeTv || st.cred?.nomeTv || T.tvPadrao) + '</b><span id="estado">' + esc(info.txt) + '</span></button>' +
+  pintar(app, '<header id="topo" class="' + (st.cred ? "" : "fora ") + info.cls + '"' + (s.status === "pendente" || v.k === "trocar" ? " inert" : preso) + '><button id="ilha" ' + nFaz("aba", "tv") + '><i class="ponto"></i><b>' + esc(s.nomeTv || st.cred?.nomeTv || T.tvPadrao) + '</b><span id="estado">' + esc(info.txt) + '</span></button>' +
     '<button id="eu" class="pes p1" ' + nFaz("aba", "diario") + ' aria-label="' + esc(N.diario + ", " + quem) + '">' + esc(quem.trim().slice(0, 1).toUpperCase() || "N") + '</button></header>' +
     '<section id="tv" class="' + (tv ? "" : "fora ") + (aba === "buscar" ? "baixa" : "") + '" aria-label="' + esc(T.naTvAgora) + '">' + tv + '</section>' +
     '<div id="esq"' + preso + '>' + (largo ? '<div class="padrao" id="e-' + esc(v.k) + '">' + v.esq + '</div>' : "") + '</div>' +
@@ -454,6 +502,7 @@ function render() {
     '<nav id="abas" class="' + (abas ? "" : "fora") + '" aria-label="' + esc(N.principal) + '"' + preso + '><i id="lente" style="--k:' + Math.max(0, k) + '"></i>' +
     N_ABAS.map((a, i) => '<button ' + nFaz("aba", a[0]) + ' class="' + (i === k ? "on" : "") + '"' + (i === k ? ' aria-current="page"' : "") + '>' + ph(a[1], i === k) + esc(N[a[0]]) + '</button>').join("") + '</nav>' +
     '<div id="camada">' + camada + '</div>');
+  nTempoPar();
   if (endereco && $("enderecoLocal")) $("enderecoLocal").value = endereco;
   nAcende(v.luz || (nAba() === "agora" || nAba() === "buscar" || nAba() === "juntos" ? (nEstado().titulo ? nEstado() : null) : null));
   const folha = nq(".folha");
@@ -481,7 +530,7 @@ document.addEventListener("input", (ev) => {
     if ($("nEco")) $("nEco").textContent = ev.target.value || T.buscarPlaceholder;
     if (nVoz || nErroVoz) { nVozParar(); nErroVoz = ""; render(); }
   }
-  if (id !== "codInput" && id !== "gCodInput" && id !== "nQrCod") return;
+  if (id !== "codInput" && id !== "gCodInput" && id !== "nQrCod" && id !== "nContaCod") return;
   const d = ev.target.value.replace(/\D/g, ""), c = ev.target.parentNode.querySelectorAll("span");
   c.forEach((x, i) => { if (x.textContent !== (d[i] || "")) x.innerHTML = d[i] ? "<b>" + d[i] + "</b>" : ""; x.className = i === d.length ? "f" : ""; });
 });
@@ -498,6 +547,7 @@ document.addEventListener("change", (ev) => {
 });
 document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") { nVozParar(); nFecha(); }
+  if (ev.key === "Enter" && ev.target.id === "nQrCod" && nQr.cod.length === 6) nUsaCodigo(nQr.cod);
   if (ev.key === "Enter" && ev.target.id === "nLink") nEnviarFilme();
   if (ev.key === "Enter" && ev.target.id === "query") ev.target.blur();
   if (ev.target.id === "nScrub" && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) { ev.preventDefault(); nBusca((Number(st.posLocal) || 0) + (ev.key === "ArrowLeft" ? -10 : 10)); }
@@ -508,9 +558,12 @@ document.addEventListener("click", (ev) => {
   if (ev.target.closest?.("button,label")) nVibra();
   if (!b || b.disabled) return;
   const f = b.dataset.n, v = b.dataset.v;
-  if (f === "voz") nVozIniciar();
+  if (f === "guia") nAvancar(v);
+  else if (f === "atalhoGuia") { nFimGuia(); nIr(v); }
+  else if (f === "voz") nVozIniciar();
   else if (f === "filme") { nMostrarFilme({ titulo: "", imdb: "", manual: true }); render(); $("nLink")?.focus(); }
   else if (f === "enviarFilme") nEnviarFilme();
+  else if (f === "diarioLer") { carregarResumoDiario(); render(); }
   else if (f === "aba") nIr(v);
   else if (f === "fecha") nFecha();
   else if (f === "folha") { nFolha = v; render(); }
@@ -521,7 +574,7 @@ document.addEventListener("click", (ev) => {
 // A carta sai voando antes de o voto seguir; se o voto for recusado, ela volta.
 document.addEventListener("click", (ev) => {
   const b = ev.target.closest?.('[data-act="g-votar"]'), c = nq(".pilha .carta");
-  if (!b || b.disabled || !c || st.grupo.wsStatus !== "online") return;
+  if (!b || b.disabled || !c || st.grupo.wsStatus !== "online" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   const r = c.getBoundingClientRect(), x = c.cloneNode(true), voto = Number(b.dataset.voto), de = getComputedStyle(c).transform;
   x.removeAttribute("id"); x.classList.add("nVoa");
   Object.assign(x.style, { left: r.left + "px", top: r.top + "px", right: "auto", bottom: "auto", width: r.width + "px", height: r.height + "px", transform: "none", animation: "none" });
@@ -612,7 +665,7 @@ function nMede() {
   if (nMede.w !== w) document.documentElement.style?.setProperty("--janela", w + "px");
   nMede.w = w;
   const toque = !!window.matchMedia?.("(pointer: coarse)").matches;
-  const p = !toque ? "" : w > h ? (w >= 600 && h >= 480 ? "aberto" : "") : w >= 600 ? "mesa" : w >= 440 && w / h > 0.6 ? "fechado" : "";
+  const p = !toque ? "" : w > h ? (w >= 600 && (h >= 480 || w >= 650 && h >= 300) ? "aberto" : "") : w >= 600 ? "mesa" : w >= 440 && w / h > 0.6 ? "fechado" : "";
   if (p === nPose) return;
   nPose = p;
   if (p) document.documentElement.dataset.duo = p; else delete document.documentElement.dataset.duo;

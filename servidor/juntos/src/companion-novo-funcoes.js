@@ -15,7 +15,7 @@ const X_TEXTOS = {
     aioTit: "Conecte sua instância", aioDet: "A instância confere a senha e a TV sincroniza.", aioId: "UUID ou link de configuração", aioOrigem: "Endereço da instância (opcional)", aioOk: "AIOStreams sincronizado", aioSenha: "A instância recusou a senha.", aioRuim: "A TV não conseguiu conectar. Confira os dados.", aioPlayer: "Feche o vídeo na TV antes de conectar.", aioFaz: "A TV está sincronizando", aioDemora: "A TV ainda está sincronizando. Acompanhe por lá.",
     trilhaVazia: "Abra um filme ou série na TV para ver a trilha.", trilhaNada: "Não achamos a trilha deste título.", trilhaErro: "A busca da trilha falhou.", ouvir: "Ouvir em", procura: "Procurando a trilha", deNovo: "Tentar de novo",
     tudo: "Tudo", avisosL: "Avisos", erros: "Falhas", filtraL: "Filtrar linhas", semLinhas: "Nenhuma linha com esse filtro", semReg: "O registro não está disponível nesta TV.", copiar: "Copiar", copiado: "Copiado", baixar: "Baixar .txt",
-    recTit: "Mande o registro para o suporte", recDet: "A TV envia o que aconteceu nela, sem senhas, e devolve um código. Mande o código no seu pedido de ajuda.", recBtn: "Enviar registro", recFaz: "A TV está enviando", recOk: "Relatório recebido", recOkSub: "Mande este código no pedido de ajuda.", recCod: "Copiar código", recErro: "O envio falhou. Tente de novo em instantes.", recRede: "A TV está sem internet. Ela envia sozinha quando a rede voltar.", recConta: "Entre na sua conta na TV para enviar.",
+    recTit: "Mande o registro para o suporte", recDet: "A TV envia o que aconteceu nela, sem senhas, e devolve um código. Mande o código no seu pedido de ajuda.", recBtn: "Enviar registro", recFaz: "A TV está enviando", recOk: "Relatório recebido", recOkSub: "Mande este código no pedido de ajuda. Vale por 30 dias.", recCod: "Copiar código", recErro: "O envio falhou. Tente de novo em instantes.", recRede: "A TV está sem internet. Ela envia sozinha quando a rede voltar.", recConta: "Entre na sua conta na TV para enviar.",
     lerQr: "Ler o QR da TV", qrSub: "Aponte para o QR que aparece na TV.", qrOu: "Ou digite os 6 números", qrNega: "A câmera está bloqueada. Libere nos ajustes do navegador ou digite o código.", qrSem: "Este aparelho não abriu a câmera. Digite o código.", qrOutro: "Esse QR não é do Nuvio.", cam: "Imagem da câmera" },
   en: { digitar: "Type", canais: "Channels", trilha: "Soundtrack", fonte: "Live TV source", fonteSub: "Xtream or M3U playlist", aio: "AIOStreams", aioSub: "Connect your instance",
     registro: "TV log", registroSub: "What happened, for support", recibo: "Get help", reciboSub: "Sends the log and gives you a code", outra: "Connect to another TV", outraSub: "Scan the QR or type the code",
@@ -29,7 +29,7 @@ const X_TEXTOS = {
     aioTit: "Connect your instance", aioDet: "The instance checks the password and the TV syncs.", aioId: "UUID or configuration link", aioOrigem: "Instance address (optional)", aioOk: "AIOStreams synced", aioSenha: "The instance refused the password.", aioRuim: "The TV could not connect. Check the details.", aioPlayer: "Close the video on the TV before connecting.", aioFaz: "The TV is syncing", aioDemora: "The TV is still syncing. Follow it there.",
     trilhaVazia: "Open a movie or series on the TV to see its soundtrack.", trilhaNada: "We found no soundtrack for this title.", trilhaErro: "The soundtrack search failed.", ouvir: "Listen on", procura: "Looking for the soundtrack", deNovo: "Try again",
     tudo: "All", avisosL: "Warnings", erros: "Failures", filtraL: "Filter lines", semLinhas: "No lines match", semReg: "The log is not available on this TV.", copiar: "Copy", copiado: "Copied", baixar: "Download .txt",
-    recTit: "Send the log to support", recDet: "The TV sends what happened on it, without passwords, and returns a code. Include the code when you ask for help.", recBtn: "Send log", recFaz: "The TV is sending", recOk: "Report received", recOkSub: "Include this code when you ask for help.", recCod: "Copy code", recErro: "Sending failed. Try again in a moment.", recRede: "The TV is offline. It will send by itself when the network returns.", recConta: "Sign in on the TV to send.",
+    recTit: "Send the log to support", recDet: "The TV sends what happened on it, without passwords, and returns a code. Include the code when you ask for help.", recBtn: "Send log", recFaz: "The TV is sending", recOk: "Report received", recOkSub: "Include this code when you ask for help. Valid for 30 days.", recCod: "Copy code", recErro: "Sending failed. Try again in a moment.", recRede: "The TV is offline. It will send by itself when the network returns.", recConta: "Sign in on the TV to send.",
     lerQr: "Scan the TV QR", qrSub: "Point at the QR shown on the TV.", qrOu: "Or type the 6 numbers", qrNega: "The camera is blocked. Allow it in the browser settings or type the code.", qrSem: "This device could not open the camera. Type the code.", qrOutro: "That QR is not from Nuvio.", cam: "Camera view" },
   es: { digitar: "Escribir", canais: "Canales", trilha: "Banda sonora", fonte: "Fuente de TV en vivo", fonteSub: "Xtream o lista M3U", aio: "AIOStreams", aioSub: "Conectar tu instancia",
     registro: "Registro de la TV", registroSub: "Lo que pasó, para soporte", recibo: "Pedir ayuda", reciboSub: "Envía el registro y genera un código", outra: "Conectar a otra TV", outraSub: "Lee el QR o escribe el código",
@@ -43,7 +43,7 @@ const X_TEXTOS = {
     aioTit: "Conecta tu instancia", aioDet: "La instancia verifica la contraseña y la TV sincroniza.", aioId: "UUID o enlace de configuración", aioOrigem: "Dirección de la instancia (opcional)", aioOk: "AIOStreams sincronizado", aioSenha: "La instancia rechazó la contraseña.", aioRuim: "La TV no pudo conectar. Revisa los datos.", aioPlayer: "Cierra el video en la TV antes de conectar.", aioFaz: "La TV está sincronizando", aioDemora: "La TV sigue sincronizando. Síguelo allí.",
     trilhaVazia: "Abre una película o serie en la TV para ver su banda sonora.", trilhaNada: "No encontramos la banda sonora de este título.", trilhaErro: "Falló la búsqueda de la banda sonora.", ouvir: "Escuchar en", procura: "Buscando la banda sonora", deNovo: "Intentar de nuevo",
     tudo: "Todo", avisosL: "Avisos", erros: "Fallos", filtraL: "Filtrar líneas", semLinhas: "Ninguna línea con ese filtro", semReg: "El registro no está disponible en esta TV.", copiar: "Copiar", copiado: "Copiado", baixar: "Descargar .txt",
-    recTit: "Envía el registro a soporte", recDet: "La TV envía lo que pasó en ella, sin contraseñas, y devuelve un código. Incluye el código en tu pedido de ayuda.", recBtn: "Enviar registro", recFaz: "La TV está enviando", recOk: "Informe recibido", recOkSub: "Incluye este código en tu pedido de ayuda.", recCod: "Copiar código", recErro: "El envío falló. Inténtalo en un momento.", recRede: "La TV no tiene internet. Lo enviará sola cuando vuelva la red.", recConta: "Inicia sesión en la TV para enviar.",
+    recTit: "Envía el registro a soporte", recDet: "La TV envía lo que pasó en ella, sin contraseñas, y devuelve un código. Incluye el código en tu pedido de ayuda.", recBtn: "Enviar registro", recFaz: "La TV está enviando", recOk: "Informe recibido", recOkSub: "Incluye este código en tu pedido de ayuda. Vale 30 días.", recCod: "Copiar código", recErro: "El envío falló. Inténtalo en un momento.", recRede: "La TV no tiene internet. Lo enviará sola cuando vuelva la red.", recConta: "Inicia sesión en la TV para enviar.",
     lerQr: "Leer el QR de la TV", qrSub: "Apunta al QR que aparece en la TV.", qrOu: "O escribe los 6 números", qrNega: "La cámara está bloqueada. Permítela en los ajustes del navegador o escribe el código.", qrSem: "Este dispositivo no abrió la cámara. Escribe el código.", qrOutro: "Ese QR no es de Nuvio.", cam: "Imagen de la cámara" },
 };
 for (const l of Object.keys(X_TEXTOS)) Object.assign(N_TEXTOS[l], X_TEXTOS[l]);
@@ -105,7 +105,6 @@ let nF = nFormularios(), nC = nCanaisVazios(), nR = { l: null, sev: 0, filtro: "
 const nM = { id: "", d: null, onde: "spotify" };
 let nRec = { e: 0 };
 try { nM.onde = localStorage.getItem("nuvio_ouvir_v1") || nM.onde; } catch {}
-const nVoltar = () => nBot(N.voltar, nFaz("pag", ""));
 const nInp = (caminho, rot, tipo, x) => { const [f, c] = caminho.split("."); return nCampo(rot, '<input data-nf="' + caminho + '" id="nf-' + f + "-" + c + '" type="' + (tipo || "text") + '" autocomplete="off" autocapitalize="none" spellcheck="false" ' + (x || "") + ' value="' + esc(nF[f][c]) + '">'); };
 const nPri = (rot, rotOcupado, at, icone) => '<button class="b pri" ' + at + (nOcupado ? " disabled" : "") + '>' + ph(nOcupado ? "circle-notch" : icone, 0, nOcupado ? "gira" : "") + esc(nOcupado ? rotOcupado : rot) + '</button>';
 const nChip = (rot, at, on) => '<button class="c" ' + at + (on === undefined ? "" : ' aria-pressed="' + !!on + '"') + '>' + esc(rot) + '</button>';
@@ -113,7 +112,7 @@ const nChip = (rot, at, on) => '<button class="c" ' + at + (on === undefined ? "
 // Nenhum gesto, formulario ou pedido pendente pode atravessar uma troca de perfil ou TV.
 function nLimpaSessao() {
   nLimparCelular();
-  nSessao++; nVezPag++;
+  nSessao++; nVezPag++; nOutra = null;
   for (const fim of nPedidos.values()) fim(null);
   nPedidos.clear(); nPar = null;
   nPega = null; nDeve = false; nUltimo = null; nTelaAnt = "";
@@ -123,7 +122,61 @@ function nLimpaSessao() {
   nM.id = ""; nM.d = null; nRec = { e: 0 };
   st.chamado = null; st.ajAvisos = false;
 }
+
+// Este código abre a página oficial de login. Não substitui o controle atual,
+// não usa o segredo do Companion e não guarda o endereço de uso único.
+let nOutra = null;
+const nContaTitulo = nLocal("Minha conta em outra TV", "My account on another TV", "Mi cuenta en otra TV");
+const nContaSub = nLocal("Entre com os seis números da tela", "Sign in with the six digits on screen", "Entra con los seis números de la pantalla");
+function nVerContaTv() {
+  const a = nOutra;
+  const aviso = nLocal("Só use o código de uma TV que você conhece. Você vai confirmar o login na próxima página.",
+    "Only use a code from a TV you trust. Confirm sign-in on the next page.",
+    "Usa solo el código de una TV de confianza. Confirma el acceso en la página siguiente.");
+  return { k: "conta-tv", esq: nCh(nContaTitulo, nLocal("Na outra TV, abra Conta Nuvio e digite aqui os seis números do login.",
+    "Open Nuvio Account on the other TV and enter the six sign-in digits here.",
+    "Abre Cuenta Nuvio en la otra TV y escribe aquí los seis números de acceso.")),
+    html: nDigs("nContaCod", a.d, nContaSub, a.busca) + nBl(nLin("lock-key", aviso)) + nErro(a.erro) +
+      nFim(nBot(a.busca ? T.confirmandoTitulo : T.continuar,
+        nFaz("abrirConta") + (a.busca || a.d.length !== 6 ? " disabled" : ""), "pri", a.busca ? "circle-notch" : "arrow-square-out")) };
+}
+function nEnderecoConta(link) {
+  if (typeof link !== "string" || link.length > 400) return "";
+  try {
+    const u = new URL(link);
+    return u.href === link && u.protocol === "https:" && !u.username && !u.password &&
+      !link.includes("#") && /^\?code=[0-9a-f]{32}$/i.test(u.search) ? link : "";
+  } catch { return ""; }
+}
+async function nAbrirContaTv() {
+  const a = nOutra, vez = nVezPag;
+  if (!a || nPag !== "conta" || !nAtivo() || a.busca || !/^\d{6}$/.test(a.d)) return;
+  a.busca = true; a.erro = ""; render();
+  const ped = new AbortController();
+  const prazo = setTimeout(() => ped.abort(), 12000);
+  let r;
+  try {
+    r = await postApi("/v1/parear/abrir", { codigo: a.d }, ped.signal);
+  } catch {} finally { clearTimeout(prazo); }
+  if (a !== nOutra || vez !== nVezPag || nPag !== "conta" || !nAtivo() || nAba() !== "tv") return;
+  a.busca = false;
+  const link = r?.ok && nEnderecoConta(r.dados?.url);
+  if (link) {
+    nAbre("");
+    location.assign(link);
+    return;
+  }
+  if (r?.status === 404 || r?.status === 400) {
+    a.d = "";
+    a.erro = nLocal("Código não encontrado ou vencido. Confira os números na TV.", "Code not found or expired. Check the digits on TV.", "Código incorrecto o caducado. Comprueba los números en la TV.");
+  } else if (r?.status === 429) a.erro = T.muitasTentativas;
+  else if (r?.status === 503) a.erro = nLocal("O login por números está indisponível. Leia o QR da outra TV com a câmera do celular.", "Sign-in by code is unavailable. Scan the other TV’s QR with your phone camera.", "El acceso por código no está disponible. Escanea el QR de la otra TV con la cámara del teléfono.");
+  else a.erro = nLocal("O servidor não respondeu. Os números continuam aqui.", "The server didn’t respond. Your digits are still here.", "El servidor no respondió. Los números siguen aquí.");
+  render();
+  if (!a.d) $("nContaCod")?.focus();
+}
 function nAbre(p) {
+  nOutra = p === "conta" ? { d: "", erro: "", busca: false } : null;
   nPag = p; nRuim = ""; nOcupado = ""; nFolha = ""; nVezPag++;
   st.tab = "controle"; nSub = "tv";
   if (p !== "fonte") nF.fonte.senha = "";
@@ -134,17 +187,18 @@ function nAbre(p) {
   if (p === "trilha") nLeTrilha();
   render();
 }
-const nPagina = (e) => (!nPag ? null : nPag === "trilha" ? nVerTrilha(e) : !nChave() ? null
+const nPagina = (e) => (!nPag ? null : nPag === "conta" && nOutra ? nVerContaTv() : nPag === "trilha" ? nVerTrilha(e) : !nChave() ? null
   : { digitar: nVerCampo, canais: nVerCanais, fonte: nVerFonte, aio: nVerAio, registro: nVerRegistro, recibo: nVerRecibo }[nPag]?.(e));
 // A TV chamou por um texto: volta ao controle, onde o campo aberto aparece. Nao apaga o que ja foi escrito.
-function nLargaPagina() { nPag = ""; nFolha = ""; nRuim = ""; st.tab = "controle"; nSub = "agora"; }
+function nLargaPagina() { nOutra = null; nPag = ""; nFolha = ""; nRuim = ""; st.tab = "controle"; nSub = "agora"; }
 // Linhas da aba TV; uma TV antiga nao tem a chave e recebe so o convite a atualizar.
 function nMenuTv() {
   const quad = (icone, rot, p) => '<button class="quad" ' + nFaz("pag", p) + '>' + ph(icone) + esc(rot) + '</button>';
   if (!nAtivo() || st.snap.tvOnline === 0) return "";
   if (!nChave()) return nBl(nLin("television-simple", N.antiga, N.antigaSub));
   return '<div class="lado">' + quad("keyboard", N.digitar, "digitar") + quad("list-dashes", N.canais, "canais") + quad("music-notes", N.trilha, "trilha") + '</div>' +
-    nBl(nLin("broadcast", N.fonte, N.fonteSub, nFaz("pag", "fonte")), nLin("stack", N.aio, N.aioSub, nFaz("pag", "aio")));
+    nBl(nLin("broadcast", N.fonte, N.fonteSub, nFaz("pag", "fonte")), nLin("stack", N.aio, N.aioSub, nFaz("pag", "aio")),
+      nLin("lock-key", nContaTitulo, nContaSub, nFaz("pag", "conta")));
 }
 const nMenuSuporte = () => (nAtivo() && nChave() && st.snap.tvOnline !== 0 ? nBl(nLin("terminal-window", N.registro, N.registroSub, nFaz("pag", "registro")), nLin("receipt", N.recibo, N.reciboSub, nFaz("pag", "recibo"))) : "");
 
@@ -152,14 +206,14 @@ const nMenuSuporte = () => (nAtivo() && nChave() && st.snap.tvOnline !== 0 ? nBl
 function nVerCampo(e) {
   const c = nF.campo, id = Number(e.campoId) || 0;
   if (c.id !== id) Object.assign(c, { id, texto: "", ver: "" });
-  if (!id) return { k: "digitar-fora", esq: nCh(N.semCampo, N.semCampoSub), html: nFim(nVoltar()) };
+  if (!id) return { k: "digitar-fora", esq: nCh(N.semCampo, N.semCampoSub), html: "" };
   const tam = Math.max(1, Math.min(2000, Number(e.campoMax) || 500)), comum = ' data-nf="campo.texto" id="nTexto" maxlength="' + tam + '" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="' + esc(e.campoTitulo || N.digitar) + '" placeholder="' + esc(e.campoDica || N.escreva) + '"';
   const senha = e.campoSenha && !c.ver;
   return { k: "digitar", tv: nTvLisa("campo", '<small>' + esc(e.campoTitulo || N.digitar) + '</small><div class="tvcampo" id="nEcoCampo">' + esc(nEcoCampo()) + '</div>', false),
     esq: nCh(e.campoTitulo || N.digitar, N.campoSub), html: '<div class="area nEscreve">' +
       (senha ? '<input type="password"' + comum + ' value="' + esc(c.texto) + '">' : '<textarea' + comum + '>' + esc(c.texto) + '</textarea>') +
       '<div class="chips">' + nChip(N.colar, nFaz("colar")) + nChip(N.limpar, nFaz("limpar")) + (e.campoSenha ? nChip(c.ver ? N.esconder : N.mostrar, nFaz("ver")) : "") + '</div></div>' + nErro(nRuim) +
-      nFim(nPri(N.enviarTv, N.enviarTv, nFaz("campo"), "paper-plane-right"), nPag ? nVoltar() : "") };
+      nFim(nPri(N.enviarTv, N.enviarTv, nFaz("campo"), "paper-plane-right")) };
 }
 function nEcoCampo() { const t = nF.campo.texto; return nEstado().campoSenha ? "•".repeat(Math.min(24, t.length)) : t.slice(-60); }
 async function nMandaCampo() {
@@ -196,8 +250,8 @@ async function nLeCanais() {
 }
 const nAcha = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 function nVerCanais() {
-  if (!nC.l) return { k: "canais-lendo", esq: nCh(N.canais, nRuim ? "" : N.lendo), html: (nRuim ? nErro(nRuim) + nBot(N.deNovo, nFaz("pag", "canais"), "pri", "arrow-clockwise") : '<div class="meio">' + ph("circle-notch", 0, "gira") + '</div>') + nFim(nVoltar()) };
-  if (!nC.l.length) return { k: "canais-vazio", esq: nCh(N.semCanais, N.semCanaisSub), html: nFim(nBot(N.fonte, nFaz("pag", "fonte"), "pri", "broadcast"), nVoltar()) };
+  if (!nC.l) return { k: "canais-lendo", esq: nCh(N.canais, nRuim ? "" : N.lendo), html: (nRuim ? nErro(nRuim) + nBot(N.deNovo, nFaz("pag", "canais"), "pri", "arrow-clockwise") : '<div class="meio">' + ph("circle-notch", 0, "gira") + '</div>') };
+  if (!nC.l.length) return { k: "canais-vazio", esq: nCh(N.semCanais, N.semCanaisSub), html: nFim(nBot(N.fonte, nFaz("pag", "fonte"), "pri", "broadcast")) };
   const q = nAcha(nC.filtro.trim()), l = q ? nC.l.filter((c) => nAcha(c.nome).includes(q) || String(c.num) === q) : nC.l, n = nMudou();
   return { k: "canais", esq: nCh(N.canais, N.canaisSub), html:
     '<div class="busca" style="height:48px">' + ph("magnifying-glass") + '<input id="nFiltroC" type="search" autocomplete="off" aria-label="' + esc(N.filtrar) + '" placeholder="' + esc(N.filtrar) + '" value="' + esc(nC.filtro) + '"></div>' +
@@ -206,7 +260,7 @@ function nVerCanais() {
       '<button class="nome" ' + nFaz("editar", c.id) + '><b>' + esc(c.nome) + '</b><small>' + esc(c.oculto ? N.oculto : fmt(N.canalN, { n: c.num })) + '</small></button>' +
       nTecla(c.oculto ? "eye-slash" : "eye", (c.oculto ? N.mostrarC : N.ocultar) + ": " + c.nome, nFaz("olho", c.id) + ' aria-pressed="' + !!c.oculto + '"', "pq") + '</div>').join("") + '</div>' : '<small>' + esc(N.nenhum) + '</small>') +
     (l.length > nC.ate ? nBot(N.mais, nFaz("mais")) : "") + nErro(nRuim) +
-    '<div class="fim nPreso">' + (n ? '<div class="lado">' + nBot(N.descartar, nFaz("descartar")) + nPri(n === 1 ? N.mudar1 : fmt(N.mudarN, { n }), N.enviarTv, nFaz("canais"), "check") + '</div>' : nVoltar()) + '</div>' };
+    '<div class="fim nPreso">' + (n ? '<div class="lado">' + nBot(N.descartar, nFaz("descartar")) + nPri(n === 1 ? N.mudar1 : fmt(N.mudarN, { n }), N.enviarTv, nFaz("canais"), "check") + '</div>' : "") + '</div>' };
 }
 function nLeva(id, para) {
   const de = nC.l.findIndex((c) => c.id === id);
@@ -249,7 +303,7 @@ function nVerFonte() {
   return { k: "fonte", esq: nCh(N.fonteTit, N.fonteDet), html:
     '<div class="segm ' + (m3u ? "dois" : "") + '"><i></i><button class="' + (m3u ? "" : "on") + '" ' + nFaz("tipo", 1) + ' aria-pressed="' + !m3u + '">Xtream</button><button class="' + (m3u ? "on" : "") + '" ' + nFaz("tipo", 2) + ' aria-pressed="' + m3u + '">' + esc(N.lista) + '</button></div>' +
     '<div class="campos">' + (m3u ? nInp("fonte.a", N.urlLista, "url", 'placeholder="http://"') + nInp("fonte.b", N.epg, "url") : nInp("fonte.a", N.servidor, "url", 'placeholder="http://"') + nInp("fonte.b", N.usuario) + nInp("fonte.senha", N.senha, "password")) + nInp("fonte.nome", N.nome, "text", 'maxlength="40"') + '</div>' + nErro(nRuim) +
-    nFim(nPri(N.conectar, N.testando, nFaz("fonte"), "plugs-connected"), nVoltar()) };
+    nFim(nPri(N.conectar, N.testando, nFaz("fonte"), "plugs-connected")) };
 }
 async function nMandaFonte() {
   const f = nF.fonte, m3u = f.tipo === "2", vez = nVezPag, url = (u) => { u = u.trim(); return u && !/^https?:\/\//i.test(u) ? "http://" + u : u; };
@@ -284,7 +338,7 @@ function nVerAio() {
   const link = /\/manifest\.json/.test(nF.aio.uuid);
   return { k: "aio", tv: nTvLisa("aio", ph("stack", 1) + '<b>AIOStreams</b>'), esq: nCh(N.aioTit, N.aioDet), html:
     '<div class="campos">' + nInp("aio.uuid", N.aioId) + nInp("aio.senha", N.senha, "password", link ? "disabled" : "") + nInp("aio.origem", N.aioOrigem, "url", 'placeholder="https://"') + '</div>' + nErro(nRuim) +
-    nFim(nPri(N.conectar, N.aioFaz, nFaz("aio"), "plugs-connected"), nVoltar()) };
+    nFim(nPri(N.conectar, N.aioFaz, nFaz("aio"), "plugs-connected")) };
 }
 async function nMandaAio() {
   const f = nF.aio, vez = nVezPag;
@@ -334,15 +388,15 @@ async function nLeTrilha() {
   if (nPag === "trilha") render();
 }
 function nVerTrilha(e) {
-  const x = nTituloTrilha(), d = nM.d, volta = nFim(nVoltar());
-  if (!x || !x.titulo) return { k: "trilha-vazia", esq: nCh(N.trilha, N.trilhaVazia), html: volta };
+  const x = nTituloTrilha(), d = nM.d;
+  if (!x || !x.titulo) return { k: "trilha-vazia", esq: nCh(N.trilha, N.trilhaVazia), html: "" };
   if (nM.id !== x.imdb + (x.serie ? ":" + x.t : "")) setTimeout(nLeTrilha, 0);
-  if (!d) return { k: "trilha-lendo", luz: e, esq: nCh(e.titulo, N.procura), html: '<div class="meio">' + ph("circle-notch", 0, "gira") + '</div>' + volta };
-  if (d.falhou || !Array.isArray(d.faixas) || !d.faixas.length) return { k: "trilha-nada", luz: e, esq: nCh(e.titulo, d.falhou ? N.trilhaErro : N.trilhaNada), html: (d.falhou ? nBot(N.deNovo, nFaz("pag", "trilha"), "pri", "arrow-clockwise") : "") + volta };
+  if (!d) return { k: "trilha-lendo", luz: e, esq: nCh(e.titulo, N.procura), html: '<div class="meio">' + ph("circle-notch", 0, "gira") + '</div>' };
+  if (d.falhou || !Array.isArray(d.faixas) || !d.faixas.length) return { k: "trilha-nada", luz: e, esq: nCh(e.titulo, d.falhou ? N.trilhaErro : N.trilhaNada), html: (d.falhou ? nBot(N.deNovo, nFaz("pag", "trilha"), "pri", "arrow-clockwise") : "") };
   const a = d.album || {}, onde = nOuvir.find((o) => o[0] === nM.onde) || nOuvir[0];
   return { k: "trilha", luz: e, esq: '<div class="lado" style="gap:16px;align-items:flex-end">' + (/^https:\/\//.test(a.capa || "") ? '<img class="disco" src="' + esc(a.capa) + '" alt="">' : "") + '<div style="min-width:0"><h2>' + esc(a.titulo || e.titulo) + '</h2><p>' + esc(a.artista || "") + '</p></div></div>' +
       '<small>' + esc(N.ouvir) + '</small><div class="chips">' + nOuvir.map((o) => nChip(o[1], nFaz("ouvir", o[0]), o[0] === onde[0])).join("") + '</div>', html:
-    nBl(...d.faixas.map((f) => '<a class="li" target="_blank" rel="noopener noreferrer" href="' + esc(onde[2] + encodeURIComponent(f.titulo + " " + (f.artista || ""))) + '">' + ph("music-notes") + '<div><b>' + esc(f.titulo) + '</b><small>' + esc([f.artista, f.dur ? fmtTempo(f.dur) : ""].filter(Boolean).join(", ")) + '</small></div>' + ph("arrow-square-out", 0, "seta") + '</a>')) + volta };
+    nBl(...d.faixas.map((f) => '<a class="li" target="_blank" rel="noopener noreferrer" href="' + esc(onde[2] + encodeURIComponent(f.titulo + " " + (f.artista || ""))) + '">' + ph("music-notes") + '<div><b>' + esc(f.titulo) + '</b><small>' + esc([f.artista, f.dur ? fmtTempo(f.dur) : ""].filter(Boolean).join(", ")) + '</small></div>' + ph("arrow-square-out", 0, "seta") + '</a>')) };
 }
 
 // ---- Registro e comprovante ---------------------------------------------------------
@@ -365,9 +419,20 @@ function nVerRegistro() {
     '<div class="busca" style="height:48px">' + ph("magnifying-glass") + '<input id="nFiltroR" type="search" autocomplete="off" aria-label="' + esc(N.filtraL) + '" placeholder="' + esc(N.filtraL) + '" value="' + esc(nR.filtro) + '"></div>' +
     '<div class="chips">' + [N.tudo, N.avisosL, N.erros].map((t, i) => nChip(t, nFaz("sev", i), nR.sev === i)).join("") + '</div>' + nErro(nRuim) +
     (!nR.l && !nRuim ? '<div class="meio">' + ph("circle-notch", 0, "gira") + '</div>' : l.length ? '<div class="bl reg">' + l.map((x) => '<div class="li"><span class="sev" style="background:var(--' + (x[3] === 2 ? "crit" : x[3] === 1 ? "warn" : "fg45") + ')"></span><div><b>' + esc(x[2]) + '</b><small>' + esc(x[0] + ", " + x[1]) + '</small></div></div>').join("") + '</div>' : nR.l ? '<small>' + esc(nR.fora ? N.semReg : N.semLinhas) + '</small>' : "") +
-    '<div class="fim nPreso"><div class="lado">' + nBot(N.copiar, nFaz("copiaReg") + (l.length ? "" : " disabled"), "", "copy") + nBot(N.baixar, nFaz("baixaReg") + (l.length ? "" : " disabled"), "pri", "download-simple") + '</div>' + nVoltar() + '</div>' };
+    '<div class="fim nPreso"><div class="lado">' + nBot(N.copiar, nFaz("copiaReg") + (l.length ? "" : " disabled"), "", "copy") + nBot(N.baixar, nFaz("baixaReg") + (l.length ? "" : " disabled"), "pri", "download-simple") + '</div>' + '</div>' };
 }
-async function nCopia(t) { try { await navigator.clipboard.writeText(t); dizer(N.copiado); } catch { dizer(t.slice(0, 60)); } }
+async function nCopia(t) {
+  try { await navigator.clipboard.writeText(t); dizer(N.copiado); }
+  catch {
+    const campo = document.querySelector(".nRecibo .metrica");
+    if (!campo || campo.textContent !== t) { dizer(t.slice(0, 60)); return; }
+    const r = document.createRange();
+    r.selectNodeContents(campo);
+    const s = window.getSelection();
+    if (s) { s.removeAllRanges(); s.addRange(r); }
+    dizer(nLocal("Segure o código e escolha Copiar.", "Hold the code and choose Copy.", "Mantén pulsado el código y elige Copiar."));
+  }
+}
 async function nBaixa() {
   const arq = new File([nTextoReg()], "nuvio-registro.txt", { type: "text/plain" });
   // No iPhone instalado nao ha pasta de downloads: a folha de compartilhar salva em Arquivos.
@@ -378,9 +443,15 @@ async function nBaixa() {
 }
 function nVerRecibo() {
   const r = nRec, feito = r.e === 2;
+  // Os links abrem o suporte. Só a pessoa decide se envia o código.
+  const apoio = feito ? '<div class="nSuporte">' +
+    '<a class="b" target="_blank" rel="noopener noreferrer" href="https://discord.gg/9NWr6SHyzJ">' +
+      nLocal("Abrir Discord", "Open Discord", "Abrir Discord") + '</a>' +
+    '<a class="b" target="_blank" rel="noopener noreferrer" href="https://github.com/iqui27/nuvio-native-legacy/issues/new">' +
+      nLocal("Relatar no GitHub", "Report on GitHub", "Informar en GitHub") + '</a></div>' : "";
   return { k: feito ? "recibo-ok" : "recibo", esq: feito ? nCh(N.recOk, N.recOkSub) : nCh(N.recTit, N.recDet), html:
     (feito ? '<div class="area meio nRecibo"><div class="metrica">' + esc(r.codigo || "") + '</div></div>' : "") + nErro(nRuim) +
-    nFim(feito ? nBot(N.recCod, nFaz("copiaRec"), "pri", "copy") : nPri(N.recBtn, N.recFaz, nFaz("recibo"), "paper-plane-right"), nVoltar()) };
+    nFim(feito ? nBot(N.recCod, nFaz("copiaRec"), "pri", "copy") : nPri(N.recBtn, N.recFaz, nFaz("recibo"), "paper-plane-right"), apoio) };
 }
 async function nMandaRecibo() {
   const vez = nVezPag;
@@ -402,16 +473,32 @@ async function nMandaRecibo() {
 // ---- Leitor de QR --------------------------------------------------------------------
 let nCam = null, nQr = { erro: "", cod: "" };
 function nVerQr() {
-  return nFolhaHtml("qr", N.lerQr, '<div class="ch"><h2>' + esc(N.lerQr) + '</h2><p>' + esc(nQr.erro || N.qrSub) + '</p></div>' +
-    (nQr.erro && !nCam ? "" : '<div class="visor"><video id="nVideo" playsinline muted aria-label="' + esc(N.cam) + '"></video></div>') +
-    '<small>' + esc(N.qrOu) + '</small>' + nDigs("nQrCod", nQr.cod, T.codLabel) + nBot(N.voltar, nFaz("fecha")));
+  const manual = nQr.manual;
+  const corpo = manual ?
+    nDigs("nQrCod", nQr.cod, T.codLabel) +
+    (!st.cred ? nNomeAparelho("nQrNome") : "") + (nQr.erro ? nBl(nLin("device-mobile", nQr.erro)) : "") +
+    nFim(nBot(G.conectar, nFaz("qrEntrar") + (nQr.cod.length === 6 ? "" : " disabled"), "pri", "television-simple"),
+      nBot(G.camera, nFaz("qr"), "", "qr-code")) :
+    '<div class="visor"><video id="nVideo" playsinline muted aria-label="' + esc(N.cam) + '"></video></div>' +
+    nErro(nQr.erro) + nFim(nBot(G.digitar, nFaz("qrManual"), "", "keyboard"));
+  return nFolhaHtml("qr", N.lerQr, nVoltaTopo(nFaz("fecha")) +
+    '<div class="ch"><h2>' + esc(manual ? G.codigo : G.mirar) + '</h2><p>' +
+    esc(manual ? G.codigoSub : G.depois) + '</p></div>' + corpo);
+}
+function nDigitarQr(erro = "") {
+  nParaCam();
+  nQr = { erro, cod: "", manual: true };
+  nFolha = "qr";
+  render();
+  if (!erro) $("nQrCod")?.focus();
 }
 async function nAbreQr() {
-  nQr = { erro: "", cod: "" }; nFolha = "qr"; render();
+  nParaCam();
+  const pedido = nQr = { erro: "", cod: "" }; nFolha = "qr"; render();
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("sem");
     const cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false });
-    if (nFolha !== "qr") { cam.getTracks().forEach((t) => t.stop()); return; }
+    if (nFolha !== "qr" || nQr !== pedido) { cam.getTracks().forEach((t) => t.stop()); return; }
     nCam = cam;
     const v = $("nVideo");
     v.srcObject = cam; v.muted = true;
@@ -429,10 +516,8 @@ async function nAbreQr() {
       await nEspera(180);
     }
   } catch (e) {
-    nParaCam();
-    if (nFolha !== "qr") return;
-    nQr.erro = e && e.name === "NotAllowedError" ? N.qrNega : N.qrSem;
-    render();
+    if (nFolha !== "qr" || nQr !== pedido) return;
+    nDigitarQr(e && e.name === "NotAllowedError" ? N.qrNega : N.qrSem);
   }
 }
 function nParaCam() { nCam?.getTracks().forEach((t) => t.stop()); nCam = null; }
@@ -447,17 +532,18 @@ function nLeu(t) {
 }
 function nUsaCodigo(d) {
   nFolha = ""; nParaCam();
+  st.erroParear = "";
   st.tab = "controle"; nSub = "agora"; nPag = "";
   if (st.cred) { st.codigoUrl = d; st.substituirConfirmado = false; render(); return; }
   st.codigoForm = fmtCod(d);
-  render();
-  nq("#pairForm")?.requestSubmit();
+  resgatarCodigo();
 }
 
 // ---- Toques ----------------------------------------------------------------------------
 function nFuncao(f, v) {
   const c = nC.l && nC.l.find((x) => x.id === v);
   if (f === "pag") nAbre(v);
+  else if (f === "abrirConta") nAbrirContaTv();
   else if (f === "chamadoCanais") { st.chamado = null; nAbre("canais"); }
   else if (f === "campo") nMandaCampo();
   else if (f === "limpar") { nF.campo.texto = ""; render(); $("nTexto")?.focus(); }
@@ -487,6 +573,8 @@ function nFuncao(f, v) {
   else if (f === "recibo") nMandaRecibo();
   else if (f === "copiaRec") nCopia(nRec.codigo);
   else if (f === "qr") nAbreQr();
+  else if (f === "qrManual") nDigitarQr();
+  else if (f === "qrEntrar" && nQr.cod.length === 6) nUsaCodigo(nQr.cod);
 }
 function nFolhaCanal() {
   const c = nC.l && nC.l.find((x) => x.id === nC.edita);
@@ -500,9 +588,17 @@ document.addEventListener("input", (ev) => {
   else if (a.id === "nFiltroC") { nC.filtro = a.value; nC.ate = N_ORDEM; render(); }
   else if (a.id === "nFiltroR") { nR.filtro = a.value; render(); }
   else if (a.id === "nNomeCanal") { const c = nC.l.find((x) => x.id === nC.edita); if (c) c.nome = a.value.trim() || nC.base.get(c.id).nome; }
-  else if (a.id === "nQrCod") { nQr.cod = a.value.replace(/\D/g, "").slice(0, 6); if (nQr.cod.length === 6) nUsaCodigo(nQr.cod); }
+  else if (a.id === "nContaCod" && nOutra && !nOutra.busca) {
+    nOutra.d = a.value.replace(/\D/g, "").slice(0, 6);
+    a.value = fmtCod(nOutra.d);
+    const b = nq('[data-n="abrirConta"]');
+    if (b) b.disabled = nOutra.d.length !== 6;
+    if (nOutra.erro) { nOutra.erro = ""; render(); }
+  }
+  else if (a.id === "nQrCod") { nQr.cod = a.value.replace(/\D/g, "").slice(0, 6); const b = nq('[data-n="qrEntrar"]'); if (b) b.disabled = nQr.cod.length !== 6; }
 });
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && ev.target.id === "nContaCod") { ev.preventDefault(); nAbrirContaTv(); }
   if (ev.key === "Enter" && ev.target.id === "nTexto") { ev.preventDefault(); nMandaCampo(); }
   const id = ev.target.closest?.(".alca")?.parentNode.dataset.c;
   if (id && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {

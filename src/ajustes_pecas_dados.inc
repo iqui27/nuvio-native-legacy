@@ -3879,6 +3879,29 @@ static void pc_armliberar(void) {
     pcZ(134.0f, 26.0f, 52.0f, 52.0f, 14.0f);
   }
 }
+static void pc_equipamentos(void) {
+  pcRet(34.0f, 30.0f, 52.0f, 52.0f, 14.0f, PC_C(NV_C_GLASS_FG), 0.1f);
+  pcIcone("aj_file-audio", 47.0f, 43.0f, 26.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcTexto(26.0f, 90.0f, 68.0f, i18n("Faixa"), 10.0f, PC_C(NV_C_GLASS_FG), 0.9f, 600, 1, NULL);
+  pcRet(134.0f, 30.0f, 52.0f, 52.0f, 14.0f, PC_C(NV_C_GLASS_FG), 0.1f);
+  pcIcone("aj_tv", 147.0f, 43.0f, 26.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcTexto(126.0f, 90.0f, 68.0f, i18n("TV"), 10.0f, PC_C(NV_C_GLASS_FG), 0.9f, 600, 1, NULL);
+  pcRet(234.0f, 30.0f, 52.0f, 52.0f, 14.0f, PC_C(NV_C_GLASS_FG), 0.1f);
+  pcIcone("aj_speaker", 247.0f, 43.0f, 26.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcTexto(226.0f, 90.0f, 68.0f, i18n("Saída"), 10.0f, PC_C(NV_C_GLASS_FG), 0.9f, 600, 1, NULL);
+  pcTraco("M92 56H126", PC_C(NV_C_DOCK_ASSISTINDO), 2.2f, 0.9f);
+  pcTraco("M192 56H226", PC_C(NV_C_DOCK_ASSISTINDO), 2.2f, 0.9f);
+  pcDisco(40.0f, 136.0f, 2.8f, PC_C(NV_C_DOCK_ASSISTINDO), 1.0f);
+  pcTexto(48.0f, 131.0f, 81.0f, i18n("HDMI eARC"), 9.0f, PC_C(NV_C_GLASS_FG), 1.0f, 600, 0, NULL);
+  pcAnel(132.0f, 136.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.2f, 0.5f);
+  pcTexto(140.0f, 131.0f, 66.0f, i18n("4K HDR"), 9.0f, PC_C(NV_C_GLASS_FG), 0.5f, 500, 0, NULL);
+  pcAnel(212.0f, 136.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.2f, 0.5f);
+  pcTexto(220.0f, 131.0f, 51.0f, "5.1", 9.0f, PC_C(NV_C_GLASS_FG), 0.5f, 500, 0, NULL);
+  pcTexto(24.0f, 158.0f, 272.0f, i18n("Saída, formatos, tela e teste de canais"), 9.5f, PC_C(NV_C_GLASS_FG), 0.72f, 600, 1, NULL);
+  if (pcFoco(1, AJ_EQUIPAMENTOS)) {
+    pcZ(24.0f, 26.0f, 272.0f, 148.0f, 14.0f);
+  }
+}
 static void pc_c_FONTE_PRAZO(void) {
   int t0 = ((const float[]){ 0.05f, 0.2f, 0.4f, 0.6f, 0.8f, 0.95f, 1.0f })[pcI(pcV(AJ_FONTE_PRAZO), 7)] > 0.125f;
   int t1 = ((const float[]){ 0.05f, 0.2f, 0.4f, 0.6f, 0.8f, 0.95f, 1.0f })[pcI(pcV(AJ_FONTE_PRAZO), 7)] > 0.375f;
@@ -10080,6 +10103,7 @@ static const struct { const char *nome; void (*pintar)(void); int viva; } PECAS[
   { "armazenamento", pc_armazenamento, 0 },
   { "armusos", pc_armusos, 0 },
   { "armliberar", pc_armliberar, 0 },
+  { "equipamentos", pc_equipamentos, 0 },
   { "c_FONTE_PRAZO", pc_c_FONTE_PRAZO, 0 },
   { "c_LINK_PRAZO", pc_c_LINK_PRAZO, 0 },
   { "c_MANTER_PRAZO", pc_c_MANTER_PRAZO, 0 },
@@ -10328,249 +10352,249 @@ static const struct { const char *nome; void (*pintar)(void); int viva; } PECAS[
 
 // A cena propria de uma opcao: vale no lugar da peca do menu quando ela esta em foco.
 static const struct { short op, peca; } CENAS[] = {
-  { AJ_FONTE_PRAZO, 95 },
-  { AJ_LINK_PRAZO, 96 },
-  { AJ_MANTER_PRAZO, 97 },
-  { AJ_P2P_PRAZO_META, 98 },
-  { AJ_LIVETV_ESPERA, 99 },
-  { AJ_PROXIMO_CONTAGEM, 100 },
-  { AJ_HERO_TRAILER_ESPERA, 101 },
-  { AJ_EXPANDIR_ATRASO, 102 },
-  { AJ_ESMAECER, 103 },
-  { AJ_RELOGIO_12H, 104 },
-  { AJ_AUDIO_OFFSET, 105 },
-  { AJ_LEG1_ATRASO, 106 },
-  { AJ_LEG2_ATRASO, 107 },
-  { AJ_SEEKR_AJUSTE, 108 },
-  { AJ_LEG_ESTILO_LIGADO, 109 },
-  { AJ_LEG1_OPACIDADE, 110 },
-  { AJ_LEG2_OPACIDADE, 111 },
-  { AJ_LEG1_FUNDO_OPAC, 112 },
-  { AJ_LEG1_BORDA, 113 },
-  { AJ_LEG2_BORDA, 114 },
-  { AJ_LEG1_COR_BORDA, 115 },
-  { AJ_LEG2_COR_BORDA, 116 },
-  { AJ_LEG_CONTORNO_COR, 117 },
-  { AJ_LEG1_ESPACO, 118 },
-  { AJ_LEG2_POS, 119 },
-  { AJ_LEG2_POSICAO, 120 },
-  { AJ_LEG_ASS_PESO, 121 },
-  { AJ_LEG_MOSTRAR, 122 },
-  { AJ_LEG_SYNC_AUTO, 123 },
-  { AJ_LEG_SYNC_AUDIO, 124 },
-  { AJ_LEG_SYNC_AUDIO_MOVEL, 125 },
-  { AJ_LEG_QUEIMAR, 126 },
-  { AJ_AUD_LINGUA, 127 },
-  { AJ_LEG_LINGUA, 128 },
-  { AJ_LEG_LINGUA2, 129 },
-  { AJ_FONTE_IDIOMA_AUDIO, 130 },
-  { AJ_FOLHA_CLASSICA, 131 },
-  { AJ_FONTE_CARGA_BRILHO, 132 },
-  { AJ_DET_FONTE_ANTECIP, 133 },
-  { AJ_FONTE_OUTROS, 134 },
-  { AJ_SELOS_PACOTE, 135 },
-  { AJ_ESTAT_TAMANHO, 136 },
-  { AJ_SHOW_SKIP_RECAP, 137 },
-  { AJ_SHOW_SKIP_CREDITS, 138 },
-  { AJ_PROPORCAO_PADRAO, 139 },
-  { AJ_HDR_UI, 140 },
-  { AJ_DV_AUDIO, 141 },
-  { AJ_EXT_AUDIO_AVISO, 142 },
-  { AJ_EXT_AUDIO_GRANDE, 143 },
-  { AJ_EXT_AUDIO_COPIAS, 144 },
-  { AJ_EXT_AUDIO_ORDEM, 145 },
-  { AJ_EXT_AUDIO_CACHE, 146 },
-  { AJ_HDR10P_STRIP, 147 },
-  { AJ_TUNNELING, 148 },
-  { AJ_DV_MKV, 149 },
-  { AJ_DV7, 150 },
-  { AJ_DV7_MAPPING, 151 },
-  { AJ_MP4_BD_TEST, 152 },
-  { AJ_RETOMADA_MORNA, 153 },
-  { AJ_CACHE_SEEK, 154 },
-  { AJ_P2P_LIMITE, 155 },
-  { AJ_BUFFER, 156 },
-  { AJ_TEX_MB, 157 },
-  { AJ_MINIATURA_RES, 158 },
-  { AJ_BUFFER_NATIVE_CONNECTIONS, 159 },
-  { AJ_BUFFER_CONVERSION_CONNECTIONS, 160 },
-  { AJ_BUFFER_DADOS, 161 },
-  { AJ_RAM_OVERLAY, 162 },
-  { AJ_RAM_VERDE, 163 },
-  { AJ_BUFFER_RAM_REDUZ, 164 },
-  { AJ_PLAYER_ANIME, 165 },
-  { AJ_P2P_DESTINO, 166 },
-  { AJ_DIRECT_CACHE_USB, 167 },
-  { AJ_DVR_SMB_ATIVO, 168 },
-  { AJ_GUIA_FONTE, 169 },
-  { AJ_ABRIR_TOCANDO, 170 },
-  { AJ_GUIA_PREVIA_DESTACAR, 171 },
-  { AJ_GUIA_ORDEM, 172 },
-  { AJ_GUIA_DIAS, 173 },
-  { AJ_TELA_INICIAL, 174 },
-  { AJ_LIVETV_MODO, 175 },
-  { AJ_LIVETV_PROXY, 176 },
-  { AJ_XTREAM_CONEXOES, 177 },
-  { AJ_LIVETV_RES, 178 },
-  { AJ_LOG_REDE, 179 },
-  { AJ_DIAGNOSTICS_QR, 180 },
-  { AJ_ADDONS_PRINCIPAL, 181 },
-  { AJ_AJUSTES_DO_PRINCIPAL, 182 },
-  { AJ_BUSCA_NUVIO, 183 },
-  { AJ_HOME_LAYOUT, 184 },
-  { AJ_FUNDO_DIN, 185 },
-  { AJ_FUNDO_DIN_COR, 186 },
-  { AJ_HERO_SINOPSE_TAM, 187 },
-  { AJ_HERO_TRANSICAO, 188 },
-  { AJ_HERO_LISTA, 189 },
-  { AJ_FIL_LIMITE, 190 },
-  { AJ_ITENS_FILEIRA, 191 },
-  { AJ_TITULO_FIL, 192 },
-  { AJ_PALCO_FUNDO, 193 },
-  { AJ_ABAS_ESTILO, 194 },
-  { AJ_AMIGOS_ESTILO, 195 },
-  { AJ_CW_ESTILO, 196 },
-  { AJ_CW_ORDEM, 197 },
-  { AJ_CW_OK, 198 },
-  { AJ_CW_RETIDO_TAMBEM, 199 },
-  { AJ_CW_FURTHEST, 200 },
-  { AJ_CW_FONTE, 201 },
-  { AJ_RAIL_BLUR, 202 },
-  { AJ_MIC_BUSCA, 203 },
-  { AJ_PS_FUNDO, 204 },
-  { AJ_SELO_VISTO, 205 },
-  { AJ_ARTE_TOM, 206 },
-  { AJ_COR_LOGO, 207 },
-  { AJ_FUNDO, 208 },
-  { AJ_FUNDO_ACENTO, 209 },
-  { AJ_FOCO_ESTILO, 210 },
-  { AJ_VIDRO, 211 },
-  { AJ_VIDRO_FOSCO, 212 },
-  { AJ_VIDRO_QUALIDADE, 213 },
-  { AJ_SUAVIZAR_DEGRADES, 214 },
-  { AJ_TAMANHO_UI, 215 },
-  { AJ_TAMANHO_AJUSTES, 216 },
-  { AJ_LAYOUT_AJUSTES, 217 },
-  { AJ_PAGINA_ESTILO, 218 },
-  { AJ_DET_PROG_TRILHA, 219 },
-  { AJ_LOGO_APP, 220 },
-  { AJ_TECLADO_ANDROID, 221 },
-  { AJ_DET_META_EXT, 222 },
-  { AJ_HERO_ARTE_DIF, 223 },
-  { AJ_HERO_FUNDO, 224 },
-  { AJ_TRAILER_ZOOM_TPK, 225 },
-  { AJ_TRAILER_ASPECTO, 226 },
-  { AJ_FOCO_TRAILER, 227 },
-  { AJ_PERFIL_PESQ, 228 },
-  { AJ_LOGIN_CODIGO, 229 },
-  { AJ_GPU_EFEITOS, 230 },
-  { AJ_AMPLIAR_UI, 231 },
-  { AJ_AMPLIACAO_ALGO, 232 },
-  { AJ_AMPLIACAO_NITIDEZ, 233 },
-  { AJ_QUALIDADE_IMG, 234 },
-  { AJ_NAV_RAPIDA, 235 },
-  { AJ_TV_HOME, 236 },
-  { AJ_FAROL_AVISOS, 237 },
-  { AJ_SENSE_SEGURAR_ILHA, 238 },
-  { AJ_MEDIDOR, 239 },
-  { AJ_QUALIDADE, 240 },
-  { AJ_FONTE_HDR, 241 },
-  { AJ_FONTE_PRIORIDADE, 242 },
-  { AJ_FONTE_REPOR, 243 },
-  { AJ_TAM_MAX, 244 },
-  { AJ_TAM_MIN, 245 },
-  { AJ_FONTE_ORDEM_USO, 246 },
-  { AJ_FONTE_AUTO, 247 },
-  { AJ_FONTE_ORDEM_ADDON, 248 },
-  { AJ_FONTE_TOCAR_CONFERINDO, 249 },
-  { AJ_FONTE_REGEX_MODELO, 250 },
-  { AJ_FONTE_TEXTO, 251 },
-  { AJ_SELOS_CORES, 252 },
-  { AJ_SOURCE_BADGE_POSITION, 253 },
-  { AJ_PLR_FORMATO, 254 },
-  { AJ_PLR_FORMATO_POS, 255 },
-  { AJ_PLR_CODEC, 256 },
-  { AJ_ABERTURA_ADDON, 257 },
-  { AJ_SAIDA_PLAYER, 258 },
-  { AJ_BRILHO_PLAYER, 259 },
-  { AJ_COR_PLAYER_VERMELHA, 260 },
-  { AJ_COR_PLAYER_VERDE, 261 },
-  { AJ_COR_PLAYER_AMARELA, 262 },
-  { AJ_COR_PLAYER_AZUL, 263 },
-  { AJ_COR_GUIA_VERMELHA, 264 },
-  { AJ_COR_GUIA_VERDE, 265 },
-  { AJ_COR_GUIA_AMARELA, 266 },
-  { AJ_COR_GUIA_AZUL, 267 },
-  { AJ_PREVIA_PROVEDOR, 268 },
-  { AJ_DTS_AC3, 269 },
-  { AJ_EXT_AUDIO_PASSO, 270 },
-  { AJ_EXT_AUDIO_MODO, 271 },
-  { AJ_CASA_AJUDAR, 272 },
-  { AJ_IDIOMA, 273 },
-  { AJ_AUD_LINGUA2, 274 },
-  { AJ_TMDB_IDIOMA, 275 },
-  { AJ_TRAILER_AUDIO, 276 },
-  { AJ_LEG_FORCADA, 277 },
-  { AJ_LEG_EVITAR_SDH, 278 },
-  { AJ_LEG_TEMPORARIA, 279 },
-  { AJ_ASS_MOTOR, 280 },
-  { AJ_LEG2_FUNDO, 281 },
-  { AJ_BUSCA_ORIGEM, 282 },
-  { AJ_FALHA_ADDON_LIMITE, 283 },
-  { AJ_EPG_PAIS, 284 },
-  { AJ_EPG_MEMORIA, 285 },
-  { AJ_GUIA_NOMES_LIMPOS, 286 },
-  { AJ_LIVETV_SUGERIR, 287 },
-  { AJ_LIVETV_AGRUPAR, 288 },
-  { AJ_ESPORTES_SEM_SPOILER, 289 },
-  { AJ_LIVETV_FORMATO, 290 },
-  { AJ_HERO_GENERO, 291 },
-  { AJ_HERO_ANO, 292 },
-  { AJ_HERO_DURACAO, 293 },
-  { AJ_HERO_NOTAS, 294 },
-  { AJ_ROTULOS, 295 },
-  { AJ_NOME_ADDON, 296 },
-  { AJ_SUFIXO_TIPO, 297 },
-  { AJ_COLECAO_EXIBICAO, 298 },
-  { AJ_CW_PROXIMO, 299 },
-  { AJ_PS_CONTINUAR, 300 },
-  { AJ_FONTE_UI, 301 },
-  { AJ_ESCALA_TEXTO, 302 },
-  { AJ_ANIM, 303 },
-  { AJ_ABERTURA, 304 },
-  { AJ_DESCANSO_ESTILO, 305 },
-  { AJ_DESCANSO_FONTE, 306 },
-  { AJ_INTERFACE_MODO, 307 },
-  { AJ_DET_DATA_CHEIA, 308 },
-  { AJ_DET_ELENCO_VISTO, 309 },
-  { AJ_DET_TOPO, 310 },
-  { AJ_NT_EP, 311 },
-  { AJ_TMDB_FICHA, 312 },
-  { AJ_TMDB_DATAS, 313 },
-  { AJ_TMDB_PROD, 314 },
-  { AJ_TMDB_REDES, 315 },
-  { AJ_DET_SO_CINEMETA, 316 },
-  { AJ_MENU_CARTAZ, 317 },
-  { AJ_CARTAO_ACAB, 318 },
-  { AJ_MURAL_TITULOS, 319 },
-  { AJ_ADDON_POSTER, 320 },
-  { AJ_ADDON_FUNDO, 321 },
-  { AJ_ADDON_LOGO, 322 },
-  { AJ_TRAILER_QUAL, 323 },
-  { AJ_TRAILER_FONTE, 324 },
-  { AJ_CONQ_DICAS, 325 },
-  { AJ_CALIBRAR, 326 },
-  { AJ_LUZ_FUNDO, 327 },
-  { AJ_TEXTO_BRILHO, 328 },
-  { AJ_RESOLUCAO, 329 },
-  { AJ_VAITOCAR, 330 },
-  { PC_TRI_TRAVA, 331 },
-  { AJ_URL_LISTA, 332 },
-  { AJ_CAPITULOS, 333 },
-  { AJ_PLAYER_EXTERNO, 334 },
-  { AJ_FONTE_OCULTAR_DV, 335 },
-  { AJ_FONTE_OCULTAR_AUDIO, 336 },
-  { AJ_FONTE_OCULTAR_VIDEO, 337 },
+  { AJ_FONTE_PRAZO, 96 },
+  { AJ_LINK_PRAZO, 97 },
+  { AJ_MANTER_PRAZO, 98 },
+  { AJ_P2P_PRAZO_META, 99 },
+  { AJ_LIVETV_ESPERA, 100 },
+  { AJ_PROXIMO_CONTAGEM, 101 },
+  { AJ_HERO_TRAILER_ESPERA, 102 },
+  { AJ_EXPANDIR_ATRASO, 103 },
+  { AJ_ESMAECER, 104 },
+  { AJ_RELOGIO_12H, 105 },
+  { AJ_AUDIO_OFFSET, 106 },
+  { AJ_LEG1_ATRASO, 107 },
+  { AJ_LEG2_ATRASO, 108 },
+  { AJ_SEEKR_AJUSTE, 109 },
+  { AJ_LEG_ESTILO_LIGADO, 110 },
+  { AJ_LEG1_OPACIDADE, 111 },
+  { AJ_LEG2_OPACIDADE, 112 },
+  { AJ_LEG1_FUNDO_OPAC, 113 },
+  { AJ_LEG1_BORDA, 114 },
+  { AJ_LEG2_BORDA, 115 },
+  { AJ_LEG1_COR_BORDA, 116 },
+  { AJ_LEG2_COR_BORDA, 117 },
+  { AJ_LEG_CONTORNO_COR, 118 },
+  { AJ_LEG1_ESPACO, 119 },
+  { AJ_LEG2_POS, 120 },
+  { AJ_LEG2_POSICAO, 121 },
+  { AJ_LEG_ASS_PESO, 122 },
+  { AJ_LEG_MOSTRAR, 123 },
+  { AJ_LEG_SYNC_AUTO, 124 },
+  { AJ_LEG_SYNC_AUDIO, 125 },
+  { AJ_LEG_SYNC_AUDIO_MOVEL, 126 },
+  { AJ_LEG_QUEIMAR, 127 },
+  { AJ_AUD_LINGUA, 128 },
+  { AJ_LEG_LINGUA, 129 },
+  { AJ_LEG_LINGUA2, 130 },
+  { AJ_FONTE_IDIOMA_AUDIO, 131 },
+  { AJ_FOLHA_CLASSICA, 132 },
+  { AJ_FONTE_CARGA_BRILHO, 133 },
+  { AJ_DET_FONTE_ANTECIP, 134 },
+  { AJ_FONTE_OUTROS, 135 },
+  { AJ_SELOS_PACOTE, 136 },
+  { AJ_ESTAT_TAMANHO, 137 },
+  { AJ_SHOW_SKIP_RECAP, 138 },
+  { AJ_SHOW_SKIP_CREDITS, 139 },
+  { AJ_PROPORCAO_PADRAO, 140 },
+  { AJ_HDR_UI, 141 },
+  { AJ_DV_AUDIO, 142 },
+  { AJ_EXT_AUDIO_AVISO, 143 },
+  { AJ_EXT_AUDIO_GRANDE, 144 },
+  { AJ_EXT_AUDIO_COPIAS, 145 },
+  { AJ_EXT_AUDIO_ORDEM, 146 },
+  { AJ_EXT_AUDIO_CACHE, 147 },
+  { AJ_HDR10P_STRIP, 148 },
+  { AJ_TUNNELING, 149 },
+  { AJ_DV_MKV, 150 },
+  { AJ_DV7, 151 },
+  { AJ_DV7_MAPPING, 152 },
+  { AJ_MP4_BD_TEST, 153 },
+  { AJ_RETOMADA_MORNA, 154 },
+  { AJ_CACHE_SEEK, 155 },
+  { AJ_P2P_LIMITE, 156 },
+  { AJ_BUFFER, 157 },
+  { AJ_TEX_MB, 158 },
+  { AJ_MINIATURA_RES, 159 },
+  { AJ_BUFFER_NATIVE_CONNECTIONS, 160 },
+  { AJ_BUFFER_CONVERSION_CONNECTIONS, 161 },
+  { AJ_BUFFER_DADOS, 162 },
+  { AJ_RAM_OVERLAY, 163 },
+  { AJ_RAM_VERDE, 164 },
+  { AJ_BUFFER_RAM_REDUZ, 165 },
+  { AJ_PLAYER_ANIME, 166 },
+  { AJ_P2P_DESTINO, 167 },
+  { AJ_DIRECT_CACHE_USB, 168 },
+  { AJ_DVR_SMB_ATIVO, 169 },
+  { AJ_GUIA_FONTE, 170 },
+  { AJ_ABRIR_TOCANDO, 171 },
+  { AJ_GUIA_PREVIA_DESTACAR, 172 },
+  { AJ_GUIA_ORDEM, 173 },
+  { AJ_GUIA_DIAS, 174 },
+  { AJ_TELA_INICIAL, 175 },
+  { AJ_LIVETV_MODO, 176 },
+  { AJ_LIVETV_PROXY, 177 },
+  { AJ_XTREAM_CONEXOES, 178 },
+  { AJ_LIVETV_RES, 179 },
+  { AJ_LOG_REDE, 180 },
+  { AJ_DIAGNOSTICS_QR, 181 },
+  { AJ_ADDONS_PRINCIPAL, 182 },
+  { AJ_AJUSTES_DO_PRINCIPAL, 183 },
+  { AJ_BUSCA_NUVIO, 184 },
+  { AJ_HOME_LAYOUT, 185 },
+  { AJ_FUNDO_DIN, 186 },
+  { AJ_FUNDO_DIN_COR, 187 },
+  { AJ_HERO_SINOPSE_TAM, 188 },
+  { AJ_HERO_TRANSICAO, 189 },
+  { AJ_HERO_LISTA, 190 },
+  { AJ_FIL_LIMITE, 191 },
+  { AJ_ITENS_FILEIRA, 192 },
+  { AJ_TITULO_FIL, 193 },
+  { AJ_PALCO_FUNDO, 194 },
+  { AJ_ABAS_ESTILO, 195 },
+  { AJ_AMIGOS_ESTILO, 196 },
+  { AJ_CW_ESTILO, 197 },
+  { AJ_CW_ORDEM, 198 },
+  { AJ_CW_OK, 199 },
+  { AJ_CW_RETIDO_TAMBEM, 200 },
+  { AJ_CW_FURTHEST, 201 },
+  { AJ_CW_FONTE, 202 },
+  { AJ_RAIL_BLUR, 203 },
+  { AJ_MIC_BUSCA, 204 },
+  { AJ_PS_FUNDO, 205 },
+  { AJ_SELO_VISTO, 206 },
+  { AJ_ARTE_TOM, 207 },
+  { AJ_COR_LOGO, 208 },
+  { AJ_FUNDO, 209 },
+  { AJ_FUNDO_ACENTO, 210 },
+  { AJ_FOCO_ESTILO, 211 },
+  { AJ_VIDRO, 212 },
+  { AJ_VIDRO_FOSCO, 213 },
+  { AJ_VIDRO_QUALIDADE, 214 },
+  { AJ_SUAVIZAR_DEGRADES, 215 },
+  { AJ_TAMANHO_UI, 216 },
+  { AJ_TAMANHO_AJUSTES, 217 },
+  { AJ_LAYOUT_AJUSTES, 218 },
+  { AJ_PAGINA_ESTILO, 219 },
+  { AJ_DET_PROG_TRILHA, 220 },
+  { AJ_LOGO_APP, 221 },
+  { AJ_TECLADO_ANDROID, 222 },
+  { AJ_DET_META_EXT, 223 },
+  { AJ_HERO_ARTE_DIF, 224 },
+  { AJ_HERO_FUNDO, 225 },
+  { AJ_TRAILER_ZOOM_TPK, 226 },
+  { AJ_TRAILER_ASPECTO, 227 },
+  { AJ_FOCO_TRAILER, 228 },
+  { AJ_PERFIL_PESQ, 229 },
+  { AJ_LOGIN_CODIGO, 230 },
+  { AJ_GPU_EFEITOS, 231 },
+  { AJ_AMPLIAR_UI, 232 },
+  { AJ_AMPLIACAO_ALGO, 233 },
+  { AJ_AMPLIACAO_NITIDEZ, 234 },
+  { AJ_QUALIDADE_IMG, 235 },
+  { AJ_NAV_RAPIDA, 236 },
+  { AJ_TV_HOME, 237 },
+  { AJ_FAROL_AVISOS, 238 },
+  { AJ_SENSE_SEGURAR_ILHA, 239 },
+  { AJ_MEDIDOR, 240 },
+  { AJ_QUALIDADE, 241 },
+  { AJ_FONTE_HDR, 242 },
+  { AJ_FONTE_PRIORIDADE, 243 },
+  { AJ_FONTE_REPOR, 244 },
+  { AJ_TAM_MAX, 245 },
+  { AJ_TAM_MIN, 246 },
+  { AJ_FONTE_ORDEM_USO, 247 },
+  { AJ_FONTE_AUTO, 248 },
+  { AJ_FONTE_ORDEM_ADDON, 249 },
+  { AJ_FONTE_TOCAR_CONFERINDO, 250 },
+  { AJ_FONTE_REGEX_MODELO, 251 },
+  { AJ_FONTE_TEXTO, 252 },
+  { AJ_SELOS_CORES, 253 },
+  { AJ_SOURCE_BADGE_POSITION, 254 },
+  { AJ_PLR_FORMATO, 255 },
+  { AJ_PLR_FORMATO_POS, 256 },
+  { AJ_PLR_CODEC, 257 },
+  { AJ_ABERTURA_ADDON, 258 },
+  { AJ_SAIDA_PLAYER, 259 },
+  { AJ_BRILHO_PLAYER, 260 },
+  { AJ_COR_PLAYER_VERMELHA, 261 },
+  { AJ_COR_PLAYER_VERDE, 262 },
+  { AJ_COR_PLAYER_AMARELA, 263 },
+  { AJ_COR_PLAYER_AZUL, 264 },
+  { AJ_COR_GUIA_VERMELHA, 265 },
+  { AJ_COR_GUIA_VERDE, 266 },
+  { AJ_COR_GUIA_AMARELA, 267 },
+  { AJ_COR_GUIA_AZUL, 268 },
+  { AJ_PREVIA_PROVEDOR, 269 },
+  { AJ_DTS_AC3, 270 },
+  { AJ_EXT_AUDIO_PASSO, 271 },
+  { AJ_EXT_AUDIO_MODO, 272 },
+  { AJ_CASA_AJUDAR, 273 },
+  { AJ_IDIOMA, 274 },
+  { AJ_AUD_LINGUA2, 275 },
+  { AJ_TMDB_IDIOMA, 276 },
+  { AJ_TRAILER_AUDIO, 277 },
+  { AJ_LEG_FORCADA, 278 },
+  { AJ_LEG_EVITAR_SDH, 279 },
+  { AJ_LEG_TEMPORARIA, 280 },
+  { AJ_ASS_MOTOR, 281 },
+  { AJ_LEG2_FUNDO, 282 },
+  { AJ_BUSCA_ORIGEM, 283 },
+  { AJ_FALHA_ADDON_LIMITE, 284 },
+  { AJ_EPG_PAIS, 285 },
+  { AJ_EPG_MEMORIA, 286 },
+  { AJ_GUIA_NOMES_LIMPOS, 287 },
+  { AJ_LIVETV_SUGERIR, 288 },
+  { AJ_LIVETV_AGRUPAR, 289 },
+  { AJ_ESPORTES_SEM_SPOILER, 290 },
+  { AJ_LIVETV_FORMATO, 291 },
+  { AJ_HERO_GENERO, 292 },
+  { AJ_HERO_ANO, 293 },
+  { AJ_HERO_DURACAO, 294 },
+  { AJ_HERO_NOTAS, 295 },
+  { AJ_ROTULOS, 296 },
+  { AJ_NOME_ADDON, 297 },
+  { AJ_SUFIXO_TIPO, 298 },
+  { AJ_COLECAO_EXIBICAO, 299 },
+  { AJ_CW_PROXIMO, 300 },
+  { AJ_PS_CONTINUAR, 301 },
+  { AJ_FONTE_UI, 302 },
+  { AJ_ESCALA_TEXTO, 303 },
+  { AJ_ANIM, 304 },
+  { AJ_ABERTURA, 305 },
+  { AJ_DESCANSO_ESTILO, 306 },
+  { AJ_DESCANSO_FONTE, 307 },
+  { AJ_INTERFACE_MODO, 308 },
+  { AJ_DET_DATA_CHEIA, 309 },
+  { AJ_DET_ELENCO_VISTO, 310 },
+  { AJ_DET_TOPO, 311 },
+  { AJ_NT_EP, 312 },
+  { AJ_TMDB_FICHA, 313 },
+  { AJ_TMDB_DATAS, 314 },
+  { AJ_TMDB_PROD, 315 },
+  { AJ_TMDB_REDES, 316 },
+  { AJ_DET_SO_CINEMETA, 317 },
+  { AJ_MENU_CARTAZ, 318 },
+  { AJ_CARTAO_ACAB, 319 },
+  { AJ_MURAL_TITULOS, 320 },
+  { AJ_ADDON_POSTER, 321 },
+  { AJ_ADDON_FUNDO, 322 },
+  { AJ_ADDON_LOGO, 323 },
+  { AJ_TRAILER_QUAL, 324 },
+  { AJ_TRAILER_FONTE, 325 },
+  { AJ_CONQ_DICAS, 326 },
+  { AJ_CALIBRAR, 327 },
+  { AJ_LUZ_FUNDO, 328 },
+  { AJ_TEXTO_BRILHO, 329 },
+  { AJ_RESOLUCAO, 330 },
+  { AJ_VAITOCAR, 331 },
+  { PC_TRI_TRAVA, 332 },
+  { AJ_URL_LISTA, 333 },
+  { AJ_CAPITULOS, 334 },
+  { AJ_PLAYER_EXTERNO, 335 },
+  { AJ_FONTE_OCULTAR_DV, 336 },
+  { AJ_FONTE_OCULTAR_AUDIO, 337 },
+  { AJ_FONTE_OCULTAR_VIDEO, 338 },
 };
 static void em_fcache(void) {
   pcBorda(9.0f, 7.0f, 46.0f, 26.0f, 4.0f, PC_C(NV_C_GLASS_FG), 2.0f, 0.4f);
@@ -10948,6 +10972,13 @@ static void em_tailnet(void) {
   pcTraco("M27 19C32 9 38 9 42 17", PC_C(NV_C_ACCENT), 2.0f, 1.0f);
   pcDisco(27.0f, 19.0f, 2.0f, PC_C(NV_C_ACCENT), 1.0f);
   pcTraco("M41 22L50 13L59 22M44 20V31H56V20", PC_C(NV_C_GLASS_FG), 2.4f, 1.0f);
+}
+static void em_equipamentos(void) {
+  pcBorda(7.0f, 10.0f, 20.0f, 14.0f, 4.0f, PC_C(NV_C_GLASS_FG), 2.0f, 1.0f);
+  pcTraco("M30 17H39", PC_C(NV_C_ACCENT), 2.0f, 1.0f);
+  pcRet(42.0f, 9.0f, 15.0f, 22.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.9f);
+  pcDisco(49.5f, 24.0f, 4.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.75f);
+  pcDisco(49.5f, 14.0f, 2.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.75f);
 }
 static void em_canal(void) {
   pcTraco("M12 20H52", PC_C(NV_C_GLASS_FG), 2.0f, 0.35f);
@@ -11518,147 +11549,147 @@ static void em_v80(void) {
   pcIcone("aj_clapperboard", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v81(void) {
-  pcIcone("aj_arrow-down-wide-narrow", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcIcone("aj_layout-list", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v82(void) {
+  pcIcone("aj_arrow-down-wide-narrow", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+}
+static void em_v83(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(14.0f, 9.0f, 10.0f, 5.0f, 2.0f, PC_C(NV_C_ACCENT), 1.0f);
   pcRet(26.0f, 9.0f, 10.0f, 5.0f, 2.0f, PC_C(NV_C_ACCENT), 1.0f);
   pcRet(14.0f, 19.0f, 34.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcRet(14.0f, 27.0f, 24.0f, 3.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.4f);
 }
-static void em_v83(void) {
+static void em_v84(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(14.0f, 9.0f, 34.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcRet(14.0f, 16.0f, 24.0f, 3.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.4f);
   pcRet(14.0f, 25.0f, 10.0f, 5.0f, 2.0f, PC_C(NV_C_ACCENT), 1.0f);
   pcRet(26.0f, 25.0f, 10.0f, 5.0f, 2.0f, PC_C(NV_C_ACCENT), 1.0f);
 }
-static void em_v84(void) {
+static void em_v85(void) {
   pcIcone("aj_badge-check", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v85(void) {
+static void em_v86(void) {
   pcTexto(2.0f, 8.505f, 60.0f, "1", 19.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
-static void em_v86(void) {
+static void em_v87(void) {
   pcTexto(2.0f, 8.505f, 60.0f, "2", 19.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
-static void em_v87(void) {
+static void em_v88(void) {
   pcTexto(2.0f, 8.505f, 60.0f, "3", 19.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
-static void em_v88(void) {
-  pcIcone("aj_rotate-ccw-clock", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
-}
 static void em_v89(void) {
-  pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
-  pcRet(30.0f, 7.0f, 22.0f, 26.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
+  pcIcone("aj_rotate-ccw-clock", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v90(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
-  pcRet(32.0f, 7.0f, 20.0f, 15.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
+  pcRet(30.0f, 7.0f, 22.0f, 26.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
 }
 static void em_v91(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
-  pcRet(38.0f, 7.0f, 14.0f, 6.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
+  pcRet(32.0f, 7.0f, 20.0f, 15.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
 }
 static void em_v92(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
-  pcRet(34.0f, 7.0f, 18.0f, 26.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
+  pcRet(38.0f, 7.0f, 14.0f, 6.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
 }
 static void em_v93(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
-  pcRet(12.0f, 7.0f, 18.0f, 26.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
+  pcRet(34.0f, 7.0f, 18.0f, 26.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
 }
 static void em_v94(void) {
-  pcTexto(2.0f, 13.0f, 60.0f, "4K HDR", 12.0f, PC_C(NV_C_GLASS_FG), 0.8f, 500, 1, NULL);
+  pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcRet(12.0f, 7.0f, 18.0f, 26.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
 }
 static void em_v95(void) {
+  pcTexto(2.0f, 13.0f, 60.0f, "4K HDR", 12.0f, PC_C(NV_C_GLASS_FG), 0.8f, 500, 1, NULL);
+}
+static void em_v96(void) {
   pcRet(7.0f, 11.0f, 50.0f, 18.0f, 9.0f, PC_C(NV_C_GLASS_FG), 0.2f);
   pcTexto(7.0f, 14.0f, 50.0f, "4K HDR", 10.5f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
-static void em_v96(void) {
+static void em_v97(void) {
   pcTexto(2.0f, 8.505f, 60.0f, "4K", 19.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
-static void em_v97(void) {
+static void em_v98(void) {
   pcRet(8.0f, 10.0f, 22.0f, 20.0f, 5.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(34.0f, 10.0f, 22.0f, 20.0f, 5.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcTexto(8.0f, 14.0f, 22.0f, "4K", 10.0f, PC_C(NV_C_AJ_FOCO_TINTA), 1.0f, 700, 1, NULL);
   pcTexto(34.0f, 14.0f, 22.0f, "5.1", 10.0f, PC_C(NV_C_AJ_FOCO_TINTA), 1.0f, 700, 1, NULL);
 }
-static void em_v98(void) {
+static void em_v99(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(13.0f, 19.0f, 24.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcRet(13.0f, 27.0f, 9.0f, 4.0f, 1.5f, PC_C(NV_C_ACCENT), 1.0f);
   pcRet(24.0f, 27.0f, 9.0f, 4.0f, 1.5f, PC_C(NV_C_ACCENT), 1.0f);
 }
-static void em_v99(void) {
+static void em_v100(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(13.0f, 27.0f, 24.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcRet(35.0f, 8.0f, 8.0f, 4.0f, 1.5f, PC_C(NV_C_ACCENT), 1.0f);
   pcRet(45.0f, 8.0f, 7.0f, 4.0f, 1.5f, PC_C(NV_C_ACCENT), 1.0f);
 }
-static void em_v100(void) {
+static void em_v101(void) {
   pcIcone("aj_popcorn", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v101(void) {
+static void em_v102(void) {
   pcIcone("aj_list", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v102(void) {
+static void em_v103(void) {
   pcIcone("aj_image", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v103(void) {
+static void em_v104(void) {
   pcRet(0.0f, 0.0f, 64.0f, 40.0f, 0.0f, PC_C(NV_C_AJ_PECA_101116), 1.0f);
   pcLuz(12.0f, 10.0f, 34.0f, PC_C(NV_C_ACCENT), 0.95f);
   pcLuz(52.0f, 14.0f, 34.0f, PC_C(NV_C_AJ_MARCA_XTREAM), 0.95f);
   pcLuz(32.0f, 42.0f, 30.0f, PC_C(NV_C_GOLD), 0.75f);
 }
-static void em_v104(void) {
+static void em_v105(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(23.0f, 16.0f, 18.0f, 8.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
 }
-static void em_v105(void) {
+static void em_v106(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(13.0f, 25.0f, 18.0f, 8.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
 }
-static void em_v106(void) {
+static void em_v107(void) {
   pcIcone("aj_house", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v107(void) {
+static void em_v108(void) {
   pcRet(12.0f, 11.5f, 40.0f, 17.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.465f);
   pcBorda(12.0f, 6.0f, 40.0f, 28.0f, 3.0f, PC_C(NV_C_GLASS_FG), 2.0f, 0.9f);
 }
-static void em_v108(void) {
+static void em_v109(void) {
   pcIcone("aj_crop", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v109(void) {
+static void em_v110(void) {
   pcIcone("aj_maximize-2", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v110(void) {
+static void em_v111(void) {
   pcRet(11.0f, 8.0f, 42.0f, 24.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.465f);
   pcBorda(12.0f, 6.0f, 40.0f, 28.0f, 3.0f, PC_C(NV_C_GLASS_FG), 2.0f, 0.9f);
 }
-static void em_v111(void) {
+static void em_v112(void) {
   pcRet(8.0f, 5.0f, 48.0f, 30.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.465f);
   pcBorda(12.0f, 6.0f, 40.0f, 28.0f, 3.0f, PC_C(NV_C_GLASS_FG), 2.0f, 0.9f);
 }
-static void em_v112(void) {
+static void em_v113(void) {
   pcRet(4.0f, 2.0f, 56.0f, 36.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.465f);
   pcBorda(12.0f, 6.0f, 40.0f, 28.0f, 3.0f, PC_C(NV_C_GLASS_FG), 2.0f, 0.9f);
 }
-static void em_v113(void) {
+static void em_v114(void) {
   pcIcone("aj_unfold-vertical", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v114(void) {
+static void em_v115(void) {
   pcIcone("aj_unfold-horizontal", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v115(void) {
+static void em_v116(void) {
   pcIcone("aj_chart-column", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v116(void) {
-  pcIcone("aj_proportions", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
-}
 static void em_v117(void) {
-  pcIcone("aj_layout-list", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcIcone("aj_proportions", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v118(void) {
   pcIcone("aj_captions", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
@@ -12465,30 +12496,33 @@ static void em_v274(void) {
   pcTexto(2.0f, 25.0f, 60.0f, "PM", 9.0f, PC_C(NV_C_ACCENT), 1.0f, 700, 1, NULL);
 }
 static void em_v275(void) {
+  pcTexto(2.0f, 10.32f, 60.0f, "21:20", 16.0f, PC_C(NV_C_GLASS_FG), 1.0f, 500, 1, NULL);
+}
+static void em_v276(void) {
   pcDisco(16.0f, 20.0f, 8.0f, PC_C(NV_C_GLASS_FG), 0.18f);
   pcDisco(26.0f, 20.0f, 8.0f, PC_C(NV_C_GLASS_FG), 0.38f);
   pcDisco(42.0f, 20.0f, 8.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v276(void) {
+static void em_v277(void) {
   pcDisco(32.0f, 20.0f, 9.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v277(void) {
+static void em_v278(void) {
   pcAnel(32.0f, 20.0f, 15.0f, PC_C(NV_C_GLASS_FG), 1.6f, 0.35f);
   pcDisco(32.0f, 20.0f, 6.0f, PC_C(NV_C_ACCENT), 1.0f);
   pcDisco(46.0f, 14.0f, 3.5f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcDisco(19.0f, 28.0f, 3.0f, PC_C(NV_C_GLASS_FG), 0.6f);
 }
-static void em_v278(void) {
+static void em_v279(void) {
   pcRet(8.0f, 8.0f, 14.0f, 6.0f, 3.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(25.0f, 8.0f, 14.0f, 6.0f, 3.0f, PC_C(NV_C_GLASS_FG), 0.3f);
   pcRet(42.0f, 8.0f, 14.0f, 6.0f, 3.0f, PC_C(NV_C_GLASS_FG), 0.3f);
   pcRet(8.0f, 18.0f, 48.0f, 16.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.25f);
 }
-static void em_v279(void) {
+static void em_v280(void) {
   pcRet(8.0f, 5.0f, 48.0f, 22.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.496f);
   pcRet(18.0f, 31.0f, 28.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
 }
-static void em_v280(void) {
+static void em_v281(void) {
   pcRet(10.0f, 9.0f, 44.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.25f);
   pcRet(10.0f, 9.0f, 44.0f, 4.0f, 2.0f, PC_C(NV_C_ACCENT), 1.0f);
   pcRet(10.0f, 18.0f, 44.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.25f);
@@ -12496,7 +12530,7 @@ static void em_v280(void) {
   pcRet(10.0f, 27.0f, 44.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.25f);
   pcRet(10.0f, 27.0f, 12.0f, 4.0f, 2.0f, PC_C(NV_C_ACCENT), 1.0f);
 }
-static void em_v281(void) {
+static void em_v282(void) {
   pcTraco("M8 20H56", PC_C(NV_C_GLASS_FG), 2.0f, 0.35f);
   pcDisco(10.0f, 20.0f, 3.8f, PC_C(NV_C_ACCENT), 1.0f);
   pcDisco(21.0f, 20.0f, 3.8f, PC_C(NV_C_ACCENT), 1.0f);
@@ -12504,139 +12538,139 @@ static void em_v281(void) {
   pcDisco(43.0f, 20.0f, 3.8f, PC_C(NV_C_GLASS_FG), 0.4f);
   pcDisco(54.0f, 20.0f, 3.8f, PC_C(NV_C_GLASS_FG), 0.4f);
 }
-static void em_v282(void) {
+static void em_v283(void) {
   pcIcone("aj_blend", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v283(void) {
+static void em_v284(void) {
   pcIcone("aj_images", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v284(void) {
+static void em_v285(void) {
   pcIcone("aj_clock", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v285(void) {
+static void em_v286(void) {
   pcIcone("aj_library", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v286(void) {
+static void em_v287(void) {
   pcIcone("aj_bookmark", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v287(void) {
+static void em_v288(void) {
   pcIcone("aj_smartphone", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v288(void) {
+static void em_v289(void) {
   pcIcone("aj_keyboard", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v289(void) {
+static void em_v290(void) {
   pcIcone("aj_bot", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v290(void) {
+static void em_v291(void) {
   pcRet(0.0f, 0.0f, 64.0f, 40.0f, 0.0f, PC_C(NV_C_AJ_PECA_F5C518), 1.0f);
   pcTexto(2.0f, 10.925f, 60.0f, "IMDb", 15.0f, PC_C(NV_C_AJ_FOCO_TINTA), 1.0f, 700, 1, NULL);
 }
-static void em_v291(void) {
+static void em_v292(void) {
   pcRet(0.0f, 0.0f, 64.0f, 40.0f, 0.0f, PC_C(NV_C_AJ_PECA_01B4E4), 0.9f);
   pcTexto(2.0f, 11.53f, 60.0f, "TMDB", 14.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
-static void em_v292(void) {
+static void em_v293(void) {
   pcRet(0.0f, 0.0f, 64.0f, 20.0f, 0.0f, PC_C(NV_C_AJ_PECA_F5C518), 1.0f);
   pcRet(0.0f, 20.0f, 64.0f, 20.0f, 0.0f, PC_C(NV_C_AJ_PECA_01B4E4), 1.0f);
   pcTexto(2.0f, 3.5f, 60.0f, "IMDb", 11.0f, PC_C(NV_C_AJ_FOCO_TINTA), 1.0f, 700, 1, NULL);
   pcTexto(2.0f, 23.5f, 60.0f, "TMDB", 11.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
-static void em_v293(void) {
+static void em_v294(void) {
   pcIcone("aj_palette", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v294(void) {
+static void em_v295(void) {
   pcIcone("aj_cherry", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v295(void) {
+static void em_v296(void) {
   pcIcone("aj_plus", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v296(void) {
+static void em_v297(void) {
   pcIcone("aj_link", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v297(void) {
+static void em_v298(void) {
   pcIcone("aj_maximize", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v298(void) {
+static void em_v299(void) {
   pcRet(6.0f, 11.0f, 11.0f, 18.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.25f);
   pcRet(20.0f, 6.0f, 30.0f, 28.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
   pcArea("M31 14L41 20L31 26Z", PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(53.0f, 11.0f, 8.0f, 18.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.25f);
 }
-static void em_v299(void) {
+static void em_v300(void) {
   pcTexto(2.0f, 4.5f, 60.0f, "4K+", 16.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
   pcRet(15.0f, 28.0f, 7.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(24.0f, 28.0f, 7.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(33.0f, 28.0f, 7.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(42.0f, 28.0f, 7.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v300(void) {
+static void em_v301(void) {
   pcRet(21.0f, 5.0f, 22.0f, 30.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.6f);
 }
-static void em_v301(void) {
+static void em_v302(void) {
   pcRet(21.0f, 5.0f, 22.0f, 30.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.3f);
   pcBorda(21.0f, 5.0f, 22.0f, 30.0f, 3.0f, PC_C(NV_C_GLASS_FG), 2.0f, 1.0f);
 }
-static void em_v302(void) {
+static void em_v303(void) {
   pcRet(12.0f, 31.0f, 40.0f, 6.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
   pcRet(21.0f, 3.0f, 22.0f, 27.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.3f);
   pcBorda(21.0f, 3.0f, 22.0f, 27.0f, 3.0f, PC_C(NV_C_GLASS_FG), 2.0f, 1.0f);
 }
-static void em_v303(void) {
+static void em_v304(void) {
   pcRet(0.0f, 0.0f, 64.0f, 40.0f, 0.0f, PC_C(NV_C_AJ_PECA_101116), 1.0f);
   pcLuz(44.0f, 10.0f, 40.0f, PC_C(NV_C_ACCENT), 0.18f);
   pcRet(10.0f, 22.0f, 20.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(10.0f, 29.0f, 12.0f, 3.0f, 1.5f, PC_C(NV_C_GLASS_FG), 0.5f);
 }
-static void em_v304(void) {
+static void em_v305(void) {
   pcRet(0.0f, 0.0f, 64.0f, 40.0f, 0.0f, PC_C(NV_C_AJ_PECA_101116), 1.0f);
   pcLuz(44.0f, 10.0f, 40.0f, PC_C(NV_C_ACCENT), 0.42f);
   pcRet(10.0f, 22.0f, 20.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(10.0f, 29.0f, 12.0f, 3.0f, 1.5f, PC_C(NV_C_GLASS_FG), 0.5f);
 }
-static void em_v305(void) {
+static void em_v306(void) {
   pcRet(0.0f, 0.0f, 64.0f, 40.0f, 0.0f, PC_C(NV_C_AJ_PECA_101116), 1.0f);
   pcLuz(44.0f, 10.0f, 40.0f, PC_C(NV_C_ACCENT), 0.7f);
   pcRet(10.0f, 22.0f, 20.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(10.0f, 29.0f, 12.0f, 3.0f, 1.5f, PC_C(NV_C_GLASS_FG), 0.5f);
 }
-static void em_v306(void) {
+static void em_v307(void) {
   pcRet(0.0f, 0.0f, 64.0f, 40.0f, 0.0f, PC_C(NV_C_AJ_PECA_101116), 1.0f);
   pcLuz(44.0f, 10.0f, 40.0f, PC_C(NV_C_ACCENT), 1.0f);
   pcRet(10.0f, 22.0f, 20.0f, 4.0f, 2.0f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcRet(10.0f, 29.0f, 12.0f, 3.0f, 1.5f, PC_C(NV_C_GLASS_FG), 0.5f);
 }
-static void em_v307(void) {
+static void em_v308(void) {
   pcTexto(2.0f, 8.5f, 60.0f, "Aa", 19.0f, PC_C(NV_C_GLASS_FG), 0.4f, 700, 1, NULL);
 }
-static void em_v308(void) {
+static void em_v309(void) {
   pcTexto(2.0f, 8.5f, 60.0f, "Aa", 19.0f, PC_C(NV_C_GLASS_FG), 0.62f, 700, 1, NULL);
 }
-static void em_v309(void) {
+static void em_v310(void) {
   pcTexto(2.0f, 8.5f, 60.0f, "Aa", 19.0f, PC_C(NV_C_GLASS_FG), 0.82f, 700, 1, NULL);
 }
-static void em_v310(void) {
+static void em_v311(void) {
   pcTexto(2.0f, 8.5f, 60.0f, "Aa", 19.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
-static void em_v311(void) {
+static void em_v312(void) {
   pcIcone("aj_feather", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v312(void) {
+static void em_v313(void) {
   pcIcone("aj_scaling", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v313(void) {
+static void em_v314(void) {
   pcIcone("aj_zoom-in", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v314(void) {
+static void em_v315(void) {
   pcIcone("aj_sparkle", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v315(void) {
+static void em_v316(void) {
   pcIcone("aj_cpu", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v316(void) {
+static void em_v317(void) {
   pcIcone("aj_waves", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v317(void) {
+static void em_v318(void) {
   pcRet(8.0f, 4.0f, 14.5f, 14.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.25f);
   pcRet(24.0f, 4.0f, 14.5f, 14.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.4f);
   pcRet(40.0f, 4.0f, 14.5f, 14.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.85f);
@@ -12644,7 +12678,7 @@ static void em_v317(void) {
   pcRet(24.0f, 20.0f, 14.5f, 14.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.25f);
   pcRet(40.0f, 20.0f, 14.5f, 14.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.4f);
 }
-static void em_v318(void) {
+static void em_v319(void) {
   pcRet(8.0f, 4.0f, 8.1f, 9.1667f, 1.0f, PC_C(NV_C_GLASS_FG), 0.25f);
   pcRet(17.6f, 4.0f, 8.1f, 9.1667f, 1.0f, PC_C(NV_C_GLASS_FG), 0.4f);
   pcRet(27.2f, 4.0f, 8.1f, 9.1667f, 1.0f, PC_C(NV_C_GLASS_FG), 0.85f);
@@ -12661,7 +12695,7 @@ static void em_v318(void) {
   pcRet(36.8f, 25.3333f, 8.1f, 9.1667f, 1.0f, PC_C(NV_C_GLASS_FG), 0.4f);
   pcRet(46.4f, 25.3333f, 8.1f, 9.1667f, 1.0f, PC_C(NV_C_GLASS_FG), 0.85f);
 }
-static void em_v319(void) {
+static void em_v320(void) {
   pcRet(8.0f, 4.0f, 5.3571f, 6.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.25f);
   pcRet(14.8571f, 4.0f, 5.3571f, 6.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.4f);
   pcRet(21.7143f, 4.0f, 5.3571f, 6.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.85f);
@@ -12691,54 +12725,54 @@ static void em_v319(void) {
   pcRet(42.2857f, 28.0f, 5.3571f, 6.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.85f);
   pcRet(49.1429f, 28.0f, 5.3571f, 6.5f, 1.0f, PC_C(NV_C_GLASS_FG), 0.5f);
 }
-static void em_v320(void) {
+static void em_v321(void) {
   pcIcone("aj_usb", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v321(void) {
+static void em_v322(void) {
   pcIcone("aj_ban", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v322(void) {
-  pcIcone("aj_hard-drive", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
-}
 static void em_v323(void) {
-  pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
-  pcRet(40.0f, 7.0f, 12.0f, 5.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
+  pcIcone("aj_hard-drive", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v324(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
-  pcRet(33.0f, 7.0f, 19.0f, 10.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
+  pcRet(40.0f, 7.0f, 12.0f, 5.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
 }
 static void em_v325(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
-  pcRet(26.0f, 7.0f, 26.0f, 18.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
+  pcRet(33.0f, 7.0f, 19.0f, 10.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
 }
 static void em_v326(void) {
-  pcIcone("aj_bell-off", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcRet(26.0f, 7.0f, 26.0f, 18.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.558f);
 }
 static void em_v327(void) {
-  pcIcone("aj_bell-ring", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcIcone("aj_bell-off", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v328(void) {
-  pcIcone("aj_hexagon", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcIcone("aj_bell-ring", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v329(void) {
-  pcIcone("aj_sun-medium", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcIcone("aj_hexagon", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
 static void em_v330(void) {
+  pcIcone("aj_sun-medium", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+}
+static void em_v331(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(13.0f, 18.0f, 38.0f, 2.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcDisco(37.0f, 26.0f, 2.4f, PC_C(NV_C_ACCENT), 1.0f);
   pcDisco(43.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcDisco(49.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v331(void) {
+static void em_v332(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(13.0f, 18.0f, 38.0f, 2.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcDisco(15.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcDisco(21.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcDisco(27.0f, 26.0f, 2.4f, PC_C(NV_C_ACCENT), 1.0f);
 }
-static void em_v332(void) {
+static void em_v333(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(13.0f, 18.0f, 38.0f, 2.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcRet(15.0f, 24.0f, 15.0f, 4.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
@@ -12746,19 +12780,13 @@ static void em_v332(void) {
   pcDisco(43.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcDisco(49.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
-static void em_v333(void) {
+static void em_v334(void) {
   pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
   pcRet(13.0f, 18.0f, 38.0f, 2.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
   pcRet(35.0f, 11.0f, 15.0f, 4.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
   pcDisco(37.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcDisco(43.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
   pcDisco(49.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
-}
-static void em_v334(void) {
-  pcTexto(2.0f, 10.0f, 60.0f, "21:20", 16.0f, PC_C(NV_C_GLASS_FG), 1.0f, 500, 1, NULL);
-}
-static void em_v335(void) {
-  pcTexto(2.0f, 10.0f, 60.0f, "21:20", 16.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 1, NULL);
 }
 static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {
   { "fcache", em_fcache },
@@ -12817,6 +12845,7 @@ static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {
   { "gravacao", em_gravacao },
   { "gravrede", em_gravrede },
   { "tailnet", em_tailnet },
+  { "equipamentos", em_equipamentos },
   { "canal", em_canal },
   { "layout", em_layout },
   { "destaque", em_destaque },
@@ -13201,511 +13230,510 @@ static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {
   { "v332", em_v332 },
   { "v333", em_v333 },
   { "v334", em_v334 },
-  { "v335", em_v335 },
 };
 
 // op, emblema, valor em portugues; -1 vale para qualquer opcao.
 static const struct { short op, em; const char *valor; } VALORES_EM[] = {
-  { -1, 106, "Automático" },
-  { -1, 106, "Automática" },
-  { -1, 107, "Desligado" },
-  { -1, 107, "Desligada" },
-  { -1, 107, "Não" },
-  { -1, 107, "Nenhum" },
-  { -1, 107, "Nenhuma" },
-  { -1, 108, "Ocultar" },
-  { -1, 109, "Mostrar" },
-  { -1, 110, "Ligado" },
-  { -1, 111, "Igual à principal" },
-  { -1, 112, "Da conta" },
-  { -1, 113, "Todas" },
-  { -1, 114, "Da interface" },
-  { -1, 115, "Original" },
-  { -1, 115, "Original do título" },
-  { -1, 116, "Do add-on" },
-  { -1, 117, "Cancelar" },
-  { -1, 118, "Remover" },
-  { -1, 119, "Editar" },
-  { -1, 120, "4K" },
-  { -1, 120, "4K (experimental)" },
-  { -1, 121, "1080p" },
-  { -1, 122, "720p" },
-  { -1, 122, "720p (leve)" },
-  { -1, 123, "480p" },
-  { -1, 124, "SD" },
-  { -1, 125, "Português" },
-  { -1, 125, "Português (Brasil)" },
-  { -1, 126, "Português (Portugal)" },
-  { -1, 127, "Inglês" },
-  { -1, 127, "English" },
-  { -1, 128, "Espanhol" },
-  { -1, 128, "Español" },
-  { -1, 128, "Espanhol (Espanha)" },
-  { -1, 129, "Espanhol (Latinoamérica)" },
-  { -1, 129, "Espanhol (América Latina)" },
-  { -1, 130, "Alemão" },
-  { -1, 130, "Deutsch" },
-  { -1, 131, "Árabe" },
-  { -1, 131, "العربية" },
-  { -1, 132, "Chinês" },
-  { -1, 132, "中文" },
-  { -1, 133, "简体中文" },
-  { -1, 134, "繁體中文" },
-  { -1, 135, "Dinamarquês" },
-  { -1, 135, "Dansk" },
-  { -1, 136, "Coreano" },
-  { -1, 136, "한국어" },
-  { -1, 137, "Francês" },
-  { -1, 137, "Français" },
-  { -1, 138, "Grego" },
-  { -1, 138, "Ελληνικά" },
-  { -1, 139, "Hebraico" },
-  { -1, 140, "Holandês" },
-  { -1, 140, "Nederlands" },
-  { -1, 141, "Hindi" },
-  { -1, 142, "Húngaro" },
-  { -1, 142, "Magyar" },
-  { -1, 143, "Indonésio" },
-  { -1, 143, "Bahasa Indonesia" },
-  { -1, 144, "Italiano" },
-  { -1, 145, "Japonês" },
-  { -1, 145, "日本語" },
-  { -1, 146, "Norueguês" },
-  { -1, 146, "Norsk" },
-  { -1, 147, "Polonês" },
-  { -1, 147, "Polski" },
-  { -1, 148, "Romeno" },
-  { -1, 148, "Română" },
-  { -1, 149, "Russo" },
-  { -1, 149, "Русский" },
-  { -1, 150, "Sueco" },
-  { -1, 150, "Svenska" },
-  { -1, 151, "Tailandês" },
-  { -1, 152, "Tcheco" },
-  { -1, 152, "Čeština" },
-  { -1, 153, "Turco" },
-  { -1, 153, "Türkçe" },
-  { -1, 154, "Ucraniano" },
-  { -1, 154, "Українська" },
-  { -1, 155, "Vietnamita" },
-  { -1, 155, "Tiếng Việt" },
-  { -1, 156, "Finlandês" },
-  { -1, 157, "Croata" },
-  { -1, 158, "Sérvio" },
-  { -1, 158, "Srpski" },
-  { -1, 159, "Bósnio" },
-  { -1, 159, "Bosanski" },
-  { -1, 160, "Slovenčina" },
-  { -1, 161, "Slovenščina" },
-  { -1, 162, "Lietuvių" },
-  { -1, 163, "Български" },
-  { -1, 164, "Català" },
-  { AJ_FONTE_HDR, 165, "Preferir" },
-  { AJ_FONTE_HDR, 111, "Indiferente" },
-  { AJ_FONTE_HDR, 166, "Evitar" },
-  { AJ_FONTE_PRIORIDADE, 167, "Equilíbrio" },
-  { AJ_FONTE_PRIORIDADE, 168, "Qualidade máxima" },
-  { AJ_FONTE_PRIORIDADE, 169, "Começar rápido" },
-  { AJ_FONTE_REPOR, 170, "1 fonte" },
-  { AJ_FONTE_REPOR, 171, "2 fontes" },
-  { AJ_FONTE_REPOR, 172, "3 fontes" },
-  { AJ_FOLHA_CLASSICA, 173, "Nova (ilha)" },
-  { AJ_FOLHA_CLASSICA, 174, "Classica Nuvio" },
-  { AJ_FONTE_CARGA_BRILHO, 175, "Padrão" },
-  { AJ_FONTE_CARGA_BRILHO, 176, "Mais claro" },
-  { AJ_FONTE_ESCOPO, 177, "Todas as fontes" },
-  { AJ_FONTE_ESCOPO, 116, "Só add-ons instalados" },
-  { AJ_FONTE_ESCOPO, 178, "Só plugins ligados" },
-  { AJ_FONTE_ORDEM_USO, 167, "Para desempatar" },
-  { AJ_FONTE_ORDEM_USO, 179, "Ordem estrita" },
-  { AJ_FONTE_AUTO, 180, "Melhor fonte" },
-  { AJ_FONTE_AUTO, 181, "Primeira da lista" },
-  { AJ_FONTE_REGEX, 182, "Exigir" },
-  { AJ_FONTE_REGEX, 165, "Preferir" },
-  { AJ_FONTE_REGEX_MODELO, 119, "Personalizado" },
-  { AJ_FONTE_REGEX_MODELO, 183, "Multi-áudio (MULTI)" },
-  { AJ_FONTE_REGEX_MODELO, 184, "Áudio duplo (DUAL)" },
-  { AJ_FONTE_REGEX_MODELO, 120, "4K e Remux" },
-  { AJ_FONTE_OCULTAR_DV, 108, "Ligado" },
-  { AJ_FONTE_OCULTAR_DV, 109, "Desligado" },
-  { AJ_FONTE_OCULTAR_AUDIO, 108, "Ligado" },
-  { AJ_FONTE_OCULTAR_AUDIO, 109, "Desligado" },
-  { AJ_FONTE_OCULTAR_VIDEO, 108, "Ligado" },
-  { AJ_FONTE_OCULTAR_VIDEO, 109, "Desligado" },
-  { AJ_FONTE_TEXTO, 185, "Do Nuvio" },
-  { AJ_FONTE_TEXTO, 186, "Logo do título" },
-  { AJ_FONTE_TEXTO, 177, "Do add-on completo" },
-  { AJ_FONTE_ORDEM_ADDON, 187, "Por qualidade" },
-  { AJ_SOURCE_BADGE_POSITION, 188, "No topo" },
-  { AJ_SOURCE_BADGE_POSITION, 189, "Embaixo" },
-  { AJ_SELOS_PACOTE, 190, "Do Nuvio" },
-  { AJ_SELOS_PACOTE, 191, "Pacote 1" },
-  { AJ_SELOS_PACOTE, 192, "Pacote 2" },
-  { AJ_SELOS_PACOTE, 193, "Pacote 3" },
-  { AJ_ESTAT_TAMANHO, 194, "Lembrar o último" },
-  { AJ_ESTAT_TAMANHO, 195, "Completo" },
-  { AJ_ESTAT_TAMANHO, 196, "Compacto" },
-  { AJ_ESTAT_TAMANHO, 197, "Mínimo" },
-  { AJ_ESTAT_LADO, 198, "Direita" },
-  { AJ_ESTAT_LADO, 199, "Esquerda" },
-  { AJ_PLR_FORMATO, 200, "Texto" },
-  { AJ_PLR_FORMATO, 201, "Pílula" },
-  { AJ_PLR_FORMATO, 202, "Marcas" },
-  { AJ_PLR_FORMATO, 203, "Selos" },
-  { AJ_PLR_FORMATO_POS, 204, "Embaixo do título" },
-  { AJ_PLR_FORMATO_POS, 205, "Original" },
-  { AJ_TELA_ABERTURA, 206, "Cinema" },
-  { AJ_TELA_ABERTURA, 207, "Detalhada" },
-  { AJ_ABERTURA_FUNDO, 208, "Arte" },
-  { AJ_ABERTURA_FUNDO, 209, "Arte borrada" },
-  { AJ_ABERTURA_ESTILO, 210, "Centro" },
-  { AJ_ABERTURA_ESTILO, 211, "Canto" },
-  { AJ_SAIDA_PLAYER, 212, "Voltar para a home (minimizar na ilha)" },
-  { AJ_SAIDA_PLAYER, 186, "Voltar para a página do título" },
-  { AJ_PROPORCAO_PADRAO, 194, "Último usado" },
-  { AJ_PROPORCAO_PADRAO, 213, "Original" },
-  { AJ_PROPORCAO_PADRAO, 214, "Recortar" },
-  { AJ_PROPORCAO_PADRAO, 215, "Esticar" },
-  { AJ_PROPORCAO_PADRAO, 216, "Zoom leve" },
-  { AJ_PROPORCAO_PADRAO, 217, "Zoom cinema" },
-  { AJ_PROPORCAO_PADRAO, 218, "Zoom ultra" },
-  { AJ_PROPORCAO_PADRAO, 219, "Ajustar altura" },
-  { AJ_PROPORCAO_PADRAO, 220, "Ajustar largura" },
-  { AJ_TRAILER_ASPECTO, 213, "Original" },
-  { AJ_TRAILER_ASPECTO, 216, "Zoom leve" },
-  { AJ_TRAILER_ASPECTO, 217, "Zoom cinema" },
-  { AJ_TRAILER_ASPECTO, 218, "Zoom ultra" },
-  { AJ_COR_PLAYER_VERMELHA, 107, "Desligada" },
-  { AJ_COR_PLAYER_VERMELHA, 221, "Estatísticas ao vivo" },
-  { AJ_COR_PLAYER_VERMELHA, 222, "Proporção de tela" },
-  { AJ_COR_PLAYER_VERMELHA, 223, "Mini guia de canais" },
-  { AJ_COR_PLAYER_VERMELHA, 224, "Faixas de áudio e legenda" },
-  { AJ_COR_PLAYER_VERMELHA, 225, "Central de controle" },
-  { AJ_COR_PLAYER_VERDE, 107, "Desligada" },
-  { AJ_COR_PLAYER_VERDE, 221, "Estatísticas ao vivo" },
-  { AJ_COR_PLAYER_VERDE, 222, "Proporção de tela" },
-  { AJ_COR_PLAYER_VERDE, 223, "Mini guia de canais" },
-  { AJ_COR_PLAYER_VERDE, 224, "Faixas de áudio e legenda" },
-  { AJ_COR_PLAYER_VERDE, 225, "Central de controle" },
-  { AJ_COR_PLAYER_AMARELA, 107, "Desligada" },
-  { AJ_COR_PLAYER_AMARELA, 221, "Estatísticas ao vivo" },
-  { AJ_COR_PLAYER_AMARELA, 222, "Proporção de tela" },
-  { AJ_COR_PLAYER_AMARELA, 223, "Mini guia de canais" },
-  { AJ_COR_PLAYER_AMARELA, 224, "Faixas de áudio e legenda" },
-  { AJ_COR_PLAYER_AMARELA, 225, "Central de controle" },
-  { AJ_COR_PLAYER_AZUL, 107, "Desligada" },
-  { AJ_COR_PLAYER_AZUL, 221, "Estatísticas ao vivo" },
-  { AJ_COR_PLAYER_AZUL, 222, "Proporção de tela" },
-  { AJ_COR_PLAYER_AZUL, 223, "Mini guia de canais" },
-  { AJ_COR_PLAYER_AZUL, 224, "Faixas de áudio e legenda" },
-  { AJ_COR_PLAYER_AZUL, 225, "Central de controle" },
-  { AJ_COR_GUIA_VERMELHA, 107, "Desligada" },
-  { AJ_COR_GUIA_VERMELHA, 226, "Favoritar canal" },
-  { AJ_COR_GUIA_VERMELHA, 227, "Aba Esportes" },
-  { AJ_COR_GUIA_VERMELHA, 228, "Multiview" },
-  { AJ_COR_GUIA_VERMELHA, 229, "Recarregar guia" },
-  { AJ_COR_GUIA_VERMELHA, 230, "Diagnóstico da Live TV" },
-  { AJ_COR_GUIA_VERDE, 107, "Desligada" },
-  { AJ_COR_GUIA_VERDE, 226, "Favoritar canal" },
-  { AJ_COR_GUIA_VERDE, 227, "Aba Esportes" },
-  { AJ_COR_GUIA_VERDE, 228, "Multiview" },
-  { AJ_COR_GUIA_VERDE, 229, "Recarregar guia" },
-  { AJ_COR_GUIA_VERDE, 230, "Diagnóstico da Live TV" },
-  { AJ_COR_GUIA_AMARELA, 107, "Desligada" },
-  { AJ_COR_GUIA_AMARELA, 226, "Favoritar canal" },
-  { AJ_COR_GUIA_AMARELA, 227, "Aba Esportes" },
-  { AJ_COR_GUIA_AMARELA, 228, "Multiview" },
-  { AJ_COR_GUIA_AMARELA, 229, "Recarregar guia" },
-  { AJ_COR_GUIA_AMARELA, 230, "Diagnóstico da Live TV" },
-  { AJ_COR_GUIA_AZUL, 107, "Desligada" },
-  { AJ_COR_GUIA_AZUL, 226, "Favoritar canal" },
-  { AJ_COR_GUIA_AZUL, 227, "Aba Esportes" },
-  { AJ_COR_GUIA_AZUL, 228, "Multiview" },
-  { AJ_COR_GUIA_AZUL, 229, "Recarregar guia" },
-  { AJ_COR_GUIA_AZUL, 230, "Diagnóstico da Live TV" },
-  { AJ_PREVIA_PROVEDOR, 231, "Seekr.tv" },
-  { AJ_PREVIA_PROVEDOR, 232, "OpenSeek (servidor próprio)" },
-  { AJ_PREVIA_PROVEDOR, 114, "No aparelho (teste)" },
-  { AJ_DTS_AC3, 233, "Original" },
-  { AJ_DTS_AC3, 234, "5.1 (Dolby Digital)" },
-  { AJ_DTS_AC3, 235, "Estéreo (AAC)" },
-  { AJ_DV_AUDIO, 233, "Original" },
-  { AJ_DV_AUDIO, 234, "5.1 (Dolby Digital)" },
-  { AJ_DV_AUDIO, 235, "Estéreo (AAC)" },
-  { AJ_MODO_NOITE, 236, "Leve" },
-  { AJ_MODO_NOITE, 236, "Forte" },
-  { AJ_EXT_AUDIO_CACHE, 109, "Mostrar apagadas" },
-  { AJ_EXT_AUDIO_MODO, 237, "Arquivo inteiro" },
-  { AJ_EXT_AUDIO_MODO, 238, "Só áudio" },
-  { AJ_PLAYER_EXTERNO, 239, "Interno" },
-  { AJ_PLAYER_EXTERNO, 240, "Externo" },
-  { AJ_PLAYER_EXTERNO, 241, "Perguntar sempre" },
-  { AJ_PLAYER_ANIME, 239, "Interno" },
-  { AJ_PLAYER_ANIME, 240, "Externo" },
-  { AJ_PLAYER_ANIME, 241, "Perguntar sempre" },
-  { AJ_LEG_MOSTRAR, 242, "Só meus idiomas" },
-  { AJ_LEG_MOSTRAR, 113, "Todas" },
-  { AJ_LEG_ASS_PESO, 243, "Sempre completo" },
-  { AJ_LEG_ASS_PESO, 244, "Texto simples" },
-  { AJ_LEG1_FUNDO, 245, "Nenhum" },
-  { AJ_LEG1_FUNDO, 246, "Preto" },
-  { AJ_LEG2_FUNDO, 245, "Nenhum" },
-  { AJ_LEG2_FUNDO, 247, "Escuro 25%" },
-  { AJ_LEG2_FUNDO, 248, "Escuro 50%" },
-  { AJ_LEG2_FUNDO, 249, "Escuro 75%" },
-  { AJ_LEG2_FUNDO, 246, "Escuro 100%" },
-  { AJ_LEG1_BORDA, 250, "Nenhuma" },
-  { AJ_LEG1_BORDA, 251, "Contorno" },
-  { AJ_LEG1_BORDA, 252, "Sombra" },
-  { AJ_LEG2_BORDA, 250, "Nenhuma" },
-  { AJ_LEG2_BORDA, 251, "Contorno" },
-  { AJ_LEG2_BORDA, 252, "Sombra" },
-  { AJ_LEG2_NEGRITO, 253, "Ligado" },
-  { AJ_LEG2_NEGRITO, 254, "Desligado" },
-  { AJ_LEG2_POS, 255, "No topo" },
-  { AJ_LEG2_POS, 256, "Junto da principal" },
-  { AJ_BUSCA_NUVIO, 181, "Primeiro" },
-  { AJ_BUSCA_NUVIO, 257, "Por último" },
-  { AJ_PROVEDORES_ESCOPO, 258, "Compartilhada neste aparelho" },
-  { AJ_PROVEDORES_ESCOPO, 259, "Separada para este perfil" },
-  { AJ_GUIA_FONTE, 177, "Todas as fontes" },
-  { AJ_GUIA_FONTE, 260, "Xtream" },
-  { AJ_GUIA_FONTE, 261, "M3U" },
-  { AJ_GUIA_FONTE, 262, "Stalker" },
-  { AJ_GUIA_FONTE, 116, "Add-ons" },
-  { AJ_EPG_MEMORIA, 263, "Pouca memória" },
-  { AJ_EPG_MEMORIA, 264, "Grade completa" },
-  { AJ_EPG_PAIS, 265, "RO · România" },
-  { AJ_EPG_PAIS, 266, "BR · Brasil" },
-  { AJ_EPG_PAIS, 267, "PT · Portugal" },
-  { AJ_EPG_PAIS, 268, "ES · España" },
-  { AJ_EPG_PAIS, 269, "MX · México" },
-  { AJ_EPG_PAIS, 270, "AR · Argentina" },
-  { AJ_EPG_PAIS, 271, "IT · Italia" },
-  { AJ_EPG_PAIS, 272, "FR · France" },
-  { AJ_EPG_PAIS, 273, "DE · Deutschland" },
-  { AJ_EPG_PAIS, 274, "UK · United Kingdom" },
-  { AJ_EPG_PAIS, 275, "TR · Türkiye" },
-  { AJ_EPG_PAIS, 276, "GR · Ελλάδα" },
-  { AJ_EPG_PAIS, 277, "HU · Magyarország" },
-  { AJ_EPG_PAIS, 278, "BG · България" },
-  { AJ_EPG_PAIS, 279, "RS · Srbija" },
-  { AJ_EPG_PAIS, 280, "HR · Hrvatska" },
-  { AJ_EPG_PAIS, 281, "NL · Nederland" },
-  { AJ_EPG_PAIS, 282, "AL · Shqipëri" },
-  { AJ_EPG_PAIS, 283, "CZ · Česko" },
-  { AJ_EPG_PAIS, 284, "SE · Sverige" },
-  { AJ_EPG_PAIS, 285, "CL · Chile" },
-  { AJ_EPG_PAIS, 286, "CO · Colombia" },
-  { AJ_EPG_PAIS, 287, "PE · Perú" },
-  { AJ_GUIA_PREVIA_DESTACAR, 288, "Ao destacar" },
-  { AJ_GUIA_PREVIA_DESTACAR, 289, "Ao selecionar" },
-  { AJ_GUIA_ORDEM, 290, "Categoria" },
-  { AJ_GUIA_ORDEM, 112, "Conta" },
-  { AJ_GUIA_DIAS, 291, "Um dia" },
-  { AJ_GUIA_DIAS, 292, "Três dias" },
-  { AJ_GUIA_DIAS, 293, "7 dias" },
-  { AJ_TELA_INICIAL, 212, "Home" },
-  { AJ_TELA_INICIAL, 294, "Guia ao vivo" },
-  { AJ_LIVETV_FORMATO, 295, "HLS (.m3u8)" },
-  { AJ_LIVETV_FORMATO, 296, "TS (.ts)" },
-  { AJ_LIVETV_MODO, 297, "A (padrão)" },
-  { AJ_LIVETV_MODO, 298, "B (sem seleção de faixa)" },
-  { AJ_LIVETV_MODO, 299, "C (payload de live)" },
-  { AJ_HOME_LAYOUT, 300, "Moderna" },
-  { AJ_HOME_LAYOUT, 301, "Padrão" },
-  { AJ_HOME_LAYOUT, 302, "Dinâmica" },
-  { AJ_FUNDO_DIN, 303, "Cinza" },
-  { AJ_FUNDO_DIN, 304, "Cor" },
-  { AJ_FUNDO_DIN, 305, "Imersivo" },
-  { AJ_FUNDO_DIN, 306, "Cinza escuro" },
-  { AJ_FUNDO_DIN, 307, "Brilho" },
-  { AJ_HERO_TAMANHO, 308, "Normal" },
-  { AJ_HERO_TAMANHO, 309, "Grande" },
-  { AJ_HERO_TAMANHO, 310, "Muito grande" },
-  { AJ_HERO_SINOPSE_TAM, 311, "Normal" },
-  { AJ_HERO_SINOPSE_TAM, 312, "Grande" },
-  { AJ_HERO_TRANSICAO, 313, "Deslizar" },
-  { AJ_HERO_TRANSICAO, 314, "Esmaecer" },
-  { AJ_TITULO_FIL, 315, "Clássico" },
-  { AJ_TITULO_FIL, 316, "Ilha" },
-  { AJ_TITULO_FIL, 317, "Editorial" },
-  { AJ_TITULO_FIL, 318, "Acento" },
-  { AJ_PALCO_FUNDO, 319, "Cortina" },
-  { AJ_PALCO_FUNDO, 111, "Como está" },
-  { AJ_PALCO_FUNDO, 208, "Só arte" },
-  { AJ_PALCO_FUNDO, 320, "Preto" },
-  { AJ_PALCO_FUNDO, 321, "Aura" },
-  { AJ_PALCO_FUNDO, 322, "Tríptico" },
-  { AJ_PALCO_FUNDO, 323, "Monumento" },
-  { AJ_ABAS_ESTILO, 324, "Chips" },
-  { AJ_ABAS_ESTILO, 325, "Menu suspenso" },
-  { AJ_ABAS_ESTILO, 326, "Barra central" },
-  { AJ_ABAS_ESTILO, 327, "Páginas" },
-  { AJ_ABAS_ESTILO, 328, "Menu no topo" },
-  { AJ_AMIGOS_ESTILO, 329, "Em alta entre amigos" },
-  { AJ_AMIGOS_ESTILO, 330, "Diário por dia" },
-  { AJ_AMIGOS_ESTILO, 331, "Diário por amigo" },
-  { AJ_NOTAS_HOME, 226, "Mostrar" },
-  { AJ_NOTAS_HOME, 332, "Ocultar" },
-  { AJ_SELO_VISTO, 333, "Ícone" },
-  { AJ_SELO_VISTO, 334, "Escrito" },
-  { AJ_COLECAO_EXIBICAO, 264, "Grade" },
-  { AJ_COLECAO_EXIBICAO, 335, "Linha do tempo" },
-  { AJ_COLECAO_EXIBICAO, 336, "Ranking" },
-  { AJ_COLECAO_EXIBICAO, 337, "Saga" },
-  { AJ_COLECAO_EXIBICAO, 338, "Décadas" },
-  { AJ_COLECAO_EXIBICAO, 339, "Mural" },
-  { AJ_COLECAO_EXIBICAO, 340, "Vitrine" },
-  { AJ_COLECAO_EXIBICAO, 341, "Fluxo de capas" },
-  { AJ_CW_OK, 342, "Retomar" },
-  { AJ_CW_OK, 186, "Abrir página" },
-  { AJ_CW_ESTILO, 343, "Card" },
-  { AJ_CW_ESTILO, 344, "Largo" },
-  { AJ_CW_ESTILO, 345, "Pôster" },
-  { AJ_CW_ORDEM, 194, "Padrão" },
-  { AJ_CW_ORDEM, 186, "Estilo streaming" },
-  { AJ_CW_ORDEM, 346, "Separar futuros" },
-  { AJ_CW_FONTE, 177, "Todas as fontes" },
-  { AJ_CW_FONTE, 231, "Conta Nuvio" },
-  { AJ_CW_FONTE, 347, "Trakt" },
-  { AJ_CW_FONTE, 348, "Simkl" },
-  { AJ_MENU_TOPO, 349, "Na lateral" },
-  { AJ_MENU_TOPO, 350, "No topo" },
-  { AJ_RAIL, 351, "Recolhida" },
-  { AJ_RAIL, 352, "Fixa" },
-  { AJ_MIC_BUSCA, 353, "Ligado" },
-  { AJ_MIC_BUSCA, 354, "Desligado" },
-  { AJ_PS_FUNDO, 115, "Filmes" },
-  { AJ_PS_FUNDO, 355, "Listras" },
-  { AJ_PS_FUNDO, 259, "Arte do perfil" },
-  { AJ_PS_FUNDO, 356, "Luz" },
-  { AJ_PS_FUNDO, 357, "Projetor" },
-  { AJ_PS_TAMANHO, 358, "Pequeno" },
-  { AJ_PS_TAMANHO, 359, "Médio" },
-  { AJ_PS_TAMANHO, 360, "Grande" },
-  { AJ_EP_TAMANHO, 361, "Pequeno" },
-  { AJ_EP_TAMANHO, 362, "Médio" },
-  { AJ_EP_TAMANHO, 363, "Grande" },
-  { AJ_ARTE_TOM, 364, "Vívido" },
-  { AJ_ARTE_TOM, 365, "Claro" },
-  { AJ_FUNDO, 208, "Arte" },
-  { AJ_FUNDO, 209, "Arte borrada" },
-  { AJ_FUNDO, 366, "Frost" },
-  { AJ_VIDRO, 367, "Ligado" },
-  { AJ_VIDRO, 368, "Desligado" },
-  { AJ_VIDRO_FOSCO, 367, "Ligado" },
-  { AJ_VIDRO_FOSCO, 368, "Desligado" },
-  { AJ_FOCO_ESTILO, 369, "Claro" },
-  { AJ_FOCO_ESTILO, 370, "Discreto" },
-  { AJ_SUAVIZAR_DEGRADES, 371, "Forte" },
-  { AJ_SUAVIZAR_DEGRADES, 372, "Desligado" },
-  { AJ_VIDRO_QUALIDADE, 373, "Desempenho" },
-  { AJ_VIDRO_QUALIDADE, 168, "Alta" },
-  { AJ_DET_ESPACO, 374, "Compacto" },
-  { AJ_DET_ESPACO, 375, "Normal" },
-  { AJ_DET_ESPACO, 376, "Confortável" },
-  { AJ_LAYOUT_AJUSTES, 377, "Painel" },
-  { AJ_LAYOUT_AJUSTES, 378, "Lista" },
-  { AJ_RELOGIO_12H, 379, "24 horas" },
-  { AJ_RELOGIO_12H, 380, "12 horas (AM/PM)" },
-  { AJ_ANIM, 381, "Completas" },
-  { AJ_ANIM, 382, "Reduzidas" },
-  { AJ_PAGINA_ESTILO, 383, "Órbita" },
-  { AJ_PAGINA_ESTILO, 384, "Abas" },
-  { AJ_PAGINA_ESTILO, 385, "Palco" },
-  { AJ_PAGINA_ESTILO, 340, "Vitrine" },
-  { AJ_DET_PROG_TRILHA, 386, "Barras" },
-  { AJ_DET_PROG_TRILHA, 387, "Trilha" },
-  { AJ_ABERTURA, 185, "Padrão" },
-  { AJ_ABERTURA, 388, "Só esmaece" },
-  { AJ_ABERTURA, 169, "Direto" },
-  { AJ_DESCANSO_ESTILO, 389, "Vitrine" },
-  { AJ_DESCANSO_ESTILO, 390, "Relógio" },
-  { AJ_DESCANSO_ESTILO, 236, "Só escurecer" },
-  { AJ_DESCANSO_FONTE, 185, "Escolhas do Sense" },
-  { AJ_DESCANSO_FONTE, 391, "Catálogo" },
-  { AJ_DESCANSO_FONTE, 392, "Minha lista e Continuar" },
-  { AJ_INTERFACE_MODO, 114, "TV" },
-  { AJ_INTERFACE_MODO, 393, "Mobile" },
-  { AJ_TECLADO_ANDROID, 394, "Do app" },
-  { AJ_TECLADO_ANDROID, 395, "Do Android" },
-  { AJ_DET_TOPO, 185, "Versão pronta" },
-  { AJ_DET_TOPO, 259, "Pessoal" },
-  { AJ_DET_TOPO, 177, "As duas" },
-  { AJ_NT_EP, 111, "Como na linha do título" },
-  { AJ_NT_EP, 396, "IMDb" },
-  { AJ_NT_EP, 397, "TMDB" },
-  { AJ_NT_EP, 398, "IMDb + TMDB" },
-  { AJ_HERO_FUNDO, 391, "Catálogo / Cinemeta" },
-  { AJ_HERO_FUNDO, 396, "IMDb / Metahub" },
-  { AJ_HERO_FUNDO, 397, "TMDB" },
-  { AJ_HERO_FUNDO, 347, "Trakt" },
-  { AJ_HERO_FUNDO, 239, "Apple TV" },
-  { AJ_HERO_FUNDO, 399, "fanart.tv" },
-  { AJ_HERO_FUNDO, 400, "Anime (Kitsu / AniList)" },
-  { AJ_POSTER_PROV, 177, "SpatialPosters" },
-  { AJ_POSTER_PROV, 226, "RPDB" },
-  { AJ_POSTER_PROV, 401, "Posters+" },
-  { AJ_POSTER_PROV, 402, "Modelo próprio" },
-  { AJ_FOCO_TRAILER, 403, "Tela cheia" },
-  { AJ_FOCO_TRAILER, 404, "No card" },
-  { AJ_TRAILER_QUAL, 405, "Máxima" },
-  { AJ_TRAILER_FONTE, 239, "Apple TV" },
-  { AJ_TRAILER_FONTE, 396, "IMDb" },
-  { AJ_TRAILER_FONTE, 186, "Trailerio" },
-  { AJ_SALVOS_DEST, 392, "Lista do Nuvio" },
-  { AJ_SALVOS_DEST, 347, "Watchlist do Trakt" },
-  { AJ_SALVOS_DEST, 348, "Plan to Watch do Simkl" },
-  { AJ_CARTAO_ACAB, 406, "Padrão" },
-  { AJ_CARTAO_ACAB, 407, "Cristal" },
-  { AJ_CARTAO_ACAB, 408, "Projeção" },
-  { AJ_LUZ_FUNDO, 409, "Mínimo" },
-  { AJ_LUZ_FUNDO, 410, "Mais suave" },
-  { AJ_LUZ_FUNDO, 411, "Normal" },
-  { AJ_LUZ_FUNDO, 412, "Forte" },
-  { AJ_TEXTO_BRILHO, 413, "Mais suave" },
-  { AJ_TEXTO_BRILHO, 414, "Normal" },
-  { AJ_TEXTO_BRILHO, 415, "Mais claro" },
-  { AJ_TEXTO_BRILHO, 416, "Máximo" },
-  { AJ_GPU_EFEITOS, 185, "Completos" },
-  { AJ_GPU_EFEITOS, 417, "Leves" },
-  { AJ_GPU_EFEITOS, 373, "Mínimos" },
-  { AJ_AMPLIAR_UI, 114, "Pela TV" },
-  { AJ_AMPLIAR_UI, 418, "Pelo app (4K)" },
-  { AJ_AMPLIACAO_ALGO, 419, "SGSR" },
-  { AJ_AMPLIACAO_ALGO, 420, "SGSR nítido" },
-  { AJ_AMPLIACAO_ALGO, 421, "FSR 1 (EASU+RCAS)" },
-  { AJ_AMPLIACAO_ALGO, 422, "Lanczos" },
-  { AJ_AMPLIACAO_ALGO, 228, "Bilinear" },
-  { AJ_QUALIDADE_IMG, 423, "Baixa" },
-  { AJ_QUALIDADE_IMG, 424, "Padrão" },
-  { AJ_QUALIDADE_IMG, 425, "Alta" },
-  { AJ_GRAV_LUGAR, 426, "Pendrive, se houver" },
-  { AJ_GRAV_LUGAR, 114, "Esta TV" },
-  { AJ_COPIA_AJUSTES, 426, "No pendrive" },
-  { AJ_COPIA_AJUSTES, 427, "Não copiar" },
-  { AJ_P2P_DESTINO, 428, "Interno" },
-  { AJ_P2P_DESTINO, 426, "Pendrive USB" },
-  { AJ_MEDIDOR, 429, "Mínimo" },
-  { AJ_MEDIDOR, 430, "Menor" },
-  { AJ_MEDIDOR, 431, "Grande" },
-  { AJ_FAROL_AVISOS, 432, "Só quando eu abrir" },
-  { AJ_FAROL_AVISOS, 433, "Ligado" },
-  { AJ_SENSE_SEGURAR_ILHA, 353, "Nuvio Sense (falar)" },
-  { AJ_SENSE_SEGURAR_ILHA, 225, "Central de controle" },
-  { AJ_SENSE_BYOK_PROVEDOR, 231, "Servidor Nuvio" },
-  { AJ_SENSE_BYOK_PROVEDOR, 420, "Gemini" },
-  { AJ_SENSE_BYOK_PROVEDOR, 434, "OpenAI" },
-  { AJ_SENSE_BYOK_PROVEDOR, 435, "Claude" },
-  { AJ_SENSE_BYOK_PROVEDOR, 169, "Groq" },
-  { AJ_PLR_BOTOES_LADO, 436, "Direita" },
-  { AJ_PLR_BOTOES_LADO, 437, "Esquerda" },
-  { AJ_PLR_INFO_POS, 438, "Ao lado" },
-  { AJ_PLR_INFO_POS, 439, "Acima" },
-  { AJ_BUSCA_CELULAR, 241, "Perguntar" },
-  { AJ_BUSCA_CELULAR, 393, "Sempre" },
-  { AJ_BUSCA_CELULAR, 394, "Nunca" },
-  { AJ_RELOGIO_PESO, 440, "Normal" },
-  { AJ_RELOGIO_PESO, 441, "Negrito" },
+  { -1, 107, "Automático" },
+  { -1, 107, "Automática" },
+  { -1, 108, "Desligado" },
+  { -1, 108, "Desligada" },
+  { -1, 108, "Não" },
+  { -1, 108, "Nenhum" },
+  { -1, 108, "Nenhuma" },
+  { -1, 109, "Ocultar" },
+  { -1, 110, "Mostrar" },
+  { -1, 111, "Ligado" },
+  { -1, 112, "Igual à principal" },
+  { -1, 113, "Da conta" },
+  { -1, 114, "Todas" },
+  { -1, 115, "Da interface" },
+  { -1, 116, "Original" },
+  { -1, 116, "Original do título" },
+  { -1, 117, "Do add-on" },
+  { -1, 118, "Cancelar" },
+  { -1, 119, "Remover" },
+  { -1, 120, "Editar" },
+  { -1, 121, "4K" },
+  { -1, 121, "4K (experimental)" },
+  { -1, 122, "1080p" },
+  { -1, 123, "720p" },
+  { -1, 123, "720p (leve)" },
+  { -1, 124, "480p" },
+  { -1, 125, "SD" },
+  { -1, 126, "Português" },
+  { -1, 126, "Português (Brasil)" },
+  { -1, 127, "Português (Portugal)" },
+  { -1, 128, "Inglês" },
+  { -1, 128, "English" },
+  { -1, 129, "Espanhol" },
+  { -1, 129, "Español" },
+  { -1, 129, "Espanhol (Espanha)" },
+  { -1, 130, "Espanhol (Latinoamérica)" },
+  { -1, 130, "Espanhol (América Latina)" },
+  { -1, 131, "Alemão" },
+  { -1, 131, "Deutsch" },
+  { -1, 132, "Árabe" },
+  { -1, 132, "العربية" },
+  { -1, 133, "Chinês" },
+  { -1, 133, "中文" },
+  { -1, 134, "简体中文" },
+  { -1, 135, "繁體中文" },
+  { -1, 136, "Dinamarquês" },
+  { -1, 136, "Dansk" },
+  { -1, 137, "Coreano" },
+  { -1, 137, "한국어" },
+  { -1, 138, "Francês" },
+  { -1, 138, "Français" },
+  { -1, 139, "Grego" },
+  { -1, 139, "Ελληνικά" },
+  { -1, 140, "Hebraico" },
+  { -1, 141, "Holandês" },
+  { -1, 141, "Nederlands" },
+  { -1, 142, "Hindi" },
+  { -1, 143, "Húngaro" },
+  { -1, 143, "Magyar" },
+  { -1, 144, "Indonésio" },
+  { -1, 144, "Bahasa Indonesia" },
+  { -1, 145, "Italiano" },
+  { -1, 146, "Japonês" },
+  { -1, 146, "日本語" },
+  { -1, 147, "Norueguês" },
+  { -1, 147, "Norsk" },
+  { -1, 148, "Polonês" },
+  { -1, 148, "Polski" },
+  { -1, 149, "Romeno" },
+  { -1, 149, "Română" },
+  { -1, 150, "Russo" },
+  { -1, 150, "Русский" },
+  { -1, 151, "Sueco" },
+  { -1, 151, "Svenska" },
+  { -1, 152, "Tailandês" },
+  { -1, 153, "Tcheco" },
+  { -1, 153, "Čeština" },
+  { -1, 154, "Turco" },
+  { -1, 154, "Türkçe" },
+  { -1, 155, "Ucraniano" },
+  { -1, 155, "Українська" },
+  { -1, 156, "Vietnamita" },
+  { -1, 156, "Tiếng Việt" },
+  { -1, 157, "Finlandês" },
+  { -1, 158, "Croata" },
+  { -1, 159, "Sérvio" },
+  { -1, 159, "Srpski" },
+  { -1, 160, "Bósnio" },
+  { -1, 160, "Bosanski" },
+  { -1, 161, "Slovenčina" },
+  { -1, 162, "Slovenščina" },
+  { -1, 163, "Lietuvių" },
+  { -1, 164, "Български" },
+  { -1, 165, "Català" },
+  { AJ_FONTE_HDR, 166, "Preferir" },
+  { AJ_FONTE_HDR, 112, "Indiferente" },
+  { AJ_FONTE_HDR, 167, "Evitar" },
+  { AJ_FONTE_PRIORIDADE, 168, "Equilíbrio" },
+  { AJ_FONTE_PRIORIDADE, 169, "Qualidade máxima" },
+  { AJ_FONTE_PRIORIDADE, 170, "Começar rápido" },
+  { AJ_FONTE_REPOR, 171, "1 fonte" },
+  { AJ_FONTE_REPOR, 172, "2 fontes" },
+  { AJ_FONTE_REPOR, 173, "3 fontes" },
+  { AJ_FOLHA_CLASSICA, 174, "Nova (ilha)" },
+  { AJ_FOLHA_CLASSICA, 175, "Classica Nuvio" },
+  { AJ_FONTE_CARGA_BRILHO, 176, "Padrão" },
+  { AJ_FONTE_CARGA_BRILHO, 177, "Mais claro" },
+  { AJ_FONTE_ESCOPO, 178, "Todas as fontes" },
+  { AJ_FONTE_ESCOPO, 117, "Só add-ons instalados" },
+  { AJ_FONTE_ESCOPO, 179, "Só plugins ligados" },
+  { AJ_FONTE_ORDEM_USO, 168, "Para desempatar" },
+  { AJ_FONTE_ORDEM_USO, 180, "Ordem estrita" },
+  { AJ_FONTE_AUTO, 181, "Melhor fonte" },
+  { AJ_FONTE_AUTO, 182, "Primeira da lista" },
+  { AJ_FONTE_REGEX, 183, "Exigir" },
+  { AJ_FONTE_REGEX, 166, "Preferir" },
+  { AJ_FONTE_REGEX_MODELO, 120, "Personalizado" },
+  { AJ_FONTE_REGEX_MODELO, 184, "Multi-áudio (MULTI)" },
+  { AJ_FONTE_REGEX_MODELO, 185, "Áudio duplo (DUAL)" },
+  { AJ_FONTE_REGEX_MODELO, 121, "4K e Remux" },
+  { AJ_FONTE_OCULTAR_DV, 109, "Ligado" },
+  { AJ_FONTE_OCULTAR_DV, 110, "Desligado" },
+  { AJ_FONTE_OCULTAR_AUDIO, 109, "Ligado" },
+  { AJ_FONTE_OCULTAR_AUDIO, 110, "Desligado" },
+  { AJ_FONTE_OCULTAR_VIDEO, 109, "Ligado" },
+  { AJ_FONTE_OCULTAR_VIDEO, 110, "Desligado" },
+  { AJ_FONTE_TEXTO, 186, "Do Nuvio" },
+  { AJ_FONTE_TEXTO, 187, "Logo do título" },
+  { AJ_FONTE_TEXTO, 188, "Do add-on completo" },
+  { AJ_FONTE_ORDEM_ADDON, 189, "Por qualidade" },
+  { AJ_SOURCE_BADGE_POSITION, 190, "No topo" },
+  { AJ_SOURCE_BADGE_POSITION, 191, "Embaixo" },
+  { AJ_SELOS_PACOTE, 192, "Do Nuvio" },
+  { AJ_SELOS_PACOTE, 193, "Pacote 1" },
+  { AJ_SELOS_PACOTE, 194, "Pacote 2" },
+  { AJ_SELOS_PACOTE, 195, "Pacote 3" },
+  { AJ_ESTAT_TAMANHO, 196, "Lembrar o último" },
+  { AJ_ESTAT_TAMANHO, 197, "Completo" },
+  { AJ_ESTAT_TAMANHO, 198, "Compacto" },
+  { AJ_ESTAT_TAMANHO, 199, "Mínimo" },
+  { AJ_ESTAT_LADO, 200, "Direita" },
+  { AJ_ESTAT_LADO, 201, "Esquerda" },
+  { AJ_PLR_FORMATO, 202, "Texto" },
+  { AJ_PLR_FORMATO, 203, "Pílula" },
+  { AJ_PLR_FORMATO, 204, "Marcas" },
+  { AJ_PLR_FORMATO, 205, "Selos" },
+  { AJ_PLR_FORMATO_POS, 206, "Embaixo do título" },
+  { AJ_PLR_FORMATO_POS, 207, "Original" },
+  { AJ_TELA_ABERTURA, 208, "Cinema" },
+  { AJ_TELA_ABERTURA, 209, "Detalhada" },
+  { AJ_ABERTURA_FUNDO, 210, "Arte" },
+  { AJ_ABERTURA_FUNDO, 211, "Arte borrada" },
+  { AJ_ABERTURA_ESTILO, 212, "Centro" },
+  { AJ_ABERTURA_ESTILO, 213, "Canto" },
+  { AJ_SAIDA_PLAYER, 214, "Voltar para a home (minimizar na ilha)" },
+  { AJ_SAIDA_PLAYER, 187, "Voltar para a página do título" },
+  { AJ_PROPORCAO_PADRAO, 196, "Último usado" },
+  { AJ_PROPORCAO_PADRAO, 215, "Original" },
+  { AJ_PROPORCAO_PADRAO, 216, "Recortar" },
+  { AJ_PROPORCAO_PADRAO, 217, "Esticar" },
+  { AJ_PROPORCAO_PADRAO, 218, "Zoom leve" },
+  { AJ_PROPORCAO_PADRAO, 219, "Zoom cinema" },
+  { AJ_PROPORCAO_PADRAO, 220, "Zoom ultra" },
+  { AJ_PROPORCAO_PADRAO, 221, "Ajustar altura" },
+  { AJ_PROPORCAO_PADRAO, 222, "Ajustar largura" },
+  { AJ_TRAILER_ASPECTO, 215, "Original" },
+  { AJ_TRAILER_ASPECTO, 218, "Zoom leve" },
+  { AJ_TRAILER_ASPECTO, 219, "Zoom cinema" },
+  { AJ_TRAILER_ASPECTO, 220, "Zoom ultra" },
+  { AJ_COR_PLAYER_VERMELHA, 108, "Desligada" },
+  { AJ_COR_PLAYER_VERMELHA, 223, "Estatísticas ao vivo" },
+  { AJ_COR_PLAYER_VERMELHA, 224, "Proporção de tela" },
+  { AJ_COR_PLAYER_VERMELHA, 188, "Mini guia de canais" },
+  { AJ_COR_PLAYER_VERMELHA, 225, "Faixas de áudio e legenda" },
+  { AJ_COR_PLAYER_VERMELHA, 226, "Central de controle" },
+  { AJ_COR_PLAYER_VERDE, 108, "Desligada" },
+  { AJ_COR_PLAYER_VERDE, 223, "Estatísticas ao vivo" },
+  { AJ_COR_PLAYER_VERDE, 224, "Proporção de tela" },
+  { AJ_COR_PLAYER_VERDE, 188, "Mini guia de canais" },
+  { AJ_COR_PLAYER_VERDE, 225, "Faixas de áudio e legenda" },
+  { AJ_COR_PLAYER_VERDE, 226, "Central de controle" },
+  { AJ_COR_PLAYER_AMARELA, 108, "Desligada" },
+  { AJ_COR_PLAYER_AMARELA, 223, "Estatísticas ao vivo" },
+  { AJ_COR_PLAYER_AMARELA, 224, "Proporção de tela" },
+  { AJ_COR_PLAYER_AMARELA, 188, "Mini guia de canais" },
+  { AJ_COR_PLAYER_AMARELA, 225, "Faixas de áudio e legenda" },
+  { AJ_COR_PLAYER_AMARELA, 226, "Central de controle" },
+  { AJ_COR_PLAYER_AZUL, 108, "Desligada" },
+  { AJ_COR_PLAYER_AZUL, 223, "Estatísticas ao vivo" },
+  { AJ_COR_PLAYER_AZUL, 224, "Proporção de tela" },
+  { AJ_COR_PLAYER_AZUL, 188, "Mini guia de canais" },
+  { AJ_COR_PLAYER_AZUL, 225, "Faixas de áudio e legenda" },
+  { AJ_COR_PLAYER_AZUL, 226, "Central de controle" },
+  { AJ_COR_GUIA_VERMELHA, 108, "Desligada" },
+  { AJ_COR_GUIA_VERMELHA, 227, "Favoritar canal" },
+  { AJ_COR_GUIA_VERMELHA, 228, "Aba Esportes" },
+  { AJ_COR_GUIA_VERMELHA, 229, "Multiview" },
+  { AJ_COR_GUIA_VERMELHA, 230, "Recarregar guia" },
+  { AJ_COR_GUIA_VERMELHA, 231, "Diagnóstico da Live TV" },
+  { AJ_COR_GUIA_VERDE, 108, "Desligada" },
+  { AJ_COR_GUIA_VERDE, 227, "Favoritar canal" },
+  { AJ_COR_GUIA_VERDE, 228, "Aba Esportes" },
+  { AJ_COR_GUIA_VERDE, 229, "Multiview" },
+  { AJ_COR_GUIA_VERDE, 230, "Recarregar guia" },
+  { AJ_COR_GUIA_VERDE, 231, "Diagnóstico da Live TV" },
+  { AJ_COR_GUIA_AMARELA, 108, "Desligada" },
+  { AJ_COR_GUIA_AMARELA, 227, "Favoritar canal" },
+  { AJ_COR_GUIA_AMARELA, 228, "Aba Esportes" },
+  { AJ_COR_GUIA_AMARELA, 229, "Multiview" },
+  { AJ_COR_GUIA_AMARELA, 230, "Recarregar guia" },
+  { AJ_COR_GUIA_AMARELA, 231, "Diagnóstico da Live TV" },
+  { AJ_COR_GUIA_AZUL, 108, "Desligada" },
+  { AJ_COR_GUIA_AZUL, 227, "Favoritar canal" },
+  { AJ_COR_GUIA_AZUL, 228, "Aba Esportes" },
+  { AJ_COR_GUIA_AZUL, 229, "Multiview" },
+  { AJ_COR_GUIA_AZUL, 230, "Recarregar guia" },
+  { AJ_COR_GUIA_AZUL, 231, "Diagnóstico da Live TV" },
+  { AJ_PREVIA_PROVEDOR, 232, "Seekr.tv" },
+  { AJ_PREVIA_PROVEDOR, 233, "OpenSeek (servidor próprio)" },
+  { AJ_PREVIA_PROVEDOR, 115, "No aparelho (teste)" },
+  { AJ_DTS_AC3, 234, "Original" },
+  { AJ_DTS_AC3, 235, "5.1 (Dolby Digital)" },
+  { AJ_DTS_AC3, 236, "Estéreo (AAC)" },
+  { AJ_DV_AUDIO, 234, "Original" },
+  { AJ_DV_AUDIO, 235, "5.1 (Dolby Digital)" },
+  { AJ_DV_AUDIO, 236, "Estéreo (AAC)" },
+  { AJ_MODO_NOITE, 237, "Leve" },
+  { AJ_MODO_NOITE, 237, "Forte" },
+  { AJ_EXT_AUDIO_CACHE, 110, "Mostrar apagadas" },
+  { AJ_EXT_AUDIO_MODO, 238, "Arquivo inteiro" },
+  { AJ_EXT_AUDIO_MODO, 239, "Só áudio" },
+  { AJ_PLAYER_EXTERNO, 240, "Interno" },
+  { AJ_PLAYER_EXTERNO, 241, "Externo" },
+  { AJ_PLAYER_EXTERNO, 242, "Perguntar sempre" },
+  { AJ_PLAYER_ANIME, 240, "Interno" },
+  { AJ_PLAYER_ANIME, 241, "Externo" },
+  { AJ_PLAYER_ANIME, 242, "Perguntar sempre" },
+  { AJ_LEG_MOSTRAR, 243, "Só meus idiomas" },
+  { AJ_LEG_MOSTRAR, 114, "Todas" },
+  { AJ_LEG_ASS_PESO, 244, "Sempre completo" },
+  { AJ_LEG_ASS_PESO, 245, "Texto simples" },
+  { AJ_LEG1_FUNDO, 246, "Nenhum" },
+  { AJ_LEG1_FUNDO, 247, "Preto" },
+  { AJ_LEG2_FUNDO, 246, "Nenhum" },
+  { AJ_LEG2_FUNDO, 248, "Escuro 25%" },
+  { AJ_LEG2_FUNDO, 249, "Escuro 50%" },
+  { AJ_LEG2_FUNDO, 250, "Escuro 75%" },
+  { AJ_LEG2_FUNDO, 247, "Escuro 100%" },
+  { AJ_LEG1_BORDA, 251, "Nenhuma" },
+  { AJ_LEG1_BORDA, 252, "Contorno" },
+  { AJ_LEG1_BORDA, 253, "Sombra" },
+  { AJ_LEG2_BORDA, 251, "Nenhuma" },
+  { AJ_LEG2_BORDA, 252, "Contorno" },
+  { AJ_LEG2_BORDA, 253, "Sombra" },
+  { AJ_LEG2_NEGRITO, 254, "Ligado" },
+  { AJ_LEG2_NEGRITO, 255, "Desligado" },
+  { AJ_LEG2_POS, 256, "No topo" },
+  { AJ_LEG2_POS, 257, "Junto da principal" },
+  { AJ_BUSCA_NUVIO, 182, "Primeiro" },
+  { AJ_BUSCA_NUVIO, 258, "Por último" },
+  { AJ_PROVEDORES_ESCOPO, 259, "Compartilhada neste aparelho" },
+  { AJ_PROVEDORES_ESCOPO, 260, "Separada para este perfil" },
+  { AJ_GUIA_FONTE, 178, "Todas as fontes" },
+  { AJ_GUIA_FONTE, 261, "Xtream" },
+  { AJ_GUIA_FONTE, 262, "M3U" },
+  { AJ_GUIA_FONTE, 263, "Stalker" },
+  { AJ_GUIA_FONTE, 117, "Add-ons" },
+  { AJ_EPG_MEMORIA, 264, "Pouca memória" },
+  { AJ_EPG_MEMORIA, 265, "Grade completa" },
+  { AJ_EPG_PAIS, 266, "RO · România" },
+  { AJ_EPG_PAIS, 267, "BR · Brasil" },
+  { AJ_EPG_PAIS, 268, "PT · Portugal" },
+  { AJ_EPG_PAIS, 269, "ES · España" },
+  { AJ_EPG_PAIS, 270, "MX · México" },
+  { AJ_EPG_PAIS, 271, "AR · Argentina" },
+  { AJ_EPG_PAIS, 272, "IT · Italia" },
+  { AJ_EPG_PAIS, 273, "FR · France" },
+  { AJ_EPG_PAIS, 274, "DE · Deutschland" },
+  { AJ_EPG_PAIS, 275, "UK · United Kingdom" },
+  { AJ_EPG_PAIS, 276, "TR · Türkiye" },
+  { AJ_EPG_PAIS, 277, "GR · Ελλάδα" },
+  { AJ_EPG_PAIS, 278, "HU · Magyarország" },
+  { AJ_EPG_PAIS, 279, "BG · България" },
+  { AJ_EPG_PAIS, 280, "RS · Srbija" },
+  { AJ_EPG_PAIS, 281, "HR · Hrvatska" },
+  { AJ_EPG_PAIS, 282, "NL · Nederland" },
+  { AJ_EPG_PAIS, 283, "AL · Shqipëri" },
+  { AJ_EPG_PAIS, 284, "CZ · Česko" },
+  { AJ_EPG_PAIS, 285, "SE · Sverige" },
+  { AJ_EPG_PAIS, 286, "CL · Chile" },
+  { AJ_EPG_PAIS, 287, "CO · Colombia" },
+  { AJ_EPG_PAIS, 288, "PE · Perú" },
+  { AJ_GUIA_PREVIA_DESTACAR, 289, "Ao destacar" },
+  { AJ_GUIA_PREVIA_DESTACAR, 290, "Ao selecionar" },
+  { AJ_GUIA_ORDEM, 291, "Categoria" },
+  { AJ_GUIA_ORDEM, 113, "Conta" },
+  { AJ_GUIA_DIAS, 292, "Um dia" },
+  { AJ_GUIA_DIAS, 293, "Três dias" },
+  { AJ_GUIA_DIAS, 294, "7 dias" },
+  { AJ_TELA_INICIAL, 214, "Home" },
+  { AJ_TELA_INICIAL, 295, "Guia ao vivo" },
+  { AJ_LIVETV_FORMATO, 296, "HLS (.m3u8)" },
+  { AJ_LIVETV_FORMATO, 297, "TS (.ts)" },
+  { AJ_LIVETV_MODO, 298, "A (padrão)" },
+  { AJ_LIVETV_MODO, 299, "B (sem seleção de faixa)" },
+  { AJ_LIVETV_MODO, 300, "C (payload de live)" },
+  { AJ_HOME_LAYOUT, 301, "Moderna" },
+  { AJ_HOME_LAYOUT, 302, "Padrão" },
+  { AJ_HOME_LAYOUT, 303, "Dinâmica" },
+  { AJ_FUNDO_DIN, 304, "Cinza" },
+  { AJ_FUNDO_DIN, 305, "Cor" },
+  { AJ_FUNDO_DIN, 306, "Imersivo" },
+  { AJ_FUNDO_DIN, 307, "Cinza escuro" },
+  { AJ_FUNDO_DIN, 308, "Brilho" },
+  { AJ_HERO_TAMANHO, 309, "Normal" },
+  { AJ_HERO_TAMANHO, 310, "Grande" },
+  { AJ_HERO_TAMANHO, 311, "Muito grande" },
+  { AJ_HERO_SINOPSE_TAM, 312, "Normal" },
+  { AJ_HERO_SINOPSE_TAM, 313, "Grande" },
+  { AJ_HERO_TRANSICAO, 314, "Deslizar" },
+  { AJ_HERO_TRANSICAO, 315, "Esmaecer" },
+  { AJ_TITULO_FIL, 316, "Clássico" },
+  { AJ_TITULO_FIL, 317, "Ilha" },
+  { AJ_TITULO_FIL, 318, "Editorial" },
+  { AJ_TITULO_FIL, 319, "Acento" },
+  { AJ_PALCO_FUNDO, 320, "Cortina" },
+  { AJ_PALCO_FUNDO, 112, "Como está" },
+  { AJ_PALCO_FUNDO, 210, "Só arte" },
+  { AJ_PALCO_FUNDO, 321, "Preto" },
+  { AJ_PALCO_FUNDO, 322, "Aura" },
+  { AJ_PALCO_FUNDO, 323, "Tríptico" },
+  { AJ_PALCO_FUNDO, 324, "Monumento" },
+  { AJ_ABAS_ESTILO, 325, "Chips" },
+  { AJ_ABAS_ESTILO, 326, "Menu suspenso" },
+  { AJ_ABAS_ESTILO, 327, "Barra central" },
+  { AJ_ABAS_ESTILO, 328, "Páginas" },
+  { AJ_ABAS_ESTILO, 329, "Menu no topo" },
+  { AJ_AMIGOS_ESTILO, 330, "Em alta entre amigos" },
+  { AJ_AMIGOS_ESTILO, 331, "Diário por dia" },
+  { AJ_AMIGOS_ESTILO, 332, "Diário por amigo" },
+  { AJ_NOTAS_HOME, 227, "Mostrar" },
+  { AJ_NOTAS_HOME, 333, "Ocultar" },
+  { AJ_SELO_VISTO, 334, "Ícone" },
+  { AJ_SELO_VISTO, 335, "Escrito" },
+  { AJ_COLECAO_EXIBICAO, 265, "Grade" },
+  { AJ_COLECAO_EXIBICAO, 336, "Linha do tempo" },
+  { AJ_COLECAO_EXIBICAO, 337, "Ranking" },
+  { AJ_COLECAO_EXIBICAO, 338, "Saga" },
+  { AJ_COLECAO_EXIBICAO, 339, "Décadas" },
+  { AJ_COLECAO_EXIBICAO, 340, "Mural" },
+  { AJ_COLECAO_EXIBICAO, 341, "Vitrine" },
+  { AJ_COLECAO_EXIBICAO, 342, "Fluxo de capas" },
+  { AJ_CW_OK, 343, "Retomar" },
+  { AJ_CW_OK, 187, "Abrir página" },
+  { AJ_CW_ESTILO, 344, "Card" },
+  { AJ_CW_ESTILO, 345, "Largo" },
+  { AJ_CW_ESTILO, 346, "Pôster" },
+  { AJ_CW_ORDEM, 196, "Padrão" },
+  { AJ_CW_ORDEM, 187, "Estilo streaming" },
+  { AJ_CW_ORDEM, 347, "Separar futuros" },
+  { AJ_CW_FONTE, 178, "Todas as fontes" },
+  { AJ_CW_FONTE, 232, "Conta Nuvio" },
+  { AJ_CW_FONTE, 348, "Trakt" },
+  { AJ_CW_FONTE, 349, "Simkl" },
+  { AJ_MENU_TOPO, 350, "Na lateral" },
+  { AJ_MENU_TOPO, 351, "No topo" },
+  { AJ_RAIL, 352, "Recolhida" },
+  { AJ_RAIL, 353, "Fixa" },
+  { AJ_MIC_BUSCA, 354, "Ligado" },
+  { AJ_MIC_BUSCA, 355, "Desligado" },
+  { AJ_PS_FUNDO, 116, "Filmes" },
+  { AJ_PS_FUNDO, 356, "Listras" },
+  { AJ_PS_FUNDO, 260, "Arte do perfil" },
+  { AJ_PS_FUNDO, 357, "Luz" },
+  { AJ_PS_FUNDO, 358, "Projetor" },
+  { AJ_PS_TAMANHO, 359, "Pequeno" },
+  { AJ_PS_TAMANHO, 360, "Médio" },
+  { AJ_PS_TAMANHO, 361, "Grande" },
+  { AJ_EP_TAMANHO, 362, "Pequeno" },
+  { AJ_EP_TAMANHO, 363, "Médio" },
+  { AJ_EP_TAMANHO, 364, "Grande" },
+  { AJ_ARTE_TOM, 365, "Vívido" },
+  { AJ_ARTE_TOM, 366, "Claro" },
+  { AJ_FUNDO, 210, "Arte" },
+  { AJ_FUNDO, 211, "Arte borrada" },
+  { AJ_FUNDO, 367, "Frost" },
+  { AJ_VIDRO, 368, "Ligado" },
+  { AJ_VIDRO, 369, "Desligado" },
+  { AJ_VIDRO_FOSCO, 368, "Ligado" },
+  { AJ_VIDRO_FOSCO, 369, "Desligado" },
+  { AJ_FOCO_ESTILO, 370, "Claro" },
+  { AJ_FOCO_ESTILO, 371, "Discreto" },
+  { AJ_SUAVIZAR_DEGRADES, 372, "Forte" },
+  { AJ_SUAVIZAR_DEGRADES, 373, "Desligado" },
+  { AJ_VIDRO_QUALIDADE, 374, "Desempenho" },
+  { AJ_VIDRO_QUALIDADE, 169, "Alta" },
+  { AJ_DET_ESPACO, 375, "Compacto" },
+  { AJ_DET_ESPACO, 376, "Normal" },
+  { AJ_DET_ESPACO, 377, "Confortável" },
+  { AJ_LAYOUT_AJUSTES, 378, "Painel" },
+  { AJ_LAYOUT_AJUSTES, 379, "Lista" },
+  { AJ_RELOGIO_12H, 380, "24 horas" },
+  { AJ_RELOGIO_12H, 381, "12 horas (AM/PM)" },
+  { AJ_RELOGIO_PESO, 382, "Normal" },
+  { AJ_RELOGIO_PESO, 380, "Negrito" },
+  { AJ_ANIM, 383, "Completas" },
+  { AJ_ANIM, 384, "Reduzidas" },
+  { AJ_PAGINA_ESTILO, 385, "Órbita" },
+  { AJ_PAGINA_ESTILO, 386, "Abas" },
+  { AJ_PAGINA_ESTILO, 387, "Palco" },
+  { AJ_PAGINA_ESTILO, 341, "Vitrine" },
+  { AJ_DET_PROG_TRILHA, 388, "Barras" },
+  { AJ_DET_PROG_TRILHA, 389, "Trilha" },
+  { AJ_ABERTURA, 186, "Padrão" },
+  { AJ_ABERTURA, 390, "Só esmaece" },
+  { AJ_ABERTURA, 170, "Direto" },
+  { AJ_DESCANSO_ESTILO, 391, "Vitrine" },
+  { AJ_DESCANSO_ESTILO, 392, "Relógio" },
+  { AJ_DESCANSO_ESTILO, 237, "Só escurecer" },
+  { AJ_DESCANSO_FONTE, 186, "Escolhas do Sense" },
+  { AJ_DESCANSO_FONTE, 393, "Catálogo" },
+  { AJ_DESCANSO_FONTE, 394, "Minha lista e Continuar" },
+  { AJ_INTERFACE_MODO, 115, "TV" },
+  { AJ_INTERFACE_MODO, 395, "Mobile" },
+  { AJ_TECLADO_ANDROID, 396, "Do app" },
+  { AJ_TECLADO_ANDROID, 397, "Do Android" },
+  { AJ_DET_TOPO, 186, "Versão pronta" },
+  { AJ_DET_TOPO, 260, "Pessoal" },
+  { AJ_DET_TOPO, 178, "As duas" },
+  { AJ_NT_EP, 112, "Como na linha do título" },
+  { AJ_NT_EP, 398, "IMDb" },
+  { AJ_NT_EP, 399, "TMDB" },
+  { AJ_NT_EP, 400, "IMDb + TMDB" },
+  { AJ_HERO_FUNDO, 393, "Catálogo / Cinemeta" },
+  { AJ_HERO_FUNDO, 398, "IMDb / Metahub" },
+  { AJ_HERO_FUNDO, 399, "TMDB" },
+  { AJ_HERO_FUNDO, 348, "Trakt" },
+  { AJ_HERO_FUNDO, 240, "Apple TV" },
+  { AJ_HERO_FUNDO, 401, "fanart.tv" },
+  { AJ_HERO_FUNDO, 402, "Anime (Kitsu / AniList)" },
+  { AJ_POSTER_PROV, 178, "SpatialPosters" },
+  { AJ_POSTER_PROV, 227, "RPDB" },
+  { AJ_POSTER_PROV, 403, "Posters+" },
+  { AJ_POSTER_PROV, 404, "Modelo próprio" },
+  { AJ_FOCO_TRAILER, 405, "Tela cheia" },
+  { AJ_FOCO_TRAILER, 406, "No card" },
+  { AJ_TRAILER_QUAL, 407, "Máxima" },
+  { AJ_TRAILER_FONTE, 240, "Apple TV" },
+  { AJ_TRAILER_FONTE, 398, "IMDb" },
+  { AJ_TRAILER_FONTE, 187, "Trailerio" },
+  { AJ_SALVOS_DEST, 394, "Lista do Nuvio" },
+  { AJ_SALVOS_DEST, 348, "Watchlist do Trakt" },
+  { AJ_SALVOS_DEST, 349, "Plan to Watch do Simkl" },
+  { AJ_CARTAO_ACAB, 408, "Padrão" },
+  { AJ_CARTAO_ACAB, 409, "Cristal" },
+  { AJ_CARTAO_ACAB, 410, "Projeção" },
+  { AJ_LUZ_FUNDO, 411, "Mínimo" },
+  { AJ_LUZ_FUNDO, 412, "Mais suave" },
+  { AJ_LUZ_FUNDO, 413, "Normal" },
+  { AJ_LUZ_FUNDO, 414, "Forte" },
+  { AJ_TEXTO_BRILHO, 415, "Mais suave" },
+  { AJ_TEXTO_BRILHO, 416, "Normal" },
+  { AJ_TEXTO_BRILHO, 417, "Mais claro" },
+  { AJ_TEXTO_BRILHO, 418, "Máximo" },
+  { AJ_GPU_EFEITOS, 186, "Completos" },
+  { AJ_GPU_EFEITOS, 419, "Leves" },
+  { AJ_GPU_EFEITOS, 374, "Mínimos" },
+  { AJ_AMPLIAR_UI, 115, "Pela TV" },
+  { AJ_AMPLIAR_UI, 420, "Pelo app (4K)" },
+  { AJ_AMPLIACAO_ALGO, 421, "SGSR" },
+  { AJ_AMPLIACAO_ALGO, 422, "SGSR nítido" },
+  { AJ_AMPLIACAO_ALGO, 423, "FSR 1 (EASU+RCAS)" },
+  { AJ_AMPLIACAO_ALGO, 424, "Lanczos" },
+  { AJ_AMPLIACAO_ALGO, 229, "Bilinear" },
+  { AJ_QUALIDADE_IMG, 425, "Baixa" },
+  { AJ_QUALIDADE_IMG, 426, "Padrão" },
+  { AJ_QUALIDADE_IMG, 427, "Alta" },
+  { AJ_GRAV_LUGAR, 428, "Pendrive, se houver" },
+  { AJ_GRAV_LUGAR, 115, "Esta TV" },
+  { AJ_COPIA_AJUSTES, 428, "No pendrive" },
+  { AJ_COPIA_AJUSTES, 429, "Não copiar" },
+  { AJ_P2P_DESTINO, 430, "Interno" },
+  { AJ_P2P_DESTINO, 428, "Pendrive USB" },
+  { AJ_MEDIDOR, 431, "Mínimo" },
+  { AJ_MEDIDOR, 432, "Menor" },
+  { AJ_MEDIDOR, 433, "Grande" },
+  { AJ_FAROL_AVISOS, 434, "Só quando eu abrir" },
+  { AJ_FAROL_AVISOS, 435, "Ligado" },
+  { AJ_SENSE_SEGURAR_ILHA, 354, "Nuvio Sense (falar)" },
+  { AJ_SENSE_SEGURAR_ILHA, 226, "Central de controle" },
+  { AJ_SENSE_BYOK_PROVEDOR, 232, "Servidor Nuvio" },
+  { AJ_SENSE_BYOK_PROVEDOR, 422, "Gemini" },
+  { AJ_SENSE_BYOK_PROVEDOR, 436, "OpenAI" },
+  { AJ_SENSE_BYOK_PROVEDOR, 437, "Claude" },
+  { AJ_SENSE_BYOK_PROVEDOR, 170, "Groq" },
+  { AJ_PLR_BOTOES_LADO, 438, "Direita" },
+  { AJ_PLR_BOTOES_LADO, 439, "Esquerda" },
+  { AJ_PLR_INFO_POS, 440, "Ao lado" },
+  { AJ_PLR_INFO_POS, 441, "Acima" },
+  { AJ_BUSCA_CELULAR, 242, "Perguntar" },
+  { AJ_BUSCA_CELULAR, 395, "Sempre" },
+  { AJ_BUSCA_CELULAR, 429, "Nunca" },
 };

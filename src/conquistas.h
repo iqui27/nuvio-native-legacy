@@ -24,6 +24,8 @@ int  conquistas_aberto(void);
 int  conquistas_editando_pessoa(void);
 void conquistas_evento(const SDL_Event *e);
 // Tambem anda o relogio do aviso, aberta a tela ou nao.
+// 1 na jornada: ela mesma espera o cartaz afundar (e o segurar) antes de agir.
+int  conquistas_toque_proprio(void);
 void conquistas_atualizar(float dt, Uint32 agora);
 // Tela inteira, ou o fim do esmaecer de saida por cima do app.
 void conquistas_desenhar(Uint32 agora);

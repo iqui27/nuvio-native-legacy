@@ -373,6 +373,7 @@ static const struct PgTop {
   { "Gravação e DVR", "aj_hard-drive", "A pasta da rede onde ficam as gravações.", 0, AJ_DVR_SMB_ATIVO },
   { "Se o canal não abre", "aj_stethoscope", "Diagnóstico e ajustes para quando um canal falha.", 0, PGE_NADA },
   { "Estilo", "aj_layout-dashboard", "O layout da tela inicial, o destaque e o fundo.", 0, AJ_HOME_LAYOUT },
+  { "Cartões", "aj_sparkles", "O acabamento e a forma dos cartões da Home.", 0, AJ_CARTAO_ACAB },
   { "Fileiras", "aj_rows-3", "Quais fileiras aparecem na Home, em que ordem e com que aparência.", PV_A_FILEIRAS, PGE_FILEIRAS },
   { "Coleções", "aj_library", "Como as coleções aparecem e as que você montou na Home.", 0, AJ_COLECAO_EXIBICAO },
   { "Continuar assistindo", "aj_history", "O que volta para a fileira, em que ordem e com que cartão.", 0, AJ_CW_ESTILO },
@@ -901,6 +902,8 @@ static void pgPrevia(PvEst *e, int op, int v, float H) {
   if (ajTipo(op) == AJL_ESC || ajTipo(op) == AJL_NUM) uxValorTexto(op, v, e->val, sizeof e->val);
   else if (ajTipo(op) != AJL_TOG) pgValorDe(op, e->val, sizeof e->val);
   snprintf(e->rot, sizeof e->rot, "%s", pgRotulo(op));
+  // Os dois ajustes dos cartoes se mostram juntos: a escolha em prova e a gravada do outro.
+  if (e->tipo == PV_CARTOES) { e->acab = op == AJ_CARTAO_ACAB ? v : ajustes_cartao_acab(); e->forma = op == AJ_CARTAO_FORMA ? v : ajustes_fil_forma(); }
   // Fluxo 11: a mesma previa do player serve nas colunas e na lista.
   if (r2Ativo() || op == AJ_PLR_BOTOES_LADO || op == AJ_PLR_INFO_POS) {
     for (int i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) { pgPecaPor(e, i, op); break; }
@@ -1548,6 +1551,7 @@ static void pgPvMostrarEm(GfxRect r, float raio, float a) {
   if (pgPvTem) pgPvCena(pgPvC, r, raio, a * k);
 }
 static int pgEdPalco(int op) {
+  if (op == AJ_CARTAO_FORMA) return 1;   // oito formas: a lista rola embaixo da cena
   return op >= 0 && nOpcoesLista(op) <= 4 && op != AJ_ICONE_APP && op != AJ_LOGO_APP && !(op == AJ_GUIA_CATEGORIAS && uxNCategorias > 0) &&
          !ajPaleta(op) && op != AJ_FIL_LIMITE && op != AJ_P2P_DESTINO && op != AJ_INTERFACE_MODO && OPCOES[op].tipo != OP_NUMERO;
 }
@@ -1615,10 +1619,10 @@ static void pgEditorEscolha(GfxRect m, int op, int pend, float g0, float a) {
     y = m.y + triU(68.0f + 300.0f * pgPvEsc());   // abaixo da cena, que encolhe com o inspetor
     pgTx(TXT_VOD_28B, pgRotulo(op), x, y, PG_FG, w, 1);
     y += triU(26);
-    { const char *aj = efeitoOpcao(op);
+    if (n <= 4) { const char *aj = efeitoOpcao(op);
       int pg = pgPranchaDe(op, pend);
       if (!aj || !aj[0]) aj = pg > 0 && PG_PAGINA[pg].op == op && PG_PAGINA[pg].desc ? (pgDescServe(op, pend) ? pgTexto(PG_PAGINA[pg].desc, ajudaOpcao(op)) : beneficioProprio(op)) : ajudaOpcao(op);
-      y += txt_bloco_corta(TXT_VOD_21R, aj, PG_FG, x, y, fminf(w, 780), 29.4f, 0.88f, 2) + triU(18); }
+      y += txt_bloco_corta(TXT_VOD_21R, aj, PG_FG, x, y, fminf(w, 780), 29.4f, 0.88f, 2) + triU(18); } else y += triU(14);
   } else {
     y = m.y + triU(46);
     pgTx(TXT_VOD_28B, pgRotulo(op), x, y, PG_FG, w, 1);
@@ -2133,7 +2137,7 @@ static void pgAtualizar(float dt) {
     unsigned ch = pgI.pv;
     int i;
     if (r2PopupAberto()) { pgPrevia(&e, uxOp, uxPendente, PV_HN1); ch = pvChaveDe(&e); }
-    if (uxEditor == 1 && uxOp >= 0 && uxOp == pgEdOp && nOpcoesLista(uxOp) <= 4 && OPCOES[uxOp].tipo == OP_ESCOLHA) {
+    if (uxEditor == 1 && uxOp >= 0 && uxOp == pgEdOp && (nOpcoesLista(uxOp) <= 4 || uxOp == AJ_CARTAO_FORMA) && OPCOES[uxOp].tipo == OP_ESCOLHA) {
       pgPrevia(&e, uxOp, uxPendente, 300.0f);
       if (uxOp == AJ_VIDRO) { e.tipo = PV_A_MATERIAL; e.pg = 0; e.liga = uxPendente == 1; }
       ch = pvChaveDe(&e);
