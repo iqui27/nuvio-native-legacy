@@ -4,8 +4,13 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef struct { long tmdb; const char *tipo; } CatItem;
-static CatItem items[] = {{603, "channel"}, {603, "series"}, {603, "movie"}};
+typedef unsigned Uint32;
+typedef struct { char imdb[64]; long tmdb; char tipo[12]; } CatItem;
+static CatItem items[] = {
+  { .tmdb = 603, .tipo = "channel" },
+  { .tmdb = 603, .tipo = "series" },
+  { .tmdb = 603, .tipo = "movie" }
+};
 static int count, opened, played, requested, detail;
 static int cwTocarT, cwTocarE, cwEspera, cwRewatch, cwEsperaDesde;
 static CatItem cwEsperaItem;
@@ -23,8 +28,8 @@ static void limparFontePendente(void) { fontePendenteTipo = 0; }
 static void limparFonteVOD(void) { sourcePolicy = 0; }
 static void p2pmotor_cancelar(void) { cancelled++; }
 static void p2p_cancelar(void) {}
-static unsigned SDL_GetTicks(void) { return 1000; }
-static struct { char id[64]; long tmdb; int t, e, inicio; unsigned desde; } tocarQuando;
+static unsigned agora = 1000;
+static unsigned SDL_GetTicks(void) { return agora; }
 static int cenaSeg = -1, cenaEp;
 static void cenas_armar(const char *id, int t, int e, int seg, int dur) {
   (void)id; (void)t; (void)dur; cenaSeg = seg; cenaEp = e;
@@ -64,6 +69,12 @@ static void desc_pedir_titulo_tmdb(long id, const char *type) {
   if (busy) return;
   requested = !strcmp(type, "tv") ? 1 : 2;
   busy = 1;
+}
+
+static void tocarPagina(int t, int e, int inicio) {
+  if (t >= 0 && e > 0) { cwTocarT = t; cwTocarE = e; }
+  cwEspera = 0; cwRewatch = -1; (void)inicio;
+  detail_pedir_reproduzir();
 }
 
 #include "deeplink_abrir.inc"
@@ -116,14 +127,38 @@ int main(int argc, char **argv) {
   // An uncached TMDB series keeps season, episode and Play intent for the
   // asynchronous discovery completion instead of opening only the title page.
   assert(deeplink_parse("nuvio-legacy://play/series/603/2/5", &replacement));
-  items[1].tipo = "movie";
+  snprintf(items[1].tipo, sizeof items[1].tipo, "movie");
   count = 2; opened = -1; played = requested = detail = busy = 0;
   memset(&tocarQuando, 0, sizeof tocarQuando);
   deeplinkAbrir(&replacement);
   assert(opened == -1 && played == 0 && requested == 1);
   assert(tocarQuando.tmdb == 603 && tocarQuando.t == 2 && tocarQuando.e == 5);
   assert(!strcmp(tocarQuando.id, "tmdb:603") && tocarQuando.desde == 1000);
-  items[1].tipo = "series";
+
+  // A TMDB id alone is not enough: movie×series with the same id must not
+  // consume or fire the intent. The correct series then receives the handoff.
+  played = 0;
+  assert(!tocarQuandoAplicar(&items[1], 0, 1));
+  assert(tocarQuando.id[0] && played == 0);
+  snprintf(items[1].tipo, sizeof items[1].tipo, "series");
+  cwTocarT = cwTocarE = 0;
+  assert(tocarQuandoAplicar(&items[1], 0, 1));
+  assert(played == 1 && cwTocarT == 2 && cwTocarE == 5);
+  assert(!tocarQuando.id[0]);
+
+  // A detail already opened by manual navigation cancels the pending autoplay;
+  // otherwise the asynchronous answer would hijack the path the person chose.
+  deeplinkAbrir(&replacement);
+  played = 0;
+  assert(!tocarQuandoAplicar(&items[1], 1, 1));
+  assert(played == 0 && !tocarQuando.id[0]);
+
+  // The same helper enforces the 15 s timeout instead of leaving a stale Play.
+  deeplinkAbrir(&replacement);
+  agora += 15000;
+  played = 0;
+  assert(!tocarQuandoAplicar(&items[1], 0, 1));
+  assert(played == 0 && !tocarQuando.id[0]);
 
   const char *urls[] = {"nuvio-legacy://play/movie/603",
                         "nuvio-legacy://play/series/603"};
@@ -136,13 +171,13 @@ int main(int argc, char **argv) {
     assert(played == 1 && requested == 0);
 
     // Only the opposite media type (plus a channel) exists locally.
-    items[1].tipo = series ? "movie" : "series";
+    snprintf(items[1].tipo, sizeof items[1].tipo, "%s", series ? "movie" : "series");
     count = 2; opened = -1; played = requested = detail = busy = 0;
     deeplinkAbrir(&d);
     assert(opened == -1 && played == 0);
     assert(requested == (series ? 1 : 2) && imdbPedido == 1);
     assert(tocarQuando.tmdb == 603 && tocarQuando.t == 0 && tocarQuando.e == 0);
-    items[1].tipo = "series";
+    snprintf(items[1].tipo, sizeof items[1].tipo, "series");
   }
 
   // Cold start: a link posted while the profile chooser is up stays queued and

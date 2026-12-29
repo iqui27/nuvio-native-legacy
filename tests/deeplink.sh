@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 source = Path('src/app.c').read_text()
-start = source.index('static void deeplinkAbrir(')
+start = source.index('// ASSISTIR assíncrono')
 end = source.index('\nstatic void spotAbrir(', start)
 with tempfile.TemporaryDirectory(prefix='deeplink-app-') as tmp:
     Path(tmp, 'deeplink_abrir.inc').write_text(source[start:end])
