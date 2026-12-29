@@ -1,0 +1,22 @@
+{
+  "name": "Nuvio TV",
+  "baseAppearance": "dark",
+  "assets": {
+    "include": [
+      "design/imagens",
+      "deploy/app/art",
+      "assets/editorial",
+      "design/marca",
+      "design/logo-novo",
+      "design/icones-apoio"
+    ]
+  },
+  "fonts": {
+    "include": [
+      "deploy/app/fonts"
+    ]
+  },
+  "git": {
+    "flow": "relaxed"
+  }
+}

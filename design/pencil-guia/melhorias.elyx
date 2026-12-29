@@ -1,0 +1,1094 @@
+use "deploy/app/fonts/InterDisplay-Bold.ttf"
+
+import "design/pencil-guia/componentes.elyx" as c
+import "design/pencil-guia/assets/search.svg" as iBusca
+import "design/pencil-guia/assets/hero.jpg" as hero
+import "design/pencil-guia/assets/sky.png" as skyPng
+import "design/pencil-guia/assets/grid.svg" as iGrid
+import "design/pencil-guia/assets/cards.svg" as iCards
+import "design/pencil-guia/assets/activity.svg" as iActivity
+import "design/pencil-guia/assets/film.svg" as iFilm
+import "design/pencil-guia/assets/sliders.svg" as iOpcoes
+import "design/pencil-guia/assets/tv.svg" as iTv
+import "design/pencil-guia/ui.elyx" as u
+import "design/pencil-guia/assets/ordem.svg" as iOrdem
+import "design/pencil-guia/assets/link.svg" as iLink
+import "design/pencil-guia/assets/arquivo.svg" as iArquivo
+import "design/pencil-guia/assets/servidor.svg" as iServidor
+import "design/pencil-guia/assets/x.svg" as iX
+import "design/pencil-guia/assets/nuvem.svg" as iNuvem
+import "design/pencil-guia/assets/monitor.svg" as iMonitor
+import "design/pencil-guia/assets/pasta.svg" as iPasta
+
+semEpg = frame {
+  doc: "Antes: três células \"— —\" por canal e um título com a contagem de canais. Agora: uma faixa por canal, com o que o OK faz, e o topo mostra o canal em foco.",
+  left: 0px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      angle: 191.3099deg,
+      stops: [
+        stop(0%, rgb(10.5882%, 14.1176%, 20%)),
+        stop(60%, rgb(3.1373%, 3.5294%, 4.3137%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, canal, info, ajuda, dock],
+
+  topo = frame {
+    left: 48px,
+    top: 38px,
+    layout: {stack: {align-items: .center, item-gap: 8px}},
+    children: [nome, grade, cartoes, esportes, filmes],
+
+    nome = text : u.titulo {
+      contents: "Guia de TV",
+      font-size: 28
+    }
+
+    grade = frame : c.aba {
+      fill[0].color: rgb(100%, 100%, 100%, 14.1176%),
+
+      rotulo {
+        fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+        contents: "Grade"
+      }
+
+      icone {
+        fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+        contents: iGrid
+      }
+    }
+
+    cartoes = frame : c.aba {
+      icone {
+        contents: iCards
+      }
+
+      rotulo {
+        contents: "Cartões"
+      }
+    }
+
+    esportes = frame : c.aba {
+      icone {
+        contents: iActivity
+      }
+
+      rotulo {
+        contents: "Esportes"
+      }
+    }
+
+    filmes = frame : c.aba {
+      icone {
+        contents: iFilm
+      }
+
+      rotulo {
+        contents: "Filmes e séries"
+      }
+    }
+  }
+
+  canal = text : u.titulo {
+    left: 48px,
+    top: 280px,
+    contents: "Record SP FHD",
+    font-size: 60
+  }
+
+  info = text : u.corpo {
+    left: 48px,
+    top: 370px,
+    contents: "Canal 1 · HypeTV · Sem programação neste canal"
+  }
+
+  ajuda = text : u.legenda {
+    left: 48px,
+    top: 410px,
+    contents: "OK assiste. Segure OK para vincular à programação."
+  }
+
+  dock = frame {
+    left: 48px,
+    top: 500px,
+    width: 1824px,
+    layout: {stack: {direction: .column, item-gap: 10px}},
+    fill: rgb(6.2745%, 7.0588%, 9.4118%, 94.1176%),
+    corner-radius: 32px,
+    padding: [20px, 28px],
+    children: [cab, r1, r2, r3, r4, pe],
+
+    cab = text : u.legenda {
+      contents: "Todos os canais · 30.000 de 50.857 oferecidos · Hoje, 21:33"
+    }
+
+    r1 = frame {
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      children: [ch, faixa],
+
+      ch = frame : c.canal {
+        info {
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "Record SP FHD"
+          }
+
+          detalhe {
+            contents: "Canal 1 · HypeTV",
+            font-size: 18
+          }
+        }
+
+        marca {
+          fill[0].color: rgb(17.2549%, 18.0392%, 20.7843%),
+          opacity: 1
+        }
+      }
+
+      faixa = frame : u.botao {
+        width: 1456px,
+        height: 84px,
+        corner-radius: 16px,
+        fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%),
+
+        rotulo {
+          fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+          contents: "Sem programação · OK para assistir"
+        }
+      }
+    }
+
+    r2 = frame {
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      children: [ch, faixa],
+
+      ch = frame : c.canal {
+        info {
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "Record SP HD"
+          }
+
+          detalhe {
+            contents: "Canal 3 · HypeTV",
+            font-size: 18
+          }
+        }
+
+        marca {
+          fill[0].color: rgb(17.2549%, 18.0392%, 20.7843%),
+          opacity: 1
+        }
+      }
+
+      faixa = frame : u.botao {
+        width: 1456px,
+        height: 84px,
+        corner-radius: 16px,
+
+        rotulo {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "Sem programação"
+        }
+      }
+    }
+
+    r3 = frame {
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      children: [ch, faixa],
+
+      ch = frame : c.canal {
+        info {
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "Record SP SD"
+          }
+
+          detalhe {
+            contents: "Canal 4 · HypeTV",
+            font-size: 18
+          }
+        }
+
+        marca {
+          fill[0].color: rgb(17.2549%, 18.0392%, 20.7843%),
+          opacity: 1
+        }
+      }
+
+      faixa = frame : u.botao {
+        width: 1456px,
+        height: 84px,
+        corner-radius: 16px,
+
+        rotulo {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "Sem programação"
+        }
+      }
+    }
+
+    r4 = frame {
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      children: [ch, faixa],
+
+      ch = frame : c.canal {
+        info {
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "Record RJ FHD"
+          }
+
+          detalhe {
+            contents: "Canal 15 · HypeTV",
+            font-size: 18
+          }
+        }
+
+        marca {
+          fill[0].color: rgb(17.2549%, 18.0392%, 20.7843%),
+          opacity: 1
+        }
+      }
+
+      faixa = frame : u.botao {
+        width: 1456px,
+        height: 84px,
+        corner-radius: 16px,
+
+        rotulo {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "Sem programação"
+        }
+      }
+    }
+
+    pe = text : u.legenda {
+      contents: "1–4 de 30.000 canais · ↓ para ver mais"
+    }
+  }
+}
+
+listaInvalida = frame {
+  doc: "J-30. O desenho agora mostra o arquivo recusado, não uma senha antiga. Foco do botão em branco.",
+  left: 2320px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(50%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [caminho, esquerda, direita],
+
+  caminho = text : u.legenda {
+    left: 84px,
+    top: 60px,
+    contents: "Guia de TV  ›  TV ao vivo  ›  Contas de TV ao vivo"
+  }
+
+  esquerda = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [32px, 24px],
+    children: [t, add, ordem, s1, praia, abertos, lista, s2, guardar],
+
+    t = text : u.titulo {
+      contents: "Contas de TV ao vivo"
+    }
+
+    add = frame : u.linha {
+      textos {
+        nome {
+          contents: "Adicionar fonte"
+        }
+
+        detalhe {
+          contents: "Conta, link ou arquivo"
+        }
+      }
+    }
+
+    ordem = frame : u.linha {
+      marca {
+        icone {
+          contents: iOrdem
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Ordem das fontes"
+        }
+
+        detalhe {
+          contents: "Qual aparece primeiro"
+        }
+      }
+    }
+
+    s1 = text : u.legenda {
+      contents: "Suas fontes"
+    }
+
+    praia = frame : u.linha {
+      fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%),
+
+      valor {
+        fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%)
+      }
+
+      textos {
+        detalhe {
+          fill[0].color: rgb(20.3922%, 23.1373%, 28.2353%),
+          contents: "A lista M3U não foi aceita"
+        }
+
+        nome {
+          fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+          contents: "Lista da praia"
+        }
+      }
+
+      marca {
+        fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+
+        icone {
+          contents: iArquivo
+        }
+      }
+    }
+
+    abertos = frame : u.linha {
+      marca {
+        icone {
+          contents: iLink
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Canais abertos"
+        }
+
+        detalhe {
+          contents: "Ligada, 86 canais"
+        }
+      }
+    }
+
+    lista = frame : u.linha {
+      marca {
+        icone {
+          contents: iServidor
+        }
+      }
+
+      textos {
+        nome {
+          contents: "IPTV da sala"
+        }
+
+        detalhe {
+          contents: "Ligada, 1.419 canais"
+        }
+      }
+    }
+
+    s2 = text : u.legenda {
+      contents: "Sua conta"
+    }
+
+    guardar = frame : u.linha {
+      marca {
+        icone {
+          contents: iNuvem
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Guardar fontes novas na conta"
+        }
+
+        detalhe {
+          contents: "Usadas nas suas 2 TVs"
+        }
+      }
+
+      valor {
+        contents: "Ligado"
+      }
+    }
+  }
+
+  direita = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [arte, tit, msg, b1, b2, b3, meta],
+
+    arte = frame {
+      left: 36px,
+      top: 32px,
+      width: 908px,
+      height: 320px,
+      fill: rgb(5.4902%, 5.8824%, 7.451%),
+      corner-radius: 24px,
+      children: [arq, nomeArq, marcaX, tv, nomeTv],
+
+      arq = frame {
+        left: 220px,
+        top: 90px,
+        width: 140px,
+        height: 110px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        fill: rgb(22.7451%, 18.0392%, 9.0196%),
+        corner-radius: 20px,
+        children: i,
+
+        i = asset {
+          width: 56px,
+          height: 56px,
+          fill: rgb(96.0784%, 72.549%, 24.3137%),
+          contents: iArquivo
+        }
+      }
+
+      nomeArq = text : u.legenda {
+        left: 228px,
+        top: 220px,
+        contents: "lista-praia.m3u"
+      }
+
+      marcaX = frame {
+        left: 430px,
+        top: 121px,
+        width: 48px,
+        height: 48px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        fill: rgb(96.0784%, 72.549%, 24.3137%),
+        corner-radius: 24px,
+        children: i,
+
+        i = asset {
+          width: 28px,
+          height: 28px,
+          fill: rgb(4.3137%, 4.7059%, 5.4902%),
+          contents: iX
+        }
+      }
+
+      tv = frame {
+        left: 548px,
+        top: 90px,
+        width: 140px,
+        height: 110px,
+        layout: {stack: {justify-content: .center, align-items: .center}},
+        fill: rgb(17.2549%, 18.0392%, 20.7843%),
+        corner-radius: 20px,
+        children: i,
+
+        i = asset {
+          width: 56px,
+          height: 56px,
+          fill: rgb(95.2941%, 94.902%, 93.7255%),
+          contents: iTv
+        }
+      }
+
+      nomeTv = text : u.legenda {
+        left: 576px,
+        top: 220px,
+        contents: "TV da sala"
+      }
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 388px,
+      contents: "A lista M3U não foi aceita",
+      font-size: 32
+    }
+
+    msg = text : u.corpo {
+      left: 36px,
+      top: 444px,
+      width: 900px,
+      contents: "O arquivo está vazio ou em outro formato. Escolha outro arquivo ou tente de novo.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+
+    b1 = frame : u.botao {
+      left: 36px,
+      top: 540px,
+      fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%),
+
+      rotulo {
+        fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+        contents: "Escolher outro arquivo"
+      }
+    }
+
+    b2 = frame : u.botao {
+      left: 360px,
+      top: 540px,
+
+      rotulo {
+        contents: "Tentar de novo"
+      }
+    }
+
+    b3 = frame : u.botao {
+      left: 578px,
+      top: 540px,
+
+      rotulo {
+        contents: "Remover"
+      }
+    }
+
+    meta = text : u.legenda {
+      left: 36px,
+      top: 630px,
+      contents: "Guardada em: sua conta, usada em 2 TVs"
+    }
+  }
+}
+
+importacaoParada = frame {
+  doc: "J-29. O aviso de que a leitura parou fica na própria folha, e o botão principal usa o foco branco, sem o ícone de confirmação.",
+  left: 4640px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(50%, 60%),
+      stops: [
+        stop(0%, rgb(10.1961%, 4.3137%, 12.1569%)),
+        stop(100%, rgb(1.9608%, 1.9608%, 2.7451%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: folha,
+
+  folha = frame {
+    left: 1060px,
+    top: 40px,
+    width: 820px,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    fill: rgb(9.4118%, 10.1961%, 12.9412%),
+    corner-radius: 32px,
+    padding: [32px, 24px],
+    children: [t, passos, aviso, canais, filmes, series, cat, b1, b2],
+
+    t = text : u.titulo {
+      contents: "Arquivo M3U",
+      font-size: 32
+    }
+
+    passos = text : u.legenda {
+      contents: "Tipo ✓   Dados ✓   3 Conteúdo   4 Pronto"
+    }
+
+    aviso = text : u.corpo {
+      contents: "A leitura parou. O que já foi lido continua aqui.",
+      fill[0].color: rgb(96.0784%, 72.549%, 24.3137%)
+    }
+
+    canais = frame : u.linha {
+      marca {
+        icone {
+          contents: iTv
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Canais ao vivo"
+        }
+
+        detalhe {
+          contents: "1.419 canais"
+        }
+      }
+
+      valor {
+        contents: "Ligado"
+      }
+    }
+
+    filmes = frame : u.linha {
+      marca {
+        icone {
+          contents: iFilm
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Filmes"
+        }
+
+        detalhe {
+          contents: "3.280 filmes"
+        }
+      }
+
+      valor {
+        contents: "Ligado"
+      }
+    }
+
+    series = frame : u.linha {
+      marca {
+        icone {
+          contents: iMonitor
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Séries"
+        }
+
+        detalhe {
+          contents: "642 séries"
+        }
+      }
+
+      valor {
+        contents: "Ligado"
+      }
+    }
+
+    cat = frame : u.linha {
+      marca {
+        icone {
+          contents: iPasta
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Categorias"
+        }
+
+        detalhe {
+          contents: "Todas, 52"
+        }
+      }
+    }
+
+    b1 = frame : u.botao {
+      width: 772px,
+      fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%),
+
+      rotulo {
+        fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+        contents: "Tentar de novo"
+      }
+    }
+
+    b2 = frame : u.botao {
+      width: 772px,
+
+      rotulo {
+        contents: "Escolher outro arquivo"
+      }
+    }
+  }
+}
+
+lembrete = frame {
+  doc: "E-04. O botão em foco deixa de ser magenta e passa a branco, igual às listas.",
+  left: 6960px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  overflow: .clip,
+  children: [fundo, cartao],
+
+  fundo = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {image: {ref: hero}}
+  }
+
+  cartao = frame {
+    top: 32px,
+    right: 48px,
+    width: 660px,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: rgb(6.2745%, 7.0588%, 9.4118%, 94.902%),
+    corner-radius: 32px,
+    padding: 28px,
+    children: [aviso, jogo, detalhe, botoes],
+
+    aviso = text : u.legenda {
+      contents: "Vai para BBC One HD · 15:33"
+    }
+
+    jogo = text : u.titulo {
+      contents: "Everton × Sevilla FC",
+      font-size: 32
+    }
+
+    detalhe = text : u.legenda {
+      contents: "Europa League · Canal 103"
+    }
+
+    botoes = frame {
+      layout: {stack: {item-gap: 12px}},
+      children: [ficar, ver],
+
+      ficar = frame : u.botao {
+        fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%),
+
+        rotulo {
+          fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+          contents: "Continuar neste canal"
+        }
+      }
+
+      ver = frame : u.botao {
+        rotulo {
+          contents: "Assistir agora"
+        }
+      }
+    }
+  }
+}
+
+canalNaoAbriu = frame {
+  doc: "O-05. Recarregar continua sendo a primeira ação, agora com o foco branco.",
+  left: 0px,
+  top: 1400px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      angle: 180deg,
+      stops: [
+        stop(0%, rgb(13.7255%, 14.902%, 12.1569%)),
+        stop(100%, rgb(2.7451%, 3.1373%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [logo, numero, tit, msg, botoes, dica],
+
+  logo = frame {
+    left: 904px,
+    top: 300px,
+    width: 112px,
+    height: 112px,
+    fill: .white,
+    corner-radius: 24px,
+    overflow: .clip,
+    children: marcaSky
+  }
+
+  numero = text : u.legenda {
+    left: 892px,
+    top: 436px,
+    contents: "102 · Sky Sports"
+  }
+
+  tit = text : u.titulo {
+    left: 0px,
+    top: 474px,
+    width: 1920px,
+    contents: "O provedor não entregou este canal",
+    align: .center
+  }
+
+  msg = text : u.corpo {
+    left: 0px,
+    top: 538px,
+    width: 1920px,
+    contents: "O servidor respondeu 404. Já tentamos os dois formatos, HLS e TS.",
+    align: .center,
+    fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+  }
+
+  botoes = frame {
+    left: 0px,
+    top: 600px,
+    width: 1920px,
+    layout: {stack: {justify-content: .center, item-gap: 12px}},
+    children: [recarregar, outra, guia],
+
+    recarregar = frame : u.botao {
+      fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%),
+
+      rotulo {
+        fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+        contents: "Recarregar"
+      }
+    }
+
+    outra = frame : u.botao {
+      rotulo {
+        contents: "Abrir em Canais abertos"
+      }
+    }
+
+    guia = frame : u.botao {
+      rotulo {
+        contents: "Guia"
+      }
+    }
+  }
+
+  dica = text : u.legenda {
+    left: 0px,
+    top: 692px,
+    width: 1920px,
+    contents: "CH+ e CH− mudam de canal sem sair daqui",
+    align: .center
+  }
+
+  marcaSky = frame {
+    left: 16px,
+    top: 16px,
+    width: 80px,
+    height: 80px,
+    fill: {image: {ref: skyPng, sizing: .fit}}
+  }
+}
+
+apagarGravacao = frame {
+  doc: "D-09. O foco começa em Cancelar, em branco. Apagar pede um movimento antes do OK.",
+  left: 2320px,
+  top: 1400px,
+  width: 1920px,
+  height: 1080px,
+  fill: rgb(4.3137%, 6.6667%, 9.0196%),
+  overflow: .clip,
+  children: [pergunta, aviso, folha],
+
+  pergunta = text : u.titulo {
+    left: 96px,
+    top: 790px,
+    contents: "Apagar Severance?"
+  }
+
+  aviso = text : u.corpo {
+    left: 96px,
+    top: 850px,
+    contents: "Libera 1,8 GB no pendrive. Não dá para desfazer.",
+    fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+  }
+
+  folha = frame {
+    left: 1060px,
+    top: 40px,
+    width: 820px,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: rgb(9.4118%, 10.1961%, 12.9412%),
+    corner-radius: 32px,
+    padding: [32px, 24px],
+    children: [t, item, botoes, outra],
+
+    t = text : u.titulo {
+      contents: "Gravações",
+      font-size: 32
+    }
+
+    item = frame : u.linha {
+      marca {
+        icone {
+          contents: iTv
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Severance"
+        }
+
+        detalhe {
+          contents: "BBC One HD · ontem · 1,8 GB"
+        }
+      }
+
+      valor {
+        contents: ""
+      }
+    }
+
+    botoes = frame {
+      layout: {stack: {item-gap: 12px}},
+      children: [cancelar, apagar],
+
+      cancelar = frame : u.botao {
+        fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%),
+
+        rotulo {
+          fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+          contents: "Cancelar"
+        }
+      }
+
+      apagar = frame : u.botao {
+        rotulo {
+          contents: "Apagar gravação"
+        }
+      }
+    }
+
+    outra = frame : u.linha {
+      marca {
+        icone {
+          contents: iTv
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Jornal Nacional"
+        }
+
+        detalhe {
+          contents: "Globo HD · ontem · 920 MB"
+        }
+      }
+    }
+  }
+}
+
+acoesPorTv = frame {
+  doc: "A barra do Guia só oferece o que a TV faz. A base é a tabela de recursos das pranchas; confirmar no código.",
+  left: 4640px,
+  top: 1400px,
+  width: 1920px,
+  height: 1080px,
+  fill: rgb(4.3137%, 4.7059%, 6.2745%),
+  children: [tit, rotAndroid, android, rotLg, lg, nota],
+
+  tit = text : u.titulo {
+    left: 96px,
+    top: 96px,
+    contents: "Ações do Guia por TV"
+  }
+
+  rotAndroid = text : u.corpo {
+    left: 96px,
+    top: 220px,
+    contents: "Android TV · até 4 canais e gravação"
+  }
+
+  android = frame {
+    left: 96px,
+    top: 270px,
+    layout: {stack: {item-gap: 20px}},
+    children: [buscar, opcoes, multiview, noite],
+
+    buscar = frame : c.pilula {
+      icone {
+        contents: iBusca
+      }
+    }
+
+    opcoes = frame : c.pilula {
+      icone {
+        contents: iOpcoes
+      }
+
+      rotulo {
+        contents: "Opções"
+      }
+    }
+
+    multiview = frame : c.pilula {
+      icone {
+        contents: iCards
+      }
+
+      rotulo {
+        contents: "Multiview"
+      }
+    }
+
+    noite = frame : c.pilula {
+      icone {
+        contents: iTv
+      }
+
+      rotulo {
+        contents: "Minha noite"
+      }
+    }
+  }
+
+  rotLg = text : u.corpo {
+    left: 96px,
+    top: 420px,
+    contents: "LG e Samsung · um canal por vez"
+  }
+
+  lg = frame {
+    left: 96px,
+    top: 470px,
+    layout: {stack: {item-gap: 20px}},
+    children: [buscar, opcoes, noite],
+
+    buscar = frame : c.pilula {
+      icone {
+        contents: iBusca
+      }
+    }
+
+    opcoes = frame : c.pilula {
+      icone {
+        contents: iOpcoes
+      }
+
+      rotulo {
+        contents: "Opções"
+      }
+    }
+
+    noite = frame : c.pilula {
+      icone {
+        contents: iTv
+      }
+
+      rotulo {
+        contents: "Minha noite"
+      }
+    }
+  }
+
+  nota = text : u.legenda {
+    left: 96px,
+    top: 600px,
+    contents: "Sem Multiview não há botão apagado nem tela de aviso. Gravações também sai das Opções onde a TV não grava."
+  }
+}

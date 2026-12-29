@@ -289,6 +289,11 @@ to fix bugs. You can also turn on automatic log sending in Settings.
 
 ## Building
 
+For Gemini-assisted UI builds, navigation and PNG evidence, see
+[the UI review workflow](docs/automacao/GEMINI-UI.md) and [GEMINI.md](GEMINI.md).
+Start with `python tools/ui-review.py --target desktop doctor` or
+`python tools/ui-review.py --target android doctor` to inspect the host.
+
 ```bash
 bash tools/mac.sh              # build and run on macOS (UI only, no video)
 bash tools/linux.sh            # build and run on Linux (UI only, no video)

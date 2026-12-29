@@ -1,0 +1,838 @@
+import "design/pencil-guia/pranchas/tvAoVivoEsportes.jpg" as i1
+import "design/pencil-guia/pranchas/movimentoEContinuidade.jpg" as i2
+import "design/pencil-guia/pranchas/sFontesAjustesEProtecao.jpg" as i3
+import "design/pencil-guia/pranchas/lacunasDaAuditoria.jpg" as i4
+import "design/pencil-guia/pranchas/pastasDeCanais.jpg" as i5
+import "design/pencil-guia/pranchas/telasDoCodigoQueFaltavam.jpg" as i6
+import "design/pencil-guia/pranchas/playerDoCanalNovaNavegacao.jpg" as i7
+import "design/pencil-guia/pranchas/playerDoCanalPesquisaDeConcorrentes.jpg" as i8
+import "design/pencil-guia/pranchas/playerDoCanalCodigoAberto.jpg" as i9
+import "design/pencil-guia/pranchas/estadosFinaisDoCodigo.jpg" as i10
+import "design/pencil-guia/pranchas/armazenamento.jpg" as i11
+import "design/pencil-guia/pranchas/fontesNaContaEArquivoGrande.jpg" as i12
+import "design/pencil-guia/pranchas/comparacaoComOMercado.jpg" as i13
+import "design/pencil-guia/pranchas/jogoAoVivoEGravacoes.jpg" as i14
+import "design/pencil-guia/pranchas/canaisSemRepeticao.jpg" as i15
+import "design/pencil-guia/pranchas/ajustesDaTvAoVivoUmaMoldura.jpg" as i16
+import "design/pencil-guia/pranchas/ajustesDaTvAoVivoPassoAPasso.jpg" as i17
+import "design/pencil-guia/pranchas/oQueFicaNoGuiaEOQueVaiParaOsAjustes.jpg" as i18
+import "design/pencil-guia/pranchas/revisaoGeralEPrioridades.jpg" as i19
+import "design/pencil-guia/pranchas/controleRemoto.jpg" as i20
+import "design/pencil-guia/pranchas/roteiroDoControle.jpg" as i21
+import "design/pencil-guia/pranchas/filmesESeries.jpg" as i22
+import "design/pencil-guia/pranchas/guideCardsTransparentOverlayStatic.jpg" as i23
+import "design/pencil-guia/pranchas/guideCardsCategories.jpg" as i24
+import "design/pencil-guia/pranchas/guideGCinemaDock.jpg" as i25
+import "design/pencil-guia/pranchas/guideCardsTransparentOverlayStatic2.jpg" as i26
+import "design/pencil-guia/pranchas/animacaoDoFoco.jpg" as i27
+import "design/pencil-guia/pranchas/guiaGradeDetalhesRecuperados.jpg" as i28
+import "design/pencil-guia/pranchas/guiaCartoesHboEmFoco.jpg" as i29
+import "design/pencil-guia/pranchas/guiaCartoesSkySportsEmFoco.jpg" as i30
+import "design/pencil-guia/pranchas/guiaCartoesCategoriaEmFoco.jpg" as i31
+import "design/pencil-guia/pranchas/guiaCartoesEGrade.jpg" as i32
+import "design/pencil-guia/pranchas/ajustesDoGuia.jpg" as i33
+import "design/pencil-guia/pranchas/agendaDeEsportes.jpg" as i34
+import "design/pencil-guia/pranchas/pastasDeCanais2.jpg" as i35
+import "design/pencil-guia/pranchas/esportesAoVivoEAgenda.jpg" as i36
+import "design/pencil-guia/pranchas/guiaAgora.jpg" as i37
+import "design/pencil-guia/pranchas/guiaASeguir.jpg" as i38
+import "design/pencil-guia/pranchas/multiviewFocoNoFutebol.jpg" as i39
+import "design/pencil-guia/pranchas/multiviewAudioNoQuadroEmFoco.jpg" as i40
+import "design/pencil-guia/pranchas/minhaNoiteRetomar.jpg" as i41
+import "design/pencil-guia/pranchas/vodFilmeSelecionado.jpg" as i42
+import "design/pencil-guia/pranchas/vodEpisodioEmAndamento.jpg" as i43
+import "design/pencil-guia/pranchas/kidsCatalogoFiltrado.jpg" as i44
+import "design/pencil-guia/pranchas/fontesSemCatalogo.jpg" as i45
+import "design/pencil-guia/pranchas/matchCenterEstatisticas.jpg" as i46
+import "design/pencil-guia/pranchas/tvAoVivoSemPendrive.jpg" as i47
+import "design/pencil-guia/pranchas/dvrApagarGravacao.jpg" as i48
+import "design/pencil-guia/pranchas/companionConferirAlteracoes.jpg" as i49
+import "design/pencil-guia/pranchas/esportesEMatchCenter.jpg" as i50
+import "design/pencil-guia/pranchas/multiview.jpg" as i51
+import "design/pencil-guia/pranchas/folhasDoGuia.jpg" as i52
+import "design/pencil-guia/pranchas/canalEmTelaCheia.jpg" as i53
+import "design/pencil-guia/pranchas/kids.jpg" as i54
+import "design/pencil-guia/pranchas/tvAoVivoPausada.jpg" as i55
+import "design/pencil-guia/pranchas/tvAoVivoComAtraso.jpg" as i56
+import "design/pencil-guia/pranchas/armazenamento2.jpg" as i57
+import "design/pencil-guia/pranchas/fontesNaContaEArquivoGrande2.jpg" as i58
+import "design/pencil-guia/pranchas/jogoAoVivo.jpg" as i59
+import "design/pencil-guia/pranchas/canaisSemRepeticao2.jpg" as i60
+import "design/pencil-guia/pranchas/guiaControlesSimplificados.jpg" as i61
+import "design/pencil-guia/pranchas/guiaControlesSimplificados2.jpg" as i62
+import "design/pencil-guia/pranchas/componentsBase.jpg" as i63
+import "design/pencil-guia/pranchas/componentsGuiaTvConquistasSources.jpg" as i64
+import "design/pencil-guia/pranchas/componentsAjustesGlassEIlha.jpg" as i65
+import "design/pencil-guia/pranchas/componentsSidebarDock.jpg" as i66
+import "design/pencil-guia/pranchas/componentsBibliotecaMenus.jpg" as i67
+import "design/pencil-guia/pranchas/componentsHeroShowcase.jpg" as i68
+import "design/pencil-guia/pranchas/componentsTvGuideReal.jpg" as i69
+import "design/pencil-guia/pranchas/nowMarker.jpg" as i70
+import "design/pencil-guia/pranchas/optionRow.jpg" as i71
+import "design/pencil-guia/pranchas/navTile.jpg" as i72
+import "design/pencil-guia/pranchas/channelCapsuleLogoReveal.jpg" as i73
+import "design/pencil-guia/pranchas/designSystemNuvioLegacy.jpg" as i74
+import "design/pencil-guia/pranchas/mestresDaLibGlassV2Ilha.jpg" as i75
+import "design/pencil-guia/pranchas/componentesDeTv.jpg" as i76
+import "design/pencil-guia/pranchas/guiaCardDeProgramaEmFoco.jpg" as i77
+import "design/pencil-guia/pranchas/componentesDasFolhasDoGuia.jpg" as i78
+import "design/pencil-guia/pranchas/paginasDoCelular.jpg" as i79
+import "design/pencil-guia/pranchas/componentesDosAjustes.jpg" as i80
+import "design/pencil-guia/pranchas/fonteTivimateTeclasPadrao.jpg" as i81
+import "design/pencil-guia/pranchas/fonteYoutubeTvTrocarDeCanal.jpg" as i82
+import "design/pencil-guia/pranchas/fonteChannelsTvAoVivo.jpg" as i83
+import "design/pencil-guia/pranchas/fonteSamsungListaDeCanais.jpg" as i84
+import "design/pencil-guia/pranchas/fonteTivibro.jpg" as i85
+import "design/pencil-guia/pranchas/fonteTiviate.jpg" as i86
+import "design/pencil-guia/pranchas/fonteOwntv.jpg" as i87
+import "design/pencil-guia/pranchas/fonteOttNavigatorCentralDeEsportes.jpg" as i88
+import "design/pencil-guia/pranchas/fonteSkyMultiviewESportsHub.jpg" as i89
+import "design/pencil-guia/pranchas/fonteChannelsTvAoVivoEGravacao.jpg" as i90
+import "design/pencil-guia/pranchas/fonteUhfServidorDeGravacao.jpg" as i91
+import "design/pencil-guia/assets/guia-lista-atual.png" as guiaListaAtualPng
+
+tvAoVivoEsportes = frame {
+  left: 0px,
+  top: 0px,
+  width: 7848px,
+  height: 19272px,
+  fill: {image: {ref: i1}}
+}
+
+movimentoEContinuidade = frame {
+  left: 8168px,
+  top: 0px,
+  width: 6192px,
+  height: 34791px,
+  fill: {image: {ref: i2}}
+}
+
+fontesAjustesEProtecao = frame {
+  doc: "SUBSTITUÍDA em boa parte pelas J (S, A e P). Conferir a tabela em Uma moldura antes de implementar.",
+  left: 14786px,
+  top: -207px,
+  width: 7752px,
+  height: 6556px,
+  fill: {image: {ref: i3}}
+}
+
+lacunasDaAuditoria = frame {
+  left: 22752px,
+  top: 0px,
+  width: 7752px,
+  height: 7404px,
+  fill: {image: {ref: i4}}
+}
+
+pastasDeCanais = frame {
+  left: 30824px,
+  top: 0px,
+  width: 7752px,
+  height: 2524px,
+  fill: {image: {ref: i5}}
+}
+
+telasDoCodigoQueFaltavam = frame {
+  doc: "O-01 e O-02 SUBSTITUÍDAS pela nova navegação do player (O-13 a O-24).",
+  left: 0px,
+  top: 35111px,
+  width: 7752px,
+  height: 10162px,
+  fill: {image: {ref: i6}}
+}
+
+playerDoCanalNovaNavegacao = frame {
+  left: 8072px,
+  top: 35111px,
+  width: 7752px,
+  height: 4799px,
+  fill: {image: {ref: i7}}
+}
+
+playerDoCanalConcorrentes = frame {
+  left: 16144px,
+  top: 35111px,
+  width: 7752px,
+  height: 3818px,
+  fill: {image: {ref: i8}}
+}
+
+playerDoCanalCodigoAberto = frame {
+  left: 24216px,
+  top: 35111px,
+  width: 7752px,
+  height: 2521px,
+  fill: {image: {ref: i9}}
+}
+
+estadosFinaisDoCodigo = frame {
+  doc: "D-14 e D-15 SUBSTITUÍDAS por AR-07 e AR-08, em Armazenamento.",
+  left: 0px,
+  top: 45593px,
+  width: 7752px,
+  height: 6241px,
+  fill: {image: {ref: i10}}
+}
+
+armazenamento = frame {
+  left: 8072px,
+  top: 45593px,
+  width: 7752px,
+  height: 6328px,
+  fill: {image: {ref: i11}}
+}
+
+fontesNaContaEArquivoGrande = frame {
+  doc: "Proposta sem código. Parte do fluxo S foi redesenhada nas J.",
+  left: 16144px,
+  top: 45593px,
+  width: 7752px,
+  height: 7445px,
+  fill: {image: {ref: i12}}
+}
+
+comparacaoComOMercado = frame {
+  left: 24216px,
+  top: 45593px,
+  width: 7752px,
+  height: 5601px,
+  fill: {image: {ref: i13}}
+}
+
+jogoAoVivoEGravacoes = frame {
+  doc: "Proposta sem código.",
+  left: 0px,
+  top: 53358px,
+  width: 7752px,
+  height: 8539px,
+  fill: {image: {ref: i14}}
+}
+
+canaisSemRepeticao = frame {
+  doc: "Proposta sem código.",
+  left: 8072px,
+  top: 53358px,
+  width: 7752px,
+  height: 3920px,
+  fill: {image: {ref: i15}}
+}
+
+ajustesUmaMoldura = frame {
+  doc: "PADRÃO para ajustes, fontes e proteção (J-01 a J-20). Implementar por aqui.",
+  left: 16144px,
+  top: 53358px,
+  width: 7752px,
+  height: 10573px,
+  fill: {image: {ref: i16}}
+}
+
+ajustesPassoAPasso = frame {
+  doc: "PADRÃO: navegação e foco das J.",
+  left: 24216px,
+  top: 53358px,
+  width: 9000px,
+  height: 11062px,
+  fill: {image: {ref: i17}}
+}
+
+oQueFicaNoGuia = frame {
+  doc: "PADRÃO: o que fica no Guia (J-21 a J-27).",
+  left: 0px,
+  top: 64740px,
+  width: 9000px,
+  height: 6193px,
+  fill: {image: {ref: i18}}
+}
+
+revisaoGeralEPrioridades = frame {
+  left: 0px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i19}}
+}
+
+controleRemoto = frame {
+  left: 2240px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i20}}
+}
+
+roteiroDoControle = frame {
+  left: 4480px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i21}}
+}
+
+filmesESeries = frame {
+  left: 6720px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i22}}
+}
+
+cardsOverlay = frame {
+  left: 8960px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i23}}
+}
+
+cardsCategorias = frame {
+  left: 11200px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i24}}
+}
+
+cinemaDock = frame {
+  left: 13440px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i25}}
+}
+
+cardsOverlay2 = frame {
+  left: 15680px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i26}}
+}
+
+animacaoDoFoco = frame {
+  left: 17920px,
+  top: 72133px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i27}}
+}
+
+gradeDetalhesRecuperados = frame {
+  left: 0px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i28}}
+}
+
+cartoesHboEmFoco = frame {
+  left: 2240px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i29}}
+}
+
+cartoesSkyEmFoco = frame {
+  left: 4480px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i30}}
+}
+
+cartoesCategoriaEmFoco = frame {
+  left: 6720px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i31}}
+}
+
+cartoesEGrade = frame {
+  left: 8960px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i32}}
+}
+
+ajustesDoGuia = frame {
+  left: 11200px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i33}}
+}
+
+agendaDeEsportes = frame {
+  left: 13440px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i34}}
+}
+
+pastasDeCanaisMotion = frame {
+  left: 15680px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i35}}
+}
+
+esportesAoVivoEAgenda = frame {
+  left: 17920px,
+  top: 73533px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i36}}
+}
+
+guiaAgora = frame {
+  left: 0px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i37}}
+}
+
+guiaASeguir = frame {
+  left: 2240px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i38}}
+}
+
+multiviewFocoNoFutebol = frame {
+  left: 4480px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i39}}
+}
+
+multiviewAudioEmFoco = frame {
+  left: 6720px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i40}}
+}
+
+minhaNoiteRetomar = frame {
+  left: 8960px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i41}}
+}
+
+vodFilmeSelecionado = frame {
+  left: 11200px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i42}}
+}
+
+vodEpisodio = frame {
+  left: 13440px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i43}}
+}
+
+kidsCatalogoFiltrado = frame {
+  left: 15680px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i44}}
+}
+
+fontesSemCatalogo = frame {
+  left: 17920px,
+  top: 74933px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i45}}
+}
+
+matchCenterEstatisticas = frame {
+  left: 0px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i46}}
+}
+
+semPendrive = frame {
+  left: 2240px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i47}}
+}
+
+dvrApagarGravacao = frame {
+  left: 4480px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i48}}
+}
+
+companionAlteracoes = frame {
+  left: 6720px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i49}}
+}
+
+esportesEMatchCenter = frame {
+  left: 8960px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i50}}
+}
+
+multiviewMotion = frame {
+  left: 11200px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i51}}
+}
+
+folhasDoGuia = frame {
+  left: 13440px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i52}}
+}
+
+canalEmTelaCheia = frame {
+  left: 15680px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i53}}
+}
+
+kidsMotion = frame {
+  left: 17920px,
+  top: 76333px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i54}}
+}
+
+tvAoVivoPausada = frame {
+  left: 0px,
+  top: 77733px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i55}}
+}
+
+tvAoVivoComAtraso = frame {
+  left: 2240px,
+  top: 77733px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i56}}
+}
+
+armazenamentoMotion = frame {
+  left: 4480px,
+  top: 77733px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i57}}
+}
+
+fontesNaContaMotion = frame {
+  left: 6720px,
+  top: 77733px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i58}}
+}
+
+jogoAoVivo = frame {
+  left: 8960px,
+  top: 77733px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i59}}
+}
+
+canaisSemRepeticaoMotion = frame {
+  left: 11200px,
+  top: 77733px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i60}}
+}
+
+controlesSimplificados = frame {
+  left: 13440px,
+  top: 77733px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i61}}
+}
+
+controlesSimplificados2 = frame {
+  left: 15680px,
+  top: 77733px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: i62}}
+}
+
+componentsBase = frame {
+  left: 0px,
+  top: 80013px,
+  width: 954px,
+  height: 556px,
+  fill: {image: {ref: i63}}
+}
+
+componentsGuiaTv = frame {
+  left: 1274px,
+  top: 80013px,
+  width: 2014px,
+  height: 1324px,
+  fill: {image: {ref: i64}}
+}
+
+componentsAjustes = frame {
+  left: 3608px,
+  top: 80013px,
+  width: 2550px,
+  height: 1957px,
+  fill: {image: {ref: i65}}
+}
+
+componentsSidebarDock = frame {
+  left: 6478px,
+  top: 80013px,
+  width: 1808px,
+  height: 1899px,
+  fill: {image: {ref: i66}}
+}
+
+componentsBibliotecaMenus = frame {
+  left: 8606px,
+  top: 80013px,
+  width: 3122px,
+  height: 2317px,
+  fill: {image: {ref: i67}}
+}
+
+componentsHeroShowcase = frame {
+  left: 12048px,
+  top: 80013px,
+  width: 2040px,
+  height: 1580px,
+  fill: {image: {ref: i68}}
+}
+
+componentsTvGuideReal = frame {
+  left: 14408px,
+  top: 80013px,
+  width: 2000px,
+  height: 1705px,
+  fill: {image: {ref: i69}}
+}
+
+nowMarker = frame {
+  left: 16728px,
+  top: 80013px,
+  width: 152px,
+  height: 387px,
+  fill: {image: {ref: i70}}
+}
+
+optionRow = frame {
+  left: 17200px,
+  top: 80013px,
+  width: 977px,
+  height: 72px,
+  fill: {image: {ref: i71}}
+}
+
+navTile = frame {
+  left: 18497px,
+  top: 80013px,
+  width: 232px,
+  height: 129px,
+  fill: {image: {ref: i72}}
+}
+
+channelCapsule = frame {
+  left: 19049px,
+  top: 80013px,
+  width: 280px,
+  height: 76px,
+  fill: {image: {ref: i73}}
+}
+
+designSystem = frame {
+  left: 0px,
+  top: 82650px,
+  width: 1920px,
+  height: 29510px,
+  fill: {image: {ref: i74}}
+}
+
+mestresGlassV2 = frame {
+  left: 2240px,
+  top: 82650px,
+  width: 675px,
+  height: 144px,
+  fill: {image: {ref: i75}}
+}
+
+componentesDeTv = frame {
+  left: 3235px,
+  top: 82650px,
+  width: 1952px,
+  height: 1110px,
+  fill: {image: {ref: i76}}
+}
+
+cardDeProgramaEmFoco = frame {
+  left: 5507px,
+  top: 82650px,
+  width: 517px,
+  height: 156px,
+  fill: {image: {ref: i77}}
+}
+
+componentesDasFolhas = frame {
+  left: 6344px,
+  top: 82650px,
+  width: 760px,
+  height: 544px,
+  fill: {image: {ref: i78}}
+}
+
+paginasDoCelular = frame {
+  left: 7424px,
+  top: 82650px,
+  width: 480px,
+  height: 900px,
+  fill: {image: {ref: i79}}
+}
+
+componentesDosAjustes = frame {
+  left: 8224px,
+  top: 82650px,
+  width: 920px,
+  height: 3553px,
+  fill: {image: {ref: i80}}
+}
+
+fonteTivimate = frame {
+  left: 0px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i81}}
+}
+
+fonteYoutubeTv = frame {
+  left: 1320px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i82}}
+}
+
+fonteChannels = frame {
+  left: 2640px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i83}}
+}
+
+fonteSamsung = frame {
+  left: 3960px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i84}}
+}
+
+fonteTivibro = frame {
+  left: 5280px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i85}}
+}
+
+fonteTiviate = frame {
+  left: 6600px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i86}}
+}
+
+fonteOwntv = frame {
+  left: 7920px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i87}}
+}
+
+fonteOttNavigator = frame {
+  left: 9240px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i88}}
+}
+
+fonteSkyMultiview = frame {
+  left: 10560px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i89}}
+}
+
+fonteChannelsGravacao = frame {
+  left: 11880px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i90}}
+}
+
+fonteUhf = frame {
+  left: 13200px,
+  top: 113360px,
+  width: 1000px,
+  height: 1400px,
+  fill: {image: {ref: i91}}
+}
+
+guiaListaAtual = frame {
+  doc: "Guia de TV na aba Grade, branch feat/tv-ao-vivo-windows. A faixa de categorias é a mesma das outras branches.",
+  left: 8168px,
+  top: -1240px,
+  width: 1920px,
+  height: 1080px,
+  fill: {image: {ref: guiaListaAtualPng}}
+}

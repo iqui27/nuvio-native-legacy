@@ -1,0 +1,2109 @@
+use "deploy/app/fonts/InterDisplay-Bold.ttf"
+
+import "design/pencil-guia/componentes.elyx" as c
+import "design/pencil-guia/assets/hero.jpg" as hero
+import "design/pencil-guia/assets/hbo.png" as hboPng
+import "design/pencil-guia/assets/sky.png" as skyPng
+import "design/pencil-guia/assets/bbc.png" as bbcPng
+import "design/pencil-guia/assets/tnt.png" as tntPng
+import "design/pencil-guia/assets/hbo-logo.svg" as hboLogo
+import "design/pencil-guia/assets/dolby.svg" as dolby
+import "design/pencil-guia/assets/grid.svg" as iGrid
+import "design/pencil-guia/assets/cards.svg" as iCards
+import "design/pencil-guia/assets/activity.svg" as iActivity
+import "design/pencil-guia/assets/film.svg" as iFilm
+import "design/pencil-guia/assets/clock.svg" as iClock
+import "design/pencil-guia/assets/sliders.svg" as iSliders
+import "design/pencil-guia/assets/tv.svg" as iTv
+import "design/pencil-guia/assets/star.svg" as iStar
+import "design/pencil-guia/assets/chevron-right.svg" as iRight
+import "design/pencil-guia/assets/chevron-down.svg" as iDown
+import "design/pencil-guia/assets/mute.svg" as iMute
+import "design/pencil-guia/assets/rail.svg" as rail
+
+g01 = frame {
+  left: 0px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  fill: rgb(3.1373%, 3.5294%, 4.3137%),
+  overflow: .clip,
+  children: [
+    fundo,
+    veuLado,
+    veuBase,
+    capsulaHbo,
+    titulo,
+    progresso,
+    restante,
+    selo4k,
+    seloDolby,
+    aSeguir,
+    mudo,
+    topo,
+    ilha,
+    dock
+  ],
+
+  fundo = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {image: {ref: hero}}
+  }
+
+  veuLado = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {
+      linear-gradient: {
+        angle: 270deg,
+        stops: [
+          stop(0%, rgb(3.1373%, 3.5294%, 4.3137%, 0%)),
+          stop(100%, rgb(3.1373%, 3.5294%, 4.3137%, 94.1176%))
+        ]
+      }
+    }
+  }
+
+  veuBase = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [
+          stop(25%, rgb(3.1373%, 3.5294%, 4.3137%, 0%)),
+          stop(76%, rgb(3.1373%, 3.5294%, 4.3137%))
+        ]
+      }
+    }
+  }
+
+  capsulaHbo = frame {
+    left: 48px,
+    top: 104px,
+    width: 211px,
+    height: 76px,
+    fill: rgb(5.4902%, 5.8824%, 7.0588%, 92.1569%),
+    corner-radius: 38px,
+    children: logo,
+
+    logo = asset {
+      left: 12px,
+      top: 26px,
+      width: 55px,
+      height: 24px,
+      fill: .white,
+      contents: hboLogo
+    }
+  }
+
+  titulo = text {
+    left: 48px,
+    top: 280px,
+    fill: .white,
+    contents: "The Last of Us",
+    font-size: 60,
+    font-family: "Inter Display",
+    font-style: "Bold",
+    letter-spacing: -2%
+  }
+
+  progresso = frame {
+    left: 48px,
+    top: 373px,
+    width: 209px,
+    height: 4px,
+    fill: rgb(100%, 100%, 100%, 14.1176%),
+    corner-radius: 2px,
+    children: decorrido,
+
+    decorrido = frame {
+      left: 0px,
+      top: 0px,
+      width: 105px,
+      height: 4px,
+      fill: .white,
+      corner-radius: 2px
+    }
+  }
+
+  restante = text {
+    left: 284px,
+    top: 360px,
+    fill: rgb(82.3529%, 79.6078%, 85.098%),
+    contents: "faltam 32 min",
+    font-size: 21,
+    font-family: "Inter Display"
+  }
+
+  selo4k = frame {
+    left: 436px,
+    top: 360px,
+    height: 26px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: rgb(100%, 100%, 100%, 15.6863%),
+    corner-radius: 6px,
+    padding: [0px, 9px],
+    children: t,
+
+    t = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%),
+      contents: "4K",
+      font-size: 16,
+      font-family: "Inter Display",
+      font-style: "Bold"
+    }
+  }
+
+  seloDolby = asset {
+    left: 511px,
+    top: 363px,
+    width: 26px,
+    height: 18px,
+    fill: .white,
+    contents: dolby
+  }
+
+  aSeguir = text {
+    left: 48px,
+    top: 397px,
+    fill: rgb(95.2941%, 94.902%, 93.7255%, 87.8431%),
+    contents: "A seguir · 22:05 · Dune: Prophecy",
+    font-size: 22,
+    font-family: "Inter Display",
+    font-style: "Medium"
+  }
+
+  mudo = frame {
+    left: 1802px,
+    top: 353px,
+    width: 54px,
+    height: 54px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: rgb(0%, 0%, 0%, 40%),
+    corner-radius: 27px,
+    children: i,
+
+    i = asset {
+      width: 20px,
+      height: 20px,
+      fill: rgb(100%, 100%, 100%, 85.098%),
+      contents: iMute
+    }
+  }
+
+  topo = frame {
+    left: 48px,
+    top: 31px,
+    height: 64px,
+    layout: {stack: {align-items: .center, item-gap: 24px}},
+    children: [nomeGuia, abas],
+
+    nomeGuia = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%),
+      contents: "Guia de TV",
+      font-size: 28,
+      font-family: "Inter Display",
+      font-style: "Bold"
+    }
+
+    abas = frame {
+      layout: {stack: {align-items: .center, item-gap: 4px}},
+      children: [grade, cartoes, esportes, filmes],
+
+      grade = frame : c.aba {
+        fill[0].color: rgb(100%, 100%, 100%, 14.1176%),
+
+        rotulo {
+          fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+          contents: "Grade"
+        }
+
+        icone {
+          fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+          contents: iGrid
+        }
+      }
+
+      cartoes = frame : c.aba {
+        icone {
+          contents: iCards
+        }
+
+        rotulo {
+          contents: "Cartões"
+        }
+      }
+
+      esportes = frame : c.aba {
+        icone {
+          contents: iActivity
+        }
+
+        rotulo {
+          contents: "Esportes"
+        }
+      }
+
+      filmes = frame : c.aba {
+        icone {
+          contents: iFilm
+        }
+
+        rotulo {
+          contents: "Filmes e séries"
+        }
+      }
+    }
+  }
+
+  ilha = frame {
+    top: 31px,
+    right: 48px,
+    height: 64px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: rgb(3.9216%, 4.3137%, 5.4902%, 80%),
+    shadow: {
+      drop-shadow: {
+        color: rgb(0%, 0%, 0%, 25.098%),
+        offset: point(0px, 6px),
+        blur-radius: 18px
+      }
+    },
+    corner-radius: 999px,
+    padding: [0px, 16px, 0px, 22px],
+    children: [ponto, rotulo, sep, hora, fio, avatar],
+
+    ponto = shape {
+      width: 8px,
+      height: 8px,
+      fill: rgb(93.3333%, 30.1961%, 30.1961%),
+      type: .ellipse
+    }
+
+    rotulo = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%, 87.8431%),
+      contents: "Prévia ao vivo",
+      font-size: 16,
+      font-family: "Inter Display",
+      font-style: "Medium"
+    }
+
+    sep = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%, 45.098%),
+      contents: "·",
+      font-size: 16,
+      font-family: "Inter Display"
+    }
+
+    hora = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%),
+      contents: "21:33",
+      font-size: 21,
+      font-family: "Inter Display",
+      font-style: "Medium"
+    }
+
+    fio = frame {
+      width: 1px,
+      height: 20px,
+      fill: rgb(100%, 100%, 100%, 7.8431%)
+    }
+
+    avatar = frame {
+      width: 36px,
+      height: 36px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: rgb(48.6275%, 36.0784%, 100%),
+      corner-radius: 999px,
+      children: l,
+
+      l = text {
+        fill: rgb(95.2941%, 94.902%, 93.7255%),
+        contents: "M",
+        font-size: 16,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+    }
+  }
+
+  dock = frame {
+    left: 48px,
+    top: 451px,
+    width: 1824px,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [
+          stop(0%, rgb(9.0196%, 10.1961%, 13.3333%, 85.098%)),
+          stop(100%, rgb(4.3137%, 5.098%, 7.451%, 94.902%))
+        ]
+      }
+    },
+    shadow: {
+      drop-shadow: {
+        color: rgb(0%, 0%, 0%, 30.1961%),
+        offset: point(0px, 14px),
+        blur-radius: 40px
+      }
+    },
+    filter: {type: .background-blur, radius: 32px},
+    corner-radius: 32px,
+    padding: [12px, 28px],
+    children: [controles, favoritos, regua, hbo, sky, bbc, tnt, mais],
+
+    controles = frame {
+      width: 100%,
+      height: 56px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [tempo, acoes],
+
+      tempo = frame {
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        children: [relogio, hoje, navegador],
+
+        relogio = asset {
+          width: 24px,
+          height: 24px,
+          fill: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: iClock
+        }
+
+        hoje = text {
+          fill: .white,
+          contents: "Hoje",
+          font-size: 22,
+          font-family: "Inter Display",
+          font-style: "Medium"
+        }
+
+        navegador = frame {
+          width: 420px,
+          layout: {stack: {direction: .column, item-gap: 5px}},
+          children: [horas, trilho],
+
+          horas = frame {
+            width: 420px,
+            layout: {stack: {justify-content: .space-between}},
+            children: [h21, h22, h23, h00],
+
+            h21 = text {
+              fill: rgb(82.3529%, 79.6078%, 85.098%),
+              contents: "21:00",
+              font-size: 22,
+              font-family: "Inter Display",
+              font-style: "Medium"
+            }
+
+            h22 = text {
+              fill: rgb(82.3529%, 79.6078%, 85.098%),
+              contents: "22:00",
+              font-size: 22,
+              font-family: "Inter Display",
+              font-style: "Medium"
+            }
+
+            h23 = text {
+              fill: rgb(82.3529%, 79.6078%, 85.098%),
+              contents: "23:00",
+              font-size: 22,
+              font-family: "Inter Display",
+              font-style: "Medium"
+            }
+
+            h00 = text {
+              fill: rgb(82.3529%, 79.6078%, 85.098%),
+              contents: "00:00",
+              font-size: 22,
+              font-family: "Inter Display",
+              font-style: "Medium"
+            }
+          }
+
+          trilho = frame {
+            width: 420px,
+            height: 12px,
+            fill: {image: {ref: rail, sizing: .stretch}}
+          }
+        }
+      }
+
+      acoes = frame {
+        layout: {stack: {item-gap: 20px}},
+        children: [buscar, opcoes, multiview, noite],
+
+        buscar = frame : c.pilula {}
+
+        opcoes = frame : c.pilula {
+          icone {
+            contents: iSliders
+          }
+
+          rotulo {
+            contents: "Opções"
+          }
+        }
+
+        multiview = frame : c.pilula {
+          icone {
+            contents: iCards
+          }
+
+          rotulo {
+            contents: "Multiview"
+          }
+        }
+
+        noite = frame : c.pilula {
+          icone {
+            contents: iTv
+          }
+
+          rotulo {
+            contents: "Minha noite"
+          }
+        }
+      }
+    }
+
+    favoritos = frame {
+      width: 100%,
+      height: 56px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [categorias, atalhos],
+
+      categorias = frame {
+        layout: {stack: {align-items: .center, item-gap: 4px}},
+        children: [
+          todos,
+          fav,
+          rec,
+          esp,
+          noticias,
+          filmes,
+          infantil,
+          aberta,
+          todas
+        ],
+
+        todos = frame : c.categoria {
+          fill[0].color: rgb(100%, 100%, 100%, 12.1569%),
+
+          total {
+            contents: "1.419"
+          }
+
+          nome {
+            contents: "Todos"
+          }
+        }
+
+        fav = frame : c.categoria {
+          nome {
+            contents: "Favoritos"
+          }
+
+          total {
+            contents: "4"
+          }
+        }
+
+        rec = frame : c.categoria {
+          nome {
+            contents: "Recentes"
+          }
+
+          total {
+            contents: "6"
+          }
+        }
+
+        esp = frame : c.categoria {
+          nome {
+            contents: "Esportes"
+          }
+
+          total {
+            contents: "6"
+          }
+        }
+
+        noticias = frame : c.categoria {
+          nome {
+            contents: "Notícias"
+          }
+
+          total {
+            contents: "4"
+          }
+        }
+
+        filmes = frame : c.categoria {
+          nome {
+            contents: "Filmes"
+          }
+
+          total {
+            contents: "5"
+          }
+        }
+
+        infantil = frame : c.categoria {
+          nome {
+            contents: "Infantil"
+          }
+
+          total {
+            contents: "3"
+          }
+        }
+
+        aberta = frame : c.categoria {
+          nome {
+            contents: "TV aberta"
+          }
+
+          total {
+            contents: "6"
+          }
+        }
+
+        todas = frame {
+          height: 44px,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          padding: [0px, 14px],
+          children: [t, i],
+
+          t = text {
+            fill: rgb(95.2941%, 94.902%, 93.7255%, 65.8824%),
+            contents: "Todas 52",
+            font-size: 22,
+            font-family: "Inter Display",
+            font-style: "Medium"
+          }
+
+          i = asset {
+            width: 18px,
+            height: 18px,
+            fill: rgb(95.2941%, 94.902%, 93.7255%, 65.8824%),
+            contents: iRight
+          }
+        }
+      }
+
+      atalhos = frame {
+        layout: {stack: {align-items: .center, item-gap: 14px}},
+        children: [estrela, f1, f2, f3, f4],
+
+        estrela = asset {
+          width: 20px,
+          height: 20px,
+          fill: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: iStar
+        }
+
+        f1 = frame {
+          width: 48px,
+          height: 48px,
+          fill: .white,
+          corner-radius: 999px,
+          children: l,
+
+          l = asset {
+            left: 6px,
+            top: 16px,
+            width: 36px,
+            height: 15px,
+            fill: rgb(9.4118%, 8.2353%, 10.1961%),
+            contents: hboLogo
+          }
+        }
+
+        f2 = frame {
+          width: 48px,
+          height: 48px,
+          fill: .white,
+          corner-radius: 999px,
+          children: l,
+
+          l = frame {
+            left: 6px,
+            top: 6px,
+            width: 36px,
+            height: 36px,
+            fill: {image: {ref: skyPng, sizing: .fit}}
+          }
+        }
+
+        f3 = frame {
+          width: 48px,
+          height: 48px,
+          fill: .white,
+          corner-radius: 999px,
+          children: l,
+
+          l = frame {
+            left: 6px,
+            top: 6px,
+            width: 36px,
+            height: 36px,
+            fill: {image: {ref: bbcPng, sizing: .fit}}
+          }
+        }
+
+        f4 = frame {
+          width: 48px,
+          height: 48px,
+          fill: .white,
+          corner-radius: 999px,
+          children: l,
+
+          l = frame {
+            left: 6px,
+            top: 6px,
+            width: 36px,
+            height: 36px,
+            fill: {image: {ref: tntPng, sizing: .fit}}
+          }
+        }
+      }
+    }
+
+    regua = frame {
+      width: 1768px,
+      height: 30px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [rot, r21, r22, r23, agora, pontoAgora],
+
+      rot = text {
+        width: 300px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "Canais",
+        font-size: 16,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+
+      r21 = text {
+        width: 476px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "21:00",
+        font-size: 22,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+
+      r22 = text {
+        width: 476px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "22:00",
+        font-size: 22,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+
+      r23 = text {
+        width: 476px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "23:00",
+        font-size: 22,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+
+      agora = text {
+        left: 577px,
+        top: 0px,
+        ignore-stack: .true,
+        fill: rgb(95.2941%, 94.902%, 93.7255%),
+        contents: "Agora 21:33",
+        font-size: 21,
+        font-family: "Inter Display",
+        font-style: "Bold"
+      }
+
+      pontoAgora = shape {
+        left: 561px,
+        top: 9px,
+        width: 9px,
+        height: 9px,
+        ignore-stack: .true,
+        fill: rgb(93.3333%, 30.1961%, 30.1961%),
+        type: .ellipse
+      }
+    }
+
+    hbo = frame {
+      height: 106px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [ch, foco, p2, p3],
+
+      ch = frame : c.canal {
+        info {
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "HBO HD"
+          }
+
+          detalhe {
+            contents: "Canal 101 · 4K · Provedor"
+          }
+        }
+
+        marca {
+          fill[0].color: .black,
+
+          logo {
+            fill[0].image.ref: hboPng,
+            fill[0].image.sizing: .fit
+          }
+
+          opacity: 1
+        }
+      }
+
+      foco = frame {
+        width: 517px,
+        height: 106px,
+        layout: {
+          stack: {direction: .column, justify-content: .center, item-gap: 4px}
+        },
+        fill: rgb(95.6863%, 96.0784%, 96.8627%),
+        shadow: {
+          drop-shadow: {
+            color: rgb(0%, 0%, 0%, 32.1569%),
+            offset: point(0px, 8px),
+            blur-radius: 24px
+          }
+        },
+        corner-radius: 16px,
+        padding: [8px, 20px],
+        children: [prog, horario, acao],
+
+        prog = text {
+          fill: rgb(4.3137%, 4.7059%, 5.4902%),
+          contents: "The Last of Us",
+          font-size: 24,
+          font-family: "Inter Display",
+          font-style: "Bold"
+        }
+
+        horario = text {
+          fill: rgb(20.3922%, 23.1373%, 28.2353%),
+          contents: "21:00 – 22:05",
+          font-size: 18,
+          font-family: "Inter Display",
+          font-style: "Medium"
+        }
+
+        acao = frame {
+          width: 100%,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [sit, ok],
+
+          sit = text {
+            fill: rgb(20.3922%, 23.1373%, 28.2353%),
+            contents: "Ao vivo · faltam 32 min",
+            font-size: 18,
+            font-family: "Inter Display",
+            font-style: "Medium"
+          }
+
+          ok = text {
+            fill: rgb(4.3137%, 4.7059%, 5.4902%),
+            contents: "OK  Assistir",
+            font-size: 18,
+            font-family: "Inter Display",
+            font-style: "Bold"
+          }
+        }
+      }
+
+      p2 = frame : c.programa {
+        width: 436px,
+
+        nome {
+          contents: "Dune: Prophecy"
+        }
+
+        hora {
+          contents: "22:05 – 23:00"
+        }
+      }
+
+      p3 = frame : c.programa {
+        nome {
+          contents: "The Batman"
+        }
+
+        hora {
+          contents: "23:00 – 00:00"
+        }
+      }
+    }
+
+    sky = frame {
+      height: 77px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [ch, p1, p2, p3],
+
+      ch = frame : c.canal {
+        marca {
+          logo {
+            fill[0].image.ref: skyPng,
+            fill[0].image.sizing: .fit
+          }
+        }
+
+        info {
+          detalhe {
+            contents: "Canal 102 · HD · Provedor"
+          }
+
+          nome {
+            contents: "Sky Sports"
+          }
+        }
+      }
+
+      p1 = frame : c.programa {
+        width: 517px,
+
+        nome {
+          contents: "Futebol de sexta"
+        }
+      }
+
+      p2 = frame : c.programa {
+        width: 436px,
+
+        nome {
+          contents: "Pós-jogo"
+        }
+
+        hora {
+          contents: "22:05 – 23:00"
+        }
+      }
+
+      p3 = frame : c.programa {
+        nome {
+          contents: "F1 Paddock ao vivo"
+        }
+
+        hora {
+          contents: "23:00 – 00:00"
+        }
+      }
+    }
+
+    bbc = frame {
+      height: 77px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [ch, p1, p2, p3],
+
+      ch = frame : c.canal {
+        marca {
+          logo {
+            fill[0].image.ref: bbcPng,
+            fill[0].image.sizing: .fit
+          }
+        }
+
+        info {
+          detalhe {
+            contents: "Canal 103 · HD · Público"
+          }
+
+          nome {
+            contents: "BBC One HD"
+          }
+        }
+      }
+
+      p1 = frame : c.programa {
+        width: 517px,
+
+        nome {
+          contents: "Severance"
+        }
+      }
+
+      p2 = frame : c.programa {
+        width: 436px,
+
+        nome {
+          contents: "BBC News at Ten"
+        }
+
+        hora {
+          contents: "22:05 – 23:00"
+        }
+      }
+
+      p3 = frame : c.programa {
+        nome {
+          contents: "The Graham Norton Show"
+        }
+
+        hora {
+          contents: "23:00 – 00:00"
+        }
+      }
+    }
+
+    tnt = frame {
+      height: 77px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [ch, p1, p2, p3],
+
+      ch = frame : c.canal {
+        marca {
+          logo {
+            fill[0].image.ref: tntPng,
+            fill[0].image.sizing: .fit
+          }
+        }
+
+        info {
+          detalhe {
+            contents: "Canal 104 · HD · Provedor"
+          }
+
+          nome {
+            contents: "TNT Sports"
+          }
+        }
+      }
+
+      p1 = frame : c.programa {
+        width: 517px,
+
+        nome {
+          contents: "Champions League hoje"
+        }
+      }
+
+      p2 = frame : c.programa {
+        width: 436px,
+
+        nome {
+          contents: "Rugby Premiership"
+        }
+
+        hora {
+          contents: "22:05 – 23:00"
+        }
+      }
+
+      p3 = frame : c.programa {
+        nome {
+          contents: "Noite de boxe ao vivo"
+        }
+
+        hora {
+          contents: "23:00 – 00:00"
+        }
+      }
+    }
+
+    mais = frame {
+      height: 28px,
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      children: [i, t],
+
+      i = asset {
+        width: 22px,
+        height: 22px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: iDown
+      }
+
+      t = text {
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "1–4 de 1.419 canais · ↓ para ver mais",
+        font-size: 21,
+        font-family: "Inter Display"
+      }
+    }
+  }
+}
+
+g01Leitura = frame {
+  doc: "Proposta de leitura do sofá: texto mínimo de 18 px e canais sem foco em brilho normal.",
+  left: 2304px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  fill: rgb(3.1373%, 3.5294%, 4.3137%),
+  overflow: .clip,
+  children: [
+    fundo,
+    veuLado,
+    veuBase,
+    capsulaHbo,
+    titulo,
+    progresso,
+    restante,
+    selo4k,
+    seloDolby,
+    aSeguir,
+    mudo,
+    topo,
+    ilha,
+    dock
+  ],
+
+  fundo = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {image: {ref: hero}}
+  }
+
+  veuLado = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {
+      linear-gradient: {
+        angle: 270deg,
+        stops: [
+          stop(0%, rgb(3.1373%, 3.5294%, 4.3137%, 0%)),
+          stop(100%, rgb(3.1373%, 3.5294%, 4.3137%, 94.1176%))
+        ]
+      }
+    }
+  }
+
+  veuBase = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [
+          stop(25%, rgb(3.1373%, 3.5294%, 4.3137%, 0%)),
+          stop(76%, rgb(3.1373%, 3.5294%, 4.3137%))
+        ]
+      }
+    }
+  }
+
+  capsulaHbo = frame {
+    left: 48px,
+    top: 104px,
+    width: 211px,
+    height: 76px,
+    fill: rgb(5.4902%, 5.8824%, 7.0588%, 92.1569%),
+    corner-radius: 38px,
+    children: logo,
+
+    logo = asset {
+      left: 12px,
+      top: 26px,
+      width: 55px,
+      height: 24px,
+      fill: .white,
+      contents: hboLogo
+    }
+  }
+
+  titulo = text {
+    left: 48px,
+    top: 280px,
+    fill: .white,
+    contents: "The Last of Us",
+    font-size: 60,
+    font-family: "Inter Display",
+    font-style: "Bold",
+    letter-spacing: -2%
+  }
+
+  progresso = frame {
+    left: 48px,
+    top: 373px,
+    width: 209px,
+    height: 4px,
+    fill: rgb(100%, 100%, 100%, 14.1176%),
+    corner-radius: 2px,
+    children: decorrido,
+
+    decorrido = frame {
+      left: 0px,
+      top: 0px,
+      width: 105px,
+      height: 4px,
+      fill: .white,
+      corner-radius: 2px
+    }
+  }
+
+  restante = text {
+    left: 284px,
+    top: 360px,
+    fill: rgb(82.3529%, 79.6078%, 85.098%),
+    contents: "faltam 32 min",
+    font-size: 21,
+    font-family: "Inter Display"
+  }
+
+  selo4k = frame {
+    left: 436px,
+    top: 360px,
+    height: 26px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: rgb(100%, 100%, 100%, 15.6863%),
+    corner-radius: 6px,
+    padding: [0px, 9px],
+    children: t,
+
+    t = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%),
+      contents: "4K",
+      font-size: 18,
+      font-family: "Inter Display",
+      font-style: "Bold"
+    }
+  }
+
+  seloDolby = asset {
+    left: 511px,
+    top: 363px,
+    width: 26px,
+    height: 18px,
+    fill: .white,
+    contents: dolby
+  }
+
+  aSeguir = text {
+    left: 48px,
+    top: 397px,
+    fill: rgb(95.2941%, 94.902%, 93.7255%, 87.8431%),
+    contents: "A seguir · 22:05 · Dune: Prophecy",
+    font-size: 22,
+    font-family: "Inter Display",
+    font-style: "Medium"
+  }
+
+  mudo = frame {
+    left: 1802px,
+    top: 353px,
+    width: 54px,
+    height: 54px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: rgb(0%, 0%, 0%, 40%),
+    corner-radius: 27px,
+    children: i,
+
+    i = asset {
+      width: 20px,
+      height: 20px,
+      fill: rgb(100%, 100%, 100%, 85.098%),
+      contents: iMute
+    }
+  }
+
+  topo = frame {
+    left: 48px,
+    top: 31px,
+    height: 64px,
+    layout: {stack: {align-items: .center, item-gap: 24px}},
+    children: [nomeGuia, abas],
+
+    nomeGuia = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%),
+      contents: "Guia de TV",
+      font-size: 28,
+      font-family: "Inter Display",
+      font-style: "Bold"
+    }
+
+    abas = frame {
+      layout: {stack: {align-items: .center, item-gap: 4px}},
+      children: [grade, cartoes, esportes, filmes],
+
+      grade = frame : c.aba {
+        fill[0].color: rgb(100%, 100%, 100%, 14.1176%),
+
+        rotulo {
+          fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+          contents: "Grade"
+        }
+
+        icone {
+          fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+          contents: iGrid
+        }
+      }
+
+      cartoes = frame : c.aba {
+        icone {
+          contents: iCards
+        }
+
+        rotulo {
+          contents: "Cartões"
+        }
+      }
+
+      esportes = frame : c.aba {
+        icone {
+          contents: iActivity
+        }
+
+        rotulo {
+          contents: "Esportes"
+        }
+      }
+
+      filmes = frame : c.aba {
+        icone {
+          contents: iFilm
+        }
+
+        rotulo {
+          contents: "Filmes e séries"
+        }
+      }
+    }
+  }
+
+  ilha = frame {
+    top: 31px,
+    right: 48px,
+    height: 64px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: rgb(3.9216%, 4.3137%, 5.4902%, 80%),
+    shadow: {
+      drop-shadow: {
+        color: rgb(0%, 0%, 0%, 25.098%),
+        offset: point(0px, 6px),
+        blur-radius: 18px
+      }
+    },
+    corner-radius: 999px,
+    padding: [0px, 16px, 0px, 22px],
+    children: [ponto, rotulo, sep, hora, fio, avatar],
+
+    ponto = shape {
+      width: 8px,
+      height: 8px,
+      fill: rgb(93.3333%, 30.1961%, 30.1961%),
+      type: .ellipse
+    }
+
+    rotulo = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%, 87.8431%),
+      contents: "Prévia ao vivo",
+      font-size: 18,
+      font-family: "Inter Display",
+      font-style: "Medium"
+    }
+
+    sep = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%, 45.098%),
+      contents: "·",
+      font-size: 18,
+      font-family: "Inter Display"
+    }
+
+    hora = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%),
+      contents: "21:33",
+      font-size: 21,
+      font-family: "Inter Display",
+      font-style: "Medium"
+    }
+
+    fio = frame {
+      width: 1px,
+      height: 20px,
+      fill: rgb(100%, 100%, 100%, 7.8431%)
+    }
+
+    avatar = frame {
+      width: 36px,
+      height: 36px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: rgb(48.6275%, 36.0784%, 100%),
+      corner-radius: 999px,
+      children: l,
+
+      l = text {
+        fill: rgb(95.2941%, 94.902%, 93.7255%),
+        contents: "M",
+        font-size: 18,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+    }
+  }
+
+  dock = frame {
+    left: 48px,
+    top: 451px,
+    width: 1824px,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [
+          stop(0%, rgb(9.0196%, 10.1961%, 13.3333%, 85.098%)),
+          stop(100%, rgb(4.3137%, 5.098%, 7.451%, 94.902%))
+        ]
+      }
+    },
+    shadow: {
+      drop-shadow: {
+        color: rgb(0%, 0%, 0%, 30.1961%),
+        offset: point(0px, 14px),
+        blur-radius: 40px
+      }
+    },
+    filter: {type: .background-blur, radius: 32px},
+    corner-radius: 32px,
+    padding: [12px, 28px],
+    children: [controles, favoritos, regua, hbo, sky, bbc, tnt, mais],
+
+    controles = frame {
+      width: 100%,
+      height: 56px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [tempo, acoes],
+
+      tempo = frame {
+        layout: {stack: {align-items: .center, item-gap: 10px}},
+        children: [relogio, hoje, navegador],
+
+        relogio = asset {
+          width: 24px,
+          height: 24px,
+          fill: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: iClock
+        }
+
+        hoje = text {
+          fill: .white,
+          contents: "Hoje",
+          font-size: 22,
+          font-family: "Inter Display",
+          font-style: "Medium"
+        }
+
+        navegador = frame {
+          width: 420px,
+          layout: {stack: {direction: .column, item-gap: 5px}},
+          children: [horas, trilho],
+
+          horas = frame {
+            width: 420px,
+            layout: {stack: {justify-content: .space-between}},
+            children: [h21, h22, h23, h00],
+
+            h21 = text {
+              fill: rgb(82.3529%, 79.6078%, 85.098%),
+              contents: "21:00",
+              font-size: 22,
+              font-family: "Inter Display",
+              font-style: "Medium"
+            }
+
+            h22 = text {
+              fill: rgb(82.3529%, 79.6078%, 85.098%),
+              contents: "22:00",
+              font-size: 22,
+              font-family: "Inter Display",
+              font-style: "Medium"
+            }
+
+            h23 = text {
+              fill: rgb(82.3529%, 79.6078%, 85.098%),
+              contents: "23:00",
+              font-size: 22,
+              font-family: "Inter Display",
+              font-style: "Medium"
+            }
+
+            h00 = text {
+              fill: rgb(82.3529%, 79.6078%, 85.098%),
+              contents: "00:00",
+              font-size: 22,
+              font-family: "Inter Display",
+              font-style: "Medium"
+            }
+          }
+
+          trilho = frame {
+            width: 420px,
+            height: 12px,
+            fill: {image: {ref: rail, sizing: .stretch}}
+          }
+        }
+      }
+
+      acoes = frame {
+        layout: {stack: {item-gap: 20px}},
+        children: [buscar, opcoes, multiview, noite],
+
+        buscar = frame : c.pilula {}
+
+        opcoes = frame : c.pilula {
+          icone {
+            contents: iSliders
+          }
+
+          rotulo {
+            contents: "Opções"
+          }
+        }
+
+        multiview = frame : c.pilula {
+          icone {
+            contents: iCards
+          }
+
+          rotulo {
+            contents: "Multiview"
+          }
+        }
+
+        noite = frame : c.pilula {
+          icone {
+            contents: iTv
+          }
+
+          rotulo {
+            contents: "Minha noite"
+          }
+        }
+      }
+    }
+
+    favoritos = frame {
+      width: 100%,
+      height: 56px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [categorias, atalhos],
+
+      categorias = frame {
+        layout: {stack: {align-items: .center, item-gap: 4px}},
+        children: [
+          todos,
+          fav,
+          rec,
+          esp,
+          noticias,
+          filmes,
+          infantil,
+          aberta,
+          todas
+        ],
+
+        todos = frame : c.categoria {
+          fill[0].color: rgb(100%, 100%, 100%, 12.1569%),
+
+          total {
+            contents: "1.419"
+          }
+
+          nome {
+            contents: "Todos"
+          }
+        }
+
+        fav = frame : c.categoria {
+          total {
+            contents: "4"
+          }
+
+          nome {
+            contents: "Favoritos"
+          }
+        }
+
+        rec = frame : c.categoria {
+          total {
+            contents: "6"
+          }
+
+          nome {
+            contents: "Recentes"
+          }
+        }
+
+        esp = frame : c.categoria {
+          total {
+            contents: "6"
+          }
+
+          nome {
+            contents: "Esportes"
+          }
+        }
+
+        noticias = frame : c.categoria {
+          total {
+            contents: "4"
+          }
+
+          nome {
+            contents: "Notícias"
+          }
+        }
+
+        filmes = frame : c.categoria {
+          total {
+            contents: "5"
+          }
+
+          nome {
+            contents: "Filmes"
+          }
+        }
+
+        infantil = frame : c.categoria {
+          total {
+            contents: "3"
+          }
+
+          nome {
+            contents: "Infantil"
+          }
+        }
+
+        aberta = frame : c.categoria {
+          total {
+            contents: "6"
+          }
+
+          nome {
+            contents: "TV aberta"
+          }
+        }
+
+        todas = frame {
+          height: 44px,
+          layout: {stack: {align-items: .center, item-gap: 6px}},
+          padding: [0px, 14px],
+          children: [t, i],
+
+          t = text {
+            fill: rgb(95.2941%, 94.902%, 93.7255%, 65.8824%),
+            contents: "Todas 52",
+            font-size: 22,
+            font-family: "Inter Display",
+            font-style: "Medium"
+          }
+
+          i = asset {
+            width: 18px,
+            height: 18px,
+            fill: rgb(95.2941%, 94.902%, 93.7255%, 65.8824%),
+            contents: iRight
+          }
+        }
+      }
+
+      atalhos = frame {
+        layout: {stack: {align-items: .center, item-gap: 14px}},
+        children: [estrela, f1, f2, f3, f4],
+
+        estrela = asset {
+          width: 20px,
+          height: 20px,
+          fill: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: iStar
+        }
+
+        f1 = frame {
+          width: 48px,
+          height: 48px,
+          fill: .white,
+          corner-radius: 999px,
+          children: l,
+
+          l = asset {
+            left: 6px,
+            top: 16px,
+            width: 36px,
+            height: 15px,
+            fill: rgb(9.4118%, 8.2353%, 10.1961%),
+            contents: hboLogo
+          }
+        }
+
+        f2 = frame {
+          width: 48px,
+          height: 48px,
+          fill: .white,
+          corner-radius: 999px,
+          children: l,
+
+          l = frame {
+            left: 6px,
+            top: 6px,
+            width: 36px,
+            height: 36px,
+            fill: {image: {ref: skyPng, sizing: .fit}}
+          }
+        }
+
+        f3 = frame {
+          width: 48px,
+          height: 48px,
+          fill: .white,
+          corner-radius: 999px,
+          children: l,
+
+          l = frame {
+            left: 6px,
+            top: 6px,
+            width: 36px,
+            height: 36px,
+            fill: {image: {ref: bbcPng, sizing: .fit}}
+          }
+        }
+
+        f4 = frame {
+          width: 48px,
+          height: 48px,
+          fill: .white,
+          corner-radius: 999px,
+          children: l,
+
+          l = frame {
+            left: 6px,
+            top: 6px,
+            width: 36px,
+            height: 36px,
+            fill: {image: {ref: tntPng, sizing: .fit}}
+          }
+        }
+      }
+    }
+
+    regua = frame {
+      width: 1768px,
+      height: 30px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [rot, r21, r22, r23, agora, pontoAgora],
+
+      rot = text {
+        width: 300px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "Canais",
+        font-size: 18,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+
+      r21 = text {
+        width: 476px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "21:00",
+        font-size: 22,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+
+      r22 = text {
+        width: 476px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "22:00",
+        font-size: 22,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+
+      r23 = text {
+        width: 476px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "23:00",
+        font-size: 22,
+        font-family: "Inter Display",
+        font-style: "Medium"
+      }
+
+      agora = text {
+        left: 577px,
+        top: 0px,
+        ignore-stack: .true,
+        fill: rgb(95.2941%, 94.902%, 93.7255%),
+        contents: "Agora 21:33",
+        font-size: 21,
+        font-family: "Inter Display",
+        font-style: "Bold"
+      }
+
+      pontoAgora = shape {
+        left: 561px,
+        top: 9px,
+        width: 9px,
+        height: 9px,
+        ignore-stack: .true,
+        fill: rgb(93.3333%, 30.1961%, 30.1961%),
+        type: .ellipse
+      }
+    }
+
+    hbo = frame {
+      height: 106px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [ch, foco, p2, p3],
+
+      ch = frame : c.canal {
+        info {
+          detalhe {
+            fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+            contents: "Canal 101 · 4K · Provedor",
+            font-size: 18
+          }
+
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "HBO HD"
+          }
+        }
+
+        marca {
+          fill[0].color: .black,
+
+          logo {
+            fill[0].image.ref: hboPng,
+            fill[0].image.sizing: .fit
+          }
+
+          opacity: 1
+        }
+      }
+
+      foco = frame {
+        width: 517px,
+        height: 106px,
+        layout: {
+          stack: {direction: .column, justify-content: .center, item-gap: 4px}
+        },
+        fill: rgb(95.6863%, 96.0784%, 96.8627%),
+        shadow: {
+          drop-shadow: {
+            color: rgb(0%, 0%, 0%, 32.1569%),
+            offset: point(0px, 8px),
+            blur-radius: 24px
+          }
+        },
+        corner-radius: 16px,
+        padding: [8px, 20px],
+        children: [prog, horario, acao],
+
+        prog = text {
+          fill: rgb(4.3137%, 4.7059%, 5.4902%),
+          contents: "The Last of Us",
+          font-size: 24,
+          font-family: "Inter Display",
+          font-style: "Bold"
+        }
+
+        horario = text {
+          fill: rgb(20.3922%, 23.1373%, 28.2353%),
+          contents: "21:00 – 22:05",
+          font-size: 18,
+          font-family: "Inter Display",
+          font-style: "Medium"
+        }
+
+        acao = frame {
+          width: 100%,
+          layout: {
+            stack: {justify-content: .space-between, align-items: .center}
+          },
+          children: [sit, ok],
+
+          sit = text {
+            fill: rgb(20.3922%, 23.1373%, 28.2353%),
+            contents: "Ao vivo · faltam 32 min",
+            font-size: 18,
+            font-family: "Inter Display",
+            font-style: "Medium"
+          }
+
+          ok = text {
+            fill: rgb(4.3137%, 4.7059%, 5.4902%),
+            contents: "OK  Assistir",
+            font-size: 18,
+            font-family: "Inter Display",
+            font-style: "Bold"
+          }
+        }
+      }
+
+      p2 = frame : c.programa {
+        width: 436px,
+
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "22:05 – 23:00",
+          font-size: 18
+        }
+
+        nome {
+          contents: "Dune: Prophecy"
+        }
+      }
+
+      p3 = frame : c.programa {
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "23:00 – 00:00",
+          font-size: 18
+        }
+
+        nome {
+          contents: "The Batman"
+        }
+      }
+    }
+
+    sky = frame {
+      height: 77px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [ch, p1, p2, p3],
+
+      ch = frame : c.canal {
+        info {
+          detalhe {
+            fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+            contents: "Canal 102 · HD · Provedor",
+            font-size: 18
+          }
+
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "Sky Sports"
+          }
+        }
+
+        marca {
+          logo {
+            fill[0].image.ref: skyPng,
+            fill[0].image.sizing: .fit
+          }
+
+          opacity: 1
+        }
+      }
+
+      p1 = frame : c.programa {
+        width: 517px,
+
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          font-size: 18
+        }
+
+        nome {
+          contents: "Futebol de sexta"
+        }
+      }
+
+      p2 = frame : c.programa {
+        width: 436px,
+
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "22:05 – 23:00",
+          font-size: 18
+        }
+
+        nome {
+          contents: "Pós-jogo"
+        }
+      }
+
+      p3 = frame : c.programa {
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "23:00 – 00:00",
+          font-size: 18
+        }
+
+        nome {
+          contents: "F1 Paddock ao vivo"
+        }
+      }
+    }
+
+    bbc = frame {
+      height: 77px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [ch, p1, p2, p3],
+
+      ch = frame : c.canal {
+        info {
+          detalhe {
+            fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+            contents: "Canal 103 · HD · Público",
+            font-size: 18
+          }
+
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "BBC One HD"
+          }
+        }
+
+        marca {
+          logo {
+            fill[0].image.ref: bbcPng,
+            fill[0].image.sizing: .fit
+          }
+
+          opacity: 1
+        }
+      }
+
+      p1 = frame : c.programa {
+        width: 517px,
+
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          font-size: 18
+        }
+
+        nome {
+          contents: "Severance"
+        }
+      }
+
+      p2 = frame : c.programa {
+        width: 436px,
+
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "22:05 – 23:00",
+          font-size: 18
+        }
+
+        nome {
+          contents: "BBC News at Ten"
+        }
+      }
+
+      p3 = frame : c.programa {
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "23:00 – 00:00",
+          font-size: 18
+        }
+
+        nome {
+          contents: "The Graham Norton Show"
+        }
+      }
+    }
+
+    tnt = frame {
+      height: 77px,
+      layout: {stack: {align-items: .center, item-gap: 10px}},
+      children: [ch, p1, p2, p3],
+
+      ch = frame : c.canal {
+        info {
+          detalhe {
+            fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+            contents: "Canal 104 · HD · Provedor",
+            font-size: 18
+          }
+
+          nome {
+            fill[0].color: rgb(95.2941%, 94.902%, 93.7255%),
+            contents: "TNT Sports"
+          }
+        }
+
+        marca {
+          logo {
+            fill[0].image.ref: tntPng,
+            fill[0].image.sizing: .fit
+          }
+
+          opacity: 1
+        }
+      }
+
+      p1 = frame : c.programa {
+        width: 517px,
+
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          font-size: 18
+        }
+
+        nome {
+          contents: "Champions League hoje"
+        }
+      }
+
+      p2 = frame : c.programa {
+        width: 436px,
+
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "22:05 – 23:00",
+          font-size: 18
+        }
+
+        nome {
+          contents: "Rugby Premiership"
+        }
+      }
+
+      p3 = frame : c.programa {
+        hora {
+          fill[0].color: rgb(82.3529%, 79.6078%, 85.098%),
+          contents: "23:00 – 00:00",
+          font-size: 18
+        }
+
+        nome {
+          contents: "Noite de boxe ao vivo"
+        }
+      }
+    }
+
+    mais = frame {
+      height: 28px,
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      children: [i, t],
+
+      i = asset {
+        width: 22px,
+        height: 22px,
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: iDown
+      }
+
+      t = text {
+        fill: rgb(82.3529%, 79.6078%, 85.098%),
+        contents: "1–4 de 1.419 canais · ↓ para ver mais",
+        font-size: 21,
+        font-family: "Inter Display"
+      }
+    }
+  }
+}

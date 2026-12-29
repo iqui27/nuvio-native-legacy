@@ -1,0 +1,835 @@
+use "deploy/app/fonts/InterDisplay-Bold.ttf"
+use "deploy/app/fonts/InterDisplay-Medium.ttf"
+
+import "design/pencil-guia/tela.elyx" as c
+import "design/pencil-guia/exports/G-01.jpg" as iG01
+import "design/pencil-guia/exports/G-02.jpg" as iG02
+import "design/pencil-guia/exports/G-03.jpg" as iG03
+import "design/pencil-guia/exports/G-04.jpg" as iG04
+import "design/pencil-guia/exports/G-05.jpg" as iG05
+import "design/pencil-guia/exports/G-06.jpg" as iG06
+import "design/pencil-guia/exports/G-07.jpg" as iG07
+import "design/pencil-guia/exports/G-08.jpg" as iG08
+import "design/pencil-guia/exports/G-09.jpg" as iG09
+import "design/pencil-guia/exports/G-10.jpg" as iG10
+import "design/pencil-guia/exports/G-11.jpg" as iG11
+import "design/pencil-guia/exports/G-14.jpg" as iG14
+import "design/pencil-guia/exports/G-15.jpg" as iG15
+import "design/pencil-guia/exports/J-28.jpg" as iJ28
+import "design/pencil-guia/exports/J-29.jpg" as iJ29
+import "design/pencil-guia/exports/J-30.jpg" as iJ30
+import "design/pencil-guia/exports/J-31.jpg" as iJ31
+import "design/pencil-guia/exports/J-32.jpg" as iJ32
+import "design/pencil-guia/exports/J-33.jpg" as iJ33
+import "design/pencil-guia/exports/J-34.jpg" as iJ34
+import "design/pencil-guia/exports/J-35.jpg" as iJ35
+import "design/pencil-guia/exports/J-36.jpg" as iJ36
+import "design/pencil-guia/exports/J-37.jpg" as iJ37
+import "design/pencil-guia/exports/M-01.jpg" as iM01
+import "design/pencil-guia/exports/M-02.jpg" as iM02
+import "design/pencil-guia/exports/M-03.jpg" as iM03
+import "design/pencil-guia/exports/M-04.jpg" as iM04
+import "design/pencil-guia/exports/M-05.jpg" as iM05
+import "design/pencil-guia/exports/M-06.jpg" as iM06
+import "design/pencil-guia/exports/D-01.jpg" as iD01
+import "design/pencil-guia/exports/D-02.jpg" as iD02
+import "design/pencil-guia/exports/D-03.jpg" as iD03
+import "design/pencil-guia/exports/D-04.jpg" as iD04
+import "design/pencil-guia/exports/D-05.jpg" as iD05
+import "design/pencil-guia/exports/D-06.jpg" as iD06
+import "design/pencil-guia/exports/D-07.jpg" as iD07
+import "design/pencil-guia/exports/D-08.jpg" as iD08
+import "design/pencil-guia/exports/E-01.jpg" as iE01
+import "design/pencil-guia/exports/E-02.jpg" as iE02
+import "design/pencil-guia/exports/E-03.jpg" as iE03
+import "design/pencil-guia/exports/E-04.jpg" as iE04
+import "design/pencil-guia/exports/E-05.jpg" as iE05
+import "design/pencil-guia/exports/E-06.jpg" as iE06
+import "design/pencil-guia/exports/E-07.jpg" as iE07
+import "design/pencil-guia/exports/E-08.jpg" as iE08
+import "design/pencil-guia/exports/C-01.jpg" as iC01
+import "design/pencil-guia/exports/C-02.jpg" as iC02
+import "design/pencil-guia/exports/C-03.jpg" as iC03
+import "design/pencil-guia/exports/C-04.jpg" as iC04
+import "design/pencil-guia/exports/C-05.jpg" as iC05
+import "design/pencil-guia/exports/C-06.jpg" as iC06
+import "design/pencil-guia/exports/C-07.jpg" as iC07
+import "design/pencil-guia/exports/C-08.jpg" as iC08
+import "design/pencil-guia/exports/T-1.jpg" as iT1
+import "design/pencil-guia/exports/T-2.jpg" as iT2
+import "design/pencil-guia/exports/T-3.jpg" as iT3
+
+file {
+  draw-connections: .true
+}
+
+guia = frame : c.secao {
+  left: 0px,
+  top: 0px,
+  overrides: [
+    insert(g01, after = c.secao.titulo),
+    insert(g02, after = g01),
+    insert(g03, after = g02),
+    insert(g04, after = g03),
+    insert(g05, after = g04),
+    insert(g06, after = g05),
+    insert(g07, after = g06),
+    insert(g08, after = g07),
+    insert(g09, after = g08),
+    insert(g10, after = g09),
+    insert(g11, after = g10),
+    insert(g14, after = g11),
+    insert(g15, after = g14)
+  ],
+
+  titulo {
+    contents: "1 · Guia: grade, folhas e estados"
+  }
+
+  g01 = frame : c.tela {
+    connections[0].label: "Opções",
+    connections[0].target: g04,
+
+    img {
+      fill[0].image.ref: iG01,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-01 · grade, foco no programa ao vivo"
+    }
+  }
+
+  g02 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG02,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-02 · dock alta"
+    }
+  }
+
+  g03 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG03,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-03 · foco no próximo programa"
+    }
+  }
+
+  g04 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG04,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-04 · folha Opções"
+    }
+  }
+
+  g05 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG05,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-05 · vincular canal ao EPG"
+    }
+  }
+
+  g06 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG06,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-06 · Smart Pin"
+    }
+  }
+
+  g07 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG07,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-07 · ir para canal por dígitos"
+    }
+  }
+
+  g08 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG08,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-08 · buscar"
+    }
+  }
+
+  g09 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG09,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-09 · vazio, sem fonte"
+    }
+  }
+
+  g10 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG10,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-10 · carregando"
+    }
+  }
+
+  g11 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG11,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-11 · erro de fonte, grade salva"
+    }
+  }
+
+  g14 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG14,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-14 · opções do canal (OK longo)"
+    }
+  }
+
+  g15 = frame : c.tela {
+    img {
+      fill[0].image.ref: iG15,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "G-15 · saúde do EPG"
+    }
+  }
+}
+
+ajustes = frame : c.secao {
+  left: 0px,
+  top: 2912px,
+  overrides: [
+    insert(j28, after = c.secao.titulo),
+    insert(j29, after = j28),
+    insert(j30, after = j29),
+    insert(j31, after = j30),
+    insert(j32, after = j31),
+    insert(j33, after = j32),
+    insert(j34, after = j33),
+    insert(j35, after = j34),
+    insert(j36, after = j35),
+    insert(j37, after = j36)
+  ],
+
+  titulo {
+    contents: "2 · Fontes, canal e PIN"
+  }
+
+  j28 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ28,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-28 · escolher arquivo"
+    }
+  }
+
+  j29 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ29,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-29 · importação parada"
+    }
+  }
+
+  j30 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ30,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-30 · lista inválida"
+    }
+  }
+
+  j31 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ31,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-31 · PIN incorreto"
+    }
+  }
+
+  j32 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ32,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-32 · grade salva, fonte sem resposta"
+    }
+  }
+
+  j33 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ33,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-33 · canal sem programação"
+    }
+  }
+
+  j34 = frame : c.tela {
+    connections[0].label: "Trocar a fonte",
+    connections[0].target: j35,
+
+    img {
+      fill[0].image.ref: iJ34,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-34 · opções do canal"
+    }
+  }
+
+  j35 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ35,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-35 · trocar a fonte"
+    }
+  }
+
+  j36 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ36,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-36 · pedir PIN neste canal"
+    }
+  }
+
+  j37 = frame : c.tela {
+    img {
+      fill[0].image.ref: iJ37,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "J-37 · PIN incorreto"
+    }
+  }
+}
+
+multiview = frame : c.secao {
+  left: 0px,
+  top: 5168px,
+  overrides: [
+    insert(m01, after = c.secao.titulo),
+    insert(m02, after = m01),
+    insert(m03, after = m02),
+    insert(m04, after = m03),
+    insert(m05, after = m04),
+    insert(m06, after = m05)
+  ],
+
+  titulo {
+    contents: "3 · Multiview"
+  }
+
+  m01 = frame : c.tela {
+    img {
+      fill[0].image.ref: iM01,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "M-01 · dois lado a lado"
+    }
+  }
+
+  m02 = frame : c.tela {
+    img {
+      fill[0].image.ref: iM02,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "M-02 · 1 + 2"
+    }
+  }
+
+  m03 = frame : c.tela {
+    img {
+      fill[0].image.ref: iM03,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "M-03 · 2 × 2"
+    }
+  }
+
+  m04 = frame : c.tela {
+    img {
+      fill[0].image.ref: iM04,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "M-04 · limite da TV"
+    }
+  }
+
+  m05 = frame : c.tela {
+    img {
+      fill[0].image.ref: iM05,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "M-05 · vaga vazia"
+    }
+  }
+
+  m06 = frame : c.tela {
+    img {
+      fill[0].image.ref: iM06,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "M-06 · ações do quadro"
+    }
+  }
+}
+
+dvr = frame : c.secao {
+  left: 0px,
+  top: 6768px,
+  overrides: [
+    insert(d01, after = c.secao.titulo),
+    insert(d02, after = d01),
+    insert(d03, after = d02),
+    insert(d04, after = d03),
+    insert(d05, after = d04),
+    insert(d06, after = d05),
+    insert(d07, after = d06),
+    insert(d08, after = d07)
+  ],
+
+  titulo {
+    contents: "4 · Gravações, pausa ao vivo e celular"
+  }
+
+  d01 = frame : c.tela {
+    img {
+      fill[0].image.ref: iD01,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "D-01 · gravações e agendamentos"
+    }
+  }
+
+  d02 = frame : c.tela {
+    img {
+      fill[0].image.ref: iD02,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "D-02 · gravações vazio"
+    }
+  }
+
+  d03 = frame : c.tela {
+    img {
+      fill[0].image.ref: iD03,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "D-03 · DVR indisponível"
+    }
+  }
+
+  d04 = frame : c.tela {
+    connections[0].label: "Celular enviou",
+    connections[0].target: d08,
+
+    img {
+      fill[0].image.ref: iD04,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "D-04 · editar no celular"
+    }
+  }
+
+  d05 = frame : c.tela {
+    img {
+      fill[0].image.ref: iD05,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "D-05 · TV ao vivo pausada"
+    }
+  }
+
+  d06 = frame : c.tela {
+    img {
+      fill[0].image.ref: iD06,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "D-06 · sem pendrive"
+    }
+  }
+
+  d07 = frame : c.tela {
+    img {
+      fill[0].image.ref: iD07,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "D-07 · Minha noite"
+    }
+  }
+
+  d08 = frame : c.tela {
+    img {
+      fill[0].image.ref: iD08,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "D-08 · revisar alterações"
+    }
+  }
+}
+
+esportes = frame : c.secao {
+  left: 0px,
+  top: 8368px,
+  overrides: [
+    insert(e01, after = c.secao.titulo),
+    insert(e02, after = e01),
+    insert(e03, after = e02),
+    insert(e04, after = e03),
+    insert(e05, after = e04),
+    insert(e06, after = e05),
+    insert(e07, after = e06),
+    insert(e08, after = e07)
+  ],
+
+  titulo {
+    contents: "5 · Esportes"
+  }
+
+  e01 = frame : c.tela {
+    connections[0].label: "Ligas",
+    connections[0].target: e02,
+
+    img {
+      fill[0].image.ref: iE01,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "E-01 · hub"
+    }
+  }
+
+  e02 = frame : c.tela {
+    connections[0].label: "FA Cup",
+    connections[0].target: e05,
+
+    img {
+      fill[0].image.ref: iE02,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "E-02 · esporte e liga"
+    }
+  }
+
+  e03 = frame : c.tela {
+    img {
+      fill[0].image.ref: iE03,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "E-03 · ajustes de esportes"
+    }
+  }
+
+  e04 = frame : c.tela {
+    img {
+      fill[0].image.ref: iE04,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "E-04 · lembrete de jogo"
+    }
+  }
+
+  e05 = frame : c.tela {
+    img {
+      fill[0].image.ref: iE05,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "E-05 · FA Cup, jogos"
+    }
+  }
+
+  e06 = frame : c.tela {
+    img {
+      fill[0].image.ref: iE06,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "E-06 · FA Cup, chave"
+    }
+  }
+
+  e07 = frame : c.tela {
+    img {
+      fill[0].image.ref: iE07,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "E-07 · Premier League, tabela"
+    }
+  }
+
+  e08 = frame : c.tela {
+    img {
+      fill[0].image.ref: iE08,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "E-08 · player em repouso"
+    }
+  }
+}
+
+partida = frame : c.secao {
+  left: 0px,
+  top: 9968px,
+  overrides: [
+    insert(c01, after = c.secao.titulo),
+    insert(c02, after = c01),
+    insert(c03, after = c02),
+    insert(c04, after = c03),
+    insert(c05, after = c04),
+    insert(c06, after = c05),
+    insert(c07, after = c06),
+    insert(c08, after = c07)
+  ],
+
+  titulo {
+    contents: "6 · Match Center"
+  }
+
+  c01 = frame : c.tela {
+    connections[0].label: "Detalhes",
+    connections[0].target: c02,
+
+    img {
+      fill[0].image.ref: iC01,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "C-01 · ao vivo, recolhido"
+    }
+  }
+
+  c02 = frame : c.tela {
+    img {
+      fill[0].image.ref: iC02,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "C-02 · resumo"
+    }
+  }
+
+  c03 = frame : c.tela {
+    img {
+      fill[0].image.ref: iC03,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "C-03 · estatísticas"
+    }
+  }
+
+  c04 = frame : c.tela {
+    img {
+      fill[0].image.ref: iC04,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "C-04 · classificação"
+    }
+  }
+
+  c05 = frame : c.tela {
+    img {
+      fill[0].image.ref: iC05,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "C-05 · transmissão"
+    }
+  }
+
+  c06 = frame : c.tela {
+    img {
+      fill[0].image.ref: iC06,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "C-06 · em breve"
+    }
+  }
+
+  c07 = frame : c.tela {
+    img {
+      fill[0].image.ref: iC07,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "C-07 · encerrado"
+    }
+  }
+
+  c08 = frame : c.tela {
+    img {
+      fill[0].image.ref: iC08,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "C-08 · onde assistir"
+    }
+  }
+}
+
+movimento = frame : c.secao {
+  left: 0px,
+  top: 11568px,
+  overrides: [
+    insert(t1, after = c.secao.titulo),
+    insert(t2, after = t1),
+    insert(t3, after = t2)
+  ],
+
+  titulo {
+    contents: "7 · Movimento (T4)"
+  }
+
+  t1 = frame : c.tela {
+    connections[0].target: t2,
+
+    img {
+      fill[0].image.ref: iT1,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "Início · 0 ms"
+    }
+  }
+
+  t2 = frame : c.tela {
+    connections[0].target: t3,
+
+    img {
+      fill[0].image.ref: iT2,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "Em curso · 65 ms"
+    }
+  }
+
+  t3 = frame : c.tela {
+    img {
+      fill[0].image.ref: iT3,
+      fill[0].image.sizing: .fill
+    }
+
+    nome {
+      contents: "Destino · 500 ms"
+    }
+  }
+}

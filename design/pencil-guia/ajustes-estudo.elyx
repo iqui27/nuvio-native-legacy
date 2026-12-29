@@ -1,0 +1,1409 @@
+use "deploy/app/fonts/InterDisplay-Bold.ttf"
+use "deploy/app/fonts/InterDisplay-Regular.ttf"
+use "deploy/app/fonts/InterDisplay-Medium.ttf"
+
+import "design/pencil-guia/ajustes-ui.elyx" as a
+import "design/pencil-guia/ui.elyx" as u
+import "design/pencil-guia/assets/plus.svg" as iPlus
+import "design/pencil-guia/assets/search.svg" as iBusca
+import "design/pencil-guia/assets/link.svg" as iLink
+import "design/pencil-guia/assets/diagnostico.svg" as iDiag
+import "design/pencil-guia/assets/calendario.svg" as iCal
+import "design/pencil-guia/assets/controle.svg" as iControle
+import "design/pencil-guia/assets/trofeu.svg" as iTrofeu
+import "design/pencil-guia/assets/gravar.svg" as iGravar
+import "design/pencil-guia/assets/escudo.svg" as iEscudo
+import "design/pencil-guia/assets/clock.svg" as iRelogio
+import "design/pencil-guia/assets/monitor.svg" as iMonitor
+import "design/pencil-guia/assets/arquivo.svg" as iArquivo
+import "design/pencil-guia/assets/play.svg" as iPlay
+import "design/pencil-guia/assets/mute.svg" as iMudo
+import "design/pencil-guia/assets/camadas.svg" as iCamadas
+import "design/pencil-guia/assets/ordem.svg" as iOrdem
+import "design/pencil-guia/assets/pasta.svg" as iPasta
+import "design/pencil-guia/assets/servidor.svg" as iServidor
+import "design/pencil-guia/assets/sliders.svg" as iMais
+import "design/pencil-guia/assets/setas.svg" as iSetas
+import "design/pencil-guia/assets/grid.svg" as iGrade
+
+file {
+  draw-connections: .true
+}
+
+mapaBase = frame {
+  doc: "A base é o fluxo05-completo, telas J. Este arquivo só guarda o que falta nelas e o que o código ainda não faz.",
+  left: 0px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  layout: {stack: {direction: .column}},
+  fill: rgb(4.3137%, 4.3137%, 6.2745%),
+  padding: [72px, 96px],
+  children: [tit, cab, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10],
+
+  tit = text : u.titulo {
+    contents: "Base: as telas J do Fluxo 05"
+  }
+
+  cab = frame : a.achado {
+    padding-top: 28px,
+    padding-left: 0px,
+    padding-bottom: 14px,
+    padding-right: 0px,
+
+    problema {
+      fill[0].color: rgb(72.549%, 70.9804%, 76.0784%),
+      contents: "O que a pessoa faz"
+    }
+
+    solucao {
+      fill[0].color: rgb(72.549%, 70.9804%, 76.0784%),
+      contents: "Como está no código"
+    }
+
+    onde {
+      contents: "Tela que vale"
+    }
+  }
+
+  m1 = frame : a.achado {
+    problema {
+      contents: "Muda algo sem sair do Guia"
+    }
+
+    onde {
+      contents: "J-21 a J-23"
+    }
+
+    solucao {
+      contents: "Pronto"
+    }
+  }
+
+  m2 = frame : a.achado {
+    problema {
+      contents: "Troca a fonte ou pede PIN num canal"
+    }
+
+    onde {
+      contents: "J-24 a J-26"
+    }
+
+    solucao {
+      contents: "Pronto"
+    }
+  }
+
+  m3 = frame : a.achado {
+    problema {
+      contents: "Abre todos os ajustes da TV ao vivo"
+    }
+
+    onde {
+      contents: "J-01, J-27"
+    }
+
+    solucao {
+      contents: "Passa por uma folha antes da página"
+    }
+  }
+
+  m4 = frame : a.achado {
+    solucao {
+      contents: "Ações prontas. Falta a lista no desenho da J-05"
+    }
+
+    onde {
+      contents: "J-05"
+    }
+
+    problema {
+      contents: "Vê e cuida das fontes"
+    }
+  }
+
+  m5 = frame : a.achado {
+    solucao {
+      contents: "Pronto na fix/tv-fontes-acoes"
+    }
+
+    onde {
+      contents: "J-06"
+    }
+
+    problema {
+      contents: "Corrige a senha ou o endereço"
+    }
+  }
+
+  m6 = frame : a.achado {
+    solucao {
+      contents: "Pronto na fix/tv-fontes-acoes"
+    }
+
+    onde {
+      contents: "J-07"
+    }
+
+    problema {
+      contents: "Remove uma fonte"
+    }
+  }
+
+  m7 = frame : a.achado {
+    problema {
+      contents: "Escolhe as categorias"
+    }
+
+    onde {
+      contents: "J-08"
+    }
+
+    solucao {
+      contents: "Falta buscar e ligar ou desligar todas"
+    }
+  }
+
+  m8 = frame : a.achado {
+    problema {
+      contents: "Adiciona uma fonte"
+    }
+
+    onde {
+      contents: "J-09 a J-14"
+    }
+
+    solucao {
+      contents: "Falta: ainda são 7 passos, não 4"
+    }
+  }
+
+  m9 = frame : a.achado {
+    problema {
+      contents: "Escolhe o período da programação"
+    }
+
+    onde {
+      contents: "J-03"
+    }
+
+    solucao {
+      contents: "Alcance e Memória ainda são dois ajustes"
+    }
+  }
+
+  m10 = frame : a.achado {
+    problema {
+      contents: "Junta canais em pastas"
+    }
+
+    onde {
+      contents: "A-08 a A-15"
+    }
+
+    solucao {
+      contents: "Falta: Nova pasta não faz nada"
+    }
+  }
+}
+
+consertos = frame {
+  doc: "Lido em origin/feat/tv-ao-vivo-windows, commit df86eaa530, de 28/12/2026. Arquivos em src/.",
+  left: 2320px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  layout: {stack: {direction: .column}},
+  fill: rgb(4.3137%, 4.3137%, 6.2745%),
+  padding: [72px, 96px],
+  children: [tit, cab, c1, c2, c3, c4, c5, c6, c7, c8],
+
+  tit = text : u.titulo {
+    contents: "O que fazer no código, em ordem"
+  }
+
+  cab = frame : a.achado {
+    padding-top: 28px,
+    padding-left: 0px,
+    padding-bottom: 14px,
+    padding-right: 0px,
+
+    problema {
+      fill[0].color: rgb(72.549%, 70.9804%, 76.0784%),
+      contents: "Problema"
+    }
+
+    solucao {
+      fill[0].color: rgb(72.549%, 70.9804%, 76.0784%),
+      contents: "Conserto"
+    }
+
+    onde {
+      contents: "Onde"
+    }
+  }
+
+  c1 = frame : a.achado {
+    solucao {
+      contents: "Folha com foco em Manter a fonte (J-07)"
+    }
+
+    onde {
+      contents: "guiav5_fontes.inc:107, guiasetup.inc:110"
+    }
+
+    problema {
+      contents: "1. Feito: dois OK seguidos não apagam mais a fonte"
+    }
+  }
+
+  c2 = frame : a.achado {
+    solucao {
+      contents: "Folha com endereço, usuário, senha e nome (J-06)"
+    }
+
+    onde {
+      contents: "guiasetup.inc:109"
+    }
+
+    problema {
+      contents: "2. Feito: Editar muda os dados, não só o nome"
+    }
+  }
+
+  c3 = frame : a.achado {
+    solucao {
+      contents: "As outras ficam com a lista que têm"
+    }
+
+    onde {
+      contents: "guiasetup.inc:108"
+    }
+
+    problema {
+      contents: "3. Feito: Atualizar vai à rede só pela fonte escolhida"
+    }
+  }
+
+  c4 = frame : a.achado {
+    problema {
+      contents: "4. Todos os ajustes abre uma folha antes da página"
+    }
+
+    onde {
+      contents: "guiav5ui.c:4149"
+    }
+
+    solucao {
+      contents: "Abrir a página TV ao vivo direto (J-01)"
+    }
+  }
+
+  c5 = frame : a.achado {
+    problema {
+      contents: "5. Cadastro em 7 passos"
+    }
+
+    onde {
+      contents: "guiav5ui.c:1134"
+    }
+
+    solucao {
+      contents: "4 passos, com o teste dentro de Dados (J-09 a J-13)"
+    }
+  }
+
+  c6 = frame : a.achado {
+    problema {
+      contents: "6. Categorias sem busca"
+    }
+
+    onde {
+      contents: "guiav5_fontes.inc, fn_categorias"
+    }
+
+    solucao {
+      contents: "Buscar, ligar todas e desligar todas (J-08)"
+    }
+  }
+
+  c7 = frame : a.achado {
+    problema {
+      contents: "7. Arquivo do celular para em 3 KB"
+    }
+
+    onde {
+      contents: "guiav5ui.c:850"
+    }
+
+    solucao {
+      contents: "O desenho pede 50 MB. Lista por link aceita 16 MB hoje. Falta decidir o limite"
+    }
+  }
+
+  c8 = frame : a.achado {
+    problema {
+      contents: "8. Nova pasta não faz nada"
+    }
+
+    onde {
+      contents: "guiav5ui.c:4278"
+    }
+
+    solucao {
+      contents: "Esconder até as telas A-08 a A-15 existirem"
+    }
+  }
+}
+
+entrada = frame : a.pagina {
+  doc: "Acréscimo à J-01: Buscar no alto e, só quando houver problema, a linha de aviso. Sem aviso, o foco começa em Contas de TV ao vivo, como na J-01.",
+  left: 0px,
+  top: 1400px,
+  connections[0].label: "OK em Buscar",
+  connections[0].target: ::busca,
+
+  dir {
+    overrides: [
+      insert(guia, after = .nil),
+      insert(tit, after = guia),
+      insert(desc, after = tit),
+      insert(f1, after = desc),
+      insert(f2, after = f1),
+      insert(f3, after = f2)
+    ]
+  }
+
+  esq {
+    overrides: [
+      insert(busca, after = a.pagina.esq.cab),
+      insert(atencao, after = busca),
+      insert(g, after = atencao),
+      insert(contas, after = g),
+      insert(prog, after = contas),
+      insert(exib, after = prog),
+      insert(esportes, after = exib),
+      insert(teclas, after = esportes),
+      insert(grav, after = teclas),
+      insert(parental, after = grav),
+      insert(falha, after = parental),
+      insert(mais, after = falha)
+    ],
+
+    cab {
+      resumo {
+        display: .none
+      }
+
+      titulo {
+        contents: "TV ao vivo"
+      }
+    }
+  }
+
+  busca = frame : a.linhaJ {
+    fim {
+      valor {
+        display: .none
+      }
+    }
+
+    esq {
+      marca {
+        icone {
+          contents: iBusca
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Buscar um ajuste"
+        }
+      }
+    }
+  }
+
+  atencao = frame : a.linhaJFoco {
+    height: 72px,
+
+    esq {
+      marca {
+        fill[0].color: rgb(96.0784%, 72.9412%, 25.8824%),
+
+        icone {
+          width: 20px,
+          height: 20px,
+          contents: iDiag
+        }
+
+        height: 28px,
+        corner-radius: 8px
+      }
+
+      textos {
+        detalhe {
+          contents: "212 canais guardados podem não abrir",
+          display: .visible
+        }
+
+        nome {
+          contents: "Lista da praia não atualiza"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Resolver"
+      }
+    }
+  }
+
+  g = text : a.grupo {
+    contents: "Ajustes"
+  }
+
+  contas = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iServidor
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Contas de TV ao vivo"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "3 fontes"
+      }
+    }
+  }
+
+  prog = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iCal
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Fontes e programação"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Hoje e mais 2 dias"
+      }
+    }
+  }
+
+  exib = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iGrade
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Exibição do guia"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Vidro"
+      }
+    }
+  }
+
+  esportes = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iTrofeu
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Esportes"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "4 times"
+      }
+    }
+  }
+
+  teclas = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iControle
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Teclas coloridas no guia"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Favoritar canal"
+      }
+    }
+  }
+
+  grav = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iGravar
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Gravação e DVR"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Pendrive SanDisk"
+      }
+    }
+  }
+
+  parental = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iEscudo
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Controle parental"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Até 14 anos"
+      }
+    }
+  }
+
+  falha = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iDiag
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Se o canal não abre"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "5 de 6 abriram"
+      }
+    }
+  }
+
+  mais = frame : a.linhaJ {
+    fim {
+      valor {
+        display: .none
+      }
+    }
+
+    esq {
+      marca {
+        icone {
+          contents: iMais
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Mais opções"
+        }
+      }
+    }
+  }
+
+  tit = text : a.tituloJ {
+    contents: "Lista da praia não atualiza"
+  }
+
+  desc = text : a.corpoJ {
+    width: 908px,
+    contents: "O endereço da lista não abre mais. Os canais guardados continuam no Guia, e as outras fontes não mudaram."
+  }
+
+  f1 = frame : a.fato {
+    chave {
+      contents: "Última leitura"
+    }
+
+    valor {
+      contents: "Ontem, 20:12"
+    }
+  }
+
+  f2 = frame : a.fato {
+    chave {
+      contents: "Resposta"
+    }
+
+    valor {
+      contents: "404, a lista não está mais nesse endereço"
+    }
+  }
+
+  f3 = frame : a.fato {
+    chave {
+      contents: "OK"
+    }
+
+    valor {
+      contents: "Abre a fonte já em Trocar o endereço"
+    }
+  }
+
+  guia = frame : a.guiaJ {}
+}
+
+busca = frame : a.pagina {
+  doc: "Tela nova. A busca dos Ajustes já existe no app: aqui ela abre só com a TV ao vivo e aceita o problema como a pessoa fala.",
+  left: 2320px,
+  top: 1400px,
+
+  dir {
+    overrides: [
+      insert(demo, after = .nil),
+      insert(tit, after = demo),
+      insert(desc, after = tit),
+      insert(f1, after = desc),
+      insert(f2, after = f1)
+    ]
+  }
+
+  esq {
+    overrides: [
+      insert(campo, after = a.pagina.esq.cab),
+      insert(g, after = campo),
+      insert(r1, after = g),
+      insert(r2, after = r1),
+      insert(r3, after = r2),
+      insert(r4, after = r3)
+    ],
+
+    cab {
+      resumo {
+        contents: "4 ajustes encontrados"
+      }
+
+      titulo {
+        contents: "Buscar um ajuste"
+      }
+    }
+  }
+
+  cabeca {
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Buscar"
+    }
+  }
+
+  campo = frame : a.campo {
+    rotulo {
+      display: .none
+    }
+
+    caixa {
+      conteudo {
+        contents: "travando"
+      }
+    }
+  }
+
+  g = text : a.grupo {
+    contents: "Resultados"
+  }
+
+  r1 = frame : a.linhaJFoco {
+    height: 72px,
+
+    fim {
+      valor {
+        display: .none
+      }
+    }
+
+    esq {
+      marca {
+        icone {
+          contents: iDiag
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Testar os canais"
+        }
+
+        detalhe {
+          display: .visible,
+          contents: "Se o canal não abre"
+        }
+      }
+    }
+  }
+
+  r2 = frame : a.linhaJ {
+    height: 72px,
+
+    esq {
+      marca {
+        icone {
+          contents: iMonitor
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Resolução"
+        }
+
+        detalhe {
+          contents: "Se o canal não abre",
+          display: .visible
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Automática"
+      }
+    }
+  }
+
+  r3 = frame : a.linhaJ {
+    height: 72px,
+
+    esq {
+      marca {
+        icone {
+          contents: iRelogio
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Tempo de espera"
+        }
+
+        detalhe {
+          contents: "Se o canal não abre",
+          display: .visible
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Padrão"
+      }
+    }
+  }
+
+  r4 = frame : a.linhaJ {
+    height: 72px,
+
+    esq {
+      marca {
+        icone {
+          contents: iArquivo
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Formato do canal"
+        }
+
+        detalhe {
+          contents: "Se o canal não abre",
+          display: .visible
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "TS"
+      }
+    }
+  }
+
+  demo = frame : a.demo {
+    overrides: [
+      insert(t, after = .nil),
+      insert(l1, after = t),
+      insert(l2, after = l1),
+      insert(l3, after = l2)
+    ]
+  }
+
+  tit = text : a.tituloJ {
+    contents: "Testar os canais"
+  }
+
+  desc = text : a.corpoJ {
+    width: 908px,
+    contents: "Abre alguns canais, mede a internet até o provedor e sugere o que mudar. Nada muda sem você aceitar."
+  }
+
+  f1 = frame : a.fato {
+    chave {
+      contents: "Também acha"
+    }
+
+    valor {
+      contents: "lento, trava, não abre, tela preta"
+    }
+  }
+
+  f2 = frame : a.fato {
+    chave {
+      contents: "Voltar"
+    }
+
+    valor {
+      contents: "Devolve estes resultados"
+    }
+  }
+
+  t = text : u.legenda {
+    contents: "Exemplo do resultado"
+  }
+
+  l1 = frame : a.fato {
+    width: 852px,
+
+    chave {
+      width: 320px,
+      contents: "Globo HD"
+    }
+
+    valor {
+      width: 508px,
+      contents: "Abriu em 1,8 s"
+    }
+  }
+
+  l2 = frame : a.fato {
+    width: 852px,
+
+    chave {
+      width: 320px,
+      contents: "SporTV"
+    }
+
+    valor {
+      width: 508px,
+      contents: "Abriu em 2,4 s"
+    }
+  }
+
+  l3 = frame : a.fato {
+    width: 852px,
+
+    valor {
+      fill[0].color: rgb(96.0784%, 72.9412%, 25.8824%),
+      width: 508px,
+      contents: "Não abriu: telas da conta em uso"
+    }
+
+    chave {
+      width: 320px,
+      contents: "HBO HD"
+    }
+  }
+}
+
+depende = frame : a.pagina {
+  doc: "Acréscimo à J-02. A opção que depende de outra continua na lista e diz do que precisa. OK liga as duas, como os Ajustes do app já fazem.",
+  left: 0px,
+  top: 2800px,
+
+  dir {
+    overrides: [
+      insert(tit, after = .nil),
+      insert(desc, after = tit),
+      insert(f1, after = desc),
+      insert(f2, after = f1)
+    ]
+  }
+
+  esq {
+    overrides: [
+      insert(g1, after = a.pagina.esq.cab),
+      insert(previa, after = g1),
+      insert(quando, after = previa),
+      insert(som, after = quando),
+      insert(g2, after = som),
+      insert(vidro, after = g2),
+      insert(pastas, after = vidro),
+      insert(g3, after = pastas),
+      insert(setas, after = g3)
+    ],
+
+    cab {
+      resumo {
+        display: .none
+      }
+
+      titulo {
+        contents: "Exibição do guia"
+      }
+    }
+  }
+
+  cabeca {
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Exibição do guia"
+    }
+  }
+
+  g1 = text : a.grupo {
+    contents: "Prévia"
+  }
+
+  previa = frame : a.linhaJDesliga {
+    height: 72px,
+
+    esq {
+      textos {
+        detalhe {
+          contents: "Mostra o canal atrás do Guia",
+          display: .visible
+        }
+
+        nome {
+          contents: "Prévia ao vivo"
+        }
+      }
+    }
+  }
+
+  quando = frame : a.linhaJ {
+    opacity: 0.5,
+
+    esq {
+      marca {
+        icone {
+          contents: iPlay
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Quando iniciar a prévia"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Precisa da prévia"
+      }
+    }
+  }
+
+  som = frame : a.linhaJFoco {
+    height: 72px,
+
+    fim {
+      seta {
+        display: .none
+      }
+
+      valor {
+        contents: "OK liga as duas"
+      }
+    }
+
+    esq {
+      marca {
+        icone {
+          contents: iMudo
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Prévia sem som"
+        }
+
+        detalhe {
+          display: .visible,
+          contents: "Precisa da Prévia ao vivo"
+        }
+      }
+    }
+  }
+
+  g2 = text : a.grupo {
+    contents: "Grade"
+  }
+
+  vidro = frame : a.linhaJLiga {
+    esq {
+      marca {
+        icone {
+          contents: iCamadas
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Interface de vidro"
+        }
+      }
+    }
+  }
+
+  pastas = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iPasta
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Suas pastas"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Nenhuma"
+      }
+    }
+  }
+
+  g3 = text : a.grupo {
+    contents: "Canal em tela cheia"
+  }
+
+  setas = frame : a.linhaJ {
+    esq {
+      marca {
+        icone {
+          contents: iSetas
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Setas no canal"
+        }
+      }
+    }
+
+    fim {
+      valor {
+        contents: "Guia e controles"
+      }
+    }
+  }
+
+  tit = text : a.tituloJ {
+    contents: "Prévia sem som"
+  }
+
+  desc = text : a.corpoJ {
+    width: 908px,
+    contents: "O vídeo aparece atrás do Guia, mas mudo. Com a prévia desligada não há vídeo, então esta opção não tem efeito."
+  }
+
+  f1 = frame : a.fato {
+    chave {
+      contents: "OK"
+    }
+
+    valor {
+      contents: "Liga a Prévia ao vivo e deixa sem som"
+    }
+  }
+
+  f2 = frame : a.fato {
+    chave {
+      contents: "Vale para"
+    }
+
+    valor {
+      contents: "Este perfil, nesta TV"
+    }
+  }
+}
+
+linkColado = frame : a.pagina {
+  doc: "Acréscimo à J-10, passo 2 de 4. A pessoa cola o link M3U no campo Servidor e a TV separa os três campos. O foco vai para Testar e continuar.",
+  left: 2320px,
+  top: 2800px,
+  overrides: [insert(veu, after = a.pagina.dir), insert(folha, after = veu)],
+
+  esq {
+    overrides: [
+      insert(add, after = a.pagina.esq.cab),
+      insert(ordem, after = add),
+      insert(g, after = ordem),
+      insert(abertos, after = g)
+    ],
+
+    cab {
+      resumo {
+        display: .none
+      }
+
+      titulo {
+        contents: "Contas de TV ao vivo"
+      }
+    }
+  }
+
+  cabeca {
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Contas de TV ao vivo"
+    }
+  }
+
+  add = frame : a.linhaJ {
+    fill[0].color: rgb(100%, 100%, 100%, 10.1961%),
+
+    fim {
+      valor {
+        display: .none
+      }
+    }
+
+    esq {
+      marca {
+        icone {
+          contents: iPlus
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Adicionar fonte"
+        }
+      }
+    }
+  }
+
+  ordem = frame : a.linhaJ {
+    fim {
+      valor {
+        display: .none
+      }
+    }
+
+    esq {
+      marca {
+        icone {
+          contents: iOrdem
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Ordem das fontes"
+        }
+      }
+    }
+  }
+
+  g = text : a.grupo {
+    contents: "Suas fontes"
+  }
+
+  abertos = frame : a.linhaJ {
+    fim {
+      valor {
+        display: .none
+      }
+    }
+
+    esq {
+      marca {
+        icone {
+          contents: iLink
+        }
+      }
+
+      textos {
+        nome {
+          contents: "Canais abertos"
+        }
+      }
+    }
+  }
+
+  veu = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: rgb(2.7451%, 2.7451%, 3.9216%, 76%)
+  }
+
+  folha = frame {
+    left: 1052px,
+    top: 32px,
+    width: 820px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 20px}},
+    fill: {
+      linear-gradient: {
+        angle: 180deg,
+        stops: [
+          stop(0%, rgb(10.9804%, 10.9804%, 11.7647%)),
+          stop(100%, rgb(6.2745%, 6.6667%, 8.6275%))
+        ]
+      }
+    },
+    corner-radius: 32px,
+    padding: [28px, 0px, 32px],
+    children: [t, passos, aviso, nome, servidor, usuario, senha, acoes],
+
+    t = text : a.tituloJ {
+      width: 772px,
+      contents: "Conta Xtream"
+    }
+
+    passos = text : u.legenda {
+      width: 772px,
+      contents: "✓ Tipo     2 Dados     3 Conteúdo     4 Pronto"
+    }
+
+    aviso = frame {
+      width: 772px,
+      layout: {stack: {direction: .column, item-gap: 4px}},
+      children: [a1, a2],
+
+      a1 = text : u.corpo {
+        contents: "Link reconhecido"
+      }
+
+      a2 = text : u.legenda {
+        width: 100%,
+        contents: "Servidor, usuário e senha vieram do link que você colou. Confira antes de testar."
+      }
+    }
+
+    nome = frame : a.campo {
+      rotulo {
+        contents: "Nome da fonte"
+      }
+
+      caixa {
+        conteudo {
+          contents: "IPTV da sala"
+        }
+      }
+    }
+
+    servidor = frame : a.campo {
+      rotulo {
+        contents: "Servidor"
+      }
+
+      caixa {
+        conteudo {
+          contents: "http://iptv.exemplo.net:8080"
+        }
+      }
+    }
+
+    usuario = frame : a.campo {
+      rotulo {
+        contents: "Usuário"
+      }
+
+      caixa {
+        conteudo {
+          contents: "marina.sala"
+        }
+      }
+    }
+
+    senha = frame : a.campo {
+      rotulo {
+        contents: "Senha"
+      }
+
+      caixa {
+        conteudo {
+          contents: "••••••••••"
+        }
+      }
+    }
+
+    acoes = frame {
+      width: 772px,
+      layout: {stack: {item-gap: 12px}},
+      children: [testar, celular],
+
+      testar = frame : a.botaoFoco {
+        fill[0].color: rgb(85.098%, 23.5294%, 69.0196%),
+
+        rotulo {
+          fill[0].color: .white,
+          contents: "Testar e continuar"
+        }
+      }
+
+      celular = frame : u.botao {
+        rotulo {
+          contents: "Usar o celular"
+        }
+      }
+    }
+  }
+}

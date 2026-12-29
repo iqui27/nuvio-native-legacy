@@ -1,0 +1,41 @@
+export tela = frame {
+  left: 0px,
+  top: 0px,
+  layout: {stack: {direction: .column, item-gap: 12px}},
+  children: [nome, img],
+
+  nome = text {
+    fill: rgb(90.9804%, 90.9804%, 92.549%),
+    contents: "Tela",
+    font-size: 28,
+    font-family: "Inter Display",
+    font-style: "Medium"
+  }
+
+  img = frame {
+    width: 960px,
+    height: 540px,
+    fill: rgb(3.1373%, 3.5294%, 4.3137%),
+    corner-radius: 8px
+  }
+}
+
+export secao = frame {
+  left: 1060px,
+  top: 0px,
+  width: 4160px,
+  layout: {stack: {item-gap: 64px, wrap: .true, line-gap: 64px}},
+  fill: rgb(9.0196%, 9.4118%, 10.9804%),
+  corner-radius: 40px,
+  padding: 64px,
+  children: titulo,
+
+  titulo = text {
+    width: 4032px,
+    fill: .white,
+    contents: "Seção",
+    font-size: 64,
+    font-family: "Inter Display",
+    font-style: "Bold"
+  }
+}

@@ -1,0 +1,4169 @@
+use "deploy/app/fonts/InterDisplay-Bold.ttf"
+use "deploy/app/fonts/InterDisplay-Medium.ttf"
+use "deploy/app/fonts/InterDisplay-Regular.ttf"
+
+import "design/pencil-guia/assets/search.svg" as iBusca
+import "design/pencil-guia/assets/hero.jpg" as hero
+import "design/pencil-guia/assets/activity.svg" as iAtividade
+import "design/pencil-guia/assets/clock.svg" as iRelogio
+import "design/pencil-guia/assets/sliders.svg" as iAjustes
+import "design/pencil-guia/assets/tv.svg" as iTv
+import "design/pencil-guia/assets/mute.svg" as iMudo
+import "design/pencil-guia/ui.elyx" as u
+import "design/pencil-guia/assets/plus.svg" as iPlus
+import "design/pencil-guia/assets/ordem.svg" as iOrdem
+import "design/pencil-guia/assets/link.svg" as iLink
+import "design/pencil-guia/assets/arquivo.svg" as iArquivo
+import "design/pencil-guia/assets/servidor.svg" as iServidor
+import "design/pencil-guia/assets/x.svg" as iX
+import "design/pencil-guia/assets/nuvem.svg" as iNuvem
+import "design/pencil-guia/assets/monitor.svg" as iMonitor
+import "design/pencil-guia/assets/pasta.svg" as iPasta
+import "design/pencil-guia/ajustes-ui.elyx" as a
+import "design/pencil-guia/assets/camadas.svg" as iCamadas
+import "design/pencil-guia/assets/atualizar.svg" as iAtualizar
+import "design/pencil-guia/assets/gravar.svg" as iGravar
+import "design/pencil-guia/assets/celular.svg" as iCelular
+import "design/pencil-guia/assets/play.svg" as iPlay
+import "design/pencil-guia/assets/trofeu.svg" as iTrofeu
+import "design/pencil-guia/assets/controle.svg" as iControle
+import "design/pencil-guia/assets/escudo.svg" as iEscudo
+import "design/pencil-guia/assets/diagnostico.svg" as iDiag
+import "design/pencil-guia/assets/calendario.svg" as iCal
+import "design/pencil-guia/assets/texto.svg" as iTexto
+import "design/pencil-guia/assets/casa.svg" as iCasa
+import "design/pencil-guia/assets/globo.svg" as iGlobo
+import "design/pencil-guia/assets/chave.svg" as iChave
+import "design/pencil-guia/assets/setas.svg" as iSetas
+import "design/pencil-guia/assets/pausa.svg" as iPausa
+import "design/pencil-guia/assets/pessoa.svg" as iPessoa
+import "design/pencil-guia/assets/cadeado.svg" as iCadeado
+import "design/pencil-guia/assets/olho.svg" as iOlho
+
+file {
+  draw-connections: .true
+}
+
+mapa = frame {
+  doc: "Resumo da proposta: um lugar só para configurar. Desenho, sem mudança no código.",
+  left: 0px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  fill: rgb(4.3137%, 4.3137%, 6.2745%),
+  children: [
+    tit,
+    sub,
+    h1,
+    h2,
+    b1,
+    b2,
+    b3,
+    p1,
+    p2,
+    cab,
+    t1,
+    t2,
+    t3,
+    t4,
+    t5,
+    t6,
+    t7,
+    t8
+  ],
+
+  tit = text : u.titulo {
+    left: 96px,
+    top: 64px,
+    contents: "Ajustes da TV ao vivo: um lugar só",
+    font-size: 48
+  }
+
+  sub = text : u.corpo {
+    left: 96px,
+    top: 134px,
+    contents: "No Guia fica o que muda o que você está vendo agora. Todo o resto mora em Ajustes › TV ao vivo.",
+    fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+  }
+
+  h1 = text : u.legenda {
+    left: 96px,
+    top: 210px,
+    contents: "HOJE · três menus em sequência"
+  }
+
+  b1 = frame : u.botao {
+    left: 96px,
+    top: 250px,
+    width: 440px,
+    height: 80px,
+    corner-radius: 16px,
+
+    rotulo {
+      contents: "Opções do Guia · 10 linhas"
+    }
+  }
+
+  b2 = frame : u.botao {
+    left: 576px,
+    top: 250px,
+    width: 440px,
+    height: 80px,
+    corner-radius: 16px,
+
+    rotulo {
+      contents: "Outra folha no Guia · 8"
+    }
+  }
+
+  b3 = frame : u.botao {
+    left: 1056px,
+    top: 250px,
+    width: 768px,
+    height: 80px,
+    corner-radius: 16px,
+
+    rotulo {
+      contents: "Ajustes do app · 7 grupos, 67 itens"
+    }
+  }
+
+  h2 = text : u.legenda {
+    left: 96px,
+    top: 368px,
+    contents: "PROPOSTA · dois lugares, sem repetição"
+  }
+
+  p1 = frame : u.botao {
+    left: 96px,
+    top: 408px,
+    width: 440px,
+    height: 80px,
+    corner-radius: 16px,
+
+    rotulo {
+      contents: "Opções do Guia · o de agora"
+    }
+  }
+
+  p2 = frame : u.botao {
+    left: 576px,
+    top: 408px,
+    width: 1248px,
+    height: 80px,
+    corner-radius: 16px,
+    fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%),
+
+    rotulo {
+      fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+      contents: "Ajustes › TV ao vivo · 8 áreas"
+    }
+  }
+
+  cab = text : u.legenda {
+    left: 96px,
+    top: 540px,
+    contents: "PARA ONDE FOI CADA COISA"
+  }
+
+  t1 = frame : a.troca {
+    left: 96px,
+    top: 576px,
+
+    de {
+      contents: "Folha «TV ao vivo» dentro do Guia"
+    }
+
+    para {
+      contents: "Sai. «Todos os ajustes» abre a página direto"
+    }
+  }
+
+  t2 = frame : a.troca {
+    left: 96px,
+    top: 630px,
+
+    de {
+      contents: "Contas, Listas por URL e Fontes do Guia"
+    }
+
+    para {
+      contents: "Uma lista só: Fontes"
+    }
+  }
+
+  t3 = frame : a.troca {
+    left: 96px,
+    top: 684px,
+
+    de {
+      contents: "Memória da programação + Alcance do guia"
+    }
+
+    para {
+      contents: "Período (Automático, 1, 3 ou 7 dias)"
+    }
+  }
+
+  t4 = frame : a.troca {
+    left: 96px,
+    top: 738px,
+
+    de {
+      contents: "Ordenação: Categoria / Conta"
+    }
+
+    para {
+      contents: "Ordem dos canais: Por categoria / Por fonte, nos dois lugares"
+    }
+  }
+
+  t5 = frame : a.troca {
+    left: 96px,
+    top: 792px,
+
+    de {
+      contents: "Controle parental, Setas no canal, desligar a prévia"
+    }
+
+    para {
+      contents: "Também na página TV ao vivo"
+    }
+  }
+
+  t6 = frame : a.troca {
+    left: 96px,
+    top: 846px,
+
+    de {
+      contents: "Pausar a TV ao vivo, dentro de «Se o canal não abre»"
+    }
+
+    para {
+      contents: "Pausa e gravação"
+    }
+  }
+
+  t7 = frame : a.troca {
+    left: 96px,
+    top: 900px,
+
+    de {
+      contents: "Prévia grande no Guia TV, Interface de vidro"
+    }
+
+    para {
+      contents: "Sem efeito: sai. Vidro vai para Aparência"
+    }
+  }
+
+  t8 = frame : a.troca {
+    left: 96px,
+    top: 954px,
+
+    de {
+      contents: "Nova pasta (o botão não faz nada)"
+    }
+
+    para {
+      contents: "Fica escondida até funcionar"
+    }
+  }
+}
+
+opcoes = frame {
+  doc: "1. Opções do Guia: só o que muda o que se vê agora, mais dois atalhos.",
+  left: 2320px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  overflow: .clip,
+  connections: {target: tvAoVivo, label: "OK em Todos os ajustes"},
+  children: [fundo, veu, lado, ladoSub, folha],
+
+  fundo = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {image: {ref: hero}}
+  }
+
+  veu = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: rgb(2.7451%, 3.1373%, 4.3137%, 72.1569%)
+  }
+
+  lado = text : u.titulo {
+    left: 96px,
+    top: 820px,
+    contents: "The Last of Us",
+    font-size: 56
+  }
+
+  ladoSub = text : u.corpo {
+    left: 96px,
+    top: 900px,
+    contents: "O Guia continua atrás. Voltar fecha e devolve o foco ao canal.",
+    fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+  }
+
+  folha = frame {
+    left: 1100px,
+    top: 40px,
+    width: 820px,
+    height: 1000px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 4px}},
+    fill: rgb(8.2353%, 9.0196%, 11.7647%, 96.0784%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [
+      t,
+      g1,
+      mostrar,
+      ordem,
+      previa,
+      altura,
+      atualizar,
+      g2,
+      gravacoes,
+      editar,
+      g3,
+      todos
+    ],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Opções do Guia",
+      font-size: 32
+    }
+
+    g1 = text : u.legenda {
+      width: 740px,
+      contents: "No Guia"
+    }
+
+    mostrar = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iBusca
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Mostrar"
+          }
+
+          detalhe {
+            contents: "Categoria, favoritos ou uma fonte"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Todos"
+        }
+      }
+    }
+
+    ordem = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Ordem dos canais"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iOrdem
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Por categoria"
+        }
+      }
+    }
+
+    previa = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Prévia"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Ao destacar"
+        }
+      }
+    }
+
+    altura = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Altura do guia"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iCamadas
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Baixa"
+        }
+      }
+    }
+
+    atualizar = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iAtualizar
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Atualizar agora"
+          }
+
+          detalhe {
+            contents: "Última vez há 4 min"
+          }
+        }
+      }
+    }
+
+    g2 = text : u.legenda {
+      width: 740px,
+      contents: "Atalhos"
+    }
+
+    gravacoes = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iGravar
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Gravações"
+          }
+
+          detalhe {
+            contents: "2 agendadas · 3 salvas"
+          }
+        }
+      }
+    }
+
+    editar = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iCelular
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Editar no celular"
+          }
+
+          detalhe {
+            contents: "Nomes, ordem e canais escondidos"
+          }
+        }
+      }
+    }
+
+    g3 = text : u.legenda {
+      width: 740px,
+      contents: "Configurar"
+    }
+
+    todos = frame : a.linhaFoco {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iAjustes
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Abre a página. Voltar traz o Guia"
+          }
+
+          nome {
+            contents: "Todos os ajustes da TV ao vivo"
+          }
+        }
+      }
+    }
+  }
+}
+
+previaEscolha = frame {
+  doc: "2. A escolha abre na própria folha e o foco volta para a linha. Desligar a prévia também é aqui.",
+  left: 4640px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  overflow: .clip,
+  children: [fundo, veu, lado, ladoSub, folha],
+
+  fundo = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: {image: {ref: hero}}
+  }
+
+  veu = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: rgb(2.7451%, 3.1373%, 4.3137%, 72.1569%)
+  }
+
+  lado = text : u.titulo {
+    left: 96px,
+    top: 820px,
+    contents: "Prévia",
+    font-size: 56
+  }
+
+  ladoSub = text : u.corpo {
+    left: 96px,
+    top: 900px,
+    contents: "O vídeo do canal começa atrás do Guia assim que o foco para nele.",
+    fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+  }
+
+  folha = frame {
+    left: 1100px,
+    top: 40px,
+    width: 820px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 9.0196%, 11.7647%, 96.0784%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, destacar, selecionar, desligada],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Prévia",
+      font-size: 32
+    }
+
+    destacar = frame : a.linhaFoco {
+      fim {
+        seta {
+          display: .none
+        }
+
+        valor {
+          contents: "✓"
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iPlay
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Começa assim que o foco para no canal"
+          }
+
+          nome {
+            contents: "Ao destacar"
+          }
+        }
+      }
+    }
+
+    selecionar = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iPlay
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Ao selecionar"
+          }
+
+          detalhe {
+            contents: "Começa quando você aperta OK. Gasta menos internet"
+          }
+        }
+      }
+    }
+
+    desligada = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iMudo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Desligada"
+          }
+
+          detalhe {
+            contents: "Mostra só a imagem do programa"
+          }
+        }
+      }
+    }
+  }
+}
+
+tvAoVivo = frame {
+  doc: "3. A página única. Aberta pelo Guia ou pelos Ajustes do app: mesmos nomes, mesmos valores.",
+  left: 6960px,
+  top: 0px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  connections: {target: fontes, label: "OK em Fontes"},
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 8px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, fontes, exib, prog, canal, esportes, grav, parental, falha],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "TV ao vivo"
+    }
+
+    fontes = frame : a.linhaFoco {
+      height: 76px,
+
+      esq {
+        marca {
+          icone {
+            contents: iLink
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Contas, listas e arquivos"
+          }
+
+          nome {
+            contents: "Fontes"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "3 fontes"
+        }
+      }
+    }
+
+    exib = frame : a.linha {
+      height: 76px,
+
+      esq {
+        textos {
+          nome {
+            contents: "Exibição do guia"
+          }
+
+          detalhe {
+            contents: "Prévia, altura, ordem e nomes"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Baixa"
+        }
+      }
+    }
+
+    prog = frame : a.linha {
+      height: 76px,
+
+      esq {
+        marca {
+          icone {
+            contents: iCal
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Programação"
+          }
+
+          detalhe {
+            contents: "Horários e categorias"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Automático"
+        }
+      }
+    }
+
+    canal = frame : a.linha {
+      height: 76px,
+
+      esq {
+        marca {
+          icone {
+            contents: iControle
+          }
+        }
+
+        textos {
+          nome {
+            contents: "No canal"
+          }
+
+          detalhe {
+            contents: "Setas e teclas coloridas"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Guia e controles"
+        }
+      }
+    }
+
+    esportes = frame : a.linha {
+      height: 76px,
+
+      esq {
+        marca {
+          icone {
+            contents: iTrofeu
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Esportes"
+          }
+
+          detalhe {
+            contents: "Times, modalidades e placar"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "4 times"
+        }
+      }
+    }
+
+    grav = frame : a.linha {
+      height: 76px,
+
+      esq {
+        marca {
+          icone {
+            contents: iGravar
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Pausa e gravação"
+          }
+
+          detalhe {
+            contents: "Onde guardar"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Pendrive"
+        }
+      }
+    }
+
+    parental = frame : a.linha {
+      height: 76px,
+
+      esq {
+        marca {
+          icone {
+            contents: iEscudo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Controle parental"
+          }
+
+          detalhe {
+            contents: "Canais, classificação e PIN"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Até 14 anos"
+        }
+      }
+    }
+
+    falha = frame : a.linha {
+      height: 76px,
+
+      esq {
+        marca {
+          icone {
+            contents: iDiag
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Se o canal não abre"
+          }
+
+          detalhe {
+            contents: "Teste e formato"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "5 de 6 abriram"
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [mini, tit, desc, m1, m2, m3],
+
+    mini = frame : a.miniGuia {
+      left: 36px,
+      top: 36px
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 432px,
+      contents: "Fontes",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      left: 36px,
+      top: 492px,
+      width: 900px,
+      contents: "De onde vêm os canais, filmes e séries do Guia. OK abre a lista.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+
+    m1 = text : u.legenda {
+      left: 36px,
+      top: 580px,
+      contents: "Agora   IPTV da sala e Canais abertos"
+    }
+
+    m2 = text : u.legenda {
+      left: 36px,
+      top: 616px,
+      contents: "Canais   1.505, de 2 fontes ligadas"
+    }
+
+    m3 = text : u.legenda {
+      left: 36px,
+      top: 652px,
+      contents: "Voltar   ao Guia, no mesmo canal"
+    }
+  }
+}
+
+fontes = frame {
+  doc: "4. Uma lista só de fontes, no lugar de 27 itens: adicionar, ordenar e as fontes. OK na fonte abre as ações dela.",
+  left: 0px,
+  top: 1400px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  connections: {target: fonteAcoes, label: "OK na fonte"},
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Fontes"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, add, ordem, g1, iptv, abertos, praia, g2, guardar, outras],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Fontes"
+    }
+
+    add = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iPlus
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Adicionar fonte"
+          }
+
+          detalhe {
+            contents: "Conta, link, arquivo ou portal"
+          }
+        }
+      }
+    }
+
+    ordem = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iOrdem
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Ordem das fontes"
+          }
+
+          detalhe {
+            contents: "Qual aparece primeiro no Guia"
+          }
+        }
+      }
+    }
+
+    g1 = text : u.legenda {
+      width: 740px,
+      contents: "Suas fontes"
+    }
+
+    iptv = frame : a.linhaFoco {
+      esq {
+        marca {
+          icone {
+            contents: iServidor
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Conta Xtream · 1.419 canais"
+          }
+
+          nome {
+            contents: "IPTV da sala"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Ligada"
+        }
+      }
+    }
+
+    abertos = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iLink
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Canais abertos"
+          }
+
+          detalhe {
+            contents: "Link M3U · 86 canais"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Ligada"
+        }
+      }
+    }
+
+    praia = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iArquivo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Lista da praia"
+          }
+
+          detalhe {
+            contents: "Arquivo M3U · 212 canais"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Desligada"
+        }
+      }
+    }
+
+    g2 = text : u.legenda {
+      width: 740px,
+      contents: "Sua conta"
+    }
+
+    guardar = frame : a.linhaLiga {
+      esq {
+        marca {
+          icone {
+            contents: iNuvem
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Guardar fontes novas na conta"
+          }
+
+          detalhe {
+            contents: "A senha vai criptografada"
+          }
+        }
+      }
+    }
+
+    outras = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Usar nas outras TVs"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iMonitor
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "2 TVs"
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [arte, tit, desc, m1, m2, m3],
+
+    arte = frame {
+      left: 36px,
+      top: 36px,
+      width: 908px,
+      height: 360px,
+      fill: rgb(5.4902%, 5.8824%, 7.451%),
+      corner-radius: 24px,
+      children: [n, l, m, p],
+
+      n = text : u.titulo {
+        left: 48px,
+        top: 90px,
+        contents: "1.419",
+        font-size: 120
+      }
+
+      l = text : u.corpo {
+        left: 52px,
+        top: 250px,
+        contents: "canais ao vivo"
+      }
+
+      m = text : u.titulo {
+        left: 600px,
+        top: 120px,
+        contents: "98%",
+        font-size: 80
+      }
+
+      p = text : u.corpo {
+        left: 604px,
+        top: 230px,
+        contents: "com horários"
+      }
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 432px,
+      contents: "IPTV da sala",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      left: 36px,
+      top: 492px,
+      width: 900px,
+      contents: "OK abre as ações desta fonte. Nada é ligado, desligado ou apagado na própria linha.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+
+    m1 = text : u.legenda {
+      left: 36px,
+      top: 590px,
+      contents: "Atualizada   hoje, 21:29"
+    }
+
+    m2 = text : u.legenda {
+      left: 36px,
+      top: 626px,
+      contents: "Válida até   31/12/2027 · 1 de 2 telas em uso"
+    }
+
+    m3 = text : u.legenda {
+      left: 36px,
+      top: 662px,
+      contents: "Guardada   na sua conta, usada em 2 TVs"
+    }
+  }
+}
+
+fonteAcoes = frame {
+  doc: "5. Ações da fonte à direita. Remover fica separado e nunca recebe o primeiro foco.",
+  left: 2320px,
+  top: 1400px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Fontes"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, add, ordem, g1, iptv, abertos, praia],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Fontes"
+    }
+
+    add = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iPlus
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Adicionar fonte"
+          }
+
+          detalhe {
+            contents: "Conta, link, arquivo ou portal"
+          }
+        }
+      }
+    }
+
+    ordem = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iOrdem
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Ordem das fontes"
+          }
+
+          detalhe {
+            contents: "Qual aparece primeiro no Guia"
+          }
+        }
+      }
+    }
+
+    g1 = text : u.legenda {
+      width: 740px,
+      contents: "Suas fontes"
+    }
+
+    iptv = frame : a.linhaAberta {
+      esq {
+        marca {
+          icone {
+            contents: iServidor
+          }
+        }
+
+        textos {
+          nome {
+            contents: "IPTV da sala"
+          }
+
+          detalhe {
+            contents: "Conta Xtream · 1.419 canais"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Ligada"
+        }
+      }
+    }
+
+    abertos = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iLink
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Canais abertos"
+          }
+
+          detalhe {
+            contents: "Link M3U · 86 canais"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Ligada"
+        }
+      }
+    }
+
+    praia = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iArquivo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Lista da praia"
+          }
+
+          detalhe {
+            contents: "Arquivo M3U · 212 canais"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Desligada"
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [36px, 0px],
+    children: [tit, est, atualizar, dados, nome, cats, desligar, g, remover],
+
+    tit = text : u.titulo {
+      width: 772px,
+      contents: "IPTV da sala",
+      font-size: 32
+    }
+
+    est = text : u.legenda {
+      width: 772px,
+      contents: "Ligada · atualizada hoje, 21:29"
+    }
+
+    atualizar = frame : a.linhaFoco {
+      fim {
+        seta {
+          display: .none
+        }
+
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Atualizar canais e horários"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iAtualizar
+          }
+        }
+      }
+    }
+
+    dados = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Mudar servidor, usuário ou senha"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iChave
+          }
+        }
+      }
+
+      fim {
+        valor {
+          display: .none
+        }
+      }
+    }
+
+    nome = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Mudar o nome"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iTexto
+          }
+        }
+      }
+
+      fim {
+        valor {
+          display: .none
+        }
+      }
+    }
+
+    cats = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Categorias desta fonte"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iPasta
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "49 de 52"
+        }
+      }
+    }
+
+    desligar = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iMudo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Desligar"
+          }
+
+          detalhe {
+            contents: "Os canais somem do Guia, o cadastro fica"
+          }
+        }
+      }
+    }
+
+    g = text : u.legenda {
+      width: 772px,
+      contents: " "
+    }
+
+    remover = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iX
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Remover fonte"
+          }
+
+          detalhe {
+            contents: "Pede confirmação, com o foco em Manter"
+          }
+        }
+      }
+    }
+  }
+}
+
+adicionar = frame {
+  doc: "6. Um caminho só para adicionar, com os mesmos 4 passos para qualquer tipo.",
+  left: 4640px,
+  top: 1400px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, veu, folha],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Fontes"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, add, ordem],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Fontes"
+    }
+
+    add = frame : a.linhaAberta {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iPlus
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Adicionar fonte"
+          }
+
+          detalhe {
+            contents: "Conta, link, arquivo ou portal"
+          }
+        }
+      }
+    }
+
+    ordem = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iOrdem
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Ordem das fontes"
+          }
+
+          detalhe {
+            contents: "Qual aparece primeiro no Guia"
+          }
+        }
+      }
+    }
+  }
+
+  veu = frame {
+    left: 0px,
+    top: 0px,
+    width: 1920px,
+    height: 1080px,
+    fill: rgb(2.7451%, 2.7451%, 3.9216%, 69.0196%)
+  }
+
+  folha = frame {
+    left: 1052px,
+    top: 40px,
+    width: 820px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(9.4118%, 10.1961%, 12.9412%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, passos, xtream, link, arquivo, portal, g, celular],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Adicionar fonte",
+      font-size: 32
+    }
+
+    passos = text : u.legenda {
+      width: 772px,
+      contents: "1 Tipo    2 Dados    3 Conteúdo    4 Pronto"
+    }
+
+    xtream = frame : a.linhaFoco {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iServidor
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Servidor, usuário e senha"
+          }
+
+          nome {
+            contents: "Conta Xtream"
+          }
+        }
+      }
+    }
+
+    link = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iLink
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Link de lista M3U"
+          }
+
+          detalhe {
+            contents: "O endereço que o provedor enviou"
+          }
+        }
+      }
+    }
+
+    arquivo = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iArquivo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Arquivo M3U"
+          }
+
+          detalhe {
+            contents: "Do celular ou do pendrive, até 16 MB"
+          }
+        }
+      }
+    }
+
+    portal = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iGlobo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Portal Stalker"
+          }
+
+          detalhe {
+            contents: "Endereço do portal e código MAC"
+          }
+        }
+      }
+    }
+
+    g = text : u.legenda {
+      width: 740px,
+      contents: "Sem digitar na TV"
+    }
+
+    celular = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iCelular
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Fazer pelo celular"
+          }
+
+          detalhe {
+            contents: "Aponte a câmera para o código"
+          }
+        }
+      }
+    }
+  }
+}
+
+exibicao = frame {
+  doc: "7. Exibição do guia. Os quatro primeiros também aparecem em Opções, com o mesmo nome e valor. «Prévia grande» saiu.",
+  left: 6960px,
+  top: 1400px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Exibição do guia"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 4px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [
+      t,
+      previa,
+      semSom,
+      altura,
+      ordem,
+      porCima,
+      nomes,
+      juntar,
+      sugerir,
+      g1,
+      tocando,
+      inicial
+    ],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Exibição do guia"
+    }
+
+    previa = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Prévia ao vivo"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Ao destacar"
+        }
+      }
+    }
+
+    semSom = frame : a.linhaLiga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Prévia sem som"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iMudo
+          }
+        }
+      }
+    }
+
+    altura = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Altura do guia"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iCamadas
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Baixa"
+        }
+      }
+    }
+
+    ordem = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Ordem dos canais"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iOrdem
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Por categoria"
+        }
+      }
+    }
+
+    porCima = frame : a.linhaDesliga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Guia por cima do canal"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iMonitor
+          }
+        }
+      }
+    }
+
+    nomes = frame : a.linhaFoco {
+      fim {
+        chave {
+          fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+
+          bola {
+            fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%)
+          }
+
+          display: .visible
+        }
+
+        seta {
+          display: .none
+        }
+
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Limpar nomes dos canais"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iTexto
+          }
+        }
+      }
+    }
+
+    juntar = frame : a.linhaLiga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Juntar versões do mesmo canal"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iCamadas
+          }
+        }
+      }
+    }
+
+    sugerir = frame : a.linhaLiga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Sugerir categorias"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iPasta
+          }
+        }
+      }
+    }
+
+    g1 = text : u.legenda {
+      width: 740px,
+      contents: "Ao abrir o app"
+    }
+
+    tocando = frame : a.linhaDesliga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Abrir tocando"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iPlay
+          }
+        }
+      }
+    }
+
+    inicial = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Tela inicial ao abrir"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iCasa
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Home"
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [antes, depois, tit, desc],
+
+    antes = frame {
+      left: 36px,
+      top: 36px,
+      width: 908px,
+      height: 170px,
+      fill: rgb(5.4902%, 5.8824%, 7.451%),
+      corner-radius: 24px,
+      children: [l, n],
+
+      l = text : u.legenda {
+        left: 40px,
+        top: 32px,
+        contents: "Desligado"
+      }
+
+      n = text : u.titulo {
+        left: 40px,
+        top: 76px,
+        contents: "BR | HBO FHD H265",
+        fill[0].color: rgb(72.549%, 70.9804%, 76.0784%)
+      }
+    }
+
+    depois = frame {
+      left: 36px,
+      top: 222px,
+      width: 908px,
+      height: 170px,
+      fill: rgb(95.6863%, 96.0784%, 96.8627%),
+      corner-radius: 24px,
+      children: [l, n],
+
+      l = text : u.legenda {
+        left: 40px,
+        top: 32px,
+        contents: "Ligado",
+        fill[0].color: rgb(22.7451%, 24.7059%, 29.0196%)
+      }
+
+      n = text : u.titulo {
+        left: 40px,
+        top: 76px,
+        contents: "HBO",
+        fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%)
+      }
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 432px,
+      contents: "Limpar nomes dos canais",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      left: 36px,
+      top: 492px,
+      width: 900px,
+      contents: "Muda só o que aparece no Guia. A busca e os horários continuam usando o nome original.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+  }
+}
+
+programacao = frame {
+  doc: "8. Programação. «Período» junta os dois ajustes que mexiam no mesmo assunto, e a escolha abre à direita.",
+  left: 0px,
+  top: 2800px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Programação"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, periodo, pais, xmltv, cats, atualizar, saude],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Programação"
+    }
+
+    periodo = frame : a.linhaAberta {
+      esq {
+        marca {
+          icone {
+            contents: iCal
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Período"
+          }
+
+          detalhe {
+            contents: "Quantos dias de horários a TV guarda"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Automático"
+        }
+      }
+    }
+
+    pais = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iGlobo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "País da grade"
+          }
+
+          detalhe {
+            contents: "De onde vêm os horários"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Automático"
+        }
+      }
+    }
+
+    xmltv = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iArquivo
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Guia XMLTV"
+          }
+
+          detalhe {
+            contents: "Completa os canais sem horário"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Ligado"
+        }
+      }
+    }
+
+    cats = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iPasta
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Categorias visíveis"
+          }
+
+          detalhe {
+            contents: "O que aparece no Guia"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "49 de 52"
+        }
+      }
+    }
+
+    atualizar = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iAtualizar
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Atualizar canais e horários"
+          }
+
+          detalhe {
+            contents: "Última vez há 4 min"
+          }
+        }
+      }
+    }
+
+    saude = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iDiag
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Saúde da programação"
+          }
+
+          detalhe {
+            contents: "98% dos canais com horários"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Saudável"
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [36px, 0px],
+    children: [tit, desc, auto, um, tres, sete],
+
+    tit = text : u.titulo {
+      width: 772px,
+      contents: "Período",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      width: 772px,
+      contents: "Menos dias usam menos memória.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+
+    auto = frame : a.linhaFoco {
+      fim {
+        seta {
+          display: .none
+        }
+
+        valor {
+          contents: "✓"
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iCal
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "TVs com pouca memória guardam só 24 horas"
+          }
+
+          nome {
+            contents: "Automático"
+          }
+        }
+      }
+    }
+
+    um = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "1 dia"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iCal
+          }
+        }
+      }
+
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+    }
+
+    tres = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "3 dias"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iCal
+          }
+        }
+      }
+
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+    }
+
+    sete = frame : a.linha {
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iCal
+          }
+        }
+
+        textos {
+          nome {
+            contents: "7 dias"
+          }
+
+          detalhe {
+            contents: "Demora mais para carregar"
+          }
+        }
+      }
+    }
+  }
+}
+
+noCanal = frame {
+  doc: "9. O que as teclas fazem com o canal na tela. «Setas no canal» só existia dentro do Guia.",
+  left: 2320px,
+  top: 2800px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  No canal"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, setas, g1, vermelha, verde, amarela, azul],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "No canal"
+    }
+
+    setas = frame : a.linhaFoco {
+      esq {
+        marca {
+          icone {
+            contents: iSetas
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Para cima e para baixo"
+          }
+
+          nome {
+            contents: "Setas no canal"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Guia e controles"
+        }
+      }
+    }
+
+    g1 = text : u.legenda {
+      width: 740px,
+      contents: "Teclas coloridas no guia"
+    }
+
+    vermelha = frame : a.linha {
+      esq {
+        marca {
+          fill[0].color: rgb(89.8039%, 28.2353%, 30.1961%),
+
+          icone {
+            display: .none
+          }
+        }
+
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Vermelha"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Favoritar canal"
+        }
+      }
+    }
+
+    verde = frame : a.linha {
+      esq {
+        marca {
+          fill[0].color: rgb(23.9216%, 74.5098%, 45.4902%),
+
+          icone {
+            display: .none
+          }
+        }
+
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Verde"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Diagnóstico"
+        }
+      }
+    }
+
+    amarela = frame : a.linha {
+      esq {
+        marca {
+          fill[0].color: rgb(96.0784%, 72.549%, 24.3137%),
+
+          icone {
+            display: .none
+          }
+        }
+
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Amarela"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Aba Esportes"
+        }
+      }
+    }
+
+    azul = frame : a.linha {
+      esq {
+        marca {
+          fill[0].color: rgb(29.8039%, 55.2941%, 96.4706%),
+
+          icone {
+            display: .none
+          }
+        }
+
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Azul"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Recarregar guia"
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [disco, cima, baixo, esquerda, direita, tit, desc],
+
+    disco = frame {
+      left: 340px,
+      top: 90px,
+      width: 300px,
+      height: 300px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: rgb(100%, 100%, 100%, 7.0588%),
+      corner-radius: 150px,
+      children: ok,
+
+      ok = text : u.titulo {
+        contents: "OK",
+        font-size: 36
+      }
+    }
+
+    cima = text : u.corpo {
+      left: 424px,
+      top: 40px,
+      contents: "↑  Controles"
+    }
+
+    baixo = text : u.corpo {
+      left: 446px,
+      top: 414px,
+      contents: "↓  Guia"
+    }
+
+    esquerda = text : u.corpo {
+      left: 180px,
+      top: 228px,
+      contents: "←  Canais"
+    }
+
+    direita = text : u.corpo {
+      left: 668px,
+      top: 228px,
+      contents: "Recentes  →"
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 520px,
+      contents: "Guia e controles",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      left: 36px,
+      top: 580px,
+      width: 900px,
+      contents: "Para baixo abre o guia, para cima mostra os controles. A outra opção é trocar de canal com as setas.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+  }
+}
+
+esportes = frame {
+  doc: "10. Esportes num lugar só: o que se escolhia dentro da aba e o que estava nos Ajustes.",
+  left: 4640px,
+  top: 2800px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Esportes"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, times, modalidades, placar, sintonia],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Esportes"
+    }
+
+    times = frame : a.linhaFoco {
+      esq {
+        marca {
+          icone {
+            contents: iTrofeu
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Aparecem primeiro na agenda"
+          }
+
+          nome {
+            contents: "Meus times"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "4 times"
+        }
+      }
+    }
+
+    modalidades = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iAtividade
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Modalidades neste perfil"
+          }
+
+          detalhe {
+            contents: "Futebol, basquete e tênis"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "3 de 4"
+        }
+      }
+    }
+
+    placar = frame : a.linhaDesliga {
+      esq {
+        marca {
+          icone {
+            contents: iOlho
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Esconder placares"
+          }
+
+          detalhe {
+            contents: "Até você abrir o jogo"
+          }
+        }
+      }
+    }
+
+    sintonia = frame : a.linhaLiga {
+      esq {
+        marca {
+          icone {
+            contents: iTv
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Sintonia automática no jogo"
+          }
+
+          detalhe {
+            contents: "Troca de canal quando o jogo começa"
+          }
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [c1, c2, c3, c4, tit, desc],
+
+    c1 = frame : u.botao {
+      left: 36px,
+      top: 36px,
+      width: 446px,
+      height: 160px,
+      corner-radius: 24px,
+
+      rotulo {
+        contents: "Everton",
+        font-size: 32
+      }
+    }
+
+    c2 = frame : u.botao {
+      left: 498px,
+      top: 36px,
+      width: 446px,
+      height: 160px,
+      corner-radius: 24px,
+
+      rotulo {
+        contents: "Liverpool",
+        font-size: 32
+      }
+    }
+
+    c3 = frame : u.botao {
+      left: 36px,
+      top: 212px,
+      width: 446px,
+      height: 160px,
+      corner-radius: 24px,
+
+      rotulo {
+        contents: "Leicester City",
+        font-size: 32
+      }
+    }
+
+    c4 = frame : u.botao {
+      left: 498px,
+      top: 212px,
+      width: 446px,
+      height: 160px,
+      corner-radius: 24px,
+
+      rotulo {
+        contents: "Cambridge United",
+        font-size: 32
+      }
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 432px,
+      contents: "Você segue 4 times",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      left: 36px,
+      top: 492px,
+      width: 900px,
+      contents: "Os jogos deles aparecem primeiro e podem abrir sozinhos.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+  }
+}
+
+pausaGravacao = frame {
+  doc: "11. Pausar a TV ao vivo saiu de «Se o canal não abre»: usa o mesmo disco das gravações. Onde a TV não grava, as linhas de gravação não aparecem.",
+  left: 6960px,
+  top: 2800px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Pausa e gravação"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, pausa, lugar, lista, g1, copia, pasta, usuario, testar],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Pausa e gravação"
+    }
+
+    pausa = frame : a.linhaFoco {
+      fim {
+        chave {
+          fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+
+          bola {
+            fill[0].color: rgb(95.6863%, 96.0784%, 96.8627%)
+          }
+
+          display: .visible
+        }
+
+        seta {
+          display: .none
+        }
+
+        valor {
+          display: .none
+        }
+      }
+
+      esq {
+        marca {
+          icone {
+            contents: iPausa
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Some quando você troca de canal"
+          }
+
+          nome {
+            contents: "Pausar e voltar a TV ao vivo"
+          }
+        }
+      }
+    }
+
+    lugar = frame : a.linha {
+      esq {
+        marca {
+          icone {
+            contents: iServidor
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Onde guardar"
+          }
+
+          detalhe {
+            contents: "21 GB livres"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Pendrive SanDisk"
+        }
+      }
+    }
+
+    lista = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Agendadas e salvas"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iGravar
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "2 · 3"
+        }
+      }
+    }
+
+    g1 = text : u.legenda {
+      width: 740px,
+      contents: "Cópia na rede"
+    }
+
+    copia = frame : a.linhaLiga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Copiar gravações para a rede"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iNuvem
+          }
+        }
+      }
+    }
+
+    pasta = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Pasta na rede"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iPasta
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "192.168.0.20/nuvio"
+        }
+      }
+    }
+
+    usuario = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Usuário e senha"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iPessoa
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "marina"
+        }
+      }
+    }
+
+    testar = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Testar a pasta"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iAtualizar
+          }
+        }
+      }
+
+      fim {
+        valor {
+          display: .none
+        }
+
+        seta {
+          display: .none
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [arte, tit, desc],
+
+    arte = frame {
+      left: 36px,
+      top: 36px,
+      width: 908px,
+      height: 360px,
+      fill: rgb(5.4902%, 5.8824%, 7.451%),
+      corner-radius: 24px,
+      children: [n, l, trilho, usado, leg],
+
+      n = text : u.titulo {
+        left: 48px,
+        top: 60px,
+        contents: "1 h 11",
+        font-size: 96
+      }
+
+      l = text : u.corpo {
+        left: 52px,
+        top: 190px,
+        contents: "dá para voltar num canal em HD"
+      }
+
+      trilho = frame {
+        left: 48px,
+        top: 260px,
+        width: 812px,
+        height: 20px,
+        fill: rgb(100%, 100%, 100%, 10.1961%),
+        corner-radius: 10px
+      }
+
+      usado = frame {
+        left: 48px,
+        top: 260px,
+        width: 545px,
+        height: 20px,
+        fill: rgb(95.6863%, 96.0784%, 96.8627%),
+        corner-radius: 10px
+      }
+
+      leg = text : u.legenda {
+        left: 48px,
+        top: 300px,
+        contents: "Pendrive SanDisk · 43 GB usados de 64 GB"
+      }
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 432px,
+      contents: "Pausar e voltar a TV ao vivo",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      left: 36px,
+      top: 492px,
+      width: 900px,
+      contents: "Sem disco ligado, o botão Pausar não aparece no canal.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+  }
+}
+
+parental = frame {
+  doc: "12. Controle parental passa a morar também aqui. Antes só se chegava pela folha dentro do Guia.",
+  left: 0px,
+  top: 4200px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Controle parental"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [
+      t,
+      adulto,
+      canais,
+      cats,
+      classe,
+      semClasse,
+      infantil,
+      perfil,
+      liberar
+    ],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Controle parental"
+    }
+
+    adulto = frame : a.linhaLiga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Ocultar conteúdo adulto"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iOlho
+          }
+        }
+      }
+    }
+
+    canais = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Canais bloqueados"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iCadeado
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "3 canais"
+        }
+      }
+    }
+
+    cats = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Categorias bloqueadas"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iPasta
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "1 categoria"
+        }
+      }
+    }
+
+    classe = frame : a.linhaFoco {
+      esq {
+        marca {
+          icone {
+            contents: iEscudo
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Acima disso pede o PIN"
+          }
+
+          nome {
+            contents: "Classificação máxima"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "14 anos"
+        }
+      }
+    }
+
+    semClasse = frame : a.linhaLiga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Pedir PIN sem classificação"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iCadeado
+          }
+        }
+      }
+    }
+
+    infantil = frame : a.linhaDesliga {
+      esq {
+        marca {
+          icone {
+            contents: iPessoa
+          }
+        }
+
+        textos {
+          nome {
+            contents: "Perfil infantil"
+          }
+
+          detalhe {
+            contents: "Mostra só o que foi liberado"
+          }
+        }
+      }
+    }
+
+    perfil = frame : a.linhaLiga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "TV ao vivo neste perfil"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iTv
+          }
+        }
+      }
+    }
+
+    liberar = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Liberar por um tempo"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iRelogio
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "1 hora"
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [livre, dez, doze, catorze, dezesseis, dezoito, tit, desc],
+
+    livre = frame : u.botao {
+      left: 36px,
+      top: 120px,
+      width: 138px,
+      height: 180px,
+      corner-radius: 20px,
+      fill[0].color: rgb(7.0588%, 58.0392%, 29.0196%),
+
+      rotulo {
+        contents: "L",
+        font-size: 48
+      }
+    }
+
+    dez = frame : u.botao {
+      left: 190px,
+      top: 120px,
+      width: 138px,
+      height: 180px,
+      corner-radius: 20px,
+      fill[0].color: rgb(5.4902%, 48.2353%, 76.8627%),
+
+      rotulo {
+        contents: "10",
+        font-size: 48
+      }
+    }
+
+    doze = frame : u.botao {
+      left: 344px,
+      top: 120px,
+      width: 138px,
+      height: 180px,
+      corner-radius: 20px,
+      fill[0].color: rgb(95.6863%, 76.0784%, 5.098%),
+
+      rotulo {
+        fill[0].color: rgb(4.3137%, 4.7059%, 5.4902%),
+        contents: "12",
+        font-size: 48
+      }
+    }
+
+    catorze = frame : u.botao {
+      left: 498px,
+      top: 120px,
+      width: 138px,
+      height: 180px,
+      corner-radius: 20px,
+      fill[0].color: rgb(90.9804%, 45.098%, 11.7647%),
+
+      rotulo {
+        contents: "14",
+        font-size: 48
+      }
+    }
+
+    dezesseis = frame : u.botao {
+      left: 652px,
+      top: 120px,
+      width: 138px,
+      height: 180px,
+      corner-radius: 20px,
+      fill[0].color: rgb(85.098%, 18.8235%, 17.2549%, 25.098%),
+
+      rotulo {
+        fill[0].color: rgb(72.549%, 70.9804%, 76.0784%),
+        contents: "16",
+        font-size: 48
+      }
+    }
+
+    dezoito = frame : u.botao {
+      left: 806px,
+      top: 120px,
+      width: 138px,
+      height: 180px,
+      corner-radius: 20px,
+      fill[0].color: rgb(100%, 100%, 100%, 7.0588%),
+
+      rotulo {
+        fill[0].color: rgb(72.549%, 70.9804%, 76.0784%),
+        contents: "18",
+        font-size: 48
+      }
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 432px,
+      contents: "Até 14 anos sem PIN",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      left: 36px,
+      top: 492px,
+      width: 900px,
+      contents: "Acima disso, o Guia pede o PIN do perfil.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+  }
+}
+
+canalNaoAbre = frame {
+  doc: "13. O teste vem primeiro e sugere os ajustes. O que é técnico fica em Avançado.",
+  left: 2320px,
+  top: 4200px,
+  width: 1920px,
+  height: 1080px,
+  fill: {
+    linear-gradient: {
+      from: point(30%, 0%),
+      to: point(55%, 60%),
+      stops: [
+        stop(0%, rgb(16.4706%, 6.2745%, 18.8235%)),
+        stop(100%, rgb(2.7451%, 2.7451%, 3.9216%))
+      ]
+    }
+  },
+  overflow: .clip,
+  children: [topo, esq, dir],
+
+  topo = frame : a.topo {
+    left: 0px,
+    top: 0px,
+
+    caminho {
+      contents: "Guia de TV  ›  TV ao vivo  ›  Se o canal não abre"
+    }
+  }
+
+  esq = frame {
+    left: 48px,
+    top: 120px,
+    width: 820px,
+    height: 912px,
+    layout: {stack: {direction: .column, align-items: .center, item-gap: 6px}},
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    padding: [28px, 0px],
+    children: [t, testar, resolucao, espera, g1, formato, modo, proxy, turbo],
+
+    t = text : u.titulo {
+      width: 772px,
+      contents: "Se o canal não abre"
+    }
+
+    testar = frame : a.linhaFoco {
+      esq {
+        marca {
+          icone {
+            contents: iDiag
+          }
+        }
+
+        textos {
+          detalhe {
+            contents: "Mede a rede e sugere os ajustes"
+          }
+
+          nome {
+            contents: "Testar os canais"
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "5 de 6 abriram"
+        }
+      }
+    }
+
+    resolucao = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Resolução preferida"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iMonitor
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Automática"
+        }
+      }
+    }
+
+    espera = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Espera para abrir o canal"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iRelogio
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Automática"
+        }
+      }
+    }
+
+    g1 = text : u.legenda {
+      width: 740px,
+      contents: "Avançado"
+    }
+
+    formato = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Formato do Xtream"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iArquivo
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "Automático"
+        }
+      }
+    }
+
+    modo = frame : a.linha {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Modo do player"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iAjustes
+          }
+        }
+      }
+
+      fim {
+        valor {
+          contents: "A (padrão)"
+        }
+      }
+    }
+
+    proxy = frame : a.linhaDesliga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Repassar o canal pelo app"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iGlobo
+          }
+        }
+      }
+    }
+
+    turbo = frame : a.linhaDesliga {
+      esq {
+        textos {
+          detalhe {
+            display: .none
+          }
+
+          nome {
+            contents: "Baixar em partes paralelas"
+          }
+        }
+
+        marca {
+          icone {
+            contents: iAtividade
+          }
+        }
+      }
+    }
+  }
+
+  dir = frame {
+    left: 892px,
+    top: 120px,
+    width: 980px,
+    height: 912px,
+    fill: rgb(8.2353%, 8.6275%, 10.5882%),
+    corner-radius: 32px,
+    children: [arte, tit, desc, aplicar, repetir],
+
+    arte = frame {
+      left: 36px,
+      top: 36px,
+      width: 908px,
+      height: 360px,
+      layout: {stack: {direction: .column, item-gap: 14px}},
+      fill: rgb(5.4902%, 5.8824%, 7.451%),
+      corner-radius: 24px,
+      padding: [28px, 36px],
+      children: [r1, r2, r3, r4, r5, r6],
+
+      r1 = frame : u.botao {
+        width: 420px,
+        height: 38px,
+
+        rotulo {
+          contents: "Globo HD · 1,8 s",
+          font-size: 18
+        }
+      }
+
+      r2 = frame : u.botao {
+        width: 560px,
+        height: 38px,
+
+        rotulo {
+          contents: "SporTV · 2,4 s",
+          font-size: 18
+        }
+      }
+
+      r3 = frame : u.botao {
+        width: 470px,
+        height: 38px,
+
+        rotulo {
+          contents: "Sky Sports · 2,0 s",
+          font-size: 18
+        }
+      }
+
+      r4 = frame : u.botao {
+        width: 680px,
+        height: 38px,
+
+        rotulo {
+          contents: "TNT Sports · 2,9 s",
+          font-size: 18
+        }
+      }
+
+      r5 = frame : u.botao {
+        width: 780px,
+        height: 38px,
+
+        rotulo {
+          contents: "BBC One HD · 3,4 s",
+          font-size: 18
+        }
+      }
+
+      r6 = frame : u.botao {
+        width: 836px,
+        height: 38px,
+        fill[0].color: rgb(22.7451%, 18.0392%, 9.0196%),
+
+        rotulo {
+          fill[0].color: rgb(96.0784%, 72.549%, 24.3137%),
+          contents: "HBO HD · não abriu: telas da conta em uso",
+          font-size: 18
+        }
+      }
+    }
+
+    tit = text : u.titulo {
+      left: 36px,
+      top: 432px,
+      contents: "5 de 6 canais abriram bem",
+      font-size: 32
+    }
+
+    desc = text : u.corpo {
+      left: 36px,
+      top: 492px,
+      width: 900px,
+      contents: "HLS abriu mais canais do que TS nesta TV.",
+      fill[0].color: rgb(82.3529%, 79.6078%, 85.098%)
+    }
+
+    aplicar = frame : u.botao {
+      left: 36px,
+      top: 560px,
+
+      rotulo {
+        contents: "Aplicar ajustes"
+      }
+    }
+
+    repetir = frame : u.botao {
+      left: 268px,
+      top: 560px,
+
+      rotulo {
+        contents: "Testar de novo"
+      }
+    }
+  }
+}

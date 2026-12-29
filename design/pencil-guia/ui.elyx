@@ -1,0 +1,104 @@
+import "design/pencil-guia/assets/plus.svg" as iPlus
+
+export corpo = text {
+  left: 0px,
+  top: 0px,
+  fill: rgb(95.2941%, 94.902%, 93.7255%),
+  contents: "Texto",
+  font-size: 22,
+  font-family: "Inter Display",
+  font-style: "Medium"
+}
+
+export legenda = text {
+  left: 0px,
+  top: 40px,
+  fill: rgb(82.3529%, 79.6078%, 85.098%),
+  contents: "Legenda",
+  font-size: 18,
+  font-family: "Inter Display"
+}
+
+export titulo = text {
+  left: 200px,
+  top: 80px,
+  fill: .white,
+  contents: "Título",
+  font-size: 40,
+  font-family: "Inter Display",
+  font-style: "Bold"
+}
+
+// Botão secundário. Em foco: fill branco e texto escuro, o mesmo foco das listas.
+export botao = frame {
+  left: 300px,
+  top: 180px,
+  height: 56px,
+  layout: {stack: {justify-content: .center, align-items: .center}},
+  fill: rgb(100%, 100%, 100%, 7.8431%),
+  corner-radius: 999px,
+  padding: [0px, 24px],
+  children: rotulo,
+
+  rotulo = text {
+    fill: rgb(95.2941%, 94.902%, 93.7255%),
+    contents: "Botão",
+    font-size: 22,
+    font-family: "Inter Display",
+    font-style: "Medium"
+  }
+}
+
+export linha = frame {
+  left: 506px,
+  top: 280px,
+  width: 772px,
+  height: 76px,
+  layout: {stack: {align-items: .center, item-gap: 16px}},
+  corner-radius: 16px,
+  padding: [0px, 16px],
+  children: [marca, textos, valor],
+
+  marca = frame {
+    width: 44px,
+    height: 44px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 12px,
+    children: icone,
+
+    icone = asset {
+      width: 24px,
+      height: 24px,
+      fill: rgb(95.2941%, 94.902%, 93.7255%),
+      contents: iPlus
+    }
+  }
+
+  textos = frame {
+    width: 540px,
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [nome, detalhe],
+
+    nome = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%),
+      contents: "Nome",
+      font-size: 22,
+      font-family: "Inter Display",
+      font-style: "Medium"
+    }
+
+    detalhe = text {
+      fill: rgb(82.3529%, 79.6078%, 85.098%),
+      contents: "Detalhe",
+      font-size: 18,
+      font-family: "Inter Display"
+    }
+  }
+
+  valor = text {
+    fill: rgb(82.3529%, 79.6078%, 85.098%),
+    contents: "›",
+    font-size: 22,
+    font-family: "Inter Display"
+  }
+}

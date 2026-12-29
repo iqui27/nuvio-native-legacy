@@ -1,0 +1,155 @@
+use "deploy/app/fonts/InterDisplay-Medium.ttf"
+use "deploy/app/fonts/InterDisplay-Regular.ttf"
+
+import "design/pencil-guia/assets/search.svg" as iconeBusca
+
+export programa = frame {
+  left: 0px,
+  top: 0px,
+  width: 476px,
+  height: 68px,
+  layout: {stack: {direction: .column, justify-content: .center, item-gap: 4px}},
+  corner-radius: 14px,
+  overflow: .clip,
+  padding: [0px, 20px],
+  children: [nome, hora],
+
+  nome = text {
+    fill: .white,
+    contents: "Programa",
+    font-size: 22,
+    font-family: "Inter Display",
+    font-style: "Medium"
+  }
+
+  hora = text {
+    fill: rgb(95.2941%, 94.902%, 93.7255%, 65.8824%),
+    contents: "21:00 – 22:05",
+    font-size: 16,
+    font-family: "Inter Display"
+  }
+}
+
+export canal = frame {
+  left: 576px,
+  top: 0px,
+  width: 300px,
+  height: 64px,
+  layout: {stack: {align-items: .center, item-gap: 14px}},
+  padding: [0px, 16px],
+  children: [marca, info],
+
+  marca = frame {
+    width: 44px,
+    height: 44px,
+    opacity: 0.55,
+    fill: .white,
+    corner-radius: 12px,
+    overflow: .clip,
+    children: logo,
+
+    logo = frame {
+      left: 5px,
+      top: 8px,
+      width: 34px,
+      height: 28px
+    }
+  }
+
+  info = frame {
+    layout: {stack: {direction: .column, item-gap: 2px}},
+    children: [nome, detalhe],
+
+    nome = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%, 65.8824%),
+      contents: "Canal",
+      font-size: 22,
+      font-family: "Inter Display",
+      font-style: "Medium",
+      line-height: 1.2
+    }
+
+    detalhe = text {
+      fill: rgb(95.2941%, 94.902%, 93.7255%, 65.8824%),
+      contents: "Canal 100 · HD",
+      font-size: 16,
+      font-family: "Inter Display"
+    }
+  }
+}
+
+export categoria = frame {
+  left: 976px,
+  top: 0px,
+  height: 44px,
+  layout: {stack: {align-items: .center, item-gap: 8px}},
+  corner-radius: 999px,
+  padding: [0px, 16px],
+  children: [nome, total],
+
+  nome = text {
+    fill: rgb(95.2941%, 94.902%, 93.7255%, 87.8431%),
+    contents: "Categoria",
+    font-size: 22,
+    font-family: "Inter Display",
+    font-style: "Medium"
+  }
+
+  total = text {
+    fill: rgb(95.2941%, 94.902%, 93.7255%, 65.8824%),
+    contents: "0",
+    font-size: 21,
+    font-family: "Inter Display"
+  }
+}
+
+export pilula = frame {
+  left: 1232px,
+  top: 0px,
+  height: 56px,
+  layout: {stack: {align-items: .center, item-gap: 8px}},
+  fill: rgb(100%, 100%, 100%, 7.0588%),
+  corner-radius: 999px,
+  padding: [0px, 16px],
+  children: [icone, rotulo],
+
+  icone = asset {
+    width: 19px,
+    height: 19px,
+    fill: .white,
+    contents: iconeBusca
+  }
+
+  rotulo = text {
+    fill: .white,
+    contents: "Buscar",
+    font-size: 22,
+    font-family: "Inter Display",
+    font-style: "Medium"
+  }
+}
+
+export aba = frame {
+  left: 1464px,
+  top: 0px,
+  height: 52px,
+  layout: {stack: {align-items: .center, item-gap: 10px}},
+  corner-radius: 999px,
+  padding: [0px, 18px],
+  children: [icone, rotulo],
+
+  icone = asset {
+    width: 22px,
+    height: 22px,
+    fill: rgb(63.9216%, 63.1373%, 61.1765%),
+    contents: iconeBusca
+  }
+
+  rotulo = text {
+    fill: rgb(63.9216%, 63.1373%, 61.1765%),
+    contents: "Aba",
+    font-size: 22,
+    font-family: "Inter Display",
+    font-style: "Medium"
+  }
+}
