@@ -27,7 +27,10 @@ rotas += '}\n'
 desenho = trecho('    if (tela != TELA_PERFIL || !perfil_celulares_abertos()) {', '  // Uma única passagem da Ilha')
 rotas += 'static void desenhar(Uint32 agora) {\n' + desenho
 rotas += trecho('static int abrirAmigoDePessoas(void) {', 'static int episodioNaSala(')
-rotas += trecho('static int conquistasEmPrimeiroPlano(void) {', 'void app_evento(')
+# Manter as funções de roteamento, sem o processamento de teclas e a fila de sync.
+inicio = app.index('static int conquistasEmPrimeiroPlano(void) {')
+cobertura = app.index('static int celebracaoCoberta(void) {', inicio)
+rotas += app[inicio:app.index('\n}\n', cobertura)+3]
 rotas += trecho('static atomic_int celTarefa;', '// Somente nomes literais de blocos')
 (out / 'rotas.inc').write_text(rotas)
 despacho = trecho('void app_evento(', '    conquistas_evento(e); return;')
@@ -39,8 +42,10 @@ for filtro in ('spainel_gesto', 'conquistas_aviso_ok_retido'):
 assert despacho.index('if (conquistas_aviso_evento(e)) return;') < despacho.index('if (eventoTrava(e)) return;')
 atualizar = trecho('void app_atualizar(', 'static void desenharCtxDoPainel(')
 assert atualizar.count('  perfil_atualizar(dt, agora);') == 1
+# O Fluxo 07 removeu a fila T-01 após celebracaoNoPlayer. Os pedidos do
+# Perfil precisam ser consumidos antes desse ponto no mesmo quadro.
 for pedido in ('perfil_pediu_conquistas()', 'perfil_pediu_diario()'):
-    assert atualizar.index('  perfil_atualizar(dt, agora);') < atualizar.index(pedido) < atualizar.index('perfil_t01_fila_tomar(')
+    assert atualizar.index('  perfil_atualizar(dt, agora);') < atualizar.index(pedido) < atualizar.index('  celebracaoNoPlayer();')
 assert 'CAMADA_SE(travaui_aberta() || travaui_transicao_ativa());' in app
 assert 'encerrarSocialDoPerfil();' in trecho('static void invalidarPerfil(void) {', 'static void pedirPerfil(void) {')
 troca = trecho('static void abrirProximoEpisodio(int t, int e, int apontar) {', '  (void)player_proximo_do_concluido(NULL);')

@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
@@ -40,6 +41,7 @@ static int fonteAtual;
 static Stream lista[2];
 static int listaN;
 static int addonChamadas;
+static int cancelamentosP2P;
 
 static void barreira_reset(void) {
   pthread_mutex_lock(&resolverBarreira.trava);
@@ -109,6 +111,7 @@ static void limpar_cenario(void) {
   ultimaUrl[0] = 0;
   listaN = 0;
   addonChamadas = 0;
+  cancelamentosP2P = 0;
   limparFontePendente();
   barreira_reset();
 }
@@ -134,6 +137,25 @@ static void concluir_job(void) {
 }
 
 // ---- Stubs do caminho alcançado por processarFonteJob/escolherFonte* ----
+// Esta fixture solicita apenas Stalker e FJOB_ADDON. Uma troca cancelada
+// nunca pode chegar à abertura no player, ao Next manual ou à recuperação
+// de VOD. Marcar essas saídas também delimita o grafo de chamadas do teste.
+static _Noreturn void caminhoInesperado(const char *nome) {
+  fprintf(stderr, "stalker-scheduler acionou %s fora do cenário\n", nome);
+  abort();
+}
+int stream_verificar_indice_sessao(int i, uint64_t sessao) {
+  (void)i; (void)sessao; caminhoInesperado(__func__);
+}
+int farol_conserto_estado(const FarolConserto *c) { (void)c; caminhoInesperado(__func__); }
+int xtream_url_limitada(const char *url) { (void)url; caminhoInesperado(__func__); }
+void player_modo_canal_tentativa(int modo) { (void)modo; caminhoInesperado(__func__); }
+void audioesc_fonte_binge(const char *binge) { (void)binge; caminhoInesperado(__func__); }
+int addons_busca_parcial(void) { return 0; }
+int stream_folha_aberta(void) { return 0; }
+int stream_regra_bloqueou(void) { return 0; }
+void p2p_cancelar(void) { cancelamentosP2P++; }
+
 const char *i18n(const char *s){return s;}
 int stalker_e_id(const char *id){return id&&!strncmp(id,"stalker:",8);}
 int stream_atual(void){return fonteAtual;}
@@ -235,6 +257,9 @@ void fontefalha_sessao_liberar(FonteFalhaSessao *s) { (void)s; }
 int fontefalha_url_registrar(FonteFalhaSessao *s, const char *url) { (void)s; (void)url; return 0; }
 void player_definir_tentativa(int n, int t) { (void)n; (void)t; }
 int ajustes_fonte_preparar(void) { return 0; }
+int ajustes_fonte_ocultar(int regra) { (void)regra; return 0; }
+int ajustes_fonte_idioma_audio(void) { return 0; }
+const char *ling_audio(void) { return ""; }
 int ajustes_fonte_precarregar(void) { return 0; }
 int ajustes_fonte_manual(void) { return 0; }
 int ajustes_fonte_primeira(void) { return 0; }
@@ -270,6 +295,8 @@ const Stream *stream_item(int indice) {
 }
 
 void stream_definir_atual(int indice) { fonteAtual = indice; }
+void stream_definir_atual_automatico(int indice) { stream_definir_atual(indice); }
+int farolacao_fonte_executar_auto(int acao) { (void)acao; assert(!"unexpected VOD recovery"); return 0; }
 
 const char *player_id_canal(void) { return idCanal; }
 const char *player_tipo_canal(void) { return idCanal[0] ? "tv" : ""; }
@@ -360,6 +387,7 @@ static void test_renovacao_apos_sair_e_descartada(void) {
   playerSaindo = 1;
   cancelarFonteSeSaiu();
   assert(stalkerRenovando == 0);
+  assert(cancelamentosP2P == 1);
   liberar_resolver();
   concluir_job();
   assert(montagens == 0);
