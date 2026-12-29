@@ -1,6 +1,6 @@
 # Handoff T3 — validação física das PRs visuais da 2.1
 
-Atualizado em **2026-12-28**. Este documento é o roteiro operacional para o agente/ambiente com acesso físico às TVs. Ele complementa [`STATUS-2.1.md`](STATUS-2.1.md); em caso de divergência, o status mais novo vence.
+Atualizado em **2026-12-29**. Este documento é o roteiro operacional para o agente/ambiente com acesso físico às TVs. Ele complementa [`STATUS-2.1.md`](STATUS-2.1.md); em caso de divergência, o status mais novo vence.
 
 ## Missão
 
@@ -27,6 +27,17 @@ Validar fisicamente as 6 PRs visuais aprovadas pelo Bob, sem alterar código, e 
 | 6 | [#1450](https://github.com/iqui27/nuvio-native-legacy/pull/1450) | `4dc05fb1c` | Medição de fluidez/FPS na LG C9 e na TCL nos cartões do Perfil e na navegação das jornadas. |
 
 A ordem é uma sugestão de risco/dependência, não uma regra absoluta. Se uma TV estiver indisponível, valide outra PR e deixe a pendência explícita.
+
+## Matriz complementar — Companion/legendas da #1483
+
+As duas drafts abaixo já têm `VEREDITO OK` visual do Bob nos heads indicados, mas continuam **proibidas de merge** até a evidência física/plataforma. Elas não substituem nem desbloqueiam as 6 PRs acima.
+
+| Ordem sugerida | PR | SHA coberto pelo `VEREDITO OK` | Evidência mínima antes de merge |
+|---:|---|---|---|
+| 7 | [#1506](https://github.com/iqui27/nuvio-native-legacy/pull/1506) | `fade6099b` | Em TV real: abrir o convite na Home, ler o QR à distância, concluir pareamento com um celular, testar revogação/recusa, navegar por Ajustes/teclado com controle remoto e controlar play/pausa/volume/faixas principais pelo celular. Medir fluidez das transições se houver movimento perceptível. |
+| 8 | [#1508](https://github.com/iqui27/nuvio-native-legacy/pull/1508) | `565bec059` | Depois da #1506 na mesma pilha/árvore: vídeo longo com duas legendas, saltos para frente/trás, troca de perfil, consentimento/permissão de envio das falas, tradução em curso/falha/cota quando aplicável, controle pareado refletindo `segundaLegenda` e FPS/fluidez do player em TV real. |
+
+Além da evidência física, as duas ainda precisam de gates macOS antes de merge. Se qualquer head mudar, o veredito visual daquele head deixa de valer e a captura/revisão precisa ser refeita.
 
 ## Roteiro por PR
 

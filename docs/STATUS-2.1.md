@@ -1,6 +1,6 @@
 # Status do lançamento Nuvio 2.1
 
-Atualizado em **2026-12-29 00:55 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-29 01:20 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -53,7 +53,7 @@ Atualizado em **2026-12-29 00:55 UTC**. Este arquivo é o ponto público de reto
 - [#1508](https://github.com/iqui27/nuvio-native-legacy/pull/1508), `devin/1798504462-legendas-ia-player @ 565bec059` empilhada sobre #1506: segunda legenda manual, tradução IA, consentimentos, player/UI e 26 chaves/tabela; diff incremental de 88 arquivos, +4193/-558. CI 3/3 e portable relatado `PASS=40 WARN=0 SKIP=0 FAIL=0` com `companion21_app`, `companion`, `legendas_traducao_ui`, `ialegenda_player`, `farol_consent` e `ialegtrad`. Validação independente nesta sessão: `tools/idiomas.py` 16851×30 ok, `companion21_app` PASS e `ialegtrad` PASS.
 - A branch preliminar `devin/1798503987-legendas-duplas-ia` ficou **descartada para integração** (pré-restauração do PNG e sem PR); não usar nem rebasear a partir dela.
 - As únicas diferenças intencionais da pilha final frente à intermediária são partes que não pertencem a Companion/legendas: três arquivos do rótulo `FONTE_TEXTO` “Do add-on completo”, `tests/ajustes_unificar.c` sobre armazenamento e o stub de telemetria de `tests/login418_rede.c`. Elas ficam para as fatias próprias; `login418` passou sem o stub.
-- Evidência visual host: 15 capturas 1920×1080 incorporadas nas PRs (8 convite/pareamento, 5 player/seletor, 2 consentimento geral Sense). Continua bloqueado antes de merge: revisão visual humana de foco/Voltar/movimento, capturas antes/depois e estados adicionais de teclado/pareamento/envio de falas/falha/cota, macOS, FPS/TV real, QR físico, controle pareado, vídeo longo/saltos e troca de perfil.
+- Evidência visual host: 15 capturas 1920×1080 incorporadas nas PRs (8 convite/pareamento, 5 player/seletor, 2 consentimento geral Sense). Bob respondeu **“aprovado”** em 2026-12-29 01:16 UTC depois de ser questionado explicitamente sobre os dois heads; `VEREDITO OK` visual foi registrado na #1506 para `fade6099b` e na #1508 para `565bec059`. Continua bloqueado antes de merge: capturas antes/depois e estados adicionais de teclado/pareamento/envio de falas/falha/cota podem ajudar, mas o bloqueio obrigatório agora é macOS, FPS/TV real, QR físico, controle pareado, vídeo longo/saltos e troca de perfil. Se um head mudar, o veredito daquele head deixa de valer.
 - Ordem recomendada depois dos gates: #1506 → #1508 → #1470. A cruza #1470 em 32 arquivos e combina limpo; a pilha cruza 34 e conflita nas 31 tabelas entre as chaves “A tradução…” e “A transmissão oficial é de %s.”. Quem entrar depois precisa rebase semântico preservando as três chaves ordenadas, revisão dos hunks automáticos de `app/player` e revalidação.
 
 ### Rodada Fusion/API — 2026-12-28 22:55 UTC
