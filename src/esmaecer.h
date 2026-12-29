@@ -68,6 +68,8 @@ void  esmaecer_protetor_publicador(void (*publicar)(void));
 // age se passar (KEYDOWN, clique). Devolve 1 se o evento deve ser engolido (a
 // primeira tecla que acorda a tela, e a repeticao dela logo depois).
 int   esmaecer_entrada(unsigned agora, int consumivel);
+// Serial monotonico dos eventos de pessoa; quadro/reinicio nao incrementam.
+unsigned esmaecer_entrada_geracao(void);
 // Uma vez por quadro. `reproduzindo` = video tocando de verdade agora.
 void  esmaecer_quadro(unsigned agora, float dt, int reproduzindo);
 int   esmaecer_estagio(void);     // estagio ALVO atual

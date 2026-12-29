@@ -74,6 +74,7 @@ extern __attribute__((weak)) int player_pediu_farol_acao(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "descanso.h"
+#include "esmaecer.h"
 #include "iconeapp.h"
 #include "logoapp.h"
 #include "registro.h"
@@ -6616,7 +6617,7 @@ static int spotPode(void) {
 // ASSISTIR assíncrono: Perfil, Diário, Sense e deep link abrem a página e já
 // tocam. Fora do catálogo, espera o título chegar; se demorar, fica só a página.
 static void tocarPagina(int t, int e, int inicio);
-static struct { char id[64], tipo[12]; long tmdb; int t, e, inicio; Uint32 desde; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
+static struct { char id[64], tipo[12]; long tmdb; int t, e, inicio; Uint32 desde; unsigned entrada; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
 
 static void tocarQuandoLimpar(void) {
   memset(&tocarQuando, 0, sizeof tocarQuando);
@@ -6628,9 +6629,9 @@ static int tocarQuandoExpirou(void) {
 
 static int tocarQuandoBate(const CatItem *c) {
   if (!c || !tocarQuando.id[0]) return 0;
+  if (tocarQuando.tipo[0] && strcmp(c->tipo, tocarQuando.tipo)) return 0;
   if (!strcmp(c->imdb, tocarQuando.id)) return 1;
-  return tocarQuando.tmdb > 0 && c->tmdb == tocarQuando.tmdb &&
-         (!tocarQuando.tipo[0] || !strcmp(c->tipo, tocarQuando.tipo));
+  return tocarQuando.tmdb > 0 && c->tmdb == tocarQuando.tmdb;
 }
 
 // detalheAntes marca navegação manual depois do pedido: a conclusão ainda pode
@@ -6639,7 +6640,10 @@ static int tocarQuandoAplicar(const CatItem *c, int detalheAntes, int detalheAbe
   if (!tocarQuando.id[0]) return 0;
   if (tocarQuandoExpirou()) { tocarQuandoLimpar(); return 0; }
   if (!tocarQuandoBate(c)) return 0;
-  if (detalheAntes) { tocarQuandoLimpar(); return 0; }
+  if (detalheAntes || esmaecer_entrada_geracao() != tocarQuando.entrada) {
+    tocarQuandoLimpar();
+    return 0;
+  }
   if (!detalheAberto) return 0;
   tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
   tocarQuandoLimpar();
@@ -6726,6 +6730,7 @@ static void deeplinkAbrir(const DeepLink *d) {
       tocarQuando.e = d->episodio;
       tocarQuando.inicio = 0;
       tocarQuando.desde = SDL_GetTicks();
+      tocarQuando.entrada = esmaecer_entrada_geracao();
     }
     if (d->imdb[0]) desc_pedir_titulo(d->imdb);
     else desc_pedir_titulo_tmdb(d->tmdb, d->serie ? "tv" : "movie");
@@ -8277,6 +8282,7 @@ static void tocarPorId(const char *id, int t, int e, int inicio) {
   snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", base);
   tocarQuando.t = t; tocarQuando.e = e; tocarQuando.inicio = inicio;
   tocarQuando.desde = SDL_GetTicks();
+  tocarQuando.entrada = esmaecer_entrada_geracao();
   desc_pedir_titulo(base);
 }
 
@@ -8328,6 +8334,7 @@ static void pecaTocar(const PecaItem *e, const PecaItem *obra, int t, int ep) {
   snprintf(tocarQuando.tipo, sizeof tocarQuando.tipo, "%s", o->tipo == PI_FILME ? "movie" : "series");
   tocarQuando.t = t; tocarQuando.e = ep; tocarQuando.inicio = 0;
   tocarQuando.desde = SDL_GetTicks();
+  tocarQuando.entrada = esmaecer_entrada_geracao();
 }
 static void pecaSalvar(const PecaResposta *r) {
   int i, n = r->tipo == PCT_CARTAZES ? r->nItens : 0, falta = 0;
