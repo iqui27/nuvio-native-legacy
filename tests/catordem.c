@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include "catordem.h"
 
 static int falhas;
@@ -43,17 +44,23 @@ static void unir(const char *const *locais, int n, char *dst, size_t tam) {
 
 // #203: leitor em outro fio enquanto catordem_ler reescreve. Cada chave lida
 // tem de ser inteira (uma das duas formas), nunca metade de uma e outra.
-static volatile int rodando;
-static volatile int corrompido;
+static atomic_int rodando;
 static void *leitor(void *u) {
-  (void)u;
-  while (rodando) {
+  static const char *a[] = {"aaa_movie_1", "aaa_movie_2", "aaa_movie_3"};
+  static const char *b[] = {"bbb_movie_1", "bbb_movie_2"};
+  int *corrompido = u;
+  do {
     int n = catordem_n(), i;
+    if (n != 2 && n != 3) {
+      *corrompido = 1;
+      break;
+    }
     for (i = 0; i < n; i++) {
       const char *c = catordem_chave(i);
-      if (c[0] && strncmp(c, "aaa_movie_", 10) && strncmp(c, "bbb_movie_", 10)) corrompido = 1;
+      // A lista pode encolher entre n() e chave(2).
+      if (strcmp(c, a[i]) && strcmp(c, i == 2 ? "" : b[i])) *corrompido = 1;
     }
-  }
+  } while (rodando);
   return NULL;
 }
 
@@ -208,12 +215,24 @@ int main(void) {
   { pthread_t t; int k;
     const char *A = "[{\"settings_json\":{\"catalog_order_keys\":[\"aaa_movie_1\",\"aaa_movie_2\",\"aaa_movie_3\"]}}]";
     const char *B = "[{\"settings_json\":{\"catalog_order_keys\":[\"bbb_movie_1\",\"bbb_movie_2\"]}}]";
+    // A migracao guarda varias chaves antes de usa-las. Duas publicacoes
+    // reaproveitam a bancada original, mesmo sem depender do escalonador.
+    catordem_ler(A);
+    const char *primeira = catordem_chave(0);
+    const char *segunda = catordem_chave(1);
+    catordem_ler(B);
+    catordem_ler("{\"catalog_order_keys\":[\"ccc_movie_1\",\"ccc_movie_2\"]}");
+    confereTexto("primeira chave retida", primeira, "aaa_movie_1");
+    confereTexto("segunda chave retida", segunda, "aaa_movie_2");
+    catordem_ler(B);
+    int corrompido = 0;
     rodando = 1;
-    pthread_create(&t, NULL, leitor, NULL);
-    for (k = 0; k < 20000; k++) catordem_ler(k & 1 ? A : B);
+    if (pthread_create(&t, NULL, leitor, &corrompido)) return 1;
+    for (k = 0; k < 20000; k++) catordem_ler(k & 1 ? B : A);
     rodando = 0;
-    pthread_join(t, NULL);
+    if (pthread_join(t, NULL)) return 1;
     confere("nenhuma chave lida pela metade", corrompido, 0);
+    confereTexto("outro leitor preserva a primeira chave", primeira, "aaa_movie_1");
   }
 
   printf("\n%s\n", falhas ? "FALHOU" : "PASSOU");
