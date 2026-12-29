@@ -37,6 +37,14 @@ Cima/Baixo andam entre as partes da tela antes de trocar de tela.
   cena mostra uma arte do título, que não é a do capítulo.
 - Os capítulos são gravados mesmo com a fileira de capítulos do player desligada.
 
+## Preview de TV no Mac (mpv)
+
+- Capítulos (`video_mpv.c`) e prévia de 30 s (`musicaui.c`) funcionam; o app de
+  desktop (`NV_DESKTOP_UI`) continua sem prévia.
+- Trailer não toca no Mac (`trailer_suportado`): testar na TV.
+- O reflexo do foco (`movfoco.h`) mudou para o app inteiro: agora segue o canto
+  da peça.
+
 ## Pendências
 
 - Testar em TV: desempenho do fundo borrado e das telas com muitas imagens, e a
