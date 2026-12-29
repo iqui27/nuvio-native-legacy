@@ -4351,6 +4351,12 @@ int ajustes_cor_viva(void) {
        : valor[AJ_TEMA] == AJ_TEMA_TEXTURA_SUTIL ? CORVIVA_TEXTURA_SUTIL
        : CORVIVA_DESLIGADA;
 }
+// A cor vem da logo ou da arte e o botao a passa pela receita unica
+// (acetinado.h). Os acentos fixos e o Tom claro ficam como sao.
+int ajustes_cor_receita(void) {
+  int m = ajustes_cor_viva();
+  return m != CORVIVA_DESLIGADA && m != CORVIVA_SIMPLES_CLARO;
+}
 int ajustes_cor_logo(void) { return lig(AJ_COR_LOGO); }
 // Lida por todo desenho de painel/pilula/foco (uma comparacao): so o visual
 // muda, nenhum layout, e desligada nada do desenho antigo e tocado.

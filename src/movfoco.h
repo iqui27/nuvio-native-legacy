@@ -144,10 +144,11 @@ static inline unsigned movfoco_cor(float r, float g, float b, float a) {
 // a cor muda; enquanto ela troca com a arte, uma vez por quadro.
 static inline const Acetinado *movfoco_acento(void) {
   static Acetinado o; static float de[3] = { -1, -1, -1 }; static int fam = -1;
+  int viva = ajustes_cor_receita();
   float r, g, b; int clara;
   ajustes_acento(&r, &g, &b);
   clara = ajustes_acento_tinta(NULL, NULL, NULL) <= 0.5f;
-  if (r != de[0] || g != de[1] || b != de[2] || clara != fam) { de[0] = r; de[1] = g; de[2] = b; fam = clara; o = acetinado(r, g, b, clara); }
+  if (r != de[0] || g != de[1] || b != de[2] || (clara | viva << 1) != fam) { de[0] = r; de[1] = g; de[2] = b; fam = clara | viva << 1; o = acetinado(r, g, b, clara, viva); }
   return &o;
 }
 // A TINTA SOBRE O ACENTO (dono, 25/12: "a cor da letra ser dinamica"): clara em

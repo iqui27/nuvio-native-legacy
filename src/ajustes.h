@@ -311,6 +311,7 @@ int ajustes_acento_entrada(int modo);
 // ajustes_aplicar_blob / ajustes_mesclar_blob) — como os seis acentos fixos
 // novos de 03/10, que o app web ainda nao tem.
 int  ajustes_cor_viva(void);
+int  ajustes_cor_receita(void);   // 1 = o botao usa a receita unica (acetinado.h)
 // "Cor da logo": 1 = com tema dinamico, o destaque sai do logo do titulo.
 int  ajustes_cor_logo(void);
 // "Interface de vidro" (local, desligada de fabrica): 1 = paineis translucidos

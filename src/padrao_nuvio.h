@@ -120,7 +120,7 @@ static inline const PnCor *pn_cor(void) {
   if (r != de[0] || g != de[1] || b != de[2]) {
     float mx = fmaxf(r, fmaxf(g, b)), mn = fminf(r, fminf(g, b));
     de[0] = r; de[1] = g; de[2] = b;
-    o.forte = acetinado(r, g, b, 0);
+    o.forte = acetinado(r, g, b, 0, 0);       // icone sobre o branco: sempre o degrau escuro
     o.cor = mx - mn > .08f;               // branco e grafite nao tem cor para assinar
   }
   return &o;

@@ -124,9 +124,11 @@ static inline unsigned cbRgb(const float *c, float a) {
 static inline const Acetinado *cbAcet(void) {
   static Acetinado m;
   static float de[3] = { -1, -1, -1 };
+  static int receita = -1;
   float c[3];
+  int viva = ajustes_cor_receita();
   ajustes_acento(&c[0], &c[1], &c[2]);
-  if (memcmp(c, de, sizeof c)) { m = acetinado(c[0], c[1], c[2], tintafoco_contraste(0xFFFFFFFFu) < 2.6f); memcpy(de, c, sizeof c); }
+  if (memcmp(c, de, sizeof c) || viva != receita) { m = acetinado(c[0], c[1], c[2], tintafoco_contraste(0xFFFFFFFFu) < 2.6f, viva); memcpy(de, c, sizeof c); receita = viva; }
   return &m;
 }
 // A letra acompanha o material: branca no forte, escura no claro. Vira no meio.
