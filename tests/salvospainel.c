@@ -48,7 +48,8 @@ static void confere(const char *o_que, int obtido, int esperado) {
 
 static int podeParar = 1;
 static unsigned char *mascara;
-static void homeFundo(void *ctx) { (void)ctx; home_desenhar(SDL_GetTicks()); }
+static unsigned homeDesenhos;
+static void homeFundo(void *ctx) { homeDesenhos++; (void)ctx; home_desenhar(SDL_GetTicks()); }
 
 static void quadro(SDL_Window *w) {
   SDL_PumpEvents();
@@ -68,6 +69,18 @@ static void quadro(SDL_Window *w) {
 static void quadros(SDL_Window *w, int n) {
   int i;
   for (i = 0; i < n; i++) { quadro(w); SDL_GL_SwapWindow(w); }
+}
+// Ate a fila de arte esvaziar: textura que chega entre dois quadros mudaria a imagem.
+static void assentarArte(SDL_Window *w) {
+  int quietos = 0, voltas = 0;
+  while (quietos < 30 && voltas++ < 3000) {
+    int it = 0, pend = 0, q = 0; long by = 0, bq = 0;
+    tex_upl_n = 0;
+    quadro(w); SDL_GL_SwapWindow(w);
+    tex_estatisticas(&it, &pend, &by, &q, &bq);
+    quietos = (pend == 0 && tex_upl_n == 0) ? quietos + 1 : 0;
+    SDL_Delay(2);
+  }
 }
 static void tecla(SDL_Keycode k) {
   SDL_Event e;
@@ -98,6 +111,7 @@ static void montar(int deslocamento) {
       snprintf(c->titulo, sizeof c->titulo, "Titulo %d", t);
       snprintf(c->poster, sizeof c->poster, "deploy/app/art/%02d.jpg", t % 40);
       snprintf(c->backdrop, sizeof c->backdrop, "deploy/app/art/%02d.jpg", (t + 7) % 40);
+      snprintf(c->logo, sizeof c->logo, "deploy/app/art/%02d.jpg", (t + 13) % 40);
       if (f == 0 && i < 12) { c->progresso = 20 + i; c->restanteMin = 30; }
     }
   }
@@ -124,7 +138,13 @@ int main(void) {
   if (!dir || !dir[0]) { printf("NUVIO_DADOS ausente; recusando\n"); return 2; }
   dados_iniciar(dir);
   if (strcmp(dados_dir(), dir)) { printf("dados_dir() != NUVIO_DADOS; recusando\n"); return 2; }
+  dados_gravar("aparencia-20.txt", "1\n");   // sem a migracao da 2.0 reescrever vidroLocal
+  { char caminho[700]; FILE *f;
+    snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dir);
+    f = fopen(caminho, "w"); assert(f);
+    fprintf(f, "performanceAutoVersaoLocal 1\nvidroLocal 1\n"); fclose(f); }
   ajustes_dir(dir);
+  ajustes_teste_vidro_env();   // NUVIO_SHOT_VIDRO_* cobre os dois materiais da Dock
 
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
   assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) == 0);
@@ -150,12 +170,16 @@ int main(void) {
   glViewport(0, 0, 1920, 1080);
   gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar());
+  printf("material: vidro=%d desfoque=%d\n", ajustes_vidro(), gfx_modal_blur_possivel());
   assert(txt_iniciar("deploy/app", 1));
   tex_iniciar(192);
   gfx_icones_dir("deploy/app/art");
   confere("o FBO do fundo parado existe", gfx_snap_iniciar(1920, 1080), 1);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
   assert(home_iniciar("deploy/app/art"));
+#ifdef NV_SHOT_HOOKS
+  home_teste_carrossel_parado(1);   // a copia da abertura compara com a mesma Home parada
+#endif
   salvos_iniciar();
   montar(0);
   printf("catalogo: %d itens\n", cat_n());
@@ -266,14 +290,37 @@ int main(void) {
   montar(3);   // a descoberta republicou: fileiras novas por baixo
   quadros(w, 5);
   confere("catalogo trocado: copia refeita uma vez", spainel_n_fundos() - f0, 1);
-  f0 = spainel_n_fundos();
   spainel_fechar();
   quadros(w, 30);
-  spainel_abrir();
+  assentarArte(w);
+  f0 = spainel_n_fundos();
+  { unsigned h0 = homeDesenhos;
+    spainel_abrir();
+    quadros(w, 18);
+    confere("entrando: nenhuma copia nova do fundo parado", spainel_n_fundos() - f0, 0);
+    confere("entrando: a home e pintada uma vez para a copia", (int)(homeDesenhos - h0), 1); }
+  quadros(w, 2);
+  // A copia tirada no comeco da abertura fica: nada e pintado de novo na chegada, e ela
+  // tem de mostrar o mesmo que a Home desenhada direto (menos o que nela anima sozinho).
+  confere("entrada terminada: a copia da abertura serve", spainel_n_fundos() - f0, 0);
+  { unsigned char *a, *b; int k, difs = 0;
+    quadro(w); a = ler(); SDL_GL_SwapWindow(w);
+    podeParar = 0; quadro(w); b = ler(); SDL_GL_SwapWindow(w); podeParar = 1;
+    for (k = 0; k < 1920 * 1080 * 4; k++) if ((k & 3) != 3 && abs(a[k] - b[k]) > 2) difs++;
+    printf("  canais acima de 2 na copia da abertura: %d\n", difs);
+    if (getenv("NV_DUMP")) { int d;
+      for (d = 0; d < 2; d++) { char nome[256]; FILE *f;
+        snprintf(nome, sizeof nome, "%s/copia%d.rgba", getenv("NV_DUMP"), d);
+        if ((f = fopen(nome, "wb"))) { fwrite(d ? b : a, 1, 1920 * 1080 * 4, f); fclose(f); } } }
+    confere("copia da abertura igual ao desenho direto (menos de 5 por cento)", difs < 1920 * 1080 * 3 / 20, 1);
+    free(a); free(b); }
+  // Fechando, a copia segue na tela ate alguem mexer na Home.
   quadros(w, 5);
-  confere("entrando: o fundo ainda e desenhado direto", spainel_n_fundos() - f0, 0);
-  quadros(w, 30);
-  confere("entrada terminada: pintado de novo", spainel_n_fundos() - f0, 1);
+  { unsigned h0;
+    spainel_fechar(); quadros(w, 1); h0 = homeDesenhos; quadros(w, 3);
+    confere("fechando: a home nao e redesenhada", (int)(homeDesenhos - h0), 0);
+    spainel_entrada_fora(); h0 = homeDesenhos; quadros(w, 3);
+    confere("tecla no meio do fechamento: a home volta viva", (int)(homeDesenhos - h0), 3); }
 
   printf("\n%s\n", falhas ? "FALHOU" : "PASSOU");
   SDL_GL_DeleteContext(gl);
