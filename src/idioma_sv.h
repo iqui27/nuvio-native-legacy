@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Påminnelse borttagen"),
   T("Lembrete de %s ativo", "Påminnelse för %s på"),
   T("Lembrete de programa", "Programpåminnelse"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Påminnelse på"),
   T("Lembrete marcado  ·  OK cancela", "Påminnelse inställd  ·  OK avbryter"),
   T("Lembrete marcado para %s: %s.", "Påminnelse inställd till %s: %s."),

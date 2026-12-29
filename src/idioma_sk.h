@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Pripomienka odstránená"),
   T("Lembrete de %s ativo", "Pripomienka pre %s zapnutá"),
   T("Lembrete de programa", "Pripomenutie relácie"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Pripomenutie zapnuté"),
   T("Lembrete marcado  ·  OK cancela", "Pripomienka nastavená  ·  OK zruší"),
   T("Lembrete marcado para %s: %s.", "Pripomienka na %s: %s."),

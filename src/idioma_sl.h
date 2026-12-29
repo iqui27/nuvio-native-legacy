@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Opomnik odstranjen"),
   T("Lembrete de %s ativo", "Opomnik za %s vklopljen"),
   T("Lembrete de programa", "Opomnik za oddajo"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Opomnik vklopljen"),
   T("Lembrete marcado  ·  OK cancela", "Opomnik nastavljen  ·  OK prekliče"),
   T("Lembrete marcado para %s: %s.", "Opomnik za %s: %s."),

@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Emlékeztető eltávolítva"),
   T("Lembrete de %s ativo", "Emlékeztető bekapcsolva: %s"),
   T("Lembrete de programa", "Műsor-emlékeztető"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Emlékeztető bekapcsolva"),
   T("Lembrete marcado  ·  OK cancela", "Emlékeztető beállítva  ·  OK törli"),
   T("Lembrete marcado para %s: %s.", "Emlékeztető beállítva erre: %s, %s."),

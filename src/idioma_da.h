@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Påmindelse fjernet"),
   T("Lembrete de %s ativo", "Påmindelse for %s til"),
   T("Lembrete de programa", "Programpåmindelse"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Påmindelse til"),
   T("Lembrete marcado  ·  OK cancela", "Påmindelse sat  ·  OK annullerer"),
   T("Lembrete marcado para %s: %s.", "Påmindelse sat til %s: %s."),

@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Η υπενθύμιση αφαιρέθηκε"),
   T("Lembrete de %s ativo", "Ενεργή υπενθύμιση: %s"),
   T("Lembrete de programa", "Υπενθύμιση εκπομπής"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Η υπενθύμιση είναι ενεργοποιημένη"),
   T("Lembrete marcado  ·  OK cancela", "Η υπενθύμιση ορίστηκε  ·  το OK ακυρώνει"),
   T("Lembrete marcado para %s: %s.", "Υπενθύμιση για τις %s: %s."),

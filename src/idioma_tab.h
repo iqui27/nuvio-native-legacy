@@ -7800,6 +7800,7 @@
   { "Lembrete cancelado", "Reminder removed" },
   { "Lembrete de %s ativo", "Reminder for %s on" },
   { "Lembrete de programa", "Program reminder" },
+  { "Lembrete desligado", "Reminder off" },
   { "Lembrete ligado", "Reminder on" },
   { "Lembrete marcado  ·  OK cancela", "Reminder set  ·  OK cancels" },
   { "Lembrete marcado para %s: %s.", "Reminder set for %s: %s." },

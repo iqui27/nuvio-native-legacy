@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Нагадування скасовано"),
   T("Lembrete de %s ativo", "Нагадування про %s увімкнено"),
   T("Lembrete de programa", "Нагадування про передачу"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Нагадування ввімкнено"),
   T("Lembrete marcado  ·  OK cancela", "Нагадування встановлено  ·  OK — скасувати"),
   T("Lembrete marcado para %s: %s.", "Нагадування на %s: %s."),

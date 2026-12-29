@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "أُزيل التذكير"),
   T("Lembrete de %s ativo", "تذكير %s مفعل"),
   T("Lembrete de programa", "تذكير بالبرنامج"),
+  T("Lembrete desligado", "التذكير متوقف"),
   T("Lembrete ligado", "تشغيل التذكير"),
   T("Lembrete marcado  ·  OK cancela", "ضُبط التذكير  ·  OK يلغيه"),
   T("Lembrete marcado para %s: %s.", "ضبط تذكير عند %s: %s."),

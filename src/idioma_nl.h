@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Herinnering verwijderd"),
   T("Lembrete de %s ativo", "Herinnering voor %s aan"),
   T("Lembrete de programa", "Programmaherinnering"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Herinnering aan"),
   T("Lembrete marcado  ·  OK cancela", "Herinnering ingesteld  ·  OK annuleert"),
   T("Lembrete marcado para %s: %s.", "Herinnering ingesteld voor %s: %s."),

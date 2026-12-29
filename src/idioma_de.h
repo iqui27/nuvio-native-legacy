@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Erinnerung entfernt"),
   T("Lembrete de %s ativo", "Erinnerung für %s an"),
   T("Lembrete de programa", "Sendungserinnerung"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Erinnerung an"),
   T("Lembrete marcado  ·  OK cancela", "Erinnerung gesetzt  ·  OK bricht ab"),
   T("Lembrete marcado para %s: %s.", "Erinnerung für %s eingestellt: %s."),

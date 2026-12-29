@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "リマインダーを解除しました"),
   T("Lembrete de %s ativo", "%sのリマインダーを設定中"),
   T("Lembrete de programa", "番組の通知"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "リマインダーオン"),
   T("Lembrete marcado  ·  OK cancela", "リマインダー設定済み  ·  OK で解除"),
   T("Lembrete marcado para %s: %s.", "%sにリマインダーを設定しました：%s。"),

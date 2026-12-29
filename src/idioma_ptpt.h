@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Lembrete removido"),
   T("Lembrete de %s ativo", "Lembrete de %s ativo"),
   T("Lembrete de programa", "Lembrete de programa"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Lembrete ativado"),
   T("Lembrete marcado  ·  OK cancela", "Lembrete definido  ·  OK cancela"),
   T("Lembrete marcado para %s: %s.", "Lembrete marcado para %s: %s."),

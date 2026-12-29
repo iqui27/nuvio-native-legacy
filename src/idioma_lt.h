@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Priminimas pašalintas"),
   T("Lembrete de %s ativo", "Priminimas apie %s įjungtas"),
   T("Lembrete de programa", "Laidos priminimas"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Priminimas įjungtas"),
   T("Lembrete marcado  ·  OK cancela", "Priminimas nustatytas  ·  OK atšaukia"),
   T("Lembrete marcado para %s: %s.", "Priminimas nustatytas %s: %s."),

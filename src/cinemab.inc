@@ -1827,7 +1827,15 @@ static int cbReaTecla(SDL_Keycode k, int ok) {
       char id[64];
       idbase_copiar(chave, id, sizeof id);
       agenda_alternar_lembrete(id);
-    } else reacao_nota_definir(chave, dethero_nota_valor(cbReaFoco));
+      ilha_avisar("reacao", ILHA_OK, agenda_lembrete(id) ? "aj_bell-f" : "aj_bell-off",
+                  i18n(agenda_lembrete(id) ? "Lembrete ligado" : "Lembrete desligado"), 3000u, 0);
+    } else {
+      static const char *const CHEIO[3] = { "aj_heart-f", "aj_thumbs-up-f", "aj_thumbs-down-f" };
+      char t[96];
+      reacao_nota_definir(chave, dethero_nota_valor(cbReaFoco));
+      snprintf(t, sizeof t, i18n("Sua reação: %s"), i18n(CB_REA_ROT[cbReaFoco]));
+      ilha_avisar("reacao", ILHA_OK, CHEIO[cbReaFoco], t, 3000u, 0);
+    }
     return 1;
   }
   return ok ? 1 : 0;

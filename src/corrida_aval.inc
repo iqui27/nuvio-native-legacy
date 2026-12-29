@@ -97,7 +97,9 @@ static void cbCorAvPrata(const char *s, float x, float y, float inicio, float a)
       float metal = anim_mistura(anim_mistura(1.0f, m[k], 0.24f), 1.0f, onda);
       c[k] = anim_mistura(metal, 1.0f, sh);
     }
-    ant = gfx_recorte_dentro(x + w * (float)i / N, y - 8.0f, w / N + 0.5f, 196.0f);
+    // Bordas em px inteiros com 2 de sobra: o recorte arredonda e abria riscos.
+    { float x0 = floorf(x - 4.0f + (w + 8.0f) * (float)i / N), x1 = floorf(x - 4.0f + (w + 8.0f) * (float)(i + 1) / N);
+      ant = gfx_recorte_dentro(x0, y - 8.0f, x1 - x0 + 2.0f, 196.0f); }
     cbCorAvRola(TXT_V2_NUM150, s, c, x, y, inicio, a);
     gfx_recorte_voltar(ant);
   }

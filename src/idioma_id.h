@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Pengingat dihapus"),
   T("Lembrete de %s ativo", "Pengingat %s aktif"),
   T("Lembrete de programa", "Pengingat acara"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Pengingat aktif"),
   T("Lembrete marcado  ·  OK cancela", "Pengingat diatur  ·  OK membatalkan"),
   T("Lembrete marcado para %s: %s.", "Pengingat dijadwalkan untuk %s: %s."),

@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Memento anulat"),
   T("Lembrete de %s ativo", "Memento pentru %s activ"),
   T("Lembrete de programa", "Memento pentru emisiune"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Memento activat"),
   T("Lembrete marcado  ·  OK cancela", "Memento setat  ·  OK anulează"),
   T("Lembrete marcado para %s: %s.", "Memento setat pentru %s: %s."),

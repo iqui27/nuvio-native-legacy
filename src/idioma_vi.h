@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Đã xóa nhắc nhở"),
   T("Lembrete de %s ativo", "Đã bật nhắc cho %s"),
   T("Lembrete de programa", "Nhắc chương trình"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Bật lời nhắc"),
   T("Lembrete marcado  ·  OK cancela", "Đã đặt nhắc nhở  ·  OK để hủy"),
   T("Lembrete marcado para %s: %s.", "Đã đặt lời nhắc vào lúc %s: %s."),

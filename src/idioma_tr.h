@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "Hatırlatıcı kaldırıldı"),
   T("Lembrete de %s ativo", "%s hatırlatıcısı açık"),
   T("Lembrete de programa", "Program hatırlatıcısı"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "Hatırlatma açık"),
   T("Lembrete marcado  ·  OK cancela", "Hatırlatıcı kuruldu  ·  OK iptal eder"),
   T("Lembrete marcado para %s: %s.", "Hatırlatıcı %s için ayarlandı: %s."),

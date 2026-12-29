@@ -7800,6 +7800,7 @@
   T("Lembrete cancelado", "提醒已取消"),
   T("Lembrete de %s ativo", "%s 的提醒已开启"),
   T("Lembrete de programa", "节目提醒"),
+  T("Lembrete desligado", ""),
   T("Lembrete ligado", "提醒开启"),
   T("Lembrete marcado  ·  OK cancela", "已设置提醒  ·  按确定键取消"),
   T("Lembrete marcado para %s: %s.", "已设置 %s 的提醒：%s。"),

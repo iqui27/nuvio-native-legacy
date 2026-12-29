@@ -233,8 +233,18 @@ static void cbCorReacoes(float a) {
   cbCorReaX = x;
   for (i = 0; i < DETHERO_NOTA_N; i++) {
     int marcado = i == DETHERO_NOTA_SINO ? agenda_lembrete(ci->imdb) : nota > 0 && dethero_nota_item(nota) == i;
-    cbCorBotao(x, 126.0f, CB_REA_ICO[i], i18n(CB_REA_ROT[i]), foco_vivo(&dono, i, cbZona == CR_REACOES && cbReaFoco == i), a);
-    if (marcado) gfx_anel((GfxRect){ x, 126.0f, w[i], BT_FINO }, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_GLASS_FG_88), a);
+    { static const char *const CHEIO[DETHERO_NOTA_N] = { "aj_heart-f", "aj_thumbs-up-f", "aj_thumbs-down-f", "aj_bell-f" };
+      float f = foco_vivo(&dono, i, cbZona == CR_REACOES && cbReaFoco == i);
+      cbCorBotao(x, 126.0f, marcado ? CHEIO[i] : CB_REA_ICO[i], i18n(CB_REA_ROT[i]), f, a);
+      if (marcado && f < 0.99f) {   // com o foco o botao ja e o acetinado do destaque
+        const Acetinado *m = cbAcet();
+        const float p[2] = { 0, 1 };
+        float am = a * (1.0f - anim_clamp(f, 0.0f, 1.0f));
+        unsigned c[2] = { cbRgb(m->cima, am), cbRgb(m->baixo, am) }, tinta = cbRgb(m->tinta, 1.0f);
+        gfx_degrade((GfxRect){ x, 126.0f, w[i], BT_FINO }, BT_FINO * 0.5f, 0, 2, p, c);
+        movfoco_icone((GfxRect){ x + 16.0f, 126.0f + (BT_FINO - 19.0f) * 0.5f, 19.0f, 19.0f }, CHEIO[i], GFX_TOK_RGB(tinta), am, 0.0f, 0);
+        cbTexto(TXT_CB_20B, i18n(CB_REA_ROT[i]), tinta, x + 43.0f, 126.0f + (BT_FINO - 24.0f) * 0.5f, am);
+      } }
     x += w[i] + 12.0f;
   }
 }
@@ -860,7 +870,7 @@ static void cbCorEpisodios(float a) {
 static int cbCorComposta(int s) {
   if (!cbCorrida()) return 0;
   switch (s) {
-    case CB_EPI: return cbFoE <= 0.0f;       // com a lista aberta vale a da Vitrine
+    case CB_EPI: return !cbFo;   // com a lista aberta vale a da Vitrine; ao fechar, a corrida volta na hora
     case CB_PROG: return cbCorProgMontar() >= 2;
     case CB_AVAL: case CB_SOBRE: case CB_COL: case CB_MUSICA: case CB_DET: return 1;
     default: return 0;
@@ -907,6 +917,7 @@ static void cbCorEntrar(int s, int dir) {
   cbZona = s == CB_PROG && dir > 0 ? CR_BOTOES : dir > 0 || s == CB_EPI || s == CB_SOBRE ? z[0] : z[n - 1];
   cbCorSel = -1; cbCorBot = 0;
 }
+static int cbCorMusCarregando(void);
 static int cbCorVertical(int s, SDL_Keycode k) {
   int z[4], n, i;
   if (!cbCorrida() || (k != SDLK_UP && k != SDLK_DOWN) || !cbCorComposta(s)) return 0;
@@ -914,6 +925,13 @@ static int cbCorVertical(int s, SDL_Keycode k) {
   // Episodios: a linha das temporadas tem as proprias teclas (cbEvento).
   if (s == CB_EPI && (cbEpNaTemp || (k == SDLK_UP && cbZona == CR_UNICA) || epVisiveis() < 1)) return 0;
   if (s == CB_AVAL) cbCorAvPulou = 1;
+  if (s == CB_MUSICA && cbZona == CR_CARDS) {
+    static MusAlbum al;
+    if (!cbMuAlbum(&al) && !cbCorMusCarregando()) {
+      if (k == SDLK_DOWN && cbCorReFoco + 1 < cbCorNRe()) { cbCorReFoco++; return 1; }
+      if (k == SDLK_UP && cbCorReFoco > 0) { cbCorReFoco--; return 1; }
+    }
+  }
   if (cbZona == CR_VISAO) {
     if (k == SDLK_DOWN && cbCorNRe() > 0) { cbZona = CR_CARDS; return 1; }
     return 0;
@@ -964,7 +982,7 @@ static int cbCorConteudo(int s, float a, float t) {
   if (s == CB_AVAL || s == CB_MUSICA) a *= 1.0f - anim_clamp(cbRwE, 0, 1);
   if (!cbSaindoConteudo) cbCorConferirZona(s);
   switch (s) {
-    case CB_EPI:    cbCorEpisodios(a); break;
+    case CB_EPI:    cbCorEpisodios(a * (1.0f - anim_clamp(cbFoE, 0.0f, 1.0f))); break;   // surge enquanto a lista recolhe
     case CB_PROG:   cbCorProg(a); break;
     case CB_AVAL:   cbCorAval(a, t); break;
     case CB_SOBRE:  cbCorSobre(a); break;
