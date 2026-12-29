@@ -59,6 +59,7 @@ int main(void) {
   filme("menos drama e mais comédia"); filme("more comedies please"); filme("mais terror"); filme("noite de cinema em família"); filme("hide and seek movie");
   filme("algo para relaxar"); filme("quero dormir vendo algo calmo"); filme("um clássico em preto e branco"); filme("aventura no espaço"); filme("tem algum filme do Nolan?");
   filme("quero uma maratona de séries"); filme("filmes com nota alta"); filme("algo rápido antes de dormir"); filme("mostrar trailers de Duna"); filme("mostra o elenco de Duna"); filme("show trailers"); filme("notas de Interestelar no IMDb"); filme("tocar Duna em 4K"); filme("continuar de onde parei"); filme("recomenda algo com carros");
+  filme("mais antigo"); filme("mais curto"); filme("menos assustador"); filme("lembra daquele filme do navio?");
   filme("O vídeo está travando");   // o diagnostico do player sabe mais
   // O servidor nao fala com o motor.
   { static const char J[] = "{\"ok\":1,\"intencao\":\"mudar_ajuste\",\"blocos\":[{\"tipo\":\"acao\",\"subtipo\":\"ajuste\",\"chave_ajuste\":\"@motor\",\"valor\":\"1 0 1\"}]}";
