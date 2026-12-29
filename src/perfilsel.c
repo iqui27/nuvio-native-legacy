@@ -63,6 +63,8 @@ extern float    p8_intro(const P8 *s, int order) P8_WEAK;
 extern void     p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) P8_WEAK;
 extern void     p8_veu_liberar(void) P8_WEAK;
 extern GLuint   avatar_store_textura(int indice) P8_WEAK;
+extern int      avatar_studio_cobre_tela(void) P8_WEAK;
+extern unsigned avatar_studio_reacao_perfil(int indice, Uint32 focoMs) P8_WEAK;
 extern int      layout_modo_mobile(void) P8_WEAK;
 extern GLuint   tex_obter_hero(const char *caminho) P8_WEAK;
 extern GLuint   tex_obter_logo_larg_qualquer(const char *caminho, float largLayout) P8_WEAK;
@@ -205,6 +207,8 @@ static float muralLuzTempo;
 // que sobrevive à reordenação da lista. O tile de criação tem chave própria.
 enum { PS_SEM_PERFIL = 0, PS_ADICIONAR = -1 };
 static int foco, chavePerfil;
+static int rostoFoco;
+static Uint32 rostoDesde;
 static int perfilNosSlots[CONTA_PERFIL_MAX];
 static Uint32 cargaDesde;
 static int aguardandoLista, cargaDemorada, loginFocado;
@@ -1419,6 +1423,7 @@ static int acaoDaCarga(void) {
 
 void perfilsel_iniciar(void) {
   int i;
+  rostoFoco = 0;
   gifReset();
 #ifdef NV_TOUCH_UI
   psToqueX = 0.0f; psToqueLivre = 0;
@@ -2442,8 +2447,18 @@ static void discoInicial(GfxRect r, const ContaPerfil *p, TxtEstilo estilo, floa
   perfis_ui_texto(txt_linha_bruta(estilo, ini, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255), r, op);
 }
 
+
+static GLuint rostoLocal(const ContaPerfil *p, int emFoco, Uint32 agora) {
+  GLuint foto = P8_TEM(avatar_store_textura) ? avatar_store_textura(p->indice) : 0;
+  if (foto && emFoco && rostoFoco == p->indice && P8_TEM(avatar_studio_reacao_perfil)) {
+    GLuint reacao = avatar_studio_reacao_perfil(p->indice, agora - rostoDesde);
+    if (reacao) return reacao;
+  }
+  return foto;
+}
+
 static void tilePerfil(GfxRect r, const ContaPerfil *p, int slot, float f, int focado, float a, Uint32 agora) {
-  GLuint avLocal = P8_TEM(avatar_store_textura) ? avatar_store_textura(p->indice) : 0;
+  GLuint avLocal = rostoLocal(p, focado && slot >= 0, agora);
   if (avLocal) {
     gfx_tex_aspect_atual = 0.0f;
     gfx_rect(r, avLocal, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f,
@@ -3018,7 +3033,7 @@ static void desenharP8(Uint32 agora, float a) {
 
     // Hierarquia: (1) avatar_store_textura -> (2) avatarUrl -> (3) iniciais
     GfxRect caixa = { ar.x, ar.y, ar.w, ar.h };
-    GLuint texLocal = P8_TEM(avatar_store_textura) ? avatar_store_textura(p->indice) : 0;
+    GLuint texLocal = rostoLocal(p, i == p8Cena.slot && !p8Cena.manage, agora);
     GLuint texUrl = texLocal ? 0 : texturaAvatar(caixa, p, i == p8Cena.slot && !p8Cena.manage);
     GLuint avTex = texLocal ? texLocal : texUrl;
     if (avTex) {
@@ -3311,6 +3326,13 @@ static void muralSeletor(float a) {
 
 void perfilsel_desenhar(Uint32 agora) {
   int reduzida = ajustes_animacoes_reduzidas(), modo = modoFundo();
+  const ContaPerfil *atual = perfis_item(p8Ativo ? p8Cena.slot : foco);
+  int indice = atual && !reduzida && !anim_politica_reduzida && !perfisedit_aberto() &&
+      !concluido && !preparando && pinDe < 0 && !(p8Ativo && p8Cena.manage) ? atual->indice : 0;
+  if (rostoFoco != indice) {
+    rostoFoco = indice;
+    rostoDesde = agora;
+  }
   float a = animEntrada, subida = reduzida ? 0 : (1 - a) * NV_MOTION_ENTER_DY;
   int acentoAnterior = ajustes_acento_entrada(AJ_ACENTO_ENTRADA_CONTRASTE);
   ponteiro_camada();
@@ -3321,6 +3343,13 @@ void perfilsel_desenhar(Uint32 agora) {
     // duas camadas ao mesmo tempo escureceria a imagem no meio da entrada.
     p8_veu_desenhar(&p8Cena, reduzida || anim_politica_reduzida, 1.0f);
     desenharMarcaTV(1.0f);
+    ajustes_acento_entrada(acentoAnterior);
+    return;
+  }
+
+  // Evita rasterizar e enviar o véu do seletor por baixo do Studio 3D.
+  if (perfisedit_em_studio() && P8_TEM(avatar_studio_cobre_tela) && avatar_studio_cobre_tela()) {
+    perfisedit_desenhar(agora);
     ajustes_acento_entrada(acentoAnterior);
     return;
   }
