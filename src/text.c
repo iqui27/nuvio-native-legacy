@@ -1258,6 +1258,25 @@ static Escrita escritaDe(Uint32 cp) {
 
 static int carregarFamilia(TxtFamilia familia);
 static void abrirEstiloCamada(TxtFamilia familia, int i);
+
+// TTF_GlyphIsProvided32 entrou na SDL_ttf 2.20; a C9 ainda roda a 2.0.14.
+// Nos alvos de TV esse simbolo nem entra no binario. Nos demais, consultar a
+// versao ligada antes de chamar evita um lookup dinamico fatal quando aparece
+// texto de addon com simbolo fora do BMP.
+static int glifoFornecido32(TTF_Font *fonte, Uint32 cp) {
+  static int tem32 = -1;
+  if (tem32 < 0) {
+    const SDL_version *v = TTF_Linked_Version();
+    tem32 = v && SDL_VERSIONNUM(v->major, v->minor, v->patch) >= SDL_VERSIONNUM(2, 20, 0);
+  }
+#if defined(NV_WEBOS) || defined(NV_TPK)
+  (void)tem32;
+  return cp < 0x10000 && TTF_GlyphIsProvided(fonte, (Uint16)cp);
+#else
+  if (tem32) return TTF_GlyphIsProvided32(fonte, cp);
+  return cp < 0x10000 && TTF_GlyphIsProvided(fonte, (Uint16)cp);
+#endif
+}
 static void camadaAtualizar(void);
 // Alvo de composicao do contorno da legenda (ver txt_desenhar_borda).
 static GfxMini bordaMini;
@@ -1279,7 +1298,7 @@ static int faltantes(TTF_Font *fonte, const char *s, Uint32 *primeiro) {
     p += tam;
     if (addonVerbatim) {
       // Provider symbols and supplementary letters need real coverage checks.
-      if (TTF_GlyphIsProvided32(fonte, cp)) continue;
+      if (glifoFornecido32(fonte, cp)) continue;
     } else {
       if (cp >= 0x10000 || decorativo(cp)) continue;
       if (TTF_GlyphIsProvided(fonte, (Uint16)cp)) continue;
@@ -2538,7 +2557,7 @@ static int addonRun(TxtEstilo style, TxtFamilia family, const char *p,
     // Só dobra no buffer de desenho, depois de tentar o glifo original.
     // n continua contando bytes da fonte do addon, mesmo se used avançar só um.
     char comum = 0;
-    if (cp >= 0x1D400 && cp <= 0x1D7FF && (!f || !TTF_GlyphIsProvided32(f, cp))) {
+    if (cp >= 0x1D400 && cp <= 0x1D7FF && (!f || !glifoFornecido32(f, cp))) {
       comum = nv_dobra_estilizada(cp);
       if (comum) f = addonFonteComum(family, style, cp, comum);
     }
