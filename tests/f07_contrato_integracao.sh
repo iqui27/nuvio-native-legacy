@@ -28,13 +28,13 @@ run_modo() {
   # Parte 1: Testes #1 e #2 (perfil.c)
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=1 -ffunction-sections -fdata-sections \
     -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
-    tests/f07_contrato_integracao.c "${GC[@]}" -pthread -lm -o "$TMP/p1_$modo"
+    tests/f07_contrato_integracao.c tests/pn_stubs.c "${GC[@]}" -pthread -lm -o "$TMP/p1_$modo"
   "$TMP/p1_$modo"
 
   # Parte 2: Teste #3 (diarioui.c + diario.c)
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=2 -ffunction-sections -fdata-sections \
     -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
-    tests/f07_contrato_integracao.c src/diario.c src/diarionomes.c src/jsw.c src/corviva.c \
+    tests/f07_contrato_integracao.c tests/pn_stubs.c src/diario.c src/diarionomes.c src/jsw.c src/corviva.c \
     src/dormiu.c src/diarioperfil.c tests/dados_ler_estado_stub.c \
     "${GC[@]}" -pthread -lm -o "$TMP/p2_$modo"
   "$TMP/p2_$modo"
@@ -45,28 +45,28 @@ run_modo() {
     -c tests/f07_contrato_integracao.c -o "$TMP/p3_hooks_$modo.o"
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=3 -ffunction-sections -fdata-sections \
     -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
-    tests/f07_contrato_integracao.c "$TMP/p3_hooks_$modo.o" src/conquistasregra.c src/conquista.c src/notasfilmes.c \
+    tests/f07_contrato_integracao.c tests/pn_stubs.c "$TMP/p3_hooks_$modo.o" src/conquistasregra.c src/conquista.c src/notasfilmes.c \
     "${GC[@]}" -pthread -lm -o "$TMP/p3_$modo"
   "$TMP/p3_$modo"
 
   # Parte 4: Teste #5 (travaui.c + trava.c)
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=4 -ffunction-sections -fdata-sections \
     -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
-    tests/f07_contrato_integracao.c src/trava.c src/dados.c src/js.c \
+    tests/f07_contrato_integracao.c tests/pn_stubs.c src/trava.c src/dados.c src/js.c \
     "${GC[@]}" -pthread -lm -o "$TMP/p4_$modo"
   "$TMP/p4_$modo"
 
   # Parte 5: Teste #6 (companion.c COMP_MOTOR_PURO)
   "$CC" -std=gnu11 -Isrc -DCOMP_MOTOR_PURO -DF07_INTEG_PARTE=5 -ffunction-sections -fdata-sections \
     -Wall -Wextra -Werror -Wno-unused-function -Wno-format-truncation "${extra[@]}" \
-    tests/f07_contrato_integracao.c src/companion.c src/js.c src/jsw.c \
+    tests/f07_contrato_integracao.c tests/pn_stubs.c src/companion.c src/js.c src/jsw.c \
     "${GC[@]}" -lm -o "$TMP/p5_$modo"
   "$TMP/p5_$modo"
 
   # Parte 6: Teste #7 (perfilsel.c + G-12 perfisedit.c)
   "$CC" -std=gnu11 -Isrc "${SDLF[@]}" -DF07_INTEG_PARTE=6 -ffunction-sections -fdata-sections \
     -Wall -Wextra -Werror -Wno-unused-function -Wno-deprecated-declarations "${extra[@]}" \
-    tests/f07_contrato_integracao.c "${GC[@]}" -pthread -lm -o "$TMP/p6_$modo"
+    tests/f07_contrato_integracao.c tests/pn_stubs.c "${GC[@]}" -pthread -lm -o "$TMP/p6_$modo"
   "$TMP/p6_$modo"
 }
 

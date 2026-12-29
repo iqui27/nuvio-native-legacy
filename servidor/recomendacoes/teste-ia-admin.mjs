@@ -1994,6 +1994,7 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   assert.equal(r3.ok, false);
   assert.equal(r3.status, 429);
   assert.equal(r3.erro_codigo, "limite_rpm_excedido");
+  assert.equal(r3.esperaS, 60);
   assert.equal(chamadasFetchRpm, 2, "3a chamada bloqueada por RPM nao pode atingir o fetch do provedor");
 
   await ctxBox1.flush();
@@ -2057,6 +2058,7 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   assert.equal(rTpm1.ok, false);
   assert.equal(rTpm1.status, 429);
   assert.equal(rTpm1.erro_codigo, "limite_tpm_excedido");
+  assert.equal(rTpm1.esperaS, 60);
   assert.equal(rTpm1.fallback_used, true);
   assert.deepEqual(hostsChamados, ["api.openai.com"], "fallback bloqueado por TPM nao pode chamar api.anthropic.com");
 
@@ -2073,6 +2075,7 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   });
   assert.equal(rTpm2.ok, false);
   assert.equal(rTpm2.erro_codigo, "limite_tpm_excedido");
+  assert.equal(rTpm2.esperaS, 60);
   assert.deepEqual(hostsChamados, ["api.openai.com"]);
 
   await ctxBox2.flush();
@@ -2118,7 +2121,24 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   // 3a chamada diferente (miss) -> bloqueada por limite_rpm_excedido (429) sem chamar fetch!
   const rt3 = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, { ...pedTrad, conjunto: "tr-rpm-miss", blocos: [{ id: "b1", texto: "Bye" }] }, hTrad, limitar, fetchTrad);
   assert.equal(rt3.status, 429);
+  assert.equal(rt3.headers.get("Retry-After"), "60");
   assert.equal(tradFetchCalls, 1);
+
+
+  // A primeira chamada sai da janela antes da segunda. O RPM volta aos 60s,
+  // mas os 15 tokens da segunda ainda ocupam a cota de 15 até os 77s.
+  const ctxDupla = criarCtx();
+  resetarLimitesTaxaParaTeste();
+  const dupla = (s, limite_tpm) => executarLlm({
+    env, ctx: ctxDupla.ctx, cfg: { ...cfgRpm, limite_tpm }, recurso: "farol_busca",
+    sistema: "s", usuario: "janela", agora: () => agoraFix() + s, fetchFn: fetchRpm,
+  });
+  assert.equal((await dupla(0, 100)).ok, true);
+  assert.equal((await dupla(17, 100)).ok, true);
+  assert.equal((await dupla(25, 15)).esperaS, 52);
+  assert.equal((await dupla(60, 15)).esperaS, 17);
+  assert.equal((await dupla(77, 15)).ok, true);
+  await ctxDupla.flush();
 });
 
 test("banco fora do ar: config, chaves, tarifas e auditoria avisam em vez de devolver padrao ou lista vazia, e nada e gravado", async (t) => {

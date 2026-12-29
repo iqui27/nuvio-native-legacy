@@ -127,6 +127,9 @@ int  perfis_precisa_escolher(void);
 // seguinte. Duas funcoes e nao duas copias da regra: esta e a regra, e
 // perfis_precisa_escolher() e ela mais a bandeira.
 int  perfis_sem_escolha(void);
+// A tela se dispensou por perfis_sem_escolha(): nao perguntar de novo enquanto
+// uma revalidacao da mesma identidade ainda nao respondeu.
+void perfis_sem_escolha_manter(void);
 // Device-local opt-in (Matis94, Nuvio_webOS_2.0.8.6): reuse an existing
 // unlocked saved profile at startup. Never confirms a PIN or suppresses an
 // explicit Switch profile request.

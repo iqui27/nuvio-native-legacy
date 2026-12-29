@@ -51,6 +51,10 @@ typedef struct {
 
 typedef struct {
   GfxRect botao[DET_HERO_N];   // onde cada acao ficou (w = 0: nao existe)
+  // A abertura do player parte daqui (player_morph_de/_linha). So dethero_desenhar
+  // preenche; w = 0: o logo ou o trilho nao foi desenhado.
+  GfxRect logo, trilho;
+  float trilhoCor[3];
 } DetHeroSaida;
 
 // A arte em "cover" na tela inteira, sem a vinheta legada (veu 0): os veus da
@@ -69,6 +73,7 @@ void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a);
 int dethero_janela(GfxRect r, GLuint tex, float asp, float raioPx, float ox, float pg, float e, float a);
 // A coluna do hero. `out` (opcional) recebe os retangulos das acoes.
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out);
+void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a);
 // O mesmo calculo de posicao, sem desenhar (ancora do More, alvos de toque).
 void dethero_medir(const DetHeroDados *d, DetHeroSaida *out);
 // A base do ultimo texto da coluna (sinopse), em px da camada ativa. A coluna

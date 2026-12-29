@@ -90,8 +90,7 @@ int farolescolha_tempo_min(int opcao) {
 // COMECO de uma palavra do genero ("Comédia" -> "coméd", "Romantic" ->
 // "romant"), nunca no meio ("Warner" nao e "war": so o comeco conta, e o
 // genero nao traz nome de estudio).
-static const char *const R_RIR[] = { "comed", "coméd", "comic", "cômic", "sitcom",
-  "anima", "famil", "famíl", "infant", "kids", "crian", NULL };
+static const char *const R_RIR[] = { "comed", "coméd", "comic", "cômic", "sitcom", NULL };
 static const char *const R_EMOC[] = { "drama", "romanc", "romant", "român", "music",
   "músic", "biogra", NULL };
 static const char *const R_TENS[] = { "suspen", "thrill", "terror", "horror", "crime",

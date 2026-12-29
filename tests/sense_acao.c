@@ -135,6 +135,34 @@ int rede_pedir(const RedePedido *pedido, RedeResposta *resposta) {
   return 0;
 }
 
+// Series e pessoas: a peca pronta e o que muda aqui e so quem pede e quem recebe.
+static PecaPedido mockPeca, pecaRecebida;
+static int mockPecaTem, mockPecaOk = 1, mockPecaFalha, mockPecaTipo = PCT_CARTAZES, mockPecaChamadas;
+int sensepeca_entender(const char *f, const PecaPedido *antes, PecaPedido *o) {
+  (void)antes;
+  if (!mockPecaTem) return 0;
+  *o = mockPeca; snprintf(o->frase, sizeof o->frase, "%s", f);
+  return 1;
+}
+int sensepeca_responder(const PecaPedido *p, const PecaAmbiente *a, PecaResposta *o) {
+  mockPecaChamadas++; pecaRecebida = *p;
+  memset(o, 0, sizeof *o);
+  assert(a->hoje[0] && a->pais[0] && a->resta(a->u) > 0);
+  if (mockPecaFalha) ++*a->falhas;
+  if (!mockPecaOk) return 0;
+  o->tipo = mockPecaTipo; o->rede = 1; o->pedido = *p; o->nItens = 1;
+  o->item[0].tipo = PI_FILME; o->item[0].tmdb = 13; snprintf(o->item[0].nome, sizeof o->item[0].nome, "Forrest Gump");
+  snprintf(o->item[0].imdb, sizeof o->item[0].imdb, "tt0109830");
+  snprintf(o->linha, sizeof o->linha, "%s", mockPecaTipo == PCT_FILEIRA ? "" : "Forrest Gump tem a maior nota");
+  if (mockPecaTipo == PCT_FILEIRA) snprintf(o->fileira, sizeof o->fileira, "Melhores de Tom Hanks");
+  return 1;
+}
+int sensepeca_data_local(const PecaPedido *p, const PecaLocal *l, const char *h, PecaResposta *o) { (void)p; (void)l; (void)h; (void)o; return 0; }
+void sensepeca_sem_rede(const PecaPedido *p, int off, PecaResposta *o) {
+  memset(o, 0, sizeof *o); o->tipo = PCT_LINHAS; o->rede = 1; o->pedido = *p;
+  snprintf(o->linha, sizeof o->linha, "%s", off ? "OFF" : "FALHOU");
+}
+
 void rede_resposta_limpar(RedeResposta *resposta) {
   if (!resposta) return;
   free(resposta->corpo);
@@ -748,7 +776,7 @@ static void testar_cenas_do_palco(void) {
   assert(!strcmp(fatoDe(b, "pill:retomar"), "Retomar T2 E4") && fatoDe(b, "pill:inicio"));
 
   /* O3-03: filme com estreia futura; o aviso liga e desliga */
-  snprintf(mockAg.imdb, sizeof mockAg.imdb, "%s", mockCat[2].imdb);
+  snprintf(mockAg.imdb, sizeof mockAg.imdb, "%.23s", mockCat[2].imdb);
   snprintf(mockAg.dataProx, sizeof mockAg.dataProx, "2099-12-12");
   assert(senseacao_pedir("abrir os suspeitos") > 0 && senseacao_overlay_estado(&r) == SENSE_EST_PRONTO);
   assert(b->acaoBloqueada && strstr(b->acaoResumo, "12/12/2099") && fatoDe(b, "pill:parecidos"));
@@ -872,6 +900,61 @@ static void testar_cenas_do_palco(void) {
   puts("  cenas do palco (obra, comparar, janela, diagnostico): ok");
 }
 
+static void testar_pecas(void) {
+  SenseResposta r;
+  PecaPedido q;
+  mockConsent = FAROL_CONSENT_NAO_PERGUNTADO;   // dado publico: nao depende do consentimento do Sense
+  mockPecaTem = 1; mockHttpChamadas = 0;
+  memset(&mockPeca, 0, sizeof mockPeca); mockPeca.quer = PQ_FILMES; snprintf(mockPeca.pessoa, sizeof mockPeca.pessoa, "Tom Hanks");
+  assert(senseacao_pedir("filmes com Tom Hanks") > 0);
+  assert(senseacao_peca_pensando(&q) >= 1 && q.quer == PQ_FILMES);
+  esperarPronto(&r);
+  assert(r.peca.tipo == PCT_CARTAZES && !strcmp(r.intencao, "peca") && !mockHttpChamadas);
+
+  // Voltar: a peca anterior entra pronta, sem consultar nada.
+  { PecaResposta antes = r.peca; int n = mockPecaChamadas;
+    mockPeca.quer = PQ_ELENCO;
+    senseacao_pedir("quem faz Silo"); esperarPronto(&r); assert(r.peca.pedido.quer == PQ_ELENCO);
+    assert(senseacao_repor_peca(&antes) > 0 && senseacao_peca_pensando(&q) == 2);
+    esperarPronto(&r); assert(r.peca.pedido.quer == PQ_FILMES && mockPecaChamadas == n + 1); }
+
+  // A rede caiu no meio: diz isso, nunca "nada encontrado".
+  mockPecaOk = 0; mockPecaFalha = 1;
+  senseacao_pedir("quem faz Silo"); esperarPronto(&r); assert(r.peca.tipo == PCT_LINHAS && !strcmp(r.peca.linha, "FALHOU"));
+  mockPecaFalha = 0;
+  senseacao_pedir("quem faz Silo"); esperarPronto(&r); assert(!r.peca.tipo);
+  mockPecaOk = 1; mockOffline = 1;
+  senseacao_pedir("quem faz Silo"); esperarPronto(&r); assert(!strcmp(r.peca.linha, "OFF"));
+  mockOffline = 0;
+
+  // Perfil infantil e perfil seguro nunca saem do aparelho.
+  { int n = mockPecaChamadas;
+    mockInfantil = 1; senseacao_pedir("quem faz Silo"); esperarPronto(&r); mockInfantil = 0;
+    mockSeguro = 1; senseacao_pedir("quem faz Silo"); esperarPronto(&r); mockSeguro = 0;
+    assert(mockPecaChamadas == n && !r.peca.tipo); }
+
+  // A fileira e criada, diz que foi e desfaz.
+  mockPeca.quer = PQ_FILEIRA; mockPecaTipo = PCT_FILEIRA; mockFileiraAtiva = 0;
+  senseacao_pedir("crie uma fileira com os melhores do Tom Hanks"); esperarPronto(&r);
+  (void)senseacao_overlay_estado(&r);
+  assert(mockFileiraAtiva == 1 && !strcmp(mockFileiraTitulo, "Melhores de Tom Hanks") && r.peca.chave[0] && r.peca.bot[0].acao == PCA_DESFAZER);
+  assert(senseacao_desfazer() == 1 && !mockFileiraAtiva);
+  mockPecaTipo = PCT_CARTAZES;
+
+  // O servidor so entende a frase; quem responde e o dado.
+  mockPecaTem = 0; mockConsent = FAROL_CONSENT_SIM; mockHttpChamadas = 0;
+  snprintf(mockHttpCorpo, sizeof mockHttpCorpo, "{\"ok\":1,\"origem\":\"llm\",\"intencao\":\"peca\",\"blocos\":[],\"pergunta\":{\"quer\":\"filmes\",\"obra\":\"\",\"pessoa\":\"Tom Hanks\",\"tipo\":\"filme\",\"ordenar\":\"recente\"}}");
+  senseacao_pedir("aquele cara do náufrago, o que ele fez por último"); esperarPronto(&r);
+  assert(mockHttpChamadas == 1 && r.peca.tipo == PCT_CARTAZES);
+  assert(pecaRecebida.quer == PQ_FILMES && pecaRecebida.midia == PMID_FILME && pecaRecebida.ordem == PORD_RECENTE && !strcmp(pecaRecebida.pessoa, "Tom Hanks"));
+  assert(!strcmp(pecaRecebida.frase, "aquele cara do náufrago, o que ele fez por último"));
+  { int n = mockPecaChamadas;   // sem nome nao ha o que buscar
+    snprintf(mockHttpCorpo, sizeof mockHttpCorpo, "{\"ok\":1,\"intencao\":\"peca\",\"pergunta\":{\"quer\":\"elenco\",\"obra\":\"\"}}");
+    senseacao_pedir("aquele cara do náufrago"); esperarPronto(&r); assert(mockPecaChamadas == n && !r.peca.tipo); }
+  mockHttpCorpo[0] = 0; mockConsent = FAROL_CONSENT_SO_TV;
+  puts("  series e pessoas: pedido, voltar, sem rede, perfis, fileira e servidor: ok");
+}
+
 int main(void) {
   SenseResposta r;
   popularCatalogo();
@@ -883,6 +966,7 @@ int main(void) {
   testar_montagens_utf8();
   testar_lista_previa_catalogo_trocado();
   testar_cenas_do_palco();
+  testar_pecas();
 
   mockIdioma = IDIOMA_EN;
   senseacao_resolver_local("Como configurar legendas?", &r);
@@ -933,6 +1017,18 @@ int main(void) {
   assert(!strcmp(r.intencao, "buscar"));
   assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_TITULOS && r.blocos[0].nTitulos >= 2);
 
+  // Titulo exato formado so por stopwords/curtas nao vira busca vazia.
+  mockCatN = 5;
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt10168312");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "series");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "What If...?");
+  snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Animação · Ação");
+  mockCat[4].nota = 74;
+  senseacao_resolver_local("Buscar What If…?", &r);
+  assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 1);
+  assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt10168312"));
+  popularCatalogo();
+
   senseacao_resolver_local("Comparar Duna e Matrix", &r);
   assert(!strcmp(r.intencao, "comparar"));
   assert(r.nBlocos == 1 && r.blocos[0].tipo == SENSE_B_COMPARAR && r.blocos[0].nTitulos >= 2);
@@ -974,6 +1070,23 @@ int main(void) {
   assert(!strcmp(r.blocos[0].titulos[0].imdb, "tt1160419"));
   assert(!strcmp(r.blocos[0].titulos[1].imdb, "tt0133093"));
   assert(!strcmp(r.blocos[0].titulos[2].imdb, "tt0816692"));
+
+  // Quando os dois nomes estao abreviados, cada metade ainda vale para a sua obra.
+  mockCatN = 5;
+  snprintf(mockCat[4].imdb, sizeof mockCat[4].imdb, "tt15398776");
+  snprintf(mockCat[4].tipo, sizeof mockCat[4].tipo, "movie");
+  snprintf(mockCat[4].titulo, sizeof mockCat[4].titulo, "Oppenheimer");
+  snprintf(mockCat[4].genero, sizeof mockCat[4].genero, "Drama");
+  mockCat[4].nota = 83;
+  senseacao_resolver_local("Comparar Inter e Oppen", &r);
+  assert(!strcmp(r.intencao, "comparar") && r.blocos[0].nTitulos >= 2);
+  { int viInter = 0, viOppen = 0;
+    for (int i = 0; i < r.blocos[0].nTitulos; i++) {
+      viInter |= !strcmp(r.blocos[0].titulos[i].imdb, "tt0816692");
+      viOppen |= !strcmp(r.blocos[0].titulos[i].imdb, "tt15398776");
+    }
+    assert(viInter && viOppen); }
+  popularCatalogo();
 
   // Duas versoes com o mesmo nome podem ser comparadas quando a frase repete
   // o titulo; sem um terceiro pedido, nenhum filme extra entra so por compartilhar
@@ -1067,6 +1180,52 @@ int main(void) {
   assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 2);
   senseacao_resolver_local("короткий фантастика фильм", &r);
   assert(!strcmp(r.intencao, "buscar") && r.blocos[0].nTitulos >= 2);
+
+  // Sem par nao ha topo do catalogo: a resposta vazia diz o motivo.
+  { static const struct { const char *f; int vazio; } V[] = {
+      { "tenho 40 minutos livres hoje?", SENSE_VAZIO_NAO_SEI }, { "coloca na Globo por favor agora mesmo", SENSE_VAZIO_NAO_SEI },
+      { "o que está passando agora na TV?", SENSE_VAZIO_NAO_SEI }, { "como troco de perfil?", SENSE_VAZIO_NAO_SEI },
+      { "filmes com Tom Hanks", SENSE_VAZIO_SEM_PAR }, { "Xyzabc", SENSE_VAZIO_SEM_PAR },
+      { "lembra daquele filme do cara preso no sonho?", SENSE_VAZIO_SEM_PAR },
+      { "Criar fileira de xyzabc na Home", SENSE_VAZIO_SEM_PAR } };
+    for (size_t i = 0; i < sizeof V / sizeof *V; i++) {
+      senseacao_resolver_local(V[i].f, &r);
+      if (r.vazio != V[i].vazio || strcmp(r.intencao, "buscar") || r.nBlocos != 1 || r.blocos[0].tipo != SENSE_B_TEXTO || r.blocos[0].nTitulos) {
+        printf("FALHA \"%s\": vazio=%d intencao=%s titulos=%d\n", V[i].f, r.vazio, r.intencao, r.blocos[0].nTitulos);
+        assert(0);
+      }
+    } }
+  // Pedido vago e so tipo continuam ganhando titulos.
+  senseacao_resolver_local("me recomenda alguma coisa", &r);
+  assert(!r.vazio && r.blocos[0].nTitulos > 0);
+  senseacao_resolver_local("quero ver um filme", &r);
+  assert(!r.vazio && r.blocos[0].nTitulos > 0);
+  // Palavra pela metade nao casa: «o que eu vejo» nao e «o que e».
+  senseacao_resolver_local("o que eu vejo hoje?", &r);
+  assert(strcmp(r.intencao, "responder_nuvio"));
+  // Pergunta sobre titulo sem dizer qual nao responde com um qualquer.
+  senseacao_resolver_local("quem dirige?", &r);
+  assert(r.blocos[0].nTitulos == 0);
+  // Negacao em frances e turco (que nega depois) tira o genero em vez de busca-lo.
+  { static const char *const N[] = { "quelque chose sans horreur", "un film sans scènes d’horreur", "korku olmayan bir film", "etwas ohne horror" };
+    int g = -1; char antes[sizeof mockCat[0].genero];
+    for (int i = 0; i < mockCatN; i++) if (!strcmp(mockCat[i].tipo, "movie")) { g = i; break; }
+    assert(g >= 0);
+    memcpy(antes, mockCat[g].genero, sizeof antes);
+    snprintf(mockCat[g].genero, sizeof mockCat[g].genero, "Horror");
+    for (size_t i = 0; i < sizeof N / sizeof *N; i++) {
+      senseacao_resolver_local(N[i], &r);
+      assert(!r.vazio && r.blocos[0].nTitulos > 0);
+      for (int t = 0; t < r.blocos[0].nTitulos; t++) assert(strcmp(r.blocos[0].titulos[t].imdb, mockCat[g].imdb));
+    }
+    memcpy(mockCat[g].genero, antes, sizeof antes); }
+  // Lista sem titulo do assunto nasce vazia, sem enchimento.
+  senseacao_resolver_local("Cria uma lista de xyzabc", &r);
+  assert(!strcmp(r.intencao, "criar_lista") && r.blocos[0].nTitulos == 0);
+  { int n = mockCatN; mockCatN = 0;
+    senseacao_resolver_local("um suspense", &r);
+    assert(r.vazio == SENSE_VAZIO_CARREGANDO);
+    mockCatN = n; }
 
   puts("  local intents (Q&A, movie, search, compare, diag, open): ok");
 

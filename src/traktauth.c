@@ -50,7 +50,7 @@
 // Quando o Trakt nao manda `interval`, 5s e o que a documentacao dele sugere.
 #define TRA_POLL_PADRAO 5000u
 
-static TraEstado estado = TRA_PARADO;
+static _Atomic TraEstado estado = TRA_PARADO;
 static char deviceCode[128];
 static char userCode[32];
 static char url[160];
@@ -72,6 +72,9 @@ static long expiraEm;
 static pthread_t fio;
 static int fioVivo;
 static atomic_int fioPronto;
+// Um único fio por vez. Voltar invalida o pedido/poll desse código, mesmo
+// se outro OK chegar antes da resposta. A renovação não usa esta marca.
+static int codigoCancelado;
 
 // DE QUEM E O ESTADO ACIMA. `perfil` escolhe os arquivos; `geracao` sobe a
 // cada troca de perfil. Um fio que saiu antes da troca (poll do codigo,
@@ -766,7 +769,7 @@ static void *fioPedir(void *u) {
     // Caso de COMPILACAO, nao do usuario: o pacote saiu sem as chaves do
     // aplicativo. Dizer isso evita a pessoa tentar de novo para sempre.
     pthread_mutex_lock(&trava);
-    if (fioAtual() && mesmaConta(usuarioFio)) {
+    if (!codigoCancelado && fioAtual() && mesmaConta(usuarioFio)) {
       snprintf(erro, sizeof erro, "pacote sem as chaves do Trakt");
       printf("[trakt] erro: pacote sem chaves\n"); fflush(stdout);
       estado = TRA_ERRO;
@@ -800,7 +803,7 @@ static void *fioPedir(void *u) {
   pthread_mutex_lock(&trava);
   // Pedido de um perfil que ja nao esta na tela: o codigo nao e mostrado a
   // ninguem, entao nao ha o que guardar.
-  if (!fioAtual() || !mesmaConta(usuarioFio)) {
+  if (codigoCancelado || !fioAtual() || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
     fioPronto = 1;
@@ -847,7 +850,7 @@ static void *fioPoll(void *u) {
   jsw_livre(&w);
 
   pthread_mutex_lock(&trava);
-  if (!mesmaConta(usuarioFio)) {
+  if (codigoCancelado || !mesmaConta(usuarioFio)) {
     pthread_mutex_unlock(&trava);
     free(r);
     fioPronto = 1;
@@ -908,21 +911,19 @@ static void *fioPoll(void *u) {
     esperar429(retry);
   } else if (st == 409) {
     snprintf(erro, sizeof erro, "este código já foi usado");
-    esquecerFluxo();
     estado = TRA_ERRO;
   } else if (st == 410) {
     snprintf(erro, sizeof erro, "o código expirou");
-    esquecerFluxo();
     estado = TRA_ERRO;
   } else if (st == 418) {
     snprintf(erro, sizeof erro, "autorizacao negada no Trakt");
-    esquecerFluxo();
     estado = TRA_ERRO;
   } else if (st) {
     snprintf(erro, sizeof erro, i18n("falha ao trocar o codigo (HTTP %d)"), st);
     estado = TRA_ERRO;
   }
   if (estado == TRA_ERRO) {
+    esquecerFluxo();   // um erro terminal também encerra a retomada no disco
     printf("[trakt] erro no poll HTTP %d: %s\n", st, erro); fflush(stdout);
   }
   pthread_mutex_unlock(&trava);
@@ -1078,6 +1079,7 @@ static void *fioRenovar(void *u) {
 
 static void soltar(void *(*rotina)(void *)) {
   if (fioVivo) return;
+  codigoCancelado = 0;
   usuarioCopiar(usuarioFio);
   if (strcmp(usuarioFio, usuarioEstado)) return;
   fioPronto = 0;
@@ -1227,8 +1229,13 @@ void traktauth_passo(unsigned agoraMs) {
 }
 
 void traktauth_cancelar(void) {
-  if (estado == TRA_PEDINDO || estado == TRA_AGUARDANDO || estado == TRA_ERRO)
+  pthread_mutex_lock(&trava);
+  if (estado == TRA_PEDINDO || estado == TRA_AGUARDANDO || estado == TRA_ERRO) {
+    if (fioAtual()) codigoCancelado = 1;
+    if (deviceCode[0]) esquecerFluxo();  // não retomar após um cancelamento explícito
     estado = token[0] ? TRA_LIGADO : TRA_PARADO;
+  }
+  pthread_mutex_unlock(&trava);
 }
 
 TraEstado   traktauth_estado(void) { return estado; }

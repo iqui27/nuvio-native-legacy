@@ -889,7 +889,7 @@ int agenda_pode_lembrar(const char *imdb) {
   return d != AG_SEM_DATA && d >= 0;
 }
 
-int agenda_alternar_lembrete(const char *imdb) {
+static int lembreteAlternar(const char *imdb, int semData) {
   char id[24];
   int i, achou = -1, novo = 0;
   const AgItem *r;
@@ -905,7 +905,7 @@ int agenda_alternar_lembrete(const char *imdb) {
   if (achou >= 0) {
     lembretes[achou] = lembretes[--nLembretes];
     novo = 0;
-  } else if (r && r->dataProx[0] && nLembretes < AG_LEMB_MAX) {
+  } else if (r && (r->dataProx[0] || semData) && nLembretes < AG_LEMB_MAX) {
     AgLembrete *l = &lembretes[nLembretes++];
     memset(l, 0, sizeof *l);
     snprintf(l->imdb, sizeof l->imdb, "%s", id);
@@ -916,6 +916,17 @@ int agenda_alternar_lembrete(const char *imdb) {
   gravarLembretes();
   pthread_mutex_unlock(&trava);
   return novo;
+}
+int agenda_alternar_lembrete(const char *imdb) { return lembreteAlternar(imdb, 0); }
+int agenda_avisar_quando_sair(const char *imdb) { return lembreteAlternar(imdb, 1); }
+int agenda_filme_avisado(const char *imdb) {
+  int sim = 0;
+  if (!imdb || !*imdb) return 0;
+  agenda_iniciar();
+  pthread_mutex_lock(&trava);
+  for (int i = 0; i < nLembretes && !sim; i++) sim = lembretes[i].filme && !strcmp(lembretes[i].imdb, imdb);
+  pthread_mutex_unlock(&trava);
+  return sim;
 }
 
 void agenda_marcar_avisado(const char *imdb) {

@@ -347,6 +347,9 @@ static inline const char *nv_tokens_lib_md5(void) { return ""; }
 #define NV_C_FLOW00_TRANSPARENT         0x00000000u  // $flow00-transparent
 #define NV_C_FLOW00_VIGNETTE_EDGE       0x0B0B0CCCu  // $flow00-vignette-edge
 #define NV_C_FLOW00_VIGNETTE_OPEN       0x0B0B0C00u  // $flow00-vignette-open
+#define NV_C_FOCO_CLARO_AMBAR           0x8A5A00FFu  // $foco-claro-ambar
+#define NV_C_FOCO_CLARO_VERDE           0x1B7F46FFu  // $foco-claro-verde
+#define NV_C_FOCO_CLARO_VERMELHO        0xB3261EFFu  // $foco-claro-vermelho
 #define NV_C_FOCUS_ROW_BG               0xF2F7FCFFu  // $focus-row-bg
 #define NV_C_FOCUS_ROW_DETAIL           0x405267FFu  // $focus-row-detail
 #define NV_C_FOCUS_ROW_INK              0x101C28FFu  // $focus-row-ink

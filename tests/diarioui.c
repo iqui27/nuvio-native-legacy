@@ -270,7 +270,7 @@ void ilha_avisar(const char *chave, int tipo, const char *icone,
 const char *i18n(const char *s) { return s ? s : ""; }
 
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { if (r) *r = 0.2f; if (g) *g = 0.6f; if (b) *b = 1.0f; return 0.0f; }
 void ajustes_acento_marca(float *r, float *g, float *b) { *r = 0.4f; *g = 0.8f; *b = 1.0f; }
 int ajustes_tinta_foco(void) { gTintasFoco++; return 20; }
 int ajustes_animacoes_reduzidas_usuario(void) { return gReduzida; }
@@ -281,6 +281,7 @@ float ajustes_vidro_opacidade(void) { return 0.78f; }
 GLuint tex_obter_logo_larg_qualquer(const char *c, float l) { (void)c; (void)l; return 0; }
 int tex_marca_escura(const char *c) { (void)c; return 0; }
 int ajustes_foco_acento(void) { return 0; }
+int ajustes_foco_branco(void) { return 1; }
 void ajustes_area_conteudo(float padEsq, float padDir, float *x, float *w) {
   if (x) *x = padEsq;
   if (w) *w = 1920.0f - padEsq - padDir;
@@ -531,6 +532,7 @@ GLuint tex_obter_hero(const char *c) { (void)c; return 0; }
 int ajustes_animacoes_reduzidas(void) { return gReduzida; }
 void gfx_transformar(float cx, float cy, float e, float dx, float dy) { (void)cx; (void)cy; (void)e; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
 // A placa do foco (pn_foco) e o unico degrade destas telas.
 void gfx_degrade(GfxRect r, float raio, int h, int n, const float *p, const unsigned *c) { (void)r; (void)raio; (void)h; (void)n; (void)p; (void)c; if (raio > 0) gFocosPintados++; }
 void gfx_sombra_caixa_sob(GfxRect r, float raio, float dx, float dy, float b, unsigned c, float a) { (void)r; (void)raio; (void)dx; (void)dy; (void)b; (void)c; (void)a; }

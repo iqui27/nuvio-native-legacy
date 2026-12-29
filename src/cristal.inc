@@ -55,7 +55,7 @@ static const char *const CR_FAM_ICO[CQ_FAM_N] = {
   "aj_film",
   "aj_clapperboard",
   "aj_compass",
-  "aj_ribbon",
+  "aj_award",
   "aj_users",
   "aj_moon"
 };

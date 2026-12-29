@@ -49,10 +49,16 @@ function verificarEReservarTaxa(cfg, recurso, agoraMs) {
   const chave = chaveLimiteTaxa(cfg?.ambiente, recurso);
   const balde = obterBaldeTaxa(chave, agoraMs);
 
+  // Se ambos os limites estiverem ativos, a primeira nova tentativa precisa
+  // aguardar a liberação dos dois. Ordene só as cópias da janela bloqueada.
+  let liberaEm = 0;
+  let motivo;
   if (temRpm) {
-    const chamadasNaJanela = balde.chamadas.filter((ts) => ts <= agoraMs).length;
-    if (chamadasNaJanela >= limiteRpm) {
-      return { ok: false, erro_codigo: "limite_rpm_excedido" };
+    const chamadas = balde.chamadas.filter((ts) => ts <= agoraMs);
+    if (chamadas.length >= limiteRpm) {
+      chamadas.sort((a, b) => a - b);
+      liberaEm = chamadas[chamadas.length - Math.ceil(limiteRpm)] + JANELA_LIMITE_MS;
+      motivo = "limite_rpm_excedido";
     }
   }
 
@@ -62,10 +68,21 @@ function verificarEReservarTaxa(cfg, recurso, agoraMs) {
       if (item.tsMs <= agoraMs) tokensNaJanela += item.qtd;
     }
     if (tokensNaJanela >= limiteTpm) {
-      return { ok: false, erro_codigo: "limite_tpm_excedido" };
+      const itens = balde.tokens.filter((item) => item.tsMs <= agoraMs).sort((a, b) => a.tsMs - b.tsMs);
+      for (const item of itens) {
+        tokensNaJanela -= item.qtd;
+        if (tokensNaJanela < limiteTpm) {
+          liberaEm = Math.max(liberaEm, item.tsMs + JANELA_LIMITE_MS);
+          break;
+        }
+      }
+      motivo ??= "limite_tpm_excedido";
     }
   }
 
+  if (motivo) {
+    return { ok: false, erro_codigo: motivo, esperaS: Math.max(1, Math.ceil((liberaEm - agoraMs) / 1000)) };
+  }
   balde.chamadas.push(agoraMs);
   return { ok: true };
 }
@@ -317,6 +334,7 @@ export async function executarLlm({
       ok: false,
       status: 429,
       erro_codigo: checkPrim.erro_codigo,
+      esperaS: checkPrim.esperaS,
       fallback_used: false,
     };
   }
@@ -422,6 +440,7 @@ export async function executarLlm({
         ok: false,
         status: 429,
         erro_codigo: checkFb.erro_codigo,
+        esperaS: checkFb.esperaS,
         fallback_used: true,
       };
     }
