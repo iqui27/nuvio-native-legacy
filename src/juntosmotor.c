@@ -255,7 +255,8 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
     }
     case JSM_REACAO: evento(m, JSV_REACAO, g.k, g.quem, nomeDe(m, g.quem), 0); break;
     case JSM_FRASE: evento(m, JSV_FRASE, g.k, g.quem, nomeDe(m, g.quem), 0); break;
-    case JSM_CHAT: evento(m, JSV_CHAT, NULL, g.quem, g.txt, 0); break;
+    case JSM_CHAT: evento(m, JSV_CHAT, NULL, g.quem, g.txt, g.tv); break;
+    case JSM_DIGITANDO: evento(m, JSV_DIGITANDO, NULL, g.quem, NULL, 0); break;
     case JSM_PEDIDO: {
       JsEvento *e;
       evento(m, JSV_PEDIDO, NULL, g.quem, g.av, 0);
@@ -471,6 +472,18 @@ int jsm_reacao(JsMotor *m, const char *k) { return simples(m, "reacao", k); }
 int jsm_frase(JsMotor *m, const char *k) {
   if (!f10_kids_allow_send(jsm_sou_infantil(m), F10_MSG_PHRASE)) return 0;
   return simples(m, "frase", k);
+}
+static int podeEscrever(const JsMotor *m) {
+  return m && m->temSala && m->conectado && m->sala.chatTv &&
+         f10_kids_allow_send(jsm_sou_infantil(m), F10_MSG_CHAT);
+}
+int jsm_digitando(JsMotor *m) {
+  return podeEscrever(m) ? mandar(m, "{\"t\":\"digitando\"}") : 0;
+}
+int jsm_chat(JsMotor *m, const char *txt) {
+  char b[960];
+  if (!podeEscrever(m)) return 0;
+  return jsp_chat(b, sizeof b, txt) > 0 ? mandar(m, b) : -1;
 }
 int jsm_pedir_pausa(JsMotor *m) { return simples(m, "pedir", "pausa"); }
 int jsm_aceitar(JsMotor *m, const char *quem, int ok) {
