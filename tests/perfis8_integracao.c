@@ -794,6 +794,7 @@ int main(int argc, char **argv) {
     int achouVoltar = 0;
     PonteiroAlvo alvoSkin4 = {0}, alvoTouca = {0}, alvoCachos = {0}, alvoHair2 = {0};
     PonteiroAlvo alvoSalvar = {0}, alvoCancelar = {0}, alvoVoltar = {0}, alvoSortear = {0};
+    PonteiroAlvo alvo3D = {0};
     int temSkin4 = 0, temTouca = 0, temCachos = 0, temHair2 = 0;
     int temSalvar = 0, temCancelar = 0;
 
@@ -818,6 +819,7 @@ int main(int argc, char **argv) {
         if (al->a == 6 && al->b == 0) { alvoSalvar = *al; temSalvar = 1; }
         if (al->a == 6 && al->b == 1) { alvoCancelar = *al; temCancelar = 1; }
         if (al->a == 6 && al->b == 2) alvoSortear = *al;
+        if (al->a == 6 && al->b == 3) alvo3D = *al;
       }
     }
     assert(achouVoltar == 1);
@@ -827,8 +829,19 @@ int main(int argc, char **argv) {
     assert(contLin[3] == AVATAR_KIT_GEAR_N);
     assert(contLin[4] == AVATAR_KIT_ACCENT_N);
     assert(contLin[5] == AVATAR_KIT_FACE_N);
-    assert(contLin[6] == 3);
+    assert(contLin[6] == 4);
     assert(temSkin4 && temTouca && temCachos && temHair2 && temSalvar && temCancelar);
+
+    // O Studio 3D só substitui uma receita legada se o usuário confirmar.
+    // Cancelar a experiência volta ao clássico sem sair da edição de perfil.
+    assert(alvo3D.w >= 48.0f);
+    tocarMobile(alvo3D.x + alvo3D.w*.5f, alvo3D.y + alvo3D.h*.5f, MOB_W, MOB_H);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    assert(avatar_studio_aberto());
+    tecla(SDLK_ESCAPE);
+    quadroMobile(mobFbo, MOB_W, MOB_H, 20u);
+    assert(avatar_studio_aberto() && perfisedit_teste_camada() == 7);
+    assert(avatar_store_carregar_receita(1, NULL) && !avatar_store_carregar_3d(1, NULL));
 
     // O Studio ampliado intercala os tons de pele e inclui a acao Aleatorio.
     // Toque real em Touca (cut=3): desabilita Cor do cabelo (row 2 sem alvos clicaveis).

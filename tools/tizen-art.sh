@@ -43,7 +43,7 @@ rm -rf "$DESTINO"
 mkdir -p "$DESTINO"
 
 # A LISTA SAI DO CODIGO, nao de memoria. Cada pasta que o app procura esta
-# escrita em src/*.c num caminho montado com dirArte:
+# escrita em src/*.c ou src/*.inc num caminho montado com dirArte:
 #     snprintf(cam, "%s/marcas/abertura.jpg", dirArte)   -> "marcas/"
 # e nas tabelas de arte dos novidades:  "poster/00.jpg", "elenco/07_0.jpg".
 # Foi assim que aiostreams/ ficou de fora (D9 do plano 2.1): a lista tinha 14
@@ -58,11 +58,13 @@ mkdir -p "$DESTINO"
 # lista tem de sair nos dois.
 PASTAS=$(mktemp "${TMPDIR:-/tmp}/nuvio-pastas.XXXXXX")
 trap 'rm -f "$PASTAS"' EXIT
-for d in $(ls -d "$ORIGEM"/*/ 2>/dev/null | sed 's|/$||;s|^.*/||'); do
-  { grep -rhoE '"%s/[a-z0-9_-]+' src/*.c | tr -d '"' | sed 's|^%s/||;s|/.*||';
-    grep -rhoE '"[a-z0-9_-]+/' src/*.c | tr -d '"' | cut -d/ -f1; } \
-  | grep -qx "$d" && printf '%s\n' "$d" >> "$PASTAS" || true
-done
+# Os capítulos e exemplos do guia também declaram imagens nos .inc.
+# Percorrer as fontes uma vez e limitar os resultados às pastas da arte.
+{ grep -hoE '"%s/[a-z0-9_-]+' src/*.c src/*.inc | tr -d '"' | sed 's|^%s/||;s|/.*||';
+  grep -hoE '"[a-z0-9_-]+/' src/*.c src/*.inc | tr -d '"' | cut -d/ -f1; } \
+  | LC_ALL=C sort -u | while IFS= read -r d; do
+    if [ -d "$ORIGEM/$d" ]; then printf '%s\n' "$d"; fi
+  done > "$PASTAS"
 [ -s "$PASTAS" ] || { echo "tizen-art.sh: nenhuma pasta de arte derivada de src — abortado" >&2; exit 1; }
 
 for d in $(cat "$PASTAS"); do
@@ -101,7 +103,12 @@ if find "$DESTINO" -name '*.webp' | grep -q .; then
     exit 1
   fi
   N=0
-  for w in $(find "$DESTINO" -name '*.webp'); do
+  while IFS= read -r -d '' w; do
+    # Os atlas do Studio são texturas, com resolução e alfa fixos. TPK
+    # e APK incluem WebP nativo e não precisam de uma cópia PNG maior.
+    case "$w" in
+      */avatares-v2/*) [ "${NUVIO_AVATAR_WEBP:-0}" = "1" ] && continue ;;
+    esac
     # BADGES AT THEIR DRAWING HEIGHT (#159). The badges ship 194 px tall and are
     # drawn at 28 at most (BADGE_H); on Tizen each cost ~300 ms to decode
     # ("[tex] decode lento: 312 ms ... 663x194 (saiu 160x47)", records
@@ -113,14 +120,14 @@ if find "$DESTINO" -name '*.webp' | grep -q .; then
       sips -s format png $RED "$w" --out "${w%.webp}.png" >/dev/null 2>&1 || {
         echo "tizen-art.sh: failed converting $w" >&2; exit 1; }
     elif [ -n "$RED" ]; then
-      if ! ffmpeg -v error -i "$w" -vf "scale=-1:64:flags=lanczos" -y "${w%.webp}.png" 2>/dev/null; then
+      if ! ffmpeg -nostdin -v error -i "$w" -vf "scale=-1:64:flags=lanczos" -y "${w%.webp}.png" 2>/dev/null; then
         echo "tizen-art.sh: failed converting $w" >&2; exit 1; fi
     else
-      if ! ffmpeg -v error -i "$w" -y "${w%.webp}.png" 2>/dev/null; then
+      if ! ffmpeg -nostdin -v error -i "$w" -y "${w%.webp}.png" 2>/dev/null; then
         echo "tizen-art.sh: failed converting $w" >&2; exit 1; fi
     fi
     rm -f "$w"; N=$((N+1))
-  done
+  done < <(find "$DESTINO" -type f -name '*.webp' -print0)
   # The index points at the old names; without this the app looks for a .webp
   # that is gone and one silent defect replaces another.
   # `sed -i ''` is BSD syntax: on GNU sed the '' becomes the script itself and

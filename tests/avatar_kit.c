@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #ifdef SDL_PIXELFORMAT_RGBA32
 #define TEST_RGBA32 SDL_PIXELFORMAT_RGBA32
@@ -246,6 +247,100 @@ static void testarInvalidos(const char *dirArte, const char *dirTmp) {
   printf("ok  indices invalidos e diretorios ausentes rejeitados sem crash\n");
 }
 
+static void testarStudio3D(const char *arte, const char *tmp) {
+  avatar_kit_dir(arte);
+  for (int id = 0; id < AVATAR_3D_ROSTOS; id++) {
+    NvLook3D v = avatar_kit_padrao_3d(id+1);
+    EXIGIR(v.id == id && avatar_kit_valido_3d(v), "preset 3D %d", id);
+    SDL_Surface *mini = avatar_kit_miniatura_3d(AVATAR_3D_MINI_ROSTO,id);
+    EXIGIR(mini && mini->w == 168 && mini->h == 168, "miniatura do rosto %d", id);
+    SDL_FreeSurface(mini);
+    for (int corte = 0; corte < AVATAR_3D_CORTES; corte++) {
+      v.cut = corte;
+      SDL_Surface *quadros[AVATAR_3D_QUADROS];
+      for (int e = 0; e < AVATAR_3D_QUADROS; e++) {
+        SDL_Surface *s = quadros[e] = avatar_kit_compor_3d(arte,v,e);
+        EXIGIR(s && s->format->format == TEST_RGBA32 && s->w == 512 && s->h == 512,
+               "quadro ausente %d / %d / %d", id,corte,e);
+        if (!s) continue;
+        Uint8 *px = s->pixels;
+        EXIGIR(!px[3] && px[256*s->pitch+256*4+3] == 255,
+               "alpha invalido %d / %d / %d",id,corte,e);
+        for (int j = 0; j < e; j++)
+          EXIGIR(contarPixelsDiferentes(quadros[j],s) > 1000, "expressao repetida %d / %d",id,corte);
+      }
+      for (int e = 0; e < AVATAR_3D_QUADROS; e++) SDL_FreeSurface(quadros[e]);
+    }
+  }
+  NvLook3D ana = avatar_kit_padrao_3d(1);
+  SDL_Surface *base = avatar_kit_compor_3d(NULL,ana,0);
+  for (int i = 0; i < 19; i++) {
+    NvLook3D v = ana;
+    if (i < 10) { v.frame = i+1; v.lens = i == 9 ? 0 : i%5; }
+    else if (i < 16) { v.jewel = i-9; v.side = i%3; }
+    else if (i == 16) v.skin = 7;
+    else if (i == 17) v.iris = 4;
+    else v.tint = 6;
+    SDL_Surface *s = avatar_kit_compor_3d(arte,v,0);
+    EXIGIR(s && contarPixelsDiferentes(base,s) > 50, "acessorio ou cor nao aplicado %d", i);
+    SDL_FreeSurface(s);
+  }
+  SDL_FreeSurface(base);
+  for (int i = 1; i <= AVATAR_3D_ROSTOS; i++) {
+    for (int corte = 0; corte < AVATAR_KIT_CUT_N; corte++) {
+      for (int tom = 0; tom < AVATAR_KIT_SKIN_N; tom++) {
+        NvLook v = {tom,corte,tom,tom%4,tom,tom%3};
+        NvLook3D proposto = avatar_kit_adaptar_3d(i,v);
+        EXIGIR(avatar_kit_valido_3d(proposto), "sugestao invalida %d/%d/%d",i,corte,tom);
+        EXIGIR(avatar_kit_sem_cabelo_3d(proposto) == (corte == 4), "corte sem cabelo");
+        EXIGIR(avatar_kit_tecido_3d(proposto) == (corte == 3), "perdeu a touca");
+        EXIGIR(!!proposto.frame == !!(v.gear&2) && !proposto.jewel, "acessorio trocado");
+        EXIGIR(proposto.gesture == (v.face == 1 ? 3 : v.face), "expressao trocada");
+      }
+    }
+  }
+  NvLook3D invalido = ana;
+  invalido.frame = 10; invalido.lens = 4;
+  EXIGIR(!avatar_kit_valido_3d(invalido), "aceitou lente em oculos escuros");
+  invalido = ana; invalido.side = 2;
+  EXIGIR(!avatar_kit_valido_3d(invalido), "aceitou lado sem joia");
+  invalido = ana; invalido.id = 1; invalido.cut = 1; invalido.tint = 7;
+  EXIGIR(!avatar_kit_valido_3d(invalido), "aceitou tinta sem cabelo");
+  EXIGIR(!avatar_kit_compor_3d(arte,ana,AVATAR_3D_QUADROS) && !avatar_kit_compor_3d(arte,invalido,0),
+         "composicao invalida nao foi recusada");
+  EXIGIR(!avatar_kit_compor_3d("/pasta-inexistente-studio",ana,0),
+         "cache ignorou a troca de pasta");
+  // Alguns estágios ainda convertem WebP para PNG. A mesma composição deve
+  // funcionar com ambos, inclusive com os recortes de óculos e brincos.
+  char caminho[1200], saida[1200];
+  snprintf(saida,sizeof saida,"%s/avatares-v2",tmp);
+  if (mkdir(saida,0700) != 0) {
+    EXIGIR(0, "diretorio para simular pacote PNG");
+    avatar_kit_liberar_cache();
+    return;
+  }
+  static const char *nomes[] = {"ana","oculos-2","brinco-6"};
+  for (size_t i = 0; i < sizeof nomes / sizeof nomes[0]; i++) {
+    snprintf(caminho,sizeof caminho,"%s/avatares-v2/%s.webp",arte,nomes[i]);
+    snprintf(saida,sizeof saida,"%s/avatares-v2/%s.png",tmp,nomes[i]);
+    SDL_Surface *s = carregarRgba(caminho);
+    if (!s) {
+      snprintf(caminho,sizeof caminho,"%s/avatares-v2/%s.png",arte,nomes[i]);
+      s = carregarRgba(caminho);
+    }
+    EXIGIR(s && !avatar_kit_salvar_png(s,saida), "conversao de %s",nomes[i]);
+    SDL_FreeSurface(s);
+  }
+  ana.frame = 2; ana.lens = 1; ana.jewel = 6;
+  SDL_Surface *a = avatar_kit_compor_3d(arte,ana,AVATAR_3D_PISCADA);
+  SDL_Surface *b = avatar_kit_compor_3d(tmp,ana,AVATAR_3D_PISCADA);
+  EXIGIR(a && b && !contarPixelsDiferentes(a,b), "divergencia entre pacotes WebP e PNG");
+  SDL_FreeSurface(a);
+  SDL_FreeSurface(b);
+  avatar_kit_liberar_cache();
+  puts("ok  Studio 3D: WebP e PNG, 12 rostos, 48 cortes, 144 quadros + 48 acenos, paletas, 10 armações e 6 brincos");
+}
+
 int main(int argc, char **argv) {
   const char *dirArte = argc > 1 ? argv[1] : "deploy/app/art";
   const char *dirTmp  = argc > 2 ? argv[2] : "/dev/shm";
@@ -260,6 +355,7 @@ int main(int argc, char **argv) {
   testarExemplosERoundTrip(dirArte, dirTmp, dirRef);
   testarVariantes(dirArte);
   testarInvalidos(dirArte, dirTmp);
+  testarStudio3D(dirArte,dirTmp);
 
   IMG_Quit();
   if (falhas > 0) {
