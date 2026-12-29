@@ -665,7 +665,7 @@ static void teste_sugestoes_e_jornadas_hub(void) {
   int ns = cqd_sugestoes_diario(sug, 3);
   assert(ns >= 2);
   assert(!strcmp(sug[0].lista, "oscar-melhor-filme") && sug[0].vistos == 3 && sug[0].total == 98);
-  assert(!strcmp(sug[1].lista, "oscar-filme-internacional") && sug[1].vistos == 1 && sug[1].total == 71);
+  assert(!strcmp(sug[1].lista, "oscar-filme-internacional") && sug[1].vistos == 1 && sug[1].total == 78);
 
   conquistas_teste_esquecer();
   conquistas_abrir_jornadas(-1);

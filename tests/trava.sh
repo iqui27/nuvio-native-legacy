@@ -72,18 +72,18 @@ EOF
   sdl_flags+=(-I"$inc")
 fi
 
-cc ${flags[@]+"${flags[@]}"} src/trava.c src/dados.c src/js.c tests/trava.c \
+cc ${flags[@]+"${flags[@]}"} src/trava.c src/dados.c src/js.c tests/trava.c tests/pn_stubs.c \
   -Isrc -o "$out" -O1 -g -Wall -Wextra -Wno-unused-parameter \
   -Wno-deprecated-declarations -Wno-macro-redefined
 "$out"
 
-cc ${flags[@]+"${flags[@]}"} -DTESTE_TRAVAUI src/travaui.c src/trava.c src/dados.c src/js.c tests/trava.c \
+cc ${flags[@]+"${flags[@]}"} -DTESTE_TRAVAUI src/travaui.c src/trava.c src/dados.c src/js.c tests/trava.c tests/pn_stubs.c \
   -Isrc "${sdl_flags[@]}" -lm -o "$out_ui" -O1 -g -Wall -Wextra -Wno-unused-parameter \
   -Wno-deprecated-declarations -Wno-macro-redefined
 "$out_ui"
 
 cc ${flags[@]+"${flags[@]}"} -DTESTE_TRAVAREDE_AMIGOS -DNV_REC_URL=\"https://rec.test\" \
-  src/travarede.c src/travajuntos.c src/trava.c src/diario.c src/diarionomes.c src/dados.c src/js.c src/jsw.c tests/trava.c \
+  src/travarede.c src/travajuntos.c src/trava.c src/diario.c src/diarionomes.c src/dados.c src/js.c src/jsw.c tests/trava.c tests/pn_stubs.c \
   -Isrc "${sdl_flags[@]}" -lm -o "$out_rede" -O1 -g -Wall -Wextra -Wno-unused-parameter \
   -Wno-deprecated-declarations -Wno-macro-redefined
 "$out_rede"

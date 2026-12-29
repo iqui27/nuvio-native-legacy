@@ -104,6 +104,8 @@ static void heroTempoInicio(int indice) {
 #include "focus.h"
 #include "anim.h"
 #include "focovivo.h"
+#include "padrao_nuvio.h"
+#include "detail_troca.inc"
 #include "pressdip.h"
 #include "revela.h"
 #include "layout.h"
@@ -3140,6 +3142,15 @@ static TipoFileira tipoDaEscolha(int t) {
   }
 }
 
+// "Forma dos cartoes" (Ajustes > Tela inicial > Cartoes) e o que Automatico quer dizer nas
+// fileiras de titulos. As do app (Continuar, Amigos...) e as de colecao tem a forma delas.
+static int formaDaFileira(const char *chave) {
+  static const int F[8] = { FIL_TIPO_AUTO, FIL_TIPO_CARTAZ, FIL_TIPO_RICO, FIL_TIPO_POSTER_GRANDE, FIL_TIPO_COLECAO, FIL_TIPO_LARGA, FIL_TIPO_DESTAQUE_QUADRADO, FIL_TIPO_PALCO };
+  const int t = fil_tipo(chave), o = fil_origem_de(chave);
+  if (t != FIL_TIPO_AUTO) return t;
+  return o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_SERVIDOR || farol_fileira(chave) ? F[ajustes_fil_forma()] : t;
+}
+
 // --- ONDE A PESSOA ESTAVA NA HOME -------------------------------------------
 //
 // DENTRO DA SESSAO, e so dentro dela. Ir ao detalhe e voltar, trocar de perfil,
@@ -3973,7 +3984,8 @@ static int assinaturaPrefs(int sofaAtivo) {
        | (m6_ativo() ? 1 << 15 : 0)
        | (sofaAtivo ? 1 << 16 : 0)
        | ((int)(ajustes_amigos_estilo_rev() & 7u) << 17)
-       | (m6_social_carregando() ? 1 << 20 : 0);
+       | (m6_social_carregando() ? 1 << 20 : 0)
+       | (ajustes_fil_forma() << 21);
 }
 
 // A PRIMEIRA FILEIRA DE CATALOGO VIRA VITRINE (cartoes 16:9 grandes) so quando
@@ -4043,7 +4055,7 @@ static void dinAtribuirTipos(int total) {
   int ranking = 0, planas = 0, i;
   for (i = 0; i < total; i++) {
     Fileira *f = &fileiras[i];
-    if (f->n < 1 || fil_tipo(f->chave) != FIL_TIPO_AUTO) continue;
+    if (f->n < 1 || formaDaFileira(f->chave) != FIL_TIPO_AUTO) continue;
     if (f->tipo == FILEIRA_TOP10 && f->base[0] && f->catId[0]) {
       // A pilha do Top 10 so tem sentido como ranking; sem a vaga, e uma
       // fileira de cartazes como outra qualquer (a pilha de um card so da
@@ -4568,7 +4580,7 @@ static void sincronizarFileiras(void) {
   // a mesma escolha viraria uma fileira de cartazes de 212 px — o ajuste
   // pareceria sem efeito.
   for(int i=0;i<destino;i++) {
-    int t = fil_tipo(fileiras[i].chave);
+    int t = formaDaFileira(fileiras[i].chave);
     fileiras[i].escala = fil_escala(fileiras[i].chave);
     fileiras[i].escalaTam = fil_escala_tipo(fileiras[i].chave, FIL_TIPO_AUTO);
     fileiras[i].fator = fil_tipo_fator(t);
@@ -4799,7 +4811,7 @@ static void sincronizarFileiras(void) {
         snprintf(f->titulo, sizeof f->titulo, "%s", fil_titulo(i));
         f->ini = -1;
         f->tipoAuto = FILEIRA_NORMAL;
-        int t = fil_tipo(key);
+        int t = formaDaFileira(key);
         f->tipo = t == FIL_TIPO_AUTO ? FILEIRA_NORMAL : tipoDaEscolha(t);
         if (m6_ativo() && !m6_dinamica()) f->tipo = m6TipoEfetivo(f->tipo);
         f->escala = fil_escala(key); f->fator = fil_tipo_fator(t);
@@ -6299,55 +6311,33 @@ static HeroCopyLayout heroCopyTelefone(float base, float *hSin, int hasMeta,
   }
 }
 
-// PONTOS DE PAGINA DO DESTAQUE (dono, 06/10): um ponto por titulo, o atual
-// vira uma pilula mais larga, e as setas < > dos lados. `xDir` e a borda
-// direita do conjunto, `yc` o centro vertical. A posicao do realce anda com
-// mola (animacoes reduzidas: salta); uma volta do ultimo para o primeiro
-// salta tambem, para nao varrer a fileira inteira. Mais de 12 titulos: uma
-// janela de 12 em volta do atual. Cada ponto e um gfx_cor (pilula de canto
-// 0,5): ~16 retangulos pequenos, nada de tela cheia.
+// A marca ativa cresce no proprio centro, sem deslocar as vizinhas.
 #define HERO_PONTOS_MAX 12
-static float heroPontosPos = -1.0f;
-static Uint32 heroPontosT;
-// LUZ B: marca ativa 30x7 na luz da paleta (o resto da prancha MM6l2 igual).
-static const float *pontosLuz;
 static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
-  const float d = 6.0f, gap = 8.0f, seta = 22.0f, folga = 14.0f;   /* prancha MM6l2 (14/12/2026) */
-  const float larga = pontosLuz ? 30.0f : 22.0f, alta = pontosLuz ? 7.0f : d;
-  Uint32 agora = SDL_GetTicks();
-  float dt = heroPontosT ? (float)(agora - heroPontosT) / 1000.0f : 0.0f;
-  int m, ini, i;
-  float w, x;
-  heroPontosT = agora;
   if (n <= 1 || a <= 0.004f) return;
-  if (dt > 0.1f) dt = 0.1f;
-  if (heroPontosPos < 0.0f || ajustes_animacoes_reduzidas() ||
-      fabsf(heroPontosPos - (float)atual) > 1.5f)
-    heroPontosPos = (float)atual;
-  else
-    heroPontosPos += ((float)atual - heroPontosPos) * (1.0f - expf(-dt * 14.0f));
-  m = n < HERO_PONTOS_MAX ? n : HERO_PONTOS_MAX;
-  ini = atual - m / 2;
-  if (ini > n - m) ini = n - m;
-  if (ini < 0) ini = 0;
-  w = (float)(m - 1) * (d + gap) + larga;
-  x = xDir - seta - folga - w;
-  gfx_icone((GfxRect){ x - folga - seta, yc - seta * 0.5f, seta, seta }, "pl_chevron-left",
-            1.0f, 1.0f, 1.0f, 0.55f * a);
-  gfx_icone((GfxRect){ xDir - seta, yc - seta * 0.5f, seta, seta }, "pl_chevron-right",
-            1.0f, 1.0f, 1.0f, 0.55f * a);
-  float dr, dg, db; botao_cor_foco(&dr, &dg, &db);
-  if (pontosLuz) { dr = pontosLuz[0]; dg = pontosLuz[1]; db = pontosLuz[2]; }
-  for (i = 0; i < m; i++) {
-    float k = 1.0f - fabsf((float)(ini + i) - heroPontosPos);
-    float pw, ph;
-    if (k < 0.0f) k = 0.0f;
-    pw = d + (larga - d) * k;
-    ph = d + (alta - d) * k;
-    gfx_cor((GfxRect){ x, yc - ph * 0.5f, pw, ph }, 0.5f,
-            1.0f + (dr - 1.0f) * k, 1.0f + (dg - 1.0f) * k, 1.0f + (db - 1.0f) * k,
-            (0.34f + 0.61f * k) * a);
-    x += pw + gap;
+  static char dono;
+  const int m = n < HERO_PONTOS_MAX ? n : HERO_PONTOS_MAX;
+  const int ini = (int)anim_clamp(atual - m / 2, 0, n - m);
+  const float passo = 23, largura = 12, ativa = 21;
+  const float x = xDir - ativa * 0.5f - (m - 1) * passo;
+
+  // Sobre a arte, clarear o acetinado para a marca continuar legivel sem placa.
+  const Acetinado *mat = movfoco_acento();
+  const unsigned cima = pn_mistura(pn_rgb(mat->cima, 255), NV_C_GLASS_FG, 0.72f);
+  const unsigned baixo = pn_mistura(pn_rgb(mat->baixo, 255), NV_C_GLASS_FG, 0.54f);
+  const float pos[2] = { 0, 1 };
+  for (int i = 0; i < m; i++) {
+    const float f = foco_vivo(&dono, ini + i, ini + i == atual);
+    const float w = anim_mistura(largura, ativa, f), h = 3 + 3 * f;
+    GfxRect marca = { x + i * passo - w * 0.5f, yc - h * 0.5f, w, h };
+    const float op = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_38), 1, f) * a;
+    if (f <= 0.004f) {
+      gfx_cor(marca, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), op);
+    } else {
+      const unsigned cor[2] = { fluxo00_alfa(pn_mistura(NV_C_GLASS_FG, cima, f), op),
+                                fluxo00_alfa(pn_mistura(NV_C_GLASS_FG, baixo, f), op) };
+      gfx_degrade(marca, h * 0.5f, 0, 2, pos, cor);
+    }
   }
 }
 
@@ -8185,20 +8175,15 @@ static void desenhaHero(Uint32 agora, float saida) {
       float aBtn = (lay == HOME_LAYOUT_MODERNA && !retomada ? anim_clamp((aBotao - 0.4f) / 0.6f, 0.0f, 1.0f) : aBotao) *
                    (1.0f - cin) * heroVisivelToque();
       if (aBtn > 0.004f) {
-        // Nos layouts novos o botao existe SEMPRE; so aceso (na cor de realce)
-        // com o foco no destaque. Na Moderna ele so aparece com o foco la.
-        int btnFoco = (lay == HOME_LAYOUT_MODERNA && !retomada) || focoHero;
+        // Na Moderna a rolagem ja apaga o botao inteiro. Nos demais layouts
+        // o foco troca o vidro pelo acetinado, como nas outras acoes da pagina.
         static char donoBotao;
-        const float bf = lay == HOME_LAYOUT_MODERNA && !retomada ? 1.0f : foco_vivo(&donoBotao, 0, btnFoco);
-        // PILULA COMPACTA (dono, 06/10, referencia da Apple TV): com o foco,
-        // branca com o texto escuro; sem ele, a pilula translucida de sempre
-        // com o texto claro. ~46 px e o corpo de 24/600 em vez do callout.
-        // Em foco, o preenchimento e a tinta vem do ACENTO (botao_superficie,
-        // a mesma pilula primaria do resto do app, inclusive "Cor da logo"
-        // e vidro) — nunca um branco fixo (dono, 06/10: nao mudava com o acento).
-        // O rotulo usa o MESMO corpo (TXT_DET_BOTAO, botoes.h) e a MESMA tinta
-        // que botao_superficie devolve para este foco: antes era TXT_ILHA_NOME
-        // 24/600 com ajustes_tinta_foco, mais pesado e fora da pilula do app.
+        const int moderna = lay == HOME_LAYOUT_MODERNA && !retomada;
+        const BtMola *mov = bt_mola(foco_vivo(&donoBotao, 0, moderna || focoHero));
+        const float bf = moderna ? 1.0f : anim_clamp(mov->x, 0.0f, 1.0f);
+        const float luz = anim_suave((bf - 0.30f) / 0.40f);
+        const unsigned tinta = pn_mistura(retomada ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG,
+                                          movfoco_tinta(1, 1), luz);
         TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 255, 255, 255, 255);
         float bh = (heroCompactoTelefone() || homeRetratoTelefone()) ? btnH : ANC(btnH);
         float bw = lb.w + 38.0f * 2;   // NV_DETW2_BTN_PADX, igual ao detalhe
@@ -8227,62 +8212,30 @@ static void desenhaHero(Uint32 agora, float saida) {
         }
 #endif
 
-        // LUZ B: capsula 254x64 r32 sem contorno. Em foco, o botao e a tinta
-        // da paleta da arte e a sombra na luz (35, y+6, blur 36); em repouso,
-        // branco 21 e texto branco. Rotulo 25/700 em (54,17), chevron 28x28
-        // em (175,18), 11 de vao; traducao longa alarga mantendo as margens.
+        // A Dinamica mantem a capsula com seta.
         if (luzB(lay)) {
-          const HomeLuzCor *lc = homeluz_cor();
-          const float tinta[3] = { anim_mistura(1.0f, lc->base[0], bf), anim_mistura(1.0f, lc->base[1], bf),
-                                   anim_mistura(1.0f, lc->base[2], bf) };
           TxtLinha ll = txt_linha(TXT_LUZ_BTN, rot, 255, 255, 255, 255);
           float lw = 54.0f + ll.w + 11.0f + 28.0f + 51.0f;
           GfxRect cap = { x, by, lw > 254.0f ? lw : 254.0f, 64.0f };
-          if (bf < 0.996f) gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)GFX_HEXBYTE_F(0x21) * aBtn * (1.0f - bf));
-          if (bf > 0.004f) {
-            gfx_sombra_caixa(cap, 32.0f, 0.0f, 6.0f, 36.0f, homeluz_rgba(lc->luz, (unsigned)(0x59 * aBtn * bf + 0.5f)));
-            gfx_cor(cap, 0.5f, lc->botao[0], lc->botao[1], lc->botao[2], aBtn * bf);
-          }
-          txt_desenhar_tom(ll, cap.x + 54.0f, cap.y + (cap.h - ll.h) * 0.5f, tinta[0], tinta[1], tinta[2], aBtn);
+          if (luz < 0.996f) gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)GFX_HEXBYTE_F(0x21) * aBtn * (1.0f - luz));
+          movfoco_acetinado(cap, mov->idade, luz, aBtn);
+          txt_desenhar_tom(ll, cap.x + 54.0f, cap.y + (cap.h - ll.h) * 0.5f, GFX_TOK_RGB(tinta), aBtn);
           float chx = cap.x + 54.0f + ll.w + 11.0f;
-          gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right",
-                    tinta[0], tinta[1], tinta[2], aBtn);
+          gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right", GFX_TOK_RGB(tinta), aBtn);
           if (bf > 0.004f) {
             int p = heroPosDe(heroIntencao());
-            pontosLuz = lc->luz;
             // A prancha pede y 1000, mas ali a fileira que espia (2.0.8) poe o
             // contador dela: os pontos ficam na altura do botao, como antes.
             desenhaPontosHero(NV_TELA_W - homeConteudoX(), cap.y + cap.h * 0.5f, n, p < 0 ? 0 : p, aBtn * bf);
-            pontosLuz = NULL;
           }
         } else {
-        // Raio = metade da ALTURA: o raio do gfx_cor e fracao da altura do
-        // retangulo, entao 0,5 e a pilula exata em qualquer largura.
-        // Resting actions share the cached frost sheet, including glass off.
-        if (bf < 0.996f) gfx_vidro_folha(bt, 0.5f, aBtn * (1.0f - bf));
-        // O TRIANGULO DE REPRODUZIR NAO ENTRA AQUI. Ele e a marca universal de
-        // "comeca agora" e este botao nao comeca nada; desenha-lo seria a mesma
-        // mentira do rotulo, so que em forma.
-        // Uma linha so, com a tinta virando no meio do foco: duas linhas a meio
-        // tom sobre a pilula a meio tom apagavam o rotulo por dois quadros.
-        { float de[3] = { 0.96f, 0.96f, 0.96f }, ate[3] = { 1.0f, 1.0f, 1.0f };
-          const float v = anim_clamp((bf - 0.38f) / 0.24f, 0.0f, 1.0f);
-          if (retomada) {
-            const float cl[3] = { GFX_TOK_RGB(NV_C_GLASS_FG_88) }, es[3] = { GFX_TOK_RGB(NV_C_P8_MANAGE_INK) };
-            memcpy(de, cl, sizeof de); memcpy(ate, es, sizeof ate);
-            if (bf > 0.004f) { fluxo00_luz(bt, aBtn * bf); fluxo00_papel(bt, bt.h * 0.5f, aBtn * bf); }
-          } else if (bf > 0.004f) {
-            unsigned tb = botao_superficie_rgb(bt, 1.0f, aBtn * bf);
-            const float es[3] = { (float)((tb >> 16) & 255u) / 255.0f, (float)((tb >> 8) & 255u) / 255.0f,
-                                  (float)(tb & 255u) / 255.0f };
-            memcpy(ate, es, sizeof ate);
-          }
-          txt_desenhar_tom(lb, x + (bw - lb.w) * 0.5f, by + (bh - lb.h) * 0.5f, anim_mistura(de[0], ate[0], v),
-                           anim_mistura(de[1], ate[1], v), anim_mistura(de[2], ate[2], v), aBtn); }
+        // O repouso continua usando a folha fosca em cache, mesmo sem vidro.
+        if (luz < 0.996f) gfx_vidro_folha(bt, 0.5f, aBtn * (1.0f - luz));
+        movfoco_acetinado(bt, mov->idade, luz, aBtn);
+        txt_desenhar_tom(lb, x + (bw - lb.w) * 0.5f, by + (bh - lb.h) * 0.5f,
+                         GFX_TOK_RGB(tinta), GFX_TOK_A(tinta) * aBtn);
 
-        // PONTOS DE PAGINA no lugar do "1 / 10" (dono, 06/10): no canto
-        // direito, na altura do botao. Esquerda/direita do controle continuam
-        // trocando o destaque; as setas aqui sao so a dica.
+        // Paginacao alinhada ao botao, na margem direita da Home.
         if (bf > 0.004f || retomada) {
           int p = heroPosDe(heroIntencao());
           desenhaPontosHero(homeRetratoTelefone() ? homeConteudoDireita() : NV_TELA_W - homeConteudoX(), by + bh * 0.5f,
@@ -12659,7 +12612,6 @@ void home_abrir_sessao(void) {
   heroSetN = heroSetCat = heroSetNFil = 0;
   heroSetRev = heroSetFilRev = heroSemente = 0;
   heroVizBase = -1; heroVizFeito = 0; heroVizTentaEm = 0;
-  heroPontosPos = -1.0f; heroPontosT = 0;
   memset(&heroTempo, 0, sizeof heroTempo);
   if (trailer_aberto() && trailer_dono() == TRAILER_DONO_HOME) trailer_fechar();
   heroTrailerItem = cartaoTrailerItem = -1;

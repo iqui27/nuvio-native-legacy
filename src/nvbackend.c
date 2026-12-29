@@ -97,18 +97,21 @@ static void carregar_travado(void) {
   snprintf(url, sizeof url, "%s", nova);
 }
 
-size_t nv_rec_url_copiar(char *dst, size_t tam) {
+static size_t copiar_url(char *dst, size_t tam, int usarPadrao) {
   const char *fonte;
   size_t n;
   if (!dst || !tam) return 0;
   pthread_mutex_lock(&trava);
   if (!urlLida) { carregar_travado(); urlLida = 1; }
-  fonte = url[0] ? url : NV_REC_URL;
+  fonte = url[0] || !usarPadrao ? url : NV_REC_URL;
   n = strlen(fonte);
   snprintf(dst, tam, "%s", fonte);
   pthread_mutex_unlock(&trava);
   return n < tam ? n : tam - 1;
 }
+
+size_t nv_rec_url_copiar(char *dst, size_t tam) { return copiar_url(dst, tam, 1); }
+size_t nvbackend_url_personalizada(char *dst, size_t tam) { return copiar_url(dst, tam, 0); }
 
 #ifdef NV_SHOT_HOOKS
 // Flag de captura: "Recommend to a friend" depende do serviço de recados

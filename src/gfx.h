@@ -6,6 +6,7 @@
 #define NV_GFX_H
 #include <math.h>
 #include "gl_compat.h"
+#include "nv_tokens.h"
 extern int gfx_hdr_output; // 0 SDR, 1 PQ, 2 linear scRGB, 3 HLG, 4 linear BT.2020, 5 limited PQ.
 
 typedef enum {
@@ -786,8 +787,20 @@ extern int gfx_sobre_claro;
 // Assim uma tela feita para fundo escuro nao precisa ser reescrita linha a linha. So age com
 // ajustes_player_foco ligado; nas folhas novas do player quem manda e o PLRUI_SOBRE_FOCO.
 void gfx_foco_pintar(GfxRect r, float raio, float f, float a);
+extern int gfx_foco_sem_sombra;    // 1 = so a superficie (Hub AIOStreams, como nos Ajustes)
 int  gfx_foco_dentro(GfxRect r);   // 0 fora, 1 sobre o Claro, 2 sobre o Discreto
 void gfx_foco_area_limpar(void);
+// As cores de estado do Hub sobre o foco claro: a cor escurecida por conta ainda sai fraca no branco.
+static inline int gfx_estado_sobre_claro(float *r, float *g, float *b) {
+  static const unsigned DE[4] = { NV_C_STATUS_GREEN, NV_C_STATUS_RED, NV_C_STATUS_YELLOW, NV_C_AMBER };
+  static const unsigned PARA[4] = { NV_C_FOCO_CLARO_VERDE, NV_C_FOCO_CLARO_VERMELHO, NV_C_FOCO_CLARO_AMBAR, NV_C_FOCO_CLARO_AMBAR };
+  for (int i = 0; i < 4; i++)
+    if (fabsf(*r - GFX_TOK_R(DE[i])) + fabsf(*g - GFX_TOK_G(DE[i])) + fabsf(*b - GFX_TOK_B(DE[i])) < 0.012f) {
+      *r = GFX_TOK_R(PARA[i]); *g = GFX_TOK_G(PARA[i]); *b = GFX_TOK_B(PARA[i]);
+      return 1;
+    }
+  return 0;
+}
 static inline void gfx_tinta_sobre_claro(int chapa, float *r, float *g, float *b, float *a) {
   float mx = fmaxf(*r, fmaxf(*g, *b)), mn = fminf(*r, fminf(*g, *b));
   if (gfx_sobre_claro == 2) {
@@ -795,6 +808,7 @@ static inline void gfx_tinta_sobre_claro(int chapa, float *r, float *g, float *b
     else if (!chapa && mx > 0.35f) { if (mx < 0.86f) *a *= 0.82f; *r = *g = *b = 1.0f; }
     return;
   }
+  if (gfx_foco_sem_sombra && gfx_estado_sobre_claro(r, g, b)) return;
   if (mx - mn > 0.12f) { if (mx > 0.45f) { *r *= 0.58f; *g *= 0.58f; *b *= 0.58f; } return; }
   if (mx > 0.35f) { if (mx < 0.78f) *a *= 0.72f; *r = 0.043f; *g = 0.047f; *b = 0.055f; }
   else if (chapa && mx > 0.08f) { *r = *g = *b = 0.0f; *a *= 0.09f; }

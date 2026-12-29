@@ -49,8 +49,9 @@ int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas(void) { return 0; }
 int ajustes_tinta_foco(void) { return 0; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { if (r) *r = 0.2f; if (g) *g = 0.6f; if (b) *b = 1.0f; return 0.0f; }
 int ajustes_foco_acento(void) { return 0; }
+int ajustes_foco_branco(void) { return 1; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) { (void)r;(void)ra;(void)h;(void)n;(void)p;(void)c; }
 int gfx_efeitos_minimos(void) { return 1; }
 int companionui_aberta(void) { return 0; }
@@ -138,6 +139,7 @@ void gfx_transformar(float ox, float oy, float s, float dx, float dy) {
   (void)ox; (void)oy; (void)s; (void)dx; (void)dy;
 }
 void gfx_sem_transformar(void) {}
+int gfx_transformado(void) { return 0; }
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
   (void)x; (void)y; (void)w; (void)h; return (GfxRecorteAnt){0};
 }
@@ -542,7 +544,7 @@ static int gT7Reduzido;
 int ajustes_animacoes_reduzidas(void) { return gT7Reduzido; }
 int ajustes_vidro(void) { return 1; }
 int ajustes_relogio_ligado(void) { return 0; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 1; *g = 1; *b = 1; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) { if (r) *r = 1; if (g) *g = 1; if (b) *b = 1; return 0.0f; }
 int gfx_efeitos_minimos(void) { return 0; }
 const char *i18n(const char *s) { return s ? s : ""; }
 Uint32 SDL_GetTicks(void) { return gTicks; }
@@ -1374,6 +1376,7 @@ PerfilAcao perfis_acao(int i) {
 }
 int perfis_acesso_protegido(const ContaPerfil *p) { return !p || !gPinConfirmado || p->temPin; }
 // Nesta conta de teste não há limite de tempo nem perfil gravado removido.
+void perfis_sem_escolha_manter(void) {}
 int perfis_sem_escolha(void) {
   if (!gTotal) return gPinConfirmado;
   return gTotal == 1 && !perfis_acesso_protegido(&gPs[0]);

@@ -11,9 +11,30 @@ static int mockPthreadCreate(pthread_t *thread, const pthread_attr_t *attr,
 }
 #define AIOUI_PTHREAD_CREATE mockPthreadCreate
 #include "../src/aiostreamsui.c"
+/* As cenas tem unidade propria (aiohub_pecas.c); aqui so importa que sejam pedidas. */
+#include "aiohub_pecas.h"
+static int cenaTipo;
+void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { (void)r; (void)a; cenaTipo = p->tipo; }
+void hubpeca_assistente(const HubPeca *v, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a) { (void)v; (void)p; (void)r; (void)t; (void)tl; (void)tp; (void)red; (void)a; }
+int hubpeca_fala(const char *s) { return s && (!strncmp(s, "pt", 2) || !strncmp(s, "en", 2) || !strncmp(s, "es", 2)); }
+void ajustes_ui_fundo(void) {}
+int hubpeca_base_usar(unsigned k) { (void)k; return 0; }
+void hubpeca_base_guardar(unsigned k) { (void)k; }
+void ajustes_acento_luz(float *r, float *g, float *b) { *r = *g = *b = 0; }
+int ajustes_fundo_acento(void) { return 0; }
+int ajustes_vidro_fosco(void) { return 1; }
+void hubpeca_liberar(void) { cenaTipo = 0; }
+void gfx_degrade(GfxRect r, float raioPx, int h, int n, const float *pos, const unsigned *cor) { (void)r; (void)raioPx; (void)h; (void)n; (void)pos; (void)cor; }
+int gfx_foco_dentro(GfxRect r) { (void)r; return 0; }
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+int ajustes_player_foco, gfx_foco_sem_sombra;
+int ajustes_foco_estilo(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
+void gfx_foco_area_limpar(void) { }
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
+
 
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile = 1;
 static int mockReducedMotion = 0;
@@ -187,7 +208,12 @@ int stream_n(void) { return 0; }
 int stream_lista_do_alvo(const char *id) { (void)id; return 0; }
 const Stream *stream_item(int i) { (void)i; return &traceStream; }
 void stream_inspecao_ordem(int *r, int n) { (void)r; (void)n; }
-int celular_abrir_link(const char *t, const char *d) { (void)t; (void)d; return 0; }
+static int mockLinkAberto; static char mockLinkDestino[1024];
+int celular_abrir_link(const char *t, const char *d) {
+  (void)t; mockLinkAberto++;
+  snprintf(mockLinkDestino, sizeof mockLinkDestino, "%s", d);
+  return 1;
+}
 int addons_aio_history(int i, const char *type, AddonAioRequest *out, int max) {
   (void)i; (void)type;
   int n = mockHistN < max ? mockHistN : max;
@@ -704,20 +730,18 @@ static void testHub1GapsAndMotion(void) {
   assert(tv.visivel == 1);
   tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 4500u, 0);
   assert(tv.visivel == 0);
-  hubToastMostrar("Desfazer 8s", 1, 0xFFFFFF80u);
-  tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 5000u, 0);
+  hubToastMostrar("Desfazer 5s", 1, 0xFFFFFF80u);
+  tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 4900u, 0);
   assert(tv.visivel == 1);
-  tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 8500u, 0);
+  tv = hubToastAnimAvaliar(&gHub4Toast, 0xFFFFFF80u + 5500u, 0);
   assert(tv.visivel == 0);
 
-  /* MV-09: Skeleton wraparound + 300ms minimum dwell */
+  /* MV-09: volta do relogio; a resposta libera a tela na hora */
   HubSkeletonAnim sk;
   hubSkeletonReset(&sk);
   uint32_t g = hubSkeletonAbrir(&sk, 0xFFFFFF00u);
   assert(hubSkeletonFocoBloqueado(&sk) == 1);
   assert(hubSkeletonAceitar(&sk, g) == 1);
-  hubSkeletonAtualizar(&sk, 0.016f, 0xFFFFFF00u + 100u, 0);
-  assert(hubSkeletonFocoBloqueado(&sk) == 1); /* < 300ms dwell */
   for (int i = 0; i < 6; i++) {
     hubSkeletonAtualizar(&sk, 0.05f, 0xFFFFFF00u + 350u + (uint32_t)(i * 50), 0);
   }
@@ -727,7 +751,7 @@ static void testHub1GapsAndMotion(void) {
   mudar(CATALOGOS);
   capturedText[0] = 0;
   secoes();
-  assert(strstr(capturedText, "FORMATO"));
+  assert(strstr(capturedText, "Formato"));
   {
     const char *ids[3] = {"a", "b", "c"};
     assert(hubRestaurarFocoPorId(ids, 3, "b", 0) == 1);
@@ -1075,7 +1099,7 @@ static void testHub4TemplatesRevisarAndPair(void) {
   assert(editPendingCount() == 0);
   assert(editUndoAvailable(SDL_GetTicks()) == 1);
   assert(gHub4Rev.aplicadoVerificado == 1);
-  assert(gHub4Toast.comAcao == 1 && gHub4Toast.ttlMs == 8000u);
+  assert(gHub4Toast.comAcao == 1 && gHub4Toast.ttlMs == 5000u);
 
   /* 4. HP-01..07: Embedded pairing in CONTA inspector, gen/origin enforcement, expiry & 3-fail unavailable */
   mudar(CONTA);
@@ -1145,6 +1169,161 @@ static void testHub4TemplatesRevisarAndPair(void) {
   assert(!hub4PerguntaAberta() && !hub4PairAtivo());
   assert(mockPairCloseCalls > closeBefore);
 }
+
+#ifndef WAVE_HUB_WGT
+/* Campos publicados por uma instancia real (2.39.2, recortados): listas longas,
+ * itens que a TV nao conhece, subcampos em objeto, endereco escolhido ou
+ * digitado, aviso e autorizacao por QR. */
+static int campoLinha(const char *id) {
+  char tipo[64] = "";
+  assert(editReadStr("presets.0.type", tipo, sizeof tipo, NULL));
+  const AioMarketplacePreset *mp = &editState.statusCat->presets[findStatusPreset(tipo)];
+  for (int i = 0; i < mp->nOptions; i++) if (!strcmp(mp->options[i].id, id)) return 8 + i;
+  return -1;
+}
+static void campoAbrir(const char *presets) {
+  subEditReset();
+  assert(editSetRawPath("presets", presets));
+  openSub(SUB_FONTES_PRESET_DET, 0, 0);
+}
+static int campoJson(const char *path, const char *esperado) {
+  size_t len = 0;
+  const char *src = editViewSrc(&len), *raw = NULL;
+  size_t rl = 0;
+  AioJsonArena a; AioJsonDoc d;
+  assert(aiojson_arena_init(&a, 256 * 1024) && aiojson_parse(&a, src, len, &d) == AIOJSON_OK);
+  const AioJsonNode *n = aiojson_path(d.root, path);
+  int ok = !esperado ? !n : n && aiojson_node_raw(&d, n, &raw, &rl) && rl == strlen(esperado) && !strncmp(raw, esperado, rl);
+  if (!ok) fprintf(stderr, "%s: %.*s\n", path, (int)rl, raw ? raw : "(ausente)");
+  aiojson_arena_free(&a);
+  return ok;
+}
+static void campoMarcar(const char *valor) {
+  HubPickerEstado *p = &hub3Pick.estado;
+  int i = 0;
+  while (i < p->nOpcoes && strcmp(p->valores[i], valor)) i++;
+  assert(i < p->nOpcoes);
+  p->foco = i;
+  sendKey(SDLK_RETURN, 0, SDL_GetTicks());
+}
+static void campoConcluir(void) {
+  hub3Pick.focoPainel = 1; hub3Pick.focoAcao = 0;
+  sendKey(SDLK_RETURN, 0, SDL_GetTicks());
+  assert(!hub3PickerAberto());
+}
+static void testCamposDaInstancia(void) {
+  FILE *f = fopen("tests/fixtures/aio_status_campos.json", "rb"); assert(f);
+  fseek(f, 0, SEEK_END); long n = ftell(f); rewind(f);
+  char *js = calloc(1, (size_t)n + 1u); assert(js && fread(js, 1, (size_t)n, f) == (size_t)n); fclose(f);
+  freeStatusCat();
+  editState.statusCat = calloc(1, sizeof *editState.statusCat); assert(editState.statusCat);
+  assert(aio_status_catalog(js, editState.statusCat)); free(js);
+  const AioStatusCatalog *c = editState.statusCat;
+  for (int i = 0; i < c->nPresets; i++) {
+    const AioMarketplacePreset *mp = &c->presets[i];
+    char elem[8192];
+    assert(!mp->optionsOmitidas && buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem));
+    for (int j = 0; j < mp->nOptions; j++) {
+      assert(!mp->options[j].choicesOmitidas && strcmp(mp->options[j].type, "socials"));
+      for (int k = 0; k < mp->options[j].nChoices; k++) assert(!strstr(mp->options[j].choiceLabels[k], "://"));
+    }
+  }
+
+  /* Lista longa: pt-br e a 100a escolha. Item desconhecido e ordem ficam. */
+  campoAbrir("[{\"type\":\"opensubtitles-v3-plus\",\"options\":{\"language\":[\"pt-br\",\"idioma-futuro\",\"ar\"]}}]");
+  foco = campoLinha("language"); acao();
+  assert(hub3PickerAberto() && hub3Pick.estado.nOpcoes > 100 && hub3Pick.estado.extras == 1);
+  assert(!strcmp(hub3Pick.estado.focoId, "pt-br") && hubPickerSelecionadosRascunho(&hub3Pick.estado) == 3);
+  campoConcluir();
+  assert(campoJson("presets.0.options.language", "[\"pt-br\",\"idioma-futuro\",\"ar\"]"));
+  foco = campoLinha("language"); acao();
+  campoMarcar("ar"); campoMarcar("en"); campoConcluir();
+  assert(campoJson("presets.0.options.language", "[\"pt-br\",\"idioma-futuro\",\"en\"]"));
+  /* Limpar e a unica acao que tira o desconhecido. */
+  foco = campoLinha("language"); acao();
+  hub3Pick.focoPainel = 1; hub3Pick.focoAcao = 1; sendKey(SDLK_RETURN, 0, SDL_GetTicks());
+  campoMarcar("pt-br"); campoConcluir();
+  assert(campoJson("presets.0.options.language", "[\"pt-br\"]"));
+
+  /* 200 idiomas: CH- pula uma pagina, e o do Brasil grava. */
+  campoAbrir("[{\"type\":\"tmdb-addon\",\"options\":{}}]");
+  foco = campoLinha("language"); acao();
+  assert(hub3PickerAberto() && hub3Pick.estado.nOpcoes == 200);
+  int antes = hub3Pick.estado.foco;
+  sendKey(SDLK_PAGEDOWN, 0, SDL_GetTicks());
+  assert(hub3Pick.estado.foco == antes + 9);
+  campoMarcar("pt-BR");
+  assert(!hub3PickerAberto() && campoJson("presets.0.options.language", "\"pt-BR\""));
+
+  /* Newznab: `api` e objeto, mesmo se uma versao antiga gravou texto. */
+  campoAbrir("[{\"type\":\"newznab\",\"options\":{\"api\":\"texto-antigo\"}}]");
+  foco = campoLinha("api.url"); acao();
+  assert(hub3PickerAberto());
+  campoMarcar("https://api.nzbgeek.info/api");
+  assert(campoJson("presets.0.options.api", "{\"url\":\"https://api.nzbgeek.info/api\"}"));
+  foco = campoLinha("api.apiKey"); acao();
+  assert(entrada == 30); subReceber("chave-de-teste"); entrada = 0;
+  assert(campoJson("presets.0.options.api", "{\"url\":\"https://api.nzbgeek.info/api\",\"apiKey\":\"chave-de-teste\"}"));
+  capturedText[0] = 0; secoes();
+  assert(!strstr(capturedText, "chave-de-teste") && !strstr(capturedText, "https://"));
+
+  campoAbrir("[{\"type\":\"xtream\",\"options\":{}}]");
+  foco = campoLinha("login.server"); acao(); subReceber("http://exemplo.invalid:8080"); entrada = 0;
+  foco = campoLinha("login.username"); acao(); subReceber("alguem"); entrada = 0;
+  assert(campoJson("presets.0.options.login", "{\"server\":\"http://exemplo.invalid:8080\",\"username\":\"alguem\"}"));
+
+  /* Secao nasce com os padroes dos irmaos; numero respeita o limite. */
+  campoAbrir("[{\"type\":\"meteor\",\"options\":{}}]");
+  foco = campoLinha("yourMedia.enabled"); acao();
+  assert(campoJson("presets.0.options.yourMedia",
+    "{\"enabled\":true,\"legacyMode\":false,\"sources\":[\"torrent\"],\"showStreams\":false}"));
+  campoAbrir("[{\"type\":\"flix-streams\",\"options\":{}}]");
+  foco = campoLinha("providers.moreProviders.enable_jellyfin"); assert(foco > 0); acao();
+  assert(editReadBool("presets.0.options.providers.moreProviders.enable_jellyfin", 0) == 1);
+  assert(editReadBool("presets.0.options.providers.enable_emby", 0) == 1);
+  foco = campoLinha("wyzie.wyzie_max_results"); acao(); entrada = 26; subReceber("99");
+  assert(campoJson("presets.0.options.wyzie", NULL));
+  acao(); entrada = 26; subReceber("12"); entrada = 0;
+  assert(campoJson("presets.0.options.wyzie.wyzie_max_results", "12"));
+  /* emptyIsUndefined: esvaziar apaga a chave em vez de gravar []. */
+  foco = campoLinha("wyzie.wyzie_languages"); acao();
+  campoMarcar("en"); campoConcluir();
+  assert(campoJson("presets.0.options.wyzie.wyzie_languages", NULL));
+
+  /* Endereco: escolher, digitar e voltar ao padrao. O digitado nao aparece. */
+  campoAbrir("[{\"type\":\"comet\",\"options\":{\"url\":\"https://privado.invalid/segredo\"}}]");
+  secoes();
+  for (int i = 0; i < secN; i++) {
+    assert(!strstr(secItem[i].sub, "privado.invalid") && !strstr(secItem[i].val, "privado.invalid"));
+    if (secItem[i].id == campoLinha("url")) assert(!strcmp(secItem[i].sub, "Personalizado"));
+  }
+  foco = campoLinha("url"); acao();
+  assert(hub3PickerAberto() && hub3Pick.estado.foco == hub3Pick.idxPersonalizado);
+  sendKey(SDLK_RETURN, 0, SDL_GetTicks());
+  assert(!hub3PickerAberto() && entrada == 30); entrada = 0;
+  assert(campoJson("presets.0.options.url", "\"https://privado.invalid/segredo\""));
+  foco = campoLinha("url"); acao(); campoMarcar("https://comet.stremio.ru");
+  assert(campoJson("presets.0.options.url", "\"https://comet.stremio.ru\""));
+  foco = campoLinha("url"); acao(); campoMarcar("undefined");
+  assert(campoJson("presets.0.options.url", NULL));
+
+  /* Google Drive: 1o OK mostra o QR, 2o recebe o codigo. Voltar so fecha o QR. */
+  campoAbrir("[{\"type\":\"stremio-gdrive\",\"options\":{}}]");
+  foco = campoLinha("refreshToken"); acao();
+  assert(subOauthLinha == foco && mockLinkAberto && strstr(mockLinkDestino, "https://accounts.google.com/") == mockLinkDestino);
+  assert(subVoltar() && subOauthLinha < 0 && subModo == SUB_FONTES_PRESET_DET);
+  acao(); acao();
+  assert(subOauthLinha < 0 && entrada == 30); subReceber("codigo-de-teste"); entrada = 0;
+  assert(campoJson("presets.0.options.refreshToken", "\"codigo-de-teste\""));
+
+  /* Aviso do add-on se le; nao se edita. */
+  campoAbrir("[{\"type\":\"jackett\",\"options\":{}}]");
+  foco = campoLinha("aggregateNote"); assert(foco > 0); acao();
+  assert(!entrada && !hub3PickerAberto() && campoJson("presets.0.options", "{}"));
+  subEditReset(); editDiscard();
+}
+
+#endif
 
 static void testCodexR2Regressions(void) {
   Uint32 t = SDL_GetTicks() + 9000u;
@@ -1568,6 +1747,7 @@ int main(void) {
   testHub4TemplatesRevisarAndPair();
   testCodexR2Regressions();
   testCodexR3Regressions();
+  testCamposDaInstancia();
   puts("hub_aiostreams_completo: HUB-1..4 + MV-01..10 + Codex R2/R3 regressions PASS");
 #endif
   return 0;
