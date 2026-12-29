@@ -151,6 +151,7 @@ const VALEM={
  DET_ESPACO:{'Compacto':()=>esp(6),'Normal':()=>esp(9),'Confortável':()=>esp(12)},
  LAYOUT_AJUSTES:{'Painel':()=>[fr(6,6,9,28,L,.4),fr(18,6,17,28),fr(38,6,20,28,AZ)],'Lista':()=>lsv(1)},
  RELOGIO_12H:{'24 horas':()=>[cT('21:20',16)],'12 horas (AM/PM)':()=>[T(2,5,60,'9:20',16,L,1,700,'center'),T(2,25,60,'PM',9,AZ,1,700,'center')]},
+ RELOGIO_PESO:{'Normal':()=>[T(2,10.320,60,'21:20',16,L,1,500,'center')],'Negrito':()=>[cT('21:20',16)]},
  ANIM:{'Completas':()=>[fu(MAG),C(16,20,8,L,.18),C(26,20,8,L,.38),C(42,20,8,L)],'Reduzidas':()=>[fu(CZ),C(32,20,9,L)]},
  PAGINA_ESTILO:{'Órbita':()=>[O(32,20,15,L,1.600,.35),C(32,20,6,MAG),C(46,14,3.500,L),C(19,28,3,L,.6)],'Abas':()=>[R(8,8,14,6,3,L),R(25,8,14,6,3,L,.3),R(42,8,14,6,3,L,.3),fr(8,18,48,16,L,.25)],'Palco':()=>[fr(8,5,48,22,MAG,.8),fr(18,31,28,4)],'Vitrine':()=>[fr(6,11,11,18,L,.3),fr(20,5,24,30,AZ),fr(47,11,11,18,L,.3)]},
  DET_PROG_TRILHA:{'Barras':()=>[seq(3).map(i=>[R(10,9+i*9,44,4,2,L,.25),R(10,9+i*9,[44,30,12][i],4,2,MAG)])],'Trilha':()=>[l2('M8 20H56',.35),seq(5).map(i=>C(10+i*11,20,3.800,i<3?MAG:L,i<3?1:.4))]},
