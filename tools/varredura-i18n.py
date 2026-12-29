@@ -1107,7 +1107,8 @@ IGNORAR_POR_ARQUIVO = {
         "Página do título › Segurar OK em Reproduzir | Ajustes › Fontes e add-ons › Escolher a fonte ao reproduzir",
     },
     # Caminhos das artes no pacote.
-    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg"},
+    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg", "guia20/%s.png", "%s-logo", "andor",
+        "blade-runner-2049", "dune-part-two", "past-lives", "severance", "hero", "cristal"},
     # Preferências de fileiras do Sense, no disco (global e por perfil).
     "src/farol.c": {"sense-fileiras.txt", "sense-fileiras-p%d.txt"},
     # noticias.c: termo de busca enviado ao Google News em catala, nunca rotulo.
