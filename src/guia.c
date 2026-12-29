@@ -2210,7 +2210,49 @@ static int cacheFonteLer(const char *chave) {
   return cacheFonteLerModo(chave, 0);
 }
 
+// ATUALIZAR UMA FONTE SO: a carga vai a rede apenas pelas chaves pedidas. As
+// outras entram da lista guardada, no estado em que estavam. So o fio de
+// desenho escreve soPend; cargaSo e cargaEstado sao a copia do fio de carga.
+static char soPend[G_MAX_LTV][LTV_CHAVE], cargaSo[G_MAX_LTV][LTV_CHAVE];
+static int nSoPend, nCargaSo;
+static int pendTodas, cargaTodas;   // um Atualizar geral ainda sem resposta vale por todas
+static struct { char chave[LTV_CHAVE]; int semResposta, saude; } cargaEstado[G_MAX_LTV];
+static int nCargaEstado;
+static int soNaLista(char (*v)[LTV_CHAVE], int n, const char *chave) {
+  for (int i = 0; i < n; i++) if (!strcmp(v[i], chave)) return 1;
+  return 0;
+}
+static void soPedir(const char *chave) {
+  if (nSoPend < G_MAX_LTV && !soNaLista(soPend, nSoPend, chave)) snprintf(soPend[nSoPend++], LTV_CHAVE, "%s", chave);
+}
+// No comeco de uma carga (fio de desenho, sem fio de carga vivo).
+static void soCopiar(int inventarioSo) {
+  nCargaSo = nCargaEstado = cargaTodas = 0;
+  if (inventarioSo) return;
+  cargaTodas = pendTodas; pendTodas = 0;
+  if (!cargaTodas) { memcpy(cargaSo, soPend, sizeof cargaSo); nCargaSo = nSoPend; }
+  nSoPend = 0;
+  for (int i = 0; i < nLtvF; i++) {
+    snprintf(cargaEstado[i].chave, LTV_CHAVE, "%s", ltvF[i].chave);
+    cargaEstado[i].semResposta = ltvF[i].semResposta; cargaEstado[i].saude = ltvF[i].saude;
+    nCargaEstado++;
+  }
+}
+// A carga foi cancelada no meio: o que ela devia volta para a fila.
+static void soDevolver(void) {
+  if (cargaTodas) pendTodas = 1;
+  for (int i = 0; i < nCargaSo; i++) soPedir(cargaSo[i]);
+}
+
 static int cacheFonteFresca(const char *chave) {
+  if (nCargaSo) {
+    if (soNaLista(cargaSo, nCargaSo, chave) || cacheFonteLerModo(chave, 1) < 0) return 0;
+    for (int f = 0; f < sNLtvF; f++) if (!strcmp(sLtvF[f].chave, chave))
+      for (int i = 0; i < nCargaEstado; i++) if (!strcmp(cargaEstado[i].chave, chave) && cargaEstado[i].semResposta) {
+        sLtvF[f].semResposta = 1; sLtvF[f].saude = cargaEstado[i].saude;
+      }
+    return 1;
+  }
   char nome[64], path[600];
   long long header[10];
   cacheNomeFonte(chave, nome, sizeof nome);
@@ -3093,6 +3135,7 @@ static void iniciarCarga(void) {
   // Copia no desenho: nenhum pedido relera as URLs ou os manifestos do
   // perfil novo enquanto a resposta do anterior ainda estiver em voo.
   cargaSessao = nv_perfil_sessao_ler(); cargaCancelada = 0;
+  soCopiar(fInventarioCat[0] != 0);
   cargaSnapshotStamp = catsnap_refresh_stamp(perfis_ativo());
   nCargaDesligadas=0;
   for(int f=0;f<nLtvF;f++)if(!ltv_fonte_ligada(ltvF[f].chave))cargaDesligadas[nCargaDesligadas++]=ltvF[f];
@@ -5601,6 +5644,7 @@ static void drenarCarga(void) {
         if (paFoco < 0) paFoco = 0;
       }
     }
+    if (!atual && nv_perfil_sessao_atual(cargaSessao)) soDevolver();
     // Quem decide e o desenho: falha da carga continua G_FALHOU, e e ela que
     // faz guia_carregar tentar de novo.
     estado = atual ? (sOk ? G_PRONTO : G_FALHOU) : G_PARADO;
@@ -8802,6 +8846,45 @@ static int guia_fonte_conta(int i){
   for(int c=0;c<n;c++){char key[LTV_CHAVE];contaChave(&contas[c],key,sizeof key);if(!strcmp(key,ltvF[i].chave))return c;}
   return -1;
 }
+int guia_fonte_conta_ler(int i,IptvConta *o){
+  int c=guia_fonte_conta(i);if(c<0)return 0;
+  IptvConta contas[IPTV_MAX_CONTAS];int n=iptv_contas(contas,IPTV_MAX_CONTAS);
+  if(c>=n)return 0;
+  *o=contas[c];return 1;
+}
+/* A lista por URL (sem conta) da fonte i; -1 quando ela nao e uma. */
+static int guia_fonte_url_indice(int i,LtvUrl *o){
+  if(i<0||i>=nLtvF||guia_fonte_conta(i)>=0)return -1;
+  LtvUrl urls[LTV_URLS_MAX];int n=ltv_urls_copiar(urls,LTV_URLS_MAX);
+  for(int u=0;u<n;u++){
+    char ch[LTV_CHAVE];if(urls[u].tipo!=LTV_URL_M3U)continue;
+    ltv_chave_fonte(LTV_M3U,urls[u].url,ch,sizeof ch);
+    if(!strcmp(ch,ltvF[i].chave)){if(o)*o=urls[u];return u;}
+  }
+  return -1;
+}
+int guia_fonte_url_ler(int i,char *url,size_t n){
+  LtvUrl u;if(guia_fonte_url_indice(i,&u)<0)return 0;
+  snprintf(url,n,"%s",u.url);return 1;
+}
+/* A chave dessa fonte nasce da URL. O nome, os grupos e os favoritos passam para a
+ * chave nova antes de a velha sair; `nova` recebe a chave. */
+int guia_fonte_url_trocar(int i,const char *url,char *nova,size_t n){
+  LtvUrl u;int k=guia_fonte_url_indice(i,&u);char velha[LTV_CHAVE],ch[LTV_CHAVE];
+  if(k<0||!ltv_urls_trocar(k,url))return 0;
+  snprintf(velha,sizeof velha,"%s",ltvF[i].chave);
+  ltv_chave_fonte(LTV_M3U,url,ch,sizeof ch);
+  snprintf(nova,n,"%s",ch);
+  if(!strcmp(velha,ch))return 1;
+  const LtvPref *p=ltv_pref(velha,0);
+  if(p){LtvPref copia=*p,*q=ltv_pref(ch,1);if(q){*q=copia;snprintf(q->chave,sizeof q->chave,"%s",ch);ltv_pref_gravar();}}
+  if(!favLido)favLer();
+  int mudou=0;for(int f=0;f<nFav;f++)if(!strcmp(fav[f].chave,velha)){snprintf(fav[f].chave,sizeof fav[f].chave,"%s",ch);mudou=1;}
+  if(mudou)favGravar();
+  guia_fonte_esquecer(velha);
+  soPedir(ch);recarregarPend=1;recargaDoPainel=1;if(!fioVivo)estado=G_PARADO;
+  return 1;
+}
 int guia_fonte_remover(int i){
   if(i<0||i>=nLtvF)return 0;
   char key[LTV_CHAVE];snprintf(key,sizeof key,"%s",ltvF[i].chave);
@@ -8854,6 +8937,7 @@ void guia_abrir_sessao(void) {
   cargaCancelada = 1;
   free(mixedVod);mixedVod=NULL;nMixedVod=0;
   estado = G_PARADO; recarregarPend = reativarCache = 0; recargaDoPainel = 0;
+  nSoPend = pendTodas = 0;
   nCanais = nCats = nFontes = nSabe = nFav = nFavOrd = 0;
   fontesOk = cacheLido = favLido = modoLido = previewLido = 0;
   modoLista = previewLigado = 0; assinaturaPublicada = 0;
@@ -8911,7 +8995,20 @@ void guia_recarregar(int limparLista) {
   IptvConta contas[IPTV_MAX_CONTAS]; int n = iptv_contas(contas, IPTV_MAX_CONTAS);
   for (int i=0;i<n;i++) if(contas[i].tipo==IPTV_M3U) m3u_fonte_recarregar(contas[i].id);
   epgExtrasMontar(); epg_recarregar();
+  pendTodas = 1;
   recarregarPend = 1; recargaDoPainel = 1; estado = G_PARADO;
+}
+// So a fonte `i`. Uma carga em curso termina antes: cancelar jogaria fora o que
+// as outras ja baixaram. Os horarios seguem o relogio deles (epgExtrasMontar).
+int guia_fonte_recarregar(int i) {
+  if (i < 0 || i >= nLtvF || !guia_fonte_ligada(i)) return 0;
+  IptvConta c;
+  if (guia_fonte_conta_ler(i, &c) && c.tipo == IPTV_M3U) m3u_fonte_recarregar(c.id);
+  atomic_fetch_add_explicit(&catalogRefreshRevision,1,memory_order_relaxed);
+  soPedir(ltvF[i].chave);
+  recarregarPend = 1; recargaDoPainel = 1;
+  if (!fioVivo) estado = G_PARADO;
+  return 1;
 }
 
 int guia_busca_elegivel(int i) {

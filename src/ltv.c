@@ -567,6 +567,17 @@ void ltv_urls_remover(int i) {
   }
   pthread_mutex_unlock(&travaUrls);
 }
+int ltv_urls_trocar(int i, const char *url) {
+  int ok;
+  if (!url || strlen(url) >= sizeof urls[0].url || strpbrk(url, " \t\r\n")) return 0;
+  if (strncasecmp(url, "http://", 7) && strncasecmp(url, "https://", 8)) return 0;
+  pthread_mutex_lock(&travaUrls);
+  ok = i >= 0 && i < nUrls;
+  for (int k = 0; ok && k < nUrls; k++) if (k != i && urls[k].tipo == urls[i].tipo && !strcmp(urls[k].url, url)) ok = 0;
+  if (ok) { snprintf(urls[i].url, sizeof urls[i].url, "%s", url); urlsGravar(); }
+  pthread_mutex_unlock(&travaUrls);
+  return ok;
+}
 void ltv_url_host(const char *url, char *dst, size_t n) {
   const char *p = url, *a, *f;
   size_t k;

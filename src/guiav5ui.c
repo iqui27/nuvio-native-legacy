@@ -4,6 +4,8 @@
 #include "canallista.h"
 #include "memtemp.h"
 #include "xtream.h"
+#include "m3u.h"
+#include "stalker.h"
 #include "perfis.h"
 #include "perfilinfantil.h"
 #include "sessao.h"
@@ -525,6 +527,7 @@ static void load_saved_credentials(void){
 }
 static void want_pin(int settings);
 static int fn_pagina(void);
+static void fe_limpar(void);   /* o que se digitou nos dados de uma fonte */
 static int modal_tela(const char *s);
 static int sem_foco;      /* page under a modal or a closing modal: no focus, no D-pad */
 static int gv_zone;       /* guide focus zone (defined with the guide below) */
@@ -572,6 +575,7 @@ static void go(const char *name){
   }
   v21_filme_trocou(screen,name);
   if(sources_adding&&strncmp(name,"setup-",6)&&strncmp(name,"parental-",9))sources_cancel();
+  if(!strcmp(screen,"fontes-editar")&&strcmp(name,"fontes-editar"))fe_limpar();
   int volta=0,vfoco=0;
   if(!pg_nivel(screen)||!pg_nivel(name))pg_n=0;
   else if(!pg_igual(screen,name)){
@@ -608,7 +612,7 @@ static void pg_tras(void){
   else if(!strcmp(screen,"parental-desbloqueio")||!strcmp(screen,"parental-lista"))go("parental-ajustes");
   /* O Guia sem canais ja e a escolha do tipo (G-09): sem historico, volta a ele. */
   else if(layout_tv_ativo()&&!gv_total_n&&(!strcmp(screen,"setup-credenciais")||!strcmp(screen,"setup-celular-tv")||!strcmp(screen,"setup-arquivo")))gv_voltar();
-  else if(!strcmp(screen,"fontes-categorias")||!strcmp(screen,"fontes-xmltv"))go("fontes-gerenciar");
+  else if(fn_pagina()>1)go("fontes-gerenciar");
   else if(!strncmp(screen,"setup-",6)&&strcmp(screen,"setup-tipo"))go("setup-tipo");
   else gv_voltar();
 }
@@ -708,7 +712,7 @@ void g5ui_forget(void){
 }
 static void g5p_tab_soltar(void);
 void g5ui_close(void){
-  input_fechar();g5p_tab_soltar();
+  input_fechar();g5p_tab_soltar();fe_limpar();
   if(mv_aberto){
     video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
     mv_main_req=0;mv_aberto=0;for(int i=0;i<4;i++){mv_ok[i]=0;mv_born[i]=0;}
@@ -758,6 +762,7 @@ static int input_max(int field){
   size_t cabe=field==0?sizeof draft.server:field==1?sizeof draft.user:field==2?sizeof draft.password:
     field==3?sizeof draft.playlist:field==4?sizeof draft.xmltv:field==5?sizeof query:field==6?sizeof draft.name:
     field==7?sizeof pin_value:field==8?sizeof ((LtvPref *)0)->nome:
+    field==11?sizeof ((LtvPref *)0)->nome:field>=12&&field<=14?1100:   /* os dados da fonte: guiav5_fontes.inc */
     field==9?sizeof ((EdremotoCanalEdicao *)0)->nome:field==10?sizeof ((EdremotoCanalEdicao *)0)->logo:TECLADO_LONGO+1;
   return cabe>TECLADO_LONGO?TECLADO_LONGO:(int)cabe-1;
 }
@@ -1119,7 +1124,7 @@ static int en_pode_testar(void);
 static int pr_pagina(void),pr_sem_abas(void),pr_ativar(int id),pr_seta(SDL_Keycode k);
 static void pr_tela(void),pr_tempo(void);
 static int fn_pagina(void),fn_ativar(int id),fn_seta(SDL_Keycode k);
-static void fn_tela(void),fn_xmltv_verificar(void);
+static void fn_tela(void),fn_xmltv_verificar(void),fe_digitado(int campo,const char *t);
 static void gd_hora(time_t t,char *d,size_t n);
 static void top(void){
   if(en_ativo()||pr_sem_abas()||fn_pagina())return;   /* a folha traz o relogio; sem abas no meio da configuracao */
@@ -2021,7 +2026,6 @@ static int g5ui_event_inner(const SDL_Event *e){
     if(rep)return 1;
     gv_consumir_keyup=k;if(gv_ok_pressionado)gv_ok_solta_consumir=1;
     if(!strcmp(screen,"setup-celular-tv"))celular_fechar();
-    if(fn_pagina()==1&&sources_remove>=0){sources_remove=-1;return 1;}   /* S-16: Voltar so desfaz a pergunta */
     /* modals and detail pages close to the page under them, like their buttons */
     pg_tras();return 1;
   }
@@ -2231,6 +2235,7 @@ void g5ui_update(void){
       else if(field==5){snprintf(query,sizeof query,"%s",t);gd_busca_invalidar();focus=!strcmp(screen,"busca-tv")?5150:gv_sports()?focus:-1;}
       else if(field==6)snprintf(draft.name,sizeof draft.name,"%s",t);
       else if(field==7){snprintf(pin_value,sizeof pin_value,"%s",t);start(3);}
+      else if(field>=11&&field<=14&&fn_pagina()==5)fe_digitado(field-11,t);
       else if(field==8&&sources_edit[0]){
         if(*t&&!strpbrk(t,"\t\r\n")){
           LtvPref *pref=ltv_pref(sources_edit,1);if(pref){snprintf(pref->nome,sizeof pref->nome,"%s",t);ltv_pref_gravar();}
@@ -4791,6 +4796,7 @@ int g5ui_camada_bloqueante(void){
   if(edit>=0&&teclado_aberto())return 1;
   if(!strcmp(screen,"dvr-lista")&&dvr_conf_ativo)return 1;
   if(!strcmp(screen,"fontes-gerenciar")&&sources_remove>=0)return 1;
+  if(!strcmp(screen,"fontes-remover"))return 1;
   return 0;
 }
 

@@ -1,5 +1,5 @@
-/* Fluxo 05 · Gerenciar fontes (S-15, S-16), Categorias visiveis (S-21) e Guia XMLTV
- * (S-17 a S-19): linhas a esquerda e, na vitrine, do que a fonte e feita. As acoes
+/* Fluxo 05 · Gerenciar fontes (S-15), Remover (J-07), dados da fonte (J-06),
+ * Categorias visiveis (S-21) e Guia XMLTV (S-17 a S-19): linhas a esquerda e, na vitrine, do que a fonte e feita. As acoes
  * sao as de sources_activate (guiasetup.inc). Incluido por guiav5ui.c. */
 #define FN_X 56.0f
 #define FN_W 728.0f
@@ -10,7 +10,8 @@
 
 static int fn_pagina(void){
   if(!g5p_ativo())return 0;
-  return !strcmp(screen,"fontes-gerenciar")?1:!strcmp(screen,"fontes-categorias")?2:!strcmp(screen,"fontes-xmltv")?3:0;
+  return !strcmp(screen,"fontes-gerenciar")?1:!strcmp(screen,"fontes-categorias")?2:!strcmp(screen,"fontes-xmltv")?3:
+    !strcmp(screen,"fontes-remover")?4:!strcmp(screen,"fontes-editar")?5:0;
 }
 static int fn_total(void){GuiaFonteSaude f;int n=0;while(guia_fonte_saude(n,&f))n++;return n;}
 /* Fonte da linha em foco (a propria linha ou uma das acoes dela), ou -1. */
@@ -64,7 +65,7 @@ static void fn_vitrine(GfxRect q,const char *chave,const char *destaque,float a)
   gfx_opacidade_grupo=og;
 }
 
-/* --- S-15 e S-16 · Gerenciar fontes ------------------------------------------------ */
+/* --- S-15 · Gerenciar fontes -------------------------------------------------------- */
 static void fn_quando(long long t,char *b,size_t n){
   char d[48],h[16];if(t<=0){b[0]=0;return;}
   dvr_dia((time_t)t,d,sizeof d);gv_hora((time_t)t,h,sizeof h);snprintf(b,n,"%s, %s",d,h);
@@ -85,7 +86,6 @@ static void fn_gerenciar(void){
   if(sources_offset>nf-FN_VIS)sources_offset=nf>FN_VIS?nf-FN_VIS:0;
   if(fn_fonte_foco()>=nf)focus=nf?100:0;
   int sel=fn_fonte_foco();
-  if(sources_remove>=0&&sel!=sources_remove)sources_remove=-1;
   pr_topo(i18n("Gerenciar fontes"));
   float y=232;static float abre[FN_VIS];static unsigned visto;int novo=g5_quadro_seq-visto>2||gv_reduzir_movimento();visto=g5_quadro_seq;
   gd_tx(GD_PAPEL(16,600),i18n("Fontes"),NV_C_GLASS_FG_66,FN_X,y,FN_W);
@@ -104,7 +104,7 @@ static void fn_gerenciar(void){
       float og=gfx_opacidade_grupo,x=FN_X+12;int reg=gv_reg;if(!aqui)gv_reg=0;gfx_opacidade_grupo=og*a;
       x+=gf_pilula(id+1,"aj_rotate-cw",i18n("Atualizar"),x,y+74)-2;
       x+=gf_pilula(id+2,"aj_pencil",i18n("Editar"),x,y+74)-2;
-      gf_pilula(id+3,"aj_trash-2",i18n(sources_remove==i?"Confirmar":"Remover"),x,y+74);
+      gf_pilula(id+3,"aj_trash-2",i18n("Remover"),x,y+74);
       gfx_opacidade_grupo=og;gv_reg=reg;
     }
     y+=72+74*a;
@@ -123,16 +123,12 @@ static void fn_gerenciar(void){
   const char *chave="";float claro=1;t[0]=e[0]=0;
   if(sel>=0&&guia_fonte_saude(sel,&f)){
     int on=guia_fonte_ligada(sel);chave=f.chave;claro=on?1:.45f;
-    if(sources_remove==sel){
-      claro=.35f;snprintf(t,sizeof t,i18n("Remover %s?"),f.nome);
-      snprintf(e,sizeof e,i18n("%s canais saem desta TV. As outras fontes continuam. OK confirma, Voltar cancela."),gd_int(f.canais));
-    }else{
-      char q[80];fn_quando(f.atualizada,q,sizeof q);snprintf(t,sizeof t,"%s",f.nome);
-      if(!on)snprintf(e,sizeof e,"%s",i18n("Desligada. Os canais dela não aparecem no Guia."));
-      else if(f.semResposta&&q[0])snprintf(e,sizeof e,i18n("Não respondeu. Mostrando a lista salva: %s."),q);
-      else if(q[0])snprintf(e,sizeof e,i18n("%s canais. Atualizada %s."),gd_int(f.canais),q);
-      else snprintf(e,sizeof e,i18n("%s canais."),gd_int(f.canais));
-    }
+    char q[80];fn_quando(f.atualizada,q,sizeof q);snprintf(t,sizeof t,"%s",f.nome);
+    if(!on)snprintf(e,sizeof e,"%s",i18n("Desligada. Os canais dela não aparecem no Guia."));
+    else if(guia_atualizando_lista())snprintf(e,sizeof e,"%s",i18n("Atualizando os canais"));
+    else if(f.semResposta&&q[0])snprintf(e,sizeof e,i18n("Não respondeu. Mostrando a lista salva: %s."),q);
+    else if(q[0])snprintf(e,sizeof e,i18n("%s canais. Atualizada %s."),gd_int(f.canais),q);
+    else snprintf(e,sizeof e,i18n("%s canais."),gd_int(f.canais));
   }else{
     const char *tt="Adicionar fonte",*te="Conta Xtream, link M3U, arquivo ou pelo celular.";
     if(f0==201){tt="Guia XMLTV";te=draft.xmltv[0]?"Completa os horários dos canais que vieram sem programação.":"Um link com a programação completa os canais sem horários.";}
@@ -237,9 +233,161 @@ static void fn_xmltv(void){
   pr_legenda(t,e,0);
 }
 
+/* --- J-06 e J-07 · as duas folhas de uma fonte ------------------------------------------ *
+ * A fonte e guardada pela chave: a lista pode mudar de ordem com a folha aberta. */
+#define FA_ID 70          /* 70..: as linhas da folha */
+#define FE_CAMPO 11       /* campos 11..14 de input() */
+enum{FE_NOME,FE_ENDERECO,FE_USUARIO,FE_SEGREDO,FE_EPG=FE_USUARIO};
+enum{FE_OUTRA,FE_XTREAM,FE_M3U,FE_STALKER,FE_URL,FE_LISTA};
+static char fa_chave[LTV_CHAVE];
+static struct{int tipo;unsigned conta;char v[4][1100];}fe;
+static int fa_fonte(GuiaFonteSaude *f){
+  for(int i=0;guia_fonte_saude(i,f);i++)if(!strcmp(f->chave,fa_chave))return i;
+  return -1;
+}
+static void fe_limpar(void){erase(&fe,sizeof fe);}
+static int fe_linhas(void){return fe.tipo==FE_XTREAM?5:fe.tipo==FE_M3U||fe.tipo==FE_STALKER?4:fe.tipo==FE_URL||fe.tipo==FE_LISTA?3:2;}
+static int fa_linhas(void){return fn_pagina()==4?2:fe_linhas();}
+/* Linha da folha -> campo; a ultima e Salvar (-1). */
+static int fe_campo(int linha){
+  if(linha==fe_linhas()-1)return -1;
+  return fe.tipo==FE_STALKER&&linha==2?FE_SEGREDO:linha;
+}
+static void fn_remover_abrir(int i){
+  GuiaFonteSaude f;if(!guia_fonte_saude(i,&f))return;
+  snprintf(fa_chave,sizeof fa_chave,"%s",f.chave);snprintf(sources_key,sizeof sources_key,"%s",f.chave);
+  go("fontes-remover");focus=FA_ID;   /* o foco nasce em Manter: OK repetido nao apaga */
+}
+static void fn_editar_abrir(int i){
+  GuiaFonteSaude f;IptvConta c;if(!guia_fonte_saude(i,&f))return;
+  fe_limpar();snprintf(fa_chave,sizeof fa_chave,"%s",f.chave);snprintf(sources_key,sizeof sources_key,"%s",f.chave);
+  snprintf(fe.v[FE_NOME],sizeof fe.v[0],"%s",f.nome);
+  if(guia_fonte_conta_ler(i,&c)){
+    fe.conta=c.id;
+    if(c.tipo==IPTV_XTREAM){fe.tipo=FE_XTREAM;xtream_fonte_dados(c.id,fe.v[FE_ENDERECO],sizeof fe.v[0],fe.v[FE_USUARIO],sizeof fe.v[0]);}
+    else if(c.tipo==IPTV_M3U){fe.tipo=FE_M3U;m3u_fonte_urls(c.id,fe.v[FE_ENDERECO],sizeof fe.v[0],fe.v[FE_EPG],sizeof fe.v[0]);}
+    else{fe.tipo=FE_STALKER;stalker_fonte_dados(c.id,fe.v[FE_ENDERECO],sizeof fe.v[0]);}
+  }else if(guia_fonte_url_ler(i,fe.v[FE_ENDERECO],sizeof fe.v[0]))fe.tipo=FE_URL;
+  else if(!strcmp(f.chave,"g5m3u")&&draft.type==1&&strlen(draft.playlist)<sizeof fe.v[0]){fe.tipo=FE_LISTA;snprintf(fe.v[FE_ENDERECO],sizeof fe.v[0],"%s",draft.playlist);}
+  go("fontes-editar");focus=FA_ID+(fe.tipo==FE_OUTRA?0:1);
+}
+/* A lista do Guia TV vive no inventario desta tela: buscar de novo e com ela. */
+static void fn_atualizar(int i){
+  GuiaFonteSaude f;if(!guia_fonte_saude(i,&f))return;
+  if(!strcmp(f.chave,"g5m3u")&&draft.type==1&&draft.playlist[0]&&guia_fonte_ligada(i)){if(!atomic_load(&busy)){action[0]=0;start(2);}}
+  else guia_fonte_recarregar(i);
+}
+static void fe_erro(const char *t,int linha){glem_aviso_curto(i18n(t));focus=FA_ID+linha;}
+static void fe_salvar(void){
+  GuiaFonteSaude f;int i=fa_fonte(&f),ok=1;const char *u=fe.v[FE_ENDERECO];
+  if(i<0){pg_tras();return;}
+  if(!fe.v[FE_NOME][0]){fe_erro("Falta preencher",0);return;}
+  if(fe.tipo!=FE_OUTRA&&!u[0]){fe_erro("Falta preencher",1);return;}
+  if(fe.tipo==FE_XTREAM&&!fe.v[FE_USUARIO][0]){fe_erro("Falta preencher",2);return;}
+  if((fe.tipo==FE_M3U||fe.tipo==FE_URL||fe.tipo==FE_LISTA)&&!m3u_url_valida(u)){fe_erro("Endereço inválido",1);return;}
+  if(fe.tipo==FE_M3U&&!m3u_url_valida(fe.v[FE_EPG])){fe_erro("Endereço inválido",2);return;}
+  if(fe.tipo==FE_LISTA&&atomic_load(&busy)){glem_aviso_curto(i18n("Aguarde…"));return;}
+  char chave[LTV_CHAVE];snprintf(chave,sizeof chave,"%s",fa_chave);
+  if(fe.tipo==FE_XTREAM)ok=xtream_fonte_definir(fe.conta,u,fe.v[FE_USUARIO],fe.v[FE_SEGREDO]);
+  else if(fe.tipo==FE_M3U)ok=m3u_fonte_definir(fe.conta,u,fe.v[FE_EPG]);
+  else if(fe.tipo==FE_STALKER)ok=stalker_fonte_definir(fe.conta,u,fe.v[FE_SEGREDO]);
+  else if(fe.tipo==FE_URL)ok=guia_fonte_url_trocar(i,u,chave,sizeof chave);
+  else if(fe.tipo==FE_LISTA){
+    char velha[sizeof draft.playlist];snprintf(velha,sizeof velha,"%s",draft.playlist);
+    snprintf(draft.playlist,sizeof draft.playlist,"%s",u);persist();ok=!save_failed;
+    if(!ok)snprintf(draft.playlist,sizeof draft.playlist,"%s",velha);
+    erase(velha,sizeof velha);
+  }
+  if(!ok){fe_erro("Não foi possível salvar",fe_linhas()-1);return;}
+  if(strcmp(f.nome,fe.v[FE_NOME])||strcmp(chave,fa_chave)){
+    LtvPref *p=ltv_pref(chave,1);
+    if(p){snprintf(p->nome,sizeof p->nome,"%s",fe.v[FE_NOME]);ltv_pref_gravar();}
+  }
+  int tipo=fe.tipo;
+  snprintf(sources_key,sizeof sources_key,"%s",chave);
+  if(tipo!=FE_OUTRA&&(i=fa_fonte(&f))>=0)fn_atualizar(i);
+  gv_snap_force=1;glem_aviso_curto(i18n(tipo==FE_OUTRA?"Salvo":"Atualizando os canais"));
+  pg_tras();fe_limpar();
+}
+static void fe_digitado(int campo,const char *t){
+  while(*t==' ')t++;
+  if(campo<0||campo>3||strpbrk(t,"\t\r\n"))return;
+  if(campo==FE_SEGREDO&&!*t)return;   /* sair sem digitar mantem a senha */
+  snprintf(fe.v[campo],sizeof fe.v[campo],"%s",t);
+  size_t n=strlen(fe.v[campo]);while(n&&fe.v[campo][n-1]==' ')fe.v[campo][--n]=0;
+  for(int l=0;l<fe_linhas()-1;l++)if(fe_campo(l)==campo)focus=FA_ID+l+1;   /* segue para o proximo, ou Salvar */
+}
+/* Um link leva usuario e senha: a linha mostra so de onde ele e. */
+static const char *fe_mostra(int campo,char *b,size_t n){
+  const char *v=fe.v[campo];
+  if(campo==FE_SEGREDO)return v[0]?"••••••••":i18n(fe.tipo==FE_STALKER?"Formato 00:1a:79:xx:xx:xx":"A senha fica oculta.");
+  if(!v[0])return i18n(fe.tipo==FE_M3U&&campo==FE_EPG?"Opcional":"Falta preencher");
+  if(campo==FE_ENDERECO&&fe.tipo!=FE_XTREAM&&fe.tipo!=FE_STALKER){ltv_url_host(v,b,n);return b;}
+  if(campo==FE_EPG&&fe.tipo==FE_M3U){ltv_url_host(v,b,n);return b;}
+  return v;
+}
+static const char *fe_rotulo(int campo){
+  if(campo==FE_NOME)return "Nome";
+  if(campo==FE_ENDERECO)return fe.tipo==FE_XTREAM?"Servidor":fe.tipo==FE_STALKER?"Endereço":"URL da lista M3U";
+  if(campo==FE_SEGREDO)return fe.tipo==FE_STALKER?"MAC do portal":"Senha";
+  return fe.tipo==FE_M3U?"URL XMLTV":"Usuário";
+}
+static void fn_folha_da_fonte(void){
+  static float t;static unsigned visto;static int ult;
+  int remover=fn_pagina()==4,n=fa_linhas();GuiaFonteSaude f;int i=fa_fonte(&f);char tt[200],e[260],b[200];
+  if(g5_quadro_seq-visto>2||ult!=remover)t=0;
+  visto=g5_quadro_seq;ult=remover;
+  if(i<0&&!sem_foco){pg_tras();return;}   /* a fonte saiu por outro lugar */
+  t=gv_reduzir_movimento()?1:gv_ramp_ms(t,gv_dt,1,(float)F05_DUR_ILHA_ABRIR_MS);
+  if(!sem_foco&&(focus<FA_ID||focus>=FA_ID+n))focus=FA_ID;
+  float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*anim_clamp((t-.2f)/.8f,0,1);
+  if(i>=0){
+    static float cl=1;float claro=remover&&focus==FA_ID+1?.35f:1;
+    cl=gv_reduzir_movimento()?claro:cl+(claro-cl)*(1-expf(-gv_dt*14));
+    fn_vitrine((GfxRect){96,150,1040,585},f.chave,NULL,cl);
+    if(remover){
+      snprintf(tt,sizeof tt,i18n("Remover %s?"),f.nome);
+      snprintf(e,sizeof e,i18n("%s canais saem desta TV. As outras fontes continuam."),gd_int(f.canais));
+    }else{
+      snprintf(tt,sizeof tt,"%s",f.nome);
+      snprintf(e,sizeof e,"%s",i18n(fe.tipo==FE_OUTRA?"O nome muda só nesta TV.":"Use os dados enviados pelo seu provedor."));
+    }
+    pr_legenda(tt,e,1);
+  }
+  gfx_opacidade_grupo=og;
+  GfxRecorteAnt clip=pr_folha(t,120+72.0f*(float)n-8+28-31,i18n(remover?"Remover":"Editar"),&og);
+  int reg=gv_reg;if(t<.6f)gv_reg=0;
+  if(remover){
+    gf_linha(FA_ID,"aj_undo-2",i18n("Manter a fonte"),NULL,NULL,GF_NADA,1260,120,584);
+    gf_linha(FA_ID+1,"aj_trash-2",i18n("Remover desta TV"),NULL,NULL,GF_NADA,1260,192,584);
+  }else for(int l=0;l<n;l++){
+    int c=fe_campo(l);float y=120+72.0f*(float)l;
+    if(c<0)gf_linha(FA_ID+l,"aj_check",i18n("Salvar"),NULL,NULL,GF_NADA,1260,y,584);
+    else gf_linha(FA_ID+l,c==FE_NOME?"aj_pencil":c==FE_SEGREDO?"aj_key-round":c==FE_ENDERECO?(fe.tipo==FE_XTREAM||fe.tipo==FE_STALKER?"aj_server":"aj_link"):fe.tipo==FE_M3U?"aj_calendar":"aj_user-round",
+      i18n(fe_rotulo(c)),fe_mostra(c,b,sizeof b),NULL,GF_SETA,1260,y,584);
+  }
+  gv_reg=reg;gfx_recorte_voltar(clip);gfx_opacidade_grupo=og;
+}
+static int fa_ativar(int id){
+  int l=id-FA_ID;GuiaFonteSaude f;
+  if(l<0||l>=fa_linhas())return 1;
+  if(fn_pagina()==4){
+    if(l==1){
+      int i=fa_fonte(&f);
+      if(i>=0&&!guia_fonte_remover(i)){glem_aviso_curto(i18n("Não foi possível salvar"));return 1;}
+      pg_tras();sources_key[0]=0;sources_offset=0;focus=guia_fonte_saude(0,&f)?100:0;gv_snap_force=1;
+    }else pg_tras();
+    return 1;
+  }
+  int c=fe_campo(l);
+  if(c<0){fe_salvar();return 1;}
+  input(FE_CAMPO+c,fe_rotulo(c),c==FE_SEGREDO?"":fe.v[c],c==FE_SEGREDO&&fe.tipo!=FE_STALKER);
+  return 1;
+}
+
 static void fn_tela(void){
   int reg=gv_reg;gv_reg=!sem_foco;
-  switch(fn_pagina()){case 1:fn_gerenciar();break;case 2:fn_categorias();break;case 3:fn_xmltv();break;}
+  switch(fn_pagina()){case 1:fn_gerenciar();break;case 2:fn_categorias();break;case 3:fn_xmltv();break;case 4:case 5:fn_folha_da_fonte();break;}
   gv_reg=reg;
 }
 static int fn_ativar(int id){
@@ -248,8 +396,11 @@ static int fn_ativar(int id){
   if(p==1){
     if(id==FN_CATS){fc_sel=fc_top=0;fc_rol=0;go("fontes-categorias");focus=FN_CAT;return 1;}
     if(id==201){fx.estado=0;go("fontes-xmltv");focus=50;return 1;}
+    if(id>=100&&id<100+4*FN_VIS&&(id-100)%4==2){fn_editar_abrir(sources_offset+(id-100)/4);return 1;}
+    if(id>=100&&id<100+4*FN_VIS&&(id-100)%4==3){fn_remover_abrir(sources_offset+(id-100)/4);return 1;}
     return 0;   /* o resto e de sources_activate */
   }
+  if(p>=4)return fa_ativar(id);
   if(p==2){
     int i=fc_top+id-FN_CAT;
     if(id>=FN_CAT&&id<FN_CAT+FN_CAT_VIS&&i<sources_category_count){
@@ -273,9 +424,13 @@ static int fn_seta(SDL_Keycode k){
     fc_sel=t;fc_top=gd_topo(fc_top,t,FN_CAT_VIS,n,1);focus=FN_CAT+t-fc_top;return 1;
   }
   if(p==3){nav_spatial(k);return 1;}
+  if(p>=4){
+    int t=focus+(k==SDLK_DOWN?1:k==SDLK_UP?-1:0);
+    if(t>=FA_ID&&t<FA_ID+fa_linhas())focus=t;
+    return 1;
+  }
   static const int resto[5]={0,201,202,203,FN_CATS};
   int nf=fn_total(),s=fn_fonte_foco(),l;
-  sources_remove=-1;
   if(s>=0&&(k==SDLK_LEFT||k==SDLK_RIGHT)){int c=(focus-100)%4+(k==SDLK_RIGHT?1:-1);if(c>=0&&c<4)focus=100+(focus-100)/4*4+c;return 1;}
   if(k!=SDLK_UP&&k!=SDLK_DOWN)return 1;
   if(s>=0)l=s;else{l=nf;for(int i=0;i<5;i++)if(resto[i]==focus)l=nf+i;}

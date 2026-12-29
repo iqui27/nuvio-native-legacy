@@ -32,5 +32,6 @@ int m3u_fonte_epg(unsigned id,char *out,unsigned n);
 int m3u_fonte_total(unsigned id);
 void m3u_fonte_recarregar(unsigned id);
 void m3u_fonte_esquecer(unsigned id);
+int m3u_fonte_definir(unsigned id,const char *lista,const char *epg);
 void m3u_fontes_invalidar(void);
 #endif
