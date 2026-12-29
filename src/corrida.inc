@@ -914,10 +914,10 @@ static void cbCorEpisodios(float a) {
   cbEpTempo += cbDt; cbEpTrocaT += cbDt;
   if ((cbEpTempT += cbDt) >= CB_EP_TEMP_PARA_S) cbEpTempAplicar();
   cbCorTitulo(i18n("Episódios"), 128.0f, a);
-  cbEpTempY = 198.0f;
+  cbEpTempY = 198.0f; cbEpTempX = CR_X;
   cbEpTemporadas(a);
   cbTodos(194.0f, cbEpNaTemp == 2, a);
-  cbEpTempY = CB_EP_TEMP_Y;
+  cbEpTempY = CB_EP_TEMP_Y; cbEpTempX = 120.0f;
   n = epVisiveis();
   if (n < 1) {
     cbTexto(TXT_CB_24M, i18n(desc_episodios_carregando(idx) ? "Carregando episódios…" : "Esta temporada ainda não tem episódios"), NV_C_GLASS_FG_88, CR_X, 320.0f, a);

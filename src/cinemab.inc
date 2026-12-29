@@ -81,6 +81,7 @@ static int  cbFoLado(int acao);            // cinemablista.inc: a acao `acao`, a
 static float cbFoVis(void);
 static float cbLiParado;
 static void cbTodos(float y, int foco, float a);
+static float cbEpTempX = 120.0f;   // margem da linha "Ver todos · temporadas"
 static float cbTodosW(void);
 static void cbGrande(GfxRect r, const char *url, float raio);
 static void cbGrandeOculto(int o);
@@ -1194,7 +1195,8 @@ static void cbEpTemporadas(float a) {
   static char dono, donoF;
   const CatItem *ci = cat_item(idx);
   char nome[48], tot[48], dur[32];
-  float x0 = 120.0f + cbTodosW() + 30.0f, x = x0, y = cbEpTempY;
+  float x0 = cbEpTempX + cbTodosW() + 30.0f, x = x0, y = cbEpTempY;
+  const int reta = cbEpTempX < 120.0f;   // pagina corrida: todos os rotulos na mesma linha de base
   int n = epVisiveis(), c, min = 0;
   int nt = ci && ci->nTemporadas > 0 ? ci->nTemporadas : 1, k;
   int nasce = anim_dt_quadro <= 0.0f || anim_politica_reduzida || anim_quadro_id - visto > FOCO_VIVO_VAO;
@@ -1223,7 +1225,7 @@ static void cbEpTemporadas(float a) {
         ta[k] += (alvo - ta[k]) * rit;
       }
       if (ta[k] > 0.004f) {
-        float al = a * ta[k], yk = y + 3.0f * (1.0f - atual);
+        float al = a * ta[k], yk = y + (reta ? 3.0f : 3.0f * (1.0f - atual));
         if (w <= 0.0f) { cbTemporadaNome(k, nome, sizeof nome); w = cbTextoLarg(TXT_CB_24B, nome); }
         BtAntes ant = bt_fundo((GfxRect){ tx[k] - 18.0f, y - 5.0f, w + 36.0f, BT_FINO }, BT_FINO * 0.5f, 0, f, BT_PAGINA | BT_ABA, al);
         gfx_cor((GfxRect){ tx[k], y + 42.0f, 28.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG),
@@ -1242,7 +1244,7 @@ static void cbEpTemporadas(float a) {
     x -= 44.0f;
   } else {
     cbTemporadaNome(temporada, nome, sizeof nome);
-    x += cbTexto(TXT_CB_24B, nome, NV_C_GLASS_FG, x, y, a);
+    x += cbTexto(TXT_CB_24B, nome, NV_C_GLASS_FG, x, y + (reta ? 3.0f : 0.0f), a);
   }
   for (c = 0; c < n; c++) { const CatEp *e = cbEp(c); if (e) min += minutosDe(e->duracao); }
   snprintf(tot, sizeof tot, n == 1 ? i18n("%d episódio") : i18n("%d episódios"), n);
@@ -1429,7 +1431,7 @@ static int cbAcVertical(int s, SDL_Keycode k) {
 // lista, igual em todas as paginas. A acao do item fica na ponta direita.
 static void cbTodos(float y, int foco, float a) {
   static char dono;
-  bt(120.0f, y, BT_FINO, "aj_list", i18n("Ver todos"), NULL, 0, NULL, foco_vivo(&dono, 0, foco && !cbFo), BT_PAGINA, a);
+  bt(cbEpTempX, y, BT_FINO, "aj_list", i18n("Ver todos"), NULL, 0, NULL, foco_vivo(&dono, 0, foco && !cbFo), BT_PAGINA, a);
 }
 static float cbTodosW(void) { return bt_larg("aj_list", i18n("Ver todos"), NULL, BT_FINO); }
 static void cbAcoes(float y, float h, const char *ico, const char *rot, float a) {

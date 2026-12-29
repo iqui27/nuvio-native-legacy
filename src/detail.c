@@ -3737,6 +3737,11 @@ static void maisDisponiveis(int d[DMAIS_N]) {
     if (estiloVitrine()) {
       d[DMAIS_VISTO] = d[DMAIS_VISTO_SAI] = 0;
       if (!dethero_sinopse_cortada()) d[DMAIS_SINOPSE] = 0;
+      // "Mais assim" e "Nao e pra mim" sao as reacoes do botao Avaliar; a
+      // resenha pelo celular esta em "Escrever resenha" na secao de resenhas,
+      // que so existe quando ja ha alguma.
+      d[DMAIS_MAIS_ASSIM] = d[DMAIS_NAO_PARA_MIM] = 0;
+      if (extras_n_comentarios() > 0) d[DMAIS_RESENHA_CELULAR] = 0;
     }
   }
 }
