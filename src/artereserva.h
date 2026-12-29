@@ -124,6 +124,16 @@ uint64_t arte_bytes_hash(const void *b, long n);
 void arte_bytes_registrar(const char *url, const void *b, long n);
 int  arte_mesma_imagem(const char *a, const char *b);
 
+// ENDERECO DE STILL MAIOR QUE O CAMPO (CatEp.thumb, 512). Alguns addons publicam
+// o `thumbnail` do episodio com quase 800 bytes; aumentar o campo custaria
+// memoria em TODO episodio (sao ate CAT_EP_MAX). O endereco inteiro fica aqui,
+// uma vez, e `dst` recebe a url virtual ARTE_VIRTUAL_PREFIXO "longa/<hash>",
+// que o fio de rede troca pela real em arte_fonte_resolver_transporte. O hash
+// e do endereco: o arquivo no cache de disco vale para a proxima sessao.
+// 1 = `dst` tem o apelido; 0 = vazio, passa do teto de arte, ou tabela cheia
+// (ela e limitada em entradas e em bytes, e vale pela sessao).
+int arte_longa_apelido(const char *url, char *dst, size_t tam);
+
 // So para teste: esvazia a memoria do resolvedor / troca o relogio (ms
 // monotonico; NULL volta ao do sistema).
 void arte_fonte_cache_limpar(void);
