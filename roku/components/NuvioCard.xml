@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="NuvioCard" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="showItem" />
+    <field id="itemHasFocus" type="boolean" onChange="paintFocus" />
+    <field id="focusPercent" type="float" onChange="paintFocus" />
+    <field id="rowHasFocus" type="boolean" onChange="paintFocus" />
+    <field id="rowListHasFocus" type="boolean" onChange="paintFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NuvioTokens.brs" />
+  <script type="text/brightscript" uri="pkg:/components/NuvioCard.brs" />
+  <children>
+    <Group id="body" translation="[16,16]">
+      <Poster id="surface" />
+      <Label id="fallback" translation="[12,0]" horizAlign="center" vertAlign="center" wrap="true" numLines="4" />
+      <Poster id="art" loadDisplayMode="scaleToFill" />
+      <Group id="resume" visible="false">
+        <Poster uri="pkg:/images/shade.png" width="396" height="222" />
+        <Label id="title" translation="[18,148]" width="360" height="34" vertAlign="center" />
+        <Rectangle id="track" translation="[18,196]" width="360" height="5" />
+        <Rectangle id="progress" translation="[18,196]" height="5" />
+        <Poster id="badge" translation="[246,14]" width="134" height="36" uri="pkg:/images/badge.png" />
+        <Label id="remaining" translation="[246,14]" width="134" height="36" horizAlign="center" vertAlign="center" />
+      </Group>
+      <Poster id="ring" visible="false" />
+    </Group>
+  </children>
+</component>

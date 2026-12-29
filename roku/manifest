@@ -1,0 +1,13 @@
+title=Nuvio Legacy
+major_version=2
+minor_version=1
+build_version=00001
+ui_resolutions=fhd
+rsg_version=1.3
+run_as_process=1
+mm_icon_focus_hd=pkg:/images/icon-hd.png
+mm_icon_focus_fhd=pkg:/images/icon-fhd.png
+splash_screen_sd=pkg:/images/splash-sd.png
+splash_screen_hd=pkg:/images/splash-hd.png
+splash_screen_fhd=pkg:/images/splash-fhd.png
+splash_min_time=0

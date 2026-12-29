@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="NuvioScene" extends="Scene" initialFocus="hero">
+  <interface>
+    <field id="exitRequested" type="boolean" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/source/NuvioTokens.brs" />
+  <script type="text/brightscript" uri="pkg:/components/NuvioScene.brs" />
+  <script type="text/brightscript" uri="pkg:/components/Playback.brs" />
+  <children>
+    <Group id="page">
+      <Poster id="backdrop" width="1920" height="1080" loadDisplayMode="scaleToFill" />
+      <Poster id="scrim" width="1920" height="1080" uri="pkg:/images/home.png" />
+      <Group id="hero" translation="[120,66]">
+        <Label id="headline" width="800" height="128" wrap="true" numLines="2" vertAlign="center" />
+        <Poster id="logo" width="270" height="128" loadDisplayMode="scaleToFit" />
+        <Label id="meta" translation="[0,148]" width="800" height="34" />
+        <Label id="description" translation="[0,200]" width="710" height="94" wrap="true" numLines="3" />
+        <Group id="action" translation="[0,316]">
+          <Poster id="button" width="280" height="60" uri="pkg:/images/action.png" />
+          <Poster id="border" width="280" height="60" uri="pkg:/images/border.png" />
+          <Label id="verb" width="280" height="60" horizAlign="center" vertAlign="center" />
+        </Group>
+        <Label id="source" translation="[0,404]" width="800" height="40" text="Amostra de teste  ·  HLS  ·  10 min" visible="false" />
+      </Group>
+      <Group id="shelves">
+        <Label id="heading" translation="[120,500]" width="1300" height="40" />
+        <Label id="counter" translation="[1610,500]" width="190" height="40" horizAlign="right" />
+        <RowList id="rows" translation="[104,542]" itemComponentName="NuvioCard"
+                 numRows="1" itemSize="[1712,354]" rowItemSize="[[428,254],[244,354]]"
+                 rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus"
+                 drawFocusFeedback="false" showRowLabel="[false]" showRowCounter="[false]" />
+        <Label id="nextRow" translation="[120,940]" width="1400" height="40" />
+        <Group id="peek" translation="[120,916]" />
+        <Group id="dots" translation="[1698,412]" />
+      </Group>
+      <Group translation="[1672,64]">
+        <Poster id="clockBase" width="128" height="60" uri="pkg:/images/clock.png" />
+        <Label id="clock" width="128" height="60" horizAlign="center" vertAlign="center" />
+      </Group>
+      <Group id="drawer" visible="false">
+        <Rectangle id="veil" width="1920" height="1080" />
+        <Poster id="menuBase" translation="[64,246]" width="464" height="542" uri="pkg:/images/menu.png" />
+        <Poster translation="[120,294]" width="230" height="48" uri="pkg:/images/brand.png" />
+        <Group id="entries" translation="[100,388]">
+          <Poster id="cursor" width="392" height="60" uri="pkg:/images/cursor.png" />
+        </Group>
+      </Group>
+      <Group id="notice" translation="[680,64]" visible="false">
+        <Poster id="noticeBase" width="560" height="60" uri="pkg:/images/notice.png" />
+        <Label id="noticeText" width="560" height="60" horizAlign="center" vertAlign="center" />
+      </Group>
+    </Group>
+    <Video id="video" visible="false" enableUI="true" enableTrickPlay="true" />
+    <Label id="loading" visible="false" translation="[360,360]" width="1200" height="80" horizAlign="center" vertAlign="center" text="Carregando amostra…" />
+    <Timer id="clockTimer" duration="15" repeat="true" />
+    <Timer id="noticeTimer" duration="3" />
+    <Timer id="bufferTimer" duration="20" />
+  </children>
+</component>
