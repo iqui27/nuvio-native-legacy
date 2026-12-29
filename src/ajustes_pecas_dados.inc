@@ -408,7 +408,7 @@ static void pc_esconder(void) {
 }
 static void pc_cartaofonte(void) {
   int t1 = pcV(AJ_FONTE_TEXTO) == 2.0f;
-  int t2 = pcV(AJ_FONTE_TEXTO) == 1.0f;
+  float t2 = pcOuN((float)(pcV(AJ_FONTE_TEXTO) == 1.0f), (float)(pcV(AJ_FONTE_TEXTO) == 3.0f));
   float t3 = pcV(AJ_SOURCE_BADGE_POSITION);
   int t4 = pcV(AJ_SELOS_CORES) > 0.5f;
   pcTexto(24.0f, 14.0f, 170.0f, i18n("Uma fonte na lista"), 9.0f, PC_C(NV_C_GLASS_FG), 0.6f, 500, 0, NULL);
@@ -416,7 +416,7 @@ static void pc_cartaofonte(void) {
   if (t1) {
     pcArte(36.0f, 46.0f, 120.0f, 22.0f, 0.0f, 9, 1.0f, 1);
   } else {
-    pcTexto(36.0f, 48.0f, 230.0f, (t2 ? "[RD+] Duna 2 | WEB 2160p" : i18n("Duna: Parte Dois")), pcOuN((t2 ? 11.0f : 14.0f), 9.0f), PC_C(NV_C_GLASS_FG), 1.0f, 700, 0, NULL);
+    pcTexto(36.0f, 48.0f, 230.0f, (t2 != 0.0f ? "[RD+] Duna 2 | WEB 2160p" : i18n("Duna: Parte Dois")), pcOuN((t2 != 0.0f ? 11.0f : 14.0f), 9.0f), PC_C(NV_C_GLASS_FG), 1.0f, 700, 0, NULL);
   }
   pcRet(36.0f, 76.0f, 150.0f, 3.4f, 1.7f, PC_C(NV_C_GLASS_FG), 0.35f);
   pcTexto(36.0f, ((t3 != 0.0f ? 102.0f : 88.0f) + 3.0f), 46.0f, "4K", 9.5f, (t4 ? PC_C(NV_C_GOLD) : PC_C(NV_C_GLASS_FG)), 1.0f, 700, 0, NULL);
@@ -7819,27 +7819,28 @@ static void pc_c_FONTE_REGEX_MODELO(void) {
   }
 }
 static void pc_c_FONTE_TEXTO(void) {
-  int t0 = pcV(AJ_FONTE_TEXTO) > -0.5f;
-  float t1 = (t0 ? (float)(pcV(AJ_FONTE_TEXTO) < 0.5f) : 0.0f);
-  int t2 = pcV(AJ_FONTE_TEXTO) > 0.5f;
-  float t3 = (t2 ? (float)(pcV(AJ_FONTE_TEXTO) < 1.5f) : 0.0f);
-  int t4 = pcV(AJ_FONTE_TEXTO) > 1.5f;
-  float t5 = (t4 ? (float)(pcV(AJ_FONTE_TEXTO) < 2.5f) : 0.0f);
-  pcRet(16.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t1 != 0.0f ? 0.2f : 0.035f));
-  pcTexto(26.0f, 46.0f, 74.0f, "4K WEB-DL", 12.0f, PC_C(NV_C_GLASS_FG), (t1 != 0.0f ? 1.0f : 0.4f), 700, 0, NULL);
-  pcRet(26.0f, 68.0f, 34.0f, 16.0f, 8.0f, PC_C(NV_C_GOLD), (t1 != 0.0f ? 1.0f : 0.4f));
-  pcTexto(26.0f, 71.0f, 34.0f, i18n("HDR"), 9.0f, PC_C(NV_C_AJ_FOCO_TINTA), (t1 != 0.0f ? 1.0f : 0.4f), 700, 1, NULL);
-  pcTexto(26.0f, 94.0f, 74.0f, "18 GB", 10.0f, PC_C(NV_C_GLASS_FG), ((t1 != 0.0f ? 1.0f : 0.4f) * 0.7f), 500, 0, NULL);
-  pcTexto(16.0f, 144.0f, 92.0f, i18n("Do Nuvio"), 10.5f, PC_C(NV_C_GLASS_FG), (t1 != 0.0f ? 1.0f : 0.5f), (int)(t1 != 0.0f ? 700.0f : 500.0f), 1, NULL);
-  pcRet(114.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t3 != 0.0f ? 0.2f : 0.035f));
-  pcRet(124.0f, 46.0f, 72.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t3 != 0.0f ? 1.0f : 0.4f) * 0.7f));
-  pcRet(124.0f, 59.0f, 64.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t3 != 0.0f ? 1.0f : 0.4f) * 0.7f));
-  pcRet(124.0f, 72.0f, 70.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t3 != 0.0f ? 1.0f : 0.4f) * 0.7f));
-  pcRet(124.0f, 85.0f, 40.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t3 != 0.0f ? 1.0f : 0.4f) * 0.7f));
-  pcTexto(114.0f, 144.0f, 92.0f, i18n("Do add-on"), 10.5f, PC_C(NV_C_GLASS_FG), (t3 != 0.0f ? 1.0f : 0.5f), (int)(t3 != 0.0f ? 700.0f : 500.0f), 1, NULL);
-  pcRet(212.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t5 != 0.0f ? 0.2f : 0.035f));
-  pcArte(222.0f, 50.0f, 72.0f, 40.0f, 0.0f, 12, (t5 != 0.0f ? 1.0f : 0.4f), 1);
-  pcTexto(212.0f, 144.0f, 92.0f, i18n("Logo do título"), 10.5f, PC_C(NV_C_GLASS_FG), (t5 != 0.0f ? 1.0f : 0.5f), (int)(t5 != 0.0f ? 700.0f : 500.0f), 1, NULL);
+  int t0 = pcV(AJ_FONTE_TEXTO) > 2.5f;
+  int t1 = (t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) > -0.5f;
+  float t2 = (t1 ? (float)((t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) < 0.5f) : 0.0f);
+  int t3 = (t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) > 0.5f;
+  float t4 = (t3 ? (float)((t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) < 1.5f) : 0.0f);
+  int t5 = (t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) > 1.5f;
+  float t6 = (t5 ? (float)((t0 ? 1.0f : pcV(AJ_FONTE_TEXTO)) < 2.5f) : 0.0f);
+  pcRet(16.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t2 != 0.0f ? 0.2f : 0.035f));
+  pcTexto(26.0f, 46.0f, 74.0f, "4K WEB-DL", 12.0f, PC_C(NV_C_GLASS_FG), (t2 != 0.0f ? 1.0f : 0.4f), 700, 0, NULL);
+  pcRet(26.0f, 68.0f, 34.0f, 16.0f, 8.0f, PC_C(NV_C_GOLD), (t2 != 0.0f ? 1.0f : 0.4f));
+  pcTexto(26.0f, 71.0f, 34.0f, i18n("HDR"), 9.0f, PC_C(NV_C_AJ_FOCO_TINTA), (t2 != 0.0f ? 1.0f : 0.4f), 700, 1, NULL);
+  pcTexto(26.0f, 94.0f, 74.0f, "18 GB", 10.0f, PC_C(NV_C_GLASS_FG), ((t2 != 0.0f ? 1.0f : 0.4f) * 0.7f), 500, 0, NULL);
+  pcTexto(16.0f, 144.0f, 92.0f, i18n("Do Nuvio"), 10.5f, PC_C(NV_C_GLASS_FG), (t2 != 0.0f ? 1.0f : 0.5f), (int)(t2 != 0.0f ? 700.0f : 500.0f), 1, NULL);
+  pcRet(114.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t4 != 0.0f ? 0.2f : 0.035f));
+  pcRet(124.0f, 46.0f, 72.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t4 != 0.0f ? 1.0f : 0.4f) * 0.7f));
+  pcRet(124.0f, 59.0f, 64.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t4 != 0.0f ? 1.0f : 0.4f) * 0.7f));
+  pcRet(124.0f, 72.0f, 70.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t4 != 0.0f ? 1.0f : 0.4f) * 0.7f));
+  pcRet(124.0f, 85.0f, 40.0f, 5.0f, 2.0f, PC_C(NV_C_GLASS_FG), ((t4 != 0.0f ? 1.0f : 0.4f) * 0.7f));
+  pcTexto(114.0f, 144.0f, 92.0f, (t0 ? i18n("Completo") : i18n("Do add-on")), 10.5f, PC_C(NV_C_GLASS_FG), (t4 != 0.0f ? 1.0f : 0.5f), (int)(t4 != 0.0f ? 700.0f : 500.0f), 1, NULL);
+  pcRet(212.0f, 24.0f, 92.0f, 112.0f, 11.0f, PC_C(NV_C_GLASS_FG), (t6 != 0.0f ? 0.2f : 0.035f));
+  pcArte(222.0f, 50.0f, 72.0f, 40.0f, 0.0f, 12, (t6 != 0.0f ? 1.0f : 0.4f), 1);
+  pcTexto(212.0f, 144.0f, 92.0f, i18n("Logo do título"), 10.5f, PC_C(NV_C_GLASS_FG), (t6 != 0.0f ? 1.0f : 0.5f), (int)(t6 != 0.0f ? 700.0f : 500.0f), 1, NULL);
 }
 static void pc_c_SELOS_CORES(void) {
   int t0 = !(pcV(AJ_SELOS_CORES) != 0.0f);
@@ -9949,6 +9950,64 @@ static void pc_c_FONTE_OCULTAR_VIDEO(void) {
   pcIcone("aj_wand-sparkles", 248.0f, 84.0f, 20.0f, PC_C(NV_C_GLASS_FG), (t5 != 0.0f ? 1.0f : 0.4f));
   pcTexto(212.0f, 144.0f, 92.0f, i18n("Automático"), 10.5f, PC_C(NV_C_GLASS_FG), (t5 != 0.0f ? 1.0f : 0.5f), (int)(t5 != 0.0f ? 700.0f : 500.0f), 1, NULL);
 }
+static void pc_revela(void) {
+  int t0 = pcV(AJ_PLR_BOTOES_LADO) > 0.5f;
+  int t1 = pcV(AJ_PLR_INFO_POS) > 0.5f;
+  float t2 = (t0 ? 20.0f : 172.0f);
+  float t3 = (t0 ? 162.0f : 20.0f);
+  float t4 = ((t2 + 9.0f) + ((t0 ? 5.0f : 0.0f) * 22.0f));
+  float t5 = ((t2 + 9.0f) + ((t0 ? 4.0f : 1.0f) * 22.0f));
+  float t6 = ((t2 + 9.0f) + ((t0 ? 3.0f : 2.0f) * 22.0f));
+  float t7 = ((t2 + 9.0f) + ((t0 ? 2.0f : 3.0f) * 22.0f));
+  float t8 = ((t2 + 9.0f) + ((t0 ? 1.0f : 4.0f) * 22.0f));
+  float t9 = ((t2 + 9.0f) + ((t0 ? 0.0f : 5.0f) * 22.0f));
+  pcArte(0.0f, 0.0f, 320.0f, 200.0f, 0.0f, 0, 1.0f, 0);
+  pcRet(0.0f, 0.0f, 320.0f, 200.0f, 0.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.61f);
+  pcRet(20.0f, 14.0f, 91.0f, 18.0f, 9.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.5f);
+  pcTexto(20.0f, 17.0f, 91.0f, "4K · Dolby Vision", 9.0f, PC_C(NV_C_GLASS_FG), 1.0f, 600, 1, NULL);
+  pcRet(254.0f, 14.0f, 46.0f, 18.0f, 9.0f, PC_C(NV_C_AJ_FOCO_TINTA), 0.5f);
+  pcTexto(254.0f, 17.0f, 46.0f, "21:20", 9.0f, PC_C(NV_C_GLASS_FG), 1.0f, 600, 1, NULL);
+  pcArte(20.0f, 111.0f, 120.0f, 19.0f, 0.0f, 9, 1.0f, 1);
+  pcTexto(16.0f, 139.0f, 32.0f, "18:42", 9.0f, PC_C(NV_C_GLASS_FG), 0.9f, 500, 0, NULL);
+  pcRet(50.0f, 143.0f, 215.0f, 3.0f, 1.5f, PC_C(NV_C_GLASS_FG), 0.35f);
+  pcRet(50.0f, 143.0f, 70.0f, 3.0f, 1.5f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(120.0f, 144.5f, 3.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcTexto(267.0f, 139.0f, 37.0f, "−38:28", 9.0f, PC_C(NV_C_GLASS_FG), 0.9f, 500, 2, NULL);
+  pcDisco(t4, 172.0f, 9.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcIcone("aj_settings-2", (t4 - 5.5f), 166.5f, 11.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(t5, 172.0f, 9.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcIcone("aj_layers", (t5 - 5.5f), 166.5f, 11.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(t6, 172.0f, 9.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcIcone("aj_list-video", (t6 - 5.5f), 166.5f, 11.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(t7, 172.0f, 9.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcIcone("aj_captions", (t7 - 5.5f), 166.5f, 11.0f, PC_C(NV_C_AJ_FOCO_TINTA), 1.0f);
+  if (pcFoco(1, AJ_PLR_BOTOES_LADO)) {
+    pcZ((t7 - 9.0f), 163.0f, 18.0f, 18.0f, 9.0f);
+  }
+  pcDisco(t8, 172.0f, 9.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcIcone("aj_audio-lines", (t8 - 5.5f), 166.5f, 11.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(t9, 172.0f, 9.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcIcone("aj_skip-forward", (t9 - 5.5f), 166.5f, 11.0f, PC_C(NV_C_GLASS_FG), 1.0f);
+  if (t1) {
+    pcTexto(154.0f, 116.0f, 66.0f, i18n("Legendas"), 9.0f, PC_C(NV_C_GLASS_FG), 0.8f, 500, 2, NULL);
+    pcRet(226.0f, 115.0f, 1.0f, 13.0f, 0.5f, PC_C(NV_C_GLASS_FG), 0.4f);
+    pcTexto(233.0f, 115.0f, 67.0f, i18n("Português"), 10.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 0, NULL);
+    if (pcFoco(1, AJ_PLR_INFO_POS)) {
+      pcZ(154.0f, 115.0f, 146.0f, 14.0f, 6.0f);
+    }
+  } else {
+    if (t0) {
+      pcTexto(t3, 159.0f, 138.0f, i18n("Legendas"), 9.0f, PC_C(NV_C_GLASS_FG), 0.8f, 500, 0, NULL);
+      pcTexto(t3, 170.0f, 138.0f, i18n("Português"), 11.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 0, NULL);
+    } else {
+      pcTexto(t3, 159.0f, 138.0f, i18n("Legendas"), 9.0f, PC_C(NV_C_GLASS_FG), 0.8f, 500, 2, NULL);
+      pcTexto(t3, 170.0f, 138.0f, i18n("Português"), 11.0f, PC_C(NV_C_GLASS_FG), 1.0f, 700, 2, NULL);
+    }
+    if (pcFoco(1, AJ_PLR_INFO_POS)) {
+      pcZ(t3, 159.0f, 138.0f, 24.0f, 6.0f);
+    }
+  }
+}
 static const struct { const char *nome; void (*pintar)(void); int viva; } PECAS[] = {
   { "imagemsom", pc_imagemsom, 1 },
   { "regras", pc_regras, 0 },
@@ -10288,6 +10347,7 @@ static const struct { const char *nome; void (*pintar)(void); int viva; } PECAS[
   { "c_FONTE_OCULTAR_DV", pc_c_FONTE_OCULTAR_DV, 0 },
   { "c_FONTE_OCULTAR_AUDIO", pc_c_FONTE_OCULTAR_AUDIO, 0 },
   { "c_FONTE_OCULTAR_VIDEO", pc_c_FONTE_OCULTAR_VIDEO, 0 },
+  { "revela", pc_revela, 0 },
 };
 
 // A cena propria de uma opcao: vale no lugar da peca do menu quando ela esta em foco.
@@ -12698,6 +12758,36 @@ static void em_v329(void) {
 static void em_v330(void) {
   pcIcone("aj_sun-medium", 20.0f, 8.0f, 24.0f, PC_C(NV_C_GLASS_FG), 1.0f);
 }
+static void em_v331(void) {
+  pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcRet(13.0f, 18.0f, 38.0f, 2.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
+  pcDisco(37.0f, 26.0f, 2.4f, PC_C(NV_C_ACCENT), 1.0f);
+  pcDisco(43.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(49.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+}
+static void em_v332(void) {
+  pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcRet(13.0f, 18.0f, 38.0f, 2.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
+  pcDisco(15.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(21.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(27.0f, 26.0f, 2.4f, PC_C(NV_C_ACCENT), 1.0f);
+}
+static void em_v333(void) {
+  pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcRet(13.0f, 18.0f, 38.0f, 2.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
+  pcRet(15.0f, 24.0f, 15.0f, 4.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
+  pcDisco(37.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(43.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(49.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+}
+static void em_v334(void) {
+  pcRet(9.0f, 4.0f, 46.0f, 32.0f, 4.0f, PC_C(NV_C_GLASS_FG), 0.16f);
+  pcRet(13.0f, 18.0f, 38.0f, 2.0f, 2.0f, PC_C(NV_C_GLASS_FG), 0.9f);
+  pcRet(35.0f, 11.0f, 15.0f, 4.0f, 2.0f, PC_C(NV_C_ACCENT), 0.9f);
+  pcDisco(37.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(43.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+  pcDisco(49.0f, 26.0f, 2.4f, PC_C(NV_C_GLASS_FG), 1.0f);
+}
 static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {
   { "fcache", em_fcache },
   { "fres", em_fres },
@@ -13136,6 +13226,10 @@ static const struct { const char *nome; void (*pintar)(void); } EMBLEMAS[] = {
   { "v328", em_v328 },
   { "v329", em_v329 },
   { "v330", em_v330 },
+  { "v331", em_v331 },
+  { "v332", em_v332 },
+  { "v333", em_v333 },
+  { "v334", em_v334 },
 };
 
 // op, emblema, valor em portugues; -1 vale para qualquer opcao.
@@ -13635,6 +13729,10 @@ static const struct { short op, em; const char *valor; } VALORES_EM[] = {
   { AJ_SENSE_BYOK_PROVEDOR, 436, "OpenAI" },
   { AJ_SENSE_BYOK_PROVEDOR, 437, "Claude" },
   { AJ_SENSE_BYOK_PROVEDOR, 170, "Groq" },
+  { AJ_PLR_BOTOES_LADO, 438, "Direita" },
+  { AJ_PLR_BOTOES_LADO, 439, "Esquerda" },
+  { AJ_PLR_INFO_POS, 440, "Ao lado" },
+  { AJ_PLR_INFO_POS, 441, "Acima" },
   { AJ_BUSCA_CELULAR, 242, "Perguntar" },
   { AJ_BUSCA_CELULAR, 395, "Sempre" },
   { AJ_BUSCA_CELULAR, 429, "Nunca" },

@@ -124,6 +124,7 @@ static int ptvLigada(void);
 static int ptvTecla(const SDL_Event *e);
 void playinfo_open(void) { opened = 1; sampled = 0; }
 void playinfo_close(void) { opened = 0; }
+int playinfo_aberto(void) { return opened; }
 int playinfo_event(const SDL_Event *e) {
   if (e->type != SDL_KEYDOWN) return 0;
   if (e->key.keysym.sym == SDLK_i && player_aberto() && (opened || !plrilha_centro_visivel())) {

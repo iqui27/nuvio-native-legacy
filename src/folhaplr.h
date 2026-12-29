@@ -18,7 +18,8 @@ void ftv_item_fim(void);
 void ftv_cartao(GfxRect r, float raioPx, float f, float cresce, float a);
 // So a luz (linha de lista: sem superficie em repouso).
 void ftv_linha(GfxRect r, float raioPx, float f, float a);
-int  ftv_tinta(float f);                       // 243 em repouso, 11 com foco
+// Tom para desenhar, nunca para rasterizar. Vai de 243 a 11 (Claro) ou 255 (Discreto).
+int  ftv_tinta(float f);
 // Texto centrado em yc. al: 0 esquerda, 1 direita, 2 centro. `forca` e a opacidade em repouso.
 float ftv_texto(TxtEstilo e, const char *s, float x, float yc, float max, int al, float f, float forca, float a);
 void ftv_icone(const char *ic, float x, float yc, float tam, float f, float forca, float a);
@@ -42,11 +43,16 @@ float ftv_viva_altura(const FtvViva *l, int n);
 float ftv_viva_y(const FtvViva *l, int i, float *h);
 // A luz da linha: Claro pinta; Discreto nao. Devolve f preso em 0..1.
 float ftv_viva_luz(GfxRect r, float f, float a);
-// Quanto do texto curto (1 -> 0 na primeira metade) e do completo (0 -> 1 na segunda).
+// Opacidade do texto curto e do completo. A soma nunca cai abaixo de 0,5.
 void ftv_viva_textos(float f, float *curto, float *completo);
+// Na expansão a foto termina entre x + 99 e x + 298. O título curto
+// acompanha a borda sem mudar a largura da textura a cada quadro.
+static inline float ftv_viva_texto_x(GfxRect r, float f) {
+  return r.x + 116.0f + 206.0f * f;
+}
 // Foto que cresce de `p` para `g` com a linha, e a barra de titulo comum das folhas.
 GfxRect ftv_mistura(GfxRect p, GfxRect g, float f);
 void ftv_foto(GfxRect r, float raio, const char *url, float a);
-// Segmentado da largura toda (temporadas, abas). `sel` escolhido; `foco` 0/1 no grupo.
+// Segmentado de temporadas e abas. A mola do grupo e o endereco estavel da lista.
 void ftv_abas(GfxRect r, const char *const *rot, int n, int sel, FtvMola *foco, int on, float dt, float a);
 #endif

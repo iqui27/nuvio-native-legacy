@@ -46,7 +46,7 @@
 static double perFreq;
 static double ms(Uint64 a, Uint64 b) { return (double)(b - a) * 1000.0 / perFreq; }
 
-typedef struct { double upd, des, gpu, tot, fill; } Quadro;
+typedef struct { double upd, des, gpu, tot, fill, rect, prog, bind, outros; } Quadro;
 
 static int cmpd(const void *a, const void *b) {
   double x = *(const double *)a, y = *(const double *)b;
@@ -96,7 +96,8 @@ static void quadro(SDL_Window *w, Quadro *q) {
   t3 = SDL_GetPerformanceCounter();
   if (!q && getenv("PERF_BMP_AGORA")) { guardar(getenv("PERF_BMP_AGORA")); unsetenv("PERF_BMP_AGORA"); }
   SDL_GL_SwapWindow(w);
-  if (q) { q->upd = ms(t0, t1); q->des = ms(t1, t2); q->gpu = ms(t2, t3); q->tot = ms(t0, t3); q->fill = gfx_fill; }
+  if (q) { q->upd = ms(t0, t1); q->des = ms(t1, t2); q->gpu = ms(t2, t3); q->tot = ms(t0, t3); q->fill = gfx_fill;
+    q->rect = gfx_n_rect; q->prog = gfx_n_prog; q->bind = gfx_n_bind; q->outros = gfx_n_outros; }
 }
 
 // PERF_BMP=arquivo: guarda o quadro do painel parado, para comparar o fundo
@@ -145,6 +146,7 @@ static void povoar(void) {
       snprintf(c->genero, sizeof c->genero, "Filme · Drama");
       snprintf(c->poster, sizeof c->poster, "deploy/app/art/%02d.jpg", titulo % 40);
       snprintf(c->backdrop, sizeof c->backdrop, "deploy/app/art/%02d.jpg", (titulo + 7) % 40);
+      snprintf(c->logo, sizeof c->logo, "deploy/app/art/%02d.jpg", (titulo + 13) % 40);
       c->nota = 50 + titulo % 45;
       if (f == 0 && i < 12) { c->progresso = 10 + i * 6; c->restanteMin = 20 + i; comProg++; }
       // 117 titulos da "conta": os 117 primeiros de 900, marcados em TODA
@@ -181,18 +183,20 @@ static void semearLocais(void) {
 }
 
 static void relatar(const char *rotulo, Quadro *qs, int n) {
+  if (n <= 0) return;
   double *v = malloc(sizeof(double) * (size_t)n);
-  double su = 0, sd = 0, sg = 0, sf = 0;
+  double su = 0, sd = 0, sg = 0, sf = 0, sr = 0, sp = 0, sb = 0, so = 0;
   int i, itens = 0, pend = 0, quentes = 0;
   long bytes = 0, bq = 0;
-  for (i = 0; i < n; i++) { su += qs[i].upd; sd += qs[i].des; sg += qs[i].gpu; sf += qs[i].fill; }
+  for (i = 0; i < n; i++) { su += qs[i].upd; sd += qs[i].des; sg += qs[i].gpu; sf += qs[i].fill;
+    sr += qs[i].rect; sp += qs[i].prog; sb += qs[i].bind; so += qs[i].outros; }
   printf("%-22s upd med=%.3f", rotulo, su / n);
   for (i = 0; i < n; i++) v[i] = qs[i].upd;
   printf(" p95=%.3f max=%.3f", pct(v, n, 0.95), v[n - 1]);
   for (i = 0; i < n; i++) v[i] = qs[i].des;
   printf(" | des med=%.3f p95=%.3f", sd / n, pct(v, n, 0.95));
   for (i = 0; i < n; i++) v[i] = qs[i].gpu;
-  printf(" | gpu med=%.3f p95=%.3f ms | fill=%.2fx", sg / n, pct(v, n, 0.95), sf / n);
+  printf(" | gpu med=%.3f p95=%.3f ms | fill=%.2fx rect=%.0f prog=%.1f bind=%.1f out=%.1f", sg / n, pct(v, n, 0.95), sf / n, sr / n, sp / n, sb / n, so / n);
   tex_estatisticas(&itens, &pend, &bytes, &quentes, &bq);
   printf(" | tex %d %.1fMB quentes=%d %.1fMB\n", itens, bytes / 1048576.0, quentes, bq / 1048576.0);
   free(v);
@@ -203,7 +207,7 @@ int main(int argc, char **argv) {
   SDL_Window *w;
   SDL_GLContext gl;
   static Quadro qs[600];
-  int i, n = 600;
+  int i, n = getenv("PERF_TRANSICAO") ? 0 : 600;
   (void)argc; (void)argv;
   if (getenv("PERF_SEM_HOME")) comHome = 0;
   // PERF_SEM_FUNDO=1: sem o fundo parado, para medir o antes na mesma arvore.
@@ -212,11 +216,13 @@ int main(int argc, char **argv) {
   if (!dir || !dir[0]) { printf("NUVIO_DADOS ausente; recusando\n"); return 2; }
   dados_iniciar(dir);
   if (strcmp(dados_dir(), dir)) { printf("dados_dir() != NUVIO_DADOS; recusando\n"); return 2; }
+  dados_gravar("aparencia-20.txt", "1\n");   // sem a migracao da 2.0 reescrever vidroLocal
   { char caminho[700]; FILE *f;
     snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dir);
     f = fopen(caminho, "w"); assert(f);
-    fprintf(f, "idioma 0\n"); fclose(f);
+    fprintf(f, "idioma 0\nperformanceAutoVersaoLocal 1\nvidroLocal 1\n"); fclose(f);
     ajustes_dir(dir); }
+  ajustes_teste_vidro_env();   // NUVIO_SHOT_VIDRO_* cobre os dois materiais da Dock
 
   perFreq = (double)SDL_GetPerformanceFrequency();
   SDL_SetHint("SDL_MAC_BACKGROUND_APP", "1");
@@ -242,6 +248,9 @@ int main(int argc, char **argv) {
   tex_iniciar(192);
   gfx_icones_dir("deploy/app/art");
   if (comHome) assert(home_iniciar("deploy/app/art"));
+#ifdef NV_SHOT_HOOKS
+  if (comHome) home_teste_carrossel_parado(1);   // a medida e da Dock, nao do carrossel da Home
+#endif
   salvos_iniciar();
   povoar();
   semearLocais();
@@ -255,8 +264,10 @@ int main(int argc, char **argv) {
   }
 
   spainel_abrir();
-  for (i = 0; i < 90; i++) {
-    if (i == 89 && getenv("PERF_BMP")) setenv("PERF_BMP_AGORA", getenv("PERF_BMP"), 1);
+  for (i = 0; i < 18; i++) quadro(w, &qs[i]);
+  relatar("painel abrindo", qs, 18);
+  for (i = 0; i < 72; i++) {
+    if (i == 71 && getenv("PERF_BMP")) setenv("PERF_BMP_AGORA", getenv("PERF_BMP"), 1);
     quadro(w, NULL);
   }
 #ifdef SP_CONTADOR
@@ -279,6 +290,11 @@ int main(int argc, char **argv) {
          spainel_n_reconstrucoes() - r0, n, spainel_n_fundos());
   }
 #endif
+
+  spainel_fechar();
+  for (i = 0; i < 12; i++) quadro(w, &qs[i]);
+  relatar("painel fechando", qs, 12);
+  spainel_abrir();
 
   // O CUSTO DE UMA RECONSTRUCAO: fechar/abrir chama reconstruir() uma vez.
   { Uint64 a, b; int k, rep = 50;

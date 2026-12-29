@@ -470,7 +470,9 @@ static const char *VS =
   "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy - uAmostraV.zw).rgb));\n"
   "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy + vec2(uAmostraV.z, -uAmostraV.w)).rgb));\n"
   "    lg = max(lg, vd_lum_v(texture2D(uTexV, uAmostraV.xy - vec2(uAmostraV.z, -uAmostraV.w)).rgb));\n"
-  "    vDensNeed = lg > uDensV.x ? 1.0 - sqrt(uDensV.x / lg) : 0.0;\n"
+  // Sem `lg > x ? .. / lg : 0.0`: a GPU calcula os dois lados, e com a amostra preta
+  // (lg = 0) a divisao da infinito e o painel inteiro sai preto (C9, 26/12/2026).
+  "    vDensNeed = 1.0 - sqrt(uDensV.x / max(lg, max(uDensV.x, 0.0001)));\n"
   "  }\n"
   "#endif\n"
   "  vec2 a = mix(uSub.xy, uSub.zw, aPos);\n"
@@ -1263,7 +1265,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  if (uPar.y < 0.0) {\n"
   "    vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);\n"
   "    float ta = fract(atan(q.x, -q.y) / 6.2831853 - uDesliza);\n"
-  "    m *= smoothstep(0.0, 0.01, ta) * smoothstep(-uPar.y, -uPar.y - 0.01, ta);\n"
+  "    m *= smoothstep(0.0, 0.003, ta) * smoothstep(-uPar.y, -uPar.y - 0.003, ta);\n"
   "    if (m <= 0.002) discard;\n"
   "  }\n"
   "  gl_FragColor = vec4(uCor.rgb, uCor.a * m);\n"
@@ -1622,7 +1624,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  }\n"
   "  if (uPar.y < 0.0) {\n"   // o arco do GFX_ANEL
   "    float ta = fract(atan(p.x, -p.y) / 6.2831853 - uDesliza);\n"
-  "    m *= smoothstep(0.0, 0.01, ta) * smoothstep(-uPar.y, -uPar.y - 0.01, ta);\n"
+  "    m *= smoothstep(0.0, 0.003, ta) * smoothstep(-uPar.y, -uPar.y - 0.003, ta);\n"
   "    if (m <= 0.002) discard;\n"
   "  }\n"
   "  float g = 0.5 + 0.5 * cos(atan(p.y, p.x) - uTempo * 0.9);\n"
@@ -1971,7 +1973,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - uAmostra.zw, NV_NIT).rgb));\n"
   "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy + vec2(uAmostra.z, -uAmostra.w), NV_NIT).rgb));\n"
   "    lg = max(lg, vd_lum(texture2D(uTex, uAmostra.xy - vec2(uAmostra.z, -uAmostra.w), NV_NIT).rgb));\n"
-  "    need = lg > uDens.x ? 1.0 - sqrt(uDens.x / lg) : 0.0;\n"
+  "    need = 1.0 - sqrt(uDens.x / max(lg, max(uDens.x, 0.0001)));\n"
   "  }\n"
   "#endif\n"
   "  vec4 sc = vd_scrim(fy, need);\n"
@@ -2430,6 +2432,25 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // prancha). uFoco = nivel 0..5, com fracao; uPar = forma (CQ_FAM_*) e lado em
   // px; uCor = cor da familia. Caro: so cristal.inc o chama, para dentro de um
   // alvo que ele guarda, uma vez por cristal e nivel.
+  [GFX_LOGO] =
+  // Claro <-> escuro com o matiz mantido; cor viva clara nao escurece.
+  "vec3 vira(vec3 c, float k){\n"
+  "  float a = max(c.r, max(c.g, c.b)), b = min(c.r, min(c.g, c.b)), d = 1.0 - a - b;\n"
+  "  return c + d * k * (d < 0.0 ? 1.0 - smoothstep(0.15, 0.5, a - b) : 1.0);\n"
+  "}\n"
+  "void main(){\n"
+  "  float m = bordaR(vUv, uRaio, uAspect);\n"
+  "  if (m <= 0.001) discard;\n"
+  "  vec2 u = uJan.xy + vUv * uJan.zw;\n"
+  "  vec2 d = step(vec2(0.0), u) * step(u, vec2(1.0));\n"
+  "  vec4 t = texture2D(uTex, clamp(u, 0.0, 1.0), NV_NIT);\n"
+  // Longe da marca (meia largura em uFoco, meia altura em uTexAsp) o fundo liso
+  // assume: o contorno do azulejo do arquivo nao aparece.
+  "  vec2 q = abs(vUv - 0.5) - vec2(uFoco, uTexAsp);\n"
+  "  float w = 1.0 - smoothstep(0.0, 0.05, max(q.x, q.y));\n"
+  "  vec3 c = mix(uCor.rgb, vira(t.rgb, uPar.y), t.a * d.x * d.y * w);\n"
+  "  gl_FragColor = vec4(vira(c, uPar.x), uCor.a * m);\n"
+  "}\n",
   [GFX_CRISTAL_F07] =
   "#ifdef GL_ES\n#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#endif\n#endif\n"
   "float smax(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return max(a,b)+h*h*k*.25;}\n"
@@ -2969,7 +2990,8 @@ static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
   {0,0},   /* GFX_FUNDO_FINO */
   {0,1},   /* GFX_BANNER */
   {0,1},   /* GFX_HERO_DUO */
-  {0,0}    /* GFX_CRISTAL_F07 — forma propria, sem textura */
+  {0,0},   /* GFX_CRISTAL_F07 — forma propria, sem textura */
+  {1,0}    /* GFX_LOGO — SDF; o recorte vem em uJan */
 };
 
 static GLuint compila(GLenum tipo, const char *src) {
@@ -4616,7 +4638,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   if (modo >= GFX_COPIA_EASU && !progs[modo].prog) {
     // Opt-in upscaler: link on first use; a failed link falls back to the bilinear copy.
     static int falhou[GFX_NMODOS];
-    if (falhou[modo] || !progMontar(modo)) { falhou[modo] = 1; if (modo == GFX_CRISTAL_F07) return; modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
+    if (falhou[modo] || !progMontar(modo)) { falhou[modo] = 1; if (modo == GFX_CRISTAL_F07 || modo == GFX_LOGO) return; modo = GFX_COPIA; parx = 0.0f; pary = 1.0f; }
     progAtual = -1;
   }
   if (modo == GFX_CARD && gfx_card_heroi_veu_atual[3] > 0.0f) modo = GFX_CARD_HERO;
@@ -4869,6 +4891,13 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   else if (modo == GFX_ARTE && gfx_arte_opaca_atual && raio <= 0.0f &&
            r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H &&
            ca * gfx_opacidade_grupo >= 0.999f && gfx_desliza_atual == 0.0f && !snapAtivo)
+    opaco = 1;
+  // GFX_ARTE_M6 em cover tambem sai com alfa 1 quando nao ha canto nem o modo
+  // logo: ta = 1 e m = 1 em todo pixel. Sem essa marca a arte fullscreen da
+  // cena do Perfil lia uma tela inteira por quadro na mistura (C9, 29/12/2026).
+  else if (modo == GFX_ARTE_M6 && tex && !arteVeuPedido && raio <= 0.0f &&
+           parx <= 0.5f && foco <= 0.0f && ca * gfx_opacidade_grupo >= 0.999f &&
+           gfx_desliza_atual == 0.0f && !snapAtivo)
     opaco = 1;
   // Modos cujo alfa de saida e o proprio uCor.a (ou 1): com alfa 1 a mistura
   // tambem era um no-op com leitura da tela. Fundo social, ceu da Explorar,
@@ -9157,14 +9186,15 @@ void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float 
     ESC_REAL_FIM(); }
 }
 
-void gfx_snap_desenhar(void) {
+void gfx_snap_desenhar_veu(float r, float g, float b, float forca) {
   if (!snapTex) return;
-  GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
   gfx_tex_aspect_atual = 0.0f;
   { ESC_REAL_INI();
-    gfx_rect(r, snapTex, GFX_SNAP, 0, 0.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
+    gfx_rect(t, snapTex, GFX_SNAP, forca, 0.0f, 1.0f, 0.0f, r, g, b, 1.0f);
     ESC_REAL_FIM(); }
 }
+void gfx_snap_desenhar(void) { gfx_snap_desenhar_veu(0, 0, 0, 0); }
 
 // O PISO: a tela como esta agora, copiada para uma textura. Serve a quem
 // empilha varias camadas paradas (salvospainel.c): elas sao pintadas uma vez, a

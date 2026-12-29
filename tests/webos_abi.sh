@@ -25,6 +25,7 @@ reject() {
 reject SDL_GetTicks64 'outside SDL 2.0.4 baseline'
 reject SDL_CreateRGBSurfaceWithFormat 'outside SDL 2.0.4 baseline'
 reject SDL_RWseek 'outside SDL 2.0.4 baseline'
+reject TTF_GlyphIsProvided32 'outside SDL_ttf C9 baseline'
 reject memcpy@GLIBC_2.20 'exceeds GLIBC_2.19'
 reject memcpy@GLIBC_2.100 'exceeds GLIBC_2.19'
 reject __libc_dlopen_mode@GLIBC_PRIVATE 'private glibc ABI'
@@ -33,4 +34,4 @@ if bash tools/webos-abi-check.sh fixture.elf > "$T/out" 2>&1; then exit 1; fi
 grep -F 'missing dynamic symbol table' "$T/out" >/dev/null
 export READELF=false
 if bash tools/webos-abi-check.sh missing.elf > "$T/out" 2>&1; then exit 1; fi
-echo 'webOS ABI guard: positive, negative, numeric version and reader failure checks passed'
+echo 'webOS ABI guard: positive, negative, SDL_ttf, numeric version and reader failure checks passed'

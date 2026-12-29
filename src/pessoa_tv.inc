@@ -51,7 +51,7 @@ static float pes1Altura(void) { return pes1.p.tmdb <= 0 ? 12 + 188 + 24 : pes1Pr
 static void pes1Focar(int i, int b) { (void)b; pes1.foco = i; }
 static void pes1Ativar(int i, int b) { (void)b; pes1.foco = i; pes1Ok(); }
 static void corpoPessoaTv(GfxRect c, float a, void *u) {
-  float X = c.x + c.w - MTV_W, grupo = 0, alvo, e; GfxRect r = { X + 28, c.y + 12, 704, 188 }; int pt = ponteiroNoPlayer() && a > .5f; char b[120];
+  float X = c.x + c.w - MTV_W, grupo = 0, alvo, e; GfxRect r = { X + 28, c.y + 12, 704, 188 }; int pt = nesteAberto && pes1.on && mtvAlvos(c, a); char b[120];
   (void)u; mtvPasso(); pes1Montar();
   if (pes1.foco > pes1.n) pes1.foco = pes1.n;
   pes1.troca = playerAnimReduzida() ? 1.0f : anim_mola(pes1.troca, 1.0f, mtv.dt, 13.0f); e = pes1.troca; a *= e;
@@ -76,7 +76,8 @@ static void corpoPessoaTv(GfxRect c, float a, void *u) {
       if (alvo > max) alvo = max;
       if (alvo < 0) alvo = 0;
       alvo = roundf(alvo / 178.0f) * 178.0f;
-      anim_mola_exata(&pes1.rol, &pes1.vrol, alvo, mtv.dt, 11.5f, 1.0f);
+      if (playerAnimReduzida()) { pes1.rol = alvo; pes1.vrol = 0; }
+      else anim_mola_exata(&pes1.rol, &pes1.vrol, alvo, mtv.dt, 11.5f, 1.0f);
       for (int i = 0; i < pes1.n; i++) { ftv_foco(&pes1.m[i], i == pes1.foco, mtv.dt); if (pes1.m[i].x > grupo) grupo = pes1.m[i].x; }
       grupo = anim_clamp(grupo, 0, 1);
       { GfxRecorteAnt rec = gfx_recorte_dentro(c.x, y - 24, c.w, 300);
@@ -86,7 +87,10 @@ static void corpoPessoaTv(GfxRect c, float a, void *u) {
           if (F > .01f) gfx_sombra_caixa(p, 18, 0, 16, 34, (unsigned)(.60f * F * a * 255));
           ftv_foto(p, 18, q->poster, z);
           ftv_texto((float)txt_largura(F > .5f ? TXT_G23B : TXT_G22M, q->titulo) > 170 ? TXT_G18M : F > .5f ? TXT_G23B : TXT_G22M, q->titulo, x + 85, y + 264 + 3 * f, 170, 2, 0, 1, z);
-          if (pt) ponteiro_alvo(fmaxf(x, c.x), y, 170, 286, pes1Focar, pes1Ativar, i, 0);
+          if (pt) {
+            float inicio = fmaxf(x, c.x), fim = fminf(x + 170, c.x + c.w);
+            if (fim > inicio) ponteiro_alvo(inicio, y, fim - inicio, 286, pes1Focar, pes1Ativar, i, 0);
+          }
         }
         gfx_recorte_voltar(rec); }
     }

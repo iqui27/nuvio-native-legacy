@@ -14,6 +14,7 @@ import sys
 
 baseline = pathlib.Path(sys.argv[1])
 allowed = set((baseline / 'sdl-2.0.4.txt').read_text().split())
+ttf_allowed = set((baseline / 'sdl-ttf-c9.txt').read_text().split())
 maximum = tuple(map(int, (baseline / 'glibc-max.txt').read_text().strip().split('.')))
 text = pathlib.Path(sys.argv[2]).read_text()
 if "Symbol table '.dynsym'" not in text:
@@ -24,6 +25,8 @@ for symbol in sorted(imports):
     name = symbol.split('@')[0]
     if name.startswith('SDL_') and name not in allowed:
         errors.append(f'{symbol}: outside SDL 2.0.4 baseline')
+    if name.startswith('TTF_') and name not in ttf_allowed:
+        errors.append(f'{symbol}: outside SDL_ttf C9 baseline')
     for version in re.findall(r'GLIBC_([0-9.]+)', symbol):
         if tuple(map(int, version.split('.'))) > maximum:
             errors.append(f'{symbol}: exceeds GLIBC_{".".join(map(str, maximum))}')
@@ -34,5 +37,6 @@ if errors:
 versions = set(re.findall(r'GLIBC_([0-9.]+)', ' '.join(imports)))
 highest = max(versions, key=lambda v: tuple(map(int, v.split('.'))), default='none')
 print(f'webOS ABI OK: {sys.argv[3]}, '
-      f'{sum(s.startswith("SDL_") for s in imports)} SDL imports, GLIBC max {highest}')
+      f'{sum(s.startswith("SDL_") for s in imports)} SDL imports, '
+      f'{sum(s.startswith("TTF_") for s in imports)} SDL_ttf imports, GLIBC max {highest}')
 PY

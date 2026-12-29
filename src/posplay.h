@@ -49,7 +49,9 @@ int  posplay_regra_filme(double posSeg, double durSeg, double creditosSeg);
 int  posplay_abrir_relacionados(int idxCatalogo);
 // 0 nao consumiu; 1 consumiu; 2 consumiu E o player deve mostrar os controles
 // (e o BAIXO: tira o painel do caminho e devolve a barra de tempo).
-// 3 = abrir a avaliacao do episodio, mantendo o cartao embaixo.
+// Na TV, em serie individual, focar Ficar nos creditos suspende o avanco
+// automatico. Voltar ao botao Proximo retoma o saldo com pelo menos 2 s.
+// OK em Ficar e Voltar dispensam a oferta pelo resto da janela de creditos.
 int  posplay_evento(const SDL_Event *e);
 // `baseY` e a linha ACIMA da qual o painel cabe inteiro — o topo do que o
 // player ja desenha. Ancorar pela base, e nao por um y fixo, e o que impede o

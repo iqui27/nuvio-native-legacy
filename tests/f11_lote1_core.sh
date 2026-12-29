@@ -61,6 +61,11 @@ export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}"
 export SDL_AUDIODRIVER="${SDL_AUDIODRIVER:-dummy}"
 export NUVIO_DADOS="$DADOS"
 export NUVIO_TESTE_DIR="$DADOS"
+# O ASan altera a busca de bibliotecas do macOS. O SDL2 compatível do
+# Homebrew carrega o SDL3 em tempo de execução, antes de entrar em main.
+if [ "$SO" = Darwin ] && [ "${SANITIZE:-0}" = 1 ] && [ -d /opt/homebrew/opt/sdl3/lib ]; then
+  export DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH:+$DYLD_FALLBACK_LIBRARY_PATH:}/opt/homebrew/opt/sdl3/lib"
+fi
 if [ "$SO" != Darwin ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then
   export SDL_VIDEODRIVER="${SDL_VIDEODRIVER:-x11}"
   xvfb-run -a -s "-screen 0 1920x1080x24" "$BIN"

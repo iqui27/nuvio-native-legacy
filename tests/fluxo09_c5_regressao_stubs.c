@@ -170,6 +170,10 @@ void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raio, float a) {
 GfxRect c5PalcoSense;
 int ajustes_vidro_contorno(void) { return 0; }
 int ajustes_relogio_ligado(void) { return 1; }
+int ajustes_relogio_negrito(void) { return 0; }
+void gfx_sense_pano_assado(GfxPanoCache *c, GfxRect r, float raioPx, const GfxPano *p, float a) {
+  (void)c; (void)r; (void)raioPx; (void)p; (void)a;
+}
 GfxRect ilha_relogio_repouso(void) { return (GfxRect){1740.0f, 32.0f, 132.0f, 56.0f}; }
 void txt_estilo_medidas(TxtEstilo estilo, int *corpo, int *peso) {
   (void)estilo;

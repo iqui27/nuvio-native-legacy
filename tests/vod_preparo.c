@@ -7,6 +7,8 @@ static Uint32 agora;
 static Stream fonte;
 static unsigned lista;
 static int tocou, esperas, aberturas, avisos, nativo;
+static PlrRecuperacao esperaTV;
+PlrRecuperacao player_recuperacao_automatica(void) { return esperaTV; }
 Uint32 SDL_GetTicks(void) { return agora; }
 int stream_atual(void) { return 0; }
 const Stream *stream_item(int i) { return i == 0 ? &fonte : NULL; }
@@ -50,6 +52,11 @@ static void aguardarEReabrir(const char *erro) {
 }
 
 int main(void) {
+  iniciar();
+  esperaTV = (PlrRecuperacao){ .tocou = 1, .ativa = 1 };
+  assert(iniciarPreparoVOD(0, "HTTP 404"));
+  assert(esperas == 1 && !avisos);
+  esperaTV = (PlrRecuperacao){0};
   iniciar();
   aguardarEReabrir("40404 server error:40404");
   tocou = 1;

@@ -11,6 +11,18 @@
 #include "rede.h"
 #include "idbase.h"
 #include "proximopreparo.h"
+#include "juntos.h"
+
+// TV sem sala ou política de movimento. O transporte do teste já tem
+// bloqueio próprio e não instala um cancelador global.
+int layout_modo_mobile(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
+int juntos_no_player(void) { return 0; }
+int juntos_pode_controlar(void) { return 1; }
+int juntos_ao_proximo(const char *alvo) { (void)alvo; abort(); }
+RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) {
+  (void)parar; (void)usuario; return (RedePararEstado){0};
+}
 
 // Intro HTTP is outside this metadata-prefetch fixture.
 int rede_pedir(const RedePedido *pedido, RedeResposta *resposta) {
