@@ -41,7 +41,9 @@ unsigned catordem_revisao(void);
 
 int         catordem_tem_ordem(void);
 int         catordem_n(void);
-const char *catordem_chave(int i);        // "" fora da faixa
+// Copia valida ate a proxima consulta do mesmo indice no mesmo fio ou o
+// fim do fio. Consultas distintas podem ver revisoes diferentes.
+const char *catordem_chave(int i);        // "" fora da faixa ou sem memoria
 
 // 1 quando a conta desligou esta fileira. Confere as DUAS chaves como o web:
 // a curta (<addonId>_<tipo>_<catalogoId>) e a de desativar, que carrega a URL
