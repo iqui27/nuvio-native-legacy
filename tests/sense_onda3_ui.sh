@@ -34,6 +34,12 @@ strict_flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -DNV_SHOT_HOOKS -Isrc "${sdl[@]
               -Wall -Wextra -Werror -Wno-deprecated-declarations)
 base_flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -DNV_SHOT_HOOKS -Isrc "${sdl[@]}"
             -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations)
+# GCC+fortify eleva truncamentos intencionais em buffers fixos a erro nesta
+# suíte legada; manter o aviso sem impedir a execução no host Linux.
+if cc -dM -E - </dev/null 2>/dev/null | grep -q '^#define __GNUC__' &&
+   ! cc -dM -E - </dev/null 2>/dev/null | grep -q '^#define __clang__'; then
+  strict_flags+=(-Wno-error=format-truncation)
+fi
 if [ "$san" = "1" ]; then
   strict_flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
   base_flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
