@@ -1301,6 +1301,12 @@ static float gradeY(void) {
   return paginaLista() && !trilha ? 160.0f : y;   // under the 6B column kicker
 }
 static int nLinhas(void) { return (nCelulas + colunas() - 1) / colunas(); }
+// Quanto o recorte sobe acima da grade para caber o cartao em foco e a sombra.
+// `acima` e o quanto a fileira ja passou do topo: a folga encolhe junto, sem
+// salto no fim da rolagem, e acaba antes de o cartao chegar aos filtros.
+static float bibFolgaTopo(float folga, float acima) {
+  return fmaxf(0.0f, folga - fmaxf(0.0f, acima));
+}
 
 #ifdef NV_TOUCH_UI
 static float toqueBibliotecaMax(void) {
@@ -8736,24 +8742,26 @@ static void biblioteca_desenhar_(Uint32 agora) {
   }
   // Dois passes: o item focado escala 2% e precisa ser desenhado por ULTIMO,
   // senao o vizinho da direita corta a borda dele.
+  float recTopo = -1.0f;
   for (int passe = 0; passe < 2; passe++)
     for (r = 0; r < linhas; r++) {
       float topo = gy + r * passoL - scrollY;
       float a;
-      if (r == 0) {
-        float gTopo = gy;
-        if (passe == 1 && !modoLinha()) {
-          float folga = mosaicosTv() ? larguraCartaoLista() * 9.0f / 16.0f * BIB_LC_TV_FOCO * .5f
-                                   : BIB_POSTER_H * BIB_FOCO_ESCALA * .5f;
-          if (estado() == EST_ITENS && edModo == ED_ORDEM && ordem06.alto)
-            folga = fmaxf(folga, 38.0f * gfx_poster_k());
-          gTopo -= folga;
-        }
-        if (passe == 1 && bibTv()) gTopo -= 44.0f * bibTlK();   // halo da sombra do foco
-        gfx_recorte(0.0f, gTopo, NV_TELA_W, BIB_GRADE_BASE - gTopo);
-      }
       if (!flip && (topo - BIB_POSTER_H * BIB_FOCO_ESCALA * .5f >= BIB_GRADE_BASE ||
                     topo + alturaLinha() <= gcy)) continue;
+      // Um recorte por fileira: a folga do foco e so de quem ainda nao passou do
+      // topo. Com um recorte unico, o cartao em foco cobria os filtros na rolagem.
+      { float folga = 0.0f;
+        if (passe == 1 && !modoLinha()) {
+          folga = mosaicosTv() ? larguraCartaoLista() * 9.0f / 16.0f * BIB_LC_TV_FOCO * .5f
+                               : BIB_POSTER_H * BIB_FOCO_ESCALA * .5f;
+          if (estado() == EST_ITENS && edModo == ED_ORDEM && ordem06.alto)
+            folga = fmaxf(folga, 38.0f * gfx_poster_k());
+        }
+        if (passe == 1 && bibTv()) folga += 44.0f * bibTlK();   // halo da sombra do foco
+        float gTopo = gy - bibFolgaTopo(folga, gy - topo);
+        if (gTopo != recTopo) gfx_recorte(0.0f, gTopo, NV_TELA_W, BIB_GRADE_BASE - gTopo);
+        recTopo = gTopo; }
       // Fade only the final visible strip, not the entire row as its top
       // crosses the header. The clip above protects the header itself.
       a = anim_clamp((topo + alturaLinha() - gcy) / BIB_FADE, 0.0f, 1.0f);

@@ -35,6 +35,9 @@ int main(void) {
         TXT_FIM(); }
     }
   if (fails) { printf("FAIL: %d combos\n", fails); return 1; }
+  // A folga do recorte do foco: inteira em repouso, some com a fileira que sobe.
+  assert(bibFolgaTopo(57.0f, 0.0f) == 57.0f && bibFolgaTopo(57.0f, -300.0f) == 57.0f);
+  assert(bibFolgaTopo(57.0f, 20.0f) == 37.0f && bibFolgaTopo(57.0f, 152.0f) == 0.0f);
   printf("biblioteca_grade_escala: PASS\n");
   return 0;
 }
