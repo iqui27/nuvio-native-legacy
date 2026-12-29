@@ -9,3 +9,15 @@ As oito folhas novas estão em `deploy/app/art/avatares-v2`, com dois visuais e 
 O kit clássico continua acessível. A passagem do clássico ao Studio aproxima corte, tons, touca, óculos e expressão. Os fones do kit clássico ficam de fora da coleção nova. Uma foto sem receita usa uma sugestão inicial do perfil. O app não tenta reconhecer uma pessoa pela foto.
 
 A receita `v3` e o PNG versionado ficam no armazenamento de avatar. A textura em repouso e as reações usam o mesmo conjunto de peças. O cache respeita a geração do contexto gráfico. Em movimento reduzido, a reação pode ser vista sob demanda.
+
+## Revisão visual em TV simulada
+
+Capturas de 1920 × 1080 do teste `tests/avatar_studio_shot.sh`. A coluna anterior mostra a seleção de Ana na base `9e6d4de67`. A nova mostra Yuna com os últimos itens de cada grade selecionados.
+
+| Tela | Antes | Depois |
+| --- | --- | --- |
+| Rosto | [12 rostos](../../.evidencias/studio-21/rosto-antes.jpg) | [16 rostos](../../.evidencias/studio-21/rosto-depois.jpg) |
+| Óculos | [10 armações](../../.evidencias/studio-21/oculos-antes.jpg) | [15 armações](../../.evidencias/studio-21/oculos-depois.jpg) |
+| Brincos | [6 modelos](../../.evidencias/studio-21/brincos-antes.jpg) | [15 modelos](../../.evidencias/studio-21/brincos-depois.jpg) |
+
+**VEREDITO OK** na captura local. A última linha de cada grade fica visível, o foco e a marca de seleção são distintos e os controles inferiores continuam livres. A conferência de legibilidade à distância e de desempenho na TV física fica pendente.
