@@ -163,18 +163,46 @@ MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitur
   return estado;
 }
 
+static MdbPrevia reservar(size_t limite) {
+  if (limite > MDB_IMPORT_MAX_ITENS) limite = MDB_IMPORT_MAX_ITENS;
+  MdbPrevia lote = {.capacidade = limite};
+  if (limite) lote.itens = calloc(limite, sizeof *lote.itens);
+  return lote;
+}
+
+static void publicar(MdbPrevia lote, MdbPrevia *out) {
+  memcpy(out->itens, lote.itens, lote.total * sizeof *lote.itens);
+  lote.itens = out->itens;
+  lote.capacidade = out->capacidade;
+  *out = lote;
+}
+
+MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,
+                                  const MdbSnapshot *local, MdbPrevia *out) {
+  MdbResultado r = {.estado = iniciar(fonte, geracao, local, out)};
+  if (r.estado != MDB_OK) return r;
+
+  MdbPrevia lote = reservar(out->capacidade);
+  if (!lote.itens) return (MdbResultado){.estado = MDB_CHEIO};
+  MdbPagina pagina = {0};
+  r = mdblist_sync_ler(geracao, MDB_LE_PLAYBACK, NULL, NULL, 0, &pagina);
+  if (r.estado == MDB_OK)
+    r.estado = mdbimport_prever(fonte, geracao, MDB_LE_PLAYBACK, &pagina, local, &lote);
+  mdblist_pagina_limpar(&pagina);
+  if (r.estado == MDB_OK) publicar(lote, out);
+  free(lote.itens);
+  return r;
+}
+
 MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out) {
   MdbResultado r = {.estado = iniciar(fonte, geracao, local, out)};
   if (r.estado != MDB_OK) return r;
 
-  size_t limite = out->capacidade;
-  if (limite > MDB_IMPORT_MAX_ITENS) limite = MDB_IMPORT_MAX_ITENS;
-  if (!limite) return (MdbResultado){.estado = MDB_CHEIO};
-  MdbMudanca *itens = calloc(limite, sizeof *itens);
-  MdbPrevia lote = {.capacidade = limite, .itens = itens};
+  MdbPrevia lote = reservar(out->capacidade);
+  if (!lote.itens) return (MdbResultado){.estado = MDB_CHEIO};
   char (*cursores)[MDB_CURSOR_TAM] = calloc(MDB_IMPORT_MAX_PAGINAS, sizeof *cursores);
-  if (!lote.itens || !cursores) r.estado = MDB_CHEIO;
+  if (!cursores) r.estado = MDB_CHEIO;
 
   for (size_t n = 0; r.estado == MDB_OK; n++) {
     MdbPagina pagina = {0};
@@ -190,14 +218,9 @@ MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
     if (r.estado == MDB_OK && n + 1 == MDB_IMPORT_MAX_PAGINAS) r.estado = MDB_CHEIO;
   }
   if (r.estado == MDB_OK) r.estado = reconciliar(geracao, local, &lote);
-  if (r.estado == MDB_OK) {
-    memcpy(out->itens, lote.itens, lote.total * sizeof *lote.itens);
-    lote.itens = out->itens;
-    lote.capacidade = out->capacidade;
-    *out = lote;
-  }
+  if (r.estado == MDB_OK) publicar(lote, out);
   free(cursores);
-  free(itens);
+  free(lote.itens);
   return r;
 }
 
