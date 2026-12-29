@@ -8,7 +8,7 @@ APP_ID = 'space.nuvio.native.legacy'
 APPDIR = f'/media/developer/apps/usr/palm/applications/{APP_ID}'
 DATA = f'{APPDIR}/.nuvio'
 BRANCH = os.environ.get('NUVIO_C9_BRANCH', 'devin/1798590000-reta-final-corrida')
-BACKEND = os.environ.get('NUVIO_LAB_BASE', 'https://usoly-140-232-64-3.free.pinggy.net').rstrip('/')
+BACKEND = os.environ.get('NUVIO_LAB_BASE', 'https://ixhun-140-232-64-7.free.pinggy.net').rstrip('/')
 TOKEN = 'lab.eyJzdWIiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDkiLCJleHAiOjE5OTk5OTk5OTl9.dummy'
 SESSION_TXT = TOKEN + '\n\n0\n'
 ADDON_URL = BACKEND + '/addon/manifest.json'
@@ -18,7 +18,7 @@ def log(msg):
     LOG.append(msg)
 
 def run(cmd, timeout=30, input=None, env=None, check=True):
-    p = subprocess.run(cmd, input=input, text=True, capture_output=True, timeout=timeout, env=env)
+    p = subprocess.run(cmd, input=input, text=True, errors='replace', capture_output=True, timeout=timeout, env=env)
     if check and p.returncode != 0:
         raise RuntimeError(f"comando falhou rc={p.returncode}: {' '.join(cmd)}\nstdout={p.stdout[-1000:]}\nstderr={p.stderr[-1500:]}")
     return p
