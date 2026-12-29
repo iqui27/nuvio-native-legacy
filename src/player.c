@@ -2710,12 +2710,19 @@ void player_shot_tocou(const char *url, double pos, double dur) {
   esperandoFonte = 0; erroFonte = 0;
 }
 #endif
-// COMECAR NUM PONTO ESCOLHIDO (um capitulo, na pagina do titulo). Guardado ate o
-// player_abrir do mesmo titulo; vale uma vez.
-static struct { char imdb[24]; int t, e, usada; double seg; } posPedida = { "", 0, 0, 0, -1.0 };
+// COMECAR NUM PONTO ESCOLHIDO (um capitulo, na pagina do titulo). Vale so para
+// a proxima abertura de player: cancelar/falhar antes nao deixa o ponto vivo
+// para uma reproducao posterior do mesmo titulo.
+static struct { char imdb[24]; int t, e, usada; unsigned reproducao; double seg; } posPedida = { "", 0, 0, 0, 0, -1.0 };
+static void posPedidaLimpar(void) {
+  posPedida.imdb[0] = 0; posPedida.t = posPedida.e = posPedida.usada = 0;
+  posPedida.reproducao = 0; posPedida.seg = -1.0;
+}
 void player_pedir_posicao(const char *imdb, int t, int e, double seg) {
   snprintf(posPedida.imdb, sizeof posPedida.imdb, "%s", imdb ? imdb : "");
-  posPedida.t = t; posPedida.e = e; posPedida.usada = 0; posPedida.seg = imdb && imdb[0] ? seg : -1.0;
+  posPedida.t = t; posPedida.e = e; posPedida.usada = 0;
+  posPedida.reproducao = dtsAvisoSessao + 1;
+  posPedida.seg = imdb && imdb[0] ? seg : -1.0;
 }
 
 // Abrir sem retomar: o comum da API legada e do Start over.
@@ -3700,6 +3707,7 @@ static void armarTituloGuardado(void) {
 void player_abrir(int indiceCatalogo, const char *url) {
   recuperacao = (PlrRecuperacao){0};
   dtsAvisoSessao++;
+  if (posPedida.seg >= 0.0 && posPedida.reproducao != dtsAvisoSessao) posPedidaLimpar();
   int abrindoPassivo = proxPassiva;
   proxPassiva = 0;
   farolTentativaIniciar();
@@ -9467,7 +9475,7 @@ void player_atualizar(float dt, Uint32 agora) {
           retomadaAplicada = 1;
         }
       }
-      if (retomadaAplicada && posPedida.usada) { posPedida.seg = -1.0; posPedida.usada = 0; }
+      if (retomadaAplicada && posPedida.usada) posPedidaLimpar();
       if (!retomadaAplicada && !retomarDialogo) {
 #ifdef NV_ANDROID
       // O ack chega antes do prepare. Se a ponte/Media3 recusou a posicao,
