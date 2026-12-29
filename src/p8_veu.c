@@ -1,4 +1,6 @@
-/* Veu continuo GPU-friendly do Perfis 8/8 (raster 320x180 + 1 quad). O raster
+/* Veu continuo do Perfis 8/8. Os brilhos largos sao um raster de 320x180 num
+ * quad so; fitas e particulas sao malhas na resolucao da tela (veu_fitas), a
+ * cada quadro. Sem o shader das malhas, o raster volta a trazer tudo. O raster
  * custa 15 a 20 ms na TCL (amostrado em 23/12): fica em fio proprio, a 30 Hz, e
  * o fio de desenho so sobe a textura pronta. Sem fio (.wgt, testes), <= 20 Hz. */
 #include "p8_veu.h"
@@ -33,6 +35,7 @@ static float veuPrevTime;
 static float veuPrevPhase;
 static float veuUltX;
 static float veuUltRgb[3];
+static float veuUltT, veuUltFase;
 
 static float veu_tok_ch(unsigned tok, int ch) {
     return (float)((tok >> (24 - 8 * ch)) & 255u);
@@ -71,7 +74,7 @@ static float veu_luz(float d2) {
     return d < 0.48f ? 1.0f - 1.125f * d : (1.0f - d) * (0.46f / 0.52f);
 }
 
-static void veu_rasterizar(unsigned char *buf, float t, float p, float focusX, const float ink[3], int comParticulas) {
+static void veu_rasterizar(unsigned char *buf, float t, float p, float focusX, const float ink[3], int comParticulas, int comFitas) {
     static const float ribK[3] = { -1.0f, 1.0f, 0.0f };
     // O leque muda de direção à medida que cruza a tela. Calcular a
     // inclinação por coluna evita trigonometria no laço de pixels.
@@ -193,7 +196,7 @@ static void veu_rasterizar(unsigned char *buf, float t, float p, float focusX, c
                 }
             }
 
-            for (r = 0; r < 3; r++) {
+            for (r = 0; comFitas && r < 3; r++) {
                 float dy = y - ribCentro[r][ix];
                 float q = dy * ribInvSpan[r][ix];
                 float d = fabsf(dy) * (float)P8_VEU_H;
@@ -219,7 +222,9 @@ static void veu_rasterizar(unsigned char *buf, float t, float p, float focusX, c
                 }
             }
 
-            dither = (float)(((ix & 1) * 2) ^ ditherRow) * 0.25f + 0.125f;
+            // Ampliada 6x, a grade 2x2 aparecia; o ruido sem padrao nao.
+            dither = comFitas ? (float)(((ix & 1) * 2) ^ ditherRow) * 0.25f + 0.125f
+                              : veu_hash01((unsigned)(iy * P8_VEU_W + ix) * 2654435761u);
             // #veil no Pencil: elipse centrada em (50%, 42%). A intensidade
             // vai de 60% a 100% e volta a 40% em 5%, 49% e 87% do raio.
             float raio = sqrtf(mascaraX[ix] + mascaraY);
@@ -286,7 +291,7 @@ static void veu_rasterizar(unsigned char *buf, float t, float p, float focusX, c
 }
 
 #if P8_VEU_FIO
-typedef struct { float t, p, x, ink[3]; int particulas; unsigned ger; } VeuPedido;
+typedef struct { float t, p, x, ink[3]; int particulas, fitas; unsigned ger; } VeuPedido;
 static unsigned char veuBufFio[P8_VEU_W * P8_VEU_H * 4];
 static pthread_mutex_t veuTrava = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t veuCond = PTHREAD_COND_INITIALIZER;
@@ -302,13 +307,13 @@ static void *veuFio(void *u) {
         while (veuEstado != VEU_PEDIDO) pthread_cond_wait(&veuCond, &veuTrava);
         d = veuPed;
         pthread_mutex_unlock(&veuTrava);
-        veu_rasterizar(veuBufFio, d.t, d.p, d.x, d.ink, d.particulas);
+        veu_rasterizar(veuBufFio, d.t, d.p, d.x, d.ink, d.particulas, d.fitas);
         pthread_mutex_lock(&veuTrava);
         veuEstado = VEU_PRONTO;
     }
     return NULL;
 }
-static int veuFioPedir(float t, float p, float x, const float ink[3], int particulas) {
+static int veuFioPedir(float t, float p, float x, const float ink[3], int particulas, int fitas) {
     if (!veuFioVivo) {
         pthread_t f;
         veuFioVivo = pthread_create(&f, NULL, veuFio, NULL) == 0 ? 1 : -1;
@@ -317,7 +322,7 @@ static int veuFioPedir(float t, float p, float x, const float ink[3], int partic
     if (veuFioVivo != 1) return 0;
     pthread_mutex_lock(&veuTrava);
     if (veuEstado == VEU_LIVRE) {
-        veuPed = (VeuPedido){ t, p, x, { ink[0], ink[1], ink[2] }, particulas, veuGer };
+        veuPed = (VeuPedido){ t, p, x, { ink[0], ink[1], ink[2] }, particulas, fitas, veuGer };
         veuEstado = VEU_PEDIDO;
         pthread_cond_signal(&veuCond);
     }
@@ -342,10 +347,67 @@ static void veuSubir(const unsigned char *px) {
 const unsigned char *p8_veu_base(int *w, int *h) {
     float tinta[3];
     for (int c = 0; c < 3; c++) tinta[c] = veu_tok_ch(NV_C_P8_VEIL_PAL_3, c);
-    veu_rasterizar(veuBuf, 5.0f, 3.72f, 0.85625f, tinta, 0);
+    veu_rasterizar(veuBuf, 5.0f, 3.72f, 0.85625f, tinta, 0, 1);
     *w = P8_VEU_W;
     *h = P8_VEU_H;
     return veuBuf;
+}
+
+#define P8_FITA_COL 96
+#define P8_VEU_PONTOS 64
+
+/* Fitas na GPU: mesma formula do raster, por vertice, na resolucao da tela. */
+static void veu_fitas(GfxRect r, float t, float p, const float ink[3], int particulas, float a) {
+    static const float ribK[3] = { -1.0f, 1.0f, 0.0f };
+    static GfxVeuVert v[2 * (P8_FITA_COL + 1)];
+    float settle = veu_smooth((t - 1.25f) / 1.38f), opening = veu_smooth(t / 0.94f);
+    float folga = 2.0f / r.h, asp = r.h / r.w, perola[3], pontos[3];
+    int i, c, f;
+    if (opening <= 0.0f) return;
+    for (c = 0; c < 3; c++) {
+        perola[c] = veu_clamp(156.0f + 0.38f * ink[c], 0.0f, 255.0f);
+        pontos[c] = veu_tok_ch(NV_C_P8_DUST, c);
+    }
+    for (f = 0; f < 3; f++) {
+        float k = ribK[f];
+        for (i = 0; i <= P8_FITA_COL; i++) {
+            float x = (float)i / (float)P8_FITA_COL, cx = x - 0.5f;
+            float m = veu_faixa_centro(x, settle, p, k);
+            float dm = (0.567f * cosf(5.4f * x + 0.64f * p + 0.6f * k)
+                        + 0.328f * cosf(8.0f * x - 0.57f * p + k)) * asp;
+            float vao = 0.036f + 0.12f * sinf(4.8f * x + p * 0.78f + k * 1.4f)
+                        + 0.032f * cosf(7.0f * x - p + 0.55f);
+            float luz = 0.55f + 0.45f * cosf(8.0f * x - 1.2f * p + k);
+            float op = opening * (0.33f + 0.64f * luz)
+                       * (1.0f - settle * 0.68f * expf(-(cx * cx) * (1.0f / 0.061f)));
+            float corpo = (f == 2 ? 0.33f : 0.42f) * op * veu_smooth(fabsf(vao) / 0.006f);
+            float inc = 1.0f / sqrtf(1.0f + dm * dm);
+            float borda = folga / inc;
+            float y0 = m + fminf(vao, 0.0f) - borda, y1 = m + fmaxf(vao, 0.0f) + borda;
+            v[2 * i]     = (GfxVeuVert){ x, y0, y0 - m, vao, op, corpo, inc };
+            v[2 * i + 1] = (GfxVeuVert){ x, y1, y1 - m, vao, op, corpo, inc };
+        }
+        gfx_veu_malha(r, v, 2 * (P8_FITA_COL + 1), 0, f == 2 ? perola : ink, f == 2 ? 0.30f : 0.18f, a);
+    }
+    if (particulas) {
+        static const float canto[6][2] = { {-1,-1}, {1,-1}, {-1,1}, {1,-1}, {1,1}, {-1,1} };
+        static GfxVeuVert q[P8_VEU_PONTOS * 6];
+        float env = opening * (1.0f - settle * 0.18f);
+        for (i = 0; i < P8_VEU_PONTOS; i++) {
+            unsigned s = (unsigned)(i + 1) * 2654435761u;
+            float x = veu_hash01(s + 1u) + (veu_hash01(s + 3u) - 0.5f) * 0.022f * p;
+            float y = veu_hash01(s + 2u) - (0.008f + veu_hash01(s + 4u) * 0.018f) * p;
+            float g = veu_hash01(s + 6u), raio = (1.5f + 2.2f * g * g * g) * r.h / 1080.0f;
+            float op = (0.14f + veu_hash01(s + 7u) * 0.36f) * env
+                       * (0.5f + 0.5f * sinf(p * 1.3f + veu_hash01(s + 5u) * 6.2831853f));
+            x -= floorf(x);
+            y -= floorf(y);
+            for (c = 0; c < 6; c++)
+                q[6 * i + c] = (GfxVeuVert){ x + canto[c][0] * raio / r.w, y + canto[c][1] * raio / r.h,
+                                             canto[c][0], canto[c][1], op, 0.0f, 1.0f };
+        }
+        gfx_veu_malha(r, q, P8_VEU_PONTOS * 6, 1, pontos, 0.0f, a);
+    }
 }
 
 void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
@@ -359,7 +421,8 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
     double clk;
     unsigned gen;
     int tw = 0, th = 0;
-    int efLeves, efMinimos, estatico, redFlag, precisaPintar;
+    int efLeves, efMinimos, estatico, redFlag, precisaPintar, malhas, comParticulas;
+    float repouso, fase;
     int opAnt;
     int c;
 
@@ -396,6 +459,15 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
         diff = fabsf(ink[c] - veuUltRgb[c]);
         if (diff > maxRgbDiff) maxRgbDiff = diff;
     }
+
+    malhas = gfx_veu_pronto();
+    comParticulas = !redFlag && !efLeves && !efMinimos;
+    // No repouso as cristas das quatro pranchas estão em 2,31 / 2,78 /
+    // 3,25 / 3,72 rad. A luz segue o perfil sem reiniciar o relógio.
+    repouso = 2.31f + 2.67f * (veu_clamp(focusX, 0.328125f, 0.85625f) - 0.328125f);
+    fase = p;
+    if (!cena->automatic)
+        fase += (repouso - (estatico ? 0.0f : 2.0f)) * veu_smooth((t - 1.25f) / 1.38f);
 
     /* Upload imediato apenas na criacao inicial (tex == 0) ou troca de contexto GL.
      * Apos o primeiro quadro, TODOS os modos (normal, reduzido e efeitos minimos)
@@ -452,17 +524,10 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
     }
 #endif
     if (precisaPintar) {
-        int comParticulas = !redFlag && !efLeves && !efMinimos;
-        // No repouso as cristas das quatro pranchas estão em 2,31 / 2,78 /
-        // 3,25 / 3,72 rad. A luz segue o perfil sem reiniciar o relógio.
-        float repouso = 2.31f + 2.67f * (veu_clamp(focusX, 0.328125f, 0.85625f) - 0.328125f);
-        float fase = p;
-        if (!cena->automatic)
-            fase += (repouso - (estatico ? 0.0f : 2.0f)) * veu_smooth((t - 1.25f) / 1.38f);
 #if P8_VEU_FIO
-        if (veuTex && veuFioPedir(t, fase, focusX, ink, comParticulas)) goto pedido;
+        if (veuTex && veuFioPedir(t, fase, focusX, ink, comParticulas && !malhas, !malhas)) goto pedido;
 #endif
-        veu_rasterizar(veuBuf, t, fase, focusX, ink, comParticulas);
+        veu_rasterizar(veuBuf, t, fase, focusX, ink, comParticulas && !malhas, !malhas);
         if (!veuTex) {
             veuTex = gfx_tex_rgba_criar(P8_VEU_W, P8_VEU_H, veuBuf);
             if (!veuTex) return;
@@ -479,6 +544,8 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
         veuUltLeves = efLeves;
         veuUltMinimos = efMinimos;
         veuUltX = focusX;
+        veuUltT = t;
+        veuUltFase = fase;
         for (c = 0; c < 3; c++) veuUltRgb[c] = ink[c];
     }
 
@@ -491,6 +558,10 @@ void p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) {
              0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, a);
     gfx_tex_aspect_atual = aspAnt;
     gfx_arte_opaca_atual = opAnt;
+    // Parado (reduzido ou efeitos minimos), a fita fica no instante do raster.
+    if (malhas)
+        veu_fitas((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, estatico ? veuUltT : t,
+                  estatico ? veuUltFase : fase, estatico ? veuUltRgb : ink, comParticulas, a);
 }
 
 void p8_veu_liberar(void) {

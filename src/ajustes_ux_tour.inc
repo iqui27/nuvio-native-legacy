@@ -25,9 +25,9 @@ static const TourCartao TOUR[] = {
   { AJ_QUALIDADE, "Qualidade de vídeo", "Escolha até que resolução o Nuvio busca. Ele escolhe a melhor fonte dentro desse teto.", 0, NULL, "Até que resolução o Nuvio busca a melhor fonte", "qualidade" },
   { AJ_HOME_LAYOUT, "Layout da Home", "Moderna, Padrão ou Dinâmica, no estilo Apple TV. Troque quando quiser, sem perder nada.", 0, NULL, "Moderna, Padrão ou Dinâmica, sem perder nada", "layout" },
   { AJ_HERO_TRAILER, "Trailer no destaque", "Com o foco parado no destaque, o trailer toca no lugar da arte. Mexeu o foco, a arte volta.", 0, NULL, "O trailer toca no lugar da arte com o foco parado", "trailer" },
-  { AJ_TEMA, "Cor de destaque", "Troque a cor do botão em foco e das marcas de estado. O texto sempre fica legível.", 0, NULL, "A cor do botão em foco e das marcas de estado" },
-  { AJ_LEG_TEMPORARIA, "Legenda ao silenciar ou voltar", "Aparece sozinha ao recuar alguns segundos ou deixar no mudo.", 1, "Legenda ao silenciar", NULL },
-  { AJ_PAUSA_AMBIENTE, "Tela ambiente ao pausar", "Mostra a arte do título em tela cheia por baixo da ficha de pausa.", 1 },
+  { AJ_TEMA, "Cor de destaque", "Troque a cor do botão em foco e das marcas de estado. O texto sempre fica legível.", 0, NULL, "A cor do botão em foco e das marcas de estado", "cor" },
+  { AJ_LEG_TEMPORARIA, "Legenda ao silenciar ou voltar", "Aparece sozinha ao recuar alguns segundos ou deixar no mudo.", 1, "Legenda ao silenciar", NULL, "legenda-silenciar" },
+  { AJ_PAUSA_AMBIENTE, "Tela ambiente ao pausar", "Mostra a arte do título em tela cheia por baixo da ficha de pausa.", 1, NULL, NULL, "pausa" },
 };
 #define TOUR_N ((int)(sizeof TOUR / sizeof TOUR[0]))
 #define TOUR_COLS 4

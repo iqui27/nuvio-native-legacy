@@ -437,3 +437,30 @@ test("restricoes estruturadas, bloqueio de chaves aninhadas e sofa/privacidade (
   assert.equal(bFilt.blocos[0].itens[0].imdb, "tt1040104");
   assert.equal(bFilt.blocos[0].itens[0].titulo, "Animacao Pixar");
 });
+
+test("series e pessoas: a IA devolve so o que foi perguntado e os nomes", () => {
+  const ok = validarRespostaAssistente({
+    intencao: "peca", titulo: "Sai em 9 de julho", blocos: [{ tipo: "texto", corpo: "inventado" }],
+    pergunta: { quer: "data", obra: "Silo", nota: 9.9, data: "2027-07-09", tipo: "serie" },
+  }, false, true);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.dados.blocos, []);
+  assert.equal(ok.dados.titulo, "");
+  assert.deepEqual(ok.dados.pergunta, {
+    quer: "data", obra: "Silo", pessoa: "", pessoa2: "", papel: "", tipo: "serie", ordenar: "nota", equipe: "direcao",
+  });
+  // Quem nao pediu (?pecas=1) continua com o formato de antes.
+  assert.equal(validarRespostaAssistente({ intencao: "peca", pergunta: { quer: "data", obra: "Silo" } }).ok, false);
+  for (const pergunta of [null, [], { quer: "x", obra: "Silo" }, { quer: "data" }, { quer: "filmes", obra: "Silo" }, { quer: "elenco", obra: "http://x.y" }])
+    assert.equal(validarRespostaAssistente({ intencao: "peca", pergunta }, false, true).ok, false);
+  assert.equal(validarRespostaAssistente({ intencao: "peca", pergunta: { quer: "papel", obra: "Silo" } }, false, true).dados.pergunta.quer, "elenco");
+});
+
+test("ficha: data, elenco e nota escritos pela IA nao passam", () => {
+  const r = validarRespostaAssistente({
+    intencao: "responder_titulo",
+    blocos: [{ tipo: "ficha", consulta: "Silo", fatos: [
+      { k: "Estreia", v: "2027" }, { k: "Elenco", v: "Fulano" }, { k: "Nota", v: "9,9" }, { k: "Clima", v: "Tenso" }] }],
+  });
+  assert.deepEqual(r.dados.blocos[0].fatos, [{ k: "Clima", v: "Tenso" }]);
+});

@@ -1,9 +1,31 @@
 // Hub AIOStreams na TV (D38, HUB-1) behavioral, layout, motion & W1WJJ parity tests.
 #include "../src/aiostreamsui.c"
+/* As cenas tem unidade propria (aiohub_pecas.c); aqui so importa que sejam pedidas. */
+#include "aiohub_pecas.h"
+static int cenaTipo;
+void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { (void)r; (void)a; cenaTipo = p->tipo; }
+void hubpeca_assistente(const HubPeca *v, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a) { (void)v; (void)p; (void)r; (void)t; (void)tl; (void)tp; (void)red; (void)a; }
+int hubpeca_fala(const char *s) { return s && (!strncmp(s, "pt", 2) || !strncmp(s, "en", 2) || !strncmp(s, "es", 2)); }
+void ajustes_ui_fundo(void) {}
+int hubpeca_base_usar(unsigned k) { (void)k; return 0; }
+void hubpeca_base_guardar(unsigned k) { (void)k; }
+void ajustes_acento_luz(float *r, float *g, float *b) { *r = *g = *b = 0; }
+int ajustes_fundo_acento(void) { return 0; }
+int ajustes_vidro_fosco(void) { return 1; }
+void hubpeca_liberar(void) { cenaTipo = 0; }
+void gfx_degrade(GfxRect r, float raioPx, int h, int n, const float *pos, const unsigned *cor) { (void)r; (void)raioPx; (void)h; (void)n; (void)pos; (void)cor; }
+int gfx_foco_dentro(GfxRect r) { (void)r; return 0; }
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+int ajustes_player_foco, gfx_foco_sem_sombra;
+int ajustes_foco_estilo(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
+void gfx_foco_area_limpar(void) { }
+static int focosPintados;
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; if (f * a > 0.9f) focosPintados++; }
+
 
 static int activeProfile = 1, glassEnabled = 1, mockReduced = 0, mockLocalFilter = 0;
 static int phoneAvailable = 0, phoneServer = 0, phoneEmbedded = 0, p2pState = 1;
@@ -37,6 +59,7 @@ static void captureText(const char *s) {
 
 static void resetDrawLog(void) {
   drawAnelCount = 0;
+  focosPintados = 0;
   drawCorCount = 0;
   capturedText[0] = 0;
   capturedHints[0] = 0;
@@ -233,14 +256,10 @@ void rede_aio_sessao_limpar(const char *e) { (void)e; }
 void rede_resposta_limpar(RedeResposta *r) { if (r) { free(r->corpo); free(r->cabecalhos); r->corpo = r->cabecalhos = NULL; } }
 int rede_pedir(const RedePedido *p, RedeResposta *r) { (void)p; if (r) memset(r, 0, sizeof *r); return 0; }
 
-static int countWhiteFocusRings(void) {
-  int cnt = 0;
-  for (int i = 0; i < drawAnelCount; i++) {
-    if (drawAnels[i].r.w > 40.0f && drawAnels[i].esp >= 1.9f && drawAnels[i].cr > 0.9f && drawAnels[i].cg > 0.9f && drawAnels[i].cb > 0.9f && drawAnels[i].ca > 0.8f) {
-      cnt++;
-    }
-  }
-  return cnt;
+/* Uma superficie de foco por tela, e nenhum contorno grosso. */
+static int countFocos(void) {
+  for (int i = 0; i < drawAnelCount; i++) assert(drawAnels[i].esp < 1.9f || drawAnels[i].r.w <= 40.0f);
+  return focosPintados;
 }
 
 static void testW1WJJAndFocusParity(void) {
@@ -260,7 +279,7 @@ static void testW1WJJAndFocusParity(void) {
     aioui_shot_hub1(AIO_HUB1_SHOT_W1WJJ_REST, &(AioHub1ShotCfg){.snap = &s, .foco = 0});
     resetDrawLog();
     aioui_desenhar(100);
-    assert(countWhiteFocusRings() == 0);
+    assert(countFocos() == 0);
     int foundSheet840 = 0, foundLeftPill = 0;
     for (int i = 0; i < drawCorCount; i++) {
       if (fabsf(drawCors[i].r.w - 840.0f) < 0.1f && fabsf(drawCors[i].r.h - 396.0f) < 0.1f) foundSheet840 = 1;
@@ -269,14 +288,14 @@ static void testW1WJJAndFocusParity(void) {
     assert(foundSheet840 && foundLeftPill);
     assert(strstr(capturedText, "Agora não") != NULL);
     assert(strstr(capturedText, "Aplicar ao rascunho") != NULL);
-    assert(strstr(capturedHints, "Botões") != NULL && strstr(capturedHints, "Confirmar") != NULL && strstr(capturedHints, "Cancelar") != NULL);
+    assert(!capturedHints[0]);   /* a pergunta mostra os proprios botoes: sem dica de tecla */
     assert(strstr(capturedHints, "Detalhes") == NULL && strstr(capturedHints, "Visão geral") == NULL);
 
     // 2. W1WJJ ghost focused: "Agora não" focused with NV_C_GLASS_FG 60px pill & dynamic hint
     aioui_shot_hub1(AIO_HUB1_SHOT_W1WJJ_GHOST_FOCUS, &(AioHub1ShotCfg){.snap = &s, .foco = 0});
     resetDrawLog();
     aioui_desenhar(100);
-    assert(countWhiteFocusRings() == 0);
+    assert(countFocos() == 0);
     int foundAgoraPill = 0;
     for (int i = 0; i < drawCorCount; i++) {
       if (fabsf(drawCors[i].r.h - 60.0f) < 0.01f && drawCors[i].r.x > 900.0f && drawCors[i].cr > 0.9f && drawCors[i].cg > 0.9f && drawCors[i].cb > 0.9f) {
@@ -284,7 +303,7 @@ static void testW1WJJAndFocusParity(void) {
       }
     }
     assert(foundAgoraPill == 1);
-    assert(strstr(capturedHints, "Agora não") != NULL);
+    assert(!capturedHints[0]);
   }
 }
 
@@ -350,26 +369,16 @@ static void testMotionContracts(void) {
   movimento(0.03f);
   assert(paginaAnterior == SAUDE && corpo == 1.0f);
 
-  // MV-08: Toast at x=176, base y=1032, h=48, 240ms rise 24px, 4s TTL, 180ms fade-out
+  // MV-08: o aviso mora na Ilha da hora, que cresce para a esquerda; 2 s e 180 ms de saida
   mockReduced = 0;
   aioui_shot(AVANCADO, &s);
   hubToastMostrar("Edição autenticada indisponível neste transporte (.wgt).", 0, 1000u);
-  resetDrawLog();
-  aioui_desenhar(1010u); // early enter rising from dy=+24 toward y=984
-  int foundToastStart = 0;
-  for (int i = 0; i < drawCorCount; i++) {
-    if (drawCors[i].r.x == 176.0f && drawCors[i].r.h == 48.0f && drawCors[i].r.y > 984.0f && drawCors[i].r.y <= 1008.0f) foundToastStart = 1;
-  }
-  assert(foundToastStart);
-  resetDrawLog();
-  aioui_desenhar(1240u); // settled at y=984 (base=1032)
-  int foundToastSettled = 0;
-  for (int i = 0; i < drawCorCount; i++) {
-    if (drawCors[i].r.x == 176.0f && drawCors[i].r.h == 48.0f && fabsf(drawCors[i].r.y - 984.0f) < 0.1f) foundToastSettled = 1;
-  }
-  assert(foundToastSettled);
-  resetDrawLog();
-  aioui_desenhar(5180u + 40u); // expired after 4000+180
+  HubToastVisual av = hub4ToastAvaliar(1010u);
+  assert(av.visivel && av.alfa < 0.5f && hub4ToastLargura(&av) > 72.0f);
+  aioui_desenhar(1010u);
+  av = hub4ToastAvaliar(1240u);
+  assert(av.alfa == 1.0f && hub4ToastLargura(&av) <= HUB_AVISO_MAX + 72.0f);
+  aioui_desenhar(3180u + 40u);
   assert(toastTexto[0] == 0);
 }
 
@@ -389,12 +398,14 @@ static void testAllSpecsAndRail(void) {
   snprintf(s.resultado[1].nome, sizeof s.resultado[1].nome, "MediaFusion REMUX 58 GB"); s.resultado[1].decisao = 2; s.resultado[1].cache = 0;
   snprintf(s.legenda[0].idioma, sizeof s.legenda[0].idioma, "pt-BR");
 
-  // HV-01..04 + HV-04 300ms skeleton dwell
+  // HV-01..04 + HV-04: so segura a tela enquanto o pedido corre
   aioui_shot(PAINEL, &s);
   hubSkeletonIniciar(1000u);
   snap.valida = 0;
+  pendente = 1;
   assert(hubSkeletonAtivo(1100u) == 1);
-  assert(hubSkeletonAtivo(1301u) == 0);
+  pendente = 0;
+  assert(hubSkeletonAtivo(1100u) == 0);
   snap.valida = 1;
 
   // Rail live preview (MV-02) & Esc restore
@@ -425,7 +436,7 @@ static void testAllSpecsAndRail(void) {
     if (spec == AIO_HUB1_SHOT_HX04) assert(pagina == CATALOGOS && foco == 2);
     resetDrawLog();
     aioui_desenhar(2000u);
-    assert(countWhiteFocusRings() <= 1);
+    assert(countFocos() <= 1);
   }
 }
 
@@ -541,7 +552,7 @@ static void testR2Regressions(void) {
     assert(pagina == AVANCADO && foco == 0 && fabsf(focoDe(0, 0) - 1.0f) < 0.001f);
     resetDrawLog();
     aioui_desenhar(2000u);
-    assert(countWhiteFocusRings() == 1);
+    assert(countFocos() == 1);
   }
 }
 

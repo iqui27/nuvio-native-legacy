@@ -23,7 +23,7 @@
 #include <string.h>
 
 #define F10_UI_SEATS_MAX   5
-#define F10_UI_FRIENDS_MAX 8
+#define F10_UI_FRIENDS_MAX 56
 #define F10_UI_CHAT_MAX    3
 #define F10_UI_REACOES_N   5
 #define F10_UI_FRASES_N    3
@@ -44,6 +44,9 @@ typedef enum {
   F10_CAM_PAUSA_PEDIDA,  /* P-06 T33: "<Nome> pediu uma pausa" (foco Continuar) */
   F10_CAM_CONTAGEM,      /* C-01..C-03: 3-2-1 monotono com Back nao pausando */
   F10_CAM_TRAVA,         /* P-23 T41b: Trava de serie (540,276 . 840x529) */
+  F10_CAM_ESCREVER,
+  F10_CAM_VOLTAR,
+  F10_CAM_RESUMO,
   F10_CAM_N
 } F10Camada;
 
@@ -83,7 +86,7 @@ typedef struct {
   char id[JSP_ID];
   char nome[64];
   char av[512];
-  int marcado;
+  int marcado, online;
 } F10AmigoItem;
 
 /* Tabela de callbacks da camada hospedeira (juntosui.c na Onda 2, mocks nos testes da Onda 1). */
@@ -154,6 +157,7 @@ typedef struct {
   int focoTrava;       /* 0 = Pedir licenca (segura), 1 = Usar PIN, 2 = Voltar */
 
   /* Sala / Lobby (Trilha A) */
+  int plateia;  /* layout de TV */
   int lobbyAberto;
   int escolhendoFilme;
   int mostrarConvite;

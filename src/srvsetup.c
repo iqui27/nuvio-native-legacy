@@ -1,5 +1,6 @@
 // Approved personal-server Library setup. Network work belongs to one cancellable worker.
 #include "srvsetup.h"
+#include "redesaude.h"
 #include "srvprefs.h"
 #include "servidores.h"
 #include "srvcatalogo.h"
@@ -101,6 +102,9 @@ static int libraryProfile = -999;
 static unsigned libraryCatalogRevision;
 static int libraryProviderCounts[3];
 static Uint32 codeSince;
+// Uma tentativa por retorno da rede. Sem outros pedidos, a própria TV
+// precisa tentar de tempos em tempos para descobrir que a rede voltou.
+static struct { int espera, etapa; Uint32 inicio; unsigned seq; } plexRetry;
 static Qr qr;
 static CatFileira libraries[SRV_VISAO_MAX];
 static int nLibraries, checked[SRV_VISAO_MAX];
@@ -322,6 +326,7 @@ static void change(int next) {
     }
   }
   pageDir = backward ? -1 : 1;
+  memset(&plexRetry, 0, sizeof plexRetry);
   screen = next; keyboardUpper = 0; message[0] = 0; libraryRetry = 0;
   authReturned = navigationCount = 0;
   // Focus the obvious next action: Connect for a known address, the inline
@@ -741,6 +746,25 @@ void srvsetup_evento(const SDL_Event *e) {
 static int stepOf(int s) {
   return s==CHOOSE?0:s==LIBRARIES?3:s==READY?4:s==DISCOVER||s==ADDRESS||s==LOGIN||s==PLEX_SERVERS?1:2;
 }
+static int plexRetomar(Uint32 now, int erro, unsigned seq, int offline) {
+  static const Uint32 prazos[] = { 5000, 15000, 30000, 60000 };
+  if (!opened || screen != CODE || provider || authReturned || code[0] || erro != PX_ERR_REDE) {
+    memset(&plexRetry, 0, sizeof plexRetry);
+    return 0;
+  }
+  if (!plexRetry.espera) {
+    plexRetry.espera = 1;
+    plexRetry.inicio = now;
+    plexRetry.seq = seq;
+    return 0;
+  }
+  if (okEm || (selected != 1 && selected != 0)) return 0;
+  if ((offline || seq == plexRetry.seq) && now - plexRetry.inicio < prazos[plexRetry.etapa]) return 0;
+  plexRetry.espera = 0;
+  if (plexRetry.etapa < (int)(sizeof prazos / sizeof prazos[0]) - 1) plexRetry.etapa++;
+  return 1;
+}
+
 void srvsetup_atualizar(Uint32 now) {
   float dt = motionTime ? fminf((Uint32)(now - motionTime) / 1000.0f, .05f) : 1.0f / 60;
   motionTime = now;
@@ -863,7 +887,17 @@ void srvsetup_atualizar(Uint32 now) {
         else { connectedScreen(PLEX_SERVERS); startWorker(JOB_PLEX_SERVERS); }
       }
       else { ajustes_definir_servidores(1); connectedScreen(LIBRARIES); librariesLoad(); }
-    } else if (!connected(provider) && ((!provider && (state == PX_EST_ERRO || state == PX_EST_EXPIROU)) || (provider && (state == JF_EST_ERRO || state == JF_EST_EXPIROU)))) stepError(state==(provider?JF_EST_EXPIROU:PX_EST_EXPIROU)?"o código expirou — OK pede outro":"O servidor não respondeu dentro do prazo.", 1);
+    } else if (!connected(provider) && ((!provider && (state == PX_EST_ERRO || state == PX_EST_EXPIROU)) || (provider && (state == JF_EST_ERRO || state == JF_EST_EXPIROU)))) {
+      stepError(state==(provider?JF_EST_EXPIROU:PX_EST_EXPIROU)?"o código expirou — OK pede outro":"O servidor não respondeu dentro do prazo.", 1);
+      if (!provider && state == PX_EST_ERRO && plexRetomar(now, plex_ultimo_erro(), rede_saude_seq(), rede_saude_offline())) {
+        if (plex_entrar()) {
+          codeSince = now;
+          message[0] = 0;
+          selected = 0;
+          sfSujo = 1;
+        }
+      }
+    }
   }
   if (!authReturned && (screen == PASSWORD || screen == LOGIN) && connected(provider)) { ajustes_definir_servidores(1); connectedScreen(LIBRARIES); librariesLoad(); }
   if (screen == LIBRARIES && !nLibraries && !worker.alive && !message[0]) {

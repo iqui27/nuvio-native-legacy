@@ -142,6 +142,7 @@ __attribute__((weak)) int juntosui_cobre_ilha(void) { return 0; }
 #include "temporadas_grafico.h"
 #include "detrotulo.h"
 #include "dethero.h"
+#include "logotitulo.h"
 #include "okgesto.h"
 #include "video.h"
 #include "faroldetalhe.h"
@@ -720,7 +721,13 @@ static float  trailerFade = 0.0f;
 #define CAR_RELOGIO_D   72.0f    // pilula do relogio: da borda direita do cartao
 #define CAR_RELOGIO_Y   36.0f    // e do topo dele
 static int   carro;                 // 1 = esta abertura e o carrossel
-static int   carN, carIdx[CAR_MAX];  // titulos da fileira (indices do catalogo)
+static int   carN, carIdx[CAR_MAX];  // titulos da fileira (indices do catalogo; -1 = saiu dele)
+// A IDENTIDADE de cada cartao. O indice so vale ate o catalogo ser republicado:
+// sem ela a tira desenhava a arte de quem passou a ocupar a posicao, sob o texto
+// do titulo aberto (TCL, 28/12: Vingadores sobre a arte de outro). Ver carRevalidar.
+static char  carImdb[CAR_MAX][sizeof(((CatItem *)0)->imdb)];
+static char  carTipo[CAR_MAX][sizeof(((CatItem *)0)->tipo)];
+static unsigned carRev;             // cat_revisao da ultima conferencia
 static int   carPos;                // titulo pedido pelo D-pad
 static char  carPre[CAR_MAX];       // 1 = vizinho ja pre-buscado (ou nada a buscar) nesta abertura
 static int   carAplicado;           // titulo cuja pagina esta montada (= idx)
@@ -2507,6 +2514,41 @@ static void pessoaBuscar(const CatItem *ci, int coluna) {
 }
 
 
+// Guarda quem e cada cartao, enquanto os indices ainda sao os da fileira.
+static void carGuardar(void) {
+  int k;
+  carRev = cat_revisao();
+  for (k = 0; k < carN; k++) {
+    const CatItem *c = cat_item(carIdx[k]);
+    snprintf(carImdb[k], sizeof carImdb[k], "%s", c ? c->imdb : "");
+    snprintf(carTipo[k], sizeof carTipo[k], "%s", c ? c->tipo : "");
+  }
+}
+
+// O CATALOGO FOI REPUBLICADO: cada cartao volta a apontar para o seu titulo.
+// O aberto segue `idx`, que revalidarIdx ja acertou. Quem saiu do catalogo fica
+// em -1 (a placa neutra; carPasso o pula) e volta se uma publicacao o trouxer.
+static void carRevalidar(void) {
+  unsigned rev = cat_revisao();
+  int k, n;
+  if (!carro || (rev == carRev && carIdx[carAplicado] == idx)) return;
+  n = cat_n();
+  if (n < 1) return;   // no meio de uma troca: a publicacao que vem confere de novo
+  carRev = rev;
+  for (k = 0; k < carN; k++) {
+    const CatItem *c;
+    if (k == carAplicado) { carIdx[k] = idx; continue; }
+    if (!carImdb[k][0]) continue;
+    c = carIdx[k] >= 0 && carIdx[k] < n ? cat_item(carIdx[k]) : NULL;
+    if (c && !strcmp(c->imdb, carImdb[k]) && !strcmp(c->tipo, carTipo[k])) continue;
+    carIdx[k] = cat_indice_por_imdb_tipo(carImdb[k], carTipo[k]);
+    // Tipo incerto ("anime", vazio): vale o id, como na pagina.
+    if (carIdx[k] < 0 && strcmp(carTipo[k], "movie") && strcmp(carTipo[k], "series"))
+      carIdx[k] = cat_indice_por_imdb(carImdb[k]);
+  }
+  if (carIdx[carPos] < 0) carPos = carAplicado;
+}
+
 void detail_abrir(const HomeItem *it) {
   int replacing = aberto && !saindo;
   if (!replacing) { nVolta = 0; voltando = 0; }
@@ -2523,6 +2565,7 @@ void detail_abrir(const HomeItem *it) {
     carro = 1; carN = n; carPos = carAplicado = pos; carBotaoFim = 0; carFocou = 0; carEsperaRect = 0;
     carOff = (float)pos; carVel = 0.0f; cartao = 1.0f; cartaoVel = 0.0f;
     memset(carPre, 0, sizeof carPre);
+    carGuardar();
     carCheia = 0; carTxt = 1.0f; carTxtVel = 0.0f;
     carOrigem = it->rect;
     if (carOrigem.w < 8.0f || carOrigem.h < 8.0f)
@@ -2573,7 +2616,7 @@ static void carPreBuscar(void) {
   if (desc_episodios_carregando(carIdx[carPos])) return;
   for (j = 0; j < 2; j++) {
     int k = carPos + passo[j], r;
-    if (k < 0 || k >= carN || carPre[k]) continue;
+    if (k < 0 || k >= carN || carPre[k] || carIdx[k] < 0) continue;
     r = desc_episodios_precarregar(carIdx[k]);
     if (r < 0) return;
     carPre[k] = 1;
@@ -2588,6 +2631,7 @@ static void carPreBuscar(void) {
 static void carPasso(int d) {
   if (carCheia || nivel > 0) return;
   int novo = carPos + d;
+  while (novo >= 0 && novo < carN && carIdx[novo] < 0) novo += d;
   if (novo < 0 || novo >= carN) return;
 #ifdef NV_TPK
   trailerYoutubeCancelar();
@@ -6258,6 +6302,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     colListaScroll = anim_mola2(&colListaVel, colListaScroll, alvo, dt, NV_MOLA2_SCROLL);
   }
   revalidarIdx();
+  carRevalidar();
   { int ft = 0, fe = 0, ocultarQuali = 0;
     if (ehSerie() && !episodioAlvo(&ft, &fe, NULL)) ft = fe = 0;
     { VaiTocar vtLoc;
@@ -6623,7 +6668,7 @@ static void detail_atualizar_(float dt, Uint32 agora) {
     // vizinhos eram pedidos urgentes tambem, e o hero de quem chegava entrava
     // em FIFO atras deles (a chegada o promove e ele fura a fila).
     for (k = carPos - 2; k <= carPos + 2; k++) {
-      const char *a = (k >= 0 && k < carN) ? arteDe(carIdx[k]) : NULL;
+      const char *a = (k >= 0 && k < carN && carIdx[k] >= 0) ? arteDe(carIdx[k]) : NULL;
       if (a) (void)(k == carPos ? tex_obter_hero(a) : tex_obter_hero_quente(a));
     }
     if (carAplicado == carPos && !saindo && !carCheia) carPreBuscar();
@@ -7785,7 +7830,7 @@ void detail_shot_etiqueta_assistido(char *dst, size_t n) { heroSpecEtiquetaAssis
 #endif
 // O HERO [spec] (srj7l..rMVS2): monta o DetHeroDados do titulo aberto e
 // desenha pela mesma funcao que o harness das pranchas usa.
-static void heroSpec(float a, float desloc) {
+static int heroSpec(float a, float desloc, int sala) {
   const CatItem *ci = cat_item(idx);
   DetHeroDados d;
   char prim[96], meta[256], nota[16], prog[320], resta[32], falta[64], kick[200];
@@ -7944,6 +7989,11 @@ static void heroSpec(float a, float desloc) {
   d.sinopse = sinopseDe(idx);
   d.vitrine = estiloVitrine();
   d.filme = !ehSerie();
+  if (sala) {
+    logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478, 640, 106, 760, a);
+    dethero_meta_sala(meta, d.tmdb, d.imdb, a);
+    return 1;
+  }
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
   // a linha fica em repouso e sem etiqueta (BExHu, vcR3S, NjJ50).
   { int relogio = ilha_relogio_focado() || dethero_nota_aberta() || rewatchui_confirmar_aberta() ||
@@ -7968,11 +8018,28 @@ static void heroSpec(float a, float desloc) {
     if (carro) heroSpecSaida.botao[b].x += heroDx - (120.0f - 96.0f) * carTxt;
   }
   maisAncora = heroSpecSaida.botao[DET_HERO_MAIS];
+  // A abertura do player continua este quadro: o logo vai ao centro e a linha
+  // de progresso se curva ate virar o anel (sem linha, o Play vira o anel).
+  { float dx = (estiloPalco() ? 40.0f : 0.0f) + (carro ? heroDx - (120.0f - 96.0f) * carTxt : 0.0f);
+    GfxRect lg = heroSpecSaida.logo, tr = heroSpecSaida.trilho;
+    lg.x += dx; lg.y += desloc; tr.x += dx; tr.y += desloc;
+    if (a > 0.3f) {
+      player_morph_de(lg, heroSpecSaida.botao[DET_HERO_CONTINUAR]);
+      if (tr.w > 0.0f) player_morph_linha(tr, d.progressoPct, heroSpecSaida.trilhoCor);
+    } }
   if (a > 0.3f)
     for (b = 0; b < n; b++) {
       GfxRect r = heroSpecSaida.botao[heroSpecAcao(acaoEm(b))];
       if (r.w > 0.0f) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroDetalhe, NULL, -1, b);
     }
+  return 0;
+}
+
+int detail_hero_sala(const char *imdb) {
+  const CatItem *ci = aberto ? cat_item(idx) : NULL;
+  size_t n = ci ? strlen(ci->imdb) : 0;
+  if (!n || !imdb || strncmp(ci->imdb, imdb, n) || (imdb[n] && imdb[n] != ':') || !heroSpecAtivo()) return 0;
+  return heroSpec(1, 0, 1);
 }
 // Os overlays do hero [spec], por cima de tudo da pagina.
 static void heroSpecOverlays(void) {
@@ -7991,7 +8058,7 @@ static void heroSpecOverlays(void) {
 
 static void heroWeb(float a, float desloc) {
   if (a <= 0.005f) return;
-  if (heroSpecAtivo()) { heroSpec(a, desloc); return; }
+  if (heroSpecAtivo()) { heroSpec(a, desloc, 0); return; }
   if (detalheRetratoFone() && !heroServidor()) { heroFone(a, desloc); return; }
   const CatItem *ci = cat_item(idx);
 
@@ -12050,12 +12117,13 @@ static void carFundo(void) {
   veu = veusCb ? 0.0f : veuPag + (CAR_VEU - veuPag) * cartao;
   gfx_janela_atual[0] = h.x / NV_TELA_W; gfx_janela_atual[1] = h.y / NV_TELA_H;
   gfx_janela_atual[2] = h.w / NV_TELA_W; gfx_janela_atual[3] = h.h / NV_TELA_H;
+  carRevalidar();   // `idx` pode ter andado entre a atualizacao e o desenho
   for (k = 0; k < carN; k++) {
     GfxRect r = { h.x + ((float)k - carOff) * passo, h.y, h.w, h.h };
     const char *arte;
     GLuint tex;
     if (r.x >= NV_TELA_W || r.x + r.w <= 0.0f) continue;
-    arte = arteDe(carIdx[k]);
+    arte = carIdx[k] >= 0 ? arteDe(carIdx[k]) : NULL;
     tex = arte ? (k == carPos || k == carAplicado ? tex_obter_hero(arte) : tex_obter_hero_quente(arte)) : 0;
     // Os VIZINHOS entram tarde na abertura e saem cedo na volta: por cima da
     // home meio apagada, um cartao grande a meia forca le como borrao.

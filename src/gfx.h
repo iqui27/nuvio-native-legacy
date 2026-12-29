@@ -6,6 +6,7 @@
 #define NV_GFX_H
 #include <math.h>
 #include "gl_compat.h"
+#include "nv_tokens.h"
 extern int gfx_hdr_output; // 0 SDR, 1 PQ, 2 linear scRGB, 3 HLG, 4 linear BT.2020, 5 limited PQ.
 
 typedef enum {
@@ -786,8 +787,20 @@ extern int gfx_sobre_claro;
 // Assim uma tela feita para fundo escuro nao precisa ser reescrita linha a linha. So age com
 // ajustes_player_foco ligado; nas folhas novas do player quem manda e o PLRUI_SOBRE_FOCO.
 void gfx_foco_pintar(GfxRect r, float raio, float f, float a);
+extern int gfx_foco_sem_sombra;    // 1 = so a superficie (Hub AIOStreams, como nos Ajustes)
 int  gfx_foco_dentro(GfxRect r);   // 0 fora, 1 sobre o Claro, 2 sobre o Discreto
 void gfx_foco_area_limpar(void);
+// As cores de estado do Hub sobre o foco claro: a cor escurecida por conta ainda sai fraca no branco.
+static inline int gfx_estado_sobre_claro(float *r, float *g, float *b) {
+  static const unsigned DE[4] = { NV_C_STATUS_GREEN, NV_C_STATUS_RED, NV_C_STATUS_YELLOW, NV_C_AMBER };
+  static const unsigned PARA[4] = { NV_C_FOCO_CLARO_VERDE, NV_C_FOCO_CLARO_VERMELHO, NV_C_FOCO_CLARO_AMBAR, NV_C_FOCO_CLARO_AMBAR };
+  for (int i = 0; i < 4; i++)
+    if (fabsf(*r - GFX_TOK_R(DE[i])) + fabsf(*g - GFX_TOK_G(DE[i])) + fabsf(*b - GFX_TOK_B(DE[i])) < 0.012f) {
+      *r = GFX_TOK_R(PARA[i]); *g = GFX_TOK_G(PARA[i]); *b = GFX_TOK_B(PARA[i]);
+      return 1;
+    }
+  return 0;
+}
 static inline void gfx_tinta_sobre_claro(int chapa, float *r, float *g, float *b, float *a) {
   float mx = fmaxf(*r, fmaxf(*g, *b)), mn = fminf(*r, fminf(*g, *b));
   if (gfx_sobre_claro == 2) {
@@ -795,6 +808,7 @@ static inline void gfx_tinta_sobre_claro(int chapa, float *r, float *g, float *b
     else if (!chapa && mx > 0.35f) { if (mx < 0.86f) *a *= 0.82f; *r = *g = *b = 1.0f; }
     return;
   }
+  if (gfx_foco_sem_sombra && gfx_estado_sobre_claro(r, g, b)) return;
   if (mx - mn > 0.12f) { if (mx > 0.45f) { *r *= 0.58f; *g *= 0.58f; *b *= 0.58f; } return; }
   if (mx > 0.35f) { if (mx < 0.78f) *a *= 0.72f; *r = 0.043f; *g = 0.047f; *b = 0.055f; }
   else if (chapa && mx > 0.08f) { *r = *g = *b = 0.0f; *a *= 0.09f; }
@@ -1029,6 +1043,7 @@ void gfx_vidro_painel(GfxRect r, float raio, float fundo, float a);
 void gfx_vidro_painel_sem_aro(GfxRect r, float raio, float fundo, float a);
 // FOCO de uma pilula/linha JA desenhada com gfx_vidro_painel: o miolo clareia
 // (branco a 9 %) e o contorno de 2 px em branco acende com a mola `foco`.
+void gfx_vidro_elevacao_sob(GfxRect r, float foco, float a, float raioPx, float alfaR);
 void gfx_vidro_elevacao(GfxRect r, float foco, float a);   // sombra caida do foco, antes da superficie
 void gfx_vidro_foco(GfxRect r, float raio, float foco, float a);
 // FOCO de um cartaz/cartao de arte: contorno na cor do realce (branco no padrao) de 3 px POR FORA, com 2 px
@@ -1111,6 +1126,22 @@ void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca
 // 5 = marca do Sense (sense-o1-mark-v1, estrela de 4 pontas em degrade),
 // 6 = ondas de pontos da ilha pensando (sense-island-wave-v1; ret 526 x 16). Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
 int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
+// Fitas e particulas do veu de Perfis (p8_veu.c), somadas por cima do fundo na
+// resolucao do alvo. Tudo normalizado pelo retangulo, y para baixo.
+// Fita (modo 0, tira): d = distancia ao centro, s = vao da fita (com sinal),
+// op = intensidade, corpo = intensidade do leque, inc = cosseno da inclinacao.
+// Particula (modo 1, triangulos): d e s = posicao no disco (-1..1), op = brilho.
+// Traco (modo 2, tira): d = distancia ao eixo e s = meia espessura, em px de layout.
+// 0 = o shader nao montou: quem chama desenha as fitas de outro jeito.
+typedef struct { float x, y, d, s, op, corpo, inc; } GfxVeuVert;
+int gfx_veu_pronto(void);
+// Arte recortada pelo horizonte (previa de Perfis). hz = n alturas em 1/510 do
+// retangulo; acima delas nada e desenhado. veu = forcas esquerda/direita/base,
+// como o GFX_VITRINE com uPar.y < 0. 0 = o shader nao montou.
+int gfx_cinema_horizonte(GfxRect r, GLuint tex, float ancora, const unsigned char *hz, int n,
+                         const float veu[3], float a);
+int gfx_veu_malha(GfxRect r, const GfxVeuVert *v, int n, int modo,
+                  const float cor[3], float linha, float a);
 // Fluxo 01 luz ambiente: degrade radial eliptico (ate 3 paradas 0xRRGGBBAA);
 // centro e semi-eixos em fracao do retangulo, y para baixo.
 void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,

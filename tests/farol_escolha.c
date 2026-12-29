@@ -152,6 +152,10 @@ static void provaCandDe(void) {
   f.genero = "Filme · Guerra dos Mundos";
   farolescolha_cand_de(&c, &f);
   CHECK(c.m[FESC_PESO] & (1u << FESC_INTENSO));
+  f.genero = "Animação · Família";                      // leve, mas so comedia e "para rir"
+  farolescolha_cand_de(&c, &f);
+  CHECK(c.m[FESC_PESO] & (1u << FESC_LEVE));
+  CHECK(!(c.m[FESC_HUMOR] & (1u << FESC_RIR)));
   f.genero = "AÇÃO · COMÉDIA";                          // maiuscula com acento
   farolescolha_cand_de(&c, &f);
   CHECK(c.m[FESC_PESO] & (1u << FESC_INTENSO));

@@ -23,7 +23,7 @@ import { EMOJIS } from "./celular-emojis.js";
 
 export const TEXTOS = {
   pt: {
-    titulo: "Assistir juntos", tp: "T", conectando: "Conectando…", caiu: "Sem conexão. Tentando de novo…",
+    voltar: "Voltar ao controle", titulo: "Assistir juntos", tp: "T", conectando: "Conectando…", caiu: "Sem conexão. Tentando de novo…",
     fim: "A sessão terminou", fimSub: "Até a próxima.",
     invalido: "Este QR já foi usado ou venceu", invalidoSub: "Abra o convite na TV e leia o novo código.",
     cheia: "A sala está cheia", cheiaSub: "Peça para alguém sair e leia o QR de novo.",
@@ -48,7 +48,7 @@ export const TEXTOS = {
       comecar: "{n} começou" },
   },
   en: {
-    titulo: "Watch together", tp: "S", conectando: "Connecting…", caiu: "No connection. Trying again…",
+    voltar: "Back to remote", titulo: "Watch together", tp: "S", conectando: "Connecting…", caiu: "No connection. Trying again…",
     fim: "The session ended", fimSub: "See you next time.",
     invalido: "This QR code was already used or expired", invalidoSub: "Open the invite on the TV and scan the new code.",
     cheia: "The room is full", cheiaSub: "Ask someone to leave, then scan the QR code again.",
@@ -73,7 +73,7 @@ export const TEXTOS = {
       comecar: "{n} started" },
   },
   es: {
-    titulo: "Ver juntos", tp: "T", conectando: "Conectando…", caiu: "Sin conexión. Reintentando…",
+    voltar: "Volver al control", titulo: "Ver juntos", tp: "T", conectando: "Conectando…", caiu: "Sin conexión. Reintentando…",
     fim: "La sesión terminó", fimSub: "Hasta la próxima.",
     invalido: "Este QR ya se usó o venció", invalidoSub: "Abre la invitación en la TV y escanea el código nuevo.",
     cheia: "La sala está llena", cheiaSub: "Pide que alguien salga y escanea el QR otra vez.",
@@ -240,12 +240,17 @@ header{grid-area:1/1/2/2;padding:max(26px,env(safe-area-inset-top)) var(--dobra)
 /* dobrado como um laptop: o filme em cima, a conversa e os toques embaixo */
 @media (vertical-viewport-segments:2){#app{display:grid;grid-template-rows:env(viewport-segment-height 0 0,50%) env(viewport-segment-height 0 1,50%);align-content:space-between;padding:0}header{grid-area:1/1;align-self:start;padding-top:28px}#painel{grid-area:1/1;align-self:end;padding-bottom:28px}#conv{grid-area:2/1;margin-bottom:178px}#doca{grid-area:2/1;align-self:end}}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important}.voa{display:none}}
+#controle,#voltarFim{display:flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;flex:none;color:var(--texto);background:var(--vidro);border-radius:99px;text-decoration:none}
+#voltarFim{padding:0 22px;margin-top:20px;gap:8px}
+#controle:focus-visible,#voltarFim:focus-visible{outline:2px solid currentColor}
+@media(max-width:380px){header{gap:10px}header #pilha{display:none}}
 </style>
 </head>
 <body class="pre">
 <div id="fundo"><i id="arte"></i></div>
 <div id="app">
   <header>
+    <a id="controle" href="/c" aria-label="Voltar ao controle">${svg('<path d="m15 5-7 7 7 7"/>', 22)}</a>
     <div id="poster"></div>
     <div id="cab"><h1 id="nome"></h1><p id="com"></p></div>
     <div id="pilha" aria-hidden="true"></div>
@@ -273,7 +278,7 @@ header{grid-area:1/1/2/2;padding:max(26px,env(safe-area-inset-top)) var(--dobra)
     <p id="chatOff" hidden></p>
   </footer>
 </div>
-<div id="fim" hidden><span></span><h1></h1><p></p></div>
+<div id="fim" hidden><span></span><h1></h1><p></p><a id="voltarFim" href="/c">Voltar ao controle</a></div>
 <script>
 "use strict";
 const TEXTOS = ${JSON.stringify(TEXTOS)};
@@ -284,6 +289,8 @@ const T = TEXTOS[lang] || TEXTOS.en;
 document.documentElement.lang = TEXTOS[lang] ? lang : "en";
 document.title = "Nuvio · " + T.titulo;
 const $ = (id) => document.getElementById(id);
+$("controle").setAttribute("aria-label", T.voltar);
+$("voltarFim").textContent = T.voltar;
 const cap = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const fmt = (s, n) => cap(s.replace(/\\{n\\}/g, n));
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };

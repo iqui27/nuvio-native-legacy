@@ -922,6 +922,17 @@ typedef enum {
   HUB_PICK_INVALIDO = 5
 } HubPickerRes;
 
+/* Um bit por escolha. */
+typedef struct { uint32_t b[(AIO_PRESET_CHOICES_MAX + 31) / 32]; } HubMask;
+static inline int hubMaskTem(const HubMask *m, int i) {
+  return i >= 0 && i < AIO_PRESET_CHOICES_MAX && ((m->b[i / 32] >> (i % 32)) & 1u);
+}
+static inline void hubMaskPor(HubMask *m, int i, int on) {
+  if (i < 0 || i >= AIO_PRESET_CHOICES_MAX) return;
+  uint32_t bit = (uint32_t)1u << (i % 32);
+  if (on) m->b[i / 32] |= bit; else m->b[i / 32] &= ~bit;
+}
+
 typedef struct {
   int multi;
   int required;
@@ -930,24 +941,25 @@ typedef struct {
   int minSel;
   int maxSel;
   int nOpcoes;
-  char valores[AIO_PRESET_CHOICES_MAX][40];
-  char rotulos[AIO_PRESET_CHOICES_MAX][48];
-  uint32_t originalMask;
-  uint32_t rascunhoMask;
+  int extras; /* itens salvos que a instancia nao lista: contam e ficam */
+  char valores[AIO_PRESET_CHOICES_MAX][AIO_CHOICE_VAL];
+  char rotulos[AIO_PRESET_CHOICES_MAX][AIO_CHOICE_ROT];
+  HubMask originalMask;
+  HubMask rascunhoMask;
   int foco;
-  char focoId[40];
+  char focoId[AIO_CHOICE_VAL];
 } HubPickerEstado;
 
 static inline int hubPickerPrecisaLista(const AioPresetOption *opt, int multi) {
   if (multi) return 1;
-  return opt && opt->nChoices > 10;
+  return opt && (opt->nChoices > 10 || opt->custom);
 }
 
-static inline int hubPickerContar(uint32_t mask, int nOpcoes) {
+static inline int hubPickerContar(HubMask mask, int nOpcoes) {
   int lim = nOpcoes < 0 ? 0 : (nOpcoes > AIO_PRESET_CHOICES_MAX ? AIO_PRESET_CHOICES_MAX : nOpcoes);
   int c = 0;
   for (int i = 0; i < lim; i++) {
-    if (mask & (1u << (unsigned)i)) c++;
+    if (hubMaskTem(&mask, i)) c++;
   }
   return c;
 }
@@ -968,9 +980,9 @@ static inline void hubPickerIniciar(HubPickerEstado *p, const AioPresetOption *o
   p->nOpcoes = opt->nChoices < 0 ? 0 :
                (opt->nChoices > AIO_PRESET_CHOICES_MAX ? AIO_PRESET_CHOICES_MAX : opt->nChoices);
   for (int i = 0; i < p->nOpcoes; i++) {
-    snprintf(p->valores[i], sizeof p->valores[0], "%s", opt->choices[i]);
+    snprintf(p->valores[i], sizeof p->valores[0], "%.*s", (int)sizeof p->valores[0] - 1, opt->choices[i]);
     const char *lbl = opt->choiceLabels[i][0] ? opt->choiceLabels[i] : opt->choices[i];
-    snprintf(p->rotulos[i], sizeof p->rotulos[0], "%s", lbl);
+    snprintf(p->rotulos[i], sizeof p->rotulos[0], "%.*s", (int)sizeof p->rotulos[0] - 1, lbl);
   }
   int primeiroSel = -1;
   if (selecionados && nSelecionados > 0) {
@@ -978,7 +990,7 @@ static inline void hubPickerIniciar(HubPickerEstado *p, const AioPresetOption *o
       if (!selecionados[s] || !selecionados[s][0]) continue;
       for (int i = 0; i < p->nOpcoes; i++) {
         if (!strcmp(p->valores[i], selecionados[s])) {
-          p->originalMask |= (1u << (unsigned)i);
+          hubMaskPor(&p->originalMask, i, 1);
           if (primeiroSel < 0) primeiroSel = i;
           if (!p->multi) break;
         }
@@ -989,16 +1001,16 @@ static inline void hubPickerIniciar(HubPickerEstado *p, const AioPresetOption *o
   p->rascunhoMask = p->originalMask;
   if (p->nOpcoes > 0) {
     p->foco = primeiroSel >= 0 ? primeiroSel : 0;
-    snprintf(p->focoId, sizeof p->focoId, "%s", p->valores[p->foco]);
+    snprintf(p->focoId, sizeof p->focoId, "%.*s", (int)sizeof p->focoId - 1, p->valores[p->foco]);
   }
 }
 
 static inline int hubPickerSujo(const HubPickerEstado *p) {
-  return p && p->rascunhoMask != p->originalMask;
+  return p && memcmp(&p->rascunhoMask, &p->originalMask, sizeof p->rascunhoMask) != 0;
 }
 
 static inline int hubPickerSelecionadosRascunho(const HubPickerEstado *p) {
-  return p ? hubPickerContar(p->rascunhoMask, p->nOpcoes) : 0;
+  return p ? hubPickerContar(p->rascunhoMask, p->nOpcoes) + p->extras : 0;
 }
 
 static inline HubPickerRes hubPickerAlternar(HubPickerEstado *p, int idx, int somenteLeitura) {
@@ -1006,33 +1018,34 @@ static inline HubPickerRes hubPickerAlternar(HubPickerEstado *p, int idx, int so
     return HUB_PICK_INVALIDO;
   }
   if (somenteLeitura) return HUB_PICK_SOMENTE_LEITURA;
-  uint32_t bit = 1u << (unsigned)idx;
   if (!p->multi) {
-    p->rascunhoMask = bit;
+    memset(&p->rascunhoMask, 0, sizeof p->rascunhoMask);
+    hubMaskPor(&p->rascunhoMask, idx, 1);
     return HUB_PICK_OK;
   }
-  if (p->rascunhoMask & bit) {
-    p->rascunhoMask &= ~bit;
+  if (hubMaskTem(&p->rascunhoMask, idx)) {
+    hubMaskPor(&p->rascunhoMask, idx, 0);
     return HUB_PICK_OK;
   }
-  int atual = hubPickerContar(p->rascunhoMask, p->nOpcoes);
+  int atual = hubPickerSelecionadosRascunho(p);
   if (p->hasMax && p->maxSel > 0 && atual >= p->maxSel) {
     return HUB_PICK_LIMITE_MAX;
   }
-  p->rascunhoMask |= bit;
+  hubMaskPor(&p->rascunhoMask, idx, 1);
   return HUB_PICK_OK;
 }
 
 static inline HubPickerRes hubPickerLimpar(HubPickerEstado *p, int somenteLeitura) {
   if (!p) return HUB_PICK_INVALIDO;
   if (somenteLeitura) return HUB_PICK_SOMENTE_LEITURA;
-  p->rascunhoMask = 0u;
+  memset(&p->rascunhoMask, 0, sizeof p->rascunhoMask);
+  p->extras = 0;
   return HUB_PICK_OK;
 }
 
 static inline HubPickerRes hubPickerPodeConcluir(const HubPickerEstado *p) {
   if (!p) return HUB_PICK_INVALIDO;
-  int n = hubPickerContar(p->rascunhoMask, p->nOpcoes);
+  int n = hubPickerSelecionadosRascunho(p);
   if (p->required && n == 0) return HUB_PICK_OBRIGATORIO;
   if (p->hasMin && p->minSel > 0 && n < p->minSel) return HUB_PICK_MINIMO;
   if (p->hasMax && p->maxSel > 0 && n > p->maxSel) return HUB_PICK_LIMITE_MAX;
@@ -1080,10 +1093,10 @@ static inline int hubPickerRestaurarFoco(HubPickerEstado *p, const char *idDesej
 static inline int hubPickerExtrairValores(const HubPickerEstado *p, int usarRascunho,
                                           const char **outVals, int maxOut) {
   if (!p || !outVals || maxOut <= 0) return 0;
-  uint32_t mask = usarRascunho ? p->rascunhoMask : p->originalMask;
+  HubMask mask = usarRascunho ? p->rascunhoMask : p->originalMask;
   int n = 0;
   for (int i = 0; i < p->nOpcoes && n < maxOut; i++) {
-    if (mask & (1u << (unsigned)i)) outVals[n++] = p->valores[i];
+    if (hubMaskTem(&mask, i)) outVals[n++] = p->valores[i];
   }
   return n;
 }

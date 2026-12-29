@@ -405,7 +405,7 @@ export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}" PATH="$HOME/.dotnet:$PATH" DO
 VER=$(sed -n 's/^NV_VERSAO=//p' "$ENVF")
 # A arte e a mesma reduzida do .wgt (tools/tizen-art.sh); fonts/ fica ao lado
 # de art/, que e onde o main.c procura.
-ARTE=$(bash tools/tizen-art.sh)
+ARTE=$(NUVIO_AVATAR_WEBP=1 bash tools/tizen-art.sh)
 rm -f "$SAIDA"/*.tpk
 for p in $PACOTES; do
   H=tizen-tpk/$p
