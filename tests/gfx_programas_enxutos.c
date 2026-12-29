@@ -40,8 +40,10 @@ int ajustes_vidro_fosco(void) { return g_testeVidro; }
 static float g_dither = 0.0f;
 float ajustes_suavizar_degrades(void) { return g_dither; }
 int ajustes_vidro_qualidade(void) { return 2; }
-int ajustes_profundidade(void) { return 0; }
-float ajustes_profundidade_brilho(void) { return 0.0f; }
+int ajustes_player_foco = 0;
+static int g_reflexo = 0;
+int ajustes_profundidade(void) { return g_reflexo; }
+float ajustes_profundidade_brilho(void) { return g_reflexo ? 1.0f : 0.0f; }
 int arte_medida_resolver(void) { return 0; }
 int arte_medida_amostra(unsigned tex, int modo, float texAsp, int contem,
                         float asp, const float *sub,
@@ -114,6 +116,29 @@ static void cCardVeu(void) {
   gfx_veu_card_por(0.6f, 0.8f);
   card((GfxRect){ 100, 80, 420, 236 }, 0, 1); card((GfxRect){ 700, 90, 640, 360 }, 0, 1);
   gfx_veu_card_limpar();
+}
+static void cCardFoco(void) {
+  GLint foco, completo;
+  float borda = gfx_borda_foco_atual;
+  g_reflexo = 1;
+  gfx_borda_foco_atual = 1;
+  gfx_varre_atual = .4f;
+  card((GfxRect){ 101.3f, 80.6f, 420, 236 }, .5f, 1);
+  glGetIntegerv(GL_CURRENT_PROGRAM, &foco);
+  gfx_varre_atual = 0;
+  card((GfxRect){ 700, 90, 684.6f, 385.1f }, 1, .6f);
+  gfx_veu_card_por(0.6f, 0.8f);
+  card((GfxRect){ 98.2f, 600.7f, 684.6f, 385.1f }, 1, 1);
+  gfx_veu_card_limpar();
+
+  // O contain exige o programa completo mesmo com as variantes ligadas.
+  gfx_tex_aspect_atual = 2.0f / 3.0f;
+  gfx_rect((GfxRect){ 1400, 600, 420, 236 }, arteAlta, GFX_CARD, 1, 0, 0, .06f, 0, 0, 0, 1);
+  glGetIntegerv(GL_CURRENT_PROGRAM, &completo);
+  assert((foco == completo) == (gfx_var_desligadas != 0));
+  gfx_tex_aspect_atual = 0;
+  gfx_borda_foco_atual = borda;
+  g_reflexo = 0;
 }
 static void cFundo(void)   { const float topo[3] = { .22f, .14f, .05f }; gfx_fundo_din_desenhar(topo, 0.08f); }
 static void cFundoTab(void) {   // efeitos leves: o fundo sai da tabela
@@ -451,10 +476,10 @@ int main(void) {
   gfx_tamanho_alvo(W, H);
   assert(gfx_iniciar());
   for (int i = 0; i < 30; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 17);
+  assert(gfx_programas_enxutos() == 18);
   gfx_definir_efeitos_leves(1);   // o par do pontilhado leve so e montado onde ele vale
   for (int i = 0; i < 4; i++) gfx_aquecer();
-  assert(gfx_programas_enxutos() == 20);
+  assert(gfx_programas_enxutos() == 21);
   { static const float nivel[] = { .02f, .1f, .25f, .4f, .5f, .6f, .75f, .9f, 1 };
     for (int leve = 1; leve >= 0; leve--) {
       if (!leve) { gfx_definir_efeitos_leves(0); gfx_aquecer(); }
@@ -471,6 +496,7 @@ int main(void) {
   falhou |= caso("card", cCard, 1, 64);   // quina: a mistura arredonda alfa 254/255
   falhou |= caso("contem", cContem, 0, 0);
   falhou |= caso("card+veu", cCardVeu, 1, 0);
+  falhou |= caso("card foco", cCardFoco, 1, 64);
   falhou |= caso("fundo", cFundo, 1, 0);
   falhou |= caso("fundo tab", cFundoTab, 1, 0);
   falhou |= caso("vitrine", cVitrine, 1, 4);
