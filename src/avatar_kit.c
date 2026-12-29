@@ -251,11 +251,11 @@ static SDL_Surface *carregarArte3D(const char *dir, const char *nome) {
       // SDL_RWops também resolve caminhos relativos dentro do APK.
       rw = SDL_RWFromFile(path, "rb");
       if (rw) {
-        Sint64 len = SDL_RWsize(rw);
+        Sint64 len = rw->size(rw);
         Uint8 *b = len > 0 && len <= 1024*1024 ? malloc((size_t)len) : NULL;
-        if (b && SDL_RWread(rw, b, 1, (size_t)len) == (size_t)len)
+        if (b && rw->read(rw, b, 1, (size_t)len) == (size_t)len)
           s = webp_carregar_larg_mem(b, (size_t)len, 0, NULL, NULL);
-        SDL_RWclose(rw);
+        rw->close(rw);
         free(b);
       }
     }
