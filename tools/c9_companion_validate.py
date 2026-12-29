@@ -164,7 +164,7 @@ def configure_lab(outdir):
     write_tv(f'{DATA}/nuvio-backend.txt', BACKEND + '\n')
     write_tv(f'{DATA}/sessao.txt', SESSION_TXT)
     ssh('test -f ' + shq(APPDIR) + '/art/nuvem.txt && cp ' + shq(APPDIR) + '/art/nuvem.txt /tmp/nuvio-nuvem-before.txt || rm -f /tmp/nuvio-nuvem-before.txt', check=False)
-    write_tv(f'{APPDIR}/art/nuvem.txt', BACKEND + '\nlab-anon\n')
+    write_tv(f'{APPDIR}/art/nuvem.txt', BACKEND + '\nlab-anon\n' + BACKEND + '\n')
     ssh('rm -f ' + shq(DATA) + '/companion-convite-21.txt ' + shq(DATA) + '/companion-tv*.txt ' + shq(DATA) + '/companion-ativo*.txt ' + shq(DATA) + '/companion-tv-trakt*.txt /tmp/nuvio-key /tmp/nuvio-shot-req /tmp/nuvio-shot.bmp; touch /tmp/nuvio-key /tmp/nuvio-shot-req; chmod 666 /tmp/nuvio-key /tmp/nuvio-shot-req')
     # Limpa vínculos antigos do laboratório.
     req_json('/lab/reset', method='POST', body={}, auth=True)
