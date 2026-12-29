@@ -8138,6 +8138,8 @@ static void marcarAssistidoSeSolicitado(void) {
                                  0, 0, c->titulo, diariofontes_ano(c->meta),
                                  c->poster);
     }
+    ilha_avisar("assistido", ILHA_OK, marcar ? "aj_check-check" : "aj_x",
+                i18n(marcar ? "Marcado como assistido" : "Marcado como não assistido"), 3000u, 0);
     printf("[app] assistido %s: %s\n", marcar ? "marcado" : "desmarcado", c->titulo); fflush(stdout); }
 }
 

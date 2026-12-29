@@ -220,6 +220,8 @@ extern __attribute__((weak)) int stream_proxima_vod(int atual);
 #include "tbrelogio.h"
 #include "intro.h"
 #include "capmkv.h"
+#include "capitulos_titulo.h"
+int miniatura_tv_capitulo_jpg(int i, unsigned char **jpg, int *n);   // miniatura.c
 #include "idiomacod.h"
 #include "proximo.h"
 #include "creditosauto.h"
@@ -2716,6 +2718,21 @@ void player_shot_tocou(const char *url, double pos, double dur) {
   esperandoFonte = 0; erroFonte = 0;
 }
 #endif
+// COMECAR NUM PONTO ESCOLHIDO (um capitulo, na pagina do titulo). Vale so para
+// a proxima abertura de player: cancelar/falhar antes nao deixa o ponto vivo
+// para uma reproducao posterior do mesmo titulo.
+static struct { char imdb[24]; int t, e, usada; unsigned reproducao; double seg; } posPedida = { "", 0, 0, 0, 0, -1.0 };
+static void posPedidaLimpar(void) {
+  posPedida.imdb[0] = 0; posPedida.t = posPedida.e = posPedida.usada = 0;
+  posPedida.reproducao = 0; posPedida.seg = -1.0;
+}
+void player_pedir_posicao(const char *imdb, int t, int e, double seg) {
+  snprintf(posPedida.imdb, sizeof posPedida.imdb, "%s", imdb ? imdb : "");
+  posPedida.t = t; posPedida.e = e; posPedida.usada = 0;
+  posPedida.reproducao = dtsAvisoSessao + 1;
+  posPedida.seg = imdb && imdb[0] ? seg : -1.0;
+}
+
 // Abrir sem retomar: o comum da API legada e do Start over.
 static void semRetomar(void) {
   retomarFonteSeg = -1.0;
@@ -2893,6 +2910,12 @@ void player_definir_episodio(int t, int e) {
     if (prog_por_chave(chave, &r))
       retomarSeg = player_regra_retomada_inicial(r.posSeg, r.durSeg,
                                                 retomarPct, ajustes_cw_concluido());
+  }
+  if (posPedida.seg >= 0.0 && c && !strcmp(c->imdb, posPedida.imdb) &&
+      (strcmp(c->tipo, "series") || (t == posPedida.t && e == posPedida.e))) {
+    retomarSeg = posPedida.seg; if (retomarPct < 1) retomarPct = 1;
+    semRetomada = 0; retomarPerguntado = 1;   // a pessoa escolheu o ponto: nao perguntar
+    posPedida.usada = 1;
   }
   if (t != baseT || e != baseE) {
     ProgRegistro r;
@@ -3692,6 +3715,7 @@ static void armarTituloGuardado(void) {
 void player_abrir(int indiceCatalogo, const char *url) {
   recuperacao = (PlrRecuperacao){0};
   dtsAvisoSessao++;
+  if (posPedida.seg >= 0.0 && posPedida.reproducao != dtsAvisoSessao) posPedidaLimpar();
   int abrindoPassivo = proxPassiva;
   proxPassiva = 0;
   farolTentativaIniciar();
@@ -6850,6 +6874,43 @@ static int capitulosDoArquivo(MkvCap *c, int max) {
   }
   return k >= 2 ? k : 0;
 }
+// Guarda os capitulos do titulo tocando (capitulos_titulo.h). Vale mesmo com a
+// fileira de capitulos do player desligada: e a pagina do titulo que os mostra.
+static void capitulosGuardar(double durSeg, Uint32 agora) {
+  static char feito[64];
+  static Uint32 proxima;
+  static unsigned char temFoto[MKV_MAX_CAPS];
+  static MkvCap c[MKV_MAX_CAPS];
+  const CatItem *it = item();
+  char ch[64];
+  int n, i, j, k = 0, t = epE > 0 ? epT : 0, e = epE > 0 ? epE : 0;
+  if (agora < proxima) return;
+  proxima = agora + 5000;
+  n = capmkv_lista(c, MKV_MAX_CAPS);
+  for (i = 1; i < n; i++)
+    for (j = i; j > 0 && c[j].inicio < c[j - 1].inicio; j--) { MkvCap x = c[j]; c[j] = c[j - 1]; c[j - 1] = x; }
+  for (i = 0; i < n; i++) {
+    if (!(c[i].inicio >= 0.0) || c[i].inicio >= durSeg) continue;
+    if (k > 0 && c[i].inicio - c[k - 1].inicio < 0.001) continue;
+    c[k++] = c[i];
+  }
+  if (k < 2) return;
+  snprintf(ch, sizeof ch, "%.30s-%d-%d-%d", it->imdb, t, e, k);
+  if (strcmp(ch, feito)) {
+    snprintf(feito, sizeof feito, "%s", ch);
+    memset(temFoto, 0, sizeof temFoto);
+    captit_salvar(it->imdb, t, e, durSeg, c, k);
+  }
+  for (i = 0; i < k; i++) {
+    unsigned char *jpg = NULL;
+    int nj = 0;
+    if (temFoto[i] || !miniatura_tv_capitulo_jpg(i, &jpg, &nj)) continue;
+    captit_imagem_salvar(it->imdb, t, e, i, jpg, nj);
+    temFoto[i] = 1;
+    free(jpg);
+  }
+}
+
 // O capitulo tocando em `pos` (-1 antes do primeiro).
 static int capituloEm(const MkvCap *c, int n, double pos) {
   int i, r = -1;
@@ -9354,6 +9415,9 @@ void player_atualizar(float dt, Uint32 agora) {
       miniatura_tv_fonte_estado(&f);
     }
 #endif
+    // A PAGINA DO TITULO (Pagina corrida) mostra os capitulos depois: guarda a
+    // lista e, a cada 5 s, as fotos que a fabrica de miniaturas ja fez.
+    if (d > 60.0 && !ehCanal() && item() && item()->imdb[0]) capitulosGuardar(d, agora);
     // CHAPTER STARTS to the thumbnail maker (seekr_capitulos): it makes them
     // right after the scrub point, so the chapter row has its pictures within
     // the first ~50 s. Sent again only when the list changes (capmkv fills it
@@ -9420,6 +9484,7 @@ void player_atualizar(float dt, Uint32 agora) {
           retomadaAplicada = 1;
         }
       }
+      if (retomadaAplicada && posPedida.usada) posPedidaLimpar();
       if (!retomadaAplicada && !retomarDialogo) {
 #ifdef NV_ANDROID
       // O ack chega antes do prepare. Se a ponte/Media3 recusou a posicao,
