@@ -102,6 +102,8 @@ int  player_retomar_pergunta_aberta(void);
 // A proxima abertura deste titulo retoma sem perguntar: a pessoa ja escolheu
 // "Retomar" (cartao da ilha). Vale para uma abertura; "" ou NULL desfaz.
 void player_retomar_decidido(const char *imdb);
+// Comecar o proximo play deste titulo (t/e = 0 no filme) em `seg`, sem perguntar.
+void player_pedir_posicao(const char *imdb, int t, int e, double seg);
 void player_retomar_pergunta_responder(int retomar);
 #ifdef NV_ANDROID
 // Prepara a mesma retomada do Play sem abrir sessao nem gravar progresso.
