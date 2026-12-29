@@ -157,7 +157,8 @@ static int cbTem(int s) {
     }
     case CB_AVAL:   return 1;
     case CB_SOBRE:  { const char *s0 = sinopseDe(idx); return s0 && s0[0]; }
-    case CB_ELENCO: return ci->nElenco > 0;
+    // Na pagina corrida o elenco mora na tela do Sobre; sem sinopse, fica a sua.
+    case CB_ELENCO: return ci->nElenco > 0 && !(ajustes_pagina_corrida() && sinopseDe(idx) && sinopseDe(idx)[0]);
     // Filme numa colecao com mais de uma parte (CF-12; SEC_COLECAO).
     case CB_COL:    return !ehSerie() && extras_n_colecao() > 1 && !extras_colecao_do_autor();
     case CB_TRAIL:  return extras_n_trailers() > 0;
@@ -178,6 +179,7 @@ static void cbEpSincronizar(void);
 static int cbItemSecao(void) {
   int s = cbSecao();
   if (s == CB_ELENCO && cbFo && cbFoAba) return cbFoCur;   // a pessoa da equipe, na aba dela
+  if (s == CB_SOBRE && ajustes_pagina_corrida()) return cbElFoco;
   return s == CB_REL ? cbRelFoco : s == CB_ELENCO ? cbElFoco : s == CB_COL ? cbColFoco : 0;
 }
 static int cbAbaSecao(void) { return cbSecao() == CB_ELENCO && cbFo ? cbFoAba : 0; }
@@ -208,6 +210,7 @@ static void cbMontar(void) {
       if (cbSecao() == CB_REL) cbRelPos = (float)(cbRelFoco = cbVoltaItem);
       else if (cbSecao() == CB_ELENCO && !cbVoltaAba) cbElPos = (float)(cbElFoco = cbVoltaItem);
       else if (cbSecao() == CB_COL) cbColPos = (float)(cbColFoco = cbVoltaItem);
+      else if (cbSecao() == CB_SOBRE && ajustes_pagina_corrida()) cbElPos = (float)(cbElFoco = cbVoltaItem);
       else if (cbSecao() == CB_EPI) cbEpSincronizar();
       if ((cbModo() || cbVoltaAba) && cbFoTem(cbSecao())) cbFoAbrir(cbSecao());
       if (cbVoltaAba && cbFo) { cbFoAba = cbVoltaAba; cbFoCur = cbVoltaItem; cbVoltaAba = 0; }
@@ -3977,13 +3980,74 @@ static void cbZerarSecoes(void) {
 }
 // Dono, 20/12/2026: as pranchas novas (CB-06, CB-16, CF-04, CF-19) poem o
 // bloco no alto; a descida ate CB_PE_Y de 17/12 saiu. cbPeY segue medido.
+// ---- Pagina corrida: Sobre + Elenco numa tela (prancha "Sobre", 1920x1080) --
+#define CB_COR_ROSTO   208.0f
+#define CB_COR_PASSO   253.0f
+#define CB_COR_VISIVEIS 7
+static void cbCorSobre(float a) {
+  const CatItem *ci = cat_item(idx);
+  const char *sin = sinopseDe(idx), *frase = extras_ficha_frase();
+  GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H }, ficha = { 1120.0f, 204.0f, 704.0f, 232.0f };
+  int n, i;
+  float desl;
+  if (!ci) return;
+  n = ci->nElenco;
+  // O fundo da prancha: a arte desfocada sob um veu escuro, sem a cena nitida.
+  fundo_desenhar_modo(FUNDO_BORRADA, tela, 0.0f, arteDe(idx), a);
+  gfx_cor(tela, 0.0f, 0.02f, 0.02f, 0.025f, 0.62f * a);
+  cbLogo(a);
+  cbTexto(TXT_CB_32B, i18n("Sobre"), NV_C_GLASS_FG, 96.0f, 128.0f, a);
+  if (frase && frase[0]) txt_cabe_bruta(TXT_CB_52B, frase, GFX_TOK_BYTES(NV_C_GLASS_FG), 96.0f, 196.0f, 960.0f, 0.6f, a);
+  if (sin && sin[0])
+    txt_bloco_corta_bruto(TXT_CB_24R, sin, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 96.0f, frase && frase[0] ? 286.0f : 196.0f,
+                          936.0f, 40.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88), 5);
+  { const char *rot[4] = { "Gênero", "Direção", "Roteiro", "Música" };
+    const char *val[4] = { generoDe(idx), extras_ficha_direcao()[0] ? extras_ficha_direcao() : ci->direcao,
+                           extras_ficha_roteiro(), extras_ficha_musica() };
+    gfx_cor(ficha, 24.0f / ficha.h, 1, 1, 1, 0.08f * a);
+    gfx_cor((GfxRect){ ficha.x + 32.0f, ficha.y + 116.0f, ficha.w - 64.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
+    for (i = 0; i < 4; i++) {
+      float x = ficha.x + 32.0f + (float)(i % 2) * 336.0f, y = ficha.y + 42.0f + (float)(i / 2) * 96.0f;
+      TxtLinha l;
+      if (!val[i] || !val[i][0]) continue;
+      cbTexto(TXT_CB_19M, i18n(rot[i]), NV_C_GLASS_FG_62, x, y, a);
+      l = txt_linha_corta_bruta(TXT_CB_22B, val[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 304.0f);
+      txt_desenhar_alpha(l, x, y + 26.0f, a);
+    } }
+  if (n < 1) return;
+  equipe_pedir(ci);
+  if (cbElFoco >= n) cbElFoco = n - 1;
+  cbFilaPasso(&cbElPos, &cbElPosV, cbElFoco);
+  desl = fmaxf(0.0f, cbElPos - (CB_COR_VISIVEIS - 1)) * CB_COR_PASSO;
+  gfx_cor((GfxRect){ 96.0f, 516.0f, 1728.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
+  cbTexto(TXT_CB_32B, i18n("Elenco"), NV_C_GLASS_FG, 96.0f, 560.0f, a);
+  for (i = 0; i < n; i++) {
+    GfxRect r = { 96.0f + (float)i * CB_COR_PASSO - desl, 634.0f, CB_COR_ROSTO, CB_COR_ROSTO };
+    float cx = r.x + r.w * 0.5f, f = i == cbElFoco ? 1.0f : 0.0f, av = a;
+    char p[64];
+    BtAntes ant;
+    if (r.x > NV_TELA_W || r.x + r.w < 0.0f) continue;
+    if (r.x < 96.0f) av *= anim_clamp(1.0f - (96.0f - r.x) / 120.0f, 0.0f, 1.0f);   // quem sai pela esquerda apaga
+    ant = bt_ergue(r, r.w * 0.5f, f, MOVF_FOCO_ROSTO, av);
+    cbRetrato(ci->elenco[i].foto, r, r.w * 0.5f, av);
+    if (!ci->elenco[i].foto[0]) gfx_icone((GfxRect){ cx - 40.0f, r.y + 64.0f, 80.0f, 80.0f }, "aj_user", GFX_TOK_RGB(NV_C_GLASS_FG), 0.5f * av);
+    bt_fim(ant);
+    cbLiMeio(TXT_CB_22B, ci->elenco[i].nome, cx, 862.0f, CB_COR_PASSO - 14.0f, f > 0 ? 1.0f : 0.82f, av);
+    cbPapel(ci->elenco[i].papel, p, sizeof p);
+    cbLiMeio(TXT_CB_19M, p, cx, 896.0f, CB_COR_PASSO - 14.0f, f > 0 ? 0.82f : 0.55f, av);
+  }
+  { float w = cbTextoLarg(TXT_CB_22B, i18n("Ver filmografia")) + 48.0f;
+    gfx_cor((GfxRect){ 96.0f, 952.0f, w, 48.0f }, 0.5f, 1, 1, 1, 0.10f * a);
+    cbTexto(TXT_CB_22B, i18n("Ver filmografia"), NV_C_GLASS_FG, 120.0f, 964.0f, a); }
+}
+
 static float cbDescer(int s) { (void)s; return 0.0f; }
 static void cbConteudo(int s, float a, float t) {
   switch (s) {
     case CB_EPI:  cbEpisodios(a); break;
     case CB_PROG: cbProgresso(a); break;
     case CB_AVAL: cbAvaliacoes(a, t); break;
-    case CB_SOBRE: cbSobre(a); break;
+    case CB_SOBRE: if (ajustes_pagina_corrida()) cbCorSobre(a); else cbSobre(a); break;
     case CB_ELENCO: cbElenco(a); break;
     case CB_COL: cbColecao(a); break;
     case CB_TRAIL: cbTrailers(a); break;
@@ -4001,6 +4065,7 @@ static int cbTeclaSecao(int s, SDL_Keycode k, int ok) {
     case CB_EPI: return cbEpTecla(k);
     case CB_AVAL: return cbReaTecla(k, ok);
     case CB_ELENCO: return cbElTecla(k, ok);
+    case CB_SOBRE: return ajustes_pagina_corrida() ? cbElTecla(k, ok) : 0;
     case CB_COL: return cbColTecla(k, ok);
     case CB_TRAIL: return cbTrTecla(k, ok);
     case CB_MUSICA: return cbMuTecla(k, ok);

@@ -1831,7 +1831,7 @@ static const char *V_DET_PROG[] = { "Barras", "Trilha" };
 // fabrica). O valor gravado e o indice DESTA lista (chave nova
 // paginaEstilo2Local); ajustes_pagina_estilo devolve o PAGINA_ESTILO_* de
 // ajustes.h, e a chave antiga paginaEstiloLocal (0..3) vira Vitrine ao ler.
-static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Órbita" };
+static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Página corrida" };
 static const Opcao OPCOES[AJ_N] = {
   ESC("Qualidade máxima",           V_QUALIDADE, 4),
   ESC("Dolby Vision",               V_LIGA, 2),
@@ -5380,7 +5380,10 @@ int ajustes_detalhe_elenco_visto(void) { return lig(AJ_DET_ELENCO_VISTO); }
 int ajustes_detalhe_topo(void) { return valor[AJ_DET_TOPO] >= 0 && valor[AJ_DET_TOPO] < 3 ? valor[AJ_DET_TOPO] : 0; }
 int ajustes_detalhe_progresso_trilha(void) { return valor[AJ_DET_PROG_TRILHA] == 1; }
 // PAGINA_ESTILO_ORBITA/TABS/PALCO/VITRINE de ajustes.h.
-int ajustes_pagina_estilo(void) { return valor[AJ_PAGINA_ESTILO] == 1 ? PAGINA_ESTILO_ORBITA : PAGINA_ESTILO_VITRINE; }
+// A PAGINA CORRIDA (29/12) entrou no lugar da Orbita: o mesmo motor da Vitrine
+// (cinemab.inc), com telas que juntam duas secoes. O valor gravado 1 e o mesmo.
+int ajustes_pagina_estilo(void) { return PAGINA_ESTILO_VITRINE; }
+int ajustes_pagina_corrida(void) { return valor[AJ_PAGINA_ESTILO] == 1; }
 // Nome (chave i18n) do estilo atual: "Vitrine" no Cinema B (menu "...").
 const char *ajustes_pagina_estilo_nome(void) {
   int v = valor[AJ_PAGINA_ESTILO];
