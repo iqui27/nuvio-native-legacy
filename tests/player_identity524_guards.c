@@ -28,6 +28,7 @@ void nv_identity_trakt_marcar(const char *id, double p, double d, double a, int 
   (void)p; (void)d; (void)a; (void)fim; trackerCalls++;
   snprintf(trackerId, sizeof trackerId, "%s", id ? id : "");
 }
+#include "player_identity524_scrobble.inc"
 void nv_identity_parental_pedir(const char *id) {
   parentalRequests++; snprintf(parentalId, sizeof parentalId, "%s", id ? id : "");
 }

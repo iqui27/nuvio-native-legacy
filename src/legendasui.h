@@ -49,6 +49,8 @@ int   legendasui_teste_foco(int *alvo, int *syncAcao);
 // --- a folha Legendas da TV (faixas_folha_tv.inc) ------------------------------
 // Abre "Todas as legendas" ja no modo Segunda.
 void legendasui_abrir_segunda(void);
+// Cartao da faixa principal na TV. So o segundo OK aplica a escolha.
+void legendasui_abrir_idiomas(int passo);
 void legendasui_abrir_todas(void);
 int  legendasui_total_todas(void);
 void legendasui_abrir_busca(void);        // procura nos add-ons e mostra por idioma
@@ -131,6 +133,8 @@ typedef struct {
                      // shown as "Legenda completa" so the two read apart (#287)
   Legenda leg;       // private copy (URL never shown or logged)
 } LegUiCand;
+// Numero de idiomas do cartao e faixa principal da captura atual (nao reter).
+int legendasui_idiomas_tv(const LegUiCand **ativa);
 // Identity helpers: stable within a media session.
 void legendasui_id_embutida(const VideoFaixa *f, char out[24]);
 void legendasui_id_addon(const Legenda *l, char out[24]);

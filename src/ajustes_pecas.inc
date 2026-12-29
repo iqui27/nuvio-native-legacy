@@ -420,10 +420,18 @@ static struct { GfxMini m; int id; short w; unsigned ger, uso; float a; } emCach
 static struct { int id; short w; } emPede[8];
 static int emNPede;
 static unsigned emRelogio;
+static int rpEmblema(int op, int i);
 static int emDoItem(int i) {
   const char *p = TELA[i].peca;
   int k;
   if (TELA[i].tipo == IT_SUB) for (k = i + 1; k < AJ_N_TELA && paiDoItem[k] == i; k++) if (TELA[k].tipo == IT_ROT && TELA[k].peca && TELA[k].peca[0]) { p = TELA[k].peca; break; }
+  // Reaproveita o desenho da escolha para mostrar o lado atual no menu fechado.
+  if (p && !strcmp(p, "revela")) {
+    static int ic[2];
+    int lado = pcAlvo(AJ_PLR_BOTOES_LADO) == 1;
+    if (!ic[lado]) ic[lado] = rpEmblema(AJ_PLR_BOTOES_LADO, lado);
+    return ic[lado];
+  }
   for (k = 0; p && p[0] && k < (int)(sizeof EMBLEMAS / sizeof *EMBLEMAS); k++) if (!strcmp(EMBLEMAS[k].nome, p)) return k + 1;
   return 0;
 }

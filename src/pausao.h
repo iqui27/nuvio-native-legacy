@@ -68,7 +68,8 @@ enum { PAUSAO_LIVRE = 0,       // nao consumiu: trate a tecla normalmente
 // Zonas de foco espacial dentro do painel P3 (contrato M5).
 enum { PAUSAO_FOCO_ACOES = 0,
        PAUSAO_FOCO_SENSE = 1,
-       PAUSAO_FOCO_COM   = 2 };
+       PAUSAO_FOCO_COM   = 2,
+       PAUSAO_FOCO_ELENCO = 3 };
 
 #define PAUSAO_ACOES_H_PX 60.0f
 #define PAUSAO_SENSE_W_PX 728.0f
@@ -88,6 +89,9 @@ void pausao_atualizar(float dt, Uint32 agora, int podeSubir, int idx,
 
 // 1 do quadro em que o painel aparece ate o quadro em que some por completo.
 int  pausao_visivel(void);
+// Nome completo da foto em foco na pausa de um episodio. Fora do elenco
+// interativo devolve "". A copia pertence ao painel ate o proximo desenho.
+const char *pausao_pessoa_focada(void);
 
 // SOMEONE TOUCHED THE CONTROL. Restarts the 4 s clock that makes the panel come
 // up, and that is what stops it returning over someone who is still using the

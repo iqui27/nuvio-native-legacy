@@ -91,6 +91,17 @@ int naovideo_nome(const char *a, const char *b, int h, long t) {
 long fontesmortas_idade(const Stream *s) {
   return bloquearManual && strstr(s->url, "/manual.mp4") ? 0 : -1;
 }
+AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
+int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
+  (void)id; (void)direto; (void)debrid; (void)p2p; return 1;
+}
+int ajustes_audio_externo(void) { return 0; }
+int ajustes_dts_desligado(void) { return 0; }
+int ajustes_fonte_ocultar(int regra) { (void)regra; return 0; }
+int audioext_serie_procura(const char *alvo, AudioExtIdent *id) { (void)alvo; (void)id; return 0; }
+void audioext_serie_achou(const char *url, const char *cab, const char *nome) {
+  (void)url; (void)cab; (void)nome; assert(!"external audio disabled");
+}
 int ajustes_fonte_escopo(void) { return 0; }
 int ajustes_fonte_regex_modo(void) { return 0; }
 int ajustes_fonte_usar_outros(void) { return 0; }
@@ -453,15 +464,14 @@ static void resolvedorManual(const char *dir) {
     assert(cacheConfirmado(stream_item(0)));
   }
   nManual = 1;
-  // Integration #499 removes the addon lightning when the native icon is shown.
+  // The add-on text (including emoji) now goes directly to txt_addon_bloco.
   strcpy(l.rotulo, "⚡️  Addon 1080p"); l.emCache = 1;
-  tituloAddon(&l, url, sizeof url);
-  assert(!strcmp(url, "Addon 1080p"));
   // Feature off preserves the old cached-URL fast path.
   assert(fontefalha_definir_provedores(0));
   stream_definir_lista(&l, 1); ger = stream_lista_geracao();
   assert(stream_resolver_escolhida(0, ger, url, sizeof url, nome, sizeof nome, &pct) == 1);
   assert(nManual == 1 && !strcmp(url, l.url) && !nome[0]);
+  assert(!strcmp(stream_item(0)->rotulo, "⚡️  Addon 1080p"));
   // P2P fallback owns its URL and must clear any prior native service name.
   assert(fontefalha_definir_provedores(1));
   l.url[0] = 0; l.debridServico = DEBRID_TB + 1;

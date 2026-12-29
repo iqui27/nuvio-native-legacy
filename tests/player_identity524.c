@@ -22,6 +22,7 @@ void nv_identity_trakt_marcar(const char *id, double p, double d, double a, int 
   (void)p; (void)d; (void)a; (void)fim;
   snprintf(statsId, sizeof statsId, "%s", id);
 }
+#include "player_identity524_scrobble.inc"
 // Neither parental HTTP nor the detached Home refresh participates in the
 // identity being tested. Capture their real requests without starting workers
 // that could outlive the fixture's normal SDL_Quit teardown.

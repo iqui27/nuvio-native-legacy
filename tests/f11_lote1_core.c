@@ -32,6 +32,19 @@
 
 static Uint32 mockNow = 100000u;
 static int mockPonteiro = 0;
+static float mockX;
+static int mockToque;
+static int mockRecorte = 1;
+// O simulador de desktop não confirma video_pausar. Neste percurso a
+// próxima leitura do vídeo precisa refletir a ordem que o player enviou.
+static int simularPausa, pausaRecebida;
+static void fxPausar(int pausar) {
+  if (simularPausa) pausaRecebida = pausar;
+  else video_pausar(pausar);
+}
+static int fxTocando(void) {
+  return simularPausa && pausaRecebida ? 0 : video_tocando();
+}
 
 typedef struct {
   float x, y, w, h;
@@ -107,6 +120,11 @@ static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
 #define ponteiro_alvo spyPonteiroAlvo
 #define ponteiro_alvo_faixa spyPonteiroAlvoFaixa
 #define ponteiro_ativo() mockPonteiro
+#define ponteiro_x() mockX
+#define ponteiro_toque() mockToque
+#define video_recorte_fonte() mockRecorte
+#define video_pausar fxPausar
+#define video_tocando fxTocando
 #define seekr_capitulo_quadros spyCapQuadros
 #define intro_pedir_ids fxIntroPedirIds
 #define intro_pedir_ids_mapeados fxIntroPedirIdsMap
@@ -125,6 +143,11 @@ static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
 #undef ponteiro_alvo
 #undef ponteiro_alvo_faixa
 #undef ponteiro_ativo
+#undef ponteiro_x
+#undef ponteiro_toque
+#undef video_recorte_fonte
+#undef video_pausar
+#undef video_tocando
 #undef seekr_capitulo_quadros
 #undef intro_pedir_ids
 #undef intro_pedir_ids_mapeados
@@ -273,6 +296,236 @@ static int findSpyBar(SpyAlvo *out) {
   return 0;
 }
 
+static int proporcaoSalva(void) {
+  int modo = -1;
+  FILE *f = fopen(prefsArquivo(), "r");
+  assert(f && fscanf(f, "aspecto %d", &modo) == 1);
+  fclose(f);
+  return modo;
+}
+
+static void esperarCartaoProporcao(void) {
+  stepFrames(50, 1.0f / 60.0f);
+  renderFrame(1.0f / 60.0f);
+  assert(!aspIlha.ativa && opcoes.p5.estado == M21_ABERTO && opn.id == OP_PROPORCAO);
+  assert(visivel && botao == PLR_OPTIONS && !barraFoco);
+}
+
+static void testeProporcaoTV(void) {
+  const int anterior = player_aspecto();
+  char ep[384];
+  rotuloEpisodioTV(ep, sizeof ep);
+  assert(strstr(ep, "T1 E4 · ") == ep);
+  player_aspecto_definir(PLR_ASP_ORIGINAL);
+  player_shot_estado(mockNow, 1122, 3430, 1, PLR_OPTIONS, 0, 0);
+  assert(opnCabe());
+  sendKey(SDLK_RETURN, 0);
+  esperarCartaoProporcao();
+
+  // O mesmo OK da TV pode chegar mais de uma vez, mesmo com repeat = 0.
+  SDL_Event ok = { .type = SDL_KEYDOWN };
+  ok.key.keysym.sym = SDLK_RETURN;
+  player_evento(&ok);
+  assert(aspIlha.ativa && aspectoVideo() == PLR_ASP_ORIGINAL && !visivel);
+  sendKey(SDLK_RIGHT, 0);
+  assert(aspectoVideo() == PLR_ASP_CROP && player_aspecto() == PLR_ASP_ORIGINAL);
+  assert(areaVideoLegenda().w > NV_TELA_W);
+  player_evento(&ok);
+  ok.type = SDL_KEYUP;
+  player_evento(&ok);
+  sendKey(SDLK_RETURN, 1);
+  sendKey(SDLK_RIGHT, 1);
+  assert(aspIlha.ativa && aspectoVideo() == PLR_ASP_CROP);
+  assert(prefsGravar() && proporcaoSalva() == PLR_ASP_ORIGINAL);
+  sendKey(SDLK_ESCAPE, 0);
+  assert(aspectoVideo() == PLR_ASP_ORIGINAL && areaVideoLegenda().w <= NV_TELA_W);
+  esperarCartaoProporcao();
+
+  // Sem recorte, o modo Crop não pode aparecer nem ser salvo.
+  mockRecorte = 0;
+  assert(!modoDisponivel(PLR_ASP_CROP) && modoDisponivel(PLR_ASP_FIT_LARGURA));
+  sendKey(SDLK_RIGHT, 0);
+  assert(aspectoVideo() == PLR_ASP_FIT_LARGURA && proporcaoSalva() == PLR_ASP_ORIGINAL);
+  stepFrames(30, 1.0f / 60.0f);
+  renderFrame(1.0f / 60.0f);
+  assert(!opcoesAberta() && player_opcoes_aberta() && player_cima_dele());
+  assert(spyN >= 1 && spyAlvos[0].ativar == opnAspectoClique && spyAlvos[0].a == 1);
+  sendKey(SDLK_KP_ENTER, 0);
+  assert(player_aspecto() == PLR_ASP_FIT_LARGURA && proporcaoSalva() == PLR_ASP_FIT_LARGURA);
+  mockRecorte = 1;
+  esperarCartaoProporcao();
+
+  // As setas do cartão são clicáveis. Clicar no vídeo cancela sem pausar.
+  int seta = 0;
+  for (int i = 0; i < spyN; i++) if (spyAlvos[i].ativar == opnAtivarPt &&
+      spyAlvos[i].a == OP_PROPORCAO && spyAlvos[i].b == -1) {
+    spyAlvos[i].ativar(spyAlvos[i].a, spyAlvos[i].b);
+    seta++;
+  }
+  assert(seta == 1 && aspIlha.ativa && aspectoVideo() == PLR_ASP_FIT_ALTURA);
+  renderFrame(1.0f / 60.0f);
+  assert(spyN == 1 && spyAlvos[0].ativar == opnAspectoClique);
+  spyAlvos[0].ativar(spyAlvos[0].a, spyAlvos[0].b);
+  assert(tocando && aspectoVideo() == PLR_ASP_FIT_LARGURA);
+  esperarCartaoProporcao();
+
+  // A própria cápsula, após a animação, tem prioridade sobre o fundo.
+  ponteiro_teste_toque(1);
+  sendKey(SDLK_RETURN, 0);
+  for (int i = 0; i < 60; i++) renderFrame(1.0f / 60.0f);
+  ponteiro_desenhar();
+  GfxRect ilha;
+  const PonteiroAlvo *alvos;
+  int n = ponteiro_teste_lista(&alvos);
+  assert(plrilha_rect(&ilha) && ilha.w > 300.0f);
+  int hit = ponteiro_teste_hit(ilha.x + ilha.w * 0.5f, ilha.y + ilha.h * 0.5f);
+  assert(hit >= 0 && hit < n && alvos[hit].ativar == opnAspectoClique && alvos[hit].a == 0);
+  alvos[hit].ativar(alvos[hit].a, alvos[hit].b);
+  ponteiro_teste_toque(0);
+  assert(!aspIlha.ativa && tocando && aspectoVideo() == PLR_ASP_FIT_LARGURA);
+  esperarCartaoProporcao();
+
+  // Antes da duração chegar, o cartão de reinício não recebe foco nem clique.
+  esperandoFonte = 1;
+  opn.id = OP_PERDI;
+  sendKey(SDLK_LEFT, 0);
+  opnFocarPt(OP_COMECAR, 0);
+  opnAtivarPt(OP_COMECAR, 0);
+  assert(opn.id == OP_PERDI);
+  opcoesDesenhar(mockNow);
+  for (int i = 0; i < spyN; i++)
+    assert(spyAlvos[i].ativar != opnAtivarPt || spyAlvos[i].a != OP_COMECAR);
+  esperandoFonte = 0;
+  sendKey(SDLK_UP, 0);
+  assert(opn.id == OP_PROPORCAO);
+
+  // Resposta durante a fusão reduzida, expiração sem entrada e OK atrasado.
+  assert(ajustes_shot_valor("animacoes", 1));
+  renderFrame(1.0f / 60.0f);
+  sendKey(SDLK_LEFT, 0);
+  assert(opcoes.p5.reduzida && aspIlha.ativa);
+  sendKey(SDLK_AC_BACK, 0);
+  esperarCartaoProporcao();
+  sendKey(SDLK_LEFT, 0);
+  mockNow = aspIlha.ate;
+  sendKey(SDLK_RETURN, 0);
+  assert(!aspIlha.ativa && proporcaoSalva() == PLR_ASP_FIT_LARGURA);
+  esperarCartaoProporcao();
+  sendKey(SDLK_RIGHT, 0);
+  mockNow = aspIlha.ate;
+  opcoesAtualizar(1.0f / 60.0f, mockNow);
+  assert(!aspIlha.ativa && aspectoVideo() == PLR_ASP_FIT_LARGURA);
+  esperarCartaoProporcao();
+  sendKey(SDLK_LEFT, 0);
+  player_shot_recuperacao(1, mockNow, 4000);
+  sendKey(SDLK_RETURN, 0);
+  assert(!player_opcoes_aberta() && proporcaoSalva() == PLR_ASP_FIT_LARGURA);
+  player_shot_recuperacao(0, mockNow, 0);
+
+  // A lista ampliada na TV também abre a prévia e devolve o foco.
+  gfx_escala_ui_definir(1.2f);
+  assert(osdNovo() && !opnCabe());
+  player_shot_estado(mockNow, 1122, 3430, 1, PLR_OPTIONS, 0, 0);
+  sendKey(SDLK_RETURN, 0);
+  esperarCartaoProporcao();
+  sendKey(SDLK_SPACE, 0);
+  assert(aspIlha.ativa && aspectoVideo() == PLR_ASP_FIT_LARGURA);
+  sendKey(SDLK_RIGHT, 0);
+  assert(aspectoVideo() == PLR_ASP_ORIGINAL);
+  SDL_Event voltar = { .type = SDL_KEYDOWN };
+  voltar.key.keysym.scancode = (SDL_Scancode)NV_SCANCODE_BACK;
+  player_evento(&voltar);
+  esperarCartaoProporcao();
+  player_evento(&voltar);
+  voltar.type = SDL_KEYUP;
+  player_evento(&voltar);
+  assert(opcoes.p5.estado == M21_ABERTO && opcoes.focoId == OP_PROPORCAO);
+  sendKey(SDLK_LEFT, 0);
+  opcoesFecharAgora();
+  assert(!player_opcoes_aberta() && aspectoVideo() == PLR_ASP_FIT_LARGURA);
+  gfx_escala_ui_definir(1.0f);
+  assert(ajustes_shot_valor("animacoes", 0));
+  player_aspecto_definir(anterior);
+}
+
+static void testeVoltarOpcoesTV(void) {
+  simularPausa = 1;
+  pausaRecebida = 0;
+  player_shot_estado(mockNow, 1122, 3430, 1, PLR_OPTIONS, 0, 0);
+  sendKey(SDLK_RETURN, 0);
+  esperarCartaoProporcao();
+  opn.id = OP_PERDI;
+  sendKey(SDLK_RETURN, 0);
+  assert(perdiAberto && pausaRecebida && !tocando && mtv.origem == OP_PERDI + 1);
+  stepFrames(32, 1.0f / 60.0f);
+  sendKey(SDLK_ESCAPE, 0);
+  stepFrames(40, 1.0f / 60.0f);
+  assert(!perdiAberto && opcoesAberta() && opn.id == OP_PERDI && !tocando);
+  sendKey(SDLK_UP, 0);
+  assert(opn.id == OP_PROPORCAO);
+  for (int i = 0; i < OP_N && opn.id != OP_MAIS; i++) sendKey(SDLK_DOWN, 0);
+  assert(opn.id == OP_MAIS);
+  sendKey(SDLK_RETURN, 0);
+  assert(central_aberta() && !visivel);
+  sendKey(SDLK_ESCAPE, 0);
+  stepFrames(24, 1.0f / 60.0f);
+  assert(opcoesAberta() && opn.id == OP_MAIS && anim <= 0.001f);
+  assert(opcoes.p5.curRaio == opcoes.p5.rDestino);
+  SDL_Event voltar = { .type = SDL_KEYDOWN };
+  voltar.key.keysym.sym = SDLK_DELETE;
+  player_evento(&voltar);
+  stepFrames(40, 1.0f / 60.0f);
+  player_evento(&voltar);  // um único Voltar retido não fecha a barra
+  voltar.type = SDL_KEYUP;
+  player_evento(&voltar);
+  assert(!player_opcoes_aberta() && visivel && botao == PLR_OPTIONS && !barraFoco && anim > 0.5f);
+  sendKey(SDLK_UP, 0);
+  assert(barraFoco);
+  sendKey(SDLK_RETURN, 0);
+  assert(tocando && !pausaRecebida && !pausaPessoa);
+  simularPausa = 0;
+  // A pausa grava progresso de verdade no perfil temporário. O próximo
+  // teste reabre a mesma série com posição inicial e busca independentes.
+  char chave[128];
+  prog_chave(chave, sizeof chave, item()->imdb, epT, epE);
+  prog_remover(chave);
+}
+
+static void testeRetomadaPendente(void) {
+  int aplicada = retomadaAplicada;
+  double alvo = retomarFonteSeg;
+  player_definir_retomada_fonte(1122.5);
+  retomadaAplicada = 0;
+  assert(player_retomada_fonte_pendente() == 1122.5);
+  retomadaAplicada = 1;
+  assert(player_retomada_fonte_pendente() < 0.0);
+  retomadaAplicada = aplicada; retomarFonteSeg = alvo;
+}
+
+static void testeFalhaSemAddon(void) {
+  static Stream st[2];
+  for (int i = 0; i < 2; i++) {
+    snprintf(st[i].url, sizeof st[i].url, "https://example.invalid/%d.mkv", i);
+    st[i].altura = 1080; st[i].fileIdx = -1;
+  }
+  for (int n = 0; n <= 2; n++) {
+    char dica[640], corpo[640];
+    stream_definir_lista(st, n);
+    if (n) stream_definir_atual(0);
+    player_erro_fonte();
+    erroDicaTv(dica, sizeof dica); erroCorpoExibido(corpo, sizeof corpo);
+    assert(!strstr(dica, "celular") && !strstr(corpo, "celular"));
+    assert(erroBotaoTipo(0) == (n == 2 ? ERRO_BTN_PROXIMA : ERRO_BTN_FONTES));
+    assert(strstr(dica, n == 2 ? "próxima fonte" : "Abra Fontes"));
+    assert((strstr(erroTitulo, "Falta um add-on") != NULL) == !n);
+    player_limpar_erro_fonte();
+  }
+  player_erro_fonte_motivo("Falha específica", "Instrução específica");
+  assert(!strcmp(erroTitulo, "Falha específica") && !strcmp(erroDica, "Instrução específica"));
+  player_limpar_erro_fonte();
+  stream_definir_lista(st, 0);
+}
+
 static void testeAvaliacaoNoFim(void) {
   eofDesde = -1.0;
   assert(tempoEscolhaEof(1, 0) == 0);
@@ -345,6 +598,7 @@ int main(void) {
   gfx_icones_dir("deploy/app/art");
   badges_carregar("deploy/app/art");
 
+  player_dir(dados);
   ajustes_dir(dados);
   ajustes_iniciar();
   ajustes_shot_valor("escalaTextoLocal", 2);
@@ -373,6 +627,9 @@ int main(void) {
   }
 
   CatItem itemSer;
+  setupSeries(&itemSer, 1);
+  testeRetomadaPendente();
+  testeFalhaSemAddon();
   setupSeries(&itemSer, 1);
 
   // 1. Filme tocando com o OSD fechado: so o video, sem relogio (dono, 22/12/2026).
@@ -403,14 +660,16 @@ int main(void) {
   player_shot_esconder();
   for (int i = 0; i < 40; i++) renderFrame(1.0f / 60.0f);
 
-  // 3. 6-action transport row, #13 parts preservation, 64px boxless targets, and bar y=922 zero-jump
+  // 3. Revela na TV. O ponteiro, a navegação e o desenho leem a mesma ordem.
   {
     PlrAcao ac[PLR_NBTNS];
     int n = transporteAcoes(ac);
+    assert(osdRevela());
     assert(n == 6);
-    assert(ac[0].id == PLR_PLAY && ac[1].id == PLR_PROXIMO && ac[2].id == PLR_CC &&
-           ac[3].id == PLR_FONTES && ac[4].id == PLR_EPISODIOS && ac[5].id == PLR_OPTIONS);
-    assert(strcmp(rotuloBotao(PLR_CC), "Legendas e áudio") == 0);
+    assert(ac[0].id == PLR_OPTIONS && ac[1].id == PLR_FONTES && ac[2].id == PLR_EPISODIOS &&
+           ac[3].id == PLR_CC && ac[4].id == PLR_AUDIO && ac[5].id == PLR_PROXIMO);
+    assert(!transporteHabilitado(PLR_PLAY));
+    assert(strcmp(rotuloBotao(PLR_CC), "Legendas") == 0);
 
     ParteArq arqs[3];
     PartesLista pl;
@@ -435,33 +694,169 @@ int main(void) {
   }
 
   mockPonteiro = 1;
-  player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 0, 0);
-  renderFrame(1.0f / 60.0f);
-  {
-    SpyAlvo playBtn = {0}, ccBtn = {0}, optBtn = {0}, barOsd = {0};
-    assert(findSpyBtn(PLR_PLAY, &playBtn));
-    assert(findSpyBtn(PLR_CC, &ccBtn));
-    assert(findSpyBtn(PLR_OPTIONS, &optBtn));
-    assert(findSpyBar(&barOsd));
-    // 24/12/2026: o alvo tem 64 px e o focado cresce ate 10% (a mola passa um pouco).
-    assert(playBtn.h >= 63.5f && playBtn.h < 73.0f && fabsf(playBtn.w - playBtn.h) < 0.5f);
-    assert(fabsf(ccBtn.w - 64.0f) < 0.5f && fabsf(ccBtn.h - 64.0f) < 0.5f);
-    assert(fabsf(optBtn.w - 64.0f) < 0.5f && fabsf(optBtn.h - 64.0f) < 0.5f);
-    float barOsdY = barOsd.y + (barOsd.h - 10.0f) * 0.5f;
-    assert(fabsf(barOsdY - 922.0f) < 0.5f);
-
-    // Switch to M2 solo-bar and confirm zero vertical jump at y=878
-    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 1, 1);
-    for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
-    SpyAlvo barSolo = {0};
-    assert(findSpyBar(&barSolo));
-    float barSoloY = barSolo.y + (barSolo.h - 10.0f) * 0.5f;
-    assert(fabsf(barSoloY - barOsdY) < 0.1f);
+  for (int esq = 0; esq <= 1; esq++) for (int acima = 0; acima <= 1; acima++) {
+    assert(ajustes_shot_valor("plrBotoesLadoLocal", esq));
+    assert(ajustes_shot_valor("plrInfoPosLocal", acima));
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_CC, 1, 0);
+    renderFrame(1.0f / 60.0f);
+    SpyAlvo cc = {0}, audio = {0}, bar = {0};
+    assert(findSpyBtn(PLR_CC, &cc) && findSpyBtn(PLR_AUDIO, &audio));
+    assert(!findSpyBtn(PLR_PLAY, NULL) && !findSpyBtn(PLR_OPTIONS, NULL));
+    assert(findSpyBar(&bar));
+    assert(fabsf(bar.x - 156) < 0.5f && fabsf(bar.w - 1596) < 0.5f);
+    assert(fabsf(bar.y + bar.h / 2 - 902) < 0.5f && bar.h == 64);
+    assert(cc.x == (esq ? 248 : 1600) && cc.y == 938 && cc.w == 72 && cc.h == 72);
+    assert(audio.x - cc.x == (esq ? -92 : 92));
+    int seta = 0;
+    for (int j = 0; j < spyN; j++) if (spyAlvos[j].ativar == ponteiroRevelar) {
+      assert(spyAlvos[j].x + spyAlvos[j].w * 0.5f == (esq ? 356 : 1564));
+      seta++;
+    }
+    assert(seta == 1);
+    if (acima) ponteiroRevelar(0, 0); else sendKey(SDLK_DOWN, 0);
+    assert(!barraFoco && botao == PLR_CC);
+    for (int i = 0; i < 21; i++) renderFrame(1.0f / 60.0f);
+    SpyAlvo opt = {0};
+    assert(findSpyBtn(PLR_OPTIONS, &opt) && opt.x == (esq ? 524 : 1324));
+    assert(findSpyBtn(PLR_CC, &cc) && cc.x == (esq ? 248 : 1600));
+    assert(!findSpyBtn(PLR_PLAY, NULL));
+    assert(osdn.foco[PLR_CC].x > 0.98f);
+    sendKey(SDLK_RETURN, 0);
+    assert(player_pediu_faixas() == 2);
+    sendKey(esq ? SDLK_LEFT : SDLK_RIGHT, 0);
+    assert(botao == PLR_AUDIO);
+    sendKey(SDLK_RETURN, 0);
+    assert(player_pediu_faixas() == 1);
+    assert(tocando);
+    sendKey(esq ? SDLK_LEFT : SDLK_RIGHT, 0);
+    assert(botao == PLR_PROXIMO);
+    sendKey(esq ? SDLK_LEFT : SDLK_RIGHT, 1);
+    assert(botao == PLR_PROXIMO);
+    for (int i = 0; i < 6; i++) sendKey(esq ? SDLK_RIGHT : SDLK_LEFT, 0);
+    assert(botao == PLR_OPTIONS);
+    renderFrame(1.0f / 60.0f);
+    sendKey(SDLK_UP, 0);
+    assert(barraFoco);
+    renderFrame(1.0f / 60.0f);
+    assert(osdn.saida > 0 && osdn.saida < 1 && osdn.anterior == PLR_OPTIONS);
+    assert(osdn.extra[PLR_OPTIONS] > 0 && !findSpyBtn(PLR_OPTIONS, NULL));
+    for (int i = 0; i < 8; i++) renderFrame(1.0f / 60.0f);
+    assert(!osdn.saida && !osdn.extra[PLR_OPTIONS]);
+    sendKey(SDLK_DOWN, 0);
+    assert(!barraFoco && botao == PLR_CC);
+    sendKey(SDLK_DOWN, 0);
+    assert(!visivel);
+    sendKey(SDLK_UP, 0);
+    assert(visivel && barraFoco);
+    renderFrame(1.0f / 60.0f);
+    sendKey(SDLK_ESCAPE, 0);
+    renderFrame(1.0f / 60.0f);
+    assert(!visivel && osdn.botao == -1 && !findSpyBar(NULL) && !findSpyBtn(PLR_CC, NULL));
+    sendKey(SDLK_DOWN, 0);
+    renderFrame(1.0f / 60.0f);
+    assert(visivel && !barraFoco && osdn.botao == PLR_CC && osdn.abriu == mockNow);
+    assert(!findSpyBtn(PLR_OPTIONS, NULL) && osdn.foco[PLR_AUDIO].x == 0.0f);
   }
+  assert(ajustes_shot_valor("plrBotoesLadoLocal", 0));
+  assert(ajustes_shot_valor("plrInfoPosLocal", 0));
+  {
+    player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_CC, 1, 1);
+    for (int i = 0; i < 30; i++) renderFrame(1.0f / 60.0f);
+    SpyAlvo bar = {0};
+    assert(findSpyBar(&bar) && bar.y + bar.h * 0.5f == 902);
+    assert(!findSpyBtn(PLR_CC, NULL));
+    assert(bar.x == barraPtrX && bar.w == barraPtrW);
+    mockX = bar.x + bar.w * 0.5f;
+    mockToque = 1;
+    ponteiroBuscar(0, 0);
+    assert(scrubbing && fabsf(posSeg - 1715.0f) < 0.1f);
+    mockX = bar.x + bar.w;
+    ponteiroBuscar(0, 0);
+    assert(fabsf(posSeg - 3430.0f) < 0.1f);
+    mockX = bar.x;
+    ponteiroBuscar(0, 0);
+    assert(fabsf(posSeg) < 0.1f);
+    cancelarSalto();
+    mockToque = 0;
+    assert(fabsf(posSeg - 1122) < 1);
+    sendKey(SDLK_RETURN, 0); assert(!tocando);
+    sendKey(SDLK_RETURN, 1); assert(!tocando);
+    sendKey(SDLK_RETURN, 0); assert(tocando);
+    sendKey(SDLK_DOWN, 0);
+    sendKey(SDLK_PAUSE, 0); assert(!tocando && barraFoco);
+    sendKey(SDLK_PAUSE, 0); assert(tocando && barraFoco);
+    sendKey(SDLK_RIGHT, 0);
+    assert(scrubbing && barraFoco);
+    sendKey(SDLK_DOWN, 0);
+    assert(!scrubbing && !barraFoco && botao == PLR_CC);
+    sendKey(SDLK_RIGHT, 0);
+    sendKey(SDLK_RETURN, 0);
+    assert(player_pediu_faixas() == 1);
+    player_shot_ep(1, 5, "Episódio 5", itemSer.meta);
+    player_shot_foco(PLR_AUDIO, 0);
+    sendKey(SDLK_RIGHT, 0);
+    assert(botao == PLR_PROXIMO && !transporteHabilitado(botao));
+    OsdnLeitura l;
+    osdnLeitura(&l, botao, 1);
+    assert(!l.reservarMini && !l.mini && strcmp(l.valor, i18n("Fim da temporada")) == 0);
+    player_shot_foco(PLR_AUDIO, 0);
+    for (int i = 0; i < 18; i++) renderFrame(1.0f / 60.0f);
+    SpyAlvo fim = {0};
+    assert(findSpyBtn(PLR_PROXIMO, &fim));
+    fim.focar(fim.a, fim.b);
+    assert(botao == PLR_PROXIMO && !barraFoco);
+    fim.ativar(fim.a, fim.b);
+    sendKey(SDLK_RETURN, 0);
+    assert(!trocaEpisodio && !pedProxE);
+    player_shot_ep(1, 4, itemSer.nomeEpisodio, itemSer.meta);
+  }
+  {
+    // Texto longo, ampliação e movimento reduzido não deslocam o alvo de busca.
+    SpyAlvo bar = {0}, cc = {0};
+    assert(ajustes_shot_valor("animacoes", 1));
+    gfx_escala_ui_definir(1.2f);
+    player_shot_video(0);  // preserva a duração longa em vez dos 57 min do vídeo simulado
+    player_shot_estado(mockNow, 3901.0f, 45231.0f, 1, PLR_CC, 1, 0);
+    renderFrame(1.0f / 60.0f);
+    assert(osdRevela() && findSpyBar(&bar));
+    assert(duracaoSeg == 45231.0f && bar.x > 156 && bar.w == barraPtrW);
+    sendKey(SDLK_DOWN, 0);
+    renderFrame(1.0f / 60.0f);
+    assert(findSpyBtn(PLR_CC, &cc) && findSpyBtn(PLR_OPTIONS, NULL));
+    assert(cc.y > bar.y + bar.h && fabsf(cc.y - 758.0f) < 0.1f);
+    assert(osdn.foco[PLR_CC].v == 0 && osdn.toque.x == 0);
+    IntroTrecho abertura = { .inicio = 10, .fim = 90, .tipo = INTRO_ABERTURA };
+    intro_shot_definir(&abertura, 1);
+    player_shot_estado(mockNow, 20.0f, 3430.0f, 1, PLR_CC, 1, 0);
+    for (int i = 0; i < 16; i++) renderFrame(1.0f / 60.0f);
+    SpyAlvo pular = {0};
+    for (int i = 0; i < spyN; i++) if (spyAlvos[i].focar == ponteiroSkip) pular = spyAlvos[i];
+    assert(pular.w > 0 && pular.y + pular.h < bar.y);
+    sendKey(SDLK_UP, 0); assert(skipFoco);
+    sendKey(SDLK_DOWN, 0); assert(!skipFoco && barraFoco);
+    pular.focar(pular.a, pular.b); assert(skipFoco);
+    sendKey(SDLK_RETURN, 0); assert(!skipFoco && posSeg >= 89);
+    intro_shot_definir(NULL, 0);
+    MkvCap caps[] = {{0, "Início"}, {310, "Despertar"}};
+    player_shot_capitulos(mockNow, caps, 2, 0, 0);
+    for (int i = 0; i < 12; i++) renderFrame(1.0f / 60.0f);
+    int alvoCap = 0;
+    for (int i = 0; i < spyN; i++) if (spyAlvos[i].ativar == ponteiroAbrirCapitulos) alvoCap++;
+    assert(alvoCap == 1);
+    sendKey(SDLK_ESCAPE, 0); renderFrame(1.0f / 60.0f);
+    for (int i = 0; i < spyN; i++) assert(spyAlvos[i].ativar != ponteiroAbrirCapitulos);
+    player_shot_capitulos(mockNow, NULL, 0, 0, 0);
+    gfx_escala_ui_definir(1.5f);
+    assert(!osdRevela());
+    gfx_escala_ui_definir(1);
+    player_shot_video(1);
+    assert(ajustes_shot_valor("animacoes", 0));
+  }
+  testeProporcaoTV();
   mockPonteiro = 0;
+  testeVoltarOpcoesTV();
 
-  // A folha nova da TV tem captura propria (player_osd_novo_shot); aqui vale a lista
-  // com rolagem, usada no OSD de antes e quando a interface ampliada nao deixa caber.
+  // Verifica também a lista com rolagem do OSD clássico.
   osdnVar = 5;
   // 4. Folha Opcoes: open, suppress Island, UP/DOWN, repeat guard, gating, actions, Central round-trip, Back
   player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_OPTIONS, 0, 0);
@@ -594,12 +989,20 @@ int main(void) {
   // Movie hides OP_NESTE (8 items)
   setupSeries(&itemSer, 0);
   {
+    osdnVar = 0;
+    assert(!transporteHabilitado(PLR_PROXIMO) && !transporteHabilitado(PLR_PLAY));
+    assert(transporteHabilitado(PLR_CC) && transporteHabilitado(PLR_AUDIO));
+    OsdnLeitura l;
+    osdnLeitura(&l, PLR_PROXIMO, 0);
+    assert(!strcmp(l.valor, i18n("Indisponível")));
+    osdnVar = 5;
     int mvItens[OP_N];
     int mvN = opcoesItensVisiveis(mvItens);
     assert(mvN == 8);
     for (int i = 0; i < mvN; i++) assert(mvItens[i] != OP_NESTE);
   }
   setupSeries(&itemSer, 1);
+  assert(!player_retomar_pergunta_aberta());
 
   // 5. Active scrub + Back cancels scrub (cancelarSalto)
   player_shot_estado(mockNow, 1122.0f, 3430.0f, 1, PLR_PLAY, 1, 0);
@@ -782,7 +1185,7 @@ int main(void) {
       plrilha_desenhar(mockNow);
       assert(plrilha_rect(&rp) == 1);
       // Geometria da capsula D21 (abertura): ancora direita e medida unica de relogiocap.h.
-      assert(fabsf(rp.x + rp.w - 1872.0f) <= 2.0f);
+      assert(fabsf(rp.x + rp.w - (NV_TELA_W - REL_MARGEM_D)) <= 2.0f);
       assert(fabsf(rp.y - REL_TOPO) <= 1.0f && fabsf(rp.h - REL_H) <= 1.0f);
       mockNow += 70;
       plrilha_relogio_p0(1.0f);

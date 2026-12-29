@@ -1087,6 +1087,8 @@ typedef enum {
   AJ_CARTAO_FORMA,
   // Equipamentos e capacidades (Fluxo 08 · EQ A1..L6). Acao; append-only.
   AJ_EQUIPAMENTOS,
+  // Fluxo 11: controles e informacoes do player de filmes e series, por perfil nesta TV.
+  AJ_PLR_BOTOES_LADO, AJ_PLR_INFO_POS,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1274,7 +1276,8 @@ static const char *V_HTTP_CONEXOES[] = { "1", "2", "3", "4" };
 // #338: o indice menos 1 e o tamanho de estatvivoui.h (0 = lembrar o ultimo).
 static const char *V_ESTAT_TAMANHO[] = { "Lembrar o último", "Completo", "Compacto", "Mínimo" };
 // 0 = Direita (como as outras laterais do player), 1 = Esquerda.
-static const char *V_ESTAT_LADO[] = { "Direita", "Esquerda" };
+static const char *V_LADO[] = { "Direita", "Esquerda" };
+static const char *V_PLR_INFO_POS[] = { "Ao lado", "Acima" };
 static const char *V_MODO_NOITE[] = { "Desligado", "Leve", "Forte" };   // modonoite.h: MN_DESLIGADO, MN_SUAVE, MN_FORTE
 static const char *V_CACHE_SEEK[] = { "Desligado", "256 MB", "512 MB", "1 GB" };
 // #334: indice gravado em p2pLimiteLocal; ajustes_p2p_limite_mb devolve os MB.
@@ -2225,7 +2228,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Tempo com o vídeo pronto", V_MANTER_PRAZO, 5),
   ESC("Tamanho das estatísticas ao vivo", V_ESTAT_TAMANHO, 4),   // local: estatTamanhoLocal (#338)
   ESC("Ocultar filmes assistidos", V_LIGA, 2), // por perfil, local: hideWatchedMoviesLocal
-  ESC("Lado das estatísticas", V_ESTAT_LADO, 2),   // local: estatLadoLocal
+  ESC("Lado das estatísticas", V_LADO, 2),   // local: estatLadoLocal
   ACAO("Dicas do controle"),
   ESC("Mostrar gênero no destaque", V_LIGA, 2),   // local: heroGeneroLocal
   ESC("Mostrar add-on na abertura", V_LIGA, 2),   // local: aberturaAddonLocal (#205)
@@ -2489,6 +2492,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Números do relógio",              V_RELOGIO_PESO, 2),    // local: relogioPesoLocal
   ESC("Forma dos cartões", V_FIL_FORMA, 8),             // local: formaCartoesLocal (26/12/2026)
   ACAO("Equipamentos e capacidades"),
+  ESC("Lado dos botões", V_LADO, 2),
+  ESC("Informações do botão", V_PLR_INFO_POS, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2963,6 +2968,7 @@ static const char *CHAVE[] = {
   "relogioPesoLocal",
   "formaCartoesLocal",
   "-equipamentos",
+  "plrBotoesLadoLocal", "plrInfoPosLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3337,6 +3343,7 @@ static int valor[] = {
   0, /* relogioPesoLocal: Normal */
   0, /* formaCartoesLocal: Automatica (26/12/2026) */
   0, /* equipamentos: acao */
+  0, 0, /* player: botoes a direita, informacoes ao lado */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3373,6 +3380,7 @@ static const int valorPadrao[] = {
   0, /* relogioPesoLocal: Normal */
   0, /* formaCartoesLocal: Automatica (26/12/2026) */
   0, /* equipamentos: acao */
+  0, 0, /* player: botoes a direita, informacoes ao lado */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4145,6 +4153,8 @@ int ajustes_pausa_comentarios(void)   { return lig(AJ_PAUSA_COMENTARIOS); }
 int ajustes_pausa_notas(void)         { return lig(AJ_PAUSA_NOTAS); }
 int ajustes_pausa_elenco(void)        { return lig(AJ_PAUSA_ELENCO); }
 int ajustes_pausa_ambiente(void)      { return lig(AJ_PAUSA_AMBIENTE); }
+int ajustes_player_botoes_esquerda(void) { return valor[AJ_PLR_BOTOES_LADO] == 1; }
+int ajustes_player_info_acima(void)      { return valor[AJ_PLR_INFO_POS] == 1; }
 int ajustes_reacao_creditos(void)     { return lig(AJ_REACAO_CREDITOS); }
 int ajustes_dormiu(void)              { return lig(AJ_DORMIU); }
 int ajustes_plr_codec(void)           { return lig(AJ_PLR_CODEC); }
@@ -4583,6 +4593,7 @@ static int ajOpcoesListaIdx(int op, int v) {
   return (op == AJ_VIDRO && ajVidroTvModo()) ? (v == 1 ? 1 : 0) : v;
 }
 static int ajOpcaoDisponivel(int op) {
+  if (op == AJ_PLR_BOTOES_LADO || op == AJ_PLR_INFO_POS) return layout_tv_ativo();
   if (op == AJ_MENU_ESPORTES && foraDestaPlataforma(op)) return 0;
 #ifdef NV_DESKTOP_UI
   if (ajDesktopOculta(op)) return 0;
@@ -10891,6 +10902,8 @@ static const char *ajudaOpcaoTv(int op) {
       return b;
     }
     case AJ_PLR_FORMATO: return "A fileira com o formato do vídeo e do áudio. Texto: em negrito, sem fundo. Pílula: em pílulas, como a da hora. Marcas: todas as marcas com o logo, como sempre foi. Selos: os selos do seu pacote, como na lista de fontes. Desligado: sem a fileira.";
+    case AJ_PLR_BOTOES_LADO: return "Escolha de que lado ficam os controles de filmes e séries.";
+    case AJ_PLR_INFO_POS: return "Mostre os detalhes do botão em foco ao lado dos controles ou acima da barra.";
     case AJ_PLR_FORMATO_POS: return "Onde a fileira de formato aparece: embaixo do título ou no canto da tela, do lado oposto ao da hora, como era antes (Original).";
     case AJ_PLR_CODEC: return "Acrescenta o codec da faixa (E-AC-3, DTS-HD MA, TrueHD...) ao idioma e aos canais na fileira de formato. Desligado, fica só o idioma e os canais.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
@@ -15225,6 +15238,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_LEG_ASS_PESO:
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
+    case AJ_PLR_BOTOES_LADO: case AJ_PLR_INFO_POS:
     case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: case AJ_SELOS_CORES: case AJ_SOURCE_BADGE_POSITION: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
     case AJ_FONTE_GRUPO: case AJ_FONTE_GRUPO_SESSOES:
     case AJ_LINK_REUSAR: case AJ_LINK_PRAZO:

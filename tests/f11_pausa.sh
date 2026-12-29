@@ -7,5 +7,5 @@ gc=-Wl,--gc-sections
 if [ "$(uname -s)" = Darwin ]; then gc=-Wl,-dead_strip; fi
 "${CC:-cc}" -O1 -std=gnu11 -ffunction-sections -fdata-sections -Isrc \
   -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  tests/f11_pausa.c "$gc" -lm -o "$work/pausa"
+  tests/f11_pausa.c src/ambiente.c "$gc" -lm -o "$work/pausa"
 "$work/pausa"

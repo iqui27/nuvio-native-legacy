@@ -241,6 +241,7 @@ static int ajCenaSecao(int op) {
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_PAUSA_AMBIENTE:
     case AJ_CAPITULOS: case AJ_ANIMESKIP_ID: case AJ_PERDI: case AJ_PERDI_CHAVE:
     case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO: case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS: case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS: case AJ_PROXIMO_AUTO: case AJ_PROXIMO_CONTAGEM: case AJ_REACAO_CREDITOS: case AJ_DORMIU: case AJ_SAIDA_PLAYER: case AJ_MANTER_VIDEO: case AJ_RETOMADA_MORNA: case AJ_MANTER_PRAZO: case AJ_PROPORCAO_PADRAO: case AJ_COR_PLAYER_VERMELHA: case AJ_COR_PLAYER_VERDE: case AJ_COR_PLAYER_AMARELA: case AJ_COR_PLAYER_AZUL: case AJ_BRILHO_PLAYER: case AJ_HDR_UI: case AJ_SHOW_SKIP_CENA: case AJ_MARCAR_CENA: return AJC_REP_DURANTE;
+    case AJ_PLR_BOTOES_LADO: case AJ_PLR_INFO_POS:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC: return AJC_REP_DURANTE;
     case AJ_SEEKR_LIGADO: case AJ_SEEKR_CHAVE: case AJ_SEEKR_TESTAR: case AJ_SEEKR_FITA: case AJ_SEEKR_AJUSTE:
     case AJ_MINIATURA_RES: case AJ_PREVIA_PROVEDOR: case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO:
@@ -849,7 +850,7 @@ static void ajcRepFonte(int A) {
     for (k = 0; k < 4; k++) if (SEL[i][k]) m |= badges_bit(SEL[i][k]);
     if (i == 0) gfx_cor(CR(230, by, 376, 58), 0.3f, 1, 1, 1, 0.12f);
     { char n[4]; snprintf(n, sizeof n, "%d", i + 1); ajcTxt(n, 11, 1, 240, by + 8, 0, 0.45f); }
-    if (valor[AJ_FONTE_TEXTO] == 1) { CBAR(260, by + 12, 200, 0.7f); CBAR(260, by + 26, 150, 0.4f); }
+    if (ajustes_fonte_texto_addon()) { CBAR(260, by + 12, 200, 0.7f); CBAR(260, by + 26, 150, 0.4f); }
     else ajcTxt(ADD[i], 12, i == 0, 260, by + 6, 200, i == 0 ? 1.0f : 0.75f);
     if (cores) badges_desenhar_selos(m, CX(260), CY(by + 32), 300 * ajc.s, 16 * ajc.s, 1);
     else badges_desenhar(m, CX(260), CY(by + 32), 300 * ajc.s, 16 * ajc.s, 0.85f);

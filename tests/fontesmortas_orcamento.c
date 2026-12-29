@@ -11,7 +11,47 @@
 #include <assert.h>
 #include <unistd.h>
 #include "addonmodo.h"
+#include "fonteia.h"
+#include "fonteparalela.h"
+#include "fontesmortas_sessao.h"
+#include "fontefalha_limites.h"
 #include "consumir-fonte.h"
+
+// O cenário termina na entrega da URL ao player ou na folha de fontes.
+// Sem vídeo anterior, sala, IA, download local ou conserto em andamento.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+int player_fonte_falhou(void) { return 0; }
+float player_posicao_seg(void) { return 0; }
+void player_registrar_erro_farol_silencioso(void) { foraDoCenario(__func__); }
+int video_falhou(void) { return 0; }
+int video_pronto(void) { return 0; }
+int video_tocando(void) { return 0; }
+double video_pos(void) { return 0; }
+double video_pos_amostra(Uint64 *quando) { if (quando) *quando = 0; return 0; }
+int juntos_no_player(void) { return 0; }
+void juntos_fonte_escolhida(void) {}
+void addonguia_abrir(int i, int t, const char *nome) { foraDoCenario(__func__); }
+const char *ajustes_tmdb_idioma(void) { return "pt-BR"; }
+int debrid_servico_por_nome(const char *nome) { return -1; }
+int debrid_resolver_escolhido(const char *hash, int idx, char *url, unsigned tam,
+                             char *servico, unsigned ns, int *pct) { foraDoCenario(__func__); }
+int farol_julgar(int sintoma) { return 0; }
+const FarolVeredito *farol_veredito(void) { return NULL; }
+int farolacao_fonte_acao_valida(int acao) { return 0; }
+int farolacao_fonte_executar(int acao, int persistir) { foraDoCenario(__func__); }
+void farolacao_fonte_tentada_marcar(unsigned geracao, int indice) {}
+int farolconsent_llm_ativo(void) { return 0; }
+void fonteia_consultar(const FonteiaPedido *p, const FonteiaCand *c, int n) { foraDoCenario(__func__); }
+int fonteia_aplicar(const char *id, const int *mapa, int n, int *fila, int nf, int pin, int total) { return 0; }
+int fonteia_ordem_pronta(const char *id, int n, int *rank, int max) { return 0; }
+void p2p_cancelar(void) {}
+int p2p_ultimo_erro(void) { return 0; }
+int p2p_usa_motor(void) { return 0; }
+int p2pmotor_e_url(const char *url) { return 0; }
+void p2pmotor_cancelar(void) {}
+void p2pmotor_parar_fundo(void) {}
+#pragma GCC diagnostic pop
 
 void prepararOrcamento(int falhas);
 int totalSondas(void);
@@ -48,6 +88,10 @@ const char *player_id_canal(void) { return ""; }
 void player_definir_fonte(const char *u) { (void)u; }
 void player_definir_retomada_fonte(double seconds) { (void)seconds; }
 int addons_consulta_atual(const AddonsConsulta *query) { (void)query; return 1; }
+int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const char *tipo,
+                              int fios, int (*cancelado)(void *), void *ctx, void *saida) {
+  foraDoCenario(__func__);
+}
 void addons_consulta_liberar(AddonsConsulta *query) { (void)query; }
 void player_definir_tentativa(int i, int n) { (void)i; (void)n; }
 void video_definir_dv(int d) { (void)d; }
@@ -59,6 +103,7 @@ int addons_busca_parcial(void) { return 0; }
 int debrid_recusa(char *s, unsigned n) { (void)s; (void)n; return 0; }
 int debrid_sem_plano_novo(void) { return 0; }
 int debrid_sem_plano(void) { return 0; }
+int debrid_aviso_expiracao(int servico, DebridStatusConta *out) { return 0; }
 int debrid_fora_de_cache(void) { return 0; }
 const char *debrid_sem_plano_frase(int m) { (void)m; return ""; }
 void player_toast_ex(const char *s, Uint32 ms, const char *i, int t) { (void)s; (void)ms; (void)i; (void)t; }
@@ -76,6 +121,8 @@ int player_indice(void) { return -1; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int detail_indice(void) { return -1; }
 void player_voltar_a_esperar(void) { }
+PlrRecuperacao player_recuperacao_automatica(void) { return (PlrRecuperacao){0}; }
+void player_recuperacao_restaurar(PlrRecuperacao estado) { (void)estado; }
 // 98a847766 (26/10): fontes esgotadas num VOD abrem a folha para a pessoa escolher.
 static int folhaAberta;
 void stream_folha_abrir(void) { folhaAberta++; }
@@ -176,12 +223,19 @@ int fonteparalela_prefixo(const int *fila, int nf, int max,
 }
 int fonteparalela_soltando(const int *fila, int nf, int kk,
                            int (*v)(int, void *), void (*f)(int, void *),
-                           void *u, int *tocadas, int prazoMs,
+                           void *u, int *tocadas, unsigned prazoMs,
                            void (*soltar)(void *)) {
   (void)kk; (void)prazoMs;
   int r = fonteauto_primeira(fila, nf, v, f, u, tocadas);
   if (soltar) soltar(u);
   return r;
+}
+
+int fonteparalela_soltando_prio(const int *fila, int nf, int kk, FonteVerificar v,
+                                FonteFalhou f, void *u, int *tocadas, unsigned prazoMs,
+                                void (*soltar)(void *), FontePrio prio, void *prioU) {
+  (void)prio; (void)prioU;
+  return fonteparalela_soltando(fila, nf, kk, v, f, u, tocadas, prazoMs, soltar);
 }
 
 int main(int argc, char **argv) {

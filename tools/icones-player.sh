@@ -5,6 +5,8 @@
 # (lucide.dev, licenca ISC — deploy/app/art/icones/lucide/LICENSE) mais dois
 # do proprio mockup (play-f e pause-f cheios). Traco 2 (2,4 no check e
 # nas setas, como no mockup) em grade 24.
+# Os pares revela-* vêm do estudo 08 do Fluxo 11, em grade 32. O sufixo
+# -f indica a versão preenchida que acompanha o foco da Lente.
 #
 # Rasteriza cada um em deploy/app/art/icones/pl_<nome>.png, 128x128, BRANCO
 # sobre transparente com a forma no ALFA — o mesmo caminho de
@@ -26,7 +28,7 @@ for f in "$DIR"/player/*.svg; do
   magick -size 128x128 xc:white "$TMP/m.png" -alpha off -compose CopyOpacity \
     -composite -strip -define png:color-type=6 "$DIR/pl_$n.png"
 done
-USADOS=$(grep -ho '"pl_[a-z0-9-]*"' src/*.c | tr -d '"' | sed 's/^pl_//' | sort -u)
+USADOS=$(grep -hoE '"pl_[a-z0-9_-]*[a-z0-9]"' src/*.c src/player_osd_*.inc | tr -d '"' | sed 's/^pl_//' | sort -u)
 for n in $USADOS; do
   [ -f "$DIR/player/$n.svg" ] || { echo "icones-player: src/ usa pl_$n sem SVG" >&2; exit 1; }
 done
