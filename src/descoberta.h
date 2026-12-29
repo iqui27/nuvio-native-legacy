@@ -429,6 +429,10 @@ void desc_pedir_titulo_semente(const char *imdb, long tmdb, const char *tipo,
 int  desc_titulo_pronto(void);
 int  desc_titulo_buscando(void);
 
+// Quem guarda um endereco de still maior que CatEp.thumb e devolve o apelido que
+// cabe (arte_longa_apelido). Sem registro, o endereco comprido e descartado.
+void desc_definir_arte_longa(int (*apelido)(const char *url, char *dst, size_t tam));
+
 // O PRIMEIRO EPISODIO DESMARCADO NA TV (vistonao_primeira), ligado por app.c.
 // Sem ele o "a seguir" do Continuar assistindo fica como o remoto o deu.
 void desc_lapides_primeira(int (*primeira)(const char *imdb, int temporada, int episodio,
