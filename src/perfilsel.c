@@ -63,6 +63,7 @@ extern float    p8_intro(const P8 *s, int order) P8_WEAK;
 extern void     p8_veu_desenhar(const P8 *cena, int reduzido, float alfa) P8_WEAK;
 extern void     p8_veu_liberar(void) P8_WEAK;
 extern GLuint   avatar_store_textura(int indice) P8_WEAK;
+extern int      avatar_studio_cobre_tela(void) P8_WEAK;
 extern unsigned avatar_studio_reacao_perfil(int indice, Uint32 focoMs) P8_WEAK;
 extern int      layout_modo_mobile(void) P8_WEAK;
 extern GLuint   tex_obter_hero(const char *caminho) P8_WEAK;
@@ -3342,6 +3343,13 @@ void perfilsel_desenhar(Uint32 agora) {
     // duas camadas ao mesmo tempo escureceria a imagem no meio da entrada.
     p8_veu_desenhar(&p8Cena, reduzida || anim_politica_reduzida, 1.0f);
     desenharMarcaTV(1.0f);
+    ajustes_acento_entrada(acentoAnterior);
+    return;
+  }
+
+  // Evita rasterizar e enviar o véu do seletor por baixo do Studio 3D.
+  if (perfisedit_em_studio() && P8_TEM(avatar_studio_cobre_tela) && avatar_studio_cobre_tela()) {
+    perfisedit_desenhar(agora);
     ajustes_acento_entrada(acentoAnterior);
     return;
   }

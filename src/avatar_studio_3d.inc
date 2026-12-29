@@ -32,6 +32,10 @@ static struct {
   Uint32 agora, inicio, sorteio;
   float foco[S3_TOTAL][AVATAR_3D_ROSTOS], velocidade[S3_TOTAL][AVATAR_3D_ROSTOS];
   ImagemStudio3D mini[AVATAR_3D_ROSTOS], veu;
+  GfxMini fundoPronto;
+  unsigned fundoCtx;
+  int fundoId, fundoFalhou;
+  GfxRect fundoRosto;
 } s3;
 
 static int igual3D(NvLook3D a, NvLook3D b) {
@@ -103,6 +107,7 @@ static void limparStudio3D(void) {
   modo3D = temResultado3D = 0;
   limparGrade3D();
   soltarImagem3D(&s3.veu);
+  if (s3.fundoCtx == gfx_ctx_geracao()) gfx_mini_liberar(&s3.fundoPronto);
   avatar_studio_liberar_previas();
   memset(&s3,0,sizeof s3);
 }

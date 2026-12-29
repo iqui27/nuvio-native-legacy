@@ -26,6 +26,7 @@ unsigned avatar_studio_reacao_perfil(int indice, Uint32 focoMs);
 void avatar_studio_liberar_previas(void);
 
 int  avatar_studio_aberto(void);
+int  avatar_studio_cobre_tela(void);
 
 // Fecha o Studio, liberando a textura de previa e o cache de camadas.
 void avatar_studio_fechar(void);

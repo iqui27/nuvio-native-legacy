@@ -299,6 +299,11 @@ int avatar_studio_aberto(void) {
   return aberto;
 }
 
+int avatar_studio_cobre_tela(void) {
+  // fundoStudio3D começa com um preenchimento opaco. O clássico usa um véu.
+  return aberto && modo3D && gfx_opacidade_grupo >= 1.0f && !gfx_transformado();
+}
+
 void avatar_studio_fechar(void) {
   aberto = 0;
   caminhoAlvo[0] = 0;
