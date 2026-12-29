@@ -283,6 +283,9 @@ float player_posicao_seg(void);
 // posSeg no eixo do FILME INTEIRO (partes.h): marcas de cena de filme em
 // partes gravam este, nao o segundo do arquivo que toca.
 double player_posicao_filme_seg(void);
+// Instante de busca na legenda principal, com relogio, mapa do AutoSync
+// e atraso do usuario ja aplicados. Nao somar offsets novamente.
+double player_posicao_legenda_efetiva(void);
 int   player_pausado(void);
 // Rever um trecho do canal, `atrasS` segundos atras, no que a TV guardou; 0 = ao vivo.
 // Devolve 0 quando nao ha gravacao que chegue la.

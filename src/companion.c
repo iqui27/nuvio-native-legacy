@@ -211,6 +211,9 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
   out->emEscolha = esc;
   out->pinAtivo = pin;
   out->infantil = inf;
+  if (esc || pin || inf || strcmp(out->tela, "player") ||
+      (out->segundaLegenda != 1 && out->segundaLegenda != 2))
+    out->segundaLegenda = 0;
   if (esc || pin || inf) {
     copiar_str(out->tela, sizeof out->tela,
                pin ? "pin" : (esc ? "escolha" : "infantil"));
@@ -285,6 +288,7 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          strcmp(a->ep, b->ep) == 0 &&
          strcmp(a->imdb, b->imdb) == 0 &&
          strcmp(a->poster, b->poster) == 0 &&
+         a->segundaLegenda == b->segundaLegenda &&
          strcmp(a->legenda, b->legenda) == 0 &&
          strcmp(a->audio, b->audio) == 0 &&
          strcmp(a->salaId, b->salaId) == 0 &&
@@ -445,6 +449,7 @@ int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
   jsw_ci(&w, "pos", pub.pos);
   jsw_ci(&w, "dur", pub.dur);
   jsw_cs(&w, "legenda", pub.legenda);
+  jsw_ci(&w, "segundaLegenda", pub.segundaLegenda);
   jsw_cs(&w, "audio", pub.audio);
   jsw_ci(&w, "trava", pub.trava ? 1 : 0);
   jsw_cs(&w, "salaId", pub.salaId);

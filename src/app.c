@@ -296,6 +296,7 @@ void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file);
 #include "visto.h"
 #include "faixas.h"
 #include "legenda2.h"
+#include "ialegtrad.h"
 #include "episodios.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -9292,6 +9293,9 @@ static void companionPublicarEstado(void) {
       int nEmb = video_n_legenda();
       int aa = video_audio_atual();
       st.tocando = player_pausado() ? 0 : 1;
+      if (legenda2_estado() == LEG2_ATIVA)
+        st.segundaLegenda = !legenda2_traduzida() ? 1 :
+          (ialegtrad_cobre(player_posicao_legenda_efetiva()) ? 2 : 0);
       st.pos = (int)player_posicao_seg();
       st.dur = (int)player_duracao_seg();
       if (la >= 0 && la < nEmb) {

@@ -37,6 +37,7 @@ extern void senseregras_apagar_perfil(int) __attribute__((weak_import));
 extern void senseregras_esquecer(void) __attribute__((weak_import));
 extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
 extern void avatar_store_apagar_perfil(int indice) __attribute__((weak_import));
+extern void farolconsent_esquecer_perfil(int indice) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak sensesofa_reavaliar
 #pragma weak senseregras_apagar_perfil
@@ -47,7 +48,16 @@ extern void senseregras_apagar_perfil(int);
 extern void senseregras_esquecer(void);
 extern void sensebyok_esquecer_tudo(void);
 extern void avatar_store_apagar_perfil(int indice) __attribute__((weak));
+extern void farolconsent_esquecer_perfil(int indice) __attribute__((weak));
 #endif
+
+static void esquecerPermissaoDaVaga(int indice) {
+#if defined(__GNUC__) || defined(__clang__)
+  if (farolconsent_esquecer_perfil) farolconsent_esquecer_perfil(indice);
+#else
+  (void)indice;
+#endif
+}
 
 static _Atomic uint64_t sessaoGeracao = 1;
 static _Atomic uint64_t identidadeGeracao = 1;
@@ -619,6 +629,17 @@ publicar:
     if (j == novos && nAvataresOrfaos < CONTA_PERFIL_MAX)
       avataresOrfaos[nAvataresOrfaos++] = lista[i].indice;
   }
+  // Um índice pode pertencer a outra pessoa após uma exclusão. Uma edição
+  // do nome, uma leitura do cache ou o primeiro carregamento não são criação.
+  if (listaDaRede && n && (!dono[0] || !strcmp(dono, novoDono))) {
+    for (int i = 0; i < nAvataresOrfaos; ++i)
+      esquecerPermissaoDaVaga(avataresOrfaos[i]);
+    for (int i = 0; i < novos; ++i) {
+      int j = 0;
+      while (j < n && lista[j].indice != tmp[i].indice) j++;
+      if (j == n) esquecerPermissaoDaVaga(tmp[i].indice);
+    }
+  }
   memcpy(lista, tmp, sizeof lista); n = novos;
   snprintf(dono, sizeof dono, "%s", novoDono);
   atomic_store_explicit(&pinEstadoConfirmado, snapshotPins, memory_order_release);
@@ -1072,6 +1093,7 @@ int perfis_remover(int indice) {
   jsw_livre(&w);
   ok = r && st >= 200 && st < 300;
   free(r);
+  if (ok) esquecerPermissaoDaVaga(indice);
   if (ok && senseregras_apagar_perfil) senseregras_apagar_perfil(indice);
 #if defined(__GNUC__) || defined(__clang__)
   if (ok && avatar_store_apagar_perfil) avatar_store_apagar_perfil(indice);
@@ -1095,6 +1117,11 @@ int perfis_editar_sessao(uint64_t identidade, const char *usuario, const char *j
   char *r = rpcPerfisCorpo(&pedido, rpc, corpo, &st);
   int ok = r && st >= 200 && st < 300;
   free(r);
+  // Mesmo que a releitura falhe, o servidor já confirmou a exclusão.
+  if (ok && apagar && pedidoTravar(&pedido)) {
+    if (pedidoPerfisAtual(&pedido)) esquecerPermissaoDaVaga(apagar);
+    perfis_sessao_destravar();
+  }
   if (ok) puxarPerfis(&pedido);
   memset(pedido.jwt, 0, sizeof pedido.jwt);
   return ok;

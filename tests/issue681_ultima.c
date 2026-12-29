@@ -59,6 +59,9 @@ void legenda2_reiniciar(void) {}
 unsigned legenda2_escolher(const char *id, const char *url, const char *i, const char *o) { (void)id; (void)url; (void)i; (void)o; return 1; }
 void legenda2_desligar(void) {}
 Leg2Estado legenda2_estado(void) { return LEG2_NENHUMA; }
+int legenda2_traduzida(void) { return 0; }
+int player_osd_novo(void) { return 0; }
+int layout_modo_mobile(void) { return 0; }
 const char *legenda2_identidade(void) { return ""; }
 int legenda2_offset_manual(void) { return 0; }
 void legenda2_definir_offset_manual(int ms) { (void)ms; }
@@ -94,6 +97,17 @@ int main(void) {
   assert(aberto && mais);
   montarLinhas();
   int n = nLinhasV;
+  // "Todas" agora agrupa por idioma. Percorrer a ultima linha da lista
+  // e, dentro do ultimo idioma, a ultima fonte (inclusive com id repetido).
+  assert(n > 4);
+  focar(0);
+  for (int i = 1; i < n; i++) tecla(SDLK_DOWN);
+  assert(foco == n - 1);
+  if (linhas[foco].tipo == LR_BUSCAR) tecla(SDLK_UP);
+  assert(linhas[foco].tipo == LR_IDIOMA);
+  tecla(SDLK_RETURN);
+  assert(ver);
+  n = nLinhasV;
   assert(n > 4 && linhas[n - 1].tipo == LR_CAND);
   // DOWN must walk to the very last row (issue #681: it stopped one short).
   focar(0);
