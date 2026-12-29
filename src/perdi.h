@@ -49,9 +49,12 @@ const char *perdi_motivo(PerdiResultado resultado);
 // apara a sequencia incompleta do FIM, no lugar. Devolve o novo tamanho.
 size_t perdi_utf8_aparar(char *s);
 
-// Chave digitada -> so [A-Za-z0-9_-] (o formato das chaves do Google). Assim
+// Chave digitada -> so [A-Za-z0-9_.-] (o formato das chaves do Google). Assim
 // uma linha torta nunca vira um segundo cabecalho. Devolve o tamanho.
 size_t perdi_chave_limpar(const char *txt, char *dst, size_t tam);
+// As chaves novas do AI Studio comecam por "AQ."; versoes antigas gravavam sem o
+// ponto. Devolve o ponto e 1 se a chave estava assim.
+int perdi_chave_consertar(char *chave, size_t tam);
 
 // As falas que comecaram ate `posSeg` (+ atraso da legenda), uma por linha,
 // com marcas [h:mm:ss] a cada minuto. malloc; o chamador libera. `falas`

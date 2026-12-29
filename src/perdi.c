@@ -10,11 +10,19 @@ size_t perdi_chave_limpar(const char *txt, char *dst, size_t tam) {
   if (!dst || !tam) return 0;
   for (size_t i = 0; txt && txt[i] && k + 1 < tam; i++) {
     char c = txt[i];
-    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-')
+    if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || c == '.')
       dst[k++] = c;
   }
   dst[k] = 0;
   return k;
+}
+
+int perdi_chave_consertar(char *chave, size_t tam) {
+  size_t n = chave ? strlen(chave) : 0;
+  if (n < 3 || n + 2 > tam || strncmp(chave, "AQ", 2) || strchr(chave, '.')) return 0;
+  memmove(chave + 3, chave + 2, n - 1);
+  chave[2] = '.';
+  return 1;
 }
 
 size_t perdi_utf8_aparar(char *s) {
