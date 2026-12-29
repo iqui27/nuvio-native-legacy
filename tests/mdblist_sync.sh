@@ -21,7 +21,7 @@ else
   dados_flags+=(-Wno-format-truncation)
 fi
 "${CC:-cc}" "${flags[@]}" "${dados_flags[@]}" -c src/dados.c -o "$tmp/dados.o"
-"${CC:-cc}" "${flags[@]}" tests/mdblist_sync.c src/mdblist_sync.c src/aiojson.c src/jsw.c \
+"${CC:-cc}" "${flags[@]}" tests/mdblist_sync.c src/mdblist_sync.c src/mdbimport.c src/aiojson.c src/jsw.c \
   "$tmp/dados.o" src/rede.c src/redeurl.c "${link_flags[@]}" -o "$tmp/teste"
 
 python3 - "$tmp/port" "$tmp/in-flight" "$tmp/done" "$tmp/challenge" >"$tmp/server.log" 2>&1 <<'PY' &
@@ -64,6 +64,11 @@ retried = 0
 slow = 0
 revoked = []
 inflight_events = []
+watch_pages = iter([
+    (None, 'first'), ('page+/=', 'error'),
+    (None, 'first'), ('page+/=', 'second'), ('end&=', 'last'),
+    (None, 'changed'), ('page+/=', 'switch'),
+])
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
@@ -128,6 +133,28 @@ class Handler(BaseHTTPRequestHandler):
         elif path.path == '/sync/dropped':
             assert q['since'] == [when] and q['limit'] == ['2']
             self.reply(200, {'shows': [{'show': {'ids': show}, 'dropped_at': when}]})
+        elif path.path == '/watchlist/items' and q['limit'] == ['100']:
+            expected, step = next(watch_pages)
+            assert q.get('cursor') == ([expected] if expected else None)
+            if step in ('first', 'changed'):
+                ids = movie if step == 'first' else {'imdb': 'tt0000099'}
+                self.reply(200, {'movies': [{'movie': {'ids': ids}}]},
+                           {'X-Has-More': 'true', 'X-Next-Cursor': 'page+/='})
+            elif step == 'error':
+                self.reply(503)
+            elif step == 'second':
+                self.reply(200, {'movies': [{'imdb_id': movie['imdb']}],
+                                 'shows': [{'show': {'ids': {'imdb': 'tt0903747'}}}]},
+                           {'X-Has-More': 'true', 'X-Next-Cursor': 'end&='})
+            else:
+                if step == 'switch':
+                    in_flight.touch()
+                    for _ in range(500):
+                        if not in_flight.exists():
+                            break
+                        time.sleep(0.01)
+                    assert not in_flight.exists()
+                self.reply(200, {'movies': [{'imdb': 'tt0133093'}]}, {'X-Has-More': 'false'})
         elif path.path == '/watchlist/items':
             assert q['limit'] == ['2'] and cursor in (None, 'watch+/=')
             headers = {'X-Has-More': 'true', 'X-Next-Cursor': 'watch+/='} if cursor is None else {}
