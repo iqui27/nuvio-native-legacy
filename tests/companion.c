@@ -1991,6 +1991,7 @@ float ajustes_acento_tinta(float *r, float *g, float *b) {
   return 0.0f;
 }
 int ajustes_foco_acento(void) { return 0; }
+int ajustes_cor_receita(void) { return 0; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) {
   if (r.h > 100) return; /* véu da paisagem */
   (void)r;(void)ra;(void)h;(void)n;(void)p;
