@@ -113,7 +113,7 @@ static inline float cbTextoVivo(CbTxt *v, TxtEstilo est, const char *s, unsigned
 }
 static inline unsigned cbAlfa(unsigned c, float a) {
   unsigned al = (unsigned)((float)(c & 255u) * anim_clamp(a, 0, 1) + 0.5f);
-  return (c & 0xFFFFFF00u) | al;
+  return (c & NV_C_CORRIDA_C_FFFFFF_00) | al;
 }
 static inline unsigned cbRgb(const float *c, float a) {
   return ((unsigned)(c[0] * 255.0f + 0.5f) << 24) | ((unsigned)(c[1] * 255.0f + 0.5f) << 16) |
@@ -128,7 +128,7 @@ static inline const Acetinado *cbAcet(void) {
   float c[3];
   int viva = ajustes_cor_receita();
   ajustes_acento(&c[0], &c[1], &c[2]);
-  if (memcmp(c, de, sizeof c) || viva != receita) { m = acetinado(c[0], c[1], c[2], tintafoco_contraste(0xFFFFFFFFu) < 2.6f, viva); memcpy(de, c, sizeof c); receita = viva; }
+  if (memcmp(c, de, sizeof c) || viva != receita) { m = acetinado(c[0], c[1], c[2], tintafoco_contraste(NV_C_AC_BRANCO) < 2.6f, viva); memcpy(de, c, sizeof c); receita = viva; }
   return &m;
 }
 // A letra acompanha o material: branca no forte, escura no claro. Vira no meio.

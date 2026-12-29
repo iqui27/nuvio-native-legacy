@@ -189,7 +189,7 @@ static void cbCorAvBarra(GfxRect tr, float pct, const float *base, float inicio,
   x = -0.28f + 1.56f * cbCorAvS(inicio + 1.5f, 2.2f);
   if (x > -0.2f && x < 1.2f) {
     const float p2[3] = { 0.0f, 0.5f, 1.0f };
-    const unsigned br[3] = { 0xFFFFFF00u, 0xFFFFFF00u | (unsigned)(92.0f * a), 0xFFFFFF00u };
+    const unsigned br[3] = { NV_C_CORRIDA_C_FFFFFF_00, NV_C_CORRIDA_C_FFFFFF_00 | (unsigned)(92.0f * a), NV_C_CORRIDA_C_FFFFFF_00 };
     float bw = fmaxf(16.0f, r.w * 0.19f);
     GfxRecorteAnt ant = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
     gfx_degrade((GfxRect){ r.x + r.w * x - bw * 0.5f, r.y, bw, r.h }, 0.0f, 1, 3, p2, br);
@@ -358,7 +358,7 @@ static void cbCorAvRegua(const CrNotas *o, float a) {
     GfxRect c = { px[i] - 28.0f, py[i] - 28.0f, 56.0f, 56.0f };
     cbCorTom(cbCorNivel(o->v[i].n100), &cor[0], &cor[1], &cor[2]);
     q = cbCorAvSurge(px[i], py[i] + 28.0f, 0.30f + d, 0.30f, &ant);
-    gfx_cor(c, 0.5f, 0.085f, 0.080f, 0.078f, q * a);
+    gfx_cor(c, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_161414), q * a);
     gfx_anel(c, 0.5f, 3.0f, cor[0], cor[1], cor[2], q * a);
     cbCorAvMarca(o->v[i].f, o->v[i].n100, px[i], py[i], 32.0f, q * a);
     cbCorAvVolta(ant);

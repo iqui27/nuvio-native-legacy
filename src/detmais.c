@@ -364,7 +364,7 @@ static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
     if (ra <= 0.002f) continue;
     if (f > 0.004f) {
       const float p[2] = { 0.0f, 1.0f };
-      unsigned c[2] = { 0xFFFFFF00u | (unsigned)(255.0f * f * ra), 0xE9E8E400u | (unsigned)(255.0f * f * ra) };
+      unsigned c[2] = { NV_C_CORRIDA_C_FFFFFF_00 | (unsigned)(255.0f * f * ra), NV_C_CORRIDA_C_E9E8E4_00 | (unsigned)(255.0f * f * ra) };
       gfx_sombra_caixa(l, l.h * 0.5f, 0, 8, 20, (unsigned)(110.0f * f * ra));
       gfx_degrade(l, l.h * 0.5f, 0, 2, p, c);
     }
@@ -469,7 +469,7 @@ int detmais_pediu_nativa(void) { int a = nativaPend; nativaPend = -1; return a; 
 static void superficie(GfxRect r, float raio, float a) {
   if (r.h <= 0.0f || r.w <= 0.0f) return;
   gfx_sombra_caixa(r, raio, 0.0f, DM_SOMBRA_DY, DM_SOMBRA_BLUR,
-                   (NV_C_FLOW00_SHADOW & 0xFFFFFF00u) | (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * 255.0f * a));
+                   (NV_C_FLOW00_SHADOW & NV_C_CORRIDA_C_FFFFFF_00) | (unsigned)(GFX_TOK_A(NV_C_FLOW00_SHADOW) * 255.0f * a));
   { int rim = gfx_vidro_sem_aro;
     gfx_vidro_sem_aro = 1;
     if (ajustes_vidro()) gfx_vidro_material(r, raio / r.h, 0.0f, a);

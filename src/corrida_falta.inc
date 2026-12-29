@@ -111,7 +111,7 @@ static void cbCorSoMusica(const MusAlbum *al, float a) {
     tinta = fo > 0.5f ? NV_C_GLASS_BG : NV_C_GLASS_FG;
     apoio = fo > 0.5f ? NV_C_GLASS_BG : NV_C_GLASS_FG_62;
     if (k == cbMuFaixa) gfx_cor(r, 16.0f / r.h, 1, 1, 1, 0.12f * a * (1.0f - fo));
-    if (fo > 0.004f) gfx_cor(r, 16.0f / r.h, 0.953f, 0.949f, 0.937f, a * fo);
+    if (fo > 0.004f) gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_GLASS_FG), a * fo);
     snprintf(l, sizeof l, "%d", k + 1);
     cbTexto(TXT_CB_19M, l, k == cbMuFaixa && fo <= 0.5f ? cbRgb((float[]){ cr, cg, cb }, 1.0f) : apoio, r.x + 20.0f, r.y + 16.0f, a);
     cbCorCorta(TXT_CB_20B, al->faixa[k].titulo, tinta, r.x + 62.0f, r.y + 5.0f, 390.0f, a);
@@ -141,9 +141,9 @@ static void cbCorSoMusica(const MusAlbum *al, float a) {
   }
   for (i = 0; i < na; i++) {
     float px = CR_X + (float)(i % 4) * 440.0f, py = 704.0f + (float)(i / 4) * 88.0f;
-    gfx_cor((GfxRect){ px, py, 60.0f, 60.0f }, 0.5f, 0.047f, 0.051f, 0.063f, a);
+    gfx_cor((GfxRect){ px, py, 60.0f, 60.0f }, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_0C0D10), a);
     cbRetrato(al->capa, (GfxRect){ px + 13.0f, py + 13.0f, 34.0f, 34.0f }, 17.0f, a);
-    gfx_cor((GfxRect){ px + 27.0f, py + 27.0f, 6.0f, 6.0f }, 0.5f, 0.047f, 0.051f, 0.063f, a);
+    gfx_cor((GfxRect){ px + 27.0f, py + 27.0f, 6.0f, 6.0f }, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_0C0D10), a);
     cbCorCorta(TXT_CB_21B, al->faixa[quem[i]].artista, NV_C_GLASS_FG, px + 80.0f, py + 6.0f, 320.0f, a);
     cbCorCorta(TXT_CB_18S, al->faixa[quem[i]].titulo, NV_C_GLASS_FG_62, px + 80.0f, py + 36.0f, 320.0f, a);
   }

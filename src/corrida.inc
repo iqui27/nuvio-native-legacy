@@ -40,7 +40,7 @@ static void cbCorFundo(float a) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   if (a <= 0.002f) return;
   fundo_desenhar_modo(FUNDO_BORRADA, tela, 0.0f, arteDe(idx), a);
-  gfx_cor(tela, 0.0f, 0.02f, 0.02f, 0.025f, 0.62f * a);
+  gfx_cor(tela, 0.0f, GFX_TOK_RGB(NV_C_CORRIDA_C_050506), 0.62f * a);
 }
 static void cbCorTitulo(const char *s, float y, float a) { cbTexto(TXT_CB_32B, s, NV_C_GLASS_FG, CR_X, y, a); }
 static void cbCorDir(TxtEstilo est, const char *s, unsigned cor, float x, float y, float a) {
@@ -466,9 +466,9 @@ static void cbCorDisco(const MusAlbum *al, GfxRect d, float a) {
   tex = vinil_tex(dur, n);
   gfx_sombra_caixa(d, d.w * 0.5f, 0, 16, 36, movfoco_cor(0, 0, 0, 0.40f * a));
   if (tex) { gfx_tex_aspect_atual = 0.0f; gfx_rect(d, tex, GFX_ARTE, 0, 0, 0, 0.0f, 1, 1, 1, a); }
-  else gfx_cor(d, 0.5f, 0.047f, 0.051f, 0.063f, a);
+  else gfx_cor(d, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_0C0D10), a);
   cbRetrato(al->capa, (GfxRect){ cx - s * 0.5f, cy - s * 0.5f, s, s }, s * 0.5f, a);
-  gfx_cor((GfxRect){ cx - 6.0f, cy - 6.0f, 12.0f, 12.0f }, 0.5f, 0.047f, 0.051f, 0.063f, a);
+  gfx_cor((GfxRect){ cx - 6.0f, cy - 6.0f, 12.0f, 12.0f }, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_0C0D10), a);
 }
 // Nota de 0 a 10 em cinco estrelas, com meia.
 static void cbCorEstrelas(int nota, float x, float y, float a) {
@@ -547,7 +547,7 @@ static void cbCorMusica(float a) {
       float fo = foco_vivo(&donoFx, k, cbZona == CR_FAIXAS && k == cbCorFx);
       unsigned tinta = fo > 0.5f ? NV_C_GLASS_BG : NV_C_GLASS_FG;
       if (k == cbMuFaixa) gfx_cor(r, 20.0f / r.h, 1, 1, 1, 0.12f * a * (1.0f - fo));
-      if (fo > 0.004f) gfx_cor(r, 20.0f / r.h, 0.953f, 0.949f, 0.937f, a * fo);   // foco de lista: branco
+      if (fo > 0.004f) gfx_cor(r, 20.0f / r.h, GFX_TOK_RGB(NV_C_GLASS_FG), a * fo);   // foco de lista: branco
       if (k == cbMuFaixa && toca) {
         float cr, cg, cb; int b;
         cbCorTom(0, &cr, &cg, &cb);
@@ -736,7 +736,7 @@ static void cbCorFichaTela(float a) {
                        cbTextoLarg(TXT_CB_19M, t) + 46.0f, 32.0f };
         cbCorTom(0, &cr, &cg, &cb);
         if (f > 0.5f) { gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), 0.95f * av); cr *= 0.72f; cg *= 0.72f; cb *= 0.72f; }
-        else gfx_cor(p, 0.5f, 0.02f, 0.02f, 0.03f, 0.68f * av);
+        else gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_050508), 0.68f * av);
         gfx_icone((GfxRect){ p.x + 12.0f, p.y + 8.0f, 16.0f, 16.0f }, "pl_star-f", cr, cg, cb, av);
         cbTexto(TXT_CB_19M, t, f > 0.5f ? NV_C_GLASS_BG : NV_C_GLASS_FG, p.x + 34.0f, p.y + 5.0f, av);
       }
@@ -832,7 +832,7 @@ static void cbCorEpisodios(float a) {
     oculto = epOculto(e); pct = cbEpPct(e);
     { BtAntes ant = bt_ergue(r, 24.0f, f, MOVF_BOTAO, av);
       cbRetrato(e->thumb[0] ? e->thumb : arteDe(idx), r, 24.0f, av);
-      if (oculto) gfx_cor(r, 24.0f / r.h, 0.04f, 0.04f, 0.05f, 0.9f * av);
+      if (oculto) gfx_cor(r, 24.0f / r.h, GFX_TOK_RGB(NV_C_CORRIDA_C_0A0A0D), 0.9f * av);
       if (pct > 0) {
         float cr, cg, cb;
         GfxRect tr = { r.x + 24.0f, r.y + r.h - 24.0f, r.w - 48.0f, 6.0f };

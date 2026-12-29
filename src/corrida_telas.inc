@@ -4,8 +4,8 @@
 
 static void cbCorVeu(GfxRect r, float raio, float a) {
   const float ph[3] = { 0.0f, 0.42f, 0.68f }, pv[2] = { 0.45f, 1.0f };
-  const unsigned ch[3] = { 0x08090B00u | (unsigned)(230 * a), 0x08090B00u | (unsigned)(128 * a), 0x08090B00u };
-  const unsigned cv[2] = { 0x08090B00u, 0x08090B00u | (unsigned)(217 * a) };
+  const unsigned ch[3] = { NV_C_CORRIDA_C_08090B_00 | (unsigned)(230 * a), NV_C_CORRIDA_C_08090B_00 | (unsigned)(128 * a), NV_C_CORRIDA_C_08090B_00 };
+  const unsigned cv[2] = { NV_C_CORRIDA_C_08090B_00, NV_C_CORRIDA_C_08090B_00 | (unsigned)(217 * a) };
   gfx_degrade(r, raio, 1, 3, ph, ch);
   gfx_degrade(r, raio, 0, 2, pv, cv);
 }
@@ -16,7 +16,7 @@ static void cbCorAnel(float cx, float cy, float frac, const char *grande, const 
   GfxRect r = { cx - 84.0f, cy - 84.0f, 168.0f, 168.0f };
   float cr, cg, cb;
   ajustes_acento(&cr, &cg, &cb);
-  gfx_cor((GfxRect){ r.x - 14.0f, r.y - 14.0f, 196.0f, 196.0f }, 0.5f, 0.03f, 0.035f, 0.04f, 0.6f * a);
+  gfx_cor((GfxRect){ r.x - 14.0f, r.y - 14.0f, 196.0f, 196.0f }, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_08090A), 0.6f * a);
   gfx_arco(r, 9.0f, 0.0f, 1.0f, 1, 1, 1, 0.15f * a);
   if (frac > 0.001f) gfx_arco(r, 9.0f, 0.0f, anim_clamp(frac, 0.0f, 1.0f), cr, cg, cb, a);
   cbCorMeio(TXT_CB_40B, grande, NV_C_GLASS_FG, cx, cy - 30.0f, a);
@@ -31,7 +31,7 @@ static void cbCorAmigo(const char *nome, float cx, float cy, float d, float a) {
   for (i = 0; nome[i]; i++) h = h * 31u + (unsigned char)nome[i];
   while (n < 4 && ((unsigned char)nome[n] & 0xC0) == 0x80) n++;
   snprintf(ini, sizeof ini, "%.*s", n, nome);
-  gfx_cor((GfxRect){ cx - d * 0.5f - 3.0f, cy - d * 0.5f - 3.0f, d + 6.0f, d + 6.0f }, 0.5f, 0.04f, 0.045f, 0.05f, a);
+  gfx_cor((GfxRect){ cx - d * 0.5f - 3.0f, cy - d * 0.5f - 3.0f, d + 6.0f, d + 6.0f }, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_0A0A0D), a);
   gfx_cor((GfxRect){ cx - d * 0.5f, cy - d * 0.5f, d, d }, 0.5f, COR[h % 5][0], COR[h % 5][1], COR[h % 5][2], a);
   cbCorMeio(TXT_CB_18S, ini, NV_C_GLASS_FG, cx, cy - 11.0f, a);
 }
@@ -47,7 +47,7 @@ static void cbCorPilulaAmigo(const AmigosTitulo *am, float a) {
   amigostitulo_primeiro_nome(q->nome, nome, sizeof nome);
   snprintf(l, sizeof l, i18n(q->agora ? "%s está assistindo" : q->terminou && q->gostou ? "%s terminou e gostou" : q->terminou ? "%s terminou" : "%s assistiu"), nome);
   w = cbTextoLarg(TXT_CB_19M, l) + 80.0f;
-  gfx_cor((GfxRect){ 1792.0f - w, 220.0f, w, 52.0f }, 0.5f, 0.03f, 0.035f, 0.04f, 0.65f * a);
+  gfx_cor((GfxRect){ 1792.0f - w, 220.0f, w, 52.0f }, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_08090A), 0.65f * a);
   cbCorAmigo(nome, 1792.0f - w + 28.0f, 246.0f, 34.0f, a);
   cbTexto(TXT_CB_19M, l, NV_C_GLASS_FG, 1792.0f - w + 56.0f, 234.0f, a);
 }
@@ -210,7 +210,7 @@ static void cbCorProg(float a) {
     const GfxRect F = { CR_X, 740.0f, 1728.0f, 212.0f };
     float W = 1696.0f, px = 112.0f + W * frac;
     gfx_sombra_caixa(F, 22.0f, 0, 16, 36, movfoco_cor(0, 0, 0, 0.45f * a));
-    gfx_cor(F, 22.0f / F.h, 0.027f, 0.031f, 0.04f, 0.95f * a);
+    gfx_cor(F, 22.0f / F.h, GFX_TOK_RGB(NV_C_CORRIDA_C_07080A), 0.95f * a);
     for (i = 0; i < 48; i++) {
       gfx_cor((GfxRect){ 112.0f + (float)i * 36.0f, 752.0f, 18.0f, 12.0f }, 0.25f, 1, 1, 1, 0.15f * a);
       gfx_cor((GfxRect){ 112.0f + (float)i * 36.0f, 928.0f, 18.0f, 12.0f }, 0.25f, 1, 1, 1, 0.15f * a);
@@ -302,7 +302,7 @@ static void cbCorSobre(float a) {
     char ano[32], dur[64], d[32] = "", gen[160];
     if (cert[0]) {
       float w = fmaxf(32.0f, cbTextoLarg(TXT_CB_18S, cert) + 14.0f);
-      gfx_cor((GfxRect){ x, 428.0f, w, 32.0f }, 0.22f, 0.96f, 0.51f, 0.13f, a);
+      gfx_cor((GfxRect){ x, 428.0f, w, 32.0f }, 0.22f, GFX_TOK_RGB(NV_C_CORRIDA_C_F58221), a);
       cbCorMeio(TXT_CB_18S, cert, NV_C_GLASS_FG, x + w * 0.5f, 433.0f, a);
       x += w + 24.0f;
     }
@@ -338,9 +338,9 @@ static void cbCorSobre(float a) {
     cbCorTom(0, &cr, &cg, &cb);
     cbRetrato(cred[i].foto, r, 36.0f, a);
     if (!cred[i].foto[0]) gfx_icone((GfxRect){ r.x + 20.0f, r.y + 20.0f, 32.0f, 32.0f }, "aj_user", GFX_TOK_RGB(NV_C_GLASS_FG), 0.5f * a);
-    gfx_cor((GfxRect){ r.x + 45.0f, r.y + 43.0f, 36.0f, 36.0f }, 0.5f, 0.10f, 0.05f, 0.04f, a);
+    gfx_cor((GfxRect){ r.x + 45.0f, r.y + 43.0f, 36.0f, 36.0f }, 0.5f, GFX_TOK_RGB(NV_C_CORRIDA_C_1A0D0A), a);
     gfx_cor((GfxRect){ r.x + 48.0f, r.y + 46.0f, 30.0f, 30.0f }, 0.5f, cr, cg, cb, a);
-    gfx_icone((GfxRect){ r.x + 55.0f, r.y + 53.0f, 16.0f, 16.0f }, cred[i].ico, 0.10f, 0.05f, 0.04f, a);
+    gfx_icone((GfxRect){ r.x + 55.0f, r.y + 53.0f, 16.0f, 16.0f }, cred[i].ico, GFX_TOK_RGB(NV_C_CORRIDA_C_1A0D0A), a);
     cbCorCorta(TXT_CB_26B, cred[i].nome, NV_C_GLASS_FG, 1461.0f, r.y + 10.0f, 363.0f, a);
     cbCorCorta(TXT_CB_19M, cred[i].funcao, NV_C_GLASS_FG_62, 1461.0f, r.y + 44.0f, 363.0f, a);
   }

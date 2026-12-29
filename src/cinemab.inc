@@ -312,7 +312,7 @@ static const char *cbArteUrl(int s) {
 typedef GfxVeuCb CbDeg;
 // A base das telas de 26/12: o texto mora embaixo (pe em 1000) e a cena fica
 // aberta em cima. Episodios e Resenhas dividem a mesma: a luz nao pisca na troca.
-#define CB_VB(al) ((NV_C_BG_NEUTRAL & 0xFFFFFF00u) | (al))
+#define CB_VB(al) ((NV_C_BG_NEUTRAL & NV_C_CORRIDA_C_FFFFFF_00) | (al))
 static const CbDeg CB_V_EPI   = { 7, { 0, .17f, .33f, .58f, .75f, .998f, 1 },
                                   { CB_VB(0x80u), CB_S00, CB_S00, CB_VB(0xB8u), CB_VB(0xF2u), CB_SBG, CB_SBG } };
 // Horizontais (da esquerda) e de base (de baixo para cima, ja virados).
@@ -368,7 +368,7 @@ static void cbDegradeRadial(const CbDeg *d, float a) {
 // Os mesmos veus escritos com paradas correspondentes (pontos extras em cima da
 // reta), para um poder virar o outro parada a parada: a troca de secao desenha
 // UM par de veus, e nao dois sobrepostos.
-#define CB_VC(al) ((NV_C_BG_NEUTRAL & 0xFFFFFF00u) | (al))
+#define CB_VC(al) ((NV_C_BG_NEUTRAL & NV_C_CORRIDA_C_FFFFFF_00) | (al))
 static const CbDeg CB_N_NADA  = { 5, { 0, .3f, .42f, .6f, 1 }, { CB_S00, CB_S00, CB_S00, CB_S00, CB_S00 } };
 static unsigned cbCorMix(unsigned a, unsigned b, float k) {
   return CB_VC((unsigned)(anim_mistura((float)(a & 255u), (float)(b & 255u), k) + 0.5f));
@@ -3506,7 +3506,7 @@ static void cbRwLeitura(float a, float dy) {
   if (max > 0.0f) {
     // Esmaecer do pe enquanto ha texto abaixo; trilho e posicao da rolagem.
     float pos[2] = { 0, 1 };
-    unsigned cor[2] = { NV_C_BG_NEUTRAL & 0xFFFFFF00u, cbAlfa(NV_C_BG_NEUTRAL, a * anim_clamp((max - cbRwRol) / CB_RW_LH, 0, 1)) };
+    unsigned cor[2] = { NV_C_BG_NEUTRAL & NV_C_CORRIDA_C_FFFFFF_00, cbAlfa(NV_C_BG_NEUTRAL, a * anim_clamp((max - cbRwRol) / CB_RW_LH, 0, 1)) };
     float hPos = CB_RW_ALTURA * CB_RW_ALTURA / cbRwAltTexto;
     gfx_degrade((GfxRect){ 620.0f, 790.0f + dy, 1060.0f, 100.0f }, 0, 0, 2, pos, cor);
     gfx_cor((GfxRect){ 1736.0f, CB_RW_TOPO + dy, 4.0f, CB_RW_ALTURA }, 2.0f / CB_RW_ALTURA, GFX_TOK_RGB(NV_C_EO_CHIP_ON), GFX_TOK_A(NV_C_EO_CHIP_ON) * a);
@@ -4089,8 +4089,8 @@ static int cbIniciarQuadro(void) {
 static void cbCorCitArte(float a) {
   const GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
   const float ph[3] = { 0.0f, 0.34f, 0.72f }, pv[2] = { 0.5f, 1.0f };
-  const unsigned ch[3] = { 0x08090B00u | (unsigned)(235 * a), 0x08090B00u | (unsigned)(160 * a), 0x08090B00u };
-  const unsigned cv[2] = { 0x08090B00u, 0x08090B00u | (unsigned)(200 * a) };
+  const unsigned ch[3] = { NV_C_CORRIDA_C_08090B_00 | (unsigned)(235 * a), NV_C_CORRIDA_C_08090B_00 | (unsigned)(160 * a), NV_C_CORRIDA_C_08090B_00 };
+  const unsigned cv[2] = { NV_C_CORRIDA_C_08090B_00, NV_C_CORRIDA_C_08090B_00 | (unsigned)(200 * a) };
   const char *u = cbArteUrl(CB_CIT);
   GLuint t = u && u[0] ? tex_obter_hero(u) : 0;
   if (!t) return;
