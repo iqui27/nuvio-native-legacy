@@ -573,6 +573,20 @@ int __wrap_SDL_CondWait(SDL_cond *c, SDL_mutex *m) {
   return __wrap_pthread_cond_wait((pthread_cond_t *)condInterna(c), (pthread_mutex_t *)mutexInterno(m));
 }
 
+#if defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+int __wrap_SDL_CondWaitTimeout(SDL_cond *condicao, SDL_mutex *mutex, Uint32 ms) {
+  if (ms == SDL_MUTEX_MAXWAIT) return __wrap_SDL_CondWait(condicao, mutex);
+  NvCondInterna *estado = condInterna(condicao);
+  unsigned geracao = estado->geracao;
+  double prazo = fio1_agora() + ms;
+  nv_mutex_unlock(mutexInterno(mutex));
+  while (estado->geracao == geracao && fio1_agora() < prazo) fio1_ceder();
+  int resultado = estado->geracao == geracao ? SDL_MUTEX_TIMEDOUT : 0;
+  nv_mutex_lock(mutexInterno(mutex));
+  return resultado;
+}
+#endif
+
 void __wrap_SDL_Delay(Uint32 ms) { fio1_dormir_ms((double)ms); }
 
 // --------------------------------------------- outras APIs de fio usadas

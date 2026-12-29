@@ -1334,6 +1334,15 @@ char *rede_colocar_st(const char *url, int segundos, const char *const *cab,
 }
 
 void rede_discord_ca(const char *caminho) { (void)caminho; }
+#ifdef NV_VIDAA
+const char *rede_ca_arquivo(void) { return ""; }
+void rede_definir_proxy(const char *(*resolver)(const char *, char *, size_t)) { (void)resolver; }
+const char *rede_proxy_de(const char *url, char *buf, size_t tam) {
+  (void)url;
+  if (buf && tam) buf[0] = 0;
+  return "";
+}
+#endif
 const char *rede_ultimo_erro(void) { return ""; }
 
 char *rede_postar_seguro_st(const char *url, int segundos, const char *const *cab,

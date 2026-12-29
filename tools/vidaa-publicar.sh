@@ -6,7 +6,7 @@
 # do ar, que foi o que derrubou /tv/ duas vezes (issue #135). Por isso a
 # conferencia vem ANTES do deploy, e o curl depois.
 #
-# Antes: tools/tizen.sh --vidaa, tools/tizen.sh --vidaa --um-fio, tools/vidaa-site.sh
+# Antes: tools/vidaa-build.sh mt, tools/vidaa-build.sh st, tools/vidaa-site.sh
 set -e
 cd "$(dirname "$0")/.."
 
@@ -19,7 +19,8 @@ if [ -z "$V" ]; then
   exit 1
 fi
 for modo in mt st; do
-  for f in index.html index.js index.wasm index.data fontes.js fontes.data; do
+  partes=$(cd "$SITE/$V/$modo" && grep -hEo '(index|fontes)_[0-9]+\.(data|wasm)' index.js fontes.js index.html | sort -u)
+  for f in index.html index.js index.wasm index.data fontes.js fontes.data decodificador.js hls.min.js marca.png $partes; do
     if [ ! -s "$SITE/$V/$modo/$f" ]; then
       echo "vidaa-publicar.sh: falta $SITE/$V/$modo/$f — site incompleto, nada publicado" >&2
       exit 1

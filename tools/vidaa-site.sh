@@ -7,7 +7,7 @@
 # — com as 6 opcoes de download, icones redimensionados e um arquivo de versao
 # para descoberta.
 #
-# Entrada: build/vidaa/mt/ e build/vidaa/st/ (output de tools/tizen.sh --vidaa)
+# Entrada: build/vidaa/mt/ e build/vidaa/st/ (tools/vidaa-build.sh mt e st)
 # Saida: build/vidaa-site/tv/ com versoes vivas e cleanup automatico dos 3
 #        mais recentes.
 set -e
@@ -24,7 +24,7 @@ SAIDA="${VIDAA_SAIDA:-build/vidaa-site}"
 for modo in mt st; do
   for f in index.html index.js index.wasm index.data fontes.js fontes.data decodificador.js hls.min.js .nuvio-build-stamp; do
     arquivo="$ENTRADA/$modo/$f"
-    [ -f "$arquivo" ] || {
+    [ -s "$arquivo" ] || {
       echo "vidaa-site.sh: falta $modo/$f em $ENTRADA" >&2
       exit 1
     }
@@ -35,14 +35,6 @@ done
 # builds. O format= deve ser 1, e os config-fingerprint devem ser IGUAIS (mesma
 # compilacao, mesma config); os wasm-sha256 devem bater com o arquivo de cada
 # diretorio.
-sha256() {
-  if command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 "$@" | awk '{print $1}'
-  else
-    sha256sum "$@" | awk '{print $1}'
-  fi
-}
-
 VERSAO=$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "deploy/app/appinfo.json" | head -1)
 [ -n "$VERSAO" ] || {
   echo "vidaa-site.sh: versao vazia em deploy/app/appinfo.json" >&2
@@ -74,7 +66,6 @@ for modo in mt st; do
   # Primeiro modo (mt) guarda o config-fingerprint esperado.
   if [ "$modo" = "mt" ]; then
     CONF_FP_ESPERADO="$CONF_FP"
-    WASM_SHA_MT="$WASM_SHA"
   else
     # st deve bater com mt no config-fingerprint (mesma build, mesma config).
     [ "$CONF_FP" = "$CONF_FP_ESPERADO" ] || {
@@ -86,16 +77,10 @@ for modo in mt st; do
   fi
 
   # Confere que o hash no stamp bate com o arquivo de verdade.
-  WASM_SHA_REAL=$(sha256 "$ENTRADA/$modo/index.wasm")
-  [ "$WASM_SHA" = "$WASM_SHA_REAL" ] || {
-    echo "vidaa-site.sh: $modo/index.wasm foi alterado apos o build" >&2
-    echo "  stamp: $WASM_SHA" >&2
-    echo "  real:  $WASM_SHA_REAL" >&2
-    exit 1
-  }
+  python3 tools/vidaa-wasm.py "$ENTRADA/$modo"
 done
 
-# Cria saida, filtra e copia os 6 arquivos de cada modo.
+# Cria saida, filtra e copia os arquivos de cada modo.
 TV_DIR="$SAIDA/tv"
 VERSION_DIR="$TV_DIR/$VERSAO"
 mkdir -p "$VERSION_DIR"/mt "$VERSION_DIR"/st
@@ -103,21 +88,7 @@ mkdir -p "$VERSION_DIR"/mt "$VERSION_DIR"/st
 echo "vidaa-site.sh: montando $VERSION_DIR"
 
 for modo in mt st; do
-  # Os arquivos que DEVEM ir (nao a .nuvio-build-stamp, ni o resto).
-  for arquivo in index.html index.js index.wasm index.data fontes.js fontes.data decodificador.js hls.min.js; do
-    src="$ENTRADA/$modo/$arquivo"
-    dst="$VERSION_DIR/$modo/$arquivo"
-
-    # Guarda de tamanho: Workers Assets recusa arquivo acima de 25 MiB.
-    SIZE=$(stat -f%z "$src" 2>/dev/null || stat -c%s "$src" 2>/dev/null)
-    MAX_SIZE=$((25 * 1024 * 1024))
-    if [ "$SIZE" -gt "$MAX_SIZE" ]; then
-      echo "vidaa-site.sh: $modo/$arquivo excede limite de 25 MiB: $((SIZE / 1024 / 1024)) MiB" >&2
-      exit 1
-    fi
-
-    cp "$src" "$dst"
-  done
+  python3 tools/vidaa-wasm.py "$ENTRADA/$modo" "$VERSION_DIR/$modo"
 done
 
 # Icones: redimensiona de deploy/app/tizen/icon.png com sips (macOS).
@@ -141,8 +112,13 @@ elif command -v convert >/dev/null 2>&1; then
   echo "vidaa-site.sh: redimensionando icones com ImageMagick (convert)"
   convert "$ICON_SRC" -resize 220x220 "$TV_DIR/icone-220.png"
   convert "$ICON_SRC" -resize 400x400 "$TV_DIR/icone-400.png"
+elif command -v ffmpeg >/dev/null 2>&1; then
+  for tamanho in 220 400; do
+    ffmpeg -nostdin -v error -y -i "$ICON_SRC" -vf "scale=$tamanho:$tamanho:flags=lanczos" \
+      -frames:v 1 "$TV_DIR/icone-$tamanho.png"
+  done
 else
-  echo "vidaa-site.sh: erro — sem sips, magick ou convert para gerar icones" >&2
+  echo "vidaa-site.sh: erro — sem sips, ImageMagick ou ffmpeg para gerar icones" >&2
   exit 1
 fi
 [ -s "$TV_DIR/icone-220.png" ] && [ -s "$TV_DIR/icone-400.png" ] || {
