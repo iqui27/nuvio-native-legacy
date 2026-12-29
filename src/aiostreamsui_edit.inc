@@ -19,7 +19,18 @@ static const char *editViewSrc(size_t *outLen) {
   return NULL;
 }
 
+static int subOauthLinha = -1; // campo com o QR de autorizacao aberto
+static void subOauthFechar(void) {
+  if (subOauthLinha >= 0 && entrada != 30) celular_fechar();
+  subOauthLinha = -1;
+}
+static int findStatusPreset(const char *type);
+static int editReadStr(const char *dotPath, char *dst, size_t n, const char *fallback);
+static void startSubPhoneInput(int kind, const char *path, const char *titulo, const char *dica,
+                               int maxLen, int secret, const char *inicial);
+
 static void subEditReset(void) {
+  subOauthFechar();
   if (entrada == 30) { celb_fechar_dono(CELB_TECLADO); entrada = 0; }
   hub2MpFechar();
   hub2ResFechar();
@@ -90,6 +101,69 @@ static int editSetIntPath(const char *dotPath, int64_t val) {
 
 static int editDeletePath(const char *dotPath) {
   return editSetRawPath(dotPath, NULL);
+}
+
+// Campo do catalogo da instancia para "presets.N.options.<id>".
+static const AioPresetOption *editOpcaoDoPath(const char *path, const AioMarketplacePreset **dono, size_t *base) {
+  char *fim = NULL, tp[64], tipo[64] = "";
+  if (dono) *dono = NULL;
+  if (!path || strncmp(path, "presets.", 8)) return NULL;
+  long idx = strtol(path + 8, &fim, 10);
+  if (fim == path + 8 || strncmp(fim, ".options.", 9) || !fim[9]) return NULL;
+  if (base) *base = (size_t)(fim + 9 - path);
+  snprintf(tp, sizeof tp, "presets.%ld.type", idx);
+  if (!editReadStr(tp, tipo, sizeof tipo, NULL)) return NULL;
+  int k = findStatusPreset(tipo);
+  if (k < 0) return NULL;
+  const AioMarketplacePreset *mp = &editState.statusCat->presets[k];
+  if (dono) *dono = mp;
+  for (int i = 0; i < mp->nOptions; i++) if (!strcmp(mp->options[i].id, fim + 9)) return &mp->options[i];
+  return NULL;
+}
+
+static int editPathEhObjeto(const char *dotPath) {
+  size_t len = 0;
+  const char *src = editViewSrc(&len);
+  AioJsonArena a; AioJsonDoc d;
+  if (!src || !len || !aiojson_arena_init(&a, 256 * 1024)) return 0;
+  const AioJsonNode *n = aiojson_parse(&a, src, len, &d) == AIOJSON_OK && d.root ? aiojson_path(d.root, dotPath) : NULL;
+  int ok = n && n->type == AIOJSON_OBJECT;
+  aiojson_arena_free(&a);
+  return ok;
+}
+
+// Subcampo ("api.url") mora num objeto. Se ele falta, ou se uma versao antiga
+// gravou um texto ali, nasce com os padroes dos irmaos, como no site.
+static void editPrepararOpcao(const char *path) {
+  const AioMarketplacePreset *mp = NULL;
+  size_t base = 0;
+  (void)editOpcaoDoPath(path, &mp, &base);
+  if (!mp) return;
+  for (const char *p = strchr(path + base, '.'); p; p = strchr(p + 1, '.')) {
+    char pai[192];
+    size_t n = (size_t)(p - path);
+    if (n >= sizeof pai) return;
+    memcpy(pai, path, n); pai[n] = 0;
+    if (editPathEhObjeto(pai)) continue;
+    const char *pre = pai + base;
+    size_t np = strlen(pre);
+    Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
+    for (int i = 0; i < mp->nOptions; i++) {
+      const AioPresetOption *o = &mp->options[i];
+      if (strncmp(o->id, pre, np) || o->id[np] != '.' || strchr(o->id + np + 1, '.') || !o->hasDefault) continue;
+      jsw_chave(&w, o->id + np + 1); jsw_bruto(&w, o->defaultJson);
+    }
+    jsw_obj_fim(&w);
+    const char *raw = jsw_texto_final(&w);
+    if (raw) (void)editSetRawPath(pai, raw);
+    jsw_livre(&w);
+  }
+}
+
+// "undefined" e como a instancia escreve "sem valor": a chave sai.
+static int editSetOpcaoStr(const char *path, const char *val) {
+  editPrepararOpcao(path);
+  return val && !strcmp(val, "undefined") ? editDeletePath(path) : editSetStrPath(path, val);
 }
 
 static int editCycleTriBool(const char *dotPath) {
@@ -283,6 +357,7 @@ static int editSetPairElem(const char *arrPath, int elemIdx, int64_t val) {
 }
 
 static void openSub(int modo, int idx, int retFoco) {
+  subOauthFechar();
   if (subModo == SUB_NENHUM) {
     subStackTop = 0;
     subRetFoco = retFoco;
@@ -648,7 +723,7 @@ static int buildPresetAddJson(const AioMarketplacePreset *mp, const char *type, 
   int resourcesDefault = 0;
   if (mp) for (int i = 0; i < mp->nOptions; i++) {
     const AioPresetOption *o = &mp->options[i];
-    if (!o->hasDefault || !o->defaultJson[0] || o->secret || !o->id[0] ||
+    if (!o->hasDefault || !o->defaultJson[0] || (o->secret && !o->custom) || !o->id[0] || strchr(o->id, '.') ||
         !strcmp(o->id, "name") || !strcmp(o->id, "timeout")) continue;
     if (customUrl && *customUrl && (!strcmp(o->id, "url") || !strcmp(o->id, "manifestUrl"))) continue;
     if (!strcmp(o->id, "resources")) resourcesDefault = 1;
@@ -1332,6 +1407,7 @@ static int subNConteudo(void) {
 }
 
 static int subVoltar(void) {
+  if (subOauthLinha >= 0) { subOauthFechar(); return 1; }
   if (entrada == 30) { celb_fechar_dono(CELB_TECLADO); entrada = 0; }
   if (subStackTop > 0) {
     subStackTop--;
@@ -1462,8 +1538,21 @@ static void subAcaoFontes(void) {
       const AioPresetOption *o = &mp->options[foco - 8];
       snprintf(p, sizeof p, "presets.%d.options.%s", subIdx, o->id);
       int secret = o->secret || aiojson_path_is_secret(p);
-      if (!strcmp(o->type, "boolean")) editToggleBoolDef(p, !strcmp(o->defaultVal, "true"));
-      else if (secret) {
+      if (!strcmp(o->type, "boolean")) { editPrepararOpcao(p); editToggleBoolDef(p, !strcmp(o->defaultVal, "true")); }
+      else if (!strcmp(o->type, "alert")) {
+        snprintf(mensagem, sizeof mensagem, "%s", o->description[0] ? o->description : o->name);
+      } else if (o->oauth && subOauthLinha != foco) {
+        // 1o OK: QR para autorizar no celular. 2o OK: enviar o codigo recebido.
+        subOauthFechar();
+        if (hubReadOnlyWgt()) snprintf(mensagem, sizeof mensagem, "%s", i18n("Edição autenticada indisponível neste transporte (.wgt)."));
+        else if (celular_abrir_link(o->name, editState.statusCat->oauthUrl[o->oauth - 1])) subOauthLinha = foco;
+      } else if (o->custom && o->nChoices > 0) {
+        char cur[AIO_CHOICE_VAL + 1] = "";
+        editReadStr(p, cur, sizeof cur, o->defaultVal[0] ? o->defaultVal : "undefined");
+        const char *curPtr[1] = { cur };
+        (void)hub3PickerAbrir(p, pr->name, o, 0, curPtr, 1);
+      } else if (secret) {
+        subOauthFechar();
         snprintf(subInputStrVal, sizeof subInputStrVal, "string");
         startSubPhoneInput(26, p, o->name[0] ? o->name : o->id, i18n("Credenciais ocultas"), 256, 1, NULL);
       } else if (!strcasecmp(o->type, "multi-select") || !strcasecmp(o->type, "multiselect")) {
@@ -1473,11 +1562,7 @@ static void subAcaoFontes(void) {
           hub2ResAbrir(subIdx, foco, SDL_GetTicks());
           hub2ResFocarTipos();
         } else if (o->nChoices > 0 && hubPickerPrecisaLista(o, 1)) {
-          char selBuf[AIO_PRESET_CHOICES_MAX][96];
-          const char *selPtrs[AIO_PRESET_CHOICES_MAX];
-          int nSel = readStrArrItems(p, selBuf, AIO_PRESET_CHOICES_MAX);
-          for (int si = 0; si < nSel; si++) selPtrs[si] = selBuf[si];
-          (void)hub3PickerAbrir(p, pr->name, o, 1, selPtrs, nSel);
+          (void)hub3PickerAbrir(p, pr->name, o, 1, NULL, 0);
         } else snprintf(mensagem, sizeof mensagem, "%s", i18n("Edite pelo celular"));
       } else if (o->nChoices > 0) {
         if (hubPickerPrecisaLista(o, 0)) {
@@ -1486,8 +1571,9 @@ static void subAcaoFontes(void) {
           const char *curPtr[1] = { cur };
           (void)hub3PickerAbrir(p, pr->name, o, 0, curPtr, cur[0] ? 1 : 0);
         } else {
-          const char *cPtrs[AIO_PRESET_CHOICES_MAX];
+          const char *cPtrs[10]; // acima disso abre a lista
           for (int c = 0; c < o->nChoices; c++) cPtrs[c] = o->choices[c];
+          editPrepararOpcao(p);
           editCycleStr(p, cPtrs, o->nChoices, o->defaultVal);
         }
       } else if (!strcmp(o->type, "number")) {
@@ -1514,7 +1600,7 @@ static void subAcaoFontes(void) {
       const AioMarketplacePreset *mp = &editState.statusCat->presets[foco];
       if (mp->disabled) { snprintf(mensagem, sizeof mensagem, "%s", i18n("Desativado pela instância")); return; }
       if (!strcasecmp(mp->type, "custom")) { startCustomAddonInput(); return; }
-      char elem[1024];
+      char elem[8192];
       if (buildPresetAddJson(mp, mp->type, mp->name, NULL, elem, sizeof elem)) {
         int pos = editArrCount("presets");
         if (editArrInsertRaw("presets", pos, elem)) { subModo = SUB_FONTES_PRESETS; openSub(SUB_FONTES_PRESET_DET, pos, pos); }
@@ -1969,9 +2055,13 @@ static void subReceber(const char *texto) {
   } else if (kind == 26) {
     if (!strcmp(subInputStrVal, "number")) {
       char *end = NULL; long long v = strtoll(texto, &end, 10);
-      if (end && end != texto && *end == 0) editSetIntPath(subInputPath, (int64_t)v);
-      else snprintf(mensagem, sizeof mensagem, "%s", i18n("Valor numérico inválido."));
-    } else editSetStrPath(subInputPath, texto);
+      const AioPresetOption *o = editOpcaoDoPath(subInputPath, NULL, NULL);
+      int cabe = !o || ((!o->hasMin || (double)v >= o->minVal) && (!o->hasMax || (double)v <= o->maxVal));
+      if (end && end != texto && *end == 0 && cabe) {
+        editPrepararOpcao(subInputPath);
+        editSetIntPath(subInputPath, (int64_t)v);
+      } else snprintf(mensagem, sizeof mensagem, "%s", i18n("Valor numérico inválido."));
+    } else editSetOpcaoStr(subInputPath, texto);
   } else if (kind == 27 || kind == 28 || kind == 31 || kind == 32 || kind == 33) {
     char elem[640] = "";
     Jsw w; jsw_iniciar(&w); jsw_obj_ini(&w);
@@ -2135,7 +2225,7 @@ static void subSecoesFontes(void) {
     p4->tipo = SV_SELO; p4->on = meta; snprintf(p4->val, sizeof p4->val, "%s", i18n(meta ? "Ativado" : "Desligado"));
     int ids[] = {5}; const char *nomes[] = {i18n("Voltar")};
     secLista(secBotoes(ids, nomes, 1));
-    secTopo(i18n("Pôsteres"), pSvc, NULL, 0, i18n("Chaves ficam mascaradas."));
+    secTopo(i18n("Pôsteres"), strcmp(pSvc, "none") ? pSvc : NULL, NULL, 0, i18n("Chaves ficam mascaradas."));
   } else if (subModo == SUB_FONTES_PRESETS) {
     EditPresetInfo prs[AIO_MARKETPLACE_MAX]; int pn = readPresetList(prs, AIO_MARKETPLACE_MAX);
     for (int i = 0; i < pn; i++) {
@@ -2169,25 +2259,52 @@ static void subSecoesFontes(void) {
         const AioPresetOption *op = &mp->options[o];
         char pPath[160], valStr[96]; snprintf(pPath, sizeof pPath, "presets.%d.options.%s", subIdx, op->id);
         int isSec = op->secret || aiojson_path_is_secret(pPath);
-        if (!strcmp(op->type, "boolean")) {
+        const char *grp = op->grupo[0] ? op->grupo : i18n("Marketplace"), *nm = op->name[0] ? op->name : op->id;
+        const char *vazio = op->required ? i18n("Campo obrigatório.") : NULL;
+        if (!strcmp(op->type, "alert")) {
+          secAdd(8 + o, grp, "aj_triangle-alert", NULL, op->name[0] ? op->name : i18n("Aviso"), op->description);
+        } else if (!strcmp(op->type, "boolean")) {
           int b = editReadBool(pPath, !strcmp(op->defaultVal, "true"));
-          SecLinha *eo = secAdd(8 + o, i18n("Marketplace"), "aj_sliders-horizontal", NULL, op->name[0] ? op->name : op->id, op->description);
+          SecLinha *eo = secAdd(8 + o, grp, "aj_sliders-horizontal", NULL, nm, op->description);
           eo->tipo = SV_SELO; eo->on = b; snprintf(eo->val, sizeof eo->val, "%s", i18n(b ? "Ativado" : "Desligado"));
+        } else if (op->custom && op->nChoices > 0) {
+          // Endereco listado aparece pelo nome; o digitado nunca vai para a tela.
+          char cur[AIO_CHOICE_VAL + 1] = "";
+          editReadStr(pPath, cur, sizeof cur, op->defaultVal[0] ? op->defaultVal : "undefined");
+          const char *rot = !strcmp(cur, "undefined") ? (vazio ? vazio : i18n("Não informado")) : i18n("Personalizado");
+          for (int c = 0; c < op->nChoices; c++) if (!strcmp(op->choices[c], cur)) rot = op->choiceLabels[c];
+          secAdd(8 + o, grp, "aj_link", NULL, nm, rot)->tipo = SV_SETA;
         } else if (isSec) {
-          secAdd(8 + o, i18n("Marketplace"), "aj_lock", NULL, op->name[0] ? op->name : op->id, editHasNonEmptyPath(pPath) ? "***" : i18n("Não informado"))->tipo = SV_SETA;
+          secAdd(8 + o, grp, "aj_lock", NULL, nm, editHasNonEmptyPath(pPath) ? "***" : vazio ? vazio : i18n("Não informado"))->tipo = SV_SETA;
         } else {
           if (!strcmp(op->type, "number")) {
             int64_t iv = 0; editReadInt64(pPath, &iv, op->defaultVal[0] ? strtoll(op->defaultVal, NULL, 10) : 0);
             snprintf(valStr, sizeof valStr, "%lld", (long long)iv);
           } else if (!strcasecmp(op->type, "multi-select") || !strcasecmp(op->type, "multiselect")) {
             editReadArrJoin(pPath, valStr, sizeof valStr);
-          } else editReadStr(pPath, valStr, sizeof valStr, op->defaultVal);
-          secAdd(8 + o, i18n("Marketplace"), "aj_settings-2", NULL, op->name[0] ? op->name : op->id, valStr[0] ? valStr : op->description)->tipo = SV_SETA;
+          } else {
+            editReadStr(pPath, valStr, sizeof valStr, op->defaultVal);
+            for (int c = 0; c < op->nChoices; c++)
+              if (!strcmp(op->choices[c], valStr)) { snprintf(valStr, sizeof valStr, "%s", op->choiceLabels[c]); break; }
+          }
+          secAdd(8 + o, grp, "aj_settings-2", NULL, nm, valStr[0] ? valStr : vazio ? vazio : op->description)->tipo = SV_SETA;
         }
       }
       int ids[] = {8 + opts}; const char *nomes[] = {i18n("Voltar")};
       secLista(secBotoes(ids, nomes, 1));
-      secTopo(pr->name, pr->type, pr->enabled ? aioOk : NULL, 0, i18n("Rascunho"));
+      if (subOauthLinha >= 0 && foco != subOauthLinha) subOauthFechar();
+      if (subOauthLinha >= 8 && subOauthLinha - 8 < opts) {
+        const AioPresetOption *op = &mp->options[subOauthLinha - 8];
+        secTopo(op->name, NULL, NULL, 0, op->description);
+        hubQrCard(celular_url(), secFX + HUB_INSP_PAD, secFY + 6.0f, 198.0f);
+        const char *passo[] = {i18n("Aponte a câmera para o código"), i18n("Enviar pelo celular")};
+        for (int k = 0; k < 2; k++) {
+          char l[160]; snprintf(l, sizeof l, "%d. %s%s", k + 1, passo[k], k ? " (OK)" : "");
+          hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), l, secFX + 258.0f, secFY + 62.0f + k * 40.0f,
+                      secFW - 294.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+        }
+      } else
+        secTopo(pr->name, pr->type, pr->enabled ? aioOk : NULL, 0, i18n("Rascunho"));
     } else secLista(1008);
   } else if (subModo == SUB_FONTES_MARKETPLACE) {
     if (hub2MpAtivo()) {

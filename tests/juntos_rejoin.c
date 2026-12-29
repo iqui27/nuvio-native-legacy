@@ -34,6 +34,13 @@ static int hostVidro(void *u) { return 0; }
 static void corTok(GfxRect r, float raio, uint32_t token, float alfa) { draws++; }
 static void f10s_desenhar_superficie(GfxRect r, float raio, int vid, uint32_t tok, float alfa, int sombra) { draws++; }
 static void desenharPedido(void) { draws++; }
+int juntosui_codigo_tela(void) { return 0; }
+static int plTecladoMeu;
+static int plUsaIlha(void) { return 0; }
+static void plDesenharResumo(void) { draws++; }
+static void plDesenharCue(void) { draws++; }
+static void plDesenharFalas(void) { draws++; }
+void teclado_desenhar(Uint32 agora) { (void)agora; draws++; }
 #include "juntos_ui_boundary.h"
 
 static void remoteTitle(int seq, const char *ep, const char *title) {

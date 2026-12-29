@@ -46,11 +46,9 @@
 #define HUB_MOV_PAIR_EXP_CONTRAST 0.24f
 #define HUB_MOV_TOAST_ENTER_MS    240u
 #define HUB_MOV_TOAST_EXIT_MS     180u
-#define HUB_MOV_TOAST_TTL_MS      4000u
-#define HUB_MOV_TOAST_TTL_ACT_MS  8000u
-#define HUB_MOV_TOAST_DY_PX       24.0f
-#define HUB_MOV_TOAST_BASE_Y      1032.0f
-#define HUB_MOV_SKELETON_MIN_MS   300u
+#define HUB_MOV_TOAST_TTL_MS      2000u
+#define HUB_MOV_TOAST_TTL_ACT_MS  5000u
+#define HUB_MOV_SKELETON_ESPERA_MS 200u /* so aparece se a resposta passar disto */
 #define HUB_MOV_SKEL_FADE_MS      200.0f
 #define HUB_MOV_WIZARD_MS         220.0f
 #define HUB_MOV_WIZARD_DX_PX      24.0f
@@ -734,8 +732,6 @@ typedef struct {
   int substituindo;
   float alfa;
   float anteriorAlfa;
-  float dy;
-  float baseY;
 } HubToastVisual;
 
 static inline void hubToastAnimReset(HubToastAnim *t) {
@@ -775,13 +771,11 @@ static inline HubToastVisual hubToastAnimAvaliar(HubToastAnim *t, uint32_t agora
     return v;
   }
   v.visivel = 1;
-  v.baseY = HUB_MOV_TOAST_BASE_Y;
   if (elapsed >= t->ttlMs) {
     t->substituindo = 0;
     t->anteriorTexto[0] = '\0';
     float p = hubMovClamp((float)(elapsed - t->ttlMs) / (float)outMs, 0.0f, 1.0f);
     v.alfa = 1.0f - p;
-    v.dy = 0.0f;
     return v;
   }
   if (t->substituindo) {
@@ -791,13 +785,11 @@ static inline HubToastVisual hubToastAnimAvaliar(HubToastAnim *t, uint32_t agora
       v.substituindo = 1;
       v.alfa = p;
       v.anteriorAlfa = 1.0f - p;
-      v.dy = 0.0f;
       return v;
     }
     t->substituindo = 0;
     t->anteriorTexto[0] = '\0';
     v.alfa = 1.0f;
-    v.dy = 0.0f;
     return v;
   }
   uint32_t inMs = reduzido ? (uint32_t)HUB_REDUZIDO_MS : HUB_MOV_TOAST_ENTER_MS;
@@ -805,16 +797,13 @@ static inline HubToastVisual hubToastAnimAvaliar(HubToastAnim *t, uint32_t agora
     float p = hubMovClamp((float)elapsed / (float)inMs, 0.0f, 1.0f);
     float e = reduzido ? p : hubMovExpoOut(p);
     v.alfa = e;
-    v.dy = reduzido ? 0.0f : HUB_MOV_TOAST_DY_PX * (1.0f - e);
-    v.baseY = HUB_MOV_TOAST_BASE_Y + v.dy;
     return v;
   }
   v.alfa = 1.0f;
-  v.dy = 0.0f;
   return v;
 }
 
-/* --- MV-09: Skeleton -> content (300 ms min stay, generation correlation, 200/120 ms crossfade) --- */
+/* --- MV-09: Skeleton -> content (200 ms de espera, generation correlation, 200/120 ms crossfade) --- */
 
 typedef struct {
   uint32_t geracao;
@@ -823,6 +812,7 @@ typedef struct {
   int respondeu;
   int revelando;
   float conteudoAlfa;
+  int mostrou;   /* o esqueleto chegou a aparecer */
 } HubSkeletonAnim;
 
 static inline void hubSkeletonReset(HubSkeletonAnim *s) {
@@ -837,6 +827,7 @@ static inline uint32_t hubSkeletonAbrir(HubSkeletonAnim *s, uint32_t agora) {
   s->carregando = 1;
   s->respondeu = 0;
   s->revelando = 0;
+  s->mostrou = 0;
   s->conteudoAlfa = 0.0f;
   return ++s->geracao;
 }
@@ -857,19 +848,18 @@ static inline int hubSkeletonAceitar(HubSkeletonAnim *s, uint32_t pedido) {
 }
 
 static inline int hubSkeletonRevelar(HubSkeletonAnim *s, uint32_t agora) {
-  if (!s || !s->respondeu || !s->carregando ||
-      !hubTickPassed(agora, s->iniciouMs, HUB_MOV_SKELETON_MIN_MS)) {
-    return 0;
-  }
+  (void)agora;
+  if (!s || !s->respondeu || !s->carregando) return 0;
   s->carregando = 0;
-  s->revelando = 1;
-  s->conteudoAlfa = 0.0f;
+  s->revelando = s->mostrou;           /* sem esqueleto na tela, o conteudo entra na hora */
+  s->conteudoAlfa = s->mostrou ? 0.0f : 1.0f;
   return 1;
 }
 
 static inline void hubSkeletonAtualizar(HubSkeletonAnim *s, float dt,
                                         uint32_t agora, int reduzido) {
   if (!s) return;
+  if (s->carregando && !s->respondeu && hubTickPassed(agora, s->iniciouMs, HUB_MOV_SKELETON_ESPERA_MS)) s->mostrou = 1;
   if (s->carregando && s->respondeu) {
     (void)hubSkeletonRevelar(s, agora);
   }
@@ -888,7 +878,7 @@ static inline int hubSkeletonFocoBloqueado(const HubSkeletonAnim *s) {
 
 static inline float hubSkeletonAlfaEsqueleto(const HubSkeletonAnim *s) {
   if (!s) return 0.0f;
-  if (s->carregando) return 1.0f;
+  if (s->carregando) return s->mostrou ? 1.0f : 0.0f;
   if (s->revelando) return hubMovClamp(1.0f - s->conteudoAlfa, 0.0f, 1.0f);
   return 0.0f;
 }

@@ -162,9 +162,8 @@ static void test_hub_referencia_contratos(void) {
   assert(!hubSkeletonAceitar(&sk, a));
   assert(hubSkeletonAceitar(&sk, b));
   assert(!hubSkeletonAceitar(&sk, b));
-  assert(!hubSkeletonRevelar(&sk, 199u));
-  assert(hubSkeletonRevelar(&sk, 200u));
-  assert(!hubSkeletonRevelar(&sk, 201u));
+  assert(hubSkeletonRevelar(&sk, 0u));
+  assert(!hubSkeletonRevelar(&sk, 1u));
 }
 
 /* ============================================================================
@@ -442,49 +441,49 @@ static void test_mv08_toast(void) {
   uint32_t t0 = UINT32_MAX - 100u;
   hubToastAnimMostrar(&t, "Primeiro aviso", 0, t0, 0);
   HubToastVisual v0 = hubToastAnimAvaliar(&t, t0, 0);
-  assert(v0.visivel && nearf(v0.alfa, 0.0f, 0.001f) && nearf(v0.dy, 24.0f, 0.01f));
-  assert(nearf(v0.baseY, 1056.0f, 0.01f));
-
-  /* 120 ms after t0 (crossed UINT32_MAX!) */
+  assert(v0.visivel && nearf(v0.alfa, 0.0f, 0.001f));
   HubToastVisual vMid = hubToastAnimAvaliar(&t, t0 + 120u, 0);
-  assert(vMid.visivel && vMid.alfa > 0.9f && vMid.dy < 2.0f && vMid.baseY > 1032.0f);
+  assert(vMid.visivel && vMid.alfa > 0.9f);
+  HubToastVisual vHold = hubToastAnimAvaliar(&t, t0 + 1500u, 0);
+  assert(vHold.visivel && nearf(vHold.alfa, 1.0f, 0.001f));
 
-  /* Steady hold at 2000 ms */
-  HubToastVisual vHold = hubToastAnimAvaliar(&t, t0 + 2000u, 0);
-  assert(vHold.visivel && nearf(vHold.alfa, 1.0f, 0.001f) && nearf(vHold.baseY, 1032.0f, 0.001f));
-
-  /* Replacement triggers crossfade without vertical slide */
-  hubToastAnimMostrar(&t, "Segundo aviso", 1, t0 + 2100u, 0);
-  assert(t.ttlMs == 8000u);
-  HubToastVisual vSub = hubToastAnimAvaliar(&t, t0 + 2160u, 0);
+  /* Aviso novo por cima: crossfade, e 5 s quando tem acao */
+  hubToastAnimMostrar(&t, "Segundo aviso", 1, t0 + 1600u, 0);
+  assert(t.ttlMs == 5000u);
+  HubToastVisual vSub = hubToastAnimAvaliar(&t, t0 + 1660u, 0);
   assert(vSub.visivel && vSub.substituindo && nearf(vSub.alfa, 0.5f, 0.01f) &&
-         nearf(vSub.anteriorAlfa, 0.5f, 0.01f) && vSub.dy == 0.0f);
-
-  /* Exit after 8000 ms over 180 ms linear */
-  HubToastVisual vOut = hubToastAnimAvaliar(&t, t0 + 2100u + 8090u, 0);
+         nearf(vSub.anteriorAlfa, 0.5f, 0.01f));
+  HubToastVisual vOut = hubToastAnimAvaliar(&t, t0 + 1600u + 5090u, 0);
   assert(vOut.visivel && nearf(vOut.alfa, 0.5f, 0.01f));
-  HubToastVisual vGone = hubToastAnimAvaliar(&t, t0 + 2100u + 8180u, 0);
+  HubToastVisual vGone = hubToastAnimAvaliar(&t, t0 + 1600u + 5180u, 0);
   assert(!vGone.visivel && !t.ativo);
 
-  /* Reduced motion: 120 ms pure alpha, dy == 0 */
+  /* Reduced motion: 120 ms pure alpha; sem acao dura 2 s */
   hubToastAnimMostrar(&t, "Reduzido", 0, 1000u, 1);
+  assert(t.ttlMs == 2000u);
   HubToastVisual vRed = hubToastAnimAvaliar(&t, 1060u, 1);
-  assert(vRed.visivel && nearf(vRed.alfa, 0.5f, 0.01f) && vRed.dy == 0.0f &&
-         nearf(vRed.baseY, 1032.0f, 0.001f));
+  assert(vRed.visivel && nearf(vRed.alfa, 0.5f, 0.01f));
 }
 
 static void test_mv09_skeleton_e_mv10_wizard(void) {
-  /* MV-09 crossfade + focus lock */
+  /* MV-09: resposta em menos de 200 ms nao mostra esqueleto nem fusao */
   HubSkeletonAnim sk;
   hubSkeletonReset(&sk);
+  uint32_t g0 = hubSkeletonAbrir(&sk, 100u);
+  hubSkeletonAtualizar(&sk, 0.016f, 299u, 0);
+  assert(hubSkeletonFocoBloqueado(&sk) && nearf(hubSkeletonAlfaEsqueleto(&sk), 0.0f, 0.001f));
+  assert(hubSkeletonAceitar(&sk, g0) == 1);
+  hubSkeletonAtualizar(&sk, 0.016f, 299u, 0);
+  assert(!hubSkeletonFocoBloqueado(&sk) && nearf(hubSkeletonAlfaConteudo(&sk), 1.0f, 0.001f));
+
+  /* Resposta lenta: aparece aos 200 ms e troca por fusao assim que chega */
   uint32_t g = hubSkeletonAbrir(&sk, 500u);
+  hubSkeletonAtualizar(&sk, 0.016f, 700u, 0);
   assert(hubSkeletonFocoBloqueado(&sk) == 1);
   assert(nearf(hubSkeletonAlfaEsqueleto(&sk), 1.0f, 0.001f));
   assert(nearf(hubSkeletonAlfaConteudo(&sk), 0.0f, 0.001f));
   assert(hubSkeletonAceitar(&sk, g) == 1);
-  hubSkeletonAtualizar(&sk, 0.050f, 750u, 0); /* 250 ms < 300 ms */
-  assert(hubSkeletonFocoBloqueado(&sk) == 1);
-  hubSkeletonAtualizar(&sk, 0.050f, 800u, 0); /* 300 ms: reveals & fades 50/200 */
+  hubSkeletonAtualizar(&sk, 0.050f, 710u, 0); /* fades 50/200 */
   assert(hubSkeletonFocoBloqueado(&sk) == 0);
   assert(nearf(hubSkeletonAlfaConteudo(&sk), 0.25f, 0.01f));
   assert(nearf(hubSkeletonAlfaEsqueleto(&sk), 0.75f, 0.01f));
@@ -494,6 +493,7 @@ static void test_mv09_skeleton_e_mv10_wizard(void) {
 
   /* MV-09 reduced: 120 ms linear crossfade */
   uint32_t g2 = hubSkeletonAbrir(&sk, 1000u);
+  hubSkeletonAtualizar(&sk, 0.016f, 1250u, 1);
   assert(hubSkeletonAceitar(&sk, g2) == 1);
   hubSkeletonAtualizar(&sk, 0.030f, 1300u, 1);
   assert(nearf(hubSkeletonAlfaConteudo(&sk), 0.25f, 0.01f));
@@ -857,7 +857,10 @@ static void test_regras_marketplace(void) {
 
 static void test_regras_picker(void) {
   AioPresetOption opt;
+  static char vals[12][AIO_CHOICE_VAL], lbls[12][AIO_CHOICE_ROT];
   memset(&opt, 0, sizeof opt);
+  opt.choices = vals;
+  opt.choiceLabels = lbls;
   opt.required = 1;
   opt.hasMax = 1;
   opt.maxVal = 2.0;

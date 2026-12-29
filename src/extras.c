@@ -170,6 +170,9 @@ int extras_nota(int fonte) {
   // some ja no primeiro ajuste, sem esperar o titulo ser reaberto.
   if (fonte < 0 || fonte >= EX_NFONTES) return 0;
   if (!ajustes_mdblist_fonte(fonte)) return 0;
+  // As quatro ultimas so aparecem para quem as ligou — tambem na LEITURA, para
+  // a fonte ligada com o titulo ja carregado aparecer sem nova consulta.
+  if (fonte >= EX_METAUSER && !ajustes_nota_titulo(fonte)) return 0;
   return notas[fonte];
 }
 const char *extras_fonte_marca(int fonte) {
@@ -864,6 +867,9 @@ static int fonteDe(const char *fonte) {
   if (!fonte || !fonte[0]) return -1;
   for (k = 0; k < EX_NFONTES; k++)
     if (!strcmp(fonte, FONTE[k])) return k;
+  // Na lista `ratings` o Popcornmeter vem como "popcorn"; "audience" e so o nome
+  // do provedor no POST /rating. Sem isto a nota do publico era descartada.
+  if (!strcmp(fonte, "popcorn")) return EX_AUDIENCE;
   return -1;
 }
 
@@ -918,7 +924,7 @@ static int aplicarMdblist(const char *id, const char *corpo, long tmdbId,
       f = fonteDe(fonte);
       if (f < 0) continue;
       if (pedidas) (*pedidas)++;
-      if (f >= EX_METAUSER && !ajustes_nota_titulo(f)) continue;
+      // Ja veio na resposta: fica guardada, e extras_nota decide se mostra.
       v = js_num(p, fim, "score", -1.0);
       if (v < 0.0) v = js_num(p, fim, "value", -1.0);
       if (v < 0.0) v = js_num(p, fim, "rating", -1.0);
@@ -3313,7 +3319,10 @@ void extras_shot_filme(const char *id, const ExShotFilme *f) {
 //      (ajustes_nota_titulo), um POST por fonte, como extras.c faz.
 // Cada passo publica ao terminar; quem desenha mostra o que ja chegou.
 #define EXR_CACHE 16
-typedef struct { char id[24]; int serie; ExResumo r; } ExrVaga;
+// `mdb`: tudo o que a resposta do MDBList trouxe, ligado ou nao. O ajuste vale na
+// leitura (extras_resumo_obter): filtrar aqui deixava a fonte recem-ligada sem
+// nota ate a vaga ser reciclada, porque um resumo `pronto` nao e pedido de novo.
+typedef struct { char id[24]; int serie; ExResumo r; int mdb[EX_NFONTES]; } ExrVaga;
 static ExrVaga exrCache[EXR_CACHE];
 static int exrProx;
 static char exrPedido[24];
@@ -3426,7 +3435,7 @@ static void *lacoResumo(void *ignorado) {
             fim = js_fim(p);
             if (!js_texto(p, fim, "source", fonte, sizeof fonte)) continue;
             f = fonteDe(fonte);
-            if (f < 0 || !ajustes_nota_titulo(f) || !ajustes_mdblist_fonte(f)) continue;
+            if (f < 0) continue;
             pthread_mutex_lock(&exrTrava);
             { ExrVaga *g = exrVaga(id, 0);
               if (exrGer != exrFeita || !nv_perfil_sessao_atual(sessao)) { cortado = 1; pthread_mutex_unlock(&exrTrava); break; }
@@ -3439,9 +3448,9 @@ static void *lacoResumo(void *ignorado) {
             if (v < 0.0) continue;
             cru = nf_cru(f, v);
             pthread_mutex_lock(&exrTrava);
-            if (nv_perfil_sessao_atual(sessao)) { ExrVaga *g = exrVaga(id, 1); g->r.cru[f] = cru; }
+            if (nv_perfil_sessao_atual(sessao)) { ExrVaga *g = exrVaga(id, 1); g->mdb[f] = cru; }
             pthread_mutex_unlock(&exrTrava);
-            if (f == EX_IMDB && nv_perfil_sessao_travar(sessao)) {
+            if (f == EX_IMDB && ajustes_nota_titulo(f) && nv_perfil_sessao_travar(sessao)) {
               imdbnota_publicar(id, cru);
               nv_perfil_sessao_destravar();
             }
@@ -3504,7 +3513,12 @@ int extras_resumo_obter(const char *imdb, ExResumo *saida) {
   if (!id[0] || !saida) return 0;
   pthread_mutex_lock(&exrTrava);
   { ExrVaga *v = exrVaga(id, 0);
-    if (v) { *saida = v->r; ok = 1; } }
+    if (v) {
+      *saida = v->r; ok = 1;
+      // O Trakt da propria API (passo 1) vale mais que o do MDBList.
+      for (k = 0; k < EX_NFONTES; k++)
+        if (v->mdb[k] && ajustes_nota_titulo(k) && !(k == EX_TRAKT && saida->cru[k])) saida->cru[k] = v->mdb[k];
+    } }
   pthread_mutex_unlock(&exrTrava);
   // O que a pessoa escondeu em Ajustes > MDBList some na LEITURA, como em
   // extras_nota.

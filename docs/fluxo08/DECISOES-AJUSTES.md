@@ -1,6 +1,6 @@
 # Ajustes na TV · decisões
 
-Fluxo 08, rodada 2. PR #1385 (`feat/fluxo08-ajustes-colunas` → `integracao/2.1`), por cima do #1344. Atualizado em 25/12/2026.
+Fluxo 08, rodada 2. PR #1385 (`feat/fluxo08-ajustes-colunas` → `integracao/2.1`), por cima do #1344. Atualizado em 27/12/2026.
 
 **Como usar.** Quando este documento e uma prancha ou spec antiga discordarem, vale este. Mudou uma decisão? Edite o item, diga o que ele substitui e ponha a data. Não apague o motivo.
 
@@ -91,7 +91,7 @@ A cena pede `c->sobe = 1` e usa `tfSubir`, o mesmo código das páginas. Duas te
 ## 6. Imagens
 
 - I1. Os cartões de "O que o Nuvio faz?" usam cenas 3D geradas, todas com a mesma direção de arte e sem texto. (Dono)
-- I2. **19 de 22 prontas.** Faltam `cor`, `legenda-silenciar` e `pausa`, que usam o desenho antigo.
+- I2. **22 de 22 prontas.** Em 27/12/2026, os cartões `cor`, `legenda-silenciar` e `pausa` receberam imagens de 1024 × 556 em `deploy/app/art/ajustes/tour`.
 - I3. O modelo é o de imagem do Gemini, para manter o conjunto. A OpenAI fica de reserva. (Recomendação)
 - I4. O dono gera e escolhe as próximas, menus incluídos, pelo catálogo. O que muda conforme o valor escolhido tende a ficar como prévia viva: imagem fixa perderia isso.
 - I5. Imagem nova **não entra sozinha no app**: precisa ser recortada, posta no código e conferida.
@@ -140,7 +140,7 @@ Prompts dos 22 cartões: `images/ajustes-tour/PROMPTS.md`.
 **Trabalho que falta**
 
 - [ ] Ver e medir em TV real. **Nada deste PR foi conferido em TV.** Meta: p95 ≤ 16,7 ms e p99 ≤ 33,3 ms.
-- [ ] As três imagens de I2 e as que saírem do catálogo.
+- [x] As três imagens de I2 foram conferidas no tour nativo em 27/12/2026.
 - [ ] Gravações, Acertar a miniatura, Gerenciar add-ons, PIN e os avisos de sem internet que restam.
 - [ ] Estilo do foco no resto do app (Biblioteca, título, Guia). Em outro PR, depois da branch do player.
 - [ ] Trazer da branch do player as 29 traduções do Estilo do foco.
@@ -182,3 +182,10 @@ Os três primeiros e o `DECISOES.md` ficam na pasta de trabalho, fora do reposit
 - Samsung e iPhone não têm a biblioteca: o menu não aparece.
 - O aviso de pendrive novo não muda nada sozinho. Procurar o pendrive grava uma prova nele; por isso só se procura quando a lista de discos montados muda.
 - Ajustes travados: página inteira, sem os Ajustes por trás. A conferência é a mesma de `ajustes_ux_perfil.inc`. Ela não abre o teclado do app, que escondido engoliria as teclas.
+
+## Conta e serviços e conexão ao Plex (27/12/2026)
+
+- A confirmação de saída começa em “Continuar conectado”. O banner mostra o perfil ativo e só confirma sincronização após um ciclo aplicado a esse perfil, sem pendências.
+- “Padrão do aplicativo” indica que não há endereço personalizado. O campo de edição recebe só o endereço gravado pela pessoa. O botão de restauração e o campo vazio removem essa preferência e preservam o endereço fornecido pela build.
+- Se a rede falhar antes de o Plex emitir um código, a tela tenta novamente ao detectar o retorno da conexão. Se não houver outro tráfego, aguarda 5, 15, 30 e depois 60 segundos entre tentativas. Mudar de tela cancela a espera. A seleção de outra ação suspende a tentativa. Um código já exibido ou expirado continua exigindo ação manual.
+- As 38 mensagens de Perfil e serviços e as duas novas mensagens de servidor e reconexão têm tradução nas 30 tabelas. A validação automática confere as tabelas, sem revisão linguística por falantes de cada idioma.

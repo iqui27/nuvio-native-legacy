@@ -11,6 +11,7 @@ static int psPag;                      // a pagina mostrada (1..), fica ate sair
 static float psL, psLV, psRol, psRolV; // 0 = colunas, 1 = pagina; a rolagem
 static float psP[4], psPV[4];          // a placa
 static int psPlacaOk, psAjuda, psDuv, psLink;   // respostas abertas; o foco num link sem opcao
+static int psCompararFoco;
 static int psItemDe(int op) { int i; for (i = 0; op >= 0 && i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == op) return i; return -1; }
 // Escondida so porque a chave do cabecalho esta desligada: aparece, e OK liga as duas.
 static int psEspera(int op) { int i = psItemDe(op); return i >= 0 && ajOpcaoDisponivel(op) && !visivelSemMais(i) && visivelSemMaisDep(i, 1); }
@@ -79,20 +80,35 @@ static float psTexto(TxtEstilo e, const char *s, float x, float y, float w, floa
   return txt_bloco_corta_bruto(AJ_TEXTO(e), s, 243, 242, 239, x, y, w, lh, a, linhas);
 }
 // O botao que pede confirmacao escreve o pedido nele mesmo.
-static const char *psRotBotao(const PsItem *it, int op) { const char *s = op >= 0 && sairArmado == op ? ajEstadoAcao(op) : NULL; return s && s[0] ? s : i18n(it->a); }
+static const char *psRotBotao(const PsItem *it, int op) { const char *s = op >= 0 && op != AJ_SAIR && sairArmado == op ? ajEstadoAcao(op) : NULL; return s && s[0] ? s : i18n(it->a); }
 // Posiciona tudo. Devolve quantos; `alt` = a altura do conteudo.
 static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
   const PsPagina *p = psPg(pag);
   float y = 158.0f, Wi = W - 80.0f, wl = Wi, x;
   int n = 0, i, j, k, dir = 0, menu = psMenu();
   for (i = 0; i < PS_IT_N && p->it[i].t; i++) if (p->it[i].t == PS_DICA || p->it[i].t == PS_EX || p->it[i].t == PS_VIT) dir = 1;
+  int perfil = !strcmp(p->peca, "perfil");
+  if (perfil) y = 252.0f;
   if (dir) wl = (Wi - 28.0f) * 0.5f;
   if (p->chave >= 0 && psTem(p->chave)) al[n++] = (PsAl){ NULL, p->chave, W - 40.0f - 430.0f, 36.0f, 430.0f, 60.0f, 0 };
   for (i = 0; i < PS_IT_N && p->it[i].t; i = j) {
     int t = p->it[i].t, q[PS_IT_N], nq = 0;
     float g = t == PS_CARTAO ? 18.0f : t == PS_PASSO ? (lgPeca(pag, "tailnet") ? 4.0f : 28.0f) : 12.0f, h = t == PS_CARTAO ? cartH : t == PS_FOTO ? 134.0f : t == PS_CAMPO ? 84.0f : t == PS_LINHA ? (lgEh(pag) ? 70.0f : 80.0f) : t == PS_FUNC ? 62.0f : t == PS_BOTAO ? 58.0f : t == PS_SUB ? 34.0f : t == PS_PASSO ? 92.0f : 34.0f;
     for (j = i; j < PS_IT_N && p->it[j].t == t; j++) if (t == PS_SUB || t == PS_PASSO || t == PS_NOTA || psOpDe(&p->it[j]) != -1) q[nq++] = j;
+    if (t == PS_VOTOS) {
+      al[n++] = (PsAl){ &p->it[i], -1, 40, y, wl, 340, 0 };
+      y += 370;
+      continue;
+    }
     if (t == PS_DICA || t == PS_EX || t == PS_VIT || !nq) continue;
+    if (perfil && (t == PS_PERFIL || t == PS_SYNC || t == PS_BOTAO)) {
+      float btn = psTem(AJ_SAIR) ? fminf(0.38f * wl, txt_largura(AJ_TEXTO(TXT_G21B), i18n("Sair da conta")) + 92.0f) : 0;
+      const PsItem *it = &p->it[i];
+      if (t == PS_PERFIL) al[n++] = (PsAl){ it, it->op, 56, 60, 140, 144, 0 };
+      else if (t == PS_SYNC) al[n++] = (PsAl){ it, it->op, 198, 60, wl - btn - 208, 144, 0 };
+      else al[n++] = (PsAl){ it, it->op, W - 70 - btn, 103, btn, 58, 0 };
+      continue;
+    }
     if (t == PS_SUB) {   // titulo de um grupo que esta TV nao tem
       int m, tem = 0;
       for (m = j; m < PS_IT_N && p->it[m].t == p->it[j].t; m++) if (psOpDe(&p->it[m]) != -1 || p->it[m].t == PS_NOTA || p->it[m].t == PS_PASSO) tem = 1;
@@ -134,6 +150,10 @@ static int psMontar(int pag, float W, PsAl *al, float *alt) {
   sobra = c[2].h - 28.0f - *alt;
   if (sobra != 0) n = psMontarH(pag, W, al, alt, 300.0f + triClamp(sobra, -60.0f, 72.0f));
   d = c[2].h - 28.0f - *alt;
+  if (d > 0 && n && al[n - 1].it && al[n - 1].it->t == PS_NOTA && lgPeca(pag, "perfil")) {
+    al[n - 1].y += d + 14;
+    *alt += d;
+  }
   if (d > 0 && n > 1 && !lgEh(pag) && al[n - 1].it && al[n - 1].it->t == PS_LINHA && al[n - 1].y > 420.0f) {
     float y = al[n - 1].y;
     for (i = n - 1; i >= 0 && al[i].it && al[i].it->t == PS_LINHA && al[i].y >= y - 1; i--) al[i].y += d;
@@ -155,17 +175,59 @@ static void psFocar(const PsAl *a) {
   else if (a->op >= 0) { int i = psItemDe(a->op); psLink = 0; if (i >= 0) { triSubmenu = psMenu(); focar(i); } }
   else psLink = a->op;
 }
+// Uma coluna por serviço. Só oferecer conexão para uma conta ainda desligada.
+static int psCompararAcoes(int ops[3]) {
+  int n = 0;
+  if (psTem(AJ_TRAKT) && !pgVincConectado(AJ_TRAKT)) ops[n++] = AJ_TRAKT;
+  if (psTem(AJ_SIMKL) && !pgVincConectado(AJ_SIMKL)) ops[n++] = AJ_SIMKL;
+  ops[n++] = -1;
+  return n;
+}
+static void psDuvidaFocar(int i, int b) {
+  (void)b;
+  if (psDuv == i || PS_DUVIDAS[i].de != psAjuda) return;
+  r2CascDir = i > psDuv ? 1 : -1;
+  psDuv = i;
+  r2Casc = r2CascV = 0;
+}
+static void psAjudaFechar(void) { psAjuda = 0; r2Casc = r2CascV = 0; }
 static int psEvento(SDL_Keycode k) {
   PsAl al[PS_AL_N];
   float alt, ms = 1e9f;
   int n, f, i, m = -1, dx = 0, dy = 0;
   if (psAjuda) {
-    int de = 0, ate = 0, t = (int)(sizeof PS_DUVIDAS / sizeof *PS_DUVIDAS);
-    while (de < t && PS_DUVIDAS[de].de != psAjuda) de++;
-    for (ate = de; ate < t && PS_DUVIDAS[ate].de == psAjuda; ) ate++;
-    if (uxVoltar(k) || k == SDLK_LEFT) { psAjuda = 0; r2Casc = r2CascV = 0; return 1; }
-    if (k == SDLK_DOWN) { if (psDuv + 1 < ate) { psDuv++; r2Casc = r2CascV = 0; r2CascDir = 1; } else r2Bater(1); }
-    if (k == SDLK_UP) { if (psDuv > de) { psDuv--; r2Casc = r2CascV = 0; r2CascDir = -1; } else r2Bater(-1); }
+    if (psAjuda == PS_AJ_TRAKT) {
+      int ops[3], total = psCompararAcoes(ops);
+      if (psCompararFoco >= total) psCompararFoco = total - 1;
+      if (uxVoltar(k)) psAjudaFechar();
+      else if (k == SDLK_LEFT && psCompararFoco > 0) psCompararFoco--;
+      else if (k == SDLK_RIGHT && psCompararFoco + 1 < total) psCompararFoco++;
+      else if (uxOk(k)) {
+        int op = ops[psCompararFoco];
+        psAjudaFechar();
+        if (op >= 0) {
+          psLink = 0;
+          focar(psItemDe(op));
+          return 0;   // mesmo OK do cartão, inclusive autorização e QR
+        }
+      }
+      return 1;
+    }
+    if (uxVoltar(k) || k == SDLK_LEFT) psAjudaFechar();
+    else if (k == SDLK_UP || k == SDLK_DOWN) {
+      int passo = k == SDLK_DOWN ? 1 : -1;
+      int fim = (int)(sizeof PS_DUVIDAS / sizeof *PS_DUVIDAS);
+      for (i = psDuv + passo; i >= 0 && i < fim && PS_DUVIDAS[i].de != psAjuda; i += passo) {}
+      if (i >= 0 && i < fim) psDuvidaFocar(i, 0);
+      else r2Bater(passo);
+    }
+    return 1;
+  }
+  if (uxOk(k) && psLink == PS_PADRAO) {
+    if (lgPeca(psQuer(), "servidor") && psTem(AJ_NUVIO_BACKEND_URL)) {
+      if (nvbackend_definir_url("")) uxNotificar("Ajuste salvo nesta TV.");
+      else uxNotificar("Não foi possível salvar. O valor anterior foi mantido.");
+    }
     return 1;
   }
   n = psMontar(psQuer(), psLarg(), al, &alt); f = psFoco(al, n);
@@ -189,8 +251,13 @@ static int psEvento(SDL_Keycode k) {
   if (lgEvento(k)) return 1;
   if (uxOk(k) && psLink <= CL_LINHA) { clGerir(CL_LINHA - psLink); return 1; }
   if (uxOk(k) && psLink) {
+    psCompararFoco = 0;
+    if (psLink != PS_AJ_TRAKT) {
+      int fim = (int)(sizeof PS_DUVIDAS / sizeof *PS_DUVIDAS);
+      for (psDuv = 0; psDuv < fim && PS_DUVIDAS[psDuv].de != psLink; psDuv++) {}
+      if (psDuv == fim) return 1;
+    }
     psAjuda = psLink;
-    for (psDuv = 0; PS_DUVIDAS[psDuv].de != psAjuda; ) psDuv++;
     r2Casc = r2CascV = 0; r2CascDir = 1; return 1;
   }
   k = pgPnSeta(k);
@@ -233,6 +300,7 @@ static void psAtualizar(float dt, int red, int abrindo) {
       psEntrou = 0;
       {
         for (i = 0; i < n; i++) if (al[i].it && psFocavel(&al[i])) {
+          if (al[i].it->t == PS_PERFIL || al[i].it->t == PS_SYNC || al[i].op == AJ_SAIR) continue;
           if (bom < 0) bom = i;
           if (al[i].it->t == PS_CARTAO && al[i].op >= 0) { if (al[bom].it->t != PS_CARTAO) bom = i; psEstado(al[i].op, &l); if (l) { bom = i; break; } }
         }
@@ -255,7 +323,7 @@ static void psPontFoco(int i, int b) {
   float alt;
   int n = psQuer() ? psMontar(psQuer(), psLarg(), al, &alt) : 0;
   (void)b;
-  if (i < n && psFocavel(&al[i])) { if (r2Nivel() < 3 && r2Menu(focoItem)) triSubEntrar(focoItem); psFocar(&al[i]); }
+  if (!perguntaSair() && i >= 0 && i < n && psFocavel(&al[i])) { if (r2Nivel() < 3 && r2Menu(focoItem)) triSubEntrar(focoItem); psFocar(&al[i]); }
 }
 // Voltar com a conta em edicao na pagina: fecha a edicao e fica no mesmo campo.
 static int psFecharForm(void) {
@@ -283,12 +351,17 @@ static void psMarca(const PsItem *it, float x, float y, float z, float a) {
     txt_desenhar_alpha(l, x + (z - l.w) * 0.5f, y + (z - l.h) * 0.5f, a);
   }
 }
+static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a);
+#include "ajustes_r2_ilustracoes.inc"
 static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
   const PsItem *it = al->it;
   int t = it ? it->t : PS_FUNC, lig = 0, forte = foco > 0.5f;
   float yc = r.y + r.h * 0.5f;
   const char *est = al->op >= 0 ? psEstado(al->op, &lig) : "";
-  if (t == PS_CARTAO) {
+  if (t == PS_PERFIL) psAvatar(r, a);
+  else if (t == PS_SYNC) psIdentidade(r, foco, a);
+  else if (t == PS_VOTOS) psVotos(r, a);
+  else if (t == PS_CARTAO) {
     acCorFunda(r, 26.0f / r.h, it->cor, foco, a);
     psMarca(it, r.x + 26.0f, r.y + 26.0f, 52.0f, a);
     { int marca = !it->ic || strncmp(it->ic, "aj_", 3);   // nome de marca nao se traduz
@@ -317,19 +390,20 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     ajIcone(t == PS_CAMPO && forte ? "aj_pencil-line" : lgIcone(al->op) ? lgIcone(al->op) : "aj_chevron-right", r.x + r.w - 46.0f, yc - 11.0f, 22.0f, (0.45f + 0.5f * foco) * a);
   } else if (t == PS_BOTAO) {
     const char *rb = psRotBotao(it, al->op);
-    TxtLinha l = forte ? txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, GFX_TOK_BYTES(foco_tinta()), 255) : txt_linha_bruta(AJ_TEXTO(TXT_G21B), rb, AJ_TX);
+    TxtLinha l = txt_linha_corta_bruta(AJ_TEXTO(TXT_G21B), rb, GFX_TOK_BYTES(forte ? foco_tinta() : NV_C_GLASS_FG), 255, r.w - 76);
     ajNeutro(r, 18.0f, 0.08f, AJ_CHIP_SOL, a);
     if (foco > 0.01f) foco_papel(r, 18, foco * a);
     gfx_icone((GfxRect){ r.x + 26.0f, yc - 11.0f, 22.0f, 22.0f }, it->ic, GFX_TOK_RGB(forte ? foco_tinta() : NV_C_GLASS_FG), a);
     txt_desenhar_alpha(l, r.x + 60.0f, yc - l.h * 0.5f, a);
   } else if (t == PS_FUNC) {
-    if (it || al->y > 120.0f) acNeutraFunda(r, 18.0f / r.h, (1.0f - foco) * a);
+    if ((it || al->y > 120.0f) && !lgPeca(psPag, "perfil")) acNeutraFunda(r, 18.0f / r.h, (1.0f - foco) * a);
     r2Perto = foco;
     r2Linha(psItemDe(al->op), r, forte, 0, a);
     r2Perto = -1;
   } else if (t == PS_SUB) {
-    TxtLinha l = ajTxt(TXT_AJ_16B, it->a);
-    txt_desenhar_alpha(l, r.x, r.y + 14.0f, 0.55f * a);
+    int perfil = lgPeca(psPag, "perfil");
+    TxtLinha l = ajTxt(perfil ? TXT_G23B : TXT_AJ_16B, it->a);
+    txt_desenhar_alpha(l, r.x, yc - l.h * 0.5f, (perfil ? 1.0f : 0.55f) * a);
   } else if (t == PS_PASSO) {
     char num[8];
     TxtLinha l;
@@ -351,10 +425,11 @@ static void psCabecalho(GfxRect b, const char *tit, const char *res, float w, fl
   psTexto(TXT_AJ_TEXTO, i18n(res), b.x + 40.0f, b.y + 98.0f, w, 28.0f, 0.72f * a, 1);
 }
 static void psAjudaDesenhar(GfxRect b, float a) {
+  if (psAjuda == PS_AJ_TRAKT) { psComparar(b, a); return; }
   const PsDuvida *d = &PS_DUVIDAS[psDuv];
   float y = b.y + 158.0f, x = b.x + 40.0f + 452.0f, w = b.w - 40.0f - 452.0f - 40.0f, dx, dy, la;
   int i, k = 0;
-  psCabecalho(b, i18n(psAjuda == PS_AJ_DEBRID ? "Ajuda com debrid" : psAjuda == PS_AJ_IPTV ? "Qual destas parece a sua?" : psAjuda == PS_AJ_TRAKT ? "Trakt ou Simkl?" : psAjuda == PS_AJ_CEL ? "Dúvidas sobre o celular" : "Ajuda com servidores pessoais"), psAjuda == PS_AJ_DEBRID ? "Entenda antes de assinar. O Nuvio funciona sem nenhum destes serviços." : psAjuda == PS_AJ_IPTV ? "Compare com a mensagem que o provedor mandou." : "Respostas curtas, na ordem em que as dúvidas aparecem.", b.w - 80.0f, a);
+  psCabecalho(b, i18n(psAjuda == PS_AJ_DEBRID ? "Ajuda com debrid" : psAjuda == PS_AJ_IPTV ? "Qual destas parece a sua?" : psAjuda == PS_AJ_CEL ? "Dúvidas sobre o celular" : "Ajuda com servidores pessoais"), psAjuda == PS_AJ_DEBRID ? "Entenda antes de assinar. O Nuvio funciona sem nenhum destes serviços." : psAjuda == PS_AJ_IPTV ? "Compare com a mensagem que o provedor mandou." : "Respostas curtas, na ordem em que as dúvidas aparecem.", b.w - 80.0f, a);
   for (i = 0; i < (int)(sizeof PS_DUVIDAS / sizeof *PS_DUVIDAS); i++) {
     GfxRect r = { b.x + 28.0f, y + 70.0f * (float)k, 420.0f, 64.0f };
     if (PS_DUVIDAS[i].de != psAjuda) continue;
@@ -363,17 +438,27 @@ static void psAjudaDesenhar(GfxRect b, float a) {
     r2Rotulo(i18n(PS_DUVIDAS[i].q), i == psDuv, r.x + 22.0f, r.y + 32.0f, r.w - 40.0f, (i == psDuv ? 1.0f : 0.82f) * r2Apaga(R2A_DUV, 1, fo, R2A_LINHA) * a);
     if (fo) gfx_sem_transformar();
     r2Tinta = 0;
+    if (triNavPonteiroLivre()) ponteiro_alvo_faixa(r.x, r.y, r.w, r.h, b.y, b.y + b.h, psDuvidaFocar, NULL, i, 0);
     k++;
   }
   r2CascE = r2Casc; r2CascDy = NV_MV_ENTRA_Y;
   acCartaoDes((GfxRect){ x, y, w, b.h - 198.0f }, AC_NEUTRO, a);
   la = r2CascLinha(0, &dx, &dy) * a;
-  gfx_cor((GfxRect){ x + 36.0f, y + 36.0f + dy, 64.0f, 64.0f }, 0.3f, 1, 1, 1, 0.09f * la);
-  ajIcone(d->ic, x + 52.0f, y + 52.0f + dy, 32.0f, la);
-  { float yy = y + 128.0f;
+  { float yy = y + 30.0f;
+    int diagrama = (psAjuda == PS_AJ_SRV || psAjuda == PS_AJ_DEBRID) &&
+                   (!psDuv || PS_DUVIDAS[psDuv - 1].de != psAjuda);
+    if (!diagrama) {
+      gfx_cor((GfxRect){ x + 36.0f, y + 36.0f + dy, 64.0f, 64.0f }, 0.3f, 1, 1, 1, 0.09f * la);
+      ajIcone(d->ic, x + 52.0f, y + 52.0f + dy, 32.0f, la);
+      yy = y + 128.0f;
+    }
     yy += psTexto(TXT_G30B, i18n(d->q), x + 36.0f, yy + dy, w - 72.0f, 38.0f, la, 2) + 12.0f;
     la = r2CascLinha(2, &dx, &dy) * a;
     yy += psTexto(TXT_AJ_TEXTO, i18n(d->r), x + 36.0f, yy + dy, w - 72.0f, 31.0f, 0.8f * la, 4) + 26.0f;
+    if (diagrama) {
+      psDiagrama(x+32, yy+dy, w-64, psAjuda == PS_AJ_SRV, la);
+      yy += 200;
+    }
     for (i = 0; i < 4 && d->l[i]; i++) {
       float h;
       la = r2CascLinha(3 + i, &dx, &dy) * a;
@@ -402,8 +487,11 @@ static void psDesenhar(GfxRect b, float viva, float a) {
   b.w = psLarg();   // o conteudo ja nasce na largura final; a coluna que abre o descobre
   if (psAjuda && ativa) { psAjudaDesenhar(b, 1); gfx_recorte_voltar(ra); gfx_opacidade_grupo = gt; return; }
   n = psMontar(psPag, b.w, al, &alt); f = ativa ? psFoco(al, n) : -1;
-  { const ContaPerfil *cp = p->tit ? NULL : perfis_item(perfis_ativo());
-    psCabecalho((GfxRect){ b.x, dy, b.w, b.h }, p->tit ? i18n(p->tit) : cp && cp->nome[0] ? cp->nome : i18n("Perfil em uso"), p->res, b.w - 80.0f, 1); }
+  if (!strcmp(p->peca, "perfil")) {
+    GfxRect faixa = { b.x + 40, dy + 40, b.w - 80, 184 };
+    gfx_cor(faixa, 26.0f / faixa.h, 1, 1, 1, 0.045f);
+    gfx_luz_canto(faixa, 26.0f / faixa.h, 0, 0, faixa.w * 0.94f, GFX_TOK_RGB(NV_C_AVATAR_VIOLET), 0.28f);
+  } else psCabecalho((GfxRect){ b.x, dy, b.w, b.h }, i18n(p->tit), p->res, b.w - 80.0f, 1);
   r2CascE = r2Casc < 1 ? r2Casc : 1; r2CascDy = NV_MV_ENTRA_Y;
   for (i = 0; i < n; i++) {
     float dx, ddy, la = r2CascLinha(i, &dx, &ddy), perto = 0;
@@ -414,7 +502,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
       int t = al[i].it ? al[i].it->t : PS_FUNC;
       perto = r2FocoV(fo);
       r2Erguer(r, fo);
-      if (t != PS_CARTAO && t != PS_BOTAO && t != PS_FOTO) { r2PlacaDesenhar(r, perto); r2Tinta = r2TintaDe(perto); }
+      if (t != PS_CARTAO && t != PS_BOTAO && t != PS_FOTO && t != PS_VOTOS) { r2PlacaDesenhar(r, perto); r2Tinta = r2TintaDe(perto); }
     }
     if (psFocavel(&al[i])) la *= r2Apaga(R2A_PAG, f >= 0, fo, al[i].it && al[i].it->t == PS_CARTAO ? R2A_CARTAO : R2A_LINHA);
     psDesenharItem(&al[i], r, perto, la);
@@ -431,7 +519,7 @@ static void psDesenhar(GfxRect b, float viva, float a) {
       TxtLinha l = ajTxt(TXT_G23B, "Onde encontro isso?");
       acCartaoDes((GfxRect){ x, y, w, altura }, AC_NEUTRO, 1);
       ajIcone("aj_life-buoy", x + 30.0f, y + 32.0f, 26.0f, 1);
-      if (!ex) l = ajTxt(TXT_G23B, "Bom saber");
+      if (!ex) l = ajTxt(TXT_G23B, !strcmp(p->peca, "servidor") ? "Quando mudar" : "Bom saber");
       txt_desenhar_alpha(l, x + 70.0f, y + 45.0f - l.h * 0.5f, 1);
       y += 84.0f;
       if (ex) {

@@ -98,6 +98,8 @@ object NvExtra {
             val p = ExoPlayer.Builder(act)
                 .setLoadControl(load)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(act).setDataSourceFactory(http))
+                .setReleaseTimeoutMs(200)
+                .setDetachSurfaceTimeoutMs(200)
                 .build()
             s.player = p
             p.setVideoSurfaceView(sv)
@@ -159,9 +161,9 @@ object NvExtra {
         s.player?.let { p ->
             p.stop()
             p.clearVideoSurface()
-            // Soltar fora do fio principal: release() ja segurou o AudioFlinger
-            // por dezenas de segundos na TCL (ver NvPlayer).
-            Thread { p.release() }.start()
+            // O Media3 exige release() no looper do player; o prazo curto do
+            // builder evita segurar a tela na TCL (ver NvPlayer).
+            p.release()
         }
         s.player = null
         s.superficie?.let { (it.parent as? FrameLayout)?.removeView(it) }

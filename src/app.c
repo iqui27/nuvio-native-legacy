@@ -66,6 +66,7 @@
 #include "senseui.h"
 #include "avatar_kit.h"
 #include "avatar_store.h"
+#include "avatar_studio.h"
 #include "p8_veu.h"
 static GfxGrupo p8HomeGrupo;
 static float p8HomeVista;   // quanto da Home ja aparece atras da escolha de perfil
@@ -6073,6 +6074,7 @@ static void guiaComCanalNoAr(void) {
 }
 
 static void appAbrirTelaInicialPerfil(void) {
+  avatar_studio_liberar_previas();
   if (p8HomeVista < 0.002f) trocaCongelar();   // ja vinha surgindo atras da escolha
   tela = TELA_HOME;
   menu_definir_destino(MENU_INICIO);
@@ -6376,6 +6378,7 @@ static void dicaComparar(const char *imdb) {
 }
 
 int app_iniciar(const char *dirArte) {
+  juntosui_arte(dirArte);
   aioui_arte(dirArte);
   esportesui_recursos(dirArte);
   if (stream_foco_demorado != fonteEmFoco) focoAnterior = stream_foco_demorado;
@@ -7225,10 +7228,48 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
   return 1;
 }
 
+// O OK DO PERFIL ESPERA O BOTAO AFUNDAR (docs/motion/README.md: 130 ms). O apertar e
+// o soltar ficam guardados e saem juntos, na ordem. Outra tecla no meio solta os dois
+// na hora: nada se perde e quem digita rapido nao espera.
+static struct { SDL_Event e[2]; int n, soltando; Uint32 em; } okEspera;
+static int okEsperaAqui(void) {
+  if (ajustes_animacoes_reduzidas() || pn_fora || teclado_aberto() || ilha_modal_visivel() || menu_aberto() || player_aberto()) return 0;
+  if (conquistas_aviso_aberto() || conquistas_toque_proprio()) return 0;
+  return tela == TELA_PERFIL || tela == TELA_DIARIO || tela == TELA_SOCIAL || tela == TELA_CACA || pessoas_aberto() || grupoui_aberta();
+}
+static void okEsperaSoltar(void) {
+  int n = okEspera.n;
+  if (!n) return;
+  okEspera.n = 0; okEspera.soltando = 1;
+  for (int i = 0; i < n; i++) app_evento(&okEspera.e[i]);
+  okEspera.soltando = 0;
+}
+static int okEsperaPegar(const SDL_Event *e) {
+  int tecla = e->type == SDL_KEYDOWN || e->type == SDL_KEYUP;
+  int ok = tecla && (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT);
+  if (okEspera.soltando) return 0;
+  if (okEspera.n) {
+    if (ok && e->type == SDL_KEYDOWN && e->key.repeat) return 1;
+    if (ok && e->type == SDL_KEYUP && okEspera.n == 1) { okEspera.e[okEspera.n++] = *e; return 1; }
+    if (tecla || e->type == SDL_MOUSEBUTTONDOWN || e->type == SDL_WINDOWEVENT || e->type == SDL_APP_WILLENTERBACKGROUND) okEsperaSoltar();
+  }
+  if (!ok || e->type != SDL_KEYDOWN || e->key.repeat || !okEsperaAqui()) return 0;
+  okEspera.e[0] = *e; okEspera.n = 1; okEspera.em = SDL_GetTicks();
+  return 1;
+}
+
 void app_evento(const SDL_Event *e) {
-  teclaNotar(e);
-  if (e->type == SDL_KEYDOWN && !e->key.repeat &&
-      (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
+  // Letras no campo da sala precedem os atalhos globais do player.
+  if (e && juntosui_digitando() && (e->type == SDL_TEXTINPUT ||
+      (e->type == SDL_KEYDOWN && !(e->key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) &&
+       ((e->key.keysym.sym >= 32 && e->key.keysym.sym < 127) || e->key.keysym.sym == SDLK_BACKSPACE))) &&
+      juntosui_evento_sdl(e)) return;
+  if (!okEspera.soltando) {
+    teclaNotar(e);
+    if (e->type == SDL_KEYDOWN && !e->key.repeat &&
+        (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
+  }
+  if (okEsperaPegar(e)) return;
   if (e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_LEFT || e->key.keysym.sym == SDLK_RIGHT))
     modal21_botao_seta(e->key.keysym.sym == SDLK_LEFT ? -1 : 1);
   ilha_ciclo_evento(e);
@@ -10690,7 +10731,8 @@ void app_atualizar(float dt, Uint32 agora) {
 #if defined(NV_PLAYER_DEBUG) && (defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE))
   testeLocalPlayer(); testeTela();
 #endif
-  pn_toque_passo(pnOkEm && agora - pnOkEm < NV_MV_TOQUE_MS, dt, ajustes_animacoes_reduzidas());
+  if (okEspera.n && SDL_GetTicks() - okEspera.em >= NV_MV_TOQUE_MS) okEsperaSoltar();
+  pn_passo(pnOkEm && agora - pnOkEm < NV_MV_TOQUE_MS, dt, ajustes_animacoes_reduzidas());
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   Uint32 marcaUi = SDL_GetTicks();
 #endif
@@ -14005,8 +14047,10 @@ static void desenharTelas(Uint32 agora) {
         perfis_sessao_geracao() == perfilSessaoAplicada) {
       float homeVis = p8HomeVista = perfilsel_opacidade_home();
       if (homeVis > 0.002f) {
-        gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
-                        1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
+        // Com a arte da previa subindo por tras, a Home surge parada: dois
+        // movimentos juntos leriam como tremor.
+        float solta = perfilsel_leva_arte() ? 0.0f : 1.0f - homeVis;
+        gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, 1.0f + 0.045f * solta, 0.0f, 22.0f * solta);
         if (gfx_grupo_comecar(&p8HomeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, homeVis)) {
           home_desenhar(agora);
           gfx_grupo_terminar(&p8HomeGrupo, homeVis);
@@ -14139,6 +14183,7 @@ static void desenharTelas(Uint32 agora) {
     if (!registro_aberto()) recenviar_ilha();
     if (conquistas_aviso_aberto() && !celebracaoCoberta())
       plrilha_ceder_relogio();
+    juntosui_veu_falas();
     plrilha_desenhar(agora);
     playinfo_draw(agora);
     if (episodios_aberto() && sinopse_aberta()) sinopse_desenhar();
@@ -14737,6 +14782,7 @@ int app_central_pode(void) {
 }
 
 void app_encerrar(void) {
+  avatar_studio_liberar_previas();
   if (atomic_load(&celTarefa) != 0) celTarefaColher(0);
   conquistas_aviso_fechar();
   player_som_platina_encerrar();

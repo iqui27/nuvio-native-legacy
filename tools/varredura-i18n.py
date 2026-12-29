@@ -1088,6 +1088,8 @@ IGNORAR_POR_ARQUIVO = {
         "* · conversão",
     },
     # Nome da peca do inspetor (GRU/SUB, spec do Fluxo 08), nunca desenhado.
+    # Falas da cena de idiomas do Hub AIOStreams: cada uma ja esta no proprio idioma.
+    "src/aiohub_pecas.c": {"Tenemos que volver."},
     "src/ajustes_ux_tela.inc": {"destaque"},
     # Nome do arquivo da imagem de cada cartao do tour (art/ajustes/tour).
     "src/ajustes_ux_tour.inc": {
@@ -1105,7 +1107,8 @@ IGNORAR_POR_ARQUIVO = {
         "Página do título › Segurar OK em Reproduzir | Ajustes › Fontes e add-ons › Escolher a fonte ao reproduzir",
     },
     # Caminhos das artes no pacote.
-    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg"},
+    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg", "guia20/%s.png", "%s-logo", "andor",
+        "blade-runner-2049", "dune-part-two", "past-lives", "severance", "hero", "cristal"},
     # Preferências de fileiras do Sense, no disco (global e por perfil).
     "src/farol.c": {"sense-fileiras.txt", "sense-fileiras-p%d.txt"},
     # noticias.c: termo de busca enviado ao Google News em catala, nunca rotulo.
@@ -1178,11 +1181,11 @@ IGNORAR_POR_ARQUIVO = {
         re.sub(r"\s+", " ", v[k][i]).strip()
         for v in (json.loads((RAIZ / "tools/notas-filmes.json").read_text(encoding="utf-8")).values()
                   if (RAIZ / "tools/notas-filmes.json").exists() else ())
-        for k in ("intro", "look", "listen", "note") if k in v for i in ("pt", "en")
+        for k in ("intro", "look", "listen", "note", "why") if k in v for i in ("pt", "en")
     } | {   # creditos: nomes de pessoas
         n for v in (json.loads((RAIZ / "tools/notas-filmes.json").read_text(encoding="utf-8")).values()
                     if (RAIZ / "tools/notas-filmes.json").exists() else ())
-        for k in ("direcao", "musica", "fotografia") for n in v.get("ficha", {}).get(k, [])
+        for k in ("direcao", "musica", "fotografia") for n in (*v.get("ficha", {}).get(k, []), " · ".join(v.get("ficha", {}).get(k, [])))
     },
     # Nomes de bloco do medidor de tempo da UI (APP_TEMPO -> log [ritmo-ui]), nunca tela.
     "src/app.c": {

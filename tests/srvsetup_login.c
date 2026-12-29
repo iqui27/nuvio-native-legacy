@@ -60,10 +60,33 @@ static void semListaAbreOFormulario(void) {
   srvsetup_fechar();
 }
 
+static void retomadaPlex(void) {
+  opened = 1; provider = 0; change(CODE); code[0] = 0; selected = 1;
+  assert(!plexRetomar(100, PX_ERR_REDE, 1, 1));
+  assert(!plexRetomar(500, PX_ERR_REDE, 1, 1));
+  assert(plexRetomar(501, PX_ERR_REDE, 2, 0));
+  assert(!plexRetomar(502, PX_ERR_REDE, 2, 0));
+  assert(!plexRetomar(15501, PX_ERR_REDE, 2, 0));
+  assert(plexRetomar(15502, PX_ERR_REDE, 2, 0));
+  assert(!plexRetomar(15503, PX_ERR_AUTH, 2, 0));
+  assert(!plexRetomar(16000, PX_ERR_REDE, 2, 0));
+  selected = 2;
+  assert(!plexRetomar(22000, PX_ERR_REDE, 4, 0));
+  selected = 1; strcpy(code, "TEST");
+  assert(!plexRetomar(24000, PX_ERR_REDE, 4, 0));
+  code[0] = 0;
+  assert(!plexRetomar(25000, PX_ERR_EXPIRADO, 4, 0));
+  assert(!plexRetomar(26000, PX_ERR_REDE, 4, 0));
+  change(ADDRESS);
+  assert(!plexRetry.espera && !plexRetomar(33000, PX_ERR_REDE, 6, 0));
+  opened = 0;
+}
+
 int main(void) {
   srvTeste = 1;
   senhaNaoPassaDeUmLogin();
   semListaAbreOFormulario();
+  retomadaPlex();
   puts("srvsetup_login: PASS");
   return 0;
 }

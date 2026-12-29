@@ -56,12 +56,13 @@ typedef struct {
   int max;
   char titulo[128], poster[512], codigo[8];
   int espera;
+  int chatTv;         // 1 = o servidor aceita texto digitado na TV
   JsImpressao imp;
 } JsSala;
 
 typedef enum {
   JSM_NADA = 0, JSM_PONG, JSM_SALA, JSM_MEMBRO, JSM_AVISO, JSM_REACAO, JSM_FRASE, JSM_CHAT,
-  JSM_PEDIDO, JSM_PEDIR, JSM_RECUSADO, JSM_FIM, JSM_ERRO, JSM_AGUARDANDO, JSM_ACEITO, JSM_CELULAR
+  JSM_PEDIDO, JSM_PEDIR, JSM_RECUSADO, JSM_FIM, JSM_ERRO, JSM_AGUARDANDO, JSM_ACEITO, JSM_CELULAR, JSM_DIGITANDO
 } JsMsgTipo;
 
 // Uma mensagem recebida, ja lida. JSM_SALA preenche `sala`; JSM_MEMBRO, `membro`.
@@ -73,6 +74,7 @@ typedef struct {
   char nome[JSP_NOME];      // pedido, aviso de saida
   char av[256];             // pedido
   char txt[256];            // chat
+  int tv;                   // chat enviado pela TV
   int prazo, dur;           // aviso esperando (s), fim (s de sala)
   unsigned qrGen;           // geracao opcional ecoada em JSM_CELULAR (0 = legado)
   JsMembro membro;
@@ -92,6 +94,7 @@ int jsp_estado(char *b, size_t n, const char *st, int pct, double pos, double du
 // posicao; `ep` so para proximo; `valor` so para controle/espera (texto).
 int jsp_cmd(char *b, size_t n, const char *op, double pos, int seqBase, const char *ep, const char *valor);
 int jsp_simples(char *b, size_t n, const char *t, const char *k);    // reacao, frase, pedir
+int jsp_chat(char *b, size_t n, const char *txt);   // so com JsSala.chatTv
 int jsp_aceitar(char *b, size_t n, const char *quem, int ok);
 int jsp_sair(char *b, size_t n);
 // Pede o codigo curto do QR do celular (8 caracteres, uso unico, 10 min).

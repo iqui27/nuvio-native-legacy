@@ -5,6 +5,12 @@
 void nv_tpk40_etapa(const char *s) { (void)s; }
 #endif
 #include "../src/rede.c"
+#ifdef __APPLE__
+// The standalone Darwin test links rede.c without the optional diagnostics UI.
+void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) {
+  (void)segundo; (void)kbps; (void)esperaMs;
+}
+#endif
 static int result, noHandle, http, verifyPeer, verifyHost;
 static long timeoutMs, connectMs;
 static void *init(void) { return noHandle ? NULL : malloc(1); }
