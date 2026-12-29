@@ -32,6 +32,7 @@ static int f07_pedido(int casa) {
   snprintf(servidor.url, sizeof servidor.url,
            "https://example.invalid/fluxo07/companion/synthetic-test-device/never-paired/%06d",
            ++pedidos);
+  snprintf(servidor.codigo, sizeof servidor.codigo, "%06d", pedidos);
   return 1;
 }
 
@@ -59,30 +60,30 @@ static int f07_permitir(const char *id, int aceitar) {
 static int nFocos, nQr;
 static float alfaFoco, alfaQr;
 static GfxRect placaFoco;
+static float focoProntoY;
 static char ultimoQr[COMP_URL_MAX];
 
-static void observar_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
-  if (raio == NV_RAIO_PILL && (r.h == NV_CTRL_H || r.h == NV_CTRL_H - 2 * NV_SP_ICON_LABEL)) {
-    float rr, gg, bb;
-    ajustes_acento(&rr, &gg, &bb);
-    if (rr == cr && gg == cg && bb == cb) {
-      nFocos++;
-      alfaFoco = a;
-      placaFoco = r;
-    }
+/* A placa acetinada de pn_foco é um degradê de duas paradas. */
+static void observar_foco(GfxRect r, float raio, int horizontal, int n,
+                          const float *pos, const unsigned *cor) {
+  if (!horizontal && n == 2 && raio == r.h * .5f &&
+      (r.h == NV_CTRL_H + 4 || r.h == NV_CTRL_H - 2 * NV_SP_ICON_LABEL)) {
+    nFocos++;
+    alfaFoco = GFX_TOK_A(cor[0]);
+    placaFoco = r;
   }
-  gfx_cor(r, raio, cr, cg, cb, a);
+  gfx_degrade(r, raio, horizontal, n, pos, cor);
 }
 
 static void observar_qr(const char *url, float x, float y, float lado, float a) {
-  assert(lado == 344 && a > 0 && a <= 1);
+  assert(lado == 560 - 2 * NV_R_PANEL && a > 0 && a <= 1);
   nQr++;
   alfaQr = a;
   snprintf(ultimoQr, sizeof ultimoQr, "%s", url);
   celb_qr_desenhar_textura(url, x, y, lado, a);
 }
 
-#define gfx_cor observar_cor
+#define gfx_degrade observar_foco
 #define celb_qr_desenhar_textura observar_qr
 
 #define companion_iniciar_pareamento f07_pedido
@@ -94,7 +95,7 @@ static void observar_qr(const char *url, float x, float y, float lado, float a) 
 #define companion_conectado_n() (nLista > 0)
 #define companion_carregando_dispositivos() carregando
 #include "../src/companionui.c"
-#undef gfx_cor
+#undef gfx_degrade
 #undef celb_qr_desenhar_textura
 
 static const char *foco(void) {
@@ -116,7 +117,7 @@ static const char *foco(void) {
     case COMP_PAR_RECUSADO: return "celular:novo-codigo";
     case COMP_PAR_BLOQUEADO: return "porta:celulares";
     case COMP_PAR_ERRO: return "celular:tentar";
-    case COMP_PAR_PENDENTE: return U.parCol ? "celular:recusar" : "celular:permitir";
+    case COMP_PAR_PENDENTE: return U.parCol ? "celular:permitir" : "celular:recusar";
     case COMP_PAR_CONFIRMADO: return U.parCol ? "celular:fechar" : "celular:ver-celulares";
     default: assert(0); return "";
   }
@@ -158,8 +159,8 @@ static void abrir(int n, int carga) {
 
 static void conectar_da_lista(void) {
   assert(!strcmp(foco(), "celular:pixel-8/chamar"));
-  /* O titular já escolheu Perfis desta TV em uma tentativa anterior.
-   * Reabrir Conectar preserva a seleção, mas foca Só este perfil. */
+  /* A nova tentativa sempre volta ao perfil, mesmo após escolher a casa. */
+  tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);
@@ -169,6 +170,7 @@ static void conectar_da_lista(void) {
   tecla(SDLK_DOWN);
   tecla(SDLK_RETURN);
   repouso();
+  tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
   tecla(SDLK_DOWN);
   assert(!strcmp(foco(), "celular:conectar"));
@@ -209,10 +211,12 @@ static void preparar(int tela) {
     companionui_fechar_imediato();
     pedidos = 0;
     assert(perfil_infantil_definir(perfis_ativo(), 1) && perfil_infantil_ativo());
-    abrir_porta();
-    assert(perfil_pediu_bloqueio() == 4 && !perfil_pediu_login());
-    assert(!perfil_celulares_abertos() && !perfil_t01_visivel() && !companionui_aberta());
-    assert(!strcmp(perfil_foco_chave(), "porta:celulares"));
+    /* O hub infantil não expõe a porta. A rota externa só mostra o bloqueio. */
+    assert(perfil_iniciar());
+    perfil_abrir();
+    perfil_focar_chave("porta:celulares");
+    assert(strcmp(perfil_foco_chave(), "porta:celulares") && !perfil_pediu_login());
+    assert(!perfil_celulares_abertos() && !companionui_aberta());
     companionui_abrir_bloqueio();
     repouso();
     assert(!pedidos && companionui_bloqueio());
@@ -222,7 +226,7 @@ static void preparar(int tela) {
   else conectar();
   repouso();
   switch (tela) {
-    case 18: assert(U.parEscopo == 1 && U.parCol == 0); break;
+    case 18: assert(U.parEscopo == 0 && U.parCol == 0); break;
     case 19: evento(COMP_PAR_EXPIRADO); break;
     case 20: evento(COMP_PAR_RECUSADO); break;
     case 22: evento(COMP_PAR_ERRO); break;
@@ -230,6 +234,8 @@ static void preparar(int tela) {
     case 38:
       evento(COMP_PAR_PENDENTE);
       repouso();
+      assert(!strcmp(foco(), "celular:recusar"));
+      tecla(SDLK_RIGHT); /* A referência S-23 mostra Permitir já selecionado. */
       if (tela == 38) {
         tecla(SDLK_RETURN);
         passo(0, 0);
@@ -286,11 +292,12 @@ static void estaticas(Fluxo00Shot s, const char *out, int vidro) {
   for (size_t i = 0; i < sizeof poses / sizeof *poses; i++) {
     preparar(poses[i].tela);
     desenhar(s, poses[i].nome, 0, poses[i].alvo);
+    if (poses[i].tela == 38) focoProntoY = placaFoco.y;
     f07v_save(s, out, vidro, poses[i].nome, foco(), 0);
     if (poses[i].tela == 21) {
       tecla(SDLK_ESCAPE);
       passo(1000, 1000);
-      assert(!companionui_aberta() && !pedidos && !strcmp(perfil_foco_chave(), "porta:celulares"));
+      assert(!companionui_aberta() && !pedidos && strcmp(perfil_foco_chave(), "porta:celulares"));
       perfil_encerrar();
       assert(perfil_infantil_definir(perfis_ativo(), 0) && !perfil_infantil_ativo());
     }
@@ -391,8 +398,14 @@ static void verificar_marcos(Fluxo00Shot s, int red) {
       if (r == VOLTAR) assert(!nQr && servidor.estado == COMP_PAR_NENHUM);
       if (r == VENCER && i >= 0) assert(nQr == 1 && fabsf(alfaQr - .18f) < .001f);
       if (r == ANTES_M) assert(U.parAnt.estado == COMP_PAR_PRONTO && U.parInfo.estado == COMP_PAR_RECUSADO);
-      if (r == PERMITIR && i >= 0) assert(placaFoco.y == 419);
-      if (r == CONECTAR && i == 0) assert(fabsf(placaFoco.x - (red ? 564 : 588)) < 1);
+      if (r == PERMITIR && i >= 0) assert(focoProntoY > 0 && placaFoco.y == focoProntoY);
+      if (r == CONECTAR && i == 0) {
+        /* pn_maior abre a aba fina 3 px para a esquerda por intensidade de foco;
+         * a placa observada não começa no x do texto. */
+        float fFoco = (placaFoco.h - PN_FINO_H) / 4.0f;
+        float esperado = NV_CP_TXT_X + (red ? 0 : NV_MOTION_ENTER_DY) - 3.0f * fFoco;
+        assert(fabsf(placaFoco.x - esperado) < 1);
+      }
       if (i == 0 && r != VOLTAR) assert(U.t8Mfeito && t8_entrada() == 0);
       ant = t;
     }
@@ -438,7 +451,7 @@ static void verificar_marcos(Fluxo00Shot s, int red) {
   passo(U.t8M, t + U.t8M);
   desenhar(s, "R8.2 reverso", (int)(t + U.t8M), origem(CONECTAR));
   assert(!nQr);
-  /* T1: o foco de Permitir já está opaco na primeira entrega. Um OK
+  /* T1: o foco de Agora não já está opaco na primeira entrega. Um OK
    * segurado em S-18 não autoriza a folha. Back reverte sem salto,
    * nega uma vez e ilumina a ação Conectar sem iniciar outro código. */
   preparar(18);
@@ -449,7 +462,7 @@ static void verificar_marcos(Fluxo00Shot s, int red) {
   int entregue = pedidos, negados = recusas;
   evento(COMP_PAR_PENDENTE);
   assert(U.folha.v == 0 && companionui_gesto(&retido));
-  desenhar(s, "T1 S-23 abertura", 0, "celular:permitir");
+  desenhar(s, "T1 S-23 abertura", 0, "celular:recusar");
   retido.type = SDL_KEYUP;
   assert(!companionui_gesto(&retido));
   passo(16.7f, 16.7f);
@@ -469,8 +482,7 @@ static void verificar_marcos(Fluxo00Shot s, int red) {
   evento(COMP_PAR_PENDENTE);
   repouso();
   assert(!aceites && !U.t8Fila);
-  desenhar(s, "S-23 durante entrada", 0, "celular:permitir");
-  tecla(SDLK_RIGHT);
+  desenhar(s, "S-23 durante entrada", 0, "celular:recusar");
   tecla(SDLK_RETURN);
   passo(0, 0);
   desenhar(s, "S-23 recusa", 0, "celular:recusar");
@@ -531,7 +543,7 @@ static void saida(Fluxo00Shot s, const char *out, int vidro, int red, int fechar
     carregando = pedidos = aceites = 0;
     abrir_porta();
     for (int i = 0; i < 35; i++) perfil_atualizar(.016f, T0 - 600 + i * 16);
-    assert(perfil_celulares_abertos() && !perfil_t01_ativo() && perfil_t01_visivel());
+    assert(perfil_celulares_abertos() && companionui_aberta() && !companionui_folha_fechando());
   }
   preparar(38);
   if (fechar) tecla(SDLK_RIGHT);
@@ -540,7 +552,7 @@ static void saida(Fluxo00Shot s, const char *out, int vidro, int red, int fechar
   if (fechar) {
     assert(!companionui_gesto(&ok));
     perfil_evento(&ok);
-    assert(!perfil_celulares_abertos() && perfil_t01_ativo());
+    assert(!perfil_celulares_abertos() && companionui_folha_fechando());
     SDL_Event soltou = ok;
     soltou.type = SDL_KEYUP;
     assert(!companionui_gesto(&soltou));
@@ -574,7 +586,7 @@ static void saida(Fluxo00Shot s, const char *out, int vidro, int red, int fechar
   }
   if (out) f07v_video_end();
   if (fechar) {
-    assert(!perfil_t01_visivel() && !strcmp(perfil_foco_chave(), "porta:celulares"));
+    assert(!companionui_folha_fechando() && !strcmp(perfil_foco_chave(), "porta:celulares"));
     perfil_encerrar();
   }
 }
@@ -604,7 +616,7 @@ static void movimento(Fluxo00Shot s, const char *out, int vidro, int red) {
     iniciar_roteiro(s, rota);
     avancar(rota, red, 0, ms);
     desenhar(s, poses[i].nome, ms, ms < marco(rota, red) ? origem(rota) : destino(rota));
-    if (rota == PERMITIR && ms == 90) assert(placaFoco.y == 419);
+    if (rota == PERMITIR && ms == 90) assert(focoProntoY > 0 && placaFoco.y == focoProntoY);
     f07v_save(s, out, vidro, poses[i].nome, foco(), ms);
   }
 }

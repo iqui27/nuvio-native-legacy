@@ -49,7 +49,8 @@ typedef enum CompParEstado {
   COMP_PAR_RECUSADO,
   COMP_PAR_EXPIRADO,
   COMP_PAR_BLOQUEADO,
-  COMP_PAR_ERRO
+  COMP_PAR_ERRO,
+  COMP_PAR_CONFIRMANDO    /* aguardando validação do servidor, sem acesso ainda */
 } CompParEstado;
 
 typedef enum CompCmdTipo {
@@ -289,6 +290,7 @@ int  companion_iniciar(void);
 void companion_encerrar(void);
 void companion_atualizar(uint32_t agora);
 int  companion_disponivel(void);
+int  companion_tem_vinculo(void);  /* Inclui celular pareado que está offline. */
 
 /* TV Context */
 void companion_publicar_estado(const CompEstadoTela *st);
@@ -307,6 +309,7 @@ int  companion_estado_pareamento(CompPareamentoInfo *out);
 int  companion_confirmar_pareamento(const char *celId, int aceitar);
 void companion_recarregar_dispositivos(void);
 int  companion_dispositivos(CompDispositivo *out, int max);
+/* 1 = pedido enviado. O aviso e a remoção da lista aguardam a API. */
 int  companion_revogar(const char *celId);
 int  companion_definir_escopo(const char *celId, int casa);   // quem pode usar o aparelho
 
