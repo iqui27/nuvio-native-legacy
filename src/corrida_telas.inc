@@ -144,10 +144,15 @@ static void cbCorProg(float a) {
   if (crSerie) {
     // Uma linha por temporada, um traco por episodio; tres linhas em volta da atual.
     int ini = atualT > 1 ? atualT - 1 : 0, maxn = 10, fila;
-    float sw;
+    float sw, gap = 8.0f;
     if (ini > nl - 3) ini = nl > 3 ? nl - 3 : 0;
     for (k = ini; k < nl && k < ini + 3; k++) if (ln[k].n > maxn) maxn = ln[k].n;
-    sw = (1340.0f - (float)(maxn - 1) * 8.0f) / (float)maxn;
+    if (maxn > 1) {
+      gap = (1340.0f - (float)maxn) / (float)(maxn - 1);
+      if (gap > 8.0f) gap = 8.0f;
+      if (gap < 0.0f) gap = 0.0f;
+    }
+    sw = (1340.0f - (float)(maxn - 1) * gap) / (float)maxn;
     for (fila = 0, k = ini; k < nl && fila < 3; k++, fila++) {
       float y = 748.0f + (float)fila * 96.0f, cy = y + 36.0f;
       int q = 0, f, neT = cat_n_episodios(idx);
@@ -161,7 +166,7 @@ static void cbCorProg(float a) {
         float x, pct;
         int marcado;
         if (!e || e->temporada != ln[k].temp) continue;
-        x = 330.0f + (float)q * (sw + 8.0f);
+        x = 330.0f + (float)q * (sw + gap);
         marcado = sel < crN && crCena[sel].t == e->temporada && crCena[sel].e == e->episodio;
         pct = cbEpVisto(e) ? 1.0f : (float)cbEpPct(e) / 100.0f;
         gfx_cor((GfxRect){ x, cy - 6.0f, sw, 12.0f }, 0.5f, 1, 1, 1, 0.14f * a);
