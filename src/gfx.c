@@ -9166,14 +9166,15 @@ void gfx_snap_fundo(float raioPx, float p, float veu, float cr, float cg, float 
     ESC_REAL_FIM(); }
 }
 
-void gfx_snap_desenhar(void) {
+void gfx_snap_desenhar_veu(float r, float g, float b, float forca) {
   if (!snapTex) return;
-  GfxRect r = { 0, 0, NV_TELA_W, NV_TELA_H };
+  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
   gfx_tex_aspect_atual = 0.0f;
   { ESC_REAL_INI();
-    gfx_rect(r, snapTex, GFX_SNAP, 0, 0.0f, 1.0f, 0.0f, 0, 0, 0, 1.0f);
+    gfx_rect(t, snapTex, GFX_SNAP, forca, 0.0f, 1.0f, 0.0f, r, g, b, 1.0f);
     ESC_REAL_FIM(); }
 }
+void gfx_snap_desenhar(void) { gfx_snap_desenhar_veu(0, 0, 0, 0); }
 
 // O PISO: a tela como esta agora, copiada para uma textura. Serve a quem
 // empilha varias camadas paradas (salvospainel.c): elas sao pintadas uma vez, a

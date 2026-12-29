@@ -7265,6 +7265,7 @@ static int okEsperaPegar(const SDL_Event *e) {
 }
 
 void app_evento(const SDL_Event *e) {
+  if (e && e->type != SDL_KEYUP && e->type != SDL_WINDOWEVENT && !spainel_aberto()) spainel_entrada_fora();
   // Letras no campo da sala precedem os atalhos globais do player.
   if (e && juntosui_digitando() && (e->type == SDL_TEXTINPUT ||
       (e->type == SDL_KEYDOWN && !(e->key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) &&
@@ -14201,8 +14202,8 @@ static void desenharTelas(Uint32 agora) {
   if (!juntosui_cobre_tela() && (!player_visivel() || player_janela_animando(NULL, NULL, NULL, NULL) ||
                                   player_abertura_cruzando())) {
     // O FUNDO PARADO DO PAINEL DE SALVOS: com o painel inteiro na tela, tudo
-    // que fica atras dele e pintado UMA vez num FBO, ja com o veu, e os quadros
-    // seguintes desenham so a copia e o painel. Ver spainel_fundo em
+    // que fica atras dele e pintado UMA vez num FBO, e os quadros seguintes
+    // desenham so a copia, o veu na mesma passada e o painel. Ver spainel_fundo em
     // salvospainel.c para a medida da C9 que motivou isto.
     //
     // SO NA HOME e so sem outra camada no meio: menu, cartaz com menu, "Ver
