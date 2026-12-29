@@ -8236,11 +8236,15 @@ void gfx_vidro(GfxRect r, float raio, int tipo, float cinza, float dens, float a
 // A SOMBRA DE QUEM SOBE (Glass UI 2.0: .gl.foco 0 18px 44px, .cz.foco 0 22px
 // 50px): mancha preta difusa, caida 18 px, para desenhar ANTES da superficie
 // ou da arte em foco. E a elevacao do foco; quem chama nao desenha aro.
-void gfx_vidro_elevacao(GfxRect r, float foco, float a) {
+void gfx_vidro_elevacao(GfxRect r, float foco, float a) { gfx_vidro_elevacao_sob(r, foco, a, 0.0f, 0.0f); }
+// A mesma, sem o que uma superficie de alfa `alfaR` em `r` (canto `raioPx`) vai tapar.
+void gfx_vidro_elevacao_sob(GfxRect r, float foco, float a, float raioPx, float alfaR) {
   float f = foco < 0.0f ? 0.0f : (foco > 1.0f ? 1.0f : foco);
   GfxRect s = { r.x - 44.0f, r.y - 44.0f + 18.0f, r.w + 88.0f, r.h + 88.0f };
   if (f <= 0.01f || a <= 0.001f || layout_desktop_ativo()) return;
-  gfx_rect(s, 0, GFX_SOMBRA, 1.0f, 0, 0, 0.5f, 0, 0, 0, 0.82f * f * a);
+  // A sombra do foco e mais forte que a da ilha: mesmo a 98% ainda aparece.
+  if (alfaR < 1.0f || gfx_opacidade_grupo < 1.0f) alfaR = 0.0f;
+  gfx_sombra_sob(s, 1.0f, 0, 0.5f, 0, 0, 0, 0.82f * f * a, r, raioPx, alfaR);
 }
 
 // OS CANAIS DE FUNDO DA LUZ ASSADA (fundo.c: "Arte borrada" e "Frost" de tela

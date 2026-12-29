@@ -10151,7 +10151,7 @@ static void desenhaHeroiCard(const CatItem *ci, int completo, const char *texto,
   const float pad = completo ? NV_HEROI_PAD : 32.0f;
   GfxRect card = { px, py, w, h };
   if (f > 0.01f) {
-    gfx_vidro_elevacao(card, f, 1.0f);
+    gfx_vidro_elevacao_sob(card, f, 1.0f, raio * h, t && !arteSobreTrailer ? aArte : 0.0f);
     if (layout_desktop_ativo() && !ponteiro_mouse()) foco_anel(card, raio, f, 1.0f);
   }
   if (completo) {
@@ -10382,8 +10382,13 @@ static void pintarCartaoBase(const CartaoFoco *k, float raio) {
     return;
   }
           // 2.1: a arte em foco sobe com sombra + escala, sem aro no acento.
-          if (f > 0.01f) gfx_vidro_elevacao((GfxRect){px, py, w, h}, f, 1.0f);
           GfxRect card = { px, py, w, h };
+          if (f > 0.01f) {
+            // Na troca de arte, a segunda textura pode substituir a primeira.
+            float alfa = t && k->trailer <= 0.004f ? aArte : 0.0f;
+            if (k->tD && k->mist >= 0.999f) alfa *= k->mist;
+            gfx_vidro_elevacao_sob(card, f, 1.0f, raio * h, alfa);
+          }
           if (layout_desktop_ativo() && f>.01f && !ponteiro_mouse()) foco_anel(card,raio,f,1);
           // TRAILER NO CARTAZ (modo No card): o furo arredondado DEPOIS do anel
           // (que fica inteiro, por fora) e ANTES da arte, que sai com 1 - fade
