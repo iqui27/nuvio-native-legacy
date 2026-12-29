@@ -7903,12 +7903,16 @@ static int heroSpec(float a, float desloc, int sala) {
   nota[0] = 0;
   if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
   d.imdb = nota;
-  // CB-01/CF-01: a nota do TMDB no selo claro; sem ela, a do IMDb de antes.
-  { static char nTmdb[16];
-    int nt10 = extras_nota(EX_TMDB) / (extras_fonte_percentual(EX_TMDB) ? 10 : 1);
-    nTmdb[0] = 0;
-    if (estiloVitrine() && nt10 > 0) badge_nota_texto(nTmdb, sizeof nTmdb, nt10);
-    d.tmdb = nTmdb; }
+  // CB-01/CF-01: no Cinema B o destaque segue Ajustes > Notas no titulo, na
+  // ordem da pessoa, com no maximo tres.
+  if (estiloVitrine()) {
+    static NotasPlano plano;
+    unsigned char q[EX_NFONTES] = {0};
+    int i, f;
+    for (i = 0; i < 3 && (f = notaFonte(i)) >= 0; i++) q[f] = 1;
+    notasui_planejar(&plano, notasDados()->cru, 900.0f, 0.0f, q);
+    d.notas = &plano;
+  }
   d.servidores = servidoresDisponiveis;
   // Primario: a regra da TV (Continue/Watch + episodio; reassistida).
   if (heroSpecEpisodio(&t, &e)) {
@@ -7993,7 +7997,7 @@ static int heroSpec(float a, float desloc, int sala) {
   d.filme = !ehSerie();
   if (sala) {
     logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478, 640, 106, 760, a);
-    dethero_meta_sala(meta, d.tmdb, d.imdb, a);
+    dethero_meta_sala_notas(meta, d.notas, a);
     return 1;
   }
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:

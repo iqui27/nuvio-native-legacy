@@ -74,3 +74,7 @@ linha 159), `detail21_legacy_proof`, `detail21_reviews_proof` e `detail_detinfo`
 
 Olhar primeiro o `detail21`. Vale conferir também `tests/f08_ajustes_pranchas.c`,
 que cita o ajuste de estilo de página.
+
+## Nota no destaque (Vitrine e Pagina corrida)
+
+O destaque segue Ajustes > Notas no titulo e a Ordem das notas, com no maximo tres. Antes mostrava sempre o TMDB (ou o IMDb). O Metacritic leva o logo ao lado do quadrado. A sala do Juntos sem a pagina do titulo continua como antes.

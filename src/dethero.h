@@ -15,6 +15,7 @@
 // da prancha em 1080; numa camada ampliada a coluna sobe junto com a base.
 #ifndef NV_DETHERO_H
 #define NV_DETHERO_H
+#include "notasui.h"
 #include <SDL2/SDL.h>
 #include "gfx.h"
 #include "detrotulo.h"
@@ -28,6 +29,8 @@ typedef struct {
   const char *imdb;       // "8.3"; NULL ou "" = sem selo
   const char *tmdb;       // CINEMA B: "8,4" no selo claro do TMDB (CB-01); com
                           // ela o selo do IMDb nao entra
+  const NotasPlano *notas; // CINEMA B: as notas escolhidas em Ajustes (ate 3); com
+                          // ela, tmdb e imdb nao entram na vitrine
   int servidores;         // bits 0 Plex, 1 Jellyfin, 2 Emby: onde a obra existe
                           // (marca + nome no fim da meta)
   const char *primario;   // "Continue S2:E2", ja traduzido
@@ -74,6 +77,8 @@ int dethero_janela(GfxRect r, GLuint tex, float asp, float raioPx, float ox, flo
 // A coluna do hero. `out` (opcional) recebe os retangulos das acoes.
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out);
 void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a);
+// A mesma linha com as notas escolhidas em Ajustes.
+void dethero_meta_sala_notas(const char *meta, const NotasPlano *notas, float a);
 // O mesmo calculo de posicao, sem desenhar (ancora do More, alvos de toque).
 void dethero_medir(const DetHeroDados *d, DetHeroSaida *out);
 // A base do ultimo texto da coluna (sinopse), em px da camada ativa. A coluna

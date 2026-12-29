@@ -12,6 +12,8 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
+#include "notasfontes.h"
+#include "badges.h"
 #include "nv_tokens.h"
 #include "ponteiro.h"
 #include "reacao.h"
@@ -404,17 +406,23 @@ static void metaLinha(const DetHeroDados *d, float a, float my) {
   float caixa = DH_CAIXA(vitrineAtiva ? 26 : NV_TXT_BODY_L_SIZE), x = colX();
   x += textoEm(vitrineAtiva ? TXT_CB_22M : DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa,
                logoW() * 2.0f, a);
-  if (vitrineAtiva && d->tmdb && d->tmdb[0]) {
-    // CB-01 (OtT0u): "TMDB" 22/600 em placa clara de 31 (raio 8), nota 22/600.
-    GfxRect selo;
-    if (d->meta && d->meta[0]) x += (float)NV_SP_ITEMS;
-    selo.w = (float)txt_largura(TXT_CB_22B, "TMDB") + 2.0f * (float)NV_SP_IN_BADGE;
-    selo.h = caixa;
-    selo.x = x; selo.y = my;
-    corRet(selo, (float)NV_R_BADGE, NV_C_GLASS_FG_88, a);
-    textoEm(TXT_CB_22B, "TMDB", NV_C_GLASS_BG, selo.x + (float)NV_SP_IN_BADGE, my, caixa, selo.w, a);
-    x += selo.w + (float)NV_SP_IN_BADGE;
-    x += textoEm(TXT_CB_22B, d->tmdb, NV_C_GLASS_FG, x, my, caixa, logoW(), a);
+  if (vitrineAtiva && d->notas) {
+    int i;
+    if (d->meta && d->meta[0] && d->notas->n) x += (float)NV_SP_ITEMS;
+    for (i = 0; i < d->notas->n; i++) {
+      const int f = d->notas->fonte[i], cru = d->notas->cru[i];
+      if (i) x += (float)NV_SP_ITEMS;
+      if (f == EX_TMDB) {
+        // CB-01 (OtT0u): "TMDB" 22/600 em placa clara de 31 (raio 8), nota 22/600.
+        char nt[16];
+        GfxRect selo = { x, my, (float)txt_largura(TXT_CB_22B, "TMDB") + 2.0f * (float)NV_SP_IN_BADGE, caixa };
+        badge_nota_texto(nt, sizeof nt, nf_norm100(f, cru));
+        corRet(selo, (float)NV_R_BADGE, NV_C_GLASS_FG_88, a);
+        textoEm(TXT_CB_22B, "TMDB", NV_C_GLASS_BG, selo.x + (float)NV_SP_IN_BADGE, my, caixa, selo.w, a);
+        x += selo.w + (float)NV_SP_IN_BADGE;
+        x += textoEm(TXT_CB_22B, nt, NV_C_GLASS_FG, x, my, caixa, logoW(), a);
+      } else x += notasui_item_destaque(f, cru, x, my + caixa * 0.5f, a);
+    }
   } else if (d->imdb && d->imdb[0]) {
     TxtEstilo est = DH_TXT(CAPTION_STRONG);
     float cs = DH_CAIXA(NV_TXT_CAPTION_STRONG_SIZE);
@@ -446,12 +454,19 @@ static void metaLinha(const DetHeroDados *d, float a, float my) {
     } }
 }
 
-void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a) {
-  const DetHeroDados d = { .meta = meta, .tmdb = tmdb, .imdb = imdb };
+static void metaSala(const DetHeroDados *d, float a) {
   const int anterior = vitrineAtiva;
   vitrineAtiva = 1;
-  metaLinha(&d, a, 610);
+  metaLinha(d, a, 610);
   vitrineAtiva = anterior;
+}
+void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a) {
+  const DetHeroDados d = { .meta = meta, .tmdb = tmdb, .imdb = imdb };
+  metaSala(&d, a);
+}
+void dethero_meta_sala_notas(const char *meta, const NotasPlano *notas, float a) {
+  const DetHeroDados d = { .meta = meta, .notas = notas };
+  metaSala(&d, a);
 }
 
 static void etiqueta(const char *s, float x, float a) {

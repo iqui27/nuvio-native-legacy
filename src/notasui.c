@@ -231,6 +231,16 @@ static void desenhaItem(int f, int cru, float x, float yc, float a) {
   }
 }
 
+float notasui_item_destaque(int f, int cru, float x, float yc, float a) {
+  float marca = 0.0f;
+  if (f == EX_METACRITIC || f == EX_METAUSER) {
+    desenhaPng("metacritic", (GfxRect){ x, yc - 15.0f, 30.0f, 30.0f }, a);
+    marca = 30.0f + GAP_MARCA;
+  }
+  desenhaItem(f, cru, x + marca, yc, a);
+  return marca + larguraItem(f, cru);
+}
+
 float notasui_desenhar_linha_vao(const NotasPlano *p, float x, float yc, float vao, float a) {
   int i;
   for (i = 0; i < p->n; i++) {
