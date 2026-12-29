@@ -4870,6 +4870,13 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
            r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H &&
            ca * gfx_opacidade_grupo >= 0.999f && gfx_desliza_atual == 0.0f && !snapAtivo)
     opaco = 1;
+  // GFX_ARTE_M6 em cover tambem sai com alfa 1 quando nao ha canto nem o modo
+  // logo: ta = 1 e m = 1 em todo pixel. Sem essa marca a arte fullscreen da
+  // cena do Perfil lia uma tela inteira por quadro na mistura (C9, 29/12/2026).
+  else if (modo == GFX_ARTE_M6 && tex && !arteVeuPedido && raio <= 0.0f &&
+           parx <= 0.5f && foco <= 0.0f && ca * gfx_opacidade_grupo >= 0.999f &&
+           gfx_desliza_atual == 0.0f && !snapAtivo)
+    opaco = 1;
   // Modos cujo alfa de saida e o proprio uCor.a (ou 1): com alfa 1 a mistura
   // tambem era um no-op com leitura da tela. Fundo social, ceu da Explorar,
   // snapshot/luz assada e a arte desfocada do fundo.
