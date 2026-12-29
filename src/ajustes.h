@@ -1213,3 +1213,9 @@ int ajustes_audio_externo_aviso(void);
 int ajustes_audio_externo_auto(void);
 int   ajustes_audio_externo_ocultar_copias(void);    // "From another source": one row per file (default on)
 int   ajustes_audio_externo_ordem_addon(void);       // "Sort like the addons" (default off: sorted for audio)
+
+// Preferencias locais de Equipamentos e capacidades (Fluxo 08 · EQ A5/J1/J4).
+int   ajustes_equip_modo_audio(void);                // 0 Automatico, 1 Compativel, 2 Direto
+int   ajustes_equip_ao_falhar(void);                 // 0 Tentar PCM estereo, 1 Manter silencio e avisar
+int   ajustes_equip_deve_avisar(int ehProblema);     // 1 mostrar aviso na ilha, 0 silenciado
+int   ajustes_equip_pausar_ao_perder_fones(void);    // 1 pausar video ao desconectar fones

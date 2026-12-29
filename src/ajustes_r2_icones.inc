@@ -545,6 +545,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_VAITOCAR] = { "aj_handshake", NULL },
   [AJ_LOG_REDE] = { "aj_wifi", "aj_wifi-off" },
   [AJ_DIAGNOSTICS_QR] = { "aj_qr-code", NULL },
+  [AJ_EQUIPAMENTOS] = { "aj_audio-lines", NULL },
 #ifdef NV_ANDROID
   [AJ_BAIXAR_REGISTRO] = { "aj_download", NULL },
 #endif
