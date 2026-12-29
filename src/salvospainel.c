@@ -8799,7 +8799,10 @@ static void respManchete(char *h, size_t th, char *p, size_t tp) {
       snprintf(h, th, "%s", i18n("Removi a lista."));
       snprintf(p, tp, "%s", i18n("Salvos voltou a ser como era.")); break;
     case RESP_VAZIO:
-      snprintf(h, th, "%s", i18n("Vamos mudar os filtros?"));
+      snprintf(h, th, "%s", i18n(respR.vazio == SENSE_VAZIO_NAO_SEI ? "Não entendi. Tente de novo."
+                             : respR.vazio == SENSE_VAZIO_CARREGANDO ? "Catálogo ainda carregando"
+                             : respR.vazio == SENSE_VAZIO_PERFIL ? "Indisponível neste perfil"
+                             : respR.vazio == SENSE_VAZIO_SEM_PAR ? "Nada encontrado" : "Vamos mudar os filtros?"));
       if (respFrase[0]) snprintf(p, tp, i18n("Você pediu “%s”."), respFrase);
       break;
     default:   /* pronto e retorno */
