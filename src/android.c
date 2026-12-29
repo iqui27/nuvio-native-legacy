@@ -5,6 +5,8 @@
 #include "queda.h"
 #include "tvhome.h"
 #include "ajustes.h"
+#include "layout.h"
+#include "nv_tokens.h"
 #include "perfis.h"
 #include "admin.h"
 #include "perfilinfantil.h"
@@ -90,6 +92,36 @@ Java_space_nuvio_nativelegacy_NuvioActivity_nativeCheckpoint(JNIEnv *env, jobjec
 
 #ifdef NV_TOUCH_UI
 static SDL_atomic_t toqueCancelEvento;
+static SDL_atomic_t mobileShortEdge;
+
+JNIEXPORT void JNICALL
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeMobileShortEdge(JNIEnv *env, jobject activity, jint dp) {
+  (void)env;
+  (void)activity;
+  SDL_AtomicSet(&mobileShortEdge, dp);
+}
+
+float android_mobile_dp(void) {
+  int shortEdge = SDL_AtomicGet(&mobileShortEdge);
+  return shortEdge > 0 ? NV_TELA_BASE_H / shortEdge : 0.0f;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_space_nuvio_nativelegacy_NuvioActivity_nativeMobileFieldColors(JNIEnv *env, jobject activity) {
+  (void)activity;
+  float red, green, blue;
+  ajustes_acento(&red, &green, &blue);
+  unsigned int accent = ((unsigned int)(red * 255 + .5f) << 24) |
+                        ((unsigned int)(green * 255 + .5f) << 16) |
+                        ((unsigned int)(blue * 255 + .5f) << 8) | 255u;
+  unsigned int rgba[] = { NV_C_GLASS_FG, ajustes_vidro() ? NV_C_GLASS_MODAL : NV_C_SOLID_INFO, accent };
+  jint colors[3];
+  for (int index = 0; index < 3; ++index)
+    colors[index] = (jint)((rgba[index] >> 8) | (rgba[index] << 24));
+  jintArray result = (*env)->NewIntArray(env, 3);
+  if (result) (*env)->SetIntArrayRegion(env, result, 0, 3, colors);
+  return result;
+}
 
 void android_player_tela_cheia(int ativa) { interfaceBool("orientarPlayer", ativa); }
 

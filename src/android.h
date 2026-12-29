@@ -24,6 +24,13 @@ int android_interface_mobile_auto(void);
 int android_toque_cancelado(const SDL_Event *e);
 // Orientacao do player em tela cheia; mini/trailer ficam com a navegacao.
 void android_player_tela_cheia(int ativa);
+float android_mobile_dp(void);
+#define NV_ANDROID_NAV_ALVO_DP 48.0f
+#define NV_ANDROID_NAV_PAD_DP 4.0f
+#define NV_ANDROID_NAV_MARGEM_DP 8.0f
+static inline float android_nav_reserva(void) {
+  return (NV_ANDROID_NAV_ALVO_DP + 2 * (NV_ANDROID_NAV_PAD_DP + NV_ANDROID_NAV_MARGEM_DP)) * android_mobile_dp();
+}
 #endif
 // Pede ao Android uma superficie de w x h pixels (SurfaceHolder.setFixedSize)
 // e espera ela chegar, ANTES do SDL_CreateWindow: no Android a janela do SDL

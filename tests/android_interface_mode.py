@@ -21,6 +21,8 @@ for feature in ('android.software.leanback', 'android.hardware.touchscreen'):
 app = manifest.find('application')
 activity = app.find('activity')
 assert activity.get(a + 'screenOrientation') == 'landscape'
+assert {'orientation', 'screenSize', 'smallestScreenSize', 'screenLayout'} <= set(
+    activity.get(a + 'configChanges').split('|'))
 aliases = app.findall('activity-alias')
 assert sum(alias.get(a + 'enabled') == 'true' for alias in aliases) == 1
 for alias in aliases:
@@ -48,13 +50,19 @@ fun main(args: Array<String>) {
         check(p.resolve(p.MOBILE, automatic))
         for (choice in listOf(p.AUTO, -1, 99)) check(p.resolve(choice, automatic) == automatic)
     }
-    check(p.orientation(false) == InterfaceMode.Orientation.LANDSCAPE)
-    check(p.orientation(true) == InterfaceMode.Orientation.SENSOR_LANDSCAPE)
+    for (phone in listOf(false, true)) for (player in listOf(false, true)) {
+        check(p.orientation(false, phone, player) == InterfaceMode.Orientation.LANDSCAPE)
+        check(p.orientation(true, phone, player) == if (phone && !player)
+            InterfaceMode.Orientation.FULL_USER else InterfaceMode.Orientation.SENSOR_LANDSCAPE)
+    }
     check(p.viewport(false, 1080, 2340) == null)
     check(p.viewport(true, 1080, 2340) == TouchViewport.Bounds(0, 0, 1080, 2340))
     check(p.viewport(true, 2340, 1080) == TouchViewport.Bounds(0, 0, 2340, 1080))
     check(p.viewport(true, 0, 1080) == null)
     check(p.viewport(true, 2340, 1080, 100, 0, 0, 24) == TouchViewport.Bounds(100, 0, 2240, 1056))
+    check(p.viewport(true, 1080, 2424, 0, 96, 0, 64) == TouchViewport.Bounds(0, 96, 1080, 2264))
+    check(p.viewport(true, 2076, 2152, 0, 0, 0, 56) == TouchViewport.Bounds(0, 0, 2076, 2096))
+    check(p.viewport(true, 2152, 2076, 0, 0, 80, 0) == TouchViewport.Bounds(0, 0, 2072, 2076))
     check(p.viewport(true, 800, 480, 0, 0, 48, 0) == TouchViewport.Bounds(0, 0, 752, 480))
     check(p.viewport(true, 800, 480, 0, 0, 0, 480) == null)
     check(p.viewport(false, 1920, 1080, 100, 0, 0, 24) == null)
@@ -93,7 +101,7 @@ fun main(args: Array<String>) {
         file.writeText("other 10\ninterfaceModoLocal $choice\n")
         check(p.readPreference(file) == choice)
     }
-    println("android_interface_mode: PASS (phone/TV launchers, saved mode, landscape, safe bounds, Back/IME)")
+    println("android_interface_mode: PASS (phone/TV launchers, saved mode, rotation, player, safe bounds, Back/IME)")
 }
 open class BackBase { open fun onBackPressed() {} }
 object KeyEvent { const val KEYCODE_BACK = 4 }

@@ -9,6 +9,9 @@
 #include "homeassistiu.h"
 #include "buscanorm.h"
 #include "menu.h"
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+#include "android.h"
+#endif
 #include "modal21.h"
 #include "modal21_topo.h"
 #include "memlog.h"
@@ -1134,6 +1137,10 @@ static int homeRetratoTelefone(void) {
 }
 static float homeConteudoX(void) {
   if (m6_ativo()) return M6_X;
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+  if (layout_modo_mobile() && android_mobile_dp() > 0)
+    return ANC(homeRetratoTelefone() ? NV_SP_ITEMS * android_mobile_dp() : android_nav_reserva());
+#endif
   // Retrato usa a barra como camada. Se ainda houver uma rail visivel,
   // espelha sua reserva para centralizar sem desenhar por baixo dela.
   if (homeRetratoTelefone())
@@ -1184,7 +1191,13 @@ static float retPt(float pt) { return pt * NV_LAYOUT_REAL_W / (RET_MOCK_W * gfx_
 static float retFator(float ptPorPx) { return ptPorPx * NV_LAYOUT_REAL_W / RET_MOCK_W; }
 // Em pe a primeira fileira repousa no pe da tela, so o titulo e a ponta dos
 // cartoes a vista (mock ios-01-home); o destaque fica com o resto.
-static float repousoRetrato(void) { return NV_TELA_H - ANC(nv_inset_b) - retPt(RET_FIL_ESPIA_PT); }
+static float repousoRetrato(void) {
+  float rodape = nv_inset_b;
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+  if (homeRetratoTelefone()) rodape += android_nav_reserva();
+#endif
+  return NV_TELA_H - ANC(rodape) - retPt(RET_FIL_ESPIA_PT);
+}
 static float alturaTextoHeroDin(void) {
   if (layout_desktop_ativo()) return NV_TELA_H - ANC(80.0f);
   if (homeRetratoTelefone())
@@ -2845,6 +2858,9 @@ static float toqueHomeMaxY(void) {
   float fim = topoFileiras();
   for (int r = 0; r < nFileiras; r++)
     fim += HOME_CAB_H + alturaTotalFil(r) + (r + 1 < nFileiras ? fileiraGap() : 0.0f);
+#ifdef __ANDROID__
+  if (homeRetratoTelefone()) fim += ANC(android_nav_reserva());
+#endif
   return fmaxf(-empurraHero(), fim - NV_TELA_H + 48.0f);
 }
 static float toqueHomeMaxX(int r) {
