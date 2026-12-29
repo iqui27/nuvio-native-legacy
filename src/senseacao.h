@@ -121,8 +121,11 @@ typedef struct {
   char acaoUndoId[64];
 } SenseBloco;
 
+typedef enum { SENSE_VAZIO_NENHUM = 0, SENSE_VAZIO_SEM_PAR, SENSE_VAZIO_NAO_SEI, SENSE_VAZIO_CARREGANDO, SENSE_VAZIO_PERFIL } SenseVazio;
+
 typedef struct {
   uint64_t   geracao;
+  int        vazio;            // SenseVazio: por que nao ha titulos (0 = ha resposta)
   char       intencao[32];
   char       fala[280];
   int        usouServidor;

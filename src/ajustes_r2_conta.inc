@@ -34,6 +34,7 @@ static const char *psListaTit(void) { return capFolha ? "Capítulos no player" :
 static const char *psTrilha(void) {
   static char b[200];
   if (srvsetup_na_pagina()) return srvsetup_titulo();
+  if (psAjuda) return i18n(psAjuda == PS_AJ_TRAKT ? "Trakt ou Simkl?" : "Ajuda");
   switch (psCenaTipo()) {
     case PC_FIL: return i18n("Filtros das fontes");
     case PC_CEL: return clTitulo();

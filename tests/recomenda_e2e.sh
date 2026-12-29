@@ -23,7 +23,6 @@ NUVIO_DADOS=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-rec-e2e.XXXXXX")
 export NUVIO_DADOS
 NV_DEV_PID=""
 trap 'nv_dev_stop "$NV_DEV_PID"; rm -rf "$NUVIO_DADOS" "$work"' EXIT
-CC_TMP="$TMPDIR"
 if [ $# -ge 1 ]; then
   BASE="$1"
   if ! curl -s -m 3 "$BASE/v1/saude" | grep -q '"ok"'; then
@@ -96,9 +95,17 @@ for source in src/*.c src/dts/*.c; do
   case "$source" in src/main.c|src/recomenda.c) continue;; esac
   sources+=("$source")
 done
-cc "${sources[@]}" tests/recomenda_e2e.c -Isrc -o "$CC_TMP/nuvio-recomenda-e2e" \
+if [ "$(uname -s)" = Linux ]; then
+  deps=(sdl2 SDL2_image SDL2_ttf glesv2 egl zlib)
+  flags=$(pkg-config --cflags --libs "${deps[@]}")
+  read -r -a sdk <<< "$flags"
+  sdk+=(-DNV_LINUX_DESKTOP -ldl -pthread -lm)
+else
+  sdk=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2
+       -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL)
+fi
+cc "${sources[@]}" tests/recomenda_e2e.c -Isrc -o "$work/nuvio-recomenda-e2e" \
   -DNV_REC_URL="\"$BASE\"" \
-  -O1 -g -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
-  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL \
+  -O1 -g "${sdk[@]}" \
   -Wall -Wextra -Wno-deprecated-declarations -Wno-macro-redefined
-"$CC_TMP/nuvio-recomenda-e2e"
+"$work/nuvio-recomenda-e2e"

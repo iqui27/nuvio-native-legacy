@@ -210,6 +210,7 @@ static int ajCenaSecao(int op) {
       return AJC_TIT_DADOS;
     case AJ_BUSCA_CINEMETA: case AJ_BUSCA_NUVIO: case AJ_BUSCA_ORIGEM: case AJ_BUSCA_CELULAR: return AJC_TIT_BUSCA;
     case AJ_EXPANDIR: case AJ_EXPANDIR_ATRASO: case AJ_BORDA_FOCO: case AJ_GRAD_CLASSICO: case AJ_MENU_CARTAZ: return AJC_CAR_FOCO;
+    case AJ_CARTAO_ACAB: case AJ_CARTAO_FORMA: return AJC_HOME_FILEIRAS;
     case AJ_PROF: case AJ_PROF_BORDA: case AJ_PROF_BRILHO: case AJ_PROF_COBERTURA: case AJ_PROF_POSTERS:
     case AJ_PROF_CW: case AJ_PROF_EPS: case AJ_PROF_ELENCO: case AJ_PROF_TRAILERS:
       return AJC_CAR_FORMA;

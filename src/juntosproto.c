@@ -95,6 +95,7 @@ static void lerSala(const char *j, JsSala *s) {
   s->seq = js_int(j, NULL, "seq", 0);
   s->s = js_num(j, NULL, "s", 0);
   s->max = js_int(j, NULL, "max", 5);
+  s->chatTv = js_int(j, NULL, "tvchat", 0) == 1;
   s->controleEm = js_num(j, NULL, "controleEm", 0);
   js_texto(j, NULL, "proximoAnf", s->proximoAnf, sizeof s->proximoAnf);
   if (!s->proximoAnf[0]) js_texto(j, NULL, "sucessor", s->proximoAnf, sizeof s->proximoAnf);
@@ -167,10 +168,14 @@ JsMsgTipo jsp_ler(const char *j, JsMsg *m, JsSala *sala) {
     m->tipo = t[0] == 'r' ? JSM_REACAO : JSM_FRASE;
     js_texto(j, NULL, "k", m->k, sizeof m->k);
     js_texto(j, NULL, "de", m->quem, sizeof m->quem);
+  } else if (!strcmp(t, "digitando")) {
+    m->tipo = JSM_DIGITANDO;
+    js_texto(j, NULL, "de", m->quem, sizeof m->quem);
   } else if (!strcmp(t, "chat")) {
     m->tipo = JSM_CHAT;
     js_texto(j, NULL, "de", m->quem, sizeof m->quem);
     js_texto(j, NULL, "txt", m->txt, sizeof m->txt);
+    m->tv = js_int(j, NULL, "tv", 0) == 1;
   } else if (!strcmp(t, "pedido")) {
     const char *q = objeto(j, NULL, "quem"), *qf;
     m->tipo = JSM_PEDIDO;
@@ -238,6 +243,12 @@ int jsp_cmd(char *b, size_t n, const char *op, double pos, int seqBase, const ch
 int jsp_simples(char *b, size_t n, const char *t, const char *k) {
   char e[48];
   return fim_(snprintf(b, n, "{\"t\":\"%s\",\"k\":\"%s\"}", t, jsp_esc(e, sizeof e, k)), n);
+}
+
+int jsp_chat(char *b, size_t n, const char *txt) {
+  char e[900];
+  if (!txt || !*txt || strlen(txt) > 200) return -1;
+  return fim_(snprintf(b, n, "{\"t\":\"chat\",\"txt\":\"%s\"}", jsp_esc(e, sizeof e, txt)), n);
 }
 
 int jsp_aceitar(char *b, size_t n, const char *quem, int ok) {

@@ -18,6 +18,39 @@ typedef struct {
   int skin, cut, hair, gear, accent, face;
 } NvLook;
 
+// Coleção Studio. Os índices coincidem com catalog.js. NvLook permanece
+// separado porque a mesma posição no kit anterior tem outro significado.
+typedef struct {
+  int id, skin, cut, tint, iris, frame, lens, jewel, side, gesture, speed, pose;
+} NvLook3D;
+
+enum {
+  AVATAR_3D_ROSTOS = 12, AVATAR_3D_CORTES = 4, AVATAR_3D_TONS = 8,
+  AVATAR_3D_IRIS = 6, AVATAR_3D_OCULOS = 11, AVATAR_3D_LENTES = 5,
+  AVATAR_3D_BRINCOS = 7, AVATAR_3D_REACOES = 4,
+  AVATAR_3D_REPOUSO = 0, AVATAR_3D_SORRISO = 1, AVATAR_3D_PISCADA = 2,
+  AVATAR_3D_ACENO = 3, // repouso com as duas pálpebras da piscada
+  AVATAR_3D_QUADROS = 4
+};
+
+NvLook3D avatar_kit_exemplo_3d(int id);           // 0 = Ana, ... 11 = Rui
+NvLook3D avatar_kit_padrao_3d(int indicePerfil); // perfil 1 = Ana
+// Apenas sugere um ponto de partida a partir do clássico, sem salvar.
+NvLook3D avatar_kit_adaptar_3d(int indicePerfil, NvLook anterior);
+int avatar_kit_valido_3d(NvLook3D v);
+int avatar_kit_sem_cabelo_3d(NvLook3D v);
+int avatar_kit_tecido_3d(NvLook3D v);
+unsigned avatar_kit_paleta_3d(int paleta, int indice); // pele, cabelo, tecido, olhos
+
+// Quadro do atlas original, 512 × 512 RGBA32. O chamador libera a superfície.
+// Mantém só a última folha de rosto e os dois acessórios em uso até
+// avatar_kit_liberar_cache(). Usar no fio da interface.
+SDL_Surface *avatar_kit_compor_3d(const char *dirArte, NvLook3D v, int expressao);
+
+// Imagens pequenas pré-compostas e véus do Studio. Sem abrir folhas de rosto.
+enum { AVATAR_3D_MINI_ROSTO, AVATAR_3D_MINI_OCULOS, AVATAR_3D_MINI_BRINCO, AVATAR_3D_VEU };
+SDL_Surface *avatar_kit_miniatura_3d(int tipo, int indice);
+
 // Define e consulta o diretorio base de arte (ex.: deploy/app/art).
 void        avatar_kit_dir(const char *dirArte);
 const char *avatar_kit_dir_atual(void);

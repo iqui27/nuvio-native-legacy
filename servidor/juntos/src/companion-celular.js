@@ -211,6 +211,4 @@ document.addEventListener("paste", (ev) => {
   ev.preventDefault(); clearTimeout(textoTimer);
   nMostrarFilme(nLerFilme(texto)); render();
 });
-nEntrada();
-nMede();
 `;

@@ -1232,7 +1232,7 @@ export default {
       return req.method === "POST" ? rotaFarolBusca(env, quemBruto, corpo, h, limitar)
                                    : erro("metodo nao suportado", 405);
     if (rota === "/v1/farol/assistente")
-      return req.method === "POST" ? rotaFarolAssistente(env, quemBruto, corpo, h, limitar)
+      return req.method === "POST" ? rotaFarolAssistente(env, quemBruto, corpo, { ...h, pecas: url.searchParams.get("pecas") === "1" }, limitar)
                                    : erro("metodo nao suportado", 405);
     if (rota === "/v1/farol/compor")
       return req.method === "POST" ? rotaFarolCompor(env, quemBruto, corpo, h, limitar)

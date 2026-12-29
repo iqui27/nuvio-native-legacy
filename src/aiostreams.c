@@ -521,27 +521,83 @@ void aio_status(AioSnapshot *s, const char *json) {
     s->limitsResumo[0] = 0;
   }
 }
-static void parse_preset_option(const char *o, const char *oEnd, AioPresetOption *opt) {
+// Endereco de escolha publicado pela instancia: so host e caminho. Com
+// usuario, consulta ou fragmento ele pode levar segredo, entao fica de fora.
+static int choice_url_ok(const char *v) {
+  size_t esq = !strncmp(v, "https://", 8) ? 8 : !strncmp(v, "http://", 7) ? 7 : 0;
+  if (!esq || !v[esq] || v[esq] == '/') return 0;
+  for (const char *p = v + esq; *p; p++)
+    if ((unsigned char)*p <= 32 || strchr("@?#\\\"<>", *p)) return 0;
+  return 1;
+}
+static void choice_label(char *lbl, const char *val) {
+  const char *u = strstr(lbl, "://") ? lbl : (!lbl[0] && strstr(val, "://")) ? val : NULL;
+  if (u && choice_url_ok(u)) {
+    char curto[AIO_CHOICE_ROT];
+    snprintf(curto, sizeof curto, "%.*s", (int)sizeof curto - 1, strstr(u, "://") + 3);
+    snprintf(lbl, AIO_CHOICE_ROT, "%s", curto);
+  } else if (!lbl[0]) snprintf(lbl, AIO_CHOICE_ROT, "%.*s", AIO_CHOICE_ROT - 1, val);
+  safe(lbl);
+}
+static void parse_preset_choices(AioStatusCatalog *cat, const char *ch, AioPresetOption *opt) {
+  const char *cp = ch + 1;
+  opt->choices = &cat->choicePool[cat->nChoice];
+  opt->choiceLabels = &cat->choiceLabelPool[cat->nChoice];
+  for (;;) {
+    while (isspace((unsigned char)*cp) || *cp == ',') cp++;
+    if (!*cp || *cp == ']') break;
+    const char *ce = value_end(cp); if (!ce || ce <= cp) break;
+    char cbuf[256] = "", lbuf[AIO_CHOICE_ROT] = "";
+    if (*cp == '"') js_cadeia(cp, cbuf, sizeof cbuf);
+    else if (*cp == '{') {
+      js_texto_raiz_em(cp, ce, "value", cbuf, sizeof cbuf);
+      js_texto_raiz_em(cp, ce, "label", lbuf, sizeof lbuf);
+      if (!cbuf[0] && lbuf[0]) snprintf(cbuf, sizeof cbuf, "%s", lbuf);
+    }
+    cp = ce;
+    if (!strstr(cbuf, "://") || !choice_url_ok(cbuf)) safe(cbuf);
+    if (!cbuf[0]) continue;
+    // Valor cortado gravaria outra coisa: fora da lista ele e so preservado.
+    if (strlen(cbuf) >= AIO_CHOICE_VAL || opt->nChoices >= AIO_PRESET_CHOICES_MAX ||
+        cat->nChoice >= AIO_CHOICE_POOL) { opt->choicesOmitidas++; continue; }
+    snprintf(cat->choicePool[cat->nChoice], AIO_CHOICE_VAL, "%.*s", AIO_CHOICE_VAL - 1, cbuf);
+    choice_label(lbuf, cbuf);
+    snprintf(cat->choiceLabelPool[cat->nChoice], AIO_CHOICE_ROT, "%s", lbuf);
+    cat->nChoice++; opt->nChoices++;
+  }
+}
+static void parse_preset_option(AioStatusCatalog *cat, const char *o, const char *oEnd,
+                                const char *id, const char *grupo, AioPresetOption *opt) {
   memset(opt, 0, sizeof *opt);
-  js_texto_raiz_em(o, oEnd, "id", opt->id, sizeof opt->id); safe_id(opt->id);
+  snprintf(opt->id, sizeof opt->id, "%.*s", (int)sizeof opt->id - 1, id);
+  snprintf(opt->grupo, sizeof opt->grupo, "%.*s", (int)sizeof opt->grupo - 1, grupo);
   js_texto_raiz_em(o, oEnd, "name", opt->name, sizeof opt->name); safe(opt->name);
   js_texto_raiz_em(o, oEnd, "description", opt->description, sizeof opt->description); safe(opt->description);
   js_texto_raiz_em(o, oEnd, "type", opt->type, sizeof opt->type); safe(opt->type);
+  opt->custom = !strcasecmp(opt->type, "select-with-custom");
+  opt->vazioApaga = boolean(o, "emptyIsUndefined", 0) == 1;
   opt->secret = boolean(o, "secret", 0) == 1 || private_field(opt->id) ||
                 !strcasecmp(opt->type, "password") || !strcasecmp(opt->type, "url") ||
-                !strcasecmp(opt->type, "apiKey");
+                !strcasecmp(opt->type, "apiKey") || !strcasecmp(opt->type, "oauth");
   opt->required = boolean(o, "required", 0) == 1;
-  if (!opt->secret && !strstr(opt->id, "Key")) {
-    const char *def = member(o, "default");
+  const char *def = member(o, "default");
+  if (opt->custom) {
+    // Padrao publico da instancia; "undefined" quer dizer "sem valor".
+    char d[256] = "";
+    if (def && def < oEnd && *def == '"') js_cadeia(def, d, sizeof d);
+    if (strlen(d) < sizeof opt->defaultVal && (!strstr(d, "://") || choice_url_ok(d)))
+      snprintf(opt->defaultVal, sizeof opt->defaultVal, "%.*s", (int)sizeof opt->defaultVal - 1, d);
+  } else if (!opt->secret && !strstr(opt->id, "Key"))
     read_scalar_str(def, opt->defaultVal, sizeof opt->defaultVal);
-    if (def && def < oEnd && strncmp(def, "null", 4) && *def) {
-      const char *defEnd = value_end(def);
-      size_t defLen = defEnd && defEnd > def ? (size_t)(defEnd - def) : 0;
-      if (defLen && defLen < sizeof opt->defaultJson) {
-        memcpy(opt->defaultJson, def, defLen);
-        opt->defaultJson[defLen] = 0;
-        opt->hasDefault = 1;
-      }
+  else def = NULL;
+  if (def && def < oEnd && strncmp(def, "null", 4) && *def &&
+      (!opt->custom || (opt->defaultVal[0] && strcmp(opt->defaultVal, "undefined")))) {
+    const char *defEnd = value_end(def);
+    size_t defLen = defEnd && defEnd > def ? (size_t)(defEnd - def) : 0;
+    if (defLen && defLen < sizeof opt->defaultJson) {
+      memcpy(opt->defaultJson, def, defLen);
+      opt->defaultJson[defLen] = 0;
+      opt->hasDefault = 1;
     }
   }
   const char *con = member(o, "constraints");
@@ -549,30 +605,47 @@ static void parse_preset_option(const char *o, const char *oEnd, AioPresetOption
   opt->minVal = read_num_field(con ? con : o, cEnd, "min", &opt->hasMin);
   opt->maxVal = read_num_field(con ? con : o, cEnd, "max", &opt->hasMax);
   const char *ch = member(o, "options");
-  if (ch && ch < oEnd && *ch == '[') {
-    const char *cp = ch + 1;
-    while (opt->nChoices < AIO_PRESET_CHOICES_MAX) {
-      while (isspace((unsigned char)*cp) || *cp == ',') cp++;
-      if (!*cp || *cp == ']') break;
-      const char *ce = value_end(cp); if (!ce || ce <= cp) break;
-      char cbuf[40] = "";
-      char lbuf[48] = "";
-      if (*cp == '"') {
-        js_cadeia(cp, cbuf, sizeof cbuf);
-      } else if (*cp == '{') {
-        js_texto_raiz_em(cp, ce, "value", cbuf, sizeof cbuf);
-        js_texto_raiz_em(cp, ce, "label", lbuf, sizeof lbuf);
-        if (!cbuf[0] && lbuf[0]) snprintf(cbuf, sizeof cbuf, "%.*s", (int)(sizeof cbuf - 1), lbuf);
-      }
-      safe(cbuf);
-      safe(lbuf);
-      if (cbuf[0]) {
-        int idx = opt->nChoices++;
-        snprintf(opt->choices[idx], sizeof opt->choices[0], "%s", cbuf);
-        snprintf(opt->choiceLabels[idx], sizeof opt->choiceLabels[0], "%s", lbuf[0] ? lbuf : cbuf);
-      }
-      cp = ce;
+  if (ch && ch < oEnd && *ch == '[') parse_preset_choices(cat, ch, opt);
+  const char *oa = !strcasecmp(opt->type, "oauth") ? member(o, "oauth") : NULL;
+  const char *oaEnd = oa && oa < oEnd && *oa == '{' ? js_fim(oa) : NULL;
+  if (oaEnd && cat->nOauth < AIO_OAUTH_MAX) {
+    char u[1024] = "";
+    js_texto_raiz_em(oa, oaEnd, "authorisationUrl", u, sizeof u);
+    if (!strncmp(u, "https://", 8) && strlen(u) < sizeof cat->oauthUrl[0]) {
+      snprintf(cat->oauthUrl[cat->nOauth], sizeof cat->oauthUrl[0], "%.*s",
+               (int)sizeof cat->oauthUrl[0] - 1, u);
+      opt->oauth = ++cat->nOauth;
     }
+  }
+}
+// Campos em sequencia. Secoes e enderecos (Newznab, Xtream) viram um campo por
+// subcampo, com o caminho no id, porque o AIOStreams grava um objeto ali.
+static void parse_preset_options(AioStatusCatalog *cat, AioMarketplacePreset *mp, const char *lista,
+                                 const char *fim, const char *prefixo, const char *grupo, int nivel) {
+  const char *op = lista + 1;
+  for (;;) {
+    while (isspace((unsigned char)*op) || *op == ',') op++;
+    if (*op != '{' || op >= fim) break;
+    const char *oe = js_fim(op); if (!oe || oe <= op) break;
+    char id[96] = "", tipo[24] = "", caminho[192];
+    js_texto_raiz_em(op, oe, "id", id, sizeof id); safe_id(id);
+    js_texto_raiz_em(op, oe, "type", tipo, sizeof tipo);
+    snprintf(caminho, sizeof caminho, "%s%s", prefixo, id);
+    const char *sub = member(op, "subOptions");
+    if (!id[0] || !strcasecmp(tipo, "socials")) { op = oe; continue; }
+    if (strchr(id, '.') || strlen(caminho) >= sizeof mp->options->id) mp->optionsOmitidas++;
+    else if (sub && sub < oe && *sub == '[') {
+      char nome[48] = "", dentro[194];
+      js_texto_raiz_em(op, oe, "name", nome, sizeof nome); safe(nome);
+      snprintf(dentro, sizeof dentro, "%s.", caminho);
+      if (nivel < 3) parse_preset_options(cat, mp, sub, oe, dentro, nome[0] ? nome : grupo, nivel + 1);
+      else mp->optionsOmitidas++;
+    } else if (mp->nOptions >= AIO_PRESET_OPT_MAX || cat->nOpt >= AIO_OPT_POOL) mp->optionsOmitidas++;
+    else {
+      parse_preset_option(cat, op, oe, caminho, grupo, &cat->optPool[cat->nOpt]);
+      cat->nOpt++; mp->nOptions++;
+    }
+    op = oe;
   }
 }
 static int parse_status_service(const char *service, const char *end, AioStatusService *sv) {
@@ -704,15 +777,8 @@ int aio_status_catalog(const char *json, AioStatusCatalog *out) {
     }
     const char *opts = member(pp, "OPTIONS"); if (!opts) opts = member(pp, "options");
     if (opts && opts < pe && *opts == '[') {
-      const char *op = opts + 1;
-      while (mp->nOptions < AIO_PRESET_OPT_MAX) {
-        while (isspace((unsigned char)*op) || *op == ',') op++;
-        if (*op != '{') break;
-        const char *oe = js_fim(op); if (!oe || oe <= op) break;
-        parse_preset_option(op, oe, &mp->options[mp->nOptions]);
-        if (mp->options[mp->nOptions].id[0]) mp->nOptions++;
-        op = oe;
-      }
+      mp->options = &out->optPool[out->nOpt];
+      parse_preset_options(out, mp, opts, pe, "", "", 0);
     }
     if (mp->type[0]) out->nPresets++;
     pp = pe;
