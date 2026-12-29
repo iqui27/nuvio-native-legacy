@@ -10,7 +10,9 @@ static _Noreturn void foraDoCenario(const char *nome) {
 }
 
 int cat_indice_reabrir(int indice, const CatItem *copia) { foraDoCenario(__func__); }
+#ifndef FONTEFALHA_PLAYBACK_ISOLADO
 const char *debrid_servico_nome(int servico) { foraDoCenario(__func__); }
+#endif
 void diagnostico_cancelar_vazao(void) { foraDoCenario(__func__); }
 const char *extras_ficha_classificacao(void) { foraDoCenario(__func__); }
 void farol_fatos_ler(FarolFatos *out) { foraDoCenario(__func__); }

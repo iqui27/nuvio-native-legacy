@@ -45,7 +45,7 @@ int main(void) {
 
   // A escolhida entra na fila da reproducao; a alternativa segue filtrada.
   FonteFalhaCandidata *c = NULL; Stream *f = NULL; int nc = 0;
-  assert(falhaCandidatas(listaGeracao, 0, 1, &c, &f, &nc, NULL) && nc > 0);
+  assert(falhaCandidatas(listaGeracao, 0, 1, 0, &c, &f, &nc, NULL) && nc > 0);
   for (int i = 0; i < nc; i++) {
     assert(fontefiltro_permite(&cfg, &c[i].filtro) == (c[i].indice == 0));
     free((void *)c[i].identidade);

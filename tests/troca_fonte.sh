@@ -32,14 +32,24 @@ for ((id=0; id<48; id++)); do
   "$dir/teste" "$id" >> "$dir/log" || { echo "Falha na combinação $id" >&2; exit 1; }
 done
 
-# Caracterização antes da correção. Oito perdas são o defeito conhecido, não a meta.
+# A previsão segura permite o prazo curto. A decisão final usa a resposta real.
 awk 'BEGIN { n = 0 }
      $1 == "CASO" {
-       if (NF != 7 || $2 != n || $7 !~ /^[01]$/) { ruim = 1; exit }
+       if (NF != 7 || $2 != n || $7 !~ /^(ok|altura|dv|edicao)$/) { ruim = 1; exit }
        n++
-       if ($6 == 15000) { curtos++; perdas += $7; if (!$5) diretas += $7 }
+       if ($6 == 15000) {
+         curtos++
+         if ($7 == "ok") aceitos++
+         else if ($7 == "altura") altura++
+         else if ($7 == "edicao") edicao++
+         else ruim = 1
+       } else if ($6 == 30000) normais++
+       else if ($6 == 60000) { pesados++; if ($7 == "dv") dv++ }
+       else ruim = 1
      }
      END {
-       printf "troca_fonte: %d casos, %d prazos curtos, %d perdas (%d sem falha na sonda)\n", n, curtos, perdas, diretas
-       if (ruim || n != 48 || curtos != 32 || perdas != 8 || diretas != 3) exit 1
+       printf "troca_fonte: %d casos, %d normais, %d pesados, %d curtos\n", n, normais, pesados, curtos
+       printf "Prazo curto: %d aceitos, %d bloqueados (%d por resolução, %d por edição)\n", aceitos, altura + edicao, altura, edicao
+       if (ruim || n != 48 || normais != 22 || pesados != 8 || dv != 2 ||
+           curtos != 18 || aceitos != 11 || altura != 5 || edicao != 2) exit 1
      }' "$dir/log"
