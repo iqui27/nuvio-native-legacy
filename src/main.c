@@ -592,6 +592,8 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
   while (fgets(linha, sizeof linha, f)) {
     char *fim = linha + strlen(linha);
     while (fim > linha && (fim[-1] == '\n' || fim[-1] == '\r' || fim[-1] == ' ')) *--fim = 0;
+    if (!linha[0]) continue;
+    esmaecer_entrada_acao();
     // "ok:hold" simula a pressao longa: o KEYUP dela fica agendado para depois
     // do limiar, em vez de vir junto. Sem isso nao da para exercitar por aqui
     // nada que dependa de segurar o botao.
@@ -2314,6 +2316,9 @@ int main(int argc, char **argv) {
           e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP ||
           e.type == SDL_MOUSEWHEEL || e.type == SDL_FINGERDOWN) {
         int age = e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_FINGERDOWN;
+        if ((e.type == SDL_KEYDOWN && !e.key.repeat) || e.type == SDL_MOUSEBUTTONDOWN ||
+            e.type == SDL_FINGERDOWN || e.type == SDL_MOUSEWHEEL)
+          esmaecer_entrada_acao();
         // OK na vitrine da tela de descanso abre o titulo que esta nela
         // (descanso.h). A tecla continua engolida: quem abre e o app.c.
         if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && esmaecer_descanso() &&

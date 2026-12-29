@@ -33,9 +33,18 @@ int main(void) {
   assert(esmaecer_alfa_do_estagio(ESM_ESCURO, ESM_ESTILO_VITRINE) == ESM_ALFA_DESCANSO);
   assert(esmaecer_alfa_do_estagio(ESM_ESCURO, ESM_ESTILO_ESCURECER) == ESM_ALFA_ESCURO);
   esmaecer_reiniciar(); esmaecer_escolha(3); esmaecer_estilo(ESM_ESTILO_VITRINE);
-  quadros(0, MIN(2) + ESM_DESCANSO_MS + 3000u, 0);
-  assert(esmaecer_descanso() && esmaecer_veu() == ESM_ALFA_DESCANSO);
-  assert(esmaecer_entrada(MIN(3), 1) == 1 && !esmaecer_descanso());
+  { unsigned g0 = esmaecer_entrada_geracao();
+    assert(esmaecer_entrada(0, 0) == 0);
+    assert(esmaecer_entrada_geracao() == g0);   // KEYUP/movimento nao e uma acao nova
+    quadros(0, MIN(2) + ESM_DESCANSO_MS + 3000u, 0);
+    assert(esmaecer_entrada_geracao() == g0);   // quadro/relogio nao e input da pessoa
+    assert(esmaecer_descanso() && esmaecer_veu() == ESM_ALFA_DESCANSO);
+    esmaecer_entrada_acao();   // o KEYDOWN discreto que sera entregue a interface
+    assert(esmaecer_entrada(MIN(3), 1) == 1 && !esmaecer_descanso());
+    assert(esmaecer_entrada_geracao() == g0 + 1);
+    esmaecer_reiniciar();
+    assert(esmaecer_entrada_geracao() == g0 + 1);   // serial monotonico, nao reinicia
+  }
   esmaecer_estilo(ESM_ESTILO_ESCURECER);
 
   // Ocioso: acende, esmaece em ~1,5 s ate 60%, depois a 92%.

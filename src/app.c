@@ -74,6 +74,7 @@ extern __attribute__((weak)) int player_pediu_farol_acao(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "descanso.h"
+#include "esmaecer.h"
 #include "iconeapp.h"
 #include "logoapp.h"
 #include "registro.h"
@@ -6614,10 +6615,46 @@ static int spotPode(void) {
          !spainel_aberto() && !guia_overlay_aberta() && !companionui_aberta() &&
          !grupoui_aberta();
 }
+// ASSISTIR assíncrono: Perfil, Diário, Sense e deep link abrem a página e já
+// tocam. Fora do catálogo, espera o título chegar; se demorar, fica só a página.
+static void tocarPagina(int t, int e, int inicio);
+static struct { char id[64], tipo[12]; long tmdb; int t, e, inicio; Uint32 desde; unsigned entrada; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
+
+static void tocarQuandoLimpar(void) {
+  memset(&tocarQuando, 0, sizeof tocarQuando);
+}
+
+static int tocarQuandoExpirou(void) {
+  return tocarQuando.id[0] && SDL_GetTicks() - tocarQuando.desde >= 15000u;
+}
+
+static int tocarQuandoBate(const CatItem *c) {
+  if (!c || !tocarQuando.id[0]) return 0;
+  if (tocarQuando.tipo[0] && strcmp(c->tipo, tocarQuando.tipo)) return 0;
+  if (!strcmp(c->imdb, tocarQuando.id)) return 1;
+  return tocarQuando.tmdb > 0 && c->tmdb == tocarQuando.tmdb;
+}
+
+// detalheAntes marca navegação manual depois do pedido: a conclusão ainda pode
+// abrir a página pedida, mas não dispara Play por cima do caminho da pessoa.
+static int tocarQuandoAplicar(const CatItem *c, int detalheAntes, int detalheAberto) {
+  if (!tocarQuando.id[0]) return 0;
+  if (tocarQuandoExpirou()) { tocarQuandoLimpar(); return 0; }
+  if (!tocarQuandoBate(c)) return 0;
+  if (detalheAntes || esmaecer_entrada_geracao() != tocarQuando.entrada) {
+    tocarQuandoLimpar();
+    return 0;
+  }
+  if (!detalheAberto) return 0;
+  tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
+  tocarQuandoLimpar();
+  return 1;
+}
+
 // LINK EXTERNO (deeplink.h, docs/deeplink.md): o titulo/busca/reproducao que
 // outro app, o launcher ou o adb pediu. Fora do player e do detalhe de antes,
 // como um clique do Spotlight. Titulo fora do catalogo so abre (a descoberta o
-// busca num fio); o episodio pedido so toca se ele ja esta no catalogo.
+// busca num fio); o episodio pedido toca quando ele chega.
 #ifdef NV_ANDROID
 static DeepLink tvHomePending;
 #endif
@@ -6641,6 +6678,7 @@ static void deeplinkAbrir(const DeepLink *d) {
   cwTocarT = cwTocarE = 0; cwEspera = 0;
   cwRewatch = -1; cwEsperaDesde = 0;
   memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+  tocarQuandoLimpar();
   // Invalidate outgoing source work before a new title can request Play.
   preparoInvalidar();
   novaGeracaoFonte();
@@ -6683,8 +6721,21 @@ static void deeplinkAbrir(const DeepLink *d) {
 #ifdef NV_ANDROID
     tvHomePending.tipo = DL_NENHUM;
 #endif
-  } else if (d->imdb[0]) desc_pedir_titulo(d->imdb);
-  else desc_pedir_titulo_tmdb(d->tmdb, d->serie ? "tv" : "movie");
+  } else {
+    if (d->tipo == DL_TOCAR) {
+      tocarQuando.tmdb = d->tmdb;
+      snprintf(tocarQuando.tipo, sizeof tocarQuando.tipo, "%s", d->serie ? "series" : "movie");
+      if (d->imdb[0]) snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", d->imdb);
+      else snprintf(tocarQuando.id, sizeof tocarQuando.id, "tmdb:%ld", d->tmdb);
+      tocarQuando.t = d->temporada;
+      tocarQuando.e = d->episodio;
+      tocarQuando.inicio = 0;
+      tocarQuando.desde = SDL_GetTicks();
+      tocarQuando.entrada = esmaecer_entrada_geracao();
+    }
+    if (d->imdb[0]) desc_pedir_titulo(d->imdb);
+    else desc_pedir_titulo_tmdb(d->tmdb, d->serie ? "tv" : "movie");
+  }
 }
 
 static void spotAbrir(int voz) {
@@ -8213,9 +8264,6 @@ static void creditoEsperar(void) {
   }
 }
 
-// ASSISTIR vindo do Perfil e do Diario: abre a pagina e ja toca. Fora do
-// catalogo, espera o titulo chegar; se demorar, fica so a pagina.
-static struct { char id[64]; long tmdb; int t, e, inicio; Uint32 desde; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
 static int tocarInicio;                  // o pedido desta pagina comeca do zero
 
 static void tocarPagina(int t, int e, int inicio) {
@@ -8231,12 +8279,13 @@ static void tocarPorId(const char *id, int t, int e, int inicio) {
   if (!id || !id[0]) return;
   diario_separar_id(id, base, sizeof base, NULL, NULL);
   if (!base[0]) snprintf(base, sizeof base, "%s", id);
-  tocarQuando.id[0] = 0; tocarQuando.tmdb = 0;
+  tocarQuandoLimpar();
   idx = cat_indice_por_imdb(base);
   if (idx >= 0) { if (abrirPorIndice(idx)) tocarPagina(t, e, inicio); return; }
   snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", base);
   tocarQuando.t = t; tocarQuando.e = e; tocarQuando.inicio = inicio;
   tocarQuando.desde = SDL_GetTicks();
+  tocarQuando.entrada = esmaecer_entrada_geracao();
   desc_pedir_titulo(base);
 }
 
@@ -8285,8 +8334,10 @@ static void pecaTocar(const PecaItem *e, const PecaItem *obra, int t, int ep) {
   if (o->imdb[0]) snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", o->imdb);
   else snprintf(tocarQuando.id, sizeof tocarQuando.id, "tmdb:%ld", o->tmdb);
   tocarQuando.tmdb = o->tmdb;
+  snprintf(tocarQuando.tipo, sizeof tocarQuando.tipo, "%s", o->tipo == PI_FILME ? "movie" : "series");
   tocarQuando.t = t; tocarQuando.e = ep; tocarQuando.inicio = 0;
   tocarQuando.desde = SDL_GetTicks();
+  tocarQuando.entrada = esmaecer_entrada_geracao();
 }
 static void pecaSalvar(const PecaResposta *r) {
   int i, n = r->tipo == PCT_CARTAZES ? r->nItens : 0, falta = 0;
@@ -8344,7 +8395,9 @@ static void pecaDoSense(void) {
 }
 
 static void trocaDeTituloSeSolicitada(void) {
-  int alvo = detail_pediu_abrir();
+  int alvo;
+  if (tocarQuandoExpirou()) tocarQuandoLimpar();
+  alvo = detail_pediu_abrir();
   if (alvo >= 0) {
     const CatItem *c = cat_item(alvo);
     int toca = detail_credito_toca(c);   // Continuar ou Rever na ficha da pessoa
@@ -8371,16 +8424,13 @@ static void trocaDeTituloSeSolicitada(void) {
     if (novo >= 0) {
       const CatItem *c = cat_item(novo);
       int toca = detail_credito_toca(c);
+      int detalheAntes = detail_aberto();
       if (podeAbrirPorIndice(c)) {
         if (player_aberto() || player_retido()) player_encerrar();
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
         if (toca) creditoTocar(c, toca == 2);
-        if (tocarQuando.id[0] && detail_aberto() &&
-            (!strcmp(c->imdb, tocarQuando.id) || (tocarQuando.tmdb > 0 && c->tmdb == tocarQuando.tmdb)) &&
-            SDL_GetTicks() - tocarQuando.desde < 15000u)
-          tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
-        tocarQuando.id[0] = 0;
+        tocarQuandoAplicar(c, detalheAntes, detail_aberto());
 #ifdef NV_ANDROID
         if (tvHomePending.tipo == DL_TOCAR && detail_aberto() &&
             tvHomePending.tvProfile == perfis_ativo() && ajustes_tv_home() && !perfil_infantil_ativo() &&
