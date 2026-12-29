@@ -1129,6 +1129,61 @@ static void chavePedido(const ArfPedido *p, char *chave, size_t n) {
   else snprintf(chave, n, "%s/%s", p->fonte, p->id);
 }
 
+// STILL COM ENDERECO MAIOR QUE O CAMPO (ver arte_longa_apelido em artereserva.h).
+// Tabela aberta, potencia de 2 e nunca cheia: a sondagem sempre acha uma vaga.
+#define ARL_PREFIXO ARTE_VIRTUAL_PREFIXO "longa/"
+#define ARL_VAGAS 8192u
+#define ARL_MAX   6000u
+#define ARL_BYTES (4u * 1024u * 1024u)
+static struct { uint64_t h; char *url; } *arl;
+static unsigned arlN;
+static size_t arlBytes;
+static pthread_mutex_t arlTrava = PTHREAD_MUTEX_INITIALIZER;
+
+int arte_longa_apelido(const char *url, char *dst, size_t tam) {
+  size_t n;
+  uint64_t h = 1469598103934665603ULL;
+  unsigned i;
+  int ok = 0;
+  if (!dst || !tam) return 0;
+  dst[0] = 0;
+  n = url ? strlen(url) : 0;
+  if (!n || n >= NV_ARTE_URL_MAX || tam < sizeof ARL_PREFIXO + 16) return 0;
+  for (size_t k = 0; k < n; k++) { h ^= (unsigned char)url[k]; h *= 1099511628211ULL; }
+  pthread_mutex_lock(&arlTrava);
+  if (!arl) arl = calloc(ARL_VAGAS, sizeof *arl);
+  if (arl) {
+    for (i = (unsigned)h & (ARL_VAGAS - 1); arl[i].url && arl[i].h != h; i = (i + 1) & (ARL_VAGAS - 1)) ;
+    if (arl[i].url) ok = !strcmp(arl[i].url, url);   // mesmo hash e outro endereco: recusa
+    else if (arlN < ARL_MAX && arlBytes + n + 1 <= ARL_BYTES && (arl[i].url = malloc(n + 1))) {
+      memcpy(arl[i].url, url, n + 1);
+      arl[i].h = h; arlN++; arlBytes += n + 1;
+      ok = 1;
+    }
+  }
+  pthread_mutex_unlock(&arlTrava);
+  if (ok) snprintf(dst, tam, ARL_PREFIXO "%016llx", (unsigned long long)h);
+  return ok;
+}
+
+// 0 = `url` nao e apelido; 1 = `saida` tem a real; -1 = apelido de outra sessao.
+static int arlReal(const char *url, char *saida, size_t tam) {
+  unsigned long long h;
+  char fim;
+  int r = -1;
+  if (!url || strncmp(url, ARL_PREFIXO, sizeof ARL_PREFIXO - 1)) return 0;
+  if (!saida || !tam || sscanf(url + sizeof ARL_PREFIXO - 1, "%16llx%c", &h, &fim) != 1) return -1;
+  pthread_mutex_lock(&arlTrava);
+  if (arl)
+    for (unsigned i = (unsigned)h & (ARL_VAGAS - 1); arl[i].url; i = (i + 1) & (ARL_VAGAS - 1))
+      if (arl[i].h == h) {
+        if (strlen(arl[i].url) < tam) { snprintf(saida, tam, "%s", arl[i].url); r = 1; }
+        break;
+      }
+  pthread_mutex_unlock(&arlTrava);
+  return r;
+}
+
 // `transporte` (opcional) recebe 1 quando a resolucao TENTOU rede (a falha e
 // de transporte/HTTP e o erro curl do fio e dela) e 0 quando terminou sem
 // rede nenhuma — cache negativo de "este titulo nao tem arte" ou fonte sem
@@ -1137,8 +1192,10 @@ static void chavePedido(const ArfPedido *p, char *chave, size_t n) {
 int arte_fonte_resolver_transporte(const char *url, char *saida, size_t tam, int *transporte) {
   ArfPedido p;
   char chave[ARF_CHAVE], valor[400];
-  int r = lerPedido(url, &p);
+  int r = arlReal(url, saida, tam);
   if (transporte) *transporte = 0;
+  if (r) return r;
+  r = lerPedido(url, &p);
   if (r == 0) return 0;
   if (r < 0 || !saida || tam < 80) return -1;
   chavePedido(&p, chave, sizeof chave);
@@ -1164,6 +1221,8 @@ int arte_fonte_resolver(const char *url, char *saida, size_t tam) {
 int arte_fonte_resolvida(const char *url, char *saida, size_t tam) {
   ArfPedido p;
   char chave[ARF_CHAVE], valor[400];
+  int r = arlReal(url, saida, tam);
+  if (r) return r > 0;
   if (lerPedido(url, &p) != 1 || !saida || tam < 80) return 0;
   chavePedido(&p, chave, sizeof chave);
   if (arfLer(chave, valor, sizeof valor) <= 0) return 0;

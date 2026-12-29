@@ -537,6 +537,21 @@ static int urlArteInteira(const char *ini, const char *fim, const char *chave,
   return 1;
 }
 
+static int (*arteLonga)(const char *, char *, size_t);
+void desc_definir_arte_longa(int (*apelido)(const char *url, char *dst, size_t tam)) {
+  arteLonga = apelido;
+}
+// O still de um episodio. Endereco maior que CatEp.thumb nunca e cortado (um
+// PREFIXO de URL e um 404): vira um apelido ou, sem ele, o campo fica vazio e
+// quem desenha cai na arte do titulo.
+static void stillDoVideo(const char *p, const char *f, CatEp *e) {
+  char v[DESC_URL_LIDA];
+  e->thumb[0] = 0;
+  if (!js_texto(p, f, "thumbnail", v, sizeof v)) return;
+  if (strlen(v) < sizeof e->thumb) snprintf(e->thumb, sizeof e->thumb, "%s", v);
+  else if (arteLonga) arteLonga(v, e->thumb, sizeof e->thumb);
+}
+
 // Primeiro provedor do array `chave` dentro de [ini,fim): nome e logo no
 // formato w92 do TMDB. flatrate/rent/buy sao arrays de provedores; o primeiro
 // e o principal na pratica (o TMDB ordena por relevancia local).
@@ -9151,7 +9166,7 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   snprintf(e->nome,sizeof e->nome,"%s",nome);
   js_texto(p, f, "overview", e->sinopse, sizeof e->sinopse);
   if (!e->sinopse[0]) js_texto(p, f, "description", e->sinopse, sizeof e->sinopse);
-  js_texto(p, f, "thumbnail", e->thumb, sizeof e->thumb);
+  stillDoVideo(p, f, e);
   js_texto(p, f, "runtime", e->duracao, sizeof e->duracao);
   metaprov_duracao(e->duracao, sizeof e->duracao);   // "25min" -> "25 min"
   if (!e->duracao[0]) {
@@ -9357,7 +9372,7 @@ static void mesclarEpisodiosJson(CatEp *base, int nb, const char *corpo, int mod
       if (!e.nome[0]) js_texto(s->p, s->f, "title", e.nome, sizeof e.nome);
       js_texto(s->p, s->f, "overview", e.sinopse, sizeof e.sinopse);
       if (!e.sinopse[0]) js_texto(s->p, s->f, "description", e.sinopse, sizeof e.sinopse);
-      js_texto(s->p, s->f, "thumbnail", e.thumb, sizeof e.thumb);
+      stillDoVideo(s->p, s->f, &e);
       js_texto(s->p, s->f, "runtime", e.duracao, sizeof e.duracao);
       metaprov_duracao(e.duracao, sizeof e.duracao);
       if (!e.duracao[0]) {
