@@ -20,6 +20,12 @@ Atualizado em **2026-12-29 22:56 UTC**. Este arquivo é o ponto público de reto
    Testes extras entram com **um único** `--lote-tests` seguido de todos os scripts; repetir a flag faz só o último rodar.
 10. Não fechar issue sem evidência e autorização. Quando houver evidência, comentar SHA/teste exato; não usar `Closes #` se a validação física ainda faltar.
 
+## Troca automática de VOD em revisão — 29/12/2026
+
+- [#1572](https://github.com/iqui27/nuvio-native-legacy/pull/1572), `codex/21-vod-troca-sem-perda`, correção `c6842d9b2` sobre a matriz da [#1571](https://github.com/iqui27/nuvio-native-legacy/pull/1571). Base comum `2741c9e3f`. Aguardar a integração da matriz e a liberação da validação física da C9 antes de integrar `src/app.c`.
+- Nos 48 casos sintéticos do Mac, 18 permitiram prazo curto. Onze mantiveram a qualidade, cinco foram bloqueados por resolução e dois por edição. Os 22 prazos normais e oito pesados seguiram o fluxo habitual. O teste com worker real confirmou uma entrega para a fonte equivalente e nenhuma para a inferior ou a lista substituída.
+- Validar em TV a abertura lenta com e sem dados, a escolha manual após recusa e o custo da prévia por add-on. Acima de 64 fontes o prazo continua normal e a fila permanece completa. As medições de host não validam o tempo de quadro da TV.
+
 ## Estado verificado em 2026-12-29 22:56 UTC
 
 - `origin/integracao/2.1`: **`cba747e06`**. Entraram depois do estado anterior, entre outras, [#1537](https://github.com/iqui27/nuvio-native-legacy/pull/1537), [#1539](https://github.com/iqui27/nuvio-native-legacy/pull/1539), [#1470](https://github.com/iqui27/nuvio-native-legacy/pull/1470), [#1541](https://github.com/iqui27/nuvio-native-legacy/pull/1541), [#1542](https://github.com/iqui27/nuvio-native-legacy/pull/1542), [#1544](https://github.com/iqui27/nuvio-native-legacy/pull/1544)–[#1551](https://github.com/iqui27/nuvio-native-legacy/pull/1551), [#1553](https://github.com/iqui27/nuvio-native-legacy/pull/1553), [#1554](https://github.com/iqui27/nuvio-native-legacy/pull/1554) e [#1556](https://github.com/iqui27/nuvio-native-legacy/pull/1556)–[#1564](https://github.com/iqui27/nuvio-native-legacy/pull/1564). [#1483](https://github.com/iqui27/nuvio-native-legacy/pull/1483) foi fechada como substituída pela divisão; [#1484](https://github.com/iqui27/nuvio-native-legacy/pull/1484) já tinha sido fechada como substituída.
