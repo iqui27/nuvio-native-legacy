@@ -72,7 +72,7 @@ static void arte3D(GfxRect caixa, GLuint tex, float aspecto, float alfa) {
   gfx_tex_aspect_atual = ant;
 }
 
-static void fundoStudio3D(int id, LayoutStudio3D l) {
+static void pintarFundo3D(int id, LayoutStudio3D l) {
   static const int veus[] = {0,1,2,0,0,3,2,1,1,0,1,2};
   static const unsigned cores[] = {
     NV_C_AV_SKIN_2,NV_C_AC_CARMESIM,NV_C_AC_OCEANO,NV_C_AC_ROSA,
@@ -101,6 +101,37 @@ static void fundoStudio3D(int id, LayoutStudio3D l) {
                                corComAlfa(NV_C_BG,0),corComAlfa(NV_C_BG,.46f)};
     gfx_degrade_par(tela,0,4,paradas,sombra,4,alturas,bordas);
   }
+}
+
+// Na TV o véu, o halo e os degradês são estáticos até trocar de rosto.
+// Um único alvo na resolução original evita recompor essas camadas por quadro.
+static void fundoStudio3D(int id, LayoutStudio3D l) {
+  GfxRect tela = {0,0,NV_TELA_W,NV_TELA_H};
+  if (l.retrato || tela.w != NV_TELA_BASE_W || tela.h != NV_TELA_BASE_H ||
+      gfx_efeitos_minimos() || gfx_mini_ativo() || gfx_snap_ativo() || !avatar_studio_cobre_tela()) {
+    pintarFundo3D(id,l);
+    return;
+  }
+  unsigned ctx = gfx_ctx_geracao();
+  if (s3.fundoCtx != ctx) {
+    s3.fundoPronto = (GfxMini){0};
+    s3.fundoCtx = ctx;
+    s3.fundoFalhou = 0;
+  }
+  if (!s3.fundoPronto.fbo || s3.fundoId != id ||
+      memcmp(&s3.fundoRosto,&l.rosto,sizeof l.rosto)) {
+    if (s3.fundoFalhou || !gfx_mini_alvo(&s3.fundoPronto,tela.w,tela.h)) {
+      s3.fundoFalhou = 1;
+      pintarFundo3D(id,l);
+      return;
+    }
+    gfx_mini_comecar(&s3.fundoPronto,0,0,1);
+    pintarFundo3D(id,l);
+    gfx_mini_terminar();
+    s3.fundoId = id;
+    s3.fundoRosto = l.rosto;
+  }
+  gfx_mini_desenhar(&s3.fundoPronto,tela,0,1);
 }
 
 static void botaoStudio3D(GfxRect base, int lin, int col, const char *label, const char *icone, int sel) {
