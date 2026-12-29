@@ -529,6 +529,74 @@ int catordem_unir(const char *const *locais, int nLocais, int *saida, int max) {
   return n;
 }
 
+typedef struct {
+  int cab, prox;  // indice por chave, elos guardados como indice + 1
+  int visitada, selecionada;
+  int ordem;
+} Projecao;
+
+static int buscarLinha(const CatordemLinha *linhas, const Projecao *p, int n,
+                       const char *instalacao, const char *chave) {
+  int elo = p[hashChave(chave) % n].cab;
+  while (elo) {
+    int i = elo - 1;
+    if (!strcmp(linhas[i].chave, chave) && !strcmp(linhas[i].instalacao, instalacao))
+      return i;
+    elo = p[i].prox;
+  }
+  return -1;
+}
+
+int catordem_projetar(const CatordemLinha *linhas, const int *manual, int n,
+                      int perfil, const char *seguir, const CatordemManifesto *manifesto,
+                      int *saida) {
+  if (!n) return 0;
+  if (n < 0 || !linhas || !manual || !saida || manual == saida) return -1;
+  Projecao *p = calloc((size_t)n, sizeof *p);
+  if (!p) return -1;
+  int visiveis = 0;
+  for (int k = 0; k < n; k++) {
+    int i = manual[k];
+    if (i < 0 || i >= n || p[i].visitada) {
+      free(p);
+      return -1;
+    }
+    p[i].visitada = 1;
+    const CatordemLinha *l = &linhas[i];
+    if (l->oculta) continue;
+    // Sem identidade completa (ex.: fileira do app), preserve a posicao.
+    if (l->instalacao && *l->instalacao && l->chave && *l->chave) {
+      if (buscarLinha(linhas, p, n, l->instalacao, l->chave) >= 0) continue;
+      unsigned h = hashChave(l->chave) % n;
+      p[i].prox = p[h].cab;
+      p[h].cab = i + 1;
+    }
+    saida[visiveis++] = i;
+  }
+
+  if (seguir && *seguir && manifesto && manifesto->perfil == perfil &&
+      manifesto->instalacao && !strcmp(manifesto->instalacao, seguir) && manifesto->chaves) {
+    int livres = 0;
+    for (int novas = 0; novas <= 1; novas++) {
+      for (int k = 0; k < manifesto->n; k++) {
+        const char *chave = manifesto->chaves[k];
+        if (!chave || !*chave) continue;
+        int i = buscarLinha(linhas, p, n, seguir, chave);
+        if (i < 0 || p[i].selecionada || linhas[i].fixada || linhas[i].manual ||
+            !!linhas[i].nova != novas) continue;
+        p[i].selecionada = 1;
+        p[livres++].ordem = i;
+      }
+    }
+    // A mesma selecao define destinos e origens, mesmo com manifesto parcial.
+    int pos = 0;
+    for (int k = 0; k < visiveis; k++)
+      if (p[saida[k]].selecionada) saida[k] = p[pos++].ordem;
+  }
+  free(p);
+  return visiveis;
+}
+
 int catordem_oculta(const char *chave, const char *chaveDesativar) {
   int r;
   pthread_mutex_lock(&trava);

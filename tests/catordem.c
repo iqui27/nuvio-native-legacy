@@ -64,8 +64,73 @@ static void *leitor(void *u) {
   return NULL;
 }
 
+static void projecaoDiaria(void) {
+  static const CatordemLinha linhas[] = {
+    {"inst-1", "igual_movie_b", .nova = 0},
+    {"inst-1", "igual_movie_a", .nova = 0},
+    {"inst-1", "igual_movie_h", .oculta = 1},
+    {"inst-1", "igual_movie_f", .fixada = 1},
+    {"inst-2", "igual_movie_a", .nova = 0},
+    {"inst-1", "igual_movie_m", .manual = 1},
+    {"inst-1", "igual_movie_a", .nova = 0}, // repetida
+    {"inst-1", "igual_movie_c", .nova = 0},
+    {"inst-2", "igual_movie_b", .nova = 0},
+    {"inst-1", "igual_movie_n", .nova = 1},
+    {"outro", "outro_movie_a", .nova = 0}
+  };
+  enum { N = sizeof linhas / sizeof linhas[0] };
+  const char *chaves[N];
+  int manual[N], saida[N];
+  for (int i = 0; i < N; i++) chaves[i] = linhas[i].chave;
+  catordem_ler("{\"items\":["
+               "{\"addon_id\":\"igual\",\"type\":\"movie\",\"catalog_id\":\"a\",\"order\":0},"
+               "{\"addon_id\":\"igual\",\"type\":\"movie\",\"catalog_id\":\"f\",\"order\":1}]}");
+  confere("base da uniao", catordem_unir(chaves, N, manual, N), N);
+  const int base[] = {1,3,0,2,4,5,6,7,8,9,10};
+  const int visivel[] = {1,3,0,4,5,7,8,9,10};
+  const int dia1[] = {7,3,1,4,5,0,8,9,10};
+  const int dia2[] = {0,3,1,4,5,7,8,9,10};
+  const int outra[] = {1,3,0,8,5,7,4,9,10};
+  const char *hoje[] = {chaves[10], chaves[9], chaves[2], chaves[3], chaves[5], chaves[7],
+                         chaves[7], "inexistente", chaves[1], chaves[0]};
+  const char *amanha[] = {chaves[0], chaves[1]}; // c ausente conserva posicao
+  CatordemManifesto primeiro = {1, "inst-1", hoje, sizeof hoje / sizeof hoje[0]};
+  CatordemManifesto segundo = {1, "inst-1", amanha, 2};
+  CatordemManifesto homonimo = {2, "inst-2", amanha, 2};
+  const struct {
+    const char *nome;
+    int perfil;
+    const char *seguir;
+    const CatordemManifesto *manifesto;
+    const int *esperado;
+  } casos[] = {
+    {"sem manifesto", 1, "inst-1", NULL, visivel},
+    {"ancoras, ocultas, duplicatas e nova no fim", 1, "inst-1", &primeiro, dia1},
+    {"manifesto atrasado de outro perfil", 2, "inst-1", &primeiro, visivel},
+    {"mesmo nome e chaves, instalacao diferente", 2, "inst-1", &homonimo, visivel},
+    {"segundo perfil segue outra instalacao", 2, "inst-2", &homonimo, outra},
+    {"rotacao com manifesto parcial", 1, "inst-1", &segundo, dia2},
+    {"desligar restaura a base", 1, NULL, &segundo, visivel},
+    {"reaplicar primeiro dia", 1, "inst-1", &primeiro, dia1}
+  };
+  unsigned revisao = catordem_revisao();
+  for (size_t i = 0; i < sizeof casos / sizeof casos[0]; i++) {
+    int n = catordem_projetar(linhas, manual, N, casos[i].perfil, casos[i].seguir,
+                              casos[i].manifesto, saida);
+    confere(casos[i].nome, n == 9 && !memcmp(saida, casos[i].esperado, sizeof visivel), 1);
+  }
+  confere("permutacao manual intacta", !memcmp(manual, base, sizeof base), 1);
+  confere("revisao intacta", revisao == catordem_revisao(), 1);
+  manual[1] = manual[0];
+  confere("rejeita indice repetido", catordem_projetar(linhas, manual, N, 1,
+          "inst-1", &primeiro, saida), -1);
+  catordem_esquecer();
+}
+
 int main(void) {
   char linha[400];
+
+  projecaoDiaria();
 
   // Tres catalogos que este aparelho realmente tem, na ordem em que os addons
   // os declararam. "cinemeta_movie_top" e o que a conta NAO conhece: ele foi
