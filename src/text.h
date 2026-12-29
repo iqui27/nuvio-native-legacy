@@ -303,6 +303,7 @@ typedef enum {
   TXT_CB_40S,       // fala longa em serifa (Newsreader 500, CB-15/CF-18)   40/500
   TXT_CB_40M,       // o trecho da resenha (CB-14)                          40/500
   TXT_CB_28M,       // o trecho na lista de resenhas (CB-28)                28/500
+  TXT_CB_200B,      // Numero do episodio e aspas nas listas da Vitrine
   TXT_CB_26R,       // sinopse ao lado do cartao do episodio (CB-02)        26/400
   TXT_CB_19M,       // apoio das linhas das listas (CB-27, CB-28)           19/500
   TXT_CB_40B,       // titulo da ficha, nome na lista (CB-16, CB-30)        40/700

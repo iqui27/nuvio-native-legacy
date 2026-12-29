@@ -13745,7 +13745,7 @@
   { "Salvar como preset", "Save as preset" },
   { "Salvar e instalar no AIOStreams", "Save and install in AIOStreams" },
   { "Salvar e instalar no AIOStreams. Depois copie o link do manifesto.", "Save and Install in AIOStreams. Then copy the manifest link." },
-  { "Salvar fala", "Save speech" },
+  { "Salvar fala", "Save quote" },
   { "Salvar na Lista do Nuvio", "Save to the Nuvio list" },
   { "Salvar na biblioteca", "Save to library" },
   { "Salvar no Apple Music", "Save to Apple Music" },
