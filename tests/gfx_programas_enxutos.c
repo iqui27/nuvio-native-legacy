@@ -28,6 +28,7 @@ float nv_tempo_viva = 0.0f;
 float nv_luz_viva[3] = { 0.2f, 0.3f, 0.5f };
 
 static int g_testeVidro = 0;
+int ajustes_player_foco;
 int ajustes_idioma(void) { return 0; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.36f; *g = 0.56f; *b = 0.96f; }
 int ajustes_tinta_foco(void) { return 18; }
@@ -103,6 +104,25 @@ static void card(GfxRect r, float foco, float a) {
   gfx_tex_aspect_atual = 16.0f / 9.0f;
   gfx_rect(r, arte, GFX_CARD, foco, 0, 0, 14.0f / r.h, 0, 0, 0, a);
   gfx_tex_aspect_atual = 0.0f;
+}
+static void cElevacao(void) {
+  // Dois fundos, cada um com arte opaca e com as duas formas de fade.
+  for (int i = 0; i < 2; i++) {
+    for (int j = 0; j < 3; j++) {
+      GfxRect r = { 100 + i * 960, 60.4f + j * 350, 512, 288 };
+      float alfa = j == 1 ? 0.98f : 1.0f;
+      gfx_opacidade_grupo = j == 2 ? 0.99f : 1.0f;
+      double antes = gfx_fill_modo[GFX_SOMBRA];
+      if (gfx_var_desligadas) gfx_vidro_elevacao(r, 1, 1);
+      else gfx_vidro_elevacao_sob(r, 1, 1, 14, alfa);
+      double area = (gfx_fill_modo[GFX_SOMBRA] - antes) * W * H;
+      double esperada = (r.w + 88) * (r.h + 88);
+      if (!gfx_var_desligadas && j == 0) esperada -= (r.w - 32) * (r.h - 32);
+      assert(fabs(area - esperada) < 1.0);
+      card(r, 1, alfa);
+    }
+  }
+  gfx_opacidade_grupo = 1;
 }
 static void cCard(void)    { card((GfxRect){ 101.3f, 80.6f, 420, 236 }, 0, 1); card((GfxRect){ 700, 90, 640, 360 }, 0, .6f); }
 static void cContem(void) {
@@ -468,6 +488,7 @@ int main(void) {
       gEsc = 1; gfx_escala_ui_definir(gEsc);
     } }
   arte = textura(512, 288); arteAlta = textura(200, 300);
+  falhou |= caso("elevacao", cElevacao, 1, 0);
   falhou |= caso("card", cCard, 1, 64);   // quina: a mistura arredonda alfa 254/255
   falhou |= caso("contem", cContem, 0, 0);
   falhou |= caso("card+veu", cCardVeu, 1, 0);
