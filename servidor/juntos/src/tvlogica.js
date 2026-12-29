@@ -139,6 +139,7 @@ function estadoVazio() {
     pos: 0,
     dur: 0,
     legenda: "",
+    segundaLegenda: 0,
     audio: "",
     trava: 0,
     salvo: 0,
@@ -259,6 +260,7 @@ export class TvLogica {
       return {
         t: "estado",
         status: "pendente",
+        ...(cel.expira ? { expira: cel.expira } : {}),
         tvId: s.tvId,
         nomeTv: s.nomeTv,
         celId: cel.celId,
@@ -332,6 +334,7 @@ export class TvLogica {
     const lista = [];
     let conectados = 0;
     for (const c of Object.values(s.celulares)) {
+      if (this.pedidoVencido(c)) continue;
       const v = this.celVivo(c.celId);
       const on = v.on ? 1 : 0;
       if (on && !c.pendente) conectados += 1;
@@ -421,11 +424,17 @@ export class TvLogica {
       }
       out.envios.push({ para: "tv", msg: this.presencaTv() });
       for (const c of Object.values(s.celulares)) {
+        if (this.pedidoVencido(c)) {
+          this.vencerPedido(c, out);
+          continue;
+        }
         if (c.pendente && this.celVivo(c.celId).on) {
           out.envios.push({
             para: "tv",
             msg: {
               t: "parear_pendente",
+              ...(c.expira ? { expira: c.expira } : {}),
+              ...(c.parReqId ? { parReqId: c.parReqId } : {}),
               celId: c.celId,
               nome: c.nome,
               escopo: c.escopo,
@@ -444,6 +453,7 @@ export class TvLogica {
       return { ok: false, codigo: 4403, motivo: "revogado", ...out };
     }
     const ja = s.celulares[celId];
+    if (this.pedidoVencido(b)) return { ok: false, codigo: 4403, motivo: "expirado", ...out };
     if (this.celVivo(celId).on) {
       out.fechar.push({ para: "cel:" + celId, codigo: 4001, motivo: "substituido" });
     }
@@ -454,6 +464,8 @@ export class TvLogica {
       escopo: b.escopo === "casa" ? "casa" : "perfil",
       perfilDono: b.perfilDono !== undefined ? normPerfil(b.perfilDono) : ja ? ja.perfilDono : 0,
       pendente,
+      ...(pendente && b.expira ? { expira: b.expira } : {}),
+      ...(pendente && b.parReqId ? { parReqId: b.parReqId } : {}),
     });
     if (!pendente) s.aceitos[celId] = 1;
     const visivel = extras.visivel ? 1 : 0;
@@ -466,6 +478,8 @@ export class TvLogica {
           para: "tv",
           msg: {
             t: "parear_pendente",
+            ...(cel.expira ? { expira: cel.expira } : {}),
+            ...(cel.parReqId ? { parReqId: cel.parReqId } : {}),
             celId: cel.celId,
             nome: cel.nome,
             escopo: cel.escopo,
@@ -705,6 +719,17 @@ export class TvLogica {
     const nextPos = src.pos !== undefined ? num(src.pos, 0, 86400, prevEstado.pos) : prevEstado.pos;
     const nextDur = src.dur !== undefined ? num(src.dur, 0, 86400, prevEstado.dur) : prevEstado.dur;
     const nextLegenda = src.legenda !== undefined ? txt(src.legenda, 48) : prevEstado.legenda;
+    // Somente o modo da faixa. As falas e a escolha de traduzi-las ficam na TV.
+    const mesmoVideo = prevEstado.tela === "player" && !perfilMudou &&
+      nextImdb === prevEstado.imdb && nextEp === prevEstado.ep && nextTitulo === prevEstado.titulo;
+    const modo = src.segundaLegenda === undefined && mesmoVideo ? prevEstado.segundaLegenda : src.segundaLegenda;
+    // TVs anteriores à 2.1 não anunciam a faixa. Zero significa que a TV
+    // sabe configurá-la e ela está desligada. Sem o campo, o celular não
+    // oferece instruções de um menu inexistente, nem após pacotes de posição.
+    const semSuporte = src.segundaLegenda === undefined &&
+      (prevEstado.tela !== "player" || prevEstado.segundaLegenda === undefined);
+    const nextSegundaLegenda = nextTela !== "player" ? 0 : semSuporte ? undefined :
+      (modo === 1 || modo === 2) ? modo : 0;
     const nextAudio = src.audio !== undefined ? txt(src.audio, 48) : prevEstado.audio;
     const nextTrava = src.trava !== undefined ? bit(src.trava) : prevEstado.trava;
     const nextSalvo = src.salvo !== undefined ? bit(src.salvo) : prevEstado.salvo;
@@ -768,6 +793,7 @@ export class TvLogica {
       nextTocando !== prevEstado.tocando ||
       nextDur !== prevEstado.dur ||
       nextLegenda !== prevEstado.legenda ||
+      nextSegundaLegenda !== prevEstado.segundaLegenda ||
       nextAudio !== prevEstado.audio ||
       nextTrava !== prevEstado.trava ||
       nextSalvo !== prevEstado.salvo ||
@@ -830,6 +856,7 @@ export class TvLogica {
       pos: nextPos,
       dur: nextDur,
       legenda: nextLegenda,
+      segundaLegenda: nextSegundaLegenda,
       audio: nextAudio,
       trava: nextTrava,
       salvo: nextSalvo,
@@ -867,17 +894,38 @@ export class TvLogica {
     }
   }
 
+  pedidoVencido(cel) {
+    return !!(cel.pendente && cel.expira && cel.expira <= Math.floor(this.agora() / 1000));
+  }
+
+  vencerPedido(cel, out) {
+    // A confirmação REST pode ter chegado no limite do prazo. Exigir uma
+    // sessão nova sem bloquear o aparelho que já tiver um bilhete ativo.
+    const para = "cel:" + cel.celId;
+    if (this.celVivo(cel.celId).on) out.fechar.push({ para, codigo: 4002, motivo: "expirado" });
+    delete this.s.celulares[cel.celId];
+    delete this.vivos.cels[cel.celId];
+  }
+
   parearDecisao(m, out) {
     const s = this.s;
     const celId = typeof m.celId === "string" ? m.celId : "";
     if (!celId) return;
     const aceitar = m.aceitar === 1 || m.aceitar === true;
     const cel = s.celulares[celId];
+    if (!cel || !cel.pendente) return;
+    if (this.pedidoVencido(cel)) {
+      this.vencerPedido(cel, out);
+      if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });
+      return;
+    }
     if (aceitar) {
       s.aceitos[celId] = 1;
       delete s.bloqueados[celId];
       if (cel) {
         cel.pendente = 0;
+        delete cel.expira;
+        delete cel.parReqId;
         if (this.celVivo(celId).on) {
           out.envios.push({ para: "cel:" + celId, msg: { t: "parear_aceito", tvId: s.tvId, celId } });
           out.envios.push({ para: "cel:" + celId, msg: this.snapshotPara(cel) });
@@ -905,7 +953,11 @@ export class TvLogica {
     const cel = typeof m.celId === "string" ? s.celulares[m.celId] : null;
     if (!cel || cel.pendente || (m.escopo !== "casa" && m.escopo !== "perfil")) return;
     cel.escopo = m.escopo;
-    cel.perfilDono = m.escopo === "casa" ? 0 : s.perfil;
+    // No intervalo entre o POST e a resposta, a TV pode ter mudado de perfil.
+    // O dono confirmado no servidor prevalece sobre o perfil atual da tela.
+    if (m.perfilDono !== undefined && Number.isInteger(Number(m.perfilDono)) &&
+        Number(m.perfilDono) >= 1 && Number(m.perfilDono) <= 32) cel.perfilDono = normPerfil(m.perfilDono);
+    else if (m.escopo === "perfil") cel.perfilDono = s.perfil;
     if (s.focoTeclado && s.focoTeclado.celId === cel.celId && !this.celElegivel(cel)) s.focoTeclado = null;
     this.emitirSnapshots(out);
     if (this.vivos.tv) out.envios.push({ para: "tv", msg: this.presencaTv() });

@@ -133,6 +133,8 @@ static void uxValorTexto(int op, int v, char *buf, size_t tam) {
   } else if (o->tipo == OP_NUMERO) {
     snprintf(buf, tam, "%d%s", v, o->sufixo ? o->sufixo : "");
     return;
+  } else if (op == AJ_TRAILER_AUDIO) {
+    texto = i18n(rotuloTrailerAudio(v));
   } else if (op == AJ_LEG_LINGUA || op == AJ_LEG_LINGUA2 || op == AJ_AUD_LINGUA || op == AJ_AUD_LINGUA2) {
     const char *cod = ling_opcao_codigo(v >= 0 && v < ling_opcao_n() ? v : 0);
     texto = !cod || !cod[0] ? "Da conta" : !strcmp(cod, "*") ? "Todas"
@@ -208,6 +210,7 @@ static const char *uxSinonimos(int op) {
   if (ajLegendaPrincipal(op) || op == AJ_LEG1_RESTAURAR || ajLegendaSecundaria(op))
     return "legenda estilo fonte tamanho cor opacidade fundo posicao borda contorno negrito atraso subtitle style font size color opacity position outline bold delay espacamento spacing linha background";
   switch (op) {
+    case AJ_RELOGIO_PESO: return "relogio hora negrito bold peso grossa fina numeros clock weight";
     case AJ_FUNDO_ACENTO: return "fundo cor destaque tema acento papel de parede background accent color wallpaper";
     case AJ_FOCO_ESTILO: return "foco estilo selecao selecionado placa branco claro discreto cresce focus style highlight light subtle";
     case AJ_IDIOMA: return "idioma interface menus language portugues ingles espanhol";

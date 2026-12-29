@@ -23,7 +23,7 @@ export const FAROL_RETENCAO = 30 * 24 * 3600;
 export const ESTADOS_CONHECIDO = new Set(["corrigido", "conhecido", "contorno"]);
 const FAROL_HORA = 6;            // envios por CONTA por hora
 const FAROL_DIA = 20;            // envios por CONTA por dia
-const FAROL_DIA_GLOBAL = 500;    // envios no total por dia
+export const FAROL_DIA_GLOBAL = 500;    // envios no total por dia
 const FAROL_DEDUP_JANELA = 24 * 3600;
 const LINHA_MAX = 256;
 const LISTA_MAX = 64;
@@ -149,7 +149,7 @@ const nativoNumerico = (s, prefixo, faixa) => {
   if (!d.length || d.length > 5 || !/^\d+$/.test(d)) return false;
   return faixa(Number(d));
 };
-function codNativoOk(s) {
+export function codNativoOk(s) {
   if (s.length < 4 || s.length > 23) return false;
   if (CODIGOS_NATIVOS.has(s)) return true;
   if (s.startsWith("ums_"))
@@ -633,7 +633,7 @@ export async function rotaFarolConhecido(env, url, h) {
 
 // --- Pagina publica do QR: GET /v1/farol/r/<codigo> (sem autenticacao) -------
 // Mostra apenas o codigo de 6 caracteres, quando vence e os botoes "Copiar",
-// "Abrir Discord" e "Abrir issue". Nenhum campo do registro e sequer lido do D1
+// "Abrir Discord" e "Relatar no GitHub". Nenhum campo do registro e lido do D1
 // (SELECT so `criado`), e 404 responde byte a byte igual para codigo invalido,
 // fora da faixa do Farol, inexistente ou ja vencido.
 const URL_DISCORD = "https://discord.gg/9NWr6SHyzJ";
@@ -647,9 +647,65 @@ const CABECALHOS_PAGINA = {
   "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
 };
 
-const PAGINA_404 = `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nuvio · Farol</title>
-<style>body{margin:0;font:16px/1.5 system-ui,-apple-system,sans-serif;background:#10131a;color:#eef2f7;display:grid;place-items:center;min-height:100vh}main{max-width:420px;padding:24px;text-align:center}h1{font-size:20px;margin:0 0 8px}p{margin:0;opacity:.72}</style></head>
-<body><main><h1>Código não encontrado</h1><p>Este código não existe ou já venceu.</p></main></body></html>`;
+const RECIBO_INICIO = `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e"><title>Nuvio · Comprovante de suporte</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background-color:#0b0c0e;background-image:radial-gradient(80% 58% at 15% 0,#562c474f,transparent),linear-gradient(165deg,#27233d,#0b0c0e 55%);color:#f3f2ef;font:16px/1.45 system-ui,-apple-system,sans-serif}
+main{width:min(100%,440px);margin:auto;display:flex;flex-direction:column;gap:20px;min-height:100vh;min-height:100dvh;padding:max(24px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+header{font-size:15px;font-weight:680;display:flex;gap:10px;align-items:center}
+header b{font-size:23px;letter-spacing:-1.4px}
+header span{border-left:1px solid #ffffff38;padding-left:10px;color:#f3f2efbc;font-size:14px}
+h1{font-size:clamp(26px,7vw,32px);line-height:1.13;letter-spacing:-.8px;margin:0 0 10px}
+p{margin:0;color:#f3f2efb8}
+.painel{background:#ffffff14;border-radius:24px;padding:30px 16px;text-align:center;box-shadow:inset 0 1px #fff1}
+.cod{font-size:clamp(32px,13vw,56px);font-weight:700;letter-spacing:.03em;font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
+.cod span+span{margin-left:.26em}
+.vence,#aviso{font-size:14px}
+.acoes{margin-top:auto;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}
+button,a{appearance:none;border:0;display:flex;gap:9px;align-items:center;justify-content:center;font:inherit;font-weight:670;font-size:15px;background:#ffffff14;color:inherit;min-height:54px;text-align:center;text-decoration:none;border-radius:32px;padding:10px;cursor:pointer}
+button{grid-column:1/-1;background:linear-gradient(#ffffff0d,transparent 60%),#bd327a;box-shadow:inset 0 1px #fff3;color:white;font-size:16px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #f9b3db;outline-offset:3px}
+button:active,a:active{opacity:.8}
+.linha{padding:14px 0}
+.linha+.linha{border-top:1px solid #ffffff1f}
+.linha p{font-size:15px}
+form{display:grid;gap:10px;margin-top:auto}
+input{border:1px solid #fff3;color:inherit;background:#ffffff10;padding:12px;width:100%;border-radius:18px;text-transform:uppercase;text-align:center;font:650 24px/1.3 system-ui;letter-spacing:.2em}
+@media(prefers-reduced-motion:no-preference){button,a{transition:transform .18s ease,opacity .18s}button:active,a:active{transform:scale(.975)}}
+</style></head><body><main>
+<header><b>Nuvio</b><span>Suporte</span></header>`;
+
+const PAGINA_404 = `${RECIBO_INICIO}
+<section><h1>Não achamos este código</h1><p>Ele pode ter vencido ou ter uma letra ou um número trocado.</p></section>
+<section>
+<div class="linha"><b>Confira as letras e os números</b><p>O código aparece no fim do relatório.</p></div>
+<div class="linha"><b>Se o código venceu</b><p>Envie outro relatório nos Ajustes da TV.</p></div>
+</section>
+<form id="outro">
+<label for="tentar">Código do relatório</label>
+<input id="tentar" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" placeholder="ABC 123" aria-describedby="aviso">
+<p id="aviso" role="status"></p>
+<button type="submit" disabled>Consultar código</button></form>
+</main><script>
+const entrada=document.getElementById("tentar"),form=document.getElementById("outro");
+function ler(){
+  const s=entrada.value.toUpperCase().replace(/[ -]/g,"");
+  return /^[0-9A-TV-Z]{6}$/.test(s)?s:"";
+}
+entrada.addEventListener("input",()=>{
+  form.querySelector("button").disabled=!ler();
+  document.getElementById("aviso").textContent=entrada.value&&!ler()?"Use os seis caracteres mostrados na TV.":"";
+});
+form.addEventListener("submit",event=>{
+  event.preventDefault();
+  const s=ler();
+  if(s)location.assign("/v1/farol/r/"+s);
+});
+</script></body></html>`;
 
 function respostaPagina404(metodo) {
   return new Response(metodo === "HEAD" ? null : PAGINA_404, {
@@ -664,18 +720,37 @@ function paginaReciboHtml(codigo, vence) {
   const dd = String(d.getUTCDate()).padStart(2, "0");
   const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
   const aaaa = String(d.getUTCFullYear());
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nuvio · Farol</title>
-<style>body{margin:0;font:16px/1.5 system-ui,-apple-system,sans-serif;background:#10131a;color:#eef2f7;display:grid;place-items:center;min-height:100vh}main{max-width:420px;width:100%;box-sizing:border-box;padding:24px;text-align:center}.cod{font:700 42px/1.2 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;padding:18px 16px;margin:12px 0;border-radius:14px;background:#181d27;border:1px solid #ffffff1f;user-select:all}.vence{margin:0 0 22px;opacity:.75;font-size:15px}.acoes{display:flex;flex-direction:column;gap:10px}button,a.btn{display:block;width:100%;box-sizing:border-box;padding:13px 16px;border-radius:12px;border:1px solid #ffffff24;background:#1f2633;color:#eef2f7;font:600 16px system-ui,-apple-system,sans-serif;text-decoration:none;cursor:pointer}button.pri{background:#3b82f6;border-color:#3b82f6;color:#fff}</style></head>
-<body><main>
-<div id="codigo" class="cod">${codigo}</div>
+  return `${RECIBO_INICIO}
+<section><h1>Relatório recebido</h1><p>Mande este código no pedido de ajuda. Ele identifica o registro enviado pela TV.</p></section>
+<div class="painel">
+<div id="codigo" class="cod" aria-label="${codigo}"><span>${codigo.slice(0, 3)}</span><span>${codigo.slice(3)}</span></div>
 <p class="vence">Vence em <time datetime="${iso}">${dd}/${mm}/${aaaa}</time></p>
+</div>
+<p id="aviso" role="status"></p>
 <div class="acoes">
-<button type="button" id="copiar" class="pri">Copiar</button>
-<a class="btn" href="${URL_DISCORD}" target="_blank" rel="noopener noreferrer">Abrir Discord</a>
-<a class="btn" href="${URL_ISSUE}" target="_blank" rel="noopener noreferrer">Abrir issue</a>
+<button type="button" id="copiar"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V3H3v13h2"/></svg><span>Copiar código</span></button>
+<a href="${URL_DISCORD}" target="_blank" rel="noopener noreferrer">Abrir Discord</a>
+<a href="${URL_ISSUE}" target="_blank" rel="noopener noreferrer">Relatar no GitHub</a>
 </div>
 </main>
-<script>(function(){var b=document.getElementById("copiar"),c="${codigo}";b.addEventListener("click",function(){function ok(){b.textContent="Copiado";setTimeout(function(){b.textContent="Copiar"},2000)}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(c).then(ok).catch(fb)}else fb();function fb(){var t=document.createElement("textarea");t.value=c;t.style.position="fixed";t.style.opacity="0";document.body.appendChild(t);t.select();try{document.execCommand("copy");ok()}catch(e){}document.body.removeChild(t)}})})();</script>
+<script>
+const b=document.getElementById("copiar"),campo=document.getElementById("codigo"),aviso=document.getElementById("aviso");
+let timer;
+b.addEventListener("click",async()=>{
+  clearTimeout(timer);
+  const texto=b.querySelector("span");
+  try {
+    await navigator.clipboard.writeText(campo.textContent);
+    texto.textContent="Copiado";aviso.textContent="Código copiado.";
+    timer=setTimeout(()=>{texto.textContent="Copiar código";aviso.textContent=""},2400);
+  } catch {
+    texto.textContent="Copiar código";
+    aviso.textContent="Selecione o código acima e use a opção Copiar.";
+    const r=document.createRange();r.selectNodeContents(campo);
+    const s=window.getSelection();if(s){s.removeAllRanges();s.addRange(r)}
+  }
+});
+</script>
 </body></html>`;
 }
 

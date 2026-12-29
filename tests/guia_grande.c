@@ -22,7 +22,12 @@ const char *addons_nome(int i){(void)i;return "Addon";}
 const char *i18n(const char *s){return s;}
 int ajustes_guia_ordem(void){return 0;}
 int ajustes_guia_fonte(void){return 0;}
-int iptv_contas(IptvConta *out,int n){(void)out;(void)n;return 0;}
+int iptv_contas(IptvConta *out,int n){
+  assert(n>=2);
+  out[0]=(IptvConta){.tipo=IPTV_XTREAM,.ativa=1};
+  out[1]=(IptvConta){.tipo=IPTV_M3U,.id=1,.ativa=1};
+  return 2;
+}
 char *dados_ler(const char *n){(void)n;return NULL;}
 int dados_gravar(const char *n,const char *s){(void)n;(void)s;return 1;}
 char *dados_caminho(char *out,unsigned n,const char *nome){snprintf(out,n,"%s/%s",pasta,nome);return out;}
@@ -66,8 +71,136 @@ static void cargaDescartada(void) {
  int gi=sGrupoInfo(fb,"Group B000",1);
  assert(gi==0 && sLtvF[fb].ngi==1);
 }
+// #1284: a lista de referencia tem 46.754 entradas em 111 grupos.
+static void listaGrande(int tipo, int ultimo) {
+  enum { total = 46754, grupos = 111 };
+  const char *chave = tipo == LTV_XTREAM ? "xt" : "ma00000001";
+  int f = sFonteChave(chave, tipo, "Lista", "");
+  assert(f == 0);
+  XtCtx xt = {.fl = f};
+  M3uCtx m = {.fl = f, .conta = 1, .contaId = 1, .origem = "https://example.invalid"};
+  if (tipo == LTV_M3U) {
+    m.nsel = sGruposEscolhidos(f, m.sel, 256);
+    m.capIndice = 65536;
+    m.indice = calloc(m.capIndice, sizeof *m.indice);
+    assert(m.indice);
+  }
+  int brutos[grupos], aceitos[grupos], visiveis[grupos] = {0};
+  int numero = 0;
+  for (int g = 0; g < grupos; g++) {
+    char grupo[32];
+    snprintf(grupo, sizeof grupo, "G%d", g);
+    brutos[g] = total / grupos + (g < total % grupos);
+    if (tipo == LTV_XTREAM) xtCat(grupo, g, brutos[g], &xt);
+    int antes = sNCanais;
+    for (int i = 0; i < brutos[g]; i++) {
+      char nome[48], id[48], url[96];
+      snprintf(nome, sizeof nome, "Canal %d", ++numero);
+      if (tipo == LTV_XTREAM) {
+        snprintf(id, sizeof id, "xtream:%d", numero);
+        XtreamItem item = {.id=id, .nome=nome, .categoria=grupo, .catOrdem=g, .logo="", .epgId=""};
+        assert(xtCanal(&item, &xt));
+      } else {
+        snprintf(url, sizeof url, "https://example.invalid/live/%d.ts", numero);
+        LtvM3uCanal item = {.nome=nome, .url=url, .grupo=grupo, .tvgId="", .tvgNome="", .logo="", .ua="", .referer=""};
+        assert(m3uCanal(&item, &m));
+      }
+    }
+    aceitos[g] = sNCanais - antes;
+  }
+  free(xt.giDe);
+  free(m.indice);
+  stagingAprontar();
+  adotarStaging();
+  assert(ltvF[f].total == total && ltvF[f].ngi == grupos);
+  for (int i = 0; i < nLinhas(); i++) {
+    int g = atoi(cats[linhaCatDe(i)].nome + 1);
+    assert(g >= 0 && g < grupos);
+    visiveis[g] = linhaN(i);
+  }
+  int descartados = 0, vagas = sTeto;
+  for (int g = 0; g < grupos; g++) {
+    assert(ltvF[f].gi[g].n == brutos[g]);
+    int esperado = ultimo && g != grupos - 1 ? 0 : brutos[g];
+    if (esperado > vagas) esperado = vagas;
+    assert(aceitos[g] == esperado);
+    vagas -= esperado;
+    assert(aceitos[g] == visiveis[g]);
+    descartados += brutos[g] - aceitos[g];
+  }
+  assert(visiveis[grupos - 1] == (ultimo ? 421 : 0));
+  assert(nCanais == (ultimo ? 421 : sTeto) && descartados == total - nCanais);
+  cacheGravar();
+}
+
+static void cacheParcial(int tipo) {
+  const char *chave = tipo == LTV_XTREAM ? "xt" : "ma00000001";
+  const char *grupo = "G110";
+  LtvPref *pref = ltv_pref(chave, 1);
+  assert(pref);
+  stagingZerar();
+  sTeto = ltv_teto_canais(2, 2500);
+  listaGrande(tipo, 0);
+  stagingZerar();
+  assert(cacheFonteFresca(chave) && sNCanais == sTeto);
+  stagingZerar();
+  // Mais vagas na nova carga, ou uma categoria do prefixo foi ocultada.
+  sTeto = ltv_teto_canais(3, 4096);
+  assert(!cacheFonteFresca(chave) && !sNLtvF);
+  sTeto = ltv_teto_canais(2, 2500);
+  sCategoriasOcultas[0] = categoriaChaveFonte(&ltvF[0], "G0");
+  sNCategoriasOcultas = 1;
+  assert(!cacheFonteFresca(chave) && !sNLtvF);
+  sNCategoriasOcultas = 0;
+  snprintf(sInventarioCat, sizeof sInventarioCat, "%s", grupo);
+  assert(!cacheFonteFresca(chave) && !sNLtvF);
+  sInventarioCat[0] = 0;
+  ltv_pref_definir_grupos(pref, &grupo, 1);
+  assert(!cacheFonteFresca(chave) && !sNLtvF);
+  listaGrande(tipo, 1);
+  stagingZerar();
+  assert(cacheFonteFresca(chave) && sNCanais == 421);
+  stagingZerar();
+  ltv_pref_definir_grupos(pref, NULL, 0);
+  assert(!cacheFonteFresca(chave) && !sNLtvF);
+  assert(cacheFonteLer(chave) == 421); // queda de rede ainda permite o cache parcial
+  printf("PASS: %s 46754 entries, 111 groups, 20000 admitted, 421 recovered in G110\n", ltv_tipo_nome(tipo));
+}
+
+static void cacheEInventarioM3u(void) {
+  stagingZerar();
+  sTeto = ltv_teto_canais(2, 2500);
+  const char *chave = "ma00000001";
+  int f = sFonteChave(chave, LTV_M3U, "Lista", "");
+  int indice[4] = {0};
+  M3uCtx m = {.fl = f, .conta = 1, .contaId = 1, .origem = "https://example.invalid",
+              .capIndice = 4, .indice = indice};
+  LtvM3uCanal item = {.nome="Canal", .url="https://example.invalid/live/1.ts", .grupo="G0",
+                      .tvgId="", .tvgNome="", .logo="", .ua="", .referer=""};
+  assert(m3uCanal(&item, &m) && m3uCanal(&item, &m));
+  stagingAprontar();
+  adotarStaging();
+  assert(ltvF[f].total == 2 && nCanais == 1 && !ltvF[f].cortada);
+  cacheGravar();
+  stagingZerar();
+  assert(cacheFonteFresca(chave) && sNCanais == 1);
+  // O inventario consulta inclusive grupos fora da selecao de exibicao.
+  stagingZerar();
+  snprintf(sInventarioCat, sizeof sInventarioCat, "G0");
+  m.fl = sFonteChave(chave, LTV_M3U, "Lista", "");
+  m.sel[0] = "G1";
+  m.nsel = 1;
+  memset(indice, 0, sizeof indice);
+  assert(m3uCanal(&item, &m) && sNInventario == 1 && !sNCanais);
+  sInventarioCat[0] = 0;
+}
+
 int main(int argc,char **argv) {
- assert(argc==2);pasta=argv[1];seed(12000,600);
+ assert(argc==2);pasta=argv[1];
+ cacheParcial(LTV_XTREAM);
+ cacheParcial(LTV_M3U);
+ cacheEInventarioM3u();
+ seed(12000,600);
  for(int c=0;c<nCats;c++)for(int k=0;k<catN[c];k++) {
   char id[80];snprintf(id,sizeof id,"channel:%d",c+k*600);assert(!strcmp(canais[catIni[c]+k].id,id));
  }

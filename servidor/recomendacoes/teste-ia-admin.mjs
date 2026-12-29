@@ -316,7 +316,7 @@ test("telemetria nao-bloqueante: play/resposta segue 200 mesmo quando escrita no
   assert.ok(getFalhasTelemetria() >= 1, "a excecao simulada no D1 de telemetria foi exercitada e absorvida");
 });
 
-test("telemetria allowlist descarta falas, prompt, historico, URLs e credenciais; calcula p50/p95 e 5 recursos", async (t) => {
+test("telemetria allowlist descarta falas, prompt, historico, URLs e credenciais; calcula p50/p95 e todos os recursos", async (t) => {
   const { sqlite, DB } = criarBanco(t);
   const env = envBase(DB);
   const agora = Math.floor(Date.now() / 1000);
@@ -393,9 +393,9 @@ test("telemetria allowlist descarta falas, prompt, historico, URLs e credenciais
   assert.equal(d.kpis.latencia_p95_ms, 1900);
   assert.equal(d.kpis.cache_hits, 1);
   assert.equal(d.kpis.taxa_cache_pct, 5);
-  assert.equal(d.recursos.length, 5);
-  assert.deepEqual(d.recursos.map((x) => x.recurso), recursos);
-  for (const rec of d.recursos) assert.equal(rec.chamadas, 4);
+  assert.equal(d.recursos.length, 7);
+  assert.deepEqual(d.recursos.map((x) => x.recurso), ["farol_busca", "farol_assistente", "farol_compor", "farol_escolha", "selecao_fontes", "escolha_legendas", "traducao"]);
+  for (const rec of d.recursos) assert.equal(rec.chamadas, recursos.includes(rec.recurso) ? 4 : 0);
 
   // Filtro por recurso especifico.
   const rFilt = await reqAdmin(env, "/admin/api/visao-geral?ambiente=dev&periodo=7d&recurso=traducao", {
@@ -690,7 +690,7 @@ test("custos: cache_hit=1 custa $0 e 0 chamadas pagas; confirmed vs estimated vs
   assert.equal(cStg.mes.parcial, true);
   assert.equal(cStg.projecao.projecao_parcial, true);
   assert.equal(cStg.alertas.geral, "ok");
-  assert.equal(cStg.por_recurso.length, 5);
+  assert.equal(cStg.por_recurso.length, 7);
 
   // 2) Orcamento R$ 18/mes e R$ 18/dia -> gasto R$ 15 (83.33%) -> alerta "aviso"
   await reqAdmin(env, "/admin/api/orcamento", {
@@ -1300,7 +1300,7 @@ test("[Review R3] primeiro save preserva provedor/modelo legado e fallback nao r
   const rows = sqlite.prepare(
     "SELECT recurso, provedor_primario, modelo_primario FROM ia_admin_config WHERE ambiente = 'dev'"
   ).all();
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 7);
   for (const row of rows) {
     assert.equal(row.provedor_primario, "anthropic", `${row.recurso} nao pode virar OpenAI por padrao`);
     assert.equal(row.modelo_primario, "claude-regressao-1", `${row.recurso} deve preservar o modelo legado`);
@@ -1994,6 +1994,7 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   assert.equal(r3.ok, false);
   assert.equal(r3.status, 429);
   assert.equal(r3.erro_codigo, "limite_rpm_excedido");
+  assert.equal(r3.esperaS, 60);
   assert.equal(chamadasFetchRpm, 2, "3a chamada bloqueada por RPM nao pode atingir o fetch do provedor");
 
   await ctxBox1.flush();
@@ -2057,6 +2058,7 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   assert.equal(rTpm1.ok, false);
   assert.equal(rTpm1.status, 429);
   assert.equal(rTpm1.erro_codigo, "limite_tpm_excedido");
+  assert.equal(rTpm1.esperaS, 60);
   assert.equal(rTpm1.fallback_used, true);
   assert.deepEqual(hostsChamados, ["api.openai.com"], "fallback bloqueado por TPM nao pode chamar api.anthropic.com");
 
@@ -2073,6 +2075,7 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   });
   assert.equal(rTpm2.ok, false);
   assert.equal(rTpm2.erro_codigo, "limite_tpm_excedido");
+  assert.equal(rTpm2.esperaS, 60);
   assert.deepEqual(hostsChamados, ["api.openai.com"]);
 
   await ctxBox2.flush();
@@ -2118,5 +2121,82 @@ test("[Codex P2] fiscalizacao efetiva de limite_rpm e limite_tpm em primario e f
   // 3a chamada diferente (miss) -> bloqueada por limite_rpm_excedido (429) sem chamar fetch!
   const rt3 = await rotaIaTraduzir(env, { id: "nuvio:c:1" }, { ...pedTrad, conjunto: "tr-rpm-miss", blocos: [{ id: "b1", texto: "Bye" }] }, hTrad, limitar, fetchTrad);
   assert.equal(rt3.status, 429);
+  assert.equal(rt3.headers.get("Retry-After"), "60");
   assert.equal(tradFetchCalls, 1);
+
+
+  // A primeira chamada sai da janela antes da segunda. O RPM volta aos 60s,
+  // mas os 15 tokens da segunda ainda ocupam a cota de 15 até os 77s.
+  const ctxDupla = criarCtx();
+  resetarLimitesTaxaParaTeste();
+  const dupla = (s, limite_tpm) => executarLlm({
+    env, ctx: ctxDupla.ctx, cfg: { ...cfgRpm, limite_tpm }, recurso: "farol_busca",
+    sistema: "s", usuario: "janela", agora: () => agoraFix() + s, fetchFn: fetchRpm,
+  });
+  assert.equal((await dupla(0, 100)).ok, true);
+  assert.equal((await dupla(17, 100)).ok, true);
+  assert.equal((await dupla(25, 15)).esperaS, 52);
+  assert.equal((await dupla(60, 15)).esperaS, 17);
+  assert.equal((await dupla(77, 15)).ok, true);
+  await ctxDupla.flush();
+});
+
+test("banco fora do ar: config, chaves, tarifas e auditoria avisam em vez de devolver padrao ou lista vazia, e nada e gravado", async (t) => {
+  const { DB, sqlite } = criarBanco(t);
+  const env = envBase(DB);
+  const authHeader = { authorization: `Bearer ${env.ADMIN_API_TOKEN}` };
+  const put = (caminho, corpo, alvo = env) => reqAdmin(alvo, caminho, {
+    method: "PUT", headers: { ...authHeader, "content-type": "application/json" }, body: JSON.stringify(corpo),
+  });
+  assert.equal((await put("/admin/api/config/farol_busca", { ambiente: "dev", timeout_ms: 7777, limite_rpm: 11 })).status, 200);
+
+  // So a leitura falha: a escrita funcionaria, que e o caso em que padroes apagariam valores reais.
+  const envFora = envBase({
+    prepare(sql) {
+      if (!/^\s*SELECT/i.test(sql)) return DB.prepare(sql);
+      const falhar = async () => { throw new Error("D1_ERROR: database unavailable"); };
+      const st = { first: falhar, all: falhar, run: falhar };
+      return { ...st, bind: () => st };
+    },
+    batch: (l) => DB.batch(l),
+  });
+
+  for (const [rota, campo] of [
+    ["/admin/api/config?ambiente=dev", "recursos"],
+    ["/admin/api/segredos?ambiente=dev", "segredos"],
+    ["/admin/api/tarifas", "tarifas"],
+    ["/admin/api/auditoria", "itens"],
+  ]) {
+    const resp = await reqAdmin(envFora, rota, { headers: authHeader });
+    assert.equal(resp.status, 200, rota);
+    const dados = await resp.json();
+    assert.equal(dados.banco_indisponivel, true, rota);
+    assert.equal(dados.status, "unavailable", rota);
+    assert.deepEqual(dados[campo], [], rota);
+  }
+
+  for (const [rota, corpo] of [
+    ["/admin/api/config/farol_busca", { ambiente: "dev", limite_rpm: 22 }],
+    ["/admin/api/orcamento", { ambiente: "dev", orcamento_mensal_brl: 99 }],
+  ]) {
+    const resp = await put(rota, corpo, envFora);
+    assert.equal(resp.status, 503, rota);
+    assert.equal((await resp.json()).erro, "banco_indisponivel", rota);
+  }
+  const linha = sqlite.prepare("SELECT timeout_ms, limite_rpm FROM ia_admin_config WHERE ambiente='dev' AND recurso='farol_busca'").get();
+  assert.deepEqual({ ...linha }, { timeout_ms: 7777, limite_rpm: 11 }, "Edicao parcial sem leitura nao pode gravar padroes por cima");
+
+  // Banco saudavel continua respondendo sem o aviso.
+  const ok = await (await reqAdmin(env, "/admin/api/config?ambiente=dev", { headers: authHeader })).json();
+  assert.equal(ok.banco_indisponivel, false);
+  assert.equal(ok.recursos.length, 7);
+});
+
+test("telemetria: modelo da Workers AI mantem o nome; e-mail e segredo continuam fora", () => {
+  const modelo = (m) => sanitizarEventoTelemetria({ recurso: "farol_busca", provedor: "cloudflare", modelo: m }).modelo;
+  assert.equal(modelo("@cf/meta/llama-3.1-8b-instruct"), "@cf/meta/llama-3.1-8b-instruct");
+  assert.equal(modelo("@hf/mistral/mistral-7b"), "@hf/mistral/mistral-7b");
+  for (const ruim of ["pessoa@exemplo.com", "@cf/pessoa@exemplo.com", "@outro/modelo", "@cf/sk-abc123", "https://x.y/z"]) {
+    assert.equal(modelo(ruim), "desconhecido", ruim);
+  }
 });

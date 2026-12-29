@@ -758,7 +758,7 @@ int paraagora_ilha_desfazer(void) {
   } else if (t == U_FIXOU) farol_fileira_usuario_remover_tag(sensemix_tag_fileira((SenseMixTipo)feito.mix));
   else if (mixGravar(&mixAntes) != FAROL_USR_OK) { falhou(i18n(FT_SENSE_FALHA_GRAVAR)); return 1; }
   montar(); focar();
-  if (t != U_SALVO) ilha_avisar("xp:desfeito", ILHA_INFO, "aj_undo-2", i18n("Desfeito"), 2500u, 0);
+  if (t != U_SALVO) ilha_avisar("xp:desfeito", ILHA_OK, "aj_undo-2", i18n("Desfeito"), 2500u, 0);
   return 1;
 }
 static void assistir(void) {

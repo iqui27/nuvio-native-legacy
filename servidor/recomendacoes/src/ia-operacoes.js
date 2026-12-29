@@ -37,6 +37,9 @@ const UA = "nuvio-recomendacoes/1 (+https://github.com/iqui27/nuvio-native-legac
 const CANDIDATAS_MAX = 24;
 const BLOCOS_TRADUCAO_MAX = 60;
 const FALA_CHARS_MAX = 500;
+// IaLegFala.texto e LegendaCue.texto reservam 768 bytes, incluindo o NUL.
+const FALA_TRADUZIDA_BYTES_MAX = 767;
+const utf8Fala = new TextEncoder();
 const MOTIVO_CHARS_MAX = 140;
 const ID_CHARS_MAX = 48;
 
@@ -441,11 +444,16 @@ export function validarRespostaTraduzir(bruto, idsEnviados) {
   if (typeof d.falas !== "object" || d.falas === null || Array.isArray(d.falas)) return { ok: false, status: 422 };
   const falas = {};
   for (const [k, v] of Object.entries(d.falas)) {
-    if (!idsEnviados.has(k) || typeof v !== "string" || !v.trim() || v.length > FALA_CHARS_MAX * 2 || temControleProibidoEmFala(v))
+    // A mesma verificacao roda na resposta nova e ao ler cache antigo.
+    // Nunca cortar uma fala no meio de um caractere para faze-la caber.
+    if (!idsEnviados.has(k) || typeof v !== "string" || !v.trim() ||
+        v.length > FALA_CHARS_MAX * 2 || temControleProibidoEmFala(v) ||
+        temUrlOuEmail(v) || v.includes("-->") || /[\uD800-\uDFFF]/u.test(v) ||
+        utf8Fala.encode(v).byteLength > FALA_TRADUZIDA_BYTES_MAX)
       return { ok: false, status: 422 };
     falas[k] = v;
   }
-  for (const id of idsEnviados) if (!(id in falas)) return { ok: false, status: 422 };
+  for (const id of idsEnviados) if (!Object.hasOwn(falas, id)) return { ok: false, status: 422 };
   return { ok: true, resposta: { falas } };
 }
 
@@ -468,7 +476,7 @@ async function debitarCotas(env, cotas, t, limitar) {
   return { ok: true, devolver };
 }
 
-function tetoGlobal(env, padrao) {
+export function tetoGlobal(env, padrao) {
   return Number.isInteger(Number(env?.IA_LLM_DIA_MAX)) && Number(env?.IA_LLM_DIA_MAX) > 0
     ? Number(env.IA_LLM_DIA_MAX) : padrao;
 }
@@ -700,6 +708,12 @@ async function cacheTraducaoGravar(env, chave, falas, ttlSeg) {
   }
 }
 
+function limiteTraducao(erro, mensagem, esperaS) {
+  const resposta = erro(mensagem, 429);
+  resposta.headers.set("Retry-After", String(Math.max(1, Math.ceil(esperaS))));
+  return resposta;
+}
+
 export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = globalThis.fetch) {
   const { json, erro, agora, ctx = null } = h;
   const inicioMs = Date.now();
@@ -799,7 +813,7 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
         latencia_ms: 0,
         unit_type: "none",
       });
-      return erro("limite diario", 429);
+      return limiteTraducao(erro, "limite diario", JANELA_DIA - (t % JANELA_DIA));
     }
 
     // Cota de caracteres ATOMICA e ANTES da inferencia: o upsert com RETURNING
@@ -822,7 +836,13 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
         "expira = MAX(limite.expira, excluded.expira) RETURNING n"
       ).bind(chaveChars, j, pedido.chars, (j + 1) * JANELA_DIA).first();
     } catch { /* sem escrita, segue conservador e recusa */ }
-    if ((rowChars?.n ?? IA_TRADUZIR_CHARS_DIA + 1) > IA_TRADUZIR_CHARS_DIA) {
+    if (!Number.isFinite(rowChars?.n)) {
+      // Sem confirmação do débito não se deve descontar caracteres anteriores
+      // nem informar que a conta está bloqueada pelo resto do dia.
+      await deb.devolver();
+      return erro("ia indisponivel", 503);
+    }
+    if (rowChars.n > IA_TRADUZIR_CHARS_DIA) {
       await devolverChars();
       await deb.devolver();
       registrarTelemetria(env, ctx, {
@@ -836,12 +856,12 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
         latencia_ms: 0,
         unit_type: "none",
       });
-      return erro("limite diario de traducao", 429);
+      return limiteTraducao(erro, "limite diario de traducao", (j + 1) * JANELA_DIA - t);
     }
-    const falhar = async (mensagem, status) => {
+    const falhar = async (mensagem, status, esperaS) => {
       await devolverChars();
       await deb.devolver();
-      return erro(mensagem, status);
+      return esperaS ? limiteTraducao(erro, mensagem, esperaS) : erro(mensagem, status);
     };
 
     const carga = {
@@ -866,7 +886,7 @@ export async function rotaIaTraduzir(env, quem, corpo, h, limitar, fetchFn = glo
     });
     if (!res.ok) {
       if (res.erro_codigo === "limite_rpm_excedido" || res.erro_codigo === "limite_tpm_excedido") {
-        return falhar(res.erro_codigo, 429);
+        return falhar(res.erro_codigo, 429, res.esperaS);
       }
       return falhar(res.status === 422 ? "ia invalida" : "ia indisponivel", res.status);
     }

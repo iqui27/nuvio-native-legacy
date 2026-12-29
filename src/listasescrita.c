@@ -6,6 +6,7 @@
 #include "idioma.h"
 #include "ilha.h"
 #include "ilhaacao.h"
+#include "ilhaobra.h"
 #include "js.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -443,13 +444,15 @@ void lstesc_teste_esperar(void) { while (vivo) usleep(1000); }
 
 // --- aviso na ilha ----------------------------------------------------------
 static int  avisoPendente;
-static char avisoTitulo[160], avisoLista[128], avisoCapa[300];
+static char avisoTitulo[160], avisoLista[128], avisoCapa[300], avisoObra[96], avisoImdb[64];
 
 int lstesc_adicionar_titulo(const CatItem *ci, const LstLista *l) {
   if (!ci || !l || !lstesc_adicionar(l->traktId, ci->imdb, ci->tipo, NULL)) return 0;
   snprintf(avisoTitulo, sizeof avisoTitulo, "%s", ci->titulo);
   snprintf(avisoLista, sizeof avisoLista, "%s", l->titulo);
   snprintf(avisoCapa, sizeof avisoCapa, "%s", ci->poster);
+  ilhaobra_linha(ci, avisoObra, sizeof avisoObra);
+  snprintf(avisoImdb, sizeof avisoImdb, "%s", ci->imdb);
   avisoPendente = 1;
   return 1;
 }
@@ -467,7 +470,8 @@ void lstesc_passo(void) {
   else snprintf(frase, sizeof frase, "%s", i18n("Não foi possível adicionar à lista"));
   a.icone = e == LSTESC_OK ? "aj_bookmark" : NULL;
   a.frase = frase; a.titulo = avisoTitulo; a.onde = "";
-  a.thumb = avisoCapa; a.tipo = e == LSTESC_OK ? ILHA_ACENTO : ILHA_ERRO;
+  a.thumb = avisoCapa; a.tipo = e == LSTESC_OK ? ILHA_OK : ILHA_ERRO;
   a.voar = e == LSTESC_OK;
+  a.linha = avisoObra; a.abre = ILHAACAO_ABRE_TITULO; a.alvo = avisoImdb;
   ilhaacao_feita(&a);
 }

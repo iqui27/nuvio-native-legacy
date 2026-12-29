@@ -214,10 +214,10 @@ static void esconderDvNestaTv(void) {
   pthread_mutex_unlock(&trava);
   IlhaAcao a;
   memset(&a, 0, sizeof a);
-  a.icone = "check";
-  a.frase = i18n(FT_ACAO_ESCONDER_DV);   // chave ja traduzida em idioma_tab.h
+  a.icone = "aj_sparkles"; a.ladrilho = "aj_funnel";
+  a.frase = i18n(FT_FEITO_ESCONDER_DV);   // o que aconteceu, nao o nome do botao
   a.onde = i18n("Filtros das fontes");
-  a.tipo = ILHA_INFO;
+  a.tipo = ILHA_OK;
   a.desfazer = novos ? desfazerDvCb : NULL;
   ilhaacao_feita(&a);
 }

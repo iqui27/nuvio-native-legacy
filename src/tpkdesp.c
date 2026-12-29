@@ -18,13 +18,20 @@ void tpkdesp_iniciar(const char *dirDados) {
 // Linhas do host (tizen-tpk/Program.cs): Etapa manda "[etapa] host note ..."
 // (com teto de 400 por sessao) e Janela manda "[janela] ..." (sem teto).
 int tpkdesp_classificar_linha(const char *l) {
+  const char *msg = NULL;
   if (!l) return 0;
-  if (strstr(l, "[janela] principal visivel=False") ||
-      strstr(l, "[janela] saida:") ||
-      strstr(l, "host note pause") ||
-      strstr(l, "host note terminate")) return 1;
-  if (strstr(l, "[janela] principal visivel=True") ||
-      strstr(l, "host note resume")) return -1;
+  /* LogaTv reenvia o rastro anterior como "[etapa-anterior] host note ...".
+   * So a Etapa DESTA sessao decide a despedida; uma linha antiga de janela
+   * escondida nao pode apagar uma queda nova em primeiro plano. */
+  if (!strncmp(l, "[etapa] host note ", 18)) msg = l + 18;
+  if (!strncmp(l, "[janela] principal visivel=False", 32) ||
+      !strncmp(l, "[janela] saida:", 15) ||
+      (msg && !strncmp(msg, "main-window visible=False", 25)) ||
+      (msg && !strncmp(msg, "pause", 5)) ||
+      (msg && !strncmp(msg, "terminate", 9))) return 1;
+  if (!strncmp(l, "[janela] principal visivel=True", 31) ||
+      (msg && !strncmp(msg, "main-window visible=True", 24)) ||
+      (msg && !strncmp(msg, "resume", 6))) return -1;
   return 0;
 }
 
