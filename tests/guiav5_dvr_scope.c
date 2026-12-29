@@ -178,9 +178,11 @@ static void test_dvr_t1c_sheets(const char *channel_id, const char *channel_name
   gv_tick();
   CHECK(focus == 2900, "D-01 arrival focuses first eligible scheduled cancel button (2900)");
   press_key(SDLK_DOWN);
-  CHECK(focus == 2920, "D-01 Down from Cancelar preserves right column onto Apagar (2920)");
+  CHECK(focus == 2910, "D-01: BAIXO do agendamento vai a primeira gravacao (2910)");
   press_key(SDLK_DOWN);
-  CHECK(focus == 2921, "D-01 Down advances to second recording Apagar (2921)");
+  CHECK(focus == 2911, "D-01: BAIXO anda pelas linhas (2911)");
+  press_key(SDLK_RIGHT);
+  CHECK(focus == 2921, "D-01: DIREITA vai a Apagar da linha (2921)");
   press_key(SDLK_LEFT);
   CHECK(focus == 2911, "D-01 Left moves from Apagar to recording play row (2911)");
   press_key(SDLK_UP);
@@ -326,6 +328,12 @@ int main(void) {
   hold_enter();
   focus = 1916;
   press_enter();
+  /* D-18: Gravar pergunta o que gravar; o primeiro item e so este programa. */
+  if (layout_tv_ativo()) {
+    CHECK(!strcmp(screen, "dvr-gravar") && focus == GR_ID, "Record asks what to record");
+    CHECK(!dvr_agendado(channel->id, next.ini), "opening the sheet records nothing yet");
+    press_enter();
+  }
   int future_scheduled = dvr_agendado(channel->id, next.ini);
   CHECK(future_scheduled, "selected future programme can be scheduled");
   printf("future-program DVR: cancelled=%d; scheduled_again=%d\n",

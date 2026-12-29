@@ -26,7 +26,7 @@ flags=(-ffunction-sections -fdata-sections)
 if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-dead_strip); else flags+=(-Wl,--gc-sections); fi
 extra=()
 if [ -f src/backupcategories.c ]; then extra+=(src/backupcategories.c); fi
-cc ${extra[@]+"${extra[@]}"} tests/channel_variants.c src/guiaaddons.c src/guiafiltro.c src/js.c src/ltv.c src/guiav5.c src/lembrete.c -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -I"$work" "${flags[@]}" -lpthread -lm -o "$work/test"
+cc ${extra[@]+"${extra[@]}"} tests/channel_variants.c src/guiaaddons.c src/guiafiltro.c src/js.c src/ltv.c src/canalarquivo.c src/guiav5.c src/lembrete.c -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -I"$work" "${flags[@]}" -lpthread -lm -o "$work/test"
 "$work/test" "$work"
 cc tests/channel_variants_renewal.c -Isrc -I"$work" -o "$work/renewal"
 "$work/renewal"

@@ -47,6 +47,7 @@
 #include "guiaaddons.h"
 #include "guiafiltro.h"
 #include "plrui.h"
+#include "plrilha.h"
 #include "focovivo.h"
 #include "badges.h"   /* marcas de resolucao no heroi */
 #include "aovivo.h"
@@ -98,6 +99,7 @@ extern int ajustes_guia_transparente(void);
 #include "livetv_regras.h" /* variantes FHD/HD/SD do mesmo canal */
 #include "teclado.h"       /* a busca do guia */
 #include "buscanorm.h"     /* guia_buscar_canais (Spotlight) */
+#include "canalarquivo.h"
 #include "ltv.h"           /* modelo por fonte: arena, teto, numeracao, M3U */
 #include "perfiltv.h"      /* ptv_plataforma: o teto de canais da TV */
 #include <stdio.h>
@@ -288,6 +290,7 @@ typedef struct {
   const char *tvgNome;  // tvg-name (M3U)
   const char *url;      // M3U: a URL do canal (nunca em log)
   const char *ua, *ref; // M3U: cabecalhos do canal
+  const char *arq;      // arquivo do canal (canalarquivo.h); "" = nao tem
   unsigned long long logoId, logoNome;  // donor lookup keys; provider metadata stays intact
   int  cat;             // indice em cats[]
   int  epg;             // -1 = ainda nao resolvido; -2 = sem grade real
@@ -647,6 +650,7 @@ static int sCanalPorId(int f, const char *id) {
 // Store bounded candidates from JSON, M3U or cache; visible quotas apply later.
 typedef struct {
   const char *id, *nome, *logo, *desc, *epgId, *tvgNome, *url, *ua, *ref, *grupo, *tipo;
+  const char *arq;
   int numero;
   int sug;              // 1 = sem categoria (livecat.h sugere uma depois da carga)
 } GCru;
@@ -783,7 +787,7 @@ static int sCanalAdd(int f, const GCru *c) {
   if (antigo) {
     sAltAdd(antigo, antigo, g->nome);
     const char *fields[] = {g->id, g->nome, g->logo, g->desc, g->epgId, g->tvgNome,
-                            g->url, g->ua, g->ref, g->tipo, g->grupoOriginal};
+                            g->url, g->ua, g->ref, g->tipo, g->grupoOriginal, g->arq};
     for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++)
       sTextoSubstituido += strlen(fields[i]) + 1;
   }
@@ -801,6 +805,7 @@ static int sCanalAdd(int f, const GCru *c) {
   g->url = ltv_dup(&sArena, c->url);
   g->ua = ltv_dup(&sArena, c->ua);
   g->ref = ltv_dup(&sArena, c->ref);
+  g->arq = ltv_dup(&sArena, c->arq);
   g->base = sLtvF[f].base;
   g->tipo = ltv_dup(&sArena, c->tipo);
   g->cat = cat;
@@ -1782,6 +1787,8 @@ static int xtCanal(const XtreamItem *it, void *u) {
   }
   c.numero = it->num;
   c.desc = c.tvgNome = c.url = c.ua = c.ref = "";
+  char arq[16];
+  if (it->arquivo && carq_codificar("xc", "", it->arquivoDias, NULL, arq, sizeof arq)) c.arq = arq;
   sCanalAdd(x->fl, &c);
   return 1;
 }
@@ -1851,6 +1858,8 @@ static int m3uCanal(const LtvM3uCanal *m, void *u) {
   c.url = m->url; c.ua = m->ua; c.ref = m->referer; c.grupo = g; c.numero = m->chno;
   c.desc = "";
   c.sug = semCat;
+  char arq[1200];
+  if (carq_codificar(m->catchup, m->catchupSrc, m->catchupDias, m->url, arq, sizeof arq)) c.arq = arq;
   int antes=sNCanais;
   if(sCanalAdd(x->fl, &c) && x->conta && sNCanais>antes)x->indice[slot]=antes+1;
   return 1;
@@ -1900,7 +1909,7 @@ static int m3uCarregar(const LtvUrl *u, const char *chave, const char *epgUrl) {
 // struct crua: uma build que mude GCanal le o mesmo arquivo), e
 // ltv-indice-p<perfil>.txt com as chaves na ordem da barra.
 #define GC_MAGIA  0x324c564eu   /* "NVL2" */
-#define GC_VERSAO 4u
+#define GC_VERSAO 5u   // 5: o arquivo do canal; a 4 ainda e lida
 static int cacheLido;          // ja tentou ler nesta sessao
 static unsigned long assinaturaPublicada;
 
@@ -1954,9 +1963,9 @@ static int cacheGrupoComparar(const void *a, const void *b) {
 
 static void cacheCru(int f, const char *grupo, const GCru *c) {
   if (sCacheErro[f]) return;
-  size_t bytes = 2 * sizeof(long long) + 11 * sizeof(unsigned short);
+  size_t bytes = 2 * sizeof(long long) + 12 * sizeof(unsigned short);
   const char *fields[] = {grupo, c->id, c->nome, c->logo, c->desc, c->epgId,
-                         c->tvgNome, c->url, c->ua, c->ref, c->tipo};
+                         c->tvgNome, c->url, c->ua, c->ref, c->tipo, c->arq};
   for (size_t i = 0; i < sizeof fields / sizeof fields[0]; i++) {
     size_t n = fields[i] ? strlen(fields[i]) : 0;
     bytes += n > 65535 ? 65535 : n;
@@ -1970,7 +1979,7 @@ static void cacheCru(int f, const char *grupo, const GCru *c) {
   if (!fp || !(cStr(fp, grupo) && cInt(fp, c->numero) && cStr(fp, c->id) &&
       cStr(fp, c->nome) && cStr(fp, c->logo) && cStr(fp, c->desc) &&
       cStr(fp, c->epgId) && cStr(fp, c->tvgNome) && cStr(fp, c->url) &&
-      cStr(fp, c->ua) && cStr(fp, c->ref) && cStr(fp, c->tipo) && cInt(fp, c->sug))) {
+      cStr(fp, c->ua) && cStr(fp, c->ref) && cStr(fp, c->tipo) && cInt(fp, c->sug) && cStr(fp, c->arq))) {
     sCacheErro[f] = 1;
     return;
   }
@@ -2034,7 +2043,7 @@ static void cacheFonteGravar(int f) {
       if (c->fonte != f) continue;
       ok = cStr(fp, c->sug ? c->grupoOriginal : cats[c->cat].nome) && cInt(fp, c->numero) && cStr(fp, c->id) && cStr(fp, c->nome) &&
            cStr(fp, c->logo) && cStr(fp, c->desc) && cStr(fp, c->epgId) && cStr(fp, c->tvgNome) &&
-           cStr(fp, c->url) && cStr(fp, c->ua) && cStr(fp, c->ref) && cStr(fp, c->tipo) && cInt(fp, c->sug);
+           cStr(fp, c->url) && cStr(fp, c->ua) && cStr(fp, c->ref) && cStr(fp, c->tipo) && cInt(fp, c->sug) && cStr(fp, c->arq);
     }
     int mixed = 0;
     for (i = 0; i < nMixedVod; i++) if (!strcmp(mixedVod[i].source, F->chave)) mixed++;
@@ -2107,7 +2116,7 @@ static int cacheFonteLerModo(const char *chave, int exigirCobertura) {
   l.p = b; l.fim = b + n; l.ok = 1;
   if (lInt(&l) != GC_MAGIA) { free(b); return -1; }
   versao = (int)lInt(&l);
-  if (versao != GC_VERSAO) { free(b); return -1; }
+  if (versao != GC_VERSAO && versao != 4) { free(b); return -1; }
   tipo = (int)lInt(&l); nc = (int)lInt(&l); ngi = (int)lInt(&l);
   total = (int)lInt(&l); cortada = (int)lInt(&l); quando = lInt(&l);
   long long identity = lInt(&l), stamp = lInt(&l);
@@ -2141,6 +2150,7 @@ static int cacheFonteLerModo(const char *chave, int exigirCobertura) {
     if (conferir && cacheGrupoPedido(&fonte, s1, sel, ns)) disponiveis++;
     for (int k = 0; k < 10; k++) lStr(&check, s1, sizeof s1);
     (void)lInt(&check);
+    if (versao >= 5) lStr(&check, s1, sizeof s1);
   }
   long long mixed = lInt(&check);
   if (mixed < 0 || mixed > 30000) check.ok = 0;
@@ -2177,7 +2187,9 @@ static int cacheFonteLerModo(const char *chave, int exigirCobertura) {
     c.desc = lStr(&l, ds, sizeof ds); c.epgId = lStr(&l, ei, sizeof ei); c.tvgNome = lStr(&l, tn, sizeof tn);
     c.url = lStr(&l, ur, sizeof ur); c.ua = lStr(&l, ua, sizeof ua); c.ref = lStr(&l, rf, sizeof rf);
     char tipoCanal[16]; c.tipo = lStr(&l, tipoCanal, sizeof tipoCanal);
+    static char ar[2048];
     if (versao >= 3) c.sug = (int)lInt(&l);
+    if (versao >= 5) c.arq = lStr(&l, ar, sizeof ar);
     if (l.ok) sCanalAdd(fl, &c);
   }
   mixed = lInt(&l);
@@ -2198,7 +2210,74 @@ static int cacheFonteLer(const char *chave) {
   return cacheFonteLerModo(chave, 0);
 }
 
+// ATUALIZAR UMA FONTE SO: a carga vai a rede apenas pelas chaves pedidas. As
+// outras entram da lista guardada, no estado em que estavam. So o fio de
+// desenho escreve soPend; cargaSo e cargaEstado sao a copia do fio de carga.
+static char soPend[G_MAX_LTV][LTV_CHAVE], cargaSo[G_MAX_LTV][LTV_CHAVE];
+static int nSoPend, nCargaSo;
+static int pendTodas, cargaTodas;   // um Atualizar geral ainda sem resposta vale por todas
+static struct {
+  char chave[LTV_CHAVE];
+  int semResposta, saude, erro;
+  long long atualizada;
+} cargaEstado[G_MAX_LTV];
+static int nCargaEstado;
+static int soNaLista(char (*v)[LTV_CHAVE], int n, const char *chave) {
+  for (int i = 0; i < n; i++) if (!strcmp(v[i], chave)) return 1;
+  return 0;
+}
+static void soPedir(const char *chave) {
+  if (nSoPend < G_MAX_LTV && !soNaLista(soPend, nSoPend, chave)) snprintf(soPend[nSoPend++], LTV_CHAVE, "%s", chave);
+}
+// No comeco de uma carga (fio de desenho, sem fio de carga vivo).
+static void soCopiar(int inventarioSo) {
+  nCargaSo = nCargaEstado = cargaTodas = 0;
+  if (inventarioSo) return;
+  cargaTodas = pendTodas; pendTodas = 0;
+  if (!cargaTodas) { memcpy(cargaSo, soPend, sizeof cargaSo); nCargaSo = nSoPend; }
+  nSoPend = 0;
+  for (int i = 0; i < nLtvF; i++) {
+    snprintf(cargaEstado[i].chave, LTV_CHAVE, "%s", ltvF[i].chave);
+    cargaEstado[i].semResposta = ltvF[i].semResposta; cargaEstado[i].saude = ltvF[i].saude;
+    cargaEstado[i].erro = ltvF[i].erro;
+    cargaEstado[i].atualizada = ltvF[i].atualizada;
+    nCargaEstado++;
+  }
+}
+// A carga foi cancelada no meio: o que ela devia volta para a fila.
+static void soDevolver(void) {
+  if (cargaTodas) pendTodas = 1;
+  for (int i = 0; i < nCargaSo; i++) soPedir(cargaSo[i]);
+}
+
+// Uma fonte que nunca respondeu nao tem lista em disco. Ao atualizar outra,
+// conserve a linha e o aviso sem contar essa fonte como uma carga bem-sucedida.
+static int manterFonteFora(const char *chave, int tipo, const char *nome, const char *base) {
+  if (!nCargaSo || soNaLista(cargaSo, nCargaSo, chave)) return 0;
+  for (int i = 0; i < nCargaEstado; i++) {
+    if (cargaEstado[i].saude != LTV_SAUDE_FORA || !cargaEstado[i].semResposta ||
+        strcmp(cargaEstado[i].chave, chave)) continue;
+    int f = sFonteChave(chave, tipo, nome, base);
+    if (f >= 0) {
+      sLtvF[f].semResposta = 1;
+      sLtvF[f].saude = LTV_SAUDE_FORA;
+      sLtvF[f].erro = cargaEstado[i].erro;
+      sLtvF[f].atualizada = cargaEstado[i].atualizada;
+    }
+    return 1;
+  }
+  return 0;
+}
+
 static int cacheFonteFresca(const char *chave) {
+  if (nCargaSo) {
+    if (soNaLista(cargaSo, nCargaSo, chave) || cacheFonteLerModo(chave, 1) < 0) return 0;
+    for (int f = 0; f < sNLtvF; f++) if (!strcmp(sLtvF[f].chave, chave))
+      for (int i = 0; i < nCargaEstado; i++) if (!strcmp(cargaEstado[i].chave, chave) && cargaEstado[i].semResposta) {
+        sLtvF[f].semResposta = 1; sLtvF[f].saude = cargaEstado[i].saude;
+      }
+    return 1;
+  }
   char nome[64], path[600];
   long long header[10];
   cacheNomeFonte(chave, nome, sizeof nome);
@@ -2470,7 +2549,9 @@ static void *fioGuia(void *u) {
     char chave[LTV_CHAVE];
     ltv_chave_fonte(LTV_ADDON, sFontes[i].base, chave, sizeof chave);
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
-    int fl = sFonte(LTV_ADDON, sFontes[i].base, nomeDoAddon(sFontes[i].base), sFontes[i].base);
+    const char *nome = nomeDoAddon(sFontes[i].base);
+    if (manterFonteFora(chave, LTV_ADDON, nome, sFontes[i].base)) continue;
+    int fl = sFonteChave(chave, LTV_ADDON, nome, sFontes[i].base);
     if (fl < 0) continue;
     if (carregarCatalogo(&sFontes[i], fl)) ok = 1;
   }
@@ -2488,6 +2569,7 @@ static void *fioGuia(void *u) {
     tipo = c->tipo == IPTV_XTREAM ? LTV_XTREAM : c->tipo == IPTV_STALKER ? LTV_STALKER : LTV_M3U;
     if(!ltv_fonte_ligada(chave)){sFonteChave(chave,tipo,c->nome,"");continue;}
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
+    if (manterFonteFora(chave, tipo, c->nome, "")) continue;
     if (c->tipo == IPTV_XTREAM && xtream_fonte_configurado(c->id)) n = xtreamCarregar(c);
     else if (c->tipo == IPTV_STALKER && stalker_fonte_configurado(c->id)) n = stalkerCarregar(c);
     else if (c->tipo == IPTV_M3U) {
@@ -2519,6 +2601,7 @@ static void *fioGuia(void *u) {
     char chave[LTV_CHAVE];
     ltv_chave_fonte(LTV_M3U, urls[i].url, chave, sizeof chave);
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
+    if (manterFonteFora(chave, LTV_M3U, urls[i].nome, "")) continue;
     if (m3uCarregar(&urls[i], NULL, NULL) > 0) ok = 1;
     else fonteVaziaRecupera(LTV_M3U, urls[i].url, urls[i].nome, "");
   }
@@ -2528,7 +2611,7 @@ static void *fioGuia(void *u) {
       char id[96];
       G5Item *g = &cargaG5[i];
       snprintf(id, sizeof id, "g5live:%s", g->id);
-      GCru c = { id, g->name, g->poster, "", g->epg, "", g->url, "", "", g->group, "tv", i + 1, 0 };
+      GCru c = { id, g->name, g->poster, "", g->epg, "", g->url, "", "", g->group, "tv", NULL, i + 1, 0 };
       if (sCanalAdd(fl, &c)) ok = 1;
     }
   }
@@ -2803,7 +2886,7 @@ static int compactarStaging(void) {
 #define CHANNEL_TEXT(field) COPY_TEXT(cs[i].field, g->field)
     CHANNEL_TEXT(id); CHANNEL_TEXT(nome); CHANNEL_TEXT(logo); CHANNEL_TEXT(desc);
     CHANNEL_TEXT(epgId); CHANNEL_TEXT(tvgNome); CHANNEL_TEXT(url);
-    CHANNEL_TEXT(ua); CHANNEL_TEXT(ref); CHANNEL_TEXT(tipo); CHANNEL_TEXT(grupoOriginal);
+    CHANNEL_TEXT(ua); CHANNEL_TEXT(ref); CHANNEL_TEXT(arq); CHANNEL_TEXT(tipo); CHANNEL_TEXT(grupoOriginal);
 #undef CHANNEL_TEXT
     for (int k = 0; k < sNAlts; k++) {
       if (sAlts[k].dono != g->id) continue;
@@ -3081,6 +3164,7 @@ static void iniciarCarga(void) {
   // Copia no desenho: nenhum pedido relera as URLs ou os manifestos do
   // perfil novo enquanto a resposta do anterior ainda estiver em voo.
   cargaSessao = nv_perfil_sessao_ler(); cargaCancelada = 0;
+  soCopiar(fInventarioCat[0] != 0);
   cargaSnapshotStamp = catsnap_refresh_stamp(perfis_ativo());
   nCargaDesligadas=0;
   for(int f=0;f<nLtvF;f++)if(!ltv_fonte_ligada(ltvF[f].chave))cargaDesligadas[nCargaDesligadas++]=ltvF[f];
@@ -3150,6 +3234,12 @@ void guia_carregar(void) {
 }
 
 // --- estado de tela -------------------------------------------------------------
+static char pedLista[80];   // guia rapido pediu a lista de canais (canallista.h)
+int guia_pediu_lista(char *id, size_t n) {
+  if (!pedLista[0]) return 0;
+  snprintf(id, n, "%s", pedLista); pedLista[0] = 0;
+  return 1;
+}
 static int   aberta, overlay, overlayCheio, overlayTransp, querSair;
 static int   focoLin, focoCol;
 static float rolY, velY;
@@ -3519,13 +3609,40 @@ static int previewFocoEh(const char *id) {
   return previewId[0] && id && id[0] && !strcmp(guia_canal_grupo_id(previewId), guia_canal_grupo_id(id));
 }
 
+// De onde o canal vai abrir de verdade: com a fonte trocada, a da outra lista.
+static void pedidoOrigem(const GCanal *c) {
+  c = varianteMelhor(c);
+  snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
+  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
+}
 static void previewPedir(GCanal *c) {
   if (!c || !c->id[0] || !gLiberado(c)) return;
   canalParaItem(c, &pedPreviewItem);
-  snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
-  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
+  pedidoOrigem(c);
   snprintf(previewId, sizeof previewId, "%s", c->id);
   pedPreview = 1;
+}
+int guia_canal_trocar(const char *id, const char *para) {
+  GCanal *c = canalPorId(id), *v = canalPorId(para);
+  char buf[GTROCA_MAX * 162], *p = buf;
+  int r, t, mesma;
+  if (!c || !v) return 0;
+  r = varianteRaiz((int)(c - canais)); c = &canais[r];
+  mesma = varianteRaiz((int)(v - canais)) == r;
+  t = trocaDe(c->id);
+  if (t >= 0) { memmove(&gTroca[t], &gTroca[t + 1], (size_t)(nTroca - t - 1) * sizeof *gTroca); nTroca--; }
+  // Dentro da mesma linha, a preferida ja tem arquivo proprio.
+  if (mesma) guia_variante_tocou(v->id);
+  else {
+    if (nTroca == GTROCA_MAX) { memmove(gTroca, gTroca + 1, (GTROCA_MAX - 1) * sizeof *gTroca); nTroca--; }
+    snprintf(gTroca[nTroca].de, 80, "%s", c->id); snprintf(gTroca[nTroca++].para, 80, "%s", v->id);
+  }
+  buf[0] = 0;
+  for (t = 0; t < nTroca; t++) p += sprintf(p, "%s\t%s\n", gTroca[t].de, gTroca[t].para);
+  dados_gravar(trocaArq, buf);
+  // A previa deste canal passa para a fonte nova na hora.
+  if (previewFocoEh(c->id)) previewPedir(c);
+  return 1;
 }
 // Para o preview (sair do guia, desligar o preview). Quem para e o app: a
 // sessao e do player.
@@ -3870,7 +3987,7 @@ static void acaoOk(void) {
 // quando a lista ja esta carregada; senao so a identidade guardada.
 int guia_item_do_canal(const char *id, const char *nome, const char *base, CatItem *it) {
   GCanal *c = canalPorIdBase(id, base);
-  if (c) { canalParaItem(c, it); snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base); snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo); return 1; }
+  if (c) { canalParaItem(c, it); pedidoOrigem(c); return 1; }
   if (!id || !id[0]) return 0;
   memset(it, 0, sizeof *it);
   snprintf(it->imdb, sizeof it->imdb, "%s", id);
@@ -3899,8 +4016,7 @@ static void pedirCanal(GCanal *c) {
   }
   pedPreview = 0; previewId[0] = 0; previewPreso = 0;
   canalParaItem(c, &pedido);
-  snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
-  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
+  pedidoOrigem(c);
   guia_registrar_reproducao(c->id);
   pediuCanal = 1;
   // No overlay o OK TROCA o canal e volta ao video: ficar aberto por cima da
@@ -3937,8 +4053,7 @@ static int zapAlvo(const char *idAtual, int dir, CatItem *saida, int aplicar) {
   if (i >= n) return 0;
   canalParaItem(&canais[idx], saida);
   // A origem so muda quando o zap VAI tocar; o banner do zapping so espia.
-  if (aplicar) { snprintf(pedidoBase, sizeof pedidoBase, "%s", canais[idx].base);
-    snprintf(pedidoTipo, sizeof pedidoTipo, "%s", canais[idx].tipo); }
+  if (aplicar) { pedidoOrigem(&canais[idx]); }
   return 1;
 }
 int guia_zap(const char *idAtual, int dir, CatItem *saida) {
@@ -3973,8 +4088,7 @@ int guia_zap_ponta(int dir, CatItem *saida) {
     int idx = inteira ? k : zapL[k];
     if (!varianteVisivel(idx) || !gLiberado(&canais[idx])) continue;
     canalParaItem(&canais[idx], saida);
-    snprintf(pedidoBase, sizeof pedidoBase, "%s", canais[idx].base);
-    snprintf(pedidoTipo, sizeof pedidoTipo, "%s", canais[idx].tipo);
+    pedidoOrigem(&canais[idx]);
     return 1;
   }
   return 0;
@@ -4003,6 +4117,39 @@ int guia_m3u_canal(const char *id, char *url, size_t nu, char *ua, size_t nua, c
   if (ua && nua) snprintf(ua, nua, "%s", c->ua ? c->ua : "");
   if (ref && nr) snprintf(ref, nr, "%s", c->ref ? c->ref : "");
   return 1;
+}
+
+// ARQUIVO DO CANAL (canalarquivo.h). Vale a fonte de onde o video vem agora.
+static const GCanal *arqDe(const char *id) {
+  GCanal *c = canalPorId(id);
+  if (!c || !gLiberado(c)) return NULL;
+  { const GCanal *v = varianteMelhor(c);
+    if (v->arq && v->arq[0]) return v; }
+  // Outra versao da mesma linha pode ter arquivo quando a preferida nao tem.
+  for (int i = varianteRaiz((int)(c - canais)); i >= 0; i = canais[i].varianteProxima - 1)
+    if (canais[i].arq && canais[i].arq[0] && gLiberado(&canais[i])) return &canais[i];
+  return NULL;
+}
+int guia_canal_arquivo_dias(const char *id) { const GCanal *c = arqDe(id); return c ? carq_dias(c->arq) : 0; }
+int guia_canal_arquivo_tem(const char *id, time_t ini) { const GCanal *c = arqDe(id); return c && carq_guarda(c->arq, ini, time(NULL)); }
+int guia_canal_arquivo_url(const char *id, time_t ini, time_t fim, int ts, char *url, size_t nu, char *cabs, size_t nc) {
+  const GCanal *c = arqDe(id);
+  char viva[2048] = "";
+  int fuso = CARQ_LOCAL;
+  if (url && nu) url[0] = 0;
+  if (cabs && nc) cabs[0] = 0;
+  if (!c || !url || !carq_guarda(c->arq, ini, time(NULL))) return 0;
+  if (c->url && c->url[0]) {
+    snprintf(viva, sizeof viva, "%s", c->url);
+    if (cabs && nc)
+      snprintf(cabs, nc, "%s%s%s%s%s", c->ua && c->ua[0] ? "User-Agent: " : "", c->ua ? c->ua : "",
+               c->ua && c->ua[0] && c->ref && c->ref[0] ? "\n" : "", c->ref && c->ref[0] ? "Referer: " : "", c->ref ? c->ref : "");
+  } else {
+    XtreamConta conta;
+    if (!xtream_url(c->id, viva, sizeof viva)) return 0;
+    if (xtream_conta_canal(c->id, &conta) && conta.temFuso) fuso = conta.fusoS;
+  }
+  return carq_url(c->arq, viva, ini, fim, time(NULL), fuso, ts, url, nu);
 }
 
 // DIGITAR O NUMERO (M7, decisao 7): o canal que o numero digitado leva, pela
@@ -4039,8 +4186,7 @@ int guia_numero_canal(int numero, CatItem *saida, char *fonte, size_t nf, int ap
   if (saida) {
     canalParaItem(&canais[idx], saida);
     if (aplicar) {
-    snprintf(pedidoBase, sizeof pedidoBase, "%s", canais[idx].base);
-    snprintf(pedidoTipo, sizeof pedidoTipo, "%s", canais[idx].tipo);
+    pedidoOrigem(&canais[idx]);
   }
   }
   return 1;
@@ -4326,7 +4472,7 @@ static void fCanaisCache(const char *chave, const char *cat) {
   FILE *fp;
   cacheNomeFonte(chave, nome, sizeof nome);
   if (!dados_caminho(caminho, sizeof caminho, nome) || !(fp = fopen(caminho, "rb"))) return;
-  if (fread(header, sizeof header, 1, fp) != 1 || header[0] != GC_MAGIA || header[1] != GC_VERSAO ||
+  if (fread(header, sizeof header, 1, fp) != 1 || header[0] != GC_MAGIA || (header[1] != GC_VERSAO && header[1] != 4) ||
       header[3] < 0 || header[3] > INT_MAX || header[4] < 0 || header[4] > INT_MAX) {
     fclose(fp); return;
   }
@@ -4348,6 +4494,7 @@ static void fCanaisCache(const char *chave, const char *cat) {
       if (field == 0 && fseek(fp, sizeof(long long), SEEK_CUR) != 0) goto fim;
     }
     if (header[1] >= 3 && fseek(fp, sizeof(long long), SEEK_CUR) != 0) goto fim;
+    if (header[1] >= 5) { unsigned short n; if (fread(&n, sizeof n, 1, fp) != 1 || fseek(fp, n, SEEK_CUR) != 0) goto fim; }
     if (!strcmp(grupo, cat)) fCanalAdd(chave, id, canal);
   }
 fim:
@@ -4927,7 +5074,11 @@ void guia_evento(const SDL_Event *e) {
       moverLista(k == SDLK_DOWN ? 1 : -1);
       return;
     }
-    if (k == SDLK_LEFT)  { if (janelaDesl > 0) janelaDesl -= G_L_PASSO_MIN; return; }
+    if (k == SDLK_LEFT) {   // na coluna Agora, a lista de canais na mesma linha
+      if (janelaDesl > 0) janelaDesl -= G_L_PASSO_MIN;
+      else if (!e->key.repeat && player_aberto()) { snprintf(pedLista, sizeof pedLista, "%s", guia_id_focado()); overlay = 0; okDesde = 0; }
+      return;
+    }
     if (k == SDLK_RIGHT) { if (janelaDesl < G_L_DESL_MAX) janelaDesl += G_L_PASSO_MIN; return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
       // Require a fresh press: the opening OK may repeat past the time guard.
@@ -5522,6 +5673,7 @@ static void drenarCarga(void) {
         if (paFoco < 0) paFoco = 0;
       }
     }
+    if (!atual && nv_perfil_sessao_atual(cargaSessao)) soDevolver();
     // Quem decide e o desenho: falha da carga continua G_FALHOU, e e ela que
     // faz guia_carregar tentar de novo.
     estado = atual ? (sOk ? G_PRONTO : G_FALHOU) : G_PARADO;
@@ -5853,6 +6005,93 @@ void guia_logo_desenhar(const char *logo, const char *nome, GfxRect cx,
     else
       gfx_rect(lr, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a);
   }
+}
+#define LOGO_ESCURO NV_C_HOME21_C_131417
+static int logoMarca(const char *logo, GfxRect r, float enche, GLuint *t, LogoMedida *m, float *mw, float *mh) {
+  if (!logo || !logo[0]) return 0;
+  // A marca pode ser um pedaco pequeno do arquivo: a textura e pedida do tamanho
+  // que deixa a marca nitida na peca, e nao do tamanho da peca.
+  float larg = tex_logo_medida(logo, m) && m->w > 0.0f ? r.w * enche / m->w : r.w * 1.6f, ap;
+  *t = tex_obter_larg(logo, fminf(larg, 640.0f));
+  if (!*t) *t = tex_obter_larg_qualquer(logo, fminf(larg, 640.0f));
+  ap = tex_aspecto(logo);
+  if (!*t || ap <= 0.0f || !tex_logo_medida(logo, m)) return 0;
+  ap = ap * m->w / m->h;                       // proporcao da marca, ja sem a sobra
+  *mw = r.w * enche; *mh = *mw / ap;
+  if (*mh > r.h * enche) { *mh = r.h * enche; *mw = *mh * ap; }
+  return 1;
+}
+unsigned guia_logo_base;
+// A cor do fundo da peca. Devolve 1 quando a marca, preta, vira branca.
+static int logoFundo(const LogoMedida *m, float cor[3]) {
+  unsigned base = guia_logo_base ? guia_logo_base : LOGO_ESCURO;
+  const float e[3] = { GFX_TOK_RGB(base) };
+  memcpy(cor, e, sizeof e);
+  if (m->tipo != LOGO_RECORTE) { for (int k = 0; k < 3; k++) cor[k] = (float)m->cor[k] / 255.0f; return 0; }
+  if (m->escura > 70 && m->croma < 20 && m->clara < 8) return 1;
+  if (m->escura > 14 && m->clara < m->escura) for (int k = 0; k < 3; k++) cor[k] = 0.955f;
+  return 0;
+}
+int guia_logo_cor(const char *logo, float rgb[3]) {
+  LogoMedida m;
+  if (!logo || !logo[0] || !tex_logo_medida(logo, &m)) return 0;
+  logoFundo(&m, rgb);
+  return 1;
+}
+void guia_logo_placa(const char *logo, const char *nome, GfxRect r, float raioPx,
+                     float enche, float foco, float a) {
+  GLuint t = 0;
+  LogoMedida m;
+  float mw, mh, meiaW = 0.5f, meiaH = 0.5f, jan[4], cor[3], vira = 0.0f, viraMarca = 0.0f;
+  if (enche <= 0.0f) enche = 0.84f;
+  if (!logoMarca(logo, r, enche, &t, &m, &mw, &mh)) {
+    char ini[16];
+    TxtLinha l;
+    float lado = r.w < r.h ? r.w : r.h;
+    unsigned base = guia_logo_base ? guia_logo_base : LOGO_ESCURO;
+    gfx_cor(r, raioPx / r.h, GFX_TOK_RGB(base), a);
+    iniciaisDe(nome ? nome : "", ini, sizeof ini);
+    if (!ini[0]) return;
+    l = txt_linha_corta_bruta(lado >= 180.0f ? TXT_PAPEL_T44 : lado >= 80.0f ? TXT_HEADLINE : txt_papel_vod(lado >= 40.0f ? 20 : 16, 700),
+                              ini, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255, r.w - 6.0f);
+    txt_desenhar_alpha(l, r.x + (r.w - (float)l.w) * 0.5f, r.y + (r.h - (float)l.h) * 0.5f, 0.88f * a);
+    return;
+  }
+  viraMarca = (float)logoFundo(&m, cor);
+  if (m.tipo == LOGO_ARTE) {                   // bandeira, foto: preenche a peca
+    float ap = tex_aspecto(logo) * m.w / m.h, ar = r.w / r.h;
+    if (ap > ar * 1.35f || ap * 1.35f < ar) {    // faixa: cortar comeria a marca, entao cabe inteira
+      jan[2] = m.w * (ap > ar ? 1.0f : ar / ap); jan[3] = m.h * (ap > ar ? ap / ar : 1.0f);
+    } else { jan[2] = m.w * (ap > ar ? ar / ap : 1.0f); jan[3] = m.h * (ap > ar ? 1.0f : ap / ar); }
+    jan[0] = m.x + (m.w - jan[2]) * 0.5f; jan[1] = m.y + (m.h - jan[3]) * 0.5f;
+  } else {
+    int clara = cor[0] * 0.299f + cor[1] * 0.587f + cor[2] * 0.114f > 0.62f;
+    if (clara && (foco >= 1.5f || !ajustes_foco_acento())) vira = anim_clamp((foco - 0.42f) * 8.0f, 0.0f, 1.0f);
+    meiaW = 0.5f * mw / r.w; meiaH = 0.5f * mh / r.h;
+    jan[2] = m.w * r.w / mw; jan[3] = m.h * r.h / mh;
+    jan[0] = m.x - (jan[2] - m.w) * 0.5f; jan[1] = m.y - (jan[3] - m.h) * 0.5f;
+  }
+  { float ant[4];
+    memcpy(ant, gfx_janela_atual, sizeof ant);
+    memcpy(gfx_janela_atual, jan, sizeof jan);
+    gfx_tex_aspect_atual = meiaH;
+    gfx_rect(r, t, GFX_LOGO, meiaW, vira, viraMarca, raioPx / r.h, cor[0], cor[1], cor[2], a);
+    gfx_tex_aspect_atual = 0.0f;
+    memcpy(gfx_janela_atual, ant, sizeof ant); }
+}
+// A marca recortada, sem peca, encostada na esquerda de `r`.
+int guia_logo_solta(const char *logo, GfxRect r, float a) {
+  GLuint t = 0;
+  LogoMedida m;
+  float mw, mh, ap;
+  if (!logoMarca(logo, r, 1.0f, &t, &m, &mw, &mh) || m.tipo != LOGO_RECORTE) return 0;
+  if (m.escura > 14 && m.clara < m.escura && !(m.escura > 70 && m.croma < 20)) return 0;   // escura demais para ficar solta
+  ap = tex_aspecto(logo);
+  { float w = mw / m.w, h = w / ap;            // o arquivo inteiro na escala da marca
+    GfxRect lr = { r.x - m.x * w, r.y + (r.h - mh) * 0.5f - m.y * h, w, h };
+    if (m.escura > 70 && m.croma < 20) gfx_rect(lr, t, GFX_MARCA, 0, 0, 0, 0.0f, 1, 1, 1, a);
+    else gfx_rect(lr, t, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a); }
+  return 1;
 }
 // Pending images keep their priority; only a confirmed failure falls through.
 static const char *logoDe(const GCanal *c) {
@@ -7702,7 +7941,9 @@ static int vizinhoLista(int *l, int *c, int dir) {
 // tela cheia e intocado (nenhum video_janela aqui). Degrade escuro de baixo
 // para cima, a regua de meia hora e cinco canais — o focado no meio sempre
 // que da, dois de cada lado. O canal no ar tem a barra na cor de realce.
+#include "guia_rapido.inc"
 static void desenharBanda(float a, Uint32 agora) {
+  if (layout_tv_ativo()) { grDesenhar(a, agora); return; }
   time_t agoraT = time(NULL);
   time_t iniAlvo = janelaIni(agoraT);
   time_t tFoco = tempoDesloc() > 0 ? iniAlvo + 10 * 60 : agoraT;
@@ -8634,6 +8875,45 @@ static int guia_fonte_conta(int i){
   for(int c=0;c<n;c++){char key[LTV_CHAVE];contaChave(&contas[c],key,sizeof key);if(!strcmp(key,ltvF[i].chave))return c;}
   return -1;
 }
+int guia_fonte_conta_ler(int i,IptvConta *o){
+  int c=guia_fonte_conta(i);if(c<0)return 0;
+  IptvConta contas[IPTV_MAX_CONTAS];int n=iptv_contas(contas,IPTV_MAX_CONTAS);
+  if(c>=n)return 0;
+  *o=contas[c];return 1;
+}
+/* A lista por URL (sem conta) da fonte i; -1 quando ela nao e uma. */
+static int guia_fonte_url_indice(int i,LtvUrl *o){
+  if(i<0||i>=nLtvF||guia_fonte_conta(i)>=0)return -1;
+  LtvUrl urls[LTV_URLS_MAX];int n=ltv_urls_copiar(urls,LTV_URLS_MAX);
+  for(int u=0;u<n;u++){
+    char ch[LTV_CHAVE];if(urls[u].tipo!=LTV_URL_M3U)continue;
+    ltv_chave_fonte(LTV_M3U,urls[u].url,ch,sizeof ch);
+    if(!strcmp(ch,ltvF[i].chave)){if(o)*o=urls[u];return u;}
+  }
+  return -1;
+}
+int guia_fonte_url_ler(int i,char *url,size_t n){
+  LtvUrl u;if(guia_fonte_url_indice(i,&u)<0)return 0;
+  snprintf(url,n,"%s",u.url);return 1;
+}
+/* A chave dessa fonte nasce da URL. O nome, os grupos e os favoritos passam para a
+ * chave nova antes de a velha sair; `nova` recebe a chave. */
+int guia_fonte_url_trocar(int i,const char *url,char *nova,size_t n){
+  LtvUrl u;int k=guia_fonte_url_indice(i,&u);char velha[LTV_CHAVE],ch[LTV_CHAVE];
+  if(k<0||!ltv_urls_trocar(k,url))return 0;
+  snprintf(velha,sizeof velha,"%s",ltvF[i].chave);
+  ltv_chave_fonte(LTV_M3U,url,ch,sizeof ch);
+  snprintf(nova,n,"%s",ch);
+  if(!strcmp(velha,ch))return 1;
+  const LtvPref *p=ltv_pref(velha,0);
+  if(p){LtvPref copia=*p,*q=ltv_pref(ch,1);if(q){*q=copia;snprintf(q->chave,sizeof q->chave,"%s",ch);ltv_pref_gravar();}}
+  if(!favLido)favLer();
+  int mudou=0;for(int f=0;f<nFav;f++)if(!strcmp(fav[f].chave,velha)){snprintf(fav[f].chave,sizeof fav[f].chave,"%s",ch);mudou=1;}
+  if(mudou)favGravar();
+  guia_fonte_esquecer(velha);
+  soPedir(ch);recarregarPend=1;recargaDoPainel=1;if(!fioVivo)estado=G_PARADO;
+  return 1;
+}
 int guia_fonte_remover(int i){
   if(i<0||i>=nLtvF)return 0;
   char key[LTV_CHAVE];snprintf(key,sizeof key,"%s",ltvF[i].chave);
@@ -8686,6 +8966,7 @@ void guia_abrir_sessao(void) {
   cargaCancelada = 1;
   free(mixedVod);mixedVod=NULL;nMixedVod=0;
   estado = G_PARADO; recarregarPend = reativarCache = 0; recargaDoPainel = 0;
+  nSoPend = pendTodas = 0;
   nCanais = nCats = nFontes = nSabe = nFav = nFavOrd = 0;
   fontesOk = cacheLido = favLido = modoLido = previewLido = 0;
   modoLista = previewLigado = 0; assinaturaPublicada = 0;
@@ -8743,7 +9024,20 @@ void guia_recarregar(int limparLista) {
   IptvConta contas[IPTV_MAX_CONTAS]; int n = iptv_contas(contas, IPTV_MAX_CONTAS);
   for (int i=0;i<n;i++) if(contas[i].tipo==IPTV_M3U) m3u_fonte_recarregar(contas[i].id);
   epgExtrasMontar(); epg_recarregar();
+  pendTodas = 1;
   recarregarPend = 1; recargaDoPainel = 1; estado = G_PARADO;
+}
+// So a fonte `i`. Uma carga em curso termina antes: cancelar jogaria fora o que
+// as outras ja baixaram. Os horarios seguem o relogio deles (epgExtrasMontar).
+int guia_fonte_recarregar(int i) {
+  if (i < 0 || i >= nLtvF || !guia_fonte_ligada(i)) return 0;
+  IptvConta c;
+  if (guia_fonte_conta_ler(i, &c) && c.tipo == IPTV_M3U) m3u_fonte_recarregar(c.id);
+  atomic_fetch_add_explicit(&catalogRefreshRevision,1,memory_order_relaxed);
+  soPedir(ltvF[i].chave);
+  recarregarPend = 1; recargaDoPainel = 1;
+  if (!fioVivo) estado = G_PARADO;
+  return 1;
 }
 
 int guia_busca_elegivel(int i) {
@@ -8942,7 +9236,7 @@ const char *guia_nome_tela(const char *raw, char *out, size_t cap) {
 }
 
 #define G_MAX_HIST 64
-typedef struct { char chave[LTV_CHAVE]; char id[80]; int hits; int disp; } GCanalHist;
+typedef struct { char chave[LTV_CHAVE]; char id[80]; int hits; int disp; long long quando; } GCanalHist;
 static GCanalHist gHist[G_MAX_HIST];
 static int nHist, histLido, histPerfil = -999;
 // OS DOIS ULTIMOS CANAIS VISTOS, do mais novo, para o "ultimo canal" depois de
@@ -8985,11 +9279,13 @@ static void histLer(void) {
           char *t3 = strchr(t2 + 1, '\t');
           int hits = atoi(t2 + 1);
           int disp = t3 ? atoi(t3 + 1) : 0;
+          char *t4 = t3 ? strchr(t3 + 1, '\t') : NULL;   // quando: ausente nos arquivos antigos
           if (t1[1] && hits > 0) {
             snprintf(gHist[nHist].chave, sizeof gHist[nHist].chave, "%s", linha);
             snprintf(gHist[nHist].id, sizeof gHist[nHist].id, "%s", t1 + 1);
             gHist[nHist].hits = hits;
             gHist[nHist].disp = disp ? 1 : 0;
+            gHist[nHist].quando = t4 ? atoll(t4 + 1) : 0;
             nHist++;
           }
         }
@@ -9001,11 +9297,11 @@ static void histLer(void) {
 }
 
 static void histGravar(void) {
-  char buf[G_MAX_HIST * 140];
+  char buf[G_MAX_HIST * 180];
   size_t n = 0;
-  for (int i = 0; i < nHist && n + 140 < sizeof buf; i++)
-    n += (size_t)snprintf(buf + n, sizeof buf - n, "%s\t%s\t%d\t%d\n",
-                          gHist[i].chave, gHist[i].id, gHist[i].hits, gHist[i].disp);
+  for (int i = 0; i < nHist && n + 180 < sizeof buf; i++)
+    n += (size_t)snprintf(buf + n, sizeof buf - n, "%s\t%s\t%d\t%d\t%lld\n",
+                          gHist[i].chave, gHist[i].id, gHist[i].hits, gHist[i].disp, gHist[i].quando);
   buf[n] = 0;
   char nome[48];
   arquivoPerfil("hist", nome, sizeof nome);
@@ -9096,6 +9392,7 @@ void guia_registrar_reproducao(const char *id) {
   if (idx >= 0) {
     item = gHist[idx];
     item.hits++;
+    item.quando = (long long)time(NULL);
     if (ch[0] && !item.chave[0]) snprintf(item.chave, sizeof item.chave, "%s", ch);
     if (idx > 0) memmove(&gHist[1], &gHist[0], (size_t)idx * sizeof gHist[0]);
     gHist[0] = item;
@@ -9104,6 +9401,7 @@ void guia_registrar_reproducao(const char *id) {
     snprintf(item.chave, sizeof item.chave, "%s", ch);
     snprintf(item.id, sizeof item.id, "%s", effId);
     item.hits = 1;
+    item.quando = (long long)time(NULL);
     if (nHist == G_MAX_HIST) nHist--;
     if (nHist > 0) memmove(&gHist[1], &gHist[0], (size_t)nHist * sizeof gHist[0]);
     gHist[0] = item;
@@ -9264,3 +9562,5 @@ void guia_epg_manual_definir(const char *id, const char *gf, const char *gid) {
     if (varianteRaiz(i) == r || !strcmp(canais[i].id, id)) canais[i].epg = -1;
   epgCoberturaZerar();
 }
+
+#include "guialista.inc"

@@ -48,6 +48,14 @@ static inline int nv_mkdir(const char *p, int mode) { (void)mode; return _mkdir(
 #define timegm _mkgmtime
 static inline char *realpath(const char *p, char *out) { return _fullpath(out, p, PATH_MAX); }
 static inline int rand_r(unsigned *seed) { *seed = *seed * 1103515245u + 12345u; return (int)((*seed >> 1) & RAND_MAX); }
+static inline char *strsep(char **s, const char *sep) {
+  char *ini = *s, *p;
+  if (!ini) return NULL;
+  p = ini + strcspn(ini, sep);
+  *s = *p ? p + 1 : NULL;
+  *p = 0;
+  return ini;
+}
 static inline char *strcasestr(const char *s, const char *part) {
   size_t n = strlen(part); for (; *s; s++) if (!strncasecmp(s, part, n)) return (char *)s;
   return n ? NULL : (char *)s;
