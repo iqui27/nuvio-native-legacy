@@ -1463,7 +1463,10 @@ void gfx_transformar(float x, float y, float s, float dx, float dy) {
 }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){0}; }
 float gfx_tex_aspect_atual;
+void gfx_girar(float rad, float x, float y) { (void)rad; (void)x; (void)y; }
+void gfx_sem_girar(void) {}
 void gfx_sombra_caixa(GfxRect card, float raio, float dx, float dy, float blur, unsigned cor) {
   (void)card; (void)raio; (void)dx; (void)dy; (void)blur; (void)cor;
 }
@@ -1475,9 +1478,6 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float px, float p
 void gfx_brilho_topo(GfxRect r, float raio, float alcance, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)alcance; (void)cr; (void)cg; (void)cb; (void)ca;
 }
-void gfx_degrade(GfxRect r, float raioPx, int horizontal, int n, const float *pos, const unsigned *cor) {
-  (void)r; (void)raioPx; (void)horizontal; (void)n; (void)pos; (void)cor;
-}
 void celb_qr_desenhar_placa(const char *url, float x, float y, float lado, float raio, float a) {
   (void)url; (void)x; (void)y; (void)lado; (void)raio; (void)a;
 }
@@ -1488,6 +1488,8 @@ void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, flo
 }
 int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return ajustes_animacoes_reduzidas_usuario(); }
+int ajustes_foco_branco(void) { return 0; }
 /* F07 Trilha B: captura fixa de blur, recorte da lista e veu de folha. */
 int gfx_vidro_camada;
 int gfx_efeitos_leves(void) { return 0; }
@@ -1502,7 +1504,12 @@ void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 void gfx_sem_recorte(void) {}
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.55f; *b = 0.95f; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) {
+  if (r) *r = 0.2f;
+  if (g) *g = 0.6f;
+  if (b) *b = 1.0f;
+  return 0.0f;
+}
 int ajustes_foco_acento(void) { return 0; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) {
   (void)r;(void)ra;(void)h;(void)n;(void)p;
