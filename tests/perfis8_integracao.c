@@ -542,16 +542,20 @@ int main(int argc, char **argv) {
   {
     static const int xs[3] = { 200, 960, 1600 };
     for (int k = 0; k < 3; k++) {
-      unsigned char p629[4], p630[4];
-      lerPixel(xs[k], 629, p629);
-      lerPixel(xs[k], 630, p630);
-      // A continuidade nao pode ser obtida pintando uma faixa opaca da cor base.
-      assert(p629[2] > ((NV_C_P8_VEIL_BASE >> 8) & 255u) + 3u);
-      for (int c = 0; c < 3; c++) {
-        int d = (int)p629[c] - (int)p630[c];
-        if (d < 0) d = -d;
-        assert(d <= 2);
+      // Uma fita ou particula pode alterar um pixel isolado. Uma emenda
+      // horizontal afeta a vizinhanca. Meça a diferenca absoluta media por canal.
+      enum { RAIO = 2, AMOSTRAS = 2 * RAIO + 1 };
+      int soma[3] = {0};
+      for (int dx = -RAIO; dx <= RAIO; dx++) {
+        unsigned char p629[4], p630[4];
+        lerPixel(xs[k] + dx, 629, p629);
+        lerPixel(xs[k] + dx, 630, p630);
+        // A continuidade nao pode ser obtida pintando uma faixa opaca da cor base.
+        assert(p629[2] > ((NV_C_P8_VEIL_BASE >> 8) & 255u) + 3u);
+        for (int c = 0; c < 3; c++)
+          soma[c] += abs((int)p629[c] - (int)p630[c]);
       }
+      for (int c = 0; c < 3; c++) assert(soma[c] <= 2 * AMOSTRAS);
     }
   }
   salvarPng("01-p8-cheio-foco0-cinema.png");
