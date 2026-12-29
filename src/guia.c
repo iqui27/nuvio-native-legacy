@@ -2216,7 +2216,11 @@ static int cacheFonteLer(const char *chave) {
 static char soPend[G_MAX_LTV][LTV_CHAVE], cargaSo[G_MAX_LTV][LTV_CHAVE];
 static int nSoPend, nCargaSo;
 static int pendTodas, cargaTodas;   // um Atualizar geral ainda sem resposta vale por todas
-static struct { char chave[LTV_CHAVE]; int semResposta, saude; } cargaEstado[G_MAX_LTV];
+static struct {
+  char chave[LTV_CHAVE];
+  int semResposta, saude, erro;
+  long long atualizada;
+} cargaEstado[G_MAX_LTV];
 static int nCargaEstado;
 static int soNaLista(char (*v)[LTV_CHAVE], int n, const char *chave) {
   for (int i = 0; i < n; i++) if (!strcmp(v[i], chave)) return 1;
@@ -2235,6 +2239,8 @@ static void soCopiar(int inventarioSo) {
   for (int i = 0; i < nLtvF; i++) {
     snprintf(cargaEstado[i].chave, LTV_CHAVE, "%s", ltvF[i].chave);
     cargaEstado[i].semResposta = ltvF[i].semResposta; cargaEstado[i].saude = ltvF[i].saude;
+    cargaEstado[i].erro = ltvF[i].erro;
+    cargaEstado[i].atualizada = ltvF[i].atualizada;
     nCargaEstado++;
   }
 }
@@ -2242,6 +2248,25 @@ static void soCopiar(int inventarioSo) {
 static void soDevolver(void) {
   if (cargaTodas) pendTodas = 1;
   for (int i = 0; i < nCargaSo; i++) soPedir(cargaSo[i]);
+}
+
+// Uma fonte que nunca respondeu nao tem lista em disco. Ao atualizar outra,
+// conserve a linha e o aviso sem contar essa fonte como uma carga bem-sucedida.
+static int manterFonteFora(const char *chave, int tipo, const char *nome, const char *base) {
+  if (!nCargaSo || soNaLista(cargaSo, nCargaSo, chave)) return 0;
+  for (int i = 0; i < nCargaEstado; i++) {
+    if (cargaEstado[i].saude != LTV_SAUDE_FORA || !cargaEstado[i].semResposta ||
+        strcmp(cargaEstado[i].chave, chave)) continue;
+    int f = sFonteChave(chave, tipo, nome, base);
+    if (f >= 0) {
+      sLtvF[f].semResposta = 1;
+      sLtvF[f].saude = LTV_SAUDE_FORA;
+      sLtvF[f].erro = cargaEstado[i].erro;
+      sLtvF[f].atualizada = cargaEstado[i].atualizada;
+    }
+    return 1;
+  }
+  return 0;
 }
 
 static int cacheFonteFresca(const char *chave) {
@@ -2524,7 +2549,9 @@ static void *fioGuia(void *u) {
     char chave[LTV_CHAVE];
     ltv_chave_fonte(LTV_ADDON, sFontes[i].base, chave, sizeof chave);
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
-    int fl = sFonte(LTV_ADDON, sFontes[i].base, nomeDoAddon(sFontes[i].base), sFontes[i].base);
+    const char *nome = nomeDoAddon(sFontes[i].base);
+    if (manterFonteFora(chave, LTV_ADDON, nome, sFontes[i].base)) continue;
+    int fl = sFonteChave(chave, LTV_ADDON, nome, sFontes[i].base);
     if (fl < 0) continue;
     if (carregarCatalogo(&sFontes[i], fl)) ok = 1;
   }
@@ -2542,6 +2569,7 @@ static void *fioGuia(void *u) {
     tipo = c->tipo == IPTV_XTREAM ? LTV_XTREAM : c->tipo == IPTV_STALKER ? LTV_STALKER : LTV_M3U;
     if(!ltv_fonte_ligada(chave)){sFonteChave(chave,tipo,c->nome,"");continue;}
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
+    if (manterFonteFora(chave, tipo, c->nome, "")) continue;
     if (c->tipo == IPTV_XTREAM && xtream_fonte_configurado(c->id)) n = xtreamCarregar(c);
     else if (c->tipo == IPTV_STALKER && stalker_fonte_configurado(c->id)) n = stalkerCarregar(c);
     else if (c->tipo == IPTV_M3U) {
@@ -2573,6 +2601,7 @@ static void *fioGuia(void *u) {
     char chave[LTV_CHAVE];
     ltv_chave_fonte(LTV_M3U, urls[i].url, chave, sizeof chave);
     if (cacheFonteFresca(chave)) { ok = 1; continue; }
+    if (manterFonteFora(chave, LTV_M3U, urls[i].nome, "")) continue;
     if (m3uCarregar(&urls[i], NULL, NULL) > 0) ok = 1;
     else fonteVaziaRecupera(LTV_M3U, urls[i].url, urls[i].nome, "");
   }

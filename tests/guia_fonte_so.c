@@ -87,6 +87,20 @@ int main(int argc, char **argv) {
     fixtureM3uBody = LISTA("Sexto"); carregarPedido();
     CHECK(canalDaFonte("Lista A", "Sexto") && canalDaFonte("Lista B", "Quinto"), "so o endereco novo vai a rede"); }
 
+  // A primeira carga de C falha, portanto ainda nao existe lista no disco.
+  assert(ltv_urls_adicionar(LTV_URL_M3U, "Lista C", "https://c.invalid/l.m3u") >= 0);
+  fixtureM3uBody = NULL;
+  guia_recarregar(0); carregarPedido();
+  int c = fonteDe("Lista C");
+  assert(c >= 0 && ltvF[c].semResposta && !ltvF[c].nCanais);
+  fixtureM3uBody = LISTA("Setimo");
+  guia_fonte_recarregar(fonteDe("Lista A")); carregarPedido();
+  c = fonteDe("Lista C");
+  CHECK(c >= 0 && ltvF[c].semResposta && !ltvF[c].nCanais,
+        "atualizar A nao consulta C sem cache nem apaga seu aviso");
+  guia_fonte_recarregar(c); carregarPedido();
+  CHECK(canalDaFonte("Lista C", "Setimo"), "atualizar a propria C recupera seus canais");
+
   puts(falhou ? "FAIL guia_fonte_so" : "PASS guia_fonte_so");
   return falhou;
 }
