@@ -4911,6 +4911,26 @@ int tex_magica(const char *caminho, unsigned char magica[4]) {
   return tem;
 }
 
+// UMA FALHA DE REDE NAO E PARA SEMPRE. Quem desenha pergunta aqui e, com "falhou",
+// deixa de pedir a url — e a nova tentativa (2 s/10 s/60 s) so sai num pedido: um
+// soluco da internet apagava os logos e as artes largas ate o slot ser reciclado.
+// Vencido o prazo a resposta volta a ser "ainda nao", e o pedido tenta de novo.
+// Sem arte de verdade (404) e arquivo que nao decodifica continuam falhos.
+#define NV_TEX_REVIVE_MS 120000u
+static int falhaVencida(Item *it) {
+  char certo[NV_TEX_URL_MAX];
+  Uint32 agora = SDL_GetTicks();
+  int fixa = 0;
+  if (!it->cadeiaPasso || it->localDireto || !nv_tick32_venceu(agora, it->tentarEm)) return 0;
+  if (it->falhas >= 4 && (strncmp(it->caminho, "http", 4) ||
+                          !nv_tick32_venceu(agora, it->tentarEm + NV_TEX_REVIVE_MS))) return 0;
+  if (!negConsultar(it->caminho, &fixa, NULL) || !fixa)
+    if (arte_tamanho_url(it->caminho, limiteDaVariante(it), certo, sizeof certo))
+      (void)negConsultar(certo, &fixa, NULL);
+  if (fixa) { it->tentarEm = agora + 60000u; return 0; }
+  if (it->falhas >= 4) { it->falhas = 3; it->tentarEm = agora; }
+  return 1;
+}
 int tex_falhou(const char *caminho) {
   int falhou = 0;
   unsigned long h;
@@ -4918,7 +4938,7 @@ int tex_falhou(const char *caminho) {
   if (!caminho || !*caminho) return 0;
   h = hashCaminho(caminho);
   BUSCA_MEDIDA(i, caminho, h);
-  if (i >= 0) falhou = (itens[i].estado == FALHOU);
+  if (i >= 0) falhou = itens[i].estado == FALHOU && !falhaVencida(&itens[i]);
   SDL_UnlockMutex(mtx);
   return falhou;
 }
