@@ -1095,6 +1095,8 @@ IGNORAR_POR_ARQUIVO = {
         "* · conversão",
     },
     # Nome da peca do inspetor (GRU/SUB, spec do Fluxo 08), nunca desenhado.
+    # Falas da cena de idiomas do Hub AIOStreams: cada uma ja esta no proprio idioma.
+    "src/aiohub_pecas.c": {"Tenemos que volver."},
     "src/ajustes_ux_tela.inc": {"destaque"},
     # Nome do arquivo da imagem de cada cartao do tour (art/ajustes/tour).
     "src/ajustes_ux_tour.inc": {
@@ -1112,7 +1114,8 @@ IGNORAR_POR_ARQUIVO = {
         "Página do título › Segurar OK em Reproduzir | Ajustes › Fontes e add-ons › Escolher a fonte ao reproduzir",
     },
     # Caminhos das artes no pacote.
-    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg"},
+    "src/ajustes_tri_previa.inc": {"icones/%s.png", "guia20/%s.jpg", "guia20/%s.png", "%s-logo", "andor",
+        "blade-runner-2049", "dune-part-two", "past-lives", "severance", "hero", "cristal"},
     # Preferências de fileiras do Sense, no disco (global e por perfil).
     "src/farol.c": {"sense-fileiras.txt", "sense-fileiras-p%d.txt"},
     # noticias.c: termo de busca enviado ao Google News em catala, nunca rotulo.
@@ -1147,6 +1150,10 @@ IGNORAR_POR_ARQUIVO = {
         "continuar a ver ", "continuar assistindo ", "abrir ", " de onde parei",
         "parecidos com ", "parecido com ", "parecidas com ", "parecida com ",
         "ate as ", "antes das ", "da tempo", "nao iniciou",
+        # Palavras sem peso na busca, negacoes, pedidos vagos e verbos de acao: so comparados.
+        "antes", "depois", "menos", "leve", "o que eu vejo", "o que vejo", "o que ver",
+        "o que assistir", "sem ideia", "que veo", "que regarder", "nova colecao",
+        "nova fileira", "me lembra de", "sobre o que e",
     },
     "src/sensebyok.c": {
         # Contrato do prompt interno e chaves JSON enviados ao provedor BYOK.

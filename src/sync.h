@@ -80,6 +80,7 @@ int  sync_manual_addons_estado(int *add, int *rem, int *mud);
 int  sync_manual_addons_rodando(void);
 
 SyncEstado  sync_estado(void);
+int sync_resumo_completo(void);  // ciclo aplicado ao perfil ativo, sem pendências
 const char *sync_resumo(void);   // uma linha para a tela de ajustes
 
 // Marca uma superficie como suja: o proximo ciclo empurra. Chamar quando o

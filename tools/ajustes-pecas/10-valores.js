@@ -74,7 +74,7 @@ const VALEM={
  FONTE_REGEX:{'Exigir':iC('lock',AM),'Preferir':iC('thumbs-up',VE)},
  FONTE_REGEX_MODELO:{'Personalizado':iC('pencil-line',CZ),'Multi-áudio (MULTI)':iC('languages',AZ),'Áudio duplo (DUAL)':iC('audio-lines',LV),'4K e Remux':qm('4K',4,LV)},
  FONTE_OCULTAR_DV:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},FONTE_OCULTAR_AUDIO:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},FONTE_OCULTAR_VIDEO:{'Ligado':iC('eye-off',VM),'Desligado':iC('eye',VE)},
- FONTE_TEXTO:{'Do Nuvio':iC('sparkles',MAG),'Logo do título':iC('clapperboard',AZ)},
+ FONTE_TEXTO:{'Do Nuvio':iC('sparkles',MAG),'Logo do título':iC('clapperboard',AZ),'Do add-on completo':iC('layout-list',VE)},
  FONTE_ORDEM_ADDON:{'Por qualidade':iC('arrow-down-wide-narrow',LV)},
  SOURCE_BADGE_POSITION:{'No topo':scr([R(14,9,10,5,2,AM),R(26,9,10,5,2,AZ),fr(14,19,34,4),fr(14,27,24,3,L,.4)]),'Embaixo':scr([fr(14,9,34,4),fr(14,16,24,3,L,.4),R(14,25,10,5,2,AM),R(26,25,10,5,2,AZ)])},
  SELOS_PACOTE:{'Do Nuvio':iC('badge-check',MAG),'Pacote 1':()=>pac('1'),'Pacote 2':()=>pac('2'),'Pacote 3':()=>pac('3')},
@@ -151,6 +151,7 @@ const VALEM={
  DET_ESPACO:{'Compacto':()=>esp(6),'Normal':()=>esp(9),'Confortável':()=>esp(12)},
  LAYOUT_AJUSTES:{'Painel':()=>[fr(6,6,9,28,L,.4),fr(18,6,17,28),fr(38,6,20,28,AZ)],'Lista':()=>lsv(1)},
  RELOGIO_12H:{'24 horas':()=>[cT('21:20',16)],'12 horas (AM/PM)':()=>[T(2,5,60,'9:20',16,L,1,700,'center'),T(2,25,60,'PM',9,AZ,1,700,'center')]},
+ RELOGIO_PESO:{'Normal':()=>[T(2,10.320,60,'21:20',16,L,1,500,'center')],'Negrito':()=>[cT('21:20',16)]},
  ANIM:{'Completas':()=>[fu(MAG),C(16,20,8,L,.18),C(26,20,8,L,.38),C(42,20,8,L)],'Reduzidas':()=>[fu(CZ),C(32,20,9,L)]},
  PAGINA_ESTILO:{'Órbita':()=>[O(32,20,15,L,1.600,.35),C(32,20,6,MAG),C(46,14,3.500,L),C(19,28,3,L,.6)],'Abas':()=>[R(8,8,14,6,3,L),R(25,8,14,6,3,L,.3),R(42,8,14,6,3,L,.3),fr(8,18,48,16,L,.25)],'Palco':()=>[fr(8,5,48,22,MAG,.8),fr(18,31,28,4)],'Vitrine':()=>[fr(6,11,11,18,L,.3),fr(20,5,24,30,AZ),fr(47,11,11,18,L,.3)]},
  DET_PROG_TRILHA:{'Barras':()=>[seq(3).map(i=>[R(10,9+i*9,44,4,2,L,.25),R(10,9+i*9,[44,30,12][i],4,2,MAG)])],'Trilha':()=>[l2('M8 20H56',.35),seq(5).map(i=>C(10+i*11,20,3.800,i<3?MAG:L,i<3?1:.4))]},
@@ -180,7 +181,7 @@ const VALEM={
  FAROL_AVISOS:{'Só quando eu abrir':iC('bell-off',CZ),'Ligado':iC('bell-ring',AM)},
  SENSE_SEGURAR_ILHA:{'Nuvio Sense (falar)':iC('mic',LV),'Central de controle':iC('sliders-horizontal',AZ)},
  SENSE_BYOK_PROVEDOR:{'Servidor Nuvio':iC('cloud',MAG),'Gemini':iC('sparkle',AZ),'OpenAI':iC('hexagon',VE),'Claude':iC('sun-medium',LJ),'Groq':iC('zap',VM)},
- BUSCA_CELULAR:{'Perguntar':iC('circle-help',AM),'Sempre':iC('smartphone',VE),'Nunca':iC('ban',VM)},
+ BUSCA_CELULAR:{'Perguntar':iC('circle-help',AM),'Sempre':iC('smartphone',VE),'Nunca':iC('ban',CZ)},
 };
 // Aqui a cor e a informacao: fica como esta.
 const COR_PROPRIA='EPG_PAIS FUNDO_DIN ARTE_TOM FUNDO VIDRO VIDRO_FOSCO SUAVIZAR_DEGRADES NT_EP HERO_FUNDO TRAILER_FONTE CW_FONTE SALVOS_DEST'.split(' ');

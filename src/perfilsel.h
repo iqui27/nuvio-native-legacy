@@ -47,6 +47,7 @@ int  perfilsel_preparando(void);
 float perfilsel_transicao_home(void);
 float perfilsel_opacidade_home(void);
 int   perfilsel_em_transicao_home(void);
+int   perfilsel_leva_arte(void);   // a arte da previa sobe por tras da Home que entra
 
 #ifdef NV_PERFILSEL_TEST
 typedef struct {
