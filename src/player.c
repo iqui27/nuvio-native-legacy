@@ -9475,7 +9475,6 @@ void player_atualizar(float dt, Uint32 agora) {
           retomadaAplicada = 1;
         }
       }
-      if (retomadaAplicada && posPedida.usada) posPedidaLimpar();
       if (!retomadaAplicada && !retomarDialogo) {
 #ifdef NV_ANDROID
       // O ack chega antes do prepare. Se a ponte/Media3 recusou a posicao,
@@ -9522,6 +9521,7 @@ void player_atualizar(float dt, Uint32 agora) {
       }
 #endif
       }
+      if (retomadaAplicada && posPedida.usada) posPedidaLimpar();
     }
     NV_PASSO("player: playing state");
     tocando = video_tocando();
