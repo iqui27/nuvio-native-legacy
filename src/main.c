@@ -1313,9 +1313,16 @@ int main(int argc, char **argv) {
     // Um byte a mais: um link grande demais fica com DL_URL_MAX + 1 depois do
     // corte e o parser o recusa inteiro, em vez de executar so o prefixo valido.
     char link[DL_URL_MAX + 2];
-    if (js_texto_raiz(argv[1], "contentTarget", link, sizeof link) ||
-        js_texto_raiz(argv[1], "url", link, sizeof link))
-      deeplink_postar(link);
+    // O SAM embrulha os params do launch: {"event":"launch",...,"parameters":
+    // {"contentTarget":"..."}} (visto numa C2, webOS 10.3.1). A raiz fica como reserva.
+    const char *par = js_valor_raiz_em(argv[1], NULL, "parameters");
+    const char *onde[2] = { par && *par == '{' ? par : NULL, argv[1] };
+    for (int i = 0; i < 2; i++)
+      if (onde[i] && (js_texto_raiz(onde[i], "contentTarget", link, sizeof link) ||
+                      js_texto_raiz(onde[i], "url", link, sizeof link))) {
+        deeplink_postar(link);
+        break;
+      }
   }
 #ifdef NV_ANDROID
   // Sem argv util no Android: o NuvioActivity exporta NUVIO_ARTE antes do SDL.
