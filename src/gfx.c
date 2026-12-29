@@ -3218,6 +3218,7 @@ float gfx_fundo_rampa[3] = { -1.0f, -1.0f, -1.0f };
 static GLuint veuDuo;       // o veu que gfx_hero_duo liga na unidade 5
 unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
 static void cenaLiberar(void);
+static void auroraLiberar(void);
 
 void gfx_encerrar(void) {
   gfxCtxGen++;
@@ -3226,6 +3227,7 @@ void gfx_encerrar(void) {
   gfx_mini_liberar(&warmAlvo);
   gfx_piso_liberar();
   cenaLiberar();
+  auroraLiberar();
 #ifdef NV_WEBOS
   gfx_mini_liberar(&veuGuia);
   veuGuiaFalhou = 0;
@@ -6237,6 +6239,8 @@ int gfx_sense_marca(GfxRect r, float giro, float abre, float pulso, float op) {
   const float a[4] = { giro, abre, pulso, 0.0f };
   return luzDesenhar(r, 0.0f, 1.0f, 0.0f, a, NULL, NULL, NULL, op);
 }
+
+#include "gfx_aurora.inc"
 
 static const char *SCARD_FS =
   NV_GLSL_PREFIXO
