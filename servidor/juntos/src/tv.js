@@ -4,7 +4,7 @@
 // Pings `{ t: "ping" }` sao respondidos automaticamente no edge via
 // `setWebSocketAutoResponse` sem acordar o DO nem gravar em storage.
 import { DurableObject } from "cloudflare:workers";
-import { conferirCompanion } from "./bilhete.js";
+import { conferirCompanion, conferirRevogacaoCompanion } from "./bilhete.js";
 import { TvLogica } from "./tvlogica.js";
 
 const MSG_MAX = 8192;   // mensagem maior fecha o socket (1009)
@@ -35,6 +35,17 @@ export class Tv extends DurableObject {
   }
 
   async fetch(req) {
+    if (new URL(req.url).pathname === "/interno/companion/revogar") {
+      const c = await conferirRevogacaoCompanion([this.env.SALA_SEGREDO, this.env.SALA_SEGREDO_ANTIGO], req);
+      if (!c) return new Response("bilhete", { status: 401 });
+      if (!this.l.serializar()) this.l.inicializarBase(c);
+      const s = this.l.serializar();
+      if (s.tvId !== c.tvId || s.conta !== c.conta) return new Response("conta", { status: 403 });
+      const out = { envios: [], fechar: [] };
+      this.l.revogarCel(c.celId, out);
+      await this.depois(out);
+      return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+    }
     if ((req.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
       return new Response("websocket", { status: 426 });
     }
@@ -81,14 +92,16 @@ export class Tv extends DurableObject {
       return;
     }
 
-    if (cx.papel === "tv" && m.t === "parear_decisao" && (m.aceitar === 1 || m.aceitar === true) && typeof m.celId === "string") {
+    const out = this.l.mensagem(cx, m);
+    if (cx.papel === "tv" && m.t === "parear_decisao" && typeof m.celId === "string" &&
+        out.envios.some((e) => e.msg.t === "parear_aceito" && e.msg.celId === m.celId)) {
       for (const w of this.ctx.getWebSockets("cel:" + m.celId)) {
         const a = w.deserializeAttachment();
         if (a && !a.morto && a.pendente) w.serializeAttachment({ ...a, pendente: 0 });
       }
     }
 
-    await this.depois(this.l.mensagem(cx, m));
+    await this.depois(out);
   }
 
   async webSocketClose(ws) {

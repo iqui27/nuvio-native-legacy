@@ -378,11 +378,12 @@ static void sinopseCurta(const char *s, char *dst, size_t cap, int *linhas) {
   if (linhas) *linhas = n;
 }
 
-static void logo(const DetHeroDados *d, float a) {
+static void logo(const DetHeroDados *d, float a, GfxRect *onde) {
   if (d->logo && d->logoAspecto > 0.0f) {
     float w = logoW(), h = w / d->logoAspecto, y = logoY();
     if (h > logoH()) { h = logoH(); w = h * d->logoAspecto; }
     if (vitrineAtiva) y += logoH() - h;
+    *onde = (GfxRect){ colX(), y, w, h };
     gfx_tex_aspect_atual = 0.0f;
     gfx_rect((GfxRect){ colX(), y, w, h }, d->logo, d->logoMarca ? GFX_MARCA : GFX_TEXTO,
              0, 0, 0, 0.0f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
@@ -399,8 +400,8 @@ static void logo(const DetHeroDados *d, float a) {
   }
 }
 
-static void metaLinha(const DetHeroDados *d, float a) {
-  float caixa = DH_CAIXA(vitrineAtiva ? 26 : NV_TXT_BODY_L_SIZE), x = colX(), my = metaY();
+static void metaLinha(const DetHeroDados *d, float a, float my) {
+  float caixa = DH_CAIXA(vitrineAtiva ? 26 : NV_TXT_BODY_L_SIZE), x = colX();
   x += textoEm(vitrineAtiva ? TXT_CB_22M : DH_TXT(BODY_L), d->meta, NV_C_GLASS_FG_88, x, my, caixa,
                logoW() * 2.0f, a);
   if (vitrineAtiva && d->tmdb && d->tmdb[0]) {
@@ -443,6 +444,14 @@ static void metaLinha(const DetHeroDados *d, float a) {
       x += DHV_SRV_ICONE + (float)NV_SP_IN_BADGE;
       x += textoEm(est, NOME[p], NV_C_GLASS_FG_88, x, my, caixa, logoW(), a);
     } }
+}
+
+void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a) {
+  const DetHeroDados d = { .meta = meta, .tmdb = tmdb, .imdb = imdb };
+  const int anterior = vitrineAtiva;
+  vitrineAtiva = 1;
+  metaLinha(&d, a, 610);
+  vitrineAtiva = anterior;
 }
 
 static void etiqueta(const char *s, float x, float a) {
@@ -498,8 +507,8 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   if (out) *out = s;
   if (a <= 0.002f) return;
   fimLinha = colX();
-  logo(d, a);
-  metaLinha(d, a);
+  logo(d, a, &s.logo);
+  metaLinha(d, a, metaY());
   for (i = 0; i < DET_HERO_N; i++) {
     GfxRect r = s.botao[i];
     if (r.w <= 0.0f) continue;
@@ -555,6 +564,7 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
       corRet(t, t.h * 0.5f, NV_C_EO_PROGRESS_TRACK, a);
       // $accent-title: a cor de destaque do app (da arte com "Da arte").
       ajustes_acento(&ar, &ag, &ab);
+      s.trilho = t; s.trilhoCor[0] = ar; s.trilhoCor[1] = ag; s.trilhoCor[2] = ab;
       if (p > 0.0f) { t.w *= p; gfx_cor(t, 0.5f, ar, ag, ab, a); }
     }
   } else if (d->progresso && d->progresso[0]) {
@@ -563,6 +573,9 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     if (d->progressoPct >= 0.0f) {
       GfxRect t = { colX(), trilhoY(), trilhoW(), DH_TRILHO_H };
       float p = anim_clamp(d->progressoPct, 0.0f, 1.0f);
+      s.trilho = t;
+      s.trilhoCor[0] = GFX_TOK_R(NV_C_GLASS_FG); s.trilhoCor[1] = GFX_TOK_G(NV_C_GLASS_FG);
+      s.trilhoCor[2] = GFX_TOK_B(NV_C_GLASS_FG);
       corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG_32, a);
       if (p > 0.0f) { t.w *= p; corRet(t, DH_TRILHO_H * 0.5f, NV_C_GLASS_FG, a); }
     }
@@ -576,6 +589,7 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   else if (d->sinopse && d->sinopse[0])
     txt_bloco_corta_bruto(DH_TXT(BODY), d->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), colX(), sinY(),
                           sinW(), sinLead(), a * GFX_TOK_A(NV_C_GLASS_FG_88), DH_SIN_LINHAS);
+  if (out) *out = s;
 }
 
 // ---------------------------------------------------------------- painel

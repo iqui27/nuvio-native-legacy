@@ -381,6 +381,7 @@ static void artePorSubmenu(void) {
       for (int k = 0; k < g; k++) if (AJ_ARTE_SEC[s][k] == n) sharedOk = 1;
       if (n == 19 || (s == AJS_CONTAS && n == 28)) sharedOk = 1;   // P2P/live sources and achievements reuse a family art
       if (s == AJS_APARENCIA && n == 3) sharedOk = 1;   // "Página do título" keeps its family art
+      if (s == AJS_CARTAZES && g == 1 && n == 35) sharedOk = 1;   // Cartoes da Home e Forma dos cartazes
       assert(!visto[n] || sharedOk);
       visto[n] = 1;
     }

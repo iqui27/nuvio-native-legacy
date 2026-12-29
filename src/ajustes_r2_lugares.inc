@@ -577,11 +577,23 @@ static char *lgCopiaTexto(void) {
   for (op = 0; op < AJ_N && n + 80 < cap; op++) if (ajustePortavel(op)) n += (size_t)snprintf(t + n, cap - n, "%s %d\n", CHAVE[op], valor[op]);
   return t;
 }
+static char *lgCopiaLinha(char **resto) {
+  char *s = *resto, *fim;
+  if (!s) return NULL;
+  fim = strchr(s, '\n');
+  if (fim) {
+    *fim = '\0';
+    *resto = fim + 1;
+  } else {
+    *resto = NULL;
+  }
+  return s;
+}
 static int lgCopiaAplicar(char *t) {   // quantos mudaram; -1 = nao e uma copia
   int mudou = 0, v, op;
   char *l, *q = t, c[80];
   if (strncmp(t, "NUVIO-AJUSTES 1\n", 16)) return -1;
-  for (strsep(&q, "\n"); (l = strsep(&q, "\n")); ) {
+  for (lgCopiaLinha(&q); (l = lgCopiaLinha(&q)); ) {
     if (sscanf(l, "%79s %d", c, &v) != 2) continue;
     for (op = 0; op < AJ_N; op++) if (ajustePortavel(op) && !strcmp(CHAVE[op], c)) {
       if (valor[op] != v && v >= 0 && limita(op, v) == v && definirValorDireto(op, v)) mudou++;

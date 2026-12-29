@@ -3,8 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 git diff --check
+if [ "$(uname -s)" = Darwin ]; then
+  plat_i=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+else
+  read -r -a plat_i <<< "$(pkg-config --cflags sdl2)"
+fi
 cc -fsyntax-only src/juntos.c src/juntosui.c src/salvospainel.c src/ilha.c src/app.c \
-  -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-deprecated-declarations
+  "${plat_i[@]}" -Wno-deprecated-declarations
 python3 - <<'PY'
 import importlib.util
 import re

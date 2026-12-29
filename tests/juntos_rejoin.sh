@@ -3,6 +3,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-juntos-rejoin.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+if [ "$(uname -s)" = Darwin ]; then
+  plat_i=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
+  plat_l=(-L/opt/homebrew/lib -lSDL2)
+  strip=(-Wl,-dead_strip)
+else
+  read -r -a plat_i <<< "$(pkg-config --cflags sdl2)"
+  read -r -a plat_l <<< "$(pkg-config --libs sdl2) -lm"
+  strip=(-Wl,--gc-sections)
+fi
 # Exercise the actual Back exit/retry branch alongside the room motor.
 python3 - "$work/player_back.h" <<'PY'
 import sys
@@ -52,10 +61,10 @@ PY
 for platform in desktop NV_ANDROID NV_WEBOS __EMSCRIPTEN__ NV_TPK NV_TPK40; do
 flags=(-std=gnu11)
 if [ "$platform" != desktop ]; then flags+=("-D$platform"); fi
-cc "${flags[@]}" -O1 -g -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -I"$work" \
+cc "${flags[@]}" -O1 -g -Isrc "${plat_i[@]}" -I"$work" \
   -ffunction-sections -fdata-sections tests/juntos_rejoin.c src/juntosfonte.c \
   src/juntosmotor.c src/juntosproto.c src/juntossync.c src/js.c tests/nvbackend_stub.c -DNV_REC_URL='"http://fixture.invalid"' \
-  -L/opt/homebrew/lib -lSDL2 -Wl,-dead_strip -o "$work/rejoin"
+  "${plat_l[@]}" "${strip[@]}" -o "$work/rejoin"
 printf 'teardown platform: %s\n' "$platform"
 "$work/rejoin"
 done
