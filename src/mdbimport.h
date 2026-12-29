@@ -52,6 +52,11 @@ MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitur
 MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out);
 
+// Le todas as retomadas em uma unica resposta, com as mesmas garantias
+// de capacidade e publicacao da watchlist. Cada episodio tem chave propria.
+MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,
+                                  const MdbSnapshot *local, MdbPrevia *out);
+
 // Aplica somente ao snapshot em memoria. Confirmar cada conflito explicitamente.
 // Repeticao devolve MDB_DUPLICADO. Edicao desde a previa exige nova previa.
 MdbEstado mdbimport_aplicar(const MdbPrevia *previa, size_t indice, int aceitarConflito,

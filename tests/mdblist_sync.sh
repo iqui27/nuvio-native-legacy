@@ -64,6 +64,7 @@ retried = 0
 slow = 0
 revoked = []
 inflight_events = []
+playback_steps = iter(['full', 'error', 'retry', 'switch', 'reader'])
 watch_pages = iter([
     (None, 'first'), ('page+/=', 'error'),
     (None, 'first'), ('page+/=', 'second'), ('end&=', 'last'),
@@ -94,6 +95,14 @@ class Handler(BaseHTTPRequestHandler):
         else:
             assert auth is None and query.get('apikey') == [key]
         return auth
+
+    def switch_profile(self):
+        in_flight.touch()
+        for _ in range(500):
+            if not in_flight.exists():
+                break
+            time.sleep(0.01)
+        assert not in_flight.exists()
 
     def do_GET(self):
         path = urlsplit(self.path)
@@ -148,19 +157,24 @@ class Handler(BaseHTTPRequestHandler):
                            {'X-Has-More': 'true', 'X-Next-Cursor': 'end&='})
             else:
                 if step == 'switch':
-                    in_flight.touch()
-                    for _ in range(500):
-                        if not in_flight.exists():
-                            break
-                        time.sleep(0.01)
-                    assert not in_flight.exists()
+                    self.switch_profile()
                 self.reply(200, {'movies': [{'imdb': 'tt0133093'}]}, {'X-Has-More': 'false'})
         elif path.path == '/watchlist/items':
             assert q['limit'] == ['2'] and cursor in (None, 'watch+/=')
             headers = {'X-Has-More': 'true', 'X-Next-Cursor': 'watch+/='} if cursor is None else {}
             self.reply(200, {'movies': [], 'shows': []}, headers)
         elif path.path == '/sync/playback':
-            self.reply(200, [{'type': 'movie', 'movie': {'ids': movie}, 'progress': 13.5, 'paused_at': when}])
+            assert parse_qs(path.query, keep_blank_values=True) == {'apikey': [key]}
+            step = next(playback_steps)
+            if step == 'error':
+                return self.reply(503)
+            if step == 'switch':
+                self.switch_profile()
+            film = {'type': 'movie', 'movie': {'ids': movie}, 'progress': 13.5, 'paused_at': when}
+            episode = {'type': 'episode', 'show': {'ids': {'imdb': 'tt0903747'}},
+                       'episode': {'season': 2, 'number': 4}, 'progress': 44.01}
+            other = dict(episode, episode={'season': 2, 'number': 5})
+            self.reply(200, [film, episode, episode, other, dict(other, progress=55)])
         else:
             raise AssertionError(path.path)
 
