@@ -6148,6 +6148,7 @@ static char geminiChave[96];
 static void geminiCarregar(void) {
   char *t = dados_ler("gemini.txt");
   perdi_chave_limpar(t, geminiChave, sizeof geminiChave);
+  if (perdi_chave_consertar(geminiChave, sizeof geminiChave)) dados_gravar("gemini.txt", geminiChave);
   free(t);
 }
 static void geminiDefinir(const char *txt) {
@@ -7855,6 +7856,9 @@ static const char *PST_ALFA_TOKEN  =
 static const char *PST_ALFA_EXTRA  = "abcdefghijklmnopqrstuvwxyz0123456789=&_.,-%";
 static const char *PST_ALFA_CHAVE  =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+// Chave do Google: as novas do AI Studio comecam por "AQ." (com o ponto).
+static const char *PST_ALFA_GEMINI =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.";
 static const char *PST_ALFA_APIKEY =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./+=";
 // O modelo leva a chave do servico no caminho: caixa mista e os sinais que
@@ -14087,7 +14091,7 @@ static void eventoTela(const SDL_Event *e) {
       // Como a chave do fanart: nunca volta para o campo; vazio apaga.
       stCampo = focoOp;
       teclado_abrir_com("Chave do Gemini", "Chave pessoal: aistudio.google.com/apikey. Vazio apaga.",
-                        80, PST_ALFA_CHAVE, NULL);
+                        80, PST_ALFA_GEMINI, NULL);
       teclado_ocultar_contador(1);
       teclado_permitir_vazio(1);
       return;
@@ -15430,7 +15434,7 @@ static void byokAcionarOpcao(int opc) {
     byokEditorMsg[0] = 0;
     stCampo = AJ_SENSE_BYOK_CHAVE;
     teclado_abrir_com(i18n(FT_SENSE_BYOK_CHAVE), i18n(FT_SENSE_BYOK_SO_NESTA_TV),
-                      SENSE_BYOK_CHAVE_MAX, PST_ALFA_CHAVE, NULL);
+                      SENSE_BYOK_CHAVE_MAX, PST_ALFA_GEMINI, NULL);
     teclado_segredo(1);
     teclado_ocultar_contador(1);
     return;
