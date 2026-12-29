@@ -2797,7 +2797,7 @@ void f10_player_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   f10p_ptr_agora = agoraMs;
 
   /* 1. Chat M7 a direita (y=131 fechada, y=147 com regua aberta), sem superficie. */
-  if (ctx->camada != F10_CAM_PAINEL && ctx->camada != F10_CAM_TRAVA) {
+  if (!ctx->plateia && ctx->camada != F10_CAM_PAINEL && ctx->camada != F10_CAM_TRAVA) {
     f10p_chat_desenhar(ctx, m, agoraMs);
   }
 
@@ -2811,11 +2811,12 @@ void f10_player_desenhar(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs) {
   }
 
   /* 3. Aviso unificado da Ilha (M9 / N05 / N02 / P-08..P-10 / P-16 / P-22 / P-04). */
-  f10p_ilha_desenhar(ctx, agoraMs);
+  if (!ctx->plateia || (ctx->camada != F10_CAM_REACOES && ctx->camada != F10_CAM_PAINEL &&
+      ctx->camada != F10_CAM_ESCREVER && ctx->camada != F10_CAM_VOLTAR)) f10p_ilha_desenhar(ctx, agoraMs);
 
   /* 4. Superficies ativas do player (1 camada com foco por vez). */
-  f10p_desenhar_regua(ctx, m);
-  f10p_desenhar_painel(ctx, m);
+  if (!ctx->plateia || f10p_eh_infantil(m)) f10p_desenhar_regua(ctx, m);
+  if (!ctx->plateia || f10p_eh_infantil(m) || ctx->painelModoQueda) f10p_desenhar_painel(ctx, m);
   f10p_desenhar_pergunta(ctx, m);
   f10p_desenhar_trava(ctx);
 }

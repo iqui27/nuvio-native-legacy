@@ -6376,6 +6376,7 @@ static void dicaComparar(const char *imdb) {
 }
 
 int app_iniciar(const char *dirArte) {
+  juntosui_arte(dirArte);
   aioui_arte(dirArte);
   esportesui_recursos(dirArte);
   if (stream_foco_demorado != fonteEmFoco) focoAnterior = stream_foco_demorado;
@@ -7225,6 +7226,11 @@ static int maoParada(Uint32 *ultimo, Uint32 agora) {
 }
 
 void app_evento(const SDL_Event *e) {
+  // Letras no campo da sala precedem os atalhos globais do player.
+  if (e && juntosui_digitando() && (e->type == SDL_TEXTINPUT ||
+      (e->type == SDL_KEYDOWN && !(e->key.keysym.mod & (KMOD_GUI | KMOD_CTRL)) &&
+       ((e->key.keysym.sym >= 32 && e->key.keysym.sym < 127) || e->key.keysym.sym == SDLK_BACKSPACE))) &&
+      juntosui_evento_sdl(e)) return;
   teclaNotar(e);
   if (e->type == SDL_KEYDOWN && !e->key.repeat &&
       (e->key.keysym.sym == SDLK_RETURN || e->key.keysym.sym == SDLK_KP_ENTER || e->key.keysym.sym == SDLK_SELECT)) pnOkEm = maoEm;
@@ -14016,6 +14022,7 @@ static void desenharTelas(Uint32 agora) {
     if (!registro_aberto()) recenviar_ilha();
     if (conquistas_aviso_aberto() && !celebracaoCoberta())
       plrilha_ceder_relogio();
+    juntosui_veu_falas();
     plrilha_desenhar(agora);
     playinfo_draw(agora);
     if (episodios_aberto() && sinopse_aberta()) sinopse_desenhar();

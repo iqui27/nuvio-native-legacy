@@ -89,6 +89,9 @@ static float dsA;
 typedef struct {
   int ativa;
   char texto[200], icone[32], fim[RELOGIO_FIM_MAX];
+  PlrIlhaCorpo linha;
+  float linhaW;
+  void *u;
   int corIcone, respira, pontos, ponto, velCent;
   // F11-31 (P12): Assistir Juntos unificado na unica Ilha ixXfD (avatares V/R/B + "Sala · N").
   int salaAtiva, salaNVis;
@@ -379,6 +382,7 @@ static int soSalaD21(const PlrPilConteudo *c) {
 static float larguraEsquerdaD21(const PlrPilConteudo *c) {
   float w = 0.0f;
   if (!c || !c->ativa) return 0.0f;
+  if (c->linha) return c->linhaW;
   if (c->salaAtiva && c->salaNVis > 0) {
     float avD = 28.0f, avPasso = 20.0f;
     w += avD + (float)(c->salaNVis - 1) * avPasso;
@@ -424,7 +428,14 @@ static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd,
   memset(out, 0, sizeof *out);
   horaAgora(h, sizeof h, fim, sizeof fim, 1);
   out->velCent = velCent;
-  if (!compactoAnel && juntosui_ilha_resumo(&jr) && jr.ativo && jr.nVisiveis > 0) {
+  if (p && p->linha) {
+    out->ativa = 1;
+    out->linha = p->linha;
+    out->linhaW = p->linhaW;
+    out->u = p->u;
+    return;
+  }
+  if (!compactoAnel && !(p && p->soHoraSala) && juntosui_ilha_resumo(&jr) && jr.ativo && jr.nVisiveis > 0) {
     int nv = jr.nVisiveis > 3 ? 3 : jr.nVisiveis;
     out->ativa = 1;
     out->salaAtiva = 1;
@@ -454,7 +465,7 @@ static void capturarConteudoD21(const PlrIlhaPedido *p, int temEsquerdaOsd,
 }
 
 static int conteudoD21Igual(const PlrPilConteudo *a, const PlrPilConteudo *b) {
-  if (a->salaAtiva != b->salaAtiva || a->salaNVis != b->salaNVis ||
+  if (a->linha != b->linha || a->salaAtiva != b->salaAtiva || a->salaNVis != b->salaNVis ||
       strcmp(a->salaRotulo, b->salaRotulo) != 0)
     return 0;
   for (int i = 0; i < a->salaNVis; i++) {
@@ -479,6 +490,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
   int desenhou = 0;
   if (!c || !c->ativa || lw <= 0.0f || a <= 0.004f) return;
   x = xRight - lw;
+  if (c->linha) { c->linha((GfxRect){x, yc - 32, lw, 64}, a, c->u); return; }
   if (c->salaAtiva && c->salaNVis > 0) {
     const float avD = 28.0f, avPasso = 20.0f;
     for (int i = 0; i < c->salaNVis; i++) {
@@ -922,6 +934,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       pilMorphDur = red ? (float)NV_MOTION_FADE_REDUCED_MS : (pilMorphExpande ? 320.0f : 180.0f);
       pilMorphReduzido = red;
       pilMorphAtivo = 1;
+    } else if (novoPil.linha && quer) {
+      pilAtual = novoPil;
+      if (pilMorphAtivo) pilMorphParaW = alvoW;
     }
 
     if (pilMorphAtivo && quer) {
@@ -1080,11 +1095,18 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       plrLuzPassa(R, raioPx, (float)(agora - luzT0) * 0.001f, ajustes_vidro() ? 18.0f : 21.0f,
                   R.h * 2.0f, NV_C_GLASS_CHIP, A);
     }
-    if (temUlt && ult.folha && ult.baixa && corpoA > 0.01f && layout_tv_ativo()) {
+    if (d21Pilula && p->video && p->linha && layout_tv_ativo()) {
+      // Linhas sem corpo vivem no pedido atual. Apenas folhas com largura
+      // propria ficam em ult. Preserve o texto e a hora desenhados a seguir.
+      gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_BG_NEUTRAL), GFX_TOK_A(NV_C_GLASS_FG_66) * A);
+    } else if (temUlt && ult.folha && ult.baixa && corpoA > 0.01f && layout_tv_ativo()) {
       // Guia parental (F11-17): camada lisa, sem a luz de canto das folhas.
       if (!ajustes_vidro()) gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_SOLID_LOBBY_BG), A * corpoA);
       else if (!gfx_efeitos_leves() && !gfx_efeitos_minimos())
         gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.58f * A * corpoA);
+    } else if (temUlt && ult.cabecalhoPilula && corpoA > 0.01f) {
+      // A conversa da Plateia pode cair sobre uma cena clara do filme.
+      gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.35f * A * corpoA);
     } else if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
 
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);
@@ -1130,6 +1152,25 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
                   fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * A * leftA);
         }
       }
+    } else if (p->cabecalhoPilula) {
+      char hora[16];
+      float yc = R.y + fminf(h, CAB_H) * 0.5f;
+      float ax = R.x + R.w - PIL_AVATAR_PAD_D - PIL_AVATAR_D;
+      horaAgora(hora, sizeof hora, NULL, 0, 1);
+      TxtLinha hl = txt_linha(TXT_HERO_META, hora, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      float hx = ax - 20 - hl.w;
+      txt_desenhar_alpha(hl, hx, yc - hl.h * 0.5f, A);
+      menu_avatar(ax, yc - PIL_AVATAR_D * 0.5f, PIL_AVATAR_D, A);
+      if (hx > R.x + 56 && corpoA > .01f) {
+        GfxRect cab = {R.x + 32, R.y, hx - R.x - 56, CAB_H};
+        if (p->cab) p->cab(cab, A * corpoA, p->u);
+        else if (p->texto) {
+          TxtLinha t = txt_linha_corta(TXT_PAPEL_TITLE, p->texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cab.w);
+          txt_desenhar_alpha(t, cab.x, yc - t.h * .5f, A * corpoA);
+        }
+      }
+      if (temUlt && corpoA > .01f && ult.corpo && h > CAB_H + 4)
+        ult.corpo((GfxRect){R.x, R.y + CAB_H, R.w, h - CAB_H}, A * corpoA, ult.u);
     } else {
       float cabH = h < CAB_H ? h : CAB_H;
       float yc = R.y + cabH * 0.5f;
