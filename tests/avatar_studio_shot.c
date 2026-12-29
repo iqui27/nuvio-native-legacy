@@ -9,6 +9,8 @@
 #include "perfis.h"
 #include <limits.h>
 
+int avatar_studio_teste_estado_3d(int *linha, int *coluna, int *aba, int *pagina);
+
 static Fluxo00Shot shot;
 static const char *saida;
 static Uint32 agora = 1000;
@@ -18,6 +20,73 @@ static int tecla(SDL_Keycode k) {
   SDL_Event e = { .type = SDL_KEYDOWN };
   e.key.keysym.sym = k;
   return avatar_studio_evento(&e);
+}
+
+// Estados internos só existem no binário de captura. A navegação adaptativa
+// continua usando exclusivamente as teclas públicas do controle remoto.
+enum { T3_TOPO, T3_ABA, T3_GRADE, T3_OPCAO, T3_EXTRA, T3_ACAO };
+enum { T3_ROSTO, T3_CABELO, T3_OCULOS, T3_BRINCO, T3_REACAO };
+
+static void estado3d(int *linha, int *coluna, int *aba, int *pagina) {
+  assert(avatar_studio_teste_estado_3d(linha,coluna,aba,pagina));
+}
+
+static void irLinha3D(int destino) {
+  for (int i = 0; i < 14; i++) {
+    int linha;
+    estado3d(&linha,NULL,NULL,NULL);
+    if (linha == destino) return;
+    tecla(destino > linha ? SDLK_DOWN : SDLK_UP);
+  }
+  assert(0);
+}
+
+static void irColuna3D(int destino) {
+  for (int i = 0; i < 20; i++) {
+    int coluna;
+    estado3d(NULL,&coluna,NULL,NULL);
+    if (coluna == destino) return;
+    tecla(destino > coluna ? SDLK_RIGHT : SDLK_LEFT);
+  }
+  assert(0);
+}
+
+static void irAba3D(int aba) {
+  irLinha3D(T3_ABA);
+  irColuna3D(aba);
+  tecla(SDLK_RETURN);
+  int linha, atual;
+  estado3d(&linha,NULL,&atual,NULL);
+  assert(linha == T3_GRADE && atual == aba);
+}
+
+static void irItemGrade3D(int alvo) {
+  for (int i = 0; i < 40; i++) {
+    int linha, coluna, aba;
+    estado3d(&linha,&coluna,&aba,NULL);
+    assert(linha == T3_GRADE);
+    if (coluna == alvo) return;
+    int paginada = aba == T3_ROSTO || aba == T3_OCULOS || aba == T3_BRINCO;
+    int colunas = aba == T3_CABELO ? 2 : 4;
+    int por = paginada ? 8 : 1000;
+    if (coluna/por != alvo/por) {
+      tecla(alvo > coluna ? SDLK_RIGHT : SDLK_LEFT);
+      continue;
+    }
+    int local = coluna%por, destino = alvo%por;
+    int fileira = local/colunas, fileiraAlvo = destino/colunas;
+    if (fileira != fileiraAlvo) tecla(fileiraAlvo > fileira ? SDLK_DOWN : SDLK_UP);
+    else tecla(destino%colunas > local%colunas ? SDLK_RIGHT : SDLK_LEFT);
+  }
+  int coluna;
+  estado3d(NULL,&coluna,NULL,NULL);
+  assert(coluna == alvo);
+}
+
+static void escolherGrade3D(int aba, int item) {
+  irAba3D(aba);
+  irItemGrade3D(item);
+  tecla(SDLK_RETURN);
 }
 
 static void quadros(int n) {
@@ -156,32 +225,40 @@ int main(int argc, char **argv) {
   GLuint tex = avatar_studio_previa_3d(ana,0);
   assert(tex && tex == avatar_studio_previa_3d(ana,0));
   assert(tex != avatar_studio_previa_3d(ana,1) && tex != avatar_studio_previa_3d(ana,2));
-  tecla(SDLK_UP);
+  int linha, coluna, pagina;
+  estado3d(&linha,&coluna,NULL,&pagina);
+  assert(linha == T3_GRADE && coluna == 0 && pagina == 0);
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  estado3d(NULL,&coluna,NULL,&pagina);
+  assert(coluna == 3 && pagina == 0);
   tecla(SDLK_RIGHT);
-  tecla(SDLK_RETURN);
-  tecla(SDLK_RIGHT);
-  tecla(SDLK_DOWN);
-  tecla(SDLK_RETURN);
+  estado3d(NULL,&coluna,NULL,&pagina);
+  assert(coluna == 8 && pagina == 1);
+  tecla(SDLK_LEFT);
+  estado3d(NULL,&coluna,NULL,&pagina);
+  assert(coluna == 3 && pagina == 0);
+  tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_LEFT);
+  estado3d(NULL,&coluna,NULL,&pagina);
+  assert(coluna == 0 && pagina == 0);
+
+  escolherGrade3D(T3_CABELO,3);
   quadros(25);
   salvar("02-cabelo");
-  tecla(SDLK_UP); tecla(SDLK_UP);
-  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  quadros(25);
-  salvar("03-oculos");
-  for (int i = 0; i < 5; i++) tecla(SDLK_UP);
-  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  escolherGrade3D(T3_OCULOS,9);
+  irLinha3D(T3_OPCAO);
+  irColuna3D(2);
   tecla(SDLK_RETURN);
   quadros(25);
+  salvar("03-oculos");
+  escolherGrade3D(T3_BRINCO,9);
+  quadros(25);
   salvar("04-brincos");
-  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  irAba3D(T3_REACAO);
   quadros(25);
   salvar("05-reacao");
   tecla(SDLK_ESCAPE); quadros(12); salvar("06-descartar");
   tecla(SDLK_ESCAPE);
-  tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_DOWN);
+  irLinha3D(T3_ACAO);
   SDL_Event repetido = { .type = SDL_KEYDOWN };
   repetido.key.keysym.sym = SDLK_RETURN;
   repetido.key.repeat = 1;
@@ -190,23 +267,28 @@ int main(int argc, char **argv) {
   assert(look.id == 0 && look.cut == 3 && look.frame == 9 && look.lens == 2 && look.jewel == 9);
   assert(!avatar_store_existe(1));
 
-  // Controle remoto: última linha centralizada, troca de aba, último par
-  // de óculos e último brinco. O foco volta à mesma peça pela linha de cores.
+  // Controle remoto: a segunda página é alcançada pela borda horizontal,
+  // sem passar por um controle de página, e os últimos itens continuam com
+  // os mesmos índices da receita v3.
   avatar_studio_abrir_rascunho("",ana,agora);
-  tecla(SDLK_DOWN); tecla(SDLK_DOWN);
-  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_UP); tecla(SDLK_RETURN);
+  escolherGrade3D(T3_ROSTO,15);
+  estado3d(NULL,&coluna,NULL,&pagina);
+  assert(coluna == 15 && pagina == 1);
+  tecla(SDLK_LEFT);
+  estado3d(NULL,&coluna,NULL,&pagina);
+  assert(coluna == 14 && pagina == 1);
   quadros(25); salvar("10-yuna");
-  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP);
-  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  escolherGrade3D(T3_OCULOS,15);
+  irLinha3D(T3_OPCAO);
+  irColuna3D(3);
+  tecla(SDLK_RETURN);
   quadros(25); salvar("11-armacao");
-  for (int i = 0; i < 5; i++) tecla(SDLK_UP);
-  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  escolherGrade3D(T3_BRINCO,15);
+  irLinha3D(T3_OPCAO);
+  irColuna3D(2);
+  tecla(SDLK_RETURN);
   quadros(25); salvar("12-joia");
-  tecla(SDLK_DOWN); tecla(SDLK_DOWN);
+  irLinha3D(T3_ACAO);
   NvLook3D escolha;
   assert(tecla(SDLK_RETURN) == 1 && avatar_studio_resultado_3d(&escolha));
   assert(escolha.id == 15 && escolha.frame == 15 && escolha.lens == 3 && escolha.jewel == 15);

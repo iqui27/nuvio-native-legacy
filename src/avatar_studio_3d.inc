@@ -30,6 +30,7 @@ static int temResultado3D;
 static struct {
   NvLook3D entrada, atual, variacoes[AVATAR_3D_ROSTOS], historico[S3_HIST];
   int rascunho, doClassico, nHist, aba, linha, coluna, comparar, dialogo, descartar;
+  int pagina[S3_ABAS];
   int pausar, quadroFixo, erro, fundo;
   Uint32 agora, inicio, sorteio;
   float foco[S3_TOTAL][AVATAR_3D_ROSTOS], velocidade[S3_TOTAL][AVATAR_3D_ROSTOS];
@@ -126,6 +127,8 @@ static void iniciarStudio3D(NvLook3D look, Uint32 agora, int rascunho, int doCla
   s3.doClassico = doClassico;
   s3.linha = S3_GRADE;
   s3.coluna = look.id;
+  for (int i = 0; i < S3_ABAS; i++) s3.pagina[i] = 0;
+  s3.pagina[S3_ROSTO] = look.id/8;
   s3.foco[S3_GRADE][look.id] = 1;
   s3.fundo = -1;
   for (int i = 0; i < AVATAR_3D_ROSTOS; i++)
@@ -250,6 +253,46 @@ static void reagir3D(int manual) {
   s3.quadroFixo = manual && semMovimento3D() && !s3.quadroFixo;
 }
 
+// Na TV as coleções grandes ficam em páginas de duas fileiras. A página é
+// uma janela da mesma grade: os índices v3, o item salvo e o toque não mudam.
+static int gradePaginada3D(void) {
+  return layout_tv_ativo() &&
+         (s3.aba == S3_ROSTO || s3.aba == S3_OCULOS || s3.aba == S3_BRINCO);
+}
+
+// Controle e toque compartilham as mesmas colunas. Na última fileira
+// incompleta, o deslocamento mantém os itens centralizados no painel.
+static int colunasGrade3D(void) {
+  static const int colunas[S3_ABAS] = {6,2,4,6,4};
+  return gradePaginada3D() ? 4 : colunas[s3.aba];
+}
+
+static int itensPaginaGrade3D(void) {
+  return gradePaginada3D() ? colunasGrade3D()*2 : AVATAR_3D_ROSTOS;
+}
+
+static int paginasGrade3D(int n) {
+  int por = itensPaginaGrade3D();
+  return (n+por-1)/por;
+}
+
+static int inicioPaginaGrade3D(void) {
+  return gradePaginada3D() ? s3.pagina[s3.aba]*itensPaginaGrade3D() : 0;
+}
+
+static int fimPaginaGrade3D(int n) {
+  int fim = inicioPaginaGrade3D()+itensPaginaGrade3D();
+  return fim < n ? fim : n;
+}
+
+static void paginaDoItem3D(int coluna) {
+  int n = quantidade3D(S3_GRADE), por = itensPaginaGrade3D();
+  int paginas = paginasGrade3D(n), pagina = coluna/por;
+  if (pagina >= paginas) pagina = paginas-1;
+  if (pagina < 0) pagina = 0;
+  s3.pagina[s3.aba] = pagina;
+}
+
 static void focar3D(int linha, int coluna) {
   if (!modo3D || !aberto || !ativo3D(linha,coluna)) return;
   if (s3.dialogo) {
@@ -262,17 +305,12 @@ static void focar3D(int linha, int coluna) {
   if (linha == S3_ABA && coluna != s3.aba) {
     limparGrade3D();
     s3.aba = coluna;
+    paginaDoItem3D(selecionado3D(S3_GRADE));
   }
+  if (linha == S3_GRADE) paginaDoItem3D(coluna);
   s3.linha = linha;
   s3.coluna = coluna;
   if (!igual3D(anterior,visual3D())) reagir3D(0);
-}
-
-// Controle e toque compartilham as mesmas colunas. Na última fileira
-// incompleta, o deslocamento mantém os itens centralizados no painel.
-static int colunasGrade3D(void) {
-  static const int colunas[S3_ABAS] = {6,2,4,6,4};
-  return colunas[s3.aba];
 }
 
 static int margemGrade3D(int i, int n, int colunas) {
@@ -286,6 +324,32 @@ static int indiceFileira3D(int col, int inicio, int n, int largura) {
   return alvo < n ? alvo : n-1;
 }
 
+static void moverHorizontalGrade3D(int dx, int lin, int col, int largura) {
+  int n = quantidade3D(lin);
+  if (!gradePaginada3D()) {
+    int alvo = col+dx;
+    while (alvo >= 0 && alvo < n && !ativo3D(lin,alvo)) alvo += dx;
+    if (col/largura != alvo/largura) return;
+    focar3D(lin,alvo);
+    return;
+  }
+  int por = itensPaginaGrade3D(), inicio = s3.pagina[s3.aba]*por;
+  int fim = fimPaginaGrade3D(n), local = col-inicio;
+  int x = local%largura;
+  int virar = dx < 0 ? x == 0 : x == largura-1 || col+1 >= fim;
+  if (!virar) {
+    focar3D(lin,col+dx);
+    return;
+  }
+  int pagina = s3.pagina[s3.aba]+dx;
+  if (pagina < 0 || pagina >= paginasGrade3D(n)) return;
+  int novoInicio = pagina*por, novoFim = novoInicio+por;
+  if (novoFim > n) novoFim = n;
+  int alvo = novoInicio+(local/largura)*largura+(dx > 0 ? 0 : largura-1);
+  if (alvo >= novoFim) alvo = novoFim-1;
+  focar3D(lin,alvo);
+}
+
 static void mover3D(int dx, int dy) {
   if (s3.dialogo) {
     if (dx) s3.descartar = dx > 0;
@@ -294,26 +358,49 @@ static void mover3D(int dx, int dy) {
   int lin = s3.linha, col = s3.coluna;
   int largura = colunasGrade3D();
   if (dx) {
-    int alvo = col+dx;
-    while (alvo >= 0 && alvo < quantidade3D(lin) && !ativo3D(lin,alvo)) alvo += dx;
-    if (lin == S3_GRADE && col/largura != alvo/largura) return;
-    focar3D(lin,alvo);
+    if (lin == S3_GRADE) moverHorizontalGrade3D(dx,lin,col,largura);
+    else {
+      int alvo = col+dx;
+      while (alvo >= 0 && alvo < quantidade3D(lin) && !ativo3D(lin,alvo)) alvo += dx;
+      focar3D(lin,alvo);
+    }
     return;
   }
   if (lin == S3_GRADE) {
     int n = quantidade3D(lin);
-    int inicio = (col/largura+dy)*largura;
-    if (inicio >= 0 && inicio < n) {
-      focar3D(lin,indiceFileira3D(col,inicio,n,largura));
-      return;
+    if (gradePaginada3D()) {
+      int inicioPagina = inicioPaginaGrade3D(), fim = fimPaginaGrade3D(n);
+      int total = fim-inicioPagina, local = col-inicioPagina;
+      int fileiras = (total+largura-1)/largura, fileira = local/largura+dy;
+      if (fileira >= 0 && fileira < fileiras) {
+        int inicio = fileira*largura;
+        focar3D(lin,inicioPagina+indiceFileira3D(local,inicio,total,largura));
+        return;
+      }
+    } else {
+      int inicio = (col/largura+dy)*largura;
+      if (inicio >= 0 && inicio < n) {
+        focar3D(lin,indiceFileira3D(col,inicio,n,largura));
+        return;
+      }
     }
   }
   do { lin += dy; } while (lin >= S3_TOPO && lin <= S3_ACAO && !quantidade3D(lin));
   if (lin < S3_TOPO || lin > S3_ACAO) return;
   col = selecionado3D(lin);
   if (lin == S3_GRADE && dy < 0) {
-    int n = quantidade3D(lin), inicio = ((n-1)/largura)*largura;
-    col = indiceFileira3D(col,inicio,n,largura);
+    int n = quantidade3D(lin);
+    if (gradePaginada3D()) {
+      int por = itensPaginaGrade3D(), pagina = col/por;
+      int inicioPagina = pagina*por, fim = inicioPagina+por;
+      if (fim > n) fim = n;
+      int total = fim-inicioPagina, local = col-inicioPagina;
+      int inicio = ((total-1)/largura)*largura;
+      col = inicioPagina+indiceFileira3D(local,inicio,total,largura);
+    } else {
+      int inicio = ((n-1)/largura)*largura;
+      col = indiceFileira3D(col,inicio,n,largura);
+    }
   }
   if (col >= quantidade3D(lin)) col = quantidade3D(lin)-1;
   focar3D(lin,col);
@@ -447,5 +534,16 @@ static void atualizarStudio3D(float dt, Uint32 agora) {
     }
   }
 }
+
+#ifdef NV_AVATAR_STUDIO_SHOT
+int avatar_studio_teste_estado_3d(int *linha, int *coluna, int *aba, int *pagina) {
+  if (!modo3D || !aberto) return 0;
+  if (linha) *linha = s3.linha;
+  if (coluna) *coluna = s3.coluna;
+  if (aba) *aba = s3.aba;
+  if (pagina) *pagina = s3.pagina[s3.aba];
+  return 1;
+}
+#endif
 
 #include "avatar_studio_3d_ui.inc"

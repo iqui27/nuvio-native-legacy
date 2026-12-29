@@ -295,17 +295,32 @@ static void gradeStudio3D(LayoutStudio3D l) {
   static const float alt[] = {137,198,87,124,231};
   static const float esp[] = {14,18,12,14,20};
   int aba = s3.aba, n = quantidade3D(S3_GRADE), cols = colunasGrade3D();
+  int paginada = gradePaginada3D();
   float gap = aba == S3_REACAO ? 20 : aba == S3_OCULOS ? 15 : 18;
   float larg = (882-gap*(cols-1))/cols;
+  float yGrade = y[aba], altGrade = alt[aba], espGrade = esp[aba];
+  if (paginada) {
+    if (aba == S3_ROSTO) { yGrade = 286; altGrade = 190; espGrade = 24; }
+    else if (aba == S3_OCULOS) { yGrade = 326; altGrade = 132; espGrade = 20; }
+    else { yGrade = 316; altGrade = 168; espGrade = 20; }
+  }
   int orcamento = 1;
   if (aba >= S3_OCULOS) {
     const char *titulo = aba == S3_OCULOS ? i18n("Óculos") :
                          aba == S3_BRINCO ? i18n("Brincos") : i18n("Reação");
-    texto3D(painel3D(l,0,258,882,44),TXT_CB_26B,titulo,NV_C_TEXT_PRIMARY,1,-1);
+    texto3D(painel3D(l,0,258,640,44),TXT_CB_26B,titulo,NV_C_TEXT_PRIMARY,1,-1);
   }
-  for (int i = 0; i < n; i++) {
-    int coluna = i%cols + margemGrade3D(i,n,cols);
-    GfxRect base = painel3D(l,coluna*(larg+gap),y[aba]+(i/cols)*(alt[aba]+esp[aba]),larg,alt[aba]);
+  int paginas = paginasGrade3D(n);
+  if (paginas > 1) {
+    char numero[64];
+    snprintf(numero,sizeof numero,i18n("%d de %d"),s3.pagina[aba]+1,paginas);
+    texto3D(painel3D(l,682,258,200,44),TXT_CB_22B,numero,NV_C_AV_STUDIO_FG,.86f,1);
+  }
+  int inicio = inicioPaginaGrade3D(), fim = fimPaginaGrade3D(n), visiveis = fim-inicio;
+  for (int i = inicio; i < fim; i++) {
+    int local = i-inicio;
+    int coluna = local%cols + margemGrade3D(local,visiveis,cols);
+    GfxRect base = painel3D(l,coluna*(larg+gap),yGrade+(local/cols)*(altGrade+espGrade),larg,altGrade);
     alvo3D(base,S3_GRADE,i);
     float f = s3.foco[S3_GRADE][i];
     int sel = i == selecionado3D(S3_GRADE), claro = f > .45f;
