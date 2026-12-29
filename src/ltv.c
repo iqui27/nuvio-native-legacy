@@ -519,11 +519,11 @@ void ltv_urls_carregar(int perfil) {
   pthread_mutex_unlock(&travaUrls);
   free(t);
 }
-static void urlsGravar(void) {
+static int urlsGravar(void) {
   char nome[40], buf[LTV_URLS_MAX * 1200];
   urlsNome(nome, sizeof nome, urlsPerfil);
   ltv_urls_texto(urls, nUrls, buf, sizeof buf);
-  dados_gravar(nome, buf);
+  return dados_gravar(nome, buf);
 }
 int ltv_urls_copiar(LtvUrl *out, int max) {
   int n;
@@ -574,7 +574,12 @@ int ltv_urls_trocar(int i, const char *url) {
   pthread_mutex_lock(&travaUrls);
   ok = i >= 0 && i < nUrls;
   for (int k = 0; ok && k < nUrls; k++) if (k != i && urls[k].tipo == urls[i].tipo && !strcmp(urls[k].url, url)) ok = 0;
-  if (ok) { snprintf(urls[i].url, sizeof urls[i].url, "%s", url); urlsGravar(); }
+  if (ok) {
+    LtvUrl anterior = urls[i];
+    snprintf(urls[i].url, sizeof urls[i].url, "%s", url);
+    ok = urlsGravar();
+    if (!ok) urls[i] = anterior;
+  }
   pthread_mutex_unlock(&travaUrls);
   return ok;
 }
