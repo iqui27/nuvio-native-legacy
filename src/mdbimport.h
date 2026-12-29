@@ -44,6 +44,14 @@ typedef struct {
 // o chamador. So consumir a previa em MDB_OK. Ausencias nunca apagam dados.
 MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitura tipo,
                             const MdbPagina *pagina, const MdbSnapshot *local, MdbPrevia *out);
+// Worker bloqueante. A capacidade deve comportar todos os titulos distintos,
+// inclusive os ja salvos. Em erro, previa vazia e buffer do chamador intacto.
+// MDB_CHEIO ao exceder os limites, MDB_FORMATO para ciclo de cursores.
+#define MDB_IMPORT_MAX_PAGINAS 64
+#define MDB_IMPORT_MAX_ITENS 4096
+MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
+                                  const MdbSnapshot *local, MdbPrevia *out);
+
 // Aplica somente ao snapshot em memoria. Confirmar cada conflito explicitamente.
 // Repeticao devolve MDB_DUPLICADO. Edicao desde a previa exige nova previa.
 MdbEstado mdbimport_aplicar(const MdbPrevia *previa, size_t indice, int aceitarConflito,
