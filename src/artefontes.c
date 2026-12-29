@@ -160,6 +160,42 @@ int af_tmdb_logo(const char *corpo, const char *base, char *fp, size_t n,
   return 0;
 }
 
+const char *af_tmdb_poster(const char *corpo, const char *idioma, int preferir_tmdb,
+                           const char *addon, char *url, size_t n) {
+  static const char prefixo[] = "https://image.tmdb.org/t/p/w342";
+  const char *imagens, *lista, *el, *fim, *fim_lista;
+  if (!preferir_tmdb || !corpo || !url || !idioma || !idioma[0] || !idioma[1])
+    return addon;
+  if (idioma[2] && idioma[2] != '-' && idioma[2] != '_') return addon;
+
+  // poster_path da raiz pode estar em outro idioma. So a lista identifica
+  // a lingua de cada cartaz, na ordem de preferencia do TMDB.
+  imagens = js_valor_raiz_em(corpo, NULL, "images");
+  if (imagens && *imagens != '{') return addon;
+  lista = js_valor_raiz_em(imagens ? imagens : corpo, NULL, "posters");
+  if (!lista || *lista != '[') return addon;
+  fim_lista = js_fim(lista);
+  if (fim_lista[-1] != ']') return addon;
+  for (el = js_raiz_array(lista); el && *el == '{'; el = js_prox(fim)) {
+    char iso[16], caminho[160];
+    size_t len;
+    fim = js_fim(el);
+    if (fim >= fim_lista) return addon;
+    if (!js_texto_raiz_em(el, fim, "iso_639_1", iso, sizeof iso) ||
+        strlen(iso) != 2 || strncmp(iso, idioma, 2)) continue;
+    if (!js_texto_raiz_em(el, fim, "file_path", caminho, sizeof caminho) ||
+        caminho[0] != '/') continue;
+    len = strlen(caminho);
+    if (len <= 5 || strcmp(caminho + len - 4, ".jpg") ||
+        strspn(caminho + 1, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != len - 5)
+      continue;
+    if (sizeof prefixo + len > n) return addon;
+    snprintf(url, n, "%s%s", prefixo, caminho);
+    return url;
+  }
+  return addon;
+}
+
 // ---------------------------------------------------------------- fanart.tv
 int af_fanart_fundo(const char *corpo, int serie, char *url, size_t n) {
   const char *el;
