@@ -1540,7 +1540,7 @@ static void clienteIdIniciar(void) {
   dados_uuid(clienteId, sizeof clienteId);
   if (estado == DADOS_LER_ERRO) return;
 
-  { char linha[64];
+  { char linha[sizeof clienteId + 2];
     snprintf(linha, sizeof linha, "%s\n", clienteId);
     dados_gravar("cliente.txt", linha); }
 }
