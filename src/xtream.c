@@ -743,6 +743,21 @@ int xtream_conta_parse(const char *json, XtreamConta *c) {
         c->temTs = strstr(lista, "\"ts\"") != NULL;
       }
     } }
+  // O catch-up e pedido na hora LOCAL do painel: time_now e a parede dele,
+  // timestamp_now o instante. A diferenca e o fuso, em quartos de hora.
+  { const char *s = strstr(json, "\"server_info\""), *f;
+    char q[40];
+    int a, m, d, h, mi, se = 0;
+    if (s && (s = strchr(s, '{')) && (f = js_fim(s)) && js_texto(s, f, "time_now", q, sizeof q) &&
+        sscanf(q, "%d-%d-%d %d:%d:%d", &a, &m, &d, &h, &mi, &se) >= 5 &&
+        campoTextoOuNumero(s, f, "timestamp_now", b, sizeof b) && atoll(b) > 0 && a > 2000 && m >= 1 && m <= 12) {
+      long long y = m <= 2 ? a - 1 : a, era = y / 400, yoe = y - era * 400;
+      long long doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+      long long dias = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+      long long dif = dias * 86400 + h * 3600 + mi * 60 + se - atoll(b);
+      dif = (dif >= 0 ? dif + 450 : dif - 450) / 900 * 900;
+      if (dif >= -14 * 3600 && dif <= 14 * 3600) { c->fusoS = (int)dif; c->temFuso = 1; }
+    } }
   return 1;
 }
 
@@ -1019,6 +1034,21 @@ int xtream_fonte_conta(unsigned id, XtreamConta *out) {
 void xtream_formato_canal_funcionou(const char *id, const char *url) {
   unsigned f; if (!iptvid_ler("xtream:", id, &f, NULL, 0)) return;
   unsigned a = usarFonte(f); xtream_formato_funcionou(url); usarFonte(a);
+}
+// Editar a conta sem devolver a senha a tela: sai so servidor e usuario, e uma
+// senha vazia na volta quer dizer "a que ja estava".
+void xtream_fonte_dados(unsigned id, char *server, unsigned ns, char *user, unsigned nu) {
+  char p[sizeof ((FonteContexto *)0)->senha_];
+  unsigned a = usarFonte(id); xtream_dados_copiar(server, ns, user, nu, p, sizeof p); usarFonte(a);
+  memset(p, 0, sizeof p);
+}
+int xtream_fonte_definir(unsigned id, const char *s, const char *u, const char *p) {
+  char sv[sizeof ((FonteContexto *)0)->servidor_], us[sizeof ((FonteContexto *)0)->usuario_], pw[sizeof ((FonteContexto *)0)->senha_];
+  unsigned a = usarFonte(id);
+  xtream_dados_copiar(sv, sizeof sv, us, sizeof us, pw, sizeof pw);
+  int r = xtream_conta_definir(s, u, p && *p ? p : pw);
+  usarFonte(a); memset(pw, 0, sizeof pw);
+  return r;
 }
 void xtream_fonte_esquecer(unsigned id) {
   unsigned a = usarFonte(id); xtream_esquecer(); usarFonte(a);

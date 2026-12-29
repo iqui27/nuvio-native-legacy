@@ -2760,6 +2760,25 @@ static void moverFocoHorizontal(int dir) {
   if (S.nTargs < 2) return;
   garantirFocoValido();
   if (cenaSaude()) { sauMover(dir, 0); return; }
+  if (S.targs[S.foco].tipo == TARG_PERGUNTA) {
+    const SuiTarg *cur = &S.targs[S.foco];
+    float cx = cur->r.x + cur->r.w * 0.5f;
+    int best = -1;
+    float bestD = 1e9f;
+    // A grade 2x2 da escolha guiada nao segue a ordem linear dos alvos:
+    // horizontal fica na mesma linha visual; vertical cuida da outra linha.
+    for (int i = 0; i < S.nTargs; i++) {
+      const SuiTarg *t = &S.targs[i];
+      float tx, d;
+      if (t->tipo != TARG_PERGUNTA || t->bloco != cur->bloco || t->row != cur->row) continue;
+      tx = t->r.x + t->r.w * 0.5f;
+      if (dir > 0 ? tx <= cx + 1.0f : tx >= cx - 1.0f) continue;
+      d = fabsf(tx - cx);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    if (best >= 0) S.foco = best;
+    return;
+  }
   for (int i = S.foco + dir; i >= 0 && i < S.nTargs; i += dir)
     if (!alvoInerte(&S.targs[i])) { S.foco = i; return; }
 }

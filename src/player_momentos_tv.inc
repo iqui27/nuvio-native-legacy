@@ -8,10 +8,29 @@ static struct {
   int sel, nM; PerdiMomento m[PERDI_MOMENTOS_MAX]; unsigned doId;   // O que eu perdi?
   int pes_; float rol, vrol;                                        // Neste episodio
   int origem;                                                       // item de Opcoes de onde veio + 1
+  char pessoa[128];                                                 // foto escolhida na pausa
+  float cobrePausa;
   int quadros;                                                      // pediu quadros ao Seekr: soltar ao fechar
   float marca, dt; Uint32 t;
 } mtv = { .l = { .fechada = 60.0f, .aberta = 188.0f, .vao = 4.0f } };
 static int mtvLigado(void) { return osdNovo(); }
+static int mtvAberta(void) {
+  return (nesteAberto || perdiAberto || cenasAberto) && mtvLigado();
+}
+static int mtvTecla(const SDL_Event *e);
+static void mtvFora(int a, int b) {
+  SDL_Event e = { .key = { .type = SDL_KEYDOWN, .keysym.sym = SDLK_ESCAPE } };
+  (void)a; (void)b;
+  if (mtvAberta()) mtvTecla(&e);
+}
+// A pausa fica montada enquanto a folha está aberta. Só a folha recebe
+// cliques. Fora dela, recue a mesma camada que a tecla Voltar.
+static int mtvAlvos(GfxRect c, float a) {
+  if (!ponteiro_ativo() || !mtvAberta() || !aberto || saindo || a <= .5f) return 0;
+  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, mtvFora, 0, 0);
+  ponteiro_alvo(c.x, c.y - 64, c.w, c.h + 64, NULL, NULL, 0, 0);
+  return 1;
+}
 
 static void mtvPasso(void) {
   Uint32 t = SDL_GetTicks();
@@ -99,7 +118,7 @@ static void cenasTvMarcar(void) {
 }
 static void corpoCenasTv(GfxRect c, float a, void *u) {
   static const char *const IC[3] = { "pl_play-f", "aj_send", "aj_trash-2" }, *const NM[3] = { "Ir para", "Enviar", "Remover" };
-  MarcaCena m[MARCACENA_MAX]; int seg[MARCACENA_MAX], n = cenasDoTituloAtual(m, MARCACENA_MAX), i, nova = cenasTemNova(), pt = ponteiroNoPlayer() && a > .5f;
+  MarcaCena m[MARCACENA_MAX]; int seg[MARCACENA_MAX], n = cenasDoTituloAtual(m, MARCACENA_MAX), i, nova = cenasTemNova(), pt = cenasAberto && mtvAlvos(c, a);
   float X = c.x + c.w - MTV_W, topo = c.y + 60.0f, jan = mtvJanela(n); char b[96], tm[16];
   (void)u; mtvPasso();
   if (cenasSel > n || (cenasSel == n && !nova)) cenasSel = n - 1;
@@ -117,15 +136,25 @@ static void corpoCenasTv(GfxRect c, float a, void *u) {
       if ((f > .02f) != pass) continue;
       y = topo + ftv_viva_y(&mtv.l, i, &h); r = (GfxRect){ X + 28, y, 704, h };
       if (y + h < topo - 4 || y > topo + jan + 4) continue;
-      if (pt) ponteiro_alvo(r.x, r.y, r.w, r.h, cenasTvFocar, cenasTvAtivar, i, i == cenasSel ? cenasAcao : 0);
+      float inicio = fmaxf(topo, y), fim = fminf(y + h, topo + jan);
+      if (fim <= inicio) continue;
+      if (pt) ponteiro_alvo(r.x, inicio, r.w, fim - inicio, cenasTvFocar, cenasTvAtivar, i, i == cenasSel ? cenasAcao : 0);
       L = anim_clamp(mtv.luz.x, 0, 1); F = anim_clamp(f, 0, 1); ftv_viva_luz(r, F * L, a); ftv_viva_textos(f, &cur, &com);
       q = a * mtvForca(f);
       mtvFoto(r, F, m[i].seg, "pl_bookmark", NULL, L, q);
       marcacena_tempo(m[i].seg, tm, sizeof tm);
       { const char *cap = mtvCapitulo(m[i].seg, b, sizeof b);
-        if (cur > .01f) { float w = ftv_texto(TXT_V2_LN, tm, r.x + 116, y + 30, 120, 0, 0, 1, q * cur); ftv_texto(TXT_G22M, cap, r.x + 116 + w + 18, y + 30, r.w - 160 - w, 0, 0, .66f, q * cur); }
+        if (cur > .01f) {
+          float x = ftv_viva_texto_x(r, F);
+          GfxRecorteAnt texto = gfx_recorte_dentro(r.x, y, r.w - 24, h);
+          float w = ftv_texto(TXT_V2_LN, tm, x, y + 30, 120, 0, F * L, 1, q * cur);
+          ftv_texto(TXT_G22M, cap, x + w + 18, y + 30, r.w - 160 - w, 0, F * L, .66f, q * cur);
+          gfx_recorte_voltar(texto);
+        }
         if (com > .01f) {
-          float claro = L > .5f ? 1.0f : 0.0f, x = r.x + 322, yb = y + 118 + 10 * (1 - com); int escuro = claro > 0 && ajustes_player_foco != 2;
+          float claro = F * L, x = r.x + 322, yb = y + 118 + 10 * (1 - com);
+          int escuro = claro > .5f && ajustes_player_foco != 2;
+          GfxRecorteAnt texto = gfx_recorte_dentro(r.x, y, r.w, h);
           ftv_texto(TXT_G22M, cap[0] ? cap : linhaEp, x, y + 30, 360, 0, claro, .66f, q * com);
           ftv_texto(TXT_PAPEL_DISPLAY, tm, x, y + 74, 360, 0, claro, 1, q * com);
           for (int k = 0; k < 3; k++) {   // a acao em foco abre o nome; as outras ficam no icone
@@ -135,9 +164,11 @@ static void corpoCenasTv(GfxRect c, float a, void *u) {
             else { gfx_cor(p, .5f, 1, 1, 1, q * com * (.12f + .84f * on)); t = on > .5f ? .05f : .95f; }
             gfx_icone((GfxRect){ x + 12, yb + 12, 24, 24 }, IC[k], t, t, t, q * com);
             if (g > .4f) { int v = (int)(t * 255); TxtLinha l = txt_linha(TXT_G23B, i18n(NM[k]), v, v, v, 255); txt_desenhar_alpha(l, x + 46, yb + 24 - l.h * .5f, q * com * anim_clamp((g - .4f) / .6f, 0, 1)); }
-            if (pt && i == cenasSel) ponteiro_alvo(p.x, p.y, p.w, p.h, cenasTvFocar, cenasTvAtivar, i, k);
+            float t0 = fmaxf(inicio, p.y), t1 = fminf(fim, p.y + p.h);
+            if (pt && i == cenasSel && t1 > t0) ponteiro_alvo(p.x, t0, p.w, t1 - t0, cenasTvFocar, cenasTvAtivar, i, k);
             x += w + 10.0f;
           }
+          gfx_recorte_voltar(texto);
         } }
     }
     gfx_recorte_voltar(rec); }
@@ -185,7 +216,7 @@ static int pedPerdiOk;
 static void perdiTvFocar(int i, int b) { (void)b; mtv.sel = i; }
 static void perdiTvAtivar(int i, int b) { (void)b; mtv.sel = i; pedPerdiOk = 1; }
 static void corpoPerdiTv(GfxRect c, float a, void *u) {
-  int pronto, seg[PERDI_MOMENTOS_MAX], n, i, pt = ponteiroNoPlayer() && a > .5f; const char *txt = perdiTvTexto(&pronto);
+  int pronto, seg[PERDI_MOMENTOS_MAX], n, i, pt = perdiAberto && mtvAlvos(c, a); const char *txt = perdiTvTexto(&pronto);
   float X = c.x + c.w - MTV_W, topo = c.y + 60.0f, y, jan; char tm[16], b[96];
   static int ult;
   (void)u; mtvPasso();
@@ -207,14 +238,21 @@ static void corpoPerdiTv(GfxRect c, float a, void *u) {
       F = anim_clamp(f, 0, 1); ftv_viva_luz(r, F * L, a); ftv_viva_textos(f, &cur, &com); q = a * mtvForca(f);
       snprintf(b, sizeof b, "%d", i + 1); mtvFoto(r, F, mtv.m[i].seg, NULL, b, L, q);
       marcacena_tempo(mtv.m[i].seg, tm, sizeof tm);
-      if (cur > .01f) { float w = ftv_texto(TXT_G22M, tm, r.x + r.w - 22, y + 30, 120, 1, 0, .66f, q * cur); ftv_texto(TXT_V2_LN, mtv.m[i].nome, r.x + 116, y + 30, r.w - 160 - w, 0, 0, 1, q * cur); }
+      if (cur > .01f) {
+        float w = ftv_texto(TXT_G22M, tm, r.x + r.w - 22, y + 30, 120, 1, F * L, .66f, q * cur);
+        GfxRecorteAnt texto = gfx_recorte_dentro(r.x, y, r.w - 44 - w, h);
+        ftv_texto(TXT_V2_LN, mtv.m[i].nome, ftv_viva_texto_x(r, F), y + 30, r.w - 160 - w, 0, F * L, 1, q * cur);
+        gfx_recorte_voltar(texto);
+      }
       if (com > .01f) {
-        float claro = L > .5f ? 1.0f : 0.0f, x = r.x + 322, yy = y + 34 + 14 * (1 - com), hh; char bb[64]; int t = ftv_tinta(claro), s = claro > 0 && ajustes_player_foco != 2 ? 62 : 190;
+        float claro = F * L > .5f ? 1.0f : 0.0f, x = r.x + 322, yy = y + 34 + 14 * (1 - com), hh; char bb[64]; int t = ftv_tinta(claro), s = claro > 0 && ajustes_player_foco != 2 ? 62 : 190;
+        GfxRecorteAnt texto = gfx_recorte_dentro(r.x, y, r.w, h);
         const char *cap = mtvCapitulo(mtv.m[i].seg, bb, sizeof bb);
         snprintf(b, sizeof b, "%s%s%.60s", tm, cap[0] ? " \xc2\xb7 " : "", cap);
         ftv_texto(TXT_G22M, b, x, yy, 360, 0, claro, .66f, q * com);
         hh = txt_bloco_corta(TXT_G28B, mtv.m[i].nome, t, t, t, x, yy + 18, 360, 34, q * com, 2);
         txt_bloco_corta(TXT_G20M, mtv.m[i].frase, s, s, s, x, yy + 26 + hh, 360, 27, q * com, hh > 40 ? 2 : 3);
+        gfx_recorte_voltar(texto);
       }
     }
     y = topo + jan + 8;
@@ -250,10 +288,19 @@ static int nesteTvLista(NestePessoa *v, int max) {
 #define NTV_MAX (NESTE_FIXO_MAX + NESTE_MAX)
 static float nesteTvAltura(void) { NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX); return n > 4 ? 588.0f : n ? 310.0f : 120.0f; }
 #include "pessoa_tv.inc"
-static void nesteTvFocar(int i, int b) { (void)b; mtv.pes_ = i; }
-static void nesteTvAtivar(int i, int b) { NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX); (void)b; if (i < n) { mtv.pes_ = i; pes1Abrir(&v[i]); } }
+static void nesteTvFocar(int i, int b) { (void)b; mtv.pessoa[0] = 0; mtv.pes_ = i; }
+static void nesteTvAtivar(int i, int b) {
+  NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX);
+  if (i >= 0 && i < n) { nesteTvFocar(i, b); pes1Abrir(&v[i]); }
+}
+static void nesteTvSelecionar(const NestePessoa *v, int n) {
+  if (!mtv.pessoa[0]) return;
+  for (int i = 0; i < n; i++) {
+    if (!strcmp(v[i].nome, mtv.pessoa)) { mtv.pes_ = i; return; }
+  }
+}
 static void corpoNesteTv(GfxRect c, float a, void *u) {
-  NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX), lin, pt = ponteiroNoPlayer() && a > .5f; float X = c.x + c.w - MTV_W, grupo = 0, alvo;
+  NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX), lin, pt = nesteAberto && !pes1.on && mtvAlvos(c, a); float X = c.x + c.w - MTV_W, grupo = 0, alvo;
   (void)u; mtvPasso();
   if (!n) {
     NesteEstado st = neste_estado(nesteImdb, nesteT, nesteE, NULL);
@@ -261,12 +308,14 @@ static void corpoNesteTv(GfxRect c, float a, void *u) {
     ftv_texto(TXT_AJ_ITEM, i18n(st == NESTE_ERRO ? "Não foi possível carregar. Tente de novo mais tarde." : st == NESTE_VAZIO ? "Sem elenco convidado listado." : "Carregando…"), X + 80, c.y + 58, 640, 0, 0, .86f, a);
     return;
   }
+  nesteTvSelecionar(v, n);
   if (mtv.pes_ >= n) mtv.pes_ = n - 1;
   if (mtv.pes_ < 0) mtv.pes_ = 0;
   lin = mtv.pes_ / 4; alvo = lin > 1 ? (lin - 1) * 278.0f : 0.0f;
   // So rola quando sai da janela de duas fileiras.
   { float cima = lin * 278.0f, baixo = (lin - 1) * 278.0f; alvo = mtv.rol; if (alvo > cima) alvo = cima; if (alvo < baixo) alvo = baixo; if (alvo < 0) alvo = 0; alvo = roundf(alvo / 278.0f) * 278.0f; if (alvo > cima) alvo = cima; if (alvo < baixo) alvo = baixo; if (alvo < 0) alvo = 0; }
-  anim_mola_exata(&mtv.rol, &mtv.vrol, alvo, mtv.dt, 11.5f, 1.0f);
+  if (playerAnimReduzida()) { mtv.rol = alvo; mtv.vrol = 0; }
+  else anim_mola_exata(&mtv.rol, &mtv.vrol, alvo, mtv.dt, 11.5f, 1.0f);
   for (int i = 0; i < n; i++) { ftv_foco(&mtv.pes[i], i == mtv.pes_, mtv.dt); if (mtv.pes[i].x > grupo) grupo = mtv.pes[i].x; }
   grupo = anim_clamp(grupo, 0, 1);
   { GfxRecorteAnt rec = gfx_recorte_dentro(c.x, c.y + 2, c.w, n > 4 ? 564.0f : c.h - 2);
@@ -281,7 +330,10 @@ static void corpoNesteTv(GfxRect c, float a, void *u) {
         ini[k] = 0; ftv_texto(TXT_ILHA_TITULO, ini, p.x + p.w * .5f, p.y + p.h * .5f, 100, 2, 0, .72f, q); }
       ftv_texto(F > .5f ? TXT_G23B : TXT_G22M, no, x + 85, y + 218 + 3 * f, 170, 2, 0, 1, q);
       if (v[i].personagem[0]) ftv_texto(TXT_G18M, v[i].nome, x + 85, y + 248 + 2 * f, 174, 2, 0, .66f, q);
-      if (pt) ponteiro_alvo(x, y, 170, 262, nesteTvFocar, nesteTvAtivar, i, 0);
+      if (pt) {
+        float inicio = fmaxf(c.y + 2, y), fim = fminf(y + 262, c.y + c.h);
+        if (fim > inicio) ponteiro_alvo(x, inicio, 170, fim - inicio, nesteTvFocar, nesteTvAtivar, i, 0);
+      }
     }
     gfx_recorte_voltar(rec); }
 }
@@ -291,16 +343,36 @@ static const char *mtvTitulo(const char *nome, const char *sub) {
   static char b[160]; snprintf(b, sizeof b, "%s%s%s", i18n(nome), sub && sub[0] ? "  \xc2\xb7  " : "", sub ? sub : ""); return b;
 }
 static void mtvPedido(PlrIlhaPedido *p, const char *tit, float h, PlrIlhaCorpo corpo) { p->icone = p->texto = NULL; p->direita = tit; p->cabFontes = 1; p->semFim = 1; p->w = MTV_W; p->h = h; p->corpo = corpo; }
-static void mtvAbriu(void) { if (osdNovo()) { visivel = 0; mtv.origem = 0; } pes1.on = 0; mtv.marca = -1.0f; mtv.sel = mtv.pes_ = 0; mtv.rol = mtv.vrol = 0.0f; mtv.doId = 0; mtv.l.t = 0; memset(mtv.pes, 0, sizeof mtv.pes); memset(mtv.ac, 0, sizeof mtv.ac); mtv.luz = mtv.fim = (FtvMola){ 0, 0 }; }
+static void mtvAbriu(void) {
+  if (osdNovo()) { visivel = 0; mtv.origem = 0; }
+  snprintf(mtv.pessoa, sizeof mtv.pessoa, "%s",
+           nesteAberto && pausao_visivel() ? pausao_pessoa_focada() : "");
+  pes1.on = 0; mtv.marca = -1.0f; mtv.sel = mtv.pes_ = 0;
+  mtv.rol = mtv.vrol = 0.0f; mtv.doId = 0; mtv.l.t = 0;
+  memset(mtv.pes, 0, sizeof mtv.pes); memset(mtv.ac, 0, sizeof mtv.ac);
+  mtv.luz = mtv.fim = (FtvMola){ 0, 0 };
+}
 // Voltar devolve a Opcoes quando foi de la que a folha saiu.
 static void mtvVoltar(void) { int o = mtv.origem; mtv.origem = 0; if (o) { visivel = 1; opcoesAbrir(0, o - 1); } }
 static int mtvTecla(const SDL_Event *e) {
-  int k = e->key.keysym.sym, ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE, volta = k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE;
-  if (!mtvLigado() || (!nesteAberto && !perdiAberto && !cenasAberto)) return 0;
-  if (volta) { if (e->key.repeat) return 1; if (perdiAberto) { perdiFechar(); mtv.origem = 0; } else if (nesteAberto && pes1.on) pes1.on = 0; else { nesteAberto = cenasAberto = 0; mtvVoltar(); } return 1; }
+  int k = e->key.keysym.sym, ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE, volta = nv_tecla_voltar(e);
+  if (!mtvAberta()) return 0;
+  if (volta) {
+    if (e->key.repeat) return 1;
+    if (nesteAberto && pes1.on) pes1.on = 0;
+    else {
+      if (perdiAberto) perdiFechar();
+      nesteAberto = cenasAberto = 0;
+      mtvVoltar();
+    }
+    return 1;
+  }
   if (nesteAberto && pes1.on) return pes1Tecla(k, ok, e->key.repeat);
   if (nesteAberto) {
-    NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX), c = mtv.pes_ % 4;
+    NestePessoa v[NTV_MAX]; int n = nesteTvLista(v, NTV_MAX);
+    nesteTvSelecionar(v, n);
+    int c = mtv.pes_ % 4;
+    if (k == SDLK_LEFT || k == SDLK_RIGHT || k == SDLK_UP || k == SDLK_DOWN) mtv.pessoa[0] = 0;
     if (k == SDLK_LEFT && c > 0) mtv.pes_--;
     else if (k == SDLK_RIGHT && c < 3 && mtv.pes_ + 1 < n) mtv.pes_++;
     else if (k == SDLK_UP && mtv.pes_ >= 4) mtv.pes_ -= 4;

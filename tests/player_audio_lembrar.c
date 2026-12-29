@@ -5,6 +5,9 @@
 #include <string.h>
 static int canal, comVideo = 1, erroFonte, pronto = 1, falhou;
 static int marca, tocando, carregando, chamadas, offset;
+static int retomarDialogo, esperandoFonte, identidade, atualizacoes;
+static int identidadeValida(void) { return identidade; }
+static void atualizarIdentidade(void) { atualizacoes++; }
 static FontevoltaAudio salvo;
 static int ehCanal(void) { return canal; }
 int video_pronto(void) { return pronto; }
@@ -31,7 +34,14 @@ int fontevolta_guardar_audio(const char *a, const char *c, int p, const char *u,
 #include "f.inc"
 int main(void) {
   marca = tocando = 1; offset = 40;
-  lembrarAudioAgora(); assert(chamadas == 1 && salvo.tem && salvo.offsetMs == 40);
+  retomarDialogo = 1; identidade = 1;
+  checkpoint(); assert(!chamadas && !atualizacoes);
+  retomarDialogo = 0; identidade = 0;
+  checkpoint(); assert(!chamadas && atualizacoes == 1);
+  identidade = 1; esperandoFonte = 1;
+  checkpoint(); assert(!chamadas && atualizacoes == 2);
+  esperandoFonte = 0;
+  checkpoint(); assert(chamadas == 1 && salvo.tem && salvo.offsetMs == 40);
   // Turned off in the menu: the live session may still be closing.
   marca = 0; lembrarAudioAgora(); assert(chamadas == 2 && !salvo.tem);
   // A donor still opening, a video not ready, a failed one or a channel: untouched.

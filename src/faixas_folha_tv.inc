@@ -7,54 +7,58 @@ enum { HI_LEG = 1, HI_ATRASO, HI_SYNC, HI_SEG, HI_BUSCA, HI_TODAS, HI_ESTILO, HI
 #define HB_W 760.0f
 #define HB_MAX 9
 typedef struct { int id, lin; GfxRect r; } HubCel;
+typedef struct { int numero, stream, indice, ordinal; } HubAudioId;
 static struct {
   int pag, volta;              // a folha aberta; de qual delas se saiu para uma lista (0 = nenhuma)
-  int foco, regua;             // o item em foco; regua aberta (HI_ATRASO, HI_VEL, HI_VOL)
+  int atalho;                  // linha de origem ao cruzar Áudio e Legendas
+  int foco, regua;             // o item em foco; regua aberta (HI_ATRASO, HI_AATRASO, HI_VEL, HI_VOL)
   int antes;                   // o valor de antes da regua, para o Voltar
-  int pend; Uint32 pendEm;     // faixa escolhida nas setas: aplica quando a mao para
-  Legenda ext; int temExt;     // a ultima legenda de addon em uso, para a seta voltar nela
-  FtvMola f[HI_N]; float troca, reg; Uint32 t;
-} hub;
+  int opcao, nAudio, chaveAudio;     // em foco (-1 = recolhida), tamanho e abertura da lista
+  int externa;
+  unsigned fonte;
+  uint64_t doadora;
+  HubAudioId faixas[NV_FAIXA_MAX];
+  FtvViva lista;
+  FtvMola f[HI_N]; float reg; Uint32 t;
+} hub = { .opcao = -1, .lista = { .fechada = 60, .aberta = 148, .vao = 4 } };
 
 static int hubLinha(int id) { return id == HI_BUSCA || id == HI_TODAS || id == HI_ESTILO || id == HI_IRAUDIO || id == HI_TFAIXAS || id == HI_IRLEG; }
 static int hubGrande(int id) { return id == HI_LEG || id == HI_FAIXA; }
 
-// --- as faixas que as setas percorrem --------------------------------------------
-// Legendas: 0 = desligada, depois as do arquivo na ordem da lista, por ultimo a do addon em uso.
-static void hubExtVer(void) {
-  if (!legExternaId[0]) return;
-  for (int i = 0; i < nLegAddon(); i++) {
-    const Legenda *l = addons_legenda(i); char id[24];
-    if (!l) continue;
-    legendasui_id_addon(l, id);
-    if (!strcmp(id, legExternaId)) { hub.ext = *l; hub.temExt = 1; return; }
-  }
-}
-static int hubN(void) { return hub.pag == HB_AUDIO ? video_n_audio() : 1 + video_n_legenda() + hub.temExt; }
-static int hubAtual(void) {
-  if (hub.pag == HB_AUDIO) { int i = video_audio_atual(); return i >= 0 && i < video_n_audio() ? i : 0; }
-  if (legExternaId[0]) return hub.temExt ? 1 + video_n_legenda() : 0;
-  { int a = legendaAtiva(); for (int k = 0; k < video_n_legenda(); k++) if (legDaLinha(k) == a) return k + 1; }
-  return 0;
-}
-static int hubMostrada(void) { return hub.pend >= 0 && hub.pend < hubN() ? hub.pend : hubAtual(); }
-static void hubAplicar(void) {
-  int p = hub.pend;
-  hub.pend = -1;
-  if (p < 0 || p >= hubN() || p == hubAtual()) return;
-  if (hub.pag == HB_AUDIO) {
-    if (audioext_tocando()) video_escolher_audio(p); else escolherAudioLembrando(p);
-  } else if (!p) faixas_escolher_embutida(-1);
-  else if (p <= video_n_legenda()) faixas_escolher_embutida(legDaLinha(p - 1));
-  else faixas_escolher_externa(&hub.ext);
-}
 static int hubAberto(void) { return hub.pag; }
 static int hubDeOnde(void) { return hub.volta; }
-static void hubPasso(Uint32 agora) { if (hub.pend >= 0 && (Sint32)(agora - hub.pendEm) > 450) hubAplicar(); }
-static void hubTrocar(int d) {
-  int n = hubN();
-  if (n < 2) return;
-  hub.pend = (hubMostrada() + d + n) % n; hub.pendEm = SDL_GetTicks(); hub.troca = 0.0f;
+// A lista pertence a esta abertura da fonte e a estas faixas. Em MKV o
+// numero nativo pode ser -1 em todas; o TrackNumber e o ordinal as distinguem.
+static HubAudioId hubAudioId(const VideoFaixa *v) {
+  return (HubAudioId){ video_audio_numero_memoria(v), v->stream_id, v->stream_index, v->ordinalMkv };
+}
+static uint64_t hubDoadora(void) { return audioext_tocando() ? legsync_hash_url(audioext_url()) : 0; }
+static int hubAudioValido(void) {
+  if (hub.opcao < 0 || hub.fonte != player_fonte_geracao() || hub.externa != audioext_tocando() ||
+      hub.doadora != hubDoadora() || hub.nAudio != video_n_audio()) return 0;
+  for (int i = 0; i < hub.nAudio; i++) {
+    const VideoFaixa *v = video_audio(i);
+    if (!v) return 0;
+    HubAudioId agora = hubAudioId(v), antes = hub.faixas[i];
+    if (agora.numero != antes.numero || agora.stream != antes.stream || agora.indice != antes.indice || agora.ordinal != antes.ordinal) return 0;
+  }
+  return 1;
+}
+static void hubFocarAudio(int i) {
+  if (i >= 0 && i < hub.nAudio) hub.opcao = i;
+}
+static void hubConfirmarAudio(void) {
+  int i = hub.opcao, valido = hubAudioValido();
+  hub.opcao = -1;
+  if (!valido || i == video_audio_atual()) return;
+  if (audioext_tocando()) video_escolher_audio(i); else escolherAudioLembrando(i);
+}
+static int hubMaisAudio(void) {
+#if defined(NV_TPK) || defined(NV_WEBOS)
+  return extMenu() || tbaVis();
+#else
+  return nExtras() > 0;
+#endif
 }
 
 // Ha audio de outra versao para oferecer (a mesma regra da lista, que difere por plataforma).
@@ -68,7 +72,7 @@ static int hubTemOutra(void) {
 
 // --- o lugar de cada item ---------------------------------------------------------
 static int hubMontar(HubCel *c, float *alt, float *fio) {
-  int n = 0, lin = 0, k = 0, par[4];
+  int n = 0, lin = 0, k = 0, par[5];
   float y = 12.0f;
 #define CEL(ID, X, W, H) c[n++] = (HubCel){ ID, lin, { X, y, W, H } }
   if (hub.pag == HB_LEGENDAS) {
@@ -82,10 +86,16 @@ static int hubMontar(HubCel *c, float *alt, float *fio) {
     if (noiteVisivel()) par[k++] = HI_NOITE;
     if (atrasoVisivel()) par[k++] = HI_AATRASO;
     if (hubTemOutra()) par[k++] = HI_OUTRA;
-    if (volFocavel() && k < 4) par[k++] = HI_VOL;
+    if (volFocavel()) par[k++] = HI_VOL;
   }
-  for (int i = 0; i < k; i += 2) {   // dois por fileira; o que sobra ocupa a fileira toda
-    if (i + 1 < k) { CEL(par[i], 28, 346, 104); CEL(par[i + 1], 386, 346, 104); } else CEL(par[i], 28, 704, 104);
+  for (int i = 0; i < k; ) {   // dois por fileira; o que sobra ocupa a fileira toda
+    // Com os cinco controles, o atraso ocupa a linha do meio. A última
+    // fileira mantém Áudio de outra versão e Volume lado a lado.
+    if (i + 1 == k || (k == 5 && par[i] == HI_AATRASO)) {
+      CEL(par[i], 28, 704, 104); i++;
+    } else {
+      CEL(par[i], 28, 346, 104); CEL(par[i + 1], 386, 346, 104); i += 2;
+    }
     lin++; y += 116;
   }
   *fio = y; y += 12.0f;
@@ -95,27 +105,30 @@ static int hubMontar(HubCel *c, float *alt, float *fio) {
     CEL(HI_ESTILO, 28, 704, 64); lin++; y += 64;
     CEL(HI_IRAUDIO, 28, 704, 64); lin++; y += 64;
   } else {
-    CEL(HI_TFAIXAS, 28, 704, 64); lin++; y += 64;
+    if (hubMaisAudio()) { CEL(HI_TFAIXAS, 28, 704, 64); lin++; y += 64; }
     CEL(HI_IRLEG, 28, 704, 64); lin++; y += 64;
   }
 #undef CEL
   *alt = y + 24.0f;
   return n;
 }
-static int hubAchar(const HubCel *c, int n) { for (int i = 0; i < n; i++) if (c[i].id == hub.foco) return i; return 0; }
+static int hubHabilitado(int id) { return id != HI_VEL || velFocavel(); }
+static int hubAchar(const HubCel *c, int n) {
+  for (int i = 0; i < n; i++) if (c[i].id == hub.foco && hubHabilitado(c[i].id)) return i;
+  return 0;
+}
 
 static void hubIr(int pag) {
-  if (hub.pend >= 0) hubAplicar();
-  hub.pag = pag; hub.volta = 0; hub.regua = 0; hub.pend = -1; hub.troca = 1.0f; hub.foco = pag == HB_AUDIO ? HI_FAIXA : HI_LEG;
+  hub.pag = pag; hub.volta = 0; hub.regua = 0; hub.opcao = -1; hub.foco = pag == HB_AUDIO ? HI_FAIXA : HI_LEG;
   modo = pag == HB_LEGENDAS; coluna = modo; ctl = -1;
-  hubExtVer();
 }
 static void hubAbrir(int col) {
-  hub.temExt = 0; hub.pend = -1; memset(hub.f, 0, sizeof hub.f);
+  hub.atalho = 0;
+  hub.opcao = -1; hub.regua = 0; memset(hub.f, 0, sizeof hub.f);
   if (etvLigado() && !player_id_canal()[0]) hubIr(col == 1 ? HB_LEGENDAS : HB_AUDIO); else hub.pag = hub.volta = 0;
 }
 // Sai para uma das listas de sempre; `hub.volta` lembra o caminho.
-static void hubSair(void) { hub.volta = hub.pag; hub.pag = 0; hub.pend = -1; }
+static void hubSair(void) { hub.volta = hub.pag; hub.pag = 0; hub.opcao = -1; }
 static int hubVoltar(void) {
   int p = hub.volta, f = hub.foco;
   if (!p) return 0;
@@ -124,47 +137,108 @@ static int hubVoltar(void) {
 }
 
 static int hubFoiOutra(void) { return hub.volta == HB_AUDIO && hub.foco == HI_OUTRA; }
+// O atalho inverso e Voltar percorrem a mesma ligação. Só há uma origem,
+// mesmo se a pessoa abrir uma lista de faixas antes de voltar.
+static void hubCruzar(int id) {
+  int origem = hub.atalho;
+  faixas_abrir_em(id == HI_IRLEG);
+  if (!hub.pag) return;
+  if (origem) hub.foco = origem;
+  else hub.atalho = id;
+}
 int faixas_previa_estilo(void) { return faixas_estilo_topo() && hub.regua != HI_ATRASO; }   // no atraso, quem serve e a fala do filme
 static int hubReguaFechou(void) { return hub.regua == HI_ATRASO && ctl < 0 && hubVoltar(); }
 
 // --- regua de valores soltos (velocidade e volume) ---------------------------------
-static int hubRegN(void) { return hub.regua == HI_VEL ? VEL_N : 21; }
+enum { HB_AUDIO_ZERO = VIDEO_AUDIO_ATRASO_MAX_MS / VIDEO_AUDIO_ATRASO_PASSO_MS };
+static int hubRegN(void) {
+  if (hub.regua == HI_AATRASO) return 2 * HB_AUDIO_ZERO + 1;
+  return hub.regua == HI_VEL ? VEL_N : 21;
+}
 static int hubRegI(void) {
+  if (hub.regua == HI_AATRASO) return HB_AUDIO_ZERO + atrasoMs() / VIDEO_AUDIO_ATRASO_PASSO_MS;
   if (hub.regua == HI_VEL) { int v = video_velocidade_atual(); for (int i = 0; i < VEL_N; i++) if (VEL_LISTA[i] == v) return i; return 1; }
   return cacheboost_volume() / 10;
 }
+static void hubAtrasoTxt(int ms, char *b, size_t n) {
+  snprintf(b, n, ms > 0 ? "+%d ms" : "%d ms", ms);
+}
 static void hubRegTxt(int i, char *b, size_t n) {
+  if (hub.regua == HI_AATRASO) { hubAtrasoTxt((i - HB_AUDIO_ZERO) * VIDEO_AUDIO_ATRASO_PASSO_MS, b, n); return; }
   if (hub.regua == HI_VEL) { vel_rotulo(b, n, VEL_LISTA[i]); plrui_decimal(b); } else snprintf(b, n, "%d%%", i * 10);
 }
 static void hubRegVoltar(void) {
+  if (hub.regua == HI_AATRASO) {
+    if (atrasoVisivel() && atrasoMs() != hub.antes) video_audio_atraso_definir(hub.antes);
+    return;
+  }
   int g = 0;
   while (hubRegI() != hub.antes && g++ < 30) { if (hub.regua == HI_VEL) passoVelocidade(hub.antes > hubRegI() ? 1 : -1); else passoVolume(hub.antes > hubRegI() ? 1 : -1); }
+}
+static void hubRegPasso(int d) {
+  if (hub.regua == HI_AATRASO) passoAtrasoAudio(d);
+  else if (hub.regua == HI_VEL) passoVelocidade(d);
+  else if (hub.regua == HI_VOL) passoVolume(d);
+}
+static void hubRegClique(int d, int id) {
+  if (!aberta || !hub.pag || hub.regua != id) return;
+  if (d) hubRegPasso(d);
+  else hub.regua = 0;
 }
 static void hubRegua(GfxRect c, float a, float dt) {
   float cx = c.x + c.w - HB_W * .5f, y = c.y + 150.0f, px = hub.regua == HI_VEL ? 104.0f : 34.0f, ar, ag, ab; char b[32];
   int n = hubRegN(), at = hubRegI(), pad = hub.regua == HI_VEL ? 1 : 10;
+  if (hub.regua == HI_AATRASO) pad = HB_AUDIO_ZERO;
   for (int i = 0; hub.regua == HI_VEL && i < VEL_N; i++) if (VEL_LISTA[i] == VEL_NORMAL) pad = i;
-  hub.reg = anim_mola(hub.reg, (float)at, dt, NV_MOLA_FOCO);
+  hub.reg = ajustes_animacoes_reduzidas() ? (float)at : anim_mola(hub.reg, (float)at, dt, NV_MOLA_FOCO);
   ajustes_acento_marca(&ar, &ag, &ab);
-  hubRegTxt(at, b, sizeof b); ftv_texto(TXT_ILHA_TITULO, b, cx, c.y + 46, 420, 2, 0, 1, a);
+  if (hub.regua == HI_AATRASO) hubAtrasoTxt(atrasoMs(), b, sizeof b);
+  else hubRegTxt(at, b, sizeof b);
+  ftv_texto(TXT_ILHA_TITULO, b, cx, c.y + 46, hub.regua == HI_AATRASO ? 260 : 420, 2, 0, 1, a);
   { char p[24], t[64]; hubRegTxt(pad, p, sizeof p); snprintf(t, sizeof t, "%s  %s", i18n("Padrão"), p); ftv_texto(TXT_G22M, t, cx, c.y + 90, 420, 2, 0, .66f, a); }
   ftv_icone("pl_chevron-left", cx - 176, c.y + 46, 32, 0, at > 0 ? .92f : .22f, a);
   ftv_icone("pl_chevron-right", cx + 144, c.y + 46, 32, 0, at < n - 1 ? .92f : .22f, a);
-  for (int i = 0; i < n; i++) {
+  if (a > .99f && ponteiro_ativo()) {
+    for (int d = -1; d <= 1; d++)
+      ponteiro_alvo(cx + 160 * d - 60, c.y + 8, 120, 76, NULL, hubRegClique, d, hub.regua);
+  }
+  // So os tracos no alcance do degradê. A regua de audio tem 201 posicoes.
+  int inicio = (int)fmaxf(0.0f, hub.reg - 340.0f / px);
+  for (int i = inicio; i < n && (float)i <= hub.reg + 340.0f / px; i++) {
     float d = ((float)i - hub.reg) * px, q = 1.0f - anim_clamp((fabsf(d) - 210.0f) / 130.0f, 0, 1); int maior = hub.regua == HI_VEL || i % 5 == 0;
     if (q < .01f) continue;
     gfx_cor((GfxRect){ cx + d - 1.5f, y - (maior ? 18 : 9), maior ? 3 : 2, maior ? 36 : 18 }, .04f, 1, 1, 1, a * q * (maior ? .84f : .38f));
     if (i == pad) gfx_cor((GfxRect){ cx + d - 3, y + 24, 6, 6 }, .5f, 1, 1, 1, a * q * .74f);
-    if (maior) { hubRegTxt(i, b, sizeof b); ftv_texto(TXT_G20M, b, cx + d, y + 46, 90, 2, 0, .66f, a * q); }
+    if (maior) { hubRegTxt(i, b, sizeof b); ftv_texto(TXT_G20M, b, cx + d, y + 46, hub.regua == HI_AATRASO ? 120 : 90, 2, 0, .66f, a * q); }
   }
   gfx_cor((GfxRect){ cx - 2.5f, y - 28, 5, 56 }, .045f, ar, ag, ab, a);
   etvAjuda(cx, c.y + 250, a);
 }
 
 // --- teclas -------------------------------------------------------------------------
+static void hubAbrirOpcoes(int passo) {
+  if (hub.pag == HB_LEGENDAS) {
+    if (passo && !legendasui_idiomas_tv(NULL)) return;
+    hubSair(); legendasui_abrir_idiomas(passo);
+  } else {
+    int n = video_n_audio(), i = video_audio_atual();
+    if (n <= 0 || n > NV_FAIXA_MAX || (passo && n < 2)) return;
+    if (i < 0 || i >= n) i = 0;
+    hub.fonte = player_fonte_geracao(); hub.externa = audioext_tocando(); hub.doadora = hubDoadora();
+    for (int j = 0; j < n; j++) {
+      const VideoFaixa *v = video_audio(j);
+      if (!v) return;
+      hub.faixas[j] = hubAudioId(v);
+    }
+    hub.nAudio = n;
+    hub.chaveAudio = hub.chaveAudio == INT_MAX ? 1 : hub.chaveAudio + 1;
+    hub.lista.t = 0; hub.lista.rol = 0;
+    hubFocarAudio((i + passo + n) % n);
+  }
+}
 static void hubAgir(int id) {
   switch (id) {
-    case HI_LEG: case HI_FAIXA: hubTrocar(1); break;
+    case HI_LEG: case HI_FAIXA: hubAbrirOpcoes(0); break;
     case HI_ATRASO:   // a mesma regua do Estilo, com a legenda no video
       hub.volta = HB_LEGENDAS; hub.pag = 0; hub.regua = HI_ATRASO; coluna = FX_COL_ESTILO; estAbrir(7); ctlAnim = 1.0f; break;
     case HI_SYNC: legendasui_sync_agir(); break;
@@ -172,8 +246,10 @@ static void hubAgir(int id) {
     case HI_BUSCA: hubSair(); legendasui_abrir_busca(); break;
     case HI_TODAS: hubSair(); legendasui_abrir_todas(); break;
     case HI_ESTILO: hubSair(); coluna = FX_COL_ESTILO; ctl = ctlVis = -1; ctlAnim = 0.0f; break;
-    case HI_IRAUDIO: hubIr(HB_AUDIO); break;
-    case HI_IRLEG: hubIr(HB_LEGENDAS); video_sondar_mkv_agora(); break;
+    case HI_IRAUDIO: case HI_IRLEG: hubCruzar(id); break;
+    case HI_AATRASO:
+      if (!atrasoVisivel()) break;
+      hub.regua = id; hub.antes = atrasoMs(); hub.reg = (float)hubRegI(); break;
     case HI_VEL: if (!velFocavel()) break;   // fall through
     case HI_VOL: hub.regua = id; hub.antes = hubRegI(); hub.reg = (float)hub.antes; break;
     case HI_NOITE: { int max = modonoite_capacidade() == MN_CAP_PROCESSA ? 2 : 1; if (ajustes_modo_noite() >= max) passoNoite(-2); else passoNoite(1); break; }
@@ -184,7 +260,7 @@ static void hubAgir(int id) {
       exAbrir();
 #endif
       break;
-    case HI_TFAIXAS: hubSair(); volFoco = velFoco = noiteFoco = atrasoFoco = 0; break;
+    case HI_TFAIXAS: hubSair(); volFoco = velFoco = noiteFoco = atrasoFoco = legAtalhoFoco = 0; break;
     default: break;
   }
 }
@@ -193,29 +269,60 @@ static void hubTecla(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   int voltar = k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE, ok = k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
   if (e->type != SDL_KEYDOWN) return;
-  if (hub.regua) {
-    if (voltar) { hubRegVoltar(); hub.regua = 0; }
-    else if (ok && !e->key.repeat) hub.regua = 0;
-    else if (k == SDLK_LEFT || k == SDLK_RIGHT) { int d = k == SDLK_RIGHT ? 1 : -1; if (hub.regua == HI_VEL) passoVelocidade(d); else passoVolume(d); }
+  if (e->key.repeat && (ok || voltar)) return;
+  if (hub.opcao >= 0) {
+    if (voltar || !hubAudioValido()) hub.opcao = -1;
+    else if (ok) hubConfirmarAudio();
+    else if (k == SDLK_UP || k == SDLK_DOWN) hubFocarAudio(hub.opcao + (k == SDLK_DOWN ? 1 : -1));
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) {
+      n = video_n_audio();
+      if (n > 0) hubFocarAudio((hub.opcao + (k == SDLK_RIGHT ? 1 : -1) + n) % n);
+    }
     return;
   }
-  if (voltar) { if (hub.pend >= 0) hubAplicar(); aberta = 0; return; }
+  if (hub.regua) {
+    if (hub.regua == HI_AATRASO && !atrasoVisivel()) hub.regua = 0;
+    else if (voltar) { hubRegVoltar(); hub.regua = 0; }
+    else if (ok) hub.regua = 0;
+    else if (k == SDLK_LEFT || k == SDLK_RIGHT) hubRegPasso(k == SDLK_RIGHT ? 1 : -1);
+    return;
+  }
+  if (voltar) {
+    if (hub.atalho) hubCruzar(hub.atalho == HI_IRLEG ? HI_IRAUDIO : HI_IRLEG);
+    else aberta = 0;
+    return;
+  }
   n = hubMontar(c, &h, &y); i = hubAchar(c, n); hub.foco = c[i].id;
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = k == SDLK_RIGHT ? 1 : -1;
-    if (hubGrande(c[i].id)) hubTrocar(d);
+    if (hubGrande(c[i].id)) hubAbrirOpcoes(d);
 #ifdef NV_TPK
-    else if (c[i].id == HI_AATRASO && c[i].r.w > 600.0f) passoAtrasoAudio(d);
+    else if (c[i].id == HI_AATRASO && c[i].r.w > 600.0f) { hubAgir(HI_AATRASO); hubRegPasso(d); }
 #endif
-    else if (i + d >= 0 && i + d < n && c[i + d].lin == c[i].lin) hub.foco = c[i + d].id;
+    else if (i + d >= 0 && i + d < n && c[i + d].lin == c[i].lin && hubHabilitado(c[i + d].id)) hub.foco = c[i + d].id;
   } else if (k == SDLK_UP || k == SDLK_DOWN) {
-    int lin = c[i].lin + (k == SDLK_DOWN ? 1 : -1); float melhor = 1e9f, cx = c[i].r.w > 600.0f ? 0.0f : c[i].r.x + c[i].r.w * .5f;
-    for (int j = 0; j < n; j++) if (c[j].lin == lin) { float d = c[j].r.w > 600.0f ? 0.0f : fabsf(c[j].r.x + c[j].r.w * .5f - cx); if (d < melhor) { melhor = d; alvo = j; } }
+    int passo = k == SDLK_DOWN ? 1 : -1;
+    float melhor = 1e9f, cx = c[i].r.w > 600.0f ? 0.0f : c[i].r.x + c[i].r.w * .5f;
+    for (int lin = c[i].lin + passo; alvo < 0 && lin >= 0 && lin <= c[n - 1].lin; lin += passo) {
+      for (int j = 0; j < n; j++) if (c[j].lin == lin && hubHabilitado(c[j].id)) {
+        float d = c[j].r.w > 600.0f ? 0.0f : fabsf(c[j].r.x + c[j].r.w * .5f - cx);
+        if (d < melhor) { melhor = d; alvo = j; }
+      }
+    }
     if (alvo >= 0) hub.foco = c[alvo].id;
-  } else if (ok && !e->key.repeat) hubAgir(c[i].id);
+  } else if (ok) hubAgir(c[i].id);
 }
-static void hubFocarPt(int id, int b) { (void)b; if (aberta && hub.pag && !hub.regua) hub.foco = id; }
-static void hubAtivarPt(int id, int b) { (void)b; if (aberta && hub.pag && !hub.regua) { hub.foco = id; hubAgir(id); } }
+static int hubRaiz(void) { return aberta && hub.pag && !hub.regua && hub.opcao < 0; }
+static void hubFocarPt(int id, int b) { (void)b; if (hubRaiz() && hubHabilitado(id)) hub.foco = id; }
+static void hubAtivarPt(int id, int b) { (void)b; if (hubRaiz() && hubHabilitado(id)) { hub.foco = id; hubAgir(id); } }
+static void hubAudioPt(int i, int chave) {
+  if (aberta && hub.pag == HB_AUDIO && chave == hub.chaveAudio && hubAudioValido()) hubFocarAudio(i);
+}
+static void hubAudioOkPt(int i, int chave) {
+  if (!aberta || hub.pag != HB_AUDIO || chave != hub.chaveAudio || !hubAudioValido()) return;
+  hubFocarAudio(i);
+  if (i == hub.opcao) hubConfirmarAudio();
+}
 
 // --- desenhos -----------------------------------------------------------------------
 // A sala: uma caixa por canal que a faixa tem.
@@ -256,7 +363,7 @@ static void hubIlustra(int id, float xr, float cy, float f, float a) {
     for (int i = 0; i < 5; i++) { static const float H[] = { 10, 22, 30, 18, 10 }; etvBarra(xr - 108 + 8 * i, cy + 8 - H[i] * .5f, 4, H[i], t, a * (on ? 1.0f : .45f)); }
     etvBarra(xr - 48, cy + 18, 34, 5, t, a * (on ? 1.0f : .26f));
   } else if (id == HI_AATRASO) {
-    float d = anim_clamp((float)ajustes_audio_offset_ms() / 500.0f, -1, 1) * 22.0f;
+    float d = anim_clamp((float)atrasoMs() / 500.0f, -1, 1) * 22.0f;
     for (int i = 0; i < 3; i++) gfx_cor((GfxRect){ xr - 96 + 30 * i, cy - 26, 26, 22 }, .2f, GFX_TOK_RGB(NV_C_FLOW00_PHOTO_FIXTURE_LIGHT), a);
     for (int i = 0; i < 9; i++) { static const float H[] = { 8, 18, 12, 22, 14, 20, 10, 16, 8 }; etvBarra(xr - 92 + d + 9 * i, cy + 16 - H[i] * .5f, 4, H[i], t, a); }
   }
@@ -272,66 +379,117 @@ static void hubTextos(int id, char *rot, char *val, char *sub, size_t n) {
       snprintf(rot, n, "%s", i18n("Modo noite")); snprintf(val, n, "%s", i18n(!v ? "Desligado" : proc ? (v > 1 ? "Forte" : "Leve") : "Ligado")); break; }
     case HI_VOL: snprintf(rot, n, "%s", i18n("Volume")); snprintf(val, n, "%d%%", cacheboost_volume()); snprintf(sub, n, "%s", i18n("Só neste vídeo")); break;
     case HI_OUTRA: snprintf(rot, n, "%s", i18n("Áudio de outra versão")); snprintf(val, n, "%s", i18n(audioOutraVersao() ? "Ligado" : "Desligado")); break;
-    case HI_AATRASO: snprintf(rot, n, "%s", i18n("Atraso")); snprintf(val, n, "%+d ms", atrasoMs()); break;
+    case HI_AATRASO: snprintf(rot, n, "%s", i18n("Atraso")); hubAtrasoTxt(atrasoMs(), val, n); break;
     default: break;
   }
 }
-static void hubFaixaTexto(char *nome, size_t nn, char *meta, size_t nm, int *marca, int *canais) {
-  int k = hubMostrada();
+static int hubFaixaTexto(int pag, int k, char *nome, size_t nn, char *meta, size_t nm, int *marca, int *canais) {
   nome[0] = meta[0] = 0; *marca = -1; *canais = 0;
-  if (hub.pag == HB_LEGENDAS) {
-    if (!k) { snprintf(nome, nn, "%s", i18n("Desligada")); return; }
-    if (k <= video_n_legenda()) {
-      const VideoFaixa *f = video_legenda(legDaLinha(k - 1)); LegUiCand c; const char *tp;
-      if (!f) return;
-      memset(&c, 0, sizeof c); c.embutida = 1; c.letreiro = f->letreiro; c.tipo = f->tipoLeg;
-      snprintf(nome, nn, "%s", f->idioma[0] && strcasecmp(f->idioma, "und") ? i18n(ling_nome(f->idioma)) : f->rotulo[0] ? f->rotulo : i18n("Legenda"));
-      tp = legendasui_tipo_rotulo(&c);
-      snprintf(meta, nm, "%s%s%s", i18n("Embutida"), tp ? " \xc2\xb7 " : "", tp ? i18n(tp) : "");
-    } else {
-      snprintf(nome, nn, "%s", i18n(ling_nome(hub.ext.idioma)));
-      snprintf(meta, nm, "%s%s%s", i18n("Principal"), hub.ext.provedor[0] ? " \xc2\xb7 " : "", hub.ext.provedor);
+  if (pag == HB_LEGENDAS) {
+    const LegUiCand *c;
+    int n = legendasui_idiomas_tv(&c);
+    if (!c) snprintf(nome, nn, "%s", i18n(legExternaId[0] ? "Ligada" : "Desligada"));
+    else {
+      const char *tp = c->embutida ? legendasui_tipo_rotulo(c) : c->origem;
+      snprintf(nome, nn, "%s", c->idioma[0] && strcasecmp(c->idioma, "und") ? i18n(ling_nome(c->idioma)) : c->rotulo[0] ? c->rotulo : i18n("Legenda"));
+      snprintf(meta, nm, "%s%s%s", i18n(c->embutida ? "Embutida" : "Principal"), tp && tp[0] ? " \xc2\xb7 " : "", tp ? tp : "");
     }
-    return;
+    return n;
   }
-  { const VideoFaixa *f = video_audio(k); const char *cod, *ch;
-    if (!f) return;
+  { int n = video_n_audio(); const VideoFaixa *f = k >= 0 && k < n ? video_audio(k) : NULL; const char *cod, *ch;
+    if (!f) { snprintf(nome, nn, "%s", i18n(n ? "Carregando…" : "Sem faixas")); return n; }
     cod = audioinfo_codec(f->codec); ch = audioinfo_canais(f->canais); *canais = f->canais;
     snprintf(nome, nn, "%s", f->idioma[0] && strcasecmp(f->idioma, "und") ? i18n(ling_nome(f->idioma)) : f->rotulo[0] ? f->rotulo : i18n("Áudio"));
     *marca = (k == video_audio_atual() && video_tem_atmos()) || strstr(f->rotulo, "Atmos") ? FMT_ATMOS : marca_som(cod);
-    snprintf(meta, nm, "%s%s%s", *marca >= 0 ? "" : cod[0] ? cod : f->codec, *marca < 0 && ch[0] ? " " : "", ch); }
+    snprintf(meta, nm, "%s%s%s", *marca >= 0 ? "" : cod[0] ? cod : f->codec, *marca < 0 && ch[0] ? " " : "", ch);
+    return n;
+  }
 }
 static void hubCartaoGrande(int id, GfxRect r, float f, float a) {
-  char nome[160], meta[160]; int marca, canais, n = hubN(), at = hubMostrada(); float F = anim_clamp(f, 0, 1), v = hub.troca, x = r.x + 322;
+  char nome[160], meta[160], quant[96]; int marca, canais; float x = r.x + 322;
   GfxRect p = { r.x + 14, r.y + 14, 284, 160 };
-  hubFaixaTexto(nome, sizeof nome, meta, sizeof meta, &marca, &canais);
+  int n = hubFaixaTexto(hub.pag, video_audio_atual(), nome, sizeof nome, meta, sizeof meta, &marca, &canais);
   ftv_cartao(r, 24, f, 5, a);
-  if (id == HI_FAIXA) hubSala(p, canais, a);
+  if (id == HI_FAIXA) {
+    if (n) hubSala(p, canais, a);
+    else ftv_icone("pl_audio-lines", p.x + 114, p.y + 80, 56, f, .58f, a);
+  }
   else {
     const CatItem *ct = cat_item(player_indice()); GLuint t = ct && ct->backdrop[0] ? tex_obter_larg_qualquer(ct->backdrop, 480) : 0;
     gfx_cor(p, 16.0f / p.h, GFX_TOK_RGB(NV_C_SOLID_INFO), a);
     if (t) { gfx_tex_aspect_atual = tex_aspecto(ct->backdrop); gfx_rect(p, t, GFX_ARTE_M6, 0, 0, 0, 16.0f / p.h, 1, 1, 1, a); gfx_tex_aspect_atual = 0; }
-    if (at) { unsigned c = video_leg_cor_rgb(player_leg_estilo()->cor); TxtLinha s, l;
+    if (legExternaId[0] || legendaAtiva() >= 0) { unsigned c = video_leg_cor_rgb(player_leg_estilo()->cor); TxtLinha s, l;
       const char *fala = i18n("Assim a legenda vai aparecer");
       s = txt_linha_corta(TXT_G16B, fala, 0, 0, 0, 255, 278); l = txt_linha_corta(TXT_G16B, fala, (int)(c >> 16) & 255, (int)(c >> 8) & 255, (int)c & 255, 255, 278);
       for (int k = 0; k < 4; k++) txt_desenhar_alpha(s, p.x + 142 - (float)s.w * .5f + (k & 1 ? 1.5f : -1.5f), p.y + 124 + (k & 2 ? 1.5f : -1.5f), a * .8f);
       txt_desenhar_alpha(l, p.x + 142 - (float)l.w * .5f, p.y + 124, a); }
   }
   ftv_texto(TXT_G22M, i18n(id == HI_LEG ? "Legendas" : "Áudio"), x, r.y + 35, 280, 0, f, .66f, a);
-  ftv_texto(TXT_ILHA_TITULO, nome, x, r.y + 76 + 10 * (1 - v), 290 + 70 * (1 - F), 0, f, 1, a * v);
-  if (marca >= 0) { float w = marca_linha_tinta((FormatoMarca)marca, x, r.y + 116, 19, ftv_tinta(f) / 255.0f, a * v * (F > .5f ? .86f : .80f)); ftv_texto(TXT_G22M, meta, x + w + 10, r.y + 116, 100, 0, f, .70f, a * v); }
-  else ftv_texto(TXT_G22M, meta, x, r.y + 116, 360, 0, f, .66f, a * v);
-  if (n > 1 && n <= 12) for (int j = 0; j < n; j++) { float t = ftv_tinta(f) / 255.0f; gfx_cor((GfxRect){ x + 15 * j, r.y + 150, 8, 8 }, .5f, t, t, t, a * (j == at ? 1.0f : .28f)); }
-  else if (n > 12) { char b[24]; snprintf(b, sizeof b, i18n("%d de %d"), at + 1, n); ftv_texto(TXT_G20M, b, x, r.y + 154, 200, 0, f, .66f, a); }
-  if (F > .02f && n > 1) { float t = ftv_tinta(1) / 255.0f; gfx_icone((GfxRect){ r.x + 622, r.y + 61, 28, 28 }, "pl_chevron-left", t, t, t, a * F); gfx_icone((GfxRect){ r.x + 656, r.y + 61, 28, 28 }, "pl_chevron-right", t, t, t, a * F); }
+  ftv_texto(TXT_ILHA_TITULO, nome, x, r.y + 76, 354, 0, f, 1, a);
+  if (marca >= 0) { float w = marca_linha_tinta((FormatoMarca)marca, x, r.y + 116, 19, ftv_tinta(f) / 255.0f, a * .86f); ftv_texto(TXT_G22M, meta, x + w + 10, r.y + 116, 100, 0, f, .70f, a); }
+  else ftv_texto(TXT_G22M, meta, x, r.y + 116, 360, 0, f, .66f, a);
+  if (id == HI_LEG && n) snprintf(quant, sizeof quant, "%d  %s", n, i18n(n == 1 ? "Idioma" : "Idiomas"));
+  else if (id == HI_LEG) snprintf(quant, sizeof quant, "%s", i18n("Nenhuma legenda encontrada"));
+  else if (n) snprintf(quant, sizeof quant, i18n(n == 1 ? "%d faixa" : "%d faixas"), n);
+  else snprintf(quant, sizeof quant, "%s", i18n("Nenhuma faixa disponível nesta fonte."));
+  ftv_texto(TXT_G20M, quant, x, r.y + 154, n ? 300 : 364, 0, f, .74f, a);
+  if (n || id == HI_LEG) ftv_icone("pl_chevron-down", r.x + r.w - 52, r.y + 154, 28, f, .86f, a);
+}
+static float hubAudioJanela(void) { return fminf(ftv_viva_altura(&hub.lista, video_n_audio()), 812); }
+static void hubAudioLista(GfxRect c, float a) {
+  int n = video_n_audio(), atual = video_audio_atual(), pt = aberta && a > .99f && ponteiro_ativo();
+  float x = c.x + c.w - HB_W + 28, y = c.y + 12, janela = hubAudioJanela(), total = ftv_viva_altura(&hub.lista, n);
+  GfxRecorteAnt rec = gfx_recorte_dentro(c.x, y - 6, c.w, janela + 12);
+  ftv_viva_passo(&hub.lista, HB_AUDIO, n, hub.opcao, janela);
+  if (aberta) ponteiro_alvo(c.x, c.y, c.w, c.h, NULL, NULL, 0, 0);
+  for (int i = 0; i < n && i < FTV_LV_MAX; i++) {
+    float h, ry = y + ftv_viva_y(&hub.lista, i, &h), f = hub.lista.f[i], curta, completa, dir = x + 682;
+    GfxRect r = { x, ry, 704, h };
+    char nome[160], meta[160], pos[80]; int marca, canais;
+    const VideoFaixa *v;
+    if (ry + h < y - 6 || ry > y + janela + 6) continue;
+    v = video_audio(i);
+    if (!v) continue;
+    if (pt) ponteiro_alvo_faixa(x, ry, r.w, h, y, y + janela, hubAudioPt, hubAudioOkPt, i, hub.chaveAudio);
+    hubFaixaTexto(HB_AUDIO, i, nome, sizeof nome, meta, sizeof meta, &marca, &canais);
+    desambiguarAudioNome(i, nome, sizeof nome);
+    ftv_viva_textos(f, &curta, &completa);
+    ftv_item_ini(r, f); ftv_viva_luz(r, f, a);
+    if (i == atual) { ftv_icone("pl_check", dir - 24, ry + 30, 24, f, 1, a); dir -= 36; }
+    if (curta > .01f) {
+      char resumo[200];
+      snprintf(resumo, sizeof resumo, "%s%s%s", marca == FMT_ATMOS ? "Atmos" : marca >= 0 ? audioinfo_codec(v->codec) : "", marca >= 0 && meta[0] ? " " : "", meta);
+      float w = ftv_texto(TXT_G22M, resumo, dir, ry + 30, 240, 1, f, .66f, a * curta);
+      ftv_texto(TXT_V2_LN, nome, x + 22, ry + 30, dir - x - 38 - w, 0, f, 1, a * curta);
+    }
+    if (completa > .01f) {
+      float k = a * completa, linha = ry + 8 * (1 - completa), tx = x + 22;
+      if (i == atual) dir -= ftv_texto(TXT_G20M, i18n("Em uso"), dir, ry + 30, 120, 1, f, .86f, k) + 14;
+      ftv_texto(TXT_G28B, nome, tx, ry + 30, dir - tx, 0, f, 1, k);
+      if (marca >= 0) tx += marca_linha_tinta((FormatoMarca)marca, tx, linha + 70, 19, ftv_tinta(f) / 255.0f, .86f * k) + 10;
+      ftv_texto(TXT_G22M, meta, tx, linha + 70, x + 682 - tx, 0, f, .74f, k);
+      k *= anim_clamp((h - 128) / 20, 0, 1);
+      snprintf(pos, sizeof pos, i18n("Faixa %d de %d"), i + 1, n);
+      dir = x + 682 - ftv_texto(TXT_G20M, pos, x + 682, linha + 112, 240, 1, f, .66f, k);
+      if (strcmp(nome, v->rotulo)) ftv_texto(TXT_G20M, v->rotulo, x + 22, linha + 112, dir - x - 38, 0, f, .66f, k);
+    }
+    ftv_item_fim();
+  }
+  gfx_recorte_voltar(rec);
+  if (total > janela) {
+    float th = fmaxf(40, janela * janela / total);
+    gfx_cor((GfxRect){ x + 714, y, 4, janela }, 2 / janela, 1, 1, 1, .08f * a);
+    gfx_cor((GfxRect){ x + 714, y + (janela - th) * anim_clamp(hub.lista.rol / (total - janela), 0, 1), 4, th }, 2 / th, 1, 1, 1, .38f * a);
+  }
 }
 static void hubCorpo(GfxRect c, float a) {
-  HubCel cel[HB_MAX]; float h, yF, X = c.x + c.w - HB_W, dt; int n = hubMontar(cel, &h, &yF), sel;
+  HubCel cel[HB_MAX]; float h, yF, X = c.x + c.w - HB_W, dt; int n, sel;
   Uint32 t = SDL_GetTicks();
   dt = hub.t && t - hub.t < 200 ? (float)(t - hub.t) / 1000.0f : .016f; hub.t = t; if (dt > .05f) dt = .05f;
   if (hub.regua) { hubRegua(c, a, dt); return; }
+  if (hub.opcao >= 0 && hubAudioValido()) { hubAudioLista(c, a); return; }
+  n = hubMontar(cel, &h, &yF);
   sel = hubAchar(cel, n); hub.foco = cel[sel].id;
-  hub.troca = anim_mola(hub.troca, 1.0f, dt, 16.0f);
   gfx_cor((GfxRect){ X + 36, c.y + yF, 688, 1 }, 0, 1, 1, 1, .08f * a);
   for (int pass = 0; pass < 2; pass++) for (int i = 0; i < n; i++) {
     int id = cel[i].id; float f, cy, ac = a; GfxRect r = { X + cel[i].r.x, c.y + cel[i].r.y, cel[i].r.w, cel[i].r.h };
@@ -339,7 +497,7 @@ static void hubCorpo(GfxRect c, float a) {
     if ((i == sel) != pass) continue;
     ftv_foco(&hub.f[id], i == sel, dt); f = hub.f[id].x; cy = r.y + r.h * .5f;
     if (id == HI_VEL && !velFocavel()) ac *= .45f;
-    if (a > .99f && ponteiro_ativo()) ponteiro_alvo(r.x, r.y, r.w, r.h, hubFocarPt, hubAtivarPt, id, 0);
+    if (a > .99f && ponteiro_ativo() && hubHabilitado(id)) ponteiro_alvo(r.x, r.y, r.w, r.h, hubFocarPt, hubAtivarPt, id, 0);
     ftv_item_ini(r, f);
     if (hubGrande(id)) hubCartaoGrande(id, r, f, ac);
     else if (!hubLinha(id)) {
@@ -359,7 +517,7 @@ static void hubCorpo(GfxRect c, float a) {
       else if (id == HI_TODAS) snprintf(val, sizeof val, "%d", legendasui_total_todas());
       else if (id == HI_TFAIXAS) snprintf(val, sizeof val, "%d", video_n_audio());
       else if (id == HI_ESTILO) { char fo[80]; valorEstilo(EST_FONTE, fo, sizeof fo); snprintf(val, sizeof val, "%d%% \xc2\xb7 %s", player_leg_estilo()->tamanho, i18n(fo)); }
-      else { int p = hub.pag, pe = hub.pend; hub.pag = id == HI_IRAUDIO ? HB_AUDIO : HB_LEGENDAS; hub.pend = -1; hubFaixaTexto(val, sizeof val, sub, sizeof sub, &m, &ch); hub.pag = p; hub.pend = pe; }
+      else hubFaixaTexto(id == HI_IRAUDIO ? HB_AUDIO : HB_LEGENDAS, video_audio_atual(), val, sizeof val, sub, sizeof sub, &m, &ch);
       ftv_linha(r, 24, f, ac);
       ftv_icone(ic, r.x + 22, cy, 28, f, 1, ac);
       ftv_texto(TXT_V2_LN, i18n(nm), r.x + 72, cy, 360, 0, f, 1, ac);
@@ -369,5 +527,17 @@ static void hubCorpo(GfxRect c, float a) {
     ftv_item_fim();
   }
 }
-static float hubAltura(void) { HubCel c[HB_MAX]; float h, y; if (hub.regua) return 284.0f; hubMontar(c, &h, &y); return h; }
-static const char *hubTitulo(void) { return i18n(hub.regua == HI_VEL ? "Velocidade" : hub.regua == HI_VOL ? "Volume" : hub.pag == HB_AUDIO ? "Áudio" : "Legendas"); }
+static float hubAltura(void) {
+  HubCel c[HB_MAX]; float h, y;
+  if (hub.regua == HI_AATRASO && !atrasoVisivel()) hub.regua = 0;
+  if (hub.regua) return 284.0f;
+  if (hub.opcao >= 0) {
+    if (hubAudioValido()) return hubAudioJanela() + 36;
+    hub.opcao = -1;
+  }
+  hubMontar(c, &h, &y); return h;
+}
+static const char *hubTitulo(void) {
+  if (hub.regua == HI_AATRASO) return i18n("Atraso do áudio");
+  return i18n(hub.regua == HI_VEL ? "Velocidade" : hub.regua == HI_VOL ? "Volume" : hub.pag == HB_AUDIO ? "Áudio" : "Legendas");
+}

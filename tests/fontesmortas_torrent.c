@@ -12,6 +12,17 @@ static int atual, resolvidos, selecoes, cenario;
 static char *disco;
 static Uint32 ticks = 1000;
 static int pronto, abriu, erros, falhou, esperando;
+#include "fontesmortas_sessao.h"
+int video_fonte_tocou(void) { return pronto; }
+int video_reconectando(void) { return 0; }
+void vtregenvio_resultado(int resultado, int trocou) { (void)resultado; (void)trocou; }
+int tbabrir_recuperar(const Stream *s, const char *url) { (void)s; (void)url; return 0; }
+int tbabrir_servico(const Stream *s) { (void)s; return -1; }
+void tbabrir_chave(char *out, unsigned tam, const char *url, const char *hash,
+                   const char *arquivo, uint64_t bytes) {
+  (void)url; (void)hash; (void)arquivo; (void)bytes;
+  if (tam) out[0] = 0;
+}
 static CatItem titulo;
 char *dados_ler(const char *nome) { (void)nome; return disco ? strdup(disco) : NULL; }
 int dados_gravar(const char *nome, const char *s) {
@@ -38,6 +49,7 @@ int player_duracao_midia(double *seg) {
   return 1;
 }
 void player_voltar_a_esperar(void) { esperando++; }
+PlrRecuperacao player_recuperacao_automatica(void) { return (PlrRecuperacao){0}; }
 void player_definir_tentativa(int i, int n) { (void)i; (void)n; }
 void player_episodio_atual(int *t, int *e) { *t = *e = 0; }
 int cat_id_stream(int i, int t, int e, char *s, unsigned n) {

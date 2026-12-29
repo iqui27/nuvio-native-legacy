@@ -20,6 +20,7 @@
 #include "farolgosto.h"
 #include "farolsinal.h"
 #include "faroltexto.h"
+#include "farolescolha.h"
 #include "agenda.h"
 #include "ajustes.h"
 #include "botoes.h"
@@ -48,6 +49,34 @@ extern GfxRect c5PalcoSense;
 static const float sensePalcoDir = 1872.0f, sensePalcoY = 31.0f, sensePalcoHMax = 980.0f;
 static const float senseMargemConteudo = 24.0f;
 static const float senseTopoViewport = 113.0f, senseFimViewport = 1005.0f;
+
+int senseui_shot_foco_tipo(void);
+int senseui_shot_foco_idx(void);
+const char *senseui_shot_rotulo_focado(void);
+
+/* #1335: cinco curtos divididos em rir/emocionar/tensao e tres longos fazem
+ * o tempo vencer a 1a pergunta; depois o passo de clima vira a grade 2x2. */
+int farolescolhaui_candidatos(FarolEscCand *out, int *catIdx, int max, FarolEscCtx *ctx) {
+  static const char *const gen[8] = {
+    "Filme · Comédia", "Filme · Drama", "Filme · Suspense", "Filme · Comédia",
+    "Filme · Comédia", "Filme · Comédia", "Filme · Comédia", "Filme · Comédia"
+  };
+  int i, n = max < 8 ? max : 8;
+  for (i = 0; i < n; i++) {
+    FarolEscFatos f;
+    memset(&f, 0, sizeof f);
+    f.id = i;
+    f.pontos = 1000 - i;
+    f.minutos = i < 5 ? 40 + (i % 2) * 5 : 150;
+    f.ano = 2020 + (i % 4);
+    f.andamento = (i == 0);
+    f.genero = gen[i];
+    farolescolha_cand_de(&out[i], &f);
+    catIdx[i] = -1;
+  }
+  if (ctx) { ctx->hora = 20; ctx->infantil = 0; ctx->emAndamento = 1; }
+  return n;
+}
 
 typedef struct {
   PonteiroAlvo alvos[MAX_ALVOS_TESTE];
@@ -1382,6 +1411,55 @@ int agenda_pode_lembrar(const char *imdb) { return agenda_registro(imdb) != NULL
 int agenda_lembrete(const char *imdb) { return agenda_registro(imdb) && g_avisoLigado; }
 int agenda_alternar_lembrete(const char *imdb) { return agenda_registro(imdb) ? (g_avisoLigado = !g_avisoLigado) : 0; }
 static void apertar(SDL_Keycode k) { SDL_Event e = tecla(k); senseui_evento(&e); frameSenseUi(0.05f); }
+
+/* #1335: na grade 2x2 da escolha guiada, <-/-> ficam na linha visual. A ordem
+ * linear dos alvos fazia a borda direita cair na linha de baixo e a borda
+ * esquerda subir diagonalmente, como se a seta nao trocasse a opcao. */
+static void testarSenseGuiadaDpad(void) {
+  enum { TST_INPUT = 1, TST_PERGUNTA = 27, TST_PULAR = 28, TST_DIAL = 33, TST_DIAL_OK = 34 };
+  senseui_fechar();
+  senseacao_limpar();
+  senseui_abrir_frase("Me ajuda a escolher?");
+  for (int i = 0; i < 10; i++) frameSenseUi(0.05f);
+  assert(senseui_shot_foco_tipo() == TST_INPUT);
+  apertar(SDLK_RIGHT);
+  assert(senseui_shot_foco_tipo() == TST_DIAL);
+  apertar(SDLK_DOWN);
+  assert(senseui_shot_foco_tipo() == TST_PULAR);
+  apertar(SDLK_LEFT);
+  assert(senseui_shot_foco_tipo() == TST_DIAL_OK);
+  apertar(SDLK_RETURN);
+  for (int i = 0; i < 10; i++) frameSenseUi(0.05f);
+
+  assert(senseui_shot_foco_tipo() == TST_PERGUNTA);
+  assert(senseui_shot_foco_idx() == 0);
+  assert(!strcmp(senseui_shot_rotulo_focado(), "Para rir"));
+  apertar(SDLK_RIGHT);
+  assert(senseui_shot_foco_idx() == 1);
+  apertar(SDLK_RIGHT);   // borda direita: nao cai na linha de baixo
+  assert(senseui_shot_foco_idx() == 1);
+  apertar(SDLK_DOWN);
+  assert(senseui_shot_foco_idx() == 3);
+  apertar(SDLK_LEFT);
+  assert(senseui_shot_foco_idx() == 2);
+  apertar(SDLK_LEFT);    // borda esquerda da linha de baixo
+  assert(senseui_shot_foco_idx() == 2);
+  apertar(SDLK_RIGHT);
+  assert(senseui_shot_foco_idx() == 3);
+  apertar(SDLK_RIGHT);   // borda direita da linha de baixo
+  assert(senseui_shot_foco_idx() == 3);
+  apertar(SDLK_UP);
+  assert(senseui_shot_foco_idx() == 1);
+  apertar(SDLK_LEFT);
+  assert(senseui_shot_foco_idx() == 0);
+  apertar(SDLK_LEFT);    // borda esquerda da linha de cima
+  assert(senseui_shot_foco_idx() == 0);
+
+  senseui_fechar();
+  senseacao_limpar();
+  printf("  escolha guiada 2x2 pelo controle: ok\n");
+}
+
 static void testarObraEDiagnostico(void) {
   char imdb[64] = "", telaP[64] = "";
   int cat = -1, t = 0, e = 0, comp[3];
@@ -1462,6 +1540,8 @@ static void testarObraEDiagnostico(void) {
 int main(void) {
   popularAmbiente();
   testarSenseUiFluxos();
+  popularAmbiente();
+  testarSenseGuiadaDpad();
   popularAmbiente();
   testarObraEDiagnostico();
   popularAmbiente();

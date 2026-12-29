@@ -30,10 +30,16 @@ elif [ -d /usr/include/SDL2 ]; then
 fi
 
 san="${SANITIZE:-0}"
-strict_flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -Isrc "${sdl[@]}"
+strict_flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -DNV_SHOT_HOOKS -Isrc "${sdl[@]}"
               -Wall -Wextra -Werror -Wno-deprecated-declarations)
-base_flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -Isrc "${sdl[@]}"
+base_flags=(-std=gnu11 -O1 -g -DRESOLVER_TESTE -DNV_SHOT_HOOKS -Isrc "${sdl[@]}"
             -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations)
+# GCC+fortify eleva truncamentos intencionais em buffers fixos a erro nesta
+# suíte legada; manter o aviso sem impedir a execução no host Linux.
+if cc -dM -E - </dev/null 2>/dev/null | grep -q '^#define __GNUC__' &&
+   ! cc -dM -E - </dev/null 2>/dev/null | grep -q '^#define __clang__'; then
+  strict_flags+=(-Wno-error=format-truncation)
+fi
 if [ "$san" = "1" ]; then
   strict_flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
   base_flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
@@ -46,6 +52,7 @@ cc "${strict_flags[@]}" -c src/senseui.c -o "$work/senseui.o"
 cc "${strict_flags[@]}" -c src/farolachaui.c -o "$work/farolachaui.o"
 cc "${strict_flags[@]}" -c src/senseacao.c -o "$work/senseacao.o"
 cc "${strict_flags[@]}" -c src/sensemix.c -o "$work/sensemix.o"
+cc "${strict_flags[@]}" -c src/farolescolha.c -o "$work/farolescolha.o"
 cc "${strict_flags[@]}" -c src/sensepolitica.c -o "$work/sensepolitica.o"
 cc "${strict_flags[@]}" -c src/senseregras.c -o "$work/senseregras.o"
 cc "${strict_flags[@]}" -c src/sensetv.c -o "$work/sensetv.o"
@@ -58,7 +65,7 @@ compilar_modal_isolado "$work/modal21.o" modal21_botao_largura -- "${strict_flag
 
 cc "${base_flags[@]}" \
   "$work/test.o" "$work/senseui.o" "$work/farolachaui.o" "$work/senseacao.o" \
-  "$work/sensemix.o" "$work/sensepolitica.o" "$work/senseregras.o" \
+  "$work/sensemix.o" "$work/farolescolha.o" "$work/sensepolitica.o" "$work/senseregras.o" \
   "$work/sensetv.o" "$work/sensesofa.o" \
   src/farolacha.c src/faroltexto.c src/idioma.c src/js.c src/farolilha.c \
   -DC5_SENSE tests/fluxo09_c5_regressao_stubs.c "$work/modal21.o" \

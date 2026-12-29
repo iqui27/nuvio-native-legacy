@@ -263,6 +263,7 @@ int m3u_fonte_urls(unsigned id,char *url,unsigned nUrl,char *grade,unsigned nGra
 int m3u_fonte_epg(unsigned id,char *out,unsigned n){unsigned a=usarFonte(id);int r=m3u_url_epg(out,n);usarFonte(a);return r;}
 int m3u_fonte_total(unsigned id){unsigned a=usarFonte(id);int r=m3u_ultimo_total();usarFonte(a);return r;}
 void m3u_fonte_recarregar(unsigned id){unsigned a=usarFonte(id);m3u_recarregar();usarFonte(a);}
+int m3u_fonte_definir(unsigned id,const char *l,const char *e){unsigned a=usarFonte(id);int r=m3u_conta_definir(l,e);usarFonte(a);return r;}
 void m3u_fonte_esquecer(unsigned id){unsigned a=usarFonte(id);m3u_esquecer();usarFonte(a);}
 int m3u_resolver_sessao(const char *id,char *out,unsigned n,uint64_t sessao,int renovar){
   unsigned f;char original[80];if(!m3u_e_id(id)||!iptvid_ler("nvm3u:",id,&f,original,sizeof original))return 0;

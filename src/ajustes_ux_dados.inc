@@ -344,6 +344,8 @@ static const char *uxSinonimos(int op) {
     case AJ_P2P_DESTINO: return "cache p2p pendrive usb armazenamento interno disco externo flash drive storage location";
     case AJ_ESTAT_TAMANHO: return "estatisticas ao vivo stats nerds tamanho completo compacto minimo pequeno linha canto fixar velocidade buffer painel live statistics size full compact minimal";
     case AJ_ESTAT_LADO: return "estatisticas ao vivo stats nerds lado direita esquerda direito esquerdo posicao painel live statistics side left right position";
+    case AJ_PLR_BOTOES_LADO: return "player botoes controles lado esquerda direita posicao buttons controls left right";
+    case AJ_PLR_INFO_POS: return "player informacoes botao foco detalhes ao lado acima barra posicao button info beside above";
     case AJ_PLAYER_ANIME: return "player anime externo igual vlc mx outro app video kitsu mal";
     case AJ_PLAYER_EXTERNO: return "player externo interno perguntar vlc mx outro app video external ask";
     case AJ_BUFFER: return "buffer tamanho memoria 64 128 256 mb travando carregando rede instavel stats nerds";
@@ -412,6 +414,8 @@ static const char *uxSinonimos(int op) {
       return "guia tv ordem canais categorias contas";
     case AJ_EPG_MEMORIA:
       return "guia tv epg programacao memoria ram automatica baixa";
+    case AJ_LIVETV_TURBO:
+      return "live tv turbo travando paralelo velocidade conexao hls buffer canal";
     case AJ_TIMESHIFT_LOCAL:
       return "live tv timeshift pausar voltar pendrive usb gravar proxy ao vivo";
     case AJ_MINIATURA_RES: case AJ_PREVIA_PROVEDOR: case AJ_OPENSEEK_SERVIDOR: case AJ_OPENSEEK_PAREAR: case AJ_OPENSEEK_ESTADO:
@@ -539,6 +543,7 @@ static const char *uxCaminhoAntigo(int op) {
       return "Guia de TV";
     case AJ_PAUSA_OVERLAY: case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS:
     case AJ_PAUSA_ELENCO: case AJ_PAUSA_AMBIENTE: case AJ_ESTAT_TAMANHO: case AJ_ESTAT_LADO:
+    case AJ_PLR_BOTOES_LADO: case AJ_PLR_INFO_POS:
     case AJ_PLR_CLASSIF: case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
     case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: case AJ_PULAR_CREDITOS:
     case AJ_SHOW_SKIP_INTRO: case AJ_SHOW_SKIP_RECAP: case AJ_SHOW_SKIP_CREDITS:

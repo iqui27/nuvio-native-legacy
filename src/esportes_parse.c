@@ -474,6 +474,9 @@ int esportes_estatisticas_ler(const char *json, EspEstatistica *out, int cap) {
   const char *t0 = teams, *e0 = js_fim(t0);
   const char *t1 = e0 ? js_prox(e0) : NULL, *e1 = t1 ? js_fim(t1) : NULL;
   if (!t0 || !e0 || !t1 || !e1) return 0;
+  /* `casa` e o mandante, como nos participantes; nas ligas americanas ele vem depois. */
+  { char lado[8] = ""; texto(t0, e0, "homeAway", lado, sizeof lado);
+    if (!strcmp(lado, "away")) { const char *t = t0, *e = e0; t0 = t1; e0 = e1; t1 = t; e1 = e; } }
   const char *s0 = array(t0, e0, "statistics");
   const char *s1 = array(t1, e1, "statistics");
   for (; s0 && n < cap; ) {
@@ -487,11 +490,52 @@ int esportes_estatisticas_ler(const char *json, EspEstatistica *out, int cap) {
     if (s1) buscarStatValor(s1, nm, lb, v1, sizeof v1);
     if ((lb[0] || nm[0]) && v0[0] && v1[0]) {
       snprintf(out[n].rotulo, sizeof out[n].rotulo, "%s", lb[0] ? lb : nm);
+      snprintf(out[n].nome, sizeof out[n].nome, "%.39s", nm);
       snprintf(out[n].casa, sizeof out[n].casa, "%s", v0);
       snprintf(out[n].fora, sizeof out[n].fora, "%s", v1);
       n++;
     }
     s0 = js_prox(se);
+  }
+  return n;
+}
+/* "2026-12-03T00:34:04Z", sem depender do fuso nem de timegm. */
+static time_t horaUtc(const char *s) {
+  int a, m, d, h, mi, se = 0;
+  if (sscanf(s, "%d-%d-%dT%d:%d:%d", &a, &m, &d, &h, &mi, &se) < 5) return 0;
+  a -= m <= 2;
+  { long era = a / 400, ano = a - era * 400, dia = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    long long dias = era * 146097LL + ano * 365 + ano / 4 - ano / 100 + dia - 719468LL;
+    return (time_t)(dias * 86400 + h * 3600 + mi * 60 + se); }
+}
+int esportes_lances_ler(const char *json, EspLance *out, int cap) {
+  int n = 0, jogada = 0;
+  const char *p;
+  if (!json || !out || cap <= 0) return 0;
+  p = array(json, NULL, "keyEvents");
+  if (!p) { p = array(json, NULL, "plays"); jogada = 1; }
+  for (; p; ) {
+    const char *e = js_fim(p), *v = NULL, *tipo = NULL, *relogio = NULL, *time = NULL;
+    EspLance l;
+    char h[40] = "";
+    if (!e || e <= p) break;
+    memset(&l, 0, sizeof l);
+    v = valor(p, e, "scoringPlay"); l.gol = v && *v == 't';
+    if ((tipo = objeto(p, e, "type"))) { texto(tipo, js_fim(tipo), "text", l.titulo, sizeof l.titulo); texto(tipo, js_fim(tipo), "type", l.tipo, sizeof l.tipo); }
+    if ((relogio = objeto(p, e, "clock"))) texto(relogio, js_fim(relogio), "displayValue", l.tempo, sizeof l.tempo);
+    texto(p, e, "text", l.texto, sizeof l.texto);
+    if (!l.texto[0] && (time = objeto(p, e, "team"))) texto(time, js_fim(time), "displayName", l.texto, sizeof l.texto);
+    texto(p, e, "wallclock", h, sizeof h); l.hora = horaUtc(h);
+    if (jogada && l.gol && l.texto[0]) {
+      /* Jogada por jogada: a frase e o titulo e a segunda linha fica com o placar. */
+      snprintf(l.titulo, sizeof l.titulo, "%.79s", l.texto);
+      snprintf(l.texto, sizeof l.texto, "%d \xe2\x80\x93 %d", js_int(p, e, "homeScore", 0), js_int(p, e, "awayScore", 0));
+    }
+    if (l.titulo[0] && !strstr(l.tipo, "delay") && (!jogada || l.gol)) {
+      if (n == cap) { memmove(out, out + 1, sizeof *out * (size_t)(cap - 1)); n--; }   /* ficam os ultimos */
+      out[n++] = l;
+    }
+    p = js_prox(e);
   }
   return n;
 }

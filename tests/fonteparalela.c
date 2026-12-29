@@ -44,7 +44,9 @@ static void soltarCena(void *u) {
 
 // PRIORIDADE VIVA: permutacao controlada pelo teste; "viva" de verdade —
 // o scan pergunta a cada rodada, e a resposta pode mudar no meio da corrida.
-typedef struct { const int *ord; int chave; int pin; } PrioT;
+typedef struct { const int *ord; _Atomic int chave; int pin; } PrioT;
+static void *liga(void *a) { usleep(20000); ((PrioT *)a)->chave = 1; return NULL; }
+static void *corta(void *a) { usleep(20000); ((PrioT *)a)->chave = 0; return NULL; }
 static const int *prioFixa(void *u, int k, int *pinPos) {
   PrioT *pt = u; (void)k;
   if (pinPos) *pinPos = pt->pin;
@@ -158,11 +160,11 @@ int main(void) {
     // varredura prefere a ordem da fila; com a inversao tardia a 1 vence.
     c.boa[0] = 1; c.boa[1] = 1; c.ms[0] = 200; c.ms[1] = 5;
     pt.chave = 0; pt.ord = invertida; pt.pin = -1;
-    { pthread_t flip;
-      // liga a chave daqui a pouco, em fio auxiliar simples
-      void *liga(void *a) { usleep(20000); ((PrioT *)a)->chave = 1; return NULL; }
-      pthread_create(&flip, NULL, liga, &pt); pthread_detach(flip); }
+    pthread_t flip;
+    // liga a chave daqui a pouco, em fio auxiliar simples
+    if (pthread_create(&flip, NULL, liga, &pt) != 0) return 1;
     r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioTardia, &pt);
+    pthread_join(flip, NULL);
     CONFERE(r == 1, "recomendacao chegando no meio da corrida vale na decisao (r=%d)", r);
     usleep(300000); }
 
@@ -201,10 +203,10 @@ int main(void) {
     // da fila sem travar nem decidir errado.
     cena(&c); c.boa[0] = 1; c.ms[0] = 60; c.boa[1] = 1; c.ms[1] = 5;
     pt.chave = 1; pt.ord = invertida; pt.pin = -1;
-    { pthread_t flip;
-      void *corta(void *a) { usleep(20000); ((PrioT *)a)->chave = 0; return NULL; }
-      pthread_create(&flip, NULL, corta, &pt); pthread_detach(flip); }
+    pthread_t flip;
+    if (pthread_create(&flip, NULL, corta, &pt) != 0) return 1;
     r = fonteparalela_soltando_prio(fila, 2, 2, verificar, falhou, &c, &tocadas, 0, NULL, prioTardia, &pt);
+    pthread_join(flip, NULL);
     CONFERE(r >= 0, "ordem sumindo no meio da corrida: decisao sai normalmente (r=%d)", r);
     usleep(300000); }
 

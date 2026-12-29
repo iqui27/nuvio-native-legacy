@@ -90,6 +90,19 @@ int main(int argc,char **argv){
   fixture();assert(guia_variantes(ids[0],v,32)==4&&!strcmp(v[0].id,ids[3]));
   falharGravacao=1;guia_variante_tocou(ids[1]);falharGravacao=0;
   assert(guia_variantes(ids[0],v,32)==4&&!strcmp(v[0].id,ids[3]));
+  /* Trocar a fonte (J-25): a linha fica, o video vem da outra lista. */
+  {GuiaOutra o[8];char linha[80],outra[80]="",base[600]="";
+   int n=guia_canal_outras(ids[0],o,8);assert(n>=4&&o[0].uso&&!strcmp(o[0].id,ids[3]));
+   for(int i=1;i<n;i++)if(o[i].f!=o[0].f&&!outra[0])snprintf(outra,sizeof outra,"%s",o[i].id);
+   for(int i=0;i<n;i++)for(int j=0;j<i;j++)assert(strcmp(o[i].id,o[j].id));
+   if(!outra[0])snprintf(outra,sizeof outra,"%s",ids[1]);
+   snprintf(linha,sizeof linha,"%s",guia_canal_grupo_id(ids[0]));(void)base;
+   assert(guia_canal_trocar(ids[0],outra));
+   assert(guia_item_do_canal(linha,"","",&item)&&!strcmp(item.imdb,outra));
+   assert(!strcmp(guia_canal_grupo_id(outra),linha));
+   assert(guia_canal_outras(ids[0],o,8)==n&&o[0].uso&&!strcmp(o[0].id,outra));
+   trocaArq[0]=0;assert(guia_item_do_canal(linha,"","",&item)&&!strcmp(item.imdb,outra));   /* relida do disco */
+   assert(guia_canal_trocar(ids[0],ids[3])&&guia_item_do_canal(linha,"","",&item)&&!strcmp(item.imdb,ids[3])&&nTroca==0);}
   /* A full snapshot must use cached lookups, with grouping on and off. */
   stagingZerar();sTeto=30000;
   int source=sFonteChave("large",LTV_M3U,"Large","");

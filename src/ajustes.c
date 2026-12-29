@@ -1087,6 +1087,11 @@ typedef enum {
   AJ_CARTAO_FORMA,
   // Equipamentos e capacidades (Fluxo 08 · EQ A1..L6). Acao; append-only.
   AJ_EQUIPAMENTOS,
+  // Fluxo 11: controles e informacoes do player de filmes e series, por perfil nesta TV.
+  AJ_PLR_BOTOES_LADO, AJ_PLR_INFO_POS,
+  // Turbo da TV ao vivo nas TVs (liveturbo.h): baixa os segmentos HLS em paralelo.
+  // LOCAL (a rede e desta casa), Ligado, append-only.
+  AJ_LIVETV_TURBO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1274,7 +1279,8 @@ static const char *V_HTTP_CONEXOES[] = { "1", "2", "3", "4" };
 // #338: o indice menos 1 e o tamanho de estatvivoui.h (0 = lembrar o ultimo).
 static const char *V_ESTAT_TAMANHO[] = { "Lembrar o último", "Completo", "Compacto", "Mínimo" };
 // 0 = Direita (como as outras laterais do player), 1 = Esquerda.
-static const char *V_ESTAT_LADO[] = { "Direita", "Esquerda" };
+static const char *V_LADO[] = { "Direita", "Esquerda" };
+static const char *V_PLR_INFO_POS[] = { "Ao lado", "Acima" };
 static const char *V_MODO_NOITE[] = { "Desligado", "Leve", "Forte" };   // modonoite.h: MN_DESLIGADO, MN_SUAVE, MN_FORTE
 static const char *V_CACHE_SEEK[] = { "Desligado", "256 MB", "512 MB", "1 GB" };
 // #334: indice gravado em p2pLimiteLocal; ajustes_p2p_limite_mb devolve os MB.
@@ -2225,7 +2231,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Tempo com o vídeo pronto", V_MANTER_PRAZO, 5),
   ESC("Tamanho das estatísticas ao vivo", V_ESTAT_TAMANHO, 4),   // local: estatTamanhoLocal (#338)
   ESC("Ocultar filmes assistidos", V_LIGA, 2), // por perfil, local: hideWatchedMoviesLocal
-  ESC("Lado das estatísticas", V_ESTAT_LADO, 2),   // local: estatLadoLocal
+  ESC("Lado das estatísticas", V_LADO, 2),   // local: estatLadoLocal
   ACAO("Dicas do controle"),
   ESC("Mostrar gênero no destaque", V_LIGA, 2),   // local: heroGeneroLocal
   ESC("Mostrar add-on na abertura", V_LIGA, 2),   // local: aberturaAddonLocal (#205)
@@ -2489,6 +2495,9 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Números do relógio",              V_RELOGIO_PESO, 2),    // local: relogioPesoLocal
   ESC("Forma dos cartões", V_FIL_FORMA, 8),             // local: formaCartoesLocal (26/12/2026)
   ACAO("Equipamentos e capacidades"),
+  ESC("Lado dos botões", V_LADO, 2),
+  ESC("Informações do botão", V_PLR_INFO_POS, 2),
+  ESC("Baixar canais em paralelo", V_LIGA, 2),          // local: liveTvTurboLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2963,6 +2972,8 @@ static const char *CHAVE[] = {
   "relogioPesoLocal",
   "formaCartoesLocal",
   "-equipamentos",
+  "plrBotoesLadoLocal", "plrInfoPosLocal",
+  "liveTvTurboLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3337,6 +3348,8 @@ static int valor[] = {
   0, /* relogioPesoLocal: Normal */
   0, /* formaCartoesLocal: Automatica (26/12/2026) */
   0, /* equipamentos: acao */
+  0, 0, /* player: botoes a direita, informacoes ao lado */
+  0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3373,6 +3386,8 @@ static const int valorPadrao[] = {
   0, /* relogioPesoLocal: Normal */
   0, /* formaCartoesLocal: Automatica (26/12/2026) */
   0, /* equipamentos: acao */
+  0, 0, /* player: botoes a direita, informacoes ao lado */
+  0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -3491,7 +3506,7 @@ static int ajIptvLinhaVisivel(int op) {
      (op>=AJ_DVR_SMB_ATIVO && op<=AJ_DVR_SMB_TESTAR) ||
      op==AJ_COR_GUIA_VERMELHA || op==AJ_COR_GUIA_VERDE || op==AJ_COR_GUIA_AMARELA || op==AJ_COR_GUIA_AZUL ||
      op==AJ_LIVETV_DIAG || op==AJ_LIVETV_RES || op==AJ_LIVETV_ESPERA ||
-     op==AJ_LIVETV_FORMATO || op==AJ_LIVETV_MODO || op==AJ_LIVETV_PROXY || op==AJ_TIMESHIFT_LOCAL)
+     op==AJ_LIVETV_FORMATO || op==AJ_LIVETV_MODO || op==AJ_LIVETV_PROXY || op==AJ_TIMESHIFT_LOCAL || op==AJ_LIVETV_TURBO)
     return !ajIptvFormPagina();
   return 1;
 }
@@ -3747,6 +3762,12 @@ int  ajustes_opcao_em_foco(void) { return focoOp; }
 // Categoria mostrada na lista. Com o foco no indice ela e a categoria em foco
 // la; com o foco na lista, a do item.
 static int secAtual = 0;
+// "Contas, esportes e mais opcoes" do Guia: a secao TV ao vivo ja aberta.
+#define SEC_TV 3   // a ordem de ajustes_ux_tela.inc
+static int abrirNaTv;
+static void triFocarSecao(int i);
+static void triEntrar(int s);
+void ajustes_abrir_na_tv(void) { abrirNaTv = 1; }
 void ajustes_abrir_na_secao(int s) { if (s >= 0 && s < nSecoes) secAtual = s; }
 // 1 = o foco esta na COLUNA DE CATEGORIAS. E ONDE A TELA ABRE (como o web, que
 // abre na navegacao lateral): a primeira coisa que a pessoa ve e o mapa das
@@ -4145,6 +4166,8 @@ int ajustes_pausa_comentarios(void)   { return lig(AJ_PAUSA_COMENTARIOS); }
 int ajustes_pausa_notas(void)         { return lig(AJ_PAUSA_NOTAS); }
 int ajustes_pausa_elenco(void)        { return lig(AJ_PAUSA_ELENCO); }
 int ajustes_pausa_ambiente(void)      { return lig(AJ_PAUSA_AMBIENTE); }
+int ajustes_player_botoes_esquerda(void) { return valor[AJ_PLR_BOTOES_LADO] == 1; }
+int ajustes_player_info_acima(void)      { return valor[AJ_PLR_INFO_POS] == 1; }
 int ajustes_reacao_creditos(void)     { return lig(AJ_REACAO_CREDITOS); }
 int ajustes_dormiu(void)              { return lig(AJ_DORMIU); }
 int ajustes_plr_codec(void)           { return lig(AJ_PLR_CODEC); }
@@ -4589,6 +4612,7 @@ static int ajOpcoesListaIdx(int op, int v) {
   return (op == AJ_VIDRO && ajVidroTvModo()) ? (v == 1 ? 1 : 0) : v;
 }
 static int ajOpcaoDisponivel(int op) {
+  if (op == AJ_PLR_BOTOES_LADO || op == AJ_PLR_INFO_POS) return layout_tv_ativo();
   if (op == AJ_MENU_ESPORTES && foraDestaPlataforma(op)) return 0;
 #ifdef NV_DESKTOP_UI
   if (ajDesktopOculta(op)) return 0;
@@ -4615,6 +4639,9 @@ static int ajOpcaoDisponivel(int op) {
 #endif
 #if defined(__EMSCRIPTEN__) || defined(_WIN32)
   if (op == AJ_TIMESHIFT_LOCAL) return 0;
+#endif
+#if defined(__EMSCRIPTEN__) || defined(NV_DESKTOP_MPV)
+  if (op == AJ_LIVETV_TURBO) return 0;   // no PC o turbo ja vem ligado
 #endif
   if (op == AJ_SESSAO_SALA || op == AJ_CEL_CONECTAR) return !edPerfil;
   if (op == AJ_TAILNET) return !edPerfil && tnHa();
@@ -5442,6 +5469,7 @@ int   ajustes_livetv_formato(void)    { return valor[AJ_LIVETV_FORMATO]; }
 int   ajustes_livetv_modo(void)       { return valor[AJ_LIVETV_MODO]; }
 int   ajustes_livetv_proxy(void)      { return lig(AJ_LIVETV_PROXY); }
 int   ajustes_livetv_sugerir(void)    { return lig(AJ_LIVETV_SUGERIR); }
+int   ajustes_livetv_turbo(void)      { return lig(AJ_LIVETV_TURBO); }
 int   ajustes_timeshift_local(void)   { return lig(AJ_TIMESHIFT_LOCAL); }
 int   ajustes_guia_previa_grande(void) { return valor[AJ_GUIA_PREVIA_GRANDE] == 0; }
 void  ajustes_definir_guia_previa_grande(int l) { valor[AJ_GUIA_PREVIA_GRANDE] = l ? 0 : 1; AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar()); }
@@ -6146,6 +6174,7 @@ static char geminiChave[96];
 static void geminiCarregar(void) {
   char *t = dados_ler("gemini.txt");
   perdi_chave_limpar(t, geminiChave, sizeof geminiChave);
+  if (perdi_chave_consertar(geminiChave, sizeof geminiChave)) dados_gravar("gemini.txt", geminiChave);
   free(t);
 }
 static void geminiDefinir(const char *txt) {
@@ -7853,6 +7882,9 @@ static const char *PST_ALFA_TOKEN  =
 static const char *PST_ALFA_EXTRA  = "abcdefghijklmnopqrstuvwxyz0123456789=&_.,-%";
 static const char *PST_ALFA_CHAVE  =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-";
+// Chave do Google: as novas do AI Studio comecam por "AQ." (com o ponto).
+static const char *PST_ALFA_GEMINI =
+  "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.";
 static const char *PST_ALFA_APIKEY =
   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./+=";
 // O modelo leva a chave do servico no caminho: caixa mista e os sinais que
@@ -8445,7 +8477,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_URL_LISTA: case AJ_URL_M3U_ADD: case AJ_URL_XMLTV_ADD: case AJ_URL_REM: /* por perfil, em ltv-urls-p<N>.txt */
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
     case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: /* rede e provedor desta casa: o web nao tem */
-    case AJ_LIVETV_SUGERIR: case AJ_LIVETV_AGRUPAR: case AJ_TIMESHIFT_LOCAL:
+    case AJ_LIVETV_SUGERIR: case AJ_LIVETV_AGRUPAR: case AJ_TIMESHIFT_LOCAL: case AJ_LIVETV_TURBO:
     case AJ_GUIA_PREVIA_DESTACAR: case AJ_GUIA_PREVIA_SOM: case AJ_GUIA_DIAS:
     case AJ_GUIA_NOMES_LIMPOS: case AJ_GUIA_TRANSPARENTE: case AJ_TELA_INICIAL: case AJ_PERFIL_LIVETV:
     case AJ_ESPORTES_SEM_SPOILER: case AJ_ESPORTES_AUTOSINTONIA:
@@ -8619,7 +8651,7 @@ static int soNaTv(int op) {
     case AJ_DESCANSO_ESTILO: case AJ_DESCANSO_FONTE:
     case AJ_CACHE_SEEK: case AJ_TRAILER_ZOOM_TPK: case AJ_LEG_SYNC_AUDIO: case AJ_LEG_SYNC_AUDIO_MOVEL: case AJ_LEG_QUEIMAR: case AJ_MODO_NOITE:
     case AJ_LIVETV_RES: case AJ_LIVETV_FORMATO: case AJ_LIVETV_ESPERA:
-    case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_TIMESHIFT_LOCAL:
+    case AJ_LIVETV_DIAG: case AJ_LIVETV_MODO: case AJ_LIVETV_PROXY: case AJ_TIMESHIFT_LOCAL: case AJ_LIVETV_TURBO:
     case AJ_AUDIO_PASSTHROUGH: case AJ_BITSTREAM_TRUEHD: case AJ_BITSTREAM_DTSHD: case AJ_BITSTREAM_EAC3:
     case AJ_DVR_SMB_ATIVO:
     case AJ_DVR_SMB_HOST: case AJ_DVR_SMB_SHARE: case AJ_DVR_SMB_USER:
@@ -9401,6 +9433,9 @@ static int foraDestaPlataforma(int op) {
 #if defined(__EMSCRIPTEN__) || defined(_WIN32)
   if (op == AJ_TIMESHIFT_LOCAL) return 1;
 #endif
+#if defined(__EMSCRIPTEN__) || defined(NV_DESKTOP_MPV)
+  if (op == AJ_LIVETV_TURBO) return 1;   // no PC o turbo ja vem ligado
+#endif
   return 0;
 }
 int ajustes_teclado_na_tela(void) {
@@ -9536,6 +9571,7 @@ int ajustes_iniciar(void) {
   // trocar a cor, nao achar onde ela mora.
   if (abrirNaCor) { abrirNaCor = 0; focarOpcao(AJ_TEMA); }
   if (abrirNaFonte) { abrirNaFonte = 0; focarOpcao(AJ_FONTE_UI); }
+  if (abrirNaTv) { abrirNaTv = 0; if (SEC_TV < nSecoes) { triFocarSecao(SEC_TV); triEntrar(SEC_TV); } }
   if (abrirFileiras) {
     abrirFileiras = 0; focarOpcao(AJ_FIL_ORDEM);
     fil_normalizar(); filAberta = 1; filFoco = filCampo = filPegou = filTopo = 0;
@@ -10900,6 +10936,8 @@ static const char *ajudaOpcaoTv(int op) {
       return b;
     }
     case AJ_PLR_FORMATO: return "A fileira com o formato do vídeo e do áudio. Texto: em negrito, sem fundo. Pílula: em pílulas, como a da hora. Marcas: todas as marcas com o logo, como sempre foi. Selos: os selos do seu pacote, como na lista de fontes. Desligado: sem a fileira.";
+    case AJ_PLR_BOTOES_LADO: return "Escolha de que lado ficam os controles de filmes e séries.";
+    case AJ_PLR_INFO_POS: return "Mostre os detalhes do botão em foco ao lado dos controles ou acima da barra.";
     case AJ_PLR_FORMATO_POS: return "Onde a fileira de formato aparece: embaixo do título ou no canto da tela, do lado oposto ao da hora, como era antes (Original).";
     case AJ_PLR_CODEC: return "Acrescenta o codec da faixa (E-AC-3, DTS-HD MA, TrueHD...) ao idioma e aos canais na fileira de formato. Desligado, fica só o idioma e os canais.";
     case AJ_REACAO_CREDITOS: return "Nos créditos de um filme, ou no fim de uma temporada, um cartão pequeno pergunta o que você achou. Some sozinho em 8 s. Com o Trakt ligado, a resposta vira nota lá.";
@@ -10998,6 +11036,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_LIVETV_FORMATO: return "Automático usa o formato que a conta Xtream declara e lembra o que tocou. HLS ou TS pede esse formato primeiro, mesmo quando a conta só declara o outro.";
     case AJ_LIVETV_ESPERA: return "Quanto tempo o canal tem para mostrar a imagem antes de o app passar para a próxima fonte ou mostrar o erro. Automática espera 15 s no Xtream e 25 s nos add-ons.";
     case AJ_LIVETV_PROXY: return "Nos canais Xtream que chegam como HLS, o app junta os segmentos num fluxo TS contínuo e entrega à TV, que toca TS contínuo e não toca o HLS desses canais. Canal que já é TS contínuo vai direto. Desligado, a TV recebe o HLS do provedor.";
+    case AJ_LIVETV_TURBO: return "Baixa de 2 a 3 pedaços do canal ao mesmo tempo, para quando o provedor limita a velocidade de cada conexão e a imagem trava com internet sobrando. Antes de usar, o app testa se a sua conta aceita mais de uma conexão. Se não aceitar, o canal abre do jeito normal. Vale nos canais HLS (m3u8).";
     case AJ_TIMESHIFT_LOCAL: return "Experimental. Com um pendrive ligado, o canal que passa pelo proxy do app também é gravado nele enquanto você assiste: dá para pausar, voltar 30 segundos e retornar ao vivo. Usa até 4 GB do pendrive e apaga tudo ao trocar de canal.";
     case AJ_GUIA_NOMES_LIMPOS: return "Remove prefixos de operadora e siglas técnicas (como BR |, FHD, 4K e H265) apenas na exibição do Guia de TV. A busca e o EPG continuam usando o nome original.";
     case AJ_GUIA_TRANSPARENTE: return "Sobre um canal ao vivo, abre o Guia de TV translúcido mantendo o vídeo tocando por trás. Desligado, o guia usa fundo opaco.";
@@ -11710,6 +11749,7 @@ static const char *beneficioProprio(int op) {
     case AJ_FALHA_PROVEDORES: return "Se o vídeo não abrir, tenta os outros provedores Debrid, na ordem.";
     case AJ_FALHA_ADDONS: return "Se o vídeo não abrir, tenta os outros add-ons, na ordem escolhida.";
     case AJ_XTREAM_SERVIDOR: return "O endereço e a porta que o provedor mandou.";
+    case AJ_LIVETV_TURBO: return "Ajuda quando o canal trava com internet sobrando.";
     case AJ_TIMESHIFT_LOCAL: return "O canal é gravado no pendrive para pausar e voltar.";
     case AJ_GUIA_NOMES_LIMPOS: return "Limpa prefixos e tags técnicas só na exibição do guia.";
     case AJ_GUIA_TRANSPARENTE: return "Abre o guia translúcido por cima do canal ao vivo.";
@@ -14083,7 +14123,7 @@ static void eventoTela(const SDL_Event *e) {
       // Como a chave do fanart: nunca volta para o campo; vazio apaga.
       stCampo = focoOp;
       teclado_abrir_com("Chave do Gemini", "Chave pessoal: aistudio.google.com/apikey. Vazio apaga.",
-                        80, PST_ALFA_CHAVE, NULL);
+                        80, PST_ALFA_GEMINI, NULL);
       teclado_ocultar_contador(1);
       teclado_permitir_vazio(1);
       return;
@@ -15234,6 +15274,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_LEG_ASS_PESO:
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
+    case AJ_PLR_BOTOES_LADO: case AJ_PLR_INFO_POS:
     case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: case AJ_SELOS_CORES: case AJ_SOURCE_BADGE_POSITION: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
     case AJ_FONTE_GRUPO: case AJ_FONTE_GRUPO_SESSOES:
     case AJ_LINK_REUSAR: case AJ_LINK_PRAZO:
@@ -15425,7 +15466,7 @@ static void byokAcionarOpcao(int opc) {
     byokEditorMsg[0] = 0;
     stCampo = AJ_SENSE_BYOK_CHAVE;
     teclado_abrir_com(i18n(FT_SENSE_BYOK_CHAVE), i18n(FT_SENSE_BYOK_SO_NESTA_TV),
-                      SENSE_BYOK_CHAVE_MAX, PST_ALFA_CHAVE, NULL);
+                      SENSE_BYOK_CHAVE_MAX, PST_ALFA_GEMINI, NULL);
     teclado_segredo(1);
     teclado_ocultar_contador(1);
     return;

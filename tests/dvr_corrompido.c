@@ -27,6 +27,7 @@ int p2pmotor_usb_volume(char *out, size_t n) { (void)out; (void)n; return 0; }
 int usbsonda_estado_timeshift(const char *mounts, const char *pasta, char *motivo, size_t nmot, int *livreMb) {
   (void)mounts; (void)pasta; (void)motivo; (void)nmot; (void)livreMb; return 0;
 }
+int proxyts_dvr_iniciar_arquivo(const char *u, const char *c, const char *a, int d) { (void)u; (void)c; (void)a; (void)d; return -1; }
 int proxyts_dvr_iniciar(const char *url, const char *cabs, const char *arquivoSaida, long long fimEpoch) {
   (void)url; (void)cabs; (void)arquivoSaida; (void)fimEpoch; return 0;
 }

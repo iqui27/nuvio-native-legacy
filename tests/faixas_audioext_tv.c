@@ -86,7 +86,11 @@ static Uint32 fakeTicks = 1000;
 static char lastToast[256];
 static VideoFaixa arqF_[8];
 static int arqN_ = 2, arqAtual_ = 0, escolhidoAudio = -1;
+static int trocasAudio, lembrancasAudio, canalTv;
+static unsigned fonteTeste = 1;
+unsigned player_fonte_geracao(void) { return fonteTeste; }
 static int mockAtrasoSup = 0, mockAtrasoMs = 0;
+static int mockVolumeSup, mockNoiteSup, mockVolume = 100;
 static int viuIconeVolOk = 0, viuIconeVolRuim = 0;
 #ifdef NV_TOUCH_UI
 float nv_layout_w = 1920.0f, nv_layout_h = 1080.0f;
@@ -138,14 +142,14 @@ const char *ling_audio2(void) { return "en"; }
 const char *ling_nome(const char *c) { return c && c[0] ? c : "Unknown"; }
 const char *ling_selo(const char *c) { return c && c[0] ? c : ""; }
 int ling_casa(const char *a, const char *b) { return a && b && !strcasecmp(a, b); }
-const char *player_id_canal(void) { return ""; }
+const char *player_id_canal(void) { return canalTv ? "ao-vivo" : ""; }
 void player_toast(const char *t, unsigned ms) { (void)ms; snprintf(lastToast, sizeof lastToast, "%s", t ? t : ""); }
 void player_toast_ex(const char *t, unsigned ms, const char *ic, int am) { (void)ic; (void)am; player_toast(t, ms); }
 const char *video_url_atual(void) { return curVideoUrl; }
 int video_n_audio(void) { return arqN_; }
 int video_audio_atual(void) { return arqAtual_; }
 const VideoFaixa *video_audio(int i) { return i >= 0 && i < arqN_ ? &arqF_[i] : NULL; }
-void video_escolher_audio(int i) { escolhidoAudio = i; }
+void video_escolher_audio(int i) { escolhidoAudio = i; trocasAudio++; }
 int stream_n(void) { return totalSources; }
 int stream_atual(void) { return curSource; }
 int stream_lista_do_alvo_atual(void) { return 1; }
@@ -289,12 +293,15 @@ int assrender_texto_simples(void) { static int z; return z; }
 int audioesc_dts_truehd(const char *codec, const char *rotulo) { static int z; return z; }
 int audioesc_escolher(const AudioCand *c, int n, int *origem) { static int z; return z; }
 int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) { static int z; return z; }
-void audioesc_lembrar_faixa(const char *idioma, const char *codec, const char *rotulo, int canais, int numero) { }
+void audioesc_lembrar_faixa(const char *idioma, const char *codec, const char *rotulo, int canais, int numero) { lembrancasAudio++; }
 void cacheboost_backend_ganho(int pct) { }
 int cacheboost_ganho_estado(void) { static int z; return z; }
-int cacheboost_suportado(void) { static int z; return z; }
-int cacheboost_volume(void) { static int z; return z; }
-int cacheboost_volume_passo(int dir) { static int z; return z; }
+int cacheboost_suportado(void) { return mockVolumeSup; }
+int cacheboost_volume(void) { return mockVolume; }
+int cacheboost_volume_passo(int dir) {
+  if (mockVolumeSup && mockVolume + dir * 10 >= 0 && mockVolume + dir * 10 <= 200) mockVolume += dir * 10;
+  return mockVolume;
+}
 const CatEp  * cat_episodio(int indiceItem, int i) { return NULL; }
 const CatItem * cat_item(int i) { return NULL; }
 int cat_n_episodios(int indiceItem) { static int z; return z; }
@@ -329,9 +336,15 @@ float legendasui_altura(void) { static float z; return z; }
 int legendasui_pagina(void) { return 0; }
 void legendasui_corpo_de(int pagina, GfxRect corpo, float a) { (void)pagina; (void)corpo; (void)a; }
 void legendasui_corpo(GfxRect corpo, float a) { }
-int legendasui_evento(const SDL_Event *e) { static int z; return z; }
+int legendasui_evento(const SDL_Event *e) {
+  if (idiomasTeste && e->type == SDL_KEYDOWN && (e->key.keysym.sym == SDLK_ESCAPE || e->key.keysym.sym == SDLK_RETURN)) {
+    idiomasTeste = 0; return LEGUI_FECHAR;
+  }
+  return LEGUI_NADA;
+}
 void legendasui_id_addon(const Legenda *l, char out[24]) { out[0] = 0; }
-int legfontes_n(void) { static int z; return z; }
+static int fontesImportadas;
+int legfontes_n(void) { return fontesImportadas; }
 const char * legfontes_nome(int indice) { return ""; }
 int legfontes_selecionada(int slot) { static int z; return z; }
 void legmem_guardar(const LegMem *e) { }
@@ -344,8 +357,8 @@ void ling_normalizar(const char *raw, char *out, unsigned tam) { }
 int ling_tem_nome(const char *codigo) { return codigo && codigo[0]; }
 void mkvass_iniciar_ordinal(const char *url, int ordinalFaixa) { }
 void mkvass_parar(void) { }
-int modonoite_capacidade(void) { static int z; return z; }
-int modonoite_suportado(void) { static int z; return z; }
+int modonoite_capacidade(void) { return mockNoiteSup ? MN_CAP_PROCESSA : 0; }
+int modonoite_suportado(void) { return mockNoiteSup; }
 int player_aberto(void) { static int z; return z; }
 int player_indice(void) { static int z; return z; }
 void player_legenda_sobre_veu(void) { }
@@ -410,8 +423,9 @@ void video_tpk_tba_rotulo(int k, char *nome, unsigned long nn, char *sub, unsign
 void video_tpk_tba_soltar(void) { }
 void video_velocidade(int centesimos) { }
 int video_velocidade_atual(void) { static int z; return z; }
-int video_velocidade_bloqueada(void) { static int z; return z; }
-int video_velocidade_suportada(void) { static int z; return z; }
+static int velocidadeTeste, velocidadeBloqueadaTeste;
+int video_velocidade_bloqueada(void) { return velocidadeBloqueadaTeste; }
+int video_velocidade_suportada(void) { return velocidadeTeste; }
 int xtream_url_limitada(const char *url) { static int z; return z; }
 #pragma GCC diagnostic pop
 
@@ -453,6 +467,7 @@ static void mk_src(int i, const char *url, const char *rotulo, const char *lingu
 }
 static void mk_faixa(int i, const char *idioma, const char *codec, int canais) {
   memset(&arqF_[i], 0, sizeof arqF_[i]);
+  arqF_[i].numero = i;
   snprintf(arqF_[i].idioma, sizeof arqF_[i].idioma, "%s", idioma);
   snprintf(arqF_[i].codec, sizeof arqF_[i].codec, "%s", codec);
   arqF_[i].canais = canais;
@@ -568,6 +583,125 @@ static void testarEscala(float fator) {
   escala = 1.0f;
 }
 
+static PonteiroAlvo alvoFaixa(int i) {
+  for (int j = 0; j < nAlvos; j++)
+    if (alvos[j].ativar == hubAudioOkPt && alvos[j].a == i) return alvos[j];
+  CHECA(0, "expected audio target %d", i);
+  return (PonteiroAlvo){0};
+}
+static void testarIdentidadeTv(void) {
+  int antes = trocasAudio, lembradas = lembrancasAudio;
+  VideoFaixa f0 = arqF_[0], f1 = arqF_[1];
+  arqF_[0].numero = arqF_[1].numero = -1;
+  arqF_[0].stream_id = 8; arqF_[1].stream_id = 11;
+  tecla(SDLK_RETURN); tecla(SDLK_DOWN);
+  arqF_[1].stream_id = 12; tecla(SDLK_RETURN);
+  CHECA(hub.opcao < 0 && trocasAudio == antes && lembrancasAudio == lembradas,
+        "different MKV TrackNumber at the same index cancels an OK even with numero -1");
+  tecla(SDLK_RETURN); quadro();
+  PonteiroAlvo antiga = alvoFaixa(1);
+  arqF_[1].stream_id = 13;
+  antiga.focar(antiga.a, antiga.b); antiga.ativar(antiga.a, antiga.b);
+  CHECA(hub.opcao != 1 && trocasAudio == antes && lembrancasAudio == lembradas,
+        "a stale pointer target cannot choose a replacement track with numero -1");
+  tecla(SDLK_ESCAPE); tecla(SDLK_RIGHT); fonteTeste++; tecla(SDLK_RETURN);
+  CHECA(hub.opcao < 0 && trocasAudio == antes && lembrancasAudio == lembradas,
+        "same indices and same track IDs after source replacement do not validate the previous OK");
+  tecla(SDLK_RETURN); quadro(); antiga = alvoFaixa(1); fonteTeste++;
+  antiga.ativar(antiga.a, antiga.b);
+  CHECA(trocasAudio == antes && lembrancasAudio == lembradas, "source change cancels a pending pointer click");
+  tecla(SDLK_ESCAPE); tecla(SDLK_RETURN); quadro();
+  antiga.ativar(antiga.a, antiga.b);
+  CHECA(hub.opcao == 0 && trocasAudio == antes && lembrancasAudio == lembradas, "previous list targets expire on reopen");
+  tecla(SDLK_ESCAPE);
+  arqF_[0] = f0; arqF_[1] = f1;
+}
+static void testarCartoesTv(void) {
+  SDL_Event voltarLG = {0};
+  osdNovoTeste = 1; arqAtual_ = 1;
+  faixas_abrir_em(0);
+  CHECA(hub.pag == HB_AUDIO && hub.foco == HI_FAIXA, "audio opens on the current track card");
+  evento(SDL_KEYDOWN, SDLK_RETURN, 0);
+  repetirOk(4); evento(SDL_KEYDOWN, SDLK_RETURN, 0);
+  evento(SDL_KEYUP, SDLK_RETURN, 0);
+  CHECA(hub.opcao == arqAtual_ && !trocasAudio && !lembrancasAudio, "one held OK opens on the active track just once");
+  tecla(SDLK_UP);
+  fakeTicks += 1400; checksTv = 0; quadro();
+  CHECA(hub.opcao == 0 && !trocasAudio && !lembrancasAudio, "time on the candidate does not apply or remember it");
+  CHECA(checksTv == 1 && checkTvY > CORPO_Y + 148, "the check stays on track 2 while track 1 has focus");
+  voltarLG.key.keysym.scancode = NV_SCANCODE_BACK;
+  voltarLG.type = SDL_KEYDOWN; faixas_evento(&voltarLG); faixas_evento(&voltarLG);
+  voltarLG.type = SDL_KEYUP; faixas_evento(&voltarLG);
+  CHECA(aberta && hub.foco == HI_FAIXA && hub.opcao < 0 && !trocasAudio && !lembrancasAudio, "LG Back cancels a preview and returns to the card");
+  tecla(SDLK_LEFT); tecla(SDLK_AC_BACK);
+  CHECA(aberta && hub.opcao < 0 && !trocasAudio && !lembrancasAudio, "lateral shortcut cancels safely");
+  tecla(SDLK_RIGHT); repetirOk(2);
+  CHECA(hub.opcao == 0 && !trocasAudio, "lateral shortcut previews the adjacent track");
+  tecla(SDLK_KP_ENTER);
+  CHECA(aberta && hub.opcao < 0 && hub.foco == HI_FAIXA && escolhidoAudio == 0 && trocasAudio == 1 && lembrancasAudio == 1, "only explicit OK applies and remembers once");
+  arqAtual_ = 0;
+  tecla(SDLK_RETURN); tecla(SDLK_RETURN);
+  CHECA(trocasAudio == 1 && lembrancasAudio == 1, "confirming the current track does not persist it again");
+  tecla(SDLK_RETURN); tecla(SDLK_DOWN);
+  arqF_[1].numero = 7; tecla(SDLK_SPACE); arqF_[1].numero = 1;
+  CHECA(hub.opcao < 0 && trocasAudio == 1, "late replacement at the same index is not selected");
+  testarIdentidadeTv();
+  quadro(); pressionar(CORPO_Y + 50); quadro();
+  CHECA(hub.opcao == 0, "pointer on card opens the list");
+  { PonteiroAlvo alvo = alvoFaixa(1); alvo.focar(alvo.a, alvo.b); }
+  CHECA(hub.opcao == 1 && trocasAudio == 1, "hover only moves focus");
+  quadro(); pressionar(CORPO_Y + 100);
+  CHECA(hub.opcao < 0 && escolhidoAudio == 1 && trocasAudio == 2 && lembrancasAudio == 2, "pointer chooses the visible candidate once");
+  arqN_ = 1; tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  CHECA(hub.opcao == 0, "single track can be inspected");
+  tecla(SDLK_RETURN); arqN_ = 0; arqAtual_ = -1;
+  tecla(SDLK_RETURN); quadro();
+  CHECA(aberta && hub.opcao < 0 && trocasAudio == 2 && lembrancasAudio == 2, "no track cannot change playback");
+  arqN_ = 2; arqAtual_ = 0;
+  hubAtivarPt(HI_IRLEG, 0);
+  CHECA(hub.pag == HB_LEGENDAS && hub.foco == HI_LEG, "audio shortcut opens subtitles");
+  evento(SDL_KEYDOWN, SDLK_RETURN, 0); evento(SDL_KEYDOWN, SDLK_RETURN, 0); evento(SDL_KEYUP, SDLK_RETURN, 0);
+  CHECA(idiomasTeste && !passoIdiomaTeste && hub.volta == HB_LEGENDAS && hub.foco == HI_LEG, "held OK opens the language list without choosing");
+  tecla(SDLK_DELETE);
+  CHECA(!idiomasTeste && hub.pag == HB_LEGENDAS && hub.foco == HI_LEG, "Delete returns from languages to the same card");
+  tecla(SDLK_LEFT);
+  CHECA(idiomasTeste && passoIdiomaTeste == -1, "subtitle shortcut opens the adjacent language");
+  tecla(SDLK_RETURN);
+  CHECA(!idiomasTeste && hub.pag == HB_LEGENDAS && hub.foco == HI_LEG, "subtitle OK returns to the card");
+  tecla(SDLK_ESCAPE);
+  CHECA(aberta && hub.pag == HB_AUDIO && hub.foco == HI_IRLEG, "Back returns to the subtitles shortcut in audio");
+  tecla(SDLK_RETURN);
+  CHECA(hub.pag == HB_LEGENDAS, "the same shortcut can be opened again");
+  hubAtivarPt(HI_IRAUDIO, 0); tecla(SDLK_ESCAPE);
+  CHECA(!aberta, "Back at the root closes the sheet");
+  faixas_abrir_em(1); hubAtivarPt(HI_IRAUDIO, 0);
+  tecla(SDLK_RETURN); tecla(SDLK_ESCAPE);
+  CHECA(aberta && hub.pag == HB_AUDIO && hub.foco == HI_FAIXA, "Back first closes the audio list");
+  evento(SDL_KEYDOWN, SDLK_ESCAPE, 0); evento(SDL_KEYDOWN, SDLK_ESCAPE, 0); evento(SDL_KEYUP, SDLK_ESCAPE, 0);
+  CHECA(aberta && hub.pag == HB_LEGENDAS && hub.foco == HI_IRAUDIO, "held Back returns once to the audio shortcut in subtitles");
+  tecla(SDLK_ESCAPE);
+  CHECA(!aberta, "crossing sheets does not create a Back loop");
+  velocidadeTeste = velocidadeBloqueadaTeste = 1;
+  faixas_abrir_em(0); tecla(SDLK_DOWN);
+  CHECA(hub.foco != HI_FAIXA && hub.foco != HI_VEL, "Down skips disabled speed during passthrough");
+  hubAtivarPt(HI_VEL, 0);
+  CHECA(hub.foco != HI_VEL && !hub.regua, "pointer cannot open a disabled speed ruler");
+  tecla(SDLK_UP);
+  CHECA(hub.foco == HI_FAIXA, "Up also skips a disabled speed row");
+  tecla(SDLK_ESCAPE);
+  velocidadeTeste = velocidadeBloqueadaTeste = 0;
+  canalTv = 1; faixas_abrir_em(0);
+  CHECA(!hub.pag, "live channels keep the previous menu");
+  tecla(SDLK_ESCAPE); canalTv = 0;
+#ifdef NV_TOUCH_UI
+  mockMobile = 1; faixas_abrir_em(0);
+  CHECA(!hub.pag, "the mobile layout keeps the previous menu");
+  tecla(SDLK_ESCAPE); mockMobile = 0;
+#endif
+  osdNovoTeste = 0; escolhidoAudio = -1;
+  OK("TV cards, key repeats, explicit choice, pointer, Back, late and missing tracks");
+}
+
 int main(void) {
   setvbuf(stdout, NULL, _IOLBF, 0);
   seguir = getenv("FAIXAS_AUDIOEXT_SEGUIR") && getenv("FAIXAS_AUDIOEXT_SEGUIR")[0] == '1';
@@ -578,8 +712,65 @@ int main(void) {
   mk_faixa(1, "de", "ac3", 6);
   audioext_alvo("tt0120737");
   audioext_inicio_reproducao(curVideoUrl);
+  testarCartoesTv();
 
 #ifdef NV_ANDROID
+  /* The full set of five controls must fit, including when the audio delay
+   * experiment is available while playing a title with a second source. */
+  osdNovoTeste = velocidadeTeste = mockAtrasoSup = mockNoiteSup = mockVolumeSup = 1;
+  totalSources = 3;
+  faixas_abrir_em(0);
+  {
+    HubCel cells[HB_MAX]; float height, line;
+    int count = hubMontar(cells, &height, &line), seen[HI_N] = {0};
+    for (int j = 0; j < count; j++) seen[cells[j].id]++;
+    CHECA(seen[HI_VEL] == 1 && seen[HI_NOITE] == 1 && seen[HI_AATRASO] == 1 &&
+          seen[HI_OUTRA] == 1 && seen[HI_VOL] == 1, "five audio controls offered together, including volume");
+    CHECA(height + 64 <= 1018 && count <= HB_MAX, "audio sheet fits the safe area");
+    tecla(SDLK_DOWN); tecla(SDLK_RIGHT);
+    CHECA(hub.foco == HI_NOITE, "night mode next to speed");
+    tecla(SDLK_DOWN);
+    CHECA(hub.foco == HI_AATRASO && cells[hubAchar(cells, count)].r.w == 704, "full-width delay row");
+    tecla(SDLK_DOWN);
+    CHECA(hub.foco == HI_OUTRA, "another version below delay");
+    tecla(SDLK_RIGHT); tecla(SDLK_RETURN); tecla(SDLK_RIGHT);
+    CHECA(hub.regua == HI_VOL && mockVolume == 110, "volume preview is reachable beside another version");
+    tecla(SDLK_ESCAPE);
+    CHECA(!hub.regua && hub.foco == HI_VOL && mockVolume == 100, "Back restores volume without losing focus");
+    hubAtivarPt(HI_VOL, 0); hubRegClique(1, HI_VOL); hubRegClique(0, HI_VOL);
+    CHECA(!hub.regua && mockVolume == 110, "pointer confirms volume in the five-control sheet");
+    tecla(SDLK_ESCAPE);
+  }
+  mockNoiteSup = mockVolumeSup = 0; mockVolume = 100;
+  OK("TV sheet keeps all five audio controls and the volume ruler");
+  /* The new TV sheet lays out the delay card alone or next to speed. */
+  osdNovoTeste = 1; mockAtrasoSup = 1; totalSources = 1;
+  for (velocidadeTeste = 0; velocidadeTeste <= 1; velocidadeTeste++) {
+    faixas_abrir_em(0);
+    tecla(SDLK_DOWN);
+    if (velocidadeTeste) tecla(SDLK_RIGHT);
+    CHECA(hub.foco == HI_AATRASO, "delay reachable in either layout");
+    tecla(SDLK_RETURN);
+    CHECA(hub.regua == HI_AATRASO && !strcmp(hubTitulo(), "Atraso do áudio"), "OK opens audio ruler");
+    tecla(SDLK_RIGHT);
+    CHECA(mockAtrasoMs == 50, "preview +50 ms");
+    tecla(SDLK_LEFT); tecla(SDLK_LEFT); tecla(SDLK_RETURN);
+    CHECA(!hub.regua && mockAtrasoMs == -50 && hub.foco == HI_AATRASO, "OK keeps delay and focus");
+    tecla(SDLK_RETURN);
+    for (int j = 0; j < 103; j++) tecla(SDLK_RIGHT);
+    CHECA(mockAtrasoMs == 5000 && hubRegI() == hubRegN() - 1, "upper bound");
+    for (int j = 0; j < 205; j++) tecla(SDLK_LEFT);
+    CHECA(mockAtrasoMs == -5000 && !hubRegI(), "lower bound");
+    tecla(SDLK_ESCAPE);
+    CHECA(mockAtrasoMs == -50 && aberta && !hub.regua, "Back restores exact previous delay");
+    hubAtivarPt(HI_AATRASO, 0); hubRegClique(1, HI_AATRASO); hubRegClique(0, HI_AATRASO);
+    CHECA(mockAtrasoMs == 0 && !hub.regua, "pointer also adjusts and confirms");
+    tecla(SDLK_RETURN); mockAtrasoSup = 0; tecla(SDLK_RIGHT);
+    CHECA(!hub.regua && !mockAtrasoMs, "unsupported output closes the ruler safely");
+    tecla(SDLK_ESCAPE); mockAtrasoSup = 1;
+  }
+  osdNovoTeste = velocidadeTeste = mockAtrasoSup = 0;
+  OK("new TV audio delay ruler, preview, bounds, undo and output loss");
   /* 0. The setting is off out of the box: the switch is still on the sheet
    * while there are other sources, and OK on it turns the setting on. */
   mockExt = 0;
@@ -651,6 +842,16 @@ int main(void) {
     CHECA(strstr(lastToast, "Loading the audio of the other version") != NULL, "the pick says it is loading");
     OK("2. UP/DOWN walk the page and OK hands '%s' to audioext", quer); }
   audioext_tocando_definir(1);
+
+  { int antes = trocasAudio, mem = lembrancasAudio;
+    osdNovoTeste = 1; faixas_abrir_em(0);
+    tecla(SDLK_RETURN); tecla(SDLK_DOWN); tecla(SDLK_BACKSPACE);
+    CHECA(aberta && hub.opcao < 0 && trocasAudio == antes && lembrancasAudio == mem, "Back leaves the other version untouched");
+    tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+    CHECA(aberta && escolhidoAudio == 1 && trocasAudio == antes + 1 && lembrancasAudio == mem,
+          "the donor track switches without overriding the original file preference");
+    tecla(SDLK_ESCAPE); osdNovoTeste = 0;
+    OK("2b. the quick audio card preserves external audio and local memory"); }
 
   /* 3. The sync editor of the audio now playing. */
   faixas_abrir_em(0);
@@ -1032,6 +1233,41 @@ int main(void) {
           "position stays inside the sheet");
   }
   OK("10. style sheet geometry and D-pad at 100, 125 and 150 percent");
+#if TV_AUDIO
+  { GfxRect r = { 0, 0, ETV_W, 680 };
+    fontesImportadas = 20; anim_dt_quadro = 1.f / 60; anim_quadro_id++;
+    ctlSub = 12; etvAbriu(EST_FONTE); etvLista(EST_FONTE, r, 1, 0);
+    CHECA(etv.rol.pos == 7 && !etv.rol.vel, "font picker opens centered on the current font");
+    nAlvos = 0; ctlSub = 16; anim_quadro_id++; etvLista(EST_FONTE, r, 1, 1);
+    CHECA(etv.rol.pos > 7 && etv.rol.pos < 8 && etv.rol.vel > 0, "scroll starts in place");
+    CHECA(nAlvos == ETV_LIN_MAX + 1 && alvos[0].y == 14 && alvos[nAlvos - 1].y + alvos[nAlvos - 1].h == 14 + ETV_LIN_MAX * ETV_LIN_H,
+          "pointer hits stay inside the partially visible font rows");
+    ctlSub = 7; anim_quadro_id++; etvLista(EST_FONTE, r, 1, 0);
+    CHECA(etv.rol.vel < 0 && etv.rol.pos > 6, "reversal changes direction without a jump");
+    anim_politica_reduzida = 1; ctlSub = etvListaN(EST_FONTE) - 1;
+    anim_quadro_id++; etvLista(EST_FONTE, r, 1, 0);
+    CHECA(etv.rol.pos + ETV_LIN_MAX == ctlSub + 1 && !etv.rol.vel, "last font visible on the first reduced frame");
+    OK("10b. imported font list scroll and reduced motion"); }
+  { GfxRect r = { 0, 0, ETV_W, 284 };
+    player_leg_estilo()->tamanho = 120;
+    player_leg_estilo()->atrasoMs = 0;
+    for (int i = 0; i <= 7; i += 7) {
+      estAbrir(i); nAlvos = 0; etvRegua(i, r, 1, 1);
+      int valor = estLer(i);
+      CHECA(nAlvos == 3, "both chevrons and ruler have pointer targets");
+      for (int j = 0; j < 2; j++) {
+        PonteiroAlvo p = alvos[j];
+        CHECA(p.ativar == etvReguaClique && p.x + p.w / 2 == ETV_W / 2 + 160 * (2 * j - 1) &&
+              p.y + p.h / 2 == 46, "subtitle chevron and hit area match");
+        if (p.ativar) p.ativar(p.a, p.b);
+        CHECA(estLer(i) == (j ? valor : valor - EST_SL[i].toque), "one step per pointer click");
+      }
+      ctl = -1;
+      etvReguaClique(1, i);
+      CHECA(estLer(i) == valor, "ignore pointer after closing a ruler");
+    }
+    OK("10c. subtitle size and delay respond to both arrows"); }
+#endif
   if (!falhas) printf("faixas_audioext_tv [" VARIANTE "]: all checks passed\n");
   return falhas != 0;
 }

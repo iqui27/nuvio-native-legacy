@@ -66,8 +66,15 @@ static void auvFaixa(int i, GfxRect r, float dt, float a) {
   if (ativo) { ftv_icone("pl_check", dir - 26, yc, 26, f, 1, a); dir -= 42; }
   if (val[0]) dir -= ftv_texto(TXT_G22M, val, dir, yc, 220, 1, f, .86f, a) + 20;
   if (chave && txt_largura(TXT_G20M, sub) > dir - tx) {   // a explicacao cabe em duas linhas
-    int k = ftv_tinta(f);
-    ftv_texto(TXT_V2_LN, nome, tx, r.y + 20, dir - tx, 0, f, 1, a); txt_bloco_corta_bruto(TXT_G18M, sub, k, k, k, tx, r.y + 36, dir - tx, 22, .66f * a, 2); ftv_item_fim(); return;
+    float luz = anim_suave(f);
+    ftv_texto(TXT_V2_LN, nome, tx, r.y + 20, dir - tx, 0, f, 1, a);
+    // Duas tintas em cache, inclusive com fonte importada.
+    for (int j = 0; j < 2; j++) {
+      int k = ftv_tinta((float)j);
+      float op = j ? .74f * luz : .66f * (1 - luz);
+      if (op > .01f) txt_bloco_corta_bruto(TXT_G18M, sub, k, k, k, tx, r.y + 36, dir - tx, 22, op * a, 2);
+    }
+    ftv_item_fim(); return;
   }
   ftv_texto(TXT_V2_LN, nome, tx, sub[0] ? yc - 15 : yc, dir - tx, 0, f, 1, a);
   if (sub[0]) ftv_texto(TXT_G20M, sub, tx, yc + 17, dir - tx, 0, f, .66f, a);

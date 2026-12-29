@@ -62,7 +62,7 @@ typedef enum {
   PECA_ERRO
 } PecaResultado;
 
-// Chave digitada -> so [A-Za-z0-9_-]; uma linha torta nunca vira cabecalho.
+// Chave digitada -> so [A-Za-z0-9_.-]; uma linha torta nunca vira cabecalho.
 size_t peca_chave_limpar(const char *txt, char *dst, size_t tam);
 // Pedido do celular -> uma linha, sem controles, UTF-8 inteiro. Tamanho.
 size_t peca_pedido_limpar(const char *txt, char *dst, size_t tam);

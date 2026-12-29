@@ -32,6 +32,8 @@ typedef struct {
   char arquivo[512];
   char erroMsg[160];
   int nPartes;      // partes com dados em `arquivo`, para as achar sem o pendrive
+  int doArquivo;    // 1 = baixa do arquivo do canal, depois que o programa terminar
+  unsigned long long bytes; int durS, feitoS;   // so na consulta: o que ja chegou (feitoS 0 = nao se sabe)
 } DvrAgendamento;
 
 typedef struct {
@@ -65,6 +67,13 @@ int dvr_suportado(char *motivo, size_t n);
 int dvr_agendar(const char *canalId, const char *canalNome, const char *titulo,
                 time_t ini, time_t fim, int manterN);
 int dvr_cancelar(const char *canalId, time_t ini);
+// GUARDAR O QUE JA PASSOU (D-20, D-21): do arquivo do canal. Para um programa que ainda
+// vai passar (D-19), espera ele terminar.
+int dvr_guardar_arquivo(const char *canalId, const char *canalNome, const char *titulo, time_t ini, time_t fim);
+// O endereco do trecho no arquivo do canal, posto por app.c (guia_canal_arquivo_url).
+void dvr_definir_arquivo(int (*fn)(const char *canalId, time_t ini, time_t fim, int ts, char *url, size_t nu, char *cabs, size_t nc));
+// 1 = a conta esta em uso agora: nao comeca a baixar do arquivo (uma conexao so).
+void dvr_definir_ocupado(int (*fn)(const char *canalId));
 int dvr_agendado(const char *canalId, time_t ini);
 int dvr_smb_configurar(const char *host, const char *share, const char *user, const char *pass);
 int dvr_smb_definir_campo(int campo, const char *val);

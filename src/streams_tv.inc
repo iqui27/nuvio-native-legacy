@@ -70,10 +70,9 @@ static void fonTvEstado(const Stream *s, int i, float x, float yc, float f, floa
 }
 static void fonTvLinha(int i, GfxRect r, float f, float luz, float forca, float a, Uint32 agora) {
   const Stream *s = &lista[i];
-  float F = anim_clamp(f, 0, 1), cur, com, q = a * forca, tr = r.x + r.w - 22, tx = r.x + 22, w;
+  float cur, com, q = a * forca, tr = r.x + r.w - 22, tx = r.x + 22, w;
   char gb[24] = "", b[400], prov[180], idi[200], nt[80]; const char *nota = fonTvNota(i, nt, sizeof nt);
-  int claro = luz > .5f;
-  float fc = claro ? 1.0f : 0.0f;
+  float fc = anim_clamp(luz, 0, 1);
   if (s->naoVideo || (!canalFolha && stream_vod_falhou_ha(i) >= 0)) q *= .62f;
   ftv_viva_luz(r, luz, a); ftv_viva_textos(f, &cur, &com);
   formatarGBFonte(s, gb, sizeof gb); if (gb[0]) snprintf(gb + strlen(gb), sizeof gb - strlen(gb), " GB");
@@ -90,6 +89,7 @@ static void fonTvLinha(int i, GfxRect r, float f, float luz, float forca, float 
   }
   if (com > .01f) {
     float k = q * com, y = r.y + 10 * (1 - com), x; char nome[96], ep[64] = "", rs[16], fx[16], f1[160], f2[128]; int hd; StreamfitResultado fr; StreamfitClasse cl;
+    GfxRecorteAnt conteudo = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
     // 1. o que esta fonte e para a pessoa; sem nada a dizer, o nome do conteudo
     x = tx;
     if (i == atual) { gfx_sobre_claro = 0; for (int j = 0; j < 4; j++) { float hb = tocandoAlt(j, agora), t = ftv_tinta(fc) / 255.0f; gfx_cor((GfxRect){ x + j * 6, y + 36 - hb, 3.5f, hb }, 1.75f / hb, t, t, t, k); } x += 34; }
@@ -121,6 +121,7 @@ static void fonTvLinha(int i, GfxRect r, float f, float luz, float forca, float 
     snprintf(b, sizeof b, "%.390s", arquivoDa(s)[0] ? arquivoDa(s) : s->rotulo); for (char *p = b; *p; p++) if ((unsigned char)*p < 32) *p = ' ';
     if (b[0]) ftv_texto(TXT_G18M, b, tx, y + 157, r.w - 44 - (w > 0 ? w + 24 : 0), 0, fc, .66f, k);
     else if (!(w > 0) && f1[0]) ftv_texto(TXT_G18M, f1, tx, y + 157, r.w - 44, 0, fc, .66f, k);
+    gfx_recorte_voltar(conteudo);
   }
 }
 // Cabecalho de grupo: "4K HDR" a esquerda, quantas fontes a direita.
@@ -167,14 +168,14 @@ static void fonTvPrimeira(TxtEstilo e, const char *s, float x, float yc, float m
 static void fonTvAddon(int i, GfxRect r, float f, float forca, float a, Uint32 agora) {
   const Stream *s = &lista[i];
   int todo = ajustes_fonte_texto_completo(), c, cd;
-  float F = anim_clamp(f, 0, 1), cur, com, tr = r.x + r.w - 22, tx = r.x + 22, fc = F > .5f ? 1.0f : 0.0f, q = a * forca, topo = FOLHA_TOPO - 1.0f;
+  float F = anim_clamp(f, 0, 1), cur, com, tr = r.x + r.w - 22, tx = r.x + 22, fc = F, q = a * forca, topo = FOLHA_TOPO - 1.0f;
   char gb[24] = "", prov[180], nt[80]; const char *nota = fonTvNota(i, nt, sizeof nt);
   if (s->naoVideo || (!canalFolha && stream_vod_falhou_ha(i) >= 0)) q *= .62f;
   ftv_viva_luz(r, f, a);
   if (todo) { cur = 0; com = 1; if (F < 1) gfx_cor(r, 24.0f / r.h, 1, 1, 1, .045f * a * (1 - F)); } else ftv_viva_textos(f, &cur, &com);
   formatarGBFonte(s, gb, sizeof gb); if (gb[0]) snprintf(gb + strlen(gb), sizeof gb - strlen(gb), " GB");
   fonTvProvedor(s, prov, sizeof prov);
-  c = fc > 0 && ajustes_player_foco != 2 ? 11 : 243; cd = c == 11 ? 62 : 186;
+  c = fc > .5f && ajustes_player_foco != 2 ? 11 : 243; cd = c == 11 ? 62 : 186;
   if (cur > .01f) {   // duas linhas: o que passa delas fica para o foco
     float k = q * cur, w = ftv_texto(TXT_V2_LN_B, gb, tr, r.y + 24, 200, 1, 0, 1, k), w2 = ftv_texto(TXT_G18M, nota[0] ? nota : prov, tr, r.y + 53, 280, 1, 0, .74f, k), m = r.w - 70 - fmaxf(w, w2);
     fonTvPrimeira(TXT_G22M, s->rotulo, tx, r.y + 24, m, 243, k); fonTvPrimeira(TXT_G18M, s->descricao, tx, r.y + 53, m, 168, k);

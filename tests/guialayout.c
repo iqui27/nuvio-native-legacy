@@ -97,7 +97,7 @@ int main(void){
   gv_lin=0;
   /* Source filtering and EPG health via Options sheet. */
   gv_zone=5;focus=1105;gv_activate();
-  CHECK(!strcmp(screen,"opcoes")&&focus==5100,"Options pill opens Options sheet");
+  CHECK(!strcmp(screen,"opcoes")&&focus==5120,"Options pill opens Options sheet");
   focus=GD_OP_FONTE_ID+0;gv_activate();
   CHECK(!strcmp(screen,"grade")&&gv_match==11&&!strcmp(gv_focus()->id,"a"),"first source filters channels");
   gv_zone=5;focus=1105;gv_activate();
@@ -107,8 +107,10 @@ int main(void){
   focus=5100;gv_activate();
   CHECK(!gv_fonte[0]&&gv_match==12,"All live restores both sources");
   gv_zone=5;focus=1105;gv_activate();
-  focus=5130;gv_activate();CHECK(!strcmp(screen,"epg-saude"),"Options EPG row opens health sheet");
-  gv_voltar();CHECK(!strcmp(screen,"opcoes"),"Back from EPG restores Options sheet");
+  focus=5110;gv_activate();CHECK(!strcmp(screen,"opcoes")&&gd_op_sub==5110&&focus==5128,"height choice opens inside Options on the current value");
+  focus=5129;gv_activate();CHECK(gd_doca_alta&&!gd_op_sub&&focus==5110,"choosing applies at once and returns to the row");
+  gv_activate();focus=5128;gv_activate();CHECK(!gd_doca_alta,"height goes back to low");
+  focus=5121;gv_activate();gv_voltar();CHECK(!strcmp(screen,"opcoes")&&!gd_op_sub&&focus==5121,"Back closes the choice, not Options");
   gv_voltar();CHECK(!strcmp(screen,"grade"),"Back from Options restores Grade");
   GfxRect pv=gv_preview_rect();
   CHECK(pv.x==0&&pv.y==0&&pv.w==NV_TELA_W&&pv.h==NV_TELA_H,"dock preview covers full 1080p frame");

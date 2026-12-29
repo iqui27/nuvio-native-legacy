@@ -878,9 +878,24 @@ static void eventoAmigos(SDL_Keycode k, int ok, int voltar) {
 }
 
 // ------------------------------------------------------------------- o conjunto
-static void pmCena(float a) {
+static const char *pmCenaUrl(void) {
   const char *url = PM.cenaUrl;
-  if (pagAtual == 3) url = pmAmigosCena();
-  else if (pagAtual || pmVazio() || estado == PERFIL_ESTADO_CARREGANDO) url = "";
-  f07_cena_desenhar(&PM.cena, url, 1.0f, PM.dt, a);
+  if (pagAtual == 3) return pmAmigosCena();
+  if (pagAtual || pmVazio() || estado == PERFIL_ESTADO_CARREGANDO) return "";
+  return url;
+}
+
+// So vale pular o fundo quando a arte cobre cada pixel com alfa efetivamente 1.
+// 0.999999 e o primeiro degrau de float abaixo de 1 na entrada assentada: a
+// parcela do fundo fica abaixo de 0,0001 nivel de 8 bits; menos que isso ja
+// deixaria o social aparecer por tras dela.
+static int pmCenaCobreTela(float a) {
+  const F07Cena *c = &PM.cena;
+  const char *url = pmCenaUrl();
+  return url[0] && a >= 0.999999f && gfx_opacidade_grupo == 1.0f && gfx_desliza_atual == 0.0f &&
+         c->k.x == 1.0f && c->k.v == 0.0f && !strcmp(url, c->url[c->vez]) && tex_obter_hero(url) != 0;
+}
+
+static void pmCena(float a) {
+  f07_cena_desenhar(&PM.cena, pmCenaUrl(), 1.0f, PM.dt, a);
 }
