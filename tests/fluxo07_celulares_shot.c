@@ -399,8 +399,13 @@ static void verificar_marcos(Fluxo00Shot s, int red) {
       if (r == VENCER && i >= 0) assert(nQr == 1 && fabsf(alfaQr - .18f) < .001f);
       if (r == ANTES_M) assert(U.parAnt.estado == COMP_PAR_PRONTO && U.parInfo.estado == COMP_PAR_RECUSADO);
       if (r == PERMITIR && i >= 0) assert(focoProntoY > 0 && placaFoco.y == focoProntoY);
-      if (r == CONECTAR && i == 0)
-        assert(fabsf(placaFoco.x - (NV_CP_TXT_X + NV_SP_ICON_LABEL + (red ? 0 : NV_MOTION_ENTER_DY))) < 1);
+      if (r == CONECTAR && i == 0) {
+        /* pn_maior abre a aba fina 3 px para a esquerda por intensidade de foco;
+         * a placa observada não começa no x do texto. */
+        float fFoco = (placaFoco.h - PN_FINO_H) / 4.0f;
+        float esperado = NV_CP_TXT_X + (red ? 0 : NV_MOTION_ENTER_DY) - 3.0f * fFoco;
+        assert(fabsf(placaFoco.x - esperado) < 1);
+      }
       if (i == 0 && r != VOLTAR) assert(U.t8Mfeito && t8_entrada() == 0);
       ant = t;
     }
