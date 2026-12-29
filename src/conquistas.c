@@ -15,6 +15,7 @@
 #include "artemetahub.h"
 #include "catalogo.h"
 #include "tex_cache.h"
+#include "corviva.h"
 #include "padrao_nuvio.h"
 #include "focovivo.h"
 #include "ajustes.h"
@@ -167,6 +168,7 @@ enum {
   B_PAPEL_MUS,
   B_PAPEL_FOT,
   C_CARD0 = 100,   // 100..117 (os 18 cristais)
+  C_BTN0 = 120,    // 120..121 (botoes do cristal escolhido)
   K_ITEM0 = 150,   // 150..197 (Todas as jornadas)
   B_TECLA0 = 250,
   B_PESSOA0 = 300,
@@ -182,7 +184,7 @@ typedef uint32_t Tinta;
 static int aberto, view, hubSub = HUB_CONQUISTAS, foco;
 static int jorVoltaVista = -1;        // de onde a jornada foi aberta: -1 fecha, V_HUB volta aos cristais
 static float entrada;
-static float focos[MAX_FOCOS];
+static float focos[MAX_FOCOS], focosV[MAX_FOCOS];
 
 static int jornada_sob_pergunta(void) {
   return view == V_JDET && (travaui_foco_espera() || travaui_foco_origem());
@@ -635,10 +637,8 @@ static Tinta tinta_foco(void) {
 // Botao (sel 0) ou aba (T_ABA0..): a placa do padrao. Devolve a tinta do texto.
 static Tinta capsula(GfxRect r, int id, int sel, float a) {
   float f = qf(id);
-  Tinta repouso = id == B_SW_PARAR ? NV_C_STATUS_RED : !sel && id == B_FIL_FALTA ? SEC : PRI;
-  if (id >= T_ABA0 && id < T_ABA0 + 8) pn_aba(pn_maior(r, 3, 2, f), sel, f, a);
-  else pn_placa(pn_maior(r, 4, 2, f), r.h, sel, f, a);
-  return pn_tinta(repouso, f);
+  pn_material(pn_maior(r, 4, 2, f), 0, (float)sel, f, a);
+  return pn_tinta_botao(PRI, f);
 }
 
 static void foto(GfxRect r, const char *url, float raio, float a) {
@@ -749,6 +749,7 @@ static int adiar_foco_trava(Item item) {
 static int alvo_nivel(const CqEntrada *e, int n);
 static void busca_abrir(int volta);
 static int pesPapel[];
+#include "jornadatexto.h"
 #include "jornada.inc"
 #include "cristaisui.inc"
 
@@ -760,6 +761,7 @@ static void ui_chave(int id, char *s, size_t tam) {
   else if (id == B_JOR_NOVA) snprintf(s, tam, "acao:todas");
   else if (id >= T_ABA0 && id < T_ABA0 + CF_N) snprintf(s, tam, "todas:filtro:%d", id - T_ABA0);
   else if (id >= B_PAPEL_DIR && id <= B_PAPEL_FOT) snprintf(s, tam, "papel:%d", id - B_PAPEL_DIR);
+  else if (id >= C_BTN0 && id < C_BTN0 + 2) snprintf(s, tam, "cristal:botao:%d", id - C_BTN0);
   else if (id >= C_CARD0 && id < C_CARD0 + CR_N) snprintf(s, tam, "cristal:%s:%d", familias[(id - C_CARD0) / 3], (id - C_CARD0) % 3);
   else if (id >= K_ITEM0 && id < K_ITEM0 + catNVis) {
     CacaTrilha t;
@@ -1050,6 +1052,8 @@ void conquistas_desenhar(Uint32 agora) {
   snprintf((it)->titulo, sizeof (it)->titulo, i18n("%d conquistas novas"), (it)->n); } while (0)
 #include "celebracao.inc"
 
+int conquistas_toque_proprio(void) { return aberto && view == V_JDET; }
+
 void conquistas_atualizar(float dt, Uint32 agora) {
   int red = ajustes_animacoes_reduzidas();
   celPasso(dt);
@@ -1064,7 +1068,7 @@ void conquistas_atualizar(float dt, Uint32 agora) {
   }
   for (int i = 0; i < MAX_FOCOS; i++) {
     float ativo = (float)(aberto && !pn_fora && foco == i);
-    focos[i] = red ? ativo : anim_mola(focos[i], ativo, dt, ativo > 0 ? NV_MOLA_FOCO : NV_MOLA_DESFOCO);
+    focos[i] = red ? ativo : pn_anda(&focosV[i], focos[i], ativo, dt);
   }
   if (view == V_JDET) jor_passo(dt, red);
   ui_passo(f07_dt(dt), red, agora);

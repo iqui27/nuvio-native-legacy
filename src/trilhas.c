@@ -5,12 +5,21 @@
 #include "botoes.h"
 #include "catalogo.h"
 #include "conquistasdados.h"
+#include "corviva.h"
 #include "idioma.h"
-#include "plrui.h"
 #include "ponteiro.h"
 #include "tex_cache.h"
 #include "text.h"
 #include "visto.h"
+#include "jornadatexto.h"
+#include "padrao_nuvio.h"
+// Testes que ligam so esta tela.
+__attribute__((weak)) int diario_n_titulos(int perfil) { (void)perfil; return 0; }
+__attribute__((weak)) int diario_titulo_i(int perfil, int i, DiarioTitulo *t) { (void)perfil; (void)i; (void)t; return 0; }
+__attribute__((weak)) unsigned diario_geracao(int perfil) { (void)perfil; return 0; }
+__attribute__((weak)) int diario_nome(const char *id, char *t, size_t tt, int *ano, char *p, size_t tp) { (void)id; (void)t; (void)tt; (void)ano; (void)p; (void)tp; return 0; }
+__attribute__((weak)) const char *nota_filme(const char *imdb, int campo) { (void)imdb; (void)campo; return 0; }
+__attribute__((weak)) const NotaFicha *nota_filme_ficha(const char *imdb) { (void)imdb; return 0; }
 #define NV_ESCALA_TELA_ATIVA
 #include "escala.h"
 #include <stdio.h>
@@ -18,10 +27,10 @@
 
 #define Q_W 1920.0f
 #define Q_H 1080.0f
-#define MG 148.0f
-#define CARD_W 202.0f
-#define GAP 30.0f
-#define VISIVEIS 7
+#define MG 96.0f
+#define CARD_W 136.0f
+#define PASSO_X 350.0f       // cartaz e, ao lado, por que ele esta na lista
+#define VISIVEIS 5
 
 enum { B_VOLTAR = 1, B_RETOMAR, B_BADGE, B_VER, B_VISTO, P_PASSO0 = 100 };
 static int aberto, foco, passo, primeiro, nvistos, pedidoTitulo, quer, sobreTitulo;
@@ -112,32 +121,38 @@ void trilhas_evento(const SDL_Event *e) {
   if (foco >= P_PASSO0) {
     if (k == SDLK_LEFT && passo > 0) passo--;
     else if (k == SDLK_RIGHT && passo + 1 < tr->n) passo++;
-    else if (k == SDLK_UP) { foco = B_RETOMAR; return; }
-    else if (k == SDLK_DOWN) { foco = B_VER; return; }
+    else if (k == SDLK_UP) { foco = B_VER; return; }
     foco = P_PASSO0 + passo; enquadrar(); return;
   }
-  if ((k == SDLK_UP && foco >= B_VER) || (k == SDLK_DOWN && foco <= B_BADGE)) {
-    foco = P_PASSO0 + passo; return;
-  }
-  if (k == SDLK_LEFT) {
-    if (foco == B_VISTO) foco = B_VER;
-    else if (foco == B_BADGE) foco = B_RETOMAR;
-    else if (foco == B_RETOMAR) foco = B_VOLTAR;
-  } else if (k == SDLK_RIGHT) {
-    if (foco == B_VER) foco = B_VISTO;
-    else if (foco == B_VOLTAR) foco = B_RETOMAR;
-    else if (foco == B_RETOMAR) foco = B_BADGE;
-  }
+  if (k == SDLK_DOWN) { foco = P_PASSO0 + passo; return; }
+  static const int LINHA[] = {B_VER, B_VISTO, B_RETOMAR, B_BADGE};
+  int i = 0;
+  while (i < 3 && LINHA[i] != foco) i++;
+  if (k == SDLK_LEFT && i > 0) foco = LINHA[i - 1];
+  else if (k == SDLK_RIGHT && i < 3) foco = LINHA[i + 1];
 }
 static GfxRect em(float x, float y, float w, float h) { return (GfxRect){ox+x,oy+y,w,h}; }
-static void texto(TxtEstilo est, const char *s, float x, float y, float w, int tom) {
-  TxtLinha l = txt_linha_corta(est, s, tom, tom, tom, 255, w);
-  txt_desenhar(l, ox+x, oy+y);
+static void texto(TxtEstilo est, const char *s, float x, float y, float w, unsigned tok) {
+  TxtLinha l = txt_linha_corta_bruta(est, s, 255, 255, 255, 255, w);
+  txt_desenhar_tom(l, ox+x, oy+y, GFX_TOK_RGB(tok), GFX_TOK_A(tok));
 }
 static void alvo(GfxRect r, int id) { ponteiro_alvo(r.x,r.y,r.w,r.h,focar,ativar,id,0); }
-static void botao(float x, float y, const char *rotulo, const char *icone, int id) {
-  float w = plrui_botao(x+ox,y+oy,rotulo,icone,foco == id,1);
-  alvo(em(x,y,w,60),id);
+static float botao(float x, float y, const char *rotulo, const char *icone, int id) {
+  float f = pn_vivo(&foco, id, foco == id);
+  GfxRect r = em(x, y, id == B_VER ? pn_botao_w(rotulo, icone) : pn_abre_w(rotulo, icone, PN_ACAO_H, f), PN_ACAO_H);
+  if (id == B_VER) pn_botao(r, rotulo, icone, f, 1); else pn_abre(r, rotulo, icone, f, 1);
+  alvo(r, id);
+  return x + r.w + 12;
+}
+static unsigned assina(void) {
+  float c[3];
+  ajustes_acento(&c[0], &c[1], &c[2]);
+  for (int i = 0; i < 3; i++) c[i] += (1 - c[i]) * .42f;
+  return pn_rgb(c, 255);
+}
+static void razao(const char *nome, const char *s, float y) {
+  texto(PN_TXT(BODY_L_STRONG), nome, 436, y, 700, assina());
+  txt_bloco_corta_bruto(PN_TXT(BODY_L), s, GFX_TOK_BYTES(NV_C_GLASS_FG), ox + 436, oy + y + 32, 660, 30, .88f, 3);
 }
 int trilhas_poster(const CqPasso *p, char *url, size_t tam) {
   CatItem ci={0};
@@ -148,67 +163,85 @@ int trilhas_poster(const CqPasso *p, char *url, size_t tam) {
   snprintf(url,tam,"%s",ci.poster);
   return url[0]!=0;
 }
+static void arte(GfxRect r, const char *url, float a) {
+  GLuint t = url[0] ? tex_obter_larg(url, r.w) : 0;
+  float raio = pn_cartaz_raio(r.w) / r.h;
+  gfx_cor(r, raio, GFX_TOK_RGB(NV_C_SOLID_INFO), 1);
+  if (!t) { float l = r.w * .3f; gfx_icone((GfxRect){r.x + (r.w - l) * .5f, r.y + (r.h - l) * .5f, l, l}, "aj_clapperboard", .45f, .47f, .50f, 1); return; }
+  gfx_tex_aspect_atual = tex_aspecto(url);
+  gfx_rect(r, t, GFX_ARTE_M6, 0, 0, 0, raio, 1, 1, 1, a);
+  gfx_tex_aspect_atual = 0;
+}
 static void cartao(int i) {
   const CqPasso *p = &tr->p[i];
-  float x = MG + 12 + (i-primeiro)*(CARD_W+GAP);
-  float cr,cg,cb;
-  ajustes_acento(&cr,&cg,&cb);
-  GfxRect d=em(x+(CARD_W-44)/2,330,44,44), r=em(x,390,CARD_W,294);
-  gfx_cor(d,.5f, visto[i]?cr:.09f,visto[i]?cg:.09f,visto[i]?cb:.10f,1);
-  if (visto[i]) {
-    float r,g,b;
-    float tinta = ajustes_acento_tinta(&r,&g,&b);
-    gfx_icone((GfxRect){d.x+10,d.y+10,24,24},"aj_check",tinta,tinta,tinta,1);
-  }
-  else { char b[12]; snprintf(b,sizeof b,"%d",i+1); texto(TXT_ILHA_NOME,b,x+(CARD_W-24)/2,338,40,230); }
-  if (foco == P_PASSO0+i) plrui_linha_foco((GfxRect){r.x-8,r.y-8,r.w+16,r.h+16},18,1);
-  char url[NV_ARTE_URL_MAX];
-  trilhas_poster(p,url,sizeof url);
-  GLuint tex=tex_obter_larg(url,CARD_W);
-  if (tex) gfx_rect(r,tex,GFX_CARD,0,0,0,12/r.h,1,1,1,1);
-  else {
-    gfx_cor(r,12/r.h,.071f,.075f,.086f,1);
-    gfx_icone((GfxRect){r.x+63,r.y+82,48,48},"aj_clapperboard",.45f,.47f,.50f,1);
-  }
-  texto(TXT_ILHA_SUB,p->titulo,x,688,CARD_W, visto[i]?160:239);
-  char ano[12]; snprintf(ano,sizeof ano,"%d",p->ano);
-  texto(TXT_V2_18,ano,x,718,CARD_W,150);
-  alvo(r,P_PASSO0+i);
+  float x = MG + (i - primeiro) * PASSO_X, f = pn_vivo(&passo, i, foco == P_PASSO0 + i);
+  GfxRect r = em(x, 756, CARD_W, CARD_W * 1.5f), g = pn_maior(r, 7, 10.5f, f);
+  char url[NV_ARTE_URL_MAX], b[24];
+  trilhas_poster(p, url, sizeof url);
+  gfx_sombra_caixa_sob(g, pn_cartaz_raio(g.w), 0, 6 + 12 * f, 16 + 22 * f, NV_C_PN_SOMBRA_LARGA, .5f + .5f * pn_luz(f));
+  if (f > .004f) { GfxRect fio = pn_maior(g, 2, 2, 1); gfx_cor(fio, (pn_cartaz_raio(g.w) + 2) / fio.h, 1, 1, 1, .85f * pn_luz(f)); }
+  arte(g, url, visto[i] || i == passo ? 1 : .62f);
+  float tx = x + CARD_W + 18, w = PASSO_X - CARD_W - 40;
+  float y = 760 + txt_bloco_corta_bruto(PN_TXT(BODY_L_STRONG), p->titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), ox + tx, oy + 760, w, 27, .72f + .28f * pn_luz(f), 3);
+  snprintf(b, sizeof b, "%d", p->ano);
+  texto(PN_TXT(LABEL_S), b, tx, y + 4, w, NV_C_GLASS_FG_66);
+  if (visto[i]) { unsigned c = assina(); gfx_icone(em(tx, y + 34, 20, 20), "aj_check", GFX_TOK_RGB(c), 1); }
+  alvo(r, P_PASSO0 + i);
 }
 void trilhas_desenhar(Uint32 agora) {
   (void)agora;
   if (!aberto || !tr) return;
+  const CqPasso *p = &tr->p[passo];
+  char url[NV_ARTE_URL_MAX], b[320];
+  int internacional = strcmp(tr->id, "oscar-melhor-filme") != 0;
   ESCALA_REAL_INI();
   ox=(NV_TELA_W-Q_W)*.5f; oy=(NV_TELA_H-Q_H)*.5f;
-  gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,.051f,.051f,.051f,1);
-  botao(MG,32,i18n("Voltar"),"aj_corner-up-left",B_VOLTAR);
-  texto(TXT_V2_KICK,i18n("Biblioteca › Trilhas"),MG,118,1100,150);
-  const char *nome = !strcmp(tr->id,"oscar-melhor-filme") ? i18n("Os vencedores do Oscar de Melhor Filme") : i18n("Oscar de Melhor Filme Internacional");
-  texto(TXT_V2_TIT,nome,MG,154,1624,243);
-  texto(TXT_V2_24,i18n("Em ordem cronológica"),MG,222,1000,186);
-  botao(1250,256,i18n("CONTINUAR"),"aj_play",B_RETOMAR);
-  botao(1510,256,i18n("Ver o emblema"),"aj_star",B_BADGE);
-  gfx_cor(em(MG+12,351,1590,3),0,1,1,1,.12f);
+  gfx_cor((GfxRect){0,0,NV_TELA_W,NV_TELA_H},0,GFX_TOK_RGB(ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL),1);
+  snprintf(b, sizeof b, "https://images.metahub.space/background/medium/%s/img", p->imdb);
+  corviva_definir(b, CORVIVA_DETALHE);         // o botao em foco leva a cor da cena
+  GLuint cena = tex_obter_hero(b);
+  if (cena) {
+    static const float LP[] = {0, .45f, 1}, PP[] = {0, .62f, 1};
+    unsigned base = (ajustes_vidro() ? NV_C_BG : NV_C_BG_NEUTRAL) & ~255u;
+    const unsigned lado[3] = {base | 242, base | 200, base | 70}, pe[3] = {base | 110, base | 235, base | 255};
+    GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+    gfx_tex_aspect_atual = tex_aspecto(b);
+    gfx_rect(tela, cena, GFX_ARTE_M6, 0, 0, 0, 0, 1, 1, 1, 1);
+    gfx_tex_aspect_atual = 0;
+    gfx_degrade(tela, 0, 1, 3, LP, lado);
+    gfx_degrade(tela, 0, 0, 3, PP, pe);
+  }
+  const char *nome = internacional ? i18n("Oscar de Melhor Filme Internacional") : i18n("Os vencedores do Oscar de Melhor Filme");
+  TxtEstilo hero = F00_TXT(DISPLAY);              // o nome grande e o do filme
+  texto(hero, nome, MG, 52, 1200, NV_C_GLASS_FG);
+  snprintf(b, sizeof b, i18n("%d de %d vistos"), nvistos, tr->n);
+  texto(PN_TXT(BODY_L), b, MG + fminf(1200, (float)txt_largura(hero, nome)) + 22, 68, 360, NV_C_GLASS_FG_66);
+  texto(PN_TXT(SECTION), jortxt_jornada(CACA_TRILHA, 0, tr->id), MG, 110, 1400, NV_C_GLASS_FG_66);
+
+  // O filme escolhido: o que e, por que esta aqui e o que ele tem com a pessoa.
+  trilhas_poster(p, url, sizeof url);
+  arte(em(MG, 196, 300, 450), url, 1);
+  texto(F00_TXT(HERO), p->titulo, 436, 190, 1100, NV_C_GLASS_FG);
+  const NotaFicha *c = nota_filme_ficha(p->imdb);
+  snprintf(b, sizeof b, i18n("Filme %d de %d"), passo + 1, tr->n);
+  snprintf(b + strlen(b), sizeof b - strlen(b), " · %d%s%s", p->ano, c && c->direcao[0] ? " · " : "", c ? c->direcao : "");
+  if (c && c->minutos) snprintf(b + strlen(b), sizeof b - strlen(b), " · %d h %02d", c->minutos / 60, c->minutos % 60);
+  texto(PN_TXT(SECTION), b, 436, 260, 1100, NV_C_GLASS_FG_66);
+  const char *por = jortxt_porque(tr->id, p->imdb), *voce = jortxt_para_voce(p->imdb);
+  float y = 318;
+  if (por) { razao(i18n("Por que está aqui"), por, y); y += 140; }
+  if (!voce && nota_filme(p->imdb, NOTA_ANTES)) razao(i18n("Bom saber"), nota_filme(p->imdb, NOTA_ANTES), y);
+  else if (voce) razao(i18n("Para você"), voce, y);
+  float x = botao(436, 590, i18n("Assistir"), "aj_play", B_VER);
+  x = botao(x, 590, i18n(visto[passo] ? "Desmarcar como assistido" : "Marcar como visto"), "aj_check", B_VISTO);
+  x = botao(x, 590, i18n("Próximo não visto"), "aj_arrow-right", B_RETOMAR);
+  botao(x, 590, i18n("Ver o cristal"), "aj_award", B_BADGE);
+
   for (int i=primeiro;i<tr->n && i<primeiro+VISIVEIS;i++) cartao(i);
-  // Warm the next row after visible requests in the bounded async queue.
+  // Aquece os proximos cartazes depois dos visiveis.
   for (int i=primeiro+VISIVEIS;i<tr->n && i<primeiro+VISIVEIS+3;i++) {
-    char url[NV_ARTE_URL_MAX];
     trilhas_poster(&tr->p[i],url,sizeof url);
     tex_obter_larg(url,CARD_W);
   }
-  GfxRect sobre=em(1348,766,424,266), painel=em(MG,766,1168,266);
-  plrui_material_plano(painel,28,1); plrui_material_plano(sobre,28,1);
-  const CqPasso *p=&tr->p[passo]; char b[256];
-  snprintf(b,sizeof b,i18n("Passo %d · %s · %d"),passo+1,p->titulo,p->ano);
-  texto(TXT_V2_KICK,b,MG+28,792,1110,186);
-  txt_bloco_corta(TXT_V2_24,i18n("Filme que você já viu antes de abrir a trilha conta para os níveis 1 a 4."),
-      186,192,204,ox+MG+28,oy+838,1110,30,1,2);
-  botao(MG+28,946,i18n("Reproduzir"),"aj_play",B_VER);
-  botao(MG+300,946,i18n(visto[passo]?"Desmarcar como assistido":"Marcar como visto"),"aj_check",B_VISTO);
-  texto(TXT_V2_KICK,i18n("Como conta"),1376,792,368,186);
-  snprintf(b,sizeof b,i18n("%d de %d filmes vistos"),nvistos,tr->n);
-  texto(TXT_V2_24,b,1376,838,368,239);
-  snprintf(b,sizeof b,i18n("Em andamento · nível %d de 5"),cqregra_nivel(nvistos,tr->n,0));
-  texto(TXT_V2_24,b,1376,884,368,186);
   ESCALA_REAL_FIM();
 }

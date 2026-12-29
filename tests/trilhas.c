@@ -31,8 +31,12 @@ int main(void) {
   assert(!cqd_trilhas_de("tt0018578", "series", NULL, 0));
   const CqTrilha *oscar=cqd_trilha_buscar("oscar-melhor-filme");
   for(int i=0;i<oscar->n;i++) { char url[512]; assert(trilhas_poster(&oscar->p[i],url,sizeof url)); assert(strstr(url,oscar->p[i].imdb)); }
-  tecla_trilha(SDLK_UP); assert(trilhas_foco()==2);
-  tecla_trilha(SDLK_UP); assert(trilhas_foco()==2);
+  // Os botoes ficam acima da fileira: assistir, visto, proximo, cristal.
+  tecla_trilha(SDLK_UP); assert(trilhas_foco()==4);
+  tecla_trilha(SDLK_UP); assert(trilhas_foco()==4);
+  tecla_trilha(SDLK_RIGHT); assert(trilhas_foco()==5);
+  tecla_trilha(SDLK_RIGHT); assert(trilhas_foco()==2);
+  tecla_trilha(SDLK_RIGHT); assert(trilhas_foco()==3);
   tecla_trilha(SDLK_RIGHT); assert(trilhas_foco()==3);
   tecla_trilha(SDLK_RETURN);
   char chave[CQ_CHAVE_MAX + 1];
@@ -42,14 +46,14 @@ int main(void) {
   assert(conquistas_abrir_trilha(chave));
   tecla_trilha(SDLK_UP);
   tecla_trilha(SDLK_RIGHT);
-  tecla_trilha(SDLK_LEFT); assert(trilhas_foco()==2);
-  tecla_trilha(SDLK_LEFT); assert(trilhas_foco()==1);
+  tecla_trilha(SDLK_LEFT); assert(trilhas_foco()==4);
+  tecla_trilha(SDLK_LEFT); assert(trilhas_foco()==4);
   tecla_trilha(SDLK_RIGHT); tecla_trilha(SDLK_DOWN); assert(trilhas_foco()==100);
   for(int i=0;i<97;i++) { tecla_trilha(SDLK_RIGHT); assert(trilhas_passo()==i+1); }
   for(int i=97;i>0;i--) tecla_trilha(SDLK_LEFT);
-  tecla_trilha(SDLK_DOWN); assert(trilhas_foco()==4);
-  tecla_trilha(SDLK_RIGHT); assert(trilhas_foco()==5);
-  tecla_trilha(SDLK_LEFT); tecla_trilha(SDLK_UP); assert(trilhas_foco()==100);
+  tecla_trilha(SDLK_DOWN); assert(trilhas_foco()==100);
+  tecla_trilha(SDLK_UP); tecla_trilha(SDLK_RIGHT); assert(trilhas_foco()==5);
+  tecla_trilha(SDLK_LEFT); tecla_trilha(SDLK_DOWN); assert(trilhas_foco()==100);
   tecla_trilha(SDLK_ESCAPE);
   cqd_concluir_local("tt0018578");
   cat_historico_definir_id("tt0019729", "movie", 1);
@@ -61,21 +65,21 @@ int main(void) {
   assert(!trilhas_pediu_titulo(&p));
   trilhas_voltar_do_titulo();
   assert(trilhas_aberta() && trilhas_passo() == 2);
-  tecla_trilha(SDLK_DOWN); tecla_trilha(SDLK_RIGHT); tecla_trilha(SDLK_RETURN);
+  tecla_trilha(SDLK_UP); tecla_trilha(SDLK_RIGHT); tecla_trilha(SDLK_RETURN);
   assert(marcou == 1 && trilhas_vistos() == 3);
   tecla_trilha(SDLK_ESCAPE);
   assert(trilhas_abrir_titulo("tt30144839", "movie"));
-  assert(trilhas_passo() == 97 && trilhas_primeiro_visivel() == 91);
+  assert(trilhas_passo() == 97 && trilhas_primeiro_visivel() == 93);
   tecla_trilha(SDLK_RETURN);
   assert(trilhas_pediu_titulo(&p) && !strcmp(p.imdb,"tt30144839"));
   trilhas_voltar_do_titulo();
-  tecla_trilha(SDLK_UP); tecla_trilha(SDLK_RETURN);
+  tecla_trilha(SDLK_UP); tecla_trilha(SDLK_RIGHT); tecla_trilha(SDLK_RIGHT); tecla_trilha(SDLK_RETURN);
   assert(trilhas_pediu_titulo(&p) && !strcmp(p.imdb,"tt0021746"));
   trilhas_voltar_do_titulo();
   tecla_trilha(SDLK_ESCAPE);
   // International trail uses the same durable completion ledger.
   const CqTrilha *internacional = cqd_trilha_buscar("oscar-filme-internacional");
-  assert(internacional && internacional->n == 71);
+  assert(internacional && internacional->n == 78);
   cqd_concluir_local(internacional->p[0].imdb);
   assert(conquistas_abrir_trilha(internacional->id));
   assert(trilhas_vistos() >= 1 && trilhas_passo() >= 1);
