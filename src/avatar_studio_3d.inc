@@ -5,6 +5,8 @@ enum { S3_TOPO, S3_ABA, S3_GRADE, S3_OPCAO, S3_EXTRA, S3_ACAO, S3_DIALOGO, S3_TO
 enum { S3_ROSTO, S3_CABELO, S3_OCULOS, S3_BRINCO, S3_REACAO, S3_ABAS };
 enum { S3_VER, S3_SORTEAR, S3_COMPARAR, S3_DESFAZER, S3_CANCELAR, S3_USAR, S3_ACOES };
 enum { S3_PREVIAS = 4, S3_HIST = 32 };
+_Static_assert(AVATAR_3D_ROSTOS >= AVATAR_3D_OCULOS && AVATAR_3D_ROSTOS >= AVATAR_3D_BRINCOS,
+               "As miniaturas e o foco devem comportar a maior grade");
 
 typedef struct {
   GLuint tex;
@@ -266,13 +268,31 @@ static void focar3D(int linha, int coluna) {
   if (!igual3D(anterior,visual3D())) reagir3D(0);
 }
 
+// Controle e toque compartilham as mesmas colunas. Na última fileira
+// incompleta, o deslocamento mantém os itens centralizados no painel.
+static int colunasGrade3D(void) {
+  static const int colunas[S3_ABAS] = {6,2,4,6,4};
+  return colunas[s3.aba];
+}
+
+static int margemGrade3D(int i, int n, int colunas) {
+  int resto = n % colunas;
+  return i >= n-resto ? (colunas-resto)/2 : 0;
+}
+
+static int indiceFileira3D(int col, int inicio, int n, int largura) {
+  int x = col%largura + margemGrade3D(col,n,largura) - margemGrade3D(inicio,n,largura);
+  int alvo = inicio + (x < 0 ? 0 : x);
+  return alvo < n ? alvo : n-1;
+}
+
 static void mover3D(int dx, int dy) {
   if (s3.dialogo) {
     if (dx) s3.descartar = dx > 0;
     return;
   }
   int lin = s3.linha, col = s3.coluna;
-  int largura = s3.aba == S3_CABELO ? 2 : 4;
+  int largura = colunasGrade3D();
   if (dx) {
     int alvo = col+dx;
     while (alvo >= 0 && alvo < quantidade3D(lin) && !ativo3D(lin,alvo)) alvo += dx;
@@ -281,18 +301,20 @@ static void mover3D(int dx, int dy) {
     return;
   }
   if (lin == S3_GRADE) {
-    int alvo = col+largura*dy;
     int n = quantidade3D(lin);
-    if (alvo >= 0 && (alvo < n || col/largura < (n-1)/largura)) {
-      focar3D(lin,alvo < n ? alvo : n-1);
+    int inicio = (col/largura+dy)*largura;
+    if (inicio >= 0 && inicio < n) {
+      focar3D(lin,indiceFileira3D(col,inicio,n,largura));
       return;
     }
   }
   do { lin += dy; } while (lin >= S3_TOPO && lin <= S3_ACAO && !quantidade3D(lin));
   if (lin < S3_TOPO || lin > S3_ACAO) return;
   col = selecionado3D(lin);
-  if (lin == S3_GRADE && dy < 0)
-    col = ((quantidade3D(lin)-1)/largura)*largura + col%largura;
+  if (lin == S3_GRADE && dy < 0) {
+    int n = quantidade3D(lin), inicio = ((n-1)/largura)*largura;
+    col = indiceFileira3D(col,inicio,n,largura);
+  }
   if (col >= quantidade3D(lin)) col = quantidade3D(lin)-1;
   focar3D(lin,col);
 }
@@ -320,16 +342,17 @@ static int aleatorio3D(int n) {
 }
 
 static void sortear3D(void) {
-  NvLook3D v = avatar_kit_exemplo_3d((s3.atual.id+1+aleatorio3D(11))%AVATAR_3D_ROSTOS);
-  v.cut = aleatorio3D(4);
-  v.iris = aleatorio3D(6);
-  v.tint = avatar_kit_sem_cabelo_3d(v) ? 0 : aleatorio3D(8);
-  v.frame = aleatorio3D(11);
-  v.lens = v.frame && v.frame != 10 ? aleatorio3D(5) : 0;
-  v.jewel = aleatorio3D(7);
+  int id = (s3.atual.id+1+aleatorio3D(AVATAR_3D_ROSTOS-1))%AVATAR_3D_ROSTOS;
+  NvLook3D v = avatar_kit_exemplo_3d(id);
+  v.cut = aleatorio3D(AVATAR_3D_CORTES);
+  v.iris = aleatorio3D(AVATAR_3D_IRIS);
+  v.tint = avatar_kit_sem_cabelo_3d(v) ? 0 : aleatorio3D(AVATAR_3D_TONS);
+  v.frame = aleatorio3D(AVATAR_3D_OCULOS);
+  v.lens = v.frame && v.frame != 10 ? aleatorio3D(AVATAR_3D_LENTES) : 0;
+  v.jewel = aleatorio3D(AVATAR_3D_BRINCOS);
   v.side = 0;
   v.pose = aleatorio3D(3);
-  v.gesture = aleatorio3D(4);
+  v.gesture = aleatorio3D(AVATAR_3D_REACOES);
   mudar3D(v,1);
   focar3D(S3_ACAO,S3_SORTEAR);
 }

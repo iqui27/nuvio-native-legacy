@@ -232,6 +232,8 @@ void avatar_store_definir_conta_teste(const char *conta) {
 // A versão do arquivo é independente da versão da arte. v1 e v2 são do
 // editor clássico. v3 usa o stamp de 12 dígitos da coleção Studio 3D,
 // seguido pelo mesmo token de publicação atômica que v2 já utiliza.
+_Static_assert(AVATAR_3D_ROSTOS <= 16 && AVATAR_3D_OCULOS <= 16 && AVATAR_3D_BRINCOS <= 16,
+               "Cada item do catálogo usa um único dígito hexadecimal na receita v3");
 typedef struct {
   NvLook classico;
   NvLook3D studio;
@@ -248,7 +250,7 @@ static int analisarReceita(const char *buf, ReceitaAvatar *out) {
     for (int i = 0; i < 12; i++) {
       char c = buf[3+i];
       if (c >= '0' && c <= '9') d[i] = c-'0';
-      else if (c == 'a' || c == 'b') d[i] = c-'a'+10;
+      else if (c >= 'a' && c <= 'f') d[i] = c-'a'+10;
       else return 0;
     }
     NvLook3D novo = { d[0],d[1],d[2],d[3],d[4],d[5],d[6],d[7],d[8],d[9],d[10],d[11] };

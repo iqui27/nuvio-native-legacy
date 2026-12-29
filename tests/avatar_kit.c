@@ -249,12 +249,14 @@ static void testarInvalidos(const char *dirArte, const char *dirTmp) {
 
 static void testarStudio3D(const char *arte, const char *tmp) {
   avatar_kit_dir(arte);
+  int antes = falhas;
   for (int id = 0; id < AVATAR_3D_ROSTOS; id++) {
     NvLook3D v = avatar_kit_padrao_3d(id+1);
     EXIGIR(v.id == id && avatar_kit_valido_3d(v), "preset 3D %d", id);
     SDL_Surface *mini = avatar_kit_miniatura_3d(AVATAR_3D_MINI_ROSTO,id);
     EXIGIR(mini && mini->w == 168 && mini->h == 168, "miniatura do rosto %d", id);
     SDL_FreeSurface(mini);
+    SDL_Surface *repousos[AVATAR_3D_CORTES] = {0};
     for (int corte = 0; corte < AVATAR_3D_CORTES; corte++) {
       v.cut = corte;
       SDL_Surface *quadros[AVATAR_3D_QUADROS];
@@ -269,21 +271,62 @@ static void testarStudio3D(const char *arte, const char *tmp) {
         for (int j = 0; j < e; j++)
           EXIGIR(contarPixelsDiferentes(quadros[j],s) > 1000, "expressao repetida %d / %d",id,corte);
       }
-      for (int e = 0; e < AVATAR_3D_QUADROS; e++) SDL_FreeSurface(quadros[e]);
+      repousos[corte] = quadros[AVATAR_3D_REPOUSO];
+      for (int j = 0; j < corte; j++) {
+        if (repousos[j] && repousos[corte])
+          EXIGIR(maeSobreFundo(repousos[j],repousos[corte],255) > 2,
+                 "cortes repetidos no rosto %d: %d e %d",id,j,corte);
+      }
+      for (int e = 1; e < AVATAR_3D_QUADROS; e++) SDL_FreeSurface(quadros[e]);
+      NvLook3D cor = v;
+      cor.tint = 6;
+      SDL_Surface *tingido = avatar_kit_compor_3d(arte,cor,AVATAR_3D_REPOUSO);
+      if (avatar_kit_sem_cabelo_3d(v))
+        EXIGIR(!tingido, "aceitou tintura sem cabelo %d / %d",id,corte);
+      else
+        EXIGIR(tingido && repousos[corte] && contarPixelsDiferentes(repousos[corte],tingido) > 500,
+               "tintura sem efeito %d / %d",id,corte);
+      SDL_FreeSurface(tingido);
     }
+    for (int c = 0; c < AVATAR_3D_CORTES; c++) SDL_FreeSurface(repousos[c]);
   }
   NvLook3D ana = avatar_kit_padrao_3d(1);
   SDL_Surface *base = avatar_kit_compor_3d(NULL,ana,0);
-  for (int i = 0; i < 19; i++) {
+  for (int i = 1; i < AVATAR_3D_OCULOS; i++) {
     NvLook3D v = ana;
-    if (i < 10) { v.frame = i+1; v.lens = i == 9 ? 0 : i%5; }
-    else if (i < 16) { v.jewel = i-9; v.side = i%3; }
-    else if (i == 16) v.skin = 7;
-    else if (i == 17) v.iris = 4;
-    else v.tint = 6;
-    SDL_Surface *s = avatar_kit_compor_3d(arte,v,0);
-    EXIGIR(s && contarPixelsDiferentes(base,s) > 50, "acessorio ou cor nao aplicado %d", i);
-    SDL_FreeSurface(s);
+    v.frame = i;
+    SDL_Surface *clara = avatar_kit_compor_3d(arte,v,0);
+    EXIGIR(base && clara && contarPixelsDiferentes(base,clara) > 500, "armacao %d",i);
+    for (v.lens = 1; i != 10 && v.lens < AVATAR_3D_LENTES; v.lens++) {
+      SDL_Surface *s = avatar_kit_compor_3d(arte,v,0);
+      EXIGIR(clara && s && contarPixelsDiferentes(clara,s) > 500, "lente %d / %d",i,v.lens);
+      SDL_FreeSurface(s);
+    }
+    SDL_FreeSurface(clara);
+  }
+  for (int i = 1; i < AVATAR_3D_BRINCOS; i++) {
+    NvLook3D v = ana;
+    v.jewel = i;
+    size_t pixels[3];
+    for (v.side = 0; v.side < 3; v.side++) {
+      SDL_Surface *s = avatar_kit_compor_3d(arte,v,0);
+      pixels[v.side] = contarPixelsDiferentes(base,s);
+      EXIGIR(base && s && pixels[v.side] > 50, "brinco %d / %d",i,v.side);
+      SDL_FreeSurface(s);
+    }
+    EXIGIR(pixels[0] == pixels[1] + pixels[2], "lados do brinco %d",i);
+  }
+  NvLook3D cor = ana;
+  int *campos[] = {&cor.skin,&cor.iris,&cor.tint};
+  const int limites[] = {AVATAR_3D_TONS,AVATAR_3D_IRIS,AVATAR_3D_TONS};
+  for (int i = 0; i < 3; i++) {
+    for (int j = 1; j < limites[i]; j++) {
+      *campos[i] = j;
+      SDL_Surface *s = avatar_kit_compor_3d(arte,cor,0);
+      EXIGIR(base && s && contarPixelsDiferentes(base,s) > 50, "cor %d / %d",i,j);
+      SDL_FreeSurface(s);
+    }
+    *campos[i] = 0;
   }
   SDL_FreeSurface(base);
   for (int i = 1; i <= AVATAR_3D_ROSTOS; i++) {
@@ -300,6 +343,13 @@ static void testarStudio3D(const char *arte, const char *tmp) {
     }
   }
   NvLook3D invalido = ana;
+  invalido.id = AVATAR_3D_ROSTOS;
+  EXIGIR(!avatar_kit_valido_3d(invalido), "aceitou rosto inexistente");
+  invalido = ana; invalido.frame = AVATAR_3D_OCULOS;
+  EXIGIR(!avatar_kit_valido_3d(invalido), "aceitou armacao inexistente");
+  invalido = ana; invalido.jewel = AVATAR_3D_BRINCOS;
+  EXIGIR(!avatar_kit_valido_3d(invalido), "aceitou brinco inexistente");
+  invalido = ana;
   invalido.frame = 10; invalido.lens = 4;
   EXIGIR(!avatar_kit_valido_3d(invalido), "aceitou lente em oculos escuros");
   invalido = ana; invalido.side = 2;
@@ -319,7 +369,7 @@ static void testarStudio3D(const char *arte, const char *tmp) {
     avatar_kit_liberar_cache();
     return;
   }
-  static const char *nomes[] = {"ana","oculos-2","brinco-6"};
+  static const char *nomes[] = {"ana","oculos-2","brinco-6","yunax","oculos-15","brinco-15"};
   for (size_t i = 0; i < sizeof nomes / sizeof nomes[0]; i++) {
     snprintf(caminho,sizeof caminho,"%s/avatares-v2/%s.webp",arte,nomes[i]);
     snprintf(saida,sizeof saida,"%s/avatares-v2/%s.png",tmp,nomes[i]);
@@ -332,13 +382,21 @@ static void testarStudio3D(const char *arte, const char *tmp) {
     SDL_FreeSurface(s);
   }
   ana.frame = 2; ana.lens = 1; ana.jewel = 6;
-  SDL_Surface *a = avatar_kit_compor_3d(arte,ana,AVATAR_3D_PISCADA);
-  SDL_Surface *b = avatar_kit_compor_3d(tmp,ana,AVATAR_3D_PISCADA);
-  EXIGIR(a && b && !contarPixelsDiferentes(a,b), "divergencia entre pacotes WebP e PNG");
-  SDL_FreeSurface(a);
-  SDL_FreeSurface(b);
+  NvLook3D yuna = avatar_kit_exemplo_3d(15);
+  yuna.cut = 3; yuna.frame = 15; yuna.lens = 3; yuna.jewel = 15;
+  const NvLook3D looks[] = {ana,yuna};
+  for (size_t i = 0; i < SDL_arraysize(looks); i++) {
+    SDL_Surface *a = avatar_kit_compor_3d(arte,looks[i],AVATAR_3D_PISCADA);
+    SDL_Surface *b = avatar_kit_compor_3d(tmp,looks[i],AVATAR_3D_PISCADA);
+    EXIGIR(a && b && !contarPixelsDiferentes(a,b), "WebP e PNG divergiram no rosto %d",looks[i].id);
+    SDL_FreeSurface(a);
+    SDL_FreeSurface(b);
+  }
   avatar_kit_liberar_cache();
-  puts("ok  Studio 3D: WebP e PNG, 12 rostos, 48 cortes, 144 quadros + 48 acenos, paletas, 10 armações e 6 brincos");
+  if (falhas == antes)
+    printf("ok  Studio 3D: WebP e PNG, %d rostos, %d visuais, %d quadros, paletas, %d armações e %d brincos\n",
+           AVATAR_3D_ROSTOS,AVATAR_3D_ROSTOS*AVATAR_3D_CORTES,
+           AVATAR_3D_ROSTOS*AVATAR_3D_CORTES*AVATAR_3D_QUADROS,AVATAR_3D_OCULOS-1,AVATAR_3D_BRINCOS-1);
 }
 
 int main(int argc, char **argv) {

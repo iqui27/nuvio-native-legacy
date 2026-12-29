@@ -90,8 +90,13 @@ static void retrato(int altura) {
   assert(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
   avatar_studio_abrir_rascunho("",avatar_kit_exemplo_3d(0),agora);
   retorno = 0;
-  for (int j = 0; j < 4; j++) {
-    for (int i = 0; i < 14; i++) {
+  // Na altura intermediária, percorre a última fileira das três grades.
+  static const int cabelo[][2] = {{1,1},{2,3},{3,6},{5,5}};
+  static const int pecas[][2] = {{2,15},{1,2},{2,14},{3,4},{1,3},{2,15},{3,2},{5,5}};
+  const int (*passos)[2] = altura == 1500 ? pecas : cabelo;
+  int total = altura == 1500 ? SDL_arraysize(pecas) : SDL_arraysize(cabelo);
+  for (int j = 0; j < total; j++) {
+    for (int i = 0; i < 19; i++) {
       agora += 20;
       fluxo00_shot_quadro(shot,agora);
       glBindFramebuffer(GL_FRAMEBUFFER,fbo);
@@ -111,14 +116,14 @@ static void retrato(int altura) {
         glReadPixels(0,altura-y-1,1080,1,GL_RGBA,GL_UNSIGNED_BYTE,(Uint8 *)s->pixels+y*s->pitch);
       assert(IMG_SavePNG(s,caminho) == 0);
       SDL_FreeSurface(s);
-      tocar(1,1); // aba Cabelo
-    } else if (j == 1) tocar(2,3); // Dois coques
-    else if (j == 2) tocar(3,6);   // tintura cereja
-    else tocar(5,5);              // Concluir o rascunho
+    }
+    tocar(passos[j][0],passos[j][1]);
   }
   NvLook3D novo;
   assert(retorno == 1 && !avatar_studio_aberto() && avatar_studio_resultado_3d(&novo));
-  assert(novo.cut == 3 && novo.tint == 6);
+  if (altura == 1500)
+    assert(novo.id == 15 && novo.frame == 14 && novo.lens == 4 && novo.jewel == 15 && novo.side == 2);
+  else assert(novo.cut == 3 && novo.tint == 6);
   glBindFramebuffer(GL_FRAMEBUFFER,shot.fbo);
   glDeleteFramebuffers(1,&fbo);
   glDeleteTextures(1,&tex);
@@ -162,12 +167,13 @@ int main(int argc, char **argv) {
   tecla(SDLK_UP); tecla(SDLK_UP);
   tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
   tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
   quadros(25);
   salvar("03-oculos");
-  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP);
+  for (int i = 0; i < 5; i++) tecla(SDLK_UP);
   tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
-  tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN);
   quadros(25);
   salvar("04-brincos");
   tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
@@ -181,7 +187,29 @@ int main(int argc, char **argv) {
   repetido.key.repeat = 1;
   assert(!avatar_studio_evento(&repetido) && avatar_studio_aberto());
   assert(tecla(SDLK_RETURN) == 1 && avatar_studio_resultado_3d(&look));
-  assert(look.id == 0 && look.cut == 3 && look.frame == 9 && look.lens == 2 && look.jewel == 4);
+  assert(look.id == 0 && look.cut == 3 && look.frame == 9 && look.lens == 2 && look.jewel == 9);
+  assert(!avatar_store_existe(1));
+
+  // Controle remoto: última linha centralizada, troca de aba, último par
+  // de óculos e último brinco. O foco volta à mesma peça pela linha de cores.
+  avatar_studio_abrir_rascunho("",ana,agora);
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN);
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN); tecla(SDLK_UP); tecla(SDLK_RETURN);
+  quadros(25); salvar("10-yuna");
+  tecla(SDLK_UP); tecla(SDLK_UP); tecla(SDLK_UP);
+  tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  quadros(25); salvar("11-armacao");
+  for (int i = 0; i < 5; i++) tecla(SDLK_UP);
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN); tecla(SDLK_RIGHT); tecla(SDLK_RIGHT); tecla(SDLK_RETURN);
+  quadros(25); salvar("12-joia");
+  tecla(SDLK_DOWN); tecla(SDLK_DOWN);
+  NvLook3D escolha;
+  assert(tecla(SDLK_RETURN) == 1 && avatar_studio_resultado_3d(&escolha));
+  assert(escolha.id == 15 && escolha.frame == 15 && escolha.lens == 3 && escolha.jewel == 15);
   assert(!avatar_store_existe(1));
 
   avatar_studio_abrir_3d(1,"Perfil",look,agora);
