@@ -6233,7 +6233,7 @@ static void salvoParaConta(const CatItem *ci, int salvo) {
 // immediately afterwards; old jobs may finish but cannot update the new UI.
 static void perfilEncerrarSessao(void) {
   if (estreia21_aberta()) estreia21_cancelar();
-  if (novidades21_aberto()) novidades21_fechar();
+  if (novidades21_aberto() && !(estreia21_filme_ativo() && sessao_logada())) novidades21_fechar();
   audioext_perfil("");
   // End input capture before resetting the Home it belongs to. Hit targets
   // from the outgoing frame cannot activate under the destination profile.
@@ -6593,6 +6593,8 @@ int app_iniciar(const char *dirArte) {
       perfilsel_continuar_ativo();
       appAbrirTelaInicialPerfil();
     }
+    // As novidades da 2.1 vêm antes de perguntar quem está assistindo.
+    estreia21_filme(SDL_GetTicks());
   } else {
     tela = TELA_LOGIN;
     arranque_etapa("app_iniciar/login_iniciar");
@@ -7291,7 +7293,7 @@ void app_evento(const SDL_Event *e) {
     // O Comecar segue o mesmo gesto para o OK e o Back, antes do teclado da TV
     // e do cartao do celular que ele hospeda (comecar.h).
     if (comecar_gesto(e)) return;
-    if (perfilsel_gesto(e, tela == TELA_ESCOLHA_PERFIL) || retido21) return;
+    if (perfilsel_gesto(e, tela == TELA_ESCOLHA_PERFIL && !novidades21_aberto()) || retido21) return;
     // Um controle segurado na migração nunca pode começar a tocar a Home.
     if (!registro_aberto() && !player_aberto() && e->type != SDL_QUIT && e->type != SDL_APP_TERMINATING) {
       if (novidades21_aberto()) { novidades21_evento(e); return; }
@@ -10681,6 +10683,12 @@ void app_atualizar(float dt, Uint32 agora) {
   estatvivo_atualizar(agora);
   estreia21_atualizar(dt, agora);
   novidades21_atualizar(dt, agora); // também recolhe o fio da trilha depois da saída
+  // A escolha de perfil esperou parada atrás do filme: começa agora, com a
+  // própria entrada, e não no meio dela.
+  if (estreia21_filme_fim() && tela == TELA_ESCOLHA_PERFIL && !perfilsel_concluido()) {
+    if (loginNovo) perfilsel_iniciar();
+    else perfilsel_iniciar_arranque();
+  }
   if (estreia21_pediu_inicio() && tela == TELA_HOME && sessao_logada()) appDestinoInicial();
   companionPasso(dt, agora);
   // OK na vitrine da tela de descanso (descanso.h): abre o titulo, so com a
@@ -10765,6 +10773,7 @@ void app_atualizar(float dt, Uint32 agora) {
       perfilAntes = perfis_ativo();
       perfilsel_iniciar();
       menu_definir_destino(MENU_INICIO);
+      estreia21_filme(agora);
     } else if (login_convidado_concluido() || login_upgrade_dispensado()) {
       estreia21_fim_login();
       loginRetornoTela = -1;
@@ -10853,6 +10862,7 @@ void app_atualizar(float dt, Uint32 agora) {
     // O menu que pediu a troca termina de fechar atras da pergunta: parado aqui, ele
     // reaparecia inteiro por cima da Home na volta.
     menu_atualizar(dt, agora);
+    if (estreia21_filme_ativo()) return;
     perfilsel_atualizar(dt, agora);
     if (perfilsel_pediu_repetir()) { sync_iniciar(); return; }
     int saidaPerfil = perfilsel_quer_sair();
@@ -10974,7 +10984,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (tela == TELA_HOME && !player_aberto() && !detail_aberto() &&
       perfis_precisa_escolher()) {
     estreia21_cancelar();
-    novidades21_fechar();
+    if (!estreia21_filme_ativo()) novidades21_fechar();
     player_descartar_retido();
     tela = TELA_ESCOLHA_PERFIL;
     perfilAntes = perfis_ativo();

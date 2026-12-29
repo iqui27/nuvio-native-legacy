@@ -37,7 +37,7 @@ typedef struct {
   // um trecho em pausa. O filme mantém o próprio relógio nesse percurso.
   Lugar origem[5];
   int nivel;
-  int nova, infantil, vivo, manual;
+  int nova, antes, infantil, vivo, manual;
   int caps[6], nCaps, itens[TOTAL_TEMAS], nItens;
   unsigned vistos;
   int inicio, fim, cena, pausado, painel;
@@ -102,19 +102,21 @@ static int disponivel(int tema) {
   return 1;
 }
 
-static void abrir(Uint32 agora, int nova) {
+static void abrir(Uint32 agora, int nova, int antes) {
   if (novidades21_aberto()) novidades21_fechar();
-  guia = (Guia){.agora = agora, .nova = nova, .local = {.tela = CAPA}, .focoMini = CARTAO_TV};
-  guia.infantil = perfil_infantil_ativo();
-  guia.vivo = !guia.infantil && ajustes_perfil_livetv(perfis_ativo()) && ajustes_menu_guia();
+  guia = (Guia){.agora = agora, .nova = nova, .antes = antes, .local = {.tela = CAPA}, .focoMini = CARTAO_TV};
+  // Antes da escolha ninguém está no comando: o último perfil não decide nada.
+  guia.infantil = !antes && perfil_infantil_ativo();
+  guia.vivo = !guia.infantil && (antes || ajustes_perfil_livetv(perfis_ativo())) && ajustes_menu_guia();
   guia.manual = ajustes_animacoes_reduzidas();
   for (int i = 0; i < 6; ++i) if (disponivel(capitulos[i].tema)) guia.caps[guia.nCaps++] = i;
   for (int i = 0; i < TOTAL_TEMAS; ++i) if (disponivel(i)) guia.itens[guia.nItens++] = i;
   mudouTela();
   rtComecar();
 }
-void novidades21_abrir(Uint32 agora) { abrir(agora, 0); }
-void novidades21_abrir_nova(Uint32 agora) { abrir(agora, 1); }
+void novidades21_abrir(Uint32 agora) { abrir(agora, 0, 0); }
+void novidades21_abrir_nova(Uint32 agora) { abrir(agora, 1, 0); }
+void novidades21_abrir_antes(Uint32 agora) { abrir(agora, 0, 1); }
 
 static int deOnde(void) { return guia.nivel ? guia.origem[guia.nivel - 1].tela : FECHADO; }
 static void voltar(void) {
@@ -440,7 +442,8 @@ void novidades21_atualizar(float dt, Uint32 agora) {
 #ifndef NV_N21_SO_CONTROLE
     mudou = mudou || !perfis_identidade_atual(rt.identidade);
 #endif
-    if (mudou) { novidades21_fechar(); return; }
+    // O sync pode trocar a lista de perfis por trás do filme de antes da escolha.
+    if (mudou && !guia.antes) { novidades21_fechar(); return; }
     if (rtNaTela()) {
       // A mola do app limita dt em 50 ms. O filme usa o tempo real, como o
       // áudio, para que uma TV a 15 fps não perca um capítulo por minuto.

@@ -277,6 +277,20 @@ static void auEntrada(int cap) {
     break;
   }
 }
+// Uma peça do mural: os ícones dos destaques e, depois deles, a marca e os comandos.
+static void auAquecerMural(const R21Quadro *q,int j) {
+  static const char *const comandos[]={"grid-2x2","list","layers","check"};
+  char caminho[700];
+  if (j<q->numDestaques) {
+    rtmPeca p=rtmLer(q->mural[j],0,q->temTv);
+    int n=snprintf(caminho,sizeof caminho,"%s/icones/aj_%s.png",dirArte,p.icone);
+    if (n>0 && n<(int)sizeof caminho) (void)tex_obter_larg(caminho,49);
+  } else if (j==q->numDestaques) auAquecer("ritmo21/marca.png",108);
+  else {
+    snprintf(caminho,sizeof caminho,"icones/aj_%s.png",comandos[(j-q->numDestaques-1)%4]);
+    auAquecer(caminho,23);
+  }
+}
 static void auPreparar(const R21Quadro *q,float t) {
   if (rtIntroducao(q)) {
     if (q->tempo>4.87f) auEntrada(q->ordem[0]);
@@ -284,6 +298,17 @@ static void auPreparar(const R21Quadro *q,float t) {
   }
   if (t>4.93f && q->pos+1<q->n) auEntrada(q->ordem[q->pos+1]);
   if (t<.09f) auEntrada(q->cap); // salto pelo controle
+  // O mural entra junto com o último golpe da música. Leia as peças dele desde
+  // Ajustes, uma a cada 100 ms: um disco lento atrasa aqui, não no fim.
+  if (q->cap>=4 && q->cap<=6 && q->numDestaques>0)
+    auAquecerMural(q,(int)(q->tempo*5)%(q->numDestaques+5));
+  // Os textos do mural também: um por vez, fora da tela, com o telefone em cena.
+  if (q->cap==7 && t>.90f && t<2) {
+    int j=(int)((t-.90f)*5);
+    const char *texto=j==0?i18n("Nuvio 2.1"):j==1?i18n("Explorar destaques"):
+      j==2?i18n("Capítulos"):j==3?i18n("Mais exemplos"):i18n("Concluir");
+    rtTexto(-4000,0,406,j?22:72,j?600:700,RT_BRANCO,texto);
+  }
   if (q->cap==0 && t>.52f && t<2.06f) {
     auAquecer("guia20/blade-runner-2049-hero.jpg",1920);
     for (int j=0;j<9;j++) if (t>.71f+.075f*j) auAquecer(auFileira[j],292);
@@ -314,18 +339,9 @@ static void auPreparar(const R21Quadro *q,float t) {
       qtd=SDL_min(8,q->numDestaques);
       rt.proximoIcone=(inicio+qtd)%q->numDestaques;
     }
-    for (int i=0;i<qtd;i++) {
-      int j=(inicio+i)%q->numDestaques;
-      rtmPeca p=rtmLer(q->mural[j],0,q->temTv);
-      char caminho[700];
-      int n=snprintf(caminho,sizeof caminho,"%s/icones/aj_%s.png",dirArte,p.icone);
-      if (n>0 && n<(int)sizeof caminho) (void)tex_obter_larg(caminho,49);
-    }
-    if (grupo==grupos || grupo==grupos+1) {
-      auAquecer("ritmo21/marca.png",108);
-      auAquecer("icones/aj_grid-2x2.png",23); auAquecer("icones/aj_list.png",23);
-      auAquecer("icones/aj_layers.png",23); auAquecer("icones/aj_check.png",23);
-    }
+    for (int i=0;i<qtd;i++) auAquecerMural(q,(inicio+i)%q->numDestaques);
+    if (grupo==grupos || grupo==grupos+1)
+      for (int j=0;j<5;j++) auAquecerMural(q,q->numDestaques+j);
   }
 }
 // 1 · O pedido vira uma fileira. Os cartazes partem da estrela do Sense
@@ -697,7 +713,7 @@ static void auFinal(const R21Quadro *q,float cena) {
   }
   float e=rtRampa(t,3.64f,4.22f),s=rtEase((t-3.74f)/.96f);
   float abre=rtRampa(t,4.22f,4.94f);
-  float luz=auPulso(t,3.90f,.22f),noite=rtRampa(cena,4.56f,5.06f);
+  float luz=auPulso(t,4.00f,.22f),noite=rtRampa(cena,4.56f,5.06f);
   GfxAurora p={.t=t+3.2f,.viagem=3+.27f*t,.velocidade=.27f,.x=.50f+.214f*(1-s),
     .y=.5f-.054f*abre,.giro=-.16f+.21f*e,.intensidade=.88f,.luz=.12f+.76f*luz,
     .acento=-.35f,.estrelas=.83f};

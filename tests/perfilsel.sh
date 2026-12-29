@@ -70,7 +70,11 @@ app = Path('src/app.c').read_text()
 troca = app[app.index('if (menu_pediu_trocar()'):]
 troca = troca[:troca.index('return;', troca.index('perfilsel_iniciar();'))]
 assert 'perfilsel_iniciar();' in troca and 'perfilsel_iniciar_arranque' not in troca
-assert app.count('perfilsel_iniciar_arranque()') == 2
+# Arranque, perfis descobertos pela rede e volta do filme da 2.1. Quem acabou
+# de entrar na conta volta do filme pelo seletor comum.
+assert app.count('perfilsel_iniciar_arranque()') == 3
+filme = app[app.index('if (estreia21_filme_fim()'):][:260]
+assert 'if (loginNovo) perfilsel_iniciar();' in filme and 'else perfilsel_iniciar_arranque();' in filme
 print('perfilsel arranque automatico: condicao ligada')
 PY
 echo "perfilsel: tudo ok"

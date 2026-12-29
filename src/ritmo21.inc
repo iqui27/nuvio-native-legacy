@@ -193,7 +193,10 @@ static void rtParar(void) {
 static void rtLugar(int tela,int id,int lembrar) {
   R21Quadro *q=&rt.q;
   int continua=tela==RT_MURAL && rtMuralPronto(q);
-  rtSoltarSom();
+  // O golpe final ainda ressoa quando o mural recebe o foco. A faixa
+  // termina sozinha. Fechar, silenciar ou abrir outra cena a encerra.
+  if (continua && rt.tocava) rt.tocava=rt.estadoSom=0;
+  else rtSoltarSom();
   if (!continua) rtParar();
   if (lembrar && tela!=q->tela) {
     int i=0;

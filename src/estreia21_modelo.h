@@ -23,7 +23,7 @@ typedef struct {
 } E21Botao;
 typedef struct {
   int tela, atualizacao, foco, focoAnterior, reduzido;
-  int nLinhas, nBotoes, etapa, pausado, manual;
+  int nLinhas, nBotoes, etapa, manual;
   float progresso; // 0..1, 9,6s ou etapa/8 no manual. etapa é o nº de linhas concluídas.
   Uint32 agora, tempoTela, tempoFoco;
   const char *titulo, *apoio, *nota, *nome, *erro, *selo;

@@ -1,5 +1,5 @@
 // D00.3. O mesmo tempo governa a revelação do rosto, as oito
-// confirmações e o avanço. Ao pausar, nenhum deles lê o relógio da TV.
+// confirmações e o avanço. Nenhum deles lê o relógio da TV.
 #include "estreia21_ui_luz.inc"
 
 static void etapa(const E21Quadro *q, int i, float t) {
@@ -63,5 +63,6 @@ static void migracao(const E21Quadro *q) {
   gfx_degrade(barra, 3, 1, 3, p, c);
   char contagem[64];
   snprintf(contagem, sizeof contagem, i18n("%d de %d"), feitos + (!manual(q) && feitos < n), n);
-  texto(contagem, TXT_VOD_23M, 1, 706, 958, 136, DIR, NV_E21_APOIO, 1);
+  // Sem botões, o contador acompanha a barra.
+  texto(contagem, TXT_VOD_23M, 1, 706, manual(q) ? 958 : 918, 136, DIR, NV_E21_APOIO, 1);
 }

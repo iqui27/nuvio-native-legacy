@@ -8,6 +8,7 @@
 void novidades21_dir(const char *dirArte);
 void novidades21_abrir(Uint32 agora);
 void novidades21_abrir_nova(Uint32 agora); // B01.6, primeira instalação
+void novidades21_abrir_antes(Uint32 agora); // antes da escolha de perfil, sem dado de perfil
 int  novidades21_aberto(void);
 void novidades21_evento(const SDL_Event *e);
 void novidades21_atualizar(float dt, Uint32 agora);

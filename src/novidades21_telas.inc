@@ -250,7 +250,7 @@ static void telaFilme(void) {
 }
 
 static void fim(void) {
-  const ContaPerfil *perfil = perfis_item_ativo();
+  const ContaPerfil *perfil = guia.antes ? NULL : perfis_item_ativo();
   const char *nome = perfil && perfil->nome[0] ? perfil->nome : NULL;
   luz((GfxRect){715,88,1238,952},guia.nova ? NV_C_P8_VEIL_SKY : NV_C_ADDON_OCHRE,.19f);
   topo(N21_TITULO,N21_FIM);

@@ -70,6 +70,22 @@ static void validar(void) {
   SDL_AtomicSet(&s.nivel, 100);
   n21amostras(&s, (Uint8 *)lr, 12);
   assert(lr[0] == 12000 && lr[2] == 10000 && lr[4] == 8000);
+  // O mesmo arquivo a 48 kHz sai quadro a quadro, sem interpolar.
+  gravar(wav + 24, 48000, 4);
+  s = (N21Sessao){
+    .faixa = {.wav = wav}, .destino = -1, .ganho = N21_UM, .alvo = N21_UM,
+    .pos = N21_AMOSTRAS - 1
+  };
+  assert(f.vezes == 2 && n21validar(&s.faixa, sizeof wav) && s.faixa.vezes == 1);
+  SDL_AtomicSet(&s.nivel, 100);
+  n21amostras(&s, (Uint8 *)lr, 8);
+  assert(lr[0] == 12000 && lr[2] == 8000 && s.pos == N21_AMOSTRAS + 1);
+  s.pos = FRAMES - 1;
+  n21amostras(&s, (Uint8 *)lr, 8);
+  assert(!lr[2] && s.pos == FRAMES && SDL_AtomicGet(&s.pedido) == N21_SOM_FIM);
+  gravar(wav + 24, 44100, 4);
+  assert(!n21validar(&s.faixa, sizeof wav));
+  gravar(wav + 24, 24000, 4);
   gravar(p + N21_BLOCO, 12000, 2);
   puts("RIFF, blocos IMA e duração parcial conferidos");
 }
@@ -237,7 +253,7 @@ static void testarFio(const char *dir) {
 static void producao(const char *caminho, int blocos, int tempo) {
   N21Sessao s = {.destino = -1};
   assert(n21ler(&s.faixa, caminho));
-  assert(s.faixa.quadros == tempo * blocos * 24000);
+  assert(s.faixa.quadros * s.faixa.vezes == tempo * blocos * N21_HZ);
   SDL_AtomicSet(&s.pedido, 1);
   SDL_AtomicSet(&s.nivel, 100);
   int pico = 0;
@@ -335,7 +351,7 @@ int main(int argc, char **argv) {
   transicoes();
   if (argc == 4) {
     producao(argv[3],8,12);
-    producao("deploy/app/art/ritmo21/aurora.wav",9,6);
+    producao("deploy/app/art/ritmo21/aurora.wav",18,3); // acaba com o filme, aos 54 s
   }
   FILE *arquivo = fopen(argv[2], "wb");
   assert(arquivo && fwrite(wav, 1, sizeof wav, arquivo) == sizeof wav);

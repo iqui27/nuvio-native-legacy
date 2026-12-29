@@ -20,6 +20,12 @@ static void caminhos(void) {
   infantil=1; novidades21_abrir(900); esta(CAPA,VER); assert(!rtNaTela());
   infantil=0; mostrarGuia=0; tv=1; novidades21_abrir(1001);
   assert(!rt.q.temTv && rt.q.n==7 && rtPos(1)==-1);
+  // Antes da escolha de perfil, o último perfil usado não filtra nem fecha o filme.
+  infantil=1; mostrarGuia=1; tv=0; novidades21_abrir_antes(1100);
+  assert(rtNaTela() && rt.q.temTv && rt.q.capa==RT_LUZ && !rt.q.novo);
+  infantil=0; passo(.1f); infantil=1; passo(.1f);
+  assert(rtNaTela() && guia.antes);
+  novidades21_fechar(); assert(!guia.antes);
   abrir21(0,1,0);
   evento(SDL_KEYDOWN,SDLK_RETURN,0);
   evento(SDL_KEYDOWN,SDLK_RETURN,0);

@@ -282,15 +282,16 @@ static void atualizar(void) {
   trecho(37);
   assert(obter().etapa == 1 && obter().nLinhas == 8);
   if (!video) {
-    tecla(SDLK_SPACE);
-    assert(obter().pausado);
-    foto("10-pausa");
+    // Sem botões: OK, espaço e setas não mudam o andamento.
+    assert(obter().nBotoes == 0);
+    foto("10-sem-botoes");
     unsigned h = hash();
-    avancar(7400);
-    desenhar();
-    assert(obter().etapa == 1 && h == hash());
     tecla(SDLK_SPACE);
-    assert(!obter().pausado);
+    tecla(SDLK_RETURN);
+    tecla(SDLK_RIGHT);
+    tecla(SDLK_DOWN);
+    desenhar();
+    assert(obter().tela == E21_MIGRANDO && obter().etapa == 1 && h == hash());
   }
   trecho(47);
   foto("11-ajustes");
@@ -417,7 +418,10 @@ static void preservar(void) {
   assert(avatar_store_salvar(1,avatar_kit_exemplo(3)) == 0);
   assert(estreia21_perfil(agora));
   assert(obter().tela == E21_MIGRANDO);
+  // OK não pula a transformação. Segurado até o fim, também não aceita a foto.
   chave(SDL_KEYDOWN, SDLK_RETURN);
+  assert(obter().tela == E21_MIGRANDO);
+  for (int i=0; i<45; i++) avancar(250);
   assert(obter().tela == E21_COMPARAR);
   for (int i=0; i<8; i++) chave(SDL_KEYDOWN, SDLK_RETURN);
   chave(SDL_KEYUP, SDLK_RETURN);
@@ -434,7 +438,7 @@ static void preservar(void) {
   assert(estreia21_perfil(agora));
   // Se o servidor exigir outra autorização durante a migração, o rascunho
   // deve desaparecer junto com o convite. A escolha continua pendente.
-  tecla(SDLK_RETURN);
+  tecla(SDLK_ESCAPE);
   assert(obter().tela == E21_COMPARAR);
   apontar(3);
   tecla(SDLK_RETURN);

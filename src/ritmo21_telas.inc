@@ -48,6 +48,7 @@ static void rtAcoesLinha(const R21Quadro *q,const RtAcao *v,int n,float x,float 
   }
 }
 static void rtRetrato(float x,float y,float lado) {
+  if (guia.antes) return;
   if (!perfis_identidade_atual(rt.identidade) || rt.perfil!=perfis_ativo()) return;
   GLuint t=avatar_store_textura(rt.perfil);
   if (t) gfx_rect((GfxRect){x,y,lado,lado},t,GFX_AVATAR,0,0,0,.5f,1,1,1,1);
@@ -65,20 +66,22 @@ static void rtCabecalho(const R21Quadro *q) {
   if (q->ilha) return;
   float f=filme?0:rtFoco(q,RT_RELOGIO);
   int foco=q->foco==RT_RELOGIO;
-  float w=155+211*f,x=1872-w;
+  // Antes da escolha de perfil não há avatar ao lado da hora.
+  const float relogio=guia.antes?100:155;
+  float w=relogio+211*f,x=1872-w;
   unsigned base=q->opaco?RT_RGB(21,22,26):rtAlfa(RT_RGB(15,16,20),.64f);
   rtCaixa(x,31,w,64,32,foco?RT_BRANCO:base);
   if (!filme) {
     rtAlvo(RT_RELOGIO,x,31,w,64);
     if (f>.35f) {
-      rtClipe(x,31,w-155,64);
+      rtClipe(x,31,w-relogio,64);
       rtGrupo(x,31,1,rtRampa(f,.35f,1));
       rtIcone("contrast",22,18,27,RT_TINTA);
       rtTexto(61,18,149,22,600,RT_TINTA,i18n("Acessibilidade"));
       rtFimGrupo(); rtFimClipe();
     }
   }
-  rtHora(1717,31,foco?RT_TINTA:RT_TEXTO);
+  rtHora(guia.antes?1772:1717,31,foco?RT_TINTA:RT_TEXTO);
   float sx=filme?1504:x-78;
   int som=q->foco==RT_SOM;
   rtCaixa(sx,31,64,64,32,som?RT_BRANCO:base);
@@ -137,7 +140,7 @@ static void rtCapaLuz(const R21Quadro *q,float t) {
   float k=rtEase((t-.02f)/.62f);
   rtGrupo(150,233+15*(1-k),1,rtRampa(t,.015f,.41f));
   rtRetrato(-4,-5,56);
-  rtTexto(66,8,647,25,500,RT_SUAVE,ola);
+  rtTexto(guia.antes?0:66,8,647,25,500,RT_SUAVE,ola);
   rtParagrafo(-4,72,728,96,700,RT_TEXTO,titulo,2,0);
   rtFimGrupo();
   float b=rtEase((t-.12f)/.54f);
@@ -412,15 +415,15 @@ static void rtFolha(const R21Quadro *q) {
   }
   rtFimGrupo();
   rtFimClipe();
-  rtHora(1717,31,RT_TEXTO);
+  rtHora(guia.antes?1772:1717,31,RT_TEXTO);
 }
 static void rtDesenhar(void) {
-  if (!perfis_identidade_atual(rt.identidade) || rt.perfil!=perfis_ativo()) return;
+  if (!guia.antes && (!perfis_identidade_atual(rt.identidade) || rt.perfil!=perfis_ativo())) return;
   R21Quadro q=rt.q;
   // O sync pode substituir a lista de perfis. Copia sob a trava, sem
   // bloquear o desenho nem manter ponteiros para os dados do sync.
   char nome[sizeof(((ContaPerfil *)0)->nome)]={0};
-  if ((q.tela==RT_CAPA || rtIntroducao(&q)) && perfis_sessao_tentar(perfis_sessao_geracao())==1) {
+  if (!guia.antes && (q.tela==RT_CAPA || rtIntroducao(&q)) && perfis_sessao_tentar(perfis_sessao_geracao())==1) {
     const ContaPerfil *perfil=perfis_item_ativo();
     if (perfil && perfil->indice==rt.perfil && perfis_identidade_atual(rt.identidade))
       memcpy(nome,perfil->nome,sizeof nome-1);

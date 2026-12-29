@@ -7,6 +7,8 @@
 #include <pthread.h>
 
 #define MARCA "estreia-21.txt"
+#define FILME "estreia-21-filme.txt"
+enum { FILME_TENTATIVAS = 2, FILME_VISTO = 9 };
 typedef struct {
   int modo;
   unsigned vagas;
@@ -105,6 +107,36 @@ int e21_registro_perfil(const char *conta, int indice, unsigned ocupados) {
   pthread_mutex_unlock(&trava);
   return modo;
 }
+
+// 0 = nunca abriu, 1 ou 2 = aberturas sem fim, 9 = visto. Sem conseguir ler,
+// conta como visto.
+static int filmeLer(void) {
+  DadosLerEstado estado;
+  char *s = dados_ler_estado(FILME, &estado);
+  int n = estado == DADOS_LER_ERRO ? FILME_VISTO : 0;
+  if (s && (sscanf(s, "v1 %1d", &n) != 1 || n < 0)) n = FILME_VISTO;
+  free(s);
+  return n;
+}
+
+static void filmeGravar(int n) {
+  char s[16];
+  snprintf(s, sizeof s, "v1 %d\n", n);
+  dados_gravar(FILME, s);
+}
+
+int e21_filme_pendente(void) {
+  pthread_mutex_lock(&trava);
+  // Na instalação nova, a página depois do login já oferece o filme.
+  int sim = iniciado && r.modo != E21_INSTALACAO;
+  pthread_mutex_unlock(&trava);
+  return sim && filmeLer() < FILME_TENTATIVAS;
+}
+void e21_filme_abriu(void) {
+  int n = filmeLer();
+  if (n < FILME_TENTATIVAS) filmeGravar(n + 1);
+}
+void e21_filme_visto(void) { filmeGravar(FILME_VISTO); }
 
 static Registro semVaga(unsigned bit) {
   Registro t = r;

@@ -12,6 +12,10 @@ void estreia21_retorno_login(void);
 void estreia21_retomar(Uint32 agora);
 int estreia21_perfil(Uint32 agora);
 int estreia21_aberta(void);
+// O filme da atualização, antes da escolha de perfil. Não usa dado de perfil.
+int estreia21_filme(Uint32 agora);
+int estreia21_filme_ativo(void);
+int estreia21_filme_fim(void); // 1 uma única vez, no quadro em que ele sai
 int estreia21_gesto(const SDL_Event *e);
 int estreia21_evento(const SDL_Event *e);
 void estreia21_atualizar(float dt, Uint32 agora);

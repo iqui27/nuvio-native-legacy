@@ -8,6 +8,7 @@ Quem instala o app pode entrar e começar a assistir a partir de uma página. Qu
 | --- | --- |
 | Instalação sem dados anteriores | A capa oferece celular, e-mail ou código. Depois do login a mesma página oferece perfil, ajustes, catálogo, Companion, novidades e **Ir ao Início**. |
 | Login interrompido | A TV retoma a instalação. Um código cancelado ou expirado deixa de ser exibido como válido. O código só reaparece quando há uma solicitação ativa. |
+| Primeira abertura depois da atualização | O filme das novidades abre antes da escolha de perfil, uma vez por TV. Ele não mostra nome, avatar nem restrições de ninguém. Ao sair, a TV pergunta quem está assistindo. Se o app for encerrado no meio, o filme tem mais uma chance. |
 | Atualização com vários perfis | Cada vaga já ocupada na conta original recebe sua vez. Concluir em um perfil mantém a apresentação pendente nos outros. |
 | Escolha de perfil ou PIN pendente | O seletor resolve a autorização antes de mostrar qualquer prévia. Se um PIN chegar durante a leitura do servidor, a estreia e o convite saem de cena. |
 | Perfil infantil ou com ajustes travados | A TV preserva as restrições do perfil e pula a revisão. |
@@ -20,7 +21,7 @@ O celular mantém a entrada existente. A apresentação das novidades também ac
 
 ## Atualização e escolhas
 
-A transformação dura 9,6 s. O avatar antigo dá lugar à proposta do Studio, e o painel apresenta oito itens em sequência. A pessoa pode pausar, retomar ou pular. Perder o foco da janela suspende o relógio. O tempo da apresentação é independente da rede.
+A transformação dura 9,6 s. O avatar antigo dá lugar à proposta do Studio, e o painel apresenta oito itens em sequência. A tela não tem botões e avança sozinha. **Voltar** no controle encerra a transformação e abre a revisão. Perder o foco da janela suspende o relógio. O tempo da apresentação é independente da rede.
 
 | Instante da apresentação | Item conferido |
 | --- | --- |
@@ -79,7 +80,7 @@ Em **Capítulos**, cada exemplo conserva três passos de 4 s. As teclas de 1 a 8
 | 42 s | Assistir Juntos | Pausar e retomar uma sessão de exemplo |
 | 48 s | Companion App | Controlar o filme pelo celular de demonstração |
 
-No fim do Companion, a marca encolhe e os ícones surgem ao redor dela. Aos 53,45 s, o mural já recebe setas, OK, clique e toque. Na edição sem TV ao vivo isso acontece aos 47,45 s. A música termina no mesmo quadro. O app conserva os alvos de toque e o foco, inclusive quando a pessoa solta o botão depois do fim do áudio. O atalho de destaques conserva sua própria animação de entrada.
+No fim do Companion, a marca encolhe e os ícones surgem ao redor dela. Aos 53,45 s, o mural já recebe setas, OK, clique e toque. Na edição sem TV ao vivo isso acontece aos 47,45 s. A música some até o fim do filme, já sobre o mural. O app conserva os alvos de toque e o foco, inclusive quando a pessoa solta o botão depois do fim do áudio. O atalho de destaques conserva sua própria animação de entrada.
 
 O mural filtra recursos por aparelho e dá acesso aos demais exemplos. **Concluir** devolve o controle à tela que abriu o guia. As demonstrações são locais e não gravam preferências, não iniciam um pareamento e não alteram a biblioteca.
 
@@ -87,21 +88,21 @@ No controle remoto, OK pausa e retoma durante o filme. Quando o mural aparece po
 
 ### Música do guia
 
-*Órbita* acompanha a apresentação *Aurora* na instalação e na atualização. O órgão de tubos abre a saudação e o piano responde quando aparece a marca. As cordas entram no Sense aos 6 s. A orquestra cresce durante Biblioteca e Perfil, depois recua para o piano nos Ajustes aos 30 s. Os arpejos retomam o movimento no novo design. O conjunto volta em Assistir Juntos aos 42 s. A frase desacelera no Companion, com o último acorde sobre a marca aos 51,8 s.
+*Órbita alta* acompanha a apresentação *Aurora* na instalação e na atualização. Sintetizadores abrem o voo e uma subida leva à marca. A batida entra com o Sense, aos 6 s. A partir dos 44 s o grave some aos poucos, e um respiro curto antecede o drop. O drop entra aos 48 s, no corte para o Companion. O golpe final acompanha a chegada do símbolo do Nuvio, aos 52 s, e ressoa até os 54 s.
 
-A montagem combina três gravações instrumentais originais feitas com Eleven Music da ElevenLabs. O [plano de sete partes](aurora-elevenlabs.json) descreve a nova gravação de órgão, com pulso de 60 BPM em 3/4. A edição usa também trechos das gravações orquestral e eletrônica anteriores. O trabalho de montagem inclui ajustar o andamento e o tom, alinhar as entradas à imagem e equilibrar os seis grupos de áudio.
+A montagem usa uma gravação instrumental original feita com Eleven Music da ElevenLabs. O [plano da gravação](aurora-elevenlabs.json) descreve cada trecho. A edição encurta a gravação em emendas no primeiro tempo do compasso, equilibra o volume por trecho e acrescenta o golpe final.
 
-Até a desaceleração final, cada cena de 6 s ocupa dois compassos de 4/4 a 80 BPM. Quando o perfil não tem TV ao vivo, o reprodutor salta de 12 para 18 s. Nesse roteiro, o acorde final chega aos 45,8 s e o filme termina aos 48 s.
+A música corre a 120 BPM em 4/4, e cada cena de 6 s ocupa três compassos. Quando o perfil não tem TV ao vivo, o reprodutor salta de 12 para 18 s sem sair do compasso. Nesse roteiro, o drop chega aos 42 s, o golpe final aos 46 s e o filme termina aos 48 s.
 
 O arquivo `aurora.wav` já contém a mixagem. O app reproduz a música localmente, sem consultar a ElevenLabs. O gerador de novas interpretações usa a configuração privada do projeto, compartilhada entre as árvores de trabalho.
 
-*Amanhecer*, criada com o Sound, acompanha a edição detalhada de 96 s, com 12 s para cada capítulo. A música começa quando a pessoa inicia o filme. A capa, o login, as demonstrações e o avanço manual ficam em silêncio. O mural não inicia música. Na chegada pelo filme, o último acorde ainda soa por até 0,55 s. Perder o foco pausa a apresentação. Silenciar vale até encerrar o app. A opção **Música do guia** fica na acessibilidade do relógio. A trilha não altera o volume do aparelho. É possível testar a ausência de saída com `NUVIO_GUIA_AUDIO=0`.
+*Amanhecer*, criada com o Sound, acompanha a edição detalhada de 96 s, com 12 s para cada capítulo. A música começa quando a pessoa inicia o filme. A capa, o login, as demonstrações e o avanço manual ficam em silêncio. O mural não inicia música. Na chegada pelo filme, a faixa de *Aurora* termina de soar sozinha. Perder o foco pausa a apresentação. Silenciar vale até encerrar o app. A opção **Música do guia** fica na acessibilidade do relógio. A trilha não altera o volume do aparelho. É possível testar a ausência de saída com `NUVIO_GUIA_AUDIO=0`.
 
-O app lê `aurora.wav` e `amanhecer.wav` na pasta `deploy/app/art/ritmo21` em IMA ADPCM estéreo de 24 kHz. O decodificador em `src/novidades21_audio_ima.h` valida tamanho, cabeçalhos e amostras por bloco. A saída trabalha em 48 kHz e aplica rampas durante o início, a pausa, o salto e a saída. A imagem acompanha a posição informada pela saída de áudio. Pequenas correções graduais na animação compensam diferenças de relógio sem mudar a velocidade ou a afinação da música. Sem áudio ou durante uma interrupção do driver, o guia avança pelo tempo decorrido entre quadros, inclusive a 15 fps. Ao omitir Esportes, o relógio de áudio pula o trecho equivalente da trilha, 6 s ou 12 s conforme a edição. O guia e a conquista Platina revezam o driver SDL por meio de `src/som_interface.h`. O encerramento normal da interface recolhe o fio sem esperar pelo dispositivo no quadro da saída.
+O app lê `aurora.wav` e `amanhecer.wav` na pasta `deploy/app/art/ritmo21` em IMA ADPCM estéreo. *Aurora* usa 48 kHz e *Amanhecer*, 24 kHz. O decodificador em `src/novidades21_audio_ima.h` valida tamanho, cabeçalhos e amostras por bloco. A saída trabalha em 48 kHz e aplica rampas durante o início, a pausa, o salto e a saída. A imagem acompanha a posição informada pela saída de áudio. Pequenas correções graduais na animação compensam diferenças de relógio sem mudar a velocidade ou a afinação da música. Sem áudio ou durante uma interrupção do driver, o guia avança pelo tempo decorrido entre quadros, inclusive a 15 fps. Ao omitir Esportes, o relógio de áudio pula o trecho equivalente da trilha, 6 s ou 12 s conforme a edição. O guia e a conquista Platina revezam o driver SDL por meio de `src/som_interface.h`. O encerramento normal da interface recolhe o fio sem esperar pelo dispositivo no quadro da saída.
 
 ### Animação e pausa
 
-O app calcula as cenas em `src/ritmo21_aurora.inc` a partir do tempo de reprodução. O arquivo `src/gfx_aurora.inc` desenha a luz em uma textura intermediária, projeta estrelas com profundidade e calcula a marca de vidro em perspectiva. Em aparelhos com efeitos mínimos, o fundo usa 512 × 288 e o número de estrelas cai de 2.400 para 720. Se o programa gráfico não estiver disponível, o guia usa o fundo e a marca do pacote. As capas do catálogo e as imagens de fundo entram no cache temporário pouco antes de cada passagem.
+O app calcula as cenas em `src/ritmo21_aurora.inc` a partir do tempo de reprodução. O arquivo `src/gfx_aurora.inc` desenha a luz em uma textura intermediária, projeta estrelas com profundidade e calcula a marca de vidro em perspectiva. Em aparelhos com efeitos mínimos, o fundo usa 512 × 288 e o número de estrelas cai de 2.400 para 720. Se o programa gráfico não estiver disponível, o guia usa o fundo e a marca do pacote. As capas do catálogo e as imagens de fundo entram no cache temporário pouco antes de cada passagem. Os ícones do mural são lidos desde Ajustes, um por vez, e os textos dele são preparados no início do Companion. Assim um disco lento não trava o fim do filme.
 
 Ao pausar, o tempo do filme permanece fixo. O índice, o mural e as demonstrações guardam esse ponto na pilha de navegação. Voltar restaura o quadro e espera uma nova confirmação. O tempo de cada capítulo permanece na escala de 12 s para os controles de passos e o desenho das demonstrações. A função `rtInstante` o converte para o relógio do filme curto. A TV desenha a animação em tempo real, sem carregar um arquivo de vídeo.
 

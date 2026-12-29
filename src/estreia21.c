@@ -36,7 +36,7 @@ enum { PREVIA_PENDENTE, PREVIA_VISIVEL, PREVIA_FALHOU };
 enum { PERFIL, AJUSTAR, BIBLIOTECA, CONTROLE };
 static struct {
   int habilitada, capa, aberta, atualizacao, tela, filho, convite, pedido;
-  int perfil, comPerfil, foco, anterior, linha, botao, manual, pausa, passo, repetir;
+  int perfil, comPerfil, foco, anterior, linha, botao, manual, passo, repetir;
   int editado, local, inicio, companion, suspenso, previa, temAvatar;
   uint64_t identidade;
   Uint32 agora, entrada, mudanca, elapsed, avisoDesde, ultimaLeitura;
@@ -44,6 +44,7 @@ static struct {
   char aviso[512];
 } m;
 static int geracao;
+static int filme; // aberto antes da escolha de perfil
 static OkGesto okPreso, voltarPreso;
 static void acionar(int foco);
 static void focarAlvo(int i, int g);
@@ -69,7 +70,8 @@ static int acoes(void) {
   switch (m.tela) {
     case E21_NOVA: return 3;
     case E21_BIBLIOTECA: return 1 + m.repetir;
-    case E21_MIGRANDO: return m.manual && m.passo > 0 && m.passo < 8 ? 3 : 2;
+    // A transformação toca sozinha. Só o avanço manual tem botões.
+    case E21_MIGRANDO: return !m.manual ? 0 : m.passo > 0 && m.passo < 8 ? 3 : 2;
     case E21_COMPARAR: return 4;
     default: return 2;
   }
@@ -127,6 +129,7 @@ static int existe(const char *nome) {
 
 void estreia21_iniciar(int habilitar) {
   memset(&m, 0, sizeof m);
+  filme = 0;
   m.habilitada = habilitar;
   if (!habilitar) return;
   int anterior = comecar_possuia_dados() || existe(COMECAR_ARQ);
@@ -145,7 +148,8 @@ void estreia21_cancelar(void) {
     if (m.convite && (companionui_aberta() || companionui_folha_fechando())) companionui_fechar_imediato();
     if (m.filho == EDITOR) perfisedit_fechar();
     if (m.filho == STUDIO) avatar_studio_fechar();
-    if (novidades21_aberto()) novidades21_fechar();
+    // O filme de antes do perfil não depende da revisão que espera atrás dele.
+    if (novidades21_aberto() && !filme) novidades21_fechar();
     avatar_studio_liberar_previas();
   }
   memset(&m, 0, sizeof m);
@@ -156,6 +160,7 @@ void estreia21_cancelar(void) {
 void estreia21_liberar(void) {
   estreia21_cancelar();
   novidades21_fechar();
+  filme = 0;
   estreia21_ui_liberar();
   m.habilitada = 0;
 }
@@ -191,6 +196,24 @@ void estreia21_fim_login(void) {
   invalidarAlvos();
 }
 
+int estreia21_filme(Uint32 agora) {
+  if (!m.habilitada || filme || novidades21_aberto() || !sessao_logada() || !e21_filme_pendente()) return 0;
+  // Uma TV só com perfil infantil segue direto, como na revisão.
+  if (!perfis_precisa_escolher() && perfil_infantil_ativo()) return 0;
+  novidades21_abrir_antes(agora);
+  if (!novidades21_aberto()) return 0;
+  filme = 1;
+  e21_filme_abriu();
+  return 1;
+}
+int estreia21_filme_ativo(void) { return filme && novidades21_aberto(); }
+int estreia21_filme_fim(void) {
+  if (!filme || novidades21_aberto()) return 0;
+  filme = 0;
+  if (sessao_logada()) e21_filme_visto();
+  return 1;
+}
+
 static void revisao(int i) {
   int pendente = m.atualizacao && !m.local && e21_biblioteca_estado() == E21_ALERTA;
   int tela = !m.atualizacao ? E21_CONECTADA : pendente ? E21_PENDENTE : E21_COMPARAR;
@@ -200,7 +223,7 @@ static void revisao(int i) {
 
 static void animar(int manual) {
   m.manual = manual;
-  m.passo = m.pausa = 0;
+  m.passo = 0;
   m.elapsed = 0;
   ir(E21_MIGRANDO, E21_BOTOES);
 }
@@ -306,6 +329,7 @@ static void concluir(int usar) {
                       publicarEscolha(NULL, NULL);
   perfis_sessao_destravar();
   if (!ok) { erro(); return; }
+  if (!m.atualizacao) e21_filme_visto(); // a instalação nova já ofereceu o filme
   dados_sincronizar_logo();
   estreia21_cancelar();
   m.inicio = 1;
@@ -371,10 +395,7 @@ static void acionar(int i) {
   m.aviso[0] = 0;
   switch (m.tela) {
     case E21_MIGRANDO:
-      if (!m.manual) {
-        if (b == 0) revisao(E21_BOTOES);
-        else m.pausa = !m.pausa;
-      } else if (b == 0) avancar(1);
+      if (b == 0) avancar(1);
       else if (b == 1 && m.passo) avancar(-1);
       else revisao(E21_BOTOES);
       break;
@@ -510,10 +531,6 @@ int estreia21_evento(const SDL_Event *e) {
   int ok = okgesto_tecla_ok(k) || k == SDLK_SELECT;
   if (e->key.repeat && k != SDLK_UP && k != SDLK_DOWN && k != SDLK_LEFT && k != SDLK_RIGHT) return 1;
   if (nv_tecla_voltar(e)) return voltar();
-  if (m.tela == E21_MIGRANDO && !m.manual && (k == SDLK_SPACE || k == SDLK_AUDIOPLAY)) {
-    m.pausa = !m.pausa;
-    return 1;
-  }
   if (m.tela == E21_COMPARAR && k == SDLK_v) { animar(ajustes_animacoes_reduzidas()); return 1; }
   if (ok) acionar(m.foco);
   else if (k == SDLK_UP && lista()) {
@@ -567,8 +584,8 @@ void estreia21_atualizar(float dt, Uint32 agora) {
   if (m.tela == E21_MIGRANDO && !m.manual) {
     if (ajustes_animacoes_reduzidas()) { revisao(E21_BOTOES); return; }
     // Uma suspensão ou a montagem inicial de uma textura não deve comer
-    // o filme inteiro. Pausar congela inclusive os pequenos brilhos.
-    if (!m.pausa) m.elapsed += passo < 250u ? passo : 250u;
+    // o filme inteiro.
+    m.elapsed += passo < 250u ? passo : 250u;
     while (m.passo < 8 && m.elapsed >= e21_instante(m.passo)) m.passo++;
     if (m.elapsed >= E21_DURACAO) revisao(E21_BOTOES);
   } else if (m.tela == E21_COMPARAR || m.tela == E21_PENDENTE) {
@@ -654,15 +671,11 @@ static void migracao(E21Quadro *q, char *apoio, size_t tam) {
   q->nLinhas = 8;
   q->etapa = m.passo;
   q->progresso = m.manual ? m.passo / 8.f : (float)m.elapsed / E21_DURACAO;
-  q->pausado = m.pausa;
   q->manual = m.manual;
   if (m.manual) {
     botao(q, m.passo == 8 ? "Concluir" : "Avançar", m.passo == 8 ? "aj_check" : "aj_arrow-right", 202);
     if (m.passo) botao(q, "Voltar", "aj_arrow-left", 166);
     if (m.passo < 8) botao(q, "Fechar", NULL, 155);
-  } else {
-    botao(q, "Pular animação", "aj_skip-forward", 254);
-    botao(q, m.pausa ? "Retomar" : "Pausar", m.pausa ? "aj_play" : "aj_pause", 196);
   }
 }
 

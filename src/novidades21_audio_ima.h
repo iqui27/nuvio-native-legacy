@@ -1,5 +1,6 @@
 // Um bloco estéreo IMA/WAV do guia de cada vez. O WAV de 96 s ocupa
-// ~2,3 MB. Manter o PCM inteiro a 48 kHz custaria mais 18,4 MB na TV.
+// ~2,3 MB a 24 kHz e o de 54 s, ~2,6 MB a 48 kHz. Manter o PCM inteiro
+// de 96 s a 48 kHz custaria mais 18,4 MB na TV.
 #ifndef NOVIDADES21_AUDIO_IMA_H
 #define NOVIDADES21_AUDIO_IMA_H
 
@@ -13,6 +14,7 @@ typedef struct {
   Uint8 *wav;
   const Uint8 *dados;
   int quadros, bloco;
+  int vezes; // quadros de saída por quadro do arquivo: 2 em 24 kHz, 1 em 48 kHz
   Sint16 pcm[N21_AMOSTRAS + 1][2]; // última casa antecipa o bloco seguinte
 } N21Faixa;
 
@@ -29,7 +31,7 @@ static Uint32 n21le32(const Uint8 *p) {
 static int n21validar(N21Faixa *f, size_t n) {
   const Uint8 *p = f->wav, *dados = NULL;
   Uint32 blocos = 0, quadros = 0;
-  int formato = 0;
+  int formato = 0, vezes = 0;
   if (n < 12 || n > N21_LIMITE || memcmp(p, "RIFF", 4) ||
       n21le32(p + 4) != n - 8 || memcmp(p + 8, "WAVE", 4)) return 0;
 
@@ -41,10 +43,11 @@ static int n21validar(N21Faixa *f, size_t n) {
     if (tam > n - i || tam + (tam & 1) > n - i) return 0;
     if (!memcmp(tag, "fmt ", 4)) {
       if (formato || tam < 20 || n21le16(v) != 0x11 || n21le16(v + 2) != 2 ||
-          n21le32(v + 4) != 24000 || n21le16(v + 12) != N21_BLOCO ||
+          (n21le32(v + 4) != 24000 && n21le32(v + 4) != 48000) || n21le16(v + 12) != N21_BLOCO ||
           n21le16(v + 14) != 4 || n21le16(v + 16) != 2 ||
           n21le16(v + 18) != N21_AMOSTRAS) return 0;
       formato = 1;
+      vezes = n21le32(v + 4) == 24000 ? 2 : 1;
     } else if (!memcmp(tag, "fact", 4)) {
       if (quadros || tam < 4 || !(quadros = n21le32(v))) return 0;
     } else if (!memcmp(tag, "data", 4)) {
@@ -61,6 +64,7 @@ static int n21validar(N21Faixa *f, size_t n) {
   f->dados = dados;
   f->quadros = (int)quadros;
   f->bloco = -1;
+  f->vezes = vezes;
   return 1;
 }
 

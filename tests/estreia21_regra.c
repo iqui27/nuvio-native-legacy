@@ -6,15 +6,25 @@
 #include <stdlib.h>
 #include <string.h>
 
-static char arquivo[128];
+static char arquivo[128], filme[16];
 static int leituraFalha, escritaFalha, gravacoes;
 
 char *dados_ler_estado(const char *nome, DadosLerEstado *estado) {
-  assert(!strcmp(nome, "estreia-21.txt"));
+  int doFilme = !strcmp(nome, "estreia-21-filme.txt");
+  assert(doFilme || !strcmp(nome, "estreia-21.txt"));
+  if (doFilme) {
+    *estado = leituraFalha ? DADOS_LER_ERRO : filme[0] ? DADOS_LER_OK : DADOS_LER_AUSENTE;
+    return *estado == DADOS_LER_OK ? strdup(filme) : NULL;
+  }
   *estado = leituraFalha ? DADOS_LER_ERRO : arquivo[0] ? DADOS_LER_OK : DADOS_LER_AUSENTE;
   return *estado == DADOS_LER_OK ? strdup(arquivo) : NULL;
 }
 int dados_gravar(const char *nome, const char *s) {
+  if (!strcmp(nome, "estreia-21-filme.txt")) {
+    if (escritaFalha) return 0;
+    snprintf(filme, sizeof filme, "%s", s);
+    return 1;
+  }
   assert(!strcmp(nome, "estreia-21.txt"));
   if (escritaFalha) return 0;
   assert(strlen(s) < sizeof arquivo);
@@ -90,5 +100,26 @@ int main(void) {
       assert(!e21_registro_perfil(a, i, vagas));
     }
   }
+  // O filme de antes do perfil: uma vez por TV, em qualquer conta.
+  arquivo[0] = filme[0] = 0;
+  e21_registro_iniciar(0, 0, "");
+  assert(!e21_filme_pendente());            // instalação nova: a página do login oferece
+  arquivo[0] = 0;
+  e21_registro_iniciar(1, 3, a);
+  assert(e21_filme_pendente());
+  e21_filme_abriu();
+  assert(e21_filme_pendente());             // desligou a TV no meio
+  e21_filme_abriu();
+  assert(!e21_filme_pendente());            // a terceira nunca acontece
+  filme[0] = 0;
+  e21_filme_abriu(); e21_filme_visto();
+  e21_registro_iniciar(1, 3, a);
+  assert(!e21_filme_pendente());
+  assert(e21_registro_perfil(a, 1, 3) == E21_ATUALIZACAO); // a revisão do perfil continua
+  strcpy(filme, "lixo");
+  assert(!e21_filme_pendente());
+  filme[0] = 0; leituraFalha = 1;
+  assert(!e21_filme_pendente());
+  leituraFalha = 0;
   puts("estreia21_regra: instalação, retomada, falhas, contas e 255 combinações de perfis OK");
 }

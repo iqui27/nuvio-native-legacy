@@ -54,6 +54,7 @@ static void n21rampa(N21Sessao *s, int alvo, int ms) {
 static void SDLCALL n21amostras(void *u, Uint8 *dados, int bytes) {
   N21Sessao *s = u;
   N21Faixa *f = &s->faixa;
+  const int fim = f->vezes * f->quadros;
   Sint16 *lr = (Sint16 *)dados;
   memset(dados, 0, (size_t)bytes);
   int pedido = SDL_AtomicGet(&s->pedido);
@@ -72,34 +73,34 @@ static void SDLCALL n21amostras(void *u, Uint8 *dados, int bytes) {
   else if (nivel != s->alvo) n21rampa(s, nivel, 70);
 
   for (int i = 0; i < bytes / 4; ++i) {
-    if (!s->ganho || s->pos >= 2*f->quadros) {
+    if (!s->ganho || s->pos >= fim) {
       if (parar) {
         SDL_AtomicSet(&s->pedido, N21_SOM_FIM);
         return;
       }
       if (s->destino >= 0) {
-        if (s->pos >= 2*f->quadros) s->ganho = s->alvo = s->restante = 0;
+        if (s->pos >= fim) s->ganho = s->alvo = s->restante = 0;
         s->pos = s->destino;
         s->destino = -1;
         if (pausa) return;
         n21rampa(s, nivel, s->iniciou ? 90 : 320);
         s->iniciou = 1;
       }
-      if (s->pos >= 2*f->quadros) {
+      if (s->pos >= fim) {
         // Um salto recebido no último bloco tem precedência sobre o fim.
         SDL_AtomicCAS(&s->pedido, 0, N21_SOM_FIM);
         return;
       }
     }
     int ganho = s->ganho;
-    int sobra = 2*f->quadros - 1 - s->pos;
+    int sobra = fim - 1 - s->pos;
     if (sobra < 140*N21_MS) ganho = ganho * sobra / (140*N21_MS);
     if (ganho) {
-      int q = s->pos / 2, bloco = q / N21_AMOSTRAS, j = q % N21_AMOSTRAS;
+      int q = s->pos / f->vezes, bloco = q / N21_AMOSTRAS, j = q % N21_AMOSTRAS;
       if (bloco != f->bloco) n21decodificar(f, bloco);
       for (int c = 0; c < 2; ++c) {
         int v = f->pcm[j][c];
-        if (s->pos & 1) v = (v + f->pcm[j+1][c]) / 2;
+        if (f->vezes == 2 && (s->pos & 1)) v = (v + f->pcm[j+1][c]) / 2;
         lr[2*i + c] = (Sint16)(v * ganho / N21_UM);
       }
     }
