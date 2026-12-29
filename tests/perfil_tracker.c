@@ -29,6 +29,10 @@ const ContaPerfil *teste_perfis_item_ativo(void) { return NULL; }
 int teste_diario_perfil_dados(int perfil, PerfilDados *d, long long agora) {
   (void)perfil; (void)d; (void)agora; return 0;
 }
+int diario_perfil_dados_mes(int perfil, int ano, int mes, PerfilDados *d, long long agora) {
+  (void)ano; (void)mes;
+  return teste_diario_perfil_dados(perfil, d, agora);
+}
 int teste_trakt_perfil(PerfilDados *d) {
   tkChamadas++;
   snprintf(d->nome, sizeof d->nome, "Trakt");
