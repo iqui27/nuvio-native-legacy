@@ -595,6 +595,10 @@ static int gs_accept(const EspEvento *e) {
   if (!strcmp(screen, "esportes-ligas") && gs_hub_league[0] && strcmp(e->ligaId, gs_hub_league)) return 0;
   if (!strcmp(screen, "esportes-ligas") && gs_sport >= 0 && m != gs_sport) return 0;
   if (!strcmp(screen, "esportes-liga") && gs_comp_league.id[0] && strcmp(e->ligaId, gs_comp_league.id)) return 0;
+  /* Jogo "agendado" cujo horario ja passou ha horas e dado velho (cache ou
+   * jogo seguido sem atualizacao): sem isto ele abre a lista como "Em breve".
+   * Mesma janela de eventoDisponivel() em esportes.c. */
+  if (e->estado == 0 && e->inicio > 0 && e->inicio < time(NULL) - 6 * 3600) return 0;
   if (!strcmp(screen, "esportes-hoje")) return e->estado == 1 || gs_today(e->inicio);
   if (!strcmp(screen, "esportes-proximos")) return e->estado == 0 && e->inicio > time(NULL);
   if (!strcmp(screen, "esportes-resultados")) return e->estado == 2;
