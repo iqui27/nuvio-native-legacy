@@ -3142,6 +3142,15 @@ static TipoFileira tipoDaEscolha(int t) {
   }
 }
 
+// "Forma dos cartoes" (Ajustes > Tela inicial > Cartoes) e o que Automatico quer dizer nas
+// fileiras de titulos. As do app (Continuar, Amigos...) e as de colecao tem a forma delas.
+static int formaDaFileira(const char *chave) {
+  static const int F[8] = { FIL_TIPO_AUTO, FIL_TIPO_CARTAZ, FIL_TIPO_RICO, FIL_TIPO_POSTER_GRANDE, FIL_TIPO_COLECAO, FIL_TIPO_LARGA, FIL_TIPO_DESTAQUE_QUADRADO, FIL_TIPO_PALCO };
+  const int t = fil_tipo(chave), o = fil_origem_de(chave);
+  if (t != FIL_TIPO_AUTO) return t;
+  return o == FIL_ORIGEM_CATALOGO || o == FIL_ORIGEM_SERVIDOR || farol_fileira(chave) ? F[ajustes_fil_forma()] : t;
+}
+
 // --- ONDE A PESSOA ESTAVA NA HOME -------------------------------------------
 //
 // DENTRO DA SESSAO, e so dentro dela. Ir ao detalhe e voltar, trocar de perfil,
@@ -3975,7 +3984,8 @@ static int assinaturaPrefs(int sofaAtivo) {
        | (m6_ativo() ? 1 << 15 : 0)
        | (sofaAtivo ? 1 << 16 : 0)
        | ((int)(ajustes_amigos_estilo_rev() & 7u) << 17)
-       | (m6_social_carregando() ? 1 << 20 : 0);
+       | (m6_social_carregando() ? 1 << 20 : 0)
+       | (ajustes_fil_forma() << 21);
 }
 
 // A PRIMEIRA FILEIRA DE CATALOGO VIRA VITRINE (cartoes 16:9 grandes) so quando
@@ -4045,7 +4055,7 @@ static void dinAtribuirTipos(int total) {
   int ranking = 0, planas = 0, i;
   for (i = 0; i < total; i++) {
     Fileira *f = &fileiras[i];
-    if (f->n < 1 || fil_tipo(f->chave) != FIL_TIPO_AUTO) continue;
+    if (f->n < 1 || formaDaFileira(f->chave) != FIL_TIPO_AUTO) continue;
     if (f->tipo == FILEIRA_TOP10 && f->base[0] && f->catId[0]) {
       // A pilha do Top 10 so tem sentido como ranking; sem a vaga, e uma
       // fileira de cartazes como outra qualquer (a pilha de um card so da
@@ -4570,7 +4580,7 @@ static void sincronizarFileiras(void) {
   // a mesma escolha viraria uma fileira de cartazes de 212 px — o ajuste
   // pareceria sem efeito.
   for(int i=0;i<destino;i++) {
-    int t = fil_tipo(fileiras[i].chave);
+    int t = formaDaFileira(fileiras[i].chave);
     fileiras[i].escala = fil_escala(fileiras[i].chave);
     fileiras[i].escalaTam = fil_escala_tipo(fileiras[i].chave, FIL_TIPO_AUTO);
     fileiras[i].fator = fil_tipo_fator(t);
@@ -4801,7 +4811,7 @@ static void sincronizarFileiras(void) {
         snprintf(f->titulo, sizeof f->titulo, "%s", fil_titulo(i));
         f->ini = -1;
         f->tipoAuto = FILEIRA_NORMAL;
-        int t = fil_tipo(key);
+        int t = formaDaFileira(key);
         f->tipo = t == FIL_TIPO_AUTO ? FILEIRA_NORMAL : tipoDaEscolha(t);
         if (m6_ativo() && !m6_dinamica()) f->tipo = m6TipoEfetivo(f->tipo);
         f->escala = fil_escala(key); f->fator = fil_tipo_fator(t);
