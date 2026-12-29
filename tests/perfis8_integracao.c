@@ -444,6 +444,26 @@ static void verificarReaberturaDoSeletor(void) {
   puts("ok  reabertura de oito perfis sem quadro residual do véu");
 }
 
+// "Trocar de perfil" com um perfil so: a tela fica ate a pessoa escolher.
+static void verificarTrocaComUmPerfil(void) {
+  const int livre[1] = { 0 };
+  SDL_Event ok = { .type = SDL_KEYDOWN };
+  ok.key.keysym.sym = SDLK_RETURN;
+  perfis_esquecer();
+  perfis_teste_definir(NOMES8, livre, 1, 1);
+  perfilsel_lote4_teste_rede(SYNC_PRONTO, 1);
+  perfilsel_iniciar();
+  perfilsel_atualizar(0.02f, agora);
+  assert(perfilsel_concluido());
+  perfilsel_iniciar_troca();
+  for (int i = 1; i <= 100; i++) perfilsel_atualizar(0.02f, agora + 20u * i);
+  assert(!perfilsel_concluido());
+  perfilsel_evento(&ok);
+  assert(perfilsel_concluido() && perfis_ativo() == 1);
+  perfis_esquecer();
+  puts("ok  trocar de perfil com um perfil so");
+}
+
 static void verificarTransicaoManual(void) {
   SDL_Event confirmar = { .type = SDL_KEYDOWN };
   confirmar.key.keysym.sym = SDLK_RETURN;
@@ -495,6 +515,7 @@ int main(int argc, char **argv) {
   assert(layout_tv_ativo() == 1);
   verificarContrasteSwatchesWcag();
   verificarArranqueAutomatico();
+  verificarTrocaComUmPerfil();
   verificarTransicaoManual();
   verificarReaberturaDoSeletor();
 
