@@ -37,6 +37,7 @@ typedef struct {
   int tem[DET_HERO_N];    // quais acoes existem (o primario sempre)
   const char *etiqueta[DET_HERO_N];  // o que a acao em foco diz, ja traduzido
   int salvo;              // ja esta na Watchlist: o "+" vira o check
+  int visto;              // CINEMA B: ja assistido, o botao fica preenchido
   const char *progresso;  // "S2:E2 · The Afterhours · 22m left"; NULL = sem linha
   const char *progressoDir; // CINEMA B: "27 min restantes", alinhado ao fim do trilho
   float progressoPct;     // 0..1; < 0 = sem trilho

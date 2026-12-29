@@ -15,7 +15,7 @@ static void cbCorMeio(TxtEstilo est, const char *s, unsigned cor, float cx, floa
 static void cbCorAnel(float cx, float cy, float frac, const char *grande, const char *apoio, float a) {
   GfxRect r = { cx - 84.0f, cy - 84.0f, 168.0f, 168.0f };
   float cr, cg, cb;
-  cbCorTom(0, &cr, &cg, &cb);
+  ajustes_acento(&cr, &cg, &cb);
   gfx_cor((GfxRect){ r.x - 14.0f, r.y - 14.0f, 196.0f, 196.0f }, 0.5f, 0.03f, 0.035f, 0.04f, 0.6f * a);
   gfx_arco(r, 9.0f, 0.0f, 1.0f, 1, 1, 1, 0.15f * a);
   if (frac > 0.001f) gfx_arco(r, 9.0f, 0.0f, anim_clamp(frac, 0.0f, 1.0f), cr, cg, cb, a);
@@ -93,7 +93,7 @@ static void cbCorProg(float a) {
   if (cbCorSel >= crN) cbCorSel = -1;
   sel = cbCorSel < 0 ? crAtual : cbCorSel;
   if (cbRelogio < 0.02f) { cbCorPos = (float)sel; cbCorPosV = 0.0f; }
-  cbCorTom(0, &ar, &ag, &ab);
+  ajustes_acento(&ar, &ag, &ab);
   cbCorTitulo(i18n("Progresso"), 128.0f, a);
 
   if (crSerie) {
@@ -121,7 +121,7 @@ static void cbCorProg(float a) {
     if (sel == crAtual) { char f[64]; snprintf(f, sizeof f, i18n("faltam %s"), d1);
       snprintf(l + strlen(l), sizeof l - strlen(l), "%s%s", l[0] ? " \xc2\xb7 " : "", f); }
     else snprintf(l + strlen(l), sizeof l - strlen(l), "%s%s", l[0] ? " \xc2\xb7 " : "", d1); } }
-  cbCorCorta(TXT_CB_22B, l, cbRgb((float[]){ ar, ag, ab }, 1.0f), 152.0f, 492.0f, 800.0f, a);
+  cbCorCorta(TXT_CB_22B, l, cbCorTomCor(0), 152.0f, 492.0f, 800.0f, a);
   cbCorCorta(TXT_CB_52B, crCena[sel].nome, NV_C_GLASS_FG, 150.0f, 524.0f, 900.0f, a);
   { const char *r0 = sel == crAtual ? i18n("Continuar") : i18n("Assistir daqui"), *r1 = i18n("Do início");
     float x = 152.0f;

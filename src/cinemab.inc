@@ -4085,6 +4085,19 @@ static int cbIniciarQuadro(void) {
   if (s < 0 && cbDe >= 0 && cbDe <= cbN) s = cbLista[cbDe];   // voltando ao hero
   return s;
 }
+// A arte nitida das Citacoes: surge sobre o fundo borrado, sem a cortina da Vitrine.
+static void cbCorCitArte(float a) {
+  const GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
+  const float ph[3] = { 0.0f, 0.34f, 0.72f }, pv[2] = { 0.5f, 1.0f };
+  const unsigned ch[3] = { 0x08090B00u | (unsigned)(235 * a), 0x08090B00u | (unsigned)(160 * a), 0x08090B00u };
+  const unsigned cv[2] = { 0x08090B00u, 0x08090B00u | (unsigned)(200 * a) };
+  const char *u = cbArteUrl(CB_CIT);
+  GLuint t = u && u[0] ? tex_obter_hero(u) : 0;
+  if (!t) return;
+  cbArteFundo(t, tex_aspecto(u), 1.0f, a);
+  gfx_degrade(tela, 0.0f, 1, 3, ph, ch);
+  gfx_degrade(tela, 0.0f, 0, 2, pv, cv);
+}
 static void cbDesenhar(int s) {
   if (s < 0) return;
   float a = cbVis, dt = cbDt, dx = 0.0f;
@@ -4092,7 +4105,12 @@ static void cbDesenhar(int s) {
   cbCenaT += dt;
   if (s == CB_TRAIL && cbSecao() == CB_TRAIL) cbTrPasso();
   else if (cbTrDono && !trailer_cheia()) cbTrFechar();
-  if (cbCorComposta(s)) cbCorFundo(a); else cbFundo(s, a, dt);
+  if (cbCorComposta(s) || (ajustes_pagina_corrida() && s == CB_CIT)) {
+    static float q;
+    q = cbRampa(q, s == CB_CIT ? 1.0f : 0.0f, dt, 420.0f);
+    cbCorFundo(a);
+    if (q > 0.002f) cbCorCitArte(a * anim_suave(q));
+  } else cbFundo(s, a, dt);
   // O texto do hero vive ate cbVis .62 (detail.c): o da secao so acende depois.
   a = anim_politica_reduzida ? cbMeia(a) : anim_clamp(1.6f * a - 0.6f, 0.0f, 1.0f);
   if (nivel) cbPreCarregar();   // a volta ao hero ja pediu na dica

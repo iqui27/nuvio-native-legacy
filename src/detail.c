@@ -4738,9 +4738,12 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
     // "marcar"; gravarLote leva ao rewatch_registrar), como a linha "Mark as
     // rewatched" do menu de episodios — nunca o Unmark do historico original.
     if (!a->tem) return;
-    if (serie && a->temEp)
-      episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e,
-                                   rewatch_ativa(a->imdb) || vistoep_estado(a->imdb, a->t, a->e) != 1);
+    if (serie && a->temEp) {
+      const int m = rewatch_ativa(a->imdb) || vistoep_estado(a->imdb, a->t, a->e) != 1;
+      episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e, m);
+      ilha_avisar("assistido", ILHA_OK, m ? "aj_check-check" : "aj_x",
+                  i18n(m ? "Marcado como assistido" : "Marcado como não assistido"), 3000u, 0);
+    }
     else if (!serie && ci && !strcmp(ci->imdb, a->imdb) && !strcmp(ci->tipo, a->tipo))
       pedirAssistido(a->imdb, a->tipo, !cat_visto(ci));
   }
@@ -7949,6 +7952,8 @@ static int heroSpec(float a, float desloc, int sala) {
   d.primario = prim;
   for (b = 0; b < n; b++) d.tem[heroSpecAcao(acaoEm(b))] = 1;
   d.salvo = ci && ci->naLista;
+  { int vt = 0, ve = 0;
+    d.visto = ci && (heroSpecEpisodio(&vt, &ve) ? vistoep_estado(ci->imdb, vt, ve) == 1 : cat_visto(ci)); }
   d.etiqueta[DET_HERO_SALVAR] = i18n("Salvar na biblioteca");
   heroSpecEtiquetaAssistido(etqAss, sizeof etqAss);
   d.etiqueta[DET_HERO_ASSISTIDO] = etqAss;

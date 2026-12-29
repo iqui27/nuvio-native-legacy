@@ -275,8 +275,34 @@ static void fundoFoco(GfxRect r, float raioPx, float k, float a) {
   gfx_cor(r, raioPx / r.h, ar, ag, ab, k * a);
 }
 
+// ASSISTIDO: o circulo se enche do destaque e da um salto quando o estado muda.
+static int heroVisto;
+static float vistoQ, vistoV;
+static void botaoVisto(GfxRect r, float k, float a) {
+  static Uint32 ant;
+  Uint32 agora = SDL_GetTicks();
+  float dt = ant ? (float)(Uint32)(agora - ant) / 1000.0f : 1.0f, alvo = heroVisto ? 1.0f : 0.0f, q, salto;
+  GfxTransforma tr = gfx_transforma_ler();
+  if (agora != ant) {
+    if (dt > 0.3f || anim_politica_reduzida) { vistoQ = alvo; vistoV = 0.0f; }   // pagina nova: ja no estado
+    else vistoQ = anim_mola2(&vistoV, vistoQ, alvo, fminf(dt, 0.05f), 14.0f);
+    ant = agora;
+  }
+  q = anim_clamp(vistoQ, 0.0f, 1.0f);
+  salto = 1.0f + 0.22f * sinf(q * 3.14159f);
+  if (salto > 1.001f) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, salto, 0.0f, 0.0f);
+  bt(r.x, r.y, r.h, q > 0.5f ? "aj_check-check" : "aj_circle-check", NULL, NULL, 0, NULL, k, BT_PAGINA, a);
+  if (q > 0.004f && k < 0.99f) {   // com o foco o botao ja e o acetinado do destaque
+    float cr, cg, cb, d = r.h * q, am = a * (1.0f - anim_clamp(k, 0.0f, 1.0f));
+    ajustes_acento(&cr, &cg, &cb);
+    gfx_cor((GfxRect){ r.x + (r.w - d) * 0.5f, r.y + (r.h - d) * 0.5f, d, d }, 0.5f, cr, cg, cb, am);
+    gfx_icone((GfxRect){ r.x + (r.w - 25.0f) * 0.5f, r.y + (r.h - 25.0f) * 0.5f, 25.0f, 25.0f }, q > 0.5f ? "aj_check-check" : "aj_circle-check", 1, 1, 1, am);
+  }
+  gfx_transforma_por(tr);
+}
 void dethero_botao(GfxRect r, int acao, const char *rotulo, int salvo, float k, float a) {
   if (a <= 0.002f || r.w <= 0.0f) return;
+  if (vitrineAtiva && acao == DET_HERO_ASSISTIDO) { botaoVisto(r, k, a); return; }
   if (vitrineAtiva) { bt(r.x, r.y, r.h, iconeAcao(acao, salvo), acao == DET_HERO_CONTINUAR ? rotulo : NULL, NULL, 0, NULL, k, BT_PAGINA, a); return; }
   brilho(r, k, a);
   fundoFoco(r, r.h * 0.5f, k, a);
@@ -502,6 +528,7 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   float fimLinha;
   int i;
   if (!d) return;
+  heroVisto = d->visto;
   vitrineLinhas = 0.0f;
   if (d->vitrine) sinopseCortada = 0;
   if (d->vitrine && d->sinopse && d->sinopse[0]) {
