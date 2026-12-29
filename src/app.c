@@ -6613,10 +6613,14 @@ static int spotPode(void) {
          !spainel_aberto() && !guia_overlay_aberta() && !companionui_aberta() &&
          !grupoui_aberta();
 }
+// ASSISTIR assíncrono: Perfil, Diário, Sense e deep link abrem a página e já
+// tocam. Fora do catálogo, espera o título chegar; se demorar, fica só a página.
+static struct { char id[64]; long tmdb; int t, e, inicio; Uint32 desde; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
+
 // LINK EXTERNO (deeplink.h, docs/deeplink.md): o titulo/busca/reproducao que
 // outro app, o launcher ou o adb pediu. Fora do player e do detalhe de antes,
 // como um clique do Spotlight. Titulo fora do catalogo so abre (a descoberta o
-// busca num fio); o episodio pedido so toca se ele ja esta no catalogo.
+// busca num fio); o episodio pedido toca quando ele chega.
 #ifdef NV_ANDROID
 static DeepLink tvHomePending;
 #endif
@@ -6640,6 +6644,7 @@ static void deeplinkAbrir(const DeepLink *d) {
   cwTocarT = cwTocarE = 0; cwEspera = 0;
   cwRewatch = -1; cwEsperaDesde = 0;
   memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+  tocarQuando.id[0] = 0; tocarQuando.tmdb = 0;
   // Invalidate outgoing source work before a new title can request Play.
   preparoInvalidar();
   novaGeracaoFonte();
@@ -6682,8 +6687,19 @@ static void deeplinkAbrir(const DeepLink *d) {
 #ifdef NV_ANDROID
     tvHomePending.tipo = DL_NENHUM;
 #endif
-  } else if (d->imdb[0]) desc_pedir_titulo(d->imdb);
-  else desc_pedir_titulo_tmdb(d->tmdb, d->serie ? "tv" : "movie");
+  } else {
+    if (d->tipo == DL_TOCAR) {
+      tocarQuando.tmdb = d->tmdb;
+      if (d->imdb[0]) snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", d->imdb);
+      else snprintf(tocarQuando.id, sizeof tocarQuando.id, "tmdb:%ld", d->tmdb);
+      tocarQuando.t = d->temporada;
+      tocarQuando.e = d->episodio;
+      tocarQuando.inicio = 0;
+      tocarQuando.desde = SDL_GetTicks();
+    }
+    if (d->imdb[0]) desc_pedir_titulo(d->imdb);
+    else desc_pedir_titulo_tmdb(d->tmdb, d->serie ? "tv" : "movie");
+  }
 }
 
 static void spotAbrir(int voz) {
@@ -8210,9 +8226,6 @@ static void creditoEsperar(void) {
   }
 }
 
-// ASSISTIR vindo do Perfil e do Diario: abre a pagina e ja toca. Fora do
-// catalogo, espera o titulo chegar; se demorar, fica so a pagina.
-static struct { char id[64]; long tmdb; int t, e, inicio; Uint32 desde; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
 static int tocarInicio;                  // o pedido desta pagina comeca do zero
 
 static void tocarPagina(int t, int e, int inicio) {

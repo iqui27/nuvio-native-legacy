@@ -1,6 +1,7 @@
 // Harness for the real deeplinkAbrir body, extracted by deeplink.sh.
 #include "deeplink.h"
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 
 typedef struct { long tmdb; const char *tipo; } CatItem;
@@ -22,6 +23,8 @@ static void limparFontePendente(void) { fontePendenteTipo = 0; }
 static void limparFonteVOD(void) { sourcePolicy = 0; }
 static void p2pmotor_cancelar(void) { cancelled++; }
 static void p2p_cancelar(void) {}
+static unsigned SDL_GetTicks(void) { return 1000; }
+static struct { char id[64]; long tmdb; int t, e, inicio; unsigned desde; } tocarQuando;
 static int cenaSeg = -1, cenaEp;
 static void cenas_armar(const char *id, int t, int e, int seg, int dur) {
   (void)id; (void)t; (void)dur; cenaSeg = seg; cenaEp = e;
@@ -108,6 +111,19 @@ int main(int argc, char **argv) {
   assert(deeplink_parse("nuvio-legacy://play/series/tt12637874/1/3?t=754", &replacement));
   deeplinkAbrir(&replacement);
   assert(cenaSeg == 754 && cenaEp == 3 && imdbPedido == 1);
+  assert(!strcmp(tocarQuando.id, "tt12637874") && tocarQuando.t == 1 && tocarQuando.e == 3);
+
+  // An uncached TMDB series keeps season, episode and Play intent for the
+  // asynchronous discovery completion instead of opening only the title page.
+  assert(deeplink_parse("nuvio-legacy://play/series/603/2/5", &replacement));
+  items[1].tipo = "movie";
+  count = 2; opened = -1; played = requested = detail = busy = 0;
+  memset(&tocarQuando, 0, sizeof tocarQuando);
+  deeplinkAbrir(&replacement);
+  assert(opened == -1 && played == 0 && requested == 1);
+  assert(tocarQuando.tmdb == 603 && tocarQuando.t == 2 && tocarQuando.e == 5);
+  assert(!strcmp(tocarQuando.id, "tmdb:603") && tocarQuando.desde == 1000);
+  items[1].tipo = "series";
 
   const char *urls[] = {"nuvio-legacy://play/movie/603",
                         "nuvio-legacy://play/series/603"};
@@ -125,6 +141,7 @@ int main(int argc, char **argv) {
     deeplinkAbrir(&d);
     assert(opened == -1 && played == 0);
     assert(requested == (series ? 1 : 2) && imdbPedido == 1);
+    assert(tocarQuando.tmdb == 603 && tocarQuando.t == 0 && tocarQuando.e == 0);
     items[1].tipo = "series";
   }
 
