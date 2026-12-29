@@ -4,6 +4,7 @@
 #include "fluxo00_shot_common.h"
 #include "estreia21_ui.h"
 #include "estreia21_tokens.h"
+#include "logoapp.h"
 #include <assert.h>
 #include <stdint.h>
 
@@ -58,6 +59,17 @@ static void salvar(const char *nome) {
 }
 
 static void capturar(const char *nome, E21Quadro *q) {
+  // Ícones entram por decode assíncrono. Esvaziar a fila antes da janela
+  // determinística evita capturar a transição de carregamento como se fosse layout.
+  int pendente = 0;
+  for (int i = 0; i < 160; i++) {
+    quadro(q);
+    tex_estatisticas(NULL,&pendente,NULL,NULL,NULL);
+    if (!pendente) break;
+    SDL_Delay(20);
+  }
+  assert(!pendente);
+  SDL_Delay(240);
   for (int i = 0; i < 80; i++) quadro(q);
   unsigned a = assinatura();
   quadro(q);
@@ -112,6 +124,14 @@ static E21Quadro base(int tela) {
   return q;
 }
 
+static void linhasResumo(E21Quadro *q) {
+  q->linhas[0] = (E21Linha){"Perfis e avatares", "Henrique · Personalizar o novo avatar", "aj_smile", E21_OK};
+  q->linhas[1] = (E21Linha){"Ajustes da TV", "Português · Português · Vidro", "aj_sliders-horizontal", E21_OK};
+  q->linhas[2] = (E21Linha){"Biblioteca e histórico", "Sincronizada", "aj_library", E21_OK};
+  q->linhas[3] = (E21Linha){"Nuvio Companion", "Parear depois", "aj_smartphone", E21_NEUTRO};
+  q->nLinhas = 4;
+}
+
 static void alvos(void) {
   E21Quadro q = base(E21_AJUSTES);
   assert(estreia21_ui_alvo(&q, 120, 365) == 0);
@@ -126,6 +146,10 @@ int main(int argc, char **argv) {
   assert(argc == 2);
   saida = argv[1];
   shot = fluxo00_shot_iniciar("estreia21-ui");
+  char arte[4096];
+  assert(realpath("deploy/app/art", arte));
+  gfx_icones_dir(arte);
+  logoapp_iniciar(arte);
   pixels = malloc(SHOT_W * SHOT_H * 4u);
   assert(pixels);
 
@@ -150,28 +174,55 @@ int main(int argc, char **argv) {
   capturar("02-transformacao", &migrando);
 
   E21Quadro comparar = base(E21_COMPARAR);
-  comparar.foco = E21_BOTOES + 1;
-  comparar.focoAnterior = E21_BOTOES;
+  comparar.titulo = "Seu Nuvio foi atualizado.";
+  comparar.apoio = "Henrique, escolha o avatar que quer usar neste perfil.";
+  comparar.nota = "A escolha do avatar vale só para este perfil.";
+  linhasResumo(&comparar);
+  comparar.botoes[0] = (E21Botao){"Usar novo avatar", "aj_check", 276};
+  comparar.botoes[1] = (E21Botao){"Manter o anterior", NULL, 242};
+  comparar.botoes[2] = (E21Botao){"Novidades da 2.1", "aj_sparkles", 269};
+  comparar.botoes[3] = (E21Botao){"Rever migração", "aj_rotate-ccw", 254};
+  comparar.nBotoes = 4;
+  comparar.foco = E21_BOTOES;
+  comparar.focoAnterior = 0;
   capturar("03-comparacao", &comparar);
 
   E21Quadro ajustes = base(E21_AJUSTES);
-  ajustes.titulo = "Ajustes da estreia";
+  ajustes.titulo = "Seus ajustes";
+  ajustes.apoio = "Use as setas para ajustar. Confirme em Salvar ajustes.";
+  ajustes.nota = NULL;
   ajustes.nLinhas = 5;
-  ajustes.botoes[0] = (E21Botao){"Cancelar", NULL, 178};
-  ajustes.botoes[1] = (E21Botao){"Salvar ajustes", "aj_check", 264};
+  ajustes.linhas[0] = (E21Linha){"Áudio", "Português", "aj_audio-lines", E21_OK};
+  ajustes.linhas[1] = (E21Linha){"Legendas", "Português", "aj_captions", E21_OK};
+  ajustes.linhas[2] = (E21Linha){"Aparência", "Vidro", "aj_layers", E21_OK};
+  ajustes.linhas[3] = (E21Linha){"Foco do controle", "Claro", "aj_focus", E21_OK};
+  ajustes.linhas[4] = (E21Linha){"Reduzir movimento", "Automático", "aj_activity", E21_OK};
+  ajustes.botoes[0] = (E21Botao){"Salvar ajustes", "aj_check", 248};
+  ajustes.botoes[1] = (E21Botao){"Cancelar", NULL, 166};
   capturar("04-ajustes", &ajustes);
 
   E21Quadro biblioteca = base(E21_BIBLIOTECA);
   biblioteca.titulo = "Biblioteca e histórico";
+  biblioteca.apoio = "Confira suas conexões. Suas listas continuam no perfil.";
+  biblioteca.nota = NULL;
   biblioteca.nLinhas = 5;
   biblioteca.linhas[0] = (E21Linha){"Conta Nuvio", "Sincronizada", "aj_cloud", E21_OK};
   biblioteca.linhas[1] = (E21Linha){"Stremio", "Vinculado", "aj_blocks", E21_OK};
   biblioteca.linhas[2] = (E21Linha){"AIOManager", "Sem vínculo", "aj_settings", E21_NEUTRO};
   biblioteca.linhas[3] = (E21Linha){"Trakt", "Tentar novamente", "aj_refresh-cw", E21_ALERTA};
   biblioteca.linhas[4] = (E21Linha){"Simkl", "Vinculado", "aj_circle-check", E21_OK};
+  biblioteca.botoes[0] = (E21Botao){"Concluir", "aj_check", 189};
+  biblioteca.nBotoes = 1;
   capturar("05-biblioteca", &biblioteca);
 
   E21Quadro pendente = base(E21_PENDENTE);
+  pendente.titulo = "Falta sincronizar.";
+  pendente.apoio = "A sincronização está pendente. Tente de novo ou continue nesta TV.";
+  pendente.nota = "Você poderá sincronizar mais tarde.";
+  linhasResumo(&pendente);
+  pendente.botoes[0] = (E21Botao){"Tentar de novo", "aj_refresh-cw", 258};
+  pendente.botoes[1] = (E21Botao){"Usar a cópia local", NULL, 252};
+  pendente.nBotoes = 2;
   pendente.erro = "A sincronização ainda está pendente; você pode continuar nesta TV.";
   pendente.semPrevia = 1;
   capturar("06-pendente", &pendente);
