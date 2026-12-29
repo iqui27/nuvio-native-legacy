@@ -48,6 +48,9 @@ int dados_gravar_lote(const DadosGravacao *gravacoes, int n);
 // Mantem a trava do kit durante a leitura e a gravacao de uma operacao.
 // O callback pode chamar as operacoes de arquivo no mesmo fio.
 int dados_lote_executar(int (*fn)(void *), void *contexto);
+// Como dados_lote_executar, mas sem esperar a trava. Só inicia após recuperar
+// o diário de uma operação interrompida. Devolve 0 se for preciso tentar depois.
+int dados_lote_tentar(int (*fn)(void *), void *contexto);
 
 // Callback sincrono com a gravacao preparada pelo chamador, se houve mudanca.
 typedef int (*DadosPersistir)(void *contexto, const DadosGravacao *gravacao);
