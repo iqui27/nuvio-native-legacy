@@ -56,13 +56,22 @@ static float vis, visV, content, contentV;
 static float rolY, rolYV;   // `rol` como a tela o ve: a lista corre, nao troca de pagina
 static GfxRect origem;
 static int temOrigem;
-// Cinema B (CB-22): estilo e tempo desde que as linhas comecaram a entrar
-// (cascata).
-#define DM_CB_W     520.0f
+// Cinema B: menu compacto (29/12, fluxo-detalhes.pen "Mais opcoes · polimento"):
+// 400 de largura, linhas de 52, letra 22 como os botoes, foco branco. `cbT` e o
+// tempo desde que as linhas comecaram a entrar (cascata).
+#define DM_CB_W     400.0f
+#define DM_CB_LINHA  52.0f
+#define DM_CB_GAP     2.0f
+#define DM_CB_PAD    10.0f
+#define DM_CB_RAIO   28.0f
+#define DM_CB_GRUPO   9.0f   // respiro (e fio) entre os grupos
 #define DM_CB_TOPO   67.0f   // a caixa sobe ate aqui (abaixo do cabecalho)
-#define DM_CB_ICONE  28.0f
-#define DM_CB_ROTULO 66.0f   // rotulo a 66 da borda da linha
-#define DM_CB_SETA   24.0f
+#define DM_CB_ICONE  22.0f
+#define DM_CB_ROTULO 54.0f   // rotulo a 54 da borda da linha
+#define DM_CB_SETA   22.0f
+#define DM_L    (estiloCb ? DM_CB_LINHA : DM_LINHA)
+#define DM_G    (estiloCb ? DM_CB_GAP : DM_GAP)
+#define DM_P    (estiloCb ? DM_CB_PAD : DM_PAD)
 static int estiloCb;
 static float cbT;
 void detmais_estilo_cb(int on) { estiloCb = on; }
@@ -80,9 +89,21 @@ void detmais_abrir(const int disp[DMAIS_N]) {
   if (vis < 0.01f) { cbT = 0.0f; rolY = rolYV = 0.0f; }
   // Os servidores moram no fim da lista de acoes (a ordem do miolo e a da
   // prancha), mas aparecem junto de Fontes.
-  if (disp && disp[DMAIS_FONTES]) linhas[n++] = DMAIS_FONTES;
-  for (i = DMAIS_PLEX; i <= DMAIS_EMBY; i++) if (disp && disp[i]) linhas[n++] = i;
-  for (i = DMAIS_FONTES + 1; i < DMAIS_PLEX; i++) if (disp && disp[i]) linhas[n++] = i;
+  if (estiloCb) {
+    // Tocar; descobrir e guardar; a pagina.
+    static const int ORDEM[] = {
+      DMAIS_INICIO, DMAIS_REWATCH, DMAIS_FONTES, DMAIS_PLEX, DMAIS_JELLYFIN, DMAIS_EMBY, DMAIS_REWATCH_FIM,
+      DMAIS_VISTO, DMAIS_VISTO_SAI,
+      DMAIS_EXPLORAR, DMAIS_LISTA, DMAIS_RECOMENDAR, DMAIS_TRILHA, DMAIS_MAIS_ASSIM, DMAIS_NAO_PARA_MIM,
+      DMAIS_COMPARAR, DMAIS_SINOPSE, DMAIS_RESENHA_CELULAR, DMAIS_NOTA, DMAIS_TRAILER, DMAIS_LEMBRAR, DMAIS_JUNTOS,
+      DMAIS_ARTE, DMAIS_ESTILO, DMAIS_TRAVAR };
+    for (i = 0; i < (int)(sizeof ORDEM / sizeof *ORDEM); i++)
+      if (disp && disp[ORDEM[i]]) linhas[n++] = ORDEM[i];
+  } else {
+    if (disp && disp[DMAIS_FONTES]) linhas[n++] = DMAIS_FONTES;
+    for (i = DMAIS_PLEX; i <= DMAIS_EMBY; i++) if (disp && disp[i]) linhas[n++] = i;
+    for (i = DMAIS_FONTES + 1; i < DMAIS_PLEX; i++) if (disp && disp[i]) linhas[n++] = i;
+  }
   if (!n) return;
   aberto = 1; foco = 0; rol = 0; okArmado = 0; nativaPend = -1;
 }
@@ -121,7 +142,7 @@ const char *detmais_rotulo(int acao) {
     case DMAIS_VISTO_SAI:  return "Desmarcar como assistido";
     case DMAIS_NOTA:       return "Avaliar";
     case DMAIS_TRAILER:    return "Assistir trailer";
-    case DMAIS_EXPLORAR:   return "Mais como este";
+    case DMAIS_EXPLORAR:   return "Puxar o fio";   // abre o Explorar neste titulo
     case DMAIS_ARTE:       return "Trocar arte";
     case DMAIS_ESTILO:     return "Estilo da página";
     case DMAIS_RECOMENDAR: return "Recomendar a um amigo";
@@ -182,8 +203,16 @@ int detmais_servidor(int acao) {
   return acao >= DMAIS_PLEX && acao <= DMAIS_EMBY ? acao - DMAIS_PLEX : -1;
 }
 
+static int grupoCb(int acao);
+// Os fios entre grupos acima da linha `l` (so no Cinema B).
+static int fiosAte(int l) {
+  int i, q = 0;
+  if (!estiloCb) return 0;
+  for (i = 1; i <= l && i < n; i++) q += grupoCb(linhas[i]) != grupoCb(linhas[i - 1]);
+  return q;
+}
 static float alturaMenu(void) {
-  float h = DM_PAD * 2.0f + (float)n * DM_LINHA + (float)(n > 0 ? n - 1 : 0) * DM_GAP;
+  float h = DM_P * 2.0f + (float)n * DM_L + (float)(n > 0 ? n - 1 : 0) * DM_G + (float)fiosAte(n - 1) * DM_CB_GRUPO;
   float maxH = NV_TELA_H - DM_BORDA * 2.0f;
   // Cinema B: do pe do "..." ate o cabecalho (dez linhas no Hero). Com mais
   // linhas (servidores, celular) a caixa desce alem do botao, para nenhuma
@@ -192,8 +221,8 @@ static float alturaMenu(void) {
   return h < maxH ? h : maxH;
 }
 static int linhasVisiveis(void) {
-  float livre = alturaMenu() - DM_PAD * 2.0f + DM_GAP;
-  int v = (int)((livre + DM_GAP) / (DM_LINHA + DM_GAP));   // a folga absorve o arredondamento da origem (CB-22: dez linhas)
+  float livre = alturaMenu() - DM_P * 2.0f + DM_G - (float)fiosAte(n - 1) * DM_CB_GRUPO;
+  int v = (int)((livre + DM_G) / (DM_L + DM_G));   // a folga absorve o arredondamento da origem (CB-22: dez linhas)
   if (v < 1) v = 1;
   return v < n ? v : n;
 }
@@ -274,7 +303,8 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado);
 // informacoes e recomendacoes; personalizacao.
 static int grupoCb(int acao) {
   switch (acao) {
-    case DMAIS_SINOPSE: case DMAIS_EXPLORAR: case DMAIS_RECOMENDAR: case DMAIS_TRILHA:
+    case DMAIS_SINOPSE: case DMAIS_EXPLORAR: case DMAIS_RECOMENDAR: case DMAIS_TRILHA: case DMAIS_LISTA:
+    case DMAIS_LEMBRAR: case DMAIS_JUNTOS:
     case DMAIS_MAIS_ASSIM: case DMAIS_NAO_PARA_MIM: case DMAIS_COMPARAR: case DMAIS_RESENHA_CELULAR:
     case DMAIS_NOTA: case DMAIS_TRAILER: return 1;
     case DMAIS_ARTE: case DMAIS_ESTILO: case DMAIS_TRAVAR: return 2;
@@ -311,42 +341,47 @@ static float dobraRolagem(float k) {
   (bl) = anim_mistura(GFX_TOK_B(a), GFX_TOK_B(b), (f)); } while (0)
 static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
   int i, ini, ult;
-  float ar, ag, ab;
-  TxtEstilo est = TXT_CB_28B, estV = TXT_CB_22B;   // CB-22: rotulo 28/600, valor 22/600
-  float lx = fim.x + DM_PAD, lw = fim.w - DM_PAD * 2.0f;
-  unsigned tinta = tintafoco(NV_C_ACCENT_INK);
-  ajustes_acento(&ar, &ag, &ab);
+  TxtEstilo est = TXT_CB_22B, estV = TXT_CB_19M;
+  float lx = fim.x + DM_CB_PAD, lw = fim.w - DM_CB_PAD * 2.0f;
+  const float ink[3] = { 0.043f, 0.047f, 0.055f };
   faixaVisivel(animado, &ini, &ult);
   gfx_recorte(r.x, r.y, r.w, r.h);
   for (i = ini; i <= ult; i++) {
     int acao = linhas[i];
     float k = (float)i - (animado ? rolY : (float)rol);
-    GfxRect l = { lx, fim.y + DM_PAD + k * (DM_LINHA + DM_GAP), lw, DM_LINHA };
+    GfxRect l = { lx, fim.y + DM_CB_PAD + k * (DM_CB_LINHA + DM_CB_GAP) + (float)(fiosAte(i) - fiosAte(ini)) * DM_CB_GRUPO, lw, DM_CB_LINHA };
     float ra = pc * dobraRolagem(k) * (ajustes_animacoes_reduzidas() ? 1.0f
                      : anim_atraso(cbT, 1, fmaxf(0, k) * fminf(DM_CASCATA_MS / (float)linhasVisiveis(), (float)NV_MOTION_STAGGER_MS), 180.0f));
     float f = linhaFoco(i, animado);
-    float cr, cg, cb, ci;
-    TOM(NV_C_GLASS_FG, tinta, f, cr, cg, cb);
-    ci = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), GFX_TOK_A(tinta), f);
-    float direita = l.x + l.w - 20.0f;
+    float cr, cg, cb, ci, direita = l.x + l.w - 18.0f;
     TxtLinha t;
+    cr = anim_mistura(GFX_TOK_R(NV_C_GLASS_FG), ink[0], f);
+    cg = anim_mistura(GFX_TOK_G(NV_C_GLASS_FG), ink[1], f);
+    cb = anim_mistura(GFX_TOK_B(NV_C_GLASS_FG), ink[2], f);
+    ci = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), 1.0f, f);
     if (i > ini && grupoCb(acao) != grupoCb(linhas[i - 1]))
-      gfx_cor((GfxRect){ l.x + 20.0f, l.y - 3.0f, l.w - 40.0f, 2.0f }, 0,
-              GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * ra);
+      gfx_cor((GfxRect){ l.x + 18.0f, l.y - (DM_CB_GRUPO + DM_CB_GAP) * 0.5f - 0.5f, l.w - 36.0f, 1.0f }, 0, 1, 1, 1, 0.12f * ra);
     if (ra <= 0.002f) continue;
-    if (f > 0.004f) gfx_cor(l, 0.5f, ar, ag, ab, f * ra);
-    gfx_icone((GfxRect){ l.x + 20.0f, l.y + (l.h - DM_CB_ICONE) * 0.5f, DM_CB_ICONE, DM_CB_ICONE },
+    if (f > 0.004f) {
+      const float p[2] = { 0.0f, 1.0f };
+      unsigned c[2] = { 0xFFFFFF00u | (unsigned)(255.0f * f * ra), 0xE9E8E400u | (unsigned)(255.0f * f * ra) };
+      gfx_sombra_caixa(l, l.h * 0.5f, 0, 8, 20, (unsigned)(110.0f * f * ra));
+      gfx_degrade(l, l.h * 0.5f, 0, 2, p, c);
+    }
+    gfx_icone((GfxRect){ l.x + 18.0f, l.y + (l.h - DM_CB_ICONE) * 0.5f, DM_CB_ICONE, DM_CB_ICONE },
               detmais_icone(acao), cr, cg, cb, ci * ra);
-    if (acao == DMAIS_FONTES || acao == DMAIS_ESTILO || detmais_servidor(acao) >= 0) {
+    if (acao == DMAIS_FONTES || acao == DMAIS_ESTILO || acao == DMAIS_EXPLORAR || detmais_servidor(acao) >= 0) {
       gfx_icone((GfxRect){ direita - DM_CB_SETA, l.y + (l.h - DM_CB_SETA) * 0.5f, DM_CB_SETA, DM_CB_SETA },
                 "aj_chevron-right", cr, cg, cb, ci * ra);
-      direita -= DM_CB_SETA + 18.0f;
+      direita -= DM_CB_SETA + 14.0f;
     }
-    if (acao == DMAIS_ESTILO) {
-      TxtLinha v = txt_linha(estV, i18n(ajustes_pagina_estilo_nome()), 255, 255, 255, 255);
+    // Para onde a linha leva, ou o que vale agora.
+    if (acao == DMAIS_ESTILO || acao == DMAIS_EXPLORAR) {
+      const char *val = acao == DMAIS_EXPLORAR ? i18n("Explorar") : ajustes_pagina_corrida() ? i18n("Corrida") : i18n(ajustes_pagina_estilo_nome());
+      TxtLinha v = txt_linha(estV, val, 255, 255, 255, 255);
       direita -= (float)v.w;
-      txt_desenhar_tom(v, direita, l.y + (l.h - v.h) * 0.5f, cr, cg, cb, ci * ra);
-      direita -= 18.0f;
+      txt_desenhar_tom(v, direita, l.y + (l.h - v.h) * 0.5f, cr, cg, cb, anim_mistura(0.50f, 0.60f, f) * ra);
+      direita -= 14.0f;
     }
     // CB-22 (20/12): no Cinema B a reassistida aparece como "Rever do começo".
     t = txt_linha_corta(est, i18n(acao == DMAIS_REWATCH ? "Rever do começo" : detmais_rotulo(acao)), 255, 255, 255, 255,
@@ -461,7 +496,7 @@ static void pintar(GfxRect anc, float a, float p, float pc, int focoAnimado) {
   r.y = anc.y + (fim.y - anc.y) * p;
   r.w = anc.w + (fim.w - anc.w) * p;
   r.h = anc.h + (fim.h - anc.h) * p;
-  raio = anc.h * 0.5f + (DM_RAIO - anc.h * 0.5f) * p;
+  raio = anc.h * 0.5f + ((estiloCb ? DM_CB_RAIO : DM_RAIO) - anc.h * 0.5f) * p;
   ponteiro_camada();
   if (aberto) {
     ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, ptrFora, 0, 0);

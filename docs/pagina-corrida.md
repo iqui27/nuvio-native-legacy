@@ -78,3 +78,11 @@ que cita o ajuste de estilo de página.
 ## Nota no destaque (Vitrine e Pagina corrida)
 
 O destaque segue Ajustes > Notas no titulo e a Ordem das notas, com no maximo tres. Antes mostrava sempre o TMDB (ou o IMDb). O Metacritic leva o logo ao lado do quadrado. A sala do Juntos sem a pagina do titulo continua como antes.
+
+## Segunda passada (29/12, aprovada no canvas)
+
+- Avaliacoes (`src/corrida_aval.inc`): Lista | Regua (escolha salva em `avaliacoes-visao.txt`), todas as fontes ligadas nos Ajustes, MDBList fora da media, cor do filme (a spec do canvas pintava por faixa; o dono aprovou a cor do filme), animacao da spec que toca ao chegar e termina a qualquer tecla.
+- Menu "..." do Cinema B (Vitrine e corrida): 400 px, foco branco, "Mais como este" virou "Puxar o fio" (abre o Explorar), sem "assistido" e com "Ler sinopse" so quando o hero corta.
+- Musica: vinil saindo da capa, estrelas nas resenhas, "Ver faixas" e Apple Music abrem o painel do album, saiu "Ver todas".
+- Sem colecao: trailer grande. Mais como este: nota no cartaz (Trakt agora pede `extended=full,images`).
+- Falta: "Ver todos" dos episodios (serie) ainda abre a lista antiga; o desenho novo nao esta mais no canvas. Testes do repo nao foram rodados.

@@ -74,6 +74,8 @@ void dethero_veus(float a);
 void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a);
 // O cartao inteiro (arte + veus) numa passada; 0 = nada desenhado, use as duas.
 int dethero_janela(GfxRect r, GLuint tex, float asp, float raioPx, float ox, float pg, float e, float a);
+// 1 quando a sinopse do hero Cinema B nao coube e saiu cortada.
+int dethero_sinopse_cortada(void);
 // A coluna do hero. `out` (opcional) recebe os retangulos das acoes.
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out);
 void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a);

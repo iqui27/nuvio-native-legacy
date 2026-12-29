@@ -3732,6 +3732,12 @@ static void maisDisponiveis(int d[DMAIS_N]) {
     // Sense/Farol: o comparativo de gosto sai do menu da prancha (NLM7t) —
     // "More like this" e o Explorar, nao o Compare do Farol.
     d[DMAIS_COMPARAR] = 0;
+    // Cinema B: o menu nao repete o que a tela ja mostra. Assistido tem botao
+    // na mesma linha; a sinopse so entra quando o hero a cortou.
+    if (estiloVitrine()) {
+      d[DMAIS_VISTO] = d[DMAIS_VISTO_SAI] = 0;
+      if (!dethero_sinopse_cortada()) d[DMAIS_SINOPSE] = 0;
+    }
   }
 }
 static int temMais(void) {
@@ -4484,6 +4490,7 @@ static void pedirAssistido(const char *id, const char *tipo, int marcar) {
   snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", id ? id : "");
   snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", tipo ? tipo : "");
 }
+static int cbAtivo(void);   // cinemab.inc
 static void heroSpecAbrirMais(void) {
   int d[DMAIS_N], t, e;
   char fontes[64];
@@ -4495,6 +4502,7 @@ static void heroSpecAbrirMais(void) {
   maisInstantaneo(heroSpecMaisT, heroSpecMaisE);
   detmais_definir_fontes(fontes);
   maisDisponiveis(d);
+  detmais_estilo_cb(cbAtivo());
   detmais_abrir(d);
 }
 
@@ -5311,6 +5319,7 @@ static void detail_evento_(const SDL_Event *e) {
         int d[DMAIS_N];
         maisInstantaneo(0, 0);
         maisDisponiveis(d);
+        detmais_estilo_cb(cbAtivo());
         detmais_abrir(d);
       } else {
         pedFontes = 1;

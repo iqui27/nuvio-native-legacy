@@ -27,7 +27,7 @@ static void cbCorZerar(void);
 static void cbCorEntrar(int s, int dir);
 static int  cbCorVertical(int s, SDL_Keycode k);
 static int  cbCorTecla(int s, SDL_Keycode k, int ok);
-static int  cbCorConteudo(int s, float a);
+static int  cbCorConteudo(int s, float a, float t);
 static void cbCorFundo(float a);
 static int  cbCorItem(int s);
 static void cbCorVolta(int s, int item);
@@ -4002,7 +4002,7 @@ static void cbZerarSecoes(void) {
 
 static float cbDescer(int s) { (void)s; return 0.0f; }
 static void cbConteudo(int s, float a, float t) {
-  if (cbCorConteudo(s, a)) return;
+  if (cbCorConteudo(s, a, t)) return;
   switch (s) {
     case CB_EPI:  cbEpisodios(a); break;
     case CB_PROG: cbProgresso(a); break;

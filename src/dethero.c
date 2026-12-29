@@ -348,6 +348,8 @@ static int sinopseContar(const char *s) {
 // CF-01: a sinopse do Hero para na ultima frase inteira que cabe nas 3
 // linhas («...o que resta da sociedade no caos.»), sem reticencias. So quando
 // nem a primeira frase cabe o bloco corta com «...». `linhas` = as que sobram.
+static int sinopseCortada;
+int dethero_sinopse_cortada(void) { return sinopseCortada; }
 static void sinopseCurta(const char *s, char *dst, size_t cap, int *linhas) {
   // Mede palavra por palavra: guarda o ultimo texto (o Hero pede todo quadro).
   static char ultEnt[900], ultSai[900];
@@ -501,10 +503,12 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   int i;
   if (!d) return;
   vitrineLinhas = 0.0f;
+  if (d->vitrine) sinopseCortada = 0;
   if (d->vitrine && d->sinopse && d->sinopse[0]) {
     char curta[900];
     int n = 0;
     sinopseCurta(d->sinopse, curta, sizeof curta, &n);
+    sinopseCortada = sinopseContar(d->sinopse) > DHV_SIN_LINHAS;
     vitrineLinhas = (float)(DHV_SIN_LINHAS - n) * DHV_SIN_LEAD;
   } else if (d->vitrine) vitrineLinhas = (float)DHV_SIN_LINHAS * DHV_SIN_LEAD;
   { static Uint32 tick;
