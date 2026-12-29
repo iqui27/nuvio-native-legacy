@@ -78,7 +78,7 @@ static void definirEstagio(int e) {
 
 int esmaecer_entrada(unsigned agora, int consumivel) {
   int dimmed = estagio != ESM_ACESO || veu > 0.001f;
-  ultimaEntrada = agora; temEntrada = 1; entradaGeracao++;
+  ultimaEntrada = agora; temEntrada = 1;
   if (dimmed) {
     // ACORDA NA HORA e engole a tecla que acordou.
     definirEstagio(ESM_ACESO);
@@ -105,6 +105,7 @@ void esmaecer_quadro(unsigned agora, float dt, int reproduzindo) {
   else if (veu > alvo) { veu = alvo; }   // acordar e instantaneo
 }
 
+void esmaecer_entrada_acao(void) { entradaGeracao++; }
 unsigned esmaecer_entrada_geracao(void) { return entradaGeracao; }
 int   esmaecer_estagio(void) { return estagio; }
 float esmaecer_veu(void) { return veu; }

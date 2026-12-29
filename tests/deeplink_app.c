@@ -163,7 +163,9 @@ int main(int argc, char **argv) {
   assert(!strcmp(tocarQuando.id, "tmdb:603") && tocarQuando.desde == 1000);
 
   // A TMDB id alone is not enough: movie×series with the same id must not
-  // consume or fire the intent. The correct series then receives the handoff.
+  // consume or fire the intent, even when the wrong item carries the same
+  // pseudo-id `tmdb:603` that the pending deep link uses.
+  snprintf(items[1].imdb, sizeof items[1].imdb, "tmdb:603");
   played = 0;
   assert(!tocarQuandoAplicar(&items[1], 0, 1));
   assert(tocarQuando.id[0] && played == 0);
@@ -177,6 +179,7 @@ int main(int argc, char **argv) {
   // series and only then applies the preserved season/episode Play handoff.
   snprintf(items[1].tipo, sizeof items[1].tipo, "movie");
   busy = 0; opened = -1; detail = 0; played = 0;
+  entradaGeracao++;   // KEYDOWN discreto do pedido; o KEYUP dele nao incrementa
   deeplinkAbrir(&replacement);
   assert(busy && tocarQuando.id[0]);
   snprintf(items[1].tipo, sizeof items[1].tipo, "series");
