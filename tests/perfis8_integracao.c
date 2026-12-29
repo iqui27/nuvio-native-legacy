@@ -86,6 +86,9 @@ static void lerPixel(int x, int y, unsigned char rgba[4]) {
   glReadPixels(x, SHOT_H - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
   assert(glGetError() == GL_NO_ERROR);
 }
+static void lerNome(unsigned char *rgba) {
+  for (int y = 0; y < 40; y++) for (int x = 0; x < 200; x++) lerPixel(102 + x, 580 + y, rgba + (y * 200 + x) * 4);
+}
 
 static void quadro(unsigned ms) {
   agora += ms;
@@ -104,8 +107,8 @@ static void quadroComHome(unsigned ms) {
   if (perfilsel_em_transicao_home()) {
     float homeVis = perfilsel_opacidade_home();
     if (homeVis > 0.002f) {
-      gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
-                      1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
+      float solta = perfilsel_leva_arte() ? 0.0f : 1.0f - homeVis;
+      gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, 1.0f + 0.045f * solta, 0.0f, 22.0f * solta);
       if (gfx_grupo_comecar(&homeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, homeVis)) {
         home_desenhar(agora);
         gfx_grupo_terminar(&homeGrupo, homeVis);
@@ -539,16 +542,20 @@ int main(int argc, char **argv) {
   {
     static const int xs[3] = { 200, 960, 1600 };
     for (int k = 0; k < 3; k++) {
-      unsigned char p629[4], p630[4];
-      lerPixel(xs[k], 629, p629);
-      lerPixel(xs[k], 630, p630);
-      // A continuidade nao pode ser obtida pintando uma faixa opaca da cor base.
-      assert(p629[2] > ((NV_C_P8_VEIL_BASE >> 8) & 255u) + 3u);
-      for (int c = 0; c < 3; c++) {
-        int d = (int)p629[c] - (int)p630[c];
-        if (d < 0) d = -d;
-        assert(d <= 2);
+      // Uma fita ou particula pode alterar um pixel isolado. Uma emenda
+      // horizontal afeta a vizinhanca. Meça a diferenca absoluta media por canal.
+      enum { RAIO = 2, AMOSTRAS = 2 * RAIO + 1 };
+      int soma[3] = {0};
+      for (int dx = -RAIO; dx <= RAIO; dx++) {
+        unsigned char p629[4], p630[4];
+        lerPixel(xs[k] + dx, 629, p629);
+        lerPixel(xs[k] + dx, 630, p630);
+        // A continuidade nao pode ser obtida pintando uma faixa opaca da cor base.
+        assert(p629[2] > ((NV_C_P8_VEIL_BASE >> 8) & 255u) + 3u);
+        for (int c = 0; c < 3; c++)
+          soma[c] += abs((int)p629[c] - (int)p630[c]);
       }
+      for (int c = 0; c < 3; c++) assert(soma[c] <= 2 * AMOSTRAS);
     }
   }
   salvarPng("01-p8-cheio-foco0-cinema.png");
@@ -624,14 +631,26 @@ int main(int argc, char **argv) {
   perfilsel_teste_p8_estado(&slot, &manage, &preview, &cinema, &entering, &home, &ger);
   assert(perfilsel_concluido() == 1 && entering == 1 && perfilsel_em_transicao_home() == 1);
   assert(preview == -1 && cinema <= 0.001f);
+  assert(perfilsel_leva_arte() == 1);   // a arte da previa vai junto
   // O primeiro avatar permanece na coluna durante a espera. Se a fila
   // virasse uma tela de um só avatar, piscaria ao liberar a Home.
   {
     unsigned char antes[4], espera[4], saida[4];
     lerPixel(202, 457, antes);
+    // Nome do primeiro perfil: sem PIN, nao muda quando a sessao revalida.
+    static unsigned char nome0[200 * 40 * 4], nome1[200 * 40 * 4];
+    lerNome(nome0);
+    perfis_invalidar_token();
+    assert(!perfis_pin_snapshot_confirmado() && perfis_acesso_protegido(perfis_item(0)));
     perfilsel_preparar(1, agora);
     quadro(16u);
     lerPixel(202, 457, espera);
+    lerNome(nome1);
+    // So o texto e o selo contam: o fundo animado anda um quadro.
+    { int mudou = 0;
+      for (size_t i = 0; i < sizeof nome0; i += 4) mudou += abs((int)nome0[i] - nome1[i]) > 40;
+      printf("nome na espera: %d px mudaram\n", mudou);
+      assert(mudou < 40); }
     perfilsel_preparar(0, agora);
     quadroComHome(16u);
     lerPixel(202, 457, saida);
