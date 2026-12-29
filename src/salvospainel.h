@@ -27,6 +27,17 @@ int spainel_pediu_simkl(void);
 void spainel_recolher_sense(void);
 float spainel_revelar_sense(void);
 void spainel_retomar_sense(void);
+// O PEDIDO DA DOCK NA PILULA DO RELOGIO: enquanto o Sense pensa, a Dock encolhe para
+// ela; a resposta cresce de la. `estado`: 0 nada, 1 pensando, 2 pronta, 3 erro (o texto
+// da pilula em `txt`). `abrir`: 1 quando havia um pedido. `passo`: por quadro; `pode` =
+// a tela de baixo esta livre. `evento`: 1 quando a pilula ficou com a tecla. `largar`:
+// outro dono pediu ao motor.
+int  spainel_ilha_estado(char *txt, size_t tam);
+float spainel_ilha_revelar(void);   // 0..1: quanto da pilula ja aparece sobre a Dock que encolhe
+int  spainel_ilha_abrir(void);
+void spainel_ilha_passo(int pode);
+int  spainel_ilha_evento(const SDL_Event *e);
+void spainel_ilha_largar(void);
 // Restore the same tab, row and scroll after closing a title opened here.
 void spainel_voltar_titulo(void);
 // NASCER DA ILHA (ilha.h, com o relogio na tela): o painel abre crescendo do
@@ -125,6 +136,8 @@ enum {
 };
 void spainel_abrir_sense(void);
 int  spainel_pediu_sense(int *arg);
+// A peca do Sense pediu algo que so o app faz (PecaAcao de sensepeca.h). `r` vale ate a proxima pergunta.
+int  spainel_pediu_peca(PecaItem *item, const PecaResposta **r);
 // D8-07/08: a frase digitada no campo da aba Sense (fica ao voltar do painel).
 const char *spainel_sense_frase(void);
 // O1-02 a O1-07: a resposta do pedido feito por voz volta para dentro da Dock.

@@ -1385,6 +1385,7 @@ static int armarPoliticaFonteAberta(int indice, int manual, const char *url) {
 
 static Tela tela = TELA_HOME;
 static int tituloDoPainel;
+static int filmoDaDock;   // a filmografia veio da resposta do Sense: -1 = pedida, n + 1 = na pagina do titulo n
 static int emblemaDaTrilha;
 static void voltarAoPainel(void) {
   if (tituloDoPainel && detail_aberto()) tituloDoPainel = 2;
@@ -6343,6 +6344,7 @@ static void fonteEmFoco(const Stream *s) {
 
 static void onSegurarIlha(void) {
   // O atalho reabre o alvo da ilha (pedido recolhido) e nunca cancela.
+  if (ajustes_segurar_ilha() == 0 && spainel_ilha_abrir()) return;
   if (ajustes_segurar_ilha() == 0) senseui_abrir(senseui_ilha_estado(NULL, 0) ? 0 : 1);
   else central_abrir();
 }
@@ -6842,6 +6844,7 @@ static int ilhaPodeReceberOk(void) {
 static int abrirSenseDaIlha(void) {
   int est = senseui_ilha_estado(NULL, 0);
   if (est < 1 || est > 3 || senseui_aberto()) return 0;
+  if (spainel_ilha_abrir()) return 1;   // o pedido e da Dock: a resposta cresce nela
   if (est == 2) {
     char tit[160]; int idx[14];
     int n = senseui_ilha_resposta_titulos(tit, sizeof tit, idx, 14);
@@ -7457,6 +7460,7 @@ void app_evento(const SDL_Event *e) {
   // o teclado todo, por cima do player, das folhas e das ilhas.
   // A CENTRAL DE CONTROLE e o NUVIO SENSE OVERLAY (central.h / senseui.h):
   // abertos, comem o teclado todo por cima do player, das folhas e das ilhas.
+  if (!senseui_aberto() && spainel_ilha_evento(e)) return;   // a Dock espera na pilula
   // I1-02: com uma resposta pronta recolhida na pilula, um OK NOVO na Home
   // reabre a resposta (e nao dispara a ficha sob o foco).
   if (!senseui_aberto() && e->type == SDL_KEYDOWN && !e->key.repeat &&
@@ -8188,7 +8192,7 @@ static void creditoEsperar(void) {
 
 // ASSISTIR vindo do Perfil e do Diario: abre a pagina e ja toca. Fora do
 // catalogo, espera o titulo chegar; se demorar, fica so a pagina.
-static struct { char id[64]; int t, e, inicio; Uint32 desde; } tocarQuando;
+static struct { char id[64]; long tmdb; int t, e, inicio; Uint32 desde; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
 static int tocarInicio;                  // o pedido desta pagina comeca do zero
 
 static void tocarPagina(int t, int e, int inicio) {
@@ -8204,13 +8208,116 @@ static void tocarPorId(const char *id, int t, int e, int inicio) {
   if (!id || !id[0]) return;
   diario_separar_id(id, base, sizeof base, NULL, NULL);
   if (!base[0]) snprintf(base, sizeof base, "%s", id);
-  tocarQuando.id[0] = 0;
+  tocarQuando.id[0] = 0; tocarQuando.tmdb = 0;
   idx = cat_indice_por_imdb(base);
   if (idx >= 0) { if (abrirPorIndice(idx)) tocarPagina(t, e, inicio); return; }
   snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", base);
   tocarQuando.t = t; tocarQuando.e = e; tocarQuando.inicio = inicio;
   tocarQuando.desde = SDL_GetTicks();
   desc_pedir_titulo(base);
+}
+
+// A PECA DO SENSE (Fluxo 13): o que a Dock pede e so o app sabe fazer. O titulo pode
+// nao estar no catalogo: ai a descoberta o busca, como na filmografia de um ator.
+static void salvarAlternarIndice(int idx);
+static int pecaIndice(const PecaItem *e) {
+  const char *tipo = e->tipo == PI_FILME ? "movie" : "series";
+  int i = e->imdb[0] ? cat_indice_por_imdb(e->imdb) : -1;
+  for (int k = 0; i < 0 && e->tmdb > 0 && k < cat_n(); k++) {
+    const CatItem *c = cat_item(k);
+    if (c && c->tmdb == e->tmdb && !strcmp(c->tipo, tipo)) i = k;
+  }
+  return i;
+}
+static int pecaIndiceOuCriar(const PecaItem *e) {
+  CatItem s;
+  int i = pecaIndice(e);
+  if (i >= 0) return i;
+  memset(&s, 0, sizeof s);
+  if (e->imdb[0]) snprintf(s.imdb, sizeof s.imdb, "%s", e->imdb);
+  else snprintf(s.imdb, sizeof s.imdb, "tmdb:%ld", e->tmdb);
+  s.tmdb = e->tmdb;
+  snprintf(s.tipo, sizeof s.tipo, "%s", e->tipo == PI_FILME ? "movie" : "series");
+  snprintf(s.titulo, sizeof s.titulo, "%s", e->nome);
+  snprintf(s.poster, sizeof s.poster, "%s", e->img);
+  snprintf(s.backdrop, sizeof s.backdrop, "%s", e->fundo);
+  if (e->ano) snprintf(s.meta, sizeof s.meta, "%d", e->ano);
+  return cat_acrescentar(&s);
+}
+// 1 = a pagina ja abriu; 0 = a descoberta vai trazer.
+static int pecaAbrir(const PecaItem *e, const PecaItem *obra) {
+  const PecaItem *o = e->tipo == PI_EPISODIO ? obra : e;
+  char ano[12] = "";
+  int i = pecaIndice(o);
+  tituloDoPainel = 1;   // Voltar devolve a Dock com a resposta
+  if (detail_aberto()) detail_fechar_seco();
+  if (i >= 0) return abrirPorIndice(i);
+  if (o->ano) snprintf(ano, sizeof ano, "%d", o->ano);
+  desc_pedir_titulo_semente(o->imdb, o->tmdb, o->tipo == PI_FILME ? "movie" : "tv", o->nome, ano, o->img);
+  return 0;
+}
+static void pecaTocar(const PecaItem *e, const PecaItem *obra, int t, int ep) {
+  const PecaItem *o = e->tipo == PI_EPISODIO ? obra : e;
+  if (pecaAbrir(e, obra)) { tocarPagina(t, ep, 0); return; }
+  if (o->imdb[0]) snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", o->imdb);
+  else snprintf(tocarQuando.id, sizeof tocarQuando.id, "tmdb:%ld", o->tmdb);
+  tocarQuando.tmdb = o->tmdb;
+  tocarQuando.t = t; tocarQuando.e = ep; tocarQuando.inicio = 0;
+  tocarQuando.desde = SDL_GetTicks();
+}
+static void pecaSalvar(const PecaResposta *r) {
+  int i, n = r->tipo == PCT_CARTAZES ? r->nItens : 0, falta = 0;
+  if (!n) { if ((i = pecaIndiceOuCriar(&r->cena)) >= 0) salvarAlternarIndice(i); return; }
+  // A saga inteira: salva o que falta; com tudo salvo, tira tudo.
+  for (int passo = 0; passo < 2; passo++)
+    for (int k = 0; k < n; k++) {
+      const CatItem *c;
+      if ((i = pecaIndiceOuCriar(&r->item[k])) < 0 || !(c = cat_item(i))) continue;
+      if (!passo) { falta |= !biblioteca_na_lista(i); continue; }
+      if (biblioteca_na_lista(i) == falta) continue;
+      biblioteca_alternar_lista(i);
+      salvos_definir(c, falta);
+      atividade_salvo(c, falta);
+      if (c->imdb[0]) ilhasalvar_remoto_fila(c, falta);
+      cat_definir_na_lista(i, falta);
+    }
+}
+static void pecaDoSense(void) {
+  PecaItem e;
+  const PecaResposta *r;
+  int ac = spainel_pediu_peca(&e, &r);
+  if (!ac) return;
+  switch (ac) {
+    case PCA_SALVAR: pecaSalvar(r); return;
+    case PCA_TOCAR: pecaTocar(&e, &r->cena, e.t, e.e); return;
+    case PCA_EPISODIOS:
+      if (pecaAbrir(&e, &r->cena) && e.e > 0) detail_selecionar_episodio(e.t, e.e);
+      return;
+    case PCA_SEQUENCIA: {   // o primeiro que falta ver; tudo visto, recomeca do primeiro
+      int k = 0;
+      while (k < r->nItens && cat_historico_estado_id(r->item[k].imdb, "movie") == 1) k++;
+      if (r->nItens) pecaTocar(&r->item[k < r->nItens ? k : 0], &r->cena, 0, 0);
+      return; }
+    case PCA_FILMOGRAFIA: {
+      SpotPedido p = { .indice = -1 };
+      p.tmdb = e.tmdb; p.tituloTmdb = e.tituloTmdb;
+      snprintf(p.tituloTipo, sizeof p.tituloTipo, "%s", e.tituloSerie ? "tv" : "movie");
+      snprintf(p.nome, sizeof p.nome, "%s", e.nome);
+      snprintf(p.arte, sizeof p.arte, "%s", e.img);
+      tituloDoPainel = 1; filmoDaDock = -1;
+      if (detail_aberto()) detail_fechar_seco();
+      abrirPessoa(&p);
+      return; }
+    case PCA_COMPARAR: {
+      int v[3], n = 0;
+      for (int k = 0; k < r->nItens && n < 3; k++) { int i = pecaIndiceOuCriar(&r->item[k]); if (i >= 0) v[n++] = i; }
+      if (n >= 2) farolcompara_abrir_titulos(v, n, NULL, 0);
+      return; }
+    default:
+      if (e.tipo == PI_SERVICO) { (void)ondever_abrir(e.nome); return; }
+      (void)pecaAbrir(&e, &r->cena);
+      return;
+  }
 }
 
 static void trocaDeTituloSeSolicitada(void) {
@@ -8246,7 +8353,8 @@ static void trocaDeTituloSeSolicitada(void) {
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
         if (toca) creditoTocar(c, toca == 2);
-        if (tocarQuando.id[0] && detail_aberto() && !strcmp(c->imdb, tocarQuando.id) &&
+        if (tocarQuando.id[0] && detail_aberto() &&
+            (!strcmp(c->imdb, tocarQuando.id) || (tocarQuando.tmdb > 0 && c->tmdb == tocarQuando.tmdb)) &&
             SDL_GetTicks() - tocarQuando.desde < 15000u)
           tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
         tocarQuando.id[0] = 0;
@@ -10694,10 +10802,16 @@ void app_atualizar(float dt, Uint32 agora) {
     else if (senseui_pediu_resposta()) {
       char frase[SENSE_FRASE_MAX] = "";
       senseui_frase_atual(frase, sizeof frase);
-      if (spainel_sense_assumir(frase)) { senseui_passar_dock(); spainel_retomar_sense(); }
+      if (spainel_sense_assumir(frase)) {
+        senseui_passar_dock();
+        if (!spainel_ilha_estado(NULL, 0)) spainel_retomar_sense();   // pensando: fica na pilula
+      }
       senseDockPedido = SP_SENSE_NADA;
     }
   }
+  spainel_ilha_passo((tela != TELA_HOME || detail_aberto() || app_na_home()) && !player_aberto() && !player_retido() && !ctx_aberto() && !menu_aberto() && !central_aberta() &&
+                     !senseui_aberto() && !ilha_modal_aberto() && !teclado_aberto() && !avisos_aberto() &&
+                     !faixas_aberta() && !episodios_aberto() && !stream_folha_aberta() && !spot_visivel());
   if (senseui_pediu_central()) central_abrir();
   {
     char simdb[64] = "";
@@ -11702,6 +11816,19 @@ void app_atualizar(float dt, Uint32 agora) {
     if (detail_aberto()) detail_fechar_seco();
     trocarTela(TELA_BUSCA);
     menu_definir_destino(MENU_BUSCAR);
+  }
+  if (!player_aberto()) pecaDoSense();
+  // A filmografia pedida na Dock mora na pagina de um titulo que ninguem pediu: Voltar
+  // dela pula essa pagina e devolve a Dock com a resposta.
+  if (filmoDaDock) {
+    int est = detail_pessoa_estado();
+    if (!tituloDoPainel) filmoDaDock = 0;
+    else if (filmoDaDock < 0) { if (est == 1) filmoDaDock = detail_indice() + 1; }
+    else if (est == 2 && detail_indice() + 1 == filmoDaDock) {
+      filmoDaDock = 0;
+      trocaCongelar();
+      detail_fechar_seco();
+    }
   }
   { int sArg = 0, sAcao = spainel_pediu_sense(&sArg);
     if (sAcao) {
@@ -13621,7 +13748,7 @@ void app_atualizar(float dt, Uint32 agora) {
   if (passoVez(PASSO_AVISOS)) resolver_atualizar(dt, agora);
   novcartao_atualizar(dt, agora);
 #ifndef NV_DESKTOP_UI
-  dicascontrole_home_livre(app_home_recebe_teclas(), dt);
+  dicascontrole_home_livre(app_home_recebe_teclas() && !spainel_ilha_estado(NULL, 0), dt);
 #endif
   dicascontrole_atualizar(dt, agora);
   salaui_verificar_destino(tela == TELA_ADDONS ? SALAUI_FONTES :
@@ -14501,7 +14628,7 @@ void app_desenhar(Uint32 agora) {
       ) && tela != TELA_LOGIN && tela != TELA_ESCOLHA_PERFIL) {
     ilhaSocial = relogioSocial();
     const int sobGuia = relogioSobGuia();
-    ilha_relogio_visivel((ilhaSocial || sobGuia || relogioCabe() || spainel_da_ilha()) && ajustes_relogio_ligado());
+    ilha_relogio_visivel((ilhaSocial || sobGuia || relogioCabe() || spainel_da_ilha() || spainel_ilha_estado(NULL, 0)) && ajustes_relogio_ligado());
     int perfilTv = layout_tv_ativo() && !detail_aberto() &&
                    (tela == TELA_PERFIL || tela == TELA_DIARIO ||
                     (tela == TELA_EXPLORAR && paraagora_ativo()));   // EI-15: hora com avatar
@@ -14515,13 +14642,14 @@ void app_desenhar(Uint32 agora) {
     // O painel de Salvos que nasceu da pilula recolhe para ela (o retangulo
     // do quadro anterior) e, enquanto esta na tela, a cobre.
     { float ix = 0, iy = 0, iw = 0, ih = 0;
-      int ok = ajustes_relogio_ligado() && ilha_rect(&ix, &iy, &iw, &ih);
+      int ok = (ajustes_relogio_ligado() || spainel_ilha_estado(NULL, 0)) && ilha_rect(&ix, &iy, &iw, &ih);
       spainel_recolher_para(ok, ix, iy, iw, ih); }
     // O CARTAO DA ATUALIZACAO e a pilula crescida (atualizacao.c): enquanto
     // ele esta na tela, ela fica por baixo, medindo, sem se desenhar.
     // Quem nasce da pilula a desenha: a da ilha sai seca e volta seca. Sob uma
     // camada que so passa por cima, ela apaga e acende no lugar.
-    int some = sobGuia || spainel_visivel() || atualizacao_cobre_ilha() || novidades20_visivel() ||
+    float revelaIlha = spainel_ilha_revelar();
+    int some = sobGuia || (spainel_visivel() && revelaIlha <= 0.0f) || atualizacao_cobre_ilha() || novidades20_visivel() ||
                (detail_aberto() && detail_cobre_ilha()) || home_cobre_ilha() || g5ui_cobre_ilha() ||
                ctx_cobre_ilha() || juntosui_cobre_ilha() || travaui_cobre_ilha();
     int funde = salaui_aberta() || companionui_busca_folha() || farolvozui_ativo() || farolconsentui_visivel() ||
@@ -14538,6 +14666,7 @@ void app_desenhar(Uint32 agora) {
       float opIlha = gfx_opacidade_grupo;
       if (layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta())
         gfx_opacidade_grupo *= (1.0f - biblioteca_veu()) * (1.0f - ctx_veu());
+      if (revelaIlha > 0.0f) gfx_opacidade_grupo *= revelaIlha;
       ilha_relogio_clicavel(!relogioSemClique());
       ilha_desenhar(agora);
       gfx_opacidade_grupo = opIlha;

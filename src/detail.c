@@ -2456,6 +2456,8 @@ void detail_mostrar_pessoa(long tmdb, const char *nome, const char *foto) {
 #endif
 }
 
+int detail_pessoa_estado(void) { return !aberto || !pessoaAberta ? 0 : filmo_saindo() ? 2 : 1; }
+
 static int pessoaResolver(void *arg) {
   struct PessoaBusca *b = arg;
   b->id = desc_buscar_pessoa(b->nome, b->titulo,
