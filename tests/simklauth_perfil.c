@@ -61,6 +61,7 @@ void nuvem_url_escapar(const char *v, char *d, unsigned t) { snprintf(d, t, "%s"
 uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_sessao_travar(uint64_t g) { return g == 1; }
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
 void perfis_sessao_destravar(void) {}
 const char *sessao_usuario(void) { return ""; }
 int sessao_identidade_local_copiar(char *u, size_t nu, char *jwt, size_t nj) {

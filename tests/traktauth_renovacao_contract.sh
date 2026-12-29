@@ -7,12 +7,17 @@ cd "$ROOT"
 # A reassinatura so pode nascer do grant refresh_token. Device flow e sync de
 # conta nao provam continuidade do vinculo.
 rg -q 'snprintf\(accessFio, sizeof accessFio, "%s", token\)' src/traktauth.c
-[ "$(rg -c 'enfileirarMigracaoRenovacao\(perfilFio, accessFio, t\)' src/traktauth.c)" = 2 ]
-rg -q 'ilhasalvar_remoto_reassinar_renovacao\(' src/traktauth.c
+# Os dois caminhos de renovação convergem em uma única gravação durável.
+[ "$(rg -c 'enfileirarMigracaoRenovacao\(perfilFio, accessFio, t\)' src/traktauth.c)" = 1 ]
+inicio=$(rg -n '^static void \*fioRenovar' src/traktauth.c | cut -d: -f1)
+renovacao=$(sed -n "$inicio,/^}/p" src/traktauth.c)
+printf '%s\n' "$renovacao" | rg -q 'int provaDuravel = enfileirarMigracaoRenovacao\(perfilFio, accessFio, t\)'
+printf '%s\n' "$renovacao" | rg -q 'if \(!provaDuravel\)'
+rg -q 'ilhasalvar_remoto_reassinar_hashes\(' src/traktauth.c
 rg -q 'gerFio < geracaoLogout' src/traktauth.c
 rg -q 'trakt_sessao_e_morta' src/ilhasalvar.c
 rg -q 'contaRemotoPresente' src/ilhasalvar.c
-if rg -n 'reassinar_renovacao' src/sync.c src/trakt.c; then
+if rg -n 'reassinar_(renovacao|hashes)' src/sync.c src/trakt.c; then
   echo 'traktauth renovacao: caminho incerto reassina fila' >&2
   exit 1
 fi
@@ -45,7 +50,7 @@ fi
 # assinatura nova enquanto trakt.c ainda tem a credencial antiga.
 linha_baixa=$(rg -n '^    tokenNovoEscrever\(0\);' src/traktauth.c | tail -1 | cut -d: -f1)
 linha_aplica=$(rg -n '^    aplicarMigracoesRenovacao\(token\);' src/traktauth.c | tail -1 | cut -d: -f1)
-linha_ativa=$(rg -n 'trakt_definir\(token, nuvem_trakt_cliente\(\)\)' src/traktauth.c | tail -1 | cut -d: -f1)
+linha_ativa=$(rg -n 'trakt_definir_restauracao\(token, nuvem_trakt_cliente\(\), perfil, notaVinculo\)' src/traktauth.c | tail -1 | cut -d: -f1)
 if [ -z "$linha_baixa" ] || [ -z "$linha_aplica" ] || [ -z "$linha_ativa" ] ||
    [ "$linha_baixa" -ge "$linha_aplica" ] || [ "$linha_aplica" -ge "$linha_ativa" ]; then
   echo 'traktauth renovacao: reassinatura fora da ordem de ativacao' >&2
@@ -54,7 +59,8 @@ fi
 
 # A renovacao prova continuidade apenas para o access token que ela mesma
 # trouxe. Uma autorizacao nova por device flow nao pode herdar a reassinatura.
-rg -q '!strcmp\(migracoes\[i\]\.nova, ativacaoNova\)' src/traktauth.c
+rg -q 'migracaoSha256\(ativacaoNova, ativacaoHash\)' src/traktauth.c
+rg -q '!strcmp\(migracoes\[i\]\.nova, ativacaoHash\)' src/traktauth.c
 rg -q 'ativacao nao e a renovacao que provou continuidade' src/traktauth.c
 
 # O device flow (fioPoll) nao pode marcar migracao: uma autorizacao nova pode ser outra conta.
