@@ -11949,7 +11949,7 @@ void app_atualizar(float dt, Uint32 agora) {
     invalidarPerfil();
     tela = TELA_ESCOLHA_PERFIL;
     perfilAntes = perfis_ativo();
-    perfilsel_iniciar();
+    perfilsel_iniciar_troca();
     return;
   }
 

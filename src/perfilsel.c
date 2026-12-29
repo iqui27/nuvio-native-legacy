@@ -222,6 +222,9 @@ static uint64_t saidaSessao;
 // lembrado. Toda reinicialização zera: um "trocar de perfil" explícito nunca
 // herda essa dispensa automática.
 static int arranqueAutomatico;
+// 1 quando a pessoa pediu "Trocar de perfil": com um perfil so a tela se
+// dispensava no quadro seguinte e o botao parecia morto.
+static int trocaPedida;
 // 2.1: a fileira ganhou um cartao "+" e o rodape ganhou dois botoes —
 // "Adicionar perfil" e "Gerenciar perfis" (perfisedit.c). `fase` separa a
 // fileira (0) dos botoes (1): BAIXO desce, CIMA volta, e o D-pad continua
@@ -1435,7 +1438,7 @@ void perfilsel_iniciar(void) {
   psToqueX = 0.0f; psToqueLivre = 0;
 #endif
   concluido = sair = repetir = 0;
-  arranqueAutomatico = 0;
+  arranqueAutomatico = trocaPedida = 0;
   preparando = 0;
   pinDe = pinVisivel = -1;
   pinInvalidar();
@@ -1496,6 +1499,11 @@ void perfilsel_iniciar(void) {
   memcpy(muralLuzInicio, muralLuzAlvo, sizeof muralLuzInicio);
   memcpy(muralLuzAlvoAnterior, muralLuzAlvo, sizeof muralLuzAlvoAnterior);
   muralLuzTempo = 0.30f;
+}
+
+void perfilsel_iniciar_troca(void) {
+  perfilsel_iniciar();
+  trocaPedida = 1;
 }
 
 void perfilsel_iniciar_arranque(void) {
@@ -2342,7 +2350,8 @@ void perfilsel_atualizar(float dt, Uint32 agora) {
   // pergunta com a edicao ainda no ar — e o "sem escolha" de um perfil so
   // dispensava a tela exatamente quando quem ia adicionar o segundo chegava.
   if (!perfisedit_aberto() && estadoSync() == SYNC_PRONTO && pinDe < 0 &&
-      perfis_sem_escolha()) {
+      !(trocaPedida && perfis_n()) && perfis_sem_escolha()) {
+    perfis_sem_escolha_manter();
     concluido = 1;
   }
 }

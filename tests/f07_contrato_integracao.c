@@ -1374,6 +1374,7 @@ PerfilAcao perfis_acao(int i) {
 }
 int perfis_acesso_protegido(const ContaPerfil *p) { return !p || !gPinConfirmado || p->temPin; }
 // Nesta conta de teste não há limite de tempo nem perfil gravado removido.
+void perfis_sem_escolha_manter(void) {}
 int perfis_sem_escolha(void) {
   if (!gTotal) return gPinConfirmado;
   return gTotal == 1 && !perfis_acesso_protegido(&gPs[0]);
