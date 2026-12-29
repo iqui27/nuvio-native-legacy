@@ -39,9 +39,8 @@ static void quadro(void) {
   novidades21_desenhar(agora);
   ponteiro_desenhar();
 }
-static void salvar(const char *nome) {
-  char arq[800];
-  snprintf(arq,sizeof arq,"%s/%s.png",destino,nome);
+// Repete o quadro até acabarem as texturas e os textos pendentes.
+static void assentar(void) {
   int prontos=0;
   for (int i=0;i<240 && prontos<3;i++) {
     int pendentes, faltaram = txt_pendentes;
@@ -54,6 +53,11 @@ static void salvar(const char *nome) {
     if (pendentes) SDL_Delay(8);
   }
   assert(prontos==3);
+}
+static void salvar(const char *nome) {
+  char arq[800];
+  snprintf(arq,sizeof arq,"%s/%s.png",destino,nome);
+  assentar();
   fluxo00_shot_png(shot,arq);
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile()) {

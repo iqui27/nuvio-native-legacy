@@ -5,6 +5,7 @@
 #undef main
 #include "avatar_store.h"
 #include "perfis.h"
+#include <time.h>
 
 static void abrirRitmo(int nova) {
   if (nova) novidades21_abrir_nova(agora);
@@ -14,6 +15,21 @@ static void nomear(const char *prefixo,int i,int j,float tempoCena) {
   char nome[64];
   snprintf(nome,sizeof nome,"%s%d-%d",prefixo,i+1,j);
   cena(nome,tempoCena);
+}
+// A imagem não muda enquanto o relógio da cena avança. O cabeçalho mostra a
+// hora do aparelho: se o minuto virar entre os dois quadros, compare outra vez.
+static void provarParado(float segundos) {
+  for (int i=0;i<6;i++) {
+    time_t minuto=time(NULL)/60;
+    assentar();
+    uint32_t antes=assinatura();
+    avancar(segundos); quadro();
+    int igual=antes==assinatura();
+    if (time(NULL)/60!=minuto) continue;
+    assert(igual);
+    return;
+  }
+  assert(!"O minuto virou em todas as tentativas");
 }
 static void provarToque(void) {
   abrirRitmo(0); avancar(1.4f); quadro();
@@ -56,7 +72,9 @@ static void provarPreCargaMural(void) {
       if (tex_aspecto(caminhos[i])<=0) { ausente=caminhos[i]; break; }
     }
     if (!ausente) break;
-    if (SDL_GetTicks()-inicio>4000u) {
+    // O prazo só limita uma falha real. Com GL por software e a máquina
+    // ocupada, a primeira leitura passa de 4 s.
+    if (SDL_GetTicks()-inicio>60000u) {
       fprintf(stderr,"Mural sem pré-carga de %s\n",ausente);
       abort();
     }
@@ -153,8 +171,7 @@ static void provarGuia(void) {
   abrirRitmo(0); ok();
   cena("aurora-nome",1.58f);
   ok(); cena("aurora-pausa",.68f);
-  uint32_t abertura=assinatura();
-  avancar(.55f); quadro(); assert(abertura==assinatura());
+  provarParado(.55f);
   ok(); cena("aurora-marca",2.90f);
   avancar(1.52f);
   for (int i=0;i<8;i++) {
@@ -168,8 +185,7 @@ static void provarGuia(void) {
   sair(); cena("mural-volta",.4f);
   abrirRitmo(0); ok(); avancar(8.7f);
   ok(); cena("pausa",.71f);
-  uint32_t fixa=assinatura();
-  avancar(2.0f); quadro(); assert(fixa==assinatura());
+  provarParado(2.0f);
   tecla(SDLK_UP); cena("passos",.7f); sair();
   for (int i=0;i<8;i++) {
     abrirRitmo(0); tecla(SDLK_c);
