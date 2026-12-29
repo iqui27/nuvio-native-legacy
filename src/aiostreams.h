@@ -77,8 +77,15 @@ typedef struct {
 } AioSnapshot;
 
 #define AIO_MARKETPLACE_MAX 128
-#define AIO_PRESET_OPT_MAX 24
-#define AIO_PRESET_CHOICES_MAX 32
+#define AIO_PRESET_OPT_MAX 64      // por add-on, ja com os subcampos
+#define AIO_PRESET_CHOICES_MAX 256 // por campo; TMDB publica 200 idiomas
+#define AIO_CHOICE_VAL 96
+#define AIO_CHOICE_ROT 64
+// Reservas da instancia inteira. As maiores de hoje tem 90 add-ons, cerca de
+// 800 campos e 2.900 escolhas. O que nao couber conta em `omitidas`.
+#define AIO_OPT_POOL 2048
+#define AIO_CHOICE_POOL 8192
+#define AIO_OAUTH_MAX 4
 #define AIO_PRESET_SERVICES_MAX 24
 #define AIO_PRESET_RESOURCES_MAX 8
 #define AIO_PRESET_TYPES_MAX 8
@@ -94,14 +101,20 @@ enum {
 };
 
 typedef struct {
-  char id[64], name[64], description[144], type[20], defaultVal[64];
-  char defaultJson[256];
+  // `id` de subcampo vem com o caminho ("api.url"), igual ao que se grava.
+  char id[96], name[64], description[144], type[24], defaultVal[AIO_CHOICE_VAL];
+  char grupo[48]; // nome da secao que contem o subcampo
+  char defaultJson[512];
   int secret, required, hasMin, hasMax;
   int hasDefault;
   double minVal, maxVal;
-  int nChoices;
-  char choices[AIO_PRESET_CHOICES_MAX][40];
-  char choiceLabels[AIO_PRESET_CHOICES_MAX][48];
+  int custom;           // select-with-custom: aceita valor digitado
+  int vazioApaga;       // emptyIsUndefined: lista vazia apaga a chave
+  int oauth;            // 1 + indice em AioStatusCatalog.oauthUrl
+  int nChoices, choicesOmitidas;
+  // Apontam para a reserva do catalogo: valem enquanto ele existir.
+  char (*choices)[AIO_CHOICE_VAL];
+  char (*choiceLabels)[AIO_CHOICE_ROT];
 } AioPresetOption;
 
 typedef struct {
@@ -115,8 +128,8 @@ typedef struct {
   int nTypes;
   int hasSupportedTypes;
   unsigned supportedTypesMask;
-  AioPresetOption options[AIO_PRESET_OPT_MAX];
-  int nOptions;
+  AioPresetOption *options; // trecho seguido de AioStatusCatalog.optPool
+  int nOptions, optionsOmitidas;
   int builtin, disabled;
   char disabledReason[160];
 } AioMarketplacePreset;
@@ -140,7 +153,8 @@ typedef struct {
   int credSecret[AIO_SERVICE_CREDENTIALS_MAX];
 } AioStatusService;
 
-// Allocate on the heap. Presets are accessed in place through pointers.
+// Allocate on the heap. Presets are accessed in place through pointers, and
+// options/choices point back into this struct: never copy it by value.
 typedef struct {
   int loaded;
   char version[40], channel[24];
@@ -152,6 +166,11 @@ typedef struct {
   int nPresets, presetsOmitted;
   AioStatusService services[AIO_STATUS_SERVICES_MAX];
   int nServices;
+  int nOpt, nChoice, nOauth;
+  char oauthUrl[AIO_OAUTH_MAX][768];
+  AioPresetOption optPool[AIO_OPT_POOL];
+  char choicePool[AIO_CHOICE_POOL][AIO_CHOICE_VAL];
+  char choiceLabelPool[AIO_CHOICE_POOL][AIO_CHOICE_ROT];
 } AioStatusCatalog;
 
 typedef struct {

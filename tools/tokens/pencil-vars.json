@@ -1823,6 +1823,18 @@
     "type": "color",
     "value": "#0B0C0E"
   },
+  "foco-claro-verde": {
+    "type": "color",
+    "value": "#1B7F46"
+  },
+  "foco-claro-vermelho": {
+    "type": "color",
+    "value": "#B3261E"
+  },
+  "foco-claro-ambar": {
+    "type": "color",
+    "value": "#8A5A00"
+  },
   "aj-peca-legenda-amarela": {
     "type": "color",
     "value": "#FFDE30"

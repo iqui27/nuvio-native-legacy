@@ -56,7 +56,7 @@ static void renderAndPump(Uint32 agora) {
     renderNow(agora + (Uint32)(pass * 15));
     int pend = 0;
     tex_estatisticas(NULL, &pend, NULL, NULL, NULL);
-    if (pass >= 5 && pend == 0 && tex_n_falta == 0) break;
+    if (pass >= 9 && pend == 0 && tex_n_falta == 0) break;
     SDL_Delay(15);
   }
 }
@@ -255,6 +255,7 @@ int main(int argc, char **argv) {
   aioui_arte(arte);
   ajustes_dir(getenv("NUVIO_DADOS"));
   ajustes_iniciar();
+  if (getenv("HUB_SHOT_DISCRETO") && !ajustes_foco_estilo()) ajustes_foco_estilo_trocar();   // "Estilo do foco"
   gfx_escala_txt_definir(1.0f);
   {
     FonteFiltroConfig ff = {0};
@@ -381,5 +382,36 @@ int main(int argc, char **argv) {
     }
   }
 
+  // MV-11: o meio de cada troca do assistente, em segundos.
+  static const struct { int spec, foco; const char *t; } cena[] = {
+    { AIO_HUB1_SHOT_HW01, 0, "0.45" }, { AIO_HUB1_SHOT_HW03, 4, "0.12" }, { AIO_HUB1_SHOT_HW05, 2, "0.20" },
+    { AIO_HUB1_SHOT_HW04, 0, "0.50" }, { AIO_HUB1_SHOT_HW04, 0, "0.95" }, { AIO_HUB1_SHOT_HW04, 0, "1.30" }, { AIO_HUB1_SHOT_HW04, 0, "2.15" },
+  };
+  ajustes_definir_vidro(1);
+  for (size_t i = 0; i < sizeof cena / sizeof cena[0]; i++) {
+    AioHub1ShotCfg cfg = { .snap = &sFull, .userDataJson = sFullUserDataJson[0] ? sFullUserDataJson : NULL,
+      .hostOverride = "aiostreams.elfhosted.com", .foco = cena[i].foco, .clockText = "21:20", .avatarInitial = "M" };
+    setenv("HUB_CENA_T", cena[i].t, 1);
+    aioui_shot_hub1(cena[i].spec, &cfg);
+    renderAndPump(SDL_GetTicks());
+    char outName[128];
+    snprintf(outName, sizeof outName, "MV-11-%zu-%sms", i, cena[i].t);
+    savePng(outDir, outName);
+  }
+  unsetenv("HUB_CENA_T");
+
+  // Todos os submenus do editor e a aba Estatisticas, sob pedido.
+  if (getenv("HUB_SHOT_SUB")) {
+    AioHub1ShotCfg cfg = { .snap = &sFull, .userDataJson = sFullUserDataJson[0] ? sFullUserDataJson : NULL,
+      .hostOverride = "aiostreams.elfhosted.com", .clockText = "21:20", .avatarInitial = "M" };
+    for (int k = 0; k <= 35; k++) {
+      aioui_shot_hub1(k ? AIO_HUB1_SHOT_HX01 : AIO_HUB1_SHOT_HI01, &cfg);
+      aioui_shot_submenu(k);
+      renderAndPump(SDL_GetTicks());
+      char outName[128];
+      snprintf(outName, sizeof outName, "SUB-%02d", k);
+      savePng(outDir, outName);
+    }
+  }
   return 0;
 }
