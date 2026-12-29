@@ -14,7 +14,6 @@ unsigned legenda_geracao(void) { return origem; }
 static const char *(*resumir)(void);
 static void (*abrirTrad)(void);
 
-int player_osd_novo(void) { return 1; }
 void legendasui_abrir_segunda(void) { lista = 2; }
 void legendasui_abrir_todas(void) { lista = 1; }
 void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void)) { resumir = s; abrirTrad = a; }
@@ -110,6 +109,7 @@ static void conferirAmpliacao(void) {
 #endif
 
 int main(void) {
+  osdNovoTeste = 1;
 #ifndef NV_TOUCH_UI
   conferirAmpliacao();
 #else

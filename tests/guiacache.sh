@@ -20,7 +20,7 @@ fi
 backup_extra=()
 if [ -f src/backupcategories.c ]; then backup_extra+=(src/backupcategories.c); fi
 cc ${backup_extra[@]+"${backup_extra[@]}"} ${flags[@]+"${flags[@]}"} tests/guiacache.c \
-  src/ltv.c src/js.c src/idcanal.c src/dados.c src/marco.c src/guiaaddons.c src/guiafiltro.c \
+  src/ltv.c src/canalarquivo.c src/js.c src/idcanal.c src/dados.c src/marco.c src/guiaaddons.c src/guiafiltro.c \
   src/epg.c src/xtepg.c src/lembrete.c src/guialembrete.c \
   src/fontecache.c src/cachearte.c src/cachedisco.c \
   -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \

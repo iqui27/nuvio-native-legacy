@@ -1,5 +1,5 @@
 #!/bin/bash
-# Live TV por fonte (src/ltv.c): arena, teto, grupos, numeracao, M3U em fluxo.
+# Live TV por fonte (src/ltv.c src/canalarquivo.c): arena, teto, grupos, numeracao, M3U em fluxo.
 set -eu
 cd "$(dirname "$0")/.."
 flags=()

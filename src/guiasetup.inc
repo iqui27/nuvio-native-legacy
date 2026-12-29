@@ -11,6 +11,7 @@ static void sources_switch(int id,const char *name,int on,float x,float y,float 
   ajustes_ui_interruptor(x+w-18,y+32,on,1);
 }
 static void g5p_papel_foco(GfxRect r,float raio,float f);
+static void fn_atualizar(int i);
 static void sources_screen(void){
   /* Follow source identity if a background publication changes list order. */
   if(focus>=100&&focus<116&&sources_key[0]){
@@ -105,7 +106,7 @@ static int sources_activate(int id){
     snprintf(sources_key,sizeof sources_key,"%s",source.chave);
     if(action!=3)sources_remove=-1;
     if(action==0){guia_fonte_alternar(i);gv_snap_force=dirty=1;}
-    else if(action==1)guia_recarregar(0);
+    else if(action==1)fn_atualizar(i);
     else if(action==2){snprintf(sources_edit,sizeof sources_edit,"%s",source.chave);input(8,"Nome da fonte",source.nome,0);}
     else if(sources_remove!=i)sources_remove=i;
     else{if(guia_fonte_remover(i)){sources_key[0]=0;focus=100;sources_remove=-1;}else snprintf(message,sizeof message,"%s",i18n("Não foi possível salvar a lista"));}

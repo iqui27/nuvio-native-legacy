@@ -21,6 +21,13 @@ int main(void) {
   // Chave: so o alfabeto das chaves do Google; nada de quebra de linha.
   assert(perdi_chave_limpar(" AIzaSy-Ab_12\r\nX-Evil: 1 ", k, sizeof k) == 19);
   assert(!strcmp(k, "AIzaSy-Ab_12X-Evil1"));
+  // As chaves novas do AI Studio tem um ponto; a gravada sem ele e consertada.
+  assert(perdi_chave_limpar(" AQ.Ab8_x-Y\n", k, sizeof k) == 10 && !strcmp(k, "AQ.Ab8_x-Y"));
+  assert(!perdi_chave_consertar(k, sizeof k) && !strcmp(k, "AQ.Ab8_x-Y"));
+  strcpy(k, "AQAb8_x-Y"); assert(perdi_chave_consertar(k, sizeof k) && !strcmp(k, "AQ.Ab8_x-Y"));
+  strcpy(k, "AIzaSyAQ1"); assert(!perdi_chave_consertar(k, sizeof k) && !strcmp(k, "AIzaSyAQ1"));
+  { char cheia[10] = "AQ1234567"; assert(!perdi_chave_consertar(cheia, sizeof cheia) && !strcmp(cheia, "AQ1234567")); }
+  k[0] = 0; assert(!perdi_chave_consertar(k, sizeof k));
   assert(perdi_chave_limpar(NULL, k, sizeof k) == 0 && !k[0]);
 
   // Corte: o que comeca depois do instante atual NAO entra.

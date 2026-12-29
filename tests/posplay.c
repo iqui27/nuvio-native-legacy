@@ -16,24 +16,36 @@
 #include "nvbackend.h"
 #include "recomenda.h"
 #include "dados.h"
+#include "juntos.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+
+// Para o convidado, consulte o mesmo motor de permissoes com uma copia
+// da sala. Nao altere o anfitriao real nem abra uma conexao de teste.
+static const JsMotor *salaConvidado;
+static int controlePosplay(void) {
+  return salaConvidado ? jsm_pode_controlar(salaConvidado) : juntos_pode_controlar();
+}
+#define juntos_pode_controlar controlePosplay
 #include "../src/posplay.c"
+#undef juntos_pode_controlar
 
 static Uint32 dedoAgora556 = 50000;
 static Uint32 relogioDedo556(void) { return dedoAgora556; }
 static void entregarDedo556(const SDL_Event *e) { (void)posplay_evento(e); }
 
-static int tecla(int k) {
+static int teclaComRepeat(int k, int repetir) {
   SDL_Event e;
   memset(&e, 0, sizeof e);
   e.type = SDL_KEYDOWN;
   e.key.keysym.sym = k;
+  e.key.repeat = repetir;
   return posplay_evento(&e);
 }
+static int tecla(int k) { return teclaComRepeat(k, 0); }
 
 // DURACAO ESTAVEL (#115): o painel so decide depois de a duracao ficar parada
 // por alguns segundos. Os casos abaixo fingem esse tempo com dez quadros de 1 s
@@ -77,6 +89,97 @@ static void abrirPainel(void) {
   aquecer(3600.0, 1);
   posplay_atualizar(0.016f, 1000, 3000.0, 3600.0, 1, 0, 1);
   assert(posplay_visivel());
+}
+
+static void testarCreditosTV(void) {
+  int t, e, red = anim_politica_reduzida;
+  char cab[96], esperado[96];
+  assert(layout_tv_ativo());
+  abrirPainel();
+  assert(teclaComRepeat(SDLK_DELETE, 1) && posplay_visivel());
+  assert(tecla(SDLK_DELETE) && !posplay_visivel());
+  abrirPainel();
+  posplay_atualizar(.016f, 2550, 3001, 3600, 1, 0, 1);
+  assert(cabecalhoP5b(cab, sizeof cab, restaContagem(2550), 0, 1, NULL));
+  snprintf(esperado, sizeof esperado, i18n("A seguir em %d s"), 4);
+  assert(!strcmp(cab, esperado));
+  assert(tecla(SDLK_LEFT) == 1 && posplay_teste_foco() == 0);
+  assert(teclaComRepeat(SDLK_RETURN, 1) && posplay_visivel());
+  assert(tecla(SDLK_RIGHT) && teclaComRepeat(SDLK_RIGHT, 1));
+  assert(teclaComRepeat(SDLK_KP_ENTER, 1) && posplay_visivel());
+  assert(!cabecalhoP5b(cab, sizeof cab, restaContagem(2550), 0, 1, NULL));
+  assert(!strcmp(cab, i18n("A seguir · pausado")));
+  posplay_atualizar(.016f, 8000, 3007, 3600, 1, 0, 1);
+  assert(posplay_visivel() && !posplay_pediu_episodio(NULL, NULL));
+  assert(posplay_teste_foco() == 1 && !fecharEm && saldoCreditosMs == 3450);
+  // A folha de avaliacao nao pode soltar o relogio nem aceitar hover por baixo.
+  posplay_pausar_por_avaliacao(1);
+  ponteiroProximoBtn(0, 0);
+  assert(!tecla(SDLK_LEFT) && posplay_teste_foco() == 1);
+  posplay_atualizar(.016f, 11000, 3010, 3600, 1, 0, 1);
+  posplay_pausar_por_avaliacao(0);
+  assert(!fecharEm && saldoCreditosMs == 3450);
+  assert(tecla(SDLK_LEFT) && fecharEm == 14450);
+  posplay_atualizar(.016f, 14449, 3013, 3600, 1, 0, 1);
+  assert(posplay_visivel() && !posplay_pediu_episodio(NULL, NULL));
+  posplay_atualizar(.016f, 14450, 3013, 3600, 1, 0, 1);
+  assert(!posplay_visivel() && posplay_pediu_episodio(&t, &e) && t == 5 && e == 4);
+  assert(!posplay_pediu_episodio(NULL, NULL));
+
+  // Ponteiro no ultimo instante, movimento reduzido e saida limitada no EOF.
+  abrirPainel();
+  anim_politica_reduzida = 1;
+  posplay_atualizar(.016f, 5850, 3599, 3600, 1, 0, 1);
+  ponteiroProximoBtn(1, 0);
+  posplay_atualizar(.016f, 15000, 3600, 3600, 1, 0, 1);
+  assert(posplay_visivel() && btnFocoA[1] == 1.0f && btnFocoA[0] == 0.0f);
+  assert(posplay_aguarda_escolha(9.9) && !posplay_aguarda_escolha(10));
+  ponteiroProximoBtn(0, 0);
+  assert(posplay_aguarda_escolha(10) && !posplay_aguarda_escolha(100));
+  posplay_atualizar(.016f, 16999, 3600, 3600, 1, 0, 1);
+  assert(posplay_visivel() && btnFocoA[0] == 1.0f && btnFocoA[1] == 0.0f);
+  posplay_atualizar(.016f, 17000, 3600, 3600, 1, 0, 1);
+  assert(posplay_pediu_episodio(&t, &e) && t == 5 && e == 4);
+  anim_politica_reduzida = red;
+
+  // OK e Voltar dispensam de vez. Nem um novo quadro no EOF rearma.
+  for (int i = 0; i < 2; i++) {
+    abrirPainel();
+    assert(tecla(SDLK_RIGHT) && tecla(i ? SDLK_AC_BACK : SDLK_RETURN));
+    posplay_atualizar(.016f, 15000, 3600, 3600, 1, 0, 1);
+    assert(!posplay_visivel() && !posplay_pediu_episodio(NULL, NULL));
+    assert(!posplay_aguarda_escolha(0) && !saldoCreditosMs);
+  }
+
+  abrirPainel();
+  assert(tecla(SDLK_RIGHT));
+  posplay_recuar();
+  assert(tecla(SDLK_LEFT) && !fecharEm && !saldoCreditosMs);
+  posplay_atualizar(.016f, 13000, 3002, 3600, 1, 0, 1);
+  assert(!posplay_pediu_episodio(NULL, NULL) && posplay_visivel());
+  assert(tecla(SDLK_RETURN) && posplay_pediu_episodio(NULL, NULL));
+
+  // Desligar o ajuste durante a pausa tambem descarta o saldo anterior.
+  abrirPainel();
+  assert(tecla(SDLK_RIGHT) && saldoCreditosMs);
+  ajustes_shot_valor("proximoAutoLocal", 1);
+  posplay_atualizar(.016f, 3000, 3002, 3600, 1, 0, 1);
+  assert(tecla(SDLK_LEFT) && !fecharEm && !saldoCreditosMs);
+  posplay_atualizar(.016f, 15000, 3014, 3600, 1, 0, 1);
+  assert(posplay_visivel() && !posplay_pediu_episodio(NULL, NULL));
+  ajustes_shot_valor("proximoAutoLocal", 0);
+
+  // Nem uma virada do contador de 32 bits consome a escolha.
+  posplay_fechar();
+  aquecer(3600, 1);
+  posplay_atualizar(.016f, 0xfffff000u, 3000, 3600, 1, 0, 1);
+  assert(posplay_visivel() && restaContagem(0xfffff000u) == 5000);
+  assert(tecla(SDLK_RIGHT));
+  posplay_atualizar(.016f, 3000, 3007, 3600, 1, 0, 1);
+  assert(tecla(SDLK_LEFT) && fecharEm == 8000);
+  assert(tecla(SDLK_KP_ENTER) && posplay_pediu_episodio(NULL, NULL));
+  posplay_fechar();
+  puts("ok  TV: Ficar suspende o relogio, Proximo retoma com margem, OK e Voltar confirmam");
 }
 
 int main(void) {
@@ -166,9 +269,14 @@ int main(void) {
   posplay_fechar();
   aquecer(3600.0, 1);
   posplay_atualizar(0.016f, 1000, 3597.0, 3600.0, 1, 0, 1);
+  assert(tecla(SDLK_RIGHT) && tecla(SDLK_LEFT) && !fecharEm && !saldoCreditosMs);
+  { char cab[96];
+    assert(!cabecalhoP5b(cab, sizeof cab, 0, 0, 1, NULL));
+    assert(!strcmp(cab, i18n("A seguir"))); }
   posplay_atualizar(0.016f, 10000, 3600.0, 3600.0, 1, 0, 1);
   assert(posplay_visivel() && !posplay_pediu_episodio(&t, &e));
   ajustes_shot_valor("proximoAutoLocal", 0); // Enable for countdown cases below.
+  testarCreditosTV();
 
   // 4b. 2.0.3, SAMSUNG: A LEGENDA SEGUE O CARTAO. Ela subia por ofertaProximo()
   //     (a JANELA, verdadeira ate o fim do episodio) e ficava no meio da tela
@@ -426,6 +534,8 @@ int main(void) {
     aquecer(7200, 0);
     posplay_atualizar(.016f, 1000, 7100, 7200, 0, 0, 0);
     assert(posplay_visivel() && posplay_sobre_video());
+    assert(tecla(SDLK_LEFT) && tecla(SDLK_RIGHT) && posplay_visivel());
+    assert(teclaComRepeat(SDLK_RETURN, 1) && posplay_visivel());
     assert(posplay_teste_foco() == 0);
     assert(tecla(SDLK_RETURN) == 1);
     assert(!posplay_visivel() && posplay_pediu_titulo() < 0);
@@ -458,7 +568,9 @@ int main(void) {
     posplay_fechar(); aquecer(7200, 0);
     posplay_atualizar(.016f, 1000, 7100, 7200, 0, 0, 0);
     assert(posplay_visivel());
-    assert(tecla(SDLK_RIGHT) == 1 && tecla(SDLK_RETURN) == 1);
+    assert(tecla(SDLK_LEFT) && posplay_teste_foco() == 0);
+    assert(tecla(SDLK_RIGHT) && tecla(SDLK_RIGHT) && posplay_teste_foco() == 1);
+    assert(tecla(SDLK_RETURN) == 1);
     assert(!posplay_visivel() && desc_titulo_pronto() >= 0);
     extras_shot_relacionados(titulos, anos, posters, 0);
     cat_definir(&c, 1); cat_definir_episodios(0, eps, 10);
@@ -664,8 +776,17 @@ int main(void) {
     posplay_atualizar(0.016f, 1000, 3450.0, 3600.0, 1, 0, 1);
     assert(posplay_visivel() && posplay_teste_foco() == 0);
     assert(tecla(SDLK_RIGHT) == 1 && posplay_teste_foco() == 1);
+    assert(teclaComRepeat(SDLK_RETURN, 1) == 1 && posplay_visivel());
+    assert(!saldoCreditosMs && !fecharEm);
     assert(tecla(SDLK_RETURN) == 1);
     assert(!posplay_visivel() && posplay_pediu_episodio(&t, &e) && e == 4);
+    // O mesmo indice representava Proximo durante a cena, nao Ficar.
+    abrirPainel();
+    assert(aguardaCena && tecla(SDLK_RIGHT));
+    posplay_atualizar(.016f, 11000, 3599, 3600, 1, 0, 1);
+    assert(!aguardaCena && posplay_teste_foco() == 0 && fecharEm == 12000);
+    posplay_atualizar(.016f, 12000, 3600, 3600, 1, 0, 1);
+    assert(posplay_pediu_episodio(&t, &e) && e == 4);
     posplay_fechar();
     { CatItem dup[2] = { u, u }, velha = u;   // marca chega depois, em todas as fileiras
       dup[0].posCreditos = dup[1].posCreditos = 0;
@@ -775,11 +896,30 @@ int main(void) {
     posplay_fechar(); aquecer(2400, 1);
     posplay_atualizar(.016f, 1000, 2380, 2400, 1, 0, 1);
     assert(posplay_visivel() && fecharEm == 16000u);
+    assert(tecla(SDLK_RIGHT) && !saldoCreditosMs && fecharEm == 16000u);
+    { char cab[96];
+      assert(cabecalhoP5b(cab, sizeof cab, restaContagem(1000), 1, 1, NULL));
+      assert(!cabecalhoP5b(cab, sizeof cab, 0, 1, 0, NULL)); }
     posplay_atualizar(.016f, 7000, 2386, 2400, 1, 0, 1);
     assert(!posplay_pediu_episodio(NULL, NULL)); // Local 5 s must not fire solo.
     posplay_atualizar(.016f, 16000, 2395, 2400, 1, 0, 1);
     assert(posplay_pediu_episodio(&t, &e) && t == 1 && e == 2);
     ajustes_shot_valor("proximoAutoLocal", 1);
+    posplay_fechar(); aquecer(2400, 1);
+    posplay_atualizar(.016f, 1000, 2380, 2400, 1, 0, 1);
+    assert(!ajustes_proximo_auto() && fecharEm == 16000u);
+    { JsMotor convidado = *juntos_motor();
+      convidado.sala.controleAnf = 1;
+      convidado.sala.m[0].anf = 0;
+      salaConvidado = &convidado;
+      assert(!controlePosplay());
+      posplay_atualizar(.016f, 3000, 2382, 2400, 1, 0, 1);
+      assert(!fecharEm && tecla(SDLK_RIGHT) && tecla(SDLK_LEFT));
+      assert(tecla(SDLK_RETURN) && posplay_visivel());
+      posplay_atualizar(.016f, 22000, 2400, 2400, 1, 0, 1);
+      assert(!posplay_pediu_episodio(NULL, NULL) && !saldoCreditosMs);
+      assert(posplay_aguarda_escolha(16.9) && !posplay_aguarda_escolha(17));
+      salaConvidado = NULL; }
     juntos_sair(); player_encerrar(); posplay_fechar();
     dados_apagar("recomendacoes-eu.txt");
     dados_apagar("recomendacoes-dono.txt");

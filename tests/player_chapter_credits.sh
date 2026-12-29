@@ -17,6 +17,11 @@ cat > "$tmp/fixture.c" <<'C'
 
 const char *dados_dir(void) { return ""; }
 char *dados_caminho(char *d, unsigned n, const char *p) { (void)d; (void)n; (void)p; return NULL; }
+// Sem credenciais ou fila local. Ler marcadores jamais deve publicar ou gravar.
+char *dados_ler(const char *nome) { (void)nome; return NULL; }
+int dados_gravar(const char *nome, const char *conteudo) { (void)nome; (void)conteudo; abort(); }
+int dados_apagar(const char *nome) { (void)nome; abort(); }
+void dados_uuid(char *dst, unsigned n) { (void)dst; (void)n; abort(); }
 void dados_fs_travar(void) {}
 void dados_fs_liberar(void) {}
 void dados_marcar_sujo(int x) { (void)x; }
@@ -149,6 +154,6 @@ C
 flags=()
 if [[ ${SANITIZE:-1} = 1 ]]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 "${CC:-cc}" "${flags[@]}" -DNV_SHOT_HOOKS \
-  -O1 -g -Isrc src/js.c src/credfonte.c src/segfontes.c src/intro.c src/capmkv.c src/mkv.c \
+  -O1 -g -Isrc src/js.c src/credfonte.c src/segfontes.c src/intro.c src/introcontrib.c src/capmkv.c src/mkv.c \
   "$tmp/fixture.c" -pthread -lm -o "$tmp/fixture"
 "$tmp/fixture"

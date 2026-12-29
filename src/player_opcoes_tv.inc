@@ -9,7 +9,7 @@ enum { OPN_CHAMAR = 90, OPN_REAGIR, OPN_SEM, OPN_CENA = 100 };          // OPN_C
 #define OP_T_FOCO_ -1
 #endif
 typedef struct { int id, lin; GfxRect r; } OpnCel;
-static struct { int id; FtvMola f[OPN_MAX]; int fid[OPN_MAX]; Uint32 t; float valA; int asp; MarcaCena cena[2]; } opn;
+static struct { int id; FtvMola f[OPN_MAX]; int fid[OPN_MAX]; Uint32 t; MarcaCena cena[2]; } opn;
 
 static int opnTem(int id) {
   int it[OP_N], n = opcoesItensVisiveis(it);
@@ -56,7 +56,26 @@ static GfxRect opnDestino(void) {
 }
 // Interface ampliada encolhe a tela virtual: sem altura para a folha inteira, vale a lista com rolagem.
 static int opnCabe(void) { return osdNovo() && opnDestino().h <= NV_VTELA_H - 2.0f * MODAL21_FOLHA_TOPO; }
-static int opnAchar(const OpnCel *c, int n) { for (int i = 0; i < n; i++) if (c[i].id == opn.id) return i; return 0; }
+static int opnAspectoPode(void) {
+  return aberto && !saindo && osdNovo() && !mini && !janAtiva && !retido && !trocaEpisodio &&
+         !player_carregando() && !recuperacao.ativa && !aspPendente && !dvtela_visivel() &&
+         !(durFonteAcaoAte && durFonteAcaoAte == toastAte && (Sint32)(toastAte - SDL_GetTicks()) > 0) &&
+         !erroFonte && !retomarDialogo && !durDivDialogo && !contribDialogo &&
+         !posplay_visivel() && !partescartao_visivel() && !reacao_visivel() && !central_aberta();
+}
+static int opnHabilitado(int id) {
+  if (id == OP_COMECAR) return opcoesComecarHabilitado();
+  if (id == OP_PROPORCAO) return opnAspectoPode();
+  return 1;
+}
+static int opnAchar(const OpnCel *c, int n) {
+  int primeiro = -1;
+  for (int i = 0; i < n; i++) if (opnHabilitado(c[i].id)) {
+    if (c[i].id == opn.id) return i;
+    if (primeiro < 0) primeiro = i;
+  }
+  return primeiro;   // a folha sempre contém Mais controles
+}
 static FtvMola *opnMola(int id) {
   int livre = -1;
   for (int i = 0; i < OPN_MAX; i++) { if (opn.fid[i] == id + 1) return &opn.f[i]; if (livre < 0 && !opn.fid[i]) livre = i; }
@@ -64,58 +83,117 @@ static FtvMola *opnMola(int id) {
   opn.fid[livre] = id + 1; opn.f[livre] = (FtvMola){ 0, 0 };
   return &opn.f[livre];
 }
-static void opnAspecto(int d) {
-  int m = aspecto;
-  for (int i = 0; i < PLR_ASP_N; i++) { m = (m + d + PLR_ASP_N) % PLR_ASP_N; if (modoDisponivel(m)) break; }
-  player_aspecto_definir(m);
-  opn.valA = 0.0f;
-}
-// A proporcao se escolhe olhando o video: a folha sai, os controles tambem, e fica so a Ilha
-// com o nome do modo e os pontos. As setas (e OK) seguem trocando enquanto ela esta ali.
+// Mostra o modo no vídeo, sem alterar a preferência enquanto a pessoa
+// compara. A mesma prévia abre pelo cartão (d = 0) e pelas setas (d = ±1).
 #define ASP_ILHA_MS 4000u
-static void aspIlha(int d) {
-  opnAspecto(d);
-  if (opcoesAberta()) modal21_p5_fechar(&opcoes.p5);
-  visivel = 0; durFonteAcaoAte = 0; toastTexto[0] = 0;
-  toastAte = aspIlhaAte = SDL_GetTicks() + ASP_ILHA_MS;
+static void opnAspecto(int d) {
+  if (!aspIlha.ativa) {
+    if (!opnAspectoPode()) return;
+    aspIlha.modo = modoDisponivel(aspecto) ? aspecto : PLR_ASP_ORIGINAL;
+    aspIlha.fonte = fonteAcaoGeracao;
+    aspIlha.ativa = 1;
+    modal21_p5_fechar(&opcoes.p5);
+    visivel = 0;
+    durFonteAcaoAte = toastAte = 0;
+    toastTexto[0] = 0;
+  }
+  aspIlha.ate = SDL_GetTicks() + ASP_ILHA_MS;
+  if (!d) return;
+  int m = aspIlha.modo;
+  for (int i = 0; i < PLR_ASP_N; i++) {
+    m = (m + d + PLR_ASP_N) % PLR_ASP_N;
+    if (modoDisponivel(m)) break;
+  }
+  aspIlha.modo = m;
+  aplicarAspecto();
 }
-static int opnAspectoTecla(const SDL_Event *e) {
+
+static void opnAspectoTerminar(int confirmar) {
+  aspIlha.ativa = 0;
+  if (aspIlha.modo != aspecto) {
+    if (confirmar) player_aspecto_definir(aspIlha.modo);
+    else aplicarAspecto();
+  }
+  // Uma resposta rápida pode chegar durante a saída. Em movimento reduzido
+  // a folha precisa terminar a fusão antes de abrir no mesmo cartão.
+  aspIlha.voltar = 1;
+  pausao_activity();
+}
+static void opnAspectoAtualizar(Uint32 agora) {
+  if (!opnAspectoPode() || toastTexto[0] || aspIlha.fonte != fonteAcaoGeracao) opcoesFecharAgora();
+  else if (!modoDisponivel(aspIlha.modo) || (Sint32)(agora - aspIlha.ate) >= 0)
+    opnAspectoTerminar(0);
+}
+static void opnAspectoClique(int cancelar, int b) {
+  (void)b;
+  if (aspIlha.ativa) opnAspectoAtualizar(SDL_GetTicks());
+  if (aspIlha.ativa) opnAspectoTerminar(!cancelar);
+}
+static int opnEvento(const SDL_Event *e) {
+  // TVs também repetem KEYDOWN com repeat = 0. O mesmo gesto de OK ou
+  // Voltar não pode atravessar a troca entre folha e Ilha.
+  int tecla = e->type == SDL_KEYDOWN || e->type == SDL_KEYUP;
+  int voltar = tecla && nv_tecla_voltar(e);
+  int id = voltar ? 2000 : okgesto_id(e);  // fora da faixa de OK físico e sintético
+  int abre = id && !voltar && opcoes.p5.estado == M21_ABERTO && osdNovo() &&
+             (opnCabe() ? opn.id : opcoes.focoId) == OP_PROPORCAO;
+  int fecha = voltar && opcoesAberta() && osdNovo();
+  if (okgesto_filtrar_id(&opcoes.gesto, e, id, aspIlha.ativa || abre || fecha ? 1 : -1, 1)) return 1;
+  if (!aspIlha.ativa && fecha && e->type == SDL_KEYDOWN) {
+    if (!e->key.repeat) modal21_p5_fechar(&opcoes.p5);
+    return 1;
+  }
+  if (!aspIlha.ativa) return aspIlha.voltar && tecla;
+  if (okgesto_perdeu_foco(e)) { opcoesFecharAgora(); return 0; }
+  if (!tecla) return 0;
+  if (e->type == SDL_KEYUP || e->key.repeat) return 1;
+  opnAspectoAtualizar(SDL_GetTicks());
+  if (!aspIlha.ativa) return 1;
   SDL_Keycode k = e->key.keysym.sym;
-  if (!aspIlhaAte || (Sint32)(aspIlhaAte - SDL_GetTicks()) <= 0 || toastTexto[0] || e->type != SDL_KEYDOWN) { aspIlhaAte = 0; return 0; }
-  if (k == SDLK_LEFT) aspIlha(-1);
-  else if (k == SDLK_RIGHT || k == SDLK_RETURN || k == SDLK_KP_ENTER) aspIlha(1);
-  else if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) { if (!e->key.repeat) toastAte = aspIlhaAte = 0; }
-  else { aspIlhaAte = 0; return 0; }
+  if (id) opnAspectoTerminar(!voltar);
+  else if (k == SDLK_LEFT || k == SDLK_RIGHT) opnAspecto(k == SDLK_RIGHT ? 1 : -1);
+  else if (ponteiro_ativo() && (k == SDLK_UP || k == SDLK_DOWN)) opnAspecto(k == SDLK_DOWN ? 1 : -1);
   return 1;
 }
 static void opnExecutar(int id) {
-  if (id == OP_PROPORCAO) { aspIlha(1); return; }
+  if (!opnHabilitado(id)) return;
   if (id == OPN_SEM) { modal21_p5_fechar(&opcoes.p5); (void)juntos_comecar_sem_esperar(); return; }
   if (id == OPN_CHAMAR || id == OPN_REAGIR) { modal21_p5_fechar(&opcoes.p5); if (id == OPN_CHAMAR) juntosui_abrir_convidar_player(); else (void)juntosui_abrir_regua_player(); return; }
   if (id >= OPN_CENA) { MarcaCena m = opn.cena[id - OPN_CENA]; modal21_p5_fechar(&opcoes.p5); cenasPular(&m); return; }
   opcoesExecutarItem(id);
 }
-static void opnFocarPt(int id, int b) { (void)b; if (opcoesAberta()) opn.id = id; }
-static void opnAtivarPt(int id, int b) { (void)b; if (modal21_p5_pode_ativar(&opcoes.p5)) { opn.id = id; opnExecutar(id); } }
+static void opnFocarPt(int id, int d) {
+  (void)d;
+  if (opcoes.p5.estado == M21_ABERTO && opnHabilitado(id)) opn.id = id;
+}
+static void opnAtivarPt(int id, int d) {
+  if (!modal21_p5_pode_ativar(&opcoes.p5) || !opnHabilitado(id)) return;
+  opn.id = id;
+  if (id == OP_PROPORCAO) opnAspecto(d);
+  else opnExecutar(id);
+}
 
 static int opnTecla(const SDL_Event *e) {
   OpnCel c[OPN_MAX]; float h, y1, y2;
-  int n = opnMontar(c, &h, &y1, &y2), i = opnAchar(c, n), alvo = -1;
+  int n = opnMontar(c, &h, &y1, &y2), i = opnAchar(c, n);
   SDL_Keycode k = e->key.keysym.sym;
   if (k == SDLK_LEFT || k == SDLK_RIGHT) {
     int d = k == SDLK_RIGHT ? 1 : -1;
-    if (c[i].id == OP_PROPORCAO) aspIlha(d);
-    else if (i + d >= 0 && i + d < n && c[i + d].lin == c[i].lin) opn.id = c[i + d].id;
+    if (c[i].id == OP_PROPORCAO) { if (!e->key.repeat) opnAspecto(d); }
+    else if (i + d >= 0 && i + d < n && c[i + d].lin == c[i].lin && opnHabilitado(c[i + d].id))
+      opn.id = c[i + d].id;
   } else if (k == SDLK_UP || k == SDLK_DOWN) {
-    int lin = c[i].lin + (k == SDLK_DOWN ? 1 : -1); float melhor = 1e9f, cx = c[i].r.x + (c[i].r.w > 600 ? 1.0f : c[i].r.w * 0.5f);
-    for (int j = 0; j < n; j++) if (c[j].lin == lin) { float d = fabsf(c[j].r.x + c[j].r.w * 0.5f - cx); if (c[j].r.w > 600) d = 0; if (d < melhor) { melhor = d; alvo = j; } }
-    // Item desligado (sem duracao ainda) nao recebe foco: a seta passa por ele.
-    if (alvo >= 0 && c[alvo].id == OP_COMECAR && !opcoesComecarHabilitado()) {
-      if (alvo + 1 < n && c[alvo + 1].lin == lin) alvo++;
-      else { lin += k == SDLK_DOWN ? 1 : -1; for (int j = 0; j < n; j++) if (c[j].lin == lin) { alvo = j; break; } }
+    int d = k == SDLK_DOWN ? 1 : -1;
+    float cx = c[i].r.x + (c[i].r.w > 600 ? 1.0f : c[i].r.w * 0.5f);
+    for (int lin = c[i].lin + d; lin >= 0 && lin <= c[n - 1].lin; lin += d) {
+      int alvo = -1; float melhor = 1e9f;
+      for (int j = 0; j < n; j++) if (c[j].lin == lin && opnHabilitado(c[j].id)) {
+        float dist = fabsf(c[j].r.x + c[j].r.w * 0.5f - cx);
+        if (dist < melhor) { melhor = dist; alvo = j; }
+      }
+      if (alvo >= 0) { opn.id = c[alvo].id; break; }
     }
-    if (alvo >= 0) opn.id = c[alvo].id;
-  } else if (!e->key.repeat && modal21_p5_pode_ativar(&opcoes.p5) && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) opnExecutar(c[i].id);
+  }
   return 1;
 }
 
@@ -138,11 +216,12 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
   opn.t = agora;
   if (dt > 0.05f) dt = 0.05f;
   sel = opnAchar(c, n); opn.id = c[sel].id;
-  opn.valA = playerAnimReduzida() ? 1.0f : anim_mola(opn.valA, 1.0f, dt, 16.0f);
   for (int i = 0; i < n; i++) { FtvMola *q = opnMola(c[i].id); ftv_foco(q, i == sel, dt); if ((c[i].id == OP_MARCAR || c[i].id == OP_CENAS || c[i].id >= OPN_CENA) && q->x > grupo) grupo = q->x; }
   grupo = anim_clamp(grupo, 0, 1);
-  { char sl[120] = ""; const char *q = juntosui_segurando(); if (q) snprintf(sl, sizeof sl, i18n("%s caiu"), q); else if (linhaEp[0]) snprintf(sl, sizeof sl, "%s", linhaEp);
-  if (sl[0]) ftv_texto(TXT_AJ_ITEM, sl, X + 36.0f + (float)txt_largura(TXT_G28B, i18n("Opções")) + 14.0f, Y + 32.0f, 360, 0, 0, 0.66f, ac); }
+  { char sl[384] = ""; const char *q = juntosui_segurando();
+    if (q) snprintf(sl, sizeof sl, i18n("%s caiu"), q);
+    else rotuloEpisodioTV(sl, sizeof sl);
+    if (sl[0]) ftv_texto(TXT_AJ_ITEM, sl, X + 36.0f + (float)txt_largura(TXT_G28B, i18n("Opções")) + 14.0f, Y + 32.0f, 360, 0, 0, 0.66f, ac); }
   if (yC > 0) { char b[12]; float w = ftv_texto(TXT_ILHA_ITEM, i18n("Cenas marcadas"), X + 36, Y + yC, 400, 0, 0, 0.88f, ac);
     snprintf(b, sizeof b, "%d", cenasDoTituloAtual(NULL, 0)); ftv_texto(TXT_G22M, b, X + 50 + w, Y + yC, 80, 0, 0, 0.66f, ac); }
   if (yC > 0 && cenasDoTituloAtual(NULL, 0) == 0) ftv_texto(TXT_G22M, i18n("Nenhuma cena marcada ainda"), X + 214, Y + yC + 78, 480, 0, 0, 0.66f, ac);
@@ -152,8 +231,14 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
     GfxRect r = { X + c[i].r.x, Y + c[i].r.y, c[i].r.w, c[i].r.h };
     char b[96] = "";
     if ((i == sel) != pass) continue;
-    if (id == OP_COMECAR && !opcoesComecarHabilitado()) a *= 0.45f;
-    if (ponteiroNoPlayer() && m->alfaConteudo > 0.5f) ponteiro_alvo(r.x, r.y, r.w, r.h, opnFocarPt, opnAtivarPt, id, 0);
+    if (!opnHabilitado(id)) a *= 0.45f;
+    else if (ponteiroNoPlayer() && m->estado == M21_ABERTO) {
+      ponteiro_alvo(r.x, r.y, r.w, r.h, opnFocarPt, opnAtivarPt, id, 0);
+      if (id == OP_PROPORCAO && i == sel) {
+        ponteiro_alvo(r.x + 614, r.y + 8, 38, 52, opnFocarPt, opnAtivarPt, id, -1);
+        ponteiro_alvo(r.x + 652, r.y + 8, 44, 52, opnFocarPt, opnAtivarPt, id, 1);
+      }
+    }
     cy = r.y + r.h * 0.5f;
     ftv_item_ini(r, f);
     if (id == OP_MARCAR || id == OP_CENAS || id >= OPN_CENA) gfx_sem_transformar();   // a foto ja cresce sozinha
@@ -174,8 +259,11 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
           if (t) { gfx_tex_aspect_atual = tex_aspecto(cena); gfx_rect((GfxRect){ p.x - p.w * (z - 1) * 0.5f, p.y - p.h * (z - 1) * 0.5f, p.w * z, p.h * z }, t, GFX_ARTE_M6, 0, 0, 0, 0, 1, 1, 1, a); gfx_tex_aspect_atual = 0; }
           gfx_recorte_voltar(rec); } }
       ftv_texto(TXT_G22M, i18n("Proporção"), r.x + 322, r.y + 35, 280, 0, f, 0.66f, a);
-      ftv_texto(TXT_ILHA_TITULO, i18n(player_aspecto_rotulo(aspecto)), r.x + 322, r.y + 76 + 10 * (1 - opn.valA), 360, 0, f, 1, a * opn.valA);
-      for (int j = 0; j < PLR_ASP_N; j++) { float t = ftv_tinta(f) / 255.0f, on = j == aspecto; gfx_cor((GfxRect){ r.x + 322 + 15 * j, r.y + 126, 8, 8 }, 0.5f, t, t, t, a * (on ? 1.0f : 0.28f)); }
+      ftv_texto(TXT_ILHA_TITULO, i18n(player_aspecto_rotulo(aspecto)), r.x + 322, r.y + 76, 360, 0, f, 1, a);
+      for (int j = 0, ponto = 0; j < PLR_ASP_N; j++) if (modoDisponivel(j)) {
+        float t = ftv_tinta(f) / 255.0f;
+        gfx_cor((GfxRect){ r.x + 322 + 15 * ponto++, r.y + 126, 8, 8 }, 0.5f, t, t, t, a * (j == aspecto ? 1.0f : 0.28f));
+      }
       if (F > 0.02f) { gfx_icone((GfxRect){ r.x + 622, r.y + 20, 28, 28 }, "pl_chevron-left", ftv_tinta(1) / 255.0f, ftv_tinta(1) / 255.0f, ftv_tinta(1) / 255.0f, a * F); gfx_icone((GfxRect){ r.x + 656, r.y + 20, 28, 28 }, "pl_chevron-right", ftv_tinta(1) / 255.0f, ftv_tinta(1) / 255.0f, ftv_tinta(1) / 255.0f, a * F); }
     } else if (id == OP_COMECAR || id == OP_PERDI) {
       ftv_cartao(r, 24, f, 5, a);
@@ -204,7 +292,12 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
       if (id == OP_MARCAR) { gfx_icone((GfxRect){ p.x + 59, p.y + 24 - 4 * f, 40, 40 }, perto ? "pl_star-f" : "pl_bookmark", 1, 1, 1, b2); snprintf(b, sizeof b, "%s", i18n(perto ? "Marcada" : "Salvar")); }
       else if (id == OP_CENAS) { char k[12]; snprintf(k, sizeof k, "%d", cenasDoTituloAtual(NULL, 0)); ftv_texto(TXT_ILHA_TITULO, k, p.x + 79, p.y + 44 - 4 * f, 120, 2, 0, 1, b2); snprintf(b, sizeof b, "%s", i18n("Ver tudo")); }
       else marcacena_tempo(opn.cena[id - OPN_CENA].seg, b, sizeof b);
-      ftv_texto(TXT_ILHA_ITEM, b, p.x + 79, r.y + 118 + 3 * f, 166, 2, 0, 1, b2);
+      // Mesmo com a animação reduzida, o rótulo distingue a cena em foco.
+      GfxRect legenda = { p.x, r.y + 100, p.w, 40 };
+      if (ajustes_player_foco == 2)
+        gfx_cor(legenda, .5f, GFX_TOK_RGB(NV_C_GLASS_FG), .20f * F * b2);
+      else ftv_linha(legenda, 20, F, b2);
+      ftv_texto(TXT_ILHA_ITEM, b, p.x + 79, r.y + 120, p.w - 16, 2, F, 1, b2);
     } else {
       ftv_linha(r, 24, f, a);
       ftv_icone(OP_DEFS[id].icone, r.x + 22, cy, 28, f, 1, a);

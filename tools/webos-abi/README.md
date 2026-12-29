@@ -2,9 +2,10 @@
 
 The webOS linker guard checks **undefined dynamic symbols**, including weak
 imports, immediately after linking `nuvio-proto.arm`. It rejects SDL imports
-outside `sdl-2.0.4.txt`, GLIBC versions above 2.19, and GLIBC_PRIVATE. It does
-not change Android, Tizen, desktop or iOS builds. Run the portable regression
-check with `bash tests/webos_abi.sh`.
+outside `sdl-2.0.4.txt`, SDL_ttf imports outside `sdl-ttf-c9.txt`, GLIBC
+versions above 2.19, and GLIBC_PRIVATE. It does not change Android, Tizen,
+desktop or iOS builds. Run the portable regression check with
+`bash tests/webos_abi.sh`.
 
 ## Sources and generation
 
@@ -100,8 +101,13 @@ webOS 3 maximum. The portable test also proves rejection of SDL_GetTicks64,
 SDL_RWseek, the newer surface constructor, GLIBC_2.20, GLIBC_2.100 (numeric
 comparison), private glibc symbols, absent dynsym and readelf failure.
 
+`sdl-ttf-c9.txt` records the exported `TTF_*` functions of the owner's C9
+`/usr/lib/libSDL2_ttf-2.0.so.0.14.0`, copied on 29/12/2026. It exists because
+`TTF_GlyphIsProvided32` linked on the host but crashed the C9 with
+`symbol lookup error` only when addon text first exercised it.
+
 This checks the executable's import ABI, not every transitive vendor library,
-SDL_image/SDL_ttf ABI, TLS handshake or playback behavior. No TV was deployed
+SDL_image ABI, TLS handshake or playback behavior. No TV was deployed
 to or exercised. The SDK linker warns that OpenSSL static archive makecontext
 and related async helpers are unimplemented; this is separate from missing
 dynamic imports and was not changed here.

@@ -18,7 +18,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 backup_extra=()
 if [ -f src/backupcategories.c ]; then backup_extra+=(src/backupcategories.c); fi
 ${CC:-cc} ${backup_extra[@]+"${backup_extra[@]}"} "${flags[@]}" tests/guia_publicacao.c \
-  src/ltv.c src/js.c src/idcanal.c src/dados.c src/marco.c src/guiaaddons.c src/guiafiltro.c \
+  src/ltv.c src/canalarquivo.c src/js.c src/idcanal.c src/dados.c src/marco.c src/guiaaddons.c src/guiafiltro.c \
   src/epg.c src/xtepg.c src/lembrete.c src/guialembrete.c \
   src/fontecache.c src/cachearte.c src/cachedisco.c src/xmltv.c \
   -lpthread -lz -lm -o "$work/test"

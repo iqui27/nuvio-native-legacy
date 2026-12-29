@@ -429,7 +429,7 @@ static const char *nomeGrupo(const char *cod) {
   return chaveIdioma(cod)[0] ? nomeIdioma(cod) : i18n("Desconhecido");
 }
 
-typedef struct { char cod[16]; int n, nAdd, ordem; } LuiGrupo;
+typedef struct { char cod[16]; int n, nAdd, ordem, topo; uint64_t topoAssin; } LuiGrupo;
 static LuiGrupo grupos[LEGUI_MAX_CAND];
 static int nGruposV;
 // Ordem da lista inteira: preferidos (na ordem), idiomas dos addons (mais
@@ -488,7 +488,7 @@ static void linhaIdiomaCod(const char *cod, int n, const char *prefixo, int slot
   linhas[nLinhasV - 1].n = n;
 }
 static void linhaIdioma(const LuiGrupo *g, const char *prefixo, int slot) { linhaIdiomaCod(g->cod, g->n, prefixo, slot); }
-static const LuiGrupo *grupoDe(const char *cod) {
+static LuiGrupo *grupoDe(const char *cod) {
   for (int g = 0; g < nGruposV; g++) if (mesmoGrupo(grupos[g].cod, cod)) return &grupos[g];
   return NULL;
 }
@@ -500,16 +500,16 @@ static int cmpAddonOrdem(const void *a, const void *b) {
 // A fonte do topo de um idioma: a mesma regra da escolha automatica
 // (embutida antes, ASS > texto > imagem; entre addons, legauto). Calculada so
 // quando os candidatos ou o idioma mudam (montarLinhas roda todo quadro).
-static int topoCache = -1;
-static uint64_t topoAssin;
 static int topoDoIdioma(const char *cod, int secundaria) {
   uint64_t h = recHashStr(recAssinatura(), chaveIdioma(cod)) * 33u + (uint64_t)(secundaria ? 1 : 0);
-  if (h != topoAssin) {
-    int r = chaveIdioma(cod)[0] ? recomendada(cod, secundaria) : -1;
-    topoCache = r >= 0 && mesmoGrupo(cand[r].idioma, cod) ? r : -1;
-    topoAssin = h;
-  }
-  return topoCache;
+  // A folha da TV percorre varios idiomas por quadro. Um cache unico faria
+  // a recomendacao de cada grupo expulsar a do anterior e copiar os addons.
+  LuiGrupo *g = grupoDe(cod);
+  if (g && g->topoAssin == h && h) return g->topo;
+  int r = chaveIdioma(cod)[0] ? recomendada(cod, secundaria) : -1;
+  if (r >= 0 && !mesmoGrupo(cand[r].idioma, cod)) r = -1;
+  if (g) { g->topoAssin = h; g->topo = r; }
+  return r;
 }
 
 // --- MAIN AND SECOND (06/11, dono) -------------------------------------------------

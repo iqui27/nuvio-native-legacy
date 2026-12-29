@@ -131,6 +131,14 @@ static void provedores(void) {
   puts("PASS: native limits count 1-10 total links and stay with stable service IDs");
 }
 
+// Na pagina com duas colunas o foco dos valores fica em fiDir. A folha
+// compacta usa ffCategoria. As duas precisam manter a opcao selecionada.
+static int focoNoCache(int valorEsperado) {
+  if (frAberta != 6 || ffFoco != 0 || ffValorFoco != valorEsperado) return 0;
+  if (psCenaTipo() == PC_FIL) return fiDir && fiCat() == FF_CACHE;
+  return ffCategoria == FF_CACHE;
+}
+
 static void filtroCacheRemoto(void) {
   FonteFiltroConfig cfg = {0};
   cfg.maxGB = 12;
@@ -138,22 +146,23 @@ static void filtroCacheRemoto(void) {
   abrir(AJ_FILTROS_FONTES);
   assert(frAberta == 6 && ffCategoria == -1 && ffFoco == 0);
   key(SDLK_RETURN);
-  assert(ffCategoria == FF_CACHE && ffValorFoco == FONTEFILTRO_CACHE_TODAS);
+  assert(focoNoCache(FONTEFILTRO_CACHE_TODAS));
 
   key(SDLK_DOWN); key(SDLK_RETURN);
   fontefalha_filtro(&cfg);
   assert(cfg.cache == FONTEFILTRO_CACHE_SIM && cfg.maxGB == 12);
   fontefalha_config_ler(); fontefalha_filtro(&cfg);
-  assert(frAberta == 6 && ffCategoria == FF_CACHE && cfg.cache == FONTEFILTRO_CACHE_SIM);
+  assert(focoNoCache(FONTEFILTRO_CACHE_SIM) && cfg.cache == FONTEFILTRO_CACHE_SIM);
 
   key(SDLK_DOWN); key(SDLK_RETURN);
   fontefalha_filtro(&cfg);
+  assert(focoNoCache(FONTEFILTRO_CACHE_NAO));
   assert(cfg.cache == FONTEFILTRO_CACHE_NAO && cfg.maxGB == 12);
   key(SDLK_UP); key(SDLK_UP); key(SDLK_RETURN);
   fontefalha_filtro(&cfg);
   assert(cfg.cache == FONTEFILTRO_CACHE_TODAS && cfg.maxGB == 12);
 
-  key(SDLK_LEFT); assert(frAberta == 6 && ffCategoria == -1);
+  key(SDLK_LEFT); assert(frAberta == 6 && ffCategoria == -1 && !fiDir);
   key(SDLK_ESCAPE); assert(!frAberta);
   memset(&cfg, 0, sizeof cfg); assert(fontefalha_filtro_definir(&cfg));
   puts("PASS: cache status is a persistent All/Cached/Uncached source-filter choice");

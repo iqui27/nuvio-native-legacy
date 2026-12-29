@@ -156,7 +156,9 @@ int main(void) {
   player_definir_fonte("https://example.invalid/next-source.mp4");
   assert(fabs(inicio - 471.625) < .0001 && inicioPct == 0);
   pronto = 1; quadro(); assert(buscas == n); // aguarda ack do prepare
+  assert(player_retomada_fonte_pendente() == 471.625);
   ack = 1; quadro(); quadro(); assert(buscas == n);
+  assert(player_retomada_fonte_pendente() < 0.0);
   // A abertura seguinte recusou o prepare: um seek absoluto, sem percentual
   // arredondado e sem substituir o instante por zero da fonte que falhou.
   player_voltar_a_esperar(); posicao = 0;

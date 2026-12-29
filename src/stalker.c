@@ -713,6 +713,20 @@ int stalker_fonte_canais_cb(unsigned id, StalkerCb cb, void *u, uint64_t sessao)
   usarFonte(anterior);
   return n;
 }
+// Editar o portal: o MAC e credencial e nao sai daqui; vazio em `definir` mantem o atual.
+void stalker_fonte_dados(unsigned id,char *p,unsigned n){
+  unsigned a=usarFonte(id);
+  pthread_mutex_lock(&travaSessao);carregarTravado();snprintf(p,n,"%s",portal);pthread_mutex_unlock(&travaSessao);
+  usarFonte(a);
+}
+int stalker_fonte_definir(unsigned id,const char *p,const char *m){
+  char atual[sizeof ((FonteContexto *)0)->mac_];
+  unsigned a=usarFonte(id);
+  pthread_mutex_lock(&travaSessao);carregarTravado();memcpy(atual,mac,sizeof atual);pthread_mutex_unlock(&travaSessao);
+  int r=stalker_conta_definir(p,m&&*m?m:atual);
+  usarFonte(a);memset(atual,0,sizeof atual);
+  return r;
+}
 void stalker_fonte_esquecer(unsigned id){unsigned a=usarFonte(id);stalker_esquecer();usarFonte(a);}
 int stalker_resolver_sessao(const char *id,char *out,unsigned n,uint64_t sessao){
   unsigned f;char original[80];if(!iptvid_ler("stalker:",id,&f,original,sizeof original))return 0;

@@ -170,7 +170,9 @@ int main(int argc,char **argv) {
   nav21_motion(hardCut,fakeAction,"Hard cut plus unrelated animation must fail");
   int rejected=failures==savedFailures+1;failures=savedFailures;fclose(logfile);logfile=savedLog;
   nav21_expect("Motion/negative-control","Hard cut plus unrelated animation rejected",rejected,1);
-#ifdef NV_TELASPOLIR
+#ifdef NV_NAV21_PLAYER_ONLY
+  nav21_player();
+#elif defined(NV_TELASPOLIR)
   extern void telaspolir_search(void),telaspolir_pages(void);
   nav21_servers();nav21_achievements();nav21_start();nav21_aio();nav21_filmo();nav21_addonguide();nav21_social();nav21_player();nav21_juntos();telaspolir_search();telaspolir_pages();
 #else

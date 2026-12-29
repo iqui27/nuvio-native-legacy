@@ -167,6 +167,61 @@ static void conferirTodas(int pt, int en, int es, int fr) {
   assert(portugues == pt && ingles == en && espanhol == es && frances == fr);
 }
 
+static void testarIdiomasTv(void) {
+  const LegUiCand *ativa;
+  char id[24], outra[24];
+  SDL_Event rep = {0};
+  rep.type = SDL_KEYDOWN; rep.key.keysym.sym = SDLK_RETURN; rep.key.repeat = 1;
+  tv = 1; ativaEmb = 2;   // espanhol em uso, embora Todas filtre a pt e en
+  assert(legendasui_idiomas_tv(&ativa) == 3 && ativa && ativa->indice == 2);
+  legendasui_abrir_idiomas(0);
+  assert(ltvLigada() && ltv.modo == LTV_IDIOMAS && ltv.n == 4 && ltv.foco == 3);
+  assert(!strcmp(ativa->id, ltv.id) && !strcmp(legendasui_tv_titulo(), "Legendas"));
+  assert(legendasui_total_todas() == 5);   // a excecao vale so para o cartao
+  assert(tecla(SDLK_RETURN) == LEGUI_FECHAR && escolhidaEmb == -99);
+  legendasui_abrir_idiomas(-1);
+  assert(ltv.foco == 2 && ltv.l[ltv.foco].n == 2);
+  snprintf(id, sizeof id, "%s", ltv.id);
+  tecla(SDLK_RIGHT);
+  assert(strcmp(id, ltv.id) && ltv.foco == 2);
+  agoraMs += 1700; legendasui_evento(&rep); ltvMontar();
+  assert(ltvLigada() && ativaEmb == 2 && !escolhidasExt && escolhidaEmb == -99);
+  assert(tecla(SDLK_AC_BACK) == LEGUI_FECHAR && ativaEmb == 2 && !escolhidasExt);
+  legendasui_abrir_idiomas(0); tecla(SDLK_UP); tecla(SDLK_LEFT);
+  snprintf(outra, sizeof outra, "%s", ltv.id);
+  assert(strcmp(id, outra));
+  faixa(3, 9, "en", "English", "S_TEXT/UTF8", 0); nEmb++;
+  ltvMontar();
+  assert(!strcmp(ltv.id, outra) && ltv.l[ltv.foco].n == 3);
+  assert(tecla(SDLK_RETURN) == LEGUI_FECHAR && escolhidasExt == 1 && !strcmp(extId, outra));
+  legendasui_abrir_idiomas(0);
+  assert(ltv.foco == 2 && !strcmp(ltv.id, outra));
+  tecla(SDLK_RIGHT); ltvMontar();
+  assert(ltv.l[2].emUso && ltv.l[2].versao + 1 != ltv.l[2].emUso && !strcmp(extId, outra));
+  tecla(SDLK_LEFT);
+  assert(tecla(SDLK_KP_ENTER) == LEGUI_FECHAR && escolhidasExt == 1);
+  legendasui_abrir_idiomas(0); tecla(SDLK_UP);
+  assert(ltv.foco == 1 && ltv.l[1].n == 3 && cand[ltv.l[1].i].embutida);
+  for (int j = 0; j < 3 && cand[ltv.l[1].i].embutida; j++) ltvPtVersao(1, 1);
+  assert(!cand[ltv.l[1].i].embutida);
+  addon(0, "pt", "OpenSubtitles", "Novo.srt", "https://h.invalid/novo");
+  assert(tecla(SDLK_RETURN) == LEGUI_TRATADO && ltvLigada() && escolhidasExt == 1);
+  assert(!strcmp(extId, outra) && escolhidaEmb == -99);
+  tecla(SDLK_ESCAPE);
+  legendasui_id_addon(&add[0], sec);
+  legendasui_abrir_idiomas(0); tecla(SDLK_UP);
+  assert(legenda2_estado() == LEG2_ATIVA && !secDesligar);
+  assert(tecla(SDLK_RETURN) == LEGUI_FECHAR && escolhidaEmb == 0);
+  assert(legenda2_estado() == LEG2_NENHUMA && secDesligar == 1);
+  legendasui_abrir_idiomas(0); tecla(SDLK_UP);
+  assert(!ltv.foco && tecla(SDLK_SPACE) == LEGUI_FECHAR && escolhidaEmb == -1);
+  nEmb = nAdd = 0;
+  assert(!legendasui_idiomas_tv(&ativa) && !ativa);
+  legendasui_abrir_idiomas(0);
+  assert(ltv.n == 1 && !ltv.foco && tecla(SDLK_BACKSPACE) == LEGUI_FECHAR);
+  puts("legendasui_425: cartao OK");
+}
+
 int main(int argc, char **argv) {
   const char *caso = argc > 1 ? argv[1] : "lista";
   nEmb = 3; nAdd = 4;
@@ -178,6 +233,7 @@ int main(int argc, char **argv) {
   addon(2, "en", "OpenSubtitles", "Show.S01E01.WEB.srt", "https://h.invalid/3");
   addon(3, "fr", "SubDL", "Film.srt", "https://h.invalid/4");
   ling_local_legenda("pt"); ling_local_legenda2("en");
+  if (!strcmp(caso, "cartao")) { testarIdiomasTv(); return 0; }
   if (!strcmp(caso, "todas")) {
     faixa(0, 3, "pob", "Português (BR)", "S_TEXT/UTF8", 0);
     addon(0, "pt-BR", "OpenSubtitles", "Show.S01E01.WEB.srt", "https://h.invalid/1");

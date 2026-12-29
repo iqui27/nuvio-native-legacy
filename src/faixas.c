@@ -24,6 +24,7 @@
 #include "focovivo.h"
 #include "plracao.h"
 #include "layout.h"
+#include "teclavoltar.h"
 #include "legenda.h"
 #include "mkvass.h"
 #include "tbburn.h"
@@ -69,6 +70,7 @@
 #include "ctxlista.h"
 #include "streams.h"
 #include "farolacao_audio.h"
+#include <limits.h>
 #include <stdlib.h>
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
@@ -133,7 +135,7 @@ static int trPagina;
 static const char *trResumo(void);
 static void trAbrir(void);
 static void trTecla(const SDL_Event *e);
-static void hubPasso(Uint32 agora);
+static int hubRetida;
 
 static int exPagAtiva(void);
 static void exEvento(const SDL_Event *e);
@@ -783,6 +785,7 @@ void faixas_abrir_em(int col) {
 #else
 #endif
   faixas_idioma_principal_atualizar();
+  if (!aberta) hubRetida = 0;
   aberta = 1;
   modo = (col == 1) ? 1 : 0;
   if (!modo) chaveAudio = audioOutraVersao();
@@ -2944,6 +2947,7 @@ static int somFocarUltimo(void) {
 }
 
 void faixas_evento(const SDL_Event *e) {
+  SDL_Event normal;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo() && toquerol_navegacao(e)) {
     rolagem[0] = (int)(toqueAudioOffset / 92.0f);
@@ -2952,6 +2956,18 @@ void faixas_evento(const SDL_Event *e) {
 #endif
   SDL_Keycode k;
   if (!aberta) return;
+  if ((hubAberto() || hubDeOnde()) && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP)) {
+    // A LG envia Voltar sem simbolo. O mesmo gesto vale na folha e nas listas.
+    if (nv_tecla_voltar(e)) { normal = *e; normal.key.keysym.sym = SDLK_ESCAPE; e = &normal; }
+    k = e->key.keysym.sym;
+    int gesto = k == SDLK_ESCAPE ? 2 : k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE;
+    // Algumas TVs repetem KEYDOWN sem marcar repeat. Soltar antes de atuar
+    // na camada nova evita que abrir confirme ou que Voltar feche duas folhas.
+    if (gesto && e->type == SDL_KEYDOWN) {
+      if (e->key.repeat || hubRetida == gesto) return;
+      hubRetida = gesto;
+    } else if (gesto == hubRetida) hubRetida = 0;
+  }
   if (trPagina) { trTecla(e); return; }
   if (hubAberto()) { hubTecla(e); return; }
   // F04: the subtitle LIST is the selector of legendasui.c (simple view and
@@ -3329,7 +3345,6 @@ void faixas_atualizar(float dt, Uint32 agora) {
   // ESTILO: a grade vira o controle aberto (mola da tela); o marcador do
   // slider e a amostra em foco perseguem o alvo (segurar a seta desliza).
   if (!aberta) ctl = -1;
-  hubPasso(agora);
   moverChaves(dt);
   ctlAnim = anim_mola(ctlAnim, ctl >= 0 ? 1.0f : 0.0f, dt, NV_MOLA_TELA);
   if (estSlider(ctl)) ctlFrac = anim_mola(ctlFrac, estFrac(ctl), dt, NV_MOLA_FOCO);

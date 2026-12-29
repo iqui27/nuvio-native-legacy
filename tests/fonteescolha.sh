@@ -12,8 +12,8 @@ cc -O1 -g -Wall -Isrc $sani \
 # continua com o prazo manual, e a sonda roda nos dois caminhos de erro.
 # e6544a115 (owner): every pick in the sheet is exact, the remembered one too;
 # the direct path arms the manual deadline and never falls back behind the screen.
-grep -q 'if (manual) abrirFonteManualDireta(s);' src/app.c
-grep -A10 '^static void abrirFonteManualDireta' src/app.c | grep -q 'fonteManualDesde = SDL_GetTicks();'
+grep -Fq 'if (manual || farolReabrir) abrirFonteManualDireta(s);' src/app.c
+sed -n '/^static void abrirFonteManualDireta(/,/^}/p' src/app.c | grep -Fq 'fonteManualDesde = inicioPrazoFonte();'
 if grep -q 'fonteescolha_cai_para_proxima' src/app.c; then
   echo "FAIL fiacao app.c: manual pick falls back to the next source" >&2; exit 1
 fi

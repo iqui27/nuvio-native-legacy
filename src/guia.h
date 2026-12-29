@@ -23,6 +23,7 @@
 #include "catalogo.h"
 #include "guiav5.h"
 #include "epg.h"
+#include "iptvfontes.h"
 #include <stdint.h>
 #include "gfx.h"   /* GfxRect de guia_logo_desenhar */
 
@@ -147,11 +148,23 @@ int  guia_pediu_preview(CatItem *it);
 int  guia_pediu_parar_preview(void);
 int  guia_pediu_restaurar(void);
 int  guia_pediu_guia_cheio(void);
+int  guia_pediu_lista(char *id, size_t n);   // ESQUERDA na coluna Agora do guia rapido
 void guia_adotar_canal(const char *id);
 void guia_preview_rect(float *x, float *y, float *w, float *h);
 // O CatItem do canal de um lembrete (e a origem para a busca de fonte): o do
 // guia quando a lista esta carregada, senao so id + nome guardados. 0 sem id.
 typedef struct { char id[80]; char nome[140]; int altura; } GuiaVariante;
+// TROCAR A FONTE (J-25): as versoes do mesmo canal em todas as fontes ligadas.
+typedef struct { char id[80], nome[140], fonte[80]; int altura, f, uso; } GuiaOutra;
+int guia_canal_outras(const char *id, GuiaOutra *o, int max);   // [0] = a que esta em uso
+const char *guia_canal_fonte_em_uso(const char *id);
+int guia_canal_trocar(const char *id, const char *para);        // 0 = nao gravou
+// ARQUIVO DO CANAL (catch-up): quantos dias o provedor guarda (0 = nao guarda), se este
+// instante ainda esta la, e o endereco do trecho. `ts` 1 = um TS so, para guardar.
+// `cabs`: "Nome: valor" separados por \n. O endereco leva credencial: nunca no log.
+int guia_canal_arquivo_dias(const char *id);
+int guia_canal_arquivo_tem(const char *id, time_t ini);
+int guia_canal_arquivo_url(const char *id, time_t ini, time_t fim, int ts, char *url, size_t nu, char *cabs, size_t nc);
 // Group variants preserve provider IDs and labels; preferred successful source first.
 int  guia_variantes(const char *id, GuiaVariante *out, int max);
 const char *guia_canal_grupo_id(const char *id);
@@ -178,6 +191,20 @@ int  guia_item_do_canal(const char *id, const char *nome, const char *base, CatI
 // logo (sem azulejo; recortado de um tom so vira branco, `tom` 0.965; com fundo
 // proprio, cantos arredondados; sem arquivo, iniciais num azulejo escuro) vive
 // num lugar so. `cx` e a caixa onde o logo fica centrado, cabendo em maxW x maxH.
+// PLACA DE LOGO (dono, 25/12/2026): a marca ocupa a peca `r` inteira, com o fundo
+// dela ate os cantos, sem moldura nem margem do arquivo. `enche` e a fracao da peca
+// que a marca toma (0 = o padrao, 0,84). `foco` 0..1: sobre o cartao branco a placa
+// clara vira escura, com a marca clara e as cores dela. Sem imagem, as iniciais.
+void  guia_logo_placa(const char *logo, const char *nome, GfxRect r, float raioPx,
+                      float enche, float foco, float a);
+// 1 quando a logo e recortada (sem fundo proprio) e pode ficar solta sobre a cena.
+int   guia_logo_solta(const char *logo, GfxRect r, float a);
+// O fundo da placa de uma marca clara (0 = o padrao). Sobre pagina quase preta ele
+// sobe um tom, para o disco nao sumir; quem muda devolve a zero.
+extern unsigned guia_logo_base;
+// A cor que a placa desta logo tera em repouso, para a peca em volta continuar nela.
+// 0 enquanto a imagem nao chegou.
+int   guia_logo_cor(const char *logo, float rgb[3]);
 void  guia_logo_desenhar(const char *logo, const char *nome, GfxRect cx,
                          float maxW, float maxH, float tom, float a);
 // Pilula vermelha "AO VIVO" de 32 px; devolve a largura.
@@ -209,6 +236,12 @@ int guia_fonte_ligada(int i);
 int guia_fonte_playback_permitida(const char *base);
 int guia_fonte_alternar(int i);
 int guia_fonte_remover(int i);
+// Vai a rede so por esta fonte; as outras ficam com a lista que tem.
+int guia_fonte_recarregar(int i);
+// A conta IPTV por tras da fonte; 0 quando ela e addon ou lista por URL.
+int guia_fonte_conta_ler(int i, IptvConta *o);
+int guia_fonte_url_ler(int i, char *url, size_t n);
+int guia_fonte_url_trocar(int i, const char *url, char *nova, size_t n);
 int guia_vod_item(int i,G5Item *out);
 const char *guia_vod_origem(const char *source);
 int  guia_canal_campos(int i, const char **id, const char **nome, const char **logo,
@@ -234,6 +267,24 @@ int  guia_canal_reproducoes(const char *id);
 int  guia_sugerir_fixar(const char *id);
 void guia_sugestao_fixar_dispensar(const char *id);
 int  guia_canais_recentes(int *indices, int max);
+// --- LISTA DE CANAIS DO PLAYER (canallista.c) ---------------------------------
+#define GUIA_LISTA_TODOS     (-1)
+#define GUIA_LISTA_FAVORITOS (-2)
+#define GUIA_REC_FIXOS 3
+// Ponteiros validos ate a lista mudar (guia_lista_revisao).
+typedef struct { const char *id, *nome, *base, *logo; int numero, favorito, bloqueado; } GuiaListaCanal;
+unsigned guia_lista_revisao(void);        // 0 = lista ainda nao carregada
+int  guia_lista_total(void);
+int  guia_lista_canais(int cat, int *out, int max);
+int  guia_lista_categorias(int *out, int max);
+const char *guia_lista_categoria_nome(int cat);
+int  guia_lista_canal(int i, GuiaListaCanal *o);
+int  guia_lista_item(int i, CatItem *it);
+int  guia_recente_fixo(const char *id);
+int  guia_recente_fixar(const char *id, int fixar);
+void guia_recente_tirar(const char *id);
+time_t guia_recente_quando(const char *id);
+void guia_registrar_visto(const char *id);  // 10 s no ar
 // O canal que esta em tela cheia com imagem, venha de onde vier (guia, CH+/-,
 // numero). Pode ser chamada por quadro: so grava na troca.
 void guia_notar_no_ar(const char *id);
