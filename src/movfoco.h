@@ -188,19 +188,17 @@ static inline void movfoco_acetinado(GfxRect r, float s, float f, float a) {
   movfoco_fio(r, 0.26f, k);
   // O brilho que cruza, uma vez por foco: quase so um reflexo.
   if (t > 0 && t < 1 && r.w > r.h * 1.4f && !anim_politica_reduzida && !ajustes_animacoes_reduzidas()) {
-    const float p3[3] = { 0, .5f, 1 };
     float m = r.h * 0.22f, x = r.x - 200 + anim_suave(t) * (r.w + 360), q = 0.20f, meio = x + 80;
     unsigned c3[3] = { 0xFFFFFF00u, 0, 0xFFFFFF00u };
-    GfxRecorteAnt g = gfx_recorte_dentro(r.x + m, r.y, r.w - 2 * m, r.h);
     q *= anim_clamp((meio - r.x - m) / (r.h * 0.9f), 0, 1) * anim_clamp((r.x + r.w - m - meio) / (r.h * 0.9f), 0, 1);
     c3[1] = movfoco_cor(1, 1, 1, q * k);
-    gfx_degrade((GfxRect){ x, r.y, 160, r.h }, 0, 1, 3, p3, c3);
-    gfx_recorte_voltar(g);
+    { const float pb[3] = { (x - r.x) / r.w, (x + 80 - r.x) / r.w, (x + 160 - r.x) / r.w };
+      gfx_degrade(r, r.h * 0.5f, 1, 3, pb, c3); }
   }
 }
 // O branco dos botoes de dentro da Ilha.
 static inline void movfoco_volume_raio(GfxRect r, float raio, float ar, float ag, float ab, float s, float a) {
-  const float p2[2] = { 0, 1 }, p3[3] = { 0, .5f, 1 };
+  const float p2[2] = { 0, 1 };
   float t = (s - 0.09f) / 0.9f, claro = ar + ag + ab > 2.4f ? 0.0f : 0.13f;
   unsigned c2[2];
   if (a <= 0.01f) return;
@@ -215,9 +213,8 @@ static inline void movfoco_volume_raio(GfxRect r, float raio, float ar, float ag
     float meio = x + 55;      // nas pontas a pilula e curva: o brilho some antes delas
     q *= anim_clamp((meio - r.x - m) / (r.h * 0.9f), 0, 1) * anim_clamp((r.x + r.w - m - meio) / (r.h * 0.9f), 0, 1);
     unsigned c3[3] = { movfoco_cor(1, 1, 1, 0), movfoco_cor(1, 1, 1, q * a), movfoco_cor(1, 1, 1, 0) };
-    GfxRecorteAnt g = gfx_recorte_dentro(r.x + m, r.y, r.w - 2 * m, r.h);
-    gfx_degrade((GfxRect){ x, r.y, 110, r.h }, 0, 1, 3, p3, c3);
-    gfx_recorte_voltar(g);
+    { const float pb[3] = { (x - r.x) / r.w, (meio - r.x) / r.w, (x + 110 - r.x) / r.w };
+      gfx_degrade(r, raio, 1, 3, pb, c3); }
   }
 }
 static inline void movfoco_volume(GfxRect r, float ar, float ag, float ab, float s, float a) { movfoco_volume_raio(r, r.h * 0.5f, ar, ag, ab, s, a); }
@@ -235,11 +232,11 @@ static inline void movfoco_fio_imagem(GfxRect r, float raio, float s, float a) {
   if (a <= 0.01f || t <= 0 || t >= 1 || anim_politica_reduzida || ajustes_animacoes_reduzidas()) return;
   x = r.x - l + anim_suave(t) * (r.w + l);
   q = 0.30f * a * anim_clamp(4.0f * t, 0, 1) * anim_clamp(4.0f * (1.0f - t), 0, 1);
-  { const float p3[3] = { 0, .5f, 1 };
+  // O reflexo e desenhado NA PECA, com o mesmo canto: um retangulo proprio
+  // vazava pelos cantos arredondados (dono, 29/12: "um quadrado saindo").
+  { const float pb[3] = { (x - r.x) / r.w, (x + l * 0.5f - r.x) / r.w, (x + l - r.x) / r.w };
     unsigned c3[3] = { movfoco_cor(1, 1, 1, 0), movfoco_cor(1, 1, 1, q), movfoco_cor(1, 1, 1, 0) };
-    GfxRecorteAnt g = gfx_recorte_dentro(r.x + raio * 0.3f, r.y, r.w - raio * 0.6f, r.h);
-    gfx_degrade((GfxRect){ x, r.y, l, r.h }, 0, 1, 3, p3, c3);
-    gfx_recorte_voltar(g); }
+    gfx_degrade(r, raio, 1, 3, pb, c3); }
 }
 // O icone que reage ao foco: gira e cresce um instante (`k` do MovFoco).
 static inline void movfoco_icone(GfxRect r, const char *nome, float cr, float cg, float cb, float ca, float k, float graus) {

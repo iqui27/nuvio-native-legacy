@@ -18,7 +18,8 @@
 static void cbIrPara(int pos);
 
 enum { CR_UNICA, CR_CENAS, CR_BOTOES, CR_REACOES, CR_CARDS, CR_ACOES, CR_POSTERS, CR_TRAILERS,
-       CR_PLAYER, CR_FICHA, CR_REL };
+       CR_PLAYER, CR_FICHA, CR_REL, CR_TRSOM, CR_VERFILMO, CR_FAIXAS, CR_EPTOCAR };
+static int   cbCorFx;                          // Musica: faixa em foco na lista
 static int   cbZona = CR_UNICA;
 static int   cbCorSel = -1, cbCorBot;          // Progresso: cena escolhida (-1 = onde parou) e botao
 static float cbCorPos, cbCorPosV;              // Progresso: a fita
@@ -406,7 +407,7 @@ static void cbCorAval(float a) {
     cbReTrecho(k, r.x + 32.0f, r.y + 96.0f, TXT_CB_22B, 292.0f, 32.0f, 0.0f, 4, a);
     snprintf(s, sizeof s, "%s", quem && quem[0] ? quem : "Trakt");
     cbCorCorta(TXT_CB_19M, s, NV_C_GLASS_FG_62, r.x + 32.0f, r.y + 240.0f, 292.0f, a);
-    bt_fio(r, 24.0f, f, a);
+    movfoco_fio_imagem(r, 24.0f, 9.0f, f * a);   // cartao de texto: so o fio, sem o reflexo
     bt_fim(ant);
   }
 }
@@ -440,21 +441,36 @@ static void cbCorSobre(float a) {
   if (sin && sin[0])
     txt_bloco_corta_bruto(TXT_CB_24R, sin, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 96.0f, frase && frase[0] ? 286.0f : 196.0f,
                           936.0f, 40.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88), 5);
-  { const char *rot[4] = { "Gênero", "Direção", "Roteiro", "Música" };
-    const char *val[4] = { generoDe(idx), extras_ficha_direcao()[0] ? extras_ficha_direcao() : ci->direcao,
+  { const char *g = generoDe(idx), *gen = g ? g : "", *pt;
+    const char *rot[4] = { "Gênero", "Direção", "Roteiro", "Música" };
+    const char *val[4] = { "", extras_ficha_direcao()[0] ? extras_ficha_direcao() : ci->direcao,
                            extras_ficha_roteiro(), extras_ficha_musica() };
+    float alt[4] = { 0, 0, 0, 0 }, h0, h1, y2;
+    // "Filme \xc2\xb7 Terror": o tipo nao e genero.
+    if (!strncmp(gen, "Programa de TV", 14) || !strncmp(gen, "Filme", 5) || !strncmp(gen, "Movie", 5) ||
+        !strncmp(gen, i18n("Filme"), strlen(i18n("Filme"))) || !strncmp(gen, i18n("Programa de TV"), strlen(i18n("Programa de TV"))))
+      if ((pt = strstr(gen, "\xc2\xb7")) != NULL) { gen = pt + 2; while (*gen == ' ') gen++; }
+    val[0] = gen;
     if (ehSerie()) {
       static char criador[192], periodo[24];
       extras_ficha_creditos(ci->imdb, criador, sizeof criador, periodo, sizeof periodo);
       rot[2] = "Criação"; val[2] = criador;
     }
+    // Nomes longos quebram em duas linhas; a placa cresce com eles.
+    for (i = 0; i < 4; i++)
+      if (val[i] && val[i][0])
+        alt[i] = txt_bloco_corta_bruto(TXT_CB_22B, val[i], 255, 255, 255, 0.0f, 0.0f, 304.0f, 30.0f, 0.0f, 2);
+    h0 = fmaxf(30.0f, fmaxf(alt[0], alt[1]));
+    h1 = fmaxf(30.0f, fmaxf(alt[2], alt[3]));
+    y2 = 62.0f + h0 + 18.0f;
+    ficha.h = y2 + 46.0f + h1 + 30.0f;
     gfx_cor(ficha, 24.0f / ficha.h, 1, 1, 1, 0.08f * a);
-    gfx_cor((GfxRect){ ficha.x + 32.0f, ficha.y + 116.0f, ficha.w - 64.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
+    gfx_cor((GfxRect){ ficha.x + 32.0f, ficha.y + y2, ficha.w - 64.0f, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
     for (i = 0; i < 4; i++) {
-      float x = ficha.x + 32.0f + (float)(i % 2) * 336.0f, y = ficha.y + 42.0f + (float)(i / 2) * 96.0f;
+      float x = ficha.x + 32.0f + (float)(i % 2) * 336.0f, y = ficha.y + (i < 2 ? 36.0f : y2 + 20.0f);
       if (!val[i] || !val[i][0]) continue;
       cbTexto(TXT_CB_19M, i18n(rot[i]), NV_C_GLASS_FG_62, x, y, a);
-      cbCorCorta(TXT_CB_22B, val[i], NV_C_GLASS_FG, x, y + 26.0f, 304.0f, a);
+      txt_bloco_corta_bruto(TXT_CB_22B, val[i], GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 26.0f, 304.0f, 30.0f, a, 2);
     } }
   if (n < 1) return;
   equipe_pedir(ci);
@@ -465,7 +481,7 @@ static void cbCorSobre(float a) {
   cbCorTitulo(i18n("Elenco"), 560.0f, a);
   for (i = 0; i < n; i++) {
     GfxRect r = { 96.0f + (float)i * CB_COR_PASSO - desl, 634.0f, CB_COR_ROSTO, CB_COR_ROSTO };
-    float cx = r.x + r.w * 0.5f, f = i == cbElFoco ? 1.0f : 0.0f, av = a;
+    float cx = r.x + r.w * 0.5f, f = i == cbElFoco && cbZona != CR_VERFILMO ? 1.0f : 0.0f, av = a;
     char p[64];
     BtAntes ant;
     if (r.x > NV_TELA_W || r.x + r.w < 0.0f) continue;
@@ -478,9 +494,8 @@ static void cbCorSobre(float a) {
     cbPapel(ci->elenco[i].papel, p, sizeof p);
     cbLiMeio(TXT_CB_19M, p, cx, 896.0f, CB_COR_PASSO - 14.0f, f > 0 ? 0.82f : 0.55f, av);
   }
-  { float w = cbTextoLarg(TXT_CB_22B, i18n("Ver filmografia")) + 48.0f;
-    gfx_cor((GfxRect){ 96.0f, 952.0f, w, 48.0f }, 0.5f, 1, 1, 1, 0.10f * a);
-    cbTexto(TXT_CB_22B, i18n("Ver filmografia"), NV_C_GLASS_FG, 120.0f, 964.0f, a); }
+  { static char dono;
+    cbCorBotao(CR_X, 954.0f, NULL, i18n("Ver filmografia"), foco_vivo(&dono, 0, cbZona == CR_VERFILMO), a); }
 }
 
 // ---- Colecao (ou Temporadas) + Trailers ----------------------------------------
@@ -582,14 +597,18 @@ static void cbCorColecao(float a) {
       else snprintf(l, sizeof l, "%s", nm && nm[0] ? nm : "Trailer");
       cbCorCorta(f > 0.5f ? TXT_CB_22B : TXT_CB_22M, l, f > 0.5f ? NV_C_GLASS_FG : NV_C_GLASS_FG_62, r.x, r.y + r.h + 22.0f, 394.0f, av);
     }
-    { float w = cbTextoLarg(TXT_CB_22B, i18n("Assistir com som")) + 48.0f, y = yTr + 380.0f;
-      gfx_cor((GfxRect){ CR_X, y, w, 48.0f }, 0.5f, 1, 1, 1, 0.10f * a);
-      cbTexto(TXT_CB_22B, i18n("Assistir com som"), NV_C_GLASS_FG, CR_X + 24.0f, y + 12.0f, a); }
+    { static char donoS;
+      cbCorBotao(CR_X, yTr + 382.0f, NULL, i18n("Assistir com som"), foco_vivo(&donoS, 0, cbZona == CR_TRSOM), a); }
   }
 }
 
 static int cbCorColTecla(SDL_Keycode k, int ok) {
   int d = k == SDLK_RIGHT ? 1 : -1;
+  if (cbZona == CR_TRSOM) {
+    if (k == SDLK_LEFT || k == SDLK_RIGHT) return 0;
+    if (ok == 2) { cbAcZ = 0; return cbTrTecla(SDLK_RETURN, 2); }
+    return ok ? 1 : 0;
+  }
   if (cbZona == CR_TRAILERS) {
     if (k == SDLK_LEFT || k == SDLK_RIGHT) {
       if (cbTrFoco + d < 0 || cbTrFoco + d >= extras_n_trailers()) return 0;
@@ -677,22 +696,27 @@ static void cbCorMusica(float a) {
         if (tm) { gfx_tex_aspect_atual = 0.0f; gfx_rect((GfxRect){ bx + 16.0f, 456.0f, bw, 28.0f }, tm, GFX_TEXTO, 0, 0, 0, 0.0f, 1, 1, 1, a); }
         bt_fim(ant); } }
     // As quatro faixas em volta da que toca.
-    ini = cbMuFaixa > al.n - 4 ? al.n - 4 : cbMuFaixa;
+    if (cbZona == CR_FAIXAS) { if (cbCorFx >= al.n) cbCorFx = al.n - 1; ini = cbCorFx > 3 ? cbCorFx - 3 : 0; }
+    else ini = cbMuFaixa > al.n - 4 ? al.n - 4 : cbMuFaixa;
     if (ini < 0) ini = 0;
     for (i = 0; i < 4 && ini + i < al.n; i++) {
       GfxRect r = { 1304.0f, 188.0f + (float)i * 64.0f, 520.0f, 64.0f };
+      static char donoFx;
       int k = ini + i;
-      if (k == cbMuFaixa) {
+      float fo = foco_vivo(&donoFx, k, cbZona == CR_FAIXAS && k == cbCorFx);
+      unsigned tinta = fo > 0.5f ? NV_C_GLASS_BG : NV_C_GLASS_FG;
+      if (k == cbMuFaixa) gfx_cor(r, 20.0f / r.h, 1, 1, 1, 0.12f * a * (1.0f - fo));
+      if (fo > 0.004f) gfx_cor(r, 20.0f / r.h, 0.953f, 0.949f, 0.937f, a * fo);   // foco de lista: branco
+      if (k == cbMuFaixa && toca) {
         float cr, cg, cb; int b;
         cbCorTom(0, &cr, &cg, &cb);
-        gfx_cor(r, 20.0f / r.h, 1, 1, 1, 0.12f * a);
         for (b = 0; b < 4; b++) {
-          float h = (b == 1 || b == 3) ? 22.0f : 14.0f;
-          if (toca) h = 8.0f + 16.0f * fabsf(sinf(nv_tempo_viva * 5.0f + (float)b * 1.3f));
-          gfx_cor((GfxRect){ r.x + 16.0f + (float)b * 9.0f, r.y + 32.0f - h * 0.5f, 5.0f, h }, 2.5f / h, cr, cg, cb, a);
+          float h = 8.0f + 16.0f * fabsf(sinf(nv_tempo_viva * 5.0f + (float)b * 1.3f));
+          gfx_cor((GfxRect){ r.x + 16.0f + (float)b * 9.0f, r.y + 32.0f - h * 0.5f, 5.0f, h }, 2.5f / h,
+                  fo > 0.5f ? 0.08f : cr, fo > 0.5f ? 0.08f : cg, fo > 0.5f ? 0.09f : cb, a);
         }
-      } else { snprintf(p, sizeof p, "%d", k + 1); cbTexto(TXT_CB_22M, p, NV_C_GLASS_FG_62, r.x + 20.0f, r.y + 20.0f, a); }
-      cbCorCorta(k == cbMuFaixa ? TXT_CB_22B : TXT_CB_22M, al.faixa[k].titulo, NV_C_GLASS_FG, r.x + 76.0f, r.y + 20.0f, 420.0f, a);
+      } else { snprintf(p, sizeof p, "%d", k + 1); cbTexto(TXT_CB_22M, p, fo > 0.5f ? tinta : NV_C_GLASS_FG_62, r.x + 20.0f, r.y + 20.0f, a); }
+      cbCorCorta(k == cbMuFaixa ? TXT_CB_22B : TXT_CB_22M, al.faixa[k].titulo, tinta, r.x + 76.0f, r.y + 20.0f, 420.0f, a);
     }
     if (al.n > 4) { snprintf(p, sizeof p, i18n("Mais %d faixas"), al.n - 4); cbTexto(TXT_CB_19M, p, NV_C_GLASS_FG_62, 1324.0f, 460.0f, a); }
   }
@@ -718,7 +742,7 @@ static void cbCorMusica(float a) {
       cbReTrecho(i, r.x + 32.0f, r.y + 66.0f, TXT_CB_24B, 496.0f, 34.0f, 0.0f, 3, av);
       cbReQuando(i, q, sizeof q);
       cbCorCorta(TXT_CB_19M, q, NV_C_GLASS_FG_62, r.x + 32.0f, r.y + 184.0f, 496.0f, av);
-      bt_fio(r, 24.0f, f, av);
+      movfoco_fio_imagem(r, 24.0f, 9.0f, f * av);
       bt_fim(ant);
     } }
   { float bx = CR_X, y = yRe + 316.0f;
@@ -733,7 +757,20 @@ static void cbCorMusica(float a) {
 
 static int cbCorMusicaTecla(SDL_Keycode k, int ok) {
   int d = k == SDLK_RIGHT ? 1 : -1, n = cbCorNRe();
-  if (cbZona == CR_PLAYER) return cbMuTecla(k, ok);
+  if (cbZona == CR_PLAYER) {
+    // Depois do ultimo botao vem a lista de faixas.
+    if (k == SDLK_RIGHT && cbMuFoco >= 4) {
+      static MusAlbum al;
+      if (cbMuAlbum(&al)) { cbZona = CR_FAIXAS; cbCorFx = cbMuFaixa; return 1; }
+    }
+    return cbMuTecla(k, ok);
+  }
+  if (cbZona == CR_FAIXAS) {
+    if (k == SDLK_LEFT) { cbZona = CR_PLAYER; return 1; }
+    if (k == SDLK_RIGHT) return 0;
+    if (ok == 2) { cbMuTentou = 1; cbMuTocar(cbCorFx); }
+    return ok ? 1 : 0;
+  }
   if (cbZona == CR_CARDS) {
     if (k == SDLK_LEFT || k == SDLK_RIGHT) {
       if (cbCorReFoco + d < 0 || cbCorReFoco + d >= n) return 0;
@@ -937,7 +974,7 @@ static void cbCorEpisodios(float a) {
     char l[200], d[32];
     if (!e || r.x > NV_TELA_W || r.x + r.w < 0.0f) continue;
     if (r.x < CR_X) av *= anim_clamp(1.0f - (CR_X - r.x) / 240.0f, 0.0f, 1.0f);
-    f = foco_vivo(&dono, i, !cbEpNaTemp && i == cbEpCol);
+    f = foco_vivo(&dono, i, !cbEpNaTemp && cbZona != CR_EPTOCAR && i == cbEpCol);
     oculto = epOculto(e); pct = cbEpPct(e);
     { BtAntes ant = bt_ergue(r, 24.0f, f, MOVF_BOTAO, av);
       cbRetrato(e->thumb[0] ? e->thumb : arteDe(idx), r, 24.0f, av);
@@ -966,13 +1003,13 @@ static void cbCorEpisodios(float a) {
       txt_bloco_corta_bruto(TXT_CB_22R, e->sinopse, GFX_TOK_BYTES(NV_C_GLASS_FG_88), r.x, y + 82.0f, r.w, 34.0f,
                             av * (i == cbEpCol ? 0.95f : 0.55f), 4);
   }
-  { const CatEp *e = cbEp(cbEpCol);
-    float w;
-    const char *rot = e && cbEpPct(e) > 0 ? i18n("Continuar") : i18n("Assistir");
-    w = cbTextoLarg(TXT_CB_22B, rot) + 76.0f;
-    gfx_cor((GfxRect){ CR_X, 956.0f, w, 48.0f }, 0.5f, 1, 1, 1, 0.10f * a);
-    cbIcone("aj_play", CR_X + 22.0f, 969.0f, 22.0f, NV_C_GLASS_FG, a);
-    cbTexto(TXT_CB_22B, rot, NV_C_GLASS_FG, CR_X + 52.0f, 968.0f, a); }
+  { static char donoP;
+    const CatEp *e = cbEp(cbEpCol);
+    char rot[96], cod[32] = "";
+    // O botao diz de qual episodio e: com o foco nele o cartao nao esta aceso.
+    if (e) snprintf(cod, sizeof cod, i18n("T%d:E%d"), e->temporada, e->episodio);
+    snprintf(rot, sizeof rot, "%s%s%s", e && cbEpPct(e) > 0 ? i18n("Continuar") : i18n("Assistir"), cod[0] ? " \xc2\xb7 " : "", cod);
+    cbCorBotao(CR_X, 958.0f, "aj_play", rot, foco_vivo(&donoP, 0, cbZona == CR_EPTOCAR), a); }
 }
 
 // ---- telas e zonas --------------------------------------------------------------
@@ -991,7 +1028,11 @@ static int cbCorZonas(int s, int *z) {
   switch (s) {
     case CB_PROG: z[n++] = CR_CENAS; z[n++] = CR_BOTOES; break;
     case CB_AVAL: z[n++] = CR_REACOES; if (cbCorNRe() > 0) z[n++] = CR_CARDS; break;
-    case CB_COL: if (cbCorTemColecao()) z[n++] = CR_POSTERS; if (extras_n_trailers() > 0) z[n++] = CR_TRAILERS; break;
+    case CB_EPI: z[n++] = CR_UNICA; z[n++] = CR_EPTOCAR; break;
+    case CB_SOBRE: { const CatItem *ci = cat_item(idx);
+      z[n++] = CR_UNICA; if (ci && ci->nElenco > 0) z[n++] = CR_VERFILMO; } break;
+    case CB_COL: if (cbCorTemColecao()) z[n++] = CR_POSTERS;
+      if (extras_n_trailers() > 0) { z[n++] = CR_TRAILERS; z[n++] = CR_TRSOM; } break;
     case CB_MUSICA: { static MusAlbum al; if (cbMuAlbum(&al)) z[n++] = CR_PLAYER; }
       if (cbCorNRe() > 0) { z[n++] = CR_CARDS; z[n++] = CR_ACOES; } break;
     case CB_DET: z[n++] = CR_FICHA; if (cbRelN() > 0) z[n++] = CR_REL; break;
@@ -1003,6 +1044,7 @@ static int cbCorZonas(int s, int *z) {
 static void cbCorConferirZona(int s) {
   int z[4], n = cbCorZonas(s, z), i;
   for (i = 0; i < n; i++) if (z[i] == cbZona) return;
+  if (s == CB_MUSICA && cbZona == CR_FAIXAS) return;   // a lista, ao lado do player
   cbZona = s == CB_PROG ? CR_BOTOES : z[0];
 }
 // Ao chegar numa tela: vindo de cima, a primeira parte (no Progresso, os
@@ -1011,13 +1053,24 @@ static void cbCorEntrar(int s, int dir) {
   int z[4], n;
   if (!cbCorrida()) return;
   n = cbCorZonas(s, z);
-  cbZona = s == CB_PROG && dir > 0 ? CR_BOTOES : dir > 0 ? z[0] : z[n - 1];
+  cbZona = s == CB_PROG && dir > 0 ? CR_BOTOES : dir > 0 || s == CB_EPI || s == CB_SOBRE ? z[0] : z[n - 1];
   cbCorSel = -1; cbCorBot = 0;
 }
 static int cbCorVertical(int s, SDL_Keycode k) {
   int z[4], n, i;
-  if (!cbCorrida() || (k != SDLK_UP && k != SDLK_DOWN) || !cbCorComposta(s) || s == CB_EPI) return 0;
+  if (!cbCorrida() || (k != SDLK_UP && k != SDLK_DOWN) || !cbCorComposta(s)) return 0;
   cbCorConferirZona(s);
+  // Episodios: a linha das temporadas tem as proprias teclas (cbEvento).
+  if (s == CB_EPI && (cbEpNaTemp || (k == SDLK_UP && cbZona == CR_UNICA) || epVisiveis() < 1)) return 0;
+  if (cbZona == CR_FAIXAS) {
+    static MusAlbum al;
+    if (cbMuAlbum(&al)) {
+      if (k == SDLK_UP && cbCorFx > 0) { cbCorFx--; return 1; }
+      if (k == SDLK_DOWN && cbCorFx + 1 < al.n) { cbCorFx++; return 1; }
+    }
+    if (k == SDLK_DOWN && cbCorNRe() > 0) { cbZona = CR_CARDS; return 1; }
+    return 0;
+  }
   n = cbCorZonas(s, z);
   for (i = 0; i < n && z[i] != cbZona; i++) {}
   if (k == SDLK_DOWN && i + 1 < n) { cbZona = z[i + 1]; return 1; }
@@ -1026,12 +1079,22 @@ static int cbCorVertical(int s, SDL_Keycode k) {
 }
 // Devolve -1 quando a tela nao e da pagina corrida (vale a tecla da secao).
 static int cbCorTecla(int s, SDL_Keycode k, int ok) {
-  if (s == CB_EPI || !cbCorComposta(s)) return -1;
+  if (s == CB_EPI) {   // no botao, ← → nao andam os cartoes; OK toca o episodio em foco
+    if (cbCorrida() && cbZona == CR_EPTOCAR && (k == SDLK_LEFT || k == SDLK_RIGHT)) return 0;
+    return -1;
+  }
+  if (!cbCorComposta(s)) return -1;
   cbCorConferirZona(s);
   switch (s) {
     case CB_PROG:   return cbCorProgTecla(k, ok);
     case CB_AVAL:   return cbCorAvalTecla(k, ok);
-    case CB_SOBRE:  return cbElTecla(k, ok);
+    case CB_SOBRE:
+      if (cbZona == CR_VERFILMO) {
+        if (k == SDLK_LEFT || k == SDLK_RIGHT) return 0;
+        if (ok == 2) cbElAbrir(cbElFoco);
+        return ok ? 1 : 0;
+      }
+      return cbElTecla(k, ok);
     case CB_COL:    return cbCorColTecla(k, ok);
     case CB_MUSICA: return cbCorMusicaTecla(k, ok);
     case CB_DET:    return cbCorFichaTecla(k, ok);
@@ -1065,5 +1128,5 @@ static void cbCorZerar(void) {
   cbZona = CR_UNICA; cbCorSel = -1; cbCorBot = 0; cbCorPos = cbCorPosV = 0.0f;
   cbCorReFoco = 0; cbCorReAcao = CB_RE_LER; cbCorRePos = cbCorRePosV = 0.0f;
   cbCorColIni = 0; cbCorTrPos = cbCorTrPosV = cbCorEpPos = cbCorEpPosV = cbCorTpPos = cbCorTpPosV = 0.0f;
-  cbCorTpFoco = 0; cbCorFicha = 0;
+  cbCorTpFoco = 0; cbCorFicha = 0; cbCorFx = 0;
 }
