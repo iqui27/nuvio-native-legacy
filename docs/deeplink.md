@@ -39,10 +39,11 @@ adb shell am start -a android.intent.action.VIEW -d 'nuvio-legacy://search?q=the
 
 ## webOS
 
-Cold start: the SAM launches the app with the launch params as JSON in `argv[1]`.
-`main.c` reads `contentTarget` (the key the official Nuvio TV and the Tizen side,
-#807, use) or `url` and hands it to `deeplink_postar()`. The C side is
-platform-neutral already.
+Cold start: the SAM launches the app with a JSON in `argv[1]` that wraps the launch
+params: `{"event":"launch",...,"parameters":{"contentTarget":"..."}}` (seen on an
+LG C2, webOS 10.3.1). `main.c` looks in `parameters`, then in the root, for
+`contentTarget` (the key the official Nuvio TV and the Tizen side, #807, use) or
+`url` and hands it to `deeplink_postar()`. The C side is platform-neutral already.
 
 ```
 luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"space.nuvio.native.legacy","params":{"contentTarget":"nuvio-legacy://play/series/tt0903747/2/5"}}'
