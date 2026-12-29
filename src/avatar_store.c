@@ -1,4 +1,4 @@
-// Persistencia transacional de avatares v1/v2 + cache GL por slot de perfil (<= 8).
+// Persistencia transacional de avatares v1/v2 e Studio v3 + cache GL por slot de perfil (<= 8).
 #ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
 #endif
@@ -45,6 +45,8 @@ typedef struct {
   unsigned ctxGeracao;
   GLuint tex;
   int estado; // 0 = vazio, 1 = carregado, -1 = ausente (cache negativo)
+  int eh3d;
+  NvLook3D studio;
 } AvStoreSlot;
 
 static AvStoreSlot slots[CONTA_PERFIL_MAX];
@@ -227,14 +229,40 @@ void avatar_store_definir_conta_teste(const char *conta) {
   avatar_store_invalidar();
 }
 
-static int analisarReceita(const char *buf, NvLook *out, char token[17]) {
+// A versão do arquivo é independente da versão da arte. v1 e v2 são do
+// editor clássico. v3 usa o stamp de 12 dígitos da coleção Studio 3D,
+// seguido pelo mesmo token de publicação atômica que v2 já utiliza.
+typedef struct {
+  NvLook classico;
+  NvLook3D studio;
+  int eh3d;
+  char token[17];
+} ReceitaAvatar;
+
+static int analisarReceita(const char *buf, ReceitaAvatar *out) {
   NvLook v;
   int lido = 0;
+  if (strncmp(buf, "v3 ", 3) == 0) {
+    if (strlen(buf) < 32 || buf[15] != ' ') return 0;
+    int d[12];
+    for (int i = 0; i < 12; i++) {
+      char c = buf[3+i];
+      if (c >= '0' && c <= '9') d[i] = c-'0';
+      else if (c == 'a' || c == 'b') d[i] = c-'a'+10;
+      else return 0;
+    }
+    NvLook3D novo = { d[0],d[1],d[2],d[3],d[4],d[5],d[6],d[7],d[8],d[9],d[10],d[11] };
+    if (!avatar_kit_valido_3d(novo) ||
+        sscanf(buf+16, "%16s %n", out->token, &lido) != 1 ||
+        lido <= 0 || buf[16+lido] != '\0' || !tokenValido(out->token)) return 0;
+    out->studio = novo;
+    out->eh3d = 1;
+    return 1;
+  }
   if (sscanf(buf, "v1 %d %d %d %d %d %d %n",
              &v.skin, &v.cut, &v.hair, &v.gear, &v.accent, &v.face, &lido) == 6) {
     if (lido <= 0 || buf[lido] != '\0' || !avatar_kit_valido(v)) return 0;
-    if (out) *out = v;
-    if (token) token[0] = '\0';
+    out->classico = v;
     return 1;
   }
 
@@ -244,12 +272,22 @@ static int analisarReceita(const char *buf, NvLook *out, char token[17]) {
              &v.skin, &v.cut, &v.hair, &v.gear, &v.accent, &v.face, tok, &lido) != 7)
     return 0;
   if (lido <= 0 || buf[lido] != '\0' || !avatar_kit_valido(v) || !tokenValido(tok)) return 0;
-  if (out) *out = v;
-  if (token) snprintf(token, 17, "%s", tok);
+  out->classico = v;
+  memcpy(out->token, tok, 17);
   return 1;
 }
 
-static int carregarReceitaInterno(int indice, NvLook *out, char token[17]) {
+static int carregarReceitaInterno(int indice, ReceitaAvatar *out) {
+  memset(out, 0, sizeof *out);
+  if (!dirTeste[0]) {
+    char nome[96];
+    if (!montarNomeArquivo(indice, "txt", nome, sizeof nome)) return 0;
+    size_t n = 0;
+    char *texto = dados_ler_bytes_ate(nome, 126, &n, NULL);
+    int ok = texto && n && !memchr(texto, 0, n) && analisarReceita(texto, out);
+    free(texto);
+    return ok;
+  }
   char caminho[1024];
   if (!montarCaminhoArquivo(indice, "txt", caminho, sizeof caminho)) return 0;
   FILE *f = fopen(caminho, "rb");
@@ -258,21 +296,20 @@ static int carregarReceitaInterno(int indice, NvLook *out, char token[17]) {
   size_t n = fread(buf, 1, sizeof buf - 1, f);
   int err = ferror(f);
   fclose(f);
-  if (err || n == 0) return 0;
+  if (err || n == 0 || n == sizeof buf - 1 || memchr(buf, 0, n)) return 0;
   buf[n] = 0;
-  return analisarReceita(buf, out, token);
+  return analisarReceita(buf, out);
 }
 
-static int caminhoPngEfetivo(int indice, char *dst, size_t tam) {
-  NvLook look;
-  char token[17];
-  if (!carregarReceitaInterno(indice, &look, token)) return 0;
-  if (token[0]) return montarCaminhoArquivoVersao(indice, token, dst, tam);
+static int caminhoPngEfetivo(int indice, char *dst, size_t tam, ReceitaAvatar *r) {
+  if (!carregarReceitaInterno(indice, r)) return 0;
+  if (r->token[0]) return montarCaminhoArquivoVersao(indice, r->token, dst, tam);
   return montarCaminhoArquivo(indice, "png", dst, tam);
 }
 
 int avatar_store_caminho_png(int indice, char *dst, size_t tam) {
-  return caminhoPngEfetivo(indice, dst, tam);
+  ReceitaAvatar r;
+  return caminhoPngEfetivo(indice, dst, tam, &r);
 }
 
 int avatar_store_caminho_receita(int indice, char *dst, size_t tam) {
@@ -282,17 +319,29 @@ int avatar_store_caminho_receita(int indice, char *dst, size_t tam) {
 int avatar_store_existe(int indice) {
   char caminho[1024];
   struct stat st;
-  if (!caminhoPngEfetivo(indice, caminho, sizeof caminho)) return 0;
+  if (!avatar_store_caminho_png(indice, caminho, sizeof caminho)) return 0;
   if (stat(caminho, &st) != 0) return 0;
   return S_ISREG(st.st_mode) && st.st_size > 0;
 }
 
 int avatar_store_carregar_receita(int indice, NvLook *out) {
-  return carregarReceitaInterno(indice, out, NULL);
+  ReceitaAvatar r;
+  if (!carregarReceitaInterno(indice, &r) || r.eh3d) return 0;
+  if (out) *out = r.classico;
+  return 1;
 }
 
-int avatar_store_salvar(int indice, NvLook look) {
-  if (!indiceValido(indice) || !avatar_kit_valido(look)) return -1;
+int avatar_store_carregar_3d(int indice, NvLook3D *out) {
+  ReceitaAvatar r;
+  if (!carregarReceitaInterno(indice, &r) || !r.eh3d) return 0;
+  if (out) *out = r.studio;
+  return 1;
+}
+
+static int salvarReceita(int indice, NvLook look, const NvLook3D *novo,
+                         DadosPersistir publicar, void *contexto) {
+  if (!indiceValido(indice) || (novo ? !avatar_kit_valido_3d(*novo) : !avatar_kit_valido(look)))
+    return -1;
   char nomeTxt[96];
   char caminhoTxt[1024];
   char caminhoPng[1024];
@@ -309,11 +358,11 @@ int avatar_store_salvar(int indice, NvLook look) {
   if (tn < 0 || (size_t)tn >= sizeof tmpPng ||
       xn < 0 || (size_t)xn >= sizeof tmpTxt) return -1;
 
-  NvLook lookAnterior;
-  char tokenAnterior[17] = "";
-  (void)carregarReceitaInterno(indice, &lookAnterior, tokenAnterior);
+  ReceitaAvatar anterior;
+  const char *tokenAnterior = carregarReceitaInterno(indice, &anterior) ? anterior.token : "";
 
-  SDL_Surface *surf = avatar_kit_compor(NULL, look);
+  SDL_Surface *surf = novo ? avatar_kit_compor_3d(NULL, *novo, AVATAR_3D_REPOUSO)
+                           : avatar_kit_compor(NULL, look);
   if (!surf) return -1;
 
   int usarDirTeste = dirTeste[0] != 0;
@@ -336,8 +385,14 @@ int avatar_store_salvar(int indice, NvLook look) {
   if (rc != 0) return -1;
 
   char receita[96];
-  snprintf(receita, sizeof receita, "v2 %d %d %d %d %d %d %s\n",
-           look.skin, look.cut, look.hair, look.gear, look.accent, look.face, tokenNovo);
+  if (novo) {
+    snprintf(receita, sizeof receita, "v3 %x%x%x%x%x%x%x%x%x%x%x%x %s\n",
+             novo->id, novo->skin, novo->cut, novo->tint, novo->iris, novo->frame,
+             novo->lens, novo->jewel, novo->side, novo->gesture, novo->speed, novo->pose, tokenNovo);
+  } else {
+    snprintf(receita, sizeof receita, "v2 %d %d %d %d %d %d %s\n",
+             look.skin, look.cut, look.hair, look.gear, look.accent, look.face, tokenNovo);
+  }
 
   int receitaOk = 0;
   if (usarDirTeste) {
@@ -349,7 +404,8 @@ int avatar_store_salvar(int indice, NvLook look) {
       remove(tmpTxt);
     }
   } else {
-    receitaOk = (dados_gravar(nomeTxt, receita) != 0);
+    DadosGravacao gravacao = {nomeTxt, receita};
+    receitaOk = publicar ? publicar(contexto, &gravacao) : dados_gravar(nomeTxt, receita);
   }
 
   if (!receitaOk) {
@@ -378,6 +434,19 @@ int avatar_store_salvar(int indice, NvLook look) {
   return 0;
 }
 
+int avatar_store_salvar(int indice, NvLook look) {
+  return salvarReceita(indice, look, NULL, NULL, NULL);
+}
+
+int avatar_store_salvar_3d(int indice, NvLook3D look) {
+  return salvarReceita(indice, (NvLook){0}, &look, NULL, NULL);
+}
+
+int avatar_store_salvar_3d_com(int indice, NvLook3D look, DadosPersistir publicar, void *contexto) {
+  if (!publicar || dirTeste[0]) return -1;
+  return salvarReceita(indice, (NvLook){0}, &look, publicar, contexto);
+}
+
 void avatar_store_apagar_perfil(int indice) {
   if (!indiceValido(indice)) return;
   char nomeTxt[96];
@@ -385,16 +454,15 @@ void avatar_store_apagar_perfil(int indice) {
   char caminhoPng[1024];
   int usarDirTeste = dirTeste[0] != 0;
 
-  NvLook look;
-  char token[17] = "";
-  int temReceita = carregarReceitaInterno(indice, &look, token);
+  ReceitaAvatar r;
+  int temReceita = carregarReceitaInterno(indice, &r);
 
   if (montarCaminhoArquivo(indice, "png", caminhoPng, sizeof caminhoPng)) {
     if (!usarDirTeste) dados_fs_travar();
     int apagou = remove(caminhoPng) == 0;
-    if (temReceita && token[0]) {
+    if (temReceita && r.token[0]) {
       char caminhoVersao[1024];
-      if (montarCaminhoArquivoVersao(indice, token, caminhoVersao, sizeof caminhoVersao))
+      if (montarCaminhoArquivoVersao(indice, r.token, caminhoVersao, sizeof caminhoVersao))
         apagou |= (remove(caminhoVersao) == 0);
     }
     if (apagou) (void)sincronizarPastaArquivo(caminhoPng);
@@ -423,6 +491,23 @@ void avatar_store_invalidar(void) {
 
 void avatar_store_liberar(void) {
   avatar_store_invalidar();
+}
+
+int avatar_store_3d_em_cache(int indice, NvLook3D *out) {
+#ifdef NV_AVATAR_STORE_SEM_GL
+  (void)indice; (void)out;
+  return 0;
+#else
+  if (!indiceValido(indice)) return 0;
+  AvStoreSlot *s = &slots[indice - 1];
+  if (s->estado != 1 || !s->eh3d || s->ctxGeracao != gfx_ctx_geracao() ||
+      s->geracao != atomic_load_explicit(&cacheGeracao,memory_order_acquire)) return 0;
+  char conta[17];
+  calcularContaHex(conta);
+  if (strcmp(s->contaHex,conta)) return 0;
+  if (out) *out = s->studio;
+  return 1;
+#endif
 }
 
 GLuint avatar_store_textura(int indice) {
@@ -458,7 +543,8 @@ GLuint avatar_store_textura(int indice) {
   slot->estado = -1;
 
   char caminho[1024];
-  if (!caminhoPngEfetivo(indice, caminho, sizeof caminho)) return 0u;
+  ReceitaAvatar receita;
+  if (!caminhoPngEfetivo(indice, caminho, sizeof caminho, &receita)) return 0u;
   SDL_RWops *rw = SDL_RWFromFile(caminho, "rb");
   if (!rw) return 0u;
   SDL_Surface *raw = IMG_Load_RW(rw, 1);
@@ -494,6 +580,8 @@ GLuint avatar_store_textura(int indice) {
   if (tex) {
     slot->tex = tex;
     slot->estado = 1;
+    slot->eh3d = receita.eh3d;
+    slot->studio = receita.studio;
   }
   return tex;
 #endif

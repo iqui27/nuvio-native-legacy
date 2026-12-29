@@ -83,7 +83,7 @@ ctr_run --rm --platform linux/amd64 --memory "${NUVIO_TPK_MEMORIA:-8g}" --env-fi
 echo "[2/3] NuvioTpk .NET host + emulator package"
 export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}" PATH="$HOME/.dotnet:$PATH" DOTNET_CLI_TELEMETRY_OPTOUT=1
 VER=$(sed -n 's/^NV_VERSAO=//p' "$ENVF")
-ARTE=$(NUVIO_ARTE_ESTAGIO="$SAIDA/art-pacote" bash tools/tizen-art.sh)
+ARTE=$(NUVIO_AVATAR_WEBP=1 NUVIO_ARTE_ESTAGIO="$SAIDA/art-pacote" bash tools/tizen-art.sh)
 # Isolate native libraries, resources AND .NET outputs from the ARM host.
 rm -rf "$SAIDA/host"
 H="$SAIDA/host/NuvioTpk"

@@ -9,6 +9,7 @@
 #include "layout.h"
 #include "logoapp.h"
 #include "nv_tokens.h"
+#include "perfis.h"
 #include "ponteiro.h"
 #include "teclavoltar.h"
 #include "text.h"
@@ -29,7 +30,7 @@ enum {
   ST_LIN_TOTAL
 };
 
-enum { ST_MAX_COLS = AVATAR_KIT_SKIN_N, ST_ACOES = 3 };
+enum { ST_MAX_COLS = AVATAR_KIT_SKIN_N, ST_ACOES = 4 };
 
 // Geometria 1:1 do Studio em 1920x1080 (studio.css + DIAGNOSTICO §2.2).
 #define ST_LOGO_X        64.0f
@@ -70,6 +71,9 @@ static const int tonsPele[AVATAR_KIT_SKIN_N] = { 0, 5, 1, 6, 2, 7, 3, 8, 4 };
 
 static int aberto;
 static int perfilAlvo;
+static char caminhoAlvo[1024];
+static uint64_t identidadeAlvo;
+static int alvoListado;
 static char nomePerfil[64];
 static NvLook original;
 static NvLook copia;
@@ -90,6 +94,12 @@ static float mobScrollY;
 static float mobScrollMax;
 static float mobFaixaY0;
 static float mobFaixaY1;
+static int modo3D;
+static void iniciarStudio3D(NvLook3D look, Uint32 agora, int rascunho, int doClassico);
+static void limparStudio3D(void);
+static int eventoStudio3D(const SDL_Event *e);
+static void atualizarStudio3D(float dt, Uint32 agora);
+static void desenharStudio3D(void);
 
 static int studioEhMobile(void) {
   float w = NV_TELA_W;
@@ -220,15 +230,43 @@ static void liberarPrevia(void) {
   geracaoPronta = 0;
 }
 
+static int definirAlvo(int indice) {
+  perfilAlvo = indice;
+  identidadeAlvo = perfis_identidade_geracao();
+  alvoListado = perfis_n() > 0;
+  return avatar_store_caminho_receita(indice,caminhoAlvo,sizeof caminhoAlvo);
+}
+
+// O mesmo perfil deve continuar presente e pertencer à conta da abertura.
+// Atualização do token na mesma conta não invalida o editor. A trava evita
+// publicar metade do par PNG/receita quando há uma troca de sessão.
+static int publicarAvatar(const NvLook3D *novo) {
+  if (perfis_sessao_tentar(perfis_sessao_geracao()) != 1) return 0;
+  char caminho[sizeof caminhoAlvo];
+  int presente = !alvoListado;
+  for (int i = 0; !presente && i < perfis_n(); i++) {
+    const ContaPerfil *p = perfis_item(i);
+    presente = p && p->indice == perfilAlvo;
+  }
+  int ok = presente && perfis_identidade_atual(identidadeAlvo) &&
+           avatar_store_caminho_receita(perfilAlvo,caminho,sizeof caminho) &&
+           !strcmp(caminho,caminhoAlvo);
+  if (ok) ok = (novo ? avatar_store_salvar_3d(perfilAlvo,*novo) : avatar_store_salvar(perfilAlvo,copia)) == 0;
+  perfis_sessao_destravar();
+  return ok;
+}
+
 void avatar_studio_abrir(int perfilIndice, const char *nome, Uint32 agora) {
-  (void)agora;
-  liberarPrevia();
-  perfilAlvo = perfilIndice > 0 ? perfilIndice : 1;
+  avatar_studio_fechar();
+  if (!definirAlvo(perfilIndice)) return;
   if (nome && nome[0]) snprintf(nomePerfil, sizeof nomePerfil, "%s", nome);
   else nomePerfil[0] = 0;
 
   if (!avatar_store_carregar_receita(perfilAlvo, &original)) {
-    original = avatar_kit_exemplo(perfilAlvo - 1);
+    NvLook3D look;
+    if (!avatar_store_carregar_3d(perfilAlvo, &look)) look = avatar_kit_padrao_3d(perfilAlvo);
+    iniciarStudio3D(look, agora, 0, 0);
+    return;
   }
   copia = original;
   erroSalvar = 0;
@@ -261,9 +299,16 @@ int avatar_studio_aberto(void) {
   return aberto;
 }
 
+int avatar_studio_cobre_tela(void) {
+  // fundoStudio3D começa com um preenchimento opaco. O clássico usa um véu.
+  return aberto && modo3D && gfx_opacidade_grupo >= 1.0f && !gfx_transformado();
+}
+
 void avatar_studio_fechar(void) {
   aberto = 0;
+  caminhoAlvo[0] = 0;
   erroSalvar = 0;
+  limparStudio3D();
   liberarPrevia();
   avatar_kit_liberar_cache();
 }
@@ -282,7 +327,7 @@ static void moverLinha(int delta) {
 }
 
 static int confirmarSalvar(void) {
-  if (avatar_store_salvar(perfilAlvo, copia) == 0) {
+  if (publicarAvatar(NULL)) {
     avatar_studio_fechar();
     return 1;
   }
@@ -305,6 +350,7 @@ static void sortearAvatar(void) {
 
 int avatar_studio_evento(const SDL_Event *e) {
   if (!aberto || !e) return 0;
+  if (modo3D) return eventoStudio3D(e);
   if (e->type != SDL_KEYDOWN) return 0;
 
   SDL_Keycode k = e->key.keysym.sym;
@@ -340,6 +386,12 @@ int avatar_studio_evento(const SDL_Event *e) {
       if (focoCol == 0) return confirmarSalvar();
       if (focoCol == 2) {
         sortearAvatar();
+        return 0;
+      }
+      if (focoCol == 3) {
+        // Só entra no novo editor por ação explícita. Voltar restaura inclusive
+        // a cópia clássica ainda não salva e o foco de onde o usuário partiu.
+        iniciarStudio3D(avatar_kit_adaptar_3d(perfilAlvo,copia), SDL_GetTicks(), 0, 1);
         return 0;
       }
       avatar_studio_fechar();
@@ -416,10 +468,10 @@ static void recompoPreviaSeNecessario(void) {
 }
 
 void avatar_studio_atualizar(float dt, Uint32 agora) {
-  (void)agora;
   if (!aberto) return;
   if (dt < 0.0f) dt = 0.0f;
   if (dt > 0.08f) dt = 0.08f;
+  if (modo3D) { atualizarStudio3D(dt, agora); return; }
 
   int red = ajustes_animacoes_reduzidas();
   animEntrada = anim_reduzida(anim_mola(animEntrada, 1.0f, dt, NV_MOTION_VEIL_K), 1.0f, red);
@@ -857,11 +909,14 @@ static void desenharMobile(float a) {
     desenharBotaoRodape(1, btnCancelar, i18n("Cancelar"), a, 1);
     GfxRect btnSortear = { colX + 2.0f * (btnW + btnGap), footY, btnW, footH };
     desenharBotaoRodape(2, btnSortear, i18n("Aleatório"), a, 1);
+    GfxRect btnStudio = { colX + 3.0f * (btnW + btnGap), footY, btnW, footH };
+    desenharBotaoRodape(3, btnStudio, i18n("Avatar 3D"), a, 1);
   }
 }
 
 void avatar_studio_desenhar(Uint32 agora) {
   (void)agora;
+  if (aberto && modo3D) { desenharStudio3D(); return; }
   if (!aberto || animEntrada < 0.004f) return;
 
   float a = animEntrada;
@@ -1006,7 +1061,9 @@ void avatar_studio_desenhar(Uint32 agora) {
 
   // Rodape (h=74): Usar avatar + Cancelar (sem Download PNG).
   float rodY = yLin0 + (float)ST_LIN_RODAPE * ST_LIN_H + ST_RODAPE_MT;
-  const char *acoes[ST_ACOES] = { i18n("Usar avatar"), i18n("Cancelar"), i18n("Aleatório") };
+  const char *acoes[ST_ACOES] = {
+    i18n("Usar avatar"), i18n("Cancelar"), i18n("Aleatório"), i18n("Avatar 3D")
+  };
   float larg[ST_ACOES], soma = 0.0f;
   for (int i = 0; i < ST_ACOES; i++) {
     larg[i] = (float)txt_largura(TXT_G23B, acoes[i]) + 2.0f * ST_RODAPE_PAD;
@@ -1020,3 +1077,5 @@ void avatar_studio_desenhar(Uint32 agora) {
     x += btn.w + ST_RODAPE_GAP;
   }
 }
+
+#include "avatar_studio_3d.inc"

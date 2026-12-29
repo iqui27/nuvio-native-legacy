@@ -1029,6 +1029,7 @@ void gfx_vidro_painel(GfxRect r, float raio, float fundo, float a);
 void gfx_vidro_painel_sem_aro(GfxRect r, float raio, float fundo, float a);
 // FOCO de uma pilula/linha JA desenhada com gfx_vidro_painel: o miolo clareia
 // (branco a 9 %) e o contorno de 2 px em branco acende com a mola `foco`.
+void gfx_vidro_elevacao_sob(GfxRect r, float foco, float a, float raioPx, float alfaR);
 void gfx_vidro_elevacao(GfxRect r, float foco, float a);   // sombra caida do foco, antes da superficie
 void gfx_vidro_foco(GfxRect r, float raio, float foco, float a);
 // FOCO de um cartaz/cartao de arte: contorno na cor do realce (branco no padrao) de 3 px POR FORA, com 2 px
@@ -1111,6 +1112,22 @@ void gfx_esqueleto(GfxRect r, float raio, float cr, float cg, float cb, float ca
 // 5 = marca do Sense (sense-o1-mark-v1, estrela de 4 pontas em degrade),
 // 6 = ondas de pontos da ilha pensando (sense-island-wave-v1; ret 526 x 16). Canto em pixels. 0 = o shader nao montou (use o fundo estatico).
 int gfx_sense_fluxo(GfxRect r, float raioPx, float fase, int field, float a);
+// Fitas e particulas do veu de Perfis (p8_veu.c), somadas por cima do fundo na
+// resolucao do alvo. Tudo normalizado pelo retangulo, y para baixo.
+// Fita (modo 0, tira): d = distancia ao centro, s = vao da fita (com sinal),
+// op = intensidade, corpo = intensidade do leque, inc = cosseno da inclinacao.
+// Particula (modo 1, triangulos): d e s = posicao no disco (-1..1), op = brilho.
+// Traco (modo 2, tira): d = distancia ao eixo e s = meia espessura, em px de layout.
+// 0 = o shader nao montou: quem chama desenha as fitas de outro jeito.
+typedef struct { float x, y, d, s, op, corpo, inc; } GfxVeuVert;
+int gfx_veu_pronto(void);
+// Arte recortada pelo horizonte (previa de Perfis). hz = n alturas em 1/510 do
+// retangulo; acima delas nada e desenhado. veu = forcas esquerda/direita/base,
+// como o GFX_VITRINE com uPar.y < 0. 0 = o shader nao montou.
+int gfx_cinema_horizonte(GfxRect r, GLuint tex, float ancora, const unsigned char *hz, int n,
+                         const float veu[3], float a);
+int gfx_veu_malha(GfxRect r, const GfxVeuVert *v, int n, int modo,
+                  const float cor[3], float linha, float a);
 // Fluxo 01 luz ambiente: degrade radial eliptico (ate 3 paradas 0xRRGGBBAA);
 // centro e semi-eixos em fracao do retangulo, y para baixo.
 void gfx_degrade_radial(GfxRect r, float cx, float cy, float rx, float ry,
