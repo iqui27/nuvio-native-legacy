@@ -1,6 +1,6 @@
-// Um bloco estéreo IMA/WAV do guia de cada vez. O WAV de 96 s ocupa
-// ~2,3 MB a 24 kHz e o de 54 s, ~2,6 MB a 48 kHz. Manter o PCM inteiro
-// de 96 s a 48 kHz custaria mais 18,4 MB na TV.
+// Um bloco estéreo IMA/WAV do guia de cada vez. A 48 kHz, o WAV de
+// 96 s ocupa ~4,6 MB e o de 54 s, ~2,6 MB. Manter o PCM inteiro de 96 s
+// custaria mais 18,4 MB na TV.
 #ifndef NOVIDADES21_AUDIO_IMA_H
 #define NOVIDADES21_AUDIO_IMA_H
 
