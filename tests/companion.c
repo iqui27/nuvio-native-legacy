@@ -1932,6 +1932,7 @@ void gfx_transformar(float x, float y, float s, float dx, float dy) {
 }
 void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
+GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){0}; }
 float gfx_tex_aspect_atual;
 void gfx_arte_caminho(const char *rel, char *out, unsigned n) { snprintf(out, n, "%s", rel); }
 GLuint tex_obter_larg(const char *rel, float w) {
@@ -1965,6 +1966,8 @@ void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, flo
 }
 int ajustes_vidro(void) { return 1; }
 int ajustes_animacoes_reduzidas_usuario(void) { return uiReduzido; }
+int ajustes_animacoes_reduzidas(void) { return uiReduzido; }
+int ajustes_foco_branco(void) { return 0; }
 /* F07 Trilha B: captura fixa de blur, recorte da lista e veu de folha. */
 int gfx_vidro_camada;
 int gfx_efeitos_leves(void) { return 0; }
@@ -1979,7 +1982,12 @@ void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 void gfx_recorte(float x, float y, float w, float h) { (void)x; (void)y; (void)w; (void)h; }
 void gfx_sem_recorte(void) {}
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.55f; *b = 0.95f; }
-float ajustes_acento_tinta(float *r, float *g, float *b) { *r = 0.2f; *g = 0.6f; *b = 1.0f; return 0.0f; }
+float ajustes_acento_tinta(float *r, float *g, float *b) {
+  if (r) *r = 0.2f;
+  if (g) *g = 0.6f;
+  if (b) *b = 1.0f;
+  return 0.0f;
+}
 int ajustes_foco_acento(void) { return 0; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) {
   if (r.h > 100) return; /* véu da paisagem */
