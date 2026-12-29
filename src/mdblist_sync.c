@@ -602,8 +602,13 @@ unsigned long long mdblist_sync_contexto(const char *conta, int perfil, uint64_t
 }
 
 unsigned long long mdblist_sync_geracao(void) {
+  return mdblist_sync_geracao_perfil(0);
+}
+
+unsigned long long mdblist_sync_geracao_perfil(int perfil) {
   pthread_mutex_lock(&trava);
-  unsigned long long ger = ctx.perfil && nv_perfil_sessao_atual(ctx.sessao) ? ctx.ger : 0;
+  int ativo = ctx.perfil && (!perfil || perfil == ctx.perfil);
+  unsigned long long ger = ativo && nv_perfil_sessao_atual(ctx.sessao) ? ctx.ger : 0;
   pthread_mutex_unlock(&trava);
   return ger;
 }
