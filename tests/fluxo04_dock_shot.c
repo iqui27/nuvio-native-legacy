@@ -608,6 +608,11 @@ static SenseResposta *respVazia(void) {
   for (r->nSugestoes = 0; r->nSugestoes < 3; r->nSugestoes++) snprintf(r->sugestoes[r->nSugestoes], sizeof r->sugestoes[0], "%s", S[r->nSugestoes]);
   return r;
 }
+static SenseResposta *respVaziaTipo(int tipo) {
+  SenseResposta *r = respVazia();
+  r->vazio = tipo;
+  return r;
+}
 // Quadros do meio de um movimento: `n` quadros de 16 ms depois da tecla.
 static void fotoJa(const char *nome) { char p[900]; snprintf(p, sizeof p, "%s/%s.png", saida, nome); umQuadro(); fluxo00_shot_png(Q, p); printf("[shot] %s\n", nome); }
 // Uma tira de quadros (1, 4, 8, 14 e 24) de `que`, com e sem movimento reduzido.
@@ -659,6 +664,10 @@ static void cenas(int argc, char **argv) {
   CENA("D2wZd") { padrao(); c17(SENSE_EST_PRONTO, respVarios()); senseRespMudar(RESP_LISTA_FALHA); foto("D2wZd"); senseRespMudar(RESP_LISTA_DESFEITA); foto("x-lista-desfeita"); }
   CENA("xC9fh") { padrao(); nCat = 0; c17(SENSE_EST_ERRO, respSint("prazo_servidor", SENSE_B_TEXTO, 0)); assert(respEst == RESP_ERRO); foto("xC9fh"); }
   CENA("lSR68") { padrao(); c17(SENSE_EST_PRONTO, respVazia()); assert(respEst == RESP_VAZIO); foto("lSR68"); }
+  CENA("x-vazio-sempar") { padrao(); c17(SENSE_EST_PRONTO, respVaziaTipo(SENSE_VAZIO_SEM_PAR)); assert(respEst == RESP_VAZIO); foto("x-vazio-sempar"); }
+  CENA("x-vazio-naosei") { padrao(); c17(SENSE_EST_PRONTO, respVaziaTipo(SENSE_VAZIO_NAO_SEI)); assert(respEst == RESP_VAZIO); foto("x-vazio-naosei"); }
+  CENA("x-vazio-carregando") { padrao(); c17(SENSE_EST_PRONTO, respVaziaTipo(SENSE_VAZIO_CARREGANDO)); assert(respEst == RESP_VAZIO); foto("x-vazio-carregando"); }
+  CENA("x-vazio-perfil") { padrao(); c17(SENSE_EST_PRONTO, respVaziaTipo(SENSE_VAZIO_PERFIL)); assert(respEst == RESP_VAZIO); foto("x-vazio-perfil"); }
   CENA("ejLNw") { padrao(); c15(); senseFrase[0] = 0; snprintf(senseCartas[0].arte, sizeof senseCartas[0].arte, "%s", arte("avatar-serie.jpg")); snprintf(senseCartas[0].sinopse, sizeof senseCartas[0].sinopse, "Aang precisa dominar os quatro elementos para restaurar o equilíbrio entre as nações."); spainel_sense_voltou_perguntas(respSint("escolha_guiada", SENSE_B_TITULOS, 1)); assert(respEst == RESP_RETORNO); respCarta = senseCartas[0]; foto("ejLNw"); teclas(SDLK_DOWN, 2); foto("x-ejLNw-assistir"); }
   // Grade, paisagem, categorias
   CENA("FIqiM") { padrao(); d9(); sorg_definir_grupo(SORG_GRUPO_PROGRESSO); abrir(SP_ABA_SALVOS, 0); foto("FIqiM"); material(1, 0); foto("x-FIqiM-vidro"); material(0, 0); }

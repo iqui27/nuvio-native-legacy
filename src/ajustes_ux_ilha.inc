@@ -1593,7 +1593,7 @@ static void aj2InspetorDiferencas(void) {
 
 // --- A TELA ---------------------------------------------------------------------
 static int ajModalOutroAberto(void) {
-  return riscoFolha || afCt.passo || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
+  return perguntaSair() || riscoFolha || afCt.passo || frAberta || capFolha || debFolhaOp || hcAberta || ajVinculoAtivo() ||
          pfTela || teclado_aberto() || registro_envio_aberto() || registro_legal_aberto() || apoioAberto || byokEditorAberto ||
          addonsui_folha_aberta();
 }

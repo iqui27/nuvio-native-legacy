@@ -106,7 +106,8 @@ static void spCodigo(TfCena *c, Uint32 now, float cw, float x2) {
     for (i = 0, yy = AC_Y + 86; i < 3; i++) yy = acDica(c, 70, yy, cw - 60, "aj_check", NV_C_V3_OK, i18n(A[i]));
     for (i = 0, yy = AC_Y + 86; i < 3; i++) yy = acDica(c, x2 + 30, yy, cw - 60, "aj_hourglass", AC_66, i18n(B[i]));
     tfIcone(c, "aj_wifi", 51, AC_Y + h + 42, 22, AC_66);
-    tfTexto(c, TXT_AJ_SUB, i18n("Confira o cabo ou o Wi-Fi nas configurações da TV."), 76, AC_Y + h + 42, c->w - 120, AC_88, TF_ESQ);
+    tfTexto(c, TXT_AJ_SUB, i18n(!provider && plexRetry.espera && selected == 1 ?
+            "O Nuvio tenta de novo sozinho." : "Confira o cabo ou o Wi-Fi nas configurações da TV."), 76, AC_Y + h + 42, c->w - 120, AC_88, TF_ESQ);
     y = c->h - 96; x = AC_PAD;
     sfPadrao = 1; if (selected == 0) selected = 1;
     x = spBt(c, x, y, "aj_refresh-cw", "Tentar de novo", 1);

@@ -1,6 +1,26 @@
 // Exercise real setup transitions, keyboard result consumption, lossless write/undo and account exit.
 #include "../src/aiostreamsui.c"
+/* As cenas tem unidade propria (aiohub_pecas.c); aqui so importa que sejam pedidas. */
+#include "aiohub_pecas.h"
+static int cenaTipo;
+void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { (void)r; (void)a; cenaTipo = p->tipo; }
+void hubpeca_assistente(const HubPeca *v, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a) { (void)v; (void)p; (void)r; (void)t; (void)tl; (void)tp; (void)red; (void)a; }
+int hubpeca_fala(const char *s) { return s && (!strncmp(s, "pt", 2) || !strncmp(s, "en", 2) || !strncmp(s, "es", 2)); }
+void ajustes_ui_fundo(void) {}
+int hubpeca_base_usar(unsigned k) { (void)k; return 0; }
+void hubpeca_base_guardar(unsigned k) { (void)k; }
+void ajustes_acento_luz(float *r, float *g, float *b) { *r = *g = *b = 0; }
+int ajustes_fundo_acento(void) { return 0; }
+int ajustes_vidro_fosco(void) { return 1; }
+void hubpeca_liberar(void) { cenaTipo = 0; }
+void gfx_degrade(GfxRect r, float raioPx, int h, int n, const float *pos, const unsigned *cor) { (void)r; (void)raioPx; (void)h; (void)n; (void)pos; (void)cor; }
+int gfx_foco_dentro(GfxRect r) { (void)r; return 0; }
 #include <assert.h>
+int ajustes_player_foco, gfx_foco_sem_sombra;
+int ajustes_foco_estilo(void) { return 0; }
+void gfx_foco_area_limpar(void) { }
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
+
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile=1, mockLocalFilterActive;
 static int phoneAvailable, phoneServer, phoneEmbedded, phoneDraws;
 static const char *phoneText;
@@ -53,8 +73,9 @@ void gfx_vidro(GfxRect r,float a,int b,float c,float d,float e) { }
 void gfx_luz_canto(GfxRect r,float a,float b,float c,float d,float e,float f,float g,float h) { }
 void gfx_cor(GfxRect r,float a,float b,float c,float d,float e) {
   if(dashboardDrawing && r.x==212 && r.y==152 && r.w==68 && r.h==68) dashboardLogo++;
-  if(r.x==238 && r.y==268) return;
+  if(r.x==222 && r.y==268) return;
   if(dashboardDrawing && r.w==48 && r.h==48 && e>.9f) accentHeaders++;
+  if(dashboardDrawing && r.w>300 && r.h>=150 && b>.9f && c>.9f && d>.9f && e>.8f) cardFocus++;   // o cartao claro
   // The open rail: its own lighter surface, then the focused item filled in the accent.
   if(r.x==72 && r.w==320 && e>0) {
     sidebarDrawn++;
@@ -82,7 +103,7 @@ TxtLinha txt_linha_corta(TxtEstilo e,const char *s,int r,int g,int b,int a,float
   return (TxtLinha){0};
 }
 void gfx_material_tv(GfxRect r, float raio, int papel, float a) { (void)r; (void)raio; (void)papel; (void)a; }
-void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; if(dashboardDrawing && r.w>300 && r.h>=150 && ca>.8f) cardFocus++; if(r.x==72 && r.y==240 && r.w==56 && r.h==56 && ca>.8f) sidebarHighlight++; }
+void gfx_anel(GfxRect r, float raio, float esp, float cr, float cg, float cb, float ca) { (void)r; (void)raio; (void)esp; (void)cr; (void)cg; (void)cb; (void)ca; if(dashboardDrawing && r.w>300 && r.h>=150 && ca>.8f) cardFocus++; if(r.x==60 && r.y==240 && r.w==64 && r.h==54 && ca>.8f) sidebarHighlight++; }
 TxtEstilo txt_papel(int corpo, int peso) { (void)peso; return corpo >= 28 ? TXT_ILHA_TITULO : TXT_ILHA_SUB; }
 TxtLinha txt_linha(TxtEstilo e, const char *s, int r, int g, int b, int a) { (void)e; (void)r; (void)g; (void)b; (void)a; captureText(s); return (TxtLinha){0}; }
 TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float w) { return txt_linha_corta(e, s, r, g, b, a, w); }
@@ -1072,7 +1093,7 @@ int main(void) {
   snap.legendas=2; assert(nLinhas()==2);
   strcpy(snap.legenda[0].idioma, "pt"); strcpy(snap.legenda[0].nome, "Português");
   capturedText[0]=0; aioui_desenhar(SDL_GetTicks());
-  assert(strstr(capturedText, "FAIXAS")!=NULL && strstr(capturedText, "Principal")!=NULL);
+  assert(strstr(capturedText, "Faixas")!=NULL && strstr(capturedText, "Principal")!=NULL);
   pagina=TITULO; evidenciaSelecionada=0; foco=nLinhas()-1; acao(); assert(evidenciaSelecionada);
   foco=nLinhas()-1; acao(); assert(!evidenciaSelecionada);
   // Content swaps retain the old page until its text has faded.
@@ -1237,7 +1258,7 @@ int main(void) {
     }
     if(!snap.valida) {
       for(int j=0;j<navigationCount;j++) if(!navigationTargets[j].lateral && navigationTargets[j].foco==4) {
-        assert(navigationRects[j].w==531 && navigationRects[j].h==150);
+        assert(navigationRects[j].w==536 && navigationRects[j].h==150);
       }
       foco=0; dashboardTecla(SDLK_DOWN); assert(foco==3);
       dashboardTecla(SDLK_RIGHT); assert(foco==4);
@@ -1419,7 +1440,7 @@ int main(void) {
     capturedText[0] = 0; aioui_desenhar(1600u);
     assert(strstr(capturedText, "Credenciais ocultas") != NULL);
     assert(strstr(capturedText, "/stremio/.../manifest.json") != NULL);
-    assert(strstr(capturedText, "Fechar QR") != NULL);
+    assert(strstr(capturedText, "QR aberto") != NULL);
     acao();
     assert(linkInstQr == 0 && linkSelecionado == -1 && phoneCloseCalls >= 1 && celular_url()[0] == 0);
     // Missing base or celular_abrir_link failure must not open blank QR

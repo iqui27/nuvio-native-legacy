@@ -2348,6 +2348,14 @@ int sync_manual_addons_estado(int *add, int *rem, int *mud) {
   }
   return r;
 }
+int sync_resumo_completo(void) {
+  int completo;
+  if (sync_estado() != SYNC_PRONTO || !sync_perfil_pronto() || sync_servidor_fora() || !sessao_logada()) return 0;
+  pthread_mutex_lock(&resumoTrava);
+  completo = resumoDados.tipo == RES_CICLO && !resumoDados.pend;
+  pthread_mutex_unlock(&resumoTrava);
+  return completo;
+}
 // As frases fixas (resumo guarda o portugues) passam pela tabela aqui; as com
 // numero ja foram montadas com o formato traduzido.
 const char *sync_resumo(void) {

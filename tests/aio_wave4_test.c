@@ -1,6 +1,27 @@
 // Wave 4 comprehensive UI + lossless editor + redaction + D-pad trap test (ASan+UBSan).
 #include "../src/aiostreamsui.c"
+/* As cenas tem unidade propria (aiohub_pecas.c); aqui so importa que sejam pedidas. */
+#include "aiohub_pecas.h"
+static int cenaTipo;
+void hubpeca_desenhar(const HubPeca *p, GfxRect r, float a) { (void)r; (void)a; cenaTipo = p->tipo; }
+void hubpeca_assistente(const HubPeca *v, const HubPeca *p, GfxRect r, float t, float tl, float tp, int red, float a) { (void)v; (void)p; (void)r; (void)t; (void)tl; (void)tp; (void)red; (void)a; }
+int hubpeca_fala(const char *s) { return s && (!strncmp(s, "pt", 2) || !strncmp(s, "en", 2) || !strncmp(s, "es", 2)); }
+void ajustes_ui_fundo(void) {}
+int hubpeca_base_usar(unsigned k) { (void)k; return 0; }
+void hubpeca_base_guardar(unsigned k) { (void)k; }
+void ajustes_acento_luz(float *r, float *g, float *b) { *r = *g = *b = 0; }
+int ajustes_fundo_acento(void) { return 0; }
+int ajustes_vidro_fosco(void) { return 1; }
+void hubpeca_liberar(void) { cenaTipo = 0; }
+void gfx_degrade(GfxRect r, float raioPx, int h, int n, const float *pos, const unsigned *cor) { (void)r; (void)raioPx; (void)h; (void)n; (void)pos; (void)cor; }
+int gfx_foco_dentro(GfxRect r) { (void)r; return 0; }
 #include <assert.h>
+int ajustes_player_foco, gfx_foco_sem_sombra;
+int ajustes_foco_estilo(void) { return 0; }
+int ajustes_relogio_negrito(void) { return 0; }
+void gfx_foco_area_limpar(void) { }
+void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
+
 
 static int keyboardResult, keyboardMasked, keyboardType, p2p, activeProfile = 1, mockLocalFilterActive;
 static char lastKeyboardTitle[128], lastKeyboardInitial[256];

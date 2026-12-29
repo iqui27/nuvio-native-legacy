@@ -66,6 +66,7 @@
 #include "senseui.h"
 #include "avatar_kit.h"
 #include "avatar_store.h"
+#include "avatar_studio.h"
 #include "p8_veu.h"
 static GfxGrupo p8HomeGrupo;
 static float p8HomeVista;   // quanto da Home ja aparece atras da escolha de perfil
@@ -6072,6 +6073,7 @@ static void guiaComCanalNoAr(void) {
 }
 
 static void appAbrirTelaInicialPerfil(void) {
+  avatar_studio_liberar_previas();
   if (p8HomeVista < 0.002f) trocaCongelar();   // ja vinha surgindo atras da escolha
   tela = TELA_HOME;
   menu_definir_destino(MENU_INICIO);
@@ -13769,8 +13771,10 @@ static void desenharTelas(Uint32 agora) {
         perfis_sessao_geracao() == perfilSessaoAplicada) {
       float homeVis = p8HomeVista = perfilsel_opacidade_home();
       if (homeVis > 0.002f) {
-        gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f,
-                        1.0f + 0.045f * (1.0f - homeVis), 0.0f, 22.0f * (1.0f - homeVis));
+        // Com a arte da previa subindo por tras, a Home surge parada: dois
+        // movimentos juntos leriam como tremor.
+        float solta = perfilsel_leva_arte() ? 0.0f : 1.0f - homeVis;
+        gfx_transformar(NV_TELA_W * 0.5f, NV_TELA_H * 0.5f, 1.0f + 0.045f * solta, 0.0f, 22.0f * solta);
         if (gfx_grupo_comecar(&p8HomeGrupo, (GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, homeVis)) {
           home_desenhar(agora);
           gfx_grupo_terminar(&p8HomeGrupo, homeVis);
@@ -14499,6 +14503,7 @@ int app_central_pode(void) {
 }
 
 void app_encerrar(void) {
+  avatar_studio_liberar_previas();
   if (atomic_load(&celTarefa) != 0) celTarefaColher(0);
   conquistas_aviso_fechar();
   player_som_platina_encerrar();
