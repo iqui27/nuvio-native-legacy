@@ -24,6 +24,7 @@
 #include <string.h>
 #include <math.h>
 #include "video.h"
+#include "tpk_ling_stub.h"
 int video_tocar_retomada(const char *, double, double);
 int video_retomada_inicial_estado(void);
 #include <SDL2/SDL.h>
@@ -51,6 +52,8 @@ void mkvass_aceitar_imagem(int sim) { (void)sim; }
 void nv_tpk_video_registrar(void (*)(const char *, const char *), void (*)(void), void (*)(int),
                             void (*)(int), void (*)(int), void (*)(int, int, int, int), int (*)(void));
 void nv_tpk_video_registrar_faixas(void (*)(int, int));
+void nv_tpk_video_registrar_geracao(void (*)(const char *, const char *, unsigned));
+void nv_tpk_video_registrar_pos_lida(int (*)(void));
 void nv_tpk_video_registrar_busca_geracao(void (*)(int, unsigned));
 void nv_tpk_video_faixa(int tipo, int idx, const char *lingua);
 void nv_tpk_video_faixas_fim(int selAudio, int selLeg);
@@ -78,6 +81,9 @@ static void hAbrir(const char *u, const char *c) {
   snprintf(ultUrl, sizeof ultUrl, "%s", u ? u : "");
   snprintf(ultCab, sizeof ultCab, "%s", c ? c : "");
 }
+static void hAbrirGer(const char *u, const char *c, unsigned ger) { (void)ger; hAbrir(u, c); }
+static int posLidaMs, leituras;
+static int hPosLida(void) { leituras++; return posLidaMs; }
 static void hSem(void) {}
 static void hPausar(int p) { nPausar++; ultPausa = p; }
 static void hBuscar(int ms) { nBuscar++; (void)ms; }
@@ -384,6 +390,7 @@ int main(void) {
   ok("saved point: applied by the host", video_retomada_inicial_estado() == 1);
   ok("saved point: no seek from here", nBuscar == 0 && nExata == 0);
   ok("saved point: the clock is the host's again", fabs(video_pos() - 600.0) < 0.5);
+  ok("legacy host: positive playback sample remains sufficient", video_tpk_avancou());
   // The host could not seek: the app seeks after ready (player.c).
   zerarHost();
   video_tocar_retomada("http://x/serie2.mkv", 300.0, 0.0);
@@ -398,11 +405,60 @@ int main(void) {
   nv_tpk_video_evento(EV_TOCANDO, 0, 0);
   video_bombear();
   ok("no answer before playing: the app seeks after ready", video_retomada_inicial_estado() == -1);
-  // Only a percent and the file's length unknown: the open has no point.
+  // Legacy host, no generation-aware open.
   zerarHost();
+  video_definir_reconexao(1);
   video_tocar_retomada("http://x/serie4.mkv", 0.0, 40.0);
-  ok("percent with no file length: no point with the open, the app seeks",
+  ok("legacy host: no percent with the open, the app seeks",
      nAbrir == 1 && strstr(ultCab, "X-Nuvio-Start") == NULL && video_retomada_inicial_estado() == -1);
+  nv_tpk_video_registrar_geracao(hAbrirGer);
+  nv_tpk_video_registrar_pos_lida(hPosLida);
+  zerarHost();
+  video_definir_reconexao(1);
+  video_tocar_retomada("http://x/serie4.mkv", 0.0, 40.0);
+  ok("VOD: percentage and minimum travel with the open", nAbrir == 1 &&
+     strstr(ultCab, "X-Nuvio-Start: pct=4000,120000") && video_retomada_inicial_estado() == 0);
+  posLidaMs = -1;
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  video_bombear();
+  ok("duration in Ready sets the progress bar without claiming playback",
+     fabs(video_pos() - 2160.0) < 0.001 && leituras == 0 && !video_tpk_avancou() &&
+     video_pos_amostra(NULL) == 0.0);
+  nv_tpk_video_evento(EV_INICIO, 2160000, 0);
+  fakePosMs = 2160000;
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  video_bombear();
+  ok("percentage applied before Start without another seek",
+     video_retomada_inicial_estado() == 1 && nBuscar == 0 && nExata == 0);
+  ok("Start and seek acknowledgement provide no clock evidence", !video_tpk_avancou());
+  posLidaMs = 2160000;
+  leituras = 0;
+  video_bombear(); video_bombear(); video_bombear();
+  ok("static resume position cannot finish clock measurement", !video_tpk_avancou() && leituras == 3);
+  posLidaMs += 10000;
+  video_bombear();
+  ok("position jump starts a new clock baseline", !video_tpk_avancou() && leituras == 4);
+  posLidaMs += 120;
+  video_bombear(); video_bombear();
+  ok("measuring stops after real advancement", video_tpk_avancou() && leituras == 5);
+  zerarHost();
+  video_definir_reconexao(1);
+  video_tocar_retomada("http://x/serie4.mkv", 0.0, 40.0);
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  video_bombear();
+  ok("host ignores percent: app seeks and clock measurement restarts",
+     video_retomada_inicial_estado() == -1 && !video_tpk_avancou() && leituras == 6);
+  zerarHost();
+  video_definir_reconexao(1);
+  video_tocar_retomada("http://x/serie4.mkv", 123.5, 40.0);
+  ok("seconds take precedence over percent", strstr(ultCab, "X-Nuvio-Start: 123500") != NULL);
+  zerarHost();
+  video_definir_reconexao(0);
+  video_tocar_retomada("http://x/live.m3u8", 0.0, 40.0);
+  ok("live streams do not seek by percentage", strstr(ultCab, "X-Nuvio-Start") == NULL);
+  nv_tpk_video_registrar_pos_lida(NULL);
+  nv_tpk_video_registrar_geracao(NULL);
   // A plain open (trailer, video_tocar alone): nothing.
   zerarHost();
   video_tocar("http://x/outro.mkv");

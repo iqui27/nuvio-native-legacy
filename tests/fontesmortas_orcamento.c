@@ -40,6 +40,7 @@ int farol_julgar(int sintoma) { return 0; }
 const FarolVeredito *farol_veredito(void) { return NULL; }
 int farolacao_fonte_acao_valida(int acao) { return 0; }
 int farolacao_fonte_executar(int acao, int persistir) { foraDoCenario(__func__); }
+int farolacao_fonte_executar_auto(int acao) { foraDoCenario(__func__); }
 void farolacao_fonte_tentada_marcar(unsigned geracao, int indice) {}
 int farolconsent_llm_ativo(void) { return 0; }
 void fonteia_consultar(const FonteiaPedido *p, const FonteiaCand *c, int n) { foraDoCenario(__func__); }
@@ -93,6 +94,7 @@ int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const
   foraDoCenario(__func__);
 }
 void addons_consulta_liberar(AddonsConsulta *query) { (void)query; }
+void player_inicio_conferencia(int pendente) { (void)pendente; }
 void player_definir_tentativa(int i, int n) { (void)i; (void)n; }
 void video_definir_dv(int d) { (void)d; }
 void video_definir_cabecalhos(const char *c) { (void)c; }
@@ -239,7 +241,28 @@ int fonteparalela_soltando_prio(const int *fila, int nf, int kk, FonteVerificar 
 }
 
 int main(int argc, char **argv) {
-  (void)argv;
+  if (argc > 1 && !strcmp(argv[1], "qualidade")) {
+    prepararOrcamento(1);
+    Stream l[3] = {0};
+    for (int i = 0; i < 3; i++) {
+      strcpy(l[i].provedor, "Addon");
+      snprintf(l[i].url, sizeof l[i].url, "https://exemplo.invalid/%d", i);
+      l[i].altura = i == 2 ? 720 : 2160;
+    }
+    stream_definir_lista(l, 3);
+    stream_definir_atual(0);
+    assert(stream_automatico_excluir(0));
+    fonteVODAutomatica = fonteVODTentativas = 1;
+    fonteEscolhida = stream_verificar_proxima_vod(0, 2, NULL);
+    assert(fonteEscolhida == -1 && totalSondas() == 1);
+    aguardandoFonte = 2;
+    consumirFonte();
+    assert(!fioFonteVivo && folhaAberta && totalSondas() == 1);
+    assert(stream_automatico_disponivel(2)); // a fonte inferior continua na folha
+    stream_definir_lista(NULL, 0);
+    puts("fontesmortas: PASS (falha da sonda preserva a qualidade da fonte original)");
+    return 0;
+  }
   int sucesso = argc > 1;
   assert(!fontefalha_ativa());
   prepararOrcamento(sucesso ? 2 : 3);

@@ -7,13 +7,15 @@ import tempfile
 
 root = Path(__file__).resolve().parent.parent
 source = (root / 'android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt').read_text()
-cache = Path.home() / '.gradle/caches/modules-2/files-2.1'
+cache = Path(os.environ.get('GRADLE_RO_DEP_CACHE') or Path.home() / '.gradle/caches') / 'modules-2/files-2.1'
 jars = list(cache.glob('org.jetbrains.kotlin/*/2.0.21/*/*.jar'))
 jars += list(cache.glob('org.jetbrains.intellij.deps/trove4j/*/*/*.jar'))
 jars += list(cache.glob('org.jetbrains/annotations/13.0/*/*.jar'))
 jars += list(cache.glob('org.jetbrains.kotlinx/kotlinx-coroutines-core-jvm/*/*/*.jar'))
-stdlib = next(cache.glob('org.jetbrains.kotlin/kotlin-stdlib/2.0.21/*/*.jar'))
-java = str(next((Path.home() / '.local/jdks').glob('jdk-17*/Contents/Home/bin/java')))
+if os.environ.get('NUVIO_TEST_KOTLIN_DIR'):
+    jars = list(Path(os.environ['NUVIO_TEST_KOTLIN_DIR']).glob('*.jar'))
+stdlib = next(p for p in jars if p.name == 'kotlin-stdlib-2.0.21.jar')
+java = os.environ.get('NUVIO_TEST_JAVA') or str(next((Path.home() / '.local/jdks').glob('jdk-17*/Contents/Home/bin/java')))
 
 def function(name):
     start = source.index('    private fun ' + name + '(')
@@ -27,6 +29,9 @@ def function(name):
 
 preparo = re.search(r'private class Preparo\([\s\S]*?\) \{', source).group()[:-1] + '{ var recursos: RecursosPlayer? = null }'
 queue = source[source.index('    @JvmOverloads @JvmStatic fun preparar('):source.index('    private fun prepararMain(')]
+route = source[source.index('    internal fun redeParaPreparo('):source.index('    private class CargaPlayer(')]
+status = source[source.index('    @JvmStatic fun prepararEstado('):source.index('    @JvmOverloads @JvmStatic fun abrirPreparada(')]
+current = source[source.index('    private fun preparoAtual('):source.index('    private fun soltarPreparo(')]
 main = function('prepararMain')
 main = main[:main.index('            s.recursos = r')] + '            s.recursos = r\n        } catch (e: Exception) { throw e }\n    }'
 create = function('criarPlayer')
@@ -36,28 +41,60 @@ import java.util.concurrent.atomic.AtomicInteger
 object Context { const val ACTIVITY_SERVICE = "activity" }
 class Activity { fun getSystemService(s: String): Any = android.app.ActivityManager() }
 object SystemClock { fun elapsedRealtime() = 10000L }
-class Principal { fun post(f: () -> Unit) = f(); fun postDelayed(f: () -> Unit, n: Long) = f() }
+object Log { fun i(tag: String, msg: String) {} }
+class Principal {
+    var defer = false
+    val fila = mutableListOf<() -> Unit>()
+    fun post(f: () -> Unit) { if (defer) fila.add(f) else f() }
+    fun postDelayed(f: () -> Unit, n: Long) = post(f)
+    fun flush() { defer = false; while (fila.isNotEmpty()) fila.removeAt(0)() }
+}
 class CargaPlayer(val min: Int, val max: Int, val bytes: Int, val preparing: Boolean)
-class RecursosPlayer(val carga: CargaPlayer, val max: Int, val language: String)
+class RecursosPlayer(val carga: CargaPlayer, val max: Int, val language: String, val stereo: Boolean)
 object Replay {
+    const val TAG = "replay"
+    var limitedNext = false
+    var redeLivre = 0L
+    var permite = false
+    fun nativePreparoRede(ok: Boolean) { permite = ok }
+    fun nativeStereoDownmix() = false
+    fun soltarAdiado() {}
     var kbpsDeclarado = 0
     var poucaRamAparelho = false
     val travaPreparo = Any()
     val pedidosPreparo = AtomicInteger()
-    class ConsultaPreparo(val token: Int, val state: Int)
+    class ConsultaPreparo(val token: Int, val estado: Int)
     var consultaPreparo = ConsultaPreparo(0, 0)
     val principal = Principal()
     val activity: Activity? = Activity()
     val liberacoesEmCurso = AtomicInteger()
-    val player: Any? = null
-    var preparo: Preparo? = null
+    var player: Any? = null
+    private var preparo: Preparo? = null
     fun soltarPreparo() { preparo = null }
-    fun preparoAtual(s: Preparo) = preparo === s
-    fun publicarPreparo(s: Preparo, state: Int) { error("unexpected preparation failure") }
 '''
-# Keep implementation declarations private as in production.
-harness = harness.replace('    var preparo: Preparo?', '    private var preparo: Preparo?').replace('    fun preparoAtual', '    private fun preparoAtual').replace('    fun publicarPreparo', '    private fun publicarPreparo')
-harness += preparo + '\n' + queue + main + '\n' + create + '''
+harness += preparo + '\n' + route + status + current + queue + main + '\n' + create + '''
+    fun checkRoute() {
+        val url = "https://example.invalid/remux.mkv"
+        preparar(url, "", 0, 0, 1, 0, 0)
+        check(preparo == null && prepararEstado(1) == 0 && !permite)
+        redeParaPreparo(7)
+        principal.defer = true
+        prepararProximo(url, "", 0, 0, 2, 0, 0)
+        check(prepararEstado(2) == 1 && permite)
+        redeParaPreparo(0)
+        principal.flush()
+        check(preparo == null && prepararEstado(2) == 0 && !permite)
+        redeParaPreparo(8)
+        prepararProximo(url, "", 0, 0, 3, 0, 0)
+        val anterior = preparo!!
+        redeParaPreparo(9)
+        publicarPreparo(anterior, -1)
+        check(preparo == null && prepararEstado(3) == 0 && permite)
+        player = Any()
+        preparar(url, "", 0, 0, 4, 0, 0)
+        check(preparo == null && prepararEstado(4) == 0)
+        player = null
+    }
     fun checkBuffer(next: Boolean, previous: Int) {
         kbpsDeclarado = previous
         val method = Replay::class.java.declaredMethods.filter { it.name == if (next) "prepararProximo" else "preparar" }.maxBy { it.parameterCount }
@@ -69,8 +106,9 @@ harness += preparo + '\n' + queue + main + '\n' + create + '''
     }
 }
 fun main() {
+    Replay.checkRoute()
     for (next in listOf(false, true)) for (previous in listOf(0, 2000)) Replay.checkBuffer(next, previous)
-    println("prepared remux buffer: OK")
+    println("prepared remux buffer, blocked routes, queued and active cancellation: OK")
 }
 '''
 with tempfile.TemporaryDirectory() as tmp:

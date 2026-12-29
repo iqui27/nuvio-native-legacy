@@ -343,6 +343,7 @@ struct FonteFalhaSessao {
   FonteFiltroConfig temp; int temTemp;
   unsigned disponiveis;
   int fase, preferido, aberta, diretas, total, usadas[4];
+  int parcial, parcialIndice, parcialServico;
   UsoAddon *uso; int nUso;
   Tentativa *tentada; int nTentada;
   char **urls; int nUrls;
@@ -435,19 +436,36 @@ FonteFalhaSessao *fontefalha_sessao_clonar(const FonteFalhaSessao *s) {
 erro:
   fontefalha_sessao_liberar(d); return NULL;
 }
+int fontefalha_limitar_parcial(FonteFalhaSessao *s, int indice, int servico) {
+  if (!s || s->nTentada || s->parcial || indice < 0 || servico < -1 || servico >= 4) return 0;
+  s->parcial = 1; s->parcialIndice = indice; s->parcialServico = servico;
+  return 1;
+}
+int fontefalha_lista_parcial(const FonteFalhaSessao *s) { return s && s->parcial; }
+void fontefalha_lista_completa(FonteFalhaSessao *s) { if (s) s->parcial = 0; }
+int fontefalha_prioridade_addon(const FonteFalhaSessao *s, const char *chave, int ordem) {
+  int rank = s && s->cfg.addons ? addonIndice(&s->cfg, chave) : -1;
+  return rank >= 0 ? rank : FONTEFALHA_MAX_ADDONS + (ordem >= 0 ? ordem : 0);
+}
 static int escolher(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int servico) {
   int melhor = -1, rankMelhor = 0;
   for (int i = 0; i < n; i++) {
     if (!candidataVale(s, &c[i], servico)) continue;
-    if (!s->nTentada && c[i].indice == s->preferido) return i;
-    int rank = s->cfg.addons ? addonIndice(&s->cfg, c[i].addon) : -1;
-    if (rank < 0) rank = FONTEFALHA_MAX_ADDONS + (c[i].ordemAddon >= 0 ? c[i].ordemAddon : 0);
-    if (melhor < 0 || rank < rankMelhor) { melhor = i; rankMelhor = rank; }
+    if (!s->nTentada && (c[i].indice == s->preferido || (s->preferido < 0 && c[i].lembrada)))
+      return i;
+    // A ordem de recuperação vale para a cauda. Na primeira tentativa
+    // uma ordem escolhida na tela de auto-play já está aplicada à fila.
+    int rank = !s->nTentada && c[i].ordemUsuario ? 0 :
+               fontefalha_prioridade_addon(s, c[i].addon, c[i].ordemAddon);
+    if (melhor < 0 || c[i].grupo < c[melhor].grupo ||
+        (c[i].grupo == c[melhor].grupo && rank < rankMelhor)) {
+      melhor = i;
+      rankMelhor = rank;
+    }
   }
   return melhor;
 }
-int fontefalha_proxima(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int completa, FonteFalhaRota *r) {
-  if (!s || !r || n < 0 || (n && !c)) return FONTEFALHA_FIM;
+static int proximaDaLista(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int completa, FonteFalhaRota *r) {
   // A escolha explicita pode abrir enquanto outros addons respondem. Depois
   // dessa primeira tentativa, esperar a coleta evita gastar o limite num
   // addon de prioridade menor so porque ele respondeu primeiro.
@@ -477,8 +495,21 @@ int fontefalha_proxima(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n,
   if (!completa && (s->cfg.addons || (!s->aberta && !s->diretas))) return FONTEFALHA_ESPERAR;
   return FONTEFALHA_FIM;
 }
+int fontefalha_proxima(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int completa, FonteFalhaRota *r) {
+  if (!s || !r || n < 0 || (n && !c)) return FONTEFALHA_FIM;
+  if (!s->parcial) return proximaDaLista(s, c, n, completa, r);
+  // A lista pode crescer ou mudar entre a prévia e a cópia do worker.
+  // Recalcular com as regras reais, sem transformar a prévia em preferência.
+  if (s->nTentada) return FONTEFALHA_ESPERAR;
+  int fase = s->fase;
+  if (proximaDaLista(s, c, n, 0, r) == FONTEFALHA_PROXIMA &&
+      r->indice == s->parcialIndice && r->servico == s->parcialServico) return FONTEFALHA_PROXIMA;
+  s->fase = fase;
+  return FONTEFALHA_ESPERAR;
+}
 int fontefalha_tentar(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int servico) {
   if (!s || !c || servico < -1 || servico >= 4 || !candidataVale(s, c, servico)) return 0;
+  if (s->parcial && (s->nTentada || c->indice != s->parcialIndice || servico != s->parcialServico)) return 0;
   char *id = strdup(c->identidade);
   if (!id) return 0;
   int a = usoIndice(s, c->addon);

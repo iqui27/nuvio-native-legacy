@@ -20,6 +20,7 @@
 #include "streamfit.h"
 #include "badges.h"
 #include "fontepref.h"
+#include "linguas.h"
 #include "perfisessao.h"
 #include "addonmodo.h"
 #include <assert.h>
@@ -33,6 +34,8 @@ static int ilhas = 0;
 static int manualCfg = 0;
 static int resolverOk = 1;
 static int segundosSonda;
+static int consultasOrdem;
+static Stream renovada;
 static unsigned servicosDisp = 1u;
 static unsigned simTicks = 1000;
 
@@ -56,6 +59,11 @@ float gfx_escala_ui(void) { return 1.0f; }
 int partes_disponivel(void) { return 0; }
 
 int debrid_ativo(void) { return 1; }
+int debrid_cache_lote(int s, const char (*h)[48], int n, signed char *out, unsigned ms) {
+  (void)s; (void)h; (void)ms;
+  memset(out, -1, (size_t)n);
+  return -1;
+}
 void debrid_dica_fonte(const char *h, int i, const char *a, const char *f) {
   (void)h; (void)i; (void)a; (void)f;
 }
@@ -86,7 +94,18 @@ int p2pmotor_e_url(const char *u) { (void)u; return 0; }
 
 AddEstado addons_estado(void) { return ADD_PRONTO; }
 int addons_n(void) { return 0; }
+int addons_consulta_consultar(const AddonsConsulta *consulta, const char *id, const char *tipo,
+                              int fios, int (*cancelado)(void *), void *ctx, void *saida) {
+  (void)consulta; (void)id; (void)tipo; (void)fios; (void)cancelado; (void)ctx;
+  Stream *copia = malloc(sizeof *copia);
+  assert(copia);
+  *copia = renovada;
+  *(Stream **)saida = copia;
+  return 1;
+}
 int addons_parcial_abas(AddonAba *out, int max) { (void)out; (void)max; return 0; }
+int rede_url_final_curl(void) { return 0; }
+int xtream_url_limitada(const char *url) { (void)url; return 0; }
 
 int rede_url_final_tipo(const char *u, int s, const char *const *c,
                         char *fim, unsigned t, int *st, char *m, unsigned mt, long *cp) {
@@ -148,7 +167,7 @@ int fonteregra_grupo(const FonteRegraCfg *c, const char *n, int p, const char *t
   (void)c; (void)n; (void)p; (void)t; return 0;
 }
 int fonteregra_no_escopo(const FonteRegraCfg *c, int p) { (void)c; (void)p; return 1; }
-int fonteregra_ordem_rank(const char *p) { (void)p; return 0; }
+int fonteregra_ordem_rank(const char *p) { (void)p; consultasOrdem++; return 0; }
 
 uint64_t badges_bit(const char *s) { (void)s; return 0; }
 uint64_t badges_detectar(const char *s) { (void)s; return 0; }
@@ -382,6 +401,7 @@ static void verificar_auto_multi_debrid_mesmo_torrent(void) {
   fontefalha_marcar_aberta(s);
 
   assert(stream_falha_tem_proxima(s, ger) == 1);
+  assert(stream_falha_proxima_sem_perda(s, ger) == 1); // outro serviço, mesmo arquivo
   idx = -1; serv = -1; url[0] = 0;
   assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
   assert(idx == 0 && serv == 1);
@@ -421,6 +441,286 @@ static void verificar_usenet_e_orcamento_da_sonda(void) {
   }
 }
 
+// Uma troca automática usa o mesmo veto na prévia e no worker. Nem sequer
+// iniciar sondas para arquivos que já chegam identificados como incompatíveis.
+static void verificar_continuidade(void) {
+  manualCfg = 0;
+  resolverOk = 1;
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  Stream l[] = {
+    mkDireta("Directors.Cut 2160p DV", "https://cdn.invalid/atual.mkv", 2160, 4000, 1),
+    mkDireta("Theatrical 2160p DV",    "https://cdn.invalid/corte.mkv", 2160, 3000, 1),
+    mkDireta("Director Cut 1080p DV",  "https://cdn.invalid/1080.mkv", 1080, 2000, 1),
+    mkDireta("Director Cut 2160p HDR", "https://cdn.invalid/hdr.mkv", 2160, 3500, 0),
+    mkDireta("2160p DV",               "https://cdn.invalid/vazio.mkv", 2160, 3700, 1),
+    mkDireta("Director's Cut 2160p DV","https://cdn.invalid/outra.mkv", 2160, 3700, 1)
+  };
+  for (int tem = 0; tem <= 1; tem++) {
+    farolacao_fonte_encerrar();
+    stream_definir_lista(l, 5 + tem);
+    stream_definir_atual(0);
+    unsigned ger = stream_lista_geracao();
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+    assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+    int idx = -1, serv = -1, conferidas = -1;
+    char url[NV_MEDIA_URL_MAX];
+    int esperada = tem ? 5 : -1;
+    segundosSonda = 0;
+    assert(stream_falha_tem_proxima(s, ger) == tem);
+    assert(stream_falha_proxima_sem_perda(s, ger) == tem);
+    assert(!stream_falha_proxima_sem_perda(s, ger + 1));
+    assert(stream_proxima_sem_perda(0) == tem);
+    assert(stream_proxima_vod(0) == esperada && !segundosSonda);
+    assert(stream_verificar_proxima_vod(0, 1, &conferidas) == esperada && conferidas == tem);
+    assert(stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) ==
+           (tem ? FONTEFALHA_PROXIMA : FONTEFALHA_FIM));
+    assert(idx == esperada && (!!segundosSonda) == tem);
+    // O worker registra a fonte como tentada. Conferir também o Sense
+    // partindo da mesma lista em uma sessão independente.
+    farolacao_fonte_encerrar();
+    assert(farolacao_fonte_executar_auto(FAROL_A_FONTE_OUTRO_FORMATO) == tem);
+    assert(stream_farol_troca_escolheu(&idx) == tem);
+    if (tem) assert(idx == 5);
+    else {
+      // A pessoa ainda pode trocar de versão pelo Farol.
+      assert(farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0));
+      assert(stream_farol_troca_escolheu(&idx) && idx == 1);
+    }
+    fontefalha_sessao_liberar(s);
+  }
+}
+
+static void verificar_dados_incompletos(void) {
+  farolacao_fonte_encerrar();
+  Stream l[] = {
+    mkDireta("2160p HDR10+", "https://cdn.invalid/inicial.mkv", 2160, 4000, 0),
+    mkDireta("Filme", "https://cdn.invalid/sem-dados.mkv", 0, 3500, 0),
+    mkDireta("2160p SDR", "https://cdn.invalid/sdr.mkv", 2160, 3000, 0),
+    mkDireta("720p HDR10", "https://cdn.invalid/720.mkv", 720, 1500, 0),
+    mkDireta("IMAX Remastered 2160p DV", "https://cdn.invalid/imax.mkv", 2160, 4500, 1)
+  };
+  stream_definir_lista(l, 2);
+  stream_definir_atual(0);
+  assert(!stream_proxima_sem_perda(0) && stream_proxima_vod(0) == 1);
+  unsigned ger = stream_lista_geracao();
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+  assert(s && fontefalha_limitar_parcial(s, 0, FONTEFALHA_DIRETA));
+  assert(stream_falha_semear_manual(s, 0, ger, l[0].url));
+  consultasOrdem = 0;
+  for (int quadro = 0; quadro < 60; quadro++) assert(!stream_falha_tem_proxima(s, ger));
+  assert(!consultasOrdem && !stream_falha_proxima_sem_perda(s, ger));
+  fontefalha_lista_completa(s);
+  assert(stream_falha_tem_proxima(s, ger) && !stream_falha_proxima_sem_perda(s, ger));
+  assert(consultasOrdem > 0);
+  fontefalha_sessao_liberar(s);
+  stream_lista_acrescentar(l + 2, 3, 1);
+  assert(stream_automatico_excluir(0));
+  stream_definir_atual_automatico(1);
+  assert(stream_proxima_vod(1) == 4 && stream_proxima_sem_perda(1));
+  // Com escolha explícita os metadados anteriores não valem mais.
+  stream_definir_atual(1);
+  assert(stream_proxima_vod(1) == 2);
+  stream_definir_lista(l, 1);
+  stream_definir_atual(0);
+  stream_lista_acrescentar(l + 2, 2, 1);
+  assert(stream_proxima_vod(0) == -1);
+  stream_lista_acrescentar(l + 4, 1, 2);
+  assert(stream_proxima_vod(0) == 3);
+  stream_definir_lista(l + 1, 2);
+  assert(stream_atual() == -1 && stream_proxima_vod(-1) == 0);
+}
+
+// Sem informação de faixa dinâmica na origem ou na reserva, dois vídeos
+// de mesma altura ainda podem ser Dolby Vision e SDR. Manter a recuperação
+// por erro real sem reduzir o prazo de uma abertura em andamento.
+static void verificar_faixa_desconhecida(void) {
+  static const struct {
+    const char *a, *b;
+    int antecipar;
+  } casos[] = {
+    {"2160p", "2160p", 0},
+    {"2160p", "2160p SDR", 0},
+    {"2160p HDR", "2160p", 0},
+    {"2160p SDR", "2160p SDR", 1},
+    {"2160p HDR", "2160p HDR", 1}
+  };
+  ling_local_audio("*");
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  for (size_t k = 0; k < sizeof casos / sizeof casos[0]; k++) {
+    farolacao_fonte_encerrar();
+    Stream l[] = {
+      mkDireta(casos[k].a, "https://cdn.invalid/a.mkv", 2160, 4000, 0),
+      mkDireta(casos[k].b, "https://cdn.invalid/b.mkv", 2160, 4200, 0)
+    };
+    stream_definir_lista(l, 2);
+    stream_definir_atual(0);
+    unsigned ger = stream_lista_geracao();
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+    assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+    assert(stream_proxima_vod(0) == 1 && stream_falha_tem_proxima(s, ger));
+    assert(stream_proxima_sem_perda(0) == casos[k].antecipar);
+    assert(stream_falha_proxima_sem_perda(s, ger) == casos[k].antecipar);
+    fontefalha_sessao_liberar(s);
+  }
+  ling_local_audio("");
+}
+
+static void verificar_audio_continuo(void) {
+  static const struct {
+    const char *pref, *origem, *reserva;
+    int recuperar, antecipar;
+  } casos[] = {
+    {"pt", "pt-BR", "en", 0, 0},
+    {"pt", "English,por", "en-US, pt_BR", 1, 1},
+    {"pt", "pt", "", 1, 0},
+    {"pt", "pt", "und,mul", 1, 0},
+    {"pt", "", "en", 1, 0},
+    {"pt", "", "", 1, 0},
+    {"en", "pt,eng", "Português", 0, 0},
+    {"en", "en", "pt,English", 1, 1},
+    {"*", "pt", "en", 1, 1}
+  };
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  Stream l[] = {
+    mkDireta("2160p HDR", "https://cdn.invalid/a.mkv", 2160, 4000, 0),
+    mkDireta("2160p HDR", "https://cdn.invalid/b.mkv", 2160, 4200, 0),
+    mkDireta("2160p HDR", "https://cdn.invalid/c.mkv", 2160, 4400, 0)
+  }, nova;
+  strcpy(l[0].arquivo, "movie.mkv");
+  l[0].arquivoReal = 1;
+  for (size_t k = 0; k < sizeof casos / sizeof casos[0]; k++) {
+    farolacao_fonte_encerrar();
+    ling_local_audio(casos[k].pref);
+    strcpy(l[0].audioIdiomas, casos[k].origem);
+    strcpy(l[1].audioIdiomas, casos[k].reserva);
+    // Nem a legenda, nem um rótulo que sugere dublagem provam o áudio.
+    strcpy(l[1].legendaIdiomas, "pt,en");
+    strcpy(l[1].audioRotulos, "pt,en");
+    strcpy(l[1].audioTexto, "pt,en");
+    stream_definir_lista(l, 2);
+    stream_definir_atual(0);
+    unsigned ger = stream_lista_geracao();
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+    assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+    assert(stream_falha_tem_proxima(s, ger) == casos[k].recuperar);
+    assert(stream_falha_proxima_sem_perda(s, ger) == casos[k].antecipar);
+    assert(stream_proxima_vod(0) == (casos[k].recuperar ? 1 : -1));
+    assert(stream_proxima_sem_perda(0) == casos[k].antecipar);
+    int idx = -1, serv = -1;
+    char url[NV_MEDIA_URL_MAX];
+    segundosSonda = 0;
+    assert(stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) ==
+           (casos[k].recuperar ? FONTEFALHA_PROXIMA : FONTEFALHA_FIM));
+    assert(!!segundosSonda == casos[k].recuperar);
+    fontefalha_sessao_liberar(s);
+    renovada = l[0];
+    strcpy(renovada.audioIdiomas, l[1].audioIdiomas);
+    strcpy(renovada.legendaIdiomas, "pt,en");
+    strcpy(renovada.url, "https://cdn.invalid/token-novo");
+    assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova) == casos[k].recuperar);
+  }
+  // O perfil pede pt, mas há uma escolha explícita por en neste título.
+  ling_local_audio("pt");
+  strcpy(l[0].audioIdiomas, "pt,en");
+  strcpy(l[1].audioIdiomas, "pt");
+  stream_definir_lista(l, 2);
+  stream_definir_atual(0);
+  assert(stream_proxima_sem_perda(0));
+  stream_continuidade_audio("es", 0);
+  assert(stream_proxima_sem_perda(0));
+  unsigned ger = stream_lista_geracao();
+  renovada = l[0];
+  strcpy(renovada.audioIdiomas, "pt");
+  strcpy(renovada.url, "https://cdn.invalid/resposta-atrasada");
+  assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  stream_continuidade_audio("eng", 0);
+  assert(stream_proxima_vod(0) == -1);
+  assert(!stream_vod_renovada_aplicar(0, ger, &nova, 1));
+  assert(!strcmp(stream_item(0)->url, l[0].url));
+  // Uma escolha real também vale sem metadados. Uma tentativa intermediária
+  // sem idioma não apaga o áudio confirmado pela pessoa.
+  l[0].audioIdiomas[0] = l[1].audioIdiomas[0] = 0;
+  strcpy(l[2].audioIdiomas, "pt");
+  stream_definir_lista(l, 3);
+  stream_definir_atual(0);
+  stream_continuidade_audio("en", 1);
+  assert(!stream_proxima_sem_perda(0) && stream_proxima_vod(0) == 1);
+  assert(stream_automatico_excluir(0));
+  stream_definir_atual_automatico(1);
+  assert(stream_proxima_vod(1) == -1);
+  stream_definir_atual(1);
+  assert(stream_proxima_sem_perda(1));
+  // Outro serviço para o mesmo arquivo pode omitir os selos. Uma
+  // contradição explícita de idioma não é mera omissão.
+  l[0] = mkHash("2160p HDR", "abcd", 2160, 4000);
+  l[0].fileIdx = 2;
+  strcpy(l[0].audioIdiomas, "pt");
+  renovada = l[0];
+  strcpy(renovada.audioIdiomas, "en");
+  stream_definir_lista(l, 1);
+  stream_definir_atual(0);
+  ger = stream_lista_geracao();
+  assert(!stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  renovada.audioIdiomas[0] = 0;
+  assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  ling_local_audio("");
+}
+
+static void verificar_arquivo_no_pacote(void) {
+  Stream l[] = {
+    mkHash("Extended 2160p", "ABCD", 2160, 3000),
+    mkHash("Theatrical 1080p", "abcd", 1080, 3000)
+  };
+  l[0].fileIdx = 3;
+  for (int idx = -1; idx <= 4; idx++) {
+    l[1].fileIdx = idx;
+    stream_definir_lista(l, 2);
+    stream_definir_atual(0);
+    assert(stream_proxima_vod(0) == (idx == 3 ? 1 : -1));
+  }
+  l[0].fileIdx = l[1].fileIdx = -1;
+  stream_definir_lista(l, 2);
+  stream_definir_atual(0);
+  assert(stream_proxima_vod(0) == -1);
+}
+
+static void verificar_renovacao(void) {
+  Stream velha = mkDireta("Extended HDR", "https://cdn.invalid/antiga", 2160, 3000, 0), nova;
+  strcpy(velha.arquivo, "movie.mkv");
+  velha.arquivoReal = 1;
+  strcpy(velha.videoHash, "0123456789abcdef");
+  stream_definir_lista(&velha, 1);
+  unsigned ger = stream_lista_geracao();
+  renovada = velha;
+  strcpy(renovada.url, "https://cdn.invalid/nova");
+  assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  assert(!strcmp(nova.url, renovada.url));
+  strcpy(renovada.rotulo, "Versão Estendida");
+  renovada.descricao[0] = 0;
+  assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  renovada.rotulo[0] = 0;
+  assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  strcpy(renovada.videoHash, "0123456789abcdee");
+  assert(!stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  renovada = velha;
+  renovada.altura = 1080;
+  assert(!stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  renovada.altura = 2160;
+  strcpy(renovada.rotulo, "Theatrical HDR");
+  renovada.descricao[0] = 0;
+  assert(!stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  // Um serviço que não repete os selos do mesmo arquivo não impede renovar.
+  velha = mkHash("Extended 2160p DV", "ABCD", 2160, 3000);
+  velha.fileIdx = 7;
+  renovada = mkHash("Video", "abcd", 0, 3000);
+  renovada.fileIdx = 7;
+  stream_definir_lista(&velha, 1);
+  ger = stream_lista_geracao();
+  assert(stream_vod_renovar(NULL, "tt2", "movie", 0, ger, NULL, NULL, &nova));
+  assert(nova.url[0] && nova.fileIdx == 7);
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   fontefalha_dir(argv[1]);
@@ -430,7 +730,13 @@ int main(int argc, char **argv) {
   verificar_p2_3_e_p2_4();
   verificar_auto_multi_debrid_mesmo_torrent();
   verificar_usenet_e_orcamento_da_sonda();
+  verificar_continuidade();
+  verificar_dados_incompletos();
+  verificar_faixa_desconhecida();
+  verificar_audio_continuo();
+  verificar_arquivo_no_pacote();
+  verificar_renovacao();
   stream_definir_lista(NULL, 0);
-  puts("farol_acao_fonte_streams: PASS (P1-2 PROXIMA_FONTE/FONTE_MENOR + P2-3 + P2-4 + multi-debrid + Usenet)");
+  puts("farol_acao_fonte_streams: PASS (Farol, multi-debrid, Usenet, continuidade e escolha manual)");
   return 0;
 }

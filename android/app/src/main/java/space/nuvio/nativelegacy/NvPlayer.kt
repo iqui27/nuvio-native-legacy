@@ -220,6 +220,9 @@ object NvPlayer {
     // Piso da retomada em ms (PLAYER_RETOMAR_MIN_SEG, player.h): o numero mora so no C.
     @JvmStatic external fun nativeRetomarMinMs(): Int
     @JvmStatic external fun nativeFitPassiva(rede: Long, geracao: Int, origem: String, kbps: IntArray, fimMs: Long)
+    @JvmStatic external fun nativePreparoRede(permite: Boolean)
+    @JvmStatic external fun nativePartidaPermitida(geracao: Int): Boolean
+    @JvmStatic external fun nativePartidaKbps(rede: Long, origem: String): Int
     @JvmStatic external fun nativeAudioPcm(pcm: ShortArray, n: Int, ptsUs: Long)
     @JvmStatic external fun nativeAudioEstado(fmt: Int)
     @JvmStatic external fun nativeAudioSyncDisponivel(): Boolean
@@ -264,6 +267,7 @@ object NvPlayer {
     private var quadroBitmap: Bitmap? = null
     private var quadroTitulo = ""
     private var quadroUrl = ""
+    private var quadroCabecalhos = ""
     private var quadroAte = 0L
     private var quadroPedido = 0
     private var quadroView: ImageView? = null
@@ -281,7 +285,7 @@ object NvPlayer {
     private fun esquecerQuadro() {
         quadroPedido++; esconderQuadro()
         quadroBitmap?.recycle(); quadroBitmap = null
-        quadroTitulo = ""; quadroUrl = ""
+        quadroTitulo = ""; quadroUrl = ""; quadroCabecalhos = ""
     }
     // PixelCopy reads the hardware Surface, not SDL's transparent framebuffer.
     // Never wait for it on exit. One small bitmap and one request, no decoder held.
@@ -289,11 +293,16 @@ object NvPlayer {
         if (acao == 3) return if (quadroVisivel) 1 else 0
         principal.post {
             if (acao == 0) { esquecerQuadro(); return@post }
-            if (acao == 2) { mostrarQuadro(quadroUrl, quadroTitulo); return@post }
+            if (acao == 2) {
+                // A ilha ainda não resolveu a nova fonte. Aguarde a abertura
+                // para mostrar uma imagem que depende de cabeçalhos.
+                if (quadroCabecalhos.isEmpty()) mostrarQuadro(quadroUrl, quadroTitulo, "")
+                return@post
+            }
             if (acao != 1 || !mornoLigado || capturando || tituloAberto.isEmpty() || !quadroVisto) return@post
             val sv = superficie ?: return@post
             if (!sv.holder.surface.isValid) return@post
-            val titulo = tituloAberto; val url = urlAtual; val token = ++quadroPedido
+            val titulo = tituloAberto; val url = urlAtual; val cab = cabAtual; val token = ++quadroPedido
             val b = try { Bitmap.createBitmap(480, (480 * videoH / videoW.coerceAtLeast(1)).coerceIn(1, 480), Bitmap.Config.ARGB_8888) }
                     catch (_: OutOfMemoryError) { return@post }
             capturando = true
@@ -302,6 +311,7 @@ object NvPlayer {
                     capturando = false
                     if (resultado == PixelCopy.SUCCESS && token == quadroPedido && mornoLigado) {
                         quadroBitmap?.recycle(); quadroBitmap = b; quadroTitulo = titulo; quadroUrl = url
+                        quadroCabecalhos = cab
                         quadroAte = SystemClock.elapsedRealtime() + CacheSessao.LIMITE_MS
                     } else b.recycle()
                 }, principal)
@@ -335,10 +345,11 @@ object NvPlayer {
         pronto.await(800, java.util.concurrent.TimeUnit.MILLISECONDS)
         return saida
     }
-    private fun mostrarQuadro(url: String, titulo: String) {
+    private fun mostrarQuadro(url: String, titulo: String, cabecalhos: String) {
         esconderQuadro()
         if (titulo.isEmpty()) return // Home trailer leaves the last title snapshot alone.
-        if (!mornoLigado || SystemClock.elapsedRealtime() >= quadroAte || titulo != quadroTitulo || url != quadroUrl) { esquecerQuadro(); return }
+        if (!mornoLigado || SystemClock.elapsedRealtime() >= quadroAte || titulo != quadroTitulo ||
+            url != quadroUrl || cabecalhos != quadroCabecalhos) { esquecerQuadro(); return }
         val b = quadroBitmap ?: return
         val act = activity ?: return; val c = camada ?: return
         val v = ImageView(act)
@@ -400,7 +411,7 @@ object NvPlayer {
         try { nativeFitPassiva(e.rede, e.geracao, e.origem, e.kbps, e.fimMs) }
         catch (t: UnsatisfiedLinkError) { Log.w(TAG, "passivo sem lib: $t") }
     }
-    private var medidorToken = 0L
+    @Volatile private var medidorToken = 0L
     private fun medirEstado(p: ExoPlayer) {
         val st = p.playbackState
         medidor.estado(medidorToken,
@@ -499,14 +510,37 @@ object NvPlayer {
     private val pedidosPreparo = AtomicInteger()
     @Volatile private var consultaPreparo = ConsultaPreparo(0, 0)
     @Volatile private var preparo: Preparo? = null
+    @Volatile private var redeLivre = 0L
     private const val PREPARO_MAX_US = 5_000_000L
     private const val PREPARO_ESPERA_MS = 30_000L
+
+    // Fio da conectividade. O cancelamento só alcança recursos especulativos,
+    // nunca o vídeo que a pessoa já pediu para ver.
+    internal fun redeParaPreparo(rede: Long) {
+        synchronized(travaPreparo) {
+            if (rede == redeLivre) return
+            val anterior = redeLivre
+            redeLivre = rede
+            if (anterior != 0L) {
+                if (consultaPreparo.token != 0) Log.i(TAG, "[preparo] cancelado motivo=rede")
+                cancelarPreparo(0)
+            }
+            try { nativePreparoRede(rede > 0L) } catch (_: UnsatisfiedLinkError) { redeLivre = 0L }
+        }
+    }
 
     private class CargaPlayer(val minMs: Int, maxMs: Int, val bytes: Int, preparando: Boolean) :
         DefaultLoadControl(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
             minMs, maxMs, 2_500, 5_000, bytes, false, 0, false) {
         @Volatile var adotada = !preparando
         @Volatile var cancelada = false
+        var redeDoPreparo = 0L
+        var partida: PartidaPlayer? = null
+        fun validarRede() {
+            if (cancelada) throw InterruptedIOException("preparation canceled")
+            if (!adotada && (redeDoPreparo == 0L || redeDoPreparo != redeLivre))
+                throw InterruptedIOException("preparation network changed")
+        }
         // At most 1/16 of the heap (1/32 on low-RAM, where the active player
         // and the parallel downloader already press the limit), with the same
         // heap ceiling as normal play.
@@ -518,21 +552,33 @@ object NvPlayer {
             // media, retaining the paused player instead of letting that chunk
             // overrun the preparation budget. Loader cancellation interrupts it.
             while (!adotada && !cancelada && allocator.totalBytesAllocated >= tetoPreparo) {
+                validarRede()
                 try { Thread.sleep(20) }
                 catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw InterruptedIOException("preparation canceled")
                 }
             }
-            if (cancelada) throw InterruptedIOException("preparation canceled")
+            validarRede()
         }
         fun cheio() = allocator.totalBytesAllocated >= tetoPreparo
         override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean =
             if (adotada) super.shouldContinueLoading(parameters)
             else parameters.bufferedDurationUs < PREPARO_MAX_US && allocator.totalBytesAllocated < tetoPreparo
-        override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean =
-            if (adotada) super.shouldStartPlayback(parameters)
-            else parameters.bufferedDurationUs >= 2_500_000L || allocator.totalBytesAllocated >= tetoPreparo
+        override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+            if (!adotada) return parameters.bufferedDurationUs >= 2_500_000L || cheio()
+            if (super.shouldStartPlayback(parameters)) {
+                partida?.encerrar()
+                return true
+            }
+            val inicio = partida ?: return false
+            val antecipar = inicio.antecipar(redeLivre, SystemClock.elapsedRealtime(), thumbnailIncidentAtMs,
+                parameters.bufferedDurationUs, parameters.playWhenReady,
+                parameters.rebuffering || parameters.lastRebufferRealtimeMs != C.TIME_UNSET,
+                parameters.targetLiveOffsetUs != C.TIME_UNSET, parameters.playbackSpeed)
+            if (antecipar) Log.i(TAG, "[player] partida=antecipada buffer_ms=${parameters.bufferedDurationUs / 1000}")
+            return antecipar
+        }
     }
 
     // Adoption keeps the samples already buffered. At its next progressive
@@ -552,6 +598,7 @@ object NvPlayer {
                 return abrirFonte(dataSpec, fabrica)
             }
             private fun abrirFonte(dataSpec: DataSpec, fonte: DataSource.Factory): Long {
+                carga.validarRede()
                 val d = fonte.createDataSource()
                 for (o in ouvintes) d.addTransferListener(o)
                 atual = d
@@ -756,6 +803,7 @@ object NvPlayer {
         // extratores leem): MKV toca sem buscar o Cues no fim do arquivo.
         val semRange = SessaoSemRange()
         var fontePrecarregada: PreloadMediaSource? = null
+        var httpPreparo: HttpPreparo? = null
         var fioPreparo: HandlerThread? = null
         var seletorPreparo: DefaultTrackSelector? = null
         var capacidadesPreparo: androidx.media3.exoplayer.RendererCapabilitiesList? = null
@@ -785,7 +833,7 @@ object NvPlayer {
         }
     }
 
-    private class Preparo(val token: Int, val pedido: Int, val url: String, val cab: String,
+    private class Preparo(val token: Int, val pedido: Int, val rede: Long, val url: String, val cab: String,
                           val inicioMs: Int, val fracao: Int, val buffer: Int, val cacheMb: Int, val proximo: Boolean = false,
                           val idiomaAudio: String = "", val kbps: Int = 0) {
         var recursos: RecursosPlayer? = null
@@ -798,6 +846,7 @@ object NvPlayer {
         @Volatile var duracaoFonteMs = C.TIME_UNSET
         @Volatile var fonteBusca = false
         @Volatile var faixasFonteProntas = false
+        @Volatile var bufferFonteMs = -1L
         var decoderDv = false
         @Volatile var saidaVista = false
         @Volatile var saidaPcm = false
@@ -805,7 +854,7 @@ object NvPlayer {
         @Volatile var saidaTunneling = false
     }
 
-    private fun preparoAtual(s: Preparo) = preparo === s && s.pedido == pedidosPreparo.get()
+    private fun preparoAtual(s: Preparo) = preparo === s && s.pedido == pedidosPreparo.get() && s.rede == redeLivre
     private fun publicarPreparo(s: Preparo, estado: Int) {
         synchronized(travaPreparo) {
             if (preparoAtual(s) && consultaPreparo.token == s.token)
@@ -860,7 +909,10 @@ object NvPlayer {
     private fun enfileirarPreparo(url: String, cabecalhos: String, inicioMs: Int, fracao: Int,
                                  token: Int, buffer: Int, cacheMb: Int, proximo: Boolean, idiomaAudio: String, kbps: Int) {
         if (token <= 0 || url.isEmpty() || limitedNext) return
+        val rede: Long
         val pedido = synchronized(travaPreparo) {
+            rede = redeLivre
+            if (rede == 0L) return
             val n = pedidosPreparo.incrementAndGet()
             consultaPreparo = ConsultaPreparo(token, 1)
             n
@@ -868,7 +920,7 @@ object NvPlayer {
         principal.post {
             if (pedido != pedidosPreparo.get()) return@post
             soltarPreparo()
-            val s = Preparo(token, pedido, url, cabecalhos, inicioMs.coerceAtLeast(0),
+            val s = Preparo(token, pedido, rede, url, cabecalhos, inicioMs.coerceAtLeast(0),
                 if (inicioMs > 0) 0 else fracao.coerceIn(0, 9999), buffer.coerceIn(0, 256), cacheMb.coerceIn(0, 1024), proximo, idiomaAudio, kbps.coerceIn(0, 400_000))
             preparo = s
             prepararMain(s, SystemClock.elapsedRealtime())
@@ -884,12 +936,15 @@ object NvPlayer {
             return
         }
         if (act == null || (!s.proximo && (player != null || liberacoesEmCurso.get() > 0))) {
-            publicarPreparo(s, -1)
+            Log.i(TAG, "[preparo] cancelado motivo=ocupado")
+            publicarPreparo(s, 0)
+            soltarPreparo()
             return
         }
         try {
             val r = criarPlayer(act, s.url, s.cab, s.buffer, s.cacheMb, true, 0, !s.proximo, s.idiomaAudio, kbps = s.kbps)
             s.recursos = r
+            r.carga.redeDoPreparo = s.rede
             if (s.proximo) {
                 prepararFonteProxima(act, s, r)
                 agendarPrazoPreparo(s)
@@ -953,10 +1008,10 @@ object NvPlayer {
             if (s.inicioMs > 0) { p.setMediaItem(item, s.inicioMs.toLong()); s.inicioAceito = true }
             else p.setMediaItem(item)
             p.prepare()
-            Log.i(TAG, "[preparo] iniciado token=${s.token} pos=${s.inicioMs} fracao=${s.fracao}")
+            Log.i(TAG, "[preparo] iniciado tipo=ficha")
             agendarPrazoPreparo(s)
         } catch (e: Exception) {
-            Log.w(TAG, "[preparo] criar: $e")
+            Log.w(TAG, "[preparo] criar: ${e.javaClass.simpleName}")
             publicarPreparo(s, -1)
             soltarPreparo()
         }
@@ -965,7 +1020,8 @@ object NvPlayer {
     private fun agendarPrazoPreparo(s: Preparo) {
         principal.postDelayed({
             if (preparoAtual(s) && consultaPreparo.estado == 1) {
-                publicarPreparo(s, -1)
+                Log.i(TAG, "[preparo] cancelado motivo=prazo")
+                publicarPreparo(s, 0)
                 soltarPreparo()
             }
         }, PREPARO_ESPERA_MS)
@@ -1019,6 +1075,7 @@ object NvPlayer {
             if (s.posicaoFonteMs <= 0L) { s.doInicio = true; return true }
             s.inicioAceito = true
             s.faixasFonteProntas = false
+            s.bufferFonteMs = -1L
             // The preliminary progressive period has read the container. Stop
             // its preload callback first, then create the exact-position period
             // against the same prepared source on an independent handler.
@@ -1040,6 +1097,8 @@ object NvPlayer {
             override fun onContinueLoadingRequested(mediaSource: PreloadMediaSource, bufferedDurationUs: Long): Boolean {
                 if (!preparoAtual(s)) return false
                 val cheio = r.carga.cheio()
+                if (s.faixasFonteProntas && s.fracaoPendente == 0 && bufferedDurationUs >= 0L)
+                    s.bufferFonteMs = bufferedDurationUs / 1000
                 if (s.faixasFonteProntas && s.fracaoPendente == 0 && (bufferedDurationUs >= 2_500_000L || cheio))
                     publicarPreparo(s, 2)
                 return !cheio && bufferedDurationUs < PREPARO_MAX_US
@@ -1066,7 +1125,7 @@ object NvPlayer {
             }
         }
         principal.postDelayed(observar, TIQUE_MS)
-        Log.i(TAG, "[preparo] proximo iniciado token=${s.token} pos=${s.inicioMs} fracao=${s.fracao}")
+        Log.i(TAG, "[preparo] iniciado tipo=proximo")
     }
 
     @JvmStatic fun prepararEstado(token: Int): Int {
@@ -1098,12 +1157,21 @@ object NvPlayer {
             val inicio = inicioMs.coerceAtLeast(0)
             val f = if (inicio > 0) 0 else fracao.coerceIn(0, 9999)
             val r = s?.recursos
-            if (preparoPedido == pedidosPreparo.get() && s != null && r != null && s.token == token &&
-                s.url == url && s.cab == cabecalhos && s.inicioMs == inicio && s.fracao == f &&
-                s.idiomaAudio == idiomaAudio && doadorProximo == null &&
-                r.stereoDownmix == nativeStereoDownmix() &&
-                s.buffer == bufferPreset && s.cacheMb == cacheMbPedido && (!r.construido() || r.p.playerError == null) &&
-                (f == 0 || s.inicioAceito || s.doInicio || s.fracaoPendente > 0)) {
+            val recusa = when {
+                preparoPedido != pedidosPreparo.get() -> "cancelado"
+                s == null || r == null -> "ausente"
+                s.rede != redeLivre -> "rede"
+                s.token != token -> "pedido"
+                s.url != url || s.cab != cabecalhos -> "fonte"
+                s.inicioMs != inicio || s.fracao != f -> "ponto"
+                s.idiomaAudio != idiomaAudio || doadorProximo != null ||
+                    r.stereoDownmix != nativeStereoDownmix() -> "audio"
+                s.buffer != bufferPreset || s.cacheMb != cacheMbPedido -> "configuracao"
+                r.construido() && r.p.playerError != null -> "erro"
+                f != 0 && !s.inicioAceito && !s.doInicio && s.fracaoPendente <= 0 -> "retomada"
+                else -> null
+            }
+            if (recusa == null && s != null && r != null) {
                 preparo = null
                 if (r.construido()) {
                     s.ouvinte?.let { r.p.removeListener(it) }
@@ -1111,6 +1179,7 @@ object NvPlayer {
                 }
                 abrirMain(url, cabecalhos, false, inicio, geracao, pedido, f, preparada = s, pausado = pausado)
             } else {
+                if (token > 0) Log.i(TAG, "[preparo] recusado motivo=$recusa")
                 soltarPreparo()
                 abrirMain(url, cabecalhos, false, inicio, geracao, pedido, f, pausado = pausado)
             }
@@ -1629,7 +1698,8 @@ object NvPlayer {
     // factory stay dormant until this same player becomes the active session.
     private fun criarPlayer(act: Activity, url: String, cabecalhos: String, preset: Int,
                             pedidoCache: Int, preparando: Boolean, geracao: Int, construir: Boolean = true,
-                            idiomaAudio: String = "", titulo: String = "", kbps: Int = kbpsDeclarado): RecursosPlayer {
+                            idiomaAudio: String = "", titulo: String = "", kbps: Int = kbpsDeclarado,
+                            partidaInicial: Boolean = false): RecursosPlayer {
         // Em aparelho de pouca RAM (ActivityManager: isLowRamDevice,
         // memoryClass <= 128 MB ou totalMem <= 3 GiB; a TCL de 2,4 GB tem
         // memoryClass 192 e so cai pelo totalMem)
@@ -1707,9 +1777,21 @@ object NvPlayer {
             val baixa = url.lowercase()
             val adaptativo = baixa.contains(".m3u8") || baixa.contains("m3u8?") ||
                 isMpdUri(url)
+            val progressivo = !adaptativo && !limited && ParaleloDataSource.serve(Uri.parse(url))
+            val epoca = redeLivre
+            if (PartidaPlayer.elegivel(epoca, kbps, auto = preset == 0,
+                    vod = partidaInicial && !preparando && !live && titulo.isNotEmpty(),
+                    progressivo = progressivo, poucaRam = poucaRam || totalMem <= 0L, limitada = limited)) {
+                r.carga.partida = PartidaPlayer(epoca, kbps, autorizar = {
+                    epoca == redeLivre &&
+                        try { nativePartidaPermitida(geracao) } catch (_: UnsatisfiedLinkError) { false }
+                }) { rede, origem ->
+                    try { nativePartidaKbps(rede, origem) } catch (_: UnsatisfiedLinkError) { 0 }
+                }
+            }
             // Cache off or not applicable for a VOD: whatever was kept is stale.
             if (pedidoCache <= 0 || limited) { r.cacheEstado = CacheSessao.DESLIGADO; if (titulo.isNotEmpty()) CacheMidia.descartar("setting off") }
-            else if (adaptativo || !ParaleloDataSource.serve(Uri.parse(url))) {
+            else if (!progressivo) {
                 r.cacheEstado = CacheSessao.NAO_SE_APLICA
                 if (titulo.isNotEmpty()) CacheMidia.descartar("not progressive")
             } else {
@@ -1724,17 +1806,39 @@ object NvPlayer {
                     }
                 }
                 // WARM RESUME: the same title and source reuse the downloaded part.
-                val guardado = if (titulo.isNotEmpty()) CacheMidia.pegar(titulo, url.substringBefore('#'), pedidoCache, aoFalhar) else null
+                val guardado = if (titulo.isNotEmpty())
+                    CacheMidia.pegar(titulo, url.substringBefore('#'), pedidoCache, cabecalhos, aoFalhar) else null
+                // Mesmo um prefixo parcial em disco pode parecer 1,5 s de
+                // rede rápida quando finalmente chega a resposta da lacuna.
+                if (guardado != null) r.carga.partida?.encerrar()
                 val (c, estado) = if (guardado != null) guardado to CacheSessao.ATIVO
                                   else CacheMidia.criar(act.cacheDir, pedidoCache, aoFalhar)
                 r.cache = c; r.cacheEstado = estado
             }
             r.rede = { token ->
                 val rede: DataSource.Factory = if (limited || live) serialHttp
-                    else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.semRange)
+                    else ParaleloDataSource.Factory(ua, props, http, medidor, token, r.semRange,
+                        canEase = { token == medidorToken && thumbnailHeadroom(20_000L) == ThumbnailHeadroom.READY &&
+                            thumbnailBufferStable && thumbnailBufferMs >= 20_000L },
+                        onOrigin = { origem ->
+                            if (token == medidorToken)
+                                r.carga.partida?.resposta(origem, SystemClock.elapsedRealtime())
+                        })
                 r.cache?.fabrica(rede) ?: rede
             }
-            val origemPreparo = r.cache?.fabrica(serialHttp) ?: serialHttp
+            val origemPreparo = if (preparando) {
+                val origem = HttpPreparo(serialHttp, MediaHttpBudget::tryAcquirePreload) {
+                    synchronized(travaPreparo) {
+                        val s = preparo
+                        if (s != null && s.recursos === r && preparoAtual(s)) {
+                            Log.i(TAG, "[preparo] cancelado motivo=conexoes")
+                            cancelarPreparo(s.token)
+                        }
+                    }
+                }
+                r.httpPreparo = origem
+                r.cache?.fabrica(origem) ?: origem
+            } else serialHttp
             val token = if (preparando) 0L else medidor.sessao(geracao).also { medidorToken = it }
             val network = if (preparando) origemPreparo else r.rede(token)
             r.origem = OrigemPlayer(network, r.carga)
@@ -1875,15 +1979,28 @@ object NvPlayer {
             val ms = SystemClock.elapsedRealtime() - espera
             if (liberacoesEmCurso.get() > 0 && (limitedNext || limitedSession || ms < 3000)) {
                 principal.postDelayed({
-                    abrirMain(url, cabecalhos, reabrindo, inicioMs, geracao, pedido, fracao, espera, preparada)
+                    abrirMain(url, cabecalhos, reabrindo, inicioMs, geracao, pedido, fracao, espera, preparada, pausado)
                 }, 25)
                 return
             }
             Log.i(TAG, "[player] esperou o release anterior $ms ms (pendentes=${liberacoesEmCurso.get()})")
         }
+        // A rota ou o orçamento de conexões podem mudar durante o release.
+        val recusa = when {
+            preparada == null -> null
+            preparada.rede != redeLivre -> "rede"
+            preparada.recursos?.httpPreparo?.adotar() == false -> "conexoes"
+            else -> null
+        }
+        if (preparada != null && recusa != null) {
+            Log.i(TAG, "[preparo] recusado motivo=$recusa")
+            preparada.recursos?.let { soltarRecursosPreparo(it) }
+            abrirMain(url, cabecalhos, reabrindo, inicioMs, geracao, pedido, fracao, espera, pausado = pausado)
+            return
+        }
         limitedSession = limitedNext
         novaSuperficie(act)
-        mostrarQuadro(url, tituloPedido)
+        mostrarQuadro(url, tituloPedido, cabecalhos)
         pedidoAtivo = pedido
         hdrRecriadoPara = ""; quadroVisto = false
         recriando = false; recriaAgendada = false; recuperouSuperficie = false; estavelEmitido = false
@@ -1905,12 +2022,28 @@ object NvPlayer {
             val titulo = tituloPedido
             tituloAberto = ""
             afrTitulo = titulo
-            val r = preparada?.recursos ?: criarPlayer(act, url, cabecalhos, bufferPreset, cacheMbPedido, false, geracao, titulo = titulo)
+            val r = preparada?.recursos ?: criarPlayer(act, url, cabecalhos, bufferPreset, cacheMbPedido, false,
+                geracao, titulo = titulo, partidaInicial = !reabrindo && !pausaPedida &&
+                    doadorDaAbertura == null && inicioMs == 0 && fracao == 0)
             r.sessaoAdotada = minha
             if (preparada != null) {
+                // O teto em bytes pode ser atingido antes de 2,5 s. Registrar
+                // apenas a duração observada no ponto que o Play vai aproveitar.
+                val bufferMs = when {
+                    preparada.fracaoPendente > 0 || (inicioMs > 0 && !preparada.inicioAceito) -> -1L
+                    preparada.proximo -> preparada.bufferFonteMs
+                    else -> r.p.totalBufferedDuration
+                }
+                val tipo = if (preparada.proximo) "proximo" else "ficha"
+                val motivo = when {
+                    bufferMs >= 2_500 -> "duracao"
+                    r.carga.cheio() -> "teto"
+                    else -> "parcial"
+                }
                 medidorToken = medidor.sessao(geracao)
                 r.promover(medidorToken)
                 if (!r.construido()) construirPlayer(act, r)
+                Log.i(TAG, "[preparo] adotado tipo=$tipo motivo=$motivo buffer_ms=$bufferMs")
             }
             val p = r.p
             recursosAtuais = r
@@ -2006,7 +2139,6 @@ object NvPlayer {
                 p.playWhenReady = !pausaPedida
                 if (pausaPedida) ev(EV_PAUSADO)
                 p.prepare()
-                Log.i(TAG, "[preparo] proximo adotado token=${preparada.token} pos=${preparada.posicaoFonteMs}")
             } else {
                 // Transfer timeline/resume state before publishing READY. No new
                 // media item, prepare or initial request on this adoption path.
@@ -2018,7 +2150,6 @@ object NvPlayer {
                 ouv.onPlaybackStateChanged(p.playbackState)
                 p.playWhenReady = !pausaPedida
                 if (pausaPedida) ev(EV_PAUSADO)
-                Log.i(TAG, "[preparo] adotado token=${preparada.token} estado=${p.playbackState}")
             }
             principal.postDelayed(tique(minha), TIQUE_MS)
         } catch (e: Exception) {
@@ -2097,7 +2228,10 @@ object NvPlayer {
         // F07: the session cache goes with its player (released and deleted
         // off the main thread, after the canceled loaders unwind).
         // WARM RESUME: a healthy cache of a known title is kept for the next open.
-        cacheMidia?.let { if (mornoLigado && tituloAberto.isNotEmpty()) CacheMidia.guardar(it, tituloAberto, chaveAberta) else it.liberar() }
+        cacheMidia?.let {
+            if (mornoLigado && tituloAberto.isNotEmpty()) CacheMidia.guardar(it, tituloAberto, chaveAberta, cabAtual)
+            else it.liberar()
+        }
         cacheMidia = null
         tituloAberto = ""
         cacheEstado = CacheSessao.DESLIGADO
@@ -2657,7 +2791,10 @@ object NvPlayer {
             // Not every BUFFERING is trouble (06/11/2026 Rick and Morty): the first fill and the fill after a seek
             // (the automatic intro skip) each blocked FAST thumbnail pacing for 15 s, ~5-7 s of a ~16-20 s run.
             // Real rebuffers, errors and audio underruns still count.
-            if (state == Player.STATE_READY) prontoUmaVez = true
+            if (state == Player.STATE_READY) {
+                prontoUmaVez = true
+                recursosAtuais?.carga?.partida?.encerrar()
+            }
             if (state == Player.STATE_BUFFERING && prontoUmaVez &&
                 SystemClock.elapsedRealtime() - seekEm > SEEK_FILL_MS) { thumbnailIncidentCause = "rebuffer"; thumbnailIncidentAtMs = SystemClock.elapsedRealtime() }
             when (state) {
@@ -2735,8 +2872,10 @@ object NvPlayer {
                                              newPosition: Player.PositionInfo, reason: Int) {
             if (!atual(minha)) return
             val p = player ?: return
-            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT)
+            if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT) {
+                recursosAtuais?.carga?.partida?.encerrar()
                 seekEm = SystemClock.elapsedRealtime()
+            }
             if (!p.isCurrentMediaItemLive) {
                 Log.i(TAG, "[seek-audit] discontinuity id=$seekAuditId session=$minha reason=$reason oldMs=${oldPosition.positionMs} newMs=${newPosition.positionMs} state=${p.playbackState}")
                 return

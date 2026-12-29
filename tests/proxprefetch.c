@@ -68,23 +68,27 @@ void player_episodio_atual(int *t, int *e) { *t = atualT; *e = atualE; }
 int player_velocidade_efetiva(void) { return velocidade; }
 void player_aprender_creditos(void) {}
 int ajustes_fonte_preparar(void) { return preparar; }
-// This fixture exercises metadata prefetch with native video preparation off.
-int ajustes_fonte_precarregar(void) { return 0; }
+// A janela de video usa um controlador simulado. O de metadados e real.
+static int videoLigado, agendados, renovados;
+int ajustes_fonte_precarregar(void) { return videoLigado; }
 int ajustes_fonte_manual(void) { return 0; }
 int proximopreparo_agendar(int c, int t, int e, const char *atual, const char *alvo,
                           const FontecacheEscopo *escopo) {
   (void)c; (void)t; (void)e; (void)atual; (void)alvo; (void)escopo;
-  assert(!"native video preparation is disabled"); return 0;
+  assert(videoLigado && !strcmp(atual, "tt42:1:1") && !strcmp(alvo, "tt42:1:2"));
+  agendados++; return 1;
 }
 void proximopreparo_passo(const char *atual) { (void)atual; }
 static int cancelamentos556;
 void proximopreparo_cancelar(void) { cancelamentos556++; }
 int proximopreparo_renovar(const char *atual, const char *alvo) {
   (void)atual; (void)alvo;
-  assert(!"native video preparation is disabled"); return 0;
+  assert(videoLigado && !strcmp(atual, "tt42:1:1") && !strcmp(alvo, "tt42:1:2"));
+  renovados++; return 1;
 }
 int ajustes_proximo_auto(void) { return 1; }
-int ajustes_proximo_contagem(void) { return 5; }
+static int contagem = 5;
+int ajustes_proximo_contagem(void) { return contagem; }
 double video_creditos(void) { return credito; }
 // A regra temporal real e exercitada tambem em tests/posplay.sh.
 int player_janela_proximo(double antecedencia) {
@@ -248,6 +252,31 @@ int main(void) {
   }
   listaAddon();
   const char *caso = getenv("R2_CASO");
+  if (!caso) {
+    videoLigado = 1; credito = 1050;
+    for (velocidade = 50; velocidade <= 200; velocidade *= 2) {
+      iniciar(); agendados = renovados = 0;
+      quadro(credito - 60 * velocidade / 100.0, 1);
+      quadro(credito - 11 * velocidade / 100.0, 1);
+      assert(agendados == 1 && !renovados);
+      quadro(credito - 10 * velocidade / 100.0, 1);
+      quadro(credito - 1, 1);
+      assert(agendados == 1 && renovados == 1);
+    }
+    videoLigado = 0; velocidade = 100;
+    puts("PASS video: renovacao unica antes do cartao, inclusive creditos longos");
+    iniciar(); contagem = 60; antes = pedidos;
+    quadro(1040, 1); esperarFim(); assert(cacheProximo() == 2);
+    atomic_fetch_add(&relogio, 10000); quadro(1050, 1);
+    atomic_fetch_add(&relogio, 49000); quadro(1099, 1); esperarFim();
+    assert(!cacheProximo() && pedidos == antes + 1);
+    atomic_fetch_add(&relogio, 1000); quadro(1100, 1); esperarFim();
+    assert(cacheProximo() == 2 && pedidos == antes + 2);
+    atomic_fetch_add(&relogio, 10000); quadro(1110, 1);
+    assert(posplay_pediu_episodio(NULL, NULL) && cacheProximo() == 2 && pedidos == antes + 2);
+    contagem = 5; credito = 0;
+    puts("PASS metadados: contagem de 60 s renova uma vez a 10 s de Next, longe do fim fisico");
+  }
   if (!caso || !strcmp(caso, "ttl")) testarContagem();
   if (!caso || !strcmp(caso, "extras")) testarExtras();
   if (caso) { addons_encerrar(); free(listaAtiva); return 0; }

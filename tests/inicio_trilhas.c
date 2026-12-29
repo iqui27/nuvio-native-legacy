@@ -6,6 +6,7 @@
 
 static int audios, legendas, prontoTeste, tocouTeste, dvTeste;
 static int proximaBoa = 1, falhas;
+static unsigned geracao = 1;
 static double bufferTeste;
 #define CHECK(c) do { if (!(c)) { printf("FALHOU %d: %s\n", __LINE__, #c); falhas++; } } while (0)
 
@@ -18,7 +19,11 @@ int video_n_audio(void) { return audios; }
 int video_n_legenda(void) { return legendas; }
 int stream_atual(void) { return 0; }
 int stream_n(void) { return 2; }
+unsigned stream_lista_geracao(void) { return geracao; }
 int stream_proxima_sem_perda(int i) { (void)i; return proximaBoa; }
+int stream_falha_proxima_sem_perda(const FonteFalhaSessao *s, unsigned g) {
+  (void)s; (void)g; return 0;
+}
 int ajustes_fonte_repor(void) { return 1; }
 const Stream *stream_item(int i) { (void)i; return NULL; }
 uint64_t badges_bit(const char *id) { (void)id; return 0; }
@@ -30,6 +35,13 @@ int main(void) {
   CHECK(!aberturaVencida(14000));
   CHECK(!aberturaVencida(15000));
   CHECK(aberturaVencida(15004)); // fonte realmente muda: continua no curto
+  // Mesmo índice e quantidade em outro título não reutilizam a decisão.
+  proximaBoa = 0; geracao++;
+  CHECK(!aberturaVencida(15004));
+  proximaBoa = 1; geracao++;
+  fonteFalha = (FonteFalhaSessao *)&geracao;
+  CHECK(!aberturaVencida(15004)); // a rota da política não confirmou a qualidade
+  fonteFalha = NULL; geracao++;
 
   audios = 4; legendas = 4; // trilhas publicadas aos 14 s, nenhum quadro/buffer
   CHECK(!aberturaVencida(14000));

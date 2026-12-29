@@ -77,6 +77,26 @@ int main(void) {
     assert(!fontefiltro_permite(&excluded, &g.filtro));
   }
   puts("ok sobrevive ao arranque, campos intactos");
+  { // Entregar a resposta velha so depois da mudanca de perfil.
+    Pedido *tardio = calloc(1, sizeof *tardio); assert(tardio);
+    tardio->geracao = confGeracao;
+    confEstado = FV_CONFERINDO;
+    fontevolta_esquecer("troca de perfil");
+    conferir(tardio);
+    assert(fontevolta_conferencia() == FV_NADA);
+    assert(fontevolta_pegar("tt9:1:1", "conta-a", 1, t0, &g));
+  }
+  { // Um cabecalho truncado nao pode seguir para a sonda nem para o video.
+    char *cab = strstr(disco, "Referer:");
+    assert(cab && strlen(disco) + 512 < sizeof disco);
+    memmove(cab + 512, cab, strlen(cab) + 1); memset(cab, 'x', 512);
+    arranqueFrio();
+    assert(!fontevolta_pegar("tt9:1:1", "conta-a", 1, t0, &g));
+    assert(fontevolta_pegar("tt9:1:2", "conta-a", 1, t0, &g));
+    memmove(cab, cab + 512, strlen(cab + 512) + 1);
+    arranqueFrio();
+    assert(fontevolta_pegar("tt9:1:1", "conta-a", 1, t0, &g));
+  }
 
   // O audio de outra fonte vai junto, sobrevive ao arranque e sai quando a
   // sessao seguinte tocou o audio do proprio arquivo.

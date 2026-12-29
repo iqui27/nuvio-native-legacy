@@ -23,7 +23,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then
   export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:abort_on_error=1}"
 fi
 renomes=()
-for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual; do
+for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos pos_amostra duracao url_atual; do
   renomes+=("-Dvideo_$nome=nv_base_video_$nome")
 done
 mkdir -p "$dir/objs"
@@ -44,5 +44,29 @@ for plat in ANDROID WEBOS; do
   cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_$plat -c src/player.c -o "$dir/player-$plat.o"
   cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_$plat "$dir/objs"/*.o tests/player_android_p8.c tests/player_android_coto.c \
     "$dir/player-$plat.o" "$dir/video.o" -o "$dir/test-$plat" "${libs[@]}"
-  "$dir/test-$plat"
+  "$dir/test-$plat" | tee "$dir/$plat.log"
+  # O primeiro quadro do pedido Next veio da segunda tentativa. A CTA
+  # Continuar, já confirmada, não pode disparar a pergunta do Play comum.
+  python3 -B - "$dir/$plat.log" <<'PYTEST'
+from pathlib import Path
+import re
+import sys
+events = {}
+for line in Path(sys.argv[1]).read_text(errors="replace").splitlines():
+    match = re.search(r"\[play-qoe\] id=(\d+) tentativa=(\d+) evento=(\w+)", line)
+    if match:
+        key, attempt, event = match.groups()
+        events.setdefault(key, []).append((int(attempt), event))
+def by_kind(kind):
+    sessions = [v for v in events.values() if (0, kind) in v]
+    assert len(sessions) == 1, (kind, sessions)
+    return sessions[0]
+resume = by_kind("retomar")
+assert (1, "pergunta") not in resume and (1, "quadro") in resume, resume
+nxt = by_kind("proximo")
+assert (1, "erro") in nxt and (2, "quadro") in nxt, nxt
+assert not any(k == 1 and e in ("quadro", "estimado", "confirmado") for k, e in nxt), nxt
+assert sum(e == "quadro" for _, e in nxt) == 1, nxt
+assert any((1, "pergunta") in v for v in events.values())
+PYTEST
 done

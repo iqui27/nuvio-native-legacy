@@ -7,6 +7,7 @@
 // quem abre o canal e app.c, pelo pedido de canallista_pediu.
 #ifndef NV_CANALLISTA_H
 #define NV_CANALLISTA_H
+#include "addonurl.h"
 #include <SDL2/SDL.h>
 #include "catalogo.h"
 #include "aovivo.h"
@@ -19,7 +20,7 @@ enum {
   CL_P_FICAR,     // escolhido: abre se ainda nao toca e a origem vira o ultimo canal
   CL_P_VOLTAR     // devolve a origem
 };
-typedef struct { int tipo, comOk; CatItem item; char origemId[80], origemNome[140], origemBase[600]; } CanalListaPedido;
+typedef struct { int tipo, comOk; CatItem item; char origemId[80], origemNome[140], origemBase[NV_ADDON_URL_MAX]; } CanalListaPedido;
 
 int  canallista_abrir(void);              // 0 = guia ainda sem lista
 int  canallista_zap(int dir);             // CH+/CH- e segurar CIMA/BAIXO; 0 = use o zap antigo

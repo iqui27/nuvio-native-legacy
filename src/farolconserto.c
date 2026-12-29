@@ -173,9 +173,10 @@ int farol_conserto_acao_automatica(int acao) {
     case FAROL_A_RECONECTAR_REDE:
     case FAROL_A_LIMPAR_CACHE:
     case FAROL_A_BUFFER_MAIOR:
-    case FAROL_A_DESLIGAR_HDR:
     case FAROL_A_ISOLAR_ADDON:
       return 1;
+    // Desligar HDR reduz a qualidade da própria fonte e exige ação manual.
+    case FAROL_A_DESLIGAR_HDR:
     default:
       return 0;
   }

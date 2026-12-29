@@ -30,6 +30,10 @@ static void desc_episodios(int i, int t) { assert(i == aberta); pediuEps++; pedi
 static void farolPendCancelar(void) {}
 static int cwEspera, cwTocarT, cwTocarE, cwRewatch;
 static CatItem cwEsperaItem;
+static void cwCancelar(void) {
+  cwEspera = cwTocarT = cwTocarE = 0;
+  cwRewatch = -1;
+}
 static Uint32 cwEsperaDesde, agora = 1000;
 #define CW_ESPERA_MS 15000u
 static void detail_pedir_reproduzir(void) { tocou = 1; }

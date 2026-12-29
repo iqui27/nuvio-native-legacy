@@ -56,9 +56,10 @@ static int rep; static Uint32 ultTecla;
 static int prazo; static Uint32 prazoEm;
 static Uint32 imagens[3]; static int nImagens;
 static int pausaPedida, falhou = -1;       // provedor pediu pausa; canal que nao abriu
-static char espiado[80];                   // id que a lista pos no ar
+static char espiado[80], espiadoBase[NV_ADDON_URL_MAX];                   // id que a lista pos no ar
 static CanalListaPedido pedido;
-static char origemId[80], origemNome[140], origemBase[600];
+static char basePedida[NV_ADDON_URL_MAX];
+static char origemId[80], origemNome[140], origemBase[NV_ADDON_URL_MAX];
 static AoVivoGesto okGesto;
 static int rec[CL_REC_MAX], nRec, focoRec, focoOpc, recUltimo;
 static char vistoId[80]; static Uint32 vistoDesde; static int vistoFeito;
@@ -102,10 +103,17 @@ static int nCatsTela(void) { return nCats + 2; }
 static const char *catNome(int i) {
   return i == 0 ? i18n("Todos") : i == 1 ? i18n("Favoritos") : guia_lista_categoria_nome(cats[i - 2]);
 }
-static int acharNaLista(const char *id) {
+static const char *baseNoAr(void) { return guia_canal_origem_no_ar(player_id_canal()); }
+static int mesmoCanal(const char *id, const char *base, const char *alvo, const char *origem) {
+  return !strcmp(id, alvo) && (!origem || !*origem || (base && !strcmp(base, origem)));
+}
+static int saiuDaOrigem(void) {
+  return !mesmoCanal(espiado, espiadoBase, guia_canal_grupo_id(origemId), origemBase);
+}
+static int acharNaLista(const char *id, const char *base) {
   GuiaListaCanal c;
   int i;
-  for (i = 0; i < nLista; i++) if (guia_lista_canal(lista[i], &c) && !strcmp(c.id, id)) return i;
+  for (i = 0; i < nLista; i++) if (guia_lista_canal(lista[i], &c) && mesmoCanal(c.id, c.base, id, base)) return i;
   return -1;
 }
 static void montar(void) {
@@ -116,7 +124,7 @@ static void montar(void) {
 // A lista do guia foi republicada: os indices mudaram, o canal em foco nao.
 static int revisar(void) {
   unsigned r = guia_lista_revisao();
-  static char focado[80];
+  static char focado[80], focadoBase[NV_ADDON_URL_MAX];
   GuiaListaCanal c;
   int i;
   if (!r) return 0;
@@ -126,24 +134,28 @@ static int revisar(void) {
     nCats = guia_lista_categorias(cats, capCats);
     if (cat < 0 || cat >= nCatsTela()) cat = 0;
     montar();
-    i = focado[0] ? acharNaLista(focado) : -1;
+    i = focado[0] ? acharNaLista(focado, focadoBase) : -1;
     if (i >= 0) foco = i;
     falhou = -1;
     if (modo == M_RECENTES || modo == M_OPCOES) canallista_fechar();
   }
   if (foco >= nLista) foco = nLista ? nLista - 1 : 0;
   focado[0] = 0;
-  if (nLista && guia_lista_canal(lista[foco], &c)) snprintf(focado, sizeof focado, "%s", c.id);
+  if (nLista && guia_lista_canal(lista[foco], &c)) {
+    snprintf(focado, sizeof focado, "%s", c.id);
+    snprintf(focadoBase, sizeof focadoBase, "%s", c.base);
+  }
   return 1;
 }
 
 static void guardarOrigem(void) {
   snprintf(origemId, sizeof origemId, "%s", player_id_canal());
   snprintf(origemNome, sizeof origemNome, "%s", player_titulo_canal());
-  snprintf(origemBase, sizeof origemBase, "%s", guia_canal_origem());
+  snprintf(origemBase, sizeof origemBase, "%s", baseNoAr());
 }
 static void pedir(int tipo, int comOk) {
   pedido.tipo = tipo; pedido.comOk = comOk;
+  snprintf(basePedida, sizeof basePedida, "%s", guia_canal_origem());
   snprintf(pedido.origemId, sizeof pedido.origemId, "%s", origemId);
   snprintf(pedido.origemNome, sizeof pedido.origemNome, "%s", origemNome);
   snprintf(pedido.origemBase, sizeof pedido.origemBase, "%s", origemBase);
@@ -151,6 +163,12 @@ static void pedir(int tipo, int comOk) {
 int canallista_pediu(CanalListaPedido *p) {
   if (!pedido.tipo) return 0;
   *p = pedido; pedido.tipo = CL_P_NADA;
+  // O app pode esperar o fim da consulta anterior para consumir este pedido.
+  // Se outra linha mudou a origem, reconfirme o canal exato antes da troca.
+  if (strcmp(basePedida, guia_canal_origem())) {
+    if (!guia_item_do_canal(pedido.item.imdb, pedido.item.titulo, basePedida, &p->item) ||
+        strcmp(pedido.item.imdb, p->item.imdb) || strcmp(basePedida, guia_canal_origem())) return 0;
+  }
   return 1;
 }
 
@@ -160,8 +178,8 @@ static int preparar(void) {
   if (!player_id_canal()[0] || !revisar()) return 0;
   cat = cat < 0 ? 0 : cat;
   montar();
-  i = acharNaLista(idNoAr());
-  if (i < 0 && cat) { cat = 0; montar(); i = acharNaLista(idNoAr()); }
+  i = acharNaLista(idNoAr(), baseNoAr());
+  if (i < 0 && cat) { cat = 0; montar(); i = acharNaLista(idNoAr(), baseNoAr()); }
   if (!nLista) return 0;
   foco = i < 0 ? 0 : i; focoAnt = -1; focoT = 1.0f;
   rolo = fmaxf(0.0f, fminf((float)foco - 3.0f, (float)(nLista - CL_NLIN))) * CL_LIN;
@@ -170,6 +188,7 @@ static int preparar(void) {
   falhou = -1; pausaPedida = 0; ultTecla = 0;
   guardarOrigem();
   snprintf(espiado, sizeof espiado, "%s", idNoAr());
+  snprintf(espiadoBase, sizeof espiadoBase, "%s", origemBase);
   return i >= 0 ? 2 : 1;
 }
 int canallista_abrir(void) {
@@ -181,7 +200,7 @@ int canallista_abrir(void) {
 int canallista_abrir_em(const char *id) {
   int i;
   if (!canallista_abrir()) return 0;
-  i = acharNaLista(guia_canal_grupo_id(id));
+  i = acharNaLista(guia_canal_grupo_id(id), guia_canal_origem_no_ar(id));
   if (i >= 0 && i != foco) {
     foco = i;
     rolo = fmaxf(0.0f, fminf((float)foco - 3.0f, (float)(nLista - CL_NLIN))) * CL_LIN;
@@ -201,13 +220,13 @@ int canallista_recentes(void) {
     for (i = 0; i < n && nRec < CL_REC_MAX; i++) {
       int fixo, noAr;
       if (!guia_lista_canal(t[i], &c)) continue;
-      fixo = guia_recente_fixo(c.id); noAr = !strcmp(c.id, idNoAr());
+      fixo = guia_recente_fixo(c.id); noAr = mesmoCanal(c.id, c.base, idNoAr(), baseNoAr());
       if (fixo != (k == 0) || (noAr && !fixo)) continue;
       rec[nRec++] = t[i];
     }
   // O ultimo canal: o mais novo do historico que nao e o do ar.
   for (i = 0; i < n && recUltimo < 0; i++)
-    if (guia_lista_canal(t[i], &c) && strcmp(c.id, idNoAr()))
+    if (guia_lista_canal(t[i], &c) && !mesmoCanal(c.id, c.base, idNoAr(), baseNoAr()))
       for (k = 0; k < nRec; k++) if (rec[k] == t[i]) { recUltimo = k; break; }
   if (recUltimo > 0) focoRec = recUltimo;
   modoIr(M_RECENTES);
@@ -216,7 +235,7 @@ int canallista_recentes(void) {
 
 // --- escolher ------------------------------------------------------------------------
 static void desistir(void) {
-  if (strcmp(espiado, guia_canal_grupo_id(origemId)) && guia_item_do_canal(origemId, origemNome, origemBase, &pedido.item))
+  if (saiuDaOrigem() && guia_item_do_canal(origemId, origemNome, origemBase, &pedido.item))
     pedir(CL_P_VOLTAR, 0);
   canallista_fechar();
 }
@@ -251,15 +270,16 @@ static void espiar(Uint32 agora) {
     avisar("aj_pause", i18n("OK abre o canal"));
     return;
   }
-  if (strcmp(c.id, espiado) && guia_lista_item(lista[foco], &pedido.item)) {
+  if (!mesmoCanal(c.id, c.base, espiado, espiadoBase) && guia_lista_item(lista[foco], &pedido.item)) {
     snprintf(espiado, sizeof espiado, "%s", c.id);
+    snprintf(espiadoBase, sizeof espiadoBase, "%s", c.base);
     memmove(&imagens[1], &imagens[0], sizeof imagens - sizeof imagens[0]);
     imagens[0] = agora; if (nImagens < 3) nImagens++;
     falhou = -1;
     pedir(CL_P_ESPIAR, 0);
   }
   if (curta) { prazoEmMs(PZ_SAIR, CL_FECHA_MS); return; }
-  if (strcmp(c.id, guia_canal_grupo_id(origemId))) {
+  if (!mesmoCanal(c.id, c.base, guia_canal_grupo_id(origemId), origemBase)) {
     snprintf(avisoTxt, sizeof avisoTxt, "%s", i18n("Voltar devolve"));
     avisar("aj_rotate-ccw", origemNome);
   } else aviso = NULL;
@@ -373,7 +393,7 @@ static void catTrocar(int nova) {
   int i;
   if (nova < 0 || nova >= nCatsTela() || nova == cat) return;
   cat = nova; montar();
-  i = acharNaLista(espiado);
+  i = acharNaLista(espiado, espiadoBase);
   foco = i < 0 ? 0 : i; focoT = 1.0f;
   rolo = fmaxf(0.0f, fminf((float)foco - 3.0f, (float)(nLista - CL_NLIN))) * CL_LIN;
 }
@@ -476,8 +496,8 @@ int canallista_evento(const SDL_Event *e) {
     if (k == SDLK_RIGHT) return 1;
   }
   // Numero, Guia, cores: valem no canal que esta na tela, com a lista fora.
-  if (modo == M_LISTA && strcmp(espiado, guia_canal_grupo_id(origemId))) {
-    int i = acharNaLista(espiado);
+  if (modo == M_LISTA && saiuDaOrigem()) {
+    int i = acharNaLista(espiado, espiadoBase);
     if (i >= 0) { foco = i; ficar(0); return 0; }
   }
   canallista_fechar();
@@ -579,14 +599,14 @@ void canallista_passo(float dt, Uint32 agora) {
     roloCat = red ? ac : anim_mola(roloCat, ac, dt, 16.0f); }
   avisoA = red ? (aviso ? 1.0f : 0.0f) : anim_rampa(avisoA, aviso ? 1.0f : 0.0f, dt, 180.0f);
   // O canal espiado nao abriu.
-  if (nLista && strcmp(espiado, guia_canal_grupo_id(origemId)) && !strcmp(espiado, idNoAr())) {
+  if (nLista && saiuDaOrigem() && mesmoCanal(espiado, espiadoBase, idNoAr(), baseNoAr())) {
     int r = player_canal_recusa();
     if (r == 2 && !pausaPedida) {
       pausaPedida = 1;
       printf("[livetv] provedor pediu pausa: a lista para de espiar\n"); fflush(stdout);
       if (!curta) { snprintf(avisoTxt, sizeof avisoTxt, "%s", i18n("O provedor pediu uma pausa.")); avisar("aj_pause", i18n("OK abre o canal")); }
     }
-    if (r) falhou = acharNaLista(espiado);
+    if (r) falhou = acharNaLista(espiado, espiadoBase);
   }
   if (prazo && (Sint32)(agora - prazoEm) >= 0) {
     int p = prazo;
@@ -672,7 +692,7 @@ static void linhaCanal(int i, float x, float y, float w, float h, float f, time_
     txFoco(txt_papel_vod(19, 600), n, f, 0.66f, x + w - 18.0f - wNum, y + 12.0f, 200.0f, a);
     wNum += 14.0f;
   }
-  { int noAr = !strcmp(c.id, guia_canal_grupo_id(origemId));
+  { int noAr = mesmoCanal(c.id, c.base, guia_canal_grupo_id(origemId), origemBase);
     const char *sel = i18n("Assistindo");
     float ws = noAr ? (float)txt_largura(txt_papel_vod(16, 600), sel) + 18.0f + 12.0f : 0.0f;
     if (c.favorito) ws += 28.0f;
@@ -849,7 +869,7 @@ static void direitaDesenhar(int m, float a) {
     if (!guia_lista_canal(rec[i], &c)) continue;
     tem = guia_programa_agora(c.id, time(NULL), &p) && p.titulo;
     if (i == recUltimo) snprintf(q, sizeof q, "%s", i18n("último canal"));
-    else if (!strcmp(c.id, idNoAr())) snprintf(q, sizeof q, "%s", i18n("Assistindo"));
+    else if (mesmoCanal(c.id, c.base, idNoAr(), baseNoAr())) snprintf(q, sizeof q, "%s", i18n("Assistindo"));
     else quando(q, sizeof q, guia_recente_quando(c.id));
     if (tem) snprintf(s, sizeof s, "%s \xc2\xb7 %s", c.nome, q); else snprintf(s, sizeof s, "%s", q);
     linhaDir(i, i == focoRec, &c, NULL, tem ? p.titulo : c.nome, s, guia_recente_fixo(c.id), e);
@@ -931,11 +951,12 @@ static void faixaDesenhar(float a) {
   float e = anim_saida(a), x = 224.0f, y = 12.0f * (1.0f - e);
   time_t t = time(NULL);
   int i;
-  static int idx = -1; static char idxId[80]; static unsigned rev;
-  if (strcmp(idxId, idNoAr()) || rev != guia_lista_revisao()) {
+  static int idx = -1; static char idxId[80], idxBase[NV_ADDON_URL_MAX]; static unsigned rev;
+  if (strcmp(idxId, idNoAr()) || strcmp(idxBase, baseNoAr()) || rev != guia_lista_revisao()) {
     rev = guia_lista_revisao(); idx = -1;
     snprintf(idxId, sizeof idxId, "%s", idNoAr());
-    for (i = 0; i < guia_lista_total(); i++) if (guia_lista_canal(i, &c) && !strcmp(c.id, idxId)) { idx = i; break; }
+    snprintf(idxBase, sizeof idxBase, "%s", baseNoAr());
+    for (i = 0; i < guia_lista_total(); i++) if (guia_lista_canal(i, &c) && mesmoCanal(c.id, c.base, idxId, idxBase)) { idx = i; break; }
   }
   if (idx < 0 || !guia_lista_canal(idx, &c)) return;
   gfx_veu_css((GfxRect){ 0, 700.0f, NV_VTELA_W, 380.0f }, 0, 0.0f, 1.0f, 0.7f * e);

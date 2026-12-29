@@ -102,6 +102,10 @@ unsigned stream_lista_geracao(void) { return lista; }
 int stream_n(void) { return reservaSense ? 3 : 2; }
 const Stream *stream_item(int i) { return i >= 0 && i < stream_n() ? &fontes[i] : NULL; }
 int stream_proxima_sem_perda(int i) { (void)i; return proximaSemPerda; }
+int stream_falha_proxima_sem_perda(const FonteFalhaSessao *s, unsigned g) {
+  assert(s == fonteFalha && g == fonteFalhaLista);
+  return proximaSemPerda;
+}
 void stream_vod_falhou(int i) { (void)i; mortas++; }
 int stream_automatico_excluir(int i) { (void)i; mortas++; return 1; }
 int stream_automatico_excluir_irmas(int i) { (void)i; irmas++; return 1; }
@@ -135,6 +139,7 @@ void stream_definir_lista(const Stream *s, int n) { (void)s; (void)n; assert(!"V
 #ifndef I613_APP
 void stream_definir_atual(int i) { (void)i; assert(!"VOD consumer opens in the later UI phase"); }
 #endif
+void stream_definir_atual_automatico(int i) { stream_definir_atual(i); }
 int stream_automatico_disponivel(int i) { (void)i; return 1; }
 Uint32 stream_idade_ms(void) { return 0; }
 int stalker_resolver(const char *id, char *url, unsigned n) {
@@ -179,6 +184,8 @@ int detail_indice(void) { return 0; }
 int detail_ep_foco(int *t, int *e) { if (t) *t = 0; if (e) *e = 0; return 0; }
 int stream_lista_do_alvo(const char *id) { (void)id; return 1; }
 int ajustes_fonte_preparar(void) { return 0; }
+int ajustes_fonte_ocultar(int regra) { (void)regra; return 0; }
+int ajustes_fonte_idioma_audio(void) { return 0; }
 int ajustes_fonte_precarregar(void) { return 0; }
 int ajustes_fonte_manual(void) { return 0; }
 int ajustes_fonte_primeira(void) { return 0; }
@@ -252,7 +259,12 @@ int stream_falha_semear_manual(FonteFalhaSessao *sessao, int indice, unsigned ge
   return fontefalha_semear(sessao, &c, 0, url);
 }
 
+static int falhasAntesDeParar;
+void player_inicio_falha(void) {
+  if (!paradas) falhasAntesDeParar++;
+}
 static void resetar(void) {
+  falhasAntesDeParar = 0;
   assert(!worker && !fioFonteVivo);
   limparFonteVOD(); memset(&fonteJob, 0, sizeof fonteJob); limparFontePendente();
   fonteEscolhida = -2; fontePedidoGeracao = novaGeracaoFonte(); aguardandoFonte = 0;
@@ -289,6 +301,7 @@ static void erroRetomaAntesDeParar(void) {
   tentarProximaFonteVOD();
   assert(esperaTV.ativa && !avisosRecuperacao);
   assert(paradas == 1 && retomadas == 1 && retomada == 123.5);
+  assert(falhasAntesDeParar == 1);
   assert(eventoRetomada < eventoParada && posicao == 0.0);
   assert(aguardandoFonte == 2 && fonteJob.tipo == FJOB_FALHA && worker);
   assert(!aberturas && !mortas && !irmas && !legadas);
@@ -317,6 +330,10 @@ static void amostrasInvalidasNaoSubstituemQuadro(void) {
   const double invalidas[] = {-1.0, NAN, INFINITY};
   for (unsigned i = 0; i < sizeof invalidas / sizeof invalidas[0]; i++) {
     posicao = invalidas[i]; guardarPosicaoFonteFalha(); assert(fonteFalhaPos == 100.0);
+    alvoPendente = invalidas[i];
+    assert(posicaoRecuperacaoVOD(0.0, 1) == 100.0);
+    assert(posicaoRecuperacaoVOD(120.0, 0) == 120.0);
+    alvoPendente = -1.0;
   }
   pronto = 0; posicao = 0.0; guardarPosicaoFonteFalha(); assert(fonteFalhaPos == 100.0);
 }
@@ -336,11 +353,12 @@ static void sinaisQueNaoTrocamFonte(void) {
     if (caso == 5) { carregando = 1; dv = 1; agora = 120000; }    // DV backend owns open
     tentarProximaFonteVOD();
     assert(!worker && !paradas && !retomadas && !aplicacoes);
+    assert(!falhasAntesDeParar);
     assert(fontefalha_tentativas(fonteFalha) == 1 && !mortas && !irmas && !legadas);
   }
 }
 static void respostaObsoletaNaoGastaSessaoAtual(void) {
-  for (int caso = 0; caso < 4; caso++) {
+  for (int caso = 0; caso < 5; caso++) {
     resetar(); falhou = 1; tentarProximaFonteVOD(); assert(worker);
     concluirWorker();
     assert(fontefalha_tentativas(fonteJob.falha) == 2);
@@ -349,11 +367,12 @@ static void respostaObsoletaNaoGastaSessaoAtual(void) {
     if (caso == 1) lista++;           // replaced stream list
     if (caso == 2) sair = 1;          // explicit Stop/Back
     if (caso == 3) aberto = 0;        // playback closed before completion
+    if (caso == 4) fonteJob.sessaoPerfil++; // account refreshed, player still waiting
     processarFonteJob();
     assert(!fioFonteVivo && !fonteJob.falha && !aplicacoes && !aberturas);
     assert(fonteFalha == viva);
     assert(fontefalha_tentativas(fonteFalha) == 1 && fonteVODTentativas == 99);
-    if (caso == 1) assert(fonteEscolhida == -1);
+    if (caso == 1 || caso == 4) assert(fonteEscolhida == -1 && !fonteFalhaEsperando);
   }
 }
 static void cancelarNaoPublicaWorker(void) {

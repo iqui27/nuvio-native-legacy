@@ -18,7 +18,8 @@
 // Modulo em duas partes: a PURA (montar pedido, validar resposta, permutar
 // fila — sem rede, sem SDL, sem disco) e a assincrona (fio, POST, estado).
 // streams.c liga as duas: extrai os metadados das candidatas, dispara a
-// consulta e aplica a ordem pronta na fila do play.
+// consulta e restringe a ordem pronta a pares de mesma qualidade, edição e
+// idiomas que continuaram empatados após as regras e o histórico locais.
 #ifndef NV_FONTEIA_H
 #define NV_FONTEIA_H
 
@@ -93,10 +94,11 @@ void fonteia_permutar(int *fila, int nf, const int *rank, int pinPrimeiro);
 // uma consulta em voo; conjunto repetido nao repete chamada.
 void fonteia_consultar(const FonteiaPedido *p, const FonteiaCand *c, int n);
 
-// Aplica a ordem pronta na fila do automatico, na forma do caminho real:
+// Aplica a ordem pronta a uma fila já considerada intercambiável pelo chamador:
 // mapa[f] = indice na lista de cada candidata enviada no disparo; pin prega
 // fila[0] (a preferida lembrada). Devolve 1 se permutou. Nunca espera: sem
-// ordem pronta e validada, a fila sai intocada.
+// ordem pronta e validada, a fila sai intocada. Na fila heterogênea de Play
+// usar a matriz de pares de streams.c e fonteia_ordem_pronta.
 int fonteia_aplicar(const char *conjunto, const int *mapa, int mapaN,
                     int *fila, int nf, int pin, int total);
 

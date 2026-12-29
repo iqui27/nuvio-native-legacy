@@ -28,6 +28,22 @@ static double position, duration, bufferEnd, pendingSeek = -1;
 static double relogio, reservaAnt;   // relogio: somado ao time-pos depois que o canal zera o dele
 static Uint64 zerouEm, reservaEm, buscouEm;
 static Uint64 sampleAt, bufferingAt;
+// One persistent handle, but distinct command replies and frames per load.
+// FILE_LOADED means tracks are available, not that a frame has been decoded.
+static uint64_t commandId, loadId, seekId, subtitleId;
+static Uint64 loadAt, loadedAt, startedAt;
+static int playbackSettled, frameSubmitted, frameCached, openingLogged, seekDeclined;
+static enum { NO_SEEK, SEEK_REQUESTED, SEEK_STARTED } seekPhase;
+static double loadStart, reloadTarget = -1;
+#ifdef NV_MPV_TEST
+static unsigned renderedFrames, reusedFrames;
+static int noClock, invalidSeek, invalidStart;
+void video_mpv_test_no_clock(int value) { noClock = value; }
+void video_mpv_test_invalid_seek(int value) { invalidSeek = value; }
+void video_mpv_test_invalid_start(int value) { invalidStart = value; }
+unsigned video_mpv_rendered_frames(void) { return renderedFrames; }
+unsigned video_mpv_reused_frames(void) { return reusedFrames; }
+#endif
 static char currentUrl[NV_MEDIA_URL_MAX], headers[8192], errorText[256];
 static VideoFaixa audios[NV_FAIXA_MAX], subs[NV_FAIXA_MAX];
 static VideoLegendaEstilo subtitleStyle;
@@ -230,25 +246,58 @@ int video_iniciar(void) {
   glPopClientAttrib(); glPopAttrib(); restoreAttributes();
   useProgram(oldProgram); activeTexture(oldActive); bindFramebuffer(GL_FRAMEBUFFER,oldFbo);
   if (!check(rc)) { video_encerrar(); return 0; }
-  for (int i=0; i<7; ++i) mpv_observe_property(player, i+1, properties[i], MPV_FORMAT_NODE);
   return 1;
 }
 int video_iniciar_auto(void) { return video_iniciar(); }
 int video_registro_negado(void) { return 0; }
 void video_parar(void) {
   if (player) {
-    const char *cmd[] = {"stop", NULL};
-    mpv_command_async(player, 0, cmd);
+    if (active) {
+      const char *cmd[] = {"stop", NULL};
+      mpv_command_async(player, 0, cmd);
+    }
     while (mpv_wait_event(player, 0)->event_id != MPV_EVENT_NONE) {}
   }
   for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
   memset(cached,0,sizeof cached);
   ready = active = failed = ended = played = paused = awaitingStart = 0;
+  playbackSettled = frameSubmitted = frameCached = openingLogged = seekDeclined = 0;
+  seekPhase = NO_SEEK;
+  loadId = seekId = subtitleId = startedAt = 0;
+  loadAt = loadedAt = 0; loadStart = 0; reloadTarget = -1;
   width = height = nAudio = nSub = 0; audio = sub = -1;
-  position = duration = bufferEnd = relogio = 0; zerouEm = 0; sampleAt = bufferingAt = 0;
+  position = duration = bufferEnd = relogio = reservaAnt = 0;
+  zerouEm = reservaEm = buscouEm = sampleAt = bufferingAt = 0;
   pendingSeek = -1; currentUrl[0] = errorText[0] = 0;
 }
-int video_tocar(const char *url) {
+// --start is a file-local option. A resume must never affect the following
+// episode or a trailer. libmpv 2.3 (mpv 0.38) inserted the index argument.
+static int loadFile(void) {
+  const char *cmd[] = {"loadfile", currentUrl, "replace", NULL, NULL, NULL};
+  char option[64];
+  if (loadStart > 0) {
+    // Use an explicit decimal point even in comma-decimal locales.
+    long long ms = llround(loadStart * 1000.0);
+    snprintf(option, sizeof option, "start=%lld.%03lld", ms / 1000, ms % 1000);
+    if (mpv_client_api_version() >= MPV_MAKE_VERSION(2, 3)) {
+      cmd[3] = "-1";
+      cmd[4] = option;
+    } else cmd[3] = option;
+#ifdef NV_MPV_TEST
+    if (invalidStart) cmd[2] = "invalid";
+#endif
+  }
+  loadId = ++commandId;
+  int rc = mpv_command_async(player, loadId, cmd);
+  if (rc == MPV_ERROR_INVALID_PARAMETER && loadStart > 0) {
+    // A rejected command has not started I/O. A real load error is never
+    // retried here. The regular resume path can still seek after FILE_LOADED.
+    loadStart = 0;
+    return loadFile();
+  }
+  return check(rc);
+}
+static int startPlayback(const char *url, double seconds, int startPaused) {
   video_parar();
   if (!url || !*url || strlen(url) >= sizeof currentUrl) return check(MPV_ERROR_INVALID_PARAMETER);
   if (!video_iniciar()) return 0;
@@ -263,25 +312,66 @@ int video_tocar(const char *url) {
   }
   mpv_node node = {.u.list = &list, .format = MPV_FORMAT_NODE_ARRAY};
   if (!check(mpv_set_property_async(player, 0, "http-header-fields", MPV_FORMAT_NODE, &node))) return 0;
-  set("pause", juntos_precarregando() ? "yes" : "no"); setNumber("volume", volume); setNumber("speed", video_taxa_efetiva() / 100.0);
+  set("pause", startPaused ? "yes" : "no"); setNumber("volume", volume); setNumber("speed", video_taxa_efetiva() / 100.0);
   setNumber("audio-delay", audioDelayMs / 1000.0);
-  const char *cmd[] = {"loadfile", url, "replace", NULL};
+  loadAt = nv_ticks64();
+  if (isfinite(seconds) && seconds > 0 && seconds <= 2147483647.0) loadStart = seconds;
   awaitingStart = 1;
-  active = check(mpv_command_async(player, 0, cmd));
+  active = loadFile();
   return active;
+}
+int video_tocar(const char *url) { return startPlayback(url, 0, juntos_precarregando()); }
+int video_tocar_retomada(const char *url, double segundos, double pct) {
+  // Account percentages require the actual duration and the viewer's resume
+  // threshold. The shared player handles them once the timeline is known.
+  (void)pct;
+  return startPlayback(url, segundos, juntos_precarregando());
 }
 void video_bombear(void) {
   if (!player) return;
   for (;;) {
     mpv_event *event = mpv_wait_event(player, 0);
     if (event->event_id == MPV_EVENT_NONE) break;
-    if (event->event_id == MPV_EVENT_START_FILE) awaitingStart = 0;
-    if (!active || (awaitingStart && event->event_id != MPV_EVENT_COMMAND_REPLY)) continue;
+    if (event->event_id == MPV_EVENT_COMMAND_REPLY) {
+      uint64_t id = event->reply_userdata;
+      if (!active || !id || (id != loadId && id != seekId && id != subtitleId)) continue;
+      if (id == seekId) {
+        // Non-seekable media can still play. Leave the saved progress intact
+        // via the player's existing seek refusal path.
+        seekDeclined = event->error < 0;
+        if (seekDeclined) seekPhase = NO_SEEK;
+      } else if (event->error < 0) {
+        if (id == loadId && awaitingStart && loadStart > 0 && event->error == MPV_ERROR_INVALID_PARAMETER) {
+          loadStart = 0;
+          active = loadFile();
+        } else check(event->error);
+      }
+      continue;
+    }
+    if (active && awaitingStart && event->event_id == MPV_EVENT_START_FILE) {
+      awaitingStart = 0;
+      // The previous cache was cleared on stop. libmpv only reports changes
+      // on existing subscriptions, so a paused reload of the same file may
+      // never report its pause flag, duration or position. Get fresh samples.
+      for (int i=0; i<7; ++i) {
+        mpv_unobserve_property(player, i+1);
+        mpv_observe_property(player, i+1, properties[i], MPV_FORMAT_NODE);
+      }
+    }
+    if (!active || awaitingStart) continue;
     if (event->event_id == MPV_EVENT_FILE_LOADED) {
-      ready = 1; tracks();
+      ready = 1; loadedAt = nv_ticks64(); tracks();
       if (haveSubtitleStyle) video_legenda_estilo(&subtitleStyle);
       if (audioDelayMs) setNumber("audio-delay", audioDelayMs / 1000.0);
       if (pendingSeek >= 0) { double target = pendingSeek; pendingSeek = -1; video_buscar(target); }
+    } else if (event->event_id == MPV_EVENT_SEEK && seekPhase != NO_SEEK) {
+      // Leave the old texture available for composition. A queued pre-seek
+      // frame cannot certify delivery at the new position.
+      seekPhase = SEEK_STARTED;
+      frameSubmitted = 0;
+    } else if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && ready) {
+      if (!startedAt) startedAt = nv_ticks64();
+      if (seekPhase == SEEK_STARTED) seekPhase = NO_SEEK;
     } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
       mpv_event_property *p=event->data;
       int i=(int)event->reply_userdata-1;
@@ -293,10 +383,7 @@ void video_bombear(void) {
         }
         if (!i) tracks();
       }
-    } else if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->error < 0) {
-      check(event->error);
-    }
-    else if (event->event_id == MPV_EVENT_END_FILE) {
+    } else if (event->event_id == MPV_EVENT_END_FILE) {
       mpv_event_end_file *end = event->data;
       if (end->reason == MPV_END_FILE_REASON_ERROR) { check(end->error); active = ready = 0; }
       else if (end->reason == MPV_END_FILE_REASON_EOF) { ended = 1; active = 0; }
@@ -308,6 +395,9 @@ void video_bombear(void) {
   // time-pos em 0 com a imagem andando, e o vigia reabria um canal bom. Ali a posicao
   // anda pelo tempo real enquanto a reserva muda; quando o time-pos volta, segue dali.
   double p = number("time-pos", NAN), reserva = number("demuxer-cache-duration", 0);
+#ifdef NV_MPV_TEST
+  if (noClock) p = NAN;
+#endif
   Uint64 t = nv_ticks64();
   if (isfinite(p) && p <= 0 && position > 1 && t - buscouEm > 3000) {
     if (reserva != reservaAnt) { reservaAnt = reserva; reservaEm = t; }
@@ -323,10 +413,70 @@ void video_bombear(void) {
   paused = flag("pause");
   if (flag("paused-for-cache")) { if (!bufferingAt) bufferingAt = nv_ticks64(); }
   else bufferingAt = 0;
-  if (ready && !paused && !bufferingAt && isfinite(p)) played = 1;
+  // Some live streams never supply time-pos. Allow a confirmed playback
+  // restart after a short grace period without fabricating a clock sample.
+  playbackSettled = startedAt && (sampleAt || t - startedAt >= 1000);
+  if (ready && reloadTarget >= 0 && playbackSettled) {
+    // A manual reload has no shared resume handler. Seek only when the opened
+    // timeline did not actually land at the requested position.
+    double target = reloadTarget;
+    reloadTarget = -1;
+    if (!sampleAt || fabs(position - target) > 1.0) video_buscar(target);
+  }
+  if (video_tocando()) played = 1;
   static int lastRate;
   int rate=video_taxa_efetiva();
   if (rate!=lastRate) { setNumber("speed",rate/100.0); lastRate=rate; }
+}
+
+static int renderTexture(int w, int h) {
+  int ok = 0;
+  // A seek can finish between the event pump and this draw. Do not consume
+  // its only paused frame before the matching SEEK event invalidates the old
+  // signal. Keep the texture visible, but never stall rendering indefinitely
+  // if the backend does not report that event.
+  if (seekPhase == SEEK_REQUESTED && nv_ticks64() - buscouEm < 250) return frameCached;
+  // The UI often runs at 60/120 Hz while a movie is 24 fps. Keep compositing
+  // the last texture, but only call mpv for a new frame, redraw or resize.
+  if (!(mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME) && frameCached) {
+    ok = 1;
+#ifdef NV_MPV_TEST
+    ++reusedFrames;
+#endif
+  } else {
+    if (!framebuffer) genFramebuffer(1, &framebuffer);
+    bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    attachTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    ok = checkFramebuffer(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (ok) {
+      mpv_opengl_fbo fbo = {(int)framebuffer, w, h, GL_RGBA8};
+      int flip = 1, block = 0;
+      mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo},
+        {MPV_RENDER_PARAM_FLIP_Y, &flip}, {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+        {MPV_RENDER_PARAM_INVALID, NULL}};
+      glDisable(GL_SCISSOR_TEST);
+      glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+      mpvEstadoLimpo();
+      mpv_render_frame_info info = {0};
+      if (!frameSubmitted) mpv_render_context_get_info(renderer,
+          (mpv_render_param){MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info});
+      ok = check(mpv_render_context_render(renderer, params));
+#ifdef NV_MPV_TEST
+      ++renderedFrames;
+#endif
+      if (ok && !frameSubmitted && (info.flags & MPV_RENDER_FRAME_INFO_PRESENT) &&
+          !(info.flags & (MPV_RENDER_FRAME_INFO_REDRAW | MPV_RENDER_FRAME_INFO_REPEAT))) {
+        frameSubmitted = 1;
+        if (!openingLogged) {
+          openingLogged = 1;
+          printf("[mpv] arquivo pronto em %llu ms, primeiro quadro renderizado em %llu ms (retomada=%d)\n",
+                 (unsigned long long)(loadedAt - loadAt), (unsigned long long)(nv_ticks64() - loadAt), loadStart > 0);
+        }
+      }
+      frameCached = ok && openingLogged;
+    }
+  }
+  return ok;
 }
 
 // Composite behind the completed, premultiplied UI using destination alpha.
@@ -364,26 +514,9 @@ int video_desktop_render(int drawableW, int drawableH) {
   if (!parado && (w != texW || h != texH)) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     texW = w; texH = h;
+    frameCached = 0;
   }
-  int ok = parado;
-  if (!parado) {
-  if (!framebuffer) genFramebuffer(1, &framebuffer);
-  bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-  attachTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-  ok = checkFramebuffer(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-  if (ok) {
-    mpv_opengl_fbo fbo = {(int)framebuffer, w, h, GL_RGBA8};
-    int flip = 1, block = 0;
-    mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &fbo},
-      {MPV_RENDER_PARAM_FLIP_Y, &flip}, {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
-      {MPV_RENDER_PARAM_INVALID, NULL}};
-    glDisable(GL_SCISSOR_TEST);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    mpvEstadoLimpo();
-    mpv_render_context_update(renderer);
-    ok = check(mpv_render_context_render(renderer, params));
-  }
-  }
+  int ok = parado || renderTexture(w, h);
   bindFramebuffer(GL_FRAMEBUFFER, (GLuint)oldFbo);
   useProgram(0); activeTexture(GL_TEXTURE0);
   glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST);
@@ -459,13 +592,19 @@ void video_pausar(int p) { set("pause", p ? "yes" : "no"); }
 void video_volume(int pct) { volume = pct < 0 ? 0 : pct > 100 ? 100 : pct; setNumber("volume", volume); }
 void video_buscar(double seconds) {
   if (!isfinite(seconds)) return;
+  reloadTarget = -1;
   if (seconds < 0) seconds = 0;
   if (!ready) { pendingSeek = seconds; return; }
   buscouEm = nv_ticks64();
   if (seconds >= relogio) seconds -= relogio; else relogio = 0;
   char value[48]; snprintf(value, sizeof value, "%.6f", seconds);
   const char *cmd[] = {"seek", value, "absolute+exact", NULL};
-  check(mpv_command_async(player, 0, cmd));
+#ifdef NV_MPV_TEST
+  if (invalidSeek) cmd[1] = "invalid";
+#endif
+  seekId = ++commandId;
+  seekDeclined = mpv_command_async(player, seekId, cmd) < 0;
+  seekPhase = seekDeclined ? NO_SEEK : SEEK_REQUESTED;
 }
 void video_janela(int x, int y, int w, int h) { dx=x; dy=y; dw=w; dh=h; sx=sy=sw=sh=0; }
 void video_janela_fonte(int x, int y, int w, int h, int a, int b, int c, int d) {
@@ -483,7 +622,12 @@ double video_creditos_nomeado(void) { return 0; }
 double video_creditos_ultimo(double dur) { (void)dur; return 0; }
 double video_buffer_fim(void) { return bufferEnd; }
 unsigned video_bufferando_ms(void) { return bufferingAt ? (unsigned)(nv_ticks64()-bufferingAt) : 0; }
-int video_tocando(void) { return active && ready && !paused && !bufferingAt; }
+int video_tocando(void) {
+  return active && ready && playbackSettled && !paused && !bufferingAt;
+}
+int video_mpv_quadro_pronto(void) {
+  return active && ready && !failed && frameSubmitted && seekPhase == NO_SEEK && reloadTarget < 0;
+}
 int video_pausa_confirmada(void) { return active && ready && paused; }
 int video_pronto(void) { return ready; }
 int video_ativo(void) { return active; }
@@ -511,7 +655,9 @@ void video_escolher_legenda(int i) {
 int video_legenda_nativa(char *dst, int size) { if (dst && size > 0) *dst=0; return 0; }
 void video_legenda_externa(const char *url) {
   if (!player || !url || !*url) return;
-  const char *cmd[] = {"sub-add", url, "select", NULL}; check(mpv_command_async(player, 0, cmd));
+  const char *cmd[] = {"sub-add", url, "select", NULL};
+  subtitleId = ++commandId;
+  check(mpv_command_async(player, subtitleId, cmd));
 }
 void video_normalizar_url_legenda(const char *url, char *dst, unsigned size) {
   if (dst && size) snprintf(dst, size, "%s", url ? url : "");
@@ -542,8 +688,9 @@ int video_recarregar(void) {
   if (!active) return 0;
   char url[sizeof currentUrl]; snprintf(url, sizeof url, "%s", currentUrl);
   double pos=position; int pause=paused;
-  if (!video_tocar(url)) return 0;
-  video_buscar(pos); video_pausar(pause); return 1;
+  if (!startPlayback(url, pos, pause)) return 0;
+  if (pos > 0) reloadTarget = pos;
+  return 1;
 }
 void video_velocidade(int value) { speed = value > 0 ? value : 100; setNumber("speed", video_taxa_efetiva()/100.0); }
 int video_velocidade_atual(void) { return speed; }
@@ -572,7 +719,7 @@ int video_legenda_ordinal_mkv(int i) { (void)i; return -1; }
 int video_mkv_sondado(void) { return 2; }
 void video_sondar_mkv_agora(void) {}
 int video_audio_nao_suportado(void) { return 0; }
-int video_seek_desistiu(void) { return 0; }
+int video_seek_desistiu(void) { return seekDeclined; }
 int video_conflito_recurso(void) { return 0; }
 int video_reconectando(void) { return 0; }
 void video_definir_reconexao(int v) { (void)v; }

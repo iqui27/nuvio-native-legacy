@@ -94,27 +94,33 @@ object CacheSessao {
     fun podeGuardar(livreBytes: Long): Boolean = livreBytes >= RESERVA_BYTES
 
     class Vaga<T : Any>(private val liberar: (T) -> Unit) {
-        private class Item<T>(val c: T, val titulo: String, val chave: String, val pedidoMb: Int, val ate: Long)
+        // Referência privada, só em memória. Nunca anexar os cabeçalhos à
+        // chave do Media3, ao nome da pasta ou aos registros do cache.
+        private class Item<T>(val c: T, val titulo: String, val chave: String, val pedidoMb: Int,
+                              val ate: Long, val cabecalhos: String)
         private var item: Item<T>? = null
 
         // Player closed: keep `c` for `titulo` (a non-empty id of the title/episode),
         // replacing any older one. Not kept (and released) without a title, or
         // without free space. Returns whether it was kept.
-        @Synchronized fun guardar(c: T, titulo: String, chave: String, pedidoMb: Int, agora: Long, livreBytes: Long): Boolean {
+        @Synchronized fun guardar(c: T, titulo: String, chave: String, pedidoMb: Int, agora: Long,
+                                  livreBytes: Long, cabecalhos: String = ""): Boolean {
             largar()
             if (titulo.isEmpty() || !podeGuardar(livreBytes)) { liberar(c); return false }
-            item = Item(c, titulo, chave, pedidoMb, agora + LIMITE_MS)
+            item = Item(c, titulo, chave, pedidoMb, agora + LIMITE_MS, cabecalhos)
             return true
         }
 
         // A VOD opens: the kept cache if it is the same title, source and limit
         // and still inside the time limit; otherwise it is released. An empty
         // title (the Home trailer) touches nothing.
-        @Synchronized fun pegar(titulo: String, chave: String, pedidoMb: Int, agora: Long): T? {
+        @Synchronized fun pegar(titulo: String, chave: String, pedidoMb: Int, agora: Long,
+                                cabecalhos: String = ""): T? {
             val i = item ?: return null
             if (titulo.isEmpty() && agora < i.ate) return null
             item = null
-            if (agora < i.ate && i.titulo == titulo && i.chave == chave && i.pedidoMb == pedidoMb) return i.c
+            if (agora < i.ate && i.titulo == titulo && i.chave == chave &&
+                i.pedidoMb == pedidoMb && i.cabecalhos == cabecalhos) return i.c
             liberar(i.c)
             return null
         }

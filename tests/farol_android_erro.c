@@ -28,6 +28,9 @@ void marco(const char *s) { (void)s; }
 const char *ling_audio(void) { return ""; }
 const char *ling_audio_preferido(void) { return ""; }
 int ajustes_audio_normalizar(void) { return 0; }
+int ajustes_buffer_preset(void) { return 0; }
+uint64_t streamfit_agora_ms(void) { return 0; }
+void streamfit_foto(StreamfitFoto *f, uint64_t ms) { (void)ms; memset(f, 0, sizeof *f); }
 void tex_pressao_reproducao(int l) { (void)l; }
 void cacheboost_cache_relato(int a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; }
 void cacheboost_ganho_relato(int g) { (void)g; }

@@ -90,6 +90,12 @@ int  guia_programa_agora(const char *id, time_t t, EpgProg *p);
 int  guia_programas(const char *id, time_t t, EpgProg *out, int max);
 /* Hooks of the v5 main-guide screens (guiav5ui.c): ask the app to play,
  * preview or leave, reusing the pedido pipeline the app already polls. */
+// Indices da grade filtrada, na ordem prevista do movimento. -1 = sem canal.
+// So antecipa metadados. Ao sair da grade passe tres -1.
+void guia_antecipar_vizinhos(int foco, int primeiro, int segundo);
+int  guia_acionar_linha(int i, unsigned revisao, const char *id, const char *base, int automatica);
+void guia_marcar_origem_no_ar(const char *id, const char *base);
+const char *guia_canal_origem_no_ar(const char *id);
 int  guia_pedir_canal_id(const char *id);
 int  guia_pedir_preview_id(const char *id);
 void guia_fechar(void);
@@ -100,6 +106,7 @@ void guia_definir_preview(int ligado);
 void guia_definir_res_preferida(int opcao);
 // The id of the channel playing in the guide preview, or "".
 const char *guia_preview_id(void);
+const char *guia_preview_origem(void);
 
 void guia_evento(const SDL_Event *e);
 // 1 enquanto a recarga pedida pelo painel de addons de canais ainda corre com

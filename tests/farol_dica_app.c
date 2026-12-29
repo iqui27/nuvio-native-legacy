@@ -4,7 +4,7 @@
 // marcadores APP_ABRIR_TITULO e APP_HOME_DISPATCH abaixo.
 // Prova de ponta a ponta (sem arte, fora do catalogo):
 //   1. Serie parada (progresso T2E4 + Diario nome, sem arte) -> OK abrir ->
-//      app.c chama detail_abrir() com tipo="series", T2E4, arte=NULL.
+//      app.c chama detail_abrir() com tipo="series", T2E4, arte do IMDb.
 //   2. Serie fora do catalogo (Diario T3E7, sem arte) -> OK tocar ->
 //      app.c chama detail_abrir() + desc_episodios() com cwTocarT=3, cwTocarE=7.
 //   3. Filme fora do catalogo (Diario nome, sem arte) -> OK tocar ->
@@ -27,6 +27,7 @@
 #include "juntos.h"
 #include "partes.h"
 #include "detail.h"
+#include "player.h"
 #include "deeplink.h"
 #include "fontepref.h"
 #include "ilha.h"
@@ -76,9 +77,7 @@ uint64_t perfis_sessao_geracao(void) { return stubSessao; }
 int perfis_sessao_atual(uint64_t s) { return s == stubSessao; }
 int perfis_sessao_travar(uint64_t s) { return s == stubSessao; }
 void perfis_sessao_destravar(void) {}
-int perfil_infantil_ativo(void) { return 0; }
 const char *desc_chave_tmdb(void) { return ""; }
-const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 int mapa_recomendacoes_tmdb(const char *id, long tmdb, int serie,
                             const char *chave, const char *idioma,
                             MapaRecomendacoes *out) {
@@ -179,20 +178,6 @@ void desc_ocultar_vistos_atualizar(void) {}
 void desc_sinopse_hero(const int *l, int n) { (void)l; (void)n; }
 void sync_proteger_ajustes_locais(void) {}
 void biblioteca_alternar_lista(int i) { (void)i; }
-int prox_seguinte(const CatItem *ci, const CatEp *eps, int n, int limiarPct,
-                  long long agoraMs, ProxSugestao *saida) {
-  (void)limiarPct; (void)agoraMs;
-  if (!ci || !eps || n <= 0 || !saida) return 0;
-  for (int i = 0; i < n; i++) {
-    if (eps[i].temporada == ci->temporada && eps[i].episodio == ci->episodio + 1) {
-      memset(saida, 0, sizeof *saida);
-      saida->temporada = eps[i].temporada;
-      saida->episodio = eps[i].episodio;
-      return 1;
-    }
-  }
-  return 0;
-}
 int menu_ocupado(Uint32 a) { (void)a; return 0; }
 void menu_fechar(void) {}
 int detail_aberto(void) { return stubDetailAberto; }
@@ -319,9 +304,21 @@ int detail_pedido_usuario_pendente(void) {
   return stubDetailAberto && !stubDetailSaindo && espDetailPedReproduzir && !espDetailPedReproduzirExterno;
 }
 int detail_pediu_do_inicio(void) { return 0; }
+void detail_selecionar_episodio(int t, int e) { espDetailFocoT = t; espDetailFocoE = e; }
+int detail_retomar_explicito(void) { return 0; }
+int detail_pediu_alvo_travado_obra(char *id, size_t n, char *tipo, size_t nt,
+                                    int *t, int *e, unsigned *ciclo) {
+  (void)id; (void)n; (void)tipo; (void)nt; (void)t; (void)e; (void)ciclo;
+  return 0;
+}
+int detail_ancorar_obra(const char *id, const char *tipo) {
+  const CatItem *ci = cat_item(detail_indice());
+  return ci && !strcmp(ci->imdb, id) && !strcmp(ci->tipo, tipo) ? detail_indice() : -1;
+}
+int detail_credito_episodio(int *t, int *e) { (void)t; (void)e; return -1; }
+int desc_episodios_carregando(int idx) { (void)idx; return 0; }
 int detail_pediu_abrir(void) { int v = espDetailPedAbrir; espDetailPedAbrir = -1; return v; }
 int detail_credito_toca(const CatItem *c) { (void)c; return 0; }   // tests/creditotoca.sh
-static void creditoTocar(const CatItem *c) { (void)c; }
 void detail_volta_notar(int n) { (void)n; }
 void detail_mostrar_pessoa(long t, const char *n, const char *a) { (void)t; (void)n; (void)a; }
 int detail_ep_foco(int *t, int *e) {
@@ -337,7 +334,7 @@ int desc_titulo_pronto(void) {
 }
 int ajustes_retomada_morna(void) { return 0; }
 int cacheboost_backend_quadro(int n) { (void)n; return 0; }
-static int player_retomar_retido(const char *id, int t, int e) {
+int player_retomar_retido(const char *id, int t, int e) {
   (void)id; (void)t; (void)e;
   if (!stubRetained) return 0;
   espRetainedReopened++;
@@ -383,10 +380,10 @@ static void cenas_armar(const char *imdb, int t, int e, int seg, int dur) {
 static int cenas_aplicar_ao_abrir(void) { return 0; }
 static int mnArmado = 0;
 static Uint32 mnArmadoEm = 0;
-static void player_passivo_armar(void) {}
+void player_passivo_armar(void) {}
 static void mnAoAbrirPlayer(int abrindoPassivo) { (void)abrindoPassivo; }
-static int player_retido(void) { return 0; }
-static void player_encerrar(void) { espPlayerEncerrar++; stubPlayerAberto = 0; }
+int player_retido(void) { return 0; }
+void player_encerrar(void) { espPlayerEncerrar++; stubPlayerAberto = 0; }
 static void preparoInvalidar(void) {}
 static void fa_nova_rodada(void) {}
 static void p2pmotor_cancelar(void) {}
@@ -397,24 +394,36 @@ void desc_pedir_titulo(const char *s) { (void)s; }
 void desc_pedir_titulo_tmdb(long tmdb, const char *tipo) { (void)tmdb; (void)tipo; }
 int desc_titulo_buscando(void) { return 0; }
 
-static int player_visivel(void) { return stubPlayerAberto; }
-static int player_indice(void) { return espPlayerIdx; }
-static const char *player_id_canal(void) { return ""; }
-static const char *player_tipo_canal(void) { return ""; }
-static void player_episodio_atual(int *t, int *e) {
+int player_visivel(void) { return stubPlayerAberto; }
+int player_indice(void) { return espPlayerIdx; }
+const char *player_id_canal(void) { return ""; }
+const char *player_tipo_canal(void) { return ""; }
+void player_episodio_atual(int *t, int *e) {
   if (t) *t = espPlayerT;
   if (e) *e = espPlayerE;
 }
-static void player_abrir(int idx, const char *p) {
+void player_abrir(int idx, const char *p) {
   (void)p;
   espPlayerAbrir++;
   stubPlayerAberto = 1;
   espPlayerIdx = idx;
   espPlayerT = espPlayerE = 0;
 }
-static void player_definir_episodio(int t, int e) { espPlayerT = t; espPlayerE = e; }
-static void player_rewatch(int r) { (void)r; }
-static void player_do_inicio(void) {}
+void player_definir_episodio(int t, int e) { espPlayerT = t; espPlayerE = e; }
+void player_rewatch(int r) { (void)r; }
+void player_recomecar(void) {}
+static char espRetomar[64];
+static Uint32 espPedidoEm;
+static PlrEntrada espEntrada;
+static int espDeCw;
+void player_retomar_decidido(const char *imdb) {
+  snprintf(espRetomar, sizeof espRetomar, "%s", imdb ? imdb : "");
+}
+void player_inicio_pedido(Uint32 em, PlrEntrada entrada, int preparado, int emCurso) {
+  (void)preparado; (void)emCurso;
+  espPedidoEm = em;
+  espEntrada = entrada;
+}
 static void episodioDoDetalhe(void) {
   int t = 0, e = 0;
   if (detail_ep_foco(&t, &e) && t >= 0 && e > 0) player_definir_episodio(t, e);
@@ -439,8 +448,12 @@ static int pedirFonteJob(int a, unsigned b, const char *c, int d) {
 static int preparoUsar(const char *a, int b, int *c) { (void)a; (void)b; (void)c; return 0; }
 static int preparoEmCurso(const char *a, int b) { (void)a; (void)b; return 0; }
 static int tocarParteGuardada(void) { return 0; }
-static int tocarFonteGuardada(void) { return 0; }
+static int tocarFonteGuardada(int deCw) { espDeCw = deCw; return 0; }
+static void detalheSeguirDepoisDoFim(const char *alvo) { (void)alvo; }
 int ajustes_fonte_manual(void) { return 0; }
+int ajustes_link_reusar(void) { return 1; }
+int sensesofa_ativo(void) { return 0; }
+static void trocaCongelar(void) {}
 int fontepref_escolher(const char *base) { (void)base; return -1; }
 void fontepref_id_base(const char *id, char *dst, unsigned tam) {
   idbase_copiar(id, dst, tam);
@@ -465,11 +478,22 @@ void juntos_escolher_titulo(const char *a, int b, int c, const char *d, const ch
   (void)a; (void)b; (void)c; (void)d; (void)e;
 }
 static void juntosui_sala_abriu(void) {}
-static int travaui_segurar_detalhe(void) { return 0; }
-static int travaui_segurar_detalhe_em(int t, int e) {
+int travaui_segurar_detalhe(void) { return 0; }
+int travaui_segurar_detalhe_em(int t, int e) {
   espTravaChamadas++;
   espTravaT = t; espTravaE = e;
   return t == stubTravaT && e == stubTravaE && t > 0 && e > 0;
+}
+int travaui_abrir_espera_ep(int idx, int t, int e) {
+  assert(idx == detail_indice());
+  return travaui_segurar_detalhe_em(t, e);
+}
+int travaui_aberta(void) { return 0; }
+int travaui_pediu_liberacao(char *id, size_t n, int *t, int *e, unsigned *ciclo) {
+  (void)id; (void)n; (void)t; (void)e; (void)ciclo; return 0;
+}
+int travaui_ultimo_liberado(int *idx, int *t, int *e) {
+  (void)idx; (void)t; (void)e; return 0;
 }
 static int perfilPermiteReproduzir(int indice) { (void)indice; return 1; }
 int partes_disponivel(void) { return 0; }
@@ -501,19 +525,9 @@ void addons_buscar_legendas(const char *alvo, const char *tipo) { (void)alvo; (v
 static int srvidx_ano_de(const char *meta) { (void)meta; return 0; }
 
 #define NV_LINK_VALIDO_MS 60000
-#define CW_ESPERA_MS 8000u
 enum { TELA_HOME = 0, TELA_EXPLORAR = 1, TELA_LOGIN = 2, TELA_ESCOLHA_PERFIL = 3, TELA_BUSCA = 4 };
 static int tela = TELA_HOME;
 static void trocarTela(int t) { tela = t; }
-static int homeAcaoDet = -1;
-static Uint32 homeAcaoDetEm = 0;
-static void acaoDetArmar(int acao) { homeAcaoDet = acao; homeAcaoDetEm = SDL_GetTicks(); }
-static int cwRewatch, cwTocarT, cwTocarE, cwEspera;
-static CatItem cwEsperaItem;
-static Uint32 cwEsperaDesde;
-static int cenaPainelT, cenaPainelE;
-static unsigned cenaPainelCiclo;
-static char cenaPainelImdb[24];
 
 /* APP_FAROL_PEND */
 
@@ -524,7 +538,6 @@ static char cenaPainelImdb[24];
 static struct { long tmdb; const char *nome, *arte; } spotPessoaDepois;
 static Uint32 spotPessoaDesde;
 #define SPOT_PESSOA_PRAZO_MS 30000u
-static void player_definir_episodio(int t, int e);
 /* APP_TROCA_TITULO */
 
 static void despacharIlhaApp(int o, int qual, IlhaCartao ic) {
@@ -619,6 +632,10 @@ static void zerarEspias(void) {
   espDescEpisodios = 0;
   espDetailIdx = -1;
   espPlayerAbrir = 0;
+  espRetomar[0] = 0;
+  espPedidoEm = 0;
+  espEntrada = PLR_INICIO_ASSISTIR;
+  espDeCw = -1;
   stubPlayerAberto = 0;
   espPlayerIdx = -1;
   espPlayerT = espPlayerE = 0;
@@ -630,10 +647,10 @@ static void zerarEspias(void) {
   espLimparFonteVod = 0;
   espTravaChamadas = espTravaT = espTravaE = stubTravaT = stubTravaE = 0;
   stubDescPronto = -1;
-  cwRewatch = cwTocarT = cwTocarE = cwEspera = 0;
-  cenaPainelT = cenaPainelE = 0; cenaPainelCiclo = 0; cenaPainelImdb[0] = 0;
-  memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
-  cwEsperaDesde = 0;
+  cwCancelar();
+  tocarInicio = 0;
+  confPend.ativo = inicioSessao.ativo = 0;
+  cenaPainelLimpar();
   farolPendLimpar();
 }
 
@@ -641,6 +658,47 @@ static void limparDir(const char *dir) {
   char cmd[512];
   snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
   if (system(cmd) != 0) {}
+}
+
+static void tocarCartaoContinuar(const char *id, int episodio, int pct) {
+  {
+    CatItem it[12];
+    CatFileira fils[2];
+    memset(it, 0, sizeof it);
+    memset(fils, 0, sizeof fils);
+    strcpy(it[0].imdb, id);
+    strcpy(it[0].tipo, "series");
+    strcpy(it[0].titulo, "Pachinko");
+    it[0].temporada = 1; it[0].episodio = episodio; it[0].progresso = pct;
+    for (int i = 1; i < 12; i++) {
+      snprintf(it[i].imdb, sizeof it[i].imdb, "tt300%04d", i);
+      strcpy(it[i].tipo, "movie");
+      snprintf(it[i].titulo, sizeof it[i].titulo, "Catalogo %d", i);
+      strcpy(it[i].meta, "2024 · 140 min");
+    }
+    strcpy(fils[0].chave, "continue_watching");
+    strcpy(fils[0].titulo, "Continuar assistindo");
+    fils[0].ini = 0; fils[0].n = 2;
+    strcpy(fils[1].chave, "farol_gosto1");
+    strcpy(fils[1].titulo, "Para voce");
+    fils[1].ini = 2; fils[1].n = 6;
+    cat_definir_tudo(it, 12, fils, 2);
+  }
+  fakeTicks += 16u;
+  home_atualizar(0.016f, fakeTicks);
+  int rCw = acharFileira("continue_watching");
+  assert(rCw >= 0);
+  focoHero = 0; foco.fileira = rCw; foco.coluna = 0;
+  itemFoco.indice = fileiraItemIndice(&fileiras[rCw], 0);
+  itemFoco.rect = (GfxRect){ 48, 200, 320, 180 };
+  itemFoco.arte = NULL;
+  itemFoco.titulo = "Pachinko";
+  itemFoco.genero = NULL;
+  itemFoco.meta = NULL;
+  publicarItemFoco();
+  zerarEspias();
+  teclaOk();
+  despacharAppHome();
 }
 
 int main(void) {
@@ -740,6 +798,10 @@ int main(void) {
     assert(cwTocarT == 3 && cwTocarE == 7);
     assert(cat_id_stream(detail_indice(), cwTocarT, cwTocarE, streamId, sizeof streamId) == 1);
     assert(!strcmp(streamId, "tt7770011:3:7"));
+    passoConsumoApp();
+    assert(espPlayerAbrir == 1 && espPlayerT == 3 && espPlayerE == 7);
+    assert(espEntrada == PLR_INICIO_ASSISTIR && !espRetomar[0]);
+    assert(espAddonsBuscar == 1 && !strcmp(espAddonsAlvo, streamId));
   }
 
   // 3) Filme fora do catalogo (Diario nome, sem arte) -> tocar
@@ -851,10 +913,16 @@ int main(void) {
   assert(r1 >= 0 && fileiras[r1].temDica == 1 && fileiras[r1].dicaFocavel == 1);
   focoHero = 0; foco.fileira = r1; foco.coluna = 0;
   zerarEspias();
+  // O catalogo republicado nao trouxe arte. Um provedor por IMDb monta
+  // o cartaz localmente. O caso 6 cobre a mesma rota sem provedor.
+  PosterProvCfg prov = { .prov = PP_MODELO, .modelo = "https://posters.invalid/{imdb}.jpg" };
+  posterprov_configurar(&prov);
   teclaOk();
   despacharAppHome();
   assert(espDetailAbrir == 1);
   assert(espDetailItem.arte && strstr(espDetailItem.arte, "/tt"));
+  assert(strstr(espDetailItem.arte, "/tt7723120.jpg"));
+  posterprov_configurar(NULL);
   assert(cwTocarT == 4 && cwTocarE == 6);
   assert(cwEspera == 2 && espDescEpisodios == 1);
   assert(cwEsperaItem.temporada == 4 && cwEsperaItem.episodio == 6);
@@ -930,6 +998,7 @@ int main(void) {
   teclaOk();
   despacharAppHome();
   assert(espDetailAbrir == 1);
+  assert(!espDetailItem.arte);
   assert(cwTocarT == 4 && cwTocarE == 6);
   assert(cwEspera == 2 && espDescEpisodios == 1);
   assert(cwEsperaItem.temporada == 4 && cwEsperaItem.episodio == 6);
@@ -997,45 +1066,21 @@ int main(void) {
   despacharAppHome();
   assert(espDetailAbrir == 0 && espDetailReproduzir == 0 && cwEspera == 0);
 
-  // 8) Cartao comum de Continuar assistindo preserva semantica normal (sem P2):
-  {
-    CatItem it[12];
-    CatFileira fils[2];
-    memset(it, 0, sizeof it);
-    memset(fils, 0, sizeof fils);
-    strcpy(it[0].imdb, "tt7723122");
-    strcpy(it[0].tipo, "series");
-    strcpy(it[0].titulo, "Pachinko");
-    it[0].temporada = 1; it[0].episodio = 5; it[0].progresso = 40;
-    for (int i = 1; i < 12; i++) {
-      snprintf(it[i].imdb, sizeof it[i].imdb, "tt300%04d", i);
-      strcpy(it[i].tipo, "movie");
-      snprintf(it[i].titulo, sizeof it[i].titulo, "Catalogo %d", i);
-      strcpy(it[i].meta, "2024 · 140 min");
-    }
-    strcpy(fils[0].chave, "continue_watching");
-    strcpy(fils[0].titulo, "Continuar assistindo");
-    fils[0].ini = 0; fils[0].n = 2;
-    strcpy(fils[1].chave, "farol_gosto1");
-    strcpy(fils[1].titulo, "Para voce");
-    fils[1].ini = 2; fils[1].n = 6;
-    cat_definir_tudo(it, 12, fils, 2);
-  }
-  fakeTicks += 16u;
-  home_atualizar(0.016f, fakeTicks);
-  int rCw = acharFileira("continue_watching");
-  assert(rCw >= 0);
-  focoHero = 0; foco.fileira = rCw; foco.coluna = 0;
-  itemFoco.indice = fileiraItemIndice(&fileiras[rCw], 0);
-  itemFoco.rect = (GfxRect){ 48, 200, 320, 180 };
-  itemFoco.arte = NULL;
-  itemFoco.titulo = "Pachinko";
-  itemFoco.genero = NULL;
-  itemFoco.meta = NULL;
-  publicarItemFoco();
-  zerarEspias();
-  teclaOk();
-  despacharAppHome();
+  // 8) IMDb ja identifica T1E5 sem depender da lista de episodios.
+  tocarCartaoContinuar("tt7723122", 5, 40);
+  assert(espDetailAbrir == 1 && cwTocarT == 1 && cwTocarE == 5);
+  assert(!cwEspera && !espDescEpisodios && espDetailReproduzir == 1);
+  passoConsumoApp();
+  assert(espPlayerAbrir == 1 && espPlayerT == 1 && espPlayerE == 5);
+  assert(espDeCw == 1 && espEntrada == PLR_INICIO_RETOMAR && !strcmp(espRetomar, "tt7723122"));
+  assert(espAddonsBuscar == 1 && !strcmp(espAddonsAlvo, "tt7723122:1:5"));
+  passoConsumoApp();
+  assert(espPlayerAbrir == 1 && espAddonsBuscar == 1 && !cwPedido.ativo);
+
+  // 8a) Um id opaco espera o identificador de video publicado pelo addon.
+  tocarCartaoContinuar("tmdb:7723122", 5, 40);
+  Uint32 pedidoEm = fakeTicks;
+  fakeTicks += 350u;
   assert(espDetailAbrir == 1);
   assert(cwTocarT == 1 && cwTocarE == 5);
   assert(cwEspera == 2 && espDescEpisodios == 1);
@@ -1048,47 +1093,13 @@ int main(void) {
     assert(cwEspera == 0 && espDetailReproduzir == 1);
     passoConsumoApp();
     assert(espPlayerAbrir == 1 && espPlayerT == 1 && espPlayerE == 5);
+    assert(espPedidoEm == pedidoEm && espDeCw == 1);
+    assert(espEntrada == PLR_INICIO_RETOMAR && !strcmp(espRetomar, "tmdb:7723122"));
     assert(espAddonsBuscar == 1 && !strcmp(espAddonsAlvo, "tt7723122:publicado:1:5"));
   }
 
-  // 8b) Cartao comum de Continuar assistindo concluido (T1E2 100%) espera proximo (T1E3):
-  {
-    CatItem it[12];
-    CatFileira fils[2];
-    memset(it, 0, sizeof it);
-    memset(fils, 0, sizeof fils);
-    strcpy(it[0].imdb, "tt7723122");
-    strcpy(it[0].tipo, "series");
-    strcpy(it[0].titulo, "Pachinko");
-    it[0].temporada = 1; it[0].episodio = 2; it[0].progresso = 100;
-    for (int i = 1; i < 12; i++) {
-      snprintf(it[i].imdb, sizeof it[i].imdb, "tt300%04d", i);
-      strcpy(it[i].tipo, "movie");
-      snprintf(it[i].titulo, sizeof it[i].titulo, "Catalogo %d", i);
-      strcpy(it[i].meta, "2024 · 140 min");
-    }
-    strcpy(fils[0].chave, "continue_watching");
-    strcpy(fils[0].titulo, "Continuar assistindo");
-    fils[0].ini = 0; fils[0].n = 2;
-    strcpy(fils[1].chave, "farol_gosto1");
-    strcpy(fils[1].titulo, "Para voce");
-    fils[1].ini = 2; fils[1].n = 6;
-    cat_definir_tudo(it, 12, fils, 2);
-  }
-  fakeTicks += 16u;
-  home_atualizar(0.016f, fakeTicks);
-  rCw = acharFileira("continue_watching");
-  focoHero = 0; foco.fileira = rCw; foco.coluna = 0;
-  itemFoco.indice = fileiraItemIndice(&fileiras[rCw], 0);
-  itemFoco.rect = (GfxRect){ 48, 200, 320, 180 };
-  itemFoco.arte = NULL;
-  itemFoco.titulo = "Pachinko";
-  itemFoco.genero = NULL;
-  itemFoco.meta = NULL;
-  publicarItemFoco();
-  zerarEspias();
-  teclaOk();
-  despacharAppHome();
+  // 8b) Cartao comum concluido (T1E2 100%) espera o proximo (T1E3).
+  tocarCartaoContinuar("tt7723122", 2, 100);
   assert(cwEspera == 1 && espDescEpisodios == 1);
   {
     CatEp eps[2];
@@ -1102,6 +1113,30 @@ int main(void) {
     assert(espPlayerAbrir == 1 && espPlayerT == 1 && espPlayerE == 3);
     assert(espAddonsBuscar == 1 && !strcmp(espAddonsAlvo, "tt7723122:publicado:1:3"));
   }
+
+  // 8c) Perfil trocado antes de consumir o pedido imediato.
+  tocarCartaoContinuar("tt7723122", 5, 40);
+  assert(cwPedido.ativo && espDetailReproduzir == 1);
+  stubPerfil = 2;
+  passoConsumoApp();
+  stubPerfil = 1;
+  assert(!cwPedido.ativo && !espPlayerAbrir && !espAddonsBuscar);
+
+  // 8d) Outra abertura da mesma ficha invalida a espera pelo id do addon.
+  tocarCartaoContinuar("tmdb:7723123", 5, 40);
+  assert(cwPedido.ativo && cwEspera == 2);
+  detail_abrir(&espDetailItem);
+  passoEsperaApp();
+  passoConsumoApp();
+  assert(!cwPedido.ativo && !cwEspera && !espDetailReproduzir);
+  assert(!espPlayerAbrir && !espAddonsBuscar);
+
+  // 8e) Trocar o episodio entre o OK e o consumo nao redireciona o pedido.
+  tocarCartaoContinuar("tt7723122", 5, 40);
+  assert(cwPedido.ativo && espDetailReproduzir == 1);
+  cwTocarE = 6;
+  passoConsumoApp();
+  assert(!cwPedido.ativo && !espPlayerAbrir && !espAddonsBuscar);
 
   // 9) Regressao r3 #1: em B aberto apos P2 em A, chegada da lista de A NAO
   //    produz pedido, NAO abre player e NAO consulta fontes.

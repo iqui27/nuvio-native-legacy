@@ -230,14 +230,15 @@ static uint64_t bitsDaAcao(int acao, int *categoria) {
   return 0;
 }
 
-int farolacao_fonte_executar(int acao, int persistir) {
+static int executarAcao(int acao, int persistir, int automatica) {
   FarolFonteLinha linhas[FAROL_FONTE_MAX];
   unsigned geracao = 0;
   int cat = -1, ok = 0;
   uint64_t bits;
   if (!farolacao_fonte_acao_valida(acao)) return 0;
   farol_registrar_acao(acao);
-  int n = stream_farol_fontes(linhas, FAROL_FONTE_MAX, &geracao);
+  int n = automatica ? stream_farol_fontes_auto(linhas, FAROL_FONTE_MAX, &geracao)
+                     : stream_farol_fontes(linhas, FAROL_FONTE_MAX, &geracao);
   int indice = n > 0 ? farolacao_fonte_escolher(acao, linhas, n, geracao) : -1;
   if (indice < 0) { farol_registrar_resultado(acao, 0); return 0; }
 
@@ -269,3 +270,5 @@ int farolacao_fonte_executar(int acao, int persistir) {
   farol_registrar_resultado(acao, ok);
   return ok;
 }
+int farolacao_fonte_executar(int acao, int persistir) { return executarAcao(acao, persistir, 0); }
+int farolacao_fonte_executar_auto(int acao) { return executarAcao(acao, 0, 1); }

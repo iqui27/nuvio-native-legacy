@@ -64,6 +64,9 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   dst[2] = (FarolFonteLinha){ .indice = 2, .ok = 1 };
   return 3;
 }
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao) {
+  return stream_farol_fontes(dst, max, geracao);
+}
 int stream_farol_trocar(int indice, unsigned geracao) {
   assert(geracao == lista && indice == 2 && !trocaSense);
   trocaSense = indice;

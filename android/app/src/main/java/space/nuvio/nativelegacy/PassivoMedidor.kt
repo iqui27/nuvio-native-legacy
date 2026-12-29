@@ -20,7 +20,7 @@ package space.nuvio.nativelegacy
 // manifesto/segmento de HLS/DASH (conexao unica do Media3, nao passa aqui);
 // e o comeco da sessao antes de o extrator aceitar os bytes como midia.
 //
-// ENTREGA. A janela mais recente (5..48 segundos validos) do mesmo host, da
+// ENTREGA. Os 5..48 segundos validos dos ultimos dois minutos do mesmo host, da
 // mesma rede (epoch do NuvioActivity) e da mesma sessao do player. Troca de
 // host, de rede ou de sessao descarta o que havia. O C confere de novo a
 // geracao e a rede (streamfitpassiva.c) e so aceita a sessao que e a fonte
@@ -42,6 +42,7 @@ class PassivoMedidor(
         const val BALDE_MS = 1000L
         const val COBERTURA_MS = 900L
         const val ENTREGA_CADA = 10
+        private const val VALIDADE_MS = 120_000L
         private const val KBPS_MAX = 10_000_000L
 
         // Publicado pelo NuvioActivity junto com nativeRedeAlterou.
@@ -73,6 +74,7 @@ class PassivoMedidor(
     private var baldeSujo = true
     private var ultimo = 0L
     private val serie = IntArray(MAX)
+    private val fins = LongArray(MAX)
     private var n = 0
     private var novos = 0
     private var entregou = false
@@ -148,6 +150,19 @@ class PassivoMedidor(
 
     private fun zerarSerie() { n = 0; novos = 0; entregou = false }
 
+    // Um periodo sem leitura nao pode rejuvenescer a velocidade anterior
+    // quando o socket volta a entregar bytes. Usa o relogio monotonico.
+    private fun expirar(agora: Long) {
+        var antigos = 0
+        while (antigos < n && agora - fins[antigos] > VALIDADE_MS) antigos++
+        if (antigos == 0) return
+        n -= antigos
+        System.arraycopy(serie, antigos, serie, 0, n)
+        System.arraycopy(fins, antigos, fins, 0, n)
+        novos = minOf(novos, n)
+        if (n < MIN) entregou = false
+    }
+
     // Fecha os baldes vencidos ate `agora`. Chamado sob a trava.
     private fun rolar(agora: Long): Entrega? {
         val r = redeAtual()
@@ -156,6 +171,12 @@ class PassivoMedidor(
             rede = r; zerarSerie(); baldeSujo = true
         }
         if (baldeIni < 0) { abrirBalde(agora); return null }
+        if (agora < ultimo || agora - ultimo > VALIDADE_MS) {
+            zerarSerie()
+            abrirBalde(agora)
+            return null
+        }
+        if (agora >= baldeIni + BALDE_MS) expirar(agora)
         var pronta: Entrega? = null
         var voltas = 0
         while (true) {
@@ -164,7 +185,7 @@ class PassivoMedidor(
             if (ativos > 0 && ate > ultimo) baldeAtivoMs += ate - ultimo
             if (ate > ultimo) ultimo = ate
             if (agora < fimBalde) break
-            fechar()?.let { pronta = it }
+            fechar(fimBalde, agora)?.let { pronta = it }
             baldeIni = fimBalde
             baldeBytes = 0; baldeAtivoMs = 0
             baldeSujo = !(tocando && midiaValida) || rede == 0L
@@ -181,15 +202,20 @@ class PassivoMedidor(
         baldeSujo = !(tocando && midiaValida) || rede == 0L
     }
 
-    private fun fechar(): Entrega? {
+    private fun fechar(fimBalde: Long, agora: Long): Entrega? {
         if (baldeSujo || baldeAtivoMs < COBERTURA_MS || origem == null) return null
         val kbps = baldeBytes * 8 / BALDE_MS   // bits/ms == kbps
         if (kbps > KBPS_MAX) return null
-        if (n == MAX) { System.arraycopy(serie, 1, serie, 0, MAX - 1); n-- }
+        if (n == MAX) {
+            System.arraycopy(serie, 1, serie, 0, MAX - 1)
+            System.arraycopy(fins, 1, fins, 0, MAX - 1)
+            n--
+        }
+        fins[n] = fimBalde
         serie[n++] = kbps.toInt()
         novos++
         if (n < MIN || (entregou && novos < ENTREGA_CADA) || geracao == 0 || rede == 0L) return null
         novos = 0; entregou = true
-        return Entrega(rede, geracao, origem!!, serie.copyOf(n), parede())
+        return Entrega(rede, geracao, origem!!, serie.copyOf(n), parede() - (agora - fimBalde))
     }
 }

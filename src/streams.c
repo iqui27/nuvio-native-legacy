@@ -1,4 +1,5 @@
 #include "streams.h"
+#include "playcontinuidade.h"
 // Fixtures de teste que incluem/compilam streams.c sem linkar farolacao_fonte.c
 // precisam destes simbolos opcionais (mesmo padrao de descoberta.c).
 extern __attribute__((weak)) int farolacao_fonte_filtro_temporario(FonteFiltroConfig *out);
@@ -73,6 +74,7 @@ extern __attribute__((weak)) int rede_url_final_curl(void);
 #include "p2p.h"
 #include "p2pmotor.h"
 #include "fonteauto.h"
+#include "playhistorico.h"
 #include "fontenota.h"
 #include "linguas.h"
 #include "fontesmortas.h"
@@ -92,6 +94,7 @@ static int navigationMove(SDL_Keycode);
 #include "faixas.h"
 #include "plrilha.h"
 #include "partes.h"
+#include "idbase.h"
 #include "ctxlista.h"
 #include "ctxmenu.h"
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
@@ -331,6 +334,11 @@ static unsigned listaGeracao;
 static void cancelarConferenciasSemTrava(void);
 static void audioFiltroDescartar(void);
 static int atual = -1, recarregar;
+// A seleção e seu piso de qualidade mudam juntas sob verTrava. Nunca guardar
+// ponteiros para lista, que pode crescer enquanto o worker procura outra rota.
+static PlayContinuidade continuidade;
+static PlayContinuidade continuidadeDe(const Stream *s, const char *idioma);
+static int avaliarTroca(int origem, int destino);
 static _Atomic int canalFolha;
 static _Atomic int pedidoVod = 1;
 static int filtrosVod(void) { return pedidoVod && !canalFolha; }
@@ -351,6 +359,63 @@ static char contexto[320];
 // 64 e o mesmo tamanho que app.c usa para montar "tt1234567:99:99" e para os
 // ids de canal do stalker/xtream, que sao os maiores que passam por aqui.
 static char alvoPedido[64], alvoLista[64];
+typedef struct { int t, e; } EpisodioFonte;
+static EpisodioFonte episodioLista = {-1, 0}; // -1 = sem temporada, 0 = especiais
+
+// Só um sufixo completo identifica temporada E episódio. Nunca inventar uma
+// temporada para um absoluto de anime, nem tomar o ID do catálogo por ela.
+static EpisodioFonte episodioDoAlvo(const char *id) {
+  EpisodioFonte ep = {-1, 0};
+  if (!id || !*id) return ep;
+  const char *s = id + idbase_len(id);
+  // Com dois campos não vazios e os dois separadores, até 9 dígitos por campo.
+  if (idbase_sufixo_ep(s, 0) && isdigit((unsigned char)s[1]) && strlen(s) <= 12)
+    idbase_episodio(id, &ep.t, &ep.e);
+  return ep;
+}
+
+// Para vetar uma troca, a evidência precisa ser mais estrita que a heurística
+// de partes_temporada_episodio. Só S01E02 ou 1x02 no arquivo real, nunca no
+// nome do pacote, no diretório ou em números soltos. Episódio duplo é incerto.
+static EpisodioFonte episodioDoArquivo(const Stream *s) {
+  const EpisodioFonte incerto = {-1, 0};
+  EpisodioFonte ep = incerto;
+  if (!s->arquivoReal || !s->arquivo[0] || s->filtro.naoVod) return incerto;
+  const char *nome = s->arquivo;
+  for (const char *p = nome; *p; p++) if (*p == '/' || *p == '\\') nome = p + 1;
+  for (const char *p = nome; *p; p++) {
+    if (p > nome && isalnum((unsigned char)p[-1])) continue;
+    int sx = *p == 's' || *p == 'S';
+    const char *inicio = p + sx;
+    if (!isdigit((unsigned char)*inicio)) continue;
+    char *q;
+    long t = strtol(inicio, &q, 10);
+    if (q - inicio > 2 || tolower((unsigned char)*q) != (sx ? 'e' : 'x') ||
+        !isdigit((unsigned char)q[1])) continue;
+    inicio = q + 1;
+    long e = strtol(inicio, &q, 10);
+    if (!e || q - inicio > 4 || (!sx && (!t || q - inicio < 2))) continue;
+    if (ep.t >= 0 || isalnum((unsigned char)*q)) return incerto;
+    const char *prox = q + strspn(q, " ._-+&,");
+    if ((*prox == 'E' || *prox == 'e') && isdigit((unsigned char)prox[1])) return incerto;
+    if (isdigit((unsigned char)*prox) && strcspn(q, "-+&,") < (size_t)(prox - q) &&
+        !isalnum((unsigned char)prox[strspn(prox, "0123456789")])) return incerto;
+    ep = (EpisodioFonte){(int)t, (int)e};
+    p = q - 1;
+  }
+  return ep;
+}
+
+static int episodiosDistintos(EpisodioFonte a, EpisodioFonte b) {
+  return a.t >= 0 && b.t >= 0 && (a.t != b.t || a.e != b.e);
+}
+static int contradizAlvo(const Stream *s, EpisodioFonte alvo) {
+  return alvo.t >= 0 && episodiosDistintos(alvo, episodioDoArquivo(s));
+}
+static int indicesDoPacoteDistintos(const Stream *a, const Stream *b) {
+  return a->fileIdx >= 0 && b->fileIdx >= 0 && a->fileIdx != b->fileIdx &&
+         a->infoHash[0] && !strcasecmp(a->infoHash, b->infoHash);
+}
 static pthread_mutex_t fitMetaTrava = PTHREAD_MUTEX_INITIALIZER;
 // RUNTIME PER EXACT TARGET (F03). A few recent targets, each with its two
 // provenances kept apart: metadata (TMDB/Cinemeta/addon runtime) and the
@@ -541,10 +606,31 @@ void stream_contexto_guardado(const Stream *s) {
   if (s) contextoGuardado = *s;
   else memset(&contextoGuardado, 0, sizeof contextoGuardado);
 }
-void stream_definir_atual(int i) {
+static void definirAtual(int i, int automatica) {
+  pthread_mutex_lock(&verTrava);
   atual = i >= 0 && i < n ? i : -1;
+  const char *idioma = automatica && continuidade.corte ? continuidade.idioma : ling_audio_preferido();
+  PlayContinuidade nova = continuidadeDe(atual >= 0 ? &lista[atual] : NULL, idioma);
+  continuidade = automatica && nova.corte ? playcontinuidade_reter(continuidade, nova) : nova;
+  pthread_mutex_unlock(&verTrava);
   // An explicit normal selection must not inherit an older saved source.
   if (atual >= 0) stream_contexto_guardado(NULL);
+}
+void stream_definir_atual(int i) { definirAtual(i, 0); }
+void stream_definir_atual_automatico(int i) { definirAtual(i, 1); }
+void stream_continuidade_audio(const char *idioma, int escolhidaAgora) {
+  if (!ling_tem_nome(idioma)) return;
+  pthread_mutex_lock(&verTrava);
+  if (atual >= 0 && atual < n && continuidade.corte) {
+    // Uma escolha feita sobre as faixas do player comprova o idioma mesmo
+    // sem metadados do add-on. Uma lembrança de outro episódio precisa
+    // estar declarada nesta fonte antes de substituir a preferência.
+    if (escolhidaAgora || stream_audio_tem(&lista[atual], idioma)) {
+      snprintf(continuidade.idioma, sizeof continuidade.idioma, "%s", idioma);
+      continuidade.audio = PLAY_AUDIO_PRESENTE;
+    }
+  }
+  pthread_mutex_unlock(&verTrava);
 }
 int stream_lista_do_alvo_atual(void) { return alvoPedido[0] && stream_lista_do_alvo(alvoPedido); }
 int stream_atual(void) { return atual; }
@@ -700,6 +786,7 @@ static int motivoForaDoAuto(int i, const FonteFiltroConfig *filtro) {
   if (ehInformativa(&lista[i])) return MOT_INFORMATIVA;
   if (incompatOculta(&lista[i]) || excedeDecoder(&lista[i])) return MOT_DECODER;
   if (fontesmortas_idade(&lista[i]) >= 0) return MOT_MORTA;
+  if (contradizAlvo(&lista[i], episodioLista)) return MOT_EXCLUIDA;
   return MOT_FICA;
 }
 static int foraDoAutoComFiltro(int i, const FonteFiltroConfig *filtro) { return motivoForaDoAuto(i, filtro) != MOT_FICA; }
@@ -1136,6 +1223,7 @@ void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
   if (nova) dicasDebrid(nova, k);
   pthread_mutex_lock(&verTrava);
   free(lista); lista = nova; n = nova ? k : 0; atual = -1;
+  continuidade = continuidadeDe(NULL, ling_audio_preferido());
   fitN = 0; // raw identities have been replaced; preserve an open snapshot
   free(chave); free(exib); chave = NULL; exib = NULL;
   if (n > 0) {
@@ -1152,6 +1240,9 @@ void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
   }
   recebidaEm = SDL_GetTicks() - idade;
   temRecebidaEm = 1;
+  // O carimbo do pedido (#101) e o episódio mudam junto com a geração.
+  snprintf(alvoLista, sizeof alvoLista, "%s", alvoPedido);
+  episodioLista = episodioDoAlvo(alvoLista);
   listaGeracao++;
   atomic_fetch_add(&folhaRevisao, 1);
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
@@ -1170,11 +1261,6 @@ void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
   // o tipo de defeito que toca a coisa errada sem nenhum erro no log.
   preferida = -1;
   foco = 0;
-  // A LISTA HERDA O CARIMBO DO PEDIDO (issue #101). Quem publica e addons.c,
-  // que so conhece o alvo DELE — e o dele pode ja estar obsoleto quando a
-  // resposta chega. O carimbo vem de quem pediu, em app.c, e e ele que permite
-  // a qualquer consumidor perguntar "esta lista e do episodio que eu quero?".
-  snprintf(alvoLista, sizeof alvoLista, "%s", alvoPedido);
   audioextSerie();
   if (!n) audioFiltroDescartar();
 }
@@ -1186,7 +1272,10 @@ void stream_invalidar(const char *porque) {
     fflush(stdout);
   }
   stream_definir_lista(NULL, 0);
+  pthread_mutex_lock(&verTrava);
   alvoLista[0] = 0;
+  episodioLista = (EpisodioFonte){-1, 0};
+  pthread_mutex_unlock(&verTrava);
 }
 
 static int filtrado(int linha);
@@ -2054,6 +2143,17 @@ static int mp4PrimeiroNaFaixa(const int *idx, long *pts, const signed char *grp,
                               const unsigned char *excl, int total) {
   return mp4PrimeiroNasFontes(lista, NULL, idx, pts, grp, excl, total);
 }
+#ifdef NV_PLAYHISTORICO_ATIVO
+// O histórico só resolve empates que restaram após as regras da plataforma.
+// Respeita as duas formas de ordem explícita e a escolha manual da pessoa.
+static void historicoDesempatar(const Stream *fontes, int *ordem, int total, int pref,
+                                const long *pts, const signed char *grp,
+                                const unsigned char *acima, const unsigned char *excl,
+                                int modo, int ordemUso) {
+  if (modo == FONTEAUTO_MELHOR && !ordemUso && !ordemDoAddon() && !ajustes_fonte_manual())
+    playhistorico_ordenar(fontes, ordem, total, pref, pts, grp, acima, excl);
+}
+#endif
 static const char *nomeFaixa(const Stream *s) {
   static const char *const N[] = { "SD", "720p", "1080p", "2160p" };
   return N[degrauRes(s)];
@@ -2895,7 +2995,8 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   Stream *copia = NULL;
   FonteFalhaCandidata *c = NULL;
   FonteRegraCfg escopo = regraCfg();
-  *saida = NULL; *fontes = NULL; *quantidade = 0;
+  *saida = NULL; *quantidade = 0;
+  if (fontes) *fontes = NULL;
   if (totalFontes) *totalFontes = 0;
   pthread_mutex_lock(&verTrava);
   if (geracao != listaGeracao) { pthread_mutex_unlock(&verTrava); return 0; }
@@ -2907,10 +3008,12 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   pts = malloc(sizeof *pts * (size_t)total);
   acima = calloc((size_t)total, 1); excl = calloc((size_t)total, 1);
   grp = malloc(sizeof *grp * (size_t)total);
-  copia = malloc(sizeof *copia * (size_t)total);
+  // A prévia só precisa da fila e das identidades. O worker de rede precisa
+  // ainda da cópia independente, pois a lista pode crescer durante a sonda.
+  if (fontes) copia = malloc(sizeof *copia * (size_t)total);
   c = calloc((size_t)total, sizeof *c);
-  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || !copia || !c) goto fim;
-  memcpy(copia, lista, sizeof *copia * (size_t)total);
+  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || (fontes && !copia) || !c) goto fim;
+  if (copia) memcpy(copia, lista, sizeof *copia * (size_t)total);
   for (int q = 0; q < total; q++) {
     int i = ORD(q);
     const Stream *s = &lista[i];
@@ -2928,22 +3031,28 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
     grp[q] = (signed char)grupoDe(i);
     // Escolha explicita continua podendo tocar fora das regras do automatico.
     // As alternativas conservam os filtros; somente esta linha e preferida.
+    if (!excl[q] && contradizAlvo(s, episodioLista)) excl[q] = 1;
     if (i == escolhida) {
       pref = q; grp[q] = 0;
       excl[q] = incompatOculta(s) || (!primeira && (s->urlP2P || excedeDecoder(s)));
     }
-    if (stream_nzb_pendente(s)) excl[q] = 1;
+    if (stream_nzb_pendente(s) ||
+        (!primeira && !excl[q] && avaliarTroca(atual, i) == PLAY_TROCA_PERDA)) excl[q] = 1;
     rk[q] = fonteregra_ordem_rank(s->provedor);
     if (!excl[q]) livres++;
   }
   if (lgMp4Primeiro()) mp4PrimeiroNaFaixa(ordem, pts, grp, excl, total);
-  nf = fonteauto_fila_o(ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR,
-                       total, pref, pts, acima, excl, grp, rk,
-                       ajustes_fonte_ordem_uso(), total, fila);
-  regraBloqueou = !nf && livres > 0;
+  int modo = ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR;
+  int ordemUso = ajustes_fonte_ordem_uso();
+#ifdef NV_PLAYHISTORICO_ATIVO
+  if (escolhida < 0)
+    historicoDesempatar(lista, ordem, total, pref, pts, grp, acima, excl, modo, ordemUso);
+#endif
+  nf = fonteauto_fila_o(modo, total, pref, pts, acima, excl, grp, rk, ordemUso, total, fila);
+  if (fontes) regraBloqueou = !nf && livres > 0;
   for (int q = 0; q < nf; q++) {
     int i = ordem[fila[q]];
-    const Stream *s = &copia[i];
+    const Stream *s = &lista[i]; // sob verTrava, inclusive na prévia
     size_t tam = s->infoHash[0] ? sizeof s->infoHash + 32 : strlen(s->url) + strlen(s->cabecalhos) + 2;
     char *id = malloc(tam);
     if (!id) {
@@ -2953,6 +3062,9 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
     stream_falha_identidade(s, id, (unsigned)tam);
     c[q].indice = i; c[q].nativa = s->infoHash[0] != 0;
     c[q].pontos = pts[fila[q]];
+    c[q].grupo = grp[fila[q]];
+    c[q].ordemUsuario = ordemUso;
+    c[q].lembrada = pref == fila[q];
     stream_filtro_dados(s, &c[q].filtro);
     // A escolhida veio de "Mostrar todas"; as alternativas seguem filtradas.
     if (i == escolhida && filtroRevelado) c[q].filtro.naoVod = 1;
@@ -2960,13 +3072,14 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
     snprintf(c[q].addon, sizeof c[q].addon, "%s", s->addonChave);
     c[q].identidade = id;
   }
-  *saida = c; c = NULL; *fontes = copia; copia = NULL; *quantidade = nf;
+  *saida = c; c = NULL; *quantidade = nf;
+  if (fontes) { *fontes = copia; copia = NULL; }
   if (totalFontes) *totalFontes = total;
 fim:
   pthread_mutex_unlock(&verTrava);
   free(ordem); free(fila); free(rk); free(pts); free(acima); free(excl); free(grp);
   free(copia); free(c);
-  return *fontes != NULL;
+  return *saida != NULL;
 }
 static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx) {
   int mudou;
@@ -2977,18 +3090,32 @@ static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx)
   return mudou;
 }
 // Preview the same policy without consuming a route or interrupting playback.
-int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
+static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int prazoCurto) {
+  // A TV pode manter o sinal de rede lenta por muitos quadros. Depois da
+  // única tentativa parcial não há como avançar até fechar a lista.
+  if (fontefalha_lista_parcial(sessao) && (prazoCurto || fontefalha_tentativas(sessao))) return 0;
   FonteFalhaSessao *copia = fontefalha_sessao_clonar(sessao);
   FonteFalhaCandidata *c = NULL;
-  Stream *fontes = NULL;
   FonteFalhaRota rota;
   int nc = 0, tem = 0;
   sessaoFiltroTemporario(copia);
-  if (copia && falhaCandidatas(geracao, -1, 0, &c, &fontes, &nc, NULL))
+  if (copia && falhaCandidatas(geracao, -1, 0, &c, NULL, &nc, NULL))
     tem = fontefalha_proxima(copia, c, nc, 1, &rota) == FONTEFALHA_PROXIMA;
+  if (tem && prazoCurto) {
+    pthread_mutex_lock(&verTrava);
+    tem = geracao == listaGeracao && atual >= 0 && rota.indice >= 0 && rota.indice < n &&
+          avaliarTroca(atual, rota.indice) == PLAY_TROCA_COMPATIVEL;
+    pthread_mutex_unlock(&verTrava);
+  }
   for (int i = 0; i < nc; i++) free((void *)c[i].identidade);
-  free(c); free(fontes); fontefalha_sessao_liberar(copia);
+  free(c); fontefalha_sessao_liberar(copia);
   return tem;
+}
+int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
+  return previaDaFalha(sessao, geracao, 0);
+}
+int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned geracao) {
+  return previaDaFalha(sessao, geracao, 1);
 }
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escolhida,
                            int (*cancelado)(void *), void *ctx,
@@ -3000,9 +3127,10 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
   if (servico) *servico = FONTEFALHA_DIRETA;
   if (url && tam) url[0] = 0;
   int nfFontes = 0;
+  if (!sessao || !url || !tam || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
+  if (fontefalha_lista_parcial(sessao) && fontefalha_tentativas(sessao)) return FONTEFALHA_ESPERAR;
   sessaoFiltroTemporario(sessao);
-  if (!sessao || !url || !tam || falhaCancelada(geracao, cancelado, ctx) ||
-      !falhaCandidatas(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
+  if (!falhaCandidatas(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
                        &c, &fontes, &nc, &nfFontes)) return FONTEFALHA_FIM;
   // O atalho "1 candidata" vale so para a PRIMEIRA verificacao da escolha a
   // dedo: depois que ela falha, o failover tem de ver a fila inteira —
@@ -3040,7 +3168,10 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
     long corpo = -1;
     int ok = 0, fora = 0;
     if (falhaCancelada(geracao, cancelado, ctx)) break;
-    resultado = fontefalha_proxima(sessao, c, nc, addons_estado() != ADD_BUSCANDO, &r);
+    // Em uma decisão parcial só a UI drena as respostas dos add-ons. A
+    // consulta de estado pode publicar outra lista e invalidar esta cópia.
+    resultado = fontefalha_proxima(sessao, c, nc,
+        !fontefalha_lista_parcial(sessao) && addons_estado() != ADD_BUSCANDO, &r);
     if (resultado != FONTEFALHA_PROXIMA) break;
     // A fila c[] pode estar reordenada e r.candidata e a POSICAO nela — a
     // fonte certa e a do indice que falhaCandidatas gravou, nao a da posicao
@@ -3049,6 +3180,11 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
                        c[r.candidata].indice >= 0 && c[r.candidata].indice < nfFontes)
                       ? &fontes[c[r.candidata].indice] : NULL;
     if (!s) { resultado = FONTEFALHA_FIM; break; }
+    // A capacidade da tela ou o filtro pode mudar depois da prévia.
+    // Esperar a coleta sem consumir o limite da rota automática.
+    if (escolhida < 0 && fontefalha_lista_parcial(sessao) && incompatRegra(s)) {
+      resultado = FONTEFALHA_ESPERAR; break;
+    }
     if (!fontefalha_tentar(sessao, &c[r.candidata], r.servico)) { resultado = FONTEFALHA_FIM; break; }
     if (farolacao_fonte_tentada_marcar) farolacao_fonte_tentada_marcar(geracao, r.indice);
     if (falhaCancelada(geracao, cancelado, ctx)) { resultado = FONTEFALHA_FIM; break; }
@@ -3114,6 +3250,30 @@ int stream_vod_renovar(const AddonsConsulta *consulta, const char *id, const cha
     achou = i;
   }
   ok = achou >= 0 && !falhaCancelada(geracao, cancelado, ctx);
+  // Um nome ou grupo repetido não comprova identidade. Se o catálogo
+  // contradiz a versão anterior, nunca aplicar o ponto a esse novo arquivo.
+  // Hash e índice exatos já designam o mesmo arquivo em outro serviço.
+  if (ok) {
+    // A preferência pode ter mudado durante a consulta. O worker só lê a
+    // cópia da sessão, nunca a memória de faixas da interface.
+    pthread_mutex_lock(&verTrava);
+    PlayContinuidade antes = indice == atual ? continuidade : continuidadeDe(&antiga, continuidade.idioma);
+    pthread_mutex_unlock(&verTrava);
+    Stream *nova = &fontes[achou];
+    int mesmoArquivo = antiga.infoHash[0] && antiga.fileIdx >= 0;
+    if (!mesmoArquivo) filtroCompletar(nova);
+    PlayContinuidade depois = continuidadeDe(nova, antes.idioma);
+    // O mesmo filename completo e tamanho exato podem voltar sem os selos
+    // do add-on. Não interpretar essa omissão como uma nova edição de cinema.
+    if (antiga.arquivoReal && nova->arquivoReal && antiga.tamanhoBytes &&
+        antiga.tamanhoBytes == nova->tamanhoBytes && !stream_edicao(nova))
+      depois.corte = antes.corte;
+    if (mesmoArquivo) ok = playcontinuidade_audio(antes, depois) != PLAY_TROCA_PERDA;
+    else if ((antiga.arquivoReal && nova->arquivoReal && strcmp(antiga.arquivo, nova->arquivo)) ||
+        (antiga.videoHash[0] && nova->videoHash[0] && strcasecmp(antiga.videoHash, nova->videoHash)) ||
+        playcontinuidade_comparar(antes, depois) == PLAY_TROCA_PERDA)
+      ok = 0;
+  }
   if (ok) {
     *saida = fontes[achou];
     if (saida->infoHash[0]) {
@@ -3133,6 +3293,10 @@ int stream_vod_renovada_aplicar(int indice, unsigned geracao, const Stream *font
   if (!fonte || !fonte->url[0] || !nv_perfil_sessao_travar(sessao)) return 0;
   pthread_mutex_lock(&verTrava);
   int ok = geracao == listaGeracao && indice >= 0 && indice < n;
+  // Uma escolha manual durante a resolução da URL tem precedência sobre
+  // a resposta já validada pelo worker. Canais não têm piso de áudio VOD.
+  if (ok && indice == atual && continuidade.audio == PLAY_AUDIO_PRESENTE)
+    ok = playcontinuidade_audio(continuidade, continuidadeDe(fonte, continuidade.idioma)) != PLAY_TROCA_PERDA;
   if (ok) { lista[indice] = *fonte; atomic_fetch_add(&folhaRevisao, 1); }
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
   pthread_mutex_unlock(&verTrava);
@@ -3200,6 +3364,8 @@ uint64_t stream_preparo_config_atual(void) {
   // O TLS capturado nao pode resolver depois de uma nova busca foreground.
   h = preparoMarca(h, &contexto.busca, sizeof contexto.busca);
   h = preparoMarca(h, &sessaoPerfil, sizeof sessaoPerfil);
+  uint64_t rede = stream_preparo_rede();
+  if (rede) h = preparoMarca(h, &rede, sizeof rede);
   for (int i = 0; i < DEBRID_N; i++)
     h = preparoMarca(h, contexto.chave[i], strlen(contexto.chave[i]) + 1);
   const char *qualidade = ajustes_qualidade();
@@ -3257,6 +3423,7 @@ void stream_preparo_definir_episodio(StreamPreparo *p, int t, int e) {
 }
 StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int preferidaNext, const char *alvo) {
   if (!fontes || total <= 0) return NULL;
+  EpisodioFonte episodioNext = episodioDoAlvo(alvo);
   if (ordemDoAddon()) preferidaNext = -1;
   StreamPreparo *p = calloc(1, sizeof *p);
   int *ordem = NULL, *fila = NULL, *rank = NULL;
@@ -3304,15 +3471,19 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
   for (int q = 0; q < total; q++) {
     int i = ordem[q]; const Stream *s = &fontes[i];
     pts[q] = pontosDoAlvo(s, alvo ? alvo : ""); acima[q] = acimaDoTetoAuto(s);
-    excl[q] = !filtroPermiteStream(&p->filtro, s) ||
+    excl[q] = !filtroPermiteStream(&p->filtro, s) || contradizAlvo(s, episodioNext) ||
               s->urlP2P || (s->foraCache && !s->infoHash[0]) || ehInformativa(s) || incompatRegra(s) || excedeDecoder(s) ||
               (!s->infoHash[0] && fontesmortas_idade(s) >= 0);
     grupo[q] = grupoDaFonte(&escopo, s); rank[q] = fonteregra_ordem_rank(s->provedor);
     if (i == preferidaNext && fonteregra_no_escopo(&escopo, ehPlugin(s))) pref = q;
   }
   if (lgMp4Primeiro()) mp4PrimeiroNasFontes(fontes, alvo ? alvo : "", ordem, pts, grupo, excl, total);
-  int nc = fonteauto_fila_o(ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR,
-            total, pref, pts, acima, excl, grupo, rank, ajustes_fonte_ordem_uso(), total, fila);
+  int modo = ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR;
+  int ordemUso = ajustes_fonte_ordem_uso();
+#ifdef NV_PLAYHISTORICO_ATIVO
+  historicoDesempatar(fontes, ordem, total, pref, pts, grupo, acima, excl, modo, ordemUso);
+#endif
+  int nc = fonteauto_fila_o(modo, total, pref, pts, acima, excl, grupo, rank, ordemUso, total, fila);
   if (!ordemDoAddon() && preferidaNext < 0 && alvo && alvo[0]) {
     PreparoQualidade qualidade = {fontes, ordem, grupo, excl, total,
                                  nc > 0 ? ordem[fila[0]] : -1, lgMp4Primeiro()};
@@ -3325,8 +3496,7 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
       fontefalha_sessao_liberar(p->politica);
       p->politica = fontefalha_sessao_nova(&cfg, disponiveis, lembrada);
       if (!p->politica) goto erro;
-      nc = fonteauto_fila_o(ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR,
-              total, pref, pts, acima, excl, grupo, rank, ajustes_fonte_ordem_uso(), total, fila);
+      nc = fonteauto_fila_o(modo, total, pref, pts, acima, excl, grupo, rank, ordemUso, total, fila);
     }
   }
   for (int q = 0; q < nc; q++) {
@@ -3337,6 +3507,9 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
     c->identidade = strdup(identidade);
     if (!c->identidade) goto erro;
     c->indice = i; c->nativa = s->infoHash[0] != 0; c->ordemAddon = s->addonOrdem;
+    c->grupo = grupo[fila[q]];
+    c->ordemUsuario = ordemUso;
+    c->lembrada = pref == fila[q];
     stream_filtro_dados(s, &c->filtro);
     snprintf(c->addon, sizeof c->addon, "%s", s->addonChave); p->nc++;
   }
@@ -3503,8 +3676,17 @@ int stream_falha_semear_manual(FonteFalhaSessao *sessao, int indice,
 // ordem que a pessoa curou no addon: nem se consulta. A preferida lembrada
 // entra na frente por fonteauto e a permutacao nunca a derruba.
 static unsigned iaGer;
-static int     iaMapaLista[FONTEIA_MAX], iaMapaN, iaDisparada;
+typedef struct { int indice, codec; uint64_t marcas; } IaMapa;
+static IaMapa  iaMapaLista[FONTEIA_MAX];
+static int     iaMapaN, iaDisparada;
 static char    iaConj[24];
+static uint64_t iaSessao;
+
+// A escolha manual e as ordens explícitas do add-on prevalecem inclusive
+// se o ajuste mudar entre o disparo e a resposta.
+static int iaOrdemExplicita(void) {
+  return ajustes_fonte_manual() || ordemDoAddon() || ajustes_fonte_ordem_uso();
+}
 
 static uint64_t iaFnv(const char *s, uint64_t h) {
   while (s && *s) { h ^= (unsigned char)*s++; h *= 1099511628211ULL; }
@@ -3528,18 +3710,21 @@ static double iaVazaoMbps(int *estavel) {
   return menor / 1000.0;
 }
 
-// O alvo da lista e "tt1234567" (filme) ou "tt1234567:1:3" (episodio).
-static void iaTipoAlvo(int *tipo, int *temporada, int *episodio) {
-  int t = 0, e = 0;
+// O worker exige a dupla completa. Um absoluto sem temporada, sufixo
+// incompleto ou valor fora do contrato mantém só a fila local.
+static int iaTipoAlvo(int *tipo, int *temporada, int *episodio) {
   *tipo = FONTEIA_FILME; *temporada = 0; *episodio = 0;
-  if (sscanf(alvoLista, "%*[^:]:%d:%d", &t, &e) == 2 && t >= 0 && e >= 0) {
-    *tipo = FONTEIA_EPISODIO; *temporada = t; *episodio = e;
-  }
+  if (!alvoLista[0]) return 0;
+  if (!idbase_tem_episodio(alvoLista)) return 1;
+  if (episodioLista.t < 0 || episodioLista.t > 100 || episodioLista.e > 2000) return 0;
+  *tipo = FONTEIA_EPISODIO;
+  *temporada = episodioLista.t; *episodio = episodioLista.e;
+  return 1;
 }
 
 // Os metadados publicos da candidata, chamado com verTrava. Nada de url,
 // cabecalho ou identidade de conta: so o que o julgamento precisa.
-static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
+static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg, IaMapa *local) {
   memset(o, 0, sizeof *o);
   if (s->rotulo[0] && s->descricao[0])
     snprintf(o->nome, sizeof o->nome, "%.100s %.138s", s->rotulo, s->descricao);
@@ -3549,12 +3734,14 @@ static void iaExtrair(FonteiaCand *o, const Stream *s, double durSeg) {
     snprintf(o->nome, sizeof o->nome, "%.239s", s->descricao);
   o->resolucao = s->altura;
   { int cf = codecDaFonte(s);
+    local->codec = cf;
     if (cf == 0) snprintf(o->codec, sizeof o->codec, "hevc");
     else if (cf == 1) snprintf(o->codec, sizeof o->codec, "h264");
     else if (cf == 2) snprintf(o->codec, sizeof o->codec, "vp9");
     else if (cf == 3) snprintf(o->codec, sizeof o->codec, "av1"); }
   { uint64_t b = s->badges | badges_detectar(s->rotulo) |
                  badges_detectar(s->descricao) | badges_detectar(s->arquivo);
+    local->marcas = b;
     o->hdr = (b & (badges_bit("v-hdr") | badges_bit("v-hdr10") | badges_bit("v-hdr10plus"))) || s->dolbyVision ? 1 : 0; }
   o->dolbyVision = s->dolbyVision ? 1 : 0;
   { uint64_t bytes = s->tamanhoBytes ? s->tamanhoBytes
@@ -3597,17 +3784,23 @@ static void iaDisparo(int modo) {
     iaMapaN = 0;
     snprintf(iaConj, sizeof iaConj, "c%014llx", (unsigned long long)(h & ((UINT64_C(1) << 56) - 1)));
   }
-  if (modo != FONTEAUTO_MELHOR) { pthread_mutex_unlock(&verTrava); return; }
+  if (modo != FONTEAUTO_MELHOR || iaOrdemExplicita()) { pthread_mutex_unlock(&verTrava); return; }
   if (!iaDisparada) {
     FonteiaPedido p;
     FonteiaCand c[FONTEIA_MAX];
     int nc = 0;
     double durSeg = !strcmp(alvoLista, fitFotoAlvo) ? fitFotoSeg : 0;
     memset(&p, 0, sizeof p);
+    iaDisparada = 1;
+    p.vazaoMbps = iaVazaoMbps(&p.redeEstavel);
+    p.consentiu = farolconsent_llm_ativo();
+    if (!p.consentiu || !(p.vazaoMbps > 0) || !iaTipoAlvo(&p.tipo, &p.temporada, &p.episodio)) {
+      pthread_mutex_unlock(&verTrava); return;
+    }
     snprintf(p.conjunto, sizeof p.conjunto, "%s", iaConj);
     p.titulo = "";
-    iaTipoAlvo(&p.tipo, &p.temporada, &p.episodio);
-    p.idiomasPreferidos = ajustes_tmdb_idioma();
+    const char *idioma = idiomaPreferidoFonte();
+    p.idiomasPreferidos = *idioma ? idioma : NULL;
     { static char codecsHw[64];
       int hdr, dv, hevc, av1, dec[4], algum1 = 0, todosZero = 1, i;
       incompatPlataforma();   // ajustes por plataforma (tpk/webos) antes de ler
@@ -3632,36 +3825,161 @@ static void iaDisparo(int modo) {
       // desconhecido e fica de fora — nunca chute.
       p.resolucaoMax = algum1 ? 2160 : todosZero ? 1080 : 0;
     }
-    p.vazaoMbps = iaVazaoMbps(&p.redeEstavel);
-    p.consentiu = farolconsent_llm_ativo();
     for (k = 0; k < n && nc < FONTEIA_MAX; k++) {
       int li = ORD(k);
       if (!fonteOferecida(&lista[li]) || ehInformativa(&lista[li])) continue;
-      iaExtrair(&c[nc], &lista[li], durSeg);
-      iaMapaLista[nc] = li;
+      iaExtrair(&c[nc], &lista[li], durSeg, &iaMapaLista[nc]);
+      iaMapaLista[nc].indice = li;
       nc++;
     }
-    fonteia_consultar(&p, c, nc);
-    iaDisparada = 1;
-    iaMapaN = nc;
+    if (nc >= 2) {
+      iaSessao = nv_perfil_sessao_ler();
+      fonteia_consultar(&p, c, nc);
+      iaMapaN = nc;
+    } else iaDisparada = 0; // uma lista parcial ainda pode ganhar uma segunda fonte
   }
   pthread_mutex_unlock(&verTrava);
 }
 
-// A aplicacao e leitura pura do que ja chegou: na montagem da fila e antes de
-// cada candidata nova do laço serial. Nunca dispara, nunca espera — sem ordem
-// pronta a fila sai intocada e as regras mandam.
-static void iaAplicar(int *fila, int nf, int pin) {
-  if (nf < 2) return;
-  // Duas guardas de contexto, lidas ao vivo a cada aplicacao: em PRIMEIRA a
-  // fila e a ordem curada no addon e o worker nunca toca nela — nem com ordem
-  // pronta da era MELHOR; e o mapa so vale na geracao em que nasceu — lista
-  // substituida com pedido em voo aposenta a ordem que chegar.
-  if (ajustes_fonte_primeira()) return;
+// Limites locais da recomendação, congelados apenas para as tentativas deste
+// Play. A corrida não pode ler a lista mutável com sua própria trava na mão.
+// Nenhum desses dados é enviado. O bit j de pares[i] permite trocar i com j.
+_Static_assert(VER_MAX <= 32, "matriz de pares de IA");
+typedef struct {
+  int n, mapaN, indice[VER_MAX], consulta[VER_MAX];
+  uint32_t pares[VER_MAX];
+  unsigned geracao;
+  uint64_t sessao;
+  char conjunto[sizeof iaConj];
+} IaFila;
+
+typedef struct {
+  FonteNota nota;
+  EpisodioFonte episodio;
+  uint64_t marcas;
+  int codec, perfil;
+  const char *edicao;
+} IaQualidade;
+
+static int iaMesmoFormato(const Stream *a, const Stream *b, const IaQualidade *x, const IaQualidade *y) {
+  // Pontos iguais por compensação entre atributos não provam equivalência.
+  // Inclusive em "Começar rápido", manter evidência de bitrate, áudio e corte.
+  return !episodiosDistintos(x->episodio, y->episodio) && !indicesDoPacoteDistintos(a, b) &&
+         a->altura == b->altura && a->dolbyVision == b->dolbyVision &&
+         a->dolbyAtmos == b->dolbyAtmos && a->mp4 == b->mp4 && a->av1 == b->av1 &&
+         a->badges == b->badges && a->conferencia == b->conferencia &&
+         a->emCache == b->emCache && a->cacheNegado == b->cacheNegado &&
+         a->cacheNativo == b->cacheNativo && a->debridServico == b->debridServico &&
+         !!a->infoHash[0] == !!b->infoHash[0] && !!a->url[0] == !!b->url[0] &&
+         a->filtro.ac3Explicito == b->filtro.ac3Explicito &&
+         !memcmp(a->filtro.valores, b->filtro.valores, sizeof a->filtro.valores) &&
+         !strcmp(a->container, b->container) && !strcmp(a->audioIdiomas, b->audioIdiomas) &&
+         !strcmp(a->audioTexto, b->audioTexto) && !strcmp(a->audioRotulos, b->audioRotulos) &&
+         !strcmp(a->legendaIdiomas, b->legendaIdiomas) &&
+         x->marcas == y->marcas && x->codec == y->codec && x->perfil == y->perfil &&
+         x->nota.tier == y->nota.tier && x->nota.kbps == y->nota.kbps &&
+         x->nota.bits10 == y->nota.bits10 && x->nota.codec == y->nota.codec &&
+         x->nota.audio == y->nota.audio && x->nota.idioma == y->nota.idioma &&
+         x->nota.alertas == y->nota.alertas &&
+         !strcmp(x->edicao ? x->edicao : "", y->edicao ? y->edicao : "");
+}
+
+// fila[] ainda contém posições em ordem[]. Reaproveitar pontos, teto e grupo
+// já calculados, inclusive o ajuste de MP4 da LG. Cada fonte é lida uma vez.
+static void iaCongelar(IaFila *ia, const int *fila, int nf, const int *ordem,
+                       const long *pts, const signed char *grp, const unsigned char *acima,
+                       unsigned geracao, uint64_t sessao) {
+  if (nf < 2 || nf > VER_MAX) return;
+  IaQualidade sinal[VER_MAX];
   pthread_mutex_lock(&verTrava);
-  if (iaMapaN > 0 && listaGeracao == iaGer)
-    fonteia_aplicar(iaConj, iaMapaLista, iaMapaN, fila, nf, pin, n);
+  if (iaMapaN < 2 || iaGer != geracao || listaGeracao != geracao ||
+      iaSessao != sessao || !nv_perfil_sessao_atual(sessao)) goto fim;
+  ia->geracao = geracao;
+  ia->sessao = sessao;
+  ia->mapaN = iaMapaN;
+  memcpy(ia->conjunto, iaConj, sizeof ia->conjunto);
+  for (int i = 0; i < nf; i++) {
+    int q = fila[i], li = ordem[q];
+    if (li < 0 || li >= n) goto fim;
+    ia->indice[i] = li;
+    ia->consulta[i] = -1;
+    const Stream *s = &lista[li];
+    if (s->altura <= 0 || grp[q] < 0 || ehServidor(s) || ehPlugin(s) || s->filtro.naoVod ||
+        s->tsContinuo || s->usenet || s->urlP2P || s->foraCache || s->naoVideo) continue;
+    int par = 0;
+    for (int j = 0; j < nf; j++) {
+      int p = fila[j];
+      if (i != j && pts[q] == pts[p] && grp[q] == grp[p] && acima[q] == acima[p]) { par = 1; break; }
+    }
+    if (!par) continue;
+    int k = 0;
+    while (k < iaMapaN && iaMapaLista[k].indice != li) k++;
+    if (k == iaMapaN) continue; // chegou depois do pedido
+    sinal[i].episodio = episodioDoArquivo(s);
+    if (episodiosDistintos(episodioLista, sinal[i].episodio)) continue;
+    ia->consulta[i] = k;
+    notaDe(s, &sinal[i].nota);
+    sinal[i].codec = iaMapaLista[k].codec;
+    sinal[i].marcas = iaMapaLista[k].marcas;
+    sinal[i].perfil = s->dolbyVision ? (perfil5(s) ? 5 : perfil8(s) ? 8 : 0) : 0;
+    sinal[i].edicao = stream_edicao(s);
+    for (int j = 0; j < i; j++) {
+      int p = fila[j];
+      if (ia->consulta[j] < 0 || pts[q] != pts[p] || grp[q] != grp[p] || acima[q] != acima[p] ||
+          !iaMesmoFormato(s, &lista[ia->indice[j]], &sinal[i], &sinal[j])) continue;
+      ia->pares[i] |= UINT32_C(1) << j;
+      ia->pares[j] |= UINT32_C(1) << i;
+    }
+  }
+#ifdef NV_PLAYHISTORICO_ATIVO
+  playhistorico_restringir(lista, ia->indice, nf, ia->pares);
+#endif
+  ia->n = nf;
+fim:
   pthread_mutex_unlock(&verTrava);
+}
+
+// Inserção estável por prioridade recebida. Verificar CADA par atravessado,
+// inclusive quando há uma terceira fonte entre duas rotas com histórico.
+static int iaPermutar(const IaFila *ia, const int *fila, int nf, int pin,
+                      const int *rank, int corrida, int *ord) {
+  int pos[VER_MAX], prioridade[VER_MAX], mudou = 0;
+  for (int i = 0; i < nf; i++) {
+    int p = 0;
+    while (p < ia->n && ia->indice[p] != fila[i]) p++;
+    if (p == ia->n) return 0;
+    pos[i] = p;
+    int r = ia->consulta[p] >= 0 ? rank[ia->consulta[p]] : -1;
+    prioridade[i] = r < 0 ? FONTEIA_MAX : r;
+    ord[i] = i;
+    // A prioridade viva escolhe entre TODAS as prontas. Só pode ser usada
+    // se nenhuma delas puder ultrapassar uma pendente de qualidade superior.
+    if (corrida) for (int j = pin; j < i; j++)
+      if (!(ia->pares[p] & (UINT32_C(1) << pos[j]))) return 0;
+    int j = i;
+    while (j > pin && prioridade[ord[j-1]] > prioridade[i] &&
+           (ia->pares[p] & (UINT32_C(1) << pos[ord[j-1]]))) {
+      ord[j] = ord[j-1];
+      j--; mudou = 1;
+    }
+    ord[j] = i;
+  }
+  return mudou;
+}
+
+// A resposta pronta só desempata. Sem resposta ou após troca de contexto,
+// a primeira verificação e cada cauda serial conservam a fila local.
+static void iaAplicar(int *fila, int nf, int pin, const IaFila *ia) {
+  int rank[FONTEIA_MAX], ord[VER_MAX], copia[VER_MAX];
+  if (!ia || nf < 2 || nf > ia->n || ajustes_fonte_primeira() || iaOrdemExplicita() ||
+      !nv_perfil_sessao_atual(ia->sessao) ||
+      !fonteia_ordem_pronta(ia->conjunto, ia->mapaN, rank, FONTEIA_MAX)) return;
+  pthread_mutex_lock(&verTrava);
+  int mesmaLista = listaGeracao == iaGer && iaGer == ia->geracao;
+  pthread_mutex_unlock(&verTrava);
+  if (!mesmaLista || !iaPermutar(ia, fila, nf, pin, rank, 0, ord)) return;
+  memcpy(copia, fila, (size_t)nf * sizeof *fila);
+  for (int i = 0; i < nf; i++) fila[i] = copia[ord[i]];
 }
 
 // Chamar com verTrava: Play e descricao consultam a mesma fila, sem rede.
@@ -3713,6 +4031,9 @@ static int filaDoPlay(int tentativas, int pref, int *fila, int *livres) {
     }
     // LG: o MP4 da mesma faixa na frente, a mesma regra do automatico.
     if (lgMp4Primeiro()) mp4PrimeiroNaFaixa(ordem, pts, grp, excl, total);
+#ifdef NV_PLAYHISTORICO_ATIVO
+    historicoDesempatar(lista, ordem, total, posPref, pts, grp, acima, excl, modo, ordemUso);
+#endif
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
@@ -3721,12 +4042,13 @@ static int filaDoPlay(int tentativas, int pref, int *fila, int *livres) {
 }
 
 int stream_play_candidata(void) {
-  static unsigned versao, memoria;
+  static unsigned versao, memoria, historico;
   static int valida, candidata;
   // The sheet snapshot covers source/addon revisions, preferida and settings.
   folhaDados();
-  unsigned rev = fontepref_revisao();
-  if (valida && versao == folhaDadosVersao && memoria == rev) return candidata;
+  unsigned rev = fontepref_revisao(), revHistorico = playhistorico_revisao();
+  if (valida && versao == folhaDadosVersao && memoria == rev && historico == revHistorico)
+    return candidata;
   int fila[1], livres, nf, pref = preferida;
   // Resolver como Play mesmo sem preparo, sem alterar preferida no desenho.
   // Fora de verTrava: fontepref consulta a lista para casar a escolha salva.
@@ -3739,7 +4061,8 @@ int stream_play_candidata(void) {
   nf = filaDoPlay(1, pref, fila, &livres);
   pthread_mutex_unlock(&verTrava);
   candidata = nf > 0 ? fila[0] : -1;
-  versao = folhaDadosVersao; memoria = fontepref_revisao(); valida = nf >= 0;
+  versao = folhaDadosVersao; memoria = fontepref_revisao(); historico = revHistorico;
+  valida = nf >= 0;
   return candidata;
 }
 
@@ -3750,37 +4073,73 @@ int stream_play_candidata(void) {
 // service said no to is out (foraDebrid). Real-Debrid/AllDebrid cannot be asked
 // in a batch: with one of them active a "no" stays unknown, and the cache-only
 // resolve of auto-play answers for them. Runs before the auto-play pick (job
-// thread) and on a thread of its own while the source sheet is open. Each hash
-// is asked once per list, at most `max` per run. BLOCKS; needs a debrid
+// thread) and on a thread of its own while the source sheet is open. Each row
+// is checked once per list, at most `max` per run. BLOCKS; needs a debrid
 // context on the thread.
 #define LOTE_MAX 200
 static _Atomic int loteRodando, loteDeNovo, loteFoco;
-static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
+// cacheConsultado também vale durante a requisição. Enquanto não houver
+// uma resposta, a posição desta fonte na fila ainda pode mudar.
+static int cacheMutavel(const Stream *s) {
+  return !s->url[0] && strlen(s->infoHash) >= 32 && !s->emCache &&
+         !s->cacheNativo && !s->foraDebrid;
+}
+typedef struct {
+  char hash[48];
+  int indice, pos;
+  unsigned char ok, naoDe, pendente;
+} CacheLinha;
+
+// A consulta é por hash, a escolha e a resolução continuam por fonte e
+// arquivo. TorBox tem aliases por bloco e deduplica dentro dele em debrid.c.
+// Premiumize responde por posição, então basta enviar os hashes distintos
+// ainda sem confirmação, mantendo a ordem da primeira ocorrência.
+static int cacheLotePreparar(CacheLinha *l, int m, int servico, char (*hs)[48]) {
+  int qtd = 0;
+  for (int j = 0; j < m; j++) {
+    int i = qtd;
+    if (l[j].ok) { l[j].pos = -1; continue; }
+    if (servico == DEBRID_PM) {
+      for (i = 0; i < qtd; i++) if (!strcasecmp(hs[i], l[j].hash)) break;
+    }
+    if (i == qtd) memcpy(hs[qtd++], l[j].hash, sizeof *hs);
+    l[j].pos = i;
+  }
+  return qtd;
+}
+static void cacheLoteAnotar(CacheLinha *l, int m, int servico, const signed char *res, int feitos) {
+  if (feitos <= 0) return;
+  for (int j = 0; j < m; j++) {
+    int i = l[j].pos;
+    if (i < 0) continue;
+    if (i >= feitos) l[j].pendente = 1;
+    else if (res[i] == 1) l[j].ok = 1;
+    else if (res[i] == 0) l[j].naoDe |= (unsigned char)(1 << servico);
+  }
+}
+static void cacheLoteConferir(uint64_t sessao, int max, int soAuto, unsigned ger) {
   int ativos = 0, servs[2], ns = 0, m = 0, sim = 0, nao = 0;
-  unsigned ger, t0 = SDL_GetTicks();
+  unsigned t0 = SDL_GetTicks();
   char (*hs)[48];
-  int *idx;
+  CacheLinha *l;
   signed char *res;
-  unsigned char *ok, *naoDe;
-  int foi = 0;   // rows that reached every service; the time budget can stop a call short of m
   for (int q = 0; q < DEBRID_N; q++) if (debrid_servico_disponivel(q)) ativos |= 1 << q;
   if (ativos & (1 << DEBRID_TB)) servs[ns++] = DEBRID_TB;
   if (ativos & (1 << DEBRID_PM)) servs[ns++] = DEBRID_PM;
-  if (!ns) return;
+  if (!ns || max < 1) return;
   if (max > LOTE_MAX) max = LOTE_MAX;
-  hs = malloc(sizeof *hs * LOTE_MAX); idx = malloc(sizeof *idx * LOTE_MAX);
-  res = malloc(LOTE_MAX); ok = calloc(LOTE_MAX, 1); naoDe = calloc(LOTE_MAX, 1);
-  if (!hs || !idx || !res || !ok || !naoDe) goto fim;
+  hs = malloc(sizeof *hs * (size_t)max);
+  l = calloc((size_t)max, sizeof *l);
+  res = malloc((size_t)max);
+  if (!hs || !l || !res) goto fim;
   pthread_mutex_lock(&verTrava);
-  if (!nv_perfil_sessao_atual(sessao)) { pthread_mutex_unlock(&verTrava); goto fim; }
-  ger = listaGeracao;
+  if (ger != listaGeracao || !nv_perfil_sessao_atual(sessao)) { pthread_mutex_unlock(&verTrava); goto fim; }
   for (int k = 0; k < n && m < max; k++) {
     int i = ORD(k);
     Stream *s = &lista[i];
     // Links (AIO proxying the debrid) and hashes the addon already calls
     // cached are never asked: no call, no wait, for a setup that works.
-    if (s->url[0] || strlen(s->infoHash) < 32 || s->emCache || s->cacheConsultado || s->cacheNativo ||
-        s->foraDebrid) continue;
+    if (s->cacheConsultado || !cacheMutavel(s)) continue;
     // For the pick, only what auto-play may play: allowed add-ons (owner
     // 27/11; "use others" ones still get the cache-only resolve), the
     // filters, nothing excluded or dead.
@@ -3789,34 +4148,34 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
       if (g < 0 || g >= FR_GRUPO_OUTROS || motivoForaDoAuto(i, NULL) != MOT_FICA) continue;
     }
     s->cacheConsultado = 1;
-    snprintf(hs[m], sizeof hs[m], "%s", s->infoHash);
-    idx[m++] = i;
+    snprintf(l[m].hash, sizeof l[m].hash, "%s", s->infoHash);
+    l[m++].indice = i;
   }
   pthread_mutex_unlock(&verTrava);
   if (!m) goto fim;
   for (int a = 0; a < ns; a++) {
-    int f = debrid_cache_lote(servs[a], (const char (*)[48])hs, m, res, 2500);
-    if (f <= 0) continue;
-    if (!foi || f < foi) foi = f;   // a row counts only when every service reached it
-    for (int j = 0; j < m; j++) {
-      if (res[j] == 1) ok[j] = 1;
-      else if (res[j] == 0) naoDe[j] |= (unsigned char)(1 << servs[a]);
-    }
+    int qtd = cacheLotePreparar(l, m, servs[a], hs);
+    if (!qtd) break;
+    if (ger != stream_lista_geracao() || !nv_perfil_sessao_atual(sessao)) goto fim;
+    int f = debrid_cache_lote(servs[a], (const char (*)[48])hs, qtd, res, 2500);
+    cacheLoteAnotar(l, m, servs[a], res, f);
   }
   pthread_mutex_lock(&verTrava);
   if (nv_perfil_sessao_atual(sessao) && listaGeracao == ger) {
     for (int j = 0; j < m; j++) {
-      int i = idx[j];
+      int i = l[j].indice;
       Stream *s;
-      if (i >= n || strcmp(lista[i].infoHash, hs[j])) continue;
+      if (i >= n || strcmp(lista[i].infoHash, l[j].hash)) continue;
       s = &lista[i];
+      // Uma resolução individual concluída durante a consulta é mais nova.
+      if (!cacheMutavel(s)) continue;
       // Cut by the time budget before its request went out: the next pass asks.
-      if (foi > 0 && j >= foi && !ok[j]) { s->cacheConsultado = 0; continue; }
-      if (ok[j]) {
+      if (l[j].pendente && !l[j].ok) { s->cacheConsultado = 0; continue; }
+      if (l[j].ok) {
         cacheConfirmar(s);
         s->foraCache = 0;
         sim++;
-      } else if (naoDe[j] && (int)naoDe[j] == ativos) {
+      } else if (l[j].naoDe && (int)l[j].naoDe == ativos) {
         s->emCache = 0; s->cacheNativo = 0; s->cacheNegado = 1;
         s->foraCache = 1; s->foraDebrid = 1;
         nao++;
@@ -3833,7 +4192,7 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto) {
          (unsigned)(SDL_GetTicks() - t0));
   fflush(stdout);
 fim:
-  free(hs); free(idx); free(res); free(ok); free(naoDe);
+  free(hs); free(l); free(res);
 }
 typedef struct { DebridContexto d; uint64_t sessao; } LoteFio;
 static void *loteFio(void *u) {
@@ -3841,7 +4200,7 @@ static void *loteFio(void *u) {
   debrid_contexto_entrar(&f->d);
   do {
     atomic_store(&loteDeNovo, 0);
-    cacheLoteConferir(f->sessao, LOTE_MAX, 0);
+    cacheLoteConferir(f->sessao, LOTE_MAX, 0, stream_lista_geracao());
   } while (atomic_load(&loteDeNovo));
   debrid_contexto_sair();
   free(f);
@@ -3880,60 +4239,40 @@ static void loteDisparar(void) {
 // preferir ordem a velocidade; so muda QUEM informa a ordem), sem ignorar
 // compatibilidade (as candidatas da corrida ja passaram pelas regras ao entrar
 // na fila) e sem tocar em escolha manual (a corrida nem existe fora do MELHOR).
-// Sem verTrava de proposito: a varredura chama com a trava da corrida na mao e
-// verificarOuParar usa verTrava — pegar verTrava aqui inverteria a ordem das
-// travas. Os estaticos de disparo sao escritos uma vez por geracao, no mesmo
-// fio, antes da corrida, e nao mudam durante ela; a ordem em si sai do estado
-// do fonteia, que tem a trava propria por dentro.
-typedef struct { const int *fila; int ord[FONTEPARALELA_MAX]; int pin; int antecipada; } IaPrioCtx;
+// A varredura já detém a trava da corrida. A cópia local da fila evita
+// inversão com verTrava e a leitura de um mapa de outra geração.
+typedef struct {
+  const IaFila *ia;
+  const int *fila;
+  int ord[FONTEPARALELA_MAX], pin, antecipada;
+} IaPrioCtx;
 static const int *iaPrioridadeCorrida(void *u, int k, int *pinPos) {
   IaPrioCtx *cx = u;
-  int rank[FONTEIA_MAX], rankPos[FONTEPARALELA_MAX], q, qq, i;
+  int rank[FONTEIA_MAX];
   if (pinPos) *pinPos = -1;
-  if (!cx || k > FONTEPARALELA_MAX) return NULL;
-  if (iaMapaN < 1 || !fonteia_ordem_pronta(iaConj, iaMapaN, rank, FONTEIA_MAX)) return NULL;
-  for (q = 0; q < k; q++) {
-    int r = -1;
-    for (i = 0; i < iaMapaN; i++) if (iaMapaLista[i] == cx->fila[q]) { r = rank[i]; break; }
-    rankPos[q] = r;
-    cx->ord[q] = q;
+  if (!cx || !cx->ia || k < 2 || k > FONTEPARALELA_MAX || k > cx->ia->n ||
+      ajustes_fonte_primeira() || iaOrdemExplicita() || !nv_perfil_sessao_atual(cx->ia->sessao) ||
+      !fonteia_ordem_pronta(cx->ia->conjunto, cx->ia->mapaN, rank, FONTEIA_MAX)) return NULL;
+  // A preferida e a já entregue ao player permanecem na frente até servirem
+  // ou falharem. Só a cauda de alternativas equivalentes pode mudar.
+  int pin = cx->pin || cx->antecipada >= 0;
+  if (pin && !pinPos) return NULL;
+  if (pin && pinPos) *pinPos = 0;
+  if (iaPermutar(cx->ia, cx->fila, k, pin, rank, 1, cx->ord)) return cx->ord;
+  // Exemplo: 4K, 1080p, 1080p. A primeira conserva a preferência local.
+  // Somente se ela falhar o resultado pode desempatar as duas alternativas.
+  if (!pin && pinPos && k > 2 && iaPermutar(cx->ia, cx->fila, k, 1, rank, 1, cx->ord)) {
+    *pinPos = 0;
+    return cx->ord;
   }
-  // ordenacao estavel por insercao: ranqueadas na ordem do worker primeiro,
-  // nao ranqueadas depois, na ordem original — a mesma lei de fonteia_aplicar.
-  // rank -2 = preferida pregada (sempre primeiro), -1 = nao ranqueada (fim),
-  // >= 0 = ordem do worker.
-  for (q = 0; q < k; q++) if (!(cx->pin && q == 0) && rankPos[q] == -1) rankPos[q] = (1 << 30);
-  // Posicao 0 intocavel por recomendacao em dois casos, mesma semantica:
-  // - preferida pregada: a escolha explicita do usuario fica na frente ate
-  //   sucesso ou falha, como a ordem sem IA faria;
-  // - fonte publicada pela antecipada ("tocar enquanto confere"): o player
-  //   abriu com ela — servindo, ela vence e segue tocando (trocar seria
-  //   interromper reproducao iniciada, proibido); falhando, o desfazimento
-  //   ja e o fluxo desenhado da antecipada, e ai a recomendacao vale de
-  //   verdade: a cauda segue o worker e o fallback escolhe melhor. E a
-  //   distincao reserva/inicio: a reserva nunca e desfeita por preferencia,
-  //   so por falha — o beneficio real e seguro nesse fluxo e o fallback.
-  if (cx->pin || cx->antecipada >= 0) {
-    rankPos[0] = -2;
-    if (pinPos) *pinPos = 0;
-  }
-  for (q = 1; q < k; q++) {
-    int v = cx->ord[q], j;
-    long rv = rankPos[v];
-    for (j = q - 1; j >= 0; j--) {
-      if (rankPos[cx->ord[j]] <= rv) break;
-      cx->ord[j + 1] = cx->ord[j];
-    }
-    cx->ord[j + 1] = v;
-  }
-  for (qq = 0; qq < k; qq++) if (cx->ord[qq] != qq) return cx->ord;
-  return NULL;   // ordem do worker igual a da fila: nada a informar
+  return NULL;
 }
 
-static int iaSerie(int *fila, int nf, FonteVerificar verificar, FonteFalhou falhou, void *u, int *tocadas) {
+static int iaSerie(int *fila, int nf, FonteVerificar verificar, FonteFalhou falhou,
+                   void *u, int *tocadas, const IaFila *ia) {
   int q, conta = 0;
   for (q = 0; q < nf; q++) {
-    if (q > 0) iaAplicar(fila + q, nf - q, 0);
+    if (q > 0) iaAplicar(fila + q, nf - q, 0, ia);
     conta++;
     if (verificar(fila[q], u)) { if (tocadas) *tocadas = conta; return fila[q]; }
     if (falhou) falhou(fila[q], u);
@@ -3942,7 +4281,26 @@ static int iaSerie(int *fila, int nf, FonteVerificar verificar, FonteFalhou falh
   return -1;
 }
 
+// Sob verTrava. PRIMEIRA só tenta uma fonte e ignora pontuação. A
+// preferida elegível, ou o primeiro item do melhor grupo dentro do teto
+// sem reordenação, não pode perder para um hash confirmado depois.
+static int primeiraComLink(const FonteFiltroConfig *filtro, int ordemUso) {
+  // Na recuperação a proteção de continuidade pode excluir uma fonte que
+  // passaria no filtro normal. Nesse caso a fila completa decide.
+  if (!n || (atual >= 0 && automaticaExcluida(atual))) return 0;
+  int i = preferidaValida();
+  if (!ordemDoAddon() && i >= 0 && i < n) {
+    FonteRegraCfg cfg = regraCfg();
+    if (fonteregra_no_escopo(&cfg, ehPlugin(&lista[i])))
+      return prontaNoDebrid(i, NULL) && !incompatRegra(&lista[i]) && motivoForaDoAuto(i, filtro) == MOT_FICA;
+  }
+  i = ORD(0);
+  return !ordemUso && prontaNoDebrid(i, NULL) && !incompatRegra(&lista[i]) && !acimaDoTetoAuto(&lista[i]) &&
+         grupoDe(i) == 0 && motivoForaDoAuto(i, filtro) == MOT_FICA;
+}
+
 int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
+  IaFila ia = {0};
   int fila[VER_MAX], nf, q, tocadas = 0, escolhida, total, pref, livres = 0, kk;
   int motivos[MOT_N] = {0};
   int modo = ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR;
@@ -3954,6 +4312,8 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   fontefalha_filtro(&c.filtro);
   Uint32 tVerif = 0;
   tentativas = fonteauto_tentativas(modo, tentativas);
+  if (!nv_perfil_sessao_atual(sessao)) return -1;
+  c.geracao = stream_lista_geracao();
   // A consulta ao worker de IA sai ANTES da conferencia de cache em lote: o
   // tempo dela e a janela natural em que a resposta chega sem custo — o play
   // ja esperava essa rede por causa propria. Uma vez por geracao, em fio
@@ -3962,13 +4322,17 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   // Cached torrents first: ask TorBox/Premiumize about the link-less ones.
   // The first 80 auto-play may play, in list order (two calls): that is what
   // the pick reaches; the open sheet asks about the rest.
-  cacheLoteConferir(sessao, 80, 1);
   pthread_mutex_lock(&verTrava);
-  if (!nv_perfil_sessao_atual(sessao)) { pthread_mutex_unlock(&verTrava); return -1; }
+  if (modo != FONTEAUTO_PRIMEIRA || !primeiraComLink(&c.filtro, ordemUso)) {
+    pthread_mutex_unlock(&verTrava);
+    cacheLoteConferir(sessao, 80, 1, c.geracao);
+    pthread_mutex_lock(&verTrava);
+  }
+  if (c.geracao != listaGeracao || !nv_perfil_sessao_atual(sessao)) {
+    pthread_mutex_unlock(&verTrava); return -1;
+  }
   total = n;
-  pref = preferida;
-  if (pref >= 0 && pref < n && !ehServidor(&lista[pref]) && temServidor()) pref = -1;
-  c.geracao = listaGeracao;
+  pref = preferidaValida();
   if (total < 1) { pthread_mutex_unlock(&verTrava); return -1; }
   if (tentativas > total) tentativas = total;
   if (tentativas > VER_MAX) tentativas = VER_MAX;
@@ -3988,6 +4352,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   // do addon") so vale se a posicao for a da lista inteira, e nao a de chegada.
   { int *ordem = malloc(sizeof *ordem * (size_t)total), posPref = -1;
     FonteRegraCfg cfgEscopo = regraCfg();
+    int retomando = atual >= 0 && automaticaExcluida(atual);
     if (!ordem) {
       pthread_mutex_unlock(&verTrava);
       free(pts); free(acima); free(excl); free(grp); free(rk);
@@ -4003,6 +4368,10 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       pts[q] = pontos(&lista[i]);
       acima[q] = (unsigned char)acimaDoTetoAuto(&lista[i]);
       int mot = motivoForaDoAuto(i, &c.filtro);
+      // Uma lista parcial pode voltar à fila inicial após esgotar o lote
+      // anterior. A fonte que falhou continua sendo a referência da troca.
+      if (mot == MOT_FICA && retomando &&
+          avaliarTroca(atual, i) == PLAY_TROCA_PERDA) mot = MOT_EXCLUIDA;
       excl[q] = (unsigned char)(mot != MOT_FICA);
       motivos[mot]++;
       grp[q] = (signed char)grupoDe(i);
@@ -4011,14 +4380,17 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     }
     // LG: o MP4 da mesma faixa na frente, a mesma regra do automatico.
     if (lgMp4Primeiro()) mp4PrimeiroNaFaixa(ordem, pts, grp, excl, total);
+#ifdef NV_PLAYHISTORICO_ATIVO
+    historicoDesempatar(lista, ordem, total, posPref, pts, grp, acima, excl, modo, ordemUso);
+#endif
     pthread_mutex_unlock(&verTrava);
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
+    if (modo == FONTEAUTO_MELHOR && !ordemUso && !iaOrdemExplicita())
+      iaCongelar(&ia, fila, nf, ordem, pts, grp, acima, c.geracao, sessao);
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
-  // Se a resposta do worker ja chegou — a conferencia de cache deu a ela a
-  // janela natural — a fila inteira entra na verificacao na ordem indicada:
-  // a primeira fonte verificada ja e a escolha da IA quando ela diverge.
-  iaAplicar(fila, nf, pref >= 0 && fila[0] == pref);
+  // Uma resposta que chegou durante a consulta de cache já pode desempatar.
+  iaAplicar(fila, nf, nf > 0 && pref >= 0 && fila[0] == pref, &ia);
   free(pts); free(acima); free(excl); free(grp); free(rk);
   if (nf < 1) {
     // Nenhuma candidata: dizer por que (so contagens, sem URL) para o log da TV.
@@ -4076,6 +4448,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       atomic_init(&d->c.abortou, (int)c.abortou);
       atomic_init(&d->refs, 2);
       IaPrioCtx pc;
+      pc.ia = &ia;
       pc.fila = fila;
       pc.pin = pref >= 0 && fila[0] == pref;
       pc.antecipada = c.antecipada;
@@ -4083,15 +4456,16 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
                                               20000, soltarConf, iaPrioridadeCorrida, &pc);
       tocadas = t1;
       if (escolhida < 0 && !d->c.abortou && nf > kk) {
-        escolhida = iaSerie(fila + kk, nf - kk, verificarOuParar, falhouUma, &d->c, &t2);
+        iaAplicar(fila + kk, nf - kk, 0, &ia);
+        escolhida = iaSerie(fila + kk, nf - kk, verificarOuParar, falhouUma, &d->c, &t2, &ia);
         tocadas += t2;
       }
       if (d->c.abortou) c.abortou = 1;
       soltarConf(d);
     } else
-      escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
+      escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas, &ia);
   } else
-  escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas);
+  escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas, &ia);
   pthread_mutex_lock(&verTrava);
   if (c.abortou || !nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao ||
       (escolhida >= 0 && (escolhida >= n || excedeDecoder(&lista[escolhida])))) escolhida = -1;
@@ -4152,6 +4526,52 @@ static int boaParaJa(const Stream *s) {
   if (ehServidor(s)) return 1;   // a copia de casa e a escolha: nao espera ninguem
   if (!cabeNoTeto(s) || s->foraCache || soP2P(s)) return 0;
   return s->altura >= (teto ? teto : 2160);
+}
+
+int stream_falha_previa_parcial(FonteFalhaSessao *sessao, unsigned geracao,
+                                int *indice, int *servico, int *qualidade) {
+  FonteFalhaCandidata *c = NULL;
+  FonteFalhaRota rota;
+  int nc = 0, total = 0, tem = 0;
+  if (indice) *indice = -1;
+  if (servico) *servico = FONTEFALHA_DIRETA;
+  if (qualidade) *qualidade = 0;
+  if (!sessao || fontefalha_tentativas(sessao)) return 0;
+  sessaoFiltroTemporario(sessao);
+  unsigned revisao = atomic_load(&folhaRevisao);
+  if (!falhaCandidatas(geracao, -1, 1, &c, NULL, &nc, &total)) return 0;
+  if (fontefalha_proxima(sessao, c, nc, 0, &rota) == FONTEFALHA_PROXIMA) {
+    pthread_mutex_lock(&verTrava);
+    // Acrescentar fontes não muda a geração. Uma revisão posterior pode
+    // alterar a vencedora sem mudar o índice físico da candidata original.
+    if (geracao == listaGeracao && total == n && revisao == atomic_load(&folhaRevisao) &&
+        rota.indice >= 0 && rota.indice < n) {
+      const Stream *s = &lista[rota.indice];
+      if (indice) *indice = rota.indice;
+      if (servico) *servico = rota.servico;
+      if (qualidade) {
+        int rank = fontefalha_prioridade_addon(sessao, s->addonChave, s->addonOrdem);
+        int opcoes = 0, mutavel = 0;
+        for (int i = 0; i < nc; i++) {
+          int outro = fontefalha_prioridade_addon(sessao, c[i].addon, c[i].ordemAddon);
+          if (outro == rank || c[i].ordemUsuario) opcoes++;
+          if ((outro <= rank || c[i].ordemUsuario) && cacheMutavel(&lista[c[i].indice])) mutavel = 1;
+        }
+        // A faixa MP4 da LG depende até de fontes de outros add-ons.
+        // Uma consulta em curso pode reabilitar o add-on anterior no filtro.
+        // Se todas são incompatíveis, incompatOculta as mantém visíveis.
+        // Uma única resposta compatível posterior desfaz essa exceção.
+        *qualidade = !c[rota.candidata].grupo && !mutavel && !incompatRegra(s) &&
+            boaParaJa(s) && !acimaDoTetoAuto(s) &&
+            (opcoes == 1 || !lgMp4Primeiro() || ajustes_fonte_primeira());
+      }
+      tem = 1;
+    }
+    pthread_mutex_unlock(&verTrava);
+  }
+  for (int i = 0; i < nc; i++) free((void *)c[i].identidade);
+  free(c);
+  return tem;
 }
 
 static int pendenteAntesCb(int addon, void *u) { return addons_pendente_antes_f(addon, pendenteGrupoCb, u); }
@@ -4234,7 +4654,6 @@ int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
 }
 
 int stream_auto_pode_decidir(int preferida, int prefPendente, int prazoPassou, int instantaneo) {
-  if (preferida >= 0 && preferida < n && !ehServidor(&lista[preferida]) && temServidor()) preferida = -1;
   FonteautoParcial p;
   long *pts; unsigned char *acima, *excl, *boa; int *ad;
   signed char *grp;
@@ -4245,6 +4664,9 @@ int stream_auto_pode_decidir(int preferida, int prefPendente, int prazoPassou, i
   pthread_mutex_lock(&verTrava);
   total = n;
   if (total < 1) { pthread_mutex_unlock(&verTrava); return 0; }
+  if (preferida >= 0 && preferida < total && !ehServidor(&lista[preferida]) && temServidor()) preferida = -1;
+  int todasIncompativeis = !incompatRevelada && !incompatLiberadas &&
+      incompatRegra(&lista[0]) && incompatContar() == total;
   pts = malloc(sizeof *pts * (size_t)total);
   acima = calloc((size_t)total, 1); excl = calloc((size_t)total, 1);
   boa = calloc((size_t)total, 1); ad = malloc(sizeof *ad * (size_t)total);
@@ -4287,7 +4709,11 @@ int stream_auto_pode_decidir(int preferida, int prefPendente, int prazoPassou, i
   p.rank = rk; p.ordemUso = ajustes_fonte_ordem_uso();
   p.pendenteRankMin = p.ordemUso == FR_ORDEM_ESTRITA ? addons_pendente_grupo_min(pendenteRankCb, &rc) : 99;
   p.esperaTodos = ajustes_fonte_prazo_ms() < 0;
-  r = fonteauto_pode_decidir(&p);
+  // A primeira compatível pode vir até de um grupo de menor prioridade.
+  // O prazo e as preferências explícitas conservam a política original.
+  int lembrada = p.preferida >= 0 && !excl[p.preferida];
+  r = todasIncompativeis && p.algumPendente && !p.prazoPassou && !p.instantaneo && !lembrada
+      ? 0 : fonteauto_pode_decidir(&p);
   free(pts); free(acima); free(excl); free(boa); free(ad); free(grp); free(rk);
   return r;
 }
@@ -4584,33 +5010,25 @@ static int automaticoCom(int regras) {
 // As regras de auto-play (#202) sao de filme e serie, como no oficial: canal
 // ao vivo escolhe sem elas (stream_automatico_canal).
 // A PROXIMA CANDIDATA DO AUTOMATICO, SE A ATUAL FALHAR, NAO E PIOR? (#202)
-// Mesma ordem de automaticoCom, sem a atual. "Pior" = menos resolucao ou sem
-// o Dolby Vision que a atual tem. Serve ao watchdog de abertura: trocar de
-// fonte por demora so e aceitavel quando nao baixa a qualidade — essa decisao
-// e da pessoa, nao de um relogio.
-int stream_proxima_sem_perda(int atual) {
-  int melhor = -1, gMelhor = 0;
-  long maior = 0;
-  if (atual < 0 || atual >= n) return 0;
-  for (int k = 0; k < n; k++) {
-    int i = ORD(k), g = grupoDe(i);
-    if (i == atual || foraDoAuto(i) || g < 0) continue;
-    long p = pontos(&lista[i]);
-    if (melhor < 0 || g < gMelhor || (g == gMelhor && p > maior)) { maior = p; melhor = i; gMelhor = g; }
-  }
-  if (melhor < 0) return 0;
-  return lista[melhor].altura >= lista[atual].altura &&
-         lista[melhor].dolbyVision >= lista[atual].dolbyVision;
-}
 // Chamar sob verTrava: tanto lista quanto exib podem ser substituidas pela UI.
 static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro) {
   // A vencedora inicial pode estar no fim: percorrer TODAS as nao tentadas,
   // na ordem do addon. Falhas anteriores ja estao excluidas nesta lista.
   for (int k = 0; k < n; k++) {
     int i = ORD(k);
-    if (i != atualIdx && !foraDoAutoComFiltro(i, filtro) && grupoDe(i) >= 0) return i;
+    if (i != atualIdx && !foraDoAutoComFiltro(i, filtro) && grupoDe(i) >= 0 &&
+        (atualIdx != atual || avaliarTroca(atualIdx, i) != PLAY_TROCA_PERDA)) return i;
   }
   return -1;
+}
+// O prazo curto precisa de uma alternativa compatível já na ordem em que
+// seria tentada. Uma alternativa sem dados ainda serve quando há erro real.
+int stream_proxima_sem_perda(int origem) {
+  pthread_mutex_lock(&verTrava);
+  int i = origem >= 0 && origem < n ? proximaVODComFiltro(origem, NULL) : -1;
+  int ok = i >= 0 && avaliarTroca(origem, i) == PLAY_TROCA_COMPATIVEL;
+  pthread_mutex_unlock(&verTrava);
+  return ok;
 }
 int stream_incompativel(int i) {
   pthread_mutex_lock(&verTrava);
@@ -5447,8 +5865,8 @@ static float desenharCache(const Stream *s, float x, float y, float anim) {
 static int temPalavra(const char *s, const char *p) {
   size_t n = strlen(p);
   for (const char *q = s; *q; q++) {
-    if (strncasecmp(q, p, n)) continue;
     if (q > s && isalnum((unsigned char)q[-1])) continue;
+    if (strncasecmp(q, p, n)) continue;
     if (isalnum((unsigned char)q[n])) continue;
     return 1;
   }
@@ -5682,8 +6100,9 @@ static float desenharFaixas(const Stream *s, float x, float y, float w, int sel,
   }
   return altura;
 }
-static int audioListaEm(const char *p, size_t limite, const char *pref) {
+static int nivelAudioLista(const char *p, size_t limite, const char *pref, int distinguirOutro) {
   const char *fim = p + strnlen(p, limite);
+  int nivel = PLAY_AUDIO_INCERTO;
   // Both lists contain audio language tokens; subtitle hints stay separate.
   while (p < fim) {
     const char *f = memchr(p, ',', (size_t)(fim - p)), *ate = f ? f : fim;
@@ -5697,10 +6116,15 @@ static int audioListaEm(const char *p, size_t limite, const char *pref) {
     const char *cod = len <= 3 && faixaIdiomaEtiqueta(raw, codigo, sizeof codigo) ? codigo : NULL;
     if (!cod) cod = faixaIdiomaDoNome(raw);
     if (!cod && faixaIdiomaEtiqueta(raw, codigo, sizeof codigo)) cod = codigo;
-    if (cod && ling_casa(cod, pref)) return 1;
+    if (cod && ling_casa(cod, pref)) return PLAY_AUDIO_PRESENTE;
+    if (distinguirOutro && nivel == PLAY_AUDIO_INCERTO && cod && ling_tem_nome(cod))
+      nivel = PLAY_AUDIO_OUTRO;
     p = f ? f + 1 : fim;
   }
-  return 0;
+  return nivel;
+}
+static int audioListaEm(const char *p, size_t limite, const char *pref) {
+  return nivelAudioLista(p, limite, pref, 0) == PLAY_AUDIO_PRESENTE;
 }
 static int audioDeclaradoEm(const Stream *s, const char *pref) {
   return audioListaEm(s->audioIdiomas, sizeof s->audioIdiomas, pref);
@@ -5776,6 +6200,7 @@ static int temFrase(const Stream *s, const char *a, const char *b) {
   static const char sep[] = " ._-";
   char f[48];
   if (!b) return temNoTexto(s, a);
+  if (!temNoTexto(s, a)) return 0;
   for (int i = 0; sep[i]; i++) {
     snprintf(f, sizeof f, "%s%c%s", a, sep[i], b);
     if (temNoTexto(s, f)) return 1;
@@ -5784,7 +6209,9 @@ static int temFrase(const Stream *s, const char *a, const char *b) {
 }
 static const struct { const char *a, *b, *nome; int corte; } EDICOES[] = {
   { "extended", NULL, "Extended", 1 }, { "theatrical", NULL, "Theatrical", 1 },
+  { "estendida", NULL, "Extended", 1 }, { "estendido", NULL, "Extended", 1 },
   { "director's", "cut", "Director's Cut", 1 }, { "directors", "cut", "Director's Cut", 1 },
+  { "director’s", "cut", "Director's Cut", 1 }, { "sem", "cortes", "Uncut", 1 },
   { "director", "cut", "Director's Cut", 1 }, { "final", "cut", "Final Cut", 1 },
   { "ultimate", "cut", "Ultimate Cut", 1 }, { "unrated", NULL, "Unrated", 1 }, { "uncut", NULL, "Uncut", 1 },
   { "imax", NULL, "IMAX", 0 }, { "remastered", NULL, "Remastered", 0 },
@@ -5798,12 +6225,12 @@ static int edicaoDe(const Stream *s) {
 const char *stream_edicao(const Stream *s) { int i = edicaoDe(s); return i >= 0 ? EDICOES[i].nome : NULL; }
 // 1 when the two are likely different cuts: a cut name on one side that the
 // other does not share (no name at all reads as the theatrical cut).
+static const char *corteDe(const Stream *s) {
+  int e = edicaoDe(s);
+  return e >= 0 && EDICOES[e].corte ? EDICOES[e].nome : "Theatrical";
+}
 int stream_outro_corte(const Stream *a, const Stream *b) {
-  int ea = edicaoDe(a), eb = edicaoDe(b);
-  if (!a || !b) return 0;
-  const char *na = ea >= 0 && EDICOES[ea].corte ? EDICOES[ea].nome : "Theatrical";
-  const char *nb = eb >= 0 && EDICOES[eb].corte ? EDICOES[eb].nome : "Theatrical";
-  return strcmp(na, nb) != 0;
+  return a && b && strcmp(corteDe(a), corteDe(b)) != 0;
 }
 void stream_audioext_versao(const Stream *s, char *out, unsigned tam) {
   const char *q = "";
@@ -11203,6 +11630,37 @@ static int ehDv(const Stream *s) {
                badges_bit("a-truehd-dv") | badges_bit("a-dd-dv"))) != 0;
 }
 
+static PlayContinuidade continuidadeDe(const Stream *s, const char *idioma) {
+  PlayContinuidade c = {0};
+  if (idioma && idioma[0]) snprintf(c.idioma, sizeof c.idioma, "%s", idioma);
+  if (!s || s->filtro.naoVod) return c;
+  c.altura = s->altura > 0 ? s->altura : 0;
+  c.corte = corteDe(s);
+  c.faixa = ehDv(s) || filtroTem(s, FONTEFILTRO_VISUAL, "DV") ? PLAY_FAIXA_DV :
+              ehHdr(s) || filtroTem(s, FONTEFILTRO_VISUAL, "HDR") ? PLAY_FAIXA_HDR :
+              filtroTem(s, FONTEFILTRO_VISUAL, "SDR") ? PLAY_FAIXA_SDR : PLAY_FAIXA_INCERTA;
+  // Só faixas de áudio declaradas. Selos, texto livre e legendas nunca
+  // confirmam o idioma para reduzir o prazo de abertura.
+  if (c.idioma[0]) c.audio = nivelAudioLista(s->audioIdiomas, sizeof s->audioIdiomas, c.idioma, 1);
+  return c;
+}
+// Sob verTrava. Mudar apenas o serviço que entrega o MESMO arquivo não
+// muda a edição. O hash de uma temporada inteira sem fileIdx não basta.
+static int avaliarTroca(int origem, int destino) {
+  if (origem < 0 || origem >= n || destino == origem) return PLAY_TROCA_COMPATIVEL;
+  const Stream *a = &lista[origem], *b = &lista[destino];
+  if (a->filtro.naoVod) return PLAY_TROCA_COMPATIVEL;
+  if (b->filtro.naoVod) return PLAY_TROCA_PERDA;
+  EpisodioFonte ep = episodioDoArquivo(b);
+  if (indicesDoPacoteDistintos(a, b) || episodiosDistintos(episodioLista, ep) ||
+      (ep.t >= 0 && episodiosDistintos(episodioDoArquivo(a), ep))) return PLAY_TROCA_PERDA;
+  PlayContinuidade ref = origem == atual ? continuidade : continuidadeDe(a, continuidade.idioma);
+  PlayContinuidade nova = continuidadeDe(b, ref.idioma);
+  if (a->infoHash[0] && a->fileIdx >= 0 && a->fileIdx == b->fileIdx &&
+      !strcasecmp(a->infoHash, b->infoHash)) return playcontinuidade_audio(ref, nova);
+  return playcontinuidade_comparar(ref, nova);
+}
+
 static int ehDts(const Stream *s) {
   uint64_t b = s->badges;
   return (b & (badges_bit("a-dts") | badges_bit("a-dtshd") |
@@ -11229,7 +11687,7 @@ static int ehMkv(const Stream *s) {
 // folha; a atual entra sempre (as demais cabem em max-1). `ok` = o automatico
 // poderia tocar a fonte (nada de excluida, fora de cache, aviso, decoder,
 // regra do dono ou P2P sem link) — e o mesmo crivo de proximaVOD.
-int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
+static int farolFontes(FarolFonteLinha *dst, int max, unsigned *geracao, int automatica) {
   int q = 0;
   if (geracao) *geracao = 0;
   if (!dst || max < 2) return 0;
@@ -11250,6 +11708,12 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
     l->atual = (unsigned char)ehAtual;
     l->ok = (unsigned char)(!ehAtual && !s->urlP2P && (s->url[0] || s->infoHash[0]) &&
                             !foraDoAuto(i) && grupoDe(i) >= 0);
+    // Uma linha inelegível não ocupa o lugar de uma compatível depois do
+    // limite do snapshot. O menu manual conserva todas as alternativas.
+    if (automatica && !ehAtual && (!l->ok || avaliarTroca(atual, i) == PLAY_TROCA_PERDA)) {
+      q--;
+      continue;
+    }
     l->dv = (unsigned char)ehDv(s);
     l->dts = (unsigned char)ehDts(s);
     l->hdr = (unsigned char)ehHdr(s);
@@ -11259,6 +11723,12 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   }
   pthread_mutex_unlock(&verTrava);
   return q;
+}
+int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
+  return farolFontes(dst, max, geracao, 0);
+}
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao) {
+  return farolFontes(dst, max, geracao, 1);
 }
 // Troca pedida pelo Farol: nao passa por fontepref_guardar (so a escolha
 // manual da pessoa vira preferencia) e so vale na lista em que foi decidida.

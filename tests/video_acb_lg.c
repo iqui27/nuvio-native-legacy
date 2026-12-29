@@ -6,6 +6,10 @@
 // Antes do #undef __APPLE__: gl_compat.h (via ajustes.h) escolhe o GL do Mac.
 #include "ajustes.h"
 #undef __APPLE__
+#include "tbqueima.h" /* Keep the host stubs for remote subtitle rendering. */
+#ifndef NV_WEBOS
+#define NV_WEBOS 1
+#endif
 static int fake_sleep(const struct timespec *, struct timespec *);
 static int fake_lock(pthread_mutex_t *mutex);
 #define pthread_mutex_lock fake_lock
@@ -14,6 +18,14 @@ static int fake_lock(pthread_mutex_t *mutex);
 #undef pthread_mutex_lock
 /* DTS-HD detection reads the MKV probe (mkv.c, not linked here): unknown. */
 int mkv_dts_kind(int numero) { (void)numero; return 0; }
+/* The screen saver uses a separate Luna handle on recent webOS. */
+int nv_lunaapp_chamar(const char *uri, const char *carga, NvLunaAppCb cb, void *ctx) {
+  (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
+}
+int nv_lunaapp_assinar(const char *uri, const char *carga, NvLunaAppCb cb, void *ctx) {
+  (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
+}
+void nv_lunaapp_cancelar_assinatura(void) {}
 #undef nanosleep
 
 static int pararAntesDePublicar;
@@ -203,11 +215,12 @@ static AcbBind *snapshot(void) {
 }
 static void reset_calls(void) { media_calls=state_calls=windows=connects=sleeps=0;change_at_sleep=0; }
 static int native_audio_calls, native_audio_index = -1;
-static int native_seek_calls, native_seek_ms = -1;
+static int native_seek_calls, native_seek_ms = -1, native_play_calls;
 static int fake_native_audio(LSHandle *h,const char *uri,const char *payload,
                              Filtro cb,void *ctx,unsigned long *token,void *error) {
   const char *ix;
   (void)h;(void)cb;(void)ctx;(void)token;(void)error;
+  if (!strcmp(uri,"luna://com.webos.media/play")) { native_play_calls++;return 1; }
   if (!strcmp(uri,"luna://com.webos.media/seek")) {
     ix = strstr(payload,"\"position\":");
     native_seek_ms = ix ? atoi(ix + 11) : -1;
@@ -279,6 +292,127 @@ static void *leitorDimensoes(void *arg) {
   return NULL;
 }
 
+static void abrirRetomada(double alvo) {
+  lsCall=fake_captura_load;
+  assert(video_tocar_retomada("http://fixture.invalid/movie.mkv",alvo,0.0));
+  snprintf(midia,sizeof midia,"resume-test");
+  lsCall=fake_native_audio;
+  native_seek_calls=native_play_calls=0;native_seek_ms=-1;
+}
+
+static void testarRetomada(void) {
+  /* playing may arrive before the first timestamp. The fallback is pending
+   * for 350 ms, and should be released as soon as uMS confirms playTime. */
+  abrirRetomada(122.25);
+  eventoPayload("{\"loadCompleted\":{},\"playing\":{}}",sessao);
+  eventoPayload("{\"currentTime\":200}",sessao);
+  eventoPayload("{\"currentTime\":400}",sessao);
+  assert(!video_webos_avancou());
+  video_pausar(1);
+  video_buscar(122.25);
+  video_pausar(0);
+  assert(playPendEm && !native_play_calls);
+  Uint32 prazo=seekEm;
+  assert(prazo && posSeg==122.25 && posAmostra==0.4);
+  reconProgresso();
+  assert(!reconIniciou && !video_fonte_tocou());
+  enviarSeekPendente(prazo-310);
+  enviarPlayPendente(playPendEm+40);
+  assert(seekEm && !native_seek_calls && playPendEm && !native_play_calls);
+  eventoPayload("{\"currentTime\":122250}",sessao);
+  enviarSeekPendente(prazo-200);
+  enviarPlayPendente(playPendEm+150);
+  assert(!seekEm && !seekEnvEm && !native_seek_calls && !playPendEm && native_play_calls==1);
+  assert(recorteInicial && !video_webos_avancou());
+  reconProgresso();
+  assert(!reconIniciou && !video_fonte_tocou());
+  eventoPayload("{\"currentTime\":122250}",sessao);
+  assert(!video_webos_avancou());
+  eventoPayload("{\"currentTime\":122450}",sessao);
+  assert(video_webos_avancou());
+  reconProgresso();
+  assert(reconIniciou && video_fonte_tocou());
+  recon.tentativa=1;recon.alvo=122.45;
+  video_buscar(500.0);
+  reconProgresso();
+  assert(recon.tentativa==1 && !video_webos_avancou());
+  eventoPayload("{\"currentTime\":122650}",sessao);
+  enviarSeekPendente(seekEm);
+  eventoPayload("{\"currentTime\":122850}",sessao);
+  assert(!video_webos_avancou());
+  eventoPayload("{\"seekDone\":{}}",sessao);
+  eventoPayload("{\"currentTime\":123050}",sessao);
+  eventoPayload("{\"currentTime\":123250}",sessao);
+  assert(!video_webos_avancou());
+  eventoPayload("{\"currentTime\":500000}",sessao);
+  assert(!video_webos_avancou());
+  eventoPayload("{\"currentTime\":500200}",sessao);
+  assert(video_webos_avancou());
+
+  /* A stale clock, an optimistic UI position or an unrelated timestamp
+   * cannot acknowledge a new pipeline. Unknown duration still needs seek. */
+  abrirRetomada(122.25);
+  assert(!video_webos_avancou());
+  posSeg=posAoCarregar=122.25;
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(seekEm && !native_seek_calls);
+  eventoPayload("{\"currentTime\":122250}",sessao-1);
+  enviarSeekPendente(seekEm-1);
+  assert(seekEm);
+  eventoPayload("{\"currentTime\":3500}",sessao);
+  enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1 && native_seek_ms==122250);
+
+  abrirRetomada(0);
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  video_buscar(122.25);
+  eventoPayload("{\"currentTime\":122250}",sessao);
+  enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1 && native_seek_ms==122250);
+
+  /* A replacement user action wins even within the 3 s tolerance. */
+  abrirRetomada(122.25);
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  video_buscar(122.25);
+  video_buscar(123.25);
+  eventoPayload("{\"currentTime\":122250}",sessao);
+  enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1 && native_seek_ms==123250);
+
+  /* A seek at a later time cannot be mistaken for the initial fallback. */
+  abrirRetomada(122.25);
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  inicioPendente.ate=0;
+  video_buscar(122.25);
+  eventoPayload("{\"currentTime\":122250}",sessao);
+  enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1 && native_seek_ms==122250);
+
+  /* Immediate pause restoration must consult the native sample. */
+  abrirRetomada(122.25);
+  recarregarPausa=0;posSeg=posAoCarregar=122.25;
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(native_seek_calls==1 && native_seek_ms==122250);
+  abrirRetomada(122.25);
+  recarregarPausa=0;posAoCarregar=122.25;
+  eventoPayload("{\"currentTime\":122250}",sessao);
+  eventoPayload("{\"loadCompleted\":{}}",sessao);
+  assert(!native_seek_calls && !seekEm);
+
+  /* A positive clock, pause, seek jump or stale callback isn't progress. */
+  abrirRetomada(0);
+  eventoPayload("{\"loadCompleted\":{},\"playing\":{}}",sessao);
+  eventoPayload("{\"currentTime\":500}",sessao);
+  eventoPayload("{\"currentTime\":185000}",sessao);
+  pausaPedida=1;
+  eventoPayload("{\"currentTime\":185100}",sessao);
+  pausaPedida=0;
+  eventoPayload("{\"currentTime\":185200}",sessao-1);
+  assert(!cronAvanco);
+  eventoPayload("{\"currentTime\":185300}",sessao);
+  assert(cronAvanco);
+}
+
 int main(void) {
   /* Saved exact seconds go in the native load as milliseconds, inside the
    * measured transmission object and after the add-on headers. A plain open
@@ -301,6 +435,7 @@ int main(void) {
   carga_load[0]=0;
   assert(video_tocar_retomada("http://fixture.invalid/movie.mkv",122.25,0.0));
   assert(strstr(carga_load,"\"transmission\":{\"playTime\":{\"start\":122250}},"));
+  testarRetomada();
   ligado=0;midia[0]=0;lsCall=NULL;pararSessao();
 
   /* #773: old webOS omits trackNum. Every entry must still be selectable:

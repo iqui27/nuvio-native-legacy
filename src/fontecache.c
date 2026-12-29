@@ -1,5 +1,6 @@
 #include "fontecache.h"
 #include "addons.h"
+#include "livetv_regras.h"
 #include "player.h"
 #include "perfisessao.h"
 #include <stdio.h>
@@ -17,15 +18,12 @@ extern int addons_consultar_sessao(const char *, const char *, const char *, int
 #define FC_AGORA() SDL_GetTicks()
 #endif
 
-// O tipo que o prefetch pede. E o que tocarCanal (app.c) pede para um canal do
-// guia — e a chave do cache e id+tipo, entao os dois tem de coincidir para o
-// acerto acontecer. addons_consultar tenta "channel" sozinho quando "tv" nao
-// responde, como a busca real.
-#define FC_TIPO "tv"
+typedef struct {
+  char id[64], tipo[16], base[NV_ADDON_URL_MAX];
+} ChaveCanal;
 
 typedef struct {
-  char    id[64];
-  char    tipo[16];
+  char id[64], tipo[16], origem[NV_ADDON_URL_MAX];
   Stream *lista;          // malloc de n * sizeof(Stream); NULL = vaga
   int     n;
   uint64_t sessao;
@@ -41,7 +39,6 @@ static Entrada cache[FONTECACHE_MAX];
 typedef struct {
   Entrada resposta;
   FontecacheEscopo escopo;
-  char origem[600];
 } EntradaVod;
 static EntradaVod vod[FONTECACHE_VOD_MAX];
 static unsigned vodGeracao;
@@ -49,21 +46,18 @@ static unsigned vodGeracao;
 // Os pedidos do guia: no maximo dois (um vizinho de cada lado). Substituidos
 // inteiros a cada engatilhar — o foco mudou, os vizinhos de antes nao
 // interessam mais.
-static char   pend[2][64];
-// A base do addon que publicou cada vizinho, para o prefetch perguntar SO a
-// ele (mesma regra de alvoBase em addons.c; sem ela cada prefetch ia a todos
-// os addons de fonte). Vazia = todos.
-static char   pendBase[2][600];
-static char   emCursoBase[600];
-static Uint32 pedidoEm;
+static ChaveCanal focoAtual, pend[2], emCurso;
+static unsigned fila;
+static int pendente[2];
+static FontecachePermite permiteVizinho;
+static Uint32 pedidoEm, inicioVizinho;
 
 // O prefetch em curso. `emCurso` e o id na rede; `cancelar` e lido pelo fio de
 // rede entre um addon e outro; `criado` diz se ha um pthread_t para juntar
 // (o padrao de fioLegCriado), porque um fio terminado que ninguem junta vaza.
 static pthread_t fio;
 static int    vivo, criado;
-static char   emCurso[64];
-static int    cancelar;
+static int    cancelar, prefetchAdotado;
 static int    emCursoVod;
 static FontecacheEscopo preEscopo;
 static uint64_t preSessao, pendSessao;
@@ -78,31 +72,44 @@ static void soltar(Entrada *e) {
   memset(e, 0, sizeof *e);
 }
 
-// Com a trava tomada. Indice da entrada valida deste id+tipo, ou -1. Expiradas
+// Com a trava tomada. Indice por origem, id e tipo, ou -1. Expiradas
 // que encontra pelo caminho sao soltas na hora — memoria que nao serve mais
 // nao fica ocupada esperando alguem pedir justamente aquele canal.
-static int achar(const char *id, const char *tipo, Uint32 agora) {
+static int achar(const char *id, const char *tipo, const char *base, Uint32 agora) {
   int i, r = -1;
   for (i = 0; i < FONTECACHE_MAX; i++) {
     if (!cache[i].lista) continue;
     if (!nv_perfil_sessao_atual(cache[i].sessao) || expirada(&cache[i], agora)) { soltar(&cache[i]); continue; }
-    if (!strcmp(cache[i].id, id) && !strcmp(cache[i].tipo, tipo)) r = i;
+    if (!strcmp(cache[i].id, id) && !strcmp(cache[i].tipo, tipo) &&
+        !strcmp(cache[i].origem, base)) r = i;
   }
   return r;
 }
 
-static int ehCanal(const char *tipo) {
-  return tipo && (!strcmp(tipo, "tv") || !strcmp(tipo, "channel"));
+static int chaveValida(const char *id, const char *tipo, const char *base) {
+  return id && *id && nv_tipo_canal(tipo) && strlen(id) < sizeof emCurso.id &&
+         strlen(tipo) < sizeof emCurso.tipo && base && strlen(base) < sizeof emCurso.base;
 }
 
-// Com a trava tomada. Copia a lista para a entrada certa: a do mesmo id (a
+static int mesmoCanal(const ChaveCanal *a, const ChaveCanal *b) {
+  return !strcmp(a->id, b->id) && !strcmp(a->tipo, b->tipo) && !strcmp(a->base, b->base);
+}
+
+static void limparFila(void) {
+  memset(&focoAtual, 0, sizeof focoAtual);
+  memset(pend, 0, sizeof pend);
+  pendente[0] = pendente[1] = 0;
+  permiteVizinho = NULL;
+  pendSessao = 0;
+  fila++;
+}
+
+// Com a trava tomada. Assume a lista inteira na entrada da mesma chave (a
 // lista nova substitui a velha), senao uma vaga, senao a MAIS ANTIGA — que e
 // a mais perto de expirar e a que menos provavelmente o proximo zap quer.
-static void guardarSemTrava(const char *id, const char *tipo, const Stream *lista, int n,
-                            Uint32 agora) {
-  int i, alvo = -1;
-  Stream *copia;
-  alvo = achar(id, tipo, agora);
+static void guardarSemTrava(const char *id, const char *tipo, const char *base,
+                            Stream *lista, int n, Uint32 agora) {
+  int i, alvo = achar(id, tipo, base, FC_AGORA());
   if (alvo < 0)
     for (i = 0; i < FONTECACHE_MAX; i++) if (!cache[i].lista) { alvo = i; break; }
   if (alvo < 0) {
@@ -110,62 +117,91 @@ static void guardarSemTrava(const char *id, const char *tipo, const Stream *list
     for (i = 1; i < FONTECACHE_MAX; i++)
       if ((Sint32)(cache[i].quando - cache[alvo].quando) < 0) alvo = i;
   }
-  copia = malloc(sizeof(Stream) * (size_t)n);
-  if (!copia) { printf("[fontecache] sem memoria para %d fontes de %s\n", n, id); return; }
-  memcpy(copia, lista, sizeof(Stream) * (size_t)n);
   soltar(&cache[alvo]);
   snprintf(cache[alvo].id, sizeof cache[alvo].id, "%s", id);
   snprintf(cache[alvo].tipo, sizeof cache[alvo].tipo, "%s", tipo);
-  cache[alvo].lista = copia;
+  snprintf(cache[alvo].origem, sizeof cache[alvo].origem, "%s", base);
+  cache[alvo].lista = lista;
   cache[alvo].n = n;
   cache[alvo].quando = agora;
   cache[alvo].sessao = nv_perfil_sessao_ler();
 }
 
-void fontecache_guardar_sessao(const char *id, const char *tipo, const Stream *lista, int n, uint64_t sessao) {
-  if (!id || !*id || !lista || n <= 0 || !ehCanal(tipo)) return;
-  if (n > FONTECACHE_FONTES_MAX) {
-    // Fora, e nao cortada: ver a conta em fontecache.h.
-    printf("[fontecache] %s: %d fontes passam do teto de %d; nao guardo\n",
-           id, n, FONTECACHE_FONTES_MAX);
-    return;
+void fontecache_canal_guardar(const char *id, const char *tipo, const char *base,
+                             const Stream *lista, int n, uint64_t sessao, unsigned geracao) {
+  base = base ? base : "";
+  if (!chaveValida(id, tipo, base) || !lista || n <= 0 || n > FONTECACHE_FONTES_MAX) return;
+  Uint32 quando = FC_AGORA();
+  Stream *copia = malloc(sizeof(Stream) * (size_t)n);
+  if (!copia) return;
+  memcpy(copia, lista, sizeof(Stream) * (size_t)n);
+  if (nv_perfil_sessao_travar(sessao)) {
+    pthread_mutex_lock(&trava);
+    if (geracao == vodGeracao) {
+      guardarSemTrava(id, tipo, base, copia, n, quando);
+      copia = NULL;
+    }
+    pthread_mutex_unlock(&trava);
+    nv_perfil_sessao_destravar();
   }
-  if (!nv_perfil_sessao_travar(sessao)) return;
-  pthread_mutex_lock(&trava);
-  guardarSemTrava(id, tipo, lista, n, FC_AGORA());
-  pthread_mutex_unlock(&trava);
-  nv_perfil_sessao_destravar();
+  free(copia);
+}
+
+void fontecache_guardar_sessao(const char *id, const char *tipo, const Stream *lista, int n, uint64_t sessao) {
+  fontecache_canal_guardar(id, tipo, "", lista, n, sessao, fontecache_vod_geracao());
 }
 
 void fontecache_guardar(const char *id, const char *tipo, const Stream *lista, int n) {
   fontecache_guardar_sessao(id, tipo, lista, n, nv_perfil_sessao_ler());
 }
 
-int fontecache_pegar(const char *id, const char *tipo, Stream **lista, int *n) {
+static int pegarCanal(const char *id, const char *tipo, const char *base,
+                      Stream **lista, int *n, Uint32 *idade, int adotar) {
   int i, r = FC_NADA;
+  Uint32 agora;
+  base = base ? base : "";
+  if (idade) *idade = 0;
   if (lista) *lista = NULL;
   if (n) *n = 0;
-  if (!id || !*id || !tipo) return FC_NADA;
+  if (!chaveValida(id, tipo, base)) return FC_NADA;
   pthread_mutex_lock(&trava);
-  i = achar(id, tipo, FC_AGORA());
+  agora = FC_AGORA();
+  i = achar(id, tipo, base, agora);
   if (i >= 0) {
     // CONSOME: a entrada sai do cache e a propriedade da lista passa ao
     // chamador, sem copiar.
     if (lista) { *lista = cache[i].lista; cache[i].lista = NULL; }
     if (n) *n = cache[i].n;
+    if (idade) *idade = agora - cache[i].quando;
     soltar(&cache[i]);
     r = FC_ACERTO;
-  } else if (vivo && !emCursoVod && !cancelar && nv_perfil_sessao_atual(preSessao) && !strcmp(emCurso, id) && !strcmp(FC_TIPO, tipo)) {
-    r = FC_EM_CURSO;
+  } else if (vivo && !emCursoVod && !cancelar && nv_perfil_sessao_atual(preSessao) &&
+             !strcmp(emCurso.id, id) && !strcmp(emCurso.tipo, tipo) && !strcmp(emCurso.base, base)) {
+    // Mesmo se o transporte demorar a concluir, a UI nao aguardara alem
+    // do orcamento original da antecipacao. A busca normal segue livre.
+    if ((Uint32)(agora - inicioVizinho) >= FONTECACHE_VIZINHO_S * 1000u) cancelar = 1;
+    else {
+      if (adotar) prefetchAdotado = 1;
+      r = FC_EM_CURSO;
+    }
   }
   pthread_mutex_unlock(&trava);
   return r;
 }
 
+int fontecache_canal_pegar(const char *id, const char *tipo, const char *base,
+                          Stream **lista, int *n, Uint32 *idade) {
+  return pegarCanal(id, tipo, base, lista, n, idade, 1);
+}
+
+int fontecache_pegar(const char *id, const char *tipo, Stream **lista, int *n) {
+  return pegarCanal(id, tipo, "", lista, n, NULL, 0);
+}
+
 int fontecache_n(void) {
   int i, k = 0;
-  Uint32 agora = FC_AGORA();
   pthread_mutex_lock(&trava);
+  Uint32 agora = FC_AGORA();
   for (i = 0; i < FONTECACHE_MAX; i++)
     if (cache[i].lista && nv_perfil_sessao_atual(cache[i].sessao) && !expirada(&cache[i], agora)) k++;
   pthread_mutex_unlock(&trava);
@@ -203,7 +239,9 @@ unsigned fontecache_vod_geracao(void) {
 void fontecache_vod_limpar(void) {
   pthread_mutex_lock(&trava);
   vodGeracao++;
-  if (emCursoVod && vivo) cancelar = 1;
+  if (vivo) cancelar = 1;
+  limparFila();
+  for (int i = 0; i < FONTECACHE_MAX; i++) soltar(&cache[i]);
   for (int i = 0; i < FONTECACHE_VOD_MAX; i++) soltar(&vod[i].resposta);
   pthread_mutex_unlock(&trava);
 }
@@ -218,7 +256,7 @@ static int guardarVodSemTrava(const char *id, const char *tipo, const char *orig
   origem = origem ? origem : "";
   if (!id || !*id || !ehVod(tipo) || !escopo || !lista || n <= 0 ||
       strlen(id) >= sizeof vod[0].resposta.id ||
-      strlen(origem) >= sizeof vod[0].origem ||
+      strlen(origem) >= sizeof vod[0].resposta.origem ||
       (size_t)n > FONTECACHE_VOD_BYTES / sizeof(Stream) ||
       (Uint32)(agora - quando) >= FONTECACHE_VOD_VALIDADE_MS) return 0;
   bytes = sizeof(Stream) * (size_t)n;
@@ -226,7 +264,7 @@ static int guardarVodSemTrava(const char *id, const char *tipo, const char *orig
   podarVod(escopo, agora);
   for (int i = 0; i < FONTECACHE_VOD_MAX; i++)
     if (vod[i].resposta.lista && !strcmp(vod[i].resposta.id, id) &&
-        !strcmp(vod[i].resposta.tipo, tipo) && !strcmp(vod[i].origem, origem)) {
+        !strcmp(vod[i].resposta.tipo, tipo) && !strcmp(vod[i].resposta.origem, origem)) {
       alvo = i; break;
     }
   if (alvo < 0)
@@ -248,7 +286,7 @@ static int guardarVodSemTrava(const char *id, const char *tipo, const char *orig
     snprintf(e->tipo, sizeof e->tipo, "%s", tipo);
     e->lista = copia; e->n = n; e->quando = quando;
     vod[alvo].escopo = *escopo;
-    snprintf(vod[alvo].origem, sizeof vod[alvo].origem, "%s", origem);
+    snprintf(vod[alvo].resposta.origem, sizeof vod[alvo].resposta.origem, "%s", origem);
   }
   return copia != NULL;
 }
@@ -277,7 +315,7 @@ int fontecache_vod_pegar(const char *id, const char *tipo, const char *origem,
   for (int i = 0; i < FONTECACHE_VOD_MAX; i++) {
     Entrada *e = &vod[i].resposta;
     if (!e->lista || strcmp(e->id, id) || strcmp(e->tipo, tipo) ||
-        strcmp(vod[i].origem, origem)) continue;
+        strcmp(vod[i].resposta.origem, origem)) continue;
     *lista = malloc(sizeof(Stream) * (size_t)e->n);
     if (*lista) {
       memcpy(*lista, e->lista, sizeof(Stream) * (size_t)e->n);
@@ -300,7 +338,7 @@ void fontecache_vod_apagar(const char *id, const char *tipo, const char *origem,
     Entrada *e = &vod[i].resposta;
     if (e->lista && mesmoEscopo(&vod[i].escopo, escopo) &&
         !strcmp(e->id, id) && !strcmp(e->tipo, tipo) &&
-        !strcmp(vod[i].origem, origem)) soltar(e);
+        !strcmp(vod[i].resposta.origem, origem)) soltar(e);
   }
   pthread_mutex_unlock(&trava);
 }
@@ -316,29 +354,37 @@ static int cancelado(void *u) {
 
 static void *prefetch(void *u) {
   Stream *lista = NULL;
-  char id[64], base[600];
-  int n, vodPedido;
+  ChaveCanal pedido;
+  int n = -1, vodPedido;
   uint64_t sessao;
   FontecacheEscopo escopo;
   Uint32 inicio = FC_AGORA();
   (void)u;
   pthread_mutex_lock(&trava);
-  snprintf(id, sizeof id, "%s", emCurso);
-  snprintf(base, sizeof base, "%s", emCursoBase);
+  pedido = emCurso;
   sessao = preSessao; vodPedido = emCursoVod; escopo = preEscopo;
   pthread_mutex_unlock(&trava);
 
-  n = -1;
-  if (nv_perfil_sessao_atual(sessao)) {
+  const char *id = pedido.id;
+  if (!cancelado(NULL) && !vodPedido) {
+    n = addons_consultar_vizinho(id, pedido.tipo, pedido.base, cancelado, NULL, &lista, sessao);
+  } else if (vodPedido && !cancelado(NULL)) {
 #if defined(__GNUC__) || defined(__clang__)
     if (!addons_consultar_sessao)
-      n = addons_consultar(id, vodPedido ? "series" : FC_TIPO, base, FONTECACHE_FIOS, cancelado, NULL, &lista);
+      n = addons_consultar(id, "series", "", FONTECACHE_FIOS, cancelado, NULL, &lista);
     else
 #endif
-      n = addons_consultar_sessao(id, vodPedido ? "series" : FC_TIPO, base,
-                                 FONTECACHE_FIOS, cancelado, NULL, &lista, sessao);
+      n = addons_consultar_sessao(id, "series", "", FONTECACHE_FIOS, cancelado, NULL, &lista, sessao);
   }
 
+  // stream_extrair pode reservar 32 fontes para entregar uma. Retenha
+  // somente n, mesmo no acerto transferido sem copia. Sem memoria, recua
+  // para a busca normal em vez de ultrapassar o orcamento do cache.
+  if (!vodPedido && lista && n > 0 && n <= FONTECACHE_FONTES_MAX) {
+    Stream *compacta = realloc(lista, (size_t)n * sizeof *lista);
+    if (compacta) lista = compacta;
+    else n = 0;
+  }
   int atual = nv_perfil_sessao_travar(sessao);
   pthread_mutex_lock(&trava);
   if (cancelar || !atual) {
@@ -349,14 +395,15 @@ static void *prefetch(void *u) {
     if (guardarVodSemTrava(id, "series", "", &escopo, lista, n, FC_AGORA()))
       printf("[proximo] fontes do proximo pre-carregadas: %s %d fontes (%u ms)\n",
              id, n, (unsigned)(FC_AGORA() - inicio));
-  } else if (n > 0) {
-    guardarSemTrava(id, FC_TIPO, lista, n, FC_AGORA());
+  } else if (lista && n > 0 && n <= FONTECACHE_FONTES_MAX) {
+    guardarSemTrava(id, pedido.tipo, pedido.base, lista, n, FC_AGORA());
+    lista = NULL;
     printf("[fontecache] %s: %d fontes engatilhadas\n", id, n);
   } else {
     // Nada ou erro: nao guarda. O pedido real vai a rede e ve por si.
     printf("[fontecache] %s: prefetch sem fontes\n", id);
   }
-  emCurso[0] = 0;
+  memset(&emCurso, 0, sizeof emCurso);
   vivo = 0;
   pthread_mutex_unlock(&trava);
   if (atual) nv_perfil_sessao_destravar();
@@ -369,36 +416,52 @@ static void *prefetch(void *u) {
 // se nao ha fio no ar e o foco ja descansou. Quem chama ja garantiu que a
 // busca principal esta ociosa e que o player nao esta carregando.
 static void tentar(void) {
-  char id[64] = "", base[600] = "";
-  int k, juntar;
-  Uint32 agora = FC_AGORA();
   pthread_mutex_lock(&trava);
-  if (!nv_perfil_sessao_atual(pendSessao) || vivo || (Uint32)(agora - pedidoEm) < FONTECACHE_ESPERA_MS) {
+  // Leia sob a trava. Um resultado publicado entre a leitura do relogio e a
+  // entrada aqui poderia parecer ter quase 2^32 ms por subtracao sem sinal.
+  Uint32 agora = FC_AGORA();
+  if ((!pendente[0] && !pendente[1]) || vivo ||
+      (Uint32)(agora - pedidoEm) < FONTECACHE_ESPERA_MS ||
+      (Uint32)(agora - inicioVizinho) < FONTECACHE_INTERVALO_MS) {
     pthread_mutex_unlock(&trava);
     return;
   }
-  for (k = 0; k < 2 && !id[0]; k++) {
-    if (!pend[k][0]) continue;
-    if (achar(pend[k], FC_TIPO, agora) >= 0) { pend[k][0] = 0; continue; }   // ja tem
-    snprintf(id, sizeof id, "%s", pend[k]);
-    snprintf(base, sizeof base, "%s", pendBase[k]);
-    pend[k][0] = 0;
+  if (!nv_perfil_sessao_atual(pendSessao) || (Uint32)(agora - pedidoEm) >= FONTECACHE_FILA_MS) {
+    limparFila();
+    pthread_mutex_unlock(&trava);
+    return;
   }
-  if (!id[0]) { pthread_mutex_unlock(&trava); return; }
-  juntar = criado;
+  int k;
+  for (k = 0; k < 2; k++) {
+    if (!pendente[k]) continue;
+    pendente[k] = 0;
+    const ChaveCanal *c = &pend[k];
+    if (achar(c->id, c->tipo, c->base, agora) < 0) break;
+  }
+  if (k == 2) { pthread_mutex_unlock(&trava); return; }
+  unsigned geracaoFila = fila;
+  FontecachePermite permite = permiteVizinho;
+  ChaveCanal alvo = pend[k];
+  int juntar = criado;
   pthread_mutex_unlock(&trava);
 
   // O fio anterior ja terminou (vivo == 0), mas ainda precisa ser juntado.
   if (juntar) pthread_join(fio, NULL);
+  int autorizado = !permite || permite(alvo.id, alvo.tipo, alvo.base);
 
   pthread_mutex_lock(&trava);
   criado = 0;
-  emCursoVod = 0; preSessao = pendSessao;
+  if (!autorizado || geracaoFila != fila || !nv_perfil_sessao_atual(pendSessao)) {
+    pthread_mutex_unlock(&trava);
+    return;
+  }
+  emCursoVod = prefetchAdotado = 0;
+  preSessao = pendSessao;
   cancelar = 0;
   vivo = 1;
-  snprintf(emCurso, sizeof emCurso, "%s", id);
-  snprintf(emCursoBase, sizeof emCursoBase, "%s", base);
-  if (pthread_create(&fio, NULL, prefetch, NULL) != 0) { vivo = 0; emCurso[0] = 0; }
+  emCurso = pend[k];
+  inicioVizinho = FC_AGORA();
+  if (pthread_create(&fio, NULL, prefetch, NULL) != 0) { vivo = 0; memset(&emCurso, 0, sizeof emCurso); }
   else criado = 1;
   pthread_mutex_unlock(&trava);
 }
@@ -407,22 +470,27 @@ static void tentar(void) {
 // nunca ocupa o estado/resultado da busca real de addons.c.
 int fontecache_precarregar_proximo(const char *id, const FontecacheEscopo *escopo) {
   int juntar, ok;
-  if (!id || !*id || strlen(id) >= sizeof emCurso || !escopo || addons_ocupado()) return 0;
+  if (!id || !*id || strlen(id) >= sizeof emCurso.id || !escopo || addons_ocupado()) return 0;
   pthread_mutex_lock(&trava);
-  if (vivo) { pthread_mutex_unlock(&trava); return 0; }
+  if (vivo) {
+    // Posplay tenta novamente no quadro seguinte. Um vizinho que sobrou do
+    // guia cede, sem interromper a lista ja adotada para um pedido real.
+    if (!emCursoVod && !prefetchAdotado) { cancelar = 1; limparFila(); }
+    pthread_mutex_unlock(&trava);
+    return 0;
+  }
   juntar = criado;
   pthread_mutex_unlock(&trava);
   if (juntar) pthread_join(fio, NULL);
   pthread_mutex_lock(&trava);
   criado = 0; cancelar = 0; vivo = 1; emCursoVod = 1;
   preEscopo = *escopo; preSessao = escopo->sessao;
-  snprintf(emCurso, sizeof emCurso, "%s", id);
-  emCursoBase[0] = 0;
+  snprintf(emCurso.id, sizeof emCurso.id, "%s", id);
   // Vizinhos de um guia anterior nao devem arrancar durante o episodio.
-  pend[0][0] = pend[1][0] = 0;
+  limparFila();
   ok = pthread_create(&fio, NULL, prefetch, NULL) == 0;
   if (ok) criado = 1;
-  else { vivo = 0; emCurso[0] = 0; }
+  else { vivo = 0; memset(&emCurso, 0, sizeof emCurso); }
   pthread_mutex_unlock(&trava);
   return ok;
 }
@@ -433,31 +501,55 @@ void fontecache_cancelar_proximo(void) {
   pthread_mutex_unlock(&trava);
 }
 
-void fontecache_engatilhar(const char *idAntes, const char *baseAntes,
-                           const char *idDepois, const char *baseDepois) {
-  int mantem = 0;
-  if (!addons_n()) return;
+static ChaveCanal copiarChave(const FontecacheCanal *c) {
+  ChaveCanal r = {0};
+  if (c && chaveValida(c->id, c->tipo, c->base)) {
+    snprintf(r.id, sizeof r.id, "%s", c->id);
+    snprintf(r.tipo, sizeof r.tipo, "%s", c->tipo);
+    snprintf(r.base, sizeof r.base, "%s", c->base);
+  }
+  return r;
+}
+
+void fontecache_vizinhos(const FontecacheCanal *foco, const FontecacheCanal *primeiro,
+                         const FontecacheCanal *segundo, FontecachePermite permite) {
+  ChaveCanal atual = copiarChave(foco), a = copiarChave(primeiro), b = copiarChave(segundo);
+  if (mesmoCanal(&atual, &a)) a = (ChaveCanal){0};
+  if (mesmoCanal(&atual, &b) || mesmoCanal(&a, &b)) b = (ChaveCanal){0};
+  uint64_t sessao = nv_perfil_sessao_ler();
   pthread_mutex_lock(&trava);
-  // O de BAIXO primeiro: e para onde a mesma seta que trouxe o foco ate aqui
-  // continua indo, e e o CH+ do controle.
-  snprintf(pend[0], sizeof pend[0], "%s", idDepois ? idDepois : "");
-  snprintf(pend[1], sizeof pend[1], "%s", idAntes  ? idAntes  : "");
-  snprintf(pendBase[0], sizeof pendBase[0], "%s", baseDepois ? baseDepois : "");
-  snprintf(pendBase[1], sizeof pendBase[1], "%s", baseAntes  ? baseAntes  : "");
-  pedidoEm = FC_AGORA(); pendSessao = nv_perfil_sessao_ler();
-  // O prefetch que esta na rede continua se ainda e vizinho do foco novo;
-  // senao para de pedir aos addons que faltam — era vizinho de um foco que ja
-  // nao existe, e cada requisicao a mais e custo por nada.
-  if (vivo && !cancelar) {
-    mantem = (pend[0][0] && !strcmp(emCurso, pend[0])) ||
-             (pend[1][0] && !strcmp(emCurso, pend[1]));
-    if (!mantem) cancelar = 1;
+  // Nao interromper o proximo episodio nem um pedido ja adotado pelo player.
+  if (vivo && emCursoVod) { pthread_mutex_unlock(&trava); return; }
+  if (vivo && !cancelar && !prefetchAdotado &&
+      (preSessao != sessao || (!mesmoCanal(&emCurso, &atual) &&
+       !mesmoCanal(&emCurso, &a) && !mesmoCanal(&emCurso, &b)))) cancelar = 1;
+  // Reconstruir a mesma grade nao reinicia o debounce nem repete uma falha.
+  if (pendSessao != sessao || permiteVizinho != permite || !mesmoCanal(&atual, &focoAtual) ||
+      !mesmoCanal(&a, &pend[0]) || !mesmoCanal(&b, &pend[1])) {
+    fila++;
+    permiteVizinho = permite;
+    focoAtual = atual; pend[0] = a; pend[1] = b;
+    for (int k = 0; k < 2; k++)
+      pendente[k] = pend[k].id[0] && (!vivo || cancelar || !mesmoCanal(&emCurso, &pend[k]));
+    pedidoEm = FC_AGORA(); pendSessao = sessao;
   }
   pthread_mutex_unlock(&trava);
-  // Um pedido pendente com a busca principal ocupada espera por
-  // fontecache_avancar, que addons_estado chama quando ela solta.
-  if (addons_ocupado() || player_carregando()) return;
-  tentar();
+  // So addons_estado avanca a fila. Nem uma grade reconstruida com o
+  // debounce vencido pode largar rede antes do OK/Zap deste quadro.
+}
+
+void fontecache_engatilhar(const char *idAntes, const char *baseAntes,
+                           const char *idDepois, const char *baseDepois) {
+  FontecacheCanal a = {idAntes, "tv", baseAntes ? baseAntes : ""};
+  FontecacheCanal b = {idDepois, "tv", baseDepois ? baseDepois : ""};
+  fontecache_vizinhos(NULL, &b, &a, NULL);
+}
+
+void fontecache_sair_guia(void) {
+  pthread_mutex_lock(&trava);
+  limparFila();
+  if (vivo && !emCursoVod) cancelar = 1;
+  pthread_mutex_unlock(&trava);
 }
 
 void fontecache_avancar(void) {
@@ -475,7 +567,7 @@ void fontecache_abrir_sessao(void) {
   int i;
   pthread_mutex_lock(&trava);
   cancelar = 1;
-  pend[0][0] = pend[1][0] = 0; pendSessao = 0;
+  limparFila();
   for (i = 0; i < FONTECACHE_MAX; i++) soltar(&cache[i]);
   vodGeracao++;
   for (i = 0; i < FONTECACHE_VOD_MAX; i++) soltar(&vod[i].resposta);
@@ -487,12 +579,12 @@ void fontecache_encerrar(void) {
   pthread_mutex_lock(&trava);
   cancelar = 1;
   juntar = criado;
-  pend[0][0] = pend[1][0] = 0;
+  limparFila();
   pthread_mutex_unlock(&trava);
   if (juntar) pthread_join(fio, NULL);
   pthread_mutex_lock(&trava);
   criado = vivo = 0;
-  emCurso[0] = 0;
+  memset(&emCurso, 0, sizeof emCurso);
   for (i = 0; i < FONTECACHE_MAX; i++) soltar(&cache[i]);
   vodGeracao++;
   for (i = 0; i < FONTECACHE_VOD_MAX; i++) soltar(&vod[i].resposta);

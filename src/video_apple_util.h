@@ -5,6 +5,7 @@
 #include "video.h"
 #include "video_reconexao.h"
 #include <ctype.h>
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -12,6 +13,19 @@
 typedef struct {
   double x, y, w, h;
 } NvAppleRect;
+
+// Absolute positions also come from a source change or network recovery. They
+// must survive even near the start. Percent-only library progress, in contrast,
+// is converted against this item's duration and obeys the resume floor.
+static inline double nv_apple_start_target(double seconds, double percent,
+                                           double duration, double resumeFloor) {
+  int known = isfinite(duration) && duration > 1.0;
+  if (isfinite(seconds) && seconds > 0.0)
+    return !known || seconds < duration ? seconds : 0.0;
+  if (!known || !isfinite(percent) || percent <= 0.0 || percent >= 100.0) return 0.0;
+  double target = duration * (percent / 100.0);
+  return target > resumeFloor && target < duration ? target : 0.0;
+}
 
 static inline int nv_apple_clamp_pct(int value) {
   return value < 0 ? 0 : value > 100 ? 100 : value;

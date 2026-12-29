@@ -9,7 +9,8 @@ typedef struct { int servico, arquivo; char hash[48]; } Pedido;
 static Pedido pedidos[128];
 static int nPedidos, nHttp, cancelar, trocar, errar, duplicar, recusar, bloquearManual;
 static int falharServico = -1;
-static int prioridadeTeste = 1, primeiraTeste;
+static int prioridadeTeste = 1, primeiraTeste, ocultarDvTeste;
+static int manualTeste, ordemUsoTeste, vazaoTeste, grupoATeste, preferirBTeste;
 static const char *qualidadeTeste = "Automatica";
 static int nManual, manualResultado = 1, nP2P, p2pHabilitado, motor;
 static AddEstado estadoAddons = ADD_PRONTO;
@@ -97,7 +98,7 @@ int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
 }
 int ajustes_audio_externo(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
-int ajustes_fonte_ocultar(int regra) { (void)regra; return 0; }
+int ajustes_fonte_ocultar(int regra) { return regra == 0 && ocultarDvTeste; }
 int audioext_serie_procura(const char *alvo, AudioExtIdent *id) { (void)alvo; (void)id; return 0; }
 void audioext_serie_achou(const char *url, const char *cab, const char *nome) {
   (void)url; (void)cab; (void)nome; assert(!"external audio disabled");
@@ -107,8 +108,9 @@ int ajustes_fonte_regex_modo(void) { return 0; }
 int ajustes_fonte_usar_outros(void) { return 0; }
 int ajustes_fonte_prioridade(void) { return prioridadeTeste; }
 int ajustes_fonte_hdr(void) { return 1; }
-int ajustes_fonte_manual(void) { return 0; }
-int ajustes_fonte_idioma_audio(void) { return 0; }
+int ajustes_fonte_manual(void) { return manualTeste; }
+static int idiomaAudioTeste;
+int ajustes_fonte_idioma_audio(void) { return idiomaAudioTeste; }
 int ajustes_fonte_preparar(void) { return 1; }
 int ajustes_fonte_precarregar(void) { return 1; }
 int ajustes_buffer_preset(void) { return 0; }
@@ -118,16 +120,18 @@ int ajustes_fonte_tocar_conferindo(void) { return 0; }
 void debrid_contexto_capturar(DebridContexto *c) { memset(c, 0, sizeof *c); }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
+#ifndef NV_TEST_CACHE_LOTE
 int debrid_cache_lote(int q, const char (*h)[48], int n, signed char *r, unsigned t) {
   (void)q; (void)h; (void)t; for (int i = 0; i < n; i++) r[i] = -1; return -1;
 }
+#endif
 static int memoriaNextConsultas;
 int fontepref_escolher_lista_next(const char *id, const Stream *s, int n,
                                   int (*pode)(int,int,void *), void *ctx) {
   (void)id;(void)s;(void)n;(void)pode;(void)ctx;memoriaNextConsultas++;return -1;
 }
 int ajustes_fonte_primeira(void) { return prioridadeTeste == 3 || primeiraTeste; }
-int ajustes_fonte_ordem_uso(void) { return 0; }
+int ajustes_fonte_ordem_uso(void) { return ordemUsoTeste; }
 int ajustes_dolby_vision(void) { return 0; }
 int ajustes_dolby_atmos(void) { return 0; }
 int ajustes_dv_mkv(void) { return 0; }
@@ -138,17 +142,23 @@ const char *ajustes_qualidade(void) { return qualidadeTeste; }
 unsigned fonteregra_versao(void) { return 1; }
 int fonteregra_grupo(const FonteRegraCfg *c, const char *nome, int plugin, const char *texto) {
   (void)c; (void)plugin; (void)texto;
+  if (grupoATeste && !strcmp(nome, "Addon A")) return grupoATeste;
   return bloquearManual && strstr(nome, "Blocked") ? -1 : 0;
 }
 int fonteregra_no_escopo(const FonteRegraCfg *c, int p) { (void)c; (void)p; return 1; }
-int fonteregra_ordem_rank(const char *p) { (void)p; return 0; }
+int fonteregra_ordem_rank(const char *p) { return preferirBTeste && strcmp(p, "Addon B") != 0; }
 uint64_t badges_bit(const char *s) { return !strcmp(s, "co-x265") ? UINT64_C(1) : 0; }
 uint64_t badges_detectar(const char *s) {
   return s && (strstr(s, "HEVC") || strstr(s, "hevc")) ? UINT64_C(1) : 0;
 }
 int badges_fonte_hdr_marca(uint64_t b) { (void)b; return -1; }
 uint64_t streamfit_agora_ms(void) { return 0; }
-void streamfit_foto(StreamfitFoto *s, uint64_t ms) { (void)ms; memset(s, 0, sizeof *s); }
+void streamfit_foto(StreamfitFoto *s, uint64_t ms) {
+  (void)ms; memset(s, 0, sizeof *s);
+  if (vazaoTeste) {
+    s->n = 1; s->hosts[0].amostras = 5; s->hosts[0].sustentadoKbps = vazaoTeste;
+  }
+}
 StreamfitClasse streamfit_classificar(const StreamfitFoto *f, const char *u,
                                       uint64_t b, double d, StreamfitResultado *s) {
   (void)f; (void)u; (void)b; (void)d; memset(s, 0, sizeof *s); return 0;
@@ -182,7 +192,9 @@ static Stream fonte(const FonteFalhaConfig *c, int addon, const char *hash, int 
   return s;
 }
 static void resetar(void) {
-  prioridadeTeste = 1; primeiraTeste = 0; qualidadeTeste = "Automatica";
+  idiomaAudioTeste = 0;
+  manualTeste = ordemUsoTeste = vazaoTeste = grupoATeste = preferirBTeste = 0;
+  prioridadeTeste = 1; primeiraTeste = ocultarDvTeste = 0; qualidadeTeste = "Automatica";
   nPedidos = nHttp = cancelar = trocar = errar = duplicar = recusar = bloquearManual = 0;
   disponiveis = 15; estadoAddons = ADD_PRONTO;
   falharServico = -1;
@@ -521,6 +533,40 @@ static void canalIgnoraFiltros(const char *dir) {
   assert(stream_resolver_escolhida(0, generation, url, sizeof url, service, sizeof service, &pct) == 0);
   assert(fontefalha_filtro_definir(&previous));
 }
+static void ordemDoPerfil(void) {
+  for (int caso = 0; caso < 4; ++caso) {
+    resetar();
+    FonteFalhaConfig c = cfg(1, caso == 3, 3);
+    Stream l[] = {fonte(&c, 0, "hash-a", 0), fonte(&c, 1, "hash-b", 0)};
+    if (caso <= 1) {
+      preferirBTeste = 1;
+      ordemUsoTeste = caso == 0 ? FR_ORDEM_ESTRITA : FR_ORDEM_DESEMPATE;
+    } else grupoATeste = FR_GRUPO_OUTROS;
+    if (caso != 1) { l[0].altura = 2160; strcpy(l[0].rotulo, "2160p"); }
+    stream_definir_lista(l, 2);
+    int index = -1, service = -1;
+    char url[4096];
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&c, 1, -1); assert(s);
+    assert(verificar(s, stream_lista_geracao(), &index, &service, url) == FONTEFALHA_PROXIMA);
+    assert(index == 1 && service == 0);
+    fontefalha_sessao_liberar(s);
+    StreamPreparo *p = stream_preparo_criar_alvo(l, 2, -1, "tt123:1:2");
+    assert(p && p->nc == 2);
+    s = fontefalha_sessao_nova(&c, 1, -1); assert(s);
+    FonteFalhaRota rota;
+    assert(fontefalha_proxima(s, p->candidatas, p->nc, 1, &rota) == FONTEFALHA_PROXIMA);
+    assert(rota.indice == 1);
+    fontefalha_sessao_liberar(s);
+    stream_preparo_liberar(p);
+    s = fontefalha_sessao_nova(&c, 1, 0); assert(s);
+    assert(stream_falha_verificar(s, stream_lista_geracao(), 0, foiCancelado, NULL,
+                                 &index, &service, url, sizeof url) == FONTEFALHA_PROXIMA);
+    assert(index == 0); // a escolha explícita da pessoa continua soberana
+    fontefalha_sessao_liberar(s);
+  }
+  resetar();
+  puts("ordem do perfil e grupo permitido: worker, preparo e manual OK");
+}
 static void ordemSemPrioridade(void) {
   for (int priority = 0; priority < 4; priority++) {
     resetar(); primeiraTeste = 1; prioridadeTeste = priority; qualidadeTeste = "1080p";
@@ -572,6 +618,7 @@ int main(int argc, char **argv) {
   geracaoECancelamento(); addonIndependente(); buscaParcial(); escolhaManual();
   resolvedorManual(argv[1]);
   canalIgnoraFiltros(argv[1]);
+  ordemDoPerfil();
   ordemSemPrioridade();
   stream_definir_lista(NULL, 0);
   puts("fontefalha worker: PASS (provider order, total limits, dedup, identity, generation, cancellation, addon order, partial search, manual selection, cached winner, P2P isolation)");

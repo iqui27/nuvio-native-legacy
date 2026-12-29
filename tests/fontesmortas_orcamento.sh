@@ -36,3 +36,4 @@ cc "${flags[@]}" tests/fontesmortas_orcamento.c "$dir/streams.o" src/fontesmorta
   src/farolconserto.c src/farolanel.c src/faroltexto.c "${linker[@]}" -o "$dir/teste"
 "$dir/teste"
 "$dir/teste" sucesso
+"$dir/teste" qualidade

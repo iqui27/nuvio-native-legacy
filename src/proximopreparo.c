@@ -4,6 +4,9 @@
 #include "fonteantecipa.h"
 #include "player.h"
 #include "perfisessao.h"
+#ifdef NV_ANDROID
+#include "video.h"
+#endif
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -16,13 +19,16 @@ typedef struct {
   _Atomic int estado, cancelado;
   unsigned geracao;
   NvPerfilSessao sessaoPerfil;
-  uint64_t configuracao;
+  uint64_t configuracao, rede;
   FontecacheEscopo escopo;
   AddonsConsulta *addons;
   StreamPreparo *fontes;
   Stream *metadados;
   int n, indice, resultado, renovou, bufferTentou, continuar;
+  int solicitado; // somente UI, inclusive quando Next aguarda o worker
+  int veioDoCache;
   int catalogo, temporada, episodio;
+  ProximoOrigem origem;
   char atual[64], alvo[64];
   Stream escolhida;
   FonteFalhaSessao *politica;
@@ -38,6 +44,35 @@ static _Atomic unsigned geracao = 1;
 static pthread_mutex_t fiosTrava = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t fiosFim = PTHREAD_COND_INITIALIZER;
 static unsigned fios;
+
+#ifdef NV_ANDROID
+int proximopreparo_tem_margem(void) {
+  if (video_bufferando_ms() || video_reconectando()) return 0;
+  VideoStats stats;
+  video_estatisticas(&stats);
+  // A amostra do VOD mede segundos de midia, inclusive em 0,5x e 2x.
+  // Se o resto ja esta em memoria, o episodio nao disputa mais a rede.
+  if (stats.bufferSeg > 0) {
+    double fim = video_duracao();
+    if (fim > 0 && video_pos_amostra(NULL) + stats.bufferSeg >= fim) return 1;
+  }
+  if (video_rede_lenta()) return 0;
+  if (stats.bufferSeg < 0) return 1; // sem amostra, conservar a regra anterior
+  int velocidade = player_velocidade_efetiva();
+  // Reservar cinco segundos reais, o teto de uma carga de Next no
+  // NvPlayer (PREPARO_MAX_US), antes de disputar a rede com o video atual.
+  double reserva = 5.0 * (velocidade > 0 ? velocidade : 100) / 100.0;
+  return stats.bufferSeg >= reserva;
+}
+#endif
+static int podeAvancar(const ProximoJob *j) {
+#ifdef NV_ANDROID
+  return j->solicitado || proximopreparo_tem_margem();
+#else
+  (void)j;
+  return 1;
+#endif
+}
 
 static void soltar(ProximoJob *j) {
   if (!j || atomic_fetch_sub_explicit(&j->refs, 1, memory_order_acq_rel) != 1) return;
@@ -133,6 +168,18 @@ static int despachar(ProximoJob *j, int estado) {
   return ok;
 }
 
+// So na UI, antes de ler o progresso ou entregar o resultado. Uma nova
+// lista pode ainda atribuir outro ID de video ao mesmo T/E.
+static int reancorar(ProximoJob *j) {
+  char alvo[sizeof j->alvo];
+  int indice = player_indice();
+  if (!proximopreparo_origem_atual(&j->origem, indice) ||
+      !cat_id_stream(indice, j->temporada, j->episodio, alvo, sizeof alvo) ||
+      strcmp(j->alvo, alvo)) return 0;
+  j->catalogo = indice;
+  return 1;
+}
+
 int proximopreparo_agendar(int catalogo, int t, int e, const char *atual,
                           const char *alvo, const FontecacheEscopo *escopo) {
   if (!atual || !*atual || !alvo || !*alvo || !strcmp(atual, alvo) ||
@@ -140,7 +187,8 @@ int proximopreparo_agendar(int catalogo, int t, int e, const char *atual,
       strlen(alvo) >= sizeof ((ProximoJob *)0)->alvo || !escopo || t < 0 || e < 1 ||
       !ajustes_fonte_precarregar() || ajustes_fonte_manual()) return 0;
   if (proximo && !strcmp(proximo->atual, atual) && !strcmp(proximo->alvo, alvo) &&
-      contextoAtual(proximo)) return 1;
+      t == proximo->temporada && e == proximo->episodio &&
+      contextoAtual(proximo) && reancorar(proximo)) return 1;
   proximopreparo_cancelar();
   ProximoJob *j = calloc(1, sizeof *j);
   if (!j) return 0;
@@ -149,17 +197,20 @@ int proximopreparo_agendar(int catalogo, int t, int e, const char *atual,
   atomic_init(&j->cancelado, 0);
   j->geracao = atomic_load_explicit(&geracao, memory_order_acquire);
   j->sessaoPerfil = nv_perfil_sessao_ler();
+  if (!proximopreparo_fixar_origem(&j->origem, catalogo)) { free(j); return 0; }
   j->escopo = *escopo;
+  j->rede = stream_preparo_rede();
   j->configuracao = stream_preparo_config_atual();
   j->addons = addons_consulta_capturar();
   j->catalogo = catalogo; j->temporada = t; j->episodio = e; j->indice = -1;
   snprintf(j->atual, sizeof j->atual, "%s", atual);
   snprintf(j->alvo, sizeof j->alvo, "%s", alvo);
-  if (!j->addons || !contextoAtual(j)) { soltar(j); return 0; }
+  if (!j->addons || j->rede != stream_preparo_rede() || !contextoAtual(j)) { soltar(j); return 0; }
   proximo = j;
   Uint32 idade = 0;
   int cache = fontecache_vod_pegar(alvo, "series", "", escopo, &j->metadados, &j->n, &idade);
   if (cache == FC_ACERTO && j->metadados && j->n > 0) {
+    j->veioDoCache = 1;
     j->metadadosEm = SDL_GetTicks() - idade;
     atomic_store_explicit(&j->estado, PP_META_PRONTA, memory_order_release);
   } else {
@@ -173,6 +224,7 @@ static void prepararVideo(ProximoJob *j) {
 #ifdef NV_ANDROID
   if (!j->bufferTentou && j->resultado == 1 && j->indice >= 0 && j->escolhida.url[0]) {
     j->bufferTentou = 1;
+    if (!reancorar(j)) return;
     unsigned token = player_precarregar_novo_token();
     if (token && player_precarregar_proxima_fonte(j->catalogo, j->temporada, j->episodio,
                                                  &j->escolhida, token)) j->token = token;
@@ -189,6 +241,7 @@ static int fonteVale(const ProximoJob *j, Uint32 agora, int bufferPronto) {
 static int continuarEscolha(ProximoJob *j) {
   cancelarToken(j);
   j->bufferTentou = 0; j->indice = -1; j->resultado = 0; j->continuar = 0;
+  if (!podeAvancar(j)) { j->continuar = 1; return 1; }
   if (stream_preparo_continuar(j->fontes, &j->politica)) {
     if (despachar(j, PP_RESOLVENDO)) return 1;
     j->politica = stream_preparo_tomar_politica(j->fontes);
@@ -199,49 +252,79 @@ static int continuarEscolha(ProximoJob *j) {
   }
   return 0;
 }
+static void invalidarContexto(ProximoJob *j) {
+#ifdef NV_ANDROID
+  // Uma mudanca de rede descarta o preparo e seu token, mas nao o Next
+  // ja pedido para o mesmo episodio e perfil. O roteador abrira a frio.
+  if (j->solicitado && !cancelado(j) && !ajustes_fonte_manual() &&
+      (!video_android_preparo_permitido() || j->rede != stream_preparo_rede())) {
+    FontecacheEscopo atual;
+    addons_capturar_escopo(&atual);
+    if (mesmoEscopo(&atual, &j->escopo) && addons_consulta_atual(j->addons)) {
+      liberarProximo(0); return;
+    }
+  }
+#else
+  (void)j;
+#endif
+  proximopreparo_cancelar();
+}
 void proximopreparo_passo(const char *atual) {
   ProximoJob *j = proximo;
   if (!j) return;
-  if (!atual || strcmp(j->atual, atual) || !contextoAtual(j)) {
+  if (!atual || strcmp(j->atual, atual) || !proximopreparo_mesmo_episodio(&j->origem)) {
     proximopreparo_cancelar(); return;
   }
+  if (!contextoAtual(j)) { invalidarContexto(j); return; }
   int estado = atomic_load_explicit(&j->estado, memory_order_acquire);
   if (estado == PP_META_PRONTA) {
     // A metadata miss/failure has spent no resolver budget. Keep a pending
     // explicit Next intent valid so the router can run its cold fallback once.
     // User/profile/config cancellations still revoke the intent above.
-    if (j->n <= 0 || !j->metadados) { liberarProximo(0); return; }
+    if (j->n <= 0 || !j->metadados || SDL_GetTicks() - j->metadadosEm >= FA_LINK_VALE_MS) {
+      liberarProximo(0); return;
+    }
+    if (!podeAvancar(j)) return;
     // A resposta completa e opcionalmente reaproveitada pela busca real. O
     // cache pode recusá-la pelo teto; o snapshot abaixo conserva TODA a lista.
-    fontecache_vod_guardar(j->alvo, "series", "", &j->escopo,
-                           j->metadados, j->n, j->metadadosEm);
+    // Uma lista lida do cache ja tem dono e validade. Evitar outra copia
+    // na UI e nunca sobrescrever uma resposta mais recente com a antiga.
+    if (!j->veioDoCache)
+      fontecache_vod_guardar(j->alvo, "series", "", &j->escopo,
+                             j->metadados, j->n, j->metadadosEm);
     j->fontes = stream_preparo_criar_alvo(j->metadados, j->n, -1, j->alvo);
     free(j->metadados); j->metadados = NULL;
     // A fronteira de conta pode ocorrer durante a captura do resolvedor.
     // A metadata pertence ao ator original, mesmo se o novo snapshot for atual.
-    if (cancelado(j)) { proximopreparo_cancelar(); return; }
+    if (cancelado(j) || j->rede != stream_preparo_rede()) { invalidarContexto(j); return; }
     if (!j->fontes) { liberarProximo(0); return; }
     stream_preparo_definir_episodio(j->fontes, j->temporada, j->episodio);
     if (!despachar(j, PP_RESOLVENDO)) { liberarProximo(0); return; }
   } else if (estado == PP_RESOLVIDO) {
-    if (!stream_preparo_contexto_atual(j->fontes) || j->resultado < 0) {
-      proximopreparo_cancelar(); return;
-    }
+    if (!stream_preparo_contexto_atual(j->fontes)) { invalidarContexto(j); return; }
+    if (j->resultado < 0) { proximopreparo_cancelar(); return; }
     if (j->continuar && continuarEscolha(j)) return;
 #ifdef NV_ANDROID
     if (j->token) {
       int nativo = player_precarregar_estado(j->token);
+      if (j->rede != stream_preparo_rede()) { invalidarContexto(j); return; }
       if (nativo < 0) {
         // Falha REAL de rede/parser: a candidata ja custou uma vaga. Continuar
         // devolve a MESMA politica ao resolvedor, sem repetir esta URL nem
         // recomecar o primeiro provedor. Cancelamento (0) nao entra aqui.
         if (continuarEscolha(j)) return;
-      } else if (!nativo) {
+      } else if (!nativo || !fonteVale(j, SDL_GetTicks(), nativo == 2) ||
+                 (nativo == 1 && !podeAvancar(j))) {
+        // Ceder a banda se o episodio atual travar durante o carregamento.
+        // Conservar bytes prontos e a fonte escolhida para a transicao.
         cancelarToken(j);
       }
     }
 #endif
-    prepararVideo(j);
+    // Quando o Next ja chegou, o roteador pode abrir a URL imediatamente.
+    // Nao iniciar outro carregamento nativo para adota-lo no mesmo quadro.
+    if (!j->solicitado && !j->bufferTentou && j->resultado == 1 &&
+        fonteVale(j, SDL_GetTicks(), 0) && podeAvancar(j)) prepararVideo(j);
   }
 }
 int proximopreparo_em_curso(const char *alvo) {
@@ -254,21 +337,21 @@ int proximopreparo_em_curso(const char *alvo) {
 // posplay a pede perto da contagem final; trabalho ainda utilizavel fica intacto.
 int proximopreparo_renovar(const char *atual, const char *alvo) {
   ProximoJob *j = proximo;
-  if (!j || !atual || !alvo || strcmp(j->atual, atual) || strcmp(j->alvo, alvo) ||
-      !contextoAtual(j)) return 0;
+  if (!j || j->solicitado || j->renovou || !atual || !alvo ||
+      strcmp(j->atual, atual) || strcmp(j->alvo, alvo)) return 0;
   // Recolher uma falha nativa antes de renovar: ela continua a politica gasta,
   // em vez de repetir a mesma candidata. passo pode soltar ou despachar o job.
   proximopreparo_passo(atual);
   j = proximo;
   if (!j || atomic_load_explicit(&j->estado, memory_order_acquire) != PP_RESOLVIDO ||
-      j->renovou || j->resultado != 1 || j->indice < 0) return 0;
+      j->solicitado || j->renovou || j->resultado != 1 || j->indice < 0 ||
+      !podeAvancar(j)) return 0;
   Uint32 agora = SDL_GetTicks();
 #ifdef NV_ANDROID
   int nativo = j->token ? player_precarregar_estado(j->token) : 0;
   if (nativo < 0) { continuarEscolha(j); return 0; }
-  // READY e carregamento em curso conservam o mesmo token. Uma busca que
-  // terminou tarde ou um salto aos creditos nao desfaz bytes ja preparados.
-  if (nativo > 0 && fonteVale(j, agora, 1)) return 0;
+  // Apenas READY tem bytes suficientes para ampliar a validade da URL.
+  if (nativo > 0 && fonteVale(j, agora, nativo == 2)) return 0;
   if (!nativo && fonteVale(j, agora, 0)) {
     // O backend cancelou ou nao estava disponivel, mas a URL ja conferida
     // ainda serve. Uma tentativa nativa basta; nao repetir HTTP do resolvedor.
@@ -280,6 +363,13 @@ int proximopreparo_renovar(const char *atual, const char *alvo) {
 #else
   if (fonteVale(j, agora, 0)) return 0;
 #endif
+  // Sondar de novo a mesma URL do addon nao rejuvenesce a assinatura.
+  // O hash nativo, por outro lado, pode ser resolvido de novo.
+  if (!j->escolhida.infoHash[0] && agora - j->metadadosEm >= FA_LINK_VALE_MS) {
+    cancelarToken(j);
+    j->renovou = 1;
+    return 0;
+  }
   j->renovou = 1;
   cancelarToken(j);
   j->bufferTentou = 0;
@@ -298,23 +388,24 @@ int proximopreparo_consumir(const char *alvo, ProximoPreparoResultado *saida) {
   if (!saida) return 0;
   memset(saida, 0, sizeof *saida); saida->indiceFonte = -1;
   if (!j) return 0;
-  if (!alvo || strcmp(j->alvo, alvo) || !contextoAtual(j)) {
+  if (!alvo || strcmp(j->alvo, alvo) || !contextoAtual(j) || !reancorar(j)) {
     proximopreparo_cancelar(); return 0;
   }
   // A falha pode chegar no mesmo quadro do OK. Recolher o estado nativo antes
   // de consumir impede entregar novamente a URL cujo aquecimento falhou.
+  j->solicitado = 1;
   proximopreparo_passo(j->atual);
   j = proximo;
   if (!j) return 0;
   if (atomic_load_explicit(&j->estado, memory_order_acquire) != PP_RESOLVIDO) return 0;
-  if (!stream_preparo_contexto_atual(j->fontes) || j->resultado < 0) {
-    proximopreparo_cancelar(); return 0;
-  }
+  if (j->resultado < 0) { proximopreparo_cancelar(); return 0; }
   Uint32 agora = SDL_GetTicks();
   int bufferPronto = 0;
 #ifdef NV_ANDROID
   bufferPronto = j->token && player_precarregar_estado(j->token) == 2;
 #endif
+  // O Android pode cancelar o token e trocar a rede durante a consulta JNI.
+  if (!stream_preparo_contexto_atual(j->fontes)) { invalidarContexto(j); return 0; }
   // Um buffer real tem idade limitada propria. Fora dele, a URL assinada do
   // addon conserva sua idade original; native hash resolvido tem idade nova.
   int vale = fonteVale(j, agora, bufferPronto);

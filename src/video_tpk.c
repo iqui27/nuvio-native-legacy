@@ -20,6 +20,7 @@
 // "[video] tpk: first subtitle cue ..." ou "... no subtitle cue in 60 s ...".
 #ifdef NV_TPK
 #include "video.h"
+#include "player.h"   // PLAYER_RETOMAR_MIN_SEG
 #include "tbqueima.h"
 #include "nv_ticks.h"
 #include "mediaurl.h"
@@ -71,6 +72,8 @@ static unsigned hostGer, hostErroGer;
 static atomic_uint hostProx;
 static int hostErroCod, hostErroPreparo;
 static Uint32 hostAberturaEm;
+// Medicao passiva, independente da janela de audio/legenda de cada firmware.
+static NvFirstFrame hostAvanco;
 // Sessao que o host ja assumiu. EV_FIM nao carrega geracao e o host so troca
 // de sessao dentro do hAbrir/hParar (sessao++ no Trocar, sob trocaTrava —
 // tizen-tpk/Video.cs): um EOF da sessao velha pode chegar na janela entre o
@@ -91,6 +94,7 @@ static void hostAbrirGer(const char *url, const char *cab) {
   if (!ger) ger = atomic_fetch_add(&hostProx, 1) + 1;
   hostAberturaEm = SDL_GetTicks();
   if (!hostAberturaEm) hostAberturaEm = 1;
+  nv_firstframe_reset(&hostAvanco);
   pthread_mutex_lock(&hostTrava); hostGer = ger; hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
   atomic_store(&hostSessao, 0);
   if (hAbrirGer) hAbrirGer(url, cab, ger); else hAbrir(url, cab);
@@ -365,6 +369,7 @@ void tpk_teste_prazo_ponto(void);    // fio do app: o prazo vai gravar o -2
 // como o da geracao corrente (EV_BUSCOU). Todo pedido novo o apaga.
 static atomic_int retExatoMs = -1;
 static unsigned buscaArmar(int ms) {
+  if (!hostAvanco.arrived) nv_firstframe_reset(&hostAvanco);
   atomic_store(&retExatoMs, -1);
   pthread_mutex_lock(&buscaGerTrava);
   unsigned g = buscaGer + 1;
@@ -808,12 +813,19 @@ static atomic_uint buscaFalhas;  // EV_BUSCA_FALHOU, so cresce (player.c: seek e
 // Ready). player.c gives the point with the open (video_tocar_retomada). The
 // session's first open to the host carries "X-Nuvio-Start: ms": the host seeks
 // before Start and answers EV_INICIO, so a resume no longer plays the start
-// first (TorBox's burned stream: segment 0, then the target segment). Not for
-// the DTS/TrueHD converter, nor a percent with the file's length unknown: the
-// app seeks after ready as before. estado: 0 waiting, 1 the host started at the
+// first (TorBox's burned stream: segment 0, then the target segment). For a
+// percentage the host uses the real duration in Ready, before Start. Converted
+// streams keep their own timeline. estado: 0 waiting, 1 the host started at the
 // point, -1 the app seeks after ready (video_retomada_inicial_estado).
 static struct { double seg, pct; int estado, enviado, ms, armado; } ini = { 0, 0, -1, 0, 0, 0 }, iniProx;
 static atomic_int iniHostFim, iniHostMs;
+// Centesimos de ponto percentual, como no Android. O host antigo so reconhece
+// um numero em ms e ignora "pct=...". Sem EV_INICIO o seek fica com o app.
+static int iniFracao(void) {
+  if (ini.seg > 0.0 || !(ini.pct > 0.0 && ini.pct < 100.0)) return 0;
+  int f = (int)(ini.pct * 100.0 + 0.5);
+  return f < 10000 ? f : 0;
+}
 static int iniPontoMs(void) {
   double p;
   if (ini.estado != 0 || ini.enviado || retCab || cv.ativo) return 0;
@@ -837,13 +849,19 @@ static void hostAbrir(const char *url, const char *cab) {
   if (!retCab) {
     if (ini.estado == 0 && !ini.enviado) {
       ms = iniPontoMs();
-      if (ms > 0) {
+      int fracao = hAbrirGer && reconPermitida && !cv.ativo ? iniFracao() : 0;
+      if (ms > 0 || fracao) {
         ini.enviado = 1; ini.ms = ms;
         atomic_store(&iniHostFim, 0); atomic_store(&iniHostMs, -1);
-        printf("[video] saved point %.1f s goes with the open (%s): the host seeks before Start\n", ms / 1000.0,
-               queimado() ? "TorBox's burned stream" : mf.ativo ? "through the local fix" : "the source");
-        fflush(stdout);
-        snprintf(c, sizeof c, "%s%sX-Nuvio-Start: %d", cab ? cab : "", cab && *cab ? "\n" : "", ms);
+        if (fracao) {
+          snprintf(c, sizeof c, "%s%sX-Nuvio-Start: pct=%d,%d", cab ? cab : "", cab && *cab ? "\n" : "",
+                   fracao, (int)(PLAYER_RETOMAR_MIN_SEG * 1000.0));
+        } else {
+          printf("[video] saved point %.1f s goes with the open (%s): the host seeks before Start\n", ms / 1000.0,
+                 queimado() ? "TorBox's burned stream" : mf.ativo ? "through the local fix" : "the source");
+          fflush(stdout);
+          snprintf(c, sizeof c, "%s%sX-Nuvio-Start: %d", cab ? cab : "", cab && *cab ? "\n" : "", ms);
+        }
         hostAbrirGer(url, c);
         return;
       }
@@ -1612,13 +1630,21 @@ int video_retomada_inicial_estado(void) { return ini.estado; }
 // Every frame: the host's answer to the open at the point.
 static void iniBombear(void) {
   if (!ini.enviado || ini.estado != 0) return;
+  // O host confirma o seek antes de sinalizar Start. Ler nesta ordem evita
+  // decidir pelo fallback se os dois avisos chegarem no meio deste bombeio.
+  int iniciou = pronto && tocando;
+  // Mantem a barra no alvo enquanto o host busca. Isso nao e uma leitura da TV.
+  if (!ini.ms && pronto && durMs > 0) {
+    int alvo = (int)((long long)durMs * iniFracao() / 10000);
+    if (alvo > (int)(PLAYER_RETOMAR_MIN_SEG * 1000.0)) ini.ms = alvo;
+  }
   if (atomic_load(&iniHostFim)) {
     int ms = atomic_load(&iniHostMs);
     ini.estado = ms >= 0 ? 1 : -1;
     if (ms >= 0) printf("[video] saved point: the host started at %d ms (asked %d ms)\n", ms, ini.ms);
     else printf("[video] saved point: the host did not seek before Start; the app seeks after ready\n");
     fflush(stdout);
-  } else if (pronto && tocando) {
+  } else if (iniciou) {
     ini.estado = -1;
     printf("[video] saved point: playing with no answer from the host; the app seeks after ready\n");
     fflush(stdout);
@@ -2701,10 +2727,8 @@ static void sondaMkv(double pos) {
 // when it fell after the first frame (see the commit message for the table); the
 // one session where it worked was the one whose buffer was slow.
 #define LEG_ACOMODAR_MS 2500u
-// The frame is proven by the position passing 0.25 s - the same signal the hole
-// of #188 uses (player.c). It is the only "there is a picture" evidence Tizen
-// exposes through .NET. Deliberately no ceiling: the one slow-buffer session that
-// worked took 4519 ms, so a timeout would fire mid-buffer and restore the bug.
+// Legacy subtitle gate. A position above 0.25 s can be a resume target on
+// newer TVs. Keep the firmware-specific timing separate from startup metrics.
 #define LEG_QUADRO_S   0.25
 // Progressivo: o relogio cru do player (video_pos ainda soma o deslocamento).
 static int temQuadro(void) {
@@ -2715,6 +2739,31 @@ static int temQuadro(void) {
     return nv_firstframe_step(&firstFrame, pronto, p);
   }
   return pronto && p >= LEG_QUADRO_S;
+}
+// O host .NET nao confirma a apresentacao de um quadro. Medimos apenas o
+// primeiro avanco de leituras reais, sem consultar o firmware no fio do app.
+// Prepare, Start, o alvo de um seek e a posicao mantida na troca nao contam.
+static void medirAvancoHost(void) {
+  if (hostAvanco.arrived || !hostAberturaEm || !hPosLida) return;
+  if (!pronto || !tocando || bufferando || falhou || atomic_load(&buscaAlvoMs) >= 0) {
+    nv_firstframe_reset(&hostAvanco);
+    return;
+  }
+  int ms = hPosLida();
+  if (ms < 0) { nv_firstframe_reset(&hostAvanco); return; }
+  if (nv_firstframe_step(&hostAvanco, 1, ms / 1000.0)) {
+    Uint32 agora = SDL_GetTicks();
+    printf("[video] tpk ger=%u clock_advance_ms=%u frame=unconfirmed\n",
+           atomic_load(&hostSessao), (unsigned)(agora ? agora - hostAberturaEm : 0));
+    fflush(stdout);
+  }
+}
+// Lido no fio do app, depois de video_bombear. Uma abertura anterior nao
+// conta durante a troca. O host legado nao separa o alvo da leitura real.
+int video_tpk_avancou(void) {
+  if (!hostAberturaEm || !ativo || !pronto || !tocando || bufferando || terminou ||
+      falhou || suspenso || retDesistiu || cv.reabrindo || atomic_load(&buscaAlvoMs) >= 0) return 0;
+  return hPosLida ? hostAvanco.arrived : video_pos_amostra(NULL) > 0.0;
 }
 static void escolhasPendentes(void) {
   Uint32 agora = SDL_GetTicks();
@@ -2747,10 +2796,7 @@ static void escolhasPendentes(void) {
   // The subtitle window counts from this, the first frame.
   if (!comecou && temQuadro()) {
     comecou = 1; comecouEm = agora;
-    // The position is the frame evidence and this logs it: on a RESUMED episode
-    // the seek target can read >= LEG_QUADRO_S before any frame is decoded, and
-    // the log would show "first frame" at 2730.12s one tick into the session.
-    printf("[video] tpk: first frame at %.2fs\n", video_pos());
+    printf("[video] tpk: subtitle window opened at %.2fs\n", video_pos());
     if (cv.ativo && !cv.tocou)
       printf("[dts-tpk] primeiro quadro do convertido %u ms depois de abrir (modo %s, %s)\n",
              (unsigned)(agora - cv.abriuEm), nomeModo(cv.modo),
@@ -3495,6 +3541,7 @@ void video_bombear(void) {
   }
   if (TPK_CONVERSOR) tpk45Vigiar();
   reabrindoVigiar();
+  medirAvancoHost();
   escolhasPendentes();
   legendaVigiarSilencio(SDL_GetTicks());
   // O SetPlaybackRate exige Ready/Playing/Paused: so com o prepare feito.

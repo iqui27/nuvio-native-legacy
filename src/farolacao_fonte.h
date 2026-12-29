@@ -77,6 +77,8 @@ void farolacao_fonte_encerrar(void);
 // Devolve 1 se a troca foi pedida; 0 se nao ha candidata (ou a lista mudou) —
 // sem efeito algum alem do registro.
 int farolacao_fonte_executar(int acao, int persistir);
+// O Sense automático preserva a versão do vídeo. A ação manual acima é livre.
+int farolacao_fonte_executar_auto(int acao);
 // Desfaz o "esconder DV nesta TV" mais recente (o que a ilha oferece). 1 se
 // havia o que desfazer.
 int farolacao_fonte_desfazer_dv(void);

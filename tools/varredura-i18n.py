@@ -1065,6 +1065,9 @@ IGNORAR = {
 # Exceções por arquivo, conferidas no consumidor de cada literal. Palavras
 # comuns do parser podem ser texto de UI em outros pontos do app.
 IGNORAR_POR_ARQUIVO = {
+    # EDICOES reconhece "sem cortes" no nome do arquivo. O token só participa
+    # da comparação, o nome canônico da edição é "Uncut".
+    "src/streams.c": {"sem"},
     # NV_PLAYER_DEBUG: escolhas da compilacao de teste do player, fora das versoes publicas.
     "src/player.c": {"Desenho dos botões", "Véu do player"},
     "src/player_osd_novo.inc": {"Botão com nome", "Material da Ilha", "Sem caixa", "Vidro com brilho"},

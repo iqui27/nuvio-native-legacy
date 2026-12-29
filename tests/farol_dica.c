@@ -43,8 +43,6 @@ static void definirAgora(long long s) {
 
 int perfis_ativo(void) { return __atomic_load_n(&stubPerfil, __ATOMIC_ACQUIRE); }
 int perfis_sessao_atual(uint64_t geracao) { return geracao == 1; }
-int perfil_infantil(int p) { (void)p; return 0; }
-int perfil_ajustes_travados(int p) { (void)p; return 0; }
 static void definirPerfil(int p) {
   __atomic_store_n(&stubPerfil, p, __ATOMIC_RELEASE);
   salvos_perfil(p);

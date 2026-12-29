@@ -44,8 +44,7 @@ int guia_lista_canal(int i, GuiaListaCanal *o) {
 int guia_lista_item(int i, CatItem *it) {
   if (!it || !guia_lista_revisao() || i < 0 || i >= nCanais) return 0;
   canalParaItem(&canais[i], it);
-  snprintf(pedidoBase, sizeof pedidoBase, "%s", canais[i].base);
-  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", canais[i].tipo);
+  pedidoOrigem(&canais[i]);
   return 1;
 }
 

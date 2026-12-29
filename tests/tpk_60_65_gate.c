@@ -17,6 +17,7 @@
 #include <string.h>
 #include <SDL2/SDL.h>
 #include "video.h"
+#include "tpk_ling_stub.h"
 #include "audioescolha.h"
 #include "dts/dts_hls_tpk.h"
 

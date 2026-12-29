@@ -68,6 +68,9 @@ typedef struct {
   // mantem a string durante a chamada; tentar() guarda uma copia propria.
   const char *identidade;
   FonteFiltroDados filtro;
+  // Grupo menor tem precedência sobre qualquer ordem de recuperação.
+  // Com ordem explícita a fila já reflete o desempate ou a ordem estrita.
+  int grupo, ordemUsuario, lembrada;
 } FonteFalhaCandidata;
 typedef struct { int indice, servico, candidata; } FonteFalhaRota;
 enum { FONTEFALHA_FIM = 0, FONTEFALHA_PROXIMA = 1, FONTEFALHA_ESPERAR = 2 };
@@ -82,6 +85,12 @@ void fontefalha_sessao_filtro(const FonteFalhaSessao *sessao, FonteFiltroConfig 
 // Filtro temporario DESTA sessao: soma-se ao filtro persistente, vale so ate a
 // sessao ser liberada e nunca e gravado. NULL remove. 0 se invalido.
 int fontefalha_sessao_filtro_temporario(FonteFalhaSessao *sessao, const FonteFiltroConfig *temp);
+// A prévia não reserva vagas. O worker só pode testar essa exata rota e
+// precisa esperar a lista final para tentar outra, inclusive após falha.
+int fontefalha_limitar_parcial(FonteFalhaSessao *sessao, int indice, int servico);
+int fontefalha_lista_parcial(const FonteFalhaSessao *sessao);
+void fontefalha_lista_completa(FonteFalhaSessao *sessao);
+int fontefalha_prioridade_addon(const FonteFalhaSessao *sessao, const char *chave, int ordem);
 int fontefalha_proxima(FonteFalhaSessao *sessao, const FonteFalhaCandidata *c,
                       int n, int listaCompleta, FonteFalhaRota *rota);
 // Reserva um candidato distinto antes de resolver. Falha real consome a

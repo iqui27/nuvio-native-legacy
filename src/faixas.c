@@ -604,7 +604,19 @@ static int autoTrocaUrl(const char *url, char *nome, unsigned tamNome) {
   return ok;
 }
 
+// O player pode abrir antes da resposta dos add-ons. Guardar só o idioma
+// até a primeira fonte válida, sem consultar o worker a cada quadro.
+static char idiomaPendenteDoTitulo[16];
+static void protegerIdiomaDoTitulo(void) {
+  if (!idiomaPendenteDoTitulo[0] || stream_atual() < 0) return;
+  stream_continuidade_audio(idiomaPendenteDoTitulo, 0);
+  idiomaPendenteDoTitulo[0] = 0;
+}
 static void reiniciarFaixas(int preservarPrebusca) {
+  const AudioLembrada *lembrada = audioesc_lembrada();
+  snprintf(idiomaPendenteDoTitulo, sizeof idiomaPendenteDoTitulo, "%s",
+           lembrada && !player_id_canal()[0] ? lembrada->idioma : "");
+  protegerIdiomaDoTitulo();
   legsync_definir_trocador(autoTroca);
   legsync_definir_trocador_url(autoTrocaUrl);
   legExterna = -1; legExternaId[0] = 0; legOverlay = legOverlayNoGo = legOverlayEsperando = -1; legOverlayEsperaReab = 0; aberta = 0;
@@ -2005,15 +2017,18 @@ static void lembrarManual(int i) {
   lembrarEscolha(&e);
 }
 
-// A escolha de audio da pessoa (folha de faixas) e a do Farol (#16) passam por aqui.
-static void escolherAudioLembrando(int i) {
+static void lembrarAudioDoTitulo(const VideoFaixa *f) {
+  if (!f || player_id_canal()[0]) return;
   // A ordem automatica (audioescolha.h) volta a esta faixa neste titulo, e
   // nos outros episodios: gravada no perfil (audiomemoria.h), com o numero
   // dela para a mesma release (bingeGroup).
-  { const VideoFaixa *f = video_audio(i);
-    if (f && !player_id_canal()[0])
-      audioesc_lembrar_faixa(f->idioma, f->codec, f->rotulo, f->canais,
-                            video_audio_numero_memoria(f)); }
+  audioesc_lembrar_faixa(f->idioma, f->codec, f->rotulo, f->canais, video_audio_numero_memoria(f));
+  idiomaPendenteDoTitulo[0] = 0;
+  stream_continuidade_audio(f->idioma, 1);
+}
+// A escolha de audio da pessoa (folha de faixas) e a do Farol (#16) passam por aqui.
+static void escolherAudioLembrando(int i) {
+  lembrarAudioDoTitulo(video_audio(i));
   video_escolher_audio(i);
 }
 
@@ -2148,8 +2163,7 @@ static void aplicarFaixaArquivo(int i) {
   const VideoFaixa *f = arqFaixa(i);
   if (!f) return;
   if (i == video_audio_arquivo_atual()) return;
-  if (!player_id_canal()[0])
-    audioesc_lembrar_faixa(f->idioma, f->codec, f->rotulo, f->canais, video_audio_numero_memoria(f));
+  lembrarAudioDoTitulo(f);
   if (audioext_tocando() || audioext_carregando()) player_toast_ex(i18n("Back to this file's own audio…"), 2500, "aj_audio-lines", PLR_TOM_INFO);
   video_escolher_audio_arquivo(i);
   arqLidoEm = 0; arqAtualEm = 0;
@@ -3213,6 +3227,7 @@ void faixas_legenda_reaplicar(void) {
 
 
 void faixas_atualizar(float dt, Uint32 agora) {
+  protegerIdiomaDoTitulo();
 #if defined(NV_TPK) || defined(NV_WEBOS)
   NV_PASSO("faixas_atualizar");
 #else

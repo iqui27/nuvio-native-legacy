@@ -36,6 +36,12 @@ static int falhou, terminou, tocando, pausaPedida, recarregarPausa = -1, audioNa
 static int nAudio, audioAtual, legAtual = -1, dvSilencio, dvSilenciado, dtsModoDv;
 static int dvRecuado, dtsTentou, dtsRevisao, dtsNativePending, dtsEstado, dvSondado, dvMkvPerfil, dvAudios;
 static int dvAudioMkvOrd, dvSegurar, dvSessaoN, dvFonteAberta;
+static int audioMkvPronto, mkvAudioAplicado;
+static long dvEsperaDtsDesde;
+/* Native playback only. No remote subtitle rendering in these fixtures. */
+static int tbq_ativo(void) { return 0; }
+static int tbq_audio_atual(void) { return -1; }
+static void tbq_fundo(double *pos) { assert(!pos); }
 static void *dtsSessao;
 static char dtsSaida[64], dvAudioDe[16], urlAtual[256] = "https://cdn/x.mkv", legUrlAtual[1024], midia[64], erroTexto[96];
 static double posSeg, durSeg, posAoCarregar, seekAlvo, dvEntradaSeg;

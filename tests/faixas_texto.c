@@ -26,6 +26,7 @@ const VideoFaixa *video_legenda(int i) { assert(i == 2); return &faixa; }
 void video_escolher_legenda(int i) { nativa = i; }
 const char *video_url_atual(void) { return "https://example.test/texto.mkv"; }
 void mkvass_iniciar_ordinal(const char *url, int ord) { assert(*url); ordinal = ord; }
+void mkvass_iniciar(const char *url, int numero) { assert(*url && numero == faixa.stream_id && numero > 0); }
 
 // Handoff do 1o cue (#8 revisao): faixa de TEXTO nao pode tostar "o app
 // voltou a desenhar" — o app nunca tinha deixado de desenhar. O toast so
@@ -123,12 +124,16 @@ int video_velocidade_suportada(void) { return 1; }
 // (escolha estendida). Inertes: este teste so olha a faixa de texto do MKV.
 int stream_n(void) { return 0; }
 int stream_atual(void) { return -1; }
+void stream_continuidade_audio(const char *idioma, int escolhidaAgora) {
+  (void)idioma; (void)escolhidaAgora;
+}
 const Stream *stream_item(int i) { (void)i; return NULL; }
 unsigned stream_lista_geracao(void) { return 0; }
 int stream_lista_do_alvo_atual(void) { return 0; }
 void stream_audioext_entrada(const Stream *s, struct AudioExtEntradaS *e) { (void)s; (void)e; }
 void stream_audioext_versao(const Stream *s, char *out, unsigned tam) { (void)s; if (tam) out[0] = 0; }
 int audioext_tocando(void) { return 0; }
+const char *audioext_url(void) { return ""; }
 int audioext_tem_marca(void) { return 0; }
 int audioext_candidatos(const AudioExtEntrada *e, int n, const char *pref1, const char *pref2,
                         int ocultarForaCache, int semDts, int (*casa)(const char *, const char *),
@@ -139,6 +144,7 @@ int audioext_candidatos(const AudioExtEntrada *e, int n, const char *pref1, cons
 const char *ling_audio(void) { return ""; }
 const char *ling_audio2(void) { return ""; }
 int ajustes_idioma(void) { return 0; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
 int ajustes_audio_externo(void) { return 0; }
 int ajustes_audio_externo_ocultar_fora_cache(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
@@ -153,6 +159,10 @@ int tbq_ativo(void) { return tbqAtivoT; }
 int main(void) {
   strcpy(faixa.codec, "S_TEXT/UTF8");
 #ifdef NV_ANDROID
+  tbqAtivoT = 1;
+  assert(!vaiOverlay(&faixa)); // Só o ordinal é insuficiente sem o TrackNumber.
+  faixa.stream_id = 11;
+  tbqAtivoT = 0;
   assert(!vaiOverlay(&faixa)); // Media3 ja fornece o texto.
   tbqAtivoT = 1; assert(vaiOverlay(&faixa)); tbqAtivoT = 0;   // TorBox's stream has no text tracks
 #else

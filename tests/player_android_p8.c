@@ -22,6 +22,7 @@ int  video_webos_fundo(double alvoPlayer, const char *porque) { (void)alvoPlayer
 void video_webos_voltou(const char *porque) { (void)porque; }
 int  video_webos_retomada_evento(void) { return 0; }
 int  video_webos_retomando(void) { return 0; }
+int  video_webos_avancou(void) { return video_pronto() && video_pos() > 0.0; }
 #endif
 #include <math.h>
 #include <stdio.h>
@@ -51,6 +52,10 @@ int video_ativo(void) { return ativo; }
 int video_falhou(void) { return 0; }
 int video_conflito_recurso(void) { return 0; }
 double video_pos(void) { return posicao; }
+double video_pos_amostra(Uint64 *ticks) {
+  if (ticks) *ticks = SDL_GetTicks();
+  return pronto ? posicao : 0.0;
+}
 double video_duracao(void) { return duracao; }
 const char *video_url_atual(void) { return fonte; }
 
@@ -89,6 +94,47 @@ int main(void) {
   assert(fabs(posicao - 612.345) < .0001);
   player_encerrar();
   puts("ok Retomar so despausa: zero seek tardio");
+
+  // "Continuar" no próprio cartão decide só essa abertura. A seguinte
+  // ainda vai abrir a pergunta P8. Não pode repetir a busca no retorno.
+  { int n = buscas, c = cargas;
+    player_retomar_decidido("fixture-filme");
+    player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_RETOMAR, 0, 0);
+    abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(cargas == c + 1 && buscas == n && fabs(posicao - 612.345) < .0001);
+    player_encerrar(); }
+  puts("ok cartao Continuar: sem pergunta e sem busca duplicada");
+
+  // A escolha manual reabre a sessão do mesmo título antes da primeira carga.
+  // Não conta um segundo pedido nem perde a intenção de continuar.
+  { int n = buscas, c = cargas;
+    player_retomar_decidido("fixture-filme");
+    abrir("fixture-filme", "movie", 34, 0, 0);
+    player_encerrar_fonte();
+    abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(cargas == c + 1 && buscas == n && fabs(posicao - 612.345) < .0001);
+    player_encerrar(); }
+  puts("ok escolha manual no Continuar preserva a resposta e o ponto");
+  // Mesmo ID, outro episódio, ou outro filme, precisa da própria decisão.
+  for (int serie = 0; serie <= 1; ++serie) {
+    const char *id = serie ? "fixture-serie" : "fixture-outro";
+    const char *tipo = serie ? "series" : "movie";
+    assert(prog_gravar_local(id, serie, serie ? 2 : 0, 612.345, 1800, -1));
+    const char *origem = serie ? id : "fixture-filme";
+    player_retomar_decidido(origem);
+    abrir(origem, tipo, 34, serie, serie);
+    player_encerrar_fonte();
+    abrir(id, tipo, 34, serie, serie ? 2 : 0); fonteAbrir();
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(player_retomar_pergunta_aberta() && !tocando);
+    player_retomar_pergunta_responder(1);
+    player_encerrar();
+  }
+  puts("ok outra obra ou episódio não herda a resposta");
 
   // 2) "Do inicio": busca 0 e despausa.
   abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
@@ -181,6 +227,15 @@ int main(void) {
   puts("ok aberto adiante do piso: um seek de volta a 0:00");
 #endif
 
+  // A intenção do cartão não troca o piso de 2 min.
+  { int n = buscas;
+    player_retomar_decidido("fixture-cartao-curto");
+    abrir("fixture-cartao-curto", "movie", 5, 0, 0); fonteAbrir();
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando && buscas == n && posicao == 0.0);
+    player_encerrar(); }
+  puts("ok cartao Continuar: progresso curto continua no inicio");
+
   // 4d) Troca de fonte pedida em 64 s: retoma em 64 s, o piso de 2:00 nao vale.
   { int n = buscas;
     abrir("fixture-troca", "movie", 5, 0, 0);
@@ -204,6 +259,25 @@ int main(void) {
     assert(buscas == n + 1 && posicao == 0);
     player_encerrar(); }
   puts("ok troca de fonte em 0 s so busca se o pipeline estiver adiante");
+
+  // Clip de aviso em vez de conteúdo. Precisa descartar sua imagem e
+  // atribuir o primeiro quadro à segunda carga da mesma intenção.
+  player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_PROXIMO, 0, 1);
+  abrir("fixture-qoe", "movie", 0, 0, 0);
+  player_inicio_decisao(1);
+  player_definir_tentativa(1, 2); fonteAbrir();
+  duracao = 10; posicao = 0.1; pronto = 1; ack = -1; quadro();
+  assert(player_fonte_fora_cache());
+  player_voltar_a_esperar();
+  duracao = 14400;
+  player_definir_tentativa(2, 2); fonteAbrir();
+  player_inicio_conferencia(1);
+  posicao = 0.1; pronto = 1; ack = -1; quadro(); quadro();
+  player_inicio_conferencia(0);
+  posicao = 0.2; quadro(); quadro();
+  assert(!player_fonte_fora_cache() && tocando);
+  player_encerrar();
+  puts("ok clipe de aviso seguido da fonte válida");
 
   SDL_Quit();
   puts("player Android P8: PASS (abre no ponto salvo; Retomar sem seek; Do inicio busca 0)");

@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <strings.h>
 #include "streamfit.h"
+#include "redemarca.h"
 #include "mediaurl.h"
 #include "fontefalha.h"
 #include "fontefiltro.h"
@@ -217,6 +218,10 @@ void stream_filtro_atualizar(void);
 int stream_filtro_permite(const Stream *fonte);
 int stream_filtro_bloqueou(void);
 void stream_definir_atual(int indice);
+// Troca automática do mesmo VOD mantém os dados conhecidos da fonte anterior.
+void stream_definir_atual_automatico(int indice);
+// Fio da UI. A escolha atual confirma a faixa, a lembrada depende da fonte.
+void stream_continuidade_audio(const char *idioma, int escolhidaAgora);
 int stream_atual(void);
 // Android saved-link resume has no selection in the source sheet. Keep its
 // real Stream outside that list; only its exact playback URL may use it.
@@ -337,9 +342,8 @@ float stream_selos_medidos(const char *texto, float x, float y, float maxW, floa
 int  stream_automatico(void);
 // Primeira candidata da MESMA fila usada pelo Play, sem conferir URLs.
 int  stream_play_candidata(void);
-// A candidata que o automatico usaria se `atual` falhar (e nao esta excluida)
-// existe e NAO e pior que ela: mesma resolucao ou maior, Dolby Vision igual ou
-// melhor. 0 = nao ha proxima, ou a proxima baixaria a qualidade (#202).
+// A próxima alternativa preserva corte, altura, Dolby Vision e HDR conhecidos.
+// Dados ausentes não justificam encurtar o prazo de abertura (#202).
 int  stream_proxima_sem_perda(int atual);
 // Primeira VOD nao tentada na ordem do addon, inclusive antes da atual.
 // Pula a atual e as ja falhadas; leitura protegida contra troca de lista.
@@ -351,6 +355,15 @@ int  stream_verificar_proxima_vod(int atual, int tentativas, int *conferidas);
 // Politica por reproducao; so o worker altera a sua copia da sessao. Nunca
 // grava URL/exclusoes na lista antes de o consumidor validar as geracoes.
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista);
+// Mesmo critério do prazo de abertura, sobre a rota efetiva da política.
+int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned lista);
+// Prévia da primeira rota na lista incompleta, sem I/O nem reserva de link.
+// A sessão recém-criada é descartável: a política pode avançar a fase dela.
+// A posição é o índice físico da fonte. A qualidade só é liberada quando
+// o teto e as condições de estabilidade permitem. As respostas e a ordem
+// configurada ainda precisam ser avaliadas pelo roteador antes da abertura.
+int stream_falha_previa_parcial(FonteFalhaSessao *sessao, unsigned geracao,
+                                int *indice, int *servico, int *qualidade);
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned lista, int escolhida,
                            int (*cancelado)(void *), void *ctx,
                            int *indice, int *servico, char *url, unsigned tam);
@@ -380,7 +393,16 @@ StreamPreparo *stream_preparo_criar(const Stream *fontes, int n, int preferida);
 // a duracao da reproducao em andamento. Sem alvo, a duracao e desconhecida.
 StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int n, int preferida, const char *alvo);
 void stream_preparo_definir_episodio(StreamPreparo *preparo, int temporada, int episodio);
-// Marca interna de preferencias/credenciais; nunca publicar em diagnosticos.
+// A permissao para preparar pode continuar ligada ao trocar de Wi-Fi.
+// No NDK, o contexto acompanha tambem a geracao opaca da rede padrao.
+static inline uint64_t stream_preparo_rede(void) {
+#if defined(__ANDROID__) || defined(NV_PREPARO_REDE_TESTE)
+  return redemarca_atual();
+#else
+  return 0;
+#endif
+}
+// Marca interna de preferencias, credenciais e rede. Nunca publicar.
 uint64_t stream_preparo_config_atual(void);
 int stream_preparo_contexto_atual(const StreamPreparo *preparo);
 // BLOQUEIA no worker. 1 = fonte pronta, 0 = esgotou, -1 = cancelado.
@@ -651,6 +673,8 @@ void stream_farol_fatos(int *fonteDv, int *fonteHdr, int *fonteGBx10,
 // (farolacao_fonte.h). A fonte atual entra sempre; as demais ate `max`-1.
 // Devolve quantas linhas escreveu (0 = sem lista) e a geracao da lista.
 int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao);
+// O conserto automático só recebe alternativas que preservam a reprodução.
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao);
 // Pede a troca para `indice` SEM guardar preferencia (o Farol conserta, nao
 // reescreve a escolha da pessoa): vale so se a lista ainda e a `geracao`.
 // app.c consome com stream_farol_troca_escolheu no quadro seguinte.

@@ -12,17 +12,29 @@
 // o acaso. addons_ocupado e player_carregando tambem sao dubles: sao ENTRADAS
 // do prefetch, e o teste as controla.
 #include <stdio.h>
+#include <stdlib.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <assert.h>
 #include <unistd.h>
 #include <pthread.h>
 #include <SDL2/SDL_stdinc.h>
 
-static Uint32 relogio = 100000;
+static _Atomic Uint32 relogio = 100000;
 static Uint32 relogioTeste(void) { return relogio; }
 #define FC_AGORA() relogioTeste()
 #include "stub_perfisessao.h"
+// O extrator real reserva 32 entradas para listas pequenas. Confira os bytes
+// efetivamente retidos e o recuo seguro se a compactacao falhar.
+static _Atomic size_t bytesRetidos;
+static _Atomic int falharCompactacao;
+static void *compactarTeste(void *p, size_t bytes) {
+  bytesRetidos = bytes;
+  return falharCompactacao ? NULL : realloc(p, bytes);
+}
+#define realloc compactarTeste
 #include "../src/fontecache.c"
+#undef realloc
 
 // --- dubles ------------------------------------------------------------------------
 
@@ -38,6 +50,7 @@ int addons_base_desligada(const char *b) { (void)b; return 0; }   // 203-desliga
 static pthread_mutex_t redeTrava = PTHREAD_MUTEX_INITIALIZER;
 static int solto[3];
 static int consultas;            // quantas vezes foi chamada
+static char ultimoTipo[16], ultimaBase[600];
 static char ultimoId[64];        // id da ultima chamada
 static int dentro;               // 1 enquanto uma chamada esta bloqueada
 static int addonsPerguntados;    // ate onde a ultima chamada chegou
@@ -61,14 +74,14 @@ static void soltarAddon(int k) {
 int addons_consultar(const char *id, const char *tipo, const char *base, int fios,
                      int (*cancelado)(void *), void *ctx, Stream **saida) {
   int k, n = 0, i;
-  (void)base;
   Stream *l;
-  (void)fios;
-  assert(!strcmp(tipo, "tv"));   // o prefetch pede o mesmo tipo que tocarCanal
+  assert((!strcmp(tipo, "series") && fios == FONTECACHE_FIOS) || (nv_tipo_canal(tipo) && fios == 1));
   *saida = NULL;
   pthread_mutex_lock(&redeTrava);
   consultas++;
   snprintf(ultimoId, sizeof ultimoId, "%s", id);
+  snprintf(ultimoTipo, sizeof ultimoTipo, "%s", tipo);
+  snprintf(ultimaBase, sizeof ultimaBase, "%s", base);
   dentro = 1;
   addonsPerguntados = 0;
   pthread_mutex_unlock(&redeTrava);
@@ -86,7 +99,7 @@ int addons_consultar(const char *id, const char *tipo, const char *base, int fio
     pthread_mutex_lock(&redeTrava); addonsPerguntados = k + 1; pthread_mutex_unlock(&redeTrava);
   }
   n = fontesPorConsulta;
-  l = calloc((size_t)(n > 0 ? n : 1), sizeof(Stream));
+  l = calloc((size_t)(n > 32 ? n : 32), sizeof(Stream));
   for (i = 0; i < n; i++) snprintf(l[i].url, sizeof l[i].url, "https://x/%s/%d.m3u8", id, i);
   pthread_mutex_lock(&redeTrava); dentro = 0; pthread_mutex_unlock(&redeTrava);
   if (n <= 0) { free(l); return 0; }
@@ -94,6 +107,10 @@ int addons_consultar(const char *id, const char *tipo, const char *base, int fio
   return n;
 }
 
+int addons_consultar_vizinho(const char *id, const char *tipo, const char *base,
+                             int (*cancelado)(void *), void *ctx, Stream **saida, uint64_t sessao) {
+  return addons_consultar_sessao(id, tipo, base, 1, cancelado, ctx, saida, sessao);
+}
 int addons_consultar_sessao(const char *id, const char *tipo, const char *base, int fios,
                             int (*cancelado)(void *), void *ctx, Stream **saida, uint64_t sessao) {
   assert(perfis_sessao_atual(sessao));
@@ -138,6 +155,12 @@ static void engatilharEAvancar(const char *antes, const char *depois) {
   fontecache_engatilhar(antes, NULL, depois, NULL);
   relogio += FONTECACHE_ESPERA_MS;
   fontecache_avancar();
+}
+
+static int pinValido;
+static int verificarPin(const char *id, const char *tipo, const char *base) {
+  assert(id && tipo && base);
+  return pinValido;
 }
 
 int main(void) {
@@ -228,6 +251,10 @@ int main(void) {
   fontecache_avancar();
   esperarFio();
   assert(nConsultas() == 1 && !strcmp(ultimoId, "canal:baixo"));
+  relogio += FONTECACHE_INTERVALO_MS - 1;
+  fontecache_avancar();
+  assert(!fioVivo() && nConsultas() == 1);
+  relogio++;
   fontecache_avancar();                            // a vez do segundo vizinho
   esperarFio();
   assert(nConsultas() == 2 && !strcmp(ultimoId, "canal:cima"));
@@ -333,12 +360,164 @@ int main(void) {
   //     e coberto pela guarda de addons_consultar, que devolve 0 sem addon.)
   //     ENCERRAR com prefetch no ar: cede, junta e esvazia.
   prenderTudo();
+  relogio += FONTECACHE_INTERVALO_MS;
   fontecache_avancar();                            // p, pendente do passo 12
   esperarDentro();
   fontecache_encerrar();
   assert(!fioVivo() && fontecache_n() == 0);
   assert(fontecache_pegar("canal:p", "tv", &l, &n) == FC_NADA);
   puts("ok  encerrar com prefetch no ar cede, junta o fio e esvazia");
+
+  // 14. Duas origens publicam o mesmo id. Uma grade reexibida nao
+  // reinicia a espera, o foco novo adota o vizinho e a idade nao volta a zero.
+  FontecacheCanal a = {"a", "channel", "https://a.invalid"};
+  FontecacheCanal b = {"b", "iptv", "https://b.invalid"};
+  FontecacheCanal outro = {"b", "iptv", "https://outro.invalid"};
+  Uint32 idade;
+  int antes = nConsultas();
+  fontecache_vizinhos(&a, &b, &b, NULL);
+  relogio += FONTECACHE_ESPERA_MS - 1;
+  fontecache_vizinhos(&a, &b, &b, NULL);
+  fontecache_avancar();
+  assert(!fioVivo());
+  relogio++;
+  fontecache_avancar();
+  esperarDentro();
+  assert(!strcmp(ultimoTipo, b.tipo) && !strcmp(ultimaBase, b.base));
+  fontecache_vizinhos(&b, &a, &outro, NULL);
+  assert(fontecache_canal_pegar(b.id, b.tipo, outro.base, &l, &n, &idade) == FC_NADA);
+  assert(fontecache_canal_pegar(b.id, b.tipo, b.base, &l, &n, &idade) == FC_EM_CURSO);
+  fontecache_vizinhos(NULL, NULL, NULL, NULL);
+  soltarTudo(); esperarFio();
+  relogio += 812;
+  fontecache_avancar();
+  assert(nConsultas() == antes + 1 && !fioVivo());
+  assert(fontecache_canal_pegar(b.id, b.tipo, outro.base, &l, &n, &idade) == FC_NADA);
+  assert(fontecache_canal_pegar(b.id, b.tipo, b.base, &l, &n, &idade) == FC_ACERTO);
+  assert(n == 2 && idade == 812); free(l);
+  puts("ok  foco adotado por origem e tipo, sem atraso extra nem renovacao de idade");
+
+  // 15. Uma lista maior continua disponivel inteira para a busca real.
+  // Este teste tambem garante um so pedido quando CH+ e CH- sao iguais.
+  fontesPorConsulta = FONTECACHE_FONTES_MAX + 1;
+  fontecache_vizinhos(&a, &b, &b, NULL);
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar(); esperarFio();
+  fontecache_vizinhos(&a, &b, &b, NULL);
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar(); esperarFio();
+  assert(nConsultas() == antes + 2 && !fontecache_n());
+  fontesPorConsulta = 2;
+  fontecache_vizinhos(&a, &outro, &b, NULL);
+  relogio += FONTECACHE_FILA_MS;
+  fontecache_avancar();
+  assert(!fioVivo() && nConsultas() == antes + 2);
+  puts("ok  sem duplicata, sem truncar, sem fila antiga apos carregamento longo");
+
+  // 16. Sem colisoes por truncamento e sem respostas tardias da lista antiga.
+  char longo[NV_ADDON_URL_MAX + 8]; memset(longo, 'x', sizeof longo); longo[sizeof longo - 1] = 0;
+  FontecacheCanal invalido = {"canal", "channel", longo};
+  FontecacheCanal filme = {"tt9", "movie", a.base};
+  fontecache_vizinhos(&a, &invalido, &filme, NULL);
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar();
+  assert(!fioVivo() && nConsultas() == antes + 2);
+  unsigned g = fontecache_vod_geracao();
+  uint64_t sessao = nv_perfil_sessao_ler();
+  Stream *lista = listaDe(2, "origem");
+  fontecache_canal_guardar(b.id, b.tipo, b.base, lista, 2, sessao, g);
+  fontecache_canal_guardar(b.id, b.tipo, outro.base, lista, 1, sessao, g);
+  assert(fontecache_n() == 2);
+  assert(fontecache_canal_pegar(b.id, b.tipo, outro.base, &l, &n, &idade) == FC_ACERTO && n == 1); free(l);
+  fontecache_vod_limpar();
+  fontecache_canal_guardar(b.id, b.tipo, b.base, lista, 2, sessao, g);
+  assert(!fontecache_n()); free(lista);
+  puts("ok  configuracao antiga nao repovoa o cache e as origens ficam separadas");
+
+  // 17. Movimentar ou fechar o guia nao cancela a lista do proximo episodio.
+  FontecacheEscopo escopo = {.sessao = sessao, .geracao = fontecache_vod_geracao()};
+  prenderTudo();
+  assert(fontecache_precarregar_proximo("tt9:1:2", &escopo));
+  esperarDentro();
+  fontecache_vizinhos(&a, &b, NULL, NULL);
+  fontecache_sair_guia();
+  soltarTudo(); esperarFio();
+  assert(fontecache_vod_pegar("tt9:1:2", "series", "", &escopo, &l, &n, &idade) == FC_ACERTO);
+  assert(n == 2); free(l);
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar();
+  assert(!fioVivo() && nConsultas() == antes + 3);
+  fontecache_encerrar();
+  puts("ok  antecipacao do proximo episodio sobrevive a movimentos no guia");
+
+  // 18. Uma consulta sem resposta nao bloqueia a abertura indefinidamente.
+  prenderTudo();
+  fontecache_vizinhos(&a, &b, NULL, NULL);
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar(); esperarDentro();
+  assert(fontecache_canal_pegar(b.id, b.tipo, b.base, &l, &n, &idade) == FC_EM_CURSO);
+  relogio += FONTECACHE_VIZINHO_S * 1000u;
+  assert(fontecache_canal_pegar(b.id, b.tipo, b.base, &l, &n, &idade) == FC_NADA);
+  esperarFio();
+  assert(!fontecache_n());
+  fontecache_encerrar();
+  puts("ok  espera pelo vizinho respeita o prazo da consulta em andamento");
+  // 19. Se o posplay chegar primeiro, um vizinho ainda sem dono libera o fio.
+  escopo.geracao = fontecache_vod_geracao();
+  fontecache_vizinhos(&a, &b, &outro, NULL);
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar(); esperarDentro();
+  assert(!fontecache_precarregar_proximo("tt9:1:3", &escopo));
+  esperarFio();
+  soltarTudo();
+  assert(fontecache_precarregar_proximo("tt9:1:3", &escopo));
+  esperarFio();
+  assert(fontecache_vod_pegar("tt9:1:3", "series", "", &escopo, &l, &n, &idade) == FC_ACERTO);
+  free(l);
+  fontecache_avancar();
+  assert(!fioVivo() && !fontecache_n());
+  fontecache_encerrar();
+  puts("ok  o proximo episodio tem prioridade sobre um vizinho especulativo");
+
+  // 20. Revalidar o PIN ao sair da espera e tambem entre dois vizinhos.
+  antes = nConsultas();
+  pinValido = 1;
+  fontecache_vizinhos(&a, &b, NULL, verificarPin);
+  pinValido = 0;
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar();
+  assert(!fioVivo() && nConsultas() == antes);
+  fontecache_sair_guia();
+  pinValido = 1;
+  fontecache_vizinhos(&a, &b, &outro, verificarPin);
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar(); esperarFio();
+  assert(nConsultas() == antes + 1);
+  pinValido = 0;
+  relogio += FONTECACHE_INTERVALO_MS;
+  fontecache_avancar();
+  assert(!fioVivo() && nConsultas() == antes + 1);
+  fontecache_encerrar();
+  puts("ok  o vencimento do PIN durante a espera ou entre vizinhos impede o disparo");
+
+  // 21. Uma lista de uma fonte deve ocupar uma entrada, mesmo se o
+  // extrator reservou 32. Se nao puder reduzi-la, descarte a antecipacao.
+  fontesPorConsulta = 1;
+  bytesRetidos = 0;
+  fontecache_vizinhos(&a, &b, &outro, NULL);
+  relogio += FONTECACHE_ESPERA_MS;
+  fontecache_avancar(); esperarFio();
+  assert(fontecache_n() == 1 && bytesRetidos == sizeof(Stream));
+  falharCompactacao = 1;
+  bytesRetidos = 0;
+  relogio += FONTECACHE_INTERVALO_MS;
+  fontecache_avancar(); esperarFio();
+  assert(fontecache_n() == 1 && bytesRetidos == sizeof(Stream));
+  assert(fontecache_canal_pegar(b.id, b.tipo, outro.base, &l, &n, &idade) == FC_NADA);
+  assert(fontecache_canal_pegar(b.id, b.tipo, b.base, &l, &n, &idade) == FC_ACERTO && n == 1);
+  free(l);
+  fontecache_encerrar();
+  puts("ok  uma fonte ocupa uma entrada e falha de compactacao nao publica a lista");
 
   puts("fontecache: tudo ok");
   return 0;

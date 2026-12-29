@@ -12,6 +12,16 @@ int ajustes_legenda_evitar_sdh(void) { return evitaSdh; }
 static const char *ultima = "";
 static CatItem titulo;
 static VideoFaixa audioEng = { .idioma = "eng" };
+static int audioLembrado, fonteAtual;
+int stream_atual(void) { return fonteAtual; }
+const AudioLembrada *audioesc_lembrada(void) {
+  static const AudioLembrada lembrada = { .idioma = "eng" };
+  return &lembrada;
+}
+void stream_continuidade_audio(const char *idioma, int escolhidaAgora) {
+  assert(!escolhidaAgora && !strcmp(idioma, "eng"));
+  audioLembrado++;
+}
 
 Uint32 SDL_GetTicks(void) { return 1000; }
 const char *i18n(const char *s) { return s; }
@@ -188,8 +198,15 @@ int main(void) {
   // a escolha; titulo novo e canal a zeram, mesmo sem saida confirmada.
   snprintf(titulo.imdb, sizeof titulo.imdb, "tt1");
   atrasoAudio = 999;
+  audioLembrado = 0;
+  fonteAtual = -1;
   faixas_reiniciar();
-  assert(atrasoAudio == 0);
+  protegerIdiomaDoTitulo();
+  assert(!audioLembrado);
+  fonteAtual = 0;
+  protegerIdiomaDoTitulo();
+  protegerIdiomaDoTitulo();
+  assert(atrasoAudio == 0 && audioLembrado == 1);
   atrasoAudio = 200;
   faixas_reiniciar();
   assert(atrasoAudio == 200);
@@ -198,7 +215,7 @@ int main(void) {
   assert(atrasoAudio == 0);
   atrasoAudio = -150; canal = 1;
   faixas_reiniciar();
-  assert(atrasoAudio == 0);
+  assert(atrasoAudio == 0 && audioLembrado == 3);
   canal = 0; titulo.imdb[0] = 0; legAuto = 0;
 
   // Per-title "none" must still fall back to Settings language before app language.

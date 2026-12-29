@@ -139,16 +139,16 @@ void guia_variante_tocou(const char *id) {
   buf[used]=0;if(!old||strcmp(old,buf))dados_gravar(file,buf);free(old);
 }
 int guia_tem_variantes(const char *id) {
-  for(int i=0;id&&i<nCanais;i++)if(!strcmp(canais[i].id,id))return canais[i].varianteGrupo!=0;
-  return 0;
+  const GCanal *c=canalPorId(id);
+  return c && c->varianteGrupo!=0;
 }
 const char *guia_canal_grupo_id(const char *id) {
   /* O video de outra fonte continua sendo o canal da linha que a pessoa escolheu. */
   trocaLer();
   for(int i=0;id&&i<nTroca;i++)if(!strcmp(gTroca[i].para,id)){
     const GCanal *c=canalPorId(gTroca[i].de);if(c)return canais[varianteRaiz((int)(c-canais))].id;}
-  for(int i=0;id&&i<nCanais;i++)if(!strcmp(canais[i].id,id))return canais[varianteRaiz(i)].id;
-  return id?id:"";
+  const GCanal *canal=canalPorId(id);
+  return canal?canais[varianteRaiz((int)(canal-canais))].id:id?id:"";
 }
 static const char *fonteNome(int f) {
   if(f<0||f>=nLtvF)return "";

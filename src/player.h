@@ -23,6 +23,14 @@ int player_modo_canal_usado(void);
 //
 // Com NULL, aguarda a consulta de fontes; nao simula uma reproducao.
 void player_abrir(int indiceCatalogo, const char *url);
+// A chamada imediatamente anterior à abertura identifica uma intenção nova.
+// As tentativas automáticas não repetem o pedido nem reiniciam o cronômetro.
+typedef enum { PLR_INICIO_ASSISTIR, PLR_INICIO_RETOMAR, PLR_INICIO_PROXIMO } PlrEntrada;
+void player_inicio_pedido(Uint32 inicio, PlrEntrada entrada, int preparado, int emCurso);
+void player_inicio_cancelar(void);
+void player_inicio_conferencia(int conferindo);
+void player_inicio_falha(void);
+void player_inicio_decisao(int parcial);
 // A3: o logo e o Play do detalhe neste quadro; a abertura que comeca logo
 // depois parte deles (o logo vai ao centro, o Play vira o anel).
 void player_morph_de(GfxRect logo, GfxRect play);

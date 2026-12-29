@@ -4,8 +4,8 @@
 # "#ifndef __EMSCRIPTEN__" e src/video_tizen.c sob "&& !defined(NV_VIDAA)",
 # entao nenhum dos dois cobre o ramo __EMSCRIPTEN__ && NV_VIDAA.
 #
-# O stub NEGA a recarga (retorno 0): recarregarFonteVOD em app.c trata 0 como
-# indisponibilidade e mostra o toast "Indisponivel agora", em vez de reabrir o
+# O stub NEGA a recarga (retorno 0): player_recarregar_vod propaga esse
+# resultado e recarregarFonteVOD em app.c mostra o toast de falha, sem reabrir o
 # <video> sem estado de carregamento. Recarregar de verdade (novo elemento,
 # loadedmetadata, reaplicar seek e pausa) fica fora deste contrato — e o
 # mesmo contrato do stub de src/video_tpk.c.
@@ -30,9 +30,11 @@ linha=$(grep -n '^int video_recarregar(void)' "$src" | cut -d: -f1)
 grep -q 'defined(__EMSCRIPTEN__) && !defined(NV_VIDAA)' src/video_tizen.c
 grep -q '#ifndef __EMSCRIPTEN__' src/video.c
 
-# O chamador trata 0 como indisponibilidade (toast), nao como falha muda, e o
-# contrato e o mesmo do stub do TPK.
-sed -n '/static void recarregarFonteVOD/,/^}/p' src/app.c | grep -q 'Indispon'
+# A recusa deve chegar ao app, sem rearmar a abertura nem falhar em silencio.
+sed -n '/^int player_recarregar_vod(void)/,/^}/p' src/player.c | grep -Fq 'if (!video_recarregar()) return 0;'
+sed -n '/^static void recarregarFonteVOD(void)/,/^}/p' src/app.c > "$TMP/app.c"
+grep -Fq 'int aceita = player_recarregar_vod();' "$TMP/app.c"
+grep -Eq 'if \(!aceita\).*player_toast_ex\(.*PLR_TOM_FALHA.*return;' "$TMP/app.c"
 grep -q 'video_recarregar' src/video_tpk.c
 
 # O corpo compilado devolve 0: extrai a funcao (uma linha) do fonte real e

@@ -59,15 +59,50 @@ int main(void) {
   assert(cat_item(i)->temporada == 2 && cat_item(i)->episodio == 3);
   assert(cat_item(1)->episodio != 3);
 
-  // No id keeps the old contract; a full catalog reports failure, never a wrap.
+  // No id keeps the old contract. CAT_MAX is the batch limit. The manual
+  // tail can still restore the series, even if its old slot now holds a
+  // same-id movie. Neither the movie nor the last batch item may be opened.
   { CatItem semId = show("");
     assert(cat_indice_reabrir(1, &semId) == 1);
     CatItem *cheio = calloc(CAT_MAX, sizeof *cheio);
     assert(cheio);
     for (i = 0; i < CAT_MAX; i++) cheio[i] = show("tt0903747");
+    cheio[0] = aberto;
+    strcpy(cheio[0].tipo, "movie");
+    cat_definir_tudo(cheio, CAT_MAX, NULL, 0);
+    assert(cat_n() == CAT_MAX);
+    i = cat_indice_reabrir(0, &aberto);
+    assert(i == CAT_MAX && cat_n() == CAT_MAX + 1);
+    assert(!strcmp(cat_item(i)->imdb, aberto.imdb) && !strcmp(cat_item(i)->tipo, "series"));
+    assert(cat_id_stream(i, 1, 18, alvo, sizeof alvo) && !strcmp(alvo, "kitsu:7442:18"));
+    assert(cat_indice_reabrir(0, &aberto) == i && cat_n() == CAT_MAX + 1);
+    assert(!strcmp(cat_item(0)->tipo, "movie"));
+    assert(!strcmp(cat_item(CAT_MAX - 1)->imdb, "tt0903747"));
+
+    // A fresh publication removes the transient copy. Fill every manual
+    // slot with another title, then require failure without eviction or wrap.
+    cheio[0] = show("tt0000001");
     cat_definir_tudo(cheio, CAT_MAX, NULL, 0);
     free(cheio);
-    assert(cat_indice_reabrir(0, &aberto) == -1); }
+    assert(cat_n() == CAT_MAX && cat_indice_vivo(0, aberto.imdb) == -1);
+    for (i = 0; i < CAT_FOLGA_MANUAL; i++) {
+      char id[32];
+      snprintf(id, sizeof id, "tt8%06d", i);
+      CatItem manual = show(id);
+      assert(cat_acrescentar(&manual) == CAT_MAX + i);
+      cat_quadro();
+    }
+    assert(cat_n() == CAT_CAP_MAX);
+    assert(cat_indice_reabrir(0, &aberto) == -1);
+    assert(cat_n() == CAT_CAP_MAX && cat_indice_vivo(0, aberto.imdb) == -1);
+    assert(!strcmp(cat_item(0)->imdb, "tt0000001"));
+    assert(!strcmp(cat_item(CAT_MAX - 1)->imdb, "tt0903747"));
+    for (i = 0; i < CAT_FOLGA_MANUAL; i++) {
+      char id[32];
+      snprintf(id, sizeof id, "tt8%06d", i);
+      assert(!strcmp(cat_item(CAT_MAX + i)->imdb, id));
+    }
+  }
 
   puts("PASS #697: reopening keeps the title through a catalog publication");
   return 0;

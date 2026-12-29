@@ -141,6 +141,17 @@ int main(void) {
       assert(abas[i].estado == ADDON_ABA_PRONTO);
       assert(!strcmp(abas[i].chave, abas[i].ordem == ADD_MAX + 7 ? plugin[0] : plugin[1]));
     }
+    // A ordem e a chave podem continuar iguais numa coleta obsoleta.
+    strcpy(pendId, "tt3");
+    assert(!addons_parcial_abas(abas, 4));
+    pendId[0] = 0;
+    assert(addons_parcial_abas(abas, 4) == 2);
+    versaoLista++;
+    assert(!addons_parcial_abas(abas, 4));
+    addons_capturar_escopo(&fioEscopo);
+    assert(addons_parcial_abas(abas, 4) == 2);
+    fioEscopo.geracao++;
+    assert(!addons_parcial_abas(abas, 4));
     fioVivo = 0; atomic_store(&estado, ADD_PARADO);
   }
   free(o.l); progLimpar();

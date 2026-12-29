@@ -43,12 +43,13 @@ object PixelCopy {
 object Fixture {
  val principal=Handler(); var mornoLigado=true
  var quadroBitmap:Bitmap?=null; var quadroTitulo=""; var quadroUrl=""; var quadroAte=0L
+ var quadroCabecalhos=""; var cabAtual=""
  var quadroPedido=0; var quadroView:ImageView?=null; var quadroVisivel=false; var capturando=false
  var tituloAberto="A"; var urlAtual="url-A"; var quadroVisto=true
  var superficie:SurfaceView?=SurfaceView(); var videoW=1920; var videoH=1080
  var activity:Any?=Any(); var camada:FrameLayout?=FrameLayout()
  METHODS
- fun show(u:String,t:String){mostrarQuadro(u,t)}
+ fun show(u:String,t:String,cab:String=""){mostrarQuadro(u,t,cab)}
  fun firstFrame(){esconderQuadro()}
 }
 fun main() {
@@ -64,8 +65,14 @@ fun main() {
  f.quadro(1); PixelCopy.finish(1); check(f.quadroBitmap==null)
  f.quadro(1); PixelCopy.finish(0); SystemClock.now=f.quadroAte
  f.show("url-A","A"); check(f.quadroBitmap==null && !f.quadroVisivel)
+ f.cabAtual="X-Variant: A"; f.quadro(1)
+ f.cabAtual="X-Variant: B"; PixelCopy.finish(0)
+ f.quadro(2); check(!f.quadroVisivel)
+ f.show("url-A","A","X-Variant: A"); check(f.quadroVisivel)
+ f.show("url-A","A","X-Variant: B")
+ check(!f.quadroVisivel && f.quadroBitmap==null && f.quadroCabecalhos.isEmpty())
  f.quadro(1); PixelCopy.finish(0); f.morno(0); check(f.quadroBitmap==null)
- println("PASS snapshot: 480px capture, trailer preserves, resume shows, first frame hides, other title/profile/off/expiry invalidate, late/failing capture ignored")
+ println("PASS snapshot: 480px capture, trailer preserves, resume shows, first frame hides, other title/profile/headers/off/expiry invalidate, late/failing capture ignored")
 }
 '''.replace('METHODS',methods)
 cache=Path.home()/'.gradle/caches/modules-2/files-2.1'
