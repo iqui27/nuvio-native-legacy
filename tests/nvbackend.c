@@ -1,4 +1,7 @@
 #include "nvbackend.h"
+#ifndef NV_REC_URL
+#define NV_REC_URL ""
+#endif
 #include "rede.h"
 #include "dados.h"
 #include <assert.h>
@@ -47,10 +50,13 @@ static void espera_descoberta(void) {
 int main(void) {
   dados_iniciar(getenv("NUVIO_DADOS"));
   char buf[512];
+  assert(!nvbackend_url_personalizada(buf, sizeof buf) && !buf[0]);
 
   assert(nvbackend_definir_url("https://api.example.test") == 1);
   url_copia(buf, sizeof buf);
   assert(!strcmp(buf, "https://api.example.test"));
+
+  assert(nvbackend_url_personalizada(buf, sizeof buf) && !strcmp(buf, "https://api.example.test"));
 
   // http em host publico recusado; http em IP de rede local aceita.
   assert(nvbackend_definir_url("http://api.example.test") == 0);
@@ -60,9 +66,12 @@ int main(void) {
   url_copia(buf, sizeof buf);
   assert(!strcmp(buf, "http://192.168.1.10:8080"));
 
-  // Vazio volta ao padrao da build ("" nesta compilacao).
+  // Vazio volta ao padrão da build, mesmo quando ela fornece uma URL.
   assert(nvbackend_definir_url("") == 1);
-  assert(nv_rec_url_ativo() == 0);
+  assert(nv_rec_url_ativo() == !!NV_REC_URL[0]);
+  url_copia(buf, sizeof buf);
+  assert(!strcmp(buf, NV_REC_URL));
+  assert(!nvbackend_url_personalizada(buf, sizeof buf) && !buf[0]);
 
   // Descoberta: fio proprio, resposta com backend_url valido grava.
   snprintf(corpoFalso, sizeof corpoFalso, "{\"backend_url\":\"https://desc.example.test\"}");
@@ -91,12 +100,12 @@ int main(void) {
   { struct timespec ts = {0, 50000000}; nanosleep(&ts, NULL); }   // worker no GET
   assert(nvbackend_definir_url("") == 1);
   url_copia(buf, sizeof buf);
-  assert(buf[0] == 0);
+  assert(!strcmp(buf, NV_REC_URL));
   susp_liberar();
   espera_descoberta();
   assert(nvbackend_descobrir_estado() == -1);
   url_copia(buf, sizeof buf);
-  assert(buf[0] == 0);
+  assert(!strcmp(buf, NV_REC_URL));
   { char *d = dados_ler("nuvio-backend.txt");
     assert(!d || !d[0]);
     free(d); }

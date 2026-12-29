@@ -227,6 +227,7 @@ int main(int argc, char **argv) {
   aioui_arte(arte);
   ajustes_dir(getenv("NUVIO_DADOS"));
   ajustes_iniciar();
+  if (getenv("HUB_SHOT_DISCRETO") && !ajustes_foco_estilo()) ajustes_foco_estilo_trocar();   // "Estilo do foco"
   gfx_escala_txt_definir(1.0f);
   {
     FonteFiltroConfig ff = {0};

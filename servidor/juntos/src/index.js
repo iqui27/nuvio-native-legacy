@@ -26,7 +26,7 @@
 //
 // Publicar SO por tools/juntos-publicar.sh. Segredo: SALA_SEGREDO (o mesmo
 // valor no nuvio-recomendacoes), por `wrangler secret put`.
-import { conferir, conferirCompanion, conferirGrupo } from "./bilhete.js";
+import { conferir, conferirCompanion, conferirGrupo, conferirRevogacaoCompanion } from "./bilhete.js";
 import { paginaCelular } from "./celular.js";
 import { respostaCompanion } from "./companion.js";
 import { respostaPassagem } from "./passagem.js";
@@ -41,6 +41,12 @@ export default {
     const url = new URL(req.url);
     const rota = url.pathname;
     if (rota === "/saude") return Response.json({ ok: 1, t: Date.now(), commit: env.COMMIT || "" }, { headers: SEM_CACHE });
+
+    if (rota === "/interno/companion/revogar") {
+      const c = await conferirRevogacaoCompanion([env.SALA_SEGREDO, env.SALA_SEGREDO_ANTIGO], req);
+      if (!c) return new Response("bilhete", { status: 401, headers: SEM_CACHE });
+      return env.TV.get(env.TV.idFromName(c.tvId)).fetch(req);
+    }
 
     // Consulta interna do nuvio-recomendacoes: o Durable Object e a fonte
     // autoritativa do anfitriao atual depois de uma transferencia de controle.

@@ -80,7 +80,7 @@ typedef struct {
   int  indice;          // no catalogo da revisao `rev`
   long tmdb;
   char imdb[64];
-  char tipo[8];
+  char tipo[16];
 } Ident;
 
 static FarolAchado   achados[FESC_CAND_MAX];

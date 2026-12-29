@@ -30,7 +30,7 @@
  * [Toast MV-08 (base y=1032, 4s / 8s com ação, crossfade)]
  *   void hub4ToastReset(void);
  *   void hub4ToastMostrar(const char *msg, int comAcao, Uint32 agora);
- *   void hub4ToastDesenhar(Uint32 agora);
+ *   void hub4ToastDesenhar(const HubToastVisual *vis, GfxRect pill, float cresce, float a);
  *
  * [Templates HT-07, HT-01..03]
  *   void hub4TmplReset(void);
@@ -684,14 +684,9 @@ static void hub4BotaoModalDesenhar(int id, GfxRect r, const char *nome, int focu
   static char dono;
   if (alpha <= 0.002f) return;
   const float f = foco_vivo(&dono, id, focused);
-  if (f > 0.0f) {
-    gfx_sombra_sob((GfxRect){r.x - 10.0f, r.y - 2.0f, r.w + 20.0f, r.h + 20.0f},
-                   1.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f, 0.35f * f * alpha,
-                   r, hubRaio(r.h, NV_R_PILL) * r.h, f * alpha);
-    hubCor(r, NV_R_PILL, NV_C_GLASS_FG, f * alpha);
-  }
+  const unsigned tinta = hubModalChapa(r, f, alpha);
   hubRotuloVivo(r, nome, r.w > 24.0f ? r.w - 24.0f : r.w, destrutivo ? NV_C_STATUS_RED : NV_C_TEXT_PRIMARY,
-                destrutivo ? 1.0f : 0.88f, NV_C_GLASS_BG, f, alpha);
+                destrutivo ? 1.0f : 0.88f, tinta, f, alpha);
 }
 
 static float hub4PerguntaCalcularAltura(const Hub4PerguntaCfg *cfg) {
@@ -747,11 +742,9 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
     if (blurFonte) gfx_vidro_fonte_fixa(ant);
     gfx_vidro_camada = camAnt;
     hubCor(sheet, NV_R_ISLAND_MODAL, NV_C_GLASS_MODAL, alfa);
-    hubAnel(sheet, NV_R_ISLAND_MODAL, 1.0f, NV_C_STROKE_SOFT, 0.85f * alfa);
   } else {
     plrui_material(sheet, NV_R_ISLAND_MODAL, 1, alfa);
     hubCor(sheet, NV_R_ISLAND_MODAL, NV_C_ISLAND_SOLID_FILL_MODAL, alfa);
-    hubAnel(sheet, NV_R_ISLAND_MODAL, 1.0f, NV_C_ISLAND_SOLID_STROKE, alfa);
   }
 
   float pad = (float)NV_SP_FLOW00_PANEL; /* 44 px */
@@ -840,7 +833,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
     hubCardSurface(rL, NV_R_CARD, alfa);
     hubCardSurface(rR, NV_R_CARD, alfa);
 
-    hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), cfg->esqKicker,
+    hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(cfg->esqKicker),
                 rL.x + 20.0f, rL.y + 16.0f, cw - 40.0f, NV_C_TEXT_DIM, alfa, 0);
     hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), cfg->esqValor,
                 rL.x + 20.0f, rL.y + 40.0f, cw - 40.0f, NV_C_TEXT_PRIMARY, alfa, 0);
@@ -849,7 +842,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
                   rL.x + 20.0f, rL.y + 80.0f, cw - 40.0f, NV_C_GLASS_MUT, alfa, 0);
     }
 
-    hubTxtBruta(hubPapel(NV_TXT_MIN_SIZE, NV_TXT_MIN_WEIGHT), cfg->dirKicker,
+    hubTxtBruta(hubPapel(NV_TXT_CAPTION_STRONG_SIZE, NV_TXT_CAPTION_STRONG_WEIGHT), hubFrase(cfg->dirKicker),
                 rR.x + 20.0f, rR.y + 16.0f, cw - 40.0f, NV_C_TEXT_DIM, alfa, 0);
     hubTxtBruta(hubPapel(NV_TXT_TITLE_SIZE, NV_TXT_TITLE_WEIGHT), cfg->dirValor,
                 rR.x + 20.0f, rR.y + 40.0f, cw - 40.0f, NV_C_TEXT_PRIMARY, alfa, 0);
@@ -924,22 +917,22 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
     const char *lbl = cfg->botoes[0].rotulo[0] ? cfg->botoes[0].rotulo : i18n("Fechar");
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {lbl, lbl};
-    float dw = plrui_dicas(k, l, 2, -1.0f, 0.0f, 0, 1.0f);
-    plrui_dicas(k, l, 2, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 240.0f),
+    float dw = hubDicas(k, l, 2, -1.0f, 0.0f, 0, 1.0f);
+    hubDicas(k, l, 2, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 240.0f),
                 hintY, 0, alfa);
   } else {
     int fi = (gHub4Perg.foco >= 0 && gHub4Perg.foco < cfg->nBotoes) ? gHub4Perg.foco : 0;
     const char *lbl = cfg->botoes[fi].rotulo[0] ? cfg->botoes[fi].rotulo : i18n("Confirmar");
     const char *k[] = {"OK", "◀ ▶", "Voltar"};
     const char *l[] = {lbl, "Botões", "Cancelar"};
-    float dw = plrui_dicas(k, l, 3, -1.0f, 0.0f, 0, 1.0f);
-    plrui_dicas(k, l, 3, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 190.0f),
+    float dw = hubDicas(k, l, 3, -1.0f, 0.0f, 0, 1.0f);
+    hubDicas(k, l, 3, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 190.0f),
                 hintY, 0, alfa);
   }
 }
 
 /* ============================================================================
- * 1B. TOAST MV-08 (base y=1032, 4s / 8s com ação, crossfade em substituição)
+ * 1B. AVISO MV-08 (na Ilha da hora, 2 s / 5 s com ação, crossfade em substituição)
  * ============================================================================ */
 
 static HubToastAnim gHub4Toast;
@@ -962,63 +955,52 @@ HUB4_API void hub4ToastMostrar(const char *msg, int comAcao, Uint32 agora) {
   hubToastAnimMostrar(&gHub4Toast, msg, comAcao ? 1 : 0, (uint32_t)t, hubReduzido());
   snprintf(toastTexto, sizeof toastTexto, "%s", msg);
   snprintf(toastUltimoMsg, sizeof toastUltimoMsg, "%s", msg);
-  toastIniMs = t ? t : 1u;
-  toastDurMs = comAcao ? HUB_TOAST_TTL_ACT_MS : HUB_TOAST_TTL_MS;
 }
 
-static void hub4ToastDesenharTexto(const char *msg, float y, float w, float alfa) {
-  if (!msg || !msg[0] || alfa <= 0.002f) return;
-  TxtEstilo est = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
-  int isWarn = strstr(msg, ".wgt") != NULL || strstr(msg, "autor") != NULL ||
-               strstr(msg, "Conflito") != NULL;
-  const char *ic = isWarn ? "aj_lock" : "aj_circle-check";
-  unsigned icTok = isWarn ? NV_C_AMBER : NV_C_STATUS_GREEN;
-  gfx_icone((GfxRect){HUB_TOAST_X + 18.0f, y + 13.0f, 22.0f, 22.0f}, ic,
-            hubR(icTok), hubG(icTok), hubB(icTok), alfa);
-  hubTxtBruta(est, msg, HUB_TOAST_X + 50.0f, y + 11.0f, w - 70.0f,
-              NV_C_TEXT_PRIMARY, alfa, 0);
-}
-
-HUB4_API void hub4ToastDesenhar(Uint32 agora) {
-  if (!gHub4Toast.ativo || !gHub4Toast.texto[0]) return;
-  Uint32 t = agora ? agora : SDL_GetTicks();
-  int red = hubReduzido();
+HUB4_API HubToastVisual hub4ToastAvaliar(Uint32 agora) {
   HubToastVisual vis;
+  memset(&vis, 0, sizeof vis);
+  if (!gHub4Toast.ativo || !gHub4Toast.texto[0]) return vis;
+  int red = hubReduzido();
 #ifdef NV_SHOT_HOOKS
   if (gHub4ToastShotOverride) {
-    memset(&vis, 0, sizeof vis);
     float p = hubMovClamp(gHub4ToastShotProg, 0.0f, 1.0f);
-    float e = red ? p : hubMovExpoOut(p);
     vis.visivel = 1;
-    vis.alfa = e;
-    vis.dy = red ? 0.0f : HUB_MOV_TOAST_DY_PX * (1.0f - e);
-    vis.baseY = HUB_MOV_TOAST_BASE_Y + vis.dy;
-  } else
+    vis.alfa = red ? p : hubMovExpoOut(p);
+    return vis;
+  }
 #endif
-  {
-    vis = hubToastAnimAvaliar(&gHub4Toast, (uint32_t)t, red);
-  }
-  if (!vis.visivel || vis.alfa <= 0.002f) {
-    if (!vis.visivel) toastTexto[0] = 0;
-    return;
-  }
+  vis = hubToastAnimAvaliar(&gHub4Toast, (uint32_t)(agora ? agora : SDL_GetTicks()), red);
+  if (!vis.visivel) toastTexto[0] = 0;
+  return vis;
+}
 
+/* Quanto a Ilha cresce para caber icone, texto e folga. */
+HUB4_API float hub4ToastLargura(const HubToastVisual *vis) {
   TxtEstilo est = hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT);
   float tw = largura(est, gHub4Toast.texto);
-  if (vis.substituindo && gHub4Toast.anteriorTexto[0]) {
-    float twAnt = largura(est, gHub4Toast.anteriorTexto);
-    if (twAnt > tw) tw = twAnt;
-  }
-  float w = hubMovClamp(tw + 84.0f, 240.0f, 760.0f);
-  float y = vis.baseY - HUB_TOAST_H;
-  GfxRect pill = {HUB_TOAST_X, y, w, HUB_TOAST_H};
-  float pillA = vis.substituindo ? fmaxf(vis.alfa, vis.anteriorAlfa) : vis.alfa;
-  hubCor(pill, NV_R_PILL, hubVidro() ? NV_C_GLASS_SOLID : NV_C_SOLID_CHIP, pillA);
-  hubAnel(pill, NV_R_PILL, 1.0f, NV_C_STROKE_SOFT, 0.85f * pillA);
-  if (vis.substituindo && gHub4Toast.anteriorTexto[0] && vis.anteriorAlfa > 0.002f) {
-    hub4ToastDesenharTexto(gHub4Toast.anteriorTexto, y, w, vis.anteriorAlfa);
-  }
-  hub4ToastDesenharTexto(gHub4Toast.texto, y, w, vis.alfa);
+  if (vis->substituindo && gHub4Toast.anteriorTexto[0])
+    tw = anim_mistura(largura(est, gHub4Toast.anteriorTexto), tw, vis->alfa);
+  return fminf(tw, HUB_AVISO_MAX) + 72.0f;
+}
+
+static void hub4ToastTexto(const char *msg, GfxRect pill, float cresce, float alfa) {
+  if (!msg || !msg[0] || alfa <= 0.002f) return;
+  int isWarn = strstr(msg, ".wgt") != NULL || strstr(msg, "autor") != NULL ||
+               strstr(msg, "Conflito") != NULL;
+  unsigned icTok = isWarn ? NV_C_AMBER : NV_C_STATUS_GREEN;
+  gfx_icone((GfxRect){pill.x + 24.0f, pill.y + 21.0f, 22.0f, 22.0f}, isWarn ? "aj_lock" : "aj_circle-check",
+            hubR(icTok), hubG(icTok), hubB(icTok), alfa);
+  hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), msg, pill.x + 56.0f, pill.y + 19.0f,
+              cresce - 56.0f, NV_C_TEXT_PRIMARY, alfa, 0);
+}
+
+/* O texto so aparece quando a Ilha ja abriu espaco para ele. */
+HUB4_API void hub4ToastDesenhar(const HubToastVisual *vis, GfxRect pill, float cresce, float a) {
+  if (!vis->visivel || cresce < 72.0f) return;
+  float t = vis->substituindo ? vis->alfa : hubMovClamp((vis->alfa - 0.6f) / 0.4f, 0.0f, 1.0f);
+  if (vis->substituindo) hub4ToastTexto(gHub4Toast.anteriorTexto, pill, cresce, vis->anteriorAlfa * a);
+  hub4ToastTexto(gHub4Toast.texto, pill, cresce, t * a);
 }
 
 /* ============================================================================
@@ -1605,48 +1587,36 @@ HUB4_API void hub4TmplDesenhar(Uint32 agora) {
   int sel = (foco >= 1 && foco <= cnt) ? (foco - 1) : 0;
   if (cl && cnt > 0 && sel >= 0 && sel < cnt) {
     const AioCommunityItem *it = &cl->items[sel];
+    {   /* cada bloco do template sai de hoje e entra no rascunho */
+      HubPeca *p = hubPeca(HP_TEMPLATE);
+      char lista[160];
+      hub4TmplExtrairBlocosResumo(it->configJson, lista, sizeof lista);
+      snprintf(p->t1, sizeof p->t1, "%s", i18n("Hoje"));
+      snprintf(p->t2, sizeof p->t2, "%s", it->name);
+      p->est = !it->hasConfig || !lista[0];
+      for (char *s = lista, *f; s && *s && p->n < 4; s = f) {
+        if ((f = strstr(s, " · "))) { *f = 0; f += strlen(" · "); }
+        hubPecaItem(p, s, NULL, 0, 1);
+      }
+      secCena(p);
+    }
     secTopo(it->name[0] ? it->name : i18n("Templates da comunidade"),
             NULL, NULL, 0,
             i18n("Prévia mostra o que entra, o que muda e o que fica igual no seu rascunho."));
-    GfxRect card = {secFX + 36.0f, secFY, secFW - 72.0f, 136.0f};
-    hubCardSurface(card, NV_R_CARD, 1.0f);
-
-    float fy = card.y + 18.0f;
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Autor"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT),
-                it->category[0] ? it->category : i18n(kKindLabels[subGrupo % 3]),
-                card.x + 184.0f, fy - 1.0f, card.w - 204.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-    hubCor((GfxRect){card.x + 20.0f, fy + 34.0f, card.w - 40.0f, 1.0f}, 0.0f,
-           NV_C_GLASS_DIVIDER, 1.0f);
-
-    fy += 42.0f;
-    char blocos[160];
+    char blocos[160], baseDom[128];
     hub4TmplExtrairBlocosResumo(it->configJson, blocos, sizeof blocos);
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Blocos"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT),
-                blocos[0] ? blocos : i18n("Não informado"),
-                card.x + 184.0f, fy - 1.0f, card.w - 204.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-    hubCor((GfxRect){card.x + 20.0f, fy + 34.0f, card.w - 40.0f, 1.0f}, 0.0f,
-           NV_C_GLASS_DIVIDER, 1.0f);
-
-    fy += 42.0f;
-    char baseDom[128];
     hubHostCurto(host, baseDom, sizeof baseDom);
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Base"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT),
-                baseDom, card.x + 184.0f, fy - 1.0f, card.w - 204.0f,
-                NV_C_TEXT_PRIMARY, 1.0f, 0);
+    secFato(i18n("Autor"), it->category[0] ? it->category : i18n(kKindLabels[subGrupo % 3]), NULL);
+    secFato(i18n("Blocos"), blocos[0] ? blocos : i18n("Não informado"), NULL);
+    secFato(i18n("Base"), baseDom, NULL);
 
     /* CTA "Ver prévia" no inspetor (em repouso enquanto o foco está na lista: foco único!). */
     if (!modalAtivo) {
-      float ctaY = card.y + card.h + 24.0f;
+      float ctaY = 868.0f;
       float ctaW = hubGhostButton(-1, i18n("Ver prévia"), "aj_eye",
-                                  secFX + 36.0f, ctaY, 52.0f, 0.0f,
+                                  secFX + HUB_INSP_PAD, ctaY, 52.0f, 0.0f,
                                   it->hasConfig ? 1.0f : 0.45f, 0);
-      ponteiro_alvo(secFX + 36.0f, ctaY, ctaW, 52.0f, NULL, hub4TmplClickPrevia, sel, 0);
+      ponteiro_alvo(secFX + HUB_INSP_PAD, ctaY, ctaW, 52.0f, NULL, hub4TmplClickPrevia, sel, 0);
     }
   } else {
     secTopo(i18n("Templates da comunidade"), NULL, NULL, 0,
@@ -1657,7 +1627,7 @@ HUB4_API void hub4TmplDesenhar(Uint32 agora) {
   if (!modalAtivo) {
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {foco == 0 ? "Categoria" : "Ver prévia", "Avançado"};
-    plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+    hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
   }
 
   hubPerguntaOpen = savedPergOpen;
@@ -2105,28 +2075,11 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
     secLista(976.0f);
 
     /* Inspetor direito HT-06 */
+    secCena(hubCenaRascunho(0, 1));
     secTopo(i18n("Rascunho"), NULL, NULL, 0,
             i18n("Aplicado e conferido no manifesto. Use Desfazer se algo piorou."));
-    GfxRect card = {secFX + 36.0f, secFY, secFW - 72.0f, 136.0f};
-    hubCardSurface(card, NV_R_CARD, 1.0f);
-
-    float fy = card.y + 18.0f;
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Mudanças"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("0 pendentes"),
-                card.x + 184.0f, fy - 1.0f, card.w - 204.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-    hubCor((GfxRect){card.x + 20.0f, fy + 34.0f, card.w - 40.0f, 1.0f}, 0.0f,
-           NV_C_GLASS_DIVIDER, 1.0f);
-
-    fy += 42.0f;
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Base"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), baseDom,
-                card.x + 184.0f, fy - 1.0f, card.w - 204.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-    hubCor((GfxRect){card.x + 20.0f, fy + 34.0f, card.w - 40.0f, 1.0f}, 0.0f,
-           NV_C_GLASS_DIVIDER, 1.0f);
-
-    fy += 42.0f;
+    secFato(i18n("Mudanças"), i18n("0 pendentes"), NULL);
+    secFato(i18n("Base"), baseDom, NULL);
     char ateBuf[64];
     if (undoOk && gHub4Rev.desfazerAteHora[0]) {
       snprintf(ateBuf, sizeof ateBuf, i18n("Até %s"), gHub4Rev.desfazerAteHora);
@@ -2137,20 +2090,17 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
     } else {
       snprintf(ateBuf, sizeof ateBuf, "%s", i18n("Indisponível"));
     }
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Desfazer"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), ateBuf,
-                card.x + 184.0f, fy - 1.0f, card.w - 204.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    secFato(i18n("Desfazer"), ateBuf, NULL);
 
     if (!modalAtivo) {
       if (undoOk) {
         const char *k[] = {"OK", "Voltar"};
         const char *l[] = {"Desfazer", "Conta e instância"};
-        plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+        hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
       } else {
         const char *k[] = {"Voltar"};
         const char *l[] = {"Conta e instância"};
-        plrui_dicas(k, l, 1, secFX + 36.0f, 952.0f, 0, 1.0f);
+        hubDicas(k, l, 1, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
       }
     }
   } else {
@@ -2185,40 +2135,20 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
     actRow->h = 64.0f;
     secLista(976.0f);
 
-    /* Inspetor direito (tabela de fatos com moldura e divisórias, como Y1ImD7.webp). */
+    /* Inspetor direito: a pilha de mudancas esperando a instancia. */
+    secCena(hubCenaRascunho(pend, 0));
     secTopo(i18n("Rascunho"), NULL, NULL, 0,
             i18n("As mudanças só valem quando você aplica. Credenciais aparecem ocultas."));
-    GfxRect card = {secFX + 36.0f, secFY, secFW - 72.0f, 136.0f};
-    hubCardSurface(card, NV_R_CARD, 1.0f);
-
     char nBuf[32];
     snprintf(nBuf, sizeof nBuf, "%d", pend);
-    float fy = card.y + 18.0f;
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Mudanças"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), nBuf,
-                card.x + 184.0f, fy - 1.0f, card.w - 204.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-    hubCor((GfxRect){card.x + 20.0f, fy + 34.0f, card.w - 40.0f, 1.0f}, 0.0f,
-           NV_C_GLASS_DIVIDER, 1.0f);
-
-    fy += 42.0f;
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Base"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), baseDom,
-                card.x + 184.0f, fy - 1.0f, card.w - 204.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
-    hubCor((GfxRect){card.x + 20.0f, fy + 34.0f, card.w - 40.0f, 1.0f}, 0.0f,
-           NV_C_GLASS_DIVIDER, 1.0f);
-
-    fy += 42.0f;
-    hubTxtBruta(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT), i18n("Desfazer"),
-                card.x + 20.0f, fy, 152.0f, NV_C_TEXT_MUTED, 1.0f, 0);
-    hubTxtBruta(hubPapel(NV_TXT_LABEL_SIZE, NV_TXT_LABEL_WEIGHT), i18n("Disponível"),
-                card.x + 184.0f, fy - 1.0f, card.w - 204.0f, NV_C_TEXT_PRIMARY, 1.0f, 0);
+    secFato(i18n("Mudanças"), nBuf, NULL);
+    secFato(i18n("Base"), baseDom, NULL);
+    secFato(i18n("Desfazer"), i18n("Disponível"), NULL);
 
     if (!modalAtivo) {
       const char *k[] = {"OK", "Voltar"};
       const char *l[] = {"Aplicar agora", "Conta e instância"};
-      plrui_dicas(k, l, 2, secFX + 36.0f, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
     }
   }
 
@@ -2700,25 +2630,22 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
   int red = hubReduzido();
   int st = gHub4Pair.estado;
 
-  float ix = x + 36.0f;
-  float iy = y + 32.0f;
-  float iw = w - 72.0f;
+  float ix = x + HUB_INSP_PAD;
+  float iw = w - 2.0f * HUB_INSP_PAD;
 
-  /* Cabeçalho do inspetor */
-  hubTxt(hubPapel(NV_TXT_DISPLAY_SIZE, NV_TXT_DISPLAY_WEIGHT),
-         i18n("Conectar pelo celular"), ix, iy, iw, NV_C_TEXT_PRIMARY, 1.0f, 0);
+  /* Ancora fixa (Gate R1 G20): o cartao do QR no alto, no lugar da cena, e os 3 passos sem salto. */
+  float qrBox = iw >= 640.0f ? 264.0f : 198.0f;
+  float contentY = y + 60.0f;
+  hubCor((GfxRect){ix, y + 28.0f, iw, qrBox + 64.0f}, NV_R_CARD, hubCardTok(), 1.0f);
+  hub4PairDesenharQrCard(ix + 32.0f, contentY, qrBox, red);
+  hubTxt(HUB_TITULO, i18n("Conectar pelo celular"), ix, contentY + qrBox + 56.0f, iw, NV_C_TEXT_PRIMARY, 1.0f, 0);
   hub4BlocoTexto(hubPapel(NV_TXT_BODY_SIZE, NV_TXT_BODY_WEIGHT),
                  i18n("Use o celular para entrar na sua configuração do AIOStreams. A senha nunca passa pela TV."),
-                 ix, iy + 54.0f, iw, 28.0f, 2, NV_C_GLASS_FG_2, 1.0f);
+                 ix, contentY + qrBox + 104.0f, iw, 28.0f, 2, NV_C_GLASS_FG_2, 1.0f);
 
-  /* Âncora fixa (Gate R1 G20): QR 264×264 (ou 198 se painel estreito) + 3 passos sem salto. */
-  float qrBox = iw >= 640.0f ? 264.0f : 198.0f;
-  float contentY = iy + 136.0f;
-  hub4PairDesenharQrCard(ix, contentY, qrBox, red);
-
-  float sx = ix + qrBox + 32.0f;
-  float sw = iw - qrBox - 32.0f;
-  float stepY0 = contentY + 22.0f;
+  float sx = ix + qrBox + 72.0f;
+  float sw = iw - qrBox - 96.0f;
+  float stepY0 = contentY + 8.0f;
   float stepGap = 44.0f;
 
   const char *passos[3] = {
@@ -2864,7 +2791,7 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
     ponteiro_alvo(ix, btnY, bw, btnH, hub4PairPonteiro, hub4PairClick, 0, 0);
     const char *k[] = {"OK"};
     const char *l[] = {"Concluir"};
-    plrui_dicas(k, l, 1, ix, hintY, 0, 1.0f);
+    hubDicas(k, l, 1, ix, hintY, 0, 1.0f);
   } else if (st == AIOPAIR_STARTING) {
     /* HP-01 (G4): Gerar novo QR desabilitado (0.38 alfa); Digitar na TV focado em acento. */
     float bw0 = hubGhostButton(-1, i18n("Gerar novo QR"), "aj_rotate-cw",
@@ -2875,7 +2802,7 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
     ponteiro_alvo(bx1, btnY, bw1, btnH, hub4PairPonteiro, hub4PairClick, 1, 0);
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {"Digitar na TV", "Fechar"};
-    plrui_dicas(k, l, 2, ix, hintY, 0, 1.0f);
+    hubDicas(k, l, 2, ix, hintY, 0, 1.0f);
   } else {
     int f0 = (gHub4Pair.foco == 0);
     float bw0, bw1;
@@ -2889,7 +2816,7 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
       ponteiro_alvo(bx1, btnY, bw1, btnH, hub4PairPonteiro, hub4PairClick, 1, 0);
       const char *k[] = {"OK", "▶", "Voltar"};
       const char *l[] = {"Gerar novo QR", "Digitar na TV", "Fechar"};
-      plrui_dicas(k, l, 3, ix, hintY, 0, 1.0f);
+      hubDicas(k, l, 3, ix, hintY, 0, 1.0f);
     } else {
       bw0 = hubGhostButton(-1, i18n("Gerar novo QR"), "aj_rotate-cw",
                            ix, btnY, btnH, 0.0f, 1.0f, 0);
@@ -2900,7 +2827,7 @@ HUB4_API void hub4PairDesenharInspetor(float x, float y, float w, float h, Uint3
       ponteiro_alvo(bx1, btnY, bw1, btnH, hub4PairPonteiro, hub4PairClick, 1, 0);
       const char *k[] = {"OK", "◀", "Voltar"};
       const char *l[] = {"Digitar na TV", "Gerar novo QR", "Fechar"};
-      plrui_dicas(k, l, 3, ix, hintY, 0, 1.0f);
+      hubDicas(k, l, 3, ix, hintY, 0, 1.0f);
     }
   }
 }

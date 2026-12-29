@@ -51,6 +51,10 @@ typedef struct {
 
 typedef struct {
   GfxRect botao[DET_HERO_N];   // onde cada acao ficou (w = 0: nao existe)
+  // A abertura do player parte daqui (player_morph_de/_linha). So dethero_desenhar
+  // preenche; w = 0: o logo ou o trilho nao foi desenhado.
+  GfxRect logo, trilho;
+  float trilhoCor[3];
 } DetHeroSaida;
 
 // A arte em "cover" na tela inteira, sem a vinheta legada (veu 0): os veus da

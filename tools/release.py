@@ -68,26 +68,9 @@ def config():
         return dict(line.split('=', 1) for line in path.read_text().splitlines())
 
 
-def prepare_ass():
-    target = Path(os.environ.get('NUVIO_ASS_ROOT', 'build/ass-wasm'))
-    needed = ['include/ass/ass.h', 'lib/libass.a', 'lib/libharfbuzz.a', 'lib/libfribidi.a', 'lib/libfreetype.a']
-    if all((target / name).is_file() for name in needed):
-        return
-    if 'NUVIO_ASS_ROOT' not in os.environ and not target.exists() and not target.is_symlink():
-        for line in command('git', 'worktree', 'list', '--porcelain').splitlines():
-            if line.startswith('worktree '):
-                other = Path(line[9:]) / 'build/ass-wasm'
-                if all((other / name).is_file() for name in needed):
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.symlink_to(other.resolve(), target_is_directory=True)
-                    print(f'[preflight] ass-wasm reutilizado: {other.resolve()}', flush=True)
-                    return
-    raise RuntimeError('libass WASM incompleta; rode tools/build-ass-wasm.sh ou configure NUVIO_ASS_ROOT')
-
-
 def expected_files(version):
     return [f'space.nuvio.native.legacy_{version}_arm{suffix}.ipk' for suffix in ('', '-highcache')] + [
-        f'Nuvio-{version}-android.apk', f'Nuvio-{version}-android-lite-armv7.apk', f'Nuvio-{version}-android-lite-arm64.apk', f'NuvioTV-{version}-tizen.wgt',
+        f'Nuvio-{version}-android.apk', f'Nuvio-{version}-android-lite-armv7.apk', f'Nuvio-{version}-android-lite-arm64.apk',
         *[f'Nuvio-{version}-{p}.tpk' for p in ('NuvioTpk40', 'NuvioTpk60', 'NuvioTpk65', 'NuvioTpk')],
         f'libnuvio-{version}-tpk-arm.so', f'libnuvio-{version}-tpk40-arm.so']
 
@@ -125,10 +108,9 @@ def verify_packages(out, version, values):
                         abis = ('arm64-v8a',)
                     targets = [f'lib/{abi}/libmain.so' for abi in abis]
                 else:
-                    manifest = 'config.xml' if path.suffix == '.wgt' else 'tizen-manifest.xml'
-                    if ET.fromstring(z.read(manifest)).get('version') != version:
+                    if ET.fromstring(z.read('tizen-manifest.xml')).get('version') != version:
                         raise RuntimeError(f'{name}: versao do manifesto diverge')
-                    targets = ['index.wasm'] if path.suffix == '.wgt' else ['lib/libnuvio.so']
+                    targets = ['lib/libnuvio.so']
                 for member in targets:
                     binaries[member] = check_binary(z.read(member), f'{name}/{member}')
         report[name] = {'bytes': path.stat().st_size, 'sha256': digest(path), 'binaries': binaries}
@@ -161,7 +143,6 @@ def main():
     values = config()
     if values['NV_VERSAO'] != args.version:
         raise RuntimeError(f'versao solicitada {args.version} != fontes {values["NV_VERSAO"]}')
-    prepare_ass()
     out = ROOT / f'build/release-{args.version}'
     out.mkdir(parents=True, exist_ok=True)
     lock = ROOT / 'build/.release-lock'
@@ -224,7 +205,7 @@ def main():
         (out / 'verification.json').write_text(json.dumps({'version': args.version, 'commit': command('git', 'rev-parse', 'HEAD'),
             'tree': fingerprint, 'dirty': bool(status), 'ensaio': args.ensaio, 'packages': report}, indent=2)+'\n')
         rc = 0
-        print(f'Conferidos 10 artefatos + 2 JSON: {out}. Sem publicar.', flush=True)
+        print(f'Conferidos {len(report)} artefatos + 2 JSON: {out}. Sem publicar.', flush=True)
     finally:
         timings['total'] = {'seconds': round(time.monotonic()-started, 2), 'rc': rc, 'jobs': args.jobs}
         (logs / 'timings.json').write_text(json.dumps(timings, indent=2)+'\n')

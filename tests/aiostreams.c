@@ -311,8 +311,8 @@ int main(void) {
   assert(aio_status_catalog(largeStatus, large) && large->loaded);
   assert(large->nPresets == 128 && large->presetsOmitted == 12 && !strcmp(large->presets[127].type, "preset-127"));
   assert(large->presets[0].nServices == 24 && large->presets[0].nResources == 8);
-  assert(large->presets[0].nOptions == 24 && !strcmp(large->presets[0].options[23].id, "o23"));
-  assert(large->presets[0].options[0].nChoices == 32 && !strcmp(large->presets[0].options[0].choices[31], "c31"));
+  assert(large->presets[0].nOptions == 28 && !strcmp(large->presets[0].options[27].id, "o27"));
+  assert(large->presets[0].options[0].nChoices == 33 && !strcmp(large->presets[0].options[0].choices[32], "c32"));
   assert(large->nServices == 48 && large->services[0].credCount == 8);
   assert(!strcmp(large->services[47].id, "svc47") && !strcmp(large->services[0].credKeys[7], "key7") &&
          !strcmp(large->services[0].credLabels[7], "Key 7") && large->services[0].credSecret[7]);

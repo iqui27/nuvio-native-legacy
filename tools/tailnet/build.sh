@@ -31,11 +31,22 @@ case "${1:-}" in
   android)
     NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/27.2.12479018}"
     B="$(ls -d "$NDK"/toolchains/llvm/prebuilt/*/bin | head -1)"
+    # O lld alinha os LOAD pelo max-page-size, mas fecha o RELRO pelo common-page-size (4 KB por padrao):
+    # sem os dois, num aparelho de 16 KB o RELRO protege o comeco do .data e a pagina fica so de leitura.
     for par in "arm64-v8a arm64 aarch64-linux-android" "armeabi-v7a arm armv7a-linux-androideabi"; do
       set -- $par; mkdir -p "$S/$1"
-      (cd "$F" && CGO_ENABLED=1 GOOS=android GOARCH="$2" GOARM=7 CC="$B/${3}24-clang" CGO_LDFLAGS="-Wl,-z,max-page-size=16384" \
-        go build $FLAGS -ldflags="-s -w -extldflags=-Wl,-soname,libnuviotail.so,-z,max-page-size=16384" -o "$S/$1/libnuviotail.so" .)
-    done ;;
+      (cd "$F" && CGO_ENABLED=1 GOOS=android GOARCH="$2" GOARM=7 CC="$B/${3}24-clang" CGO_LDFLAGS="-Wl,-z,max-page-size=16384,-z,common-page-size=16384" \
+        go build $FLAGS -ldflags="-s -w -extldflags=-Wl,-soname,libnuviotail.so,-z,max-page-size=16384,-z,common-page-size=16384" -o "$S/$1/libnuviotail.so" .)
+    done
+    python3 - "$AQUI/../android-apk-pages.py" "$S/arm64-v8a/libnuviotail.so" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('pages', sys.argv[1])
+pages = importlib.util.module_from_spec(spec); spec.loader.exec_module(pages)
+_, _, erros = pages.check_elf(open(sys.argv[2], 'rb').read(), 'arm64-v8a')
+if erros: raise SystemExit(f'tailnet/build.sh: arm64-v8a fora de 16 KB: {erros}')
+print('arm64-v8a: LOAD e RELRO em 16 KB')
+PY
+    ;;
   *) sed -n 2,8p "$0"; exit 2 ;;
 esac
 find "$S" -name libnuviotail.so -exec ls -la {} \;

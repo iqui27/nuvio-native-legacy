@@ -92,13 +92,13 @@ nv_rec_test_config() {
     esac
     [ "$skip" = 1 ] && continue
     case "$line" in
+      # Absolute main: the config lives in scratch, the source does not.
+      "main = "*) line="main = \"${PWD}/servidor/recomendacoes/src/index.js\"" ;;
       NUVIO_JWKS_URL*) line='NUVIO_JWKS_URL = "http://127.0.0.1:1/auth/v1/.well-known/jwks.json"' ;;
       JUNTOS_URL*)     line='JUNTOS_URL = "http://127.0.0.1:1"' ;;
     esac
     printf '%s\n' "$line" >> "$out"
   done < "$src"
-  # Absolute main: the config lives in scratch, the source does not.
-  sed -i '' "s|^main = .*|main = \"${PWD}/servidor/recomendacoes/src/index.js\"|" "$out"
 }
 
 # Generated dev config for servidor/juntos: same file with an absolute main,

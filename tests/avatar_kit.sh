@@ -24,6 +24,10 @@ CC="${CC:-cc}"
 FLAGS=(-std=c99 -O1 -g -Wall -Wextra -Werror -Isrc "${DEP_CFLAGS[@]}")
 if [ "${SANITIZE:-0}" = 1 ]; then
   FLAGS+=(-fsanitize=address,undefined -fno-omit-frame-pointer)
+  # O ASan no macOS restringe a busca da SDL3 carregada pelo sdl2-compat.
+  if [[ "$OSTYPE" == darwin* && -f /opt/homebrew/lib/libSDL3.dylib ]]; then
+    export DYLD_FALLBACK_LIBRARY_PATH="${DYLD_FALLBACK_LIBRARY_PATH:-/usr/local/lib:/usr/lib}:/opt/homebrew/lib"
+  fi
 fi
 
 "$CC" "${FLAGS[@]}" src/avatar_kit.c tests/avatar_kit.c "${DEP_LIBS[@]}" -lm -o "$WORK/avatar_kit_test"

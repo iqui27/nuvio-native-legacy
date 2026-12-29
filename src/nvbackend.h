@@ -7,6 +7,8 @@
 /* Copia a URL efetiva para `dst` (sempre terminada). Devolve o tamanho
    escrito. Segura para qualquer fio: o texto nao aponta para estado interno. */
 size_t nv_rec_url_copiar(char *dst, size_t tam);
+/* Só o endereço personalizado. Vazio se o app usa o padrão da build. */
+size_t nvbackend_url_personalizada(char *dst, size_t tam);
 /* 1 se ha URL efetiva (configurada ou da build); forma barata de testar. */
 int nv_rec_url_ativo(void);
 int nvbackend_definir_url(const char *u);

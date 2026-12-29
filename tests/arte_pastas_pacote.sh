@@ -6,7 +6,7 @@
 # (tools/android.sh), .wgt (tools/tizen.sh -> index.data) e .tpk (tools/tpk.sh),
 # que OS TRES herdam o mesmo estagio daquele script.
 #
-# A conferencia e pela origem: os caminhos montados em src/*.c
+# A conferencia e pela origem: os caminhos montados em src/*.c e src/*.inc
 #   "%s/<pasta>/..."  (snprintf com dirArte)  e  "<pasta>/..." (tabelas)
 # dizem qual pasta o app vai procurar. O que esta em deploy/app/art e nao e
 # referenciado fica de fora por decisao (cinematic/ e opt-in, 24 MB).
@@ -14,14 +14,15 @@
 #   bash tests/arte_pastas_pacote.sh
 set -eu
 cd "$(dirname "$0")/.."
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-NUVIO_ARTE_ESTAGIO="$stage" bash tools/tizen-art.sh >/dev/null
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+stage="$work/arte web"
+NUVIO_AVATAR_WEBP=0 NUVIO_ARTE_ESTAGIO="$stage" bash tools/tizen-art.sh >/dev/null
 
 # Pastas referenciadas no codigo, filtradas pelas que existem em deploy/app/art
 # (para nao catar "api/", "v1/", "find/" — URL de rede, nao pasta de arte).
-pedidas=$({ grep -rhoE '"%s/[a-z0-9_-]+' src/*.c | tr -d '"' | sed 's|^%s/||;s|/.*||';
-             grep -rhoE '"[a-z0-9_-]+/' src/*.c | tr -d '"' | cut -d/ -f1; } \
+pedidas=$({ grep -rhoE '"%s/[a-z0-9_-]+' src/*.c src/*.inc | tr -d '"' | sed 's|^%s/||;s|/.*||';
+             grep -rhoE '"[a-z0-9_-]+/' src/*.c src/*.inc | tr -d '"' | cut -d/ -f1; } \
           | sort -u | grep -x -F -f <(find deploy/app/art -mindepth 1 -maxdepth 1 -type d -exec basename {} \;))
 [ -n "$pedidas" ] || { echo "arte pacote: nenhuma pasta derivada de src FAIL"; exit 1; }
 
@@ -39,6 +40,22 @@ for f in aiostreams/backdrop.jpg aiostreams/logo.png \
          guia20/{past-lives,andor,dune-part-two,severance}-logo.png \
          guia20/{oppenheimer,pulp-fiction,the-batman,dune-part-two,interstellar,past-lives,arrival,reservoir-dogs,talk-to-me,smile,andor,severance,blade-runner-2049,the-bear}-poster.jpg; do
   [ -s "$stage/$f" ] || { echo "arte pacote: $f ausente do pacote FAIL"; exit 1; }
+done
+
+# Na conversão, os atlas mantêm as dimensões e usam o leitor PNG. Nos alvos
+# nativos o pacote leva o WebP original, inclusive na simulação x64 do TPK.
+for alvo in tools/android.sh tools/tpk.sh tools/tpk/x64.sh; do
+  grep -q 'NUVIO_AVATAR_WEBP=1 .*tools/tizen-art.sh' "$alvo" || {
+    echo "arte pacote: $alvo sem WebP nativo para o Studio FAIL"; exit 1; }
+done
+nativo="$work/arte nativa"
+NUVIO_AVATAR_WEBP=1 NUVIO_ARTE_ESTAGIO="$nativo" bash tools/tizen-art.sh >/dev/null
+for f in deploy/app/art/avatares-v2/*.webp; do
+  base=$(basename "$f" .webp)
+  png="avatares-v2/$base.png"
+  webp="avatares-v2/$base.webp"
+  [ -s "$stage/$png" ] && [ ! -e "$stage/$webp" ] && [ ! -e "$nativo/$png" ] &&
+    cmp -s "$f" "$nativo/$webp" || { echo "arte pacote: atlas $base FAIL"; exit 1; }
 done
 
 # Prova do EMPACOTAMENTO: APK e .tpk so podem estar certos se os dois

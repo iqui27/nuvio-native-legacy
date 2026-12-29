@@ -1,7 +1,7 @@
 // Nuvio Companion (Onda 3 + Onda 5): pareamento TV <-> celular, emissao de bilhetes
 // HMAC para o Durable Object (`nuvio-juntos`), Web Push (`RFC 8291` + `RFC 8292`)
 // e rotas moveis autenticadas via dispositivo pareado (resenha, Letterboxd, diario).
-// Tabelas: migracao-024-companion.sql, migracao-011-diario.sql, migracao-025/026.
+// Tabelas: migracoes 024, 029 e 030 do Companion, 011 do Diario e 025/026.
 import * as bilheteJuntos from "../../juntos/src/bilhete.js";
 import {
   cofreLigado,
@@ -16,6 +16,7 @@ import {
 import { linkReviewOk } from "./letterboxd.js";
 import {
   obterResenhaPessoa,
+  principalLegadoCompanion,
   salvarResenha,
   validarResenhaCorpo,
 } from "./resenha.js";
@@ -93,7 +94,8 @@ function noStore(resp) {
 }
 
 function tabelaAusente(err) {
-  return /no such table:\s*(companion_|resenha|diario)/i.test(String(err?.message || err?.cause?.message || err || ""));
+  return /no such table:\s*(companion_|resenha|diario)|no such column:\s*(?:[ct]\.)?(?:par_req_id|cel_id|perfil_principal)|companion_(?:tv|codigo) has no column named (?:par_req_id|cel_id|perfil_principal)/i
+    .test(String(err?.message || err?.cause?.message || err || ""));
 }
 
 async function assinarBilhete(segredo, carga) {
@@ -143,6 +145,60 @@ async function lerCorpo(req, h, max) {
   }
 }
 
+// Apenas linhas efetivamente revogadas pelo D1 podem fechar o socket do
+// celular no Durable Object. O bilhete interno nao serve para abrir um WS.
+const RETORNO_VINCULO = " RETURNING tv_id, cel_id, conta, revogado";
+
+async function avisarRevogacao(env, t, linha) {
+  try {
+    const prova = await bilheteJuntos.assinar(env.SALA_SEGREDO, {
+      tipo: "revogar_companion", tvId: linha.tv_id, celId: linha.cel_id, conta: linha.conta,
+      exp: t + 30, n: bilheteJuntos.nonce(),
+    });
+    const r = await env.JUNTOS.fetch(new Request("https://juntos.local/interno/companion/revogar", {
+      method: "POST", headers: { authorization: "Bearer " + prova }, redirect: "manual",
+      signal: AbortSignal.timeout(2500),
+    }));
+    if (!r.ok) console.warn("[companion] revogacao WS indisponivel, status=" + r.status);
+  } catch {
+    // A revogacao HTTP ja foi confirmada. Nunca enviar a prova pela internet
+    // nem registrar dados da requisicao se a ligacao entre Workers cair.
+    console.warn("[companion] revogacao WS indisponivel");
+  }
+}
+
+async function loteComRevogacao(env, t, comandos) {
+  const lote = await env.DB.batch(comandos);
+  if (env.JUNTOS?.fetch) {
+    const revogados = lote.flatMap((r) => r.results || []).filter((d) => d.revogado === 1 && d.cel_id);
+    await Promise.all(revogados.map((d) => avisarRevogacao(env, t, d)));
+  }
+  return lote;
+}
+
+// O codigo reservado e a autoridade ate a decisao. Sem reserva (inclusive nos
+// pendentes da versao antiga), vencido ou em outro perfil, o pedido acabou.
+// Executar no mesmo batch que altera o QR ou a TV.
+function revogarPendenciasInvalidas(env, t, tvId) {
+  const s = env.DB.prepare(
+    "UPDATE companion_dispositivo AS d SET revogado = 1, estado = 'revogado', visto_em = ? " +
+    "WHERE d.revogado = 0 AND d.estado = 'pendente' " + (tvId ? "AND d.tv_id = ? " : "") +
+    "AND NOT EXISTS (SELECT 1 FROM companion_codigo c JOIN companion_tv tv ON tv.tv_id = c.tv_id " +
+    "WHERE c.tv_id = d.tv_id AND c.cel_id = d.cel_id AND c.conta = d.conta AND tv.conta = c.conta " +
+    "AND c.expira > ? AND tv.inf = 0 AND c.perfil_dono = CAST(tv.perfil_ativo AS TEXT))" +
+    (tvId ? RETORNO_VINCULO : "")
+  );
+  return tvId ? s.bind(t, tvId, t) : s.bind(t, t);
+}
+
+function apagarReserva(env, tvId, celId) {
+  return env.DB.prepare("DELETE FROM companion_codigo WHERE tv_id = ? AND cel_id = ?").bind(tvId, celId);
+}
+
+function prazoPedido(row) {
+  return { expira: row.expira, ...(row.par_req_id ? { parReqId: row.par_req_id } : {}) };
+}
+
 async function listarDispositivos(env, tvId, conta) {
   const r = await env.DB.prepare(
     "SELECT d.cel_id, d.nome, d.escopo, d.perfil_dono, d.estado, d.criado, d.visto_em, " +
@@ -171,7 +227,7 @@ export async function autenticarCelular(env, corpo) {
   if (!ID_HEX_32.test(tvId) || !ID_HEX_32.test(celId) || !celSegredo || celSegredo.length > 256) return null;
   const dev = await env.DB.prepare(
     "SELECT d.tv_id, d.cel_id, d.conta, d.nome, d.escopo, d.perfil_dono, d.segredo_hash, d.estado, d.revogado, " +
-    "COALESCE(t.nome_tv, '') AS nome_tv, COALESCE(t.perfil_ativo, 0) AS perfil_ativo, COALESCE(t.inf, 0) AS tv_inf " +
+    "COALESCE(t.nome_tv, '') AS nome_tv, t.perfil_principal, COALESCE(t.perfil_ativo, 0) AS perfil_ativo, COALESCE(t.inf, 0) AS tv_inf " +
     "FROM companion_dispositivo d " +
     "LEFT JOIN companion_tv t ON t.tv_id = d.tv_id " +
     "WHERE d.tv_id = ? AND d.cel_id = ?"
@@ -208,11 +264,101 @@ async function exigirCelularAtivo(env, req, corpo, h, limitar, t) {
   if (!dev || dev.estado !== "ativo") {
     return { falha: noStore(h.erro("nao autorizado", 403)) };
   }
-  await env.DB.prepare(
-    "UPDATE companion_dispositivo SET visto_em = ? WHERE tv_id = ? AND cel_id = ?"
-  ).bind(t, dev.tv_id, dev.cel_id).run();
-  const pessoa = resolverPessoaCompanion(dev, corpo);
-  return { dev, pessoa };
+  const visita = await env.DB.prepare(
+    "UPDATE companion_dispositivo SET visto_em = ? WHERE tv_id = ? AND cel_id = ? " +
+    "AND estado = 'ativo' AND revogado = 0 AND perfil_dono = ? AND escopo = ?"
+  ).bind(t, dev.tv_id, dev.cel_id, dev.perfil_dono, dev.escopo).run();
+  if (!visita.meta?.changes) return { falha: noStore(h.erro("nao autorizado", 403)) };
+  return { dev };
+}
+
+async function exigirDiario(env, req, corpo, h, limitar, t, { comResenha = false } = {}) {
+  const { dev, falha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+  if (falha) return { falha };
+  if (corpo.diarioDono !== undefined && ![0, 1, false, true].includes(corpo.diarioDono)) {
+    return { falha: noStore(h.erro("diarioDono invalido", 400)) };
+  }
+  // O WebSocket pode saber da troca de perfil antes da proxima sessao HTTP.
+  // O cliente pede o dono sem precisar enviar (nem escolher) o perfil infantil.
+  let pessoa;
+  if (corpo.diarioDono === 1 || corpo.diarioDono === true) {
+    const dono = Number(dev.perfil_dono);
+    if (!Number.isInteger(dono) || dono < 1 || dono > 32 ||
+        (dev.tv_inf && (dono === dev.perfil_ativo || !dev.conta.startsWith("nuvio:")))) {
+      return { falha: noStore(h.erro("diario sem dono adulto", 403)) };
+    }
+    pessoa = dev.conta.startsWith("nuvio:") ? dev.conta + ":" + dono : dev.conta;
+  } else {
+    const perfil = corpo.perfil !== undefined ? corpo.perfil : corpo.perfilAtivo;
+    const tvAtualizaPerfil = dev.perfil_principal != null;
+    const clienteAtual = corpo.diarioDono !== undefined;
+    if ((clienteAtual || (tvAtualizaPerfil && perfil !== undefined)) &&
+        (!Number.isInteger(perfil) || perfil < 1 || perfil > 32)) {
+      return { falha: noStore(h.erro("perfil invalido", 400)) };
+    }
+    // A 2.1 renova /tv/sessao ao trocar o perfil. Bloquear a operacao antes
+    // da leitura/escrita e repetir somente no mesmo contexto. Em especial, sair
+    // do infantil nunca deve transferir a avaliacao para o dono do celular.
+    if (dev.tv_inf || (tvAtualizaPerfil && (!dev.perfil_ativo ||
+        (perfil !== undefined && perfil !== dev.perfil_ativo)))) {
+      return { falha: noStore(h.json({
+        erro: "perfil_em_transicao", codigo: "perfil_em_transicao", retryAfterMs: 500,
+      }, 409)) };
+    }
+    // TVs anteriores nao atualizam o D1 a cada troca de adulto. Nelas,
+    // manter o perfil do snapshot para a casa e o escopo legado do aparelho.
+    if (dev.escopo === "perfil" && (tvAtualizaPerfil || clienteAtual) &&
+        Number(dev.perfil_dono) !== (perfil ?? dev.perfil_ativo)) {
+      return { falha: noStore(h.erro("perfil sem permissao", 403)) };
+    }
+    pessoa = resolverPessoaCompanion(dev, tvAtualizaPerfil ? {} : corpo);
+  }
+  // O cofre do principal usa a identidade da conta sem sufixo (diarionuvem.c).
+  // Nao assumir indice 1: uma TV antiga pode desconhecer o principal.
+  const comPerfil = pessoa;
+  if (dev.perfil_principal && pessoa === dev.conta + ":" + dev.perfil_principal) pessoa = dev.conta;
+  // Sala e Grupo tambem registram perfis infantis. Uma TV desatualizada ou um
+  // perfil explicito no corpo nao devem abrir um Diario ja marcado infantil.
+  try {
+    const infantil = await env.DB.prepare("SELECT 1 FROM sala_infantil WHERE pessoa IN (?, ?) LIMIT 1")
+      .bind(pessoa, comPerfil).first();
+    if (infantil) return { falha: noStore(h.erro("diario sem dono adulto", 403)) };
+  } catch (err) {
+    // Instalacoes sem a 010 continuam usando a protecao por TV e pelo dono.
+    if (!/no such table:\s*sala_infantil/i.test(String(err?.message || err?.cause?.message || err))) throw err;
+  }
+  let pessoaResenha = pessoa, legado = null;
+  // Uma segunda TV ainda na versao antiga pode ter o mesmo principal.
+  // Compartilhar apenas a chave da resenha privada; o cofre, os links e o
+  // consentimento seguem a identidade original de cada pedido.
+  if (comResenha && (pessoa === dev.conta || !dev.perfil_principal)) {
+    const solicitado = corpo.perfil ?? corpo.perfilAtivo;
+    const perfilConhecido = Number(dev.perfil_dono) > 0 || (dev.escopo === "casa" &&
+      (dev.perfil_ativo > 0 || (Number.isInteger(solicitado) && solicitado > 0 && solicitado <= 32)));
+    if (perfilConhecido && comPerfil === await principalLegadoCompanion(env, dev.conta)) {
+      pessoaResenha = dev.conta;
+      legado = comPerfil;
+    }
+  }
+  return { pessoa, pessoaResenha, legado };
+}
+
+// Somente titulos completos aceitos pela rota de resenhas. Uma serie ocupa
+// uma vaga mesmo que os ultimos 40 registros sejam episodios dela.
+async function titulosRecentesDiario(env, pessoa) {
+  const r = await env.DB.prepare(
+    "WITH bases AS (" +
+    "SELECT chave, titulo, quando, CASE WHEN instr(chave, '_s') > 0 " +
+    "THEN substr(chave, 1, instr(chave, '_s') - 1) ELSE chave END AS imdb " +
+    "FROM diario WHERE pessoa = ? AND (flags & 256) = 0 AND chave GLOB 'tt[0-9]*'), " +
+    "recentes AS (SELECT *, row_number() OVER (PARTITION BY imdb ORDER BY quando DESC, chave) AS pos " +
+    "FROM bases WHERE length(imdb) <= 12 AND substr(imdb, 3) NOT GLOB '*[^0-9]*') " +
+    "SELECT imdb, chave, titulo FROM recentes WHERE pos = 1 ORDER BY quando DESC, imdb LIMIT 40"
+  ).bind(pessoa).all();
+  return (r.results || []).filter(({ chave }) => /^tt\d{1,10}(_s\d+e\d+)?$/.test(chave))
+    .map(({ imdb, chave, titulo }) => ({
+      imdb, titulo: limparTextoSimples(titulo, 160) || imdb, midia: chave === imdb ? "movie" : "series",
+    }));
 }
 
 function textoNotificacao(motivo, nomeTv, perfilNome, titulo) {
@@ -332,27 +478,39 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
       if (!codigo) return noStore(h.erro("codigo invalido", 400));
       const nomeCel = limparTextoSimples(corpo?.nomeCel, 48) || "Celular";
 
-      const row = await env.DB.prepare(
-        "DELETE FROM companion_codigo WHERE codigo = ? AND expira > ? " +
-        "RETURNING tv_id, conta, nome_tv, perfil_dono, escopo"
-      ).bind(codigo, t).first();
-      if (!row) return noStore(h.erro("codigo desconhecido", 404));
-
-      const qtd = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM companion_dispositivo WHERE tv_id = ? AND revogado = 0"
-      ).bind(row.tv_id).first();
-      if ((qtd?.n || 0) >= DISPOSITIVOS_MAX) return noStore(h.erro("limite de dispositivos", 429));
-
       const celId = hex(16);
       const celSegredo = b64url(crypto.getRandomValues(new Uint8Array(32)));
       const segredoHash = await sha256Hex(celSegredo);
-      const perfilDono = Number(row.perfil_dono) || 0;
 
-      await env.DB.prepare(
-        "INSERT INTO companion_dispositivo " +
-        "(tv_id, cel_id, conta, nome, escopo, perfil_dono, segredo_hash, estado, criado, visto_em, revogado) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, 'pendente', ?, ?, 0)"
-      ).bind(row.tv_id, celId, row.conta, nomeCel, row.escopo, String(perfilDono), segredoHash, t, t).run();
+      // Reservar o QR e criar o pendente sao uma transacao: nem dois resgates
+      // nem um cancelamento entre as duas escritas podem deixar um orfao.
+      const [, consulta, insercao] = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE companion_codigo SET cel_id = ? WHERE codigo = ? AND cel_id IS NULL AND expira > ? " +
+          "AND EXISTS (SELECT 1 FROM companion_tv tv WHERE tv.tv_id = companion_codigo.tv_id " +
+          "AND tv.conta = companion_codigo.conta AND tv.inf = 0 " +
+          "AND CAST(tv.perfil_ativo AS TEXT) = companion_codigo.perfil_dono)"
+        ).bind(celId, codigo, h.agora()),
+        env.DB.prepare(
+          "SELECT tv_id, conta, nome_tv, perfil_dono, escopo, expira, par_req_id " +
+          "FROM companion_codigo WHERE codigo = ? AND cel_id = ?"
+        ).bind(codigo, celId),
+        env.DB.prepare(
+          "INSERT INTO companion_dispositivo " +
+          "(tv_id, cel_id, conta, nome, escopo, perfil_dono, segredo_hash, estado, criado, visto_em, revogado) " +
+          "SELECT tv_id, cel_id, conta, ?, escopo, perfil_dono, ?, 'pendente', ?, ?, 0 " +
+          "FROM companion_codigo c WHERE c.codigo = ? AND c.cel_id = ? " +
+          "AND (SELECT COUNT(*) FROM companion_dispositivo d WHERE d.tv_id = c.tv_id AND d.revogado = 0) < ?"
+        ).bind(nomeCel, segredoHash, t, t, codigo, celId, DISPOSITIVOS_MAX),
+        env.DB.prepare(
+          "DELETE FROM companion_codigo WHERE codigo = ? AND cel_id = ? " +
+          "AND NOT EXISTS (SELECT 1 FROM companion_dispositivo d WHERE d.tv_id = companion_codigo.tv_id AND d.cel_id = ?)"
+        ).bind(codigo, celId, celId),
+      ]);
+      const row = consulta.results?.[0];
+      if (!row) return noStore(h.erro("codigo desconhecido", 404));
+      if (!insercao.meta?.changes) return noStore(h.erro("limite de dispositivos", 429));
+      const perfilDono = Number(row.perfil_dono) || 0;
 
       const bilhete = await assinarBilhete(env.SALA_SEGREDO, {
         tipo: "cel",
@@ -363,7 +521,8 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
         perfilDono,
         nome: nomeCel,
         pendente: 1,
-        exp: t + BILHETE_TTL_S,
+        ...prazoPedido(row),
+        exp: row.expira,
       });
 
       return noStore(h.json({
@@ -373,6 +532,7 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
         celSegredo,
         nomeTv: row.nome_tv,
         estado: "pendente",
+        ...prazoPedido(row),
         escopo: row.escopo,
         perfilDono,
         ws: end.ws,
@@ -389,9 +549,29 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
       const dev = await autenticarCelular(env, corpo);
       if (!dev) return noStore(h.erro("nao autorizado", 403));
 
-      await env.DB.prepare(
-        "UPDATE companion_dispositivo SET visto_em = ? WHERE tv_id = ? AND cel_id = ?"
-      ).bind(t, dev.tv_id, dev.cel_id).run();
+      const atualizar = env.DB.prepare(
+        "UPDATE companion_dispositivo SET visto_em = ? WHERE tv_id = ? AND cel_id = ? AND revogado = 0"
+      ).bind(t, dev.tv_id, dev.cel_id);
+      let prazo = {};
+      if (dev.estado === "pendente") {
+        // A TV pode ter aceitado enquanto o celular autenticava. Ler o estado
+        // final junto com a reserva evita expulsar um celular recem-aprovado.
+        const [, , consulta] = await loteComRevogacao(env, t, [
+          revogarPendenciasInvalidas(env, h.agora(), dev.tv_id),
+          atualizar,
+          env.DB.prepare(
+            "SELECT d.estado, d.escopo, d.perfil_dono, c.expira, c.par_req_id FROM companion_dispositivo d " +
+            "LEFT JOIN companion_codigo c ON c.tv_id = d.tv_id AND c.cel_id = d.cel_id " +
+            "WHERE d.tv_id = ? AND d.cel_id = ? AND d.revogado = 0"
+          ).bind(dev.tv_id, dev.cel_id),
+        ]);
+        const atual = consulta.results?.[0];
+        if (!atual) return noStore(h.erro("nao autorizado", 403));
+        Object.assign(dev, atual);
+        if (dev.estado === "pendente") prazo = prazoPedido(dev);
+      } else if (dev.estado !== "ativo" || !(await atualizar.run()).meta?.changes) {
+        return noStore(h.erro("nao autorizado", 403));
+      }
 
       const perfilDono = Number(dev.perfil_dono) || 0;
       const bilhete = await assinarBilhete(env.SALA_SEGREDO, {
@@ -402,8 +582,9 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
         escopo: dev.escopo,
         perfilDono,
         nome: dev.nome,
-        pendente: dev.estado === "ativo" ? 0 : 1,
-        exp: t + BILHETE_TTL_S,
+        pendente: dev.estado === "pendente" ? 1 : 0,
+        ...prazo,
+        exp: prazo.expira || t + BILHETE_TTL_S,
       });
 
       return noStore(h.json({
@@ -412,6 +593,7 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
         celId: dev.cel_id,
         nomeTv: dev.nome_tv || "",
         estado: dev.estado,
+        ...prazo,
         escopo: dev.escopo,
         perfilDono,
         ws: end.ws,
@@ -426,10 +608,12 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
       if (!(await limitar(env, `comp-cel:${ip}`, 120, 600, t))) return noStore(h.erro("limite", 429));
       const dev = await autenticarCelular(env, corpo);
       if (!dev) return noStore(h.erro("nao autorizado", 403));
-      await env.DB.batch([
+      await loteComRevogacao(env, t, [
         env.DB.prepare(
-          "UPDATE companion_dispositivo SET revogado = 1, estado = 'revogado', visto_em = ? WHERE tv_id = ? AND cel_id = ?"
+          "UPDATE companion_dispositivo SET revogado = 1, estado = 'revogado', visto_em = ? " +
+          "WHERE tv_id = ? AND cel_id = ? AND revogado = 0" + RETORNO_VINCULO
         ).bind(t, dev.tv_id, dev.cel_id),
+        apagarReserva(env, dev.tv_id, dev.cel_id),
         env.DB.prepare("DELETE FROM companion_push WHERE tv_id = ? AND cel_id = ?").bind(dev.tv_id, dev.cel_id),
       ]);
       return noStore(h.json({ ok: 1 }));
@@ -514,14 +698,14 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
 
     if (rota === "/v1/companion/celular/resenha") {
       const t = h.agora();
-      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      const { pessoa, pessoaResenha, falha: authFalha } = await exigirDiario(env, req, corpo, h, limitar, t, { comResenha: true });
       if (authFalha) return authFalha;
       const dados = validarResenhaCorpo(corpo, { maxTags: 3 });
       if (dados.erro) return noStore(h.erro(dados.erro, 400));
-      if (!(await limitar(env, `res:${pessoa}`, 60, 3600, t))) {
+      if (!(await limitar(env, `res:${pessoaResenha}`, 60, 3600, t))) {
         return noStore(h.erro("limite", 429));
       }
-      const resenha = await salvarResenha(env, pessoa, dados, t);
+      const resenha = await salvarResenha(env, pessoaResenha, dados, t);
       if (dados.temAmei) {
         try {
           await marcarCoracaoDiario(env, pessoa, dados.imdb, dados.amei);
@@ -534,14 +718,14 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
 
     if (rota === "/v1/companion/celular/resenha/obter") {
       const t = h.agora();
-      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      const { pessoa, pessoaResenha, legado, falha: authFalha } = await exigirDiario(env, req, corpo, h, limitar, t, { comResenha: true });
       if (authFalha) return authFalha;
       const imdb = typeof corpo?.imdb === "string" ? corpo.imdb.trim() : "";
       if (!/^tt\d{1,10}$/.test(imdb)) return noStore(h.erro("imdb invalido", 400));
       if (corpo?.midia !== undefined && corpo?.midia !== null && corpo.midia !== "movie" && corpo.midia !== "series") {
         return noStore(h.erro("midia invalida", 400));
       }
-      const resenha = await obterResenhaPessoa(env, pessoa, imdb);
+      const resenha = await obterResenhaPessoa(env, pessoaResenha, imdb, legado);
       let linkLb = "";
       let coracao = 0;
       try {
@@ -559,7 +743,7 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
 
     if (rota === "/v1/companion/celular/letterboxd/importar") {
       const t = h.agora();
-      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      const { pessoa, falha: authFalha } = await exigirDiario(env, req, corpo, h, limitar, t);
       if (authFalha) return authFalha;
       if (!(await limitar(env, `comp-lb-imp:${pessoa}`, 20, 3600, t))) {
         return noStore(h.erro("limite", 429));
@@ -587,17 +771,17 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
 
     if (rota === "/v1/companion/celular/letterboxd/exportar") {
       const t = h.agora();
-      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      const { pessoa, pessoaResenha, legado, falha: authFalha } = await exigirDiario(env, req, corpo, h, limitar, t, { comResenha: true });
       if (authFalha) return authFalha;
       if (!(await limitar(env, `comp-lb-exp:${pessoa}`, 30, 3600, t))) {
         return noStore(h.erro("limite", 429));
       }
-      return await exportarLetterboxdCsv(env, pessoa, corpo?.parte, h, { comResenha: true });
+      return await exportarLetterboxdCsv(env, pessoa, corpo?.parte, h, { comResenha: true, pessoaResenha, legado });
     }
 
     if (rota === "/v1/companion/celular/letterboxd/link") {
       const t = h.agora();
-      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      const { pessoa, falha: authFalha } = await exigirDiario(env, req, corpo, h, limitar, t);
       if (authFalha) return authFalha;
       if (!(await limitar(env, `comp-lb-link:${pessoa}`, 60, 3600, t))) {
         return noStore(h.erro("limite", 429));
@@ -614,11 +798,15 @@ export async function rotaCompanionPublica(rota, req, env, h, limitar) {
 
     if (rota === "/v1/companion/celular/diario/resumo") {
       const t = h.agora();
-      const { pessoa, falha: authFalha } = await exigirCelularAtivo(env, req, corpo, h, limitar, t);
+      const { pessoa, falha: authFalha } = await exigirDiario(env, req, corpo, h, limitar, t);
       if (authFalha) return authFalha;
       const ligado = (await cofreLigado(env, pessoa)) ? 1 : 0;
       const totalTitulos = ligado ? await totalTitulosDiario(env, pessoa) : 0;
-      return noStore(h.json({ ok: 1, cofreLigado: ligado, totalTitulos }));
+      const resumo = { ok: 1, cofreLigado: ligado, totalTitulos };
+      if (corpo.incluirTitulos === 1 || corpo.diarioDono === 1 || corpo.diarioDono === true) {
+        resumo.titulos = ligado ? await titulosRecentesDiario(env, pessoa) : [];
+      }
+      return noStore(h.json(resumo));
     }
   } catch (err) {
     if (tabelaAusente(err)) return noStore(h.erro("companion indisponivel", 503));
@@ -638,6 +826,17 @@ async function exigirTvDaConta(env, tvId, conta, h) {
   return { tv };
 }
 
+function registrarTv(env, tvId, conta, nomeTv, perfil, principal, perfilNome, inf, geracao, t) {
+  return env.DB.prepare(
+    "INSERT INTO companion_tv (tv_id, conta, nome_tv, perfil_ativo, perfil_principal, perfil_nome, inf, geracao, criado, atualizado) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 1), ?, ?) " +
+    "ON CONFLICT(tv_id) DO UPDATE SET nome_tv = excluded.nome_tv, perfil_ativo = excluded.perfil_ativo, " +
+    "perfil_principal = COALESCE(excluded.perfil_principal, companion_tv.perfil_principal), " +
+    "perfil_nome = excluded.perfil_nome, inf = excluded.inf, geracao = COALESCE(?, companion_tv.geracao), " +
+    "atualizado = excluded.atualizado WHERE companion_tv.conta = excluded.conta"
+  ).bind(tvId, conta, nomeTv, perfil, principal, perfilNome, inf, geracao, t, t, geracao);
+}
+
 export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, limitar) {
   if (!rota.startsWith("/v1/companion/")) return null;
   const end = juntosEnderecos(env);
@@ -647,84 +846,73 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
   const t = h.agora();
 
   try {
-    if (rota === "/v1/companion/tv/sessao" && metodo === "POST") {
+    if ((rota === "/v1/companion/tv/sessao" || rota === "/v1/companion/parear/iniciar") && metodo === "POST") {
       const tvId = typeof corpo?.tvId === "string" ? corpo.tvId : "";
       if (!ID_HEX_32.test(tvId)) return noStore(h.erro("tvId invalido", 400));
-
-      const existente = await env.DB.prepare("SELECT conta FROM companion_tv WHERE tv_id = ?").bind(tvId).first();
-      if (existente && existente.conta !== conta) return noStore(h.erro("sem permissao", 403));
-
       const nomeTv = limparTextoSimples(corpo?.nomeTv, 64) || "TV";
-      const perfil = Number.isInteger(corpo?.perfil) && corpo.perfil >= 0 ? corpo.perfil : (quem.perfil || 0);
+      const perfil = corpo?.perfil ?? quem.perfil ?? 0;
+      const principal = corpo?.perfilPrincipal ?? null;
+      if (!Number.isInteger(perfil) || perfil < 0 || perfil > 32 ||
+          (principal !== null && (!Number.isInteger(principal) || principal < 1 || principal > 32))) {
+        return noStore(h.erro("perfil invalido", 400));
+      }
       const perfilNome = limparTextoSimples(corpo?.perfilNome, 48);
-      const inf = corpo?.inf === 1 || corpo?.inf === true ? 1 : 0;
-      const geracao = Number.isInteger(corpo?.geracao) && corpo.geracao >= 1 ? corpo.geracao : 1;
+      const inf = corpo?.inf === 1 || corpo?.inf === true || corpo?.infantil === 1 || corpo?.infantil === true ? 1 : 0;
 
-      await env.DB.prepare(
-        "INSERT INTO companion_tv (tv_id, conta, nome_tv, perfil_ativo, perfil_nome, inf, geracao, criado, atualizado) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(tv_id) DO UPDATE SET nome_tv = excluded.nome_tv, perfil_ativo = excluded.perfil_ativo, " +
-        "perfil_nome = excluded.perfil_nome, inf = excluded.inf, geracao = excluded.geracao, atualizado = excluded.atualizado"
-      ).bind(tvId, conta, nomeTv, perfil, perfilNome, inf, geracao, t, t).run();
+      if (rota === "/v1/companion/tv/sessao") {
+        const geracao = Number.isInteger(corpo?.geracao) && corpo.geracao >= 1 ? corpo.geracao : 1;
+        const [gravacao] = await loteComRevogacao(env, t, [
+          registrarTv(env, tvId, conta, nomeTv, perfil, principal, perfilNome, inf, geracao, t),
+          env.DB.prepare(
+            "DELETE FROM companion_codigo WHERE tv_id = ? AND conta = ? AND (expira <= ? OR ? = 1 OR perfil_dono <> ?)"
+          ).bind(tvId, conta, t, inf, String(perfil)),
+          revogarPendenciasInvalidas(env, t, tvId),
+        ]);
+        if (!gravacao.meta?.changes) return noStore(h.erro("sem permissao", 403));
 
-      const bilhete = await assinarBilhete(env.SALA_SEGREDO, {
-        tipo: "tv",
-        tvId,
-        conta,
-        geracao,
-        nomeTv,
-        perfil,
-        perfilNome,
-        inf,
-        exp: t + BILHETE_TTL_S,
-      });
+        const bilhete = await assinarBilhete(env.SALA_SEGREDO, {
+          tipo: "tv", tvId, conta, geracao, nomeTv, perfil, perfilNome, inf, exp: t + BILHETE_TTL_S,
+        });
+        const dispositivos = await listarDispositivos(env, tvId, conta);
+        return noStore(h.json({ ok: 1, ws: end.ws, bilhete, web: end.web, dispositivos }));
+      }
 
-      const dispositivos = await listarDispositivos(env, tvId, conta);
-      return noStore(h.json({ ok: 1, ws: end.ws, bilhete, web: end.web, dispositivos }));
-    }
-
-    if (rota === "/v1/companion/parear/iniciar" && metodo === "POST") {
-      const infantil = !!(corpo?.infantil === 1 || corpo?.infantil === true);
-      if (infantil) return noStore(h.erro("perfil infantil nao pode parear", 403));
-
-      const tvId = typeof corpo?.tvId === "string" ? corpo.tvId : "";
-      if (!ID_HEX_32.test(tvId)) return noStore(h.erro("tvId invalido", 400));
-
-      const escopoRaw = corpo?.escopo === undefined ? "perfil" : corpo.escopo;
-      if (escopoRaw !== "perfil" && escopoRaw !== "casa") return noStore(h.erro("escopo invalido", 400));
-
-      const existente = await env.DB.prepare("SELECT conta FROM companion_tv WHERE tv_id = ?").bind(tvId).first();
+      if (inf) return noStore(h.erro("perfil infantil nao pode parear", 403));
+      if (quem.perfil && quem.perfil !== perfil) return noStore(h.erro("perfil mudou", 403));
+      const escopo = corpo?.escopo === undefined ? "perfil" : corpo.escopo;
+      if (escopo !== "perfil" && escopo !== "casa") return noStore(h.erro("escopo invalido", 400));
+      const parReqId = corpo?.parReqId ?? null;
+      if (parReqId !== null && (!Number.isInteger(parReqId) || parReqId < 1 || parReqId > 0xffffffff)) {
+        return noStore(h.erro("parReqId invalido", 400));
+      }
+      const existente = await env.DB.prepare("SELECT conta, perfil_ativo, inf FROM companion_tv WHERE tv_id = ?").bind(tvId).first();
       if (existente && existente.conta !== conta) return noStore(h.erro("sem permissao", 403));
-
+      if (existente?.inf && (!perfil || perfil === existente.perfil_ativo)) {
+        return noStore(h.erro("perfil infantil nao pode parear", 403));
+      }
       if (!(await limitar(env, `comp-parear:${conta}`, 20, 3600, t))) {
         return noStore(h.erro("limite", 429));
       }
 
-      const nomeTv = limparTextoSimples(corpo?.nomeTv, 64) || "TV";
-      const perfil = Number.isInteger(corpo?.perfil) && corpo.perfil >= 0 ? corpo.perfil : (quem.perfil || 0);
-      const perfilNome = limparTextoSimples(corpo?.perfilNome, 48);
-      const perfilDono = escopoRaw === "casa" ? "0" : String(perfil);
+      // No escopo casa o controle e compartilhado. O dono do Diario continua
+      // sendo o adulto que pareou. Zero segue desconhecido em TVs antigas.
       const expira = t + CODIGO_TTL_S;
-
-      await env.DB.prepare(
-        "INSERT INTO companion_tv (tv_id, conta, nome_tv, perfil_ativo, perfil_nome, inf, geracao, criado, atualizado) " +
-        "VALUES (?, ?, ?, ?, ?, 0, 1, ?, ?) " +
-        "ON CONFLICT(tv_id) DO UPDATE SET nome_tv = excluded.nome_tv, perfil_ativo = excluded.perfil_ativo, " +
-        "perfil_nome = excluded.perfil_nome, inf = 0, atualizado = excluded.atualizado"
-      ).bind(tvId, conta, nomeTv, perfil, perfilNome, t, t).run();
-
       for (let i = 0; i < 8; i++) {
         const codigo = codigo6();
         try {
-          await env.DB.batch([
-            env.DB.prepare("DELETE FROM companion_codigo WHERE codigo = ? AND expira <= ?").bind(codigo, t),
-            env.DB.prepare("DELETE FROM companion_codigo WHERE tv_id = ?").bind(tvId),
+          const [gravacao] = await loteComRevogacao(env, t, [
+            registrarTv(env, tvId, conta, nomeTv, perfil, principal, perfilNome, inf, null, t),
+            env.DB.prepare("DELETE FROM companion_codigo WHERE codigo = ? AND expira <= ? AND tv_id <> ?").bind(codigo, t, tvId),
+            // Inserir antes de apagar o anterior tambem impede sortear os mesmos seis digitos.
             env.DB.prepare(
-              "INSERT INTO companion_codigo (codigo, tv_id, conta, nome_tv, perfil_dono, escopo, expira, criado) " +
-              "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-            ).bind(codigo, tvId, conta, nomeTv, perfilDono, escopoRaw, expira, t),
+              "INSERT INTO companion_codigo (codigo, tv_id, conta, nome_tv, perfil_dono, escopo, expira, criado, par_req_id) " +
+              "SELECT ?, tv_id, conta, nome_tv, ?, ?, ?, ?, ? FROM companion_tv WHERE tv_id = ? AND conta = ?"
+            ).bind(codigo, String(perfil), escopo, expira, t, parReqId, tvId, conta),
+            env.DB.prepare("DELETE FROM companion_codigo WHERE tv_id = ? AND conta = ? AND codigo <> ?").bind(tvId, conta, codigo),
+            revogarPendenciasInvalidas(env, t, tvId),
           ]);
-          return noStore(h.json({ ok: 1, codigo, url: `${end.web}/${codigo}`, pagina: end.web, expira }));
+          if (!gravacao.meta?.changes) return noStore(h.erro("sem permissao", 403));
+          return noStore(h.json({ ok: 1, codigo, url: `${end.web}/${codigo}`, pagina: end.web, expira, ...(parReqId ? { parReqId } : {}) }));
         } catch (err) {
           const msg = `${err?.code} ${err?.message} ${err?.cause?.message}`;
           if (!/SQLITE_CONSTRAINT(?:_UNIQUE|_PRIMARYKEY)?\b|UNIQUE constraint failed/i.test(msg)) throw err;
@@ -733,11 +921,24 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       return noStore(h.erro("sem codigo livre", 503));
     }
 
+    if (rota === "/v1/companion/parear/cancelar" && metodo === "POST") {
+      const tvId = typeof corpo?.tvId === "string" ? corpo.tvId : "";
+      const codigo = normalizarCodigo(corpo?.codigo);
+      if (!codigo) return noStore(h.erro("codigo invalido", 400));
+      const { falha } = await exigirTvDaConta(env, tvId, conta, h);
+      if (falha) return falha;
+      await loteComRevogacao(env, t, [
+        env.DB.prepare("DELETE FROM companion_codigo WHERE tv_id = ? AND conta = ? AND codigo = ?").bind(tvId, conta, codigo),
+        revogarPendenciasInvalidas(env, t, tvId),
+      ]);
+      return noStore(h.json({ ok: 1 }));
+    }
+
     if (rota === "/v1/companion/parear/confirmar" && metodo === "POST") {
       const tvId = typeof corpo?.tvId === "string" ? corpo.tvId : "";
       const celId = typeof corpo?.celId === "string" ? corpo.celId : "";
       if (!ID_HEX_32.test(celId)) return noStore(h.erro("celId invalido", 400));
-      if (corpo?.aceitar === undefined || corpo?.aceitar === null) {
+      if (![0, 1, false, true].includes(corpo?.aceitar)) {
         return noStore(h.erro("aceitar obrigatorio", 400));
       }
       const aceitar = !!(corpo.aceitar === 1 || corpo.aceitar === true);
@@ -745,16 +946,38 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       const { falha } = await exigirTvDaConta(env, tvId, conta, h);
       if (falha) return falha;
 
-      const dev = await env.DB.prepare(
-        "SELECT * FROM companion_dispositivo WHERE tv_id = ? AND cel_id = ? AND revogado = 0"
-      ).bind(tvId, celId).first();
+      // TVs anteriores identificam o pedido somente por celId. A 2.1 envia
+      // tambem os seis digitos: nao misturar uma resposta com outro QR.
+      if (corpo.codigo !== undefined) {
+        const codigo = normalizarCodigo(corpo.codigo);
+        if (!codigo) return noStore(h.erro("codigo invalido", 400));
+        const reserva = await env.DB.prepare("SELECT 1 FROM companion_codigo WHERE codigo = ? AND tv_id = ? AND cel_id = ?")
+          .bind(codigo, tvId, celId).first();
+        if (!reserva) return noStore(h.erro("codigo desconhecido", 404));
+      }
+
+      // So ha uma decisao. Um clique tardio (ou repetido) nao ativa um
+      // pedido vencido, nem desfaz a autorizacao de um dispositivo ja ativo.
+      const [, , consulta] = await loteComRevogacao(env, t, [
+        // O cabecalho da TV pode ser mais recente do que /tv/sessao.
+        env.DB.prepare(
+          "DELETE FROM companion_codigo WHERE tv_id = ? AND cel_id = ? AND ? <> 0 AND perfil_dono <> ?"
+        ).bind(tvId, celId, quem.perfil || 0, String(quem.perfil || 0)),
+        revogarPendenciasInvalidas(env, h.agora(), tvId),
+        env.DB.prepare(
+          "SELECT nome, escopo, perfil_dono FROM companion_dispositivo " +
+          "WHERE tv_id = ? AND cel_id = ? AND conta = ? AND revogado = 0 AND estado = 'pendente'"
+        ).bind(tvId, celId, conta),
+        env.DB.prepare(
+          "UPDATE companion_dispositivo SET estado = ?, revogado = ?, visto_em = ? " +
+          "WHERE tv_id = ? AND cel_id = ? AND conta = ? AND revogado = 0 AND estado = 'pendente'" + RETORNO_VINCULO
+        ).bind(aceitar ? "ativo" : "revogado", aceitar ? 0 : 1, t, tvId, celId, conta),
+        apagarReserva(env, tvId, celId),
+      ]);
+      const dev = consulta.results?.[0];
       if (!dev) return noStore(h.erro("dispositivo desconhecido", 404));
 
       if (aceitar) {
-        await env.DB.prepare(
-          "UPDATE companion_dispositivo SET estado = 'ativo', visto_em = ? WHERE tv_id = ? AND cel_id = ? AND revogado = 0"
-        ).bind(t, tvId, celId).run();
-
         const bilhete = await assinarBilhete(env.SALA_SEGREDO, {
           tipo: "cel",
           tvId,
@@ -769,12 +992,6 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
         return noStore(h.json({ ok: 1, estado: "ativo", bilhete }));
       }
 
-      await env.DB.batch([
-        env.DB.prepare(
-          "UPDATE companion_dispositivo SET revogado = 1, estado = 'revogado', visto_em = ? WHERE tv_id = ? AND cel_id = ?"
-        ).bind(t, tvId, celId),
-        env.DB.prepare("DELETE FROM companion_push WHERE tv_id = ? AND cel_id = ?").bind(tvId, celId),
-      ]);
       return noStore(h.json({ ok: 1, estado: "revogado" }));
     }
 
@@ -782,6 +999,7 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       const tvId = url.searchParams.get("tvId") || "";
       const { falha } = await exigirTvDaConta(env, tvId, conta, h);
       if (falha) return falha;
+      await loteComRevogacao(env, t, [revogarPendenciasInvalidas(env, t, tvId)]);
       const dispositivos = await listarDispositivos(env, tvId, conta);
       return noStore(h.json({ ok: 1, dispositivos }));
     }
@@ -794,15 +1012,16 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       const dono = Number(corpo?.perfil);
       if (!ID_HEX_32.test(celId)) return noStore(h.erro("celId invalido", 400));
       if (escopo !== "perfil" && escopo !== "casa") return noStore(h.erro("escopo invalido", 400));
-      if (escopo === "perfil" && !(Number.isInteger(dono) && dono > 0)) return noStore(h.erro("perfil invalido", 400));
-      const { falha } = await exigirTvDaConta(env, tvId, conta, h);
+      if (escopo === "perfil" && !(Number.isInteger(dono) && dono > 0 && dono <= 32)) return noStore(h.erro("perfil invalido", 400));
+      const { tv, falha } = await exigirTvDaConta(env, tvId, conta, h);
       if (falha) return falha;
+      if (tv.inf) return noStore(h.erro("perfil infantil nao pode alterar escopo", 403));
       const r = await env.DB.prepare(
-        "UPDATE companion_dispositivo SET escopo = ?, perfil_dono = ? " +
-        "WHERE tv_id = ? AND cel_id = ? AND conta = ? AND revogado = 0 AND estado = 'ativo'"
-      ).bind(escopo, escopo === "casa" ? "0" : String(dono), tvId, celId, conta).run();
-      if (!r.meta?.changes) return noStore(h.erro("dispositivo desconhecido", 404));
-      return noStore(h.json({ ok: 1, escopo, perfilDono: escopo === "casa" ? 0 : dono }));
+        "UPDATE companion_dispositivo SET escopo = ?, perfil_dono = COALESCE(?, perfil_dono) " +
+        "WHERE tv_id = ? AND cel_id = ? AND conta = ? AND revogado = 0 AND estado = 'ativo' RETURNING perfil_dono"
+      ).bind(escopo, escopo === "casa" ? null : String(dono), tvId, celId, conta).first();
+      if (!r) return noStore(h.erro("dispositivo desconhecido", 404));
+      return noStore(h.json({ ok: 1, escopo, perfilDono: Number(r.perfil_dono) || 0 }));
     }
 
     if (rota === "/v1/companion/dispositivos/revogar" && metodo === "POST") {
@@ -812,11 +1031,12 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
       const { falha } = await exigirTvDaConta(env, tvId, conta, h);
       if (falha) return falha;
 
-      await env.DB.batch([
+      await loteComRevogacao(env, t, [
         env.DB.prepare(
           "UPDATE companion_dispositivo SET revogado = 1, estado = 'revogado', visto_em = ? " +
-          "WHERE tv_id = ? AND cel_id = ? AND conta = ?"
+          "WHERE tv_id = ? AND cel_id = ? AND conta = ? AND revogado = 0" + RETORNO_VINCULO
         ).bind(t, tvId, celId, conta),
+        apagarReserva(env, tvId, celId),
         env.DB.prepare("DELETE FROM companion_push WHERE tv_id = ? AND cel_id = ?").bind(tvId, celId),
       ]);
       return noStore(h.json({ ok: 1 }));
@@ -908,7 +1128,8 @@ export async function rotaCompanionTv(rota, metodo, env, quem, corpo, url, h, li
 export function limpezaCompanion(env, t) {
   const limite = t - REVOGADO_RETENCAO_S;
   return [
-    env.DB.prepare("DELETE FROM companion_codigo WHERE expira < ?").bind(t),
+    env.DB.prepare("DELETE FROM companion_codigo WHERE expira <= ?").bind(t),
+    revogarPendenciasInvalidas(env, t),
     env.DB.prepare(
       "DELETE FROM companion_push WHERE EXISTS (" +
       "SELECT 1 FROM companion_dispositivo d " +

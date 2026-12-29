@@ -8,6 +8,10 @@
 #include "nv_tokens.h"
 #include "sdlcompat.h"
 #include <SDL2/SDL_image.h>
+#if defined(NV_WEBOS) || defined(NV_ANDROID)
+#include "webp.h"
+#endif
+#include <math.h>
 #include <zlib.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -229,6 +233,44 @@ static SDL_Surface *criarTelaLimpa(void) {
   return out;
 }
 
+// A pasta deve aparecer aqui também para o estágio de arte, que deriva a
+// lista dos caminhos de src/*.c. TPK usa SDL_image com WebP estático, webOS
+// e Android têm libwebp própria. Ainda lemos o PNG de estágios anteriores.
+static SDL_Surface *carregarArte3D(const char *dir, const char *nome) {
+  if (!dir || !dir[0]) return NULL;
+  const char *ext[] = { "webp", "png" };
+  for (int i = 0; i < 2; i++) {
+    char path[1024];
+    int n = snprintf(path, sizeof path, "%s/avatares-v2/%s.%s", dir, nome, ext[i]);
+    if (n < 0 || (size_t)n >= sizeof path) return NULL;
+    SDL_RWops *rw = SDL_RWFromFile(path, "rb");
+    if (!rw) continue;
+    SDL_Surface *s = IMG_Load_RW(rw, 1);
+#if defined(NV_WEBOS) || defined(NV_ANDROID)
+    if (!s && !i) {
+      // SDL_RWops também resolve caminhos relativos dentro do APK.
+      rw = SDL_RWFromFile(path, "rb");
+      if (rw) {
+        Sint64 len = rw->size(rw);
+        Uint8 *b = len > 0 && len <= 1024*1024 ? malloc((size_t)len) : NULL;
+        if (b && rw->read(rw, b, 1, (size_t)len) == (size_t)len)
+          s = webp_carregar_larg_mem(b, (size_t)len, 0, NULL, NULL);
+        rw->close(rw);
+        free(b);
+      }
+    }
+#endif
+    if (!s) continue;
+    if (s->format && s->format->format == AV_FMT_RGBA32) return s;
+    SDL_Surface *conv = SDL_ConvertSurfaceFormat(s, AV_FMT_RGBA32, 0);
+    SDL_FreeSurface(s);
+    return conv;
+  }
+  return NULL;
+}
+
+#include "avatar_kit_3d.inc"
+
 SDL_Surface *avatar_kit_compor(const char *dirArte, NvLook v) {
   const char *dir = dirArte ? dirArte : dirArteAtual;
   if (!dir || !dir[0] || !avatar_kit_valido(v)) return NULL;
@@ -250,6 +292,7 @@ SDL_Surface *avatar_kit_compor(const char *dirArte, NvLook v) {
 }
 
 void avatar_kit_liberar_cache(void) {
+  liberarCache3D();
   for (int i = 0; i < AV_NCAMADAS; i++) {
     if (cacheCamadas[i].surf) {
       SDL_FreeSurface(cacheCamadas[i].surf);
