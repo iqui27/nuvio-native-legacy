@@ -9525,8 +9525,9 @@ void player_atualizar(float dt, Uint32 agora) {
       }
 #else
       retomadaAplicada=1;
-      if(retomarFonteSeg>=0.0 || retomarPct>0) {
-        buscarPontoSalvo(retomarFonteSeg >= 0.0 ? retomarFonteSeg : d*retomarPct/100.0, 0);
+      if(retomarFonteSeg>=0.0 || retomarSeg>0.0 || retomarPct>0) {
+        buscarPontoSalvo(retomarFonteSeg >= 0.0 ? retomarFonteSeg :
+                         retomarSeg > 0.0 ? retomarSeg : d*retomarPct/100.0, 0);
       }
 #endif
       }

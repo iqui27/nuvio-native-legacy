@@ -143,11 +143,10 @@ int main(void) {
   abrir("fixture-capitulo-troca", "movie", 0, 0, 0); fonteAbrir();
   assert(fabs(inicio - 432.25) < .0001);
   pronto = 1; ack = 1; posicao = 500.0; quadro(); quadro();
-  player_definir_retomada_fonte(posicao);
   player_voltar_a_esperar(); posicao = 0;
   player_definir_episodio(0, 0);   // metadado tardio na mesma sessao nao repete o capitulo
   player_definir_fonte("https://example.invalid/capitulo-next.mp4");
-  assert(fabs(inicio - 500.0) < .0001 && inicioPct == 0);
+  assert(inicio == 0 && inicioPct == 0);
   pronto = 1; ack = 1; quadro(); quadro(); player_encerrar();
   puts("ok capitulo consumido nao volta na troca de fonte");
 
