@@ -25,7 +25,11 @@ conferir "$lab/test_pares.py"
 conferir "$lab/transporte/conferir.py"
 conferir "$lab/transporte/test_transporte.py"
 conferir "$lab/faixas/conferir.py"
+conferir "$lab/retomada-qualidade/temporaria/verificar.py"
+conferir "$lab/retomada-qualidade/temporaria/espera150/resumir.py" \
+    "$lab/retomada-qualidade/temporaria/espera150/resultados.csv"
 conferir "$lab/reserva-4k/test_reserva.py"
+conferir "$lab/webos-preparo/conferir.py"
 conferir tools/play-qoe/test_android_tv.py
 conferir tools/play-qoe/test_winscope.py
 conferir "$lab/mkv-4k/tv/test_coletar.py"

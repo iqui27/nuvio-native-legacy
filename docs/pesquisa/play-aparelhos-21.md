@@ -111,6 +111,24 @@ A [prova de retomada na IBM](../../tools/play-lab/retomada-qualidade/README.md) 
 
 O [padrão de reutilização](../../src/ajustes_ux_padrao.inc#L325) é de 24 h. Uma escolha manual de 1080p precisa continuar valendo mesmo sem o último link. Em séries, o [grupo lembrado](../../tests/fontepref_auto.c#L139) também tem precedência intencional. O teste não justifica apagar ou reclassificar todos os links antigos. A intervenção deve reconhecer uma recuperação automática comprovada, conservar a fonte de reserva e medir a retomada com e sem uma 4K equivalente disponível.
 
+### Dá para recuperar a 4K sem atrasar a retomada?
+
+A [variante sem espera](../../tools/play-lab/retomada-qualidade/temporaria/README.md) associou a origem da escolha ao pedido, perfil e lista em uma cópia de laboratório. Preservou links antigos e escolhas manuais. Uma recuperação automática de 1080p só cedeu quando já existia prova válida de outra 4K equivalente. A ficha com preparo concluído conseguiu promover a fonte. O cartão Continuar de filme não pôde aproveitar esse efeito na abertura normal. O atalho de [reuso do último link](../../src/app.c#L10751) pula o preparo e, forçando os dois no mesmo ciclo, a prova ainda não tinha chegado.
+
+O [segundo ensaio](../../tools/play-lab/retomada-qualidade/temporaria/espera150/README.md) reservou até 150 ms para a verificação da 4K. Para não aumentar a conta de GETs, transferiu a única sonda de 1080p para a 4K. Os [380 pedidos](../../tools/play-lab/retomada-qualidade/temporaria/espera150/resultados.csv) formaram 190 pares, incluindo erros, mudanças de estado, abandonos e dois ritmos do laço da aplicação. A tabela mostra os pares com resposta normal e laço de 16.667 µs. Cada atraso teve cinco pares por prioridade.
+
+| Atraso programado | 4K com retomada imediata | 4K com espera | Tempo adicional mediano até entregar a URL |
+|---|---:|---:|---:|
+| 0 ms | 0/10 | 10/10 | +13,4 ms |
+| 80 ms | 0/10 | 10/10 | +99,6 ms |
+| 140 ms | 0/10 | 4/10 | +150,3 ms |
+| 180 ms | 0/10 | 0/10 | +160,7 ms |
+| 400 ms | 0/10 | 0/10 | +146,7 ms |
+
+O limite da sonda não é o limite do tempo até a entrega. O laço precisa observar o resultado. Voltar impediu entregas tardias, embora o pedido pudesse terminar depois da saída. Cada tentativa usou um GET, além de aquecimentos HEAD na raiz. Nenhuma sonda curta comprova que a conexão sustentaria a taxa da 4K.
+
+**Rejeitar a espera na forma testada.** Nos [quatro controles com a reserva vencida](../../tools/play-lab/retomada-qualidade/temporaria/espera150/reserva.csv), as duas URLs devolviam 404. Quando o player não sinalizava erro, a sonda original permitia abandonar a 1080p vencida até a primeira verificação aos 150 ms. A variante ainda esperava aos 30.000 ms e só recuava aos 30.001 ms do relógio injetado. O prazo vem da [regra de retomada](../../src/fontevolta.c#L523). Não foi uma espera de 30 s cronometrada em uma TV. Manter a verificação da reserva. Aproveitar apenas trabalho já autorizado e concluído quando ele existir, sem impor uma pausa ao toque.
+
 ### Quanta reserva é necessária para evitar uma pausa?
 
 No [ensaio de reserva da IBM](../../tools/play-lab/reserva-4k/README.md), o orçamento foi de 2 s até a imagem e 30 s seguidos sem parar. Uma entrega útil constante de 36 Mb/s com vídeo uniforme de 52 Mb/s precisaria de pelo menos **51 MB antes do clique**. A 23 Mb/s seriam 103 MB. Isso exclui conexões, cabeçalhos e trabalho do aparelho. As taxas observadas em PSBL00 abrangem um trecho curto. Não sabemos se persistiriam por 32 s.
@@ -170,6 +188,14 @@ Nas sessões longas, o [serviço de mídia do webOS](../../src/video.c#L2473) re
 Na C9 os registros da sonda nativa indicaram zero bytes e total desconhecido nas 14 aberturas curtas de Sintel e nas quatro longas que chegaram ao filme. No [extrato](play-21-aparelhos/lg-inicio.csv), cada rodada aparece uma vez. A conferência relaciona a sequência dos registros de sonda à versão e à duração exata de `loadCompleted`, sem somar linhas repetidas da mesma tentativa. Os intervalos medidos nas quatro longas ficaram entre 480 e 560 ms. A [instrumentação do buffer](../../src/moviebuffer.c) agora separa espera, cancelamento, encerramento e descarte. Ela foi validada na [VM](play-21-aparelhos/lg-sonda-ibm.csv) e no [comparativo de arquiteturas](play-21-aparelhos/lg-sonda-arquiteturas-ibm.csv). O daemon ARMv7 passou em 25 casos e o controle AArch64 em outros 25. Com três conexões, zero bytes apareceu tanto em recusas de poucos milissegundos como em tempos esgotados perto de 507 ms. Dez respostas válidas demoraram cerca de 326 ms. Baixar o limite para 300 ms teria descartado todas as dez.
 
 Uma [experiência isolada de HTTP 206](play-webos-sonda-206.md) antecipou a recusa de uma resposta que já declarava um intervalo incompatível. Em [192 execuções](play-21-aparelhos/moviebuffer_206.csv), o ganho mediano foi 503 ms no caso de faixa deslocada com corpo atrasado em um segundo. As respostas válidas, incluindo as que chegaram após 430 ms, foram aceitas. A implementação experimental ficou restrita ao teste. A C9 ficou indisponível antes de receber o novo diagnóstico. A causa original permanece desconhecida. Para a repetição, manter a mesma mídia, servidor e trilhas, alternar a ordem dos binários e acompanhar pelo menos 60 s. Os perfis de vídeo publicados pela LG para [webOS 4.0](https://webostv.developer.lge.com/develop/specifications/video-audio-40) e [webOS 4.5](https://webostv.developer.lge.com/develop/specifications/video-audio-45) são referências por família. A reprodução observada na C9 não garante o mesmo resultado em outros modelos.
+
+### A ficha pode evitar a segunda sonda na LG?
+
+A [verificação da ficha](../../src/streams.c#L2419) pode pedir apenas 64 bytes e descartar o corpo. Já a [abertura do buffer nativo](../../src/dts/dts_engine.c#L2057) precisa de uma faixa de 256 bytes e do tamanho do arquivo. Uma playlist que começa após o byte 88 mostra por que os primeiros 64 não bastam. Um endereço igual também pode apontar para uma representação nova.
+
+Na [prova isolada da IBM](../../tools/play-lab/webos-preparo/README.md), B substituiu um pedido de preparação já autorizado por uma leitura de 256 bytes, preservada para uso único. Cada lado fez 24 pedidos antes do Play. A exigiu outras 24 sondas no clique e B nenhuma. Nas [seis repetições com 90 ms de atraso](../../tools/play-lab/webos-preparo/medicoes.csv), a duração mediana do retorno do cache passou de 91,73 para 0,47 ms. Com atraso de 620 ms, o preparo custou 625,31 ms em A e 626,76 ms em B. A excedeu o prazo no clique e recorreu à leitura direta simulada. As 45 leituras de 64 KiB conferiram byte a byte. As 12 tentativas com playlist não usaram o cache de filme.
+
+O arquivo de teste tinha conteúdo imutável conhecido e o clique veio após o preparo. A versão atual não conserva os dados nem comprova as mesmas condições. A prova acrescentou 192 bytes ao pedido anterior, sem iniciar nova busca. Não há resultado de tempo até a imagem na LG. Restringir o experimento a conteúdo com identidade garantida, manter a sonda em caso de dúvida e medir o custo quando o clique vier antes do preparo.
 
 ## Samsung Tizen com TPK nativo
 

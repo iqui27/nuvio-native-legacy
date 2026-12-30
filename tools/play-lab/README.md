@@ -22,7 +22,11 @@ O [controle de 4K na TCL](mkv-4k/tv/README.md) separa arquivo local, HTTP no apa
 
 Quando não há preparo anterior, o [ensaio de salto do extrator](promocao-android/matroska/salto/README.md) compara reabrir a mídia e conservar uma conexão enquanto o leitor busca o índice. O [modelo de reserva 4K](reserva-4k/README.md) usa os prazos de cada pacote para estimar quanto precisa chegar antes da reprodução.
 
+A [simulação do preparo webOS](webos-preparo/README.md) mede a reutilização de 256 bytes em um arquivo de identidade conhecida. A prova só vale depois de concluída a verificação na ficha.
+
 A [matriz de prioridade](prioridade/README.md) compara antecipação e coleta completa em 24.192 combinações. Os [controles de retomada](retomada-qualidade/README.md) verificam qual link chega ao player quando uma fonte 4K falha. Ambos usam as rotinas de seleção de produção com respostas sintéticas.
+
+A [retomada temporária de filmes](retomada-qualidade/temporaria/README.md) avaliou a procedência da escolha e a [espera de 150 ms](retomada-qualidade/temporaria/espera150/README.md). Os dados reprovam deixar de verificar a reserva para sondar uma 4K. As variantes só existem nas cópias de laboratório.
 
 O [teste do primeiro bloco](promocao-android/matroska/bloco/README.md) aplica um teto de banda compartilhado pelos pedidos. Mede quando há áudio e vídeo contínuos para 1, 1,5, 2,5 e 5 segundos. Os controles incluem respostas curtas, interrupção da leitura e devolução das quatro conexões.
 
