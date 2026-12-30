@@ -22,6 +22,26 @@ internal open class AccessibleImeField(context: Context) : EditText(context) {
         invalidate()
     }
 
+    private var accessibilityLabel: CharSequence? = null
+
+    // EditText uses hint, not contentDescription, as its accessible label.
+    // Keep the description only while the field is empty so API 24/25 dumps and
+    // services still expose the label without hiding text typed by the user.
+    fun setAccessibilityLabel(label: CharSequence?) {
+        accessibilityLabel = label?.takeIf { it.isNotBlank() }
+        hint = accessibilityLabel
+        updateAccessibilityLabel()
+    }
+
+    override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {
+        super.onTextChanged(text, start, before, count)
+        updateAccessibilityLabel()
+    }
+
+    private fun updateAccessibilityLabel() {
+        contentDescription = if (text.isNullOrEmpty()) accessibilityLabel else null
+    }
+
     private fun updateExposure() {
         val expose = mobile || manager.isEnabled
         alpha = if (expose) 1f else 0f

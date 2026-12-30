@@ -1224,7 +1224,7 @@ class NuvioActivity : SDLActivity() {
     // Chamado pelo C (android_st_teclado). Nao bloqueia.
     // `pedido` = max | tipo << 16 (tipo: 0 texto, 1 e-mail, 2 senha; ST_IME_* em
     // src/sistexto.h). Senha: teclado sem sugestao e sem aprender o texto.
-    fun abrirTeclado(inicial: String, pedido: Int): Boolean {
+    fun abrirTeclado(inicial: String, pedido: Int, rotulo: String): Boolean {
         val max = pedido and 0xFFFF
         val tipo = (pedido ushr 16) and 0xFF
         runOnUiThread {
@@ -1241,6 +1241,7 @@ class NuvioActivity : SDLActivity() {
             val flags = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
             c.imeOptions = (if (tipo == 1) EditorInfo.IME_ACTION_NEXT else EditorInfo.IME_ACTION_DONE) or flags
             c.filters = arrayOf(InputFilter.LengthFilter(if (max > 0) max else 400))
+            c.setAccessibilityLabel(rotulo)
             c.setText(inicial)
             c.setSelection(c.text.length)
             ignorarMudanca = false

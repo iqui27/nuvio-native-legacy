@@ -417,8 +417,25 @@ static int chamaBool(const char *nome, const char *assin, const char *s, int i, 
   return ok;
 }
 
-int android_st_teclado(const char *inicial, int max) {
-  return chamaBool("abrirTeclado", "(Ljava/lang/String;I)Z", inicial ? inicial : "", max, 1);
+int android_st_teclado(const char *inicial, int max, const char *rotulo) {
+  JNIEnv *env = (JNIEnv *)SDL_AndroidGetJNIEnv();
+  jobject act = (jobject)SDL_AndroidGetActivity();
+  jclass cls;
+  jmethodID m;
+  jstring js = NULL, jr = NULL;
+  int ok = 0;
+  if (!env || !act) return 0;
+  cls = (*env)->GetObjectClass(env, act);
+  m = cls ? (*env)->GetMethodID(env, cls, "abrirTeclado", "(Ljava/lang/String;Ljava/lang/String;I)Z") : NULL;
+  js = (*env)->NewStringUTF(env, inicial ? inicial : "");
+  jr = (*env)->NewStringUTF(env, rotulo ? rotulo : "");
+  if (m && js && jr) ok = (*env)->CallBooleanMethod(env, act, m, js, jr, (jint)max) ? 1 : 0;
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = 0; }
+  if (js) (*env)->DeleteLocalRef(env, js);
+  if (jr) (*env)->DeleteLocalRef(env, jr);
+  if (cls) (*env)->DeleteLocalRef(env, cls);
+  (*env)->DeleteLocalRef(env, act);
+  return ok;
 }
 int android_st_ditar(const char *idioma) {
   return chamaBool("ditar", "(Ljava/lang/String;)Z", idioma ? idioma : "", 0, 0);

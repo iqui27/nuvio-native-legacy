@@ -82,6 +82,14 @@ class AccessibleImeFieldTest {
         val password = field.createAccessibilityNodeInfo()
         assertTrue(password.isPassword)
         assertNull(password.contentDescription)
+        field.setAccessibilityLabel("Nome do perfil")
+        assertEquals("Nome do perfil", field.hint)
+        assertNull(field.createAccessibilityNodeInfo().contentDescription)
+        field.setText("")
+        assertEquals("Nome do perfil", field.createAccessibilityNodeInfo().contentDescription)
+        field.setAccessibilityLabel("")
+        assertNull(field.hint)
+        assertNull(field.createAccessibilityNodeInfo().contentDescription)
         field.visibility = View.GONE
         assertFalse(field.createAccessibilityNodeInfo().isVisibleToUser)
     }
