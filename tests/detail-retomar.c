@@ -79,6 +79,17 @@ int main(void) {
   assert(!detail_retomar_explicito() && detail_pediu_reproduzir());
   ficha("movie", 90); curto();
   assert(!detail_retomar_explicito() && detail_pediu_reproduzir());
+  // A ficha pode ter recebido progresso antes do tipo ou dos episodios.
+  const char *incertos[] = {"anime", "", "show"};
+  for (int i = 0; i < 3; ++i) {
+    ficha(incertos[i], 40); curto();
+    assert(!detail_retomar_explicito() && detail_pedido_usuario_pendente());
+    assert(detail_pediu_reproduzir() && !detail_pediu_reproduzir());
+    ficha(incertos[i], 40); curto();
+    assert(detail_pediu_reproduzir()); // consumo direto, sem consultar a intencao
+  }
+  ficha("movie", 20); armarPrimario(); strcpy(tituloTeste.tipo, "anime"); pedirPlayPrimario();
+  descartado(); // uma retomada conhecida que perdeu o alvo nao vira Play comum
   ficha("movie", 0); armarPrimario(); tituloTeste.progresso = 30; pedirPlayPrimario();
   assert(!detail_retomar_explicito() && detail_pediu_reproduzir()); // Play comum continua valendo
   ficha("movie", 20); curto(); strcpy(tituloTeste.tipo, "series");

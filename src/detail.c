@@ -4778,7 +4778,10 @@ static int pedidoReproducaoAtual(void);
 static void armarPrimario(void) {
   NvPerfilSessao perfil = nv_perfil_sessao_ler();
   heroSpecAlvo(&okAlvo);
-  if (okAlvo.tem && temInicio()) {
+  // Progresso sozinho nao identifica o que retomar. Enquanto o tipo ou
+  // episodio nao estiver definido, conservar o Play comum do primeiro OK.
+  if (okAlvo.tem && (!strcmp(okAlvo.tipo, "movie") ||
+      (maisEhSerie(okAlvo.tipo) && okAlvo.temEp)) && temInicio()) {
     okAlvo.cicloRetomar = detail_ciclo();
     okAlvo.perfilRetomar = perfil;
   }
