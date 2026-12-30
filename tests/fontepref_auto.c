@@ -56,6 +56,43 @@ static int arquivoExiste(const char *dir, const char *nome) {
   return f != NULL;
 }
 
+// A temporada inteira pode compartilhar o mesmo grupo e a mesma qualidade.
+// A escolha de Próximo deve desconsiderar o vizinho antes de desempatar.
+static void proximoNoGrupo(Stream *v) {
+  const char *alvo = "tt3000001:1:2";
+  const char *incertos[] = {"Serie.S01E01-E02.mkv", "Serie.S01E01E02.mkv",
+                            "Serie.S01E01/Serie.1x02.mkv", "Serie - 03.mkv"};
+  for (int i = 0; i < 3; i++) {
+    char url[100];
+    snprintf(url, sizeof url, "https://exemplo.invalido/g/%d.mkv", i + 1);
+    fonteB(&v[i], "Addon", "Addon 2160p", url, 2160, 0, "addon|temporada");
+    v[i].arquivoReal = 1;
+    snprintf(v[i].arquivo, sizeof v[i].arquivo, "Serie.S01E%02d.mkv", i + 1);
+  }
+  fontepref_tocando("tt3000001:1:1", &v[0]);
+  stream_definir_alvo(alvo);
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "Próximo escolhe E2 entre E1 e E3 do mesmo grupo");
+  CONFERE(!stream_grupo_sem_perda(0, 0) && !stream_grupo_sem_perda(2, 1),
+          "nem a preferência comum nem o grupo exato autorizam outro episódio");
+  stream_definir_lista(v, 1);
+  CONFERE(fontepref_binge_tocando(alvo) == -1, "somente E1 disponível não corresponde a E2");
+  stream_definir_alvo("tt3000001");
+  CONFERE(!stream_grupo_sem_perda(0, 1), "um pedido novo não altera o alvo da lista atual");
+  stream_definir_lista(v, 1);
+  CONFERE(stream_grupo_sem_perda(0, 1), "um filme não exige número de episódio");
+  stream_definir_alvo(alvo);
+  v[0].arquivoReal = 0;
+  stream_definir_lista(v, 1);
+  CONFERE(stream_grupo_sem_perda(0, 1), "o nome do pacote não prova divergência");
+  v[0].arquivoReal = 1;
+  for (size_t i = 0; i < sizeof incertos / sizeof *incertos; i++) {
+    snprintf(v[0].arquivo, sizeof v[0].arquivo, "%s", incertos[i]);
+    stream_definir_lista(v, 1);
+    CONFERE(stream_grupo_sem_perda(0, 1), "sem contradição no arquivo %s", incertos[i]);
+  }
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
   Stream v[4], tocou;
@@ -181,6 +218,8 @@ int main(void) {
       for (p = linha; *p; p++) if (*p == '\t') campos++;
       CONFERE(campos == 9, "ten fields, tier (SeaDex/Remux T1) last (%d tabs)", campos);
       fclose(f); } }
+
+  proximoNoGrupo(v);
 
   // ---- sair da conta apaga tambem a automatica
   fontepref_esquecer();
