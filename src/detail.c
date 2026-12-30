@@ -146,6 +146,9 @@ __attribute__((weak)) int juntosui_cobre_ilha(void) { return 0; }
 #include "dethero.h"
 #include "logotitulo.h"
 #include "okgesto.h"
+#ifdef NV_TPK
+#include "tpkteclas.h"
+#endif
 #include "video.h"
 #include "faroldetalhe.h"
 #include "proximo.h"
@@ -494,6 +497,9 @@ static char pedAssistidoTipo[16];  // o tipo do titulo do pedido (com o id)
 static int  pedAssistidoIntencao = -1;
 static int  pedDoInicio = 0;         // botao "Reproduzir desde o inicio"
 static Uint32 okDesceEm = 0;
+#ifdef NV_TPK
+static TpkInicioOk okPrimarioTpk;
+#endif
 // O GESTO DE OK E DE UMA TECLA FISICA E DE UMA ACAO (okgesto.h): o .tpk manda
 // Return, KP_Enter e Select como SDLK_RETURN com o scancode da tecla. So o
 // KEYUP da MESMA tecla conclui; no hero [spec] vale a acao armada no KEYDOWN,
@@ -512,7 +518,12 @@ typedef struct {
 } HeroAlvo;
 static HeroAlvo okAlvo, pedRetomarAlvo;
 static int okBloqueadoEntrada;
-static void okLimpar(void) { okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; okBloqueadoEntrada = 0; }
+static void okLimpar(void) {
+  okDesceEm = 0u; okTecla = 0; okAcaoArmada = -1; okAlvo.tem = 0; okBloqueadoEntrada = 0;
+#ifdef NV_TPK
+  okPrimarioTpk = (TpkInicioOk){0};
+#endif
+}
 static float pg = 0.0f;              // 0..1: hero -> pagina rolada
 static float palcoRespirarShot = 0.0f; // NV_SHOT_HOOKS: o deslocamento da respiracao do palco no ultimo quadro
 static float alvoPg = 0.0f;         // destino do pg (detail_transicao)
@@ -5231,8 +5242,12 @@ static void detail_evento_(const SDL_Event *e) {
       okBloqueadoEntrada = heroSpecAtivo() && rolagemTransitando();
       okAcaoArmada = nivel == 0 && heroSpecAtivo() && !focoVersao && focoServidor < 0 && !focoAmigos &&
                      !faroldetalhe_focado() ? acaoEm(botao) : -1;
-      if (focoPrimario()) armarPrimario();
-      else if (okAcaoArmada >= 0) heroSpecAlvo(&okAlvo);
+      if (focoPrimario()) {
+#ifdef NV_TPK
+        okPrimarioTpk = tpkteclas_inicio_ok(e, okDesceEm, ponteiro_ok_longo());
+#endif
+        armarPrimario();
+      } else if (okAcaoArmada >= 0) heroSpecAlvo(&okAlvo);
       else okAlvo.tem = 0;
     }
     return;
@@ -5259,6 +5274,9 @@ static void detail_evento_(const SDL_Event *e) {
       return;
     }
     dur = ponteiro_ok_longo() ? NV_HOLD_MS : SDL_GetTicks() - okDesceEm;
+#ifdef NV_TPK
+    TpkInicioOk inicioPrimario = okPrimarioTpk;
+#endif
     // Solto o OK, "Solte para abrir opcoes" sai ja: os 400 ms do vencimento dela
     // passavam por cima da folha de Fontes abrindo.
     if (dur >= 150u) ilha_atividade("", -1.0f);
@@ -5330,6 +5348,9 @@ static void detail_evento_(const SDL_Event *e) {
         const CatItem *ci = cat_item(idx);
         int total = 0, vistos = 0;
         extras_progresso_serie(&vistos, &total);
+#ifdef NV_TPK
+        dur = tpkteclas_duracao_ok(inicioPrimario, e, SDL_GetTicks(), ponteiro_ok_longo(), dur);
+#endif
         if (heroSpecAtivo() ? det_ok_soltar(1, dur, NV_HOLD_MS) == DET_OK_FONTES : dur >= NV_HOLD_MS)
           pedFontes = 1;
         else if (ci && ehSerie() && rewatch_ativa(ci->imdb) &&
