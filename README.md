@@ -17,7 +17,7 @@ I wanted Nuvio on my 2019 LG OLED (C9, webOS 4) and the web app was too heavy
 for it. So I rewrote the TV client in C, on top of SDL2 and GLES2, talking to
 the TV's own video pipeline. On the C9 the home screen runs at **60 fps with
 zero janks**. The same code also runs **natively on Samsung Tizen** (TVs from
-2018 on), builds for Samsung as WebAssembly, and there's an experimental
+2018 on) as `.tpk` packages, and there's an experimental
 **Hisense VIDAA** build.
 
 This is an **unofficial fork**. It's not affiliated with NuvioMedia, and all the
@@ -53,12 +53,13 @@ Developer Mode (`ares-install`) works too; the steps are in [INSTALL.md](INSTALL
 
 ### Samsung Tizen
 
-Two builds, both on every release. Install either with
+Use the native `.tpk` for your Tizen version; the WebAssembly `.wgt` is
+discontinued. Install it with
 [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung), which signs the
 package for your TV's DUID (packages ship **unsigned** on purpose: a
 distributor certificate would lock the install to a fixed list of TVs).
 
-#### Native `.tpk` (recommended if your TV is listed)
+#### Native `.tpk` (recommended)
 
 The same C app as on LG, running directly on the TV (OpenGL ES, no web engine
 underneath). Pick the file for your TV:
@@ -115,10 +116,10 @@ Not sure which Tizen you have? Apps2Samsung shows it when it connects.
 
 #### Search microphone
 
-In the native `.tpk` (Tizen 6+) and `.wgt`, the microphone button in Search and
+In the native `.tpk` (Tizen 6+), the microphone button in Search and
 Spotlight opens the Samsung keyboard. Press the microphone on the remote to
-dictate; Done submits the text and Back cancels. Typing uses the TV keyboard
-in `.wgt` and Nuvio's keyboard in `.tpk`. Settings › Home screen › More options
+dictate; Done submits the text and Back cancels. Typing uses Nuvio's
+keyboard. Settings › Home screen › More options
 › Sidebar › **Mic button in search** offers Automatic, On and Off. Recognition is handled by Samsung's
 keyboard, not by an audio upload implemented in Nuvio.
 
@@ -128,12 +129,11 @@ the native-library-only updater cannot add the new .NET host code. Tizen 4–5
 still require validation on real Samsung TVs; see the
 [implementation notes](docs/plans/microfone-busca.md).
 
-#### WebAssembly `.wgt`
+#### WebAssembly `.wgt` (discontinued)
 
-`NuvioTV-X.Y.Z-tizen.wgt`, for Tizen **5.5 or newer**. The same app compiled to
-WebAssembly, running in the TV's web engine. Samsung doesn't let a web app
-install itself, so here the update card only tells you there's a new version.
-Tizen 4 doesn't run the `.wgt` (#96) — use the native `NuvioTpk40` instead.
+The `.wgt` is permanently discontinued and is no longer a recommended install.
+Older releases may still list a `NuvioTV-X.Y.Z-tizen.wgt` asset; pick the native
+`.tpk` for your Tizen version from the table above instead.
 
 Follow the Samsung work in the
 **[Samsung native project board](https://github.com/users/iqui27/projects/2)**
@@ -164,8 +164,7 @@ HTTPS page, and YouTube trailers only in the single-threaded build.
 | Samsung Tizen 6.5/7 (native .tpk) | Should work (same code as 6.0 and 8/9); few reports yet. |
 | Samsung Tizen 6.0 (native .tpk) | **Works**, confirmed. |
 | Samsung Tizen 4.0/5.0 (native .tpk) | **Works**, confirmed on two 4.0 and two 5.0 sets (2018–2019). |
-| Samsung Tizen 5.5+ (WebAssembly) | **Works**, many users. |
-| Samsung Tizen 4 (WebAssembly) | No (#96) — use the native `.tpk`. |
+| Samsung WebAssembly `.wgt` | Discontinued — use the native `.tpk`. |
 | Hisense VIDAA | Experimental, untested. |
 
 On webOS 3, keep in mind that many of those sets can't decode H.265 or HDR, and
@@ -297,7 +296,7 @@ bash tools/linux.sh --preview  # browse the Linux UI without signing in
 bash tools/arm.sh              # cross-compile for LG in Docker and deploy over ssh
 bash tools/arm.sh --ipk        # also produce the .ipk
 bash tools/tizen.sh            # build the Samsung target (WebAssembly)
-bash tools/tizen-wgt.sh        # package it as an unsigned .wgt
+bash tools/tizen-wgt.sh        # package it as an unsigned .wgt (discontinued)
 bash tools/tpk.sh              # native Samsung: the four .tpk (Docker + .NET 8)
 bash tools/release-samsung.sh  # every Samsung package for a release, checked
 bash tools/hb-repo.sh <ipk> <dir>   # Homebrew Channel repo files for a release
