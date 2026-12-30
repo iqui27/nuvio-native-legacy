@@ -63,7 +63,31 @@ def padding(length):
     raise ValueError("invalid padding")
 
 
+class Original:
+    """Controle com os mesmos pacotes de vídeo e áudio, sem os blocos Void."""
+    echo = False
+
+    def __init__(self, path=SOURCE):
+        self.path = Path(path)
+        self.total = self.path.stat().st_size
+        require(0 < self.total < 90 * 1024**2, "invalid input size")
+
+    def blocks(self, start, stop):
+        require(0 <= start <= stop <= self.total, "invalid range")
+        with self.path.open('rb') as f:
+            f.seek(start)
+            while start < stop:
+                data = f.read(min(len(BUFFER), stop-start))
+                if not data:
+                    raise EOFError("short source")
+                yield data
+                start += len(data)
+
+
 class Fixture:
+    total = TOTAL
+    echo = True
+
     def __init__(self, path=SOURCE):
         self.path = Path(path)
         require(self.path.stat().st_size < 90 * 1024**2, "unexpectedly large input")
