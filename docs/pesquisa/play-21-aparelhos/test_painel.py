@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 19)
+        self.assertEqual(dom.tags["details"], 21)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -70,6 +70,29 @@ class Painel(TestCase):
         self.assertEqual(bloco.count("<td>0 MB</td>"), 4)
         self.assertIn("13,819 s", bloco)
         self.assertIn(bloco, painel.internet())
+
+    def test_espera_e_escolha(self):
+        casos = painel.ler(painel.LAB / "prioridade/resumo.csv")
+        html = painel.prioridade_antecipada(casos)
+        self.assertIn("4.064 de 24.192", html)
+        self.assertIn("<td>20.128</td><td>3.512</td><td>552</td>", html)
+        self.assertEqual(painel.prioridade_antecipada([]), "")
+        for ruins in (casos[:-1], casos + [casos[1]], [dict(casos[0], url="-1")] + casos[1:],
+                      casos[:-1] + [dict(casos[-1], combinacoes="24191", aguardaram="20127")]):
+            with self.assertRaises(ValueError):
+                painel.prioridade_antecipada(ruins)
+
+    def test_link_apos_falha(self):
+        dados = painel.ler(painel.LAB / "retomada-qualidade/resultados.csv")
+        html = painel.retomada_resolucao(dados)
+        self.assertEqual(painel.retomada_resolucao([]), "")
+        self.assertIn("Continuar, sem link</th><td>2</td><td>2160p</td><td>Sim</td><td>2160p", html)
+        self.assertIn("Player e sonda falharam, 4K com novo token</th><td>1</td><td>1080p</td>", html)
+        self.assertIn("outra 4K disponível</th><td>2</td><td>2160p</td><td>Não</td><td>1080p", html)
+        for ruins in (dados[:-1], dados + [dados[0]], [dict(dados[0], worker="0")] + dados[1:],
+                      [dict(r, url_final_p="0") for r in dados]):
+            with self.assertRaises(ValueError):
+                painel.retomada_resolucao(ruins)
 
     def test_faixas(self):
         a = painel.ler(painel.FAIXAS / "escolhas_android.csv")

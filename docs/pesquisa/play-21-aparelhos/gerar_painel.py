@@ -10,7 +10,8 @@ from pathlib import Path
 from statistics import median
 
 ROOT = Path(__file__).resolve().parent
-FAIXAS = ROOT.parents[2] / "tools/play-lab/faixas"
+LAB = ROOT.parents[2] / "tools/play-lab"
+FAIXAS = LAB / "faixas"
 TCL = {"A": "original_final", "G": "reparo_completo"}
 GESTOS = {"E": ("Pela ficha", "ficha"), "Q": ("Volta rápida", "volta"), "W": ("Após a espera", "espera")}
 CENARIOS = {
@@ -1096,6 +1097,71 @@ def playlist_hls(dados):
                     'Uma transferência já iniciada ainda pode terminar.</p>')
 
 
+def prioridade_antecipada(dados):
+    """Resume os dois caminhos conferidos por combinação sem duplicar a amostra."""
+    titulos = {"addons": "Por complemento", "provedores": "Por serviço", "ambos": "Ambos",
+               "invertida": "Ordem invertida", "terceiro": "Terceiro serviço", "quarto": "Quarto serviço",
+               "total": "Total"}
+    if not dados:
+        return ""
+    if Counter(r["politica"] for r in dados) != Counter(titulos.keys()):
+        raise ValueError("Políticas de antecipação incompletas ou repetidas")
+    campos = ("combinacoes", "antecipadas", "aguardaram", "hash", "url")
+    blocos = {r["politica"]: [int(r[k]) for k in campos] for r in dados}
+    linhas = []
+    for nome, titulo in titulos.items():
+        n, antes, depois, por_hash, url = blocos[nome]
+        if min(blocos[nome]) < 0 or n != antes + depois or antes != por_hash + url:
+            raise ValueError("Resumo de antecipação inconsistente")
+        linhas.append((titulo, *(f"{x:,}".replace(",", ".") for x in blocos[nome])))
+    if any(blocos["total"][i] != sum(b[i] for k, b in blocos.items() if k != "total")
+           for i in range(len(campos))):
+        raise ValueError("Contagem de antecipação divergente")
+    return (f'<p>A decisão saiu antes da última resposta em <strong>{linhas[-1][2]} de {linhas[-1][1]} '
+            'combinações</strong>. Nessas liberações, a escolha coincidiu com a lista completa tanto no Play '
+            'direto quanto na ficha. As combinações são sintéticas. A proporção não estima a frequência no catálogo.</p>'
+            + detalhes("Ver as regras de prioridade testadas",
+                       tabela("Seleção no código de produção com respostas simuladas",
+                              ["Regra", "Casos", "Antecipou", "Esperou", "Com hash", "URL direta"], linhas)))
+
+
+def retomada_resolucao(dados):
+    condicoes = {
+        "normal": "Play na ficha, sem link",
+        "continuar": "Continuar, sem link",
+        "guardada": "Último link em 1080p",
+        "manual": "Escolha manual e link em 1080p",
+        "manual_sem_link": "Escolha manual sem link salvo",
+        "falha": "Erro em 4K, alternativa 4K em outro caminho",
+        "sonda": "Só a sonda falhou, 4K com novo token",
+        "token": "Player e sonda falharam, 4K com novo token",
+        "apos_token": "Retomada após a falha, outra 4K disponível",
+    }
+    if not dados:
+        return ""
+    chaves = Counter((r["prioridade"], r["caso"]) for r in dados)
+    if chaves != Counter((p, c) for c in condicoes for p in ("maxima", "equilibrio")):
+        raise ValueError("Controles de retomada incompletos ou repetidos")
+    linhas = []
+    for nome, descricao in condicoes.items():
+        pares = [r for r in dados if r["caso"] == nome]
+        if any(pares[0][k] != pares[1][k] for k in pares[0] if k != "prioridade"):
+            raise ValueError("Divergência entre os modos, separar a apresentação dos resultados")
+        r = pares[0]
+        if (r["preferencia_manual"] != str(int(nome.startswith("manual")))
+                or r["worker"] not in ("0", "1") or r["url_final_p"] not in ("1080", "2160")
+                or r["ranking_apos"] not in ("1080", "2160") or r["aptas_apos"] not in ("1", "2")):
+            raise ValueError("Resultado de retomada inválido")
+        linhas.append((descricao, r["aptas_apos"], r["ranking_apos"] + "p",
+                       "Sim" if r["worker"] == "1" else "Não", r["url_final_p"] + "p"))
+    return detalhes("Ver as nove situações de retomada e escolha manual",
+                    tabela("Mesma decisão nos modos Equilíbrio e Qualidade máxima",
+                           ["Cenário", "Fontes aptas", "Seleção sem preferência", "Usou verificador", "Link entregue"], linhas)
+                    + '<p class="note">Cada situação foi repetida cinco vezes nos dois modos. A lista já estava '
+                      'carregada. A coluna de seleção mostra o resultado do classificador sem a preferência. '
+                      'O teste termina ao entregar a URL ao player simulado.</p>')
+
+
 def reservas(casos, filas):
     # O ensaio mede a decisão de trocar, sem abrir um vídeo. Um campo de
     # perda vazio identifica uma recusa e nunca entra como troca bem-sucedida.
@@ -1253,6 +1319,10 @@ def gerar():
 <div class="kicker">Laboratório · IBM com Linux ARM64</div>
 <div class="heading"><h2 id="reservas-titulo">Escolha e troca de fonte</h2><span>Vídeo sob demanda</span></div>
 {primeira_fonte(ler("ibm-integracao.csv"))}
+{prioridade_antecipada(ler(LAB / "prioridade/resumo.csv"))}
+<h3>Quando o 1080p fica salvo depois de um erro em 4K</h3>
+<p>Ao retomar o mesmo filme, o último link de 1080p pôde vencer outra 4K apta. O atalho pulou o verificador mesmo sem escolha manual. O teste usou uma lista sintética. Falta saber quais fontes estavam disponíveis na TCL.</p>
+{retomada_resolucao(ler(LAB / "retomada-qualidade/resultados.csv"))}
 <h3>Quando a primeira fonte demora a responder</h3>
 <p>Uma fonte sem sinal pode ganhar uma reserva aos 15 segundos. Para isso, o app precisa confirmar a qualidade antes da troca. Com os dados incompletos da primeira série, nenhuma das 48 aberturas da candidata recebeu o prazo curto.</p>
 {reservas(ler("vod-matriz-casos.csv"), ler("vod-matriz-filas.csv"))}
