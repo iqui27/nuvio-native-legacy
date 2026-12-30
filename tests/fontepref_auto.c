@@ -73,23 +73,23 @@ static void proximoNoGrupo(Stream *v) {
   stream_definir_alvo(alvo);
   stream_definir_lista(v, 3);
   CONFERE(fontepref_binge_tocando(alvo) == 1, "Próximo escolhe E2 entre E1 e E3 do mesmo grupo");
-  CONFERE(!stream_grupo_sem_perda(0, 0) && !stream_grupo_sem_perda(2, 1),
+  CONFERE(!stream_grupo_sem_perda(0, 0, NULL) && !stream_grupo_sem_perda(2, 1, NULL),
           "nem a preferência comum nem o grupo exato autorizam outro episódio");
   stream_definir_lista(v, 1);
   CONFERE(fontepref_binge_tocando(alvo) == -1, "somente E1 disponível não corresponde a E2");
   stream_definir_alvo("tt3000001");
-  CONFERE(!stream_grupo_sem_perda(0, 1), "um pedido novo não altera o alvo da lista atual");
+  CONFERE(!stream_grupo_sem_perda(0, 1, NULL), "um pedido novo não altera o alvo da lista atual");
   stream_definir_lista(v, 1);
-  CONFERE(stream_grupo_sem_perda(0, 1), "um filme não exige número de episódio");
+  CONFERE(stream_grupo_sem_perda(0, 1, NULL), "um filme não exige número de episódio");
   stream_definir_alvo(alvo);
   v[0].arquivoReal = 0;
   stream_definir_lista(v, 1);
-  CONFERE(stream_grupo_sem_perda(0, 1), "o nome do pacote não prova divergência");
+  CONFERE(stream_grupo_sem_perda(0, 1, NULL), "o nome do pacote não prova divergência");
   v[0].arquivoReal = 1;
   for (size_t i = 0; i < sizeof incertos / sizeof *incertos; i++) {
     snprintf(v[0].arquivo, sizeof v[0].arquivo, "%s", incertos[i]);
     stream_definir_lista(v, 1);
-    CONFERE(stream_grupo_sem_perda(0, 1), "sem contradição no arquivo %s", incertos[i]);
+    CONFERE(stream_grupo_sem_perda(0, 1, NULL), "sem contradição no arquivo %s", incertos[i]);
   }
 }
 
@@ -195,7 +195,8 @@ int main(void) {
   v[1].mp4 = 0; snprintf(v[1].url, sizeof v[1].url, "https://exemplo.invalido/x/2.mkv");
   stream_definir_lista(v, n);
   k = fontepref_escolher("tt3000007:1:2");
-#if !defined(NV_ANDROID) && !defined(NV_TPK) && !defined(__EMSCRIPTEN__) && !defined(NV_LINUX_DESKTOP)
+#if (defined(NV_STREAMS_LG) && NV_STREAMS_LG) || (!defined(NV_STREAMS_LG) && \
+     !defined(NV_ANDROID) && !defined(NV_TPK) && !defined(__EMSCRIPTEN__) && !defined(NV_LINUX_DESKTOP))
   CONFERE(k == -1, "LG: o grupo X em MKV nao passa na frente do MP4 da faixa (%d)", k);
 #else
   CONFERE(k == 1, "fora da LG o grupo X em MKV vale (%d)", k);

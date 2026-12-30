@@ -5262,7 +5262,7 @@ int stream_verificar_proxima_vod(int atualIdx, int tentativas, int *conferidas) 
 // pode tocar (excluida, aviso do addon, barrada pelas regras do dono), a regra
 // do MP4 da LG na mesma resolucao e, na MESMA resolucao, uma release com
 // evidencia claramente menor (a regra do Code Geass, abaixo).
-int stream_grupo_sem_perda(int i, int forte) {
+int stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref) {
   int a, gi;
   if (i < 0 || i >= n || automaticaExcluida(i) || ehInformativa(&lista[i])) return 0;
   // O grupo pode reunir a temporada toda. Descarte outro episódio antes
@@ -5277,7 +5277,11 @@ int stream_grupo_sem_perda(int i, int forte) {
   // No grupo exato, só a preferência da LG por MP4 pode vetar o par
   // daqui em diante. Evite repontuar a lista inteira para cada candidato.
   if (forte && (!lgMp4Primeiro() || stream_e_mp4(&lista[i]))) return 1;
-  a = automaticoCom(1);
+  if (ref && ref->calculada && ref->geracao == listaGeracao) a = ref->indice;
+  else {
+    a = automaticoCom(1);
+    if (ref) *ref = (StreamGrupoReferencia){1, a, listaGeracao};
+  }
   if (a < 0 || a == i) return 1;
   if (lgMp4Primeiro() && lista[i].altura == lista[a].altura &&
       stream_e_mp4(&lista[a]) && !stream_e_mp4(&lista[i])) return 0;

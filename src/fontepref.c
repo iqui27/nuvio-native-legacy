@@ -1184,7 +1184,7 @@ static int melhorAuto(const AutoPref *a, int total, const Stream *(*item)(int, v
   return melhor;
 }
 
-static int semPerdaGlobal(int i, int forte, void *ctx) { (void)ctx; return stream_grupo_sem_perda(i, forte); }
+static int semPerdaGlobal(int i, int forte, void *ctx) { return stream_grupo_sem_perda(i, forte, ctx); }
 
 // Lado de leitura: ver melhorAuto.
 static int escolherAuto(const char *id) {
@@ -1195,7 +1195,8 @@ static int escolherAuto(const char *id) {
   fontepref_id_base(id, base, sizeof base);
   k = autoAchar(base);
   if (!autoUsavel(k)) return -1;
-  melhor = melhorAuto(&tabAuto[k], stream_n(), itemGlobal, NULL, semPerdaGlobal, NULL, &como);
+  StreamGrupoReferencia ref = {0};
+  melhor = melhorAuto(&tabAuto[k], stream_n(), itemGlobal, NULL, semPerdaGlobal, &ref, &como);
   // Logged when the answer changes, not on every repeat of the same pick.
   { static char ultBase[24]; static int ultMelhor = -2;
     if (melhor >= 0 && (melhor != ultMelhor || strcmp(ultBase, base))) {
@@ -1322,7 +1323,8 @@ static int bingeTocando(const char *id, int total, const Stream *(*item)(int, vo
 }
 
 int fontepref_binge_tocando(const char *id) {
-  int i = bingeTocando(id, stream_n(), itemGlobal, NULL, semPerdaGlobal, NULL);
+  StreamGrupoReferencia ref = {0};
+  int i = bingeTocando(id, stream_n(), itemGlobal, NULL, semPerdaGlobal, &ref);
   if (i >= 0) { printf("[fonte] next: matched playing bingeGroup/release, posicao %d\n", i); fflush(stdout); }
   return i;
 }

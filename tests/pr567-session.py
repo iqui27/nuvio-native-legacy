@@ -18,7 +18,10 @@ static int season, episode, recorded, aguardandoFonte;
 static double position = 3.0;
 int stream_n(void) { return 1; }
 const Stream *stream_item(int i) { return i == 0 ? &source : NULL; }
-int stream_grupo_sem_perda(int i, int forte) { (void)i; (void)forte; return 1; }
+int stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref) {
+  (void)i; (void)forte; (void)ref; return 1;
+}
+int stream_e_mp4(const Stream *s) { return s->mp4; }
 char *dados_ler(const char *n) { (void)n; return NULL; }
 int dados_gravar(const char *n, const char *v) { (void)n; (void)v; return 1; }
 int dados_apagar(const char *n) { (void)n; return 1; }
