@@ -46,9 +46,8 @@ internal class HttpPreparo(
         // ProgressiveMediaPeriod 1.8.0 inclui este pedido até em VOD.
         // Não aceitar cabeçalhos de outros pedidos nem ampliar esta exceção
         // para rádios, faixas, outras extensões ou chaves de cache.
-        fun pedidoMkv(s: DataSpec, disponivel: Long, length: Int): Boolean {
-            if (length != 4 || s.position != 0L || s.uriPositionOffset != 0L ||
-                s.length != C.LENGTH_UNSET.toLong() || s.key != null || disponivel <= 1_048_576L ||
+        private fun arquivoMkv(s: DataSpec): Boolean {
+            if (s.uriPositionOffset != 0L || s.length != C.LENGTH_UNSET.toLong() || s.key != null ||
                 s.httpMethod != DataSpec.HTTP_METHOD_GET || s.httpBody != null || s.customData != null ||
                 s.uri.path?.endsWith(".mkv", ignoreCase = true) != true) return false
             val campos = s.httpRequestHeaders
@@ -57,6 +56,15 @@ internal class HttpPreparo(
             return s.flags == flags && campos.size == 1 &&
                 campos[IcyHeaders.REQUEST_HEADER_ENABLE_METADATA_NAME] == IcyHeaders.REQUEST_HEADER_ENABLE_METADATA_VALUE
         }
+
+        fun pedidoMkv(s: DataSpec, disponivel: Long, length: Int) =
+            length == 4 && s.position == 0L && disponivel > 1_048_576L && arquivoMkv(s)
+
+        // Na cauda, o leitor paralelo precisa do tamanho antes de pedir 1 MiB.
+        // A única informação repassada é o total do 206 da mesma URL.
+        fun fimMkv(s: DataSpec, disponivel: Long) =
+            s.position >= 1_048_576L && disponivel in 1L..1_048_576L &&
+                s.httpRequestHeaders.isNotEmpty() && arquivoMkv(s)
     }
 
     private fun total(http: HttpDataSource, s: DataSpec, disponivel: Long): Long {
@@ -68,12 +76,13 @@ internal class HttpPreparo(
         fun campo(nome: String) = campos.entries.firstOrNull { it.key.equals(nome, true) }?.value
         // A leitura paralela recebe a mídia sem o pedido de metadados ICY.
         // Não misturar representações nem reaproveitar metadados intercalados.
-        if (campos.any { (nome, valores) ->
-                nome.startsWith("icy-", true) || (nome.equals("Vary", true) &&
-                    valores.any { valor -> valor.split(',').any {
-                        it.trim() == "*" || it.trim().equals(IcyHeaders.REQUEST_HEADER_ENABLE_METADATA_NAME, true)
-                    } })
-            }) return -1L
+        for ((nome, valores) in campos) {
+            if (nome.startsWith("icy-", true)) return -1L
+            if (nome.equals("Vary", true)) for (valor in valores) for (item in valor.split(',')) {
+                val chave = item.trim()
+                if (chave == "*" || chave.equals(IcyHeaders.REQUEST_HEADER_ENABLE_METADATA_NAME, true)) return -1L
+            }
+        }
         if (campo("Content-Length")?.singleOrNull()?.toLongOrNull() != disponivel ||
             campo("Transfer-Encoding") != null) return -1L
         val codificacao = campo("Content-Encoding")

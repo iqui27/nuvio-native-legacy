@@ -623,16 +623,22 @@ object NvPlayer {
             // serial se a resposta inteira couber no pedido do próprio leitor.
             private fun aproveitar(s: DataSpec, fonte: DataSource.Factory, length: Int, mkv: Boolean): Boolean {
                 val rede = carga.redeDoPreparo
-                if (lidos != 0L || !primeiraLeituraFicha || !progressivo || fabricaAberta !is HttpPreparo ||
+                if (!primeiraLeituraFicha || !progressivo || fabricaAberta !is HttpPreparo ||
                     fonte !is ParaleloDataSource.Factory || rede <= 0L || rede != redeLivre ||
                     s.httpMethod != DataSpec.HTTP_METHOD_GET ||
-                    s.customData != null || s.httpBody != null || (!mkv && s.httpRequestHeaders.isNotEmpty())) return false
+                    s.customData != null || s.httpBody != null) return false
+                val soTamanho = lidos < disponivel && HttpPreparo.fimMkv(s, disponivel)
+                if (!soTamanho && (lidos != 0L || (!mkv && s.httpRequestHeaders.isNotEmpty()))) return false
                 val resposta = atual as? HttpPreparo.Resposta ?: return false
                 // A continuação usará o destino resolvido. Não associe o
                 // tamanho da URL de entrada a outra URL na troca de leitor.
-                if (disponivel > length && atual?.uri.toString() != s.uri.toString()) return false
+                if ((soTamanho || disponivel > length) && atual?.uri.toString() != s.uri.toString()) return false
                 val total = resposta.totalConfirmado(s, disponivel)
                 if (!fonte.confirmarPreparo(s.uri, total) { rede == redeLivre }) return false
+                // O salto para o índice pode coincidir com o Play. A faixa
+                // validada já informa o EOF. Reabrir no byte lógico pendente,
+                // sem esperar pelo corpo desta resposta ou fazer sondas extras.
+                if (soTamanho) return false
                 ateFim = disponivel <= length
                 return true
             }
