@@ -1,0 +1,8 @@
+revisao,grupo,teste,resultado,retorno,duracao_ms,ambiente,cobertura,comando
+d27c0d818,Pós-play,posplay,passou,0,279754,Compilação Linux com cache local,"Verificar o cartão, a legenda principal e o comando do episódio.",bash tests/posplay.sh
+d27c0d818,Pós-play,posplay_recuo,passou,0,7159,Compilação Linux com cache local,"Respeitar recuo, cancelamento e avanço manual depois dos créditos.",bash tests/posplay_recuo.sh
+d27c0d818,Pós-play,posplay_router675,passou,0,221755,Compilação Linux com cache local,"Revalidar o catálogo, o episódio e a sessão antes de consumir o preparo.",bash tests/posplay_router675.sh
+d27c0d818,Pós-play,video_pausa_lg,passou,0,281342,Compilação Linux com cache local,Exercitar pausa e reconexão do webOS com barramento simulado.,bash tests/video_pausa_lg.sh
+d27c0d818,Pós-play,player_fonte_duracao,passou,0,280621,Compilação Linux com cache local,Verificar duração após troca de fonte no player.,bash tests/player_fonte_duracao.sh
+d27c0d818,Pós-play,player_retido,passou,0,230111,Compilação Linux com cache local,"Verificar reprodução retida, volta e troca de fonte.",bash tests/player_retido.sh
+d27c0d818,Pós-play,player_eof_episodios,passou,0,91399,Compilação Linux com cache local,"Validar fim do episódio, resposta tardia e avanço automático desligado.",bash tests/player_eof_episodios.sh

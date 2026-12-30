@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Confere o painel contra as séries congeladas, sem aparelhos nem bibliotecas externas."""
+
+from collections import Counter, defaultdict
+from html.parser import HTMLParser
+from math import inf
+from unittest import TestCase, main
+
+import gerar_painel as painel
+
+
+class Estrutura(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.ids = []
+        self.alvos = []
+        self.controles = {}
+        self.indesejados = []
+        self.abertos = []
+        self.tags = Counter()
+
+    def handle_starttag(self, tag, atributos):
+        a = dict(atributos)
+        self.tags[tag] += 1
+        if "id" in a:
+            self.ids.append(a["id"])
+        for campo in ("for", "aria-labelledby"):
+            if campo in a:
+                self.alvos.extend(a[campo].split())
+        if a.get("href", "").startswith("#"):
+            self.alvos.append(a["href"][1:])
+        elif "href" in a:
+            self.indesejados.append(a["href"])
+        if "src" in a or tag in {"script", "iframe", "object", "embed", "form"}:
+            self.indesejados.append(tag)
+        if tag == "input":
+            self.controles[a["id"]] = (a["type"], a["name"], "checked" in a)
+        if tag == "details" and "open" in a:
+            self.abertos.append(tag)
+
+
+class Painel(TestCase):
+    def test_html_independente_e_atualizado(self):
+        html = painel.gerar()
+        self.assertEqual(html, (painel.ROOT / "painel.html").read_text(encoding="utf-8"))
+        dom = Estrutura()
+        dom.feed(html)
+        dom.close()
+        self.assertFalse(dom.indesejados)
+        self.assertNotIn("url(", html.lower())
+        self.assertIn("default-src 'none'", html)
+        self.assertEqual(len(dom.ids), len(set(dom.ids)))
+        self.assertFalse(set(dom.alvos) - set(dom.ids))
+        self.assertFalse(dom.abertos)
+        self.assertEqual(dom.tags["details"], dom.tags["summary"])
+        self.assertEqual(dom.tags["details"], 12)
+        self.assertEqual(dom.tags["label"], 5)
+        for n in range(5):
+            chave = f"tcl-{n}"
+            self.assertEqual(dom.controles[chave], ("radio", "tcl", n == 0))
+            self.assertIn(f"#{chave}:checked~.p-{chave}", html)
+            self.assertIn(f'class="view p-{chave}"', html)
+            self.assertIn(f'for="{chave}"', html)
+
+    def test_reserva_4k(self):
+        bloco = painel.reserva_4k()
+        self.assertIn("23 Mb/s</th><td>93,475 MB</td><td>103 MB", bloco)
+        self.assertIn("36 Mb/s</th><td>41,475 MB</td><td>51 MB", bloco)
+        self.assertEqual(bloco.count("<td>0 MB</td>"), 4)
+        self.assertIn("13,819 s", bloco)
+        self.assertIn(bloco, painel.internet())
+
+    def test_primeira_fonte(self):
+        dados = painel.ler("ibm-integracao.csv")
+        pares = defaultdict(dict)
+        for r in dados:
+            self.assertEqual(int(r["bytes_iguais"]), 3840 * 2160 * 3 // 2)
+            self.assertEqual(int(r["ffmpeg_ate_quadro_ms"]),
+                             int(r["ffmpeg_ate_4kib_ms"]) + int(r["restante_yuv_ms"]))
+            par = pares[r["revisao"], r["par"]]
+            self.assertNotIn(r["modo"], par)
+            par[r["modo"]] = r
+        self.assertEqual(len(pares), 15)
+        for par in pares.values():
+            self.assertEqual(set(par), {"completo", "antecipado"})
+            delta = int(par["completo"]["busca_ate_quadro_ms"]) - int(par["antecipado"]["busca_ate_quadro_ms"])
+            for r in par.values():
+                self.assertEqual(delta, int(r["economia_pareada_ms"]))
+        trecho = painel.primeira_fonte(dados)
+        for tempo in ("1,651 s", "3,177 s", "1,505 s"):
+            self.assertIn(tempo, trecho)
+
+    def test_playlist_hls(self):
+        dados = painel.ler("hls-casos.csv")
+        self.assertEqual(len(dados), 12)
+        self.assertEqual([(r["versao"], r["rota"], r["caso"]) for r in dados if r["resultado"] == "falhou"],
+                         [("antes", "addons", "hls_imagem")])
+        bloco = painel.playlist_hls(dados)
+        self.assertIn("Já exibiu imagem</td><td>1</td><td>0</td><td>0", bloco)
+        self.assertEqual(bloco.count("Ainda sem imagem</td><td>1</td><td>1</td><td>1"), 2)
+        self.assertIn("—", painel.playlist_hls(dados[:-1]))
+
+    def test_troca_automatica(self):
+        casos = painel.ler("vod-matriz-casos.csv")
+        filas = painel.ler("vod-matriz-filas.csv")
+        self.assertEqual(sorted(int(r["id"]) for r in casos + filas), list(range(128)))
+        originais = [r for r in casos if r["serie"] == "original"]
+        self.assertEqual((len(casos), len(originais), len(filas)), (96, 48, 32))
+        self.assertEqual(sum(r["base_perda"] == "1" for r in originais), 18)
+        self.assertEqual(sum(r["base_perda"] == "1" and r["base_prazo_ms"] == "15000"
+                             for r in originais), 8)
+        self.assertEqual(sum(r["prazo_ms"] == "15000" for r in originais), 0)
+        for r in casos:
+            self.assertEqual(r["perda"], "0" if r["destino"] else "")
+        esperadas = {int(i): (r["classe"], r["motivo"])
+                     for r in painel.ler("vod-matriz-recusas.csv") for i in r["ids"].split(",")}
+        self.assertEqual(len(esperadas), 46)
+        self.assertEqual(esperadas, {int(r["id"]): (r["classe_recusa"], r["motivo_recusa"])
+                                    for r in casos if not r["destino"]})
+        self.assertEqual(Counter(r["apos_erro_na_mesma_sessao"] for r in casos),
+                         {"": 82, "sem_destino": 12, "fonte_1": 2})
+        self.assertEqual([r["id"] for r in casos if r["apos_erro_na_mesma_sessao"] == "fonte_1"],
+                         ["85", "87"])
+        for r in painel.ler("vod-matriz-prazos.csv"):
+            grupo = [c for c in casos if c["serie"] == r["serie"] and c["prazo_ms"] == r["prazo_ms"]]
+            self.assertEqual((len(grupo), sum(bool(c["destino"]) for c in grupo)),
+                             (int(r["casos"]), int(r["com_destino"])))
+        curtas = [r for r in filas if r["motivo"] == "curta"]
+        self.assertEqual(len(curtas), 16)
+        self.assertTrue(all((r["sondas"], r["destino"], r["estado_c"]) == ("2", "3", "sem_sonda")
+                            for r in curtas))
+        self.assertIn("16 de 16", painel.reservas(casos, filas))
+
+    def test_ausencia_e_formato(self):
+        for v in ("inf", "-1", "NaN", "?", "", None):
+            self.assertIsNone(painel.valor({"t": v}, "t"))
+        self.assertEqual(painel.med([{"t": ""}, {"t": 0}, {"t": 1}], "t"), 0.5)
+        self.assertIsNone(painel.med([], "t"))
+        linha = painel.ler("tcl-aberturas.csv")[0]
+        self.assertTrue(painel.tcl_ok(linha))
+        for campo, valor in (("estado", "sem_quadro_20s"), ("apresentacao_ms", ""),
+                             ("canais", "2"), ("hdr", "hdr10"), ("tamanho", "1280x720")):
+            self.assertFalse(painel.tcl_ok({**linha, campo: valor}))
+
+    def test_cliques_android(self):
+        dados = painel.ler("tcl-aberturas.csv")
+        self.assertEqual(len({r["ensaio"] for r in dados}), 182)
+        self.assertEqual(Counter(r["estado"] for r in dados),
+                         {"ok": 180, "tecla_ambigua": 1, "sem_quadro_20s": 1})
+        self.assertEqual(sum(map(painel.tcl_ok, dados)), 180)
+        pilotos = painel.ler("tcl-pilotos.csv")
+        self.assertEqual((len(pilotos), sum(r["estado"] == "ok" for r in pilotos)), (28, 22))
+        for r in filter(painel.tcl_ok, dados):
+            self.assertAlmostEqual(float(r["segunda_ms"]) - float(r["apresentacao_ms"]),
+                                   float(r["intervalo_ms"]), delta=0.11)
+        for v, total, ok, rapidas in (("A", 27, 25, 8), ("G", 30, 30, 10)):
+            bloco = [r for r in dados if r["serie"] == painel.TCL[v]]
+            validas = list(filter(painel.tcl_ok, bloco))
+            self.assertEqual((len(bloco), len(validas)), (total, ok))
+            self.assertEqual(sum(float(r["apresentacao_ms"]) <= 2000 for r in validas), rapidas)
+        visual = painel.ler("tcl-visual.csv")
+        self.assertEqual(len(visual), 31)
+        self.assertEqual(sum(r["estado_camada"] in ("ok", "sem_sequencia") for r in visual), 22)
+        for r in visual:
+            self.assertTrue(painel.visual_ok(r))
+            self.assertLessEqual(int(r["ultimo_negativo_ms"]), int(r["primeira_cena_ms"]))
+            self.assertLessEqual(int(r["anterior_nitido_ms"]), int(r["cena_nitida_ms"]))
+        texto = painel.destaque(dados, visual)
+        self.assertIn("687 ms antes", texto)
+        self.assertIn("167 ms depois", texto)
+        self.assertNotIn("167 ms", painel.destaque(dados, []))
+        meta = painel.ate_dois_segundos(dados, visual)
+        self.assertIn("<td>0/6</td><td>0/6</td><td>0/3</td><td>0/3</td>", meta)
+        self.assertIn("<td>0/10</td><td>0/12</td><td>—</td><td>—</td>", meta)
+        self.assertIn("<td>8/11</td><td>10/12</td><td>1/2</td><td>3/3</td>", meta)
+        self.assertEqual(Counter(r["resultado"] for r in painel.ler("tcl-sintel.csv")),
+                         {"4k": 6, "queda_1080p": 6, "sem_comparacao": 1})
+
+    def test_contadores_4k(self):
+        midia = {r["arquivo"]: r for r in painel.ler("tcl-midia-local.csv")}
+        for nome in ("hash_video", "hash_audio"):
+            self.assertEqual(midia["avc.mkv"][nome], midia["avc.mp4"][nome])
+        self.assertEqual(int(midia["avc.mkv"]["tamanho"]), 68302716)
+        for arquivo, total, entregues, erros in (("local", 16, 12635, 0), ("loopback", 6, 4735, 0),
+                                                 ("loopback-v3", 6, 3157, 2)):
+            grupos = defaultdict(list)
+            for r in painel.ler(f"tcl-4k-{arquivo}.csv"):
+                grupos[r["n"]].append(r)
+            self.assertEqual(len(grupos), total)
+            fim = [g[-1] for g in grupos.values()]
+            self.assertEqual(sum(r["outcome"] == "error" for r in fim), erros)
+            self.assertEqual(sum(int(r["rendered"]) for r in fim if r["outcome"] == "sample"), entregues)
+            for grupo in grupos.values():
+                ultimo = grupo[-1]
+                if ultimo["outcome"] == "error":
+                    self.assertEqual((arquivo, len(grupo), ultimo["case"]), ("loopback-v3", 1, "default_loop"))
+                    self.assertIsNone(painel.valor(ultimo, "rendered"))
+                    continue
+                self.assertEqual([r["sec"] for r in grupo], ["5", "10", "15", "20", "25", "30", "fim"])
+                for r in grupo:
+                    self.assertEqual((r["width"], r["height"]), ("3840", "2160"))
+                    for k in ("drop_input", "drop_key", "dropped", "stalls", "pauses"):
+                        self.assertEqual(int(r[k]), 0)
+                if arquivo == "loopback":
+                    self.assertEqual(int(ultimo["read_bytes"]), 68303668)
+                    self.assertEqual(ultimo["requests"], ultimo["range206"])
+        logico = painel.ler("tcl-laboratorio-4k.csv")
+        self.assertEqual(len(logico), 48)
+        self.assertIn("<b>0/12</b> tentativas e o corrigido em <b>12/12</b>", painel.laboratorio())
+        for r in logico:
+            erro = {"before_echo_start": "range", "before_echo_direct": "timeout"}
+            esperado = erro.get(r["caso"], "sample") if r["controle"] == "virtual" else "sample"
+            self.assertEqual(r["resultado"], esperado)
+
+    def test_tempo_por_etapa(self):
+        entradas = [r for r in painel.ler("tizen-trials.csv") if r["group"] == "main"]
+        html = painel.fases_tizen(entradas)
+        for tempo in ("5,576 s","2,216 s","5,295 s","5,827 s","4,035 s","0,117 s","3/8"):
+            self.assertIn(tempo, html)
+        self.assertEqual(html.count('class="decompoe"'),4)
+        self.assertFalse(painel.fases_tizen([]))
+        pronta = next(r for r in entradas if r["scenario"] == "E" and r["build"] == "X"
+                      and float(r["ok_high"]) < 2000)
+        incerta = painel.fases_tizen([{**pronta,"ok_high":"2100"}])
+        self.assertIn("<td>0/1</td><td>1</td>",incerta)
+        self.assertFalse(painel.fases_tizen([{**pronta,"ok_prepared":"-1"}]))
+
+    def test_gesto_tizen(self):
+        dados = painel.ler("tizen-gestos/tizen-gestos.csv")
+        html = painel.gesto_tizen(dados)
+        self.assertEqual(len(dados), 56)
+        for s in ("47/48", "48/48", "7/8", "1,033 s", "0,695 s", "G48EH", "G49LC"):
+            self.assertIn(s, html)
+        self.assertNotIn("G28EC", html)
+        self.assertEqual(html.count("7/8"), 2)
+        self.assertEqual(painel.gesto_tizen([]), "")
+        faltou = [{**r, "tela": ""} if r["id"] == "G28EC" else r for r in dados]
+        self.assertIn("46/48", painel.gesto_tizen(faltou))
+
+    def test_relogio_tizen(self):
+        entradas = painel.ler("tizen-gatilho.csv")
+        html = painel.relogio(entradas)
+        self.assertEqual(html, painel.relogio([r for r in entradas if r["group"] == "main"]))
+        for esperado in ("30/32", "7/15", "0/15", "PEr8", "TEr3", "2,505 s", "1,656 s",
+                         "+167 ms", "−149 ms", "5,842 s", "5,688 s", "2,095 s", "2,056 s"):
+            self.assertIn(esperado, html)
+        self.assertNotIn("30/32", painel.relogio([{**r,"quality":"0"} if r["tag"] == "TEr1"
+                                                  else r for r in entradas]))
+        self.assertNotIn("30/32", painel.relogio([]))
+
+    def test_outras_plataformas(self):
+        lg = painel.ler("lg-curtas.csv")
+        self.assertEqual(len(lg), 14)
+        self.assertEqual(sum(painel.credito(r)[1] == inf for r in lg), 1)
+        for v, limites in (("A", (16230, 17470)), ("B", (10660, 12100))):
+            bloco = [r for r in lg if r["versao"] == v and r["entrada"] == "Continue"]
+            self.assertEqual(sum(map(painel.lg_ok, bloco)), 6)
+            self.assertEqual(painel.med_credito(bloco), limites)
+            self.assertEqual(sum(float(r["segunda_espera_ms"] or 0) > 0 or
+                                 r["segunda_espera_censurada"] == "1" for r in bloco), 4)
+        tizen = [r for r in painel.ler("tizen-trials.csv") if r["group"] == "main"]
+        self.assertEqual(Counter(r["scenario"] for r in tizen), {"E": 16, "L": 8, "S": 8, "D": 8, "F": 8})
+        self.assertTrue(all(map(painel.tizen_ok, tizen)))
+        tardia = next(r for r in tizen if r["scenario"] == "L")
+        self.assertFalse(painel.tizen_ok({**tardia, "selected": "1"}))
+        self.assertFalse(painel.tizen_ok({**tardia, "moved": "0"}))
+
+
+if __name__ == "__main__":
+    main()

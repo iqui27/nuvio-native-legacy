@@ -2,6 +2,16 @@
 
 29 de dezembro de 2026 · Nuvio Native Legacy 2.1 · base técnica `f3a8bddb5` · implementação `15f600668` · branch `feat/play-instantaneo-21`
 
+**Atualização após os testes de 30/12.** O [relatório dos aparelhos](play-aparelhos-21.md) e o [painel comparativo](play-21-aparelhos/painel.html) trazem os resultados posteriores a este plano. A integração local com a 2.1 está em `feat/play-instantaneo-21-integrado`. As medições abaixo descrevem a etapa inicial.
+
+| Prioridade após os testes | Decisão |
+|---|---|
+| 1 · Evitar a perda de qualidade | Manter o reparo da leitura do índice MKV, a distinção de URLs longas e a preferência pela mesma edição quando duas alternativas compatíveis já responderam. Repetir o mesmo 4K de alta vazão pela internet antes de distribuir. |
+| 2 · Começar quando a preferência já foi atendida | Confirmar o ganho na recuperação com a oferta prioritária pronta. Não antecipar uma fonte de prioridade inferior. O TPK mostrou uma regressão no cenário de resposta prioritária tardia que precisa de repetição. |
+| 3 · Aproveitar a ficha de verdade | No Android, conservar o cabeçalho MKV quando a ficha já começou a lê-lo. Medir a incidência dessa janela e a segunda apresentação. Em arquivos próprios, testar o índice frontal antes de distribuir. |
+| 4 · Evitar a segunda espera | Na C9, conferir a sonda instrumentada, a reserva aos três segundos e o tempo de saída ao falhar. Comparar com os mesmos arquivos e faixas. Manter o limite que aceitou respostas tardias válidas. |
+| 5 · Expandir por família | No TPK, preservar a duração do toque na fila e investigar o [gesto longo que já chegou curto](play-21-aparelhos/tizen-gestos/README.md). Repetir com movimento, áudio e legenda. Usar cada plataforma como controle de si mesma e separar aparelho de emulador. |
+
 **Objetivo do produto.** A pessoa escolhe o que assistir. O app abre a obra e o episódio corretos, respeita o ponto salvo, o áudio, as legendas e os limites do aparelho. Se uma origem falhar, o app tenta uma alternativa compatível dentro dos limites já configurados. A lista manual continua disponível para quem pediu esse controle.
 
 **Prioridade de lançamento.** Primeiro validar a decisão antecipada e o reaproveitamento da ficha. A espera pelo último add-on pode ser maior que toda a economia de buffer. Depois liberar as mudanças do player por família de aparelho. Medir separadamente cada uma evita atribuir ao player o ganho de uma busca mais curta.
@@ -96,7 +106,8 @@ As fases 0 a 7 têm implementação na branch para ensaio. A fase 8 contém expe
 3. A avaliação da prévia na interface fica limitada a 256 candidatos. Listas maiores seguem no worker. Respostas de uma mesma origem em levas distintas exigem o fechamento dessa origem. A ordem estrita precisa ter eliminado todas as prioridades anteriores.
 4. Fontes de grupos secundários não antecipam a decisão. O modo de aguardar todos, fontes lembradas, regras de servidor e seleção manual preservam o fluxo específico. Na ordem por desempate, a prévia com recuperação permanece conservadora.
 5. A primeira rota pode entrar enquanto a reserva termina de chegar. Uma falha não autoriza gastar o limite novamente ou escolher outra fonte de uma lista ainda incompleta.
-6. Na troca entre arquivos distintos, sem faixa dinâmica conhecida em ambos, fica valendo o prazo normal. Duas fontes 2160p podem corresponder a HDR e SDR. Uma reserva com dados incompletos só entra após uma falha, dentro das regras de recuperação.
+6. A troca após a abertura tem uma [prévia própria de até 64 fontes](play-aparelhos-21.md#manter-a-fonte-que-ainda-pode-abrir). A partir de 15 s sem sinal, o app pode conferir uma reserva compatível enquanto a origem continua abrindo. O retorno de dados na origem cancela as próximas sondas. Não há dois players. A recuperação do próprio arquivo e as contas limitadas a uma conexão seguem caminhos separados.
+7. Sem confirmação de faixa dinâmica entre arquivos distintos, continua valendo o prazo normal. Duas fontes 2160p podem corresponder a HDR e SDR. Mesmo após falha, uma origem que declara HDR ou Dolby Vision exige confirmação de faixa compatível em outro arquivo. As [128 combinações de teste](play-21-aparelhos/vod-matriz.md) mostram quantas trocas a regra preserva e quantas impede.
 
 ### O papel de IA, Jev e memória local
 
@@ -128,6 +139,8 @@ A primeira rodada de aparelhos deve cobrir uma TV Android de pouca memória, uma
 - A carga atual também precisa obter 1,5 s de mídia em até 1 s depois da resposta HTTP. Incidentes nos últimos dois minutos, cache reaproveitado ou mudança de rede desarmam o atalho. A partida normal usa 2,5 s e a recuperação conserva 5 s. Esses valores são **duração de mídia em buffer**, sem equivalência direta em tempo economizado.
 - O próximo episódio só pode competir por rede se a reprodução atual tiver margem. A reserva de 5 s é ajustada pela velocidade. O app descarta trabalho obsoleto se o perfil, a rede ou a obra mudar. Os limites estão em [NvPlayer](../funcoes/NvPlayer.md) e [proximopreparo.c](../../src/proximopreparo.c).
 - Manter Media3 1.8.0 e Jellyfin FFmpeg 1.8.0+1 nesta avaliação. A compilação de 91 fontes Kotlin e da adaptação HLS passou no SDK 35. O ensaio separado com Media3 1.11.2 encontrou incompatibilidades. A migração exige atualizar HLS, APIs Kotlin e decoder em conjunto.
+
+**Limite físico do piloto.** Uma rota estável de 36 Mb/s exige pelo menos 51 MB antes do clique para iniciar um fluxo uniforme de 52 Mb/s em 2 s e sustentar os 30 s seguintes. O [ensaio com 24 cenários](../../tools/play-lab/reserva-4k/README.md) também mede demanda por pacote de vídeo sintético, com entrega simulada. Priorizar uma rota de capacidade sustentada entre cópias equivalentes. Descartar ganhos que apenas deslocam a espera para o meio da cena. Não usar esses números como limiar fixo de produção.
 
 ### Particularidades de TV ao vivo
 
@@ -174,7 +187,7 @@ A medição HTTP reproduz os dois tempos de escolha no mesmo processo. Para o pi
 
 ## 7. Validação e reprodução dos testes
 
-### Cobertura desta branch
+### Cobertura da primeira implementação
 
 | Ambiente | Resultado | Limite |
 |---|---|---|

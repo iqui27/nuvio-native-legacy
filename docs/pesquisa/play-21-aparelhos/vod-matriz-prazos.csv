@@ -1,0 +1,7 @@
+serie,prazo_ms,casos,com_destino,sem_destino,perdas,restante_incompativel,incerteza_recusada,reserva_apos_erro
+original,15000,0,0,0,0,0,0,0
+original,30000,40,22,18,0,16,2,0
+original,60000,8,4,4,0,2,2,0
+declarada,15000,32,18,14,0,10,2,2
+declarada,30000,8,2,6,0,6,0,0
+declarada,60000,8,4,4,0,4,0,0
