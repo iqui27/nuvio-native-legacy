@@ -13269,7 +13269,7 @@ void app_atualizar(float dt, Uint32 agora) {
         guiaVodIdx = -1;
         char alvoP[64];
         int idx;
-        int lembrada = stream_proximo_automatico(nextCorrespondente);
+        int lembrada = nextCorrespondente;
         if (lembrada < 0)
           lembrada = base[0] ? (ajustes_fonte_manual() ? fontepref_escolher_manual(base)
                                                        : fontepref_escolher(base)) : -1;

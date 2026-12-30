@@ -1260,7 +1260,8 @@ void fontepref_tocando(const char *id, const Stream *s) {
   char base[24];
   if (!id || !s) return;
   fontepref_id_base(id, base, sizeof base);
-  int temFaixa = s->altura == 2160 && s->arquivoReal && s->audioIdiomas[0] && s->container[0];
+  int temFaixa = s->altura == 2160 && s->arquivoReal && s->audioIdiomas[0] && s->container[0] &&
+                 s->addonIdentidade && s->addonChave[0] && !s->dolbyVision;
   FonteFiltroDados dados;
   if (temFaixa) stream_filtro_dados(s, &dados);
   pthread_mutex_lock(&travaTocando);
@@ -1306,7 +1307,7 @@ int fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *out
   const FontePref *p = &tocandoPref;
   const FaixaTocando *v = &tocando4k;
   const char *anterior = strchr(p->lancamento, '|');
-  int ok = p->altura == 2160 && tocandoMp4 >= 0 && tocandoMp4 == mp4 &&
+  int ok = p->altura == 2160 && tocandoMp4 >= 0 && tocandoMp4 == mp4 && v->addon &&
            base[0] && !strcmp(p->id, base) && p->bingeGroup[0] && !strcmp(p->bingeGroup, grupo->bingeGroup) &&
            p->provedor[0] && !strcasecmp(p->provedor, outra->provedor) && v->addon == outra->addonIdentidade &&
            !strcmp(v->chave, outra->addonChave) && !strcmp(nome, p->arquivo) && anterior &&
@@ -1363,7 +1364,7 @@ int fontepref_tocando_de(const char *id, char *provedor, unsigned tamProv, char 
 }
 
 static int bingeTocando(const char *id, int total, const Stream *(*item)(int, void *), void *ctx,
-                        int (*podeTocar)(int, int, void *), void *ctxPode) {
+                        int (*podeTocar)(int, int, void *), void *ctxPode, uint64_t *addon4k) {
   char base[24];
   FontePref p;
   int i, melhor = -1, melhorPts = -1;
@@ -1372,6 +1373,7 @@ static int bingeTocando(const char *id, int total, const Stream *(*item)(int, vo
   pthread_mutex_lock(&travaTocando);
   p = tocandoPref;
   int mp4 = tocandoMp4;
+  if (addon4k) *addon4k = tocando4k.addon;
   pthread_mutex_unlock(&travaTocando);
   if (!base[0] || (!p.bingeGroup[0] && !p.lancamento[0]) || strcmp(base, p.id)) return -1;
   // Broad groups share releases: use the playing release/audio to break ties.
@@ -1392,8 +1394,12 @@ static int bingeTocando(const char *id, int total, const Stream *(*item)(int, vo
 
 int fontepref_binge_tocando(const char *id) {
   StreamGrupoReferencia ref = {0};
-  int i = bingeTocando(id, stream_n(), itemGlobal, NULL, semPerdaGlobal, &ref);
+  uint64_t addon4k = 0;
+  int i = bingeTocando(id, stream_n(), itemGlobal, NULL, semPerdaGlobal, &ref, &addon4k);
   if (i >= 0) { printf("[fonte] next: matched playing bingeGroup/release, posicao %d\n", i); fflush(stdout); }
+  const Stream *grupo = i >= 0 && addon4k ? stream_item(i) : NULL;
+  if (grupo && grupo->addonIdentidade == addon4k)
+    i = stream_proximo_automatico(i, &ref);
   return i;
 }
 
@@ -1401,7 +1407,7 @@ int fontepref_escolher_lista_next(const char *id, const Stream *fontes, int tota
                                   int (*semPerda)(int, int, void *), void *ctx) {
   int i;
   if (!fontes || total < 1) return -1;
-  i = bingeTocando(id, total, itemVetor, (void *)fontes, semPerda, ctx);
+  i = bingeTocando(id, total, itemVetor, (void *)fontes, semPerda, ctx, NULL);
   if (i >= 0) { printf("[fonte] next (preparado): matched playing bingeGroup/release, posicao %d\n", i); fflush(stdout); return i; }
   return fontepref_escolher_lista(id, fontes, total, semPerda, ctx);
 }

@@ -3503,37 +3503,53 @@ static int preparoGrupoSemPerda(int i, int forte, void *u) {
   return !(p->lg && s->altura == melhor->altura && stream_e_mp4(melhor) && !stream_e_mp4(s));
 }
 
+static int referenciaGrupo(StreamGrupoReferencia *ref);
+static int mesmaRota4k(const Stream *g, const Stream *s, EpisodioFonte ep) {
+  if (s->altura != 2160 || !s->arquivoReal || !s->audioIdiomas[0] ||
+      s->addonIdentidade != g->addonIdentidade || strcmp(s->addonChave, g->addonChave) ||
+      strcmp(s->provedor, g->provedor) || s->urlP2P || ehPlugin(s) || ehServidor(s) ||
+      s->usenet || s->nzbUrl[0] || s->tsContinuo || s->dolbyVision || s->foraCache || s->cacheNegado ||
+      !!s->url[0] != !!g->url[0] || !!s->infoHash[0] != !!g->infoHash[0] ||
+      s->appResolvido != g->appResolvido || s->debridServico != g->debridServico ||
+      (s->infoHash[0] && s->fileIdx < 0) || indicesDoPacoteDistintos(g, s) ||
+      ((g->emCache || g->cacheNativo) && !s->emCache && !s->cacheNativo)) return 0;
+  EpisodioFonte arquivo = episodioDoArquivo(s);
+  return arquivo.t == ep.t && arquivo.e == ep.e;
+}
+
 // O grupo de uma temporada pode trocar de 2160p para 1080p. Somente no
 // Próximo automático, considerar a líder que já passou pelos filtros desta
 // lista. Nunca promover um 4K pelo rótulo nem buscar uma opção a mais.
 static int proximoNaFaixa(const char *alvo, EpisodioFonte ep, const Stream *fontes,
-                          int total, int grupo, const PreparoQualidade *preparo) {
+                          int total, int grupo, int lider, StreamGrupoReferencia *ref) {
   if (grupo < 0 || grupo >= total || ep.t < 0 || ajustes_fonte_manual() ||
       ajustes_fonte_primeira() || ajustes_fonte_prioridade() >= 2 || ajustes_fonte_ordem_uso())
     return grupo;
   const Stream *g = &fontes[grupo];
   if (g->altura <= 0 || g->altura >= 2160 || !g->bingeGroup[0] || ehPlugin(g) ||
-      g->urlP2P || g->filtro.naoVod) return grupo;
-  int lider;
-  if (preparo) lider = preparo->melhor;
-  else {
+      g->urlP2P || g->filtro.naoVod || g->usenet || g->nzbUrl[0] || g->tsContinuo || ehServidor(g) ||
+      !g->addonIdentidade || !g->addonChave[0] || g->dolbyVision ||
+      (!g->url[0] && !g->infoHash[0]) || (g->infoHash[0] && g->fileIdx < 0)) return grupo;
+  // A lista privada já traz a líder filtrada. Na instalada, reusar a
+  // referência da regra de MP4 desta chamada e nunca a de outra geração.
+  if (ref) {
     int i = 0;
-    while (i < total && fontes[i].altura != 2160) i++;
+    while (i < total && !mesmaRota4k(g, &fontes[i], ep)) i++;
     if (i == total) return grupo;
-    lider = stream_automatico();
+    lider = referenciaGrupo(ref);
   }
   if (lider < 0 || lider >= total || lider == grupo) return grupo;
   const Stream *s = &fontes[lider];
-  if (s->altura != 2160 || !cabeNoTeto(s) || s->urlP2P || ehPlugin(s) ||
-      s->foraCache || s->cacheNegado || indicesDoPacoteDistintos(g, s) ||
-      ((g->emCache || g->cacheNativo) && !s->emCache && !s->cacheNativo)) return grupo;
-  EpisodioFonte arquivo = episodioDoArquivo(s);
-  if (arquivo.t != ep.t || arquivo.e != ep.e || !fontepref_preserva_4k(alvo, g, s)) return grupo;
+  if (!mesmaRota4k(g, s, ep) || !cabeNoTeto(s) ||
+      strcmp(g->audioIdiomas, s->audioIdiomas) || strcmp(g->legendaIdiomas, s->legendaIdiomas) ||
+      g->dolbyAtmos != s->dolbyAtmos || stream_outro_corte(g, s) ||
+      !fontepref_preserva_4k(alvo, g, s)) return grupo;
+  printf("[fonte] next: preservado 4K da mesma instalação, posição %d\n", lider);
   return lider;
 }
 
-int stream_proximo_automatico(int grupo) {
-  return proximoNaFaixa(alvoLista, episodioLista, lista, n, grupo, NULL);
+int stream_proximo_automatico(int grupo, StreamGrupoReferencia *ref) {
+  return proximoNaFaixa(alvoLista, episodioLista, lista, n, grupo, -1, ref);
 }
 
 void stream_preparo_definir_episodio(StreamPreparo *p, int t, int e) {
@@ -3608,7 +3624,10 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
     // O preparo e sempre do PROXIMO episodio: primeiro o bingeGroup da fonte
     // que esta tocando (fontepref.h, Next), depois a memoria do titulo.
     int lembrada = fontepref_escolher_lista_next(alvo, fontes, total, preparoGrupoSemPerda, &qualidade);
-    lembrada = proximoNaFaixa(alvo, episodioNext, fontes, total, lembrada, &qualidade);
+    if (lembrada >= 0 && lembrada < total && fontes[lembrada].altura < 2160 &&
+        qualidade.melhor >= 0 && fontes[qualidade.melhor].altura == 2160 &&
+        preparoGrupoSemPerda(lembrada, 1, &qualidade))
+      lembrada = proximoNaFaixa(alvo, episodioNext, fontes, total, lembrada, qualidade.melhor, NULL);
     if (lembrada >= 0 && fonteregra_no_escopo(&escopo, ehPlugin(&fontes[lembrada]))) {
       for (int q = 0; q < total; q++) if (ordem[q] == lembrada) { pref = q; break; }
       // A politica de providers tambem recebe a preferida da lista propria.
@@ -5291,6 +5310,17 @@ int stream_verificar_proxima_vod(int atualIdx, int tentativas, int *conferidas) 
   return stream_verificar_proxima_vod_sessao(atualIdx, tentativas, conferidas, nv_perfil_sessao_ler());
 }
 
+static int referenciaGrupo(StreamGrupoReferencia *ref) {
+  // Exclusões e respostas da consulta de cache também mudam a vencedora
+  // sem instalar outra lista. Guardar a revisão anterior à varredura.
+  unsigned revisao = stream_lista_revisao();
+  if (ref && ref->calculada && ref->geracao == listaGeracao && ref->revisao == revisao)
+    return ref->indice;
+  int a = automaticoCom(1);
+  if (ref) *ref = (StreamGrupoReferencia){1, a, listaGeracao, revisao};
+  return a;
+}
+
 // A FONTE QUE O AUTOMATICO JA TOCOU pode ser seguida aqui? (fontepref.c, a
 // memoria do automatico). A resolucao ja nao conta (dono, 16/10: o que provou
 // que toca manda, e uma "4K" de IA nao a tira). Recusa o que o automatico nao
@@ -5312,15 +5342,7 @@ int stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref) {
   // No grupo exato, só a preferência da LG por MP4 pode vetar o par
   // daqui em diante. Evite repontuar a lista inteira para cada candidato.
   if (forte && (!lgMp4Primeiro() || stream_e_mp4(&lista[i]))) return 1;
-  // Exclusões e respostas da consulta de cache também mudam a vencedora
-  // sem instalar outra lista. Guardar a revisão anterior à varredura.
-  unsigned revisao = stream_lista_revisao();
-  if (ref && ref->calculada && ref->geracao == listaGeracao && ref->revisao == revisao)
-    a = ref->indice;
-  else {
-    a = automaticoCom(1);
-    if (ref) *ref = (StreamGrupoReferencia){1, a, listaGeracao, revisao};
-  }
+  a = referenciaGrupo(ref);
   if (a < 0 || a == i) return 1;
   if (lgMp4Primeiro() && lista[i].altura == lista[a].altura &&
       stream_e_mp4(&lista[a]) && !stream_e_mp4(&lista[i])) return 0;

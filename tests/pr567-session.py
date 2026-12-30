@@ -22,6 +22,7 @@ int stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref) {
   (void)i; (void)forte; (void)ref; return 1;
 }
 int stream_e_mp4(const Stream *s) { return s->mp4; }
+int stream_proximo_automatico(int i, StreamGrupoReferencia *ref) { (void)ref; return i; }
 const char *stream_edicao(const Stream *s) { (void)s; return NULL; }
 void stream_filtro_dados(const Stream *s, FonteFiltroDados *d) { *d = s->filtro; }
 char *dados_ler(const char *n) { (void)n; return NULL; }
