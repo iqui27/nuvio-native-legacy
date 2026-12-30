@@ -1,0 +1,25 @@
+{
+  "ffmpeg": "9.0.2",
+  "trilhas": {
+    "audio": {
+      "caixas": {
+        "ftyp": 28,
+        "mdat": 101,
+        "moof": 204,
+        "moov": 700
+      },
+      "sha256": "fbe4210e1d67f4f9360fd9805d31695cd4c9c880d56887a0b1356fef5fe87420",
+      "total": 728
+    },
+    "video": {
+      "caixas": {
+        "ftyp": 28,
+        "mdat": 681,
+        "moof": 128,
+        "moov": 741
+      },
+      "sha256": "d1f19bb9883d6f3bfc39f97e5ce783c951d2befada32e85b93961071e74bfd34",
+      "total": 769
+    }
+  }
+}

@@ -1,0 +1,4 @@
+ordem,video,vagas_antes,audio,motivo,recusas,adotado,gets,vagas_fim
+fechado,828,0,828,-,0,1,2,0
+sobreposto,828,1,-2,InterruptedIOException,1,0,1,0
+apos_play,828,1,828,-,0,1,2,0

@@ -1,0 +1,52 @@
+--- a/tools/play-lab/promocao-android/PromocaoTest.kt
++++ b/tools/play-lab/promocao-android/PromocaoTest.kt
+@@ -36,6 +36,7 @@
+         val codificado: Boolean = false,
+         val invalido: Boolean = false,
+         val diminuir: Boolean = false,
++        val primeiroFim: Long? = null,
+         val cache: Boolean = false,
+     ) : Closeable {
+         private val servidor = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+@@ -77,7 +78,8 @@
+             val desvio = if (deslocado && faixas.size == 1) 1L else 0L
+             val ini = if (parcial) faixa!!.substringBefore('-').toLong() + desvio else 0L
+             val solicitado = if (parcial) faixa!!.substringAfter('-').toLongOrNull()?.plus(desvio) else null
+-            val fim = if (eco && solicitado != null) solicitado else minOf(tamanho - 1, solicitado ?: tamanho - 1)
++            val fim = if (primeiroFim != null && faixas.size == 1) primeiroFim
++                else if (eco && solicitado != null) solicitado else minOf(tamanho - 1, solicitado ?: tamanho - 1)
+             if (fim < ini) {
+                 saida.write("HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */$tamanho\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                 return
+@@ -300,6 +302,31 @@
+         }
+     }
+ 
++    @Test fun promocaoAposUltimoByteDoInitConservaLeitorAteEof() {
++        Ensaio(progresso = false, tamanho = 828L).use {
++            val s = it.pedido()
++            it.leitor.open(s.buildUpon().setUri(s.uri.toString() + ".mp4").build())
++            it.ler(0, 828)
++            it.promover()
++            it.eof()
++            it.eof()
++            assertEquals(listOf("inteiro"), it.faixas)
++        }
++    }
++
++    @Test fun resposta206ParcialNaoEncerraInitDeComprimentoAberto() {
++        Ensaio(progresso = false, tamanho = 828L, primeiroFim = 413L).use {
++            val s = it.pedido(1L)
++            it.leitor.open(s.buildUpon().setUri(s.uri.toString() + ".mp4").build())
++            it.ler(1, 413)
++            it.promover()
++            it.ler(414, 414)
++            it.eof()
++            assertEquals(2, it.faixas.size)
++            assertTrue(it.faixas.last().startsWith("414-"))
++        }
++    }
++
+     @Test fun tipoNaoProgressivoMantemCaminhoNormal() {
+         Ensaio(progresso = false).use {
+             it.leitor.open(it.pedido(0, 64))

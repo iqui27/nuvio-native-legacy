@@ -40,6 +40,7 @@ conferir tools/play-qoe/test_android_tv.py
 conferir tools/play-qoe/test_winscope.py
 conferir "$lab/mkv-4k/tv/test_coletar.py"
 conferir "$lab/mkv-4k/tv/test_tabela_local.py"
+conferir "$lab/promocao-android/init-adaptativo/fim/conferir.py"
 conferir "$mkv/resumir.py" "$mkv/resultados.csv"
 conferir "$mkv/pedido-real/conferir.py" "$mkv/pedido-real/pedido.csv"
 conferir "$mkv/prefixo/analise.py" "$mkv/prefixo/prefixo.csv"

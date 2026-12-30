@@ -1,0 +1,71 @@
+--- a/android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt
++++ b/android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt
+@@ -646,6 +646,18 @@
+                 ateFim = disponivel <= length
+                 return true
+             }
++            // Entre o último byte do init e a consulta de EOF, reabrir na
++            // posição seguinte pede uma faixa fora do recurso. Deixe o HTTP
++            // original confirmar o EOF, sem aceitar uma resposta 206 parcial.
++            private fun fimDoInit(s: DataSpec, fonte: DataSource.Factory): Boolean {
++                if (progressivo || disponivel <= 0L || lidos != disponivel ||
++                    fabricaAberta !is HttpPreparo || fonte !is ParaleloDataSource.Factory ||
++                    s.httpMethod != DataSpec.HTTP_METHOD_GET || s.httpBody != null || s.customData != null ||
++                    s.uri.path?.endsWith(".mp4", true) != true || atual?.uri.toString() != s.uri.toString()) return false
++                val resposta = atual as? HttpPreparo.Resposta ?: return false
++                return resposta.totalConfirmado(s, disponivel, fimAdaptativo = true) == s.position + disponivel &&
++                    carga.redeDoPreparo > 0L && carga.redeDoPreparo == redeLivre
++            }
+             private fun lerInicioMkv(buffer: ByteArray, offset: Int, destino: DataSource.Factory): Int? {
+                 // Uma só chamada ao HTTP. Não aguardar o preenchimento dos 4 KiB.
+                 // O TransferListener já contou esses bytes. O contador lidos só
+@@ -708,7 +720,7 @@
+                 }
+                 val trocar = !ateFim && s != null && (fonte !== fabricaAberta || inicio != null) &&
+                     ParaleloDataSource.serve(s.uri) &&
+-                    (s.length == C.LENGTH_UNSET.toLong() || lidos < s.length)
++                    (if (s.length == C.LENGTH_UNSET.toLong()) !fimDoInit(s, fonte) else lidos < s.length)
+                 var aproveitado = trocar && aproveitar(s, fonte, length)
+                 if (aproveitado && s != null && HttpPreparo.pedidoMkv(s, disponivel, length)) {
+                     lerInicioMkv(buffer, offset, fonte)?.let { return it }
+--- a/android/app/src/main/java/space/nuvio/nativelegacy/HttpPreparo.kt
++++ b/android/app/src/main/java/space/nuvio/nativelegacy/HttpPreparo.kt
+@@ -39,7 +39,7 @@
+     // O método padrão getResponseHeaders() de DataSource não é delegado
+     // pelo Kotlin. Confira os dados na resposta real sem expor cabeçalhos.
+     interface Resposta {
+-        fun totalConfirmado(s: DataSpec, disponivel: Long): Long
++        fun totalConfirmado(s: DataSpec, disponivel: Long, fimAdaptativo: Boolean = false): Long
+     }
+ 
+     companion object {
+@@ -67,7 +67,7 @@
+                 s.httpRequestHeaders.isNotEmpty() && arquivoMkv(s)
+     }
+ 
+-    private fun total(http: HttpDataSource, s: DataSpec, disponivel: Long): Long {
++    private fun total(http: HttpDataSource, s: DataSpec, disponivel: Long, fimAdaptativo: Boolean): Long {
+         if (disponivel <= 0L || disponivel > Long.MAX_VALUE - s.position) return -1L
+         val uri = http.uri ?: return -1L
+         if (!uri.scheme.equals(s.uri.scheme, true) || !uri.host.equals(s.uri.host, true) ||
+@@ -94,7 +94,8 @@
+             val tipo = campo("Content-Type")?.singleOrNull()?.substringBefore(';')?.trim().orEmpty()
+             if (s.position != 0L || s.length >= 0L || faixas != null ||
+                 !campo("Accept-Ranges")?.singleOrNull().equals("bytes", true) ||
+-                !(tipo.startsWith("video/", true) || tipo.equals("application/octet-stream", true))) return -1L
++                !(tipo.startsWith("video/", true) || tipo.equals("application/octet-stream", true) ||
++                    fimAdaptativo && tipo.equals("audio/mp4", true))) return -1L
+             return disponivel
+         }
+         if (http.responseCode != 206) return -1L
+@@ -112,8 +113,8 @@
+             private var vaga: AutoCloseable? = null
+             private var aberta = false
+ 
+-            override fun totalConfirmado(s: DataSpec, disponivel: Long): Long =
+-                if (vaga != null && origem is HttpDataSource) total(origem, s, disponivel) else -1L
++            override fun totalConfirmado(s: DataSpec, disponivel: Long, fimAdaptativo: Boolean): Long =
++                if (vaga != null && origem is HttpDataSource) total(origem, s, disponivel, fimAdaptativo) else -1L
+ 
+             override fun open(dataSpec: DataSpec): Long {
+                 check(!aberta)
