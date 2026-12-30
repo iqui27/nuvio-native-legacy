@@ -24,14 +24,15 @@ static void abrir(const char *u, const char *c) {
 
 static void fonte(int nova) {
   video_definir_reconexao(1);
-  video_definir_mp4(1);
-  video_tocar(nova ? "http://h/outra.mp4" : "http://h/legenda.mp4");
+  video_definir_mp4(0);
+  video_tocar(nova ? "http://h/outra.mkv" : "http://h/legenda.mkv");
   nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
   nv_tpk_video_faixa(0, 0, "pt");
   nv_tpk_video_faixas_fim(0, -1);
   fakePosMs = 0;
   nv_tpk_video_evento(EV_TOCANDO, 0, 0);
   video_bombear();
+  ok(mkvfix_estado() == MKVFIX_SONDANDO, "sonda original em curso");
 }
 
 enum Modo { DIRETA, SEM_BUSCA, SUBSTITUIR, INICIO, TROCAR, PARAR, PRIMEIRO_QUADRO };
@@ -47,6 +48,11 @@ static void testar(const char *nome, Uint32 inicio, Uint32 idade, int pos, enum 
     fakePosMs = pos;
     video_bombear(); // avanço suficiente para a primeira sessão no TPK40
   }
+  // A sonda publica as legendas antes do pedido direto. A próxima passagem
+  // por mfBombear ainda não ocorreu. Se continuasse em SONDANDO, o ramo
+  // de busca retida (mf.pend) seria outro e mascararia o erro de idade.
+  mkvfix_mp4_stub_ocultar(2);
+  ok(mkvfix_estado() == MKVFIX_NORMAL && mkvfix_ocultas() == 2, "legendas já publicadas");
   if (modo != SEM_BUSCA) {
     int duas = modo == SUBSTITUIR || modo == INICIO;
     int alvo = modo == INICIO ? 0 : 459000;
@@ -63,15 +69,14 @@ static void testar(const char *nome, Uint32 inicio, Uint32 idade, int pos, enum 
     fonte(1);
     fakePosMs = pos;
     video_bombear();
+    mkvfix_mp4_stub_ocultar(2);
   }
 
-  // A sonda acabou entre o seek e o bombeamento. A primeira chamada do
-  // host não prova que a sessão de destino preservou o alvo.
+  // A chamada original não prova que a sessão local preservou o alvo.
   int aberturas = nAbrir;
   nBuscas = 0;
   ultBuscaMs = -1;
   tick = inicio + idade;
-  mkvfix_mp4_stub_ocultar(2);
   video_bombear();
   int mantida = (int)(video_pos() * 1000.0 + 0.5);
   ok(video_tpk_reabrindo() && mantida == esperado, "a reabertura reteve a posição certa");
