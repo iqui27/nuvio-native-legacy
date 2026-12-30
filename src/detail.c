@@ -12658,6 +12658,7 @@ static void ultimoEpisodio(int *t, int *e) {
 // frame (another title's sources, then Play started that title).
 int detail_indice(void) { if (aberto) revalidarIdx(); return idx; }
 int detail_tem_servidores(void) { return aberto && servidoresDisponiveis; }
+const char *detail_fala_pendente(void) { return pedReproduzir == 2 ? seriefrases_texto(cbCiFoco) : NULL; }
 int detail_pediu_reproduzir(void) { int v = pedReproduzir; pedReproduzir = 0; pedReproduzirExterno = 0; return v && aberto && !saindo; }
 // Pedido de reproducao vindo de FORA da tela (OK no card de "Continuar
 // assistindo", issue #93): o quadro seguinte cai no mesmo ramo de

@@ -1,3 +1,6 @@
+#include <limits.h>
+#include "pessoa.h"
+#include "folhaplr.h"
 // CINEMA B (Fluxo 02 · cinema-b.md, direcao aprovada em 16/12/2026).
 //
 // O estilo de pagina Vitrine passa a ser o layout Cinema B: UMA SECAO POR
@@ -73,12 +76,18 @@ static float cbTrilhoT = 9.0f;             // segundos desde a ultima troca de s
 static float cbFoE;                        // folha de lista aberta (0..1)
 enum { CB_FO_EPI = 1, CB_FO_RESEN, CB_FO_ELENCO, CB_FO_REL, CB_FO_TRAIL, CB_FO_MUSICA };
 static int   cbFo, cbFoQr;                 // qual lista; na Musica, o QR do album no lugar das faixas
+static void cbLfEpNumero(int num, float a);
+static int cbFolhaVitrine(int q) {
+  return q >= CB_FO_EPI && q <= CB_FO_TRAIL;
+}
+static float cbLfA(void);
+static void  cbLfRelFundo(float a);
 static int   cbFoAba, cbFoCur;             // Elenco: 0 elenco, 1.. grupos da equipe; linha em foco (Elenco, Faixas)
 static float cbFoVis(void);
 static void cbFoAbrir(int s);
 static int  cbFoUlt;
+static float cbVitT;
 static int  cbFoLado(int acao);            // cinemablista.inc: a acao `acao`, ao lado da lista, tem o foco
-static float cbFoVis(void);
 static float cbLiParado;
 static void cbTodos(float y, int foco, float a);
 static float cbEpTempX = 120.0f;   // margem da linha "Ver todos · temporadas"
@@ -514,6 +523,7 @@ static void cbFundo(int s, float a, float dt) {
     gfx_furo(tela);
     if (cbTrFade < 0.995f && tn) cbArteFundo(tn, tex_aspecto(cbArte), cbArteZ, a * (1.0f - cbTrFade));
   }
+  if (cbFoE > 0.0f && cbFoUlt == CB_FO_REL) cbLfRelFundo(a * cbLfA());   // o titulo em foco toma a cena
   if (cbFoE > 0.0f) cbVeuPintar(&cbVeuAgora, a);   // com a lista, o item continua a esquerda sobre o mesmo veu
   else if (veuAnda) cbVeuPintar(&cbVeuAgora, a);
   else cbVeus(s, a, a < 1.0f || ta != 0);
@@ -1218,8 +1228,8 @@ static void cbEpTemporadas(float a) {
   int marca = cbEpNaTemp == 1 ? cbEpTempAlvo : temporada;   // a do destaque, antes de a tira trocar
   if (nt > CB_EP_TEMPS) nt = CB_EP_TEMPS;
   if (nt > 1) {
-    // A anterior, a atual e as seguintes ate caber. A atual leva a marca do
-    // trilho (28 x 4); com o foco na linha (Cima na tira) vira capsula.
+    // A anterior, a atual e as seguintes ate caber. A selecionada conserva a cor.
+    // A mola e o reflexo so entram quando o foco sobe para a aba.
     int ini = marca > 0 ? marca - 1 : 0, cortou = 0;
     float rit = 1.0f - expf(-(float)NV_MOTION_FOCUS_K * cbDt);
     if (ini > 0) x += 32.0f;
@@ -1241,10 +1251,11 @@ static void cbEpTemporadas(float a) {
       if (ta[k] > 0.004f) {
         float al = a * ta[k], yk = y + (reta ? 3.0f : 3.0f * (1.0f - atual));
         if (w <= 0.0f) { cbTemporadaNome(k, nome, sizeof nome); w = cbTextoLarg(TXT_CB_24B, nome); }
-        BtAntes ant = bt_fundo((GfxRect){ tx[k] - 18.0f, y - 5.0f, w + 36.0f, BT_FINO }, BT_FINO * 0.5f, 0, f, BT_PAGINA | BT_ABA, al);
-        gfx_cor((GfxRect){ tx[k], y + 42.0f, 28.0f, 4.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG),
-                GFX_TOK_A(NV_C_GLASS_FG) * al * atual * (1.0f - f));
-        cbTexto(TXT_CB_24B, nome, bt_tinta(f, BT_PAGINA, 1.0f), tx[k], yk, al * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_62), 1.0f, atual));
+        GfxRect aba = { tx[k] - 18.0f, y - 5.0f, w + 36.0f, BT_FINO };
+        // So a transformacao depende do foco. Pinte a capsula uma vez, mesmo durante a troca.
+        BtAntes ant = bt_fundo(aba, BT_FINO * 0.5f, 0, f, BT_PAGINA | BT_ABA, 0.0f);
+        if (atual > 0.004f) movfoco_acetinado(aba, cbEpNaTemp == 1 ? bt_mola(f)->idade : 9.0f, 1.0f, al * atual * anim_mistura(0.84f, 1.0f, f));
+        cbTexto(TXT_CB_24B, nome, bt_tinta(atual, BT_PAGINA, 1.0f), tx[k], yk, al * anim_mistura(0.91f, 1.0f, atual));
         bt_fim(ant);
       }
       if (k == ini - 1) x = x0 + 32.0f;
@@ -1271,6 +1282,8 @@ static void cbEpTemporadas(float a) {
   if (min > 0) {
     cbDuracao(min, dur, sizeof dur);
     x += cbSep(TXT_CB_24B, x, y + 3.0f, a);
+    cbIcone("aj_clock", x, y + 6.0f, 24.0f, NV_C_GLASS_FG_88, a);
+    x += 32.0f;
     cbTextoVivo(&vDur, TXT_CB_24M, dur, NV_C_GLASS_FG_88, x, y + 3.0f, 0.0f, 0, a);
   }
 }
@@ -1322,6 +1335,7 @@ static void cbEpLado(float a) {
   if (!url[0] || cbLiParado > 0.07f) { snprintf(url, sizeof url, "%s", e->thumb[0] ? cbUrlTam(e->thumb, "w780") : ""); oculto = epOculto(e); }
   cbGrande(cbFo ? (GfxRect){ 120.0f, 730.0f, 480.0f, 270.0f } : (GfxRect){ 120.0f, 621.0f, 640.0f, 360.0f }, url, 22.0f);
   cbGrandeOculto(oculto);
+  if (cbFoE > 0.0f && cbFoUlt == CB_FO_EPI && cbFolhaVitrine(cbFoUlt)) cbLfEpNumero(e->episodio, a * cbLfA());   // o cartao e desenhado depois, por cima
   a *= cbFo ? anim_clamp((cbFoE - 0.82f) * 7.0f, 0, 1) : anim_clamp(2.2f * cbFoE - 1.2f, 0, 1);   // depois que o cartao encolheu
   if (tr.sai > 0.0f && ant >= 0) cbEpLadoTexto(ant, NULL, tr.sai, a);
   cbEpLadoTexto(cur, &tr, 1.0f, a);
@@ -1336,7 +1350,8 @@ static void cbEpLadoLinha(float a) {   // quanto ja foi visto, no pe do cartao
   int pct = e ? cbEpPct(e) : 0;
   const Acetinado *m = cbAcet();
   GfxRect t = { 140.0f, 974.0f, 440.0f, 6.0f };
-  if (pct <= 0 || !cbFo || !cbGrandeParado()) return;
+  if (!e || !cbFo || !cbGrandeParado()) return;
+  if (pct <= 0) return;
   gfx_cor(t, 0.5f, 1, 1, 1, 0.32f * a); t.w *= (float)pct / 100.0f; gfx_cor(t, 0.5f, m->cima[0], m->cima[1], m->cima[2], a);
 }
 static void cbEpisodios(float a) {
@@ -1413,10 +1428,10 @@ static void cbRetrato(const char *url, GfxRect r, float raio, float a) {
   if (f < 1.0f || !tex) cbPlaca(r, raio, tex ? a * focoPassoA(0, f) : a);
   if (tex) gfx_arte_cover_pb(r, tex, tex_aspecto(url), raio, 0, 0.0f, a * f);
 }
-static float cbLiParado;
 static int cbFoElPessoa(int i, EquipePessoa *p, char *sub, size_t ns);
 static const char *const CB_EQ_NOME[EQ_N + 1];
 static float cbLsSai;          // logo e trilho saem com a lista da saga em $motion-exit-ms (M-16)
+#include "listaslado.inc"
 // ---- pecas comuns -----------------------------------------------------------
 #define CB_PE      1000.0f
 #define CB_TX      464.0f     // coluna do texto ao lado do cartao grande
@@ -1453,13 +1468,13 @@ static void cbAcoes(float y, float h, const char *ico, const char *rot, float a)
   bt(1800.0f - bt_larg(ico, rot, NULL, h), y, h, ico, rot, NULL, 0, NULL, foco_vivo(&dono, 0, !cbAcZ && !cbFo), BT_PAGINA, a);
 }
 // A pagina com a lista aberta: a fila sai e o texto desce para o pe, ao lado do cartao.
-static float cbLd(float de, float ate) { return anim_mistura(de, ate, anim_clamp(cbFoE, 0.0f, 1.0f)); }
+static float cbLd(int q, float de, float ate) { return q != cbFoUlt ? de : anim_mistura(de, ate, anim_clamp(cbFoE, 0.0f, 1.0f)); }
 static int cbFoLado(int acao);
 static float cbFoVis(void);
 static void cbLadoBotao(const char *ico, const char *rot, float a) {
   static char dono;
   float v = a * anim_clamp(2.2f * cbFoE - 1.2f, 0, 1);
-  bt(CB_TX, 944.0f, BT_ACAO, ico, rot, NULL, 0, NULL, foco_vivo(&dono, 0, cbFoLado(0)), BT_PAGINA, v);
+  bt(cbLd(CB_FO_REL, CB_TX, 120.0f), 944.0f, BT_ACAO, ico, rot, NULL, 0, NULL, foco_vivo(&dono, 0, cbFoLado(0)), BT_PAGINA, v);
 }
 
 // ---- o cartao grande --------------------------------------------------------
@@ -1811,6 +1826,7 @@ static void cbProgresso(float a) {
 // grava e o mesmo da fileira de notas da pagina (reacao_nota_definir; o sino
 // liga o lembrete do titulo).
 static void rolagemChaveReacao(char chave[96], const CatItem *ci, const CatEp *ep);
+static const char *const CB_REA_CHEIO[] = { "aj_heart-f", "aj_thumbs-up-f", "aj_thumbs-down-f", "aj_bell-f" };
 static const char *const CB_REA_ICO[DETHERO_NOTA_N] = { "aj_heart", "aj_thumbs-up", "aj_thumbs-down", "aj_bell" };
 static const char *const CB_REA_ROT[DETHERO_NOTA_N] = { "Amei", "Gostei", "Não é pra mim", "Lembrar depois" };
 static int   cbReaFoco = -1;
@@ -1829,6 +1845,11 @@ static void cbReaGarantir(void) {
     cbReaFoco = chave[0] ? dethero_nota_item(reacao_nota(chave)) : DETHERO_NOTA_AMEI;
   }
 }
+static int cbReaLembrete(const char *chave) {
+  char id[64];
+  idbase_copiar(chave, id, sizeof id);
+  return ehSerie() ? agenda_lembrete(id) : agenda_filme_avisado(id);
+}
 static int cbReaTecla(SDL_Keycode k, int ok) {
   cbReaGarantir();
   if (k == SDLK_LEFT && cbReaFoco > 0) { cbReaFoco--; return 1; }
@@ -1840,15 +1861,19 @@ static int cbReaTecla(SDL_Keycode k, int ok) {
     if (cbReaFoco == DETHERO_NOTA_SINO) {
       char id[64];
       idbase_copiar(chave, id, sizeof id);
-      agenda_alternar_lembrete(id);
-      ilha_avisar("reacao", ILHA_OK, agenda_lembrete(id) ? "aj_bell-f" : "aj_bell-off",
-                  i18n(agenda_lembrete(id) ? "Lembrete ligado" : "Lembrete desligado"), 3000u, 0);
+      const CatItem *ci = cat_item(idx);
+      int antes = cbReaLembrete(chave);
+      int ligado = ehSerie() ? agenda_alternar_lembrete(id) : agenda_filme_alternar(id, ci->titulo, ci->poster);
+      if (!antes && !ligado)
+        ilha_avisar("reacao", ILHA_INFO, "aj_bell-off", i18n("Lembrete indisponível"), 3000u, 0);
+      else
+        ilha_avisar("reacao", ILHA_OK, ligado ? "aj_bell-f" : "aj_bell-off",
+                    i18n(ligado ? "Lembrete ligado" : "Lembrete desligado"), 3000u, 0);
     } else {
-      static const char *const CHEIO[3] = { "aj_heart-f", "aj_thumbs-up-f", "aj_thumbs-down-f" };
       char t[96];
       reacao_nota_definir(chave, dethero_nota_valor(cbReaFoco));
       snprintf(t, sizeof t, i18n("Sua reação: %s"), i18n(CB_REA_ROT[cbReaFoco]));
-      ilha_avisar("reacao", ILHA_OK, CHEIO[cbReaFoco], t, 3000u, 0);
+      ilha_avisar("reacao", ILHA_OK, CB_REA_CHEIO[cbReaFoco], t, 3000u, 0);
     }
     return 1;
   }
@@ -1875,6 +1900,7 @@ static float cbFontesMedia(int *n, int *critica, int *publico) {
 // opacidade, sem contador.
 static float cbAvBarra, cbAvBarraV;
 #define CB_REA_K 16.0f   // a capsula muda de largura: mais macia que a mola do foco
+#include "vitrinenotas.inc"
 static void cbAvaliacoes(float a, float t) {
   static const int F[] = { EX_IMDB, EX_TOMATOES, EX_METACRITIC, EX_AUDIENCE, EX_TMDB };
   const CatItem *ci = cat_item(idx);
@@ -1882,7 +1908,7 @@ static void cbAvaliacoes(float a, float t) {
   // CB-05 (serie): bolinhas de 72 a 812, rotulo 24. CF-03 (filme): a focada tem
   // 64 com o rotulo 22 e icone 28, e o bloco sobe.
   int serie = ehSerie();
-  float x = 120.0f, y = serie ? 787.0f : 783.0f, yRea = serie ? 912.0f : 905.0f;
+  float x = 120.0f, y = serie ? 767.0f : 783.0f, yRea = serie ? 912.0f : 905.0f;
   int nota, i;
   if (!ci) return;
   cbReaGarantir();
@@ -1914,7 +1940,7 @@ static void cbAvaliacoes(float a, float t) {
   for (i = 0; i < DETHERO_NOTA_N; i++) {
     const char *rot = i18n(CB_REA_ROT[i]);
     float aberta = bt_larg(CB_REA_ICO[i], rot, NULL, BT_ACAO), w, k, ic;
-    int marcado = i == DETHERO_NOTA_SINO ? agenda_lembrete(ci->imdb) : nota > 0 && dethero_nota_item(nota) == i;
+    int marcado = i == DETHERO_NOTA_SINO ? cbReaLembrete(chave) : nota > 0 && dethero_nota_item(nota) == i;
     float mk = foco_vivo(cbReaRot, i, marcado);
     unsigned tinta;
     const BtMola *mo;
@@ -1928,7 +1954,7 @@ static void cbAvaliacoes(float a, float t) {
     mo = bt_mola(k); tinta = bt_tinta(k, BT_PAGINA, 1.0f);
     ant = bt_fundo(r, r.h * 0.5f, mk, k, BT_PAGINA, a);
     if (mk > 0.0f) gfx_anel(r, 0.5f, 2.0f, GFX_TOK_RGB(NV_C_GLASS_FG_88), a * mk);
-    movfoco_icone((GfxRect){ x + anim_mistura(15.5f, 22.0f, k), r.y + (r.h - ic) * 0.5f, ic, ic }, CB_REA_ICO[i], GFX_TOK_RGB(tinta), GFX_TOK_A(tinta) * a, mo->i, movfoco_giro(CB_REA_ICO[i]));
+    movfoco_icone((GfxRect){ x + anim_mistura(15.5f, 22.0f, k), r.y + (r.h - ic) * 0.5f, ic, ic }, marcado ? CB_REA_CHEIO[i] : CB_REA_ICO[i], GFX_TOK_RGB(tinta), GFX_TOK_A(tinta) * a, mo->i, movfoco_giro(CB_REA_ICO[i]));
     if (cbReaRot[i] > 0.01f) {
       GfxRecorteAnt cr = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
       cbTexto(TXT_CB_22B, rot, bt_tinta(1.0f, BT_PAGINA, 1.0f), x + 54.0f, r.y + 14.5f, a * cbReaRot[i]);
@@ -1939,79 +1965,34 @@ static void cbAvaliacoes(float a, float t) {
   }
   // Notas da serie (ou do filme): media, fontes, critica x publico.
   { int n = 0, cr = 0, pu = 0;
-    float med = cbFontesMedia(&n, &cr, &pu), xr = 1800.0f;
+    float med = cbFontesMedia(&n, &cr, &pu);
     char m[16];
     float red = anim_politica_reduzida ? anim_clamp(t * 1000.0f / NV_MOTION_FADE_REDUCED_MS, 0.0f, 1.0f) : -1.0f;
     float conta = red >= 0.0f ? 1.0f : anim_saida(anim_clamp((t - 0.7f) / 0.9f, 0.0f, 1.0f));
     float aMed = red >= 0.0f ? red : anim_clamp((t - 0.7f) / 0.2f, 0.0f, 1.0f);
-    int nf = 0;
-    if (red >= 0.0f) cbAvBarra = 1.0f;
+    if (red >= 0.0f) { cbAvBarra = 1.0f; cbAvBarraV = 0; }
     else if (t < 1.5f) cbAvBarra = cbAvBarraV = 0.0f;
     else cbAvBarra = anim_mola2(&cbAvBarraV, cbAvBarra, 1.0f, cbDt, NV_MOTION_GLIDE_W);
     if (n > 0) {
       snprintf(m, sizeof m, "%d", (int)(med * conta + 0.5f));
-      cbTexto(TXT_CB_112B, m, NV_C_GLASS_FG, 1800.0f - cbTextoLarg(TXT_CB_112B, m), 686.0f - CB_TOPO(112.0f, 1.0f), a * aMed);
-      snprintf(lin, sizeof lin, ehSerie() ? (n == 1 ? i18n("média da série em %d fonte") : i18n("média da série em %d fontes"))
-                                         : (n == 1 ? i18n("média do filme em %d fonte") : i18n("média do filme em %d fontes")), n);
-      cbTexto(TXT_CB_24M, lin, NV_C_GLASS_FG, 1800.0f - cbTextoLarg(TXT_CB_24M, lin), 806.0f, a * aMed);
-      // Fontes, da direita para a esquerda: marca (altura 48) + nota 40/700.
-      for (i = 4; i >= 0; i--) {
-        int v = extras_nota(F[i]);
-        const char *arq = extras_caminho_marca(F[i]);
-        char tx[16];
-        GLuint tex;
-        float wv, wm = 0.0f, af;
-        if (v <= 0) continue;
-        af = a * (red >= 0.0f ? red : anim_atraso(t, nf, NV_MOTION_STAGGER_LG_MS, 400.0f));
-        nf++;
-        // Como a prancha: IMDb e TMDB em 0-10 com virgula, Metacritic em
-        // 0-100 sem %, Rotten Tomatoes (critica e publico) em %.
-        if (F[i] == EX_METACRITIC) snprintf(tx, sizeof tx, "%d", extras_fonte_percentual(F[i]) ? v / 10 : v);
-        else if (F[i] == EX_TMDB && extras_fonte_percentual(F[i])) badge_nota_texto(tx, sizeof tx, v / 10);
-        else if (extras_fonte_percentual(F[i])) snprintf(tx, sizeof tx, "%d%%", v / 10);
-        else badge_nota_texto(tx, sizeof tx, v);
-        wv = cbTextoLarg(serie ? TXT_CB_32B : TXT_CB_24X, tx);
-        xr -= wv;
-        cbTexto(serie ? TXT_CB_32B : TXT_CB_24X, tx, NV_C_GLASS_FG, xr, serie ? 866.0f : 871.0f, af);
-        tex = arq && arq[0] && !tex_falhou(arq) ? tex_obter(arq) : 0;
-        if (tex) {
-          float asp = tex_aspecto(arq), h = 48.0f;
-          wm = h * asp;
-          if (wm > 100.0f) { wm = 100.0f; h = wm / asp; }
-          xr -= 12.0f + wm;
-          gfx_tex_aspect_atual = 0.0f;
-          gfx_rect((GfxRect){ xr, 861.0f + (48.0f - h) * 0.5f, wm, h }, tex, GFX_ARTE, 0, 0, 0, 0.0f, 1, 1, 1, af);
-        }
-        xr -= 36.0f;
+      char final[16];
+      snprintf(final,sizeof final,"%d",(int)(med+0.5f));
+      float dir = 1800 - cbTextoLarg(TXT_CB_112B,final) - 24;
+      cbTexto(TXT_CB_112B, m, NV_C_GLASS_FG, 1800-cbTextoLarg(TXT_CB_112B,m), 654, a*aMed);
+      const char *iso = idioma_iso(ajustes_idioma());
+      if (!strncmp(iso,"pt",2) || !strcmp(iso,"en")) {
+        const char *titulo = !strcmp(iso,"en") ? (serie?"Series average":"Movie average") : (serie?"Média da série":"Média do filme");
+        cbTexto(TXT_CB_24B,titulo,NV_C_GLASS_FG,dir-cbTextoLarg(TXT_CB_24B,titulo),693,a*aMed);
+        if (n == 1) snprintf(lin,sizeof lin,"%s",i18n("1 fonte"));
+        else snprintf(lin,sizeof lin,i18n("%d fontes"),n);
+        cbTexto(TXT_CB_22M,lin,NV_C_GLASS_FG_88,dir-cbTextoLarg(TXT_CB_22M,lin),726,a*aMed);
+      } else {
+        snprintf(lin,sizeof lin,serie ? i18n(n==1?"média da série em %d fonte":"média da série em %d fontes")
+                                     : i18n(n==1?"média do filme em %d fonte":"média do filme em %d fontes"),n);
+        cbTexto(TXT_CB_24M,lin,NV_C_GLASS_FG,dir-cbTextoLarg(TXT_CB_24M,lin),707,a*aMed);
       }
-      // Critica x publico: barras espelhadas a partir do centro.
-      if (cr > 0 || pu > 0) {
-        char cv[8], pv[8];
-        // CB-05: o grupo fecha em 1800 pela direita; barras de 408 (2 px por
-        // ponto) sobre os trilhos, com o risco do centro. 16 entre os tres blocos.
-        float yb = 941.0f, ab = a * anim_clamp(cbAvBarra * 1.4f, 0.0f, 1.0f), kb = anim_clamp(cbAvBarra, 0.0f, 1.2f);
-        float a = ab;   // critica, publico e barras entram juntos
-        const char *rc = i18n("Crítica"), *rp = i18n("Público");
-        float wpv, wrp = cbTextoLarg(TXT_CB_22M, rp), xx, cx0;
-        snprintf(cv, sizeof cv, "%d", cr); snprintf(pv, sizeof pv, "%d", pu);
-        wpv = cbTextoLarg(TXT_CB_24X, pv);
-        xx = 1800.0f - 32.0f;
-        cbIcone("aj_users", xx, 929.0f, 32.0f, NV_C_GLASS_FG_88, a);
-        xx -= 10.0f + wrp;
-        cbTexto(TXT_CB_22M, rp, NV_C_GLASS_FG_88, xx, 932.0f, a);
-        xx -= 10.0f + wpv;
-        cbTexto(TXT_CB_24X, pv, NV_C_GLASS_FG, xx, 931.0f, a);
-        cx0 = xx - 16.0f - 408.0f;
-        for (i = 0; i < 2; i++) gfx_cor((GfxRect){ cx0 + 208.0f * (float)i, yb, 200.0f, 8.0f }, 0.5f, GFX_TOK_RGB(NV_C_EO_PROGRESS_TRACK), GFX_TOK_A(NV_C_EO_PROGRESS_TRACK) * a);
-        if (cr > 0) gfx_cor((GfxRect){ cx0 + 200.0f - 2.0f * (float)cr * kb, yb, 2.0f * (float)cr * kb, 8.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
-        if (pu > 0) gfx_cor((GfxRect){ cx0 + 208.0f, yb, 2.0f * (float)pu * kb, 8.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
-        gfx_cor((GfxRect){ cx0 + 202.0f, 933.0f, 4.0f, 24.0f }, 2.0f / 24.0f, GFX_TOK_RGB(NV_C_GLASS_FG_62), GFX_TOK_A(NV_C_GLASS_FG_62) * a);
-        xx = cx0 - 16.0f - cbTextoLarg(TXT_CB_24X, cv);
-        cbTexto(TXT_CB_24X, cv, NV_C_GLASS_FG, xx, 931.0f, a);
-        xx -= 10.0f + cbTextoLarg(TXT_CB_22M, rc);
-        cbTexto(TXT_CB_22M, rc, NV_C_GLASS_FG_88, xx, 932.0f, a);
-        cbIcone("aj_newspaper", xx - 42.0f, 929.0f, 32.0f, NV_C_GLASS_FG_88, a);
-      }
+      cbAvFontes(F,t,red,a);
+      cbAvComparar(cr,pu,a*(red>=0 ? red : 1));
     } }
 }
 
@@ -2219,8 +2200,13 @@ static void cbElTexto(int i, const CbTroca *tr, float a) {
   snprintf(l1, sizeof l1, ehSerie() ? i18n("Elenco principal   ·   %d de %d") : i18n("Elenco   ·   %d de %d"), i + 1, ci->nElenco);
   cbPapel(ci->elenco[i].papel, p, sizeof p);
   if (p[0]) snprintf(l3, sizeof l3, i18n("como %s"), p);
-  if (ne > 0) { size_t o = strlen(l3); char e[48]; snprintf(e, sizeof e, i18n(ne == 1 ? "%d episódio" : "%d episódios"), ne); snprintf(l3 + o, sizeof l3 - o, "%s%s", o ? "  \xc2\xb7  " : "", e); }
-  cbTrio(CB_TX, cbLd(560.0f, 788.0f), l1, ci->elenco[i].nome, l3, cbLd(860.0f, 620.0f), tr, a);
+  { int total = ne > 0 && cbFoE > 0 && cbFolhaVitrine(cbFoUlt) ? cbLfTotalEps() : 0;
+    if (ne > 0) { size_t o = strlen(l3); char e[96];
+      if (total > 0 && ne >= total && ne > 1) snprintf(e, sizeof e, i18n("em todos os %d episódios"), ne);
+      else snprintf(e, sizeof e, i18n(ne == 1 ? "%d episódio" : "%d episódios"), ne);
+      snprintf(l3 + o, sizeof l3 - o, "%s%s", o ? "  \xc2\xb7  " : "", e); }
+    cbTrio(CB_TX, cbLd(CB_FO_ELENCO, 560.0f, 766.0f), l1, ci->elenco[i].nome, l3, cbLd(CB_FO_ELENCO, 860.0f, 620.0f), tr, a);
+    cbLfPresenca(CB_TX, 912.0f, ne, total, a * cbLfA()); }
 }
 static void cbElenco(float a) {
   const CatItem *ci = cat_item(idx);
@@ -2232,6 +2218,11 @@ static void cbElenco(float a) {
   if (cbFoE > 0.0f) { cbElPos = (float)cbElFoco; cbElPosV = 0.0f; }
   liv = cbFilaPasso(&cbElPos, &cbElPosV, cbElFoco);
   cbTrocaPasso(&cbElTxt, cbDt);
+  if (cbFo == CB_FO_ELENCO && cbFolhaVitrine(cbFo)) {
+    static EquipePessoa p;
+    char sub[160];
+    if (cbFoElPessoa(cbFoCur, &p, sub, sizeof sub)) cbLfLeque(p.id, p.nome, p.foto, a * cbLfA());
+  }
   if (cbFo == CB_FO_ELENCO && cbFoAba) {   // direcao, roteiro...: a pessoa da equipe no mesmo lugar
     static EquipePessoa p;
     static CbTxt v1, v2, v3;
@@ -2292,7 +2283,7 @@ static void cbRelTexto(int i, int n, const CbTroca *tr, float a) {
   const char *an = extras_relacionado_ano(i);
   snprintf(pos, sizeof pos, i18n("%d de %d"), i + 1, n);
   snprintf(l1, sizeof l1, "%s   \xc2\xb7   %s", i18n("Mais como este"), pos);
-  cbTrio(CB_TX, cbLd(560.0f, 788.0f), l1, extras_relacionado_titulo(i), an ? an : "", cbLd(860.0f, 620.0f), tr, a);
+  cbTrio(CB_TX, cbLd(CB_FO_REL, 560.0f, 788.0f), l1, extras_relacionado_titulo(i), an ? an : "", cbLd(CB_FO_REL, 860.0f, 620.0f), tr, a);
 }
 static void cbRelSecao(float a) {
   int n = cbRelN();
@@ -2302,13 +2293,15 @@ static void cbRelSecao(float a) {
   if (cbFoE > 0.0f) { cbRelPos = (float)cbRelFoco; cbRelPosV = 0.0f; }
   liv = cbFilaPasso(&cbRelPos, &cbRelPosV, cbRelFoco);
   cbTrocaPasso(&cbRelTxt, cbDt);
-  if (cbRelTxt.sai > 0.0f && cbRelDe >= 0) cbRelTexto(cbRelDe, n, NULL, a * cbRelTxt.sai);
-  cbRelTexto(cbRelFoco, n, &cbRelTxt, a * liv);
+  { float f = a * (cbFoUlt == CB_FO_REL ? cbLfFechada() : 1.0f);
+    if (cbRelTxt.sai > 0.0f && cbRelDe >= 0) cbRelTexto(cbRelDe, n, NULL, f * cbRelTxt.sai);
+    cbRelTexto(cbRelFoco, n, &cbRelTxt, f * liv); }
+  if (cbFoUlt == CB_FO_REL && cbFoE > 0.0f) cbLfRelLado(cbRelFoco, n, a * cbLfA());
   cbLadoBotao("aj_info", i18n("Ver título"), a);
   cbTodos(478.0f, cbAcZ, a * cbFoVis());
   cbAcoes(600.0f, BT_ACAO, "aj_info", i18n("Ver título"), a * cbFoVis());
   cbFila(&CB_F_REL, n, cbRelPos, cbRelFoco, cbRelItem, 0.0f, a * cbFoVis());
-  if (cbRelPos == (float)cbRelFoco) cbGrande(CB_F_REL.g, cbPosterG(extras_relacionado_poster(cbRelFoco)), 26.0f);
+  if (!cbFo && cbRelPos == (float)cbRelFoco) cbGrande(CB_F_REL.g, cbPosterG(extras_relacionado_poster(cbRelFoco)), 26.0f);
 }
 
 // ---- Colecao (CF-12) --------------------------------------------------------
@@ -2784,7 +2777,7 @@ static void cbTrTexto(int k, float a, const CbTroca *tr) {
   cbTrTipo(k, &rot);
   snprintf(pos, sizeof pos, i18n("%d de %d"), k + 1, n);
   if (ano > 0) snprintf(l1, sizeof l1, "%s  \xc2\xb7  %d  \xc2\xb7  %s", rot, ano, pos); else snprintf(l1, sizeof l1, "%s  \xc2\xb7  %s", rot, pos);
-  cbTrio(CB_TR_TX, 734.0f, l1, extras_trailer_nome(k), NULL, cbLd(510.0f, 456.0f), tr, a);
+  cbTrio(cbLd(CB_FO_TRAIL, CB_TR_TX, 120.0f), cbLd(CB_FO_TRAIL, 734.0f, 600.0f), l1, extras_trailer_nome(k), NULL, cbLd(CB_FO_TRAIL, 510.0f, 900.0f), tr, a);
 }
 static void cbTrailersPartes(float aFila, float aTexto, float aCap, float escCap) {
   int n = extras_n_trailers();
@@ -2794,18 +2787,19 @@ static void cbTrailersPartes(float aFila, float aTexto, float aCap, float escCap
   cbTrocaPasso(&cbTrTxt, cbDt);
   if (cbTrTxt.sai > 0.0f && cbTrTxtDe >= 0) cbTrTexto(cbTrTxtDe, aTexto * cbTrTxt.sai, NULL);
   cbTrTexto(cbTrFoco, aTexto * liv, &cbTrTxt);
+  if (cbFoUlt == CB_FO_TRAIL && cbFoE > 0.0f) cbLfPelicula(cbTrFoco, aTexto * cbLfA());
   if (aCap * aTexto * liv > 0.002f) {
     if (escCap != 1.0f) gfx_transformar(CB_TR_TX + w * 0.5f, 968.0f, escCap, 0, 0);
-    bt(CB_TR_TX, 944.0f, BT_ACAO, "aj_play", i18n("Assistir com som"), NULL, 0, NULL, foco_vivo(&dono, 0, cbFo ? cbFoLado(0) : !cbAcZ), BT_PAGINA, aTexto * aCap * liv);
+    bt(cbLd(CB_FO_TRAIL, CB_TR_TX, 120.0f), 944.0f, BT_ACAO, "aj_play", i18n("Assistir com som"), NULL, 0, NULL, foco_vivo(&dono, 0, cbFo ? cbFoLado(0) : !cbAcZ), BT_PAGINA, aTexto * aCap * liv);
     if (escCap != 1.0f) gfx_sem_transformar();
   }
   aFila *= cbFoVis();
   if (n > 1) cbTodos(670.0f, cbAcZ, aFila);
   cbFila(&CB_F_TRAIL, n, cbTrPos, cbTrFoco, cbTrItem, 298.0f, aFila);
-  if (cbTrPos == (float)cbTrFoco && aTexto > 0.5f) cbGrande(CB_F_TRAIL.g, extras_trailer_miniatura(cbTrFoco), 22.0f);
+  if (!cbFo && cbTrPos == (float)cbTrFoco && aTexto > 0.5f) cbGrande(CB_F_TRAIL.g, extras_trailer_miniatura(cbTrFoco), 22.0f);
   // A previa toca atras da pagina: o aviso ao lado do botao.
   if (cbTrAviso * aTexto > 0.002f) {
-    float x = CB_TR_TX + w + 18.0f, e = cbTrAviso;
+    float x = cbLd(CB_FO_TRAIL, CB_TR_TX, 120.0f) + w + 18.0f, e = cbTrAviso;
     cbIcone("aj_volume-x", x, 956.0f, 24.0f, NV_C_GLASS_FG_66, aTexto * e);
     cbTexto(TXT_CB_22M, i18n("Prévia sem som"), NV_C_GLASS_FG_66, x + 32.0f, 954.5f, aTexto * e);
   }
@@ -2927,8 +2921,18 @@ static int cbMuTecla(SDL_Keycode k, int ok) {
     case 0: cbMuTocar(cbMuFaixa > 0 ? cbMuFaixa - 1 : 0); break;
     case 1: cbMuPausar(); break;
     case 2: if (cbMuFaixa + 1 < n) cbMuTocar(cbMuFaixa + 1); break;
-    case 3: cbFoAbrir(CB_MUSICA); break;
-    default: cbFoAbrir(CB_MUSICA); cbFoQr = 1;
+    default: {
+      const CatItem *ci = cat_item(idx);
+      if (!ci || !n) break;
+      float e = gfx_escala();
+      GfxRect r = CB_MU_CAPA;
+      musicaui_origem((GfxRect){r.x*e, r.y*e, r.w*e, r.h*e});
+      musicaui_abrir(&al, ci->imdb, ci->titulo, atoi(ci->meta), cbMuTemp());
+      musicaui_estilo_cb(1);
+      if (ehSerie()) musicaui_temporadas(ci->temporadas, ci->nTemporadas);
+      if (cbMuFoco == 4) musicaui_mostrar_qr();
+      break;
+    }
   }
   return 1;
 }
@@ -3067,7 +3071,13 @@ static void cbReMeta(int i, float y, float a) {
   l = txt_linha_corta_bruta(TXT_CB_24B, quem && quem[0] ? quem : "Trakt", GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 360.0f);
   txt_desenhar_alpha(l, x, y + 8.0f, a);
   x += (float)l.w + 18.0f;
-  if (nota > 0) {
+  if (nota > 0 && cbFo) {
+    float c[3];
+    static const float vazia[4] = { 1, 1, 1, 0.22f };
+    cbCorTom(0, &c[0], &c[1], &c[2]);
+    cbLfEstrelas(x, y + 13.0f, 18.0f, (float)nota, c, vazia, a);
+    x += 5.0f * 21.0f + 20.0f;
+  } else if (nota > 0) {
     snprintf(lin, sizeof lin, i18n("%d de %d"), nota, 10);
     x += cbTexto(TXT_CB_24B, lin, NV_C_GLASS_FG, x, y + 8.0f, a) + 23.0f;
   }
@@ -3149,6 +3159,7 @@ static void cbReBloco(int i, float dx, float aMeta, float aTxt, float dyMeta, in
   int lin = lado ? 5 : 2;
   h = cbReTrecho(i, 120.0f, 0.0f, TXT_CB_40M, larg, CB_RE_LH, CB_RE_TRK, lin, 0.0f);
   { float y = CB_RE_PE - h;
+    if (lado) cbLfAspas(y - 64.0f - 150.0f + dyMeta, aMeta);
     cbReMeta(i, y - 64.0f + dyMeta, aMeta);
     cbReTrecho(i, 120.0f + dx, y - CB_TOPO(40.0f, 1.32f) - 4.4f, TXT_CB_40M, larg, CB_RE_LH, CB_RE_TRK, lin, aTxt); }
 }
@@ -3641,6 +3652,7 @@ static void cbRwDesenhar(float a0) {
 // A fala em destaque (Wikiquote), quem fala com o retrato do elenco, e Ver a
 // cena / Salvar fala. ← → nas acoes; na ponta, outra fala. A fala cresce para
 // cima: as acoes ficam no lugar da prancha.
+#include "falassalvas.inc"
 static int   cbCiFoco, cbCiAcao, cbCiDe = -1;
 static float cbCiT = 10.0f;
 static CbTroca cbCiTxt = CB_TROCA_PRONTA;
@@ -3658,9 +3670,21 @@ static int cbCiTecla(SDL_Keycode k, int ok) {
     cbCiFoco--; cbCiT = 0.0f;
     return 1;
   }
-  // A fala nao traz o episodio: Ver a cena abre a fala no leitor (x22br) ate
-  // haver a cena; Salvar fala espera o dono (CINEMA-B.md · divergencias).
-  if (ok == 2 && cbCiAcao == 0) { fraseAbrirLeitor(cbCiFoco); return 1; }
+  if (ok == 2 && cbCiAcao <= 1) {
+    const CatItem *item = cat_item(idx);
+    const char *texto = seriefrases_texto(cbCiFoco);
+    if (!item || !texto || !*texto) return 1;
+    if (cbCiAcao == 1) {
+      int salvo = falaSalva(item->imdb, texto, 1);
+      ilha_avisar("fala", salvo < 0 ? ILHA_ERRO : ILHA_OK, salvo > 0 ? "aj_check" : "aj_bookmark",
+        salvo < 0 ? i18n("Não foi possível salvar") : salvo ? i18n("Fala salva") : i18n("Removido dos salvos"), 3000, 0);
+    } else if (ehSerie()) {
+      ilha_avisar("fala", ILHA_INFO, "aj_info", i18n("Esta fala não indica o episódio"), 3500, 0);
+    } else {
+      pedReproduzir = 2; pedReproduzirExterno = 0;
+    }
+    return 1;
+  }
   if (ok == 2 && cbCiAcao == 2 && cbCiFoco + 1 < n) {
     if (cbTrocaVai(&cbCiTxt)) cbCiDe = cbCiFoco;
     cbCiFoco++; cbCiT = 0.0f; if (cbCiFoco + 1 >= n) cbCiAcao = 1;
@@ -3740,7 +3764,8 @@ static void cbCitacoes(float a) {
   if (cbCiTxt.sai > 0.0f && cbCiDe >= 0 && cbCiDe < n) cbCiFala(cbCiDe, 1, 1, a * cbCiTxt.sai);
   cbCiFala(cbCiFoco, cbTrocaLinha(&cbCiTxt, 0), cbTrocaLinha(&cbCiTxt, 1), a);
   x += bt(x, 913.0f, BT_ACAO, "aj_play", i18n("Ver a cena"), NULL, 0, NULL, foco_vivo(&cbCiAcao, 0, cbCiAcao == 0), BT_PAGINA, a) + 12.0f;
-  bt(x, 913.0f, BT_ACAO, "aj_bookmark", i18n("Salvar fala"), NULL, 0, NULL, foco_vivo(&cbCiAcao, 1, cbCiAcao == 1), BT_PAGINA, a);
+  int salva = falaSalva(cat_item(idx)->imdb, seriefrases_texto(cbCiFoco), 0);
+  bt(x, 913.0f, BT_ACAO, salva ? "aj_check" : "aj_bookmark", salva ? i18n("Salva") : i18n("Salvar fala"), NULL, salva, NULL, foco_vivo(&cbCiAcao, 1, cbCiAcao == 1), BT_PAGINA, a);
   if (n < 2) return;
   cbMarcasFila(&cbCiFoco, &v, cbCiFoco, n, 869.0f, a);
   if (cbCiFoco + 1 < n) {

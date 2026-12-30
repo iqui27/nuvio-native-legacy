@@ -1,7 +1,11 @@
 // As teclas das listas do Cinema B (src/cinemablista.inc), pelo detail_evento de
 // verdade e sem desenhar nada.
+#define extras_n_comentarios comentariosTeste
+#define extras_n_trailers trailersTeste
 #define extras_n_relacionados relQuantos
 #define extras_relacionado_imdb relId
+#define seriefrases_n numeroFrases
+#define seriefrases_texto textoFrase
 #define equipe_n eqN
 #include "ilhaacao.h"
 #include "../src/detail.c"
@@ -9,7 +13,10 @@
 #undef extras_relacionado_imdb
 #undef equipe_n
 #include <assert.h>
+#include "localizarfala.h"
 #include "dados.h"
+int comentariosTeste(void) { return 3; }
+int trailersTeste(void) { return 3; }
 static int relTotal = 20;
 int relQuantos(void) { return relTotal; }
 int eqN(int g) { return g == 1 ? 8 : 0; }
@@ -84,6 +91,109 @@ static void temporadaVazia(void) {
   toque(SDLK_LEFT);
   assert(temporada == 0 && epVisiveis() == 3);
 }
+static void listasVerticais(void) {
+  const int secoes[] = {CB_TRAIL, CB_RESEN};
+  for (int i = 0; i < 2; i++) {
+    na(secoes[i]);
+    int *cursor = cbFoCursor(cbFo);
+    assert(*cursor == 0);
+    toque(SDLK_DOWN);
+    toque(SDLK_DOWN);
+    assert(*cursor == 2);
+    toque(SDLK_UP);
+    assert(*cursor == 1);
+    toque(SDLK_AC_BACK);
+    assert(!cbFo && cbSecao() == secoes[i] && !pedReproduzir);
+  }
+}
+
+int numeroFrases(void) { return 1; }
+const char *textoFrase(int i) {
+  assert(i == 0);
+  return "The clock is still running";
+}
+
+// Somente o relogio e a fronteira com o player sao simulados.
+static Uint32 agoraTeste = 100;
+static int videoTeste, buscandoTeste, saltos, falhas, indiceTeste;
+static double destinoTeste;
+#define SDL_GetTicks() agoraTeste
+#define player_indice() indiceTeste
+#define player_aberto() 1
+#define player_eh_canal() 0
+#define player_com_video() videoTeste
+#define player_buscando() buscandoTeste
+#define player_duracao_seg() 5400
+#define player_buscar_para(seg) do { saltos++; destinoTeste = (seg); } while (0)
+#define player_toast_apagar_se(t) ((void)0)
+#define player_toast_ex(t,ms,icone,tom) do { if ((tom) == PLR_TOM_FALHA) falhas++; } while (0)
+#include "../src/buscafala.inc"
+#undef SDL_GetTicks
+
+static void avancar(unsigned ms) {
+  agoraTeste += ms;
+  atualizarBuscaFala();
+}
+
+static void cena(void) {
+  const char *inicio = "1\r\n00:00:04,000 --> 00:00:06,000\r\nNot yet.\r\n\r\n";
+  char srt[512];
+  snprintf(srt, sizeof srt, "%s2\r\n00:21:15,750 --> 00:21:17,000\r\n<i>The clock</i>\r\n\r\n"
+           "3\r\n00:21:17,100 --> 00:21:19,000\r\nis still running!\r\n", inicio);
+  cbCiAcao = 0;
+  assert(ehSerie() && cbCiTecla(SDLK_RETURN, 2) && !pedReproduzir);
+  idx = indiceTeste = 1;
+  assert(!ehSerie() && cbCiTecla(SDLK_RETURN, 2));
+  const char *fala = detail_fala_pendente();
+  assert(fala && detail_pediu_reproduzir() && !detail_fala_pendente());
+  falaAoAbrir(fala);
+  avancar(15000); // carregando a fonte, ainda sem video
+  videoTeste = 1;
+  avancar(1);
+  avancar(500); // faixa ainda ausente
+  legenda_definir_corpo(inicio);
+  avancar(500);
+  assert(!falhas && !saltos);
+  legenda_atualizar_corpo(srt);
+  buscandoTeste = 1;
+  avancar(2000);
+  assert(!saltos);
+  buscandoTeste = 0;
+  avancar(2000);
+  avancar(2000);
+  assert(saltos == 1 && destinoTeste == 1273.75 && !falhas);
+  falaAoAbrir(fala);
+  indiceTeste = 0;
+  avancar(300);
+  indiceTeste = 1;
+  avancar(500);
+  assert(!buscaFala.texto[0] && saltos == 1);
+  strcat(srt, "\r\n4\r\n00:50:00,000 --> 00:50:03,000\r\nThe clock is still running.\r\n");
+  legenda_atualizar_corpo(srt);
+  falaAoAbrir(fala);
+  avancar(1);
+  avancar(500);
+  avancar(12000);
+  assert(saltos == 1 && falhas == 1);
+  legenda_desligar();
+}
+
+static void reacoes(void) {
+  char chave[96];
+  cbReaChave(chave);
+  assert(!strcmp(chave, "tt0000123"));
+  cbReaFoco = DETHERO_NOTA_AMEI;
+  for (int i = 0; i < DETHERO_NOTA_SINO; i++) {
+    if (i) assert(cbReaTecla(SDLK_RIGHT, 0));
+    assert(cbReaTecla(SDLK_RETURN, 2));
+    assert(reacao_nota(chave) == dethero_nota_valor(i));
+  }
+  assert(cbReaTecla(SDLK_RIGHT, 0) && cbReaFoco == DETHERO_NOTA_SINO);
+  assert(!cbReaLembrete(chave));
+  assert(cbReaTecla(SDLK_RETURN, 2) && cbReaLembrete(chave));
+  assert(cbReaTecla(SDLK_RETURN, 2) && !cbReaLembrete(chave));
+}
+
 int main(void) {
   static CatItem t[2];
   static CatEp ep[3];
@@ -93,20 +203,55 @@ int main(void) {
   dados_iniciar("deploy/app/art");
   ajustes_iniciar();
   snprintf(arq, sizeof arq, "%s/ajustes.txt", dados_dir());
-  f = fopen(arq, "w"); assert(f); fputs("blurUnwatchedEpisodes 0\n", f); fclose(f);
+  f = fopen(arq, "w"); assert(f); fputs("blurUnwatchedEpisodes 0\npaginaEstilo2Local 0\n", f); fclose(f);
   ajustes_dir(dados_dir());
   for (int i = 0; i < 2; i++) {
     snprintf(t[i].tipo, sizeof t[i].tipo, "series"); snprintf(t[i].imdb, sizeof t[i].imdb, "fixture-%d", i);
     t[i].temporadas[0] = 1; t[i].temporadas[1] = 2; t[i].nTemporadas = 2; t[i].nElenco = 3;
   }
+  strcpy(t[1].tipo, "movie");
+  strcpy(t[1].imdb, "tt0000123");
   cat_definir_tudo(t, 2, NULL, 0); idx = 0;
   for (int i = 0; i < 3; i++) { ep[i].temporada = 1; ep[i].episodio = i + 1; }
   cat_definir_episodios(0, ep, 3);
   assert(cbAtivo());
+  assert(cbFolhaVitrine(CB_FO_EPI) && !cbFolhaVitrine(CB_FO_MUSICA));
+  assert(cbVitGeo(CB_FO_REL).col == 4 && cbVitGeo(CB_FO_ELENCO).col == 4);
+  assert(cbVitGeo(CB_FO_EPI).col == 1 && cbVitGeo(CB_FO_RESEN).col == 1 && cbVitGeo(CB_FO_TRAIL).col == 1);
+  assert(!cbVitEpGrafico());
+  anim_politica_reduzida = 1;
+  assert(cbVitCasc(-1) == 1 && cbVitMola(-1, 15, 0.9f) == 1);
+  anim_politica_reduzida = 0;
+  {
+    LegendaCue v[] = {{12,14,"<i>The clock</i>"},{14,16,"is still running."},{30,34,"The clock is still running!"}};
+    assert(localizarFala("The clock is still running", v, 2) == 12);
+    assert(localizarFala("The clock is still running", v, 3) < 0);
+    assert(localizarFala("The clock is still", v+1, 1) < 0);
+    v[1].inicio = 24;
+    assert(localizarFala("The clock is still running", v, 2) < 0);
+    assert(falaSalva("fixture-0","Uma fala",1) == 1);
+    falasDono = -1;
+    assert(falaSalva("fixture-0","Uma fala",0));
+    assert(!falaSalva("fixture-1","Uma fala",0));
+    assert(falaSalva("fixture-0","Uma fala",1) == 0);
+    falasDono = -1;
+    assert(!falaSalva("fixture-0","Uma fala",0));
+  }
+  na(CB_EPI); cbEpCol = 1;
+  toque(SDLK_RIGHT); assert(temporada == 1 && cbFoZona == FO_LINHAS);
+  toque(SDLK_LEFT); assert(temporada == 0 && cbFoZona == FO_LINHAS);
+  cbFoFechar();
+  na(CB_ELENCO); cbFoCur = 2;
+  toque(SDLK_RIGHT); assert(cbFoAba == 2 && cbFoCur == 0);
+  toque(SDLK_LEFT); assert(cbFoAba == 0);
+  cbFoFechar();
   segurar();
   voltar();
   voltarEquipe();
   temporadaVazia();
+  listasVerticais();
+  cena();
+  reacoes();
   puts("cinemab_lista: ok");
   SDL_Quit();
   return 0;
