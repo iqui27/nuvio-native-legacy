@@ -119,6 +119,19 @@ int main(void) {
   printf("logo sem foco: chamada %d, arte: chamada %d\n", logo, arte);
   assert(arte == 9 && logo == 10);
   puts("ok  logo que ninguem desenha mais nao fura");
+  // Geracao no envio: dois logos decodificados, o do slot menor e de um foco
+  // que ja passou. O do foco atual sobe primeiro; o velho sobe em seguida.
+  { SDL_Surface *velho = superficie(192, 64, 1), *novo = superficie(192, 64, 2);
+    preparar();
+    decodificado(2, "https://x/velho.png", velho, 2);
+    decodificado(5, "https://x/novo.png", novo, 2);
+    quadroAtual += 10;
+    itens[2].ultimoQuadro = quadroAtual - 5;
+    itens[5].ultimoQuadro = quadroAtual;
+    assert(tex_bombear(1) == 1);
+    assert(itens[5].estado == PRONTO && itens[2].estado == DECODIFICADO);
+    assert(tex_bombear(1) == 1 && itens[2].estado == PRONTO);
+    puts("ok  o logo do foco atual sobe antes do de um foco que ja passou"); }
   SDL_GL_DeleteContext(gl); SDL_DestroyWindow(w);
   puts("texlogofura: tudo ok");
   return 0;

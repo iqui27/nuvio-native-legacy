@@ -5394,10 +5394,12 @@ int tex_bombear(int max_por_quadro) {
       break;
     }
 
-    // 2. O proximo decodificado: LOGO (2) e TELA CHEIA (1) antes do resto,
-    //    empate na ordem dos slots (a de sempre). Um cartaz que chega antes
-    //    nao segura o heroi, que e o que a pessoa esta olhando.
-    SDL_Surface *sup = NULL; int alvo = -1, nivel = -1, classe = 0;
+    // 2. O proximo decodificado: o que a tela pediu no ultimo quadro antes do
+    //    que ja passou (mesma conta de tirarFila), e dentro disso LOGO (2) e
+    //    TELA CHEIA (1); empate na ordem dos slots. Um cartaz que chega antes
+    //    nao segura o heroi, que e o que a pessoa esta olhando. O de um foco
+    //    antigo so espera: continua na fila e sobe inteiro depois.
+    SDL_Surface *sup = NULL; int alvo = -1, nivel = -1, ordem = -1, classe = 0;
     int comMip = 0, reusada = 0;
     GLuint reusedTex = 0;
     Uint32 filaEm = 0, filaWait = 0;
@@ -5405,11 +5407,12 @@ int tex_bombear(int max_por_quadro) {
     // Defer queued work if a network/decode worker holds the cache lock.
     if (SDL_TryLockMutex(mtx) != 0) break;
     for (int i = 0; i < nMax; i++)
-      if (!blocked[i] && itens[i].estado == DECODIFICADO && itens[i].sup && itens[i].urgente > nivel &&
+      if (!blocked[i] && itens[i].estado == DECODIFICADO && itens[i].sup &&
+          quente(&itens[i]) * 3 + itens[i].urgente > ordem &&
           (!soLogo || (itens[i].urgente == 2 && quente(&itens[i]) &&
                        bytesTexturaMip(itens[i].sup->w, itens[i].sup->h, 1) <= NV_TEX_FAIXA_BYTES))) {
-        alvo = i; nivel = itens[i].urgente;
-        if (nivel >= 2) break;
+        alvo = i; nivel = itens[i].urgente; ordem = quente(&itens[i]) * 3 + nivel;
+        if (ordem >= 5) break;
       }
     if (alvo >= 0) {
       SDL_Surface *s = itens[alvo].sup;
