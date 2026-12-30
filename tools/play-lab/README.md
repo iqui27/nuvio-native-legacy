@@ -36,6 +36,8 @@ A [prioridade do primeiro bloco](promocao-android/matroska/bloco/prioridade/READ
 
 A [comparação dos tamanhos de bloco](promocao-android/matroska/bloco/tamanhos/README.md) repete a leitura com 4, 2 e 1 MiB. Há 108 sessões com 11,38 Mb/s e 36 com 49,19 Mb/s. A verificação compara trilhas, bytes, tempos de apresentação e hashes e separa a formação da reserva do instante da primeira amostra.
 
+O [ensaio das janelas de leitura](promocao-android/matroska/bloco/janelas/README.md) confere 168 pares, 120 controles e seis aberturas pelo extrator. As duas propostas para intervalos de comprimento explícito não entraram em nenhuma dessas aberturas.
+
 O [laboratório do TPK nativo](tizen-tpk/README.md) descreve a captura de vídeo no emulador. A [prova da duração de OK](../../docs/pesquisa/play-21-aparelhos/tizen-gestos/README.md) separa o instante em que o comando entra na fila daquele em que a ficha o processa.
 
 A [comparação com a integração de 2.1](../../docs/pesquisa/play-21-aparelhos/tizen-integracao/README.md) inclui 32 cliques com dois provedores e 12 gestos com a correção ativa. As janelas de captura e os intervalos alinhados dos relógios podem ser conferidos sem o emulador.

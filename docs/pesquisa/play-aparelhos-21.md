@@ -439,6 +439,8 @@ Na [comparação de agendamento](play-android-imagem-21.md#quando-antecipar-o-pr
 
 Com [blocos de 2 MiB em vez de 4 MiB](play-android-imagem-21.md#blocos-de-leitura-em-dois-perfis-de-4k), o 4K de 11,38 Mb/s formou 2,5 s de reserva 1,327 s antes na mediana de 36 trios. A primeira amostra praticamente não mudou. No 4K de 49,19 Mb/s, os blocos menores de 1 e 2 MiB atrasaram a cobertura de 5, 8 e 16 s em 24 de 24 pares. O padrão foi preservado. As 144 sessões são do leitor e do extrator na JVM.
 
+A [leitura de janelas pequenas](play-android-imagem-21.md#quando-é-melhor-concluir-o-pedido-original) evitou um GET em 48 de 48 pares artificiais no interior do arquivo. Ao abrir os MKVs pelo Media3, os 18 pedidos tinham comprimento desconhecido. Nenhuma das propostas entrou nas seis aberturas do extrator. A modalidade de fim de arquivo também atrasou a conclusão em 37 de 64 pares elegíveis.
+
 O consumo até a amostra realmente usada e o custo mais adiante são critérios da mesma decisão. Um contador melhor aos oito bytes não autoriza liberar mais conexões ou reduzir a proteção contra interrupções.
 
 ### Distribuição de arquivos sob controle da equipe

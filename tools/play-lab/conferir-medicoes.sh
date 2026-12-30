@@ -63,4 +63,5 @@ conferir "$prioridade/analise.py" "$prioridade/unica.csv"
 conferir "$prioridade/cruzar.py" "$prioridade/prioridade.csv" "$prioridade/unica.csv" "$pasta/resumo.csv"
 cmp "$prioridade/resumo.csv" "$pasta/resumo.csv"
 conferir "$mkv/bloco/tamanhos/conferir_series.py" "$mkv/bloco/tamanhos" "$prioridade"
+conferir "$mkv/bloco/janelas/conferir_series.py" "$mkv/bloco/janelas" "$mkv/bloco/tamanhos"
 printf 'Conferência dos dados do Play concluída.\n'

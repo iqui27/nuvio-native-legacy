@@ -183,3 +183,13 @@ Quando a imagem demora porque faltam dados para começar a tocar, o tamanho do b
 Em alta taxa, tanto 1 quanto 2 MiB anteciparam os primeiros 1,5 s em todos os 24 pares com 4 MiB. Ambos atrasaram 5, 8 e 16 s em todos os pares. Na rede limitada por conexão, começar ao atingir a reserva de 2,5 s pode causar uma segunda espera maior. O cálculo usa os instantes de chegada das amostras e um consumidor ideal. Não medimos interrupções de um decodificador.
 
 **Decisão.** Manter 4 MiB no app. Para reavaliar 2 MiB, medir a taxa de conteúdo de forma confiável, a adoção real desse leitor e o custo de pedidos adicionais. Exigir a primeira cena mais cedo sem piorar os 30 s seguintes no mesmo arquivo. A resolução 4K sozinha não identifica qual perfil é seguro.
+
+## Quando é melhor concluir o pedido original
+
+Pagar a espera de um GET adicional parece desperdício. A [prova de janelas pequenas](../../tools/play-lab/promocao-android/matroska/bloco/janelas/README.md) comparou 336 leituras em 168 pares, com o mesmo conteúdo, mais 120 controles. As duas mudanças dependiam de o consumidor pedir um intervalo com comprimento explícito.
+
+- **No fim do arquivo**, manter a conexão em vez de dividir o pedido trouxe os primeiros bytes antes em 64 de 64 pares elegíveis. O último byte chegou depois em 37. Na janela de 612.132 bytes, o teto de 2 MiB/s por conexão fez o custo depender da latência. A conclusão atrasou 242 ms com 25 ms por GET e adiantou 74 ms com 350 ms por GET.
+- **No meio do arquivo**, requisitar todo o intervalo de mais de 1 MiB até 2 MiB já no primeiro GET economizou uma requisição e 16.384 bytes escritos em cada um de 48 pares. As medianas do ganho na conclusão variaram de 34 a 357 ms por condição.
+- **Na abertura pelo Media3**, nenhuma das duas regras entrou. Nas [seis sessões com o extrator](../../tools/play-lab/promocao-android/matroska/bloco/janelas/mkv.csv), todos os 18 pedidos informavam comprimento desconhecido. Os índices de 952 e 961 bytes já cabiam em um GET. A chave de cache também desativa essas duas propostas.
+
+Manter o leitor atual. Só retomar o ensaio do intervalo interno se houver registros de uso real dessa chamada, com a mesma possibilidade de reutilizar os bytes antes do consumo. O tamanho lógico do índice, isolado do pedido do player, não justifica modificar a leitura.
