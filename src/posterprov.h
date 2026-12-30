@@ -31,6 +31,18 @@
 #include <stddef.h>
 #include "arteurl.h"
 
+// Opt-in de compilacao. Reaproveita apenas as imagens ja pedidas pelo
+// localizador de texto e logo. NULL invalida a escolha anterior da mesma chave.
+#ifndef NV_POSTER_TMDB_LOCAL
+#define NV_POSTER_TMDB_LOCAL 0
+#endif
+#if NV_POSTER_TMDB_LOCAL
+#include <stdint.h>
+#define PP_TMDB_MAX 192
+void posterprov_tmdb_guardar(const char *tipo, const char *id, const char *idioma,
+                             uint64_t sessao, const char *url);
+#endif
+
 typedef enum {
   PP_DESLIGADO = 0,     // ordem = a de V_POSTER_PROV em ajustes.c e a gravada
   PP_SPATIAL,
