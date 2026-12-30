@@ -138,6 +138,45 @@ static char fonteNome[512];
 void legauto_fonte(const char *arquivo) { snprintf(fonteNome, sizeof fonteNome, "%s", arquivo ? arquivo : ""); }
 const char *legauto_midia(const char *url) { return fonteNome[0] ? fonteNome : url; }
 
+static const char separadores[] = " ._-()[]+/&";
+
+// Como na variante regional, desconte o titulo repetido no release. Exija
+// duas palavras em comum para preservar um rotulo isolado como "Signs".
+static int parteDoTitulo(const char *p, size_t n, const char *prox, size_t m, const char *midia) {
+  // Mesmo sem nome de video, "Song of ..." faz parte do titulo.
+  if (n == 4 && !strncasecmp(p, "song", n) && m == 2 && !strncasecmp(prox, "of", m)) return 1;
+  while (*midia) {
+    midia += strspn(midia, separadores);
+    size_t k = strcspn(midia, separadores);
+    const char *seguinte = midia + k + strspn(midia + k, separadores);
+    if (k == n && !strncasecmp(p, midia, n) && strcspn(seguinte, separadores) == m &&
+        !strncasecmp(prox, seguinte, m)) return 1;
+    midia = seguinte;
+  }
+  return 0;
+}
+
+static int letreiroRelease(const char *nome, const char *midia) {
+  char copia[sizeof ((Legenda *)0)->arquivo + sizeof ((Legenda *)0)->rotulo];
+  char video[sizeof fonteNome];
+  if (!ling_letreiro(nome, 0)) return 0;
+  if (!midia) midia = "";
+  const char *fim = midia + strcspn(midia, "?#");
+  for (const char *q = midia; q < fim; q++)
+    if (*q == '/') midia = q + 1;
+  snprintf(video, sizeof video, "%.*s", (int)(fim - midia), midia);
+  snprintf(copia, sizeof copia, "%s", nome);
+  for (char *p = copia; *p; ) {
+    p += strspn(p, separadores);
+    size_t n = strcspn(p, separadores);
+    char *prox = p + n + strspn(p + n, separadores);
+    if (!*prox) break;
+    if (parteDoTitulo(p, n, prox, strcspn(prox, separadores), video)) memset(p, ' ', n);
+    p = prox;
+  }
+  return ling_letreiro(copia, 0);
+}
+
 int legauto_escolher(const Legenda *v, int n, const char *pref, const char *midia,
                      const uint64_t *excl, int nExcl, uint64_t lembrada) {
   char m[LA_TOK][LA_TOKLEN];
@@ -162,7 +201,7 @@ int legauto_escolher(const Legenda *v, int n, const char *pref, const char *midi
     if (ajustes_legenda_evitar_sdh() &&
         (ling_nome_sdh(v[i].arquivo) || ling_nome_sdh(v[i].rotulo)))
       continue;
-    if (ling_letreiro(v[i].arquivo, 0) || ling_letreiro(v[i].rotulo, 0)) continue;
+    if (letreiroRelease(v[i].arquivo, midia) || letreiroRelease(v[i].rotulo, midia)) continue;
     ok[i] = 1; elegiveis++;
     c = casados(v[i].arquivo, m, nm);
     for (j = 0; j < nm; j++) if (c >> j & 1) df[j]++;

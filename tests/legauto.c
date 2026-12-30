@@ -81,6 +81,35 @@ int main(void) {
     strcpy(par[1].rotulo, "Full + Songs");
     assert(legauto_escolher(par, 2, "en", NULL, NULL, 0, 0) == 1);
   }
+  // O titulo do release pode vir no arquivo ou no rotulo do addon.
+  {
+    const char *titulos[] = {
+      "Signal.S01E01", "Song.of.the.Sea", "Significant.Other", "Songbird",
+      "Forcedly", "Signs.2002", "Forced.Entry", "Forçada.a.Fugir"
+    };
+    int recusadas = 0;
+    for (size_t i = 0; i < sizeof titulos / sizeof *titulos; i++) {
+      Legenda l = L("eng", "a", titulos[i]);
+      if (legauto_escolher(&l, 1, "en", titulos[i], NULL, 0, 0) != 0) {
+        fprintf(stderr, "arquivo recusado: %s\n", titulos[i]);
+        recusadas++;
+      }
+      strcpy(l.arquivo, "movie.srt");
+      snprintf(l.rotulo, sizeof l.rotulo, "English - %s", titulos[i]);
+      if (legauto_escolher(&l, 1, "en", titulos[i], NULL, 0, 0) != 0) {
+        fprintf(stderr, "rotulo recusado: %s\n", l.rotulo);
+        recusadas++;
+      }
+    }
+    assert(!recusadas);
+    Legenda l = L("eng", "a", "Song.of.the.Sea.srt");
+    assert(legauto_escolher(&l, 1, "en", NULL, NULL, 0, 0) == 0);
+    strcpy(l.arquivo, "Signs.2002.SIGNS.srt");
+    assert(legauto_escolher(&l, 1, "en", "Signs.2002.mkv", NULL, 0, 0) == -1);
+    strcpy(l.arquivo, "Signal.S01E01.srt");
+    strcpy(l.rotulo, "English [Forçada]");
+    assert(legauto_escolher(&l, 1, "en", "Signal.S01E01", NULL, 0, 0) == -1);
+  }
   // Ja recusada pelo AutoSync fica fora.
   uint64_t ex[1] = { legsync_hash_url(v[4].url) };
   assert(legauto_escolher(v, 5, "pt", "http://h/Movie.2020.1080p.BluRay.YIFY.mkv", ex, 1, 0) == 2);
