@@ -9,6 +9,7 @@
 #undef extras_relacionado_imdb
 #undef equipe_n
 #include <assert.h>
+#include "localizarfala.h"
 #include "dados.h"
 static int relTotal = 20;
 int relQuantos(void) { return relTotal; }
@@ -93,7 +94,7 @@ int main(void) {
   dados_iniciar("deploy/app/art");
   ajustes_iniciar();
   snprintf(arq, sizeof arq, "%s/ajustes.txt", dados_dir());
-  f = fopen(arq, "w"); assert(f); fputs("blurUnwatchedEpisodes 0\n", f); fclose(f);
+  f = fopen(arq, "w"); assert(f); fputs("blurUnwatchedEpisodes 0\npaginaEstilo2Local 0\n", f); fclose(f);
   ajustes_dir(dados_dir());
   for (int i = 0; i < 2; i++) {
     snprintf(t[i].tipo, sizeof t[i].tipo, "series"); snprintf(t[i].imdb, sizeof t[i].imdb, "fixture-%d", i);
@@ -103,6 +104,36 @@ int main(void) {
   for (int i = 0; i < 3; i++) { ep[i].temporada = 1; ep[i].episodio = i + 1; }
   cat_definir_episodios(0, ep, 3);
   assert(cbAtivo());
+  assert(cbFolhaVitrine(CB_FO_EPI) && !cbFolhaVitrine(CB_FO_MUSICA));
+  assert(cbVitGeo(CB_FO_REL).col == 4 && cbVitGeo(CB_FO_ELENCO).col == 4);
+  assert(cbVitGeo(CB_FO_EPI).col == 1 && cbVitGeo(CB_FO_RESEN).col == 1 && cbVitGeo(CB_FO_TRAIL).col == 1);
+  assert(!cbVitEpGrafico());
+  anim_politica_reduzida = 1;
+  assert(cbVitCasc(-1) == 1 && cbVitMola(-1, 15, 0.9f) == 1);
+  anim_politica_reduzida = 0;
+  {
+    LegendaCue v[] = {{12,14,"<i>The clock</i>"},{14,16,"is still running."},{30,34,"The clock is still running!"}};
+    assert(localizarFala("The clock is still running", v, 2) == 12);
+    assert(localizarFala("The clock is still running", v, 3) < 0);
+    assert(localizarFala("The clock is still", v+1, 1) < 0);
+    v[1].inicio = 24;
+    assert(localizarFala("The clock is still running", v, 2) < 0);
+    assert(falaSalva("fixture-0","Uma fala",1) == 1);
+    falasDono = -1;
+    assert(falaSalva("fixture-0","Uma fala",0));
+    assert(!falaSalva("fixture-1","Uma fala",0));
+    assert(falaSalva("fixture-0","Uma fala",1) == 0);
+    falasDono = -1;
+    assert(!falaSalva("fixture-0","Uma fala",0));
+  }
+  na(CB_EPI); cbEpCol = 1;
+  toque(SDLK_RIGHT); assert(temporada == 1 && cbFoZona == FO_LINHAS);
+  toque(SDLK_LEFT); assert(temporada == 0 && cbFoZona == FO_LINHAS);
+  cbFoFechar();
+  na(CB_ELENCO); cbFoCur = 2;
+  toque(SDLK_RIGHT); assert(cbFoAba == 2 && cbFoCur == 0);
+  toque(SDLK_LEFT); assert(cbFoAba == 0);
+  cbFoFechar();
   segurar();
   voltar();
   voltarEquipe();

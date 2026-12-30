@@ -28,7 +28,7 @@ static const float CB_PELICULA[3] = { 0.012f, 0.013f, 0.016f }, CB_FOTOGRAMA[3] 
 static const float CB_SULCO[3] = { 0.93f, 0.94f, 0.95f }, CB_SULCO_BORDA[3] = { 0.97f, 0.98f, 0.98f };
 #define CB_LI_TOPO 138.0f     // a primeira linha, contada do alto da folha
 enum { FO_LINHAS = 0, FO_CABECA, FO_LADO };
-static int   cbFoUlt, cbFoZona, cbFoAcao;
+static int   cbFoZona, cbFoAcao;
 static float cbFoEV, cbFoAV, cbFoA, cbFoSai, cbFoT = 9.0f;
 static float cbLiRol, cbLiRolV, cbLiAlvo;   // rolagem: onde esta e onde assenta
 static int   cbLiNova = 1;                  // lista nova: nasce no lugar, sem correr
@@ -81,7 +81,7 @@ static int *cbFoCursor(int q) { return q == CB_FO_EPI ? &cbEpCol : q == CB_FO_RE
 static void cbFoAbrir(int s) {
   int q = cbFoDe(s);
   if (!q) return;
-  cbFo = cbFoUlt = q; cbFoZona = FO_LINHAS; cbFoAcao = cbFoQr = 0; cbAcZ = 0; cbFoT = 0.0f; cbLiNova = 1; cbLiParado = 9.0f;
+  cbVitT = 0.0f; cbFo = cbFoUlt = q; cbFoZona = FO_LINHAS; cbFoAcao = cbFoQr = 0; cbAcZ = 0; cbFoT = 0.0f; cbLiNova = 1; cbLiParado = 9.0f;
   if (s != CB_MUSICA) cbModoPor(1);
   if (s == CB_ELENCO) { cbFoAba = 0; cbFoCur = cbElFoco; }
   if (s == CB_MUSICA) cbFoCur = cbMuFaixa;
@@ -497,6 +497,8 @@ static void cbFoCabeca(int q, float a) {
     cbFoChip(dir, y, "aj_shuffle", i18n("Aleatório"), foco_vivo(&dC, 1, z && cbFoAcao == 1), a);
   }
 }
+#include "vitrinelistas.inc"
+
 static void cbFoDesenhar(int s, float a) {
   float k, H, topo, ai;
   int q;
@@ -515,17 +517,31 @@ static void cbFoDesenhar(int s, float a) {
   cbFoSai = cbRampa(cbFoSai, cbFo ? 1.0f : 0.0f, cbDt, cbFo ? 60.0f : 80.0f);
   if (cbFoE > 0.45f) cbFoT += cbDt;
   q = cbFoUlt;
-  H = cbFoAltura(q);
-  { static float hv, h0; h0 = cbFoE < 0.05f || anim_politica_reduzida ? H : anim_mola2(&hv, h0, H, cbDt, 15.0f); H = h0; }
+  int vit = cbFolhaVitrine(q);
+  if (vit && cbFo) cbVitT += cbDt;
+  H = vit ? cbVitAltura(q) : cbFoAltura(q);
+  { static float hv, h0; if (cbFoE < 0.05f || anim_politica_reduzida || (vit && cbVitT <= cbDt)) { h0 = H; hv = 0; }
+    else h0 = anim_mola2(&hv, h0, H, cbDt, 15.0f);
+    H = h0; }
   k = anim_politica_reduzida ? 1.0f : cbFoE;
-  r = (GfxRect){ anim_mistura(NV_TELA_W - REL_MARGEM_D - REL_W, CB_FO_X, k), anim_mistura(REL_TOPO, CB_FO_Y, k), anim_mistura(REL_W, CB_FO_W, k), anim_mistura(REL_H, H, anim_politica_reduzida ? 1.0f : cbFoA) };
+  r = (GfxRect){ anim_mistura(NV_TELA_W - REL_MARGEM_D - REL_W, vit ? CB_VIT_X : CB_FO_X, k), anim_mistura(REL_TOPO, CB_FO_Y, k), anim_mistura(REL_W, vit ? CB_VIT_W : CB_FO_W, k), anim_mistura(REL_H, H, anim_politica_reduzida ? 1.0f : cbFoA) };
   a *= anim_politica_reduzida ? cbFoE : anim_clamp(cbFoE * 6.0f, 0, 1);
   plrui_material(r, anim_mistura(REL_H * 0.5f, 36.0f, k), 1, a);
   ilha_relogio_nu(a);
   ai = a * cbFoSai * anim_clamp(cbFoT / 0.10f, 0, 1);
-  if (ai <= 0.002f) return;
-  topo = CB_FO_Y + cbLiTopo(q);
+  topo = CB_FO_Y + (vit ? cbVitTopo(q) : cbLiTopo(q));
+  if (ai <= 0.002f) {
+    if (vit) cbVitVoos(q, topo, CB_FO_Y + H, a);
+    return;
+  }
   cr = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
+  if (vit) {
+    cbVitCabeca(q, ai);
+    if (cbFoN(q) > 0) cbVitTudo(q, topo, CB_FO_Y + H, ai);
+    gfx_recorte_voltar(cr);
+    cbVitVoos(q, topo, CB_FO_Y + H, a);
+    return;
+  }
   cbFoCabeca(q, ai);
   if (q == CB_FO_MUSICA && cbFoQr) cbFoQrDes(ai);
   else if (cbFoN(q) > 0) cbLiTudo(q, topo, CB_FO_Y + H, ai);
@@ -577,7 +593,7 @@ static void cbFoOk(int q, int acao) {
 static int cbFoEvento(const SDL_Event *e) {
   SDL_Keycode k = e->key.keysym.sym;
   int rep = e->key.repeat != 0, ok = (k == SDLK_RETURN || k == SDLK_KP_ENTER) && !rep, v = k == SDLK_UP || k == SDLK_DOWN, h = k == SDLK_LEFT || k == SDLK_RIGHT, d = k == SDLK_DOWN || k == SDLK_RIGHT ? 1 : -1;
-  int q = cbFo, n, cur, col = cbLiGeo(q).col;
+  int q = cbFo, n, cur, col = cbFolhaVitrine(q) ? cbVitGeo(q).col : cbLiGeo(q).col;
   const CatItem *ci = cat_item(idx);
   // O OK no episodio e o da pagina, como na fila de cartoes: tocar na soltura, segurar
   // para revelar o escondido ou abrir o menu (detail_evento).
@@ -587,16 +603,29 @@ static int cbFoEvento(const SDL_Event *e) {
   if (cbVoltar(k, e)) { if (cbFoQr) cbFoQr = 0; else if (cbFoZona == FO_LADO) cbFoZona = FO_LINHAS; else cbFoFechar(); return 1; }
   if (q == CB_FO_MUSICA && cbFoQr) { if (ok) cbFoQr = 0; return 1; }
   n = cbFoN(q); cur = *cbFoCursor(q);
-  if (cbFoZona == FO_CABECA) {
-    if (v) { if (d > 0) { cbFoZona = FO_LINHAS; cbFoAcao = 0; } else cbFoPagina(-1, rep); }
-    else if (h && q == CB_FO_EPI) {
+  // Em qualquer linha, sem ter de subir ao cabeçalho. Na grade o toque
+  // percorre as pessoas e a borda ou a tecla mantida troca de grupo.
+  if (h && cbFoZona != FO_LADO) {
+    int cab = cbFoZona == FO_CABECA;
+    if (q == CB_FO_EPI) {
       int nt = ci && ci->nTemporadas > 0 ? ci->nTemporadas : 1;
-      if (temporada + d < 0 || temporada + d >= nt) cbFoBate((float)(d * NV_MOTION_SHAKE_PX));
-      else { cbEpTemporadaIr(d); cbFoT = 0.0f; cbLiNova = 1; }
-    } else if (h && q == CB_FO_ELENCO) {
+      if (temporada + d >= 0 && temporada + d < nt) {
+        cbEpTemporadaIr(d); cbFoT = 0; cbLiNova = 1;
+        return 1;
+      }
+      if (cab || d > 0 || !n) { cbFoBate((float)(d * NV_MOTION_SHAKE_PX)); return 1; }
+      // Na primeira temporada, esquerda ainda alcança as ações secundárias.
+    }
+    if (q == CB_FO_ELENCO && (cab || rep || cur % col + d < 0 || cur % col + d >= col || cur + d >= n)) {
       int i;
-      for (i = cbFoAba + d; i >= 0 && i <= EQ_N && !cbFoElN(i); i += d) ;
-      if (i < 0 || i > EQ_N) cbFoBate((float)(d * NV_MOTION_SHAKE_PX)); else { cbFoAba = i; cbFoCur = i ? 0 : cbElFoco; cbFoT = 0.0f; cbLiNova = 1; }
+      for (i = cbFoAba + d; i >= 0 && i <= EQ_N && !cbFoElN(i); i += d) {}
+      if (i < 0 || i > EQ_N) cbFoBate((float)(d * NV_MOTION_SHAKE_PX));
+      else { cbFoAba = i; cbFoCur = i ? 0 : cbElFoco; cbFoT = 0; cbLiNova = 1; }
+      return 1;
+    }
+  }
+  if (cbFoZona == FO_CABECA) {
+    if (v) { if (d > 0) { cbFoZona = FO_LINHAS; cbFoAcao = 0; } else cbFoPagina(-1, rep);
     } else if (h) {
       if (cbFoAcao) { if (cbFoAcao + d > 2) cbFoBate((float)NV_MOTION_SHAKE_PX); else if (cbFoAcao + d >= 1 || ehSerie()) cbFoAcao += d; else cbFoBate(-(float)NV_MOTION_SHAKE_PX); }
       else if (!cbFoMuPasso(d)) { if (d > 0) cbFoAcao = 1; else cbFoBate(-(float)NV_MOTION_SHAKE_PX); }

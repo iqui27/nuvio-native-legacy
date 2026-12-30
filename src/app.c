@@ -1612,6 +1612,8 @@ static int abrirFarolPedido(const FarolAchaPedido *p) {
   return 0;
 }
 
+#include "buscafala.inc"
+
 // Consume the panel request through the same title route as other screens.
 // Titulo aberto pelo painel ou pelo aviso: se um amigo mandou uma cena dele,
 // o Play abre naquele instante (cenas.h), como pelo cartao.
@@ -9999,6 +10001,7 @@ static void rotearDetalhe(void) {
     // player_definir_episodio.
     int doInicio = detail_pediu_do_inicio();
     int pedidoUsuario = detail_pedido_usuario_pendente();
+    const char *falaPedido = detail_fala_pendente();
     int querTocar = detail_pediu_reproduzir() || doInicio;
     if (pedidoUsuario) tocarInicio = 0;
     if (querTocar && tocarInicio) { doInicio = 1; tocarInicio = 0; }
@@ -10215,8 +10218,9 @@ static void rotearDetalhe(void) {
         inicioSessaoArmar(ci, sT, sE);
       } else {
         inicioSessaoSoltar("[outro pedido]");   // outro pedido: outra intencao
-        if (!abrindoPassivo) cenas_aplicar_ao_abrir();
+        if (!abrindoPassivo && !falaPedido) cenas_aplicar_ao_abrir();
       }
+      falaAoAbrir(!abrindoPassivo && !doInicio ? falaPedido : NULL);
       mnAoAbrirPlayer(abrindoPassivo);
       // O episodio so fica definitivo DEPOIS de abrir o player. Refaça sempre
       // o pedido de legenda nesse ponto; a busca de prefetch pode ter comecado
@@ -13272,6 +13276,7 @@ void app_atualizar(float dt, Uint32 agora) {
       player_pausar(1);
   }
   cenas_atualizar();
+  atualizarBuscaFala();
   if (senseTentar) {
     senseTentar = 0;
     if (aguardandoFonte != 2 && player_aberto()) senseTentarAberto();
