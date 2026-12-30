@@ -208,6 +208,15 @@ int main(void) {
 #else
   CONFERE(k == 1, "fora da LG o grupo X em MKV vale (%d)", k);
 #endif
+  stream_definir_lista(v, 2);
+  StreamGrupoReferencia ref = {0};
+  int antes = stream_grupo_sem_perda(1, 0, &ref);
+  CONFERE(ref.calculada && ref.indice == 0 && antes == (k == 1),
+          "a fonte MP4 é a referência inicial, com veto aplicado apenas na LG");
+  unsigned geracao = stream_lista_geracao();
+  CONFERE(stream_automatico_excluir(0) && stream_lista_geracao() == geracao &&
+          stream_grupo_sem_perda(1, 0, &ref) && ref.indice == 1,
+          "excluir o MP4 na mesma lista libera o MKV e atualiza a referência");
 
   // ---- manual preferences file: has one more field, and old parsers degrade cleanly.
   // 7-field lines from 2.0.3 remain readable.

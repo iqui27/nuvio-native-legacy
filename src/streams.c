@@ -5277,10 +5277,14 @@ int stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref) {
   // No grupo exato, só a preferência da LG por MP4 pode vetar o par
   // daqui em diante. Evite repontuar a lista inteira para cada candidato.
   if (forte && (!lgMp4Primeiro() || stream_e_mp4(&lista[i]))) return 1;
-  if (ref && ref->calculada && ref->geracao == listaGeracao) a = ref->indice;
+  // Exclusões e respostas da consulta de cache também mudam a vencedora
+  // sem instalar outra lista. Guardar a revisão anterior à varredura.
+  unsigned revisao = stream_lista_revisao();
+  if (ref && ref->calculada && ref->geracao == listaGeracao && ref->revisao == revisao)
+    a = ref->indice;
   else {
     a = automaticoCom(1);
-    if (ref) *ref = (StreamGrupoReferencia){1, a, listaGeracao};
+    if (ref) *ref = (StreamGrupoReferencia){1, a, listaGeracao, revisao};
   }
   if (a < 0 || a == i) return 1;
   if (lgMp4Primeiro() && lista[i].altura == lista[a].altura &&

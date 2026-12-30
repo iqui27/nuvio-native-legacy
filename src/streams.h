@@ -433,7 +433,7 @@ void stream_preparo_liberar(StreamPreparo *preparo);
 // (Code Geass). A manual nao passa por aqui.
 // Zerar uma vez por chamada síncrona de seleção, com a lista estável. A
 // referência só evita recalcular a vencedora. Cada fonte mantém seus vetos.
-typedef struct { int calculada, indice; unsigned geracao; } StreamGrupoReferencia;
+typedef struct { int calculada, indice; unsigned geracao, revisao; } StreamGrupoReferencia;
 int  stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref);
 // O mesmo sem as regras de auto-play (#202): canal ao vivo.
 int  stream_automatico_canal(void);
