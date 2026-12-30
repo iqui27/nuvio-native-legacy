@@ -2251,6 +2251,13 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "    vec3 light=mix(neutral,vec3(40.0,14.0,0.0)/255.0,uCor.r);\n"
   "    base=mix(base,vec3(8.0,12.0,16.0)/255.0,uCor.b);\n"
   "    light=mix(light,vec3(13.0,27.0,35.0)/255.0,uCor.b);\n"
+  // -4: o veu da Dinamica para o alvo pequeno (veuDinAssar), pre-multiplicado e na
+  // escala NV_ESC que o GFX_HERO_LUZ espera.
+  "    if (uPar.x < -3.5) {\n"
+  "      NV_HP float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))))-0.5;\n"
+  "      a=clamp(a,0.0,1.0);\n"
+  "      gl_FragColor=clamp(vec4(mix(base,light,tint)*a*" NV_ESC ",a)+n/255.0,0.0,1.0); return;\n"
+  "    }\n"
   "    gl_FragColor=nv_dither(mix(base,light,tint),clamp(a,0.0,1.0)*uCor.a); return;\n"
   "  }\n"
   "#ifdef NV_DITHER_BAYER\n"
@@ -3304,6 +3311,7 @@ unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
 static void cenaLiberar(void);
 static void auroraLiberar(void);
 
+static void veuDinEsquecer(void);
 void gfx_encerrar(void) {
   gfxCtxGen++;
   glDeleteTextures(4, azulTex);   // 0 e ignorado; o contexto novo refaz
@@ -3351,6 +3359,7 @@ void gfx_encerrar(void) {
   if (sombraTab) { glDeleteTextures(1, &sombraTab); sombraTab = 0; }
   if (leitura.tex) glDeleteTextures(1, &leitura.tex);
   memset(&leitura, 0, sizeof leitura);
+  veuDinEsquecer();
   if (veuLuz.tex) glDeleteTextures(1, &veuLuz.tex);
   memset(&veuLuz, 0, sizeof veuLuz);
   glDeleteTextures(3, fundoTab.tex);   // 0 e ignorado
@@ -3375,6 +3384,7 @@ static void briEsquecerFonte(GLuint tex);
 static void salaEsquecer(GLuint tex);
 static void salaAssar(void);
 static void veuAssar(void);
+static void veuDinAssar(void);
 void gfx_tex_esquecer(GLuint tex) {
   if (tex == 0 || texAtual == tex) texAtual = 0;
   // Textura de arte que vai ser destruida: a copia desfocada dela deixa de
@@ -6990,6 +7000,7 @@ static void ambAssar(void) {
 void gfx_ambiente_preparar(void) {
   salaAssar();
   veuAssar();
+  veuDinAssar();
   if (nv_ambiente_forca <= 0.003f || efeitosMinimos || snapAtivo || !ambPreparar()) return;
   ambAssar();
 }
@@ -10733,9 +10744,64 @@ int gfx_veu_assado(const float base[3], const float sombra[3], const float luz[3
   if (mudou) { memcpy(veuK, k, sizeof k); veuPede = 1; }
   return veuAtual >= 0 && veuAlvo[veuAtual].tex != 0;
 }
+// O VEU DA DINAMICA (veuhero.h) ASSADO. Contado na tela inteira ele custava ~16 ms por
+// quadro na TCL G08 e prendia a Home em 36 fps. Aqui sai em 1/16 dos pontos, antes do
+// clear, so quando a mola ou a temperatura mudam; a tela paga uma leitura.
+static GfxMini veuDinAlvo[SALA_ALVOS];
+static int veuDinAtual = -1, veuDinPede;
+static float veuDinK[3], veuDinFeito[3];   // mola da fileira, quente, fria
+// O contexto novo nao conhece os alvos do anterior.
+static void veuDinEsquecer(void) {
+  for (int i = 0; i < SALA_ALVOS; i++) gfx_mini_liberar(&veuDinAlvo[i]);
+  veuDinAtual = -1; veuDinPede = 0;
+}
+static void veuDinAssar(void) {
+  if (!veuDinPede) return;
+  veuDinPede = 0;
+  int n = (veuDinAtual + 1) % SALA_ALVOS;   // a GPU ainda pode estar lendo o anterior
+  if (!gfx_mini_alvo(&veuDinAlvo[n], 480, 270)) return;
+  GLfloat clear[4]; float g = gfx_opacidade_grupo;
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+  gfx_opacidade_grupo = 1.0f;
+  gfx_mini_comecar(&veuDinAlvo[n], 0, 0, 480.0f / NV_TELA_W);
+  gfxBlend(0);
+  gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_VINHETA, 0, -4.0f, veuDinK[0], 0.0f,
+           veuDinK[1], 0.0f, veuDinK[2], 1.0f);
+  gfxBlend(1);
+  gfx_mini_terminar();
+  gfx_opacidade_grupo = g;
+  glClearColor(clear[0], clear[1], clear[2], clear[3]);
+  memcpy(veuDinFeito, veuDinK, sizeof veuDinFeito);
+  veuDinAtual = n;
+}
+int gfx_veu_din(float k, float quente, float fria) {
+  static int ligado = -1;   // NUVIO_OPT_OFF=herolz: o veu direto na tela
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && gfxOptContem(e, "herolz")); }
+  if (!ligado || miniAtiva) return 0;
+  const float novo[3] = { k, quente, fria };
+  float dif = 0.0f;
+  for (int i = 0; i < 3; i++) dif = fmaxf(dif, fabsf(novo[i] - veuDinFeito[i]));
+  if (veuDinAtual < 0 || memcmp(novo, veuDinFeito, sizeof novo)) { memcpy(veuDinK, novo, sizeof novo); veuDinPede = 1; }
+  // Em movimento o assado esta a um quadro. Num salto (outra tela, outra arte), nao serve.
+  return veuDinAtual >= 0 && veuDinAlvo[veuDinAtual].tex != 0 && dif <= 0.15f;
+}
+static int heroLuzCom(GfxRect r, GLuint tex, float asp, float sai, GLuint veu);
+int gfx_hero_veu_din(GfxRect r, GLuint tex, float asp) {
+  return veuDinAtual >= 0 && heroLuzCom(r, tex, asp, 0.0f, veuDinAlvo[veuDinAtual].tex);
+}
+int gfx_veu_din_desenhar(GfxRect r, float a) {
+  if (veuDinAtual < 0 || (!progs[GFX_HERO_LUZ].prog && !progMontar(GFX_HERO_LUZ))) return 0;
+  camTexB = veuDinAlvo[veuDinAtual].tex; camAspB = 0.0f; camAlfaB = 1.0f;
+  gfx_tex_aspect_atual = 0.0f;
+  gfx_rect(r, camTexB, GFX_HERO_LUZ, 0, 1.0f, 0, 0.0f, 1, 1, 1, a);
+  return 1;
+}
 int gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai) {
+  return veuAtual >= 0 && heroLuzCom(r, tex, asp, sai, veuAlvo[veuAtual].tex);
+}
+static int heroLuzCom(GfxRect r, GLuint tex, float asp, float sai, GLuint veu) {
   static int falhou;
-  if (!tex || veuAtual < 0 || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn) return 0;
+  if (!tex || !veu || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn) return 0;
   if (!progs[GFX_HERO_LUZ].prog) {
     if (falhou || !progMontar(GFX_HERO_LUZ)) { falhou = 1; return 0; }
     progAtual = -1;
@@ -10748,7 +10814,7 @@ int gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai) {
   { static int parado; parado = sai > 0.0f ? 0 : parado + 1;
     const int m = parado == 60 ? GFX_HERO_DUO : parado == 90 ? GFX_BANNER : -1;
     if (m >= 0 && !progs[m].prog) { (void)progMontar(m); progAtual = -1; } }
-  camTexB = veuAlvo[veuAtual].tex; camAspB = 0.0f; camAlfaB = 1.0f;
+  camTexB = veu; camAspB = 0.0f; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = asp;
   gfx_rect(r, tex, GFX_HERO_LUZ, 0, 0, sai, 0.0f, 1, 1, 1, 1.0f);
   gfx_tex_aspect_atual = 0.0f;

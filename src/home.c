@@ -7817,7 +7817,7 @@ static void desenhaHero(Uint32 agora, float saida) {
     gfx_furo(furo);
     aArte *= (1.0f - aTrailer);
   }
-  int heroM6Unico = 0, heroLuzUnico = 0;
+  int heroM6Unico = 0, heroLuzUnico = 0, veuPronto = 0, veuFeito = 0;
   if (luzB(lay) && !luzTroca) homeluz_alvo(arteA, agora);
   // LUZ B: a arte NAO sobe com a pagina. Subindo, a borda de baixo dela aparecia cortada
   // por cima do fundo e o veu apagava antes (dono, 25/12/2026: "mudar de fileira").
@@ -7927,6 +7927,17 @@ static void desenhaHero(Uint32 agora, float saida) {
     }
     heroLuzUnico=1;
   }
+  // ARTE E VEU NUMA PASSADA OPACA. Eram duas telas cheias, e o veu contado ponto a ponto
+  // era a mais cara das duas (veuDinAssar). Fusao, trailer e entrada seguem em camadas.
+  if (luzB(lay)) {
+    const float t = veuTemperatura();   // as mesmas contas de veuHero
+    veuPronto = gfx_veu_din(veuFileira.p, anim_clamp((t - .025f) * 5.0f, 0.0f, 1.0f),
+                            anim_clamp((-t - .025f) * 5.0f, 0.0f, 1.0f));
+    float asp = 0.0f;
+    if (veuPronto && !heroLuzUnico && modoHero == GFX_ARTE_M6 && tAtu && aTrailer <= 0.0f && aArte >= 0.999f &&
+        heroSai <= 0.0f && heroEntra >= 0.999f && heroArtePlana(ci, arteA, &asp))
+      heroLuzUnico = veuFeito = gfx_hero_veu_din(rLuz, tAtu, asp);
+  }
   if (!heroM6Unico && !heroLuzUnico) {
   m6FundoDescarregar(agora);
   // CROSSFADE NUMA PASSADA: a arte que sai e a que entra compostas no
@@ -7986,7 +7997,11 @@ static void desenhaHero(Uint32 agora, float saida) {
   gfx_tex_aspect_atual = 0.0f;
   // LUZ B: lateral, vertical e radial na paleta da arte, sobre a arte (e sobre
   // o trailer, como as rampas de #290), antes de qualquer texto.
-  if (luzB(lay)) veuHero(rLuz,VEU_DIN,veuFileira.p,fmaxf(aArte,aTrailer));
+  if (luzB(lay)) {
+    const float a = fmaxf(aArte, aTrailer);
+    if (!veuFeito && a > .002f && !(veuPronto && gfx_veu_din_desenhar(rLuz, a)))
+      veuHero(rLuz, VEU_DIN, veuFileira.p, a);
+  }
   else if (veuMod) veuHero(rLuz,VEU_MOD,veuFileira.p,1.0f);
   heroArteRect = m6_ativo() ? m6Camada(r) : r;
   if (m6_ativo()) {

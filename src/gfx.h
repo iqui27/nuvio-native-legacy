@@ -1280,6 +1280,11 @@ int  gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai);
 // A troca: `antes` -> `tex`. `mistura` 0..1 = quanto da nova; `anda` 0..1 = percurso
 // da deriva; `dir` +1/-1 = lado de onde a nova vem (0 = so aproxima). 0 = nao deu.
 int  gfx_hero_duo(GfxRect r, GLuint tex, float asp, GLuint antes, float aspAntes, float mistura, float anda, float dir);
+// O veu da Dinamica (veuhero.h) assado: pede a versao de (k, quente, fria) para o proximo
+// quadro. 1 = a que existe serve agora. Depois, arte + veu numa passada, ou so o veu.
+int  gfx_veu_din(float k, float quente, float fria);
+int  gfx_hero_veu_din(GfxRect r, GLuint tex, float asp);
+int  gfx_veu_din_desenhar(GfxRect r, float a);
 void gfx_veu_assado_desenhar(GfxRect r, float a);        // so os veus, uma mistura
 // A luz que cai do cartao em foco (acabamento Projecao); `tex` ja desfocada.
 void gfx_projecao(GfxRect r, GLuint tex, float a);
