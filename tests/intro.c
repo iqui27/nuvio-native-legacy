@@ -263,17 +263,49 @@ static void testarIdentidadeAni(void){
   assert(intro_identidade_aniskip(INTRO_ABERTURA,&mal,&ep,id,subtipo));
   assert(mal==494&&ep==1&&!strcmp(subtipo,"mixed-op"));
   assert(!strcmp(id,"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"));
+  IntroAlvoAni abertura,creditos;
+  assert(intro_capturar_aniskip(INTRO_ABERTURA,&abertura));
+  assert(abertura.inicio==10 && abertura.fim==100 && !strcmp(abertura.skipId,id));
+  assert(intro_confirmar_aniskip(&abertura));
+  IntroAlvoAni outro=abertura;
+  outro.skipId[0]='a';
+  assert(!intro_confirmar_aniskip(&outro));
+  outro=abertura;
+  outro.fim++;
+  assert(!intro_confirmar_aniskip(&outro));
+  assert(intro_capturar_aniskip(INTRO_CREDITOS,&creditos));
   assert(!intro_identidade_aniskip(INTRO_RESUMO,&mal,&ep,id,subtipo));
 
   // Um capitulo com os mesmos tempos substitui o OP, mas preserva o ED.
   intro_definir_capitulos(&local,1);
+  assert(!intro_confirmar_aniskip(&abertura));
+  assert(intro_confirmar_aniskip(&creditos));
   assert(!intro_identidade_aniskip(INTRO_ABERTURA,&mal,&ep,id,subtipo));
   assert(!mal&&!ep&&!*id&&!*subtipo);
   assert(intro_identidade_aniskip(INTRO_CREDITOS,&mal,&ep,id,subtipo));
   assert(!strcmp(subtipo,"mixed-ed")&&!strcmp(id,"cccccccc-cccc-4ccc-8ccc-cccccccccccc"));
   intro_definir_capitulos(NULL,0);
   assert(intro_identidade_aniskip(INTRO_ABERTURA,&mal,&ep,id,subtipo));
+  intro_definir_duracao(1440,0);
+  IntroAlvoAni vencedor;
+  for(int i=0;i<300;i++){
+    if(intro_capturar_aniskip(INTRO_ABERTURA,&vencedor) && vencedor.inicio==5)break;
+    usleep(10000);
+  }
+  assert(!strcmp(vencedor.skipId,"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
+  assert(!intro_confirmar_aniskip(&abertura));
+  assert(intro_confirmar_aniskip(&vencedor));
+  // Mesmo UUID em outra reproducao nao renova o consentimento.
+  assert(intro_capturar_aniskip(INTRO_CREDITOS,&creditos));
+  intro_pedir("mal:494",1,1);
+  assert(esperar(3)==3);
+  IntroAlvoAni novos;
+  assert(intro_capturar_aniskip(INTRO_CREDITOS,&novos));
+  assert(!strcmp(novos.skipId,creditos.skipId) && novos.geracao!=creditos.geracao);
+  assert(!intro_confirmar_aniskip(&creditos));
+  assert(intro_confirmar_aniskip(&novos));
   intro_pedir("mal:494",1,2);
+  assert(!intro_confirmar_aniskip(&novos));
   assert(esperar(1)==1);
   assert(intro_trechos(v,8)==1&&v[0].inicio==10&&v[0].ani);
   assert(!intro_identidade_aniskip(INTRO_ABERTURA,&mal,&ep,id,subtipo));
