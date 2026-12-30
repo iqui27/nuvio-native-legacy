@@ -26,6 +26,8 @@ O [teste do primeiro bloco](promocao-android/matroska/bloco/README.md) aplica um
 
 O [laboratório do TPK nativo](tizen-tpk/README.md) descreve a captura de vídeo no emulador. A [prova da duração de OK](../../docs/pesquisa/play-21-aparelhos/tizen-gestos/README.md) separa o instante em que o comando entra na fila daquele em que a ficha o processa.
 
+A [comparação com a integração de 2.1](../../docs/pesquisa/play-21-aparelhos/tizen-integracao/README.md) inclui 32 cliques com dois provedores e 12 gestos com a correção ativa. As janelas de captura e os intervalos alinhados dos relógios podem ser conferidos sem o emulador.
+
 ## MP4 e retomada
 
 ```sh

@@ -108,10 +108,10 @@ def grafico(grupos, builds, teto_min=4000):
         barras = []
         for v, (tempo, usados, total) in zip(builds, dados):
             tamanho = 100*tempo/teto if tempo is not None else 0
-            referencia = "Controle" if builds == "AX" else "Original"
-            nome = referencia if v == "A" else "Candidata"
+            referencia = "Controle" if builds in ("AX", "RI") else "Original"
+            nome = referencia if v == builds[0] else "Integrada" if builds == "RI" else "Candidata"
             valor_s = seg(tempo) if tempo is not None else AUSENTE
-            barras.append(f'<div class="lane {"base" if v == "A" else "nova"}">'
+            barras.append(f'<div class="lane {"base" if v == builds[0] else "nova"}">'
                           f'<span class="arm">{nome} {v}</span>'
                           f'<span class="sample" title="Válidas sobre registradas">{contagem(usados,total)}</span>'
                           f'<span class="track" aria-hidden="true"><i style="width:{tamanho:.3f}%"></i></span>'
@@ -119,10 +119,10 @@ def grafico(grupos, builds, teto_min=4000):
         a, b = (p[0] for p in dados)
         delta = "Sem par"
         if a is not None and b is not None:
-            delta = f"{inteiro(b-a):+d} ms".replace("-", "−").replace("+0 ms", "0 ms")
+            delta = delta_ms(b-a)
         linhas.append(f'<div class="comparison"><div class="context"><b>{escape(titulo)}</b>'
                       f'<small>{escape(contexto)}</small></div><div>{"".join(barras)}</div>'
-                      f'<div class="difference"><span>{builds[1]} − A</span><b>{delta}</b></div></div>')
+                      f'<div class="difference"><span>{builds[1]} − {builds[0]}</span><b>{delta}</b></div></div>')
     return (f'<div class="scale">Medianas · escala de 0 a {teto//1000} s'
             f'<span>Usadas / registradas</span></div>{"".join(linhas)}')
 
@@ -452,6 +452,108 @@ def fases_tizen(base):
                     + '<p class="note">O primeiro trecho inclui o envio da tecla e o processamento pelo aplicativo. '
                     'O preparo começa aqui na decisão e inclui a abertura da fonte. Só confirmamos dois segundos '
                     'quando toda a janela de captura cabe nesse prazo. Uma janela que cruza o limite fica incerta.</p>')
+
+
+def tizen_integrado_ok(r):
+    fonte = {"E": "1", "L": "2"}.get(r.get("scenario"))
+    inicio, meio, fim = (valor(r, k) for k in ("ok_imagem_min_ms", "ok_imagem_ms", "ok_imagem_max_ms"))
+    return (fonte is not None and r.get("arm") in ("R", "I") and r.get("principal") == "1"
+            and all(r.get(k + "_ok") == "1" for k in ("gesto", "imagem", "movimento", "fonte",
+                                                       "formato", "saida_1080p", "configuracao"))
+            and r.get("acao") == "Play" and r.get("tela") == "vídeo"
+            and fonte == r.get("fonte_esperada") == r.get("escolhida") == r.get("servida")
+            and (r.get("largura"), r.get("altura"), r.get("fps"), r.get("video"), r.get("audio"))
+            == ("3840", "2160", "24", "h264", "2|aac")
+            and None not in (inicio, meio, fim) and inicio <= meio <= fim)
+
+
+def delta_ms(n):
+    return "—" if n is None else f"{inteiro(n):+d} ms".replace("-", "−").replace("+0 ms", "0 ms")
+
+
+def tizen_pares(dados):
+    if not dados:
+        return ""
+    graf, etapas, tempos, linhas = [], [], [], []
+    for cenario, titulo in (("E", "Prioridade pronta"), ("L", "Prioridade tardia")):
+        grupo = [r for r in dados if r["scenario"] == cenario]
+        pares = {}
+        for r in grupo:
+            par = pares.setdefault(r["pair"], {})
+            if r["arm"] in par:
+                raise ValueError("Versão duplicada no par de Tizen")
+            if not r["pair"].startswith(cenario) or r["sequence"] not in ("RI", "IR") or r["arm"] not in ("R", "I"):
+                raise ValueError("Identificação inválida do par de Tizen")
+            if any(x["sequence"] != r["sequence"] for x in par.values()):
+                raise ValueError("Ordem inconsistente no par de Tizen")
+            par[r["arm"]] = r
+        bons = [(p["R"], p["I"]) for p in pares.values()
+                if all(a in p and tizen_integrado_ok(p[a]) for a in "RI")]
+        barras = []
+        for i, arm in enumerate("RI"):
+            usadas = [p[i] for p in bons]
+            total = sum(r["arm"] == arm for r in grupo)
+            barras.append((med(usadas, "ok_imagem_ms"), len(usadas), total))
+            rapidas = sum(valor(r, "ok_imagem_max_ms") <= 2000 for r in usadas)
+            incertas = sum(valor(r, "ok_imagem_min_ms") <= 2000 < valor(r, "ok_imagem_max_ms")
+                           for r in usadas)
+            parciais = sum(r["busca_parcial"] == "1" for r in usadas)
+            tempos.append((titulo + " · " + arm, contagem(parciais, len(usadas)),
+                           seg(med(usadas, "pedido_decisao_ms")), contagem(rapidas, total), incertas))
+        graf.append((titulo, "Entrada 4K · recuperação ativa", barras))
+        for chave, trecho in (("ok_imagem", "OK até imagem"), ("prepare_imagem", "Preparo até imagem"),
+                              ("prepared_imagem", "Fim do preparo até imagem")):
+            deltas, antes, depois = [], 0, 0
+            for a, b in bons:
+                baixo, meio, alto = (chave + k for k in ("_min_ms", "_ms", "_max_ms"))
+                if any(valor(r, k) is None for r in (a, b) for k in (baixo, meio, alto)):
+                    continue
+                if any(not valor(r, baixo) <= valor(r, meio) <= valor(r, alto) for r in (a, b)):
+                    continue
+                diferenca = valor(b, meio) - valor(a, meio)
+                deltas.append(diferenca)
+                antes += valor(b, alto) < valor(a, baixo)
+                depois += valor(b, baixo) > valor(a, alto)
+                if chave == "ok_imagem":
+                    linhas.append((a["pair"], a["sequence"], intervalo(valor(a, baixo), valor(a, alto)),
+                                   intervalo(valor(b, baixo), valor(b, alto)), delta_ms(diferenca)))
+            n = len(deltas)
+            etapas.append((titulo + " · " + trecho, contagem(n, len(pares)),
+                           delta_ms(median(deltas) if n else None), antes, depois, n - antes - depois))
+    return (grafico(graf, "RI", 6000)
+            + tabela("Quando o app escolheu a fonte",
+                     ["Cenário", "Sem esperar a outra", "Pedido até decisão", "Imagem em até 2 s", "Incerta aos 2 s"],
+                     tempos)
+            + '<p class="note">O gráfico usa a mediana dos pontos médios das capturas por versão, somente em pares '
+              'válidos. Para confirmar dois segundos, o instante mais tardio da primeira imagem precisa caber nesse '
+              'prazo. Os demais cliques continuam no total.</p>'
+            + detalhes("Conferir os pares e o tempo de preparo",
+                       tabela("Diferença mediana dentro de cada par",
+                              ["Etapa", "Pares", "I − R", "I antes", "I depois", "Sobreposição"], etapas)
+                       + '<p class="note">Antes e depois exigem janelas sem sobreposição. São limites de captura e '
+                         'sincronização. Um marco sem alinhamento de relógios sai apenas do trecho que requer esse marco. '
+                         'A diferença de duas medianas pode diferir da mediana das diferenças pareadas.</p>'
+                       + tabela("Janela do OK à imagem · E pronta, L tardia", ["Par", "Ordem", "R", "I", "I − R"], linhas)))
+
+
+def tizen_acao_aplicada(dados):
+    if not dados:
+        return ""
+    linhas = []
+    acertos = sum(acerto_gesto(r, "obtido") for r in dados)
+    erros = [(r["id"], seg(valor(r, "injetor_ms")), seg(valor(r, "nui_ms")), seg(valor(r, "evento_sdl_ms")),
+              r["esperado"], r["obtido"]) for r in dados if not acerto_gesto(r, "obtido")]
+    for acao, gesto in (("Play", "Curto"), ("Fontes", "Longo")):
+        for pausa in ("0", "950"):
+            grupo = [r for r in dados if r["esperado"] == acao and r["atraso_programado_ms"] == pausa]
+            linhas.append((gesto, pausa + " ms", acao, *(contagem(sum(acerto_gesto(r, k) for r in grupo), len(grupo))
+                                                       for k in ("antes_acao", "obtido"))))
+    return detalhes(f"Como o botão Assistir respondeu com a correção ativa · {acertos}/{len(dados)} acertos",
+                    tabela("Teste separado na versão I", ["Toque", "Pausa", "Esperado", "Regra anterior", "Na tela"], linhas)
+                    + (tabela("Onde a duração mudou nos erros observados",
+                              ["Caso", "Emulador", "Tizen", "Fila do app", "Esperado", "Na tela"], erros) if erros else "")
+                    + '<p class="note">Apenas a versão I recebeu estes comandos. A regra anterior foi calculada '
+                      'sobre os mesmos eventos. A versão I decidiu qual tela abrir. A pausa foi imposta pela bancada.</p>')
 
 
 def tizen(dados, auditoria):
@@ -994,6 +1096,12 @@ def gerar():
 <div class="kicker">Emulador no Windows · TPK nativo</div>
 <div class="heading"><h2 id="tizen-titulo">Tizen 10</h2><span>Vídeo sintético · Saída em 1080p</span></div>
 <p>O tempo vai do envio de OK ao reconhecimento de um padrão de cores. Nos cenários com dois provedores, o primeiro já tinha o vídeo pronto. O segundo ofereceu o mesmo arquivo quatro segundos após o Play.</p>
+<h3>Preferência pronta ou tardia</h3>
+<p>O controle R usa <code>9d62925c3</code>. A integração I usa <code>109b50a74</code>, anterior aos ajustes de áudio e legenda. Alternamos a ordem entre versões. Nos 32 cliques, confirmamos a fonte certa, o vídeo e o movimento. O arquivo era 4K AVC, 24 fps, SDR, com AAC estéreo silencioso.</p>
+{tizen_pares(ler("tizen-integracao/tizen-pares.csv"))}
+<p>O ganho veio de parar de aguardar o segundo provedor quando ele já não podia mudar a escolha. Na condição tardia, a primeira oferta tinha prioridade menor. As duas versões esperaram a preferida.</p>
+{tizen_acao_aplicada(ler("tizen-integracao/gesto-aplicado/tizen-gesto-ok.csv"))}
+<h3>Rodadas anteriores com outras versões</h3>
 <p class="note">O controle A usa a revisão <code>f3a8bddb5</code>. A candidata X usa <code>2a9862df6</code>. O teste foi executado no emulador, sem TV Samsung física.</p>
 {samsung}
 {relogio(ler("tizen-gatilho.csv"))}

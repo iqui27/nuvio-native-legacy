@@ -1,0 +1,122 @@
+[
+ {
+  "order": 1,
+  "id": "V01EC",
+  "block": 1,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 86,
+  "delay": 0,
+  "expected": "Play"
+ },
+ {
+  "order": 2,
+  "id": "V02EH",
+  "block": 1,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 1100,
+  "delay": 950,
+  "expected": "Fontes"
+ },
+ {
+  "order": 3,
+  "id": "V03EC",
+  "block": 1,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 86,
+  "delay": 950,
+  "expected": "Play"
+ },
+ {
+  "order": 4,
+  "id": "V04EH",
+  "block": 1,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 1100,
+  "delay": 0,
+  "expected": "Fontes"
+ },
+ {
+  "order": 5,
+  "id": "V05EC",
+  "block": 2,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 86,
+  "delay": 950,
+  "expected": "Play"
+ },
+ {
+  "order": 6,
+  "id": "V06EH",
+  "block": 2,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 1100,
+  "delay": 0,
+  "expected": "Fontes"
+ },
+ {
+  "order": 7,
+  "id": "V07EC",
+  "block": 2,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 86,
+  "delay": 0,
+  "expected": "Play"
+ },
+ {
+  "order": 8,
+  "id": "V08EH",
+  "block": 2,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 1100,
+  "delay": 950,
+  "expected": "Fontes"
+ },
+ {
+  "order": 9,
+  "id": "V09EC",
+  "block": 3,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 86,
+  "delay": 0,
+  "expected": "Play"
+ },
+ {
+  "order": 10,
+  "id": "V10EH",
+  "block": 3,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 1100,
+  "delay": 950,
+  "expected": "Fontes"
+ },
+ {
+  "order": 11,
+  "id": "V11EC",
+  "block": 3,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 86,
+  "delay": 950,
+  "expected": "Play"
+ },
+ {
+  "order": 12,
+  "id": "V12EH",
+  "block": 3,
+  "scenario": "E",
+  "mode": 22,
+  "ms": 1100,
+  "delay": 0,
+  "expected": "Fontes"
+ }
+]

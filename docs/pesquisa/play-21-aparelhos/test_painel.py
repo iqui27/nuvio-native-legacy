@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 14)
+        self.assertEqual(dom.tags["details"], 16)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -319,6 +319,39 @@ class Painel(TestCase):
         incerta = painel.fases_tizen([{**pronta,"ok_high":"2100"}])
         self.assertIn("<td>0/1</td><td>1</td>",incerta)
         self.assertFalse(painel.fases_tizen([{**pronta,"ok_prepared":"-1"}]))
+
+    def test_tizen_integracao(self):
+        dados = painel.ler("tizen-integracao/tizen-pares.csv")
+        self.assertEqual(len(dados), 32)
+        self.assertTrue(all(map(painel.tizen_integrado_ok, dados)))
+        self.assertEqual(Counter((r["scenario"], r["arm"], r["sequence"]) for r in dados),
+                         {(c, a, s): 4 for c in "EL" for a in "RI" for s in ("RI", "IR")})
+        html = painel.tizen_pares(dados)
+        for duracao in ("5,371 s", "1,927 s", "5,336 s", "5,463 s", "−3362 ms", "+100 ms", "+224 ms"):
+            self.assertIn(duracao, html)
+        self.assertIn("Prioridade pronta · I</th><td>8/8</td><td>0,006 s</td><td>5/8</td><td>0", html)
+        self.assertEqual(painel.tizen_pares([]), "")
+        for campo, errado in (("scenario", "Y"), ("fonte_esperada", "2"), ("servida", "2"),
+                              ("movimento_ok", "0"), ("largura", "1920"), ("ok_imagem_max_ms", "0"),
+                              ("ok_imagem_ms", "inf"), ("gesto_ok", "0")):
+            self.assertFalse(painel.tizen_integrado_ok(dict(dados[0], **{campo: errado})), campo)
+        with self.assertRaises(ValueError):
+            painel.tizen_pares(dados + [dados[0]])
+        with self.assertRaises(ValueError):
+            painel.tizen_pares([dict(dados[0], sequence="IR")] + dados[1:])
+        # Se um lado falha, a mediana perde o par e os dois cliques ficam no denominador.
+        parcial = painel.tizen_pares([dict(dados[0], movimento_ok="0")] + dados[1:])
+        self.assertEqual(parcial.count('title="Válidas sobre registradas">7/8'), 2)
+        self.assertIn("Prioridade pronta · I</th><td>7/7", parcial)
+
+    def test_tizen_gesto_aplicado(self):
+        dados = painel.ler("tizen-integracao/gesto-aplicado/tizen-gesto-ok.csv")
+        html = painel.tizen_acao_aplicada(dados)
+        self.assertEqual(painel.tizen_acao_aplicada([]), "")
+        self.assertIn("11/12 acertos", html)
+        self.assertIn("V10EH</th><td>1,103 s</td><td>0,535 s</td><td>0,453 s</td><td>Fontes</td><td>Play", html)
+        self.assertIn("Longo</th><td>950 ms</td><td>Fontes</td><td>3/3</td><td>2/3", html)
+        self.assertIn("Curto</th><td>950 ms</td><td>Play</td><td>0/3</td><td>3/3", html)
 
     def test_gesto_tizen(self):
         dados = painel.ler("tizen-gestos/tizen-gestos.csv")

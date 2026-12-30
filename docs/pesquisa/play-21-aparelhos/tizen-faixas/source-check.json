@@ -1,0 +1,11 @@
+{
+  "revision": "2480383638907a524b4bc88e212a4e1c0ae16f39",
+  "verified": 4109,
+  "bytes": 178782851,
+  "groups": {
+    "deploy": 2380,
+    "src": 1712,
+    "tizen-tpk": 12,
+    "tools": 5
+  }
+}

@@ -6,7 +6,7 @@
 
 ## Decisão de produto
 
-**Manter os reparos em validação e segurar a distribuição ampla.** A antecipação funcionou muito bem no cenário em que um provedor lento já não podia mudar a escolha. A primeira cena visível na TCL continua perto de quatro segundos ao abrir a ficha e dar Play. A LG mostrou uma melhora promissora, mas voltou a esperar em quatro das seis aberturas de cada versão. O emulador Tizen revelou também uma situação mais lenta. O teste de internet mostrou risco de trocar 4K por 1080p.
+**Manter os reparos em validação e segurar a distribuição ampla.** A antecipação funcionou muito bem no cenário em que um provedor lento já não podia mudar a escolha. A primeira cena visível na TCL continua perto de quatro segundos ao abrir a ficha e dar Play. A LG mostrou uma melhora promissora, mas voltou a esperar em quatro das seis aberturas de cada versão. Com a fonte preferida pronta e recuperação ativa, o emulador Tizen mostrou a imagem em até dois segundos em cinco de oito cliques na integração e em nenhum na referência. Se a preferência chegou tarde, ambas esperaram. O teste de internet mostrou risco de trocar 4K por 1080p.
 
 O dado mais útil para priorizar o próximo passo é **quando** o app chegou a dois segundos na TCL. Isso só ocorreu após a permanência mais longa na ficha, nos dois grupos finais. Aproveitar o tempo natural de leitura da sinopse ajuda quem lê. A pessoa que já sabe o que quer assistir ainda espera quase quatro segundos. A meta continua sendo atender aos dois gestos.
 
@@ -18,8 +18,8 @@ A principal meta é o percentual de cliques com a cena certa em até dois segund
 | TCL, ficha, título nítido | 3,997 s | 4,217 s | Diferença de 220 ms. As condições de preparo variaram. |
 | TCL, após espera na ficha | 0,981 e 4,320 s | 1,044 s | A teve dois resultados muito diferentes. G aproveitou os três preparos. |
 | LG C9, Continuar, crédito legível em 4K | 16,23–17,47 s | 10,66–12,10 s | Seis tentativas por grupo, B antes de A, mesma apresentação declarada. |
-| Tizen 10, preferência pronta e recuperação ativa | 5,635 s | 2,138 s | X chegou antes em 8/8 pares. O segundo provedor tinha atraso imposto de quatro segundos. |
-| Tizen 10, preferência tardia | 5,263 s | 5,765 s | X chegou depois em 3/4 pares. Ambas aguardaram a fonte solicitada. |
+| Tizen 10, preferência pronta e recuperação ativa | 5,371 s | 1,927 s | I chegou antes nos oito pares contra R. Cinco de oito cliques em até 2 s. |
+| Tizen 10, preferência tardia | 5,336 s | 5,463 s | Nenhum clique em até 2 s. A diferença pareada de +100 ms ficou dentro da incerteza de captura. |
 
 As referências não designam o mesmo binário em todos os aparelhos. Os títulos, relógios e marcos de imagem também são distintos. Uma média única esconderia as diferenças. O maior ganho é específico de um cenário controlado. Não houve comparação simultânea com aplicativos concorrentes nem medição óptica com câmera externa.
 
@@ -136,6 +136,36 @@ Uma [experiência isolada de HTTP 206](play-webos-sonda-206.md) antecipou a recu
 
 Usamos o emulador Tizen 10 x86_64 no Windows, com saída em 1920 × 1080. Não havia TV Samsung física. O aplicativo usou o TPK nativo e o procedimento seguiu o [laboratório Tizen](../../tools/play-lab/tizen-tpk/README.md). O sinal de vídeo foi um padrão sintético conhecido, reconhecido pela cor em 31 de 45 pontos e confirmado com movimento posterior. O cronômetro começa antes do envio do OK. Portanto, inclui entrega de comando ao emulador. A resolução de entrada pode ser 4K mesmo com a saída em 1080p.
 
+### Integração contra a referência atual
+
+Na [comparação alternada](play-21-aparelhos/tizen-integracao/README.md), R é a referência `9d62925c3` e I é a integração `109b50a74`. As [duas versões](play-21-aparelhos/tizen-integracao/VERSOES.md) receberam a mesma instrumentação de laboratório. Os seis arquivos de áudio e legenda que mudaram até `248038363` ficaram fora deste ensaio visual. O [protocolo](play-21-aparelhos/tizen-integracao/PROTOCOLO.md) fixa a ordem antes dos testes. Para cada cenário houve quatro pares começando em R e quatro começando em I. Cada tentativa abriu um processo novo e esperou a ficha mais 2,9 s antes do OK.
+
+Os [32 cliques](play-21-aparelhos/tizen-integracao/tizen-pares.csv) abriram a fonte certa e exibiram o vídeo esperado. O arquivo era o mesmo nas duas origens, AVC 3840 × 2160 a 24 fps, SDR e AAC estéreo silencioso. As capturas confirmaram movimento 1,5 e 5,5 s após detectar a imagem. A prova não abrange som audível, HDR, estabilidade por 30 s ou saída física em 4K. O atraso de cerca de quatro segundos da segunda origem foi programado. Nesta série a recuperação automática estava ligada.
+
+| Prioridade | Mediana R | Mediana I | Até 2 s em R | Até 2 s em I | Mediana de I menos R no par | Antes, depois, sobreposição |
+|---|---:|---:|---:|---:|---:|---:|
+| E, primeira oferta | 5.371 ms | 1.927 ms | 0/8 | 5/8 | −3.362 ms | 8, 0, 0 |
+| L, segunda oferta | 5.336 ms | 5.463 ms | 0/8 | 0/8 | +100 ms | 2, 4, 2 |
+
+Cada [par](play-21-aparelhos/tizen-integracao/tizen-pares-contrastes.csv) compara o ponto médio das janelas visuais. Para contar como êxito em 2 s, **o fim** da janela cabe em 2 s. Nenhuma janela cruzou o limite neste lote. O [resumo](play-21-aparelhos/tizen-integracao/tizen-pares-resumo.csv) permite variar os extremos. A mediana em E ficou entre −3.569 e −3.213 ms. Em L ficou entre −30 e +231 ms. São limites dos relógios e capturas, sem estimativa estatística da população. A diferença entre medianas das versões e a mediana dos pares respondem a perguntas diferentes.
+
+**O que ficou mais rápido.** Em E, I decidiu com uma única oferta nas oito tentativas. R esperou as duas. A mediana do pedido até decidir caiu de 4.022 para 6 ms. A escolha efetiva passou de 4.059 para cerca de 45 ms. Mantivemos IE05, que levou 1.849 ms para decidir. A imagem antecipou tanto quando R abriu primeiro quanto na ordem inversa. Em L, o segundo provedor tinha prioridade e os dois lados precisaram esperar. A mediana da decisão ficou em 4.017 ms em R e 4.033 ms em I. Antecipar a fonte errada quebraria a preferência.
+
+**Onde ainda se perde tempo.** As [etapas em relógios alinhados](play-21-aparelhos/tizen-integracao/tizen-pares-etapas.csv) colocam o ganho antes da chamada de `PrepareAsync`. Em E, a mediana pareada da chamada até a imagem piorou 246 ms. Em L, do retorno do preparo à imagem, piorou 224 ms. A decomposição abaixo usa médias sobre os mesmos oito pares por linha para permitir a soma. As medianas não devem ser somadas. Uma troca de sincronização de 2.078 ms em RL02 invalidou um marco inicial. O detalhamento que exige esse marco usa sete pares. A imagem e as etapas abaixo preservam os oito.
+
+| Cenário | Do OK à chamada do preparo | Tempo dentro do preparo | Do retorno à imagem | Total médio I menos R |
+|---|---:|---:|---:|---:|
+| E | −3.584 ms | +107 ms | +185 ms | −3.292 ms |
+| L | +52 ms | −86 ms | +176 ms | +141 ms |
+
+### Botão Assistir com a correção aplicada
+
+Em [outros 12 gestos](play-21-aparelhos/tizen-integracao/gesto-aplicado/README.md), a versão I decidiu o que abrir. Foram 11 acertos, com três toques curtos corrigidos e um toque longo que virou Play. A comparação da duração anterior no mesmo evento é uma simulação, sem executar R outra vez. Nas duas [preparações incompletas](play-21-aparelhos/tizen-integracao/gesto-aplicado/preparacao.csv) o ensaio parou antes de enviar o comando. As duas posições foram retomadas. Esses controles não entram no tempo até a imagem.
+
+Em V10EH, o injetor manteve OK por 1.102,771 ms. A primeira medida do Tizen já indicava 535 ms. Os dois [eventos de entrada](play-21-aparelhos/tizen-integracao/gesto-aplicado/v10-recepcao.csv) chegaram ao C# separados por 452,865 ms. A fila do app guardou 453 ms. O primeiro evento demorou de 649 a 665 ms a chegar ao aplicativo. A pausa artificial depois de pressionar teria feito a regra anterior marcar 1.025 ms e abrir Fontes. A origem exata do atraso antes da fila continua em aberto. A medida sustenta manter o limite de 700 ms e testar o controle da TV física antes de distribuir.
+
+### Rodadas históricas de imagem
+
 A [primeira bateria](play-21-aparelhos/tizen-uma-fonte-trials.csv) teve 40 cliques, incluindo dois pilotos, seis tentativas pela ponte com o PC e 32 com servidor dentro do emulador. A usou `f3a8bddb5` e B usou `9ee47b967`. Todas as 32 internas mostraram vídeo e movimento. Houve três falhas de imagem no conjunto de 40, uma em piloto e duas na ponte 4K. Os pares internos com uma fonte não sustentaram redução consistente nas duas resoluções.
 
 A [segunda bateria](play-21-aparelhos/tizen-trials.csv) usou A `f3a8bddb5` e X `2a9862df6`, com 48 cliques principais e quatro pilotos. Nos 48 principais, houve uma tecla, uma inicialização, a fonte esperada, imagem e movimento. A largura mediana da janela visual foi 151 ms. Os números de tempo usam o centro dessa janela.
@@ -187,7 +217,7 @@ O [controle com 12 gestos](play-21-aparelhos/tizen-controle/README.md) acrescent
 
 A [lista de tentativas](play-21-aparelhos/tizen-controle/tizen-controle.csv) trouxe quatro correções possíveis sem erro novo. D04EH chegou à fila com apenas 502 ms para um comando de 1.100,547 ms, embora o relógio do NUI indicasse 954 ms. Esse caso continuaria errado. Nos testes espontâneos, o NUI também havia encurtado um comando longo. É preciso aferir a ponte em cada versão de TV.
 
-**Reparo em `109b50a74`.** Só o botão primário da [ficha](../../src/detail.c) no TPK usa a duração registrada na fila. O [cálculo](../../src/tpkteclas.h) aceita os três códigos físicos de OK mapeados pela ponte. Exige a mesma tecla, marcas válidas e idade total de até 5 s. Eventos repetidos, simulados pelo ponteiro, fora de ordem ou sem marca usam o cálculo anterior. O limite para abrir Fontes continua em 700 ms. A limpeza do gesto descarta os dois registros. O reparo não diminui o tempo de um quadro demorado. Evita que a espera mude o significado do clique.
+**Reparo em `109b50a74`.** Só o botão primário da [ficha](../../src/detail.c) no TPK usa a duração registrada na fila. O [cálculo](../../src/tpkteclas.h) aceita os três códigos físicos de OK mapeados pela ponte. Exige a mesma tecla, marcas válidas e idade total de até 5 s. Eventos repetidos, simulados pelo ponteiro, fora de ordem ou sem marca usam o cálculo anterior. O limite para abrir Fontes continua em 700 ms. A limpeza do gesto descarta os dois registros. O reparo não diminui o tempo de um quadro demorado. Ele desconta a espera dentro da fila. O teste com a correção ativa acima mostra o limite quando o gesto já chega encurtado.
 
 ## O que mudou depois das medições iniciais
 
@@ -314,6 +344,8 @@ A [compilação integrada do Android](play-21-aparelhos/android-integracao.txt) 
 A [rodada do Android com o controle HLS](play-21-aparelhos/android-gestos.txt) em `109b50a74` gerou 111.690.206 bytes em 4 min 9 s. Os dois DEX ficaram iguais aos de `b266012ce`. A SDL manteve o conteúdo das seções de código e constantes e mudou o identificador de compilação. Dos 27 roteiros, 26 passaram diretamente. A sonda do Farol também passou quando ligada ao módulo `farolacao_fonte.c`, incluído no roteiro em `56682f71b`. Os seis casos da ponte de teclado passaram.
 
 A [compilação Tizen x86-64](play-21-aparelhos/tizen-compilacao.md) confirmou os [4.120 arquivos de entrada](play-21-aparelhos/tizen-arquivos.json) da revisão `5e842f17b`. Os 632 fontes C compilaram. O host .NET encontrou os 35 símbolos nativos e os [2.137 arquivos da árvore de pacote](play-21-aparelhos/tizen-integridade.json) passaram em CRC e SHA-256. O empacotamento parou antes da assinatura. O ZIP serviu para conferir os arquivos e foi removido. Restam avisos, entre eles o fim de suporte do alvo `net6.0-tizen8.0`. Não houve instalação desta revisão, validação ARM do TPK ou medição visual do conjunto final.
+
+Na [compilação limpa do TPK com áudio e legendas](play-21-aparelhos/tizen-faixas/README.md), o MacBook verificou [4.109 arquivos de entrada](play-21-aparelhos/tizen-faixas/source-check.json) de `248038363`. O GCC recompilou as 632 unidades C. Os [arquivos de dependências](play-21-aparelhos/tizen-faixas/headers.json) confirmaram 11 consumidores distintos de três cabeçalhos alterados. O [registro de integridade](play-21-aparelhos/tizen-faixas/integrity.json) traz os 35 símbolos, 2.137 entradas e o hash do ZIP de 80.955.499 bytes. O alvo era x86-64 para emulador. Não houve assinatura ou instalação desse ZIP. Os avisos do C e do .NET constam no relatório.
 
 ### Como repetir os cálculos
 
