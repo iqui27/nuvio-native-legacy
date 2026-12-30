@@ -407,6 +407,10 @@ Antes de encerrar qualquer sessão, preencher aqui ou na PR correspondente:
 
 Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija este arquivo.
 
+## Estado verificado em 2026-12-30 21:30 UTC
+
+- Branch `cursor/recomeco-arquivo-partes-d67b`, correção `2fa6ff52e` sobre `origin/integracao/2.1` `58480108d`. P2 restante do recomeço: sem registro local nem percentual de catálogo, o ponto só do arquivo de partes (4800 s) era regravado baixo na saída, e `arquivoAntigoSoltar` podia apagá-lo. `recomecoGuardaArquivo` agora segura esse ponto enquanto a posição do arquivo ainda está abaixo dele. `tests/player_recomeco_progresso.sh` falhou antes (`pontoArquivo("tt90004808")` após saída aos 40 s) e passou depois, inclusive Start over confirmado, outra fonte e `player_do_inicio` legado. Portable local `PASS=36 WARN=0 SKIP=0 FAIL=0`. Sem merge, sem deploy, sem validação física.
+
 ## Estado verificado em 2026-12-30 21:06 UTC
 
 - Branch `cursor/recomeco-progresso-d67b`, PR [#1656](https://github.com/iqui27/nuvio-native-legacy/pull/1656), correção `3110a935c` sobre `13dcd4b18`, depois merge de `origin/integracao/2.1` `237a3c02c` (só `docs/STATUS-2.1.md`). Dois P2 em `src/player.c`: seek recusado aos 40 s com 4800 s no arquivo de partes; reassistida com Start over e checkpoint/Trakt em 3% tendo 60% salvo. `tests/player_recomeco_progresso.sh` falhou antes (`pontoArquivo` 4800 s; rewatch isolado `nTrakt==1` com parcial 60% ainda guardado na saída) e passou depois, inclusive Start over confirmado e `player_do_inicio` legado. Portable local `PASS=36 WARN=0 SKIP=0 FAIL=0`. macOS: `FAIL=2` pré-existentes (`ajustes_tri_blades` e `player_visto_trailer` linha 588, iguais na base). Sobreposição com [#1654](https://github.com/iqui27/nuvio-native-legacy/pull/1654) no mesmo `src/player.c` — não mergear as duas sem conciliar. Sem merge, sem deploy, sem validação física.
