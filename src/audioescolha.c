@@ -131,6 +131,34 @@ static int parecenca(const AudioCand *c, const AudioLembrada *m) {
   return p + (rot ? 4 : 0) + (cod ? 2 : 0) + (ch ? 1 : 0);
 }
 
+// Um comentário explícito desempata só a escolha automática. "Director's
+// cut" e audiodescrição não são comentários. Não inferir pelo número de canais.
+static int comentario(const char *nome) {
+  static const char sep[] = " \t\r\n._-+,:;/\\()[]{}|\"'";
+  static const char *const termos[] = {
+    "commentary", "commentaries", "comentario", "comentarios",
+    "coment\xc3\xa1rio", "coment\xc3\xa1rios", "coment\xc3\x81rio", "coment\xc3\x81rios",
+    "commentaire", "commentaires"
+  };
+  static const char *const negacoes[] = { "sem", "no", "non", "without", "sin", "sans" };
+  int negado = 0;
+  if (!nome) return 0;
+  while (*nome) {
+    nome += strspn(nome, sep);
+    size_t n = strcspn(nome, sep);
+    if (!n) break;
+    if (!negado && (*nome == 'c' || *nome == 'C')) {
+      for (size_t i = 0; i < sizeof termos / sizeof *termos; ++i)
+        if (n == strlen(termos[i]) && !strncasecmp(nome, termos[i], n)) return 1;
+    }
+    negado = 0;
+    for (size_t i = 0; i < sizeof negacoes / sizeof *negacoes; ++i)
+      if (n == strlen(negacoes[i]) && !strncasecmp(nome, negacoes[i], n)) { negado = 1; break; }
+    nome += n;
+  }
+  return 0;
+}
+
 /* Preferencia regional (#777): entre faixas do mesmo idioma, ling_afinidade
  * separa es-419 de es-ES (e pt-BR de pt-PT). A variante so DESEMPATA dentro
  * do idioma: a familia toda continua casando — sem a etiqueta exata, a familia
@@ -164,6 +192,8 @@ static int noIdioma(const AudioCand *c, int n, const char *pref) {
     } else if (regional) {
       a = a * 4;
     }
+    // A região mantém a ordem. Só um ponto separa as duas faixas empatadas.
+    a = 2 * a + !comentario(c[i].rotulo);
     if (!c[i].dts) {
       if (a > nota) { nota = a; melhor = i; }
     } else if (a > dtsNota) {

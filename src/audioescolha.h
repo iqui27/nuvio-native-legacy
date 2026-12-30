@@ -19,6 +19,8 @@
 // tudo) nao ha essa regra: o alvo marca dts = 0 e vale a primeira do idioma. Uma faixa que o alvo nao consegue tocar
 // (`pode` = 0: DTS/TrueHD no .wgt, ou no .tpk com a conversao desligada) nao
 // entra. Quem toca a escolhida (converter ou nao) e o alvo.
+// Em empate automático de idioma, região e classe de conversão, comentário
+// explícito vem depois das demais. Entre principais vale a ordem do arquivo.
 #ifndef NV_AUDIOESCOLHA_H
 #define NV_AUDIOESCOLHA_H
 
