@@ -104,7 +104,7 @@ char *rede_postar_st(const char *u, int s, const char *const *c, const char *b, 
   return NULL; }
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) { (void)u; (void)s; (void)c; (void)st; return NULL; }
 #endif
-static int send(void *u, const char *json) { (void)u; snprintf(sent, sizeof sent, "%s", json); return 0; }
+static int send(void *u, const char *json) { (void)u; snprintf(sent, sizeof sent, "%s", json); return envioFalhou ? -1 : 0; }
 
 static void snapshot(JsMotor *m, int n, int seq, const char *state, double t0) {
   char json[4096], members[2048] = "";
@@ -202,7 +202,8 @@ static void testarTroca(void) {
   juntos_trocar_titulo();
   assert(juntos_confirmar_titulo("tt8", 0, 0, "", ""));
   juntos_desistir_titulo();
-  jsm_caiu(&motor);
+  fecharWs();
+  ws = dws_abrir("ws://fixture.invalid");
   jsm_conectou(&motor, now);
   jsm_receber(&motor, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":8,"
     "\"rel\":{\"ep\":\"tt8\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
@@ -329,6 +330,14 @@ int main(void) {
   outra.gen++;
   resposta(&outra);
   assert(nConvitesConfirmados == 3 && nFalhasConvite == 1);
+  motor.sala.espera = 20;
+  envioFalhou = 1;
+  assert(juntos_definir_espera(60) == -1 && motor.sala.espera == 20);
+  envioFalhou = 0;
+  motor.conectado = 0;
+  assert(!juntos_definir_espera(60) && motor.sala.espera == 20);
+  motor.conectado = 1;
+  assert(juntos_definir_espera(60) == 1 && motor.sala.espera == 20);
   testarTroca();
   socketState = DWS_CONECTANDO;
   nSocketMsgs = socketMsgPos = 0;

@@ -12,6 +12,14 @@ static int fsAberta(void) { return f10.camada == F10_CAM_AJUSTES && !f10.cinemaA
 static int plFsViva(void) { return fsAberta() || fsW > ilhaCompactaW() + 6 || fsH > 67; }
 static void fsIr(int pag, int foco) {
   fsPag = pag; fsFoco = foco; fsVoltaEm = 0;
+  if (pag == FS_AJUSTES) {
+    F10FocusItem itens[6];
+    int n = f10s_ajustes_build_items(&f10, itens);
+    if (foco < 0 || foco >= n || !itens[foco].enabled) {
+      fsFoco = 0;
+      while (fsFoco < n && !itens[fsFoco].enabled) fsFoco++;
+    }
+  }
   fsEm = agoraUlt ? agoraUlt : 1;
   if (pag == FS_ESPERA) { fsArco = 0; fsArcoV = 0; }
 }

@@ -172,7 +172,7 @@ static int pedindoBilhete;
 // anfitriao preparado
 static struct {
   char imdb[24], ep[64], titulo[160], poster[512];
-  int t, e, soAnf, espera, n, enviados;   // enviados: already in the POST /v1/sala body
+  int t, e, soAnf, n, enviados;   // enviados: already in the POST /v1/sala body
   char conv[JUNTOS_CONVIDADOS_MAX][96];
 } prep;
 // abrir o titulo (convidado / proximo episodio)
@@ -621,7 +621,7 @@ void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const c
   }
   snprintf(prep.titulo, sizeof prep.titulo, "%s", titulo ? titulo : "");
   snprintf(prep.poster, sizeof prep.poster, "%s", poster ? poster : "");
-  prep.t = t; prep.e = e; prep.soAnf = soAnf; prep.espera = 20;
+  prep.t = t; prep.e = e; prep.soAnf = soAnf;
   for (i = 0; i < n && i < JUNTOS_CONVIDADOS_MAX; i++) snprintf(prep.conv[prep.n++], sizeof prep.conv[0], "%s", conv[i]);
   fonteSolicitada = 0;
   semFonte = 0;
@@ -782,10 +782,9 @@ int juntos_controle_anfitriao(int so) { return temMotor ? jsm_controle(&motor, s
 
 int juntos_definir_espera(int seg) {
   if (seg != 10 && seg != 20 && seg != 60) return -1;
-  if (!temMotor || !jsm_sou_anfitriao(&motor)) return 0;
-  prep.espera = seg;
-  motor.sala.espera = seg;
-  return (motor.temSala && motor.conectado) ? jsm_espera(&motor, seg) : 0;
+  if (!temMotor || !motor.temSala || !motor.conectado || !jsm_sou_anfitriao(&motor)) return 0;
+  // A espera exibida vem do retrato da sala, inclusive depois de uma recusa.
+  return jsm_espera(&motor, seg);
 }
 
 int juntos_pedir_pausa(void) { return temMotor ? jsm_pedir_pausa(&motor) : -1; }
@@ -1240,11 +1239,6 @@ static void websocket(Uint32 agora) {
   }
   despacharConvitesConfirmados();
   despacharPedidoQr(agora);
-  if (motor.temSala && prep.espera && prep.espera != 20 && jsm_sou_anfitriao(&motor) &&
-      motor.sala.espera != prep.espera) {
-    jsm_espera(&motor, prep.espera);
-    prep.espera = 0;
-  }
   if (dws_estado(ws) == DWS_CAIU) {
     int cod = dws_codigo_fechamento(ws);
     fecharWs();

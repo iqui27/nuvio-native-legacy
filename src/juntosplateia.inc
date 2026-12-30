@@ -378,7 +378,7 @@ static const char *plTitulo(const JsMotor *m) { return m && m->sala.titulo[0] ? 
 // --- a arte: nitida, e as copias desfocadas de "puxar o foco" ---------------------------
 static void plArteZ(float borrao, float zoom, float a) {
   GfxTransforma tr = gfx_transforma_ler();
-  const char *arte = arteSala();
+  const char *arte = (f10s_vidro(&f10) || f10.arteFundoSolido) ? arteSala() : NULL;
   GLuint t = arte ? tex_obter_hero(arte) : 0;
   GfxRect r = telaReal();
   float asp;
