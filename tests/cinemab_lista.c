@@ -19,6 +19,7 @@
 #include <assert.h>
 #include "localizarfala.h"
 #include "dados.h"
+#include "sync.h"
 int comentariosTeste(void) { return 3; }
 int trailersTeste(void) { return 3; }
 static int relTotal = 20;
@@ -297,6 +298,28 @@ static void reacoes(void) {
   assert(cbReaTecla(SDLK_RETURN, 2) && !cbReaLembrete(chave));
 }
 
+static void falasAoSair(void) {
+  assert(perfis_ativo() == 1);
+  assert(falaSalva("fixture-0", "Fala privada", 1) == 1);
+  assert(dados_gravar("falas_42.txt", "fixture-1\tOutro perfil\n"));
+  assert(dados_gravar("falas_2.txt.tmp", "gravação interrompida"));
+  assert(dados_gravar("falas_modelo.txt", "controle"));
+  sync_esquecer_usuario();
+  assert(perfis_ativo() == 1);
+  char *arquivo = dados_ler("falas_1.txt");
+  int visivel = falaSalva("fixture-0", "Fala privada", 0);
+  fprintf(stderr, "Fala após logout: disco=%d, visível=%d\n", arquivo != NULL, visivel);
+  assert(!arquivo && !visivel);
+  assert(!dados_ler("falas_42.txt") && !dados_ler("falas_2.txt.tmp"));
+  char *controle = dados_ler("falas_modelo.txt");
+  assert(controle && !strcmp(controle, "controle"));
+  free(controle);
+  assert(falaSalva("fixture-0", "Fala nova", 1) == 1);
+  falasDono = -1;
+  assert(!falaSalva("fixture-0", "Fala privada", 0));
+  assert(falaSalva("fixture-0", "Fala nova", 0));
+}
+
 int main(void) {
   static CatItem t[2];
   static CatEp ep[3];
@@ -356,6 +379,7 @@ int main(void) {
   listasVerticais();
   cena();
   reacoes();
+  falasAoSair();
   puts("cinemab_lista: ok");
   SDL_Quit();
   return 0;

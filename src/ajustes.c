@@ -8950,7 +8950,7 @@ int ajustes_perfil_restaurar(int perfil) {
 // sessao ja saiu, entao a conta nao da para montar o nome — varre a pasta pelo
 // prefixo e pelo sufixo "-pN.txt". Os compartilhados ("debrid.txt") nao tem o
 // hifen e ficam.
-static void provedoresPrivadosEsquecer(void) {
+static void arquivosPrivadosEsquecer(void) {
   static const char *const base[] = { "debrid-", "provider-scope-", "fontefalha-", "fontesmortas-" };
   const char *pasta = dados_dir();
   struct dirent *e;
@@ -8959,6 +8959,14 @@ static void provedoresPrivadosEsquecer(void) {
   while ((e = readdir(d)) != NULL) {
     const char *n = e->d_name, *p;
     size_t b, len = strlen(n);
+    // As falas usam o índice do perfil, inclusive perfis já removidos.
+    if (!strncmp(n, "falas_", 6)) {
+      p = n + 6;
+      while (*p >= '0' && *p <= '9') p++;
+      if (p > n + 6 && (!strcmp(p, ".txt") || !strcmp(p, ".txt.tmp")))
+        dados_apagar(n);
+      continue;
+    }
     for (b = 0; b < sizeof base / sizeof *base; b++)
       if (!strncmp(n, base[b], strlen(base[b]))) break;
     if (b == sizeof base / sizeof *base) continue;
@@ -8985,7 +8993,7 @@ void ajustes_perfil_esquecer(void) {
   ajPenSavedForget();
   perfilAntesPadraoOk = 0;
   fonteregra_perfil_esquecer();
-  provedoresPrivadosEsquecer();
+  arquivosPrivadosEsquecer();
   if (valor[AJ_COLECAO_EXIBICAO] != 0) { valor[AJ_COLECAO_EXIBICAO] = 0; gravar(); }
   dados_apagar("ajustes-escopo.txt");
   dados_apagar("ajustes.txt.pre21");

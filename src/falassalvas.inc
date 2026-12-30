@@ -3,6 +3,7 @@
 #include "dados.h"
 static char *falasPerfil;
 static int falasDono = -1;
+static uint64_t falasIdentidade;
 static int falaSalva(const char *id, const char *texto, int alternar) {
   char nome[64], chave[384], *p, *nova;
   int perfil = perfis_ativo();
@@ -13,8 +14,13 @@ static int falaSalva(const char *id, const char *texto, int alternar) {
     if (*p == '\r' || *p == '\n' || *p == '\t') *p = ' ';
   chave[n++] = '\n'; chave[n] = 0;
   snprintf(nome, sizeof nome, "falas_%d.txt", perfil);
-  if (perfil != falasDono) {
-    free(falasPerfil); falasPerfil = dados_ler(nome); falasDono = perfil;
+  // sync_esquecer_usuario invalida a identidade mesmo ao voltar ao perfil 1.
+  uint64_t identidade = perfis_identidade_geracao();
+  if (perfil != falasDono || identidade != falasIdentidade) {
+    free(falasPerfil);
+    falasPerfil = dados_ler(nome);
+    falasDono = perfil;
+    falasIdentidade = identidade;
   }
   const char *base = falasPerfil ? falasPerfil : "";
   p = strstr(base, chave);
