@@ -631,6 +631,10 @@ static Uint32 rebufMostrouEm = 0;
 static int retomarDialogo = 0, retomarBotao = 0, retomarPerguntado = 0;
 static char retomarDecidido[sizeof(((CatItem *)0)->imdb)];
 void player_retomar_decidido(const char *imdb) { snprintf(retomarDecidido, sizeof retomarDecidido, "%s", imdb ? imdb : ""); }
+#ifdef NV_SHOT_HOOKS
+// Roteador/capturas: esta abertura ja chegou com "Retomar" decidido.
+int player_shot_retomar_perguntado(void) { return retomarPerguntado; }
+#endif
 static double retomarPergPos = 0.0, retomarPergDur = 0.0;
 static int contribDialogo = 0, contribBotao = 1;
 static IntroContribEnvio contribPend;

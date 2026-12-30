@@ -1092,6 +1092,9 @@ typedef enum {
   // Turbo da TV ao vivo nas TVs (liveturbo.h): baixa os segmentos HLS em paralelo.
   // LOCAL (a rede e desta casa), Ligado, append-only.
   AJ_LIVETV_TURBO,
+  // #1307: espelho da preferencia cwRetomarAutoLocal; o estado real nao mora
+  // em valor[]. Append-only, como os demais.
+  AJ_CW_RETOMAR_AUTO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -2498,6 +2501,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Lado dos botões", V_LADO, 2),
   ESC("Informações do botão", V_PLR_INFO_POS, 2),
   ESC("Baixar canais em paralelo", V_LIGA, 2),          // local: liveTvTurboLocal
+  ESC("Retomar de onde parou", V_LIGA, 2),               // espelho de cwRetomarAutoLocal (#1307)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2974,6 +2978,9 @@ static const char *CHAVE[] = {
   "-equipamentos",
   "plrBotoesLadoLocal", "plrInfoPosLocal",
   "liveTvTurboLocal",
+  // "-": o contrato persistido e cwRetomarAutoLocal, lido/gravado no bloco
+  // proprio abaixo; esta linha e so o espelho da UI.
+  "-cwRetomarAuto",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3350,6 +3357,7 @@ static int valor[] = {
   0, /* equipamentos: acao */
   0, 0, /* player: botoes a direita, informacoes ao lado */
   0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
+  1, /* cwRetomarAuto: Desligado/perguntar; espelho reescrito pela preferencia real */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3388,6 +3396,7 @@ static const int valorPadrao[] = {
   0, /* equipamentos: acao */
   0, 0, /* player: botoes a direita, informacoes ao lado */
   0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
+  1, /* cwRetomarAuto: Desligado/perguntar; espelho reescrito pela preferencia real */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -3799,7 +3808,7 @@ static int filCampo;
 // inteiro e o "mover de uma vez" que a pessoa pede quando ha 60 fileiras de 5
 // addons e ela quer subir "o Xperience" sem subir cada catalogo dele.
 static int filPegou;
-static int filPegouDe;           // de onde ele saiu, para Voltar cancelar
+static int filPegouDe;           // indice original, estavel durante a previa
 // MODO EDICAO da lista principal. Antes esquerda/direita trocava o valor da
 // linha em foco DIRETO — cada toque de navegacao que errasse a linha mudava
 // um ajuste sem a pessoa pedir ("fica estranho, nao intuitivo"). Agora OK
@@ -5680,16 +5689,21 @@ int ajustes_descobrir_na_busca(void)  { return valor[AJ_DESCOBRIR] == 0; }
 
 int ajustes_cw_ligado(void)           { return lig(AJ_CW_LIGADO); }
 int ajustes_cw_ok_toca(void)          { return valor[AJ_CW_OK] == 0; }
-// #1307: preferencia desta TV, independente da acao de OK e fora do catalogo de UI.
+// #1307: preferencia desta TV, independente da acao de OK; valor[] so espelha a linha da UI.
 static int cwRetomarAuto;
 int ajustes_cw_retomar_auto(void) { return cwRetomarAuto; }
 int ajustes_cw_retomar_auto_definir(int ligado) {
-  int anterior = cwRetomarAuto;
+  int anterior = cwRetomarAuto, espelhoAnterior = valor[AJ_CW_RETOMAR_AUTO];
   if (ligado != 0 && ligado != 1) return 0;
-  if (anterior == ligado) return 1;
+  if (anterior == ligado) {
+    valor[AJ_CW_RETOMAR_AUTO] = ligado ? 0 : 1;
+    return 1;
+  }
+  valor[AJ_CW_RETOMAR_AUTO] = ligado ? 0 : 1;
   cwRetomarAuto = ligado;
   if (gravar()) return 1;
   cwRetomarAuto = anterior;
+  valor[AJ_CW_RETOMAR_AUTO] = espelhoAnterior;
   return 0;
 }
 int ajustes_cw_estilo(void)           { return valor[AJ_CW_ESTILO]; }
@@ -7542,6 +7556,7 @@ void ajustes_dir(const char *dir) {
   legenda2_atualizar_offset_manual(ajustes_leg2_atraso());
   ppReconciliar();
   previaAplicar();
+  valor[AJ_CW_RETOMAR_AUTO] = cwRetomarAuto ? 0 : 1;
   ajSombraSync();   // o que veio do disco nao e mudanca de ninguem
   cwProximoPublicar();
   assMotorPublicar();   // o espelho do motor ASS reflete o arquivo inteiro lido
@@ -8543,6 +8558,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_PLR_CLASSIF:    /* o web nao tem esta escolha */
     case AJ_CONQ_LIGADO: case AJ_CONQ_AVISO: case AJ_CONQ_DICAS: /* conquistas: por perfil desta TV */
     case AJ_CW_RETIDO_TAMBEM: /* o web nao tem a ilha */
+    case AJ_CW_RETOMAR_AUTO: /* preferencia desta TV; contrato proprio (#1307) */
     case AJ_PS_CONTINUAR: case AJ_PS_TAMANHO: /* Profile picker preferences belong to this TV. */
     case AJ_AUD_ORIGINAL: case AJ_AUDIO_NORMALIZAR:
     case AJ_DEBRID_LIGADO: case AJ_ADDONS_LIGADO: case AJ_LEG_ESTILO_LIGADO:
@@ -10340,6 +10356,7 @@ static int inativa(int op) {
     case AJ_CW_OK: case AJ_CW_FONTE: case AJ_CW_PROXIMO:
     case AJ_CW_ESTILO: case AJ_CW_THUMB: case AJ_CW_FURTHEST:
     case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_CONCLUIDO: case AJ_CW_MINIMO: case AJ_CW_RETIDO_TAMBEM:
+    case AJ_CW_RETOMAR_AUTO:
       return !ajustes_cw_ligado();
     case AJ_CW_BLUR_PROX: return !ajustes_cw_ligado() || !ajustes_cw_thumb_episodio();
     case AJ_EXPANDIR_ATRASO: return !ajustes_expandir_poster();
@@ -10550,7 +10567,7 @@ static int uxDepOculta(int op) {
       (op == AJ_CW_OK || op == AJ_CW_ESTILO || op == AJ_CW_THUMB || op == AJ_CW_BLUR_PROX ||
        op == AJ_CW_ORDEM || op == AJ_CW_NAO_EXIBIDOS || op == AJ_CW_RETIDO_TAMBEM ||
        op == AJ_CW_FONTE || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO ||
-       op == AJ_CW_MINIMO || op == AJ_CW_FURTHEST))
+       op == AJ_CW_MINIMO || op == AJ_CW_FURTHEST || op == AJ_CW_RETOMAR_AUTO))
     return 1;
   if (!lig(AJ_SEEKR_LIGADO) && !previaCredencialPendente(op) &&
       (op == AJ_SEEKR_CHAVE || op == AJ_SEEKR_TESTAR ||
@@ -10842,7 +10859,7 @@ static const char *ajudaOpcaoTv(int op) {
       return "Ative \"Passthrough HDMI de áudio\" para configurar o bitstream por codec.";
     if (op == AJ_CACHE_SEEK) return "Não disponível nesta TV. O player da LG e da Samsung não deixa o app guardar o vídeo em disco.";
     if (op == AJ_DESCOBRIR) return "A tela Descobrir do app web ainda não existe nesta TV. A escolha fica guardada na conta.";
-    if ((op >= AJ_CW_OK && op <= AJ_CW_ORDEM) || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM)
+    if ((op >= AJ_CW_OK && op <= AJ_CW_ORDEM) || op == AJ_CW_PROXIMO || op == AJ_CW_CONCLUIDO || op == AJ_CW_MINIMO || op == AJ_CW_RETIDO_TAMBEM || op == AJ_CW_RETOMAR_AUTO)
       return op == AJ_CW_BLUR_PROX && ajustes_cw_ligado()
         ? "Ative Miniatura do episódio para desfocar a imagem do próximo episódio."
         : "Ative Continuar assistindo para ajustar os cards de retomada.";
@@ -12050,6 +12067,17 @@ static int filCmpFora(const void *pa, const void *pb) {
 static void filMontarLista(void) {
   int i, n = fil_n();
   filListaN = 0; filSep = -1;
+  if (filPegou && !filAba) {
+    int qtd = fil_previa_lista(filLista + 1, &filSep);
+    if (qtd >= 0) {
+      filLista[0] = AJ_FIL_DESTAQUE;
+      filListaN = qtd + 1;
+      if (filSep >= 0) filSep++;
+      for (i = 1; i < filListaN; i++) if (filLista[i] == filPegouDe) filFoco = i;
+      return;
+    }
+    filPegou = 0;
+  }
   if (filAba == 0) {
     filLista[filListaN++] = AJ_FIL_DESTAQUE;
     for (i = 0; i < n; i++) {
@@ -12137,32 +12165,24 @@ static void filTrocarAba(int aba) {
   filMontarLista();
 }
 
-static void eventoFileiras(SDL_Keycode k) {
-  int n;
+static void filSoltar(int confirmar) {
+  int novo = fil_previa_terminar(confirmar);
+  int alvo = novo >= 0 ? novo : filPegouDe;
+  filPegou = filCampo = filNaBarra = 0;
   filMontarLista();
+  for (int p = 0; p < filListaN; p++) if (filLista[p] == alvo) filFoco = p;
+  if (novo >= 0) fileirasReagir();
+}
+
+static void eventoFileiras(SDL_Keycode k) {
+  int n, pegou = filPegou;
+  filMontarLista();
+  if (pegou && !filPegou) return; // A lista mudou. A tecla era da previa anterior.
   n = filListaN;
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE) {
     if (filPegou) {
-      // Voltar com o item na mao DESFAZ o movimento. Soltar e cancelar tem de
-      // ser teclas diferentes: sem cancelamento, um movimento errado num
-      // controle de TV so se conserta contando os passos de volta.
-      //
-      // O `passos` nao e paranoia: se a lista encolher enquanto o item esta na
-      // mao (logout, ou um addon que sumiu), fil_mover devolve o MESMO indice
-      // e um `while` sem teto fica preso — trava o app com o controle na mao
-      // da pessoa. Com o teto, o pior caso e o item ficar onde esta.
-      int passos = FIL_MAX + 1;
-      int idx = filIdx(filFoco);
-      while (idx >= 0 && idx != filPegouDe && passos-- > 0) {
-        int antes = idx;
-        idx = (filPegou == 2) ? fil_mover_grupo(idx, filPegouDe > idx ? 1 : -1)
-                              : fil_mover(idx, filPegouDe > idx ? 1 : -1);
-        if (idx == antes) break;
-      }
-      filPegou = 0;
-      filMontarLista();
-      { int p; for (p = 0; p < filListaN; p++) if (filLista[p] == idx) filFoco = p; }
+      filSoltar(0);
     } else {
       filAberta = 0;
     }
@@ -12212,10 +12232,11 @@ static void eventoFileiras(SDL_Keycode k) {
     else filRajada = 0;
     filRajadaTecla = k; filUltTecla = agora;
 
-    if (filPegou == 2) { int idx = fil_mover_grupo(filIdx(filFoco), dir); filMontarLista();
-                         { int p; for (p = 0; p < filListaN; p++) if (filLista[p] == idx) filFoco = p; } return; }
-    if (filPegou)      { int idx = fil_mover(filIdx(filFoco), dir); filMontarLista();
-                         { int p; for (p = 0; p < filListaN; p++) if (filLista[p] == idx) filFoco = p; } return; }
+    if (filPegou) {
+      fil_previa_mover(dir, filPegou == 2);
+      filMontarLista();
+      return;
+    }
     // Na regua A-Z cima/baixo andam de letra em letra; sem letra antes, ↑ sobe a barra.
     if (filAba == 1 && filCampo == FIL_CAMPO_REGUA && n > 0) {
       int p = filSaltoLetra(n, dir);
@@ -12292,11 +12313,10 @@ static void eventoFileiras(SDL_Keycode k) {
     }
     if (idx < 0) return;
     switch (filCampo) {
-      case 0: if (!filPegou) { filPegou = 1; filPegouDe = idx; }
-              else { filPegou = 0;
-                     // Soltou em lugar diferente: a home nao sabe ainda.
-                     if (idx != filPegouDe) fileirasReagir(); }
-              break;
+      case 0:
+        if (filPegou) filSoltar(1);
+        else if (fil_previa_iniciar(idx)) { filPegou = 1; filPegouDe = idx; }
+        break;
       case 1: // REMOVER: vai para "Fora da Home"; quem estava na fila sobe.
               fil_remover(idx);
               filAvisar(i18n("Removida da Home"));
@@ -13345,6 +13365,16 @@ static int definirValorDireto(int op, int novo) {
   if (op == AJ_VIDRO_FOSCO && novo == 2) gpun_fosco_reiniciar();
   if (op == AJ_VIDRO && novo != 1 && (valor[op] == 1 || gpun_fosco_vetado() || gpun_vidro_vetado())) gpun_fosco_reiniciar();
   if (op == AJ_PERFIL_INFANTIL) return pfMudarInfantil(novo == 0);
+  if (op == AJ_CW_RETOMAR_AUTO) {
+    // V_LIGA: 0 = Ligado. ajustes_cw_retomar_auto_definir ja faz a
+    // transacao/rollback do contrato persistido; valor[] e so o espelho.
+    int ok;
+    ajOrigem = ajOrigemDireto;
+    ok = ajustes_cw_retomar_auto_definir(novo == 0);
+    ajOrigem = 0;
+    valor[op] = ajustes_cw_retomar_auto() ? 0 : 1;
+    return ok;
+  }
   if (op == AJ_PERFIL_LIVETV && (perfil_infantil_ativo() || perfil_ajustes_travados(perfis_ativo()))) return 0;
   if (op == AJ_TELA_INICIAL && novo == AJ_TELA_GUIA_AO_VIVO && !ajustes_perfil_livetv(perfis_ativo())) return 0;
   if (op == AJ_DVR_SMB_ATIVO && !dvrSmbSuportado()) return 0;
@@ -14374,6 +14404,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
     } }
   if (uxAviso[0] && SDL_TICKS_PASSED(agora, uxAvisoAte)) uxAviso[0] = 0;
   montarTela();
+  valor[AJ_CW_RETOMAR_AUTO] = ajustes_cw_retomar_auto() ? 0 : 1;
   valor[AJ_PERFIL_PESQ] = recomenda_pesquisavel() ? 0 : 1;   // V_LIGA: 0 = Ligado
   valor[AJ_PERFIL_INFANTIL] = perfil_infantil_ativo() ? 0 : 1;
   kidRecolher();

@@ -453,6 +453,8 @@ static int tocarFonteGuardada(int deCw) { espDeCw = deCw; return 0; }
 static void detalheSeguirDepoisDoFim(const char *alvo) { (void)alvo; }
 int ajustes_fonte_manual(void) { return 0; }
 int ajustes_link_reusar(void) { return 1; }
+static int stubRetomarAuto = 1;
+int ajustes_cw_retomar_auto(void) { return stubRetomarAuto; }
 int sensesofa_ativo(void) { return 0; }
 static void trocaCongelar(void) {}
 int fontepref_escolher(const char *base) { (void)base; return -1; }
@@ -1078,9 +1080,19 @@ int main(void) {
   passoConsumoApp();
   assert(espPlayerAbrir == 1 && espAddonsBuscar == 1 && !cwPedido.ativo);
 
+  // Reusar o link do mesmo cartão não dispensa a pergunta com #1307 desligado.
+  stubRetomarAuto = 0;
+  tocarCartaoContinuar("tt7723122", 5, 40);
+  passoConsumoApp();
+  assert(espPlayerAbrir == 1 && espPlayerT == 1 && espPlayerE == 5);
+  assert(espDeCw == 1 && espEntrada == PLR_INICIO_ASSISTIR && !espRetomar[0]);
+  stubRetomarAuto = 1;
+
   // 8a) Um id opaco espera o identificador de video publicado pelo addon.
   tocarCartaoContinuar("tmdb:7723122", 5, 40);
   Uint32 pedidoEm = fakeTicks;
+  // A mudança posterior ao OK não redefine um pedido já vinculado ao cartão.
+  stubRetomarAuto = 0;
   fakeTicks += 350u;
   assert(espDetailAbrir == 1);
   assert(cwTocarT == 1 && cwTocarE == 5);
@@ -1098,6 +1110,7 @@ int main(void) {
     assert(espEntrada == PLR_INICIO_RETOMAR && !strcmp(espRetomar, "tmdb:7723122"));
     assert(espAddonsBuscar == 1 && !strcmp(espAddonsAlvo, "tt7723122:publicado:1:5"));
   }
+  stubRetomarAuto = 1;
 
   // 8b) Cartao comum concluido (T1E2 100%) espera o proximo (T1E3).
   tocarCartaoContinuar("tt7723122", 2, 100);

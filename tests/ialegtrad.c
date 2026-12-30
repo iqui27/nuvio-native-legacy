@@ -5,12 +5,14 @@
 #include "../src/ialegenda.c"
 #include "../src/ialegtrad.c"
 #include "ialegtrad_base.h"
+#include "ialegtrad_lote.h"
 #include "linguas.h"
 #include <assert.h>
 #include <unistd.h>
 
 // ---- poster simulado: traduz ecoando "PT:<texto>" para cada id ------------
 int farolconsent_llm_ativo(void) { return 1; }
+const char *i18n(const char *s) { return s; }
 static int chamadas;
 static int segurar;   // 1 = demora propositalmente (simula API lenta)
 static char *posterFalso(const char *url, int segundos, const char *const *cab,
@@ -72,6 +74,44 @@ static void reproduzir(double de, double ate, double passo) {
   }
 }
 
+static void capturarEmbutida(void) {
+  LegUiCand ativa = {.id="e2", .idioma="es", .formato="SRT", .embutida=1};
+  const char *uma = "1\n00:00:03,000 --> 00:00:04,000\nHola\n\n";
+  const char *duas = "1\n00:00:01,000 --> 00:00:02,000\nAntes\n\n"
+                     "2\n00:00:03,000 --> 00:00:04,000\nHola\n\n";
+  IaLegTradLote lote = {0};
+  legenda_definir_corpo(uma);
+  unsigned g = legenda_geracao();
+  LegUiCand externa = {.id="a1", .idioma="es", .formato="SRT"};
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &externa, "a1", "es"));
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &ativa, NULL, "es"));
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e1", "es"));
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e2", "en"));
+  assert(!lote.original);
+  assert(ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e2", "spa"));
+  const LegendaDocumentoInfo *info = legenda_documento_info(lote.original);
+  assert(info->sessao == 12 && !info->flags && !strcmp(info->origem, "embutida"));
+  assert(!strcmp(info->identidade, "e2") && !strcmp(info->idioma, "es"));
+  assert(lote.n == 1 && !strcmp(lote.cues[0].texto, "Hola"));
+  strcpy(lote.cues[0].texto, "Oi");
+  lote.traduzido[0] = 1;
+
+  assert(legenda_atualizar_corpo_se(duas, g));
+  assert(ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e2", NULL));
+  assert(lote.n == 2 && !lote.traduzido[0] && !strcmp(lote.cues[0].texto, "Antes"));
+  assert(lote.traduzido[1] == 1 && !strcmp(lote.cues[1].texto, "Oi"));
+  assert(lote.cues[1].inicio == 3 && lote.cues[1].fim == 4);
+  LegendaDocumento *anterior = lote.original;
+  assert(!ialegtrad_capturar_embutida(&lote, 13, g, &ativa, "e2", "es"));
+  legenda_definir_corpo(duas);
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e2", "es"));
+  assert(!ialegtrad_capturar_embutida(&lote, 12, legenda_geracao(), &ativa, "e2", "es"));
+  assert(lote.original == anterior && lote.traduzido[1] == 1);
+  legenda_desligar();
+  ialegtrad_liberar_lote(&lote);
+  puts("PASS: captura cumulativa da embutida por id, idioma, sessao e geracao");
+}
+
 static void selecionarBase(void) {
   LegUiCand faixas[] = {
     {.id="a1", .idioma="eng", .formato="SRT"},
@@ -113,9 +153,118 @@ static void selecionarBase(void) {
   puts("PASS: base por faixa e idioma, sem substituir escolha nem retraduzir a saida");
 }
 
+static void planejarLotes(void) {
+  const char *uma = "1\n00:00:03,000 --> 00:00:04,000\nFirst\n\n";
+  const char *duas = "1\n00:00:03,000 --> 00:00:04,000\nFirst\n\n"
+                     "2\n00:10:00,000 --> 00:10:01,000\nLater\n\n";
+  const char *tres = "1\n00:00:01,000 --> 00:00:02,000\nEarlier\n\n"
+                     "2\n00:00:03,000 --> 00:00:04,000\nFirst\n\n"
+                     "3\n00:10:00,000 --> 00:10:01,000\nLater\n\n";
+  LegendaDocumentoInfo info = {.sessao=12, .identidade="a1", .origem="addon", .idioma="en"};
+  IaLegTradLote lote = {0};
+  IaLegFala falas[IALEG_MAX_FALAS];
+  int indices[IALEG_MAX_FALAS];
+  LegendaDocumento *doc = legenda_documento_criar(uma, &info);
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(ialegtrad_planejar(&lote, 0, falas, indices) == 1);
+  assert(indices[0] == 0 && !strcmp(falas[0].texto, "First"));
+  strcpy(lote.cues[0].texto, "Primeira");
+  lote.traduzido[0] = 1;
+
+  doc = legenda_documento_criar(duas, &info);
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(!ialegtrad_planejar(&lote, 0, falas, indices));
+  assert(!ialegtrad_planejar(&lote, 559, falas, indices));
+  assert(ialegtrad_planejar(&lote, 560, falas, indices) == 1);
+  assert(indices[0] == 1 && !strcmp(falas[0].id, "t1") && !strcmp(falas[0].texto, "Later"));
+
+  doc = legenda_documento_criar(tres, &info);
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(ialegtrad_planejar(&lote, 600, falas, indices) == 1);
+  assert(indices[0] == 2 && !strcmp(falas[0].id, "t2") && !strcmp(falas[0].texto, "Later"));
+  assert(ialegtrad_planejar(&lote, 0, falas, indices) == 1);
+  assert(indices[0] == 0 && !strcmp(falas[0].texto, "Earlier"));
+
+  strcpy(info.identidade, "a2");
+  doc = legenda_documento_criar(tres, &info);
+  assert(!ialegtrad_mesclar(&lote, 7, doc));
+  ialegtrad_liberar_lote(&lote);
+  assert(ialegtrad_mesclar(&lote, 8, doc));
+  legenda_documento_liberar(doc);
+  assert(ialegtrad_planejar(&lote, 0, falas, indices) == 2);
+  assert(indices[1] == 1 && !strcmp(falas[1].texto, "First"));
+  ialegtrad_liberar_lote(&lote);
+
+  // A primeira captura usa a janela inicial de 180 s, nao a reposicao de 40 s.
+  const char *perto = "1\n00:00:03,000 --> 00:00:04,000\nFirst\n\n"
+                      "2\n00:01:40,000 --> 00:01:41,000\nSoon\n\n";
+  strcpy(info.identidade, "a1");
+  doc = legenda_documento_criar(perto, &info);
+  assert(ialegtrad_mesclar(&lote, 9, doc));
+  legenda_documento_liberar(doc);
+  assert(ialegtrad_planejar(&lote, 0, falas, indices) == 2);
+  assert(indices[1] == 1 && !strcmp(falas[1].texto, "Soon"));
+  ialegtrad_liberar_lote(&lote);
+  puts("PASS: janela cumulativa sem reenvio, salto, novos indices e troca de faixa");
+}
+
+static void mesclarLotes(void) {
+  const char *primeira = "1\n00:00:03,000 --> 00:00:04,000\nHello\n\n";
+  const char *duas = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n"
+                     "2\n00:00:03,000 --> 00:00:04,000\nHello\n\n";
+  const char *alterada = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n"
+                         "2\n00:00:03,000 --> 00:00:04,000\nGoodbye\n\n";
+  LegendaDocumentoInfo info = {.sessao=12, .identidade="a1", .origem="addon", .idioma="en"};
+  IaLegTradLote lote = {0};
+  LegendaDocumento *doc = legenda_documento_criar(primeira, &info);
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(lote.n == 1 && !lote.traduzido[0]);
+  strcpy(lote.cues[0].texto, "Oi");
+  lote.traduzido[0] = 1;
+
+  doc = legenda_documento_criar(duas, &info);
+  assert(!ialegtrad_mesclar(&lote, 6, doc));
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(lote.n == 2 && !lote.traduzido[0] && lote.traduzido[1] == 1);
+  assert(!strcmp(lote.cues[0].texto, "Hello") && !strcmp(lote.cues[1].texto, "Oi"));
+  assert(lote.cues[1].inicio == 3 && lote.cues[1].fim == 4);
+  strcpy(lote.cues[0].texto, "Ola");
+  lote.traduzido[0] = 2;
+  assert(ialegtrad_mesclar(&lote, 7, lote.original));
+
+  LegendaDocumentoInfo outras[] = {info, info, info, info};
+  outras[0].sessao++;
+  strcpy(outras[1].identidade, "a2");
+  strcpy(outras[2].idioma, "es");
+  strcpy(outras[3].origem, "outro");
+  for (size_t i = 0; i < sizeof outras / sizeof outras[0]; i++) {
+    doc = legenda_documento_criar(duas, &outras[i]);
+    assert(doc && !ialegtrad_mesclar(&lote, 7, doc));
+    legenda_documento_liberar(doc);
+  }
+  doc = legenda_documento_criar(alterada, &info);
+  assert(doc && !ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  doc = legenda_documento_criar(primeira, &info);
+  assert(doc && !ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(lote.n == 2 && lote.traduzido[0] == 2 && lote.traduzido[1] == 1);
+  assert(!strcmp(lote.cues[0].texto, "Ola") && !strcmp(lote.cues[1].texto, "Oi"));
+  ialegtrad_liberar_lote(&lote);
+  puts("PASS: mescla cumulativa por fala e rejeicao de captura obsoleta ou de outra base");
+}
+
 int main(void) {
+  planejarLotes();
+  mesclarLotes();
   selecionarBase();
   montarSrt();
+  capturarEmbutida();
   ialegenda_definir_poster(posterFalso);
   ialegenda_definir_url("https://worker.teste.invalid");
   ialegenda_definir_sem_auth(1);

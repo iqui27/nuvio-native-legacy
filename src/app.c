@@ -10763,6 +10763,8 @@ static void rotearDetalhe(void) {
       if (abrindoPassivo) player_passivo_armar();
       int continuar = !doInicio && !abrindoPassivo && ci && ci->imdb[0] && retomarExplicito;
       // "Continuar" já expressa a escolha. O Play comum mantém a pergunta P8.
+      // #1307: a preferência do cartão foi capturada na origem do pedido.
+      // O reuso do link (deCw) também existe em ações sem essa permissão.
       player_retomar_decidido(continuar ? ci->imdb : NULL);
       player_inicio_pedido(pedidoPlayEm, continuar ? PLR_INICIO_RETOMAR : PLR_INICIO_ASSISTIR, usouPreparo, preparoEspera);
       player_abrir(detail_indice(), NULL);
@@ -11200,14 +11202,18 @@ static void appTempo(Uint32 *marca, const char *bloco) {
 // O Sense abriu a pagina do titulo `k` e pediu para tocar T/E nela, pelo caminho
 // do cartao de retomada. Retomar vale como o do card de Continuar assistindo:
 // "Reusar o ultimo link" toca a fonte guardada sem pedir a escolha de novo.
-static void senseTocarNaPagina(int k, int modo, int t, int e) {
+static void sensePedirNaPagina(int k, int modo, int t, int e, int decidiuRetomar) {
   if (k < 0 || !detail_aberto() || detail_indice() != k || !perfilPermiteReproduzir(k)) return;
   cwCancelar();
   if (e > 0) { cwTocarT = t; cwTocarE = e; }
   cwRetomar = modo == PED_RETOMAR;
-  if (cwRetomar) cwVincular(cwCapturar(cat_item(k), SDL_GetTicks(), 1));
+  if (cwRetomar) cwVincular(cwCapturar(cat_item(k), SDL_GetTicks(), decidiuRetomar));
   if (modo == PED_INICIO) detail_pedir_do_inicio();
   else detail_pedir_reproduzir();
+}
+
+static void senseTocarNaPagina(int k, int modo, int t, int e) {
+  sensePedirNaPagina(k, modo, t, e, modo == PED_RETOMAR && ajustes_cw_retomar_auto());
 }
 
 // "Tentar de novo", do erro do player e do diagnostico do Sense: a fonte da
@@ -11456,7 +11462,8 @@ void app_atualizar(float dt, Uint32 agora) {
          O indice e conferido de novo: o catalogo pode ter mudado no meio. */
       { int sTocar = senseui_pediu_tocar(), k = sTocar ? cat_indice_por_imdb(simdb) : -1;
         const CatItem *c = k >= 0 ? cat_item(k) : NULL;
-        if (c) senseTocarNaPagina(k, sTocar, c->temporada, c->episodio); }
+        // A pessoa escolheu o botão Retomar ou Do início do próprio Sense.
+        if (c) sensePedirNaPagina(k, sTocar, c->temporada, c->episodio, sTocar == PED_RETOMAR); }
     }
   }
   {
@@ -12909,8 +12916,10 @@ void app_atualizar(float dt, Uint32 agora) {
             }
           }
           // O destaque com "Assistir" e uma ação genérica do Farol continuam
-          // passando pela pergunta. Só o cartão ou o botão "Continuar" decidem.
-          int explicito = !farolPend && cw && (home_foco_retomada() || cw->progresso > 0);
+          // passando pela pergunta. O cartão usa a preferência local (#1307).
+          // O botão "Continuar" no destaque com progresso já expressa a escolha.
+          int explicito = !farolPend && cw &&
+            (home_foco_retomada() ? ajustes_cw_retomar_auto() : cw->progresso > 0);
           CwPedido cartao = cwCapturar(cw, pedidoCartaoEm, explicito);
           abrirTitulo(&it, !(cw && cw->imdb[0]), 1);
           if (farolPend > 0) {

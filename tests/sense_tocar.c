@@ -198,6 +198,49 @@ static void retomarComFonteGuardada(void) {
   abrirPagina();
 }
 
+static void retomadaAutomaticaSoDoCw(void) {
+  // #1307: o opt-in e a resposta permanente do card de Continuar assistindo.
+  // O roteador real marca so essa origem; pagina comum e Do inicio nao herdam.
+  gravarAjustes("cwRetomarAutoLocal 1\n");
+  assert(ajustes_cw_retomar_auto());
+
+  abrirPagina();
+  senseTocarNaPagina(0, PED_RETOMAR, 2, 2);
+  rotearDetalhe();
+  conferirPlayer(2, 0);
+  assert(player_shot_retomar_perguntado());
+  puts("ok retomada automatica: o pedido do card chega decidido");
+
+  abrirPagina();
+  pedir(2, 0);
+  conferirPlayer(2, 0);
+  assert(!player_shot_retomar_perguntado());
+  puts("ok retomada automatica: o play comum da pagina nao chega decidido");
+
+  abrirPagina();
+  senseTocarNaPagina(0, PED_INICIO, 2, 2);
+  rotearDetalhe();
+  conferirPlayer(2, 1);
+  assert(!player_shot_retomar_perguntado());
+  puts("ok retomada automatica: Do inicio nao chega decidido");
+
+  gravarAjustes("cwRetomarAutoLocal 0\n");
+  assert(!ajustes_cw_retomar_auto());
+  abrirPagina();
+  senseTocarNaPagina(0, PED_RETOMAR, 2, 2);
+  rotearDetalhe();
+  conferirPlayer(2, 0);
+  assert(!player_shot_retomar_perguntado());
+  puts("ok retomada automatica desligada: o card nao chega decidido");
+  abrirPagina();
+  sensePedirNaPagina(0, PED_RETOMAR, 2, 2, 1);
+  rotearDetalhe();
+  conferirPlayer(2, 0);
+  assert(player_shot_retomar_perguntado());
+  puts("ok Retomar escolhido no Sense ja responde mesmo com o ajuste do card desligado");
+  abrirPagina();
+}
+
 static void tentarDeNovo(void) {
   Stream g;
   char alvo[64];
@@ -274,6 +317,7 @@ int main(void) {
   cat_definir(&serie, 1);
   doInicioPelaTrava();
   retomarComFonteGuardada();
+  retomadaAutomaticaSoDoCw();
   tentarDeNovo();
   puts("sense_tocar: ok");
   return 0;

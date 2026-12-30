@@ -1656,10 +1656,11 @@ static void cbProgFilme(float a) {
   const Acetinado *m = cbAcet();
   if (!ci || total <= 0 || ci->progresso <= 0) return;
   pct = ci->progresso > 100 ? 100 : ci->progresso;
-  resta = ci->restanteMin > 0 ? ci->restanteMin : (total * (100 - pct) + 99) / 100;
-  if (resta > total) resta = total;
-  visto = total - resta; pct = (visto * 100 + total / 2) / total;
-  mx = 120.0f + 1680.0f * (float)visto / (float)total;
+  double pos = filmePosSeg(total * 60.0, ci->restanteMin, pct);
+  visto = (int)(pos / 60.0 + 0.5);
+  resta = total - visto;
+  pct = (int)(pos * 100.0 / (total * 60.0) + 0.5);
+  mx = 120.0f + 1680.0f * (float)(pos / (total * 60.0));
   { GfxTransforma tr = gfx_transforma_ler();   // o fundo nao chega com o texto: ele ja esta la
     float cg = gfx_cascata_grupo(-2.0f);
     gfx_sem_transformar();
@@ -2466,8 +2467,8 @@ static void cbListaLinha(int i, int atual, float y, float f, float e, float a) {
   // O titulo aberto em andamento: onde parou, o mesmo minuto do Hero e do
   // Progresso (o que resta manda; o percentual e so o reserva).
   if (i == atual && ci && ci->progresso > 0 && ci->progresso < 100 && filmeMinTotal() > 0) {
-    int tot = filmeMinTotal(), resta = ci->restanteMin > 0 ? ci->restanteMin : (tot * (100 - ci->progresso) + 99) / 100;
-    duracaoEspacada(tot - (resta > tot ? tot : resta), t, sizeof t);
+    int visto = filmeVistoMin(filmeMinTotal(), ci->restanteMin, ci->progresso);
+    duracaoEspacada(visto, t, sizeof t);
     snprintf(meta, sizeof meta, i18n("Parou em %s"), t);
     cbLsMeta(meta, NV_C_GLASS_FG_62, mx, ty, &prim, ae0);
   }

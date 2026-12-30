@@ -564,6 +564,7 @@ void player_dir(const char *dir);
 #ifdef NV_SHOT_HOOKS
 // Capturas (Fluxo 02): o ponto de retomada desta abertura (% do episodio).
 int player_shot_retomada_pct(void);
+int player_shot_retomar_perguntado(void);  // abertura ja tinha Retomar decidido
 double player_shot_retomada_fonte(void);   // s do arquivo; -1 = nenhum
 // Capturas (tests/player_glass_shot.c): estado de tela sem pipeline.
 void player_shot_estado(Uint32 agora, float pos, float dur, int tocando, int botao,

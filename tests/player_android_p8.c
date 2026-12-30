@@ -153,6 +153,23 @@ static void testarCapitulos(void) {
   puts("ok capitulos: escolha, recusa, progresso curto, cancelamento e Do inicio");
 }
 
+static void retomadaAutomaticaSalva(int ligado) {
+  char caminho[1200];
+  snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dados_dir());
+  FILE *f = fopen(caminho, "w");
+  assert(f);
+  fprintf(f, "cwRetomarAutoLocal %d\n", ligado);
+  fclose(f);
+  ajustes_dir(dados_dir());
+  assert(ajustes_cw_retomar_auto() == ligado);
+}
+// O app so chama player_retomar_decidido quando as duas condicoes se juntam:
+// preferencia salva neste aparelho + pedido nascido no Continuar assistindo.
+static void retomadaCwDecidida(const char *id) {
+  retomadaAutomaticaSalva(1);
+  player_retomar_decidido(id);
+}
+
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   dados_iniciar("");
@@ -346,6 +363,49 @@ int main(void) {
     assert(buscas == n + 1 && posicao == 0);
     player_encerrar(); }
   puts("ok troca de fonte em 0 s so busca se o pipeline estiver adiante");
+
+  // #1307: no caminho real o app marca a resposta ao abrir pelo card quando
+  // a preferencia esta salva; aqui a marca entra direto no player.
+  { int n = buscas;
+    assert(prog_gravar_local("fixture-auto-preparado-id-longo-1307", 0, 0, 612.345, 1800, -1));
+    retomadaCwDecidida("fixture-auto-preparado-id-longo-1307");
+    abrir("fixture-auto-preparado-id-longo-1307", "movie", 34, 0, 0); fonteAbrir();
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta());
+    assert(tocando && buscas == n && fabs(posicao - 612.345) < .0001);
+    player_encerrar(); }
+  puts("ok retomada automatica nao pergunta sobre ponto preparado");
+
+  // Com a mesma abertura decidida, o caminho automatico de sempre cobre a
+  // preparacao recusada: um seek para a posicao salva, sem dialogo.
+  { int n = buscas;
+    assert(prog_gravar_local("fixture-auto-recusado", 0, 0, 612.345, 1800, -1));
+    retomadaCwDecidida("fixture-auto-recusado");
+    abrir("fixture-auto-recusado", "movie", 34, 0, 0); fonteAbrir();
+#ifdef NV_WEBOS
+    posicao = 0.0;
+#endif
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta());
+    assert(tocando && buscas == n + 1 && fabs(posicao - 612.345) < .0001);
+    player_encerrar(); }
+  puts("ok retomada automatica aplica seek recusado sem dialogo");
+
+  // Mesmo com a abertura decidida pelo card, o caminho explicito de comecar
+  // do inicio manda mais: a carga ja vai a 0 e nao ha seek de volta.
+  { int n = buscas;
+    assert(prog_gravar_local("fixture-auto-inicio", 0, 0, 612.345, 1800, -1));
+    retomadaCwDecidida("fixture-auto-inicio");
+    abrir("fixture-auto-inicio", "movie", 34, 0, 0);
+    player_recomecar();
+    fonteAbrir();
+    assert(fabs(inicio) < .0001 && fabs(inicioPct) < .0001);
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta());
+    assert(tocando && buscas == n && fabs(posicao) < .0001);
+    player_encerrar();
+    retomadaAutomaticaSalva(0); }
+  puts("ok comecar do inicio vence a retomada automatica");
 
   // Clip de aviso em vez de conteúdo. Precisa descartar sua imagem e
   // atribuir o primeiro quadro à segunda carga da mesma intenção.

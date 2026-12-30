@@ -3,6 +3,7 @@
 // A segunda mostra apenas falas traduzidas, nos tempos e estilos originais.
 
 #include "ialegtrad.h"
+#include "ialegtrad_lote.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -327,26 +328,44 @@ static int colher(void) {
 
 // O Worker limita bytes por corpo e pedidos por dia. Repor quando faltar
 // pouco texto perto da posicao. Nao varrer o filme enquanto estiver pausado.
-static int pedir(double pos) {
-  IaLegFala falas[TRAD_JANELA];
+static int planejarJanela(const LegendaCue *linhas, const unsigned short *ordem,
+                          int total, int repor, double pos, IaLegFala *falas,
+                          int *indices, double *proxima) {
   int nf = 0;
   size_t maxBytes = 1024;
-  proximaBusca = INFINITY;
-  for (int i = 0; i < nCues && nf < TRAD_JANELA; i++) {
-    if (traduzido[i] || cues[i].fim < pos - TRAD_ANTES) continue;
-    double limite = nf ? TRAD_ADIANTE : traduzidoN ? TRAD_REPOR : TRAD_INICIAL;
-    if (cues[i].inicio > pos + limite) {
-      proximaBusca = cues[i].inicio - limite;
+  *proxima = INFINITY;
+  for (int i = 0; i < total && nf < TRAD_JANELA; i++) {
+    if (ordem[i] || linhas[i].fim < pos - TRAD_ANTES) continue;
+    double limite = nf ? TRAD_ADIANTE : repor ? TRAD_REPOR : TRAD_INICIAL;
+    if (linhas[i].inicio > pos + limite) {
+      *proxima = linhas[i].inicio - limite;
       break;
     }
-    if (!ialegenda_fala_valida(cues[i].texto)) continue;
-    maxBytes += strlen(cues[i].texto) * 2 + 96;
+    if (!ialegenda_fala_valida(linhas[i].texto)) continue;
+    maxBytes += strlen(linhas[i].texto) * 2 + 96;
     if (maxBytes > IALEG_MAX_CORPO_TRAD) break;
-    pendentes[nf] = i;
+    indices[nf] = i;
     snprintf(falas[nf].id, sizeof falas[nf].id, "t%d", i);
-    snprintf(falas[nf].texto, sizeof falas[nf].texto, "%s", cues[i].texto);
+    snprintf(falas[nf].texto, sizeof falas[nf].texto, "%s", linhas[i].texto);
     nf++;
   }
+  return nf;
+}
+
+int ialegtrad_planejar(const IaLegTradLote *lote, double pos,
+                       IaLegFala falas[IALEG_MAX_FALAS], int indices[IALEG_MAX_FALAS]) {
+  if (!lote || !falas || !indices || !isfinite(pos) || pos < 0) return 0;
+  int traduzidas = 0;
+  for (int i = 0; i < lote->n; i++) if (lote->traduzido[i]) { traduzidas = 1; break; }
+  double proxima;
+  return planejarJanela(lote->cues, lote->traduzido, lote->n, traduzidas,
+                        pos, falas, indices, &proxima);
+}
+
+static int pedir(double pos) {
+  IaLegFala falas[TRAD_JANELA];
+  int nf = planejarJanela(cues, traduzido, nCues, traduzidoN, pos,
+                          falas, pendentes, &proximaBusca);
   if (!nf) return 1;
   // Conjunto opaco. Nenhum instante, titulo, URL ou perfil no corpo.
   if (!ialegenda_traducao_pedir("tv-srt-v1", falas, nf)) return 0;
