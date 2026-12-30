@@ -54,7 +54,7 @@ rodar relogio_visual python3 -B tools/play-qoe/test_winscope.py
 rodar roteiro_android_tv sh -n tools/play-qoe/medir-android-tv.sh
 rodar gravacao_android_tv bash -n tools/play-qoe/gravar-android-tv.sh
 rodar trava_playback python3 -B tests/trava_playback.py
-for nome in playinicio play_pedido creditotoca trailer-preparo retomamorna \
+for nome in playinicio play_pedido tpk_furo creditotoca trailer-preparo retomamorna \
             proximopreparo proxepisodioid proxprefetch preparo_rede fonteauto fonte_ordem_addon fonte_decisao_parcial \
             play_disponibilidade fontefalha fontefalha_worker fontefalha_playback \
             fontesmortas_orcamento fontevolta fontecache fontecache_vod guia_vizinhos \
