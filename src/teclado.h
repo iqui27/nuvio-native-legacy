@@ -130,6 +130,14 @@ void teclado_fechar_imediato(void);
 // fixa na direita, com o campo e a grade na MESMA ilha (o teclado embutido do
 // mock de servidores). O modo volta a 0 depois de abrir.
 void teclado_apresentacao(int modo);
+// Uma linha verde no topo da folha (ex.: o celular desta pessoa esta na sala).
+// Vale para a PROXIMA abertura.
+void teclado_folha_aviso(const char *texto);
+// Ate 4 frases prontas numa fileira acima das teclas (so na folha da TV), para a
+// PROXIMA abertura. OK numa delas conclui a modal; teclado_frase_escolhida diz
+// qual foi (-1 = nenhuma) e zera na leitura.
+void teclado_folha_frases(const char *const *frases, int n);
+int  teclado_frase_escolhida(void);
 // Depois de abrir: a modal central vai para o meio dos primeiros `vao` pixels da tela, sem
 // escurecer o painel da direita. A proxima abertura volta ao centro.
 void teclado_ao_lado(float vao);

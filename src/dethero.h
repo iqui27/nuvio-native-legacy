@@ -82,6 +82,20 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out);
 void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a);
 // A mesma linha com as notas escolhidas em Ajustes.
 void dethero_meta_sala_notas(const char *meta, const NotasPlano *notas, float a);
+// Onde a linha de acoes e o primario ficaram na ultima coluna medida: a sala do
+// Assistir Juntos usa a mesma ancora, para nenhum botao mudar de lugar.
+float dethero_acoes_y(void);
+float dethero_primario_w(void);
+float dethero_primario_h(void);
+// O que a pagina mostrava em cada botao: a sala parte dai, sem botao vazio.
+const char *dethero_primario_rotulo(void);
+const char *dethero_circulo_icone(int k);
+// x do k-esimo circular da pagina (0 = o primeiro depois do primario); < 0 = nao ha.
+float dethero_circulo_x(int k);
+// Quanto a coluna da sala desce. UM valor para logo, meta, botoes e pessoas:
+// com dois, a meta caia em cima dos botoes. `comProg` = ha linha de progresso.
+float dethero_sala_dy(int comProg);
+float dethero_sala_dy_atual(void);
 // O mesmo calculo de posicao, sem desenhar (ancora do More, alvos de toque).
 void dethero_medir(const DetHeroDados *d, DetHeroSaida *out);
 // A base do ultimo texto da coluna (sinopse), em px da camada ativa. A coluna

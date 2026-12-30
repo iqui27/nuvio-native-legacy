@@ -1532,7 +1532,24 @@ static int podeAbrirPorIndice(const CatItem *c) {
 }
 
 static void trocaCongelar(void);
+// Sala aberta e "Escolher um filme": o titulo escolhido TROCA o da sala na hora.
+// Serie vai no episodio do item (o de retomada), ou no primeiro.
+static int juntosTrocarPara(const CatItem *ci) {
+  char base[24];
+  const char *fim;
+  int serie, t = 0, e = 0;
+  if (!ci || !juntos_trocando_titulo() || !ci->imdb[0]) return 0;
+  serie = !strcmp(ci->tipo, "series");
+  if (serie) { t = ci->temporada > 0 ? ci->temporada : 1; e = ci->episodio > 0 ? ci->episodio : 1; }
+  fim = strchr(ci->imdb, ':');
+  snprintf(base, sizeof base, "%.*s", fim ? (int)(fim - ci->imdb) : (int)strlen(ci->imdb), ci->imdb);
+  if (!juntos_confirmar_titulo(base, t, e, ci->titulo, ci->poster)) return 0;
+  printf("[juntos] titulo da sala trocado (T%dE%d)\n", t, e);
+  juntosui_sala_abriu();
+  return 1;
+}
 static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
+  if (it && juntosTrocarPara(cat_item(it->indice))) return 0;
   if (!it || (exigeArte && !it->arte)) return 0;
   if (farolPendExec) farolPendCancelar();
   // Uma pagina nova pode abrir trailer no mesmo plano. Retomar na ilha ja
@@ -1572,6 +1589,7 @@ static int abrirItemPorIndice(int i, const CatItem *c) {
 }
 
 static int abrirPorIndice(int i) {
+  if (juntosTrocarPara(cat_item(i))) return 0;
   return abrirItemPorIndice(i, cat_item(i));
 }
 
@@ -9021,6 +9039,7 @@ static void juntosAbrirEFonte(Uint32 agora) {
   if (juntosui_pediu_fechar_player()) player_sair();
   if (juntosui_pediu_reproduzir()) { farolPendCancelar(); detail_pedir_reproduzir(); }
   if (juntosui_pediu_escolher_filme()) {
+    juntos_trocar_titulo();
     detail_fechar_seco();
     trocarTela(TELA_BUSCA);
   }
@@ -9077,6 +9096,9 @@ static void juntosAbrirEFonte(Uint32 agora) {
       diagnostico_cancelar_vazao();
       player_abrir(idx, NULL);
       juntos_retomar_player(escolherFonteSala); // Explicit room/Rejoin opening.
+      // Fechar o player anterior (troca de titulo) derrubou a tela da sala por
+      // juntos_ao_voltar: sem reabrir aqui, o carregamento aparecia como filme.
+      if (juntos_precarregando()) juntosui_sala_abriu();
       if (t > 0 && e > 0) player_definir_episodio(t, e);
       if (juntos_fase() != JF_PREPARADO) player_do_inicio(); // guests follow room time
       renovarListaDoPlayer();
@@ -9089,16 +9111,18 @@ static void juntosAbrirEFonte(Uint32 agora) {
         tocarFonteEscolhida(fonte, 1);
       } else {
         juntosFontePendente = -1;
-        if (juntos_fase() == JF_PREPARADO) {
-          aguardandoFonte = 0;
-          folhaParaTocar = 1;
-          stream_folha_contexto(i18n("Escolha uma fonte para começar"));
-          nomeParaFolha(); stream_folha_abrir();
-        } else if (!juntos_escolhendo_fonte() && !tocarFonteGuardada(0)) aguardandoFonte = 1;
+        // A sala nova escolhe a fonte sozinha (dono, 29/12). A folha abria aqui
+        // antes de chegar fonte alguma, invisivel sob o lobby e comendo as teclas;
+        // quem quer trocar usa "Escolher fonte" nos ajustes da sala.
+        if (!juntos_escolhendo_fonte() && !tocarFonteGuardada(0)) aguardandoFonte = 1;
       }
       printf("[juntos] abrindo o titulo da sala\n");
     }
   }
+  // Preparo sem fonte que sirva: a sala diz isso e oferece "Escolher fonte",
+  // em vez de ficar em "Carregando" para sempre.
+  if (juntos_no_player() && juntos_fase() == JF_PREPARADO && player_aberto() &&
+      !aguardandoFonte && player_fonte_falhou()) juntos_marcar_sem_fonte();
   if (juntos_escolhendo_fonte() && player_aberto() && aguardandoFonte != 2) {
     int n, i;
     Uint32 tAgora = agora ? agora : 1;
@@ -10102,6 +10126,13 @@ static void rotearDetalhe(void) {
       } }
     const JsMotor *salaJ = juntos_motor();
     const CatItem *tituloJ = cat_item(detail_indice());
+    if (querTocar && juntos_trocando_titulo() && tituloJ) {
+      int tJ = 0, eJ = 0;
+      detail_ep_foco(&tJ, &eJ);
+      juntos_confirmar_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
+      juntosui_sala_abriu();
+      querTocar = 0;
+    }
     if (querTocar && juntos_no_player() && tituloJ) {
       char alvoJ[64];
       int tJ = 0, eJ = 0;

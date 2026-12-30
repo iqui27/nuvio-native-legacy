@@ -3127,6 +3127,7 @@ static void f10s_desenhar_camadas(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
   c[PERGUNTA].s = &ctx->surfPergunta;
   for (k = CONVITE; k < NCAM; k++) {
     if (!c[k].s->active) continue;
+    if (k == AJUSTES && ctx->plateia) continue;      // juntosfolha.inc
     if (k == PERGUNTA && ctx->camada != F10_CAM_SAIR_ENTRAR && ctx->camada != F10_CAM_SAIR && c[k].s->open) continue;
     c[k].f = f10_surf_eval(c[k].s, agoraMs, red);
     c[k].on = c[k].f.g > 0.005;

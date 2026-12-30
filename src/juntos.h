@@ -49,6 +49,12 @@ void juntos_perfil_trocado(void);
 void juntos_preparar(const char *imdb, int temporada, int episodio, const char *titulo, const char *poster,
                      const char *const *convidados, int nConvidados, int soAnfitriao);
 // Convidar mais gente para a sala aberta (anfitriao).
+// TROCAR O TITULO: a busca fecha o player e a pessoa conta como "fora"; este
+// pedido lembra que o proximo Assistir e para a sala.
+void juntos_trocar_titulo(void);
+void juntos_desistir_titulo(void);
+int  juntos_trocando_titulo(void);
+int  juntos_confirmar_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster);
 int  juntos_convidar(const char *const *convidados, int n);   // 1 = sent or queued
 int  juntos_controle_anfitriao(int soAnfitriao);   // a trava "So eu controlo"
 int  juntos_definir_espera(int seg);               // anfitriao: 10 / 20 / 60 s de espera

@@ -451,3 +451,16 @@ test("moderar: anfitriao passa controle ao alvo e remove membro com TV e celular
   assert.equal(x.l.mensagem(tv("r"), { t: "moderar", acao: "anfitriao", quem: "h" }).envios.length, 0);
   assert.equal(x.l.s.anf, "r");
 });
+
+test("titulo trocado a mao (espera): a sala nao comeca sozinha", () => {
+  const x = tres();
+  x.l.mensagem(tv("h"), { t: "cmd", op: "comecar" });
+  x.andar(5000);
+  const p = ultimaSala(x.l.mensagem(tv("h"), { t: "cmd", op: "proximo", ep: "tt2", espera: 1 }));
+  assert.equal(p.rel.estado, "lobby");
+  assert.ok(!p.rel.auto);
+  for (const q of ["h", "r", "f"]) x.l.mensagem(tv(q), { t: "estado", st: "pronto" });
+  x.andar(LIMITES.autoProximoMs);
+  x.l.alarme();
+  assert.equal(x.l.s.rel.estado, "lobby");
+});

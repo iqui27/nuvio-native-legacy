@@ -575,7 +575,9 @@ export class SalaLogica {
           s.cfg.poster = txt(m.poster, 512);
         }
         this.mudarRel({ ep, estado: "lobby", pos0: 0, t0: t,
-          auto: t + LIMITES.autoProximoMs }, autor, "proximo");
+          // Titulo trocado a mao (espera): a sala espera o anfitriao. O inicio
+          // automatico e so do proximo episodio.
+          auto: m.espera ? 0 : t + LIMITES.autoProximoMs }, autor, "proximo");
         break;
       }
       case "encerrar":
