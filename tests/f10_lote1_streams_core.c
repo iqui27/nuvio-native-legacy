@@ -845,7 +845,40 @@ static void test_fontes_osd_novo(void) {
   puts("PASS: test_fontes_osd_novo");
 }
 
-int main(void) {
+// Mesmo Stream publicado pelo worker de addons_alvo_publicado, sem reconstruir
+// a fonte na folha. Os dois executáveis isolam os dublês de rede e de desenho.
+static void selecionarPublicada(const char *caminho) {
+  Stream fonte;
+  FILE *f = fopen(caminho, "rb");
+  assert(f && fread(&fonte, sizeof fonte, 1, f) == 1);
+  assert(fgetc(f) == EOF && !ferror(f));
+  fclose(f);
+  stream_definir_alvo("tt6100432");
+  stream_definir_lista(&fonte, 1);
+  stream_folha_abrir();
+  stream_folha_atualizar(0.016f, 1000);
+  assert(stream_folha_aberta() && nFiltrados() == 1);
+  keyEv(SDLK_RETURN);
+  SDL_Event soltar = {0};
+  soltar.type = SDL_KEYUP;
+  soltar.key.keysym.sym = SDLK_RETURN;
+  stream_folha_evento(&soltar);
+  int indice = -1;
+  assert(stream_folha_escolheu(&indice) && indice == 0);
+  assert(!stream_folha_escolheu(NULL) && !stream_folha_aberta());
+  const Stream *s = stream_item(indice);
+  assert(s && !strcmp(s->url, "https://host1.test/filme.mkv"));
+  assert(!strcmp(s->provedor, "Add-on 1") && s->altura == 1080);
+  assert(!strcmp(s->addonChave, fonte.addonChave));
+  printf("PASS: HTTP 403 + OK na folha -> %s, %dp, %s\n", s->provedor, s->altura, s->url);
+  stream_definir_lista(NULL, 0);
+}
+
+int main(int argc, char **argv) {
+  if (argc == 2) {
+    selecionarPublicada(argv[1]);
+    return 0;
+  }
   test_f10_orientacao_vazia();
   test_f07_modo_sala_isolation_and_server_note();
   test_f06_f09_contrast_and_solid_focus();

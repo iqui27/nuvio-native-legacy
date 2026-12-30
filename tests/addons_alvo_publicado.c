@@ -14,6 +14,7 @@
 #define NV_TEST_REDE_PEDIR_OVERLAY 1
 #define NV_TEST_REDE_BAIXAR_ST_OVERLAY 1
 #define NV_TEST_REDE_BAIXAR_MEDIDO_OVERLAY 1
+#define NV_TEST_PARSER_REAL 1
 #define main addonslista_fixture_main
 #include "addonslista.c"
 #undef main
@@ -40,6 +41,20 @@ char *rede_baixar_medido(const char *url, int seconds, const char *const *header
 #include <assert.h>
 #include "farolacao_addon.h"
 #include "ilhaacao.h"
+
+// Captura a publicação final na fronteira com a folha de streams.
+static Stream publicada;
+static int nPublicadas;
+void stream_definir_lista(const Stream *l, int n) {
+  nPublicadas = n;
+  if (n == 1) publicada = l[0];
+}
+
+void stream_lista_acrescentar(const Stream *l, int n, int ordem) {
+  (void)ordem;
+  if (!nPublicadas && n == 1) publicada = l[0];
+  nPublicadas += n;
+}
 
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
 void debrid_contexto_capturar(DebridContexto *k) { if (k) memset(k, 0, sizeof *k); }
@@ -89,6 +104,11 @@ static char *rede_resposta(const char *url, int *status) {
   int primeiro = strstr(url, "host0.test/stream/") != NULL;
   if (!primeiro)
     for (int k = 0; k < 8000 && atomic_load(&reterSegundo); k++) usleep(1000);
+  if (strstr(url, "tt6100432")) {
+    if (primeiro) { *status = 403; return NULL; }
+    return strdup("{\"metadata\":{\"streams\":[{\"url\":\"https://host1.test/isca\"}]},"
+                  "\"streams\":[{\"name\":\"Filme 1080p\",\"url\":\"https://host1.test/filme.mkv\"}]}");
+  }
   if (strstr(url, "tt6100430")) *status = 429; // limite em ambos
   else if (strstr(url, "tt6100431")) *status = primeiro ? 429 : 403;
   else if (primeiro) {
@@ -246,7 +266,29 @@ static void recusaParcial(void) {
   puts("  429 parcial: o primeiro respondeu e o segundo continua pendente");
 }
 
-int main(void) {
+static void recusaComFonte(const char *destino) {
+  addonstats_zerar();
+  atomic_store(&noAr, 0);
+  addons_buscar("tt6100432", "movie");
+  esperar_fio_terminado();
+  r4_drenar();
+  assert(atomic_load(&noAr) == 2 && addons_estado() == ADD_PRONTO);
+  assert(resumo.falhasVod == 1 && resumo.causaVod == 403);
+  assert(addons_busca_incompleta() && nPublicadas == 1);
+  char motivo[160];
+  const char *dica = "anterior";
+  assert(!addons_motivo_vazio_dica(motivo, sizeof motivo, &dica) && !dica);
+  assert(!strcmp(publicada.provedor, "Add-on 1"));
+  assert(!strcmp(publicada.url, "https://host1.test/filme.mkv"));
+  assert(publicada.altura == 1080 && publicada.addonChave[0]);
+  if (destino) {
+    FILE *f = fopen(destino, "wb");
+    assert(f && fwrite(&publicada, sizeof publicada, 1, f) == 1);
+    assert(!fclose(f));
+  }
+}
+
+int main(int argc, char **argv) {
   lista(1, "Add-on");
 
   // 1. B publicada: a leitura devolve B com o motivo da busca de B.
@@ -360,6 +402,7 @@ int main(void) {
   diagnostico("tt6100431", 2, incerto, SEM_PENALIDADE); // 429 e 403
 
   recusaParcial();
+  recusaComFonte(argc > 1 ? argv[1] : NULL);
 
   // A lista trocada nunca pode reutilizar o motivo da configuracao anterior.
   lista(1, "Add-on");

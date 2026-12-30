@@ -19,6 +19,6 @@ if [ "$(uname -s)" = Darwin ]; then sflags+=(-Wl,-dead_strip); else sflags+=(-Wl
 "$ccbin" "${sflags[@]}" "${sdl_cf[@]}" \
   tests/f10_lote1_streams_core.c src/fontenota.c src/fontefiltro.c src/linguas.c src/badges.c src/limpa.c src/focus.c \
   "${sdl_lf[@]}" -lm -pthread -o "$work/streams_core"
-ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:abort_on_error=1}" "$work/streams_core"
+ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=1:abort_on_error=1}" "$work/streams_core" "$@"
 
 echo "f10_lote1_streams: PASS"
