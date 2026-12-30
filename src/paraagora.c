@@ -142,7 +142,7 @@ static float capaSoma, capaSomaQ;
 static void veuVizinha(GfxRect r, float raioPx, float f, float a) {
   float k = (1.0f - f) * capaSoma;
   if (f > capaSomaQ) capaSomaQ = f;
-  if (k > 0.004f) gfx_cor(r, raioPx / fminf(r.w, r.h), GFX_TOK_RGB(NV_C_DOCK_VEU), 0.40f * k * a);
+  if (k > 0.004f) gfx_cor(r, gfx_raio_px(r, raioPx), GFX_TOK_RGB(NV_C_DOCK_VEU), 0.40f * k * a);
 }
 static GfxRect cresce(GfxRect r, float e) {
   if (reduzido()) return r;
@@ -1088,10 +1088,10 @@ static void imagem(const char *url, GfxRect r, float raioPx, float a, float larg
   const char *u2 = url;
   if (!t && url && url[0] && largTex > 220.0f) t = tex_obter_larg(url, 220.0f);   // a da fileira, ate a grande chegar
   float u = chegada(u2, t != 0);
-  if (u < 1.0f) cor(r, raioPx / r.w, NV_C_HOME21_C_202839FF, a);
+  if (u < 1.0f) cor(r, gfx_raio_px(r, raioPx), NV_C_HOME21_C_202839FF, a);
   if (!t) return;
   gfx_tex_aspect_atual = tex_aspecto(url);
-  gfx_rect(r, t, GFX_CARD, 0, 0, 0, raioPx / r.w, 1, 1, 1, a * u);
+  gfx_rect(r, t, GFX_CARD, 0, 0, 0, gfx_raio_px(r, raioPx), 1, 1, 1, a * u);
   gfx_tex_aspect_atual = 0.0f;
 }
 // Logo em contain a esquerda; sem ele (ou se tardar 0,4 s), o nome por extenso.
@@ -1204,8 +1204,8 @@ static void capa(XpItem *it, GfxRect r, float f, float e, float a, int semImagem
 }
 static void vaga(GfxRect r, float raioPx, float a) {
   float u = reduzido() ? 1.0f : 0.75f + 0.25f * cosf((float)relMs() / 1600.0f * 3.14159265f);
-  cor(r, raioPx / fminf(r.w, r.h), NV_C_GLASS_INFO, a * u);
-  gfx_anel(r, raioPx / fminf(r.w, r.h), 1.0f, 1, 1, 1, 0.08f * a * u);
+  cor(r, gfx_raio_px(r, raioPx), NV_C_GLASS_INFO, a * u);
+  gfx_anel(r, gfx_raio_px(r, raioPx), 1.0f, 1, 1, 1, 0.08f * a * u);
 }
 
 // --- desenho: fundo e cabecalho ------------------------------------------------------

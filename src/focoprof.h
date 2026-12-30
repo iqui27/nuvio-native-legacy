@@ -23,7 +23,7 @@ static inline GfxRect foco_zoom(GfxRect r, float f) {
                     r.w * (1.0f + s), r.h * (1.0f + s) };
 }
 
-// Anel de foco. `raio` na convencao do gfx_cor (fracao do MENOR lado).
+// Anel de foco. `raio` na convencao do gfx_cor (fracao da ALTURA; gfx_raio_px).
 static inline void foco_anel(GfxRect r, float raio, float f, float a) {
   float menor = r.w < r.h ? r.w : r.h, ar, ag, ab;
   if (layout_desktop_ativo()) {
