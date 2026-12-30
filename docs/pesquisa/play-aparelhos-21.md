@@ -348,6 +348,25 @@ O ajuste em `b4f5a3d97` também invalida a referência quando a disponibilidade 
 
 Os [dados da matriz](../../tools/play-lab/proximo-episodio/casos.csv) e o [resumo](../../tools/play-lab/proximo-episodio/resumo.csv) mantêm as diferenças entre a sugestão de grupo, a verificação e a abertura. Em `f919974d9` os 276 resultados conferiram com e sem a regra de MP4 da LG no host Linux. Essa comparação mantém os três arquivos em MKV. A regra para uma lista mista tem seu próprio controle. Os casos são deliberadamente adversos e não estimam a incidência no catálogo.
 
+### Quando o grupo da série baixa de 4K para 1080p
+
+**O identificador de grupo pode sobreviver à troca de resolução.** O episódio 1 tocou em 2160p no grupo G. Para o episódio 2, o mesmo complemento ofereceu uma versão de 1080p nesse grupo e outra de 2160p no grupo H. As duas versões de E2 tinham áudio PT-BR, EAC-3 5.1, vídeo HEVC SDR, origem WEB-DL e o mesmo contêiner. A [matriz de resolução](../../tools/play-lab/proximo-episodio/resolucao/README.md) registra o arquivo entregue ao player. Cada combinação muda a ordem das respostas, a memória ou a recuperação.
+
+| Arquivos na lista, com a mesma instalação confirmada | Base `aa40147a8` | `248038363` | `b4f5a3d97` | `f5375ecad` |
+|---|---|---|---|---|
+| E1 e as duas opções de E2, automático, 24 casos | E1 | E2 em 4K | E2 em 1080p | E2 em 4K |
+| Só as duas opções de E2, automático, 8 casos | E2 em 1080p | E2 em 1080p | E2 em 1080p | E2 em 4K |
+
+Em `248038363`, a verificação rejeitava o vizinho E1. A fila completa então escolhia o 4K nos primeiros 24 casos. Com E1 descartado mais cedo, o grupo incluía só a opção de 1080p. A preferência pela opção de G podia ocultar a alternativa equivalente. O primeiro reparo em `faf9b5f72` aceitou duas identidades vazias como se fossem iguais. Exigir a [identidade da instalação](../../src/addons.c#L3414) e a [chave da origem](../../src/addons.c#L313) impediu essas 32 trocas sem comprovação.
+
+Em `875ebc599` a [memória do que tocou](../../src/fontepref.c) guarda na RAM as características da origem 4K. O [seletor](../../src/streams.c) só considera a líder já elegível, no contexto do episódio certo. Compara a identidade, o tipo de acesso, a obra, o corte, o formato, as marcas de áudio e as legendas declaradas. **Nos 32 casos equivalentes, o app abriu E2 em 4K com uma única consulta por entrega.** Com origem em 1080p, modo manual ou dados de instalação ausentes, preservou G quando disponível. Não altera a prioridade pela ordem do complemento. Não amplia o critério para Dolby Vision, P2P ou origens sem dados suficientes. Por isso, nesses casos o app ainda pode manter o 1080p.
+
+A [tabela de 12 séries](../../tools/play-lab/proximo-episodio/resolucao/resumo.csv) resume 3.904 observações de diferentes revisões. Os 1.232 resultados de `875ebc599` foram repetidos em `f5375ecad` com saídas idênticas. São 240 rotas com identificação, 240 sem identificação e 752 controles. Os 448 casos com divergência de corte, idioma, HDR, provedor ou instalação preservaram G. Os 276 casos da matriz anterior continuaram iguais. No [teste de preferência](../../tests/fontepref_auto.c) ampliado em `8cfdecc69`, passaram 65 de 65 verificações com a regra de MP4 da LG e 65 de 65 sem ela na VM, com ASan e UBSan.
+
+**O preparo do próximo episódio também afetava a tela em uso.** Ao confirmar o cache de uma cópia privada, o código invalidava a varredura da lista instalada. O controle de `875ebc599` mostrou a revisão mudar de 3 para 4 com a geração parada em 1. Em `f5375ecad`, resolver ou renovar a cópia atualiza só os dados dela. A mesma operação aplicada à lista em uso continua notificando a interface.
+
+A [prova do preparo](../../tools/play-lab/proximo-episodio/preparo-4k/README.md) passou nos 648 casos e na repetição com sanitizadores. Houve 614 entregas com uma consulta inicial cada, 16 cancelamentos durante a consulta, 16 bloqueios por troca de perfil e dois casos sem E2. Dezesseis renovações explícitas preservaram a geração e a revisão da lista ativa. O SDK webOS gerou os três objetos ARMv7 e aprovou a ligação parcial. Esses testes exercitam a escolha em memória. A confirmação de qualidade no painel da TV continua pendente.
+
 ### Manter o som e a legenda quando a lista muda
 
 Um título pode trazer duas trilhas em português, AC-3 e estéreo. Uma tem o diálogo e outra tem os comentários do diretor. Ao inverter as trilhas, preservar cegamente o número levava ao som errado mesmo dentro do mesmo grupo de episódios. O mesmo problema apareceu em filmes com legenda completa e uma segunda legenda limitada às falas em outro idioma.

@@ -26,6 +26,7 @@ conferir "$lab/transporte/conferir.py"
 conferir "$lab/transporte/test_transporte.py"
 conferir "$lab/faixas/conferir.py"
 conferir "$lab/proximo-episodio/conferir.py"
+conferir "$lab/proximo-episodio/resolucao/conferir.py"
 conferir "$lab/grupo/conferir.py"
 conferir "$lab/retomada-qualidade/temporaria/verificar.py"
 conferir "$lab/retomada-qualidade/temporaria/espera150/resumir.py" \

@@ -98,6 +98,17 @@ class Painel(TestCase):
             with self.assertRaises(ValueError):
                 painel.tamanho_bloco(ruim)
 
+    def test_resolucao_proximo(self):
+        dados = painel.ler(painel.LAB / "proximo-episodio/resolucao/resumo.csv")
+        html = painel.resolucao_proximo(dados)
+        self.assertIn("32 casos adicionais", html)
+        self.assertIn("Mesma instalação</th><td>24</td><td>56</td><td>144</td><td>40</td><td>200</td>", html)
+        self.assertIn("Sem identificação</th><td>24</td><td>24</td><td>176</td>", html)
+        self.assertIn(html, painel.gerar())
+        for ruim in (dados[1:], dados[:-1] + dados[:1], [dict(dados[0], sondas="231")] + dados[1:]):
+            with self.assertRaises(ValueError):
+                painel.resolucao_proximo(ruim)
+
     def test_proximo_episodio(self):
         pasta = painel.LAB / "proximo-episodio"
         rs, dados = painel.ler(pasta / "resumo.csv"), painel.ler(pasta / "casos.csv")

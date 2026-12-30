@@ -1490,6 +1490,40 @@ def proximo_episodio(resumo, casos, custos):
                          'continuou com preferência quando a regra estava ativa.</p>'))
 
 
+def resolucao_proximo(dados):
+    """Compara a decisão final do mesmo conjunto de 240 entradas com e sem identidade."""
+    itens = {(r["serie"], r["revisao"]): r for r in dados}
+    revisoes = ("aa40147a8", "248038363", "b4f5a3d97", "faf9b5f72", "875ebc599")
+    chaves = {(s, r) for s in ("rotas", "sem_id") for r in revisoes}
+    chaves.update(("controles", r) for r in ("b4f5a3d97", "875ebc599"))
+    if len(itens) != len(dados) or set(itens) != chaves:
+        raise ValueError("Séries incompletas ou repetidas de resolução")
+    for (serie, _), r in itens.items():
+        total = 752 if serie == "controles" else 240
+        contagens = [int(r[k]) for k in ("e1", "e2_1080p", "e2_2160p")]
+        if (min(*contagens, int(r["lista"])) < 0 or int(r["casos"]) != total
+                or sum(contagens) + int(r["lista"]) != total or sum(contagens) != int(r["sondas"])):
+            raise ValueError("As entregas não correspondem às sondas")
+    linhas = []
+    for s, titulo in (("rotas", "Mesma instalação"), ("sem_id", "Sem identificação")):
+        antes, depois = (itens[s, rev] for rev in ("b4f5a3d97", "875ebc599"))
+        if any(antes[k] != depois[k] for k in ("e1", "lista", "sondas")) or int(depois["e1"]):
+            raise ValueError("O controle de resolução alterou as entregas")
+        linhas.append((titulo, antes["e2_2160p"], depois["e2_2160p"], depois["e2_1080p"],
+                       depois["lista"], depois["sondas"]))
+    a, b = (itens["rotas", rev] for rev in ("b4f5a3d97", "875ebc599"))
+    ganho = int(b["e2_2160p"]) - int(a["e2_2160p"])
+    return ('<h3>Quando o mesmo grupo passa de 4K para 1080p</h3>'
+            f'<p>Em <strong>{ganho} casos adicionais</strong>, o próximo episódio manteve o 4K que já tocava, '
+            'com uma consulta por entrega. A alternativa precisava vir da mesma instalação e passar pelos '
+            'controles de edição, vídeo e som. Sem identidade confirmada, o app preservou o grupo em 1080p.</p>'
+            + tabela("240 situações por linha · arquivo entregue para o episódio 2",
+                     ["Origem", "4K antes", "4K depois", "1080p depois", "Lista depois", "Consultas depois"], linhas)
+            + '<p class="note">Cada série inclui 1080p intencional, escolhas manuais e listas sem 4K. '
+              'O controle compara os ajustes de grupo e de resolução. Outras 752 rotas controlam as preferências e '
+              'as diferenças entre arquivos. As medidas vêm do seletor na VM e não comprovam a imagem na TV.</p>')
+
+
 def prioridade_antecipada(dados):
     """Resume os dois caminhos conferidos por combinação sem duplicar a amostra."""
     titulos = {"addons": "Por complemento", "provedores": "Por serviço", "ambos": "Ambos",
@@ -1718,6 +1752,7 @@ def gerar():
 {prioridade_antecipada(ler(LAB / "prioridade/resumo.csv"))}
 <h3>Próximo sem escolher de novo</h3>
 {proximo_episodio(ler(LAB / "proximo-episodio/resumo.csv"), ler(LAB / "proximo-episodio/casos.csv"), ler(LAB / "grupo/consultas.csv"))}
+{resolucao_proximo(ler(LAB / "proximo-episodio/resolucao/resumo.csv"))}
 <h3>Quando o 1080p fica salvo depois de um erro em 4K</h3>
 <p>Ao retomar o mesmo filme, o último link de 1080p pôde vencer outra 4K apta. O atalho pulou o verificador mesmo sem escolha manual. O teste usou uma lista sintética. Falta saber quais fontes estavam disponíveis na TCL.</p>
 {retomada_resolucao(ler(LAB / "retomada-qualidade/resultados.csv"))}

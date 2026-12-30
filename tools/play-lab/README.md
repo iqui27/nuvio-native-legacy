@@ -107,7 +107,7 @@ Nos seis cenários, a média foi otimista demais com Wi-Fi lento e o mínimo foi
 
 ## Próximo e Continuar
 
-A [matriz de episódios](proximo-episodio/README.md) verifica o arquivo e a tela resultante em 276 situações. O [controle de custo](grupo/README.md) mede quantas vezes a seleção de grupo precisou consultar as regras. Ambos têm um verificador offline, incluído em `conferir-medicoes.sh`.
+A [matriz de episódios](proximo-episodio/README.md) verifica o arquivo e a tela resultante em 276 situações. O [controle de custo](grupo/README.md) mede quantas vezes a seleção de grupo precisou consultar as regras. A [matriz de resolução](proximo-episodio/resolucao/README.md) cobre 1.232 rotas por revisão completa. As três verificações fazem parte de `conferir-medicoes.sh`. O [ensaio de preparo](proximo-episodio/preparo-4k/README.md) compara a revisão da lista em uso antes e depois de resolver e renovar o episódio em separado.
 
 ## Custo de montar a fila de recuperação
 
