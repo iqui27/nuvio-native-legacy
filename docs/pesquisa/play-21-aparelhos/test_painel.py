@@ -163,6 +163,39 @@ class Painel(TestCase):
         with self.assertRaises(ValueError):
             painel.identidade_faixas("pt51@0")
 
+    def test_troca_de_marcadores(self):
+        pasta = painel.FAIXAS / "oposicao/provas"
+        for nome in ("escolhas.csv", "escolhas_android.csv"):
+            base = painel.ler(painel.FAIXAS / nome)
+            nova = painel.ler(pasta / "amostras" / nome)
+            self.assertEqual([(r["caso"], r["248038363"]) for r in base],
+                             [(r["caso"], r["4dfdf63fb"]) for r in nova])
+            self.assertEqual([r["caso"] for r in nova if r["4dfdf63fb"] != r["oposicao1"]],
+                             ["flags_memoria"])
+        controles = painel.ler(pasta / "matriz.csv")
+        self.assertEqual(Counter(r["alvo"] for r in controles), {"desktop": 61, "tpk": 62, "webos": 62})
+        self.assertEqual(len({(r["alvo"], r["caso"]) for r in controles}), 185)
+        dados = painel.ler(pasta / "contraprovas.csv")
+        for adaptador in ("politica", "rotulo_android"):
+            for troca, outra in (("2_PT", "forcada"), ("3_PT", "sdh")):
+                grupo = [r for r in dados if r["troca"] == troca and r["adaptador"] == adaptador]
+                self.assertTrue(all(r["mesmas_pistas"] == "1" for r in grupo))
+                self.assertCountEqual([(r["versao"], r["sinal_rotacao"], r["sinal_so_flags"])
+                                       for r in grupo],
+                                      [("base", "forcada", "inteira"), ("nova", "inteira", outra)])
+
+    def test_compilacoes_4df(self):
+        for arquivo, soma in {
+            "android-resolucao.txt": "b21e27b29fb3331efe8a4d758c44c505be574cb0765725880c26056a488bbd0a",
+            "android-cartao.txt": "4bf8f2616ebf298273de47841652dc17b906880ba7911582653c34ea3807923c",
+            "android-continuar.txt": "c121d53ae5d08ef174a46f28427eefe03c98b3cd183870d98e9da9e20deed7c8",
+            "tizen-continuar/README.md": "1386fc3bcbfeb230b4e3817bc5f8bc13ebc0093e995a03382300c8bf937f80f1",
+            "tizen-continuar/headers.json": "8457bb888d58f358405e78eb13a77dc3488f977485ac9ff66d08d66d77e7e278",
+            "tizen-continuar/integrity.json": "b3ab8c90dfe250e223ed09acef06692661f1a1cd842e0d30e751b6a61c73398b",
+            "tizen-continuar/source-check.json": "0ec740c4ab319896c680af0117013d156ec219d4751efa15b513b82adf212391",
+        }.items():
+            self.assertEqual(sha256((painel.ROOT / arquivo).read_bytes()).hexdigest(), soma, arquivo)
+
     def test_legendas_por_alvo(self):
         linhas = painel.ler("legenda-ordem.csv")
         self.assertEqual(len(linhas), 218)

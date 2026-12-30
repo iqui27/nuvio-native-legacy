@@ -1795,6 +1795,7 @@ def gerar():
 <div class="heading"><h2 id="faixas-titulo">Áudio e legendas</h2><span>AC-3 estéreo e 5.1 · Português e inglês</span></div>
 <p>Trocar de episódio pode mudar o número da faixa. A versão integrada usa o nome e o tipo para reconhecer a escolha manual. Sem histórico, um comentário identificado perde o desempate para a faixa principal.</p>
 {faixas(ler(FAIXAS / "escolhas_android.csv"))}
+<p>Uma regra experimental tentou reconhecer uma legenda sem nome pela marca de outra faixa. Corrigiu a troca de ordem, mas escolheu a legenda errada quando só os marcadores mudaram. A versão K manteve a regra anterior.</p>
 <p class="note">Comparação de <code>9d62925c3</code> e <code>248038363</code> na VM. Os rótulos do MKV e os do Android deram as mesmas contagens nos mesmos casos. A validação usou tons decodificados por canal e texto conhecido. Falta conferir a saída física, a sincronização e o instante da primeira fala na TV.</p>
 </section>
 </main>

@@ -1,0 +1,9 @@
+troca,adaptador,versao,mesmas_pistas,alvo_rotacao,alvo_so_flags,escolha_nos_dois,sinal_rotacao,sinal_so_flags
+2_PT,politica,base,1,1,0,0,forcada,inteira
+2_PT,politica,nova,1,1,0,1,inteira,forcada
+2_PT,rotulo_android,base,1,1,0,0,forcada,inteira
+2_PT,rotulo_android,nova,1,1,0,1,inteira,forcada
+3_PT,politica,base,1,2,0,0,forcada,inteira
+3_PT,politica,nova,1,2,0,2,inteira,sdh
+3_PT,rotulo_android,base,1,2,0,0,forcada,inteira
+3_PT,rotulo_android,nova,1,2,0,2,inteira,sdh

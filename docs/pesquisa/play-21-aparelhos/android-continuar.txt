@@ -1,0 +1,132 @@
+Android TV ARMv7 — integração de Play, Continuar assistindo e Ajustes
+30 de dezembro de 2026, UTC
+
+Produção e testes 4dfdf63fb9905c58faaaee0507b4934dda975091
+Pacote anterior 22b150cc81fcf1b2589c7dca34e097c7be356fda
+Controle independente da 2.1 1c6b044bccb307084e8e2457bdfb820711c111ed
+
+Resultado
+
+O Gradle gerou o APK de release sem assinatura em 1 min 41 s. A compilação da biblioteca principal incluiu os 631 módulos C previstos para a ABI. A verificação de dependências cobriu todos os 25 arquivos de produção alterados ou novos. Os testes de Play, de Continuar assistindo e de preferências passaram. Dos 12 roteiros principais, 11 concluíram com sucesso. fileiras_android parou no lado tv antes de chegar ao Android. A mesma falha aparece nas duas referências e foi isolada no dublê de persistência. O lado Android original passou isoladamente nas três revisões.
+
+Aplicativo space.nuvio.nativelegacy 2.1.0, código 20100. ABI única armeabi-v7a, API mínima 24 e destino 35. RelWithDebInfo com NV_ANDROID_AUDIO_DELAY_EXPERIMENT ativado e NV_APK_LITE e NV_PLAYER_DEBUG desativados. Não houve assinatura, instalação, distribuição ou medição em TV. Os tempos acima são do empacotamento e não informam o intervalo entre o clique e a imagem. O teste não mede nitidez, áudio, HDR, ausência de travamento ou fluidez em aparelho.
+
+Pacote e comparação
+
+Revisão | bytes do APK | SHA-256
+22b150cc8 | 111.695.206 | fcc24644ac31c815911d5fe8aa54677decef5395fa8ad03812602c77cb8be3b6
+4dfdf63fb | 111.699.878 | 67589e4ffcced7f12c974c7ac284df96207d6bba77a4aa7c442f23747df53611
+
+O pacote cresceu 4.672 bytes. Os 2.268 nomes do ZIP foram preservados e 2.267 entradas descompactadas têm hashes idênticos. Apenas lib/armeabi-v7a/libmain.so mudou. A cópia de verificação coincide por SHA-256 com a saída do Gradle. Conferi CRC, nomes únicos, manifesto, alinhamento com zipalign -c -P 16 4, sete ELF ARM de 32 bits e ausência de assinatura. As 72 referências de arte e os hashes dos 2.131 arquivos preparados em assets/ conferiram. Os perfis baseline.prof e baseline.profm elevam o total no pacote a 2.133 entradas em assets/. Há 95 itens em res/ e dois DEX.
+
+Entrada | bytes | comparação com 22b150cc8 | SHA-256
+classes.dex | 9.418.948 | igual | 5c284185cdc6d4eae360220fa805ef95ca0ace4a1f969d3743e77aa553fdf719
+classes2.dex | 2.089.028 | igual | fe27ffaf9252ee394d73d8655678879228f63cfbe3b4f6884c7bed3d205c16dc
+lib/armeabi-v7a/libSDL2.so | 1.027.032 | igual | bc86721e7bd2d09ef0322b71d06f7afb7c6f14aadf9bd835a9fbad41251f9b27
+lib/armeabi-v7a/libcurl.so | 846.816 | igual | 258d5b1a6e81f4ceca3add30fe5c0825988371a5b5019a891193b0beeb564550
+lib/armeabi-v7a/libffmpegJNI.so | 1.370.136 | igual | 03609e862bd6f71ddddb462d6a92eabaa5cce31b35269571bd05872c3a754ede
+lib/armeabi-v7a/libjpeg.so | 428.156 | igual | 2c4652ee37de6bdcaec279950612c26dbb2a611e58f3711134e5574d4598e836
+lib/armeabi-v7a/libmain.so | 60.180.060 | mudou | 7aaadb21b0fe32fd3cb6bf14f0f0c4e0cbbc6a37c4f12b2a824f7bf14802bae4
+lib/armeabi-v7a/libnuviotail.so | 21.407.620 | igual | d21f123b4d1cfccb5581fad5b50f1119edee527cbf500c86a1a0ff6e6a7c915d
+lib/armeabi-v7a/libwebp.so | 367.680 | igual | 9dd7ea435d431f4d7253aaa8a215a7d6deecc3133850440a1e6c36bab6cb1423
+
+Prova da compilação incremental
+
+O manifesto de 4.007 entradas e 163.618.762 bytes foi conferido por tamanho e identificador de objeto Git antes e depois do build. Contém 1.707 entradas de src/, com 869 cabeçalhos .h e 203 arquivos .inc. O lote incremental levou 25 arquivos de src/ e 21 arquivos de teste e apoio. A lista completa de entradas tem SHA-256 833c3a6815782ea0007d17f4892ade9cc9654fd78a6f3083865c16707a1b0aaa.
+
+Comparei os registros Ninja, os comandos de compilação e ligação, as arestas de dependência anteriores e atuais e o horário e hash de cada objeto. A adição de ialegtrad_lote.c elevou o total de 630 para 631. As 70 unidades que dependem de arquivos alterados foram recompiladas dentro da janela do build. Não houve objetos desatualizados ou ausentes. Onze objetos mudaram de conteúdo, incluindo ctxmenu.c por dependência indireta. Todos os 631 objetos aparecem no comando de ligação de libmain.so. A lista ordenada de unidades exigidas e a das recompiladas têm o mesmo SHA-256.
+
+Lista das 70 unidades | 7f3cd276e4de934fa8f987f989a7bb45dc74dbd5dcbc166c1a9c2f758010a19d
+Nomes e hashes dos 70 objetos | 0d9c6b228e289ac3f07f05845fd38ed8da9d3a22a16927edbb3dd0adfec581e2
+
+O llvm-nm confirmou as referências de app.c para player_retomar_decidido e ajustes_cw_retomar_auto e as definições em player.c e ajustes.c. Também conferi o vínculo de ajustes.c com fil_previa_iniciar em fileiras.c, o de ialegtrad_base.c com ialegtrad_mesclar em ialegtrad_lote.c, o de fontepref.c com stream_grupo_sem_perda e a referência fraca de player.c para stream_farol_tem_proxima em streams.c. Os seis símbolos estavam definidos na biblioteca ligada. O símbolo de captura player_shot_retomar_perguntado não consta na versão de produção.
+
+Conferi igualdade das seções .text, .rodata e .note.gnu.build-id da biblioteca gerada pelo CMake, da etapa de mesclagem e da versão empacotada. O ELF resultante da remoção de símbolos é idêntico ao extraído do APK. A seção .text cresceu 6.784 bytes. A seção .rodata mudou de conteúdo sem variar de tamanho.
+
+Seção de libmain.so | bytes | SHA-256
+.text | 23321944 | 4789bb3438c4ea4734c45cc9535e413894f77d8a753a1ecf20b336ce23edd81b
+.rodata | 23156088 | 9cf06e9ec6c56a4069030de821725a61e2cb591d8d5b8d6a10c7e0d243f226a7
+.note.gnu.build-id | 36 | 6167af4e3124835bedb854ebd4d35c1c3d77bd1353727d6055ae756cb34ab45b
+
+Arquivo C alterado ou incluído | SHA-256 do objeto ARMv7
+src/ajustes.c | c058e4ae258e1a9d13c6260f714e7934614fbf1df45eddbebe728f0f8a68bb8a
+src/app.c | e5ffc3e0279c659baca9695cba38fcef259946090a3247456463eca4ccce36ce
+src/detail.c | 007a322994c93ace56164a9088506067ab78cdd5a36637785e1d6362bdc21441
+src/fileiras.c | dc757ce6b6c96d1c5f46349fda5a357a7f0c71c1ef7f9e078da88c003941ab94
+src/ialegtrad.c | a1b08333d1604fd5cbc518cd5bc06cfa73342a26b763c26afa8955d81820e928
+src/ialegtrad_base.c | b76c1b4c4546781134f2ffa5f0720eb491c226884bff813ba21d6a32307a2ced
+src/ialegtrad_lote.c | d6bacf8159eab164d8a3bf3cd018fbb7c20b470311c25aa227e3b6b706a598d2
+src/mdbimport.c | b51760102e947b5cdb2ca3ae4c60c1890be411a088c7afc328cc9c4959be61fb
+src/mdbprevia.c | a66c9f9b6b673ab486431e590f25c601554fff33d8feb617e8be76e89a9a0160
+src/player.c | cd94fca17bbfaf88f609f8d461fca618fd2be49544e271c4494b0547f8d38e54
+
+Testes executados em Darwin
+
+fontepref_auto registrou 72 verificações positivas. Os registros de farol_acao_fonte e play_next_preparo_4k têm os mesmos hashes da revisão anterior, incluindo as 648 combinações do preparo 4K. A verificação P8 passou nas quatro variantes simuladas Android, webOS, Apple e mpv. Os casos Apple e mpv deste roteiro cobrem capítulos. A decodificação e os aparelhos reais não participam dessas simulações.
+
+Para reduzir o custo no hospedeiro, compilei 633 unidades C desta revisão em uma área de teste separada do APK. fontepref_auto, cw_ok_home, ajustes_padroes e fileiras_navegacao reutilizaram os objetos correspondentes à seleção de fontes de cada roteiro. P8 usou 631 objetos comuns, recompilou video.c com os nomes de teste e player.c para cada plataforma, e preservou as asserções do roteiro. Os demais roteiros usaram os comandos de teste originais. O controle extra fileiras_android_side executou apenas o lado Android após a falha no lado tv. Os hashes de logs identificam a execução, podendo variar entre repetições por valores temporais ou caminhos.
+
+Roteiro | resultado | SHA-256 do registro
+cw_local_recente | passou | 50d08cee2e38b1ba3b4d3dea3e2c04049f92673187026108246dfae6bd6643e4
+fileiras | passou | eb2cf0d48c1bcaec89e7963089852f5dd40448f591c2a7d5cbba436cc42faf6f
+fileiras_android | falhou em tv | a80e47a107b5a3b51f247188bcfca15e65814dd719e8051e7926736eeba7a344
+video_android_cacheboost | passou | caa803eb1eff4bc68a41027e93705873dff6e4accd1d16cbeecf8d54aafb073b
+detail_minuto_filme | passou | c93af6490523c963f5e9f1203ccb89b51719e6908c87da91e1baf3350a53cf6c
+farol_acao_fonte | passou | 114ed83269de1b20b2bbc9592f291f61bdfc16a83994635eeed84efc7fb25537
+play_next_preparo_4k | passou | 0fbef1a4b6d914e922216aafc4f498321eab54267067094a9ef7bcf270dc9110
+fontepref_auto | passou | 2f3e73c94bfb5294f40390639d8a8ae04e2906ec2055cb8dceb921c9425b4f5c
+cw_ok_home | passou | a421147eabebbb3d1c30406bd7188e6493d197fbb39d6d34cfecade5d5ed9e2b
+ajustes_padroes | passou | 2e2bb98504722b47dd14f435d4f690baf2b37bbacae9d0b1d5b77b4ac8d71f08
+fileiras_navegacao | passou | 409162a79044a3bbc7473d795c3a4d80025dcd79895742bb5ca1a6643eb9a13a
+player_android_p8 | passou | d4ca5c5c2aa0912ef9fd3e65643f3bb7a7afc8d5f7061e3f6fd1a210c7377686
+fileiras_android_side | passou | cb2b7d5200fa4f0fd74680d023ca8b9d239fbdac5cc36a8f22f7c94c83adcf14
+
+Divergência de fileiras
+
+Em 4dfdf63fb, 22b150cc8 e 1c6b044bc o comando bash tests/fileiras_android.sh terminou com código 134 na linha 84 de tests/fileiras_android.c, variante tv, condição naHome == 40 && naFila == N_CAT - 40. Foi conferido o conjunto de 98 entradas locais para cada controle. A revisão 1c6b044bc usou os quatro cabeçalhos originais farolacao_fonte.h, fontefalha.h, streams.h e video.h. A 22b150cc8 usou os próprios fileiras.c e fileiras.h. O restante de cada conjunto conferiu por identificador de objeto. Nas três revisões, o mesmo teste com -DNV_ANDROID passou isoladamente e produziu o mesmo registro.
+
+A sonda no teste atual registrou limite 40, 151 linhas, capacidade final 40 e fila final 110. Já os estados devolvidos nas 150 adições foram 0 em Home e 150 em fila. O dublê de dados_gravar declara sucesso e descarta o conteúdo. dados_caminho devolve nulo e a leitura padrão do dublê também. Ao ocultar a fileira seguinte, a recarga do registro perde as mutações anteriores.
+
+Como diagnóstico separado, rodei os mesmos dois lados com um dublê que conserva fileirasui.txt em memória, devolve uma cópia na leitura e verifica o retorno de cada fil_remover. Ambos concluíram cinco grupos de verificações, sem relaxar limites ou alterar as fontes de produção. Essa experiência não altera o resultado do roteiro original. Não há correção desse teste no checkout.
+
+Controle | SHA-256 do registro
+tv com persistência em memória | b60b7bc5b7428f3b2a3edc18f421709cef976f5826ee837d59fb6c1a260af279
+android com persistência em memória | a914b7cb0e2330edb4b1baf5439c15bdf3e184f6265a394da4b8ad61b4ec4310
+
+Ferramentas e dependências
+
+Gradle 8.9, Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17, NDK 27.2.12479018 e CMake 3.22.1. Gradle offline, tarefa :app:packageRelease, --no-daemon --no-build-cache --no-parallel --max-workers=2 -Pnuvio.abi=armeabi-v7a -Pnuvio.audioDelayExperiment=1. Cinco tarefas executadas e 42 consideradas atualizadas, incluindo o Kotlin. Cargo offline, Media3 1.8.0, OkHttp 4.12.0, FFmpeg, mini-FFmpeg e motor P2P. Conferi o HLS, os métodos de preparação e de abertura MKV no DEX, o vínculo por JNI do teclado e a ausência de classe de teste do teclado.
+
+Artefato | bytes | SHA-256
+media3-exoplayer-hls-1.8.0.aar | 201704 | 4f80569bcf0d2c559c6fc3751e05c7eae39c58a6dcaebcc8e1c3fd8391a9a092
+media3-ffmpeg-16kb.aar | 2925802 | 75404bcf0143c31c88c8904d2384652940af97a0178efd399d7682494615fbff
+libmkvcore.a | 4419466 | 4b0d702d6fb5e02dfd176323f08c98df5f1f600b78266251cca122fb567464dc
+
+Arquivos de produção do incremento | bytes | SHA-256
+src/ajustes.c | 913896 | 7cf750aa3a01c2b589e36405bf23f00e9d6019e33756fba074efe8bada94fd20
+src/ajustes_r2_icones.inc | 27399 | c0eab4cab7de3f07fc8c5f3a6f6b4beb3d45e3d29debe1d04bbab4efec2b6de9
+src/ajustes_tri_dados.inc | 49333 | 9be108c32aad0c215f3350eaa2551e6648aba353b9c94f89f5852739f459380d
+src/ajustes_ux_dados.inc | 52836 | f5b86f27bd4bd0dc98075edaeb3f4032655b82bb3876f05524c0c2f44901000e
+src/ajustes_ux_fileiras.inc | 34971 | 94e0b78484db2cc7fbae626b8e9f68805e99520375ff036faccb5708873e6d5f
+src/ajustes_ux_interacao.inc | 35735 | da502c7be854372c5e809aa0b9b3cf0ac06dc7699b7a2515f55df517f6c8fd87
+src/ajustes_ux_tela.inc | 32493 | 83393d6fc5ebf27a98589c0e0f62b8dee5d4d864244cd985ece624eae573a097
+src/ajustes_ux_visual.inc | 46417 | 1450a6b0dc186b4ea11adafaed3cc2cfcbe0c656527efa22e2a46c20c6dc1618
+src/app.c | 733597 | e2ebcec493605d6825196694e5fb81b14140072e185e486d3aad264664ca46d2
+src/cinemab.inc | 227410 | af99c545e744ae544ba61bb9e95910a15658110b632df9ecb6ee3b41f974b552
+src/corrida.inc | 48048 | 2444c8a6af6a4e1836a1c70f2333606834d5e5fa5003732af89b453cf2c7e811
+src/detail.c | 635612 | e1ddf000a0d09f67bdfd4cfc93a236364c5e3546efe2cb5296f004bbaee5b9f3
+src/fileiras.c | 134060 | 2fec0ffa9e102e7989d41aa676e02752b9024b90a4d36c407b18fa52b7deffad
+src/fileiras.h | 34880 | 45e4106900f16eec12a7ee75b9a69ddab9390a0912e33ff39f687243c645ccd9
+src/ialegtrad.c | 13924 | ed26e9a9963a42cd1b1bc420fb5e768dd172d6a1f9333c633374416918bfda69
+src/ialegtrad_base.c | 2146 | cadb4c81f1c55eb452a0608c87a6692256322e48ee4565498e55e6c98671cb10
+src/ialegtrad_base.h | 1015 | ef6337e3b725b01652f347fba8ff59804611a15b9b74952ab4bbf19e2bfc362c
+src/ialegtrad_lote.c | 2120 | fe6c4e5a652542e986d8e1695511e1c7a312e14f88993ea0d56c586c83c897f3
+src/ialegtrad_lote.h | 1265 | 33dccae48ff6c190a859ad9ad6d696d580d63d891f49cae37755a5af79146c8c
+src/mdbimport.c | 11761 | 815e32b13427df6519c5a1796e910f78e1c8c3e58d619cb860c548dbbe638a6a
+src/mdbimport.h | 3457 | a2f4fcf8c3a36de22c428ef86a2df480d2cbaf4a3d46c6fba551754a94d1f0eb
+src/mdbprevia.c | 5748 | e737226104900fe9b5251bcac163bdfb9a5994f78356e49485e2bdea2a9c0289
+src/mdbprevia.h | 901 | 5cfcff7934675b203d8fb5fab32a212f16b360f584b0b210cf5da887dbf09a23
+src/player.c | 725447 | 16bc4b4600b650cd6d12814d5fe25da64c22008ba69d7ecb9d7d126ee280664d
+src/player.h | 33858 | 812323c17d3c98541b826245c4b895407a5e5dbcc0b9366e78e4b557be334aa7
+
+A cópia privada não incluiu histórico Git, perfis reais, segredos, arquivos de ambiente ou material de assinatura. Os três APKs temporários foram conferidos novamente por SHA-256 antes da remoção da área de build. A ausência da pasta remota foi confirmada às 07:45:15 UTC.
