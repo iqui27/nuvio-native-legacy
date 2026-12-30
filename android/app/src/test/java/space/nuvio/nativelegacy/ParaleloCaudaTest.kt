@@ -21,12 +21,16 @@ class ParaleloCaudaTest {
     private var agora = 1000L
     private val destinos = DestinosAddon { agora }
     private val pedidos = mutableListOf<String>()
+    private val caminhos = mutableListOf<String>()
+    private var direto = false
+    private var mesmoHost = false
     private var renovar = false
     private var tamanhoNovo = total
     private var novoSemRange = false
     private var truncar = false
     private var cabecalho: String? = null
     private var aoConsultar: (() -> Unit)? = null
+    private var aoLerFaixa: (() -> Unit)? = null
 
     // Ao contrario de ConexaoFaixa, este CDN ecoa o fim solicitado ate quando
     // passa do EOF. O corpo sintetico so existe para a faixa realmente lida.
@@ -34,14 +38,22 @@ class ParaleloCaudaTest {
         override fun connect() = Unit
         override fun disconnect() = Unit
         override fun usingProxy() = false
-        private val tamanho = if (url.host == "novo.invalid") tamanhoNovo else total
+        private val tamanho = if (url.host == "novo.invalid" || url.host == "addon.invalid") tamanhoNovo else total
         private val faixa get() = getRequestProperty("Range").removePrefix("bytes=")
         private val ini get() = faixa.substringBefore('-').toLong()
-        private val fim get() = faixa.substringAfter('-').toLong()
+        private val fim get() = faixa.substringAfter('-').toLong().let {
+            if (tamanho == total) it else minOf(it, tamanho - 1)
+        }
         private val codigo by lazy {
             pedidos.add(getRequestProperty("Range"))
+            caminhos.add(url.path)
             when {
-                url.host == "addon.invalid" -> 307
+                url.host == "addon.invalid" && url.path == "/video" && !direto ->
+                    if (mesmoHost) HTTP_MOVED_TEMP else 307
+                url.host == "addon.invalid" -> {
+                    aoConsultar?.invoke()
+                    if (novoSemRange) HTTP_OK else HTTP_PARTIAL
+                }
                 url.host == "cdn.invalid" && renovar -> {
                     aoConsultar?.invoke()
                     HTTP_FORBIDDEN
@@ -52,8 +64,11 @@ class ParaleloCaudaTest {
         }
         override fun getResponseCode() = codigo
         override fun getHeaderField(name: String?): String? = when (name) {
-            "Location" -> if (renovar) novo else cdn
-            "Content-Range" -> cabecalho ?: "bytes $ini-$fim/$tamanho"
+            "Location" -> if (mesmoHost) "/midia" else if (renovar) novo else cdn
+            "Content-Range" -> {
+                aoLerFaixa?.invoke()
+                cabecalho ?: "bytes $ini-$fim/$tamanho"
+            }
             else -> null
         }
         override fun getContentLengthLong() = if (codigo == HTTP_OK) tamanho else fim - ini + 1
@@ -74,6 +89,7 @@ class ParaleloCaudaTest {
         try { assertEquals(2L, fonte.open(pedido(0, 2))) } finally { fonte.close() }
         assertEquals(total, destinos.tamanhoDe(chave))
         pedidos.clear()
+        caminhos.clear()
     }
 
     private fun lerCauda(tamanho: Long = C.LENGTH_UNSET.toLong()) {
@@ -94,6 +110,107 @@ class ParaleloCaudaTest {
         guardar()
         lerCauda()
         assertEquals(listOf(cauda), pedidos)
+    }
+
+    @Test fun diretaLembraSomenteOTamanhoNaSessao() {
+        direto = true
+        guardar()
+        lerCauda()
+        assertEquals(listOf(cauda), pedidos)
+        assertNull(destinos.buscar(chave))
+        assertEquals(-1L, destinos.tamanhoDe("$chave?outra=1"))
+        assertEquals(-1L, DestinosAddon { agora }.tamanhoDe(chave))
+        destinos.esquecer(chave)
+        assertEquals(-1L, destinos.tamanhoDe(chave))
+    }
+
+    @Test fun redirectNoMesmoHostVoltaSempreAoOriginalComOFimLimitado() {
+        mesmoHost = true
+        guardar()
+        agora += DestinosAddon.VALIDADE_MS - 1
+        lerCauda()
+        assertEquals(listOf("/video", "/midia"), caminhos)
+        assertEquals(List(2) { cauda }, pedidos)
+        assertNull(destinos.buscar(chave))
+        agora++
+        assertEquals(-1L, destinos.tamanhoDe(chave))
+        tamanhoNovo = total + 10
+        val f = fonte()
+        try { assertEquals(2L, f.open(pedido(total + 1, 2))) } finally { f.close() }
+        assertEquals(tamanhoNovo, destinos.tamanhoDe(chave))
+    }
+
+    @Test fun tamanhoDiferenteNaDiretaNaoEntregaArquivoMaisCurtoNemMaisLongo() {
+        direto = true
+        val primeira = fonte()
+        try { primeira.open(pedido(0, 2)) } finally { primeira.close() }
+        for (outro in listOf(total - 1, total + 1)) {
+            tamanhoNovo = outro
+            pedidos.clear()
+            val f = fonte()
+            try {
+                val e = assertThrows(FalhaDownloadParalelo::class.java) { f.open(pedido(inicio)) }
+                assertTrue(e.cause?.message.orEmpty().contains("total="))
+            } finally { f.close() }
+            assertEquals(List(3) { cauda }, pedidos)
+            assertEquals(total, destinos.tamanhoDe(chave))
+            assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+        }
+    }
+
+    @Test fun primeiraFaixaInvalidaOuSemRangeNaoEnvenenaOTamanhoDireto() {
+        direto = true
+        val f = fonte()
+        cabecalho = "bytes 1-2/$total"
+        try { assertThrows(IOException::class.java) { f.open(pedido(0, 2)) } } finally { f.close() }
+        assertEquals(-1L, destinos.tamanhoDe(chave))
+        cabecalho = "bytes 0-1/*"
+        val incerta = fonte()
+        try { assertEquals(2L, incerta.open(pedido(0, 2))) } finally { incerta.close() }
+        assertEquals(-1L, destinos.tamanhoDe(chave))
+        cabecalho = null
+        novoSemRange = true
+        val semRange = fonte()
+        tamanhoNovo = 100
+        try { assertEquals(2L, semRange.open(pedido(0, 2))) } finally { semRange.close() }
+        assertEquals(-1L, destinos.tamanhoDe(chave))
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun cancelamentoAoValidarOPrimeiroCabecalhoNaoPublicaOTamanho() {
+        direto = true
+        val f = fonte()
+        aoLerFaixa = { f.close() }
+        try {
+            assertThrows(java.io.InterruptedIOException::class.java) { f.open(pedido(0, 2)) }
+        } finally { f.close() }
+        assertEquals(listOf("bytes=0-1"), pedidos)
+        assertEquals(-1L, destinos.tamanhoDe(chave))
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun respostaDiretaAtrasadaNaoSubstituiTamanhoDeRenovacaoConcorrente() {
+        direto = true
+        guardar()
+        aoConsultar = { destinos.lembrar(chave, URL(chave), total + 1) }
+        val f = fonte()
+        try { assertThrows(IOException::class.java) { f.open(pedido(inicio)) } } finally { f.close() }
+        assertEquals(total + 1, destinos.tamanhoDe(chave))
+        assertNull(destinos.buscar(chave))
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun renovacaoQueTerminaNoMesmoHostNaoReutilizaORedirect() {
+        guardar()
+        renovar = true
+        mesmoHost = true
+        lerCauda()
+        assertEquals(List(3) { cauda }, pedidos)
+        assertNull(destinos.buscar(chave))
+        assertEquals(total, destinos.tamanhoDe(chave))
+        caminhos.clear()
+        lerCauda()
+        assertEquals(listOf("/video", "/midia"), caminhos)
     }
 
     @Test fun renovarMantemOTetoNoAddonENoNovoCdn() {

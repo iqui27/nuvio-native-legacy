@@ -64,7 +64,11 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
         // O TorBox da ~3 h ao link do CDN; o resto do caminho cobre a sobra.
         const val VALIDADE_MS = 2L * 60 * 60 * 1000
     }
-    private var original: String? = null
+    // A URL original pode trazer credenciais. Basta identificar o mesmo
+    // pedido nesta fábrica, sem reter o endereço nem registrar seu resumo.
+    private fun identidade(orig: String) =
+        java.security.MessageDigest.getInstance("SHA-256").digest(orig.toByteArray())
+    private var original: ByteArray? = null
     private var destino: URL? = null
     private var tamanho = -1L
     private var desde = 0L
@@ -75,37 +79,41 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
     internal class Consulta(val destino: URL?, val tamanho: Long, val versao: Long)
 
     @Synchronized internal fun consultar(orig: String): Consulta =
-        if (orig == original && agora() - desde in 0L until VALIDADE_MS)
+        if (original.contentEquals(identidade(orig)) && agora() - desde in 0L until VALIDADE_MS)
             Consulta(destino, tamanho, versao)
         else Consulta(null, -1L, versao)
 
     fun buscar(orig: String): URL? = consultar(orig).destino
 
-    // Tamanho do arquivo que o destino guardado serviu (-1 = desconhecido).
+    // Tamanho do arquivo servido nesta sessão (-1 = desconhecido).
     // Uma resposta "OK" do destino com OUTRO tamanho nao e este arquivo: um
     // CDN vencido pode responder 200 com um clipe de erro em vez de 403.
     fun tamanhoDe(orig: String): Long = consultar(orig).tamanho
 
-    // So guarda um redirecionamento de verdade (host diferente).
+    // Só um redirecionamento entre hosts permite pular a origem. Uma URL
+    // direta ou um 302 no mesmo host também pode confirmar o tamanho da mídia.
     @Synchronized fun lembrar(orig: String, fim: URL, total: Long = -1L) {
         val o = try { URL(orig) } catch (_: java.net.MalformedURLException) { return }
-        if (fim.host.isNullOrEmpty() || fim.host.equals(o.host, true)) return
-        if (orig == original && fim.toExternalForm() == destino?.toExternalForm() &&
+        if (fim.host.isNullOrEmpty()) return
+        val alvo = fim.takeUnless { it.host.equals(o.host, true) }
+        if (alvo == null && total <= 0) return
+        val chave = identidade(orig)
+        if (original.contentEquals(chave) && alvo?.toExternalForm() == destino?.toExternalForm() &&
             (total <= 0 || total == tamanho) && agora() - desde in 0L until VALIDADE_MS) return
-        original = orig; destino = fim; tamanho = if (total > 0) total else -1L; desde = agora()
+        original = chave; destino = alvo; tamanho = if (total > 0) total else -1L; desde = agora()
         versao++
     }
 
     // Recusa do CDN invalida o endereco, nao o tamanho ja lido do arquivo.
     // Uma resposta atrasada nao pode invalidar nem substituir uma renovacao.
     @Synchronized internal fun invalidar(orig: String, consulta: Consulta): Long {
-        if (orig != original || versao != consulta.versao) return consulta.versao
+        if (versao != consulta.versao || !original.contentEquals(identidade(orig))) return consulta.versao
         destino = null
         return ++versao
     }
 
     @Synchronized fun esquecer(orig: String) {
-        if (orig != original) return
+        if (!original.contentEquals(identidade(orig))) return
         original = null
         destino = null
         tamanho = -1L
@@ -465,9 +473,9 @@ class ParaleloDataSource(
 
     // Abertura pelo destino ja conhecido do link do addon; recusa ou queda
     // volta ao link do addon com o retry normal, e o destino novo fica guardado.
-    private fun abrirSonda(original: URL, ini: Long, ultimo: Long,
+    private fun abrirSonda(chave: String, ini: Long, ultimo: Long,
                            consulta: DestinosAddon.Consulta?): HttpURLConnection {
-        val chave = original.toString()
+        val original = URL(chave)
         val guardado = consulta?.destino
         val esperado = consulta?.tamanho ?: -1L
         var versao = consulta?.versao ?: -1L
@@ -491,10 +499,18 @@ class ParaleloDataSource(
             versao = destinos?.invalidar(chave, consulta) ?: -1L
         }
         val c = conectarComRetry(original, ini, ultimo, 0L, esperado)
-        // Nao memorizar um 206 de tamanho desconhecido. Ele continua elegivel
-        // para a conexao unica, mas nao confirma a identidade do arquivo.
-        if (c.responseCode == 200 || c.responseCode == 206 && totalDe(c) > 0)
-            destinos?.confirmar(chave, c.url, totalDe(c), versao)
+        // conectarComRetry já validou os destinos externos e as reaberturas.
+        // Valide também a primeira faixa direta antes de publicar o tamanho.
+        // Um 200 direto pode ser um aviso ou um servidor que ignora Range.
+        if (destinos != null) {
+            val mesmoHost = original.host.equals(c.url.host, true)
+            val visto = totalDe(c)
+            if (c.responseCode == 206 && visto > 0 || c.responseCode == 200 && !mesmoHost) {
+                if (mesmoHost && esperado <= 0) fimDaFaixa(c, ini, ultimo, visto)
+                conferirCancelamento()
+                destinos.confirmar(chave, c.url, visto, versao)
+            }
+        }
         return c
     }
 
@@ -616,7 +632,7 @@ class ParaleloDataSource(
         // Primeiro pedaco pela URL original: segue os redirecionamentos do debrid
         // uma vez so; os pedacos seguintes vao direto ao endereco final. Uma
         // abertura seguinte da mesma sessao ja comeca no destino (DestinosAddon).
-        val c = abrirSonda(URL(chave), pos, primeiroUltimo, consulta)
+        val c = abrirSonda(chave, pos, primeiroUltimo, consulta)
         val code = c.responseCode
         if (code == 206) total = totalDe(c)
         else if (code == 200 && conhecido > 0) total = conhecido
