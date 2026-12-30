@@ -456,9 +456,11 @@ EM_JS(double, nv_av, (const char *cmd, const char *txt,
     if (!S.v || !S.aberto) return 0;
     S.legTxt = "";   // a fala de antes do salto nao vale no destino (igual ao Tizen, #122)
     invalidarQuadro(true);
-    try { S.v.currentTime = a; } catch (e) { return 0; }
-    if (!S.v.seeking) pedirQuadro(); // motores que assentam o salto de imediato
-    return 1;
+    var saltoAceito = 1;
+    try { S.v.currentTime = a; } catch (e) { saltoAceito = 0; }
+    // Sem seeked na recusa ou no salto imediato, rearmar a observacao da cena atual.
+    if (!S.v.seeking) pedirQuadro();
+    return saltoAceito;
   }
 
   if (op === "volume") {

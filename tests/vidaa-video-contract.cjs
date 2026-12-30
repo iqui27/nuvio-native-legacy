@@ -386,6 +386,38 @@ function lerEstado() {
       assert.equal(lerEstado().quadro, 1, 'a broken API can still offer a fresh progress estimate');
     } finally { document.createElement = make; call('parar'); }
   });
+  for (const native of [true, false]) {
+    check('declined resume keeps frame detection alive, native callback=' + native, () => {
+      const make = document.createElement;
+      document.createElement = function (tag) {
+        const el = make(tag);
+        if (native && tag === 'video') el.requestVideoFrameCallback = fn => { el.callback = fn; return 0; };
+        return el;
+      };
+      try {
+        call('abrir', 'https://cdn.example.invalid/nonseekable.mp4');
+        const v = context.__nvav.v;
+        let position = 0.25;
+        Object.defineProperty(v, 'currentTime', {
+          get() { return position; },
+          set() { throw Error('seek refused'); },
+        });
+        v.duration = 1800; v.videoWidth = 1920; v.videoHeight = 1080; v.readyState = 4;
+        v.__fire('loadedmetadata'); v.__fire('playing');
+        for (let i = 0; i < 2; i++) { // immediate attempt and deferred retry
+          const old = v.callback;
+          assert.equal(call('buscar', '', 600), 0);
+          if (old) old(clock, {mediaTime: position});
+          assert.equal(lerEstado().quadro, 0, 'neither the refusal nor a stale callback counts');
+        }
+        if (native) v.callback(clock, {mediaTime: 600});
+        assert.equal(lerEstado().quadro, 0, 'the rejected target cannot certify a frame');
+        position += 0.04;
+        if (native) v.callback(clock, {mediaTime: position});
+        assert.equal(lerEstado().quadro, native ? 2 : 1, 'fresh evidence from ongoing playback');
+      } finally { document.createElement = make; call('parar'); }
+    });
+  }
   check('a broken frame callback API still allows the progress estimate on older TVs', () => {
     const make = document.createElement;
     document.createElement = function (tag) {
