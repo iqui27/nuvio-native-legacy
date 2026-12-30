@@ -257,6 +257,8 @@ Resultado final da árvore mergeada: **`PASS=56 WARN=0 SKIP=0 FAIL=0`**. A únic
 
 ## Outras PRs abertas fora da fila executada aqui
 
+**Matriz de troca de fontes, 29/12/2026.** [#1571](https://github.com/iqui27/nuvio-native-legacy/pull/1571), `codex/21-vod-matriz-48`, código `251be802f` sobre `2741c9e3f`. `tests/troca_fonte.sh` reproduziu no Mac, também com ASan e UBSan, oito perdas de resolução em 32 prazos curtos entre 48 casos sintéticos. Três ocorreram sem falha na primeira sonda. Integrar antes de #1572, que substitui essa caracterização pela regra de segurança.
+
 Estado revalidado em 2026-12-28 22:20 UTC. As PRs externas pequenas de bug que podiam ser validadas em host já foram carregadas/corrigidas e mergeadas (#1464, #1466, #1467, #1465); a externa #1469 também entrou após validação host. O restante é visual, draft, feature de fluxo, dependente de hardware ou bloqueado por compliance; não deve ser mergeado automaticamente.
 
 | PR | Branch/estado observado | Estado para continuidade |

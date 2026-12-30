@@ -150,7 +150,9 @@ int st_cursor_prefixo(int d, const char *texto, char *dst, size_t n) {
 }
 
 static int proximoTipo, imeFalhou;
+static char proximoRotulo[320];
 void st_ime_tipo(int tipo) { proximoTipo = tipo; }
+void st_ime_rotulo(const char *rotulo) { snprintf(proximoRotulo, sizeof proximoRotulo, "%s", rotulo ? rotulo : ""); }
 int st_ime_falhou(void) { return imeFalhou; }
 #ifdef AJUSTES_TESTE
 static int testeSenha = -1;
@@ -169,6 +171,9 @@ int st_ime_senha_ok(void) {
 
 int st_ime_abrir(int d, const char *inicial, int max) {
   int ok = 0, tipo = proximoTipo;
+  char rotulo[sizeof proximoRotulo];
+  snprintf(rotulo, sizeof rotulo, "%s", proximoRotulo);
+  proximoRotulo[0] = 0;
   proximoTipo = ST_IME_TEXTO;
   imeFalhou = 0;
   if (!st_ime_disponivel()) return 0;
@@ -178,8 +183,8 @@ int st_ime_abrir(int d, const char *inicial, int max) {
   if (!quedaTeclado) aviso = "";      // caiu da voz: o aviso de por que fica
   quedaTeclado = 0;
 #ifdef NV_ANDROID
-  // O tipo vai nos bits altos do max: a assinatura JNI fica a mesma.
-  ok = android_st_teclado(inicial ? inicial : "", (max & 0xFFFF) | (tipo << 16));
+  // O tipo vai nos bits altos do max; o rotulo acessivel vai como texto separado.
+  ok = android_st_teclado(inicial ? inicial : "", (max & 0xFFFF) | (tipo << 16), rotulo);
 #else
   (void)max;
   // O tipo segue ao host do .tpk (senha = teclado da Samsung em modo senha).
