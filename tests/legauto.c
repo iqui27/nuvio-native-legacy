@@ -122,7 +122,8 @@ int main(void) {
                              "Forced (Foreign Parts Only)", "Signs.Netflix", "Forced.PGS",
                              "Songs & Karaoke", "Forced Latino", "Forced.LATAM.srt",
                              "Forced #2", "Signs (SubsPlease)", "Forced Spanish",
-                             "Forced Portugal", "Signs #12" };
+                             "Forced Portugal", "Signs #12", "Forced Latin America",
+                             "Forced \xe2\x80\x93 Latino", "Signs \xc2\xb7" };
     int erros = 0;
     for (size_t i = 0; i < sizeof titulos / sizeof *titulos; i++) {
       Legenda l = L("eng", "a", titulos[i]);

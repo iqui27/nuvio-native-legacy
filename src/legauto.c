@@ -166,10 +166,13 @@ static int palavraDeTitulo(const char *p) {
   if (*p == '#' && p[1] && strspn(p + 1, "0123456789") == strlen(p + 1)) return 0;
   static const char *const etiquetas[] = {
     "subs", "subtitle", "subtitles", "narrative", "only", "and", "cc", "hi",
-    "foreign", "netflix", "pgs", "karaoke", "subsplease"
+    "foreign", "netflix", "pgs", "karaoke", "subsplease",
+    "latin", "latino", "latina", "latam", "america"
   };
   for (size_t i = 0; i < sizeof etiquetas / sizeof *etiquetas; i++)
     if (!strcmp(p, etiquetas[i])) return 0;
+  // Um token so de pontuacao/simbolos nao e palavra de titulo.
+  if (!strpbrk(p, "abcdefghijklmnopqrstuvwxyz0123456789")) return 0;
   return 1;
 }
 
