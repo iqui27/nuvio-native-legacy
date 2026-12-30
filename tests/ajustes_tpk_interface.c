@@ -30,6 +30,8 @@ int main(void) {
   ajustes_dir(dir);
 
   assert(valor[AJ_TAMANHO_UI] == 0);
+  assert(valorPadrao[AJ_TAMANHO_UI] == 0);
+  assert(uxValorPadrao(AJ_TAMANHO_UI) == 0);
   assert(tamanhoUiVersao == 1);
   assert(nearf(ajustes_tamanho_ui(), 1.0f));
   assert(nearf(gfx_escala_ui_base(), 1.0f));

@@ -7093,7 +7093,7 @@ void ajustes_dir(const char *dir) {
   valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
   // V2 discards the old persisted mute default; later explicit choices survive.
   valor[AJ_GUIA_PREVIA_SOM] = valorPadrao[AJ_GUIA_PREVIA_SOM];
-  valor[AJ_TAMANHO_UI] = UI_SIZE_AUTO;
+  valor[AJ_TAMANHO_UI] = valorPadrao[AJ_TAMANHO_UI];
   fonteregra_carregar();
   fanartCarregar();
 #if defined(NV_TPK) || defined(NV_ASS_NOVO)

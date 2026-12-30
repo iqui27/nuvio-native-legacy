@@ -199,7 +199,11 @@
   0,                /* medidor de desempenho: DESLIGADO (V_MEDIDOR: 0 = Desligado) */
   0,                /* guia de uso: acao */
   0, 0, 0,          /* pacote de selos (espelho de selospacote_ativo), adicionar e remover: o embutido */
+#ifdef NV_TPK
+  0,                /* #1340: no TPK o padrao versionado e 100%. */
+#else
   UI_SIZE_AUTO,     /* Untouched interface size follows the physical panel. */
+#endif
   2,                /* fundo: Frost desde a 2.0 (FUNDO_FROST; dono, 05/10/2026) */
   0,                /* glass opacity: 60%, owner default */
   2,                /* frosted glass: Automatic */
