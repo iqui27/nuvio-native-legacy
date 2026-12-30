@@ -1,0 +1,71 @@
+// #1340: no Samsung TPK o Tamanho da interface volta de forma restrita:
+// 100% de fabrica, 115% como unica ampliacao e Ajustes acompanhando a mesma
+// escala. Valores legados continuam gravados, mas nao reativam 80-150%.
+#include "../src/ajustes.c"
+#include "nvtmp.h"
+#include <assert.h>
+#include <math.h>
+#include <string.h>
+#include <unistd.h>
+
+static int nearf(float a, float b) { return fabsf(a - b) < 1e-5f; }
+
+int main(void) {
+#ifndef NV_TPK
+#error este teste precisa de -DNV_TPK
+#endif
+  char dir[1024];
+  snprintf(dir, sizeof dir, "%s/nuvio-tpk-interface-XXXXXX", nvt_dir());
+  assert(mkdtemp(dir));
+  assert(setenv("NUVIO_DADOS", dir, 1) == 0);
+  dados_iniciar(dir);
+  ajustes_dir(dir);
+
+  assert(valor[AJ_TAMANHO_UI] == UI_SIZE_AUTO);
+  assert(nearf(ajustes_tamanho_ui(), 1.0f));
+  assert(nearf(gfx_escala_ui_base(), 1.0f));
+  assert(nearf(ajustes_tamanho_ajustes(), 1.0f));
+  assert(nOpcoesLista(AJ_TAMANHO_UI) == 2);
+  assert(ajOpcoesListaVal(AJ_TAMANHO_UI, 0) == 0);
+  assert(ajOpcoesListaVal(AJ_TAMANHO_UI, 1) == 7);
+  assert(ajOpcoesListaIdx(AJ_TAMANHO_UI, 0) == 0);
+  assert(ajOpcoesListaIdx(AJ_TAMANHO_UI, 7) == 1);
+  assert(!strcmp(textoValor(AJ_TAMANHO_UI), "100%"));
+  assert(passoAdiante(AJ_TAMANHO_UI, 1) == 7);
+  montarTela();
+  { int linha = -1;
+    for (int i = 0; i < AJ_N_TELA; i++)
+      if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_TAMANHO_UI) linha = i;
+    assert(linha >= 0 && visivelSemMais(linha));
+  }
+
+  // Indices legados nao reativam a escala fracionaria removida da 2.1.
+  for (int i = 1; i < 9; i++) {
+    if (i == 7) continue;
+    valor[AJ_TAMANHO_UI] = i;
+    assert(nearf(ajustes_tamanho_ui(), 1.0f));
+    assert(!strcmp(textoValor(AJ_TAMANHO_UI), "100%"));
+    assert(passoAdiante(AJ_TAMANHO_UI, 1) == 7);
+  }
+
+  assert(definirValorDireto(AJ_TAMANHO_UI, 7));
+  assert(valor[AJ_TAMANHO_UI] == 7);
+  assert(nearf(ajustes_tamanho_ui(), 1.15f));
+  assert(nearf(gfx_escala_ui_base(), 1.15f));
+  assert(nearf(ajustes_tamanho_ajustes(), 1.15f));
+  assert(!strcmp(textoValor(AJ_TAMANHO_UI), "115%"));
+  assert(passoAdiante(AJ_TAMANHO_UI, 1) == 0);
+  assert(gravar());
+  ajustes_dir(dir);
+  assert(valor[AJ_TAMANHO_UI] == 7);
+  assert(nearf(ajustes_tamanho_ui(), 1.15f));
+  assert(nearf(gfx_escala_ui_base(), 1.15f));
+
+  assert(definirValorDireto(AJ_TAMANHO_UI, 0));
+  assert(nearf(ajustes_tamanho_ui(), 1.0f));
+  assert(nearf(gfx_escala_ui_base(), 1.0f));
+  assert(nearf(ajustes_tamanho_ajustes(), 1.0f));
+
+  printf("ajustes_tpk_interface.c: PASS\n");
+  return 0;
+}

@@ -97,7 +97,14 @@ static float tvAumento(void) {
 }
 static float menuEscala(void) {
   if (layout_desktop_ativo()) return 1.0f;
-  return NV_MENU_ESCALA_BASE * (ajustes_home_layout() == HOME_LAYOUT_MODERNA ? NV_MENU_MODERNA_AUMENTO : 1.0f) * tvAumento() * fminf(gfx_escala_ui_base(), 1.0f) * gfx_escala_txt();
+#ifdef NV_TPK
+  // #1340: 115% leva o menu padrao de 0,90 para 1,035; o teto evita que
+  // capturas com NUVIO_TAMANHO_UI maior virem um menu fora da tela.
+  const float tetoUi = 1.15f;
+#else
+  const float tetoUi = 1.0f;
+#endif
+  return NV_MENU_ESCALA_BASE * (ajustes_home_layout() == HOME_LAYOUT_MODERNA ? NV_MENU_MODERNA_AUMENTO : 1.0f) * tvAumento() * fminf(gfx_escala_ui_base(), tetoUi) * gfx_escala_txt();
 }
 #define NV_MENU_ESCALA (menuEscala())
 #define MK(v) ((v) / NV_MENU_ESCALA_BASE)

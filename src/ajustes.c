@@ -4578,7 +4578,15 @@ int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v 
 // dos Ajustes. Fatores fracionarios redimensionavam a tela inteira e deixavam
 // bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito.
 float ajustes_escala_texto(void) { return 1.0f; }
-float ajustes_tamanho_ui(void) { (void)tamanhoUiAutomatico; return 1.0f; }
+float ajustes_tamanho_ui(void) {
+#ifdef NV_TPK
+  // #1340: no TPK a unica ampliacao oferecida e 115%; valores antigos
+  // (80-150% e Automatico) ficam gravados, mas leem como 100%.
+  return valor[AJ_TAMANHO_UI] == 7 ? 1.15f : 1.0f;
+#else
+  (void)tamanhoUiAutomatico; return 1.0f;
+#endif
+}
 #ifdef AJUSTES_TESTE
 static int ajEscalaTestePct;
 void ajustes_teste_escala(int percentual) {
@@ -4601,6 +4609,9 @@ static float ajEscalaBase(void) {
 }
 float ajustes_tamanho_ajustes(void) {
   float s = ajEscalaBase() * gfx_escala_txt();
+#ifdef NV_TPK
+  s *= gfx_escala_ui_base();   // #1340: a legibilidade do TPK cobre os Ajustes
+#endif
   if (layout_desktop_ativo()) s *= NV_DESKTOP_AJUSTES_DENSIDADE;   // pointer density: Mac-sized rows, not 10-foot
   return ajRetrato() ? s * 1.25f : s;
 }
@@ -4612,12 +4623,21 @@ static int ajLayoutSelecionavel(void) { return !telefoneui_ativo(); }
 static int ajVidroTvModo(void) { return layout_tv_ativo(); }
 static int nValores(int op);
 static int nOpcoesLista(int op) {
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return 2;
+#endif
   return (op == AJ_VIDRO && ajVidroTvModo()) ? 2 : nValores(op);
 }
 static int ajOpcoesListaVal(int op, int idx) {
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return idx ? 7 : 0;
+#endif
   return (op == AJ_VIDRO && ajVidroTvModo()) ? (idx == 1 ? 1 : 2) : idx;
 }
 static int ajOpcoesListaIdx(int op, int v) {
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return v == 7 ? 1 : 0;
+#endif
   return (op == AJ_VIDRO && ajVidroTvModo()) ? (v == 1 ? 1 : 0) : v;
 }
 static int ajOpcaoDisponivel(int op) {
@@ -10636,7 +10656,11 @@ static int visivelSemMaisDep(int i, int depAlternavel) {
     int op = TELA[i].op;
     if (!ajOpcaoDisponivel(op) || !ajIptvLinhaVisivel(op)) return 0;
     if (op == AJ_MENU_ESPORTES && !layout_modo_mobile()) return 0;
+#ifdef NV_TPK
+    if (op == AJ_ESCALA_TEXTO || op == AJ_TAMANHO_AJUSTES) return 0;   /* sem escala (14/12/2026); #1340 reabre so o Tamanho da interface */
+#else
     if (op == AJ_TAMANHO_UI || op == AJ_ESCALA_TEXTO || op == AJ_TAMANHO_AJUSTES) return 0;   /* sem escala (14/12/2026) */
+#endif
     // #205: o fundo so existe no layout Dinamica; a cor, so com o fundo "Cor".
     if ((op == AJ_FUNDO_DIN || op == AJ_FUNDO_DIN_COR) && ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return 0;
     if (op == AJ_FUNDO_DIN_COR && ajustes_fundo_din() != 1) return 0;
@@ -12498,6 +12522,9 @@ static void mudarValor(int op, int dir);
 static int passoAdiante(int op, int dir) {
   const Opcao *o = &OPCOES[op];
   if (op == AJ_VIDRO && ajVidroTvModo()) return valor[op] == 1 ? 2 : 1;
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return valor[op] == 7 ? 0 : 7;
+#endif
   if (op == AJ_XTREAM_CONEXOES) return (xtream_conexoes_modo() + (dir > 0 ? 1 : 2)) % 3;
   if (op == AJ_FIL_LIMITE) return fil_limite_passo(valor[op], dir);   // Android: 40 -> Ilimitado
   // Valores antigos (passos de 10) ficam intactos ate a primeira seta.
@@ -14809,6 +14836,9 @@ static int nValores(int op) {
 // Texto do valor de uma linha. Buffer estatico porque so uma linha e desenhada
 // por vez dentro de desenhaLinha.
 static const char *textoValor(int op) {
+#ifdef NV_TPK
+  if (op == AJ_TAMANHO_UI) return i18n(V_TAMANHO_UI[valor[op] == 7 ? 7 : 0]);
+#endif
   if (op == AJ_TEMA && valor[AJ_TEMA] == AJ_TEMA_SEGURO) return i18n(V_TEMA[AJ_TEMA_SEGURO]);
   if (op >= AJ_FONTE_OCULTAR_DV && op <= AJ_FONTE_OCULTAR_VIDEO)
     return i18n(V_LIGA[!ajustes_fonte_ocultar(op - AJ_FONTE_OCULTAR_DV)]);
