@@ -104,6 +104,12 @@ int legenda2_cues(double posSeg, LegendaCue *dst, int max);
 // result (legsync.c). Called by legenda2_cues OUTSIDE this module's lock, so
 // it may take its own. NULL = identity.
 void legenda2_definir_tempo(double (*tempo)(double posSeg));
+// Relógio da consulta em legenda2_cues. Mapa NULL significa identidade.
+typedef struct {
+  double (*mapa)(double);
+  int offsetMs;
+} Leg2Relogio;
+Leg2Relogio legenda2_relogio(void);
 // Retained reference to the published document (NULL = none). Caller must
 // legenda_documento_liberar. For AutoSync (F05).
 LegendaDocumento *legenda2_documento(void);

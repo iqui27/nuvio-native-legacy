@@ -5,6 +5,8 @@
 #include "seriefrases.h"
 #include "rede.h"
 #include <pthread.h>
+#include <math.h>
+#include "autosync.h"
 
 // Só vive na sessão que abriu a partir da citação. Não liga nem troca legendas.
 enum { FALA_TENTATIVAS = 3 };
@@ -136,6 +138,23 @@ static int saltarParaFala(double seg) {
   return 1;
 }
 
+// O desenho procura a cartela em mapa(video) + offset. Inverta o relógio
+// antes de descontar os dois segundos de contexto. As correções de FPS são
+// próximas da identidade. Recuse lacunas ou uma solução que não se confirme.
+static double falaNoVideo(double cue, int offsetMs, double (*mapa)(double)) {
+  double alvo = cue - offsetMs / 1000.0;
+  if (!mapa) return alvo;
+  double video = alvo;
+  for (int i = 0; i < 12; i++) {
+    double t = mapa(video);
+    if (!isfinite(t) || t == AUTOSYNC_SEM_LEGENDA) return -1;
+    double erro = alvo - t;
+    if (fabs(erro) < 0.0001) return video;
+    video += erro;
+  }
+  return -1;
+}
+
 static void atualizarBuscaFala(void) {
   if (!buscaFala.texto[0]) return;
   if (!player_aberto() || player_indice() != buscaFala.idx || player_eh_canal()) {
@@ -157,12 +176,17 @@ static void atualizarBuscaFala(void) {
       LegendaDocumentoInfo info = {0};
       LegendaDocumento *doc = legenda_documento_ativo(legenda_geracao(), &info);
       buscaFala.intervalo = doc ? 2000u : 250u;
-      if (saltarParaFala(falaNoDocumento(buscaFala.texto, doc))) return;
+      double cue = falaNoDocumento(buscaFala.texto, doc);
+      if (cue >= 0) {
+        int offset = legsync_offset_ms(player_leg_estilo_efetivo()->atrasoMs);
+        if (saltarParaFala(falaNoVideo(cue, offset, legsync_posicao))) return;
+      }
       LegendaDocumento *segunda = legenda2_documento();
       if (segunda) {
         buscaFala.intervalo = 2000u;
-        double seg = falaNoDocumento(buscaFala.texto, segunda);
-        if (seg >= 0 && saltarParaFala(seg - legenda2_offset_total() / 1000.0)) return;
+        Leg2Relogio relogio = legenda2_relogio();
+        cue = falaNoDocumento(buscaFala.texto, segunda);
+        if (cue >= 0 && saltarParaFala(falaNoVideo(cue, relogio.offsetMs, relogio.mapa))) return;
       }
     }
     pthread_mutex_lock(&falaTrava);

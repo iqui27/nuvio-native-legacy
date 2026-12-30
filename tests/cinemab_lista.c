@@ -193,6 +193,8 @@ static void avancar(unsigned ms) {
   atualizarBuscaFala();
 }
 
+static double mapaTeste(double pos) { return pos * 1.025; }
+
 static void cena(void) {
   const char *inicio = "1\r\n00:00:04,000 --> 00:00:06,000\r\nNot yet.\r\n\r\n";
   char srt[512];
@@ -216,6 +218,7 @@ static void cena(void) {
   legenda_definir_corpo(inicio);
   avancar(500);
   assert(!falhas && !saltos);
+  player_leg_estilo()->atrasoMs = 1500;
   legenda_atualizar_corpo(srt);
   buscandoTeste = 1;
   avancar(2000);
@@ -223,7 +226,9 @@ static void cena(void) {
   buscandoTeste = 0;
   avancar(2000);
   avancar(2000);
-  assert(saltos == 1 && destinoTeste == 1273.75 && !falhas);
+  assert(saltos == 1 && !falhas);
+  double principal = destinoTeste;
+  player_leg_estilo()->atrasoMs = 0;
   falaAoAbrir(fala, 1);
   indiceTeste = 0;
   avancar(300);
@@ -248,10 +253,23 @@ static void cena(void) {
   // Principal em português, citação encontrada na segunda faixa.
   legenda_definir_corpo("1\n00:00:01,000 --> 00:00:03,000\nAinda não.\n");
   segundaTeste = srt;
+  legenda2_definir_offset_manual(1500);
+  legenda2_definir_offset_auto(250);
   falaAoAbrir(fala, 0);
   avancar(1);
   avancar(500);
-  assert(saltos == 3 && destinoTeste == 1273.75 && !falhas);
+  assert(saltos == 3 && !falhas);
+  fprintf(stderr, "Cena com atraso: principal %.3f, segunda %.3f\n", principal, destinoTeste);
+  assert(principal == 1275.25);
+  assert(destinoTeste == 1275.0);
+  legenda2_definir_tempo(mapaTeste);
+  falaAoAbrir(fala, 0);
+  avancar(1);
+  avancar(500);
+  assert(saltos == 4 && fabs(destinoTeste - (1277.0 / 1.025 - 2)) < 0.001);
+  legenda2_definir_tempo(NULL);
+  legenda2_definir_offset_manual(0);
+  legenda2_definir_offset_auto(0);
   segundaTeste = NULL;
   strcat(srt, "\r\n4\r\n00:50:00,000 --> 00:50:03,000\r\nThe clock is still running.\r\n");
   legenda_definir_corpo(srt);
@@ -259,7 +277,7 @@ static void cena(void) {
   avancar(1);
   avancar(500);
   avancar(12000);
-  assert(saltos == 3 && falhas == 1);
+  assert(saltos == 4 && falhas == 1);
   legenda_desligar();
 }
 
