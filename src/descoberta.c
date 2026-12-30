@@ -239,6 +239,19 @@ static char tmdbChave[64];
 static char tmdbChavePacote[64];
 static char dirArteDesc[512];
 
+static int (*posterAtivo)(void);
+static DescGuardarPoster guardarPoster;
+
+void desc_definir_poster_tmdb(int (*ativo)(void), DescGuardarPoster guardar) {
+  posterAtivo = ativo;
+  guardarPoster = guardar;
+}
+
+const char *desc_poster_idioma(void) {
+  if (!posterAtivo || !posterAtivo() || !desc_chave_tmdb()[0]) return NULL;
+  return desc_tmdb_idioma();
+}
+
 void desc_tmdb_definir(const char *chave) {
   if (!chave || !*chave) return;
   // Toda chamada aqui e da API v3 (?api_key=). A conta pode trazer um token v4
@@ -7443,12 +7456,12 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
     const char *p = (imObj && imFim) ? js_array(imObj, imFim, "logos") : NULL;
     char base[3];
     snprintf(base, sizeof base, "%.2s", idioma);
-#if NV_POSTER_TMDB_LOCAL
-    char candidato[PP_TMDB_MAX] = "";
-    const char *escolha = af_tmdb_poster(c, idioma, 1, NULL, candidato, sizeof candidato);
-    DESC_PUBLICAR(posterprov_tmdb_guardar(tipo, id, idioma, descSessao(),
-                                         escolha == candidato ? candidato : NULL));
-#endif
+    if (guardarPoster && posterAtivo && posterAtivo()) {
+      char candidato[PP_TMDB_MAX] = "";
+      const char *escolha = af_tmdb_poster(c, idioma, 1, NULL, candidato, sizeof candidato);
+      DESC_PUBLICAR(guardarPoster(tipo, id, idioma, descSessao(),
+                                 escolha == candidato ? candidato : NULL));
+    }
     while (p && !logo[0]) {
       const char *f = js_fim(p);
       char iso[8] = "", fp[160] = "";
