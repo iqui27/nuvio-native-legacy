@@ -583,6 +583,9 @@ unsigned gfx_snap_geracao(void);
 // Retorna 0 quando o chamador precisa desenhar direto (video, transicao, etc.).
 int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
                    void (*pintar)(GLuint, float, int));
+// Inclui o tom do veu na chave quando a luz da arte pode mudar.
+int gfx_fundo_fixo_tom(GLuint tex, float aspecto, int variante, float tom,
+                       void (*pintar)(GLuint, float, int));
 // O PISO: copia da tela como esta, para nao repintar camadas paradas a cada
 // quadro. copiar devolve 0 se o quadro nao serve (giro, snapshot, brilho do
 // OSD); ok = a copia existe no tamanho do alvo atual. Quem usa decide quando
