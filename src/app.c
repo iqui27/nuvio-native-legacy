@@ -10220,7 +10220,7 @@ static void rotearDetalhe(void) {
         inicioSessaoSoltar("[outro pedido]");   // outro pedido: outra intencao
         if (!abrindoPassivo && !falaPedido) cenas_aplicar_ao_abrir();
       }
-      falaAoAbrir(!abrindoPassivo && !doInicio ? falaPedido : NULL);
+      falaAoAbrir(!abrindoPassivo && !doInicio ? falaPedido : NULL, ci && ci->imdb[0]);
       mnAoAbrirPlayer(abrindoPassivo);
       // O episodio so fica definitivo DEPOIS de abrir o player. Refaça sempre
       // o pedido de legenda nesse ponto; a busca de prefetch pode ter comecado

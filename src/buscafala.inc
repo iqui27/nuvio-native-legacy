@@ -1,42 +1,176 @@
 #include "localizarfala.h"
+#include "legenda2.h"
+#include "legauto.h"
+#include "legsync.h"
+#include "seriefrases.h"
+#include "rede.h"
+#include <pthread.h>
+
 // Só vive na sessão que abriu a partir da citação. Não liga nem troca legendas.
-static struct { char texto[320]; int idx; Uint32 inicio, consulta, intervalo; } buscaFala;
-static void falaAoAbrir(const char *texto) {
-  buscaFala.inicio = 0;
-  buscaFala.idx = player_indice();
-  snprintf(buscaFala.texto, sizeof buscaFala.texto, "%s", texto ? texto : "");
+enum { FALA_TENTATIVAS = 3 };
+static struct {
+  char texto[320];
+  const char *idioma;
+  int idx, consultarAddons, tentativas;
+  uint64_t tentadas[FALA_TENTATIVAS];
+  Uint32 inicio, consulta, documentos, intervalo;
+} buscaFala;
+
+static double falaNoDocumento(const char *texto, LegendaDocumento *doc) {
+  if (!doc) return -1;
+  int n = 0;
+  const LegendaCue *v = legenda_documento_dados(doc, &n);
+  double seg = localizarFala(texto, v, n);
+  legenda_documento_liberar(doc);
+  return seg;
 }
+
+// O Media3 pode entregar só a cartela corrente. Leia uma cópia da externa
+// em segundo plano, sem publicar no overlay nem alterar a última escolha.
+typedef struct {
+  Legenda faixa;
+  char texto[320];
+  unsigned geracao;
+} FalaPedido;
+static pthread_mutex_t falaTrava = PTHREAD_MUTEX_INITIALIZER;
+static unsigned falaGeracao;
+static int falaBaixando;
+static double falaResultado = -1;
+
+static void cancelarBuscaFala(void) {
+  buscaFala.texto[0] = 0;
+  pthread_mutex_lock(&falaTrava);
+  falaGeracao++;
+  falaBaixando = 0;
+  falaResultado = -1;
+  pthread_mutex_unlock(&falaTrava);
+}
+
+static int falaCancelada(void *u) {
+  FalaPedido *p = u;
+  pthread_mutex_lock(&falaTrava);
+  int cancelada = p->geracao != falaGeracao;
+  pthread_mutex_unlock(&falaTrava);
+  return cancelada;
+}
+
+static void *baixarFala(void *u) {
+  FalaPedido *p = u;
+  RedePedido req = {.url = p->faixa.url, .seguir = 1, .prazo_ms = 3500,
+                    .max_bytes = 4u * 1024u * 1024u, .parar = falaCancelada, .parar_usuario = p};
+  RedeResposta r = {0};
+  double seg = -1;
+  if (rede_pedir(&req, &r) && r.erro == REDE_OK && r.status == 200 && !falaCancelada(p)) {
+    LegendaDocumentoInfo info = {.flags = LEGENDA_DOC_COMPLETO};
+    snprintf(info.idioma, sizeof info.idioma, "%s", p->faixa.idioma);
+    LegendaDocumento *doc = legenda_documento_bytes(r.corpo, (long)r.n_corpo, &info);
+    if (doc && (legenda_documento_info(doc)->flags & LEGENDA_DOC_COMPLETO))
+      seg = falaNoDocumento(p->texto, doc);
+    else legenda_documento_liberar(doc);
+  }
+  rede_resposta_limpar(&r);
+  pthread_mutex_lock(&falaTrava);
+  if (p->geracao == falaGeracao) {
+    falaResultado = seg;
+    falaBaixando = 0;
+  }
+  pthread_mutex_unlock(&falaTrava);
+  free(p);
+  return NULL;
+}
+
+static void tentarFalaExterna(Uint32 decorrido) {
+  if (!buscaFala.consultarAddons || buscaFala.tentativas >= FALA_TENTATIVAS) return;
+  // Um addon lento não deve impedir o uso das faixas já publicadas.
+  int prontas, prazo = decorrido >= 3000u;
+  int max = addons_legendas_para_auto(prazo, &prontas);
+  if (max <= 0) return;
+  Legenda *v = malloc((size_t)max * sizeof *v);
+  if (!v) return;
+  int n = addons_legendas_copiar(v, max, NULL, &prontas);
+  int i = legauto_escolher(v, n, buscaFala.idioma, legauto_midia(video_url_atual()),
+                           buscaFala.tentadas, buscaFala.tentativas, 0);
+  // Também vale o texto de outra língua ou com etiqueta incorreta.
+  if ((prontas || prazo) && i < 0) {
+    for (i = 0; i < n; i++) {
+      if (!v[i].url[0]) continue;
+      uint64_t hash = legsync_hash_url(v[i].url);
+      int j = 0;
+      while (j < buscaFala.tentativas && buscaFala.tentadas[j] != hash) j++;
+      if (j == buscaFala.tentativas) break;
+    }
+  }
+  FalaPedido *p = i >= 0 && i < n ? malloc(sizeof *p) : NULL;
+  if (p) p->faixa = v[i];
+  free(v);
+  if (!p) return;
+  snprintf(p->texto, sizeof p->texto, "%s", buscaFala.texto);
+  buscaFala.tentadas[buscaFala.tentativas++] = legsync_hash_url(p->faixa.url);
+  pthread_t fio;
+  pthread_mutex_lock(&falaTrava);
+  p->geracao = falaGeracao;
+  if (pthread_create(&fio, NULL, baixarFala, p) == 0) {
+    falaBaixando = 1;
+    pthread_detach(fio);
+  } else free(p);
+  pthread_mutex_unlock(&falaTrava);
+}
+
+static void falaAoAbrir(const char *texto, int consultarAddons) {
+  cancelarBuscaFala();
+  if (!texto || !texto[0]) return;
+  buscaFala.inicio = buscaFala.tentativas = 0;
+  buscaFala.idx = player_indice();
+  buscaFala.consultarAddons = consultarAddons;
+  buscaFala.idioma = seriefrases_em_portugues() ? "pt" : "en";
+  snprintf(buscaFala.texto, sizeof buscaFala.texto, "%s", texto);
+}
+
+static int saltarParaFala(double seg) {
+  if (seg < 0 || (player_duracao_seg() > 0 && seg >= player_duracao_seg())) return 0;
+  cancelarBuscaFala();
+  player_toast_apagar_se(i18n("Procurando a fala nas legendas"));
+  player_buscar_para(seg > 2 ? seg - 2 : 0.01);
+  return 1;
+}
+
 static void atualizarBuscaFala(void) {
   if (!buscaFala.texto[0]) return;
   if (!player_aberto() || player_indice() != buscaFala.idx || player_eh_canal()) {
-    buscaFala.texto[0] = 0; return;
+    cancelarBuscaFala(); return;
   }
   if (!player_com_video()) return;
   Uint32 agora = SDL_GetTicks();
   if (!buscaFala.inicio) {
-    buscaFala.inicio = buscaFala.consulta = agora;
+    buscaFala.inicio = buscaFala.consulta = buscaFala.documentos = agora;
     buscaFala.intervalo = 250u;
     player_toast_ex(i18n("Procurando a fala nas legendas"), 3000, "aj_search", PLR_TOM_INFO);
   }
   if (agora - buscaFala.inicio < 12000u) {
-    if (agora - buscaFala.consulta < buscaFala.intervalo || player_buscando()) return;
+    if (agora - buscaFala.consulta < 250u || player_buscando()) return;
     buscaFala.consulta = agora;
-    LegendaDocumentoInfo info = {0};
-    LegendaDocumento *doc = legenda_documento_ativo(legenda_geracao(), &info);
-    if (!doc) return;
-    int n = 0;
-    const LegendaCue *v = legenda_documento_dados(doc, &n);
-    double seg = localizarFala(buscaFala.texto, v, n);
-    legenda_documento_liberar(doc);
-    if (seg >= 0 && (player_duracao_seg() <= 0 || seg < player_duracao_seg())) {
-      buscaFala.texto[0] = 0;
-      player_toast_apagar_se(i18n("Procurando a fala nas legendas"));
-      player_buscar_para(seg > 2 ? seg - 2 : 0.01);
+    // Limite as cópias das faixas ativas sem atrasar os resultados da rede.
+    if (agora - buscaFala.documentos >= buscaFala.intervalo) {
+      buscaFala.documentos = agora;
+      LegendaDocumentoInfo info = {0};
+      LegendaDocumento *doc = legenda_documento_ativo(legenda_geracao(), &info);
+      buscaFala.intervalo = doc ? 2000u : 250u;
+      if (saltarParaFala(falaNoDocumento(buscaFala.texto, doc))) return;
+      LegendaDocumento *segunda = legenda2_documento();
+      if (segunda) {
+        buscaFala.intervalo = 2000u;
+        double seg = falaNoDocumento(buscaFala.texto, segunda);
+        if (seg >= 0 && saltarParaFala(seg - legenda2_offset_total() / 1000.0)) return;
+      }
     }
-    // A faixa pode crescer em lotes. Limite as copias do documento ativo.
-    buscaFala.intervalo = 2000u;
+    pthread_mutex_lock(&falaTrava);
+    double seg = falaResultado;
+    int baixando = falaBaixando;
+    falaResultado = -1;
+    pthread_mutex_unlock(&falaTrava);
+    if (!saltarParaFala(seg) && !baixando) tentarFalaExterna(agora - buscaFala.inicio);
     return;
   }
-  buscaFala.texto[0] = 0;
+  cancelarBuscaFala();
   player_toast_ex(i18n("Não foi possível localizar a fala nas legendas"), 4500, "aj_triangle-alert", PLR_TOM_FALHA);
 }

@@ -139,7 +139,35 @@ const char *textoFrase(int i) {
   return "The clock is still running";
 }
 
-// Somente o relogio e a fronteira com o player sao simulados.
+// Simula a lista dos addons e o transporte, mantendo o parser e o worker reais.
+#include "rede.h"
+#include "legauto.h"
+#include "legenda2.h"
+static const char *externaTeste, *segundaTeste;
+static LegendaDocumento *documentoTeste(void) {
+  LegendaDocumentoInfo info = {0};
+  return legenda_documento_criar(segundaTeste, &info);
+}
+#define legenda2_documento documentoTeste
+static int listaTeste(Legenda *v, int max, unsigned *geracao, int *prontas) {
+  assert(max >= 2 && !geracao);
+  *prontas = 0; // Outro addon ainda não terminou.
+  v[0] = (Legenda){.idioma = "pt", .url = "https://fixture/pt.srt"};
+  v[1] = (Legenda){.idioma = "eng", .url = "https://fixture/en.srt"};
+  return 2;
+}
+static int baixarTeste(const RedePedido *p, RedeResposta *r) {
+  assert(!strcmp(p->url, "https://fixture/en.srt"));
+  r->corpo = strdup(externaTeste);
+  r->n_corpo = strlen(r->corpo);
+  r->status = 200;
+  r->erro = REDE_OK;
+  return 1;
+}
+#define addons_legendas_para_auto(prazo,prontas) (externaTeste ? 2 : 0)
+#define addons_legendas_copiar listaTeste
+#define rede_pedir baixarTeste
+// Relogio e fronteira com o player.
 static Uint32 agoraTeste = 100;
 static int videoTeste, buscandoTeste, saltos, falhas, indiceTeste;
 static double destinoTeste;
@@ -155,6 +183,10 @@ static double destinoTeste;
 #define player_toast_ex(t,ms,icone,tom) do { if ((tom) == PLR_TOM_FALHA) falhas++; } while (0)
 #include "../src/buscafala.inc"
 #undef SDL_GetTicks
+#undef legenda2_documento
+#undef rede_pedir
+#undef addons_legendas_copiar
+#undef addons_legendas_para_auto
 
 static void avancar(unsigned ms) {
   agoraTeste += ms;
@@ -172,7 +204,7 @@ static void cena(void) {
   assert(!ehSerie() && cbCiTecla(SDLK_RETURN, 2));
   const char *fala = detail_fala_pendente();
   assert(fala && detail_pediu_reproduzir() && !detail_fala_pendente());
-  falaAoAbrir(fala);
+  falaAoAbrir(fala, 1);
   avancar(15000); // carregando a fonte, ainda sem video
   videoTeste = 1;
   avancar(1);
@@ -188,19 +220,42 @@ static void cena(void) {
   avancar(2000);
   avancar(2000);
   assert(saltos == 1 && destinoTeste == 1273.75 && !falhas);
-  falaAoAbrir(fala);
+  falaAoAbrir(fala, 1);
   indiceTeste = 0;
   avancar(300);
   indiceTeste = 1;
   avancar(500);
   assert(!buscaFala.texto[0] && saltos == 1);
+  // Na TCL a faixa PT nativa só entrega o cue corrente, sem documento.
+  legenda_desligar();
+  unsigned antes = legenda_geracao();
+  externaTeste = srt;
+  falaAoAbrir(fala, 1);
+  avancar(1);
+  avancar(500);
+  for (int i = 0; i < 40 && saltos == 1; i++) {
+    SDL_Delay(10);
+    avancar(250);
+  }
+  avancar(500);
+  assert(saltos == 2 && destinoTeste == 1273.75 && !falhas);
+  assert(legenda_geracao() == antes);
+  externaTeste = NULL;
+  // Principal em português, citação encontrada na segunda faixa.
+  legenda_definir_corpo("1\n00:00:01,000 --> 00:00:03,000\nAinda não.\n");
+  segundaTeste = srt;
+  falaAoAbrir(fala, 0);
+  avancar(1);
+  avancar(500);
+  assert(saltos == 3 && destinoTeste == 1273.75 && !falhas);
+  segundaTeste = NULL;
   strcat(srt, "\r\n4\r\n00:50:00,000 --> 00:50:03,000\r\nThe clock is still running.\r\n");
-  legenda_atualizar_corpo(srt);
-  falaAoAbrir(fala);
+  legenda_definir_corpo(srt);
+  falaAoAbrir(fala, 1);
   avancar(1);
   avancar(500);
   avancar(12000);
-  assert(saltos == 1 && falhas == 1);
+  assert(saltos == 3 && falhas == 1);
   legenda_desligar();
 }
 
