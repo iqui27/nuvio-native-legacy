@@ -26,7 +26,7 @@ static void evento(JsMotor *m, JsEvTipo t, const char *k, const char *quem, cons
   if (quem) snprintf(e->quem, sizeof e->quem, "%s", quem);
   if (txt) snprintf(e->txt, sizeof e->txt, "%s", txt);
   e->n = n;
-  if (t == JSV_EPISODIO && n && m->sala.trocaManual &&
+  if (t == JSV_EPISODIO && m->sala.trocaManual &&
       m->sala.rel.estado == JSE_LOBBY && !m->sala.autoMs && !strcmp(m->sala.op, "proximo"))
     e->seqTroca = m->sala.seq;
   m->evN++;

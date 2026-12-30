@@ -350,6 +350,15 @@ int juntos_consumir_reconectado(void) {
   reconectouAviso = 0;
   return r;
 }
+static int trocandoTitulo, ultimoPedidoTitulo, tituloConfirmado;
+static struct {
+  int pedido, seq, cancelada;
+  int enviado;  // sobrevive a queda para permitir Voltar antes da reconexao
+  unsigned geracao;
+  Uint32 inicio;
+  char sala[sizeof salaId], alvo[64], autor[JSP_ID];
+} troca;
+
 static void fecharWs(void);
 static void agendarReconexao(Uint32 agora) {
   if (!caiuEm) caiuEm = agora ? agora : 1u;
@@ -367,6 +376,8 @@ void juntos_tentar_reconectar(void) {
     return;
   fecharWs();
   gen++;
+  // Nova conexao da mesma sala. Preserva apenas a identidade para cancelar.
+  if (troca.enviado) troca.geracao = gen;
   juntosui_convites_limpar();
   bilhete[0] = 0;
   lobbyCaiu = 0;
@@ -428,14 +439,6 @@ static void iniciarMotor(void) {
   if (fonteEscolhida >= 0) jsm_fonte(&motor, jsf_nome(veredito));
 }
 
-static int trocandoTitulo, ultimoPedidoTitulo, tituloConfirmado;
-static struct {
-  int pedido, seq, cancelada;
-  unsigned geracao;
-  Uint32 inicio;
-  char sala[sizeof salaId], alvo[64], autor[JSP_ID];
-} troca;
-
 static int podeTrocarTitulo(void) {
   const JsMembro *eu = jsm_membro(&motor, motor.eu);
   const char *id = recomenda_meu_id();
@@ -482,7 +485,7 @@ static void zerar(void) {
   juntosui_convites_limpar();
   fase = JF_OCIOSO;
   temMotor = salaFalhou = 0;
-  trocandoTitulo = troca.cancelada = 0;
+  trocandoTitulo = troca.cancelada = troca.enviado = 0;
   repetirSalaEm = 0;
   salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = bilheteCelular[0] = 0;
   compAlvoCelId[0] = compAlvoCelNome[0] = compAlvoSalaId[0] = compConfirmadoNome[0] = 0;
@@ -1121,25 +1124,24 @@ static void eventos(void) {
   while (jsm_evento(&motor, &e)) {
     switch (e.tipo) {
       case JSV_RECUSADO:
-        if (e.n && e.n == troca.pedido) falharTroca("recusado");
+        if (e.n && e.n == troca.enviado) {
+          troca.cancelada = troca.enviado = 0;
+          falharTroca("recusado");
+        }
         break;
       case JSV_EPISODIO: {
         if (strcmp(e.txt, motor.sala.ep)) continue; // outro retrato ja substituiu este
         tituloConfirmado = 0;
-        // O primeiro retrato apos reconectar pode omitir o pedido da transicao.
-        if (troca.cancelada) {
-          troca.cancelada = 0;
-          if (!strcmp(troca.alvo, e.txt)) continue;
-        }
+        // O pedido e local a cada autor. O retrato de reconexao pode omiti-lo
+        // para descartar uma navegacao cancelada, nunca para confirmar sucesso.
+        int mesmaTroca = troca.geracao == gen && !strcmp(troca.sala, salaId) &&
+            !strcmp(troca.autor, motor.eu) && !strcmp(troca.autor, e.quem) &&
+            !strcmp(troca.alvo, e.txt) && (long long)e.seqTroca == (long long)troca.seq + 1;
+        int cancelada = troca.cancelada && mesmaTroca && (!e.n || e.n == troca.enviado);
+        troca.cancelada = troca.enviado = 0;
+        if (cancelada) continue;
         if ((e.n || troca.pedido) && !strcmp(e.quem, motor.eu)) {
-          // Cancelamento, timeout e respostas de outra tentativa nao reabrem a sala.
-          if (!troca.pedido || e.n != troca.pedido) {
-            falharTroca("recusado");
-            continue;
-          }
-          if (!podeTrocarTitulo() || troca.geracao != gen || strcmp(troca.sala, salaId) ||
-              strcmp(troca.autor, motor.eu) || strcmp(troca.alvo, e.txt) ||
-              (long long)e.seqTroca != (long long)troca.seq + 1) {
+          if (!troca.pedido || e.n != troca.pedido || !mesmaTroca || !podeTrocarTitulo()) {
             falharTroca("recusado");
             continue;
           }
@@ -1537,13 +1539,13 @@ int juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, c
   snprintf(troca.sala, sizeof troca.sala, "%s", salaId);
   snprintf(troca.autor, sizeof troca.autor, "%s", motor.eu);
   tituloConfirmado = 0;
-  troca.pedido = ultimoPedidoTitulo;
+  troca.enviado = troca.pedido = ultimoPedidoTitulo;
   return troca.pedido;
 }
 
 void juntos_trocar_titulo(void) { trocandoTitulo = 1; }
 void juntos_desistir_titulo(void) {
-  if (troca.pedido) troca.cancelada = 1;
+  if (troca.enviado) troca.cancelada = 1;
   trocandoTitulo = troca.pedido = 0;
 }
 int juntos_trocando_titulo(void) { return trocandoTitulo && juntos_ativo(); }

@@ -126,6 +126,39 @@ static Resp respostaConvite(int status, char *txt) {
   return r;
 }
 
+static void testarQuedaAntesDeCancelar(int manual) {
+  // O socket caiu antes de Voltar. O novo retrato ja perdeu o pedido efemero.
+  juntos_trocar_titulo();
+  int antes = lobby;
+  char msg[512];
+  int seq = motor.sala.seq + 1;
+  char alvo[32];
+  snprintf(alvo, sizeof alvo, "tt%d", seq);
+  assert(juntos_confirmar_titulo(alvo, 0, 0, "", ""));
+  socketState = DWS_CAIU;
+  websocket(agoraPasso);
+  assert(!troca.pedido && fase == JF_RECONECTANDO && !motor.conectado);
+  juntos_desistir_titulo();
+  if (manual) {
+    lobbyCaiu = 1;
+    unsigned geracaoAntes = gen;
+    juntos_tentar_reconectar();
+    assert(gen != geracaoAntes);
+  }
+  socketState = DWS_ABERTO;
+  ws = dws_abrir("ws://fixture.invalid");
+  websocket(agoraPasso + 1);
+  assert(motor.conectado && fase == JF_DENTRO);
+  snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":%d,"
+    "\"rel\":{\"ep\":\"%s\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", seq, alvo);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(motor.sala.seq == seq && !strcmp(motor.sala.ep, alvo));
+  assert(!juntos_titulo_confirmado() && !abrirPedido && lobby == antes);
+  assert(!juntos_trocando_titulo());
+}
+
 static void testarTroca(void) {
   int antes = lobby, erros = roomErrors;
   char msg[512];
@@ -210,6 +243,21 @@ static void testarTroca(void) {
     "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", now);
   eventos();
   assert(!juntos_titulo_confirmado() && !abrirPedido && lobby == antes + 2);
+  testarQuedaAntesDeCancelar(0);
+  testarQuedaAntesDeCancelar(1);
+
+  // Dois clientes podem escolher o mesmo filme e gerar o mesmo numero local.
+  juntos_trocar_titulo();
+  id = juntos_confirmar_titulo("tt11", 0, 0, "", "");
+  assert(id);
+  juntos_desistir_titulo();
+  snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"pedidoTitulo\":%d,\"seq\":11,"
+    "\"rel\":{\"ep\":\"tt11\",\"estado\":\"lobby\",\"autor\":\"guest\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true},{\"id\":\"guest\",\"on\":true}]}", id);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!juntos_titulo_confirmado() && abrirPedido && !strcmp(abrirImdb, "tt11"));
+  assert(lobby == antes + 3);
   assert(roomErrors > erros);
   abrirPedido = 0;
   assert(juntos_escolher_titulo("tt5", 0, 0, "", ""));
