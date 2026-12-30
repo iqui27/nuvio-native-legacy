@@ -12,7 +12,7 @@ from zipfile import ZIP_STORED, ZipFile
 os.umask(0o077)
 os.chdir(Path(__file__).resolve().parent)
 src = Path("apk/app/build/outputs/apk/release/app-release-unsigned.apk")
-dst = Path("PlayLab-4k-loop-release.apk")
+dst = Path("PlayLab-4k-loop-v4-release.apk")
 name = "space.nuvio.playlab.ab301226"
 android = "{http://schemas.android.com/apk/res/android}"
 tools = Path(os.environ["ANDROID_HOME"]) / "build-tools/35.0.0"
@@ -26,7 +26,7 @@ if len(manifests) != 1:
     raise SystemExit("Manifesto ausente ou ambíguo")
 manifest = ElementTree.parse(manifests[0]).getroot()
 app = manifest.find("application")
-if (manifest.get("package") != name or manifest.get(android + "versionCode") != "3" or
+if (manifest.get("package") != name or manifest.get(android + "versionCode") != "4" or
         app.get(android + "allowBackup") != "false" or
         app.get(android + "usesCleartextTraffic") != "false" or
         app.get(android + "debuggable", "false") != "false" or
@@ -88,7 +88,7 @@ with TemporaryDirectory(prefix="sign-", dir=".") as folder:
     subprocess.run([str(tools / "zipalign"), "-c", "4", str(dst)], check=True)
     check_assets(dst)
     report = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(dst)], text=True)
-    if (not report.startswith("package: name='" + name + "' versionCode='3'") or
+    if (not report.startswith("package: name='" + name + "' versionCode='4'") or
             "application-debuggable" in report or
             [line for line in report.splitlines() if line.startswith("uses-permission")] !=
             ["uses-permission: name='android.permission.INTERNET'"] or

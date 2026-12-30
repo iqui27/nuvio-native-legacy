@@ -1,7 +1,7 @@
 # Comparação de leitores HTTP dentro do app
 
 Este controle usa o AVC 4K sintético do ensaio offline em todas as tentativas.
-O aplicativo `space.nuvio.playlab.ab301226` tem versão 3 e uma única atividade
+O aplicativo `space.nuvio.playlab.ab301226` tem versão 4 e uma única atividade
 `.LabActivity`. Não recebe URL, credencial ou outro parâmetro de reprodução.
 A assinatura temporária é própria deste build. Não há chave de produção.
 
@@ -25,6 +25,27 @@ atrasos. Cada leitor define suas próprias faixas. O pedido inicial padrão
 usa `Range: bytes=0-` para receber 206 mesmo no início do arquivo. O servidor
 responde com `Connection: close` e `Cache-Control: no-store` em todos os casos.
 O custo de abrir conexões e montar cada faixa faz parte do resultado.
+
+## Correção do controle Android
+
+Na versão 3, `LocalOnly.select` exigia o URI completo da mídia durante a
+seleção do proxy. O leitor padrão enviou zero solicitações no primeiro ensaio
+da TCL, com uma exceção nessa verificação. A JVM usada no teste anterior
+consultava o URI completo e não reproduzia o bloqueio.
+
+No código público do Android, [Address](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/%2B/refs/heads/androidx-constraintlayout-release/android-35/com/android/okhttp/Address.java#61) cria
+o endereço usando esquema, host e porta. O construtor de [HttpUrl](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/%2B/refs/heads/androidx-constraintlayout-release/android-35/com/android/okhttp/HttpUrl.java#684)
+usa o caminho padrão `/`. O [RouteSelector](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/%2B/refs/heads/androidx-constraintlayout-release/android-35/com/android/okhttp/internal/http/RouteSelector.java#67)
+usa esse endereço para [consultar o proxy](https://android.googlesource.com/platform/prebuilts/fullsdk/sources/%2B/refs/heads/androidx-constraintlayout-release/android-35/com/android/okhttp/internal/http/RouteSelector.java#127).
+Isso permite testar a falha sem registrar a URL ou o segredo da sessão.
+
+Na versão 4, o seletor aceita a origem sem caminho, a raiz `/` ou o caminho
+exato `/avc.mkv`. Todos exigem HTTP, o IPv4 literal `127.0.0.1` e a porta
+efêmera da sessão ativa. A verificação recusa parâmetros, fragmento,
+credenciais e autoridades não canônicas. A resposta sempre força conexão
+direta. A camada de mídia e o servidor continuam a exigir `/avc.mkv`.
+Os testes exercitam separadamente as três representações de URI, as recusas
+do seletor e do servidor e uma credencial de sessão já encerrada.
 
 ## Como reproduzir
 
@@ -104,6 +125,14 @@ não garante por si só que o vídeo tenha sido apresentado.
 | `rejected` | Solicitações negadas, inclusive faixas inválidas |
 | `aborted` | Interrupções de socket, possíveis também ao saltar para o índice |
 | `range206`, `full200` | Respostas parciais e integrais iniciadas |
+| `proxy_root` | Consultas do seletor à origem sem caminho ou à raiz |
+| `proxy_file` | Consultas do seletor ao endereço completo da mídia |
+| `proxy_denied` | Consultas recusadas por escopo ou por sessão inativa |
+
+Os leitores Nuvio usam conexão direta explícita. Neles, zero consultas ao
+seletor é esperado. No controle padrão, `proxy_root` positivo confirma a
+consulta à origem no aparelho. As medidas do seletor não representam faixas
+solicitadas ao servidor.
 
 Bytes enviados a mais podem representar antecipação, nova leitura ou
 cancelamento. Em caso de queda de quadros, compare as diferenças entre

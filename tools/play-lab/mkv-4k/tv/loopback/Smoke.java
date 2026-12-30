@@ -34,17 +34,62 @@ public final class Smoke {
             return new String(s.getInputStream().readNBytes(5000),StandardCharsets.ISO_8859_1);
         }
     }
+    static void denied(String candidate) {
+        URI uri = URI.create(candidate);
+        try {
+            LocalOnly.INSTANCE.select(uri);
+            throw new AssertionError("Unexpected proxy authorization");
+        } catch (SecurityException expected) { }
+    }
+    static void proxyScope(LoopServer server) throws Exception {
+        String exact = server.getUri();
+        int port = server.getPort();
+        String root = "http://127.0.0.1:" + port;
+        LocalOnly.INSTANCE.setAllowed(null);
+        denied(root);
+        denied(root + "/");
+        denied(exact);
+        LocalOnly.INSTANCE.setAllowed(exact);
+        for (String valid : List.of(exact,root,root+"/")) {
+            check(LocalOnly.INSTANCE.select(URI.create(valid)).equals(List.of(Proxy.NO_PROXY)),
+                "Missing direct proxy route");
+        }
+        List<String> invalid = List.of(
+            "https://127.0.0.1:" + port + "/",
+            "socket://127.0.0.1:" + port + "/",
+            "http://127.0.0.1:" + (port==65535 ? port-1 : port+1) + "/",
+            "http://127.0.0.1:0/","http://127.0.0.1/","http://127.0.0.1:0"+port+"/",
+            "http://localhost:"+port+"/","http://127.0.0.2:"+port+"/",
+            "http://[::1]:"+port+"/","http://127.1:"+port+"/",
+            "http://127.0.0.1.:"+port+"/","http://user@127.0.0.1:"+port+"/",
+            "http://@127.0.0.1:"+port+"/","http://127.0.0.1:"+port+"@localhost/",
+            root+"?",root+"#","http:127.0.0.1:"+port+"/",
+            root+"/?a",root+"/#a",root+"//",root+"/other",
+            root+"/avc%2emkv",root+"/./avc.mkv",root+"/%2e%2e/avc.mkv",
+            exact+"?extra",exact+"#fragment",exact+"/",exact+";");
+        invalid.forEach(Smoke::denied);
+        for (String path : List.of(root,root+"/",root+"/other",exact+"?x",exact+"#y")) {
+            try {
+                server.connect(new URL(path));
+                throw new AssertionError("Non-media path allowed");
+            } catch(IOException expected) { }
+        }
+        check(LocalOnly.INSTANCE.metrics().equals(" proxy_root=2 proxy_file=1 proxy_denied="+invalid.size()),
+            "Wrong proxy counts");
+        System.out.println("proxy=ok valid=3 denied="+invalid.size()+" idle=3 opener_denied=5");
+    }
     static void scope() throws Exception {
         int port;
         String old;
         try (LoopServer server = origin()) {
             port = server.getPort();
             old = server.getHeaders().get("X-Play-Lab");
-            LocalOnly.INSTANCE.setAllowed(server.getUri());
+            proxyScope(server);
             String start = "GET /avc.mkv HTTP/1.1\r\nHost: 127.0.0.1:" + port;
             String auth = start + "\r\nX-Play-Lab: " + old;
             for (String request : List.of(start, start + "\r\nX-Play-Lab: bad",
                  auth.replace("GET ", "POST "), auth.replace("/avc.mkv", "/other"),
+                 auth.replace("/avc.mkv", "/"), auth.replace("/avc.mkv","/avc.mkv?x"),
                  auth.replace("127.0.0.1:", "localhost:"), auth + "\r\nHost: duplicate",
                  auth + "\r\nTransfer-Encoding: chunked", auth + "\r\nContent-Length: 4")) {
                 check(response(server,request).startsWith("HTTP/1.1 403 "), "scope");
@@ -61,7 +106,7 @@ public final class Smoke {
             catch(IOException expected) { }
             try { LocalOnly.INSTANCE.select(URI.create(server.getUri()+"?extra")); throw new AssertionError("proxy"); }
             catch(SecurityException expected) { }
-            System.out.println("scope=ok invalid=12 clipped=2497 "+server.metrics());
+            System.out.println("scope=ok invalid=14 clipped=2497 "+server.metrics());
         }
         try (Socket socket = new Socket(Proxy.NO_PROXY)) {
             socket.connect(new InetSocketAddress("127.0.0.1",port),1000);
@@ -128,10 +173,11 @@ public final class Smoke {
                 verify(src,server,size-2497,C.LENGTH_UNSET);
                 verify(src,server,1337137,17953);
                 String m = server.metrics();
-                check(m.contains(" errors=0 rejected=0 ") && m.endsWith(" full200=0"), "reader HTTP "+m);
+                check(m.contains(" errors=0 rejected=0 ") && m.contains(" full200=0 ") && m.endsWith(" proxy_denied=0"), "reader HTTP "+m);
                 System.out.println("reader="+which+" sha256=ok all_bytes=ok tail=ok middle=ok"+m);
             }
         }
+        LocalOnly.INSTANCE.setAllowed(null);
         System.out.println("PASS");
     }
 }

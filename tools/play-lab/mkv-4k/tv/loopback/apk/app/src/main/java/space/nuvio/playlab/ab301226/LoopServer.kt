@@ -21,13 +21,45 @@ import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-/** Dedicated app process. The only allowed HTTP URI is this trial's closed-over literal. */
+/** AOSP RouteSelector asks about the origin. The JDK can pass the complete resource.
+ * Media requests are independently restricted to the one exact URL in open() and respond(). */
 internal object LocalOnly : ProxySelector() {
+    private val root = AtomicLong()
+    private val file = AtomicLong()
+    private val denied = AtomicLong()
     @Volatile var allowed: String? = null
+        set(value) {
+            if (value != null) {
+                root.set(0)
+                file.set(0)
+                denied.set(0)
+            }
+            field = value
+        }
+
+    fun metrics() = " proxy_root=" + root.get() + " proxy_file=" + file.get() +
+        " proxy_denied=" + denied.get()
+
+    private fun refuse(): Nothing {
+        denied.incrementAndGet()
+        throw SecurityException("Unexpected address")
+    }
+
     override fun select(uri: URI): List<Proxy> {
-        if (uri.toASCIIString() != allowed) throw SecurityException("Unexpected address")
+        val active = allowed ?: refuse()
+        val authority = "127.0.0.1:" + uri.port
+        val endpoint = "http://" + authority
+        if (uri.scheme != "http" || uri.host != "127.0.0.1" || uri.port !in 1..65535 ||
+            uri.rawAuthority != authority || uri.rawUserInfo != null || uri.rawQuery != null ||
+            uri.rawFragment != null || active != endpoint + "/avc.mkv") refuse()
+        when (uri.toASCIIString()) {
+            endpoint, endpoint + "/" -> root.incrementAndGet()
+            active -> file.incrementAndGet()
+            else -> refuse()
+        }
         return listOf(Proxy.NO_PROXY)
     }
+
     override fun connectFailed(uri: URI, sa: SocketAddress, ioe: IOException) = Unit
 }
 
@@ -68,7 +100,7 @@ internal class LoopServer(
     fun metrics() = " bytes=" + bytes.get() + " read_bytes=" + read.get() +
         " requests=" + requests.get() + " errors=" + errors.get() +
         " rejected=" + rejected.get() + " aborted=" + aborted.get() +
-        " range206=" + partial.get() + " full200=" + whole.get()
+        " range206=" + partial.get() + " full200=" + whole.get() + LocalOnly.metrics()
 
     fun connect(url: URL): HttpURLConnection {
         if (done.get() || url.toExternalForm() != uri) throw IOException("Unexpected endpoint")
