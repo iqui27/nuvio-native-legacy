@@ -103,6 +103,20 @@ int main(void) {
   cat_definir_tudo(t, 2, NULL, 0); idx = 0;
   for (int i = 0; i < 3; i++) { ep[i].temporada = 1; ep[i].episodio = i + 1; }
   cat_definir_episodios(0, ep, 3);
+  assert(!ajustes_pagina_corrida() && !strcmp(ajustes_pagina_estilo_nome(),"Vitrine"));
+  f=fopen(arq,"w"); assert(f); fputs("paginaEstilo2Local 1\n",f); fclose(f);
+  ajustes_dir(dados_dir());
+  assert(cbAtivo() && ajustes_pagina_corrida() && !strcmp(ajustes_pagina_estilo_nome(),"Fluxo"));
+  cbCorZerar();
+  cbCorEntrar(CB_SOBRE,1);
+  assert(cbCorComposta(CB_SOBRE) && cbZona==CR_UNICA);
+  assert(cbCorVertical(CB_SOBRE,SDLK_DOWN) && cbZona==CR_VERFILMO);
+  assert(cbCorVertical(CB_SOBRE,SDLK_UP) && cbZona==CR_UNICA);
+  ajustes_dir(dados_dir());
+  assert(ajustes_pagina_corrida());
+  f=fopen(arq,"w"); assert(f); fputs("blurUnwatchedEpisodes 0\npaginaEstilo2Local 0\n",f); fclose(f);
+  ajustes_dir(dados_dir());
+  assert(!ajustes_pagina_corrida() && !cbCorComposta(CB_SOBRE));
   assert(cbAtivo());
   assert(cbFolhaVitrine(CB_FO_EPI) && !cbFolhaVitrine(CB_FO_MUSICA));
   assert(cbVitGeo(CB_FO_REL).col == 4 && cbVitGeo(CB_FO_ELENCO).col == 4);
