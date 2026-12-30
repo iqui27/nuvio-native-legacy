@@ -1,0 +1,87 @@
+// Fio SDL. Só lê o arquivo na primeira faixa identificada de cada perfil.
+// Guarda as últimas 150 combinações título/faixa, sem URLs ou nomes em disco.
+#include "dados.h"
+#include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ATRASOS_MAX 150
+#define ATRASOS_BYTES (ATRASOS_MAX * 24)  // 16 hex, espaço, sinal, 4 dígitos e quebra
+static struct { uint64_t chave; int ms; } atrasos[ATRASOS_MAX];
+static int nAtrasos, atrasoPerfil = -1;
+static uint64_t atrasoChave;
+static int atrasoLeituraOk;
+
+static void atrasoReiniciar(void) {
+  atrasoPerfil = -1;
+  atrasoChave = 0;
+  video_audio_atraso_definir(0);
+}
+
+static void atrasoCarregar(int perfil) {
+  char nome[48];
+  atrasoArquivo(nome, perfil);
+  DadosLerEstado estado;
+  char *buf = dados_ler_bytes_ate(nome, ATRASOS_BYTES, NULL, &estado);
+  atrasoLeituraOk = estado != DADOS_LER_ERRO;
+  nAtrasos = 0;
+  atrasoPerfil = perfil;
+  if (!buf) return;
+  char *prox;
+  for (char *linha = strtok_r(buf, "\n", &prox); linha && nAtrasos < ATRASOS_MAX;
+       linha = strtok_r(NULL, "\n", &prox)) {
+    uint64_t chave;
+    int ms;
+    char extra;
+    if (sscanf(linha, "%16" SCNx64 " %5d%c", &chave, &ms, &extra) != 2 ||
+        !chave || !ms || abs(ms) > VIDEO_AUDIO_ATRASO_MAX_MS || ms % VIDEO_AUDIO_ATRASO_PASSO_MS) continue;
+    atrasos[nAtrasos].chave = chave;
+    atrasos[nAtrasos++].ms = ms;
+  }
+  free(buf);
+}
+
+static int atrasoIndice(void) {
+  for (int i = 0; i < nAtrasos; i++)
+    if (atrasos[i].chave == atrasoChave) return i;
+  return -1;
+}
+
+static void atrasoSincronizar(const char *titulo) {
+  if (!titulo[0] || !video_audio_atraso_suportado()) return;
+  uint64_t faixa = video_audio_atraso_faixa();
+  if (!faixa && !atrasoChave) return;
+  uint64_t chave = faixa ? atrasoHash(faixa, titulo) : 0;
+  int perfil = perfis_ativo();
+  if (perfil == atrasoPerfil && chave == atrasoChave) return;
+  if (perfil != atrasoPerfil) atrasoCarregar(perfil);
+  atrasoChave = chave;
+  int i = atrasoIndice();
+  video_audio_atraso_definir(i < 0 ? 0 : atrasos[i].ms);
+}
+
+static void atrasoGuardar(const char *titulo, int ms) {
+  // Uma releitura de faixas por JNI pode coincidir com o passo da folha.
+  uint64_t faixa = video_audio_atraso_faixa();
+  if (!faixa || !atrasoChave || atrasoPerfil != perfis_ativo() ||
+      atrasoHash(faixa, titulo) != atrasoChave) return;
+  int i = atrasoIndice();
+  if (i >= 0 && atrasos[i].ms == ms) return;
+  if (i < 0 && !ms) return;
+  if (i < 0 && nAtrasos == ATRASOS_MAX) i = 0;
+  if (i >= 0) {
+    nAtrasos--;
+    memmove(atrasos + i, atrasos + i + 1, (nAtrasos - i) * sizeof atrasos[0]);
+  }
+  if (ms) {
+    atrasos[nAtrasos].chave = atrasoChave;
+    atrasos[nAtrasos++].ms = ms;
+  }
+  if (!atrasoLeituraOk) return;
+  char nome[48], buf[ATRASOS_BYTES + 1] = "";
+  size_t k = 0;
+  for (i = 0; i < nAtrasos; i++)
+    k += snprintf(buf + k, sizeof buf - k, "%016" PRIx64 " %d\n", atrasos[i].chave, atrasos[i].ms);
+  atrasoArquivo(nome, atrasoPerfil);
+  if (!dados_gravar(nome, buf)) fprintf(stderr, "[audio] falha ao gravar atraso local\n");
+}
