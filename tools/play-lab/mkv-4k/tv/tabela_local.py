@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extrai só as grandezas numéricas e rótulos conhecidos do controle 4K sem rede."""
+"""Extrai só as grandezas numéricas e rótulos conhecidos dos controles 4K locais."""
 import argparse
 import csv
 import json
@@ -7,12 +7,14 @@ import math
 from pathlib import Path
 import sys
 
-from coletar import OFFLINE
+from coletar import LOOPBACK, OFFLINE
 
 COUNTERS = ('ms first_ms ready_ms media_ms buffer_ms queued drop_input drop_key dropped '
             'rendered offset_us offset_n stalls stalled_ms pauses paused_ms width height').split()
 FIELDS = ['n', 'case', 'poll', 'outcome', 'sec', 'decoder', 'video', 'audio', 'channels', 'hz',
           'first_present_ms', 'second_present_ms', 'samples', 'first_count'] + COUNTERS
+HTTP = 'bytes read_bytes requests errors rejected aborted range206 full200'.split()
+PROXY = 'proxy_root proxy_file proxy_denied'.split()
 
 
 def require(value, reason):
@@ -20,10 +22,11 @@ def require(value, reason):
         raise ValueError(reason)
 
 
-def export_trial(events, end, poll):
+def export_trial(events, end, poll, loopback=False):
     n = int(end['n'])
     case = end['case']
-    require(n >= 1 and case == OFFLINE[(n-1) % len(OFFLINE)], 'ordem de mídia')
+    cases = LOOPBACK if loopback else OFFLINE
+    require(n >= 1 and case == cases[(n-1) % len(cases)], 'ordem de mídia')
     require(events and all(int(e['n']) == n and e['case'] == case for e in events),
             'mistura de sessões')
     names = [e['event'] for e in events]
@@ -50,6 +53,11 @@ def export_trial(events, end, poll):
     for e in windows + [events[-1]]:
         require(e['decoder'] in ('mtk', 'software', 'vendor', 'unknown'), 'decoder')
         row = {k: int(e[k]) for k in COUNTERS}
+        if loopback:
+            row.update({k: int(e[k]) for k in HTTP})
+            if any(k in e for k in PROXY):
+                require(all(k in e for k in PROXY), 'medição incompleta de proxy')
+                row.update({k: int(e[k]) for k in PROXY})
         row.update(n=n, case=case, poll=int(poll), outcome=outcome,
                    sec=int(e['sec']) if e['event'] == 'window' else 'fim',
                    decoder=e['decoder'], video=frame.get('video', ''), audio=frame.get('audio', ''),
@@ -60,7 +68,8 @@ def export_trial(events, end, poll):
         yield row
 
 
-def read_file(lines):
+def read_file(lines, loopback=False):
+    fixture = 'loopback' if loopback else 'offline'
     first = poll = None
     events = []
     done = False
@@ -71,7 +80,7 @@ def read_file(lines):
             require(first is None and item['ready']['event'] == 'idle', 'início duplicado')
             first = int(item['ready']['n'])
         elif 'fixture' in item:
-            require(first is not None and poll is None and item['fixture'] == 'offline'
+            require(first is not None and poll is None and item['fixture'] == fixture
                     and isinstance(item['poll'], bool), 'controle diferente')
             poll = item['poll']
         elif 'log' in item:
@@ -79,7 +88,7 @@ def read_file(lines):
             events.append(item['log'])
         elif 'n' in item:
             require(first == int(item['n']), 'ordem')
-            yield from export_trial(events, item, poll)
+            yield from export_trial(events, item, poll, loopback)
             first += 1
             events.clear()
         elif 'done' in item:
@@ -93,18 +102,20 @@ def read_file(lines):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--loopback', action='store_true', help='Incluir os contadores do HTTP local')
     parser.add_argument('files', type=Path, nargs='+')
     args = parser.parse_args()
     rows = []
     used = set()
     for f in args.files:
         with f.open(encoding='utf-8') as source:
-            batch = list(read_file(source))
+            batch = list(read_file(source, args.loopback))
         ids = {r['n'] for r in batch}
         require(ids and not ids.intersection(used), 'sessão vazia ou repetida')
         used.update(ids)
         rows.extend(batch)
-    writer = csv.DictWriter(sys.stdout, fieldnames=FIELDS, lineterminator='\n')
+    fields = FIELDS + HTTP + PROXY if args.loopback else FIELDS
+    writer = csv.DictWriter(sys.stdout, fieldnames=fields, lineterminator='\n')
     writer.writeheader()
     writer.writerows(sorted(rows, key=lambda r: r['n']))
 

@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from tabela_local import COUNTERS, read_file
+from tabela_local import COUNTERS, HTTP, read_file
 
 
 def registros():
@@ -27,6 +27,27 @@ def ler(dados):
 
 
 class Teste(unittest.TestCase):
+    def test_http_interno(self):
+        dados = registros()
+        dados[1]['fixture'] = 'loopback'
+        dados[-2]['case'] = 'default_loop'
+        dados[-1]['done']['case'] = 'before_loop'
+        for linha in dados[:-1]:
+            registro = linha.get('log', linha.get('ready'))
+            if registro:
+                registro.update(case='default_loop', **dict.fromkeys(HTTP, '1'))
+        with self.assertRaisesRegex(ValueError, 'controle'):
+            ler(dados)
+        tabela = list(read_file(map(json.dumps, dados), loopback=True))
+        self.assertEqual(tabela[-1]['requests'], 1)
+        self.assertNotIn('proxy_root', tabela[-1])
+        dados[-3]['log'].update(proxy_root='2', proxy_file='0', proxy_denied='0')
+        tabela = list(read_file(map(json.dumps, dados), loopback=True))
+        self.assertEqual(tabela[-1]['proxy_root'], 2)
+        del dados[-3]['log']['proxy_denied']
+        with self.assertRaisesRegex(ValueError, 'proxy'):
+            list(read_file(map(json.dumps, dados), loopback=True))
+
     def test_sinal_negativo(self):
         linhas = ler(registros())
         self.assertEqual(len(linhas), 7)

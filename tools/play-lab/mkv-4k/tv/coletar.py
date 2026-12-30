@@ -17,6 +17,8 @@ if Path(__file__).resolve().parent.name == 'tv':
 
 OFFLINE = ('avc_mkv', 'hevc_mkv', 'avc_mp4', 'avc_nob_mkv',
            'avc_nob_mkv', 'avc_mp4', 'hevc_mkv', 'avc_mkv')
+LOOPBACK = ('default_loop', 'before_loop', 'fixed_loop',
+            'fixed_loop', 'before_loop', 'default_loop')
 PACKAGE = 'space.nuvio.playlab.ab301226'
 PORT = 'tcp:48572'
 CASES = ['before_clip_start', 'fixed_clip_start', 'before_echo_start', 'fixed_echo_start',
@@ -36,8 +38,9 @@ def event(**data):
 def state(line):
     if re.fullmatch(
         r'n=[0-9]+ case=(?:(?:before|fixed)_(?:clip|echo)_(?:start|direct)|'
-        r'avc_mkv|hevc_mkv|avc_mp4|avc_nob_mkv) (?:ms=\d+ )?'
-        r'event=(?:ok|idle|frame|finish|size|state|error|window)(?: [a-z_]+=[-a-zA-Z0-9./]+)*', line
+        r'avc_mkv|hevc_mkv|avc_mp4|avc_nob_mkv|(?:default|before|fixed)_loop) (?:ms=\d+ )?'
+        r'event=(?:ok|idle|frame|finish|size|state|error|window)'
+        r'(?: (?:[a-z_]+|range206|full200)=[-a-zA-Z0-9./]+)*', line
     ):
         return dict(i.split('=', 1) for i in line.split())
 
@@ -47,6 +50,8 @@ class Session:
         self.args = args
         self.queue = queue.Queue()
         self.trial = 0
+        self.local = ('loopback' if getattr(args, 'loopback', False) else
+                      'offline' if getattr(args, 'offline', False) else None)
 
     def job(self, *more):
         return subprocess.check_output(
@@ -72,7 +77,7 @@ class Session:
         check(digest and digest[0] == self.args.hash, 'hash')
         self.pid = self.shell('pidof ' + PACKAGE)
         check(self.pid.isdecimal(), 'pid')
-        if not self.args.offline:
+        if not self.local:
             check(PORT not in self.job('reverse', '--list'), 'porta_em_uso')
         check(self.shell(self.guard() + ' && echo sim') == 'sim', 'foco')
         tail = self.shell(f'logcat -d -b main -v raw --pid={self.pid} -s PlayLab4K:I | tail -6')
@@ -104,9 +109,9 @@ class Session:
         event(http=data, observed_during=self.trial)
 
     def measure(self, n, current):
-        cases = OFFLINE if self.args.offline else CASES
+        cases = {'offline': OFFLINE, 'loopback': LOOPBACK}.get(self.local, CASES)
         case = cases[(n-1) % len(cases)]
-        long_sample = self.args.offline or n % 12 == 0
+        long_sample = bool(self.local) or n % 12 == 0
         check(current['event'] == 'idle' and current['case'] == case and
               int(current['n']) == n, 'ordem')
         entries = []
@@ -170,8 +175,8 @@ class Session:
 
     def run(self):
         current = self.prepare()
-        if self.args.offline:
-            event(fixture='offline', poll=not self.args.no_poll_long)
+        if self.local:
+            event(fixture=self.local, poll=not self.args.no_poll_long)
             self.collect(current)
             return
         from fixture import Fixture, Original
@@ -209,9 +214,10 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--original', action='store_true', help='Usar o arquivo real e respostas corretas')
     mode.add_argument('--offline', action='store_true', help='APK com mídia local, sem servidor nem reverse')
+    mode.add_argument('--loopback', action='store_true', help='APK com servidor local interno, sem reverse')
     args = parser.parse_args()
     if args.last is None:
-        args.last = len(OFFLINE) if args.offline else len(CASES)
+        args.last = len(LOOPBACK if args.loopback else OFFLINE if args.offline else CASES)
     if not 1 <= args.first <= args.last <= args.first + 23:
         parser.error('Use de 1 a 24 tentativas consecutivas.')
     if not re.fullmatch('[a-f0-9]{64}', args.hash):

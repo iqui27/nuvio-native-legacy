@@ -11,10 +11,25 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fixture import Original, TOTAL
 from server import interval, make_server
-from coletar import OFFLINE, Session, state
+from coletar import LOOPBACK, OFFLINE, Session, state
 
 
 class Teste(unittest.TestCase):
+    def test_http_interno_sem_reverse(self):
+        s = Session(argparse.Namespace(loopback=True, no_poll_long=True))
+        self.assertEqual(LOOPBACK, tuple(reversed(LOOPBACK)))
+        for case in LOOPBACK:
+            row = state(f'n=1 case={case} ms=5 event=window bytes=100 read_bytes=89 aborted=0 '
+                        'range206=7 full200=1')
+            self.assertEqual(row['read_bytes'], '89')
+            self.assertEqual(row['range206'], '7')
+        with patch.object(s, 'job') as job, patch.object(s, 'prepare', return_value={}), \
+                patch.object(s, 'collect') as collect, patch('coletar.event') as report:
+            s.run()
+            job.assert_not_called()
+            collect.assert_called_once_with({})
+            report.assert_called_once_with(fixture='loopback', poll=False)
+
     def test_margens(self):
         self.assertEqual(interval(None), (0, TOTAL-1, TOTAL-1))
         self.assertEqual(interval('bytes=-9', 5), (0, 4, 4))

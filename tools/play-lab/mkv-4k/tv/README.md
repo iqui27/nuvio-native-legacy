@@ -125,3 +125,18 @@ IDs repetidos e janelas faltantes numa amostra marcada como concluída.
 Os campos de apresentação e quantidade de marcas valem para a tentativa
 inteira. Leia-os uma vez em `sec=fim`. Os contadores das sete linhas são
 acumulados. Somar as linhas duplicaria os mesmos quadros.
+
+## Controle HTTP na própria TV
+
+A [terceira variante](loopback/README.md) mantém o arquivo AVC da segunda,
+agora com um servidor interno de intervalos. Ela testa o leitor do Media3,
+o anterior e o corrigido. A consulta da camada vale para os seis vídeos.
+O servidor recebe apenas tráfego interno da sessão. Não é preciso encaminhar portas.
+
+```bash
+umask 077
+saida=$(mktemp -d)
+sha=$(shasum -a 256 loopback/PlayLab-4k-loop-release.apk | cut -d' ' -f1)
+python3 -B coletar.py --loopback --serial "$serial" --hash "$sha" > "$saida/http.jsonl"
+python3 -B tabela_local.py --loopback "$saida/http.jsonl" > "$saida/http.csv"
+```
