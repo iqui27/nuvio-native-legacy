@@ -31,6 +31,10 @@ The Mac application's architectures and minimum macOS version follow the complet
 Homebrew libmpv dependency closure, recorded in `mac-mpv-deps.json`. A normal
 Apple silicon Homebrew installation produces an arm64 application. The package
 script never advertises an Intel slice without matching playback libraries.
+For an Apple Silicon candidate, run `NUVIO_MAC_REQUIRE_ARM64=1 bash tools/mac-pacote.sh`.
+This checks libmpv and each non-system dylib before compilation and reports the
+first path missing arm64. Universal builds retain both slices when available.
+The default still accepts an Intel-only dependency set.
 It is ad-hoc signed, not notarized: Gatekeeper may require Finder's Open command.
 Drag the application from the disk image to Applications. On Windows x64, extract
 the entire ZIP before opening `Nuvio.exe`; keep DLLs, fonts and art alongside it.
