@@ -41,7 +41,7 @@ ${CC:-cc} "${flags_sonda[@]}" -Wno-unused-function -Wno-unused-parameter \
 # Fontes: manual/teto no build comum; tamanho sob ASan+UBSan(float-cast-overflow)
 # e corrida sob TSan, ambos com clang quando disponivel.
 fontes_src=(tests/farol_sonda_fontes.c src/fontefalha.c src/fonteauto.c src/limpa.c src/dobra.c
-            src/fontenota.c src/linguas.c src/fontefiltro.c src/farolanel.c)
+            src/fontenota.c src/linguas.c src/fontefiltro.c src/farolanel.c src/farolacao_fonte.c)
 flags_fontes=(-std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g -I. -Isrc -Itests -I"$dir" -pthread
               -DNV_LINUX_DESKTOP -ffunction-sections -fdata-sections $sdkflags $linker)
 clang_bin=$(command -v clang || true)
