@@ -708,6 +708,28 @@ AutoSyncResultado autosync_alinhar(const LegendaDocumento *doc,const LegendaDocu
   if(di->duracaoSeg>0&&ri->duracaoSeg>0&&fabs(di->duracaoSeg-ri->duracaoSeg)>cfg.toleranciaMs/1000.0) {
     r.motivo=AUTOSYNC_REGION_DISAGREEMENT;goto fim;
   }
+  /* Sem CueDuration, os fins estimados podem preencher quase todo o
+   * intervalo. Antes de buscar picos de atividade, confira a identidade
+   * de TODOS os inicios, sem recorte, descarte nem deduplicacao. */
+  if (b.estimado && !janela && a.n == b.n) {
+    int na, nb;
+    legenda_documento_dados(doc, &na);
+    legenda_documento_dados(ref, &nb);
+    int iguais = na == a.n && nb == b.n;
+    for (int i = 0; iguais && i < a.n; i++)
+      iguais = fabs(a.v[i].ini - b.v[i].ini) <= 1e-6;
+    if (iguais) {
+      if (parou(&c)) { r.motivo = (AutoSyncMotivo)c.terminou; goto fim; }
+      r.estado = AUTOSYNC_ACCEPTED;
+      r.motivo = AUTOSYNC_OK;
+      r.mantida = 1;
+      r.trechos = 1;
+      r.regioes = cfg.modo == AUTOSYNC_THOROUGH ? 6 : 3;
+      r.casadas = a.n;
+      r.cobertura = r.confianca = 1;
+      goto fim;
+    }
+  }
   if(!bitsMontar(&rg,b.v,b.n,1,0,AS_GROSSO)||!bitsMontar(&rf,b.v,b.n,1,0,AS_FINO)){r.motivo=AUTOSYNC_MEMORY;goto fim;}
   /* 1. A transformacao global. */
   double escalas[12]={1,25/23.976,23.976/25,25/24.0,24/25.0,24/23.976,23.976/24};int ne=janela?1:7;

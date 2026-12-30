@@ -176,12 +176,53 @@ static void engineEstimado(void) {
   legenda_documento_liberar(ref); legenda_documento_liberar(ext); legenda_documento_liberar(outro);
 }
 
+// #1624: sem CueDuration a atividade fica quase continua e o pico perde
+// contraste, embora cada inicio seja exatamente o da legenda externa.
+static void iniciosDensos(void) {
+  enum { N = 1200 };
+  double ini[N], fim[N], estimado[N], t = 30;
+  unsigned s = 12345;
+  LegRefPonto pts[N];
+  LegRefFala *f = NULL;
+  int est = 0;
+  for (int i = 0; i < N; i++) {
+    ini[i] = t;
+    s = s * 1664525u + 1013904223u;
+    fim[i] = t + 0.65 + (s % 900) / 1000.0;
+    s = s * 1664525u + 1013904223u;
+    t = fim[i] + 0.10 + (s % 500) / 1000.0;
+    pts[i] = (LegRefPonto){ 0, 0, ini[i], 0 };
+  }
+  assert(legref_indice_linha(pts, N, LEGREF_IDX_TEXTO, 0, &f, &est, NULL) == N && est);
+  for (int i = 0; i < N; i++) estimado[i] = f[i].fim;
+  free(f);
+  LegendaDocumento *ref = doc(ini, estimado, N, 0, 0, LEGENDA_DOC_FIM_ESTIMADO);
+  LegendaDocumento *ext = doc(ini, fim, N, 0, 1, 0);
+  for (int modo = AUTOSYNC_QUICK; modo <= AUTOSYNC_THOROUGH; modo++) {
+    AutoSyncConfig cfg = autosync_config(modo);
+    AutoSyncResultado r = autosync_comparar(ext, ref, &cfg, NULL, NULL);
+    assert(r.estado == AUTOSYNC_ACCEPTED && r.mantida && r.offsetMs == 0);
+    assert(r.casadas == N && r.cobertura == 1 && r.tipo == AUTOSYNC_T_OFFSET);
+    casos++;
+  }
+  legenda_documento_liberar(ext);
+  // Mesma contagem e primeira metade, depois uma insercao de 15 segundos.
+  for (int i = N / 2; i < N; i++) { ini[i] += 15; fim[i] += 15; }
+  ext = doc(ini, fim, N, 0, 1, 0);
+  AutoSyncResultado corte = autosync_comparar(ext, ref, NULL, NULL, NULL);
+  assert(corte.estado != AUTOSYNC_ACCEPTED || corte.tipo == AUTOSYNC_T_TRECHOS);
+  casos++;
+  legenda_documento_liberar(ext);
+  legenda_documento_liberar(ref);
+}
+
 int main(void) {
   srtSemDuracao();
   assFiltro();
   pgsPares();
   cuesSemPosicao();
   engineEstimado();
+  iniciosDensos();
   // O modo so liga no .tpk 6+ (este binario e do host: desligado por padrao).
   assert(!legref_modo_indice_ativo());
   legref_modo_indice(1); assert(legref_modo_indice_ativo()); legref_modo_indice(0);
