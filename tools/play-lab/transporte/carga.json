@@ -1,0 +1,9 @@
+{
+  "vcpus_vm": 16,
+  "vcpus_afinidade": 2,
+  "ocupacao_vm_pct": 96.37,
+  "ocupacao_selecao_pct": 97.76,
+  "duracao_ms": 11175,
+  "cpu_usuario_ms": 6234,
+  "cpu_sistema_ms": 4572
+}

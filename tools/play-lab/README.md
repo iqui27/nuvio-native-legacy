@@ -83,7 +83,7 @@ python3 tools/play-lab/transport.py
 
 Requer Python 3.8+, Caddy 2 e curl. Compara seis GETs por versão usando conexões novas, em ordem alternada. Confere [versão negociada e tempo até o primeiro byte](https://curl.se/docs/manpage.html#-w), status 206 e conteúdo exato de 64 KiB. A autoridade TLS é temporária. [Caddy não instala a raiz](https://caddyserver.com/docs/caddyfile/options#skip-install-trust) e só o curl do teste a recebe.
 
-Com Caddy 2.11.9 e curl 8.14.1, HTTP/1.1 e HTTP/2 passaram. O curl local não anuncia HTTP/3. O script informa essa ausência e usa `--http3-only` onde o recurso existe. O loopback não permite concluir qual transporte é melhor no Wi-Fi da TV.
+Na primeira máquina, com Caddy 2.11.9 e curl 8.14.1, HTTP/1.1 e HTTP/2 passaram. Aquele curl não anunciava HTTP/3. Na IBM, o mesmo script confirmou também HTTP/3 com Caddy 2.6.2 e curl 8.24.0. A [comparação com reuso](transporte/README.md) verificou 2.160 faixas em duas rodadas. A [análise por caminho do player](../../docs/pesquisa/play-transporte-21.md) explica a diferença entre o ensaio local e a entrega de imagem na TV.
 
 ## Estimativa de vazão do servidor
 

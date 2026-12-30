@@ -22,6 +22,8 @@ conferir "$docs/tizen-controle/conferir.py"
 conferir "$docs/tizen-integracao/conferir.py"
 conferir "$docs/tizen-padrao/conferir.py"
 conferir "$lab/test_pares.py"
+conferir "$lab/transporte/conferir.py"
+conferir "$lab/transporte/test_transporte.py"
 conferir "$lab/faixas/conferir.py"
 conferir "$lab/reserva-4k/test_reserva.py"
 conferir tools/play-qoe/test_android_tv.py

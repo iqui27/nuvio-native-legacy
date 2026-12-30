@@ -320,6 +320,10 @@ A [extensão HLS](play-21-aparelhos/hls-relatorio.md) reproduziu uma consulta a 
 
 A falha sintética atingia a primeira sonda executada. Se o app muda a ordem, pode mudar qual fonte recebe a falha. Os resultados medem a política de escolha. Não estimam quantos cliques reais falhariam e não demonstram igualdade de bitrate, canais de áudio ou qualidade percebida.
 
+### Abertura e reutilização de conexão
+
+O [ensaio de transporte](play-transporte-21.md) validou 2.160 GETs com identificação de conexão, faixa exata e bytes conferidos na VM. Em HTTP/1.1, 2 e 3, reutilizar a conexão antecipou o primeiro byte em 720 dos 720 pares principais e a entrega completa em 703. Por condição, as medianas de economia até o primeiro byte foram de 4,22 a 5,01 ms. Os testes de 1 MiB nessa máquina favoreceram HTTP/2 sobre HTTP/3 nos 240 blocos comparáveis. A carga elevada da VM, o cliente e o servidor na mesma máquina e a ausência de perda imposta impedem transferir a ordem para a internet. A aplicação manteve os transportes atuais.
+
 ### Experimentos de transporte Android
 
 No [ensaio de transporte Android](../../tools/play-lab/promocao-android/latencia/README.md), A e B são leitores, e não os APKs A e B da TCL. Foram 288 observações na primeira série, 136 no [ensaio J](../../tools/play-lab/promocao-android/latencia/janela/README.md) e 160 no [ensaio K](../../tools/play-lab/promocao-android/latencia/alinhamento/README.md). Todas as variantes rodaram em JVM. Os atrasos e limites de vazão foram impostos no servidor local. As 584 observações incluem controles de erro intencionais.
