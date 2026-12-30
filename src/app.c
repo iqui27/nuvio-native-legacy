@@ -848,6 +848,13 @@ static FonteFalhaSessao *fonteFalha;
 static unsigned fonteFalhaLista;
 static int fonteFalhaEsperando, fonteFalhaN;
 static int fonteFalhaAutoHealMotivo;
+// O motivo 2 tambem vale para o prazo normal. So a troca antecipada
+// exige que a fonte que sobreviveu as sondas preserve a qualidade.
+static int fonteCurtaOrigem = -1;
+static unsigned fonteCurtaLista, fonteCurtaPedido;
+static int trocaCurtaPendente(void) {
+  return fonteCurtaOrigem >= 0 && fonteCurtaPedido == fontePedidoGeracao;
+}
 static int fonteFalhaManual = -1;
 static double fonteFalhaPos = -1.0;
 static int vodRenovou;
@@ -864,6 +871,7 @@ static int guiaVodIdx;   // o titulo que o Guia mandou tocar (V-19), mais abaixo
 static int tocarParteGuardada(void);   // partes.h, mais abaixo
 static int senseTentarAutoHeal(int motivo);
 static int senseTentarAutoHealEsgotamento(int estado, int motivo);
+static void senseEscalarErroVOD(int motivo);
 static void concluirProximaVOD(int resultado, int conferidas, unsigned lista);
 static void senseAvancarConserto(Uint32 agora);
 static void senseCancelarConserto(void);
@@ -1104,7 +1112,8 @@ static void *escolherProximaVOD(void *u) {
   FonteJob *job = u;
   debrid_contexto_entrar(&job->debrid);
   job->resultado = !fonteJobCancelado(job)
-      ? stream_verificar_proxima_vod_sessao(job->depoisDe, job->tentativas, &job->conferidas, job->sessaoPerfil) : -1;
+      ? stream_verificar_proxima_vod_sessao(job->depoisDe, job->tentativas, &job->conferidas,
+                                            job->sessaoPerfil, job->listaGeracao) : -1;
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
   return NULL;
@@ -1217,6 +1226,7 @@ static void limparFonteVOD(void) {
   fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fonteFalhaEsperando = fonteFalhaN = 0;
   fonteFalhaAutoHealMotivo = 0;
+  fonteCurtaOrigem = -1;
   fonteFalhaManual = -1;
   fonteFalhaPos = -1.0; fonteFalhaLista = 0;
   vodRenovou = 0; vodRenovandoDesde = 0;
@@ -1257,6 +1267,9 @@ static int iniciarFonteJob(int tipo, unsigned geracao, const char *id, int renov
   job->tentativas = fonteRestantes;
   job->conferidas = 0;
   job->listaGeracao = stream_lista_geracao();
+  // Um pedido que aguardou o slot continua pertencendo a lista de origem.
+  if ((tipo == FJOB_PROXIMA_VOD || tipo == FJOB_FALHA) && trocaCurtaPendente() &&
+      job->listaGeracao != fonteCurtaLista) return -1;
   job->sessaoPerfil = nv_perfil_sessao_ler();
   memset(&job->debrid, 0, sizeof job->debrid);
   debrid_contexto_capturar(&job->debrid);
@@ -1352,6 +1365,7 @@ static int iniciarPoliticaFonte(int preferida, int manual) {
   FonteFalhaConfig cfg;
   unsigned disponiveis = 0;
   fonteFalhaAutoHealMotivo = 0;
+  fonteCurtaOrigem = -1;
   fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   fontefalha_config(&cfg);
   for (int servico = 0; servico < DEBRID_N; servico++)
@@ -2917,6 +2931,21 @@ static int preparoEmCurso(const char *alvo, int lembrada);
 static void preparoVigiar(void);
 static void preparoInvalidar(void);
 
+// A primeira sonda pode falhar e deixar uma alternativa inferior. Valide
+// antes de publicar a URL e de novo se a lista mudar ate o consumo pela UI.
+static int trocaCurtaValida(int destino) {
+  return stream_atual() == fonteCurtaOrigem &&
+         stream_troca_sem_perda(fonteCurtaLista, fonteCurtaOrigem, destino);
+}
+static void recusarTrocaCurta(void) {
+  // Nao entregar uma falha curta a busca parcial, ao Sense ou a outra
+  // tentativa sem a restricao. A folha ja oferece a escolha explicita.
+  aguardandoFonte = 0;
+  fonteEscolhida = -1;
+  limparFonteVOD();
+  if ((player_aberto() || player_mini_ativo()) && !player_quer_sair()) senseEscalarErroVOD(2);
+}
+
 // Um unico worker pode existir. O fio de desenho so junta depois de DONE;
 // enquanto RUNNING, uma troca invalida por geracao e agenda o pedido seguinte.
 // Assim Xtream (sincrono) nao espera Stalker e addon nao reutiliza o handle.
@@ -2977,6 +3006,16 @@ static void processarFonteJob(void) {
   aplicar = geracao == fontePedidoGeracao &&
             geracao == atomic_load_explicit(&stalkerGeracao, memory_order_acquire);
   if (tipo == FJOB_PREPARO || tipo == FJOB_PREPARO_FALHA) aplicar = 0;
+  if (aplicar && aguardandoFonte == 2 && trocaCurtaPendente() &&
+      (tipo == FJOB_PROXIMA_VOD || tipo == FJOB_FALHA)) {
+    int espera = tipo == FJOB_FALHA && job->falhaEstado == FONTEFALHA_ESPERAR;
+    if (job->listaGeracao != fonteCurtaLista || fonteCurtaLista != stream_lista_geracao() ||
+        (!espera && !trocaCurtaValida(resultado))) {
+      fontefalha_sessao_liberar(job->falha); job->falha = NULL;
+      recusarTrocaCurta();
+      goto iniciarPendente;
+    }
+  }
   if (tipo == FJOB_RENOVAR_VOD) {
     if (aplicar && vodRenovandoDesde && aguardandoFonte == 2 &&
         player_aberto() && !player_quer_sair()) {
@@ -3010,7 +3049,8 @@ static void processarFonteJob(void) {
       if (!fonteFalhaEsperando) {
         int motivo = fonteFalhaAutoHealMotivo;
         fonteFalhaAutoHealMotivo = 0;
-        if (fonteEscolhida < 0)
+        if (fonteEscolhida < 0 && trocaCurtaPendente()) recusarTrocaCurta();
+        else if (fonteEscolhida < 0)
           (void)senseTentarAutoHealEsgotamento(job->falhaEstado, motivo);
       }
     } else if (geracao == fontePedidoGeracao &&
@@ -3095,6 +3135,7 @@ iniciarPendente:
     limparFontePendente();
     if (iniciarFonteJob(pTipo, pGeracao, pId, pRenovando) < 0) {
       if (pRenovando) stalkerRenovando = 0;
+      else if (trocaCurtaPendente()) recusarTrocaCurta();
       else fonteEscolhida = -1;
     }
   }
@@ -3977,7 +4018,7 @@ static void desfazerAntecipada(const char *porque) {
 }
 static void vigiarAntecipada(void) {
   int est = FA_NADA, i;
-  if (fonteFalha) return;
+  if (fonteFalha || trocaCurtaPendente()) return;
   if (aguardandoFonte != 2 || fonteEscolhida != -2 || player_id_canal()[0] ||
       !player_aberto() || player_quer_sair()) {
     if (antAberta >= 0 && aguardandoFonte != 2) antAberta = -1;
@@ -4006,6 +4047,8 @@ static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   unsigned geracao = novaGeracaoFonte();
   juntos_preferir_reserva();
   fonteFalhaAutoHealMotivo = motivo;
+  if (motivo != 2) fonteCurtaOrigem = -1;
+  fonteCurtaPedido = geracao;
   aguardandoFonte = 2;
   fontePedidoGeracao = geracao;
   fonteEscolhida = -2;
@@ -4013,12 +4056,14 @@ static int pedirProximaFonteVOD(int depoisDe, int motivo) {
   if (fonteFalha) {
     fonteFalhaEsperando = 0;
     if (pedirFonteJob(FJOB_FALHA, geracao, NULL, 0) >= 0) return 1;
+    if (trocaCurtaPendente()) { recusarTrocaCurta(); return 0; }
     aguardandoFonte = 0; limparFonteVOD(); player_erro_fonte(); return 0;
   }
   fonteDepoisDe = depoisDe;
   fonteRestantes = VOD_FONTE_MAX_TENTATIVAS - fonteVODTentativas;
   if (fonteRestantes < 1) fonteRestantes = 1;
   if (pedirFonteJob(FJOB_PROXIMA_VOD, geracao, NULL, 0) < 0) {
+    if (trocaCurtaPendente()) { recusarTrocaCurta(); return 0; }
     aguardandoFonte = 0;
     limparFonteVOD();
     player_erro_fonte();
@@ -4890,7 +4935,7 @@ static void vigiarPartes(void) {
 // manual pick.
 #define TB_REC_PRAZO_MS 12000u
 static void guardarPosicaoFonteFalha(void);
-static struct { int fase, manual, servico; Uint32 desde; double pos; } tbRec;
+static struct { int fase, manual, servico; unsigned pedido; Uint32 desde; double pos; } tbRec;
 static char tbTentados[8][700];
 static int tbTentadosN, tbRecForcarMotivo;
 static int tbRecuperarComecar(int manual, const char *porque) {
@@ -4909,20 +4954,33 @@ static int tbRecuperarComecar(int manual, const char *porque) {
   fflush(stdout);
   guardarPosicaoFonteFalha();
   tbRec.fase = 1; tbRec.manual = manual; tbRec.desde = SDL_GetTicks();
+  tbRec.pedido = atomic_load_explicit(&stalkerGeracao, memory_order_acquire);
   tbRec.pos = fonteFalhaPos > 1.0 ? fonteFalhaPos : -1.0;
   player_voltar_a_esperar();
   return 1;
 }
+static int origemCurtaMudou(void) {
+  return fonteCurtaOrigem >= 0 &&
+         (stream_atual() != fonteCurtaOrigem || stream_lista_geracao() != fonteCurtaLista);
+}
 static void vigiarTbRecuperar(void) {
   char url[4096], motivo[160] = "";
   int r, manual;
-  if (!player_aberto()) {
+  // Um link pode fechar e reabrir o player no mesmo quadro. O titulo novo
+  // nao herda a URL recuperada nem a falha pendente do pedido anterior.
+  if (!player_aberto() || ((tbRec.fase || tbRecForcarMotivo) &&
+      tbRec.pedido != atomic_load_explicit(&stalkerGeracao, memory_order_acquire))) {
     if (tbRec.fase) tbabrir_cancelar();
     tbRec.fase = 0; tbTentadosN = 0; tbRecForcarMotivo = 0;
     return;
   }
   if (!tbRec.fase) return;
   if (player_quer_sair() || player_id_canal()[0]) { tbabrir_cancelar(); tbRec.fase = 0; return; }
+  if (origemCurtaMudou()) {
+    tbabrir_cancelar(); tbRec.fase = 0;
+    recusarTrocaCurta();
+    return;
+  }
   r = tbabrir_resultado(url, sizeof url, motivo, sizeof motivo);
   // 12 s (owner 25/11: the 30 s of burn-in was for TorBox's transcoder; a
   // direct file needs none). Delete + add + the 3.5 s look + one fresh list
@@ -4942,6 +5000,7 @@ static void vigiarTbRecuperar(void) {
     fflush(stdout);
     if (tbRec.pos > 1.0) player_definir_retomada_fonte(tbRec.pos);
     video_definir_cabecalhos("");   // the add-on's headers are not the debrid CDN's
+    fonteCurtaOrigem = -1;
     definirFonteVOD(url);
     if (manual) fonteManualDesde = inicioPrazoFonte();
     else fonteVODDesde = inicioPrazoFonte();
@@ -4952,7 +5011,7 @@ static void vigiarTbRecuperar(void) {
   if (manual) {
     marcarFonteMorta(stream_atual());
     player_erro_fonte_motivo(i18n("A fonte não respondeu a tempo."), NULL);
-  } else tbRecForcarMotivo = 1;
+  } else tbRecForcarMotivo = fonteCurtaOrigem >= 0 ? 2 : 1;
 }
 
 // ESCOLHA MANUAL QUE NAO ABRE: prazo ate o primeiro quadro (fontevolta.h).
@@ -5011,7 +5070,6 @@ static void vigiarAberturaManual(void) {
 // dado chegando — e o curto so quando a proxima candidata nao e pior que esta
 // (nunca baixar a qualidade por pressa; sem proxima, 30 s).
 static int aberturaVencida(Uint32 desde) {
-  static int chaveAt = -1, chaveN = -1, chaveT = -1, semPerda;
   InicioAbertura g;
   int at;
   // Arquivo aberto pelas partes: o prazo e o delas (45 s, so erro, sem trocar
@@ -5024,13 +5082,8 @@ static int aberturaVencida(Uint32 desde) {
   // lenta ou que nao abre volta ao player da TV, video_dv_recuo_consumir).
   if (video_dv_ativo()) return 0;
   at = stream_atual();
-  if (at != chaveAt || stream_n() != chaveN || fonteVODTentativas != chaveT) {
-    chaveAt = at; chaveN = stream_n(); chaveT = fonteVODTentativas;
-    semPerda = (fonteFalha || fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS) && stream_proxima_sem_perda(at);
-  }
   memset(&g, 0, sizeof g);
   g.desdeMs = desde;
-  g.proximaSemPerda = semPerda;
   g.dadoChegando = video_pronto() || video_buffer_fim() > 0.5;
   const Stream *s = stream_item(at);
   g.pesado = s && (s->badges & (badges_bit("r-4k") | badges_bit("v-dv")));
@@ -5041,13 +5094,35 @@ static int aberturaVencida(Uint32 desde) {
   // Trilhas do player ja provam resposta antes do primeiro quadro (DV na TCL).
   g.dadoChegando |= video_n_audio() > 0 || video_n_legenda() > 0;
 #endif
-  unsigned prazo = inicio_abre_prazo_ms(&g);
   // Deixe a ponte entregar os dados iniciais antes de acionar o fallback.
   unsigned prazoSonda = (unsigned)stream_usenet_sonda_s(s) * 1000u;
+  if (desde <= prazoSonda || g.quadro) return 0;
+  if (desde <= INICIO_ABRE_COM_DADO_MS) {
+    if (g.dadoChegando || g.pesado || fonteFalhaManual >= 0 ||
+        (!fonteFalha && fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS)) return 0;
+    // Uma resposta positiva dispara a troca neste quadro. Memorize apenas
+    // a negativa e invalide-a inclusive em listas novas de tamanho igual.
+    static int ultima = -1, tentativas = -1, rotaAnterior;
+    static unsigned pedido, revisao;
+    static Uint32 abertura;
+    unsigned rev = stream_lista_revisao();
+    int rota = fonteFalha ? 1 + addons_busca_parcial() : 0;
+    if (ultima == at && tentativas == fonteVODTentativas && pedido == fontePedidoGeracao &&
+        revisao == rev && abertura == fonteVODDesde && rotaAnterior == rota) return 0;
+    g.proximaSemPerda = fonteFalha
+        ? stream_falha_proxima_sem_perda(fonteFalha, fonteFalhaLista, at)
+        : stream_proxima_sem_perda(at);
+    if (!g.proximaSemPerda) {
+      ultima = at; tentativas = fonteVODTentativas; pedido = fontePedidoGeracao;
+      revisao = rev; abertura = fonteVODDesde; rotaAnterior = rota;
+      return 0;
+    }
+  }
+  unsigned prazo = inicio_abre_prazo_ms(&g);
   if (prazo < prazoSonda) prazo = prazoSonda;
   if (desde <= prazo || !inicio_abre_vencida(&g)) return 0;
   printf("[fonte] sem sinal de abertura em %u ms (prazo %u ms%s)\n", (unsigned)desde,
-         prazo, semPerda ? ", proxima nao e pior" : "");
+         prazo, g.proximaSemPerda ? ", proxima nao e pior" : "");
   fflush(stdout);
   return 1;
 }
@@ -5379,7 +5454,8 @@ static void tentarProximaFonteVOD(void) {
                          stream_proxima_vod(stream_atual()) >= 0)) motivo = 4;
 #endif
   // The TorBox recovery gave up (vigiarTbRecuperar): the failure it held.
-  if (tbRecForcarMotivo) { motivo = tbRecForcarMotivo; tbRecForcarMotivo = 0; }
+  int aposRecuperacao = tbRecForcarMotivo;
+  if (aposRecuperacao) { motivo = aposRecuperacao; tbRecForcarMotivo = 0; }
   if (!motivo) return;
   // Vai tocar (4.2): o registro anonimo desta falha, antes de o pipeline parar.
   { int dec = 0;
@@ -5399,7 +5475,16 @@ static void tentarProximaFonteVOD(void) {
   }
 
   atual = stream_atual();
-  if ((motivo == 1 || motivo == 2) &&
+  // Uma recuperacao do mesmo arquivo pode durar mais 12 s. O pedido
+  // original conserva sua lista e a restricao mesmo se cruzar os 30 s.
+  if (!aposRecuperacao) {
+    fonteCurtaOrigem = motivo == 2 && desde <= INICIO_ABRE_COM_DADO_MS ? atual : -1;
+    if (fonteCurtaOrigem >= 0) fonteCurtaLista = stream_lista_geracao();
+  } else if (origemCurtaMudou()) {
+    recusarTrocaCurta();
+    return;
+  }
+  if (!aposRecuperacao && (motivo == 1 || motivo == 2) &&
       tbRecuperarComecar(0, motivo == 2 ? "opening deadline" : video_erro_texto()[0] ? video_erro_texto() : "player error"))
     return;
   if (motivo == 1 && iniciarPreparoVOD(atual, err)) return;
@@ -5446,6 +5531,7 @@ static void tentarProximaFonteVOD(void) {
   }
   if (fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS ||
       stream_proxima_vod(atual) < 0) {
+    if (fonteCurtaOrigem >= 0) { recusarTrocaCurta(); return; }
     if (senseTentarAutoHeal(motivo)) return;
     printf("[fonte] automatico VOD sem proxima candidata (motivo=%d, %d de %d)\n",
            motivo, fonteVODTentativas, VOD_FONTE_MAX_TENTATIVAS);
@@ -12716,6 +12802,10 @@ void app_atualizar(float dt, Uint32 agora) {
     if (pedirFonteJob(FJOB_FALHA, fontePedidoGeracao, NULL, 0) < 0) fonteEscolhida = -1;
   }
   vigiarAntecipada();
+  if (aguardandoFonte == 2 && fonteEscolhida != -2 && trocaCurtaPendente()) {
+    if (!trocaCurtaValida(fonteEscolhida)) recusarTrocaCurta();
+    else fonteCurtaOrigem = -1;
+  }
   if (aguardandoFonte == 2 && fonteEscolhida != -2) {
     int eraNextManual = (fonteNextManualIdx >= 0);
     fonteNextManualIdx = -1;

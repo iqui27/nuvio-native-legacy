@@ -337,10 +337,12 @@ float stream_selos_medidos(const char *texto, float x, float y, float maxW, floa
 int  stream_automatico(void);
 // Primeira candidata da MESMA fila usada pelo Play, sem conferir URLs.
 int  stream_play_candidata(void);
-// A candidata que o automatico usaria se `atual` falhar (e nao esta excluida)
-// existe e NAO e pior que ela: mesma resolucao ou maior, Dolby Vision igual ou
-// melhor. 0 = nao ha proxima, ou a proxima baixaria a qualidade (#202).
+// Previsoes do prazo curto (#202), sem sonda ou consumo da sessao. A fila
+// comum segue a ordem da lista. A politica usa a sessao e as cotas reais.
 int  stream_proxima_sem_perda(int atual);
+int  stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned lista, int atual);
+// Revalidar apos a sonda. A candidata que respondeu pode ser outra.
+int  stream_troca_sem_perda(unsigned lista, int atual, int destino);
 // Primeira VOD nao tentada na ordem do addon, inclusive antes da atual.
 // Pula a atual e as ja falhadas; leitura protegida contra troca de lista.
 int  stream_proxima_vod(int atual);
@@ -639,7 +641,9 @@ int  stream_escolher_indice(int indice);
 
 // Captured at dispatch, so a delayed worker cannot adopt another profile's list.
 int stream_canal_primeira_viva_sessao(int tentativas, uint64_t sessao);
-int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas, uint64_t sessao);
+// Capture a geracao da lista junto com a sessao, antes de enfileirar a sonda.
+int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas,
+                                       uint64_t sessao, unsigned geracao);
 // Retrato resumido para o diagnostico do Farol (src/farol.c, sem SDL).
 // Qualquer ponteiro NULL e ignorado; campos desconhecidos ficam em -1.
 void stream_farol_fatos(int *fonteDv, int *fonteHdr, int *fonteGBx10,
