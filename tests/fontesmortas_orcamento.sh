@@ -47,3 +47,9 @@ for prazo in curto normal; do
   "$dir/teste" "$prazo-entrega"
   "$dir/teste" "$prazo-marco"
 done
+for motivo in token perfil abrindo; do
+  "$dir/teste" "antecipada-$motivo"
+done
+for motivo in mesma perfil marco; do
+  "$dir/teste" "next-lista-$motivo"
+done

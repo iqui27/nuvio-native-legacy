@@ -54,7 +54,8 @@ void memlog_devolver(void) {}
 int video_falhou(void) { return 0; }
 int video_pronto(void) { return 0; }
 int player_carregando(void) { return 1; }
-int video_fonte_tocou(void) { return 0; }
+static int antecipadaTocou, mudouIdentidade, paradas;
+int video_fonte_tocou(void) { return antecipadaTocou; }
 int video_dv_ativo(void) { return 0; }
 double video_buffer_fim(void) { return 0; }
 int video_tocando(void) { return 0; }
@@ -134,12 +135,14 @@ static int metadados;
 void video_definir_dv(int d) { (void)d; metadados++; }
 void video_definir_cabecalhos(const char *c) { (void)c; metadados++; }
 void video_definir_mp4(int m) { (void)m; metadados++; }
-static int vencerDuranteEntrega;
+static int vencerDuranteEntrega, testarListaNext;
 void marco(const char *s) {
-  if (vencerDuranteEntrega && !strcmp(s, "fonte escolhida")) {
+  if (vencerDuranteEntrega &&
+      !strcmp(s, testarListaNext ? "nenhuma fonte serve" : "fonte escolhida")) {
     // O registro real pode aguardar o mutex ou a gravacao do arquivo.
     vencerDuranteEntrega = 0;
-    perfis_invalidar_token();
+    if (mudouIdentidade) perfis_invalidar_sessao();
+    else perfis_invalidar_token();
   }
 }
 const char *i18n(const char *s) { return s; }
@@ -172,7 +175,7 @@ int stalker_resolver(const char *s, char *u, unsigned n) { (void)s; (void)u; (vo
 int player_indice(void) { return -1; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int detail_indice(void) { return -1; }
-void player_voltar_a_esperar(void) { }
+void player_voltar_a_esperar(void) { paradas++; }
 PlrRecuperacao player_recuperacao_automatica(void) { return (PlrRecuperacao){0}; }
 void player_recuperacao_restaurar(PlrRecuperacao estado) { (void)estado; }
 // 98a847766 (26/10): fontes esgotadas num VOD abrem a folha para a pessoa escolher.
@@ -385,7 +388,56 @@ static void trocaCurta(const char *caso) {
   printf("fontesmortas: PASS (prazo de abertura, %s)\n", caso);
 }
 
+static void antecipadaNoMarco(const char *caso) {
+  prepararOrcamento(1);
+  stream_definir_atual(0);
+  antAberta = fonteEscolhida = 0;
+  antIdentidade = perfis_identidade_geracao();
+  fa_publicar(fa_nova_rodada(), 0, stream_lista_geracao());
+  fonteRespostaOrigem = origemPedidoFonte();
+  aguardandoFonte = 2;
+  fonteVODDesde = agora;
+  temRespostaVOD = fonteVODAutomatica = fonteVODTentativas = 1;
+  antecipadaTocou = strcmp(caso, "antecipada-abrindo") != 0;
+  mudouIdentidade = !strcmp(caso, "antecipada-perfil");
+  int manter = antecipadaTocou && !mudouIdentidade;
+  vencerDuranteEntrega = 1;
+  consumirFonte();
+  assert(!vencerDuranteEntrega && !aguardandoFonte && antAberta == -1);
+  assert(!entregas && !metadados && !folhaAberta && !fioFonteVivo);
+  assert(paradas == !manter && erros == !manter);
+  assert(fonteVODAutomatica == manter && fonteVODTentativas == manter);
+  stream_definir_lista(NULL, 0);
+  printf("fontesmortas: PASS (%s)\n", caso);
+}
+
+// Simula a recusa de um Next pendente no despacho e usa o consumidor real.
+static void nextLista(const char *caso) {
+  prepararOrcamento(1);
+  OrigemPedidoFonte origem = origemPedidoFonte();
+  prepararOrcamento(1);
+  assert(origem.lista != stream_lista_geracao());
+  stream_definir_atual(0);
+  fonteNextManualIdx = 1;
+  aguardandoFonte = 2;
+  fonteEscolhida = -2;
+  assert(!validarOrigemVOD(origem));
+  assert(fonteEscolhida == -1 && aguardandoFonte == 2 && !folhaAberta);
+  int mesma = !strcmp(caso, "next-lista-mesma");
+  if (!strcmp(caso, "next-lista-perfil")) perfis_invalidar_sessao();
+  else if (!mesma) testarListaNext = mudouIdentidade = vencerDuranteEntrega = 1;
+  consumirFonte(); consumirFonte();
+  assert(!vencerDuranteEntrega && !aguardandoFonte && fonteNextManualIdx == -1);
+  assert(!fioFonteVivo && !fontePendenteTipo && !entregas && !metadados && !totalSondas());
+  assert(folhaAberta == mesma && erros == !mesma);
+  assert(mesma || (falhaVODOrientada && stream_atual() == 0));
+  stream_definir_lista(NULL, 0);
+  printf("fontesmortas: PASS (%s)\n", caso);
+}
+
 int main(int argc, char **argv) {
+  if (argc > 1 && !strncmp(argv[1], "next-lista-", 11)) { nextLista(argv[1]); return 0; }
+  if (argc > 1 && !strncmp(argv[1], "antecipada-", 11)) { antecipadaNoMarco(argv[1]); return 0; }
   assert(!fontefalha_ativa());
   if (argc > 1 && strcmp(argv[1], "sucesso")) { trocaCurta(argv[1]); return 0; }
   int sucesso = argc > 1;

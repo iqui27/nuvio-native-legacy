@@ -870,9 +870,12 @@ static double vodRenovarPos;
 // do veredito da conferencia (-1 = nenhuma) e o que valia antes de abrir, para
 // desfazer sem perder a conta das tentativas.
 static int    antAberta = -1;
+static uint64_t antIdentidade;
 static int    antPreAuto, antPreTent;
 static Uint32 antPreDesde;
 static void limparFonteVOD(void);
+static void encerrarPedidoVencido(void);
+static void desfazerAntecipada(const char *porque);
 static int guiaVodIdx;   // o titulo que o Guia mandou tocar (V-19), mais abaixo
 static int tocarParteGuardada(void);   // partes.h, mais abaixo
 static int senseTentarAutoHeal(int motivo);
@@ -1091,7 +1094,8 @@ static void *escolherFonte(void *u) {
   // devolvia "nenhuma fonte serve" com fontes boas logo adiante. Sao 8 NO
   // MAXIMO e uma por vez, parando na primeira que serve; com "Primeira da
   // lista" streams.c reduz para 1 (issue #130).
-  job->resultado = nv_perfil_sessao_atual(job->sessaoPerfil)
+  job->resultado = nv_perfil_sessao_atual(job->sessaoPerfil) &&
+      job->listaGeracao == stream_lista_geracao()
       ? stream_primeira_boa_sessao(8, job->sessaoPerfil) : -1;
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
@@ -1100,7 +1104,8 @@ static void *escolherFonte(void *u) {
 static void *escolherFonteNextManual(void *u) {
   FonteJob *job = u;
   debrid_contexto_entrar(&job->debrid);
-  job->resultado = nv_perfil_sessao_atual(job->sessaoPerfil)
+  job->resultado = nv_perfil_sessao_atual(job->sessaoPerfil) &&
+      job->listaGeracao == stream_lista_geracao()
       ? stream_verificar_indice_sessao(job->escolhida, job->sessaoPerfil) : -1;
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
@@ -1261,6 +1266,9 @@ static void limparFonteVOD(void) {
 static int jobDeTrocaVOD(int tipo) {
   return tipo == FJOB_FALHA || tipo == FJOB_PROXIMA_VOD;
 }
+static int jobDeEntradaVOD(int tipo) {
+  return tipo == FJOB_ADDON || tipo == FJOB_NEXT_MANUAL;
+}
 static OrigemPedidoFonte origemPedidoFonte(void) {
   return (OrigemPedidoFonte){nv_perfil_sessao_ler(), stream_lista_geracao()};
 }
@@ -1380,7 +1388,13 @@ static int pedirFonteJobNaOrigem(int tipo, unsigned geracao, const char *id, int
   return 0;
 }
 static int pedirFonteJob(int tipo, unsigned geracao, const char *id, int renovando) {
-  return pedirFonteJobNaOrigem(tipo, geracao, id, renovando, origemPedidoFonte());
+  OrigemPedidoFonte origem = origemPedidoFonte();
+  int r = pedirFonteJobNaOrigem(tipo, geracao, id, renovando, origem);
+  // FJOB_FALHA tambem inicia a reproducao com politica ativa, antes de qualquer troca.
+  if (r < 0 && (jobDeEntradaVOD(tipo) || tipo == FJOB_FALHA) &&
+      !nv_perfil_sessao_atual(origem.perfil))
+    encerrarPedidoVencido();
+  return r;
 }
 static int iniciarPoliticaFonte(int preferida, int manual) {
   FonteFalhaConfig cfg;
@@ -1395,6 +1409,15 @@ static int iniciarPoliticaFonte(int preferida, int manual) {
   fonteFalhaLista = stream_lista_geracao(); fonteFalhaPos = -1.0;
   fonteFalhaEsperando = 0; fonteFalhaManual = manual ? preferida : -1;
   return fonteFalha != NULL;
+}
+static void iniciarPoliticaAutomatica(int lembrada, unsigned geracao) {
+  preparoEspera = 0;
+  if (iniciarPoliticaFonte(lembrada, 0) && pedirFonteJob(FJOB_FALHA, geracao, NULL, 0) >= 0)
+    return;
+  int avisar = aguardandoFonte == 2;
+  aguardandoFonte = 0;
+  limparFonteVOD();
+  if (avisar) player_erro_fonte();
 }
 // A escolha manual abre com a politica armada quando fontefalha_ativa():
 // a URL resolvida pela folha entra na sessao como primeira tentativa e a
@@ -2985,6 +3008,7 @@ static void recusarTrocaCurta(void) {
 static void encerrarPedidoVencido(void) {
   aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = 0;
   temRespostaVOD = 0;
+  fonteNextManualIdx = -1;
   fonteEscolhida = -1;
   fonteVODAutomatica = 0;
   fonteVODDesde = fonteManualDesde = 0;
@@ -3000,7 +3024,14 @@ static void encerrarPedidoVencido(void) {
 static int validarOrigemVOD(OrigemPedidoFonte origem) {
   if (!nv_perfil_sessao_atual(origem.perfil)) encerrarPedidoVencido();
   else if (origem.lista == stream_lista_geracao()) return 1;
-  else if (trocaCurtaPendente()) recusarTrocaCurta();
+  else if (fonteNextManualIdx >= 0) {
+    // Next manual sem correspondencia segue para a folha, nunca para outra URL.
+    fonteEscolhida = -1;
+    aguardandoFonte = 2;
+    // So a folha passa para a nova lista. Revalidar a sessao ate o consumo.
+    fonteRespostaOrigem = (OrigemPedidoFonte){origem.perfil, stream_lista_geracao()};
+    temRespostaVOD = 1;
+  } else if (trocaCurtaPendente()) recusarTrocaCurta();
   else encerrarPedidoVencido();
   return 0;
 }
@@ -3018,19 +3049,48 @@ static int descartarFonteJobVencido(FonteJob *job) {
   if (nv_perfil_sessao_atual(job->sessaoPerfil)) return 0;
   // A sessao pode vencer com o player aberto. Se ha um sucessor, so
   // ele decide o destino da espera depois de liberar o slot antigo.
-  if (jobDeTrocaVOD(job->tipo) && aguardandoFonte == 2 && fonteEscolhida == -2 &&
+  if ((jobDeTrocaVOD(job->tipo) || jobDeEntradaVOD(job->tipo)) &&
+      aguardandoFonte == 2 && fonteEscolhida == -2 &&
       job->geracao == fontePedidoGeracao &&
       job->geracao == atomic_load_explicit(&stalkerGeracao, memory_order_acquire) &&
-      (!fontePendenteTipo || fontePendenteGeracao != job->geracao))
-    encerrarPedidoVencido();
+      (!fontePendenteTipo || fontePendenteGeracao != job->geracao)) {
+    if (job->tipo == FJOB_ADDON && antAberta >= 0) {
+      // A UI decide se ainda ha um video real em curso, sem adotar o resultado.
+      fonteRespostaOrigem = (OrigemPedidoFonte){job->sessaoPerfil, job->listaGeracao};
+      temRespostaVOD = 1;
+      fonteEscolhida = -1;
+    } else encerrarPedidoVencido();
+  }
   fontefalha_sessao_liberar(job->falha); job->falha = NULL;
   addons_consulta_liberar(job->consulta); job->consulta = NULL;
   free(job->fontesVariantes); job->fontesVariantes = NULL;
   return 1;
 }
+static int validarOrigemEntregaVOD(void) {
+  if (!temRespostaVOD) return 1;
+  if (antAberta >= 0 &&
+      (!nv_perfil_sessao_atual(fonteRespostaOrigem.perfil) ||
+       fonteRespostaOrigem.lista != stream_lista_geracao())) {
+    // Uma renovacao de token nao interrompe a mesma fonte que ja tocou.
+    // Nao reabrir, cobrar outra tentativa nem adotar a URL da resposta.
+    int estado;
+    unsigned lista;
+    if (player_aberto() && !player_quer_sair() && stream_atual() == antAberta &&
+        fonteRespostaOrigem.lista == stream_lista_geracao() &&
+        fa_ver(&estado, &lista) == antAberta && lista == fonteRespostaOrigem.lista &&
+        estado != FA_RUIM && video_fonte_tocou() && !video_falhou() && !player_fonte_falhou() &&
+        perfis_identidade_atual(antIdentidade)) {
+      fonteEscolhida = antAberta;
+      antAberta = -1;
+      aguardandoFonte = temRespostaVOD = 0;
+      return 0;
+    }
+    desfazerAntecipada("pedido vencido");
+  }
+  return validarOrigemVOD(fonteRespostaOrigem);
+}
 static void validarEntregaVOD(void) {
-  if (aguardandoFonte != 2 || fonteEscolhida == -2) return;
-  if (temRespostaVOD && !validarOrigemVOD(fonteRespostaOrigem)) return;
+  if (aguardandoFonte != 2 || fonteEscolhida == -2 || !validarOrigemEntregaVOD()) return;
   if (trocaCurtaPendente()) {
     int compativel = trocaCurtaValida(fonteEscolhida);
     if (temRespostaVOD && !validarOrigemVOD(fonteRespostaOrigem)) return;
@@ -3095,11 +3155,13 @@ static void processarFonteJob(void) {
   aplicar = geracao == fontePedidoGeracao &&
             geracao == atomic_load_explicit(&stalkerGeracao, memory_order_acquire);
   if (tipo == FJOB_PREPARO || tipo == FJOB_PREPARO_FALHA) aplicar = 0;
-  if (aplicar && aguardandoFonte == 2 && jobDeTrocaVOD(tipo)) {
+  if (jobDeEntradaVOD(tipo) && fontePendenteTipo && fontePendenteGeracao == geracao)
+    aplicar = 0;
+  if (aplicar && aguardandoFonte == 2 && (jobDeTrocaVOD(tipo) || jobDeEntradaVOD(tipo))) {
     temRespostaVOD = 1;
     fonteRespostaOrigem = (OrigemPedidoFonte){job->sessaoPerfil, job->listaGeracao};
     int espera = tipo == FJOB_FALHA && job->falhaEstado == FONTEFALHA_ESPERAR;
-    int recusar = trocaCurtaPendente() &&
+    int recusar = jobDeTrocaVOD(tipo) && trocaCurtaPendente() &&
         (job->listaGeracao != fonteCurtaLista || fonteCurtaLista != stream_lista_geracao() ||
          (!espera && !trocaCurtaValida(resultado)));
     if (descartarFonteJobVencido(job)) goto iniciarPendente;
@@ -3226,14 +3288,16 @@ iniciarPendente:
       fontePendenteGeracao == atomic_load_explicit(&stalkerGeracao, memory_order_acquire)) {
     int pTipo = fontePendenteTipo, pRenovando = fontePendenteRenovando;
     unsigned pGeracao = fontePendenteGeracao;
-    int trocaVOD = jobDeTrocaVOD(pTipo);
-    OrigemPedidoFonte origem = trocaVOD ? fontePendenteOrigem : origemPedidoFonte();
+    int origemVOD = jobDeTrocaVOD(pTipo) || jobDeEntradaVOD(pTipo);
+    OrigemPedidoFonte origem = origemVOD ? fontePendenteOrigem : origemPedidoFonte();
     char pId[80];
     snprintf(pId, sizeof pId, "%s", fontePendenteId);
     limparFontePendente();
-    if (trocaVOD && !validarOrigemVOD(origem)) return;
+    if (origemVOD && !validarOrigemVOD(origem)) return;
+    // O worker anterior pode ter publicado depois que o sucessor entrou na fila.
+    if (pTipo == FJOB_ADDON) fa_nova_rodada();
     if (iniciarFonteJob(pTipo, pGeracao, pId, pRenovando, origem) < 0) {
-      if (trocaVOD && !validarOrigemVOD(origem)) return;
+      if (origemVOD && !validarOrigemVOD(origem)) return;
       if (pRenovando) stalkerRenovando = 0;
       else if (trocaCurtaPendente()) recusarTrocaCurta();
       else fonteEscolhida = -1;
@@ -3244,8 +3308,10 @@ static void cancelarFonteSeSaiu(void) {
   // Voltar pode chegar antes de o worker iniciar ou depois de ele publicar
   // DONE. Invalide a troca desta sessao nos dois casos, sem cancelar o PiP.
   int proximaVOD = aguardandoFonte == 2 &&
-      ((fioFonteVivo && fonteJob.tipo == FJOB_PROXIMA_VOD && fonteJob.geracao == fontePedidoGeracao) ||
-       fontePendenteTipo == FJOB_PROXIMA_VOD);
+      (temRespostaVOD ||
+       (fioFonteVivo && (fonteJob.tipo == FJOB_PROXIMA_VOD || jobDeEntradaVOD(fonteJob.tipo)) &&
+        fonteJob.geracao == fontePedidoGeracao) ||
+       fontePendenteTipo == FJOB_PROXIMA_VOD || jobDeEntradaVOD(fontePendenteTipo));
   // O link expirado tambem pode ser renovado sem politica de provedores.
   // Ao sair, o prazo dessa consulta nao pode sobreviver a reproducao.
   int recuperandoVOD = fonteFalha || proximaVOD || vodRenovandoDesde;
@@ -4092,11 +4158,16 @@ static void aquecerQuandoChegarem(void) {
 static void abrirAntecipada(int i) {
   const Stream *s = stream_item(i);
   if (!s || !s->url[0]) return;
-  antPreAuto = fonteVODAutomatica; antPreTent = fonteVODTentativas; antPreDesde = fonteVODDesde;
-  antAberta = i;
   printf("[fonte] tocando enquanto confere: \"%s\" (%d)\n", s->rotulo, i);
   fflush(stdout);
   marco("fonte: tocando enquanto confere");
+  uint64_t identidade = perfis_identidade_geracao();
+  if (fioFonteVivo && fonteJob.tipo == FJOB_ADDON &&
+      (fonteJob.geracao != fontePedidoGeracao || fonteJobCancelado(&fonteJob) ||
+       fonteJob.listaGeracao != stream_lista_geracao())) return;
+  antPreAuto = fonteVODAutomatica; antPreTent = fonteVODTentativas; antPreDesde = fonteVODDesde;
+  antAberta = i;
+  antIdentidade = identidade;
   stream_definir_atual(i);
   video_definir_dv(s->dolbyVision);
   video_definir_cabecalhos(s->cabecalhos);
@@ -4126,6 +4197,8 @@ static void vigiarAntecipada(void) {
     if (antAberta >= 0 && aguardandoFonte != 2) antAberta = -1;
     return;
   }
+  // A publicacao anterior nunca autoriza um Next manual ou um sucessor na fila.
+  if (fonteNextManualIdx >= 0 || fontePendenteTipo) return;
   i = stream_antecipada(&est);
   switch (fa_acao(antAberta, i, est, video_falhou() || player_fonte_falhou())) {
     case FA_ACAO_ABRIR: abrirAntecipada(i); break;
@@ -10714,6 +10787,7 @@ static int iniciarEscolhaManualNext(unsigned geracao, int nextCorrespondente) {
     preparoEspera = 0;
     fonteNextManualIdx = nextCorrespondente;
     if (pedirFonteJob(FJOB_NEXT_MANUAL, geracao, NULL, 0) >= 0) return 1;
+    if (!aguardandoFonte) return 0;
     fonteNextManualIdx = -1;
   }
   aguardandoFonte = 0;
@@ -12901,13 +12975,12 @@ void app_atualizar(float dt, Uint32 agora) {
           // O mesmo worker termina a escolha para este Play; nenhuma outra
           // politica ou conferencia e posta na fila enquanto ele resolve.
         } else if (fontefalha_ativa()) {
-          preparoEspera = 0;
-          if (!iniciarPoliticaFonte(lembrada, 0) || pedirFonteJob(FJOB_FALHA, geracao, NULL, 0) < 0) {
-            aguardandoFonte = 0; limparFonteVOD(); player_erro_fonte();
-          }
+          iniciarPoliticaAutomatica(lembrada, geracao);
         } else {
           preparoEspera = 0;
-          if (pedirFonteJob(FJOB_ADDON, geracao, NULL, 0) < 0) { aguardandoFonte = 0; player_erro_fonte(); }
+          if (pedirFonteJob(FJOB_ADDON, geracao, NULL, 0) < 0 && aguardandoFonte == 2) {
+            aguardandoFonte = 0; player_erro_fonte();
+          }
         }
       }
     }
@@ -12922,7 +12995,6 @@ void app_atualizar(float dt, Uint32 agora) {
     // O player ja esta tocando a escolhida (aberta antes do veredito)?
     int jaTocando = fa_ja_tocando(antAberta, fonteEscolhida) && s != NULL;
     if (antAberta >= 0 && !jaTocando) desfazerAntecipada("outra fonte foi a escolhida");
-    antAberta = -1;
     aguardandoFonte = 0;
     printf("automatico (verificado): %s\n", s ? s->rotulo : "(nenhuma fonte serve)");
     { int esperarMais = !s && !player_id_canal()[0] && !ajustes_fonte_primeira() &&
@@ -12936,7 +13008,8 @@ void app_atualizar(float dt, Uint32 agora) {
       if (debrid_recusa(rec, sizeof rec)) printf("[fonte] o debrid recusou (%s)\n", rec); }
     // O marco pode esperar pelo disco. Revalidar antes de trocar o indice,
     // publicar os cabecalhos ou retomar a busca no perfil que ficou ativo.
-    int pedidoValido = !temRespostaVOD || validarOrigemVOD(fonteRespostaOrigem);
+    int pedidoValido = validarOrigemEntregaVOD();
+    antAberta = -1;
     // NENHUMA DAS QUE JA CHEGARAM SERVE, MAS A BUSCA AINDA ESTA NO AR (#221):
     // nao e "nenhuma fonte serve" — e esperar os addons que faltam. As que
     // falharam ja sairam da fila (stream_automatico_excluir); a proxima

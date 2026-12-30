@@ -33,8 +33,17 @@ int tbabrir_resultado(char *url, unsigned n, char *motivo, unsigned mn) {
 }
 void tbabrir_cancelar(void) { assert(recuperarInicial); cancelamentosRec++; }
 #ifndef I613_APP  // i613.c verifica os argumentos da renovacao Android.
-void tbabrir_procurar_cedo(const Stream *s, const char *porque) { foraDoCenario(__func__); }
-void audioesc_fonte_binge(const char *grupo) { assert(recuperarInicial); }
+void tbabrir_procurar_cedo(const Stream *s, const char *porque) {
+  if (entradaTeste != FJOB_ADDON) foraDoCenario(__func__);
+  assert(antAberta == 0 && s == &fontes[0] && !strcmp(porque, "Play"));
+}
+void audioesc_fonte_binge(const char *grupo) {
+  if (entradaTeste == FJOB_ADDON) {
+    assert(antAberta == 0 && grupo && !*grupo);
+    return;
+  }
+  assert(recuperarInicial);
+}
 #endif
 double video_pos_amostra(Uint64 *ticksDaAmostra) { if (ticksDaAmostra) *ticksDaAmostra = agora; return posicao; }
 int video_tocando(void) { return pronto && !falhou; }
@@ -100,10 +109,30 @@ void stream_folha_contexto(const char *texto) {
 void stream_folha_item(int indice) { assert(esperarFolha && indice == -1); }
 void stream_folha_marca(unsigned marca) { assert(esperarFolha && marca); }
 void stream_folha_nome(const char *nome) { assert(esperarFolha && nome); }
-void stream_preferir(int indice) { foraDoCenario(__func__); }
-int stream_verificar_indice_sessao(int indice, uint64_t sessao) { foraDoCenario(__func__); }
+void stream_preferir(int indice) {
+  if (entradaTeste != FJOB_NEXT_MANUAL) foraDoCenario(__func__);
+  assert(esperarFolha && indice == -1);
+}
+int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
+  if (entradaTeste != FJOB_NEXT_MANUAL) foraDoCenario(__func__);
+  assert(indice == 1 && perfis_sessao_atual(sessao) && fonteJob.listaGeracao == lista);
+  return indice;
+}
 void tbabrir_chave(char *out, unsigned n, const char *url, const char *hash, const char *arquivo, uint64_t bytes) {
   assert(recuperarInicial); snprintf(out, n, "recuperar-teste");
 }
-void video_definir_dv(int dv) { foraDoCenario(__func__); }
+void video_definir_dv(int dv) { assert(entradaTeste == FJOB_ADDON); }
+#ifndef I613_APP
+int stream_antecipada(int *estado) {
+  unsigned geracao;
+  int indice = fa_ver(estado, &geracao);
+  if (geracao == lista) return indice;
+  *estado = FA_NADA;
+  return -1;
+}
+int fontepref_escolher_manual(const char *id) { foraDoCenario(__func__); }
+int g5ui_fontes_vod_atual(void) { foraDoCenario(__func__); }
+int stream_e_mp4(const Stream *s) { assert(entradaTeste == FJOB_ADDON); return 1; }
+void video_definir_mp4(int mp4) { assert(entradaTeste == FJOB_ADDON); }
+#endif
 #pragma GCC diagnostic pop
