@@ -407,6 +407,10 @@ Antes de encerrar qualquer sessão, preencher aqui ou na PR correspondente:
 
 Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija este arquivo.
 
+## Estado verificado em 2026-12-30 21:06 UTC
+
+- Branch `cursor/recomeco-progresso-d67b`, PR [#1656](https://github.com/iqui27/nuvio-native-legacy/pull/1656), correção `3110a935c` sobre `13dcd4b18`, depois merge de `origin/integracao/2.1` `237a3c02c` (só `docs/STATUS-2.1.md`). Dois P2 em `src/player.c`: seek recusado aos 40 s com 4800 s no arquivo de partes; reassistida com Start over e checkpoint/Trakt em 3% tendo 60% salvo. `tests/player_recomeco_progresso.sh` falhou antes (`pontoArquivo` 4800 s; rewatch isolado `nTrakt==1` com parcial 60% ainda guardado na saída) e passou depois, inclusive Start over confirmado e `player_do_inicio` legado. Portable local `PASS=36 WARN=0 SKIP=0 FAIL=0`. macOS: `FAIL=2` pré-existentes (`ajustes_tri_blades` e `player_visto_trailer` linha 588, iguais na base). Sobreposição com [#1654](https://github.com/iqui27/nuvio-native-legacy/pull/1654) no mesmo `src/player.c` — não mergear as duas sem conciliar. Sem merge, sem deploy, sem validação física.
+
 ## Estado verificado em 2026-12-30 21:00 UTC
 
 - `origin/integracao/2.1`: **`13dcd4b18`**. Entraram depois do estado anterior: [#1634](https://github.com/iqui27/nuvio-native-legacy/pull/1634) (kit release), [#1637](https://github.com/iqui27/nuvio-native-legacy/pull/1637) (macOS embutidas), [#1641](https://github.com/iqui27/nuvio-native-legacy/pull/1641)/[#1642](https://github.com/iqui27/nuvio-native-legacy/pull/1642) (AutoSync — corrigidas na revisão adversarial), [#1638](https://github.com/iqui27/nuvio-native-legacy/pull/1638) (#845 atraso de áudio, P1+P2 corrigidos), [#1640](https://github.com/iqui27/nuvio-native-legacy/pull/1640) (letreiros com palavra inteira + compostos). Gates portáteis PASS=34/0/0/0 em cada head intermediário.
