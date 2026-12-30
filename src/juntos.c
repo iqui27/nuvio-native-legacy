@@ -53,14 +53,24 @@
 
 // ---- o fio de rede ---------------------------------------------------------------------
 typedef enum { OP_CRIAR = 1, OP_ENTRAR, OP_CONVITES, OP_RECUSAR, OP_FIM, OP_SILENCIAR, OP_CONVIDAR } OpTipo;
-typedef struct { OpTipo tipo; unsigned gen; char rota[48]; char *corpo; int get; } Op;
-typedef struct { OpTipo tipo; unsigned gen; int status; char *txt; } Resp;
+typedef struct { OpTipo tipo; unsigned gen, pedido; char rota[48]; char *corpo; int get; } Op;
+typedef struct { OpTipo tipo; unsigned gen, pedido; int status; char *txt; } Resp;
 #define FILA 8
 static SDL_mutex *mtx;
 static SDL_cond *cond;
 static Op fila[FILA]; static int nFila;
 static Resp caixa[FILA]; static int nCaixa;
 static int fioVivo;
+// Uma fila de saida, uma de respostas e uma operacao no fio. Os destinatarios
+// ficam no fio principal, sem copiar lotes de IDs para a pilha da TV.
+#define LOTES_CONVITES (2 * FILA + 2)
+typedef struct {
+  unsigned pedido, geracao;
+  char sala[40], ids[JUNTOS_CONVIDADOS_MAX][JSP_ID];
+  int n;
+} LoteConvites;
+static LoteConvites convites[LOTES_CONVITES];
+static unsigned pedidoConvite;
 static unsigned gen;   // sobe na troca de perfil e ao sair: resposta velha nao vale
 
 static int fioLaco(void *u) {
@@ -76,7 +86,7 @@ static int fioLaco(void *u) {
     memmove(&fila[0], &fila[1], sizeof fila[0] * (size_t)(--nFila));
     SDL_UnlockMutex(mtx);
     memset(&r, 0, sizeof r);
-    r.tipo = op.tipo; r.gen = op.gen;
+    r.tipo = op.tipo; r.gen = op.gen; r.pedido = op.pedido;
     printf("[juntos] http: op=%d requesting auth\n", op.tipo);
     if (recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, pf, sizeof pf)) {
       printf("[juntos] http: op=%d auth ready, request started\n", op.tipo);
@@ -129,6 +139,10 @@ static int pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
   }
   SDL_LockMutex(mtx);
   if (nFila == FILA) { SDL_UnlockMutex(mtx); free(op.corpo); printf("[juntos] http: queue full\n"); return 0; }
+  if (tipo == OP_CONVIDAR) {
+    if (++pedidoConvite == 0) pedidoConvite++;
+    op.pedido = pedidoConvite;
+  }
   fila[nFila++] = op;
   if (!fioVivo) {
     SDL_Thread *t = SDL_CreateThread(fioLaco, "nv-juntos", NULL);
@@ -353,6 +367,7 @@ void juntos_tentar_reconectar(void) {
     return;
   fecharWs();
   gen++;
+  juntosui_convites_limpar();
   bilhete[0] = 0;
   lobbyCaiu = 0;
   reconectouAviso = 0;
@@ -464,6 +479,7 @@ static void zerar(void) {
   fecharWs();
   if (juntos_no_player()) video_taxa_sync(1000);
   gen++;
+  juntosui_convites_limpar();
   fase = JF_OCIOSO;
   temMotor = salaFalhou = 0;
   trocandoTitulo = 0;
@@ -661,6 +677,21 @@ int juntos_convidar(const char *const *conv, int n) {
     juntosui_erro("convite");
     return 0;
   }
+  LoteConvites *lote = &convites[pedidoConvite % LOTES_CONVITES];
+  lote->pedido = pedidoConvite;
+  lote->geracao = gen;
+  snprintf(lote->sala, sizeof lote->sala, "%s", salaId);
+  lote->n = n;
+  for (i = 0; i < n; i++) {
+    // Uma nova tentativa substitui apenas este amigo nos pedidos em voo.
+    for (int j = 0; j < LOTES_CONVITES; j++) {
+      LoteConvites *ant = &convites[j];
+      if (ant == lote || !ant->pedido || ant->geracao != gen || strcmp(ant->sala, salaId)) continue;
+      for (int k = 0; k < ant->n; k++)
+        if (!strcmp(ant->ids[k], conv[i])) ant->ids[k][0] = 0;
+    }
+    snprintf(lote->ids[i], sizeof lote->ids[i], "%s", conv[i]);
+  }
   return 1;
 }
 
@@ -673,7 +704,11 @@ static void despacharConvitesConfirmados(void) {
   if (n <= 0) return;
   if (n > JUNTOS_CONVIDADOS_MAX) n = JUNTOS_CONVIDADOS_MAX;
   for (int i = 0; i < n; i++) mais[i] = prep.conv[prep.enviados + i];
-  if (juntos_convidar(mais, n)) prep.enviados += n;
+  if (!juntos_convidar(mais, n)) {
+    for (int i = 0; i < n; i++) juntosui_convite_falhou(mais[i]);
+    return;
+  }
+  prep.enviados += n;
   printf("[juntos] lobby: host snapshot confirmed; %d queued invite(s) sent\n", n);
 }
 
@@ -962,20 +997,25 @@ static const char *fimCadeiaJson(const char *p) {
   return p;
 }
 
-static int confirmarConvidados(const char *txt) {
-  int confirmados = 0;
-  const char *p = js_array(txt, NULL, "convidados");
-  while (p) {
-    char id[JSP_ID] = "";
-    const char *f = fimCadeiaJson(p);
-    js_cadeia(p, id, sizeof id);
-    if (id[0]) {
-      juntosui_convite_confirmado(id);
-      confirmados++;
+static void concluirConvites(const char *txt, const char ids[][JSP_ID], int n) {
+  int falhou = 0;
+  for (int i = 0; i < n; i++) {
+    if (!ids[i][0]) continue;
+    const char *p = txt ? js_array(txt, NULL, "convidados") : NULL;
+    int aceito = 0;
+    while (p && *p == '"') {
+      char id[JSP_ID + 1] = "";
+      js_cadeia(p, id, sizeof id);
+      if (!strcmp(id, ids[i])) { aceito = 1; break; }
+      p = js_prox(fimCadeiaJson(p));
     }
-    p = js_prox(f);
+    if (aceito) juntosui_convite_confirmado(ids[i]);
+    else {
+      juntosui_convite_falhou(ids[i]);
+      falhou = 1;
+    }
   }
-  return confirmados;
+  if (falhou) juntosui_erro("convite");
 }
 
 static void resposta(Resp *r) {
@@ -1005,8 +1045,7 @@ static void resposta(Resp *r) {
       lerEnderecos(r->txt);
       // A marcacao na folha so passa a significar "convidado" depois da
       // resposta do servidor; a criacao devolve os amigos realmente aceitos.
-      juntosui_convites_limpar();
-      if (!confirmarConvidados(r->txt) && prep.enviados) juntosui_erro("convite");
+      concluirConvites(r->txt, prep.conv, prep.enviados);
       // Additional invites stay queued until the first authoritative websocket
       // snapshot confirms this TV as host in the Durable Object.
       convitesAguardamRetrato = 1;
@@ -1061,11 +1100,14 @@ static void resposta(Resp *r) {
       conectar();
       break;
     }
-    case OP_CONVIDAR:
-      { int aceitos = ok ? confirmarConvidados(r->txt) : 0;
-        printf("[juntos] invite: request completed status=%d accepted=%d\n", r->status, aceitos);
-        if (!aceitos) juntosui_erro("convite"); }
+    case OP_CONVIDAR: {
+      LoteConvites *lote = &convites[r->pedido % LOTES_CONVITES];
+      if (!r->pedido || r->pedido != lote->pedido || r->gen != gen ||
+          lote->geracao != gen || strcmp(lote->sala, salaId)) break;
+      lote->pedido = 0;
+      concluirConvites(ok ? r->txt : NULL, lote->ids, lote->n);
       break;
+    }
     case OP_CONVITES:
       buscandoConvites = 0;
       if (ok && !juntos_ativo()) lerConvites(r->txt);

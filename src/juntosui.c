@@ -466,7 +466,11 @@ void juntosui_convites_limpar(void) {
   int i;
   f10GarantirInit();
   for (i = 0; i < f10.nAmigos; i++) f10.amigos[i].marcado = 0;
-  for (i = 0; i < F10_UI_FRIENDS_MAX; i++) if (plEnvio[i].e != PL_ENVIANDO) plEnvio[i].e = 0;      // sala nova
+  memset(plEnvio, 0, sizeof plEnvio);
+}
+
+void juntosui_convite_falhou(const char *id) {
+  if (id && *id) plEnvioPor(id, PL_ERRO);
 }
 
 void juntosui_convite_confirmado(const char *id) {
@@ -637,7 +641,6 @@ void juntosui_erro(const char *k) {
   else if (!strcmp(k, "caiu")) t = i18n("Você saiu da sala porque a conexão caiu");
   else if (!strcmp(k, "convite")) {
     t = i18n("Não foi possível enviar agora.");
-    for (int i = 0; i < F10_UI_FRIENDS_MAX; i++) if (plEnvio[i].e == PL_ENVIANDO) { plEnvio[i].e = PL_ERRO; plEnvio[i].em = SDL_GetTicks(); }
   }
   else if (!strcmp(k, "qr")) {
     if (f10.mostrarConvite) {

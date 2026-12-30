@@ -68,7 +68,12 @@ static char lastRoomError[32];
 void juntosui_erro(const char *k) { snprintf(lastRoomError, sizeof lastRoomError, "%s", k); roomErrors++; }
 void juntosui_convite(const JuntosConvite *c) { (void)c; }
 static int convitesLimpos, nConvitesConfirmados;
-static char conviteConfirmado[96];
+static char conviteConfirmado[96], conviteFalhou[96];
+static int nFalhasConvite;
+void juntosui_convite_falhou(const char *id) {
+  nFalhasConvite++;
+  snprintf(conviteFalhou, sizeof conviteFalhou, "%s", id);
+}
 void juntosui_convites_limpar(void) { convitesLimpos++; nConvitesConfirmados = 0; conviteConfirmado[0] = 0; }
 void juntosui_convite_confirmado(const char *id) { nConvitesConfirmados++; snprintf(conviteConfirmado, sizeof conviteConfirmado, "%s", id ? id : ""); }
 void atividade_junto(const char *a, const char *b, const char *c, const char *d, int t, int e, int s) { (void)a; (void)b; (void)c; (void)d; (void)t; (void)e; (void)s; }
@@ -110,6 +115,15 @@ static void snapshot(JsMotor *m, int n, int seq, const char *state, double t0) {
   }
   snprintf(json, sizeof json, "{\"t\":\"sala\",\"seq\":%d,\"s\":%.0f,\"rel\":{\"estado\":\"%s\",\"pos0\":0,\"t0\":%.0f},\"membros\":[%s]}", seq, now, state, t0, members);
   jsm_receber(m, json, now);
+}
+
+static Resp respostaConvite(int status, char *txt) {
+  assert(nFila && fila[0].tipo == OP_CONVIDAR);
+  Resp r = { .tipo = OP_CONVIDAR, .gen = fila[0].gen, .pedido = fila[0].pedido,
+             .status = status, .txt = txt };
+  free(fila[0].corpo);
+  memmove(fila, fila + 1, sizeof fila[0] * (size_t)--nFila);
+  return r;
 }
 
 static void testarTroca(void) {
@@ -263,22 +277,46 @@ int main(void) {
   websocket((Uint32)now);
   assert(motor.temSala && !convitesAguardamRetrato);
   assert(nFila == 1 && fila[0].tipo == OP_CONVIDAR && strstr(fila[0].corpo, "\"friend1\""));
-  free(fila[0].corpo); nFila = 0;
+  char inviteReply[] = "{\"convidados\":[\"friend1\",\"intruso\"]}";
+  Resp invited = respostaConvite(200, inviteReply);
+  resposta(&invited);
+  assert(nConvitesConfirmados == 1 && !strcmp(conviteConfirmado, "friend1"));
+  const char *amigos[] = { "friend2", "friend3" };
+  assert(juntos_convidar(amigos, 2));
+  Resp parcial = respostaConvite(200, "{\"convidados\":[\"friend3\"]}");
+  assert(juntos_convidar(&friend1, 1));
+  Resp antigo = respostaConvite(404, NULL);
+  assert(juntos_convidar(&friend1, 1));
+  Resp novo = respostaConvite(200, inviteReply);
+  resposta(&parcial);
+  assert(nConvitesConfirmados == 2 && !strcmp(conviteConfirmado, "friend3"));
+  assert(nFalhasConvite == 1 && !strcmp(conviteFalhou, "friend2"));
+  resposta(&novo);
+  resposta(&antigo);
+  assert(nConvitesConfirmados == 3 && nFalhasConvite == 1);
+  assert(juntos_convidar(amigos, 1));
+  Resp outra = respostaConvite(200, "{\"convidados\":[\"friend2\"]}");
+  salaId[0] = 'a';
+  resposta(&outra);
+  salaId[0] = '0';
+  outra.gen++;
+  resposta(&outra);
+  assert(nConvitesConfirmados == 3 && nFalhasConvite == 1);
   testarTroca();
   socketState = DWS_CONECTANDO;
   nSocketMsgs = socketMsgPos = 0;
-  char inviteReply[] = "{\"convidados\":[\"friend1\"]}";
-  Resp invited = { .tipo = OP_CONVIDAR, .status = 200, .txt = inviteReply };
-  resposta(&invited);
-  assert(nConvitesConfirmados == 1 && !strcmp(conviteConfirmado, "friend1"));
-  Resp inviteDenied = { .tipo = OP_CONVIDAR, .status = 404, .txt = inviteReply };
   int confirmadosAntes = nConvitesConfirmados;
   int antesErroConvite = roomErrors;
+  assert(juntos_convidar(amigos, 1));
+  Resp inviteDenied = respostaConvite(404, inviteReply);
+  assert(juntos_convidar(amigos + 1, 1));
+  Resp emptyInvite = respostaConvite(200, "{\"convidados\":[]}");
   resposta(&inviteDenied);
   assert(nConvitesConfirmados == confirmadosAntes);
+  assert(nFalhasConvite == 2 && !strcmp(conviteFalhou, "friend2"));
   assert(roomErrors == antesErroConvite + 1 && !strcmp(lastRoomError, "convite"));
-  Resp emptyInvite = { .tipo = OP_CONVIDAR, .status = 200, .txt = "{\"convidados\":[]}" };
   resposta(&emptyInvite);
+  assert(nFalhasConvite == 3 && !strcmp(conviteFalhou, "friend3"));
   assert(nConvitesConfirmados == confirmadosAntes && roomErrors == antesErroConvite + 2);
   nFila = FILA;
   assert(!juntos_convidar(&friend1, 1));
