@@ -2,6 +2,7 @@
 #include <unistd.h>   // access (fontes de /system/fonts)
 #endif
 #include "text.h"
+#include "txtprata.h"
 #include "legfontes.h"
 #include "sdlcompat.h"
 #include "dobra.h"
@@ -4146,6 +4147,21 @@ void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float alpha) {
   for (i = 0; i < 8; i++) txt_desenhar_alpha(b, x + dir[i][0] * 2.f, y + dir[i][1] * 2.f, 1.0f);
   gfx_mini_terminar();
   gfx_mini_desenhar(&bordaMini, (GfxRect){ x - m, y - m, (float)mw / esc, (float)mh / esc }, 0.0f, alpha);
+}
+
+void txt_prata(TxtLinha l, float x, float y, float u, float largura, float brilho, float alpha) {
+  if (!l.tex || alpha <= 0 || largura <= 0) return;
+  camadaAtualizar();
+  GfxRect r = { encaixa(x), encaixa(y), (float)l.w, (float)l.h };
+  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  if (texEhAtlas(l.tex)) {
+    int slot = slotDeAtlasTex(l.tex);
+    if (slot < 0 || !(l.tex = atlasFallback(slot))) {
+      txt_desenhar_tom(l,x,y,1,1,1,alpha);
+      return;
+    }
+  }
+  gfx_rect(r, l.tex, GFX_TEXTO, 0, u, -1.0f-r.w/largura, brilho, 1, 1, 1, alpha);
 }
 
 void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb, float alpha) {

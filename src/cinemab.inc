@@ -65,6 +65,7 @@ static void cartazColecao(GfxRect r, const char *po, float a);
 // ---- estado ----------------------------------------------------------------
 static int   cbLista[CB_NSEC + 1], cbN;   // [0] = Visao geral (-1); 1..cbN secoes
 static int   cbAt, cbDe = -1;             // posicao atual e a que esta saindo
+static VeuMola cbMov;
 static float cbVis;                       // 0 hero .. 1 secoes
 static float cbSaida;                     // opacidade do conteudo que sai
 static float cbChegaA = 1.0f, cbChegaDy;  // a do que entra, e o que falta andar ao inverter
@@ -252,7 +253,7 @@ static void cbReiniciar(void) {
   memset(cbFoco, 0, sizeof cbFoco);
   cbZerarSecoes();
   cbCorZerar();
-  cbAt = 0; cbDe = -1; cbVis = 0.0f; cbRev = 1.0f; cbSaida = 0.0f; cbRelogio = 0.0f;
+  cbAt = 0; cbDe = -1; cbMov=(VeuMola){0}; cbVis = 0.0f; cbRev = 1.0f; cbSaida = 0.0f; cbRelogio = 0.0f;
   cbMenuW = 0.0f; cbTrilhoT = 9.0f; cbChegaT = 9.0f; cbChegaA = 1.0f; cbChegaDy = 0.0f; cbCenaT = 9.0f; cbVeuSec = -2; cbVeuT = 1.0f;
   cbEntraT = 9.0f; cbEpNaTemp = 0; cbEpTroca = 1.0f; cbEpSaiTemp = -1;
   cbArte[0] = cbArteAnt[0] = 0; cbArteT = cbArteZ = cbArteAntZ = 1.0f;
@@ -4116,7 +4117,8 @@ static int cbIniciarQuadro(void) {
   cbEntraT += dt;
   cbConferirTitulo();
   cbMontar();
-  cbVis = cbFunde(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_VEIL_K);
+  veuPasso(&cbMov, nivel ? 1.0f : 0.0f, dt, 16, 0, anim_politica_reduzida);
+  cbVis=cbMov.p;
   if (fabsf(cbVis - (nivel ? 1.0f : 0.0f)) < 0.004f) cbVis = nivel ? 1.0f : 0.0f;
   if (nivel) cbRev = 1.0f; else cbRev = cbRampa(cbRev, 1.0f, dt, CB_REV_MS);
   if (cbVis <= 0.002f && cbRev >= 1.0f) { cbVeuSec = -2; cbArteEntra = 1; return -1; }

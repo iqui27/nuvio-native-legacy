@@ -251,7 +251,7 @@ static void rolagemVeus(float s, int veusFixos) {
   float sobe = rolagemSubida();
   if (!veusFixos) {
     if (sobe > 0) gfx_transformar(0,0,1,0,-sobe);
-    dethero_veus(s);
+    cinemaPintar(s);
     if (sobe > 0) gfx_sem_transformar();
   }
   if (rolagemPouso < 1) {
