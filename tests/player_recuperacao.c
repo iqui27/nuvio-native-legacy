@@ -123,7 +123,7 @@ int main(void) {
     assert(!pedirIlhaRetomada(tick, recuperacao.ativa));
     tocar();
   }
-  int *interrupcoes[] = { &mobile, &canalSessao, &mini, &pausaPessoa, &scrubbing, &retomandoSalto,
+  int *interrupcoes[] = { &mobile, &canalSessao, &pausaPessoa, &scrubbing, &retomandoSalto,
     &creditosAuto.buscaPendente, &retomarDialogo, &trocaEpisodio, &saindo, &erroFonte, &terminou };
   for (size_t i = 0; i < sizeof interrupcoes / sizeof *interrupcoes; i++) {
     tocar();
@@ -134,6 +134,14 @@ int main(void) {
     assert(!recuperacao.ativa && !player_recuperacao_automatica().ativa);
     *interrupcoes[i] = 0;
   }
+  // mini é atômico e não pode ser escrito através de um int *.
+  tocar();
+  recuperacaoAtualizar(++tick, 1, 0);
+  assert(recuperacao.ativa);
+  mini = 1;
+  recuperacaoAtualizar(tick += 1200u, 1, 0);
+  assert(!recuperacao.ativa && !player_recuperacao_automatica().ativa);
+  mini = 0;
   tocar();
   recuperacaoAtualizar(++tick, 1, 1); // preparo de seek no Tizen
   assert(!recuperacao.ativa);

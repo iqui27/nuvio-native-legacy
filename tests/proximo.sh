@@ -3,7 +3,8 @@ export TMPDIR="${TMPDIR:-/tmp}"
 TMPDIR="${TMPDIR%/}"
 set -eu
 cd "$(dirname "$0")/.."
-flags=(-O1 -g -ffunction-sections -fdata-sections -Wl,-dead_strip -Isrc \
+if [ "$(uname -s)" = Darwin ]; then gc=-Wl,-dead_strip; else gc=-Wl,--gc-sections; fi
+flags=(-O1 -g -ffunction-sections -fdata-sections "$gc" -Isrc \
        -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
        -Wno-macro-redefined -Wno-deprecated-declarations)
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
