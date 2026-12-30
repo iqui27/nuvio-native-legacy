@@ -216,10 +216,7 @@ static void cbCorProg(float a) {
     float W = 1696.0f, px = 112.0f + W * frac;
     gfx_sombra_caixa(F, 22.0f, 0, 16, 36, movfoco_cor(0, 0, 0, 0.45f * a));
     gfx_cor(F, 22.0f / F.h, GFX_TOK_RGB(NV_C_CORRIDA_C_07080A), 0.95f * a);
-    for (i = 0; i < 48; i++) {
-      gfx_cor((GfxRect){ 112.0f + (float)i * 36.0f, 752.0f, 18.0f, 12.0f }, 0.25f, 1, 1, 1, 0.15f * a);
-      gfx_cor((GfxRect){ 112.0f + (float)i * 36.0f, 928.0f, 18.0f, 12.0f }, 0.25f, 1, 1, 1, 0.15f * a);
-    }
+    gfx_fita_furos(112.0f, 752.0f, 928.0f, a);
     for (i = 0; i < crN; i++) {
       float x = 112.0f + W * (float)(crCena[i].ini / crDur), w = W * (float)((crCena[i].fim - crCena[i].ini) / crDur) - 6.0f;
       GfxRect r = { x, 776.0f, w, 140.0f };

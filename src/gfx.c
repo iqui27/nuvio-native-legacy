@@ -3199,7 +3199,8 @@ int gfx_iniciar(void) {
   return 1;
 }
 
-static GfxMini warmAlvo;
+static GfxMini warmAlvo, fitaFuros;
+static int fitaFalhou;
 #ifdef NV_WEBOS
 static GfxMini veuGuia;
 static float veuGuiaBaixo, veuGuiaDither;
@@ -3225,6 +3226,8 @@ void gfx_encerrar(void) {
   glDeleteTextures(4, azulTex);   // 0 e ignorado; o contexto novo refaz
   memset(azulTex, 0, sizeof azulTex);
   gfx_mini_liberar(&warmAlvo);
+  gfx_mini_liberar(&fitaFuros);
+  fitaFalhou = 0;
   gfx_piso_liberar();
   cenaLiberar();
   auroraLiberar();
@@ -6510,6 +6513,43 @@ int gfx_sense_virada(GfxRect r, float raioPx, float ang, GLuint tex, float asp, 
 
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   gfx_rect(r, 0, GFX_COR, 0, 0, 0, raio, cr, cg, cb, ca);
+}
+// As duas bordas da fita usam a mesma fileira simetrica. Gravar so a
+// cobertura dos cantos na grade nativa. A cor e a opacidade vem na leitura.
+enum { FITA_N = 48, FITA_PASSO = 36, FITA_W = 18, FITA_H = 12 };
+static void fitaFileira(float x, float y, float a) {
+  for (int i = 0; i < FITA_N; i++)
+    gfx_cor((GfxRect){ x + i * FITA_PASSO, y, FITA_W, FITA_H }, 0.25f, 1, 1, 1, a);
+}
+static int fitaMascara(void) {
+  if (fitaFalhou || telaW != NV_TELA_W || telaH != NV_TELA_H || gfxTr.on ||
+      giroOn || miniAtiva || snapAtivo || cenaModo || furoAtivo || gfx_sobre_claro ||
+      focoArea.on || gfx_modos_desligados || gfx_hdr_output || !blendLigado ||
+      misturaEspecial || gfx_desliza_atual != 0.0f || escAtiva != 1.0f ||
+      gfx_opacidade_grupo != 1.0f) return 0;
+  if (fitaFuros.fbo) return 1;
+  if (!gfx_mini_alvo(&fitaFuros, (FITA_N - 1) * FITA_PASSO + FITA_W, FITA_H)) {
+    fitaFalhou = 1;
+    return 0;
+  }
+  GLfloat clear[4];
+  glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+  gfx_mini_comecar(&fitaFuros, 0, 0, 1);
+  fitaFileira(0, 0, 1);
+  gfx_mini_terminar();
+  glClearColor(clear[0], clear[1], clear[2], clear[3]);
+  return 1;
+}
+void gfx_fita_furos(float x, float cima, float baixo, float a) {
+  if (a != 1.0f || !fitaMascara()) {
+    fitaFileira(x, cima, 0.15f * a);
+    fitaFileira(x, baixo, 0.15f * a);
+    return;
+  }
+  GfxRect r = { x, cima, (float)fitaFuros.w, (float)fitaFuros.h };
+  gfx_rect(r, fitaFuros.tex, GFX_MARCA, 0, 0, 0, 0, 1, 1, 1, 0.15f);
+  r.y = baixo;
+  gfx_rect(r, fitaFuros.tex, GFX_MARCA, 0, 0, 0, 0, 1, 1, 1, 0.15f);
 }
 // SOMBRA SOB UM PAINEL OPACO, SEM O MIOLO. A mancha (GFX_SOMBRA) de uma ilha
 // cobre o retangulo da ilha inteira, e a ilha opaca pintada logo depois

@@ -776,6 +776,7 @@ int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
                    GfxRect bounds, float cr, float cg, float cb, float ca);
 
 // Atalhos legiveis para os casos comuns.
+void gfx_fita_furos(float x, float cima, float baixo, float a);
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
 // Multiplicador de COR (nao de alfa) aplicado a GFX_COR/TEXTO/ANEL/MARCA: o brilho
 // da interface do player (esmaecer.h). 1 = sem efeito; quem muda restaura.

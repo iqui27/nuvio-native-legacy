@@ -60,6 +60,28 @@ static void detailFrames(GLuint art, int section) {
   gfx_tex_esquecer(art);
   assert(!gfx_fundo_fixo(art, 1.35f, section, cbFundoFixo));
 }
+static void filmstripFrames(GLuint art, float alpha, int first, int warm) {
+  const int expected[] = {96, first, warm};
+  for (int pass = 0; pass < 3; ++pass) {
+    beginFrame();
+    gfx_arte_cover((GfxRect){0, 0, W_TEST, H_TEST}, art, 1.35f, 0, 0, 1);
+    int before = gfx_n_rect;
+    if (!pass) {
+      for (int i = 0; i < 48; ++i) {
+        float x = 112.0f + i * 36.0f;
+        gfx_cor((GfxRect){x, 752, 18, 12}, .25f, 1, 1, 1, .15f * alpha);
+        gfx_cor((GfxRect){x, 928, 18, 12}, .25f, 1, 1, 1, .15f * alpha);
+      }
+      readFrame(refPx);
+    } else {
+      gfx_fita_furos(112, 752, 928, alpha);
+      compareFrame(0);
+    }
+    int draws = gfx_n_rect - before;
+    fprintf(stderr, "filmstrip alpha %.2f pass %d: %d rects\n", alpha, pass, draws);
+    assert(draws == expected[pass]);
+  }
+}
 static void progressFrames(GLuint art, int pct) {
   beginFrame();
   // Same artwork, different progress must invalidate the previous snapshot.
@@ -184,6 +206,12 @@ int main(void) {
     pattern[y][x][2] = (x+y)*7; pattern[y][x][3] = 255;
   }
   GLuint art = gfx_tex_rgba_criar(108, 80, &pattern[0][0][0]); assert(art);
+  filmstripFrames(art, 1, 50, 2);
+  filmstripFrames(art, .5f, 96, 96);
+  gfx_transformar(0, 0, 1.05f, 0, 0);
+  filmstripFrames(art, 1, 96, 96);
+  gfx_sem_transformar();
+  filmstripFrames(art, 1, 2, 2);
   progressFrames(art, 0);
   progressFrames(art, 50);
   progressFrames(art, 100);
