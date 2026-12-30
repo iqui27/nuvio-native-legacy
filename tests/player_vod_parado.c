@@ -7,13 +7,21 @@
 #include <string.h>
 
 #include "farolanel.h"
+#include "playinicio.h"
+#include <assert.h>
 
 typedef uint32_t Uint32;
 static unsigned T;
 static double POS = 409.641;
 static int comVideo = 1, pausaPessoa = 0;
 static unsigned SDL_GetTicks(void) { return T; }
-static unsigned video_bufferando_ms(void) { return 0; }
+static PlayInicio inicioPlay;
+static unsigned loadEm = 1, bufferMs;
+static int scrubbing, retomarDialogo, durDivDialogo, retomadaAplicada = 1;
+static int tocando, buscaAtiva, pausaConfirmada;
+static int buscaEmVoo(void) { return buscaAtiva; }
+static int video_pausa_confirmada(void) { return pausaConfirmada; }
+static unsigned video_bufferando_ms(void) { return bufferMs; }
 static double video_pos(void) { return POS; }
 static int video_pronto(void) { return 1; }
 static int video_tocando(void) { return 0; }
@@ -92,7 +100,40 @@ int main(int argc, char **argv) {
     return 1;
   }
 
+  // A primeira reserva não pode virar uma parada durante pausa ou diálogo.
+  inicioPlay = (PlayInicio){.ativo = 1, .tentativa = 1, .quadro = 1};
+  bufferMs = 250;
+  int *bloqueios[] = { &pausaPessoa, &scrubbing, &retomarDialogo, &durDivDialogo,
+                       &buscaAtiva, &pausaConfirmada };
+  for (size_t i = 0; i < sizeof bloqueios / sizeof *bloqueios; i++) {
+    *bloqueios[i] = 1;
+    T += 9000;
+    quadro();
+    assert(!inicioPlay.interrompido);
+    *bloqueios[i] = 0;
+  }
+  retomadaAplicada = 0;
+  T += 9000;
+  quadro();
+  assert(!inicioPlay.interrompido);
+
+  // A troca de fonte reinicia o relógio do aviso de oito segundos.
+  retomadaAplicada = 1;
+  loadEm++;
+  bufferMs = 249;
+  T += 9000;
+  quadro();
+  assert(!inicioPlay.interrompido);
+  fflush(stdout);
+  assert(linhas(cam) == 2);
+  bufferMs = 250;
+  T += 16;
+  quadro();
+  assert(inicioPlay.interrompido);
+  T += 16;
+  quadro();
+  fflush(stdout);
+  assert(linhas(cam) == 3); // Só um evento [play-qoe] de parada.
   fclose(out);
-  puts("player_vod_parado: PASS");
   return 0;
 }

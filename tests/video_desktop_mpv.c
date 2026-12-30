@@ -1,4 +1,5 @@
 #include "video.h"
+#include "capmkv.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_opengl.h>
 #include <assert.h>
@@ -6,6 +7,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+// O ensaio usa o mpv real. A ficha que recebe seus capítulos fica fora dele.
+void capmkv_aplicar(const MkvCap *caps, int n) { assert(caps && n > 0 && n <= MKV_MAX_CAPS); }
+void capmkv_zerar(void) {}
 void liveturbo_vivo(void) {}   // o turbo da TV ao vivo fica fora deste teste
 #ifdef NV_MPV_TEST
 unsigned video_mpv_rendered_frames(void);

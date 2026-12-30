@@ -3,11 +3,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ "${1:-}" = --local ]; then
-  # Small offline check for an existing macOS installation. Keep the normal
+  # Small offline check for an existing installation. Keep the normal
   # invocation as the full Windows import and macOS bundling check.
   prefix="${NUVIO_DESKTOP_PREFIX:-/opt/homebrew}"
   WORK=$(mktemp -d "${TMPDIR:-/tmp}/mpv-smoke.XXXXXXXX")
-  mpv_flags=(-I"$prefix/include" -L"$prefix/lib" -lSDL2 -framework OpenGL -lmpv)
+  if [[ $(uname -s) == Linux ]]; then
+    read -r -a mpv_flags <<< "$(pkg-config --cflags --libs sdl2 gl mpv) -lm -ldl -pthread"
+  else
+    mpv_flags=(-I"$prefix/include" -L"$prefix/lib" -lSDL2 -framework OpenGL -lmpv)
+  fi
 else
   source tools/desktop-deps.sh
   mpv_mac_deps
