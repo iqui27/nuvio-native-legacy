@@ -513,18 +513,32 @@ static void conferirDesligada(void) {
   puts("PASS: 503 de servico desligado conserva a original e impede novas tentativas");
 }
 
-static void conferirEmbutida(void) {
-  VideoFaixa faixa = {.numero = 1, .idioma = "eng", .codec = "S_TEXT/UTF8"};
+static void conferirEmbutida(const char *codec) {
+  VideoFaixa faixa = {.numero = 1, .idioma = "eng"};
+  snprintf(faixa.codec, sizeof faixa.codec, "%s", codec);
+  // O mkvass publica UTF8 e WebVTT como SubRip. ASS conserva os eventos.
+  int ass = !strcmp(codec, "S_TEXT/ASS");
   const char *lote = "1\n00:00:04,000 --> 00:00:06,000\nNorth.\n\n"
                      "2\n00:00:07,000 --> 00:00:09,000\nSouth.\n\n";
-  char completo[256];
-  snprintf(completo, sizeof completo, "0\n00:00:01,000 --> 00:00:03,000\nEast.\n\n%s", lote);
+  const char *anterior = "0\n00:00:01,000 --> 00:00:03,000\nEast.\n\n";
+  const char *cab = "";
+  if (ass) {
+    cab = "[Script Info]\nScriptType: v4.00+\n[Events]\n"
+          "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+    lote = "Dialogue: 0,0:00:04.00,0:00:06.00,Default,,0,0,0,,North.\n"
+           "Dialogue: 0,0:00:07.00,0:00:09.00,Default,,0,0,0,,South.\n";
+    anterior = "Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,East.\n";
+  }
+  char inicial[512], completo[512];
+  snprintf(inicial, sizeof inicial, "%s%s", cab, lote);
+  snprintf(completo, sizeof completo, "%s%s%s", cab, anterior, lote);
   int antes = pedidos, baixados = downloads;
   legenda_desligar();
   unsigned dono = legenda_geracao();
   ialegtrad_overlay(&faixa);
   assert(ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA);
-  unsigned g = legenda_definir_corpo_se(lote, dono);
+  unsigned g = legenda_definir_corpo_se(inicial, dono);
+  assert(legenda_ass_ativa() == ass);
   assert(g && !legenda_ingles_ativa() && ialegtrad_disponibilidade() == IALEGTRAD_DISPONIVEL);
   ialegtrad_quadro(2);
   assert(pedidos == antes);
@@ -545,7 +559,7 @@ static void conferirEmbutida(void) {
   assert(!ialegtrad_permitir(1));
   legenda_desligar();
   ialegtrad_overlay(&faixa);
-  legenda_definir_corpo(lote);
+  legenda_definir_corpo(inicial);
   assert(!ialegtrad_permitir(1));
   VideoFaixa excluidas[] = {
     {.idioma = "eng", .codec = "S_HDMV/PGS"},
@@ -555,11 +569,11 @@ static void conferirEmbutida(void) {
   for (int i = 0; i < 3; i++) {
     legenda_desligar();
     ialegtrad_overlay(&excluidas[i]);
-    assert(legenda_definir_corpo_se(lote, legenda_geracao()));
+    assert(legenda_definir_corpo_se(inicial, legenda_geracao()));
     assert(ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA && !ialegtrad_permitir(1));
   }
   assert(pedidos == antes + 2);
-  puts("PASS: lotes do mkvass entre pedidos, indices deslocados, sessao e dono da selecao");
+  printf("PASS: %s, lotes entre pedidos, indices deslocados, sessao e dono da selecao\n", codec);
 }
 
 int main(int argc, char **argv) {
@@ -740,7 +754,9 @@ int main(int argc, char **argv) {
   };
   assert(!ialegenda_desempate_pedir("ensaio", "pt-BR", c, 2));
   assert(farolconsent_definir(FAROL_CONSENT_SIM));
-  conferirEmbutida();
+  conferirEmbutida("S_TEXT/UTF8");
+  conferirEmbutida("S_TEXT/WEBVTT");
+  conferirEmbutida("S_TEXT/ASS");
   assert(!ialegenda_desempate_pedir_midia("ensaio", "pt-BR", c, 2, -1, 2));
   assert(ialegenda_desempate_pedir_midia("ensaio", "pt-BR", c, 2, 1, 7));
   ESPERAR(ialegenda_desempate_estado(NULL) == IALEG_PRONTO);
