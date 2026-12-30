@@ -913,9 +913,11 @@ void nv_tpk_video_evento(int tipo, int a, int b) {
     // Antes do Ready é da abertura anterior. Aceitá-lo também faria
     // iniBombear pedir o seek de reserva enquanto o host ainda prepara.
     if (!pronto) return;
-    // Dentro de hAbrirGer, aceitar a sequência completa Ready, resposta
-    // ao ponto e Start. O host legado pode responder só Ready e Start.
-    if (hAbrirGer && atomic_load(&hostSessao) != gerStart && !atomic_load(&iniHostFim)) return;
+    // Com geração, o Start da abertura atual sempre vem depois da resposta
+    // ao ponto — mesmo quando o seek falha. Antes dela, o evento é da sessão
+    // anterior, ainda que chegue depois do Ready novo. Sem hAbrirGer, o host
+    // legado pode responder só Ready e Start.
+    if (hAbrirGer && !atomic_load(&iniHostFim)) return;
   }
   if ((tipo == EV_TOCANDO && !tocando) || tipo == EV_PAUSADO ||
       (tipo == EV_BUFFER && bufferando != (a < 100)))

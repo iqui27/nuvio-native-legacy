@@ -482,6 +482,25 @@ int main(void) {
   ok("old Start cannot reveal the saved position in seconds", !planoAberto());
   ok("old Start cannot request a fallback seek",
      !video_tocando() && video_retomada_inicial_estado() == 0);
+
+  // Esse mesmo Start atrasado pode chegar depois do Ready da abertura nova.
+  // Na implementação com geração o Start legítimo sempre vem depois do
+  // EV_INICIO; antes disso ele pertence à sessão anterior, mesmo com a troca
+  // de título já confirmada no host.
+  zerarHost();
+  video_definir_reconexao(1);
+  video_tocar_retomada("http://x/troca-tarde.mp4", 2730.0, 0.0);
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  video_bombear();
+  ok("late old Start before the acknowledgement stays hidden",
+     !video_tocando() && video_retomada_inicial_estado() == 0 && !planoAberto());
+  fakePosMs = 2730000;
+  nv_tpk_video_evento(EV_INICIO, 2730000, 0);
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  video_bombear();
+  ok("current Start after the acknowledgement opens the point",
+     video_retomada_inicial_estado() == 1 && planoAberto() && video_pos() == 2730.0);
   zerarHost();
   video_definir_reconexao(1);
   inicioSincrono = 432250;
