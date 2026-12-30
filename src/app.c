@@ -1671,6 +1671,9 @@ static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
 
 static int abrirItemPorIndice(int i, const CatItem *c) {
   if (!podeAbrirPorIndice(c)) return 0;
+  // Reassistir e Comparar podem abrir outra ficha no mesmo quadro da espera
+  // do cartão. Só a abertura aceita substitui o pedido do ciclo anterior.
+  if (cwPedido.ativo) cwCancelar();
   HomeItem it;
   GfxRect tudo = { 0, 0, NV_TELA_W, NV_TELA_H };
   // O `it` e da PILHA e esta funcao preenchia todos os campos MENOS o indice —
@@ -10553,6 +10556,23 @@ static void rotearDetalhe(void) {
     int retomarExplicito = detail_retomar_explicito();
     int querTocar = detail_pediu_reproduzir() || doInicio;
     Uint32 pedidoPlayEm = querTocar ? SDL_GetTicks() : 0;
+    char lImdb[64];
+    int lT = 0, lE = 0;
+    unsigned lCiclo = 0;
+    int lib = travaui_pediu_liberacao(lImdb, sizeof lImdb, &lT, &lE, &lCiclo);
+    if (lib && cwPedido.ativo) {
+      // OK longo num episódio pode abrir a trava diretamente na ficha.
+      // Ao liberar, vale o episódio confirmado, sem herdar o link do cartão.
+      // Consuma também o índice antigo para não desviar o próximo Play.
+      const CatItem *alvo = cat_item(detail_indice());
+      (void)travaui_ultimo_liberado(NULL, NULL, NULL);
+      if (querTocar && !pedidoUsuario && lCiclo && lCiclo == detail_ciclo() &&
+          lT > 0 && lE > 0 && alvo && !strcmp(alvo->imdb, lImdb) && cwPedidoValido()) {
+        cwCancelar();
+        cwTocarT = lT; cwTocarE = lE;
+      }
+      lib = 0;
+    }
     if (pedidoUsuario) tocarInicio = 0;
     if (querTocar && tocarInicio) { doInicio = 1; tocarInicio = 0; }
     if (pedidoUsuario) {
@@ -10606,10 +10626,6 @@ static void rotearDetalhe(void) {
       int aT = 0, aE = 0;
       unsigned aCiclo = 0;
       const CatItem *ciA = cat_item(detail_indice());
-      char lImdb[64];
-      int lT = 0, lE = 0;
-      unsigned lCiclo = 0;
-      int lib = travaui_pediu_liberacao(lImdb, sizeof lImdb, &lT, &lE, &lCiclo);
       if (confPend.ativo && (!ciA || strcmp(ciA->imdb, confPend.imdb) || strcmp(ciA->tipo, confPend.tipo) ||
                              confPend.ciclo != detail_ciclo() || !perfis_sessao_atual(confPend.sessao) ||
                              pedidoUsuario))
@@ -13072,7 +13088,9 @@ void app_atualizar(float dt, Uint32 agora) {
       else cwCancelar();
     } else if (farolPendExec && !farolPendValido()) {
       farolPendCancelar();
-    } else if (detail_pedido_usuario_pendente()) {
+    } else if (detail_pedido_usuario_pendente() || (cwPedido.ativo && travaui_aberta())) {
+      // Uma folha aberta por um novo gesto ja e uma escolha da pessoa.
+      // A lista do cartao nao pode iniciar outro episodio por tras dela.
       if (farolPendExec) farolPendCancelar();
       else cwCancelar();
     } else if (cwEspera == 2 && esperou > CW_ESPERA_TT_MS &&
@@ -13129,7 +13147,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (farolcompara_pediu_abrir(&cmpK,cmpRef,sizeof cmpRef) ||
         (cmpTocar=farolcompara_pediu_tocar(&cmpK,cmpRef,sizeof cmpRef))) {
       cmpK=cat_indice_vivo(cmpK,cmpRef);
-      if (cmpK>=0) { abrirPorIndice(cmpK); if (cmpTocar) detail_pedir_reproduzir(); }
+      if (cmpK >= 0 && abrirPorIndice(cmpK) && cmpTocar) detail_pedir_reproduzir();
     }
   }
 

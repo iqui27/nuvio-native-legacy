@@ -63,6 +63,7 @@ static int espPlayerAbrir;
 static int stubPlayerAberto;
 static int espPlayerIdx = -1;
 static int espPlayerT, espPlayerE;
+static int espRewatch;
 static int espPlayerEncerrar;
 static int espAddonsBuscar;
 static char espAddonsAlvo[64];
@@ -411,7 +412,7 @@ void player_abrir(int idx, const char *p) {
   espPlayerT = espPlayerE = 0;
 }
 void player_definir_episodio(int t, int e) { espPlayerT = t; espPlayerE = e; }
-void player_rewatch(int r) { (void)r; }
+void player_rewatch(int r) { espRewatch = r; }
 void player_recomecar(void) {}
 static char espRetomar[64];
 static Uint32 espPedidoEm;
@@ -491,12 +492,29 @@ int travaui_abrir_espera_ep(int idx, int t, int e) {
   assert(idx == detail_indice());
   return travaui_segurar_detalhe_em(t, e);
 }
-int travaui_aberta(void) { return 0; }
+static int folhaTravaAberta;
+int travaui_aberta(void) { return folhaTravaAberta; }
+static struct {
+  int pedido, idx, t, e;
+  unsigned ciclo;
+  char id[64];
+} liberacao = { .idx = -1 };
 int travaui_pediu_liberacao(char *id, size_t n, int *t, int *e, unsigned *ciclo) {
-  (void)id; (void)n; (void)t; (void)e; (void)ciclo; return 0;
+  if (!liberacao.pedido) return 0;
+  liberacao.pedido = 0;
+  if (id && n) snprintf(id, n, "%s", liberacao.id);
+  if (t) *t = liberacao.t;
+  if (e) *e = liberacao.e;
+  if (ciclo) *ciclo = liberacao.ciclo;
+  return 1;
 }
 int travaui_ultimo_liberado(int *idx, int *t, int *e) {
-  (void)idx; (void)t; (void)e; return 0;
+  if (liberacao.idx < 0) return 0;
+  if (idx) *idx = liberacao.idx;
+  if (t) *t = liberacao.t;
+  if (e) *e = liberacao.e;
+  liberacao.idx = -1;
+  return 1;
 }
 static int perfilPermiteReproduzir(int indice) { (void)indice; return 1; }
 int partes_disponivel(void) { return 0; }
@@ -642,6 +660,7 @@ static void zerarEspias(void) {
   stubPlayerAberto = 0;
   espPlayerIdx = -1;
   espPlayerT = espPlayerE = 0;
+  espRewatch = -1;
   espPlayerEncerrar = 0;
   espAddonsBuscar = 0;
   espAddonsAlvo[0] = 0;
@@ -663,7 +682,7 @@ static void limparDir(const char *dir) {
   if (system(cmd) != 0) {}
 }
 
-static void tocarCartaoContinuar(const char *id, int episodio, int pct) {
+static void tocarCartaoComArte(const char *id, int episodio, int pct, int arte) {
   {
     CatItem it[12];
     CatFileira fils[2];
@@ -678,6 +697,10 @@ static void tocarCartaoContinuar(const char *id, int episodio, int pct) {
       strcpy(it[i].tipo, "movie");
       snprintf(it[i].titulo, sizeof it[i].titulo, "Catalogo %d", i);
       strcpy(it[i].meta, "2024 · 140 min");
+    }
+    if (arte) {
+      strcpy(it[0].poster, "https://a.invalid/serie.jpg");
+      strcpy(it[1].poster, "https://a.invalid/filme.jpg");
     }
     strcpy(fils[0].chave, "continue_watching");
     strcpy(fils[0].titulo, "Continuar assistindo");
@@ -702,6 +725,92 @@ static void tocarCartaoContinuar(const char *id, int episodio, int pct) {
   zerarEspias();
   teclaOk();
   despacharAppHome();
+}
+static void tocarCartaoContinuar(const char *id, int episodio, int pct) {
+  tocarCartaoComArte(id, episodio, pct, 0);
+}
+
+static void substituirCartaoPendente(void) {
+  // Mais > Reassistir reabre a mesma ficha. Comparar > Play abre outro título.
+  // O pedido antigo pode estar esperando o episódio ou pronto no mesmo quadro.
+  for (int comparar = 0; comparar <= 1; comparar++) {
+    for (int pronto = 0; pronto <= 1; pronto++) {
+      tocarCartaoComArte("tmdb:7723123", 5, 40, 1);
+      assert(cwPedido.ativo && cwEspera == 2 && cwRetomar);
+      assert(!abrirPorIndice(2) && cwPedido.ativo && cwEspera == 2); // sem arte
+      if (pronto) {
+        CatEp ep = { .temporada = 1, .episodio = 5 };
+        strcpy(ep.vid, "publicado:1:5");
+        cat_definir_episodios(0, &ep, 1);
+      }
+      passoEsperaApp();
+      assert(cwPedido.ativo && espDetailPedReproduzir == pronto);
+      int alvo = comparar ? 1 : 0;
+      assert(abrirPorIndice(alvo));
+      if (!comparar) { cwTocarT = cwTocarE = 0; cwRewatch = 1; }
+      detail_pedir_reproduzir();
+      passoConsumoApp();
+      assert(espPlayerAbrir == 1 && espPlayerIdx == alvo && !espPlayerT && !espPlayerE);
+      assert(espDeCw == 0 && espRewatch == (comparar ? -1 : 1));
+      assert(!espRetomar[0] && espEntrada == PLR_INICIO_ASSISTIR);
+      assert(!cwPedido.ativo && !cwEspera && !cwRetomar && cwRewatch == -1);
+      assert(espAddonsBuscar == 1 && !strcmp(espAddonsAlvo, comparar ? "tt3000001" : "tmdb:7723123"));
+      passoEsperaApp(); passoConsumoApp();
+      assert(espPlayerAbrir == 1 && espAddonsBuscar == 1);
+    }
+  }
+  // OK longo em T1E3 abre a trava sem passar pelo pedido do cartão de T1E5.
+  // O ciclo, a obra ou a sessão antiga não dão direito a tocar.
+  for (int caso = 0; caso < 5; caso++) {
+    tocarCartaoComArte("tmdb:7723123", 5, 40, 1);
+    assert(cwPedido.ativo && cwEspera == 2);
+    CatEp eps[2] = { { .temporada = 1, .episodio = 3 }, { .temporada = 1, .episodio = 5 } };
+    strcpy(eps[0].vid, "publicado:1:3");
+    strcpy(eps[1].vid, "publicado:1:5");
+    cat_definir_episodios(0, eps, caso == 1 ? 2 : 1);
+    liberacao.pedido = 1; liberacao.idx = 0; liberacao.t = 1; liberacao.e = 3;
+    liberacao.ciclo = detail_ciclo() + (caso == 2);
+    strcpy(liberacao.id, caso == 3 ? "tt0000009" : "tmdb:7723123");
+    detail_pedir_reproduzir();
+    passoEsperaApp();
+    if (caso == 4) stubSessao++;
+    passoConsumoApp();
+    assert(!liberacao.pedido && liberacao.idx == -1 && !cwPedido.ativo && !cwEspera);
+    if (caso >= 2) {
+      assert(!espPlayerAbrir && !espAddonsBuscar);
+    } else {
+      assert(espPlayerAbrir == 1 && espPlayerT == 1 && espPlayerE == 3);
+      assert(espAddonsBuscar == 1 && !strcmp(espAddonsAlvo, "publicado:1:3"));
+      assert(!espDeCw && !espRetomar[0] && espRewatch == -1);
+    }
+  }
+  // A lista do cartao pode chegar antes da resposta na folha da trava.
+  // Voltar encerra o gesto. Confirmar so pode abrir o episodio da folha.
+  for (int liberar = 0; liberar <= 1; liberar++) {
+    tocarCartaoComArte("tmdb:7723123", 5, 40, 1);
+    assert(cwPedido.ativo && cwEspera == 2);
+    CatEp eps[2] = { { .temporada = 1, .episodio = 3 }, { .temporada = 1, .episodio = 5 } };
+    strcpy(eps[0].vid, "publicado:1:3");
+    strcpy(eps[1].vid, "publicado:1:5");
+    folhaTravaAberta = 1;
+    cat_definir_episodios(0, eps, 2);
+    passoEsperaApp(); passoConsumoApp();
+    assert(!cwPedido.ativo && !cwEspera && !espPlayerAbrir && !espAddonsBuscar);
+    folhaTravaAberta = 0;
+    if (liberar) {
+      liberacao.pedido = 1; liberacao.idx = 0; liberacao.t = 1; liberacao.e = 3;
+      liberacao.ciclo = detail_ciclo();
+      strcpy(liberacao.id, "tmdb:7723123");
+      detail_pedir_reproduzir();
+    }
+    passoEsperaApp(); passoConsumoApp();
+    assert(espPlayerAbrir == liberar && espAddonsBuscar == liberar);
+    if (liberar) {
+      assert(espPlayerT == 1 && espPlayerE == 3 && !strcmp(espAddonsAlvo, "publicado:1:3"));
+      assert(!espDeCw && !espRetomar[0] && liberacao.idx == -1);
+    }
+  }
+  puts("ok cartão pendente: reassistir, comparar e liberar o episódio escolhido");
 }
 
 int main(void) {
@@ -1151,6 +1260,8 @@ int main(void) {
   cwTocarE = 6;
   passoConsumoApp();
   assert(!cwPedido.ativo && !espPlayerAbrir && !espAddonsBuscar);
+
+  substituirCartaoPendente();
 
   // 9) Regressao r3 #1: em B aberto apos P2 em A, chegada da lista de A NAO
   //    produz pedido, NAO abre player e NAO consulta fontes.
