@@ -12,8 +12,9 @@ int main(int argc, char **argv) {
     char user[64];
     int profile, language;
     char metadataLanguage[16];
-  } header = {0x4E56434B, 10, sizeof(CatItem), sizeof(CatFileira), 13, 4,
-              "", 1, 1, "en-US"};
+    long long frescoEm;
+  } header = {0x4E56434B, 12, sizeof(CatItem), sizeof(CatFileira), 13, 4,
+              "", 1, 1, "en-US", 0};
   static CatItem items[13];
   CatFileira rows[4] = {{0}};
   const char *titles[] = {"Fallout", "Shōgun", "Andor", "Dune: Part Two", "Slow Horses",

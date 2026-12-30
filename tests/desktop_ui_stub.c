@@ -14,6 +14,7 @@ static void naoChamado(const char *nome) {
   __attribute__((weak)) tipo nome(void) { naoChamado(#nome); return 0; }
 
 NAO_CHAMADO(int, ajustes_menu_esportes)
+NAO_CHAMADO(int, ajustes_relogio_ligado)
 NAO_CHAMADO(int, ponteiro_ok_longo)
 NAO_CHAMADO(int, ajustes_home_layout)
 NAO_CHAMADO(int, ajustes_largura_poster_dp)

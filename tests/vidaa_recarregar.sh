@@ -5,7 +5,7 @@
 # entao nenhum dos dois cobre o ramo __EMSCRIPTEN__ && NV_VIDAA.
 #
 # O stub NEGA a recarga (retorno 0): recarregarFonteVOD em app.c trata 0 como
-# indisponibilidade e mostra o toast "Indisponivel agora", em vez de reabrir o
+# indisponibilidade e mostra o toast "Não deu para recarregar a fonte", em vez de reabrir o
 # <video> sem estado de carregamento. Recarregar de verdade (novo elemento,
 # loadedmetadata, reaplicar seek e pausa) fica fora deste contrato — e o
 # mesmo contrato do stub de src/video_tpk.c.
@@ -32,7 +32,7 @@ grep -q '#ifndef __EMSCRIPTEN__' src/video.c
 
 # O chamador trata 0 como indisponibilidade (toast), nao como falha muda, e o
 # contrato e o mesmo do stub do TPK.
-sed -n '/static void recarregarFonteVOD/,/^}/p' src/app.c | grep -q 'Indispon'
+sed -n '/static void recarregarFonteVOD/,/^}/p' src/app.c | grep -q 'if (!aceita).*player_toast_ex.*recarregar a fonte.*PLR_TOM_FALHA'
 grep -q 'video_recarregar' src/video_tpk.c
 
 # O corpo compilado devolve 0: extrai a funcao (uma linha) do fonte real e
