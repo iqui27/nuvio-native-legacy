@@ -85,7 +85,7 @@ int main(void) {
   {
     const char *titulos[] = {
       "Signal.S01E01", "Song.of.the.Sea", "Significant.Other", "Songbird",
-      "Forcedly", "Signs.2002", "Forced.Entry", "Forçada.a.Fugir"
+      "Forcedly", "Signs.2002", "Forced.Entry", "Forçada.a.Fugir", "Songs & Karaoke"
     };
     int recusadas = 0;
     for (size_t i = 0; i < sizeof titulos / sizeof *titulos; i++) {
@@ -115,12 +115,14 @@ int main(void) {
     const char *opaca = "https://rd.example/d/AbC123xYz";
     const char *titulos[] = { "Sign.of.the.Times", "Song.S01E01", "Forced.Entry",
                               "Swan Song", "The.Last.Sign", "Signs.2002",
-                              "Signal.S01E01", "Songbird" };
+                              "Signal.S01E01", "Songbird", "Song.2", "Forced.#2Fast" };
     const char *idiomas[] = { "es", "fr", "de", "it", "nl", "spa", "fre", "ger", "ita" };
     const char *marcas[] = { "ForcedSubs", "ForcedNarrative", "SignsSongs",
                              "Forced", "Signs & Songs", "Signs", "Songs", "Forced Narrative",
                              "Forced (Foreign Parts Only)", "Signs.Netflix", "Forced.PGS",
-                             "Songs & Karaoke" };
+                             "Songs & Karaoke", "Forced Latino", "Forced.LATAM.srt",
+                             "Forced #2", "Signs (SubsPlease)", "Forced Spanish",
+                             "Forced Portugal", "Signs #12" };
     int erros = 0;
     for (size_t i = 0; i < sizeof titulos / sizeof *titulos; i++) {
       Legenda l = L("eng", "a", titulos[i]);
@@ -144,7 +146,12 @@ int main(void) {
       }
     }
     for (size_t i = 0; i < sizeof marcas / sizeof *marcas; i++) {
-      Legenda l = L("eng", "a", "movie.srt");
+      Legenda l = L("eng", "a", marcas[i]);
+      if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != -1) {
+        fprintf(stderr, "arquivo de letreiro aceito: %s\n", l.arquivo);
+        erros++;
+      }
+      strcpy(l.arquivo, "movie.srt");
       snprintf(l.rotulo, sizeof l.rotulo, "English - %s", marcas[i]);
       if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != -1) {
         fprintf(stderr, "letreiro aceito: %s\n", l.rotulo);

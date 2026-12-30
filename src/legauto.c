@@ -160,11 +160,13 @@ static int parNoVideo(const char *p, const char *prox, const char *midia) {
 // ou o complemento de uma etiqueta ("Forced Narrative", "Signs Only").
 static int palavraDeTitulo(const char *p) {
   if (!p || generica(p) || marca(p) || ling_nome_sdh(p) || ling_tem_nome(p) ||
-      ling_do_nome(p) || ling_letreiro(p, 0))
+      ling_do_nome(p) || ling_regioes_rotulo(p) || ling_letreiro(p, 0))
     return 0;
+  // "#2" numera a faixa. Numeros sem # podem ser do titulo ("Signs.2002").
+  if (*p == '#' && p[1] && strspn(p + 1, "0123456789") == strlen(p + 1)) return 0;
   static const char *const etiquetas[] = {
     "subs", "subtitle", "subtitles", "narrative", "only", "and", "cc", "hi",
-    "foreign", "netflix", "pgs", "karaoke"
+    "foreign", "netflix", "pgs", "karaoke", "subsplease"
   };
   for (size_t i = 0; i < sizeof etiquetas / sizeof *etiquetas; i++)
     if (!strcmp(p, etiquetas[i])) return 0;
