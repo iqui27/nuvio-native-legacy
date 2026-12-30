@@ -298,7 +298,7 @@ static float dicas(const char *const *teclas, const char *const *rotulos, int n,
     xx = pass == 0 ? 0.0f : (alinhaDir ? x - tot : x);
     for (i = 0; i < n; i++) {
       TxtLinha k = txt_linha(TXT_G14B, teclas[i], 209, 207, 204, 255);
-      TxtLinha l = txt_linha(TXT_ILHA_APOIO, rotulos[i], 128, 128, 126, 255);
+      TxtLinha l = txt_linha(TXT_ILHA_APOIO, rotulos[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       float kw = (float)k.w + 18.0f;
       if (kw < 34.0f) kw = 34.0f;
       if (pass == 1 && x >= 0.0f) {
@@ -308,7 +308,7 @@ static float dicas(const char *const *teclas, const char *const *rotulos, int n,
                                 (0.30f + 0.45f * ajustes_vidro_opacidade()) * a);
         else gfx_cor(kr, 0.5f, 0.141f, 0.149f, 0.173f, a);
         txt_desenhar_alpha(k, xx + (kw - (float)k.w) * 0.5f, yc - (float)k.h * 0.5f, a);
-        txt_desenhar_alpha(l, xx + kw + 9.0f, yc - (float)l.h * 0.5f, a);
+        txt_desenhar_alpha(l, xx + kw + 9.0f, yc - (float)l.h * 0.5f, a * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)));
       }
       xx += kw + 9.0f + (float)l.w + (i + 1 < n ? 22.0f : 0.0f);
     }
