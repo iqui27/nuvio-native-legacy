@@ -109,8 +109,8 @@ def grafico(grupos, builds, teto_min=4000):
         barras = []
         for v, (tempo, usados, total) in zip(builds, dados):
             tamanho = 100*tempo/teto if tempo is not None else 0
-            referencia = "Controle" if builds in ("AX", "RI") else "Original"
-            nome = referencia if v == builds[0] else "Integrada" if builds == "RI" else "Candidata"
+            referencia = "Controle" if builds in ("AX", "RI", "RJ") else "Original"
+            nome = referencia if v == builds[0] else "Integrada" if builds in ("RI", "RJ") else "Candidata"
             valor_s = seg(tempo) if tempo is not None else AUSENTE
             barras.append(f'<div class="lane {"base" if v == builds[0] else "nova"}">'
                           f'<span class="arm">{nome} {v}</span>'
@@ -311,6 +311,43 @@ def tcl_antes_do_ok(dados):
                     + tabela("Q é a volta rápida. W acrescenta cinco segundos antes de confirmar.",
                              ["Q", "W", "Ordem", "Antes do OK", "OK até sequência", "Desde Voltar¹",
                               "Voltar até pronto"], detalhe))
+
+
+def resumo_aparelhos(gravacoes, curtas, tizen_rj):
+    """Mesmo marco de cada estudo. Medianas por versão e denominador de todos os OK."""
+    def celula(tempo, prazo):
+        return f"<td><strong>{escape(tempo)}</strong><small>{escape(prazo)} em até 2 s</small></td>"
+
+    def linha(ancora, titulo, marco, medidas):
+        return (f'<tr><th scope="row"><a href="#{ancora}">{escape(titulo)}</a>'
+                f'<small>{escape(marco)}</small></th>' + "".join(medidas) + "</tr>")
+
+    medidos = []
+    for v, serie in TCL.items():
+        g = [r for r in gravacoes if r["versao"] == v and r["serie"] == serie and r["condicao"] == "ficha"]
+        ok = [r for r in g if visual_ok(r)]
+        cedo = sum(valor(r, "primeira_cena_ms") <= 2000 for r in ok)
+        medidos.append(celula(seg(med(ok, "primeira_cena_ms")), contagem(cedo, len(g))))
+    linhas = [linha("android", "TCL · Ficha", "Primeira cena", medidos)]
+    medidos = []
+    for v in "AB":
+        g = [r for r in curtas if r["versao"] == v and r["entrada"] == "Continue" and r["etapa"] == "repeticao"]
+        cedo = sum(lg_ok(r) and credito(r)[1] <= 2000 for r in g)
+        medidos.append(celula(intervalo(*med_credito(g)), contagem(cedo, len(g))))
+    linhas.append(linha("lg", "LG C9 · Continuar", "Crédito legível", medidos))
+
+    for c in "DE":
+        grupo, _, pares = tizen_grupo(tizen_rj, c, tizen_abertura, "RJ")
+        medidos = []
+        for i, arm in enumerate("RJ"):
+            tentativas = [r for r in grupo if r["arm"] == arm]
+            prazo = tizen_intervalo(tizen_meta(tentativas, 2000)[:2], len(tentativas))
+            medidos.append(celula(seg(med([p[i] for p in pares], "pc_imagem_ms")), prazo))
+        linhas.append(linha("tizen", "Tizen · " + CENARIOS[c][0], "Emulador · Padrão em movimento", medidos))
+    return ('<div class="wrap panorama" tabindex="0" role="region" aria-label="Comparação por aparelho">'
+            '<table><caption>Medianas do OK à imagem e cliques dentro da meta</caption>'
+            '<thead><tr><th scope="col">Ensaio</th><th scope="col">Referência</th>'
+            '<th scope="col">Candidata</th></tr></thead><tbody>' + "".join(linhas) + '</tbody></table></div>')
 
 
 def destaque(aberturas, gravacoes):
@@ -725,6 +762,121 @@ def tizen_pares(dados):
                          'sincronização. Um marco sem alinhamento de relógios sai apenas do trecho que requer esse marco. '
                          'A diferença de duas medianas pode diferir da mediana das diferenças pareadas.</p>'
                        + tabela("Janela do OK à imagem · E pronta, L tardia", ["Par", "Ordem", "R", "I", "I − R"], linhas)))
+
+
+def tizen_abertura(r):
+    c = r.get("scenario")
+    inicio, meio, fim = (valor(r, k) for k in ("pc_min_ms", "pc_imagem_ms", "pc_max_ms"))
+    politica = "1" if c == "E" else "0"
+    return (c in ("E", "D") and r.get("arm") in ("R", "J")
+            and r.get("mode") == ("22" if c == "E" else "24")
+            and r.get("recuperacao_esperada") == r.get("recuperacao") == r.get("complementos") == politica
+            and r.get("provedores_consultados") == "2" and r.get("selecionada") == r.get("servida") == "1"
+            and r.get("acao") == r.get("ramo") == "Play" and r.get("gesto_integro") == "1"
+            and r.get("press_sdl") == r.get("solta_sdl") == "1" and r.get("repeat_sdl") == "0"
+            and r.get("principal") == r.get("imagem") == "1" and r.get("estado") == "ok"
+            and (valor(r, "faixa_pixels") or 0) > 0 and (valor(r, "contador_pixels") or 0) > 0
+            and tizen_formato(r) and None not in (inicio, meio, fim) and inicio <= meio <= fim)
+
+
+def tizen_estavel(r):
+    def dentro(k, limite):
+        n = valor(r, k)
+        return n is not None and n <= limite
+
+    return (tizen_abertura(r) and r.get("estavel_30s") == "1" and r.get("continuidade") == "ok"
+            and r.get("capturas_apos") == "61" and r.get("inicios") == "1"
+            and all(r.get(k) == "0" for k in ("sem_padrao", "pausa", "erro", "fim", "preso", "recuos"))
+            and (valor(r, "duracao_tela_ms") or 0) >= 30000
+            and (valor(r, "janela_relogio_ms") or 0) >= 30000 and (valor(r, "avanco_ms") or 0) >= 29000
+            and dentro("max_lacuna_tela_ms", 1000) and dentro("max_lacuna_relogio_ms", 1000)
+            and dentro("estatico_ms", 999.999) and dentro("imovel_ms", 999.999)
+            and dentro("antes_emenda_ms", 19999) and (valor(r, "depois_emenda_ms") or 0) >= 20000)
+
+
+def tizen_meta(grupo, prazo):
+    def faixa(criterio):
+        aceitas = [r for r in grupo if criterio(r)]
+        certas = sum(valor(r, "pc_max_ms") <= prazo for r in aceitas)
+        possiveis = sum(valor(r, "pc_min_ms") <= prazo for r in aceitas)
+        return certas, possiveis
+
+    return (*faixa(tizen_abertura), *faixa(tizen_estavel))
+
+
+def tizen_intervalo(contagens, total):
+    lo, hi = contagens
+    return contagem(lo, total) if lo == hi else f"{lo}–{hi}/{total}"
+
+
+def tizen_continuidade(dados, prazos):
+    if not dados:
+        return ""
+    graf, medidas, detalhes_pares, tentativas, limites = [], [], [], [], []
+    if Counter(r["id"] for r in dados) != Counter(
+            f"{a}{c}J{i:02d}" for c in "DE" for a in "RJ" for i in range(1, 9)):
+        raise ValueError("Identificadores incompletos ou duplicados na medição de 30 segundos")
+    for r in dados:
+        if (r["id"] != r["arm"] + r["pair"] or r["principal"] != str(int(tizen_abertura(r)))
+                or r["estavel_30s"] != str(int(tizen_estavel(r)))):
+            raise ValueError("Conferir os marcos de " + r["id"])
+    recebidos = {(r["scenario"], r["arm"], int(r["prazo_ms"])):
+                 tuple(int(r[k]) for k in ("total", "principal_min", "principal_max",
+                                            "estavel_30s_min", "estavel_30s_max")) for r in prazos}
+    if len(recebidos) != len(prazos) or len(recebidos) != 16:
+        raise ValueError("Conferir os quatro prazos de cada grupo")
+    for cenario in "DE":
+        titulo, contexto = CENARIOS[cenario]
+        grupo, total, pares = tizen_grupo(dados, cenario, tizen_abertura, "RJ")
+        barras = []
+        for i, arm in enumerate("RJ"):
+            todas = [r for r in grupo if r["arm"] == arm]
+            certas = [r for r in todas if tizen_abertura(r)]
+            estaveis = [r for r in todas if tizen_estavel(r)]
+            n = len(todas)
+            barras.append((med([p[i] for p in pares], "pc_imagem_ms"), len(pares), n))
+            ate = []
+            for prazo in (1000, 2000, 3000, 5000):
+                meta = tizen_meta(todas, prazo)
+                if recebidos.get((cenario, arm, prazo)) != (n, *meta):
+                    raise ValueError("Prazo divergente na medição do Tizen")
+                ate.append(tizen_intervalo(meta[2:], n))
+                if prazo == 2000:
+                    medidas.append((titulo + " · " + arm, contagem(len(certas), n),
+                                    tizen_intervalo(meta[:2], n), contagem(len(estaveis), n), ate[-1]))
+            limites.append((titulo + " · " + arm, *ate))
+        graf.append((titulo, contexto, barras))
+        for escopo, sub in (("Abertura", pares), ("Com 30 s", [p for p in pares if all(map(tizen_estavel, p))])):
+            def efeito(duplas):
+                return delta_ms(median(valor(b, "pc_imagem_ms") - valor(a, "pc_imagem_ms")
+                                       for a, b in duplas)) if duplas else "—"
+            antes = sum(valor(b, "pc_max_ms") < valor(a, "pc_min_ms") for a, b in sub)
+            depois = sum(valor(b, "pc_min_ms") > valor(a, "pc_max_ms") for a, b in sub)
+            detalhes_pares.append((titulo + " · " + escopo, contagem(len(sub), total), efeito(sub),
+                                    efeito([p for p in sub if p[0]["sequence"] == "RJ"]),
+                                    efeito([p for p in sub if p[0]["sequence"] == "JR"]),
+                                    antes, depois, len(sub) - antes - depois))
+        for r in grupo:
+            falha = ("Sem imagem" if r["imagem"] != "1" else "Não qualificada")
+            tentativas.append((r["id"], r["sequence"], "Válida" if tizen_abertura(r) else falha,
+                               intervalo(valor(r, "pc_min_ms"), valor(r, "pc_max_ms")),
+                               seg(valor(r, "tpk_preparo_ms")), seg(valor(r, "avanco_ms")),
+                               "Sim" if tizen_estavel(r) else "Sem confirmação"))
+    return (tabela("Todos os cliques · a última coluna exige as duas condições no mesmo OK",
+                   ["Cenário", "Imagem válida", "Em até 2 s", "Estável por 30 s", "Até 2 s e estável"], medidas)
+            + '<p class="note">Uma faixa de contagens indica que a janela da captura atravessou o prazo. '
+              'O primeiro número é certo e o segundo inclui os casos possíveis.</p>'
+            + grafico(graf, "RJ")
+            + '<p class="note">O gráfico usa os pontos médios dos pares com imagem válida nos dois lados. '
+              'A diferença entre medianas pode divergir da mediana das diferenças dentro dos pares.</p>'
+            + detalhes("Comparar prazos e ordem de execução nos 32 cliques",
+                       tabela("Imagem até cada prazo com 30 s de continuidade",
+                              ["Cenário", "1 s", "2 s", "3 s", "5 s"], limites)
+                       + tabela("Diferenças pareadas de J menos R · geral e por ordem",
+                                ["Cenário", "Pares", "Geral", "R primeiro", "J primeiro",
+                                 "J antes", "J depois", "Sobreposição"], detalhes_pares)
+                       + tabela("Do OK ao padrão móvel · avanço na janela do relógio do player",
+                                ["Teste", "Ordem", "Imagem", "Janela de captura", "Preparo", "Avanço", "30 s"], tentativas)))
 
 
 def tizen_controle_ok(r):
@@ -1246,6 +1398,61 @@ def prioridade_bloco(dados):
                       'contínuo dos dados recebidos a 1×. Não inclui decodificação, tela ou som na TV.</p>')
 
 
+def proximo_episodio(resumo, casos, custos):
+    por_versao = {(r["revisao"], r["lg"]): r for r in resumo}
+    if len(por_versao) != len(resumo) or len(resumo) != 6:
+        raise ValueError("Falta uma variante de Próximo")
+    final = por_versao["f919974d9", "0"]
+    for v in (("f919974d9", "1"), ("909d5dbda", "0"), ("53c159803", "0")):
+        if por_versao[v]["sha256"] != final["sha256"]:
+            raise ValueError("A decisão mudou na otimização de Próximo")
+    chaves = ("cenario", "manual", "guardada", "ordem", "politica", "prioridade")
+    amostras = {}
+    linhas = []
+    for nome, rev in (("Base 2.1", "aa40147a8"), ("Antes do ajuste de grupo", "248038363"),
+                      ("Integração", "f919974d9")):
+        r = por_versao[rev, "0"]
+        lote = [t for t in casos if t["revisao"] == r["dados"]]
+        d = {tuple(x[k] for k in chaves): x for x in lote}
+        if len(lote) != len(d) or len(d) != int(r["casos"]) or (amostras and d.keys() != amostras["aa40147a8"].keys()):
+            raise ValueError("Casos de episódio incompatíveis")
+        vizinhos = sum(t["video"] in ("1", "3") for t in lote)
+        obsoletos = sum(t["cenario"] in ("perfil", "sessao") and (t["video"] != "0" or t["folha"] != "0")
+                        for t in lote)
+        if vizinhos != int(r["vizinhos"]):
+            raise ValueError("Contagem de episódios incorretos divergente")
+        linhas.append((nome, r["e2"], vizinhos, r["listas"], r["sem_acao"], obsoletos))
+        amostras[rev] = d
+    antes, depois = amostras["248038363"], amostras["f919974d9"]
+    evitadas = sum(x["cenario"] == "proximo" and x["manual"] == "1" and x["folha"] == "1"
+                   and depois[k]["video"] == "2" and depois[k]["sondas"] == "1" for k, x in antes.items())
+
+    trabalho = []
+    for lg, tipo, nome in (("0", "mkv", "MKV · Sem prioridade de MP4"),
+                           ("1", "mkv", "LG · Todos MKV"), ("1", "mp4", "LG · Todos MP4"),
+                           ("1", "misto", "LG · MP4 no final"), ("1", "vizinho", "LG · Só o último é E2")):
+        valores = []
+        for v in ("909d5dbda", "f919974d9"):
+            g = [r for r in custos if r["versao"] == v and r["lg"] == lg and r["modo"] == tipo and r["total"] == "128"]
+            if len(g) != 3 or len({r["consultas"] for r in g}) != 1:
+                raise ValueError("Custo de seleção instável")
+            valores.append(f'{int(g[0]["consultas"]):,}'.replace(",", "."))
+        trabalho.append((nome, *valores))
+    return (f"<p>A integração evitou <strong>{evitadas} aberturas da lista</strong> ao avançar com o grupo "
+            "já escolhido. Em cada uma, o episódio certo seguiu para o player após uma única consulta à fonte.</p>"
+            + tabela("276 cenários de episódio por versão · O destino esperado é o episódio 2, a lista ou nenhuma ação",
+                     ["Versão", "Episódio 2", "Outro episódio", "Lista", "Sem ação", "Ações após mudar perfil ou sessão"], linhas)
+            + '<p class="note">A última coluna identifica um subconjunto das ações anteriores. A lista é necessária '
+              'quando falta o episódio ou a preferência exige uma escolha. A matriz usa uma temporada sintética e '
+              'observa o arquivo entregue ao player. Ela não mede imagem nem frequência no catálogo.</p>'
+            + detalhes("Quanto trabalho o app evitou na lista de 128 opções",
+                       tabela("Consultas às regras de grupo · O arquivo escolhido foi o mesmo",
+                              ["Cenário", "Antes", "Depois"], trabalho)
+                       + '<p class="note">O app só calcula a melhor alternativa quando ela pode mudar a decisão. '
+                         'Cada busca descarta esse resultado ao terminar. Na LG, o MP4 da mesma resolução '
+                         'continuou com preferência quando a regra estava ativa.</p>'))
+
+
 def prioridade_antecipada(dados):
     """Resume os dois caminhos conferidos por combinação sem duplicar a amostra."""
     titulos = {"addons": "Por complemento", "provedores": "Por serviço", "ambos": "Ambos",
@@ -1471,6 +1678,8 @@ def gerar():
 <div class="heading"><h2 id="reservas-titulo">Escolha e troca de fonte</h2><span>Vídeo sob demanda</span></div>
 {primeira_fonte(ler("ibm-integracao.csv"))}
 {prioridade_antecipada(ler(LAB / "prioridade/resumo.csv"))}
+<h3>Próximo sem escolher de novo</h3>
+{proximo_episodio(ler(LAB / "proximo-episodio/resumo.csv"), ler(LAB / "proximo-episodio/casos.csv"), ler(LAB / "grupo/consultas.csv"))}
 <h3>Quando o 1080p fica salvo depois de um erro em 4K</h3>
 <p>Ao retomar o mesmo filme, o último link de 1080p pôde vencer outra 4K apta. O atalho pulou o verificador mesmo sem escolha manual. O teste usou uma lista sintética. Falta saber quais fontes estavam disponíveis na TCL.</p>
 {retomada_resolucao(ler(LAB / "retomada-qualidade/resultados.csv"))}

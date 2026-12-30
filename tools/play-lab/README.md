@@ -101,6 +101,10 @@ Usa o compilador C local, [StreamFit](../../src/streamfit.c) e [vazão](../../sr
 
 Nos seis cenários, a média foi otimista demais com Wi-Fi lento e o mínimo foi pessimista quando a estimativa do servidor ficou baixa. Sem observação local, o resultado permanece desconhecido. Os casos não alteram qualidade, seleção ou histórico do aplicativo.
 
+## Próximo e Continuar
+
+A [matriz de episódios](proximo-episodio/README.md) verifica o arquivo e a tela resultante em 276 situações. O [controle de custo](grupo/consultas.csv) mede quantas vezes a seleção de grupo precisou consultar as regras. Ambos têm um verificador offline, incluído em `conferir-medicoes.sh`.
+
 ## Custo de montar a fila de recuperação
 
 ```sh

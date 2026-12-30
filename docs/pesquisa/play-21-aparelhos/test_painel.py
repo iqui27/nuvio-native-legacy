@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 23)
+        self.assertEqual(dom.tags["details"], 24)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -84,6 +84,23 @@ class Painel(TestCase):
         for ruins in (dados + [alvo], [r for r in dados if r != alvo]):
             with self.assertRaises(ValueError):
                 painel.prioridade_bloco(ruins)
+
+    def test_proximo_episodio(self):
+        pasta = painel.LAB / "proximo-episodio"
+        rs, dados = painel.ler(pasta / "resumo.csv"), painel.ler(pasta / "casos.csv")
+        consultas = painel.ler(painel.LAB / "grupo/consultas.csv")
+        conteudo = painel.proximo_episodio(rs, dados, consultas)
+        self.assertIn("24 aberturas da lista", conteudo)
+        self.assertIn("Base 2.1</th><td>64</td><td>132</td><td>76</td><td>4</td><td>8</td>", conteudo)
+        self.assertIn("Integração</th><td>144</td><td>0</td><td>120</td><td>12</td><td>0</td>", conteudo)
+        self.assertIn("LG · MP4 no final</th><td>16.512</td><td>256</td>", conteudo)
+        self.assertIn(conteudo, painel.gerar())
+        with self.assertRaises(ValueError):
+            painel.proximo_episodio(rs, dados[:-1], consultas)
+        with self.assertRaises(ValueError):
+            painel.proximo_episodio(rs[:-1] + rs[:1], dados, consultas)
+        with self.assertRaises(ValueError):
+            painel.proximo_episodio(rs, dados, [])
 
     def test_espera_e_escolha(self):
         casos = painel.ler(painel.LAB / "prioridade/resumo.csv")
@@ -401,6 +418,37 @@ class Painel(TestCase):
         parcial = painel.tizen_pares([dict(dados[0], movimento_ok="0")] + dados[1:])
         self.assertEqual(parcial.count('title="Válidas sobre registradas">7/8'), 2)
         self.assertIn("Prioridade pronta · I</th><td>7/7", parcial)
+
+    def test_tizen_limites_30s(self):
+        # Casos artificiais, separados dos registros de aparelho.
+        caso = dict(scenario="D", arm="J", mode="24", recuperacao_esperada="0", recuperacao="0",
+                    complementos="0", provedores_consultados="2", selecionada="1", servida="1",
+                    acao="Play", ramo="Play", gesto_integro="1", press_sdl="1", solta_sdl="1",
+                    repeat_sdl="0", principal="1", imagem="1", estado="ok", faixa_pixels="8",
+                    contador_pixels="2", largura="3840", altura="2160", fps="24", video="h264", audio="2|aac",
+                    pc_min_ms="1930", pc_imagem_ms="1965", pc_max_ms="2000", estavel_30s="1", continuidade="ok",
+                    capturas_apos="61", inicios="1", sem_padrao="0", pausa="0", erro="0", fim="0", preso="0",
+                    recuos="0", duracao_tela_ms="30000", janela_relogio_ms="30000", avanco_ms="29000",
+                    max_lacuna_tela_ms="1000", max_lacuna_relogio_ms="1000", estatico_ms="999.9", imovel_ms="0",
+                    antes_emenda_ms="19980", depois_emenda_ms="20000")
+        incerto = dict(caso, pc_max_ms="2000.1")
+        falha = dict(caso, principal="0", imagem="0", estado="imagem", pc_max_ms="")
+        pausa = dict(caso, pausa="1", estavel_30s="0", continuidade="eventos")
+        self.assertTrue(painel.tizen_estavel(caso))
+        self.assertTrue(painel.tizen_abertura(pausa))
+        self.assertFalse(painel.tizen_estavel(pausa))
+        self.assertEqual(painel.tizen_meta([caso, incerto, falha, pausa], 2000), (2, 3, 1, 2))
+        self.assertEqual(painel.tizen_intervalo((1, 2), 4), "1–2/4")
+        for k, valor in (("mode", "22"), ("arm", "I"), ("acao", "Fontes"), ("ramo", "Fontes"),
+                         ("gesto_integro", "0"), ("repeat_sdl", "1"), ("servida", "2"), ("audio", "1|ac3"),
+                         ("largura", "1920"), ("pc_min_ms", "1966"), ("imagem", "0")):
+            self.assertFalse(painel.tizen_abertura(dict(caso, **{k: valor})), k)
+        for k, valor in (("recuos", "1"), ("estatico_ms", "1000"), ("inicios", "2"), ("erro", "1"),
+                         ("imovel_ms", "1000"), ("capturas_apos", "60"), ("max_lacuna_tela_ms", "1001"),
+                         ("max_lacuna_relogio_ms", "1001"), ("janela_relogio_ms", "29999"),
+                         ("avanco_ms", "28999"), ("antes_emenda_ms", "20000"), ("depois_emenda_ms", "19999"),
+                         ("duracao_tela_ms", ""), ("sem_padrao", "1")):
+            self.assertFalse(painel.tizen_estavel(dict(caso, **{k: valor})), k)
 
     def test_tizen_padrao_e_fonte_unica(self):
         dados = painel.ler("tizen-padrao/tizen-controles.csv")

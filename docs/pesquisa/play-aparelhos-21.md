@@ -109,7 +109,7 @@ A [prova de retomada na IBM](../../tools/play-lab/retomada-qualidade/README.md) 
 2. Se o player também falhou na 4K e só o token da URL mudou, a [identidade da fonte](../../src/fontesmortas.c) coincidiu. A nova 4K ficou excluída. O seletor escolheu 1080p e a sessão gravou esse link. Com apenas o 404 da sonda ou outra 4K em caminho diferente, o seletor voltou a 2160p.
 3. No processo seguinte, havia outra 4K apta em um novo caminho. A retomada ainda entregou o link de 1080p sem preferência manual. A [saída do player](../../src/player.c#L5197) não grava nesse link a diferença entre recuperação automática e escolha deliberada. A [preferência explícita](../../src/app.c#L9130) usa outro registro.
 
-O [padrão de reutilização](../../src/ajustes_ux_padrao.inc#L325) é de 24 h. Uma escolha manual de 1080p precisa continuar valendo mesmo sem o último link. Em séries, o [grupo lembrado](../../tests/fontepref_auto.c#L185) também tem precedência intencional. O teste não justifica apagar ou reclassificar todos os links antigos. A intervenção deve reconhecer uma recuperação automática comprovada, conservar a fonte de reserva e medir a retomada com e sem uma 4K equivalente disponível.
+O [padrão de reutilização](../../src/ajustes_ux_padrao.inc#L325) é de 24 h. Uma escolha manual de 1080p precisa continuar valendo mesmo sem o último link. Em séries, o [grupo lembrado](../../tests/fontepref_auto.c#L192) também tem precedência intencional. O teste não justifica apagar ou reclassificar todos os links antigos. A intervenção deve reconhecer uma recuperação automática comprovada, conservar a fonte de reserva e medir a retomada com e sem uma 4K equivalente disponível.
 
 ### Dá para recuperar a 4K sem atrasar a retomada?
 
@@ -301,7 +301,7 @@ A [lista de tentativas](play-21-aparelhos/tizen-controle/tizen-controle.csv) tro
 
 ## O que mudou depois das medições iniciais
 
-A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mudanças dessa linha até `aa40147a8`. O [reparo do prazo do Android](../../src/video_android.c#L2232) já estava idêntico na candidata antes de a correção entrar na linha 2.1. A sincronização em `a902bfbee` mudou o registro de validação da equipe e a descoberta de Java no teste de retomada. Em `a902bfbee`, `src`, `android` e `tizen-tpk` eram idênticos à versão de produto `248038363`. O [ajuste de Próximo](../../src/streams.c#L5265) em `909d5dbda` acrescentou uma condição ao filtro do grupo da série. A integração inclui a decisão antecipada, a continuidade de episódio e o preparo descritos no [plano](play-instantaneo-21.md). Os aparelhos receberam revisões específicas para permitir a comparação. Nenhum resultado anterior pode ser atribuído retrospectivamente ao conjunto da integração.
+A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mudanças dessa linha até `aa40147a8`. O [reparo do prazo do Android](../../src/video_android.c#L2232) já estava idêntico na candidata antes de a correção entrar na linha 2.1. A sincronização em `a902bfbee` mudou o registro de validação da equipe e a descoberta de Java no teste de retomada. Em `a902bfbee`, `src`, `android` e `tizen-tpk` eram idênticos à versão de produto `248038363`. Depois disso, a seleção de episódios mudou em [streams.c](../../src/streams.c#L5265), [streams.h](../../src/streams.h#L434) e [fontepref.c](../../src/fontepref.c#L1325). A integração inclui a decisão antecipada, a continuidade de episódio e o preparo descritos no [plano](play-instantaneo-21.md). Os aparelhos receberam revisões específicas para permitir a comparação. Nenhum resultado anterior pode ser atribuído retrospectivamente ao conjunto da integração.
 
 | Alteração | Evidência | Limite |
 |---|---|---|
@@ -316,6 +316,27 @@ A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mu
 | Manter a tela coberta durante a retomada no TPK, `40d8d2380` | Em cada variante, `NV_TPK` e `NV_TPK40`, o [desenho](../../tests/tpk_furo.c) passou de 50/54 para 54/54 e a [retomada](../../tests/tpk-fundo.c) de 83/92 para 92/92. O ponto salvo já podia aparecer na barra antes de o player iniciar. | A espera só vale para a abertura com ponto explícito. O primeiro evento de reprodução preserva a pausa imediata e libera o critério normal de posição. O evento antigo não transporta a geração. O host ainda precisa filtrar avisos atrasados. O ensaio não comprova pixels no painel. |
 | Aguardar o quadro no Android, `ec635514e` | O [teste JNI](../../tests/video_android_retomada.c) passou de 22/30 para 30/30 com o relógio controlado no MacBook. Confirmou também os caminhos de pausa, nova abertura e segundo carregamento. | O quadro real continua liberando a imagem assim que o player está pronto. O limite de três segundos para fontes sem imagem não foi encurtado. |
 | Preservar a legenda na retomada do Tizen, `dec19da27` | A mesma aritmética podia liberar a legenda antes de o host informar o ponto em que caiu. O [teste da posição](../../tests/tpk-preso.c) passou de 18/30 para 30/30 com o relógio controlado. | A leitura válida continua liberando a legenda imediatamente. Uma consulta iniciada antes da busca não serve. O limite de 1,5 s não mudou. |
+
+### Reproduzir o episódio certo em um toque
+
+O servidor pode oferecer a temporada inteira com um único identificador de grupo. A série de [276 casos de Próximo e Continuar](../../tools/play-lab/proximo-episodio/README.md) mudou a ordem dos arquivos, retirou episódios e variou as preferências de fonte. São 240 testes de Próximo e 36 de retomada, troca de perfil ou fim da série. A mesma mídia declarada como HEVC 2160p aparece nos três episódios. O serviço de teste aceitaria até o arquivo incorreto. O teste identifica o arquivo entregue ao player antes da decodificação.
+
+| Código | Episódio 2 | Episódio 1 ou 3 | Lista | Sem ação |
+|---|---:|---:|---:|---:|
+| Base `aa40147a8` | 64 | 132 | 76 | 4 |
+| Integração `248038363` | 120 | 0 | 144 | 12 |
+| Correção `909d5dbda` | 144 | 0 | 120 | 12 |
+| Seleção com menos trabalho `f919974d9` | 144 | 0 | 120 | 12 |
+
+Na base, 72 pedidos do segundo episódio entregaram o primeiro. Outros 60 entregaram o terceiro. Oito ações continuaram depois de trocar de perfil ou invalidar a sessão. A integração já impedia as 132 entregas incorretas e as oito ações antigas. Ainda sugeria o grupo do episódio vizinho em 80 casos. A correção em `909d5dbda` aplicou a verificação de episódio antes de desempatar o grupo. Quando havia uma escolha manual e o grupo já estava definido, **24 pedidos de Próximo deixaram de abrir a lista e chegaram ao episódio 2 em uma tentativa**. Os outros 252 desfechos de vídeo ou lista não mudaram.
+
+A lista continua disponível quando a pessoa quer escolher, quando a prioridade segue a ordem do add-on ou quando falta o episódio. O veto só vale diante de contradição explícita no nome real do arquivo. O [controle de identidade](../../tests/fontepref_auto.c#L59) preservou os episódios duplos, títulos de pacotes, nomes incertos e filmes. Esse resultado não permite deduzir qual episódio está em um arquivo sem identificação.
+
+O [teste de custo](../../tests/play_grupo_custo.c) usou arquivos em um grupo de 4 a 128 opções. Em `53c159803`, o app deixou de pontuar toda a lista para cada correspondência exata se a comparação não pudesse vetá-la. Com a prioridade de MP4 da LG, ainda era preciso comparar cada MKV. Em `f919974d9`, uma mesma busca passou a calcular a referência uma única vez. A busca seguinte começa sem resultado anterior.
+
+As [288 leituras do teste](../../tools/play-lab/grupo/consultas.csv) preservaram o índice nos 96 trios de versões. Com 128 opções no mesmo grupo e sem o veto da LG, as consultas à versão das regras caíram de 16.512 para 128. Na lista mista da LG, o último MP4 venceu nas três versões, com 16.512, 16.384 e 256 consultas. Contamos consultas internas, inclusive acertos no cache de regras. Uma única pontuação da lista ainda pode comparar vários MP4 entre si. Isso não mede tempo de imagem nem demonstra custo total linear.
+
+Os [dados da matriz](../../tools/play-lab/proximo-episodio/casos.csv) e o [resumo](../../tools/play-lab/proximo-episodio/resumo.csv) mantêm as diferenças entre a sugestão de grupo, a verificação e a abertura. Em `f919974d9` os 276 resultados conferiram com e sem a regra de MP4 da LG no host Linux. Essa comparação mantém os três arquivos em MKV. A regra para uma lista mista tem seu próprio controle. Os casos são deliberadamente adversos e não estimam a incidência no catálogo.
 
 ### Manter o som e a legenda quando a lista muda
 
@@ -421,7 +442,7 @@ O [controle independente na IBM](play-21-aparelhos/ibm-validacao/validacao-ibm-t
 
 A [verificação final da IBM](play-21-aparelhos/ibm-integracao/validacao-integracao.md) usou o código de produto de `248038363`. Foram [62 execuções em cada modo](play-21-aparelhos/ibm-integracao/execucoes-integracao.csv), normal e com ASan e UBSan, mais três com TSan. Todas passaram. O total inclui variações dos mesmos roteiros e serviços de plataforma simulados. Em `7c56df9cd`, corrigimos apenas a montagem dos testes da LG. As [duas falhas de vínculo](play-21-aparelhos/ibm-integracao/webos-controles.csv) desapareceram ao compartilhar os oito dublês webOS e incluir os três módulos do Farol no teste do indicador de buffer. Os seis testes de vídeo da LG passaram nos dois modos, incluindo 22 controles de DTS em cada um.
 
-A contagem não inclui a suíte antiga [detail21](../../tests/detail21.c#L159). A expectativa de três botões da ficha falhou antes da parte de navegação. A verificação isolada do botão de Play no TPK cobre os gestos simulados. Ela não cobre toda a interface. Também ficou fora o roteiro de próximo episódio que tenta consultar avisos externos.
+A contagem não inclui a suíte antiga [detail21](../../tests/detail21.c#L159). Ela ainda exige três botões onde a ficha de TV já exibe quatro, com Avaliar antes de Mais. A expectativa falha também no fluxo anterior à correção de Próximo. O teste original foi preservado. Os controles independentes de navegação `cinemab_lista` e `cinemab_episodio` passaram. A fileira abriu T3E7, avançou para T3E8 e manteve T3E8 na volta. O [roteiro isolado de Próximo](../../tests/play_proximo_isolado.sh) também executou os nove controles originais de `app_next_manual` sem consultar avisos externos.
 
 No MacBook, as [20 verificações do Android](play-21-aparelhos/android-armv7.txt) passaram na revisão `677ddee3c`. A bateria incluiu os dois testes de recarregamento e o da preferência de série. A montagem do pacote ARMv7 usou o SDK 35 e concluiu 47 tarefas de Gradle, cinco executadas e 42 já atualizadas. Dos 2.268 itens, só `libmain.so` mudou em relação ao pacote `7d0070f26`. Foram conferidos dois DEX, sete bibliotecas ARM e 2.133 recursos. O pacote de 111.681.274 bytes foi gerado sem configuração privada de produção, assinatura ou instalação. O registro contém os hashes para reprodução da conferência.
 
