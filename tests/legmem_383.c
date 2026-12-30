@@ -127,6 +127,12 @@ int main(void) {
   r = abrir(-1);
   printf("faixa sem etiqueta escolhida, episodio seguinte: %d\n", r);
   assert(r == 1);
+  // O mesmo episodio reaberto: a faixa "und" escolhida volta, nao a pt de Ajustes.
+  { LegMem m; int num[2] = {6, 2}; const char *idi[2] = {"por", "und"}, *nom[2] = {"", "Faixa"};
+    memset(&m, 0, sizeof m); m.tipo = 'e'; m.numero = 2; snprintf(m.nome, sizeof m.nome, "Faixa");
+    assert(legmem_exata(&m, num, idi, nom, 2, NULL, 0) == 1);
+    nom[1] = "Outra";
+    assert(legmem_exata(&m, num, idi, nom, 2, NULL, 0) == -1); }
   ling_local_legenda("");
 
   puts("#383: a escolha a mao deste titulo vence o #287 no episodio seguinte ok");

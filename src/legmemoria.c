@@ -216,6 +216,8 @@ int legmem_exata(const LegMem *m,
     for (i = 0; i < nEmb; i++) {
       const char *idi = idiomas && idiomas[i] ? idiomas[i] : "";
       if (!numeros || numeros[i] != m->numero) continue;
+      // Sem etiqueta chega como "" ou "und", conforme o player.
+      if (!m->idioma[0] && !strcasecmp(idi, "und")) idi = "";
       if (m->idioma[0] && idi[0] && ling_casa(idi, m->idioma)) return i;
       if (!m->idioma[0] && !idi[0] && nomes && nomes[i] && !strcmp(nomes[i], m->nome)) return i;
     }
