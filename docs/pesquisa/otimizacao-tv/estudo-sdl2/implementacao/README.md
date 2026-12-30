@@ -25,6 +25,6 @@ As capturas e os pacotes ficam fora do repositório, porque os pacotes são assi
 
 - Captura de tela mostra o que a GPU desenhou, não a luz do painel. Nada aqui prova que OLED, Mini LED e LCD ficam iguais.
 - A prova usa títulos fictícios e não abre o player.
-- A Home ficou mais lenta na TCL depois da junção: 180 quadros em 5 s, contra 200 antes. Ver `prova/README.md`.
+- A junção tinha deixado a Home lenta na TCL, com 180 quadros em 5 s. O véu da Dinâmica agora é assado e sai com a arte numa passada só: 300 quadros em 5 s. Ver `prova/README.md`. O PDF é anterior a essa correção.
 - Os 446 testes de `testes.csv` rodaram na primeira junção, com a 2.1 em `364c95f2a`. Depois das correções finais, só os testes ligados a elas foram repetidos.
 - LG e Samsung físicas não foram usadas. O TPK e o IPK são anteriores às correções do player e da calibração.

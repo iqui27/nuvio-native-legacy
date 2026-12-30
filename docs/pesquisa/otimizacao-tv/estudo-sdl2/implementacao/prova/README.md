@@ -76,3 +76,21 @@ Causa provável, por leitura do código: a 2.1 trocou a passada única de arte c
 O laço da prova tem espera fixa de 4 ms, então falta medir no app.
 
 Com `ADB_ABERTO=1`, `rodada-tcl.sh` usa o servidor adb que já está aberto e não o encerra.
+
+## Home depois do véu assado (30/12/2026)
+
+Na mesma TCL G08, quatro rodadas intercaladas, corrigida, anterior, anterior, corrigida. Todas completas, sem erro de GL. Quadros em 5 s e mediana do tempo total por quadro:
+
+| Cena | Antes da correção | Com a correção |
+| --- | --- | --- |
+| Destaque em foco, três cenas | 180, de 31,1 a 31,5 ms | 300, de 15,2 a 15,3 ms |
+| Fileira em foco, duas cenas | 299, de 19,4 a 20,0 ms | 298 a 299, de 19,5 a 20,0 ms |
+| Calibração, luz | 240 a 241 | 295 |
+| Calibração, texto | 218 | 248 |
+| Calibração, resultado | 217 | 294 a 295 |
+
+A 2.1 pura, medida antes na mesma TV, deu 299 quadros e 19,8 ms no Destaque.
+
+Entre as capturas da TV, o fundo muda no máximo 3 níveis em 255. Duas miniaturas mudam até 43 níveis em pontos isolados. Nelas, a versão corrigida é igual à 2.1 pura, e só a versão lenta diverge.
+
+São cenas de laboratório com títulos fictícios. `NUVIO_OPT_OFF=herolz` volta ao desenho anterior.
