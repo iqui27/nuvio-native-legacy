@@ -126,7 +126,7 @@ static Resp respostaConvite(int status, char *txt) {
   return r;
 }
 
-static void testarQuedaAntesDeCancelar(int manual) {
+static void testarQuedaAntesDeCancelar(int manual, int seek) {
   // O socket caiu antes de Voltar. O novo retrato ja perdeu o pedido efemero.
   juntos_trocar_titulo();
   int antes = lobby;
@@ -134,7 +134,8 @@ static void testarQuedaAntesDeCancelar(int manual) {
   int seq = motor.sala.seq + 1;
   char alvo[32];
   snprintf(alvo, sizeof alvo, "tt%d", seq);
-  assert(juntos_confirmar_titulo(alvo, 0, 0, "", ""));
+  int pedido = juntos_confirmar_titulo(alvo, 0, 0, "", "");
+  assert(pedido);
   socketState = DWS_CAIU;
   websocket(agoraPasso);
   assert(!troca.pedido && fase == JF_RECONECTANDO && !motor.conectado);
@@ -149,12 +150,25 @@ static void testarQuedaAntesDeCancelar(int manual) {
   ws = dws_abrir("ws://fixture.invalid");
   websocket(agoraPasso + 1);
   assert(motor.conectado && fase == JF_DENTRO);
-  snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":%d,"
-    "\"rel\":{\"ep\":\"%s\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
-    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", seq, alvo);
+  if (seek) {
+    // So o retrato mais recente chega. O convidado moveu a reproducao.
+    snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":%d,"
+      "\"rel\":{\"ep\":\"%s\",\"estado\":\"lobby\",\"autor\":\"guest\",\"op\":\"seek\",\"pos0\":5,"
+      "\"seqTroca\":%d,\"autorTroca\":\"host\",\"idTroca\":%d},"
+      "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", seq + 1, alvo, seq, pedido);
+    seq++;
+  } else {
+    snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":%d,"
+      "\"rel\":{\"ep\":\"%s\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
+      "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", seq, alvo);
+  }
   jsm_receber(&motor, msg, now);
   eventos();
   assert(motor.sala.seq == seq && !strcmp(motor.sala.ep, alvo));
+  if (seek) {
+    assert(!strcmp(motor.sala.autor, "guest") && motor.sala.rel.pos0 == 5);
+    assert(!strcmp(motor.sala.autorTroca, "host") && motor.sala.idTroca == pedido);
+  }
   assert(!juntos_titulo_confirmado() && !abrirPedido && lobby == antes);
   assert(!juntos_trocando_titulo());
 }
@@ -243,8 +257,8 @@ static void testarTroca(void) {
     "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", now);
   eventos();
   assert(!juntos_titulo_confirmado() && !abrirPedido && lobby == antes + 2);
-  testarQuedaAntesDeCancelar(0);
-  testarQuedaAntesDeCancelar(1);
+  testarQuedaAntesDeCancelar(0, 0);
+  testarQuedaAntesDeCancelar(1, 0);
 
   // Dois clientes podem escolher o mesmo filme e gerar o mesmo numero local.
   juntos_trocar_titulo();
@@ -259,6 +273,27 @@ static void testarTroca(void) {
   assert(!juntos_titulo_confirmado() && abrirPedido && !strcmp(abrirImdb, "tt11"));
   assert(lobby == antes + 3);
   assert(roomErrors > erros);
+  abrirPedido = 0;
+  testarQuedaAntesDeCancelar(0, 1);
+  testarQuedaAntesDeCancelar(1, 1);
+
+  // O convidado escolhe o mesmo titulo depois de uma troca intermediaria.
+  // So a ultima navegacao vale, mesmo com o mesmo numero de pedido.
+  id = juntos_escolher_titulo("tt2", 0, 0, "", "");
+  assert(id);
+  int seq = motor.sala.seq;
+  snprintf(msg, sizeof msg, formato, id, seq + 1, 2);
+  jsm_receber(&motor, msg, now);
+  snprintf(msg, sizeof msg, formato, id, seq + 2, 3);
+  jsm_receber(&motor, msg, now);
+  snprintf(msg, sizeof msg, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":%d,"
+    "\"rel\":{\"ep\":\"tt2\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"seek\","
+    "\"autorTroca\":\"guest\",\"seqTroca\":%d,\"idTroca\":%d},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", seq + 4, seq + 3, id);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!juntos_titulo_confirmado() && abrirPedido && !strcmp(abrirImdb, "tt2"));
+  assert(lobby == antes + 4);
   abrirPedido = 0;
   assert(juntos_escolher_titulo("tt5", 0, 0, "", ""));
   fecharWs();

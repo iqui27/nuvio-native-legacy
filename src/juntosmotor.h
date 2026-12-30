@@ -62,7 +62,7 @@ typedef struct {
   JsEvTipo tipo;
   char k[32], quem[JSP_ID], nome[JSP_NOME], txt[256];
   int n;
-  int seqTroca;  // sequencia do retrato que confirmou a troca manual em lobby
+  int seqTroca, idTroca;  // origem do episodio. So n confirma o pedido.
 } JsEvento;
 
 #define JSM_FILA 24

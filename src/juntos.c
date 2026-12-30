@@ -1131,13 +1131,15 @@ static void eventos(void) {
         break;
       case JSV_EPISODIO: {
         if (strcmp(e.txt, motor.sala.ep)) continue; // outro retrato ja substituiu este
+        // O mesmo titulo pode ter sido escolhido novamente no mesmo ciclo.
+        if (motor.sala.seqTroca > e.seqTroca && e.seqTroca > 0) continue;
         tituloConfirmado = 0;
         // O pedido e local a cada autor. O retrato de reconexao pode omiti-lo
         // para descartar uma navegacao cancelada, nunca para confirmar sucesso.
         int mesmaTroca = troca.geracao == gen && !strcmp(troca.sala, salaId) &&
             !strcmp(troca.autor, motor.eu) && !strcmp(troca.autor, e.quem) &&
             !strcmp(troca.alvo, e.txt) && (long long)e.seqTroca == (long long)troca.seq + 1;
-        int cancelada = troca.cancelada && mesmaTroca && (!e.n || e.n == troca.enviado);
+        int cancelada = troca.cancelada && mesmaTroca && (!e.idTroca || e.idTroca == troca.enviado);
         troca.cancelada = troca.enviado = 0;
         if (cancelada) continue;
         if ((e.n || troca.pedido) && !strcmp(e.quem, motor.eu)) {

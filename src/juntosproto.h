@@ -43,6 +43,8 @@ typedef struct {
 typedef struct {
   int seq;
   int trocaManual, pedidoTitulo;
+  int seqTroca, idTroca;
+  char autorTroca[JSP_ID];
   double s;           // relogio do servidor quando montou (ms)
   JsRel rel;
   char ep[64], autor[JSP_ID], op[16];

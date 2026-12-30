@@ -113,6 +113,9 @@ static void lerSala(const char *j, JsSala *s) {
     js_texto(r, rf, "ep", s->ep, sizeof s->ep);
     js_texto(r, rf, "autor", s->autor, sizeof s->autor);
     js_texto(r, rf, "op", s->op, sizeof s->op);
+    s->seqTroca = js_int(r, rf, "seqTroca", 0);
+    s->idTroca = js_int(r, rf, "idTroca", 0);
+    js_texto(r, rf, "autorTroca", s->autorTroca, sizeof s->autorTroca);
     s->delta = js_num(r, rf, "delta", 0);
     s->autoMs = js_num(r, rf, "auto", 0);
     s->prazo = js_num(r, rf, "prazo", 0);

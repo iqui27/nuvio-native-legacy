@@ -135,6 +135,9 @@ export class SalaLogica {
     const s = this.s;
     const r = s.rel;
     const rel = { ep: r.ep, estado: r.estado, pos0: r.pos0, t0: r.t0, taxa: 1, autor: r.autor, op: r.op };
+    // O ultimo comando de reproducao pode ter outro autor. A identidade
+    // do episodio sobrevive ao seek, mas nao confirma um pedido pendente.
+    if (r.troca) Object.assign(rel, r.troca);
     if (r.auto) rel.auto = r.auto;
     if (s.espera.quem.length) { rel.esperando = s.espera.quem.slice(); rel.prazo = s.espera.ate; }
     return { t: "sala", trocaManual: 1, seq: r.seq, s: this.agora(), rel,
@@ -589,6 +592,7 @@ export class SalaLogica {
           s.cfg.poster = txt(m.poster, 512);
         }
         this.mudarRel({ ep, estado: "lobby", pos0: 0, t0: t,
+          troca: op === "trocarTitulo" ? { seqTroca: r.seq + 1, autorTroca: autor, idTroca: m.pedido } : null,
           // Titulo trocado a mao (espera): a sala espera o anfitriao. O inicio
           // automatico e so do proximo episodio.
           auto: op === "trocarTitulo" || m.espera ? 0 : t + LIMITES.autoProximoMs }, autor, "proximo");

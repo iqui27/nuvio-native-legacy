@@ -26,9 +26,18 @@ static void evento(JsMotor *m, JsEvTipo t, const char *k, const char *quem, cons
   if (quem) snprintf(e->quem, sizeof e->quem, "%s", quem);
   if (txt) snprintf(e->txt, sizeof e->txt, "%s", txt);
   e->n = n;
-  if (t == JSV_EPISODIO && m->sala.trocaManual &&
-      m->sala.rel.estado == JSE_LOBBY && !m->sala.autoMs && !strcmp(m->sala.op, "proximo"))
-    e->seqTroca = m->sala.seq;
+  if (t == JSV_EPISODIO && m->sala.trocaManual) {
+    const JsSala *s = &m->sala;
+    if (s->seqTroca > 0 && s->seqTroca <= s->seq && s->autorTroca[0] && s->idTroca > 0) {
+      e->seqTroca = s->seqTroca;
+      e->idTroca = s->idTroca;
+      snprintf(e->quem, sizeof e->quem, "%s", s->autorTroca);
+    } else if (s->rel.estado == JSE_LOBBY && !s->autoMs && !strcmp(s->op, "proximo")) {
+      // Compatibilidade com o retrato anterior, sem identidade persistida.
+      e->seqTroca = s->seq;
+      e->idTroca = n;
+    }
+  }
   m->evN++;
 }
 
