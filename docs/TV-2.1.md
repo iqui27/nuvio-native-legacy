@@ -11,25 +11,35 @@ ajuda de instalação. Na ajuda dentro do VIDAA, omita o link que abre o própri
 ## Qual versão do Nuvio usar na sua TV?
 
 Confira o sistema e a versão nas configurações da TV. A versão disponível varia
-por plataforma. Hoje a 2.1.0 está disponível para Samsung. LG e Android TV têm
-pacotes 2.0.8 e o acesso pelo navegador VIDAA abre a 2.0.0.
+por plataforma. A versão estável mais recente é a **2.0.8** para Samsung, LG e
+Android TV; o acesso pelo navegador VIDAA abre a 2.0.0. A 2.1.0 foi publicada
+por engano antes de finalizar — os TPKs dela para Tizen 6 ou superior não têm a
+biblioteca do motor — e não deve ser instalada. A 2.1 corrigida será anunciada
+quando os pacotes forem republicados.
 
 ### Samsung · Tizen
 
-Use o pacote nativo **TPK**. O formato WGT foi descontinuado, mesmo que apareça
-em instruções ou downloads antigos. Escolha pelo Tizen instalado na TV.
+Use o pacote nativo **TPK** da versão **2.0.8**. O formato WGT foi descontinuado,
+mesmo que apareça em instruções ou downloads antigos. Escolha pelo Tizen
+instalado na TV.
 
-| Versão do Tizen | Arquivo na versão 2.1.0 |
+| Versão do Tizen | Arquivo na versão 2.0.8 |
 | --- | --- |
-| 4.0, 5.0 ou 5.5 | `Nuvio-2.1.0-NuvioTpk40.tpk` |
-| 6.0 | `Nuvio-2.1.0-NuvioTpk60.tpk` |
-| 6.5 ou 7.0 | `Nuvio-2.1.0-NuvioTpk65.tpk` |
-| 8.0 ou 9.0 | `Nuvio-2.1.0-NuvioTpk.tpk` |
+| 3.0 ou anterior | Sem pacote compatível |
+| 4.0, 5.0 ou 5.5 | `Nuvio-2.0.8-NuvioTpk40.tpk` |
+| 6.0 | `Nuvio-2.0.8-NuvioTpk60.tpk` |
+| 6.5 ou 7.0 | `Nuvio-2.0.8-NuvioTpk65.tpk` |
+| 8.0, 9.0 ou 10 | `Nuvio-2.0.8-NuvioTpk.tpk` |
 
 Baixe apenas o arquivo `.tpk` correspondente. O aplicativo usa os arquivos
 `.so` para atualização automática.
 
-[Ver pacotes Samsung 2.1.0](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.1.0)
+**Como instalar.** O Tizen não aceita TPK sem assinatura reconhecida. O caminho
+doméstico é o **Apps2Samsung** (ou o Tizen Studio com certificado próprio): ele
+assina o `.tpk` com um certificado de desenvolvedor e instala pela rede, com a
+TV em modo de desenvolvedor. Siga o passo a passo da ferramenta escolhida.
+
+[Ver pacotes Samsung 2.0.8](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.0.8)
 
 ### LG · webOS
 
@@ -37,14 +47,20 @@ Use o **IPK** padrão (`space.nuvio.native.legacy_2.0.8_arm.ipk`) no webOS 3 ou
 superior. A variante `arm-highcache.ipk` aumenta o cache de imagens e exige pelo
 menos 2 GB de RAM. A versão 2.1 ainda não está disponível para LG.
 
+**Como instalar.** No webOS, o caminho doméstico é o **Homebrew Channel** com a
+TV em modo de desenvolvedor (Developer Mode): o Nuvio consta do repositório da
+loja alternativa (`repo.json`), ou o `.ipk` pode ser instalado pelo
+`webosbrew`/Device Manager. Siga o passo a passo da ferramenta escolhida.
+
 [Ver pacotes LG 2.0.8](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.0.8)
 
 ### Android TV e Google TV
 
 Em aparelhos ARM, escolha o **APK** `Nuvio-2.0.8-android.apk`, que inclui 32 e
 64 bits. Se preferir o APK Lite, escolha `lite-armv7` para Android de 32 bits
-ou `lite-arm64` para Android de 64 bits. A versão 2.1 para Android TV ainda
-não está disponível.
+ou `lite-arm64` para Android de 64 bits. O Lite não tem o motor P2P (a busca
+por torrents e o Fora de casa ficam de fora); prefira o completo quando o
+aparelho tiver espaço. A versão 2.1 para Android TV ainda não está disponível.
 
 [Ver pacotes Android 2.0.8](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.0.8)
 
