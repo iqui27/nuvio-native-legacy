@@ -591,10 +591,14 @@ object NvPlayer {
         // O leitor só as consulta depois de observar essa troca de fábrica.
         var primeiraLeituraFicha = false
         var continuarFicha = false
+        var fichaDoInicio = false
 
         // O reconhecimento de MKV pede quatro bytes. O restante do cabeçalho
         // pode já ter vindo na mesma resposta, antes do salto para o índice.
-        private class InicioMkv(val dados: ByteArray, val fim: Int, val destino: DataSource.Factory)
+        private class InicioMkv(val dados: ByteArray, val fim: Int, var destino: DataSource.Factory) {
+            fun ebml() = dados[0] == 0x1a.toByte() && dados[1] == 0x45.toByte() &&
+                dados[2] == 0xdf.toByte() && dados[3] == 0xa3.toByte()
+        }
 
         override fun createDataSource(): DataSource = object : DataSource {
             private var atual: DataSource? = null
@@ -621,14 +625,14 @@ object NvPlayer {
             // O OK pode chegar depois do GET e antes da primeira leitura.
             // Entregue essa leitura sem repetir a faixa. Só termine na origem
             // serial se a resposta inteira couber no pedido do próprio leitor.
-            private fun aproveitar(s: DataSpec, fonte: DataSource.Factory, length: Int, mkv: Boolean): Boolean {
+            private fun aproveitar(s: DataSpec, fonte: DataSource.Factory, length: Int): Boolean {
                 val rede = carga.redeDoPreparo
                 if (!primeiraLeituraFicha || !progressivo || fabricaAberta !is HttpPreparo ||
                     fonte !is ParaleloDataSource.Factory || rede <= 0L || rede != redeLivre ||
                     s.httpMethod != DataSpec.HTTP_METHOD_GET ||
                     s.customData != null || s.httpBody != null) return false
                 val soTamanho = lidos < disponivel && HttpPreparo.fimMkv(s, disponivel)
-                if (!soTamanho && (lidos != 0L || (!mkv && s.httpRequestHeaders.isNotEmpty()))) return false
+                if (!soTamanho && (lidos != 0L || s.httpRequestHeaders.isNotEmpty())) return false
                 val resposta = atual as? HttpPreparo.Resposta ?: return false
                 // A continuação usará o destino resolvido. Não associe o
                 // tamanho da URL de entrada a outra URL na troca de leitor.
@@ -649,16 +653,22 @@ object NvPlayer {
                 val dados = ByteArray(4096)
                 val n = atual?.read(dados, 0, dados.size) ?: C.RESULT_END_OF_INPUT
                 carga.validarRede()
-                // Se a rede ou a fábrica mudou durante o read, reabrir no
-                // byte lógico zero. Nenhum byte chegou ao extrator ainda.
-                if (fabrica !== destino || carga.redeDoPreparo != redeLivre) return null
+                // O Play pode ter chegado durante uma leitura da ficha.
+                // Nunca entregar bytes da rede antiga após a troca.
+                if (carga.redeDoPreparo != redeLivre) {
+                    if (fabrica === fabricaAberta) throw InterruptedIOException("preparation network changed")
+                    return null
+                }
+                if (destino !is HttpPreparo && fabrica !== destino) return null
                 if (n <= 0) throw java.io.EOFException("resposta de preparo incompleta")
                 val entregar = minOf(n, 4)
                 dados.copyInto(buffer, offset, 0, entregar)
                 lidos = entregar.toLong()
-                if (n > 4 && dados[0] == 0x1a.toByte() && dados[1] == 0x45.toByte() &&
-                    dados[2] == 0xdf.toByte() && dados[3] == 0xa3.toByte()) {
-                    inicioMkv = InicioMkv(dados, n, destino)
+                if (n > 4) {
+                    val inicio = InicioMkv(dados, n, destino)
+                    // A própria origem deve servir tudo que leu. Só EBML
+                    // permite passar a sobra para uma fábrica diferente.
+                    if (destino is HttpPreparo || inicio.ebml()) inicioMkv = inicio
                 }
                 return entregar
             }
@@ -666,9 +676,26 @@ object NvPlayer {
                 carga.esperarCapacidade()
                 if (length == 0) return 0
                 val s = spec
+                // No pedido progressivo padrão, aproveitar somente um read
+                // que a ficha já faria. Esperar pelo primeiro byte serial
+                // depois do OK pode atrasar uma fonte com cabeçalho rápido.
+                val anterior = fabricaAberta
+                if (fichaDoInicio && progressivo && lidos == 0L && s != null && anterior is HttpPreparo &&
+                    s.httpRequestHeaders.isNotEmpty() && fabrica === anterior &&
+                    carga.redeDoPreparo > 0L && carga.redeDoPreparo == redeLivre &&
+                    HttpPreparo.pedidoMkv(s, disponivel, length) && atual?.uri.toString() == s.uri.toString() &&
+                    (atual as? HttpPreparo.Resposta)?.totalConfirmado(s, disponivel) == disponivel &&
+                    fabrica === anterior) {
+                    lerInicioMkv(buffer, offset, anterior)?.let { return it }
+                }
                 val fonte = fabrica
                 val inicio = inicioMkv
                 if (inicio != null) {
+                    if (inicio.destino is HttpPreparo && fonte is ParaleloDataSource.Factory &&
+                        primeiraLeituraFicha && inicio.ebml() && s != null &&
+                        fonte.confirmarPreparo(s.uri, disponivel) { carga.redeDoPreparo == redeLivre }) {
+                        inicio.destino = fonte
+                    }
                     if (fonte === inicio.destino && carga.redeDoPreparo == redeLivre) {
                         val de = lidos.toInt()
                         val n = minOf(length, inicio.fim - de)
@@ -682,9 +709,8 @@ object NvPlayer {
                 val trocar = !ateFim && s != null && (fonte !== fabricaAberta || inicio != null) &&
                     ParaleloDataSource.serve(s.uri) &&
                     (s.length == C.LENGTH_UNSET.toLong() || lidos < s.length)
-                val mkv = trocar && lidos == 0L && HttpPreparo.pedidoMkv(s, disponivel, length)
-                var aproveitado = trocar && aproveitar(s, fonte, length, mkv)
-                if (aproveitado && mkv) {
+                var aproveitado = trocar && aproveitar(s, fonte, length)
+                if (aproveitado && s != null && HttpPreparo.pedidoMkv(s, disponivel, length)) {
                     lerInicioMkv(buffer, offset, fonte)?.let { return it }
                     aproveitado = false
                 }
@@ -1030,6 +1056,7 @@ object NvPlayer {
                 agendarPrazoPreparo(s)
                 return
             }
+            r.origem.fichaDoInicio = s.inicioMs == 0 && s.fracao == 0 && s.cacheMb == 0
             val p = r.p
             p.volume = 0f
             p.playWhenReady = false
