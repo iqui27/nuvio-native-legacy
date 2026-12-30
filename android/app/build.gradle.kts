@@ -57,6 +57,7 @@ android {
                 arguments += listOf(
                     "-DNV_APK_LITE=${if (lite) "ON" else "OFF"}",
                     "-DNV_PLAYER_DEBUG=${if (playerTeste) "ON" else "OFF"}",
+                    "-DNV_LAB_FUSAO_CUSTO=${if (findProperty("nuvio.fusaoCusto") != null) "ON" else "OFF"}",
                     "-DANDROID_STL=c++_static",  // hidapi do SDL (hid.cpp) e C++
                     "-DNUVIO_RAIZ=$raiz",
                     "-DNUVIO_SDL_SRC=$sdlSrc",

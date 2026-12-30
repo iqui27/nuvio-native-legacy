@@ -2827,6 +2827,9 @@ int main(int argc, char **argv) {
     ponteiro_quadro(agora);
     desktop_native_sidebar(0,0);
     NV_PASSO("desenho");
+#if NV_LAB_FUSAO_CUSTO
+    if (!gfx_lab_fusao_custo())   // a cena da sonda no lugar do app
+#endif
     if (!esmaecer_descanso() || !descanso_cobre()) app_desenhar(agora);
     desktop_native_finish();
     if (perftv_enabled) snprintf(perfScreen, sizeof perfScreen, "%s", perfTvScreen());

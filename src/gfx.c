@@ -4559,7 +4559,13 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
 enum { LUZ_ORIGINAL, LUZ_GERAL, LUZ_TABELA };
 // NUVIO_OPT_OFF=fusaosel volta ao GFX_LUZ_DIN de antes. No Android, ao vivo:
 //   adb shell setprop debug.nuvio.optoff fusaosel
+#if NV_LAB_FUSAO_CUSTO
+static int fusaoCustoAntiga;   // gfx_fusao_custo.inc
+#endif
 static int luzDinSeletiva(void) {
+#if NV_LAB_FUSAO_CUSTO
+  if (fusaoCustoAntiga) return 0;
+#endif
   static int env = -1;
   if (env < 0) { const char *e = getenv("NUVIO_OPT_OFF"); env = !(e && gfxOptContem(e, "fusaosel")); }
 #ifdef NV_ANDROID
@@ -11306,3 +11312,6 @@ void gfx_mini_liberar(GfxMini *m) {
   if (m->tex) { glDeleteTextures(1, &m->tex); gfx_tex_esquecer(m->tex); }
   m->fbo = m->tex = 0; m->w = m->h = 0;
 }
+#if NV_LAB_FUSAO_CUSTO
+#include "gfx_fusao_custo.inc"
+#endif

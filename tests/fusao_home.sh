@@ -22,7 +22,7 @@ done
 flags="-O1 -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-deprecated-declarations -Wno-macro-redefined"
 make -s -f tools/native-objects.mk -j "${JOBS:-4}" CC=cc OBJDIR="$work" SOURCES="${src[*]}" NATIVE_FLAGS="$flags"
 objects=("${src[@]/%.c/.o}")
-cc $flags ${FUSAO_BASE:+-DFUSAO_BASE} "$prova" "${objects[@]/#/$work/}" -o "$work/prova" -L/opt/homebrew/lib \
+cc $flags $([ -n "${FUSAO_BASE:-}" ] && echo -DFUSAO_BASE || echo -DNV_LAB_FUSAO_CUSTO=1) "$prova" "${objects[@]/#/$work/}" -o "$work/prova" -L/opt/homebrew/lib \
   -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
 mkdir "$work/dados"
 export NUVIO_DADOS="$work/dados" NUVIO_TESTE_DIR="$work/dados"

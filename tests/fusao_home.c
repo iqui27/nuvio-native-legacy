@@ -205,6 +205,24 @@ static void depoisDaMatriz(GLuint arte) {
 }
 #endif
 
+#ifndef FUSAO_BASE
+// A sonda de custo da TV (gfx_fusao_custo.inc): cada modo pega a rota que anuncia.
+static void sonda(void) {
+  static const struct { const char *modo; int prog; double telas; } S[] = {
+    {"s", -1, 3}, {"a", GFX_LUZ_DIN, 2}, {"n", GFX_NMODOS + 2 + PV_N, 2},
+    {"no", GFX_LUZ_DIN, 2}, {"ngm", GFX_NMODOS + 2 + PV_N, 2}, {"0", 0, 0} };
+  for (int i = 0; i < 6; i++) {
+    setenv("NUVIO_FUSAO_CUSTO", S[i].modo, 1);
+    comecar(0);
+    int cena = gfx_lab_fusao_custo();
+    assert(cena == (S[i].telas > 0));
+    assert(fabs(gfx_fill_gpu - S[i].telas) < .001 && !gfx_var_desligadas);
+    assert((S[i].prog > 0) == (gfx_fill_modo[GFX_LUZ_DIN] > 0));
+  }
+  assert(glGetError() == GL_NO_ERROR);
+}
+#endif
+
 // As outras fusoes do fundo da Dinamica, que a escolha NAO cobre: so mede.
 static void outras(GLuint arte) {
   static const unsigned bloq[] = {(1u << PV_FUNDO) | (1u << PV_FUNDO_TAB), 1u << PV_FUNDO_TAB, 0};
@@ -265,7 +283,7 @@ static void contexto(SDL_Window *janela, int numero) {
     assert(progsVar[PV_FUNDO].prog && progsVar[PV_FUNDO_TAB].prog);
     matriz(arte);
 #ifndef FUSAO_BASE
-    if (!antiga) depoisDaMatriz(arte);
+    if (!antiga) { depoisDaMatriz(arte); sonda(); }
 #endif
     outras(arte);
   }
