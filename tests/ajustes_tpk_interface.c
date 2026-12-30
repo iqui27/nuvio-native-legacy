@@ -9,6 +9,14 @@
 #include <unistd.h>
 
 static int nearf(float a, float b) { return fabsf(a - b) < 1e-5f; }
+static void escrever_ajustes(const char *dir, const char *texto) {
+  char path[1200];
+  snprintf(path, sizeof path, "%s/ajustes.txt", dir);
+  FILE *f = fopen(path, "w");
+  assert(f);
+  fputs(texto, f);
+  assert(!fclose(f));
+}
 
 int main(void) {
 #ifndef NV_TPK
@@ -21,7 +29,8 @@ int main(void) {
   dados_iniciar(dir);
   ajustes_dir(dir);
 
-  assert(valor[AJ_TAMANHO_UI] == UI_SIZE_AUTO);
+  assert(valor[AJ_TAMANHO_UI] == 0);
+  assert(tamanhoUiVersao == 1);
   assert(nearf(ajustes_tamanho_ui(), 1.0f));
   assert(nearf(gfx_escala_ui_base(), 1.0f));
   assert(nearf(ajustes_tamanho_ajustes(), 1.0f));
@@ -39,25 +48,34 @@ int main(void) {
     assert(linha >= 0 && visivelSemMais(linha));
   }
 
-  // Indices legados nao reativam a escala fracionaria removida da 2.1.
+  // Um arquivo legado sem tamanhoUiVersaoLocal nao reativa nenhum indice da
+  // escala antiga: a primeira leitura converte 80-150%/Automatico para 100%.
   for (int i = 1; i < 9; i++) {
-    if (i == 7) continue;
-    valor[AJ_TAMANHO_UI] = i;
+    char legado[80];
+    snprintf(legado, sizeof legado, "tamanhoUiLocal %d\n", i);
+    escrever_ajustes(dir, legado);
+    ajustes_dir(dir);
+    assert(valor[AJ_TAMANHO_UI] == 0);
+    assert(tamanhoUiVersao == 1);
     assert(nearf(ajustes_tamanho_ui(), 1.0f));
     assert(!strcmp(textoValor(AJ_TAMANHO_UI), "100%"));
     assert(passoAdiante(AJ_TAMANHO_UI, 1) == 7);
   }
 
   assert(definirValorDireto(AJ_TAMANHO_UI, 7));
+  assert(tamanhoUiVersao == 1);
   assert(valor[AJ_TAMANHO_UI] == 7);
   assert(nearf(ajustes_tamanho_ui(), 1.15f));
   assert(nearf(gfx_escala_ui_base(), 1.15f));
   assert(nearf(ajustes_tamanho_ajustes(), 1.15f));
   assert(!strcmp(textoValor(AJ_TAMANHO_UI), "115%"));
   assert(passoAdiante(AJ_TAMANHO_UI, 1) == 0);
-  assert(gravar());
+  { char *txt = dados_ler("ajustes.txt");
+    assert(txt && strstr(txt, "tamanhoUiVersaoLocal 1\n"));
+    free(txt); }
   ajustes_dir(dir);
   assert(valor[AJ_TAMANHO_UI] == 7);
+  assert(tamanhoUiVersao == 1);
   assert(nearf(ajustes_tamanho_ui(), 1.15f));
   assert(nearf(gfx_escala_ui_base(), 1.15f));
 
