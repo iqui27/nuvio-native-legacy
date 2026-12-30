@@ -1904,7 +1904,8 @@ int main(int argc, char **argv) {
     SDL_GL_GetAttribute(SDL_GL_GREEN_SIZE, &g);
     SDL_GL_GetAttribute(SDL_GL_BLUE_SIZE, &b);
     printf("framebuffer R%d G%d B%d A%d%s\n", r, g, b, a,
-           a > 0 ? "" : "  <<< SEM ALPHA: video nao tem como aparecer");
+           a >= 8 ? "" : a > 0 ? "  <<< ALPHA CURTO: transicao sobre video sai em degraus"
+                              : "  <<< SEM ALPHA: video nao tem como aparecer");
     // O que o GL diz do alvo LIGADO, e nao o que o SDL leu da config EGL: sao
     // fontes diferentes, e so esta enxerga um drawable que o driver rebaixou.
     { GLint br = -1, bg = -1, bb = -1, ba = -1;
