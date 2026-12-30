@@ -1398,6 +1398,43 @@ def prioridade_bloco(dados):
                       'contínuo dos dados recebidos a 1×. Não inclui decodificação, tela ou som na TV.</p>')
 
 
+def tamanho_bloco(dados):
+    """Conta trios, sem tratar os dez marcos da mesma leitura como dez sessões."""
+    redes = [("regular", taxa, atraso, "normal") for taxa in ("2", "8") for atraso in ("25", "350")]
+    redes += [("regular", "8", atraso, "limitada") for atraso in ("25", "350")]
+    redes += [("alta", "8", "350", perfil) for perfil in ("normal", "limitada")]
+    ordens = ("421", "124", "214", "412", "142", "241")
+    marcos = ("0", "1000000", "1500000", "2500000", "5000000", "8000000", "10000000", "12000000",
+              "14000000", "16000000")
+    esperado = Counter((*rede, str(i), ordem, mib, alvo) for rede in redes
+                       for i, ordem in enumerate(ordens, 1) for mib in ("1", "2") for alvo in marcos)
+    campos = ("midia", "taxa_mib", "atraso_ms", "perfil", "rodada", "ordem", "mib", "alvo_us")
+    if Counter(tuple(r[k] for k in campos) for r in dados) != esperado:
+        raise ValueError("Trios de leitura 4K incompletos ou repetidos")
+
+    linhas = []
+    for midia, rede, legenda in (("regular", None, "11,38 Mb/s · seis redes"),
+                                 ("alta", "normal", "49,19 Mb/s · sem teto por conexão"),
+                                 ("alta", "limitada", "49,19 Mb/s · teto por conexão")):
+        for mib in ("2", "1"):
+            g = [r for r in dados if r["midia"] == midia and r["mib"] == mib and (not rede or r["perfil"] == rede)]
+            def coluna(alvo):
+                t = [-int(r["ganho_ns"]) for r in g if r["alvo_us"] == alvo]
+                return delta_ms(median(t) / 1e6) + " · " + contagem(sum(n < 0 for n in t), len(t))
+            gets = median(int(r["delta_gets_fim"]) for r in g if r["alvo_us"] == "16000000")
+            linhas.append((legenda, mib + " MiB", coluna("2500000"), coluna("16000000"),
+                           f"{gets:+g}".replace(".", ",")))
+    return detalhes("O tamanho do bloco depende da taxa do vídeo · 144 leituras 4K",
+                    '<p>Com taxa moderada, 2 MiB anteciparam os dois marcos nas seis redes. Em alta taxa, '
+                    'a cobertura de 16 s chegou mais tarde em todos os pares. O app mantém 4 MiB.</p>'
+                    + tabela("Mediana da diferença para 4 MiB · pares com reserva mais cedo",
+                             ["Arquivo e rede", "Bloco", "Até 2,5 s", "Até 16 s", "GETs extras"], linhas)
+                    + '<p class="note">Tempos negativos indicam que a reserva chegou antes. Cada trio compara '
+                      'os três tamanhos para a mesma mídia e rede. O número de GETs inclui pedidos até o encerramento. '
+                      'As redes de alta taxa tinham 8 MiB/s compartilhados e 350 ms por pedido. Na segunda, '
+                      'cada conexão podia usar até 2 MiB/s. O teste vai até o extrator, sem medir a TV.</p>')
+
+
 def proximo_episodio(resumo, casos, custos):
     por_versao = {(r["revisao"], r["lg"]): r for r in resumo}
     if len(por_versao) != len(resumo) or len(resumo) != 6:
@@ -1645,6 +1682,7 @@ def gerar():
 {laboratorio()}
 {internet()}
 {prioridade_bloco(ler(LAB / "promocao-android/matroska/bloco/prioridade/pares.csv"))}
+{tamanho_bloco(ler(LAB / "promocao-android/matroska/bloco/tamanhos/comparacoes_regular.csv") + ler(LAB / "promocao-android/matroska/bloco/tamanhos/comparacoes_alta.csv"))}
 </section>
 <section id="lg" aria-labelledby="lg-titulo">
 <div class="kicker">TV física · Sintel</div>

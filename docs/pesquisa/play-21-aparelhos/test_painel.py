@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 24)
+        self.assertEqual(dom.tags["details"], 25)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -84,6 +84,19 @@ class Painel(TestCase):
         for ruins in (dados + [alvo], [r for r in dados if r != alvo]):
             with self.assertRaises(ValueError):
                 painel.prioridade_bloco(ruins)
+
+    def test_tamanho_bloco(self):
+        pasta = painel.LAB / "promocao-android/matroska/bloco/tamanhos"
+        dados = painel.ler(pasta / "comparacoes_regular.csv") + painel.ler(pasta / "comparacoes_alta.csv")
+        html = painel.tamanho_bloco(dados)
+        self.assertIn("−1327 ms · 36/36", html)
+        self.assertIn("−1128 ms · 36/36", html)
+        self.assertIn("+234 ms · 0/6", html)
+        self.assertIn("+1618 ms · 0/6", html)
+        self.assertIn(html, painel.gerar())
+        for ruim in (dados[1:], dados[:-1] + dados[:1], [dict(dados[0], ordem="412")] + dados[1:]):
+            with self.assertRaises(ValueError):
+                painel.tamanho_bloco(ruim)
 
     def test_proximo_episodio(self):
         pasta = painel.LAB / "proximo-episodio"
