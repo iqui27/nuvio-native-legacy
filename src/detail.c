@@ -12334,8 +12334,8 @@ static int detalheFundo(float s) {
     if (cbAtivo() && !saindo && s == 1.0f &&
         !rolagemTransitando() && arteAlpha == 1.0f && aEntrada == 1.0f && cruza == 1.0f &&
         alvo.x == 0 && alvo.y == 0 && alvo.w == NV_TELA_W && alvo.h == NV_TELA_H &&
-        cinemaVeu==0 && ajustes_cor_viva()!=CORVIVA_IMERSIVA &&
-        gfx_fundo_fixo(tex, tex_aspecto(arte), -1, cbFundoFixo)) return 1;
+        cinemaVeu == 0 &&
+        gfx_fundo_fixo_tom(tex, tex_aspecto(arte), -1, veuTemperatura(), cbFundoFixo)) return 1;
     fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
     if (cruza < 1.0f) desenhaArteDetalhe(alvo, tex_obter_hero(arteCruza.de), arteCruza.de, 0, arteAlpha * aEntrada, pg);
     desenhaArteDetalhe(alvo, tex, arte, 0, arteAlpha * aEntrada * cruza, pg);

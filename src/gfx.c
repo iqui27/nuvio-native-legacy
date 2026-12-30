@@ -9284,9 +9284,14 @@ void gfx_piso_desenhar(void) {
 // em cada quadro enquanto a pessoa percorre rapidamente varias artes.
 int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
                    void (*pintar)(GLuint, float, int)) {
+  return gfx_fundo_fixo_tom(tex, aspecto, variante, 0, pintar);
+}
+
+int gfx_fundo_fixo_tom(GLuint tex, float aspecto, int variante, float tom,
+                       void (*pintar)(GLuint, float, int)) {
   static unsigned geracao, contexto, ultimo;
   static int pronta, anterior, leve;
-  static float asp, dither;
+  static float asp, dither, tomAnterior;
   static void (*desenho)(GLuint, float, int);
   if (!tex || !snapFbo || snapAtivo || miniAtiva || giroOn || recorteAtivo ||
       gfxTr.on || escAtiva != 1.0f || gfx_opacidade_grupo != 1.0f ||
@@ -9296,12 +9301,14 @@ int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
       subAtual[2] != 1 || subAtual[3] != 1) return 0;
   float ruido = ajustes_suavizar_degrades();
   int igual = fundoFixoFonte == tex && asp == aspecto && desenho == pintar &&
-              anterior == variante && leve == efeitosLeves && dither == ruido &&
+              anterior == variante && tomAnterior == tom &&
+              leve == efeitosLeves && dither == ruido &&
               contexto == gfx_ctx_geracao() && geracao == snapGeracao;
   unsigned intervalo = gfx_quadro_n - ultimo;
   ultimo = gfx_quadro_n;
   if (!igual) {
     fundoFixoFonte = tex; asp = aspecto; desenho = pintar; anterior = variante;
+    tomAnterior = tom;
     leve = efeitosLeves; dither = ruido; contexto = gfx_ctx_geracao();
     geracao = snapGeracao; pronta = 0;
     return 0;

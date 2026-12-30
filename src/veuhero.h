@@ -20,10 +20,13 @@ static inline void veuPasso(VeuMola *m, float alvo, float dt, float w, int salto
   if (fabsf(m->p-alvo)<.001f && fabsf(m->v)<.025f) { m->p=alvo; m->v=0; }
 }
 enum { VEU_DET=1, VEU_MOD, VEU_DIN };
+static inline float veuTemperatura(void) {
+  // A luz vem da arte, independente da cor complementar do botao.
+  return ajustes_cor_viva()==CORVIVA_IMERSIVA ? nv_luz_viva[0]-nv_luz_viva[2] : 0;
+}
 static inline void veuHero(GfxRect tela, int tipo, float k, float a) {
   if (a<=.002f) return;
-  // A luz vem da arte, independente da cor complementar do botao.
-  float t=ajustes_cor_viva()==CORVIVA_IMERSIVA ? nv_luz_viva[0]-nv_luz_viva[2] : 0;
+  float t=veuTemperatura();
   float quente=fminf(1,fmaxf(0,(t-.025f)*5));
   float fria=fminf(1,fmaxf(0,(-t-.025f)*5));
   gfx_rect(tela,0,GFX_VINHETA,0,-(float)tipo,k,0,quente,0,fria,a);

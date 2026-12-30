@@ -56,9 +56,9 @@
 // Inject only texture readiness and the frame clock; use the real GL renderer.
 static int veuMissing;
 static Uint32 veuNow;
-static GLuint veuHero(const char *path) { return veuMissing ? 0 : tex_obter_hero(path); }
+static GLuint veuTexturaHero(const char *path) { return veuMissing ? 0 : tex_obter_hero(path); }
 static Uint32 veuTicks(void) { return veuNow ? veuNow : SDL_GetTicks(); }
-#define tex_obter_hero veuHero
+#define tex_obter_hero veuTexturaHero
 #define SDL_GetTicks veuTicks
 #include "../src/detail.c"
 #undef SDL_GetTicks
