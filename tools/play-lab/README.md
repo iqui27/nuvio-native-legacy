@@ -22,6 +22,8 @@ O [controle de 4K na TCL](mkv-4k/tv/README.md) separa arquivo local, HTTP no apa
 
 Quando não há preparo anterior, o [ensaio de salto do extrator](promocao-android/matroska/salto/README.md) compara reabrir a mídia e conservar uma conexão enquanto o leitor busca o índice. O [modelo de reserva 4K](reserva-4k/README.md) usa os prazos de cada pacote para estimar quanto precisa chegar antes da reprodução.
 
+O [teste do primeiro bloco](promocao-android/matroska/bloco/README.md) aplica um teto de banda compartilhado pelos pedidos. Mede quando há áudio e vídeo contínuos para 1, 1,5, 2,5 e 5 segundos. Os controles incluem respostas curtas, interrupção da leitura e devolução das quatro conexões.
+
 O [laboratório do TPK nativo](tizen-tpk/README.md) descreve a captura de vídeo no emulador. A [prova da duração de OK](../../docs/pesquisa/play-21-aparelhos/tizen-gestos/README.md) separa o instante em que o comando entra na fila daquele em que a ficha o processa.
 
 ## MP4 e retomada

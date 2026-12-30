@@ -267,6 +267,8 @@ O [leitor final da ficha](../../tools/play-lab/promocao-android/matroska/integra
 
 [Copiar o restante da resposta durante a busca do índice](play-android-imagem-21.md#copiar-em-paralelo-enquanto-o-índice-chega) resolveu o corte de conexão no laboratório. Em oito pares favoráveis, os ganhos foram de 212 e 667 ms nas duas redes simuladas. Na 24ª amostra, a diferença mediana ainda era de 933.888 bytes a mais escritos pela origem. A integração exigiria mudar a coordenação entre o extrator e o Media3. A variante não entrou no aplicativo.
 
+Uma [divisão menor do primeiro bloco](play-android-imagem-21.md#quando-a-primeira-amostra-chega-e-o-áudio-ainda-precisa-de-dados) antecipou a entrega de 1 s de áudio e vídeo em todos os 16 pares com banda compartilhada. Em 2 MiB/s e 25 ms, a economia caiu de 6.519 ms no primeiro segundo para 237 ms no quinto. O leitor esperou 5.340 ms pelo complemento. A primeira amostra já tinha chegado antes do bloco. Os dados não justificam diminuir a reserva inicial.
+
 O consumo até a amostra realmente usada e o custo mais adiante são critérios da mesma decisão. Um contador melhor aos oito bytes não autoriza liberar mais conexões ou reduzir a proteção contra interrupções.
 
 ### Distribuição de arquivos sob controle da equipe

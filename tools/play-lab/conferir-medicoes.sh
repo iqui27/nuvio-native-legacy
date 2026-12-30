@@ -39,7 +39,10 @@ conferir "$mkv/salto/disponivel/analise_criterio.py" "$mkv/salto/disponivel/disp
 conferir "$mkv/salto/drenagem/analise_drenagem.py" "$mkv/salto/drenagem/drenagem.csv"
 conferir "$mkv/salto/drenagem/cancelar.py" "$mkv/salto/drenagem/cancelamento.csv"
 pasta=$(mktemp -d)
-trap 'rm -f "$pasta/pares.csv" && rmdir "$pasta"' EXIT
+trap 'rm -f "$pasta/bloco.csv" "$pasta/pares.csv" && rmdir "$pasta"' EXIT
 conferir "$mkv/salto/drenagem/pares.py" "$mkv/salto/drenagem/drenagem.csv" "$pasta/pares.csv"
 cmp "$mkv/salto/drenagem/pares.csv" "$pasta/pares.csv"
+conferir "$mkv/bloco/analise.py" "$mkv/bloco/bloco.csv" "$pasta/bloco.csv"
+cmp "$mkv/bloco/pares.csv" "$pasta/bloco.csv"
+conferir "$mkv/bloco/cancelar.py" "$mkv/bloco/cancelamento.csv"
 printf 'Conferência dos dados do Play concluída.\n'

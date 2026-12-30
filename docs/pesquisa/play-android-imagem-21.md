@@ -133,3 +133,20 @@ Nos oito pares em que houve adoção, a mediana foi de um pedido a menos e 933.8
 Os [32 controles de interrupção](../../tools/play-lab/promocao-android/matroska/salto/drenagem/cancelamento.csv) devolveram as quatro vagas e encerraram os auxiliares. A primeira resposta truncada não impediu a abertura. Um teste retrospectivo que ignorasse o primeiro byte em menos de 100 ms evitaria 20 das 44 cópias descartadas nessas reaberturas. Esse limiar foi escolhido depois da medição e não prevê interrupção de rede.
 
 **Decisão.** Preservar D como experimento. Além do custo de dados, o aplicativo precisaria coordenar o salto do extrator com o fechamento feito pelo Media3. Isso afeta cancelamento, cache, contagem de rede e erros. Uma bancada com fonte auxiliar não comprova o mesmo ganho no player Android. O caminho de menor risco para arquivos próprios continua sendo o índice frontal.
+
+## Quando a primeira amostra chega e o áudio ainda precisa de dados
+
+O [ensaio do primeiro bloco](../../tools/play-lab/promocao-android/matroska/bloco/README.md) usou um MKV físico sintético de 48 s. A origem dividiu uma única capacidade entre todos os pedidos. O leitor normal N recebeu o primeiro bloco paralelo inteiro de 4 MiB. A variante B pediu os primeiros 512 KiB e os 3,5 MiB restantes em separado. Os dois mantiveram o pedido inicial de 1 MiB e o disparo do primeiro bloco após a leitura de 128 KiB. O leitor e o adaptador de origem usados na série são os mesmos da integração `248038363`.
+
+A primeira amostra de vídeo veio aos 96.178 bytes, antes do primeiro bloco paralelo, ainda sem áudio. A ordem de chegada dos quadros também não prova continuidade. Por isso o ensaio confere os pacotes de áudio e vídeo, os tempos de apresentação e a extensão sem lacunas a partir do início. Os 216 marcos de 56 sessões incluem 16 sessões interrompidas ou rejeitadas de propósito. Mais oito interrupções conferiram a devolução das quatro vagas enquanto o primeiro resultado estava pendente.
+
+| Limite total e atraso por requisição | Economia para 1 s contínuo | Para 1,5 s | Para 2,5 s | Para 5 s |
+|---|---:|---:|---:|---:|
+| 2 MiB/s e 25 ms | 6.519 ms | 1.197 ms | 1.197 ms | 237 ms |
+| 2 MiB/s e 350 ms | 6.962 ms | 1.184 ms | 1.187 ms | 320 ms |
+| 8 MiB/s e 25 ms | 1.657 ms | 280 ms | 280 ms | 45 ms |
+| 8 MiB/s e 350 ms | 1.757 ms | 370 ms | 370 ms | 184 ms |
+
+Resultados em [medianas pareadas de N menos B](../../tools/play-lab/promocao-android/matroska/bloco/pares.csv). Cada linha principal reúne quatro pares. Em 2 MiB/s e 25 ms, o leitor aguardou mais 5.340 ms pelo complemento na mediana da variante B. Começar a tocar ao atingir um segundo de cobertura deixaria o espectador exposto a essa espera. A bancada mede dados disponíveis ao extrator, sem decodificar, apresentar imagem ou simular o relógio de reprodução do aparelho.
+
+**Decisão.** Não distribuir B nem reduzir a reserva por esse resultado. Comparar o agendamento dos pedidos sem dividir o primeiro bloco. Incluir uma origem que limita cada conexão, já que a leitura paralela existe para contornar esse gargalo na TCL.
