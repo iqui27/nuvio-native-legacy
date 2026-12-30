@@ -27,13 +27,14 @@ int audioext_offset_ms(void) { return 0; }
 int audioext_dica_ms(void) { return 0; }
 int audioext_faixa(void) { return -1; }
 int audioext_faixa_dica(AudioExtFaixa *f) { (void)f; return 0; }
-int audioext_tocando(void) { return 0; }
+static int doadorTocando;
+int audioext_tocando(void) { return doadorTocando; }
 const char *audioext_url(void) { return ""; }
 const char *audioext_nome(void) { return ""; }
 const char *audioext_idioma(void) { return ""; }
 const char *audioext_cabecalhos(void) { return ""; }
 void audioext_inicio_reproducao(const char *u) { (void)u; }
-void audioext_tocando_definir(int s) { (void)s; }
+void audioext_tocando_definir(int s) { doadorTocando = s; }
 void audioext_carregando_definir(int s) { (void)s; }
 void audioext_diferenca(int c, int v) { (void)c; (void)v; }
 void audioext_falhou(const char *m) { (void)m; }
