@@ -3464,6 +3464,11 @@ static int threadDecode(void *arg) {
     }
     tLoad = SDL_GetTicks();
     if (bruta && !srcW) { srcW = bruta->w; srcH = bruta->h; }
+    // A PALETA SAI DO QUE O DECODER ENTREGOU, antes da reducao ao `limite`: a
+    // mesma arte pedida a 212 e a 640 px da a mesma cor (corviva.c, CV_REF).
+    CorvivaPaleta pal = {0};
+    int temPal = bruta && bruta->w > limite && bruta->format->format == SDL_PIXELFORMAT_ABGR8888;
+    if (temPal) corviva_extrair((const unsigned char *)bruta->pixels, bruta->w, bruta->h, bruta->pitch, &pal);
     if (bruta) {
       // REDUZ DIRETO DA BRUTA quando ela e maior que o teto, em vez de
       // converter em tamanho cheio e so depois reduzir.
@@ -3661,16 +3666,15 @@ static int threadDecode(void *arg) {
       horizonte_medir((const unsigned char *)conv->pixels, conv->w, conv->h, conv->pitch, horiz);
 
     // COR VIVA: a paleta sai DAQUI, dos pixels que este fio ja tem — nenhuma
-    // leitura de volta da GPU, nenhum decode a mais. corviva_extrair amostra
-    // uma grade de 32x18 (576 pontos) e nao aloca nada. O custo vai ao log UMA
-    // vez, na primeira arte, para a medida da C9 existir sem inundar o log.
-    // Roda em TODA arte (~15 us), mas so ANOTA a de tela cheia e a que tem
+    // leitura de volta da GPU, nenhum decode a mais. corviva_extrair le uma
+    // referencia de tamanho fixo. O custo vai ao log UMA vez, na primeira arte
+    // que nao foi reduzida, para a medida da TV existir sem inundar o log.
+    // Roda em TODA arte (~0,2 ms no Mac), mas so ANOTA a de tela cheia e a que tem
     // transparencia — o LOGO do titulo ("Cor da logo"), que e decodificado na
     // largura do desenho, nunca no teto do destaque. Cartaz de fileira e opaco
     // e pequeno: fica no slot, sem empurrar ninguem do anel. Retratos podem
     // publicar essa paleta sob demanda, sem decodificar de novo.
-    CorvivaPaleta pal = {0};
-    if (conv && conv->format->BytesPerPixel == 4) {
+    if (conv && !temPal && conv->format->BytesPerPixel == 4) {
       static int medido;
       Uint64 c0 = SDL_GetPerformanceCounter();
       corviva_extrair((const unsigned char *)conv->pixels, conv->w, conv->h,
@@ -3683,8 +3687,8 @@ static int threadDecode(void *arg) {
                conv->w, conv->h, pal.ok ? "com cor" : "sem cor");
         fflush(stdout);
       }
-      if (heroiPedido || pal.transparente) corviva_anotar(urlOrig, &pal);
     }
+    if (conv && (heroiPedido || pal.transparente)) corviva_anotar(urlOrig, &pal);
 
     // A FALHA PRECISA APARECER. Sem log, uma imagem que nunca decodifica vira
     // um laco silencioso: o desenho pede todo quadro, o fio tenta todo quadro,
