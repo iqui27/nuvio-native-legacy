@@ -236,6 +236,11 @@ class Painel(TestCase):
         self.assertEqual(painel.gesto_tizen([]), "")
         faltou = [{**r, "tela": ""} if r["id"] == "G28EC" else r for r in dados]
         self.assertIn("46/48", painel.gesto_tizen(faltou))
+        controles = painel.ler("tizen-controle/tizen-controle.csv")
+        self.assertEqual(len(controles), 12)
+        self.assertEqual(sum(painel.acerto_gesto(r, "obtido") for r in controles), 7)
+        self.assertEqual(sum(painel.acerto_gesto(r, "sombra_acao") for r in controles), 11)
+        self.assertIn("0/3</td><td>3/3", painel.gesto_tizen(dados, controles))
 
     def test_relogio_tizen(self):
         entradas = painel.ler("tizen-gatilho.csv")

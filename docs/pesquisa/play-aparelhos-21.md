@@ -164,6 +164,21 @@ Ao recalcular o mesmo conjunto pelos horários da fila, os acertos passariam de 
 
 O [pacote para TV](../../tools/tpk.sh) e a [receita do emulador](../../tools/tpk/x64.sh) usam SDL 2.30.9. O [cabeçalho da versão](https://github.com/libsdl-org/SDL/blob/release-2.30.9/include/SDL_events.h#L205-L218) especifica milissegundos em 32 bits. [SDL_GetTicks](https://wiki.libsdl.org/SDL2/SDL_GetTicks) volta ao zero em cerca de 49 dias. A duração usa subtração sem sinal. O Context7 retornou a documentação atual, com exemplos do SDL 3. A conferência da unidade e do instante de registro usou a versão efetiva do SDL 2, incluindo o código obtido pelo Firecrawl.
 
+### Controle da fila e reparo do botão Assistir
+
+O [controle com 12 gestos](play-21-aparelhos/tizen-controle/README.md) acrescentou uma pausa de 950 ms depois de armar o botão em metade das tentativas. A ação na tela ainda seguiu a regra anterior. As decisões pela marca da fila foram calculadas em paralelo antes de observar o conjunto completo.
+
+| Comando | Pausa | Acertos da ficha | Pela entrada na fila |
+|---|---:|---:|---:|
+| Curto, Play | Sem pausa | 3/3 | 3/3 |
+| Curto, Play | 950 ms | 0/3 | 3/3 |
+| Longo, Fontes | Sem pausa | 1/3 | 2/3 |
+| Longo, Fontes | 950 ms | 3/3 | 3/3 |
+
+A [lista de tentativas](play-21-aparelhos/tizen-controle/tizen-controle.csv) trouxe quatro correções possíveis sem erro novo. D04EH chegou à fila com apenas 502 ms para um comando de 1.100,547 ms, embora o relógio do NUI indicasse 954 ms. Esse caso continuaria errado. Nos testes espontâneos, o NUI também havia encurtado um comando longo. É preciso aferir a ponte em cada versão de TV.
+
+**Reparo em `109b50a74`.** Só o botão primário da [ficha](../../src/detail.c) no TPK usa a duração registrada na fila. O [cálculo](../../src/tpkteclas.h) aceita os três códigos físicos de OK mapeados pela ponte. Exige a mesma tecla, marcas válidas e idade total de até 5 s. Eventos repetidos, simulados pelo ponteiro, fora de ordem ou sem marca usam o cálculo anterior. O limite para abrir Fontes continua em 700 ms. A limpeza do gesto descarta os dois registros. O reparo não diminui o tempo de um quadro demorado. Evita que a espera mude o significado do clique.
+
 ## O que mudou depois das medições iniciais
 
 A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mudanças dessa linha até `9d62925c3`. Ela inclui a decisão antecipada, a continuidade de episódio e o preparo descritos no [plano](play-instantaneo-21.md). Os aparelhos receberam revisões específicas para permitir a comparação. Nenhum resultado anterior pode ser atribuído retrospectivamente ao conjunto da integração.

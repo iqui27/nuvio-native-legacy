@@ -511,21 +511,36 @@ def relogio(dados):
                        'fora desta análise.</p>'))
 
 
-def gesto_tizen(dados):
+def acerto_gesto(r, chave):
+    telas = {"Play": ("vídeo",), "Fontes": ("Fontes", "Fontes (visual)")}
+    return (r.get("completo") == "1" and r.get("estado") == "ok" and
+            r.get("tela") in telas.get(r.get("obtido"), ()) and r.get(chave) == r["esperado"])
+
+
+def controle_gesto(dados):
+    linhas = []
+    for tipo, acao in (("Curto", "Play"), ("Longo", "Fontes")):
+        for pausa in ("0", "950"):
+            g = [r for r in dados if r["esperado"] == acao and r["atraso_programado_ms"] == pausa]
+            linhas.append((tipo, pausa + " ms", acao, *(contagem(sum(acerto_gesto(r, k) for r in g), len(g))
+                                                        for k in ("obtido", "sombra_acao"))))
+    return (tabela("Controle separado · pausa de 950 ms depois de pressionar",
+                   ["Toque", "Pausa", "Esperado", "Na tela", "Pela fila"], linhas)
+            + '<p class="note">A fila teria corrigido quatro erros em 12 gestos. Na coluna “Pela fila”, '
+              'o aplicativo registrou a decisão alternativa sem usá-la. A ficha original decidiu a ação.</p>')
+
+
+def gesto_tizen(dados, controles=None):
     if not dados:
         return ""
-    def acertou(r, chave):
-        return (r.get("completo") == "1" and r.get("estado") == "ok" and
-                r.get("tela") == {"Play": "vídeo", "Fontes": "Fontes"}.get(r.get("obtido"), "inválida") and
-                r.get(chave) == r["esperado"])
     linhas = []
     for nome, acao in [("Curto · 86 ms", "Play"), ("Longo · 1.100 ms", "Fontes")]:
         grupo = [r for r in dados if r["esperado"] == acao]
-        linhas.append((nome, acao, *(contagem(sum(acertou(r, chave) for r in grupo), len(grupo))
+        linhas.append((nome, acao, *(contagem(sum(acerto_gesto(r, chave) for r in grupo), len(grupo))
                                     for chave in ("obtido", "sombra_acao"))))
     erros = [(r["id"], seg(valor(r, "injetor_ms")), seg(valor(r, "evento_sdl_ms")),
               seg(valor(r, "duracao_ms")), r.get("obtido") or "—")
-             for r in dados if not acertou(r, "obtido")]
+             for r in dados if not acerto_gesto(r, "obtido")]
     return detalhes(f"Por que um toque abriu Fontes? · {len(dados)} novos gestos",
                     tabela("Acertos observados e estimados com a marca da fila",
                            ["Comando", "Esperado", "Na tela", "Simulação"], linhas)
@@ -535,7 +550,8 @@ def gesto_tizen(dados):
                     'Um toque curto virou longo. Em G48EH o gesto longo já chegou abaixo de 700 ms à fila. '
                     'O segundo erro continuaria na simulação.</p>'
                     '<p class="note">Os eventos foram medidos em outra bateria, com a decisão original. '
-                    'Os dois erros do teste anterior não têm esse detalhe.</p>')
+                    'Os dois erros do teste anterior não têm esse detalhe.</p>'
+                    + (controle_gesto(controles) if controles else ""))
 
 
 CSS = """
@@ -901,7 +917,7 @@ def gerar():
 <p class="note">O controle A usa a revisão <code>f3a8bddb5</code>. A candidata X usa <code>2a9862df6</code>. O teste foi executado no emulador, sem TV Samsung física.</p>
 {samsung}
 {relogio(ler("tizen-gatilho.csv"))}
-{gesto_tizen(ler("tizen-gestos/tizen-gestos.csv"))}
+{gesto_tizen(ler("tizen-gestos/tizen-gestos.csv"), ler("tizen-controle/tizen-controle.csv"))}
 </section>
 <section id="reservas" aria-labelledby="reservas-titulo">
 <div class="kicker">Laboratório · IBM com Linux ARM64</div>

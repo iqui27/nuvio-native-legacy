@@ -18,6 +18,7 @@ conferir() {
 conferir "$docs/test_painel.py"
 conferir "$lab/tizen-tpk/conferir.py"
 conferir "$docs/tizen-gestos/conferir.py"
+conferir "$docs/tizen-controle/conferir.py"
 conferir "$lab/test_pares.py"
 conferir "$lab/reserva-4k/test_reserva.py"
 conferir tools/play-qoe/test_android_tv.py
