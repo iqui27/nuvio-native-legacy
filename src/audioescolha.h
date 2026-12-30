@@ -7,6 +7,8 @@
 //      por contentId): fechar o app ou abrir outro titulo no meio nao a perde.
 //      Com o MESMO bingeGroup da fonte em que ela foi escolhida (a mesma
 //      release, o mesmo arranjo de faixas) vale a faixa exata pelo numero;
+//      se o numero mudou de rotulo, um unico destino com o rotulo completo,
+//      idioma, codec e canais guardados identifica a faixa reordenada;
 //      em outra fonte, a parecenca de idioma/rotulo/codec/canais;
 //   2. o idioma de audio preferido (ling_audio);
 //   3. o segundo idioma de audio (ling_audio2);

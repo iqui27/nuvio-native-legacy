@@ -116,6 +116,47 @@ int main(void) {
        "missing TV metadata does not invalidate an otherwise exact track");
   }
 
+  // A faixa trocou de posição, mas o grupo, o idioma, o codec e os canais
+  // permaneceram iguais. O número agora aponta para outro conteúdo.
+  { AudioCand p[] = {
+      {"por", "A_AC3", "Comentario do diretor", 2, 0, 1, 2},
+      {"por", "AC3", "Principal", 2, 0, 1, 3},
+      {"por", "AC3", "Principal", 2, 0, 1, 4},
+    };
+    AudioLembrada a = { "por", "A_AC3", "Principal", 2, 2, "mesma" };
+    ok(audioesc_escolher_binge(p, 2, &a, "mesma", "en", "", "", &o) == 1 && o == AUDIOESC_LEMBRADA,
+       "a principal mudou de lugar e a posicao anterior virou comentario");
+    AudioLembrada b = { "por", "AC3", "Comentario do diretor", 2, 3, "mesma" };
+    ok(audioesc_escolher_binge(p, 2, &b, "mesma", "pt", "", "", &o) == 0 && o == AUDIOESC_LEMBRADA,
+       "o comentario escolhido de proposito tambem segue o rotulo");
+    ok(audioesc_escolher_binge(p, 3, &a, "mesma", "en", "", "", &o) == 0,
+       "dois destinos indistinguiveis nao autorizam substituir o numero");
+    p[1].pode = 0;
+    ok(audioesc_escolher_binge(p, 2, &a, "mesma", "en", "", "", &o) == 0,
+       "faixa com nome igual mas indisponivel nao substitui a faixa atual");
+    p[1].pode = 1; p[1].canais = 6;
+    ok(audioesc_escolher_binge(p, 2, &a, "mesma", "en", "", "", &o) == 0,
+       "nome sozinho nao comprova que a faixa tem os canais escolhidos");
+    p[1].canais = 2; p[1].codec = "AAC";
+    ok(audioesc_escolher_binge(p, 2, &a, "mesma", "en", "", "", &o) == 0,
+       "outra codificacao nao comprova a troca de ordem");
+    p[1].codec = "AC3"; p[1].idioma = "spa";
+    ok(audioesc_escolher_binge(p, 2, &a, "mesma", "en", "", "", &o) == 0,
+       "rotulo igual em outra lingua nao compete");
+    p[1].idioma = "por"; p[0].rotulo = "";
+    ok(audioesc_escolher_binge(p, 2, &a, "mesma", "en", "", "", &o) == 0,
+       "a ausencia do rotulo do numero original nao prova conflito");
+    p[0].rotulo = "Outra"; p[0].canais = 0;
+    ok(audioesc_escolher_binge(p, 2, &a, "mesma", "en", "", "", &o) == 0,
+       "sem canais conhecidos permanece o numero escolhido");
+    p[0].canais = 2;
+    memset(a.rotulo, 'x', sizeof a.rotulo - 1);
+    a.rotulo[sizeof a.rotulo - 1] = 0;
+    p[1].rotulo = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx outra edicao";
+    ok(audioesc_escolher_binge(p, 2, &a, "mesma", "en", "", "", &o) == 0,
+       "prefixo truncado da memoria nao muda um numero valido");
+  }
+
   // Detector.
   ok(audioesc_dts_truehd("A_DTS/LOSSLESS", "") && audioesc_dts_truehd("truehd", "") &&
      audioesc_dts_truehd("A_MLP", "") && audioesc_dts_truehd("", "Inglês · DTS 5.1") &&

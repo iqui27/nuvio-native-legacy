@@ -174,6 +174,27 @@ static int noIdioma(const AudioCand *c, int n, const char *pref) {
   return dtsMelhor;
 }
 
+// Mesmo grupo, mesmo idioma e mesmo formato, mas o arquivo pode ter trocado
+// a ordem do som principal e do comentario. Mudar o numero so se a faixa
+// antiga ganhou outro nome e ha UM destino com a assinatura completa.
+static int faixaReordenada(const AudioCand *c, int n, const AudioLembrada *m, int atual) {
+  const AudioCand *a = &c[atual];
+  int destino = -1;
+  if (!m->rotulo[0] || strlen(m->rotulo) + 1 >= sizeof m->rotulo ||
+      !a->rotulo || !a->rotulo[0] || mesmoRotulo(a->rotulo, m->rotulo) ||
+      !m->idioma[0] || !a->idioma || strcasecmp(a->idioma, m->idioma) ||
+      m->canais <= 0 || a->canais != m->canais || !mesmoCodec(a->codec, m->codec)) return atual;
+  for (int j = 0; j < n; j++) {
+    if (!c[j].pode || c[j].numero < 0 || c[j].numero == m->numero ||
+        !mesmoRotulo(c[j].rotulo, m->rotulo) || !c[j].idioma ||
+        strcasecmp(c[j].idioma, m->idioma) || c[j].canais != m->canais ||
+        !mesmoCodec(c[j].codec, m->codec)) continue;
+    if (destino >= 0) return atual;
+    destino = j;
+  }
+  return destino >= 0 ? destino : atual;
+}
+
 // A MESMA RELEASE: o bingeGroup e a declaracao do addon de que estes episodios
 // saem do mesmo lugar, com o mesmo arranjo de faixas. Ali a faixa de mesmo
 // numero e a que a pessoa escolheu, mesmo quando duas tem o mesmo idioma e
@@ -191,7 +212,7 @@ static int faixaExata(const AudioCand *c, int n, const AudioLembrada *m, const c
         audioinfo_codec(m->codec)[0] && audioinfo_codec(c[i].codec)[0] &&
         !mesmoCodec(c[i].codec, m->codec)) return -1;
     if (m->canais > 0 && c[i].canais > 0 && c[i].canais != m->canais) return -1;
-    return i;
+    return faixaReordenada(c, n, m, i);
   }
   return -1;
 }
