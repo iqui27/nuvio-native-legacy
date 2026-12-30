@@ -30,6 +30,8 @@ A [matriz de prioridade](prioridade/README.md) compara antecipação e coleta co
 
 A [retomada temporária de filmes](retomada-qualidade/temporaria/README.md) avaliou a procedência da escolha e a [espera de 150 ms](retomada-qualidade/temporaria/espera150/README.md). Os dados reprovam deixar de verificar a reserva para sondar uma 4K. As variantes só existem nas cópias de laboratório.
 
+A [comparação com 100 ms para escolher](reserva100/README.md) testou 3.822 retomadas. Uma resposta 404 da HD não deve descartar uma 4K que já está a caminho. Esperar também atrasou a HD válida. O teste encerra na entrega da URL. As variantes permaneceram fora do produto.
+
 O [teste do primeiro bloco](promocao-android/matroska/bloco/README.md) aplica um teto de banda compartilhado pelos pedidos. Mede quando há áudio e vídeo contínuos para 1, 1,5, 2,5 e 5 segundos. Os controles incluem respostas curtas, interrupção da leitura e devolução das quatro conexões.
 
 A [prioridade do primeiro bloco](promocao-android/matroska/bloco/prioridade/README.md) preserva o tamanho dos pedidos e altera a ordem. As 104 sessões incluem a comparação com uma conexão de cada vez, respostas curtas e cancelamento. O verificador recompõe o resumo e as diferenças pareadas sem executar a JVM.

@@ -129,6 +129,20 @@ O limite da sonda não é o limite do tempo até a entrega. O laço precisa obse
 
 **Rejeitar a espera na forma testada.** Nos [quatro controles com a reserva vencida](../../tools/play-lab/retomada-qualidade/temporaria/espera150/reserva.csv), as duas URLs devolviam 404. Quando o player não sinalizava erro, a sonda original permitia abandonar a 1080p vencida até a primeira verificação aos 150 ms. A variante ainda esperava aos 30.000 ms e só recuava aos 30.001 ms do relógio injetado. O prazo vem da [regra de retomada](../../src/fontevolta.c#L523). Não foi uma espera de 30 s cronometrada em uma TV. Manter a verificação da reserva. Aproveitar apenas trabalho já autorizado e concluído quando ele existir, sem impor uma pausa ao toque.
 
+### Quando a cópia HD já venceu
+
+O [controle com até 100 ms para decidir](../../tools/play-lab/reserva100/README.md) comparou duas fontes do mesmo filme com edição, HDR, áudio e legendas declarados equivalentes. São 3.822 ativações em três séries. Os números abaixo vêm das 1.320 da última, separadas em quatro estratégias. O relógio termina na entrega da URL ao player simulado.
+
+| Situação na última rodada | Corrida até a primeira resposta | Tratamento específico do HTTP 404 |
+|---|---|---|
+| HD vencida imediata e 4K válida em 55 ms | Escolheu 4K em 0/16, decisão em 19,3 ms | Escolheu 4K em 16/16, decisão em 71,8 ms |
+| 4K vencida imediata e HD válida em 70 ms | Entregou HD em 18,7 ms | Entregou HD em 87,5 ms |
+| Ambas vencidas e HD respondendo em 180 ms | Entregou HD em 19,0 ms | Entregou HD em 100,7 ms. O vigia recuou aos 200,7 ms nas 16 tentativas |
+
+A estratégia sequencial escolheu 4K em 112 de 330 casos e fez 508 GETs. As duas paralelas chegaram a 62 e 79 escolhas em 4K com 628 GETs cada. O tratamento do 404 evitou repassar a mídia quando as duas recusas chegaram a tempo. Na revisão, 48 controles de mudança de contexto evitaram reaproveitar recusas de outro pedido. A série inicial havia solicitado nova verificação de 20 URLs já recusadas.
+
+**Manter no laboratório.** A 4K nem sempre chega no prazo e o HTTP 500 ainda pode descartá-la. A corrida pode gastar duas consultas, atrasar a HD válida e escolher uma reserva que já venceu. Uma resposta de 128 bytes ainda não informa se o link sustenta o vídeo. A amostra foi construída para estudar os limites. Suas proporções não representam o catálogo.
+
 ### Quanta reserva é necessária para evitar uma pausa?
 
 No [ensaio de reserva da IBM](../../tools/play-lab/reserva-4k/README.md), o orçamento foi de 2 s até a imagem e 30 s seguidos sem parar. Uma entrega útil constante de 36 Mb/s com vídeo uniforme de 52 Mb/s precisaria de pelo menos **51 MB antes do clique**. A 23 Mb/s seriam 103 MB. Isso exclui conexões, cabeçalhos e trabalho do aparelho. As taxas observadas em PSBL00 abrangem um trecho curto. Não sabemos se persistiriam por 32 s.

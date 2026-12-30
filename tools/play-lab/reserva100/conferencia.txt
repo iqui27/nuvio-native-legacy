@@ -1,0 +1,17 @@
+x.tgz: OK
+lo only, arch=aarch64 gcc=15.2.0 sdl=2.32.10
+GRAVADO amostras404.csv 1320 a892c413bc71569e660bc0dfde1f23c614fc97e60eddf31f42bca457dc8dacc5
+GRAVADO resumo404.csv 252 fc7b2df77caf939e65f035e4c38efcceeb1a6839dfe6c6b79b696cb8f8defd6e
+TOTAL direto 330 4k 0 HD 330 folha 0 GET 330 HEAD 329
+TOTAL sequencial 330 4k 112 HD 210 folha 0 GET 508 HEAD 330
+TOTAL concorrente 330 4k 62 HD 260 folha 0 GET 628 HEAD 330
+TOTAL confirmada 330 4k 79 HD 179 folha 80 GET 628 HEAD 330
+OK
+CRUZADOS 38 original
+CRUZADOS 48 revisada
+CONFERIDO tres 1182
+CONFERIDO 404 1320
+CONFERIDO 404rev 1320
+NEGATIVOS 7/7
+OK
+399	.
