@@ -5,6 +5,7 @@
 #include "../src/ialegenda.c"
 #include "../src/ialegtrad.c"
 #include "ialegtrad_base.h"
+#include "ialegtrad_lote.h"
 #include "linguas.h"
 #include <assert.h>
 #include <unistd.h>
@@ -113,7 +114,56 @@ static void selecionarBase(void) {
   puts("PASS: base por faixa e idioma, sem substituir escolha nem retraduzir a saida");
 }
 
+static void mesclarLotes(void) {
+  const char *primeira = "1\n00:00:03,000 --> 00:00:04,000\nHello\n\n";
+  const char *duas = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n"
+                     "2\n00:00:03,000 --> 00:00:04,000\nHello\n\n";
+  const char *alterada = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n"
+                         "2\n00:00:03,000 --> 00:00:04,000\nGoodbye\n\n";
+  LegendaDocumentoInfo info = {.sessao=12, .identidade="a1", .origem="addon", .idioma="en"};
+  IaLegTradLote lote = {0};
+  LegendaDocumento *doc = legenda_documento_criar(primeira, &info);
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(lote.n == 1 && !lote.traduzido[0]);
+  strcpy(lote.cues[0].texto, "Oi");
+  lote.traduzido[0] = 1;
+
+  doc = legenda_documento_criar(duas, &info);
+  assert(!ialegtrad_mesclar(&lote, 6, doc));
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(lote.n == 2 && !lote.traduzido[0] && lote.traduzido[1] == 1);
+  assert(!strcmp(lote.cues[0].texto, "Hello") && !strcmp(lote.cues[1].texto, "Oi"));
+  assert(lote.cues[1].inicio == 3 && lote.cues[1].fim == 4);
+  strcpy(lote.cues[0].texto, "Ola");
+  lote.traduzido[0] = 2;
+  assert(ialegtrad_mesclar(&lote, 7, lote.original));
+
+  LegendaDocumentoInfo outras[] = {info, info, info, info};
+  outras[0].sessao++;
+  strcpy(outras[1].identidade, "a2");
+  strcpy(outras[2].idioma, "es");
+  strcpy(outras[3].origem, "outro");
+  for (size_t i = 0; i < sizeof outras / sizeof outras[0]; i++) {
+    doc = legenda_documento_criar(duas, &outras[i]);
+    assert(doc && !ialegtrad_mesclar(&lote, 7, doc));
+    legenda_documento_liberar(doc);
+  }
+  doc = legenda_documento_criar(alterada, &info);
+  assert(doc && !ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  doc = legenda_documento_criar(primeira, &info);
+  assert(doc && !ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(lote.n == 2 && lote.traduzido[0] == 2 && lote.traduzido[1] == 1);
+  assert(!strcmp(lote.cues[0].texto, "Ola") && !strcmp(lote.cues[1].texto, "Oi"));
+  ialegtrad_liberar_lote(&lote);
+  puts("PASS: mescla cumulativa por fala e rejeicao de captura obsoleta ou de outra base");
+}
+
 int main(void) {
+  mesclarLotes();
   selecionarBase();
   montarSrt();
   ialegenda_definir_poster(posterFalso);
