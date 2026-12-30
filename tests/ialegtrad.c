@@ -12,6 +12,7 @@
 
 // ---- poster simulado: traduz ecoando "PT:<texto>" para cada id ------------
 int farolconsent_llm_ativo(void) { return 1; }
+const char *i18n(const char *s) { return s; }
 static int chamadas;
 static int segurar;   // 1 = demora propositalmente (simula API lenta)
 static char *posterFalso(const char *url, int segundos, const char *const *cab,
@@ -71,6 +72,44 @@ static void reproduzir(double de, double ate, double passo) {
     ialegtrad_quadro(pos);
     usleep(40000);   // margem para o fio do worker simulado ir e voltar
   }
+}
+
+static void capturarEmbutida(void) {
+  LegUiCand ativa = {.id="e2", .idioma="es", .formato="SRT", .embutida=1};
+  const char *uma = "1\n00:00:03,000 --> 00:00:04,000\nHola\n\n";
+  const char *duas = "1\n00:00:01,000 --> 00:00:02,000\nAntes\n\n"
+                     "2\n00:00:03,000 --> 00:00:04,000\nHola\n\n";
+  IaLegTradLote lote = {0};
+  legenda_definir_corpo(uma);
+  unsigned g = legenda_geracao();
+  LegUiCand externa = {.id="a1", .idioma="es", .formato="SRT"};
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &externa, "a1", "es"));
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &ativa, NULL, "es"));
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e1", "es"));
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e2", "en"));
+  assert(!lote.original);
+  assert(ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e2", "spa"));
+  const LegendaDocumentoInfo *info = legenda_documento_info(lote.original);
+  assert(info->sessao == 12 && !info->flags && !strcmp(info->origem, "embutida"));
+  assert(!strcmp(info->identidade, "e2") && !strcmp(info->idioma, "es"));
+  assert(lote.n == 1 && !strcmp(lote.cues[0].texto, "Hola"));
+  strcpy(lote.cues[0].texto, "Oi");
+  lote.traduzido[0] = 1;
+
+  assert(legenda_atualizar_corpo_se(duas, g));
+  assert(ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e2", NULL));
+  assert(lote.n == 2 && !lote.traduzido[0] && !strcmp(lote.cues[0].texto, "Antes"));
+  assert(lote.traduzido[1] == 1 && !strcmp(lote.cues[1].texto, "Oi"));
+  assert(lote.cues[1].inicio == 3 && lote.cues[1].fim == 4);
+  LegendaDocumento *anterior = lote.original;
+  assert(!ialegtrad_capturar_embutida(&lote, 13, g, &ativa, "e2", "es"));
+  legenda_definir_corpo(duas);
+  assert(!ialegtrad_capturar_embutida(&lote, 12, g, &ativa, "e2", "es"));
+  assert(!ialegtrad_capturar_embutida(&lote, 12, legenda_geracao(), &ativa, "e2", "es"));
+  assert(lote.original == anterior && lote.traduzido[1] == 1);
+  legenda_desligar();
+  ialegtrad_liberar_lote(&lote);
+  puts("PASS: captura cumulativa da embutida por id, idioma, sessao e geracao");
 }
 
 static void selecionarBase(void) {
@@ -166,6 +205,7 @@ int main(void) {
   mesclarLotes();
   selecionarBase();
   montarSrt();
+  capturarEmbutida();
   ialegenda_definir_poster(posterFalso);
   ialegenda_definir_url("https://worker.teste.invalid");
   ialegenda_definir_sem_auth(1);
