@@ -11,7 +11,7 @@
 
 static Uint32 instante = 1000;
 static int imagem, entregas, esperas, falhas, entregue = -1;
-static const char *const enderecos[] = {
+static const char *enderecos[] = {
   "https://midia.invalid/0.mp4", "https://midia.invalid/1.mp4",
   "https://midia.invalid/2.mp4", "https://midia.invalid/3.mp4"
 };
@@ -64,6 +64,19 @@ void assrender_aliviar(void) { foraDoCenario(__func__); }
 static pthread_mutex_t travaSonda = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t sinalSonda = PTHREAD_COND_INITIALIZER;
 static int liberar, primeiraFalha, consultas, ordem[3];
+static int hls, leiturasPlaylist, prazoPlaylist;
+static const char playlist[] =
+  "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nparte.ts\n#EXT-X-ENDLIST\n";
+// O GET da playlist é uma operação distinta da resolução da URL.
+char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
+  assert(hls && !strcmp(u, enderecos[2]) && !c && st && s > 0);
+  leiturasPlaylist++;
+  prazoPlaylist = s;
+  *st = 200;
+  char *corpo = strdup(playlist);
+  assert(corpo);
+  return corpo;
+}
 int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
                         unsigned t, int *st, char *m, unsigned mt, long *b) {
   (void)s; (void)c;
@@ -75,8 +88,8 @@ int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
   int ok = consultas != 1 || !primeiraFalha;
   pthread_mutex_unlock(&travaSonda);
   if (st) *st = ok ? 200 : 503;
-  if (b) *b = ok ? 5000000 : 0;
-  if (m && mt) snprintf(m, mt, "video/mp4");
+  if (b) *b = ok ? (hls ? (long)strlen(playlist) : 5000000) : 0;
+  if (m && mt) snprintf(m, mt, "%s", hls ? "application/vnd.apple.mpegurl" : "video/mp4");
   snprintf(d, t, "%s", ok ? u : "");
   return ok;
 }
@@ -156,8 +169,10 @@ int main(int argc, char **argv) {
   assert(argc == 3);
   int politica = !strcmp(argv[1], "addons");
   int esgotada = !strcmp(argv[2], "esgotada");
-  int durante = !strcmp(argv[2], "imagem");
-  int resposta = !strcmp(argv[2], "resposta");
+  int hlsImagem = !strcmp(argv[2], "hls_imagem");
+  int hlsValida = !strcmp(argv[2], "hls_valida");
+  int durante = hlsImagem || !strcmp(argv[2], "imagem");
+  int resposta = hlsValida || !strcmp(argv[2], "resposta");
   int confirmar = !strcmp(argv[2], "confirmacao");
   int cancelar = !strcmp(argv[2], "cancelar");
   int segunda = !strcmp(argv[2], "segunda");
@@ -165,6 +180,8 @@ int main(int argc, char **argv) {
          esgotada + durante + resposta + confirmar + cancelar + segunda == 1);
   // Mesmos metadados e respostas em cancelar e segunda. Só muda a imagem.
   primeiraFalha = esgotada || cancelar || segunda;
+  hls = hlsImagem || hlsValida;
+  if (hls) enderecos[2] = "https://midia.invalid/2.m3u8";
   abrir(politica, cancelar || segunda);
   Uint32 inicio = fonteVODDesde;
   vigiar(inicio, 15000);
@@ -181,6 +198,10 @@ int main(int argc, char **argv) {
   }
   soltarPrimeira();
   recolher();
+  if (hls) {
+    fprintf(stderr, "HLS %s %s %d %d %d\n", argv[1], argv[2], consultas, leiturasPlaylist, prazoPlaylist);
+    assert(leiturasPlaylist == hlsValida);
+  }
   assert(consultas == 1 + segunda && stream_item(1)->conferencia == FA_NADA);
   conferirOrigem(inicio);
   if (confirmar || resposta || segunda) assert(fonteEscolhida == 2 + segunda && aguardandoFonte == 2);

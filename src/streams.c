@@ -3276,6 +3276,7 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
     } else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, stream_usenet_sonda_s(s), fim, sizeof fim,
                                       mime, sizeof mime, &corpo) &&
                !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) &&
+               !falhaCancelada(geracao, cancelado, ctx) &&
                !playlistVazia(fim, s->cabecalhos)) {
       snprintf(resolvida, sizeof resolvida, "%s", fim); ok = 1;
     }

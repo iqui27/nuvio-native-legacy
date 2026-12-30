@@ -151,10 +151,10 @@ int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
   }
   return !sondaFalha && sondas > falhasAte;
 }
-#endif
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
   (void)u; (void)s; (void)c; (void)st; assert(!"sem HLS nesta sonda"); return NULL;
 }
+#endif
 int fa_player_falhou_foi(unsigned r, int i) { (void)r; (void)i; return 0; }
 void fa_concluir(unsigned r, int i, int ok) { (void)r; (void)i; (void)ok; }
 
