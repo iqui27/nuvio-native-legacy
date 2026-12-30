@@ -5265,6 +5265,9 @@ int stream_verificar_proxima_vod(int atualIdx, int tentativas, int *conferidas) 
 int stream_grupo_sem_perda(int i, int forte) {
   int a, gi;
   if (i < 0 || i >= n || automaticaExcluida(i) || ehInformativa(&lista[i])) return 0;
+  // O grupo pode reunir a temporada toda. Descarte outro episódio antes
+  // do desempate, como na lista de Próximo já preparada.
+  if (contradizAlvo(&lista[i], episodioLista)) return 0;
   gi = grupoDe(i);
   if (gi < 0) return 0;
   // Uma URL que falhou na lista anterior não pode esconder outra do
