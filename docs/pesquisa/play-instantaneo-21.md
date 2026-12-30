@@ -1,6 +1,6 @@
 # Play em um toque · plano por fase e plataforma
 
-30 de dezembro de 2026 · Nuvio Native Legacy 2.1 · referência dos ensaios de integração `9d62925c3` · base sincronizada `aa40147a8` · comparação de áudio e legenda `248038363` · seleção e preparo de episódio `f5375ecad` · cartão de erro `22b150cc8` · branch local `feat/play-instantaneo-21-integrado`
+30 de dezembro de 2026 · Nuvio Native Legacy 2.1 · referência dos ensaios de integração `9d62925c3` · base sincronizada `1c6b044bc` · comparação de áudio e legenda `248038363` · seleção e preparo de episódio `f5375ecad` · cartão de erro `22b150cc8` · integração `4dfdf63fb` · branch local `feat/play-instantaneo-21-integrado`
 
 **Atualização após os testes.** O [relatório dos aparelhos](play-aparelhos-21.md) e o [painel comparativo](play-21-aparelhos/painel.html) separam os binários efetivamente medidos em cada plataforma. As medições da seção 2 descrevem a etapa inicial de 29 de dezembro, com base técnica `f3a8bddb5` e implementação `15f600668` na branch `feat/play-instantaneo-21`. O trabalho posterior entrou na branch integrada local. A versão reunida ainda depende de validação física.
 
@@ -27,7 +27,7 @@ Os dois estudos trazem a comparação com concorrentes, fontes externas, consult
 | Gesto | Decisão do app | Quando preservar uma escolha |
 |---|---|---|
 | Assistir | Abrir o player imediatamente, buscar em paralelo e escolher a melhor rota elegível | Um Play genérico com progresso relevante mantém a confirmação já existente. O modo manual continua manual. |
-| Continuar | Usar episódio e intenção do cartão ou botão. Revalidar obra, tipo, perfil, ciclo da ficha e T/E antes de tocar | Se a obra ou episódio indicado mudou, cancelar o pedido antigo. Se a pessoa já escolheu retomar, evitar perguntar de novo. |
+| Continuar | [O cartão segue a preferência desta TV](play-aparelhos-21.md#o-cartão-de-continuar-e-o-botão-retomar). Uma escolha explícita de Retomar dispensa nova pergunta. Revalidar obra, tipo, perfil, ciclo e T/E. | Cancelar o pedido antigo se o destino mudar. A permissão de reutilizar o link é independente. |
 | Do início | Manter o início mesmo se a fonte precisar ser reaberta | Nunca aplicar o progresso antigo por cima do novo pedido. |
 | Próximo | Preparar quando houver margem. Validar o próximo episódio e adotar o trabalho útil | Troca de perfil revoga o pedido. Troca de rede invalida o preparo e conserva o gesto autorizado. |
 | Trocar canal | Consultar no máximo os vizinhos relevantes do guia, na origem certa | Revalidar PIN e sessão. Uma URL de outra origem com o mesmo ID de canal não serve. |

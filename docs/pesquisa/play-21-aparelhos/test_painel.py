@@ -182,6 +182,31 @@ class Painel(TestCase):
             soma, nome = linha.split("  ")
             self.assertEqual(soma, sha256((pasta / nome).read_bytes()).hexdigest(), nome)
 
+    def test_cartao_ibm(self):
+        self.conferir_manifesto(painel.ROOT / "ibm-cartao",
+                                "1acb698c054dc0ada8712668e99e759a96d9d11ada9ee63332f83ff42b3bd887")
+        # Os nomes das colunas mudaram entre os roteiros. A ordem e os valores
+        # de cada cenário devem coincidir com a série de 276 casos já conferida.
+        base = painel.ler(painel.LAB / "proximo-episodio/casos.csv")
+        esperadas = [list(r.values())[1:-1] for r in base if r["revisao"] == "909d5dbda"]
+        self.assertEqual(len(esperadas), 276)
+        for rev in ("8cf", "22b", "4df"):
+            dados = painel.ler("ibm-cartao/proximo-" + rev + ".csv")
+            self.assertEqual([list(r.values()) for r in dados], esperadas)
+        diag = painel.ler("ibm-cartao/cartao-diagnostico.csv")
+        esperado = {"aa40147a8": ("1", "1", "4"), "8cfdecc69": ("-1", "0", "3"),
+                    "22b150cc8": ("-1", "1", "4")}
+        for alvo in ("linux", "android"):
+            atuais = [r for r in diag if r["plataforma"] == alvo and r["teste"] == "atualizado"]
+            atual = [(r["produto"], (r["proxima_vod"], r["tem_proxima"], r["botoes"]))
+                     for r in atuais if r["indice"] == "0" and r["acao"] == "10"]
+            self.assertCountEqual(atual, esperado.items())
+        bateria = painel.ler("ibm-cartao/bateria.csv")
+        for rev in ("22b150cc8", "4dfdf63fb"):
+            alvos = [(r["modo"], r["valor"]) for r in bateria
+                     if r["produto"] == rev and r["prova"] == "farol_cartao"]
+            self.assertCountEqual(alvos, [("gcc", "2"), ("clang", "2")])
+
     def test_audio_ibm(self):
         self.conferir_manifesto(painel.ROOT / "ibm-audio",
                                 "7c25f0e8ca07f3611a218e7cb9d7d15b532b1434773cd98acb3fb693ec0b67ba")

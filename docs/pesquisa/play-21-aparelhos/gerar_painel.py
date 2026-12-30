@@ -1776,6 +1776,7 @@ def gerar():
 <section id="reservas" aria-labelledby="reservas-titulo">
 <div class="kicker">Laboratório · IBM com Linux ARM64</div>
 <div class="heading"><h2 id="reservas-titulo">Escolha e troca de fonte</h2><span>Vídeo sob demanda</span></div>
+<p>No teste com uma fonte 4K e duas alternativas em 1080p, a troca automática foi bloqueada. O cartão de erro manteve o botão <strong>Próxima fonte</strong> para uma troca manual. A versão combinada passou nos testes do cartão em Linux e Android simulado, além dos 276 casos de episódio.</p>
 {primeira_fonte(ler("ibm-integracao.csv"))}
 {prioridade_antecipada(ler(LAB / "prioridade/resumo.csv"))}
 <h3>Próximo sem escolher de novo</h3>
