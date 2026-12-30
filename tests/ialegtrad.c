@@ -517,6 +517,28 @@ int main(void) {
     ialegtrad_encerrar();
   }
 
+  // ---- salto para a frente: o trecho pulado sai do denominador -------------
+  zerar();
+  ialegenda_definir_consentimento(1);
+  {
+    // Video de 20 min: a janela inicial nao cobre o meio, e o trecho pulado
+    // (200-880 s) nunca recebe traducao.
+    static char longo[24000];
+    size_t o = 0;
+    for (int i = 0; i < 100; i++)
+      o += (size_t)snprintf(longo + o, sizeof longo - o,
+          "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nHello world cue %d\n\n",
+          i + 1, (i * 12) / 60, (i * 12) % 60, (i * 12 + 8) / 60, (i * 12 + 8) % 60, i);
+    ialegtrad_alimentar(longo, "eng", 1200.0);
+    reproduzir(0, 30, 2.0);
+    ialegtrad_invalidar();      // salto para 900s
+    reproduzir(900, 1100, 2.0);
+    IaLegTradStats st; ialegtrad_stats(&st);
+    assert(st.cuesTraduzidos == st.cuesTotal && st.cuesTotal > 0);
+    printf("PASS: salto a frente fecha 100%% (%d/%d)\n", st.cuesTraduzidos, st.cuesTotal);
+    ialegtrad_encerrar();
+  }
+
   provarByok();
 
   printf("ialegtrad: ok\n");

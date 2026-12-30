@@ -41,7 +41,7 @@ static int faltaPublicar;
 static int publicar(void);
 static int pendentes[TRAD_JANELA], pendN;
 static int publicacoes, pedidos;
-static double proximaBusca, ultimaPos, posMinima;
+static double proximaBusca, ultimaPos;
 
 static int tradAutorizada(void) {
   return ialegenda_consentimento() && farolconsent_llm_ativo();
@@ -58,7 +58,7 @@ static void parar(TradEstado fim) {
 #endif
   ialegtrad_liberar_lote(&ativo);
   traduzidoN = pendN = faltaPublicar = 0;
-  proximaBusca = ultimaPos = posMinima = -1;
+  proximaBusca = ultimaPos = -1;
   if (fim == TRAD_PARADO) primaria = 0;
   estado = fim;
 }
@@ -437,7 +437,6 @@ void ialegtrad_quadro(double posSeg) {
   if (isfinite(posSeg) && posSeg >= 0) {
     if (posSeg < ultimaPos - 0.5) proximaBusca = -1;
     ultimaPos = posSeg;
-    if (posMinima < 0 || posSeg < posMinima) posMinima = posSeg;
     int ok = pendN ? colher() : 1;
 #ifndef NV_TESTE_IALEGENDA
     if (ok > 0 && !pendN && ativo.original) ok = atualizarEmbutida(primaria);
@@ -464,13 +463,15 @@ void ialegtrad_quadro(double posSeg) {
 void ialegtrad_stats(IaLegTradStats *s) {
   if (!s) return;
   pthread_mutex_lock(&travaTrad);
-  // O denominador cobre so o que a janela pode alcancar: falas validas a
-  // partir de onde a sessao comecou. Cues invalidos e os ja passados nunca
-  // recebem traducao e impediam o progresso de chegar a 100%.
+  // O denominador cobre so o que a janela pode alcancar ou ja alcancou:
+  // falas validas traduzidas ou ainda nao passadas. Cue invalido nunca entra
+  // na janela, e o trecho pulado num salto para a frente tambem nao — contar
+  // os dois impedia o progresso de chegar a 100%.
   int total = 0;
   for (int i = 0; i < ativo.n; i++) {
     if (!ialegenda_fala_valida(ativo.cues[i].texto)) continue;
-    if (posMinima >= 0 && ativo.cues[i].fim < posMinima - TRAD_ANTES) continue;
+    if (ativo.traduzido[i]) { total++; continue; }
+    if (ultimaPos >= 0 && ativo.cues[i].fim < ultimaPos - TRAD_ANTES) continue;
     total++;
   }
   int traduzidas = publicadas();
