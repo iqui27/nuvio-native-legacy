@@ -609,6 +609,14 @@ float plrui_apoio(float al) {
   return ligado ? fmaxf(al, fminf(1.0f, al / powf(gfx_hdr_ui, 1.2f))) : al;
 }
 
+void plrui_sombra_texto(float x, float y, float w, float h, float a) {
+  static int ligado = -1;
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_ON"); ligado = e && strstr(e, "sombratexto"); }
+  if (!ligado || a < 0.01f || w <= 0.0f) return;
+  gfx_sombra_caixa((GfxRect){ x - 16.0f, y - 8.0f, w + 32.0f, h + 16.0f }, 24.0f, 0, 0, 40.0f,
+                   (unsigned)(0.72f * anim_clamp(a, 0, 1) * 255.0f));
+}
+
 void plrui_sep(float x, float yc, float a) {
   gfx_cor((GfxRect){ x, yc - 11.0f, 1.0f, 22.0f }, 0.0f, 1, 1, 1, 0.18f * a);
 }

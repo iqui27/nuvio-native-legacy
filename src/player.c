@@ -12208,6 +12208,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
     TxtEstilo est = canto && dv ? TXT_PAPEL_BODY : TXT_PAPEL_BODY_L;
     TxtLinha l = txt_linha_corta(est, linhaEp, GFX_TOK_BYTES(NV_C_GLASS_FG),
                                  canto || dv ? 224 : 255, dv && !canto ? 600.0f : 1100.0f);
+    if (!canto) plrui_sombra_texto(cx - l.w * 0.5f, geom.epY, l.w, l.h, v * entra);
     txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, geom.epY, v * entra);
     if (canto || dv) y = geom.epY + (canto ? 32.0f : 40.0f);
   }

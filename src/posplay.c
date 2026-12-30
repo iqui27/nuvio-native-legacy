@@ -1119,6 +1119,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
     gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 0, 0, GFX_TOK_A(veuTok) * a);
     plrVeuBase(NV_TELA_W, NV_TELA_H, 520.0f, 0.0f, 0.45f, 0.55f * a, 0.85f * a);
     { float kx = ilha.x + 34.0f, yc = y + 15.0f;
+      plrui_sombra_texto(kx, yc - 15.0f, 420.0f, 30.0f, a);
       float kickerW = plrui_kicker("Mais como este", kx, yc - 9.0f, GFX_TOK_BYTES(NV_C_GLASS_FG), a * 0.66f);
       if (telefoneui_ativo()) yc += 34.0f;
       else kx += kickerW + 16.0f;
