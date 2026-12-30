@@ -350,7 +350,8 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 - iOS em `5f146fe75` (2026-12-28), branch `devin/1798498401-ios-idiomas`, correção `ab586e0ef`. O teste M3 buscava `idioma_ca.h` em `00fd00ba5`, anterior à inclusão do catalão em `6c1d95325`. A tabela já integra `src/idioma.c`. Em Linux, `bash tests/ios_m3_i18n.sh` passou nas três chaves M2 e na validação integral (16.820 entradas × 30 idiomas). Sintaxe de `idioma.c` com macros iOS, plist e cópia de 2.231 arquivos de arte/fontes conferidos.
 - `bash tools/ios.sh --build` visa o simulador arm64 (iOS 26.0 por padrão). `--xcode` gera o projeto com assinatura desativada em `ios/CMakeLists.txt`. Pendentes em macOS: build, simulador e validação em dispositivo físico. Para distribuir, definir canal Apple, confirmar equipe e bundle ID, configurar assinatura e provisionamento para dispositivo e validar archive/exportação.
 - A release 2.1 foi publicada cedo por engano. Completar ou corrigir artefatos webOS, Android, Windows, macOS e Samsung; decidir assinatura/distribuição iOS.
-- Evidências da triagem: VIDAA `https://nuvio-tv.henriquef29.workers.dev/tv/versao.txt` retornou `2.0.0`; `releases/latest/download/repo.json` retornou 404.
+- [Conteúdo para TV (#961)](TV-2.1.md) — 30/12/2026, `devin/1798655004-docs-tv-961`, `4ac9da064`. Passaram `node servidor/tv/teste-vidaa.mjs`, `python3 tests/release.py` e a conferência dos anexos das duas tags. VIDAA segue em 2.0.0 nos três pontos. Na nova consulta, `latest` apontou para v2.0.8 e `repo.json` respondeu 200 com 2.0.8. A v2.1.0 pública só tem anexos Samsung. Pendentes atualização autorizada do VIDAA e validação de MT/ST e HLS no M2SE Pro.
+- Evidências da triagem anterior: VIDAA `https://nuvio-tv.henriquef29.workers.dev/tv/versao.txt` retornou `2.0.0`; `releases/latest/download/repo.json` retornou 404.
 - Não iniciar release/publicação sem autorização explícita.
 
 ### Bugs que dependem de dados externos
