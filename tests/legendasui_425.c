@@ -84,6 +84,7 @@ unsigned legenda2_escolher(const char *id, const char *url, const char *i, const
 }
 void legenda2_desligar(void) { secDesligar++; sec[0] = 0; }
 Leg2Estado legenda2_estado(void) { return sec[0] ? LEG2_ATIVA : LEG2_NENHUMA; }
+int legenda2_traduzida(void) { return 0; }
 const char *legenda2_identidade(void) { return sec; }
 int legenda2_offset_manual(void) { return secOffset; }
 void legenda2_definir_offset_manual(int ms) { secOffset = ms; }

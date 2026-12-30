@@ -206,7 +206,48 @@ static void testar_foco_unico_pareamento_revogar(void) {
   assert(m.disps[0].emFoco == 0 && m.disps[1].emFoco == 1);
 
   /* Pairing pending -> accept -> added, refuse -> discarded. */
+  {
+    CompMotor teste;
+    CompEstadoTela perfil = {0};
+    const char *pedido = "{\"t\":\"parear_pendente\",\"celId\":\"A\",\"expira\":1800000000,\"parReqId\":7}";
+    const char *legado = "{\"t\":\"parear_pendente\",\"celId\":\"B\"}";
+    const char *casa = "{\"t\":\"parear_pendente\",\"celId\":\"B\",\"escopo\":\"casa\"}";
+    const char *presenca = "{\"t\":\"presenca\",\"celulares\":[{\"celId\":\"A\",\"on\":1}]}";
+    memset(&teste, 0, sizeof teste);
+    perfil.perfil = 1;
+    strcpy(perfil.tela, "home");
+    comp_motor_publicar_estado(&teste, &perfil);
+    assert(!comp_motor_receber_ws(&teste, legado, strlen(legado)));
+    teste.par.estado = COMP_PAR_PRONTO;
+    teste.parExpiraMs = 5010;
+    teste.par.expiraEpochS = 1800000001u;
+    teste.parReqId = 7;
+    assert(!comp_motor_receber_ws(&teste, pedido, strlen(pedido)));
+    teste.par.expiraEpochS--;
+    teste.parReqId++;
+    assert(!comp_motor_receber_ws(&teste, pedido, strlen(pedido)));
+    teste.parReqId--;
+    assert(!comp_motor_receber_ws(&teste, casa, strlen(casa)));
+    assert(comp_motor_receber_ws(&teste, pedido, strlen(pedido)));
+    assert(!comp_motor_receber_ws(&teste, legado, strlen(legado)));
+    assert(!comp_motor_decidir_pareamento(&teste, "B", 1));
+    comp_motor_receber_ws(&teste, presenca, strlen(presenca));
+    assert(teste.par.estado == COMP_PAR_PENDENTE && !strcmp(teste.par.celId, "A"));
+    comp_motor_tick_pareamento(&teste, 5009);
+    assert(teste.par.restanteS == 1);
+    comp_motor_tick_pareamento(&teste, 5010);
+    assert(teste.par.estado == COMP_PAR_EXPIRADO && !teste.confN);
+    assert(!comp_motor_decidir_pareamento(&teste, "A", 1));
+    assert(!comp_motor_receber_ws(&teste, legado, strlen(legado)));
+    teste.par.estado = COMP_PAR_PRONTO;
+    assert(comp_motor_receber_ws(&teste, legado, strlen(legado)));
+    perfil.perfil = 2;
+    comp_motor_publicar_estado(&teste, &perfil);
+    assert(!comp_motor_decidir_pareamento(&teste, "B", 1));
+    assert(!teste.confN);
+  }
   m.par.estado = COMP_PAR_PRONTO;
+  m.par.escopoCasa = 1;
   assert(comp_motor_receber_ws(&m,
          "{\"t\":\"parear_pendente\",\"celId\":\"c3\",\"nome\":\"Galaxy\",\"escopo\":\"casa\",\"perfilDono\":0}",
          95) == 1);
@@ -220,6 +261,7 @@ static void testar_foco_unico_pareamento_revogar(void) {
   assert(strstr(buf, "\"t\":\"parear_decisao\"") != NULL);
 
   m.par.estado = COMP_PAR_PRONTO;
+  m.par.escopoCasa = 0;
   assert(comp_motor_receber_ws(&m,
          "{\"t\":\"parear_pendente\",\"celId\":\"c4\",\"nome\":\"Intruso\",\"escopo\":\"perfil\",\"perfilDono\":0}",
          98) == 1);
@@ -308,6 +350,12 @@ static void testar_chamado_e_listas(void) {
   assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
   assert(strstr(buf, "\"legendas\":[\"Português\"]") && strstr(buf, "\"audios\":[\"English\"]"));
   assert(strstr(buf, "\"recentes\":[\"duna\"]") && strstr(buf, "\"salvo\":1"));
+  st.segundaLegenda = 1;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) && strstr(buf, "\"segundaLegenda\":1"));
+  st.segundaLegenda = 2;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) && strstr(buf, "\"segundaLegenda\":2"));
   st.pos = 101;
   assert(comp_motor_publicar_estado(&m, &st) == 0);
   st.pos = 400;
@@ -316,6 +364,7 @@ static void testar_chamado_e_listas(void) {
   comp_motor_publicar_estado(&m, &st);
   assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
   assert(strstr(buf, "\"legendas\":[]") && strstr(buf, "\"recentes\":[]") && !strstr(buf, "duna"));
+  assert(strstr(buf, "\"segundaLegenda\":0"));
 }
 
 static void testar_backoff_limites(void) {
@@ -683,6 +732,7 @@ int main(void) {
 #elif defined(TESTE_CLIENTE)
 
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 #include "../src/companion.h"
 #include "../src/dados.h"
@@ -703,14 +753,26 @@ static int  mkGravacoes = 0;
 
 static char mkRecUrl[256] = "https://rec.local";
 static int  mkSessaoLogada = 1;
+static int  mkTrakt;
+static const char *mkUsuario = "user1";
+#define MK_TV_A "companion-tv-u-user1.txt"
+#define MK_ATIVO_A "companion-ativo-u-user1.txt"
+#define MK_TV_B "companion-tv-u-user2.txt"
+#define MK_ID_LEGADO "0123456789abcdef0123456789abcdef"
 static int  mkPerfilAtivo = 0;
 static int  mkPrecisaEscolher = 0;
 static int  mkInfantil = 0;
 
 static int  mkHttpSessaoCnt = 0;
+static int  mkPrincipal = 1, mkFalharSessao, mkSessaoAntiga;
+static char mkSessoes[12][1024];
 static int  mkHttpParearIniCnt = 0;
+static int  mkConfStatus, mkCancelou;
 static int  mkHttpPushCnt = 0;
 static int  mkHttpRevogarCnt = 0;
+static int  mkRevogarStatus, mkSessaoStatus, mkListaStatus, mkSoPendentes, mkListas;
+static int  mkSuspender, mkSuspenso;
+static pthread_cond_t mkCond = PTHREAD_COND_INITIALIZER;
 static int  mkParearErroStatus = 0;
 static char mkUltimoPushBody[1024];
 
@@ -733,8 +795,18 @@ static void mk_reset_mocks(int limparDisco) {
     mkDiskN = 0;
   }
   mkGravacoes = 0;
+  mkSessaoLogada = 1;
+  mkTrakt = 0;
+  mkUsuario = "user1";
+  mkRevogarStatus = mkSessaoStatus = mkListaStatus = 200;
+  mkSoPendentes = mkListas = mkSuspender = mkSuspenso = 0;
   mkHttpSessaoCnt = 0;
+  mkPrincipal = 1;
+  mkFalharSessao = mkSessaoAntiga = 0;
+  memset(mkSessoes, 0, sizeof mkSessoes);
   mkHttpParearIniCnt = 0;
+  mkConfStatus = 200;
+  mkCancelou = 0;
   mkHttpPushCnt = 0;
   mkHttpRevogarCnt = 0;
   mkParearErroStatus = 0;
@@ -809,22 +881,40 @@ size_t nv_rec_url_copiar(char *dst, size_t tam) {
 int nv_rec_url_ativo(void) { return mkRecUrl[0] != '\0'; }
 
 int sessao_logada(void) { return mkSessaoLogada; }
-const char *sessao_usuario(void) { return "user1"; }
+const char *sessao_usuario(void) { return mkSessaoLogada ? mkUsuario : ""; }
 int sessao_token_copiar(char *dst, size_t n) {
-  if (!mkSessaoLogada || !dst || n == 0) return 0;
+  pthread_mutex_lock(&mkMtx);
+  int ok = mkSessaoLogada;
+  pthread_mutex_unlock(&mkMtx);
+  if (!ok || !dst || n == 0) return 0;
   snprintf(dst, n, "%s", "tok-teste-jwt");
   return 1;
 }
 
-int recomenda_ativo(void) { return 0; }
+int sessao_identidade_local_copiar(char *u, size_t n, char *jwt, size_t nj) {
+  pthread_mutex_lock(&mkMtx);
+  int ok = mkSessaoLogada;
+  snprintf(u, n, "%s", sessao_usuario());
+  snprintf(jwt, nj, "tok-%s", u);
+  pthread_mutex_unlock(&mkMtx);
+  return ok;
+}
+int trakt_conta_assinatura(char out[65]) {
+  snprintf(out, 65, "%064d", mkTrakt);
+  return !!mkTrakt;
+}
+int recomenda_ativo(void) { return !!mkTrakt; }
 const char *recomenda_meu_id(void) { return "u1"; }
 int recomenda_cabecalhos(const char **cab, char *aut, size_t na, char *via, size_t nv,
                          char *perfil, size_t np) {
-  (void)cab; (void)aut; (void)na; (void)via; (void)nv; (void)perfil; (void)np;
-  return 0;
+  (void)cab; (void)perfil; (void)np;
+  snprintf(aut, na, "Authorization: Bearer trakt-%d", mkTrakt);
+  snprintf(via, nv, "X-Nuvio-Auth: trakt");
+  return !!mkTrakt;
 }
 
 int perfis_ativo(void) { return mkPerfilAtivo; }
+int perfis_principal(void) { return mkPrincipal; }
 int perfis_precisa_escolher(void) { return mkPrecisaEscolher; }
 int perfil_infantil_ativo(void) { return mkInfantil; }
 const char *i18n(const char *s) { return s; }
@@ -874,13 +964,51 @@ static void mk_ws_injetar(const char *msg) {
   pthread_mutex_unlock(&mkMtx);
 }
 
+enum { SUSPENDER_SESSAO = 1, SUSPENDER_ACEITE };
+static void mk_segurando(int qual) {
+  if (mkSuspender != qual) return;
+  mkSuspenso = 1;
+  pthread_cond_signal(&mkCond);
+  while (mkSuspender) pthread_cond_wait(&mkCond, &mkMtx);
+}
+static void mk_esperar_rede(void) {
+  struct timespec fim = { .tv_sec = time(NULL) + 5 };
+  pthread_mutex_lock(&mkMtx);
+  while (!mkSuspenso) assert(pthread_cond_timedwait(&mkCond, &mkMtx, &fim) == 0);
+  pthread_mutex_unlock(&mkMtx);
+}
+static void mk_liberar_rede(void) {
+  pthread_mutex_lock(&mkMtx);
+  mkSuspender = 0;
+  pthread_cond_signal(&mkCond);
+  pthread_mutex_unlock(&mkMtx);
+}
+
 int rede_pedir(const RedePedido *p, RedeResposta *out) {
   const char *resp = "{\"ok\":1}";
+  const char *pendentes = "{\"ok\":1,\"ws\":\"wss://j.local/tv/ws\",\"bilhete\":\"pendente\","
+      "\"dispositivos\":[{\"celId\":\"cel1\",\"estado\":\"pendente\"}]}";
+  int status = 200;
   memset(out, 0, sizeof *out);
   pthread_mutex_lock(&mkMtx);
   if (strstr(p->url, "/v1/companion/tv/sessao")) {
+    assert(p->corpo && strstr((const char *)p->corpo, "\"perfilPrincipal\":"));
+    if (mkHttpSessaoCnt < 12)
+      snprintf(mkSessoes[mkHttpSessaoCnt], sizeof mkSessoes[0], "%s", (const char *)p->corpo);
     mkHttpSessaoCnt++;
-    if (mk_disk_get("companion-ativo.txt") && mk_disk_get("companion-ativo.txt")[0] == '1') {
+    status = mkSessaoStatus;
+    mk_segurando(SUSPENDER_SESSAO);
+    if (mkFalharSessao) {
+      --mkFalharSessao;
+      pthread_mutex_unlock(&mkMtx);
+      return -1; /* offline mesmo com WebSocket ainda entregando eventos */
+    }
+    if (mkSoPendentes) resp = pendentes;
+    else if (mkSessaoAntiga) {
+      --mkSessaoAntiga;
+      resp = "{\"ok\":1,\"ws\":\"wss://j.local/tv/ws\",\"bilhete\":\"antigo\",\"dispositivos\":[]}";
+    } else if ((strstr(p->cabecalhos[0], "tok-user1") && mk_disk_get(MK_ATIVO_A) && mk_disk_get(MK_ATIVO_A)[0] == '1') ||
+               (strstr(p->cabecalhos[0], "trakt-") && mk_disk_get("companion-tv-trakt.txt"))) {
       resp = "{\"ok\":1,\"ws\":\"wss://j.local/tv/ws\",\"bilhete\":\"bilhete-tv-2\","
              "\"web\":\"https://j.local/c\",\"dispositivos\":[{\"celId\":\"cel1\",\"nome\":\"iPhone\","
              "\"escopo\":\"perfil\",\"perfilDono\":0,\"estado\":\"ativo\",\"pushAtivo\":1,\"vistoEm\":100}]}";
@@ -890,6 +1018,8 @@ int rede_pedir(const RedePedido *p, RedeResposta *out) {
     }
   } else if (strstr(p->url, "/v1/companion/parear/iniciar")) {
     mkHttpParearIniCnt++;
+    assert(p->corpo && strstr((const char *)p->corpo, "\"perfilPrincipal\":1"));
+    assert(p->corpo && strstr((const char *)p->corpo, "\"parReqId\":"));
     if (mkParearErroStatus == 404) {
       out->status = 404;
       resp = "{\"erro\":\"rota desconhecida\"}";
@@ -911,12 +1041,26 @@ int rede_pedir(const RedePedido *p, RedeResposta *out) {
     resp = "{\"ok\":1,\"codigo\":\"483921\",\"url\":\"https://j.local/c/483921\","
            "\"pagina\":\"https://j.local/c\",\"expira\":300}";
   } else if (strstr(p->url, "/v1/companion/parear/confirmar")) {
+    mk_segurando(SUSPENDER_ACEITE);
     resp = "{\"ok\":1,\"estado\":\"ativo\"}";
+  } else if (strstr(p->url, "/v1/companion/parear/cancelar")) {
+    assert(p->corpo && strstr((const char *)p->corpo, "\"codigo\":\"483921\""));
+    mkCancelou++;
+  } else if (strstr(p->url, "/v1/companion/dispositivos/escopo")) {
+    resp = strstr((const char *)p->corpo, "\"casa\"")
+         ? "{\"ok\":1,\"escopo\":\"casa\",\"perfilDono\":3}"
+         : "{\"ok\":1,\"escopo\":\"perfil\",\"perfilDono\":5}";
   } else if (strstr(p->url, "/v1/companion/dispositivos/revogar")) {
-    mkHttpRevogarCnt++;
-    resp = "{\"ok\":1}";
+    status = mkRevogarStatus;
+    if (status == 200) ++mkHttpRevogarCnt;
+    resp = status == 200 ? "{\"ok\":1}" : "{\"erro\":\"sem rede\"}";
   } else if (strstr(p->url, "/v1/companion/dispositivos")) {
-    if (mkHttpRevogarCnt > 0) {
+    ++mkListas;
+    status = mkListaStatus;
+    if (strstr(p->cabecalhos[0], "trakt-3")) status = 403;
+    if (strstr(p->url, MK_ID_LEGADO) && !strstr(p->cabecalhos[0], "tok-user1")) status = 403;
+    if (mkSoPendentes) resp = pendentes;
+    else if (mkHttpRevogarCnt > 0) {
       resp = "{\"ok\":1,\"dispositivos\":[]}";
     } else {
       resp = "{\"ok\":1,\"dispositivos\":[{\"celId\":\"cel1\",\"nome\":\"iPhone\","
@@ -927,7 +1071,7 @@ int rede_pedir(const RedePedido *p, RedeResposta *out) {
     if (p->corpo) snprintf(mkUltimoPushBody, sizeof mkUltimoPushBody, "%s", (const char *)p->corpo);
     resp = "{\"ok\":1,\"enviados\":1}";
   }
-  out->status = 200;
+  out->status = strstr(p->url, "/v1/companion/parear/confirmar") ? mkConfStatus : status;
   out->n_corpo = strlen(resp);
   out->corpo = (char *)malloc(out->n_corpo + 1);
   strcpy(out->corpo, resp);
@@ -947,6 +1091,291 @@ static void rodar_frames(uint32_t agora, int n) {
   for (i = 0; i < n; i++) {
     companion_atualizar(agora + (uint32_t)(i * 16));
     usleep(5000);
+  }
+}
+
+static void testar_sessao_perfil(void) {
+  CompEstadoTela st = { .tela = "infantil", .perfil = 1, .infantil = 1, .perfilNome = "Kids" };
+  mk_reset_mocks(1);
+  dados_gravar("companion-tv.txt", "0123456789abcdef0123456789abcdef");
+  dados_gravar("companion-ativo.txt", "1");
+  mkInfantil = mkPerfilAtivo = 1;
+  assert(companion_iniciar());
+  companion_publicar_estado(&st);
+  rodar_frames(1000, 16);
+  assert(mkWsAberturas == 1 && mkHttpSessaoCnt == 1 && strstr(mkSessoes[0], "\"inf\":1"));
+  DiscordWs *original = mkWsAtual;
+
+  /* O POST do perfil 2 já saiu quando a TV passa por 3 e chega a 4.
+   * A resposta vazia do 2 não pode desligar o canal nem o vínculo do 4. */
+  pthread_mutex_lock(&mkMtx);
+  mkSessaoAntiga = 1;
+  pthread_mutex_unlock(&mkMtx);
+  mkInfantil = st.infantil = 0;
+  strcpy(st.tela, "home");
+  for (int perfil = 2; perfil <= 4; ++perfil) {
+    mkPerfilAtivo = st.perfil = perfil;
+    snprintf(st.perfilNome, sizeof st.perfilNome, "Perfil %d", perfil);
+    companion_publicar_estado(&st);
+  }
+  rodar_frames(1400, 16);
+  assert(mkHttpSessaoCnt == 3 && mkWsAtual == original && companion_teste_ativo_persistido());
+  assert(strstr(mkSessoes[1], "\"perfil\":2") && strstr(mkSessoes[2], "\"perfil\":4"));
+  assert(strstr(mkSessoes[2], "\"inf\":0") && strstr(mkSessoes[2], "\"perfilNome\":\"Perfil 4\""));
+  assert(strstr(mkSessoes[2], "\"perfilPrincipal\":1"));
+  mkPrincipal = 2;
+  companion_publicar_estado(&st);
+  rodar_frames(1800, 12);
+  assert(mkHttpSessaoCnt == 4 && strstr(mkSessoes[3], "\"perfilPrincipal\":2"));
+  strcpy(st.tela, "player");
+  for (int i = 0; i < 30; ++i) { st.pos = i; companion_publicar_estado(&st); }
+  rodar_frames(2100, 12);
+  assert(mkHttpSessaoCnt == 4);
+
+  /* Uma mudança só de classificação também atualiza o serviço. Tráfego
+   * do socket não pode cancelar a nova tentativa da API. */
+  pthread_mutex_lock(&mkMtx);
+  mkFalharSessao = 1;
+  pthread_mutex_unlock(&mkMtx);
+  mkInfantil = st.infantil = 1;
+  companion_publicar_estado(&st);
+  rodar_frames(2500, 12);
+  assert(mkHttpSessaoCnt == 5 && strstr(mkSessoes[4], "\"inf\":1"));
+  mk_ws_injetar("{\"t\":\"presenca\",\"conectados\":1}");
+  rodar_frames(3000, 12);
+  assert(mkHttpSessaoCnt == 5);
+  rodar_frames(4100, 12);
+  assert(mkHttpSessaoCnt == 6 && !strcmp(mkSessoes[5], mkSessoes[4]));
+  mkInfantil = st.infantil = 0;
+  mkPerfilAtivo = st.perfil = 5;
+  companion_publicar_estado(&st);
+  rodar_frames(4500, 12);
+  assert(mkHttpSessaoCnt == 7 && strstr(mkSessoes[6], "\"inf\":0"));
+
+  /* O perfil que pediu o escopo continua sendo o dono ao receber a resposta. */
+  assert(companion_definir_escopo("cel1", 0));
+  mkPerfilAtivo = st.perfil = 6;
+  companion_publicar_estado(&st);
+  rodar_frames(4800, 16);
+  int achou = 0;
+  assert(mkWsAtual == original && mkWsAberturas == 1);
+  for (int i = 0; i < original->txN; ++i) {
+    if (!strstr(original->tx[i], "\"t\":\"escopo\"")) continue;
+    assert(strstr(original->tx[i], "\"perfilDono\":5"));
+    ++achou;
+  }
+  assert(achou == 1 && mkHttpSessaoCnt == 8);
+  int inicio = original->txN;
+  assert(companion_definir_escopo("cel1", 1));
+  rodar_frames(5200, 12);
+  assert(original->txN == inicio + 1 && strstr(original->tx[inicio], "\"perfilDono\":3"));
+  companion_encerrar();
+  mkPerfilAtivo = 0;
+}
+
+static void trocar_conta(const char *id) {
+  pthread_mutex_lock(&mkMtx);
+  mkSessaoLogada = !!id;
+  mkUsuario = id;
+  pthread_mutex_unlock(&mkMtx);
+}
+
+static void testar_contas(void) {
+  CompEstadoTela st = { .perfil = 1, .tela = "player", .titulo = "Filme A" };
+  CompDispositivo disps[4];
+  CompPareamentoInfo par;
+  char id[COMP_TV_ID_LEN], busca[64];
+  mk_reset_mocks(1);
+  dados_gravar("companion-tv.txt", MK_ID_LEGADO);
+  dados_gravar("companion-ativo.txt", "1");
+  mkPerfilAtivo = 1;
+  /* O primeiro login após atualizar o app é de B. O ID global é de A.
+   * A consulta de titularidade não autoriza nem uma tentativa de sessão. */
+  trocar_conta("user2");
+  assert(companion_iniciar());
+  rodar_frames(100, 12);
+  assert(mkListas == 1 && !mkHttpSessaoCnt && !mkWsAtual && !companion_tem_vinculo());
+  assert(!mk_disk_get(MK_TV_B));
+  trocar_conta("user1");
+  companion_publicar_estado(&st);
+  rodar_frames(500, 16);
+  assert(mkListas == 2 && mkHttpSessaoCnt == 1 && mkWsAtual && companion_tem_vinculo());
+  assert(!strcmp(mk_disk_get(MK_TV_A), MK_ID_LEGADO));
+  assert(!strcmp(mk_disk_get(MK_ATIVO_A), "1"));
+  companion_definir_diario(37);
+  mk_ws_injetar("{\"t\":\"busca_texto\",\"geracao\":1,\"celId\":\"cel1\",\"q\":\"conta A\"}");
+  companion_atualizar(800);
+  assert(companion_teste_motor()->temBusca);
+  /* Segurar o HTTP de A já na rede. Também há uma operação na fila. */
+  pthread_mutex_lock(&mkMtx);
+  mkSuspender = SUSPENDER_SESSAO;
+  pthread_mutex_unlock(&mkMtx);
+  mkPrincipal = 2;
+  companion_publicar_estado(&st);
+  mk_esperar_rede();
+  companion_recarregar_dispositivos();
+  trocar_conta("user2");
+  mkPrincipal = 1;
+  strcpy(st.titulo, "Filme B");
+  companion_publicar_estado(&st);
+  assert(!mkWsAtual && !companion_teste_ws_ativo() && !companion_tem_vinculo());
+  assert(!companion_pegar_busca(busca, sizeof busca));
+  assert(!companion_teste_motor()->estado.diarioTotal && !companion_dispositivos(disps, 4));
+  assert(companion_iniciar_pareamento(0));
+  mk_liberar_rede();
+  rodar_frames(1200, 24);
+  assert(mkListas == 3 && mkHttpSessaoCnt == 3 && mkWsAberturas == 2);
+  assert(companion_estado_pareamento(&par) && par.estado == COMP_PAR_PRONTO);
+  assert(mk_disk_get(MK_TV_B) && strcmp(mk_disk_get(MK_TV_B), MK_ID_LEGADO));
+  assert(strstr(mkSessoes[2], mk_disk_get(MK_TV_B)) && !companion_tem_vinculo());
+  assert(!companion_dispositivos(disps, 4));
+
+  trocar_conta(NULL);
+  companion_atualizar(1800);
+  assert(!mkWsAtual && !companion_tem_vinculo() && !companion_estado_pareamento(&par));
+  assert(!companion_teste_motor()->estado.titulo[0]);
+  trocar_conta("user1");
+  rodar_frames(2000, 16);
+  companion_teste_tv_id(id, sizeof id);
+  assert(!strcmp(id, MK_ID_LEGADO) && mkWsAtual && companion_tem_vinculo());
+  /* Mesmo se a TV julgava o ID válido, um 403 da API corta o WS ativo. */
+  mkSessaoStatus = 403;
+  mkPrincipal = 2;
+  strcpy(st.titulo, "Volta para A");
+  companion_publicar_estado(&st);
+  rodar_frames(2400, 16);
+  assert(!mkWsAtual && !companion_tem_vinculo() && !companion_dispositivos(disps, 4));
+  assert(!companion_teste_motor()->estado.titulo[0]);
+  companion_encerrar();
+  mkPerfilAtivo = 0;
+}
+
+static void testar_aceite_ao_sair_do_perfil(void) {
+  enum { OUTRO_PERFIL, PIN, OUTRA_CONTA, PIN_RESPOSTA_PERDIDA };
+  for (int caso = OUTRO_PERFIL; caso <= PIN_RESPOSTA_PERDIDA; ++caso) {
+    CompEstadoTela st = { .perfil = 1, .tela = "player", .titulo = "Filme protegido" };
+    CompPareamentoInfo par;
+    mk_reset_mocks(1);
+    mkPerfilAtivo = 1;
+    mkSuspender = SUSPENDER_ACEITE;
+    if (caso == PIN_RESPOSTA_PERDIDA) mkConfStatus = 502;
+    assert(companion_iniciar());
+    companion_publicar_estado(&st);
+    assert(companion_iniciar_pareamento(1));
+    rodar_frames(1000, 16);
+    mk_ws_injetar("{\"t\":\"parear_pendente\",\"celId\":\"cel1\",\"escopo\":\"casa\",\"perfilDono\":1}");
+    companion_atualizar(1300);
+    assert(companion_confirmar_pareamento("cel1", 1));
+    mk_esperar_rede();
+    int de = mkWsAtual->txN;
+    if (caso == OUTRO_PERFIL) { mkPerfilAtivo = st.perfil = 2; st.titulo[0] = 0; }
+    else if (caso == OUTRA_CONTA) trocar_conta("user2");
+    else st.pinAtivo = 1;
+    companion_publicar_estado(&st);
+    mk_liberar_rede();
+    rodar_frames(1400, 24);
+    if (caso == OUTRA_CONTA) {
+      assert(!mkWsAtual && !companion_tem_vinculo() && !mk_disk_get(MK_TV_B));
+      assert(mkHttpSessaoCnt == 1 && !mkListas);
+      assert(!strcmp(mk_disk_get(MK_ATIVO_A), "?"));
+      trocar_conta("user1");
+      assert(!companion_tem_vinculo());
+      rodar_frames(1950, 20);
+      assert(mkListas == 1 && mkHttpSessaoCnt == 2 && mkWsAtual && companion_tem_vinculo());
+      assert(!strcmp(mk_disk_get(MK_ATIVO_A), "1"));
+      companion_encerrar();
+      continue;
+    }
+    assert(companion_estado_pareamento(&par) && par.estado != COMP_PAR_CONFIRMADO);
+    assert(companion_tem_vinculo() && companion_teste_ativo_persistido());
+    assert(mkListas && mkHttpSessaoCnt == 2 && mkWsAberturas == 1);
+    assert(strstr(mkSessoes[1], caso == OUTRO_PERFIL ? "\"perfil\":2" : "\"perfil\":1"));
+    int mudou = 0, aceitou = 0;
+    for (int i = de; i < mkWsAtual->txN; ++i) {
+      const char *msg = mkWsAtual->tx[i];
+      assert(!strstr(msg, "Filme protegido") && !strstr(msg, "\"aceitar\":0"));
+      if (strstr(msg, caso == OUTRO_PERFIL ? "\"perfil\":2" : "\"pinAtivo\":1")) mudou = 1;
+      if (strstr(msg, "\"aceitar\":1")) { assert(mudou); ++aceitou; }
+    }
+    assert(aceitou == 1);
+    companion_encerrar();
+    mk_reset_mocks(0);
+    assert(companion_iniciar());
+    rodar_frames(2000, 12);
+    assert(mkWsAtual && companion_tem_vinculo());
+    companion_encerrar();
+  }
+  mkPerfilAtivo = 0;
+}
+
+static void testar_renovacao_trakt(void) {
+  CompPareamentoInfo par;
+  char antigo[COMP_TV_ID_LEN], novo[COMP_TV_ID_LEN];
+  mk_reset_mocks(1);
+  trocar_conta(NULL);
+  mkTrakt = 1;
+  assert(companion_iniciar() && companion_iniciar_pareamento(0));
+  rodar_frames(1000, 12);
+  mk_ws_injetar("{\"t\":\"parear_pendente\",\"celId\":\"cel1\"}");
+  companion_atualizar(1300);
+  assert(companion_confirmar_pareamento("cel1", 1));
+  rodar_frames(1400, 12);
+  assert(companion_estado_pareamento(&par) && par.estado == COMP_PAR_CONFIRMADO);
+  companion_teste_tv_id(antigo, sizeof antigo);
+  int listas = mkListas;
+  mkTrakt = 2;   /* Token renovado, mesma pessoa. */
+  companion_atualizar(1800);
+  assert(!mkWsAtual && !companion_tem_vinculo());
+  rodar_frames(1850, 12);
+  companion_teste_tv_id(novo, sizeof novo);
+  assert(!strcmp(novo, antigo) && mkWsAtual && companion_tem_vinculo() && mkListas == listas + 1);
+  mkTrakt = 3;   /* Outra conta, GET 403. */
+  rodar_frames(2200, 12);
+  companion_teste_tv_id(novo, sizeof novo);
+  assert(!novo[0] && !mkWsAtual && !companion_tem_vinculo() && mkListas == listas + 2);
+  companion_encerrar();
+}
+
+static void testar_pendencia(void) {
+  CompPareamentoInfo par;
+  CompDispositivo disps[2];
+  mk_reset_mocks(1);
+  dados_gravar(MK_TV_A, MK_ID_LEGADO);
+  dados_gravar(MK_ATIVO_A, "1");
+  mkSoPendentes = 1;
+  assert(companion_iniciar());
+  rodar_frames(100, 12);
+  assert(!mkWsAtual && !companion_tem_vinculo() && !strcmp(mk_disk_get(MK_ATIVO_A), "0"));
+  companion_recarregar_dispositivos();
+  rodar_frames(500, 12);
+  assert(!mkWsAtual && !companion_tem_vinculo() && !companion_dispositivos(disps, 2));
+  companion_encerrar();
+
+  /* O servidor aceitou, mas a resposta se perdeu ou veio um erro do proxy.
+   * Um GET também falha. O GET seguinte traz a autorização definitiva. */
+  for (int erro = 0; erro <= 502; erro += 502) {
+    mk_reset_mocks(1);
+    mkConfStatus = erro;
+    mkListaStatus = 503;
+    assert(companion_iniciar() && companion_iniciar_pareamento(0));
+    rodar_frames(1000, 12);
+    mk_ws_injetar("{\"t\":\"parear_pendente\",\"celId\":\"cel1\"}");
+    companion_atualizar(1300);
+    assert(companion_confirmar_pareamento("cel1", 1));
+    rodar_frames(1400, 12);
+    assert(mkListas == 1 && companion_estado_pareamento(&par) && par.estado == COMP_PAR_CONFIRMANDO);
+    assert(!companion_tem_vinculo() && mkWsAtual);
+    mkListaStatus = 200;
+    rodar_frames(4100, 12);
+    assert(mkListas == 2 && companion_estado_pareamento(&par) && par.estado == COMP_PAR_CONFIRMADO);
+    assert(companion_tem_vinculo() && companion_dispositivos(disps, 2) == 1);
+    int aceites = 0;
+    for (int i = 0; i < mkWsAtual->txN; ++i) {
+      assert(!strstr(mkWsAtual->tx[i], "\"aceitar\":0"));
+      if (strstr(mkWsAtual->tx[i], "\"aceitar\":1")) ++aceites;
+    }
+    assert(aceites == 1);
+    companion_encerrar();
   }
 }
 
@@ -986,8 +1415,8 @@ int main(void) {
   assert(strstr(mkUltimaWsUrl, "?b=bilhete-tv-1") != NULL);
   assert(companion_estado_pareamento(&par) == 1 && par.estado == COMP_PAR_PRONTO);
   assert(strcmp(par.codigo, "483921") == 0);
-  assert(mk_disk_get("companion-tv.txt") != NULL);
-  assert(strlen(mk_disk_get("companion-tv.txt")) == 32);
+  assert(mk_disk_get(MK_TV_A) && strlen(mk_disk_get(MK_TV_A)) == 32);
+  assert(!mk_disk_get("companion-tv.txt"));
 
   /* 4. Frame cap: inject 6 WS search msgs -> 1 frame processes at most 4! */
   mk_ws_injetar("{\"t\":\"busca_texto\",\"geracao\":1,\"celId\":\"c1\",\"celNome\":\"Cel\",\"q\":\"q1\"}");
@@ -1007,10 +1436,14 @@ int main(void) {
   mk_ws_injetar("{\"t\":\"parear_pendente\",\"celId\":\"cel1\",\"nome\":\"iPhone\",\"escopo\":\"perfil\",\"perfilDono\":0}");
   companion_atualizar(4000u);
   assert(companion_estado_pareamento(&par) == 1 && par.estado == COMP_PAR_PENDENTE);
+  assert(!companion_confirmar_pareamento("errado", 1));
   assert(companion_confirmar_pareamento("cel1", 1) == 1);
-  assert(mk_disk_get("companion-ativo.txt") != NULL);
-  assert(strcmp(mk_disk_get("companion-ativo.txt"), "1") == 0);
+  assert(!companion_confirmar_pareamento("cel1", 1));
+  assert(companion_estado_pareamento(&par) && par.estado == COMP_PAR_CONFIRMANDO);
+  assert(!companion_teste_ativo_persistido());
   rodar_frames(4100u, 20);
+  assert(companion_estado_pareamento(&par) && par.estado == COMP_PAR_CONFIRMADO);
+  assert(mk_disk_get(MK_ATIVO_A) && !strcmp(mk_disk_get(MK_ATIVO_A), "1"));
   n = companion_dispositivos(disps, 4);
   assert(n == 1 && strcmp(disps[0].celId, "cel1") == 0);
 
@@ -1085,10 +1518,21 @@ int main(void) {
   rodar_frames(companion_teste_proximo_recon_ms() + 10u, 20);
   assert(mkWsAberturas == 2);
 
-  /* 10. Revoke last device -> companion-ativo.txt becomes "0" and WS closes. */
+  /* 10. Só remover o aparelho com o 200 da API. Erro permite tentar de novo. */
+  mkRevogarStatus = 503;
   assert(companion_revogar("cel1") == 1);
+  assert(companion_dispositivos(disps, 4) == 1);
+  rodar_frames(39000u, 16);
+  assert(companion_dispositivos(disps, 4) == 1 && companion_tem_vinculo());
+  assert(companion_teste_ws_ativo() && !strcmp(mk_disk_get(MK_ATIVO_A), "1"));
+  assert(companion_pegar_aviso(buf, sizeof buf) && strstr(buf, "Tente novamente"));
+  assert(!companion_pegar_aviso(buf, sizeof buf));
+  mkRevogarStatus = 200;
+  assert(companion_revogar("cel1") == 1);
+  assert(companion_dispositivos(disps, 4) == 1 && !companion_pegar_aviso(buf, sizeof buf));
   rodar_frames(40000u, 20);
-  assert(strcmp(mk_disk_get("companion-ativo.txt"), "0") == 0);
+  assert(companion_pegar_aviso(buf, sizeof buf) && strstr(buf, "Celular desconectado."));
+  assert(!strcmp(mk_disk_get(MK_ATIVO_A), "0"));
   assert(companion_teste_ws_ativo() == 0);
   assert(companion_dispositivos(disps, 4) == 0);
 
@@ -1191,6 +1635,31 @@ int main(void) {
   }
 
   companion_encerrar();
+  /* O servidor expirou o resgate antes do OK da TV. Nunca liberar por WS. */
+  mk_reset_mocks(1);
+  mkConfStatus = 410;
+  assert(companion_iniciar());
+  assert(companion_iniciar_pareamento(0));
+  rodar_frames(1000, 12);
+  mk_ws_injetar("{\"t\":\"parear_pendente\",\"celId\":\"cel1\"}");
+  companion_atualizar(1300);
+  assert(companion_confirmar_pareamento("cel1", 1));
+  rodar_frames(1400, 12);
+  assert(companion_estado_pareamento(&par) && par.estado == COMP_PAR_EXPIRADO);
+  assert(!companion_teste_ativo_persistido());
+  for (int i = 0; i < mkWsAtual->txN; ++i)
+    assert(!strstr(mkWsAtual->tx[i], "\"aceitar\":1"));
+  assert(companion_iniciar_pareamento(0));
+  rodar_frames(1700, 12);
+  companion_cancelar_pareamento();
+  rodar_frames(2000, 12);
+  assert(mkCancelou == 1 && !companion_estado_pareamento(&par));
+  companion_encerrar();
+  testar_sessao_perfil();
+  testar_contas();
+  testar_aceite_ao_sair_do_perfil();
+  testar_renovacao_trakt();
+  testar_pendencia();
   printf("companion_cliente: ok\n");
   return 0;
 }
@@ -1330,6 +1799,8 @@ static int uiClockOverlap = 0;
 static int uiCarregando, uiPedidos, uiListagens, uiAlvos;
 static int uiBloqueio, uiVerificando;
 static int uiConfirmadoAceitar = -1;
+static int uiReduzido, uiSemArte;
+static GfxRect uiMarca;
 static int uiDecisoes, uiRevogacoes, uiChamadas;
 static char uiAparelho[COMP_ID_MAX];
 typedef struct UiAlvo { PonteiroFn foco, ativar; int a, b; GfxRect r; } UiAlvo;
@@ -1465,6 +1936,12 @@ void gfx_sem_transformar(void) {}
 int gfx_transformado(void) { return 0; }
 GfxTransforma gfx_transforma_ler(void) { return (GfxTransforma){0}; }
 float gfx_tex_aspect_atual;
+void gfx_arte_caminho(const char *rel, char *out, unsigned n) { snprintf(out, n, "%s", rel); }
+GLuint tex_obter_larg(const char *rel, float w) {
+  assert(w > 0 && strstr(rel, "marcas/companion-"));
+  return uiSemArte ? 0 : w < 500 ? 9 : 8;
+}
+void menu_avatar_d21(float x, float y, float d, float a) { (void)x; (void)y; (void)d; (void)a; }
 void gfx_girar(float rad, float x, float y) { (void)rad; (void)x; (void)y; }
 void gfx_sem_girar(void) {}
 void gfx_sombra_caixa(GfxRect card, float raio, float dx, float dy, float blur, unsigned cor) {
@@ -1472,7 +1949,10 @@ void gfx_sombra_caixa(GfxRect card, float raio, float dx, float dy, float blur, 
 }
 void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco, float px, float py, float raio,
               float cr, float cg, float cb, float ca) {
-  if (tex) assert(tex == 7 && modo == GFX_TELA_ARTE && px == gfx_tex_aspect_atual);
+  if (tex == 8 || tex == 9) {
+    assert(modo == GFX_ARTE);
+    if (tex == 9) uiMarca = r;
+  } else if (tex) assert(tex == 7 && modo == GFX_TELA_ARTE && px == gfx_tex_aspect_atual);
   (void)r; (void)foco; (void)py; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }
 void gfx_brilho_topo(GfxRect r, float raio, float alcance, float cr, float cg, float cb, float ca) {
@@ -1487,8 +1967,8 @@ void celb_qr_desenhar_textura(const char *url, float x, float y, float lado, flo
   snprintf(uiQrUrl, sizeof uiQrUrl, "%s", url ? url : "");
 }
 int ajustes_vidro(void) { return 1; }
-int ajustes_animacoes_reduzidas_usuario(void) { return 0; }
-int ajustes_animacoes_reduzidas(void) { return ajustes_animacoes_reduzidas_usuario(); }
+int ajustes_animacoes_reduzidas_usuario(void) { return uiReduzido; }
+int ajustes_animacoes_reduzidas(void) { return uiReduzido; }
 int ajustes_foco_branco(void) { return 0; }
 /* F07 Trilha B: captura fixa de blur, recorte da lista e veu de folha. */
 int gfx_vidro_camada;
@@ -1511,7 +1991,9 @@ float ajustes_acento_tinta(float *r, float *g, float *b) {
   return 0.0f;
 }
 int ajustes_foco_acento(void) { return 0; }
+int ajustes_cor_receita(void) { return 0; }
 void gfx_degrade(GfxRect r, float ra, int h, int n, const float *p, const unsigned *c) {
+  if (r.h > 100) return; /* véu da paisagem */
   (void)r;(void)ra;(void)h;(void)n;(void)p;
   uiFocos++;                              // a placa do foco (pn_foco)
   uiAlfaFoco = (float)(c[0] & 255u) / 255.0f;
@@ -1663,6 +2145,7 @@ static void ui_testar_gestos(void) {
   ui_pedido();
   assert(companionui_evento(&ok) && uiDecisoes == decisoes);
   ui_soltar(ok);
+  ui_tecla(SDLK_RIGHT);
   assert(companionui_evento(&ok));
   assert(companionui_evento(&ok));
   assert(uiDecisoes == decisoes + 1 && uiConfirmadoAceitar == 1);
@@ -1693,7 +2176,7 @@ static void ui_testar_gestos(void) {
   ui_soltar(ok);
   assert(companionui_gesto(&outro) && uiDecisoes == decisoes + 1);
   assert(!companionui_gesto(&ok) && companionui_evento(&ok));
-  assert(uiDecisoes == decisoes + 2 && !companionui_aberta());
+  assert(uiDecisoes == decisoes + 2 && !uiConfirmadoAceitar && !companionui_aberta());
   ui_soltar(ok);
   ui_soltar(outro);
 
@@ -1707,7 +2190,7 @@ static void ui_testar_gestos(void) {
   perdeu.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
   assert(!companionui_gesto(&perdeu));
   assert(!companionui_gesto(&ok) && companionui_evento(&ok));
-  assert(uiDecisoes == decisoes + 3 && uiConfirmadoAceitar);
+  assert(uiDecisoes == decisoes + 3 && !uiConfirmadoAceitar);
   perdeu.type = SDL_APP_WILLENTERBACKGROUND;
   assert(!companionui_evento(&perdeu));
   assert(!companionui_gesto(&ok));
@@ -1718,7 +2201,10 @@ static void ui_testar_gestos(void) {
   assert(!companionui_gesto(&ok) && companionui_evento(&ok));
   ui_pedido();
   assert(companionui_gesto(&ok));
-  UiAlvo permitir = uiClique[2];
+  ui_repouso();
+  companionui_desenhar(11200u);
+  assert(uiCliques >= 4 && uiClique[3].ativar);
+  UiAlvo permitir = uiClique[3];
   permitir.ativar(permitir.a, permitir.b);
   assert(uiDecisoes == decisoes + 4 && uiConfirmadoAceitar);
   ui_soltar(ok);
@@ -1732,7 +2218,7 @@ static void ui_testar_volta(void) {
     ui_pedido();
     companionui_atualizar(.016f, 11016u);
     companionui_desenhar(11016u);
-    UiAlvo permitir = uiClique[2];
+    UiAlvo permitir = uiClique[3];
     if (clique) uiClique[0].ativar(uiClique[0].a, uiClique[0].b);
     else ui_tecla(SDLK_ESCAPE);
     assert(uiDecisoes == decisoes + 1 && !uiConfirmadoAceitar);
@@ -1757,6 +2243,129 @@ static void ui_testar_volta(void) {
     ui_repouso();
     assert(!companionui_folha_fechando());
   }
+}
+
+static void ui_testar_convite(void) {
+  int pedidos = uiPedidos, decisoes = uiDecisoes, listas = uiListagens;
+  companionui_fechar_imediato();
+  companionui_abrir_convite();
+  assert(companionui_aberta() && !companionui_mostra_relogio());
+  ui_repouso();
+  companionui_desenhar(12000);
+  assert(uiFocos == 1 && uiCliques == 3 && uiMarca.w > 300);
+  UiAlvo parear = uiClique[1];
+  GfxRect marca = uiMarca;
+  ui_repouso();
+  companionui_desenhar(12400);
+  assert(uiMarca.y != marca.y);
+  ui_tecla(SDLK_RIGHT);
+  ui_tecla(SDLK_RETURN);
+  ui_repouso();
+  assert(!companionui_aberta() && uiPedidos == pedidos && uiListagens == listas);
+
+  /* O mesmo destino pode ser retomado. Nem toque atrasado nem imagem
+   * ausente impedem a saída, mesmo com animações reduzidas. */
+  uiReduzido = 1;
+  companionui_abrir_convite();
+  parear.ativar(parear.a, parear.b);
+  assert(uiPedidos == pedidos);
+  ui_repouso();
+  companionui_desenhar(13000);
+  marca = uiMarca;
+  ui_repouso();
+  companionui_desenhar(13400);
+  assert(uiMarca.y == marca.y && uiMarca.w == marca.w);
+  uiSemArte = 1;
+  companionui_desenhar(13500);
+  assert(uiFocos == 1 && uiCliques == 3);
+  uiClique[2].ativar(uiClique[2].a, uiClique[2].b);
+  ui_repouso();
+  assert(!companionui_aberta() && uiPedidos == pedidos);
+  uiSemArte = uiReduzido = 0;
+  companionui_abrir_convite();
+  ui_repouso();
+  ui_tecla(SDLK_ESCAPE);
+  ui_repouso();
+  assert(!companionui_aberta() && uiPedidos == pedidos);
+  companionui_abrir_convite();
+  ui_repouso();
+  companionui_desenhar(13700);
+  parear = uiClique[1];
+  parear.ativar(parear.a, parear.b);
+  parear.ativar(parear.a, parear.b);
+  assert(!companionui_mostra_relogio() && uiPedidos == ++pedidos);
+  ui_repouso();
+  assert(uiPar.estado == COMP_PAR_PRONTO && !uiPar.escopoCasa);
+  ui_pedido();
+  ui_repouso();
+  companionui_desenhar(14000);
+  UiAlvo permitir = uiClique[3];
+  ui_tecla(SDLK_RIGHT);
+  strcpy(uiPar.celId, "novo");
+  permitir.ativar(permitir.a, permitir.b); /* Antes da próxima leitura do motor. */
+  assert(uiDecisoes == decisoes);
+  ui_repouso();
+  permitir.ativar(permitir.a, permitir.b); /* Depois da leitura. */
+  assert(uiDecisoes == decisoes);
+  ui_tecla(SDLK_RETURN);
+  assert(uiDecisoes == ++decisoes && !uiConfirmadoAceitar);
+  ui_repouso();
+  ui_tecla(SDLK_RETURN);
+  assert(uiPedidos == ++pedidos);
+  ui_repouso();
+  ui_pedido();
+  uiClique[2].ativar(uiClique[2].a, uiClique[2].b);
+  assert(uiDecisoes == ++decisoes && !uiConfirmadoAceitar);
+  ui_repouso();
+  ui_tecla(SDLK_RETURN);
+  ui_repouso();
+  ui_pedido();
+  ui_tecla(SDLK_RIGHT);
+  ui_tecla(SDLK_RETURN);
+  assert(uiDecisoes == ++decisoes && uiConfirmadoAceitar);
+  uiPar.estado = COMP_PAR_CONFIRMANDO;
+  ui_repouso();
+  companionui_desenhar(15000);
+  ui_tecla(SDLK_RETURN);
+  assert(uiDecisoes == decisoes && uiPar.estado == COMP_PAR_CONFIRMANDO);
+  uiPar.estado = COMP_PAR_CONFIRMADO;
+  ui_repouso();
+  ui_tecla(SDLK_RETURN); /* O convite devolve o foco à origem após sucesso. */
+  assert(!companionui_aberta() && uiListagens == listas);
+  ui_repouso();
+
+  /* Entradas específicas ignoram o convite e a digitação retoma a busca. */
+  companionui_abrir_parear();
+  ui_repouso();
+  ui_tecla(SDLK_RIGHT);
+  ui_repouso();
+  assert(uiPar.estado == COMP_PAR_PRONTO && uiPar.escopoCasa);
+  companionui_abrir_gerenciar();
+  companionui_abrir_parear();
+  assert(!uiPar.escopoCasa);
+  companionui_fechar_imediato();
+  companionui_abrir_digitar("Busca");
+  ui_repouso();
+  assert(uiPar.estado == COMP_PAR_PRONTO && !uiPar.escopoCasa && !companionui_mostra_relogio());
+  ui_pedido();
+  ui_tecla(SDLK_RIGHT);
+  ui_tecla(SDLK_RETURN);
+  ui_repouso();
+  assert(!companionui_aberta() && companionui_digitar_conectou());
+  assert(!companionui_digitar_conectou());
+
+  /* O pedido avulso some mesmo se o código vencer sem nenhuma tecla. */
+  CompConfirmacao pedido = { .celId = "telefone", .celNome = "Pixel", .parReqId = 3 };
+  uiPar = (CompPareamentoInfo){ .estado = COMP_PAR_PENDENTE, .celId = "telefone", .celNome = "Pixel" };
+  companionui_abrir_confirmacao(&pedido);
+  assert(companionui_aberta());
+  ui_tecla(SDLK_RIGHT);
+  decisoes = uiDecisoes;
+  uiPar.estado = COMP_PAR_EXPIRADO;
+  ui_repouso();
+  assert(!companionui_aberta() && uiDecisoes == decisoes);
+  companionui_abrir_confirmacao(&pedido);
+  assert(!companionui_aberta());
 }
 
 static void ui_testar_lista(void) {
@@ -1843,7 +2452,7 @@ int main(void) {
   assert(companionui_evento(&ev) == 1);
   assert(uiPar.escopoCasa == 1);
 
-  /* Phone scanned QR -> transitions smoothly to explicit confirm screen and OK confirms. */
+  /* Phone scanned QR -> explicit confirmation. The initial action refuses. */
   uiPar.estado = COMP_PAR_PENDENTE;
   snprintf(uiPar.celId, sizeof uiPar.celId, "%s", "c1");
   snprintf(uiPar.celNome, sizeof uiPar.celNome, "%s", "Pixel de Teste");
@@ -1851,6 +2460,7 @@ int main(void) {
   companionui_desenhar(250u);
   companionui_atualizar(0.2f, 260u);   /* T8: passa o marco M = 80 ms */
   companionui_atualizar(0.016f, 270u);
+  ui_tecla(SDLK_RIGHT);
   ev.key.keysym.sym = SDLK_RETURN;
   assert(companionui_evento(&ev) == 1);
   ui_soltar(ev);
@@ -1871,8 +2481,6 @@ int main(void) {
   companionui_desenhar(600u);
   assert(uiScrimAlpha == 1.0f); /* o pedido ocupa a tela inteira */
   assert(uiClockOverlap == 0);
-  ev.key.keysym.sym = SDLK_RIGHT;
-  assert(companionui_evento(&ev) == 1);
   ev.key.keysym.sym = SDLK_RETURN;
   assert(companionui_evento(&ev) == 1);
   ui_soltar(ev);
@@ -1959,6 +2567,7 @@ int main(void) {
   ui_testar_gestos();
   ui_testar_volta();
   ui_testar_lista();
+  ui_testar_convite();
   printf("companionui_smoke: ok\n");
   return 0;
 }

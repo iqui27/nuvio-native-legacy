@@ -1,7 +1,8 @@
 // Importação offline do material aprovado. Não lê o .pen nem usa a rede.
 // node tools/avatares-studio.mjs /caminho/fluxo00-materiais/studio
+// node tools/avatares-studio.mjs --somente-miniaturas
 // Requer ImageMagick 7, cc, SDL2, SDL2_image e zlib.
-import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
@@ -11,6 +12,12 @@ if (!process.argv[2]) throw Error('Informe o diretório do Studio.');
 const src = resolve(process.argv[2]);
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const dst = 'deploy/app/art/avatares-v2';
+if (process.argv[2] === '--somente-miniaturas') {
+  miniaturas();
+  process.exit(0);
+}
+// Esta lista corresponde ao acervo original do Fluxo 00. As folhas da
+// expansão já estão no pacote e têm os encaixes em avatar_kit_3d.inc.
 const faces = ['ana','rafa','leo','bia','caio','lia','clara','ren','davi','helena','iara','rui'];
 const veus = ['veil-henrique','veil-jose','veil-add','veil-manage'];
 const media = name => join(src, 'media', name + '.webp');
@@ -71,7 +78,9 @@ for (const [i,r] of oculos.entries())
 for (const [i,r] of joias.entries()) reduzir(media('joias'),'brinco-'+(i+1),'x176',r,96);
 for (const nome of veus) reduzir(media(nome),nome,'960x540',null,89);
 
-if (!process.argv.includes('--sem-miniaturas')) {
+if (!process.argv.includes('--sem-miniaturas')) miniaturas();
+
+function miniaturas() {
   const tmp = mkdtempSync(join(tmpdir(),'studio-'));
   try {
     const bin = join(tmp,'mini');
@@ -85,7 +94,10 @@ if (!process.argv.includes('--sem-miniaturas')) {
     execFileSync(process.env.CC || 'cc',['-std=c99','-O2','-Isrc','src/avatar_kit.c',
       'tools/avatares-mini.c',...flags,'-lm','-o',bin]);
     execFileSync(bin,[tmp]);
-    for (const i of faces.keys()) reduzir(join(tmp,i+'.png'),'rosto-'+i,'168x168',null,94);
+    // O compositor C percorre todo o catálogo nativo, inclusive a expansão.
+    for (const nome of readdirSync(tmp)) {
+      if (/^\d+\.png$/.test(nome)) reduzir(join(tmp,nome),'rosto-'+nome.slice(0,-4),'168x168',null,94);
+    }
   } finally {
     rmSync(tmp,{recursive:true,force:true});
   }

@@ -273,7 +273,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 
 ## Pendências objetivas por bloco
 
-- **Testes de host, 29/12/2026.** [#1570](https://github.com/iqui27/nuvio-native-legacy/pull/1570), `codex/21-sete-testes-portateis`, código `508ffe51c` sobre `2741c9e3f`. Passaram no Mac `inicio_rapido`, `ondever_lookup`, `usbsonda`, `companion`, `sense_sofa`, `mdblist_sync`, `xtepg` e o controle `xtepg_bounded`. Ao conciliar com #1506, preservar os testes de privacidade e a opção de animações reduzidas de `companion.c`.
+- **Testes de host, 29/12/2026.** [#1570](https://github.com/iqui27/nuvio-native-legacy/pull/1570), `codex/21-sete-testes-portateis`, código `508ffe51c` sobre `2741c9e3f`. Passaram no Mac `inicio_rapido`, `ondever_lookup`, `usbsonda`, `companion`, `sense_sofa`, `mdblist_sync`, `xtepg` e o controle `xtepg_bounded`. Após a atualização para `97f37a812`, os oito testes e `companion21_app` passaram. O #1506 já cobre a correção do Companion. O arquivo `tests/companion.c` ficou idêntico ao da integração, com os testes de privacidade, arte ausente e animações reduzidas.
 
 - TV ao vivo, revisão de [#1488](https://github.com/iqui27/nuvio-native-legacy/pull/1488) (`335b0776a`) sobre #1470. Correção empilhada em `devin/1798497699-siglas-classificacao`, commit `80a1e4364`. O teste de classificação via i18n encontrou quatro idiomas com colunas repetidas antes e zero depois. Varredura idêntica à base e testes de idioma e esportes passaram. Pendentes revisão nativa das siglas, capturas 1920×1080 e TV física.
 

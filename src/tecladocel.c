@@ -75,7 +75,9 @@ static int acoes(int *a) {
   switch (C.fase) {
     case F_CONVITE: a[n++] = A_CONECTAR; a[n++] = A_CONTROLE; break;
     case F_CONECTAR: a[n++] = A_OUTRO; if (parFalhou()) a[n++] = A_REDE; a[n++] = A_VOLTAR; break;
-    case F_PERMITIR: a[n++] = A_NAO; a[n++] = A_PERMITIR; break;
+    case F_PERMITIR:
+      if (C.par.estado == COMP_PAR_PENDENTE) { a[n++] = A_NAO; a[n++] = A_PERMITIR; }
+      break;
     case F_CHAMANDO: a[n++] = A_CONTROLE; a[n++] = A_CONECTAR; break;
     case F_ESCREVENDO: a[n++] = A_CONTROLE; break;
     case F_CHEGOU: a[n++] = A_SALVAR; a[n++] = A_CORRIGIR; a[n++] = A_CONTROLE; break;
@@ -123,11 +125,14 @@ static void agir(int a) {
     case A_CONECTAR: conectar(); break;
     case A_OUTRO: coParearFim(); conectar(); break;
     case A_CONTROLE: case A_VOLTAR: soltar(); break;
-    case A_NAO: coDecidir(C.par.celId, 0); C.pareando = 0; soltar(); break;
+    case A_NAO:
+      if (C.par.estado == COMP_PAR_PENDENTE) coDecidir(C.par.celId, 0);
+      C.pareando = 0; soltar(); break;
     case A_PERMITIR:
-      coDecidir(C.par.celId, 1); C.pareando = 0;
       snprintf(C.nome, sizeof C.nome, "%s", C.par.celNome);
-      ir(F_ESCREVENDO); break;
+      coDecidir(C.par.celId, 1);
+      C.par.estado = COMP_PAR_CONFIRMANDO;
+      break;
     case A_CHAMAR: chamar(); break;
     case A_CORRIGIR: { char n[COMP_NOME_MAX]; coChamar(n, sizeof n); ir(F_ESCREVENDO); break; }
     case A_SALVAR: C.fase = F_FORA; teclado_folha_salvar(); break;
@@ -203,7 +208,9 @@ static void atualizar(float dt) {
   if (C.pareando) {
     coPar(&C.par);
     if (C.fase == F_CONECTAR && C.par.estado == COMP_PAR_PENDENTE && C.par.celId[0]) ir(F_PERMITIR);
-    else if (C.fase == F_PERMITIR && C.par.estado != COMP_PAR_PENDENTE) ir(F_CONECTAR);
+    else if (C.fase == F_PERMITIR && C.par.estado == COMP_PAR_CONFIRMADO) ir(F_ESCREVENDO);
+    else if (C.fase == F_PERMITIR && C.par.estado != COMP_PAR_PENDENTE &&
+             C.par.estado != COMP_PAR_CONFIRMANDO) ir(F_CONECTAR);
   }
   if (C.fase == F_CHAMANDO || C.fase == F_SEM) {
     char n[COMP_NOME_MAX] = "";
@@ -425,11 +432,15 @@ static void pintar(GfxRect r, int p, float a) {
   k = chega(0, &dy);
   ic(CAB[C.fase], 56, 71 + dy, 26, C.fase == F_CHEGOU ? NV_C_V3_OK : C.fase == F_SEM ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG_88, k);
   tx(TXT_AJ_SUB, C.ctx, 96, 71 + dy, 780, NV_C_GLASS_FG_66, k, TF_ESQ);
-  tx(TXT_VOD_38B, i18n(falha ? "O código não valeu" : TIT[C.fase]), 56, 128 + dy, 840, NV_C_GLASS_FG, k, TF_ESQ);
+  int confirmando = C.fase == F_PERMITIR && C.par.estado == COMP_PAR_CONFIRMANDO;
+  tx(TXT_VOD_38B, i18n(confirmando ? "Conectando…" : falha ? "O código não valeu" : TIT[C.fase]), 56, 128 + dy, 840, NV_C_GLASS_FG, k, TF_ESQ);
   switch (C.fase) {
     case F_CONVITE: d = i18n("Digitar no controle demora. Conecte o Nuvio do seu celular, e a TV abre este campo na sua mão."); break;
     case F_CONECTAR: d = falha && C.par.erro[0] ? C.par.erro : i18n(falha ? "Peça outro código, ou escreva por um QR na mesma rede." : "Aponte a câmera para o QR. Se preferir, digite o código no Nuvio do celular."); break;
-    case F_PERMITIR: snprintf(s, sizeof s, i18n("%s quer se conectar a esta TV."), C.par.celNome[0] ? C.par.celNome : i18n("Celular")); d = s; break;
+    case F_PERMITIR:
+      snprintf(s, sizeof s, i18n("%s quer se conectar a esta TV."), C.par.celNome[0] ? C.par.celNome : i18n("Celular"));
+      d = confirmando ? nome : s;
+      break;
     case F_CHAMANDO: snprintf(s, sizeof s, i18n("A TV chamou %s. Toque em Digitar no aviso."), nome); d = s; break;
     case F_ESCREVENDO: d = i18n("O texto aparece aqui quando você tocar em Enviar para a TV."); break;
     case F_CHEGOU: d = i18n("Confira antes de salvar."); break;

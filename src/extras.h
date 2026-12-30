@@ -257,6 +257,7 @@ enum { EX_VIDEO_SEM_TIPO, EX_VIDEO_TRAILER, EX_VIDEO_TEASER };
 int extras_trailer_metadados(int i, int *oficial, int *temporada);
 // Ano de publicacao do video no TMDB (published_at); 0 quando nao veio.
 int extras_trailer_ano(int i);
+const char *extras_trailer_data(int i);   // "2022-01-18", ou "" sem data
 // URL da miniatura. Previsivel a partir do id, sem chamada de API — e o mesmo
 // caminho que o web usa (metaDetailsScreen.js:5728). Passe direto a tex_obter:
 // o cache de texturas baixa e guarda qualquer URL sozinho.
@@ -330,6 +331,11 @@ int  extras_n_relacionados(void);
 const char *extras_relacionado_titulo(int i);
 const char *extras_relacionado_ano(int i);
 const char *extras_relacionado_imdb(int i);
+// Nota em decimos (TMDB ou Trakt); sinopse, fundo w1280 e ate 4 ids de genero so do TMDB.
+int  extras_relacionado_nota(int i);
+const char *extras_relacionado_sinopse(int i);
+const char *extras_relacionado_fundo(int i);
+int  extras_relacionado_genero(int i, int k);
 // Poster do relacionado (URL). Vem de `extended=images` do Trakt, que devolve o
 // caminho sem esquema — o https e acrescentado aqui.
 const char *extras_relacionado_poster(int i);

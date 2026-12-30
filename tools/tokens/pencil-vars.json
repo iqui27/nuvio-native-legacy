@@ -2971,6 +2971,54 @@
     "type": "color",
     "value": "#DDE0E6"
   },
+  "corrida-c-050506": {
+    "type": "color",
+    "value": "#050506"
+  },
+  "corrida-c-0c0d10": {
+    "type": "color",
+    "value": "#0C0D10"
+  },
+  "corrida-c-050508": {
+    "type": "color",
+    "value": "#050508"
+  },
+  "corrida-c-0a0a0d": {
+    "type": "color",
+    "value": "#0A0A0D"
+  },
+  "corrida-c-161414": {
+    "type": "color",
+    "value": "#161414"
+  },
+  "corrida-c-08090a": {
+    "type": "color",
+    "value": "#08090A"
+  },
+  "corrida-c-07080a": {
+    "type": "color",
+    "value": "#07080A"
+  },
+  "corrida-c-f58221": {
+    "type": "color",
+    "value": "#F58221"
+  },
+  "corrida-c-1a0d0a": {
+    "type": "color",
+    "value": "#1A0D0A"
+  },
+  "corrida-c-08090b-00": {
+    "type": "color",
+    "value": "#08090B00"
+  },
+  "corrida-c-ffffff-00": {
+    "type": "color",
+    "value": "#FFFFFF00"
+  },
+  "corrida-c-e9e8e4-00": {
+    "type": "color",
+    "value": "#E9E8E400"
+  },
   "flow00-e21-apoio": {
     "type": "color",
     "value": "#E0E0E0FF"
