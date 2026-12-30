@@ -54,6 +54,10 @@ static inline float anim_mola(float atual, float alvo, float dt, float rigidez) 
 static inline float anim_fracao60(float dt, float k) {
   return dt > 0.0f ? 1.0f - powf(1.0f - k / 60.0f, dt * 60.0f) : 0.0f;
 }
+// Para quem desenha sem receber `dt`: a fracao `c` que a 60 Hz andava por quadro.
+static inline float anim_fracao_quadro(float c) {
+  return anim_dt_quadro > 0.0f ? anim_fracao60(anim_dt_quadro, c * 60.0f) : 1.0f;
+}
 static inline float anim_clamp(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }

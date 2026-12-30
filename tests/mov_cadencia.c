@@ -153,6 +153,24 @@ static void testeExatas(void) {
     CHECK(fabsf(x - y) < 0.01f, "fracao60 saiu da conta antiga a 60 Hz: %.3f", fabsf(x - y)); }
 }
 
+#ifndef CADENCIA_BASE
+// Listas que andavam uma fracao fixa por QUADRO: iguais a 60 Hz, e no mesmo
+// tempo nas outras taxas. Sem relogio de quadro vao direto ao alvo.
+static void testeFracaoQuadro(void) {
+  static const float C[] = { 0.18f, 0.25f, 0.35f };
+  for (int c = 0; c < 3; c++) for (int r = 0; r < RELOGIOS; r++) {
+    double t = 0; float x = 0;
+    for (int n = 0; t < 0.4; n++) {
+      double dt = quadroDt(r, n);
+      anim_dt_quadro = (float)dt; x += (600 - x) * anim_fracao_quadro(C[c]); t += dt;
+      double certo = 600 * (1 - pow(1 - C[c], t * 60));
+      CHECK(fabs(x - certo) < TOL_PX, "fracao %.2f a %s Hz: %.2f px", C[c], NOME[r], fabs(x - certo));
+    }
+  }
+  anim_dt_quadro = 0; CHECK(anim_fracao_quadro(0.25f) == 1.0f, "sem relogio a lista ficou no meio");
+}
+#endif
+
 // O retorno de borda: pico e volta no mesmo instante. `antes` = a regra antiga.
 static void bordaAntiga(AnimBorda *b, float dt) {
   if (b->x == 0.0f && b->alvo == 0.0f) return;
@@ -225,7 +243,7 @@ static void testeInversao(void) {
 int main(void) {
   testeMola(); testePausa(); testeExatas(); testeBorda(); testePasso();
 #ifndef CADENCIA_BASE
-  testeInversao();
+  testeInversao(); testeFracaoQuadro();
 #endif
   if (falhas) { printf("mov_cadencia: %d FALHAS\n", falhas); return 1; }
   printf("mov_cadencia: ok\n");
