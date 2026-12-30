@@ -1,0 +1,62 @@
+{
+  "url": "https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_ts/master.m3u8",
+  "duration": 600,
+  "featured": ["past-lives", "arrival", "dune-part-two"],
+  "rows": [
+    {"title": "Continuar assistindo", "items": ["interstellar", "the-batman", "arrival", "dune-part-two"]},
+    {"title": "Filmes em destaque", "items": ["past-lives", "the-batman", "oppenheimer", "dune-part-two", "interstellar", "arrival", "blade-runner-2049", "pulp-fiction"]},
+    {"title": "Ficção científica", "items": ["blade-runner-2049", "arrival", "interstellar", "dune-part-two"]}
+  ],
+  "items": {
+    "past-lives": {
+      "title": "Vidas Passadas",
+      "meta": "2023  ·  Drama, Romance  ·  1h 46min",
+      "description": "Separados na infância, Nora e Hae Sung se reencontram em Nova York e revisitam os caminhos que poderiam ter seguido.",
+      "logo": true
+    },
+    "arrival": {
+      "title": "A Chegada",
+      "meta": "2016  ·  Ficção científica, Drama  ·  1h 56min",
+      "description": "Quando naves aparecem em vários pontos do planeta, uma linguista tenta descobrir como falar com os visitantes.",
+      "position": 224
+    },
+    "interstellar": {
+      "title": "Interestelar",
+      "meta": "2014  ·  Ficção científica, Aventura  ·  2h 49min",
+      "description": "Com as colheitas da Terra em risco, um piloto parte em busca de um novo lar para a humanidade.",
+      "position": 175
+    },
+    "the-batman": {
+      "title": "Batman",
+      "meta": "2022  ·  Crime, Mistério  ·  2h 56min",
+      "description": "Uma série de enigmas leva o detetive de Gotham a investigar o passado de sua família.",
+      "position": 362
+    },
+    "dune-part-two": {
+      "title": "Duna: Parte Dois",
+      "meta": "2024  ·  Ficção científica, Aventura  ·  2h 46min",
+      "description": "Em Arrakis, Paul se une a Chani e aos Fremen enquanto enfrenta uma escolha que pode mudar o futuro do planeta.",
+      "logo": true,
+      "position": 89
+    },
+    "blade-runner-2049": {
+      "title": "Blade Runner 2049",
+      "meta": "2017  ·  Ficção científica, Mistério  ·  2h 44min",
+      "description": "Um segredo enterrado leva um agente de Los Angeles à procura de Rick Deckard, desaparecido há trinta anos."
+    },
+    "oppenheimer": {
+      "title": "Oppenheimer",
+      "meta": "2023  ·  Drama, História  ·  3h",
+      "description": "O físico J. Robert Oppenheimer enfrenta as consequências das decisões que tomou durante a Segunda Guerra Mundial.",
+      "noBackdrop": true
+    },
+    "pulp-fiction": {
+      "title": "Pulp Fiction",
+      "meta": "1994  ·  Crime, Drama  ·  2h 34min",
+      "description": "Os caminhos de dois capangas, um boxeador e a esposa de um chefe do crime se cruzam em Los Angeles.",
+      "noBackdrop": true,
+      "noPoster": true,
+      "url": "https://fixture.invalid/indisponivel.m3u8"
+    }
+  }
+}
