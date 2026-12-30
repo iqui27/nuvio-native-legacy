@@ -292,6 +292,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 
 ## Pendências objetivas por bloco
 
+- **Diagnóstico de fontes VOD em 30/12/2026.** `codex/21-play-evidencia-vod`, código `6ab32726a` sobre `9d62925c3`. A lista principal de fontes, os avisos do provedor e a validade da consulta orientam a mensagem. O teste com o parser real passou em 68 verificações, com 12 casos só de observação. Conferir em TV a recarga pela folha, uma resposta 429 e a troca de perfil durante a busca.
 - **Testes de host, 29/12/2026.** [#1570](https://github.com/iqui27/nuvio-native-legacy/pull/1570), `codex/21-sete-testes-portateis`, código `508ffe51c` sobre `2741c9e3f`. Passaram no Mac `inicio_rapido`, `ondever_lookup`, `usbsonda`, `companion`, `sense_sofa`, `mdblist_sync`, `xtepg` e o controle `xtepg_bounded`. Após a atualização para `97f37a812`, os oito testes e `companion21_app` passaram. O #1506 já cobre a correção do Companion. O arquivo `tests/companion.c` ficou idêntico ao da integração, com os testes de privacidade, arte ausente e animações reduzidas.
 
 - TV ao vivo, revisão de [#1488](https://github.com/iqui27/nuvio-native-legacy/pull/1488) (`335b0776a`) sobre #1470. Correção empilhada em `devin/1798497699-siglas-classificacao`, commit `80a1e4364`. O teste de classificação via i18n encontrou quatro idiomas com colunas repetidas antes e zero depois. Varredura idêntica à base e testes de idioma e esportes passaram. Pendentes revisão nativa das siglas, capturas 1920×1080 e TV física.

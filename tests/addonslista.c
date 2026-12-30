@@ -421,7 +421,7 @@ int main(void) {
   // Malformed resource responses are failures, not empty stream arrays.
   resp[1] = "{\"err\":\"Invalid debrid key\"}";
   conferirTexto("invalid resource", buscarMotivo("tt0000005"),
-                "Formato antigo não respondeu");
+                "Não foi possível verificar");
   // 6) D5: os de fonte desligados
   addons_alternar(2);
   conferirTexto("desligados", buscarMotivo("tt0000006"),

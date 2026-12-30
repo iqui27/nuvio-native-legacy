@@ -3197,18 +3197,19 @@ static int motivoDebridExpiracao(char *motivo, size_t n) {
 // (addons_motivo_vazio); aqui ela vira o titulo do cartao. Sem causa
 // conhecida (lista do cache, ou houve fonte e nenhuma serviu) o canal ainda
 // ganha uma frase de canal, e o filme fica com a generica.
-static void erroSemFonte(void) {
+static const char *erroSemFonte(void) {
   char motivo[160];
+  const char *dica = NULL;
   int canal = player_id_canal()[0] != 0;
   int semPlano = debrid_sem_plano();
   if (canal && player_mini_ativo()) {
     falhaCanalMini(addons_motivo_vazio(motivo, sizeof motivo) ? motivo : NULL);
-    return;
+    return NULL;
   }
   if (!canal && stream_filtro_bloqueou()) {
     player_erro_fonte_motivo(i18n("Nenhuma fonte passa pelos filtros"),
         i18n("Revise os filtros em Fontes e addons."));
-    return;
+    return NULL;
   }
   // CONTA DE DEBRID SEM PLANO vem antes de tudo: e a causa que a pessoa pode
   // resolver, e "nenhuma fonte serve" sozinho a mandava procurar outra fonte
@@ -3236,8 +3237,8 @@ static void erroSemFonte(void) {
       snprintf(motivo, sizeof motivo, "%s", i18n("As fontes desta lista são P2P (torrent)"));
       player_erro_fonte_motivo(motivo, i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid."));
     } else player_erro_fonte();
-  } else if (addons_motivo_vazio(motivo, sizeof motivo))
-    player_erro_fonte_motivo(motivo, canal
+  } else if (addons_motivo_vazio_dica(motivo, sizeof motivo, &dica))
+    player_erro_fonte_motivo(motivo, dica ? dica : canal
         ? i18n("Escolha outro canal no guia ou tente de novo mais tarde.")
         : i18n("Abra Fontes para escolher outra opção ou recarregar."));
   else if (canal)
@@ -3246,6 +3247,7 @@ static void erroSemFonte(void) {
   else if (motivoDebridExpiracao(motivo, sizeof motivo))
     player_erro_fonte_motivo(i18n("Não foi possível abrir a fonte"), motivo);
   else player_erro_fonte();
+  return dica;
 }
 
 // TORRENT SEM URL ESCOLHIDO A DEDO — o "P2P" do TorBox.
@@ -12915,11 +12917,15 @@ void app_atualizar(float dt, Uint32 agora) {
       }
       else {
         int eraCanal = player_id_canal()[0] != 0;   // a previa que falha fecha a sessao do canal
-        limparFonteVOD(); erroSemFonte();
+        limparFonteVOD();
+        const char *dica = erroSemFonte();
         if (!eraCanal) {
           folhaParaTocar = 1;
+          // A dica pertence ao resultado atual. A folha já a mostra no corpo
+          // vazio e preserva o contexto do episódio ao recarregar a lista.
+          stream_folha_contexto(dica ? player_linha_episodio() :
+                                i18n("Abra Fontes para escolher outra opção ou recarregar."));
           nomeParaFolha(); stream_folha_abrir();
-          stream_folha_contexto(i18n("Abra Fontes para escolher outra opção ou recarregar."));
         }
       }
     }
