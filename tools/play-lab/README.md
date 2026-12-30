@@ -2,6 +2,10 @@
 
 Rode a partir da raiz. Os ensaios são independentes. Os arquivos são temporários e os servidores escutam apenas em `127.0.0.1`. Nenhum teste usa conta, provedor real ou telemetria do app.
 
+## MKV 4K com índice no fim
+
+O [ensaio de leitura e extração no Android](mkv-4k/README.md) compara três revisões de `ParaleloDataSource`. Usa um arquivo virtual de 5,49 GB e o extrator Matroska do Media3. Verifica a mídia lida, os saltos até o índice, as amostras de áudio e vídeo e as recusas de respostas incoerentes.
+
 ## MP4 e retomada
 
 ```sh
