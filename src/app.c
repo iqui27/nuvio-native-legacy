@@ -10217,6 +10217,12 @@ static void rotearDetalhe(void) {
         player_recomecar(); cenas_armar(NULL, 0, 0, 0, 0);
         player_episodio_atual(&sT, &sE);
         inicioSessaoArmar(ci, sT, sE);
+      } else if (!abrindoPassivo && falaPedido) {
+        // Ver a cena: a busca salta e termina; a intencao precisa sobreviver
+        // a reabertura do Sense/Farol e a troca manual de fonte.
+        int sT = 0, sE = 0;
+        player_episodio_atual(&sT, &sE);
+        inicioSessaoArmar(ci, sT, sE);
       } else {
         inicioSessaoSoltar("[outro pedido]");   // outro pedido: outra intencao
         if (!abrindoPassivo && !falaPedido) cenas_aplicar_ao_abrir();
