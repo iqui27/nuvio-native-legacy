@@ -448,3 +448,10 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 ### Cache direto USB (#764) — 30/12/2026
 
 - `devin/1798655005-764-cache-prefixo`, código `0e8cbeaa6` sobre `0265724f4`. Módulo POSIX experimental fora do player. Só libera intervalos inteiros dentro do prefixo publicado pelo produtor. Passaram no Linux com ASan/UBSan `dc_prefixo`, `d1_764_dirigido` e `d1_direct_cache_usb`. Pendentes contrato de seek/fallback, proxy HTTP e primeira reprodução com USB em Samsung Tizen 10.
+||||||| parent of 6f48a7884 (Registrar validação do progresso de tradução em 2.1)
+
+
+### #1538 · Progresso da tradução de legendas · 2026-12-30
+
+- `devin/1798655006-1538-progresso` · `7ef57abe8` sobre `0265724f4`. Menu e folha mostram a porcentagem de falas publicadas sobre as lidas, somente com tradução ativa. Novos lotes da embutida podem aumentar o total.
+- PASS em `legendas_traducao_ui`, `faixas_canal`, `ialegtrad`, `ialegenda_player` e portable strict-hex (34/34). Capturas Linux GLES 1920×1080 com estado simulado. Pendentes revisão visual, TV física e a UI de chave/fluxo em outra fatia.
