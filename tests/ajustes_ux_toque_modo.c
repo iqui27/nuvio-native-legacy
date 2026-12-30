@@ -84,6 +84,7 @@ static void fileiras(int mobile) {
     ajFilToqueSoltar(2, 0);
     CONFERE(!strcmp(fil_chave(0), "test_a") && filPegou == 1, "TV: callback de soltar e inerte");
   }
+  fil_arraste_cancelar();
   filPegou = 0; filFoco = 1; filCampo = 0;
   layout_modo_definir(0);
   ajFilToqueFocar(2, 3); ajFilToqueAba(1, 0);

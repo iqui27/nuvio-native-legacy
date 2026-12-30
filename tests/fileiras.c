@@ -65,6 +65,27 @@ static void ordemDaHome(const char **saida) {
   for (k = 0; k < q; k++) saida[k] = DA_HOME[ord[k]];
 }
 
+static int arquivoTem(const char *nome, const char *pedaco) {
+  char caminho[600], conteudo[131072];
+  size_t n;
+  FILE *f;
+  snprintf(caminho, sizeof caminho, "/%s", nome);
+  f = fopen(nvt(caminho), "rb");
+  if (!f) return 0;
+  n = fread(conteudo, 1, sizeof conteudo - 1, f);
+  fclose(f);
+  conteudo[n] = 0;
+  return strstr(conteudo, pedaco) != NULL;
+}
+
+static void registrarArrasteABC(void) {
+  fil_esquecer();
+  fil_registrar("arrA", "A", "Arraste", "movie", 1);
+  fil_registrar("arrB", "B", "Arraste", "movie", 1);
+  fil_registrar("arrC", "C", "Arraste", "movie", 1);
+  fil_gravar_registro();
+}
+
 int main(void) {
   const char *vista[N_HOME];
   int i;
@@ -1559,6 +1580,136 @@ int main(void) {
     fil_definir_perfil(0);
     puts("ok  fileira nova entra após Continuar e depois respeita a posição salva");
   }
+
+  // #1287: ARRASTE E PREVIA. Voltar nao pode transformar a restauracao ABC em
+  // ordem manual; confirmar grava uma vez; conflito de revisao descarta a
+  // previa sem perder a mudanca concorrente.
+  registrarArrasteABC();
+  { const char *abc[] = { "arrA", "arrB", "arrC" };
+    const char *bac[] = { "arrB", "arrA", "arrC" };
+    unsigned rev;
+    conferir("arraste: ABC inicial", abc, 3);
+    assert(!fil_tem_ordem());
+    assert(fil_arraste_iniciar());
+    assert(fil_mover(fil_teste_achar("arrA"), 1) == 1);
+    conferir("arraste: previa BAC em memoria", bac, 3);
+    assert(!fil_tem_ordem());
+    rev = fil_revisao();
+    fil_arraste_cancelar();
+    conferir("arraste: cancelar restaura ABC", abc, 3);
+    assert(!fil_tem_ordem());
+    assert(fil_revisao() == rev);
+    assert(!arquivoTem("fileirasui.txt", "ordem 1\n")); }
+
+  registrarArrasteABC();
+  { const char *bac[] = { "arrB", "arrA", "arrC" };
+    unsigned rev;
+    assert(fil_arraste_iniciar());
+    assert(fil_mover(fil_teste_achar("arrA"), 1) == 1);
+    rev = fil_revisao();
+    assert(fil_arraste_confirmar() == 1);
+    assert(fil_tem_ordem());
+    assert(fil_revisao() == rev + 1);
+    fil_teste_recarregar();
+    (void)fil_n();
+    conferir("arraste: confirmar persiste BAC", bac, 3);
+    assert(fil_tem_ordem());
+    assert(arquivoTem("fileirasui.txt", "ordem 1\n"));
+    // Ida e volta dentro do mesmo arraste nao gera ordem nem escrita novas.
+    rev = fil_revisao();
+    assert(fil_arraste_iniciar());
+    assert(fil_mover(fil_teste_achar("arrA"), -1) == 0);
+    assert(fil_mover(fil_teste_achar("arrA"), 1) == 1);
+    assert(fil_arraste_confirmar() == 0);
+    assert(fil_revisao() == rev); }
+
+  // Grupo: o mesmo contrato vale para o bloco inteiro do addon.
+  fil_esquecer();
+  fil_registrar("cineA", "Cine A", "Cinemeta", "movie", 1);
+  fil_registrar("cineB", "Cine B", "Cinemeta", "movie", 1);
+  fil_registrar("xpA", "XP A", "Xperience", "movie", 1);
+  fil_registrar("xpB", "XP B", "Xperience", "movie", 1);
+  fil_gravar_registro();
+  { const char *antes[] = { "cineA", "cineB", "xpA", "xpB" };
+    const char *subiu[] = { "xpA", "xpB", "cineA", "cineB" };
+    assert(!fil_tem_ordem());
+    assert(fil_arraste_iniciar());
+    assert(fil_mover_grupo(fil_teste_achar("xpA"), -1) == 0);
+    conferir("arraste grupo: previa do bloco", subiu, 4);
+    assert(!fil_tem_ordem());
+    fil_arraste_cancelar();
+    conferir("arraste grupo: cancelar restaura", antes, 4);
+    assert(!fil_tem_ordem());
+    assert(fil_arraste_iniciar());
+    assert(fil_mover_grupo(fil_teste_achar("xpA"), -1) == 0);
+    assert(fil_arraste_confirmar() == 1);
+    fil_teste_recarregar();
+    (void)fil_n();
+    conferir("arraste grupo: confirmar persiste", subiu, 4);
+    assert(fil_tem_ordem()); }
+
+  // Troca de perfil no meio do arraste: nada do perfil 1 vaza nem confirma.
+  remove(nvt("/fileirasui-p1.txt"));
+  remove(nvt("/fileirasui-p2.txt"));
+  fil_esquecer();
+  fil_definir_perfil(1);
+  fil_registrar("arrA", "A", "Arraste", "movie", 1);
+  fil_registrar("arrB", "B", "Arraste", "movie", 1);
+  fil_registrar("arrC", "C", "Arraste", "movie", 1);
+  fil_gravar_registro();
+  { const char *abc[] = { "arrA", "arrB", "arrC" };
+    assert(fil_arraste_iniciar());
+    assert(fil_mover(fil_teste_achar("arrA"), 1) == 1);
+    fil_definir_perfil(2);
+    assert(!fil_arraste_ativo());
+    assert(fil_arraste_confirmar() == 0);
+    fil_definir_perfil(1);
+    (void)fil_n();
+    conferir("arraste perfil: volta sem previa", abc, 3);
+    assert(!fil_tem_ordem());
+    assert(!arquivoTem("fileirasui-p1.txt", "ordem 1\n"));
+    fil_definir_perfil(0);
+    remove(nvt("/fileirasui-p1.txt"));
+    remove(nvt("/fileirasui-p2.txt")); }
+
+  // Revisao concorrente: o arraste perde, mas a mudanca que causou a revisao
+  // fica. A ordem gravada durante o conflito continua a canonica ABC.
+  registrarArrasteABC();
+  { const char *abc[] = { "arrA", "arrB", "arrC" };
+    int limite0 = fil_limite_gravado();
+    assert(fil_arraste_iniciar());
+    assert(fil_mover(fil_teste_achar("arrA"), 1) == 1);
+    fil_definir_limite(limite0 == 12 ? 13 : 12);
+    assert(fil_arraste_confirmar() == -1);
+    conferir("arraste concorrente: previa descartada", abc, 3);
+    assert(!fil_tem_ordem());
+    assert(fil_limite_gravado() == (limite0 == 12 ? 13 : 12));
+    fil_definir_limite(limite0); }
+  // A projecao da home/conta nao desfaz a previa no meio do arraste; so uma
+  // autoridade explicita ou uma revisao gravada concorre com ela.
+  registrarArrasteABC();
+  { const char *abc[] = { "arrA", "arrB", "arrC" };
+    const char *bac[] = { "arrB", "arrA", "arrC" };
+    const char *titulos[] = { "A", "B", "C" };
+    assert(fil_arraste_iniciar());
+    assert(fil_mover(fil_teste_achar("arrA"), 1) == 1);
+    fil_espelhar_ordem(abc, titulos, 3);
+    conferir("arraste: espelhamento nao desfaz previa", bac, 3);
+    fil_arraste_cancelar();
+    conferir("arraste: cancelamento depois do espelho", abc, 3); }
+
+  // Movimento explicito concorrente (home/sense) vence a previa: primeiro o
+  // arraste e desfeito, depois a ordem autoritativa e aplicada e gravada.
+  registrarArrasteABC();
+  { const char *cab[] = { "arrC", "arrA", "arrB" };
+    assert(fil_arraste_iniciar());
+    assert(fil_mover(fil_teste_achar("arrA"), 1) == 1);
+    assert(fil_mover_apos("arrC", NULL));
+    assert(!fil_arraste_ativo());
+    assert(fil_arraste_confirmar() == 0);
+    conferir("arraste concorrente: autoridade explicita vence", cab, 3);
+    assert(fil_tem_ordem()); }
+  puts("ok  #1287: arraste confirma uma vez, cancela sem ordem e resolve conflitos");
 
   puts("fileiras: tudo ok");
   return 0;

@@ -186,6 +186,7 @@ static void ajFilToqueSoltar(int destino, int campo) {
   int passos = FIL_MAX + 1, idx = filIdx(filFoco);
   (void)campo;
   if (!layout_modo_mobile() || !filAberta || !filPegou || filAba || destino < 0 || destino >= filListaN || filIdx(destino) < 0 || idx < 0) return;
+  if (!fil_arraste_ativo()) { filPegou = 0; filCampo = 0; filNaBarra = 0; return; }
   while (filFoco != destino && passos-- > 0) {
     int dir = destino > filFoco ? 1 : -1;
     int novo = filPegou == 2 ? fil_mover_grupo(idx, dir) : fil_mover(idx, dir);
@@ -198,8 +199,9 @@ static void ajFilToqueSoltar(int destino, int campo) {
     filFoco = pos;
     if ((dir > 0 && pos >= destino) || (dir < 0 && pos <= destino)) break;
   }
-  filPegou = 0; filCampo = 0; filNaBarra = 0;
-  if (idx != filPegouDe) fileirasReagir();
+  { int gravou = fil_arraste_confirmar();
+    filPegou = 0; filCampo = 0; filNaBarra = 0;
+    if (gravou > 0) fileirasReagir(); }
 }
 static void ajFilToqueAba(int aba, int b) {
   (void)b;

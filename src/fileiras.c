@@ -105,6 +105,18 @@ static const char *arquivoDoPerfil(void) {
 }
 static int   ordemLocal;      // 1 = a pessoa MOVEU algo; ver fil_tem_ordem
 static int   carregado;
+// Arraste da folha de Ajustes: a ordem visivel pode mudar em memoria, mas o
+// arquivo e a marca de ordem local so valem na confirmacao. O retrato tambem
+// protege a gravacao concorrente de levar a previa junto.
+struct FilSnapshot;
+static struct FilSnapshot *arrasteAntes;
+static int arrasteAtivo, arrastePerfil;
+static unsigned arrasteRevisao, arrastePerfilGeracao;
+// Generation of the profile that owns linhas[]; bumped on every real switch.
+static unsigned perfilGeracao;
+static struct FilSnapshot *salvarEstado(void);
+static void restaurarEstado(const struct FilSnapshot *);
+static int arrasteOrdemCanonico(void);
 // 1 = arquivo lido e NENHUMA fileira tem ordem propria: fil_ordem responde sem a
 // trava. So vira 1 em publicarOrdem, com a trava na mao; ver fil_ordem.
 static atomic_int semOrdem;
@@ -418,12 +430,23 @@ static char *serializar(void) {
 
 static int gravar(void) {
   if (!carregado) return 0;
+  // Durante o arraste a ordem em memoria e uma previa. Se outro escritor
+  // precisar gravar no meio dela, o arquivo recebe a ordem de antes do
+  // arraste com os demais campos atuais; a revisao sobe e a confirmacao/
+  // cancelamento resolve o conflito sem persistir uma meia-ordem.
+  struct FilSnapshot *atual = NULL;
+  if (arrasteAtivo && arrasteAntes) {
+    atual = salvarEstado();
+    if (!atual || !arrasteOrdemCanonico()) { free(atual); return 0; }
+  }
   char *txt = serializar();
+  if (atual) { restaurarEstado(atual); free(atual); }
   if (!txt) return 0;
   int ok = dados_gravar(arquivoDoPerfil(), txt);
   free(txt);
   if (ok) {
-    for (int i = 0; i < nLinhas; i++) linhas[i].gravada = 1;
+    if (!arrasteAtivo)
+      for (int i = 0; i < nLinhas; i++) linhas[i].gravada = 1;
     revisao++;
   }
   return ok;
@@ -873,7 +896,7 @@ void fil_normalizar(void) {
   pthread_mutex_unlock(&trava);
 }
 
-typedef struct {
+typedef struct FilSnapshot {
   int n, limite, ordemLocal, carregado, migrado197;
   char heroFonte[FIL_CHAVE], donoAuto[128];
   Linha linhas[];
@@ -904,6 +927,29 @@ static void restaurarEstado(const FilSnapshot *antes) {
   memcpy(donoAuto, antes->donoAuto, sizeof donoAuto);
   memcpy(linhas, antes->linhas, (size_t)nLinhas * sizeof *linhas);
   publicarOrdem();
+}
+
+// Ordem canonica durante a previa: as chaves voltam as posicoes de antes do
+// arraste, mas o CONTEUDO atual de cada linha fica. Assim uma gravacao
+// concorrente preserva limite/visibilidade/forma novos sem transformar a
+// previa em ordem persistida. Chaves nascidas depois vao para o fim.
+static int arrasteOrdemCanonico(void) {
+  if (!arrasteAntes) return 0;
+  Linha *tmp = malloc((size_t)(nLinhas > 0 ? nLinhas : 1) * sizeof *tmp);
+  unsigned char usada[FIL_MAX] = {0};
+  int w = 0;
+  if (!tmp) return 0;
+  for (int a = 0; a < arrasteAntes->n; a++) {
+    int j;
+    for (j = 0; j < nLinhas; j++)
+      if (!usada[j] && !strcmp(linhas[j].chave, arrasteAntes->linhas[a].chave)) break;
+    if (j < nLinhas) { tmp[w++] = linhas[j]; usada[j] = 1; }
+  }
+  for (int j = 0; j < nLinhas; j++) if (!usada[j]) tmp[w++] = linhas[j];
+  memcpy(linhas, tmp, (size_t)w * sizeof *tmp);
+  nLinhas = w;
+  free(tmp);
+  return 1;
 }
 
 static int fileiraDeKit(const char *chave) {
@@ -967,6 +1013,107 @@ static int recarregarMesclando(const FilSnapshot *antes, int preservarKit) {
   }
   publicarOrdem();
   return 1;
+}
+
+// O arraste so precisa comparar a SEQUENCIA das chaves. Contagem de itens e
+// projecoes da sessao podem mudar com a rede enquanto a fileira esta na mao;
+// elas nao transformam uma ida-e-volta para a mesma posicao em ordem nova.
+static int arrasteOrdemMudou(const FilSnapshot *antes) {
+  int pos = -1;
+  if (!antes) return 1;
+  // Ignora chaves NOVAS no meio do arraste: elas nao transformam uma ida-e-
+  // volta em ordem manual. Se uma chave antiga sumiu ou sua posicao relativa
+  // mudou, ai sim ha ordem nova para confirmar.
+  for (int a = 0; a < antes->n; a++) {
+    int j;
+    for (j = pos + 1; j < nLinhas; j++)
+      if (!strcmp(linhas[j].chave, antes->linhas[a].chave)) break;
+    if (j >= nLinhas) return 1;
+    pos = j;
+  }
+  return 0;
+}
+
+// Recarrega a versao persistida sem levar a previa. Se nem isso for possivel,
+// volta ao retrato de antes do arraste — e o lado que nunca inventa uma ordem.
+static void arrasteDescartar(FilSnapshot *antes) {
+  if (!recarregarMesclando(antes, 1)) restaurarEstado(antes);
+}
+
+int fil_arraste_iniciar(void) {
+  pthread_mutex_lock(&trava);
+  if (!garantir()) { pthread_mutex_unlock(&trava); return 0; }
+  if (arrasteAtivo) { pthread_mutex_unlock(&trava); return 1; }
+  arrasteAntes = salvarEstado();
+  if (!arrasteAntes) { pthread_mutex_unlock(&trava); return 0; }
+  arrastePerfil = perfil;
+  arrasteRevisao = revisao;
+  arrastePerfilGeracao = perfilGeracao;
+  arrasteAtivo = 1;
+  pthread_mutex_unlock(&trava);
+  return 1;
+}
+
+int fil_arraste_ativo(void) {
+  int v;
+  pthread_mutex_lock(&trava);
+  v = arrasteAtivo;
+  pthread_mutex_unlock(&trava);
+  return v;
+}
+
+// 1 = ordem nova persistida; 0 = sem arraste ou sem mudanca liquida; -1 =
+// conflito de perfil/revisao ou falha de gravacao, com a previa descartada.
+int fil_arraste_confirmar(void) {
+  int ret = 0;
+  pthread_mutex_lock(&trava);
+  if (!arrasteAtivo || !arrasteAntes) { pthread_mutex_unlock(&trava); return 0; }
+  FilSnapshot *antes = arrasteAntes;
+  const int mesmoPerfil = perfil == arrastePerfil && perfilGeracao == arrastePerfilGeracao;
+  const int mesmaRevisao = revisao == arrasteRevisao;
+  const int mudou = arrasteOrdemMudou(antes);
+  if (!mesmoPerfil) {
+    // A troca de perfil ja descartou linhas[]. O retrato e do perfil antigo e
+    // nao pode ser regravado aqui; so solta a previa.
+    ret = -1;
+  } else if (!mesmaRevisao) {
+    arrasteDescartar(antes);
+    ret = -1;
+  } else if (mudou) {
+    // Desliga a protecao antes de gravar: este e o unico caminho em que a
+    // previa vira ordem persistida, e a gravacao e uma so.
+    arrasteAtivo = 0;
+    ordemLocal = 1;
+    if (gravar()) ret = 1;
+    else { restaurarEstado(antes); ret = -1; }
+  }
+  arrasteAtivo = 0;
+  arrasteAntes = NULL;
+  free(antes);
+  pthread_mutex_unlock(&trava);
+  return ret;
+}
+
+// Cancelamento com a trava ja na mao. Troca de perfil e logout passam por
+// aqui antes de esvaziar linhas[] para que nenhum retrato atravesse perfis.
+static void arrasteCancelarTravado(void) {
+  if (!arrasteAtivo || !arrasteAntes) return;
+  FilSnapshot *antes = arrasteAntes;
+  const int mesmoPerfil = perfil == arrastePerfil && perfilGeracao == arrastePerfilGeracao;
+  const int mesmaRevisao = revisao == arrasteRevisao;
+  if (mesmoPerfil) {
+    if (mesmaRevisao) restaurarEstado(antes);
+    else arrasteDescartar(antes);
+  }
+  arrasteAtivo = 0;
+  arrasteAntes = NULL;
+  free(antes);
+}
+
+void fil_arraste_cancelar(void) {
+  pthread_mutex_lock(&trava);
+  arrasteCancelarTravado();
+  pthread_mutex_unlock(&trava);
 }
 
 typedef struct {
@@ -1574,9 +1721,8 @@ int fil_addon_novo(const char *id, const char *base) {
 
 // TROCA DE PERFIL: solta a lista e le o arquivo do perfil novo na proxima
 // consulta. Nao grava nada aqui — o arquivo do perfil que saiu ja esta em dia.
-// Generation of the profile that owns linhas[]; bumped on every real switch so
-// callers holding per-profile snapshots (colfileiras.c) can tell they are stale.
-static unsigned perfilGeracao;
+// Generation of the profile that owns linhas[] lives near the drag state;
+// callers holding per-profile snapshots (colfileiras.c) use it to tell they are stale.
 // #392: geracao das FOTOS de passada. Sobe a cada selecao de perfil (inclusive o
 // mesmo indice) e no logout; perfilGeracao so sobe na troca real, porque
 // colfileiras.c a usa para saber de quem sao as colecoes em memoria.
@@ -1626,6 +1772,7 @@ int fil_lista_e_deste_perfil(int perfilDaLista) {
 
 void fil_definir_perfil(int p) {
   pthread_mutex_lock(&trava);
+  arrasteCancelarTravado();
   if (p < 0) p = 0;
   passadaGeracao++;   // toda selecao, mesmo a do mesmo perfil
   if (p != perfil) {
@@ -2531,9 +2678,9 @@ void fil_espelhar_ordem(const char *const *chaves,
     registroSujo = 1;
   }
   for (i = 0; i < nLinhas; i++) linhas[i].naHome = usado[i] ? 1 : 0;
-  if (ordemLocal) {
-    // A ordem e da pessoa: NAO REORDENA. O resgate acima ja poe a chave nova
-    // no fim, que e onde fil_unir a colocaria na home.
+  if (ordemLocal || arrasteAtivo) {
+    // A ordem e da pessoa (ou uma previa da folha): NAO REORDENA por fora. O
+    // resgate acima ja poe a chave nova no fim, que e onde fil_unir a colocaria.
     pthread_mutex_unlock(&trava);
     return;
   }
@@ -2561,6 +2708,9 @@ void fil_espelhar_ordem(const char *const *chaves,
 int fil_mover_apos(const char *chave, const char *depois) {
   int de = -1, para = 0, mudou = 0;
   pthread_mutex_lock(&trava);
+  // Movimento explicito fora da folha e uma autoridade concorrente: a previa
+  // perde antes, nao depois de ter sido gravada por engano.
+  arrasteCancelarTravado();
   for (int i = 0; i < nLinhas; i++) if (!strcmp(linhas[i].chave, chave)) { de = i; break; }
   if (de >= 0) {
     Linha *t = malloc(sizeof *t);
@@ -2581,6 +2731,7 @@ int fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local) {
   Linha *t = malloc(sizeof *t);
   if (!t) return 0;
   pthread_mutex_lock(&trava);
+  arrasteCancelarTravado();
   for (int k = 0; k < n; k++) {
     int i = p;
     while (i < nLinhas && strcmp(linhas[i].chave, chaves[k])) i++;
@@ -2616,8 +2767,10 @@ int fil_mover(int i, int direcao) {
       // a da conta. Antes disso o arquivo so guarda liga/desliga e forma, e a
       // ordem continua sendo a do app web — que e o certo para quem nunca
       // mexeu aqui.
-      ordemLocal = 1;
-      gravar();
+      if (!arrasteAtivo) {
+        ordemLocal = 1;
+        gravar();
+      }
       ret = j;
     }
   }
@@ -2691,7 +2844,7 @@ int fil_mover_grupo(int i, int direcao) {
         memcpy(tmp, linhas + ini, sizeof(Linha) * (size_t)tamMeu);
         memmove(linhas + ini, linhas + fim + 1, sizeof(Linha) * (size_t)tamMeio);
         memcpy(linhas + ini + tamMeio, tmp, sizeof(Linha) * (size_t)tamMeu);
-        ordemLocal = 1; gravar();
+        if (!arrasteAtivo) { ordemLocal = 1; gravar(); }
         ret = ini + tamMeio + (i - ini); }
     } else {
       b = ini - 1;
@@ -2712,7 +2865,7 @@ int fil_mover_grupo(int i, int direcao) {
         memmove(linhas + vIni + tamMeu, linhas + vIni,
                 sizeof(Linha) * (size_t)tamMeio);
         memcpy(linhas + vIni, tmp, sizeof(Linha) * (size_t)tamMeu);
-        ordemLocal = 1; gravar();
+        if (!arrasteAtivo) { ordemLocal = 1; gravar(); }
         ret = vIni + (i - ini); }
     }
   }
@@ -2823,6 +2976,7 @@ int fil_unir(const char *const *chaves, int n, int *saida, int max) {
 
 void fil_recarregar(void) {
   pthread_mutex_lock(&trava);
+  arrasteCancelarTravado();
   // The cloud row snapshot omits this device's row/memory budget.
   nLinhas = 0; ordemLocal = 0; limiteOrigem = 0;
   memset(linhas, 0, sizeof linhas);
@@ -2833,6 +2987,7 @@ void fil_recarregar(void) {
 
 void fil_esquecer(void) {
   pthread_mutex_lock(&trava);
+  arrasteCancelarTravado();
   passadaGeracao++;   // #392: fotos de antes do logout nao valem
   esquecerAddonsConta();
   nLinhas = 0;
@@ -2882,6 +3037,7 @@ void fil_ordenar_por_addon(void) {
   static Linha novo[FIL_MAX];
   int i, k = 0;
   pthread_mutex_lock(&trava);
+  arrasteCancelarTravado();
   if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   // Passo 1: app e colecao primeiro, na ordem em que ja estao.
   for (i = 0; i < nLinhas; i++)

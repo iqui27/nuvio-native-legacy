@@ -9622,6 +9622,7 @@ int ajustes_iniciar(void) {
     if (openOp >= 0) ajAbrirPedido(openOp, openSub);
   }
   if (uxVoltarOp >= 0) { int op = uxVoltarOp; uxAbrirSubacao = 0; uxVoltarOp = -1; focarOpcao(op); }
+  fil_arraste_cancelar();
   filAberta = 0; filFoco = 0; filCampo = 0; filPegou = 0; filTopo = 0;
   emEdicao = 0;
   fil_confirmar_limite();   // rajada de uma visita anterior que nao fechou
@@ -9637,6 +9638,7 @@ int ajustes_iniciar(void) {
 static int fileirasBusca;  // network cycle owed; run once when Settings closes
 static void pgLiberar(void);
 void ajustes_encerrar(void) {
+  fil_arraste_cancelar();
   debFolhaFechar();
   if (clAberta()) clFechar();
   if (eqModalAberta()) eqModalFechar();
@@ -9655,6 +9657,7 @@ void ajustes_encerrar(void) {
   pgLiberar();
 }
 void ajustes_suspender(void){
+  fil_arraste_cancelar();
   if(sessao_logada())sync_iniciar();
   ajIptvLimparForm();byokEditorFechar();teclado_esquecer();pfSaida();
 }
@@ -12131,6 +12134,7 @@ static int filSaltoLetra(int n, int dir) {
 }
 
 static void filTrocarAba(int aba) {
+  fil_arraste_cancelar();
   filAba = aba; filFoco = 0; filTopo = 0; filCampo = 0; filPegou = 0;
   filMontarLista();
 }
@@ -12146,18 +12150,10 @@ static void eventoFileiras(SDL_Keycode k) {
       // ser teclas diferentes: sem cancelamento, um movimento errado num
       // controle de TV so se conserta contando os passos de volta.
       //
-      // O `passos` nao e paranoia: se a lista encolher enquanto o item esta na
-      // mao (logout, ou um addon que sumiu), fil_mover devolve o MESMO indice
-      // e um `while` sem teto fica preso — trava o app com o controle na mao
-      // da pessoa. Com o teto, o pior caso e o item ficar onde esta.
-      int passos = FIL_MAX + 1;
-      int idx = filIdx(filFoco);
-      while (idx >= 0 && idx != filPegouDe && passos-- > 0) {
-        int antes = idx;
-        idx = (filPegou == 2) ? fil_mover_grupo(idx, filPegouDe > idx ? 1 : -1)
-                              : fil_mover(idx, filPegouDe > idx ? 1 : -1);
-        if (idx == antes) break;
-      }
+      // A previa fica na memoria ate aqui; cancelar restaura o retrato do
+      // inicio do arraste sem transformar a ida-e-volta em ordem manual.
+      int idx = filPegouDe;
+      fil_arraste_cancelar();
       filPegou = 0;
       filMontarLista();
       { int p; for (p = 0; p < filListaN; p++) if (filLista[p] == idx) filFoco = p; }
@@ -12210,6 +12206,14 @@ static void eventoFileiras(SDL_Keycode k) {
     else filRajada = 0;
     filRajadaTecla = k; filUltTecla = agora;
 
+    if (filPegou && !fil_arraste_ativo()) {
+      // Uma autoridade concorrente pode encerrar a previa pelo lado de
+      // fileiras.c. Sem esta trava o item continuaria "na mao" e o proximo
+      // movimento voltaria a gravar passo a passo.
+      filPegou = 0;
+      filMontarLista();
+      return;
+    }
     if (filPegou == 2) { int idx = fil_mover_grupo(filIdx(filFoco), dir); filMontarLista();
                          { int p; for (p = 0; p < filListaN; p++) if (filLista[p] == idx) filFoco = p; } return; }
     if (filPegou)      { int idx = fil_mover(filIdx(filFoco), dir); filMontarLista();
@@ -12290,10 +12294,14 @@ static void eventoFileiras(SDL_Keycode k) {
     }
     if (idx < 0) return;
     switch (filCampo) {
-      case 0: if (!filPegou) { filPegou = 1; filPegouDe = idx; }
-              else { filPegou = 0;
-                     // Soltou em lugar diferente: a home nao sabe ainda.
-                     if (idx != filPegouDe) fileirasReagir(); }
+      case 0: if (!filPegou) {
+                if (fil_arraste_iniciar()) { filPegou = 1; filPegouDe = idx; }
+              } else {
+                int gravou = fil_arraste_confirmar();
+                filPegou = 0;
+                // Soltou com ordem nova persistida: a home nao sabe ainda.
+                if (gravou > 0) fileirasReagir();
+              }
               break;
       case 1: // REMOVER: vai para "Fora da Home"; quem estava na fila sobe.
               fil_remover(idx);
@@ -13936,6 +13944,7 @@ static void eventoTela(const SDL_Event *e) {
       teclado_aceitar_utf8(1);return;
     }
     if (focoOp == AJ_FIL_ORDEM) {
+      fil_arraste_cancelar();
       filAberta = 1; filFoco = 0; filCampo = 0; filPegou = 0; filTopo = 0;
       filAba = 0; filNaBarra = 0; filAviso[0] = 0;
       // O que passou do limite sem ter sido pedido vai para "Fora da Home"

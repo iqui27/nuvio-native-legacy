@@ -518,6 +518,15 @@ void fil_ciclar_tam(int i);
 void fil_espelhar_ordem(const char *const *chaves,
                         const char *const *titulos, int n);
 int  fil_mover(int i, int direcao);
+// ARRASTE DA FOLHA DE AJUSTES: iniciar guarda um retrato; fil_mover/
+// fil_mover_grupo passam a mudar so a previa em memoria. Confirmar persiste a
+// ordem uma unica vez se perfil e revisao continuarem os mesmos; cancelar
+// restaura/descarta a previa sem marcar ordem local. fil_arraste_confirmar
+// devolve 1 quando gravou, 0 sem mudanca e -1 em conflito/falha.
+int  fil_arraste_iniciar(void);
+int  fil_arraste_ativo(void);
+int  fil_arraste_confirmar(void);
+void fil_arraste_cancelar(void);
 // SUA HOME DO SEU JEITO: leva a linha `chave` para logo depois de `depois` (ou para o topo, se
 // `depois` nao existe), numa gravacao so. E repoe uma ordem inteira guardada por
 // fil_copiar_chaves; quem nao esta nela fica no fim. 1 = mudou.
