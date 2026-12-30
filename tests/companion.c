@@ -350,6 +350,12 @@ static void testar_chamado_e_listas(void) {
   assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
   assert(strstr(buf, "\"legendas\":[\"Português\"]") && strstr(buf, "\"audios\":[\"English\"]"));
   assert(strstr(buf, "\"recentes\":[\"duna\"]") && strstr(buf, "\"salvo\":1"));
+  st.segundaLegenda = 1;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) && strstr(buf, "\"segundaLegenda\":1"));
+  st.segundaLegenda = 2;
+  assert(comp_motor_publicar_estado(&m, &st) == 1);
+  assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) && strstr(buf, "\"segundaLegenda\":2"));
   st.pos = 101;
   assert(comp_motor_publicar_estado(&m, &st) == 0);
   st.pos = 400;
@@ -358,6 +364,7 @@ static void testar_chamado_e_listas(void) {
   comp_motor_publicar_estado(&m, &st);
   assert(comp_motor_gerar_estado_json(&m, buf, sizeof buf) == 1);
   assert(strstr(buf, "\"legendas\":[]") && strstr(buf, "\"recentes\":[]") && !strstr(buf, "duna"));
+  assert(strstr(buf, "\"segundaLegenda\":0"));
 }
 
 static void testar_backoff_limites(void) {

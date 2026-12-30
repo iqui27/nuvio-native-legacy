@@ -87,6 +87,7 @@ typedef struct CompEstadoTela {
   int  pos;
   int  dur;
   char legenda[COMP_TRACK_MAX];
+  int segundaLegenda;  /* 0 desligada, 1 manual, 2 tradução. Nunca transporta as falas. */
   char audio[COMP_TRACK_MAX];
   int  trava;
   char salaId[COMP_ID_MAX];

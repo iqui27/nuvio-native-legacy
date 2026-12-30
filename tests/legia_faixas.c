@@ -8,6 +8,7 @@
 #include "../src/faixas.c"
 #include "../src/ialegenda.c"
 #include <assert.h>
+#include <unistd.h>
 
 static VideoFaixa emb[4];
 static int nEmb, ativa = -1, canal, trocas, semVideo, evitaSdh, sondaPendente;
@@ -17,11 +18,13 @@ static int consentPerfil = 1;   // farolconsent_llm_ativo simulado
 int farolconsent_llm_ativo(void) { return consentPerfil; }
 static const char *ultima = "";
 static CatItem titulo;
+static int temporadaAtual, episodioAtual;
+void player_episodio_atual(int *t, int *e) { *t = temporadaAtual; *e = episodioAtual; }
 static VideoFaixa audioEng = { .idioma = "eng" };
 static char carregadaUrl[300];       // url que a decisao mandou carregar
 
 // ---- lista de addons viva e controlada pelo teste ---------------------------
-static Legenda ads[8];
+static Legenda ads[32];
 static int nAds, adsFechadas;
 int addons_legendas_para_auto(int prazo, int *prontas) {
   (void)prazo; if (prontas) *prontas = adsFechadas; return nAds;
@@ -52,14 +55,16 @@ uint64_t legsync_hash_url(const char *u) {
 }
 
 // ---- worker simulado --------------------------------------------------------
-static int atrasoMs, chamadasWorker;
+static int atrasoWorkerMs, chamadasWorker;
+static char enviado[8192];
 static const char *ordemWorker = "\"l1\",\"l0\"";
 static char *posterFalso(const char *url, int segundos, const char *const *cab,
                          const char *corpo, int *http) {
-  (void)segundos; (void)cab; (void)corpo;
+  (void)segundos; (void)cab;
   if (!strstr(url, "/v1/ia/legenda")) { *http = 404; return NULL; }
+  snprintf(enviado, sizeof enviado, "%s", corpo);
   chamadasWorker++;
-  if (atrasoMs) usleep(atrasoMs * 1000);
+  if (atrasoWorkerMs) usleep(atrasoWorkerMs * 1000);
   *http = 200;
   static char resp[2048];
   snprintf(resp, sizeof resp,
@@ -160,6 +165,7 @@ static void quadros(int n, Uint32 passoMs) {
 
 int main(void) {
   snprintf(titulo.imdb, sizeof titulo.imdb, "tt0000001");
+  snprintf(titulo.tipo, sizeof titulo.tipo, "movie");
   memset(emb, 0, sizeof emb);
   snprintf(emb[0].idioma, sizeof emb[0].idioma, "eng"); emb[0].tipoLeg = LING_LEG_COMUM;
   nEmb = 1;
@@ -174,9 +180,10 @@ int main(void) {
   reiniciarReproducao();
   ad(0, "por", "Filme.2024.1080p.srt");
   ad(1, "por", "Filme.2024.1080p.srt");
-  nAds = 2; adsFechadas = 0; atrasoMs = 50; ordemWorker = "\"l1\",\"l0\"";
+  nAds = 2; adsFechadas = 0; atrasoWorkerMs = 50; ordemWorker = "\"l1\",\"l0\"";
   quadros(4, 150);      // sonda aberta: decisao espera; o veredito chega nessa janela
   assert(chamadasWorker == 1 && legIaPedido);
+  assert(strstr(enviado, "\"tipo\":\"filme\"") && !strstr(enviado, "\"temporada\""));
   assert(legAuto);                       // sonda/busca abertas: nenhuma decisao ainda
   { int f0 = frameAtual;
     adsFechadas = 1; sondaPendente = 0;  // sonda e busca fecham juntas
@@ -189,7 +196,7 @@ int main(void) {
   reiniciarReproducao();
   ad(0, "por", "Filme.2024.1080p.srt");
   ad(1, "por", "Filme.2024.1080p.srt");
-  nAds = 2; adsFechadas = 1; atrasoMs = 900; ordemWorker = "\"l1\",\"l0\"";
+  nAds = 2; adsFechadas = 1; atrasoWorkerMs = 900; ordemWorker = "\"l1\",\"l0\"";
   sondaPendente = 0;
   { int f0 = frameAtual;
     quadros(1, 150);
@@ -202,7 +209,7 @@ int main(void) {
   reiniciarReproducao();
   ad(0, "por", "Filme.2024.1080p.srt");
   ad(1, "por", "Filme.2024.1080p.srt");
-  nAds = 2; adsFechadas = 0; atrasoMs = 40; ordemWorker = "\"l1\",\"l0\"";
+  nAds = 2; adsFechadas = 0; atrasoWorkerMs = 40; ordemWorker = "\"l1\",\"l0\"";
   quadros(4, 150);
   assert(chamadasWorker == 1);
   ad(2, "por", "Filme.2024.1080p.srt");   // terceira entra no fim da busca
@@ -217,7 +224,7 @@ int main(void) {
   reiniciarReproducao();
   ad(0, "por", "Filme.2024.1080p.srt");
   ad(1, "eng", "Filme.2024.1080p.eng.srt");
-  nAds = 2; adsFechadas = 0; atrasoMs = 40; ordemWorker = "\"l1\",\"l0\"";
+  nAds = 2; adsFechadas = 0; atrasoWorkerMs = 40; ordemWorker = "\"l1\",\"l0\"";
   quadros(4, 150);
   adsFechadas = 1; sondaPendente = 0;
   quadros(1, 150);
@@ -230,7 +237,7 @@ int main(void) {
   consentPerfil = 0;
   ad(0, "por", "Filme.2024.1080p.srt");
   ad(1, "por", "Filme.2024.1080p.srt");
-  nAds = 2; adsFechadas = 0; atrasoMs = 40; ordemWorker = "\"l1\",\"l0\"";
+  nAds = 2; adsFechadas = 0; atrasoWorkerMs = 40; ordemWorker = "\"l1\",\"l0\"";
   quadros(4, 150);
   assert(chamadasWorker == 0 && !legIaPedido);
   adsFechadas = 1; sondaPendente = 0;
@@ -242,7 +249,7 @@ int main(void) {
   reiniciarReproducao();
   ad(0, "por", "Filme.2024.1080p.srt");
   ad(1, "por", "Filme.2024.1080p.srt");
-  nAds = 2; adsFechadas = 0; atrasoMs = 40; ordemWorker = "\"l1\",\"l0\"";
+  nAds = 2; adsFechadas = 0; atrasoWorkerMs = 40; ordemWorker = "\"l1\",\"l0\"";
   quadros(4, 150);
   assert(chamadasWorker == 1);            // pedido saiu com consentimento
   consentPerfil = 0;                      // REVOGOU antes da decisao
@@ -251,6 +258,27 @@ int main(void) {
   assert(!legAuto && strstr(carregadaUrl, "leg0-") != NULL);   // ordem local
   printf("PASS: consentimento revogado no meio aposenta o veredito pendente\n");
 
+  // Episodio conhecido, 30 opcoes: so as 24 primeiras participam do pedido.
+  reiniciarReproducao();
+  snprintf(titulo.tipo, sizeof titulo.tipo, "series");
+  temporadaAtual = 3; episodioAtual = 8;
+  for (int i = 0; i < 30; i++) ad(i, "por", "Teste.S03E08.srt");
+  nAds = 30; adsFechadas = 0; atrasoWorkerMs = 5; ordemWorker = "\"l23\",\"l0\"";
+  quadros(4, 150);
+  assert(chamadasWorker == 1 && legIaPedido);
+  assert(strstr(enviado, "\"tipo\":\"episodio\"") && strstr(enviado, "\"temporada\":3,\"episodio\":8"));
+  assert(strstr(enviado, "\"id\":\"l23\"") && !strstr(enviado, "\"id\":\"l24\""));
+  adsFechadas = 1; sondaPendente = 0; quadros(1, 150);
+  assert(!legAuto && strstr(carregadaUrl, "leg23-") != NULL);
+  printf("PASS: episodio correto e no maximo 24 candidatas, mesmo com 30 na lista\n");
+
+  // Serie sem episodio confirmado nao vira um filme nem um pedido generico.
+  reiniciarReproducao();
+  temporadaAtual = episodioAtual = 0;
+  ad(0, "por", "Teste.srt"); ad(1, "por", "Teste.srt");
+  nAds = 2; adsFechadas = 1; sondaPendente = 0; quadros(2, 150);
+  assert(!legAuto && chamadasWorker == 0 && !legIaPedido && strstr(carregadaUrl, "leg0-"));
+  printf("PASS: contexto de episodio ausente mantem a decisao local\n");
   printf("PASS: legia_faixas\n");
   return 0;
 }

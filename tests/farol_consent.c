@@ -37,9 +37,11 @@
 #include "gfx.h"
 #include "js.h"
 #include "layout.h"
+#include "perfis.h"
 #include "ponteiro.h"
 #include "streams.h"
 #include "text.h"
+#include "video.h"
 #include <assert.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -72,6 +74,9 @@ static int escreveu(const char *s) {
 }
 
 /* ------------------------------------------- stubs de app / UI / texto ---- */
+// Somente o relogio do Resolver e usado na bancada sem janela. O alvo de
+// captura abaixo inicializa SDL e usa o relogio da plataforma normalmente.
+Uint32 SDLCALL SDL_GetTicks(void) { static Uint32 t; return ++t; }
 const char *i18n(const char *s) { return s; }
 const char *dados_dir(void) { return dadosDir; }
 char *dados_ler(const char *nome) {
@@ -103,6 +108,7 @@ int dados_apagar(const char *nome) {
 }
 
 int  perfis_ativo(void) { return c_perfil; }
+const ContaPerfil *perfis_item_ativo(void) { return NULL; }
 uint64_t perfis_sessao_geracao(void) { return 1; }
 const char *sessao_usuario(void) { return "conta_teste"; }
 int  perfil_infantil(int idx) { (void)idx; return c_infantil; }
@@ -116,6 +122,9 @@ int  player_aberto(void) { return 0; }
 const char *ajustes_tmdb_idioma(void) { return "pt-BR"; }
 int  ajustes_vidro(void) { return c_vidro; }
 int  ajustes_animacoes_reduzidas(void) { return c_reduzidas; }
+int  ajustes_relogio_12h(void) { return 0; }
+int  ajustes_relogio_negrito(void) { return 0; }
+int  layout_modo_mobile(void) { return 0; }
 void ajustes_acento(float *r, float *g, float *b) { *r = 0.25f; *g = 0.65f; *b = 1.0f; }
 float ajustes_acento_tinta(float *r, float *g, float *b) {
   if (r) *r = 1.0f;
@@ -134,6 +143,12 @@ void ajustes_definir_vaitocar(int ligado) { c_vaitocar = ligado ? 1 : 0; c_vaito
 int rede_saude_offline(void) { return 0; }
 int addons_n(void) { return 2; }
 int addons_ocupado(void) { return 0; }
+int addons_alvo_atual(char *id, unsigned ni, char *tipo, unsigned nt, char *motivo, unsigned nm) {
+  if (id && ni) *id = 0;
+  if (tipo && nt) *tipo = 0;
+  if (motivo && nm) *motivo = 0;
+  return 0;
+}
 int addons_ativo(int i) { (void)i; return 1; }
 int addons_fornece(int i, int q) { (void)i; (void)q; return 0; }
 int addons_motivo_vazio(char *d, unsigned n) { (void)d; (void)n; return 0; }
@@ -146,10 +161,16 @@ int stream_atual(void) { return -1; }
 const Stream *stream_item(int i) { (void)i; return NULL; }
 int stream_kbps_atual(void) { return 0; }
 int stream_ordem_addon(int i) { (void)i; return -1; }
+int stream_farol_fontes(FarolFonteLinha *v, int n, unsigned *g) {
+  (void)v; (void)n; if (g) *g = 0; return 0;
+}
+int farolacao_fonte_escolher(int acao, const FarolFonteLinha *v, int n, unsigned g) {
+  (void)acao; (void)v; (void)n; (void)g; return -1;
+}
 int video_registro_negado(void) { return 0; }
 int video_audio_nao_suportado(void) { return 0; }
 int video_n_audio(void) { return 0; }
-typedef struct VideoFaixa VideoFaixa;
+void video_estatisticas(VideoStats *s) { video_stats_vazio(s); }
 const VideoFaixa *video_audio(int i) { (void)i; return NULL; }
 int video_audio_atual(void) { return -1; }
 int video_faixa_dts(const VideoFaixa *f) { (void)f; return 0; }
@@ -161,6 +182,7 @@ int dts_playback_enabled(void) { return 0; }
 int dts_tpk_disponivel(void) { return 0; }
 long memlog_livre_mb(void) { return 512; }
 int player_ultimo_erro_farol(FarolErro *o, int *d) { (void)o; (void)d; return 0; }
+int player_ultimo_titulo(CatItem *o, int *t, int *e) { (void)o; (void)t; (void)e; return 0; }
 uint64_t player_ultimo_erro_tentativa(void) { return 0; }
 uint64_t player_ultimo_erro_seq(void) { return 0; }
 int player_externo_disponivel_tentativa(uint64_t t) { (void)t; return 0; }
@@ -179,6 +201,9 @@ int cat_copiar_por_id(const char *i, const char *t, CatItem *d) { (void)i; (void
 int cat_fileira_imdb(const char *c, char (*o)[64], int m, int s) { (void)c; (void)o; (void)m; (void)s; return 0; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int cat_n(void) { return 0; }
+void cat_descartar_fileiras_sense(void) {}
+void sensebyok_esquecer_tudo(void) {}
+void senseregras_esquecer(void) {}
 unsigned cat_revisao(void) { return 0; }
 int cat_visto(const CatItem *c) { (void)c; return 0; }
 int cat_remover_fileiras_prefixo(const char *d, const char *p) { (void)d; (void)p; return 0; }
@@ -213,6 +238,44 @@ int perftv_enabled;
 int perftv_uploads;
 float gfx_tex_aspect_atual;
 float gfx_opacidade_grupo = 1.0f;
+int gfx_efeitos_leves(void) { return 0; }
+int gfx_efeitos_minimos(void) { return 0; }
+void gfx_girar(float a, float x, float y) { (void)a; (void)x; (void)y; }
+void gfx_sem_girar(void) {}
+void gfx_vidro_cobrir(void) {}
+GLuint gfx_vidro_fonte_fixa(GLuint t) { (void)t; return 0; }
+GLuint gfx_modal_blur_obter(void) { return 0; }
+GLuint gfx_desfocado_tela(GLuint t, const char *k, float r) { (void)k; (void)r; return t; }
+GLuint tex_obter_palco(const char *s) { (void)s; return 0; }
+float tex_aspecto(const char *s) { (void)s; return 1; }
+void gfx_material_tv(GfxRect r, float raio, int material, float a) {
+  (void)r; (void)raio; (void)material; (void)a;
+}
+void gfx_arte_cover(GfxRect r, GLuint t, float asp, float raio, int topo, float a) {
+  (void)r; (void)t; (void)asp; (void)raio; (void)topo; (void)a;
+}
+void gfx_sombra_caixa(GfxRect r, float raio, float x, float y, float blur, unsigned cor) {
+  (void)r; (void)raio; (void)x; (void)y; (void)blur; (void)cor;
+}
+void gfx_degrade(GfxRect r, float raio, int horizontal, int n, const float *pos, const unsigned *cor) {
+  (void)r; (void)raio; (void)horizontal; (void)n; (void)pos; (void)cor;
+}
+int gfx_mini_ativo(void) { return 0; }
+int gfx_mini_alvo(GfxMini *m, int w, int h) { (void)m; (void)w; (void)h; return 0; }
+void gfx_mini_comecar(GfxMini *m, float x, float y, float esc) {
+  (void)m; (void)x; (void)y; (void)esc;
+}
+void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raio, float a) {
+  (void)m; (void)r; (void)raio; (void)a;
+}
+void gfx_mini_liberar(GfxMini *m) { (void)m; }
+void gfx_mini_terminar(void) {}
+float modal21_cabecalho(GfxRect r, float pad, float y, const char *titulo, const char *hora,
+                        const char *inicial, unsigned cor, float a) {
+  (void)r; (void)pad; (void)hora; (void)inicial; (void)cor;
+  if (a > 0) anotar_txt(titulo);
+  return y;
+}
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {
   (void)r; (void)raio; (void)cr; (void)cg; (void)cb; (void)ca;
 }
@@ -258,6 +321,9 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float r, float g, float b, f
   (void)l; (void)x; (void)y; (void)r; (void)g; (void)b; (void)a;
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+void txt_desenhar_rect(TxtLinha l, GfxRect r, float cr, float cg, float cb, float a) {
+  (void)l; (void)r; (void)cr; (void)cg; (void)cb; (void)a;
+}
 float txt_bloco(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float ld, float a, int ml) {
   (void)e; if (a > 0.0f) anotar_txt(s); (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)ld; (void)ml;
   return 0.0f;
@@ -267,6 +333,32 @@ float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, flo
   return 0.0f;
 }
 void ilha_atividade(const char *texto, float progresso) { (void)texto; (void)progresso; }
+void ilhaacao_abrir_sessao(void) {}
+// A busca pelo telefone e o seletor de titulos estao fechados nestes cenarios.
+int companionui_busca_folha(void) { return 0; }
+void companionui_busca_reset(void) {}
+int companionui_busca_evento(const SDL_Event *e) { (void)e; return 0; }
+int companionui_busca_atualizar(float dt, Uint32 agora, int *abriu, int *voltar) {
+  (void)dt; (void)agora;
+  if (abriu) *abriu = 0;
+  if (voltar) *voltar = 0;
+  return 0;
+}
+void companionui_busca_desenhar(Uint32 agora, float a) { (void)agora; (void)a; }
+void farolescolhaui_reset(void) {}
+void farolescolhaui_fechar(void) {}
+void farolescolhaui_abrir(void) {}
+int farolescolhaui_pediu_fechar(void) { return 0; }
+int farolescolhaui_evento(const SDL_Event *e, int *sair, int *abrir) {
+  (void)e;
+  if (sair) *sair = 0;
+  if (abrir) *abrir = 0;
+  return 0;
+}
+void farolescolhaui_atualizar(float dt, Uint32 agora) { (void)dt; (void)agora; }
+void farolescolhaui_desenhar(float x, float y, float a, Uint32 agora) {
+  (void)x; (void)y; (void)a; (void)agora;
+}
 const char *farolacha_rotulo(FarolAchaTipo t) { (void)t; return ""; }
 void farolachaui_reset(void) {}
 void farolachaui_abrir(FarolAchaTipo t, int m, unsigned s) { (void)t; (void)m; (void)s; }
