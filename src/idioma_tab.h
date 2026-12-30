@@ -12800,6 +12800,7 @@
   { "Pôsteres do addon", "Addon posters" },
   { "Pôsteres e cards", "Posters and cards" },
   { "Pôsteres horizontais", "Landscape posters" },
+  { "Pôsteres localizados do TMDB", "Localized TMDB posters" },
   { "Pôsteres personalizados", "Custom posters" },
   { "Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Place the badge row above the source name or below the complete formatter description in From addon view. Top is the default. Card height and source order stay the same." },
   { "Pösteres horizontais", "Horizontal posters" },

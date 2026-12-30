@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Постеры из аддона"),
   T("Pôsteres e cards", "Постеры и карточки"),
   T("Pôsteres horizontais", "Горизонтальные постеры"),
+  T("Pôsteres localizados do TMDB", "Локализованные постеры TMDB"),
   T("Pôsteres personalizados", "Пользовательские постеры"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Размещает строку значков над названием источника или под полным описанием от аддона в виде «Из аддона». По умолчанию — Сверху. Высота карточки и порядок источников не меняются."),
   T("Pösteres horizontais", "Горизонтальные постеры"),

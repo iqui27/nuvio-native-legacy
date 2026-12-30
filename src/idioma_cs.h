@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Plakáty z doplňku"),
   T("Pôsteres e cards", "Plakáty a karty"),
   T("Pôsteres horizontais", "Plakáty na šířku"),
+  T("Pôsteres localizados do TMDB", "Lokalizované plakáty z TMDB"),
   T("Pôsteres personalizados", "Vlastní plakáty"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Umístí řádek odznaků nad název zdroje nebo pod úplný popis z doplňku v zobrazení Z doplňku. Výchozí je Nahoře. Výška karty a pořadí zdrojů se nemění."),
   T("Pösteres horizontais", "Horizontální plakáty"),

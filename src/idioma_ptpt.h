@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Cartazes do add-on"),
   T("Pôsteres e cards", "Cartazes e cartões"),
   T("Pôsteres horizontais", "Cartazes horizontais"),
+  T("Pôsteres localizados do TMDB", "Cartazes localizados do TMDB"),
   T("Pôsteres personalizados", "Cartazes personalizados"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Coloca a fila de selos acima do nome da fonte ou abaixo da descrição completa do addon, na vista Do addon. Em cima é o padrão. A altura do cartão e a ordem das fontes não mudam."),
   T("Pösteres horizontais", "Pösteres horizontais"),

@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Afișe din addon"),
   T("Pôsteres e cards", "Afișe și carduri"),
   T("Pôsteres horizontais", "Afișe orizontale"),
+  T("Pôsteres localizados do TMDB", "Afișe TMDB în limba aleasă"),
   T("Pôsteres personalizados", "Afișe personalizate"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Pune rândul de insigne deasupra numelui sursei sau sub descrierea completă a addonului, în vizualizarea Din addon. Implicit este Sus. Înălțimea cardului și ordinea surselor rămân aceleași."),
   T("Pösteres horizontais", "Afișe orizontale"),

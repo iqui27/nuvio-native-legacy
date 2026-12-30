@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "ملصقات الإضافة"),
   T("Pôsteres e cards", "الملصقات والبطاقات"),
   T("Pôsteres horizontais", "ملصقات أفقية"),
+  T("Pôsteres localizados do TMDB", "ملصقات TMDB بلغتك"),
   T("Pôsteres personalizados", "ملصقات مخصصة"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "يضع صف الشارات فوق اسم المصدر أو أسفل الوصف الكامل للإضافة في عرض «من الإضافة». الإعداد الافتراضي في الأعلى. لا يتغير ارتفاع البطاقة ولا ترتيب المصادر."),
   T("Pösteres horizontais", "الملصقات الأفقية"),

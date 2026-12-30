@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Poster từ tiện ích"),
   T("Pôsteres e cards", "Poster và thẻ"),
   T("Pôsteres horizontais", "Poster ngang"),
+  T("Pôsteres localizados do TMDB", "Áp phích TMDB theo ngôn ngữ đã chọn"),
   T("Pôsteres personalizados", "Áp phích tùy chỉnh"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Đặt hàng huy hiệu phía trên tên nguồn hoặc bên dưới mô tả đầy đủ của addon trong chế độ Từ addon. Mặc định là Trên. Chiều cao thẻ và thứ tự nguồn không đổi."),
   T("Pösteres horizontais", "Áp phích ngang"),

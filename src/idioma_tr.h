@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Eklenti afişleri"),
   T("Pôsteres e cards", "Afişler ve kartlar"),
   T("Pôsteres horizontais", "Yatay afişler"),
+  T("Pôsteres localizados do TMDB", "Seçilen dilde TMDB afişleri"),
   T("Pôsteres personalizados", "Özel afişler"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Rozet satırını Eklentiden görünümünde kaynak adının üstüne ya da eklentinin tam açıklamasının altına yerleştirir. Varsayılan Üstte. Kart yüksekliği ve kaynak sırası değişmez."),
   T("Pösteres horizontais", "Yatay posterler"),

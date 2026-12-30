@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Плакати от добавката"),
   T("Pôsteres e cards", "Плакати и карти"),
   T("Pôsteres horizontais", "Хоризонтални плакати"),
+  T("Pôsteres localizados do TMDB", "Локализирани плакати от TMDB"),
   T("Pôsteres personalizados", "Собствени плакати"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Поставя реда със значки над името на източника или под пълното описание от добавката в изгледа От добавката. По подразбиране е Горе. Височината на картата и редът на източниците не се променят."),
   T("Pösteres horizontais", "Хоризонтални плакати"),

@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Locandine dell'add-on"),
   T("Pôsteres e cards", "Locandine e schede"),
   T("Pôsteres horizontais", "Locandine orizzontali"),
+  T("Pôsteres localizados do TMDB", "Locandine localizzate di TMDB"),
   T("Pôsteres personalizados", "Locandine personalizzate"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Mostra la riga dei badge sopra il nome della fonte o sotto la descrizione completa dell'addon, nella vista Dall'addon. In alto è il valore predefinito. Altezza della scheda e ordine delle fonti restano uguali."),
   T("Pösteres horizontais", "Poster orizzontali"),

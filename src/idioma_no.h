@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Plakater fra add-on"),
   T("Pôsteres e cards", "Plakater og kort"),
   T("Pôsteres horizontais", "Liggende plakater"),
+  T("Pôsteres localizados do TMDB", "Lokaliserte plakater fra TMDB"),
   T("Pôsteres personalizados", "Egne plakater"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Plasserer raden med emblemer over kildenavnet eller under tilleggets fullstendige beskrivelse i visningen Fra tillegget. Øverst er standard. Kortets høyde og rekkefølgen på kildene endres ikke."),
   T("Pösteres horizontais", "Horisontale plakater"),

@@ -4725,7 +4725,8 @@ int tex_lookahead_mover(TexLookahead *s) {
   return gradeRolDir > 0.0f ? 1 : gradeRolDir < 0.0f ? -1 : 0;
 }
 
-int tex_lookahead_pedir(const char *caminho, float largura) {
+static int falhaVencida(Item *it);
+static int pedirAdiante(const char *caminho, float largura, int tentarNovamente) {
   static unsigned long pedidoQuadro;
   // Em movimento vale um pedido a cada DOIS quadros: quem entra na janela e
   // demanda, nao especulacao, e esperar o repouso e o defeito que se corrige.
@@ -4745,7 +4746,11 @@ int tex_lookahead_pedir(const char *caminho, float largura) {
   // a demanda existe sempre — as filas nunca esvaziam — entao o criterio e
   // so nao saturar os slots nem a memoria; a arte pedida sera demanda a
   // seguir, e ja entra com a largura certa.
-  int pode = i < 0 && livre > 0 && adiante < 30 &&
+  // O cartaz localizado so entra no desenho depois de pronto. Nao ha
+  // pedido visivel para reativar o slot quando termina o recuo de rede.
+  int repetir = tentarNovamente && i >= 0 && itens[i].estado == FALHOU &&
+                falhaVencida(&itens[i]);
+  int pode = ((i < 0 && livre > 0) || repetir) && adiante < 30 &&
              !pressaoAtiva() && bytesUsados < orcamento * 3 / 4 &&
              (gradeMovendo ? emVoo() < nMax / 3 - 2
                            : (!emVoo() && filaIni == filaFim && decIni == decFim));
@@ -4765,6 +4770,14 @@ int tex_lookahead_pedir(const char *caminho, float largura) {
   }
   SDL_UnlockMutex(mtx);
   return 1;
+}
+
+int tex_lookahead_pedir(const char *caminho, float largura) {
+  return pedirAdiante(caminho, largura, 0);
+}
+
+int tex_poster_tmdb_pedir(const char *caminho, float largura) {
+  return pedirAdiante(caminho, largura, 1);
 }
 
 // Como tex_obter_larg, mas ENTREGA O QUE JA EXISTE: se o arquivo foi

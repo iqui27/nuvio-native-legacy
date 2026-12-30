@@ -12800,6 +12800,7 @@
   T("Pôsteres do addon", "Pòsters addicionals"),
   T("Pôsteres e cards", "Pòsters i targetes"),
   T("Pôsteres horizontais", "Pòsters de paisatges"),
+  T("Pôsteres localizados do TMDB", "Pòsters localitzats de TMDB"),
   T("Pôsteres personalizados", "Pòsters personalitzats"),
   T("Põe a fileira de selos acima do nome da fonte ou abaixo da descrição completa do formatador, na vista Do addon. Em cima é o padrão. A altura das linhas e a ordem das fontes não mudam.", "Col·loca la fila de la insígnia a sobre del nom de la font o a sota de la descripció completa del formatador a la vista Des del complement. Superior és l'opció per defecte. L'alçada de la targeta i l'ordre de la font es mantenen iguals."),
   T("Pösteres horizontais", "Cartells horitzontals"),
