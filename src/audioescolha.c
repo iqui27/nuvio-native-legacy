@@ -115,10 +115,16 @@ static int mesmoCodec(const char *a, const char *b) {
 }
 
 // Quanto a candidata parece a lembrada: 0 nao e ela.
+// Compatibilidade com a primeira versão do formato de perfil
 // Memory keeps 47 label bytes; converter rows carry the full file title.
+// Os arquivos antigos paravam em 47 bytes. As gravações novas guardam
+// até 111, como o player. Nos dois limites pode faltar o fim do nome.
+static int rotuloPodeSerPrefixo(size_t n) {
+  return n == 47 || n >= sizeof ((AudioLembrada *)0)->rotulo - 1;
+}
 static int mesmoRotulo(const char *c, const char *m) {
   size_t n = strlen(m);
-  return c && m[0] && (n + 1 < sizeof ((AudioLembrada *)0)->rotulo ? !strcmp(c, m) : !strncmp(c, m, n));
+  return c && m[0] && (rotuloPodeSerPrefixo(n) ? !strncmp(c, m, n) : !strcmp(c, m));
 }
 static int parecenca(const AudioCand *c, const AudioLembrada *m) {
   int p = 0, rot = mesmoRotulo(c->rotulo, m->rotulo);
@@ -210,7 +216,7 @@ static int noIdioma(const AudioCand *c, int n, const char *pref) {
 static int faixaReordenada(const AudioCand *c, int n, const AudioLembrada *m, int atual) {
   const AudioCand *a = &c[atual];
   int destino = -1;
-  if (!m->rotulo[0] || strlen(m->rotulo) + 1 >= sizeof m->rotulo ||
+  if (!m->rotulo[0] || rotuloPodeSerPrefixo(strlen(m->rotulo)) ||
       !a->rotulo || !a->rotulo[0] || mesmoRotulo(a->rotulo, m->rotulo) ||
       !m->idioma[0] || !a->idioma || strcasecmp(a->idioma, m->idioma) ||
       m->canais <= 0 || a->canais != m->canais || !mesmoCodec(a->codec, m->codec)) return atual;

@@ -85,6 +85,56 @@ static void reiniciarApp(int perfil) {
   audiomem_definir_perfil(perfil);
 }
 
+static void rotuloAndroid(void) {
+  const char *t = "tt9000025";
+  AudioCand p[] = {
+    A("por", "audio/ac3", "Português  ·  AC-3 2.0 · Principal", 3),
+    A("por", "audio/ac3", "Português  ·  AC-3 2.0 · Comentario do diretor", 2),
+  };
+  int o;
+  audioesc_fonte_binge("mesma");
+  audioesc_titulo(t);
+  audioesc_lembrar_faixa("por", "audio/ac3", p[1].rotulo, 2, 3);
+  reiniciarApp(1);
+  audioesc_titulo(t);
+  const AudioLembrada *m = audioesc_lembrada();
+  ok(m && !strcmp(m->rotulo, p[1].rotulo), "os 49 bytes do rótulo Android voltam do perfil");
+  ok(audioesc_escolher(p, 2, &o) == 1 && o == AUDIOESC_LEMBRADA,
+     "o comentário volta na nova posição depois de reiniciar");
+
+  // Perfil anterior ao aumento do campo. Um prefixo antigo pode servir na
+  // troca de fonte, mas não prova que um número válido deixou de valer.
+  AudioLembrada antiga = { "por", "audio/ac3", "", 2, 3, "mesma" };
+  memcpy(antiga.rotulo, p[1].rotulo, 47);
+  audiomem_gravar(t, &antiga);
+  reiniciarApp(1);
+  audioesc_titulo(t);
+  ok(audioesc_escolher(p, 2, &o) == 0, "rótulo de 47 bytes preserva o número no grupo antigo");
+  audioesc_fonte_binge("outra");
+  ok(audioesc_escolher(p, 2, &o) == 1, "rótulo de 47 bytes ainda identifica o prefixo em outra fonte");
+}
+
+static void tabelaCheia(void) {
+  AudioLembrada a = {0};
+  char id[64];
+  memset(a.rotulo, 'r', sizeof a.rotulo - 1);
+  memset(a.codec, 'c', sizeof a.codec - 1);
+  memset(a.idioma, 'i', sizeof a.idioma - 1);
+  memset(a.binge, 'b', sizeof a.binge - 1);
+  for (int i = 0; i < AUDIOMEM_MAX; i++) {
+    snprintf(id, sizeof id, "%063d", i);
+    audiomem_gravar(id, &a);
+  }
+  reiniciarApp(1);
+  int todas = 1;
+  for (int i = 0; i < AUDIOMEM_MAX; i++) {
+    snprintf(id, sizeof id, "%063d", i);
+    const AudioLembrada *m = audiomem_ler(id);
+    if (!m || strcmp(m->rotulo, a.rotulo) || strcmp(m->binge, a.binge)) todas = 0;
+  }
+  ok(todas, "a última linha inteira cabe no perfil cheio, inclusive com rótulos no limite");
+}
+
 int main(void) {
   const char *SP = "aio|SubsPlease|1080p", *ERAI = "aio|Erai|1080p";
   int o;
@@ -135,6 +185,8 @@ int main(void) {
   reiniciarApp(1);
   ok(abrir("tt9000001", SP, &o) == 2, "linha com TAB gravada sem estragar as outras");
 
+  rotuloAndroid();
+  tabelaCheia();
   audiomem_esquecer();
   ok(!dados_ler("audiomemoria-p1.txt") && !dados_ler("audiomemoria-p2.txt"), "sair da conta apaga os arquivos");
   ok(abrir("tt9000001", SP, &o) == 0 && o == AUDIOESC_PREF1, "e a escolha nao volta");

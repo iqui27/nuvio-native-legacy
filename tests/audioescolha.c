@@ -243,7 +243,8 @@ int main(void) {
     };
     memset(&m, 0, sizeof m); m.numero = -1;
     snprintf(m.idioma, sizeof m.idioma, "en"); snprintf(m.codec, sizeof m.codec, "flac"); m.canais = 2;
-    snprintf(m.rotulo, sizeof m.rotulo, "%s", g[1].rotulo);
+    // Simula os arquivos que guardavam somente os primeiros 47 bytes.
+    memcpy(m.rotulo, g[1].rotulo, 47);
     ok(audioesc_escolher_com(g, 2, &m, "en", "", "", &o) == 1 && o == AUDIOESC_LEMBRADA,
        "long remembered title (cut to 48 bytes) still finds its own track"); }
   return falhas != 0;
