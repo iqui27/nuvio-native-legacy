@@ -22,6 +22,8 @@ O [controle de 4K na TCL](mkv-4k/tv/README.md) separa arquivo local, HTTP no apa
 
 Quando não há preparo anterior, o [ensaio de salto do extrator](promocao-android/matroska/salto/README.md) compara reabrir a mídia e conservar uma conexão enquanto o leitor busca o índice. O [modelo de reserva 4K](reserva-4k/README.md) usa os prazos de cada pacote para estimar quanto precisa chegar antes da reprodução.
 
+O [diagnóstico de reserva da C9](webos-reserva/README.md) relaciona posição, fim do intervalo, idade das notificações e bytes contíguos durante uma nova espera. Fica desativado no produto.
+
 A [simulação do preparo webOS](webos-preparo/README.md) mede a reutilização de 256 bytes em um arquivo de identidade conhecida. A prova só vale depois de concluída a verificação na ficha.
 
 A [matriz de prioridade](prioridade/README.md) compara antecipação e coleta completa em 24.192 combinações. Os [controles de retomada](retomada-qualidade/README.md) verificam qual link chega ao player quando uma fonte 4K falha. Ambos usam as rotinas de seleção de produção com respostas sintéticas.
@@ -103,7 +105,7 @@ Nos seis cenários, a média foi otimista demais com Wi-Fi lento e o mínimo foi
 
 ## Próximo e Continuar
 
-A [matriz de episódios](proximo-episodio/README.md) verifica o arquivo e a tela resultante em 276 situações. O [controle de custo](grupo/consultas.csv) mede quantas vezes a seleção de grupo precisou consultar as regras. Ambos têm um verificador offline, incluído em `conferir-medicoes.sh`.
+A [matriz de episódios](proximo-episodio/README.md) verifica o arquivo e a tela resultante em 276 situações. O [controle de custo](grupo/README.md) mede quantas vezes a seleção de grupo precisou consultar as regras. Ambos têm um verificador offline, incluído em `conferir-medicoes.sh`.
 
 ## Custo de montar a fila de recuperação
 

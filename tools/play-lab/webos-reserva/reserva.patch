@@ -1,0 +1,202 @@
+--- a/src/video.c
++++ b/src/video.c
+@@ -840,11 +840,48 @@
+   pthread_mutex_unlock(&vidDimTrava);
+   return decoder;
+ }
++#if defined(NV_WEBOS) && defined(NV_HTTP_BUFFER_DIAG)
++/* Lab only. Stop changes the generation under this lock BEFORE destroying
++ * moviebuffer. A Luna callback sees values, never the native reader. */
++typedef struct {
++  unsigned generation;
++  pthread_t owner;
++  int active, native, open, sampled, valid;
++  Uint32 sampleAt, sampleSpan, posAt, rangeAt;
++  long long pos, end;
++  DtsBufferInfo cache;
++  int track[3];
++  unsigned changes;
++} NvReserva;
++static NvReserva reserva;
++/* bufferandoFim also runs for a natural clock recovery, with no bufferingEnd.
++ * Remember the callback's generation so late recovery cannot rearm a new load. */
++static _Thread_local unsigned reservaOrigem;
++/* Keep the cache alive without holding the LS2 snapshot lock during I/O. */
++static pthread_mutex_t reservaVida = PTHREAD_MUTEX_INITIALIZER;
++static pthread_mutex_t reservaLock = PTHREAD_MUTEX_INITIALIZER;
++static void reservaAbrir(unsigned generation, int native) {
++  pthread_mutex_lock(&reservaLock);
++  if (generation == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE))
++    reserva = (NvReserva){.generation=generation, .owner=pthread_self(), .active=1,
++                          .native=native, .pos=-1, .end=-1, .track={-1,-1,-1}};
++  pthread_mutex_unlock(&reservaLock);
++}
++#endif
+ static unsigned dimensoesInvalidar(void) {
+   // Dimensoes invalidas e decoder apagado no MESMO trio: mesmo quem ainda
+   // enxergar o sinal da sessao que esta morrendo nunca le o quadro anterior.
+   pthread_mutex_lock(&vidDimTrava);
++#if defined(NV_WEBOS) && defined(NV_HTTP_BUFFER_DIAG)
++  pthread_mutex_lock(&reservaVida);
++  pthread_mutex_lock(&reservaLock);
++#endif
+   unsigned novaSessao = __atomic_add_fetch(&sessao, 1, __ATOMIC_ACQ_REL);
++#if defined(NV_WEBOS) && defined(NV_HTTP_BUFFER_DIAG)
++  reserva=(NvReserva){0};
++  pthread_mutex_unlock(&reservaLock);
++  pthread_mutex_unlock(&reservaVida);
++#endif
+   vidW = 0;
+   vidH = 0;
+   viuVideo = 0;
+@@ -1299,6 +1336,11 @@
+   }
+ }
+ static void bufferandoFim(void) {
++#if defined(NV_WEBOS) && defined(NV_HTTP_BUFFER_DIAG)
++  pthread_mutex_lock(&reservaLock);
++  if (reserva.active && reserva.generation==reservaOrigem) reserva.open=0;
++  pthread_mutex_unlock(&reservaLock);
++#endif
+   bufferandoDesde = 0; bufferandoAvancos = 0; bufferandoPos = -1;
+ #ifdef NV_WEBOS_HLS_TEST
+   bufferandoFimPend = 0; bufferandoUniu = 0; bufferandoSoltou = 0;
+@@ -1642,9 +1684,118 @@
+     else
+       farol_ev(FM_VIDEO, FE_ERRO_NATIVO, 2, fe.nativo, 0, tok); }
+ }
++#if defined(NV_WEBOS) && defined(NV_HTTP_BUFFER_DIAG)
++static int reservaAtual(unsigned generation) {
++  return reserva.active && !falhou && !terminou && generation == reserva.generation &&
++      generation == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE) &&
++      !__atomic_load_n(&encerrando, __ATOMIC_ACQUIRE);
++}
++/* The owner holds the lifetime lock until publication. A concurrent Luna
++ * callback can still consume the previous complete sample. */
++static void reservaBombear(void) {
++  if (pthread_mutex_trylock(&reservaVida)) return;
++  if (!pthread_mutex_trylock(&reservaLock)) {
++    unsigned generation=reserva.generation;
++    int read=0;
++    Uint32 t=0;
++    if (reservaAtual(generation) && pthread_equal(reserva.owner,pthread_self())) {
++      if (dtsSessao) reserva.active=0;
++      if (reserva.active && reserva.native) {
++        t=SDL_GetTicks();
++        read=!reserva.sampled || t-reserva.sampleAt >= 100u;
++      }
++    }
++    pthread_mutex_unlock(&reservaLock);
++    if (read) {
++      DtsBufferInfo cache={0};
++      int valid=moviebuffer_info(&cache);
++      Uint32 span=SDL_GetTicks()-t;
++      pthread_mutex_lock(&reservaLock);
++      if (reservaAtual(generation)) {
++        reserva.sampled=1;
++        reserva.sampleAt=t;
++        reserva.sampleSpan=span;
++        reserva.valid=valid;
++        reserva.cache=cache;
++      }
++      pthread_mutex_unlock(&reservaLock);
++    }
++  }
++  pthread_mutex_unlock(&reservaVida);
++}
++static void reservaRelatar(Uint32 now) {
++  Uint32 age=now-reserva.sampleAt;
++  const DtsBufferInfo *b=&reserva.cache;
++  const char *kind=!reserva.native ? "none" : !reserva.sampled ? "pending" :
++      age>250u || age<reserva.sampleSpan ? "stale" :
++      reserva.valid<0 ? "fallback" : !reserva.valid ? "missing" :
++      b->capacity_bytes<=0 || b->position<0 || b->contiguous_bytes<0 ||
++      b->ready_bytes<b->contiguous_bytes || b->ready_bytes>b->capacity_bytes ? "invalid" : "ok";
++  int ok=!strcmp(kind,"ok");
++  char ahead[32]="na";
++  if (reserva.pos>=0 && reserva.end>=0)
++    snprintf(ahead,sizeof ahead,"%lld",reserva.end-reserva.pos);
++  printf("[webos-reserva] pos_ms=%lld pos_age_ms=%lld end_ms=%lld range_age_ms=%lld "
++         "ahead_ms=%s track_changes=%u cache=%s cache_age_ms=%lld sample_span_ms=%lld "
++         "read_pos_bytes=%lld contiguous_bytes=%lld ready_bytes=%lld capacity_bytes=%lld\n",
++         reserva.pos,reserva.pos<0 ? -1LL : (long long)(now-reserva.posAt),
++         reserva.end,reserva.end<0 ? -1LL : (long long)(now-reserva.rangeAt),
++         ahead,reserva.changes,kind,reserva.sampled && age<=INT32_MAX ? (long long)age : -1LL,
++         reserva.sampled ? (long long)reserva.sampleSpan : -1LL,
++         ok ? (long long)b->position : -1LL,ok ? (long long)b->contiguous_bytes : -1LL,
++         ok ? (long long)b->ready_bytes : -1LL,ok ? (long long)b->capacity_bytes : -1LL);
++}
++static long long reservaNumero(const char *v, int scale) {
++  if (!v || *v<'0' || *v>'9') return -1;
++  char *tail;
++  double x=strtod(v,&tail)*(scale ? scale : 1);
++  while (*tail && (unsigned char)*tail<=' ') tail++;
++  if ((*tail!=',' && *tail!='}') || !isfinite(x) || x<0 || x>0x1p53) return -1;
++  if (!scale && x!=floor(x)) return -1;
++  return llround(x);
++}
++static void reservaEvento(const char *p,unsigned generation) {
++  reservaOrigem=generation;
++  if (!strstr(p,"\"currentTime\"") && !strstr(p,"\"bufferRange\"") &&
++      !strstr(p,"\"bufferingStart\"") && !strstr(p,"\"trackSelected\"")) return;
++  Uint32 now=SDL_GetTicks();
++  const char *range=js_valor_raiz_em(p,NULL,"bufferRange");
++  const char *pos=js_valor_raiz_em(p,NULL,"currentTime");
++  const char *track=js_valor_raiz_em(p,NULL,"trackSelected");
++  if (pos && *pos=='{') pos=js_valor_raiz_em(pos,js_fim(pos),"currentTime");
++  long long pm=reservaNumero(pos,1);
++  long long em=range && *range=='{' ?
++      reservaNumero(js_valor_raiz_em(range,js_fim(range),"endTime"),1000) : -1;
++  pthread_mutex_lock(&reservaLock);
++  if (reservaAtual(generation)) {
++    if (pm>=0) { reserva.pos=pm; reserva.posAt=now; }
++    if (em>=0) { reserva.end=em; reserva.rangeAt=now; }
++    if (track && *track=='{') {
++      char type[16];
++      const char *limit=js_fim(track);
++      js_texto_raiz_em(track,limit,"type",type,sizeof type);
++      int k=!strcmp(type,"audio") ? 0 : !strcmp(type,"video") ? 1 :
++          (!strcmp(type,"subtitle") || !strcmp(type,"text")) ? 2 : -1;
++      long long i=reservaNumero(js_valor_raiz_em(track,limit,"index"),0);
++      if (k>=0 && i>=0 && i<INT_MAX) {
++        if (reserva.track[k]>=0 && reserva.track[k]!=i) reserva.changes++;
++        reserva.track[k]=(int)i;
++      }
++    }
++    if (!reserva.open && js_valor_raiz_em(p,NULL,"bufferingStart")) {
++      reserva.open=1;
++      reservaRelatar(now);
++    }
++  }
++  pthread_mutex_unlock(&reservaLock);
++}
++#endif
+ static int eventoPayload(const char *p, unsigned minhaSessao) {
+   if (minhaSessao != __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) return 1;
+   if (!p) return 1;
++#if defined(NV_WEBOS) && defined(NV_HTTP_BUFFER_DIAG)
++  reservaEvento(p,minhaSessao);
++#endif
+   // O payload do uMS pode vir com '\n' no fim (medido na C9 em 23/09: 4370
+   // das 4391 linhas "[video] ev" seguidas de uma linha vazia). Corta so no log.
+   // OS EVENTOS DE RELOGIO SAO AMOSTRADOS NO LOG. currentTime chega a cada
+@@ -4157,6 +4308,9 @@
+   // sessao suspensa ou desistida.
+   if (fundoVoltouPend) { fundoVoltouPend = 0; if (fundoSusp) fundoComecar(); }
+   if (fundoSusp || fundoDesistiu) return;
++#if defined(NV_WEBOS) && defined(NV_HTTP_BUFFER_DIAG)
++  reservaBombear();
++#endif
+   if (tbqSegura >= 0 && (falhou || (pronto && tocando && !seekEnvEm) || SDL_GetTicks() - tbqSeguraEm > 20000u)) tbqSegura = -1;
+   { TbqVista v;
+     v.ativo = ligado && midia[0] && !falhou && !terminou; v.pronto = video_pronto(); v.tocando = tocando;
+@@ -4785,6 +4939,9 @@
+   // videoInfo.
+   if (expWin[0]) expJanelaAplicar();
+   if (modoLoad) { printf("[video] modo do load: %d\n", modoLoad); fflush(stdout); }
++#if defined(NV_WEBOS) && defined(NV_HTTP_BUFFER_DIAG)
++  reservaAbrir(minhaSessao,ownBuffer);
++#endif
+   msDoLoad = agoraMs();
+ #ifdef NV_WEBOS_HLS_TEST
+   if (!chamarCtx("load", carga, aoCarregar, (void *)(uintptr_t)minhaSessao)) {
