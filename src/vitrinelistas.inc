@@ -115,14 +115,14 @@ static void cbVitPessoa(int i, GfxRect c, float f, int total, float a) {
   ant = bt_ergue(r, 16.0f, f, MOVF_BOTAO, a);
   cbRetrato(p.foto, r, 16.0f, a);
   if (!p.foto[0]) gfx_icone((GfxRect){ r.x + 51.0f, r.y + 66.0f, 60.0f, 60.0f }, "aj_user", GFX_TOK_RGB(NV_C_GLASS_FG), a * anim_mistura(0.45f, 0.9f, k));
-  v[0] = movfoco_cor(0.028f, 0.032f, 0.04f, 0.0f); v[1] = movfoco_cor(0.028f, 0.032f, 0.04f, 0.95f * a);
+  v[0] = movfoco_cor(GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.0f); v[1] = movfoco_cor(GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.95f * a);
   gfx_degrade((GfxRect){ r.x, r.y + r.h - 118.0f, r.w, 118.0f }, 16.0f, 0, 2, pos, v);
   cbLiTexto(TXT_CB_20B, p.nome, r.x + 12.0f, r.y + r.h - 54.0f, r.w - 20.0f, anim_mistura(0.94f, 1.0f, k), a);
   cbLiTexto(TXT_CB_19M, sub, r.x + 12.0f, r.y + r.h - 30.0f, r.w - 20.0f, anim_mistura(0.64f, 0.90f, k), a);
   if (!cbFoAba && p.eps > 0 && total > p.eps) {   // so quem nao esta na serie inteira
     GfxRect o = { r.x + r.w - 72.0f, r.y + 10.0f, 62.0f, 28.0f };
     snprintf(n, sizeof n, i18n("%d ep."), p.eps);
-    gfx_cor(o, 0.5f, 0.02f, 0.024f, 0.035f, 0.74f * a);
+    gfx_cor(o, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.74f * a);
     cbTexto(TXT_CB_18S, n, NV_C_GLASS_FG, o.x + 31.0f - cbTextoLarg(TXT_CB_18S, n) * 0.5f, o.y + 3.0f, a);
   }
   bt_fio(r, 16.0f, f, a);
@@ -376,9 +376,9 @@ static void cbLiLinhaTr(float a) {
     snprintf(l, sizeof l, i18n("Estreia %s"), d);
     w = cbTextoLarg(TXT_CB_18S, l) + 28.0f;
     { GfxRect p = { anim_clamp(x - w * 0.5f, CB_VIT_TX, CB_VIT_DIR - w), CB_FO_Y + 130.0f, w, 32.0f };
-      gfx_cor(p, 0.5f, 0.95f, 0.95f, 0.94f, a);
+      gfx_cor(p, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
       cbTexto(TXT_CB_18S, l, NV_C_HOME21_C_121316, p.x + 14.0f, p.y + 5.0f, a); }
-    gfx_cor((GfxRect){ x - 1.5f, CB_FO_Y + 162.0f, 3.0f, y - CB_FO_Y - 148.0f }, 0.5f, 0.95f, 0.95f, 0.94f, a);
+    gfx_cor((GfxRect){ x - 1.5f, CB_FO_Y + 162.0f, 3.0f, y - CB_FO_Y - 148.0f }, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), a);
   }
   if (foco != INT_MIN) {
     float x = CB_TRX(foco);

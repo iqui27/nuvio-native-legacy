@@ -187,7 +187,7 @@ static void cbLfRelLado(int i, int n, float a) {
     if (!comuns) { snprintf(l, sizeof l, i18n("Em comum com %s"), ci->titulo); cbTextoVivo(&v3, TXT_CB_19M, l, NV_C_GLASS_FG_66, 120.0f, 808.0f, 660.0f, 0, a); }
     comuns++;
     cbCorTom(0, &c[0], &c[1], &c[2]);
-    gfx_cor((GfxRect){ x, 840.0f, w, 44.0f }, 0.5f, 0.02f, 0.024f, 0.04f, 0.62f * a);
+    gfx_cor((GfxRect){ x, 840.0f, w, 44.0f }, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.62f * a);
     gfx_icone((GfxRect){ x + 18.0f, 852.0f, 20.0f, 20.0f }, "aj_check", c[0], c[1], c[2], a);
     cbTexto(TXT_CB_19M, i18n(g), NV_C_GLASS_FG, x + 46.0f, 850.0f, a);
     x += w + 10.0f;
@@ -207,7 +207,7 @@ static void cbLfPelicula(int i, float a) {
   int k;
   if (a <= 0.002f || !yt || !yt[0]) return;
   gfx_sombra_caixa((GfxRect){ 120.0f, 716.0f, 906.0f, 188.0f }, 14.0f, 0.0f, 14.0f, 32.0f, movfoco_cor(0, 0, 0, 0.55f * a));
-  gfx_cor((GfxRect){ 120.0f, 716.0f, 906.0f, 188.0f }, 14.0f / 188.0f, 0.02f, 0.022f, 0.032f, 0.95f * a);
+  gfx_cor((GfxRect){ 120.0f, 716.0f, 906.0f, 188.0f }, 14.0f / 188.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.95f * a);
   for (k = 0; k < 26; k++) {
     gfx_cor((GfxRect){ 134.0f + (float)k * 34.4f, 726.0f, 16.0f, 16.0f }, 0.25f, 1, 1, 1, 0.25f * a);
     gfx_cor((GfxRect){ 134.0f + (float)k * 34.4f, 878.0f, 16.0f, 16.0f }, 0.25f, 1, 1, 1, 0.25f * a);
