@@ -149,7 +149,7 @@ void ftv_abas(GfxRect r, const char *const *rot, int n, int sel, FtvMola *foco, 
       if (!discreto()) ftv_linha(p, p.h * 0.5f, f, a);
       else plrui_cresce(p, f);
     }
-    ftv_texto(i == sel ? TXT_G23B : TXT_G22M, rot[i], p.x + p.w * 0.5f, p.y + p.h * 0.5f, p.w - 24.0f, 2, f, .62f + .38f * escolha, a);
+    ftv_texto(i == sel ? TXT_G23B : TXT_G22M, rot[i], p.x + p.w * 0.5f, p.y + p.h * 0.5f, p.w - 24.0f, 2, f, .70f + .30f * escolha, a);
     if (escolha > 0 && discreto()) gfx_sem_transformar();
   }
 }
