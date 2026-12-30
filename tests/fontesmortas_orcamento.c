@@ -213,7 +213,7 @@ int stalker_resolver_sessao(const char *s, char *u, unsigned n, uint64_t sessao)
   (void)s; (void)u; (void)n; (void)sessao; return 0;
 }
 const char *sessao_usuario(void) { return "conta"; }
-int perfis_ativo(void) { return 1; }
+void sensesofa_reavaliar(void) {}
 void debrid_contexto_capturar(DebridContexto *c) { if (c) memset(c, 0, sizeof *c); }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
@@ -277,9 +277,12 @@ int fonteparalela_soltando_prio(const int *fila, int nf, int kk, FonteVerificar 
   return fonteparalela_soltando(fila, nf, kk, v, f, u, tocadas, prazoMs, soltar);
 }
 
-static void concluirWorker(void) {
+static void aguardarWorker(void) {
   for (int i = 0; i < 2000 && atomic_load(&fonteJob.estado) != FJOB_DONE; i++) usleep(1000);
   assert(atomic_load(&fonteJob.estado) == FJOB_DONE);
+}
+static void concluirWorker(void) {
+  aguardarWorker();
   processarFonteJob();
 }
 
@@ -288,8 +291,10 @@ Uint32 relogioApp(void) { return agora; }
 
 static void trocaCurta(const char *caso) {
   int inferior = !strcmp(caso, "inferior"), substituir = !strcmp(caso, "substituida");
-  int normal = !strcmp(caso, "normal");
-  int aceitar = !inferior && !substituir;
+  int normal = !strncmp(caso, "normal", 6);
+  int aoRecolher = strstr(caso, "-resposta") != NULL;
+  int aoEntregar = strstr(caso, "-entrega") != NULL;
+  int aceitar = !inferior && !substituir && !aoRecolher && !aoEntregar;
   assert(!aceitar || normal || !strcmp(caso, "equivalente"));
   // A primeira sonda falha. No controle de prazo normal ambas são inferiores.
   prepararOrcamento(1);
@@ -318,10 +323,28 @@ static void trocaCurta(const char *caso) {
   agora++;
   tentarProximaFonteVOD();
   assert(timeouts == 1 && trocaCurtaPendente() == !normal && fioFonteVivo);
-  concluirWorker();
+  aguardarWorker();
+  uint64_t identidade = perfis_identidade_geracao();
+  if (aoRecolher) perfis_invalidar_token();
+  processarFonteJob();
   assert(!fioFonteVivo && fonteJob.resultado == 2 && fonteJob.conferidas == 2);
   assert(totalSondas() == 2 && !entregas && stream_atual() == 0);
   assert(stream_item(1)->conferencia == FA_RUIM && stream_item(2)->conferencia == FA_OK);
+  if (aoRecolher || aoEntregar) {
+    if (aoEntregar) {
+      assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
+      perfis_invalidar_token();
+    }
+    assert(perfis_identidade_atual(identidade) && !perfis_sessao_atual(fonteJob.sessaoPerfil));
+    consumirFonte(); processarFonteJob(); tentarProximaFonteVOD(); consumirFonte();
+    assert(!aguardandoFonte && fonteEscolhida == -1 && !trocaCurtaPendente());
+    assert(!fioFonteVivo && !fontePendenteTipo && !fonteVODAutomatica);
+    assert(erros == 1 && !folhaAberta && !entregas && !prazos);
+    assert(stream_atual() == 0 && totalSondas() == 2 && fonteVODTentativas == (aoRecolher ? 1 : 2));
+    free(lista); stream_definir_lista(NULL, 0);
+    printf("fontesmortas: PASS (sessao vencida, %s)\n", caso);
+    return;
+  }
   if (inferior) assert(!aguardandoFonte && fonteEscolhida == -1 && folhaAberta == 1);
   else assert(aguardandoFonte == 2 && fonteEscolhida == 2 && trocaCurtaPendente() == !normal);
   if (substituir) {

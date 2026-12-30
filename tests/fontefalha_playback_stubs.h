@@ -6,15 +6,18 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include "fontefalha_limites.h"
 
-static int esperarFolha, folhas, contextos, recuperarInicial;
+static int esperarFolha, folhas, contextos, recuperarInicial, guias;
 static int resultadoRec, leiturasRec, cancelamentosRec;
 int addons_busca_parcial(void) { return coletaParcial; }
+AddEstado addons_estado(void) { return coletaParcial ? ADD_BUSCANDO : ADD_PRONTO; }
 void juntos_preferir_reserva(void) {}
 void p2p_cancelar(void) { assert(sair || !aberto); }
 int player_fonte_fora_cache(void) { return 0; }
 float player_posicao_seg(void) { return (float)posicao; }
 int player_retido(void) { return 0; }
 int stream_folha_aberta(void) { return 0; }
+int addonguia_aberto(void) { return 0; }
+void addonguia_falha(void) { guias++; }
 int stream_regra_bloqueou(void) { return 0; }
 int tbabrir_recuperar(const Stream *s, const char *urlAtual) { return recuperarInicial; }
 int tbabrir_servico(const Stream *s) { return recuperarInicial ? 0 : -1; }
