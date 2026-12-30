@@ -581,15 +581,15 @@ object NvPlayer {
         }
     }
 
-    // Adoption keeps the samples already buffered. At its next progressive
-    // read, the loader continues at the exact unread byte through the ordinary
-    // parallel/cache chain; it never downloads the initial range a second time.
+    // Adoption keeps the samples already buffered. The progressive loader
+    // continues at the exact unread byte through the parallel/cache chain.
     // Starting with ParaleloDataSource would allocate its 4 MB prefetch chunks
     // outside LoadControl's allocator, defeating the preparation memory cap.
     private class OrigemPlayer(@Volatile var fabrica: DataSource.Factory, private val carga: CargaPlayer,
                                 private val progressivo: Boolean) : DataSource.Factory {
-        // Publicado antes da troca de fábrica em promover(). Só a leitura
-        // que cruza essa troca pode continuar um preparo já pronto da ficha.
+        // As duas decisões precedem a escrita volátil de fabrica em promover().
+        // O leitor só as consulta depois de observar essa troca de fábrica.
+        var primeiraLeituraFicha = false
         var continuarFicha = false
 
         override fun createDataSource(): DataSource = object : DataSource {
@@ -597,10 +597,12 @@ object NvPlayer {
             private var fabricaAberta: DataSource.Factory? = null
             private var spec: DataSpec? = null
             private var lidos = 0L
+            private var disponivel = 0L
+            private var ateFim = false
             private val ouvintes = ArrayList<TransferListener>()
             override fun open(dataSpec: DataSpec): Long {
-                spec = dataSpec; lidos = 0L
-                return abrirFonte(dataSpec, fabrica)
+                spec = dataSpec; lidos = 0L; ateFim = false
+                return abrirFonte(dataSpec, fabrica).also { disponivel = it }
             }
             private fun abrirFonte(dataSpec: DataSpec, fonte: DataSource.Factory): Long {
                 carga.validarRede()
@@ -610,12 +612,33 @@ object NvPlayer {
                 fabricaAberta = fonte
                 return d.open(dataSpec)
             }
+            // O OK pode chegar depois do GET e antes da primeira leitura.
+            // Entregue essa leitura sem repetir a faixa. Só termine na origem
+            // serial se a resposta inteira couber no pedido do próprio leitor.
+            private fun aproveitar(s: DataSpec, fonte: DataSource.Factory, length: Int): Boolean {
+                val rede = carga.redeDoPreparo
+                if (lidos != 0L || !primeiraLeituraFicha || !progressivo || fabricaAberta !is HttpPreparo ||
+                    fonte !is ParaleloDataSource.Factory || rede <= 0L || rede != redeLivre ||
+                    s.httpMethod != DataSpec.HTTP_METHOD_GET ||
+                    s.customData != null || s.httpRequestHeaders.isNotEmpty()) return false
+                val resposta = atual as? HttpPreparo.Resposta ?: return false
+                // A continuação usará o destino resolvido. Não associe o
+                // tamanho da URL de entrada a outra URL na troca de leitor.
+                if (disponivel > length && atual?.uri.toString() != s.uri.toString()) return false
+                val total = resposta.totalConfirmado(s, disponivel)
+                if (!fonte.confirmarPreparo(s.uri, total) { rede == redeLivre }) return false
+                ateFim = disponivel <= length
+                return true
+            }
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                 carga.esperarCapacidade()
+                if (length == 0) return 0
                 val s = spec
                 val fonte = fabrica
-                if (s != null && fonte !== fabricaAberta && ParaleloDataSource.serve(s.uri) &&
-                    (s.length == C.LENGTH_UNSET.toLong() || lidos < s.length)) {
+                val trocar = !ateFim && s != null && fonte !== fabricaAberta && ParaleloDataSource.serve(s.uri) &&
+                    (s.length == C.LENGTH_UNSET.toLong() || lidos < s.length)
+                val aproveitado = trocar && aproveitar(s, fonte, length)
+                if (trocar && !aproveitado) {
                     // AIO/debrid resolution already happened during preparation.
                     // Continue at the redirected media URL, with the same headers.
                     val finalUri = atual?.uri ?: s.uri
@@ -626,6 +649,8 @@ object NvPlayer {
                     abrirFonte(restante, fonte)
                 }
                 val n = atual?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+                if (n == C.RESULT_END_OF_INPUT && (ateFim || aproveitado) && lidos < disponivel)
+                    throw java.io.EOFException("resposta de preparo incompleta")
                 if (n > 0) lidos += n
                 return n
             }
@@ -2046,8 +2071,9 @@ object NvPlayer {
                     else -> "parcial"
                 }
                 medidorToken = medidor.sessao(geracao)
-                r.origem.continuarFicha = !preparada.proximo && !pausaPedida && !limitedSession &&
-                    bufferMs > 0 && r.p.playbackState == Player.STATE_READY
+                val fichaAtiva = !preparada.proximo && !pausaPedida && !limitedSession
+                r.origem.primeiraLeituraFicha = fichaAtiva && bufferMs == 0L && r.p.playbackState != Player.STATE_READY
+                r.origem.continuarFicha = fichaAtiva && bufferMs > 0 && r.p.playbackState == Player.STATE_READY
                 r.promover(medidorToken)
                 if (!r.construido()) construirPlayer(act, r)
                 Log.i(TAG, "[preparo] adotado tipo=$tipo motivo=$motivo buffer_ms=$bufferMs")

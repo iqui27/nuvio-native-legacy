@@ -261,10 +261,32 @@ class ParaleloDataSource(
                   private val onOrigin: ((String?) -> Unit)? = null) : DataSource.Factory {
         // Uma fabrica por sessao do player (NvPlayer): o destino vale para todas
         // as aberturas dela.
-        private val destinos = DestinosAddon()
+        private var destinos = DestinosAddon()
+        private var nova = true
+        private var mesmaRede: (() -> Boolean)? = null
         private val experiment = 0
-        override fun createDataSource(): DataSource = Seletor(ua, props, unica.createDataSource(), medidor,
-            token, destinos, experiment, semRange, canEase, onOrigin)
+
+        // Sem a sonda duplicada, um seek imediato ao Cues também precisa
+        // limitar o Range ao EOF. Só a fábrica nova desta sessão pode receber
+        // o tamanho. Nunca substitua uma resolução ou abertura concorrente.
+        @Synchronized internal fun confirmarPreparo(uri: Uri, total: Long, vigente: () -> Boolean): Boolean {
+            if (!nova || total <= 0L || !vigente()) return false
+            val chave = uri.toString()
+            val origem = try { URL(chave) } catch (_: java.net.MalformedURLException) { return false }
+            if (origem.host.isNullOrEmpty()) return false
+            destinos.lembrar(chave, origem, total)
+            mesmaRede = vigente
+            nova = false
+            return true
+        }
+
+        @Synchronized override fun createDataSource(): DataSource {
+            nova = false
+            if (mesmaRede?.invoke() == false) destinos = DestinosAddon()
+            mesmaRede = null
+            return Seletor(ua, props, unica.createDataSource(), medidor,
+                token, destinos, experiment, semRange, canEase, onOrigin)
+        }
     }
 
     // Escolhe por pedido: paralelo para arquivo progressivo, unica para o resto.
