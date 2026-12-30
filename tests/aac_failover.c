@@ -18,7 +18,8 @@ static const char *player_linha_episodio(void) { return episodio; }
 #define VOD_FONTE_MAX_TENTATIVAS 3
 static const Stream *stream_item(int i) { return i == 2 ? &next : NULL; }
 static int fa_ja_tocando(int a, int b) { return a >= 0 && a == b; }
-static void desfazerAntecipada(const char *s) { antAberta = -1; }
+static int desfeitas;
+static void desfazerAntecipada(const char *s) { desfeitas++; antAberta = -1; }
 static void video_definir_dv(int v) {}
 static void video_definir_cabecalhos(const char *s) {}
 static void video_definir_mp4(int v) {}
@@ -28,10 +29,29 @@ static int ajustes_fonte_primeira(void) { return 0; }
 static int addons_busca_parcial(void) { return 0; }
 // A validade real da sessão e a publicação de cabeçalhos têm cobertura em
 // fontesmortas_orcamento. Aqui controlamos o veredito no último passo do Next.
-static int temRespostaVOD, fonteRespostaOrigem, sessaoAtual, validarChamadas;
-static int validarOrigemVOD(int origem) {
+typedef struct { int perfil; unsigned lista; } OrigemPedidoFonte;
+static OrigemPedidoFonte fonteRespostaOrigem = {0, 3}, fonteParcialOrigem;
+static int fonteParcial;
+static int temRespostaVOD, sessaoAtual, validarChamadas;
+static int antIdentidade = 1, identidade = 1, atual = 1, tocou;
+enum { FA_CONFERINDO = 1, FA_RUIM = 3 };
+static int nv_perfil_sessao_atual(int perfil) { return perfil == sessaoAtual; }
+static int perfis_identidade_atual(int id) { return id == identidade; }
+static unsigned stream_lista_geracao(void) { return 3; }
+static int fa_ver(int *estado, unsigned *lista) {
+  *estado = FA_CONFERINDO;
+  *lista = stream_lista_geracao();
+  return atual;
+}
+static int video_fonte_tocou(void) { return tocou; }
+static int video_falhou(void) { return 0; }
+static int player_fonte_falhou(void) { return 0; }
+static OrigemPedidoFonte origemPedidoFonte(void) {
+  return (OrigemPedidoFonte){sessaoAtual, stream_lista_geracao()};
+}
+static int validarOrigemVOD(OrigemPedidoFonte origem) {
   validarChamadas++;
-  return origem == sessaoAtual;
+  return nv_perfil_sessao_atual(origem.perfil) && origem.lista == stream_lista_geracao();
 }
 static void marco(const char *s) {}
 static int debrid_recusa(char *s, unsigned n) { return 0; }
@@ -56,7 +76,7 @@ static int fontefalha_tentativas(int s) { return 1; }
 static int fontefalha_teto(int s) { return 3; }
 static unsigned SDL_GetTicks(void) { return 100; }
 static void player_definir_tentativa(int n, int max) {}
-static int stream_atual(void) { return 1; }
+static int stream_atual(void) { return atual; }
 static int stream_proxima_vod(int i) { return -1; }
 static int pedirProximaFonteVOD(int i, int motivo) { return 0; }
 static Uint32 inicioPrazoFonte(void) { return SDL_GetTicks(); }
@@ -72,7 +92,7 @@ int main(void) {
   // Mesmo em caso de falha, uma consulta vencida não abre a seleção nem
   // substitui o contexto do episódio que está em primeiro plano.
   contexto = player_linha_episodio();
-  temRespostaVOD = 1; fonteRespostaOrigem = 1; sessaoAtual = 2;
+  temRespostaVOD = 1; fonteRespostaOrigem.perfil = 1; sessaoAtual = 2;
   for (int i = 0; i < 2; i++) {
     aguardandoFonte = 2; fonteEscolhida = i ? -1 : 2;
     consume();
@@ -80,7 +100,7 @@ int main(void) {
     assert(!fonteVODTentativas && contexto == player_linha_episodio());
   }
   assert(validarChamadas == 2);
-  fonteRespostaOrigem = sessaoAtual;
+  fonteRespostaOrigem.perfil = sessaoAtual;
   aguardandoFonte = 2; fonteEscolhida = 2; fonteVODTentativas = 2;
   consume();
   assert(opened == 1 && !aguardandoFonte && fonteVODAutomatica);
@@ -104,4 +124,22 @@ int main(void) {
   consume();
   assert(sheet == 3 && !contexto[0] && opened == 1);
   puts("PASS auto-next: resolved candidate starts; exhausted candidates open Sources with a message");
+
+  // Candidata ja tocando. Um token novo da mesma conta nao cobra outra
+  // tentativa. A troca de identidade desfaz a abertura antes de sair.
+  int antes = message, folhasAntes = sheet;
+  temRespostaVOD = tocou = 1; sessaoAtual++;
+  atual = antAberta = fonteEscolhida = 2;
+  aguardandoFonte = 2; fonteVODTentativas = 1; fonteVODDesde = 42;
+  consume();
+  assert(!aguardandoFonte && antAberta == -1 && !desfeitas && !temRespostaVOD);
+  assert(opened == 1 && sheet == folhasAntes && message == antes && validarChamadas == 3);
+  assert(fonteVODTentativas == 1 && fonteVODDesde == 42);
+  temRespostaVOD = 1; identidade++;
+  antAberta = fonteEscolhida = aguardandoFonte = 2;
+  consume();
+  assert(!aguardandoFonte && antAberta == -1 && desfeitas == 1);
+  assert(opened == 1 && sheet == folhasAntes && message == antes && validarChamadas == 4);
+  assert(fonteVODTentativas == 1);
+  puts("PASS antecipada em execucao e troca de identidade");
 }

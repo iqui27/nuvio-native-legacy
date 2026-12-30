@@ -44,7 +44,6 @@ void player_definir_fonte(const char *u) {
   assert(entregue == stream_atual());
   entregas++;
 }
-AddEstado addons_estado(void) { return ADD_PRONTO; }
 void vtregenvio_falha(int motivo, int abriu, int dec, int trocou) {
   (void)trocou; assert(motivo == 2 && !abriu && !dec);
 }

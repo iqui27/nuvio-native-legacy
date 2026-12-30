@@ -23,3 +23,12 @@ cc "${flags[@]}" -DFONTEFALHA_PLAYBACK_ISOLADO -DNV_PERFIL_SESSAO_FORTE tests/fo
   src/farolacao_fonte.c src/farolconserto.c src/farolanel.c src/faroltexto.c \
   "${linker[@]}" -lm -o "$dir/teste"
 "$dir/teste" "$dir"
+# Exercita o mesmo fluxo com os dubles usados por outros testes de app.c.
+if [ "${TESTAR_PERFIL_FRACO:-0}" = 1 ]; then
+  cc "${flags[@]}" -DFONTEFALHA_PLAYBACK_ISOLADO tests/fontefalha_playback.c \
+    src/fontefalha.c src/fontefiltro.c src/linguas.c src/fonteantecipa.c src/inicio.c src/fontesonda.c \
+    src/farolacao_fonte.c src/farolconserto.c src/farolanel.c src/faroltexto.c \
+    "${linker[@]}" -lm -o "$dir/fraco"
+  mkdir "$dir/duble"
+  "$dir/fraco" "$dir/duble"
+fi

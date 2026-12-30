@@ -15,7 +15,9 @@ if sys.argv[2] == '--troca-app':
     for passo in ('observarOrigemCurta();', 'processarFonteJob();', 'validarEntregaVOD();'):
         pos = app.index(passo, pos, inicio + 40)
 fim = app.index('\n  // Fonte de canal que nao abre', inicio)
-Path(sys.argv[1]).write_text('static void consumirFonte(void) {\n' + app[inicio:fim] + '\n}\n')
+busca = app.index('  FonteFalhaSessao *previaFonte = NULL;', app.index('void app_atualizar(float dt, Uint32 agora)'))
+Path(sys.argv[1]).write_text('static void consumirFonte(void) {\n' + app[inicio:fim] +
+                             '\n}\nstatic void processarBusca(void) {\n' + app[busca:inicio] + '\n}\n')
 PY
 flags=(-std=gnu11 -O1 -g -DNV_PERFIL_SESSAO_FORTE -Isrc -I"$dir" -pthread
        -Wall -Wextra -Wno-deprecated-declarations -ffunction-sections -fdata-sections)
@@ -57,7 +59,7 @@ cc "${flags[@]}" -DFONTESMORTAS_ORCAMENTO \
   -Dstream_falha_verificar=teste_stream_falha_verificar \
   -Dstream_falha_verificar_pedido=teste_stream_falha_verificar_pedido \
   -c tests/fontesmortas.c -o "$dir/streams.o"
-cc "${flags[@]}" tests/fontesmortas_orcamento.c "$dir/streams.o" src/fontesmortas.c src/fonteantecipa.c \
+cc "${flags[@]}" tests/fontesmortas_orcamento.c src/fonteauto.c "$dir/streams.o" src/fontesmortas.c src/fonteantecipa.c \
   src/perfis.c src/fontefalha.c src/fontefiltro.c src/fontenota.c src/linguas.c src/naovideo.c src/aquecer.c \
   src/farolconserto.c src/farolanel.c src/faroltexto.c src/inicio.c src/fontesonda.c "${linker[@]}" -o "$dir/teste"
 "$dir/teste"
@@ -71,4 +73,13 @@ for prazo in curto normal; do
   "$dir/teste" "$prazo-resposta"
   "$dir/teste" "$prazo-entrega"
   "$dir/teste" "$prazo-marco"
+done
+for motivo in token perfil abrindo; do
+  "$dir/teste" "antecipada-$motivo"
+done
+for motivo in mesma perfil marco; do
+  "$dir/teste" "next-lista-$motivo"
+done
+for motivo in valida primeira republicada fim politica novo-pedido token perfil voltar marco; do
+  NUVIO_DADOS="$dir" "$dir/teste" "parcial-$motivo"
 done
