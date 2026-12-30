@@ -4,6 +4,9 @@
 #define extras_n_trailers trailersTeste
 #define extras_n_relacionados relQuantos
 #define extras_relacionado_imdb relId
+#define extras_relacionado_nota notaRelacionado
+#define extras_nota notaTitulo
+#define badge_nota_texto textoNotaTeste
 #define seriefrases_n numeroFrases
 #define seriefrases_texto textoFrase
 #define equipe_n eqN
@@ -11,6 +14,7 @@
 #include "../src/detail.c"
 #undef extras_n_relacionados
 #undef extras_relacionado_imdb
+#undef badge_nota_texto
 #undef equipe_n
 #include <assert.h>
 #include "localizarfala.h"
@@ -21,6 +25,28 @@ static int relTotal = 20;
 int relQuantos(void) { return relTotal; }
 int eqN(int g) { return g == 1 ? 8 : 0; }
 const char *relId(int i) { (void)i; return "fixture-rel"; }
+
+// O relacionado chega em décimos de 0..10 e o título em décimos de percentual.
+int notaRelacionado(int i) { return i == 0 ? 69 : 67; }
+int notaTitulo(int fonte) { return fonte == EX_TMDB ? nf_cru(fonte, 85.0) : 0; }
+void badge_nota_texto(char *dst, size_t n, int nota);
+static char aneis[2][8];
+static int nAneis;
+void textoNotaTeste(char *dst, size_t n, int nota) {
+  badge_nota_texto(dst, n, nota);
+  assert(nAneis < 2);
+  snprintf(aneis[nAneis++], sizeof aneis[0], "%s", dst);
+  fprintf(stderr, "Anel %d: %d -> %s\n", nAneis, nota, dst);
+}
+
+static void notasRelacionados(void) {
+  for (int i = 0; i < 2; i++) {
+    nAneis = 0;
+    cbLfRelLado(i, 2, 1.0f);
+    assert(nAneis == 2 && !strcmp(aneis[0], i == 0 ? "6.9" : "6.7"));
+    assert(!strcmp(aneis[1], "8.5"));
+  }
+}
 
 static void tecla(Uint32 tipo, SDL_Keycode k) {
   SDL_Event e = { 0 };
@@ -203,7 +229,7 @@ int main(void) {
   dados_iniciar("deploy/app/art");
   ajustes_iniciar();
   snprintf(arq, sizeof arq, "%s/ajustes.txt", dados_dir());
-  f = fopen(arq, "w"); assert(f); fputs("blurUnwatchedEpisodes 0\npaginaEstilo2Local 0\n", f); fclose(f);
+  f = fopen(arq, "w"); assert(f); fputs("idioma 1\nblurUnwatchedEpisodes 0\npaginaEstilo2Local 0\n", f); fclose(f);
   ajustes_dir(dados_dir());
   for (int i = 0; i < 2; i++) {
     snprintf(t[i].tipo, sizeof t[i].tipo, "series"); snprintf(t[i].imdb, sizeof t[i].imdb, "fixture-%d", i);
@@ -220,6 +246,7 @@ int main(void) {
   assert(cbVitGeo(CB_FO_EPI).col == 1 && cbVitGeo(CB_FO_RESEN).col == 1 && cbVitGeo(CB_FO_TRAIL).col == 1);
   assert(!cbVitEpGrafico());
   anim_politica_reduzida = 1;
+  notasRelacionados();
   assert(cbVitCasc(-1) == 1 && cbVitMola(-1, 15, 0.9f) == 1);
   anim_politica_reduzida = 0;
   {

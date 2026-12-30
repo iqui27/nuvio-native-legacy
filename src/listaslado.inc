@@ -166,7 +166,8 @@ static void cbLfRelLado(int i, int n, float a) {
   const char *sin = extras_relacionado_sinopse(i), *an = extras_relacionado_ano(i);
   char l[200], meta[120] = "", pos[32];
   float x = 120.0f;
-  int k, nota = extras_relacionado_nota(i), minha = extras_nota(EX_TMDB), comuns = 0;
+  int k, nota = extras_relacionado_nota(i), comuns = 0;
+  int minha = nf_norm100(EX_TMDB, extras_nota(EX_TMDB));
   if (a <= 0.002f) return;
   snprintf(pos, sizeof pos, i18n("%d de %d"), i + 1, n);
   snprintf(l, sizeof l, "%s  \xc2\xb7  %s", i18n("Mais como este"), pos);
