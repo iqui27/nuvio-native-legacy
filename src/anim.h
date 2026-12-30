@@ -48,6 +48,11 @@ static inline float anim_mola(float atual, float alvo, float dt, float rigidez) 
   if (anim_politica_reduzida) return alvo;
   return atual + (alvo - atual) * (1.0f - expf(-rigidez * dt));
 }
+// `x += (alvo - x) * dt * k` depende da taxa. Esta e a fracao de um quadro que da a
+// MESMA curva daquela conta a 60 Hz em qualquer outra taxa (k < 60).
+static inline float anim_fracao60(float dt, float k) {
+  return dt > 0.0f ? 1.0f - powf(1.0f - k / 60.0f, dt * 60.0f) : 0.0f;
+}
 static inline float anim_clamp(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }

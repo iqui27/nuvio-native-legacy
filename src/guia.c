@@ -8287,7 +8287,7 @@ static void buscaAtualizar(float dt, Uint32 agora) {
 #ifdef NV_TOUCH_UI
     if (!toquerol_livre(&toqueBusca))
 #endif
-      buscaRol += (alvo - buscaRol) * (dt * 12.0f > 1.0f ? 1.0f : dt * 12.0f);
+      buscaRol += (alvo - buscaRol) * anim_fracao60(dt, 12.0f);
   }
 }
 
