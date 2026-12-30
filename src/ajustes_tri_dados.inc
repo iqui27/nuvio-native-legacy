@@ -666,6 +666,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_MDB_MAL, 81, "aj_star" },
   { AJ_TMDB_LIGADO, 82, "aj_star" },
   { AJ_TMDB_ARTE, 82, "aj_image" },
+  { AJ_TMDB_POSTER, 82, "aj_image" },
   { AJ_TMDB_BASICO, 82, "aj_type" },
   { AJ_TMDB_FICHA, 82, "aj_sliders-horizontal" },
   { AJ_TMDB_DATAS, 82, "aj_sliders-horizontal" },
