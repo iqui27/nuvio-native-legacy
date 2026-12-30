@@ -19,8 +19,10 @@ PREPAROS = {"preparo", "preparando"}
 DECISOES = {"parcial", "coleta"}
 FINS = {"fim", "fim_curto", "fim_sem_quadro", "fim_erro"}
 EVENTOS = ENTRADAS | PREPAROS | DECISOES | SINAIS | FINS | {
-    "pedido", "pergunta", "carga", "quadro", "novo_quadro", "erro", "parada", "estavel"
+    "pedido", "dialogos_ativos", "pergunta", "dialogo_duracao",
+    "carga", "quadro", "novo_quadro", "erro", "parada", "estavel"
 }
+META_DIRETA = "imagem_2s_estavel_30s_sem_troca_sem_intervencao"
 
 
 @dataclass
@@ -28,7 +30,9 @@ class Pedido:
     entrada: str = "outros"
     preparo: str = "sem_marca"
     sinal: str = "sem_marca"
+    dialogos_ativos: bool = False
     pergunta: bool = False
+    dialogo_duracao: bool = False
     decisao: Optional[int] = None
     parcial: bool = False
     primeira_carga: Optional[int] = None
@@ -45,6 +49,16 @@ class Pedido:
     estavel: bool = False
     fim: str = ""
     invalido: bool = False
+
+    @property
+    def com_intervencao(self):
+        return self.pergunta or self.dialogo_duracao
+
+    @property
+    def sem_intervencao(self):
+        # Uma captura antiga ou cortada durante a abertura não comprova
+        # ausência das duas perguntas. Um evento positivo sempre vale.
+        return self.dialogos_ativos and not self.com_intervencao and (self.estavel or bool(self.fim))
 
     def evento(self, nome, tentativa, ms, carga_ms):
         # Perder uma carga ou um quadro compromete a atribuição de tempo à fonte.
@@ -65,8 +79,14 @@ class Pedido:
             return False
         if nome in ENTRADAS:
             self.entrada = nome
+        elif nome == "dialogos_ativos":
+            if tentativa or ms or self.dialogos_ativos:
+                return False
+            self.dialogos_ativos = True
         elif nome == "pergunta":
             self.pergunta = True
+        elif nome == "dialogo_duracao":
+            self.dialogo_duracao = True
         elif nome in SINAIS and self.quadro is None and tentativa:
             # A marca precede o quadro. Só tem valor se o quadro vier nesta carga.
             self.sinal = nome
@@ -151,6 +171,9 @@ def resumir(pedidos):
     inicios = sum(p.quadro is not None or bool(p.fim) for p in pedidos)
     rapidos = sum(p.quadro is not None and p.quadro <= 2000 for p in pedidos)
     bons = [p for p in pedidos if p.estavel and p.tentativas == 1 and not p.erro]
+    diretos = [p for p in bons if p.quadro <= 2000 and p.sem_intervencao]
+    com = sum(p.com_intervencao for p in pedidos)
+    sem = sum(p.sem_intervencao for p in pedidos)
     avaliados = sum(p.estavel or p.tentativas > 1 or p.erro or p.parada for p in pedidos)
     # As falhas antes da imagem não têm sinal. Não formar uma taxa de sucesso
     # só com os pedidos que chegaram a produzir quadro.
@@ -163,6 +186,7 @@ def resumir(pedidos):
                 "carga_quadro_ms": percentis(p.ate_quadro for p in quadros),
                 "imagem_2s_estavel_30s_sem_troca": sum(
                     p.sinal == sinal and p.quadro <= 2000 for p in bons),
+                META_DIRETA: sum(p.sinal == sinal for p in diretos),
             }
     return {
         "por_sinal": por_sinal,
@@ -177,6 +201,10 @@ def resumir(pedidos):
         "cargas_extras": sum(max(0, p.tentativas - 1) for p in pedidos),
         "com_parada": sum(p.parada for p in pedidos),
         "com_pergunta": sum(p.pergunta for p in pedidos),
+        "com_dialogo_duracao": sum(p.dialogo_duracao for p in pedidos),
+        "com_intervencao": com,
+        "sem_intervencao": sem,
+        "intervencao_desconhecida": len(pedidos) - com - sem,
         "quadro_confirmado": sum(p.quadro is not None and p.sinal == "confirmado" for p in pedidos),
         "quadro_estimado": sum(p.quadro is not None and p.sinal == "estimado" for p in pedidos),
         "quadro_sem_marca": sum(p.quadro is not None and p.sinal == "sem_marca" for p in pedidos),
@@ -184,6 +212,9 @@ def resumir(pedidos):
         "imagem_2s": taxa(rapidos, inicios),
         "estavel_30s_sem_troca": taxa(len(bons), avaliados),
         "imagem_2s_estavel_30s_sem_troca": taxa(sum(p.quadro <= 2000 for p in bons), len(pedidos)),
+        # Erros, desistências e cortes continuam na base das versões que
+        # registram os dois diálogos. Não presumir cobertura de versões antigas.
+        META_DIRETA: taxa(len(diretos), sum(p.dialogos_ativos for p in pedidos)),
         "pedido_decisao_ms": percentis(p.decisao for p in pedidos),
         "pedido_carga_ms": percentis(p.primeira_carga for p in pedidos),
         "carga_quadro_ms": percentis(p.ate_quadro for p in pedidos),
@@ -219,9 +250,11 @@ def imprimir_resumo(r):
           "após quadro {erro_apos_quadro}, com parada {com_parada}".format(**r))
     print("  Com pergunta {com_pergunta}, primeiros quadros confirmados {quadro_confirmado}, "
           "estimados {quadro_estimado}, sem marca {quadro_sem_marca}".format(**r))
+    print("  Com alerta de duração {com_dialogo_duracao}, com intervenção {com_intervencao}, "
+          "sem intervenção {sem_intervencao}, desconhecida {intervencao_desconhecida}".format(**r))
     print("  Nova carga em {com_nova_carga} pedidos, cargas extras {cargas_extras}, "
           "decisões parciais {decisoes_parciais}".format(**r))
-    for chave in ("imagem_2s", "estavel_30s_sem_troca", "imagem_2s_estavel_30s_sem_troca"):
+    for chave in ("imagem_2s", "estavel_30s_sem_troca", "imagem_2s_estavel_30s_sem_troca", META_DIRETA):
         t = r[chave]
         pct = "—" if t["pct"] is None else "%.2f%%" % t["pct"]
         print("  %-32s %d/%d  %s" % (chave, t["n"], t["base"], pct))

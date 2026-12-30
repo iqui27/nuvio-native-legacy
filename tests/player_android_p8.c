@@ -12,6 +12,17 @@
 #include "ajustes.h"
 #include <stdlib.h>
 #include <assert.h>
+#ifdef NV_PLAYHISTORICO_TESTE
+#include "playhistorico.h"
+// Observa a fronteira do histórico sem exigir JNI nem telemetria de rede.
+static int cancelamentos;
+void playhistorico_abrir(const struct Stream *s, const char *url) {
+  if (!s && !url) cancelamentos++;
+}
+void playhistorico_quadro(unsigned ms) { (void)ms; }
+void playhistorico_resultado(int estavel) { (void)estavel; }
+int video_erro_decoder_codigo(void) { return 0; }
+#endif
 int video_quadro_visto(void) { return video_pronto(); }
 int extplayer_tentar(const char *url, const char *title, int anime, void (*internal)(const char *), void (*exit_player)(void)) {
   (void)url; (void)title; (void)anime; (void)internal; (void)exit_player; return 0;
@@ -60,7 +71,7 @@ double video_duracao(void) { return duracao; }
 const char *video_url_atual(void) { return fonte; }
 
 static void quadro(void) { player_atualizar(.016f, SDL_GetTicks()); }
-static void abrir(const char *id, const char *tipo, int pct, int t, int e) {
+static void abrirComMeta(const char *id, const char *tipo, int pct, int t, int e, int minutos) {
   CatItem c = {0};
   // Cada saida grava progresso e o fio do "Continuar assistindo" refaz a
   // fileira, trocando o item do indice 0 (ver o comentario la embaixo). Com
@@ -72,9 +83,12 @@ static void abrir(const char *id, const char *tipo, int pct, int t, int e) {
   c.progresso = pct; c.temporada = t; c.episodio = e;
   // De proposito: meta anuncia duracao diferente da gravada. Nao pode ser
   // usada para preparar uma posicao que a pessoa nunca salvou.
-  snprintf(c.meta, sizeof c.meta, "2026 · 240 min");
+  snprintf(c.meta, sizeof c.meta, "2026 · %d min", minutos);
   cat_definir(&c, 1);
   player_abrir(0, NULL); player_definir_episodio(t, e);
+}
+static void abrir(const char *id, const char *tipo, int pct, int t, int e) {
+  abrirComMeta(id, tipo, pct, t, e, 240);
 }
 static void fonteAbrir(void) { player_definir_fonte("https://example.invalid/fixture.mp4"); }
 int main(void) {
@@ -86,7 +100,13 @@ int main(void) {
   // 1) A abertura leva o ponto salvo MESMO com a pergunta P8 por vir.
   abrir("fixture-filme", "movie", 34, 0, 0); fonteAbrir();
   assert(cargas == 1 && fabs(inicio - 612.345) < .0001 && inicioPct == 0);
+#ifdef NV_PLAYHISTORICO_TESTE
+  int antes = cancelamentos;
+#endif
   pronto = 1; ack = 1; quadro(); quadro();
+#ifdef NV_PLAYHISTORICO_TESTE
+  assert(cancelamentos == antes + 1);
+#endif
   assert(player_retomar_pergunta_aberta());      // regra: > 120 s e antes de concluido
   assert(!tocando && buscas == 0);               // pausado sobre o quadro ja no ponto
   player_retomar_pergunta_responder(1);          // "Retomar"
@@ -278,6 +298,34 @@ int main(void) {
   assert(!player_fonte_fora_cache() && tocando);
   player_encerrar();
   puts("ok clipe de aviso seguido da fonte válida");
+
+  // O primeiro Play de um curta pode exigir confirmação. Voltar mantém a
+  // fonte neste título. A reabertura já confirmada é um pedido independente.
+  for (int repeticao = 0; repeticao < 2; repeticao++) {
+    player_inicio_pedido(SDL_GetTicks(), PLR_INICIO_ASSISTIR, 0, 0);
+    abrirComMeta("fixture-curta", "movie", 0, 0, 0, 8);
+    player_definir_tentativa(1, 2); fonteAbrir();
+#ifdef NV_PLAYHISTORICO_TESTE
+    antes = cancelamentos;
+#endif
+    duracao = 634.533; posicao = 0.1; pronto = 1; ack = -1; quadro(); quadro();
+    assert(player_duracao_divergente_aberta() == !repeticao);
+#ifdef NV_PLAYHISTORICO_TESTE
+    assert(cancelamentos == antes + !repeticao);
+#endif
+    if (!repeticao) {
+      double pct = 0;
+      assert(!tocando && player_duracao_divergente_info(NULL, NULL, &pct));
+      assert(fabs(pct - 32.194375) < .001);
+      SDL_Event e = {.type = SDL_KEYDOWN};
+      e.key.keysym.sym = SDLK_AC_BACK;
+      player_evento(&e);
+    }
+    posicao = 0.2; quadro(); quadro();
+    assert(tocando && !player_duracao_divergente_aberta());
+    player_encerrar();
+  }
+  puts("ok aviso de duração, Voltar e reabertura sem nova intervenção");
 
   SDL_Quit();
   puts("player Android P8: PASS (abre no ponto salvo; Retomar sem seek; Do inicio busca 0)");

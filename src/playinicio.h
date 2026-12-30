@@ -41,6 +41,9 @@ static inline void playinicio_abrir(PlayInicio *p, uint32_t agora, int novo, int
   if (!vod) return;
   *p = (PlayInicio){ .id = p->id + 1u, .inicio = agora, .ativo = 1 };
   playinicio_evento(p, agora, "pedido");
+  // Capturas anteriores só registravam a pergunta de retomada. A ausência
+  // de um evento de duração nelas não demonstra que o Play foi direto.
+  playinicio_evento(p, agora, "dialogos_ativos");
 }
 
 static inline void playinicio_carga(PlayInicio *p, uint32_t agora) {
@@ -51,6 +54,15 @@ static inline void playinicio_carga(PlayInicio *p, uint32_t agora) {
   p->conferindo = p->sinal = 0;
   p->tocado = 0;
   playinicio_evento(p, agora, "carga");
+}
+
+// A janela de início termina aos 30 s estáveis. Se o verificador ainda
+// retinha um quadro, não publicá-lo com data anterior à pergunta. Um
+// quadro já confirmado continua valendo no relógio original do pedido.
+static inline void playinicio_dialogo(PlayInicio *p, uint32_t agora, const char *evento) {
+  if (!p->ativo || p->estavel) return;
+  if (!p->quadro) p->sinal = p->sinalEm = 0;
+  playinicio_evento(p, agora, evento);
 }
 
 static inline int playinicio_quadro(PlayInicio *p, uint32_t agora) {

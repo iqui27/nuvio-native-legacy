@@ -20,6 +20,61 @@ def linha(evento="pedido", ms=0, tentativa=0, carga=0, ident=1):
 
 
 class TestQoE(unittest.TestCase):
+    def test_meta_sem_intervencao_e_compatibilidade(self):
+        log = []
+        for i, dialogos in enumerate(((), ("pergunta",), ("dialogo_duracao",),
+                                      ("pergunta", "dialogo_duracao", "dialogo_duracao"))):
+            log += [linha(), linha("dialogos_ativos"), linha("assistir"), linha("carga", 100, 1)]
+            for j, evento in enumerate(dialogos):
+                log.append(linha(evento, 110+j, 1, 10+j))
+            log += [linha("confirmado" if not i else "estimado", 2000, 1, 1900),
+                    linha("quadro", 2000, 1, 1900), linha("estavel", 32000, 1, 31900),
+                    linha("fim", 33000, 1, 32900)]
+        # A versão antiga não registrava o diálogo de duração. Um pedido
+        # sem pergunta P8 nessa versão não comprova um Play direto.
+        log += [linha(), linha("carga", 50, 1), linha("quadro", 100, 1, 50),
+                linha("estavel", 30100, 1, 30050), linha("fim", 31000, 1, 30950)]
+        r = qoe.analisar([log])
+        g = r["geral"]
+        self.assertFalse(any(r["diagnostico"].values()))
+        self.assertEqual((g["com_pergunta"], g["com_dialogo_duracao"], g["com_intervencao"]),
+                         (2, 2, 3))
+        self.assertEqual((g["sem_intervencao"], g["intervencao_desconhecida"]), (1, 1))
+        self.assertEqual(g["imagem_2s_estavel_30s_sem_troca"], qoe.taxa(5, 5))
+        self.assertEqual(g[qoe.META_DIRETA], qoe.taxa(1, 4))
+        self.assertEqual(g["por_sinal"]["confirmado"][qoe.META_DIRETA], 1)
+        self.assertEqual(g["por_sinal"]["estimado"][qoe.META_DIRETA], 0)
+        self.assertEqual(r["segmentos"][0][qoe.META_DIRETA], qoe.taxa(1, 4))
+        self.assertEqual(r["segmentos"][1][qoe.META_DIRETA], qoe.taxa(0, 0))
+        texto = subprocess.check_output(CLI, input=b"".join(log)).decode()
+        self.assertIn("com intervenção 3, sem intervenção 1", texto)
+        self.assertIn(qoe.META_DIRETA, texto)
+
+    def test_intervencao_na_reabertura_cortes_e_falhas(self):
+        novo = [linha(), linha("dialogos_ativos")]
+        log = (novo + [linha("carga", 100, 1), linha("dialogo_duracao", 150, 1, 50),
+                       linha("carga", 200, 2), linha("quadro", 300, 2, 100),
+                       linha("estavel", 30300, 2, 30100), linha("fim", 30500, 2, 30300)]
+               + novo + [linha("erro", 35), linha("fim_erro", 40)]
+               + novo + [linha("carga", 100, 1), linha("quadro", 200, 1, 100)]
+               + novo + [linha("carga", 100, 1), linha("pergunta", 150, 1, 50)]
+               + novo + [linha("carga", 100, 1), linha("quadro", 2001, 1, 1901),
+                         linha("estavel", 32001, 1, 31901)])
+        r = qoe.analisar([log])
+        g = r["geral"]
+        self.assertFalse(any(r["diagnostico"].values()))
+        self.assertEqual(g["com_nova_carga"], 1)
+        self.assertEqual(g[qoe.META_DIRETA], qoe.taxa(0, 5))
+        self.assertEqual((g["com_intervencao"], g["sem_intervencao"],
+                          g["intervencao_desconhecida"]), (2, 2, 1))
+
+    def test_marca_de_dialogos_so_no_inicio(self):
+        r = qoe.analisar([[linha(), linha("dialogos_ativos"), linha("dialogos_ativos"),
+                           linha(), linha("carga", 0, 1), linha("dialogos_ativos", 0, 1),
+                           linha(), linha("dialogos_ativos", 12)]])
+        self.assertEqual(r["diagnostico"]["pedidos_invalidos"], 3)
+        self.assertEqual(r["geral"][qoe.META_DIRETA], qoe.taxa(0, 0))
+
     def test_primeira_decisao_quadro_e_reabertura(self):
         log = [
             linha(), linha("assistir"), linha("preparando", 1), linha("parcial", 250),
@@ -219,6 +274,8 @@ class TestQoE(unittest.TestCase):
         self.assertFalse(any(r["diagnostico"].values()))
         g = r["geral"]
         self.assertEqual(g["pedidos"], 3)
+        self.assertEqual((g["com_pergunta"], g["com_dialogo_duracao"], g["com_intervencao"]), (1, 1, 1))
+        self.assertEqual(g[qoe.META_DIRETA], qoe.taxa(0, 3))
         self.assertEqual((g["com_erro"], g["com_parada"], g["saida_sem_quadro"]), (1, 1, 1))
         self.assertEqual(g["quadro_confirmado"], 1)
         self.assertEqual(g["quadro_estimado"], 1)

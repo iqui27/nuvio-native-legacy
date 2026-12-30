@@ -41,8 +41,10 @@ wait
 
 for plat in ANDROID WEBOS; do
   rm -rf "$NUVIO_DADOS" && mkdir -p "$NUVIO_DADOS"
-  cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_$plat -c src/player.c -o "$dir/player-$plat.o"
-  cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_$plat "$dir/objs"/*.o tests/player_android_p8.c tests/player_android_coto.c \
+  defs=(-DNV_$plat)
+  if [ "$plat" = ANDROID ]; then defs+=(-DNV_PLAYHISTORICO_TESTE); fi
+  cc "${flags[@]}" ${pure[@]+"${pure[@]}"} "${defs[@]}" -c src/player.c -o "$dir/player-$plat.o"
+  cc "${flags[@]}" ${pure[@]+"${pure[@]}"} "${defs[@]}" "$dir/objs"/*.o tests/player_android_p8.c tests/player_android_coto.c \
     "$dir/player-$plat.o" "$dir/video.o" -o "$dir/test-$plat" "${libs[@]}"
   "$dir/test-$plat" | tee "$dir/$plat.log"
   # O primeiro quadro do pedido Next veio da segunda tentativa. A CTA
@@ -68,5 +70,11 @@ assert (1, "erro") in nxt and (2, "quadro") in nxt, nxt
 assert not any(k == 1 and e in ("quadro", "estimado", "confirmado") for k, e in nxt), nxt
 assert sum(e == "quadro" for _, e in nxt) == 1, nxt
 assert any((1, "pergunta") in v for v in events.values())
+assert all(v.count((0, "dialogos_ativos")) == 1 for v in events.values())
+curtas = [v for v in events.values() if (0, "assistir") in v]
+assert len(curtas) == 2, curtas
+assert curtas[0].count((1, "dialogo_duracao")) == 1
+assert curtas[0].index((1, "dialogo_duracao")) < curtas[0].index((1, "quadro"))
+assert (1, "dialogo_duracao") not in curtas[1] and (1, "quadro") in curtas[1]
 PYTEST
 done

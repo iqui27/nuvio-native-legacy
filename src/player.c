@@ -690,6 +690,12 @@ void player_inicio_decisao(int parcial) {
   if (inicioPlay.ativo && !inicioPlay.estavel)
     playinicio_evento(&inicioPlay, SDL_GetTicks(), parcial ? "parcial" : "coleta");
 }
+static void inicioDialogo(const char *evento) {
+  // O relógio do pedido inclui a resposta da pessoa. O histórico de
+  // velocidade da rota deve descartar esta carga até a próxima abertura.
+  playhistorico_abrir(NULL, NULL);
+  playinicio_dialogo(&inicioPlay, SDL_GetTicks(), evento);
+}
 static int prontoAnel;        // FE_PRONTO: um por abertura; rearma no FE_ABRIR.
 // MEDIDA DO RETOMAR (05/10): desde player_abrir ate o pronto e ate o primeiro
 // "tocando" depois de aplicada a retomada. E o numero para comparar, na TV, o
@@ -6792,6 +6798,7 @@ static void durDivAtualizar(double real) {
   durDivEsp = esperada;
   durDivPct = fnPct ? fnPct(real, esperada) : ((real - esperada) / esperada) * 100.0;
   durDivDialogo = 1;
+  inicioDialogo("dialogo_duracao");
   durDivBotao = 0;
   if (tocando) { video_pausar(1); tocando = 0; }
 }
@@ -9549,7 +9556,7 @@ void player_atualizar(float dt, Uint32 agora) {
         double alvoP8 = retomarSeg > 0.0 ? retomarSeg : (retomarPct > 0 ? d * retomarPct / 100.0 : 0.0);
         if (!retomarPerguntado && player_regra_perguntar_retomar(alvoP8, d, retomarPct, ajustes_cw_concluido(),
                                            semRetomada, sessaoPassiva, partesAtiva(), juntos_no_player())) {
-          playinicio_evento(&inicioPlay, SDL_GetTicks(), "pergunta");
+          inicioDialogo("pergunta");
           retomarDialogo = 1;
           retomarBotao = 0;
           retomarPerguntado = 1;
