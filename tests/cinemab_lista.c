@@ -204,7 +204,11 @@ static void cena(void) {
   assert(!ehSerie() && cbCiTecla(SDLK_RETURN, 2));
   const char *fala = detail_fala_pendente();
   assert(fala && detail_pediu_reproduzir() && !detail_fala_pendente());
+  // Um ponto salvo aos 15 minutos abriria a pergunta no Play normal.
+  falaAoAbrir(NULL, 1);
+  assert(player_regra_perguntar_retomar(900, 5400, 17, 90, player_sem_retomada(), 0, 0, 0));
   falaAoAbrir(fala, 1);
+  assert(!player_regra_perguntar_retomar(900, 5400, 17, 90, player_sem_retomada(), 0, 0, 0));
   avancar(15000); // carregando a fonte, ainda sem video
   videoTeste = 1;
   avancar(1);

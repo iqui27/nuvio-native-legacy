@@ -119,6 +119,8 @@ static void tentarFalaExterna(Uint32 decorrido) {
 static void falaAoAbrir(const char *texto, int consultarAddons) {
   cancelarBuscaFala();
   if (!texto || !texto[0]) return;
+  // Como em cenas_aplicar_ao_abrir, a cena substitui o ponto salvo.
+  player_do_inicio();
   buscaFala.inicio = buscaFala.tentativas = 0;
   buscaFala.idx = player_indice();
   buscaFala.consultarAddons = consultarAddons;

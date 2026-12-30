@@ -8645,6 +8645,11 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
           return;
         } }
       if (retomarSala) juntos_retomar_player(0);
+      // A escolha manual reabriu o mesmo filme e zerou semRetomada.
+      if (doPlayer && buscaFala.texto[0] && buscaFala.idx == alvo) {
+        buscaFala.idx = titulo;
+        player_do_inicio();
+      }
       // START OVER sobrevive a escolha de fonte: a intencao da sessao (mesmo
       // id/tipo, episodio e ciclo) e reaplicada ANTES do episodio, para
       // player_definir_episodio nao carregar o ponto salvo.
