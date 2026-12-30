@@ -2240,7 +2240,8 @@ static void estacionar(void *c, void *multi, char h[][96], int nh) {
   // rede_zerar_cache e estacionado depois ainda morre no estacTomar.
   { HandlePool *pp = (HandlePool *)pthread_getspecific(handleChave);
     estac[livre].ger = pp ? pp->ger : __atomic_load_n(&redeGerCache, __ATOMIC_ACQUIRE); }
-  for (i = 0; i < nh && i < REDE_ESTAC_HOSTS; i++) snprintf(estac[livre].h[i], 96, "%s", h[i]);
+  for (i = 0; i < nh && i < REDE_ESTAC_HOSTS; i++)
+    snprintf(estac[livre].h[i], sizeof estac[livre].h[i], "%.*s", (int)sizeof h[i] - 1, h[i]);
   pthread_mutex_unlock(&estacTrava);
 }
 static void *estacTomar(const char *url, void **multi, unsigned *ger) {
