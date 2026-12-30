@@ -6,6 +6,12 @@
 #include "audioinfo.h"
 #include "linguas.h"
 #include "video_audio_mkv.h"
+#ifdef __APPLE__
+/* O ensaio não liga ajustes.c. No Darwin, reproduzir o padrão do seletor
+ * quando a consulta opcional ao perfil não está disponível. */
+int ajustes_bitstream_codec(int codec) { (void)codec; return 1; }
+#endif
+
 static VideoFaixa tv(int numero, const char *codec, const char *idioma, int canais) {
   VideoFaixa f; memset(&f, 0, sizeof f);
   f.numero = numero; f.stream_index = f.stream_id = -1; f.canais = canais;
