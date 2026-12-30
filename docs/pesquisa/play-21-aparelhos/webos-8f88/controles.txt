@@ -1,0 +1,21 @@
+RUN NEGATIVE
+MARK old_rc 1
+ESPERA controles=237 falhas=63
+MARK old_switch 6 6 6
+RUN webos_espera_seek
+ESPERA controles=237 falhas=0
+MARK new_switch 6 0 6 timestamps 9
+DONE webos_espera_seek 0
+RUN video_buffering_state
+DONE video_buffering_state 0
+RUN player_momentos_capitulo
+momentos: nome64=1 nome96=1 linha=1
+DONE player_momentos_capitulo 0
+RUN video_acb_lg
+DONE video_acb_lg 0
+RUN passagem_ponte_lg
+PONTE n=10 erros=0
+DONE passagem_ponte_lg 0
+RUN passagem_verificador_lg
+VERIF n=5 erros=0
+DONE passagem_verificador_lg 0

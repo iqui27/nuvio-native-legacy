@@ -6,7 +6,7 @@
 
 ## Decisão de produto
 
-**Manter os reparos em validação e segurar a distribuição ampla.** O benefício mais claro apareceu quando o provedor prioritário já entregou o que a pessoa queria e os demais não podiam melhorar a escolha. No emulador Tizen com recuperação ativa, a candidata J mostrou a imagem em até 2 s e manteve 30 s de continuidade em seis de oito tentativas. A referência não conseguiu isso em nenhuma. No padrão, J demorou 255 ms a mais na mediana pareada. Na TCL a primeira cena da ficha ainda levou cerca de quatro segundos. Na LG a imagem chegou antes, mas houve nova espera em quatro de seis aberturas de cada versão. A rede pública ainda pode provocar queda de 4K para 1080p.
+**Manter os reparos em validação e segurar a distribuição ampla.** O maior ganho apareceu quando a fonte preferida já estava pronta e as demais não podiam melhorar a escolha. No emulador Tizen com recuperação ativa, a imagem chegou 3,825 s antes na mediana dos oito pares. No padrão houve atraso de 169 ms, com a mesma proporção de aberturas rápidas e estáveis. Na TCL a primeira cena da ficha ainda levou cerca de quatro segundos. Na LG a imagem chegou antes, mas houve nova espera em quatro de seis aberturas de cada versão. A rede pública ainda pode provocar queda de 4K para 1080p.
 
 O dado mais útil para priorizar o próximo passo é **quando** o app chegou a dois segundos na TCL. Isso só ocorreu após a permanência mais longa na ficha, nos dois grupos finais. Aproveitar o tempo natural de leitura da sinopse ajuda quem lê. A pessoa que já sabe o que quer assistir ainda espera quase quatro segundos. A meta continua sendo atender aos dois gestos.
 
@@ -18,10 +18,14 @@ A principal meta é o percentual de cliques com a cena certa em até dois segund
 | TCL, ficha, título nítido | 3,997 s | 4,217 s | Diferença de 220 ms. As condições de preparo variaram. |
 | TCL, após espera na ficha | 0,981 e 4,320 s | 1,044 s | A teve dois resultados muito diferentes. G aproveitou os três preparos. |
 | LG C9, Continuar, crédito legível em 4K | 16,23–17,47 s | 10,66–12,10 s | Seis tentativas por grupo, B antes de A, mesma apresentação declarada. |
+| Tizen 10, configuração padrão, U e K | 1,246 s | 1,415 s | Doze pares. Imagem até 2 s e 30 s de movimento em 11/12 de cada versão. |
+| Tizen 10, preferência pronta, recuperação ativa, U e K | 5,199 s | 1,413 s | Oito pares. Imagem até 2 s e 30 s de movimento em 0/8 de U e 7/8 de K. |
 | Tizen 10, preferência pronta, recuperação ativa, R e J | 5,966 s | 1,840 s | Sete pares completos. Um OK de R abriu Fontes. Estabilidade confirmada em 7/8 de R e 8/8 de J. |
 | Tizen 10, configuração padrão, R e J | 1,842 s | 2,055 s | Oito pares. Estabilidade confirmada em 7/8 de R e 6/8 de J. |
 | Tizen 10, preferência tardia, ensaio anterior R e I | 5,336 s | 5,463 s | Nenhum clique em até 2 s. A diferença pareada de +100 ms ficou dentro da incerteza de captura. |
 | Tizen 10, uma fonte, ensaio anterior R e I | 2,709 s | 2,913 s | Oito pares. O sinal mudou com a ordem e com a retirada do primeiro bloco. |
+
+A [comparação U e K](#o-que-mudou-em-relação-à-integração-21) usa o código da 2.1 em `1c6b044bc` e a revisão integrada `4dfdf63fb`. As medições nas duas TVs e as rodadas anteriores do emulador usaram os pacotes identificados em cada seção. O código reunido em `8f88ff8ea` acrescenta correções posteriores a essas medições.
 
 As referências não designam o mesmo binário em todos os aparelhos. Os títulos, relógios e marcos de imagem também são distintos. Uma média única esconderia as diferenças. O maior ganho é específico de um cenário controlado. Não houve comparação simultânea com aplicativos concorrentes nem medição óptica com câmera externa.
 
@@ -219,6 +223,36 @@ O arquivo de teste tinha conteúdo imutável conhecido e o clique veio após o p
 
 Usamos o emulador Tizen 10 x86_64 no Windows, com saída em 1920 × 1080. Não havia TV Samsung física. O aplicativo usou o TPK nativo e o procedimento seguiu o [laboratório Tizen](../../tools/play-lab/tizen-tpk/README.md). O sinal de vídeo foi um padrão sintético conhecido, reconhecido pela cor em 31 de 45 pontos e confirmado com movimento posterior. O cronômetro começa antes do envio do OK. Portanto, inclui entrega de comando ao emulador. A resolução de entrada pode ser 4K mesmo com a saída em 1080p.
 
+### O que mudou em relação à integração 2.1
+
+A [rodada de 40 cliques](play-21-aparelhos/tizen-estabilidade-uk/README.md) compara a referência U (`1c6b044bc`, após a integração de #1614) com a candidata K (`4dfdf63fb`). O [protocolo](play-21-aparelhos/tizen-estabilidade-uk/PROTOCOLO.md) e a [ordem dos 20 pares](play-21-aparelhos/tizen-estabilidade-uk/plano-estabilidade-uk.json) foram fixados antes da medição. Metade de cada cenário começou com U. Na ficha, a espera programada antes de enviar OK foi de 2,9 s. O segundo provedor só respondeu após 4 s do pedido. Nos 40 cliques, a primeira oferta foi escolhida e servida. Houve uma única pressão curta, imagem e movimento em todos eles.
+
+O arquivo sintético de 140 s continha AVC 3840 × 2160 a 24 fps em SDR com AAC estéreo silencioso a 48 kHz. O emulador exibiu 1080p. Os tempos medem a chegada de uma imagem reconhecida pelo PC em pacotes instrumentados. A comparação cobre o conjunto das mudanças entre versões. Ela não isola um único patch, nem prova a mesma nitidez ou som na Samsung física.
+
+| Configuração | Pares | Mediana U | Mediana K | K menos U por par | Limites da captura | Até 2 s e 30 s seguidos em U | Até 2 s e 30 s seguidos em K |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| D, padrão com recuperação desligada | 12 | 1,246 s | 1,415 s | +169 ms | +63 a +275 ms | 11/12 | 11/12 |
+| E, prioridade pronta e recuperação ativa | 8 | 5,199 s | 1,413 s | −3.825 ms | −3.937 a −3.713 ms | 0/8 | 7/8 |
+
+A [contagem por prazo](play-21-aparelhos/tizen-estabilidade-uk/tizen-estabilidade-uk-prazos.csv) conserva cada envio. Em D, ambas as versões chegaram em até 2 s em 12/12. Em E, U chegou depois dos 5 s em 8/8 e K chegou em até 2 s em 8/8. O movimento por 30 s foi confirmado em 37 dos 40 envios. As [lacunas de observação](play-21-aparelhos/tizen-estabilidade-uk/tizen-estabilidade-uk-lacunas.csv) em `KDY03`, `KEY05` e `UDY12` excederam 1 s nas capturas e nas leituras da posição. O sinal não permite classificar esses trechos como estáveis ou como uma pausa do player.
+
+| Mediana das diferenças em cada par | D, padrão | E, prioridade pronta |
+|---|---:|---:|
+| Do pedido à escolha da fonte | 0 ms | −4.041 ms |
+| Duração de `PrepareAsync` | +2 ms | +11 ms |
+| Do retorno de `Start` à liberação da camada | +201 ms | +234 ms |
+| Do OK à imagem, só pares com continuidade dos dois lados | +166 ms em 10 pares | −3.826 ms em 7 pares |
+| Do OK à imagem, U primeiro | +213 ms | −3.867 ms |
+| Do OK à imagem, K primeiro | +87 ms | −3.744 ms |
+
+Cada mediana usa as diferenças dentro dos [pares](play-21-aparelhos/tizen-estabilidade-uk/tizen-estabilidade-uk-pares.csv). Não se somam as medianas das etapas. Os limites da captura tratam a resolução de amostragem. A [retirada de um par por vez](play-21-aparelhos/tizen-estabilidade-uk/tizen-estabilidade-uk-sensibilidade.csv) deixou a mediana entre +167 e +172 ms em D e entre −3.826 e −3.824 ms em E. Nenhuma dessas faixas é um intervalo de confiança para a população.
+
+**Quando antecipar.** Em E a decisão do provedor explicou a maior parte do avanço. O pedido passou de 4,066 s para 20 ms até a escolha. A chegada da imagem adiantou nos oito pares, inclusive quando se inverteu a ordem das versões. Em D esse tempo de escolha já era de aproximadamente 16 ms em ambos os lados. Para medir quanto esse ganho pesa no uso diário, ainda falta a fração de aberturas em que a oferta preferida chega cedo e as outras não podem melhorar edição, faixa ou qualidade.
+
+**Por que não retirar a proteção.** Em seis de 12 testes D de U, a subtração sem sinal contou 4.294.967.295 ms onde tinham passado zero. O prazo de 3 s abriu a camada sem exigir 250 ms de posição. K aguardou a posição em todos os casos. Nesses seis pares de D, K demorou 253 ms a mais até a imagem. Nos demais seis a diferença foi de 121 ms. U veio primeiro em quatro do primeiro grupo e em dois do segundo. Essa [divisão posterior por disparo](play-21-aparelhos/tizen-estabilidade-uk/tizen-estabilidade-uk-contador.csv) mistura o gatilho com a ordem de execução. Não se pode atribuir os 169 ms inteiros a ele.
+
+A [documentação do Player TizenFX](https://samsung.github.io/TizenFX/latest/api/Tizen.Multimedia.Player.html) exige estado `Idle` e ausência de `Display` para ativar `EnableExportingVideoFrame()`. O evento de decodificação é assíncrono e entrega um pacote de mídia. O [host TPK atual](../../tizen-tpk/Video.cs) configura `p.Display` antes de `PrepareAsync()`. Essa exportação exigiria mudar a rota de exibição e continuaria sem demonstrar quando os pixels apareceram. Mantivemos o limiar e a confirmação por captura.
+
 ### Imagem e continuidade no mesmo clique
 
 A [repetição com movimento](play-21-aparelhos/tizen-estabilidade-rj/README.md) comparou R (`9d62925c3`) com J (`248038363`). Fixamos [o protocolo](play-21-aparelhos/tizen-estabilidade-rj/PROTOCOLO.md) e [a ordem dos 32 cliques](play-21-aparelhos/tizen-estabilidade-rj/plano-estabilidade-rj.json) antes das compilações. Cada cenário teve quatro pares RJ e quatro JR. O segundo provedor demorava 4 s. O MP4 com 140 s repete sete vezes os mesmos 20 s de AVC 4K SDR a 24 fps com AAC estéreo silencioso. As 31 aberturas com vídeo usaram a fonte prioritária e o mesmo formato. A saída do emulador continuou em 1080p.
@@ -376,6 +410,23 @@ A revisão `567e14c56` reúne as alterações abaixo. As TVs físicas e o lote d
 | LG, `705a9db6e` | A TV podia receber uma segunda busca para um capítulo que já havia alcançado. Um relógio que voltou a avançar depois da recusa também podia confirmar a cena errada. As duas decisões agora são distintas. | [Dez buscas e cinco confirmações](play-21-aparelhos/lg-retomada-v2.md) passaram na simulação de uMS. Para pontos acima de 1 s até 10 s, a tolerância de confirmação é de 0,5 s. |
 | Apple, `d23c3f6ab` | Uma recusa de busca podia deixar a camada no começo do filme, com o marcador de retomada ativo. O marcador exige confirmação no destino. | [Recusa simulada e reprodução real](play-21-aparelhos/apple-retomada.md) com AVPlayer fora da tela. A recusa foi induzida apenas no teste simulado. |
 | Hisense VIDAA, `0e228460d` | Se o navegador recusasse a busca, poderia faltar o evento que reativa a observação de quadros. Agora o observador volta a acompanhar a cena atual quando a busca já acabou ou falhou. | A [bateria do navegador simulado](../../tests/vidaa-video-contract.cjs) passou de 40/42 a 42/42 na IBM. Firmware, painel e áudio da TV ficam fora desse controle. |
+
+### Conservar a cena e a espera da reprodução atual
+
+A revisão `8f88ff8ea` fecha os arquivos de produto analisados aqui. Só mudaram quatro arquivos de produto depois de `567e14c56`, os das linhas abaixo. Os ensaios separam a confirmação de imagem da informação de posição. Nenhum deles recalcula o tempo medido nas TVs com binários anteriores.
+
+| Onde | O que mudou | Evidência e limite |
+|---|---|---|
+| Capítulos, `880697ec8` | O nome da cena agora pertence a quem o recebe. Devolver o endereço de um vetor local tornava o título inválido. O corte em 60 bytes podia quebrar uma letra acentuada. | [Quatro verificações](play-21-aparelhos/webos-capitulo.md) com GCC e Clang, com e sem sanitizadores, falharam na base e passaram após o reparo. |
+| Desktop, `fcc3c800b` e `35f6e4260` | Durante uma busca pausada, o relógio do mpv podia indicar a nova posição enquanto os pixels continuavam na cena anterior. O player pode recompor a cena uma vez após concluir a busca. Só dá crédito à retomada com quadro realmente apresentado pelo mpv. | Na [composição com libmpv](play-21-aparelhos/mpv-pausa/mpv-linux.md), a cena mudou de vermelho para branco nas cinco sequências. As três falhas induzidas preservaram os pixels anteriores até o novo quadro. As [16 verificações da idade da textura](play-21-aparelhos/mpv-pausa/mpv-idade-linux.md) passaram, contra seis antes. |
+| Samsung TPK, `88662c315` | A busca era esquecida ao reabrir o MKV para tratar legendas quando os dois eventos caíam no mesmo milissegundo par. A validade agora é independente do instante. O destino de 7min39s foi preservado. | [De 19 falhas em 54 casos para zero](../../tools/play-lab/tizen-tpk/mkvfix/README.md). A prova refeita com as legendas disponíveis antes da busca usa três perfis de host simulados. O MP4 de U e K não passa por essa reabertura. |
+| LG, `8f88ff8ea` | Uma busca no HLS experimental podia simular uma espera enorme e provocar troca de fonte. A janela de espera também podia ser herdada pela próxima reprodução. Abertura, encerramento e validade têm estados separados. | [De 63 falhas em 237 verificações para zero](play-21-aparelhos/lg-espera-seek-v2.md), também com sanitizadores. Em seis trocas de título a nova sessão herdou a janela em todos os casos da base e em nenhum da candidata. O ensaio não demonstra que a C9 usou essa configuração. |
+
+O ensaio visual do mpv inclui atrasos deliberados de 80, 300 e 500 ms. Um diagnóstico antigo que exigia o sinal `PRESENT` em toda pausa falhou mesmo vendo a cor correta. Mantivemos a leitura de pixels separada do marcador. Na repetição unificada, o branco apareceu aos 517 e 519 ms no caso de 500 ms sem crédito antecipado. A recomposição eventual usa uma textura temporária de aproximadamente 7,9 MiB em 1080p ou 31,6 MiB em 4K, além da sobrecarga do driver. Falta medir essa pressão em gráficos integrados.
+
+No [MacBook ARM64](play-21-aparelhos/mpv-macos/mpv-macos.md), a revisão final passou pelos testes comum, de cor, de falha induzida e de retenção. Com 500 ms de atraso programado, a imagem correta apareceu aos 530 ms. A retomada foi confirmada depois da pausa. Os [32 arquivos](play-21-aparelhos/mpv-macos/SHA256SUMS) correspondem aos do código validado. A prova usa janela oculta e áudio desativado.
+
+Na [compilação ARMv7 do webOS](play-21-aparelhos/webos-8f88/RELATORIO.md), o aviso do nome de capítulo desapareceu. Os modos com e sem HLS experimental resolveram as 31 chamadas ou desvios para o relógio de espera. Nenhum símbolo atômico novo ficou sem resolução. A ligação de quatro módulos é parcial e não comprova desempenho no painel.
 
 ### Reproduzir o episódio certo em um toque
 
@@ -616,7 +667,7 @@ LEGMEM_ALVO=webos SANITIZE=1 bash tests/legmem_ordem.sh
 
 ## Encerramento dos testes nos aparelhos
 
-Na TCL, o APK original foi reposto e conferido byte a byte após a candidata. Mais tarde, outra versão apareceu no aparelho fora da sequência de testes. As últimas medições usaram só o laboratório isolado, que foi removido junto com o redirecionamento temporário. A versão encontrada nessa etapa foi preservada. Na LG, o pacote original foi restaurado e conferido. O emulador Tizen rodou em cópias descartáveis. Ao terminar os 32 cliques de R e J, o controle das sete somas do emulador original conferiu e a porta de teste ficou livre. Nenhuma TV precisa ficar ligada por causa dessas medições.
+Na TCL, o APK original foi reposto e conferido byte a byte após a candidata. Mais tarde, outra versão apareceu no aparelho fora da sequência de testes. As últimas medições usaram só o laboratório isolado, que foi removido junto com o redirecionamento temporário. A versão encontrada nessa etapa foi preservada. Na LG, o pacote original foi restaurado e conferido. O emulador Tizen rodou em cópias descartáveis. Após os 32 cliques de R e J, as sete somas dos arquivos do emulador original conferiram e a porta de teste ficou livre. Na série de 40 cliques de U e K, o Windows conferiu também 252 capturas, inclusive pilotos. Os sete arquivos do emulador de origem conservaram data, tamanho e soma. O coletor foi encerrado e o clone foi removido. Nenhuma TV precisa ficar ligada por causa dessas medições.
 
 O uso normal do Play pode ter atualizado histórico, progresso e última fonte nos títulos de teste. Uma volta na tentativa PBX01 pode ter gravado a aceitação de duração divergente para Big Buck Bunny. Não foi feita limpeza do perfil. As capturas de tela privadas ficaram fora das evidências compartilhadas.
 
@@ -624,5 +675,5 @@ O uso normal do Play pode ter atualizado histórico, progresso e última fonte n
 
 1. **Proteger a apresentação.** Fixar a mesma mídia, versão, rede, ponto, HDR, áudio e legenda em cada par. Preservar falhas e quedas de qualidade no denominador. O gesto automático não pode exigir uma pergunta técnica. Uma escolha manual anterior e as permissões do perfil continuam valendo.
 2. **Medir a prontidão no momento certo.** Na TCL, alternar as versões e medir separadamente preparo útil, preparo sem reserva e ausência de preparo. No 4K, usar servidor local direto, sem ponte de mídia, seguido da mesma fonte de alta taxa pela internet. Medir imagem reconhecida, segunda apresentação, som e 30 s contínuos. Verificar também a posição do primeiro áudio e da primeira legenda após retomar.
-3. **Evitar o segundo carregamento.** Na LG, usar a sonda e o diagnóstico de reserva por 60 s, preservando a fonte 4K. No Tizen, separar o despacho do controle do momento em que a aplicação recebeu o Play. Repetir o cenário em hardware antes de declarar ganho na Samsung.
+3. **Evitar o segundo carregamento.** Na LG, usar a sonda e o diagnóstico de reserva por 60 s, preservando a fonte 4K. No Tizen, medir em aparelho o intervalo entre a primeira posição do player, a camada de vídeo e a imagem. Conservar o envio do controle e o recebimento do pedido como marcos distintos. Repetir o cenário em hardware antes de declarar ganho na Samsung.
 4. **Só ampliar por família após obter evidência.** Usar a [regra de lançamento por fase](play-instantaneo-21.md#5-como-decidir-se-vale-publicar). Recuar em erro de episódio, perfil, posição, legenda, perda de qualidade ou aumento de interrupções. Não aceitar uma média mais baixa obtida excluindo as partidas que falharam.

@@ -1,0 +1,43 @@
+ARCH=arm64 OS=27.3
+mpv=0.41.0_12
+sdl2=2.32.74
+SHA256SUMS=4f6014c07b2014fafcf9127c733713f3807b5a4c3589f59b10d1b53318363802
+RUN=comum rc=0
+mpv smoke: states, GL pixels/orientation/alpha/crop, audio/subtitles, seek, resume/reload, EOF/error OK
+RUN=visual rc=0
+TRIAL=1
+LAG=80 elapsed=88 pre=0 drawPre=0 early=0 stale=0 firstWhite=102 firstReady=114 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=307 pre=0 drawPre=0 early=0 stale=0 firstWhite=324 firstReady=324 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=507 pre=0 drawPre=0 early=0 stale=0 firstWhite=530 firstReady=-1 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=0 injected=0 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+mpv visual OK
+RUN=falha rc=0
+TRIAL=1
+LAG=80 elapsed=87 pre=0 drawPre=0 early=0 stale=0 firstWhite=103 firstReady=119 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=307 pre=0 drawPre=0 early=0 stale=0 firstWhite=320 firstReady=320 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=507 pre=0 drawPre=0 early=0 stale=0 firstWhite=-1 firstReady=-1 pixel=0 pos=4.833 paused=1 draws=1 PRESENT=0 injected=1 PASS
+UNPAUSE pos=4.958 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+mpv visual OK
+RUN=idade rc=0
+TICK=0 age=0 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=0 age=1499 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=0 age=1500 held=0 pixel=-1 signal=0 renewed=0 expires=1 PASS
+TICK=1000 age=0 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=1000 age=1 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=1000 age=1499 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=1000 age=1500 held=0 pixel=-1 signal=0 renewed=0 expires=1 PASS
+TICK=1001 age=0 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=1001 age=1499 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=1001 age=1500 held=0 pixel=-1 signal=0 renewed=0 expires=1 PASS
+TICK=4294967294 age=0 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=4294967294 age=2 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=4294967295 age=0 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=4294967295 age=1 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=4294965797 age=1499 held=1 pixel=0 signal=0 renewed=1 expires=1 PASS
+TICK=4294965796 age=1500 held=0 pixel=-1 signal=0 renewed=0 expires=1 PASS
+CLEANUP stale=0 nextPixel=2 nextSignal=1 PASS
+TEST_WORK_DIRS=0
