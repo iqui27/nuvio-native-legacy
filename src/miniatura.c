@@ -1226,6 +1226,25 @@ int miniatura_tv_status_agora(void) {
 }
 int miniatura_tv_prontas_agora(void) { return miniatura_tv_status_agora() == 3; }
 
+// Copia do JPEG da foto do capitulo `i`, para capitulos_titulo.h guardar.
+int miniatura_tv_capitulo_jpg(int i, unsigned char **jpg, int *n) {
+#if defined(NV_DTS_FFMPEG)
+  int ok = 0, k;
+  pthread_mutex_lock(&mu);
+  if (job && (k = capTile(job, i)) >= 0 && job->tiles[k].jpg && job->tiles[k].n > 0 &&
+      (*jpg = malloc((size_t)job->tiles[k].n)) != NULL) {
+    memcpy(*jpg, job->tiles[k].jpg, (size_t)job->tiles[k].n);
+    *n = job->tiles[k].n;
+    ok = 1;
+  }
+  pthread_mutex_unlock(&mu);
+  return ok;
+#else
+  (void)i; (void)jpg; (void)n;
+  return 0;
+#endif
+}
+
 #else
 // .wgt, desktop, Android (own provider in miniatura_android.c): inert exports.
 // Some harnesses compile this file without the target macros while ajustes.c
@@ -1238,4 +1257,5 @@ int miniatura_tv_capaz(int modoMemoria, long ramMB) { (void)modoMemoria; (void)r
 int miniatura_tv_direto(void) { return 0; }
 int miniatura_tv_status_agora(void) { return 0; }
 int miniatura_tv_prontas_agora(void) { return 0; }
+int miniatura_tv_capitulo_jpg(int i, unsigned char **jpg, int *n) { (void)i; (void)jpg; (void)n; return 0; }
 #endif // NV_MINIATURA_TV

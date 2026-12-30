@@ -133,6 +133,36 @@ int main(void) {
   assert(inicio == 0 && inicioPct == 0); n = buscas; pronto = 1; quadro();
   assert(buscas == n); player_encerrar(); puts("ok ao vivo nao busca");
 
+  player_pedir_posicao("fixture-capitulo", 0, 0, 432.25);
+  abrir("fixture-capitulo", "movie", 0, 0, 0); fonteAbrir();
+  assert(fabs(inicio - 432.25) < .0001 && inicioPct == 0);
+  pronto = 1; ack = 1; quadro(); quadro(); player_encerrar();
+  puts("ok capitulo escolhido chega na abertura imediata");
+
+  player_pedir_posicao("fixture-capitulo-troca", 0, 0, 432.25);
+  abrir("fixture-capitulo-troca", "movie", 0, 0, 0); fonteAbrir();
+  assert(fabs(inicio - 432.25) < .0001);
+  pronto = 1; ack = 1; posicao = 500.0; quadro(); quadro();
+  player_voltar_a_esperar(); posicao = 0;
+  player_definir_episodio(0, 0);   // metadado tardio na mesma sessao nao repete o capitulo
+  player_definir_fonte("https://example.invalid/capitulo-next.mp4");
+  assert(inicio == 0 && inicioPct == 0);
+  pronto = 1; ack = 1; quadro(); quadro(); player_encerrar();
+  puts("ok capitulo consumido nao volta na troca de fonte");
+
+  player_pedir_posicao("fixture-capitulo-cancela", 0, 0, 432.25);
+  abrir("fixture-capitulo-cancela", "movie", 0, 0, 0);
+  player_encerrar();   // cancelado antes da fonte assentar: o ponto morre com a abertura
+  abrir("fixture-capitulo-cancela", "movie", 0, 0, 0); fonteAbrir();
+  assert(inicio == 0 && inicioPct == 0); player_encerrar();
+  puts("ok capitulo cancelado nao reaparece na abertura posterior");
+
+  player_pedir_posicao("fixture-capitulo-alvo", 0, 0, 432.25);
+  abrir("fixture-capitulo-desvio", "movie", 0, 0, 0); player_encerrar();
+  abrir("fixture-capitulo-alvo", "movie", 0, 0, 0); fonteAbrir();
+  assert(inicio == 0 && inicioPct == 0); player_encerrar();
+  puts("ok capitulo pedido vale so para a proxima abertura");
+
   assert(prog_gravar_local("fixture-serie", 2, 4, 612.345, 1800, -1));
   abrir("fixture-serie", "series", 34, 2, 4);
   player_definir_episodio(2, 5); fonteAbrir(); assert(inicio == 0 && inicioPct == 0);

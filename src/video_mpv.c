@@ -1,6 +1,7 @@
 // Desktop release backend. All mpv and GL calls stay on the SDL render thread.
 #ifdef NV_DESKTOP_MPV
 #include "video.h"
+#include "capmkv.h"
 #include "juntos.h"
 #include "mediaurl.h"
 #include "layout.h"
@@ -235,7 +236,33 @@ int video_iniciar(void) {
 }
 int video_iniciar_auto(void) { return video_iniciar(); }
 int video_registro_negado(void) { return 0; }
+// Os capitulos do arquivo, lidos pelo proprio mpv (MKV e MP4): vao para a barra,
+// para o modulo de intro e para a pagina do titulo (capitulos_titulo.h).
+static void lerCapitulos(void) {
+  mpv_node lista;
+  MkvCap caps[MKV_MAX_CAPS];
+  int i, j, n = 0;
+  if (mpv_get_property(player, "chapter-list", MPV_FORMAT_NODE, &lista) < 0) return;
+  if (lista.format == MPV_FORMAT_NODE_ARRAY)
+    for (i = 0; i < lista.u.list->num && n < MKV_MAX_CAPS; i++) {
+      mpv_node *c = &lista.u.list->values[i];
+      MkvCap *o = &caps[n];
+      int temTempo = 0;
+      if (c->format != MPV_FORMAT_NODE_MAP) continue;
+      memset(o, 0, sizeof *o);
+      for (j = 0; j < c->u.list->num; j++) {
+        const char *k = c->u.list->keys[j];
+        const mpv_node *v = &c->u.list->values[j];
+        if (!strcmp(k, "time") && v->format == MPV_FORMAT_DOUBLE) { o->inicio = v->u.double_; temTempo = 1; }
+        else if (!strcmp(k, "title") && v->format == MPV_FORMAT_STRING) snprintf(o->nome, sizeof o->nome, "%s", v->u.string);
+      }
+      if (temTempo) n++;
+    }
+  mpv_free_node_contents(&lista);
+  if (n > 0) capmkv_aplicar(caps, n);
+}
 void video_parar(void) {
+  capmkv_zerar();
   if (player) {
     const char *cmd[] = {"stop", NULL};
     mpv_command_async(player, 0, cmd);
@@ -278,7 +305,7 @@ void video_bombear(void) {
     if (event->event_id == MPV_EVENT_START_FILE) awaitingStart = 0;
     if (!active || (awaitingStart && event->event_id != MPV_EVENT_COMMAND_REPLY)) continue;
     if (event->event_id == MPV_EVENT_FILE_LOADED) {
-      ready = 1; tracks();
+      ready = 1; tracks(); lerCapitulos();
       if (haveSubtitleStyle) video_legenda_estilo(&subtitleStyle);
       if (audioDelayMs) setNumber("audio-delay", audioDelayMs / 1000.0);
       if (pendingSeek >= 0) { double target = pendingSeek; pendingSeek = -1; video_buscar(target); }
