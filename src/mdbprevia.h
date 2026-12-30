@@ -7,7 +7,11 @@
 // watchlist em segundo plano. Uma previa por vez, sem aplicar nem gravar.
 MdbEstado mdbprevia_iniciar(void);
 
-// MDB_AGUARDAR enquanto o worker roda, MDB_SESSAO se a lista mudou.
+// Mesma fila e ciclo de vida. Copia o progresso do perfil ativo no fio
+// principal e compara com /sync/playback em segundo plano.
+MdbEstado mdbprevia_iniciar_retomadas(void);
+
+// MDB_AGUARDAR enquanto o worker roda, MDB_SESSAO se a fonte local mudou.
 // Em MDB_OK, ponteiro emprestado ate descartar ou mudar lista/sessao.
 // Consultar de novo antes de usar em outro quadro.
 MdbResultado mdbprevia_ler(const MdbPrevia **saida);
