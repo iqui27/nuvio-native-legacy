@@ -673,6 +673,7 @@ static Uint64 posAmostraEm;
 // mudar o tempo e o Media3 segue em 1x, sem erro — nao provado em TV.
 static volatile int velPedida = 100, velEnviada = 100, velRecusada;
 static _Atomic Uint32 bufferDesde, tocandoDesde;
+static _Atomic int tocandoVisto;  // O primeiro EV_TOCANDO pode chegar no tick zero.
 static Uint32 liveRequestDesde;
 static int liveRequestIniciado;
 extern int player_eh_canal(void);
@@ -1527,7 +1528,13 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(JNIEn
   (void)env; (void)cls;
   switch (tipo) {
     case EV_PRONTO:  if (!prontoLoad) marco("video: pronto (android)"); durMs = a; prontoLoad = 1; break;
-    case EV_TOCANDO: tocando = 1; bufferando = 0; pausaVista = 0; if (!tocandoDesde) tocandoDesde = SDL_GetTicks() | 1; break;
+    case EV_TOCANDO:
+      if (!tocandoVisto) {
+        tocandoDesde = SDL_GetTicks();
+        tocandoVisto = 1;
+      }
+      tocando = 1; bufferando = 0; pausaVista = 0;
+      break;
     case EV_PAUSADO: tocando = 0; if (pausaPedida) pausaVista = 1; break;
     case EV_FIM:     terminou = 1; tocando = 0; break;
     // Sem `falhou` aqui: o video_bombear decide entre reconectar e desistir.
@@ -1542,7 +1549,7 @@ JNIEXPORT void JNICALL Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(JNIEn
       if (a < 100) {
         pthread_mutex_lock(&travaStats);
         int antes = redeFit.sinal;
-        if (!bufferando && prontoLoad && tocandoDesde && SDL_GetTicks() - acaoMs > 3000u)
+        if (!bufferando && prontoLoad && tocandoVisto && SDL_GetTicks() - acaoMs > 3000u)
           redefit_rebuffer(&redeFit, SDL_GetTicks());
         printf("[rede] buffering mbps=%.1f loading_s=%d/%d buffer_ms=%d declared_kbps=%d min_ms=%d max_ms=%d max_mb=%d rebuffers=%d\n",
                redeMbps, redeFit.cargaUlt, REDEFIT_JANELA_S,
@@ -1610,7 +1617,7 @@ static int abrirSessao(int inicioMs, int fracao) {
   pthread_mutex_lock(&travaAmostra);
   posAmostraMs = 0; posAmostraEm = nv_ticks64();
   pthread_mutex_unlock(&travaAmostra);
-  tocandoDesde = 0; semDecoderAudio = 0;
+  tocandoVisto = 0; semDecoderAudio = 0;
   pausaVista = 0;
   pausaPedida = juntos_precarregando();
   hdrAtual = "none"; dvAtual = atmosAtual = 0;
@@ -2159,8 +2166,9 @@ int  video_pronto(void) {
   Uint32 desde;
   if (!prontoLoad) return 0;
   if (primeiroQuadro) return 1;
+  if (!tocandoVisto || !tocando) return 0;
   desde = tocandoDesde;
-  return desde && tocando && SDL_GetTicks() - desde >= ANDROID_FURO_PRAZO_MS;
+  return SDL_GetTicks() - desde >= ANDROID_FURO_PRAZO_MS;
 }
 int  video_ativo(void) {
   int a;

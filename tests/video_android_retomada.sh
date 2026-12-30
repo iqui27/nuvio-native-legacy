@@ -1,12 +1,11 @@
 #!/bin/bash
 set -euo pipefail
-repo=$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel 2>/dev/null || git rev-parse --show-toplevel)
-cd "$repo"
+cd "$(dirname "$0")/.."
 dir=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-video-android-retomada.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 flags=(-O1 -g -Isrc -Wno-deprecated-declarations -Wno-macro-redefined)
 if [ -x /usr/libexec/java_home ]; then
-  jdk=$(/usr/libexec/java_home)
+  jdk="${JAVA_HOME:-$(/usr/libexec/java_home)}"
   flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2
     -I"$jdk/include" -I"$jdk/include/darwin")
 else

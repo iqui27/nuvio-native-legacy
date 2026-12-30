@@ -126,6 +126,56 @@ static void JNICALL chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
   } else chamadasNormais++;
   va_end(ap);
 }
+
+static void evento(int tipo) {
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeEvento(NULL, NULL, tipo, 0, 0);
+}
+
+static void testarPrazoSemQuadro(void) {
+  // Inclui a virada do relogio exatamente no prazo e logo apos o inicio.
+  const Uint32 inicios[] = { 0, 100, 101, UINT32_MAX - 2999u, UINT32_MAX - 1u, UINT32_MAX };
+  const Uint32 atrasos[] = { 0, 1, 2999, 3000, 3001 };
+  int erros = 0;
+  for (size_t i = 0; i < sizeof inicios / sizeof *inicios; i++) {
+    relogio = inicios[i];
+    assert(video_tocar("https://example.invalid/audio.mp4"));
+    evento(EV_PRONTO);
+    assert(!video_pronto());
+    evento(EV_TOCANDO);
+    for (size_t j = 0; j < sizeof atrasos / sizeof *atrasos; j++) {
+      relogio = inicios[i] + atrasos[j];
+      if (video_pronto() != (atrasos[j] >= 3000)) {
+        fprintf(stderr, "prazo sem quadro incorreto em inicio=%u atraso=%u\n", inicios[i], atrasos[j]);
+        erros++;
+      }
+      assert(!video_quadro_visto());
+    }
+  }
+  assert(!erros);
+
+  // A pausa suspende a liberacao, sem reiniciar o prazo no proximo EV_TOCANDO.
+  relogio = 0;
+  assert(video_tocar("https://example.invalid/pausa.mp4"));
+  evento(EV_PRONTO);
+  evento(EV_TOCANDO);
+  relogio = 2999;
+  evento(EV_PAUSADO);
+  relogio++;
+  assert(!video_pronto());
+  evento(EV_TOCANDO);
+  assert(video_pronto() && !video_quadro_visto());
+
+  // A proxima abertura nao herda o prazo. O quadro real libera no mesmo tick.
+  assert(video_tocar("https://example.invalid/quadro.mp4"));
+  evento(EV_PRONTO);
+  evento(EV_TOCANDO);
+  assert(!video_pronto() && !video_quadro_visto());
+  evento(EV_PRIMEIRO_QUADRO);
+  assert(video_pronto() && video_quadro_visto());
+  video_parar();
+  puts("ok prazo sem quadro no tick zero, par, impar e virada, pausa e nova abertura");
+}
+
 int main(int argc, char **argv) {
   // Waiting for decoder release must not consume the live request deadline.
   canalTeste = 1; ativo = 1; sessao = 42; liveRequestDesde = 0;
@@ -417,5 +467,6 @@ int main(int argc, char **argv) {
   assert(!draining.pendente && draining.tentativa==0);
   assert(nv_ls_passo_buf_prazo(&draining,38000,raw,1,0,0,0,edge,36000)==NV_LS_AGENDOU);
   puts("ok signed live progress, same-window buffer, actual allocator bytes, freeze and stale-session guards");
+  testarPrazoSemQuadro();
   puts("video Android retomada: PASS (JNI, geracoes, fallback e limites)");
 }
