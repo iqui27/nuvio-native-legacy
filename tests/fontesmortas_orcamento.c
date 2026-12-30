@@ -1,5 +1,6 @@
 // Worker, consumidor de app.c e sondas de streams.c reais; sem rede nem telas.
 #define SDL_MAIN_HANDLED
+#define SDL_GetTicks relogioApp
 #define stream_primeira_boa teste_stream_primeira_boa
 #define stream_canal_primeira_viva teste_stream_canal_primeira_viva
 #define stream_folha_abrir teste_stream_folha_abrir
@@ -17,6 +18,10 @@
 #include "fontefalha_limites.h"
 #include "consumir-fonte.h"
 
+#ifdef NDEBUG
+#error "fontesmortas_orcamento precisa das verificacoes de assert"
+#endif
+
 // O cenário termina na entrega da URL ao player ou na folha de fontes.
 // Sem vídeo anterior, sala, IA, download local ou conserto em andamento.
 #pragma GCC diagnostic push
@@ -24,8 +29,34 @@
 int player_fonte_falhou(void) { return 0; }
 float player_posicao_seg(void) { return 0; }
 void player_registrar_erro_farol_silencioso(void) { foraDoCenario(__func__); }
+static int timeouts;
+void vtregenvio_falha(int motivo, int abriu, int erroDecoder, int trocou) {
+  assert(motivo == 2 && !abriu);
+  timeouts++;
+}
+int video_reconectando(void) { return 0; }
+int player_fonte_fora_cache(void) { return 0; }
+unsigned video_bufferando_ms(void) { return 0; }
+const char *video_erro_texto(void) { return ""; }
+const char *video_url_atual(void) { return stream_item(0)->url; }
+void video_parar(void) { foraDoCenario(__func__); }
+int tbabrir_servico(const Stream *s) { return -1; }
+int tbabrir_recuperar(const Stream *s, const char *url) { foraDoCenario(__func__); }
+void tbabrir_chave(char *out, unsigned n, const char *url, const char *hash, const char *arquivo, uint64_t bytes) {
+  foraDoCenario(__func__);
+}
+long memlog_livre_mb(void) { return 1024; }
+int memlog_pode_reabrir(long (*livre)(void), void (*aliviar)(void)) { foraDoCenario(__func__); }
+void tex_aliviar(void) {}
+void txt_aliviar(void) {}
+void assrender_aliviar(void) {}
+void memlog_devolver(void) {}
 int video_falhou(void) { return 0; }
 int video_pronto(void) { return 0; }
+int player_carregando(void) { return 1; }
+int video_fonte_tocou(void) { return 0; }
+int video_dv_ativo(void) { return 0; }
+double video_buffer_fim(void) { return 0; }
 int video_tocando(void) { return 0; }
 double video_pos(void) { return 0; }
 double video_pos_amostra(Uint64 *quando) { if (quando) *quando = 0; return 0; }
@@ -85,7 +116,11 @@ int player_aberto(void) { return 1; }
 int player_mini_ativo(void) { return 0; }
 int player_quer_sair(void) { return 0; }
 const char *player_id_canal(void) { return ""; }
-void player_definir_fonte(const char *u) { (void)u; }
+static int entregas, erros, prazos;
+void player_definir_fonte(const char *u) {
+  assert(stream_atual() == 2 && !strcmp(u, "https://exemplo.invalid/2"));
+  entregas++;
+}
 void player_definir_retomada_fonte(double seconds) { (void)seconds; }
 int addons_consulta_atual(const AddonsConsulta *query) { (void)query; return 1; }
 int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const char *tipo,
@@ -94,10 +129,18 @@ int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const
 }
 void addons_consulta_liberar(AddonsConsulta *query) { (void)query; }
 void player_definir_tentativa(int i, int n) { (void)i; (void)n; }
-void video_definir_dv(int d) { (void)d; }
-void video_definir_cabecalhos(const char *c) { (void)c; }
-void video_definir_mp4(int m) { (void)m; }
-void marco(const char *s) { (void)s; }
+static int metadados;
+void video_definir_dv(int d) { (void)d; metadados++; }
+void video_definir_cabecalhos(const char *c) { (void)c; metadados++; }
+void video_definir_mp4(int m) { (void)m; metadados++; }
+static int vencerDuranteEntrega;
+void marco(const char *s) {
+  if (vencerDuranteEntrega && !strcmp(s, "fonte escolhida")) {
+    // O registro real pode aguardar o mutex ou a gravacao do arquivo.
+    vencerDuranteEntrega = 0;
+    perfis_invalidar_token();
+  }
+}
 const char *i18n(const char *s) { return s; }
 int addons_busca_parcial(void) { return 0; }
 int debrid_recusa(char *s, unsigned n) { (void)s; (void)n; return 0; }
@@ -107,8 +150,12 @@ int debrid_aviso_expiracao(int servico, DebridStatusConta *out) { return 0; }
 int debrid_fora_de_cache(void) { return 0; }
 const char *debrid_sem_plano_frase(int m) { (void)m; return ""; }
 void player_toast_ex(const char *s, Uint32 ms, const char *i, int t) { (void)s; (void)ms; (void)i; (void)t; }
-void player_erro_fonte(void) { }
-void player_erro_fonte_motivo(const char *s, const char *d) { (void)s; (void)d; }
+void player_erro_fonte(void) { erros++; }
+void player_erro_fonte_motivo(const char *s, const char *d) {
+  (void)d;
+  erros++;
+  if (s && !strcmp(s, "A fonte não respondeu a tempo.")) prazos++;
+}
 int addons_motivo_vazio(char *s, unsigned n) { snprintf(s, n, "vazio"); return 1; }
 int ajustes_livetv_proxy(void) { return 0; }
 int proxyts_disponivel(void) { return 0; }
@@ -174,7 +221,7 @@ int stalker_resolver_sessao(const char *s, char *u, unsigned n, uint64_t sessao)
   (void)s; (void)u; (void)n; (void)sessao; return 0;
 }
 const char *sessao_usuario(void) { return "conta"; }
-int perfis_ativo(void) { return 1; }
+void sensesofa_reavaliar(void) {}
 void debrid_contexto_capturar(DebridContexto *c) { if (c) memset(c, 0, sizeof *c); }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
@@ -238,25 +285,119 @@ int fonteparalela_soltando_prio(const int *fila, int nf, int kk, FonteVerificar 
   return fonteparalela_soltando(fila, nf, kk, v, f, u, tocadas, prazoMs, soltar);
 }
 
+static void aguardarWorker(void) {
+  for (int i = 0; i < 2000 && atomic_load(&fonteJob.estado) != FJOB_DONE; i++) usleep(1000);
+  assert(atomic_load(&fonteJob.estado) == FJOB_DONE);
+}
+static void concluirWorker(void) {
+  aguardarWorker();
+  processarFonteJob();
+}
+
+static Uint32 agora = 1000;
+Uint32 relogioApp(void) { return agora; }
+
+static void trocaCurta(const char *caso) {
+  int inferior = !strcmp(caso, "inferior"), substituir = !strcmp(caso, "substituida");
+  int normal = !strncmp(caso, "normal", 6);
+  int aoRecolher = strstr(caso, "-resposta") != NULL;
+  int aoEntregar = strstr(caso, "-entrega") != NULL;
+  int noMarco = strstr(caso, "-marco") != NULL;
+  int aceitar = !inferior && !substituir && !aoRecolher && !aoEntregar && !noMarco;
+  assert(!aceitar || normal || !strcmp(caso, "equivalente"));
+  // A primeira sonda falha. No controle de prazo normal ambas são inferiores.
+  prepararOrcamento(1);
+  Stream *lista = calloc(4, sizeof *lista);
+  assert(lista);
+  for (int i = 0; i < 4; i++) {
+    lista[i] = *stream_item(i);
+    lista[i].altura = ((inferior && i == 2) || (normal && (i == 1 || i == 2))) ? 720 : 1080;
+  }
+  stream_definir_lista(lista, 4);
+  stream_definir_atual(0);
+  fonteVODAutomatica = fonteVODTentativas = 1;
+  fonteVODDesde = agora;
+  agora += 15000;
+  tentarProximaFonteVOD();
+  assert(!timeouts && !fioFonteVivo && !trocaCurtaPendente() && totalSondas() == 0);
+  if (normal) {
+    const Uint32 limites[] = {15001, 30000};
+    for (int i = 0; i < 2; i++) {
+      agora = fonteVODDesde + limites[i];
+      tentarProximaFonteVOD();
+      assert(!timeouts && !fioFonteVivo && !entregas && !folhaAberta);
+      assert(stream_atual() == 0 && totalSondas() == 0);
+    }
+  }
+  agora++;
+  tentarProximaFonteVOD();
+  assert(timeouts == 1 && trocaCurtaPendente() == !normal && fioFonteVivo);
+  aguardarWorker();
+  uint64_t identidade = perfis_identidade_geracao();
+  if (aoRecolher) perfis_invalidar_token();
+  processarFonteJob();
+  assert(!fioFonteVivo && fonteJob.resultado == 2 && fonteJob.conferidas == 2);
+  assert(totalSondas() == 2 && !entregas && stream_atual() == 0);
+  assert(stream_item(1)->conferencia == FA_RUIM && stream_item(2)->conferencia == FA_OK);
+  if (noMarco) {
+    assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
+    vencerDuranteEntrega = 1;
+    consumirFonte();
+    assert(!vencerDuranteEntrega);
+  }
+  if (aoRecolher || aoEntregar || noMarco) {
+    if (aoEntregar) {
+      assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
+      perfis_invalidar_token();
+    }
+    assert(perfis_identidade_atual(identidade) && !perfis_sessao_atual(fonteJob.sessaoPerfil));
+    consumirFonte(); processarFonteJob(); tentarProximaFonteVOD(); consumirFonte();
+    assert(!aguardandoFonte && fonteEscolhida == -1 && !trocaCurtaPendente());
+    assert(!fioFonteVivo && !fontePendenteTipo && !fonteVODAutomatica);
+    assert(erros == 1 && !folhaAberta && !entregas && !metadados && !prazos);
+    assert(stream_atual() == 0 && totalSondas() == 2 && fonteVODTentativas == (aoRecolher ? 1 : 2));
+    free(lista); stream_definir_lista(NULL, 0);
+    printf("fontesmortas: PASS (sessao vencida, %s)\n", caso);
+    return;
+  }
+  if (inferior) assert(!aguardandoFonte && fonteEscolhida == -1 && folhaAberta == 1);
+  else assert(aguardandoFonte == 2 && fonteEscolhida == 2 && trocaCurtaPendente() == !normal);
+  if (substituir) {
+    // Mesma origem, qualidade e índices. Só a geração deixou de valer.
+    stream_definir_lista(lista, 4);
+    stream_definir_atual(0);
+    assert(stream_lista_geracao() != fonteCurtaLista);
+  }
+  free(lista);
+  consumirFonte();
+  assert(!aguardandoFonte && !trocaCurtaPendente() && !fioFonteVivo && !fontePendenteTipo);
+  assert(entregas == aceitar && folhaAberta == !aceitar && erros == !aceitar && prazos == !aceitar);
+  assert(metadados == 3 * aceitar);
+  assert(fonteEscolhida == (aceitar ? 2 : -1) && stream_atual() == (aceitar ? 2 : 0));
+  assert(fonteVODTentativas == (aceitar ? 3 : 0) && totalSondas() == 2);
+  assert(stream_automatico_disponivel(3));
+  stream_definir_lista(NULL, 0);
+  printf("fontesmortas: PASS (prazo de abertura, %s)\n", caso);
+}
+
 int main(int argc, char **argv) {
-  (void)argv;
-  int sucesso = argc > 1;
   assert(!fontefalha_ativa());
+  if (argc > 1 && strcmp(argv[1], "sucesso")) { trocaCurta(argv[1]); return 0; }
+  int sucesso = argc > 1;
   prepararOrcamento(sucesso ? 2 : 3);
   // Primeira sonda falha; app.c tem duas reposicoes no mesmo orcamento.
   fonteEscolhida = stream_verificar_proxima_vod(-1, 1, NULL);
   aguardandoFonte = 2;
   consumirFonte();
   for (int rodada = 0; rodada < 3 && fioFonteVivo; rodada++) {
-    for (int i = 0; i < 2000 && atomic_load(&fonteJob.estado) != FJOB_DONE; i++) usleep(1000);
-    assert(atomic_load(&fonteJob.estado) == FJOB_DONE);
-    processarFonteJob();
+    concluirWorker();
     consumirFonte();
   }
   assert(totalSondas() == 3 && "limite total tres permitiu a quarta sonda");
   if (sucesso) {
     assert(fonteEscolhida == 2 && fonteVODTentativas == 3);
   } else assert(fonteEscolhida == -1 && "quarta candidata escolhida fora do orcamento");
+  assert(entregas == sucesso);
   assert(folhaAberta == (sucesso ? 0 : 1) && "a folha so abre, uma vez, quando nada serviu");
   assert(stream_automatico_disponivel(3));
   stream_definir_lista(NULL, 0);
