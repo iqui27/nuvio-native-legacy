@@ -465,6 +465,20 @@ class Painel(TestCase):
                                                   else r for r in entradas]))
         self.assertNotIn("30/32", painel.relogio([]))
 
+    def test_lg_inicio(self):
+        curtas, longas, sondas = (painel.ler("lg-" + nome + ".csv") for nome in ("curtas", "longas", "inicio"))
+        html = painel.lg_etapas(curtas, longas, sondas)
+        for trecho in ("2 a 7 ms", "6,436 s", "zero bytes em 18", "2,997 s", "3,044 s", "8,941 s"):
+            self.assertIn(trecho, html)
+        primeira = next(r for r in sondas if r["rodada"] == "B-Sintel-R1")
+        for campo, valor in (("qoe_parada_ms", ""), ("qoe_carga_ms", "9000"),
+                             ("sonda_bytes", "4"), ("load_completed_ms", "1"), ("qoe_estimado_ms", "2")):
+            with self.assertRaises(ValueError):
+                painel.lg_inicio(curtas, longas, [dict(r, **{campo: valor}) if r == primeira else r for r in sondas])
+        for incompletas in (sondas[:-1], sondas + [primeira]):
+            with self.assertRaises(ValueError):
+                painel.lg_inicio(curtas, longas, incompletas)
+
     def test_lg_espera(self):
         curtas, longas = painel.ler("lg-curtas.csv"), painel.ler("lg-longas.csv")
         html = painel.lg_etapas(curtas, longas)

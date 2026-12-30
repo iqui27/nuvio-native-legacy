@@ -454,7 +454,55 @@ def lg(dados):
                        + '<p class="note">“Em curso” indica que a pausa continuava no fim da observação. A e B designam as versões desta TV.</p>'))
 
 
-def lg_etapas(curtas, longas):
+def lg_inicio(curtas, longas, sondas):
+    if not sondas:
+        return ""
+    registros = curtas + [r for r in longas if r["resultado"] in ("video_4K", "video_1080p")]
+    por_id = {r["rodada"]: r for r in registros}
+    if len(por_id) != len(registros) or Counter(r["rodada"] for r in sondas) != Counter(por_id.keys()):
+        raise ValueError("Correspondência incompleta ou repetida entre os dois registros da LG")
+    linhas = []
+    iniciais, quadros = [], []
+    for s in sondas:
+        r = por_id[s["rodada"]]
+        if (s["sonda_bytes"] != "0" or s["tamanho_sonda"] != "-1"
+                or s["load_completed_ms"] != r["carga_ms"]):
+            raise ValueError("Resultado de sonda ou duração de carga divergente na LG")
+        if r["versao"] == "A":
+            if any(v for k, v in s.items() if k.startswith("qoe_")):
+                raise ValueError("A referência LG não tem a instrumentação da candidata")
+            continue
+        inicio, quadro, parada = (valor(s, "qoe_" + k + "_ms") for k in ("carga", "quadro", "parada"))
+        if (s["qoe_pedido_ms"] != "0" or inicio is None or quadro is None or inicio >= quadro
+                or s["qoe_estimado_ms"] != s["qoe_quadro_ms"] or (parada is not None and parada < quadro)
+                or (valor(s, "qoe_preparo_ms") is not None) != (r["rota"] == "ficha preparada")):
+            raise ValueError("Marcos da abertura LG incompatíveis")
+        if r.get("etapa") != "repeticao":
+            if s["qoe_estavel_ms"] != r["evento_estavel_ms"]:
+                raise ValueError("Estabilidade da LG divergente na sessão longa")
+            continue
+        if (parada is not None) != ((valor(r, "segunda_espera_ms") or 0) > 0 or r["segunda_espera_censurada"] == "1"):
+            raise ValueError("Pausa divergente nos registros da LG")
+        iniciais.append(inicio)
+        quadros.append(quadro)
+        linhas.append((r["rodada"].replace("-Sintel-", "-"), f"{inicio:g} ms",
+                       seg(valor(s, "load_completed_ms")), seg(quadro),
+                       seg(parada - quadro) if parada is not None else "Não registrada"))
+    if not iniciais:
+        return ""
+    return (f'<p>Na candidata B, o pedido interno iniciou a carga em '
+            f'<strong>{min(iniciais):g} a {max(iniciais):g} ms</strong> nos {len(iniciais)} '
+            f'casos curtos. O aviso de imagem estimada chegou em {seg(median(quadros))} na mediana. '
+            f'A sonda inicial registrou zero bytes em {len(sondas)} aberturas de Sintel, incluindo as longas.</p>'
+            + tabela("Eventos de B · o primeiro sinal de vídeo ainda não comprova a cena",
+                     ["Rodada", "Pedido até carga", "Duração da carga interna", "Pedido até imagem estimada",
+                      "Estimativa até a nova pausa"], linhas)
+            + '<p class="note">O início da carga marca a entrega ao caminho de reprodução. A duração interna '
+              'inclui a sonda e termina em loadCompleted. O serviço pode aceitar o pedido muito antes de completar '
+              'a carga. A imagem estimada e o marcador de avanço do player usam critérios diferentes.</p>')
+
+
+def lg_etapas(curtas, longas, sondas=()):
     """Mantém os três relógios separados e contabiliza esperas em curso."""
     if not curtas and not longas:
         return ""
@@ -500,7 +548,8 @@ def lg_etapas(curtas, longas):
             'a posição somada à reserva apontou para o segundo 3 do filme. Os dados vêm do último '
             'limite informado pelo player e têm precisão de décimos de segundo.</p>'
             + detalhes("Ver onde a LG esperou e como avançou nas sessões longas",
-                       tabela("Medianas dos relógios internos da abertura por Continuar",
+                       lg_inicio(curtas, longas, sondas)
+                       + tabela("Medianas dos relógios internos da abertura por Continuar",
                               ["Versão", "Casos", "Até pronto", "Pronto até tocar", "Tocar até marcador",
                                "Até marcador"], fases)
                        + '<p class="note">Calculamos os intervalos por tentativa. A soma das medianas pode '
@@ -1395,7 +1444,7 @@ def gerar():
 <div class="heading"><h2 id="lg-titulo">LG C9 com webOS</h2><span>4K · Botão Continuar</span></div>
 <p>As capturas delimitam quando o crédito inicial ficou legível sobre as montanhas. A abertura escura e as pausas até esse momento entram no tempo. A reprodução começou perto do início do filme.</p>
 {webos}
-{lg_etapas(ler("lg-curtas.csv"), ler("lg-longas.csv"))}
+{lg_etapas(ler("lg-curtas.csv"), ler("lg-longas.csv"), ler("lg-inicio.csv"))}
 </section>
 <section id="tizen" aria-labelledby="tizen-titulo">
 <div class="kicker">Emulador no Windows · TPK nativo</div>
