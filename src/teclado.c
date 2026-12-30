@@ -1133,6 +1133,7 @@ static int barraPadrao(void) {
 // a pessoa estava da ultima vez (campo na primeira).
 static void entrarBarra(int alvo) {
   if (!temBarra()) return;
+  fraseFoco = -1;
   if (fileira >= 0) { voltaF = fileira; voltaC = coluna; }
   if (alvo < 0 || !barraValida(alvo)) alvo = barraValida(barraAntes) ? barraAntes : barraPadrao();
   fileira = -1; coluna = alvo;
@@ -1159,6 +1160,7 @@ static void focarTecla(int f, int c) {
   if (fileira < 0) barraAntes = coluna;
   else if (!ehChar(f) && ehChar(fileira)) colunaAntes = coluna;
   fileira = f; coluna = c;
+  fraseFoco = -1;
   eixoGrade = -1.0f;
 }
 
