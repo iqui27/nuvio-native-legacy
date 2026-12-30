@@ -143,6 +143,9 @@ int player_pediu_pessoa(long *tmdb, const char **nome, const char **foto);   // 
 int player_pediu_marcar_cena(void);   // tecla de marcar cena (cenas.h); zera ao ler
 // Troca pelo caminho VOD existente: 1 = OK no aviso, 2 = salto automatico.
 int player_pediu_proxima_fonte(void);
+// A contagem do aviso de duracao venceu e nao ha outra fonte: o aviso volta,
+// sem contagem, com o OK que abre Fontes.
+void player_duracao_sem_alternativa(void);
 // A explicacao da espera na ilha do player (inicio.h, #202): texto ja traduzido
 // por quadro, "" = nada. O OK no cartao de abertura com texto pede Ajustes >
 // Fontes e addons > Escolha da fonte; o app.c consome com este.

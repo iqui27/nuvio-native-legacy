@@ -4071,6 +4071,19 @@ static GCanal *canalDeBaseTrocada(const char *id, const char *nome, const char *
   return n == 1 ? um : NULL;
 }
 
+// A base guardada morreu e a lista que diria a nova ainda nao chegou: abrir
+// agora so tentaria o endereco morto. `comecar` dispara a carga, como o
+// primeiro CH+. Portais e M3U nao dependem da base; sem add-ons lidos nao da
+// para dizer que ela morreu.
+int guia_canal_espera_lista(const char *id, const char *nome, const char *base, int comecar) {
+  if (!id || !*id || !base || !*base || addons_n() < 1 || baseConhecida(base) ||
+      stalker_e_id(id) || xtream_e_id(id) || guia_e_m3u(id) || m3u_e_id(id) ||
+      !strncmp(id, "g5live:", 7) || canalDeBaseTrocada(id, nome, base)) return 0;
+  if (comecar && estado != G_PRONTO) guia_carregar();
+  if (canalDeBaseTrocada(id, nome, base)) return 0;
+  return estado == G_BAIXANDO || (estado == G_PARADO && (fioVivo || recarregarPend)) ? 1 : -1;
+}
+
 // O CANAL DE UM LEMBRETE, para o "Assistir" do cartao: o CatItem do guia
 // quando a lista ja esta carregada; senao so a identidade guardada.
 int guia_item_do_canal(const char *id, const char *nome, const char *base, CatItem *it) {

@@ -6010,9 +6010,49 @@ static void validarEntregaVOD(void) {
   confirmarTrocaCurta();
 }
 
+// Travada por muito tempo é falha real e desce de qualidade como as outras.
+// Sem nenhuma rota restante o filme fica como está, sem cartão de erro. A
+// negativa vale por um segundo: a tela pergunta a cada quadro.
+static int travadaTemProxima(void) {
+  static Uint32 negou;
+  static unsigned negouLista;
+  Uint32 agora = SDL_GetTicks();
+  if (!fonteFalha) return 1;
+  if (negou && negouLista == fonteFalhaLista && agora - negou < 1000u) return 0;
+  int tem = stream_falha_tem_proxima(fonteFalha, fonteFalhaLista);
+  negou = tem ? 0 : agora ? agora : 1;
+  negouLista = fonteFalhaLista;
+  return tem;
+}
+// 1 = trocar, 0 = nada a fazer, -1 = o buffer ainda anda, espera por ele.
+// Antes de a fonte abrir quem decide e aberturaVencida: Android e TPK contam o
+// primeiro buffer como travada, e um 4K que leva 50 s para abrir seria
+// descartado. Parado pela pessoa nao conta; ao voltar, o prazo recomeca.
+static int travadaPedeTroca(void) {
+  static Uint32 pausou;
+  Uint32 agora = SDL_GetTicks();
+  int abriu = video_fonte_tocou() || !player_carregando();
+#ifdef NV_ANDROID
+  abriu |= video_quadro_visto();
+#endif
+  if (player_pausa_pessoa()) { pausou = agora ? agora : 1; return 0; }
+  if (!video_bufferando_ms()) pausou = 0;
+  if (video_bufferando_ms() <= VOD_FONTE_BUFFER_MS || !abriu ||
+      (pausou && agora - pausou <= VOD_FONTE_BUFFER_MS)) return 0;
+#ifdef NV_ANDROID
+  // Segura a troca so enquanto o fim do buffer ANDA (bufavanco.h), por fonte.
+  // Para VOD no Android, a borda vem de VideoStats.bufferSeg.
+  { static BufAvanco av; VideoStats vs;
+    video_estatisticas(&vs);
+    if (bufavanco_segura(&av, fonteVODDesde, video_bufferando_ms(), agora,
+                         bufavanco_borda(video_pos(), vs.bufferSeg))) return fonteFalha ? 0 : -1;
+  }
+#endif
+  return travadaTemProxima();
+}
 static void tentarProximaFonteVOD(void) {
   Uint32 desde;
-  int atual, motivo = 0;
+  int atual, travada, motivo = 0;
   if (!fonteVODAutomatica || player_id_canal()[0] || !player_aberto() ||
       player_quer_sair() || aguardandoFonte != 0 || !fonteVODDesde || tbRec.fase) return;
   // As partes cuidam do proprio arquivo (prazo, link novo, erro): trocar de
@@ -6062,18 +6102,8 @@ static void tentarProximaFonteVOD(void) {
   // A conta de conexão única só pode iniciar a reserva depois da parada
   // da origem. O prazo comum e os erros reais continuam ativos.
   else if ((!limitada || desde > INICIO_ABRE_COM_DADO_MS) && aberturaVencida(desde)) motivo = 2;
-  else if (!fonteFalha && video_bufferando_ms() > VOD_FONTE_BUFFER_MS) {
-#ifdef NV_ANDROID
-    // Segura a troca so enquanto o fim do buffer ANDA (bufavanco.h), por fonte.
-    // Para VOD no Android, a borda vem de VideoStats.bufferSeg.
-    { static BufAvanco av; VideoStats vs;
-      video_estatisticas(&vs);
-      if (bufavanco_segura(&av, fonteVODDesde, video_bufferando_ms(), SDL_GetTicks(),
-                           bufavanco_borda(video_pos(), vs.bufferSeg))) return;
-    }
-#endif
-    motivo = 3;
-  }
+  else if ((travada = travadaPedeTroca()) > 0) motivo = 3;
+  else if (travada < 0) return;
 #ifdef NV_ANDROID
   // Playback StreamFit: this source cannot keep up while playing (slow
   // download vs declared bitrate, or rebuffers). Same path as the stall, but
@@ -6186,6 +6216,46 @@ static void tentarProximaFonteVOD(void) {
   printf("[fonte] automatico VOD descartou %d; verificando proxima (%d/%d)\n",
          atual, fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
   marco("fonte VOD travou; tentando proxima");
+}
+
+static void atenderPedidoProximaFonte(void) {
+  // Mesmo resolver/ranking da troca VOD. A trava de UMA vez mora no player;
+  // sem candidata, conserva o video e o aviso (o OK abre a folha existente).
+  if (!player_aberto() || player_quer_sair() || player_id_canal()[0] || aguardandoFonte != 0) return;
+  int pedido = player_pediu_proxima_fonte();
+  // O pulo AUTOMATICO obedece "Outra fonte se falhar" (Ajustes): esgotadas
+  // as tentativas da reproducao, o que sobra e o aviso na tela — o OK do
+  // usuario (pedido 1) continua abrindo a folha de fontes.
+  // Outra obra no lugar do titulo e falha da fonte: uma qualidade menor do
+  // titulo certo serve. Sem nenhuma, o aviso volta depois da contagem.
+  if (pedido == 2 && !(fonteFalha ? stream_falha_tem_proxima(fonteFalha, fonteFalhaLista)
+                                  : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
+                                    stream_proxima_vod(stream_atual()) >= 0)) {
+    player_duracao_sem_alternativa();
+    pedido = 0;
+  }
+  if (pedido == 2 && fonteFalha) {
+    printf("[fonte] failover: fonte %d parece outra obra; verificando rota seguinte\n", stream_atual());
+    player_voltar_a_esperar();
+    if (pedirProximaFonteVOD(stream_atual(), 0))
+      player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
+    pedido = 0;
+  }
+  if (pedido && fonteFalha) {
+    // O pedido explicito abre Fontes e nao gasta a politica de failover.
+    nomeParaFolha(); stream_folha_abrir();
+  } else if (pedido) {
+    int atual = stream_atual();
+    if (atual >= 0) stream_automatico_excluir(atual);
+    if (stream_proxima_vod(atual) >= 0) {
+      printf("[fonte] duracao: descartou %d; tentando proxima (%s)\n",
+             atual, pedido == 2 ? "automatico" : "OK");
+      player_voltar_a_esperar();
+      (void)pedirProximaFonteVOD(atual, 0);
+    } else if (pedido == 1) {
+      nomeParaFolha(); stream_folha_abrir();
+    }
+  }
 }
 
 // TOCAR UM CANAL, direto — o "OK assiste" do guia e o zap do CH+/-.
@@ -7507,6 +7577,52 @@ static void abrirPessoa(const SpotPedido *pp) {
     } }
 }
 // O que a pessoa escolheu no Spotlight, ja com a caixa fechada.
+// CANAL GUARDADO (lembrete, busca, ultimo canal) cujo add-on mudou de endereco
+// enquanto o guia nao tinha lista: espera a lista dizer a base nova. Vale para
+// a tela em que foi pedido; sair dela, trocar de canal ou de perfil cancela.
+#define CANAL_ESPERA_MS 12000u
+static struct {
+  int ativo, tela, ficha, player;
+  Uint32 desde;
+  uint64_t sessao;
+  char id[80], nome[140], base[NV_ADDON_URL_MAX], noAr[80];
+} canalEspera;
+// 1 = `it` pronto para tocar, 0 = nao existe, -1 = esperando a lista.
+static int canalGuardado(const char *id, const char *nome, const char *base, CatItem *it) {
+  canalEspera.ativo = 0;
+  int espera = guia_canal_espera_lista(id, nome, base, 1);
+  if (espera < 0) { glem_aviso_curto(i18n("Indisponível agora")); return 0; }
+  if (!espera) return guia_item_do_canal(id, nome, base, it);
+  canalEspera.ativo = 1;
+  canalEspera.tela = tela;
+  canalEspera.ficha = detail_aberto();
+  canalEspera.player = player_aberto();
+  canalEspera.desde = SDL_GetTicks();
+  canalEspera.sessao = nv_perfil_sessao_ler();
+  snprintf(canalEspera.id, sizeof canalEspera.id, "%s", id);
+  snprintf(canalEspera.nome, sizeof canalEspera.nome, "%s", nome ? nome : "");
+  snprintf(canalEspera.base, sizeof canalEspera.base, "%s", base);
+  snprintf(canalEspera.noAr, sizeof canalEspera.noAr, "%s", player_id_canal());
+  glem_aviso_curto(i18n("Carregando canais…"));
+  return -1;
+}
+static void canalEsperaPasso(Uint32 agora) {
+  CatItem it;
+  if (!canalEspera.ativo) return;
+  if (canalEspera.tela != tela || canalEspera.ficha != detail_aberto() ||
+      canalEspera.player != player_aberto() || strcmp(canalEspera.noAr, player_id_canal()) ||
+      !nv_perfil_sessao_atual(canalEspera.sessao)) { canalEspera.ativo = 0; return; }
+  if (aguardandoFonte == 2) return;
+  int espera = guia_canal_espera_lista(canalEspera.id, canalEspera.nome, canalEspera.base, 0);
+  if (espera > 0 && (Sint32)(agora - canalEspera.desde) < (Sint32)CANAL_ESPERA_MS) return;
+  canalEspera.ativo = 0;
+  if (!espera && guia_item_do_canal(canalEspera.id, canalEspera.nome, canalEspera.base, &it) &&
+      appLiveTvPermitida() && g5ui_check_channel(&it)) {
+    if (player_mini_ativo()) player_fechar_mini();
+    tocarCanal(&it);
+  } else glem_aviso_curto(i18n("Indisponível agora"));
+}
+
 static void spotAbrirPedido(SpotPedido p) {
   switch (p.tipo) {
     case SPOT_TITULO:
@@ -7541,7 +7657,7 @@ static void spotAbrirPedido(SpotPedido p) {
       break;
     case SPOT_CANAL: {
       CatItem it;
-      if (aguardandoFonte != 2 && guia_item_do_canal(p.id, p.nome, p.base, &it)) tocarCanal(&it);
+      if (aguardandoFonte != 2 && canalGuardado(p.id, p.nome, p.base, &it) > 0) tocarCanal(&it);
       break; }
     default: break;
   }
@@ -14017,35 +14133,7 @@ void app_atualizar(float dt, Uint32 agora) {
       ajustes_abrir_fileiras(); trocarTela(TELA_AJUSTES);
     }
   }
-  // Mesmo resolver/ranking da troca VOD. A trava de UMA vez mora no player;
-  // sem candidata, conserva o video e o aviso (o OK abre a folha existente).
-  if (player_aberto() && !player_quer_sair() &&
-      !player_id_canal()[0] && aguardandoFonte == 0) {
-    int pedido = player_pediu_proxima_fonte();
-    // O pulo AUTOMATICO obedece "Outra fonte se falhar" (Ajustes): esgotadas
-    // as tentativas da reproducao, o que sobra e o aviso na tela — o OK do
-    // usuario (pedido 1) continua abrindo a folha de fontes.
-    if (pedido == 2 && (fonteFalha || fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS))
-      pedido = 0;
-    // O filme ainda toca: sem outra que mantenha a qualidade, fica como esta.
-    if (pedido == 2 && !stream_proxima_mesma(stream_atual())) pedido = 0;
-    if (pedido && fonteFalha) {
-      // O pedido explicito abre Fontes; um aviso de duracao nao e erro de
-      // playback nem timeout e nao pode gastar a politica de failover.
-      nomeParaFolha(); stream_folha_abrir();
-    } else if (pedido) {
-      int atual = stream_atual();
-      if (atual >= 0) stream_automatico_excluir(atual);
-      if (stream_proxima_vod(atual) >= 0) {
-        printf("[fonte] duracao: descartou %d; tentando proxima (%s)\n",
-               atual, pedido == 2 ? "automatico" : "OK");
-        player_voltar_a_esperar();
-        (void)pedirProximaFonteVOD(atual, 0);
-      } else if (pedido == 1) {
-        nomeParaFolha(); stream_folha_abrir();
-      }
-    }
-  }
+  atenderPedidoProximaFonte();
   renovarVodInterrompido();
   vigiarTbRecuperar();
   tentarProximaFonteVOD();
@@ -14240,6 +14328,7 @@ void app_atualizar(float dt, Uint32 agora) {
       (tela != TELA_GUIA || !guia_aberta()))
     player_fechar_mini();
 
+  canalEsperaPasso(agora);
   // CH+/- COM CANAL NO AR: zap na ordem do guia (`dir` e o deslocamento que o
   // debounce do player somou, nao so +1/-1). A lista pode ainda nao ter
   // sido carregada (guia nunca aberto nesta sessao): a primeira tecla dispara
@@ -14296,7 +14385,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // vez da sessao, o canal anterior vem do que o perfil guardou. Espera como o zap.
   if (aguardandoFonte != 2 && player_pediu_ultimo() && player_aberto()) {
     CatItem it;
-    if (ultCanalId[0] ? guia_item_do_canal(ultCanalId, ultCanalNome, ultCanalBase, &it)
+    if (ultCanalId[0] ? canalGuardado(ultCanalId, ultCanalNome, ultCanalBase, &it) > 0
                       : guia_canal_anterior(player_id_canal(), &it)) {
       printf("[livetv] ultimo canal\n"); fflush(stdout);
       tocarCanal(&it);
@@ -14719,8 +14808,9 @@ void app_atualizar(float dt, Uint32 agora) {
       // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
       if (!adiar && aguardandoFonte != 2 &&
           glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome, lbase, sizeof lbase)) {
-        if (guia_item_do_canal(lid, lnome, lbase, &it) && appLiveTvPermitida() &&
-            g5ui_check_channel(&it)) {
+        int r = canalGuardado(lid, lnome, lbase, &it);
+        if (r < 0) { /* canalEsperaPasso abre quando a lista chegar */ }
+        else if (r && appLiveTvPermitida() && g5ui_check_channel(&it)) {
           if (player_mini_ativo()) player_fechar_mini();
           tocarCanal(&it);
         } else {

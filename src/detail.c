@@ -486,7 +486,8 @@ static int  amigosDoTitulo(AmigosTitulo *t) {
 static void ultimoEpisodio(int *t, int *e);
 // Os pedidos comuns da ficha usam 1. A origem da retomada vive no proprio
 // pedido e expira junto com ele ao consumir, cancelar ou abrir outra obra.
-enum { PED_PLAY = 1, PED_RETOMAR_PRIMARIO, PED_RETOMAR_CONFIRMADO };
+// O 2 fica livre: e o "tocar da fala" da ficha em cinemab.inc, gravado como numero.
+enum { PED_PLAY = 1, PED_RETOMAR_PRIMARIO = 3, PED_RETOMAR_CONFIRMADO };
 static int  pedReproduzir = 0, pedReproduzirExterno = 0, pedMarcar = 0, pedFontes = 0;
 // Marcar como ASSISTIDO. Separado de pedMarcar, que e "adicionar a lista".
 static int  pedAssistido = 0;

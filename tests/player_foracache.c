@@ -15,6 +15,7 @@ static int durFonteEsperadaOk, durFonteManter, tentativaN = 1, comVideo = 1;
 static unsigned durFonteEsperadaVer, durFonteEsperadaRev, durFonteAcaoAte, toastAte;
 static unsigned durFonteSkipEm, loadEm;
 static double durFonteEsperadaCache, expected = 2580;
+static char durFonteAviso[320];
 static int kept, parts, stopped, failed, requested, reconnecting;
 static int fonteVODAutomatica = 1, aguardandoFonte, fonteVODTentativas;
 static unsigned fonteVODDesde = 1, fonteFalhaLista;

@@ -512,6 +512,10 @@ static int proximaDaLista(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int
     }
   }
   int estado = proximaDoDegrau(s, c, n, completa, r, NULL, s->inicio);
+  // Antes de descer ou desistir, a mesma qualidade nos serviços anteriores ao
+  // que tocou, haja ou não uma linha menor na lista.
+  if (estado == FONTEFALHA_FIM && s->inicio)
+    estado = proximaDoDegrau(s, c, n, completa, r, NULL, 0);
   const FonteFalhaCandidata *degrau = NULL;
   while (estado == FONTEFALHA_FIM) {
     const FonteFalhaCandidata *seguinte = NULL;
@@ -520,11 +524,6 @@ static int proximaDaLista(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int
       if (!seguinte || degrauAntes(&c[i], seguinte)) seguinte = &c[i];
     }
     if (!seguinte) break;
-    // Antes de descer, a mesma qualidade nos serviços anteriores ao que tocou.
-    if (!degrau && s->inicio) {
-      estado = proximaDoDegrau(s, c, n, completa, r, NULL, 0);
-      if (estado != FONTEFALHA_FIM) break;
-    }
     degrau = seguinte;
     estado = proximaDoDegrau(s, c, n, completa, r, degrau, 0);
   }

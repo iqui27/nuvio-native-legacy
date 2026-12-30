@@ -70,6 +70,10 @@ const char *player_id_canal(void) { return ""; }
 const char *player_tipo_canal(void) { return ""; }
 int player_carregando(void) { return carregando; }
 int player_fonte_falhou(void) { return playerFalhou; }
+static int pausado, pedidoDuracao, semAlternativa, bit4k;
+int player_pausa_pessoa(void) { return pausado; }
+int player_pediu_proxima_fonte(void) { int p = pedidoDuracao; pedidoDuracao = 0; return p; }
+void player_duracao_sem_alternativa(void) { semAlternativa++; }
 PlrRecuperacao player_recuperacao_automatica(void) {
   plr_recuperacao_esperar(&esperaTV, agora, bufferMs);
   return esperaTV;
@@ -140,7 +144,7 @@ void marco(const char *s) {
     perfis_invalidar_token();
   }
 }
-uint64_t badges_bit(const char *s) { (void)s; return 0; }
+uint64_t badges_bit(const char *s) { return bit4k && !strcmp(s, "r-4k"); }
 int player_indice(void) { return 0; }
 void player_episodio_atual(int *t, int *e) { *t = *e = 0; }
 #ifndef I613_APP
@@ -331,6 +335,7 @@ void player_inicio_falha(void) {
 }
 static void resetar(void) {
   poucaMemoria = semResposta = conexaoUnica = 0;
+  pausado = pedidoDuracao = semAlternativa = bit4k = 0;
   falhasAntesDeParar = 0;
   assert(!worker && !fioFonteVivo);
   errosGenericos = vencerAoCapturar = vencerAoAplicar = vencerAoConferir = 0;
@@ -415,7 +420,7 @@ static void prazoDeAbertura(void) {
 static void sinaisQueNaoTrocamFonte(void) {
   for (int caso = 0; caso < 6; caso++) {
     resetar();
-    if (caso == 0) bufferMs = 120000;                 // mid-play stall/buffer
+    if (caso == 0) { bufferMs = 120000; rotasRestantes = 0; } // travado e sem outra rota
     if (caso == 1) { falhou = 1; reconectando = 1; } // same-URL recovery owns error
     if (caso == 2) { falhou = 1; sair = 1; }         // explicit Back/Stop
     if (caso == 3) { falhou = 1; aberto = 0; }       // player already closed
@@ -426,6 +431,60 @@ static void sinaisQueNaoTrocamFonte(void) {
     assert(!falhasAntesDeParar);
     assert(fontefalha_tentativas(fonteFalha) == 1 && !mortas && !irmas && !legadas);
   }
+}
+// Travada além do prazo é falha real: segue para a rota seguinte, que pode ter
+// qualidade menor. Antes do prazo, nada muda.
+static void travadaLongaTrocaFonte(void) {
+  resetar(); rotasRestantes = 1; posicao = 90.0; guardarPosicaoFonteFalha();
+  agora += 1000;   // a negativa do cenário anterior vale por um segundo
+  bufferMs = VOD_FONTE_BUFFER_MS;
+  tentarProximaFonteVOD(); assert(!worker && !paradas);
+  bufferMs++;
+  tentarProximaFonteVOD();
+  assert(worker && paradas == 1 && retomadas == 1 && retomada == 90.0);
+  assert(fonteJob.tipo == FJOB_FALHA && !mortas && !irmas && !legadas);
+  bufferMs = 0; concluirWorker(); processarFonteJob();
+  assert(fonteEscolhida == 1 && aplicacoes == 1);
+  // Sem rota o filme continua na mesma fonte e a lista é relida uma vez por segundo.
+  resetar(); rotasRestantes = consultasRota = 0; bufferMs = 120000; agora = 50000;
+  for (int quadro = 0; quadro < 120; quadro++, agora += 16) tentarProximaFonteVOD();
+  assert(!worker && !paradas && consultasRota == 2);
+  rotasRestantes = 1; agora += 1000;
+  tentarProximaFonteVOD(); assert(worker && paradas == 1);
+  bufferMs = 0; concluirWorker(); processarFonteJob();
+}
+// Android e TPK contam o primeiro buffer como travada: antes de a fonte abrir
+// vale o prazo de abertura, 60 s num 4K.
+static void primeiroBufferNaoEncurtaAbertura(void) {
+  resetar(); rotasRestantes = 1; bit4k = 1; fontes[0].badges = 1;
+  carregando = 1; pronto = 0; agora = fonteVODDesde + 50000; bufferMs = 50000;
+  tentarProximaFonteVOD(); assert(!worker && !paradas);
+  agora = fonteVODDesde + 60001; bufferMs = 60001;
+  tentarProximaFonteVOD(); assert(worker && paradas == 1);
+  bufferMs = 0; concluirWorker(); processarFonteJob();
+}
+// Pausar para o buffer encher não troca a fonte; ao voltar o prazo recomeça.
+static void pausaNaoTrocaFonte(void) {
+  resetar(); rotasRestantes = 1; agora = 200000; bufferMs = 10000; pausado = 1;
+  for (int s = 0; s < 120; s++, agora += 1000, bufferMs += 1000) tentarProximaFonteVOD();
+  pausado = 0;
+  for (int s = 0; s < 30; s++, agora += 1000, bufferMs += 1000) tentarProximaFonteVOD();
+  assert(!worker && !paradas);
+  agora += 1000; tentarProximaFonteVOD(); assert(worker && paradas == 1);
+  bufferMs = 0; concluirWorker(); processarFonteJob();
+}
+// Fim da contagem do aviso de duração: segue para a rota restante; sem rota o
+// filme continua e o aviso volta.
+static void outraObraTrocaFonte(void) {
+  resetar(); rotasRestantes = 0; pedidoDuracao = 2;
+  atenderPedidoProximaFonte();
+  assert(semAlternativa == 1 && !worker && !paradas && !legadas);
+  rotasRestantes = 1; pedidoDuracao = 2;
+  atenderPedidoProximaFonte();
+  assert(semAlternativa == 1 && worker && paradas == 1 && fonteJob.tipo == FJOB_FALHA);
+  assert(tentativaN == 2 && !mortas && !legadas);
+  concluirWorker(); processarFonteJob();
+  assert(fonteEscolhida == 1 && aplicacoes == 1);
 }
 static void respostaObsoletaNaoGastaSessaoAtual(void) {
   for (int caso = 0; caso < 5; caso++) {
@@ -1129,7 +1188,9 @@ int main(int argc, char **argv) {
   cancelarTrocaComum();
   erroRetomaAntesDeParar(); ultimoQuadroSobreviveAoBackendZerado(); seekParaInicioRetomaZero();
   amostrasInvalidasNaoSubstituemQuadro(); prazoDeAbertura();
-  sinaisQueNaoTrocamFonte(); respostaObsoletaNaoGastaSessaoAtual();
+  sinaisQueNaoTrocamFonte();
+  travadaLongaTrocaFonte(); primeiroBufferNaoEncurtaAbertura(); pausaNaoTrocaFonte();
+  outraObraTrocaFonte(); respostaObsoletaNaoGastaSessaoAtual();
   cancelarNaoPublicaWorker();
   pedidoNovoEsperaSlotSemHerdarOrcamento(0); pedidoNovoEsperaSlotSemHerdarOrcamento(1);
   listaParcialPreservaEspera(); escolhaManualContaPrimeiroLink();

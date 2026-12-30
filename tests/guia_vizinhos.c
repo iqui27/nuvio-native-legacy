@@ -15,6 +15,13 @@ int g5ui_check_channel(const CatItem *it) { return it && it->imdb[0]; }
 static FontecachePermite validar;
 static FontecacheCanal recebido[3];
 
+// guia_carregar entra na ligação por guia_canal_espera_lista, mas o teste só
+// consulta: `comecar` fica em zero.
+int stalker_e_id(const char *id) { return !strncmp(id, "stalker:", 8); }
+int m3u_e_id(const char *id) { (void)id; return 0; }
+void epg_iniciar(void) { abort(); }
+PtvPlataforma ptv_plataforma(void) { abort(); }
+void tex_orcamento_info(int *a, long *b, int *c, int *d) { (void)a; (void)b; (void)c; (void)d; abort(); }
 int ajustes_livetv_agrupar(void) { return 0; }
 int g5ui_channel_hidden(const char *id, const char *nome, const char *grupo, const char *base) {
   (void)id; (void)nome; (void)grupo; (void)base;
@@ -133,6 +140,21 @@ int main(int argc, char **argv) {
   canais[3].base = longaA;
   assert(!guia_item_do_canal("delta", "delta", base, &it));
   canais[3].base = base;
+  // Guia ainda sem lista e base morta: espera a lista, em vez de abrir o
+  // endereço que não existe. Com a base viva ou com a lista pronta, não espera.
+  const char *morta = "https://addon-antigo.invalid";
+  int prontos = nCanais;
+  assert(!guia_canal_espera_lista("delta", "delta", morta, 0));
+  nCanais = 0; estado = G_BAIXANDO;
+  assert(guia_canal_espera_lista("delta", "delta", morta, 0) == 1);
+  assert(!guia_canal_espera_lista("delta", "delta", base, 0));
+  assert(!guia_canal_espera_lista("delta", "delta", "", 0));
+  // A lista falhou ou não traz o canal: abrir pediria ao endereço morto.
+  estado = G_FALHOU; assert(guia_canal_espera_lista("delta", "delta", morta, 0) == -1);
+  nCanais = prontos; estado = G_BAIXANDO;
+  assert(!guia_canal_espera_lista("delta", "delta", morta, 0));
+  estado = G_PRONTO;
+  assert(guia_canal_espera_lista("ausente", "ausente", morta, 0) == -1);
   mini = 0;
   pedirCanal(&canais[1]);
   assert(guia_item_do_canal(tocando, "", longaA, &it));

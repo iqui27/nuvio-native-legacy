@@ -931,6 +931,41 @@ static void verificar_descida_no_teto(void) {
   ling_local_audio("");
 }
 
+// Dentro da qualidade máxima, a 2160p HDR não é "sem perda" para uma 1080p HDR:
+// a 1080p SDR vem antes. Sem ela a 2160p ainda serve, por último.
+static void verificar_teto_antes_da_faixa(void) {
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  ling_local_audio("*");
+  for (int teto = 0; teto <= 1; teto++) for (int so = 0; so <= 1; so++) {
+    Stream l[] = {
+      mkDireta("1080p HDR", "https://cdn.invalid/origem.mkv", 1080, 4000, 0),
+      mkDireta("2160p HDR", "https://cdn.invalid/2160.mkv", 2160, 9000, 0),
+      mkDireta("1080p SDR", "https://cdn.invalid/1080.mkv", 1080, 3000, 0)
+    };
+    int idx = -1, serv = -1, esperada = teto && !so ? 2 : 1;
+    char url[NV_MEDIA_URL_MAX];
+    qualidadeCfg = teto ? "1080p" : "Automatica";
+    stream_definir_lista(l, so ? 2 : 3);
+    stream_definir_atual(0);
+    unsigned ger = stream_lista_geracao();
+    assert(stream_proxima_vod(0) == esperada);
+    // Com o filme andando, passar do limite não conta como manter.
+    assert(stream_proxima_mesma(0) == !teto);
+    assert(!teto || !stream_troca_sem_perda(ger, 0, 1));
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+    assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+    assert(stream_falha_proxima_mesma(s, ger) == !teto);
+    assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+    assert(idx == esperada);
+    fontefalha_sessao_liberar(s);
+    // Quem já toca acima do limite não perde nada com outra igual.
+    stream_definir_atual(1);
+    assert(stream_proxima_vod(1) >= 0);
+  }
+  qualidadeCfg = "Automatica";
+  ling_local_audio("");
+}
+
 static void verificar_renovacao(void) {
   Stream velha = mkDireta("Extended HDR", "https://cdn.invalid/antiga", 2160, 3000, 0), nova;
   strcpy(velha.arquivo, "movie.mkv");
@@ -1007,6 +1042,7 @@ int main(int argc, char **argv) {
   verificar_audio_continuo();
   verificar_arquivo_no_pacote();
   verificar_descida_no_teto();
+  verificar_teto_antes_da_faixa();
   verificar_rede_lenta_depois_de_descer();
   verificar_renovacao();
   stream_definir_lista(NULL, 0);

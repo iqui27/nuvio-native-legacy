@@ -248,6 +248,9 @@ static void manual_success(void) {
   assert(fontefalha_tentativas(s) == 1);
   attempt(s, c, 4, 1, 2, 102); assert(fontefalha_url_registrar(s, "https://video.invalid/pm"));
   attempt(s, c, 4, 1, 3, 101); assert(fontefalha_url_registrar(s, "https://video.invalid/ad"));
+  // Só depois de esgotar os seguintes ela volta ao primeiro serviço, mesmo
+  // sem nenhuma linha de qualidade menor na lista.
+  attempt(s, c, 4, 1, 0, 101); assert(fontefalha_url_registrar(s, "https://video.invalid/rd"));
   status(s, c, 4, 1, FONTEFALHA_FIM); fontefalha_sessao_liberar(s);
 
   cfg = config(1, 1); cfg.limites[0] = cfg.addon[0].limite = 1;

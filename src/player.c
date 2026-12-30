@@ -1839,6 +1839,7 @@ static Uint32 durFonteAcaoAte;
 #define DUR_CONTAGEM_MS 8000u
 static Uint32 durFonteSkipEm;
 static int durFonteManter;
+static char durFonteAviso[320];
 
 // Confirmacao >10% de divergencia de duracao (streamfitdur.h + duracaook.c)
 static int durDivDialogo, durDivBotao, durDivAvaliada;
@@ -6802,9 +6803,19 @@ static void durFonteContagem(Uint32 agora) {
   printf("[fonte] duracao: pulando para a proxima uma vez no inicio\n");
   fflush(stdout);
 }
+static void durFonteMostrar(void) {
+  player_toast_ex(durFonteAviso, 12000, "aj_triangle-alert", PLR_TOM_LIMITE);
+  durFonteAcaoAte = toastAte = SDL_GetTicks() + 12000;
+}
+void player_duracao_sem_alternativa(void) {
+  if (!aberto || saindo || !durFonteAvisada || !durFonteAviso[0]) return;
+  printf("[fonte] duration: no other source to try; the notice stays\n");
+  fflush(stdout);
+  durFonteMostrar();
+}
 static void durFonteAtualizar(double real, Uint32 agora) {
   double esperada;
-  char r[32], e[32], aviso[320];
+  char r[32], e[32];
   int rm, em;
   if (durFonteAvisada || ehCanal() || !isfinite(real) || real <= 1) return;
   // Uma parte de um filme em partes e curta de proposito, e um arquivo aberto
@@ -6846,9 +6857,8 @@ static void durFonteAtualizar(double real, Uint32 agora) {
   else snprintf(r, sizeof r, i18n("%dh %dmin"), rm / 60, rm % 60);
   if (em < 60) snprintf(e, sizeof e, i18n("%d min"), em);
   else snprintf(e, sizeof e, i18n("%dh %dmin"), em / 60, em % 60);
-  snprintf(aviso, sizeof aviso, i18n("Esta fonte parece ser outra obra (%s vs %s)"), r, e);
-  player_toast_ex(aviso, 12000, "aj_triangle-alert", PLR_TOM_LIMITE);
-  durFonteAcaoAte = toastAte = agora + 12000;
+  snprintf(durFonteAviso, sizeof durFonteAviso, i18n("Esta fonte parece ser outra obra (%s vs %s)"), r, e);
+  durFonteMostrar();
   printf("[fonte] duracao incompatível: real=%.0fs esperada=%.0fs automatico=%d\n",
          real, esperada, tentativaN > 0);
   if (tentativaN > 0 && !durFontePulou && agora - loadEm <= 10000u) {

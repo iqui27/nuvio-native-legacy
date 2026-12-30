@@ -34,6 +34,9 @@ enum { PF_NADA, VOD_FONTE_MAX_TENTATIVAS=3 };
 #define player_id_canal() ""
 #define player_aberto() 1
 #define player_quer_sair() 0
+#define player_pausa_pessoa() 0
+#define player_carregando() 0
+#define fonteFalhaLista 0u
 #define player_fonte_fora_cache() 0
 #define player_fonte_falhou() 0
 #define stream_atual() 2
@@ -172,7 +175,7 @@ static void testar(Uint32 t) {
   CHECAR(!pedir(0));
   relogioTeste=t+30001u;
   CHECAR(video_bufferando_ms()==30001u && pedir(0)==1);
-  CHECAR(!pedir(1));
+  CHECAR(pedir(1)==1);   // o failover tambem troca na travada longa
   recon.tentativa=1;
   CHECAR(!video_bufferando_ms() && !pedir(0));
 

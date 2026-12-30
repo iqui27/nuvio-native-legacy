@@ -87,8 +87,13 @@ int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
 int stalker_e_id(const char *id) { foraDoCenario(__func__); }
 int stream_automatico_excluir_aviso(int indice) { foraDoCenario(__func__); }
 void stream_definir_alvo(const char *id) { foraDoCenario(__func__); }
+static int rotasRestantes, consultasRota;
+int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) {
+  (void)sessao; (void)lista;
+  consultasRota++;
+  return rotasRestantes;
+}
 #ifndef FONTEFALHA_TESTA_PROXIMA
-int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) { foraDoCenario(__func__); }
 int stream_proxima_mesma(int atual) { foraDoCenario(__func__); }
 #endif
 int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {

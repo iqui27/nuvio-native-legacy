@@ -12083,6 +12083,11 @@ static int avaliarTroca(int origem, int destino) {
 // sozinho. "Sem perda" só é exigência da troca preventiva, com a origem
 // ainda viva; aqui ela decide apenas a ordem. A falta de selo não comprova
 // SDR, por isso trocar HDR ou DV conhecido por faixa incerta conta como menor.
+// A qualidade e o tamanho máximos dos Ajustes valem mais que manter a imagem:
+// uma fonte que passa deles não é "sem perda" para outra que os respeita.
+static int passaDoTeto(const Stream *a, const Stream *b) {
+  return acimaDoTetoAuto(b) && !acimaDoTetoAuto(a);
+}
 static int perdaNaRecuperacao(int origem, int destino) {
   if (origem < 0 || origem >= n || destino == origem) return FONTEFALHA_SEM_PERDA;
   const Stream *a = &lista[origem], *b = &lista[destino];
@@ -12090,7 +12095,7 @@ static int perdaNaRecuperacao(int origem, int destino) {
   if (b->filtro.naoVod || episodioTrocado(a, b)) return -1;
   int faltaFaixa;
   if (avaliarTrocaComFaixa(origem, destino, &faltaFaixa) != PLAY_TROCA_PERDA)
-    return faltaFaixa ? FONTEFALHA_MENOR : FONTEFALHA_SEM_PERDA;
+    return faltaFaixa || passaDoTeto(a, b) ? FONTEFALHA_MENOR : FONTEFALHA_SEM_PERDA;
   PlayContinuidade ref = origem == atual ? continuidade : continuidadeDe(a, continuidade.idioma);
   PlayContinuidade nova = continuidadeDe(b, ref.idioma);
   return playcontinuidade_mesma_versao(ref, nova) ? FONTEFALHA_MENOR : FONTEFALHA_OUTRA_VERSAO;
@@ -12102,7 +12107,7 @@ static int mantemAtual(int destino) {
   if (atual < 0 || atual >= n || destino < 0 || destino >= n) return 0;
   const Stream *a = &lista[atual], *b = &lista[destino];
   if (a->filtro.naoVod) return 1;
-  if (b->filtro.naoVod || episodioTrocado(a, b)) return 0;
+  if (b->filtro.naoVod || episodioTrocado(a, b) || passaDoTeto(a, b)) return 0;
   PlayContinuidade ref = continuidadeDe(a, continuidade.idioma), nova = continuidadeDe(b, ref.idioma);
   if (!audioHerdado) ref.audio = continuidade.audio;
   if (a->infoHash[0] && a->fileIdx >= 0 && a->fileIdx == b->fileIdx && !strcasecmp(a->infoHash, b->infoHash))
@@ -12118,7 +12123,7 @@ static int mantemAtual(int destino) {
 static int trocaCurtaCompativel(int origem, int destino) {
   if (origem < 0 || origem >= n || origem != atual || destino < 0 || destino >= n) return 0;
   const Stream *a = &lista[origem], *b = &lista[destino];
-  if (a->filtro.naoVod || b->filtro.naoVod || !stream_filtro_permite(b)) return 0;
+  if (a->filtro.naoVod || b->filtro.naoVod || !stream_filtro_permite(b) || passaDoTeto(a, b)) return 0;
   if (avaliarTroca(origem, destino) != PLAY_TROCA_COMPATIVEL) return 0;
   if (origem == destino) return 1;
   int ea = edicaoDe(a), eb = edicaoDe(b);
