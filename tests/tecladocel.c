@@ -31,7 +31,14 @@ int main(void) {
   FK.estado = COMP_PAR_EXPIRADO; anda(0.05f); n = acoes(a); assert(n == 3 && a[1] == A_REDE);
   tecla(SDLK_RETURN); assert(FK.iniciou == 2 && fase("conectar"));
   FK.estado = COMP_PAR_PENDENTE; anda(0.05f); assert(fase("permitir") && tecladocel_teste_acao() == A_NAO); monta();
-  tecla(SDLK_RIGHT); tecla(SDLK_RETURN); assert(FK.decidiu == 1 && fase("escrevendo")); monta();
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN); assert(FK.decidiu == 1);
+  FK.estado = COMP_PAR_CONFIRMANDO; FK.pares = 0; anda(0.1f);
+  assert(fase("permitir") && !acoes(a)); monta();
+  tecla(SDLK_RETURN); assert(FK.estado == COMP_PAR_CONFIRMANDO);
+  FK.estado = COMP_PAR_EXPIRADO; anda(0.1f); assert(fase("conectar") && parFalhou());
+  tecla(SDLK_RETURN); FK.estado = COMP_PAR_PENDENTE; anda(0.1f);
+  assert(fase("permitir") && tecladocel_teste_acao() == A_NAO);
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN); anda(0.1f); assert(fase("escrevendo")); monta();
   assert(!teclado_campo_receber(teclado_campo_id() + 1, "errado", 1));   // pedido de outro campo
   tecladocel_remetente("Pixel da sala");
   assert(teclado_campo_receber(teclado_campo_id(), "http://tv.exemplo.com:8080", 1));

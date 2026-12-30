@@ -1,4 +1,6 @@
 #include "mdbprevia.h"
+#include "perfis.h"
+#include "progresso.h"
 #include "salvos.h"
 
 #include <assert.h>
@@ -12,6 +14,24 @@ static pthread_t principal;
 static int perfil = 1, quantidade = 2;
 static unsigned revisao;
 static unsigned long long geracao = 7;
+static int ativo = 1, alterarDuranteCopia;
+static unsigned revProg;
+static ProgRegistro progresso[] = {
+  {.perfil = 1, .tipo = "movie", .contentId = "tt11", .posSeg = 27, .durSeg = 200},
+  {.perfil = 1, .tipo = "series", .contentId = "tt22", .temporada = 2, .episodio = 4,
+   .posSeg = 44.006, .durSeg = 100, .pendente = 1},
+  {.perfil = 1, .tipo = "series", .contentId = "tt22", .temporada = 2, .episodio = 5,
+   .posSeg = 60, .durSeg = 0}
+};
+
+int perfis_ativo(void) { return ativo; }
+unsigned prog_revisao(void) { return revProg; }
+int prog_ler(ProgRegistro *saida, int max) {
+  assert(pthread_equal(principal, pthread_self()) && max == PROG_MAX);
+  memcpy(saida, progresso, sizeof progresso);
+  if (alterarDuranteCopia) revProg++;
+  return sizeof progresso / sizeof progresso[0];
+}
 static SalvoItem lista[] = {
   {.id = "tt11", .tipo = "movie"},
   {.id = "tt22", .tipo = "series"}
@@ -37,11 +57,20 @@ static int bloquear = 1, erro;
 MdbResultado mdblist_sync_ler(unsigned long long ger, MdbLeitura tipo, const char *since,
                              const char *cursor, unsigned limite, MdbPagina *out) {
   assert(!pthread_equal(principal, pthread_self()));
-  assert(ger == geracao && tipo == MDB_LE_WATCHLIST && !since && !limite);
+  assert(ger == geracao && !since && !limite);
   pthread_mutex_lock(&trava);
   while (bloquear) pthread_cond_wait(&cond, &trava);
   pthread_mutex_unlock(&trava);
-  if (!cursor) {
+  if (tipo == MDB_LE_PLAYBACK) {
+    assert(!cursor);
+    if (erro) return (MdbResultado){.estado = MDB_HTTP, .http = 503};
+    out->json = strdup("[{\"type\":\"movie\",\"movie\":{\"imdb\":\"tt11\"},\"progress\":13.5},"
+                       "{\"type\":\"episode\",\"show\":{\"imdb\":\"tt22\"},\"progress\":25,"
+                       "\"episode\":{\"season\":2,\"number\":4}},"
+                       "{\"type\":\"episode\",\"show\":{\"imdb\":\"tt22\"},\"progress\":50,"
+                       "\"episode\":{\"season\":2,\"number\":5}}]");
+  } else if (!cursor) {
+    assert(tipo == MDB_LE_WATCHLIST);
     out->json = strdup("{\"movies\":[{\"imdb\":\"tt11\"}]}");
     strcpy(out->cursor, "segunda");
   } else {
@@ -68,6 +97,46 @@ static MdbResultado aguardar(const MdbPrevia **saida) {
     r = mdbprevia_ler(saida);
   } while (r.estado == MDB_AGUARDAR);
   return r;
+}
+
+static void testarRetomadas(void) {
+  const MdbPrevia *saida;
+  ativo = 2;
+  assert(mdbprevia_iniciar_retomadas() == MDB_SESSAO);
+  ativo = 1;
+  alterarDuranteCopia = 1;
+  assert(mdbprevia_iniciar_retomadas() == MDB_SESSAO);
+  alterarDuranteCopia = 0;
+  assert(mdbprevia_ler(&saida).estado == MDB_VAZIO && !saida);
+
+  erro = 1;
+  assert(mdbprevia_iniciar_retomadas() == MDB_OK);
+  MdbResultado r = aguardar(&saida);
+  assert(r.estado == MDB_HTTP && r.http == 503 && !saida);
+  mdbprevia_descartar();
+
+  erro = 0;
+  bloquear = 1;
+  assert(mdbprevia_iniciar_retomadas() == MDB_OK);
+  assert(mdbprevia_iniciar() == MDB_OCUPADO);
+  assert(mdbprevia_ler(&saida).estado == MDB_AGUARDAR && !saida);
+  progresso[1].posSeg = 25;
+  revisao++; // Alterar Salvos nao invalida retomadas.
+  soltar();
+  assert(aguardar(&saida).estado == MDB_OK);
+  assert(saida->total == 2 && saida->repetidos == 1 && saida->conflitos == 1);
+  assert(saida->itens[0].anterior == 4401 && saida->itens[0].remoto.valor == 2500);
+  assert(saida->itens[0].remoto.episodio == 4);
+  assert(saida->itens[1].anterior == -1 && saida->itens[1].remoto.episodio == 5);
+  revProg++;
+  assert(mdbprevia_ler(&saida).estado == MDB_SESSAO && !saida);
+  mdbprevia_descartar();
+
+  assert(mdbprevia_iniciar_retomadas() == MDB_OK);
+  assert(aguardar(&saida).estado == MDB_OK && saida->repetidos == 2);
+  ativo = 2;
+  assert(mdbprevia_ler(&saida).estado == MDB_SESSAO && !saida);
+  mdbprevia_descartar();
 }
 
 int main(void) {
@@ -113,5 +182,6 @@ int main(void) {
   geracao++;
   assert(mdbprevia_ler(&saida).estado == MDB_SESSAO && !saida);
   mdbprevia_descartar();
+  testarRetomadas();
   puts("PASS mdbprevia");
 }

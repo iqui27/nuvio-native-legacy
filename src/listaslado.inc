@@ -2,15 +2,7 @@
 // cinemab.inc. Com a lista aberta, o lado esquerdo deixa de ser so o cartao: cada lista
 // ganha o que e dela (numero e capitulos, leque de filmes, fundo do titulo, pelicula,
 // aspas). Tudo com dado que o app ja tem; o que falta nao e desenhado.
-static void cbCorTom(int nivel, float *r, float *g, float *b) {
-  static const float K[3] = { 0.0f, 0.30f, 0.62f }, D[3] = { 1.0f, 0.93f, 0.84f };
-  float c[3], y;
-  ajustes_acento_marca(&c[0], &c[1], &c[2]);
-  y = 0.299f * c[0] + 0.587f * c[1] + 0.114f * c[2];
-  *r = (c[0] + (y - c[0]) * K[nivel]) * D[nivel];
-  *g = (c[1] + (y - c[1]) * K[nivel]) * D[nivel];
-  *b = (c[2] + (y - c[2]) * K[nivel]) * D[nivel];
-}
+static void cbCorTom(int nivel, float *r, float *g, float *b);
 static void cbDataCurta(const char *iso, char *dst, size_t n);
 // 0 com a lista fechada, 1 com ela assentada: os mesmos tempos do resto do lado esquerdo.
 // Curvas do estudo movimento-listas, em segundos desde a abertura.

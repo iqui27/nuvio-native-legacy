@@ -101,6 +101,7 @@ unsigned legenda2_escolher(const char *id, const char *url, const char *i, const
 void legenda2_desligar(void) { secDesligar++; sec[0] = 0; }
 Leg2Estado legenda2_estado(void) { return sec[0] ? LEG2_ATIVA : LEG2_NENHUMA; }
 const char *legenda2_identidade(void) { return sec; }
+int legenda2_traduzida(void) { return !strcmp(sec, "traduzida"); }
 int legenda2_offset_manual(void) { return secOffset; }
 void legenda2_definir_offset_manual(int ms) { secOffset = ms; }
 
@@ -158,6 +159,10 @@ static void syncRodar(int slot, int acao, void *u) { (void)u; syncExec[slot] = a
 typedef struct { int pedidos, emCurso; } BuscaMock;
 static void mockBuscar(void *u) { BuscaMock *m = u; m->pedidos++; m->emCurso = 1; }
 static int mockBuscando(void *u) { BuscaMock *m = u; return m->emCurso; }
+
+static int tradVezes, tradBloqueada;
+static const char *tradEstadoTeste(void) { return tradBloqueada ? NULL : "Traduzindo…"; }
+static void tradAbrirTeste(void) { tradVezes++; }
 
 int main(void) {
   // #439: the secondary overlay must keep all added sizes.
@@ -219,11 +224,24 @@ int main(void) {
          linhas[5].tipo == LR_SEGUNDA && linhas[6].tipo == LR_BUSCAR &&
          linhas[7].tipo == LR_MAIS && linhas[8].tipo == LR_ESTILO &&
          linhas[9].tipo == LR_AUDIO);
+  {
+    char nome[96], estado[96]; const char *id, *ic; int ativa, apagada;
+    textoLinha(&linhas[5], nome, sizeof nome, estado, sizeof estado, &id, &ic, &ativa, &apagada);
+    assert(!strcmp(nome, "Segunda legenda") && !strcmp(estado, "Desligada"));
+  }
   assert(64.0f + legendasui_altura() == 863.0f);
   { int inicio, sal = foco;
     escalaTeste = 1.5f;
     foco = nLinhasV - 1;
     assert(95.0f + luAlturaP4a(&inicio) <= NV_VTELA_H && inicio > 0 && inicio <= foco);
+    // Tambem no destino da folha de traducao a lista rola antes de
+    // ultrapassar o rodape, inclusive quando Buscar reserva as abas.
+    escalaTeste = 2.0f;
+    for (int m = LTV_TODAS; m <= LTV_BUSCA; m++) {
+      ltv.modo = m;
+      assert(ltvAltura() <= luLimiteFolha());
+    }
+    memset(&ltv, 0, sizeof ltv);
     foco = sal;
     escalaTeste = 1.0f;
   }
@@ -686,6 +704,35 @@ int main(void) {
     legendasui_definir_busca(NULL);
   }
 
+  // A lista compacta e a completa abrem o mesmo painel. O slot secundario
+  // e o perfil restrito nao oferecem uma segunda entrada de traducao.
+  legendasui_definir_traducao(tradEstadoTeste, tradAbrirTeste);
+  snprintf(sec, sizeof sec, "traduzida");
+  assert(!strcmp(idiomaSegunda(), "por"));
+  legendasui_abrir_segunda();
+  assert(linhaDe("m|atraso") < 0 && linhaDe("m|sync|s") < 0);
+  secOffset = 750;
+  mudarAtraso(100);
+  assert(secOffset == 750);
+  sec[0] = 0;
+  todas = 0;
+  legendasui_abrir();
+  focarChave("traducao");
+  { char detalhe[100];
+    subDe("traducao", detalhe, sizeof detalhe);
+    assert(!strcmp(detalhe, "Traduzindo…")); }
+  assert(tecla(SDLK_RETURN) == LEGUI_TRATADO && tradVezes == 1);
+  legendasui_abrir_todas();
+  assert(mais && !alvo);
+  focarChave("m|traducao");
+  assert(tecla(SDLK_RETURN) == LEGUI_TRATADO && tradVezes == 2);
+  legendasui_abrir_segunda();
+  assert(mais && alvo && linhaDe("m|traducao") < 0);
+  tradBloqueada = 1;
+  legendasui_abrir();
+  assert(linhaDe("traducao") < 0);
+  legendasui_definir_traducao(NULL, NULL);
+  puts("legendasui: traducao acessivel nas duas listas e ausente no perfil restrito");
   puts("legendasui: identities, formats, kinds, full list, late arrivals, second-slot refusals, main/second language rules, Signs & Songs, second row in Recommended, offsets, AutoSync, settings, active-outside-recommendations, track titles, manual online search and candidate cache OK");
   return 0;
 }

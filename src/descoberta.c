@@ -61,6 +61,7 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "perfisessao.h"
 #include "artereserva.h"
 #include "artefontes.h"
+#include "posterprov.h"
 #include "idbase.h"
 #include "idcanal.h"
 // Dubles de teste que incluem descoberta.c sozinha nao precisam montar toda a
@@ -7420,13 +7421,14 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
     if (p) idT = (long)js_num(p, js_fim(p), "id", 0.0); }
   free(c);
   if (idT <= 0) return 0;
+  const char *idioma = desc_tmdb_idioma();
   { char incImg[80] = "";
     if (querLogo)
       snprintf(incImg, sizeof incImg,
                "&append_to_response=images&include_image_language=%.2s",
-               desc_tmdb_idioma());
+               idioma);
     snprintf(url, sizeof url, "%s/%s/%ld?api_key=%s&language=%s%s",
-             TMDB, serie ? "tv" : "movie", idT, chave, desc_tmdb_idioma(), incImg); }
+             TMDB, serie ? "tv" : "movie", idT, chave, idioma, incImg); }
   c = rede_baixar(url, 8);
   if (!c) return 0;
   tit[0] = sin[0] = 0;
@@ -7440,7 +7442,13 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
     const char *imFim = imObj ? js_fim(imObj) : NULL;
     const char *p = (imObj && imFim) ? js_array(imObj, imFim, "logos") : NULL;
     char base[3];
-    snprintf(base, sizeof base, "%.2s", desc_tmdb_idioma());
+    snprintf(base, sizeof base, "%.2s", idioma);
+#if NV_POSTER_TMDB_LOCAL
+    char candidato[PP_TMDB_MAX] = "";
+    const char *escolha = af_tmdb_poster(c, idioma, 1, NULL, candidato, sizeof candidato);
+    DESC_PUBLICAR(posterprov_tmdb_guardar(tipo, id, idioma, descSessao(),
+                                         escolha == candidato ? candidato : NULL));
+#endif
     while (p && !logo[0]) {
       const char *f = js_fim(p);
       char iso[8] = "", fp[160] = "";

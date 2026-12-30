@@ -422,7 +422,10 @@ int main(int argc, char **argv) {
   static const char *const ruins[] = {
     "v3 000000000311\n",
     "v3 000000000312 0123456789abcdef lixo\n",
-    "v3 d00000000311 0123456789abcdef\n",
+    "v3 g00000000311 0123456789abcdef\n",
+    "v3 f0000g000311 0123456789abcdef\n",
+    "v3 f0000d0g0311 0123456789abcdef\n",
+    "v3 f0000f0f3311 0123456789abcdef\n",
     "v3 00000a100311 0123456789abcdef\n",
     "v3 000000000311 0123456789abcde/\n",
     "v2 1 0 3 3 0 1\n",
@@ -500,6 +503,23 @@ int main(int argc, char **argv) {
   novo.frame = 3; novo.lens = 4;
   EXIGIR(!avatar_store_salvar_3d(8,novo) && access(png3d,F_OK) != 0, "edicao 3D");
   EXIGIR(avatar_store_caminho_png(8,png3d,sizeof png3d), "novo caminho 3D");
+  // A expansão usa c..f no rosto, nas armações e nos brincos. A leitura deve
+  // sobreviver à perda do cache e à troca de uma receita mais antiga.
+  for (int id = 12; id < AVATAR_3D_ROSTOS; id++) {
+    novo = avatar_kit_exemplo_3d(id);
+    novo.frame = AVATAR_3D_OCULOS - 1 - (id - 12);
+    novo.lens = 4;
+    novo.jewel = id;
+    novo.side = 2;
+    EXIGIR(!avatar_store_salvar_3d(8,novo) && access(png3d,F_OK) != 0, "salvar rosto %d",id);
+    avatar_store_invalidar();
+    EXIGIR(avatar_store_carregar_3d(8,&salvo) && !memcmp(&salvo,&novo,sizeof novo),
+           "reabrir rosto %d com armação %d",id,novo.frame);
+    EXIGIR(avatar_store_caminho_png(8,png3d,sizeof png3d), "caminho do rosto %d",id);
+    ref3d = avatar_kit_compor_3d(dirArte,novo,AVATAR_3D_REPOUSO);
+    EXIGIR(ref3d && !compararSuperficieComPng(ref3d,png3d), "PNG do rosto %d",id);
+    SDL_FreeSurface(ref3d);
+  }
   avatar_store_apagar_perfil(8);
   EXIGIR(!avatar_store_existe(8) && !avatar_store_carregar_3d(8,NULL) &&
          access(png3d,F_OK) != 0, "exclusao 3D nao removeu o par");

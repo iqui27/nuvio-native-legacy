@@ -15,7 +15,7 @@ static void atualizarBuscaFala(void) {
   Uint32 agora = SDL_GetTicks();
   if (!buscaFala.inicio) {
     buscaFala.inicio = buscaFala.consulta = agora;
-    player_toast((ajustes_idioma_ingles() ? "Looking for the quote in subtitles" : "Procurando a fala nas legendas"), 3000);
+    player_toast_ex(i18n("Procurando a fala nas legendas"), 3000, "aj_search", PLR_TOM_INFO);
   }
   if (agora - buscaFala.inicio < 12000u) {
     if (agora - buscaFala.consulta < 250u || player_buscando()) return;
@@ -29,11 +29,11 @@ static void atualizarBuscaFala(void) {
     legenda_documento_liberar(doc);
     if (seg >= 0 && (player_duracao_seg() <= 0 || seg < player_duracao_seg())) {
       buscaFala.texto[0] = 0;
-      player_toast_apagar_se((ajustes_idioma_ingles() ? "Looking for the quote in subtitles" : "Procurando a fala nas legendas"));
+      player_toast_apagar_se(i18n("Procurando a fala nas legendas"));
       player_buscar_para(seg > 2 ? seg - 2 : 0.01);
       return;
     }
   }
   buscaFala.texto[0] = 0;
-  player_toast((ajustes_idioma_ingles() ? "Could not locate the quote in subtitles" : "Não foi possível localizar a fala nas legendas"), 4500);
+  player_toast_ex(i18n("Não foi possível localizar a fala nas legendas"), 4500, "aj_triangle-alert", PLR_TOM_FALHA);
 }

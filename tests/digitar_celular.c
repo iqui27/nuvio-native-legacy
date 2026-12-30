@@ -68,7 +68,7 @@ int main(int argc, char **argv) {
   saida = argc > 1 ? argv[1] : NULL;
   assert(!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)); IMG_Init(IMG_INIT_PNG | IMG_INIT_JPG);
   SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2); SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-  janela = SDL_CreateWindow("folha", 0, 0, 1920, 1080, SDL_WINDOW_OPENGL); assert(janela && SDL_GL_CreateContext(janela));
+  janela = SDL_CreateWindow("folha", 0, 0, 1920, 1080, SDL_WINDOW_OPENGL | SDL_WINDOW_HIDDEN); assert(janela && SDL_GL_CreateContext(janela));
   glViewport(0, 0, 1920, 1080); gfx_tamanho_alvo(1920, 1080);
   assert(gfx_iniciar() && txt_iniciar("deploy/app", 1)); tex_iniciar(96); gfx_icones_dir("deploy/app/art");
   dados_iniciar(getenv("NUVIO_DADOS")); ajustes_iniciar();
@@ -88,7 +88,8 @@ int main(int argc, char **argv) {
   tecla(SDLK_RETURN); espera(100); assert(pedidos == 3 && U.parInfo.estado == COMP_PAR_PRONTO);
   // um celular pede para entrar: a tecla que ia para o QR nao autoriza ninguem
   strcpy(servidor.celId, "x"); strcpy(servidor.celNome, "Pixel 8"); servidor.estado = COMP_PAR_PENDENTE; espera(500);
-  assert(resposta == -1); foto("permitir");
+  assert(resposta == -1 && U.parCol == 0); foto("permitir");
+  tecla(SDLK_RIGHT); assert(U.parCol == 1);
   tecla(SDLK_RETURN); assert(resposta == 1); espera(200);
   assert(!companionui_aberta() && companionui_digitar_conectou() && !companionui_digitar_conectou());
   // Voltar fecha e cancela o codigo

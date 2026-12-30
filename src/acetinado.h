@@ -5,6 +5,15 @@
 // forte com letra branca) e a saturacao cede um pouco. Assim doze cores parecem
 // uma familia, e a letra tem no minimo 4,5:1.
 // So a conta, sem desenho: tests/acetinado.c confere o contraste.
+//
+// RECEITA UNICA (dono, 29/12: "que sempre fique com a mesma qualidade"), para a
+// cor que vem da logo ou da arte (`viva`): o brilho nao vem da origem, e a
+// saturacao e uma fracao do maximo que o matiz alcanca naquele brilho. So o
+// matiz muda de um titulo para outro. Amarelo (70-115 graus) e claro com letra
+// escura; o resto e forte com letra branca; sem cor segue a conta de baixo,
+// como os acentos fixos e o Tom claro.
+#define ACET_FORCA 0.88f
+#define ACET_TETO  0.22f
 #ifndef NV_ACETINADO_H
 #define NV_ACETINADO_H
 #include <math.h>
@@ -27,8 +36,23 @@ static inline void acet_cor(float L, float C, float h, float *rgb) {
     if (C <= 0 || (v[0] > -0.001f && v[0] < 1.001f && v[1] > -0.001f && v[1] < 1.001f && v[2] > -0.001f && v[2] < 1.001f)) return;
   }
 }
+// O maior croma que cabe no sRGB neste brilho e matiz.
+static inline float acet_cmax(float L, float h) {
+  float lo = 0, hi = 0.4f;
+  int k;
+  for (k = 0; k < 20; k++) {
+    float C = (lo + hi) * 0.5f, a = C * cosf(h), b = C * sinf(h), l, m, s, x, y, z;
+    l = L + 0.3963377774f * a + 0.2158037573f * b; m = L - 0.1055613458f * a - 0.0638541728f * b; s = L - 0.0894841775f * a - 1.2914855480f * b;
+    l = l * l * l; m = m * m * m; s = s * s * s;
+    x = 4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
+    y = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
+    z = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
+    if (x >= -0.0005f && x <= 1.0005f && y >= -0.0005f && y <= 1.0005f && z >= -0.0005f && z <= 1.0005f) lo = C; else hi = C;
+  }
+  return lo;
+}
 // `clara`: a cor pede letra escura (ajustes_acento_tinta <= 0,5).
-static inline Acetinado acetinado(float r, float g, float b, int clara) {
+static inline Acetinado acetinado(float r, float g, float b, int clara, int viva) {
   Acetinado o;
   float lr = acet_lin(r), lg = acet_lin(g), lb = acet_lin(b), l, m, s, L, A, B, C, h, brilho;
   l = cbrtf(0.4122214708f * lr + 0.5363325363f * lg + 0.0514459929f * lb);
@@ -38,6 +62,16 @@ static inline Acetinado acetinado(float r, float g, float b, int clara) {
   A = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
   B = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
   C = sqrtf(A * A + B * B); h = atan2f(B, A);
+  if (viva && C >= 0.04f) {
+    float graus = h * 57.29578f, cima, baixo;
+    if (graus < 0) graus += 360;
+    clara = graus >= 70 && graus <= 115;
+    cima = clara ? 0.89f : 0.545f; baixo = clara ? 0.845f : 0.49f;
+    acet_cor(cima, fminf(acet_cmax(cima, h) * ACET_FORCA, ACET_TETO), h, o.cima);
+    acet_cor(baixo, fminf(acet_cmax(baixo, h) * ACET_FORCA, ACET_TETO), h, o.baixo);
+    o.tinta[0] = clara ? 21 / 255.0f : 1; o.tinta[1] = clara ? 22 / 255.0f : 1; o.tinta[2] = clara ? 26 / 255.0f : 1;
+    return o;
+  }
   if (!clara) { brilho = 0.52f; C = fminf(C * 0.86f, 0.15f); }
   else {
     brilho = 0.86f;

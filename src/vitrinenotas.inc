@@ -34,7 +34,8 @@ static void cbAvFontes(const int *fontes, float t, float red, float a) {
     GLuint tex = url && *url && !tex_falhou(url) ? tex_obter(url) : 0;
     if (ordem++) {
       const float p[4] = {0,0.30f,0.70f,1};
-      unsigned c = movfoco_cor(1,1,1,0.34f*op), cores[4] = {0xffffff00u,c,c,0xffffff00u};
+      unsigned c = movfoco_cor(1, 1, 1, 0.34f * op), borda = movfoco_cor(1, 1, 1, 0);
+      unsigned cores[4] = { borda, c, c, borda };
       gfx_degrade((GfxRect){x-vao/2,815,1,40},0,0,4,p,cores);
     }
     if (tex) {

@@ -1,4 +1,9 @@
 #include "posterprov.h"
+#if NV_POSTER_TMDB_LOCAL
+#include "ajustes.h"
+#include "descoberta.h"
+#include "tex_cache.h"
+#endif
 #include "idbase.h"
 #include "rede.h"
 #include <pthread.h>
@@ -544,9 +549,60 @@ int posterprov_addon_vence(const char *origem, const char *orig) {
   return preferirAddon && origem && origem[0] && orig && orig[0] &&
          !strstr(orig, "images.metahub.space/");
 }
+#if NV_POSTER_TMDB_LOCAL
+// O fio da descoberta escreve so nos candidatos. A URL entregue ao desenho
+// fica numa copia separada, como nos slots do provedor personalizado.
+typedef struct {
+  uint64_t sessao;
+  char tipo[8], id[24], idioma[16], url[PP_TMDB_MAX];
+} PosterLocal;
+static PosterLocal locais[PP_SLOTS];
+
+static unsigned indiceLocal(const char *id, const char *idioma) {
+  uint32_t chave = hash_url(id) ^ hash_url(idioma);
+  return (chave * 2654435761u) >> (32 - PP_SLOTS_BITS);
+}
+
+void posterprov_tmdb_guardar(const char *tipo, const char *id, const char *idioma,
+                             uint64_t sessao, const char *url) {
+  PosterLocal *p = &locais[indiceLocal(id, idioma)];
+  if (strlen(id) >= sizeof p->id || strlen(tipo) >= sizeof p->tipo ||
+      strlen(idioma) >= sizeof p->idioma) return;
+  pthread_mutex_lock(&trava);
+  p->sessao = sessao;
+  snprintf(p->tipo, sizeof p->tipo, "%s", tipo);
+  snprintf(p->id, sizeof p->id, "%s", id);
+  snprintf(p->idioma, sizeof p->idioma, "%s", idioma);
+  snprintf(p->url, sizeof p->url, "%s", url ? url : "");
+  pthread_mutex_unlock(&trava);
+}
+
+static const char *cartazLocal(const char *id, const char *tipo, const char *orig) {
+  static char desenho[PP_SLOTS][PP_TMDB_MAX];
+  uint64_t sessao = nv_perfil_sessao_ler();
+  const char *idioma = desc_tmdb_idioma();
+  unsigned i = indiceLocal(id, idioma);
+  const PosterLocal *p = &locais[i];
+  pthread_mutex_lock(&trava);
+  int achou = p->url[0] && p->sessao == sessao && !strcmp(p->id, id) &&
+              !strcmp(p->tipo, tipo) && !strcmp(p->idioma, idioma);
+  if (achou) memcpy(desenho[i], p->url, sizeof p->url);
+  pthread_mutex_unlock(&trava);
+  if (!achou) return orig;
+  int estado = hookEstado(desenho[i]);
+  if (!estado) tex_lookahead_pedir(desenho[i], 342.0f);
+  return estado > 0 ? desenho[i] : orig;
+}
+#endif
+
 const char *posterprov_card_addon(const char *origem, const char *imdb, long tmdb,
                                   const char *tipo, const char *orig) {
   if (posterprov_addon_vence(origem, orig)) return orig;
+#if NV_POSTER_TMDB_LOCAL
+  if (cfg.prov == PP_DESLIGADO && origem && *origem && imdb && tipo && hookEstado &&
+      ajustes_tmdb_arte() && desc_chave_tmdb()[0])
+    return cartazLocal(imdb, tipo, orig);
+#endif
   return posterprov_card(imdb, tmdb, tipo, orig);
 }
 

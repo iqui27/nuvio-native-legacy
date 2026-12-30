@@ -3,26 +3,35 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-mdblist-sync.XXXXXX")
 srv=
-trap 'if [ -n "$srv" ]; then kill "$srv" 2>/dev/null || true; wait "$srv" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
+# O Bash 3.2 pode chamar EXIT com status zero após uma expansão inválida.
+concluiu=0
+finalizar_mdblist_sync() {
+  if [ -n "$srv" ]; then
+    kill "$srv" 2>/dev/null || true
+    wait "$srv" 2>/dev/null || true
+  fi
+  rm -rf "$tmp"
+  [[ $concluiu == 1 ]] || exit 1
+}
+trap finalizar_mdblist_sync EXIT
 mkdir "$tmp/dados"
 flags=(-O1 -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined
        -fno-sanitize-recover=all -fno-omit-frame-pointer -ffunction-sections -fdata-sections
        -DNV_MDBLIST_TESTE -Isrc -pthread)
-link_flags=()
+link_flags=(-o "$tmp/teste")
 case $(uname -s) in
   Darwin) link_flags+=(-Wl,-dead_strip) ;;
   Linux) link_flags+=(-Wl,--gc-sections -ldl -no-pie) ;;
 esac
 # GCC diagnostica um snprintf legado de dados.c fora do caminho exercitado.
-dados_flags=()
-if "${CC:-cc}" -dM -E - < /dev/null | rg '^#define __clang__ ' >/dev/null; then
-  :
-else
+dados_flags=("${flags[@]}")
+macros=$("${CC:-cc}" -dM -E -x c /dev/null)
+if [[ $macros == *'#define __GNUC__ '* && $macros != *'#define __clang__ '* ]]; then
   dados_flags+=(-Wno-format-truncation)
 fi
-"${CC:-cc}" "${flags[@]}" "${dados_flags[@]}" -c src/dados.c -o "$tmp/dados.o"
+"${CC:-cc}" "${dados_flags[@]}" -c src/dados.c -o "$tmp/dados.o"
 "${CC:-cc}" "${flags[@]}" tests/mdblist_sync.c src/mdblist_sync.c src/mdbimport.c src/aiojson.c src/jsw.c \
-  "$tmp/dados.o" src/rede.c src/redeurl.c "${link_flags[@]}" -o "$tmp/teste"
+  "$tmp/dados.o" src/rede.c src/redeurl.c "${link_flags[@]}"
 
 python3 - "$tmp/port" "$tmp/in-flight" "$tmp/done" "$tmp/challenge" >"$tmp/server.log" 2>&1 <<'PY' &
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -299,7 +308,11 @@ if ! "$tmp/teste" "http://127.0.0.1:$(cat "$tmp/port")" "$tmp/dados" "$tmp/in-fl
 fi
 test -e "$tmp/done"
 test ! -s "$tmp/server.log"
-if rg -qi 'mock-(key|access|refresh|code|new-key)|apikey=|Authorization: Bearer' "$tmp/test.log" "$tmp/server.log"; then
+if grep -Eqi 'mock-(key|access|refresh|code|new-key)|apikey=|Authorization: Bearer' "$tmp/test.log" "$tmp/server.log"; then
   echo 'mdblist_sync: credencial apareceu no log' >&2; exit 1
+else
+  [[ $? == 1 ]] || exit 1
 fi
+grep -Fxq 'mdblist_sync: ok' "$tmp/test.log"
 cat "$tmp/test.log"
+concluiu=1

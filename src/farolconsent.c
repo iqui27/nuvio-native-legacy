@@ -3,9 +3,11 @@
 #include "farolconsent.h"
 #include <ctype.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define FC_PERFIL_MAX 8
@@ -13,11 +15,20 @@
 // Ganchos fracos dos modulos do app: na build completa as definicoes fortes
 // vencem; em testes isolados os padroes seguros permitem linkar sem SDL.
 __attribute__((weak)) int  perfis_ativo(void) { return 1; }
+__attribute__((weak)) uint64_t perfis_sessao_geracao(void) { return 0; }
+__attribute__((weak)) const char *sessao_usuario(void) { return ""; }
+__attribute__((weak)) unsigned long long trakt_credencial_geracao(void) { return 0; }
+__attribute__((weak)) int trakt_sessao_e_morta(void) { return 0; }
+__attribute__((weak)) int trakt_nota_vinculo(int perfil, char *v) { (void)perfil; (void)v; return 0; }
+__attribute__((weak)) int trakt_conta_assinatura(char out[65]) { (void)out; return 0; }
 __attribute__((weak)) int  perfil_infantil_ativo(void) { return 0; }
 __attribute__((weak)) int  perfil_infantil(int idx) { (void)idx; return 0; }
 __attribute__((weak)) int  perfil_ajustes_travados(int idx) { (void)idx; return 0; }
 __attribute__((weak)) int  farolsinal_recomendar(void) { return 1; }
 __attribute__((weak)) void farolcompor_definir_consentimento(int consentiu) { (void)consentiu; }
+// O player e opcional nos alvos de bancada. Revogar IA geral tambem
+// encerra o envio de falas. Nunca chamar segurando a trava de consentimento.
+__attribute__((weak)) void ialegtrad_revogar_ia(void) {}
 
 __attribute__((weak)) const char *dados_dir(void) { return ""; }
 __attribute__((weak)) char *dados_ler(const char *nome) { (void)nome; return NULL; }
@@ -30,10 +41,55 @@ __attribute__((weak)) void  dados_fs_liberar(void) {}
 __attribute__((weak)) void  dados_marcar_sujo(int leve) { (void)leve; }
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
+// Serializa a leitura/publicacao com exclusoes feitas pelo fio de perfis.
+// Ordem fixa: loja, depois trava. Sem travar perfis ou chamar a UI sob loja.
+static pthread_mutex_t loja = PTHREAD_MUTEX_INITIALIZER;
+static unsigned long long contaAtiva;
 static int  perfilAtivo;
-static int  lastPerfisAtivo;
 static int  estadoAtivo = FAROL_CONSENT_NAO_PERGUNTADO;
 static char pastaOverride[512];
+
+static pthread_once_t inicio = PTHREAD_ONCE_INIT;
+static unsigned long long local;
+static void inicioLocal(void) {
+  struct timespec ts = {0};
+  clock_gettime(CLOCK_REALTIME, &ts);
+  local = ((unsigned long long)ts.tv_sec << 32) ^ (unsigned long long)ts.tv_nsec ^ (unsigned)getpid();
+}
+
+static unsigned long long incorporar(unsigned long long h, const char *s) {
+  for (; s && *s; ++s) h = (h ^ (unsigned char)*s) * 1099511628211ULL;
+  return h;
+}
+
+static unsigned long long contaLocal(void) {
+  const char *id = sessao_usuario();
+  if (id && *id) return incorporar(14695981039346656037ULL, id);
+  pthread_once(&inicio, inicioLocal);
+  return local ^ perfis_sessao_geracao();
+}
+
+// O Farol privilegia o Trakt. A prova local do pareamento e preservada
+// por refresh comprovado em traktauth.c. Para vinculos antigos sem prova
+// so a assinatura exata da credencial garante que o titular nao mudou.
+unsigned long long farolconsent_identidade(int *viaTrakt, unsigned long long *geracao) {
+  unsigned long long g = trakt_credencial_geracao();
+  int morta = trakt_sessao_e_morta();
+  char prova[65] = {0};
+  int estavel = !morta && trakt_nota_vinculo(perfis_ativo(), prova);
+  int trakt = estavel || (!morta && trakt_conta_assinatura(prova));
+  if (viaTrakt) *viaTrakt = trakt;
+  if (geracao) *geracao = g;
+  if (g != trakt_credencial_geracao() || morta != trakt_sessao_e_morta() ||
+      (trakt && strnlen(prova, sizeof prova) != 64)) return 0;
+  unsigned long long h = contaLocal();
+  if (trakt) h = incorporar(incorporar(h, estavel ? "|trakt|" : "|legado|"), prova);
+  return h;
+}
+
+static unsigned long long contaAtual(void) {
+  return farolconsent_identidade(NULL, NULL);
+}
 
 static int perfilValido(int p) {
   return (p >= 1 && p <= FC_PERFIL_MAX) ? p : 1;
@@ -141,10 +197,13 @@ static void lojaApagar(const char *nome) {
   (void)dados_apagar(nome);
 }
 
-static int parseEstado(const char *txt) {
+static int parseEstado(const char *txt, unsigned long long dono, unsigned long long conta) {
   int val = -1, pos = -1;
+  unsigned long long origem = 0, gravada = 0;
   if (!txt || !txt[0]) return FAROL_CONSENT_NAO_PERGUNTADO;
-  if (sscanf(txt, "FC_CONSENT 1\nestado=%d%n", &val, &pos) != 1 || pos <= 0)
+  // A versao 1 nao distingue contas. Nunca herdar uma permissao sem dono.
+  if (sscanf(txt, "FC_CONSENT 2\nconta=%16llx\nprovedor=%16llx\nestado=%1d%n",
+             &origem, &gravada, &val, &pos) != 3 || pos <= 0 || origem != dono)
     return FAROL_CONSENT_NAO_PERGUNTADO;
   while (txt[pos] == '\r' || txt[pos] == '\n' || txt[pos] == ' ' || txt[pos] == '\t')
     pos++;
@@ -153,17 +212,22 @@ static int parseEstado(const char *txt) {
       val != FAROL_CONSENT_SO_TV &&
       val != FAROL_CONSENT_SIM)
     return FAROL_CONSENT_NAO_PERGUNTADO;
+  // O sofa so precisa saber se a pessoa escolheu o uso local. O Trakt
+  // ativo nao comprova o vinculo de um perfil inativo (conta == 0).
+  if (val == FAROL_CONSENT_SIM && !conta) return FAROL_CONSENT_SO_TV;
+  if (val == FAROL_CONSENT_SIM && conta != gravada) return FAROL_CONSENT_NAO_PERGUNTADO;
   return val;
 }
 
-static int lerDiscoPerfil(int perfil) {
+static int lerDiscoPerfil(int perfil, unsigned long long dono, unsigned long long conta) {
   char nome[64];
   char *txt;
   int st;
+  if (!dono) return FAROL_CONSENT_NAO_PERGUNTADO;
   nomeArquivo(perfil, nome, sizeof nome);
   txt = lojaLer(nome);
   if (!txt) return FAROL_CONSENT_NAO_PERGUNTADO;
-  st = parseEstado(txt);
+  st = parseEstado(txt, dono, conta);
   free(txt);
   return st;
 }
@@ -180,43 +244,48 @@ static int travadoEfetivo(int p) {
 }
 
 static int garantirCarregado(int *outPerfil) {
-  int hook = perfilValido(perfis_ativo());
-  int precisa = 0;
-  int p, st;
+  int p = perfis_ativo();
+  if (outPerfil) *outPerfil = p;
+  if (p < 1 || p > FC_PERFIL_MAX) return FAROL_CONSENT_NAO_PERGUNTADO;
+  unsigned long long conta = contaAtual();
+  if (!conta) return FAROL_CONSENT_NAO_PERGUNTADO;
   pthread_mutex_lock(&trava);
-  if (perfilAtivo == 0 || hook != lastPerfisAtivo) {
-    precisa = 1;
-    p = hook;
-  } else {
-    p = perfilAtivo;
-    st = estadoAtivo;
-  }
+  int precisa = perfilAtivo != p || contaAtiva != conta;
+  int st = estadoAtivo;
   pthread_mutex_unlock(&trava);
   if (precisa) {
     farolconsent_trocar_perfil(p);
     pthread_mutex_lock(&trava);
-    p = perfilAtivo;
-    st = estadoAtivo;
+    st = perfilAtivo == p && contaAtiva == conta ? estadoAtivo : FAROL_CONSENT_NAO_PERGUNTADO;
     pthread_mutex_unlock(&trava);
+    if (conta != contaAtual()) return FAROL_CONSENT_NAO_PERGUNTADO;
   }
-  if (outPerfil) *outPerfil = p;
-  return st;
+  return p == perfis_ativo() ? st : FAROL_CONSENT_NAO_PERGUNTADO;
 }
 
 int farolconsent_presente(void) { return 1; }
 
 void farolconsent_trocar_perfil(int perfil) {
-  int p = perfilValido(perfil);
-  int hook = perfilValido(perfis_ativo());
-  int st = lerDiscoPerfil(p);
-  int comporOn;
+  int p = perfil;
+  if (p < 1 || p > FC_PERFIL_MAX || p != perfis_ativo()) return;
+  unsigned long long dono = contaLocal();
+  unsigned long long conta = contaAtual();
+  if (!conta || dono != contaLocal()) return;
+  int habilitado = !infantilEfetivo(p) && !travadoEfetivo(p);
+  pthread_mutex_lock(&loja);
+  int st = lerDiscoPerfil(p, dono, conta);
+  // O fio de perfis pode ter publicado outra selecao durante a leitura.
+  // perfis_ativo() e apenas uma carga atomica, sem trava de sessao.
+  if (p != perfis_ativo()) { pthread_mutex_unlock(&loja); return; }
   pthread_mutex_lock(&trava);
+  int mudou = perfilAtivo && (perfilAtivo != p || contaAtiva != conta);
   perfilAtivo = p;
-  lastPerfisAtivo = hook;
+  contaAtiva = conta;
   estadoAtivo = st;
   pthread_mutex_unlock(&trava);
-  comporOn = (st == FAROL_CONSENT_SIM) && !infantilEfetivo(p) && !travadoEfetivo(p);
-  farolcompor_definir_consentimento(comporOn);
+  farolcompor_definir_consentimento(st == FAROL_CONSENT_SIM && habilitado);
+  pthread_mutex_unlock(&loja);
+  if (mudou) ialegtrad_revogar_ia();
 }
 
 void farolconsent_sincronizar_ativo(void) {
@@ -226,9 +295,9 @@ void farolconsent_sincronizar_ativo(void) {
 void farolconsent_invalidar(void) {
   pthread_mutex_lock(&trava);
   perfilAtivo = 0;
-  lastPerfisAtivo = 0;
   estadoAtivo = FAROL_CONSENT_NAO_PERGUNTADO;
   pthread_mutex_unlock(&trava);
+  ialegtrad_revogar_ia();
 }
 
 int farolconsent_estado(void) {
@@ -236,11 +305,14 @@ int farolconsent_estado(void) {
 }
 
 int farolconsent_estado_perfil(int perfil) {
-  int p = perfilValido(perfil);
-  int cur, st;
-  st = garantirCarregado(&cur);
-  if (p == cur) return st;
-  return lerDiscoPerfil(p);
+  int p = perfil;
+  if (p < 1 || p > FC_PERFIL_MAX) return FAROL_CONSENT_NAO_PERGUNTADO;
+  if (p == perfis_ativo()) return garantirCarregado(NULL);
+  unsigned long long dono = contaLocal();
+  pthread_mutex_lock(&loja);
+  int st = lerDiscoPerfil(p, dono, 0);
+  pthread_mutex_unlock(&loja);
+  return dono == contaLocal() ? st : FAROL_CONSENT_NAO_PERGUNTADO;
 }
 
 int farolconsent_llm_ativo(void) {
@@ -262,11 +334,15 @@ int farolconsent_deve_perguntar(void) {
 }
 
 int farolconsent_definir_perfil(int perfil, int estado) {
-  int p = perfilValido(perfil);
-  int hook = perfilValido(perfis_ativo());
-  char nome[64], buf[64];
-  int cur, comporOn;
+  int p = perfil;
+  if (p < 1 || p > FC_PERFIL_MAX) return 0;
+  int hook = perfis_ativo();
+  char nome[64], buf[96];
+  unsigned long long dono = contaLocal();
+  unsigned long long conta = contaAtual();
+  int cur;
 
+  if (!conta || dono != contaLocal()) return 0;
   if (estado != FAROL_CONSENT_NAO_PERGUNTADO &&
       estado != FAROL_CONSENT_SO_TV &&
       estado != FAROL_CONSENT_SIM)
@@ -274,33 +350,52 @@ int farolconsent_definir_perfil(int perfil, int estado) {
   if (infantilEfetivo(p) || travadoEfetivo(p)) return 0;
 
   nomeArquivo(p, nome, sizeof nome);
-  snprintf(buf, sizeof buf, "FC_CONSENT 1\nestado=%d\n", estado);
-  if (!lojaGravar(nome, buf)) return 0;
+  snprintf(buf, sizeof buf, "FC_CONSENT 2\nconta=%016llx\nprovedor=%016llx\nestado=%d\n",
+           dono, conta, estado);
+  pthread_mutex_lock(&loja);
+  if (hook != perfis_ativo() || !lojaGravar(nome, buf)) { pthread_mutex_unlock(&loja); return 0; }
 
   pthread_mutex_lock(&trava);
-  if (perfilAtivo == 0) {
-    perfilAtivo = p;
-    lastPerfisAtivo = hook;
+  int mudou = perfilAtivo && (contaAtiva != conta || perfilAtivo != hook);
+  if (perfilAtivo == 0 || mudou) {
+    perfilAtivo = p == hook ? p : 0;
+    contaAtiva = conta;
   }
   cur = perfilAtivo;
   if (p == cur) estadoAtivo = estado;
   pthread_mutex_unlock(&trava);
 
-  if (p == cur) {
-    comporOn = (estado == FAROL_CONSENT_SIM) && !infantilEfetivo(p) && !travadoEfetivo(p);
-    farolcompor_definir_consentimento(comporOn);
-  }
+  if (p == cur) farolcompor_definir_consentimento(estado == FAROL_CONSENT_SIM);
+  pthread_mutex_unlock(&loja);
+  if (mudou || (p == cur && estado != FAROL_CONSENT_SIM)) ialegtrad_revogar_ia();
   return 1;
 }
 
 int farolconsent_definir(int estado) {
   int p = 1;
   (void)garantirCarregado(&p);
-  return farolconsent_definir_perfil(p, estado);
+  return p == perfis_ativo() && farolconsent_definir_perfil(p, estado);
+}
+
+void farolconsent_esquecer_perfil(int perfil) {
+  if (perfil < 1 || perfil > FC_PERFIL_MAX) return;
+  char nome[64];
+  nomeArquivo(perfil, nome, sizeof nome);
+  pthread_mutex_lock(&loja);
+  lojaApagar(nome);
+  pthread_mutex_lock(&trava);
+  int ativo = perfilAtivo == perfil;
+  if (ativo) estadoAtivo = FAROL_CONSENT_NAO_PERGUNTADO;
+  pthread_mutex_unlock(&trava);
+  if (ativo) farolcompor_definir_consentimento(0);
+  pthread_mutex_unlock(&loja);
+  if (ativo) ialegtrad_revogar_ia();
 }
 
 void farolconsent_esquecer(void) {
   int p;
+  ialegtrad_revogar_ia();
+  pthread_mutex_lock(&loja);
   for (p = 1; p <= FC_PERFIL_MAX; p++) {
     char nome[64];
     nomeArquivo(p, nome, sizeof nome);
@@ -308,10 +403,10 @@ void farolconsent_esquecer(void) {
   }
   pthread_mutex_lock(&trava);
   perfilAtivo = 0;
-  lastPerfisAtivo = 0;
   estadoAtivo = FAROL_CONSENT_NAO_PERGUNTADO;
   pthread_mutex_unlock(&trava);
   farolcompor_definir_consentimento(0);
+  pthread_mutex_unlock(&loja);
 }
 
 // --- Fonte unica da verdade ("Vai junto / Nunca vai" == farolcompor.c) ---
@@ -508,7 +603,6 @@ void farolconsent_pasta(const char *dir) {
 void farolconsent_teste_zera(void) {
   pthread_mutex_lock(&trava);
   perfilAtivo = 0;
-  lastPerfisAtivo = 0;
   estadoAtivo = FAROL_CONSENT_NAO_PERGUNTADO;
   pastaOverride[0] = '\0';
   pthread_mutex_unlock(&trava);

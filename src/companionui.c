@@ -18,6 +18,7 @@
 #include "teclavoltar.h"
 #include "okgesto.h"
 #include "text.h"
+#include "tex_cache.h"
 #include "relogiocap.h"
 #ifndef TESTE_UI
 #include "celular.h"
@@ -41,6 +42,7 @@
 typedef enum CompUiModo {
   COMP_UI_FECHADA = 0,
   COMP_UI_GERENCIAR,
+  COMP_UI_CONVITE,
   COMP_UI_PAREAR,
   COMP_UI_CONFIRMACAO,
   COMP_UI_BLOQUEIO
@@ -80,6 +82,8 @@ static struct {
   CompUiModo         modo;
   int                aberta;
   float              entrada;
+  float              conviteMs;
+  NvMola             conviteFoco[2];
 
   /* Gerenciar celulares state */
   CompDispositivo    disps[COMP_MAX_DISPOSITIVOS];
@@ -101,7 +105,7 @@ static struct {
 
   /* Confirmacao state (standalone dialog OR inline pending confirm) */
   CompConfirmacao    conf;
-  int                confCol;    /* 0 = Permitir conexao, 1 = Recusar */
+  int                confCol;    /* 0 = Agora não, 1 = Permitir */
 
   /* T8: relogio proprio em ms, marco M e fila de 1 pre-M. */
   int                t8Kind;
@@ -229,6 +233,13 @@ static int tem_escopo(CompParEstado estado) {
   return estado == COMP_PAR_CRIANDO || estado == COMP_PAR_PRONTO;
 }
 
+static int mesmo_pedido(const CompPareamentoInfo *a, const CompPareamentoInfo *b) {
+  return a->estado == COMP_PAR_PENDENTE && b->estado == COMP_PAR_PENDENTE &&
+         a->celEscopoCasa == b->celEscopoCasa && a->celPerfilDono == b->celPerfilDono &&
+         a->expiraEpochS == b->expiraEpochS && !strcmp(a->codigo, b->codigo) &&
+         !strcmp(a->celId, b->celId) && !strcmp(a->celNome, b->celNome);
+}
+
 static void abrir_pedido(void) {
   invalidar_alvos();
   sincronizar_dispositivos_local();
@@ -254,7 +265,7 @@ static void t8_transferir(void) {
     abrir_pedido();
   } else {
     U.parRow = !tem_escopo(U.parInfo.estado);
-    U.parCol = 0;
+    U.parCol = U.parInfo.estado == COMP_PAR_CONFIRMADO && U.modoAnt == COMP_UI_CONVITE;
   }
 }
 
@@ -290,7 +301,11 @@ static void t8_estado(CompPareamentoInfo anterior) {
   U.parAnt = anterior;
   if (U.parInfo.estado == COMP_PAR_PENDENTE) {
     abrir_pedido();
-  } else if (anterior.estado == COMP_PAR_PENDENTE && U.parInfo.estado == COMP_PAR_CONFIRMADO) {
+  } else if (U.parInfo.estado == COMP_PAR_CONFIRMANDO) {
+    invalidar_alvos();
+    U.t8Fila = 0;
+  } else if ((anterior.estado == COMP_PAR_PENDENTE || anterior.estado == COMP_PAR_CONFIRMANDO) &&
+             U.parInfo.estado == COMP_PAR_CONFIRMADO) {
     t8_iniciar(T8_FOLHA, COMPUI_T8_ESTADO_M_MS, COMPUI_T8_FOLHA_MS);
   } else {
     float alfa = U.t8Kind == T8_ESTADO ? t8_entrada() : 1.0f;
@@ -366,10 +381,8 @@ static void ger_ativar(void) {
   } else if (U.gerCol == GER_QUEM) {
     if (companion_definir_escopo(id, !U.disps[U.gerRow].escopoCasa))
       mostrar_toast(i18n("Mudando quem usa este celular..."), SDL_GetTicks());
-  } else if (companion_revogar(id)) {
-    sincronizar_dispositivos_local();
-    mostrar_toast(i18n("Celular desconectado."), SDL_GetTicks());
-  }
+  } else if (!companion_revogar(id))
+    mostrar_toast(i18n("Não foi possível agora. Tente novamente."), SDL_GetTicks());
 }
 
 static int ger_selecionar(int indice, int versao) {
@@ -422,10 +435,15 @@ static void ptr_par_rodape_ativar(int col, int b) {
   U.parCol = col;
 
   if (est == COMP_PAR_PENDENTE) {
-    if (col == 0) companion_confirmar_pareamento(U.parInfo.celId, 1);
-    else companion_confirmar_pareamento(U.parInfo.celId, 0);
+    /* O toque pode chegar entre a troca do pedido e o próximo quadro. */
+    CompPareamentoInfo atual = {0};
+    companion_estado_pareamento(&atual);
+    if (!mesmo_pedido(&U.parInfo, &atual)) return;
+    invalidar_alvos();
+    companion_confirmar_pareamento(U.parInfo.celId, col == 1);
     return;
   }
+  if (est == COMP_PAR_CONFIRMANDO) return;
   if (est == COMP_PAR_CONFIRMADO) {
     if (col == 0) companionui_abrir_gerenciar();
     else companionui_fechar();
@@ -447,13 +465,41 @@ static void ptr_conf_focar(int col, int b) {
   U.confCol = col ? 1 : 0;
 }
 
+static int confirmacao_vigente(void) {
+  CompPareamentoInfo atual = {0};
+  if (!U.conf.parReqId) return 1; /* confirmação avulsa de cliente antigo */
+  companion_estado_pareamento(&atual);
+  return mesmo_pedido(&U.parInfo, &atual);
+}
+
 static void ptr_conf_ativar(int col, int b) {
   if (!alvo_atual(b)) return;
-  companion_confirmar_pareamento(U.conf.celId, col == 0 ? 1 : 0);
+  if (confirmacao_vigente()) companion_confirmar_pareamento(U.conf.celId, col == 1);
   companionui_fechar();
 }
 
+static void ptr_convite_focar(int col, int b) {
+  if (U.modo == COMP_UI_CONVITE && alvo_atual(b)) U.parCol = !!col;
+}
+
+static void ptr_convite_ativar(int col, int b) {
+  if (U.modo != COMP_UI_CONVITE || !alvo_atual(b)) return;
+  if (col) companionui_fechar();
+  else companionui_abrir_parear();
+}
+
 /* --- Public lifecycle ---------------------------------------------------- */
+
+void companionui_abrir_convite(void) {
+  if (companionui_aberta()) return;
+  invalidar_alvos();
+  memset(&U, 0, sizeof U);
+  U.modo = COMP_UI_CONVITE;
+  U.aberta = 1;
+  U.conviteFoco[0] = nv_mola(1, NV_MV_FOCO);
+  U.conviteFoco[1] = nv_mola(0, NV_MV_FOCO);
+  ponteiro_ocultar();
+}
 
 void companionui_abrir_bloqueio(void) {
   invalidar_alvos();
@@ -469,6 +515,7 @@ void companionui_abrir_bloqueio(void) {
 int companionui_bloqueio(void) { return U.modo == COMP_UI_BLOQUEIO; }
 
 int companionui_mostra_relogio(void) {
+  if (U.modoAnt == COMP_UI_CONVITE && U.t8Kind == T8_CONECTAR && t8_antes_de_m()) return 0;
   if (U.digitar && U.modo == COMP_UI_PAREAR) return 0;   /* folha sobre a Busca: o relogio e o dela */
   return companionui_aberta() && (U.modo == COMP_UI_GERENCIAR ||
                                   U.modo == COMP_UI_PAREAR || companionui_bloqueio());
@@ -516,11 +563,12 @@ void companionui_abrir_parear(void) {
   U.digitar = 0;
   invalidar_alvos();
   int vinhaDeGerenciar = U.aberta && U.modo == COMP_UI_GERENCIAR;
-  U.modoAnt = vinhaDeGerenciar ? COMP_UI_GERENCIAR : COMP_UI_FECHADA;
+  int vinhaDeConvite = U.aberta && U.modo == COMP_UI_CONVITE;
+  U.modoAnt = vinhaDeGerenciar ? COMP_UI_GERENCIAR : vinhaDeConvite ? COMP_UI_CONVITE : COMP_UI_FECHADA;
   U.modo = COMP_UI_PAREAR;
   U.aberta = 1;
+  U.parEscopo = 0; /* Ampliar para a casa vale apenas para aquele pareamento. */
   if (!vinhaDeGerenciar) {
-    U.parEscopo = 0;
     U.nDisps = 0;
   }
   U.parRow = 0;
@@ -534,7 +582,8 @@ void companionui_abrir_parear(void) {
   U.parAnt = U.parInfo;
   /* T8 Conectar: a lista sai 0-120, M = 120 (foco e input passam ao QR), o QR
    * so e desenhado a partir de M e chega a alfa 1 aos 320 ms. */
-  if (vinhaDeGerenciar) t8_iniciar(T8_CONECTAR, COMPUI_T8_CONECTAR_M_MS, COMPUI_T8_CONECTAR_MS);
+  if (vinhaDeGerenciar || vinhaDeConvite)
+    t8_iniciar(T8_CONECTAR, COMPUI_T8_CONECTAR_M_MS, COMPUI_T8_CONECTAR_MS);
   else U.t8Kind = T8_NADA;
   ponteiro_ocultar();
 }
@@ -545,6 +594,14 @@ void companionui_abrir_confirmacao(const CompConfirmacao *c) {
       U.parInfo.estado == COMP_PAR_PENDENTE &&
       strcmp(U.parInfo.celId, c->celId) == 0)
     return;
+  if (c->parReqId) {
+    CompPareamentoInfo atual = {0};
+    companion_estado_pareamento(&atual);
+    if (atual.estado != COMP_PAR_PENDENTE || strcmp(atual.celId, c->celId) ||
+        strcmp(atual.celNome, c->celNome) || atual.celEscopoCasa != c->escopoCasa ||
+        atual.celPerfilDono != c->perfilDono) return;
+    U.parInfo = atual;
+  }
   invalidar_alvos();
   U.modo = COMP_UI_CONFIRMACAO;
   U.aberta = 1;
@@ -586,7 +643,7 @@ void companionui_fechar(void) {
  * tem a ação Conectar como origem. Um cartão externo devolve sua tela. */
 static void voltar_folha(void) {
   if (U.modo == COMP_UI_CONFIRMACAO) {
-    ptr_conf_ativar(1, versaoAlvos);
+    ptr_conf_ativar(0, versaoAlvos);
     return;
   }
   if (U.modo == COMP_UI_PAREAR && U.parInfo.estado == COMP_PAR_PENDENTE) {
@@ -649,7 +706,7 @@ int companionui_evento(const SDL_Event *e) {
    * e roda em M+1. */
   if (t8_antes_de_m()) {
     if (nv_tecla_voltar(e)) {
-      if (U.t8Kind == T8_CONECTAR) voltar_antes_de_m();
+      if (U.t8Kind == T8_CONECTAR && U.modoAnt == COMP_UI_GERENCIAR) voltar_antes_de_m();
       else companionui_fechar();
       return 1;
     }
@@ -671,6 +728,13 @@ static int evento_real(const SDL_Event *e) {
   }
 
   k = e->key.keysym.sym;
+
+  if (U.modo == COMP_UI_CONVITE) {
+    if (k == SDLK_LEFT || k == SDLK_UP) U.parCol = 0;
+    else if (k == SDLK_RIGHT || k == SDLK_DOWN) U.parCol = 1;
+    else if (tecla_ok(k)) ptr_convite_ativar(U.parCol, versaoAlvos);
+    return 1;
+  }
 
   if (U.modo == COMP_UI_GERENCIAR) {
     if (U.nDisps == 0) {
@@ -708,6 +772,7 @@ static int evento_real(const SDL_Event *e) {
 
   if (U.modo == COMP_UI_PAREAR) {
     CompParEstado est = U.parInfo.estado;
+    if (est == COMP_PAR_CONFIRMANDO) return 1;
     if (U.digitar && est != COMP_PAR_PENDENTE) return digitar_evento(k);
     if (est == COMP_PAR_CRIANDO || est == COMP_PAR_PRONTO) {
       if (k == SDLK_UP) { U.parRow = 0; U.parCol = U.parEscopo; return 1; }
@@ -940,6 +1005,18 @@ void companionui_atualizar(float dt, Uint32 agora) {
   }
 
   if (companionui_bloqueio() || !U.aberta) return;
+  if (U.modo == COMP_UI_CONFIRMACAO && !confirmacao_vigente()) {
+    companionui_fechar();
+    return;
+  }
+  if (U.modo == COMP_UI_CONVITE) {
+    U.conviteMs += dt * 1000.0f;
+    for (int i = 0; i < 2; ++i) {
+      nv_mola_vai(&U.conviteFoco[i], U.parCol == i, U.parCol == i ? NV_MV_FOCO : NV_MV_DESFOCO);
+      nv_mola_anda(&U.conviteFoco[i], dt, red);
+    }
+    return;
+  }
 
   /* Somente o último comando recebido antes de M passa ao destino em M+1. */
   if (U.t8Fila && U.t8Mfeito) {
@@ -970,7 +1047,9 @@ void companionui_atualizar(float dt, Uint32 agora) {
   } else if (U.modo == COMP_UI_PAREAR && U.t8Kind != T8_VOLTAR) {
     CompPareamentoInfo anterior = U.parInfo;
     companion_estado_pareamento(&U.parInfo);
-    if (anterior.estado != U.parInfo.estado && !digitar_estado()) t8_estado(anterior);
+    if (anterior.estado == COMP_PAR_PENDENTE && U.parInfo.estado == COMP_PAR_PENDENTE &&
+        !mesmo_pedido(&anterior, &U.parInfo)) abrir_pedido();
+    else if (anterior.estado != U.parInfo.estado && !digitar_estado()) t8_estado(anterior);
     if (!U.aberta) return;
     f07_seg_passo(&U.parSeg, dt);
   }
@@ -1265,7 +1344,7 @@ static void desenhar_gerenciar(Camada c, Uint32 agora, int comFoco, int titulo) 
 }
 
 /* A textura conserva os quatro módulos da zona de silêncio. A borda branca
- * fica fora dos 344 px do QR e o alfa de entrada atua uma só vez. */
+ * fica fora da textura e o alfa de entrada atua uma só vez. */
 static void desenhar_qr(const CompPareamentoInfo *pi, float dx, float a, float tinta, Uint32 agora) {
   if (a <= 0) return;
   /* A amostragem NEAREST e o recorte interno do anel devem concordar
@@ -1395,6 +1474,82 @@ static void desenhar_conexao(Camada c, Uint32 agora) {
   if (!bloqueio) privacidade(NV_CP_TXT_X + c.dx, NV_CP_PRIVACIDADE_Y, NV_CP_TXT_W, placa);
 }
 
+/* Convite opcional de primeira abertura e do player. A arte vem do pacote,
+ * sem bloquear a UI no carregamento da textura ou na ausência do arquivo. */
+static GLuint arte_convite(const char *rel, float largura) {
+  char caminho[1100];
+  gfx_arte_caminho(rel, caminho, sizeof caminho);
+  return tex_obter_larg(caminho, largura);
+}
+
+static void desenhar_convite(Camada c) {
+  const int red = ajustes_animacoes_reduzidas_usuario();
+  const float a = c.a, x = 120 + c.dx;
+  const float chega = red ? 1 : f07_curva_expo(f07_jan(U.conviteMs, 0, 430));
+  const float pulso = red ? 0 : sinf(U.conviteMs * .0015f);
+  const float cx = 1448 + c.dx, cy = 576 + (1 - chega) * NV_MOTION_ENTER_DY + 5 * pulso;
+  GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
+  GLuint fundo = arte_convite("marcas/companion-noite.jpg", 1440);
+  GLuint marca = arte_convite("marcas/companion-512.png", 384);
+  if (fundo) gfx_rect(tela, fundo, GFX_ARTE, 0, 0, 0, 0, 1, 1, 1, a);
+  const float pos[] = { 0, .39f, .78f, 1 };
+  const unsigned veu[] = { fluxo00_alfa(NV_C_GLASS_BG, a * .85f), fluxo00_alfa(NV_C_GLASS_BG, a * .70f),
+                           fluxo00_alfa(NV_C_GLASS_BG, a * .24f), fluxo00_alfa(NV_C_GLASS_BG, a * .42f) };
+  gfx_degrade(tela, 0, 1, 4, pos, veu);
+  const float radial[] = {0, 1};
+  const unsigned halo[] = { fluxo00_alfa(NV_C_BLUE, .42f * a), fluxo00_alfa(NV_C_BLUE, 0) };
+  gfx_degrade_radial((GfxRect){cx - 400, cy - 400, 800, 800}, cx, cy, 400, 400, 2, radial, halo);
+  for (int i = 0; i < 3; ++i) {
+    float r = 226 + i * (48 + 3 * pulso) - (1 - chega) * (14 * i);
+    gfx_anel((GfxRect){cx - r, cy - r, 2 * r, 2 * r}, .5f, 1.5f, GFX_TOK_RGB(NV_C_GLASS_FG), .21f * a);
+  }
+  if (marca) {
+    const float d = 368 * (.94f + .06f * chega);
+    GfxRect ic = {cx - d * .5f, cy - d * .5f, d, d};
+    gfx_girar(.095f + .012f * pulso, cx, cy);
+    gfx_sombra_caixa_sob(ic, d * .24f, 0, 22, 52, NV_C_PN_SOMBRA_LARGA, a);
+    gfx_rect(ic, marca, GFX_ARTE, 0, 0, 0, .24f, 1, 1, 1, a);
+    gfx_anel(ic, .24f, 2, GFX_TOK_RGB(NV_C_GLASS_FG), .16f * a);
+    gfx_sem_girar();
+  } else icone("aj_smartphone", cx, cy, 174, NV_C_GLASS_FG, a);
+
+  icone("aj_tv", x, 110, 36, NV_C_GLASS_FG, a);
+  linha(TXT_VOD_30M, "Nuvio TV", x + 38, 110, 500, NV_C_GLASS_FG, a);
+  char nome[COMP_NOME_MAX] = {0};
+  if (companion_perfil_atual_nome(nome, sizeof nome) && nome[0]) {
+    float w = fminf(500, txt_largura(TXT_VOD_30M, nome) + 4);
+    linha(TXT_VOD_30M, nome, 1732 - w + c.dx, 110, w, NV_C_GLASS_FG, a);
+    menu_avatar_d21(1752 + c.dx, 78, 64, a);
+  }
+  float y = 278 + (1 - chega) * NV_MOTION_ENTER_DY;
+  linha(TXT_VOD_22B, "NUVIO COMPANION", x, y + 8, 700, NV_C_P8_HALO_CYAN, a);
+  const char *tit = i18n("Controle a TV pelo celular.");
+  const char *sub = i18n("Pause, avance e troque as legendas. Basta abrir o Companion no navegador.");
+  /* A largura total não prevê onde cada idioma vai quebrar uma palavra.
+   * Medir com a mesma fonte e o mesmo algoritmo usados no desenho. */
+  TxtEstilo estilo = TXT_VOD_88B;
+  if (txt_bloco_bruto(estilo, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 0, 0, 785, 100, 0, 3) > 200)
+    estilo = TXT_VOD_68B;
+  if (estilo == TXT_VOD_68B &&
+      txt_bloco_bruto(estilo, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), 0, 0, 785, 100, 0, 3) > 200)
+    estilo = TXT_VOD_56B;
+  float altura = txt_bloco_bruto(TXT_VOD_32M, sub, GFX_TOK_BYTES(NV_C_GLASS_FG), 0, 0, 838, 45, 0, 4);
+  txt_bloco_bruto(estilo, tit, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 38, 785, 100, a, 2);
+  txt_bloco_bruto(altura > 135 ? TXT_VOD_26M : TXT_VOD_32M, sub,
+                  GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 276, 838, 45, .92f * a, 3);
+  const char *rot[] = { i18n("Parear agora"), i18n("Agora não") };
+  float bx = 120;
+  for (int i = 0; i < 2; ++i) {
+    const char *ico = i ? NULL : "aj_smartphone";
+    float w = fmaxf(i ? 200 : 268, largura_botao(rot[i], ico));
+    botao(c, bx, 718, w, rot[i], ico, anim_clamp(U.conviteFoco[i].x, 0, 1),
+          ptr_convite_focar, ptr_convite_ativar, i, versaoAlvos);
+    bx += w + 22;
+  }
+  icone("aj_clock", x + 15, 850, 30, NV_C_GLASS_FG_88, a);
+  linha(TXT_VOD_26M, i18n("Você também pode parear depois."), x + 48, 850, 950, NV_C_GLASS_FG_88, a);
+}
+
 // Um pedido por vez (pranchas l84svY e krCzt): o aparelho grande, o nome dele
 // e o que vai poder fazer. Pronto: o mesmo aparelho, com o certo verde.
 static void desenhar_folha(Camada c, float a, const char *nome, int casa, int ligado, int avulsa) {
@@ -1402,13 +1557,15 @@ static void desenhar_folha(Camada c, float a, const char *nome, int casa, int li
   PonteiroFn focar = avulsa ? ptr_conf_focar : ptr_par_rodape_focar;
   PonteiroFn ativar = avulsa ? ptr_conf_ativar : ptr_par_rodape_ativar;
   const char *quem = nome[0] ? nome : i18n("Celular");
-  const char *rot[2] = { ligado ? i18n("Ver celulares") : i18n("Permitir"), ligado ? i18n("Fechar") : i18n("Recusar") };
-  const char *ico[2] = { ligado ? "aj_smartphone" : "aj_check", NULL };
+  const char *rot[2] = { ligado ? i18n("Ver celulares") : i18n("Agora não"), ligado ? i18n("Fechar") : i18n("Permitir") };
+  const char *ico[2] = { ligado ? "aj_smartphone" : NULL, ligado ? NULL : "aj_check" };
+  int aguardando = !avulsa && !ligado && U.parInfo.estado == COMP_PAR_CONFIRMANDO;
   const float x = 800, w = 960;
   char tit[384], texto[1024];
   if (ligado) {
     snprintf(tit, sizeof tit, i18n("%s está pronto"), quem);
-    snprintf(texto, sizeof texto, "%s", i18n("Abra a busca nesta TV e digite no celular."));
+    snprintf(texto, sizeof texto, "%s", U.modoAnt == COMP_UI_CONVITE
+             ? i18n("Controle a TV pelo celular.") : i18n("Abra a busca nesta TV e digite no celular."));
   } else {
     snprintf(tit, sizeof tit, i18n("Deixar %s se conectar?"), quem);
     snprintf(texto, sizeof texto, "%s %s", i18n(casa ? "Vale para todos os perfis desta TV." : "Vale só para este perfil."), permissoes());
@@ -1425,10 +1582,19 @@ static void desenhar_folha(Camada c, float a, const char *nome, int casa, int li
   }
   TxtEstilo est = txt_largura(TXT_VOD_60B, tit) <= w ? TXT_VOD_60B : TXT_VOD_40B;
   float h = txt_bloco_bruto(TXT_VOD_26M, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), x, 0, w, 36, 0, 5);
-  float y = 510 - (100 + h + 40 + NV_CTRL_H) * .5f;
+  float y = 510 - (100 + h + (ligado ? 40 : 106) + NV_CTRL_H) * .5f;
   linha(est, tit, x, y + 34, w, NV_C_GLASS_FG, c.a);
   txt_bloco_bruto(TXT_VOD_26M, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y + 86, w, 36, c.a * GFX_TOK_A(NV_C_GLASS_FG_88), 5);
   y += 100 + h + 26;
+  if (!ligado) {
+    icone("aj_shield-check", x + 16, y + 6, 32, NV_C_P8_HALO_CYAN, c.a);
+    linha(TXT_VOD_26M, i18n("Permita só se reconhecer o aparelho."), x + 48, y + 6, w - 48, NV_C_GLASS_FG, c.a);
+    y += 66;
+  }
+  if (aguardando) {
+    linha(TXT_VOD_26M, i18n("Conectando…"), x, y + NV_CTRL_H / 2, w, NV_C_GLASS_FG, c.a);
+    return;
+  }
   float bx = x;
   for (int i = 0; i < 2; i++) {
     int f0 = !U.folhaSaindo && (col != 0) == i;
@@ -1510,19 +1676,22 @@ void companionui_desenhar(Uint32 agora) {
     c.a = U.folha.v;
     desenhar_folha(c, U.folha.v, U.conf.celNome, U.conf.escopoCasa, 0, 1);
   } else if (digitarSemEscopo()) {   /* por cima da Busca: sem o fundo de pagina */
-    if (U.parInfo.estado == COMP_PAR_PENDENTE) {
+    if (U.parInfo.estado == COMP_PAR_PENDENTE || U.parInfo.estado == COMP_PAR_CONFIRMANDO) {
       c.a = a * U.folha.v;
       desenhar_folha(c, c.a, U.parInfo.celNome, U.parInfo.celEscopoCasa, 0, 0);
     } else digitar_desenhar(a, agora);
   } else {
     f07_social_fundo(a);
     if (ajustes_vidro()) gfx_vidro_cobrir();
-    if (U.modo == COMP_UI_GERENCIAR || (U.t8Kind == T8_CONECTAR && t8_antes_de_m())) {
+    if (U.modo == COMP_UI_CONVITE || (U.modoAnt == COMP_UI_CONVITE && U.t8Kind == T8_CONECTAR && t8_antes_de_m())) {
+      desenhar_convite(c);
+    } else if (U.modo == COMP_UI_GERENCIAR || (U.t8Kind == T8_CONECTAR && t8_antes_de_m())) {
       desenhar_gerenciar(c, agora, 1, 1);
       if (U.folhaSaindo) folha_saindo(a);
     } else {
       CompParEstado estado = t8_antes_de_m() && U.t8Kind != T8_VOLTAR ? U.parAnt.estado : U.parInfo.estado;
-      if (estado == COMP_PAR_PENDENTE || estado == COMP_PAR_CONFIRMADO) folha_pareamento(c);
+      if (estado == COMP_PAR_PENDENTE || estado == COMP_PAR_CONFIRMANDO || estado == COMP_PAR_CONFIRMADO)
+        folha_pareamento(c);
       else desenhar_conexao(c, agora);
     }
   }

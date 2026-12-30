@@ -26,6 +26,9 @@ void  notasui_planejar(NotasPlano *p, const int cru[EX_NFONTES], float disp,
                        float leadPrimeiro, const unsigned char *querer);
 // Desenha o plano com o centro vertical em `yc`. Devolve o x onde parou.
 float notasui_desenhar_linha(const NotasPlano *p, float x, float yc, float a);
+// Uma nota do destaque Cinema B: a marca da linha, e o logo do Metacritic ao
+// lado do quadrado (sozinho ele nao diz de quem e). Devolve a largura.
+float notasui_item_destaque(int fonte, int cru, float x, float yc, float a);
 // 1 = o Trakt vai pelo logotipo (check vermelho) e o Metacritic pelo logo (vale ate desligar).
 void notasui_modo_icone(int ligado);
 // O mesmo com outro vao entre as notas (o painel de pausa respira mais).
