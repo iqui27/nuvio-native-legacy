@@ -124,6 +124,12 @@ static inline float anim_mistura(float a, float b, float t) { return a + (b - a)
 //
 // `v` e a velocidade, guardada pelo chamador junto da posicao. `w` e a
 // frequencia em rad/s e vale o k da cauda medida.
+//
+// INVERTER: hoje a mola PARA no instante em que o alvo passa para tras e recomeca
+// do zero, como na 2.0.8. `anim_inversao_continua` conserva a velocidade (o gesto
+// vira em arco). Muda a sensacao da rolagem: fica DESLIGADA ate o dono decidir;
+// NUVIO_INVERSAO=1 liga na bancada (main.c).
+__attribute__((weak)) int anim_inversao_continua = 0;
 static inline float anim_mola2(float *v, float atual, float alvo, float dt, float w) {
   // Um quadro perdido (aba escondida, decode longo) nao pode virar um passo
   // gigante. A forma fechada evita o overshoot do Euler semi-implicito e
@@ -131,7 +137,7 @@ static inline float anim_mola2(float *v, float atual, float alvo, float dt, floa
   if (anim_politica_reduzida) { *v = 0.0f; return alvo; }
   if (dt <= 0.0f || w <= 0.0f) return atual;
   if (dt > 0.05f) dt = 0.05f;
-  if ((alvo - atual) * (*v) < 0.0f) *v = 0.0f;
+  if (!anim_inversao_continua && (alvo - atual) * (*v) < 0.0f) *v = 0.0f;
   float x = atual - alvo;
   float e = expf(-w * dt);
   float c = (*v + w * x) * dt;

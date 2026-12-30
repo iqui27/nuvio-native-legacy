@@ -2204,6 +2204,7 @@ int main(int argc, char **argv) {
   passo_iniciar();   // passo.h: names the step of a main-thread stall
 #endif
 
+  { const char *e = getenv("NUVIO_INVERSAO"); anim_inversao_continua = e && *e == '1'; }   // anim.h: so de bancada
   Uint32 ultRelato = SDL_GetTicks();
   double txtMsQuadro = 0, piorTxtMs = 0;
   static int rastroQuadros;
