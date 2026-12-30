@@ -14879,6 +14879,9 @@ void player_shot_motion_ler(float *outAnim, float *outCheio, float *outSeek,
 // em HDR/DV. Android e webOS dizem o hdrType real; o .tpk responde "none" e o
 // .wgt "desconhecido", e la fica desligado.
 float player_ui_hdr(void) {
+  // Sem video no ar (parou, trocando, falhou) a atenuacao sai: o backend guarda
+  // o hdrType antigo ate o proximo abrir.
+  if (!video_ativo() || video_falhou()) return 1.0f;
   return ajustes_hdr_ui() ? esmaecer_brilho_hdr(video_hdr(), video_tem_dolby_vision()) : 1.0f;
 }
 float player_osd_brilho(void) {

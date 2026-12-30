@@ -315,22 +315,32 @@ int main(void) {
 
   if (checkSolidSeat(dir, panel) || checkGradientInk(dir)) return 1;
 
-  // 3. Video hole safety: translucent over gfx_furo so video plane shows through.
-  for (int tierGlass = 0; tierGlass <= 1; tierGlass++) {
-    for (int ri = 0; ri < 4; ri++) {
-      int role = ri < 3 ? roles[ri] : GFX_MAT_CONTROLE;
-      gfx_novo_quadro();
-      glClearColor(0, 0, 0, 1);
-      glClear(GL_COLOR_BUFFER_BIT);
-      setGlassState(dir, tierGlass, 1, 0, 0);
-      gfx_furo(panel);
-      gfx_material_tv(panel, 28.0f / panel.h, role, 1.0f);
-      unsigned char px[4];
-      readCenter(panel, px);
-      double al = px[3] / 255.0;
-      if (al <= 0.35 || al >= 0.88) {
-        fprintf(stderr, "FAIL video hole alpha glass=%d role=%d alpha=%.3f\n", tierGlass, role, al);
-        return 1;
+  // 3. Furo do video: fora dele a janela segue opaca (255), dentro dele o que
+  //    nao tem material fica em zero, e cada papel guarda o seu alfa no centro.
+  //    Solido e 255; vidro fosco (1) e fumaca (2) sao os valores de referencia.
+  {
+    const int papel[5] = { GFX_MAT_ILHA, GFX_MAT_CHROME, GFX_MAT_MODAL,
+                           GFX_MAT_CONTROLE, GFX_MAT_CONTROLE_ANINHADO };
+    const int vidro[5] = { 235, 235, 229, 224, 224 };
+    const GfxRect furo = { 100.0f, 100.0f, 800.0f, 500.0f };
+    for (int tier = 0; tier <= 2; tier++) {
+      for (int ri = 0; ri < 5; ri++) {
+        unsigned char centro[4], buraco[4], fora[4];
+        gfx_novo_quadro();
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        setGlassState(dir, tier > 0, tier == 1, 0, 0);
+        gfx_furo(furo);
+        gfx_material_tv(panel, 28.0f / panel.h, papel[ri], 1.0f);
+        readCenter(panel, centro);
+        readPixel(150, 150, buraco);
+        readPixel(50, 50, fora);
+        int quer = tier ? vidro[ri] : 255;
+        if (buraco[3] != 0 || fora[3] != 255 || abs((int)centro[3] - quer) > (tier ? 2 : 0)) {
+          fprintf(stderr, "FAIL video hole alpha tier=%d role=%d center=%d (want %d) hole=%d outside=%d\n",
+                  tier, papel[ri], centro[3], quer, buraco[3], fora[3]);
+          return 1;
+        }
       }
     }
   }
