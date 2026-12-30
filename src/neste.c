@@ -1,6 +1,8 @@
 #include "neste.h"
 #include "rede.h"
 #include "js.h"
+#include "idbase.h"
+#include <errno.h>
 #include "descoberta.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -53,8 +55,19 @@ int neste_interpretar(const char *json, NesteElenco *out) {
   return out->n;
 }
 
+// Continuar assistindo pode trazer o sufixo :T:E. O player informa
+// o episodio em reproducao separadamente, inclusive depois de avancar.
+static int serieValida(const char *id) {
+  if (!id) return 0;
+  size_t prefixo = idbase_e_imdb(id) ? 2 : !strncmp(id, "tmdb:t", 6) ? 6 : 0;
+  size_t n = idbase_len(id);
+  return prefixo && n > prefixo && n < 24 &&
+         strspn(id + prefixo, "0123456789") == n - prefixo &&
+         (!id[n] || idbase_sufixo_ep(id + n, 0));
+}
+
 static void chaveDe(char *dst, unsigned tam, const char *imdb, int t, int e) {
-  snprintf(dst, tam, "%s:%d:%d", imdb, t, e);
+  snprintf(dst, tam, "%.*s:%d:%d", (int)idbase_len(imdb), imdb, t, e);
 }
 
 typedef struct { char imdb[24]; int t, e; } Pedido;
@@ -71,14 +84,20 @@ static void *buscar(void *arg) {
   el.n = el.nf = 0;
   if (key && key[0]) {
     long id = 0;
-    snprintf(url, sizeof url,
-             "https://api.themoviedb.org/3/find/%s?api_key=%s&external_source=imdb_id", pd.imdb, key);
-    corpo = rede_baixar(url, 10);
-    if (corpo) {
-      const char *v = js_array(corpo, NULL, "tv_results");
-      ok = 1;
-      if (v) id = (long)js_num(v, js_fim(v), "id", 0.0);
-      free(corpo);
+    if (idbase_e_imdb(pd.imdb)) {
+      snprintf(url, sizeof url,
+               "https://api.themoviedb.org/3/find/%s?api_key=%s&external_source=imdb_id", pd.imdb, key);
+      corpo = rede_baixar(url, 10);
+      if (corpo) {
+        const char *v = js_array(corpo, NULL, "tv_results");
+        ok = 1;
+        if (v) id = (long)js_num(v, js_fim(v), "id", 0.0);
+        free(corpo);
+      }
+    } else {
+      errno = 0;
+      id = strtol(pd.imdb + 6, NULL, 10);
+      if (errno == ERANGE) id = 0;
     }
     if (id > 0) {
       snprintf(url, sizeof url,
@@ -86,7 +105,11 @@ static void *buscar(void *arg) {
                id, pd.t, pd.e, key, desc_tmdb_idioma());
       corpo = rede_baixar(url, 10);
       ok = corpo != NULL;
-      if (corpo) { achou = neste_interpretar(corpo, &el) + el.nf; free(corpo); }
+      if (corpo) {
+        neste_interpretar(corpo, &el);
+        achou = el.n + el.nf;
+        free(corpo);
+      }
     }
   }
   chaveDe(chave, sizeof chave, pd.imdb, pd.t, pd.e);
@@ -104,7 +127,7 @@ void neste_pedir(const char *imdb, int temp, int ep) {
   Entrada *e;
   Pedido *pd;
   pthread_t f;
-  if (!imdb || strncmp(imdb, "tt", 2) || temp < 0 || ep <= 0) return;
+  if (!serieValida(imdb) || temp < 0 || ep <= 0) return;
   chaveDe(chave, sizeof chave, imdb, temp, ep);
   pthread_mutex_lock(&mtx);
   e = reservar(chave);
@@ -123,7 +146,7 @@ void neste_pedir(const char *imdb, int temp, int ep) {
     pthread_mutex_unlock(&mtx);
     return;
   }
-  snprintf(pd->imdb, sizeof pd->imdb, "%s", imdb);
+  idbase_copiar(imdb, pd->imdb, sizeof pd->imdb);
   pd->t = temp; pd->e = ep;
   if (pthread_create(&f, NULL, buscar, pd) == 0) pthread_detach(f);
   else {
@@ -139,7 +162,7 @@ NesteEstado neste_estado(const char *imdb, int temp, int ep, NesteElenco *out) {
   char chave[48];
   Entrada *e;
   NesteEstado r = NESTE_NADA;
-  if (!imdb || !imdb[0] || temp < 0 || ep <= 0) return r;
+  if (!serieValida(imdb) || temp < 0 || ep <= 0) return r;
   chaveDe(chave, sizeof chave, imdb, temp, ep);
   pthread_mutex_lock(&mtx);
   e = achar(chave);
