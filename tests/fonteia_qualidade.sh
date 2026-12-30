@@ -19,7 +19,9 @@ fi
 if [ -n "${CFLAGS:-}" ]; then read -r -a extra <<< "$CFLAGS"; flags+=("${extra[@]}"); fi
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 cc "${flags[@]}" tests/fonteia_qualidade.c src/playhistorico.c src/aquecer.c src/vazao.c \
-  src/fontefalha.c src/fonteauto.c src/fonteparalela.c src/fonteantecipa.c \
+  src/fontefalha.c src/fonteauto.c src/fonteantecipa.c \
   src/limpa.c src/dobra.c src/fontenota.c src/linguas.c src/fontefiltro.c \
   tests/farol_ev_stub.c src/farolacao_fonte.c "${linker[@]}" -lm -o "$dir/teste"
-"$dir/teste"
+# --exigir-mesmo-corte reproduz a lacuna da troca após 404, com todas as
+# sondas concluídas. fonteparalela.c entra pelo teste para controlar os fios.
+"$dir/teste" "$@"
