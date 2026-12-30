@@ -26,7 +26,7 @@ static Uint32 agora;
 static unsigned lista = 41;
 static int errosGenericos, vencerAoCapturar, vencerAoAplicar, vencerAoConferir;
 static Stream fontes[3];
-static int reservaSense;
+static int reservaSense, entradaTeste, vencerNaAntecipada;
 static int aberto, mini, sair, carregando, pronto, falhou, playerFalhou;
 static int reconectando, tocou, dv, bufferMs, proximaSemPerda;
 static int aprovarSonda, previsoes, revalidacoes, coletaParcial;
@@ -128,7 +128,12 @@ int stream_proxima_vod(int i) { (void)i; legadas++; return 1; }
 int ajustes_fonte_repor(void) { return 2; }
 int debrid_servico_disponivel(int servico) { return servico == 0 || servico == 1; }
 const char *i18n(const char *s) { return s; }
-void marco(const char *s) { (void)s; }
+void marco(const char *s) {
+  if (vencerNaAntecipada && !strcmp(s, "fonte: tocando enquanto confere")) {
+    vencerNaAntecipada = 0;
+    perfis_invalidar_token();
+  }
+}
 uint64_t badges_bit(const char *s) { (void)s; return 0; }
 int player_indice(void) { return 0; }
 void player_episodio_atual(int *t, int *e) { *t = *e = 0; }
@@ -152,7 +157,13 @@ int cat_id_stream(int i, int t, int e, char *url, unsigned n) {
 }
 void stream_definir_lista(const Stream *s, int n) { (void)s; (void)n; assert(!"VOD policy must not replace list"); }
 #ifndef I613_APP
-void stream_definir_atual(int i) { (void)i; assert(!"VOD consumer opens in the later UI phase"); }
+void stream_definir_atual(int i) {
+  if (entradaTeste == FJOB_ADDON && antAberta == 0) {
+    assert(i == 0 && aguardandoFonte == 2 && fonteEscolhida == -2);
+    return;
+  }
+  assert(!"VOD consumer opens in the later UI phase");
+}
 #endif
 int stream_automatico_disponivel(int i) { (void)i; return 1; }
 Uint32 stream_idade_ms(void) { return 0; }
@@ -164,6 +175,7 @@ int stream_canal_prazo_longo(int i) { (void)i; return 0; }
 int stream_automatico_canal(void) { assert(!"VOD policy must not dispatch channel"); return -1; }
 int stream_primeira_boa(int n) { (void)n; legadas++; assert(!"VOD policy must bypass legacy selection"); return -1; }
 int stream_primeira_boa_sessao(int n, uint64_t sessao) {
+  if (entradaTeste == FJOB_ADDON) { assert(perfis_sessao_atual(sessao) && fonteJob.listaGeracao == lista); return 1; }
   (void)sessao; return stream_primeira_boa(n);
 }
 int stream_filtro_permite(const Stream *s) { (void)s; return 1; }
@@ -179,6 +191,7 @@ int stream_verificar_proxima_vod_sessao(int i, int n, int *conferidas, uint64_t 
   return stream_verificar_proxima_vod(i, n, conferidas);
 }
 int stream_canal_primeira_viva_sessao(int n, uint64_t sessao) {
+  if (entradaTeste == FJOB_CANAL) { assert(perfis_sessao_atual(sessao)); return 1; }
   (void)sessao; return stream_canal_primeira_viva(n);
 }
 int stalker_resolver_sessao(const char *id, char *url, unsigned n, uint64_t sessao) {
@@ -189,7 +202,10 @@ int stalker_resolver_sessao(const char *id, char *url, unsigned n, uint64_t sess
 void sensesofa_reavaliar(void) {}
 #else
 // Outros executaveis incluem esta fixture sem o modulo de perfis.
-static uint64_t perfilAtual = 1;
+static uint64_t perfilAtual = 1, identidadeAtual = 1;
+uint64_t perfis_identidade_geracao(void) { return identidadeAtual; }
+int perfis_identidade_atual(uint64_t geracao) { return geracao == identidadeAtual; }
+void perfis_invalidar_sessao(void) { identidadeAtual++; perfilAtual++; }
 void perfis_invalidar_token(void) { perfilAtual++; }
 uint64_t perfis_sessao_geracao(void) { return perfilAtual; }
 int perfis_sessao_atual(uint64_t geracao) { return geracao == perfilAtual; }
@@ -533,6 +549,184 @@ static void conferirPedidoVencido(int erros) {
   orientarFalhaVOD(); orientarFalhaVOD();
   assert(!worker && errosGenericos == erros && !guias);
 }
+#ifndef I613_APP
+// A politica pode ser o primeiro pedido, sem uma fonte previa para substituir.
+static void entradaPoliticaFria(void) {
+  trocaSense = reservaSense = 0;
+  assert(fontefalha_definir_provedores(1) && fontefalha_ativa());
+  for (int vencer = 0; vencer < 2; ++vencer) {
+    prepararCurta(1); limparFonteVOD();
+    aguardandoFonte = 2; fonteEscolhida = -2;
+    vencerAoCapturar = vencer;
+    iniciarPoliticaAutomatica(-1, fontePedidoGeracao);
+    assert(!vencerAoCapturar);
+    if (vencer) {
+      assert(!fonteFalha);
+      conferirPedidoVencido(1);
+      assert(falhaVODOrientada && !guias);
+    } else {
+      assert(worker && fonteFalha && fonteJob.tipo == FJOB_FALHA);
+      concluirWorker(); processarFonteJob(); validarEntregaVOD();
+      assert(fonteEscolhida == 0 && aplicacoes == 1 && !errosGenericos && !guias);
+      assert(fontefalha_tentativas(fonteFalha) == 1);
+    }
+  }
+  assert(fontefalha_definir_provedores(0));
+  puts("entrada VOD: politica fria, sessao vencida sem guia e controle valido OK");
+}
+// Controle da entrada sem politica. O Next segue so a correspondencia manual.
+static void pedirEntradaTeste(int tipo) {
+  entradaTeste = tipo;
+  fontePedidoGeracao = novaGeracaoFonte();
+  limparFontePendente();
+  aguardandoFonte = 2;
+  fonteEscolhida = -2;
+  fonteNextManualIdx = -1;
+  if (tipo == FJOB_NEXT_MANUAL) (void)iniciarEscolhaManualNext(fontePedidoGeracao, 1);
+  else if (pedirFonteJob(tipo, fontePedidoGeracao, NULL, 0) < 0 && aguardandoFonte == 2) {
+    aguardandoFonte = 0;
+    player_erro_fonte();
+  }
+}
+static void iniciarEntradaTeste(int tipo) {
+  prepararCurta(0);
+  limparFonteVOD();
+  fa_nova_rodada();
+  pedirEntradaTeste(tipo);
+  assert(worker && fioFonteVivo && fonteJob.tipo == tipo && !fonteFalha);
+}
+static void colherEntradaTeste(void) {
+  processarFonteJob(); vigiarAntecipada(); validarEntregaVOD(); orientarFalhaVOD();
+}
+static void entradaVODSemPolitica(void) {
+  trocaSense = reservaSense = 0;
+  const int tipos[] = {FJOB_ADDON, FJOB_NEXT_MANUAL};
+  for (int i = 0; i < 2; ++i) {
+    int tipo = tipos[i];
+    for (int quando = 0; quando < 3; ++quando) {
+      iniciarEntradaTeste(tipo);
+      if (quando == 0) perfis_invalidar_token();
+      concluirWorker();
+      if (quando == 1) perfis_invalidar_token();
+      if (quando == 2) {
+        processarFonteJob(); assert(fonteEscolhida == 1);
+        perfis_invalidar_token();
+      }
+      colherEntradaTeste(); conferirPedidoVencido(1);
+      assert(fonteNextManualIdx == -1);
+    }
+    prepararCurta(0); limparFonteVOD(); vencerAoCapturar = 1;
+    pedirEntradaTeste(tipo); colherEntradaTeste(); conferirPedidoVencido(1);
+    for (int quando = 0; quando < 3; ++quando) {
+      iniciarEntradaTeste(tipo);
+      if (quando != 0) concluirWorker();
+      if (quando == 2) processarFonteJob();
+      sair = 1; cancelarFonteSeSaiu();
+      if (worker) concluirWorker();
+      colherEntradaTeste(); conferirPedidoVencido(0);
+    }
+    // Uma publicacao tardia nunca autoriza o sucessor, mesmo na mesma lista.
+    for (int mesma = 0; mesma < 2; ++mesma) {
+      iniciarEntradaTeste(FJOB_ADDON);
+      if (mesma) {
+        entradaTeste = tipo; fonteNextManualIdx = i ? 1 : -1;
+        assert(pedirFonteJob(tipo, fontePedidoGeracao, NULL, 0) == 1);
+      } else pedirEntradaTeste(tipo);
+      fa_publicar(fa_rodada_atual(), 0, lista);
+      vigiarAntecipada(); assert(!aberturas);
+      entradaTeste = FJOB_ADDON;
+      concluirWorker(); processarFonteJob();
+      entradaTeste = tipo; vigiarAntecipada();
+      assert(worker && fonteEscolhida == -2 && !errosGenericos && !aberturas);
+      concluirWorker(); colherEntradaTeste();
+      assert(fonteEscolhida == 1 && !worker && !errosGenericos);
+    }
+    // Resposta velha, lista nova. So o sucessor deve usar o slot.
+    iniciarEntradaTeste(tipos[!i]); concluirWorker();
+    perfis_invalidar_sessao(); lista++;
+    pedirEntradaTeste(tipo); assert(fontePendenteTipo == tipo);
+    colherEntradaTeste();
+    assert(worker && !errosGenericos && !guias && !folhas && fonteEscolhida == -2);
+    assert(fonteJob.sessaoPerfil == perfis_sessao_geracao() && fonteJob.listaGeracao == lista);
+    concluirWorker(); colherEntradaTeste();
+    assert(fonteEscolhida == 1 && !worker && !errosGenericos);
+    for (int modo = 0; modo < 3; ++modo) {
+      iniciarEntradaTeste(tipo); concluirWorker(); pedirEntradaTeste(tipo);
+      if (modo == 0) perfis_invalidar_token();
+      if (modo == 1) vencerAoCapturar = 1;
+      if (modo == 2) { sair = 1; cancelarFonteSeSaiu(); }
+      colherEntradaTeste(); conferirPedidoVencido(modo != 2);
+    }
+    for (int troca = 0; troca < 3; ++troca) {
+      iniciarEntradaTeste(tipo);
+      if (!troca) lista++;
+      concluirWorker();
+      if (troca == 2) pedirEntradaTeste(tipo);
+      if (troca) lista++;
+      colherEntradaTeste();
+      assert(!worker && !fioFonteVivo && !aberturas);
+      if (!i) conferirPedidoVencido(1);
+      else {
+        assert(aguardandoFonte == 2 && fonteEscolhida == -1 && fonteNextManualIdx == 1);
+        assert(!errosGenericos && !guias);
+        esperarFolha = 1;
+        assert(abrirFolhaManualSeNextFalhou(1) && folhas == 1);
+        esperarFolha = folhaParaTocar = 0;
+      }
+    }
+    iniciarEntradaTeste(tipo); aberto = 0; mini = 1;
+    cancelarFonteSeSaiu(); concluirWorker(); colherEntradaTeste();
+    assert(fonteEscolhida == 1 && !errosGenericos && !guias);
+    iniciarEntradaTeste(tipo); fa_publicar(fa_rodada_atual(), 0, lista);
+    perfis_invalidar_token(); vigiarAntecipada(); assert(!aberturas);
+    concluirWorker(); colherEntradaTeste(); conferirPedidoVencido(1);
+  }
+  // A lista nova invalida a URL, mas a folha ainda pertence a sessao inicial.
+  for (int pendente = 0; pendente < 2; ++pendente) {
+    iniciarEntradaTeste(FJOB_NEXT_MANUAL); concluirWorker();
+    if (pendente) pedirEntradaTeste(FJOB_NEXT_MANUAL);
+    lista++; colherEntradaTeste();
+    assert(!worker && !fioFonteVivo && aguardandoFonte == 2 && fonteEscolhida == -1);
+    perfis_invalidar_sessao();
+    validarEntregaVOD(); conferirPedidoVencido(1);
+    assert(fonteNextManualIdx == -1);
+  }
+  iniciarEntradaTeste(FJOB_ADDON);
+  fa_publicar(fa_rodada_atual(), 0, lista);
+  vencerNaAntecipada = 1;
+  vigiarAntecipada();
+  assert(!vencerNaAntecipada && !aberturas && antAberta == -1);
+  concluirWorker(); colherEntradaTeste(); conferirPedidoVencido(1);
+  // A antecipada ja aberta sob o mesmo perfil sobrevive so se tocou.
+  for (int modo = 0; modo < 6; ++modo) {
+    iniciarEntradaTeste(FJOB_ADDON);
+    fa_publicar(fa_rodada_atual(), 0, lista);
+    vigiarAntecipada();
+    assert(antAberta == 0 && aberturas == 1 && fonteVODTentativas == 1);
+    Uint32 desde = fonteVODDesde;
+    pronto = tocou = modo != 1;
+    if (modo == 2) perfis_invalidar_sessao();
+    else if (modo == 3) lista++;
+    else {
+      if (modo == 4) fa_concluir(fa_rodada_atual(), 0, 0);
+      if (modo == 5) { concluirWorker(); processarFonteJob(); }
+      perfis_invalidar_token();
+    }
+    if (worker) concluirWorker();
+    colherEntradaTeste();
+    assert(!worker && !aguardandoFonte && antAberta == -1 && aberturas == 1);
+    if (modo == 0 || modo == 5) {
+      assert(!errosGenericos && !paradas && fonteEscolhida == 0);
+      assert(fonteVODDesde == desde && fonteVODTentativas == 1 && fonteVODAutomatica);
+    } else assert(errosGenericos == 1 && paradas == 1 && fonteEscolhida == -1);
+    assert(!guias && !folhas);
+  }
+  iniciarEntradaTeste(FJOB_CANAL); concluirWorker(); colherEntradaTeste();
+  assert(!temRespostaVOD && !errosGenericos && fonteEscolhida == 1);
+  entradaTeste = 0;
+  puts("entrada VOD: addon, Next manual, antecipada, fila, cancelamento e canal OK");
+}
+#endif
 static void sessaoVencidaNaTroca(void) {
   for (int politica = 0; politica <= 1; politica++) {
     for (int curta = 0; curta <= 1; curta++) {
@@ -797,6 +991,10 @@ int main(int argc, char **argv) {
   sessaoVencidaNaTroca(); sessaoDaFila(); sessaoDaColetaParcial(); sessaoNaEntrega();
   recuperarApenasPedidoAtual();
   outraFonteRecusadaChegaAoSense();
+#ifndef I613_APP
+  entradaVODSemPolitica();
+  entradaPoliticaFria();
+#endif
 #endif
   limparFonteVOD(); puts("fontefalha playback: trigger, resume and stale-worker regressions passed");
   return 0;
