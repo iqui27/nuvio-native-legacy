@@ -2825,11 +2825,12 @@ void player_pedir_posicao(const char *imdb, int t, int e, double seg) {
   snprintf(posPedida.imdb, sizeof posPedida.imdb, "%s", imdb ? imdb : "");
   posPedida.t = t; posPedida.e = e; posPedida.usada = 0;
   posPedida.reproducao = dtsAvisoSessao + 1;
-  posPedida.seg = imdb && imdb[0] ? seg : -1.0;
+  posPedida.seg = imdb && imdb[0] && isfinite(seg) && seg >= 0.0 ? seg : -1.0;
 }
 
 // Abrir sem retomar: o comum da API legada e do Start over.
 static void semRetomar(void) {
+  if (posPedida.usada) posPedidaLimpar();
   retomarFonteSeg = -1.0;
   semRetomada = 1; retomarPct = 0; baseTocou = 0;
   retomarSeg = 0.0;
@@ -3006,12 +3007,6 @@ void player_definir_episodio(int t, int e) {
       retomarSeg = player_regra_retomada_inicial(r.posSeg, r.durSeg,
                                                 retomarPct, ajustes_cw_concluido());
   }
-  if (posPedida.seg >= 0.0 && c && !strcmp(c->imdb, posPedida.imdb) &&
-      (strcmp(c->tipo, "series") || (t == posPedida.t && e == posPedida.e))) {
-    retomarSeg = posPedida.seg; if (retomarPct < 1) retomarPct = 1;
-    semRetomada = 0; retomarPerguntado = 1;   // a pessoa escolheu o ponto: nao perguntar
-    posPedida.usada = 1;
-  }
   if (t != baseT || e != baseE) {
     ProgRegistro r;
     char chave[48];
@@ -3024,6 +3019,15 @@ void player_definir_episodio(int t, int e) {
       else { basePos = baseDur = 0.0; baseTocou = -1; }
     }
   }
+  // A base do visto continua sendo o progresso anterior. Um capítulo é uma
+  // posição absoluta, inclusive em 0 s. Nunca herda o percentual da conta.
+  if (!semRetomada && posPedida.seg >= 0.0 && posPedida.reproducao == dtsAvisoSessao &&
+      c && !strcmp(c->imdb, posPedida.imdb) &&
+      (strcmp(c->tipo, "series") || (t == posPedida.t && e == posPedida.e))) {
+    retomarSeg = posPedida.seg;
+    retomarPct = 0;
+    posPedida.usada = 1;
+  } else if (posPedida.usada) posPedidaLimpar();
   // FILME TAMBEM PEDE MARCADOR, e ate agora nao pedia: esta linha desligava o
   // modulo e voltava. Fazia sentido enquanto a fonte era o api.introdb.app, que
   // e indexado por episodio; o TheIntroDB responde por imdb sozinho e devolve os
@@ -4334,8 +4338,10 @@ static void tocarFonteInterno(const char *url) {
     double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
     // P8 (F11-25): o video ja abre NA POSICAO SALVA mesmo quando a pergunta
     // "Retomar" vai aparecer; ela so pausa o quadro aberto (zero seek tardio).
+    // O progresso em segundos já passou pelo piso em player_regra_retomada_inicial.
+    // O outro valor possível é um capítulo escolhido, que pode começar antes.
     retomadaNaPreparacao = !ehCanal() && (retomarFonteSeg >= 0.0 ||
-                            (!semRetomada && (retomarSeg > PLAYER_RETOMAR_MIN_SEG || retomarPct > 0)));
+                            (!semRetomada && (retomarSeg > 0.0 || retomarPct > 0)));
     if (retomadaNaPreparacao) {
       if (ponto > 0.0) marco("abrir: ponto salvo vai na abertura (segundos)");
       else marco("abrir: ponto salvo vai na abertura (percentual)");
@@ -4348,7 +4354,7 @@ static void tocarFonteInterno(const char *url) {
     double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
     // P8 (F11-25): o host ja abre NA POSICAO SALVA; a pergunta so pausa o quadro.
     retomadaNaPreparacao = !ehCanal() && (retomarFonteSeg >= 0.0 ||
-                            (!semRetomada && (retomarSeg > PLAYER_RETOMAR_MIN_SEG || retomarPct > 0)));
+                            (!semRetomada && (retomarSeg > 0.0 || retomarPct > 0)));
     if (retomadaNaPreparacao) marco("abrir: ponto salvo vai na abertura (.tpk)");
     comVideo = video_tocar_retomada(fonteDoCanal(proxyts_resolver(url, px, sizeof px)),
                                     retomadaNaPreparacao ? ponto : 0.0,
@@ -4358,7 +4364,7 @@ static void tocarFonteInterno(const char *url) {
     double ponto = retomarFonteSeg >= 0.0 ? retomarFonteSeg : retomarSeg;
     // P8 (F11-25): a abertura ja vai NA POSICAO SALVA; a pergunta so pausa o quadro.
     retomadaNaPreparacao = !ehCanal() && (retomarFonteSeg > 1.0 ||
-                            (!semRetomada && retomarSeg > PLAYER_RETOMAR_MIN_SEG));
+                            (!semRetomada && retomarSeg > 1.0));
     if (retomadaNaPreparacao) {
 #ifdef NV_DESKTOP_MPV
       marco("abrir: ponto salvo vai na abertura (mpv)");
@@ -9237,7 +9243,7 @@ void player_atualizar(float dt, Uint32 agora) {
   // DV EM MKV NASCE NO PONTO SALVO: enquanto a retomada nao foi pedida ao
   // player da TV, a troca para o caminho do DV espera (video.c, iniciarDts le o
   // seek pendente). Sem ponto salvo nao ha o que esperar.
-  video_dv_segurar(comVideo && !retomadaAplicada && retomarPct > 0 && !ehCanal());
+  video_dv_segurar(comVideo && !retomadaAplicada && (retomarPct > 0 || retomarSeg > 0.0) && !ehCanal());
   dvAgora = agora;
   dvTelaAtualizar(dt, agora);
   // AUDIO QUE A TV NAO TOCA (uMS errorCode 200, registro 1545): o video segue
@@ -9639,7 +9645,9 @@ void player_atualizar(float dt, Uint32 agora) {
         (video_tocando() || (!video_iniciando() && (int)(agora - prontoDesde) >= 2500))
 #endif
         ) {
-      if (retomarFonteSeg < 0.0 && !ehCanal()) {
+      // Continuar dispensa a pergunta, mas respeita o piso do progresso.
+      // A posição escolhida na lista de capítulos dispensa as duas regras.
+      if (retomarFonteSeg < 0.0 && !posPedida.usada && !ehCanal()) {
         double alvoP8 = retomarSeg > 0.0 ? retomarSeg : (retomarPct > 0 ? d * retomarPct / 100.0 : 0.0);
         if (!retomarPerguntado && player_regra_perguntar_retomar(alvoP8, d, retomarPct, ajustes_cw_concluido(),
                                            semRetomada, sessaoPassiva, partesAtiva(), juntos_no_player())) {

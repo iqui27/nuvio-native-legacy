@@ -1,6 +1,6 @@
 // P8 (F11-25) no Android e webOS: a pergunta "Retomar" abre SOBRE o quadro ja no ponto salvo.
 // OK em "Retomar" so despausa (zero seek tardio); "Do inicio" busca 0. Pipeline falso.
-#ifndef NV_WEBOS
+#if !defined(NV_WEBOS) && !defined(NV_APPLE_AVPLAYER) && !defined(NV_DESKTOP_MPV)
 #define NV_ANDROID 1
 #endif
 #include "player.h"
@@ -24,6 +24,15 @@ void playhistorico_resultado(int estavel) { (void)estavel; }
 int video_erro_decoder_codigo(void) { return 0; }
 #endif
 int video_quadro_visto(void) { return video_pronto(); }
+#ifdef NV_APPLE_AVPLAYER
+int video_apple_quadro_pronto(void) { return video_pronto(); }
+#elif defined(NV_DESKTOP_MPV)
+int video_mpv_quadro_pronto(void) { return video_pronto(); }
+void video_desktop_legenda(int visivel) { (void)visivel; }
+void video_desktop_legenda_sobe(int sobe) { (void)sobe; }
+int video_quadro_guardado(void) { return 0; }
+void video_quadro_congelar(void) {}
+#endif
 int extplayer_tentar(const char *url, const char *title, int anime, void (*internal)(const char *), void (*exit_player)(void)) {
   (void)url; (void)title; (void)anime; (void)internal; (void)exit_player; return 0;
 }
@@ -91,10 +100,68 @@ static void abrir(const char *id, const char *tipo, int pct, int t, int e) {
   abrirComMeta(id, tipo, pct, t, e, 240);
 }
 static void fonteAbrir(void) { player_definir_fonte("https://example.invalid/fixture.mp4"); }
+
+// O mesmo ponto vale como escolha explícita e pode ser curto demais como
+// progresso. O pipeline simulado registra a abertura e cada seek posterior.
+static void testarCapitulos(void) {
+  const double pontos[] = {0.0, 42.0, 120.0, 432.25};
+  duracao = 600.0;
+  for (int i = 0; i < 4; ++i) {
+    char id[24];
+    snprintf(id, sizeof id, "p8-cap-%d", i);
+    int n = buscas, c = cargas;
+    player_pedir_posicao(id, 0, 0, pontos[i]);
+    abrirComMeta(id, "movie", 50, 0, 0, 10); // a conta sugere 300 s
+    fonteAbrir();
+    assert(inicio == pontos[i] && inicioPct == 0.0);
+    pronto = 1; ack = pontos[i] > 0 ? 1 : -1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(cargas == c + 1 && buscas == n && posicao == pontos[i]);
+    player_encerrar();
+  }
+  // Sem confirmação da preparação, recuperar o capítulo uma única vez.
+  int n = buscas;
+  player_pedir_posicao("p8-cap-recusa", 0, 0, 42.0);
+  abrirComMeta("p8-cap-recusa", "movie", 50, 0, 0, 10); fonteAbrir();
+  posicao = 0.0; pronto = 1; ack = -1; quadro(); quadro();
+  assert(!player_retomar_pergunta_aberta() && buscas == n + 1 && posicao == 42.0);
+  player_encerrar();
+
+  // 7% e 20% de dez minutos são 42 e 120 s. Confirmar Continuar dispensa
+  // a pergunta, mas não promove esses progressos curtos a um capítulo.
+  for (int i = 1; i <= 2; ++i) {
+    const char *id = i == 1 ? "p8-prog-42" : "p8-prog-120";
+    n = buscas;
+    player_retomar_decidido(id);
+    abrirComMeta(id, "movie", i == 1 ? 7 : 20, 0, 0, 10); fonteAbrir();
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && buscas == n && posicao == 0.0);
+    player_encerrar();
+  }
+  // Cancelar antes da fonte não guarda o capítulo para o próximo Play.
+  player_pedir_posicao("p8-cap-cancela", 0, 0, 42.0);
+  abrirComMeta("p8-cap-cancela", "movie", 0, 0, 0, 10);
+  player_encerrar();
+  abrirComMeta("p8-cap-cancela", "movie", 0, 0, 0, 10); fonteAbrir();
+  assert(inicio == 0.0 && inicioPct == 0.0);
+  player_encerrar();
+  player_pedir_posicao("p8-cap-inicio", 0, 0, 120.0);
+  abrirComMeta("p8-cap-inicio", "movie", 50, 0, 0, 10);
+  player_do_inicio(); player_definir_episodio(0, 0); fonteAbrir();
+  assert(inicio == 0.0 && inicioPct == 0.0);
+  player_encerrar();
+  puts("ok capitulos: escolha, recusa, progresso curto, cancelamento e Do inicio");
+}
+
 int main(void) {
   assert(SDL_Init(SDL_INIT_TIMER) == 0);
   dados_iniciar("");
   perfis_definir_ativo(1); ling_local_legenda("none");
+#if defined(NV_APPLE_AVPLAYER) || defined(NV_DESKTOP_MPV)
+  testarCapitulos();
+  SDL_Quit();
+  return 0;
+#endif
   assert(prog_gravar_local("fixture-filme", 0, 0, 612.345, 1800, -1));
 
   // 1) A abertura leva o ponto salvo MESMO com a pergunta P8 por vir.
@@ -327,6 +394,7 @@ int main(void) {
   }
   puts("ok aviso de duração, Voltar e reabertura sem nova intervenção");
 
+  testarCapitulos();
   SDL_Quit();
   puts("player Android P8: PASS (abre no ponto salvo; Retomar sem seek; Do inicio busca 0)");
   return 0;

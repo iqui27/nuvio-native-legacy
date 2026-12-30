@@ -39,7 +39,9 @@ printf "%s\n" src/*.c src/dts/*.c | grep -vE "^src/(main|player|video)\.c$" | \
   ' _ "$dir/flags"
 wait
 
-for plat in ANDROID WEBOS; do
+# Apple e mpv também usam o player.c real com vídeo simulado. Nesses dois
+# alvos só exercitamos os capítulos, sem ligar frameworks ou decoders.
+for plat in ANDROID WEBOS APPLE_AVPLAYER DESKTOP_MPV; do
   rm -rf "$NUVIO_DADOS" && mkdir -p "$NUVIO_DADOS"
   defs=(-DNV_$plat)
   if [ "$plat" = ANDROID ]; then defs+=(-DNV_PLAYHISTORICO_TESTE); fi
@@ -47,6 +49,8 @@ for plat in ANDROID WEBOS; do
   cc "${flags[@]}" ${pure[@]+"${pure[@]}"} "${defs[@]}" "$dir/objs"/*.o tests/player_android_p8.c tests/player_android_coto.c \
     "$dir/player-$plat.o" "$dir/video.o" -o "$dir/test-$plat" "${libs[@]}"
   "$dir/test-$plat" | tee "$dir/$plat.log"
+  grep -q '^ok capitulos:' "$dir/$plat.log"
+  if [[ $plat == APPLE_AVPLAYER || $plat == DESKTOP_MPV ]]; then continue; fi
   # O primeiro quadro do pedido Next veio da segunda tentativa. A CTA
   # Continuar, já confirmada, não pode disparar a pergunta do Play comum.
   python3 -B - "$dir/$plat.log" <<'PYTEST'
