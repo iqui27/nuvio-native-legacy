@@ -9217,47 +9217,7 @@ static void recuperarErroFonte(void) {
   }
 }
 
-static void compCopiar(char *dst, size_t n, const char *src) {
-  size_t k;
-  if (!dst || n == 0) return;
-  if (!src) { dst[0] = '\0'; return; }
-  k = strlen(src);
-  if (k >= n) k = n - 1;
-  memcpy(dst, src, k);
-  dst[k] = '\0';
-}
-
-static int compIgualSemCaso(const char *a, const char *b) {
-  unsigned char ca, cb;
-  if (!a || !b) return 0;
-  while (*a && *b) {
-    ca = (unsigned char)*a++;
-    cb = (unsigned char)*b++;
-    if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
-    if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
-    if (ca != cb) return 0;
-  }
-  return *a == *b;
-}
-
-static int compContemSemCaso(const char *hay, const char *ndl) {
-  size_t i, n;
-  if (!hay || !ndl || !ndl[0]) return 0;
-  n = strlen(ndl);
-  for (i = 0; hay[i]; i++) {
-    size_t j = 0;
-    while (j < n && hay[i + j]) {
-      unsigned char ca = (unsigned char)hay[i + j];
-      unsigned char cb = (unsigned char)ndl[j];
-      if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
-      if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
-      if (ca != cb) break;
-      j++;
-    }
-    if (j == n) return 1;
-  }
-  return 0;
-}
+#include "companionfaixas.inc"
 
 static unsigned compRgb(float r, float g, float b) {
   return ((unsigned)(r * 255.0f + 0.5f) << 16) | ((unsigned)(g * 255.0f + 0.5f) << 8) |
@@ -9445,80 +9405,6 @@ static void companionPublicarEstado(void) {
   }
 
   companion_publicar_estado(&st);
-}
-
-static void compTrocarLegenda(const char *valor) {
-  int nEmb, nExt, tot, prox = -2, i;
-  if (!player_aberto() || !player_com_video()) return;
-  nEmb = video_n_legenda();
-  nExt = addons_n_legendas();
-  tot = nEmb + nExt;
-
-  if (valor && (compIgualSemCaso(valor, "off") || compIgualSemCaso(valor, "desligar") ||
-                strcmp(valor, "-1") == 0)) {
-    faixas_escolher_embutida(-1);
-    player_toast_ex(i18n("Legenda desligada"), 2200u, "aj_captions-off", PLR_TOM_INFO);
-    return;
-  }
-
-  if (valor && valor[0]) {
-    for (i = 0; i < nEmb && prox < 0; i++) {
-      const VideoFaixa *f = video_legenda(i);
-      if (f && (compIgualSemCaso(f->idioma, valor) || compContemSemCaso(f->rotulo, valor)))
-        prox = i;
-    }
-    for (i = 0; i < nExt && prox < 0; i++) {
-      const Legenda *lg = addons_legenda(i);
-      if (lg && (compIgualSemCaso(lg->idioma, valor) || compContemSemCaso(lg->rotulo, valor)))
-        prox = nEmb + i;
-    }
-  }
-
-  if (prox == -2) {
-    int cur = faixas_legenda_ativa();
-    prox = (cur < 0) ? 0 : cur + 1;
-    if (tot <= 0 || prox >= tot) prox = -1;
-  }
-
-  if (prox < 0 || tot <= 0) {
-    faixas_escolher_embutida(-1);
-    player_toast_ex(i18n("Legenda desligada"), 2200u, "aj_captions-off", PLR_TOM_INFO);
-  } else if (prox < nEmb) {
-    const VideoFaixa *f = video_legenda(prox);
-    faixas_escolher_embutida(prox);
-    if (f) player_toast_ex(f->rotulo[0] ? f->rotulo : f->idioma, 2200u, "aj_captions", PLR_TOM_INFO);
-  } else {
-    const Legenda *lg = addons_legenda(prox - nEmb);
-    if (lg && lg->url[0]) {
-      faixas_escolher_externa(lg);
-      player_toast_ex(lg->rotulo[0] ? lg->rotulo : lg->idioma, 2200u, "aj_captions", PLR_TOM_INFO);
-    } else {
-      faixas_escolher_embutida(-1);
-    }
-  }
-}
-
-static void compTrocarAudio(const char *valor) {
-  int nAud, prox = -1, i;
-  if (!player_aberto() || !player_com_video()) return;
-  nAud = video_n_audio();
-  if (nAud <= 0) return;
-
-  if (valor && valor[0]) {
-    for (i = 0; i < nAud && prox < 0; i++) {
-      const VideoFaixa *f = video_audio(i);
-      if (f && (compIgualSemCaso(f->idioma, valor) || compContemSemCaso(f->rotulo, valor)))
-        prox = i;
-    }
-  }
-  if (prox < 0) prox = (video_audio_atual() + 1) % nAud;
-
-  if (prox >= 0 && prox < nAud) {
-    const VideoFaixa *af = video_audio(prox);
-    legsync_audio_trocou();
-    video_escolher_audio(prox);
-    if (af) player_toast_ex(af->rotulo[0] ? af->rotulo : af->idioma, 2200u, "aj_audio-lines", PLR_TOM_INFO);
-  }
 }
 
 static int compPediuSala = 0;
@@ -9985,6 +9871,7 @@ static void pendrivePasso(Uint32 agora) {
     if (gravando) ilha_avisar("pendrive-saiu", ILHA_INFO, "aj_usb", i18n("O pendrive saiu. A gravação continua nesta TV."), 7000u, 0);
   }
 }
+#include "companionconvite.inc"
 static void companionPasso(float dt, Uint32 agora) {
   if ((companionui_aberta() || companionui_folha_fechando()) && !celularesPermitidos())
     companionui_fechar_imediato();
@@ -11372,7 +11259,7 @@ void app_atualizar(float dt, Uint32 agora) {
     novidades201_primeira_vez();
     novidades20_primeira_vez();
   }
-  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !dicascontrole_ocupado()) {
+  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !companionui_aberta() && !dicascontrole_ocupado()) {
     // Esta e a primeira explicacao da versao: aparece antes dos demais
     // cartoes de onboarding. Depois de OK, o bloco abaixo continua a fila
     // antiga no quadro seguinte.
@@ -11513,6 +11400,10 @@ void app_atualizar(float dt, Uint32 agora) {
       avisos_mostrar_se_houver();
     }
   }
+
+#ifndef NV_TOUCH_UI
+  companionOferecerNaHome(agora);
+#endif
 
   // E o ciclo automatico — nunca com o player aberto: rajada de HTTP no meio
   // do video disputa CPU e rede com o decodificador.
