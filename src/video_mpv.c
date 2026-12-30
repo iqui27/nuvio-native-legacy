@@ -33,8 +33,8 @@ static Uint64 sampleAt, bufferingAt;
 // FILE_LOADED means tracks are available, not that a frame has been decoded.
 static uint64_t commandId, loadId, seekId, subtitleId;
 static Uint64 loadAt, loadedAt, startedAt;
-static int playbackSettled, frameSubmitted, frameCached, openingLogged, seekDeclined;
-static enum { NO_SEEK, SEEK_REQUESTED, SEEK_STARTED } seekPhase;
+static int playbackSettled, frameSubmitted, frameCached, openingLogged, seekDeclined, repaintPaused;
+static enum { NO_SEEK, SEEK_REQUESTED, SEEK_STARTED, SEEK_UNCONFIRMED } seekPhase;
 static double loadStart, reloadTarget = -1;
 #ifdef NV_MPV_TEST
 static unsigned renderedFrames, reusedFrames;
@@ -288,7 +288,7 @@ void video_parar(void) {
   for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
   memset(cached,0,sizeof cached);
   ready = active = failed = ended = played = paused = awaitingStart = 0;
-  playbackSettled = frameSubmitted = frameCached = openingLogged = seekDeclined = 0;
+  playbackSettled = frameSubmitted = frameCached = openingLogged = seekDeclined = repaintPaused = 0;
   seekPhase = NO_SEEK;
   loadId = seekId = subtitleId = startedAt = 0;
   loadAt = loadedAt = 0; loadStart = 0; reloadTarget = -1;
@@ -356,6 +356,10 @@ int video_tocar_retomada(const char *url, double segundos, double pct) {
 }
 void video_bombear(void) {
   if (!player) return;
+  // Only the event pump may release a draw after the grace period. A late
+  // draw must not consume the sole paused frame while SEEK is still queued.
+  if (seekPhase == SEEK_REQUESTED && nv_ticks64() - buscouEm >= 250)
+    seekPhase = SEEK_UNCONFIRMED;
   for (;;) {
     mpv_event *event = mpv_wait_event(player, 0);
     if (event->event_id == MPV_EVENT_NONE) break;
@@ -398,7 +402,12 @@ void video_bombear(void) {
       frameSubmitted = 0;
     } else if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && ready) {
       if (!startedAt) startedAt = nv_ticks64();
-      if (seekPhase == SEEK_STARTED) seekPhase = NO_SEEK;
+      if (seekPhase == SEEK_STARTED) {
+        // With a stalled UI libmpv can finish a paused seek without leaving
+        // an update pending. Ask once for its retained image.
+        repaintPaused = paused && !frameSubmitted && frameCached;
+        seekPhase = NO_SEEK;
+      }
     } else if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
       mpv_event_property *p=event->data;
       int i=(int)event->reply_userdata-1;
@@ -456,24 +465,45 @@ void video_bombear(void) {
   if (rate!=lastRate) { setNumber("speed",rate/100.0); lastRate=rate; }
 }
 
+static void bindVideoTexture(GLuint target) {
+  glBindTexture(GL_TEXTURE_2D, target);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+}
+
 static int renderTexture(int w, int h) {
   int ok = 0;
   // A seek can finish between the event pump and this draw. Do not consume
   // its only paused frame before the matching SEEK event invalidates the old
   // signal. Keep the texture visible, but never stall rendering indefinitely
   // if the backend does not report that event.
-  if (seekPhase == SEEK_REQUESTED && nv_ticks64() - buscouEm < 250) return frameCached;
+  if (seekPhase == SEEK_REQUESTED) return frameCached;
   // The UI often runs at 60/120 Hz while a movie is 24 fps. Keep compositing
   // the last texture, but only call mpv for a new frame, redraw or resize.
-  if (!(mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME) && frameCached) {
+  int reuse = !(mpv_render_context_update(renderer) & MPV_RENDER_UPDATE_FRAME) && frameCached;
+  int repaint = reuse && repaintPaused && paused && seekPhase == NO_SEEK;
+  repaintPaused = 0;
+  if (reuse && !repaint) {
     ok = 1;
 #ifdef NV_MPV_TEST
     ++reusedFrames;
 #endif
   } else {
+    GLuint target = texture;
+    if (repaint) {
+      // Only this optional draw needs a scratch texture. A failed render
+      // must leave the previous image intact, even if it started writing.
+      target = 0;
+      glGenTextures(1, &target);
+      if (!target) return frameCached;
+      bindVideoTexture(target);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    }
     if (!framebuffer) genFramebuffer(1, &framebuffer);
     bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    attachTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    attachTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
     ok = checkFramebuffer(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (ok) {
       mpv_opengl_fbo fbo = {(int)framebuffer, w, h, GL_RGBA8};
@@ -485,9 +515,11 @@ static int renderTexture(int w, int h) {
       glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
       mpvEstadoLimpo();
       mpv_render_frame_info info = {0};
-      if (!frameSubmitted) mpv_render_context_get_info(renderer,
-          (mpv_render_param){MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info});
-      ok = check(mpv_render_context_render(renderer, params));
+      // A missing SEEK allows rendering, never a confirmed landing.
+      if (!frameSubmitted && seekPhase != SEEK_UNCONFIRMED)
+        mpv_render_context_get_info(renderer, (mpv_render_param){MPV_RENDER_PARAM_NEXT_FRAME_INFO, &info});
+      int rc = mpv_render_context_render(renderer, params);
+      ok = repaint ? rc >= 0 : check(rc);
 #ifdef NV_MPV_TEST
       ++renderedFrames;
 #endif
@@ -500,7 +532,18 @@ static int renderTexture(int w, int h) {
                  (unsigned long long)(loadedAt - loadAt), (unsigned long long)(nv_ticks64() - loadAt), loadStart > 0);
         }
       }
-      frameCached = ok && openingLogged;
+      if (!repaint) frameCached = ok && openingLogged;
+    }
+    if (repaint) {
+      if (ok) {
+        glDeleteTextures(1, &texture);
+        texture = target;
+      } else {
+        bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        attachTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+        glDeleteTextures(1, &target);
+        ok = frameCached;
+      }
     }
   }
   return ok;
@@ -533,11 +576,7 @@ int video_desktop_render(int drawableW, int drawableH) {
   int w = (int)ceil(dw * drawableW / (double)NV_TELA_W), h = (int)ceil(dh * drawableH / (double)NV_TELA_H);
   activeTexture(GL_TEXTURE0);
   if (!texture) glGenTextures(1, &texture);
-  glBindTexture(GL_TEXTURE_2D, texture);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  bindVideoTexture(texture);
   if (!parado && (w != texW || h != texH)) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     texW = w; texH = h;
@@ -622,6 +661,7 @@ void video_buscar(double seconds) {
   reloadTarget = -1;
   if (seconds < 0) seconds = 0;
   if (!ready) { pendingSeek = seconds; return; }
+  frameSubmitted = repaintPaused = 0;
   buscouEm = nv_ticks64();
   if (seconds >= relogio) seconds -= relogio; else relogio = 0;
   char value[48]; snprintf(value, sizeof value, "%.6f", seconds);
