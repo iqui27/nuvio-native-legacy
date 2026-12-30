@@ -109,7 +109,7 @@ A [prova de retomada na IBM](../../tools/play-lab/retomada-qualidade/README.md) 
 2. Se o player também falhou na 4K e só o token da URL mudou, a [identidade da fonte](../../src/fontesmortas.c) coincidiu. A nova 4K ficou excluída. O seletor escolheu 1080p e a sessão gravou esse link. Com apenas o 404 da sonda ou outra 4K em caminho diferente, o seletor voltou a 2160p.
 3. No processo seguinte, havia outra 4K apta em um novo caminho. A retomada ainda entregou o link de 1080p sem preferência manual. A [saída do player](../../src/player.c#L5197) não grava nesse link a diferença entre recuperação automática e escolha deliberada. A [preferência explícita](../../src/app.c#L9130) usa outro registro.
 
-O [padrão de reutilização](../../src/ajustes_ux_padrao.inc#L325) é de 24 h. Uma escolha manual de 1080p precisa continuar valendo mesmo sem o último link. Em séries, o [grupo lembrado](../../tests/fontepref_auto.c#L139) também tem precedência intencional. O teste não justifica apagar ou reclassificar todos os links antigos. A intervenção deve reconhecer uma recuperação automática comprovada, conservar a fonte de reserva e medir a retomada com e sem uma 4K equivalente disponível.
+O [padrão de reutilização](../../src/ajustes_ux_padrao.inc#L325) é de 24 h. Uma escolha manual de 1080p precisa continuar valendo mesmo sem o último link. Em séries, o [grupo lembrado](../../tests/fontepref_auto.c#L185) também tem precedência intencional. O teste não justifica apagar ou reclassificar todos os links antigos. A intervenção deve reconhecer uma recuperação automática comprovada, conservar a fonte de reserva e medir a retomada com e sem uma 4K equivalente disponível.
 
 ### Dá para recuperar a 4K sem atrasar a retomada?
 
@@ -301,7 +301,7 @@ A [lista de tentativas](play-21-aparelhos/tizen-controle/tizen-controle.csv) tro
 
 ## O que mudou depois das medições iniciais
 
-A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mudanças dessa linha até `aa40147a8`. O [reparo do prazo do Android](../../src/video_android.c#L2232) já estava idêntico na candidata antes de a correção entrar na linha 2.1. A sincronização em `a902bfbee` mudou o registro de validação da equipe e a descoberta de Java no teste de retomada. `src`, `android` e `tizen-tpk` continuam idênticos à versão de produto `248038363`. A integração inclui a decisão antecipada, a continuidade de episódio e o preparo descritos no [plano](play-instantaneo-21.md). Os aparelhos receberam revisões específicas para permitir a comparação. Nenhum resultado anterior pode ser atribuído retrospectivamente ao conjunto da integração.
+A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mudanças dessa linha até `aa40147a8`. O [reparo do prazo do Android](../../src/video_android.c#L2232) já estava idêntico na candidata antes de a correção entrar na linha 2.1. A sincronização em `a902bfbee` mudou o registro de validação da equipe e a descoberta de Java no teste de retomada. Em `a902bfbee`, `src`, `android` e `tizen-tpk` eram idênticos à versão de produto `248038363`. O [ajuste de Próximo](../../src/streams.c#L5265) em `909d5dbda` acrescentou uma condição ao filtro do grupo da série. A integração inclui a decisão antecipada, a continuidade de episódio e o preparo descritos no [plano](play-instantaneo-21.md). Os aparelhos receberam revisões específicas para permitir a comparação. Nenhum resultado anterior pode ser atribuído retrospectivamente ao conjunto da integração.
 
 | Alteração | Evidência | Limite |
 |---|---|---|

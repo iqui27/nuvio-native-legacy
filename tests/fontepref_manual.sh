@@ -14,12 +14,28 @@ cd "$(dirname "$0")/.."
 falha=0
 confere() { if [ "$1" -ge "$2" ]; then echo "ok    $3"; else echo "FALHA $3"; falha=1; fi; }
 
-# Cada bloco manual: a janela de 6 linhas depois do gatilho tem de armar a espera.
-for gatilho in 'episodios_escolheu(&t,&e)' 'player_pediu_proximo(&t,&e)' 'detail_pediu_reproduzir() || doInicio'; do
-  n=$(grep -n -F "$gatilho" src/app.c | head -1 | cut -d: -f1)
-  janela=$(sed -n "${n},$((n + 80))p" src/app.c | grep -c 'aguardandoFonte *= *1' || true)
-  confere "$janela" 1 "caminho manual '$gatilho' arma aguardandoFonte = 1"
-done
+# Regra antiga por bloco manual: a janela de 6 linhas depois do gatilho tinha de armar a espera.
+# A janela fixa ficou obsoleta quando Próximo passou a delegar a abertura e
+# a ficha ganhou etapas intermediárias. Exigir o início e o fim do próprio ramo.
+confere_caminho() {
+  local ok
+  ok=$(awk -v inicio="$1" -v fim="$2" -v alvo="$3" '
+    /^[[:space:]]*\/\// { next }
+    index($0, inicio) { ativo = 1 }
+    ativo && index($0, fim) { completo = 1; exit }
+    ativo && $0 ~ alvo { achou = 1 }
+    END { print (completo && achou) ? 1 : 0 }
+  ' src/app.c)
+  confere "$ok" 1 "$4"
+}
+espera='aguardandoFonte[[:space:]]*=[[:space:]]*1[[:space:]]*;'
+confere_caminho 'episodios_escolheu(&t,&e)' 'semEscolhaEpisodio:;' "$espera" "lista de episodios arma a espera"
+confere_caminho 'player_pediu_proximo(&t,&e)' 'episodios_atualizar(dt)' \
+  'abrirProximoEpisodio[(]t,[[:space:]]*e,[[:space:]]*0[)]' "Proximo chama a abertura de episodio"
+confere_caminho 'static void abrirProximoEpisodio(' 'static void proximoPreparoPasso(' "$espera" \
+  "abertura de Proximo arma a espera"
+confere_caminho 'detail_pediu_reproduzir() || doInicio' '} else if (farolPendExec && !doInicio' "$espera" \
+  "Play da ficha arma a espera"
 # O bloco central aplica a lembrada (binge incluso) ANTES de pedir a fonte.
 n=$(grep -n 'lembrada = base\[0\] ? (ajustes_fonte_manual() ? fontepref_escolher_manual(base)' src/app.c | head -1 | cut -d: -f1)
 confere "$(sed -n "${n},$((n + 3))p" src/app.c | grep -c 'fontepref_escolher(base)) : -1')" 1 "bloco central usa fontepref_escolher (com a automatica) fora do modo manual"
