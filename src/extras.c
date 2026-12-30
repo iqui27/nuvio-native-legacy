@@ -1913,6 +1913,33 @@ static void *buscar(void *arg) {
   return NULL;
 }
 
+// colors.poster tambem existe. Limitar a busca ao objeto images do proprio item.
+static void posterRelacionado(const char *item, const char *fim, const char *imdb,
+                              char *dst, size_t tam) {
+  const char *img = js_valor_raiz_em(item, fim, "images");
+  const char *v = img && *img == '{' ? js_array(img, js_fim(img), "poster") : NULL;
+  char caminho[NV_ARTE_URL_MAX];
+  if (v && *v == '"' && js_cadeia(v, caminho, sizeof caminho)) {
+    const char *url = caminho;
+    if (!strncmp(url, "https://", 8)) url += 8;
+    else if (!strncmp(url, "http://", 7)) url += 7;
+    else if (!strncmp(url, "//", 2)) url += 2;
+    size_t n = strlen(url);
+    // TVs sem WebP usam o JPEG original do Trakt.
+    if (n > 9 && !strcmp(url + n - 9, ".jpg.webp")) n -= 5;
+    size_t host = strcspn(url, "/");
+    if (n + 8 < tam && host && host + 1 < n && memchr(url, '.', host) &&
+        strcspn(url, ":@") >= host && !strpbrk(url, " #\\\r\n\t")) {
+      snprintf(dst, tam, "https://%.*s", (int)n, url);
+      return;
+    }
+  }
+  // Mesma reserva por IMDb das listas do Trakt quando a arte falta.
+  dst[0] = 0;
+  if (!strncmp(imdb, "tt", 2) && imdb[2] && !imdb[2 + strspn(imdb + 2, "0123456789")])
+    snprintf(dst, tam, "https://images.metahub.space/poster/medium/%s/img", imdb);
+}
+
 static void relacionadosEPublicar(const char *id, int serie, int temTrakt) {
   const char *cab[4];
   char aut[200], chave[140], url[200];
@@ -1937,49 +1964,14 @@ static void relacionadosEPublicar(const char *id, int serie, int temTrakt) {
   if (corpo) {
     struct { char t[120], a[8], i[16], po[200]; int nota; } achado[EX_REL_MAX];
     int n = 0;
-    // p+1 e nao js_prox: js_prox recebe o FIM do elemento anterior, e aqui
-    // ainda nao ha anterior. Com js_prox o primeiro item era pulado e, em
-    // resposta de tres itens, sobrava lixo — as duas listas vinham vazias.
-    const char *p = strchr(corpo, '[');
-    p = p ? p + 1 : NULL;
-    while (p && n < EX_REL_MAX) {
+    const char *p = js_raiz_array(corpo);
+    while (p && *p == '{' && n < EX_REL_MAX) {
       const char *f = js_fim(p);
       double ano;
       achado[n].t[0] = achado[n].i[0] = 0;
       js_texto(p, f, "title", achado[n].t, sizeof achado[n].t);
       js_texto(p, f, "imdb", achado[n].i, sizeof achado[n].i);
-      // Procurar "poster" no item inteiro pega o campo ERRADO: o Trakt manda
-      // `"colors":{"poster":["#D8D5CB",...]}` ANTES de
-      // `"images":{"poster":[...]}`, e o log da primeira versao mostrou
-      // `poster=https://#D8D5CB` — a cor media da arte, nao a arte. A busca
-      // comeca dentro do objeto `images`.
-      { const char *img = strstr(p, "\"images\"");
-        const char *v = (img && img < f) ? js_array(img, f, "poster") : NULL;
-        achado[n].po[0] = 0;
-        if (v && *v == '"') {
-          const char *e = strchr(v + 1, '"');
-          size_t k = e ? (size_t)(e - v - 1) : 0;
-          // O Trakt devolve o caminho SEM esquema ("media.trakt.tv/..."); sem o
-          // https o cache de textura trata como arquivo local e nao acha nada.
-          if (k > 0 && k + 9 < sizeof achado[n].po) {
-            memcpy(achado[n].po, "https://", 8);
-            memcpy(achado[n].po + 8, v + 1, k);
-            achado[n].po[8 + k] = 0;
-            // .webp FORA. MEDIDO na TV: o SDL_image deste pacote nao tem WebP
-            // e todo cartaz do Trakt chega como `...jpg.webp` — 19 linhas de
-            // "decode falhou (Unsupported image format)" num unico arranque, e
-            // o sintoma na tela era o card vazio dos relacionados, tanto na
-            // pagina de titulo quanto no fim da reproducao.
-            //
-            // O servidor guarda o ORIGINAL sob o mesmo caminho sem o sufixo:
-            // conferido com curl, `...jpg.webp` devolve image/webp e `...jpg`
-            // devolve image/jpeg dos mesmos bytes de arte. Tirar cinco
-            // caracteres custa menos que embarcar libwebp no pacote.
-            { size_t t = strlen(achado[n].po);
-              if (t > 5 && !strcmp(achado[n].po + t - 5, ".webp"))
-                achado[n].po[t - 5] = 0; }
-          }
-        } }
+      posterRelacionado(p, f, achado[n].i, achado[n].po, sizeof achado[n].po);
       achado[n].nota = (int)(js_num(p, f, "rating", 0.0) * 10.0 + 0.5);
       ano = js_num(p, f, "year", 0.0);
       if (ano > 1800.0) snprintf(achado[n].a, sizeof achado[n].a, "%d", (int)ano);
