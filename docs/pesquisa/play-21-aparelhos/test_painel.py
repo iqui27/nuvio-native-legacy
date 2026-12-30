@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 13)
+        self.assertEqual(dom.tags["details"], 14)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -70,6 +70,32 @@ class Painel(TestCase):
         self.assertEqual(bloco.count("<td>0 MB</td>"), 4)
         self.assertIn("13,819 s", bloco)
         self.assertIn(bloco, painel.internet())
+
+    def test_faixas(self):
+        a = painel.ler(painel.FAIXAS / "escolhas_android.csv")
+        m = painel.ler(painel.FAIXAS / "escolhas.csv")
+        html = painel.faixas(a)
+        self.assertEqual(len({r["caso"] for r in a}), 34)
+        self.assertEqual(html, painel.faixas(m))
+        self.assertIn("<td>25/34</td><td>24/34</td><td>15/34</td>", html)
+        self.assertIn("<td>30/34</td><td>32/34</td><td>28/34</td>", html)
+        self.assertIn("Dois áudios de mesmo nome", html)
+        self.assertIn("<td>Principal estéreo</td><td>Principal 5.1</td>", html)
+        self.assertEqual(painel.faixas([]), "")
+        with self.assertRaises(ValueError):
+            painel.identidade_faixas("pt51@0")
+
+    def test_legendas_por_alvo(self):
+        linhas = painel.ler("legenda-ordem.csv")
+        self.assertEqual(len(linhas), 218)
+        for alvo, n in (("Comum", 35), ("TPK", 37), ("webOS", 37)):
+            for modo in ("normal", "asan_ubsan"):
+                grupo = [r for r in linhas if r["ramo"] == alvo and r["modo"] == modo]
+                self.assertEqual(len({r["caso"] for r in grupo}), n)
+                self.assertEqual(sum(r["antes"] == r["esperado"] for r in grupo), 10)
+                self.assertEqual(sum(r["depois"] == r["esperado"] for r in grupo), n)
+                self.assertEqual({r["caso"] for r in grupo if r["medida"] == "condicao"},
+                                 {"prazo", "manual", "desligar"})
 
     def test_controle_independente_ibm(self):
         pasta = painel.ROOT / "ibm-validacao"

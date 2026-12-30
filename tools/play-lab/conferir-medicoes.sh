@@ -20,6 +20,7 @@ conferir "$lab/tizen-tpk/conferir.py"
 conferir "$docs/tizen-gestos/conferir.py"
 conferir "$docs/tizen-controle/conferir.py"
 conferir "$lab/test_pares.py"
+conferir "$lab/faixas/conferir.py"
 conferir "$lab/reserva-4k/test_reserva.py"
 conferir tools/play-qoe/test_android_tv.py
 conferir tools/play-qoe/test_winscope.py

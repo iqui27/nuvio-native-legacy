@@ -6,7 +6,7 @@
 
 | Prioridade após os testes | Decisão |
 |---|---|
-| 1 · Evitar a perda de qualidade | Manter o reparo da leitura do índice MKV, a distinção de URLs longas e a preferência pela mesma edição quando duas alternativas compatíveis já responderam. Repetir o mesmo 4K de alta vazão pela internet antes de distribuir. |
+| 1 · Evitar a perda de qualidade | Manter o reparo da leitura do índice MKV, a distinção de URLs longas e a preferência pela mesma edição. A [prova de áudio e legenda](play-aparelhos-21.md#manter-o-som-e-a-legenda-quando-a-lista-muda) passou de 15 a 28 acertos em 34. Verificar as seis divergências e repetir o 4K de alta vazão pela internet antes de distribuir. |
 | 2 · Começar quando a preferência já foi atendida | Confirmar o ganho na recuperação com a oferta prioritária pronta. Não antecipar uma fonte de prioridade inferior. O TPK mostrou uma regressão no cenário de resposta prioritária tardia que precisa de repetição. |
 | 3 · Aproveitar a ficha de verdade | No Android, conservar o cabeçalho MKV quando a ficha já começou a lê-lo. Medir a incidência dessa janela e a segunda apresentação. Em arquivos próprios, testar o índice frontal antes de distribuir. |
 | 4 · Evitar a segunda espera | Na C9, conferir a sonda instrumentada, a reserva aos três segundos e o tempo de saída ao falhar. Comparar com os mesmos arquivos e faixas. Manter o limite que aceitou respostas tardias válidas. |

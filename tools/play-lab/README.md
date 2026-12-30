@@ -10,6 +10,10 @@ O [roteiro de conferência](conferir-medicoes.sh) usa Bash e a biblioteca padrã
 bash tools/play-lab/conferir-medicoes.sh
 ```
 
+## Áudio e legenda na retomada
+
+A [matriz de faixas](faixas/README.md) troca a ordem das trilhas de 17 MKVs sintéticos. Ela confere os canais do áudio e o conteúdo das legendas em 34 controles, com e sem preferência manual. As duas formas de nomear uma faixa usam o mesmo material. A leitura de metadados e a medição na saída da TV são etapas distintas.
+
 ## MKV 4K com índice no fim
 
 O [ensaio de leitura e extração no Android](mkv-4k/README.md) compara três revisões de `ParaleloDataSource`. Usa um arquivo virtual de 5,49 GB e o extrator Matroska do Media3. Verifica a mídia lida, os saltos até o índice, as amostras de áudio e vídeo e as recusas de respostas incoerentes.

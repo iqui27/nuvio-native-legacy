@@ -10,6 +10,7 @@ from pathlib import Path
 from statistics import median
 
 ROOT = Path(__file__).resolve().parent
+FAIXAS = ROOT.parents[2] / "tools/play-lab/faixas"
 TCL = {"A": "original_final", "G": "reparo_completo"}
 GESTOS = {"E": ("Pela ficha", "ficha"), "Q": ("Volta rápida", "volta"), "W": ("Após a espera", "espera")}
 CENARIOS = {
@@ -897,6 +898,48 @@ def reservas(casos, filas):
                          'Os demais controles simularam uma falha da origem.</p>'))
 
 
+def identidade_faixas(valor):
+    # O Android acrescenta o tamanho salvo entre colchetes. O mesmo sinal
+    # pode mudar de posição, por isso comparamos as duas identidades.
+    nomes = valor.split()[:2]
+    if len(nomes) != 2 or any(not nome.partition("@")[2].isdecimal() for nome in nomes):
+        raise ValueError("Faltou a identidade ou a posição de uma das faixas")
+    return tuple(nome.partition("@")[0] for nome in nomes)
+
+
+def faixas(dados):
+    nomes = {"pt20": "Principal estéreo", "pt51": "Principal 5.1", "coment": "Comentário",
+             "en51": "Original 5.1", "inteira": "Completa", "forcada": "Forçada", "sdh": "SDH"}
+    motivos = {"auto_canais": "Automático, estéreo primeiro",
+               "auto_comentario": "Automático, comentário primeiro",
+               "noite_processa": "Modo noite com processamento",
+               "homonimas_invertidas": "Dois áudios de mesmo nome",
+               "flags_memoria": "Tipo anterior sem marca própria",
+               "sem_classificacao": "Legendas sem nome nem marca"}
+    base, nova = "9d62925c3", "248038363"
+    if not dados:
+        return ""
+    linhas, diferencas = [], []
+    for versao, titulo in ((base, "Referência"), (nova, "Integrada")):
+        acertos = [0, 0, 0]
+        for r in dados:
+            antes = identidade_faixas(r["abertura"])
+            depois = identidade_faixas(r[versao])
+            acertos[2] += antes == depois
+            for i, (a, b) in enumerate(zip(antes, depois)):
+                acertos[i] += a == b
+                if a != b and versao == nova:
+                    diferencas.append((motivos.get(r["caso"], r["caso"]), nomes[a], nomes[b]))
+        linhas.append((titulo, *(contagem(n, len(dados)) for n in acertos)))
+    return (tabela("Mesmos sinais após a troca de ordem",
+                   ["Versão", "Áudio", "Legenda", "Ambos"], linhas, compacta=True)
+            + detalhes("Em que casos a escolha ainda muda?",
+                       tabela("Diferenças da versão integrada", ["Condição", "Antes", "Depois"], diferencas)
+                       + '<p class="note">Dois áudios principais podem chegar em outra ordem. O app só grava '
+                         'a preferência manual. Sem uma identificação confiável, um mesmo número pode esconder '
+                         'uma troca entre a fala principal e os comentários ou entre a legenda completa e a forçada.</p>'))
+
+
 def gerar():
     aberturas = ler("tcl-aberturas.csv")
     gravacoes = ler("tcl-visual.csv")
@@ -918,7 +961,7 @@ def gerar():
 <a class="skip" href="#android">Ir aos resultados</a>
 <div class="top">
 <div class="brand"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path d="M3 2v23L21 13.5Z" fill="#78e3c5"/><path d="M26 3v21" stroke="#a9bdd2" stroke-width="3"/></svg>NUVIO 2.1</div>
-<nav aria-label="Ir para os resultados"><a href="#android">TCL</a><a href="#lab">4K</a><a href="#lg">LG C9</a><a href="#tizen">Tizen</a><a href="#reservas">Troca de fonte</a></nav>
+<nav aria-label="Ir para os resultados"><a href="#android">TCL</a><a href="#lab">4K</a><a href="#lg">LG C9</a><a href="#tizen">Tizen</a><a href="#reservas">Troca de fonte</a><a href="#faixas">Áudio e legendas</a></nav>
 </div>
 <div class="intro"><h1>Do OK à imagem</h1>
 <p>{destaque(aberturas, gravacoes)}</p></div>
@@ -964,6 +1007,13 @@ def gerar():
 <p>Uma fonte sem sinal pode ganhar uma reserva aos 15 segundos. Para isso, o app precisa confirmar a qualidade antes da troca. Com os dados incompletos da primeira série, nenhuma das 48 aberturas da candidata recebeu o prazo curto.</p>
 {reservas(ler("vod-matriz-casos.csv"), ler("vod-matriz-filas.csv"))}
 {playlist_hls(ler("hls-casos.csv"))}
+</section>
+<section id="faixas" aria-labelledby="faixas-titulo">
+<div class="kicker">Laboratório · Arquivos MKV sintéticos</div>
+<div class="heading"><h2 id="faixas-titulo">Áudio e legendas</h2><span>AC-3 estéreo e 5.1 · Português e inglês</span></div>
+<p>Trocar de episódio pode mudar o número da faixa. A versão integrada usa o nome e o tipo para reconhecer a escolha manual. Sem histórico, um comentário identificado perde o desempate para a faixa principal.</p>
+{faixas(ler(FAIXAS / "escolhas_android.csv"))}
+<p class="note">Comparação de <code>9d62925c3</code> e <code>248038363</code> na VM. Os rótulos do MKV e os do Android deram as mesmas contagens nos mesmos casos. A validação usou tons decodificados por canal e texto conhecido. Falta conferir a saída física, a sincronização e o instante da primeira fala na TV.</p>
 </section>
 </main>
 <footer><span>Cada comparação mantém o formato de entrada do cenário. Uma queda de resolução fica fora da mediana. As medições não comprovam HDR, qualidade audível, estabilidade ao longo do filme ou o tempo de resposta do painel físico.</span><a href="#topo">Voltar ao início</a></footer>
