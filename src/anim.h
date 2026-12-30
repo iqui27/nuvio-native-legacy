@@ -222,22 +222,30 @@ static inline void anim_expande(float *largura, float *rotulo, float alvo,
 //
 // Parado (x == 0 e alvo == 0) o passo sai na primeira comparacao. Com a
 // politica reduzida nao ha movimento nenhum: bater nao arma e o passo zera.
-typedef struct { float x, v, alvo; } AnimBorda;
+// `ida` = segundos que faltam da ida. Virar "no quadro em que passou de 90%" fazia
+// o pico e a hora da volta dependerem da taxa; aqui vale o instante de 60 Hz.
+typedef struct { float x, v, alvo, ida; } AnimBorda;
 #define ANIM_BORDA_IDA   32.0f   // rigidez da ida: ~90% em 70 ms
 #define ANIM_BORDA_VOLTA NV_MOTION_GLIDE_W   // w da volta, o mesmo NV_MOLA2_SCROLL do deslize
 static inline void anim_borda_bater(AnimBorda *b, float amplitude) {
   if (anim_politica_reduzida) return;
+  float r = amplitude != 0.0f ? 1.0f - b->x / amplitude : 0.0f;   // quanto falta, de 0 a 1
+  float n = r > 0.1f ? ceilf(logf(r * 10.0f) * 60.0f / ANIM_BORDA_IDA - 0.001f) : 1.0f;
   b->alvo = amplitude;
   b->v = 0.0f;
+  b->ida = fmaxf(n, 1.0f) / 60.0f;
 }
 // 1 enquanto ha deslocamento a desenhar.
 static inline int anim_borda_passo(AnimBorda *b, float dt, int reduzida) {
   if (b->x == 0.0f && b->alvo == 0.0f) return 0;
   if (reduzida || anim_politica_reduzida) { b->x = b->v = b->alvo = 0.0f; return 0; }
   if (b->alvo != 0.0f) {
-    b->x = b->x + (b->alvo - b->x) * (1.0f - expf(-ANIM_BORDA_IDA * dt));
-    if (fabsf(b->x) >= fabsf(b->alvo) * 0.9f) { b->alvo = 0.0f; b->v = 0.0f; }
-    return 1;
+    float t = fminf(dt, b->ida);
+    b->x = b->x + (b->alvo - b->x) * (1.0f - expf(-ANIM_BORDA_IDA * t));
+    b->ida -= t; dt -= t;
+    if (b->ida > 1e-5f) return 1;
+    b->alvo = 0.0f; b->v = 0.0f;
+    if (dt <= 1e-5f) return 1;      // o resto do quadro ja e volta
   }
   b->x = anim_mola2(&b->v, b->x, 0.0f, dt, ANIM_BORDA_VOLTA);
   if (fabsf(b->x) < 0.25f) { b->x = b->v = 0.0f; return 0; }
