@@ -210,3 +210,19 @@ Nos 32 pares o marco de 2,5 s veio antes. O maior contraste apareceu quando esse
 O risco aparece ao avançar o relógio com o que de fato chegou. Na taxa maior e com teto individual, começar junto com os 2,5 s deixaria a variante sem 243 a 428 ms para atravessar os primeiros 16 s sem uma pausa. Em quatro pares houve um GET especulativo adicional. Os [60 controles de falha e cancelamento](../../tools/play-lab/promocao-android/matroska/bloco/partes/defesas.csv) e os [12 controles do extrator](../../tools/play-lab/promocao-android/matroska/bloco/partes/controles.csv) não substituem medir a imagem, o custo de CPU e a retomada depois de um prefixo truncado no dispositivo.
 
 O contrato [DataReader do Media3](https://developer.android.com/reference/androidx/media3/common/DataReader) permite leituras curtas. O requisito de identidade usa como referência a [combinação de respostas parciais do HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.7.3). Monitorar também a frequência de origens aptas antes de investir nessa via. Não reduzir o limiar para 1,5 s com base nesse teste.
+
+## Quando o Play chega no último byte da inicialização
+
+O [teste do objeto de inicialização](../../tools/play-lab/promocao-android/init-adaptativo/README.md) usou as mesmas trilhas de vídeo AVC e áudio AAC em Media3 1.8.0. Durante o preparo, o leitor HTTP da ficha podia ter entregue o último byte da inicialização. O Play trocava a fábrica para o acesso paralelo. A solicitação posterior de oito bytes feita pelo extrator passava a ser uma requisição além do fim, com resposta HTTP 416.
+
+Na [comparação com a correção](../../tools/play-lab/promocao-android/init-adaptativo/fim/README.md), a revisão `838465071` manteve o leitor aberto para confirmar o fim em GET adaptativo de `.mp4` quando o tamanho total, a origem e a rede ainda conferiam. A promoção continua nos controles em que faltava conteúdo.
+
+| Controle | K | Com correção |
+|---|---:|---:|
+| Extrações com fim normal | 38/40 | 40/40 |
+| GETs da primeira tentativa nas 40 extrações | 50 | 48 |
+| GETs nos 84 controles de transporte | 99 | 96 |
+| Respostas 416 observadas nesses controles | 4 | 1 |
+| Testes JUnit | 111/112 | 112/112 |
+
+A abertura fria que recebeu 416 continuou visível. Em duas respostas parciais que acabaram na posição 413, a próxima leitura começou em 414. O extrator conferiu bytes, formato e posição. Os controles de cancelamento e de concorrência continuaram válidos. Confirmei a presença do reparo no [APK de teste](play-21-aparelhos/android-567e.txt). Não há cronometragem nova na TCL para esta mudança.

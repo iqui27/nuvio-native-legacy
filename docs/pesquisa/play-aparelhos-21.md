@@ -364,6 +364,19 @@ A integração `4dfdf63fb` incorpora o [ajuste local do cartão](https://github.
 
 O [roteador](../../src/app.c) também usa a origem para permitir o reuso do último link. Ter um link salvo não decide de onde começar. O teste do [cartão na Home](../../tests/farol_dica_app.c) mantém o link nos dois modos e verifica separadamente o instante do OK. O [teste do Sense](../../tests/sense_tocar.c) distingue o pedido genérico da escolha explícita. A [matriz P8](../../tests/player_android_p8.c) mantém o começo do zero e a retomada no ponto salvo, com e sem confirmação da busca pelo player.
 
+### Correções posteriores à versão K
+
+A revisão `567e14c56` reúne as alterações abaixo. As TVs físicas e o lote de 40 cliques de U e K usaram versões anteriores. Os testes de cada correção respondem se uma falha foi eliminada. Para atribuir ganho de tempo ao conjunto, falta repetir a medição do clique à cena com o mesmo binário em cada aparelho.
+
+| Onde | Problema e correção | Verificação |
+|---|---|---|
+| Ficha, `9f3cd9e20` | Um tipo de obra ainda incerto podia transformar o primeiro Play em Retomar. A ficha aguarda identificação suficiente antes de armar a retomada explícita. | Os seis controles anteriores paravam na asserção para `anime`. A [nova bateria](play-21-aparelhos/retomar-cartao.md) incluiu tipo vazio e `show`, com e sem sanitizadores. |
+| Continuar, `567e14c56` | Uma resposta de cartão podia tomar o lugar de Reassistir, Comparar ou do episódio escolhido no mesmo quadro da interface. Abrir a confirmação impede que a lista antiga dispare o vídeo por trás dela. | Ao confirmar T1E3 com um pedido antigo de T1E5, a aplicação pediu T1E3 uma vez. Voltar não iniciou mídia. Os [26 processos](play-21-aparelhos/retomar-cartao.csv) da ficha e do cartão incluem dez falhas esperadas nas versões anteriores, 16 retornos zero e nenhum alerta de ASan ou UBSan. |
+| Android, `838465071` | No último byte da inicialização de áudio ou vídeo, uma nova leitura podia pedir uma posição além do fim. Quando rede, recurso e extensão estão confirmados, o leitor original confirma o fim da resposta. | [Extrator real de MP4 fragmentado](../../tools/play-lab/promocao-android/init-adaptativo/fim/README.md) de 38/40 para 40/40. Os dois casos de resposta parcial até o byte 413 continuaram no byte 414. |
+| LG, `705a9db6e` | A TV podia receber uma segunda busca para um capítulo que já havia alcançado. Um relógio que voltou a avançar depois da recusa também podia confirmar a cena errada. As duas decisões agora são distintas. | [Dez buscas e cinco confirmações](play-21-aparelhos/lg-retomada-v2.md) passaram na simulação de uMS. Para pontos acima de 1 s até 10 s, a tolerância de confirmação é de 0,5 s. |
+| Apple, `d23c3f6ab` | Uma recusa de busca podia deixar a camada no começo do filme, com o marcador de retomada ativo. O marcador exige confirmação no destino. | [Recusa simulada e reprodução real](play-21-aparelhos/apple-retomada.md) com AVPlayer fora da tela. A recusa foi induzida apenas no teste simulado. |
+| Hisense VIDAA, `0e228460d` | Se o navegador recusasse a busca, poderia faltar o evento que reativa a observação de quadros. Agora o observador volta a acompanhar a cena atual quando a busca já acabou ou falhou. | A [bateria do navegador simulado](../../tests/vidaa-video-contract.cjs) passou de 40/42 a 42/42 na IBM. Firmware, painel e áudio da TV ficam fora desse controle. |
+
 ### Reproduzir o episódio certo em um toque
 
 O servidor pode oferecer a temporada inteira com um único identificador de grupo. A série de [276 casos de Próximo e Continuar](../../tools/play-lab/proximo-episodio/README.md) mudou a ordem dos arquivos, retirou episódios e variou as preferências de fonte. São 240 testes de Próximo e 36 de retomada, troca de perfil ou fim da série. A mesma mídia declarada como HEVC 2160p aparece nos três episódios. O serviço de teste aceitaria até o arquivo incorreto. O teste identifica o arquivo entregue ao player antes da decodificação.
@@ -565,6 +578,10 @@ Na [repetição após integrar o cartão](play-21-aparelhos/ibm-continuar/RELATO
 Duas receitas pedem atenção. `home_relogio` não compilou ao extrair uma função sem suas dependências. `farol_retomada` só fechou a ligação com descarte de seções não usadas. Nessa configuração, conferiu 79 requisições com ASan e UBSan. Os dois roteiros já eram os mesmos antes da integração do cartão.
 
 A [repetição integral da matriz](play-21-aparelhos/ibm-integrada-68a9/validacao-68a9eaf00.md) passou nas 127 execuções, com as mesmas contagens das 127 anteriores. Foram 62 normais, 62 com ASan e UBSan e três com TSan. Dessas, 126 rodaram em `68a9eaf00`, com o mesmo produto de K. A ficha normal compartilhou a execução da própria K. As contagens não incluem as correções posteriores de gesto e observação de quadro.
+
+Em `567e14c56`, o [APK Android ARMv7](play-21-aparelhos/android-567e.txt) foi produzido novamente no MacBook em compilação limpa. As 47 tarefas terminaram, as 631 unidades C foram ligadas e o segundo DEX contém o controle do final de inicialização. O pacote de validação sem assinatura cresceu 2.220 bytes em relação a K. Os seis roteiros adicionais passaram. O APK não foi distribuído.
+
+Na [ligação parcial do SDK webOS](play-21-aparelhos/webos-567e/RELATORIO.md), as quatro unidades `app`, `detail`, `player` e `video` da mesma revisão resolveram dez referências entre si. Os controles de retomada e de pedido de Play também passaram com serviços simulados. A prova deixa outros 3.305 símbolos externos ao recorte e não produz o IPK. O compilador apontou a possível devolução de um nome local no menu de capítulos.
 
 ### Como repetir os cálculos
 
