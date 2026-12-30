@@ -25,6 +25,7 @@ for signature in ('larguraLogica(): Float', 'alturaLogica(): Float', 'aplicarJan
     methods.append(source[start:end])
 fixture = r'''
 object Gravity { const val TOP = 48; const val START = 8388611 }
+object Color { const val BLACK = -16777216; const val TRANSPARENT = 0 }
 object Counts { var allocations = 0; var assignments = 0; var recreations = 0; var lastDelay = 0L }
 object FrameLayout {
     class LayoutParams(var width: Int, var height: Int) {
@@ -35,8 +36,15 @@ object FrameLayout {
 }
 class Metrics(var widthPixels: Int = 1920, var heightPixels: Int = 1080)
 class Resources { val displayMetrics = Metrics() }
-class Layer(var width: Int, var height: Int) { val resources = Resources() }
+class Layer(var width: Int, var height: Int) {
+    val resources = Resources()
+    var background = Color.TRANSPARENT
+    fun setBackgroundColor(color: Int) { background = color }
+}
+class Buffer(var isValid: Boolean = true)
+class Holder(val surface: Buffer? = Buffer())
 class Surface {
+    val holder = Holder()
     var fail = false
     var layoutParams: Any? = null
         set(value) {
@@ -54,6 +62,10 @@ object PlayerFixture {
     var ultHdr = "none"
     var estavelEmitido = false
     var interfaceMobile = false
+    var quadroVisto = false
+    var blackBars = false
+    fun nativeBarrasPretas() = blackBars
+    fun logicalSize() = larguraLogica() to alturaLogica()
     fun recriarSuperficie(delay: Long) { check(delay == 350L || delay == 600L); Counts.lastDelay = delay; Counts.recreations++ }
     fun apply() = aplicarJanela()
 METHOD
@@ -62,7 +74,12 @@ fun main() {
     val p = PlayerFixture
     p.apply()
     check(Counts.allocations == 1 && Counts.assignments == 1 && Counts.recreations == 1)
+    p.blackBars = true
+    p.apply()
+    check(p.camada!!.background == Color.BLACK)
+    p.blackBars = false
     repeat(1000) { p.apply() }
+    check(p.camada!!.background == Color.TRANSPARENT)
     check(Counts.allocations == 1 && Counts.assignments == 1 && Counts.recreations == 1)
     p.camada!!.width = 3840; p.camada!!.height = 2160; p.apply()
     var lp = p.superficie!!.layoutParams as FrameLayout.LayoutParams
@@ -125,6 +142,7 @@ fun main() {
         intArrayOf(2560, 1080, 0, 1920, 1080),
         intArrayOf(2560, 1080, 1, 2560, 1080),
         intArrayOf(1080, 2400, 1, 1080, 2400),
+        intArrayOf(1080, 2264, 1, 1080, 2264),
         intArrayOf(1080, 2400, 0, 1920, 1080),
         intArrayOf(720, 1600, 1, 1080, 2400),
         intArrayOf(1600, 720, 1, 2400, 1080)
@@ -140,6 +158,12 @@ fun main() {
         p.apply()
         check(Counts.assignments == assignments && Counts.recreations == recreations)
     }
+    for ((width, height) in listOf(2076 to 2096, 2152 to 2018)) {
+        p.camada!!.width = width; p.camada!!.height = height
+        val (logicalWidth, logicalHeight) = p.logicalSize()
+        check(minOf(logicalWidth, logicalHeight) == 1080f)
+        check(kotlin.math.abs(logicalWidth / logicalHeight - width.toFloat() / height) < 0.00001f)
+    }
     // Fractional scaling rounds the edges, not width/height independently.
     p.camada!!.width = 720; p.camada!!.height = 1600
     p.jx = 101; p.jy = 61; p.jw = 200; p.jh = 100; p.apply()
@@ -150,6 +174,13 @@ fun main() {
     p.jx = 0; p.jy = 0; p.jw = 1920; p.jh = 1080; p.apply()
     lp = p.superficie!!.layoutParams as FrameLayout.LayoutParams
     check(lp.leftMargin == 0 && lp.topMargin == 0 && lp.width == 1920 && lp.height == 1080)
+    val recreations = Counts.recreations
+    p.superficie!!.holder.surface!!.isValid = false
+    p.camada!!.width = 1080; p.camada!!.height = 2264
+    p.jw = 1080; p.jh = 2264; p.apply()
+    check(Counts.recreations == recreations)
+    lp = p.superficie!!.layoutParams as FrameLayout.LayoutParams
+    check(lp.width == 1080 && lp.height == 2264)
     val assignments = Counts.assignments
     p.camada = null; p.apply()
     check(Counts.assignments == assignments)

@@ -8,7 +8,7 @@ object InterfaceMode {
     const val TV = 0
     const val MOBILE = 1
     const val AUTO = 2
-    enum class Orientation { LANDSCAPE, SENSOR_LANDSCAPE }
+    enum class Orientation { LANDSCAPE, SENSOR_LANDSCAPE, FULL_USER }
 
     fun automaticMobile(tvUiMode: Boolean, televisionFeature: Boolean,
                         leanbackFeature: Boolean): Boolean =
@@ -20,8 +20,11 @@ object InterfaceMode {
         else -> automaticMobile
     }
 
-    fun orientation(mobile: Boolean): Orientation =
-        if (mobile) Orientation.SENSOR_LANDSCAPE else Orientation.LANDSCAPE
+    fun orientation(mobile: Boolean, automaticMobile: Boolean, fullscreenPlayer: Boolean): Orientation = when {
+        !mobile -> Orientation.LANDSCAPE
+        !automaticMobile || fullscreenPlayer -> Orientation.SENSOR_LANDSCAPE
+        else -> Orientation.FULL_USER
+    }
 
     internal fun viewport(mobile: Boolean, width: Int, height: Int,
                           left: Int = 0, top: Int = 0, right: Int = 0, bottom: Int = 0): TouchViewport.Bounds? =

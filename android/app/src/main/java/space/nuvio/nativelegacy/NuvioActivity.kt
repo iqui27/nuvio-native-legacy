@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.net.ConnectivityManager
@@ -97,6 +98,10 @@ class NuvioActivity : SDLActivity() {
     private var touchInsetRight = 0
     private var touchInsetBottom = 0
     @Volatile private var interfaceMobile = false
+    private var automaticMobile = false
+    private var playerTelaCheia = false
+    private external fun nativeMobileShortEdge(dp: Int)
+    private external fun nativeMobileFieldColors(): IntArray
     private var superficieTvW = 0
     private var superficieTvH = 0
     private var cutoutModoTv = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
@@ -124,9 +129,10 @@ class NuvioActivity : SDLActivity() {
     }
 
     private fun aplicarOrientacaoTouch() {
-        val orientacao = when (InterfaceMode.orientation(interfaceMobile)) {
+        val orientacao = when (InterfaceMode.orientation(interfaceMobile, automaticMobile, playerTelaCheia)) {
             InterfaceMode.Orientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
             InterfaceMode.Orientation.SENSOR_LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            InterfaceMode.Orientation.FULL_USER -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
         }
         if (requestedOrientation != orientacao) requestedOrientation = orientacao
     }
@@ -136,7 +142,10 @@ class NuvioActivity : SDLActivity() {
         // Player saiu da frente (inclusive com video retido): devolve o modo
         // do painel; o retomar re-aplica pelo pausar(0).
         if (!telaCheia) NvPlayer.afrSair()
-        runOnUiThread { aplicarOrientacaoTouch() }
+        runOnUiThread {
+            playerTelaCheia = telaCheia
+            aplicarOrientacaoTouch()
+        }
     }
 
     // A fixed SDL window chooses orientation from its initial width/height.
@@ -268,9 +277,16 @@ class NuvioActivity : SDLActivity() {
         (mLayout.parent as? ViewGroup)?.removeView(mLayout)
         raiz.addView(mLayout, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (automaticMobile) {
+            mLayout.addOnLayoutChangeListener { view, left, top, right, bottom, _, _, _, _ ->
+                val shortEdge = minOf(right - left, bottom - top)
+                if (shortEdge > 0) nativeMobileShortEdge((shortEdge / view.resources.displayMetrics.density).toInt())
+            }
+        }
         ViewCompat.setOnApplyWindowInsetsListener(raiz) { _, ins ->
             if (interfaceMobile) {
-                val barras = ins.getInsets(WindowInsetsCompat.Type.systemBars())
+                val barras = ins.getInsets(WindowInsetsCompat.Type.systemBars() or
+                    if (automaticMobile) WindowInsetsCompat.Type.mandatorySystemGestures() else 0)
                 val recorte = ins.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())
                 val left = maxOf(barras.left, recorte.left)
                 val top = maxOf(barras.top, recorte.top)
@@ -902,7 +918,7 @@ class NuvioActivity : SDLActivity() {
     private fun prepararAmbiente() {
         val dados = File(filesDir, "dados").apply { mkdirs() }
         val uiMode = (getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
-        val automaticMobile = InterfaceMode.automaticMobile(
+        automaticMobile = InterfaceMode.automaticMobile(
             uiMode == Configuration.UI_MODE_TYPE_TELEVISION,
             packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION),
             packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
@@ -1098,6 +1114,9 @@ class NuvioActivity : SDLActivity() {
     private var campo: CampoIme? = null
     private var campoAberto = false
     private var campoImeVisto = false
+    private val fonteMobile by lazy {
+        runCatching { Typeface.createFromAsset(assets, "fonts/Inter-Medium.ttf") }.getOrDefault(Typeface.DEFAULT)
+    }
     private var ignorarMudanca = false
     private var teclaDesceuNoCampo = 0
 
@@ -1228,6 +1247,7 @@ class NuvioActivity : SDLActivity() {
     fun abrirTeclado(inicial: String, pedido: Int): Boolean {
         val max = pedido and 0xFFFF
         val tipo = (pedido ushr 16) and 0xFF
+        val cores = if (automaticMobile && interfaceMobile) nativeMobileFieldColors() else null
         runOnUiThread {
             val c = criarCampo()
             ignorarMudanca = true
@@ -1237,6 +1257,15 @@ class NuvioActivity : SDLActivity() {
                 else -> InputType.TYPE_CLASS_TEXT
             }
             c.setSingleLine(true)
+            if (cores != null && interfaceMobile) {
+                c.typeface = if (tipo == 2) Typeface.MONOSPACE else fonteMobile
+                c.textSize = 16f
+                c.setTextColor(cores[0])
+                (c.background as GradientDrawable).apply {
+                    setColor(cores[1])
+                    setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1), cores[2])
+                }
+            }
             // E-mail: a tecla do teclado diz "Proximo" (o app abre a senha em
             // seguida); senha e texto: "Concluido". As duas fecham o campo.
             val flags = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN

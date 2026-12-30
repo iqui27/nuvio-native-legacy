@@ -13,15 +13,15 @@ or newer; there is no separate phone APK. Download the Android `.apk` from the
 open it on the phone, and allow installation from that browser or file manager
 when Android asks. Both the phone launcher and Android TV launcher are supported.
 
-Open the app in landscape and use touch. **Settings → Interface mode → Auto**
+Open the app and use touch. **Settings → Interface mode → Auto**
 selects Mobile on phones and TV on Android TV devices. If a saved preference
 keeps the remote interface active, select **Mobile** there. The setting belongs
 to this device. **Settings → Keyboard → From Android** selects the system
 keyboard if needed. System Back closes text entry first, then navigates back.
 
-This uses the existing interface on a smaller screen. The compatibility fix
-keeps Mobile browsing and playback in landscape and places the canvas inside
-notch/system-bar bounds. Physical phone installation, gesture navigation, IME
+Mobile browsing follows the phone's rotation setting. Full-screen playback
+uses landscape. The canvas stays inside cutout and system-bar bounds.
+Physical phone installation, gesture navigation, IME
 placement and playback still need device verification; desktop/JVM tests do
 not establish those results. The account-setup instructions below work through
 phone browsers and do not require installing the APK.

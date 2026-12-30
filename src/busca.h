@@ -22,6 +22,9 @@ void busca_desenhar(Uint32 agora);
 int  busca_quer_sair(void);
 int  busca_pediu_relogio(void);
 int  busca_relogio_navegavel(void);
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+int  busca_android_editando(void);
+#endif
 void busca_encerrar(void);
 
 // OK pressionado sobre um poster: devolve 1 UMA vez e escreve em

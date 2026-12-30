@@ -43,6 +43,9 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "capabusca.h"
 #include "digitarcel.h"
 #include "layout.h"
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+#include "android.h"
+#endif
 #define NV_TXT_TELA
 #include "escala.h"
 #include "segurar.h"
@@ -156,7 +159,13 @@ static int buCursorApp(void) {
 }
 static float buCampoH(void) { return BU_DESKTOP ? 52.0f : buTecladoNativo() ? 104.0f : buTelefone() ? 76.0f : 88.0f; }
 static float buMargem(void) { return buTelefone() ? 48.0f : ANC(BU_MARG); }
-static float buX(void)   { return ANC(ajustes_rail_largura_fixa()) + (BU_DESKTOP ? 80.0f : buMargem()); }
+static float buX(void) {
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+  if (buTelefone() && android_mobile_dp() > 0)
+    return buRetrato() ? buMargem() : ANC(android_nav_reserva());
+#endif
+  return ANC(ajustes_rail_largura_fixa()) + (BU_DESKTOP ? 80.0f : buMargem());
+}
 static float buDir(void) { return NV_TELA_W - (BU_DESKTOP ? 224.0f/3 : buRetratoTelefone() ? buX() : buMargem()); }
 static float buColW(void) { return buUmaColuna() ? buDir() - buX() : fminf(BU_COL_BASE, ANC(BU_COL_BASE)); }
 static float buResY(void);
@@ -1576,6 +1585,11 @@ void busca_teste_layout_recentes(void) {
 int  busca_quer_sair(void) { return sair; }
 int busca_pediu_relogio(void) { int v = pediuRelogio; pediuRelogio = 0; return v; }
 int busca_relogio_navegavel(void) { return !teclado_aberto() && st_estado() == ST_PARADO; }
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+int busca_android_editando(void) {
+  return (buRetratoTelefone() && retTec) || (st_dono() == ST_BUSCA && st_estado() != ST_PARADO);
+}
+#endif
 
 int busca_pediu_abrir(int *indiceCatalogo) {
   if (pedido < 0) return 0;
@@ -1733,6 +1747,9 @@ static void busca_evento_(const SDL_Event *e) {
     return;
   }
   if (k == SDLK_AC_BACK || k == SDLK_ESCAPE || k == SDLK_BACKSPACE) {
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+    if (buRetratoTelefone() && retTec) { retTec = 0; return; }
+#endif
     // Nos resultados, o Back volta ao teclado: e o movimento inverso do que
     // levou ate la. So do teclado ele fecha a tela.
     if (painel != 0) voltarCampo();
@@ -2025,7 +2042,12 @@ static float retTecTopo(void) {
   float h = retPt(20.0f) + linhas * retPt(44.0f) + (linhas - 1) * retPt(5.0f);
   return NV_TELA_H - ANC(nv_inset_b) - h;
 }
-static float retAreaBase(void) { return retTec ? retTecTopo() : NV_TELA_H; }
+static float retAreaBase(void) {
+#ifdef __ANDROID__
+  if (buRetratoTelefone() && !retTec) return NV_TELA_H - ANC(android_nav_reserva());
+#endif
+  return retTec ? retTecTopo() : NV_TELA_H;
+}
 static int retPassa(int r, int c) {
   const CatItem *ci;
   if (fil[r].melhor && nFil > 1) return 0;
@@ -2072,7 +2094,16 @@ static float retMaxY(void) {
   return fmaxf(0.0f, h - (retAreaBase() - retAreaTopo()));
 }
 static void retChip(int i, int b) { (void)b; retFiltro = i; retFoco(); scrollY = scrollAlvo = 0.0f; velY = 0.0f; }
-static void retCampo(int a, int b) { retTec = 1; focarCampoPonteiro(a, b); }
+static void retCampo(int alvo, int coluna) {
+#ifdef __ANDROID__
+  retTec = !buTecladoNativo();
+  focarCampoPonteiro(retTec ? 0 : alvo, coluna);
+  if (!retTec) voltarCampo();
+#else
+  retTec = 1;
+  focarCampoPonteiro(alvo, coluna);
+#endif
+}
 static void retToque(int a, int b) { (void)a; (void)b; retTec = 0; }
 #endif
 
@@ -2611,7 +2642,11 @@ static void desenhaBuscaRetrato(Uint32 agora) {
   desenharPilulaDigitando((GfxRect){ mg, retPt(66.0f), cw - 2.0f * mg, retPt(32.0f) }, 1);
   // Campo
   ajustes_ui_ilha(c, c.h * 0.5f, 0);
+#ifdef __ANDROID__
+  ponteiro_alvo(c.x, c.y, c.w, fmaxf(c.h, retPt(44.0f)), NULL, retCampo, 1, 0);
+#else
   ponteiro_alvo(c.x, c.y, c.w, fmaxf(c.h, retPt(44.0f)), retCampo, NULL, 1, 0);
+#endif
   { float ci = 0.62f + 0.30f * animCampo;
     gfx_icone((GfxRect){ c.x + retPt(14.0f), c.y + (c.h - ico) * 0.5f, ico, ico }, "menu_search", ci, ci, ci + 0.01f, 1.0f); }
   x = c.x + retPt(14.0f) + ico + retPt(10.0f);

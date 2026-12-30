@@ -77,6 +77,10 @@ static void desktopRestaurar(void) {
 #include "colecoes.h"
 #include "sessao.h"
 #include "nv_tokens.h"
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+#include "android.h"
+#include "vertudo.h"
+#endif
 #define NV_ESCALA_TELA   // o arquivo inteiro mede pela tela virtual (escala.h)
 #include "escala.h"
 #include <math.h>
@@ -1079,12 +1083,65 @@ void menu_desenhar(Uint32 agora) {
   }
   if (contaAbre > 0.01f) contaDesenhar(contaAbre > 1.0f ? 1.0f : contaAbre);
 }
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+static void androidNavEscolher(int opcao, int origem) {
+  if (!layout_modo_mobile() || aberto || origem != destino || vertudo_aberta()) return;
+  if (opcao == MENU_N) ponteiro_borda_ativar();
+  else if (opcao != destino && mostra(opcao)) menu_ir(opcao);
+}
+
+static int androidNavDesenhar(void) {
+  if (!layout_modo_mobile() || !assentado() || menu_sobre() || vertudo_aberta() ||
+      (destino != MENU_INICIO && destino != MENU_BUSCAR && destino != MENU_BIBLIOTECA)) return 0;
+  const float dp = android_mobile_dp() / gfx_escala();
+  if (dp <= 0) return 0;
+  if (destino == MENU_BUSCAR && busca_android_editando()) return 1;
+  const int opcoes[] = { MENU_INICIO, MENU_BUSCAR, MENU_BIBLIOTECA, MENU_GUIA, MENU_N };
+  const int quantidade = mostra(MENU_GUIA) ? 5 : 4;
+  const int retrato = NV_TELA_H > NV_TELA_W;
+  const float eixo = retrato ? NV_TELA_W : NV_TELA_H;
+  const float margem = NV_ANDROID_NAV_MARGEM_DP * dp;
+  const float pad = NV_ANDROID_NAV_PAD_DP * dp;
+  const float alvo = NV_ANDROID_NAV_ALVO_DP * dp;
+  const float passo = fminf(alvo + 2 * margem, (eixo - 2 * (pad + margem)) / quantidade);
+  if (passo < alvo) return 0;
+  const float comprimento = quantidade * passo + 2 * pad;
+  const float espessura = alvo + 2 * pad;
+  const float inicio = (eixo - comprimento) * .5f;
+  GfxRect barra = retrato ? (GfxRect){inicio, NV_TELA_H - margem - espessura, comprimento, espessura}
+                          : (GfxRect){margem, inicio, espessura, comprimento};
+  float red, green, blue;
+  const float tinta = ajustes_acento_tinta(&red, &green, &blue);
+  gfx_vidro_ou_solido(barra, espessura * .5f / barra.h, GFX_VIDRO_DENS, 1, GFX_TOK_RGBA(NV_C_SOLID_INFO));
+  for (int indice = 0; indice < quantidade; ++indice) {
+    const int opcao = indice == quantidade - 1 ? MENU_N : opcoes[indice];
+    const float desloc = pad + passo * indice;
+    GfxRect item = retrato ? (GfxRect){barra.x + desloc, barra.y + pad, passo, alvo}
+                           : (GfxRect){barra.x + pad, barra.y + desloc, alvo, passo};
+    const float centroX = item.x + item.w * .5f, centroY = item.y + item.h * .5f;
+    const float tamanho = alvo * .5f;
+    if (opcao == destino) {
+      gfx_cor((GfxRect){centroX - tamanho, centroY - tamanho, alvo, alvo}, .5f, red, green, blue, 1);
+      iconeTraco(opcao, centroX, centroY, tamanho, tinta, tinta, tinta, 1);
+    } else if (opcao == MENU_N) {
+      gfx_icone((GfxRect){centroX - tamanho * .5f, centroY - tamanho * .5f, tamanho, tamanho},
+                "aj_menu", GFX_TOK_RGBA(NV_C_GLASS_FG_88));
+    } else iconeTraco(opcao, centroX, centroY, tamanho, GFX_TOK_RGBA(NV_C_GLASS_FG_88));
+    ponteiro_alvo(item.x, item.y, item.w, item.h, NULL, androidNavEscolher, opcao, destino);
+  }
+  return 1;
+}
+#endif
+
 static void menu_desenharCorpo_(Uint32 agora) {
 #ifdef NV_TOUCH_UI
   if (layout_modo_mobile() && !aberto && !ponteiro_borda_registrada()) return;
 #endif
   if (layout_desktop_ativo()) { desktopDesenhar(); return; }
   iconesProntos(agora);
+#if defined(__ANDROID__) && defined(NV_TOUCH_UI)
+  if (androidNavDesenhar()) return;
+#endif
   if (tvAtivo()) { tvDesenhar(); return; }
   if (topo()) { topoDesenhar(); return; }
   // Rail fixa sempre presente, como no shell legacy: a pilula estreita, so
