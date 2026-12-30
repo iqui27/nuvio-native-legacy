@@ -11,9 +11,9 @@ from fixture import CUES_AT, TOTAL, Fixture
 DEFAULT_PORT = 48572
 
 
-def interval(value):
+def interval(value, total=TOTAL):
     if value is None:
-        return 0, TOTAL-1, TOTAL-1
+        return 0, total-1, total-1
     match = re.fullmatch(r"bytes=(\d{0,19})-(\d{0,19})", value.strip(), re.I)
     if not match:
         raise ValueError
@@ -21,12 +21,12 @@ def interval(value):
     if not a:
         if not b or int(b) == 0:
             raise ValueError
-        return max(0, TOTAL-int(b)), TOTAL-1, TOTAL-1
+        return max(0, total-int(b)), total-1, total-1
     start = int(a)
-    requested = int(b) if b else TOTAL-1
-    if start >= TOTAL or requested < start:
+    requested = int(b) if b else total-1
+    if start >= total or requested < start:
         raise ValueError
-    return start, min(requested, TOTAL-1), requested
+    return start, min(requested, total-1), requested
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -58,6 +58,9 @@ class Handler(BaseHTTPRequestHandler):
             self.empty(404)
             return
         mode, route = match.groups()
+        total = self.server.fixture.total
+        if not self.server.fixture.echo:
+            mode = "clip"
         t0 = time.monotonic()
         event = dict(at_ms=time.time_ns()//1_000_000, mode=mode, route=route,
                      method=self.command, sent=0)
@@ -70,10 +73,10 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if len(self.headers.get_all("Range", [])) > 1:
                     raise ValueError
-                start, last, requested = interval(value)
+                start, last, requested = interval(value, total)
             except ValueError:
                 event["status"] = 416
-                self.empty(416, {"Content-Range": f"bytes */{TOTAL}"})
+                self.empty(416, {"Content-Range": f"bytes */{total}"})
                 return
             status = 206 if value is not None else 200
             advertised = requested if mode == "echo" else last
@@ -86,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "close")
             if status == 206:
-                self.send_header("Content-Range", f"bytes {start}-{advertised}/{TOTAL}")
+                self.send_header("Content-Range", f"bytes {start}-{advertised}/{total}")
             self.end_headers()
             if body:
                 for block in self.server.fixture.blocks(start, last+1):

@@ -6,6 +6,10 @@ Alguns servidores devolvem os bytes corretos e repetem no `Content-Range` o fim
 maior que o arquivo. O leitor precisa limitar o pedido quando conhece o tamanho
 e manter a validação estrita das respostas.
 
+Para passar da extração na JVM à imagem no aparelho, veja o [protocolo para a
+TV](tv/README.md). O APK independente exige autorização própria. O controle
+com o arquivo físico mantém as mesmas amostras de vídeo e áudio.
+
 ## Como repetir
 
 Requer Git com as revisões do ensaio na máquina de preparação. A máquina de
