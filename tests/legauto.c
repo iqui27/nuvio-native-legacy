@@ -114,9 +114,13 @@ int main(void) {
   {
     const char *opaca = "https://rd.example/d/AbC123xYz";
     const char *titulos[] = { "Sign.of.the.Times", "Song.S01E01", "Forced.Entry",
-                              "Swan Song", "The.Last.Sign", "Signs.2002" };
+                              "Swan Song", "The.Last.Sign", "Signs.2002",
+                              "Signal.S01E01", "Songbird" };
+    const char *idiomas[] = { "es", "fr", "de", "it", "nl", "spa", "fre", "ger", "ita" };
     const char *marcas[] = { "ForcedSubs", "ForcedNarrative", "SignsSongs",
-                             "Forced", "Signs & Songs", "Signs", "Songs", "Forced Narrative" };
+                             "Forced", "Signs & Songs", "Signs", "Songs", "Forced Narrative",
+                             "Forced (Foreign Parts Only)", "Signs.Netflix", "Forced.PGS",
+                             "Songs & Karaoke" };
     int erros = 0;
     for (size_t i = 0; i < sizeof titulos / sizeof *titulos; i++) {
       Legenda l = L("eng", "a", titulos[i]);
@@ -128,6 +132,14 @@ int main(void) {
       snprintf(l.rotulo, sizeof l.rotulo, "English - %s", titulos[i]);
       if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != 0) {
         fprintf(stderr, "rotulo recusado: %s\n", l.rotulo);
+        erros++;
+      }
+    }
+    for (size_t i = 0; i < sizeof idiomas / sizeof *idiomas; i++) {
+      Legenda l = L(idiomas[i], "a", "");
+      snprintf(l.arquivo, sizeof l.arquivo, "Movie.2020.Forced.%s.srt", idiomas[i]);
+      if (legauto_escolher(&l, 1, idiomas[i], opaca, NULL, 0, 0) != -1) {
+        fprintf(stderr, "arquivo forcado aceito: %s\n", l.arquivo);
         erros++;
       }
     }
