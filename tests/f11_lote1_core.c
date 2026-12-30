@@ -616,6 +616,27 @@ int main(void) {
   assert(ajustes_perdi() == 1);
   assert(ajustes_marcar_cena() == 1);
 
+  // Desligar e religar durante a espera offline cancela a autorizacao antiga,
+  // mesmo se o worker nao acordar entre as duas mudancas.
+  {
+    int op = ajustes_rapido_op("introEnvioLocal");
+    assert(op >= 0 && !ajustes_intro_envio());
+    assert(ajustes_rapido_passo(op, 1) && ajustes_intro_envio());
+    char linha[512];
+    snprintf(linha, sizeof linha,
+             "{\"skipId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"subtipo\":\"op\","
+             "\"mal\":5114,\"episodio\":1,\"tipo\":1,\"ini\":10000,\"fim\":90000,"
+             "\"perfil\":%d,\"voto\":-1,\"feito\":0,\"criado\":%lld,\"proxima\":%lld}\n",
+             perfis_ativo(), (long long)time(NULL), (long long)time(NULL) + 900);
+    assert(dados_gravar("skip-voto-fila.jsonl", linha));
+    assert(ajustes_rapido_passo(op, 1) && !ajustes_intro_envio());
+    assert(ajustes_rapido_passo(op, 1) && ajustes_intro_envio());
+    char *fila = dados_ler("skip-voto-fila.jsonl");
+    assert(!fila || !fila[0]);
+    free(fila);
+    assert(ajustes_rapido_passo(op, 1) && !ajustes_intro_envio());
+  }
+
   {
     struct tm lt;
     time_t t = time(NULL);

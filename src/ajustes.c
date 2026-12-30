@@ -98,6 +98,7 @@ extern void farolgostoui_abrir_zerar(void) __attribute__((weak_import));
 extern int  farolgostoui_llm_ativo(void) __attribute__((weak_import));
 extern int  farolgostoui_llm_definir(int ligado) __attribute__((weak_import));
 extern void dormiu_definir_ativo(int ligado) __attribute__((weak_import));
+extern void intro_votos_revogar(void) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 extern void farolilha_definir_ativo(int ligado) __attribute__((weak));
 extern void farolgostoui_abrir_aprendeu(void) __attribute__((weak));
@@ -105,6 +106,7 @@ extern void farolgostoui_abrir_zerar(void) __attribute__((weak));
 extern int  farolgostoui_llm_ativo(void) __attribute__((weak));
 extern int  farolgostoui_llm_definir(int ligado) __attribute__((weak));
 extern void dormiu_definir_ativo(int ligado) __attribute__((weak));
+extern void intro_votos_revogar(void) __attribute__((weak));
 #else
 void farolilha_definir_ativo(int ligado);
 void farolgostoui_abrir_aprendeu(void);
@@ -112,6 +114,7 @@ void farolgostoui_abrir_zerar(void);
 int  farolgostoui_llm_ativo(void);
 int  farolgostoui_llm_definir(int ligado);
 void dormiu_definir_ativo(int ligado);
+void intro_votos_revogar(void);
 #endif
 #include "sensebyok.h"
 #include "celular.h"
@@ -4197,7 +4200,15 @@ int ajustes_show_skip_recap(void)     { return lig(AJ_SHOW_SKIP_RECAP); }
 int ajustes_show_skip_credits(void)   { return lig(AJ_SHOW_SKIP_CREDITS); }
 int ajustes_show_skip_cena(void)      { return lig(AJ_SHOW_SKIP_CENA); }
 int ajustes_marcar_cena(void)         { return lig(AJ_MARCAR_CENA); }
-int ajustes_intro_envio(void)          { return lig(AJ_INTRO_ENVIO); }
+// A fila de votos consulta o consentimento fora do fio dos Ajustes.
+// Publicar somente o valor confirmado, depois da gravacao ou leitura.
+static int introEnvioEspelho;
+static void introEnvioPublicar(void) {
+  __atomic_store_n(&introEnvioEspelho, lig(AJ_INTRO_ENVIO), __ATOMIC_RELEASE);
+}
+int ajustes_intro_envio(void) {
+  return __atomic_load_n(&introEnvioEspelho, __ATOMIC_ACQUIRE);
+}
 int ajustes_update_notifications(void) { return lig(AJ_UPDATE_NOTIFICATIONS); }
 int ajustes_lembrar_perfil(void)      { return lig(AJ_REMEMBER_PROFILE); }
 int ajustes_capitulos(void)           { return valor[AJ_CAPITULOS] & 7; }
@@ -7124,6 +7135,7 @@ void ajustes_dir(const char *dir) {
     ajSombraSync();
     publicarPreferenciasPerfil();
     assMotorPublicar();
+    introEnvioPublicar();
     farolAvisosPublicar();
     dormiuPublicar();
     farolGostoEspelhar();
@@ -7569,6 +7581,7 @@ void ajustes_dir(const char *dir) {
   valor[AJ_CW_RETOMAR_AUTO] = cwRetomarAuto ? 0 : 1;
   ajSombraSync();   // o que veio do disco nao e mudanca de ninguem
   publicarPreferenciasPerfil();
+  introEnvioPublicar();
   assMotorPublicar();   // o espelho do motor ASS reflete o arquivo inteiro lido
   farolAvisosPublicar();
   dormiuPublicar();
@@ -13456,6 +13469,10 @@ static int definirValorDireto(int op, int novo) {
       if (op == AJ_FAROL_AVISOS) farolAvisosPublicar();
       if (op == AJ_DORMIU) dormiuPublicar();
       return 0; } } }
+  if (op == AJ_INTRO_ENVIO) {
+    introEnvioPublicar();
+    if (!ajustes_intro_envio() && intro_votos_revogar) intro_votos_revogar();
+  }
   if (!edPerfil && op == AJ_AJUSTES_DO_PRINCIPAL) {
     if (novo == 0) ajustes_heranca_aplicar_ativo();
     else ajustes_heranca_restaurar_base();
@@ -16350,6 +16367,7 @@ int ajustes_shot_valor(const char *chave, int v) {
     if (c && !strcmp(c, chave)) {
       valor[i] = v;
       if (i == AJ_CW_PROXIMO || i == AJ_TMDB_POSTER) publicarPreferenciasPerfil();
+      if (i == AJ_INTRO_ENVIO) introEnvioPublicar();
       return 1;
     }
   }

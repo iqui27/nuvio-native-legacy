@@ -386,3 +386,20 @@ int introcontrib_post_aniskip(long mal, int episodio, const char *corpo,
   snprintf(url, sizeof url, "https://api.aniskip.com/v2/skip-times/%ld/%d", mal, episodio);
   return postador(url, NULL, corpo, status, retryAfter);
 }
+
+int introcontrib_payload_aniskip_voto(char *dst, size_t n, int voto) {
+  const char *tipo;
+  int k;
+  if (!dst || n < 32 || (voto != INTRO_VOTO_NEGATIVO && voto != INTRO_VOTO_POSITIVO)) return 0;
+  tipo = voto == INTRO_VOTO_NEGATIVO ? "downvote" : "upvote";
+  k = snprintf(dst, n, "{\"voteType\":\"%s\"}", tipo);
+  return k > 0 && (size_t)k < n;
+}
+
+int introcontrib_post_aniskip_voto(const char *skipId, int voto,
+                                   int *status, int *retryAfter) {
+  char url[224], corpo[48];
+  if (!uuidValido(skipId) || !introcontrib_payload_aniskip_voto(corpo, sizeof corpo, voto)) return 0;
+  snprintf(url, sizeof url, "https://api.aniskip.com/v2/skip-times/vote/%s", skipId);
+  return postador(url, NULL, corpo, status, retryAfter);
+}
