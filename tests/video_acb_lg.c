@@ -12,10 +12,15 @@
 #endif
 static int fake_sleep(const struct timespec *, struct timespec *);
 static int fake_lock(pthread_mutex_t *mutex);
+#include <SDL2/SDL.h>
+static Uint32 relogioTeste;
+static Uint32 ticksTeste(void) { return relogioTeste ? relogioTeste : SDL_GetTicks(); }
+#define SDL_GetTicks ticksTeste
 #define pthread_mutex_lock fake_lock
 #define nanosleep fake_sleep
 #include "../src/video.c"
 #undef pthread_mutex_lock
+#undef SDL_GetTicks
 /* DTS-HD detection reads the MKV probe (mkv.c, not linked here): unknown. */
 int mkv_dts_kind(int numero) { (void)numero; return 0; }
 #include "video_servicos_webos.h"
@@ -401,6 +406,129 @@ static void testarRetomada(void) {
   assert(cronAvanco);
 }
 
+/* Relogio controlado. O uMS nao identifica a busca em currentTime. */
+static void procurarLonge(void) {
+  abrirRetomada(0);
+  eventoPayload("{\"loadCompleted\":{},\"playing\":{},\"duration\":1200000}",sessao);
+  eventoPayload("{\"currentTime\":120000}",sessao);
+  video_buscar(500.0);
+  enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1 && native_seek_ms==500000);
+}
+
+static void testarBuscaLonge(void) {
+  int falhas = 0;
+  relogioTeste=10001;
+  procurarLonge();
+  eventoPayload("{\"seekDone\":{}}",sessao-1);
+  assert(seekEnvEm);
+  relogioTeste+=2999;
+  eventoPayload("{\"currentTime\":503600}",sessao);
+  eventoPayload("{\"currentTime\":503800}",sessao);
+  assert(!video_webos_avancou());
+  relogioTeste+=2;
+  /* Nem o relogio anterior, nem o par de outra sessao confirmam o salto. */
+  eventoPayload("{\"currentTime\":123000}",sessao);
+  eventoPayload("{\"currentTime\":123200}",sessao);
+  eventoPayload("{\"currentTime\":503800}",sessao-1);
+  eventoPayload("{\"currentTime\":504000}",sessao);
+  assert(!video_webos_avancou());
+  eventoPayload("{\"currentTime\":504200}",sessao);
+  reconProgresso();
+  if (!video_webos_avancou() || !reconIniciou || !video_fonte_tocou()) {
+    fprintf(stderr,"LG: sem seekDone, avanco nao reconhecido apos 3 s\n");
+    falhas++;
+  }
+
+  procurarLonge();
+  eventoPayload("{\"seekDone\":{}}",sessao);
+  relogioTeste+=3100;
+  eventoPayload("{\"currentTime\":122600}",sessao);
+  eventoPayload("{\"currentTime\":122800}",sessao);
+  assert(!video_webos_avancou());
+  eventoPayload("{\"duration\":400000}",sessao);
+  eventoPayload("{\"currentTime\":397000}",sessao);
+  pausaPedida=1;
+  eventoPayload("{\"currentTime\":397200}",sessao);
+  pausaPedida=0;
+  eventoPayload("{\"currentTime\":397400}",sessao);
+  assert(!video_webos_avancou());
+  eventoPayload("{\"currentTime\":397600}",sessao);
+  if (!video_webos_avancou()) {
+    fprintf(stderr,"LG: destino alem da nova duracao, avanco nao reconhecido\n");
+    falhas++;
+  }
+
+  procurarLonge();
+  for (int i=0; i<=NV_SEEK_MAX; ++i) {
+    eventoPayload("{\"errorCode\":700,\"errorText\":\"seek Failure\"}",sessao);
+    if (i==NV_SEEK_MAX) break;
+    assert(seekRetryEm);
+    relogioTeste=seekRetryEm;
+    eventoPayload("{\"currentTime\":120500}",sessao);
+    eventoPayload("{\"currentTime\":120700}",sessao);
+    assert(!video_webos_avancou());
+    seekRetryEm=0;
+    seekAgora(seekAlvo);
+  }
+  assert(video_seek_desistiu() && !seekEnvEm && !seekRetryEm);
+  eventoPayload("{\"currentTime\":125000}",sessao);
+  assert(!video_webos_avancou());
+  eventoPayload("{\"currentTime\":125200}",sessao);
+  if (!video_webos_avancou()) {
+    fprintf(stderr,"LG: substituicao do destino apos recusa definitiva nao reconhecida\n");
+    falhas++;
+  }
+  /* Outra ancora da mesma carga nao herda a recusa do destino anterior. */
+  pthread_mutex_lock(&travaAmostra);
+  cronNovoPonto(800.0);
+  pthread_mutex_unlock(&travaAmostra);
+  eventoPayload("{\"currentTime\":125400}",sessao);
+  eventoPayload("{\"currentTime\":125600}",sessao);
+  assert(!video_webos_avancou());
+  /* Uma nova busca invalida a desistência anterior. */
+  video_buscar(800.0);
+  enviarSeekPendente(seekEm);
+  eventoPayload("{\"currentTime\":125400}",sessao);
+  eventoPayload("{\"currentTime\":125600}",sessao);
+  assert(!video_webos_avancou());
+  relogioTeste=0;
+
+  /* O primeiro fallback do capitulo e a unica busca que pode ser poupada. */
+  abrirRetomada(5.0);
+  assert(strstr(carga_load,"\"playTime\":{\"start\":5000}"));
+  eventoPayload("{\"loadCompleted\":{},\"playing\":{}}",sessao);
+  video_buscar(5.0);
+  eventoPayload("{\"currentTime\":5200}",sessao);
+  enviarSeekPendente(seekEm);
+  if (native_seek_calls) {
+    fprintf(stderr,"LG: capitulo de 5 s confirmado sofreu outro seek\n");
+    falhas++;
+  }
+  abrirRetomada(5.0);
+  eventoPayload("{\"loadCompleted\":{},\"playing\":{}}",sessao);
+  video_buscar(5.0);
+  eventoPayload("{\"currentTime\":2100}",sessao);
+  enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1 && native_seek_ms==5000);
+  abrirRetomada(5.0);
+  eventoPayload("{\"loadCompleted\":{},\"playing\":{}}",sessao);
+  video_buscar(5.0);
+  video_buscar(5.25);
+  eventoPayload("{\"currentTime\":5000}",sessao);
+  enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1 && native_seek_ms==5250);
+  abrirRetomada(5.0);
+  eventoPayload("{\"loadCompleted\":{},\"playing\":{}}",sessao);
+  eventoPayload("{\"currentTime\":2100}",sessao);
+  eventoPayload("{\"currentTime\":2300}",sessao);
+  if (video_webos_avancou()) {
+    fprintf(stderr,"LG: origem aceita como capitulo de 5 s\n");
+    falhas++;
+  }
+  assert(!falhas);
+}
+
 int main(void) {
   /* Saved exact seconds go in the native load as milliseconds, inside the
    * measured transmission object and after the add-on headers. A plain open
@@ -424,6 +552,7 @@ int main(void) {
   assert(video_tocar_retomada("http://fixture.invalid/movie.mkv",122.25,0.0));
   assert(strstr(carga_load,"\"transmission\":{\"playTime\":{\"start\":122250}},"));
   testarRetomada();
+  testarBuscaLonge();
   ligado=0;midia[0]=0;lsCall=NULL;pararSessao();
 
   /* #773: old webOS omits trackNum. Every entry must still be selectable:

@@ -9110,7 +9110,12 @@ static int sinalImagemPlay(void) {
 #elif defined(NV_TPK)
   return video_tpk_avancou() ? 1 : 0;
 #elif defined(NV_WEBOS) && defined(__linux__)
-  return video_webos_avancou() ? 1 : 0;
+  if (video_webos_avancou() && !video_seek_desistiu()) return 1;
+  // O movimento em outro ponto recupera a fonte, mas nao cumpre a
+  // retomada. A aprovacao tardia tambem nao pode soltar um sinal antigo.
+  inicioPlay.sinal = 0;
+  inicioPlay.sinalEm = 0;
+  return 0;
 #else
   return video_pos_amostra(NULL) > 0.0 ? 1 : 0;
 #endif
@@ -9730,7 +9735,10 @@ void player_atualizar(float dt, Uint32 agora) {
 #ifdef NV_DESKTOP_MPV
       int direta = retomadaNaPreparacao && ponto > 1.0;
 #else
-      int direta = retomadaNaPreparacao && ponto > 10.0;
+      // Nos capitulos curtos a barra otimista ou os primeiros segundos
+      // do arquivo nao confirmam que o uMS ja aplicou o ponto na carga.
+      int direta = retomadaNaPreparacao && (ponto > 10.0 ||
+          (ponto > 1.0 && fabs(video_pos_amostra(NULL) - ponto) <= 0.5));
 #endif
       retomadaAplicada = 1;
       if (direta && fabs(video_pos() - ponto) <= 3.0) {

@@ -933,8 +933,8 @@ static struct {
   int conferir;
 } inicioPendente;
 static int inicioConfirmado(double inicio, double alvo, double amostra) {
-  return inicio > 10.0 && alvo > 10.0 && fabs(inicio - alvo) < 0.5 &&
-         fabs(amostra - alvo) <= 3.0;
+  return inicio > 1.0 && alvo > 1.0 && fabs(inicio - alvo) < 0.5 &&
+         fabs(amostra - alvo) <= (alvo <= 10.0 ? 0.5 : 3.0);
 }
 static _Atomic int tocando, falhou, terminou;
 static pthread_mutex_t travaHdrObservado = PTHREAD_MUTEX_INITIALIZER;
@@ -1196,9 +1196,16 @@ static struct timespec t0Pedido;
 static int cronPediu, cronLoad, cronRegistrou, recorteInicial;
 static _Atomic int cronAvanco;
 static double cronAnterior, cronAlvo = -1;
+// Somente para um seek efetivamente enviado nesta carga, sob travaAmostra.
+static struct {
+  Uint32 envio;
+  double origem, anterior;
+  int desistiu;
+} cronBusca;
 // Sob travaAmostra. Uma nova posicao precisa de seu proprio par de leituras,
 // mesmo se o comeco do arquivo ja tiver andado antes da retomada.
 static void cronNovoPonto(double alvo) {
+  cronBusca.envio = 0;
   cronAvanco = 0;
   cronAnterior = -1;
   cronAlvo = alvo;
@@ -1238,6 +1245,25 @@ static Uint32 seekFimEm;
 static int bufferandoSeekPendente(void) {
   return seekEm || seekEnvEm || seekRetryEm;
 }
+// Um keyframe pode cair fora da tolerancia, inclusive se a duracao encolher.
+// Apos o prazo, aceite uma nova base apenas se ela for alcancavel a ate 2x
+// desde o destino e NAO desde a origem. Uma recusa definitiva cancela o
+// destino. Em ambos os casos cronPasso ainda exige duas amostras novas.
+static void cronReancorar(double ms, double amostra) {
+  if (!cronBusca.envio || cronAlvo < 0 || cronAvanco) return;
+  Sint32 decorrido = (Sint32)(SDL_GetTicks() - cronBusca.envio);
+  double margem = 3.0 + decorrido / 500.0;
+  double alvo = durSeg > 1.0 && durSeg < cronAlvo ? durSeg : cronAlvo;
+  if (!pronto || !tocando || pausaPedida || falhou || terminou || seekEm || seekRetryEm ||
+      !isfinite(amostra) || (durSeg > 1.0 && amostra > durSeg + 0.5) ||
+      (!cronBusca.desistiu && (decorrido < (Sint32)PLAY_PEND_MAX_MS ||
+         fabs(amostra - cronBusca.origem) <= margem || fabs(amostra - alvo) > margem))) {
+    cronBusca.anterior = -1;
+    return;
+  }
+  if (cronAnterior < 0) cronAnterior = cronBusca.anterior;
+  cronBusca.anterior = ms;
+}
 // Chamado sob travaAmostra. O primeiro currentTime depois do seekDone ainda
 // pode ser do ponto antigo. So use como base uma leitura perto do destino.
 static int cronPasso(double ms, double amostra) {
@@ -1246,7 +1272,8 @@ static int cronPasso(double ms, double amostra) {
       (seekEnvEm && (Sint32)(SDL_GetTicks() - seekEnvEm) < (Sint32)PLAY_PEND_MAX_MS);
   double passo = ms - cronAnterior;
   int andou = cronAnterior >= 0 && passo >= 10 && passo <= 1500;
-  if (cronAlvo >= 0 && !andou && fabs(amostra - cronAlvo) > 3.0) {
+  double margem = cronAlvo > 1.0 && cronAlvo <= 10.0 ? 0.5 : 3.0;
+  if (cronAlvo >= 0 && !andou && fabs(amostra - cronAlvo) > margem) {
     cronAnterior = -1;
     return 0;
   }
@@ -2017,12 +2044,12 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     // Limite ao inicio deste load de VOD. A volta de pausa tem seek imediato.
     pthread_mutex_lock(&travaAmostra);
     double amostraInicio = posAmostra;
-    if (cargaInicio > 10.0 && !modoLoad && fabs(amostraInicio - cargaInicio) > 3.0)
+    if (cargaInicio > 1.0 && !modoLoad && !inicioConfirmado(cargaInicio, cargaInicio, amostraInicio)) {
       cronNovoPonto(cargaInicio);
-    if (cargaInicio > 10.0 && !modoLoad && recarregarPausa < 0 &&
-        !inicioConfirmado(cargaInicio, cargaInicio, amostraInicio)) {
-      inicioPendente.alvo = cargaInicio;
-      inicioPendente.ate = nv_ticks64() + 3000;
+      if (recarregarPausa < 0) {
+        inicioPendente.alvo = cargaInicio;
+        inicioPendente.ate = nv_ticks64() + 3000;
+      }
     }
     pthread_mutex_unlock(&travaAmostra);
     // ORDEM: faixas primeiro, posicao depois. Trocar de faixa reinicia o
@@ -2256,7 +2283,15 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
                  seekRetry.falhas, NV_SEEK_MAX, w);
         marco(m2);
       } else {
-        seekRetryEm = 0; seekEnvEm = 0;
+        pthread_mutex_lock(&travaAmostra);
+        if (minhaSessao == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
+          if (!seekEm && seekEnvEm && cronBusca.envio && !cronAvanco) {
+            cronBusca.desistiu = 1;
+            cronBusca.anterior = cronAnterior = -1;
+          }
+          seekRetryEm = 0; seekEnvEm = 0;
+        }
+        pthread_mutex_unlock(&travaAmostra);
         marco("seek recusado: desistiu, segue tocando de onde esta");
       }
     }
@@ -2290,6 +2325,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       posSeg = posNativa = amostra;
       posAmostra = amostra;
       posAmostraEm = nv_ticks64();
+      cronReancorar(v, amostra);
       int registrar = cronPasso(v, amostra);
       pthread_mutex_unlock(&travaAmostra);
       amPublicar(v / 1000.0);
@@ -5953,6 +5989,10 @@ static void seekAgora(double segundos) {
   pthread_mutex_lock(&travaAmostra);
   memset(&inicioPendente, 0, sizeof inicioPendente);
   cronNovoPonto(segundos);
+  cronBusca.envio = (ligado && midia[0] && !dtsSessao) ? SDL_GetTicks() | 1u : 0;
+  cronBusca.origem = posAmostra;
+  cronBusca.anterior = -1;
+  cronBusca.desistiu = 0;
   pthread_mutex_unlock(&travaAmostra);
   if (dtsSessao) { dts_playback_seek(dtsSessao, segundos); return; }
 

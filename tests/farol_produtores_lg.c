@@ -61,6 +61,7 @@ static double posAoCarregar, posNativa, posSeg, posAmostra, dvEntradaSeg, seekAl
 static unsigned seekEm, seekEnvEm, seekRetryEm;
 static double audioPosDepoisSeg, cronAnterior, cronAlvo;
 static int cronPediu = 1, cronRegistrou;
+static struct { unsigned envio; } cronBusca;
 static _Atomic int cronAvanco;
 static struct { double alvo; Uint64 ate; int conferir; } inicioPendente;
 static pthread_mutex_t travaAmostra = PTHREAD_MUTEX_INITIALIZER;
@@ -134,6 +135,8 @@ static int nuvio_teste_printf(const char *f, ...) { (void)f; return 0; }
 // sinalImagemPlay, inclusive na bancada macOS.
 #ifndef __EMSCRIPTEN__
 #define NV_WEBOS 1
+static int recusaFinal;
+static int video_seek_desistiu(void) { return recusaFinal; }
 #ifndef __linux__
 #define __linux__ 1
 #endif
@@ -429,12 +432,35 @@ int main(int argc, char **argv) {
   assert(!video_webos_avancou());
   amostraNativa(360200);
   assert(video_webos_avancou());
+  // A recusa esgotada deixa o relogio andar fora do ponto pedido. Mesmo
+  // o sinal ja retido pelo verificador nao pode entrar no historico.
+  player_inicio_conferencia(1);
+  quadro_atualizar(++clock_ms);
+  assert(inicioPlay.sinal && !inicioPlay.quadro);
+  recusaFinal = 1;
+  player_inicio_conferencia(0);
+  quadro_atualizar(++clock_ms);
+  assert(!inicioPlay.sinal && !inicioPlay.sinalEm && !inicioPlay.quadro);
+  quadro_atualizar(++clock_ms);
+  assert(!inicioPlay.sinal && !inicioPlay.quadro);
+  recusaFinal = 0;
+  player_inicio_conferencia(1);
+  quadro_atualizar(++clock_ms);
+  assert(inicioPlay.sinal && !inicioPlay.quadro);
+  video_buscar(480.0);
+  player_inicio_conferencia(0);
+  quadro_atualizar(++clock_ms);
+  assert(!inicioPlay.sinal && !inicioPlay.quadro);
+  seekEm = 0;
+  amostraNativa(480000);
+  amostraNativa(480200);
+  assert(video_webos_avancou());
 #endif
-  inicioPlay.conferindo = 1;
+  player_inicio_conferencia(1);
   quadro_atualizar(++clock_ms);
   Uint32 sinal = clock_ms;
   assert(inicioPlay.sinal == 1 && inicioPlay.sinalEm == sinal && !inicioPlay.quadro);
-  inicioPlay.conferindo = 0;
+  player_inicio_conferencia(0);
   quadro_atualizar(clock_ms += 80);
   assert(inicioPlay.quadro && inicioPlay.sinalEm == sinal);
   assert(farolanel_ler(ev, FAROL_ANEL_N, 0) == 8);

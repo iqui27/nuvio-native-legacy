@@ -217,7 +217,7 @@ for name in ["SEEK_REPOUSO_MS", "PLAY_PEND_MAX_MS"]:
     print(re.search(r"^#define " + name + r" .*", video, re.M)[0])
 for name in ["cronNovoPonto", "bufferandoSeekPendente", "cronPasso", "video_webos_avancou"]:
     print(func(video, name))
-for name in ["recuperandoNaIlha", "buscaEmVoo", "sinalImagemPlay", "player_inicio_falha"]:
+for name in ["recuperandoNaIlha", "buscaEmVoo", "sinalImagemPlay", "player_inicio_falha", "player_inicio_conferencia"]:
     print(func(player, name))
 print(func(app, "inicioPrazoFonte"))
 print(abrir)
