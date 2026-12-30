@@ -35,7 +35,7 @@ WRAPS=$(grep -o -- '--wrap=[A-Za-z_]*' tools/tizen.sh | sort -u | sed 's/^/-Wl,/
 # shellcheck disable=SC2086
 emcc tests/webp_vidaa_st.c src/webp.c src/jpegrapido.c src/fio1.c -I src -o "$SAIDA/index.html" -O1 \
   -DNV_UM_FIO=1 \
-  -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS='["png","jpg"]' -sUSE_LIBJPEG=1 \
+  -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sSDL2_IMAGE_FORMATS='["png","jpg"]' -sUSE_LIBJPEG=1 -sUSE_ZLIB=1 \
   -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072 \
   -sINITIAL_MEMORY=134217728 -sALLOW_MEMORY_GROWTH=0 \
   -sEXPORTED_FUNCTIONS='["_main","_malloc","_free"]' \

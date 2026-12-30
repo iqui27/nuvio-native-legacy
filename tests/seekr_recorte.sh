@@ -8,6 +8,6 @@ cd "$(dirname "$0")/.."
 # binario tem ASan (medido: dllinit -> error_dialog), e o teste fica parado.
 cc src/seekrquota.c src/dados.c src/seekrvtt.c src/js.c src/jpegrapido.c tests/seekr_recorte.c \
   -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -L/opt/homebrew/lib \
-  -lSDL2 -lSDL2_image -framework OpenGL -o ${TMPDIR:-/tmp}/nuvio-seekr-recorte -O1 -g \
+  -lSDL2 -lSDL2_image -lz -framework OpenGL -o ${TMPDIR:-/tmp}/nuvio-seekr-recorte -O1 -g \
   -Wno-deprecated-declarations -Wno-macro-redefined
 ${TMPDIR:-/tmp}/nuvio-seekr-recorte
