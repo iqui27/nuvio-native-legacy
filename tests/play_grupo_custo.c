@@ -11,12 +11,14 @@
 
 // A consulta da versão acontece antes até de um acerto no cache de grupo.
 // Contar apenas as consultas feitas por streams.c no fio deste teste.
+#ifndef NV_GRUPO_SO_TEMPO
 static _Thread_local unsigned leiturasGrupo;
 static unsigned versaoContada(void) {
   leiturasGrupo++;
   return fonteregra_versao();
 }
 #define fonteregra_versao versaoContada
+#endif
 #include "../src/streams.c"
 #undef fonteregra_versao
 
@@ -60,16 +62,24 @@ static void custoGrupo(int total, int modo) {
   free(v);
   assert(stream_n() == total);
   int esperado = modo == 2 || (modo == 3 && lgMp4Primeiro()) ? total - 1 : 0;
+#ifndef NV_GRUPO_SO_TEMPO
   leiturasGrupo = 0;
+#endif
   int64_t inicio = cpuNanos();
   int achou = fontepref_binge_tocando("tt3000781:1:2");
   int64_t custo = cpuNanos() - inicio;
+#ifdef NV_GRUPO_SO_TEMPO
+  printf("GRUPO,%d,%s,%d,%d,,%" PRId64 "\n", NV_STREAMS_LG, modos[modo], total, achou, custo);
+#else
   unsigned consultas = leiturasGrupo;
   printf("GRUPO,%d,%s,%d,%d,%u,%" PRId64 "\n", NV_STREAMS_LG, modos[modo], total, achou, consultas, custo);
+#endif
   fflush(stdout);
   assert(achou == esperado);
-#ifndef NV_CUSTO_REFERENCIA
-  if (!lgMp4Primeiro() || modo == 1) assert(consultas <= (unsigned)total);
+#if !defined(NV_GRUPO_SO_TEMPO) && !defined(NV_CUSTO_REFERENCIA)
+  unsigned candidatas = modo == 2 ? 1u : (unsigned)total;
+  unsigned limite = candidatas + (lgMp4Primeiro() && modo != 1 ? (unsigned)total : 0u);
+  assert(consultas == limite);
 #endif
 }
 
