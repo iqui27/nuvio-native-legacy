@@ -9973,9 +9973,9 @@ static const VodTexto *vodTexto(int i) {
   k.coloridos = ajustes_selos_coloridos(); k.nSelos = s->nSelosPacote; k.selosVer = s->selosPacoteVer;
   k.pacote = selospacote_versao(); k.versao = folhaDadosVersao; k.titulo = vodTituloVer;
   // O debrid, a sonda e o cabecalho do arquivo completam a fonte ja listada.
-  k.cache = !!s->emCache | !!s->cacheNegado << 1 | !!s->foraCache << 2 | !!s->cacheNativo << 3 |
-            !!s->naoVideo << 4 | !!s->dolbyVision << 5 | !!s->foraDebrid << 6 |
-            !!s->urlP2P << 7 | s->debridServico << 8;
+  k.cache = (!!s->emCache) | ((!!s->cacheNegado) << 1) | ((!!s->foraCache) << 2) |
+            ((!!s->cacheNativo) << 3) | ((!!s->naoVideo) << 4) | ((!!s->dolbyVision) << 5) |
+            ((!!s->foraDebrid) << 6) | ((!!s->urlP2P) << 7) | (s->debridServico << 8);
   k.altura = s->altura; k.bytes = s->tamanhoBytes; k.badges = s->badges;
   if (v->ok && !memcmp(&v->k, &k, sizeof k) && (v->falhou < 0 || v->seg == time(NULL))) return v;
   v->k = k; v->ok = 1; v->seg = time(NULL);
