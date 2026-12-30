@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 30)
+        self.assertEqual(dom.tags["details"], 33)
         self.assertEqual(dom.tags["label"], 8)
         for nome, quantidade in (("tcl", 5), ("segmento", 3)):
             for n in range(quantidade):
@@ -566,7 +566,14 @@ class Painel(TestCase):
         lg = painel.ler("lg-curtas.csv")
         tpk = painel.ler("tizen-estabilidade-rj/tizen-estabilidade-rj.csv")
         resumo = painel.resumo_aparelhos(grav, lg, tpk)
-        self.assertIn(resumo, painel.gerar())
+        atual = painel.ler("tizen-estabilidade-uk/tizen-estabilidade-uk.csv")
+        destaque = painel.resumo_aparelhos(grav, lg, atual, "UK")
+        self.assertIn(destaque, painel.gerar())
+        for s in ("1,246 s", "1,415 s", "5,199 s", "1,413 s"):
+            self.assertIn("<strong>" + s + "</strong>", destaque)
+        self.assertEqual(destaque.count("12/12 em até 2 s"), 2)
+        self.assertEqual(destaque.count("8/8 em até 2 s"), 1)
+        self.assertEqual(destaque.count("0/8 em até 2 s"), 1)
         for s in ("3,831 s", "3,998 s", "16,230–17,470 s", "10,660–12,100 s"):
             self.assertIn("<strong>" + s + "</strong>", resumo)
         self.assertEqual(resumo.count("0/3 em até 2 s"), 2)
@@ -579,6 +586,50 @@ class Painel(TestCase):
         sem_par = painel.resumo_aparelhos(grav, lg, tpk[:1])
         self.assertEqual(sem_par.count("<strong>—</strong>"), 4)
         self.assertIn("0/1 em até 2 s", sem_par)
+
+    def test_tizen_uk(self):
+        dados = painel.ler("tizen-estabilidade-uk/tizen-estabilidade-uk.csv")
+        prazos = painel.ler("tizen-estabilidade-uk/tizen-estabilidade-uk-prazos.csv")
+        html = painel.tizen_continuidade(dados, prazos, "UK")
+        self.assertIn(html, painel.gerar())
+        self.assertEqual(len(dados), 40)
+        self.assertTrue(all(map(painel.tizen_abertura, dados)))
+        self.assertEqual({r["id"] for r in dados if not painel.tizen_estavel(r)}, {"KDY03", "KEY05", "UDY12"})
+        for nome, contagens in [
+            ("Configuração padrão · U", ("12/12", "12/12", "11/12", "11/12")),
+            ("Configuração padrão · K", ("12/12", "12/12", "11/12", "11/12")),
+            ("Prioridade pronta · U", ("8/8", "0/8", "8/8", "0/8")),
+            ("Prioridade pronta · K", ("8/8", "8/8", "7/8", "7/8")),
+        ]:
+            self.assertIn(nome + "</th>" + "".join("<td>" + v + "</td>" for v in contagens), html)
+        for c, n in (("D", 12), ("E", 8)):
+            grupo, total, bons = painel.tizen_grupo(dados, c, painel.tizen_abertura, "UK")
+            self.assertEqual((total, len(bons)), (n, n))
+            self.assertEqual(Counter(x["sequence"] for x in grupo), {"UK": n, "KU": n})
+        for x in ("+169 ms", "−3825 ms", "Comparar prazos e ordem de execução nos 40 cliques"):
+            self.assertIn(x, html)
+        for lote in (dados[:-1], dados[:-1] + dados[:1], [dict(dados[0], altura="1080")] + dados[1:],
+                     [dict(dados[0], gesto_integro="0")] + dados[1:], [dict(dados[0], pair="DY09")] + dados[1:]):
+            with self.assertRaises(ValueError):
+                painel.tizen_continuidade(lote, prazos, "UK")
+        with self.assertRaises(ValueError):
+            painel.tizen_continuidade(dados, [dict(prazos[0], estavel_30s_min="99")] + prazos[1:], "UK")
+        with self.assertRaises(ValueError):
+            painel.tizen_continuidade(dados, prazos, "RJ")
+
+    def test_tizen_medicao_da_camada_uk(self):
+        dados = painel.ler("tizen-estabilidade-uk/tizen-estabilidade-uk.csv")
+        etapas = painel.tizen_etapas_uk(dados)
+        self.assertIn(etapas, painel.gerar())
+        self.assertIn("U liberou por prazo inválido</th><td>6/12</td><td>4</td><td>+331 ms</td><td>+253 ms", etapas)
+        self.assertIn("U liberou por posição</th><td>6/12</td><td>2</td><td>+78 ms</td><td>+121 ms", etapas)
+        self.assertEqual(dados[0]["id"], "UDY01")
+        self.assertEqual(dados[0]["espera_contador_ms"], "0")
+        for campo, errado in (("disparo_antes_prazo", "0"), ("camada_motivo", "1"), ("tpk_preparo_ms", "-10"),
+                              ("comparacao_contador_ms", "3001"), ("ajuste_contador_ms", "0"),
+                              ("espera_contador_ms", "-1"), ("tpk_inicio_camada_ms", "")):
+            with self.assertRaises(ValueError, msg=campo):
+                painel.tizen_etapas_uk([dict(dados[0], **{campo: errado})] + dados[1:])
 
     def test_tizen_continuidade(self):
         dados = painel.ler("tizen-estabilidade-rj/tizen-estabilidade-rj.csv")

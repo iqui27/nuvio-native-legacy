@@ -1,0 +1,7 @@
+scenario,metrica,n,mediana_delta,menor_sem_um,maior_sem_um
+E,pc_imagem_ms,8,-3825.067,-3825.9005,-3824.2335
+E,tpk_preparo_ms,8,11.1945,-8.703,31.092
+E,prepared_imagem_ms,8,169.7275,157.5705,181.8845
+D,pc_imagem_ms,12,169.063,166.5945,171.5315
+D,tpk_preparo_ms,12,1.6585,-33.244,36.561
+D,prepared_imagem_ms,12,222.0203,187.258,256.7825

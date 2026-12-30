@@ -109,8 +109,8 @@ def grafico(grupos, builds, teto_min=4000):
         barras = []
         for v, (tempo, usados, total) in zip(builds, dados):
             tamanho = 100*tempo/teto if tempo is not None else 0
-            referencia = "Controle" if builds in ("AX", "RI", "RJ") else "Original"
-            nome = referencia if v == builds[0] else "Integrada" if builds in ("RI", "RJ") else "Candidata"
+            referencia = "Controle" if builds in ("AX", "RI", "RJ", "UK") else "Original"
+            nome = referencia if v == builds[0] else "Integrada" if builds in ("RI", "RJ", "UK") else "Candidata"
             valor_s = seg(tempo) if tempo is not None else AUSENTE
             barras.append(f'<div class="lane {"base" if v == builds[0] else "nova"}">'
                           f'<span class="arm">{nome} {v}</span>'
@@ -313,7 +313,7 @@ def tcl_antes_do_ok(dados):
                               "Voltar até pronto"], detalhe))
 
 
-def resumo_aparelhos(gravacoes, curtas, tizen_rj):
+def resumo_aparelhos(gravacoes, curtas, tizen_serie, versoes="RJ"):
     """Mesmo marco de cada estudo. Medianas por versão e denominador de todos os OK."""
     def celula(tempo, prazo):
         return f"<td><strong>{escape(tempo)}</strong><small>{escape(prazo)} em até 2 s</small></td>"
@@ -337,9 +337,9 @@ def resumo_aparelhos(gravacoes, curtas, tizen_rj):
     linhas.append(linha("lg", "LG C9 · Continuar", "Crédito legível", medidos))
 
     for c in "DE":
-        grupo, _, pares = tizen_grupo(tizen_rj, c, tizen_abertura, "RJ")
+        grupo, _, pares = tizen_grupo(tizen_serie, c, tizen_abertura, versoes)
         medidos = []
-        for i, arm in enumerate("RJ"):
+        for i, arm in enumerate(versoes):
             tentativas = [r for r in grupo if r["arm"] == arm]
             prazo = tizen_intervalo(tizen_meta(tentativas, 2000)[:2], len(tentativas))
             medidos.append(celula(seg(med([p[i] for p in pares], "pc_imagem_ms")), prazo))
@@ -768,7 +768,7 @@ def tizen_abertura(r):
     c = r.get("scenario")
     inicio, meio, fim = (valor(r, k) for k in ("pc_min_ms", "pc_imagem_ms", "pc_max_ms"))
     politica = "1" if c == "E" else "0"
-    return (c in ("E", "D") and r.get("arm") in ("R", "J")
+    return (c in ("E", "D") and r.get("arm") in ("R", "J", "U", "K")
             and r.get("mode") == ("22" if c == "E" else "24")
             and r.get("recuperacao_esperada") == r.get("recuperacao") == r.get("complementos") == politica
             and r.get("provedores_consultados") == "2" and r.get("selecionada") == r.get("servida") == "1"
@@ -809,12 +809,17 @@ def tizen_intervalo(contagens, total):
     return contagem(lo, total) if lo == hi else f"{lo}–{hi}/{total}"
 
 
-def tizen_continuidade(dados, prazos):
+def tizen_continuidade(dados, prazos, versoes="RJ"):
+    series = {"RJ": ("J", {"D": 8, "E": 8}), "UK": ("Y", {"D": 12, "E": 8})}
+    if versoes not in series:
+        raise ValueError("Comparação Tizen desconhecida")
+    marca, quantidades = series[versoes]
+    base, nova = versoes
     if not dados:
         return ""
     graf, medidas, detalhes_pares, tentativas, limites = [], [], [], [], []
     if Counter(r["id"] for r in dados) != Counter(
-            f"{a}{c}J{i:02d}" for c in "DE" for a in "RJ" for i in range(1, 9)):
+            f"{a}{c}{marca}{i:02d}" for c, n in quantidades.items() for a in versoes for i in range(1, n + 1)):
         raise ValueError("Identificadores incompletos ou duplicados na medição de 30 segundos")
     for r in dados:
         if (r["id"] != r["arm"] + r["pair"] or r["principal"] != str(int(tizen_abertura(r)))
@@ -827,9 +832,9 @@ def tizen_continuidade(dados, prazos):
         raise ValueError("Conferir os quatro prazos de cada grupo")
     for cenario in "DE":
         titulo, contexto = CENARIOS[cenario]
-        grupo, total, pares = tizen_grupo(dados, cenario, tizen_abertura, "RJ")
+        grupo, total, pares = tizen_grupo(dados, cenario, tizen_abertura, versoes)
         barras = []
-        for i, arm in enumerate("RJ"):
+        for i, arm in enumerate(versoes):
             todas = [r for r in grupo if r["arm"] == arm]
             certas = [r for r in todas if tizen_abertura(r)]
             estaveis = [r for r in todas if tizen_estavel(r)]
@@ -853,8 +858,8 @@ def tizen_continuidade(dados, prazos):
             antes = sum(valor(b, "pc_max_ms") < valor(a, "pc_min_ms") for a, b in sub)
             depois = sum(valor(b, "pc_min_ms") > valor(a, "pc_max_ms") for a, b in sub)
             detalhes_pares.append((titulo + " · " + escopo, contagem(len(sub), total), efeito(sub),
-                                    efeito([p for p in sub if p[0]["sequence"] == "RJ"]),
-                                    efeito([p for p in sub if p[0]["sequence"] == "JR"]),
+                                    efeito([p for p in sub if p[0]["sequence"] == versoes]),
+                                    efeito([p for p in sub if p[0]["sequence"] == versoes[::-1]]),
                                     antes, depois, len(sub) - antes - depois))
         for r in grupo:
             falha = ("Sem imagem" if r["imagem"] != "1" else "Não qualificada")
@@ -866,17 +871,69 @@ def tizen_continuidade(dados, prazos):
                    ["Cenário", "Imagem válida", "Em até 2 s", "Estável por 30 s", "Até 2 s e estável"], medidas)
             + '<p class="note">Uma faixa de contagens indica que a janela da captura atravessou o prazo. '
               'O primeiro número é certo e o segundo inclui os casos possíveis.</p>'
-            + grafico(graf, "RJ")
+            + grafico(graf, versoes)
             + '<p class="note">O gráfico usa os pontos médios dos pares com imagem válida nos dois lados. '
               'A diferença entre medianas pode divergir da mediana das diferenças dentro dos pares.</p>'
-            + detalhes("Comparar prazos e ordem de execução nos 32 cliques",
+            + detalhes(f"Comparar prazos e ordem de execução nos {len(dados)} cliques",
                        tabela("Imagem até cada prazo com 30 s de continuidade",
                               ["Cenário", "1 s", "2 s", "3 s", "5 s"], limites)
-                       + tabela("Diferenças pareadas de J menos R · geral e por ordem",
-                                ["Cenário", "Pares", "Geral", "R primeiro", "J primeiro",
-                                 "J antes", "J depois", "Sobreposição"], detalhes_pares)
+                       + tabela(f"Diferenças pareadas de {nova} menos {base} · geral e por ordem",
+                                ["Cenário", "Pares", "Geral", f"{base} primeiro", f"{nova} primeiro",
+                                 f"{nova} antes", f"{nova} depois", "Sobreposição"], detalhes_pares)
                        + tabela("Do OK ao padrão móvel · avanço na janela do relógio do player",
                                 ["Teste", "Ordem", "Imagem", "Janela de captura", "Preparo", "Avanço", "30 s"], tentativas)))
+
+
+def tizen_etapas_uk(dados):
+    """Não somar medianas. As durações internas compartilham o relógio do emulador."""
+    campos = ("tpk_pedido_escolha_ms", "tpk_escolha_preparo_ms", "tpk_preparo_ms",
+              "tpk_retorno_start_ms", "tpk_start_ms", "tpk_inicio_camada_ms")
+    etapas, subgrupos = [], []
+    for c in "DE":
+        titulo = CENARIOS[c][0]
+        grupo, total, pares = tizen_grupo(dados, c, tizen_abertura, "UK")
+        for arm in "UK":
+            linhas = [r for r in grupo if r["arm"] == arm and tizen_abertura(r)]
+            if any(valor(r, campo) is None for r in linhas for campo in campos):
+                raise ValueError("Falta uma etapa no relógio do Tizen")
+            etapas.append((titulo + " · " + arm, contagem(len(linhas), total),
+                           *(seg(med(linhas, campo)) for campo in campos)))
+        for u, k in pares:
+            for r in (u, k):
+                real, ajuste, testado = (int(r[k]) for k in ("espera_contador_ms", "ajuste_contador_ms",
+                                                             "comparacao_contador_ms"))
+                if (not 0 <= real < 2**32 or ajuste not in (0, 1) or testado != (real - ajuste) % 2**32
+                        or r["camada_motivo"] not in ("1", "2") or (r["arm"] == "K" and ajuste)):
+                    raise ValueError("Relógio incoerente em " + r["id"])
+                adiantou = r["camada_motivo"] == "2" and real < 3000 <= testado
+                if r["disparo_antes_prazo"] != str(int(adiantou)):
+                    raise ValueError("Disparo incoerente em " + r["id"])
+        if c == "D":
+            for situacao, nome in (("1", "U liberou por prazo inválido"), ("0", "U liberou por posição")):
+                curtos = [(u, k) for u, k in pares if u["disparo_antes_prazo"] == situacao]
+                if not curtos:
+                    continue
+                def diferenca(fim, inicio):
+                    return median(valor(k, fim) - valor(u, inicio) for u, k in curtos)
+                limite = (delta_ms(diferenca("pc_min_ms", "pc_max_ms")) + " a "
+                          + delta_ms(diferenca("pc_max_ms", "pc_min_ms")))
+                subgrupos.append((nome, contagem(len(curtos), total),
+                                  sum(u["sequence"] == "UK" for u, _ in curtos),
+                                  delta_ms(diferenca("tpk_inicio_camada_ms", "tpk_inicio_camada_ms")),
+                                  delta_ms(diferenca("pc_imagem_ms", "pc_imagem_ms")), limite))
+    return detalhes("Localizar a espera entre o pedido, a escolha da fonte e a imagem",
+                    tabela("Medianas no emulador · segundos desde o marco anterior",
+                           ["Cenário", "Imagens", "Escolha", "Até preparar", "Preparo", "Até Start", "Start", "Até a camada"],
+                           etapas)
+                    + '<p>A escolha conta do pedido recebido pelo aplicativo. O último intervalo vai do retorno de Start '
+                      'até a liberação da camada do vídeo. Ficam fora a entrega da tecla e o tempo '
+                      'da camada até a imagem reconhecida no PC. Não some as medianas.</p>'
+                    + tabela("Somente modo padrão · mediana das diferenças de K menos U",
+                             ["Comportamento de U", "Pares", "U primeiro", "Start até camada",
+                              "OK até imagem", "Faixa de captura"], subgrupos)
+                    + '<p class="note">Um erro de contagem podia expor a camada de vídeo de U no milissegundo '
+                      'em que o prazo começava. A divisão é exploratória e a ordem pode influenciar os grupos. '
+                      'A faixa de captura mede incerteza de tempo. Não é um intervalo estatístico.</p>')
 
 
 def tizen_controle_ok(r):
@@ -1816,6 +1873,7 @@ def gerar():
     video = tcl_visual(gravacoes)
     curtas = ler("lg-curtas.csv")
     webos = lg(curtas)
+    tizen_uk = ler("tizen-estabilidade-uk/tizen-estabilidade-uk.csv")
     tizen_rj = ler("tizen-estabilidade-rj/tizen-estabilidade-rj.csv")
     distrib, css_seg = distribuicao(ler(LAB / "segmentos/resumo.csv"), ler(LAB / "segmentos/av.csv"))
     samsung = tizen(ler("tizen-trials.csv"), ler("tizen-audit.csv"))
@@ -1842,7 +1900,7 @@ def gerar():
 <section id="resumo" aria-labelledby="resumo-titulo">
 <div class="kicker">30 de dezembro de 2026 · Versões em teste</div>
 <div class="heading"><h2 id="resumo-titulo">Tempo até a primeira imagem</h2><span>Meta inicial de 2 segundos</span></div>
-{resumo_aparelhos(gravacoes, curtas, tizen_rj)}
+{resumo_aparelhos(gravacoes, curtas, tizen_uk, "UK")}
 <p class="note">Compare as colunas de cada linha. Os filmes, versões e critérios de imagem variam entre aparelhos. As faixas indicam incerteza de captura. As contagens incluem todos os cliques. No Tizen, as medianas usam somente pares completos. A seção do emulador também verifica se o vídeo continuou por 30 segundos.</p>
 </section>
 <section id="android" aria-labelledby="tcl-titulo">
@@ -1878,9 +1936,16 @@ def gerar():
 <div class="heading"><h2 id="tizen-titulo">Tizen 10</h2><span>Vídeo sintético · Saída em 1080p</span></div>
 <p>O tempo vai do envio de OK ao reconhecimento de um padrão de cores. Nos cenários com dois provedores, o primeiro já tinha o vídeo pronto. O segundo ofereceu o mesmo arquivo quatro segundos após o Play.</p>
 <h3>Imagem certa e 30 segundos de movimento</h3>
+<p>Na série mais recente entre versões, U usa <code>1c6b044bc</code> e K usa <code>4dfdf63fb</code>. São 12 pares no padrão e oito com recuperação. O vídeo de 140 s tem AVC 4K a 24 fps e AAC estéreo silencioso. A saída é 1080p.</p>
+{tizen_continuidade(tizen_uk, ler("tizen-estabilidade-uk/tizen-estabilidade-uk-prazos.csv"), "UK")}
+<p><strong>Com recuperação ativa</strong>, K mostrou a fonte preferida antes em todos os oito pares. A escolha adiantou 4,041 s e a imagem adiantou 3,825 s nas medianas pareadas. O segundo provedor não podia melhorar a escolha.</p>
+<p><strong>Na configuração padrão</strong>, a imagem chegou em até 2 s nos 24 cliques. K demorou 169 ms a mais na mediana pareada. As duas versões confirmaram os 30 s em 11 de 12 cliques. Em três dos 40 testes houve lacunas de observação. Não dá para afirmar que o vídeo parou nesses intervalos.</p>
+{tizen_etapas_uk(tizen_uk)}
+<p class="note">Estabilidade exige imagem em movimento, avanço de ao menos 29 s do relógio do player, passagem pela emenda aos 20 s e ausência de erro, pausa ou reinício na janela. Uma lacuna de observação pode impedir a confirmação. O ensaio não mede nitidez em TV física, áudio audível nem travamentos entre amostras.</p>
+<details><summary>Comparação anterior de R e J · 32 cliques</summary>
 <p>O controle R usa <code>9d62925c3</code>. A candidata J usa <code>248038363</code> com os reparos de áudio e legenda. São oito pares por cenário, com ordem alternada e um OK por tentativa. O vídeo de 140 s tem AVC 4K a 24 fps e AAC estéreo silencioso. A saída do emulador é 1080p.</p>
 {tizen_continuidade(tizen_rj, ler("tizen-estabilidade-rj/tizen-estabilidade-rj-prazos.csv"))}
-<p class="note">Estabilidade exige imagem em movimento, avanço de ao menos 29 s do relógio do player, passagem pela emenda aos 20 s e ausência de erro, pausa ou reinício na janela. Uma lacuna de observação pode impedir a confirmação. O ensaio não mede nitidez em TV física, áudio audível nem travamentos entre amostras.</p>
+</details>
 <details><summary>Comparar a revisão anterior e os testes de gesto</summary>
 <h3>Preferência pronta ou tardia</h3>
 <p>O controle R usa <code>9d62925c3</code>. A integração I usa <code>109b50a74</code>, anterior aos ajustes de áudio e legenda. Alternamos a ordem entre versões. Nos 32 cliques, confirmamos a fonte certa, o vídeo e o movimento. O arquivo era 4K AVC, 24 fps, SDR, com AAC estéreo silencioso.</p>
