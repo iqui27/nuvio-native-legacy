@@ -202,7 +202,10 @@ static int limparTitulo(const char *src, size_t len, char *dst, size_t cap, int 
     int palavra = bytePalavra(c);
     if (!palavra && !chave && (c == '\'' || c == '-')) palavra = 1;
     if (palavra) {
-      if (espaco && k && dst[k - 1] != ' ') dst[k++] = ' ';
+      if (espaco && k && dst[k - 1] != ' ') {
+        if (k + 2 >= cap) break;
+        dst[k++] = ' ';
+      }
       dst[k++] = chave ? (char)tolower(c) : (char)c;
       espaco = 0;
     } else espaco = 1;
@@ -488,7 +491,10 @@ int usbmedia_varrer(const char *raiz, UsbMediaIndex *idx, unsigned prazoMs) {
   s.inicio = SDL_GetTicks();
   s.prazoMs = prazoMs;
   s.entradas = 0;
-  if (S_ISDIR(st.st_mode)) varrerDir(&s, raizCopia, 0);
+  if (S_ISDIR(st.st_mode)) {
+    varrerDir(&s, raizCopia, 0);
+    if (!idx->diretorios && !idx->truncado) return 0;
+  }
   else if (S_ISREG(st.st_mode) && usbmedia_video_ext(raizCopia)) {
     idx->arquivos = 1;
     adicionarItem(idx, raizCopia, raizCopia, &st);
