@@ -97,14 +97,47 @@ class Painel(TestCase):
                 self.assertEqual({r["caso"] for r in grupo if r["medida"] == "condicao"},
                                  {"prazo", "manual", "desligar"})
 
-    def test_controle_independente_ibm(self):
-        pasta = painel.ROOT / "ibm-validacao"
+    def conferir_manifesto(self, pasta, esperado):
         manifesto = (pasta / "SHA256SUMS").read_bytes()
-        self.assertEqual(sha256(manifesto).hexdigest(),
-                         "089e3a6a5944d739a296b45486308a600acc0a8c6500db7a4325d1f9653d20a7")
+        self.assertEqual(sha256(manifesto).hexdigest(), esperado)
         for linha in manifesto.decode().splitlines():
             soma, nome = linha.split("  ")
             self.assertEqual(soma, sha256((pasta / nome).read_bytes()).hexdigest(), nome)
+
+    def test_audio_ibm(self):
+        self.conferir_manifesto(painel.ROOT / "ibm-audio",
+                                "7c25f0e8ca07f3611a218e7cb9d7d15b532b1434773cd98acb3fb693ec0b67ba")
+        resultados = painel.ler("ibm-audio/execucoes-audio.csv")
+        self.assertEqual(Counter(r["retorno"] for r in resultados), {"1": 6, "0": 44})
+        for modo in ("normal", "asan-ubsan-lsan"):
+            lote = [r for r in resultados if r["modo"] == modo]
+            self.assertEqual(len(lote), 25)
+            erros = {r["etapa"]: (r["falhas"], r["verificacoes"]) for r in lote if r["retorno"] == "1"}
+            self.assertEqual(erros, {"controle-manual": ("2", "43"), "controle-automatico": ("6", "62"),
+                                      "controle-rotulo": ("2", "21")})
+
+    def test_integracao_ibm(self):
+        self.conferir_manifesto(painel.ROOT / "ibm-integracao",
+                                "d4992f0c556278fcaad6738da7c610ac0c51fcad48a6d96462b8bf4862e42406")
+        linhas = painel.ler("ibm-integracao/execucoes-integracao.csv")
+        self.assertEqual(Counter(r["modo"] for r in linhas), {"normal": 62, "asan-ubsan": 62, "tsan": 3})
+        self.assertEqual({r["retorno"] for r in linhas}, {"0"})
+        controles = painel.ler("ibm-integracao/webos-controles.csv")
+        self.assertEqual(len(controles), 8)
+        for modo in ("normal", "asan-ubsan"):
+            grupo = [r for r in linhas if r["modo"] == modo]
+            self.assertEqual(sum(r["grupo"] == "play" for r in grupo), 31)
+            self.assertEqual(sum(r["grupo"] == "webos" for r in grupo), 6)
+            self.assertEqual([(r["casos_app"], r["casos_hls"]) for r in grupo
+                              if r["roteiro"] == "troca_fonte_app"], [("16", "4")])
+            for nome, n in (("dvaudio_dts_dv_lg", "8"), ("video_buffer_test_osd", "5")):
+                self.assertEqual({r["revisao"]: (r["retorno"], r["simbolos_ausentes"])
+                                  for r in controles if r["modo"] == modo and r["roteiro"] == nome},
+                                 {"248038363": ("1", n), "7c56df9cd": ("0", "0")})
+
+    def test_controle_independente_ibm(self):
+        pasta = painel.ROOT / "ibm-validacao"
+        self.conferir_manifesto(pasta, "089e3a6a5944d739a296b45486308a600acc0a8c6500db7a4325d1f9653d20a7")
         for nome, n in (("play-31", 31), ("play-tsan", 3), ("gestos-12", 12)):
             linhas = (pasta / f"{nome}.txt").read_text().splitlines()
             self.assertEqual(len(set(linhas)), n)

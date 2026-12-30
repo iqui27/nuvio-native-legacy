@@ -1,0 +1,9 @@
+roteiro,revisao,modo,retorno,simbolos_ausentes,nomes
+dvaudio_dts_dv_lg,248038363,normal,1,8,nv_lunaapp_assinar|nv_lunaapp_cancelar_assinatura|nv_lunaapp_chamar|proxyts_e_url|proxyts_vod_ativo|proxyts_vod_deslocamento|proxyts_vod_duracao|proxyts_vod_seek_url
+dvaudio_dts_dv_lg,7c56df9cd,normal,0,0,
+dvaudio_dts_dv_lg,248038363,asan-ubsan,1,8,nv_lunaapp_assinar|nv_lunaapp_cancelar_assinatura|nv_lunaapp_chamar|proxyts_e_url|proxyts_vod_ativo|proxyts_vod_deslocamento|proxyts_vod_duracao|proxyts_vod_seek_url
+dvaudio_dts_dv_lg,7c56df9cd,asan-ubsan,0,0,
+video_buffer_test_osd,248038363,normal,1,5,farol_ev|farolerro_codigos|farolerro_codigos_n|farolerro_ler|farolerro_prefixo
+video_buffer_test_osd,7c56df9cd,normal,0,0,
+video_buffer_test_osd,248038363,asan-ubsan,1,5,farol_ev|farolerro_codigos|farolerro_codigos_n|farolerro_ler|farolerro_prefixo
+video_buffer_test_osd,7c56df9cd,asan-ubsan,0,0,
