@@ -16,6 +16,8 @@ O primeiro protótipo sem transferência do tamanho passou 17 casos, mas falhou 
 
 A mesma bateria tem 28 testes de promoção e 82 controles de HTTP, orçamento, continuação e cauda do arquivo. Na base, 96/110 passaram. As 14 falhas se concentraram na suíte nova. A correção passou 110/110 em três execuções. Os casos de 4K usam offsets de 64 bits e bytes determinísticos de um arquivo lógico de 5.490.455.272 bytes.
 
+A [série pareada com latência](latencia/README.md) mostra quando a correção preserva o ganho até o índice e quando a espera reaparece na segunda leitura. As variantes [J, que mantém a resposta serial por até 1 MiB](latencia/janela/README.md), e [K, que alinha o primeiro pedido paralelo](latencia/alinhamento/README.md), ficam restritas ao laboratório. Os dois experimentos medem também os custos para os blocos seguintes.
+
 | Caso | Base | Correção |
 | --- | --- | --- |
 | GET inteiro, primeiro pedido de 8 bytes e parada | Inteiro e `0-1048575` | Inteiro |
