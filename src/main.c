@@ -1385,6 +1385,9 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
   // Sem isto o Windows desenha a janela em 96 dpi e a amplia: 4K a 150% saia borrado.
   SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
+#ifdef NV_DESKTOP_UI
+  SDL_SetHint(SDL_HINT_WINDOWS_DPI_SCALING, "1");
+#endif
 #endif
   if (SDL_Init(SDL_INIT_VIDEO) != 0) { printf("SDL_Init: %s\n", SDL_GetError()); return 1; }
 #ifdef NV_DESKTOP_RELEASE

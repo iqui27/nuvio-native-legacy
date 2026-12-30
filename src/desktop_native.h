@@ -4,14 +4,41 @@
 #if defined(NV_DESKTOP_UI) && defined(_WIN32)
 #include <SDL2/SDL_syswm.h>
 #include <windows.h>
+#include <dwmapi.h>
+#include <stdio.h>
+#include <stdlib.h>
+static inline void desktop_windows_position(HWND window) {
+  MONITORINFO monitor = {sizeof monitor};
+  RECT bounds;
+  if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) ||
+      !GetWindowRect(window, &bounds)) return;
+  RECT work = monitor.rcWork;
+  int availableWidth = work.right - work.left;
+  int availableHeight = work.bottom - work.top;
+  int width = SDL_min(bounds.right - bounds.left, availableWidth);
+  int height = SDL_min(bounds.bottom - bounds.top, availableHeight);
+  if (width <= 0 || height <= 0) return;
+  SetWindowPos(window, NULL, work.left + (availableWidth - width) / 2,
+               work.top + (availableHeight - height) / 2, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+}
 static inline void desktop_native_init(SDL_Window *window) {
   SDL_SysWMinfo info; SDL_VERSION(&info.version);
   if (!SDL_GetWindowWMInfo(window,&info)) return;
+  desktop_windows_position(info.info.win.window);
+  HIGHCONTRASTW contrast = {sizeof contrast};
+  if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof contrast, &contrast, 0) &&
+      (contrast.dwFlags & HCF_HIGHCONTRASTON)) return;
   HMODULE dwm = LoadLibraryA("dwmapi.dll");
   if (!dwm) return;
   typedef HRESULT (WINAPI *SetAttribute)(HWND,DWORD,LPCVOID,DWORD);
   SetAttribute set = (SetAttribute)(void *)GetProcAddress(dwm,"DwmSetWindowAttribute");
-  if (set) { int backdrop=2, dark=1; set(info.info.win.window,38,&backdrop,sizeof backdrop); set(info.info.win.window,20,&dark,sizeof dark); }
+  if (set) {
+    BOOL dark = TRUE;
+    int backdrop = DWMSBT_MAINWINDOW;
+    set(info.info.win.window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof dark);
+    HRESULT result = set(info.info.win.window, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof backdrop);
+    if (getenv("NV_CAPTURA")) printf("[windows] backdrop=%s\n", SUCCEEDED(result) ? "main" : "fallback");
+  }
   FreeLibrary(dwm);
 }
 #endif

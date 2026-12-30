@@ -20,7 +20,7 @@ for spec in SDL2-2.32.10 SDL2_image-2.8.8 SDL2_ttf-2.24.0; do
   FLAGS+=(-I "$prefix/include" -I "$prefix/include/SDL2" -L "$prefix/lib")
   cp "$prefix/bin/"*.dll "$PKG/"
 done
-x86_64-w64-mingw32-gcc src/*.c src/dts/*.c -o "$PKG/Nuvio.exe" -O1 \
+x86_64-w64-mingw32-gcc src/*.c src/dts/*.c -o "$PKG/Nuvio.exe" -O1 -mwindows \
   -std=gnu11 -DNV_DESKTOP_RELEASE -DNV_DESKTOP_MPV -DNV_DESKTOP_UI -DNV_TOUCH_UI -DSDL_MAIN_HANDLED -include tools/windows-compat/platform.h \
   -I tools/windows-compat -I "$MPV_WINDOWS/include" "${FLAGS[@]}" -I "$CURL/include" -include "$WORK/env.h" \
   -lSDL2 -lSDL2_image -lSDL2_ttf "$MPV_WINDOWS/libmpv.dll.a" "$CURL/lib/libz.a" -lws2_32 -lbcrypt -lopengl32 \

@@ -31,6 +31,10 @@ extern GLuint avatar_store_textura(int indice) __attribute__((weak));
 #endif
 #include "desktop_native.h"
 #include "busca.h"
+#if defined(NV_DESKTOP_UI) && defined(_WIN32)
+#include "detail.h"
+#include "vertudo.h"
+#endif
 #ifdef NV_DESKTOP_UI
 #include "dados.h"
 #include "desktop_input_log.h"
@@ -1603,12 +1607,18 @@ int menu_desktop_foco(void) { return aberto ? linha : -1; }
 void menu_desktop_servico(int index) { desktopEscolher(MENU_ST0+index,0); }
 void menu_desktop_perfil(void) { desktopEscolher(MENU_RODAPE,0); }
 #endif
+#if defined(NV_DESKTOP_UI) && defined(_WIN32)
+#include "windows_toolbar.inc"
+#endif
 void menu_desktop_busca_desenhar(void) {
   if (!layout_desktop_ativo()) return;
   float ant = gfx_escala();
   gfx_escala_sair(1.0f);
   // A soft title-bar fade protects traffic lights without a solid strip.
   gfx_brilho_topo((GfxRect){0,0,NV_TELA_W,150},0,1,0,0,0,.65f);
+#if defined(NV_DESKTOP_UI) && defined(_WIN32)
+  windowsToolbar();
+#endif
   // Desktop navigation lives in the sidebar.
   gfx_escala_sair(ant);
 }
@@ -1667,7 +1677,11 @@ static void desktopDesenhar(void) {
 #endif
   gfx_transformar(0,0,1,-(1-reveal)*w,0);
   gfx_vidro_folha((GfxRect){12,54,w-24,NV_TELA_H-66},.025f,reveal);
+#if defined(NV_DESKTOP_UI) && defined(_WIN32)
+  ponteiro_alvo(0, NV_WIN_SIDEBAR_TOP, w, NV_TELA_H - NV_WIN_SIDEBAR_TOP, NULL, NULL, 0, 0);
+#else
   ponteiro_alvo(0, 0, w, NV_TELA_H, NULL, NULL, 0, 0);
+#endif
   for (int i = 0; i < n; i++) {
     int d = lista[i];
     int footer = d == MENU_AJUSTES || d == MENU_RODAPE;
@@ -1700,6 +1714,17 @@ static void desktopDesenhar(void) {
       } else {
         rot = i18n(tvRotulo(d));
         float ar, ag, ab; ajustes_acento(&ar, &ag, &ab);
+#if defined(NV_DESKTOP_UI) && defined(_WIN32)
+        if (d == destino) {
+          float altura = NV_SP_BLOCKS;
+          gfx_cor((GfxRect){r.x, y + (r.h - altura) * .5f, NV_FOCUS_RING_W, altura},
+                  .5f, ar, ag, ab, reveal);
+        } else if (!foco) {
+          ar = GFX_TOK_R(NV_C_GLASS_FG_88);
+          ag = GFX_TOK_G(NV_C_GLASS_FG_88);
+          ab = GFX_TOK_B(NV_C_GLASS_FG_88);
+        }
+#endif
         iconeTraco(d, 48, y + r.h * .5f, 27, ar, ag, ab, 1);
       }
     }

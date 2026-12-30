@@ -20,13 +20,19 @@
 // Quem liga e o roteador (app_atualizar), uma vez por quadro, a partir de
 // ajustes_animacoes_reduzidas(). E `weak` para o cabecalho continuar sem .c:
 // os testes linkam subconjuntos de src/ e nao pode faltar o simbolo em nenhum.
-__attribute__((weak)) int anim_politica_reduzida = 0;
+#if defined(_WIN32) && defined(NV_DESKTOP_UI)
+#define NV_ANIM_SHARED __declspec(selectany)
+#else
+#define NV_ANIM_SHARED __attribute__((weak))
+#endif
+NV_ANIM_SHARED int anim_politica_reduzida = 0;
 
 // RELOGIO DO QUADRO para quem desenha sem receber `dt` (ex.: a placa do
 // segmentado em plrui.c): o roteador grava uma vez por quadro. Sem relogio
 // (testes, dt <= 0), quem usa deve ir direto ao alvo, nunca ficar no meio.
-__attribute__((weak)) float anim_dt_quadro = 0.0f;
-__attribute__((weak)) unsigned anim_quadro_id = 0;
+NV_ANIM_SHARED float anim_dt_quadro = 0.0f;
+NV_ANIM_SHARED unsigned anim_quadro_id = 0;
+#undef NV_ANIM_SHARED
 
 // O passo de animacao de um quadro que a TV mostra a `hz`. O laco mede quando o
 // quadro COMECOU, e a fila do compositor faz isso variar (12, 21, 16 ms) com a tela
