@@ -5678,6 +5678,18 @@ int ajustes_descobrir_na_busca(void)  { return valor[AJ_DESCOBRIR] == 0; }
 
 int ajustes_cw_ligado(void)           { return lig(AJ_CW_LIGADO); }
 int ajustes_cw_ok_toca(void)          { return valor[AJ_CW_OK] == 0; }
+// #1307: preferencia desta TV, independente da acao de OK e fora do catalogo de UI.
+static int cwRetomarAuto;
+int ajustes_cw_retomar_auto(void) { return cwRetomarAuto; }
+int ajustes_cw_retomar_auto_definir(int ligado) {
+  int anterior = cwRetomarAuto;
+  if (ligado != 0 && ligado != 1) return 0;
+  if (anterior == ligado) return 1;
+  cwRetomarAuto = ligado;
+  if (gravar()) return 1;
+  cwRetomarAuto = anterior;
+  return 0;
+}
 int ajustes_cw_estilo(void)           { return valor[AJ_CW_ESTILO]; }
 int ajustes_cw_fonte(void)            { return valor[AJ_CW_FONTE]; }
 int ajustes_cw_thumb_episodio(void)   { return lig(AJ_CW_THUMB); }
@@ -7029,6 +7041,7 @@ void ajustes_dir(const char *dir) {
      trouxe, nunca o padrao de valor[] */
   if (!dir || !*dir) return;
   snprintf(dirAjustes, sizeof dirAjustes, "%s", dir);
+  cwRetomarAuto = 0;
   memoriaEscolhida = 0;
   bibliotecaFonteEscolhida = 0;
   valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
@@ -7108,6 +7121,12 @@ void ajustes_dir(const char *dir) {
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
     if (sscanf(linha, "%63s%n", chave, &inicio) != 1) continue;
+    if (!strcmp(chave, "cwRetomarAutoLocal")) {
+      // So o valor explicito 1 dispensa a pergunta.
+      char opcao, sobra;
+      cwRetomarAuto = sscanf(linha + inicio, " %c %c", &opcao, &sobra) == 1 && opcao == '1';
+      continue;
+    }
     if (!strcmp(chave, "notaTituloFontes")) {
       int ordem[EX_NFONTES], seen[EX_NFONTES] = {0}, pos;
       char *p = linha + inicio, *fim;
@@ -7554,6 +7573,7 @@ static int gravarArquivoVetor(const int *vv) {
     }
     fprintf(f, "%s %d\n", CHAVE[i], vv[i]);
   }
+  fprintf(f, "cwRetomarAutoLocal %d\n", cwRetomarAuto);
   fprintf(f, "notaTituloFontes");
   for (i = 0; i < EX_NFONTES; i++) fprintf(f, " %d", ajustes_nota_fonte(i));
   fprintf(f, "\n");

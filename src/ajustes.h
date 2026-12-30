@@ -886,6 +886,8 @@ void  ajustes_definir_ocultar_filmes_vistos(int ligado);
 void  ajustes_seguro_iniciar(int caiu);
 int   ajustes_cw_ligado(void);          // continueWatchingEnabled
 int   ajustes_cw_ok_toca(void);         // OK no card: 1 = toca direto (cwOkLocal)
+int   ajustes_cw_retomar_auto(void);    // 0 = perguntar (padrao), 1 = retomar sem perguntar
+int   ajustes_cw_retomar_auto_definir(int ligado); // 1 = sucesso; 0 = valor invalido ou falha ao salvar
 int   ajustes_cw_estilo(void);          // 0 card, 1 largo (wide), 2 poster
 int   ajustes_cw_thumb_episodio(void);  // useEpisodeThumbnailsInCw
 // AJ_CWF_*: 0 = todas (conta primeiro, Trakt e — com vinculo — Simkl
