@@ -662,7 +662,7 @@ static void autoFalhou(int semReferencia) {
   }
   if (L.autoTrocasEp == 0 && L.nAutoTent < LS_AUTO_MAX && L.primIdioma[0]) {
 #ifdef NV_TPK
-    if (!iniciarVerificacao()) autoEncerrar("sem candidata para verificar");
+    if (!iniciarVerificacao()) autoEncerrar("fallback_unavailable");
 #else
     L.autoPend = 1;
     printf("[legsync] automatico: referencia recusou; troca uma vez\n"); fflush(stdout);
@@ -701,7 +701,7 @@ static void autoPasso(void) {
   if (L.autoEtapa == 3) {
     if (L.verificou) {
       if (*L.aprovada && trocadorUrl) L.autoPend = 3;
-      else autoEncerrar("nenhuma candidata sincronizada");
+      else autoEncerrar("fallback_rejected");
     }
     return;
   }
