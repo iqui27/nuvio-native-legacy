@@ -48,9 +48,12 @@ superior. A variante `arm-highcache.ipk` aumenta o cache de imagens e exige pelo
 menos 2 GB de RAM. A versão 2.1 ainda não está disponível para LG.
 
 **Como instalar.** No webOS, o caminho doméstico é o **Homebrew Channel** com a
-TV em modo de desenvolvedor (Developer Mode): o Nuvio consta do repositório da
-loja alternativa (`repo.json`), ou o `.ipk` pode ser instalado pelo
-`webosbrew`/Device Manager. Siga o passo a passo da ferramenta escolhida.
+TV em modo de desenvolvedor (Developer Mode). Dentro do Homebrew Channel, abra
+as configurações de repositório e adicione o endereço
+`https://github.com/iqui27/nuvio-native-legacy/releases/latest/download/repo.json`;
+o Nuvio aparece na lista da loja alternativa. O `.ipk` também pode ser
+instalado pelo `webosbrew`/Device Manager. Siga o passo a passo da ferramenta
+escolhida.
 
 [Ver pacotes LG 2.0.8](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.0.8)
 
@@ -59,8 +62,8 @@ loja alternativa (`repo.json`), ou o `.ipk` pode ser instalado pelo
 Em aparelhos ARM, escolha o **APK** `Nuvio-2.0.8-android.apk`, que inclui 32 e
 64 bits. Se preferir o APK Lite, escolha `lite-armv7` para Android de 32 bits
 ou `lite-arm64` para Android de 64 bits. O Lite não tem o motor P2P (a busca
-por torrents e o Fora de casa ficam de fora); prefira o completo quando o
-aparelho tiver espaço. A versão 2.1 para Android TV ainda não está disponível.
+por torrents fica de fora); prefira o completo quando o aparelho tiver espaço.
+A versão 2.1 para Android TV ainda não está disponível.
 
 [Ver pacotes Android 2.0.8](https://github.com/iqui27/nuvio-native-legacy/releases/tag/v2.0.8)
 
