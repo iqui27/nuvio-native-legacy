@@ -642,6 +642,11 @@ void gfx_grupo_terminar(GfxGrupo *g, float alpha);
 void  gfx_escala_ui_definir(float s);
 float gfx_escala_ui(void);
 float gfx_escala(void);
+// 1 se `chave` (ou all) esta em NUVIO_OPT_OFF.
+int gfx_opt_fora(const char *chave);
+// Pixels fisicos por unidade de layout em cada eixo, quando o texto pode cair na
+// grade da tela. 0 em 1080p (ja cai) e sob ampliacao, transformacao ou alvo proprio.
+int gfx_texto_grade(float *ex, float *ey);
 float gfx_escala_entrar(void);
 void  gfx_escala_sair(float anterior);
 // ESCALA DE TEXTO E COMPONENTES (Ajustes > Aparencia). Cobre o que o Tamanho

@@ -2960,8 +2960,8 @@ static int atlasPublicar(int slot, TxtEstilo estilo, const char *s, TxtFamilia f
   cache[slot].linha.tex = (GLuint)(ATLAS_TEX_TAG | ((atlasLinhaGen & 1023u) << 10) | (unsigned)(slot + 1));
   cache[slot].linha.w = (int)(lineW / ESC_T + 0.5f);
   cache[slot].linha.h = (int)(lineH / ESC_T + 0.5f);
-  cache[slot].linha.pw = camada ? lineW : 0;
-  cache[slot].linha.ph = camada ? lineH : 0;
+  cache[slot].linha.pw = lineW;
+  cache[slot].linha.ph = lineH;
   txt_c3_atlas_linhas++;
   return 1;
 }
@@ -3578,10 +3578,10 @@ static TxtLinha linhaCache(TxtEstilo estilo, const char *s, int r, int g, int b,
   cache[slot].linha.tex = texturaLinha(cv);
   cache[slot].linha.w = (int)(cv->w / ESC_T + 0.5f);
   cache[slot].linha.h = (int)(cv->h / ESC_T + 0.5f);
-  // Tamanho da textura, so na camada ampliada: la o quad e desenhado no pixel
-  // exato do glifo (txt_desenhar_alpha), e nao em w*s arredondado.
-  cache[slot].linha.pw = camada ? cv->w : 0;
-  cache[slot].linha.ph = camada ? cv->h : 0;
+  // Tamanho da textura: o quad e desenhado no pixel exato do glifo (naGrade), e
+  // nao em w*s arredondado.
+  cache[slot].linha.pw = cv->w;
+  cache[slot].linha.ph = cv->h;
   cache[slot].larg = w;
   if (larg) *larg = w;
   txt_rasterizadas++;
@@ -4077,10 +4077,26 @@ static float encaixa(float v) {
   return (float)((int)(v * e + (v < 0.0f ? -0.5f : 0.5f))) / e;
 }
 
+// Onde a linha cai quando desenhada no tamanho dela. Fora de 1080p a escala nao e
+// inteira e difere nos dois eixos (1366x768): origem E tamanho vao a grade fisica,
+// senao o GL_LINEAR reamostra o glifo. O tamanho nao depende da posicao: andando,
+// a linha so salta de pixel em pixel, sem mudar de forma.
+static GfxRect naGrade(TxtLinha l, float x, float y) {
+  GfxRect r = {encaixa(x), encaixa(y), (float)l.w, (float)l.h};
+  float ex, ey;
+  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  else if (!camada && l.pw > 0 && gfx_texto_grade(&ex, &ey) && fabsf(ex - ESC_T) < 0.0001f) {
+    const float v = y * ey;
+    r.y = (float)(int)(v + (v < 0.0f ? -0.5f : 0.5f)) / ey;
+    r.w = (float)l.pw / ex; r.h = (float)l.ph / ey;
+  }
+  return r;
+}
+
 float txt_base_desenhada(TxtLinha l, float y) {
   camadaAtualizar();
-  float h = (camada && l.pw > 0) ? (float)l.ph / ESC_T : (float)l.h;
-  return encaixa(y) + h;
+  GfxRect r = naGrade(l, 0.0f, y);
+  return r.y + r.h;
 }
 
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float alpha) {
@@ -4093,11 +4109,10 @@ void txt_desenhar_peso(TxtLinha l, float x, float y, float alpha, float peso) {
   if (!l.tex || alpha <= 0.0f) return;
   corDaLinha(&l, &cr, &cg, &cb);
   camadaAtualizar();
-  float x0 = encaixa(x);
+  GfxRect r = naGrade(l, x, y);
+  float x0 = r.x;
   float d1 = peso > .05f ? encaixa(x + peso * .5f) - x0 : -1;
   float d2 = peso > .9f ? encaixa(x + peso) - x0 : -1;
-  GfxRect r = {x0, encaixa(y), (float)l.w, (float)l.h};
-  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0) return;
@@ -4151,8 +4166,7 @@ void txt_desenhar_borda(TxtLinha b, float x, float y, int borda, float alpha) {
 void txt_prata(TxtLinha l, float x, float y, float u, float largura, float brilho, float alpha) {
   if (!l.tex || alpha <= 0 || largura <= 0) return;
   camadaAtualizar();
-  GfxRect r = { encaixa(x), encaixa(y), (float)l.w, (float)l.h };
-  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  GfxRect r = naGrade(l, x, y);
   if (texEhAtlas(l.tex)) {
     int slot = slotDeAtlasTex(l.tex);
     if (slot < 0 || !(l.tex = atlasFallback(slot))) {
@@ -4167,8 +4181,7 @@ void txt_desenhar_tom(TxtLinha l, float x, float y, float cr, float cg, float cb
   // Layout probes use alpha zero to measure cached lines without drawing.
   if (!l.tex || alpha <= 0.0f) return;
   camadaAtualizar();
-  GfxRect r = { encaixa(x), encaixa(y), (float)l.w, (float)l.h };
-  if (camada && l.pw > 0) { r.w = (float)l.pw / ESC_T; r.h = (float)l.ph / ESC_T; }
+  GfxRect r = naGrade(l, x, y);
 #ifdef ESTATVIVO_TESTE
   extern void estatvivo_teste_texto(GfxRect r);
   if (alpha > 0.5f) estatvivo_teste_texto(r);

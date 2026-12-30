@@ -281,6 +281,10 @@ static double fillGpuArea(GfxRect r, const float sub[4]) {
 }
 /* Pixels do alvo da tela por unidade de layout (1920 de largura): 1 em 1080p, 2 em 4K. */
 float gfx_px_por_unidade(void) { return (float)telaRealW / NV_TELA_W; }
+int gfx_opt_fora(const char *chave) {
+  const char *e = getenv("NUVIO_OPT_OFF");
+  return e && gfxOptContem(e, chave);
+}
 void gfx_tamanho_alvo(int w, int h) {
 #if NV_LAB_FUSAO_HOME
   luzDinFbo = -1;   // a superficie pode trocar sem mudar de tamanho
@@ -404,6 +408,16 @@ static void giroUniformes(float g[4], float v[4]) {
     x = gfxTr.ox + ((x) - gfxTr.ox) * gfxTr.s + gfxTr.dx; \
     y = gfxTr.oy + ((y) - gfxTr.oy) * gfxTr.s + gfxTr.dy + gfxCascDy(y); \
     w *= gfxTr.s; h *= gfxTr.s; } } while (0)
+// A grade fisica da tela para o texto (gfx.h): so quando o desenho vai direto
+// a ela, sem ampliacao, transformacao ou giro, e a escala nao e 1:1.
+int gfx_texto_grade(float *ex, float *ey) {
+  static int ligado = -1;   // NUVIO_OPT_OFF=txtgrade: a grade antiga
+  if (ligado < 0) ligado = !gfx_opt_fora("txtgrade");
+  if (!ligado || escAtiva != 1.0f || gfxTr.on || giroOn || miniAtiva ||
+      telaW != telaRealW || telaH != telaRealH || uTelaW != NV_TELA_W || uTelaH != NV_TELA_H) return 0;
+  *ex = (float)telaRealW / NV_TELA_W; *ey = (float)telaRealH / NV_TELA_H;
+  return *ex != 1.0f || *ey != 1.0f;
+}
 #define ESC_REAL_INI() float escGuard_ = escAtiva; int trGuard_ = gfxTr.on, giGuard_ = giroOn; escAtiva = 1.0f; gfxTr.on = 0; giroOn = 0
 #define ESC_REAL_FIM() escAtiva = escGuard_; gfxTr.on = trGuard_; giroOn = giGuard_
 

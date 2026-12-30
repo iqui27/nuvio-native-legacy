@@ -442,8 +442,7 @@ typedef enum {
 #define TXT_LEG_PCT_MIN 50
 #define TXT_LEG_PCT_MAX 300
 
-// w/h em unidades de layout. pw/ph = tamanho da textura em pixels, preenchido
-// so para linhas da camada ampliada (gfx_escala); 0 no caminho normal.
+// w/h em unidades de layout. pw/ph = tamanho da linha rasterizada em pixels.
 // tex indica uma linha valida; o atlas pode devolver um identificador interno.
 // Linha pedida e ainda sem textura (orcamento do quadro): tex 0 com w/h ja certos.
 // corR..corB: a cor pedida, aplicada ao desenhar quando `tinta` (a textura e branca).
