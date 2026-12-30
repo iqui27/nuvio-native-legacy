@@ -20,7 +20,7 @@ cc ${flags[@]+"${flags[@]}"} -O1 -g -Wall -Wextra -Isrc src/fonteparalela.c src/
 # do cache segue uma por vez (issue #130): conferi-la baixaria de verdade.
 corpo=$(awk '/^int stream_primeira_boa_sessao\(/,/^}/' src/streams.c)
 if ! printf '%s' "$corpo" | grep -q 'ajustes_fonte_conferir_varias()' ||
-   ! printf '%s' "$corpo" | grep -q 'fonteparalela_soltando_prio('; then
+   ! printf '%s' "$corpo" | grep -q 'fonteparalela_soltando_prio_foto('; then
   echo "fonteparalela: stream_primeira_boa nao usa fonteparalela atras do ajuste"; exit 1
 fi
 # A Conferencia da corrida nao pode ser a da pilha: os fios que seguem

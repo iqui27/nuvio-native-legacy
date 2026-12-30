@@ -22,6 +22,6 @@ cc "${flags[@]}" tests/fonteia_qualidade.c src/playhistorico.c src/aquecer.c src
   src/fontefalha.c src/fonteauto.c src/fonteantecipa.c \
   src/limpa.c src/dobra.c src/fontenota.c src/linguas.c src/fontefiltro.c \
   tests/farol_ev_stub.c src/farolacao_fonte.c "${linker[@]}" -lm -o "$dir/teste"
-# --exigir-mesmo-corte reproduz a lacuna da troca após 404, com todas as
-# sondas concluídas. fonteparalela.c entra pelo teste para controlar os fios.
+# --exigir-mesmo-corte isola a regressão após 404 com as sondas concluídas.
+# A suíte padrão também cobre o caso e as corridas com fios reais.
 "$dir/teste" "$@"

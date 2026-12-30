@@ -233,10 +233,12 @@ int fonteparalela_soltando(const int *fila, int nf, int kk,
   return r;
 }
 
-int fonteparalela_soltando_prio(const int *fila, int nf, int kk, FonteVerificar v,
+int fonteparalela_soltando_prio_foto(const int *fila, int nf, int kk, FonteVerificar v,
                                 FonteFalhou f, void *u, int *tocadas, unsigned prazoMs,
-                                void (*soltar)(void *), FontePrio prio, void *prioU) {
+                                void (*soltar)(void *), FontePrio prio, void *prioU,
+                                FonteParalelaFoto *foto) {
   (void)prio; (void)prioU;
+  if (foto) *foto = (FonteParalelaFoto){0};
   return fonteparalela_soltando(fila, nf, kk, v, f, u, tocadas, prazoMs, soltar);
 }
 

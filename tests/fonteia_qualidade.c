@@ -6,12 +6,31 @@
 #undef streamfit_agora_ms
 #undef main
 
-// Nos casos 404, execute o caminho síncrono da própria corrida. Assim todos
-// os vereditos já estão publicados quando ela escolhe, independentemente do
-// escalonamento. Os demais testes continuam usando fios de verdade.
+// Além do caminho síncrono, controlar a publicação dos vereditos entre fios
+// reais. Contar no broadcast de fonteparalela, já sob a trava da corrida.
 static int corridaSincrona;
+static pthread_mutex_t travaSondas = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sinalSondas = PTHREAD_COND_INITIALIZER;
+static int publicadas, liberarTerceira;
+static int publicarSonda(pthread_cond_t *cv) {
+  pthread_mutex_lock(&travaSondas);
+  publicadas++;
+  pthread_cond_broadcast(&sinalSondas);
+  pthread_mutex_unlock(&travaSondas);
+  return pthread_cond_broadcast(cv);
+}
+static void aguardarSondas(int quantas) {
+  struct timespec limite;
+  clock_gettime(CLOCK_REALTIME, &limite); limite.tv_sec += 5;
+  pthread_mutex_lock(&travaSondas);
+  while (quantas ? publicadas < quantas : !liberarTerceira)
+    assert(!pthread_cond_timedwait(&sinalSondas, &travaSondas, &limite));
+  pthread_mutex_unlock(&travaSondas);
+}
 #define pthread_create(...) (corridaSincrona ? EAGAIN : pthread_create(__VA_ARGS__))
+#define pthread_cond_broadcast publicarSonda
 #include "../src/fonteparalela.c"
+#undef pthread_cond_broadcast
 #undef pthread_create
 
 static int pedidosIa, consentiu;
@@ -400,14 +419,118 @@ static int corridaApos404(int caso) {
   return r;
 }
 
+// Exercita a escolha inteira, inclusive o resultado HTTP da própria sonda.
+// O caso anterior só passou booleanos à corrida e não prova uma resposta 2xx.
+static _Atomic unsigned sondadas;
+enum {
+  C_OK, C_FIOS, C_PRIMEIRA_SERVE, C_TERCEIRA_TARDIA, C_SEM_IA, C_SEM_MIME, C_SEM_STATUS,
+  C_SEM_CORTE, C_SEM_IDIOMA, C_SEM_HDR, C_SEM_TAMANHO, C_ARQUIVO, C_HASH, C_AUDIO,
+  C_SEM_ORIGEM, C_OUTRA_INSTANCIA, C_OUTRO_HOST, C_GRUPO, C_TETO, C_ORDEM, C_PREFERIDA,
+  C_MANUAL, C_TROCA_MANUAL, C_PRIMEIRA, C_ALVO, C_EPISODIO, C_TEMPORARIO, C_LISTA,
+  C_PERFIL, C_RODADA, C_EXCLUIDA, C_ABERTA, C_FAIXA_REAL, C_FIM
+};
+static int casoCorte;
+static int sondaCortes(const char *url, char *fim, unsigned tam, int *status,
+                       char *mime, unsigned mimeTam, long *corpo) {
+  int i = -1;
+  assert(sscanf(url, "https://%*[^/]/%d.mkv", &i) == 1 && i >= 0 && i < 3);
+  assert(!(atomic_fetch_or(&sondadas, 1u << i) & (1u << i)));
+  if (i == 0 && (casoCorte == C_FIOS || casoCorte == C_PRIMEIRA_SERVE)) aguardarSondas(2);
+  if (i == 0 && (casoCorte == C_ABERTA || casoCorte == C_FAIXA_REAL)) {
+    int estado;
+    assert(stream_antecipada(&estado) == 0 && fa_acao(-1, 0, estado, 0) == FA_ACAO_ABRIR);
+    stream_definir_atual(0);
+    if (casoCorte == C_FAIXA_REAL) stream_continuidade_audio("es", 1);
+  }
+  if (i == 2 && casoCorte == C_TERCEIRA_TARDIA) aguardarSondas(0);
+  if (i == 1) atomic_store(&pronta, 1);
+  if (i == 2) {
+    if (casoCorte == C_LISTA) stream_definir_lista(fontes, 3);
+    if (casoCorte == C_PERFIL) perfilTeste++;
+    if (casoCorte == C_RODADA) fa_nova_rodada();
+    if (casoCorte == C_EXCLUIDA) stream_automatico_excluir(i);
+    if (casoCorte == C_TROCA_MANUAL) manualTeste = 1;
+  }
+  int ok = i || casoCorte == C_PRIMEIRA_SERVE;
+  snprintf(fim, tam, "%s", url);
+  snprintf(mime, mimeTam, "%s", ok ? "video/x-matroska" : "text/html");
+  *corpo = ok ? -1 : 0;
+  *status = ok ? 206 : casoCorte == C_TEMPORARIO ? 503 : 404;
+  if (i == 2 && casoCorte == C_SEM_MIME) mime[0] = 0;
+  if (i == 2 && casoCorte == C_SEM_STATUS) *status = 0;
+  return ok;
+}
+static int escolhaCortes(int caso) {
+  preparar(); ling_local_audio("pt"); idiomaAudioTeste = 1;
+  casoCorte = caso;
+  for (int i = 0; i < 3; i++) {
+    fontes[i].altura = 2160;
+    fontes[i].badges = badges_bit("v-hdr");
+    strcpy(fontes[i].rotulo, "2160p HDR HEVC");
+    strcpy(fontes[i].container, "mkv");
+    snprintf(fontes[i].arquivo, sizeof fontes[i].arquivo, "%s.%s.2160p.HDR.HEVC.mkv",
+             caso == C_EPISODIO ? "Show.S01E02" : "Movie", i == 1 ? "Theatrical" : "Extended");
+    snprintf(fontes[i].url, sizeof fontes[i].url, "https://cdn.invalid/%d.mkv", i);
+  }
+  switch (caso) {
+    case C_SEM_IA: consentiu = 0; break;
+    case C_SEM_CORTE: strcpy(fontes[1].arquivo, "Movie.2160p.HDR.HEVC.mkv"); break;
+    case C_SEM_IDIOMA: fontes[2].audioIdiomas[0] = 0; break;
+    case C_SEM_HDR: fontes[2].badges = 0; break;
+    case C_SEM_TAMANHO: fontes[2].tamanhoBytes = 0; break;
+    case C_ARQUIVO: strcpy(fontes[2].arquivo, "Movie.Part2.Extended.2160p.HDR.HEVC.mkv"); break;
+    case C_HASH: strcpy(fontes[2].videoHash, "1234567890abcdef"); break;
+    case C_AUDIO: strcpy(fontes[2].audioIdiomas, "en"); break;
+    case C_SEM_ORIGEM: fontes[2].addonIdentidade = 0; break;
+    case C_OUTRA_INSTANCIA: fontes[2].addonIdentidade++; break;
+    case C_OUTRO_HOST: strcpy(fontes[2].url, "https://outro.invalid/2.mkv"); break;
+    case C_GRUPO:
+      grupoATeste = 1;
+      strcpy(fontes[0].provedor, "Addon B"); strcpy(fontes[1].provedor, "Addon B"); break;
+    case C_TETO: qualidadeTeste = "1080p"; break;
+    case C_ORDEM: ordemUsoTeste = FR_ORDEM_ESTRITA; break;
+    case C_MANUAL: manualTeste = 1; break;
+    case C_PRIMEIRA: primeiraTeste = 1; break;
+    case C_ALVO: case C_EPISODIO: stream_definir_alvo("tt123:1:2"); break;
+  }
+  stream_definir_lista(fontes, 3);
+  if (caso == C_GRUPO) assert(grupoDe(0) != grupoDe(2));
+  if (caso == C_TETO) assert(acimaDoTetoAuto(stream_item(0)));
+  if (caso == C_PREFERIDA) stream_preferir(0);
+  fa_nova_rodada();
+  atomic_store(&pronta, 0); atomic_store(&sondadas, 0);
+  sondaCorrida = sondaCortes;
+  publicadas = liberarTerceira = 0;
+  corridaSincrona = caso != C_FIOS && caso != C_PRIMEIRA_SERVE && caso != C_TERCEIRA_TARDIA;
+  int r = stream_primeira_boa_sessao(3, 1);
+  if (caso == C_TERCEIRA_TARDIA) {
+    pthread_mutex_lock(&travaSondas);
+    assert(publicadas == 2 && r == 1);
+    liberarTerceira = 1;
+    pthread_cond_broadcast(&sinalSondas);
+    pthread_mutex_unlock(&travaSondas);
+    aguardarSondas(3);
+  }
+  corridaSincrona = 0;
+  sondaCorrida = NULL;
+  int estado;
+  assert(atomic_load(&sondadas) == (caso == C_PRIMEIRA ? 1u : 7u) && !nHttp && !nPedidos);
+  if (caso == C_OK || caso == C_FIOS || caso == C_SEM_IA) {
+    assert(stream_antecipada(&estado) == 0 && estado == FA_RUIM);
+    assert(avaliarTroca(0, 1) == PLAY_TROCA_PERDA && avaliarTroca(0, 2) == PLAY_TROCA_COMPATIVEL);
+    assert(nivelHdr(stream_item(2)) > 0);
+  }
+  if (caso == C_SEM_IA) assert(!pedidosIa);
+  if (caso == C_ABERTA || caso == C_FAIXA_REAL)
+    assert(stream_antecipada(&estado) == 0 && fa_acao(0, 0, estado, 0) == FA_ACAO_DESFAZER_VEREDITO);
+  fa_nova_rodada(); ling_local_audio("");
+  return r;
+}
+
 int main(int argc, char **argv) {
-  // Diagnóstico separado. avaliarTroca detecta o corte diferente, mas a
-  // corrida já tem a fila pronta quando abrirAntecipada registra a origem.
-  // O worker não sabe se a UI já exibiu a edição original. Antes de trocar,
-  // o fio principal precisa revalidar o pedido, perfil, alvo, geração e um
-  // sinal de primeiro quadro que sobreviva a desfazerAntecipada.
   if (argc == 2 && !strcmp(argv[1], "--exigir-mesmo-corte")) {
-    int r = corridaApos404(CORTES);
+    assert(corridaApos404(CORTES) == 1);
+    int r = escolhaCortes(C_OK);
     stream_definir_lista(NULL, 0);
     if (r == 2) return 0;
     fprintf(stderr, "404 na edição estendida. A corrida escolheu %d com a cópia estendida 2 disponível.\n", r);
@@ -418,7 +541,18 @@ int main(int argc, char **argv) {
   assert(corridaApos404(OUTRA_4K) == 2);
   assert(corridaApos404(AMBAS_4K_FALHAM) == 1);
   assert(corridaApos404(UNICA_4K) == 1);
+  assert(corridaApos404(CORTES) == 1); // sem prova HTTP nem igualdade de origem
+  for (int caso = C_OK; caso < C_FIM; caso++) {
+    int r = escolhaCortes(caso);
+    // Uma rodada cancelada mantém a decisão interna anterior. A UI já
+    // descarta o pedido velho. Troca de lista ou perfil aborta o worker.
+    int esperado = caso == C_OK || caso == C_FIOS || caso == C_SEM_IA || caso == C_EPISODIO || caso == C_ABERTA ? 2 :
+                   caso == C_PRIMEIRA_SERVE ? 0 :
+                   caso == C_LISTA || caso == C_PERFIL || caso == C_PRIMEIRA ? -1 : 1;
+    if (r != esperado) fprintf(stderr, "corte, caso %d: esperava %d, recebeu %d\n", caso, esperado, r);
+    assert(r == esperado);
+  }
   stream_definir_lista(NULL, 0);
-  puts("fonteia: fila real, cauda serial, corrida, histórico, episódios, idioma, prévia, escolhas explícitas e resolução após 404 OK");
+  puts("fonteia: fila real, cauda serial, corrida, histórico, episódios, idioma, prévia, escolhas explícitas, resolução e corte após 404 OK");
   return 0;
 }

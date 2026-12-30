@@ -56,9 +56,18 @@ int fonteparalela(const int *fila, int n, int k, FonteVerificar verificar,
 int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar verificar,
                                 FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
                                 void (*soltarU)(void *u), FontePrio prio, void *prioU) {
+  return fonteparalela_soltando_prio_foto(fila, n, k, verificar, falhou, u, tocadas,
+                                         prazoMs, soltarU, prio, prioU, NULL);
+}
+
+int fonteparalela_soltando_prio_foto(const int *fila, int n, int k, FonteVerificar verificar,
+                                FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
+                                void (*soltarU)(void *u), FontePrio prio, void *prioU,
+                                FonteParalelaFoto *foto) {
   Par *p;
   int q, venceu = -1;
   struct timespec fim;
+  if (foto) *foto = (FonteParalelaFoto){0};
   if (tocadas) *tocadas = 0;
   if (!fila || n < 1 || !verificar) { if (soltarU) soltarU(u); return -1; }
   if (k > n) k = n;
@@ -129,6 +138,10 @@ int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar ve
     if (prazoMs) {
       if (pthread_cond_timedwait(&p->cv, &p->m, &fim) == ETIMEDOUT) break;
     } else pthread_cond_wait(&p->cv, &p->m);
+  }
+  if (foto && venceu >= 0) for (q = 0; q < k; q++) {
+    if (p->estado[q] == P_SERVE) foto->servem |= 1u << q;
+    if (p->estado[q] == P_NAO) foto->falharam |= 1u << q;
   }
   pthread_mutex_unlock(&p->m);
   soltar(p);

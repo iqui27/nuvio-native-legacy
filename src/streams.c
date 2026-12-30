@@ -32,6 +32,7 @@ extern __attribute__((weak)) void aioui_inspecionar_em(int addonIdx, const char 
 #include "farolconsent.h"
 #include "xtream.h"
 #include "fonteparalela.h"
+#include "aquecer.h"
 #include "tex_cache.h"
 #include "livetv_regras.h"
 #include "idioma.h"
@@ -2372,6 +2373,11 @@ static int playlistVazia(const char *url, const char *cabecalhos) {
 // candidata, e nenhuma outra URL e tocada.
 #define VER_MAX  16
 
+// Cada fio escreve somente sua posição. O leitor só examina as respostas
+// se as três já tiverem sido publicadas sob a trava de fonteparalela.
+enum { SONDA_INCERTA, SONDA_AUSENTE, SONDA_VIDEO };
+typedef struct { int indice[3], prova[3]; } SondasCorte;
+
 // A lista pode ser trocada por stream_definir_lista enquanto uma candidata e
 // conferida fora da trava. A geracao diz se o indice ainda e da mesma lista;
 // sem ela, a url resolvida de um episodio ia parar na linha de mesmo numero
@@ -2379,13 +2385,14 @@ static int playlistVazia(const char *url, const char *cabecalhos) {
 typedef struct {
   unsigned geracao; _Atomic int abortou; unsigned rodada; int antecipada; uint64_t sessao;
   FonteFiltroConfig filtro;
+  SondasCorte *sondas;
 } Conferencia;
 // A CONFERENCIA DA CORRIDA PARALELA mora no heap, com contagem: os fios de
 // fonteparalela que ainda conferem quando ela volta continuam lendo e
 // escrevendo nela (c->abortou, c->rodada). Na pilha de stream_primeira_boa, o
 // quadro ja estava desfeito — o ASAN pegou SEGV em verificarOuParar no Mac.
 // Duas referencias: a de quem pediu e a da corrida (solta pelo ultimo fio).
-typedef struct { Conferencia c; _Atomic int refs; } ConfDona;
+typedef struct { Conferencia c; _Atomic int refs; SondasCorte sondas; } ConfDona;
 static void soltarConf(void *u) {
   ConfDona *d = u;   // `c` e o primeiro campo: o ponteiro e o mesmo
   if (atomic_fetch_sub(&d->refs, 1) == 1) free(d);
@@ -2532,6 +2539,14 @@ static int verificarUma(int i, Conferencia *c) {
 #else
     int httpFim;
     int r = resolverUrlStatus(url, cab, segundos, fim, sizeof fim, mime, sizeof mime, &corpo, &httpFim);
+    // P_SERVE também aceita certos timeouts. Só uma resposta positiva da
+    // própria sonda pode desempatar. A VIDAA não informa estes dados.
+    if (c->sondas) for (int q = 0; q < 3; q++) if (c->sondas->indice[q] == i) {
+      if (!r && (httpFim == 404 || httpFim == 410)) c->sondas->prova[q] = SONDA_AUSENTE;
+      if (r > 0 && (httpFim == 200 || httpFim == 206) && corpo != 0 &&
+          !strncasecmp(mime, "video/", 6) && mime[6]) c->sondas->prova[q] = SONDA_VIDEO;
+      break;
+    }
 #endif
     if (r < 0) {
       printf("[fonte] %d sem confirmacao (bloqueio de rede na vidaa); presumindo viva\n", i);
@@ -3861,13 +3876,14 @@ typedef struct {
   const char *edicao;
 } IaQualidade;
 
-static int iaMesmoFormato(const Stream *a, const Stream *b, const IaQualidade *x, const IaQualidade *y) {
+static int mesmaQualidadeTecnica(const Stream *a, const Stream *b, const IaQualidade *x, const IaQualidade *y) {
   // Pontos iguais por compensação entre atributos não provam equivalência.
-  // Inclusive em "Começar rápido", manter evidência de bitrate, áudio e corte.
+  // Inclusive em "Começar rápido", manter evidência de bitrate e áudio.
+  // O chamador confere o corte e o veredito conforme a etapa da escolha.
   return !episodiosDistintos(x->episodio, y->episodio) && !indicesDoPacoteDistintos(a, b) &&
          a->altura == b->altura && a->dolbyVision == b->dolbyVision &&
          a->dolbyAtmos == b->dolbyAtmos && a->mp4 == b->mp4 && a->av1 == b->av1 &&
-         a->badges == b->badges && a->conferencia == b->conferencia &&
+         a->badges == b->badges &&
          a->emCache == b->emCache && a->cacheNegado == b->cacheNegado &&
          a->cacheNativo == b->cacheNativo && a->debridServico == b->debridServico &&
          !!a->infoHash[0] == !!b->infoHash[0] && !!a->url[0] == !!b->url[0] &&
@@ -3880,7 +3896,10 @@ static int iaMesmoFormato(const Stream *a, const Stream *b, const IaQualidade *x
          x->nota.tier == y->nota.tier && x->nota.kbps == y->nota.kbps &&
          x->nota.bits10 == y->nota.bits10 && x->nota.codec == y->nota.codec &&
          x->nota.audio == y->nota.audio && x->nota.idioma == y->nota.idioma &&
-         x->nota.alertas == y->nota.alertas &&
+         x->nota.alertas == y->nota.alertas;
+}
+static int iaMesmoFormato(const Stream *a, const Stream *b, const IaQualidade *x, const IaQualidade *y) {
+  return a->conferencia == b->conferencia && mesmaQualidadeTecnica(a, b, x, y) &&
          !strcmp(x->edicao ? x->edicao : "", y->edicao ? y->edicao : "");
 }
 
@@ -4299,8 +4318,69 @@ static int primeiraComLink(const FonteFiltroConfig *filtro, int ordemUso) {
          grupoDe(i) == 0 && motivoForaDoAuto(i, filtro) == MOT_FICA;
 }
 
+// Sob verTrava, já fora da trava da corrida. A antecipada já perdeu e
+// a fila já escolheu a primeira reserva. Só desempatar com a outra pronta,
+// sem mexer na ordem de sondagem nem reabrir o que foi entregue ao player.
+static int reservarMesmoCorte(const Conferencia *c, const SondasCorte *s, int normal) {
+  int estado, tipo, temporada, episodio;
+  unsigned ger;
+  if (s->prova[0] != SONDA_AUSENTE || s->prova[1] != SONDA_VIDEO || s->prova[2] != SONDA_VIDEO ||
+      normal != s->indice[1] || c->antecipada != s->indice[0] || canalFolha ||
+      ajustes_fonte_primeira() || iaOrdemExplicita() || preferidaValida() >= 0 ||
+      !iaTipoAlvo(&tipo, &temporada, &episodio) || (atual >= 0 && atual != c->antecipada) ||
+      fa_ver(&estado, &ger) != c->antecipada || estado != FA_RUIM || ger != c->geracao ||
+      fa_rodada_atual() != c->rodada) return normal;
+  int origem = s->indice[0], outra = s->indice[2];
+  if (origem < 0 || origem >= n || outra < 0 || outra >= n ||
+      motivoForaDoAuto(outra, &c->filtro) != MOT_FICA) return normal;
+  const Stream *a = &lista[origem], *b = &lista[outra];
+  if (!a->arquivoReal || !a->arquivo[0] || strcmp(a->arquivo, b->arquivo) ||
+      !a->tamanhoBytes || a->tamanhoBytes != b->tamanhoBytes || b->tamanhoBytes < lista[normal].tamanhoBytes ||
+      strcmp(a->videoHash, b->videoHash) || stream_outro_corte(a, b) ||
+      !stream_outro_corte(a, &lista[normal]) || avaliarTroca(origem, outra) != PLAY_TROCA_COMPATIVEL)
+    return normal;
+  IaQualidade ref = {0};
+  int grupo = grupoDe(origem);
+  char host[128];
+  if (grupo < 0 || !aquecer_origem(a->url, host, sizeof host)) return normal;
+  for (int q = 0; q < 3; q++) {
+    int i = s->indice[q];
+    const Stream *f = &lista[i];
+    char o[128];
+    IaQualidade x = {0};
+    x.episodio = episodioDoArquivo(f);
+    x.edicao = stream_edicao(f);
+    PlayContinuidade faixa = continuidadeDe(f, continuidade.idioma);
+    // corteDe usa Theatrical por padrão. Não presumir uma edição quando
+    // faltou o selo, nem confundir IMAX ou remasterização com outro corte.
+    if (!x.edicao || !faixa.corte || strcmp(x.edicao, faixa.corte) ||
+        !faixa.altura || !faixa.faixa || !f->audioIdiomas[0] ||
+        (faixa.idioma[0] && faixa.audio != PLAY_AUDIO_PRESENTE)) return normal;
+    if (!f->arquivoReal || !f->arquivo[0] || !f->container[0] || !f->tamanhoBytes ||
+        (f->infoHash[0] && f->fileIdx < 0) || strcmp(a->filtro.grupo, f->filtro.grupo) ||
+        x.episodio.t != episodioLista.t || episodiosDistintos(x.episodio, episodioLista) ||
+        f->conferencia != (q ? FA_OK : FA_RUIM) || acimaDoTetoAuto(f) || grupoDe(i) != grupo)
+      return normal;
+    if (ehServidor(f) || ehPlugin(f) || f->tsContinuo || f->urlP2P || f->naoVideo ||
+        !f->addonIdentidade || f->addonIdentidade != a->addonIdentidade ||
+        !f->addonChave[0] || strcmp(f->addonChave, a->addonChave) || strcmp(f->provedor, a->provedor) ||
+        f->appResolvido != a->appResolvido || !aquecer_origem(f->url, o, sizeof o) || strcmp(o, host))
+      return normal;
+    x.codec = codecDaFonte(f);
+    if (x.codec < 0) return normal;
+    x.marcas = f->badges | badges_detectar(f->rotulo) | badges_detectar(f->descricao) | badges_detectar(f->arquivo);
+    x.perfil = f->dolbyVision ? (perfil5(f) ? 5 : perfil8(f) ? 8 : 0) : 0;
+    notaDe(f, &x.nota);
+    if (!q) ref = x;
+    else if (!mesmaQualidadeTecnica(a, f, &ref, &x)) return normal;
+  }
+  return outra;
+}
+
 int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   IaFila ia = {0};
+  SondasCorte sondas = {0};
+  int empateCorte = 0;
   int fila[VER_MAX], nf, q, tocadas = 0, escolhida, total, pref, livres = 0, kk;
   int motivos[MOT_N] = {0};
   int modo = ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR;
@@ -4385,8 +4465,16 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
 #endif
     pthread_mutex_unlock(&verTrava);
     nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
-    if (modo == FONTEAUTO_MELHOR && !ordemUso && !iaOrdemExplicita())
+    if (modo == FONTEAUTO_MELHOR && !ordemUso && !iaOrdemExplicita()) {
+      // Pontos já incluem a regra de MP4 da LG. A IA só pode permutar
+      // posições dentro do mesmo empate de pontos, grupo e teto.
+      if (nf >= 3 && pref < 0 && !retomando) {
+        int a = fila[0], b = fila[1], d = fila[2];
+        empateCorte = !acima[a] && !acima[b] && !acima[d] && grp[a] >= 0 &&
+                      grp[a] == grp[b] && grp[a] == grp[d] && pts[a] == pts[b] && pts[a] == pts[d];
+      }
       iaCongelar(&ia, fila, nf, ordem, pts, grp, acima, c.geracao, sessao);
+    }
     for (q = 0; q < nf; q++) fila[q] = ordem[fila[q]];
     free(ordem); }
   // Uma resposta que chegou durante a consulta de cache já pode desempatar.
@@ -4452,8 +4540,16 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       pc.fila = fila;
       pc.pin = pref >= 0 && fila[0] == pref;
       pc.antecipada = c.antecipada;
-      escolhida = fonteparalela_soltando_prio(fila, nf, kk, verificarOuParar, falhouUma, &d->c, &t1,
-                                              20000, soltarConf, iaPrioridadeCorrida, &pc);
+      FonteParalelaFoto foto;
+      d->c.sondas = NULL;
+      if (empateCorte && kk == 3 && c.antecipada == fila[0]) {
+        d->sondas = (SondasCorte){.indice = {fila[0], fila[1], fila[2]}};
+        d->c.sondas = &d->sondas;
+      }
+      escolhida = fonteparalela_soltando_prio_foto(fila, nf, kk, verificarOuParar, falhouUma, &d->c, &t1,
+                                                   20000, soltarConf, iaPrioridadeCorrida, &pc, &foto);
+      // Somente a primeira reprovada e as duas reservas já prontas.
+      if (d->c.sondas && foto.falharam == 1u && foto.servem == 6u) sondas = d->sondas;
       tocadas = t1;
       if (escolhida < 0 && !d->c.abortou && nf > kk) {
         iaAplicar(fila + kk, nf - kk, 0, &ia);
@@ -4469,6 +4565,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   pthread_mutex_lock(&verTrava);
   if (c.abortou || !nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao ||
       (escolhida >= 0 && (escolhida >= n || excedeDecoder(&lista[escolhida])))) escolhida = -1;
+  else if (escolhida >= 0) escolhida = reservarMesmoCorte(&c, &sondas, escolhida);
   pthread_mutex_unlock(&verTrava);
   marco(escolhida >= 0 ? "fonte: verificacao ok" : "fonte: verificacao sem resultado");
   // QUANTO CUSTOU A VERIFICACAO, DEBRID INCLUIDO (#202): o log so tinha a conta
