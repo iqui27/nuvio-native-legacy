@@ -1,3 +1,7 @@
+static int consentimentoTeste = 1, perfilTeste = 1;
+int ajustes_intro_envio(void) { return consentimentoTeste; }
+int perfis_ativo(void) { return perfilTeste; }
+
 // #494: exercita intro_contrib_registrar de verdade (o codigo do player):
 // grava a linha do pulo com o tipo recebido do marcador, recusa janela
 // invalida (o bug do fim-como-inicio) e gira o arquivo no teto de tamanho.
@@ -125,6 +129,104 @@ static int postsN(void) {
   n = nPosts;
   pthread_mutex_unlock(&postsTrava);
   return n;
+}
+static int votosN(void) {
+  int n;
+  pthread_mutex_lock(&ivqTrava);
+  n = nIvq;
+  pthread_mutex_unlock(&ivqTrava);
+  return n;
+}
+static int votoWorkerParado(void) {
+  int parado;
+  pthread_mutex_lock(&ivqTrava);
+  parado = !ivqFio;
+  pthread_mutex_unlock(&ivqTrava);
+  return parado;
+}
+static int votosFeitosN(void) {
+  int n = 0;
+  pthread_mutex_lock(&ivqTrava);
+  for (int i = 0; i < nIvq; i++) n += ivq[i].feito != 0;
+  pthread_mutex_unlock(&ivqTrava);
+  return n;
+}
+static void votoAlvoTeste(IntroAlvoAni *a, const char *skipId) {
+  memset(a, 0, sizeof *a);
+  a->mal = 5114;
+  a->episodio = 1;
+  a->tipo = INTRO_ABERTURA;
+  a->inicio = 10.0;
+  a->fim = 90.0;
+  a->fimPulo = 90.0;
+  snprintf(a->skipId, sizeof a->skipId, "%s", skipId);
+  snprintf(a->subtipo, sizeof a->subtipo, "op");
+}
+static void esperar(int (*cond)(void), int alvo, int voltas);
+static pthread_mutex_t getTrava = PTHREAD_MUTEX_INITIALIZER;
+static int votoGetTransporte = 1, votoGetStatus = 200, votoGets;
+static char votoGetSkip[37], votoGetUrl[256];
+static void votoConfigGet(const char *skipId, int transporte, int status) {
+  pthread_mutex_lock(&getTrava);
+  snprintf(votoGetSkip, sizeof votoGetSkip, "%s", skipId ? skipId : "");
+  votoGetTransporte = transporte;
+  votoGetStatus = status;
+  pthread_mutex_unlock(&getTrava);
+}
+static int votoGetsN(void) {
+  int n;
+  pthread_mutex_lock(&getTrava);
+  n = votoGets;
+  pthread_mutex_unlock(&getTrava);
+  return n;
+}
+static int buscaVotoFalsa(const char *url, char **corpo, int *status) {
+  char skip[37];
+  int transporte, st;
+  pthread_mutex_lock(&getTrava);
+  votoGets++;
+  snprintf(votoGetUrl, sizeof votoGetUrl, "%s", url ? url : "");
+  snprintf(skip, sizeof skip, "%s", votoGetSkip);
+  transporte = votoGetTransporte;
+  st = votoGetStatus;
+  pthread_mutex_unlock(&getTrava);
+  *corpo = NULL;
+  if (!transporte) { *status = 0; return 0; }
+  *status = st;
+  if (st >= 200 && st <= 299) {
+    char corpoTmp[600];
+    if (skip[0])
+      snprintf(corpoTmp, sizeof corpoTmp,
+        "{\"statusCode\":200,\"message\":\"ok\",\"found\":true,\"results\":[{\"interval\":{\"startTime\":10.0,\"endTime\":90.0},\"skipType\":\"op\",\"skipId\":\"%s\",\"episodeLength\":1440.0}]}",
+        skip);
+    else
+      snprintf(corpoTmp, sizeof corpoTmp,
+        "{\"statusCode\":200,\"message\":\"ok\",\"found\":false,\"results\":[]}");
+    *corpo = strdup(corpoTmp);
+  }
+  return *status;
+}
+static void votoFilaZerar(void) {
+  esperar(votoWorkerParado, 1, 500);
+  assert(votoWorkerParado());
+  pthread_mutex_lock(&ivqTrava);
+  nIvq = 0; ivqCarregada = 1; ivqFio = 1;
+  ivqGravar();
+  pthread_mutex_unlock(&ivqTrava);
+}
+static void votoFilaSoltar(void) {
+  pthread_mutex_lock(&ivqTrava);
+  ivqFio = 0;
+  pthread_mutex_unlock(&ivqTrava);
+  ivqIniciar();
+}
+static void votoForcarAgora(void) {
+  pthread_mutex_lock(&ivqTrava);
+  for (int i = 0; i < nIvq; i++) if (!ivq[i].feito) ivq[i].proxima = time(NULL);
+  ivqGravar();
+  pthread_cond_signal(&ivqCond);
+  pthread_mutex_unlock(&ivqTrava);
+  intro_contrib_processar();
 }
 static void esperar(int (*cond)(void), int alvo, int voltas) {
   while (voltas-- > 0 && cond() != alvo) usleep(10000);
@@ -287,6 +389,18 @@ int main(void) {
     assert(!strcmp(redeUrl, "https://api.aniskip.com/v2/skip-times/5114/1"));
     assert(!strcmp(redeCab1, "Content-Type: application/json"));
     assert(!redeCab2[0]);
+    { char voto[64];
+      assert(introcontrib_payload_aniskip_voto(voto, sizeof voto, INTRO_VOTO_NEGATIVO));
+      assert(!strcmp(voto, "{\"voteType\":\"downvote\"}"));
+      assert(!introcontrib_payload_aniskip_voto(voto, sizeof voto, 0));
+    }
+    assert(introcontrib_post_aniskip_voto("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                                          INTRO_VOTO_NEGATIVO, &st, &ra));
+    assert(!strcmp(redeUrl, "https://api.aniskip.com/v2/skip-times/vote/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    assert(!strcmp(redeCorpo, "{\"voteType\":\"downvote\"}"));
+    assert(!strcmp(redeCab1, "Content-Type: application/json"));
+    assert(!redeCab2[0]);
+    assert(!introcontrib_post_aniskip_voto("uuid-invalido", INTRO_VOTO_NEGATIVO, &st, &ra));
   }
 
   // Fila real: anime com id mal: direto resolve sem conta nem chave e faz POST
@@ -396,6 +510,159 @@ int main(void) {
     assert(!strcmp(posts[nPosts - 2].auth, "outra-chave-local"));
     assert(!strcmp(posts[nPosts - 1].auth, "outra-chave-local"));
     pthread_mutex_unlock(&postsTrava);
+  }
+
+  // Voto/correcao AniSkip: a fila persistente guarda o alvo confirmado. Uma
+  // sonda GET idempotente segura a espera offline; depois que o POST mutavel
+  // sai, transporte/5xx incerto NAO e repetido porque a API incrementa um
+  // contador. 429 e a unica retentativa automatica do POST (o throttler corta
+  // antes do handler). `ivqFio=1` e so a tranca da bancada para segurar a
+  // largada antes de trocar consentimento/perfil.
+  { IntroAlvoAni a;
+    intro_definir_buscador(buscaVotoFalsa);
+    consentimentoTeste = 1; perfilTeste = 1;
+
+    // Persistencia, dedupe, espera offline sem POST e sucesso unico.
+    votoFilaZerar();
+    votoAlvoTeste(&a, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    votoConfigGet(a.skipId, 0, 200);
+    pthread_mutex_lock(&postsTrava);
+    nPosts = 0; nStatusSeq = 0; postTransporte = 1;
+    pthread_mutex_unlock(&postsTrava);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    assert(votosN() == 1);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 0);
+    pthread_mutex_lock(&ivqTrava);
+    nIvq = 0; ivqCarregada = 0;
+    ivqCarregar();
+    assert(nIvq == 1 && !ivq[0].feito && ivq[0].perfil == 1 &&
+           !strcmp(ivq[0].alvo.skipId, a.skipId) && ivq[0].alvo.mal == 5114);
+    pthread_mutex_unlock(&ivqTrava);
+    votoFilaSoltar();
+    esperar(votoGetsN, 1, 500);
+    assert(votoGetsN() >= 1);
+    assert(postsN() == 0 && votosN() == 1 && votosFeitosN() == 0);
+    votoConfigGet(a.skipId, 1, 200);
+    votoForcarAgora();
+    esperar(votosFeitosN, 1, 500);
+    assert(votosFeitosN() == 1);
+    esperar(votoWorkerParado, 1, 500);
+    assert(postsN() == 1);
+    pthread_mutex_lock(&postsTrava);
+    assert(!strcmp(posts[0].url, "https://api.aniskip.com/v2/skip-times/vote/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    assert(!strcmp(posts[0].corpo, "{\"voteType\":\"downvote\"}"));
+    assert(!posts[0].auth[0]);
+    pthread_mutex_unlock(&postsTrava);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 0);
+    assert(postsN() == 1);
+
+    // Transporte incerto DEPOIS da sonda: um POST pode ter chegado. A fila
+    // termina sem repetir; uma nova confirmacao manual seria outra decisao.
+    votoFilaZerar();
+    votoAlvoTeste(&a, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    votoConfigGet(a.skipId, 1, 200);
+    pthread_mutex_lock(&postsTrava);
+    nPosts = 0; nStatusSeq = 0; postTransporte = 0;
+    pthread_mutex_unlock(&postsTrava);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    votoFilaSoltar();
+    esperar(postsN, 1, 500);
+    esperar(votosN, 0, 500);
+    assert(postsN() == 1 && votosN() == 0);
+    votoForcarAgora();
+    usleep(80000);
+    assert(postsN() == 1);
+
+    // 429 e seguro para tentar de novo: o VoteThrottlerGuard corta antes do
+    // incremento. O segundo POST conclui e vira recibo local de dedupe.
+    votoFilaZerar();
+    votoAlvoTeste(&a, "cccccccc-cccc-cccc-cccc-cccccccccccc");
+    votoConfigGet(a.skipId, 1, 200);
+    pthread_mutex_lock(&postsTrava);
+    nPosts = 0; postTransporte = 1;
+    postStatusSeq[0] = 429; postStatusSeq[1] = 201; nStatusSeq = 2;
+    pthread_mutex_unlock(&postsTrava);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    votoFilaSoltar();
+    esperar(postsN, 1, 500);
+    votoForcarAgora();
+    esperar(votosFeitosN, 1, 500);
+    assert(votosFeitosN() == 1);
+    assert(postsN() == 2);
+    esperar(votoWorkerParado, 1, 500);
+
+    // Se a sonda mostra que o alvo saiu da lista publica, nada e enviado.
+    votoFilaZerar();
+    votoAlvoTeste(&a, "dddddddd-dddd-dddd-dddd-dddddddddddd");
+    votoConfigGet("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee", 1, 200);
+    pthread_mutex_lock(&postsTrava);
+    nPosts = 0; nStatusSeq = 0; postTransporte = 1;
+    pthread_mutex_unlock(&postsTrava);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    { int antesGets = votoGetsN();
+      votoFilaSoltar();
+      esperar(votoGetsN, antesGets + 1, 500);
+      esperar(votosN, 0, 500);
+      assert(votosN() == 0 && postsN() == 0);
+    }
+
+    // Consentimento revogado antes da largada: a entrada pendente e descartada
+    // sem GET/POST. O recibo concluido permanece apenas para dedupe.
+    votoFilaZerar();
+    votoAlvoTeste(&a, "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee");
+    votoConfigGet(a.skipId, 1, 200);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    consentimentoTeste = 0;
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 0);
+    { int antesPosts = postsN(), antesGets = votoGetsN();
+      votoFilaSoltar();
+      esperar(votosN, 0, 500);
+      assert(votosN() == 0);
+      assert(postsN() == antesPosts && votoGetsN() == antesGets);
+    }
+    esperar(votoWorkerParado, 1, 500);
+
+    // Troca de perfil antes da largada: tambem zero requests. O voto so poderia
+    // sair no perfil local que confirmou; ao voltar, a confirmacao teria de ser nova.
+    consentimentoTeste = 1; perfilTeste = 1;
+    votoFilaZerar();
+    votoAlvoTeste(&a, "ffffffff-ffff-ffff-ffff-ffffffffffff");
+    votoConfigGet(a.skipId, 1, 200);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    perfilTeste = 2;
+    { int antesPosts = postsN(), antesGets = votoGetsN();
+      votoFilaSoltar();
+      esperar(votosN, 0, 500);
+      assert(votosN() == 0);
+      assert(postsN() == antesPosts && votoGetsN() == antesGets);
+    }
+    perfilTeste = 1;
+    esperar(votoWorkerParado, 1, 500);
+
+    // Marcador local/ambigu nao tem UUID de API; a entrada e recusada antes da fila.
+    votoAlvoTeste(&a, "uuid-invalido");
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 0);
+    a.skipId[0] = 0;
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 0);
+
+    // Falha de escrita faz rollback da fila de voto tambem: nada fica em
+    // memoria como confirmado e uma nova tentativa pode gravar de verdade.
+    votoFilaZerar();
+    votoAlvoTeste(&a, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    dadosFalha = 1;
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == -1);
+    dadosFalha = 0;
+    assert(votosN() == 0);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    assert(votosN() == 1);
+    // Nenhum worker real saiu aqui: a tranca artificial da bancada continuou
+    // posta. Limpa direto em vez de confundir essa tranca com um fio vivo.
+    pthread_mutex_lock(&ivqTrava);
+    nIvq = 0; ivqCarregada = 1; ivqFio = 0;
+    ivqGravar();
+    pthread_mutex_unlock(&ivqTrava);
+    consentimentoTeste = 1;
+    intro_definir_buscador(NULL);
   }
 
   // Falha de escrita da fila persistente nao pode virar confirmacao falsa:

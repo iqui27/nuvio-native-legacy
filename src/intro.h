@@ -130,6 +130,13 @@ int intro_ativo_contrib(double pos,double *inicio,double *fim,int *tipo,int *arq
                         int *fimArquivo,double *fimMarcador,IntroAlvoAni *alvo);
 int intro_capturar_aniskip(int tipo, IntroAlvoAni *saida);
 int intro_confirmar_aniskip(const IntroAlvoAni *exibido);
+// Enfileira o voto explicito em um marcador AniSkip ja existente (#494).
+// Devolve 1 quando a fila persistente aceitou, 0 quando o mesmo voto deste
+// perfil ja existe/alvo e invalido, -1 quando a gravacao falhou. O POST sai
+// fora do fio de desenho; uma sonda GET idempotente segura a espera offline.
+// Como o voto altera um contador, transporte/5xx incerto depois do POST nao e
+// repetido automaticamente; um alvo concluido fica gravado para nao duplicar.
+int intro_voto_aniskip_enviar(const IntroAlvoAni *alvo, int perfil, int voto);
 // Duracao real da midia (0 = desconhecida) e se e filme: base da guarda de
 // janela. Tambem pede de novo com `duration_ms` quando ela chega ou muda (como
 // o plugin oficial) e tenta de novo depois de uma falha de rede/5xx.
