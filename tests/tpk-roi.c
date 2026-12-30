@@ -4,6 +4,7 @@
 #include <assert.h>
 #include <string.h>
 #include "video.h"
+#include "tpk_ling_stub.h"
 #include "faixasmkv.h"
 #include "mkvass.h"
 
