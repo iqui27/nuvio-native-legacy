@@ -6,7 +6,9 @@
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include "fontefalha_limites.h"
 
-int addons_busca_parcial(void) { return 0; }
+static int esperarFolha, folhas, contextos, recuperarInicial;
+static int resultadoRec, leiturasRec, cancelamentosRec;
+int addons_busca_parcial(void) { return coletaParcial; }
 void juntos_preferir_reserva(void) {}
 void p2p_cancelar(void) { assert(sair || !aberto); }
 int player_fonte_fora_cache(void) { return 0; }
@@ -14,8 +16,23 @@ float player_posicao_seg(void) { return (float)posicao; }
 int player_retido(void) { return 0; }
 int stream_folha_aberta(void) { return 0; }
 int stream_regra_bloqueou(void) { return 0; }
-int tbabrir_recuperar(const Stream *s, const char *urlAtual) { return 0; }
-int tbabrir_servico(const Stream *s) { return -1; }
+int tbabrir_recuperar(const Stream *s, const char *urlAtual) { return recuperarInicial; }
+int tbabrir_servico(const Stream *s) { return recuperarInicial ? 0 : -1; }
+const char *debrid_servico_nome(int servico) {
+  if (!recuperarInicial) foraDoCenario(__func__);
+  return "Teste";
+}
+int tbabrir_resultado(char *url, unsigned n, char *motivo, unsigned mn) {
+  assert(recuperarInicial);
+  leiturasRec++;
+  if (resultadoRec == 1) snprintf(url, n, "https://resolved.invalid/renovada.mp4");
+  return resultadoRec;
+}
+void tbabrir_cancelar(void) { assert(recuperarInicial); cancelamentosRec++; }
+#ifndef I613_APP  // i613.c verifica os argumentos da renovacao Android.
+void tbabrir_procurar_cedo(const Stream *s, const char *porque) { foraDoCenario(__func__); }
+void audioesc_fonte_binge(const char *grupo) { assert(recuperarInicial); }
+#endif
 double video_pos_amostra(Uint64 *ticksDaAmostra) { if (ticksDaAmostra) *ticksDaAmostra = agora; return posicao; }
 int video_tocando(void) { return pronto && !falhou; }
 void vtregenvio_falha(int motivo, int abriu, int erroDecoder, int trocou) { assert(motivo > 0); }
@@ -40,7 +57,7 @@ int guia_variantes(const char *id, GuiaVariante *out, int max) { foraDoCenario(_
 void ilhaacao_feita(const IlhaAcao *a) { foraDoCenario(__func__); }
 const JsMotor *juntos_motor(void) { foraDoCenario(__func__); }
 int juntos_no_player(void) { foraDoCenario(__func__); }
-int juntosui_escolhendo_filme(void) { foraDoCenario(__func__); }
+int juntosui_escolhendo_filme(void) { assert(esperarFolha); return 0; }
 void juntosui_sala_abriu(void) { foraDoCenario(__func__); }
 void player_fim_proprio(int sim) { foraDoCenario(__func__); }
 int player_minha_noite(void) { foraDoCenario(__func__); }
@@ -51,7 +68,9 @@ void player_recomecar(void) { foraDoCenario(__func__); }
 int player_recomeco_ativo(void) { foraDoCenario(__func__); }
 void player_registrar_erro_farol_silencioso(void) { assert(reservaSense); }
 int player_tocou_real(double *pos) { foraDoCenario(__func__); }
-int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) { foraDoCenario(__func__); }
+int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
+  assert(esperarFolha && out); return 0;
+}
 int stalker_e_id(const char *id) { foraDoCenario(__func__); }
 int stream_automatico_excluir_aviso(int indice) { foraDoCenario(__func__); }
 void stream_definir_alvo(const char *id) { foraDoCenario(__func__); }
@@ -70,14 +89,18 @@ int stream_farol_trocar(int indice, unsigned geracao) {
   return 1;
 }
 void stream_filtro_atualizar(void) { foraDoCenario(__func__); }
-void stream_folha_abrir(void) { foraDoCenario(__func__); }
-void stream_folha_canal(int sim) { foraDoCenario(__func__); }
-void stream_folha_contexto(const char *texto) { foraDoCenario(__func__); }
-void stream_folha_item(int indice) { foraDoCenario(__func__); }
-void stream_folha_marca(unsigned marca) { foraDoCenario(__func__); }
-void stream_folha_nome(const char *nome) { foraDoCenario(__func__); }
+void stream_folha_abrir(void) { assert(esperarFolha && !folhas); folhas++; }
+void stream_folha_canal(int sim) { assert(esperarFolha && !sim); }
+void stream_folha_contexto(const char *texto) {
+  assert(esperarFolha && folhas && texto && *texto); contextos++;
+}
+void stream_folha_item(int indice) { assert(esperarFolha && indice == -1); }
+void stream_folha_marca(unsigned marca) { assert(esperarFolha && marca); }
+void stream_folha_nome(const char *nome) { assert(esperarFolha && nome); }
 void stream_preferir(int indice) { foraDoCenario(__func__); }
 int stream_verificar_indice_sessao(int indice, uint64_t sessao) { foraDoCenario(__func__); }
-void tbabrir_chave(char *out, unsigned n, const char *url, const char *hash, const char *arquivo, uint64_t bytes) { foraDoCenario(__func__); }
+void tbabrir_chave(char *out, unsigned n, const char *url, const char *hash, const char *arquivo, uint64_t bytes) {
+  assert(recuperarInicial); snprintf(out, n, "recuperar-teste");
+}
 void video_definir_dv(int dv) { foraDoCenario(__func__); }
 #pragma GCC diagnostic pop
