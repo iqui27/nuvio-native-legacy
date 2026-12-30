@@ -1,0 +1,2653 @@
+{
+  "schemaVersion": "2.1.2",
+  "meta": {
+    "name": "Nuvio 2.1 Multiplataforma — Tokens Canônicos",
+    "brand": "Nuvio Legacy",
+    "northStar": "Galeria escura para a sala; a arte do usuário é a luz, a interface é vidro, só o foco acende.",
+    "generatedAt": "2026-12-30",
+    "baseBranch": "origin/integracao/2.1",
+    "baseSha": "379043d6d (origin/integracao/2.1, inclui PR #1547 Pagina corrida mergeado em 6a24aea13)",
+    "sources": {
+      "pencilLibrary": {
+        "file": "componentes2.lib.pen",
+        "version": "2.28",
+        "variableCount": 432,
+        "reusableCount": 241,
+        "nodeCount": 53927,
+        "activeDesignSystemNode": "q9Z0u"
+      },
+      "cTokensJson": {
+        "file": "tools/tokens/pencil-vars.json",
+        "variableCount": 850
+      },
+      "cHeader": {
+        "file": "src/nv_tokens.h",
+        "defineCount": 846,
+        "materialSpecCount": 6,
+        "libMd5Present": false
+      },
+      "cRuntimeAccentTable": {
+        "file": "src/ajustes.c",
+        "symbol": "TEMA_ACENTO[]",
+        "fixedThemesCount": 18,
+        "dynamicModesCount": 5
+      },
+      "cMotionHeader": {
+        "file": "src/motion_nuvio.h",
+        "curveCount": 15
+      },
+      "sketchReference": {
+        "file": "nuvio-ios27.sketch",
+        "pageCount": 78,
+        "artboardAndSymbolCount": 292,
+        "embeddedPngCount": 333
+      },
+      "fluxoDetalhesPencil": {
+        "file": "fluxo-detalhes.pen",
+        "nodeCount": 16952,
+        "variableCount": 21,
+        "scope": "Pagina corrida (substitui Orbita): 8 telas Filme / 9 telas Serie, Avaliacoes Lista|Regua, Progresso com anel+capitulos, Quando falta algo, Menu '...' 400 px",
+        "codeImplementation": [
+          "docs/pagina-corrida.md",
+          "src/corrida.inc",
+          "src/corrida_aval.inc",
+          "src/corrida_falta.inc",
+          "src/corrida_telas.inc",
+          "src/capitulos_titulo.h"
+        ]
+      }
+    },
+    "invariants": {
+      "discontinuedPlatforms": [
+        "Tizen WGT (Samsung usa exclusivamente .tpk nativo NV_TPK / NV_TPK40)"
+      ],
+      "rejectedTokenFamilies": [
+        "familia pessego (rejeitada pelo Henrique; filtrada em gen-nv-tokens.py e nunca reintroduzida em nenhum alvo)"
+      ],
+      "accentPolicy": "$accent (#D93FB5) é apenas fallback padrão; destaque real vem de ajustes_acento / uAcento com contraste >= 4.5:1 (texto) e >= 3.0:1 (anel/indicador).",
+      "openPrBoundary": "PR #1547 (Pagina corrida) JA FOI MERGEADO em origin/integracao/2.1 (6a24aea13 -> HEAD 379043d6d), adicionando docs/pagina-corrida.md, src/corrida*.inc e 12 tokens corrida-c-*."
+    },
+    "status": "APROVADO E VINCULANTE (12/12 decisoes fechadas pelo Henrique em 2026-12-30)",
+    "ownerApproval": {
+      "approvedBy": "Henrique",
+      "approvedAt": "2026-12-30",
+      "response": "sim para tudo",
+      "decisionsClosed": [
+        "P0-1: A (TOKENS-CANONICOS.json fonte unica + sincronia bidirecional lib<->C + libMd5 no CI)",
+        "P0-2: A (Foco Claro/Discreto sem contorno em todas as TVs + Acetinado OKLCH na Pagina do Titulo + cartaz 1.08-1.10x sem aro; fallback simples Roku 720p)",
+        "P0-3: A (2 alturas oficiais de botao TV: Acao 56 px e Fino 44 px com hit-box 56 px p/ Magic Remote)",
+        "P1-1: A (Limiar unico segurar OK = 700 ms com feedback progressivo desde 180 ms)",
+        "P1-2: A (3 solidos mais claros da lib: glass-solid #1F2127, solid-key #2D2F36, solid-seg #272930)",
+        "P1-3: A (Palco de midia sempre escuro; light-* restrito a chrome nativo claro macOS Aqua e Companion)",
+        "P1-4: A (iOS 27 / Duo & Dobravel Android M2: CTA Acetinado/arte no retrato, branco/Acetinado aberto + layout 2 colunas em Duo aberto e dobravel/tablet)",
+        "P1-5: A (Escada de 5 degraus oficial sob Automatico; UI expoe Automatico/Completo/Leve/Minimo; VIDAA/Roku -> Leve/Solido)",
+        "P2-1: 96 px margem editorial TV padrao (safe area minima 48 px; Home mantem 120 px onde aplicada)",
+        "P2-2: Manter escala tipografica 15 papeis TV + 8 papeis Mobile m-txt-* (atualizar Sketch para espelhar)",
+        "P2-3: Promover src/motion_nuvio.h como tabela canonica unica pos-medicao C9/TCL e aposentar macros antigas",
+        "P2-4: Oficializar 6 temas extras de acento (Champagne..Indigo) + rosto focado em pilula branca + omitir relogio fixo no Desktop + capsula leve no Roku M2"
+      ]
+    }
+  },
+  "color": {
+    "canvasAndNeutrals": {
+      "bg": {
+        "token": "$bg",
+        "rgba": "#09060DFF",
+        "c_hex": "0x09060DFFu",
+        "c_macro": "NV_C_BG",
+        "source": "componentes2.lib.pen",
+        "usage": "Fundo principal das telas"
+      },
+      "bg-neutral": {
+        "token": "$bg-neutral",
+        "rgba": "#080809FF",
+        "c_hex": "0x080809FFu",
+        "c_macro": "NV_C_BG_NEUTRAL",
+        "source": "componentes2.lib.pen",
+        "usage": "Fundo neutro / preto profundo"
+      },
+      "panel": {
+        "token": "$panel",
+        "rgba": "#141415FF",
+        "c_hex": "0x141415FFu",
+        "c_macro": "NV_C_PANEL",
+        "source": "componentes2.lib.pen",
+        "usage": "Superfície sólida de painel sem vidro"
+      },
+      "text-primary": {
+        "token": "$text-primary",
+        "rgba": "#FFFFFFFF",
+        "c_hex": "0xFFFFFFFFu",
+        "c_macro": "NV_C_TEXT_PRIMARY",
+        "source": "componentes2.lib.pen",
+        "usage": "Texto primário sobre escuro"
+      },
+      "text-secondary": {
+        "token": "$text-secondary",
+        "rgba": "#D2CBD9FF",
+        "c_hex": "0xD2CBD9FFu",
+        "c_macro": "NV_C_TEXT_SECONDARY",
+        "source": "componentes2.lib.pen",
+        "usage": "Texto secundário (Lilás Névoa)"
+      },
+      "text-muted": {
+        "token": "$text-muted",
+        "rgba": "#FFFFFF99",
+        "c_hex": "0xFFFFFF99u",
+        "c_macro": "NV_C_TEXT_MUTED",
+        "source": "componentes2.lib.pen",
+        "usage": "Metadados e legendas secundárias"
+      },
+      "text-dim": {
+        "token": "$text-dim",
+        "rgba": "#FFFFFF80",
+        "c_hex": "0xFFFFFF80u",
+        "c_macro": "NV_C_TEXT_DIM",
+        "source": "componentes2.lib.pen",
+        "usage": "Texto atenuado / auxiliar"
+      },
+      "card-soft": {
+        "token": "$card-soft",
+        "rgba": "#FFFFFF0D",
+        "c_hex": "0xFFFFFF0Du",
+        "c_macro": "NV_C_CARD_SOFT",
+        "source": "componentes2.lib.pen",
+        "usage": "Degrau 1 translúcido (repouso discreto)"
+      },
+      "surface": {
+        "token": "$surface",
+        "rgba": "#FFFFFF14",
+        "c_hex": "0xFFFFFF14u",
+        "c_macro": "NV_C_SURFACE",
+        "source": "componentes2.lib.pen",
+        "usage": "Degrau 2 translúcido (superfície interativa)"
+      },
+      "surface-active": {
+        "token": "$surface-active",
+        "rgba": "#FFFFFF2E",
+        "c_hex": "0xFFFFFF2Eu",
+        "c_macro": "NV_C_SURFACE_ACTIVE",
+        "source": "componentes2.lib.pen",
+        "usage": "Degrau 3 translúcido (estado ativo/foco)"
+      },
+      "stroke-soft": {
+        "token": "$stroke-soft",
+        "rgba": "#FFFFFF24",
+        "c_hex": "0xFFFFFF24u",
+        "c_macro": "NV_C_STROKE_SOFT",
+        "source": "componentes2.lib.pen",
+        "usage": "Borda suave 1 px sobre vidro/sólido"
+      }
+    },
+    "accentAndFocus": {
+      "accent": {
+        "token": "$accent",
+        "rgba": "#D93FB5FF",
+        "c_hex": "0xD93FB5FFu",
+        "c_macro": "NV_C_ACCENT",
+        "source": "componentes2.lib.pen",
+        "usage": "Fallback padrão de acento (substituído por ajustes_acento / uAcento)"
+      },
+      "accent-glow": {
+        "token": "$accent-glow",
+        "rgba": "#D93FB559",
+        "c_hex": "0xD93FB559u",
+        "c_macro": "NV_C_ACCENT_GLOW",
+        "source": "componentes2.lib.pen",
+        "usage": "Sombra/glow de confirmação (omitido em D04 Leve)"
+      },
+      "accent-bloom": {
+        "token": "$accent-bloom",
+        "rgba": "#D93FB52E",
+        "c_hex": "0xD93FB52Eu",
+        "c_macro": "NV_C_ACCENT_BLOOM",
+        "source": "componentes2.lib.pen",
+        "usage": "Halo suave em coleção focada (omitido em D04 Leve)"
+      },
+      "cta-focus-base": {
+        "token": "$cta-focus-base",
+        "rgba": "#F4F5F7FF",
+        "c_hex": "0xF4F5F7FFu",
+        "c_macro": "NV_C_CTA_FOCUS_BASE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Placa branca do botão/item em foco Claro (08/12/2026)"
+      },
+      "aj-foco-claro-2": {
+        "token": "$aj-foco-claro-2",
+        "rgba": "#ECEEF2FF",
+        "c_hex": "0xECEEF2FFu",
+        "c_macro": "NV_C_AJ_FOCO_CLARO_2",
+        "source": "pencil-vars.json + nv_tokens.h (pendente na lib)",
+        "usage": "Base inferior do degradê suave da placa branca em foco Claro"
+      },
+      "aj-foco-tinta": {
+        "token": "$aj-foco-tinta",
+        "rgba": "#0B0C0EFF",
+        "c_hex": "0x0B0C0EFFu",
+        "c_macro": "NV_C_AJ_FOCO_TINTA",
+        "source": "pencil-vars.json + nv_tokens.h (pendente na lib)",
+        "usage": "Tinta escura sobre placa branca em foco Claro"
+      },
+      "button-hover-sheen": {
+        "token": "$button-hover-sheen",
+        "rgba": "#F2F5FCFF",
+        "c_hex": "0xF2F5FCFFu",
+        "c_macro": "NV_C_BUTTON_HOVER_SHEEN",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Brilho especular em hover/foco de botão"
+      },
+      "cta-invite": {
+        "token": "$cta-invite",
+        "rgba": "#E9D23EFF",
+        "c_hex": "0xE9D23EFFu",
+        "c_macro": "NV_C_CTA_INVITE",
+        "source": "componentes2.lib.pen",
+        "usage": "Exemplo de CTA adaptado à arte (The Invite; tinta #1A1600)"
+      },
+      "cta-brothers": {
+        "token": "$cta-brothers",
+        "rgba": "#D9A25EFF",
+        "c_hex": "0xD9A25EFFu",
+        "c_macro": "NV_C_CTA_BROTHERS",
+        "source": "componentes2.lib.pen",
+        "usage": "Exemplo de CTA adaptado à arte (Brothers; tinta #1A1100)"
+      }
+    },
+    "accountAccentThemes": [
+      {
+        "id": "ac-branco",
+        "index": 0,
+        "namePt": "Branco",
+        "codeName": "WHITE",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#F4F2EEFF",
+        "marca": "#F4F2EEFF",
+        "hdr": "#CCCAC5FF",
+        "luz": "#4E4D49FF",
+        "cMacro": "NV_C_AC_BRANCO",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#FFFFFFFF"
+      },
+      {
+        "id": "ac-carmesim",
+        "index": 1,
+        "namePt": "Carmesim",
+        "codeName": "CRIMSON",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#D53B45FF",
+        "marca": "#FEB5B1FF",
+        "hdr": "#D0ABA7FF",
+        "luz": "#7E2F31FF",
+        "cMacro": "NV_C_AC_CARMESIM",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#FF5252FF"
+      },
+      {
+        "id": "ac-oceano",
+        "index": 2,
+        "namePt": "Oceano",
+        "codeName": "OCEAN",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#1276CEFF",
+        "marca": "#A5CFFEFF",
+        "hdr": "#A4B8CDFF",
+        "luz": "#154E87FF",
+        "cMacro": "NV_C_AC_OCEANO",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#42A5F5FF"
+      },
+      {
+        "id": "ac-violeta",
+        "index": 3,
+        "namePt": "Violeta",
+        "codeName": "VIOLET",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#9B54C8FF",
+        "marca": "#E0B8FEFF",
+        "hdr": "#C1ACCDFF",
+        "luz": "#5F3979FF",
+        "cMacro": "NV_C_AC_VIOLETA",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#AB47BCFF"
+      },
+      {
+        "id": "ac-esmeralda",
+        "index": 4,
+        "namePt": "Esmeralda",
+        "codeName": "EMERALD",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#218649FF",
+        "marca": "#92E0A7FF",
+        "hdr": "#9AC0A1FF",
+        "luz": "#015D2DFF",
+        "cMacro": "NV_C_AC_ESMERALDA",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#66BB6AFF"
+      },
+      {
+        "id": "ac-ambar",
+        "index": 5,
+        "namePt": "Âmbar",
+        "codeName": "AMBER",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#B85A09FF",
+        "marca": "#FFB88EFF",
+        "hdr": "#D1AD95FF",
+        "luz": "#783904FF",
+        "cMacro": "NV_C_AC_AMBAR",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#FFA726FF"
+      },
+      {
+        "id": "ac-rosa",
+        "index": 6,
+        "namePt": "Rosa",
+        "codeName": "ROSE",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#C93C87FF",
+        "marca": "#FEAFD1FF",
+        "hdr": "#D1A8B7FF",
+        "luz": "#782F53FF",
+        "cMacro": "NV_C_AC_ROSA",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#EC407AFF"
+      },
+      {
+        "id": "ac-dourado",
+        "index": 7,
+        "namePt": "Dourado",
+        "codeName": "GOLD",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#F2CD64FF",
+        "marca": "#F2CD64FF",
+        "hdr": "#CBB780FF",
+        "luz": "#5F4A06FF",
+        "cMacro": "NV_C_AC_DOURADO",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#FFD45CFF"
+      },
+      {
+        "id": "ac-jade",
+        "index": 8,
+        "namePt": "Jade",
+        "codeName": "JADE",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#83E5BCFF",
+        "marca": "#83E5BCFF",
+        "hdr": "#93C3ACFF",
+        "luz": "#065B41FF",
+        "cMacro": "NV_C_AC_JADE",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#7BF08DFF"
+      },
+      {
+        "id": "ac-ouro-rose",
+        "index": 9,
+        "namePt": "Ouro rosé",
+        "codeName": "ROSE_GOLD",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#F1BDABFF",
+        "marca": "#F1BDABFF",
+        "hdr": "#CAAFA4FF",
+        "luz": "#6B4031FF",
+        "cMacro": "NV_C_AC_OURO_ROSE",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#FFB37AFF"
+      },
+      {
+        "id": "ac-azul-artico",
+        "index": 10,
+        "namePt": "Azul ártico",
+        "codeName": "ARCTIC_BLUE",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#88E0F6FF",
+        "marca": "#88E0F6FF",
+        "hdr": "#96C1C9FF",
+        "luz": "#025766FF",
+        "cMacro": "NV_C_AC_AZUL_ARTICO",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#4DE3FFFF"
+      },
+      {
+        "id": "ac-grafite",
+        "index": 11,
+        "namePt": "Grafite",
+        "codeName": "GRAPHITE",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#A6ABB2FF",
+        "marca": "#A6ABB2FF",
+        "hdr": "#A4A6A7FF",
+        "luz": "#494D54FF",
+        "cMacro": "NV_C_AC_GRAFITE",
+        "source": "componentes2.lib.pen == src/ajustes.c (TEMA_ACENTO)",
+        "staleValueInPencilVarsJson": "#F3F5F7FF"
+      }
+    ],
+    "extraAccentThemesInC": [
+      {
+        "id": "ac-champagne",
+        "index": 16,
+        "namePt": "Champagne",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#E6D3B5FF",
+        "marca": "#E6D3B5FF",
+        "hdr": "#C4BAA9FF",
+        "luz": "#5A4A30FF",
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
+      },
+      {
+        "id": "ac-salvia",
+        "index": 17,
+        "namePt": "Sálvia",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#B2D5B8FF",
+        "marca": "#B2D5B8FF",
+        "hdr": "#AABBAAFF",
+        "luz": "#37563DFF",
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
+      },
+      {
+        "id": "ac-lavanda",
+        "index": 18,
+        "namePt": "Lavanda",
+        "family": "light",
+        "inkColor": "#0B0C0EFF",
+        "fill": "#C7BBF0FF",
+        "marca": "#C7BBF0FF",
+        "hdr": "#B5AEC6FF",
+        "luz": "#504472FF",
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
+      },
+      {
+        "id": "ac-vinho",
+        "index": 19,
+        "namePt": "Vinho",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#AA5E68FF",
+        "marca": "#FDB4BCFF",
+        "hdr": "#D0ABACFF",
+        "luz": "#7A323EFF",
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
+      },
+      {
+        "id": "ac-petroleo",
+        "index": 20,
+        "namePt": "Petróleo",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#038191FF",
+        "marca": "#89D9E8FF",
+        "hdr": "#96BDC2FF",
+        "luz": "#045762FF",
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
+      },
+      {
+        "id": "ac-indigo",
+        "index": 21,
+        "namePt": "Índigo",
+        "family": "deep",
+        "inkColor": "#FFFFFFFF",
+        "fill": "#6468D9FF",
+        "marca": "#BEC6FEFF",
+        "hdr": "#B0B4CDFF",
+        "luz": "#404488FF",
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
+      }
+    ],
+    "dynamicAccentModes": {
+      "source": "src/corviva.h + src/acetinado.h + docs/imersivo-acentos.md",
+      "modes": [
+        {
+          "id": "da_arte",
+          "cEnum": "CORVIVA_SIMPLES (1)",
+          "description": "Extração OKLab da arte/logo (grade 32x18), croma 0.08–0.24, amarelo 70–115° vira claro L>=0.86."
+        },
+        {
+          "id": "gradiente",
+          "cEnum": "CORVIVA_GRADIENTE (3)",
+          "description": "Superfícies de destaque em degradê de 3 paradas (GFX_COR_GRAD / GFX_ANEL_GRAD)."
+        },
+        {
+          "id": "imersiva",
+          "cEnum": "CORVIVA_IMERSIVA (4)",
+          "description": "Luz ambiente 4 regiões (GFX_AMBIENTE) + vidro tingido 16% + matiz da luz (L=0.42, croma<=0.11) em barras/trilhos/chips 8–12%."
+        },
+        {
+          "id": "textura",
+          "cEnum": "CORVIVA_TEXTURA (5)",
+          "description": "Recorte 3.2:1 da arte/logo na pílula focada com véu automático em passos de 5% até contraste >= 4.5:1."
+        },
+        {
+          "id": "textura_sutil",
+          "cEnum": "CORVIVA_TEXTURA_SUTIL (6)",
+          "description": "Textura a 35% sobre a cor lisa Da arte."
+        },
+        {
+          "id": "da_arte_claro",
+          "cEnum": "CORVIVA_SIMPLES_CLARO (7)",
+          "description": "Variante pastel do acento Da arte."
+        }
+      ],
+      "acetinadoOklch": {
+        "deepMode": {
+          "lightnessCenter": 0.52,
+          "chromaMultiplier": 0.86,
+          "chromaCap": 0.15,
+          "topDeltaL": 0.018,
+          "bottomDeltaL": -0.022,
+          "ink": "#FFFFFFFF"
+        },
+        "lightMode": {
+          "lightnessCenter": 0.86,
+          "neutralClampL": [
+            0.74,
+            0.955
+          ],
+          "chromaMultiplier": 0.78,
+          "chromaCap": 0.095,
+          "topDeltaL": 0.018,
+          "bottomDeltaL": -0.022,
+          "ink": "#15161AFF"
+        }
+      }
+    },
+    "glassDark": {
+      "glass-bg": {
+        "token": "$glass-bg",
+        "rgba": "#0B0C0EFF",
+        "c_hex": "0x0B0C0EFFu",
+        "c_macro": "NV_C_GLASS_BG",
+        "source": "componentes2.lib.pen",
+        "usage": "Base escura sob vidro e tinta escura de foco claro"
+      },
+      "glass-tinta": {
+        "token": "$glass-tinta",
+        "rgba": "#0D0F13FF",
+        "c_hex": "0x0D0F13FFu",
+        "c_macro": "NV_C_GLASS_TINTA",
+        "source": "componentes2.lib.pen",
+        "usage": "Tinta base de superfícies vidro"
+      },
+      "glass-solid": {
+        "token": "$glass-solid",
+        "rgba": "#1F2127FF",
+        "c_hex": "0x1F2127FFu",
+        "c_macro": "NV_C_GLASS_SOLID",
+        "source": "componentes2.lib.pen (oficial aprovado 2026-12-30, P1-2)",
+        "usage": "Superfície sólida de fallback (aprovado P1-2: #1F2127; migrar nv_tokens.h de #15161A)",
+        "previousCValue": "#15161AFF"
+      },
+      "glass-island": {
+        "token": "$glass-island",
+        "rgba": "#0E0F12CC",
+        "c_hex": "0x0E0F12CCu",
+        "c_macro": "NV_C_GLASS_ISLAND",
+        "source": "componentes2.lib.pen",
+        "usage": "Fundo translúcido da Ilha, Dock e Painéis (80% opacidade)"
+      },
+      "glass-modal": {
+        "token": "$glass-modal",
+        "rgba": "#0E0F12DB",
+        "c_hex": "0x0E0F12DBu",
+        "c_macro": "NV_C_GLASS_MODAL",
+        "source": "componentes2.lib.pen",
+        "usage": "Fundo translúcido de Modais e Folhas (86% opacidade)"
+      },
+      "glass-fg": {
+        "token": "$glass-fg",
+        "rgba": "#F3F2EFFF",
+        "c_hex": "0xF3F2EFFFu",
+        "c_macro": "NV_C_GLASS_FG",
+        "source": "componentes2.lib.pen",
+        "usage": "Texto primário sobre vidro (branco quente)"
+      },
+      "glass-fg-88": {
+        "token": "$glass-fg-88",
+        "rgba": "#F3F2EFE0",
+        "c_hex": "0xF3F2EFE0u",
+        "c_macro": "NV_C_GLASS_FG_88",
+        "source": "componentes2.lib.pen",
+        "usage": "Texto secundário forte sobre vidro (88%)"
+      },
+      "glass-fg-66": {
+        "token": "$glass-fg-66",
+        "rgba": "#F3F2EFA8",
+        "c_hex": "0xF3F2EFA8u",
+        "c_macro": "NV_C_GLASS_FG_66",
+        "source": "componentes2.lib.pen",
+        "usage": "Texto secundário / rótulos sobre vidro (66%)"
+      },
+      "glass-fg-55": {
+        "token": "$glass-fg-55",
+        "rgba": "#F3F2EF8C",
+        "c_hex": "0xF3F2EF8Cu",
+        "c_macro": "NV_C_GLASS_FG_55",
+        "source": "componentes2.lib.pen",
+        "usage": "Metadados sobre vidro (55%)"
+      },
+      "glass-fg-45": {
+        "token": "$glass-fg-45",
+        "rgba": "#F3F2EF73",
+        "c_hex": "0xF3F2EF73u",
+        "c_macro": "NV_C_GLASS_FG_45",
+        "source": "componentes2.lib.pen",
+        "usage": "Texto auxiliar discreto (45%)"
+      },
+      "glass-fg-38": {
+        "token": "$glass-fg-38",
+        "rgba": "#F3F2EF61",
+        "c_hex": "0xF3F2EF61u",
+        "c_macro": "NV_C_GLASS_FG_38",
+        "source": "componentes2.lib.pen",
+        "usage": "Estado desabilitado sobre vidro (38%)"
+      },
+      "glass-fg-32": {
+        "token": "$glass-fg-32",
+        "rgba": "#F3F2EF52",
+        "c_hex": "0xF3F2EF52u",
+        "c_macro": "NV_C_GLASS_FG_32",
+        "source": "componentes2.lib.pen",
+        "usage": "Marcador mínimo / placeholder (32%)"
+      },
+      "glass-mut": {
+        "token": "$glass-mut",
+        "rgba": "#A3A19CFF",
+        "c_hex": "0xA3A19CFFu",
+        "c_macro": "NV_C_GLASS_MUT",
+        "source": "componentes2.lib.pen",
+        "usage": "Texto muted opaco sobre vidro"
+      },
+      "glass-info": {
+        "token": "$glass-info",
+        "rgba": "#FFFFFF0D",
+        "c_hex": "0xFFFFFF0Du",
+        "c_macro": "NV_C_GLASS_INFO",
+        "source": "componentes2.lib.pen",
+        "usage": "Caixa informativa em vidro (5%)"
+      },
+      "glass-seg": {
+        "token": "$glass-seg",
+        "rgba": "#FFFFFF0F",
+        "c_hex": "0xFFFFFF0Fu",
+        "c_macro": "NV_C_GLASS_SEG",
+        "source": "componentes2.lib.pen",
+        "usage": "Trilho de controle segmentado em vidro (6%)"
+      },
+      "glass-key": {
+        "token": "$glass-key",
+        "rgba": "#FFFFFF12",
+        "c_hex": "0xFFFFFF12u",
+        "c_macro": "NV_C_GLASS_KEY",
+        "source": "componentes2.lib.pen",
+        "usage": "Tecla OSK / botão circular em vidro (7%)"
+      },
+      "glass-chip": {
+        "token": "$glass-chip",
+        "rgba": "#FFFFFF14",
+        "c_hex": "0xFFFFFF14u",
+        "c_macro": "NV_C_GLASS_CHIP",
+        "source": "componentes2.lib.pen",
+        "usage": "Chip e botão em repouso em vidro (8%)"
+      },
+      "glass-divider": {
+        "token": "$glass-divider",
+        "rgba": "#FFFFFF14",
+        "c_hex": "0xFFFFFF14u",
+        "c_macro": "NV_C_GLASS_DIVIDER",
+        "source": "componentes2.lib.pen",
+        "usage": "Divisor 1 px em vidro (8%)"
+      },
+      "glass-highlight": {
+        "token": "$glass-highlight",
+        "rgba": "#FFFFFF1A",
+        "c_hex": "0xFFFFFF1Au",
+        "c_macro": "NV_C_GLASS_HIGHLIGHT",
+        "source": "componentes2.lib.pen",
+        "usage": "Fio superior de especular do vidro (10%)"
+      },
+      "glass-row-focus": {
+        "token": "$glass-row-focus",
+        "rgba": "#FFFFFF1F",
+        "c_hex": "0xFFFFFF1Fu",
+        "c_macro": "NV_C_GLASS_ROW_FOCUS",
+        "source": "componentes2.lib.pen",
+        "usage": "Linha em foco discreto / hover (12%)"
+      },
+      "glass-seg-on": {
+        "token": "$glass-seg-on",
+        "rgba": "#FFFFFF24",
+        "c_hex": "0xFFFFFF24u",
+        "c_macro": "NV_C_GLASS_SEG_ON",
+        "source": "componentes2.lib.pen",
+        "usage": "Segmento ativo / caminho de navegação (14%)"
+      },
+      "glass-sheen": {
+        "token": "$glass-sheen",
+        "rgba": "#F0F5FFFF",
+        "c_hex": "0xF0F5FFFFu",
+        "c_macro": "NV_C_GLASS_SHEEN",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Brilho frio de canto do vidro"
+      }
+    },
+    "solidFallbackD04": {
+      "island-solid-fill": {
+        "token": "$island-solid-fill",
+        "rgba": "#1F1F1FEB",
+        "c_hex": "0x1F1F1FEBu",
+        "c_macro": "NV_C_ISLAND_SOLID_FILL",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Ilha sólida no perfil Leve (D04)"
+      },
+      "island-solid-fill-modal": {
+        "token": "$island-solid-fill-modal",
+        "rgba": "#141414F2",
+        "c_hex": "0x141414F2u",
+        "c_macro": "NV_C_ISLAND_SOLID_FILL_MODAL",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Modal sólido no perfil Leve (D04)"
+      },
+      "solid-island-base": {
+        "token": "$solid-island-base",
+        "rgba": "#131417FF",
+        "c_hex": "0x131417FFu",
+        "c_macro": "NV_C_SOLID_ISLAND_BASE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Base sólida de ilha por shader"
+      },
+      "solid-info": {
+        "token": "$solid-info",
+        "rgba": "#1B1C21FF",
+        "c_hex": "0x1B1C21FFu",
+        "c_macro": "NV_C_SOLID_INFO",
+        "source": "componentes2.lib.pen",
+        "usage": "Equivalente sólido de $glass-info / chrome / painel"
+      },
+      "solid-seg": {
+        "token": "$solid-seg",
+        "rgba": "#272930FF",
+        "c_hex": "0x272930FFu",
+        "c_macro": "NV_C_SOLID_SEG",
+        "source": "componentes2.lib.pen (oficial aprovado 2026-12-30, P1-2)",
+        "usage": "Equivalente sólido de $glass-seg (aprovado P1-2: #272930; migrar nv_tokens.h de #1D1E23)",
+        "previousCValue": "#1D1E23FF"
+      },
+      "solid-key": {
+        "token": "$solid-key",
+        "rgba": "#2D2F36FF",
+        "c_hex": "0x2D2F36FFu",
+        "c_macro": "NV_C_SOLID_KEY",
+        "source": "componentes2.lib.pen (oficial aprovado 2026-12-30, P1-2)",
+        "usage": "Equivalente sólido de $glass-key (aprovado P1-2: #2D2F36; migrar nv_tokens.h de #202127)",
+        "previousCValue": "#202127FF"
+      },
+      "solid-chip": {
+        "token": "$solid-chip",
+        "rgba": "#24262CFF",
+        "c_hex": "0x24262CFFu",
+        "c_macro": "NV_C_SOLID_CHIP",
+        "source": "componentes2.lib.pen",
+        "usage": "Equivalente sólido de $glass-chip"
+      },
+      "solid-row-focus": {
+        "token": "$solid-row-focus",
+        "rgba": "#2B2D34FF",
+        "c_hex": "0x2B2D34FFu",
+        "c_macro": "NV_C_SOLID_ROW_FOCUS",
+        "source": "componentes2.lib.pen",
+        "usage": "Equivalente sólido de $glass-row-focus"
+      },
+      "solid-seg-on": {
+        "token": "$solid-seg-on",
+        "rgba": "#34363EFF",
+        "c_hex": "0x34363EFFu",
+        "c_macro": "NV_C_SOLID_SEG_ON",
+        "source": "componentes2.lib.pen",
+        "usage": "Equivalente sólido de $glass-seg-on"
+      },
+      "solid-lobby-bg": {
+        "token": "$solid-lobby-bg",
+        "rgba": "#181A1FFF",
+        "c_hex": "0x181A1FFFu",
+        "c_macro": "NV_C_SOLID_LOBBY_BG",
+        "source": "pencil-vars.json + nv_tokens.h",
+        "usage": "Fundo sólido do lobby Assistir Juntos"
+      },
+      "solid-sheet-bg": {
+        "token": "$solid-sheet-bg",
+        "rgba": "#121316FF",
+        "c_hex": "0x121316FFu",
+        "c_macro": "NV_C_SOLID_SHEET_BG",
+        "source": "pencil-vars.json + nv_tokens.h",
+        "usage": "Fundo sólido de folha/sheet"
+      }
+    },
+    "lightModeChrome": {
+      "light-bg": {
+        "token": "$light-bg",
+        "rgba": "#F3F2EFFF",
+        "c_hex": "0xF3F2EFFFu",
+        "c_macro": "NV_C_LIGHT_BG",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-chip": {
+        "token": "$light-chip",
+        "rgba": "#0B0C0E0D",
+        "c_hex": "0x0B0C0E0Du",
+        "c_macro": "NV_C_LIGHT_CHIP",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-crit": {
+        "token": "$light-crit",
+        "rgba": "#B42318FF",
+        "c_hex": "0xB42318FFu",
+        "c_macro": "NV_C_LIGHT_CRIT",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-divider": {
+        "token": "$light-divider",
+        "rgba": "#0B0C0E14",
+        "c_hex": "0x0B0C0E14u",
+        "c_macro": "NV_C_LIGHT_DIVIDER",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-fg": {
+        "token": "$light-fg",
+        "rgba": "#0B0C0EFF",
+        "c_hex": "0x0B0C0EFFu",
+        "c_macro": "NV_C_LIGHT_FG",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-fg-60": {
+        "token": "$light-fg-60",
+        "rgba": "#0B0C0E99",
+        "c_hex": "0x0B0C0E99u",
+        "c_macro": "NV_C_LIGHT_FG_60",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-fg-66": {
+        "token": "$light-fg-66",
+        "rgba": "#0B0C0EA8",
+        "c_hex": "0x0B0C0EA8u",
+        "c_macro": "NV_C_LIGHT_FG_66",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-fg-80": {
+        "token": "$light-fg-80",
+        "rgba": "#0B0C0ECC",
+        "c_hex": "0x0B0C0ECCu",
+        "c_macro": "NV_C_LIGHT_FG_80",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-field": {
+        "token": "$light-field",
+        "rgba": "#0B0C0E08",
+        "c_hex": "0x0B0C0E08u",
+        "c_macro": "NV_C_LIGHT_FIELD",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-glass": {
+        "token": "$light-glass",
+        "rgba": "#FFFFFFB8",
+        "c_hex": "0xFFFFFFB8u",
+        "c_macro": "NV_C_LIGHT_GLASS",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-ok": {
+        "token": "$light-ok",
+        "rgba": "#1E7A4CFF",
+        "c_hex": "0x1E7A4CFFu",
+        "c_macro": "NV_C_LIGHT_OK",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-row-focus": {
+        "token": "$light-row-focus",
+        "rgba": "#0B0C0E0F",
+        "c_hex": "0x0B0C0E0Fu",
+        "c_macro": "NV_C_LIGHT_ROW_FOCUS",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-seg": {
+        "token": "$light-seg",
+        "rgba": "#0B0C0E0A",
+        "c_hex": "0x0B0C0E0Au",
+        "c_macro": "NV_C_LIGHT_SEG",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-seg-on": {
+        "token": "$light-seg-on",
+        "rgba": "#FFFFFFFF",
+        "c_hex": "0xFFFFFFFFu",
+        "c_macro": "NV_C_LIGHT_SEG_ON",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-solid": {
+        "token": "$light-solid",
+        "rgba": "#FFFFFFFF",
+        "c_hex": "0xFFFFFFFFu",
+        "c_macro": "NV_C_LIGHT_SOLID",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-veu": {
+        "token": "$light-veu",
+        "rgba": "#0B0C0E33",
+        "c_hex": "0x0B0C0E33u",
+        "c_macro": "NV_C_LIGHT_VEU",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      },
+      "light-warn": {
+        "token": "$light-warn",
+        "rgba": "#8A5A00FF",
+        "c_hex": "0x8A5A00FFu",
+        "c_macro": "NV_C_LIGHT_WARN",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Tema claro (chrome/companion/macOS Aqua)"
+      }
+    },
+    "semanticStatus": {
+      "green": {
+        "token": "$green",
+        "rgba": "#3DDC84FF",
+        "c_hex": "0x3DDC84FFu",
+        "c_macro": "NV_C_GREEN",
+        "source": "componentes2.lib.pen",
+        "usage": "Sucesso, sincronizado, concluído"
+      },
+      "mint": {
+        "token": "$mint",
+        "rgba": "#3DD9A0FF",
+        "c_hex": "0x3DD9A0FFu",
+        "c_macro": "NV_C_MINT",
+        "source": "componentes2.lib.pen",
+        "usage": "Positivo secundário / Episodes Orbit"
+      },
+      "blue": {
+        "token": "$blue",
+        "rgba": "#5B9BFFFF",
+        "c_hex": "0x5B9BFFFFu",
+        "c_macro": "NV_C_BLUE",
+        "source": "componentes2.lib.pen",
+        "usage": "Progresso, informativo, link técnico"
+      },
+      "sky": {
+        "token": "$sky",
+        "rgba": "#5AA9F0FF",
+        "c_hex": "0x5AA9F0FFu",
+        "c_macro": "NV_C_SKY",
+        "source": "componentes2.lib.pen",
+        "usage": "Apoio informativo claro"
+      },
+      "amber": {
+        "token": "$amber",
+        "rgba": "#E8A84BFF",
+        "c_hex": "0xE8A84BFFu",
+        "c_macro": "NV_C_AMBER",
+        "source": "componentes2.lib.pen",
+        "usage": "Alerta / atenção"
+      },
+      "gold": {
+        "token": "$gold",
+        "rgba": "#F5B93EFF",
+        "c_hex": "0xF5B93EFFu",
+        "c_macro": "NV_C_GOLD",
+        "source": "componentes2.lib.pen",
+        "usage": "Classificação / destaque ouro"
+      },
+      "coral": {
+        "token": "$coral",
+        "rgba": "#E8844AFF",
+        "c_hex": "0xE8844AFFu",
+        "c_macro": "NV_C_CORAL",
+        "source": "componentes2.lib.pen",
+        "usage": "Categoria quente / alerta secundário"
+      },
+      "rose": {
+        "token": "$rose",
+        "rgba": "#C0506AFF",
+        "c_hex": "0xC0506AFFu",
+        "c_macro": "NV_C_ROSE",
+        "source": "componentes2.lib.pen",
+        "usage": "Destaque editorial / alerta suave"
+      },
+      "status-red": {
+        "token": "$status-red",
+        "rgba": "#EE4D4DFF",
+        "c_hex": "0xEE4D4DFFu",
+        "c_macro": "NV_C_STATUS_RED",
+        "source": "componentes2.lib.pen",
+        "usage": "Erro crítico / indisponível"
+      },
+      "status-warn": {
+        "token": "$status-warn",
+        "rgba": "#FFB52EFF",
+        "c_hex": "0xFFB52EFFu",
+        "c_macro": "NV_C_STATUS_WARN",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Aviso de falta de fonte na Ilha"
+      },
+      "v3-erro": {
+        "token": "$v3-erro",
+        "rgba": "#FF5A52FF",
+        "c_hex": "0xFF5A52FFu",
+        "c_macro": "NV_C_V3_ERRO",
+        "source": "componentes2.lib.pen",
+        "usage": "Aviso de queda de rede na Ilha"
+      },
+      "avatar-violet": {
+        "token": "$avatar-violet",
+        "rgba": "#7C5CFFFF",
+        "c_hex": "0x7C5CFFFFu",
+        "c_macro": "NV_C_AVATAR_VIOLET",
+        "source": "componentes2.lib.pen",
+        "usage": "Identidade social / avatares"
+      },
+      "pressure-ok": {
+        "token": "$pressure-ok",
+        "rgba": "#4CC38AFF",
+        "c_hex": "0x4CC38AFFu",
+        "c_macro": "NV_C_PRESSURE_OK",
+        "source": "componentes2.lib.pen",
+        "usage": "Telemetria de memória/GPU saudável"
+      },
+      "pressure-warn": {
+        "token": "$pressure-warn",
+        "rgba": "#E8B84AFF",
+        "c_hex": "0xE8B84AFFu",
+        "c_macro": "NV_C_PRESSURE_WARN",
+        "source": "componentes2.lib.pen",
+        "usage": "Telemetria de memória/GPU moderada"
+      },
+      "pressure-crit": {
+        "token": "$pressure-crit",
+        "rgba": "#E5534BFF",
+        "c_hex": "0xE5534BFFu",
+        "c_macro": "NV_C_PRESSURE_CRIT",
+        "source": "componentes2.lib.pen",
+        "usage": "Telemetria de memória/GPU crítica"
+      }
+    },
+    "senseSeda": {
+      "sense-campo-1": {
+        "token": "$sense-campo-1",
+        "rgba": "#2B5CB8FF",
+        "c_hex": "0x2B5CB8FFu",
+        "c_macro": "NV_C_SENSE_CAMPO_1",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Gradiente do campo Sense em foco (parada 1, azul topo)"
+      },
+      "sense-campo-2": {
+        "token": "$sense-campo-2",
+        "rgba": "#244491FF",
+        "c_hex": "0x244491FFu",
+        "c_macro": "NV_C_SENSE_CAMPO_2",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Gradiente do campo Sense em foco (parada 2)"
+      },
+      "sense-campo-3": {
+        "token": "$sense-campo-3",
+        "rgba": "#1D2C62FF",
+        "c_hex": "0x1D2C62FFu",
+        "c_macro": "NV_C_SENSE_CAMPO_3",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Gradiente do campo Sense em foco (parada 3)"
+      },
+      "sense-campo-4": {
+        "token": "$sense-campo-4",
+        "rgba": "#1B2350FF",
+        "c_hex": "0x1B2350FFu",
+        "c_macro": "NV_C_SENSE_CAMPO_4",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Gradiente do campo Sense em foco (parada 4, índigo base)"
+      },
+      "sense-campo-fundo": {
+        "token": "$sense-campo-fundo",
+        "rgba": "#0B1120FF",
+        "c_hex": "0x0B1120FFu",
+        "c_macro": "NV_C_SENSE_CAMPO_FUNDO",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Base escura do campo Sense"
+      },
+      "sense-porta": {
+        "token": "$sense-porta",
+        "rgba": "#17191FFF",
+        "c_hex": "0x17191FFFu",
+        "c_macro": "NV_C_SENSE_PORTA",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Superfície de porta/atalho do Sense"
+      },
+      "sense-atencao": {
+        "token": "$sense-atencao",
+        "rgba": "#F0B05EFF",
+        "c_hex": "0xF0B05EFFu",
+        "c_macro": "NV_C_SENSE_ATENCAO",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Atenção/aviso no painel Saúde do Sense"
+      },
+      "sense-anotado": {
+        "token": "$sense-anotado",
+        "rgba": "#B6C5FFFF",
+        "c_hex": "0xB6C5FFFFu",
+        "c_macro": "NV_C_SENSE_ANOTADO",
+        "source": "componentes2.lib.pen + nv_tokens.h",
+        "usage": "Marcador anotado/selecionado no Sense"
+      },
+      "sense-blue-bright": {
+        "token": "$sense-blue-bright",
+        "rgba": "#4285F5FF",
+        "c_hex": "0x4285F5FFu",
+        "c_macro": "NV_C_SENSE_BLUE_BRIGHT",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Azul luminoso da onda/marca Sense"
+      },
+      "sense-glow-focus": {
+        "token": "$sense-glow-focus",
+        "rgba": "#4285F42E",
+        "c_hex": "0x4285F42Eu",
+        "c_macro": "NV_C_SENSE_GLOW_FOCUS",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Brilho suave de foco do Sense"
+      },
+      "sense-glow-orb": {
+        "token": "$sense-glow-orb",
+        "rgba": "#4285F466",
+        "c_hex": "0x4285F466u",
+        "c_macro": "NV_C_SENSE_GLOW_ORB",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Halo do orbe Sense"
+      },
+      "sense-orb-core": {
+        "token": "$sense-orb-core",
+        "rgba": "#141F47FF",
+        "c_hex": "0x141F47FFu",
+        "c_macro": "NV_C_SENSE_ORB_CORE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Núcleo do orbe Sense"
+      },
+      "sense-orb-periwinkle": {
+        "token": "$sense-orb-periwinkle",
+        "rgba": "#859EFCFF",
+        "c_hex": "0x859EFCFFu",
+        "c_macro": "NV_C_SENSE_ORB_PERIWINKLE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Parada periwinkle do orbe Sense"
+      },
+      "sense-orb-violet": {
+        "token": "$sense-orb-violet",
+        "rgba": "#9C73CCFF",
+        "c_hex": "0x9C73CCFFu",
+        "c_macro": "NV_C_SENSE_ORB_VIOLET",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Parada violeta do orbe Sense"
+      },
+      "sense-orb-rose": {
+        "token": "$sense-orb-rose",
+        "rgba": "#D96670FF",
+        "c_hex": "0xD96670FFu",
+        "c_macro": "NV_C_SENSE_ORB_ROSE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Parada rosa do orbe Sense"
+      },
+      "sense-bar-periwinkle": {
+        "token": "$sense-bar-periwinkle",
+        "rgba": "#8AA6FCFF",
+        "c_hex": "0x8AA6FCFFu",
+        "c_macro": "NV_C_SENSE_BAR_PERIWINKLE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Parada periwinkle da barra Sense"
+      },
+      "sense-bar-violet": {
+        "token": "$sense-bar-violet",
+        "rgba": "#9E73D1FF",
+        "c_hex": "0x9E73D1FFu",
+        "c_macro": "NV_C_SENSE_BAR_VIOLET",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Parada violeta da barra Sense"
+      },
+      "sense-bar-rose": {
+        "token": "$sense-bar-rose",
+        "rgba": "#D66B7AFF",
+        "c_hex": "0xD66B7AFFu",
+        "c_macro": "NV_C_SENSE_BAR_ROSE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Parada rosa da barra Sense"
+      },
+      "sense-bar-rim": {
+        "token": "$sense-bar-rim",
+        "rgba": "#BFC7E0FF",
+        "c_hex": "0xBFC7E0FFu",
+        "c_macro": "NV_C_SENSE_BAR_RIM",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Filete de luz da barra Sense"
+      }
+    },
+    "playerBar": {
+      "player-bar-buffer": {
+        "token": "$player-bar-buffer",
+        "rgba": "#FFFFFF3D",
+        "c_hex": "0xFFFFFF3Du",
+        "c_macro": "NV_C_PLAYER_BAR_BUFFER",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Barra de progresso do player de 4 px (cinza/branca, 08/12/2026)"
+      },
+      "player-bar-chapter": {
+        "token": "$player-bar-chapter",
+        "rgba": "#00000099",
+        "c_hex": "0x00000099u",
+        "c_macro": "NV_C_PLAYER_BAR_CHAPTER",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Barra de progresso do player de 4 px (cinza/branca, 08/12/2026)"
+      },
+      "player-bar-progress-high": {
+        "token": "$player-bar-progress-high",
+        "rgba": "#FAFAFCFF",
+        "c_hex": "0xFAFAFCFFu",
+        "c_macro": "NV_C_PLAYER_BAR_PROGRESS_HIGH",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Barra de progresso do player de 4 px (cinza/branca, 08/12/2026)"
+      },
+      "player-bar-progress-low": {
+        "token": "$player-bar-progress-low",
+        "rgba": "#D6D9E0FF",
+        "c_hex": "0xD6D9E0FFu",
+        "c_macro": "NV_C_PLAYER_BAR_PROGRESS_LOW",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Barra de progresso do player de 4 px (cinza/branca, 08/12/2026)"
+      },
+      "player-head-gem-shade": {
+        "token": "$player-head-gem-shade",
+        "rgba": "#E6E8F0FF",
+        "c_hex": "0xE6E8F0FFu",
+        "c_macro": "NV_C_PLAYER_HEAD_GEM_SHADE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Barra de progresso do player de 4 px (cinza/branca, 08/12/2026)"
+      }
+    },
+    "brandBadges": {
+      "marca-aiostreams": {
+        "token": "$marca-aiostreams",
+        "rgba": "#FFFFFFFF",
+        "c_hex": "0xFFFFFFFFu",
+        "c_macro": "NV_C_MARCA_AIOSTREAMS",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (aiostreams)"
+      },
+      "marca-alldebrid": {
+        "token": "$marca-alldebrid",
+        "rgba": "#FAC333FF",
+        "c_hex": "0xFAC333FFu",
+        "c_macro": "NV_C_MARCA_ALLDEBRID",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (alldebrid)"
+      },
+      "marca-emby": {
+        "token": "$marca-emby",
+        "rgba": "#52B54BFF",
+        "c_hex": "0x52B54BFFu",
+        "c_macro": "NV_C_MARCA_EMBY",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (emby)"
+      },
+      "marca-imdb": {
+        "token": "$marca-imdb",
+        "rgba": "#F5C518FF",
+        "c_hex": "0xF5C518FFu",
+        "c_macro": "NV_C_MARCA_IMDB",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (imdb)"
+      },
+      "marca-jellyfin": {
+        "token": "$marca-jellyfin",
+        "rgba": "#00A4DCFF",
+        "c_hex": "0x00A4DCFFu",
+        "c_macro": "NV_C_MARCA_JELLYFIN",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (jellyfin)"
+      },
+      "marca-letterboxd": {
+        "token": "$marca-letterboxd",
+        "rgba": "#00E054FF",
+        "c_hex": "0x00E054FFu",
+        "c_macro": "NV_C_MARCA_LETTERBOXD",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (letterboxd)"
+      },
+      "marca-mdblist": {
+        "token": "$marca-mdblist",
+        "rgba": "#4284CAFF",
+        "c_hex": "0x4284CAFFu",
+        "c_macro": "NV_C_MARCA_MDBLIST",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (mdblist)"
+      },
+      "marca-metacritic": {
+        "token": "$marca-metacritic",
+        "rgba": "#FFCC00FF",
+        "c_hex": "0xFFCC00FFu",
+        "c_macro": "NV_C_MARCA_METACRITIC",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (metacritic)"
+      },
+      "marca-plex": {
+        "token": "$marca-plex",
+        "rgba": "#F7C600FF",
+        "c_hex": "0xF7C600FFu",
+        "c_macro": "NV_C_MARCA_PLEX",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (plex)"
+      },
+      "marca-premiumize": {
+        "token": "$marca-premiumize",
+        "rgba": "#AA0000FF",
+        "c_hex": "0xAA0000FFu",
+        "c_macro": "NV_C_MARCA_PREMIUMIZE",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (premiumize)"
+      },
+      "marca-real-debrid": {
+        "token": "$marca-real-debrid",
+        "rgba": "#B8D995FF",
+        "c_hex": "0xB8D995FFu",
+        "c_macro": "NV_C_MARCA_REAL_DEBRID",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (real-debrid)"
+      },
+      "marca-rotten-tomatoes": {
+        "token": "$marca-rotten-tomatoes",
+        "rgba": "#FA320AFF",
+        "c_hex": "0xFA320AFFu",
+        "c_macro": "NV_C_MARCA_ROTTEN_TOMATOES",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (rotten-tomatoes)"
+      },
+      "marca-simkl": {
+        "token": "$marca-simkl",
+        "rgba": "#FFFFFFFF",
+        "c_hex": "0xFFFFFFFFu",
+        "c_macro": "NV_C_MARCA_SIMKL",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (simkl)"
+      },
+      "marca-tmdb": {
+        "token": "$marca-tmdb",
+        "rgba": "#01B4E4FF",
+        "c_hex": "0x01B4E4FFu",
+        "c_macro": "NV_C_MARCA_TMDB",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (tmdb)"
+      },
+      "marca-torbox": {
+        "token": "$marca-torbox",
+        "rgba": "#04BF8AFF",
+        "c_hex": "0x04BF8AFFu",
+        "c_macro": "NV_C_MARCA_TORBOX",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (torbox)"
+      },
+      "marca-trakt": {
+        "token": "$marca-trakt",
+        "rgba": "#ED1C24FF",
+        "c_hex": "0xED1C24FFu",
+        "c_macro": "NV_C_MARCA_TRAKT",
+        "source": "componentes2.lib.pen (pendente em nv_tokens.h)",
+        "usage": "Cor oficial de marca/provedor (trakt)"
+      }
+    },
+    "nuvioBrandLogoExceptions": {
+      "policy": "Exceção permitida exclusivamente para o logo/marca Nuvio (REVIEW.md)",
+      "hexes": [
+        "#079DFB",
+        "#1F62FE",
+        "#584DFD",
+        "#793CFF",
+        "#9717FF",
+        "#65BBFE",
+        "#4D88FCA2",
+        "#3B66FC00"
+      ]
+    },
+    "lightModePolicy": {
+      "decision": "P1-3 A (aprovado 2026-12-30)",
+      "mediaStage": "sempre escuro (#09060D / #080809) em todas as plataformas",
+      "lightTokensScope": [
+        "chrome nativo claro do sistema (sidebar macOS Aqua)",
+        "telas auxiliares do Companion web/mobile em modo claro"
+      ]
+    },
+    "paginaCorridaDetalhe": {
+      "note": "12 tokens adicionados pelo PR #1547 (be244dafa, fluxo-detalhes.pen / src/corrida*.inc). Na sincronia P0-1, avaliar renomear nomes literais de hex para papeis semanticos.",
+      "tokens": {
+        "corrida-c-050506": {
+          "token": "$corrida-c-050506",
+          "rgba": "#050506FF",
+          "c_hex": "0x050506FFu",
+          "c_macro": "NV_C_CORRIDA_C_050506",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-050508": {
+          "token": "$corrida-c-050508",
+          "rgba": "#050508FF",
+          "c_hex": "0x050508FFu",
+          "c_macro": "NV_C_CORRIDA_C_050508",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-07080a": {
+          "token": "$corrida-c-07080a",
+          "rgba": "#07080AFF",
+          "c_hex": "0x07080AFFu",
+          "c_macro": "NV_C_CORRIDA_C_07080A",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-08090a": {
+          "token": "$corrida-c-08090a",
+          "rgba": "#08090AFF",
+          "c_hex": "0x08090AFFu",
+          "c_macro": "NV_C_CORRIDA_C_08090A",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-08090b-00": {
+          "token": "$corrida-c-08090b-00",
+          "rgba": "#08090B00",
+          "c_hex": "0x08090B00u",
+          "c_macro": "NV_C_CORRIDA_C_08090B_00",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-0a0a0d": {
+          "token": "$corrida-c-0a0a0d",
+          "rgba": "#0A0A0DFF",
+          "c_hex": "0x0A0A0DFFu",
+          "c_macro": "NV_C_CORRIDA_C_0A0A0D",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-0c0d10": {
+          "token": "$corrida-c-0c0d10",
+          "rgba": "#0C0D10FF",
+          "c_hex": "0x0C0D10FFu",
+          "c_macro": "NV_C_CORRIDA_C_0C0D10",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-161414": {
+          "token": "$corrida-c-161414",
+          "rgba": "#161414FF",
+          "c_hex": "0x161414FFu",
+          "c_macro": "NV_C_CORRIDA_C_161414",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-1a0d0a": {
+          "token": "$corrida-c-1a0d0a",
+          "rgba": "#1A0D0AFF",
+          "c_hex": "0x1A0D0AFFu",
+          "c_macro": "NV_C_CORRIDA_C_1A0D0A",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-e9e8e4-00": {
+          "token": "$corrida-c-e9e8e4-00",
+          "rgba": "#E9E8E400",
+          "c_hex": "0xE9E8E400u",
+          "c_macro": "NV_C_CORRIDA_C_E9E8E4_00",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-f58221": {
+          "token": "$corrida-c-f58221",
+          "rgba": "#F58221FF",
+          "c_hex": "0xF58221FFu",
+          "c_macro": "NV_C_CORRIDA_C_F58221",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-ffffff-00": {
+          "token": "$corrida-c-ffffff-00",
+          "rgba": "#FFFFFF00",
+          "c_hex": "0xFFFFFF00u",
+          "c_macro": "NV_C_CORRIDA_C_FFFFFF_00",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        }
+      }
+    }
+  },
+  "typography": {
+    "fontFamily": "Inter",
+    "cMacro": "NV_FONT_UI",
+    "platformFallbacks": {
+      "tv_c_opengl": "Inter (embarcada em deploy/app/art/fontes)",
+      "macos_ios_tvos": "Inter / InterDisplay embarcada; fallback SF Pro para glifos ausentes e Dynamic Type",
+      "windows": "Inter embarcada no GL; ClearType/Segoe UI em chrome Win32 nativo",
+      "android": "Inter embarcada (GL e EditText nativo); fallback Roboto/sistema",
+      "vidaa": "Inter embarcada no bundle WASM/WebGL",
+      "roku": "Inter TTF empacotada em pkg:/fonts/ ou fonte padrão SceneGraph quando ausente"
+    },
+    "legibilityFloors": {
+      "tv_1080p_px": 14,
+      "roku_720p_px": 10,
+      "desktop_pt_sidebar_and_meta": 15,
+      "desktop_pt_micro_badge": 11,
+      "mobile_pt_sp": 11
+    },
+    "roles": [
+      {
+        "role": "metric",
+        "tv1080pPx": 88,
+        "weight": 700,
+        "desktopPt": 56,
+        "mobilePtSp": 56,
+        "cPrefix": "NV_TXT_METRIC",
+        "mobileLibToken": "$m-txt-metric-*",
+        "usage": "Número de destaque de métrica do mês / perfil"
+      },
+      {
+        "role": "hero",
+        "tv1080pPx": 52,
+        "weight": 700,
+        "desktopPt": 34,
+        "mobilePtSp": 34,
+        "cPrefix": "NV_TXT_HERO",
+        "mobileLibToken": "$m-txt-hero-*",
+        "usage": "Título principal do Hero / estado vazio"
+      },
+      {
+        "role": "stat",
+        "tv1080pPx": 44,
+        "weight": 800,
+        "desktopPt": 30,
+        "mobilePtSp": 28,
+        "cPrefix": "NV_TXT_STAT",
+        "mobileLibToken": null,
+        "usage": "Estatística destacada de painel"
+      },
+      {
+        "role": "display",
+        "tv1080pPx": 40,
+        "weight": 700,
+        "desktopPt": 28,
+        "mobilePtSp": 28,
+        "cPrefix": "NV_TXT_DISPLAY",
+        "mobileLibToken": "$m-txt-display-*",
+        "usage": "Título de tela, modal ou ilha expandida"
+      },
+      {
+        "role": "title",
+        "tv1080pPx": 28,
+        "weight": 700,
+        "desktopPt": 22,
+        "mobilePtSp": 22,
+        "cPrefix": "NV_TXT_TITLE",
+        "mobileLibToken": "$m-txt-title-*",
+        "usage": "Cabeçalho de painel / modal"
+      },
+      {
+        "role": "num",
+        "tv1080pPx": 26,
+        "weight": 600,
+        "desktopPt": 18,
+        "mobilePtSp": 17,
+        "cPrefix": "NV_TXT_NUM",
+        "mobileLibToken": null,
+        "usage": "Relógio, tempo, número de episódio, OSD"
+      },
+      {
+        "role": "row",
+        "tv1080pPx": 25,
+        "weight": 500,
+        "focusWeight": 600,
+        "desktopPt": 15,
+        "mobilePtSp": 16,
+        "cPrefix": "NV_TXT_ROW",
+        "mobileLibToken": null,
+        "usage": "Linha de lista, item de sidebar e ajustes"
+      },
+      {
+        "role": "section",
+        "tv1080pPx": 24,
+        "weight": 700,
+        "desktopPt": 18,
+        "mobilePtSp": 18,
+        "cPrefix": "NV_TXT_SECTION",
+        "mobileLibToken": null,
+        "usage": "Cabeçalho de fileira / grupo"
+      },
+      {
+        "role": "label",
+        "tv1080pPx": 22,
+        "weight": 600,
+        "desktopPt": 15,
+        "mobilePtSp": 15,
+        "cPrefix": "NV_TXT_LABEL",
+        "mobileLibToken": null,
+        "usage": "Rótulo de botão, aba, chip"
+      },
+      {
+        "role": "body-l",
+        "tv1080pPx": 22,
+        "weight": 500,
+        "selectedWeight": 700,
+        "desktopPt": 15,
+        "mobilePtSp": 17,
+        "cPrefix": "NV_TXT_BODY_L",
+        "mobileLibToken": "$m-txt-body-l-*",
+        "usage": "Corpo em destaque / valor de linha"
+      },
+      {
+        "role": "body-l-strong",
+        "tv1080pPx": 22,
+        "weight": 600,
+        "desktopPt": 15,
+        "mobilePtSp": 17,
+        "cPrefix": "NV_TXT_BODY_L_STRONG",
+        "mobileLibToken": null,
+        "usage": "Título de card"
+      },
+      {
+        "role": "body",
+        "tv1080pPx": 21,
+        "weight": 400,
+        "desktopPt": 14,
+        "mobilePtSp": 16,
+        "cPrefix": "NV_TXT_BODY",
+        "mobileLibToken": "$m-txt-body-*",
+        "usage": "Sinopse e descrições corridas"
+      },
+      {
+        "role": "label-s",
+        "tv1080pPx": 18,
+        "weight": 700,
+        "desktopPt": 13,
+        "mobilePtSp": 13,
+        "cPrefix": "NV_TXT_LABEL_S",
+        "mobileLibToken": null,
+        "usage": "Aba pequena, kicker forte, dica de tecla"
+      },
+      {
+        "role": "caption",
+        "tv1080pPx": 16,
+        "weight": 500,
+        "desktopPt": 13,
+        "mobilePtSp": 13,
+        "cPrefix": "NV_TXT_CAPTION",
+        "mobileLibToken": "$m-txt-caption-*",
+        "usage": "Metadados, anos, rótulos auxiliares"
+      },
+      {
+        "role": "caption-strong",
+        "tv1080pPx": 16,
+        "weight": 600,
+        "desktopPt": 13,
+        "mobilePtSp": 13,
+        "cPrefix": "NV_TXT_CAPTION_STRONG",
+        "mobileLibToken": null,
+        "usage": "Metadado forte (canal, episódio, código)"
+      },
+      {
+        "role": "min",
+        "tv1080pPx": 14,
+        "weight": 700,
+        "desktopPt": 11,
+        "mobilePtSp": 11,
+        "cPrefix": "NV_TXT_MIN",
+        "mobileLibToken": "$m-txt-min-*",
+        "usage": "Piso absoluto em TV 10-foot (selos, badges, kickers)"
+      }
+    ],
+    "scalePolicy": {
+      "decision": "P2-2 (aprovado 2026-12-30)",
+      "tvRoles": 15,
+      "mobileRoles": 8,
+      "sketchSync": "atualizar estilos InterDisplay do Sketch para espelhar TOKENS-CANONICOS.json"
+    }
+  },
+  "radius": {
+    "unit": "px @ 1080p (1:1 pt em tvOS 1080p; proporcional em Desktop/Mobile/720p)",
+    "scale": {
+      "badge": {
+        "px": 8,
+        "cMacro": "NV_R_BADGE",
+        "usage": "Selos, tags, dicas de tecla"
+      },
+      "compact": {
+        "px": 12,
+        "cMacro": "NV_R_COMPACT",
+        "usage": "Controles compactos"
+      },
+      "card": {
+        "px": 16,
+        "cMacro": "NV_R_CARD",
+        "usage": "Cards de episódio, linhas de ajustes"
+      },
+      "tile": {
+        "px": 20,
+        "cMacro": "NV_R_TILE",
+        "usage": "Pôsteres de grade, teclas OSK, destaques"
+      },
+      "rail-poster": {
+        "px": 22,
+        "cMacro": null,
+        "usage": "Rail Poster 212x322 (Fwsz8 / W8WPww)"
+      },
+      "container": {
+        "px": 24,
+        "cMacro": "NV_R_CONTAINER",
+        "usage": "Faixas e contêineres médios"
+      },
+      "panel": {
+        "px": 28,
+        "cMacro": "NV_R_PANEL",
+        "usage": "Chips 56 px, painéis compactos, portas"
+      },
+      "island-modal": {
+        "px": 30,
+        "cMacro": "NV_R_ISLAND_MODAL",
+        "usage": "Botões de 60 px e modais intermediários"
+      },
+      "panel-lg": {
+        "px": 32,
+        "cMacro": "NV_R_PANEL_LG",
+        "usage": "Glass Panel, Context Menu, Sidebar aberta"
+      },
+      "island": {
+        "px": 36,
+        "cMacro": "NV_R_ISLAND",
+        "usage": "Glass Island, Glass Modal, Folhas da Ilha, Colunas"
+      },
+      "pill": {
+        "px": 999,
+        "cMacro": "NV_R_PILL",
+        "usage": "Cápsula / pílula completa (metade exata da altura)"
+      }
+    }
+  },
+  "spacing": {
+    "unit": "px @ 1080p",
+    "scale": {
+      "icon-label": {
+        "px": 4,
+        "cMacro": "NV_SP_ICON_LABEL",
+        "usage": "Vão ícone ↔ rótulo compacto"
+      },
+      "in-badge": {
+        "px": 8,
+        "cMacro": "NV_SP_IN_BADGE",
+        "usage": "Padding interno de selos/badges"
+      },
+      "buttons": {
+        "px": 12,
+        "cMacro": "NV_SP_BUTTONS",
+        "usage": "Vão entre botões adjacentes"
+      },
+      "items": {
+        "px": 16,
+        "cMacro": "NV_SP_ITEMS",
+        "usage": "Vão entre itens de lista/fileira"
+      },
+      "blocks": {
+        "px": 24,
+        "cMacro": "NV_SP_BLOCKS",
+        "usage": "Vão entre blocos e seções"
+      },
+      "columns": {
+        "px": 40,
+        "cMacro": "NV_SP_COLUMNS",
+        "usage": "Vão entre colunas principais"
+      },
+      "tv-safe": {
+        "px": 48,
+        "cMacro": "NV_SP_TV_SAFE",
+        "usage": "Margem segura mínima 10-foot em 1080p"
+      }
+    },
+    "screenMargins": {
+      "decision": "P2-1 (aprovado 2026-12-30)",
+      "tvSafeAreaMinPx": 48,
+      "tvEditorialMarginStandardPx": 96,
+      "homeExistingContentPadPx": 120,
+      "layoutHLegacyHigPx": {
+        "x": 80,
+        "y": 60
+      }
+    },
+    "paginaCorridaGeometry": {
+      "marginX": 96,
+      "rightEdgeX": 1824,
+      "contentWidth": 1728,
+      "topLogo": {
+        "maxAreaPx2": 11000,
+        "maxBoxPx": [
+          280,
+          72
+        ],
+        "x": 96,
+        "centerY": 63
+      },
+      "progressRing": {
+        "diameterPx": 168,
+        "strokePx": 9,
+        "outerPlateDiameterPx": 196
+      },
+      "contextMenuCinemaBWidthPx": 400,
+      "source": "src/corrida.inc + src/corrida_telas.inc + docs/pagina-corrida.md (29/12/2026)"
+    }
+  },
+  "materialsAndElevation": {
+    "blur": {
+      "surfacePx": 40,
+      "surfaceCMacro": "NV_BLUR_SURFACE",
+      "capsulePx": 32,
+      "capsuleCMacro": "NV_BLUR_CAPSULE",
+      "backdropOnlyRule": "docs/fosco-nova.md (NV_VIDRO_SO_FUNDO=1): vidro captura apenas a camada de fundo (vidFundo) quando ela muda; 0 capturas/quadro durante rolagem."
+    },
+    "shadows": {
+      "island-glass": {
+        "offsetY": 6,
+        "blur": 18,
+        "color": "#00000040",
+        "usage": "Ilha, Folha e Pergunta em Vidro"
+      },
+      "island-solid": {
+        "offsetY": 6,
+        "blur": 18,
+        "color": "#00000059",
+        "usage": "Ilha, Folha e Pergunta em Sólido"
+      },
+      "cta-focus": {
+        "offsetY": 6,
+        "blur": 22,
+        "color": "#0000004A",
+        "usage": "Botão focado (exceto Ajustes A2)"
+      },
+      "focus-lift": {
+        "offsetY": 14,
+        "blur": 30,
+        "color": "#0000006B",
+        "usage": "Item elevado no foco (Movimento Nuvio; proibido em Ajustes A2)"
+      },
+      "glass-panel": {
+        "offsetY": 12,
+        "blur": 32,
+        "color": "#00000066",
+        "usage": "Glass Panel flutuante"
+      },
+      "glass-modal": {
+        "offsetY": 14,
+        "blur": 40,
+        "color": "#0000005C",
+        "usage": "Glass Modal"
+      },
+      "context-menu": {
+        "offsetY": 24,
+        "blur": 60,
+        "color": "#00000080",
+        "usage": "Menu contextual"
+      },
+      "capsule-focus": {
+        "offsetY": 10,
+        "blur": 30,
+        "color": "#000000AA",
+        "usage": "Cápsula da ilha em foco"
+      }
+    },
+    "nvMaterialTable": [
+      {
+        "cEnum": "NV_MAT_CHROME",
+        "name": "chrome",
+        "glassToken": "$glass-island",
+        "glassRgba": "#0E0F12CC",
+        "density": 0.8,
+        "blurPx": 32,
+        "glassBorder": null,
+        "solidToken": "$solid-info",
+        "solidRgba": "#1B1C21FF",
+        "solidBorder": null
+      },
+      {
+        "cEnum": "NV_MAT_ILHA",
+        "name": "ilha",
+        "glassToken": "$glass-island",
+        "glassRgba": "#0E0F12CC",
+        "density": 0.8,
+        "blurPx": 32,
+        "glassBorder": null,
+        "solidToken": "$island-solid-fill",
+        "solidRgba": "#16181DFF",
+        "solidBorder": null
+      },
+      {
+        "cEnum": "NV_MAT_MODAL",
+        "name": "modal",
+        "glassToken": "$glass-modal",
+        "glassRgba": "#0E0F12DB",
+        "density": 0.86,
+        "blurPx": 40,
+        "glassBorder": null,
+        "solidToken": "$island-solid-fill-modal",
+        "solidRgba": "#16181DF2",
+        "solidBorder": null
+      },
+      {
+        "cEnum": "NV_MAT_PAINEL",
+        "name": "painel",
+        "glassToken": "$glass-island",
+        "glassRgba": "#0E0F12CC",
+        "density": 0.8,
+        "blurPx": 40,
+        "glassBorder": null,
+        "solidToken": "$solid-info",
+        "solidRgba": "#1B1C21FF",
+        "solidBorder": null
+      },
+      {
+        "cEnum": "NV_MAT_CHIP",
+        "name": "chip",
+        "glassToken": "$glass-chip",
+        "glassRgba": "#FFFFFF14",
+        "density": 0.08,
+        "blurPx": 32,
+        "glassBorder": "$stroke-soft",
+        "solidToken": "$solid-chip",
+        "solidRgba": "#24262CFF",
+        "solidBorder": "$stroke-soft"
+      },
+      {
+        "cEnum": "NV_MAT_BOTAO",
+        "name": "botao",
+        "glassToken": "$glass-chip",
+        "glassRgba": "#FFFFFF14",
+        "density": 0.08,
+        "blurPx": 32,
+        "glassBorder": "$stroke-soft",
+        "solidToken": "$solid-chip",
+        "solidRgba": "#24262CFF",
+        "solidBorder": "$stroke-soft"
+      }
+    ],
+    "gpuProfiles": {
+      "d04BinaryModel": [
+        "Completo ($glass-* + blur + recuo)",
+        "Leve ($solid-* sem FBO/blur, anel estático)"
+      ],
+      "runtimeLadderGpunivelH": [
+        {
+          "rung": 0,
+          "description": "Vidro completo, 2 passadas de blur Kawase, orçamento completo"
+        },
+        {
+          "rung": 1,
+          "description": "1 passada de blur Kawase (ainda fosco)"
+        },
+        {
+          "rung": 2,
+          "description": "Desfoque fosco desligado (foscoVetado persistido por 20 arranques após ganho >=10% e >=3 FPS)"
+        },
+        {
+          "rung": 3,
+          "description": "Orçamento leve GFX (dither Bayer barato, sem realces decorativos; movimento continua)"
+        },
+        {
+          "rung": 4,
+          "description": "Vidro desligado (fallback $solid-* completo)"
+        }
+      ],
+      "manualPreferences": [
+        "0 Automático",
+        "1 Completo",
+        "2 Leve",
+        "3 Mínimo (manual-only)"
+      ],
+      "officialPolicy": {
+        "decision": "P1-5 A (aprovado 2026-12-30)",
+        "userFacingOptions": [
+          "Automático",
+          "Completo",
+          "Leve",
+          "Mínimo"
+        ],
+        "automaticInternalLadder": "5 degraus (0..4) de src/gpunivel.h",
+        "resolution720p": "independente e manual-only",
+        "lowGpuTargets": "VIDAA e Roku mapeiam diretamente para Leve / Sólido sem blur em tempo real"
+      }
+    }
+  },
+  "focusAndInteraction": {
+    "contrastRequirements": {
+      "textOnFocusOrAccentMinRatio": 4.5,
+      "focusIndicatorMinRatio": 3.0
+    },
+    "styles": {
+      "claroDefault": {
+        "surfaceGradient": [
+          "#FFFFFFFF",
+          "#ECEEF2FF"
+        ],
+        "ctaFocusBase": "#F4F5F7FF",
+        "ink": "#0B0C0EFF",
+        "secondaryInkAlpha": 0.72,
+        "contour": "none",
+        "shadow": "0 12 30 #0000006B (suprimida em Ajustes por decisão A2)"
+      },
+      "discreto": {
+        "surface": "inalterada em relação ao repouso (vidro branco 17% em botões de folha/teclas)",
+        "ink": "#FFFFFFFF",
+        "scaleMax": 1.06,
+        "expandMaxPxPerSide": 16,
+        "dimSiblingRowsAlpha": 0.7,
+        "dimSiblingCardsAlpha": 0.52,
+        "contour": "none"
+      },
+      "d02PosterRing": {
+        "scale": 1.06,
+        "ringWidthPx": 3,
+        "ringColor": "uAcento (padrão $accent #D93FB5)",
+        "cMacros": [
+          "NV_FOCUS_SCALE",
+          "NV_FOCUS_RING_W"
+        ],
+        "note": "Vigente em D02 e adotado no M1 de tvOS/Roku; em conflito com 'sem contorno' de FOCO.md/Fluxo 04/08 — ver DECISOES-ABERTAS.md",
+        "status": "substituido_em_2026-12-30 (P0-2 A; migrar tvOS e Roku no M2)"
+      },
+      "desktopHover": {
+        "cardScale": 1.025,
+        "contour": "none",
+        "rowFill": "$glass-row-focus",
+        "keyboardFocus": "anel fino de acento distinto do destino ativo"
+      }
+    },
+    "holdOkThresholdMs": {
+      "decision": "P1-1 A (aprovado 2026-12-30)",
+      "canonicalMs": 700,
+      "progressiveFeedbackStartMs": 180,
+      "cMacroTarget": "NV_HOLD_OK_MS == NV_HOLD_MS == 700",
+      "legacyValuesToUpdate": {
+        "nvTokensHOldMs": 520,
+        "dockD208OldMs": 450
+      },
+      "needsDecision": false
+    },
+    "canonicalPolicy": {
+      "decision": "P0-2 A + P0-3 A + P1-1 A + P2-4 (aprovado 2026-12-30)",
+      "tvDefaultStyle": "claro",
+      "tvAlternateStyle": "discreto",
+      "coloredContour": "proibido (substitui D02 anel 3 px nas TVs, incluindo tvOS M2, VIDAA e Roku FHD)",
+      "titlePageActionButtons": "material Acetinado OKLCH (src/acetinado.h) na cor do título/perfil",
+      "posterFocus": {
+        "scaleRange": [
+          1.08,
+          1.1
+        ],
+        "contour": "none",
+        "dimSiblings": true
+      },
+      "personFocus": {
+        "style": "pilula_branca_unificada",
+        "scale": 1.15
+      },
+      "ajustesFocusShadow": "suprimida (decisao A2)",
+      "roku720pFallback": "placa clara ou borda simples sem sombra cara"
+    },
+    "buttonHeights": {
+      "decision": "P0-3 A (aprovado 2026-12-30)",
+      "acaoPx": 56,
+      "finoPx": 44,
+      "magicRemoteMinHitTargetPx": 56,
+      "legacyToMigrate": {
+        "botoesHPrimaryPx": 72,
+        "designMd08DecPx": 60,
+        "fluxo10RoomPx": 64
+      }
+    }
+  },
+  "motion": {
+    "source": "src/motion_nuvio.h + docs/motion/README.md",
+    "fiveRules": [
+      "1. O objeto se move, o destaque não viaja.",
+      "2. Sair é duas vezes mais rápido que chegar.",
+      "3. Tudo parte de onde está (molas contínuas, entrada nunca bloqueada salvo 130 ms do toque).",
+      "4. Cada coisa nasce da sua origem (folhas/avisos nascem da Ilha e voltam para ela).",
+      "5. Repique só onde há contato (foco, toque, confirmação; texto, folha e página não repicam)."
+    ],
+    "springs": {
+      "chegar": {
+        "cMacro": "NV_MV_CHEGAR",
+        "w": 15.0,
+        "z": 1.0,
+        "halfMs": 112,
+        "settleMs": 442,
+        "use": "Entrada em cascata de tela/folha/fileira"
+      },
+      "sair": {
+        "cMacro": "NV_MV_SAIR",
+        "w": 30.0,
+        "z": 1.0,
+        "halfMs": 56,
+        "settleMs": 221,
+        "use": "Saída conjunta sem atraso"
+      },
+      "foco": {
+        "cMacro": "NV_MV_FOCO",
+        "w": 22.0,
+        "z": 0.72,
+        "halfMs": 66,
+        "settleMs": 300,
+        "use": "Subir ao receber foco"
+      },
+      "desfoco": {
+        "cMacro": "NV_MV_DESFOCO",
+        "w": 22.0,
+        "z": 1.0,
+        "halfMs": 77,
+        "settleMs": 301,
+        "use": "Retorno sem repique ao perder foco"
+      },
+      "toque": {
+        "cMacro": "NV_MV_TOQUE",
+        "w": 26.0,
+        "z": 0.5,
+        "halfMs": 50,
+        "settleMs": 337,
+        "use": "Afundar no OK (parte de 0.93; ação aos 130 ms)"
+      },
+      "vizinho": {
+        "cMacro": "NV_MV_VIZINHO",
+        "w": 20.0,
+        "z": 0.9,
+        "halfMs": 80,
+        "settleMs": 260,
+        "use": "Vizinhos abrem espaço (5–8 px)"
+      },
+      "limite": {
+        "cMacro": "NV_MV_LIMITE",
+        "w": 20.0,
+        "z": 0.86,
+        "halfMs": 78,
+        "settleMs": 229,
+        "use": "Resistência elástica no limite (impulso 190 px/s)"
+      },
+      "ilha-l": {
+        "cMacro": "NV_MV_ILHA_L",
+        "w": 16.0,
+        "z": 0.84,
+        "halfMs": 97,
+        "settleMs": 286,
+        "use": "Largura da Ilha crescendo"
+      },
+      "ilha-a": {
+        "cMacro": "NV_MV_ILHA_A",
+        "w": 16.0,
+        "z": 0.86,
+        "halfMs": 97,
+        "settleMs": 286,
+        "use": "Altura da Ilha crescendo"
+      },
+      "texto": {
+        "cMacro": "NV_MV_TEXTO",
+        "w": 18.0,
+        "z": 1.0,
+        "halfMs": 94,
+        "settleMs": 368,
+        "use": "Troca de rótulo/estado no lugar (velho sai w=26)"
+      },
+      "recuo": {
+        "cMacro": "NV_MV_RECUO",
+        "w": 13.0,
+        "z": 1.0,
+        "halfMs": 130,
+        "settleMs": 510,
+        "use": "Recuo da página atrás de folha (esc 0.965, alfa 0.5, blur 5)"
+      },
+      "lente": {
+        "cMacro": "NV_MV_LENTE",
+        "w": 3.6,
+        "z": 1.0,
+        "halfMs": 467,
+        "settleMs": 1843,
+        "use": "Puxar foco no início de filme (blur 34→0)"
+      },
+      "voo": {
+        "cMacro": "NV_MV_VOO",
+        "w": 10.0,
+        "z": 0.9,
+        "halfMs": 159,
+        "settleMs": 512,
+        "use": "Voo de texto/cartaz em x e y separados"
+      },
+      "selo": {
+        "cMacro": "NV_MV_SELO",
+        "w": 18.0,
+        "z": 0.55,
+        "halfMs": 74,
+        "settleMs": 478,
+        "use": "Confirmação (selo 0→1, onda 1→1.55)"
+      },
+      "rotulo": {
+        "cMacro": null,
+        "w": 18.0,
+        "z": 0.9,
+        "halfMs": 89,
+        "settleMs": 284,
+        "use": "Abrir rótulo em barra curta (>45% da largura)"
+      }
+    },
+    "constants": {
+      "cascataMs": 34,
+      "cascataMaxItems": 8,
+      "enterDyPx": 16,
+      "exitDyPx": -8,
+      "enterScale": 0.965,
+      "focusScaleButton": 1.06,
+      "focusScaleCircle": 1.1,
+      "focusScaleFace": 1.15,
+      "focusScaleEmoji": 1.3,
+      "focusLiftPx": 2.5,
+      "focusDirectionalOffsetPx": 9,
+      "siblingPushPx": 5,
+      "pressScale": 0.93,
+      "pressTriggerMs": 130,
+      "boundaryImpulsePxPerSec": 190,
+      "sheenSweepMs": 900,
+      "exitMsLegacyToken": 180,
+      "reducedMotionFadeMs": 120,
+      "skeletonDelayMs": 200
+    },
+    "reducedMotion": {
+      "positionScaleBlur": "imediato ao destino no 1º quadro",
+      "opacityTransitionMs": 120,
+      "decorativeMotion": "desligado (brilho, onda, emoji, shimmer, Seda parada com still=1)"
+    },
+    "frameBudgetTvMs": {
+      "p95Max": 16.7,
+      "p99Max": 33.3,
+      "hardCap": 50.0
+    },
+    "promotionPolicy": {
+      "decision": "P2-3 (aprovado 2026-12-30)",
+      "canonicalEngine": "src/motion_nuvio.h (15/16 curvas com amortecimento z)",
+      "rolloutGate": "promover como tabela única gerada de TOKENS-CANONICOS.json após medição p95<=16.7ms na C9 e na TCL; aposentar NV_MOTION_GLIDE_W e NV_MOTION_FOCUS_K"
+    }
+  },
+  "platforms": {
+    "tvBase": {
+      "lg_webos": {
+        "canvas": "1920x1080 (4K opcional via gpun_alvo_1080)",
+        "material": "GL Vidro backdrop-only + escada gpunivel.h",
+        "input": "D-pad + Magic Remote (alvo >=56 px) + teclas coloridas opcionais"
+      },
+      "samsung_tpk": {
+        "canvas": "1920x1080 (.tpk nativo NV_TPK / NV_TPK40; WGT descontinuado)",
+        "material": "GL Vidro backdrop-only + escada gpunivel.h (Mali Tizen 5+)",
+        "input": "D-pad + OK + Back + atalhos opcionais"
+      },
+      "android_tv": {
+        "canvas": "1920x1080 (NuvioActivity modo TV=0, LANDSCAPE)",
+        "material": "GL Vidro backdrop-only + escada gpunivel.h",
+        "input": "D-pad + OK + Back + Media3 sob SDL"
+      }
+    },
+    "sevenFronts": {
+      "windows_desktop": {
+        "guard": "_WIN32 + NV_DESKTOP_UI",
+        "baseWindowPt": [
+          1280,
+          800
+        ],
+        "breakpointPt": 1000,
+        "dpi": [
+          "100%",
+          "125%",
+          "150%"
+        ],
+        "material": "DWM Mica/SystemBackdrop (Win11) + GL glass/NV_C_SOLID_INFO (Win10)",
+        "sidebarW": 336,
+        "toolbarH": 84,
+        "clockIslandPolicy": "P2-4: omitir cápsula fixa de relógio (SO já exibe relógio); manter apenas toasts/avisos discretos"
+      },
+      "macos_desktop": {
+        "guard": "__APPLE__ + NV_DESKTOP_UI",
+        "baseWindowPt": [
+          1280,
+          800
+        ],
+        "breakpointPt": 1000,
+        "dpi": [
+          "1x",
+          "2x"
+        ],
+        "material": "NSGlassEffectView (macOS 26+) / NSVisualEffectView Sidebar+BehindWindow",
+        "sidebarRowPt": {
+          "icon": 18,
+          "iconCol": 24,
+          "label": 15,
+          "rowH": 35
+        },
+        "clockIslandPolicy": "P2-4: omitir cápsula fixa de relógio (SO já exibe relógio); manter apenas toasts/avisos discretos"
+      },
+      "ios_21": {
+        "guard": "NV_IOS + NV_TOUCH_UI",
+        "viewportsPt": {
+          "iphone17": [
+            402,
+            874
+          ],
+          "duoClosed": [
+            466,
+            678
+          ],
+          "duoOpen": [
+            951,
+            669
+          ],
+          "duoFoldX": 475.5
+        },
+        "material": "UIKit Liquid Glass (UITabBarController vertical/compacta) + GL canvas com safe-area insets",
+        "detailCtaAndFoldablePolicy": "P1-4 A: retrato CTA Acetinado/cor da arte; Duo aberto CTA branco #F4F5F7 ou Acetinado + layout 2 colunas (arte à esquerda, Fontes/folha à direita)"
+      },
+      "android_mobile": {
+        "guard": "NV_ANDROID + NV_TOUCH_UI (modo Mobile=1)",
+        "viewports": "lado curto virtual 1080, retrato e paisagem (FULL_USER; player SENSOR_LANDSCAPE)",
+        "touchTargetMinDp": 48,
+        "barReserveDp": 72,
+        "material": "GL backdrop-only (Completo) / $solid-* (Leve) + WindowInsets edge-to-edge",
+        "foldableM2Policy": "P1-4 A: adotar layout 2 colunas (estilo Duo) em dobrável aberto e tablet paisagem no M2"
+      },
+      "tvos": {
+        "guard": "NV_TVOS (alvo SwiftUI independente em tvos/)",
+        "canvasPt": [
+          1920,
+          1080
+        ],
+        "safeAreaPt": 48,
+        "material": "Liquid Glass tvOS 26+ / material escuro; Reduzir Transparência -> NV_C_GLASS_SOLID",
+        "input": "Siri Remote via Focus Engine (1 foco por vez)",
+        "focusM2Policy": "P0-2 A: migrar do anel D02 do M1 para Claro/Discreto sem contorno no M2"
+      },
+      "vidaa": {
+        "guard": "__EMSCRIPTEN__ (tools/vidaa-*)",
+        "canvas": "1920x1080",
+        "material": "WebGL leve com fallback automático $solid-*",
+        "input": "Setas, OK, Back (keyCode 8 e 461), Play/Pause",
+        "boot": "MT SharedArrayBuffer com fallback automático ST"
+      },
+      "roku": {
+        "guard": "roku/ (100% isolado, zero C, BrightScript/SceneGraph)",
+        "resolutions": [
+          "1280x720 (HD)",
+          "1920x1080 (FHD)"
+        ],
+        "material": "Superfícies $solid-* translúcidas (#0E0F12E6 / #15161A), zero blur em tempo real",
+        "input": "D-pad + OK + Back, restauração de foco obrigatória",
+        "islandM2Policy": "P2-4: incluir cápsula leve de aviso no canto superior direito no M2; foco P0-2 A (fallback simples em 720p)"
+      }
+    }
+  },
+  "targetDerivation": {
+    "c_nv_tokens_h": {
+      "naming": "kebab-case -> NV_<UPPER_SNAKE> (cores: NV_C_<UPPER_SNAKE>)",
+      "colorFormat": "0xRRGGBBAAu",
+      "generator": "tools/tokens/gen-nv-tokens.py (filtra familia pessego rejeitada)"
+    },
+    "swift_apple": {
+      "naming": "kebab-case -> lowerCamelCase em enum NuvioTokens (ou import direto de src/nv_tokens.h via bridging header no tvOS)",
+      "colorFormat": "Color(rgba: UInt32) / UIColor / NSColor sRGB com fallback Dynamic Color no macOS Aqua",
+      "typography": "Font.custom(\"Inter\", size: ..., relativeTo: ...)"
+    },
+    "android_kotlin_compose": {
+      "naming": "kebab-case -> PascalCase em object NuvioTokens",
+      "colorFormat": "Color(0xAARRGGBB) (atenção: Android usa ARGB, inverter AA de RGBA!)",
+      "units": "sp para texto, dp para raios/espaçamentos/alvos >=48.dp"
+    },
+    "roku_brightscript": {
+      "file": "roku/source/NuvioTokens.brs",
+      "colorFormat": "\"0xRRGGBBAA\" (string SceneGraph compatível 1:1 com RGBA)",
+      "resolutionScaling": "valores FHD (1080p) * 2/3 para HD (720p), respeitando piso 10 px em 720p"
+    },
+    "vidaa_css_webgl": {
+      "cssVars": "--nv-<kebab-case>: #RRGGBBAA; --nv-r-<name>: <px>px;",
+      "webgl": "compila src/nv_tokens.h diretamente via Emscripten"
+    },
+    "windows_win32_dwm": {
+      "glCore": "compila src/nv_tokens.h diretamente via MinGW-w64",
+      "win32Colorref": "RGB(r,g,b) (0x00BBGGRR) para DWMWA_CAPTION_COLOR / DWMWA_USE_IMMERSIVE_DARK_MODE / DWMSBT_MAINWINDOW"
+    }
+  },
+  "tokenSyncAudit": {
+    "counts": {
+      "componentes2LibPenTotal": 432,
+      "pencilVarsJsonTotal": 850,
+      "nvTokensHDefines": 846,
+      "nvTokensHMaterialSpecs": 6,
+      "onlyInLibPenActive": 92,
+      "onlyInPencilVarsJsonActive": 510,
+      "divergentValuesExclAlphaNotation": 17,
+      "rejectedLegacyTokensStillInRawFilesCount": 3
+    },
+    "onlyInComponentes2LibPen": [
+      "button-hover-sheen",
+      "cta-focus-base",
+      "flow00-hero-scrim",
+      "flow00-hero-scrim-2",
+      "flow00-hero-scrim-3",
+      "glass-fg-8",
+      "glass-fg-status",
+      "glass-island-tint",
+      "glass-medal-tint",
+      "glass-sense-bar-tint",
+      "glass-sheen",
+      "glass-sheen-cool",
+      "light-bg",
+      "light-chip",
+      "light-crit",
+      "light-divider",
+      "light-fg",
+      "light-fg-60",
+      "light-fg-66",
+      "light-fg-80",
+      "light-field",
+      "light-glass",
+      "light-ok",
+      "light-row-focus",
+      "light-seg",
+      "light-seg-on",
+      "light-solid",
+      "light-veu",
+      "light-warn",
+      "m-txt-body-l-size",
+      "m-txt-body-l-weight",
+      "m-txt-body-size",
+      "m-txt-body-weight",
+      "m-txt-caption-size",
+      "m-txt-caption-weight",
+      "m-txt-display-size",
+      "m-txt-display-weight",
+      "m-txt-hero-size",
+      "m-txt-hero-weight",
+      "m-txt-metric-size",
+      "m-txt-metric-weight",
+      "m-txt-min-size",
+      "m-txt-min-weight",
+      "m-txt-title-size",
+      "m-txt-title-weight",
+      "marca-aiostreams",
+      "marca-alldebrid",
+      "marca-emby",
+      "marca-imdb",
+      "marca-jellyfin",
+      "marca-letterboxd",
+      "marca-mdblist",
+      "marca-metacritic",
+      "marca-plex",
+      "marca-premiumize",
+      "marca-real-debrid",
+      "marca-rotten-tomatoes",
+      "marca-simkl",
+      "marca-tmdb",
+      "marca-torbox",
+      "marca-trakt",
+      "player-bar-buffer",
+      "player-bar-chapter",
+      "player-bar-progress-high",
+      "player-bar-progress-low",
+      "player-head-gem-shade",
+      "sense-bar-periwinkle",
+      "sense-bar-rim",
+      "sense-bar-rose",
+      "sense-bar-violet",
+      "sense-blue-bright",
+      "sense-glow-focus",
+      "sense-glow-orb",
+      "sense-orb-core",
+      "sense-orb-periwinkle",
+      "sense-orb-rose",
+      "sense-orb-violet",
+      "shadow-cta-focus",
+      "shadow-island-glass",
+      "shadow-island-solid",
+      "solid-island-base",
+      "solid-medal-base",
+      "solid-sense-bar-base",
+      "solid-sheen",
+      "solid-surface-shade",
+      "status-warn",
+      "status-warn-core",
+      "status-warn-glow",
+      "trakt-timer-fill",
+      "txt-body-l-selected-weight",
+      "veu-borda-55",
+      "veu-borda-85"
+    ],
+    "divergentValues": [
+      {
+        "token": "$ac-ambar",
+        "lib_value": "#B85A09FF",
+        "pencil_vars_json_value": "#FFA726FF"
+      },
+      {
+        "token": "$ac-azul-artico",
+        "lib_value": "#88E0F6FF",
+        "pencil_vars_json_value": "#4DE3FFFF"
+      },
+      {
+        "token": "$ac-branco",
+        "lib_value": "#F4F2EEFF",
+        "pencil_vars_json_value": "#FFFFFFFF"
+      },
+      {
+        "token": "$ac-carmesim",
+        "lib_value": "#D53B45FF",
+        "pencil_vars_json_value": "#FF5252FF"
+      },
+      {
+        "token": "$ac-dourado",
+        "lib_value": "#F2CD64FF",
+        "pencil_vars_json_value": "#FFD45CFF"
+      },
+      {
+        "token": "$ac-esmeralda",
+        "lib_value": "#218649FF",
+        "pencil_vars_json_value": "#66BB6AFF"
+      },
+      {
+        "token": "$ac-grafite",
+        "lib_value": "#A6ABB2FF",
+        "pencil_vars_json_value": "#F3F5F7FF"
+      },
+      {
+        "token": "$ac-jade",
+        "lib_value": "#83E5BCFF",
+        "pencil_vars_json_value": "#7BF08DFF"
+      },
+      {
+        "token": "$ac-oceano",
+        "lib_value": "#1276CEFF",
+        "pencil_vars_json_value": "#42A5F5FF"
+      },
+      {
+        "token": "$ac-oceano-22",
+        "lib_value": "#1276CE38",
+        "pencil_vars_json_value": "#42A5F538"
+      },
+      {
+        "token": "$ac-oceano-35",
+        "lib_value": "#1276CE59",
+        "pencil_vars_json_value": "#42A5F559"
+      },
+      {
+        "token": "$ac-ouro-rose",
+        "lib_value": "#F1BDABFF",
+        "pencil_vars_json_value": "#FFB37AFF"
+      },
+      {
+        "token": "$ac-rosa",
+        "lib_value": "#C93C87FF",
+        "pencil_vars_json_value": "#EC407AFF"
+      },
+      {
+        "token": "$ac-violeta",
+        "lib_value": "#9B54C8FF",
+        "pencil_vars_json_value": "#AB47BCFF"
+      },
+      {
+        "token": "$glass-solid",
+        "lib_value": "#1F2127FF",
+        "pencil_vars_json_value": "#15161AFF"
+      },
+      {
+        "token": "$solid-key",
+        "lib_value": "#2D2F36FF",
+        "pencil_vars_json_value": "#202127FF"
+      },
+      {
+        "token": "$solid-seg",
+        "lib_value": "#272930FF",
+        "pencil_vars_json_value": "#1D1E23FF"
+      }
+    ],
+    "onlyInPencilVarsJsonSummaryByPrefix": {
+      "home21": 221,
+      "flow00": 100,
+      "aj": 59,
+      "sense": 30,
+      "av": 29,
+      "p8": 28,
+      "biblio": 7,
+      "motion": 5,
+      "pn": 5,
+      "calibra": 3,
+      "foco": 3,
+      "focus": 3,
+      "solid": 2,
+      "trilho": 2,
+      "reaction": 1,
+      "corrida": 12
+    }
+  }
+}
