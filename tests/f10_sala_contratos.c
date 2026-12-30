@@ -1552,6 +1552,7 @@ static void reset_logs(void) {
 
 #include "../src/streams.c"
 #include "f10_farol_stub.h"
+#include "f10_streams_stub.h"
 #undef streamfit_agora_ms
 
 /* Implementa os weak hooks de src/streams.c para validar o caminho weak (sem stream_folha_sala_h)! */
@@ -1987,6 +1988,7 @@ static void test_l13_streams_m1d_e_weak_hooks(void) {
 }
 
 int main(void) {
+  test_f10_orientacao_vazia();
   test_l13_streams_m1d_e_weak_hooks();
   puts("ALL PASS: f10_sala_contratos (streams.c L-13 M1d)");
   return 0;

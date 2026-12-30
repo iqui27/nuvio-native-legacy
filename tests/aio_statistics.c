@@ -6,7 +6,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+// Uma chave de mesmo nome nos metadados não pode esconder nem criar uma fonte.
+static void listaDaRaiz(void) {
+  Stream *lista = NULL;
+  const char *json = "  {\"metadata\":{\"streams\":[]},\"streams\":[{\"url\":\"https://media.test/real\"}]}";
+  assert(stream_extrair(json, "AIOStreams", &lista) == 1);
+  assert(lista && !strcmp(lista[0].url, "https://media.test/real"));
+  free(lista);
+  json = "{\"metadata\":{\"streams\":[{\"url\":\"https://media.test/interna\"}]},\"streams\":[ \n ]}";
+  assert(stream_extrair(json, "Add-on", &lista) == 0 && !lista);
+  json = "[{\"streams\":[{\"url\":\"https://media.test/interna\"}]}]";
+  assert(stream_extrair(json, "Add-on", &lista) == 0 && !lista);
+}
+
 int main(void) {
+  listaDaRaiz();
   const char *mixed="{\"streams\":[{\"url\":\"https://media.test/v\"},{\"externalUrl\":\"https://project.test\",\"streamData\":{\"type\":\"statistic\"},\"name\":\"🟢 [Comet RD] Scrape Summary\",\"description\":\"✔ Status : SUCCESS\\n📦 Streams : 987\\n📋 Details : https://private.test/token\\n⏱️ Time : 117.00ms\\n\"},{\"url\":\"https://must-not-play.test/v\",\"externalUrl\":\"https://project.test\",\"streamData\":{\"type\":\"error\",\"addon\":\"Torrentio\",\"error\":{\"title\":\"Timeout\",\"description\":\"private-token\"}}}]}";
   AioSnapshot *s=calloc(1,sizeof *s); assert(s);
   aio_resultados(s,mixed);
