@@ -621,7 +621,7 @@ static void pvPagina(const PgPagina *p) {
   char b[240];
   int i, v = -1, trilha = !strcmp(p->t[0], "trilha"), desf;
   float ey, ew, ep;
-  if (!strcmp(p->t[0], "vitrine")) v = 0; else if (!strcmp(p->t[0], "fluxo")) v = 1;
+  if (!strcmp(p->t[0], "vitrine")) v = 0; else if (!strcmp(p->t[0], "orbita")) v = 1;
   pvImg(p->arte, (GfxRect){ 0, 0, PV_W, pvE->H }, 0, 1);
   pvVeu(0.38f, 0.45f, 0.45f, 0.97f);
   if (v >= 0) for (i = 0; i < 2; i++) pvPilula((GfxRect){ 30 + 142.0f * i, 26 + pvOy, 130, 48 }, CH[i], TXT_VOD_21S, i == v);

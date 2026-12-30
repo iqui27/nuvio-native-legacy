@@ -164,7 +164,7 @@ static const PgPagina PG_PAGINA[] = {
   /* 070 */ { AJ_DESCANSO_ESTILO, "Descanso", "A vitrine mostra a arte dos títulos quando a TV fica sem interação.",
     PV_FOTO2, 0, "dune-part-two-hero", { "Duna: Parte Dois", "2024|2 h 46 min|Ficção científica", "21:20" } },
   /* 071 */ { AJ_PAGINA_ESTILO, "Fluxo", "O destaque ocupa o início da página. Role para baixo para ver episódios, elenco e recomendações.",
-    PV_PAGINA, 0, "severance-hero", { "fluxo" } },
+    PV_PAGINA, 0, "severance-hero", { "orbita" } },
   /* 072 */ { AJ_PAGINA_ESTILO, "Abas", "Alterne entre episódios e elenco pelas abas sem perder o destaque.",
     PV_PAGINA, 0, "severance-hero", { "abas" } },
   /* 073 */ { AJ_PAGINA_ESTILO, "Palco", "Navegue por uma seção de cada vez, com mais espaço para o episódio escolhido.",
