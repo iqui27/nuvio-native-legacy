@@ -53,6 +53,7 @@ int p2p_ultimo_erro(void) { return 0; }
 int p2pmotor_e_url(const char *url) { return url && strstr(url, "/embedded/") != NULL; }
 int debrid_servico_disponivel(int s) { return !!(disponiveis & (1u << s)); }
 AddEstado addons_estado(void) { return estadoAddons; }
+int addons_busca_parcial(void) { return estadoAddons == ADD_BUSCANDO; }
 int debrid_resolver_servico_cache(int s, const char *hash, int arq,
                                  char *url, unsigned tam, int *fora) {
   assert(nPedidos < (int)(sizeof pedidos / sizeof pedidos[0]));
@@ -192,6 +193,23 @@ static void resetar(void) {
 }
 static int verificar(FonteFalhaSessao *s, unsigned ger, int *idx, int *serv, char *url) {
   return stream_falha_verificar(s, ger, -1, foiCancelado, NULL, idx, serv, url, 4096);
+}
+static void limiteDaPrevia(void) {
+  resetar();
+  FonteFalhaConfig c = cfg(1, 0, 2);
+  Stream *itens = calloc(65, sizeof *itens);
+  assert(itens);
+  for (int i = 0; i < 65; i++) itens[i] = fonte(&c, 0, "hash", i);
+  for (int n = 64; n <= 65; n++) {
+    stream_definir_lista(itens, n);
+    unsigned ger = stream_lista_geracao();
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&c, 1, 0);
+    assert(s && stream_falha_tem_proxima(s, ger));
+    assert(stream_falha_proxima_sem_perda(s, ger, 0) == (n == 64));
+    assert(!fontefalha_tentativas(s) && !nPedidos && !nHttp);
+    fontefalha_sessao_liberar(s);
+  }
+  free(itens);
 }
 static void ordemETotal(void) {
   resetar(); FonteFalhaConfig c = cfg(1, 1, 2);
@@ -566,7 +584,7 @@ static void ordemSemPrioridade(void) {
 }
 int main(int argc, char **argv) {
   assert(argc == 2 && "runner supplies an isolated preference directory");
-  ordemETotal(); identidadeEDedup(); missNaoExcluiOutroServico(); semTetosAntigos();
+  limiteDaPrevia(); ordemETotal(); identidadeEDedup(); missNaoExcluiOutroServico(); semTetosAntigos();
   limiteNativoIndependente(); decoderAprendido();
   cachePertenceAoServico(); hashCanonicoEAplicacaoSobreposta();
   geracaoECancelamento(); addonIndependente(); buscaParcial(); escolhaManual();
