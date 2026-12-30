@@ -53,11 +53,13 @@ done
 python3 -I tools/kit-21.py "$sam"
 ```
 
-Para produzir os cinco pacotes pendentes, use uma worktree limpa com a
-revisão aprovada e versão 2.1.0. O build completo também recompila Samsung
-em pasta própria. A montagem usa os sete originais. Confira o commit impresso
-contra a tag antes de distribuir. Se a integração tiver código posterior,
-o responsável precisa decidir a versão de destino antes de usar esses builds.
+Para produzir os cinco pacotes pendentes, use uma worktree limpa da tag
+anotada `v2.1.0`. O montador exige que a tag local resolva para
+`645b9231377cdf46f09b0d50586bc5815d203d11` e que o campo `commit` do relatório
+seja esse SHA completo. Se faltar a tag, execute `git fetch origin tag v2.1.0`.
+O build histórico também exige libass WASM (`NUVIO_ASS_ROOT` ou
+`tools/build-ass-wasm.sh` na worktree da tag). O kit usa os sete anexos Samsung
+originais. Execute o montador e o teste `bash tests/kit-21.sh` na integração.
 
 - Configure `NUVIO_PROPERTIES` com o caminho privado para as oito entradas de
   `tools/env.sh` — `NUVIO_SUPABASE_URL`, `NUVIO_SUPABASE_ANON_KEY`,
@@ -73,8 +75,11 @@ o responsável precisa decidir a versão de destino antes de usar esses builds.
 
 ```bash
 set -eu
-TMPDIR=/tmp bash tools/release.sh 2.1.0
-python3 -I tools/kit-21.py build/samsung-publicada-2.1.0 --montar build/release-2.1.0 build/kit-2.1.0
+src=../nuvio-v2.1.0
+# Só na primeira execução, em diretório novo
+git worktree add --detach "$src" 'refs/tags/v2.1.0^{commit}'
+(cd "$src" && TMPDIR=/tmp bash tools/release.sh 2.1.0)
+python3 -I tools/kit-21.py build/samsung-publicada-2.1.0 --montar "$src/build/release-2.1.0" build/kit-2.1.0
 (cd build/kit-2.1.0 && sha256sum -c SHA256SUMS)
 ```
 

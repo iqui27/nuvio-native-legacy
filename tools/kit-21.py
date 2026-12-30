@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release import ROOT, digest, expected_files, verify_sums
 
 VERSION = '2.1.0'
+RELEASE_COMMIT = '645b9231377cdf46f09b0d50586bc5815d203d11'
 SUMS = 'SHA256SUMS-samsung'
 # SHA-256 exibido pelo GitHub e tamanhos medidos em 30/12/2026.
 SAMSUNG_HASH = '07e9dc37e41315b6e0bc9ecaf92149abc3cd13de761f44fcfdd8a66eaed1591f'
@@ -43,7 +44,15 @@ def assemble(stage, samsung, build):
     report = json.loads((build / 'verification.json').read_text())
     if report['version'] != VERSION or report['dirty'] or report['ensaio']:
         raise ValueError('exigido build limpo de 2.1.0')
-    print('Commit LG/Android:', report['commit'])
+    tag = f'refs/tags/v{VERSION}'
+    commit = subprocess.check_output(
+        ['git', 'rev-parse', '--verify', tag + '^{commit}'], cwd=ROOT, text=True
+    ).strip()
+    if commit != RELEASE_COMMIT:
+        raise ValueError(f'{tag} diverge do commit publicado {RELEASE_COMMIT}')
+    if report.get('commit') != commit:
+        raise ValueError(f'commit LG/Android deve corresponder a v{VERSION} ({commit})')
+    print('Commit LG/Android:', commit)
     for name in SAMSUNG:
         shutil.copyfile(samsung / name, stage / name)
     check_samsung(stage)
