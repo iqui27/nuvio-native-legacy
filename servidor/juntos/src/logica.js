@@ -535,7 +535,7 @@ export class SalaLogica {
     // ignora o comando em vez de armar o inicio automatico de "proximo".
     if (op === "trocarTitulo" && (cx.papel !== "tv" || !eu.on ||
         m.seqBase !== r.seq || !Number.isInteger(m.pedido) || m.pedido < 1 || m.pedido > 2147483647 ||
-        typeof m.ep !== "string" || !/^tt\d{1,12}(?::\d{1,4}:[1-9]\d{0,4})?$/.test(m.ep) || m.ep === r.ep)) {
+        typeof m.ep !== "string" || !/^tt\d{1,10}(?::\d{1,4}:[1-9]\d{0,4})?$/.test(m.ep) || m.ep === r.ep)) {
       out.envios.push({ para: dest(cx), msg: { t: "recusado", k: "titulo" } });
       return;
     }

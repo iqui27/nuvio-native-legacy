@@ -340,7 +340,7 @@ void juntos_silenciar(const char *de) { (void)de; }
 int juntos_ao_alternar(int t) { (void)t; return 1; }
 int juntos_banner(void) { return 1; }
 int juntos_aguarda_fonte(void) { return fakeAguardaFonte; }
-void juntos_escolher_titulo(const char *id, int t, int e, const char *tit, const char *pos) { (void)id; (void)t; (void)e; (void)tit; (void)pos; }
+int juntos_escolher_titulo(const char *id, int t, int e, const char *tit, const char *pos) { (void)id; (void)t; (void)e; (void)tit; (void)pos; return 0; }
 
 const JsMembro *jsm_membro(const JsMotor *m, const char *id) {
   if (!m || !id) return NULL;
@@ -414,6 +414,7 @@ static void resetFixture(void) {
   fakeNAmigos = 2; fakeClock = 1000; txtBadAlpha = 0;
   memset(&fakeMotor, 0, sizeof fakeMotor);
   fakeMotor.temSala = 1;
+  fakeMotor.sala.trocaManual = 1;
   fakeMotor.conectado = 1;
   snprintf(fakeMotor.eu, sizeof fakeMotor.eu, "u-eu");
   snprintf(fakeMotor.sala.titulo, sizeof fakeMotor.sala.titulo, "Severance");

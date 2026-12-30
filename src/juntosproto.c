@@ -95,6 +95,8 @@ static void lerSala(const char *j, JsSala *s) {
   s->seq = js_int(j, NULL, "seq", 0);
   s->s = js_num(j, NULL, "s", 0);
   s->max = js_int(j, NULL, "max", 5);
+  s->trocaManual = js_int(j, NULL, "trocaManual", 0) == 1;
+  s->pedidoTitulo = js_int(j, NULL, "pedidoTitulo", 0);
   s->chatTv = js_int(j, NULL, "tvchat", 0) == 1;
   s->controleEm = js_num(j, NULL, "controleEm", 0);
   js_texto(j, NULL, "proximoAnf", s->proximoAnf, sizeof s->proximoAnf);
@@ -190,6 +192,7 @@ JsMsgTipo jsp_ler(const char *j, JsMsg *m, JsSala *sala) {
     js_texto(j, NULL, "k", m->k, sizeof m->k);
     js_texto(j, NULL, "de", m->quem, sizeof m->quem);
   } else if (!strcmp(t, "recusado") || !strcmp(t, "erro")) {
+    m->pedidoTitulo = js_int(j, NULL, "pedidoTitulo", 0);
     m->tipo = t[0] == 'r' ? JSM_RECUSADO : JSM_ERRO;
     js_texto(j, NULL, "k", m->k, sizeof m->k);
     js_texto(j, NULL, "anf", m->quem, sizeof m->quem);

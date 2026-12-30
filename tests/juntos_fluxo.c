@@ -31,8 +31,13 @@ int stream_atual(void) { return prepared ? selectedStream : -1; }
 static double position, now = 10000;
 double video_pos(void) { return position; }
 static char sent[1024];
-static int socketSends;
-int dws_enviar(DiscordWs *w, const char *j) { (void)w; (void)j; socketSends++; return 0; }
+static int socketSends, envioFalhou;
+static char ultimoCmd[2048];
+int dws_enviar(DiscordWs *w, const char *j) { (void)w;
+  snprintf(ultimoCmd, sizeof ultimoCmd, "%s", j);
+  socketSends++;
+  return envioFalhou ? -1 : 0;
+}
 const char *i18n(const char *s) { return s; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int c) { (void)s; (void)ms; (void)ic; (void)c; }
 int video_velocidade_suportada(void) { return 1; }
@@ -105,6 +110,69 @@ static void snapshot(JsMotor *m, int n, int seq, const char *state, double t0) {
   }
   snprintf(json, sizeof json, "{\"t\":\"sala\",\"seq\":%d,\"s\":%.0f,\"rel\":{\"estado\":\"%s\",\"pos0\":0,\"t0\":%.0f},\"membros\":[%s]}", seq, now, state, t0, members);
   jsm_receber(m, json, now);
+}
+
+static void testarTroca(void) {
+  int antes = lobby, erros = roomErrors;
+  char msg[512];
+  abrirPedido = 0;
+  snprintf(motor.sala.ep, sizeof motor.sala.ep, "tt1");
+  juntos_trocar_titulo();
+  int envios = socketSends;
+  assert(!juntos_confirmar_titulo("tt2", 0, 0, "", "")); // sem capacidade
+  motor.sala.trocaManual = 1;
+  assert(!juntos_confirmar_titulo("tt", 0, 0, "", ""));
+  assert(!juntos_confirmar_titulo("tt1", 0, 0, "", ""));
+  motor.sala.controleAnf = 1;
+  motor.sala.m[0].anf = 0;
+  assert(!juntos_confirmar_titulo("tt2", 0, 0, "", ""));
+  motor.sala.m[0].anf = 1;
+  assert(socketSends == envios);
+  envioFalhou = 1;
+  assert(!juntos_confirmar_titulo("tt2", 0, 0, "", "") && !troca.pedido);
+  envioFalhou = 0;
+  int id = juntos_confirmar_titulo("tt2", 0, 0, "", "");
+  assert(id && strstr(ultimoCmd, "\"trocarTitulo\"") && !strstr(ultimoCmd, "proximo"));
+  assert(!juntos_confirmar_titulo("tt3", 0, 0, "", ""));
+  jsm_receber(&motor, "{\"t\":\"recusado\",\"k\":\"rapido\"}", now);
+  eventos();
+  assert(troca.pedido == id && !abrirPedido);
+  snprintf(msg, sizeof msg, "{\"t\":\"recusado\",\"pedidoTitulo\":%d}", id);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!troca.pedido && juntos_trocando_titulo());
+  assert(juntos_confirmar_titulo("tt2", 0, 0, "", ""));
+  websocket(agoraPasso + 10000u);
+  assert(!troca.pedido && !abrirPedido && lobby == antes);
+  const char *formato = "{\"t\":\"sala\",\"trocaManual\":1,\"pedidoTitulo\":%d,\"seq\":%d,"
+    "\"rel\":{\"ep\":\"tt%d\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}";
+  id = juntos_confirmar_titulo("tt2", 0, 0, "", "");
+  assert(id);
+  juntos_desistir_titulo();
+  snprintf(msg, sizeof msg, formato, id, 2, 2);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!abrirPedido && lobby == antes && !juntos_titulo_confirmado());
+  juntos_trocar_titulo();
+  id = juntos_confirmar_titulo("tt3", 0, 0, "", "");
+  assert(id);
+  snprintf(msg, sizeof msg, formato, id, 3, 4);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(!troca.pedido && !abrirPedido && lobby == antes);
+  id = juntos_confirmar_titulo("tt3", 0, 0, "", "");
+  assert(id);
+  snprintf(msg, sizeof msg, formato, id, 4, 3);
+  jsm_receber(&motor, msg, now);
+  eventos();
+  assert(juntos_titulo_confirmado() == id && !juntos_trocando_titulo());
+  assert(abrirPedido && !strcmp(abrirImdb, "tt3") && lobby == antes + 1);
+  assert(roomErrors > erros);
+  abrirPedido = 0;
+  assert(juntos_escolher_titulo("tt5", 0, 0, "", ""));
+  fecharWs();
+  assert(!troca.pedido && !motor.sala.trocaManual);
 }
 
 int main(void) {
@@ -196,6 +264,7 @@ int main(void) {
   assert(motor.temSala && !convitesAguardamRetrato);
   assert(nFila == 1 && fila[0].tipo == OP_CONVIDAR && strstr(fila[0].corpo, "\"friend1\""));
   free(fila[0].corpo); nFila = 0;
+  testarTroca();
   socketState = DWS_CONECTANDO;
   nSocketMsgs = socketMsgPos = 0;
   char inviteReply[] = "{\"convidados\":[\"friend1\"]}";

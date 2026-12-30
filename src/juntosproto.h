@@ -42,6 +42,7 @@ typedef struct {
 
 typedef struct {
   int seq;
+  int trocaManual, pedidoTitulo;
   double s;           // relogio do servidor quando montou (ms)
   JsRel rel;
   char ep[64], autor[JSP_ID], op[16];
@@ -69,6 +70,7 @@ typedef enum {
 typedef struct {
   JsMsgTipo tipo;
   double c, s;              // pong
+  int pedidoTitulo;
   char k[32];               // aviso/reacao/frase/recusado/erro/fim(motivo)/celular(codigo do QR)
   char quem[JSP_ID];        // aviso, pedido, pedir, chat (de), reacao (de)
   char nome[JSP_NOME];      // pedido, aviso de saida

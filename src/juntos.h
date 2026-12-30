@@ -137,7 +137,9 @@ int  juntos_ao_alternar(int tocandoAgora);
 int  juntos_ao_buscar(double seg);
 // O player pediu o proximo episodio. 1 = a sala cuidou (todos vao juntos).
 int  juntos_ao_proximo(const char *alvo);
-void juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster);
+// Zero = rejeitado. Positivo = pedido enviado, confirmado apenas por JSV_EPISODIO.
+int juntos_titulo_confirmado(void);
+int juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster);
 // Back leaves playback while preserving membership; explicit Leave ends it.
 int  juntos_ao_voltar(void);
 // Reacquire only after an explicitly selected in-session replacement opens.

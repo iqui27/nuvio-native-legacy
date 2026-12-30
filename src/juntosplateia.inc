@@ -1066,7 +1066,6 @@ static void plDesenharVoltar(float a) {
 // anfitria; para os outros, as pessoas nao recebem foco porque nao fariam nada.
 static char plQuemId[JSP_ID];
 static Uint32 plRemoverEm;       // o primeiro toque em "Remover" pede confirmacao
-static MovFoco plPessoaMov;
 static int plGerencia(void) { const JsMotor *m = juntos_motor(); return m && juntos_sou_anfitriao() && m->sala.n > 1; }
 static const JsMembro *plEscolhida(void) {
   const JsMotor *m = juntos_motor();
@@ -1557,7 +1556,7 @@ static void plDesenharSala(void) {
   }
   { // A SALA E A PROPRIA PAGINA DO TITULO: a arte e os veus sao os mesmos, entao
     // so os botoes que nao ficam se dissolvem (0,2 s). Nada pisca.
-    float op0 = gfx_opacidade_grupo, ch = ajustes_animacoes_reduzidas_usuario() ? 1 : anim_suave(tempoEntrada / 0.20f);
+    float op0 = gfx_opacidade_grupo;
     static PlRolo rPrim, rEtq;
     static float etqX;
     GfxTransforma pag;

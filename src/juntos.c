@@ -157,7 +157,7 @@ static Uint32 caiuEm, proxConexao, atrasoConexao;
 static int pedindoBilhete;
 // anfitriao preparado
 static struct {
-  char imdb[24], ep[24], titulo[160], poster[512];
+  char imdb[24], ep[64], titulo[160], poster[512];
   int t, e, soAnf, espera, n, enviados;   // enviados: already in the POST /v1/sala body
   char conv[JUNTOS_CONVIDADOS_MAX][96];
 } prep;
@@ -413,7 +413,31 @@ static void iniciarMotor(void) {
   if (fonteEscolhida >= 0) jsm_fonte(&motor, jsf_nome(veredito));
 }
 
+static int trocandoTitulo, ultimoPedidoTitulo, tituloConfirmado;
+static struct {
+  int pedido, seq;
+  unsigned geracao;
+  Uint32 inicio;
+  char sala[sizeof salaId], alvo[64], autor[JSP_ID];
+} troca;
+
+static int podeTrocarTitulo(void) {
+  const JsMembro *eu = jsm_membro(&motor, motor.eu);
+  const char *id = recomenda_meu_id();
+  return fase == JF_DENTRO && temMotor && motor.temSala && motor.conectado &&
+         ws && dws_estado(ws) == DWS_ABERTO && salaId[0] && motor.sala.ep[0] &&
+         motor.sala.trocaManual && motor.sala.rel.estado != JSE_FIM &&
+         eu && eu->on && id && *id && !strcmp(id, motor.eu) && jsm_pode_controlar(&motor);
+}
+
+static void falharTroca(const char *motivo) {
+  if (!troca.pedido) return;
+  troca.pedido = 0;
+  juntosui_erro(motivo);
+}
+
 static void fecharWs(void) {
+  troca.pedido = tituloConfirmado = motor.sala.trocaManual = 0;
   if (ws) {
     printf("[juntos] websocket: close code=%d\n", dws_codigo_fechamento(ws));
     dws_fechar(ws); ws = NULL;
@@ -434,7 +458,6 @@ static void mandarJunto(void) {
   printf("[juntos] assistiram juntos: evento para o feed\n");
 }
 
-static int trocandoTitulo;
 static void zerar(void) {
   mandarJunto();
   entrouEm = 0; juntoMandado = 0; maxMembros = 0;
@@ -547,10 +570,8 @@ static void criarSala(void) {
   printf("[juntos] criando sala (%d convidado(s), fonte %s)\n", prep.n, ii.rotulo);
 }
 
-void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const char *poster,
-                     const char *const *conv, int n, int soAnf) {
-  int i;
-  if (!juntos_disponivel() || juntos_ativo()) return;
+static int identidadeTitulo(const char *imdb, int *temporada, int *episodio, char base[24], char alvo[64]) {
+  int t = *temporada, e = *episodio;
   // Validate before copying: never turn a truncated or foreign ID into an IMDb ID.
   const char *id = imdb ? imdb : "";
   size_t digits = !strncmp(id, "tt", 2) ? strspn(id + 2, "0123456789") : 0;
@@ -563,15 +584,25 @@ void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const c
     if (!nt || nt > 4 || !ne || ne > 5 || next[1 + ne]) digits = 0;
     else sscanf(suffix + 1, "%d:%d", &st, &se);
   } else if (*suffix) digits = 0;
-  if (!digits || digits > 10 || t < 0 || t > 9999 || e < 0 || e > 99999 || (t > 0 && !e)) {
+  if (!digits || digits > 10 || t < 0 || t > 9999 || e < 0 || e > 99999 || (t > 0 && !e)) return 0;
+  if (!t && !e && *suffix) { t = st; e = se; }
+  snprintf(base, 24, "%.*s", (int)(digits + 2), id);
+  if (e > 0 || *suffix) snprintf(alvo, 64, "%s:%d:%d", base, t, e);
+  else snprintf(alvo, 64, "%s", base);
+  *temporada = t;
+  *episodio = e;
+  return 1;
+}
+
+void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const char *poster,
+                     const char *const *conv, int n, int soAnf) {
+  int i;
+  if (!juntos_disponivel() || juntos_ativo()) return;
+  memset(&prep, 0, sizeof prep);
+  if (!identidadeTitulo(imdb, &t, &e, prep.imdb, prep.ep)) {
     juntosui_erro("ep invalido");
     return;
   }
-  if (!t && !e && *suffix) { t = st; e = se; }
-  memset(&prep, 0, sizeof prep);
-  snprintf(prep.imdb, sizeof prep.imdb, "%.*s", (int)(digits + 2), id);
-  if (e > 0 || *suffix) snprintf(prep.ep, sizeof prep.ep, "%s:%d:%d", prep.imdb, t, e);
-  else snprintf(prep.ep, sizeof prep.ep, "%s", prep.imdb);
   snprintf(prep.titulo, sizeof prep.titulo, "%s", titulo ? titulo : "");
   snprintf(prep.poster, sizeof prep.poster, "%s", poster ? poster : "");
   prep.t = t; prep.e = e; prep.soAnf = soAnf; prep.espera = 20;
@@ -1048,7 +1079,31 @@ static void eventos(void) {
   JsEvento e;
   while (jsm_evento(&motor, &e)) {
     switch (e.tipo) {
+      case JSV_RECUSADO:
+        if (e.n && e.n == troca.pedido) falharTroca("recusado");
+        break;
       case JSV_EPISODIO: {
+        if (strcmp(e.txt, motor.sala.ep)) continue; // outro retrato ja substituiu este
+        tituloConfirmado = 0;
+        if ((e.n || troca.pedido) && !strcmp(e.quem, motor.eu)) {
+          // Cancelamento, timeout e respostas de outra tentativa nao reabrem a sala.
+          if (!troca.pedido || e.n != troca.pedido) {
+            falharTroca("recusado");
+            continue;
+          }
+          if (!podeTrocarTitulo() || troca.geracao != gen || strcmp(troca.sala, salaId) ||
+              strcmp(troca.autor, motor.eu) || strcmp(troca.alvo, e.txt) ||
+              (long long)motor.sala.seq != (long long)troca.seq + 1 || motor.sala.rel.estado != JSE_LOBBY ||
+              motor.sala.autoMs || strcmp(motor.sala.op, "proximo")) {
+            falharTroca("recusado");
+            continue;
+          }
+          tituloConfirmado = troca.pedido;
+          troca.pedido = trocandoTitulo = foraDoPlayer = 0;
+        } else {
+          falharTroca("recusado");
+          trocandoTitulo = 0;
+        }
         snprintf(tituloSala, sizeof tituloSala, "%s", motor.sala.titulo);
         impSala = motor.sala.imp;
         // Back retains room updates, but only explicit Rejoin may reopen playback.
@@ -1129,8 +1184,12 @@ static void websocket(Uint32 agora) {
     atrasoConexao = 0;
     printf("[juntos] websocket: open\n");
   }
+  if (troca.pedido && agora - troca.inicio >= 10000u) falharTroca("rede");
   while ((m = dws_receber(ws))) {
     jsm_receber(&motor, m, agoraLocal());
+    if (troca.pedido && (!podeTrocarTitulo() ||
+        (motor.sala.seq != troca.seq && strcmp(motor.sala.ep, troca.alvo))))
+      falharTroca("recusado");
     free(m);
   }
   despacharConvitesConfirmados();
@@ -1412,28 +1471,41 @@ int juntos_ao_proximo(const char *alvo) {
   return 1;   // Wait for the authoritative room update, including after send failure.
 }
 
-void juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster) {
-  char alvo[64], j[2048], tit[400], art[1100];
-  if (!juntos_no_player() || !temMotor || !motor.temSala || !jsm_pode_controlar(&motor) || !imdb ||
-      strncmp(imdb, "tt", 2) || strspn(imdb + 2, "0123456789") != strlen(imdb + 2)) return;
-  if (t > 0 && e > 0) snprintf(alvo, sizeof alvo, "%s:%d:%d", imdb, t, e);
-  else snprintf(alvo, sizeof alvo, "%s", imdb);
-  if (!strcmp(alvo, motor.sala.ep)) return;
-  // "espera": quem trocou o titulo quer a sala de volta, sem o inicio automatico.
-  snprintf(j, sizeof j, "{\"t\":\"cmd\",\"op\":\"proximo\",\"espera\":1,\"seqBase\":%d,\"ep\":\"%s\",\"titulo\":\"%s\",\"poster\":\"%s\"}",
-           motor.sala.seq, alvo, jsp_esc(tit, sizeof tit, titulo), jsp_esc(art, sizeof art, poster));
-  enviarWs(NULL, j);
+int juntos_titulo_confirmado(void) { return tituloConfirmado; }
+
+int juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster) {
+  char base[24], alvo[64], j[2048], tit[400], art[1100];
+  if (troca.pedido) return 0;
+  if ((!juntos_no_player() && !juntos_trocando_titulo()) || !podeTrocarTitulo() ||
+      !identidadeTitulo(imdb, &t, &e, base, alvo) || (!e && strchr(alvo, ':')) ||
+      !strcmp(alvo, motor.sala.ep)) {
+    juntosui_erro("recusado");
+    return 0;
+  }
+  ultimoPedidoTitulo = ultimoPedidoTitulo == 2147483647 ? 1 : ultimoPedidoTitulo + 1;
+  snprintf(j, sizeof j, "{\"t\":\"cmd\",\"op\":\"trocarTitulo\",\"pedido\":%d,\"seqBase\":%d,\"ep\":\"%s\",\"titulo\":\"%s\",\"poster\":\"%s\"}",
+           ultimoPedidoTitulo, motor.sala.seq, alvo, jsp_esc(tit, sizeof tit, titulo), jsp_esc(art, sizeof art, poster));
+  if (enviarWs(NULL, j) != 0) {
+    juntosui_erro("rede");
+    return 0;
+  }
+  troca.inicio = agoraPasso;
+  troca.geracao = gen;
+  troca.seq = motor.sala.seq;
+  snprintf(troca.alvo, sizeof troca.alvo, "%s", alvo);
+  snprintf(troca.sala, sizeof troca.sala, "%s", salaId);
+  snprintf(troca.autor, sizeof troca.autor, "%s", motor.eu);
+  tituloConfirmado = 0;
+  troca.pedido = ultimoPedidoTitulo;
+  return troca.pedido;
 }
 
 void juntos_trocar_titulo(void) { trocandoTitulo = 1; }
-void juntos_desistir_titulo(void) { trocandoTitulo = 0; }
+void juntos_desistir_titulo(void) { trocandoTitulo = troca.pedido = 0; }
 int juntos_trocando_titulo(void) { return trocandoTitulo && juntos_ativo(); }
 int juntos_confirmar_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster) {
   if (!juntos_trocando_titulo()) return 0;
-  trocandoTitulo = 0;
-  foraDoPlayer = 0;
-  juntos_escolher_titulo(imdb, t, e, titulo, poster);
-  return 1;
+  return juntos_escolher_titulo(imdb, t, e, titulo, poster);
 }
 
 void juntos_retomar_player(int escolherFonte) {
@@ -1457,6 +1529,7 @@ int juntos_reentrar(void) {
 int juntos_ao_voltar(void) {
   // Back leaves playback; membership ends only through Leave session.
   if (juntos_ativo()) {
+    juntos_desistir_titulo();
     foraDoPlayer = 1;
     abrirPedido = escolhendo = 0;
     motor.rajadaSeek = motor.prontoAnterior = 0;

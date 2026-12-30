@@ -801,13 +801,16 @@ void juntosui_abrir_folha(int idx, int t, int e) {
     ilha_avisar("juntos:erro", ILHA_INFO, "aj_users", i18n("Ligue a conta Nuvio e o Social para assistir junto"), 5000u, 0);
     return;
   }
-  { const CatItem *ci = cat_item(idx);
-    if (ci && juntos_confirmar_titulo(ci->imdb, t, e, ci->titulo, ci->poster)) { juntosui_sala_abriu(); return; } }
+  if (juntos_trocando_titulo()) {
+    const CatItem *ci = cat_item(idx);
+    if (ci) juntos_confirmar_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
+    return;
+  }
   if (juntos_ativo() && !juntos_no_player()) return;
   if (juntos_ativo()) {
     const CatItem *ci = cat_item(idx);
     if (f10.escolhendoFilme && ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
-    juntosui_sala_abriu();
+    else juntosui_sala_abriu();
     return;
   }
   folhaIdx = idx;
@@ -827,7 +830,10 @@ void juntosui_abrir_folha_amigos(int idxCat, int t, int e, const char (*amigos)[
   if (juntos_ativo() && !juntos_no_player()) return;
   if (juntos_ativo()) {
     const CatItem *ci = cat_item(idxCat);
-    if (f10.escolhendoFilme && ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
+    if (f10.escolhendoFilme) {
+      if (ci) juntos_escolher_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
+      return;
+    }
     if (amigos && nAmigosArg > 0) {
       const char *lista[FOLHA_AMIGOS];
       int k, i, n = 0;

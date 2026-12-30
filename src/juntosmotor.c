@@ -208,7 +208,7 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
         m->n02PrazoLocalMs = 0u;
         if (!eraAnf && jsm_sou_anfitriao(m)) m->n02PosseConfirmada = 1;
       }
-      if (mudouEp) { evento(m, JSV_EPISODIO, NULL, nova.autor, nova.ep, 0); snprintf(m->stApp, sizeof m->stApp, "procurando"); }
+      if (mudouEp) { evento(m, JSV_EPISODIO, NULL, nova.autor, nova.ep, nova.pedidoTitulo); snprintf(m->stApp, sizeof m->stApp, "procurando"); }
       if (mudouRel) {
         aplicar(m, agora);
         if (eraSeq && nova.op[0] && strcmp(nova.op, "criar"))
@@ -268,7 +268,7 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
     case JSM_RECUSADO:
       // A pausa otimista (ou o seek local) nao valeu: volta ao relogio da sala.
       if (m->temSala) aplicar(m, agora);
-      evento(m, JSV_RECUSADO, g.k, g.quem, nomeDe(m, g.quem), 0);
+      evento(m, JSV_RECUSADO, g.k, g.quem, nomeDe(m, g.quem), g.pedidoTitulo);
       break;
     case JSM_FIM:
       m->sala.rel.estado = JSE_FIM;

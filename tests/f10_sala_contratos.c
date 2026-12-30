@@ -561,6 +561,7 @@ static void host_ok_curto(void *u, const SDL_Event *e) {
 static void seed_lobby_2m(F10UiCtx *ctx) {
   memset(&g_motor, 0, sizeof g_motor);
   g_motor.temSala = 1;
+  g_motor.sala.trocaManual = 1;
   snprintf(g_motor.eu, sizeof g_motor.eu, "u-eu");
   snprintf(g_motor.sala.titulo, sizeof g_motor.sala.titulo, "Ruptura");
   snprintf(g_motor.sala.ep, sizeof g_motor.sala.ep, "tt11280740:2:4");

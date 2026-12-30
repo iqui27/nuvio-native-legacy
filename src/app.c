@@ -1532,20 +1532,18 @@ static int podeAbrirPorIndice(const CatItem *c) {
 }
 
 static void trocaCongelar(void);
-// Sala aberta e "Escolher um filme": o titulo escolhido TROCA o da sala na hora.
+// Sala aberta e "Escolher um filme": a escolha pede a troca ao servidor.
 // Serie vai no episodio do item (o de retomada), ou no primeiro.
 static int juntosTrocarPara(const CatItem *ci) {
-  char base[24];
-  const char *fim;
-  int serie, t = 0, e = 0;
-  if (!ci || !juntos_trocando_titulo() || !ci->imdb[0]) return 0;
-  serie = !strcmp(ci->tipo, "series");
-  if (serie) { t = ci->temporada > 0 ? ci->temporada : 1; e = ci->episodio > 0 ? ci->episodio : 1; }
-  fim = strchr(ci->imdb, ':');
-  snprintf(base, sizeof base, "%.*s", fim ? (int)(fim - ci->imdb) : (int)strlen(ci->imdb), ci->imdb);
-  if (!juntos_confirmar_titulo(base, t, e, ci->titulo, ci->poster)) return 0;
-  printf("[juntos] titulo da sala trocado (T%dE%d)\n", t, e);
-  juntosui_sala_abriu();
+  int t = 0, e = 0;
+  if (!juntos_trocando_titulo()) return 0;
+  if (!ci) return 1;
+  if (!strcmp(ci->tipo, "series") && !strchr(ci->imdb, ':')) {
+    t = ci->temporada > 0 ? ci->temporada : 1;
+    e = ci->episodio > 0 ? ci->episodio : 1;
+  }
+  // Consumir a escolha inclusive na recusa. So o retrato da sala abre o titulo.
+  juntos_confirmar_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
   return 1;
 }
 static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
@@ -8549,7 +8547,7 @@ static int perfilPermiteReproduzir(int indice) {
   return 0;
 }
 
-static int juntosFontePendente = -1;
+static int juntosFontePendente = -1, juntosFontePedido;
 static unsigned juntosFonteGeracao;
 static char juntosFonteAlvo[64];
 
@@ -8569,17 +8567,18 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
     const JsMotor *m = juntos_motor();
     const CatItem *c = cat_item(alvo);
     char ep[64];
-    if (!m || !m->temSala || !c) { juntosui_sala_abriu(); return; }
+    if (!m || !m->temSala || !c) return;
     if (t > 0 && e > 0) snprintf(ep, sizeof ep, "%s:%d:%d", c->imdb, t, e);
     else snprintf(ep, sizeof ep, "%s", c->imdb);
     if (strcmp(ep, m->sala.ep)) {
       if (stream_item(fonte) && stream_lista_do_alvo(ep)) {
+        int pedido = juntos_escolher_titulo(c->imdb, t, e, c->titulo, c->poster);
+        if (!pedido) return;
+        juntosFontePedido = pedido;
         juntosFontePendente = fonte;
         juntosFonteGeracao = stream_lista_geracao();
         snprintf(juntosFonteAlvo, sizeof juntosFonteAlvo, "%s", ep);
-        juntos_escolher_titulo(c->imdb, t, e, c->titulo, c->poster);
       }
-      juntosui_sala_abriu();
       return;
     }
   }
@@ -9104,7 +9103,8 @@ static void juntosAbrirEFonte(Uint32 agora) {
       renovarListaDoPlayer();
       juntosListaDesde = 0;
       alvoPlayer(alvo, sizeof alvo);
-      if (juntosFontePendente >= 0 && !strcmp(alvo, juntosFonteAlvo) &&
+      if (juntosFontePendente >= 0 && juntosFontePedido == juntos_titulo_confirmado() &&
+          !strcmp(alvo, juntosFonteAlvo) &&
           juntosFonteGeracao == stream_lista_geracao() && stream_lista_do_alvo(alvo)) {
         int fonte = juntosFontePendente;
         juntosFontePendente = -1;
@@ -10130,7 +10130,6 @@ static void rotearDetalhe(void) {
       int tJ = 0, eJ = 0;
       detail_ep_foco(&tJ, &eJ);
       juntos_confirmar_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
-      juntosui_sala_abriu();
       querTocar = 0;
     }
     if (querTocar && juntos_no_player() && tituloJ) {
@@ -10144,9 +10143,9 @@ static void rotearDetalhe(void) {
         detail_ep_foco(&tJ, &eJ);
         idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
       }
-      if (salaJ && salaJ->temSala && strcmp(salaJ->sala.ep, alvoJ))
+      if (salaJ && salaJ->temSala && !strcmp(salaJ->sala.ep, alvoJ)) juntosui_sala_abriu();
+      else
         juntos_escolher_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
-      juntosui_sala_abriu();
       querTocar = 0;
     }
     // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente
