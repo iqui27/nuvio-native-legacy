@@ -2,6 +2,8 @@
 // verdade e sem desenhar nada.
 #define extras_n_relacionados relQuantos
 #define extras_relacionado_imdb relId
+#define seriefrases_n numeroFrases
+#define seriefrases_texto textoFrase
 #define equipe_n eqN
 #include "ilhaacao.h"
 #include "../src/detail.c"
@@ -85,6 +87,89 @@ static void temporadaVazia(void) {
   toque(SDLK_LEFT);
   assert(temporada == 0 && epVisiveis() == 3);
 }
+int numeroFrases(void) { return 1; }
+const char *textoFrase(int i) {
+  assert(i == 0);
+  return "The clock is still running";
+}
+
+// Somente o relogio e a fronteira com o player sao simulados.
+static Uint32 agoraTeste = 100;
+static int videoTeste, buscandoTeste, saltos, falhas, indiceTeste;
+static double destinoTeste;
+#define SDL_GetTicks() agoraTeste
+#define player_indice() indiceTeste
+#define player_aberto() 1
+#define player_eh_canal() 0
+#define player_com_video() videoTeste
+#define player_buscando() buscandoTeste
+#define player_duracao_seg() 5400
+#define player_buscar_para(seg) do { saltos++; destinoTeste = (seg); } while (0)
+#define player_toast_apagar_se(t) ((void)0)
+#define player_toast_ex(t,ms,icone,tom) do { if ((tom) == PLR_TOM_FALHA) falhas++; } while (0)
+#include "../src/buscafala.inc"
+#undef SDL_GetTicks
+
+static void avancar(unsigned ms) {
+  agoraTeste += ms;
+  atualizarBuscaFala();
+}
+
+static void cena(void) {
+  const char *inicio = "1\r\n00:00:04,000 --> 00:00:06,000\r\nNot yet.\r\n\r\n";
+  char srt[512];
+  snprintf(srt, sizeof srt, "%s2\r\n00:21:15,750 --> 00:21:17,000\r\n<i>The clock</i>\r\n\r\n"
+           "3\r\n00:21:17,100 --> 00:21:19,000\r\nis still running!\r\n", inicio);
+  cbCiAcao = 0;
+  assert(ehSerie() && cbCiTecla(SDLK_RETURN, 2) && !pedReproduzir);
+  idx = indiceTeste = 1;
+  assert(!ehSerie() && cbCiTecla(SDLK_RETURN, 2));
+  const char *fala = detail_fala_pendente();
+  assert(fala && detail_pediu_reproduzir() && !detail_fala_pendente());
+  falaAoAbrir(fala);
+  avancar(15000); // carregando a fonte, ainda sem video
+  videoTeste = 1;
+  avancar(1);
+  avancar(500); // faixa ainda ausente
+  legenda_definir_corpo(inicio);
+  avancar(500);
+  assert(!falhas && !saltos);
+  legenda_atualizar_corpo(srt);
+  buscandoTeste = 1;
+  avancar(2000);
+  assert(!saltos);
+  buscandoTeste = 0;
+  avancar(2000);
+  avancar(2000);
+  assert(saltos == 1 && destinoTeste == 1273.75 && !falhas);
+  falaAoAbrir(fala);
+  indiceTeste = 0;
+  avancar(300);
+  indiceTeste = 1;
+  avancar(500);
+  assert(!buscaFala.texto[0] && saltos == 1);
+  strcat(srt, "\r\n4\r\n00:50:00,000 --> 00:50:03,000\r\nThe clock is still running.\r\n");
+  legenda_atualizar_corpo(srt);
+  falaAoAbrir(fala);
+  avancar(1);
+  avancar(500);
+  avancar(12000);
+  assert(saltos == 1 && falhas == 1);
+  legenda_desligar();
+}
+
+static void reacoes(void) {
+  char chave[96];
+  cbReaChave(chave);
+  assert(!strcmp(chave, "tt0000123"));
+  cbReaFoco = DETHERO_NOTA_AMEI;
+  for (int i = 0; i < DETHERO_NOTA_SINO; i++) {
+    if (i) assert(cbReaTecla(SDLK_RIGHT, 0));
+    assert(cbReaTecla(SDLK_RETURN, 2));
+    assert(reacao_nota(chave) == dethero_nota_valor(i));
+  }
+}
+
 int main(void) {
   static CatItem t[2];
   static CatEp ep[3];
@@ -100,6 +185,8 @@ int main(void) {
     snprintf(t[i].tipo, sizeof t[i].tipo, "series"); snprintf(t[i].imdb, sizeof t[i].imdb, "fixture-%d", i);
     t[i].temporadas[0] = 1; t[i].temporadas[1] = 2; t[i].nTemporadas = 2; t[i].nElenco = 3;
   }
+  strcpy(t[1].tipo, "movie");
+  strcpy(t[1].imdb, "tt0000123");
   cat_definir_tudo(t, 2, NULL, 0); idx = 0;
   for (int i = 0; i < 3; i++) { ep[i].temporada = 1; ep[i].episodio = i + 1; }
   cat_definir_episodios(0, ep, 3);
@@ -138,6 +225,8 @@ int main(void) {
   voltar();
   voltarEquipe();
   temporadaVazia();
+  cena();
+  reacoes();
   puts("cinemab_lista: ok");
   SDL_Quit();
   return 0;
