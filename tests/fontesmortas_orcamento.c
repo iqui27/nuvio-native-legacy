@@ -87,6 +87,7 @@ int ajustes_fonte_idioma_audio(void) { return 0; }
 int stream_primeira_boa(int n) { (void)n; assert(!"job inicial fora deste teste"); return -1; }
 int stream_canal_primeira_viva(int n) { (void)n; return -1; }
 void player_episodio_atual(int *t, int *e) { *t = *e = 0; }
+const char *player_linha_episodio(void) { return ""; }
 int cat_id_stream(int i, int t, int e, char *s, unsigned n) { (void)i; (void)t; (void)e; (void)s; (void)n; return 0; }
 void player_fechar_mini(void) { }
 int player_aberto(void) { return 1; }
@@ -126,6 +127,10 @@ void player_erro_fonte_motivo(const char *s, const char *d) {
   if (s && !strcmp(s, "A fonte não respondeu a tempo.")) prazos++;
 }
 int addons_motivo_vazio(char *s, unsigned n) { snprintf(s, n, "vazio"); return 1; }
+int addons_motivo_vazio_dica(char *s, unsigned n, const char **dica) {
+  *dica = NULL;
+  return addons_motivo_vazio(s, n);
+}
 int ajustes_livetv_proxy(void) { return 0; }
 int proxyts_disponivel(void) { return 0; }
 int proxyts_candidata(const char *u, int m) { (void)u; (void)m; return 0; }
