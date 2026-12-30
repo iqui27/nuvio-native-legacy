@@ -6,6 +6,14 @@
 #undef streamfit_agora_ms
 #undef main
 
+// Nos casos 404, execute o caminho síncrono da própria corrida. Assim todos
+// os vereditos já estão publicados quando ela escolhe, independentemente do
+// escalonamento. Os demais testes continuam usando fios de verdade.
+static int corridaSincrona;
+#define pthread_create(...) (corridaSincrona ? EAGAIN : pthread_create(__VA_ARGS__))
+#include "../src/fonteparalela.c"
+#undef pthread_create
+
 static int pedidosIa, consentiu;
 static int tipoIa, temporadaIa, episodioIa;
 static char idiomaIa[32];
@@ -316,9 +324,101 @@ static void corrida(void) {
   assert(correr(&pc, 2, 0) == 0);
 }
 
-int main(void) {
+typedef struct { unsigned rodada, conferidas, indisponiveis; } Sondas;
+
+static int verificar404(int i, void *ctx) {
+  Sondas *s = ctx;
+  assert(i >= 0 && i < 3 && !(s->conferidas & (1u << i)));
+  s->conferidas |= 1u << i;
+  if (!(s->indisponiveis & (1u << i))) return 1;
+  int ok = fa_manter_sem_resposta(23, 404, i == 0, 1);
+  assert(!ok);
+  if (i == 0) fa_concluir(s->rodada, i, ok);
+  return ok;
+}
+
+enum { OUTRA_4K, AMBAS_4K_FALHAM, UNICA_4K, CORTES };
+
+// Recorte da decisão observada na TCL. A captura mostra 404 e 1080p, mas
+// não informa as edições, o HDR nem se outra 4K servia. As alternativas
+// abaixo são sintéticas. A fila vem da pontuação real em Qualidade máxima,
+// com o mesmo grupo, idioma e origem para todas as candidatas.
+static int corridaApos404(int caso) {
+  preparar();
+  ling_local_audio("pt");
+  idiomaAudioTeste = 1;
+  fontes[0].altura = 2160;
+  fontes[1].altura = caso == CORTES ? 2160 : 1080;
+  fontes[2].altura = caso == UNICA_4K ? 720 : 2160;
+  for (int i = 0; i < 3; i++) {
+    snprintf(fontes[i].rotulo, sizeof fontes[i].rotulo, "%dp HDR", fontes[i].altura);
+    snprintf(fontes[i].arquivo, sizeof fontes[i].arquivo, "Movie.%s.%dp.HDR.mkv",
+             caso == CORTES && i == 1 ? "Theatrical" : "Extended", fontes[i].altura);
+  }
+  stream_definir_lista(fontes, 3);
+  unsigned ger = stream_lista_geracao();
+  iaDisparo(FONTEAUTO_MELHOR);
+  long pts[3];
+  unsigned char acima[3], excl[3] = {0};
+  signed char grupo[3];
+  int fila[3], ordem[] = {0, 1, 2};
+  for (int i = 0; i < 3; i++) {
+    const Stream *s = stream_item(i);
+    pts[i] = pontos(s);
+    grupo[i] = grupoDe(i);
+    acima[i] = acimaDoTetoAuto(s);
+  }
+  assert(fonteauto_fila_o(FONTEAUTO_MELHOR, 3, -1, pts, acima, excl, grupo, NULL, 0, 3, fila) == 3);
+  assert(fonteparalela_prefixo(fila, 3, 3, prontaNoDebrid, NULL) == 3);
+  IaFila ia = {0};
+  iaCongelar(&ia, fila, 3, ordem, pts, grupo, acima, ger, 1);
+  atomic_store(&pronta, 0);
+  iaAplicar(fila, 3, 0, &ia);
+  // A resolução põe a segunda 4K antes de 1080p. Entre edições empatadas
+  // a ordem do add-on põe a de cinema à frente da outra estendida.
+  if (caso == CORTES) assert(pts[0] == pts[1] && pts[1] == pts[2]);
+  assert(fila[0] == 0 && fila[1] == (caso == CORTES || caso == UNICA_4K ? 1 : 2));
+  Sondas s = {.rodada = fa_nova_rodada(), .indisponiveis = 1u};
+  if (caso == AMBAS_4K_FALHAM) s.indisponiveis |= 1u << 2;
+  fa_publicar(s.rodada, 0, ger);
+  int estado;
+  assert(stream_antecipada(&estado) == 0 && fa_acao(-1, 0, estado, 0) == FA_ACAO_ABRIR);
+  stream_definir_atual(0);
+  assert(avaliarTroca(0, 1) == PLAY_TROCA_PERDA);
+  assert(avaliarTroca(0, 2) == (caso == UNICA_4K ? PLAY_TROCA_PERDA : PLAY_TROCA_COMPATIVEL));
+  IaPrioCtx pc = {.ia = &ia, .fila = fila, .antecipada = 0};
+  atomic_store(&pronta, 1); // recomendação inversa chega durante a conferência
+  int tocadas;
+  corridaSincrona = 1;
+  int r = fonteparalela_soltando_prio(fila, 3, 3, verificar404, NULL, &s, &tocadas,
+                                      0, NULL, iaPrioridadeCorrida, &pc);
+  corridaSincrona = 0;
+  assert(tocadas == 3 && s.conferidas == 7 && !nHttp && !nPedidos);
+  assert(stream_antecipada(&estado) == 0 && fa_acao(0, 0, estado, 0) == FA_ACAO_DESFAZER_VEREDITO);
+  fa_nova_rodada();
+  ling_local_audio("");
+  return r;
+}
+
+int main(int argc, char **argv) {
+  // Diagnóstico separado. avaliarTroca detecta o corte diferente, mas a
+  // corrida já tem a fila pronta quando abrirAntecipada registra a origem.
+  // O worker não sabe se a UI já exibiu a edição original. Antes de trocar,
+  // o fio principal precisa revalidar o pedido, perfil, alvo, geração e um
+  // sinal de primeiro quadro que sobreviva a desfazerAntecipada.
+  if (argc == 2 && !strcmp(argv[1], "--exigir-mesmo-corte")) {
+    int r = corridaApos404(CORTES);
+    stream_definir_lista(NULL, 0);
+    if (r == 2) return 0;
+    fprintf(stderr, "404 na edição estendida. A corrida escolheu %d com a cópia estendida 2 disponível.\n", r);
+    return 1;
+  }
+  if (argc != 1) return 2;
   filaReal(); pedidoAlvo(); identidade(); rotasEpisodio(); serie(); corrida();
+  assert(corridaApos404(OUTRA_4K) == 2);
+  assert(corridaApos404(AMBAS_4K_FALHAM) == 1);
+  assert(corridaApos404(UNICA_4K) == 1);
   stream_definir_lista(NULL, 0);
-  puts("fonteia: fila real, cauda serial, corrida, histórico, episódios, idioma, prévia e escolhas explícitas OK");
+  puts("fonteia: fila real, cauda serial, corrida, histórico, episódios, idioma, prévia, escolhas explícitas e resolução após 404 OK");
   return 0;
 }
