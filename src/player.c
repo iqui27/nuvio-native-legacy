@@ -2905,26 +2905,45 @@ static int recomecoRewatchPct(void) {
 // A posicao de AGORA conta: passou do ponto antigo, o guarda ja se desfaz aqui
 // (o mesmo recomecoSegura de todos os pontos de persistencia). Na reassistida,
 // o guarda e o do parcial anterior (em %, como a saida o compara).
+// Segundos guardados SO no arquivo de partes deste alvo. 0 = nenhum ponto.
+// Vale quando nao ha registro local nem percentual de catalogo: recomecoArmar
+// sai sem ativar o guarda do titulo, e sem isto a saida regrava o arquivo baixo.
+static double recomecoPontoArquivo(void) {
+  PartesPonto pt;
+  char alvo[64];
+  if (!recomecoPedido) return 0.0;
+  alvoStream(alvo, sizeof alvo);
+  if (!alvo[0] || !partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &pt)) return 0.0;
+  return pt.pos > 1.0 && isfinite(pt.pos) ? pt.pos : 0.0;
+}
 // O GUARDA DO PONTO DO ARQUIVO (partes.h): UM contrato so para o checkpoint de
 // 60 s (app.c), a troca de parte (app.c) e a saida (fecharSessao). Sessao
 // normal: recomecoSegura (a mesma obra e o mesmo T/E do ponto antigo; passou
-// dele, cai). Reassistida: o parcial anterior dela, em %, como a saida da
-// reassistida o compara. `temPos` 0 = ainda sem posicao real (o guarda vale
-// se e desta sessao).
+// dele, cai). Sem ponto do titulo, o proprio ponto do arquivo segura enquanto
+// a posicao do arquivo ainda esta abaixo dele. Reassistida: o parcial anterior
+// dela, em %, como a saida da reassistida o compara. `temPos` 0 = ainda sem
+// posicao real (o guarda vale se e desta sessao).
 static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   const CatItem *c;
   int serie;
+  double salvo;
   if (!recomecoPedido && !pontoRecusado) return 0;
   if (sessaoRewatch) {
     int rp = recomecoRewatchPct();
     return rp > 0 && (!temPos || !(vd > 1.0) || (int)(vp * 100.0 / vd) < rp);
   }
-  if (!recomeco.ativo) return 0;
-  if (temPos) return recomecoSegura(vp, vd);
-  c = item();
-  if (!c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
-  serie = !strcmp(c->tipo, "series");
-  return (serie ? epT : 0) == recomeco.t && (serie ? epE : 0) == recomeco.e;
+  if (recomeco.ativo) {
+    if (temPos) return recomecoSegura(vp, vd);
+    c = item();
+    if (!c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
+    serie = !strcmp(c->tipo, "series");
+    return (serie ? epT : 0) == recomeco.t && (serie ? epE : 0) == recomeco.e;
+  }
+  salvo = recomecoPontoArquivo();
+  if (!(salvo > 1.0)) return 0;
+  if (!temPos) return 1;
+  // O ponto do arquivo e em segundos DESTE arquivo, nao a fracao do titulo.
+  return posSeg < salvo;
 }
 // O checkpoint do ponto do arquivo (app.c) tambem espera na fonte curta: um
 // ponto baixo ali faria o Retomar abrir este arquivo abaixo do ponto salvo.
