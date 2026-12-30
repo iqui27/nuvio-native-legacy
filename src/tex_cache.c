@@ -3220,6 +3220,45 @@ int tex_piramide_cpu(SDL_Surface *base) {
 
 void tex_piramide_liberar(SDL_Surface *base) { liberarSup(base); }
 
+// BORDA DO LOGO (30/12/2026). A textura e desenhada com alfa direto e filtro
+// linear: o preto escondido no pixel transparente vizinho entra na conta e a
+// borda de um logo branco sai cinza. Aqui o transparente encostado no desenho
+// recebe a cor dele; o alfa nao muda, entao parado 1:1 nada muda na tela.
+// Vale para cada nivel da piramide. NUVIO_OPT_OFF=franja desliga.
+static int franjaLigada(void) {
+  static int ligada = -1;
+  if (ligada < 0) {
+    const char *e = getenv("NUVIO_OPT_OFF"), *p = e;
+    int v = 1;
+    while (v && p && (p = strstr(p, "franja")) != NULL) {
+      if ((p == e || strchr(" ,;:", p[-1])) && (!p[6] || strchr(" ,;:", p[6]))) v = 0;
+      p += 6;
+    }
+    ligada = v;
+  }
+  return ligada;
+}
+static void corNaBorda(SDL_Surface *s) {
+  for (; s; s = (SDL_Surface *)s->userdata) {
+    int x, y, i, j, k;
+    for (y = 0; y < s->h; y++) {
+      unsigned char *ln = (unsigned char *)s->pixels + (size_t)y * (size_t)s->pitch;
+      for (x = 0; x < s->w; x++) {
+        unsigned soma[3] = { 0, 0, 0 }, peso = 0;
+        if (ln[x * 4 + 3]) continue;
+        for (j = y > 0 ? -1 : 0; j <= (y + 1 < s->h); j++)
+          for (i = x > 0 ? -1 : 0; i <= (x + 1 < s->w); i++) {
+            const unsigned char *q = ln + (long)j * s->pitch + (x + i) * 4;
+            if (!q[3]) continue;
+            for (k = 0; k < 3; k++) soma[k] += (unsigned)q[k] * q[3];
+            peso += q[3];
+          }
+        if (peso) for (k = 0; k < 3; k++) ln[x * 4 + k] = (unsigned char)((soma[k] + peso / 2) / peso);
+      }
+    }
+  }
+}
+
 // Sobe os niveis 1..n encadeados em `base` na textura ligada. Devolve quantos
 // bytes subiu (para tex_upl_bytes).
 static long subirNiveis(SDL_Surface *base, int reusada) {
@@ -3705,8 +3744,13 @@ static int threadDecode(void *arg) {
     // PIRAMIDE NA CPU, aqui e nao no envio: este fio e de prioridade baixa e
     // ja tem os pixels. Mesma decisao (temPiramide) da contabilidade de bytes.
     // Ver tex_piramide_cpu.
-    if (conv && mipCpuAtivo() && temPiramide(conv->w, conv->h, card))
+    // Logo (com transparencia, ate 1024) tambem monta aqui em todo alvo: o
+    // glGenerateMipmap mistura a cor sem pesar o alfa.
+    int comAlfa = conv && !opaca && conv->w <= 1024 && conv->h <= 1024 &&
+                  conv->format->format == SDL_PIXELFORMAT_ABGR8888 && franjaLigada();
+    if (conv && (mipCpuAtivo() || comAlfa) && temPiramide(conv->w, conv->h, card))
       tex_piramide_cpu(conv);
+    if (comAlfa) corNaBorda(conv);
 
     int falhou = 0;
     SDL_LockMutex(mtx);
