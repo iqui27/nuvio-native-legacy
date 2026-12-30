@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/player-contrib.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 sed -n '/^static int contribDialogo =/,/^static Uint32 contribDesde =/p; /^static void contribResponder(/,/^}/p; /^static void contribPonteiroAcao(int i, int b) {/,/^}/p' src/player.c > "$tmp/dialogo.inc"
+sed -n '/^  if (contribDialogo && !ehCanal()) {$/,/^  }$/p' src/player.c > "$tmp/teclas.inc"
 cat > "$tmp/teste.c" <<'C'
 #include "intro.h"
 #include <assert.h>
@@ -27,13 +28,21 @@ int intro_contrib_enviar(const IntroContribEnvio *p) {
   return 1;
 }
 #include "dialogo.inc"
+enum { SDLK_LEFT, SDLK_UP, SDLK_RIGHT, SDLK_DOWN, SDLK_RETURN, SDLK_KP_ENTER,
+       SDLK_SPACE, SDLK_ESCAPE, SDLK_AC_BACK, SDLK_BACKSPACE, SDLK_DELETE };
+static int ehCanal(void) { return 0; }
+static void tecla(int k, int repetir) {
+  struct { struct { int repeat; } key; } evento = {{repetir}}, *e = &evento;
+#include "teclas.inc"
+}
 
 int main(void) {
   contribPend.iniMs=10000;
   contribPend.fimMs=100000;
   contribAlvo.skipId[0]='a';
   contribDialogo=1;
-  contribResponder(1);
+  tecla(SDLK_LEFT,0);
+  tecla(SDLK_RETURN,0);
   contribPonteiroAcao(0,0);
   assert(!contribDialogo && fila==1 && tom==PLR_TOM_FEITO);
   contribDialogo=1;
@@ -41,8 +50,17 @@ int main(void) {
   contribPonteiroAcao(0,0);
   assert(!contribDialogo && fila==1 && tom==PLR_TOM_FALHA);
   contribDialogo=1;
-  contribResponder(1);
+  tecla(SDLK_KP_ENTER,0);
   assert(!contribDialogo && fila==1);
+  vigente=1;
+  contribDialogo=1;
+  tecla(SDLK_RETURN,1);
+  assert(!contribDialogo && fila==1);
+  contribDialogo=1;
+  tecla(SDLK_RIGHT,0);
+  tecla(SDLK_SPACE,0);
+  assert(!contribDialogo && fila==1);
+  vigente=0;
   // Uma contribuicao de capitulo local nao depende de um alvo AniSkip.
   contribAlvo=(IntroAlvoAni){0};
   contribDialogo=1;
