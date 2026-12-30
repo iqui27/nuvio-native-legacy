@@ -70,8 +70,14 @@ static int baixar2(const char *url, long maxBytes, unsigned prazoMs, int (*parar
 }
 // Download da legenda externa (legenda.c): "ext://atraso_ms/arquivo".
 static _Atomic int downloads;
+#ifdef NV_TPK
+static _Atomic int liberarAte;
+#endif
 char *rede_baixar_bin(const char *url, int segundos, long *n) {
   downloads++;
+#ifdef NV_TPK
+  while (liberarAte && downloads > liberarAte) usleep(1000);
+#endif
   int ms = 0; char nome[200]; (void)segundos;
   if (sscanf(url, "ext://%d/%199s", &ms, nome) != 2) return NULL;
   if (ms) usleep((useconds_t)ms * 1000);
@@ -334,10 +340,60 @@ static void candidata(const char *url, const char *arquivo) {
   strcpy(l->idioma, "pt");
   strcpy(l->arquivo, arquivo);
 }
+static void esperarDownload(int n) {
+  for (int i = 0; i < 2000 && downloads < n; i++) { passo(MKV, 0); usleep(1000); }
+  assert(downloads == n);
+}
+
+static void ritmoVerificacao(int pausa) {
+  legenda_pre_reiniciar();
+  legsync_iniciar(MKV);
+  total = trocasUrl = downloads = 0;
+  liberarAte = 1;
+  candidata("ext://0/ext_ruim2.srt", "Film");
+  candidata("ext://0/ext_curta.srt", "Film");
+  candidata("ext://0/ext_mais2500.srt", "Film");
+  legsync_primaria_externa("ext://0/ext_ruim.srt", "pt", "Prov");
+  unsigned g = legenda_geracao();
+  esperarDownload(2);
+  passo(MKV, pausa);
+  if (pausa) {
+    // O download em voo termina durante o seek. O seguinte deve aguardar
+    // inclusive se, terminado o seek, o buffer ainda estiver curto.
+    liberarAte = 2;
+    usleep(100000);
+    assert(downloads == 2);
+    agora += 50000;
+    legsync_passo(MKV, 30, 2, 0, agora);
+    usleep(100000);
+    assert(downloads == 2 && legsync_visao(0).autoFase == 1);
+    passo(MKV, 0);
+    esperarDownload(3);
+  } else {
+    // Tres downloads de 18s no relogio do player. Nenhum ficou 45s parado.
+    for (int n = 2; n <= 4; n++) {
+      agora += 18000;
+      passo(MKV, 0);
+      assert(legsync_visao(0).autoFase == 1);
+      if (n < 4) {
+        liberarAte = n;
+        esperarDownload(n + 1);
+        passo(MKV, 0);
+      }
+    }
+  }
+  assert(!trocasUrl && legenda_geracao() == g);
+  liberarAte = 0;
+  LegSyncVisao v = esperarAuto(MKV, 2);
+  assert(trocasUrl == 1 && downloads == 4 && abs(v.offsetAutoMs - 2500) <= 25);
+}
+
 static void silenciosa(void) {
   const char *original = "ext://0/ext_ruim.srt";
   legsync_definir_trocador_url(trocadorUrlTeste);
   legauto_fonte("Film.WEB-DL.mkv");
+  ritmoVerificacao(0);
+  ritmoVerificacao(1);
   for (int caso = 0; caso < 3; caso++) {
     legenda_pre_reiniciar();
     legsync_iniciar(MKV);
