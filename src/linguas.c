@@ -645,10 +645,14 @@ int ling_nome_sdh(const char *nome) {
 
 int ling_tipo_legenda(const char *nome, int forcado, int sdh) {
   // Palavras inteiras: o nome do release pode incluir Signal ou Songbird.
-  static const char *const SIGNS[] = { "sign", "signs", "song", "songs", "letreiro", "letreiros" };
+  static const char *const SIGNS[] = {
+    "sign", "signs", "song", "songs", "letreiro", "letreiros",
+    "signssongs", "songsigns", "songssigns", "signsandsongs", "songsandsigns"
+  };
   // Termos de busca em bytes, para a varredura de i18n nao os tratar como texto de tela.
 #define FORCAD 'f', 'o', 'r', (char)0xc3, (char)0xa7, 'a', 'd'
-  static const char FORC[][10] = {
+  static const char FORC[][sizeof "forcednarrative"] = {
+    "forcedsub", "forcedsubs", "forcedsubtitle", "forcedsubtitles", "forcednarrative",
     "forced", "forzado", "forzada", "forzados", "forzadas",
     { FORCAD, 'o' }, { FORCAD, 'a' }, { FORCAD, 'o', 's' }, { FORCAD, 'a', 's' }
   };
