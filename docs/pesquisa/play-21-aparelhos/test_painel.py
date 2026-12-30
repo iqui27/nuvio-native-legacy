@@ -184,8 +184,17 @@ class Painel(TestCase):
                                        for r in grupo],
                                       [("base", "forcada", "inteira"), ("nova", "inteira", outra)])
 
+    def test_repeticao_da_retomada(self):
+        laboratorio = painel.ROOT.parents[2] / "tools/play-lab/retomada-qualidade/resultados.csv"
+        self.assertEqual((painel.ROOT / "ibm-continuar/retomada.csv").read_bytes(),
+                         laboratorio.read_bytes())
+
     def test_compilacoes_4df(self):
         for arquivo, soma in {
+            "ibm-continuar/RELATORIO.md": "524a7651c3a4433b89744305ce678883794c0dabf04113257859e9a755e0ea3d",
+            "ibm-continuar/SHA256-ARM.txt": "40786ffdd7ca6199793acc5279c5ca2fa163faa2f2a1f203511ba8c3e952228d",
+            "ibm-continuar/SHA256.txt": "3d6ad709856ced2caeb4575c3fa69a0991f803bad87ea700ea5fcba9970a2f89",
+            "ibm-continuar/retomada.csv": "9dfd2d2b6bb5e08d9626b588a9816ae097e854a395ed955ca9e8ab8c5ca2c14c",
             "android-resolucao.txt": "b21e27b29fb3331efe8a4d758c44c505be574cb0765725880c26056a488bbd0a",
             "android-cartao.txt": "4bf8f2616ebf298273de47841652dc17b906880ba7911582653c34ea3807923c",
             "android-continuar.txt": "c121d53ae5d08ef174a46f28427eefe03c98b3cd183870d98e9da9e20deed7c8",

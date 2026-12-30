@@ -534,6 +534,10 @@ Na revisão K (`4dfdf63fb`), o [pacote Android TV ARMv7](play-21-aparelhos/andro
 
 Também em K, o [build limpo para o emulador Tizen](play-21-aparelhos/tizen-continuar/README.md) verificou 4.111 arquivos, 633 unidades C e as 35 importações usadas pelo host .NET. A [validação do ZIP de trabalho](play-21-aparelhos/tizen-continuar/integrity.json) conferiu as 2.137 entradas. As versões de produto foram construídas no MacBook, sem distribuição ou instalação nas TVs. As sondas do emulador são pacotes de laboratório separados.
 
+Na [repetição após integrar o cartão](play-21-aparelhos/ibm-continuar/RELATORIO.md), a IBM obteve 41 confirmações no teste P8, 17 no Sense e 11 por variante TPK e TPK40 no botão principal. As cinco séries de 18 retomadas reproduziram o CSV da bancada. O SDK da LG ligou parcialmente cinco módulos ARMv7 e resolveu as chamadas do cartão, da retomada e da troca manual. Android e webOS usaram vídeo simulado nos testes de comportamento.
+
+Duas receitas pedem atenção. `home_relogio` não compilou ao extrair uma função sem suas dependências. `farol_retomada` só fechou a ligação com descarte de seções não usadas. Nessa configuração, conferiu 79 requisições com ASan e UBSan. Os dois roteiros já eram os mesmos antes da integração do cartão.
+
 ### Como repetir os cálculos
 
 Na raiz da integração, o [roteiro de conferência](../../tools/play-lab/conferir-medicoes.sh) roda com Bash e Python 3.10 ou mais recente. Lê as séries salvas, recalcula os pares e verifica o painel local. Não precisa de SDK, rede, compilador ou aparelhos. Para ver também as tabelas intermediárias, prefixe o comando com `DETALHAR=1`.
