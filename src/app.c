@@ -12893,13 +12893,6 @@ void app_atualizar(float dt, Uint32 agora) {
     antAberta = -1;
     aguardandoFonte = 0;
     printf("automatico (verificado): %s\n", s ? s->rotulo : "(nenhuma fonte serve)");
-    // A afirmacao de HDR/DV vai ANTES do tocar: e ela que o bind do ACB
-    // descreve ao tv.display. Sem isto o C9 exibe tudo mapeado em SDR.
-    if (s) video_definir_dv(s->dolbyVision);
-    if (s) video_definir_cabecalhos(s->cabecalhos);
-    // Anuncia o CONTENTOR pelo mesmo caminho: e o que dispensa a sonda de
-    // Matroska num arquivo que nunca teria um cabecalho desses.
-    if (s) video_definir_mp4(stream_e_mp4(s));
     { int esperarMais = !s && !player_id_canal()[0] && !ajustes_fonte_primeira() &&
                         addons_busca_parcial();
       marco(s ? "fonte escolhida" : esperarMais ? "fonte: nenhuma das parciais serve"
@@ -12909,24 +12902,35 @@ void app_atualizar(float dt, Uint32 agora) {
     // TorBox nao deixou". Ver debrid_recusa em debrid.h.
     if (!s) { char rec[64];
       if (debrid_recusa(rec, sizeof rec)) printf("[fonte] o debrid recusou (%s)\n", rec); }
+    // O marco pode esperar pelo disco. Revalidar antes de trocar o indice,
+    // publicar os cabecalhos ou retomar a busca no perfil que ficou ativo.
+    int pedidoValido = !temRespostaVOD || validarOrigemVOD(fonteRespostaOrigem);
     // NENHUMA DAS QUE JA CHEGARAM SERVE, MAS A BUSCA AINDA ESTA NO AR (#221):
     // nao e "nenhuma fonte serve" — e esperar os addons que faltam. As que
     // falharam ja sairam da fila (stream_automatico_excluir); a proxima
     // escolha so sai com lista maior. "Primeira da lista" segue o caminho dela
     // abaixo (uma conferida por vez, dentro do orcamento de tentativas).
-    if (!eraNextManual && !fonteFalha && !s && !player_id_canal()[0] && !ajustes_fonte_primeira() &&
+    if (pedidoValido && !eraNextManual && !fonteFalha && !s && !player_id_canal()[0] &&
+        !ajustes_fonte_primeira() &&
         addons_busca_parcial() && (player_aberto() || player_mini_ativo()) &&
         !player_quer_sair()) {
       printf("[fonte] nenhuma das %d que chegaram serve; esperando os addons que faltam\n",
              stream_n());
       autoEsperaN = stream_n();
       aguardandoFonte = 1;
-    } else {
+    } else if (pedidoValido) {
     // PiP conta como sessao viva: o zap dentro da miniatura depende desta
     // fonte chegar — com a guarda antiga ela seria descartada.
     if ((player_aberto() || player_mini_ativo()) && !player_quer_sair()) {
       stream_definir_atual(fonteEscolhida);
       if (s) {
+        // A afirmacao de HDR/DV vai ANTES do tocar: e ela que o bind do ACB
+        // descreve ao tv.display. Sem isto o C9 exibe tudo mapeado em SDR.
+        video_definir_dv(s->dolbyVision);
+        video_definir_cabecalhos(s->cabecalhos);
+        // Anuncia o CONTENTOR pelo mesmo caminho: e o que dispensa a sonda de
+        // Matroska num arquivo que nunca teria um cabecalho desses.
+        video_definir_mp4(stream_e_mp4(s));
         if (player_id_canal()[0]) {
           static char viaProxy[NV_MEDIA_URL_MAX + 128];
           if (!stalkerRenovando) canalTentativas++;

@@ -45,4 +45,5 @@ cc "${flags[@]}" tests/fontesmortas_orcamento.c "$dir/streams.o" src/fontesmorta
 for prazo in curto normal; do
   "$dir/teste" "$prazo-resposta"
   "$dir/teste" "$prazo-entrega"
+  "$dir/teste" "$prazo-marco"
 done

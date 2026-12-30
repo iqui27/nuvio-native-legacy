@@ -129,10 +129,18 @@ int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const
 }
 void addons_consulta_liberar(AddonsConsulta *query) { (void)query; }
 void player_definir_tentativa(int i, int n) { (void)i; (void)n; }
-void video_definir_dv(int d) { (void)d; }
-void video_definir_cabecalhos(const char *c) { (void)c; }
-void video_definir_mp4(int m) { (void)m; }
-void marco(const char *s) { (void)s; }
+static int metadados;
+void video_definir_dv(int d) { (void)d; metadados++; }
+void video_definir_cabecalhos(const char *c) { (void)c; metadados++; }
+void video_definir_mp4(int m) { (void)m; metadados++; }
+static int vencerDuranteEntrega;
+void marco(const char *s) {
+  if (vencerDuranteEntrega && !strcmp(s, "fonte escolhida")) {
+    // O registro real pode aguardar o mutex ou a gravacao do arquivo.
+    vencerDuranteEntrega = 0;
+    perfis_invalidar_token();
+  }
+}
 const char *i18n(const char *s) { return s; }
 int addons_busca_parcial(void) { return 0; }
 int debrid_recusa(char *s, unsigned n) { (void)s; (void)n; return 0; }
@@ -294,7 +302,8 @@ static void trocaCurta(const char *caso) {
   int normal = !strncmp(caso, "normal", 6);
   int aoRecolher = strstr(caso, "-resposta") != NULL;
   int aoEntregar = strstr(caso, "-entrega") != NULL;
-  int aceitar = !inferior && !substituir && !aoRecolher && !aoEntregar;
+  int noMarco = strstr(caso, "-marco") != NULL;
+  int aceitar = !inferior && !substituir && !aoRecolher && !aoEntregar && !noMarco;
   assert(!aceitar || normal || !strcmp(caso, "equivalente"));
   // A primeira sonda falha. No controle de prazo normal ambas são inferiores.
   prepararOrcamento(1);
@@ -330,7 +339,13 @@ static void trocaCurta(const char *caso) {
   assert(!fioFonteVivo && fonteJob.resultado == 2 && fonteJob.conferidas == 2);
   assert(totalSondas() == 2 && !entregas && stream_atual() == 0);
   assert(stream_item(1)->conferencia == FA_RUIM && stream_item(2)->conferencia == FA_OK);
-  if (aoRecolher || aoEntregar) {
+  if (noMarco) {
+    assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
+    vencerDuranteEntrega = 1;
+    consumirFonte();
+    assert(!vencerDuranteEntrega);
+  }
+  if (aoRecolher || aoEntregar || noMarco) {
     if (aoEntregar) {
       assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
       perfis_invalidar_token();
@@ -339,7 +354,7 @@ static void trocaCurta(const char *caso) {
     consumirFonte(); processarFonteJob(); tentarProximaFonteVOD(); consumirFonte();
     assert(!aguardandoFonte && fonteEscolhida == -1 && !trocaCurtaPendente());
     assert(!fioFonteVivo && !fontePendenteTipo && !fonteVODAutomatica);
-    assert(erros == 1 && !folhaAberta && !entregas && !prazos);
+    assert(erros == 1 && !folhaAberta && !entregas && !metadados && !prazos);
     assert(stream_atual() == 0 && totalSondas() == 2 && fonteVODTentativas == (aoRecolher ? 1 : 2));
     free(lista); stream_definir_lista(NULL, 0);
     printf("fontesmortas: PASS (sessao vencida, %s)\n", caso);
@@ -357,6 +372,7 @@ static void trocaCurta(const char *caso) {
   consumirFonte();
   assert(!aguardandoFonte && !trocaCurtaPendente() && !fioFonteVivo && !fontePendenteTipo);
   assert(entregas == aceitar && folhaAberta == !aceitar && erros == !aceitar && prazos == !aceitar);
+  assert(metadados == 3 * aceitar);
   assert(fonteEscolhida == (aceitar ? 2 : -1) && stream_atual() == (aceitar ? 2 : 0));
   assert(fonteVODTentativas == (aceitar ? 3 : 0) && totalSondas() == 2);
   assert(stream_automatico_disponivel(3));
