@@ -53,7 +53,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 12)
+        self.assertEqual(dom.tags["details"], 13)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -175,6 +175,21 @@ class Painel(TestCase):
         self.assertIn("<td>8/11</td><td>10/12</td><td>1/2</td><td>3/3</td>", meta)
         self.assertEqual(Counter(r["resultado"] for r in painel.ler("tcl-sintel.csv")),
                          {"4k": 6, "queda_1080p": 6, "sem_comparacao": 1})
+
+    def test_reserva_tcl(self):
+        dados = painel.ler("tcl-aberturas.csv")
+        grupo = [r for r in dados if r["serie"] == painel.TCL["G"]]
+        html = painel.reserva_tcl(dados)
+        self.assertEqual(html, painel.reserva_tcl(grupo))
+        self.assertEqual(Counter((r["preparo"], r["buffer_ms"]) for r in grupo),
+                         {("sem_sinal", ""): 9, ("adotado", "0"): 11, ("adotado", "5760"): 10})
+        self.assertTrue(all(r["gesto"] == "W" for r in grupo if r["buffer_ms"] == "5760"))
+        for texto in ("0/9", "0/11", "10/10", "5,760 s", "3,099 s", "1,005 s", "0,750 s"):
+            self.assertIn(texto, html)
+        com = next(r for r in grupo if r["buffer_ms"] == "5760")
+        self.assertIn("Reserva desconhecida", painel.reserva_tcl([{**com, "buffer_ms": ""}]))
+        self.assertIn("0/1", painel.reserva_tcl([{**com, "apresentacao_ms": ""}]))
+        self.assertFalse(painel.reserva_tcl([]))
 
     def test_contadores_4k(self):
         midia = {r["arquivo"]: r for r in painel.ler("tcl-midia-local.csv")}

@@ -46,6 +46,16 @@ Cada coluna é a mediana calculada por tentativa. A sequência pode começar na 
 
 Em G, 10/12 voltas rápidas adotaram preparos com `buffer_ms=0`. Nessas dez, a camada apareceu em 3,116 s e a sequência começou em 3,825 s. A duração de mídia pronta era zero. Já podia haver dados em trânsito. Após a espera, a mediana de prontidão de G ficou em 52 ms e a primeira apresentação em 1,027 s. Dez preparos tinham 5.760 ms de reserva ao dar Play, com camada em 1,005 s. **A meta é transformar o tempo que a pessoa já passa na ficha em mídia útil.** Esperar mais antes de aceitar o OK só deslocaria a demora.
 
+Agrupando as 30 aberturas de G pela **mídia disponível no OK**, a diferença é mais clara. A duração fica em branco quando a adoção não foi registrada. A coluna final conta apenas a chegada da primeira camada. As linhas são observacionais. Cada grupo teve tempos e gestos anteriores diferentes.
+
+| Preparo | Espera antes do OK | Até a primeira camada | Intervalo até a segunda | Primeira camada até 2 s |
+|---|---:|---:|---:|---:|
+| Sem sinal de adoção | 1,349 s | 3,042 s | 300 ms | 0/9 |
+| Adotado, reserva de zero segundo | 2,531 s | 3,099 s | 750 ms | 0/11 |
+| Adotado, 5,760 s de reserva | 7,668 s | 1,005 s | 33 ms | 10/10 |
+
+Todas as reservas positivas ocorreram na permanência longa. As onze adoções sem reserva incluem dez voltas rápidas e uma permanência longa. O resultado não demonstra que adotar trabalho em curso prejudica a abertura. Ele mostra que contar adoções como partidas rápidas superestima o benefício.
+
 ### O que entrou e o que ficou fora
 
 - [182 tentativas principais](play-21-aparelhos/tcl-aberturas.csv). Cinco blocos completos de 30, 27 registros da volta ao original e cinco medições extras. Há 180 tempos válidos. As 30 aberturas G tiveram uma carga e nenhum dos dois diálogos monitorados na janela curta. Em A a falta de sinal dos diálogos significa cobertura desconhecida.

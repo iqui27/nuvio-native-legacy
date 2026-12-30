@@ -219,6 +219,42 @@ def ate_dois_segundos(aberturas, gravacoes):
             'A confirmação em dois segundos não comprova os 30 segundos de reprodução estável.</p>')
 
 
+def reserva_tcl(aberturas):
+    grupos = {nome: [] for nome in ("Sem sinal de adoção", "Adotado sem reserva", "Adotado com reserva",
+                                    "Reserva desconhecida")}
+    for r in aberturas:
+        if r.get("serie") != TCL["G"] or r.get("versao") != "G":
+            continue
+        ms = valor(r, "buffer_ms")
+        if r.get("preparo") != "adotado":
+            nome = "Sem sinal de adoção"
+        elif ms is None:
+            nome = "Reserva desconhecida"
+        else:
+            nome = "Adotado com reserva" if ms > 0 else "Adotado sem reserva"
+        grupos[nome].append(r)
+    linhas = []
+    for nome, grupo in grupos.items():
+        if not grupo:
+            continue
+        ok = [r for r in grupo if tcl_ok(r)]
+        rapidas = sum(valor(r, "apresentacao_ms") <= 2000 for r in ok)
+        linhas.append((nome, seg(med(grupo, "buffer_ms")), seg(med(grupo, "espera_ms")),
+                       seg(med(ok, "apresentacao_ms")), seg(med(ok, "intervalo_ms")),
+                       contagem(rapidas, len(grupo))))
+    if not linhas:
+        return ""
+    return detalhes("Quanto vídeo estava pronto no instante do OK?",
+                    tabela("TCL · versão G · medianas por estado do preparo",
+                           ["Preparo", "Mídia pronta", "Antes do OK", "Camada", "Até a segunda", "Em até 2 s"],
+                           linhas, compacta=True)
+                    + '<p>Uma conexão em uso pode ainda não ter vídeo pronto. A última coluna conta a primeira '
+                    'apresentação da camada em até 2 s. O intervalo até a segunda é medido em cada tentativa.</p>'
+                    '<p class="note">Só G registrou a duração de mídia disponível. Toda reserva positiva ocorreu '
+                    'após uma permanência longa na ficha. Esse recorte não isola o efeito da reserva. '
+                    'A falta de registro não equivale a zero.</p>')
+
+
 def destaque(aberturas, gravacoes):
     camada, cena = [], []
     for v, serie in TCL.items():
@@ -896,6 +932,7 @@ def gerar():
 <h3>O que coube em dois segundos</h3>
 <p>Na comparação final, a TCL só atingiu essa marca quando a pessoa já tinha passado mais tempo na ficha. Essa espera ocorreu antes do OK.</p>
 {ate_dois_segundos(aberturas, gravacoes)}
+{reserva_tcl(aberturas)}
 {video}
 </section>
 <section id="lab" aria-labelledby="lab-titulo">
