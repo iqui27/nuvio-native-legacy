@@ -3,6 +3,7 @@
 // A segunda mostra apenas falas traduzidas, nos tempos e estilos originais.
 
 #include "ialegtrad.h"
+#include "ialegtrad_base.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -34,11 +35,8 @@ typedef enum { TRAD_PARADO = 0, TRAD_ARMADO, TRAD_FALHOU, TRAD_COTA, TRAD_DESLIG
 static pthread_mutex_t travaTrad = PTHREAD_MUTEX_INITIALIZER;
 static TradEstado estado;
 static unsigned primaria, secundaria, sessao;
-static LegendaCue *cues;
-static int nCues, traduzidoN;
-// Ordem de chegada da traducao, independente dos saltos. Um documento
-// com N falas so contem as primeiras N, mesmo com novo lote em preparo.
-static unsigned short *traduzido;
+static IaLegTradLote ativo;
+static int traduzidoN;
 static int faltaPublicar;
 static int publicar(void);
 static int pendentes[TRAD_JANELA], pendN;
@@ -58,17 +56,59 @@ static void parar(TradEstado fim) {
   legenda2_remover_traducao();
   secundaria = legenda2_selecao();
 #endif
-  free(cues); cues = NULL;
-  free(traduzido); traduzido = NULL;
-  nCues = traduzidoN = pendN = faltaPublicar = 0;
+  ialegtrad_liberar_lote(&ativo);
+  traduzidoN = pendN = faltaPublicar = 0;
   proximaBusca = ultimaPos = -1;
   if (fim == TRAD_PARADO) primaria = 0;
   estado = fim;
 }
 
+#ifndef NV_TESTE_IALEGENDA
+static LegUiCand overlay;
+static unsigned donoOverlay, revisaoCapturada;
+static uint64_t sessaoOverlay;
+
+void ialegtrad_overlay(const VideoFaixa *faixa) {
+  pthread_mutex_lock(&travaTrad);
+  sessaoOverlay = 0;
+  if (legendasui_montar(&faixa, 1, NULL, 0, &overlay, 1) &&
+      ialegtrad_base(&overlay, 1, overlay.id, "en")) {
+    donoOverlay = legenda_geracao();
+    sessaoOverlay = legenda2_sessao();
+  }
+  pthread_mutex_unlock(&travaTrad);
+}
+
+static unsigned embutidaAtiva(unsigned *revisao) {
+  if (!sessaoOverlay || sessaoOverlay != legenda2_sessao()) return 0;
+  return legenda_embutida_ativa(donoOverlay, revisao);
+}
+
+// tN identifica o indice na captura enviada. So mesclar entre pedidos.
+// Ler a revisao antes de copiar: uma entrega concorrente sera revisitada.
+static int atualizarEmbutida(unsigned origem) {
+  unsigned revisao;
+  if (embutidaAtiva(&revisao) != origem) return 0;
+  if (ativo.original && revisao == revisaoCapturada) return 1;
+  if (!ialegtrad_capturar_embutida(&ativo, sessaoOverlay, origem, &overlay, overlay.id, "en"))
+    return 0;
+  revisaoCapturada = revisao;
+  proximaBusca = -1;
+  return 1;
+}
+#endif
+
+static unsigned origemAtiva(void) {
+  unsigned g = legenda_ingles_ativa();
+#ifndef NV_TESTE_IALEGENDA
+  if (!g) g = embutidaAtiva(NULL);
+#endif
+  return g;
+}
+
 static int selecaoAtual(void) {
 #ifndef NV_TESTE_IALEGENDA
-  if (primaria && primaria != legenda_ingles_ativa()) return 0;
+  if (primaria && primaria != origemAtiva()) return 0;
   if (secundaria != legenda2_selecao()) return 0;
 #endif
   return 1;
@@ -104,6 +144,7 @@ int ialegtrad_disponibilidade(void) {
   pthread_mutex_lock(&travaTrad);
   revalidar();
   TradEstado atual = estado;
+  unsigned origem = origemAtiva();
   pthread_mutex_unlock(&travaTrad);
   if (ialegenda_perfil_bloqueado()) return IALEGTRAD_BLOQUEADA;
 #ifndef NV_TESTE_IALEGENDA
@@ -114,9 +155,9 @@ int ialegtrad_disponibilidade(void) {
   if (atual == TRAD_ARMADO) return IALEGTRAD_ATIVA;
   if (atual == TRAD_FALHOU) return IALEGTRAD_FALHA;
   if (atual == TRAD_DESLIGADA) return IALEGTRAD_DESLIGADA;
-  if (atual == TRAD_COTA || (legenda_ingles_ativa() && ialegenda_traducao_em_intervalo()))
+  if (atual == TRAD_COTA || (origem && ialegenda_traducao_em_intervalo()))
     return IALEGTRAD_COTA;
-  return legenda_ingles_ativa() ? IALEGTRAD_DISPONIVEL : IALEGTRAD_SEM_FAIXA;
+  return origem ? IALEGTRAD_DISPONIVEL : IALEGTRAD_SEM_FAIXA;
 }
 
 static int publicadas(void) {
@@ -131,20 +172,20 @@ int ialegtrad_cobre(double posOriginal) {
   if (!isfinite(posOriginal)) return 0;
   pthread_mutex_lock(&travaTrad);
   int prontas = publicadas();
-  int ini = 0, fim = nCues;
+  int ini = 0, fim = ativo.n;
   while (ini < fim) {
     int m = ini + (fim - ini) / 2;
-    if (cues[m].inicio <= posOriginal) ini = m + 1;
+    if (ativo.cues[m].inicio <= posOriginal) ini = m + 1;
     else fim = m;
   }
   // Uma pausa ou um anuncio filtrado dentro da janela nao alterna o
   // indicador da TV. Um salto para um trecho ainda nao traduzido, sim.
   int antes = ini - 1, depois = ini;
-  while (antes >= 0 && !traduzido[antes] && !ialegenda_fala_valida(cues[antes].texto)) antes--;
-  while (depois < nCues && !traduzido[depois] && !ialegenda_fala_valida(cues[depois].texto)) depois++;
-  int cobre = antes >= 0 && traduzido[antes] && traduzido[antes] <= prontas &&
-      (posOriginal < cues[antes].fim ||
-       (depois < nCues && traduzido[depois] && traduzido[depois] <= prontas));
+  while (antes >= 0 && !ativo.traduzido[antes] && !ialegenda_fala_valida(ativo.cues[antes].texto)) antes--;
+  while (depois < ativo.n && !ativo.traduzido[depois] && !ialegenda_fala_valida(ativo.cues[depois].texto)) depois++;
+  int cobre = antes >= 0 && ativo.traduzido[antes] && ativo.traduzido[antes] <= prontas &&
+      (posOriginal < ativo.cues[antes].fim ||
+       (depois < ativo.n && ativo.traduzido[depois] && ativo.traduzido[depois] <= prontas));
   pthread_mutex_unlock(&travaTrad);
   return cobre;
 }
@@ -161,19 +202,18 @@ static int iniciar(LegendaCue *lidos, int n, unsigned origem, unsigned destino) 
     parar(TRAD_PARADO);
     return 0;
   }
-  if (n > 0 && lidos) {
-    // Um arquivo so de anuncios/links nunca pode ficar em "Traduzindo...".
-    int i = 0;
-    while (i < n && !ialegenda_fala_valida(lidos[i].texto)) i++;
-    if (i < n) traduzido = calloc((size_t)n, sizeof *traduzido);
+  if (lidos) {
+    ativo.cues = lidos;
+    ativo.n = n;
+    if (n > 0) ativo.traduzido = calloc((size_t)n, sizeof *ativo.traduzido);
   }
-  if (!traduzido) {
-    free(lidos);
+  // Um arquivo so de anuncios/links nunca pode ficar em "Traduzindo...".
+  int i = 0;
+  while (i < ativo.n && !ialegenda_fala_valida(ativo.cues[i].texto)) i++;
+  if (!ativo.traduzido || i == ativo.n) {
     parar(TRAD_FALHOU);
     return 0;
   }
-  cues = lidos;
-  nCues = n;
   sessao++;
   estado = TRAD_ARMADO;
   return 1;
@@ -206,7 +246,7 @@ int ialegtrad_permitir(int permitir) {
     return 1;
   }
   parar(TRAD_PARADO);
-  unsigned origem = legenda_ingles_ativa(), destino = 0;
+  unsigned origem = origemAtiva(), destino = 0;
 #ifndef NV_TESTE_IALEGENDA
   destino = legenda2_selecao();
   if (legenda2_estado() != LEG2_NENHUMA) origem = 0;
@@ -216,7 +256,13 @@ int ialegtrad_permitir(int permitir) {
     ialegenda_definir_consentimento(1);
     if (tradAutorizada()) {
       LegendaCue *lidos = NULL;
-      int n = legenda_ingles_copiar(origem, &lidos);
+      int n = 0;
+#ifndef NV_TESTE_IALEGENDA
+      if (origem == embutidaAtiva(NULL))
+        atualizarEmbutida(origem);
+      else
+#endif
+        n = legenda_ingles_copiar(origem, &lidos);
       ok = iniciar(lidos, n, origem, destino);
     }
   }
@@ -282,8 +328,8 @@ static LegendaCue *copiarTraduzidas(int *n) {
 #endif
   LegendaCue *copia = malloc((size_t)traduzidoN * sizeof *copia);
   if (!copia) return NULL;
-  for (int i = 0; i < nCues; i++)
-    if (traduzido[i]) copia[(*n)++] = cues[i];
+  for (int i = 0; i < ativo.n; i++)
+    if (ativo.traduzido[i]) copia[(*n)++] = ativo.cues[i];
   return copia;
 }
 
@@ -317,8 +363,8 @@ static int colher(void) {
     int i = pendentes[q];
     char id[24];
     snprintf(id, sizeof id, "t%d", i);
-    if (!ialegenda_traducao_texto(gen, id, cues[i].texto, sizeof cues[i].texto)) return 0;
-    traduzido[i] = (unsigned short)++traduzidoN;
+    if (!ialegenda_traducao_texto(gen, id, ativo.cues[i].texto, sizeof ativo.cues[i].texto)) return 0;
+    ativo.traduzido[i] = (unsigned short)++traduzidoN;
   }
   pendN = 0;
   ialegenda_traducao_cancelar(); // ja aplicado, liberar a copia da resposta
@@ -327,26 +373,44 @@ static int colher(void) {
 
 // O Worker limita bytes por corpo e pedidos por dia. Repor quando faltar
 // pouco texto perto da posicao. Nao varrer o filme enquanto estiver pausado.
-static int pedir(double pos) {
-  IaLegFala falas[TRAD_JANELA];
+static int planejarJanela(const LegendaCue *linhas, const unsigned short *ordem,
+                          int total, int repor, double pos, IaLegFala *falas,
+                          int *indices, double *proxima) {
   int nf = 0;
   size_t maxBytes = 1024;
-  proximaBusca = INFINITY;
-  for (int i = 0; i < nCues && nf < TRAD_JANELA; i++) {
-    if (traduzido[i] || cues[i].fim < pos - TRAD_ANTES) continue;
-    double limite = nf ? TRAD_ADIANTE : traduzidoN ? TRAD_REPOR : TRAD_INICIAL;
-    if (cues[i].inicio > pos + limite) {
-      proximaBusca = cues[i].inicio - limite;
+  *proxima = INFINITY;
+  for (int i = 0; i < total && nf < TRAD_JANELA; i++) {
+    if (ordem[i] || linhas[i].fim < pos - TRAD_ANTES) continue;
+    double limite = nf ? TRAD_ADIANTE : repor ? TRAD_REPOR : TRAD_INICIAL;
+    if (linhas[i].inicio > pos + limite) {
+      *proxima = linhas[i].inicio - limite;
       break;
     }
-    if (!ialegenda_fala_valida(cues[i].texto)) continue;
-    maxBytes += strlen(cues[i].texto) * 2 + 96;
+    if (!ialegenda_fala_valida(linhas[i].texto)) continue;
+    maxBytes += strlen(linhas[i].texto) * 2 + 96;
     if (maxBytes > IALEG_MAX_CORPO_TRAD) break;
-    pendentes[nf] = i;
+    indices[nf] = i;
     snprintf(falas[nf].id, sizeof falas[nf].id, "t%d", i);
-    snprintf(falas[nf].texto, sizeof falas[nf].texto, "%s", cues[i].texto);
+    snprintf(falas[nf].texto, sizeof falas[nf].texto, "%s", linhas[i].texto);
     nf++;
   }
+  return nf;
+}
+
+int ialegtrad_planejar(const IaLegTradLote *lote, double pos,
+                       IaLegFala falas[IALEG_MAX_FALAS], int indices[IALEG_MAX_FALAS]) {
+  if (!lote || !falas || !indices || !isfinite(pos) || pos < 0) return 0;
+  int traduzidas = 0;
+  for (int i = 0; i < lote->n; i++) if (lote->traduzido[i]) { traduzidas = 1; break; }
+  double proxima;
+  return planejarJanela(lote->cues, lote->traduzido, lote->n, traduzidas,
+                        pos, falas, indices, &proxima);
+}
+
+static int pedir(double pos) {
+  IaLegFala falas[TRAD_JANELA];
+  int nf = planejarJanela(ativo.cues, ativo.traduzido, ativo.n, traduzidoN, pos,
+                          falas, pendentes, &proximaBusca);
   if (!nf) return 1;
   // Conjunto opaco. Nenhum instante, titulo, URL ou perfil no corpo.
   if (!ialegenda_traducao_pedir("tv-srt-v1", falas, nf)) return 0;
@@ -374,6 +438,9 @@ void ialegtrad_quadro(double posSeg) {
     if (posSeg < ultimaPos - 0.5) proximaBusca = -1;
     ultimaPos = posSeg;
     int ok = pendN ? colher() : 1;
+#ifndef NV_TESTE_IALEGENDA
+    if (ok > 0 && !pendN && ativo.original) ok = atualizarEmbutida(primaria);
+#endif
     if (ok > 0 && !pendN && posSeg >= proximaBusca && publicadas() == traduzidoN)
       ok = pedir(posSeg);
     if (ok <= 0) {
@@ -396,7 +463,7 @@ void ialegtrad_quadro(double posSeg) {
 void ialegtrad_stats(IaLegTradStats *s) {
   if (!s) return;
   pthread_mutex_lock(&travaTrad);
-  s->cuesTotal = nCues;
+  s->cuesTotal = ativo.n;
   s->cuesTraduzidos = publicadas();
   s->publicacoes = publicacoes;
   s->pedidos = pedidos;

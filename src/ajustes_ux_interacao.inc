@@ -97,7 +97,7 @@ static int uxRequisito(int op) {
     case AJ_EXPANDIR_ATRASO: return AJ_EXPANDIR;
     case AJ_CW_OK: case AJ_CW_FONTE: case AJ_CW_PROXIMO: case AJ_CW_ESTILO: case AJ_CW_THUMB:
     case AJ_CW_FURTHEST: case AJ_CW_NAO_EXIBIDOS: case AJ_CW_ORDEM: case AJ_CW_RETIDO_TAMBEM:
-    case AJ_CW_CONCLUIDO: case AJ_CW_MINIMO: return AJ_CW_LIGADO;
+    case AJ_CW_RETOMAR_AUTO: case AJ_CW_CONCLUIDO: case AJ_CW_MINIMO: return AJ_CW_LIGADO;
     case AJ_CW_BLUR_PROX: return !lig(AJ_CW_LIGADO) ? AJ_CW_LIGADO : AJ_CW_THUMB;
     case AJ_PROF_BORDA: case AJ_PROF_BRILHO: case AJ_PROF_COBERTURA:
     case AJ_PROF_POSTERS: case AJ_PROF_CW: case AJ_PROF_EPS:
@@ -137,6 +137,7 @@ static int uxRequisito(int op) {
     case AJ_POSTER_INST: case AJ_POSTER_TOKEN: case AJ_POSTER_EXTRA:
     case AJ_POSTER_CHAVE: case AJ_POSTER_MODELO: case AJ_POSTER_TESTAR:
     case AJ_ADDON_POSTER: return AJ_POSTER_PROV;
+    case AJ_TMDB_POSTER:
     case AJ_ADDON_LOGO: return lig(AJ_TMDB_LIGADO) ? AJ_TMDB_ARTE : AJ_TMDB_LIGADO;
     case AJ_JF_SERVIDOR: case AJ_JF_SAIR:
     case AJ_EM_SERVIDOR: case AJ_EM_SAIR:

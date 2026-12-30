@@ -52,14 +52,17 @@ unsigned long long mdblist_sync_geracao_perfil(int p) { return p == 1 ? geracao 
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cond = PTHREAD_COND_INITIALIZER;
-static int bloquear = 1, erro;
+static int bloquear = 1, erro, lendo, segundas;
 
 MdbResultado mdblist_sync_ler(unsigned long long ger, MdbLeitura tipo, const char *since,
                              const char *cursor, unsigned limite, MdbPagina *out) {
   assert(!pthread_equal(principal, pthread_self()));
   assert(ger == geracao && !since && !limite);
   pthread_mutex_lock(&trava);
+  lendo = 1;
+  pthread_cond_signal(&cond);
   while (bloquear) pthread_cond_wait(&cond, &trava);
+  lendo = 0;
   pthread_mutex_unlock(&trava);
   if (tipo == MDB_LE_PLAYBACK) {
     assert(!cursor);
@@ -75,6 +78,7 @@ MdbResultado mdblist_sync_ler(unsigned long long ger, MdbLeitura tipo, const cha
     strcpy(out->cursor, "segunda");
   } else {
     assert(!strcmp(cursor, "segunda"));
+    segundas++;
     if (erro) return (MdbResultado){.estado = MDB_HTTP, .http = 503};
     out->json = strdup("{\"shows\":[{\"imdb\":\"tt22\"},{\"imdb\":\"tt33\"}]}");
   }
@@ -166,7 +170,11 @@ int main(void) {
 
   bloquear = 1;
   erro = 0;
+  segundas = 0;
   assert(mdbprevia_iniciar() == MDB_OK);
+  pthread_mutex_lock(&trava);
+  while (!lendo) pthread_cond_wait(&cond, &trava);
+  pthread_mutex_unlock(&trava);
   mdbprevia_descartar();
   assert(mdbprevia_ler(&saida).estado == MDB_VAZIO && !saida);
   assert(mdbprevia_iniciar() == MDB_OCUPADO);
@@ -179,6 +187,7 @@ int main(void) {
   } while (estado == MDB_OCUPADO);
   assert(estado == MDB_OK);
   assert(aguardar(&saida).estado == MDB_OK && saida->total == 3);
+  assert(segundas == 1); // Somente a nova previa pode seguir o cursor.
   geracao++;
   assert(mdbprevia_ler(&saida).estado == MDB_SESSAO && !saida);
   mdbprevia_descartar();

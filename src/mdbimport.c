@@ -38,6 +38,25 @@ static int identificar(const AioJsonNode *titulo, MdbIds *ids) {
   return ids->imdb[0] != 0;
 }
 
+static int textoIgual(const AioJsonNode *n, const char *texto) {
+  return n && n->type == AIOJSON_STRING && n->u.str.len == strlen(texto) &&
+         !memcmp(n->u.str.text, texto, n->u.str.len);
+}
+
+int mdbimport_wetrakr_planejado(const AioJsonNode *item, MdbRegistro *out) {
+  if (!out || !textoIgual(aiojson_obj_get(item, "status"), "planning")) return 0;
+  const AioJsonNode *tipo = aiojson_obj_get(item, "type");
+  MdbRegistro r = {.tipo = MDB_LE_WATCHLIST, .valor = 1};
+  if (textoIgual(tipo, "movie")) r.midia = MDB_FILME;
+  else if (textoIgual(tipo, "show")) r.midia = MDB_SERIE;
+  else return 0;
+
+  const AioJsonNode *imdb = aiojson_obj_get(aiojson_obj_get(item, "ids"), "imdb");
+  if (!imdb || imdb->type != AIOJSON_STRING || !identificar(item, &r.ids)) return 0;
+  *out = r;
+  return 1;
+}
+
 static int retomada(const AioJsonDoc *doc, const AioJsonNode *o, MdbRegistro *r) {
   char tipo[12];
   const AioJsonNode *p = aiojson_obj_get(o, "progress");
@@ -196,6 +215,12 @@ MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,
 
 MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out) {
+  return mdbimport_watchlist_cancelavel(fonte, geracao, local, out, NULL);
+}
+
+MdbResultado mdbimport_watchlist_cancelavel(MdbFonte fonte, unsigned long long geracao,
+                                            const MdbSnapshot *local, MdbPrevia *out,
+                                            int (*cancelado)(void)) {
   MdbResultado r = {.estado = iniciar(fonte, geracao, local, out)};
   if (r.estado != MDB_OK) return r;
 
@@ -205,6 +230,10 @@ MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
   if (!cursores) r.estado = MDB_CHEIO;
 
   for (size_t n = 0; r.estado == MDB_OK; n++) {
+    if (cancelado && cancelado()) {
+      r.estado = MDB_SESSAO;
+      break;
+    }
     MdbPagina pagina = {0};
     r = mdblist_sync_ler(geracao, MDB_LE_WATCHLIST, NULL, n ? cursores[n - 1] : NULL, 0, &pagina);
     if (r.estado == MDB_OK && geracao != mdblist_sync_geracao()) r.estado = MDB_SESSAO;

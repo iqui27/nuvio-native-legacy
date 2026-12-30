@@ -101,6 +101,9 @@ static int navigationMove(SDL_Keycode);
 #include "relogiocap.h"
 extern __attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 extern __attribute__((weak)) float f10_streams_sala_bloco_h(void);
+extern __attribute__((weak)) int juntosui_cobre_tela(void);
+// Na sala do Assistir Juntos o player carrega escondido: a folha e a do TITULO.
+static int folhaNaSala(void) { return juntosui_cobre_tela && juntosui_cobre_tela(); }
 extern __attribute__((weak)) void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a);
 extern __attribute__((weak)) void f10_streams_sala_retornar_foco(void);
 static void streamsTok(uint32_t tok, float *r, float *g, float *b, float *a) {
@@ -167,10 +170,12 @@ static int modoFolhaVod(void);
 static int modoFolhaPolida(void);
 static int fonTv(void);   // a folha nova do player da TV
 static int fontesTV(void) { return modoFolhaPolida(); }
+static int folhaNaSala(void);
 static inline float folhaLarg(void) {
   if (folhaDesktop()) return fminf(1056.0f, NV_TELA_W - 80.0f);
   if (folhaFone()) return NV_TELA_W;
   if (modoFolhaPolida()) return 760.0f;
+  if (folhaNaSala()) return 760.0f;      // Assistir Juntos: so a coluna da lista (dono, 29/12)
   return telefoneui_largura(temAio() ? 1336.0f : 820.0f, NV_TELA_W, FOLHA_MARGEM);
 }
 #define FOLHA_W        folhaLarg()
@@ -875,7 +880,7 @@ static int modoSalaF10(void) {
   return ((alturaSalaAtual() > 0.0f && !(player_aberto() && player_osd_novo())) || modoVodGuia()) && !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio;
 }
 static int modoFolhaVod(void) {
-  return !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio &&
+  return !folhaNaSala() && !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio &&
          player_aberto() && !ajustes_folha_classica();
 }
 static int modoFolhaPolida(void) {
@@ -2885,7 +2890,8 @@ void stream_falha_identidade(const Stream *s, char *dst, unsigned tam) {
     snprintf(dst, tam, "%s:%d", hash, s->fileIdx);
   } else snprintf(dst, tam, "%s\n%s", s->url, s->cabecalhos);
 }
-static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteFalhaCandidata **saida,
+static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, int limitePrevia,
+                           FonteFalhaCandidata **saida,
                            Stream **fontes, int *quantidade, int *totalFontes) {
   int total, nf = 0, pref = -1, livres = 0;
   int *ordem = NULL, *fila = NULL, *rk = NULL;
@@ -2895,10 +2901,14 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   Stream *copia = NULL;
   FonteFalhaCandidata *c = NULL;
   FonteRegraCfg escopo = regraCfg();
-  *saida = NULL; *fontes = NULL; *quantidade = 0;
+  *saida = NULL; *quantidade = 0;
+  if (fontes) *fontes = NULL;
   if (totalFontes) *totalFontes = 0;
   pthread_mutex_lock(&verTrava);
-  if (geracao != listaGeracao) { pthread_mutex_unlock(&verTrava); return 0; }
+  if (geracao != listaGeracao || (limitePrevia && n > limitePrevia)) {
+    pthread_mutex_unlock(&verTrava);
+    return 0;
+  }
   total = n;
   if (!total) { pthread_mutex_unlock(&verTrava); return 1; }
   ordem = malloc(sizeof *ordem * (size_t)total);
@@ -2907,10 +2917,12 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   pts = malloc(sizeof *pts * (size_t)total);
   acima = calloc((size_t)total, 1); excl = calloc((size_t)total, 1);
   grp = malloc(sizeof *grp * (size_t)total);
-  copia = malloc(sizeof *copia * (size_t)total);
+  // A previa precisa so da fila com identidades proprias. Nao duplique
+  // todos os Stream (URLs, cabecalhos etc.) no fio de desenho.
+  if (fontes) copia = malloc(sizeof *copia * (size_t)total);
   c = calloc((size_t)total, sizeof *c);
-  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || !copia || !c) goto fim;
-  memcpy(copia, lista, sizeof *copia * (size_t)total);
+  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || (fontes && !copia) || !c) goto fim;
+  if (copia) memcpy(copia, lista, sizeof *copia * (size_t)total);
   for (int q = 0; q < total; q++) {
     int i = ORD(q);
     const Stream *s = &lista[i];
@@ -2940,10 +2952,10 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   nf = fonteauto_fila_o(ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR,
                        total, pref, pts, acima, excl, grp, rk,
                        ajustes_fonte_ordem_uso(), total, fila);
-  regraBloqueou = !nf && livres > 0;
+  if (fontes) regraBloqueou = !nf && livres > 0;
   for (int q = 0; q < nf; q++) {
     int i = ordem[fila[q]];
-    const Stream *s = &copia[i];
+    const Stream *s = &lista[i]; // verTrava protege ate o fim da montagem
     size_t tam = s->infoHash[0] ? sizeof s->infoHash + 32 : strlen(s->url) + strlen(s->cabecalhos) + 2;
     char *id = malloc(tam);
     if (!id) {
@@ -2960,13 +2972,14 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
     snprintf(c[q].addon, sizeof c[q].addon, "%s", s->addonChave);
     c[q].identidade = id;
   }
-  *saida = c; c = NULL; *fontes = copia; copia = NULL; *quantidade = nf;
+  *saida = c; c = NULL; *quantidade = nf;
+  if (fontes) { *fontes = copia; copia = NULL; }
   if (totalFontes) *totalFontes = total;
 fim:
   pthread_mutex_unlock(&verTrava);
   free(ordem); free(fila); free(rk); free(pts); free(acima); free(excl); free(grp);
   free(copia); free(c);
-  return *fontes != NULL;
+  return *saida != NULL;
 }
 static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx) {
   int mudou;
@@ -2976,19 +2989,33 @@ static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx)
   pthread_mutex_unlock(&verTrava);
   return mudou;
 }
-// Preview the same policy without consuming a route or interrupting playback.
-int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
+// fontefalha_proxima pode avancar a fase de provedores mesmo sem reservar
+// uma rota. A previsao pertence a uma copia descartavel da sessao.
+// A ordenacao completa cresce rapidamente. Na UI, preserve o prazo normal
+// em vez de truncar a fila ou classificar centenas de fontes em um quadro.
+#define PREVIA_CURTA_MAX 64
+static int falhaPrever(const FonteFalhaSessao *sessao, unsigned geracao, int completa, int limite) {
   FonteFalhaSessao *copia = fontefalha_sessao_clonar(sessao);
   FonteFalhaCandidata *c = NULL;
-  Stream *fontes = NULL;
   FonteFalhaRota rota;
-  int nc = 0, tem = 0;
+  int nc = 0, proxima = -1;
+  if (!copia) return -1;
   sessaoFiltroTemporario(copia);
-  if (copia && falhaCandidatas(geracao, -1, 0, &c, &fontes, &nc, NULL))
-    tem = fontefalha_proxima(copia, c, nc, 1, &rota) == FONTEFALHA_PROXIMA;
+  if (falhaCandidatas(geracao, -1, 0, limite, &c, NULL, &nc, NULL) &&
+      fontefalha_proxima(copia, c, nc, completa, &rota) == FONTEFALHA_PROXIMA)
+    proxima = rota.indice;
   for (int i = 0; i < nc; i++) free((void *)c[i].identidade);
-  free(c); free(fontes); fontefalha_sessao_liberar(copia);
-  return tem;
+  free(c); fontefalha_sessao_liberar(copia);
+  return proxima;
+}
+int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
+  return falhaPrever(sessao, geracao, 1, 0) >= 0;
+}
+int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned geracao, int atual) {
+  // addons_estado() pode publicar outra lista. Aqui so observamos a busca
+  // que ainda pode acrescentar candidatos a uma lista ja aberta.
+  int proxima = falhaPrever(sessao, geracao, !addons_busca_parcial(), PREVIA_CURTA_MAX);
+  return stream_troca_sem_perda(geracao, atual, proxima);
 }
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escolhida,
                            int (*cancelado)(void *), void *ctx,
@@ -3002,7 +3029,7 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
   int nfFontes = 0;
   sessaoFiltroTemporario(sessao);
   if (!sessao || !url || !tam || falhaCancelada(geracao, cancelado, ctx) ||
-      !falhaCandidatas(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
+      !falhaCandidatas(geracao, escolhida, fontefalha_tentativas(sessao) == 0, 0,
                        &c, &fontes, &nc, &nfFontes)) return FONTEFALHA_FIM;
   // O atalho "1 candidata" vale so para a PRIMEIRA verificacao da escolha a
   // dedo: depois que ela falha, o failover tem de ver a fila inteira —
@@ -4583,25 +4610,6 @@ static int automaticoCom(int regras) {
 }
 // As regras de auto-play (#202) sao de filme e serie, como no oficial: canal
 // ao vivo escolhe sem elas (stream_automatico_canal).
-// A PROXIMA CANDIDATA DO AUTOMATICO, SE A ATUAL FALHAR, NAO E PIOR? (#202)
-// Mesma ordem de automaticoCom, sem a atual. "Pior" = menos resolucao ou sem
-// o Dolby Vision que a atual tem. Serve ao watchdog de abertura: trocar de
-// fonte por demora so e aceitavel quando nao baixa a qualidade — essa decisao
-// e da pessoa, nao de um relogio.
-int stream_proxima_sem_perda(int atual) {
-  int melhor = -1, gMelhor = 0;
-  long maior = 0;
-  if (atual < 0 || atual >= n) return 0;
-  for (int k = 0; k < n; k++) {
-    int i = ORD(k), g = grupoDe(i);
-    if (i == atual || foraDoAuto(i) || g < 0) continue;
-    long p = pontos(&lista[i]);
-    if (melhor < 0 || g < gMelhor || (g == gMelhor && p > maior)) { maior = p; melhor = i; gMelhor = g; }
-  }
-  if (melhor < 0) return 0;
-  return lista[melhor].altura >= lista[atual].altura &&
-         lista[melhor].dolbyVision >= lista[atual].dolbyVision;
-}
 // Chamar sob verTrava: tanto lista quanto exib podem ser substituidas pela UI.
 static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro) {
   // A vencedora inicial pode estar no fim: percorrer TODAS as nao tentadas,
@@ -4611,6 +4619,31 @@ static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro) {
     if (i != atualIdx && !foraDoAutoComFiltro(i, filtro) && grupoDe(i) >= 0) return i;
   }
   return -1;
+}
+// Sob verTrava. Com resolucao incerta ou uma montagem declarada apenas de
+// um lado, mantenha o prazo normal. A regra do audio externo e independente.
+static int semPerda(int atual, int destino) {
+  if (atual < 0 || atual >= n || destino < 0 || destino >= n) return 0;
+  const Stream *a = &lista[atual], *b = &lista[destino];
+  if (a->altura <= 0 || b->altura < a->altura || b->dolbyVision < a->dolbyVision) return 0;
+  const char *ea = stream_edicao(a), *eb = stream_edicao(b);
+  return (!ea && !eb) || (ea && eb && !strcmp(ea, eb));
+}
+int stream_troca_sem_perda(unsigned geracao, int atual, int destino) {
+  pthread_mutex_lock(&verTrava);
+  int ok = listaGeracao == geracao && semPerda(atual, destino);
+  pthread_mutex_unlock(&verTrava);
+  return ok;
+}
+int stream_proxima_sem_perda(int atual) {
+  FonteFiltroConfig filtro;
+  fontefalha_filtro(&filtro);
+  pthread_mutex_lock(&verTrava);
+  // A recuperacao comum segue a mesma ordem de proximaVODComFiltro.
+  // Pontuar outra vez aqui previa uma fonte que talvez nem fosse tentada.
+  int ok = atual >= 0 && atual < n && semPerda(atual, proximaVODComFiltro(atual, &filtro));
+  pthread_mutex_unlock(&verTrava);
+  return ok;
 }
 int stream_incompativel(int i) {
   pthread_mutex_lock(&verTrava);
@@ -4627,12 +4660,12 @@ int stream_proxima_vod(int atualIdx) {
   pthread_mutex_unlock(&verTrava);
   return i;
 }
-int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas, uint64_t sessao) {
-  Conferencia c = { .antecipada = -1, .sessao = sessao };
+int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas,
+                                       uint64_t sessao, unsigned geracao) {
+  Conferencia c = { .antecipada = -1, .sessao = sessao, .geracao = geracao };
   fontefalha_filtro(&c.filtro);
   if (conferidas) *conferidas = 0;
   int i = atualIdx;
-  c.geracao = stream_lista_geracao();
   // Sem reordenar pela pontuacao nem resolver a mesma URL falhada outra vez.
   // Limita tambem a conferencia: todas mortas nao podem custar dezenas de GETs.
   while (tentativas-- > 0) {
@@ -4654,7 +4687,8 @@ int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *confe
 }
 
 int stream_verificar_proxima_vod(int atualIdx, int tentativas, int *conferidas) {
-  return stream_verificar_proxima_vod_sessao(atualIdx, tentativas, conferidas, nv_perfil_sessao_ler());
+  return stream_verificar_proxima_vod_sessao(atualIdx, tentativas, conferidas,
+                                            nv_perfil_sessao_ler(), stream_lista_geracao());
 }
 
 // A FONTE QUE O AUTOMATICO JA TOCOU pode ser seguida aqui? (fontepref.c, a
@@ -5066,7 +5100,7 @@ static int passaFiltro(int i) { return passaFiltroEm(filtro, i); }
 static const char *contagemProvedorAba(int i) {
   if (i <= 0) return NULL;
   if (provEstado[i] == ADDON_ABA_BUSCANDO) return "…";
-  if (provEstado[i] == ADDON_ABA_FALHOU) return "0";
+  if (provEstado[i] == ADDON_ABA_FALHOU || provEstado[i] == ADDON_ABA_INCONCLUSIVA) return "0";
   return NULL;
 }
 
@@ -5075,6 +5109,10 @@ static const char *fraseVazioAba(int i) {
   if (i <= 0) return NULL;
   if (provEstado[i] == ADDON_ABA_BUSCANDO) {
     snprintf(frase, sizeof frase, i18n("Buscando fontes em %s…"), provedores[i]);
+    return frase;
+  }
+  if (provEstado[i] == ADDON_ABA_INCONCLUSIVA) {
+    snprintf(frase, sizeof frase, "%s · %s", provedores[i], i18n("Não foi possível verificar"));
     return frase;
   }
   if (provEstado[i] == ADDON_ABA_FALHOU) {
@@ -6961,7 +6999,7 @@ static void montar(int automatica) {
   }
 }
 static int folhaIlha(void) {
-  if (modoSalaF10()) return 0;
+  if (modoSalaF10() || folhaNaSala()) return 0;
   return !folhaDesktop() && player_aberto() && !ajustes_folha_classica();
 }
 // F11-13..16: uma unica folha na ancora do relogio, inclusive nas subpaginas.
@@ -6978,8 +7016,10 @@ static int vazioF11(void) {
   if (n > 0 && (folhaBloqueada || chipsOcultos(NULL, 0) || (incompatContar() > 0 && !incompatRevelada))) return FV_FILTRO;
   return FV_SEM;
 }
-static const char *vazioF11Botao(int v) {
-  return v == FV_FILTRO ? "Mostrar todas" : v == FV_SEM ? "Recarregar" : NULL;
+static const char *fraseFolhaVazia(char *frase, size_t cap, int *voltar);
+static const char *vazioF11Botao(int v, int voltar) {
+  if (v == FV_SEM) return voltar ? "Voltar" : "Recarregar";
+  return v == FV_FILTRO ? "Mostrar todas" : NULL;
 }
 static void mostrarTodas(void) {
   filtroRevelado = 1;
@@ -6992,7 +7032,14 @@ static void mostrarTodas(void) {
 static int vazioF11Acao(void) {
   int v = vazioF11();
   if (v == FV_FILTRO) mostrarTodas();
-  else if (v == FV_SEM) recarregar = 1;
+  else if (v == FV_SEM) {
+    // A busca pode terminar entre o desenho e o OK. Consulte a mesma
+    // orientação atual sem guardar o rótulo nem disparar nova busca.
+    int voltar;
+    fraseFolhaVazia(NULL, 0, &voltar);
+    if (voltar) aberta = 0;
+    else recarregar = 1;
+  }
   return v != FV_NAO;
 }
 static float folhaIlhaH(void) {
@@ -9639,7 +9686,6 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
       p.h = folhaIlhaH();
       if (modoPlayerF11()) {
         p.cabFontes = 1;
-        p.direita = i18n("Fontes");
         p.insetEsq = 32;
       }
       if (fonTv()) {
@@ -9961,9 +10007,9 @@ static const VodTexto *vodTexto(int i) {
   k.coloridos = ajustes_selos_coloridos(); k.nSelos = s->nSelosPacote; k.selosVer = s->selosPacoteVer;
   k.pacote = selospacote_versao(); k.versao = folhaDadosVersao; k.titulo = vodTituloVer;
   // O debrid, a sonda e o cabecalho do arquivo completam a fonte ja listada.
-  k.cache = !!s->emCache | !!s->cacheNegado << 1 | !!s->foraCache << 2 | !!s->cacheNativo << 3 |
-            !!s->naoVideo << 4 | !!s->dolbyVision << 5 | !!s->foraDebrid << 6 |
-            !!s->urlP2P << 7 | s->debridServico << 8;
+  k.cache = (!!s->emCache) | ((!!s->cacheNegado) << 1) | ((!!s->foraCache) << 2) |
+            ((!!s->cacheNativo) << 3) | ((!!s->naoVideo) << 4) | ((!!s->dolbyVision) << 5) |
+            ((!!s->foraDebrid) << 6) | ((!!s->urlP2P) << 7) | (s->debridServico << 8);
   k.altura = s->altura; k.bytes = s->tamanhoBytes; k.badges = s->badges;
   if (v->ok && !memcmp(&v->k, &k, sizeof k) && (v->falhou < 0 || v->seg == time(NULL))) return v;
   v->k = k; v->ok = 1; v->seg = time(NULL);
@@ -10113,20 +10159,29 @@ static void vodLinha(int i, GfxRect r, int sel, float a, Uint32 agora) {
 #undef VOD_TXT
 }
 
-static const char *fraseFolhaVazia(char *frase, size_t cap) {
+static const char *fraseFolhaVazia(char *frase, size_t cap, int *voltar) {
   // A FOLHA VAZIA DIZ A CAUSA (B6/#107, D5). So quando a lista esta vazia
   // de verdade (n == 0): lista cheia com filtro de provedor que nao casa
   // nada fica na frase generica, porque ali a causa e o filtro na tela.
   // Ordem: torrent descartado por falta de debrid primeiro (se havia fonte,
   // "os addons nao tem" seria falso), depois o resumo da consulta.
   char causa[160];
-  const char *s = fraseVazioAba(filtro);
-  if (!s) s = addons_estado()==ADD_BUSCANDO?"Buscando fontes nos addons…":"Nenhuma fonte direta disponível. Use Recarregar para tentar novamente.";
-  if (!canalFolha && addons_estado()!=ADD_BUSCANDO && folhaBloqueada)
-    s = "Nenhuma fonte passa pelos filtros";
-  if (addons_estado()!=ADD_BUSCANDO && fraseVazioChips()) s = fraseVazioChips();
-  if (addons_estado()!=ADD_BUSCANDO && n==0) {
+  int buscando = addons_estado() == ADD_BUSCANDO;
+  // Uma aba parcial pode continuar selecionada depois do fim da busca,
+  // mesmo com fontes de outros provedores. OK não deve repetir o pedido.
+  *voltar = !buscando && n > 0 && filtro > 0 && provEstado[filtro] == ADDON_ABA_INCONCLUSIVA;
+  const char *s = NULL;
+  if (frase) {
+    s = fraseVazioAba(filtro);
+    if (!s) s = buscando ? "Buscando fontes nos addons…" : "Nenhuma fonte direta disponível. Use Recarregar para tentar novamente.";
+    if (!canalFolha && !buscando && folhaBloqueada)
+      s = "Nenhuma fonte passa pelos filtros";
+    const char *chips = buscando ? NULL : fraseVazioChips();
+    if (chips) s = chips;
+  }
+  if (!buscando && n == 0) {
     int tem = 0, p2p = stream_torrents_para_p2p();
+    const char *dica = NULL;
     // #505: o descarte que pede P2P (o notWebReady do .tpk) nao e falta de
     // debrid — debrid ativo nao o oferece (fonteOferecida), e ligar uma
     // conta nao o traz de volta. A causa certa e o P2P desligado.
@@ -10136,16 +10191,22 @@ static const char *fraseFolhaVazia(char *frase, size_t cap) {
     } else if (descartadosSemDebrid - descartadosP2P > 0 && !debrid_ativo()) {
       snprintf(causa,sizeof causa,i18n("%d fontes precisam de uma conta de debrid, e nenhuma está ligada"),descartadosSemDebrid - descartadosP2P);
       tem = 1;
-    } else tem = addons_motivo_vazio(causa,sizeof causa);
-    if (tem) { snprintf(frase,cap,"%s. %s",causa,p2p > 0
-        ? i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid.")
-        : i18n("Use Recarregar para tentar novamente.")); s=frase; }
+    } else tem = addons_motivo_vazio_dica(causa, sizeof causa, &dica);
+    if (tem) {
+      *voltar = dica != NULL;
+      if (!frase) return NULL;
+      if (!dica) dica = p2p > 0
+          ? i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid.")
+          : i18n("Use Recarregar para tentar novamente.");
+      snprintf(frase, cap, "%s. %s", causa, dica);
+      s = frase;
+    }
   }
   return s;
 }
-static void desenhaVazioF11(float lx, Uint32 agora, int ptr, const char *frase, float a) {
+static void desenhaVazioF11(float lx, Uint32 agora, int ptr, const char *frase, int voltar, float a) {
   int v = vazioF11();
-  const char *bot = vazioF11Botao(v);
+  const char *bot = vazioF11Botao(v, voltar);
   const float w = 696.0f, tw = 560.0f, topo = 245.0f, base = FONTES_F11_Y + FONTES_F11_VAZIO_H - 32.0f;
   float cx = lx + w * 0.5f, th, y, h, g = gfx_opacidade_grupo;
   TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, frase, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw + 60.0f);
@@ -10932,9 +10993,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   }
   if(!nFiltrados() && filtro != -1) {
     char frase[320];
-    const char *s = fraseFolhaVazia(frase, sizeof frase);
+    int voltar;
+    const char *s = fraseFolhaVazia(frase, sizeof frase, &voltar);
     if (nv) fonTvVazia(lx, FOLHA_TOPO, rw, s, addons_estado() == ADD_BUSCANDO, addons_estado() != ADD_BUSCANDO && (fraseVazioChips() || folhaBloqueada), anim), fonTvMostrarTodas(lx, rw, ptr, anim);
-    else if (vodF11) desenhaVazioF11(lx, agora, ptr, s, anim);
+    else if (vodF11) desenhaVazioF11(lx, agora, ptr, s, voltar, anim);
     else
     // Com servicos de streaming na lista, a frase vem DEPOIS deles.
     txt_bloco(TXT_PG_FIM,s,196,199,204,tx,FOLHA_TOPO+20,rw-52,28,anim,3);

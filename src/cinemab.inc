@@ -62,6 +62,7 @@ static void cartazColecao(GfxRect r, const char *po, float a);
 // ---- estado ----------------------------------------------------------------
 static int   cbLista[CB_NSEC + 1], cbN;   // [0] = Visao geral (-1); 1..cbN secoes
 static int   cbAt, cbDe = -1;             // posicao atual e a que esta saindo
+static VeuMola cbMov;
 static float cbVis;                       // 0 hero .. 1 secoes
 static float cbSaida;                     // opacidade do conteudo que sai
 static float cbChegaA = 1.0f, cbChegaDy;  // a do que entra, e o que falta andar ao inverter
@@ -243,7 +244,7 @@ static void cbReiniciar(void) {
   memset(cbFoco, 0, sizeof cbFoco);
   cbZerarSecoes();
   cbCorZerar();
-  cbAt = 0; cbDe = -1; cbVis = 0.0f; cbRev = 1.0f; cbSaida = 0.0f; cbRelogio = 0.0f;
+  cbAt = 0; cbDe = -1; cbMov=(VeuMola){0}; cbVis = 0.0f; cbRev = 1.0f; cbSaida = 0.0f; cbRelogio = 0.0f;
   cbMenuW = 0.0f; cbTrilhoT = 9.0f; cbChegaT = 9.0f; cbChegaA = 1.0f; cbChegaDy = 0.0f; cbCenaT = 9.0f; cbVeuSec = -2; cbVeuT = 1.0f;
   cbEntraT = 9.0f; cbEpNaTemp = 0; cbEpTroca = 1.0f; cbEpSaiTemp = -1;
   cbArte[0] = cbArteAnt[0] = 0; cbArteT = cbArteZ = cbArteAntZ = 1.0f;
@@ -1622,25 +1623,38 @@ static float cbProgX(const CbProg *p, float *segX, float *segW) {
 // tem o foco; ← → entram na regua e mostram cada episodio.
 static int cbPrFoco = -1;       // episodio da regua em foco; -1 = onde a pessoa parou
 static float cbPrRegua, cbPrReguaV;
-static void cbPrFundo(float pct, float a) {
-  const char *u = arteDe(idx);
-  GLuint tex = u && !tex_falhou(u) ? tex_obter_hero(u) : 0;
+static void cbPrFaixas(GLuint tex, float aspecto, int pct, float a) {
   GfxRect tela = { 0, 0, NV_TELA_W, NV_TELA_H };
-  float x0 = NV_TELA_W * anim_clamp(pct, 0.02f, 0.97f), lar = 440.0f, x;
-  if (!tex || a <= 0.002f) return;
+  float x0 = NV_TELA_W * anim_clamp((float)pct / 100.0f, 0.02f, 0.97f), lar = 440.0f, x;
   gfx_recorte(0, 0, floorf(x0 / 20.0f) * 20.0f, NV_TELA_H);   // a parte vista, em cores, sob o mesmo veu
-  gfx_arte_cover_pb(tela, tex, tex_aspecto(u), 0.0f, 0, 0.0f, a);
+  gfx_arte_cover_pb(tela, tex, aspecto, 0.0f, 0, 0.0f, a);
   for (x = floorf(x0 / 20.0f) * 20.0f; x < NV_TELA_W; x += 20.0f) {   // faixas finas: a perda de cor e gradual
     float k = anim_suave((x + 10.0f - x0) / lar), w = 20.0f;
     if (k >= 0.999f) w = NV_TELA_W - x;
     gfx_recorte(x, 0, w, NV_TELA_H);
-    gfx_arte_cover_pb(tela, tex, tex_aspecto(u), 0.0f, 0, k, a);
+    gfx_arte_cover_pb(tela, tex, aspecto, 0.0f, 0, k, a);
     if (w > 20.0f) break;
   }
   gfx_sem_recorte();
   { float p[3] = { 0.0f, 1.0f, 1.0f }; unsigned c[3] = { cbAlfa(NV_C_BG_NEUTRAL, 0.0f), cbAlfa(NV_C_BG_NEUTRAL, 0.5f * a), cbAlfa(NV_C_BG_NEUTRAL, 0.5f * a) };
     gfx_degrade((GfxRect){ x0, 0, lar, NV_TELA_H }, 0, 1, 2, p, c);
     if (x0 + lar < NV_TELA_W) gfx_cor((GfxRect){ x0 + lar, 0, NV_TELA_W - x0 - lar, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.5f * a); }
+}
+static void cbPrFixo(GLuint tex, float aspecto, int pct) {
+  cbPrFaixas(tex, aspecto, pct, 1.0f);
+}
+static void cbPrCompor(GLuint tex, float aspecto, int pct, float a) {
+  // So as faixas opacas e o escurecimento sao fixos. A porcentagem muda
+  // o corte mesmo com a mesma arte; o veu da secao continua por cima.
+  if (a == 1.0f && !cbSaindoConteudo && cbChegaT >= CB_CHEGA_S &&
+      gfx_fundo_fixo(tex, aspecto, pct, cbPrFixo)) return;
+  cbPrFaixas(tex, aspecto, pct, a);
+}
+static void cbPrFundo(int pct, float a) {
+  const char *u = arteDe(idx);
+  GLuint tex = u && !tex_falhou(u) ? tex_obter_hero(u) : 0;
+  if (!tex || a <= 0.002f) return;
+  cbPrCompor(tex, tex_aspecto(u), pct, a);
 }
 static void cbDireita(TxtEstilo est, const char *s, unsigned cor, float y, float a) { cbTexto(est, s, cor, 1800.0f - cbTextoLarg(est, s), y, a); }
 static void cbPrMarcador(float x, float a) {
@@ -1656,14 +1670,15 @@ static void cbProgFilme(float a) {
   const Acetinado *m = cbAcet();
   if (!ci || total <= 0 || ci->progresso <= 0) return;
   pct = ci->progresso > 100 ? 100 : ci->progresso;
-  resta = ci->restanteMin > 0 ? ci->restanteMin : (total * (100 - pct) + 99) / 100;
-  if (resta > total) resta = total;
-  visto = total - resta; pct = (visto * 100 + total / 2) / total;
-  mx = 120.0f + 1680.0f * (float)visto / (float)total;
+  double pos = filmePosSeg(total * 60.0, ci->restanteMin, pct);
+  visto = (int)(pos / 60.0 + 0.5);
+  resta = total - visto;
+  pct = (int)(pos * 100.0 / (total * 60.0) + 0.5);
+  mx = 120.0f + 1680.0f * (float)(pos / (total * 60.0));
   { GfxTransforma tr = gfx_transforma_ler();   // o fundo nao chega com o texto: ele ja esta la
     float cg = gfx_cascata_grupo(-2.0f);
     gfx_sem_transformar();
-    cbPrFundo((float)pct / 100.0f, a); cbVeuPintar(&cbVeuAgora, a);
+    cbPrFundo(pct, a); cbVeuPintar(&cbVeuAgora, a);
     gfx_transforma_por(tr); gfx_cascata_grupo(cg); }
   cbTexto(TXT_CB_24M, i18n("Você parou em"), NV_C_GLASS_FG_66, 120.0f, 722.0f, a);
   cbDuracao(visto, t1, sizeof t1); cbDuracao(total, t2, sizeof t2);
@@ -1717,7 +1732,7 @@ static void cbProgresso(float a) {
   { GfxTransforma tr = gfx_transforma_ler();   // o fundo nao chega com o texto: ele ja esta la
     float cg = gfx_cascata_grupo(-2.0f);
     gfx_sem_transformar();
-    cbPrFundo((float)pct / 100.0f, a); cbVeuPintar(&cbVeuAgora, a);
+    cbPrFundo(pct, a); cbVeuPintar(&cbVeuAgora, a);
     gfx_transforma_por(tr); gfx_cascata_grupo(cg); }
   falta = p->total - p->vistoMin;
   // Em repouso: onde parou, o botao e a porcentagem.
@@ -2466,8 +2481,8 @@ static void cbListaLinha(int i, int atual, float y, float f, float e, float a) {
   // O titulo aberto em andamento: onde parou, o mesmo minuto do Hero e do
   // Progresso (o que resta manda; o percentual e so o reserva).
   if (i == atual && ci && ci->progresso > 0 && ci->progresso < 100 && filmeMinTotal() > 0) {
-    int tot = filmeMinTotal(), resta = ci->restanteMin > 0 ? ci->restanteMin : (tot * (100 - ci->progresso) + 99) / 100;
-    duracaoEspacada(tot - (resta > tot ? tot : resta), t, sizeof t);
+    int visto = filmeVistoMin(filmeMinTotal(), ci->restanteMin, ci->progresso);
+    duracaoEspacada(visto, t, sizeof t);
     snprintf(meta, sizeof meta, i18n("Parou em %s"), t);
     cbLsMeta(meta, NV_C_GLASS_FG_62, mx, ty, &prim, ae0);
   }
@@ -4077,7 +4092,8 @@ static int cbIniciarQuadro(void) {
   cbEntraT += dt;
   cbConferirTitulo();
   cbMontar();
-  cbVis = cbFunde(cbVis, nivel ? 1.0f : 0.0f, dt, NV_MOTION_VEIL_K);
+  veuPasso(&cbMov, nivel ? 1.0f : 0.0f, dt, 16, 0, anim_politica_reduzida);
+  cbVis=cbMov.p;
   if (fabsf(cbVis - (nivel ? 1.0f : 0.0f)) < 0.004f) cbVis = nivel ? 1.0f : 0.0f;
   if (nivel) cbRev = 1.0f; else cbRev = cbRampa(cbRev, 1.0f, dt, CB_REV_MS);
   if (cbVis <= 0.002f && cbRev >= 1.0f) { cbVeuSec = -2; cbArteEntra = 1; return -1; }

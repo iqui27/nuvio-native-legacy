@@ -17,6 +17,7 @@ static SDL_Surface *nv_superficie(Uint32 bandeiras, int w, int h, int bits, Uint
 #include "../src/tex_cache.c"
 
 void gfx_tex_esquecer(GLuint tex) { (void)tex; }
+float gfx_escala(void) { return 1.0f; }
 int ptv_gpu_utgard_atual(void) { return 0; }
 PtvPlataforma ptv_plataforma(void) { return PTV_LG; }
 PtvCache ptv_cache(PtvPlataforma p, long memMB) { (void)p; (void)memMB; return (PtvCache){0}; }
@@ -36,6 +37,53 @@ static void prepararFalha(const char *url, Uint32 tentarEm) {
   itens[0].estado = FALHOU;
   itens[0].falhas = 1;
   itens[0].tentarEm = tentarEm;
+}
+
+static int localizado;
+static const char *idiomaTeste(void) { return localizado ? "pt-BR" : NULL; }
+uint64_t perfis_sessao_geracao(void) { return 1; }
+
+static void trafegoPoster(void) {
+  const char *pt = "https://image.tmdb.org/t/p/w342/pt.jpg";
+  const char *orig = "https://addon.test/en.jpg";
+  const char *id = "tt0000201";
+  memset(itens, 0, sizeof itens);
+  filaIni = filaFim = 0;
+  orcamento = 64L * 1024 * 1024;
+  posterprov_hook_estado(estadoPoster);
+  posterprov_hook_tmdb(idiomaTeste, tex_poster_tmdb_pedir);
+  posterprov_tmdb_guardar("movie", id, "pt-BR", 1, pt);
+  for (int modo = 0; modo <= 1; modo++) {
+    localizado = modo;
+    for (int i = 0; i < 60; i++) {
+      quadroAtual++;
+      assert(posterprov_card_addon("addon", id, 0, "movie", orig) == orig);
+    }
+    assert(filaFim - filaIni == localizado);
+  }
+  int slot = tirarFila(fila, &filaIni, filaFim);
+  assert(slot >= 0 && !strcmp(itens[slot].caminho, pt));
+  itens[slot].estado = FALHOU;
+  itens[slot].cadeiaPasso = itens[slot].falhas = 1;
+  itens[slot].tentarEm = tickTeste + 2000;
+  tickTeste += 1999;
+  quadroAtual++;
+  assert(posterprov_card_addon("addon", id, 0, "movie", orig) == orig);
+  assert(filaIni == filaFim);
+  tickTeste++;
+  quadroAtual++;
+  assert(posterprov_card_addon("addon", id, 0, "movie", orig) == orig);
+  assert(filaFim - filaIni == 1 && fila[filaIni] == slot);
+  assert(tirarFila(fila, &filaIni, filaFim) == slot);
+  itens[slot].estado = PRONTO;
+  itens[slot].tex = 1;
+  itens[slot].w = 342;
+  itens[slot].h = 513;
+  assert(!strcmp(posterprov_card_addon("addon", id, 0, "movie", orig), pt));
+  localizado = 0;
+  assert(posterprov_card_addon("addon", id, 0, "movie", orig) == orig);
+  assert(filaIni == filaFim);
+  puts("poster TMDB: 60 quadros, fila off=0 on=1, recuo=0, nova tentativa=1");
 }
 
 int main(void) {
@@ -63,6 +111,7 @@ int main(void) {
   assert(itens[0].estado == PENDENTE);
   assert(filaFim != filaIni);
 
+  trafegoPoster();
   SDL_DestroyMutex(mtx);
   mtx = NULL;
   puts("tex_ticks_wrap: ok");

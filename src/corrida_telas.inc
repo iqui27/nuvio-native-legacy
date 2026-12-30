@@ -289,6 +289,7 @@ static void cbCorDado(float *x, const char *ico, const char *txt, float a) {
   *x += cbTexto(TXT_CB_20M, txt, NV_C_GLASS_FG_88, *x, 431.0f, a) + 24.0f;
 }
 static void cbCorSobre(float a) {
+  static char donoElenco;
   const CatItem *ci = cat_item(idx);
   const char *sin = sinopseDe(idx), *frase = extras_ficha_frase();
   CrCredito cred[3];
@@ -351,13 +352,13 @@ static void cbCorSobre(float a) {
   }
   if (n < 1) return;
   if (cbElFoco >= n) cbElFoco = n - 1;
-  cbFilaPasso(&cbElPos, &cbElPosV, cbElFoco);
+  cbCorMola(&cbElPos, &cbElPosV, (float)cbElFoco);
   desl = fmaxf(0.0f, cbElPos - (CB_COR_VISIVEIS - 1)) * CB_COR_PASSO;
   gfx_cor((GfxRect){ CR_X, 516.0f, CR_LARG, 1.0f }, 0.0f, 1, 1, 1, 0.08f * a);
   cbCorTitulo(i18n("Elenco"), 564.0f, a);
   for (i = 0; i < n; i++) {
     GfxRect r = { CR_X + (float)i * CB_COR_PASSO - desl, 640.0f, CB_COR_ROSTO, CB_COR_ROSTO };
-    float cx = r.x + r.w * 0.5f, f = i == cbElFoco && cbZona != CR_VERFILMO ? 1.0f : 0.0f, av = a;
+    float cx = r.x + r.w * 0.5f, f = foco_vivo(&donoElenco, i, i == cbElFoco && cbZona != CR_VERFILMO), av = a;
     char p[64];
     BtAntes ant;
     if (r.x > NV_TELA_W || r.x + r.w < 0.0f) continue;
@@ -366,9 +367,9 @@ static void cbCorSobre(float a) {
     cbRetrato(ci->elenco[i].foto, r, r.w * 0.5f, av);
     if (!ci->elenco[i].foto[0]) gfx_icone((GfxRect){ cx - 40.0f, r.y + 64.0f, 80.0f, 80.0f }, "aj_user", GFX_TOK_RGB(NV_C_GLASS_FG), 0.5f * av);
     bt_fim(ant);
-    cbLiMeio(TXT_CB_24B, ci->elenco[i].nome, cx, 852.0f, CB_COR_PASSO - 14.0f, f > 0 ? 1.0f : 0.9f, av);
+    cbLiMeio(TXT_CB_24B, ci->elenco[i].nome, cx, 852.0f, CB_COR_PASSO - 14.0f, 0.9f + 0.1f * f, av);
     cbPapel(ci->elenco[i].papel, p, sizeof p);
-    cbLiMeio(TXT_CB_20M, p, cx, 893.0f, CB_COR_PASSO - 14.0f, f > 0 ? 0.82f : 0.6f, av);
+    cbLiMeio(TXT_CB_20M, p, cx, 893.0f, CB_COR_PASSO - 14.0f, 0.6f + 0.22f * f, av);
   }
   { static char dono;
     cbCorBotao(CR_X, 952.0f, NULL, i18n("Ver filmografia"), foco_vivo(&dono, 0, cbZona == CR_VERFILMO), a); }

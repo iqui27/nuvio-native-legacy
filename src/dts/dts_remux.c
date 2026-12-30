@@ -357,7 +357,7 @@ static int videoOk(enum AVCodecID id) { return id == AV_CODEC_ID_HEVC || id == A
 static int hevcStartsAnnexB(const uint8_t *d, int n, int lenSize) {
   if (n < 4 || d[0] || d[1]) return 0;
   if (d[2] == 0) return d[3] == 1;
-#if defined(NV_TPK) && !defined(NV_TPK40)
+#if defined(NV_TPK) && (!defined(NV_TPK40) || defined(NV_TPK40_DTS_EXPERIMENTAL))
   /* With four-byte hvcC lengths, 00 00 01 xx means 256..511 bytes.
    * Let the existing length pass validate the whole packet before writing. */
   if (lenSize == 4) return 0;

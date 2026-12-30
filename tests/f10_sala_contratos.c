@@ -561,6 +561,7 @@ static void host_ok_curto(void *u, const SDL_Event *e) {
 static void seed_lobby_2m(F10UiCtx *ctx) {
   memset(&g_motor, 0, sizeof g_motor);
   g_motor.temSala = 1;
+  g_motor.sala.trocaManual = 1;
   snprintf(g_motor.eu, sizeof g_motor.eu, "u-eu");
   snprintf(g_motor.sala.titulo, sizeof g_motor.sala.titulo, "Ruptura");
   snprintf(g_motor.sala.ep, sizeof g_motor.sala.ep, "tt11280740:2:4");
@@ -1552,6 +1553,7 @@ static void reset_logs(void) {
 
 #include "../src/streams.c"
 #include "f10_farol_stub.h"
+#include "f10_streams_stub.h"
 #undef streamfit_agora_ms
 
 /* Implementa os weak hooks de src/streams.c para validar o caminho weak (sem stream_folha_sala_h)! */
@@ -1987,6 +1989,7 @@ static void test_l13_streams_m1d_e_weak_hooks(void) {
 }
 
 int main(void) {
+  test_f10_orientacao_vazia();
   test_l13_streams_m1d_e_weak_hooks();
   puts("ALL PASS: f10_sala_contratos (streams.c L-13 M1d)");
   return 0;

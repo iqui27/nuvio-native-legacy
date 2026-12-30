@@ -29,3 +29,21 @@ const LegUiCand *ialegtrad_base(const LegUiCand *faixas, int n,
   }
   return addon;
 }
+
+int ialegtrad_capturar_embutida(IaLegTradLote *lote, uint64_t sessao, unsigned geracao,
+                               const LegUiCand *ativa, const char *id, const char *idioma) {
+  if (!lote || !sessao || !geracao || !id || !*id) return 0;
+  const LegUiCand *base = ialegtrad_base(ativa, 1, id, idioma);
+  if (!base || !base->embutida) return 0;
+
+  // O overlay pode conter apenas parte da faixa. Cada publicacao da
+  // mesma geracao fornece uma nova captura cumulativa, nunca COMPLETO.
+  LegendaDocumentoInfo info = {.sessao = sessao, .origem = "embutida"};
+  strcpy(info.identidade, base->id);
+  strcpy(info.idioma, base->idioma);
+  LegendaDocumento *captura = legenda_documento_ativo(geracao, &info);
+  if (!captura) return 0;
+  int ok = ialegtrad_mesclar(lote, geracao, captura);
+  legenda_documento_liberar(captura);
+  return ok;
+}

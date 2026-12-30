@@ -982,6 +982,7 @@ const char *ajustes_tmdb_idioma(void);          // "pt-BR", "en-US"… (TMDB)
 const char *ajustes_epg_pais(void);
 int ajustes_guia_ordem(void); // 0 category first, 1 account first
 int ajustes_guia_fonte(void); // 0 all, 1 Xtream, 2 M3U, 3 Stalker, 4 add-ons
+int         ajustes_tmdb_poster(void);          // opt-in por perfil nesta TV
 int         ajustes_tmdb_arte(void);            // tmdb_use_artwork
 int         ajustes_tmdb_basico(void);          // tmdb_use_basic_info
 int         ajustes_tmdb_ficha(void);           // tmdb_use_details

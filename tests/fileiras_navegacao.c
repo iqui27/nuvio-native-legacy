@@ -132,8 +132,59 @@ static void navega_fora(void) {
   CONFERE(!filAberta, "Folha: Voltar fecha");
 }
 
+static void mover_fileiras(void) {
+  fil_definir_perfil(71);
+  fil_esquecer();
+  fil_registrar("test_a", "A", "Primeiro", "movie", 1);
+  fil_registrar("test_b", "B", "Primeiro", "movie", 1);
+  fil_registrar("test_c", "C", "Segundo", "movie", 1);
+  fil_gravar_registro();
+  filAberta = 1;
+  filNaBarra = filCampo = filPegou = filAba = 0;
+  filFoco = 1;
+  unsigned rev = fil_revisao();
+  for (int bloco = 0; bloco <= 1; bloco++) {
+    tecla(SDLK_RETURN);
+    if (bloco) tecla(SDLK_RIGHT);
+    tecla(SDLK_DOWN);
+    assert(filFoco == 2 && filIdx(2) == 0);
+    assert(filIdx(1) == (bloco ? 2 : 1));
+    assert(!fil_tem_ordem() && fil_revisao() == rev);
+    assert(!strcmp(fil_chave(0), "test_a"));
+    tecla(SDLK_ESCAPE);
+    assert(!filPegou && filFoco == 1 && filIdx(1) == 0);
+    assert(!fil_tem_ordem() && fil_revisao() == rev);
+  }
+  tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_UP);
+  tecla(SDLK_RETURN);
+  assert(!fil_tem_ordem() && fil_revisao() == rev);
+  tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN);
+  fil_definir_perfil(71);
+  tecla(SDLK_RETURN);
+  assert(!filPegou && !fil_tem_ordem());
+  fil_definir_perfil(72);
+  fil_definir_perfil(71);
+  assert(!fil_tem_ordem() && !strcmp(fil_chave(0), "test_a"));
+  filFoco = 1;
+  tecla(SDLK_RETURN);
+  tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN);
+  rev = fil_revisao();
+  tecla(SDLK_RETURN);
+  assert(!filPegou && filFoco == 3 && fil_revisao() == rev + 1);
+  fil_definir_perfil(72);
+  assert(!fil_tem_ordem());
+  fil_definir_perfil(71);
+  assert(fil_tem_ordem() && !strcmp(fil_chave(2), "test_a"));
+  puts("PASS: previa de linha e bloco, Voltar, geracao e confirmacao por perfil");
+}
+
 int main(void) {
   dados_iniciar(getenv("NUVIO_DADOS"));
+  mover_fileiras();
   navega_home();
   if (!falhas) puts("PASS: Na Home — colunas por → ←, barra completa por ↑ →");
   navega_fora();

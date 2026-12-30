@@ -19,6 +19,12 @@ typedef struct {
   int valor; // 1 = salvo, ou progresso em centesimos de %. 0 = removido localmente.
 } MdbRegistro;
 
+// Um item de GET /sync/tracking/planning/all?compact=true (https://api.wetrakr.com/#/sync/tracking-list).
+// Conversao offline para a futura previa. Retorna 0 sem alterar out se o item
+// nao identificar um titulo salvo. Nao usa a sessao MDBList.
+struct AioJsonNode;
+int mdbimport_wetrakr_planejado(const struct AioJsonNode *item, MdbRegistro *out);
+
 // Snapshot exclusivo do chamador, sem estado global. Serializar com as
 // alteracoes locais. Ao trocar conta/perfil ou desconectar, descartar o lote.
 typedef struct {
@@ -51,6 +57,12 @@ MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitur
 #define MDB_IMPORT_MAX_ITENS 4096
 MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out);
+
+// Consulta cancelado antes de cada leitura. Se retornar verdadeiro,
+// interrompe com MDB_SESSAO, sem publicar o lote parcial.
+MdbResultado mdbimport_watchlist_cancelavel(MdbFonte fonte, unsigned long long geracao,
+                                            const MdbSnapshot *local, MdbPrevia *out,
+                                            int (*cancelado)(void));
 
 // Le todas as retomadas em uma unica resposta, com as mesmas garantias
 // de capacidade e publicacao da watchlist. Cada episodio tem chave propria.

@@ -528,6 +528,14 @@ int  fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local);
 // bloco vizinho inteiro. Devolve o novo indice da linha `i`, ou `i` se nao
 // deu para mover.
 int  fil_mover_grupo(int i, int direcao);
+// A folha de Ajustes tem uma unica previa. Os indices continuam apontando
+// para as linhas originais ate a confirmacao. Uma nova captura substitui a anterior.
+int fil_previa_iniciar(int indice);
+int fil_previa_mover(int direcao, int grupo);
+// Preenche ate FIL_MAX indices visiveis. -1 se a lista mudou desde a captura.
+int fil_previa_lista(int *indices, int *fila);
+// Devolve o novo indice se gravou, ou -1 se obsoleta, sem mudanca ou com erro.
+int fil_previa_terminar(int confirmar);
 // Reordena a lista inteira por addon: fixas do app, colecoes, depois catalogos
 // agrupados pelo nome do addon. Marca ordemLocal — a ordenacao e escolha da
 // pessoa.
