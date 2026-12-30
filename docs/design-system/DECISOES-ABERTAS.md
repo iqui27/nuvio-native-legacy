@@ -1,7 +1,7 @@
 # Decisões de Design — Nuvio 2.1 Multiplataforma (FECHADAS)
 
 > **Status:** **12 / 12 decisões fechadas e aprovadas pelo Henrique em 2026-12-30** (`"sim para tudo"`) · **0 bloqueantes restantes.**
-> **Base:** `origin/integracao/2.1` (`2741c9e3f8`) · **Versão canônica:** `2.1.1`
+> **Base:** `origin/integracao/2.1` (`379043d6d`, com PR `#1547` *Página corrida* já mergeado) · **Versão canônica:** `2.1.2`
 > **Regra:** todas as decisões abaixo já foram incorporadas como **padrão vinculante** em [`PADRAO-NUVIO-2.1.md`](PADRAO-NUVIO-2.1.md) e [`TOKENS-CANONICOS.json`](TOKENS-CANONICOS.json).
 
 ---
@@ -30,8 +30,12 @@
 *(Este agente atua somente em `docs/design-system/`; a execução em código segue pelas sessões correspondentes.)*
 
 1. **PR dedicado de sincronia de tokens (P0-1 + P1-1 + P1-2 + P2-4):**
-   - Atualizar `tools/tokens/pencil-vars.json` e regenerar `src/nv_tokens.h` a partir de `TOKENS-CANONICOS.json` v2.1.1 (12 `$ac-*` corrigidos + 6 temas extras + 3 sólidos claros `#1F2127`/`#2D2F36`/`#272930` + 92 tokens da lib + `NV_HOLD_OK_MS = 700` + `libMd5` preenchido).
-   - No Mac mini (sessão Pencil), espelhar de volta para `componentes2.lib.pen` os tokens ativos do C (`aj-*`, `motion-aj-*`, `home21-*`, etc.) + os 6 temas extras e apagar os 3 tokens legados `peach*` do arquivo bruto.
+   - Atualizar `tools/tokens/pencil-vars.json` e regenerar `src/nv_tokens.h` a partir de `TOKENS-CANONICOS.json` v2.1.2 (12 `$ac-*` corrigidos + 6 temas extras + 3 sólidos claros `#1F2127`/`#2D2F36`/`#272930` + 92 tokens da lib + `NV_HOLD_OK_MS = 700` + `libMd5` preenchido; avaliar renomear os 12 novos `corrida-c-*` de nomes literais de hex para nomes semânticos).
+   - No Mac mini (sessão Pencil), espelhar de volta para `componentes2.lib.pen` os tokens ativos do C (`aj-*`, `motion-aj-*`, `home21-*`, `corrida-*`, etc.) + os 6 temas extras e apagar os 3 tokens legados `peach*` do arquivo bruto.
+2. **Pendências registradas da Página corrida (`fluxo-detalhes.pen` / PR `#1547` já mergeado em `379043d6d`):**
+   - Atualizar a prévia do ajuste (`ajustes_ux_cenas_titulo.inc`) que ainda desenha a Órbita (agora substituída pela Página corrida).
+   - Remover o código morto da Órbita após validação final em TV.
+   - Exportar foto real de capítulo no Android (`miniatura_android.c`) e redesenhar *"Ver todos"* de episódios (série) no padrão da Página corrida.
 2. **Alinhamento M2 nas 7 frentes:**
    - **tvOS (`tvos/`):** migrar foco do M1 (anel `D02`) para `Claro/Discreto` sem contorno (`P0-2`) + Acetinado no Título + margem editorial `96 pt` (`P2-1`).
    - **Roku (`roku/`):** derivar `roku/source/NuvioTokens.brs` de `TOKENS-CANONICOS.json` v2.1.1 (com sólidos `#1F2127`/`#2D2F36`/`#272930`), foco `P0-2` (fallback simples em 720p) e cápsula leve de aviso no M2 (`P2-4`).

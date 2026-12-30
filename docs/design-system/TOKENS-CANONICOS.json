@@ -1,12 +1,12 @@
 {
-  "schemaVersion": "2.1.1",
+  "schemaVersion": "2.1.2",
   "meta": {
     "name": "Nuvio 2.1 Multiplataforma — Tokens Canônicos",
     "brand": "Nuvio Legacy",
     "northStar": "Galeria escura para a sala; a arte do usuário é a luz, a interface é vidro, só o foco acende.",
     "generatedAt": "2026-12-30",
     "baseBranch": "origin/integracao/2.1",
-    "baseSha": "2741c9e3f83bcf0ef89b95be8582d216a42ad698",
+    "baseSha": "379043d6d (origin/integracao/2.1, inclui PR #1547 Pagina corrida mergeado em 6a24aea13)",
     "sources": {
       "pencilLibrary": {
         "file": "componentes2.lib.pen",
@@ -18,11 +18,11 @@
       },
       "cTokensJson": {
         "file": "tools/tokens/pencil-vars.json",
-        "variableCount": 838
+        "variableCount": 850
       },
       "cHeader": {
         "file": "src/nv_tokens.h",
-        "defineCount": 834,
+        "defineCount": 846,
         "materialSpecCount": 6,
         "libMd5Present": false
       },
@@ -41,6 +41,20 @@
         "pageCount": 78,
         "artboardAndSymbolCount": 292,
         "embeddedPngCount": 333
+      },
+      "fluxoDetalhesPencil": {
+        "file": "fluxo-detalhes.pen",
+        "nodeCount": 16952,
+        "variableCount": 21,
+        "scope": "Pagina corrida (substitui Orbita): 8 telas Filme / 9 telas Serie, Avaliacoes Lista|Regua, Progresso com anel+capitulos, Quando falta algo, Menu '...' 400 px",
+        "codeImplementation": [
+          "docs/pagina-corrida.md",
+          "src/corrida.inc",
+          "src/corrida_aval.inc",
+          "src/corrida_falta.inc",
+          "src/corrida_telas.inc",
+          "src/capitulos_titulo.h"
+        ]
       }
     },
     "invariants": {
@@ -51,7 +65,7 @@
         "familia pessego (rejeitada pelo Henrique; filtrada em gen-nv-tokens.py e nunca reintroduzida em nenhum alvo)"
       ],
       "accentPolicy": "$accent (#D93FB5) é apenas fallback padrão; destaque real vem de ajustes_acento / uAcento com contraste >= 4.5:1 (texto) e >= 3.0:1 (anel/indicador).",
-      "openPrBoundary": "PR #1547 (Página corrida) altera src/detail.c, src/app.c, src/ajustes.c, src/corrida*.inc e src/idioma_*.h."
+      "openPrBoundary": "PR #1547 (Pagina corrida) JA FOI MERGEADO em origin/integracao/2.1 (6a24aea13 -> HEAD 379043d6d), adicionando docs/pagina-corrida.md, src/corrida*.inc e 12 tokens corrida-c-*."
     },
     "status": "APROVADO E VINCULANTE (12/12 decisoes fechadas pelo Henrique em 2026-12-30)",
     "ownerApproval": {
@@ -1435,6 +1449,95 @@
         "chrome nativo claro do sistema (sidebar macOS Aqua)",
         "telas auxiliares do Companion web/mobile em modo claro"
       ]
+    },
+    "paginaCorridaDetalhe": {
+      "note": "12 tokens adicionados pelo PR #1547 (be244dafa, fluxo-detalhes.pen / src/corrida*.inc). Na sincronia P0-1, avaliar renomear nomes literais de hex para papeis semanticos.",
+      "tokens": {
+        "corrida-c-050506": {
+          "token": "$corrida-c-050506",
+          "rgba": "#050506FF",
+          "c_hex": "0x050506FFu",
+          "c_macro": "NV_C_CORRIDA_C_050506",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-050508": {
+          "token": "$corrida-c-050508",
+          "rgba": "#050508FF",
+          "c_hex": "0x050508FFu",
+          "c_macro": "NV_C_CORRIDA_C_050508",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-07080a": {
+          "token": "$corrida-c-07080a",
+          "rgba": "#07080AFF",
+          "c_hex": "0x07080AFFu",
+          "c_macro": "NV_C_CORRIDA_C_07080A",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-08090a": {
+          "token": "$corrida-c-08090a",
+          "rgba": "#08090AFF",
+          "c_hex": "0x08090AFFu",
+          "c_macro": "NV_C_CORRIDA_C_08090A",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-08090b-00": {
+          "token": "$corrida-c-08090b-00",
+          "rgba": "#08090B00",
+          "c_hex": "0x08090B00u",
+          "c_macro": "NV_C_CORRIDA_C_08090B_00",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-0a0a0d": {
+          "token": "$corrida-c-0a0a0d",
+          "rgba": "#0A0A0DFF",
+          "c_hex": "0x0A0A0DFFu",
+          "c_macro": "NV_C_CORRIDA_C_0A0A0D",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-0c0d10": {
+          "token": "$corrida-c-0c0d10",
+          "rgba": "#0C0D10FF",
+          "c_hex": "0x0C0D10FFu",
+          "c_macro": "NV_C_CORRIDA_C_0C0D10",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-161414": {
+          "token": "$corrida-c-161414",
+          "rgba": "#161414FF",
+          "c_hex": "0x161414FFu",
+          "c_macro": "NV_C_CORRIDA_C_161414",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-1a0d0a": {
+          "token": "$corrida-c-1a0d0a",
+          "rgba": "#1A0D0AFF",
+          "c_hex": "0x1A0D0AFFu",
+          "c_macro": "NV_C_CORRIDA_C_1A0D0A",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-e9e8e4-00": {
+          "token": "$corrida-c-e9e8e4-00",
+          "rgba": "#E9E8E400",
+          "c_hex": "0xE9E8E400u",
+          "c_macro": "NV_C_CORRIDA_C_E9E8E4_00",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-f58221": {
+          "token": "$corrida-c-f58221",
+          "rgba": "#F58221FF",
+          "c_hex": "0xF58221FFu",
+          "c_macro": "NV_C_CORRIDA_C_F58221",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        },
+        "corrida-c-ffffff-00": {
+          "token": "$corrida-c-ffffff-00",
+          "rgba": "#FFFFFF00",
+          "c_hex": "0xFFFFFF00u",
+          "c_macro": "NV_C_CORRIDA_C_FFFFFF_00",
+          "source": "origin/integracao/2.1 (PR #1547 Pagina corrida / fluxo-detalhes.pen)"
+        }
+      }
     }
   },
   "typography": {
@@ -1734,6 +1837,27 @@
         "x": 80,
         "y": 60
       }
+    },
+    "paginaCorridaGeometry": {
+      "marginX": 96,
+      "rightEdgeX": 1824,
+      "contentWidth": 1728,
+      "topLogo": {
+        "maxAreaPx2": 11000,
+        "maxBoxPx": [
+          280,
+          72
+        ],
+        "x": 96,
+        "centerY": 63
+      },
+      "progressRing": {
+        "diameterPx": 168,
+        "strokePx": 9,
+        "outerPlateDiameterPx": 196
+      },
+      "contextMenuCinemaBWidthPx": 400,
+      "source": "src/corrida.inc + src/corrida_telas.inc + docs/pagina-corrida.md (29/12/2026)"
     }
   },
   "materialsAndElevation": {
@@ -2318,11 +2442,11 @@
   "tokenSyncAudit": {
     "counts": {
       "componentes2LibPenTotal": 432,
-      "pencilVarsJsonTotal": 838,
-      "nvTokensHDefines": 834,
+      "pencilVarsJsonTotal": 850,
+      "nvTokensHDefines": 846,
       "nvTokensHMaterialSpecs": 6,
       "onlyInLibPenActive": 92,
-      "onlyInPencilVarsJsonActive": 498,
+      "onlyInPencilVarsJsonActive": 510,
       "divergentValuesExclAlphaNotation": 17,
       "rejectedLegacyTokensStillInRawFilesCount": 3
     },
@@ -2522,7 +2646,8 @@
       "focus": 3,
       "solid": 2,
       "trilho": 2,
-      "reaction": 1
+      "reaction": 1,
+      "corrida": 12
     }
   }
 }
