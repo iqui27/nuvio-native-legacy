@@ -76,7 +76,21 @@ int video_taxa_efetiva(void) { return 100; }   // video_modo.c (fora do teste)
 static int nAbrir, nPausar, ultPausa = -1, nBuscar, nExata, ultExata = -1, nMudo, ultMudo = -1, ultAudio = -1, ultLeg = -1;
 static char ultUrl[512], ultCab[2048];
 static int fakePosMs;
+static int tocandoDaSessaoAnterior, inicioSincrono;
 static void hAbrir(const char *u, const char *c) {
+  if (tocandoDaSessaoAnterior) {
+    tocandoDaSessaoAnterior = 0;
+    nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  }
+  if (inicioSincrono) {
+    nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+    if (inicioSincrono > 0) {
+      fakePosMs = inicioSincrono;
+      nv_tpk_video_evento(EV_INICIO, fakePosMs, 0);
+    }
+    nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+    inicioSincrono = 0;
+  }
   nAbrir++;
   snprintf(ultUrl, sizeof ultUrl, "%s", u ? u : "");
   snprintf(ultCab, sizeof ultCab, "%s", c ? c : "");
@@ -110,6 +124,14 @@ static void ok(const char *nome, int cond) {
   if (!cond) falhas++;
 }
 static void bombearPor(int ms) { int t; for (t = 0; t < ms; t += 20) { video_bombear(); SDL_Delay(20); } }
+
+// VOD em tela cheia com fonte entregue, sem janela do guia. O vídeo pode
+// estar pronto para consultar a duração e ainda não ter recebido Start.
+static int planoAberto(void) {
+  int furar = video_pronto(), janAtiva = 0;
+#include "furo.inc"
+  return furar;
+}
 
 // A VOD title playing at `posMs`, 2 audio + 2 subtitle tracks, audio 1 and
 // subtitle 0 chosen by the person.
@@ -195,6 +217,7 @@ int main(void) {
   ok("host at the point: audio choice restored", ultAudio == 1);
   ok("host at the point: subtitle choice restored", ultLeg == 0);
   ok("host at the point: pause confirmed", video_pausa_confirmada());
+  ok("return: already paused picture remains visible", planoAberto());
   ok("host at the point: no give-up", video_tpk_retomada_evento() == 0);
   video_parar();
 
@@ -379,13 +402,18 @@ int main(void) {
   ok("saved point: goes with the first open", nAbrir == 1 && strstr(ultCab, "X-Nuvio-Start: 600000") != NULL);
   ok("saved point: not the background reopen's header", strstr(ultCab, "X-Nuvio-Resume") == NULL);
   ok("saved point: waiting for the host", video_retomada_inicial_estado() == 0);
+  ok("saved point: no plane until Ready", !planoAberto());
   nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
   video_bombear();
   ok("saved point: the bar shows the point while the host seeks", fabs(video_pos() - 600.0) < 0.001);
   ok("saved point: still waiting while the host seeks in Ready", video_retomada_inicial_estado() == 0);
+  ok("legacy: the 600 s target in Ready does not expose the plane", !planoAberto());
   nv_tpk_video_evento(EV_INICIO, 600000, 0);
   fakePosMs = 600000;
+  video_bombear();
+  ok("legacy: the seek ack is still before Start", video_retomada_inicial_estado() == 1 && !planoAberto());
   nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  ok("legacy: no additional wait after Start", planoAberto());
   video_bombear();
   ok("saved point: applied by the host", video_retomada_inicial_estado() == 1);
   ok("saved point: no seek from here", nBuscar == 0 && nExata == 0);
@@ -394,10 +422,16 @@ int main(void) {
   // The host could not seek: the app seeks after ready (player.c).
   zerarHost();
   video_tocar_retomada("http://x/serie2.mkv", 300.0, 0.0);
+  fakePosMs = 0;
   nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
   nv_tpk_video_evento(EV_INICIO, -1, 0);
   video_bombear();
   ok("saved point refused by the host: the app seeks after ready", video_retomada_inicial_estado() == -1);
+  ok("refusal: no previous picture inherited", !planoAberto());
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  ok("refusal: Start alone does not qualify as a picture", !planoAberto());
+  fakePosMs = 250;
+  ok("refusal: same threshold after Start", planoAberto());
   // Playing with no answer (a host without the header): the app seeks.
   zerarHost();
   video_tocar_retomada("http://x/serie3.mkv", 300.0, 0.0);
@@ -405,6 +439,13 @@ int main(void) {
   nv_tpk_video_evento(EV_TOCANDO, 0, 0);
   video_bombear();
   ok("no answer before playing: the app seeks after ready", video_retomada_inicial_estado() == -1);
+  ok("legacy without acknowledgement can still open after Start", planoAberto());
+  // Older callback may complete the open itself without an EV_INICIO.
+  inicioSincrono = -1;
+  video_tocar_retomada("http://x/legado.mp4", 300.0, 0.0);
+  video_bombear();
+  ok("legacy: Ready and Start inside open still release the plane",
+     video_retomada_inicial_estado() == -1 && planoAberto());
   // Legacy host, no generation-aware open.
   zerarHost();
   video_definir_reconexao(1);
@@ -424,8 +465,19 @@ int main(void) {
   ok("duration in Ready sets the progress bar without claiming playback",
      fabs(video_pos() - 2160.0) < 0.001 && leituras == 0 && !video_tpk_avancou() &&
      video_pos_amostra(NULL) == 0.0);
+  ok("percentage: a target of 2160 s in Ready is still covered", !planoAberto());
   nv_tpk_video_evento(EV_INICIO, 2160000, 0);
   fakePosMs = 2160000;
+  video_bombear();
+  ok("percentage: the host wrote the target before Start", !planoAberto() && video_pos() == 2160.0);
+  video_pausar(1);
+  ok("paused in Ready (P8 or Juntos): no forced Start", !video_tocando() && !planoAberto() && ultPausa == 1);
+  video_pausar(0);
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  video_pausar(1);
+  nv_tpk_video_evento(EV_PAUSADO, 1, 0);
+  ok("immediate pause between draws: picture is not blocked", planoAberto() && video_pausa_confirmada());
+  video_pausar(0);
   nv_tpk_video_evento(EV_TOCANDO, 0, 0);
   video_bombear();
   ok("percentage applied before Start without another seek",
@@ -451,12 +503,31 @@ int main(void) {
      video_retomada_inicial_estado() == -1 && !video_tpk_avancou() && leituras == 6);
   zerarHost();
   video_definir_reconexao(1);
+  tocandoDaSessaoAnterior = 1;
+  video_tocar_retomada("http://x/troca.mp4", 0.0, 40.0);
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  video_bombear();
+  ok("old Start during host swap cannot reveal the next title", !planoAberto());
+  ok("old Start does not trigger the fallback seek", !video_tocando() && video_retomada_inicial_estado() == 0);
+  zerarHost();
+  video_definir_reconexao(1);
+  inicioSincrono = 432250;
+  video_tocar_retomada("http://x/rapido.mp4", 432.25, 0.0);
+  video_bombear();
+  ok("Ready, acknowledgement and Start inside open release the new generation",
+     video_retomada_inicial_estado() == 1 && planoAberto() && video_pos() == 432.25);
+  zerarHost();
+  video_definir_reconexao(1);
   video_tocar_retomada("http://x/serie4.mkv", 123.5, 40.0);
   ok("seconds take precedence over percent", strstr(ultCab, "X-Nuvio-Start: 123500") != NULL);
   zerarHost();
   video_definir_reconexao(0);
   video_tocar_retomada("http://x/live.m3u8", 0.0, 40.0);
   ok("live streams do not seek by percentage", strstr(ultCab, "X-Nuvio-Start") == NULL);
+  nv_tpk_video_evento(EV_PRONTO, 0, 0);
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  fakePosMs = 250;
+  ok("live: previous cancelled resume does not block the plane", planoAberto());
   nv_tpk_video_registrar_pos_lida(NULL);
   nv_tpk_video_registrar_geracao(NULL);
   // A plain open (trailer, video_tocar alone): nothing.
