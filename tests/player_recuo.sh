@@ -53,6 +53,10 @@ fi
 cc "${flags[@]}" "${inc[@]}" "${objs[@]}" tests/player_recuo.c -o "$dir/test" "${libs[@]}"
 NUVIO_DADOS="$dir/dados" "$dir/test"
 
+mkdir "$dir/recusa"
+cc "${flags[@]}" "${inc[@]}" "${objs[@]}" tests/player_seek_recusado.c -o "$dir/recusa-test" "${libs[@]}"
+NUVIO_DADOS="$dir/recusa" "$dir/recusa-test"
+
 # Os mesmos objetos, com download local da legenda e respostas em ordem
 # controlada. O objeto de teste nao substitui o de producao no cache.
 mkdir "$dir/controle"

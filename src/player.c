@@ -2620,11 +2620,17 @@ void player_rewatch_parcial_saida(const char *imdb, int t, int e, int pct, int d
 // de persistencia (ticks de 30 s, pausa, busca, saida, suspensao, conta e
 // Trakt/Simkl) grava uma posicao menor que ela. Passou dela, vale a real. O
 // alvo e o titulo/episodio da sessao: outro episodio (proximo) nao herda.
-// Fora de uma sessao do inicio, nada muda.
-// SO O START OVER CONFIRMADO (player_recomecar) arma o guarda: a API legada
+// SO O START OVER CONFIRMADO (player_recomecar) marca o pedido: a API legada
 // player_do_inicio (Minha Noite passiva, cenas, partes, sala do Juntos) so abre
 // sem retomar — a sessao dela grava o ponto novo, mesmo abaixo do antigo.
 static int recomecoPedido;
+// A recusa protege a gravacao sem mudar a escolha de retomar. O ponto do
+// arquivo e em segundos da parte, independente da fracao do titulo inteiro.
+static struct { unsigned fonte; int t, e; double arquivo; } seekRecusado;
+static int recusaDaFonte(void) {
+  return seekRecusado.fonte && seekRecusado.fonte == fonteAcaoGeracao &&
+         seekRecusado.t == epT && seekRecusado.e == epE;
+}
 // `frac` = o ponto antigo como fracao (o que se compara); `pos`/`dur` = os
 // segundos do registro local, quando o ponto vem dele (0 no ponto so do
 // catalogo: o percentual dele nao vira segundos por duracao estimada).
@@ -2711,11 +2717,41 @@ static void recomecoArmar(void) {
   recomeco.ativo = 1; recomeco.t = serie ? epT : 0; recomeco.e = serie ? epE : 0;
   snprintf(recomeco.imdb, sizeof recomeco.imdb, "%s", id);
 }
+static void recomecoArmarRecusa(void) {
+  PartesPonto atual, salvo;
+  char alvo[64];
+  seekRecusado.fonte = fonteAcaoGeracao;
+  seekRecusado.t = epT;
+  seekRecusado.e = epE;
+  seekRecusado.arquivo = 0;
+  alvoStream(alvo, sizeof alvo);
+  if (partes_arquivo_de(alvo, &atual) &&
+      partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &salvo) &&
+      atual.usenet == salvo.usenet && atual.item == salvo.item && atual.arquivo == salvo.arquivo)
+    seekRecusado.arquivo = salvo.pos;
+  if (!sessaoRewatch && !recomecoPedido) recomecoArmar();
+}
+// O PARCIAL ANTERIOR DA REASSISTIDA (o que o player retomaria: mesmo T/E,
+// qualquer % > 0) e o guarda do Start over confirmado e do salto recusado.
+static int recomecoSeguraRewatch(double pos, double dur) {
+  const CatItem *c = item();
+  int rt = 0, re = 0, rp = 0;
+  if (!sessaoRewatch || !c || !c->imdb[0]) return 0;
+  return rewatch_parcial_de(c->imdb, &rt, &re, &rp) && rt == epT && re == epE && rp > 0 &&
+         (!(dur > 1.0) || pos * 100.0 < rp * dur);
+}
 // 1 = esta posicao (desta sessao) NAO pode ser persistida: ainda esta antes do
 // ponto antigo do Start over. Passou dele, o guarda se desfaz.
 static int recomecoSegura(double pos, double dur) {
   const CatItem *c = item();
   int serie;
+  if (recusaDaFonte()) {
+    if (seekRecusado.arquivo > 0) {
+      if (!(dur > 1.0 && posSeg > seekRecusado.arquivo)) return 1;
+      seekRecusado.arquivo = 0;
+    }
+    if (sessaoRewatch) return recomecoSeguraRewatch(pos, dur);
+  }
   if (!recomeco.ativo || sessaoRewatch || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
   serie = !strcmp(c->tipo, "series");
   if ((serie ? epT : 0) != recomeco.t || (serie ? epE : 0) != recomeco.e) return 0;
@@ -2791,14 +2827,6 @@ void player_recomecar(void) {
   else memset(&recomeco, 0, sizeof recomeco);
 }
 static int partesVirt(double *vp, double *vd, int *ultima);
-// O PARCIAL ANTERIOR DA REASSISTIDA (o que o player retomaria: mesmo T/E,
-// qualquer % > 0) e o guarda dele: so o Start over confirmado o arma.
-static int recomecoRewatchPct(void) {
-  const CatItem *c = item();
-  int rt = 0, re = 0, rp = 0;
-  if (!recomecoPedido || !sessaoRewatch || !c || !c->imdb[0]) return 0;
-  return rewatch_parcial_de(c->imdb, &rt, &re, &rp) && rt == epT && re == epE && rp > 0 ? rp : 0;
-}
 // A posicao de AGORA conta: passou do ponto antigo, o guarda ja se desfaz aqui
 // (o mesmo recomecoSegura de todos os pontos de persistencia). Na reassistida,
 // o guarda e o do parcial anterior (em %, como a saida o compara).
@@ -2809,24 +2837,15 @@ static int recomecoRewatchPct(void) {
 // reassistida o compara. `temPos` 0 = ainda sem posicao real (o guarda vale
 // se e desta sessao).
 static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
-  const CatItem *c;
-  int serie;
+  if (!temPos) vd = 0; // sem duracao valida nenhum guarda pode cair
+  if (recusaDaFonte()) return recomecoSegura(vp, vd);
   if (!recomecoPedido) return 0;
-  if (sessaoRewatch) {
-    int rp = recomecoRewatchPct();
-    return rp > 0 && (!temPos || !(vd > 1.0) || (int)(vp * 100.0 / vd) < rp);
-  }
-  if (!recomeco.ativo) return 0;
-  if (temPos) return recomecoSegura(vp, vd);
-  c = item();
-  if (!c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
-  serie = !strcmp(c->tipo, "series");
-  return (serie ? epT : 0) == recomeco.t && (serie ? epE : 0) == recomeco.e;
+  return sessaoRewatch ? recomecoSeguraRewatch(vp, vd) : recomecoSegura(vp, vd);
 }
 int player_recomeco_ativo(void) {
   int temPos;
   double vp = posSeg, vd = duracaoSeg;
-  if ((!aberto && !mini) || !recomecoPedido) return 0;
+  if ((!aberto && !mini) || (!recomecoPedido && !recusaDaFonte())) return 0;
   temPos = comVideo && duracaoReal && isfinite(posSeg) && posSeg >= 1.0f && duracaoSeg > 1.0f;
   if (temPos) partesVirt(&vp, &vd, NULL);
   return recomecoGuardaArquivo(vp, vd, temPos);
@@ -5356,8 +5375,8 @@ static void fecharSessao(int manter, int trocaFonte) {
     // START OVER: antes do ponto antigo, nada sobrescreve o ponto (recomecoSegura).
     int segura = !assistiu && recomecoSegura(pos, durG);
     if (segura) {
-      printf("[player] do inicio: saiu em %.0f s, o ponto antigo (%.0f s, %.0f%%) fica\n", (double)pos, recomeco.pos,
-             100.0 * recomeco.frac);
+      printf("[player] saiu em %.0f s, o ponto antigo fica (%s)\n", (double)pos,
+             recusaDaFonte() ? "salto recusado" : "do inicio");
       fflush(stdout);
     }
     // Pelo indice CORRENTE do titulo, nao pelo guardado: depois de uma
@@ -5455,10 +5474,9 @@ static void fecharSessao(int manter, int trocaFonte) {
       // A sessao anota o que foi revisto (selo "Nx") ou onde parou a meio.
       if (reassistindo && epT >= 0 && epE > 0) {
         if (assistiu) rewatch_registrar(ci->imdb, epT, epE);
-        else if (durG > 0.0f)
-          // So o Start over confirmado guarda o parcial anterior; a API
-          // legada (player_do_inicio: Minha Noite, cenas, partes, Juntos)
-          // abre sem retomar e grava o ponto novo.
+        else if (!segura && durG > 0.0f)
+          // A recusa ja passou por segura. A escolha de Start over
+          // protege o parcial aqui; player_do_inicio grava o ponto novo.
           player_rewatch_parcial_saida(ci->imdb, epT, epE, (int)(posSeg * 100.0f / durG), recomecoPedido);
         sync_sujar_progresso();
       }
@@ -9129,7 +9147,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // e sair cedo nao pode apagar uma retomada valida. A sonda so avisa: um
       // salto para dentro do buffer pode dar certo mesmo quando o host ignora
       // Range. Armar fora do toast, porque ele pode ter saido antes da recusa.
-      if (recusou && !seekProtegido) { seekProtegido = 1; recomecoArmar(); }
+      if (recusou && !seekProtegido) { seekProtegido = 1; recomecoArmarRecusa(); }
       if (aviso && !seekAvisado) {
         seekAvisado = 1;
         player_toast_ex(i18n("Não foi possível pular para esse ponto. Seguindo daqui."), 5000, "aj_triangle-alert", PLR_TOM_FALHA);

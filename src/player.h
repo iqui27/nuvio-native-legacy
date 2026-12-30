@@ -37,7 +37,7 @@ void player_do_inicio(void);
 // START OVER CONFIRMADO: player_do_inicio + o guarda do ponto antigo (nenhum
 // ponto de persistencia grava abaixo dele ate a sessao passar dele).
 void player_recomecar(void);
-// 1 = o guarda do Start over desta sessao ainda vale (nao passou do ponto antigo).
+// 1 = o guarda do Start over ou do salto recusado ainda protege o arquivo.
 int  player_recomeco_ativo(void);
 // 1 = a sessao aberta tocou de fato; *pos = a posicao (s) do arquivo agora.
 int  player_tocou_real(double *pos);
