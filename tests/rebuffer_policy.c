@@ -1,15 +1,9 @@
 // Run the production app failover path with Android signals and real policy.
 #define NV_ANDROID 1
+#define FONTEFALHA_TESTA_PROXIMA 1
 #define main playback_tests_main
 #include "fontefalha_playback.c"
 #undef main
-void assrender_aliviar(void) {}
-void memlog_devolver(void) {}
-long memlog_livre_mb(void) { return 512; }
-int memlog_pode_reabrir(long (*livre)(void), void (*aliviar)(void)) { (void)livre; (void)aliviar; return 1; }
-void mkvass_parar(void) {}
-void tex_aliviar(void) {}
-void txt_aliviar(void) {}
 int video_n_audio(void) { return 0; }
 int video_n_legenda(void) { return 0; }
 static int redeLenta, temProxima = 1;
@@ -18,6 +12,7 @@ int video_quadro_visto(void) { return tocou; }
 int video_erro_decoder_codigo(void) { return 0; }
 void stream_automatico_erro_decoder(int i, int c, int v) { (void)i; (void)c; (void)v; }
 void video_estatisticas(VideoStats *s) { video_stats_vazio(s); }
+void stream_contexto_guardado(const Stream *fonte) { assert(!fonte); }
 int stream_falha_tem_proxima(const FonteFalhaSessao *s, unsigned g) {
   assert(s == fonteFalha && g == lista); return temProxima;
 }
