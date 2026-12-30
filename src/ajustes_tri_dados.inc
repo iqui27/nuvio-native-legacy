@@ -586,6 +586,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_CW_PROXIMO, 59, "aj_film" },
   { AJ_CW_CONCLUIDO, 59, "aj_sliders-horizontal" },
   { AJ_CW_MINIMO, 59, "aj_play" },
+  { AJ_CW_RETOMAR_AUTO, 59, "aj_rotate-ccw-clock" },
   { AJ_CW_FURTHEST, 59, "aj_film" },
   { AJ_MENU_TOPO, 60, "aj_sliders-horizontal" },
   { AJ_RAIL_MODERNA, 60, "aj_panels-top-left" },

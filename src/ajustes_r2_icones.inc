@@ -349,6 +349,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_CW_FONTE] = { "aj_git-merge", NULL },
   [AJ_CW_CONCLUIDO] = { "aj_circle-check", NULL },
   [AJ_CW_MINIMO] = { "aj_circle-dashed", NULL },
+  [AJ_CW_RETOMAR_AUTO] = { "aj_rotate-ccw-clock", NULL },
   [AJ_MENU_TOPO] = { "aj_panel-top", NULL },
   [AJ_RAIL] = { "aj_panel-left-close", NULL },
   [AJ_RAIL_MODERNA] = { "aj_panel-left", NULL },

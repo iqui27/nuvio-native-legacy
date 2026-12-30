@@ -55,11 +55,13 @@ import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecDecoderException
+import androidx.media3.exoplayer.source.MergingMediaSource
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 object C { const val TRACK_TYPE_UNKNOWN = -1; const val TRACK_TYPE_AUDIO = 1; const val TRACK_TYPE_VIDEO = 2 }
 object Player { interface Listener { fun onPlayerError(error: PlaybackException) } }
+object AudioFeedDiagnostics { fun resetContinuity() {} }
 object SystemClock { var agora = 100L; fun elapsedRealtime() = agora }
 object Log {
     val linhas = mutableListOf<String>()
@@ -72,7 +74,7 @@ open class PlaybackException(val errorCode: Int) : Exception() {
 }
 class ExoPlaybackException(code: Int, val rendererIndex: Int, val type: Int = TYPE_RENDERER) : PlaybackException(code) {
     val rendererName = "fixture"
-    companion object { const val TYPE_RENDERER = 1 }
+    companion object { const val TYPE_RENDERER = 1; const val TYPE_UNEXPECTED = 2 }
 }
 class ExoPlayer(val tipos: List<Int>) {
     var playWhenReady = false
@@ -107,6 +109,15 @@ class Fila {
     }
 }
 object Fixture {
+    var redeLivre = 1L
+    var descartados = 0
+    fun soltarRecursosPreparo(r: Any) { descartados++ }
+    var limitedNext = false; var limitedSession = false
+    var doadorDaAbertura: Any? = null; var doadorProximo: Any? = null
+    var doadorPendente: Any? = null; var doadorPedido: Any? = null
+    fun doadorSaiu(motivo: String) { error("unexpected donor failure: $motivo") }
+    var volumePct = 100
+    var thumbnailIncidentCause = ""; var thumbnailIncidentAtMs = -1L
     const val TAG = "NvPlayer"; const val EV_ERRO = 5; const val EV_PAUSADO = 3; const val RETRY_DECODER_MS = 5000L
     val principal = Fila(); var activity: Any? = Any()
     val pedidos = AtomicInteger(1); var pedidoAtivo = 1

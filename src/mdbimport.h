@@ -52,6 +52,12 @@ MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitur
 MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out);
 
+// Consulta cancelado antes de cada leitura. Se retornar verdadeiro,
+// interrompe com MDB_SESSAO, sem publicar o lote parcial.
+MdbResultado mdbimport_watchlist_cancelavel(MdbFonte fonte, unsigned long long geracao,
+                                            const MdbSnapshot *local, MdbPrevia *out,
+                                            int (*cancelado)(void));
+
 // Le todas as retomadas em uma unica resposta, com as mesmas garantias
 // de capacidade e publicacao da watchlist. Cada episodio tem chave propria.
 MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,

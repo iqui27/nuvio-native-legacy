@@ -70,6 +70,11 @@ const char *ling_audio_preferido(void) { return ""; }
 int ajustes_audio_normalizar(void) { return 0; }
 static int tunneling;
 int ajustes_tunneling(void) { return tunneling; }
+#ifndef NV_TESTE_AUDIOEXT_REAL
+// Selecting a track from the title must never enter the donor path.
+void audioext_definir_faixa(int stream) { (void)stream; abort(); }
+void audioext_lembrar_faixa_serie(const AudioExtFaixa *f) { (void)f; abort(); }
+#endif
 static int pressao = -1;   // last tex_pressao_reproducao() value
 void tex_pressao_reproducao(int l) { pressao = l; }
 
@@ -90,6 +95,10 @@ static jmethodID JNICALL metodo(JNIEnv *e, jclass c, const char *nome, const cha
   if (!strcmp(nome, "buffer")) return semCache ? NULL : (jmethodID)(uintptr_t)16;
   if (!strcmp(nome, "cacheTitle")) return semCache ? NULL : (jmethodID)(uintptr_t)17;
   if (!strcmp(nome, "descartarGuardado")) return semCache ? NULL : (jmethodID)(uintptr_t)18;
+  if (!strcmp(nome, "escolher")) {
+    assert(!strcmp(sig, "(II)V"));
+    return (jmethodID)(uintptr_t)19;
+  }
   if (!strcmp(nome, "velocidade")) return semCache ? NULL : (jmethodID)(uintptr_t)15;
   return (jmethodID)(uintptr_t)1;
 }
@@ -118,6 +127,13 @@ static void JNICALL chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
     case 16: snprintf(b, sizeof b, "B%d", va_arg(ap, jint)); anota(b); break;
     case 17: anota("T"); anota((const char *)va_arg(ap, jstring)); anota(";"); break;
     case 18: anota("D"); break;
+    case 19: {
+      jint tipo = va_arg(ap, jint);
+      jint numero = va_arg(ap, jint);
+      snprintf(b, sizeof b, "E%d:%d;", tipo, numero);
+      anota(b);
+      break;
+    }
     default: break;
   }
   va_end(ap);
@@ -344,6 +360,20 @@ int main(void) {
   assert(video_audio_atraso_suportado() && audioQuadro() == 0);
   video_audio_atraso_definir(200);
   assert(video_audio_atraso_obter() == 200 && audioQuadro() == 200);
+  // Row indices differ from the track numbers passed to NvPlayer.escolher.
+  nAudio = 2;
+  faixaAudio[0].numero = 3;
+  faixaAudio[1].numero = 7;
+  registro[0] = 0;
+  video_escolher_audio(1);
+  assert(video_audio_atual() == 1 && !strcmp(registro, "E0:7;"));
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaModo(&env, NULL, 1, JNI_FALSE, JNI_FALSE, JNI_FALSE);
+  assert(!video_audio_atraso_suportado() && video_audio_atraso_obter() == 0 && audioQuadro() == 0);
+  video_escolher_audio(0);
+  assert(video_audio_atual() == 0 && !strcmp(registro, "E0:7;E0:3;"));
+  assert(!video_audio_atraso_suportado() && audioQuadro() == 0);
+  audioPcm(1);
+  assert(video_audio_atraso_suportado() && video_audio_atraso_obter() == 200 && audioQuadro() == 200);
   assert(abrirSessao(0, 0));                  // reconnection / decoder fallback
   audioSessao(2);
   assert(!video_audio_atraso_suportado() && audioQuadro() == 0);
