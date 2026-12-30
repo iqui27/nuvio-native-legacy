@@ -2204,6 +2204,7 @@ int main(int argc, char **argv) {
   passo_iniciar();   // passo.h: names the step of a main-thread stall
 #endif
 
+  { const char *e = getenv("NUVIO_INVERSAO"); anim_inversao_continua = e && *e == '1'; }   // anim.h: so de bancada
   Uint32 ultRelato = SDL_GetTicks();
   double txtMsQuadro = 0, piorTxtMs = 0;
   static int rastroQuadros;
@@ -2642,7 +2643,9 @@ int main(int argc, char **argv) {
     // anim_dt_quadro.
     static float restoDt;
 #if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
-    float dt = anim_passo_tela((float)(dtms / 1000.0), hzUi, 0.05f, &restoDt);
+    // A taxa de AGORA: hzUi so e relida a cada 3 s, e ate la a troca de modo do
+    // painel (60 para 50) deixava o passo na grade errada.
+    float dt = anim_passo_tela((float)(dtms / 1000.0), hzDaUi(), 0.05f, &restoDt);
 #else
     float dt = anim_passo_tela((float)(dtms / 1000.0), 0, 0.05f, &restoDt);
 #endif

@@ -2206,7 +2206,7 @@ static void avisos_desenharCorpo_(Uint32 agora) {
     if (aberto && !cartao && a > .99f) ponteiro_rolagem(toqueAvisosRolar);
     if (!toquerol_livre(&toqueAvisos))
 #endif
-    rol += (alvo - rol) * 0.25f; }
+    rol += (alvo - rol) * anim_fracao_quadro(0.25f); }
   // A linha da ilha tem 22 de recuo proprio: a caixa dela sai 22 para fora,
   // e o texto continua na prumada do titulo do painel.
   // PONTEIRO (#99): as linhas so com o painel assentado, recortadas a janela

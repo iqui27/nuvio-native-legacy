@@ -159,15 +159,9 @@ void plrilha_shot_reset(void) {
 // final crava o valor exato (nenhum quadro passa do alvo, nem de leve).
 #define MOLA_Z_FIRME 1.0f
 static float molaFirme(float *v, float x, float alvo, float dt) {
-  int k;
   float ini = x - alvo;
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
-  if (dt > 0.05f) dt = 0.05f;
-  for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = MOLA_W * MOLA_W * (alvo - x) - 2.0f * MOLA_Z_FIRME * MOLA_W * (*v);
-    *v += ac * h;
-    x += *v * h;
-  }
+  x = anim_mola_ilha(v, x, alvo, dt, MOLA_W, MOLA_Z_FIRME);
   if (ini * (x - alvo) < 0.0f || (fabsf(x - alvo) < 0.05f && fabsf(*v) < 0.5f)) { *v = 0.0f; return alvo; }
   return x;
 }

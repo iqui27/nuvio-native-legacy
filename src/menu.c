@@ -788,18 +788,12 @@ void menu_atualizar(float dt, Uint32 agora) {
     desliza = aberto ? fminf(1.0f, desliza + passo) : fmaxf(0.0f, desliza - passo);
     expande = aberto || (desliza > 0.0f && !railFixa()) ? 1.0f : 0.0f; expandeV = 0.0f;
   } else {
-    // A MOLA DA ILHA (ilha.c, molaIlhaWZ): quatro subpassos, dt no maximo 50 ms.
+    // A MOLA DA ILHA (anim.h): a mesma curva em qualquer taxa, dt no maximo 50 ms.
     desliza = anim_rampa(desliza, alvo, dt, ms);
-    float z = padrao() || !aberto ? 1.0f : NV_MENU_MOLA_Z, h;
+    float z = padrao() || !aberto ? 1.0f : NV_MENU_MOLA_Z;
     float w = aberto ? NV_MENU_MOLA_W : NV_MENU_MOLA_SAI;
-    int k;
     if (dt > 0.05f) dt = 0.05f;
-    h = dt * 0.25f;
-    for (k = 0; k < 4; k++) {
-      float ac = w * w * (alvo - expande) - 2.0f * z * w * expandeV;
-      expandeV += ac * h;
-      expande += expandeV * h;
-    }
+    expande = anim_mola_ilha(&expandeV, expande, alvo, dt, w, z);
     // Fechando, a forma nao passa da rail para menos (encolher abaixo de 88
     // seria um defeito, nao um repique).
     if (!aberto && expande < 0.0f) { expande = 0.0f; if (expandeV < 0.0f) expandeV = 0.0f; }
