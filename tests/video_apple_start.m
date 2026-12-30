@@ -170,6 +170,61 @@ int main(int argc, char **argv) {
     p.done(YES);  // Still at zero. A reconnect must not restart the title.
     assert(!p.rate && video_falhou());
 
+    // A declined native resume leaves playback usable, but the frame at zero
+    // cannot certify the fallback while the exact seek is still outstanding.
+    p = prepare(0, 150, 0);
+    p.status = AVPlayerItemStatusReadyToPlay;
+    ((TestLayer *)(id)playerLayer).readyForDisplay = YES;
+    p.done(NO);
+    assert(video_retomada_inicial_estado() == -1 && video_pronto() && p.rate == 1.25f);
+    assert(!video_apple_quadro_pronto() && !playerLayer.hidden);
+    video_buscar(150);
+    p.tick(CMTimeMake(1, 1));
+    assert(p.seeks == 2 && video_tocando() && !video_apple_quadro_pronto());
+    p.currentTime = p.target;
+    p.done(YES);
+    assert(video_apple_quadro_pronto() && p.rate == 1.25f); // no new display KVO
+
+    // The resume dialog can pause the fallback. A failed landing must not
+    // turn progress on the wrong scene into a confirmed frame after unpausing.
+    p = prepare(0, 0, 25);
+    p.status = AVPlayerItemStatusReadyToPlay;
+    ((TestLayer *)(id)playerLayer).readyForDisplay = YES;
+    p.done(YES); // player is still at zero
+    video_buscar(225);
+    video_pausar(1);
+    p.done(NO);
+    assert(video_pausa_confirmada() && !p.rate && !video_apple_quadro_pronto());
+    video_pausar(0);
+    p.tick(CMTimeMake(2, 1));
+    assert(video_tocando() && !video_falhou() && !video_apple_quadro_pronto());
+    video_buscar(225);
+    p.done(YES); // a positive callback away from the target is insufficient
+    assert(!video_apple_quadro_pronto());
+    video_buscar(0); // explicit Start over, with its own successful landing
+    p.currentTime = p.target;
+    p.done(YES);
+    assert(video_apple_quadro_pronto());
+
+    p = prepare(0, 150, 0);
+    p.status = AVPlayerItemStatusReadyToPlay;
+    p.done(NO);
+    video_buscar(150);
+    void (^oldRetry)(BOOL) = p.done;
+    p = prepare(0, 150, 0);
+    p.status = AVPlayerItemStatusReadyToPlay;
+    ((TestLayer *)(id)playerLayer).readyForDisplay = YES;
+    p.done(NO);
+    p.currentTime = p.target;
+    oldRetry(YES); // same target, different item
+    assert(!video_apple_quadro_pronto());
+
+    p = prepare(0, 0, 0);
+    p.duration = kCMTimeIndefinite;
+    p.status = AVPlayerItemStatusReadyToPlay;
+    ((TestLayer *)(id)playerLayer).readyForDisplay = YES;
+    assert(!p.seeks && p.rate == 1.25f && video_apple_quadro_pronto());
+
     p = prepare(0, 0, 25);
     p.duration = kCMTimeIndefinite;
     p.status = AVPlayerItemStatusReadyToPlay;

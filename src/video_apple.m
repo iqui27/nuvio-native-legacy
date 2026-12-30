@@ -30,7 +30,8 @@ typedef struct {
   double pos, duration, bufferEnd;
   Uint64 sample, bufferingSince;
   int active, ready, playing, paused, failed, ended, played, buffering;
-  int displayReady;
+  int displayReady, resumeUnconfirmed;
+  double resumeTarget;
   int width, height, audio, subtitle, nAudio, nSubtitle;
   int volume, speed;
   VideoFaixa audios[NV_FAIXA_MAX], subtitles[NV_FAIXA_MAX];
@@ -499,7 +500,8 @@ static void setPositionPending(int pending) {
 // Setting the rate at time zero and seeking later loads the wrong scene and
 // can briefly play its audio. Keep the very same item paused while seeking.
 // Another seek may synchronously cancel this one, even within a single open.
-static void positionBeforePlay(double seconds) {
+static void positionForStart(double seconds) {
+  int opening = pendingSeek;
   uint64_t gen = sessionGen, request = ++seekGeneration;
   __weak AVPlayer *owner = player;
   CMTime target = CMTimeMakeWithSeconds(seconds, 600);
@@ -509,8 +511,18 @@ static void positionBeforePlay(double seconds) {
       if (gen != sessionGen || request != seekGeneration || !owner || owner != player ||
           !s.active || s.failed || s.ended) return;
       CMTime landed = item.currentTime;
-      initialSeekStatus = finished && CMTIME_IS_NUMERIC(landed) &&
-                          fabs(CMTimeGetSeconds(landed) - seconds) <= 1.0 ? 1 : -1;
+      int reached = finished && CMTIME_IS_NUMERIC(landed) &&
+                    fabs(CMTimeGetSeconds(landed) - seconds) <= 1.0;
+      if (!opening) {
+        // The shared player's fallback owns pause and rate. Only qualify its
+        // frame after landing at the saved point or an explicit Start over.
+        if (reached && (seconds == 0.0 || fabs(CMTimeGetSeconds(landed) - s.resumeTarget) <= 1.0))
+          s.resumeUnconfirmed = 0;
+        return;
+      }
+      initialSeekStatus = reached ? 1 : -1;
+      s.resumeUnconfirmed = !reached;
+      s.resumeTarget = seconds;
       if (initialSeekStatus < 0 && reopening) {
         handlePlaybackError(nil, "Could not restore playback position");
         return;
@@ -533,7 +545,7 @@ static void statusChanged(void) {
     if (pendingSeek) {
       double target = nv_apple_start_target(pendingSeekSeconds, pendingSeekPercent,
                                             s.duration, PLAYER_RETOMAR_MIN_SEG);
-      if (target > 0.0) positionBeforePlay(target);
+      if (target > 0.0) positionForStart(target);
       else {
         initialSeekStatus = -1;
         if (reopening && pendingSeekSeconds > 0.0) {
@@ -745,7 +757,8 @@ int video_retomada_inicial_estado(void) {
 }
 
 int video_apple_quadro_pronto(void) {
-  return s.active && video_pronto() && !s.failed && !s.ended && s.displayReady &&
+  return s.active && video_pronto() && !s.failed && !s.ended && !s.resumeUnconfirmed &&
+         s.displayReady &&
          !playerLayer.hidden && playerLayer.superlayer == videoContainerLayer &&
          videoContainerLayer.superlayer;
 }
@@ -835,8 +848,8 @@ void video_buscar(double seconds) {
     initialSeekStatus = pendingSeek ? 0 : -1;
     return;
   }
-  if (pendingSeek) {
-    positionBeforePlay(seconds);
+  if (pendingSeek || s.resumeUnconfirmed) {
+    positionForStart(seconds);
     return;
   }
   [player seekToTime:CMTimeMakeWithSeconds(seconds, 600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
