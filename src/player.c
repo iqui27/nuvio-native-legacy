@@ -620,8 +620,12 @@ static float seekAnim = 0.0f, skipAnim = 0.0f, rebufAnim = 0.0f, erroAnim = 0.0f
 static int skipAnimAtivo = 0, erroAnimAtivo = 0, retomarAnimAtivo = 0;
 static Uint32 rebufMostrouEm = 0;
 static int retomarDialogo = 0, retomarBotao = 0, retomarPerguntado = 0;
-static char retomarDecidido[24];
+static char retomarDecidido[64];
 void player_retomar_decidido(const char *imdb) { snprintf(retomarDecidido, sizeof retomarDecidido, "%s", imdb ? imdb : ""); }
+#ifdef NV_SHOT_HOOKS
+// Roteador/capturas: esta abertura ja chegou com "Retomar" decidido.
+int player_shot_retomar_perguntado(void) { return retomarPerguntado; }
+#endif
 static double retomarPergPos = 0.0, retomarPergDur = 0.0;
 static int contribDialogo = 0, contribBotao = 1;
 static IntroContribEnvio contribPend;

@@ -483,6 +483,7 @@ static const Item TELA[] = {
         OPC(AJ_CW_NAO_EXIBIDOS),
         OPC(AJ_CW_RETIDO_TAMBEM),
         OPC(AJ_CW_PROXIMO),
+        OPC(AJ_CW_RETOMAR_AUTO),
         OPCA(AJ_CW_FURTHEST),
         OPC(AJ_CW_FONTE),
         OPC(AJ_CW_CONCLUIDO),
