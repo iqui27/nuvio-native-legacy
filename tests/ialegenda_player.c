@@ -68,6 +68,7 @@ static int indice(const char *nome) {
 }
 char *dados_ler(const char *nome) {
   if (!strcmp(nome, "nuvio-backend.txt")) return strdup("https://ensaio.invalid///");
+  if (!strcmp(nome, "gemini.txt")) return NULL;   // sem BYOK neste ensaio: caminho do worker
   int mudar = atomic_exchange(&perfilAoLer, 0);
   if (mudar) perfil = mudar;
   const char *d = dados[indice(nome)];

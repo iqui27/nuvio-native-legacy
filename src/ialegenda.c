@@ -28,6 +28,7 @@
 
 #ifndef NV_TESTE_IALEGENDA
 #include "rede.h"
+#include "dados.h"
 #include "farolconsent.h"
 // A bancada pode ligar o cliente sem o catalogo, perfis ou servidor.
 __attribute__((weak)) size_t nv_rec_url_copiar(char *s, size_t n) {
@@ -59,6 +60,12 @@ static int perfilConsentido;
 static uint64_t identidadeConsentida;
 static int cfgSemAuth = 0;
 static char urlOverride[384];
+
+#define IALEG_BYOK_CHAVE_MAX 96
+// Referencia da #1538: o episodio inteiro cabe na cota gratuita do
+// flash-lite; o endpoint NUNCA recebe a chave na URL.
+#define IALEG_GEMINI_MODELO "gemini-3.1-flash-lite"
+#define IALEG_GEMINI_URL "https://generativelanguage.googleapis.com/v1beta/models/" IALEG_GEMINI_MODELO ":generateContent"
 
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
@@ -177,6 +184,70 @@ static size_t jsEscape(char *dst, size_t cap, const char *s) {
   return n;
 }
 
+// Zera segredo sem o compilador poder descartar a escrita antes do free.
+static void iaZerar(void *p, size_t n) {
+  volatile unsigned char *v = (volatile unsigned char *)p;
+  while (n--) *v++ = 0;
+}
+
+/* ---------------------------- BYOK Gemini ------------------------------- */
+
+// Copia apenas o formato documentado das chaves Google para a memoria de
+// trabalho. Qualquer outro byte (espaco, quebra de linha, aspas, controle)
+// invalida a chave inteira: ela nunca pode virar um segundo cabecalho.
+static int iaChaveCopiar(const char *txt, char *dst, size_t cap) {
+  size_t n = 0;
+  if (!txt || !dst || cap < 2) return 0;
+  const unsigned char *ini = (const unsigned char *)txt;
+  while (*ini && *ini <= ' ') ini++;
+  const unsigned char *fim = ini + strlen((const char *)ini);
+  while (fim > ini && fim[-1] <= ' ') fim--;
+  for (const unsigned char *p = ini; p < fim; p++) {
+    unsigned char c = *p;
+    int ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+             (c >= 'A' && c <= 'Z') || c == '_' || c == '-' || c == '.';
+    if (!ok || n + 1 >= cap) { dst[0] = 0; return 0; }
+    dst[n++] = (char)c;
+  }
+  dst[n] = 0;
+  if (n >= 2 && !strncmp(dst, "AQ", 2) && !strchr(dst, '.') && n + 2 <= cap) {
+    memmove(dst + 3, dst + 2, n - 1);
+    dst[2] = '.';
+    n++;
+  }
+  return n >= 8;
+}
+
+static int iaChaveGeminiArquivo(char *dst, size_t cap) {
+#ifdef NV_TESTE_IALEGENDA
+  (void)dst; (void)cap;
+  return 0;
+#else
+  int ok = 0;
+  char *txt = dados_ler("gemini.txt");   // mesma chave pessoal do "O que eu perdi?"
+  if (txt) {
+    ok = iaChaveCopiar(txt, dst, cap);
+    iaZerar(txt, strlen(txt));
+    free(txt);
+  }
+  return ok;
+#endif
+}
+
+static IaLegChaveGemini chaveGeminiFn = iaChaveGeminiArquivo;
+void ialegenda_definir_chavegemini(IaLegChaveGemini fn) {
+  chaveGeminiFn = fn ? fn : iaChaveGeminiArquivo;
+}
+
+static int iaChaveGemini(char *dst, size_t cap) {
+  char bruto[IALEG_BYOK_CHAVE_MAX + 16];
+  if (dst && cap) dst[0] = 0;
+  if (!chaveGeminiFn || !chaveGeminiFn(bruto, sizeof bruto)) return 0;
+  int ok = iaChaveCopiar(bruto, dst, cap);
+  iaZerar(bruto, sizeof bruto);
+  return ok;
+}
+
 /* ---------------------------- transporte -------------------------------- */
 
 static char *posterReal(const char *url, int segundos, const char *const *cab,
@@ -221,11 +292,15 @@ static int iaMesmoServidor(const char *url, const char *rota) {
 }
 
 int ialegenda_servico_disponivel(void) {
-  char base[416];
+  char base[416], chave[IALEG_BYOK_CHAVE_MAX];
 #ifndef NV_TESTE_IALEGENDA
   if (!urlOverride[0] && !(rede_pedido_capacidades() & REDE_CAP_CORPO)) return 0;
 #endif
-  return iaBase(base, sizeof base);
+  if (iaBase(base, sizeof base)) return 1;
+  // BYOK nao depende do worker nem do vinculo do Farol; a UI da chave fica
+  // para a etapa de Ajustes, mas o servico ja existe quando gemini.txt tem
+  // uma chave valida.
+  return iaChaveGemini(chave, sizeof chave);
 }
 
 static int montarAuth(const char **cab, char *aut, size_t na, char *via, size_t nv,
@@ -518,6 +593,8 @@ typedef struct {
   int n;
   char ids[IALEG_MAX_FALAS][24];
   int aguardarSeg;
+  int byok;
+  char chave[IALEG_BYOK_CHAVE_MAX];
 } TraJob;
 
 // O callback de progresso da rede nao consulta disco, configuracao ou UI.
@@ -533,9 +610,13 @@ static int iaParar(void *u) {
   return parar;
 }
 
+static int iaUrlTraducaoPermitida(const TraJob *j) {
+  if (j->byok) return !strcmp(j->url, IALEG_GEMINI_URL);
+  return iaMesmoServidor(j->url, "/v1/ia/traduzir");
+}
+
 static char *iaEnviar(TraJob *j, const char **cab, int *http) {
-  if (iaParar(j) || !ialegenda_consentimento() ||
-      !iaMesmoServidor(j->url, "/v1/ia/traduzir")) return NULL;
+  if (iaParar(j) || !ialegenda_consentimento() || !iaUrlTraducaoPermitida(j)) return NULL;
 #ifndef NV_TESTE_IALEGENDA
   if (posterAtual == posterReal) {
     RedePedido pedido = {0};
@@ -600,6 +681,53 @@ fim:
   return ok;
 }
 
+// Junta os trechos textuais do generateContent, ignorando partes de
+// pensamento. A resposta util e o JSON interno pedido no prompt; qualquer
+// markdown ou explicacao extra derruba a validacao estrita de iaLerFalas.
+static char *iaGeminiTexto(const char *resp) {
+  if (!resp) return NULL;
+  AioJsonArena arena;
+  AioJsonDoc doc;
+  char *out = NULL;
+  if (!aiojson_arena_init(&arena, IALEG_RESP_MAX)) return NULL;
+  if (aiojson_parse(&arena, resp, strlen(resp), &doc) != AIOJSON_OK || !doc.root) goto fim;
+  const AioJsonNode *cands = aiojson_obj_get(doc.root, "candidates");
+  if (!cands || cands->type != AIOJSON_ARRAY) goto fim;
+  for (AioJsonElem *ce = cands->u.arr.first; ce && !out; ce = ce->next) {
+    const AioJsonNode *cand = ce->val;
+    if (!cand || cand->type != AIOJSON_OBJECT) continue;
+    const AioJsonNode *content = aiojson_obj_get(cand, "content");
+    const AioJsonNode *parts = content ? aiojson_obj_get(content, "parts") : NULL;
+    if (!parts || parts->type != AIOJSON_ARRAY) continue;
+    size_t cap = 1024, n = 0;
+    out = malloc(cap);
+    if (!out) goto fim;
+    out[0] = 0;
+    for (AioJsonElem *pe = parts->u.arr.first; pe; pe = pe->next) {
+      const AioJsonNode *part = pe->val;
+      if (!part || part->type != AIOJSON_OBJECT) continue;
+      const AioJsonNode *thought = aiojson_obj_get(part, "thought");
+      if (thought && thought->type == AIOJSON_BOOL && thought->u.boolVal) continue;
+      const AioJsonNode *txt = aiojson_obj_get(part, "text");
+      if (!txt || txt->type != AIOJSON_STRING) continue;
+      while (n + txt->u.str.len + 1 > cap) {
+        if (cap >= IALEG_RESP_MAX) { free(out); out = NULL; goto fim; }
+        cap *= 2;
+        char *novo = realloc(out, cap);
+        if (!novo) { free(out); out = NULL; goto fim; }
+        out = novo;
+      }
+      memcpy(out + n, txt->u.str.text, txt->u.str.len);
+      n += txt->u.str.len;
+      out[n] = 0;
+    }
+    if (!out[0]) { free(out); out = NULL; }
+  }
+fim:
+  aiojson_arena_free(&arena);
+  return out;
+}
+
 // So o erro estruturado da rota desliga a opcao. Um proxy, uma queda de
 // rede ou um 503 transitorio continuam permitindo nova tentativa explicita.
 static int iaTraducaoDesligada(int http, const char *resp) {
@@ -625,13 +753,21 @@ static int iaTraducaoDesligada(int http, const char *resp) {
 static void *traducaoFio(void *u) {
   TraJob *j = (TraJob *)u;
   const char *cab[6] = {0};
-  char aut[3200], via[64], perfil[128];
-  int http = 0, ok = 0;
+  char aut[3200], via[64], perfil[128], cabChave[128];
+  int http = 0, ok = 0, autenticado = 0;
   char *resp = NULL;
 
   cab[0] = "Content-Type: application/json";
-  int autenticado = !iaParar(j) &&
-      montarAuth(cab + 1, aut, sizeof aut, via, sizeof via, perfil, sizeof perfil);
+  if (j->byok) {
+    if (!iaParar(j) && snprintf(cabChave, sizeof cabChave, "x-goog-api-key: %s", j->chave)
+        < (int)sizeof cabChave) {
+      cab[1] = cabChave;
+      autenticado = 1;
+    }
+  } else {
+    autenticado = !iaParar(j) &&
+        montarAuth(cab + 1, aut, sizeof aut, via, sizeof via, perfil, sizeof perfil);
+  }
   pthread_mutex_lock(&trava);
   if (j->gen == traGeracao) {
     j->corpo = traFila;
@@ -639,18 +775,24 @@ static void *traducaoFio(void *u) {
   }
   pthread_mutex_unlock(&trava);
   if (autenticado && j->corpo) resp = iaEnviar(j, cab, &http);
+  if (j->byok) iaZerar(cabChave, sizeof cabChave);
   free(j->corpo);
 
   if (resp && http >= 200 && http < 300 && !iaParar(j)) {
-    AioJsonArena arena;
-    AioJsonDoc doc;
-    if (aiojson_arena_init(&arena, IALEG_RESP_MAX) &&
-        aiojson_parse(&arena, resp, strlen(resp), &doc) == AIOJSON_OK) {
-      const AioJsonNode *raiz = doc.root;
-      const AioJsonNode *falas = raiz ? aiojson_obj_get(raiz, "falas") : NULL;
-      ok = iaLerFalas(j, falas);
+    char *geminiJson = j->byok ? iaGeminiTexto(resp) : NULL;
+    const char *fonte = j->byok ? geminiJson : resp;
+    if (fonte) {
+      AioJsonArena arena;
+      AioJsonDoc doc;
+      if (aiojson_arena_init(&arena, IALEG_RESP_MAX) &&
+          aiojson_parse(&arena, fonte, strlen(fonte), &doc) == AIOJSON_OK) {
+        const AioJsonNode *raiz = doc.root;
+        const AioJsonNode *falas = raiz ? aiojson_obj_get(raiz, "falas") : NULL;
+        ok = iaLerFalas(j, falas);
+      }
+      aiojson_arena_free(&arena);
     }
-    aiojson_arena_free(&arena);
+    free(geminiJson);
   }
   if (!ok) {
     int64_t agora = (int64_t)time(NULL);
@@ -670,6 +812,7 @@ static void *traducaoFio(void *u) {
     pthread_mutex_unlock(&trava);
   }
   free(resp);
+  iaZerar(j->chave, sizeof j->chave);
   free(j);
   return NULL;
 }
@@ -690,41 +833,68 @@ int ialegenda_traducao_em_intervalo(void) {
 }
 
 int ialegenda_traducao_pedir(const char *conjunto, const IaLegFala *falas, int n) {
-  // Sem consentimento NADA sai: nem pedido se monta.
+  // Sem consentimento NADA sai: nem pedido se monta, nem chave se le.
   uint64_t identidade = iaIdentidade();
   if (!ialegenda_consentimento() || ialegenda_traducao_em_intervalo() || !iaIdValido(conjunto, 48) ||
       !falas || n < 1 || n > IALEG_MAX_FALAS) return 0;
-  char base[416];
-  if (!iaBase(base, sizeof base)) return 0;
-  size_t cap = 1024;
+  size_t cap = 1536;
   for (int i = 0; i < n; i++) {
     if (!iaIdValido(falas[i].id, sizeof falas[i].id - 1) ||
         !memchr(falas[i].texto, 0, sizeof falas[i].texto) ||
         !ialegenda_fala_valida(falas[i].texto)) return 0;
     for (int k = 0; k < i; k++) if (!strcmp(falas[k].id, falas[i].id)) return 0;
-    cap += strlen(falas[i].texto) * 2 + 96;
+    cap += strlen(falas[i].texto) * 2 + 128;
   }
+
+  char base[416] = "";
+  char chave[IALEG_BYOK_CHAVE_MAX];
+  int byok = iaChaveGemini(chave, sizeof chave);
+  if (!byok && !iaBase(base, sizeof base)) return 0;
 
   TraJob *j = (TraJob *)calloc(1, sizeof *j);
   if (!j) return 0;
   j->identidade = identidade;
+  j->byok = byok;
   j->corpo = (char *)malloc(cap);
   if (!j->corpo) { free(j); return 0; }
   size_t o = 0;
-  o += (size_t)snprintf(j->corpo + o, cap - o, "{\"conjunto\":\"");
-  o += jsEscape(j->corpo + o, cap - o, conjunto);
-  // Piloto travado no worker: en -> pt-BR. Tempos NUNCA sao enviados.
-  o += (size_t)snprintf(j->corpo + o, cap - o,
-      "\",\"idioma_origem\":\"en\",\"idioma_alvo\":\"pt-BR\",\"consentiu\":true,\"blocos\":[");
-  for (int i = 0; i < n; i++) {
-    if (i) j->corpo[o++] = ',';
-    o += (size_t)snprintf(j->corpo + o, cap - o, "{\"id\":\"");
-    o += jsEscape(j->corpo + o, cap - o, falas[i].id);
-    o += (size_t)snprintf(j->corpo + o, cap - o, "\",\"texto\":\"");
-    o += jsEscape(j->corpo + o, cap - o, falas[i].texto);
-    o += (size_t)snprintf(j->corpo + o, cap - o, "\"}");
+  if (byok) {
+    // Piloto travado no contrato do worker: en -> pt-BR. O prompt nao leva
+    // titulo, instante, URL, perfil ou a chave; so os textos da janela.
+    o += (size_t)snprintf(j->corpo + o, cap - o, "{\"contents\":[{\"parts\":[{\"text\":\"");
+    o += jsEscape(j->corpo + o, cap - o,
+        "Translate every subtitle line from English into Brazilian Portuguese. "
+        "Return valid JSON only, without markdown or explanation, exactly shaped "
+        "{\"falas\":{\"<id>\":\"<translation>\"}}. Include every input id exactly once. "
+        "Never add ids, omit ids, include timings, nor translate timestamps. Lines:\n");
+    j->corpo[o++] = '[';
+    for (int i = 0; i < n; i++) {
+      if (i) j->corpo[o++] = ',';
+      o += jsEscape(j->corpo + o, cap - o, "{\"id\":\"");
+      o += jsEscape(j->corpo + o, cap - o, falas[i].id);
+      o += jsEscape(j->corpo + o, cap - o, "\",\"texto\":\"");
+      o += jsEscape(j->corpo + o, cap - o, falas[i].texto);
+      o += jsEscape(j->corpo + o, cap - o, "\"}");
+    }
+    j->corpo[o++] = ']';
+    o += (size_t)snprintf(j->corpo + o, cap - o,
+        "\"}]}],\"generationConfig\":{\"temperature\":0.1,\"responseMimeType\":\"application/json\"}}");
+  } else {
+    o += (size_t)snprintf(j->corpo + o, cap - o, "{\"conjunto\":\"");
+    o += jsEscape(j->corpo + o, cap - o, conjunto);
+    // Piloto travado no worker: en -> pt-BR. Tempos NUNCA sao enviados.
+    o += (size_t)snprintf(j->corpo + o, cap - o,
+        "\",\"idioma_origem\":\"en\",\"idioma_alvo\":\"pt-BR\",\"consentiu\":true,\"blocos\":[");
+    for (int i = 0; i < n; i++) {
+      if (i) j->corpo[o++] = ',';
+      o += (size_t)snprintf(j->corpo + o, cap - o, "{\"id\":\"");
+      o += jsEscape(j->corpo + o, cap - o, falas[i].id);
+      o += (size_t)snprintf(j->corpo + o, cap - o, "\",\"texto\":\"");
+      o += jsEscape(j->corpo + o, cap - o, falas[i].texto);
+      o += (size_t)snprintf(j->corpo + o, cap - o, "\"}");
+    }
+    o += (size_t)snprintf(j->corpo + o, cap - o, "]}");
   }
-  o += (size_t)snprintf(j->corpo + o, cap - o, "]}");
   j->corpo[o] = 0;
 
   if (o > IALEG_MAX_CORPO_TRAD || iaIdentidade() != identidade || !ialegenda_consentimento()) {
@@ -732,7 +902,8 @@ int ialegenda_traducao_pedir(const char *conjunto, const IaLegFala *falas, int n
     free(j);
     return 0;
   }
-  snprintf(j->url, sizeof j->url, "%s/v1/ia/traduzir", base);
+  if (byok) snprintf(j->url, sizeof j->url, "%s", IALEG_GEMINI_URL);
+  else snprintf(j->url, sizeof j->url, "%s/v1/ia/traduzir", base);
   for (int i = 0; i < n; i++) snprintf(j->ids[i], 24, "%s", falas[i].id);
   j->n = n;
 
@@ -755,6 +926,8 @@ int ialegenda_traducao_pedir(const char *conjunto, const IaLegFala *falas, int n
   memcpy(traIds, j->ids, sizeof j->ids);
   pthread_mutex_unlock(&trava);
 
+  if (byok) memcpy(j->chave, chave, sizeof j->chave);
+  iaZerar(chave, sizeof chave);
   if (!iaIniciarFio(traducaoFio, j)) {
     pthread_mutex_lock(&trava);
     if (j->gen == traGeracao) {
@@ -762,6 +935,7 @@ int ialegenda_traducao_pedir(const char *conjunto, const IaLegFala *falas, int n
       traEstado = IALEG_FALHOU;
     }
     pthread_mutex_unlock(&trava);
+    iaZerar(j->chave, sizeof j->chave);
     free(j);
     return 0;
   }
