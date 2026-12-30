@@ -116,3 +116,20 @@ O [experimento de salto](../../tools/play-lab/promocao-android/matroska/salto/RE
 O [arquivo com 120 sessões](../../tools/play-lab/promocao-android/matroska/salto/salto.csv) inclui 144 buscas explícitas. Nesses saltos foram verificados o ponto de acesso, o tempo de apresentação e o conteúdo. Em outra bateria de 20 sessões, a [variante V](../../tools/play-lab/promocao-android/matroska/salto/disponivel/README.md) só usaria a primeira conexão se houvesse evidência de que todo o intervalo restante estava disponível. A [consulta de disponibilidade](https://developer.android.com/reference/java/io/InputStream#available()) é uma estimativa e pode retornar zero. V reabriu em todas as dez oportunidades. Com 650 ms por resposta, o servidor já havia escrito 492.472 bytes até a primeira amostra, contra 115.640 em N. O número de pedidos e o tempo de chegada continuaram praticamente iguais.
 
 **Decisão.** S e V ficam no laboratório. O primeiro teste poupou uma viagem de rede em condições estáveis e criou novas falhas em condições adversas. O segundo evitou as falhas, mas gastou mais tráfego sem poupar a viagem. Em arquivos sob controle do serviço, o [índice na frente](../../tools/play-lab/promocao-android/matroska/remux/README.md) continua sendo a alternativa mais forte no material testado.
+
+### Copiar em paralelo enquanto o índice chega
+
+A [terceira variante, D](../../tools/play-lab/promocao-android/matroska/salto/drenagem/README.md), copia o restante da primeira resposta enquanto consulta o índice. A operação usa até 1 MiB, sem esperar mais nada quando chega a hora de decidir. Se a cópia estiver completa e validada, D retoma dali. Caso contrário, volta a abrir a fonte. Os [64 pares](../../tools/play-lab/promocao-android/matroska/salto/drenagem/pares.csv) somaram 128 sessões e 472 marcos. Os ganhos de tempo são as medianas das diferenças por par. A última coluna conta bytes escritos pelo servidor até o encerramento da fase.
+
+| Condição | Uso da cópia | Ganho até 1ª amostra | Ganho até 24ª | Bytes a mais |
+|---|---:|---:|---:|---:|
+| Resposta normal a 50 ms | 0/4 | −5,90 ms | −8,53 ms | 655.360 |
+| Resposta normal a 200 ms | 4/4 | 212,36 ms | 212,09 ms | 974.848 |
+| Resposta normal a 650 ms | 4/4 | 667,13 ms | 666,48 ms | 778.240 |
+| Primeira resposta cortada após 4 KiB | 0/4 | 0,06 ms | 2,86 ms | −16.384 |
+
+Nos oito pares em que houve adoção, a mediana foi de um pedido a menos e 933.888 bytes a mais na primeira amostra. Ao chegar à 24ª ainda eram 933.888 bytes a mais na mediana. Esse marco tem PTS de 917 ms. Os blocos paralelos do leitor já avançam vários segundos além do extrator. O excesso escrito até ali não prova que esses bytes seriam descartados numa reprodução longa. Em 44 reaberturas concluídas sem adoção, houve 114.688 bytes a mais no encerramento.
+
+Os [32 controles de interrupção](../../tools/play-lab/promocao-android/matroska/salto/drenagem/cancelamento.csv) devolveram as quatro vagas e encerraram os auxiliares. A primeira resposta truncada não impediu a abertura. Um teste retrospectivo que ignorasse o primeiro byte em menos de 100 ms evitaria 20 das 44 cópias descartadas nessas reaberturas. Esse limiar foi escolhido depois da medição e não prevê interrupção de rede.
+
+**Decisão.** Preservar D como experimento. Além do custo de dados, o aplicativo precisaria coordenar o salto do extrator com o fechamento feito pelo Media3. Isso afeta cancelamento, cache, contagem de rede e erros. Uma bancada com fonte auxiliar não comprova o mesmo ganho no player Android. O caminho de menor risco para arquivos próprios continua sendo o índice frontal.

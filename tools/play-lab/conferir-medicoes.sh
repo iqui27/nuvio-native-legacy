@@ -1,0 +1,43 @@
+#!/bin/bash
+# Confere as medições salvas. Não compila, não conecta a aparelhos e não recria o painel.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+docs=docs/pesquisa/play-21-aparelhos
+lab=tools/play-lab
+mkv="$lab/promocao-android/matroska"
+
+conferir() {
+    printf 'Conferindo %s\n' "$*"
+    if [ "${DETALHAR:-0}" = 1 ]; then
+        python3 -B -E "$@"
+    else
+        python3 -B -E "$@" >/dev/null
+    fi
+}
+
+conferir "$docs/test_painel.py"
+conferir "$lab/tizen-tpk/conferir.py"
+conferir "$docs/tizen-gestos/conferir.py"
+conferir "$lab/test_pares.py"
+conferir "$lab/reserva-4k/test_reserva.py"
+conferir tools/play-qoe/test_android_tv.py
+conferir tools/play-qoe/test_winscope.py
+conferir "$lab/mkv-4k/tv/test_coletar.py"
+conferir "$lab/mkv-4k/tv/test_tabela_local.py"
+conferir "$mkv/resumir.py" "$mkv/resultados.csv"
+conferir "$mkv/pedido-real/conferir.py" "$mkv/pedido-real/pedido.csv"
+conferir "$mkv/prefixo/analise.py" "$mkv/prefixo/prefixo.csv"
+conferir "$mkv/prefixo/analise.py" "$mkv/integrado/abertura.csv" --somente-abertura
+conferir "$mkv/prefixo/analise.py" "$mkv/integrado/cauda.csv" --integrado
+conferir "$mkv/prefixo/analise.py" "$mkv/integrado/ficha.csv" --ficha
+conferir "$mkv/remux/analise.py" "$mkv/remux/remux.csv"
+conferir "$mkv/remux/integrado/comparar.py" "$mkv/remux/remux.csv" "$mkv/remux/integrado/combinado.csv"
+conferir "$mkv/salto/analise.py" "$mkv/salto/salto.csv"
+conferir "$mkv/salto/disponivel/analise_criterio.py" "$mkv/salto/disponivel/disponivel.csv"
+conferir "$mkv/salto/drenagem/analise_drenagem.py" "$mkv/salto/drenagem/drenagem.csv"
+conferir "$mkv/salto/drenagem/cancelar.py" "$mkv/salto/drenagem/cancelamento.csv"
+pasta=$(mktemp -d)
+trap 'rm -f "$pasta/pares.csv" && rmdir "$pasta"' EXIT
+conferir "$mkv/salto/drenagem/pares.py" "$mkv/salto/drenagem/drenagem.csv" "$pasta/pares.csv"
+cmp "$mkv/salto/drenagem/pares.csv" "$pasta/pares.csv"
+printf 'Conferência dos dados do Play concluída.\n'

@@ -2,11 +2,23 @@
 
 Rode a partir da raiz. Os ensaios são independentes. Os arquivos são temporários e os servidores escutam apenas em `127.0.0.1`. Nenhum teste usa conta, provedor real ou telemetria do app.
 
+## Conferência sem aparelhos
+
+O [roteiro de conferência](conferir-medicoes.sh) usa Bash e a biblioteca padrão do Python 3.10+. Ele lê as medições salvas e compara o [painel](../../docs/pesquisa/play-21-aparelhos/painel.html) com os dados. Não compila nem busca a mídia. Para mostrar as tabelas intermediárias, use `DETALHAR=1`.
+
+```bash
+bash tools/play-lab/conferir-medicoes.sh
+```
+
 ## MKV 4K com índice no fim
 
 O [ensaio de leitura e extração no Android](mkv-4k/README.md) compara três revisões de `ParaleloDataSource`. Usa um arquivo virtual de 5,49 GB e o extrator Matroska do Media3. Verifica a mídia lida, os saltos até o índice, as amostras de áudio e vídeo e as recusas de respostas incoerentes.
 
 O [controle de 4K na TCL](mkv-4k/tv/README.md) separa arquivo local, HTTP no aparelho e ponte. A [adoção no Android](promocao-android/matroska/integrado/README.md) mede o instante em que a reprodução assume o GET da ficha, inclusive com o corpo atrasado. Para mídia própria, o [ensaio de remultiplexação](promocao-android/matroska/remux/README.md) compara a posição do índice, os pacotes e os saltos de reprodução.
+
+Quando não há preparo anterior, o [ensaio de salto do extrator](promocao-android/matroska/salto/README.md) compara reabrir a mídia e conservar uma conexão enquanto o leitor busca o índice. O [modelo de reserva 4K](reserva-4k/README.md) usa os prazos de cada pacote para estimar quanto precisa chegar antes da reprodução.
+
+O [laboratório do TPK nativo](tizen-tpk/README.md) descreve a captura de vídeo no emulador. A [prova da duração de OK](../../docs/pesquisa/play-21-aparelhos/tizen-gestos/README.md) separa o instante em que o comando entra na fila daquele em que a ficha o processa.
 
 ## MP4 e retomada
 

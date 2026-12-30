@@ -162,6 +162,8 @@ A [bateria com 56 gestos](play-21-aparelhos/tizen-gestos/README.md) acompanhou o
 
 Ao recalcular o mesmo conjunto pelos horários da fila, os acertos passariam de 54 para 55 em 56, sem erro novo. Esta é uma simulação retrospectiva. Ela não reclassifica as duas falhas anteriores. A conferência lê os [1.008 eventos](play-21-aparelhos/tizen-gestos/tizen-gestos-eventos.csv) e as [112 marcas do emulador](play-21-aparelhos/tizen-gestos/tizen-gestos-injetor.csv).
 
+O [pacote para TV](../../tools/tpk.sh) e a [receita do emulador](../../tools/tpk/x64.sh) usam SDL 2.30.9. O [cabeçalho da versão](https://github.com/libsdl-org/SDL/blob/release-2.30.9/include/SDL_events.h#L205-L218) especifica milissegundos em 32 bits. [SDL_GetTicks](https://wiki.libsdl.org/SDL2/SDL_GetTicks) volta ao zero em cerca de 49 dias. A duração usa subtração sem sinal. O Context7 retornou a documentação atual, com exemplos do SDL 3. A conferência da unidade e do instante de registro usou a versão efetiva do SDL 2, incluindo o código obtido pelo Firecrawl.
+
 ## O que mudou depois das medições iniciais
 
 A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mudanças dessa linha até `9d62925c3`. Ela inclui a decisão antecipada, a continuidade de episódio e o preparo descritos no [plano](play-instantaneo-21.md). Os aparelhos receberam revisões específicas para permitir a comparação. Nenhum resultado anterior pode ser atribuído retrospectivamente ao conjunto da integração.
@@ -215,6 +217,8 @@ Na [primeira integração](../../tools/play-lab/promocao-android/matroska/integr
 O [leitor final da ficha](../../tools/play-lab/promocao-android/matroska/integrado/ficha.csv) traz de volta o controle de corpo lento para 210 ms contra 211 ms. Com atraso de 650 ms por pedido e o clique ainda na abertura, B e a nova revisão ficaram em 2.306 e 2.316 ms. Ao forçar o clique logo depois de ler quatro bytes, o tempo caiu de 1.977 para 1.325 ms. A janela entre essa leitura e o salto durou apenas 0,220 ms na mediana de 16 observações naturais do novo leitor. Não se conhece a frequência do gesto em uma TV. A [análise do Android](play-android-imagem-21.md#o-pedido-do-android-e-o-corpo-lento) distingue o benefício localizado do caso sem preparo.
 
 [Sem preparo anterior ao clique](play-android-imagem-21.md#quando-o-clique-chega-sem-preparo), manter a primeira conexão durante a consulta ao índice poupou 660 ms em rede estável. Em uma resposta com pausa, a 8ª amostra atrasou 589 ms. Ao cortar a resposta, a variante falhou quatro vezes em quatro. Uma consulta à disponibilidade dos bytes também não evitou novas viagens. Essas estratégias ficaram no laboratório.
+
+[Copiar o restante da resposta durante a busca do índice](play-android-imagem-21.md#copiar-em-paralelo-enquanto-o-índice-chega) resolveu o corte de conexão no laboratório. Em oito pares favoráveis, os ganhos foram de 212 e 667 ms nas duas redes simuladas. Na 24ª amostra, a diferença mediana ainda era de 933.888 bytes a mais escritos pela origem. A integração exigiria mudar a coordenação entre o extrator e o Media3. A variante não entrou no aplicativo.
 
 O consumo até a amostra realmente usada e o custo mais adiante são critérios da mesma decisão. Um contador melhor aos oito bytes não autoriza liberar mais conexões ou reduzir a proteção contra interrupções.
 
