@@ -29,6 +29,7 @@ static int opnMontar(OpnCel *c, float *alt, float *yCenas, float *yFio) {
   if (opnTem(OP_PERDI)) { CEL(OP_COMECAR, 28, 346, 100); CEL(OP_PERDI, 386, 346, 100); } else CEL(OP_COMECAR, 28, 704, 100);
   lin++; y += 112;
   if (opnTem(OP_NESTE)) { CEL(OP_NESTE, 28, 704, 88); lin++; y += 100; }
+  if (opnTem(OP_CORRIGIR_MARCADOR)) { CEL(OP_CORRIGIR_MARCADOR, 28, 704, 64); lin++; y += 64; }
   *yCenas = -1;
   if (opnTem(OP_MARCAR)) {
     *yCenas = y + 20.0f; y += 46;
@@ -301,7 +302,7 @@ static void opnDesenhar(Uint32 agora, const Modal21P5 *m, float dx, float ac) {
     } else {
       ftv_linha(r, 24, f, a);
       ftv_icone(OP_DEFS[id].icone, r.x + 22, cy, 28, f, 1, a);
-      ftv_texto(TXT_V2_LN, r.w > 600 ? i18n(OP_DEFS[id].rotulo) : id == OP_T_FOCO_ ? "Foco" : "Botões", r.x + 72, cy, id == OP_PLAYINFO ? 520 : r.w > 600 ? 300 : 170, 0, f, 1, a);
+      ftv_texto(TXT_V2_LN, r.w > 600 ? i18n(OP_DEFS[id].rotulo) : id == OP_T_FOCO_ ? "Foco" : "Botões", r.x + 72, cy, (id == OP_PLAYINFO || id == OP_CORRIGIR_MARCADOR) ? 520 : r.w > 600 ? 300 : 170, 0, f, 1, a);
       if (id == OP_ESTAT) snprintf(b, sizeof b, "%s", i18n(estatvivo_aberto() || estatvivo_fixado() ? "Ligado" : "Desligado"));
       else if (id == OP_MAIS) snprintf(b, sizeof b, "%s", i18n("Dolby Vision, Atmos, temporizador"));
 #ifdef NV_PLAYER_DEBUG

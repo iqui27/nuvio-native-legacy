@@ -1,3 +1,6 @@
+#include <stdint.h>
+static uint64_t identidadeTeste = 1;
+uint64_t perfis_identidade_geracao(void) { return identidadeTeste; }
 static int consentimentoTeste = 1, perfilTeste = 1;
 int ajustes_intro_envio(void) { return consentimentoTeste; }
 int perfis_ativo(void) { return perfilTeste; }
@@ -102,6 +105,7 @@ typedef struct {
 static PostCapt posts[24];
 static int nPosts, postTransporte = 1, postStatusSeq[24], nStatusSeq;
 static pthread_mutex_t postsTrava = PTHREAD_MUTEX_INITIALIZER;
+static char *filaDurantePost;
 static int postFalso(const char *url, const char *auth, const char *corpo,
                      int *status, int *retryAfter) {
   int ix, ret;
@@ -110,6 +114,10 @@ static int postFalso(const char *url, const char *auth, const char *corpo,
   snprintf(posts[ix].url, sizeof posts[ix].url, "%s", url ? url : "");
   snprintf(posts[ix].auth, sizeof posts[ix].auth, "%s", auth ? auth : "");
   snprintf(posts[ix].corpo, sizeof posts[ix].corpo, "%s", corpo ? corpo : "");
+  if (strstr(url, "/vote/")) {
+    free(filaDurantePost);
+    filaDurantePost = dados_ler("skip-voto-fila.jsonl");
+  }
   ret = postTransporte;
   *status = ix < nStatusSeq ? postStatusSeq[ix] : 201;
   *retryAfter = 0;
@@ -180,6 +188,7 @@ static int votoGetsN(void) {
   pthread_mutex_unlock(&getTrava);
   return n;
 }
+static const char *sondaResposta;
 static int buscaVotoFalsa(const char *url, char **corpo, int *status) {
   char skip[37];
   int transporte, st;
@@ -202,7 +211,7 @@ static int buscaVotoFalsa(const char *url, char **corpo, int *status) {
     else
       snprintf(corpoTmp, sizeof corpoTmp,
         "{\"statusCode\":200,\"message\":\"ok\",\"found\":false,\"results\":[]}");
-    *corpo = strdup(corpoTmp);
+    *corpo = strdup(sondaResposta ? sondaResposta : corpoTmp);
   }
   return *status;
 }
@@ -219,6 +228,12 @@ static void votoFilaSoltar(void) {
   ivqFio = 0;
   pthread_mutex_unlock(&ivqTrava);
   ivqIniciar();
+}
+static int votoReagendado(void) {
+  pthread_mutex_lock(&ivqTrava);
+  int reagendado = nIvq == 1 && !ivq[0].feito && ivq[0].proxima > time(NULL);
+  pthread_mutex_unlock(&ivqTrava);
+  return reagendado;
 }
 static void votoForcarAgora(void) {
   pthread_mutex_lock(&ivqTrava);
@@ -543,6 +558,8 @@ int main(void) {
     assert(votoGetsN() >= 1);
     assert(postsN() == 0 && votosN() == 1 && votosFeitosN() == 0);
     votoConfigGet(a.skipId, 1, 200);
+    esperar(votoReagendado, 1, 100);
+    assert(votoReagendado());
     votoForcarAgora();
     esperar(votosFeitosN, 1, 500);
     assert(votosFeitosN() == 1);
@@ -555,6 +572,56 @@ int main(void) {
     pthread_mutex_unlock(&postsTrava);
     assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 0);
     assert(postsN() == 1);
+
+    // Sem gravar o bloqueio de replay, nem um GET positivo permite o POST.
+    votoFilaZerar();
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    dadosFalha = 1;
+    votoFilaSoltar();
+    esperar(votoReagendado, 1, 100);
+    assert(postsN() == 1 && votoReagendado());
+    dadosFalha = 0;
+    votoForcarAgora();
+    esperar(votoWorkerParado, 1, 500);
+    assert(votoWorkerParado() && postsN() == 2 && votosFeitosN() == 1);
+
+    // Mesmo se o processo morrer dentro do POST, o arquivo ja bloqueia replay.
+    assert(filaDurantePost);
+    nIvq = 0; ivqCarregada = 0;
+    assert(dados_gravar("skip-voto-fila.jsonl", filaDurantePost));
+    ivqCarregar();
+    assert(nIvq == 1 && ivq[0].feito);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 0);
+
+    // Uma copia pendente antiga nao pode reativar o recibo do mesmo UUID.
+    char *recibo = dados_ler("skip-voto-fila.jsonl");
+    ivq[0].feito = 0;
+    assert(ivqGravar());
+    char *pendente = dados_ler("skip-voto-fila.jsonl");
+    char duplicado[1024];
+    snprintf(duplicado, sizeof duplicado, "%s%s", pendente, recibo);
+    free(pendente); free(recibo);
+    assert(dados_gravar("skip-voto-fila.jsonl", duplicado));
+    nIvq = 0; ivqCarregada = 0;
+    ivqCarregar();
+    assert(nIvq == 1 && ivq[0].feito);
+
+    // Uma linha sem o estado de envio nao prova que o POST ainda e seguro.
+    char *estado = strstr(duplicado, "feito");
+    assert(estado);
+    estado[0] = 'X';
+    IVQEntrada corrompida;
+    *strchr(duplicado, '\n') = 0;
+    assert(!ivqLinha(duplicado, &corrompida));
+
+    // Apenas results na raiz, com objetos identificaveis, autoriza uma decisao.
+    sondaResposta = "{\"erro\":{\"results\":[]}}";
+    assert(ivqSondaAniskip(&ivq[0]) == 0);
+    sondaResposta = "{\"results\":[\"erro\"]}";
+    assert(ivqSondaAniskip(&ivq[0]) == 0);
+    sondaResposta = "{\"results\":[{}]}";
+    assert(ivqSondaAniskip(&ivq[0]) == 0);
+    sondaResposta = NULL;
 
     // Transporte incerto DEPOIS da sonda: um POST pode ter chegado. A fila
     // termina sem repetir; uma nova confirmacao manual seria outra decisao.
@@ -573,6 +640,14 @@ int main(void) {
     usleep(80000);
     assert(postsN() == 1);
 
+    // Uma falha de transporte nao autentica um status residual 429.
+    votoFilaZerar();
+    postStatusSeq[0] = 429; nStatusSeq = 1; nPosts = 0;
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    votoFilaSoltar();
+    esperar(votoWorkerParado, 1, 100);
+    assert(votoWorkerParado() && postsN() == 1 && votosN() == 0);
+
     // 429 e seguro para tentar de novo: o VoteThrottlerGuard corta antes do
     // incremento. O segundo POST conclui e vira recibo local de dedupe.
     votoFilaZerar();
@@ -585,11 +660,16 @@ int main(void) {
     assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
     votoFilaSoltar();
     esperar(postsN, 1, 500);
+    esperar(votoReagendado, 1, 100);
+    assert(votoReagendado());
     votoForcarAgora();
     esperar(votosFeitosN, 1, 500);
     assert(votosFeitosN() == 1);
     assert(postsN() == 2);
     esperar(votoWorkerParado, 1, 500);
+
+    free(filaDurantePost);
+    filaDurantePost = NULL;
 
     // Se a sonda mostra que o alvo saiu da lista publica, nada e enviado.
     votoFilaZerar();
@@ -638,6 +718,16 @@ int main(void) {
     }
     perfilTeste = 1;
     esperar(votoWorkerParado, 1, 500);
+
+    // Sair e voltar ao mesmo indice antes da proxima tentativa tambem
+    // muda a identidade da sessao, mesmo com o mesmo numero de perfil.
+    votoFilaZerar();
+    votoConfigGet(a.skipId, 1, 200);
+    assert(intro_voto_aniskip_enviar(&a, 1, INTRO_VOTO_NEGATIVO) == 1);
+    identidadeTeste++;
+    votoFilaSoltar();
+    esperar(votoWorkerParado, 1, 500);
+    assert(votoWorkerParado() && votosN() == 0 && postsN() == 0);
 
     // Marcador local/ambigu nao tem UUID de API; a entrada e recusada antes da fila.
     votoAlvoTeste(&a, "uuid-invalido");

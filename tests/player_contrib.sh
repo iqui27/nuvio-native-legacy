@@ -6,10 +6,14 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/player-contrib.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 sed -n '/^static int contribDialogo =/,/^static Uint32 contribDesde =/p; /^static void contribResponder(/,/^}/p; /^static void contribPonteiroAcao(int i, int b) {/,/^}/p' src/player.c > "$tmp/dialogo.inc"
 sed -n '/^  if (contribDialogo && !ehCanal()) {$/,/^  }$/p' src/player.c > "$tmp/teclas.inc"
+sed -n '/^static void corrMarcadorAbrir(void) {/,/^}/p' src/player.c >> "$tmp/dialogo.inc"
+sed -n '/^  OP_PROPORCAO = 0,/,/^};/p' src/player.c > "$tmp/opcoes.inc"
+sed -n '1,/^static GfxRect opnDestino(void)/p' src/player_opcoes_tv.inc | sed '$d' > "$tmp/grade.inc"
 cat > "$tmp/teste.c" <<'C'
 #include "intro.h"
 #include <assert.h>
 #include <stdint.h>
+#include <string.h>
 typedef uint32_t Uint32;
 static Uint32 agora;
 static int permitido = 1, vigente = 1, fila, tom;
@@ -28,7 +32,15 @@ int intro_contrib_enviar(const IntroContribEnvio *p) {
   return 1;
 }
 static int votos, votoPerfil = -1, votoValor;
-int perfis_ativo(void) { return 3; }
+static uint64_t identidade = 1;
+uint64_t perfis_identidade_geracao(void) { return identidade; }
+static int perfil = 3;
+int perfis_ativo(void) { return perfil; }
+static int corrMarcadorAtivo(IntroAlvoAni *a, double *fim) {
+  *a = (IntroAlvoAni){.inicio=10, .fim=100, .skipId="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"};
+  *fim = a->fim;
+  return 1;
+}
 int intro_voto_aniskip_enviar(const IntroAlvoAni *alvo, int perfil, int voto) {
   assert(alvo && alvo->skipId[0]);
   votos++;
@@ -45,7 +57,30 @@ static void tecla(int k, int repetir) {
 #include "teclas.inc"
 }
 
+enum {
+#include "opcoes.inc"
+typedef struct { float x, y, w, h; } GfxRect;
+typedef int FtvMola, MarcaCena;
+#define MARCACENA_MAX 2
+static int mostrar;
+static int opcoesItensVisiveis(int *it) {
+  it[0] = OP_NESTE;
+  it[1] = OP_CORRIGIR_MARCADOR;
+  return 1 + mostrar;
+}
+static int juntos_ativo(void) { return 0; }
+static int juntosui_segurando(void) { return 0; }
+static int cenasDoTituloAtual(MarcaCena *m, int n) { (void)m; (void)n; return 0; }
+#include "grade.inc"
+
 int main(void) {
+  for (mostrar = 0; mostrar <= 1; mostrar++) {
+    OpnCel cel[OPN_MAX];
+    float h, cenas, fio;
+    int n = opnMontar(cel, &h, &cenas, &fio), encontrados = 0;
+    for (int i = 0; i < n; i++) encontrados += cel[i].id == OP_CORRIGIR_MARCADOR;
+    assert(encontrados == mostrar);
+  }
   contribPend.iniMs=10000;
   contribPend.fimMs=100000;
   contribAlvo.skipId[0]='a';
@@ -92,9 +127,17 @@ int main(void) {
   // fila de novo marcador, com o perfil local que confirmou e voto negativo.
   agora=0;
   vigente=1;
-  contribAlvo.skipId[0]='a';
-  contribModo=CONTRIB_MODO_VOTO;
-  contribDialogo=1;
+  corrMarcadorAbrir();
+  assert(contribDialogo && contribBotao == 1);
+  perfil=2;
+  contribPonteiroAcao(0,0);
+  assert(!contribDialogo && votos==0 && tom==PLR_TOM_FALHA);
+  perfil=3;
+  corrMarcadorAbrir();
+  identidade++;
+  contribPonteiroAcao(0,0);
+  assert(!contribDialogo && votos==0 && tom==PLR_TOM_FALHA);
+  corrMarcadorAbrir();
   contribPonteiroAcao(0,0);
   assert(!contribDialogo && votos==1 && votoPerfil==3 && votoValor==INTRO_VOTO_NEGATIVO && fila==2);
   contribModo=CONTRIB_MODO_VOTO;
@@ -108,4 +151,18 @@ int main(void) {
 C
 cc -std=c11 -Wall -Wextra -Isrc "$tmp/teste.c" -o "$tmp/teste"
 "$tmp/teste"
+
+# O validador geral aceita fallback em ingles. As duas chaves do voto
+# precisam de traducao local e dos dois tempos no corpo da pergunta.
+python3 -I - <<'PY'
+from pathlib import Path
+import re
+for tabela in Path("src").glob("idioma_*.h"):
+    if tabela.name == "idioma_tab.h":
+        continue
+    textos = dict(re.findall(r'T\("([^"]+)", "([^"]*)"\)', tabela.read_text(encoding="utf-8")))
+    assert textos["Marcador errado"], tabela
+    corpo, = [v for k, v in textos.items() if k.startswith("Se este marcador estiver errado,")]
+    assert corpo.count("%s") == 2, tabela
+PY
 echo "PASS player_contrib"

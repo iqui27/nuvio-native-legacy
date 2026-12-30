@@ -29,6 +29,7 @@
 // isoladas continuam linkando sem eles; ai o padrao local e perfil 1/sem consentimento.
 extern int ajustes_intro_envio(void) NV_INTRO_OPCIONAL;
 extern int perfis_ativo(void) NV_INTRO_OPCIONAL;
+extern uint64_t perfis_identidade_geracao(void) NV_INTRO_OPCIONAL;
 
 static pthread_mutex_t trava=PTHREAD_MUTEX_INITIALIZER;
 static IntroTrecho trechos[8];static int nTrechos;static unsigned geracao;
@@ -1972,7 +1973,8 @@ void intro_contrib_processar(void) {
 #define IVQ_MAX_IDADE_S (7*24*3600)
 typedef struct {
   IntroAlvoAni alvo;
-  int perfil, voto, feito;
+  int perfil, voto, feito, emPost;
+  uint64_t identidade;  // geracao local do processo, nunca serializada
   unsigned tentativas;
   time_t criado, proxima;
 } IVQEntrada;
@@ -1980,6 +1982,7 @@ static pthread_mutex_t ivqTrava = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t ivqCond = PTHREAD_COND_INITIALIZER;
 static IVQEntrada ivq[IVQ_MAX];
 static int nIvq, ivqCarregada, ivqFio;
+static unsigned ivqRevogacao;
 
 static int ivqConsentimentoAtivo(void) {
   return ajustes_intro_envio && ajustes_intro_envio();
@@ -1987,8 +1990,11 @@ static int ivqConsentimentoAtivo(void) {
 static int ivqPerfilAtual(void) {
   return perfis_ativo ? perfis_ativo() : 1;
 }
-static int ivqContextoPermite(int perfil) {
-  return perfil == ivqPerfilAtual() && ivqConsentimentoAtivo();
+static uint64_t ivqIdentidade(void) {
+  return perfis_identidade_geracao ? perfis_identidade_geracao() : 0;
+}
+static int ivqContextoPermite(const IVQEntrada *q) {
+  return q->perfil == ivqPerfilAtual() && q->identidade == ivqIdentidade() && ivqConsentimentoAtivo();
 }
 static int ivqUuidValido(const char *s) {
   static const int grupos[5] = { 8, 4, 4, 4, 12 };
@@ -2040,7 +2046,7 @@ static int ivqGravar(void) { // COM ivqTrava
       q->alvo.skipId, q->alvo.subtipo, q->alvo.mal, q->alvo.episodio, q->alvo.tipo,
       (int)(q->alvo.inicio * 1000.0), (int)(q->alvo.fim * 1000.0),
       (int)(q->alvo.fimPulo * 1000.0), q->alvo.fimArquivo,
-      q->perfil, q->voto, q->feito, q->tentativas,
+      q->perfil, q->voto, q->feito || q->emPost, q->tentativas,
       (long long)q->criado, (long long)q->proxima);
     if (k <= 0 || (size_t)k >= cap - usado) { free(buf); return 0; }
     usado += (size_t)k;
@@ -2063,13 +2069,19 @@ static int ivqLinha(char *linha, IVQEntrada *q) {
   q->alvo.fimArquivo = js_int(linha, fim, "fimArquivo", 0);
   q->perfil = js_int(linha, fim, "perfil", 0);
   q->voto = js_int(linha, fim, "voto", 0);
-  q->feito = js_int(linha, fim, "feito", 0);
+  q->feito = js_int(linha, fim, "feito", -1);
+  if (q->feito != 0 && q->feito != 1) return 0;
   q->tentativas = (unsigned)js_num(linha, fim, "tent", 0);
   q->criado = (time_t)js_num(linha, fim, "criado", 0);
   q->proxima = (time_t)js_num(linha, fim, "proxima", 0);
   if ((q->voto != INTRO_VOTO_NEGATIVO && q->voto != INTRO_VOTO_POSITIVO) ||
       q->perfil < 1 || q->perfil > CONTA_PERFIL_MAX) return 0;
   return q->criado > 0 && ivqAlvoValido(&q->alvo);
+}
+static int ivqProcurar(const IntroAlvoAni *alvo, int perfil, int voto) {
+  for (int i = 0; i < nIvq; i++)
+    if (ivqMesma(&ivq[i], alvo, perfil, voto)) return i;
+  return -1;
 }
 static void ivqCarregar(void) { // COM ivqTrava
   char *txt, *p, *n;
@@ -2082,21 +2094,39 @@ static void ivqCarregar(void) { // COM ivqTrava
     n = strchr(p, '\n');
     if (!n) break;
     *n = 0;
-    if (ivqLinha(p, &q)) ivq[nIvq++] = q;
+    if (!ivqLinha(p, &q)) continue;
+    q.identidade = ivqIdentidade();
+    int ix = ivqProcurar(&q.alvo, q.perfil, q.voto);
+    if (ix < 0) ivq[nIvq++] = q;
+    else if (q.feito) ivq[ix] = q;  // recibo prevalece sobre copia pendente
   }
   free(txt);
+}
+void intro_votos_revogar(void) {
+  pthread_mutex_lock(&ivqTrava);
+  ivqCarregar();
+  ivqRevogacao++;
+  int manter = 0;
+  for (int i = 0; i < nIvq; i++) {
+    // O POST ja reservado pode ter chegado ao servidor.
+    if (ivq[i].emPost) {
+      ivq[i].feito = 1;
+      ivq[i].emPost = 0;
+    }
+    if (ivq[i].feito) ivq[manter++] = ivq[i];
+  }
+  if (manter != nIvq) {
+    nIvq = manter;
+    ivqGravar();
+  }
+  pthread_cond_signal(&ivqCond);
+  pthread_mutex_unlock(&ivqTrava);
 }
 static void ivqRemover(int ix) { // COM ivqTrava
   if (ix < 0 || ix >= nIvq) return;
   memmove(&ivq[ix], &ivq[ix + 1], (size_t)(nIvq - ix - 1) * sizeof ivq[0]);
   nIvq--;
   ivqGravar();
-}
-static int ivqProcurar(const char *skipId, int perfil, int voto) { // COM ivqTrava
-  for (int i = 0; i < nIvq; i++)
-    if (ivq[i].perfil == perfil && ivq[i].voto == voto &&
-        !strncmp(ivq[i].alvo.skipId, skipId, sizeof ivq[i].alvo.skipId)) return i;
-  return -1;
 }
 static int ivqStatusRetenta(int st) {
   // 429 e decidido pelo VoteThrottlerGuard antes do handler, portanto ainda
@@ -2107,29 +2137,45 @@ static int ivqStatusRetenta(int st) {
 // Sonda GET idempotente antes do voto. Enquanto esta sonda falha, nenhum POST
 // mutavel saiu e a fila pode esperar offline sem risco de duplicar contador.
 // Devolve 1 = alvo ainda publicado, 0 = sem veredito/rede, -1 = alvo ausente.
+static int ivqResultados(const char *j, const IntroAlvoAni *alvo) {
+  const char *brancos = " \t\r\n";
+  j += strspn(j, brancos);
+  if (*j != '{') return 0;
+  const char *fim = js_fim(j);
+  if (fim[-1] != '}' || fim[strspn(fim, brancos)]) return 0;
+  const char *lista = js_valor_raiz_em(j, fim, "results");
+  if (!lista || *lista != '[') return 0;
+  const char *p = lista + 1;
+  p += strspn(p, brancos);
+  if (*p == ']') return -1;
+  int achou = 0;
+  for (;;) {
+    if (*p != '{') return 0;
+    const char *f = js_fim(p);
+    char tipo[9], nome[12];
+    if (f >= fim || f[-1] != '}' || !js_texto_raiz_em(p, f, "skipType", tipo, sizeof tipo) ||
+        !ivqSubtipoValido(tipo)) return 0;
+    snprintf(nome, sizeof nome, "\"%s\"", tipo);
+    IdentidadeAni id = identidadeAni(p, f, nome);
+    if (!id.skipId[0]) return 0;
+    if (!strcmp(tipo, alvo->subtipo) && !strcmp(id.skipId, alvo->skipId)) achou = 1;
+    p = f + strspn(f, brancos);
+    if (*p == ']') return achou ? 1 : -1;
+    if (*p != ',') return 0;
+    p++;
+    p += strspn(p, brancos);
+  }
+}
 static int ivqSondaAniskip(const IVQEntrada *q) {
-  char url[320], nome[16], *j = NULL;
-  const char *p;
-  int st = 0, achou = 0, temCorpo = 0;
-  if (!q) return -1;
+  char url[320], *j = NULL;
+  int st = 0, resultado = 0;
   intro_montar_url_aniskip(url, sizeof url, q->alvo.mal, q->alvo.episodio, 0.0);
-  buscar(url, &j, &st);
-  if (st >= 200 && st <= 299 && j) {
-    temCorpo = 1;
-    if (!js_array_presente(j, NULL, "results")) {
-      free(j);
-      return 0;   // 2xx malformed/shape nova: sem veredito, nunca descarta o alvo
-    }
-    snprintf(nome, sizeof nome, "\"%s\"", q->alvo.subtipo);
-    for (p = js_array(j, NULL, "results"); p; p = js_prox(js_fim(p))) {
-      IdentidadeAni id = identidadeAni(p, js_fim(p), nome);
-      if (!strncmp(id.skipId, q->alvo.skipId, sizeof id.skipId)) { achou = 1; break; }
-    }
+  if (buscar(url, &j, &st)) {
+    if (st == 204 || st == 404) resultado = -1;
+    else if (st == 200 && j) resultado = ivqResultados(j, &q->alvo);
   }
   free(j);
-  if (st == 204 || st == 404) return -1;
-  if (st >= 200 && st <= 299) return temCorpo ? (achou ? 1 : -1) : 0;
-  return 0;
+  return resultado;
 }
 static void *ivqWorker(void *u) {
   (void)u;
@@ -2142,7 +2188,7 @@ static void *ivqWorker(void *u) {
       if (ivq[i].feito) continue;
       // O consentimento pertence ao perfil que confirmou. Trocar de perfil ou
       // revogar o envio apaga a tentativa pendente sem gastar um POST.
-      if (!ivqContextoPermite(ivq[i].perfil) ||
+      if (!ivqContextoPermite(&ivq[i]) ||
           agora - ivq[i].criado > IVQ_MAX_IDADE_S) {
         ivqRemover(i--);
         continue;
@@ -2166,34 +2212,47 @@ static void *ivqWorker(void *u) {
       continue;
     }
     IVQEntrada q = ivq[ix];
+    unsigned revogacao = ivqRevogacao;
     pthread_mutex_unlock(&ivqTrava);
 
-    int st = 0, ra = 0, resp = 0, feito = 0, terminal = 0;
-    time_t prox = agora + IVQ_REDE_S;
     int sonda = ivqSondaAniskip(&q);
-    if (sonda > 0 && !ivqContextoPermite(q.perfil)) terminal = 1;
-    else if (sonda > 0) {
-      resp = introcontrib_post_aniskip_voto(q.alvo.skipId, q.voto, &st, &ra);
-      if (resp && st >= 200 && st <= 299) feito = 1;
-      else if (!ivqStatusRetenta(st)) terminal = 1;
-      else prox = agora + (ra > 0 ? ra : IVQ_REDE_S);
-    } else if (sonda < 0) terminal = 1;
-    else prox = agora + IVQ_REDE_S;
-
     pthread_mutex_lock(&ivqTrava);
-    ix = ivqProcurar(q.alvo.skipId, q.perfil, q.voto);
-    if (ix >= 0 && !ivq[ix].feito) {
-      if (feito) {
-        ivq[ix].feito = 1;
-        ivq[ix].tentativas++;
-        ivq[ix].proxima = agora;
-        ivqGravar();
-      } else if (terminal) {
-        ivqRemover(ix);
-      } else {
-        ivq[ix].tentativas++;
-        ivq[ix].proxima = prox;
-        ivqGravar();
+    // Uma insercao durante o GET pode ter deslocado a entrada.
+    ix = ivqProcurar(&q.alvo, q.perfil, q.voto);
+    if (revogacao != ivqRevogacao || ix < 0 || ivq[ix].feito) {
+      pthread_mutex_unlock(&ivqTrava);
+      continue;
+    }
+    if (sonda < 0 || !ivqContextoPermite(&q)) {
+      ivqRemover(ix);
+    } else {
+      ivq[ix].tentativas++;
+      ivq[ix].proxima = time(NULL) + IVQ_REDE_S;
+      // Em disco, emPost ja vale como recibo. Na memoria continua protegido
+      // da rotacao ate sabermos se o servidor recusou antes do handler.
+      ivq[ix].emPost = sonda > 0;
+      if (!ivqGravar() || !ivq[ix].emPost) {
+        ivq[ix].emPost = 0;
+        pthread_mutex_unlock(&ivqTrava);
+        continue;
+      }
+      pthread_mutex_unlock(&ivqTrava);
+
+      int st = 0, ra = 0;
+      int resp = ivqContextoPermite(&q) &&
+                 introcontrib_post_aniskip_voto(q.alvo.skipId, q.voto, &st, &ra);
+      pthread_mutex_lock(&ivqTrava);
+      ix = ivqProcurar(&q.alvo, q.perfil, q.voto);
+      if (revogacao == ivqRevogacao && ix >= 0) {
+        ivq[ix].emPost = 0;
+        if (resp && st >= 200 && st <= 299) {
+          ivq[ix].feito = 1;  // recibo ja persistido
+        } else if (resp && ivqStatusRetenta(st)) {
+          ivq[ix].proxima = time(NULL) + (ra > 0 ? ra : IVQ_REDE_S);
+          ivqGravar();
+        } else {
+          ivqRemover(ix);
+        }
       }
     }
     pthread_mutex_unlock(&ivqTrava);
@@ -2222,10 +2281,10 @@ int intro_voto_aniskip_enviar(const IntroAlvoAni *alvo, int perfil, int voto) {
   int nBackup, ok = 0;
   if (!ivqAlvoValido(alvo) || perfil < 1 || perfil > CONTA_PERFIL_MAX ||
       (voto != INTRO_VOTO_NEGATIVO && voto != INTRO_VOTO_POSITIVO)) return 0;
-  if (!ivqConsentimentoAtivo() || perfil != ivqPerfilAtual()) return 0;
   pthread_mutex_lock(&ivqTrava);
+  if (!ivqConsentimentoAtivo() || perfil != ivqPerfilAtual()) goto fim;
   ivqCarregar();
-  for (int i = 0; i < nIvq; i++) if (ivqMesma(&ivq[i], alvo, perfil, voto)) goto fim;
+  if (ivqProcurar(alvo, perfil, voto) >= 0) goto fim;
   memcpy(backup, ivq, sizeof backup);
   nBackup = nIvq;
   if (nIvq >= IVQ_MAX) {
@@ -2238,6 +2297,7 @@ int intro_voto_aniskip_enviar(const IntroAlvoAni *alvo, int perfil, int voto) {
   memset(&ivq[nIvq], 0, sizeof ivq[nIvq]);
   ivq[nIvq].alvo = *alvo;
   ivq[nIvq].perfil = perfil;
+  ivq[nIvq].identidade = ivqIdentidade();
   ivq[nIvq].voto = voto;
   ivq[nIvq].criado = time(NULL);
   ivq[nIvq].proxima = ivq[nIvq].criado;

@@ -626,6 +626,8 @@ static double retomarPergPos = 0.0, retomarPergDur = 0.0;
 static int contribDialogo = 0, contribBotao = 1;
 enum { CONTRIB_MODO_ENVIO = 0, CONTRIB_MODO_VOTO = 1 };
 static int contribModo = CONTRIB_MODO_ENVIO;
+static int contribPerfilVoto;
+static uint64_t contribIdentidadeVoto;
 static IntroContribEnvio contribPend;
 static IntroAlvoAni contribAlvo;
 #define CONTRIB_PRAZO_MS 12000u
@@ -1536,9 +1538,11 @@ static void contribResponder(int enviar) {
   if (!enviar) return;
   int ok = -1;
   if (ajustes_intro_envio() && SDL_GetTicks() - contribDesde <= CONTRIB_PRAZO_MS &&
+      (modo != CONTRIB_MODO_VOTO || (contribPerfilVoto == perfis_ativo() &&
+                                    contribIdentidadeVoto == perfis_identidade_geracao())) &&
       (!contribAlvo.skipId[0] || intro_confirmar_aniskip(&contribAlvo))) {
     if (modo == CONTRIB_MODO_VOTO)
-      ok = intro_voto_aniskip_enviar(&contribAlvo, perfis_ativo(), INTRO_VOTO_NEGATIVO);
+      ok = intro_voto_aniskip_enviar(&contribAlvo, contribPerfilVoto, INTRO_VOTO_NEGATIVO);
     else
       ok = intro_contrib_enviar(&contribPend);
   }
@@ -13549,6 +13553,8 @@ static void corrMarcadorAbrir(void) {
   contribPend.fimMs = (int)(fimMostrar * 1000.0);
   contribAlvo = a;
   contribModo = CONTRIB_MODO_VOTO;
+  contribPerfilVoto = perfis_ativo();
+  contribIdentidadeVoto = perfis_identidade_geracao();
   contribDialogo = 1;
   contribBotao = 1;   // cancelar continua sendo o foco seguro
   contribDesde = SDL_GetTicks();
