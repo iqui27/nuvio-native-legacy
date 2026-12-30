@@ -29,6 +29,7 @@
 int player_fonte_falhou(void) { return 0; }
 float player_posicao_seg(void) { return 0; }
 void player_registrar_erro_farol_silencioso(void) { foraDoCenario(__func__); }
+static int loteParcial, buscaParcial, voltar, vencerAoDecidir;
 static int timeouts;
 void vtregenvio_falha(int motivo, int abriu, int erroDecoder, int trocou) {
   assert(motivo == 2 && !abriu);
@@ -74,7 +75,7 @@ int farolacao_fonte_acao_valida(int acao) { return 0; }
 int farolacao_fonte_executar(int acao, int persistir) { foraDoCenario(__func__); }
 void farolacao_fonte_tentada_marcar(unsigned geracao, int indice) {}
 int farolconsent_llm_ativo(void) { return 0; }
-void fonteia_consultar(const FonteiaPedido *p, const FonteiaCand *c, int n) { foraDoCenario(__func__); }
+void fonteia_consultar(const FonteiaPedido *p, const FonteiaCand *c, int n) { (void)p; (void)c; (void)n; if (!loteParcial) foraDoCenario(__func__); }
 int fonteia_aplicar(const char *id, const int *mapa, int n, int *fila, int nf, int pin, int total) { return 0; }
 int fonteia_ordem_pronta(const char *id, int n, int *rank, int max) { return 0; }
 void p2p_cancelar(void) {}
@@ -106,7 +107,7 @@ StreamfitClasse streamfit_classificar(const StreamfitFoto *f, const char *u,
     uint64_t b, double d, StreamfitResultado *s) {
   (void)f; (void)u; (void)b; (void)d; (void)s; return 0;
 }
-int ajustes_fonte_primeira(void) { return 1; }
+int ajustes_fonte_primeira(void) { return !loteParcial; }
 int ajustes_fonte_idioma_audio(void) { return 0; }
 int stream_primeira_boa(int n) { (void)n; assert(!"job inicial fora deste teste"); return -1; }
 int stream_canal_primeira_viva(int n) { (void)n; return -1; }
@@ -116,7 +117,7 @@ int cat_id_stream(int i, int t, int e, char *s, unsigned n) { (void)i; (void)t; 
 void player_fechar_mini(void) { }
 int player_aberto(void) { return 1; }
 int player_mini_ativo(void) { return 0; }
-int player_quer_sair(void) { return 0; }
+int player_quer_sair(void) { return voltar; }
 const char *player_id_canal(void) { return ""; }
 static int entregas, erros, prazos;
 void player_definir_fonte(const char *u) {
@@ -137,6 +138,10 @@ void video_definir_cabecalhos(const char *c) { (void)c; metadados++; }
 void video_definir_mp4(int m) { (void)m; metadados++; }
 static int vencerDuranteEntrega, testarListaNext;
 void marco(const char *s) {
+  if (vencerAoDecidir && !strcmp(s, "fonte: escolha antes do ultimo addon")) {
+    vencerAoDecidir = 0;
+    perfis_invalidar_token();
+  }
   if (vencerDuranteEntrega &&
       !strcmp(s, testarListaNext ? "nenhuma fonte serve" : "fonte escolhida")) {
     // O registro real pode aguardar o mutex ou a gravacao do arquivo.
@@ -146,7 +151,25 @@ void marco(const char *s) {
   }
 }
 const char *i18n(const char *s) { return s; }
-int addons_busca_parcial(void) { return 0; }
+int addons_busca_parcial(void) { return buscaParcial; }
+AddEstado addons_estado(void) { return buscaParcial ? ADD_BUSCANDO : ADD_PRONTO; }
+int addons_busca_incompleta(void) { return 0; }
+int addons_faltam(char *nomes, unsigned n) { if (n) *nomes = 0; return buscaParcial; }
+int addons_faltam_decisivos(void) { return buscaParcial; }
+unsigned addons_busca_ms(void) { return 500; }
+void addons_definir_espera_decisao(int ms) { (void)ms; }
+int addons_pendente_grupo_min(int (*f)(const char *, int, void *), void *u) { (void)f; (void)u; return 0; }
+int addons_pendente_antes_f(int idx, int (*f)(const char *, int, void *), void *u) { (void)idx; (void)f; (void)u; return 0; }
+int fonteregra_grupo_pendente(const FonteRegraCfg *c, const char *nome, int plugin) { (void)c; (void)nome; (void)plugin; return 0; }
+int addons_pendente_nome(const char *nome) { (void)nome; return 0; }
+int ajustes_fonte_prazo_ms(void) { return 0; }
+Uint32 player_aberto_ha_ms(void) { return 500; }
+const FontePref *fontepref_do_titulo(const char *id) { (void)id; return NULL; }
+const FontePref *fontepref_memoria(const char *id) { (void)id; return NULL; }
+int fontepref_binge_tocando(const char *id) { (void)id; return -1; }
+int fontepref_tocando_de(const char *id, char *prov, unsigned n, char *binge, unsigned m) {
+  (void)id; (void)prov; (void)n; (void)binge; (void)m; return 0;
+}
 int debrid_recusa(char *s, unsigned n) { (void)s; (void)n; return 0; }
 int debrid_sem_plano_novo(void) { return 0; }
 int debrid_sem_plano(void) { return 0; }
@@ -189,6 +212,7 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned lista, int escolhi
                           int *indice, int *servico, char *url, unsigned tam) {
   (void)sessao; (void)lista; (void)escolhida; (void)cancelado; (void)ctx;
   (void)indice; (void)servico; (void)url; (void)tam;
+  if (loteParcial && fontefalha_ativa()) return FONTEFALHA_FIM;
   assert(!"politica desligada nao pode substituir o worker legado");
   return FONTEFALHA_FIM;
 }
@@ -250,26 +274,6 @@ int fonteregra_ordem_rank(const char *nome) { (void)nome; return FR_ORDEM_SEM; }
 int fonteregra_regex_estado(void) { return 0; }
 int fonteregra_ativa(const FonteRegraCfg *c) { (void)c; return 0; }
 int fonteregra_n(int plugin) { (void)plugin; return 0; }
-int fonteauto_primeira(const int *fila, int nf, int (*v)(int, void *),
-                       void (*f)(int, void *), void *u, int *tocadas) {
-  for (int q = 0; q < nf; q++) {
-    if (v(fila[q], u)) { if (tocadas) *tocadas = q + 1; return fila[q]; }
-    if (f) f(fila[q], u);
-  }
-  if (tocadas) *tocadas = nf; return -1;
-}
-int fonteauto_tentativas(int modo, int teto) { (void)modo; return teto; }
-int fonteauto_fila_o(int modo, int total, int pref, const long *pontos,
-                     const unsigned char *acima, const unsigned char *excl,
-                     const signed char *grupo, const int *rank, int ordemUso,
-                     int limite, int *fila) {
-  (void)pontos; (void)acima; (void)grupo; (void)rank; (void)ordemUso;
-  int nf = 0;
-  if (pref >= 0 && pref < total && !excl[pref]) fila[nf++] = pref;
-  for (int i = 0; i < total && nf < limite; i++)
-    if (i != pref && !excl[i]) fila[nf++] = i;
-  return modo == 1 && nf > 1 ? 1 : nf;
-}
 int fonteparalela_prefixo(const int *fila, int nf, int max,
                           int (*pronta)(int, void *), void *u) {
   int k = 0;
@@ -435,7 +439,89 @@ static void nextLista(const char *caso) {
   printf("fontesmortas: PASS (%s)\n", caso);
 }
 
+// Uma busca, dois lotes: as duas primeiras fontes falham e a terceira so chega
+// depois. Entre eles nao ha worker, mas o pedido continua sendo o mesmo.
+static void parcial(const char *caso) {
+#define CASO(nome) (!strcmp(caso, "parcial-" nome))
+  int token = CASO("token"), perfil = CASO("perfil"), noMarco = CASO("marco");
+  int sair = CASO("voltar") || CASO("novo-pedido"), novo = CASO("novo-pedido");
+  int republicada = CASO("republicada"), primeira = CASO("primeira");
+  int politica = CASO("politica"), fim = CASO("fim") || politica;
+  int vencido = token || perfil || noMarco;
+  int entregar = CASO("valida") || novo || republicada || primeira;
+#undef CASO
+  assert(vencido || sair || fim || entregar);
+  loteParcial = buscaParcial = 1;
+  prepararOrcamento(2);
+  Stream *lista = calloc(3, sizeof *lista);
+  assert(lista);
+  for (int i = 0; i < 3; i++) lista[i] = *stream_item(i);
+  stream_definir_lista(lista, 2);
+  unsigned geracao = stream_lista_geracao();
+  aguardandoFonte = 1;
+  // Sem lote anterior nao ha origem: a primeira escolha usa a sessao corrente.
+  if (primeira) perfis_invalidar_token();
+  processarBusca();
+  assert(fioFonteVivo && fonteJob.tipo == FJOB_ADDON);
+  concluirWorker();
+  assert(fonteEscolhida == -1 && !fioFonteVivo && totalSondas() == 2);
+  consumirFonte();
+  assert(aguardandoFonte == 1 && fonteParcial && autoEsperaN == 2 && !erros && !entregas);
+  // Quadro sem crescimento: a espera so sobrevive enquanto o pedido vale.
+  if (token) perfis_invalidar_token();
+  if (perfil) {
+    // addons.c esvazia a lista da busca cuja conta ou perfil mudou.
+    perfis_invalidar_sessao();
+    stream_definir_lista(NULL, 0);
+  }
+  voltar = sair;
+  vencerAoDecidir = noMarco;
+  cancelarFonteSeSaiu(); processarFonteJob(); processarBusca(); consumirFonte();
+  assert(!fioFonteVivo && !entregas && totalSondas() == 2);
+  assert(aguardandoFonte == !(token || perfil || sair) && erros == (token || perfil));
+  if (novo) {
+    // Outro Play, ja em outra sessao, sobre a mesma lista ainda incompleta.
+    voltar = 0;
+    perfis_invalidar_token();
+    assert(!fonteParcial && !autoEsperaN);
+    aguardandoFonte = 1;
+  }
+  if (republicada) {
+    // progRepublicar: a mesma busca devolve a lista com outra geracao.
+    prepararOrcamento(2);
+    stream_definir_lista(NULL, 0);
+    stream_lista_acrescentar(lista, 2, 0);
+    assert(geracao != stream_lista_geracao());
+  }
+  uint64_t origem = fonteParcialOrigem.perfil;
+  // A politica ligada durante a espera decide quando a busca termina.
+  if (politica) {
+    fontefalha_dir(getenv("NUVIO_DADOS"));
+    assert(fontefalha_definir_addons(1) && fontefalha_ativa());
+  }
+  if (fim) buscaParcial = 0;
+  else stream_lista_acrescentar(lista + 2, 1, 1);
+  free(lista);
+  assert(republicada || perfil || geracao == stream_lista_geracao());
+  cancelarFonteSeSaiu(); processarFonteJob(); processarBusca();
+  assert(fioFonteVivo == (entregar || fim));
+  assert(!fim || (fonteJob.sessaoPerfil == origem && fonteJob.listaGeracao == geracao));
+  assert(!politica || fonteJob.tipo == FJOB_FALHA);
+  if (fioFonteVivo) concluirWorker();
+  consumirFonte(); processarBusca(); consumirFonte();
+  assert(!vencerAoDecidir && !fioFonteVivo && !fontePendenteTipo);
+  assert(!aguardandoFonte && !fonteParcial && !autoEsperaN);
+  assert(entregas == entregar && metadados == 3 * entregar);
+  // Lista esgotada: o cartao de sempre e a folha, uma vez cada.
+  assert(folhaAberta == fim && erros == (vencido || fim));
+  // A lista republicada perde as exclusoes: a contagem recomeca nela.
+  assert(totalSondas() == 2 + entregar);
+  stream_definir_lista(NULL, 0);
+  printf("fontesmortas: PASS (entre lotes, %s)\n", caso);
+}
+
 int main(int argc, char **argv) {
+  if (argc > 1 && !strncmp(argv[1], "parcial-", 8)) { parcial(argv[1]); return 0; }
   if (argc > 1 && !strncmp(argv[1], "next-lista-", 11)) { nextLista(argv[1]); return 0; }
   if (argc > 1 && !strncmp(argv[1], "antecipada-", 11)) { antecipadaNoMarco(argv[1]); return 0; }
   assert(!fontefalha_ativa());

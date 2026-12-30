@@ -30,7 +30,8 @@ static int addons_busca_parcial(void) { return 0; }
 // A validade real da sessão e a publicação de cabeçalhos têm cobertura em
 // fontesmortas_orcamento. Aqui controlamos o veredito no último passo do Next.
 typedef struct { int perfil; unsigned lista; } OrigemPedidoFonte;
-static OrigemPedidoFonte fonteRespostaOrigem = {0, 3};
+static OrigemPedidoFonte fonteRespostaOrigem = {0, 3}, fonteParcialOrigem;
+static int fonteParcial;
 static int temRespostaVOD, sessaoAtual, validarChamadas;
 static int antIdentidade = 1, identidade = 1, atual = 1, tocou;
 enum { FA_CONFERINDO = 1, FA_RUIM = 3 };
@@ -45,6 +46,9 @@ static int fa_ver(int *estado, unsigned *lista) {
 static int video_fonte_tocou(void) { return tocou; }
 static int video_falhou(void) { return 0; }
 static int player_fonte_falhou(void) { return 0; }
+static OrigemPedidoFonte origemPedidoFonte(void) {
+  return (OrigemPedidoFonte){sessaoAtual, stream_lista_geracao()};
+}
 static int validarOrigemVOD(OrigemPedidoFonte origem) {
   validarChamadas++;
   return nv_perfil_sessao_atual(origem.perfil) && origem.lista == stream_lista_geracao();

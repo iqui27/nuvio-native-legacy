@@ -852,6 +852,15 @@ static int fonteFalhaEsperando, fonteFalhaN;
 // O slot do worker pode ter outro dono quando a UI consumir a resposta.
 static OrigemPedidoFonte fonteRespostaOrigem;
 static int temRespostaVOD;
+// A espera entre lotes (aguardandoFonte 1 depois de um lote que nao serviu)
+// continua o MESMO pedido: a proxima decisao usa a sessao de quem apertou
+// Play. Uma primeira busca nao tem origem e le a sessao corrente.
+static OrigemPedidoFonte fonteParcialOrigem;
+static int fonteParcial;
+static void largarFonteParcial(void) {
+  // O piso de crescimento pertence a esta espera, nunca ao pedido seguinte.
+  if (fonteParcial) fonteParcial = autoEsperaN = 0;
+}
 static int fonteFalhaAutoHealMotivo;
 static int falhaVODOrientada;
 // O motivo 2 tambem vale para o prazo normal. So a troca antecipada
@@ -1226,6 +1235,7 @@ static void *escolherFonteStalker(void *u) {
 }
 static unsigned novaGeracaoFonte(void) {
   temRespostaVOD = 0;
+  largarFonteParcial();
   return atomic_fetch_add_explicit(&stalkerGeracao, 1, memory_order_acq_rel) + 1;
 }
 static void limparFontePendente(void) {
@@ -1238,6 +1248,7 @@ static void limparFontePendente(void) {
 static void limparFonteVOD(void) {
   fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   temRespostaVOD = 0;
+  largarFonteParcial();
   fonteFalhaEsperando = fonteFalhaN = 0;
   fonteFalhaAutoHealMotivo = 0;
   fonteCurtaOrigem = -1;
@@ -1388,7 +1399,8 @@ static int pedirFonteJobNaOrigem(int tipo, unsigned geracao, const char *id, int
   return 0;
 }
 static int pedirFonteJob(int tipo, unsigned geracao, const char *id, int renovando) {
-  OrigemPedidoFonte origem = origemPedidoFonte();
+  OrigemPedidoFonte origem = fonteParcial && (jobDeEntradaVOD(tipo) || tipo == FJOB_FALHA)
+      ? fonteParcialOrigem : origemPedidoFonte();
   int r = pedirFonteJobNaOrigem(tipo, geracao, id, renovando, origem);
   // FJOB_FALHA tambem inicia a reproducao com politica ativa, antes de qualquer troca.
   if (r < 0 && (jobDeEntradaVOD(tipo) || tipo == FJOB_FALHA) &&
@@ -3008,6 +3020,7 @@ static void recusarTrocaCurta(void) {
 static void encerrarPedidoVencido(void) {
   aguardandoFonte = fonteFalhaEsperando = fonteFalhaAutoHealMotivo = 0;
   temRespostaVOD = 0;
+  largarFonteParcial();
   fonteNextManualIdx = -1;
   fonteEscolhida = -1;
   fonteVODAutomatica = 0;
@@ -3034,6 +3047,19 @@ static int validarOrigemVOD(OrigemPedidoFonte origem) {
   } else if (trocaCurtaPendente()) recusarTrocaCurta();
   else encerrarPedidoVencido();
   return 0;
+}
+// Conferida a cada quadro da espera entre lotes e de novo depois do marco.
+// A sessao vem antes da lista: quando ela vence, addons.c tambem esvazia a
+// lista. Com a sessao valida, a mesma busca pode republicar a lista com outra
+// geracao (progRepublicar); a escolha recomeca nela, sem o piso antigo.
+static int fonteParcialValida(void) {
+  if (!fonteParcial) return 1;
+  if (!nv_perfil_sessao_atual(fonteParcialOrigem.perfil)) {
+    encerrarPedidoVencido();
+    return 0;
+  }
+  if (fonteParcialOrigem.lista != stream_lista_geracao()) largarFonteParcial();
+  return 1;
 }
 static void retomarPoliticaFonte(void) {
   if (!fonteFalha || !fonteFalhaEsperando || !temRespostaVOD || aguardandoFonte != 2) return;
@@ -3146,7 +3172,8 @@ static void processarFonteJob(void) {
           else fontePendenteTipo = FJOB_FALHA;
         } else { fa_nova_rodada(); fontePendenteTipo = FJOB_ADDON; }
         fontePendenteGeracao = fontePedidoGeracao;
-        fontePendenteOrigem = (OrigemPedidoFonte){job->sessaoPerfil, stream_lista_geracao()};
+        fontePendenteOrigem = fonteParcial ? fonteParcialOrigem :
+            (OrigemPedidoFonte){job->sessaoPerfil, stream_lista_geracao()};
         fontePendenteRenovando = 0; fontePendenteId[0] = 0;
       }
     }
@@ -3314,7 +3341,9 @@ static void cancelarFonteSeSaiu(void) {
        fontePendenteTipo == FJOB_PROXIMA_VOD || jobDeEntradaVOD(fontePendenteTipo));
   // O link expirado tambem pode ser renovado sem politica de provedores.
   // Ao sair, o prazo dessa consulta nao pode sobreviver a reproducao.
-  int recuperandoVOD = fonteFalha || proximaVOD || vodRenovandoDesde;
+  // Entre dois lotes nao ha worker, mas o pedido continua em curso.
+  int recuperandoVOD = fonteFalha || proximaVOD || vodRenovandoDesde ||
+                       (fonteParcial && aguardandoFonte);
   int jobSessao = (fioFonteVivo && (fonteJob.tipo == FJOB_STALKER || fonteJob.tipo == FJOB_FALHA ||
                                                   fonteJob.tipo == FJOB_RENOVAR_VOD)) ||
                    fontePendenteTipo == FJOB_STALKER || fontePendenteTipo == FJOB_FALHA ||
@@ -12856,10 +12885,12 @@ void app_atualizar(float dt, Uint32 agora) {
     }
     if (addons_estado() != ADD_BUSCANDO) guiaTorrentRepetir = 0;
   }
-  if (aguardandoFonte == 1 && !guiaTorrentRepetir &&
+  if (aguardandoFonte == 1 && !guiaTorrentRepetir && fonteParcialValida() &&
       (addons_estado() != ADD_BUSCANDO ||
        ((player_id_canal()[0] || !fontefalha_ativa()) && autoParcialPronto()))) {
+    int continuacao = fonteParcial;
     unsigned geracao = novaGeracaoFonte();
+    fonteParcial = continuacao;
     // QUANTO O PLAY ESPEROU PELA DECISAO, e por que ela saiu (#202). Medido no
     // D1 so havia a decisao parcial; a completa nao deixava rastro.
     printf("[fonte] decisao em %u ms (%s)\n", (unsigned)player_aberto_ha_ms(),
@@ -12878,7 +12909,9 @@ void app_atualizar(float dt, Uint32 agora) {
     limparFontePendente();
     fonteEscolhida = -2;
     fonteNextManualIdx = -1;
-    if (player_id_canal()[0]) {
+    if (!fonteParcialValida()) {
+      // A sessao venceu durante o marco: o pedido ja foi encerrado.
+    } else if (player_id_canal()[0]) {
       // Canal: a playlist de cada candidata e conferida em paralelo (custa
       // meio segundo por fonte morta) e entra a primeira VIVA, na ordem do
       // addon. Sem isto entrava a primeira da lista sem conferir, e cada morta
@@ -12966,6 +12999,9 @@ void app_atualizar(float dt, Uint32 agora) {
         alvoPlayer(alvoP, sizeof alvoP);
         if (preparoUsar(alvoP, lembrada, &idx)) {
           fonteEscolhida = idx;
+          if (fonteParcial && idx != -2) {
+            temRespostaVOD = 1; fonteRespostaOrigem = fonteParcialOrigem;
+          }
           if (idx == -2 && fonteFalha && pedirFonteJob(FJOB_FALHA, geracao, NULL, 0) < 0)
             fonteEscolhida = -1;
           printf("[fonte] preparada ao abrir: usada, o Play abriu sem conferir de novo\n");
@@ -12984,6 +13020,9 @@ void app_atualizar(float dt, Uint32 agora) {
         }
       }
     }
+    // Daqui em diante a origem viaja no job, na fila ou na resposta. So o
+    // preparo, que ainda pode devolver o pedido a esta espera, a mantem.
+    if (!preparoEspera) fonteParcial = 0;
   }
   retomarPoliticaFonte();
   vigiarAntecipada();
@@ -13008,6 +13047,7 @@ void app_atualizar(float dt, Uint32 agora) {
       if (debrid_recusa(rec, sizeof rec)) printf("[fonte] o debrid recusou (%s)\n", rec); }
     // O marco pode esperar pelo disco. Revalidar antes de trocar o indice,
     // publicar os cabecalhos ou retomar a busca no perfil que ficou ativo.
+    OrigemPedidoFonte origemLote = temRespostaVOD ? fonteRespostaOrigem : origemPedidoFonte();
     int pedidoValido = validarOrigemEntregaVOD();
     antAberta = -1;
     // NENHUMA DAS QUE JA CHEGARAM SERVE, MAS A BUSCA AINDA ESTA NO AR (#221):
@@ -13022,6 +13062,8 @@ void app_atualizar(float dt, Uint32 agora) {
       printf("[fonte] nenhuma das %d que chegaram serve; esperando os addons que faltam\n",
              stream_n());
       autoEsperaN = stream_n();
+      fonteParcialOrigem = origemLote;
+      fonteParcial = 1;
       aguardandoFonte = 1;
     } else if (pedidoValido) {
     // PiP conta como sessao viva: o zap dentro da miniatura depende desta
