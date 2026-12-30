@@ -1,5 +1,7 @@
 # Espera de 150 ms na retomada
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 **Reprovada para distribuição.** No teste de 30/12/2026 a espera atrasou a reserva de 1080p em até 167,2 ms e retirou a proteção rápida contra uma reserva vencida. O experimento só roda com ativação explícita na cópia descartável. A produção permanece intacta.
 
 ## Resultado na IBM ARM64

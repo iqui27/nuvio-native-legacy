@@ -1,8 +1,10 @@
 # Contratos adicionais da reprodução na VM IBM
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Em 30 de dezembro de 2026, as **44 suítes adicionais passaram em duas rodadas completas** na revisão `d27c0d818bc57520dafe393275e2e6d07172dd10`. A primeira rodada só serve para conferir o código de saída. O relógio civil da VM produziu um intervalo negativo no teste curto da prévia. A segunda mediu todas as durações com o relógio monotônico.
 
-[Resultados, comandos e tempos de cada suíte](ibm-contratos.csv) · [Comparação dos onze problemas de execução](ibm-correcoes.csv)
+[Resultados, comandos e tempos de cada suíte](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/ibm-contratos.csv) · [Comparação dos onze problemas de execução](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/ibm-correcoes.csv)
 
 **Como ler o tempo.** Cada linha mede a execução inteira do comando, incluindo a compilação, a geração dos arquivos de teste e as esperas intencionais. As suítes rodaram em até dois processos paralelos. O tempo de cada uma depende da carga da VM. O tempo até a imagem precisa ser medido em outro ensaio.
 

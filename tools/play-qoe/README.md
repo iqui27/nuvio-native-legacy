@@ -1,5 +1,7 @@
 # Do pedido à primeira imagem
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 O relatório lê localmente os eventos de [playinicio.h](../../src/playinicio.h) e [player.c](../../src/player.c). Usa Python 3.8+ e a biblioteca padrão. As capturas podem conter URLs ou dados pessoais em outras linhas. Mantenha os arquivos brutos no aparelho ou na sua máquina. O relatório emite apenas contagens, tempos e categorias fixas.
 
 A [calculadora do piloto](PILOTO.md) recebe contagens por instalação em grupos independentes. Ela verifica as margens propostas de ganho e de risco. Uma sequência de cliques no mesmo aparelho só serve para o diagnóstico abaixo.

@@ -1,11 +1,13 @@
 # Tizen 10 · protocolo U/K antes da comparação
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 A pergunta principal é se a integração muda o tempo do OK à imagem no modo padrão D da versão 2.1. O cenário E testa a recuperação ativa quando a melhor oferta já está disponível. Cada cenário terá resultados próprios.
 
 ## Versões, ordem e isolamento
 
 - U é a referência `1c6b044bccb307084e8e2457bdfb820711c111ed`. K é a integração `4dfdf63fb9905c58faaaee0507b4934dda975091`. Os dois pacotes de ensaio x86-64 usam as mesmas sondas, o SDK de compilação do emulador e identidades exclusivas. O pacote de produto sem sonda fica fora desta instalação. A comparação mede o conjunto de alterações.
-- O [plano de 40 envios](plano-estabilidade-uk.json) tem SHA-256 `b6fd9b73abc21a8d771020c494ac1731c4f8dc323f7e07a7ed22e49da0dd0801`. São quatro blocos de cinco pares. Cada um tem três pares D e dois E. Em D há seis UK e seis KU. Em E há quatro UK e quatro KU. A segunda metade troca a ordem dos braços da primeira metade. A sequência fica fixa antes da primeira medição.
+- O [plano de 40 envios](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-uk/plano-estabilidade-uk.json) tem SHA-256 `b6fd9b73abc21a8d771020c494ac1731c4f8dc323f7e07a7ed22e49da0dd0801`. São quatro blocos de cinco pares. Cada um tem três pares D e dois E. Em D há seis UK e seis KU. Em E há quatro UK e quatro KU. A segunda metade troca a ordem dos braços da primeira metade. A sequência fica fixa antes da primeira medição.
 - Usar um clone descartável do emulador Tizen 10 do PC e conteúdo sintético local. Nenhuma TV física. Receber apenas pacotes e controles de teste no Windows. Não compilar no PC durante as capturas. Verificar os arquivos do emulador original antes e depois da execução.
 - Preparar um piloto independente de instrumentação em cada braço para conferir perfil, tecla, movimento, estado do filme, sondas e cobertura dos relógios. Guardar o resultado do piloto à parte, inclusive se for necessário ajustar e repetir a instrumentação. Nenhum piloto integra os 40 envios.
 

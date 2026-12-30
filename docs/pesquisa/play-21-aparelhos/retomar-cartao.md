@@ -1,5 +1,7 @@
 # Retomar e Continuar assistindo na integração de 30/12/2026
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 A revisão `68a9eaf00ae56914e074317c8d9437d0c7933eeb` inclui os testes adicionais do cartão de falha sobre a base K (`4dfdf63fb`). Os arquivos de `src/` são idênticos. Os cenários adicionais foram ensaiados depois do fechamento da matriz de 127 execuções. Os resultados abaixo são independentes dessa matriz.
 
 As execuções usaram Linux ARM64 em ambientes temporários isolados, sem rota de rede, com a mesma revisão de dependências em cada par. A bancada usou no máximo duas vCPUs com baixa prioridade. O modo instrumentado ativou ASan e UBSan com interrupção no primeiro diagnóstico e pesquisa de vazamentos. As asserções permaneceram ativas.
@@ -50,4 +52,4 @@ Os seis controles passaram em normal e com ASan e UBSan, conforme a [receita dos
 
 ## Limites
 
-Os controles usam código de produção com dependências simuladas no host. Não incluem hardware, SDK da TV, Media3, mídia externa ou medição do clique ao quadro. As 26 execuções registraram 10 falhas esperadas nas versões anteriores e 16 retornos zero. Não houve diagnóstico dos sanitizadores. Na [tabela de execuções](retomar-cartao.csv), o retorno 134 registra a interrupção intencional da execução pelo primeiro `assert` do controle negativo. Cada prefixo SHA-256 de 12 caracteres identifica um arquivo da tabela inicial. Os controles avulsos usam o hash do teste original que receberam como entrada.
+Os controles usam código de produção com dependências simuladas no host. Não incluem hardware, SDK da TV, Media3, mídia externa ou medição do clique ao quadro. As 26 execuções registraram 10 falhas esperadas nas versões anteriores e 16 retornos zero. Não houve diagnóstico dos sanitizadores. Na [tabela de execuções](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/retomar-cartao.csv), o retorno 134 registra a interrupção intencional da execução pelo primeiro `assert` do controle negativo. Cada prefixo SHA-256 de 12 caracteres identifica um arquivo da tabela inicial. Os controles avulsos usam o hash do teste original que receberam como entrada.

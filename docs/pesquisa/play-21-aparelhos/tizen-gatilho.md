@@ -1,5 +1,7 @@
 # Tizen 10 · Abertura do vídeo por posição ou prazo
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 **A revisão anterior liberou a camada de vídeo cedo em 7 de 15 reproduções. A correção teve 0 disparos antecipados em 15 reproduções.** O único arquivo de produção alterado foi `src/player.c`. Mesma VM descartável Tizen x86_64, SDK e mídia nos dois lados. P é `5f2f77d53` e T é `da3ca5717`.
 
 Em P, 7 contagens começaram em milissegundo par. A versão guardava o instante par acrescido de 1. No mesmo milissegundo, a subtração sem sinal indicava 4.294.967.295 ms e vencia o prazo de 3 s. Em T, 8 contagens começaram em milissegundo par. A versão preservou o instante inicial e liberou o vídeo com posição mínima de 251 ms.
@@ -41,4 +43,4 @@ Os [56 gestos instrumentados](tizen-gestos/README.md) reproduziram uma abertura 
 
 Do envio de OK até 31 acertos em 45 pontos de cor, use o ponto médio entre o início da última captura negativa e o fim da primeira positiva. Movimento verificado em +1,5 s e +5,5 s. Os registros de abertura foram transmitidos após o primeiro retorno de `SDL_GL_SwapWindow` com a camada liberada.
 
-[Tentativas](tizen-gatilho.csv) · [Pares](tizen-gatilho-pares.csv) · [Recortes](tizen-gatilho-recortes.csv). `prepared_gate` usa o relógio interno. Para somar até a imagem no relógio do PC, use as diferenças de `ok_play`, `play_prepared`, `after_prepared_gate` e `gate_frame`. Valores ausentes ficam em branco.
+[Tentativas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gatilho.csv) · [Pares](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gatilho-pares.csv) · [Recortes](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gatilho-recortes.csv). `prepared_gate` usa o relógio interno. Para somar até a imagem no relógio do PC, use as diferenças de `ok_play`, `play_prepared`, `after_prepared_gate` e `gate_frame`. Valores ausentes ficam em branco.

@@ -1,6 +1,8 @@
 # Como conferir o ensaio R/J
 
-O [plano de 32 cliques](plano-estabilidade-rj.json) e o [protocolo](PROTOCOLO.md) foram fixados antes da compilação das duas sondas. O SHA-256 do protocolo é `551c13a91342b934f408139b7ed41510338536ccb0fac12a2f3a6fe2ec35caf9`. Os identificadores de tentativa combinam o braço, a letra do cenário, J e o bloco. Em `REJ01`, por exemplo, R é a referência do par `EJ01`. Os pares RJ e JR alternam a ordem.
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
+O [plano de 32 cliques](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/plano-estabilidade-rj.json) e o [protocolo](PROTOCOLO.md) foram fixados antes da compilação das duas sondas. O SHA-256 do protocolo é `551c13a91342b934f408139b7ed41510338536ccb0fac12a2f3a6fe2ec35caf9`. Os identificadores de tentativa combinam o braço, a letra do cenário, J e o bloco. Em `REJ01`, por exemplo, R é a referência do par `EJ01`. Os pares RJ e JR alternam a ordem.
 
 ## Leitura dos arquivos
 
@@ -8,16 +10,16 @@ Com Python 3 e sua biblioteca padrão, execute `python3 -B conferir.py` nesta pa
 
 | Registro | Interpretação |
 |---|---|
-| [Aberturas](tizen-estabilidade-rj.csv) | Uma linha por OK. Os campos `imagem`, `principal` e `estavel_30s` separam presença do padrão, abertura qualificada e continuidade confirmada. |
-| [Pares](tizen-estabilidade-rj-pares.csv) | Valores de R e J e diferença J menos R dentro de cada par e cenário. |
-| [Resumo](tizen-estabilidade-rj-resumo.csv) | Medianas dos braços e das diferenças, recortes por ordem e por critério de inclusão. |
-| [Cliques](tizen-estabilidade-rj-cliques.csv) | Momento de confirmação pelo monitor em relação ao início do envio, contagens de teclas, resultado visual e eventuais falhas do controlador. |
-| [Injetor](tizen-estabilidade-rj-injetor.csv) | Descer e soltar pelo QEMU. A primeira marca é o zero local do traço. |
-| [Gesto na aplicação](tizen-estabilidade-rj-tecla.csv) | Tempo de entrada, fila, liberação e ramo. A aplicação guarda as linhas em memória até a decisão. |
-| [Marcos](tizen-estabilidade-rj-marcos.csv) | Abertura da ficha, origem, oferta, política, decisão, preparo, início, eventos e posições do player. |
-| [Relação entre relógios](tizen-estabilidade-rj-sync.csv) | Tempos de envio e retorno das trocas locais, em microssegundos, no convidado e no PC. |
-| [Capturas](tizen-estabilidade-rj-capturas.csv) | Início e fim das capturas em relação ao envio, cores detectadas, dimensões da saída e, durante a reprodução, diferenças de pixels e hashes RGB. |
-| [Movimento](tizen-estabilidade-rj-movimento.csv) | Comparação visual de 1,5 s com 5,5 s e de 19,5 s com 20,5 s após a primeira imagem. |
+| [Aberturas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj.csv) | Uma linha por OK. Os campos `imagem`, `principal` e `estavel_30s` separam presença do padrão, abertura qualificada e continuidade confirmada. |
+| [Pares](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-pares.csv) | Valores de R e J e diferença J menos R dentro de cada par e cenário. |
+| [Resumo](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-resumo.csv) | Medianas dos braços e das diferenças, recortes por ordem e por critério de inclusão. |
+| [Cliques](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-cliques.csv) | Momento de confirmação pelo monitor em relação ao início do envio, contagens de teclas, resultado visual e eventuais falhas do controlador. |
+| [Injetor](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-injetor.csv) | Descer e soltar pelo QEMU. A primeira marca é o zero local do traço. |
+| [Gesto na aplicação](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-tecla.csv) | Tempo de entrada, fila, liberação e ramo. A aplicação guarda as linhas em memória até a decisão. |
+| [Marcos](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-marcos.csv) | Abertura da ficha, origem, oferta, política, decisão, preparo, início, eventos e posições do player. |
+| [Relação entre relógios](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-sync.csv) | Tempos de envio e retorno das trocas locais, em microssegundos, no convidado e no PC. |
+| [Capturas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-capturas.csv) | Início e fim das capturas em relação ao envio, cores detectadas, dimensões da saída e, durante a reprodução, diferenças de pixels e hashes RGB. |
+| [Movimento](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-movimento.csv) | Comparação visual de 1,5 s com 5,5 s e de 19,5 s com 20,5 s após a primeira imagem. |
 
 ## Três bases de tempo
 

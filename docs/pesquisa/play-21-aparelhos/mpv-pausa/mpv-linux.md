@@ -1,8 +1,10 @@
 # mpv · imagem após um salto em pausa
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Na VM Linux ARM64 com libmpv 0.41.0, a base `567e14c56fb97df2dd386e874c72812a51af1d90` mostrou dois problemas diferentes quando a interface demorou para processar os eventos de um salto. Em 300 ms, desenhou a cena certa e perdeu o sinal. Em 500 ms, manteve a cena anterior mesmo com a posição atualizada. A candidata corrigiu a imagem nas cinco repetições de cada atraso. A confirmação da retomada continuou exigindo um quadro válido do mpv.
 
-A [primeira medição](valores.txt) aplicou a correção de `fcc3c800b`. A [repetição com a correção do relógio](mpv-idade-linux.md) inclui o teste visual unificado que está no repositório.
+A [primeira medição](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/mpv-pausa/valores.txt) aplicou a correção de `fcc3c800b`. A [repetição com a correção do relógio](mpv-idade-linux.md) inclui o teste visual unificado que está no repositório.
 
 ## Evidência
 

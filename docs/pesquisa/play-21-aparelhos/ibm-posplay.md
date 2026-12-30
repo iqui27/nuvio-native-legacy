@@ -1,6 +1,8 @@
 # Episódios, retomada e troca de fonte no código nativo
 
-Na revisão `d27c0d818bc57520dafe393275e2e6d07172dd10`, **7 de 7 suítes complementares passaram** no Linux ARM64. Somam sete comandos adicionais aos [44 contratos já validados](ibm-contratos.md). A contagem é por roteiro. O teste de recuo repete o fluxo básico do cartão antes de verificar outros casos. [Comandos, resultados e duração de cada suíte](ibm-posplay.csv).
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
+Na revisão `d27c0d818bc57520dafe393275e2e6d07172dd10`, **7 de 7 suítes complementares passaram** no Linux ARM64. Somam sete comandos adicionais aos [44 contratos já validados](ibm-contratos.md). A contagem é por roteiro. O teste de recuo repete o fluxo básico do cartão antes de verificar outros casos. [Comandos, resultados e duração de cada suíte](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/ibm-posplay.csv).
 
 | Comando | Verificação |
 | --- | --- |

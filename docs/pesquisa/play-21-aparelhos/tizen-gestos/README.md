@@ -1,5 +1,7 @@
 # Um clique curto abriu Fontes no Tizen
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Em 56 tentativas no emulador Tizen 10 x86-64, a ficha acertou **47 de 48 cliques curtos e 7 de 8 gestos longos**. As 56 decisões tiveram confirmação na tela. Nenhum gesto do injetor mudou de classe em relação ao tempo programado. Houve um único pressionar e uma única soltura em cada tentativa. Não houve repetição sinalizada pelo SDL nem falha de inserção na fila.
 
 | Prioridade da fonte | Curto de 86 ms → Play | Longo de 1.100 ms → Fontes |
@@ -31,4 +33,4 @@ Em 32 dos 48 cliques curtos, a ficha usou uma duração de 0 a 1 ms. Nesses 32, 
 
 A base é `5e842f17b` com instrumentação de laboratório. Os resultados não estimam a frequência em TVs físicas nem o tempo de abertura de uma versão de distribuição. O controle com pausa artificial fica separado.
 
-[Como reproduzir](METODO.md) · [Resultados](tizen-gestos.csv) · [Eventos do app](tizen-gestos-eventos.csv) · [Injetor](tizen-gestos-injetor.csv) · [Conferência offline](conferir.py)
+[Como reproduzir](METODO.md) · [Resultados](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gestos/tizen-gestos.csv) · [Eventos do app](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gestos/tizen-gestos-eventos.csv) · [Injetor](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gestos/tizen-gestos-injetor.csv) · [Conferência offline](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gestos/conferir.py)

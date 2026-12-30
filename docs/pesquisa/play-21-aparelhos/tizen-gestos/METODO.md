@@ -1,5 +1,7 @@
 # Gesto do OK no Tizen 10 · protocolo prévio
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Em 30/12/2026, antes da primeira tentativa, ficou definida a ordem do arquivo `plan.json`, SHA-256 `bbb102ba269cd4d50b208ab4da185de9972253bfad94ff0e07bf55c8c68dc3b5`. São quatro blocos de 14 tentativas. Cada bloco alterna a prioridade e inclui um gesto longo de cada prioridade. Ao todo, são 24 curtos de 86 ms e quatro longos de 1.100 ms para a fonte pronta E, mais a mesma quantidade para a fonte tardia L.
 
 ## Aparelho e conteúdo
@@ -47,4 +49,4 @@ Para Play, reconhecer pelo menos 31 de 45 amostras do padrão sintético. Para F
 | Título de Fontes | 465–547 | 41–62 | `482bed0fa56c77c55108bc7873a4c900515a2da69a5f0e5849232988befc6bf8` |
 | Cartão do vídeo de teste | 462–731 | 105–186 | `bf1d70f243a9d418893a8718257c3821193b87ed6136e40a19092c081716662b` |
 
-Execute `python3 -B conferir.py` nesta pasta. O verificador cruza o [plano](plan.json), os [resultados](tizen-gestos.csv), as [marcas de entrega do QEMU](tizen-gestos-injetor.csv) e os [eventos do aplicativo](tizen-gestos-eventos.csv). O cruzamento testa, sem alterar o app, qual seria o resultado de usar a diferença de cada relógio no limite de 700 ms. Os CSV permitem recontar as classificações e comprovar a consistência interna dos sinais. Não contêm imagens nem executáveis.
+Execute `python3 -B conferir.py` nesta pasta. O verificador cruza o [plano](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gestos/plan.json), os [resultados](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gestos/tizen-gestos.csv), as [marcas de entrega do QEMU](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gestos/tizen-gestos-injetor.csv) e os [eventos do aplicativo](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-gestos/tizen-gestos-eventos.csv). O cruzamento testa, sem alterar o app, qual seria o resultado de usar a diferença de cada relógio no limite de 700 ms. Os CSV permitem recontar as classificações e comprovar a consistência interna dos sinais. Não contêm imagens nem executáveis.

@@ -1,5 +1,7 @@
 # Tizen 10 · relógio antes da abertura da camada
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 O braço J usa `248038363` e o MP4 de laboratório em abertura do zero. Este recorte exploratório mede apenas o relógio local da aplicação. Para reproduzir, passe `tizen-estabilidade-rj-marcos.csv` a `python3 -B folga.py`. O script identifica a entrada pelo SHA-256. Uma tentativa com troca, busca, pausa ou abertura ambígua interrompe a conferência.
 
 **Resultado.** De `started` à decisão `hole`, mediana de 358,8 ms (239,9–620,4). O par terminou antes em nove casos, no limite em dois e depois em cinco. Em 6 das 16 tentativas a segunda leitura terminou estritamente antes da decisão e ainda estava abaixo de 250 ms. Nessas 6, a distância mediana entre o fim da consulta e a decisão fica entre 125,5 e 128 ms. Ao atribuir folga zero às demais, a mediana dos 16 cliques é zero. Este exercício não estima ganho visual. O momento de publicação e o próximo desenho não constam do CSV.

@@ -1,8 +1,10 @@
 # Tizen 10 · controles de fonte única e padrão
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Com uma fonte, a direção do resultado muda conforme a ordem e o primeiro bloco. Na configuração padrão, I chegou depois em cinco dos sete pares com imagem e teve uma falha de abertura. Estes controles não isolam um atraso fixo provocado pela recuperação de fontes.
 
-R usa `9d62925c3` e I usa `109b50a74`. As 32 tentativas seguiram a [ordem declarada](plano-controles.json), com um OK por abertura e nenhuma reposição. As durações observadas no injetor foram de 85,325 a 90,580 ms. Cada uma das 31 reproduções serviu a primeira origem e confirmou o mesmo formato H.264 3840 × 2160 a 24 fps com AAC estéreo, imagem e movimento na saída 1920 × 1080 do emulador. A recontagem independente dos pixels confirmou mudança na faixa e no contador nas 31. Não houve avaliação de painel físico ou som audível.
+R usa `9d62925c3` e I usa `109b50a74`. As 32 tentativas seguiram a [ordem declarada](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/plano-controles.json), com um OK por abertura e nenhuma reposição. As durações observadas no injetor foram de 85,325 a 90,580 ms. Cada uma das 31 reproduções serviu a primeira origem e confirmou o mesmo formato H.264 3840 × 2160 a 24 fps com AAC estéreo, imagem e movimento na saída 1920 × 1080 do emulador. A recontagem independente dos pixels confirmou mudança na faixa e no contador nas 31. Não houve avaliação de painel físico ou som audível.
 
 ## OK até a imagem
 
@@ -31,4 +33,4 @@ Em S, os 16 pedidos usaram uma fonte com recuperação ativa e decisão após a 
 
 Os intervalos internos têm medianas próprias e não são aditivos. Sem o primeiro bloco, o contraste do preparo muda para +12 ms em S e +150 ms em D. O resultado de D mostra variação no preparo mesmo com a recuperação desligada. A sonda desses modos não sincroniza o aplicativo com o PC. Por isso não há medida de retorno do preparo até a imagem nem de espera pelo gesto dentro do aplicativo.
 
-O [protocolo](PROTOCOLO.md), o [guia de medição](MEDICAO.md), as [tentativas](tizen-controles.csv), os [pares](tizen-controles-pares.csv) e o [resumo](tizen-controles-resumo.csv) permitem conferir o recorte. Execute `python3 -B conferir.py` nesta pasta para recalcular os resultados.
+O [protocolo](PROTOCOLO.md), o [guia de medição](MEDICAO.md), as [tentativas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles.csv), os [pares](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-pares.csv) e o [resumo](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-resumo.csv) permitem conferir o recorte. Execute `python3 -B conferir.py` nesta pasta para recalcular os resultados.

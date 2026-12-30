@@ -1,10 +1,12 @@
 # VOD e preservação de qualidade na troca de fonte
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 A versão corrigida escolheu 26 alternativas entre os 48 cenários originais e recusou 22. Nenhuma das 26 caiu de resolução, perdeu a indicação de Dolby Vision ou mudou para um corte divergente segundo o comparador do aplicativo. Ao declarar faixa dinâmica e áudio, a mesma matriz selecionou 24 alternativas e recusou 24. As 46 recusas das duas séries incluem **duas alternativas que o motor consegue recuperar após erro real**. Em ambos os casos, só falta a identificação do corte da reserva.
 
 Em 30 de dezembro de 2026, os 128 testes passaram na VM IBM em modo normal e com ASan e UBSan. As 128 linhas foram idênticas nos dois modos. Cada linha identifica uma situação sintética. O resultado não estabelece a frequência de erros no uso real.
 
-[Casos individuais e comparação por ID](vod-matriz-casos.csv) · [Prazos e contagens](vod-matriz-prazos.csv) · [Motivo de cada recusa](vod-matriz-recusas.csv) · [Filas de quatro fontes](vod-matriz-filas.csv) · [Matriz histórica da #1571](vod-1571.md)
+[Casos individuais e comparação por ID](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/vod-matriz-casos.csv) · [Prazos e contagens](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/vod-matriz-prazos.csv) · [Motivo de cada recusa](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/vod-matriz-recusas.csv) · [Filas de quatro fontes](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/vod-matriz-filas.csv) · [Matriz histórica da #1571](vod-1571.md)
 
 ## Comparação das mesmas 48 entradas
 
@@ -16,7 +18,7 @@ Em 30 de dezembro de 2026, os 128 testes passaram na VM IBM em modo normal e com
 
 Duas trocas da base acumularam perda visual e corte divergente. As colunas não devem ser somadas. Uma fonte sem faixa declarada pode ou não ter Dolby Vision. A métrica histórica conta a falta desse selo após uma fonte DV como perda. O motor corrigido preserva HDR e DV declarados também no fluxo automático comum ao trocar de arquivo.
 
-O teste histórico parou em asserções antigas nos 48 IDs da integração anterior. A linha central da tabela mantém os resultados da [medição independente](vod-1571-observador.csv), que usou os mesmos parâmetros e os métodos reais de cada revisão. O comparativo preserva o ID, as informações das três fontes, a política e a falha programada. O motor foi avaliado quando a origem deixa de responder. O prazo classifica cada cenário. Ele não representa tempo medido até o primeiro quadro.
+O teste histórico parou em asserções antigas nos 48 IDs da integração anterior. A linha central da tabela mantém os resultados da [medição independente](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/vod-1571-observador.csv), que usou os mesmos parâmetros e os métodos reais de cada revisão. O comparativo preserva o ID, as informações das três fontes, a política e a falha programada. O motor foi avaliado quando a origem deixa de responder. O prazo classifica cada cenário. Ele não representa tempo medido até o primeiro quadro.
 
 - Os oito casos com perda no prazo curto da base passaram a receber prazo de 30 s. Nos IDs 0, 24 e 44, a revisão nova encontrou uma alternativa equivalente. Os IDs 3, 5, 7, 27 e 47 ficaram sem destino ao falhar a primeira sonda elegível.
 - Entre `c23e819c9` e o motor corrigido, só os IDs 28, 29 e 31 alteraram o destino. No 28, a opção de faixa desconhecida deu lugar à DV. No 31, a primeira opção DV falhou e a reserva sem faixa foi preservada fora do automático. No 29, a opção sem faixa ocupava a primeira sonda e falhava antes da DV. Agora a falha simulada atinge a única DV elegível.

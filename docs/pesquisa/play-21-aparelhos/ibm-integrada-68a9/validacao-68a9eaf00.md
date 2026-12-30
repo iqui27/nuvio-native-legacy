@@ -1,12 +1,14 @@
 # Regressão do Play na integração de 30/12/2026
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 O pacote corresponde à revisão `68a9eaf00ae56914e074317c8d9437d0c7933eeb` e à matriz anterior de 127 execuções em `docs/pesquisa/play-21-aparelhos/ibm-integracao/execucoes-integracao.csv`. Cada linha representa um roteiro com uma configuração. Variantes e repetições podem testar o mesmo código. O ensaio novo do cartão está fora desta matriz.
 
 A VM Linux ARM64 usou dados sintéticos em ambientes descartáveis sem rota externa. O código foi montado somente para leitura e a compilação ocorreu em memória temporária. Esta é uma verificação de comportamento em host. A bancada não mede o clique até a primeira imagem nem a qualidade de reprodução das TVs.
 
 ## Resultados
 
-**127/127 execuções aprovadas.** A [tabela de resultados](execucoes-68a9eaf00.csv) mantém os grupos e a ordem do pacote de referência. As contagens nas células preenchidas coincidiram. Células vazias indicam contagem não publicada pelo roteiro.
+**127/127 execuções aprovadas.** A [tabela de resultados](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/ibm-integrada-68a9/execucoes-68a9eaf00.csv) mantém os grupos e a ordem do pacote de referência. As contagens nas células preenchidas coincidiram. Células vazias indicam contagem não publicada pelo roteiro.
 
 | Grupo | Normal | ASan e UBSan | TSan adicional |
 |---|---:|---:|---:|

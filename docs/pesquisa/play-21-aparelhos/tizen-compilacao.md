@@ -1,5 +1,7 @@
 # Tizen · compilação de conferência do núcleo integrado
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Em 30/12/2026, a revisão `5e842f17b2c2952a6f41c57360b15daae9cf518d` gerou a biblioteca nativa e o host .NET Release para **emulador x86-64**, versão 2.1.0. A conferência parte dos 4.120 arquivos permitidos da revisão (178.872.595 bytes), validados contra os identificadores dos blobs. Nenhum arquivo de perfil, credenciais ou instrumentação do ensaio foi fornecido ao build. Das variáveis de produto, só a versão recebeu um valor.
 
 ## Alcance
@@ -24,4 +26,4 @@ O GCC compilou 632 arquivos C e registrou cinco avisos. Dois envolvem a redefini
 
 O ZIP representa o conteúdo preparado localmente. O hash identifica só esse arquivo temporário e pode variar em outra compilação. Não houve assinatura, publicação, instalação, teste em TV, validação ARM ou teste de P2P. Os tempos de clique até imagem pertencem às revisões P e T da bateria anterior. Esta compilação não mede a latência de `5e842f17b`.
 
-A pasta temporária, a cópia das dependências e o ZIP foram removidos após a conferência. A remoção foi verificada. As evidências conservadas são este registro, as [contagens dos arquivos de entrada](tizen-arquivos.json) e os [metadados de integridade](tizen-integridade.json).
+A pasta temporária, a cópia das dependências e o ZIP foram removidos após a conferência. A remoção foi verificada. As evidências conservadas são este registro, as [contagens dos arquivos de entrada](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-arquivos.json) e os [metadados de integridade](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-integridade.json).

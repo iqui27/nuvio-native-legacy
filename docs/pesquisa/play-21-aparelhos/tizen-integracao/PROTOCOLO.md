@@ -1,13 +1,15 @@
 # Protocolo de imagem · referência e integração no Tizen 10
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Definido antes de observar as tentativas pareadas. A versão de referência R é `9d62925c33b8b8335dfb533dbd4762cd8f972c5f`. A versão I será a revisão integrada confirmada depois do ensaio de gesto, fixada antes de iniciar a coleta de imagem. Cada revisão recebe a mesma instrumentação, sem ajustar a regra do OK, da escolha de fonte ou do primeiro vídeo. Em I é possível ativar uma pausa somente na bateria independente de gesto.
 
 ## Ordem e condições
 
-- [Plano de 32 tentativas](plano-pares.json), SHA-256 `6305b2773d138d3d6fc95259663d293ade9efb677614dcf979cf5459fe102ab7`. Quatro blocos de quatro pares. Em cada cenário há oito pares, quatro RI e quatro IR. Nada de selecionar a repetição mais rápida. Cada clique enviado é preservado, ainda que resulte em Fontes, tela sem resposta ou erro. Se a ficha nem for aberta ou a checagem prévia falhar antes do envio, registrar a ocorrência de preparação separadamente e tentar a mesma posição novamente.
+- [Plano de 32 tentativas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-integracao/plano-pares.json), SHA-256 `6305b2773d138d3d6fc95259663d293ade9efb677614dcf979cf5459fe102ab7`. Quatro blocos de quatro pares. Em cada cenário há oito pares, quatro RI e quatro IR. Nada de selecionar a repetição mais rápida. Cada clique enviado é preservado, ainda que resulte em Fontes, tela sem resposta ou erro. Se a ficha nem for aberta ou a checagem prévia falhar antes do envio, registrar a ocorrência de preparação separadamente e tentar a mesma posição novamente.
 - A cada tentativa, abrir o aplicativo em processo novo no clone de laboratório, aguardar a ficha e mais 2,9 s, verificar a área de Assistir e a ausência das cores de teste. Injetar apenas um OK programado para 86 ms. Guardar o envio e retorno do comando e o evento de descer e soltar entregue pelo QEMU. Informar separadamente qualquer duração real de 700 ms ou mais. O injetor é virtual.
 - No cenário E, o provedor 1 já atende e é prioritário. Em L, o provedor 2 é prioritário e só oferece o vídeo cerca de 4 s depois do pedido de Play. Ambos servem os mesmos bytes locais. Recuperação automática ativa e prazo de 5 s. A mídia é AVC 3840 × 2160, 24 fps, SDR, áudio AAC estéreo silencioso, SHA-256 `a90c639d44abb28613fa604d995b23ec9d614407131dc1cc573f8d1177573f5a`. A saída do emulador é 1920 × 1080.
-- Depois da bateria de imagem, repetir em I o [controle de gesto](gesto-aplicado/plano-gesto.json) de 12 condições intercaladas, SHA-256 `488f1f4618c21fed9ab012255a32d34c0806c88f40e3c089d7dc116c3253bea6`. Esses controles ficam fora das latências de imagem.
+- Depois da bateria de imagem, repetir em I o [controle de gesto](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-integracao/gesto-aplicado/plano-gesto.json) de 12 condições intercaladas, SHA-256 `488f1f4618c21fed9ab012255a32d34c0806c88f40e3c089d7dc116c3253bea6`. Esses controles ficam fora das latências de imagem.
 
 ## Quando considerar a imagem
 

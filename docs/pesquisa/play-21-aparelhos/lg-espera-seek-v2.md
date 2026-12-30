@@ -1,5 +1,7 @@
 # webOS | tempo de espera após uma busca
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Ensaio de 30/12/2026 sobre a revisão `567e14c56fb97df2dd386e874c72812a51af1d90`. A prova usa o relógio e eventos simulados do serviço de vídeo, o backend webOS em C e os consumidores do aplicativo.
 
 **Conclusão.** Em uma configuração experimental de HLS, ler a espera no mesmo milissegundo par em que a busca terminava podia produzir 4.294.967.295 ms. O vigia de VOD sem a política de recuperação ativa chegava a pedir outra fonte por esse motivo. Com a política ativa, esta regra não pediu outra fonte. Na janela de início, o player podia marcar uma interrupção inexistente caso a retomada já estivesse aplicada e o primeiro quadro já tivesse sido registrado.
@@ -30,7 +32,7 @@ A correção guarda separadamente o instante e a presença do evento. Os 32 bits
 
 O teste abriu outro HLS por `tocarInternoRota` 500 ms após uma busca, em três instantes e com duas formas de entrada, direta ou após Parar. O novo vídeo ainda não tinha solicitado busca. As seis aberturas herdaram a janela anterior na referência e na primeira correção. Na versão final, `pararSessaoRota` invalida a janela anterior mesmo quando preserva o conversor. Nenhuma das seis aberturas a herdou. As seis aceitaram a janela de uma busca posterior do próprio vídeo.
 
-Os [dados dos relógios](lg-espera-seek-v2.csv) e [dados das trocas](lg-espera-troca-v2.csv) incluem as três versões em execução normal e com sanitizadores. Nos indicadores, 1 representa verdadeiro e 0 representa falso. Os campos de pedido informam se o vigia solicitou outra rota. Uma solicitação não demonstra que outro vídeo chegou a ser aberto.
+Os [dados dos relógios](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/lg-espera-seek-v2.csv) e [dados das trocas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/lg-espera-troca-v2.csv) incluem as três versões em execução normal e com sanitizadores. Nos indicadores, 1 representa verdadeiro e 0 representa falso. Os campos de pedido informam se o vigia solicitou outra rota. Uma solicitação não demonstra que outro vídeo chegou a ser aberto.
 
 ## Como repetir
 

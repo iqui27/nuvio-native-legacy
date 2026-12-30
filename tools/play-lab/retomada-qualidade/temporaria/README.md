@@ -1,5 +1,7 @@
 # Retomada de filme depois de erro em 4K
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 **Experimento reprovado para distribuição.** Só promover uma 4K cuja verificação já terminou evita espera nova, mas não recuperou a resolução na abertura normal de Continuar. A [variante com espera](espera150/README.md) atrasou a reserva e prejudicou a recuperação de um link vencido. Nenhum dos dois experimentos foi ativado no produto.
 
 ## O que a versão atual sabe

@@ -1,5 +1,7 @@
 # Tizen 10 · do OK à primeira imagem
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 **Fonte prioritária pronta.** A imagem apareceu mais cedo em I nos 8 pares com intervalos separados. A redução mediana pareada foi de 3.362 ms. O ganho veio da escolha antecipada da fonte. A integração decidiu com a busca ainda parcial nas oito tentativas. A referência aguardou as duas ofertas, embora a primeira, já disponível, tivesse prioridade.
 
 **Fonte prioritária tardia.** A mediana ficou 100 ms acima da referência. Os limites da mediana incluem zero. Houve dois pares com imagem antes em I, quatro depois e dois com sobreposição. A fonte prioritária foi preservada em todas as tentativas. Nenhuma versão adiantou o vídeo escolhendo a oferta secundária mais rápida.
@@ -49,4 +51,4 @@ Em E, o intervalo da chamada do preparo à imagem aumentou em 246 ms na mediana 
 - O ensaio preservou as ocorrências lentas. Em IE05 a primeira fonte já estava publicada, mas a decisão só foi registrada 1.849 ms após o pedido. Em RL02 uma troca de relógio levou 2.078 ms, invalidando a estimativa do instante do pedido no PC. As capturas e os marcos de preparo permaneceram utilizáveis. O trecho de preparo e o de imagem mantêm os oito pares por cenário. A decomposição mais detalhada de L tem sete pares.
 - A comparação cobre o conjunto de alterações entre as revisões, com abertura em processo novo e ficha já visível. A identificação do efeito de uma alteração isolada requer um controle separado. Os [gestos com a correção ativa](gesto-aplicado/README.md) foram medidos à parte.
 
-Veja os [pares](tizen-pares-contrastes.csv), as [tentativas](tizen-pares.csv), o [método e a descrição dos dados](MEDICAO.md), o [protocolo prévio](PROTOCOLO.md) e as [versões](VERSOES.md). Execute `python3 -B conferir.py` para verificar os resultados.
+Veja os [pares](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-integracao/tizen-pares-contrastes.csv), as [tentativas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-integracao/tizen-pares.csv), o [método e a descrição dos dados](MEDICAO.md), o [protocolo prévio](PROTOCOLO.md) e as [versões](VERSOES.md). Execute `python3 -B conferir.py` para verificar os resultados.

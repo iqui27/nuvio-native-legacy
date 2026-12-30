@@ -1,6 +1,8 @@
 # Como conferir os dois controles
 
-O [protocolo fixado antes dos testes](PROTOCOLO.md) tem SHA-256 `3449e869c98476b2661d9f2d9b25fbe27af740b87ec6e049cf1cb9fcb1132936`. O verificador também confere os hashes do [plano](plano-controles.json) e do [registro de pacotes](tizen-controles-pacotes.csv). Execute `python3 -B conferir.py` nesta pasta, sem desativar as asserções de Python.
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
+O [protocolo fixado antes dos testes](PROTOCOLO.md) tem SHA-256 `3449e869c98476b2661d9f2d9b25fbe27af740b87ec6e049cf1cb9fcb1132936`. O verificador também confere os hashes do [plano](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/plano-controles.json) e do [registro de pacotes](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-pacotes.csv). Execute `python3 -B conferir.py` nesta pasta, sem desativar as asserções de Python.
 
 ## Sequência e contexto
 
@@ -12,14 +14,14 @@ Cada abertura usa o mesmo vídeo local. Os arquivos assinados de teste foram con
 
 | Arquivo | O que contém |
 |---|---|
-| [Tentativas](tizen-controles.csv) | Tempos, fonte, configuração, formato e critérios de inclusão. |
-| [Contrastes](tizen-controles-pares.csv) | Uma linha por par, com os tempos individuais e a diferença I menos R. |
-| [Resumo](tizen-controles-resumo.csv) | Medianas e contagens para a análise principal, todos os pares com imagem e o recorte adicional sem o primeiro bloco. |
-| [Cliques](tizen-controles-cliques.csv) | Envio ao monitor, confirmação do comando, duração virtual e encerramento da abertura. |
-| [Injetor](tizen-controles-injetor.csv) | Pressionar e soltar no QEMU, em microssegundos relativos ao primeiro pressionar. |
-| [Capturas](tizen-controles-capturas.csv) | Início e fim de cada captura em ms relativos à escrita do OK no PC. Cada uma inclui dimensões e acertos de cor. |
-| [Movimento](tizen-controles-movimento.csv) | Diferenças de pixels e hashes dos dois quadros posteriores em 800 × 450. |
-| [Marcos](tizen-controles-marcos.csv) | Tempo em microssegundos no aplicativo, em relação à abertura da ficha. Campos `a` e `b` dependem do evento. |
+| [Tentativas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles.csv) | Tempos, fonte, configuração, formato e critérios de inclusão. |
+| [Contrastes](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-pares.csv) | Uma linha por par, com os tempos individuais e a diferença I menos R. |
+| [Resumo](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-resumo.csv) | Medianas e contagens para a análise principal, todos os pares com imagem e o recorte adicional sem o primeiro bloco. |
+| [Cliques](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-cliques.csv) | Envio ao monitor, confirmação do comando, duração virtual e encerramento da abertura. |
+| [Injetor](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-injetor.csv) | Pressionar e soltar no QEMU, em microssegundos relativos ao primeiro pressionar. |
+| [Capturas](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-capturas.csv) | Início e fim de cada captura em ms relativos à escrita do OK no PC. Cada uma inclui dimensões e acertos de cor. |
+| [Movimento](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-movimento.csv) | Diferenças de pixels e hashes dos dois quadros posteriores em 800 × 450. |
+| [Marcos](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-padrao/tizen-controles-marcos.csv) | Tempo em microssegundos no aplicativo, em relação à abertura da ficha. Campos `a` e `b` dependem do evento. |
 
 O verificador usa os registros para reconstruir o tempo de imagem, a duração da tecla virtual, os intervalos internos, os critérios de qualidade, os pares e as medianas. As medidas extraídas dos pixels são os dados de origem. As capturas, os binários e as sessões de laboratório não são distribuídos.
 

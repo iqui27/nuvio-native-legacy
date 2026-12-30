@@ -1,5 +1,7 @@
 # Tizen · conferência de compilação sem instrumentação
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 A revisão `2480383638907a524b4bc88e212a4e1c0ae16f39` gerou a biblioteca nativa e o host .NET Release para **emulador x86-64**, versão 2.1.0. A conferência partiu de 4.109 arquivos permitidos (178.782.851 bytes) comparados com os identificadores Git. Não foram incluídos materiais do ensaio instrumentado, dados de conta ou credenciais. Das variáveis de produto, somente a versão recebeu um valor.
 
 ## Áudio e legendas
@@ -29,4 +31,4 @@ A árvore de compilação começou vazia. As 632 unidades C da receita do emulad
 | `tizen-manifest.xml` | `dd0cb3aae14e0263a971fcc2d808112337d609899f257a812a658b0a0292500c` |
 | Cópia TAR das dependências nativas | `f16e5fe7001eea5e6846557fbf9802a671fd7c3236ee728dce6e4af7d50c1666` |
 
-Veja os registros de [fontes](source-check.json), [dependências](headers.json) e [integridade](integrity.json). O hash identifica o ZIP temporário desta compilação. Nenhuma assinatura, instalação, publicação, execução em emulador, validação ARM ou TV física ocorreu para **esta revisão**. A conferência de compilação não mede reprodução ou seleção efetiva das faixas. O ensaio de clique até imagem usou a revisão instrumentada `109b50a74` e a referência `9d62925c3`.
+Veja os registros de [fontes](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-faixas/source-check.json), [dependências](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-faixas/headers.json) e [integridade](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-faixas/integrity.json). O hash identifica o ZIP temporário desta compilação. Nenhuma assinatura, instalação, publicação, execução em emulador, validação ARM ou TV física ocorreu para **esta revisão**. A conferência de compilação não mede reprodução ou seleção efetiva das faixas. O ensaio de clique até imagem usou a revisão instrumentada `109b50a74` e a referência `9d62925c3`.

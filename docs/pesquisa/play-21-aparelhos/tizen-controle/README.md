@@ -1,5 +1,7 @@
 # Tizen 10 · o que ocorre quando a ficha fica ocupada
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 Os **três cliques curtos com pausa** abriram Fontes. A regra paralela baseada no horário de cada evento SDL teria preservado Play nos três, sem trocar a ação de nenhum dos três longos pausados. O ensaio injetou a espera só no aplicativo de laboratório. O injetor permaneceu dentro da classe de duração esperada nas 12 tentativas.
 
 | OK enviado | Pausa após armar | Ação esperada | Acertos observados | Acertos da regra paralela |

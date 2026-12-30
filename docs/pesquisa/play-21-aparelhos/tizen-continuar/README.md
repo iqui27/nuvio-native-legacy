@@ -1,5 +1,7 @@
 # Tizen x86-64 · compilação limpa da integração
 
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
 A revisão `4dfdf63fb9905c58faaaee0507b4934dda975091` produziu a biblioteca compartilhada e o host .NET Release `2.1.0` do emulador Tizen x86-64. Esta verificação terminou na montagem temporária sem assinatura. Não houve instalação, envio para loja ou execução da revisão em equipamento ou emulador.
 
 ## Fontes e recompilação
@@ -28,7 +30,7 @@ Desde `248038363`, os arquivos de produto alterados nesta seleção foram `src/a
 | `src/player.h` | 45 |
 | `src/streams.h` | 70 |
 
-A lista completa está em [dependências](headers.json), incluindo os consumidores dos cabeçalhos de áudio e legenda conferidos na compilação anterior. Veja também o [inventário verificado](source-check.json).
+A lista completa está em [dependências](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-continuar/headers.json), incluindo os consumidores dos cabeçalhos de áudio e legenda conferidos na compilação anterior. Veja também o [inventário verificado](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-continuar/source-check.json).
 
 ## Integridade e limites
 
@@ -47,4 +49,4 @@ A lista completa está em [dependências](headers.json), incluindo os consumidor
 | `tizen-manifest.xml` | `dd0cb3aae14e0263a971fcc2d808112337d609899f257a812a658b0a0292500c` |
 | Dependências nativas, cópia TAR | `f16e5fe7001eea5e6846557fbf9802a671fd7c3236ee728dce6e4af7d50c1666` |
 
-Os [dados de integridade](integrity.json) identificam o artefato desta verificação. A primeira passagem do verificador precisou de uma correção na importação de `Counter`. A conferência foi repetida sobre a mesma árvore compilada. Após as verificações, a área temporária exclusiva do produto e o ZIP sem assinatura foram removidos.
+Os [dados de integridade](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/tizen-continuar/integrity.json) identificam o artefato desta verificação. A primeira passagem do verificador precisou de uma correção na importação de `Counter`. A conferência foi repetida sobre a mesma árvore compilada. Após as verificações, a área temporária exclusiva do produto e o ZIP sem assinatura foram removidos.

@@ -1,6 +1,8 @@
 # Troca de fonte VOD com o player original ativo
 
-Os [resultados por cenário](vod-app-casos.csv) cobrem a [matriz de escolha](vod-matriz.md) nos casos 85 e 87. A revisão `ca4efe806` inclui os arquivos de teste usados aqui.
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
+Os [resultados por cenário](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos/vod-app-casos.csv) cobrem a [matriz de escolha](vod-matriz.md) nos casos 85 e 87. A revisão `ca4efe806` inclui os arquivos de teste usados aqui.
 
 Em 30/12/2026, a bancada executou a revisão `b266012ce` com os cinco arquivos de teste indicados ao final. Foram 12 cenários de integração, mais três de orçamento já existentes. Cada um rodou com a compilação normal e com ASan/UBSan. Os cenários simularam o relógio, a entrada do vídeo e a rede. Nenhum tempo representa o intervalo entre um clique e a imagem em um aparelho real.
 

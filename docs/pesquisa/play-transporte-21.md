@@ -1,12 +1,14 @@
 # O que pode poupar uma nova conexão no Play
 
-30 de dezembro de 2026 · Nuvio Native Legacy 2.1 · [Plano](play-instantaneo-21.md) · [Evidência de transporte](../../tools/play-lab/transporte/README.md)
+> Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
+
+30 de dezembro de 2026 · Nuvio Native Legacy 2.1 · [Plano](play-instantaneo-21.md) · [Evidência de transporte](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/tools/play-lab/transporte/README.md)
 
 **Primeiro medir a reutilização entre a ficha e o player na mesma origem.** Uma leitura que começa de novo pode refazer a conexão e baixar bytes que a ficha já recebeu. O aplicativo já tenta evitar parte desse trabalho. Para decidir se vale trocar a implementação de rede, ainda falta medir a chegada de mídia útil, a primeira cena e as pausas na TV.
 
 ## O que o teste isolou
 
-Na IBM, o [coletor](../../tools/play-lab/transporte/medir.py) repetiu a mesma faixa de um arquivo sintético e depois pediu a seguinte. A segunda requisição testa reuso com os mesmos bytes. A terceira verifica que a fonte respeitou o novo deslocamento. Cada trio começou com processo novo e TLS 1.3, sem cache de sessão TLS. As duas rodadas somaram 2.160 respostas HTTP 206 corretas. Houve 720 pares frio e reuso do mesmo intervalo. O teste manteve a ordem dentro de cada trio. Isso inclui possíveis efeitos de aquecimento do servidor, do sistema de arquivos e do processo.
+Na IBM, o [coletor](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/tools/play-lab/transporte/medir.py) repetiu a mesma faixa de um arquivo sintético e depois pediu a seguinte. A segunda requisição testa reuso com os mesmos bytes. A terceira verifica que a fonte respeitou o novo deslocamento. Cada trio começou com processo novo e TLS 1.3, sem cache de sessão TLS. As duas rodadas somaram 2.160 respostas HTTP 206 corretas. Houve 720 pares frio e reuso do mesmo intervalo. O teste manteve a ordem dentro de cada trio. Isso inclui possíveis efeitos de aquecimento do servidor, do sistema de arquivos e do processo.
 
 | Faixa de 1 MiB | Frio, p50 do total nas duas rodadas | Reuso, p50 do total nas duas rodadas | Economia pareada, p50 |
 |---|---|---|---|
@@ -14,9 +16,9 @@ Na IBM, o [coletor](../../tools/play-lab/transporte/medir.py) repetiu a mesma fa
 | HTTP/2 | 9,17 e 9,09 ms | 4,59 e 4,48 ms | 4,60 e 4,75 ms |
 | HTTP/3 | 20,10 e 19,14 ms | 12,19 e 14,45 ms | 6,81 e 6,69 ms |
 
-- Em 64 KiB e 1 MiB, o primeiro byte chegou antes em 720/720 pares com reuso nas [amostras](../../tools/play-lab/transporte/amostras.csv) e na [réplica](../../tools/play-lab/transporte/replica/amostras.csv). A mediana da diferença variou de 4,22 a 5,01 ms por condição. O tempo total caiu em 703/720 pares. O [ensaio separado do roteiro](../../tools/play-lab/transporte/README.md) teve 359/360 no primeiro byte. Os resultados não garantem melhora em cada requisição.
+- Em 64 KiB e 1 MiB, o primeiro byte chegou antes em 720/720 pares com reuso nas [amostras](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/tools/play-lab/transporte/amostras.csv) e na [réplica](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/tools/play-lab/transporte/replica/amostras.csv). A mediana da diferença variou de 4,22 a 5,01 ms por condição. O tempo total caiu em 703/720 pares. O [ensaio separado do roteiro](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/tools/play-lab/transporte/README.md) teve 359/360 no primeiro byte. Os resultados não garantem melhora em cada requisição.
 - No bloco de 1 MiB, HTTP/3 terminou antes de HTTP/2 em 0/240 comparações, considerando as duas rodadas em conexão fria e reutilizada. A VM registrou 96,37% e 96,95% de ocupação e dividiu o processador entre cliente e servidor. Foi uma rede local isolada, sem perda ou latência de acesso impostas. A medição inclui o custo das implementações escolhidas.
-- O [controle original](../../tools/play-lab/transporte/controle-original.json) confirmou os três protocolos com 18 GETs. Com seis medições por versão e outra ordem de aquecimento, esse controle fica fora da comparação pareada.
+- O [controle original](https://github.com/iqui27/nuvio-native-legacy/blob/eea5d48bca8baf68fa94004bad740aea2372e6c1/tools/play-lab/transporte/controle-original.json) confirmou os três protocolos com 18 GETs. Com seis medições por versão e outra ordem de aquecimento, esse controle fica fora da comparação pareada.
 
 O [tempo até o primeiro byte](https://curl.se/libcurl/c/CURLINFO_STARTTRANSFER_TIME.html) inclui o preparo da conexão e pode terminar no cabeçalho. Para o player, convém medir separadamente o primeiro byte do corpo, o primeiro trecho decodificável de áudio e vídeo e a cena visível. O [contador do curl](https://curl.se/libcurl/c/CURLINFO_NUM_CONNECTS.html) registra conexões novas bem-sucedidas. O laboratório também conferiu a identidade da conexão, a versão negociada, a posição, o comprimento e os bytes recebidos.
 
