@@ -2646,6 +2646,7 @@ typedef struct {
   unsigned long ultimoMs, paradoMs;
   long long visto;
   int parou;
+  const size_t *bytesSonda;
 } Vigia;
 static int vigiar(void *u, long long dlTotal, long long dlAgora,
                   long long ulTotal, long long ulAgora) {
@@ -2653,6 +2654,9 @@ static int vigiar(void *u, long long dlTotal, long long dlAgora,
   unsigned long agora = redeAgoraMs();
   (void)dlTotal; (void)ulTotal; (void)ulAgora;
   if (redeParou()) { redeCancelouLocal = 1; return 1; }
+  // A libcurl inclui o corpo de um 302 em dlAgora e volta a zero no destino.
+  // Na sonda, so os bytes entregues a receberSonda iniciam o relogio de parada.
+  if (v->bytesSonda) dlAgora = (long long)*v->bytesSonda;
   if (dlAgora > v->visto) { v->visto = dlAgora; v->ultimoMs = agora; return 0; }
   if (v->visto > 0 && v->paradoMs && agora - v->ultimoMs > v->paradoMs) {
     v->parou = 1;
@@ -4058,6 +4062,7 @@ int rede_url_final_tipo(const char *url, int segundos, const char *const *cab,
   prazoMs = (unsigned long)(segundos > 0 ? segundos : 20) * 1000UL;
   opcoesComuns(c, prazoMs);
   ligarVigia(c, &vigia, prazoMs);
+  vigia.bytesSonda = &s.n;
   cvOn = cancelVigiaLigar(c, &cv);
   // Um pedaco minusculo em vez de HEAD: varios servidores de debrid respondem
   // HEAD com 405 ou mentem no redirecionamento, mas honram Range.
