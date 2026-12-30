@@ -42,6 +42,8 @@ void debrid_conta_definir(DebridConta *conta, const char *servico, const char *c
 int  debrid_aplicar_chaves_conta(const DebridConta *conta, uint64_t sessao);
 void debrid_aplicar_chaves_locais(const DebridConta *conta);
 void debrid_abrir_sessao(uint64_t sessao);
+// Mesma conta e perfil com token novo: as chaves e os contextos em uso ficam.
+void debrid_renovar_sessao(uint64_t sessao);
 
 // Capturar ao despachar um trabalho, antes de trocar de perfil. Todas as
 // chamadas HTTP dele leem estas chaves e este episodio, nunca os da pessoa

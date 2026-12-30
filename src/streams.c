@@ -372,7 +372,7 @@ static NvPerfilSessao recarregarFontePerfil;
 static SDL_Keycode recarregarFonteConfirmacao;
 static int recarregarFontePode(void) {
   return !canalFolha && recarregarFonteContexto &&
-      nv_perfil_sessao_atual(recarregarFontePerfil) &&
+      nv_perfil_fonte_atual(recarregarFontePerfil) &&
       recarregarFonteContexto == player_recarregar_contexto();
 }
 static char contexto[320];
@@ -2514,7 +2514,7 @@ void (*stream_foco_demorado)(const Stream *s);
 // montar(): a UI preserva o foco pelo indice da lista (#205).
 static void marcarForaCacheDebrid(int i, const Conferencia *c) {
   pthread_mutex_lock(&verTrava);
-  if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i >= 0 && i < n) {
+  if (nv_perfil_fonte_atual(c->sessao) && listaGeracao == c->geracao && i >= 0 && i < n) {
     lista[i].foraCache = 1;
     lista[i].foraDebrid = 1;
     lista[i].cacheNativo = 0;
@@ -2536,7 +2536,7 @@ static int verificarUma(int i, Conferencia *c) {
   // Copia do que precisa, sob a trava: fora dela `lista[]` pode ser trocada.
   // Lista trocada por baixo: a candidata nao existe mais, e nada adiante dela
   // vale ser conferido — parar aqui e o que nao toca uma URL a toa.
-  if (!nv_perfil_sessao_atual(c->sessao) || listaGeracao != c->geracao || i >= n) {
+  if (!nv_perfil_fonte_atual(c->sessao) || listaGeracao != c->geracao || i >= n) {
     c->abortou = 1;
     pthread_mutex_unlock(&verTrava);
     return 0;
@@ -2567,7 +2567,7 @@ static int verificarUma(int i, Conferencia *c) {
     if (pedidoVODCancelado(c)) return 0;
     if (resolveu) {
       pthread_mutex_lock(&verTrava);
-      if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i < n) {
+      if (nv_perfil_fonte_atual(c->sessao) && listaGeracao == c->geracao && i < n) {
         snprintf(lista[i].url, sizeof lista[i].url, "%s", url);
         lista[i].appResolvido = 1;
         cacheConfirmar(&lista[i]); // o resolvedor cache-only ja confirmou, sem nova consulta
@@ -2617,14 +2617,14 @@ static int verificarUma(int i, Conferencia *c) {
       printf("[fonte] %d nao e video\n", i);
       fflush(stdout);
       pthread_mutex_lock(&verTrava);
-      if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i < n) {
+      if (nv_perfil_fonte_atual(c->sessao) && listaGeracao == c->geracao && i < n) {
         lista[i].naoVideo = 1; atomic_fetch_add(&folhaRevisao, 1);
         scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
       }
       pthread_mutex_unlock(&verTrava);
     } else if (enderecoDeAviso(fim)) {
       printf("[fonte] %d e aviso\n", i);
-    } else if (!nv_perfil_sessao_atual(c->sessao)) { c->abortou = 1;
+    } else if (!nv_perfil_fonte_atual(c->sessao)) { c->abortou = 1;
     } else if (playlistVazia(fim, cab)) {
       printf("[fonte] %d tem playlist vazia (canal fora do ar)\n", i);
     } else {
@@ -2698,12 +2698,12 @@ int stream_fonte_estado(int i) { return fonteEstado(i, -2); }
 static int verificarOuParar(int i, void *u) {
   Conferencia *c = u;
   int ok;
-  if (c->abortou || pedidoVODCancelado(c) || !nv_perfil_sessao_atual(c->sessao)) { c->abortou = 1; return 0; }
+  if (c->abortou || pedidoVODCancelado(c) || !nv_perfil_fonte_atual(c->sessao)) { c->abortou = 1; return 0; }
   int anterior = conferenciaPublicar(i, c->geracao, FA_CONFERINDO);
   ok = verificarUma(i, c);
   // A antecipada pode ter falhado no decoder enquanto esta URL era conferida.
   pthread_mutex_lock(&verTrava);
-  if (!nv_perfil_sessao_atual(c->sessao) || listaGeracao != c->geracao) c->abortou = 1;
+  if (!nv_perfil_fonte_atual(c->sessao) || listaGeracao != c->geracao) c->abortou = 1;
   if (c->abortou || i >= n || incompatOculta(&lista[i]) || excedeDecoder(&lista[i])) ok = 0;
   pthread_mutex_unlock(&verTrava);
   // A candidata que o player ja abriu (fonteantecipa.h): o veredito vai para o
@@ -2713,7 +2713,7 @@ static int verificarOuParar(int i, void *u) {
       ok = 0;
       printf("[fonte] %d ja tinha falhado no player; descartada\n", i);
     }
-    if (nv_perfil_sessao_travar(c->sessao)) {
+    if (nv_perfil_fonte_travar(c->sessao)) {
       fa_concluir(c->rodada, i, ok); nv_perfil_sessao_destravar();
     }
   }
@@ -2729,7 +2729,7 @@ static int verificarOuParar(int i, void *u) {
 // mais um arquivo no painel do debrid por uma fonte que ja se sabe ruim.
 static void falhouUma(int i, void *u) {
   Conferencia *c = u;
-  if (c->abortou || !nv_perfil_sessao_travar(c->sessao)) return;
+  if (c->abortou || !nv_perfil_fonte_travar(c->sessao)) return;
   pthread_mutex_lock(&verTrava);
   if (listaGeracao == c->geracao) stream_automatico_excluir(i);
   pthread_mutex_unlock(&verTrava);
@@ -3484,7 +3484,7 @@ int stream_vod_renovar(const AddonsConsulta *consulta, const char *id, const cha
   return ok;
 }
 int stream_vod_renovada_aplicar(int indice, unsigned geracao, const Stream *fonte, uint64_t sessao) {
-  if (!fonte || !fonte->url[0] || !nv_perfil_sessao_travar(sessao)) return 0;
+  if (!fonte || !fonte->url[0] || !nv_perfil_fonte_travar(sessao)) return 0;
   pthread_mutex_lock(&verTrava);
   int ok = geracao == listaGeracao && indice >= 0 && indice < n;
   // Uma escolha manual durante a resolução da URL tem precedência sobre
@@ -3553,7 +3553,7 @@ uint64_t stream_preparo_config_atual(void) {
     ajustes_cache_seek_mb(), ajustes_fonte_conferir_varias(), ajustes_fonte_tocar_conferindo(),
     ajustes_fonte_idioma_audio(), ajustes_fonte_ocultar(0), ajustes_fonte_ocultar(1), ajustes_fonte_ocultar(2) };
   unsigned versao = fonteregra_versao();
-  uint64_t sessaoPerfil = nv_perfil_sessao_ler();
+  uint64_t sessaoPerfil = nv_perfil_fonte_base();   // renovar o token nao muda a escolha
   uint64_t h = preparoMarca(UINT64_C(14695981039346656037), &cfg, sizeof cfg);
   h = preparoMarca(h, a, sizeof a);
   h = preparoMarca(h, &versao, sizeof versao);
@@ -3575,7 +3575,7 @@ uint64_t stream_preparo_config_atual(void) {
   return h;
 }
 int stream_preparo_contexto_atual(const StreamPreparo *p) {
-  return p && nv_perfil_sessao_atual(p->sessaoPerfil) && p->configuracao == stream_preparo_config_atual();
+  return p && nv_perfil_fonte_atual(p->sessaoPerfil) && p->configuracao == stream_preparo_config_atual();
 }
 void stream_preparo_liberar(StreamPreparo *p) {
   if (!p) return;
@@ -3683,7 +3683,7 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
   if (!p) return NULL;
   p->indiceVencedor = -1;
   p->sessaoPerfil = nv_perfil_sessao_ler();
-  if (!nv_perfil_sessao_atual(p->sessaoPerfil)) goto erro;
+  if (!nv_perfil_fonte_atual(p->sessaoPerfil)) goto erro;
   p->fontes = malloc((size_t)total * sizeof *p->fontes);
   if (!p->fontes) goto erro;
   int resolverNativo = debrid_ativo() || p2p_ativo(), preferidaNormal = -1;
@@ -3781,7 +3781,7 @@ int stream_preparo_resolver(StreamPreparo *p, int (*cancelado)(void *), void *ct
   if (!p || !fonte || !p->politica) return 0;
   debrid_contexto_entrar(&p->debrid);
   for (;;) {
-    if (!nv_perfil_sessao_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) { resultado = -1; break; }
+    if (!nv_perfil_fonte_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) { resultado = -1; break; }
     if (p->teto && fontefalha_tentativas(p->politica) >= p->teto) break;
     FonteFalhaRota r;
     if (fontefalha_proxima(p->politica, p->candidatas, p->nc, 1, &r) != FONTEFALHA_PROXIMA) break;
@@ -3789,7 +3789,7 @@ int stream_preparo_resolver(StreamPreparo *p, int (*cancelado)(void *), void *ct
     char url[NV_MEDIA_URL_MAX] = "", fim[NV_MEDIA_URL_MAX], mime[96] = "";
     long corpo = -1; int fora = 0, ok = 0;
     if (!fontefalha_tentar(p->politica, &p->candidatas[r.candidata], r.servico)) break;
-    if (!nv_perfil_sessao_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) { resultado = -1; break; }
+    if (!nv_perfil_fonte_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) { resultado = -1; break; }
     if (r.servico >= 0) {
       ok = debrid_resolver_servico_cache(r.servico, s->infoHash, s->fileIdx, url, sizeof url, &fora);
       if (!debrid_servico_disponivel(r.servico)) fontefalha_provedor_recusado(p->politica, r.servico);
@@ -3798,7 +3798,7 @@ int stream_preparo_resolver(StreamPreparo *p, int (*cancelado)(void *), void *ct
              !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) && !playlistVazia(fim, s->cabecalhos)) {
       snprintf(url, sizeof url, "%s", fim); ok = 1;
     }
-    if (!nv_perfil_sessao_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) { resultado = -1; break; }
+    if (!nv_perfil_fonte_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) { resultado = -1; break; }
     if (!ok || !url[0] || !fontefalha_url_registrar(p->politica, url)) continue;
     *fonte = *s; snprintf(fonte->url, sizeof fonte->url, "%s", url);
     fonte->conferencia = FA_OK;
@@ -3819,7 +3819,7 @@ int stream_preparo_resolver(StreamPreparo *p, int (*cancelado)(void *), void *ct
 int stream_preparo_renovar(StreamPreparo *p, int indice, int (*cancelado)(void *),
                            void *ctx, Stream *fonte) {
   if (!p || !p->fontes || !fonte || indice < 0 || indice >= p->n ||
-      !nv_perfil_sessao_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) return 0;
+      !nv_perfil_fonte_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) return 0;
   const Stream *s = &p->fontes[indice];
   FonteFiltroDados filtroAtual;
   stream_filtro_dados(s, &filtroAtual);
@@ -3839,7 +3839,7 @@ int stream_preparo_renovar(StreamPreparo *p, int indice, int (*cancelado)(void *
     snprintf(url, sizeof url, "%s", fim); ok = 1;
   }
   debrid_contexto_sair();
-  if (!ok || !url[0] || !nv_perfil_sessao_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) return 0;
+  if (!ok || !url[0] || !nv_perfil_fonte_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) return 0;
   *fonte = *s; snprintf(fonte->url, sizeof fonte->url, "%s", url);
   if (s->infoHash[0]) cacheConfirmarCopia(fonte);
   p->fontes[indice] = *fonte;
@@ -3862,9 +3862,9 @@ FonteFalhaSessao *stream_preparo_tomar_politica(StreamPreparo *p) {
 int stream_falha_aplicar_sessao(int indice, unsigned geracao, int servico,
                               const char *url, uint64_t sessao) {
   int ok = 0;
-  if (!nv_perfil_sessao_travar(sessao)) return 0;
+  if (!nv_perfil_fonte_travar(sessao)) return 0;
   pthread_mutex_lock(&verTrava);
-  if (nv_perfil_sessao_atual(sessao) && geracao == listaGeracao &&
+  if (nv_perfil_fonte_atual(sessao) && geracao == listaGeracao &&
       indice >= 0 && indice < n && url && *url &&
       strlen(url) < sizeof lista[indice].url) {
     memmove(lista[indice].url, url, strlen(url) + 1);
@@ -4148,7 +4148,7 @@ static void iaCongelar(IaFila *ia, const int *fila, int nf, const int *ordem,
   IaQualidade sinal[VER_MAX];
   pthread_mutex_lock(&verTrava);
   if (iaMapaN < 2 || iaGer != geracao || listaGeracao != geracao ||
-      iaSessao != sessao || !nv_perfil_sessao_atual(sessao)) goto fim;
+      !nv_perfil_fonte_mesma(iaSessao, sessao) || !nv_perfil_fonte_atual(sessao)) goto fim;
   ia->geracao = geracao;
   ia->sessao = sessao;
   ia->mapaN = iaMapaN;
@@ -4227,7 +4227,7 @@ static int iaPermutar(const IaFila *ia, const int *fila, int nf, int pin,
 static void iaAplicar(int *fila, int nf, int pin, const IaFila *ia) {
   int rank[FONTEIA_MAX], ord[VER_MAX], copia[VER_MAX];
   if (!ia || nf < 2 || nf > ia->n || ajustes_fonte_primeira() || iaOrdemExplicita() ||
-      !nv_perfil_sessao_atual(ia->sessao) ||
+      !nv_perfil_fonte_atual(ia->sessao) ||
       !fonteia_ordem_pronta(ia->conjunto, ia->mapaN, rank, FONTEIA_MAX)) return;
   pthread_mutex_lock(&verTrava);
   int mesmaLista = listaGeracao == iaGer && iaGer == ia->geracao;
@@ -4388,7 +4388,7 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto, unsigned ger
   res = malloc((size_t)max);
   if (!hs || !l || !res) goto fim;
   pthread_mutex_lock(&verTrava);
-  if (ger != listaGeracao || !nv_perfil_sessao_atual(sessao)) { pthread_mutex_unlock(&verTrava); goto fim; }
+  if (ger != listaGeracao || !nv_perfil_fonte_atual(sessao)) { pthread_mutex_unlock(&verTrava); goto fim; }
   for (int k = 0; k < n && m < max; k++) {
     int i = ORD(k);
     Stream *s = &lista[i];
@@ -4411,12 +4411,12 @@ static void cacheLoteConferir(uint64_t sessao, int max, int soAuto, unsigned ger
   for (int a = 0; a < ns; a++) {
     int qtd = cacheLotePreparar(l, m, servs[a], hs);
     if (!qtd) break;
-    if (ger != stream_lista_geracao() || !nv_perfil_sessao_atual(sessao)) goto fim;
+    if (ger != stream_lista_geracao() || !nv_perfil_fonte_atual(sessao)) goto fim;
     int f = debrid_cache_lote(servs[a], (const char (*)[48])hs, qtd, res, 2500);
     cacheLoteAnotar(l, m, servs[a], res, f);
   }
   pthread_mutex_lock(&verTrava);
-  if (nv_perfil_sessao_atual(sessao) && listaGeracao == ger) {
+  if (nv_perfil_fonte_atual(sessao) && listaGeracao == ger) {
     for (int j = 0; j < m; j++) {
       int i = l[j].indice;
       Stream *s;
@@ -4506,7 +4506,7 @@ static const int *iaPrioridadeCorrida(void *u, int k, int *pinPos) {
   int rank[FONTEIA_MAX];
   if (pinPos) *pinPos = -1;
   if (!cx || !cx->ia || k < 2 || k > FONTEPARALELA_MAX || k > cx->ia->n ||
-      ajustes_fonte_primeira() || iaOrdemExplicita() || !nv_perfil_sessao_atual(cx->ia->sessao) ||
+      ajustes_fonte_primeira() || iaOrdemExplicita() || !nv_perfil_fonte_atual(cx->ia->sessao) ||
       !fonteia_ordem_pronta(cx->ia->conjunto, cx->ia->mapaN, rank, FONTEIA_MAX)) return NULL;
   // A preferida e a já entregue ao player permanecem na frente até servirem
   // ou falharem. Só a cauda de alternativas equivalentes pode mudar.
@@ -4628,7 +4628,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   fontefalha_filtro(&c.filtro);
   Uint32 tVerif = 0;
   tentativas = fonteauto_tentativas(modo, tentativas);
-  if (!nv_perfil_sessao_atual(sessao)) return -1;
+  if (!nv_perfil_fonte_atual(sessao)) return -1;
   c.geracao = stream_lista_geracao();
   // A consulta ao worker de IA sai ANTES da conferencia de cache em lote: o
   // tempo dela e a janela natural em que a resposta chega sem custo — o play
@@ -4644,7 +4644,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     cacheLoteConferir(sessao, 80, 1, c.geracao);
     pthread_mutex_lock(&verTrava);
   }
-  if (c.geracao != listaGeracao || !nv_perfil_sessao_atual(sessao)) {
+  if (c.geracao != listaGeracao || !nv_perfil_fonte_atual(sessao)) {
     pthread_mutex_unlock(&verTrava); return -1;
   }
   total = n;
@@ -4740,7 +4740,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     // Havia fonte, mas as regras de Ajustes nao deixam nenhuma (#202).
     if (livres > 0) {
       pthread_mutex_lock(&verTrava);
-      if (nv_perfil_sessao_atual(c.sessao) && listaGeracao == c.geracao) regraBloqueou = 1;
+      if (nv_perfil_fonte_atual(c.sessao) && listaGeracao == c.geracao) regraBloqueou = 1;
       pthread_mutex_unlock(&verTrava);
       printf("[fonte] auto-play: %d fonte(s), nenhuma passa nas regras (permitidos/regex); abrindo a lista\n", livres);
     }
@@ -4753,11 +4753,11 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   c.rodada = fa_rodada_atual();
   if (ajustes_fonte_tocar_conferindo()) {
     pthread_mutex_lock(&verTrava);
-    if (nv_perfil_sessao_atual(c.sessao) && listaGeracao == c.geracao && fila[0] < n && lista[fila[0]].url[0] &&
+    if (nv_perfil_fonte_atual(c.sessao) && listaGeracao == c.geracao && fila[0] < n && lista[fila[0]].url[0] &&
         !lista[fila[0]].usenet && !soP2P(&lista[fila[0]]))
       c.antecipada = fila[0];
     pthread_mutex_unlock(&verTrava);
-    if (c.antecipada >= 0 && nv_perfil_sessao_travar(c.sessao)) {
+    if (c.antecipada >= 0 && nv_perfil_fonte_travar(c.sessao)) {
       fa_publicar(c.rodada, c.antecipada, c.geracao); nv_perfil_sessao_destravar();
     }
   }
@@ -4772,7 +4772,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   kk = 0;
   if (ajustes_fonte_conferir_varias() && nf >= 2 && modo == FONTEAUTO_MELHOR) {
     pthread_mutex_lock(&verTrava);
-    if (nv_perfil_sessao_atual(c.sessao) && listaGeracao == c.geracao)
+    if (nv_perfil_fonte_atual(c.sessao) && listaGeracao == c.geracao)
       kk = fonteparalela_prefixo(fila, nf, 3, prontaNoDebrid, NULL);
     pthread_mutex_unlock(&verTrava);
   }
@@ -4815,7 +4815,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   } else
   escolhida = iaSerie(fila, nf, verificarOuParar, falhouUma, &c, &tocadas, &ia);
   pthread_mutex_lock(&verTrava);
-  if (c.abortou || !nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao ||
+  if (c.abortou || !nv_perfil_fonte_atual(c.sessao) || listaGeracao != c.geracao ||
       (escolhida >= 0 && (escolhida >= n || excedeDecoder(&lista[escolhida])))) escolhida = -1;
   else if (escolhida >= 0) escolhida = reservarMesmoCorte(&c, &sondas, escolhida);
   pthread_mutex_unlock(&verTrava);
@@ -4952,7 +4952,7 @@ static int verificarTorrentNext(int indice, const Conferencia *c, const Stream *
   conferenciaPublicar(indice, c->geracao, FA_CONFERINDO);
   while (fontefalha_proxima(politica, &unica, 1, 1, &rota) == FONTEFALHA_PROXIMA) {
     int fora = 0;
-    if (!nv_perfil_sessao_atual(c->sessao) || falhaCancelada(c->geracao, NULL, NULL) ||
+    if (!nv_perfil_fonte_atual(c->sessao) || falhaCancelada(c->geracao, NULL, NULL) ||
         rota.servico < 0 || !fontefalha_tentar(politica, &unica, rota.servico)) break;
     if (!debrid_resolver_servico_cache(rota.servico, s->infoHash, s->fileIdx, url, sizeof url, &fora)) {
       if (!debrid_servico_disponivel(rota.servico)) fontefalha_provedor_recusado(politica, rota.servico);
@@ -4966,7 +4966,7 @@ static int verificarTorrentNext(int indice, const Conferencia *c, const Stream *
   // Cada bit exige uma tentativa com negativa explicita. Erro, recusa ou
   // provedor pulado deixam incompleta a mascara dos disponiveis no inicio.
   if (!ok && disponiveis && misses == disponiveis) marcarForaCacheDebrid(indice, c);
-  if (!ok) conferenciaPublicar(indice, c->geracao, nv_perfil_sessao_atual(c->sessao) ? FA_RUIM : FA_NADA);
+  if (!ok) conferenciaPublicar(indice, c->geracao, nv_perfil_fonte_atual(c->sessao) ? FA_RUIM : FA_NADA);
   return ok;
 }
 
@@ -4981,7 +4981,7 @@ int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
   pthread_mutex_lock(&verTrava);
   cfgEscopo = regraCfg();
   c.geracao = listaGeracao;
-  elegivel = nv_perfil_sessao_atual(sessao) && !ordemDoAddon() &&
+  elegivel = nv_perfil_fonte_atual(sessao) && !ordemDoAddon() &&
              indice >= 0 && indice < n &&
              (!temServidor() || ehServidor(&lista[indice])) &&
              fonteregra_no_escopo(&cfgEscopo, ehPlugin(&lista[indice])) &&
@@ -4994,7 +4994,7 @@ int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
   ok = nativa ? verificarTorrentNext(indice, &c, &torrent, &cfg) : verificarOuParar(indice, &c);
   if (!ok) falhouUma(indice, &c);
   pthread_mutex_lock(&verTrava);
-  if (c.abortou || !nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao ||
+  if (c.abortou || !nv_perfil_fonte_atual(c.sessao) || listaGeracao != c.geracao ||
       indice >= n || incompatOculta(&lista[indice]) || excedeDecoder(&lista[indice]))
     ok = 0;
   if (ok && nativa) lista[indice].appResolvido = 1;
@@ -5139,7 +5139,7 @@ static void cancelarConferenciasSemTrava(void) {
   regraBloqueou = 0;
 }
 static int canalCancelado(const CanalConferencia *c) {
-  return __atomic_load_n(&c->cancelar, __ATOMIC_ACQUIRE) || !nv_perfil_sessao_atual(c->sessao);
+  return __atomic_load_n(&c->cancelar, __ATOMIC_ACQUIRE) || !nv_perfil_fonte_atual(c->sessao);
 }
 
 // Acima disto, resposta sem segmento e INCERTA, nao morta (ver fioCanal).
@@ -5220,7 +5220,7 @@ int stream_canal_primeira_viva_sessao(int tentativas, uint64_t sessao) {
   pthread_mutex_init(&c.trava, NULL);
   pthread_mutex_lock(&verTrava);
   c.total = n; c.geracao = listaGeracao;
-  if (c.total < 1 || !nv_perfil_sessao_atual(sessao)) {
+  if (c.total < 1 || !nv_perfil_fonte_atual(sessao)) {
     pthread_mutex_unlock(&verTrava); pthread_mutex_destroy(&c.trava); return -1;
   }
   if (tentativas < 1 || tentativas > c.total) tentativas = c.total;
@@ -5245,7 +5245,7 @@ int stream_canal_primeira_viva_sessao(int tentativas, uint64_t sessao) {
     if (pthread_create(&fios[criados], NULL, fioCanal, &c) == 0) criados++;
   if (!criados) fioCanal(&c);
   for (q = 0; q < criados; q++) pthread_join(fios[q], NULL);
-  int atual = nv_perfil_sessao_travar(sessao);
+  int atual = nv_perfil_fonte_travar(sessao);
   pthread_mutex_lock(&verTrava);
   CanalConferencia **link = &canalConferencias;
   while (*link && *link != &c) link = &(*link)->proxima;
@@ -5286,7 +5286,7 @@ int stream_canal_classe_escolhida(void) {
   return classe;
 }
 static int ordemValidaSemTrava(void) {
-  return canalOrdemN > 0 && canalOrdemGeracao == listaGeracao && nv_perfil_sessao_atual(canalOrdemSessao);
+  return canalOrdemN > 0 && canalOrdemGeracao == listaGeracao && nv_perfil_fonte_atual(canalOrdemSessao);
 }
 int stream_canal_proxima(int atualIdx) {
   int resultado;
@@ -5445,7 +5445,7 @@ int stream_verificar_proxima_vod_pedido(int atualIdx, int tentativas, int *confe
   while (tentativas-- > 0) {
     if (pedidoVODCancelado(&c)) break;
     pthread_mutex_lock(&verTrava);
-    if (!nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao) c.abortou = 1;
+    if (!nv_perfil_fonte_atual(c.sessao) || listaGeracao != c.geracao) c.abortou = 1;
     i = c.abortou ? -1 : proximaVODComFiltro(atualIdx, &c.filtro, curta);
     pthread_mutex_unlock(&verTrava);
     if (i < 0 || pedidoVODCancelado(&c)) break;
@@ -5457,7 +5457,7 @@ int stream_verificar_proxima_vod_pedido(int atualIdx, int tentativas, int *confe
     }
     if (c.abortou || pedidoVODCancelado(&c)) break;
     pthread_mutex_lock(&verTrava);
-    if (!nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao) c.abortou = 1;
+    if (!nv_perfil_fonte_atual(c.sessao) || listaGeracao != c.geracao) c.abortou = 1;
     // Sonda ruim nao prova erro de abertura, nem pode excluir na lista nova.
     if (!c.abortou) stream_automatico_excluir(i);
     pthread_mutex_unlock(&verTrava);
@@ -10663,7 +10663,7 @@ static void canaisEvento(const SDL_Event *e) {
 static void canaisAtualizar(float dt) {
   medirCabecalho();
   const FontesCanais *s=fontescanais_estado();
-  if (!s->ativo || !nv_perfil_sessao_atual(s->perfil)) { aberta=0;fontescanais_limpar(); }
+  if (!s->ativo || !nv_perfil_fonte_atual(s->perfil)) { aberta=0;fontescanais_limpar(); }
   anim=anim_mola(anim,aberta?1:0,dt,NV_MOLA_TELA);
   folhaGeometria();alturaTotal=s->n*(FOLHA_LINHA_H+FOLHA_LINHA_GAP);
   if (foco>=s->n && grupo==1) foco=s->n?s->n-1:0;

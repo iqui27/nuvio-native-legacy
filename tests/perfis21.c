@@ -655,6 +655,12 @@ int main(int argc, char **argv) {
     perfisedit_atualizar(0.016f, 0);
     assert(atomic_load(&pexFiosEmVoo) == 0);
     assert(perfis_sessao_geracao() > sessAntes && perfis_identidade_atual(idAntes));
+    // As fontes pedidas antes da renovacao continuam do mesmo dono.
+    uint64_t baseAntes = perfis_fonte_base();
+    assert(!perfis_sessao_atual(sessAntes) && perfis_fonte_atual(sessAntes));
+    assert(perfis_fonte_atual(perfis_sessao_geracao()) && baseAntes <= sessAntes);
+    assert(!perfis_fonte_atual(baseAntes - 1) && !perfis_fonte_atual(perfis_sessao_geracao() + 1));
+    assert(perfis_fonte_travar(sessAntes)); perfis_sessao_destravar();
     assert(recusas == 1 && pushTentativas == 2 && !strcmp(ultimoPushToken, "test-token-2"));
     assert(aberto && est == PEX_LISTA && !strcmp(perfis_item(0)->nome, "Ana Maria"));
     perfisedit_evento(&back);
@@ -680,6 +686,10 @@ int main(int argc, char **argv) {
     assert(atomic_load(&pexFiosEmVoo) == 0);
     assert(recusas == 1 && pushTentativas == 1 && strcmp(ultimoPushToken, "other-token") != 0);
     assert(!perfis_identidade_atual(idAntes) && !aberto);
+    // Outro dono: nenhuma sessao anterior serve, nem a ja renovada.
+    assert(perfis_fonte_base() > baseAntes && !perfis_fonte_atual(sessAntes));
+    assert(!perfis_fonte_atual(perfis_fonte_base() - 1) && !perfis_fonte_travar(sessAntes));
+    assert(perfis_fonte_atual(perfis_sessao_geracao()));
 
     // C) 401 -> failed renewal (token unchanged) moves modal to PEX_ERRO, Back recovers.
     pthread_mutex_lock(&stubTrava);
