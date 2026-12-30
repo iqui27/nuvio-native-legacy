@@ -5,6 +5,7 @@
 
 // Compile production UI boundaries, counting every draw and sidebar opening.
 #include "juntosui_priv.h"
+#include "teclado.h"
 #define NV_VTELA_W 1920
 #define NV_VTELA_H 1080
 static F10UiCtx f10;
@@ -41,6 +42,7 @@ static void plDesenharResumo(void) { draws++; }
 static void plDesenharCue(void) { draws++; }
 static void plDesenharFalas(void) { draws++; }
 static void plTecladoFolhaDesenhar(void) { draws++; }
+int teclado_folha(void) { return 0; }
 void teclado_desenhar(Uint32 agora) { (void)agora; draws++; }
 #include "juntos_ui_boundary.h"
 
