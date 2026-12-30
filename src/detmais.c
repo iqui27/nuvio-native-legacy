@@ -377,7 +377,7 @@ static void linhasCb(GfxRect fim, GfxRect r, float pc, int animado) {
     }
     // Para onde a linha leva, ou o que vale agora.
     if (acao == DMAIS_ESTILO || acao == DMAIS_EXPLORAR) {
-      const char *val = acao == DMAIS_EXPLORAR ? i18n("Explorar") : ajustes_pagina_corrida() ? i18n("Corrida") : i18n(ajustes_pagina_estilo_nome());
+      const char *val = acao == DMAIS_EXPLORAR ? i18n("Explorar") : i18n(ajustes_pagina_estilo_nome());
       TxtLinha v = txt_linha(estV, val, 255, 255, 255, 255);
       direita -= (float)v.w;
       txt_desenhar_tom(v, direita, l.y + (l.h - v.h) * 0.5f, cr, cg, cb, anim_mistura(0.50f, 0.60f, f) * ra);
