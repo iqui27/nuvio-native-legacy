@@ -1,0 +1,64 @@
+name: NuvioTV
+options:
+  deploymentTarget:
+    tvOS: "17.0"
+  developmentLanguage: pt-BR
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    GENERATE_INFOPLIST_FILE: YES
+    TARGETED_DEVICE_FAMILY: "3"
+targets:
+  NuvioTV:
+    type: application
+    platform: tvOS
+    sources:
+      - Sources
+      - path: Generated/Art
+        type: folder
+        buildPhase: resources
+      - Generated/Localizable.xcstrings
+      - ../deploy/app/fonts/Inter-Regular.ttf
+      - ../deploy/app/fonts/Inter-Medium.ttf
+      - ../deploy/app/fonts/Inter-SemiBold.ttf
+      - ../deploy/app/fonts/Inter-Bold.ttf
+      - ../deploy/app/fonts/LICENSE.txt
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: space.nuvio.legacy.tv
+        SWIFT_OBJC_BRIDGING_HEADER: $(SRCROOT)/../src/nv_tokens.h
+        MARKETING_VERSION: 2.1.0
+        CURRENT_PROJECT_VERSION: 1
+    info:
+      path: Generated/Info.plist
+      properties:
+        CFBundleDisplayName: Nuvio
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIUserInterfaceStyle: Dark
+        UIAppFonts:
+          - Inter-Regular.ttf
+          - Inter-Medium.ttf
+          - Inter-SemiBold.ttf
+          - Inter-Bold.ttf
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+  NuvioTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - UITests
+    dependencies:
+      - target: NuvioTV
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: space.nuvio.legacy.tv.uitests
+        TEST_TARGET_NAME: NuvioTV
+schemes:
+  NuvioTV:
+    build:
+      targets:
+        NuvioTV: all
+    test:
+      targets:
+        - NuvioTVUITests
