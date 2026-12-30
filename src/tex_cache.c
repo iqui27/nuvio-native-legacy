@@ -5279,6 +5279,19 @@ static void medirEnvio(int classe, Uint64 inicio) {
   if (ms > uplPiorMs[classe]) uplPiorMs[classe] = ms;
 }
 
+// LOGO JUNTO DA FAIXA: a arte grande ocupava a chamada sozinha ate publicar, e
+// o logo do foco, ja decodificado, esperava por ela (1080p com piramide:
+// decima chamada). Agora ele sobe na MESMA chamada, depois da faixa, se couber
+// no orcamento de tempo do quadro e em uma faixa de bytes. A arte nao perde
+// chamada nenhuma; sem folga de tempo, fica como antes. O estudo (variante E)
+// trocava parte da faixa pelo logo, o que so fecha a conta com logo minusculo.
+// NUVIO_OPT_OFF=logofura: a arte grande ocupa a fila sozinha.
+static int uplLogoJunto(void) {
+  static int ligado = -1;
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && strstr(e, "logofura")); }
+  return ligado && !pressaoAtiva() && pressaoPlay >= 100 && !pressaoPlayLigada;
+}
+
 static void uplAbortar(void) {
   if (uplTex) glDeleteTextures(1, &uplTex);
   uplTex = 0; uplIdx = -1; uplSup = NULL; uplY = 0; uplNiveis = 0;
@@ -5311,6 +5324,7 @@ int tex_bombear(int max_por_quadro) {
     } }
   Uint64 inicio = SDL_GetPerformanceCounter();
   double freq = (double)SDL_GetPerformanceFrequency();
+  int soLogo = 0;   // a faixa ja subiu: cabe no maximo o logo do foco
   for (int passo = 0; passo < max_por_quadro + nMax + 16; passo++) {
     if (!c3Ativo && trabalhou &&
         (double)(SDL_GetPerformanceCounter() - inicio) * 1000.0 / freq >=
@@ -5319,7 +5333,7 @@ int tex_bombear(int max_por_quadro) {
     if (subiu >= max_por_quadro) break;
 
     // 1. Ha um envio em faixas em curso: a proxima faixa.
-    if (uplIdx >= 0) {
+    if (uplIdx >= 0 && !soLogo) {
       if (trabalhou) break;  // residencia ocupa o quadro sozinha
       Uint64 passoEm = SDL_GetPerformanceCounter();
       int ok, alvo = uplIdx;
@@ -5358,7 +5372,12 @@ int tex_bombear(int max_por_quadro) {
         if (envioFalhou(alvo, uplTex, sup)) { trabalhou = 1; break; }
         uplGlMs += SDL_GetTicks() - em;
         trabalhou = 1;
-        if (uplY < sup->h) { medirEnvio(2, passoEm); break; }
+        if (uplY < sup->h) {
+          medirEnvio(2, passoEm);
+          soLogo = uplLogoJunto();
+          if (soLogo) continue;
+          break;
+        }
         if (sup->userdata && uplComMip && !uplNiveis) { uplNiveis = 1; medirEnvio(2, passoEm); break; }
         // Ultima faixa: a textura esta inteira, publica.
         { GLuint t = uplTex;
@@ -5386,7 +5405,9 @@ int tex_bombear(int max_por_quadro) {
     // Defer queued work if a network/decode worker holds the cache lock.
     if (SDL_TryLockMutex(mtx) != 0) break;
     for (int i = 0; i < nMax; i++)
-      if (!blocked[i] && itens[i].estado == DECODIFICADO && itens[i].sup && itens[i].urgente > nivel) {
+      if (!blocked[i] && itens[i].estado == DECODIFICADO && itens[i].sup && itens[i].urgente > nivel &&
+          (!soLogo || (itens[i].urgente == 2 && quente(&itens[i]) &&
+                       bytesTexturaMip(itens[i].sup->w, itens[i].sup->h, 1) <= NV_TEX_FAIXA_BYTES))) {
         alvo = i; nivel = itens[i].urgente;
         if (nivel >= 2) break;
       }
@@ -5497,7 +5518,7 @@ int tex_bombear(int max_por_quadro) {
     subiu += publicarEnvio(alvo, t, sup, comMip, uploadEm, SDL_GetTicks() - uploadEm, filaWait, uploadPath);
     medirEnvio(classe, passoEm);
     porClasse[classe]++;
-    if (classe == 2) break;
+    if (classe == 2 || soLogo) break;
   }
   return subiu;
 }
