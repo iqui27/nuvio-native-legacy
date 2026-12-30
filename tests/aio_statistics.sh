@@ -6,7 +6,7 @@ server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
 if [ "$(uname -s)" = "Darwin" ]; then
   GC=(-ffunction-sections -fdata-sections -Wl,-dead_strip)
-  EXTRA_L=()
+  EXTRA_L=(-lm)
   SDL_C=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2)
 else
   GC=(-ffunction-sections -fdata-sections -Wl,--gc-sections)

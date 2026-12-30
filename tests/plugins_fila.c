@@ -14,6 +14,7 @@ int plugrede_pedir(const RedePedido *q, RedeResposta *r) { (void)q; memset(r, 0,
 const char *i18n(const char *s) { return s; }
 const char *sessao_usuario(void) { return "test"; }
 int perfis_ativo_addons(void) { return 1; }
+int perfis_sessao_atual(uint64_t g) { return g == 0; }
 const char *desc_chave_tmdb_reserva(void) { return ""; }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
@@ -83,6 +84,9 @@ int main(void) {
   aplicarManifesto(&E, 0, manifest, E.repos[0].r.url);
   resumo = (Resumo){ .valido = 1, .extraIncompleta = 1 };
   assert(addons_busca_incompleta());
+  resumo.sessao = 1;
+  assert(!addons_busca_incompleta() && !addons_motivo_vazio(msg, sizeof msg));
+  resumo.sessao = 0;
   resumo.extraIncompleta = 0;
   assert(!addons_busca_incompleta());
   strcpy(alvoId, "tmdb:603:1:2"); strcpy(alvoTipo, "series");
