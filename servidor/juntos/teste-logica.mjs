@@ -464,3 +464,33 @@ test("titulo trocado a mao (espera): a sala nao comeca sozinha", () => {
   x.l.alarme();
   assert.equal(x.l.s.rel.estado, "lobby");
 });
+
+test("troca manual negocia suporte, confirma pedido e rejeita disputa da mesma sequencia", () => {
+  const x = tres();
+  const s = x.l.snapshot();
+  assert.equal(s.trocaManual, 1);
+  const cmd = { t: "cmd", op: "trocarTitulo", pedido: 7, seqBase: s.seq, ep: "tt2:1:3" };
+  const p = ultimaSala(x.l.mensagem(tv("h"), cmd));
+  assert.equal(p.pedidoTitulo, 7);
+  assert.equal(p.seq, s.seq + 1);
+  assert.equal(p.rel.autor, "h");
+  assert.equal(p.rel.ep, cmd.ep);
+  assert.equal(p.rel.estado, "lobby");
+  assert.ok(!p.rel.auto);
+  assert.ok(!x.l.snapshot().pedidoTitulo);
+  const disputa = x.l.mensagem(tv("r"), { ...cmd, pedido: 8, ep: "tt3" });
+  assert.equal(msgs(disputa, "recusado")[0].pedidoTitulo, 8);
+  x.andar(LIMITES.autoProximoMs + 100);
+  x.l.alarme();
+  assert.equal(x.l.s.rel.estado, "lobby");
+  assert.equal(x.l.s.rel.ep, cmd.ep);
+});
+
+test("troca manual recusa falta de permissao e identidade invalida", () => {
+  const x = tres();
+  x.l.s.controle = "anfitriao";
+  const cmd = { t: "cmd", op: "trocarTitulo", pedido: 9, seqBase: x.l.snapshot().seq, ep: "tt9" };
+  assert.equal(msgs(x.l.mensagem(tv("r"), cmd), "recusado")[0].pedidoTitulo, 9);
+  assert.equal(msgs(x.l.mensagem(tv("h"), { ...cmd, ep: "tt" }), "recusado")[0].pedidoTitulo, 9);
+  assert.equal(x.l.snapshot().seq, cmd.seqBase);
+});

@@ -137,7 +137,7 @@ export class SalaLogica {
     const rel = { ep: r.ep, estado: r.estado, pos0: r.pos0, t0: r.t0, taxa: 1, autor: r.autor, op: r.op };
     if (r.auto) rel.auto = r.auto;
     if (s.espera.quem.length) { rel.esperando = s.espera.quem.slice(); rel.prazo = s.espera.ate; }
-    return { t: "sala", seq: r.seq, s: this.agora(), rel,
+    return { t: "sala", trocaManual: 1, seq: r.seq, s: this.agora(), rel,
       membros: Object.values(s.membros).sort((a, b) => a.ordem - b.ordem).map((m) => this.membroPub(m)),
       controle: s.controle, max: this.max, tvchat: 1,   // esta sala aceita texto digitado na TV
      
@@ -341,8 +341,13 @@ export class SalaLogica {
         break;
       }
       case "cmd": {
-        if (!this.podeCmd(eu, t)) { out.envios.push({ para: dest(cx), msg: { t: "recusado", k: "rapido" } }); break; }
-        this.comando(cx, eu, ehAnf, m, out, t);
+        const manual = m.op === "trocarTitulo";
+        if (!this.podeCmd(eu, t)) out.envios.push({ para: dest(cx), msg: { t: "recusado", k: "rapido" } });
+        else this.comando(cx, eu, ehAnf, m, out, t);
+        // Correlacao efemera, apenas no retrato desta transicao ou na recusa.
+        if (manual && Number.isInteger(m.pedido) && m.pedido > 0 && m.pedido <= 2147483647) {
+          for (const { msg } of out.envios) msg.pedidoTitulo = m.pedido;
+        }
         break;
       }
       case "reacao":
@@ -519,11 +524,19 @@ export class SalaLogica {
     const r = s.rel;
     const op = m.op;
     const soAnf = ["encerrar", "controle", "espera"];
-    const controle = ["play", "pausa", "seek", "proximo", "comecar"];
+    const controle = ["play", "pausa", "seek", "proximo", "trocarTitulo", "comecar"];
     if (!soAnf.includes(op) && !controle.includes(op)) return;
     if (soAnf.includes(op) && !ehAnf) { out.envios.push({ para: dest(cx), msg: { t: "recusado", k: "so_anfitriao" } }); return; }
     if (controle.includes(op) && s.controle === "anfitriao" && !ehAnf) {
       out.envios.push({ para: dest(cx), msg: { t: "recusado", k: "so_anfitriao", anf: s.anf } });
+      return;
+    }
+    // Operacao distinta: mesmo depois de rollback, um servidor antigo
+    // ignora o comando em vez de armar o inicio automatico de "proximo".
+    if (op === "trocarTitulo" && (cx.papel !== "tv" || !eu.on ||
+        m.seqBase !== r.seq || !Number.isInteger(m.pedido) || m.pedido < 1 || m.pedido > 2147483647 ||
+        typeof m.ep !== "string" || !/^tt\d{1,12}(?::\d{1,4}:[1-9]\d{0,4})?$/.test(m.ep) || m.ep === r.ep)) {
+      out.envios.push({ para: dest(cx), msg: { t: "recusado", k: "titulo" } });
       return;
     }
     // 6.8: um comando que nasceu olhando um estado velho nao ressuscita uma
@@ -564,6 +577,7 @@ export class SalaLogica {
         r.delta = Math.round(pos - de);
         break;
       }
+      case "trocarTitulo":
       case "proximo": {
         const ep = txt(m.ep, 64);
         if (!ep || ep === r.ep) return;
@@ -577,7 +591,7 @@ export class SalaLogica {
         this.mudarRel({ ep, estado: "lobby", pos0: 0, t0: t,
           // Titulo trocado a mao (espera): a sala espera o anfitriao. O inicio
           // automatico e so do proximo episodio.
-          auto: m.espera ? 0 : t + LIMITES.autoProximoMs }, autor, "proximo");
+          auto: op === "trocarTitulo" || m.espera ? 0 : t + LIMITES.autoProximoMs }, autor, "proximo");
         break;
       }
       case "encerrar":
