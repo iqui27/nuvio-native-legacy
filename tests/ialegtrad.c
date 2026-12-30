@@ -487,6 +487,36 @@ int main(void) {
     printf("PASS: piloto so aceita ingles\n");
   }
 
+  // ---- progresso: o denominador so conta fala traduzivel -------------------
+  zerar();
+  ialegenda_definir_consentimento(1);
+  {
+    char parcial[4000];
+    size_t o = 0;
+    // 2 cues muito antes do ponto de entrada (nunca entram na janela)
+    o += (size_t)snprintf(parcial + o, sizeof parcial - o,
+        "1\n00:00:10,000 --> 00:00:18,000\nHello world early A\n\n"
+        "2\n00:00:20,000 --> 00:00:28,000\nHello world early B\n\n");
+    // 3 validos a partir de 500 s
+    for (int i = 0; i < 3; i++) {
+      int ini = 500 + i * 10, fim = ini + 8;
+      o += (size_t)snprintf(parcial + o, sizeof parcial - o,
+          "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nHello world mid %d\n\n",
+          i + 3, ini / 60, ini % 60, fim / 60, fim % 60, i);
+    }
+    // 1 invalido (endereco) dentro do trecho
+    o += (size_t)snprintf(parcial + o, sizeof parcial - o,
+        "6\n00:09:10,000 --> 00:09:18,000\nvisite http://example.com agora\n\n");
+    ialegtrad_alimentar(parcial, "eng", 600.0);
+    reproduzir(500, 556, 1.0);
+    IaLegTradStats st; ialegtrad_stats(&st);
+    assert(st.cuesTotal == 3);
+    assert(st.cuesTraduzidos == 3);
+    printf("PASS: denominador do progresso alcanca 100%% (%d/%d)\n",
+           st.cuesTraduzidos, st.cuesTotal);
+    ialegtrad_encerrar();
+  }
+
   provarByok();
 
   printf("ialegtrad: ok\n");
