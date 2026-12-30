@@ -84,6 +84,8 @@ void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a) {
 void f10_streams_sala_retornar_foco(void) {}
 void juntosui_desenhar_relogio(float x, float y, float a) { (void)x; (void)y; (void)a; }
 #endif
+static int salaCobreTela;
+int juntosui_cobre_tela(void) { return salaCobreTela; }
 #undef streamfit_agora_ms
 
 // ---- Minimal subsystem stubs for headless streams.c ------------------------
@@ -476,6 +478,12 @@ static void test_f07_modo_sala_isolation_and_server_note(void) {
   stream_folha_abrir();
   stream_folha_atualizar(0.016f, 1000);
   assert(modoSalaF10() == 1 && folhaSala > 0.0f);
+  // Na sala o player pode carregar por baixo da folha de fontes.
+  assert(!folhaNaSala());
+  salaCobreTela = 1;
+  assert(folhaNaSala() && !modoFolhaVod());
+  salaCobreTela = 0;
+  assert(!folhaNaSala());
 
   anim = 1.0f; folhaEntrada = 1.0f;
   resetDrawLogs();

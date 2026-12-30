@@ -2,6 +2,7 @@
 """Copy/relink the complete non-system dylib closure before signing an app."""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -66,6 +67,8 @@ def metadata(graph):
     minimum = (11, 0)
     for path in graph:
         current = set(run('lipo', '-archs', str(path)).split())
+        if os.environ.get('NUVIO_MAC_REQUIRE_ARM64') == '1' and 'arm64' not in current:
+            raise RuntimeError(f'Apple Silicon requires arm64 in {path}')
         arches = current if arches is None else arches & current
         commands = run('otool', '-l', str(path))
         versions = re.findall(r'cmd LC_BUILD_VERSION\s+cmdsize \d+\s+platform \d+\s+minos (\d+\.\d+(?:\.\d+)?)', commands)
