@@ -3,10 +3,12 @@ package space.nuvio.nativelegacy
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceException
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import java.io.IOException
@@ -66,25 +68,58 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
     private var destino: URL? = null
     private var tamanho = -1L
     private var desde = 0L
+    private var versao = 0L
 
-    @Synchronized fun buscar(orig: String): URL? =
-        if (orig == original && agora() - desde < VALIDADE_MS) destino else null
+    // Um seek e a leitura anterior podem renovar a mesma URL em paralelo.
+    // Copie destino e tamanho sob a mesma trava e nao a segure durante o HTTP.
+    internal class Consulta(val destino: URL?, val tamanho: Long, val versao: Long)
+
+    @Synchronized internal fun consultar(orig: String): Consulta =
+        if (orig == original && agora() - desde in 0L until VALIDADE_MS)
+            Consulta(destino, tamanho, versao)
+        else Consulta(null, -1L, versao)
+
+    fun buscar(orig: String): URL? = consultar(orig).destino
 
     // Tamanho do arquivo que o destino guardado serviu (-1 = desconhecido).
     // Uma resposta "OK" do destino com OUTRO tamanho nao e este arquivo: um
     // CDN vencido pode responder 200 com um clipe de erro em vez de 403.
-    @Synchronized fun tamanhoDe(orig: String): Long = if (orig == original) tamanho else -1L
+    fun tamanhoDe(orig: String): Long = consultar(orig).tamanho
 
     // So guarda um redirecionamento de verdade (host diferente).
     @Synchronized fun lembrar(orig: String, fim: URL, total: Long = -1L) {
         val o = try { URL(orig) } catch (_: java.net.MalformedURLException) { return }
         if (fim.host.isNullOrEmpty() || fim.host.equals(o.host, true)) return
-        if (orig == original && fim == destino && (total <= 0 || total == tamanho)) return
+        if (orig == original && fim.toExternalForm() == destino?.toExternalForm() &&
+            (total <= 0 || total == tamanho) && agora() - desde in 0L until VALIDADE_MS) return
         original = orig; destino = fim; tamanho = if (total > 0) total else -1L; desde = agora()
+        versao++
+    }
+
+    // Recusa do CDN invalida o endereco, nao o tamanho ja lido do arquivo.
+    // Uma resposta atrasada nao pode invalidar nem substituir uma renovacao.
+    @Synchronized internal fun invalidar(orig: String, consulta: Consulta): Long {
+        if (orig != original || versao != consulta.versao) return consulta.versao
+        destino = null
+        return ++versao
     }
 
     @Synchronized fun esquecer(orig: String) {
-        if (orig == original) { original = null; destino = null }
+        if (orig != original) return
+        original = null
+        destino = null
+        tamanho = -1L
+        versao++
+    }
+
+    @Synchronized internal fun confirmar(orig: String, fim: URL, total: Long, anterior: Long) {
+        if (versao == anterior) {
+            lembrar(orig, fim, total)
+        } else {
+            val atualizado = consultar(orig).tamanho
+            if (atualizado > 0 && total != atualizado)
+                throw IOException("arquivo mudou: total=$total esperado=$atualizado")
+        }
     }
 }
 
@@ -381,7 +416,8 @@ class ParaleloDataSource(
     // ConnectException escapava daqui e encerrava a fonte, embora os pedacos
     // posteriores aparentassem ter TENTATIVAS. Mantem o retry no Loader (nao no
     // fio do player) e curto o bastante para nao esconder uma rota morta.
-    internal fun conectarComRetry(u: URL, ini: Long, ultimo: Long, atrasoPrimeiraMs: Long = -1L): HttpURLConnection {
+    internal fun conectarComRetry(u: URL, ini: Long, ultimo: Long, atrasoPrimeiraMs: Long = -1L,
+                                  tamanhoEsperado: Long = -1L): HttpURLConnection {
         var erro: IOException? = null
         repeat(TENTATIVAS) { tentativa ->
             try {
@@ -389,8 +425,9 @@ class ParaleloDataSource(
                 val code = c.responseCode
                 // Um destino novo que serve outra faixa consome uma tentativa
                 // normal do link original, sem iniciar outro ciclo de retries.
-                if (code == 206 && !u.host.equals(c.url.host, true))
-                    tamanhoDoDestino(c, ini, ultimo)
+                if ((code == 206 && !u.host.equals(c.url.host, true)) ||
+                    (tamanhoEsperado > 0 && code in 200..299))
+                    tamanhoDoDestino(c, ini, ultimo, tamanhoEsperado)
                 if (code !in HTTP_TRANSITORIO || tentativa + 1 >= TENTATIVAS) return c
                 // 5xx do resolvedor: devolve a conexao e tenta de novo; na
                 // ultima tentativa o codigo segue para quem chamou decidir.
@@ -415,42 +452,46 @@ class ParaleloDataSource(
 
     // Abertura pelo destino ja conhecido do link do addon; recusa ou queda
     // volta ao link do addon com o retry normal, e o destino novo fica guardado.
-    private fun abrirSonda(original: URL, ini: Long, ultimo: Long): HttpURLConnection {
+    private fun abrirSonda(original: URL, ini: Long, ultimo: Long,
+                           consulta: DestinosAddon.Consulta?): HttpURLConnection {
         val chave = original.toString()
-        val guardado = destinos?.buscar(chave)
-        if (guardado != null) {
+        val guardado = consulta?.destino
+        val esperado = consulta?.tamanho ?: -1L
+        var versao = consulta?.versao ?: -1L
+        if (consulta != null && guardado != null) {
+            var c: HttpURLConnection? = null
             try {
-                val c = conectar(guardado, ini, ultimo)
-                val esperado = destinos?.tamanhoDe(chave) ?: -1L
-                val visto = tamanhoDoDestino(c, ini, ultimo)
-                if ((c.responseCode == 200 || c.responseCode == 206 && visto > 0) &&
-                    (esperado <= 0 || visto == esperado)) {
+                c = conectar(guardado, ini, ultimo)
+                val visto = tamanhoDoDestino(c, ini, ultimo, esperado)
+                if (c.responseCode == 200 || c.responseCode == 206 && visto > 0) {
+                    destinos?.confirmar(chave, c.url, visto, versao)
                     Log.i(TAG, "destino guardado: ${guardado.host} direto, sem passar por ${original.host}")
                     return c
                 }
-                if (c.responseCode in 200..299)
-                    Log.i(TAG, "destino guardado serviu outro arquivo ($visto bytes, esperado $esperado); de volta a ${original.host}")
-                else Log.i(TAG, "destino guardado recusou (HTTP ${c.responseCode}); de volta a ${original.host}")
+                Log.i(TAG, "destino guardado recusou (HTTP ${c.responseCode}); de volta a ${original.host}")
                 desconectar(c)
             } catch (e: IOException) {
+                desconectar(c)
                 if (foiCancelado(e)) throw cancelado(e)
                 Log.i(TAG, "destino guardado falhou (${e.javaClass.simpleName}); de volta a ${original.host}")
             }
-            destinos?.esquecer(chave)
+            versao = destinos?.invalidar(chave, consulta) ?: -1L
         }
-        val c = conectarComRetry(original, ini, ultimo, 0L)
+        val c = conectarComRetry(original, ini, ultimo, 0L, esperado)
         // Nao memorizar um 206 de tamanho desconhecido. Ele continua elegivel
         // para a conexao unica, mas nao confirma a identidade do arquivo.
         if (c.responseCode == 200 || c.responseCode == 206 && totalDe(c) > 0)
-            destinos?.lembrar(chave, c.url, totalDe(c))
+            destinos?.confirmar(chave, c.url, totalDe(c), versao)
         return c
     }
 
     // Um CDN vencido pode manter o tamanho total e ignorar o offset.
     // Libera a vaga antes de voltar ao link do addon, inclusive sem backoff.
-    private fun tamanhoDoDestino(c: HttpURLConnection, ini: Long, ultimo: Long): Long {
+    private fun tamanhoDoDestino(c: HttpURLConnection, ini: Long, ultimo: Long, esperado: Long): Long {
         try {
             val tamanho = totalDe(c)
+            if (esperado > 0 && c.responseCode in 200..299 && tamanho != esperado)
+                throw IOException("Content-Range invalido: total=$tamanho esperado=$esperado")
             if (c.responseCode == 206 && tamanho > 0) fimDaFaixa(c, ini, ultimo, tamanho)
             return tamanho
         } catch (e: IOException) {
@@ -486,10 +527,17 @@ class ParaleloDataSource(
     // a sonda. Nunca montar um arquivo com bytes de outro offset.
     private fun fimDaFaixa(c: HttpURLConnection, ini: Long, ultimo: Long, tamanho: Long): Long {
         val campos = FAIXA.matchEntire(c.getHeaderField("Content-Range")?.trim().orEmpty())?.groupValues
+        val inicio = campos?.get(1)?.toLongOrNull()
         val ate = campos?.get(2)?.toLongOrNull()
-        if (ate == null || campos[1].toLongOrNull() != ini || campos[3].toLongOrNull() != tamanho ||
-            ate < ini || ate >= tamanho || (ultimo >= 0 && ate > ultimo))
-            throw IOException("Content-Range invalido para $ini-$ultimo")
+        val informado = campos?.get(3)?.toLongOrNull()
+        if (inicio == null || ate == null || informado == null)
+            throw IOException("Content-Range invalido para $ini-$ultimo: sintaxe")
+        if (inicio != ini)
+            throw IOException("Content-Range invalido para $ini-$ultimo: inicio=$inicio")
+        if (informado != tamanho)
+            throw IOException("Content-Range invalido para $ini-$ultimo: total=$informado esperado=$tamanho")
+        if (ate < ini || ate >= tamanho || (ultimo >= 0 && ate > ultimo))
+            throw IOException("Content-Range invalido para $ini-$ultimo: fim=$ate total=$tamanho")
         return ate + 1
     }
 
@@ -527,30 +575,38 @@ class ParaleloDataSource(
         total = C.LENGTH_UNSET.toLong()
         pedacoAtual = pedaco
         val pedido = dataSpec.length
-        if (pedido > Long.MAX_VALUE - pos) throw IOException("janela de leitura invalida")
-        if (pedido == 0L) {
-            // Janela vazia (DataSpec de 0 byte): abre vazio, sem pedir um Range
-            // invalido (ultimo < primeiro) e sem gastar conexao.
+        val chave = dataSpec.uri.toString()
+        val consulta = destinos?.consultar(chave)
+        val conhecido = consulta?.tamanho ?: -1L
+        if (conhecido > 0 && pos > conhecido)
+            throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+        if (pedido == 0L || pos == conhecido) {
+            // Abertura exatamente no EOF e valida, sem Range invertido nem HTTP.
             aberto = true
             transferStarted(dataSpec)
-            return 0L
+            return pedido.coerceAtLeast(0)
         }
+        if (pedido > Long.MAX_VALUE - pos) throw IOException("janela de leitura invalida")
         // A sonda cabe no que foi pedido, mas nunca passa de PRIMEIRO: um
         // buraco do cache maior que a janela (seek para tras sobre regiao
         // sem cache) entraria inteiro num ByteArray so, na thread de quem
         // chamou, antes do pool existir.
-        val primeiroUltimo = if (singleConnection) {
-            if (pedido == C.LENGTH_UNSET.toLong()) -1L else pos + pedido - 1
-        } else pos + (if (pedido != C.LENGTH_UNSET.toLong()) minOf(pedido, PRIMEIRO.toLong()) else PRIMEIRO.toLong()) - 1
+        // Alguns CDNs ecoam no Content-Range o fim solicitado mesmo alem do
+        // EOF. Limite a faixa ANTES da primeira conexao e de qualquer renovacao.
+        val tamanhoPrimeiro = if (singleConnection) pedido
+            else if (pedido < 0) PRIMEIRO.toLong() else minOf(pedido, PRIMEIRO.toLong())
+        val primeiroUltimo = when {
+            conhecido > 0 && (tamanhoPrimeiro < 0 || tamanhoPrimeiro >= conhecido - pos) -> conhecido - 1
+            tamanhoPrimeiro < 0 -> -1L
+            else -> pos + minOf(tamanhoPrimeiro - 1, Long.MAX_VALUE - pos)
+        }
         // Primeiro pedaco pela URL original: segue os redirecionamentos do debrid
         // uma vez so; os pedacos seguintes vao direto ao endereco final. Uma
         // abertura seguinte da mesma sessao ja comeca no destino (DestinosAddon).
-        val c = abrirSonda(URL(dataSpec.uri.toString()), pos, primeiroUltimo)
+        val c = abrirSonda(URL(chave), pos, primeiroUltimo, consulta)
         val code = c.responseCode
-        if (code == 206) {
-            val cr = c.getHeaderField("Content-Range") ?: ""
-            total = cr.substringAfter('/', "").trim().toLongOrNull() ?: C.LENGTH_UNSET.toLong()
-        }
+        if (code == 206) total = totalDe(c)
+        else if (code == 200 && conhecido > 0) total = conhecido
         val fimSonda = if (code == 206 && total > 0)
             fimDaFaixa(c, pos, primeiroUltimo, total) else -1L
         if(AudioFeedDiagnostics.enabled) {
@@ -567,6 +623,9 @@ class ParaleloDataSource(
             total > 0 -> total - pos
             else -> C.LENGTH_UNSET.toLong()
         }
+        // Media3 pede o comprimento do DataSpec no retorno de open(), mas
+        // read() so pode entregar ate o fim real do recurso.
+        val comprimento = if (pedido >= 0) pedido else janela
         val paralelo = !singleConnection && code == 206 && total > 0 && janela > pedaco.toLong() * 2
         // FIM DO ARQUIVO: o indice do MKV (Cues) e o moov do MP4 ficam nos
         // ultimos MB, e o Media3 vai ate la ANTES do primeiro quadro. Pela
@@ -592,8 +651,8 @@ class ParaleloDataSource(
                     // A sonda acabou de resolver o destino: reabre nele.
                     val alvo = c.url
                     desconectar(c)
-                    conectarComRetry(alvo, pos,
-                        if (pedido == C.LENGTH_UNSET.toLong()) -1 else pos + pedido - 1)
+                    conectarComRetry(alvo, pos, if (janela < 0) -1 else pos + janela - 1,
+                        tamanhoEsperado = total)
                 } else c
                 unicaCon = uc
                 if (uc !== c && uc.responseCode == 206 && total > 0 &&
@@ -625,10 +684,9 @@ class ParaleloDataSource(
                 // O cache pode pedir um buraco de poucos bytes no meio do
                 // arquivo. Mesmo um 200 depois de uma sonda 206 tem de terminar
                 // ali, sem avancar sobre a proxima faixa ja armazenada.
-                val len = if (pedido != C.LENGTH_UNSET.toLong()) pedido else janela
-                fim = if (len < 0) C.LENGTH_UNSET.toLong() else pos + len
+                fim = if (janela < 0) C.LENGTH_UNSET.toLong() else pos + janela
                 iniciar(dataSpec, unicaOrigem)
-                return len
+                return comprimento
             }
             val msg = c.responseMessage
             val hdr = c.headerFields
@@ -653,7 +711,7 @@ class ParaleloDataSource(
             unicaOrigem = PassivoMedidor.origemDe(c.url)
             iniciar(dataSpec, unicaOrigem)
             Log.i(TAG, "paralelo: $capacidade conexoes, pedaco ${pedaco shr 20} MB, ${(fim - pos) shr 20} MB a partir de $pos")
-            return fim - pos
+            return comprimento
         }
         // No fim do arquivo a sonda le so a sua parte (o pedido dela ja foi ate
         // PRIMEIRO; o resto daquela resposta e descartado ao desconectar).
@@ -673,7 +731,7 @@ class ParaleloDataSource(
         buf = primeiro
         iniciar(dataSpec, PassivoMedidor.origemDe(c.url))
         Log.i(TAG, "paralelo no fim do arquivo: ${fim - pos} bytes, pedaco ${pedacoAtual shr 10} KB a partir de $pos")
-        return fim - pos
+        return comprimento
     }
 
     // `limite` >= 0: para ali (o resto da resposta fica para quem desconectar).
