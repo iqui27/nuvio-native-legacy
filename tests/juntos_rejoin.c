@@ -40,6 +40,7 @@ static int plUsaIlha(void) { return 0; }
 static void plDesenharResumo(void) { draws++; }
 static void plDesenharCue(void) { draws++; }
 static void plDesenharFalas(void) { draws++; }
+static void plTecladoFolhaDesenhar(void) { draws++; }
 void teclado_desenhar(Uint32 agora) { (void)agora; draws++; }
 #include "juntos_ui_boundary.h"
 

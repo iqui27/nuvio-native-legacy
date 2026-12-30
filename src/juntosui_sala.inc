@@ -750,13 +750,13 @@ static int f10s_ajustes_build_items(const F10UiCtx *ctx, F10FocusItem *items) {
     F10_ACT_ENTRAR_CODIGO,
     F10_ACT_ARTE_FUNDO
   };
-  int i, vid = f10s_vidro(ctx);
+  int i, vid = f10s_vidro(ctx), host = juntos_sou_anfitriao();
   for (i = 0; i < 6; i++) {
     memset(&items[i], 0, sizeof items[i]);
     items[i].kind = F10_FK_ACTION;
     items[i].action_id = IDS[i];
-    /* Arte so pode ser desligada em Solido (no Vidro fica ligada e somente leitura). */
-    items[i].enabled = (i == 5 && vid) ? 0 : 1;
+    /* Arte so pode ser desligada em Solido; espera/controle sao do anfitriao. */
+    items[i].enabled = (i == 5 && vid) || ((i == 2 || i == 3) && !host) ? 0 : 1;
     items[i].destructive = 0;
   }
   return 6;

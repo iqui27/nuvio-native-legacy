@@ -17,29 +17,41 @@ static void fsIr(int pag, int foco) {
 }
 static int fsItens(const JsMotor *m) {
   (void)m;
-  if (fsPag == FS_AJUSTES) return 5;
+  if (fsPag == FS_AJUSTES) {
+    F10FocusItem it[6];
+    return f10s_ajustes_build_items(&f10, it);
+  }
   return fsPag == FS_ESPERA ? 3 : 2;
+}
+static int fsHabilitado(int i) {
+  F10FocusItem it[6];
+  int n;
+  if (fsPag != FS_AJUSTES) return 1;
+  n = f10s_ajustes_build_items(&f10, it);
+  return i >= 0 && i < n && it[i].enabled;
 }
 static void fsVoltar(void) { fsIr(FS_AJUSTES, fsFocoAj); }
 static void fsOk(void) {
   const JsMotor *m = juntos_motor();
   if (!m) return;
   if (fsPag == FS_AJUSTES) {
-    static const int IDS[5] = { F10_ACT_ESCOLHER_TITULO, F10_ACT_ESCOLHER_FONTE, F10_ACT_ESPERA_CHEGADA, F10_ACT_CONTROLE, F10_ACT_ENTRAR_CODIGO };
+    F10FocusItem it[6];
+    int n = f10s_ajustes_build_items(&f10, it);
+    int act;
+    if (fsFoco < 0 || fsFoco >= n || !it[fsFoco].enabled) return;
+    act = it[fsFoco].action_id;
     fsFocoAj = fsFoco;
-    if (IDS[fsFoco] == F10_ACT_ESPERA_CHEGADA) fsIr(FS_ESPERA, m->sala.espera == 10 ? 0 : m->sala.espera == 60 ? 2 : 1);
-    else if (IDS[fsFoco] == F10_ACT_CONTROLE) fsIr(FS_CONTROLE, m->sala.controleAnf ? 1 : 0);
+    if (act == F10_ACT_ESPERA_CHEGADA) fsIr(FS_ESPERA, m->sala.espera == 10 ? 0 : m->sala.espera == 60 ? 2 : 1);
+    else if (act == F10_ACT_CONTROLE) fsIr(FS_CONTROLE, m->sala.controleAnf ? 1 : 0);
     else {
-      F10FocusItem it[6];
-      int n = f10s_ajustes_build_items(&f10, it);
       f10_focus_capture(&f10.focoAjustes, it, n, fsFoco);
       f10s_executar_ajustes_ok(&f10, m, f10AgoraMs());
       if (f10.pediuEscolherFilme) f10.escolhendoFilme = 1;
     }
   } else {
-    if (fsPag == FS_ESPERA) juntos_definir_espera(FS_SEG[fsFoco]);
-    else juntos_controle_anfitriao(fsFoco == 1);
-    fsVoltaEm = agoraUlt ? agoraUlt : 1;
+    int r = fsPag == FS_ESPERA ? juntos_definir_espera(FS_SEG[fsFoco])
+                               : juntos_controle_anfitriao(fsFoco == 1);
+    if (r == 1) fsVoltaEm = agoraUlt ? agoraUlt : 1;
   }
 }
 // 1 = a tecla foi da folha. Voltar na primeira pagina fica com a sala (fecha).
@@ -53,14 +65,16 @@ static int fsTecla(const SDL_Event *e, SDL_Keycode k, int voltar, int ok) {
   if (e->type != SDL_KEYDOWN) return 1;
   int d = vert ? (k == SDLK_DOWN) - (k == SDLK_UP) : (k == SDLK_RIGHT) - (k == SDLK_LEFT);
   if (d) {
-    if (fsFoco + d >= 0 && fsFoco + d < n) fsFoco += d; else movfoco_borda(&fsMov, d);
+    int alvo = fsFoco + d;
+    while (alvo >= 0 && alvo < n && !fsHabilitado(alvo)) alvo += d;
+    if (alvo >= 0 && alvo < n) fsFoco = alvo; else movfoco_borda(&fsMov, d);
   } else if (ok && !e->key.repeat) fsOk();
   return 1;
 }
-static void fsPont(int i, int b) { (void)b; if (fsAberta()) fsFoco = i; }
-static void fsPontOk(int i, int b) { (void)b; if (fsAberta()) { fsFoco = i; fsOk(); } }
+static void fsPont(int i, int b) { (void)b; if (fsAberta() && fsHabilitado(i)) fsFoco = i; }
+static void fsPontOk(int i, int b) { (void)b; if (fsAberta() && fsHabilitado(i)) { fsFoco = i; fsOk(); } }
 static float fsAltura(const JsMotor *m) {
-  return fsPag == FS_AJUSTES ? 76 + 5 * 64.0f + 20 : fsPag == FS_ESPERA ? 488 : 384;
+  return fsPag == FS_AJUSTES ? 76 + fsItens(m) * 64.0f + 20 : fsPag == FS_ESPERA ? 488 : 384;
 }
 static void fsPasso(float dt) {
   const int aberta = fsAberta();
@@ -76,19 +90,22 @@ static void fsPasso(float dt) {
   if (fsVoltaEm && plSeg(fsVoltaEm) > (fsPag == FS_CONTROLE ? 0.75f : 0.55f)) fsVoltar();
 }
 // Linha da folha: em foco fica branca, com a letra escura.
-static void fsLinha(GfxRect r, int i, const char *icone, const char *rot, const char *val, float a) {
+static void fsLinha(GfxRect r, int i, const char *icone, const char *rot, const char *val,
+                    int interruptor, int ligado, int desab, float a) {
   const float f = anim_clamp(fsMov.x[i], 0, 1);
   const unsigned tinta = f > 0.5f ? NV_C_GLASS_BG : NV_C_GLASS_FG;
-  GfxTransforma ant = movfoco_ini(r, movfoco_pose_faixa(&fsMov, i, 1.0f, 0, 5));
-  float vw = val && val[0] ? fminf(txt_largura(TXT_PAPEL_BODY, val), 270) : 0;
+  GfxTransforma ant = movfoco_ini(r, movfoco_pose_faixa(&fsMov, i, 1.0f, 0, fsItens(juntos_motor()) - 1));
+  float vw = interruptor ? 96.0f : val && val[0] ? fminf(txt_largura(TXT_PAPEL_BODY, val), 270) : 0;
+  const float conteudoA = desab ? a * 0.52f : a;
   if (f > 0.01f) {
     gfx_sombra_caixa(r, 18, 0, 8, 22, movfoco_cor(0, 0, 0, 0.40f * f * a));
     movfoco_volume_raio(r, 18, 0.975f, 0.98f, 0.985f, plSeg(fsEm), f * a);
   }
   { float cr, cg, cb, ca; unpackTok(tinta, &cr, &cg, &cb, &ca);
-    movfoco_icone((GfxRect){ r.x + 16, r.y + (r.h - 24) * 0.5f, 24, 24 }, icone, cr, cg, cb, a, fsMov.k[i], 0); }
-  textoTok(TXT_PAPEL_BODY_L_STRONG, rot, r.x + 54, r.y + (r.h - 28) * 0.5f, tinta, a, r.w - 80 - vw);
-  if (vw > 0) textoTok(TXT_PAPEL_BODY, val, r.x + r.w - 16 - vw, r.y + (r.h - 24) * 0.5f, tinta, a * 0.68f, 270);
+    movfoco_icone((GfxRect){ r.x + 16, r.y + (r.h - 24) * 0.5f, 24, 24 }, icone, cr, cg, cb, conteudoA, fsMov.k[i], 0); }
+  textoTok(TXT_PAPEL_BODY_L_STRONG, rot, r.x + 54, r.y + (r.h - 28) * 0.5f, tinta, conteudoA, r.w - 80 - vw);
+  if (interruptor) f10s_desenhar_switch(r.x + r.w - 80.0f, r.y + 12.0f, ligado, f10s_vidro(&f10), f, desab, a);
+  else if (vw > 0) textoTok(TXT_PAPEL_BODY, val, r.x + r.w - 16 - vw, r.y + (r.h - 24) * 0.5f, tinta, conteudoA * 0.68f, 270);
   movfoco_fim(ant);
 }
 #define FS_ITEM(i_, cy_) PL_ITEM(plForma(plSeg(fsEm) - 0.09f - (i_) * 0.045f, 15, 1) * fsA, 1552, (cy_))
@@ -111,9 +128,11 @@ static void fsDesenhar(void) {
   cl = gfx_recorte_dentro(x, 31, fsW, fsH);
   if (fsA > 0.02f) plRolo(&titulo, tit[fsPag], TXT_PAPEL_TITLE, bx, 46, 0, NV_C_GLASS_FG, fsA, 400);
   if (fsPag == FS_AJUSTES) {
-    static const char *const IC[5] = { "aj_film", "aj_layers", "aj_timer", "aj_lock", "aj_users" };
+    static const char *const IC[6] = { "aj_film", "aj_layers", "aj_timer", "aj_lock", "aj_users", "aj_image" };
     const JsMembro *eu = jsm_membro(m, m->eu);
-    const char *rot[5], *val[5];
+    const char *rot[6], *val[6];
+    F10FocusItem itens[6];
+    const int vid = f10s_vidro(&f10), n = f10s_ajustes_build_items(&f10, itens);
     char vt[220], vf[80], ve[24];
     int t = 0, e = 0;
     const char *sep = strchr(m->sala.ep, ':');
@@ -122,12 +141,12 @@ static void fsDesenhar(void) {
     if (stream_atual() >= 0 && stream_item(stream_atual())) stream_qualidade_texto(stream_item(stream_atual()), vf, sizeof vf);
     else snprintf(vf, sizeof vf, "%s", eu && eu->altura > 0 ? "" : i18n("Procurando…"));
     snprintf(ve, sizeof ve, i18n("%d s"), m->sala.espera > 0 ? m->sala.espera : 20);
-    rot[0] = i18n("Escolher título"); rot[1] = i18n("Fontes"); rot[2] = i18n("Espera por quem chega"); rot[3] = i18n("Controle"); rot[4] = i18n("Entrar com código");
-    val[0] = vt; val[1] = vf; val[2] = ve; val[3] = m->sala.controleAnf ? i18n("Só eu") : i18n("Todos"); val[4] = "";
-    for (i = 0; i < 5; i++) {
+    rot[0] = i18n("Escolher título"); rot[1] = i18n("Fontes"); rot[2] = i18n("Espera por quem chega"); rot[3] = i18n("Controle"); rot[4] = i18n("Entrar com código"); rot[5] = i18n("Arte do título no fundo");
+    val[0] = vt; val[1] = vf; val[2] = ve; val[3] = m->sala.controleAnf ? i18n("Só eu") : i18n("Todos"); val[4] = ""; val[5] = "";
+    for (i = 0; i < n; i++) {
       GfxRect r = { bx, 107 + i * 64.0f, 576, 60 };
-      FS_ITEM(i, r.y + 30) fsLinha(r, i, IC[i], rot[i], val[i], a * fsA);
-      if (fsAberta()) ponteiro_alvo(r.x, r.y, r.w, r.h, fsPont, fsPontOk, i, 0);
+      FS_ITEM(i, r.y + 30) fsLinha(r, i, IC[i], rot[i], val[i], i == 5, vid ? 1 : f10.arteFundoSolido, !itens[i].enabled, a * fsA);
+      if (fsAberta() && fsHabilitado(i)) ponteiro_alvo(r.x, r.y, r.w, r.h, fsPont, fsPontOk, i, 0);
     }
   } else if (fsPag == FS_ESPERA) {
     static PlRolo rn, rf;

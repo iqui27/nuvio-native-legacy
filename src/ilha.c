@@ -3232,13 +3232,16 @@ static void cartaoJuntos(GfxRect m, float a) {
   } else gfx_cor(ra, 28.0f / ra.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
   // dois veus curtos: em cima para a hora, embaixo para o nome
   { const float p3[3] = { 0, 0.45f, 1 };
-    const unsigned cima[2] = { 0x08090CB0u, 0x08090C00u }, baixo[3] = { 0x08090C00u, 0x08090C60u, 0x08090CE8u };
+#define ILHA_COM_ALFA(c, al) (((c) & ~255u) | (unsigned)(al))
+    const unsigned cima[2] = { ILHA_COM_ALFA(NV_C_EO_BG, 176), ILHA_COM_ALFA(NV_C_EO_BG, 0) };
+    const unsigned baixo[3] = { ILHA_COM_ALFA(NV_C_EO_BG, 0), ILHA_COM_ALFA(NV_C_EO_BG, 96), ILHA_COM_ALFA(NV_C_EO_BG, 232) };
     const float p2[2] = { 0, 1 };
     float ant = gfx_opacidade_grupo;
     gfx_opacidade_grupo = ant * a;
     gfx_degrade((GfxRect){ ra.x, ra.y, ra.w, 96.0f }, 28.0f, 0, 2, p2, cima);
     gfx_degrade((GfxRect){ ra.x, ra.y + ra.h - 170.0f, ra.w, 170.0f }, 28.0f, 0, 3, p3, baixo);
     gfx_opacidade_grupo = ant; }
+#undef ILHA_COM_ALFA
   ilhaHoraAvatar(m.x + m.w - pad, m.y + 40.0f, a);
   { const float r = GFX_TOK_R(NV_C_PRESSURE_OK), g = GFX_TOK_G(NV_C_PRESSURE_OK), b = GFX_TOK_B(NV_C_PRESSURE_OK);
     TxtLinha l = txt_linha_corta(TXT_PAPEL_LABEL_S, i18n("Assistir Juntos"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, cw - 220.0f);
