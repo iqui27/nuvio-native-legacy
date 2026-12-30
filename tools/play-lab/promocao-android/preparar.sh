@@ -23,7 +23,15 @@ for nome in PassivoMedidor MediaHttpBudget ThumbnailTimeline ProgressiveBodyRead
     fi
 done
 cp "$testes"/{HttpPreparo,ContinuacaoPreparo,ParaleloCauda,ParaleloDataSource,MediaHttpBudget,MediaHttpBudgetBorrow}Test.kt "$destino/controle/"
-cp "$base"/{PromocaoTest.kt,validar.sh} "$destino/"
+# Os ensaios antigos fixam o leitor e precisam dos controles correspondentes.
+# A revisão A da série de latência é anterior à criação de PromocaoTest.
+teste=tools/play-lab/promocao-android/PromocaoTest.kt
+if [[ -n "$rev" ]] && git cat-file -e "$rev:$teste" 2>/dev/null; then
+    git show "$rev:$teste" > "$destino/PromocaoTest.kt"
+else
+    cp "$base/PromocaoTest.kt" "$destino/"
+fi
+cp "$base/validar.sh" "$destino/"
 cp "$base/../mkv-4k/ab/stubs.sh" "$destino/"
 # Compartilha exatamente os artefatos fixados no ensaio do MKV.
 sed '/^for mode in before /,$d' "$base/../mkv-4k/ab/core.sh" > "$destino/dependencias.sh"

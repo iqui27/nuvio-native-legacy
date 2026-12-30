@@ -39,7 +39,7 @@ internal class HttpPreparo(
     // O método padrão getResponseHeaders() de DataSource não é delegado
     // pelo Kotlin. Confira os dados na resposta real sem expor cabeçalhos.
     interface Resposta {
-        fun totalConfirmado(s: DataSpec, disponivel: Long): Long
+        fun totalConfirmado(s: DataSpec, disponivel: Long, fimAdaptativo: Boolean = false): Long
     }
 
     companion object {
@@ -67,7 +67,7 @@ internal class HttpPreparo(
                 s.httpRequestHeaders.isNotEmpty() && arquivoMkv(s)
     }
 
-    private fun total(http: HttpDataSource, s: DataSpec, disponivel: Long): Long {
+    private fun total(http: HttpDataSource, s: DataSpec, disponivel: Long, fimAdaptativo: Boolean): Long {
         if (disponivel <= 0L || disponivel > Long.MAX_VALUE - s.position) return -1L
         val uri = http.uri ?: return -1L
         if (!uri.scheme.equals(s.uri.scheme, true) || !uri.host.equals(s.uri.host, true) ||
@@ -94,7 +94,8 @@ internal class HttpPreparo(
             val tipo = campo("Content-Type")?.singleOrNull()?.substringBefore(';')?.trim().orEmpty()
             if (s.position != 0L || s.length >= 0L || faixas != null ||
                 !campo("Accept-Ranges")?.singleOrNull().equals("bytes", true) ||
-                !(tipo.startsWith("video/", true) || tipo.equals("application/octet-stream", true))) return -1L
+                !(tipo.startsWith("video/", true) || tipo.equals("application/octet-stream", true) ||
+                    fimAdaptativo && tipo.equals("audio/mp4", true))) return -1L
             return disponivel
         }
         if (http.responseCode != 206) return -1L
@@ -112,8 +113,8 @@ internal class HttpPreparo(
             private var vaga: AutoCloseable? = null
             private var aberta = false
 
-            override fun totalConfirmado(s: DataSpec, disponivel: Long): Long =
-                if (vaga != null && origem is HttpDataSource) total(origem, s, disponivel) else -1L
+            override fun totalConfirmado(s: DataSpec, disponivel: Long, fimAdaptativo: Boolean): Long =
+                if (vaga != null && origem is HttpDataSource) total(origem, s, disponivel, fimAdaptativo) else -1L
 
             override fun open(dataSpec: DataSpec): Long {
                 check(!aberta)

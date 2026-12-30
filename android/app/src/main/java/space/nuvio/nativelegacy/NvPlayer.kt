@@ -646,6 +646,18 @@ object NvPlayer {
                 ateFim = disponivel <= length
                 return true
             }
+            // Entre o último byte do init e a consulta de EOF, reabrir na
+            // posição seguinte pede uma faixa fora do recurso. Deixe o HTTP
+            // original confirmar o EOF, sem aceitar uma resposta 206 parcial.
+            private fun fimDoInit(s: DataSpec, fonte: DataSource.Factory): Boolean {
+                if (progressivo || disponivel <= 0L || lidos != disponivel ||
+                    fabricaAberta !is HttpPreparo || fonte !is ParaleloDataSource.Factory ||
+                    s.httpMethod != DataSpec.HTTP_METHOD_GET || s.httpBody != null || s.customData != null ||
+                    s.uri.path?.endsWith(".mp4", true) != true || atual?.uri.toString() != s.uri.toString()) return false
+                val resposta = atual as? HttpPreparo.Resposta ?: return false
+                return resposta.totalConfirmado(s, disponivel, fimAdaptativo = true) == s.position + disponivel &&
+                    carga.redeDoPreparo > 0L && carga.redeDoPreparo == redeLivre
+            }
             private fun lerInicioMkv(buffer: ByteArray, offset: Int, destino: DataSource.Factory): Int? {
                 // Uma só chamada ao HTTP. Não aguardar o preenchimento dos 4 KiB.
                 // O TransferListener já contou esses bytes. O contador lidos só
@@ -708,7 +720,7 @@ object NvPlayer {
                 }
                 val trocar = !ateFim && s != null && (fonte !== fabricaAberta || inicio != null) &&
                     ParaleloDataSource.serve(s.uri) &&
-                    (s.length == C.LENGTH_UNSET.toLong() || lidos < s.length)
+                    (if (s.length == C.LENGTH_UNSET.toLong()) !fimDoInit(s, fonte) else lidos < s.length)
                 var aproveitado = trocar && aproveitar(s, fonte, length)
                 if (aproveitado && s != null && HttpPreparo.pedidoMkv(s, disponivel, length)) {
                     lerInicioMkv(buffer, offset, fonte)?.let { return it }
