@@ -55,7 +55,9 @@ int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) { foraDoCe
 int stalker_e_id(const char *id) { foraDoCenario(__func__); }
 int stream_automatico_excluir_aviso(int indice) { foraDoCenario(__func__); }
 void stream_definir_alvo(const char *id) { foraDoCenario(__func__); }
+#ifndef FONTEFALHA_TESTA_PROXIMA
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) { foraDoCenario(__func__); }
+#endif
 int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   assert(reservaSense && max >= 3);
   *geracao = lista;
