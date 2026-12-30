@@ -28,10 +28,13 @@ static int opnMontar(OpnCel *c, float *alt, float *yCenas, float *yFio) {
   CEL(OP_PROPORCAO, 28, 704, 188); lin++; y += 200;
   if (opnTem(OP_PERDI)) { CEL(OP_COMECAR, 28, 346, 100); CEL(OP_PERDI, 386, 346, 100); } else CEL(OP_COMECAR, 28, 704, 100);
   lin++; y += 112;
-  if (opnTem(OP_NESTE)) { CEL(OP_NESTE, 28, 704, 88); lin++; y += 100; }
-  if (opnTem(OP_CORRIGIR_MARCADOR)) { CEL(OP_CORRIGIR_MARCADOR, 28, 704, 64); lin++; y += 64; }
+  int neste = opnTem(OP_NESTE), corrigir = opnTem(OP_CORRIGIR_MARCADOR), marcar = opnTem(OP_MARCAR);
+  // Na folha cheia, as quatro linhas de texto dividem os 48 px que faltam.
+  float linha = corrigir && neste && marcar && (sala || OP_T_FOCO_ >= 0) ? 52.0f : 64.0f;
+  if (neste) { CEL(OP_NESTE, 28, 704, 88); lin++; y += 100; }
+  if (corrigir) { CEL(OP_CORRIGIR_MARCADOR, 28, 704, linha); lin++; y += linha; }
   *yCenas = -1;
-  if (opnTem(OP_MARCAR)) {
+  if (marcar) {
     *yCenas = y + 20.0f; y += 46;
     CEL(OP_MARCAR, 28, 170, 138);
     cenasDoTituloAtual(m, MARCACENA_MAX);
@@ -40,9 +43,9 @@ static int opnMontar(OpnCel *c, float *alt, float *yCenas, float *yFio) {
     lin++; y += 154;
   }
   *yFio = y; y += 12;
-  CEL(OP_ESTAT, 28, 704, 64); lin++; y += 64;
-  CEL(OP_PLAYINFO, 28, 704, 64); lin++; y += 64;
-  CEL(OP_MAIS, 28, 704, 64); lin++; y += 64;
+  CEL(OP_ESTAT, 28, 704, linha); lin++; y += linha;
+  CEL(OP_PLAYINFO, 28, 704, linha); lin++; y += linha;
+  CEL(OP_MAIS, 28, 704, linha); lin++; y += linha;
 #ifdef NV_PLAYER_DEBUG
   if (!sala) { CEL(OP_T_FOCO, 28, 320, 64); CEL(OP_T_BOTOES, 352, 380, 64); lin++; y += 64; }   // o veu fica so na lista com rolagem
 #endif
@@ -65,13 +68,16 @@ static int opnAspectoPode(void) {
          !posplay_visivel() && !partescartao_visivel() && !reacao_visivel() && !central_aberta();
 }
 static int opnHabilitado(int id) {
+  if (id == OP_CORRIGIR_MARCADOR) return corrMarcadorAtivo(NULL, NULL);
   if (id == OP_COMECAR) return opcoesComecarHabilitado();
   if (id == OP_PROPORCAO) return opnAspectoPode();
   return 1;
 }
 static int opnAchar(const OpnCel *c, int n) {
   int primeiro = -1;
-  for (int i = 0; i < n; i++) if (opnHabilitado(c[i].id)) {
+  for (int i = 0; i < n; i++) {
+    if (c[i].id == OP_CORRIGIR_MARCADOR && opn.id == c[i].id) return i;
+    if (!opnHabilitado(c[i].id)) continue;
     if (c[i].id == opn.id) return i;
     if (primeiro < 0) primeiro = i;
   }

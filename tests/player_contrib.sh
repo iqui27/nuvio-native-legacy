@@ -8,11 +8,12 @@ sed -n '/^static int contribDialogo =/,/^static Uint32 contribDesde =/p; /^stati
 sed -n '/^  if (contribDialogo && !ehCanal()) {$/,/^  }$/p' src/player.c > "$tmp/teclas.inc"
 sed -n '/^static void corrMarcadorAbrir(void) {/,/^}/p' src/player.c >> "$tmp/dialogo.inc"
 sed -n '/^  OP_PROPORCAO = 0,/,/^};/p' src/player.c > "$tmp/opcoes.inc"
-sed -n '1,/^static GfxRect opnDestino(void)/p' src/player_opcoes_tv.inc | sed '$d' > "$tmp/grade.inc"
+sed -n '1,/^static int opnCabe(void)/p' src/player_opcoes_tv.inc > "$tmp/grade.inc"
 cat > "$tmp/teste.c" <<'C'
 #include "intro.h"
 #include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 typedef uint32_t Uint32;
 static Uint32 agora;
@@ -62,15 +63,23 @@ enum {
 typedef struct { float x, y, w, h; } GfxRect;
 typedef int FtvMola, MarcaCena;
 #define MARCACENA_MAX 2
+#define NV_VTELA_W 1920
+#define NV_VTELA_H 1080
+#define MODAL21_FOLHA_TOPO 31
+#define NV_SP_TV_SAFE 60
+static int osdNovo(void) { return 1; }
 static int mostrar;
 static int opcoesItensVisiveis(int *it) {
   it[0] = OP_NESTE;
-  it[1] = OP_CORRIGIR_MARCADOR;
-  return 1 + mostrar;
+  it[1] = OP_MARCAR;
+  it[2] = OP_CENAS;
+  it[3] = OP_PERDI;
+  it[4] = OP_CORRIGIR_MARCADOR;
+  return 4 + mostrar;
 }
-static int juntos_ativo(void) { return 0; }
+static int juntos_ativo(void) { return 1; }
 static int juntosui_segurando(void) { return 0; }
-static int cenasDoTituloAtual(MarcaCena *m, int n) { (void)m; (void)n; return 0; }
+static int cenasDoTituloAtual(MarcaCena *m, int n) { if (n) m[0] = m[1] = 0; return 2; }
 #include "grade.inc"
 
 int main(void) {
@@ -80,6 +89,8 @@ int main(void) {
     int n = opnMontar(cel, &h, &cenas, &fio), encontrados = 0;
     for (int i = 0; i < n; i++) encontrados += cel[i].id == OP_CORRIGIR_MARCADOR;
     assert(encontrados == mostrar);
+    fprintf(stderr, "Sala 1080p, marcador=%d, altura=%.0f\n", mostrar, h);
+    assert(opnCabe());
   }
   contribPend.iniMs=10000;
   contribPend.fimMs=100000;

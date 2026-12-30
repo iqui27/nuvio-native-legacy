@@ -13501,6 +13501,7 @@ static struct {
   OkGesto gesto;
   int foco;
   int focoId;
+  int mostrarCorrecao;
   int n05Ativo;
   char n05Nome[64];
   float voltarT;
@@ -13587,7 +13588,8 @@ static int opcoesItensVisiveis(int out[OP_N]) {
     if (id == OP_NESTE && !serie) continue;
     if (id == OP_PERDI && (ehCanal() || !ajustes_perdi())) continue;
     if ((id == OP_MARCAR || id == OP_CENAS) && (ehCanal() || !ajustes_marcar_cena())) continue;
-    if (id == OP_CORRIGIR_MARCADOR && !corrMarcadorAtivo(NULL, NULL)) continue;
+    if (id == OP_CORRIGIR_MARCADOR &&
+        !(osdNovo() && opcoesAberta() ? opcoes.mostrarCorrecao : corrMarcadorAtivo(NULL, NULL))) continue;
     out[n++] = id;
   }
   return n;
@@ -13706,7 +13708,8 @@ static int opcoesSincronizarItens(int itens[OP_N]) {
       memset(&fi[i], 0, sizeof fi[i]);
       fi[i].kind = F10_FK_ACTION;
       fi[i].action_id = itens[i];
-      fi[i].enabled = !tv || opnHabilitado(itens[i]);
+      fi[i].enabled = !tv || (itens[i] == OP_CORRIGIR_MARCADOR && opcoes.focoId == itens[i]) ||
+                      opnHabilitado(itens[i]);
       fi[i].destructive = 0;
     }
     resolvido = f10_focus_resolve(fi, n, &want, OP_JUNTOS_REAGIR);
@@ -13734,6 +13737,8 @@ static int opcoesComecarHabilitado(void) {
 }
 
 static void opcoesAbrir(int viaOk, int focoItem) {
+  // A linha pertence à folha aberta. Só a habilitação acompanha a reprodução.
+  opcoes.mostrarCorrecao = corrMarcadorAtivo(NULL, NULL);
   int itens[OP_N], n = opcoesItensVisiveis(itens);
   GfxRect dest = opcoesDestinoRect(itens, n);
   GfxRect orig;
