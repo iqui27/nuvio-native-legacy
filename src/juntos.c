@@ -53,14 +53,24 @@
 
 // ---- o fio de rede ---------------------------------------------------------------------
 typedef enum { OP_CRIAR = 1, OP_ENTRAR, OP_CONVITES, OP_RECUSAR, OP_FIM, OP_SILENCIAR, OP_CONVIDAR } OpTipo;
-typedef struct { OpTipo tipo; unsigned gen; char rota[48]; char *corpo; int get; } Op;
-typedef struct { OpTipo tipo; unsigned gen; int status; char *txt; } Resp;
+typedef struct { OpTipo tipo; unsigned gen, pedido; char rota[48]; char *corpo; int get; } Op;
+typedef struct { OpTipo tipo; unsigned gen, pedido; int status; char *txt; } Resp;
 #define FILA 8
 static SDL_mutex *mtx;
 static SDL_cond *cond;
 static Op fila[FILA]; static int nFila;
 static Resp caixa[FILA]; static int nCaixa;
 static int fioVivo;
+// Uma fila de saida, uma de respostas e uma operacao no fio. Os destinatarios
+// ficam no fio principal, sem copiar lotes de IDs para a pilha da TV.
+#define LOTES_CONVITES (2 * FILA + 2)
+typedef struct {
+  unsigned pedido, geracao;
+  char sala[40], ids[JUNTOS_CONVIDADOS_MAX][JSP_ID];
+  int n;
+} LoteConvites;
+static LoteConvites convites[LOTES_CONVITES];
+static unsigned pedidoConvite;
 static unsigned gen;   // sobe na troca de perfil e ao sair: resposta velha nao vale
 
 static int fioLaco(void *u) {
@@ -76,7 +86,7 @@ static int fioLaco(void *u) {
     memmove(&fila[0], &fila[1], sizeof fila[0] * (size_t)(--nFila));
     SDL_UnlockMutex(mtx);
     memset(&r, 0, sizeof r);
-    r.tipo = op.tipo; r.gen = op.gen;
+    r.tipo = op.tipo; r.gen = op.gen; r.pedido = op.pedido;
     printf("[juntos] http: op=%d requesting auth\n", op.tipo);
     if (recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, pf, sizeof pf)) {
       printf("[juntos] http: op=%d auth ready, request started\n", op.tipo);
@@ -129,6 +139,10 @@ static int pedir(OpTipo tipo, const char *rota, const char *corpo, int get) {
   }
   SDL_LockMutex(mtx);
   if (nFila == FILA) { SDL_UnlockMutex(mtx); free(op.corpo); printf("[juntos] http: queue full\n"); return 0; }
+  if (tipo == OP_CONVIDAR) {
+    if (++pedidoConvite == 0) pedidoConvite++;
+    op.pedido = pedidoConvite;
+  }
   fila[nFila++] = op;
   if (!fioVivo) {
     SDL_Thread *t = SDL_CreateThread(fioLaco, "nv-juntos", NULL);
@@ -157,8 +171,8 @@ static Uint32 caiuEm, proxConexao, atrasoConexao;
 static int pedindoBilhete;
 // anfitriao preparado
 static struct {
-  char imdb[24], ep[24], titulo[160], poster[512];
-  int t, e, soAnf, espera, n, enviados;   // enviados: already in the POST /v1/sala body
+  char imdb[24], ep[64], titulo[160], poster[512];
+  int t, e, soAnf, n, enviados;   // enviados: already in the POST /v1/sala body
   char conv[JUNTOS_CONVIDADOS_MAX][96];
 } prep;
 // abrir o titulo (convidado / proximo episodio)
@@ -336,6 +350,15 @@ int juntos_consumir_reconectado(void) {
   reconectouAviso = 0;
   return r;
 }
+static int trocandoTitulo, ultimoPedidoTitulo, tituloConfirmado;
+static struct {
+  int pedido, seq, cancelada;
+  int enviado;  // sobrevive a queda para permitir Voltar antes da reconexao
+  unsigned geracao;
+  Uint32 inicio;
+  char sala[sizeof salaId], alvo[64], autor[JSP_ID];
+} troca;
+
 static void fecharWs(void);
 static void agendarReconexao(Uint32 agora) {
   if (!caiuEm) caiuEm = agora ? agora : 1u;
@@ -353,6 +376,9 @@ void juntos_tentar_reconectar(void) {
     return;
   fecharWs();
   gen++;
+  // Nova conexao da mesma sala. Preserva apenas a identidade para cancelar.
+  if (troca.enviado) troca.geracao = gen;
+  juntosui_convites_limpar();
   bilhete[0] = 0;
   lobbyCaiu = 0;
   reconectouAviso = 0;
@@ -413,7 +439,23 @@ static void iniciarMotor(void) {
   if (fonteEscolhida >= 0) jsm_fonte(&motor, jsf_nome(veredito));
 }
 
+static int podeTrocarTitulo(void) {
+  const JsMembro *eu = jsm_membro(&motor, motor.eu);
+  const char *id = recomenda_meu_id();
+  return fase == JF_DENTRO && temMotor && motor.temSala && motor.conectado &&
+         ws && dws_estado(ws) == DWS_ABERTO && salaId[0] && motor.sala.ep[0] &&
+         motor.sala.trocaManual && motor.sala.rel.estado != JSE_FIM &&
+         eu && eu->on && id && *id && !strcmp(id, motor.eu) && jsm_pode_controlar(&motor);
+}
+
+static void falharTroca(const char *motivo) {
+  if (!troca.pedido) return;
+  troca.pedido = 0;
+  juntosui_erro(motivo);
+}
+
 static void fecharWs(void) {
+  troca.pedido = tituloConfirmado = motor.sala.trocaManual = 0;
   if (ws) {
     printf("[juntos] websocket: close code=%d\n", dws_codigo_fechamento(ws));
     dws_fechar(ws); ws = NULL;
@@ -440,8 +482,10 @@ static void zerar(void) {
   fecharWs();
   if (juntos_no_player()) video_taxa_sync(1000);
   gen++;
+  juntosui_convites_limpar();
   fase = JF_OCIOSO;
   temMotor = salaFalhou = 0;
+  trocandoTitulo = troca.cancelada = troca.enviado = 0;
   repetirSalaEm = 0;
   salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = bilheteCelular[0] = 0;
   compAlvoCelId[0] = compAlvoCelNome[0] = compAlvoSalaId[0] = compConfirmadoNome[0] = 0;
@@ -545,10 +589,8 @@ static void criarSala(void) {
   printf("[juntos] criando sala (%d convidado(s), fonte %s)\n", prep.n, ii.rotulo);
 }
 
-void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const char *poster,
-                     const char *const *conv, int n, int soAnf) {
-  int i;
-  if (!juntos_disponivel() || juntos_ativo()) return;
+static int identidadeTitulo(const char *imdb, int *temporada, int *episodio, char base[24], char alvo[64]) {
+  int t = *temporada, e = *episodio;
   // Validate before copying: never turn a truncated or foreign ID into an IMDb ID.
   const char *id = imdb ? imdb : "";
   size_t digits = !strncmp(id, "tt", 2) ? strspn(id + 2, "0123456789") : 0;
@@ -561,18 +603,28 @@ void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const c
     if (!nt || nt > 4 || !ne || ne > 5 || next[1 + ne]) digits = 0;
     else sscanf(suffix + 1, "%d:%d", &st, &se);
   } else if (*suffix) digits = 0;
-  if (!digits || digits > 10 || t < 0 || t > 9999 || e < 0 || e > 99999 || (t > 0 && !e)) {
+  if (!digits || digits > 10 || t < 0 || t > 9999 || e < 0 || e > 99999 || (t > 0 && !e)) return 0;
+  if (!t && !e && *suffix) { t = st; e = se; }
+  snprintf(base, 24, "%.*s", (int)(digits + 2), id);
+  if (e > 0 || *suffix) snprintf(alvo, 64, "%s:%d:%d", base, t, e);
+  else snprintf(alvo, 64, "%s", base);
+  *temporada = t;
+  *episodio = e;
+  return 1;
+}
+
+void juntos_preparar(const char *imdb, int t, int e, const char *titulo, const char *poster,
+                     const char *const *conv, int n, int soAnf) {
+  int i;
+  if (!juntos_disponivel() || juntos_ativo()) return;
+  memset(&prep, 0, sizeof prep);
+  if (!identidadeTitulo(imdb, &t, &e, prep.imdb, prep.ep)) {
     juntosui_erro("ep invalido");
     return;
   }
-  if (!t && !e && *suffix) { t = st; e = se; }
-  memset(&prep, 0, sizeof prep);
-  snprintf(prep.imdb, sizeof prep.imdb, "%.*s", (int)(digits + 2), id);
-  if (e > 0 || *suffix) snprintf(prep.ep, sizeof prep.ep, "%s:%d:%d", prep.imdb, t, e);
-  else snprintf(prep.ep, sizeof prep.ep, "%s", prep.imdb);
   snprintf(prep.titulo, sizeof prep.titulo, "%s", titulo ? titulo : "");
   snprintf(prep.poster, sizeof prep.poster, "%s", poster ? poster : "");
-  prep.t = t; prep.e = e; prep.soAnf = soAnf; prep.espera = 20;
+  prep.t = t; prep.e = e; prep.soAnf = soAnf;
   for (i = 0; i < n && i < JUNTOS_CONVIDADOS_MAX; i++) snprintf(prep.conv[prep.n++], sizeof prep.conv[0], "%s", conv[i]);
   fonteSolicitada = 0;
   semFonte = 0;
@@ -628,6 +680,21 @@ int juntos_convidar(const char *const *conv, int n) {
     juntosui_erro("convite");
     return 0;
   }
+  LoteConvites *lote = &convites[pedidoConvite % LOTES_CONVITES];
+  lote->pedido = pedidoConvite;
+  lote->geracao = gen;
+  snprintf(lote->sala, sizeof lote->sala, "%s", salaId);
+  lote->n = n;
+  for (i = 0; i < n; i++) {
+    // Uma nova tentativa substitui apenas este amigo nos pedidos em voo.
+    for (int j = 0; j < LOTES_CONVITES; j++) {
+      LoteConvites *ant = &convites[j];
+      if (ant == lote || !ant->pedido || ant->geracao != gen || strcmp(ant->sala, salaId)) continue;
+      for (int k = 0; k < ant->n; k++)
+        if (!strcmp(ant->ids[k], conv[i])) ant->ids[k][0] = 0;
+    }
+    snprintf(lote->ids[i], sizeof lote->ids[i], "%s", conv[i]);
+  }
   return 1;
 }
 
@@ -640,7 +707,11 @@ static void despacharConvitesConfirmados(void) {
   if (n <= 0) return;
   if (n > JUNTOS_CONVIDADOS_MAX) n = JUNTOS_CONVIDADOS_MAX;
   for (int i = 0; i < n; i++) mais[i] = prep.conv[prep.enviados + i];
-  if (juntos_convidar(mais, n)) prep.enviados += n;
+  if (!juntos_convidar(mais, n)) {
+    for (int i = 0; i < n; i++) juntosui_convite_falhou(mais[i]);
+    return;
+  }
+  prep.enviados += n;
   printf("[juntos] lobby: host snapshot confirmed; %d queued invite(s) sent\n", n);
 }
 
@@ -714,10 +785,9 @@ int juntos_controle_anfitriao(int so) { return temMotor ? jsm_controle(&motor, s
 
 int juntos_definir_espera(int seg) {
   if (seg != 10 && seg != 20 && seg != 60) return -1;
-  if (!temMotor || !jsm_sou_anfitriao(&motor)) return 0;
-  prep.espera = seg;
-  motor.sala.espera = seg;
-  return (motor.temSala && motor.conectado) ? jsm_espera(&motor, seg) : 0;
+  if (!temMotor || !motor.temSala || !motor.conectado || !jsm_sou_anfitriao(&motor)) return 0;
+  // A espera exibida vem do retrato da sala, inclusive depois de uma recusa.
+  return jsm_espera(&motor, seg);
 }
 
 int juntos_pedir_pausa(void) { return temMotor ? jsm_pedir_pausa(&motor) : -1; }
@@ -929,20 +999,25 @@ static const char *fimCadeiaJson(const char *p) {
   return p;
 }
 
-static int confirmarConvidados(const char *txt) {
-  int confirmados = 0;
-  const char *p = js_array(txt, NULL, "convidados");
-  while (p) {
-    char id[JSP_ID] = "";
-    const char *f = fimCadeiaJson(p);
-    js_cadeia(p, id, sizeof id);
-    if (id[0]) {
-      juntosui_convite_confirmado(id);
-      confirmados++;
+static void concluirConvites(const char *txt, const char ids[][JSP_ID], int n) {
+  int falhou = 0;
+  for (int i = 0; i < n; i++) {
+    if (!ids[i][0]) continue;
+    const char *p = txt ? js_array(txt, NULL, "convidados") : NULL;
+    int aceito = 0;
+    while (p && *p == '"') {
+      char id[JSP_ID + 1] = "";
+      js_cadeia(p, id, sizeof id);
+      if (!strcmp(id, ids[i])) { aceito = 1; break; }
+      p = js_prox(fimCadeiaJson(p));
     }
-    p = js_prox(f);
+    if (aceito) juntosui_convite_confirmado(ids[i]);
+    else {
+      juntosui_convite_falhou(ids[i]);
+      falhou = 1;
+    }
   }
-  return confirmados;
+  if (falhou) juntosui_erro("convite");
 }
 
 static void resposta(Resp *r) {
@@ -972,8 +1047,7 @@ static void resposta(Resp *r) {
       lerEnderecos(r->txt);
       // A marcacao na folha so passa a significar "convidado" depois da
       // resposta do servidor; a criacao devolve os amigos realmente aceitos.
-      juntosui_convites_limpar();
-      if (!confirmarConvidados(r->txt) && prep.enviados) juntosui_erro("convite");
+      concluirConvites(r->txt, prep.conv, prep.enviados);
       // Additional invites stay queued until the first authoritative websocket
       // snapshot confirms this TV as host in the Durable Object.
       convitesAguardamRetrato = 1;
@@ -1028,10 +1102,14 @@ static void resposta(Resp *r) {
       conectar();
       break;
     }
-    case OP_CONVIDAR:
-      printf("[juntos] invite: request completed status=%d\n", r->status);
-      if (!ok || !confirmarConvidados(r->txt)) juntosui_erro("convite");
+    case OP_CONVIDAR: {
+      LoteConvites *lote = &convites[r->pedido % LOTES_CONVITES];
+      if (!r->pedido || r->pedido != lote->pedido || r->gen != gen ||
+          lote->geracao != gen || strcmp(lote->sala, salaId)) break;
+      lote->pedido = 0;
+      concluirConvites(ok ? r->txt : NULL, lote->ids, lote->n);
       break;
+    }
     case OP_CONVITES:
       buscandoConvites = 0;
       if (ok && !juntos_ativo()) lerConvites(r->txt);
@@ -1045,7 +1123,36 @@ static void eventos(void) {
   JsEvento e;
   while (jsm_evento(&motor, &e)) {
     switch (e.tipo) {
+      case JSV_RECUSADO:
+        if (e.n && e.n == troca.enviado) {
+          troca.cancelada = troca.enviado = 0;
+          falharTroca("recusado");
+        }
+        break;
       case JSV_EPISODIO: {
+        if (strcmp(e.txt, motor.sala.ep)) continue; // outro retrato ja substituiu este
+        // O mesmo titulo pode ter sido escolhido novamente no mesmo ciclo.
+        if (motor.sala.seqTroca > e.seqTroca && e.seqTroca > 0) continue;
+        tituloConfirmado = 0;
+        // O pedido e local a cada autor. O retrato de reconexao pode omiti-lo
+        // para descartar uma navegacao cancelada, nunca para confirmar sucesso.
+        int mesmaTroca = troca.geracao == gen && !strcmp(troca.sala, salaId) &&
+            !strcmp(troca.autor, motor.eu) && !strcmp(troca.autor, e.quem) &&
+            !strcmp(troca.alvo, e.txt) && (long long)e.seqTroca == (long long)troca.seq + 1;
+        int cancelada = troca.cancelada && mesmaTroca && (!e.idTroca || e.idTroca == troca.enviado);
+        troca.cancelada = troca.enviado = 0;
+        if (cancelada) continue;
+        if ((e.n || troca.pedido) && !strcmp(e.quem, motor.eu)) {
+          if (!troca.pedido || e.n != troca.pedido || !mesmaTroca || !podeTrocarTitulo()) {
+            falharTroca("recusado");
+            continue;
+          }
+          tituloConfirmado = troca.pedido;
+          troca.pedido = trocandoTitulo = foraDoPlayer = 0;
+        } else {
+          falharTroca("recusado");
+          trocandoTitulo = 0;
+        }
         snprintf(tituloSala, sizeof tituloSala, "%s", motor.sala.titulo);
         impSala = motor.sala.imp;
         // Back retains room updates, but only explicit Rejoin may reopen playback.
@@ -1126,17 +1233,16 @@ static void websocket(Uint32 agora) {
     atrasoConexao = 0;
     printf("[juntos] websocket: open\n");
   }
+  if (troca.pedido && agora - troca.inicio >= 10000u) falharTroca("rede");
   while ((m = dws_receber(ws))) {
     jsm_receber(&motor, m, agoraLocal());
+    if (troca.pedido && (!podeTrocarTitulo() ||
+        (motor.sala.seq != troca.seq && strcmp(motor.sala.ep, troca.alvo))))
+      falharTroca("recusado");
     free(m);
   }
   despacharConvitesConfirmados();
   despacharPedidoQr(agora);
-  if (motor.temSala && prep.espera && prep.espera != 20 && jsm_sou_anfitriao(&motor) &&
-      motor.sala.espera != prep.espera) {
-    jsm_espera(&motor, prep.espera);
-    prep.espera = 0;
-  }
   if (dws_estado(ws) == DWS_CAIU) {
     int cod = dws_codigo_fechamento(ws);
     fecharWs();
@@ -1409,19 +1515,49 @@ int juntos_ao_proximo(const char *alvo) {
   return 1;   // Wait for the authoritative room update, including after send failure.
 }
 
-void juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster) {
-  char alvo[64], j[2048], tit[400], art[1100];
-  if (!juntos_no_player() || !temMotor || !motor.temSala || !jsm_pode_controlar(&motor) || !imdb ||
-      strncmp(imdb, "tt", 2) || strspn(imdb + 2, "0123456789") != strlen(imdb + 2)) return;
-  if (t > 0 && e > 0) snprintf(alvo, sizeof alvo, "%s:%d:%d", imdb, t, e);
-  else snprintf(alvo, sizeof alvo, "%s", imdb);
-  if (!strcmp(alvo, motor.sala.ep)) return;
-  snprintf(j, sizeof j, "{\"t\":\"cmd\",\"op\":\"proximo\",\"seqBase\":%d,\"ep\":\"%s\",\"titulo\":\"%s\",\"poster\":\"%s\"}",
-           motor.sala.seq, alvo, jsp_esc(tit, sizeof tit, titulo), jsp_esc(art, sizeof art, poster));
-  enviarWs(NULL, j);
+int juntos_titulo_confirmado(void) { return tituloConfirmado; }
+
+int juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster) {
+  char base[24], alvo[64], j[2048], tit[400], art[1100];
+  if (troca.pedido) return 0;
+  if ((!juntos_no_player() && !juntos_trocando_titulo()) || !podeTrocarTitulo() ||
+      !identidadeTitulo(imdb, &t, &e, base, alvo) || (!e && strchr(alvo, ':')) ||
+      !strcmp(alvo, motor.sala.ep)) {
+    juntosui_erro("recusado");
+    return 0;
+  }
+  ultimoPedidoTitulo = ultimoPedidoTitulo == 2147483647 ? 1 : ultimoPedidoTitulo + 1;
+  snprintf(j, sizeof j, "{\"t\":\"cmd\",\"op\":\"trocarTitulo\",\"pedido\":%d,\"seqBase\":%d,\"ep\":\"%s\",\"titulo\":\"%s\",\"poster\":\"%s\"}",
+           ultimoPedidoTitulo, motor.sala.seq, alvo, jsp_esc(tit, sizeof tit, titulo), jsp_esc(art, sizeof art, poster));
+  if (enviarWs(NULL, j) != 0) {
+    juntosui_erro("rede");
+    return 0;
+  }
+  troca.cancelada = 0;
+  troca.inicio = agoraPasso;
+  troca.geracao = gen;
+  troca.seq = motor.sala.seq;
+  snprintf(troca.alvo, sizeof troca.alvo, "%s", alvo);
+  snprintf(troca.sala, sizeof troca.sala, "%s", salaId);
+  snprintf(troca.autor, sizeof troca.autor, "%s", motor.eu);
+  tituloConfirmado = 0;
+  troca.enviado = troca.pedido = ultimoPedidoTitulo;
+  return troca.pedido;
+}
+
+void juntos_trocar_titulo(void) { trocandoTitulo = 1; }
+void juntos_desistir_titulo(void) {
+  if (troca.enviado) troca.cancelada = 1;
+  trocandoTitulo = troca.pedido = 0;
+}
+int juntos_trocando_titulo(void) { return trocandoTitulo && juntos_ativo(); }
+int juntos_confirmar_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster) {
+  if (!juntos_trocando_titulo()) return 0;
+  return juntos_escolher_titulo(imdb, t, e, titulo, poster);
 }
 
 void juntos_retomar_player(int escolherFonte) {
+  trocandoTitulo = 0;
   foraDoPlayer = 0;
   escolhendo = escolherFonte;
   pediuTrocarFonte = 0;
@@ -1430,6 +1566,7 @@ void juntos_retomar_player(int escolherFonte) {
 
 int juntos_reentrar(void) {
   if (!juntos_ativo() || !temMotor || !motor.sala.ep[0]) return 0;
+  trocandoTitulo = 0;
   foraDoPlayer = 0;
   pedirAbrir(motor.sala.ep, motor.sala.titulo, motor.sala.poster);
   if (fase == JF_PREPARADO) escolhendo = 0;
@@ -1440,6 +1577,7 @@ int juntos_reentrar(void) {
 int juntos_ao_voltar(void) {
   // Back leaves playback; membership ends only through Leave session.
   if (juntos_ativo()) {
+    juntos_desistir_titulo();
     foraDoPlayer = 1;
     abrirPedido = escolhendo = 0;
     motor.rajadaSeek = motor.prontoAnterior = 0;

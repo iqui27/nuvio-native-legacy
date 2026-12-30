@@ -9,6 +9,7 @@
 #include "stub_m3u.h"
 
 #include <assert.h>
+#include "fontefalha_limites.h"
 #include <errno.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -40,6 +41,11 @@ static int fonteAtual;
 static Stream lista[2];
 static int listaN;
 static int addonChamadas;
+
+void p2p_cancelar(void) { assert(playerSaindo || !idPlayerAberto); }
+int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
+  (void)indice; (void)sessao; foraDoCenario(__func__);
+}
 
 static void barreira_reset(void) {
   pthread_mutex_lock(&resolverBarreira.trava);
@@ -148,7 +154,7 @@ int addons_consultar_sessao(const char *id,const char *tipo,const char *base,int
 }
 void player_definir_retomada_fonte(double pos){(void)pos;}
 void player_erro_fonte_motivo(const char *motivo,const char *ajuda){(void)motivo;(void)ajuda;errosPlayer++;}
-void video_definir_cabecalhos(const char *s){(void)s;}
+void video_definir_cabecalhos(const char *s) { (void)s; foraDoCenario(__func__); }
 int stream_vod_renovar(const AddonsConsulta *q,const char *id,const char *tipo,int idx,unsigned ger,int (*cancelado)(void *),void *ctx,Stream *out){
   (void)q;(void)id;(void)tipo;(void)idx;(void)ger;(void)cancelado;(void)ctx;(void)out;return -1;
 }
@@ -185,8 +191,12 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
 int stream_verificar_proxima_vod(int atual, int tentativas, int *conferidas) {
   (void)atual; (void)tentativas; if (conferidas) *conferidas = 0; return -1;
 }
-int stream_verificar_proxima_vod_sessao(int atual, int tentativas, int *conferidas, uint64_t sessao) {
-  (void)sessao; return stream_verificar_proxima_vod(atual, tentativas, conferidas);
+int stream_verificar_proxima_vod_sessao(int atual, int tentativas, int *conferidas, uint64_t sessao, unsigned geracao) {
+  (void)sessao; (void)geracao; return stream_verificar_proxima_vod(atual, tentativas, conferidas);
+}
+int stream_troca_sem_perda(unsigned geracao, int atual, int destino) {
+  (void)geracao; (void)atual; (void)destino;
+  foraDoCenario(__func__);
 }
 int stream_canal_primeira_viva(int tentativas) { (void)tentativas; return -1; }
 int stream_canal_primeira_viva_sessao(int tentativas, uint64_t sessao) {

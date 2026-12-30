@@ -461,8 +461,9 @@ static void idDoAlvo(const CatItem *ci, char *dst, size_t n) {
 }
 const JsMotor *juntos_motor(void) { return NULL; }
 int juntos_no_player(void) { return 0; }
-void juntos_escolher_titulo(const char *a, int b, int c, const char *d, const char *e) {
+int juntos_escolher_titulo(const char *a, int b, int c, const char *d, const char *e) {
   (void)a; (void)b; (void)c; (void)d; (void)e;
+  return 0;
 }
 static void juntosui_sala_abriu(void) {}
 static int travaui_segurar_detalhe(void) { return 0; }

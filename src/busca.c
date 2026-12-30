@@ -2692,6 +2692,44 @@ static void desenhaBuscaRetrato(Uint32 agora) {
 }
 #endif
 
+typedef struct {
+  GfxRect voz, celular;
+  float fimTexto;
+} BuBarra;
+
+// O bidi muda a ordem do texto, nao a posicao dos discos na barra.
+static BuBarra buBarra(GfxRect c, int temVoz, int temComp) {
+  const float vao = layout_tv_ativo() ? 12.0f : 10.0f;
+  float d = c.h - 2.0f * vao, y = c.y + vao;
+  float cx = c.x + c.w - vao - d;
+  float mx = temComp ? cx - vao - d : cx;
+  float fim = temVoz ? mx - 10.0f : temComp ? cx - 10.0f : c.x + c.w;
+  return (BuBarra){ { mx, y, d, d }, { cx, y, d, d }, fim };
+}
+
+int busca_botoes_acessiveis(BuscaBotao out[3]) {
+  if (!out || !layout_tv_ativo() || celLivre || !buTecladoNativo() || !buCampoVisivel()) return 0;
+  TXT_INI();
+  GfxRect campo = buCampoRect();
+  int voz = st_voz_disponivel(), celular = buCelDisponivel();
+  BuBarra barra = buBarra(campo, voz, celular);
+  campo.w = barra.fimTexto - campo.x;
+  int foco = busca_foco_campo();
+  int n = 0;
+  out[n++] = (BuscaBotao){ BUSCA_CAMPO, i18n("Buscar"), consulta, campo, foco == BUSCA_CAMPO };
+  if (voz)
+    out[n++] = (BuscaBotao){ BUSCA_FALAR, i18n("Falar"), NULL, barra.voz, foco == BUSCA_FALAR };
+  if (celular)
+    out[n++] = (BuscaBotao){ BUSCA_CELULAR, i18n("Digitar pelo celular"), NULL, barra.celular, foco == BUSCA_CELULAR };
+  float s = gfx_escala_txt();
+  for (int i = 0; i < n; i++) {
+    GfxRect r = out[i].limites;
+    out[i].limites = (GfxRect){ r.x * s, r.y * s, r.w * s, r.h * s };
+  }
+  TXT_FIM();
+  return n;
+}
+
 // Ilha do campo: lupa, texto 28/500, cursor no acento; com teclado/voz do
 // sistema (Android) o campo e alvo de foco e o microfone/celular entram no fim.
 #ifdef NV_DESKTOP_UI
@@ -2725,11 +2763,9 @@ static void desenhaCampo(Uint32 agora) {
   if (layout_tv_ativo()) mot_ilha_luz(c, raioCampo, 1.0f);
   { int temIme = st_ime_disponivel(), temVoz = st_voz_disponivel(),
         temCel = celb_digitar_disponivel(), temComp = buCelDisponivel();
-    const float vaoB = layout_tv_ativo() ? 12.0f : 10.0f;   // disco de 64 na TV
-    float d = c.h - 2.0f * vaoB, my = c.y + vaoB;
-    float cx = c.x + c.w - vaoB - d;
-    float mx = temComp ? cx - vaoB - d : cx;
-    float fim = temVoz ? mx - 10.0f : temComp ? cx - 10.0f : c.x + c.w;
+    BuBarra barra = buBarra(c, temVoz, temComp);
+    float d = barra.celular.w, my = barra.celular.y;
+    float cx = barra.celular.x, mx = barra.voz.x, fim = barra.fimTexto;
     if ((temIme || buCursorApp()) && animFocoCampo > 0.01f) {
       const float g = gfx_opacidade_grupo;
       gfx_opacidade_grupo = g * animFocoCampo;
@@ -2740,11 +2776,11 @@ static void desenhaCampo(Uint32 agora) {
       ponteiro_alvo(c.x, c.y, (buUmaColuna() ? fminf(fim + 4.0f, c.x + c.w) : fim + 4.0f) - c.x,
                     c.h, focarCampoPonteiro, NULL, 1, 0);
     if (temCel)
-      celb_botao(CELB_BUSCA, (GfxRect){ cx, my, d, d }, painel == 0 && campoFoco == 3,
+      celb_botao(CELB_BUSCA, barra.celular, painel == 0 && campoFoco == 3,
                  focarCampoPonteiro, 3, 0, 1.0f);
     else if (temComp) {
       float k = animCel;
-      GfxRect bc = { cx, my, d, d };
+      GfxRect bc = barra.celular;
       if (ponteiro_ativo()) ponteiro_alvo(cx - 4, c.y, d + 14, c.h, focarCampoPonteiro, NULL, 3, 0);
       buNeutro(bc, d * 0.5f, 0.08f, 1.0f - k);
       if (k > 0.01f) buPilulaAcento(bc, d * 0.5f, k);
@@ -2759,7 +2795,7 @@ static void desenhaCampo(Uint32 agora) {
     if (temVoz) {
       int ouve = vozBusca();
       float k = ouve ? 1.0f : animMic;
-      GfxRect m = { mx, my, d, d };
+      GfxRect m = barra.voz;
       if (ponteiro_ativo()) ponteiro_alvo(mx - 4, c.y, d + 14, c.h, focarCampoPonteiro, NULL, 2, 0);
       buNeutro(m, d * 0.5f, 0.08f, 1.0f - k);
       if (k > 0.01f) {

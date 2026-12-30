@@ -75,13 +75,14 @@ static void verNaRede(const char *u) {
 static void pedir(void) { int um[1] = { 0 }; desc_localizar_destaque(um, 1); esperar(); }
 
 #define POSTER_PT "https://image.tmdb.org/t/p/w342/pt.jpg"
-static int estado, aquecimentos;
+static int estado, aquecimentos, optIn;
+static int posterLigado(void) { return optIn && ajustes_tmdb_arte(); }
 static int estadoPosterTeste(const char *url) {
   assert(!strcmp(url, POSTER_PT));
   return estado;
 }
-int tex_lookahead_pedir(const char *url, float largura) {
-  assert(!strcmp(url, POSTER_PT) && largura > 0);
+int tex_poster_tmdb_pedir(const char *url, float largura) {
+  assert(!strcmp(url, POSTER_PT) && largura == 342.0f);
   aquecimentos++;
   return 1;
 }
@@ -93,19 +94,17 @@ static const char *cartaz(const CatItem *c) {
 static void testarCartazSerie(const CatItem *c) {
   const char *ep = "tt0000301:2:5";
   int antes = aquecimentos;
-#if NV_POSTER_TMDB_LOCAL
   posterprov_tmdb_guardar("series", "tt0000301", fakeIdioma, fakePerfilSessao, POSTER_PT);
-#endif
   estado = 0;
   assert(posterprov_card_formato(c->origem, ep, 0, "series", c->backdrop, 1) == c->backdrop);
   assert(aquecimentos == antes);
   assert(posterprov_card_addon(c->origem, ep, 0, "series", c->poster) == c->poster);
-  assert(aquecimentos == antes + NV_POSTER_TMDB_LOCAL);
+  assert(aquecimentos == antes + optIn);
   estado = -1;
   assert(posterprov_card_formato(c->origem, ep, 0, "series", c->poster, 0) == c->poster);
-  assert(aquecimentos == antes + NV_POSTER_TMDB_LOCAL);
+  assert(aquecimentos == antes + optIn);
   estado = 1;
-  const char *esperado = NV_POSTER_TMDB_LOCAL ? POSTER_PT : c->poster;
+  const char *esperado = optIn ? POSTER_PT : c->poster;
   assert(!strcmp(posterprov_card_addon(c->origem, ep, 0, "series", c->poster), esperado));
   assert(!strcmp(posterprov_card_formato(c->origem, "tt0000301", 0, "series", c->poster, 0), esperado));
   assert(posterprov_card_formato(c->origem, ep, 0, "series", c->backdrop, 1) == c->backdrop);
@@ -119,30 +118,43 @@ static void testarCartaz(const CatItem *c) {
   int pedidos = nPedidos;
   posterprov_hook_estado(estadoPosterTeste);
   assert(cartaz(c) == c->poster);
-  assert(aquecimentos == NV_POSTER_TMDB_LOCAL);
+  assert(aquecimentos == optIn);
   estado = -1;
-  assert(cartaz(c) == c->poster && aquecimentos == NV_POSTER_TMDB_LOCAL);
+  assert(cartaz(c) == c->poster && aquecimentos == optIn);
   estado = 1;
-#if NV_POSTER_TMDB_LOCAL
-  assert(!strcmp(cartaz(c), POSTER_PT));
-  fakeIdioma = "fr-FR";
-  assert(cartaz(c) == c->poster);
-  fakeIdioma = "pt-BR";
-  fakePerfilSessao++;
-  assert(cartaz(c) == c->poster);
-  fakePerfilSessao--;
-  assert(posterprov_card_addon(c->origem, "tt9999999", 0, c->tipo, c->poster) == c->poster);
-  assert(posterprov_card_addon("", c->imdb, 0, c->tipo, c->poster) == c->poster);
-  posterprov_preferir_addon(1);
-  assert(cartaz(c) == c->poster);
-  posterprov_preferir_addon(0);
-  fakeTmdbArte = 0;
-  assert(cartaz(c) == c->poster);
-  fakeTmdbArte = 1;
-  assert(!strcmp(cartaz(c), POSTER_PT));
-#else
-  assert(cartaz(c) == c->poster);
-#endif
+  if (optIn) {
+    tmdbChave[0] = 0;
+    assert(cartaz(c) == c->poster);
+    desc_tmdb_definir("0123456789abcdef0123456789abcdef");
+    fakeTmdbLigado = 0;
+    assert(cartaz(c) == c->poster);
+    fakeTmdbLigado = 1;
+    optIn = 0;
+    assert(cartaz(c) == c->poster);
+    optIn = 1;
+    assert(!strcmp(cartaz(c), POSTER_PT));
+    fakeIdioma = "fr-FR";
+    assert(cartaz(c) == c->poster);
+    fakeIdioma = "pt-BR";
+    fakePerfilSessao++;
+    assert(cartaz(c) == c->poster);
+    fakePerfilSessao--;
+    assert(posterprov_card_addon(c->origem, "tt9999999", 0, c->tipo, c->poster) == c->poster);
+    assert(posterprov_card_addon("", c->imdb, 0, c->tipo, c->poster) == c->poster);
+    posterprov_preferir_addon(1);
+    assert(cartaz(c) == c->poster);
+    posterprov_preferir_addon(0);
+    fakeTmdbArte = 0;
+    assert(cartaz(c) == c->poster);
+    fakeTmdbArte = 1;
+    assert(!strcmp(cartaz(c), POSTER_PT));
+  } else {
+    assert(cartaz(c) == c->poster);
+    // A resposta recebida sem opt-in nao publicou candidato.
+    optIn = 1;
+    assert(cartaz(c) == c->poster);
+    optIn = 0;
+  }
   assert(nPedidos == pedidos && !strcmp(c->poster, "https://a.test/original.jpg"));
   // Uma nova resposta sem correspondencia invalida o candidato do mesmo titulo.
   char tit[160], sin[900], logo[512];
@@ -153,10 +165,13 @@ static void testarCartaz(const CatItem *c) {
   tmdbFilme = anterior;
   testarCartazSerie(c);
   posterprov_hook_estado(NULL);
-  printf("ok  cartaz local=%d, original preservado e sem candidato obsoleto\n", NV_POSTER_TMDB_LOCAL);
+  printf("ok  cartaz local=%d, original preservado e sem candidato obsoleto\n", optIn);
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+  optIn = argc > 1 && !strcmp(argv[1], "--poster");
+  desc_definir_poster_tmdb(posterLigado, posterprov_tmdb_guardar);
+  posterprov_hook_tmdb(desc_poster_idioma, tex_poster_tmdb_pedir);
   static CatItem v[1];
   int antes;
   fakeMetaExterno = 0; fakeSoCinemeta = 0; fakeTmdbElenco = 0;
@@ -174,6 +189,10 @@ int main(void) {
   strcpy(v[0].poster, "https://a.test/original.jpg");
   cat_definir_tudo(v, 1, NULL, 0);
   pedir();
+  assert(nPedidos == 2);
+  assert(strstr(pedidos[0], "/find/tt0000201?"));
+  assert(strstr(pedidos[1], "/movie/278?"));
+  assert(strstr(pedidos[1], "append_to_response=images&include_image_language=pt"));
   testarCartaz(cat_item(0));
   assert(!strcmp(cat_item(0)->titulo, "Titulo em portugues"));
   assert(!strcmp(cat_item(0)->sinopse, "Sinopse em portugues."));

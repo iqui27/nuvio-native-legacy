@@ -26,6 +26,18 @@ static void evento(JsMotor *m, JsEvTipo t, const char *k, const char *quem, cons
   if (quem) snprintf(e->quem, sizeof e->quem, "%s", quem);
   if (txt) snprintf(e->txt, sizeof e->txt, "%s", txt);
   e->n = n;
+  if (t == JSV_EPISODIO && m->sala.trocaManual) {
+    const JsSala *s = &m->sala;
+    if (s->seqTroca > 0 && s->seqTroca <= s->seq && s->autorTroca[0] && s->idTroca > 0) {
+      e->seqTroca = s->seqTroca;
+      e->idTroca = s->idTroca;
+      snprintf(e->quem, sizeof e->quem, "%s", s->autorTroca);
+    } else if (s->rel.estado == JSE_LOBBY && !s->autoMs && !strcmp(s->op, "proximo")) {
+      // Compatibilidade com o retrato anterior, sem identidade persistida.
+      e->seqTroca = s->seq;
+      e->idTroca = n;
+    }
+  }
   m->evN++;
 }
 
@@ -208,7 +220,7 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
         m->n02PrazoLocalMs = 0u;
         if (!eraAnf && jsm_sou_anfitriao(m)) m->n02PosseConfirmada = 1;
       }
-      if (mudouEp) { evento(m, JSV_EPISODIO, NULL, nova.autor, nova.ep, 0); snprintf(m->stApp, sizeof m->stApp, "procurando"); }
+      if (mudouEp) { evento(m, JSV_EPISODIO, NULL, nova.autor, nova.ep, nova.pedidoTitulo); snprintf(m->stApp, sizeof m->stApp, "procurando"); }
       if (mudouRel) {
         aplicar(m, agora);
         if (eraSeq && nova.op[0] && strcmp(nova.op, "criar"))
@@ -268,7 +280,7 @@ void jsm_receber(JsMotor *m, const char *json, double agora) {
     case JSM_RECUSADO:
       // A pausa otimista (ou o seek local) nao valeu: volta ao relogio da sala.
       if (m->temSala) aplicar(m, agora);
-      evento(m, JSV_RECUSADO, g.k, g.quem, nomeDe(m, g.quem), 0);
+      evento(m, JSV_RECUSADO, g.k, g.quem, nomeDe(m, g.quem), g.pedidoTitulo);
       break;
     case JSM_FIM:
       m->sala.rel.estado = JSE_FIM;

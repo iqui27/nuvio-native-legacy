@@ -192,6 +192,67 @@ static void barraAcessivelTV(void) {
   puts("PASS: TV Search focus and OK with and without voice and phone");
 }
 
+static void botoesAcessiveisTV(void) {
+  BuscaBotao botoes[3];
+  const char *rtl = "بحث 2026";
+  const float escalas[] = { 0.8f, 1.0f, 1.5f };
+  layout_modo_definir(0);
+  temIme = abreSozinho = 1;
+  modoTeclado = 2;
+  busca_iniciar();
+  campoDefinir(rtl, 0);
+  for (int e = 0; e < 3; e++) {
+    float s = escalas[e];
+    gfx_escala_txt_definir(s);
+    for (temVoz = 0; temVoz <= 1; temVoz++) {
+      for (temCel = 0; temCel <= 1; temCel++) {
+        campoFoco = temCel ? CELULAR : temVoz ? FALAR : CAMPO;
+        int n = busca_botoes_acessiveis(botoes);
+        assert(gfx_escala() == 1.0f);
+        assert(n == 1 + temVoz + temCel);
+        assert(botoes[0].alvo == BUSCA_CAMPO);
+        assert(!strcmp(botoes[0].valor, rtl));
+        assert(!strcmp(botoes[0].rotulo, i18n("Buscar")));
+        if (temVoz) {
+          assert(botoes[1].alvo == BUSCA_FALAR);
+          assert(!strcmp(botoes[1].rotulo, i18n("Falar")));
+        }
+        if (temCel) {
+          assert(botoes[n - 1].alvo == BUSCA_CELULAR);
+          assert(!strcmp(botoes[n - 1].rotulo, i18n("Digitar pelo celular")));
+        }
+        // Discos de 80 com vao de 12, ancorados a direita mesmo em RTL.
+        GfxRect campo = botoes[0].limites;
+        assert(campo.w > 0 && campo.x >= 0 && campo.y >= 0);
+        assert(fabsf(campo.h - 104 * s) < 0.01f);
+        assert(fabsf(campo.x + campo.w - (1920 - 96 - ((n - 1) * 92 + (n > 1 ? 10 : 0)) * s)) < 0.01f);
+        for (int i = 0; i < n; i++) {
+          assert(botoes[i].focado == (i == n - 1));
+          if (!i) continue;
+          GfxRect r = botoes[i].limites;
+          assert(!botoes[i].valor);
+          assert(fabsf(r.x - (1920 - 96 - (n - i) * 92 * s)) < 0.01f);
+          assert(fabsf(r.y - campo.y - 12 * s) < 0.01f);
+          assert(r.w == r.h && fabsf(r.w - 80 * s) < 0.01f);
+        }
+      }
+    }
+  }
+  gfx_escala_txt_definir(1.0f);
+  temVoz = temCel = 0;
+  painel = 1;
+  assert(!busca_botoes_acessiveis(botoes));
+  painel = 0;
+  layout_modo_definir(1);
+  assert(!busca_botoes_acessiveis(botoes));
+  layout_modo_definir(0);
+  modoTeclado = 1;
+  assert(!busca_botoes_acessiveis(botoes));
+  busca_encerrar();
+  temIme = abreSozinho = modoTeclado = 0;
+  puts("PASS: TV Search button semantics and RTL bounds at three text scales");
+}
+
 static void arrasto(int mobile) {
   PonteiroRolagem e = { PONT_ROL_INICIO, 0, 0.0f, 0.0f, 0.0f, 0.0f };
   layout_modo_definir(mobile);
@@ -246,6 +307,7 @@ int main(void) {
   layout_modo_definir(0);
   toqueBuscaLimpar();
   barraAcessivelTV();
+  botoesAcessiveisTV();
   SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN;
   for (int modo = 0; modo < 4; modo++) {
     temIme = modo == 1; temVoz = modo == 0; temCel = modo == 2;

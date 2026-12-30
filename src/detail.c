@@ -86,6 +86,7 @@ static TituloTempo detalheTempo;
 #include "focus.h"
 #include "anim.h"
 #include "trailercinema.h"
+#include "veuhero.h"
 #include "revela.h"
 #include "fusao.h"
 #include "textogate.h"
@@ -754,6 +755,24 @@ static float heroDx;                // deslocamento horizontal do bloco do heroi
 // A conta (borda de subida, mola, medidas do logo) e de trailercinema.h, que a
 // home divide (mesmo modo cinema no destaque).
 static TrailerCinema trailerCinema;
+static float cinemaVeu, cinemaTempo;
+static int cinemaAlvo;
+static void cinemaPasso(float dt) {
+  int alvo=trailerCinema.oculta;
+  if (alvo!=cinemaAlvo) { cinemaTempo=0; cinemaAlvo=alvo; }
+  cinemaTempo+=dt;
+  if (ajustes_animacoes_reduzidas()) { cinemaVeu=trailerCinema.v=(float)alvo; return; }
+  if (alvo) {
+    trailerCinema.v=fminf(1,trailerCinema.v+dt);
+    if (cinemaTempo>.15f) cinemaVeu=fminf(1,cinemaVeu+fminf(dt,cinemaTempo-.15f));
+  } else {
+    cinemaVeu=fmaxf(0,cinemaVeu-dt/1.2f);
+    if (cinemaTempo>.30f) trailerCinema.v=fmaxf(0,trailerCinema.v-fminf(dt,cinemaTempo-.30f)/1.2f);
+  }
+}
+static void cinemaPintar(float a) {
+  veuHero((GfxRect){0,0,NV_TELA_W,NV_TELA_H},VEU_DET,1-anim_suave(cinemaVeu),a);
+}
 // A FONTE do trailer `k` desta pagina, no formato que trailer_abrir espera:
 // URL (Apple HLS nos dois alvos, MP4 do IMDb na LG) ou id do YouTube (Samsung,
 // lista do TMDB). NULL quando ainda nao ha — ou quando nao vai haver, e ai
@@ -2248,6 +2267,7 @@ static void abrirInterno(const HomeItem *it) {
   trailerEtapa = 0; trailerPrazo = 0;
   trailerSemFonteLogado = 0;
   trailercinema_zerar(&trailerCinema);
+  cinemaVeu=cinemaTempo=0; cinemaAlvo=0;
   idx = it->indice;
   titulo_tempo_inicio(&detalheTempo, "detalhe", cat_item(idx));
   // O TRAILER DO CARTAZ CONTINUA AQUI, COM SOM (pedido do rawldon, canario
@@ -6436,7 +6456,9 @@ static void detail_atualizar_(float dt, Uint32 agora) {
       // A previa da secao Trailers do Cinema B nao esconde nada nem come tecla.
       int toca = alvo > 0.5f && !trailer_cheia() && !(carro && cartao > 0.01f) && !cbTrPrevia();
       trailerFade = cbFunde(trailerFade, alvo, dt, NV_MOLA_SCROLL);
-      trailercinema_passo(&trailerCinema, toca, dt, ajustes_animacoes_reduzidas()); }
+      float anterior=trailerCinema.v;
+      trailercinema_passo(&trailerCinema, toca, dt, ajustes_animacoes_reduzidas());
+      if (heroSpecAtivo()) { trailerCinema.v=anterior; cinemaPasso(dt); } }
   }
   // O CATALOGO TROCOU: OS EPISODIOS FORAM JUNTO, E NINGUEM OS REPEDIA.
   //
@@ -8030,8 +8052,14 @@ static int heroSpec(float a, float desloc, int sala) {
   d.vitrine = estiloVitrine();
   d.filme = !ehSerie();
   if (sala) {
-    logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478, 640, 106, 760, a);
-    dethero_meta_sala_notas(meta, d.notas, a);
+    float dy;
+    dethero_desenhar(&d, 0.0f, NULL);      // so mede: a ancora e a da pagina do titulo
+    dy = dethero_sala_dy(d.progressoPct >= 0 && d.progresso && d.progresso[0]);
+    logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478 + dy, 640, 106, 760, a);
+    { GfxTransforma ant = gfx_transforma_ler();
+      gfx_transformar_sobre(0, 0, 1, 0, dy);
+      dethero_meta_sala_notas(meta, d.notas, a);
+      gfx_transforma_por(ant); }
     return 1;
   }
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:
@@ -12177,7 +12205,8 @@ static void carFundo(void) {
         gfx_tex_aspect_atual = tex ? tex_aspecto(arte) : 0.0f;
         if (tex && trailerFade < 0.995f)
           gfx_rect(r, tex, GFX_JANELA, veu, 0.85f * pg, 1.0f - cartao, raio / r.h, 1, 1, 1, ak * (1.0f - trailerFade));
-        if (veusCb) dethero_veus_janela(r, raio, r.x - h.x, ak);
+        if (veusCb && cartao<=.01f) cinemaPintar(ak);
+        else if (veusCb) dethero_veus_janela(r, raio, r.x - h.x, ak);
         else gfx_rect(r, 0, GFX_JANELA,
                  veu * (1.0f - 0.85f * trailercinema_t(&trailerCinema) * expandida),
                  0.85f * pg, expandida, raio / r.h, 0, 0, 0, ak * trailerFade);
@@ -12326,7 +12355,8 @@ static int detalheFundo(float s) {
     if (cbAtivo() && !saindo && s == 1.0f &&
         !rolagemTransitando() && arteAlpha == 1.0f && aEntrada == 1.0f && cruza == 1.0f &&
         alvo.x == 0 && alvo.y == 0 && alvo.w == NV_TELA_W && alvo.h == NV_TELA_H &&
-        gfx_fundo_fixo(tex, tex_aspecto(arte), -1, cbFundoFixo)) return 1;
+        cinemaVeu == 0 &&
+        gfx_fundo_fixo_tom(tex, tex_aspecto(arte), -1, veuTemperatura(), cbFundoFixo)) return 1;
     fundoEsperaArte(alvo, aEntrada * (1.0f - arteAlpha));
     if (cruza < 1.0f) desenhaArteDetalhe(alvo, tex_obter_hero(arteCruza.de), arteCruza.de, 0, arteAlpha * aEntrada, pg);
     desenhaArteDetalhe(alvo, tex, arte, 0, arteAlpha * aEntrada * cruza, pg);
@@ -12447,7 +12477,7 @@ static void detail_desenhar_(Uint32 agora) {
     int veusFixos = detalheFundo(s);
     float veus = carro ? carFolha() : paginaOpac();   // os veus andam presos a arte
     if (heroSpecAtivo() && !carDesenhaFundo()) rolagemVeus(veus, veusFixos);
-    else if (heroSpecAtivo() && !fundoCarEspecial() && !carVeusCb()) dethero_veus(veus * anim_suave(1.0f - cartao));
+    else if (heroSpecAtivo() && !fundoCarEspecial() && !carVeusCb()) cinemaPintar(veus * anim_suave(1.0f - cartao));
   }
   if (heroSpecAtivo() && !estiloPalco() && !estiloVitrine() && !rolagemTransitando() && pg > .85f)
     rolagemLogo(a2 * rolagemPouso * anim_clamp((pg-.85f)/.15f,0,1));
@@ -12488,6 +12518,7 @@ static void detail_desenhar_(Uint32 agora) {
     float gh = textogate_aberto(&gateHero) ? 1.0f : 0.0f;
     { int pend0 = txt_pendentes;
       float k = (1.0f - c) * trocaSaiTexto();
+      if (heroSpecAtivo()) k *= 1.0f-c;
       if (gh > 0.0f) {
         float f = textogate_passo(&gateHero, 0, SDL_GetTicks());
         if (heroSobreEm) {

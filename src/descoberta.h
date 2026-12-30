@@ -151,6 +151,11 @@ int desc_tmdb_pos_creditos(const char *json);
 // "pt-BR" ou "en-US", conforme o idioma da interface: sinopse, biografia e nome
 // de colecao vem do TMDB ja traduzidos, e em ingles vinham em portugues.
 const char *desc_tmdb_idioma(void);
+// A descoberta reaproveita images do pedido de logo, sem baixar o cartaz.
+typedef void (*DescGuardarPoster)(const char *tipo, const char *id, const char *idioma,
+                                  NvPerfilSessao sessao, const char *url);
+void desc_definir_poster_tmdb(int (*ativo)(void), DescGuardarPoster guardar);
+const char *desc_poster_idioma(void);
 
 // A chave do TMDB ja carregada. Devolve "" quando art/tmdb.txt nao existe.
 // O modulo `pessoa` precisa dela para a filmografia, e ler o arquivo duas vezes

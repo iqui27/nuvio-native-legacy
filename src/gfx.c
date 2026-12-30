@@ -990,6 +990,14 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "void main(){\n"
   // uFoco = 1 - gfx_hdr_ui (UI em HDR, esmaecer.h); 0 fora do HDR.
   "  vec4 g = texture2D(uTex, vUv, NV_NIT);\n"
+  // EAmXJ: avaliacao em prata. uPar = inicio e largura do glifo, uRaio = centro do reflexo.
+  "  if (uPar.y < -1.0 && uPar.x >= 0.0) {\n"
+  "    float d = uPar.x + vUv.x * (-1.0-uPar.y) + (0.5-vUv.y)*0.26;\n"
+  "    float e = (d-uRaio)*9.0;\n"
+  "    vec3 metal = mix(vec3(0.73,0.84,0.82),vec3(1.0),0.52+0.48*cos(12.0*d+2.4));\n"
+  "    metal = mix(metal,vec3(1.0),0.76*exp(-e*e));\n"
+  "    gl_FragColor = vec4(metal*(1.0-uFoco),g.a*uCor.a); return;\n"
+  "  }\n"
   // Negative uPar.x composes snapped faux-bold copies of the cached glyphs.
   "  if (uPar.x < 0.0) {\n"
   "    NV_HP vec2 uv = vec2(vUv.x / uPeso.x, vUv.y);\n"
@@ -2193,6 +2201,36 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   // GFX_VINHETA — see gfx.h.
   [GFX_VINHETA] =
   "void main(){\n"
+  // Veu do detalhe (-1), Home Moderna (-2) e Dinamica (-3). Login usa raios positivos.
+  "  if (uPar.x < -0.5) {\n"
+  "    vec2 q = vec2(vUv.x,1.0-vUv.y);\n"
+  "    float k = uPar.y;\n"
+  "    float a;\n"
+  "    float tint;\n"
+  "    if (uPar.x > -1.5) {\n"
+  "      float r=length(q/(vec2(1.0,0.92)*mix(0.48,1.0,k)));\n"
+  "      float el=0.95*(1.0-smoothstep(0.08,1.02,r))*mix(0.62,1.0,k);\n"
+  "      float base=smoothstep(0.56,1.0,vUv.y)*mix(0.2,1.0,k);\n"
+  "      a=el+base-el*base;\n"
+  "      vec2 d=q/vec2(0.42,0.34);\n"
+  "      tint=(0.5*exp(-dot(d,d))+0.3*smoothstep(0.72,1.0,vUv.y))*mix(0.25,1.0,k);\n"
+  "    } else {\n"
+  "      float dyn=step(2.5,-uPar.x);\n"
+  "      float y=vUv.y*1080.0-960.0+mix(395.0,810.0,dyn)*k;\n"
+  "      float r=length(vec2(q.x,vUv.y-0.90+0.32*k))/0.91;\n"
+  "      float el=(1.0-mix(0.95,0.67,1.0-dyn)*k)*(0.97-0.24*min(r/0.39,1.0)-0.73*clamp((r-0.39)/0.61,0.0,1.0));\n"
+  "      float mid=0.56+0.18*k;\n"
+  "      float base=mid*clamp((y+395.0)/299.0,0.0,1.0)+(1.0-mid)*clamp((y+96.0)/204.0,0.0,1.0);\n"
+  "      a=el+base-el*base;\n"
+  "      tint=0.65*el;\n"
+  "    }\n"
+  "    vec3 neutral=vec3(8.0,8.0,9.0)/255.0;\n"
+  "    vec3 base=mix(neutral,vec3(16.0,10.0,4.0)/255.0,uCor.r);\n"
+  "    vec3 light=mix(neutral,vec3(40.0,14.0,0.0)/255.0,uCor.r);\n"
+  "    base=mix(base,vec3(8.0,12.0,16.0)/255.0,uCor.b);\n"
+  "    light=mix(light,vec3(13.0,27.0,35.0)/255.0,uCor.b);\n"
+  "    gl_FragColor=nv_dither(mix(base,light,tint),clamp(a,0.0,1.0)*uCor.a); return;\n"
+  "  }\n"
   "#ifdef NV_DITHER_BAYER\n"
   "  mediump vec2 uv = vUv;\n"
   "  mediump vec2 par = uPar;\n"
@@ -2884,9 +2922,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   [GFX_HERO_DUO] =
   // uFoco = mistura; uPar = (percurso da deriva, lado). As duas andam POUCO e no mesmo
   // sentido, com folga de zoom para a borda nunca entrar, e no fim a nova esta no
-  // lugar exato do GFX_HERO_LUZ: nao ha salto quando a troca assenta.
-  "uniform sampler2D uVeuTex;\n"
-  FS_AZUL
+  // mesmo lugar do cover parado. O veu animado sai depois, nas duas situacoes.
   "void main(){\n"
   "  float e = uPar.x, r = 1.0 - e;\n"
   // Com direcao a fusao VARRE a tela, numa faixa de 60% da largura: dois rostos nunca
@@ -2897,10 +2933,7 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "  vec2 b = p * (1.0 - 0.06 * e) + 0.5; b.x += uPar.y * 0.028 * e;\n"
   "  vec3 c = mix(texture2D(uTexB, clamp(coverAsp(b, uTexAspB), 0.0, 1.0), NV_NIT).rgb,\n"
   "               texture2D(uTex, clamp(cover(a), 0.0, 1.0), NV_NIT).rgb, k);\n"
-  "  vec4 v = texture2D(uVeuTex, vec2(vUv.x, 1.0 - vUv.y));\n"
-  "  v.rgb /= " NV_ESC ";\n"
-  "  vec3 n = nv_azul() * smoothstep(0.10, 0.60, v.a);\n"
-  "  gl_FragColor = vec4(clamp(c * (1.0 - v.a) + v.rgb + n, 0.0, 1.0), 1.0);\n"
+  "  gl_FragColor = vec4(c,1.0);\n"
   "}\n",
   [GFX_BANNER] =
   // As capas de estudio sao degrades de ~9 KB para a tela inteira: chegam com
@@ -3086,7 +3119,6 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
   dst->margem = glGetUniformLocation(p, "uMargem");
   dst->dither = glGetUniformLocation(p, "uDither");
   dst->azul = glGetUniformLocation(p, "uAzul");
-  dst->veuTex = glGetUniformLocation(p, "uVeuTex");
   dst->dose = glGetUniformLocation(p, "uDose");
   dst->leve   = glGetUniformLocation(p, "uLeve");
   dst->jan    = glGetUniformLocation(p, "uJan");
@@ -3126,7 +3158,6 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
   if (dst->amb >= 0) glUniform1i(dst->amb, 1);
   if (dst->texB >= 0) glUniform1i(dst->texB, 2);
   if (dst->azul >= 0) glUniform1i(dst->azul, 4);
-  if (dst->veuTex >= 0) glUniform1i(dst->veuTex, 5);
   if (dst->vid[VID_RUIDO] >= 0) glUniform1i(dst->vid[VID_RUIDO], 3);
   if (dst->vtex >= 0) glUniform1i(dst->vtex, 0);
   return 1;
@@ -3215,7 +3246,6 @@ static int veuFitaFalhou, cineFalhou;
 static unsigned gfxCtxGen = 1u;
 static GLuint azulTex[4];   // uma por fase do ciclo, ja na curva triangular
 float gfx_fundo_rampa[3] = { -1.0f, -1.0f, -1.0f };
-static GLuint veuDuo;       // o veu que gfx_hero_duo liga na unidade 5
 unsigned gfx_ctx_geracao(void) { return gfxCtxGen; }
 static void cenaLiberar(void);
 static void auroraLiberar(void);
@@ -5192,7 +5222,6 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     glUniform4f(P->sub, subAtual[0], subAtual[1], subAtual[2], subAtual[3]);
     memcpy(P->subAtual, subAtual, sizeof subAtual);
   }
-  if (P->veuTex >= 0) { glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, veuDuo); glActiveTexture(GL_TEXTURE0); }
   if (P->azul >= 0) {
     float d = ajustes_suavizar_degrades();
     azulLigar(azulVivo && !miniAtiva && !snapAtivo ? (int)(azulQuadro & 3u) : 0);
@@ -9255,9 +9284,14 @@ void gfx_piso_desenhar(void) {
 // em cada quadro enquanto a pessoa percorre rapidamente varias artes.
 int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
                    void (*pintar)(GLuint, float, int)) {
+  return gfx_fundo_fixo_tom(tex, aspecto, variante, 0, pintar);
+}
+
+int gfx_fundo_fixo_tom(GLuint tex, float aspecto, int variante, float tom,
+                       void (*pintar)(GLuint, float, int)) {
   static unsigned geracao, contexto, ultimo;
   static int pronta, anterior, leve;
-  static float asp, dither;
+  static float asp, dither, tomAnterior;
   static void (*desenho)(GLuint, float, int);
   if (!tex || !snapFbo || snapAtivo || miniAtiva || giroOn || recorteAtivo ||
       gfxTr.on || escAtiva != 1.0f || gfx_opacidade_grupo != 1.0f ||
@@ -9267,12 +9301,14 @@ int gfx_fundo_fixo(GLuint tex, float aspecto, int variante,
       subAtual[2] != 1 || subAtual[3] != 1) return 0;
   float ruido = ajustes_suavizar_degrades();
   int igual = fundoFixoFonte == tex && asp == aspecto && desenho == pintar &&
-              anterior == variante && leve == efeitosLeves && dither == ruido &&
+              anterior == variante && tomAnterior == tom &&
+              leve == efeitosLeves && dither == ruido &&
               contexto == gfx_ctx_geracao() && geracao == snapGeracao;
   unsigned intervalo = gfx_quadro_n - ultimo;
   ultimo = gfx_quadro_n;
   if (!igual) {
     fundoFixoFonte = tex; asp = aspecto; desenho = pintar; anterior = variante;
+    tomAnterior = tom;
     leve = efeitosLeves; dither = ruido; contexto = gfx_ctx_geracao();
     geracao = snapGeracao; pronta = 0;
     return 0;
@@ -10558,7 +10594,7 @@ int gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai) {
 }
 int gfx_hero_duo(GfxRect r, GLuint tex, float asp, GLuint antes, float aspAntes, float mistura, float anda, float dir) {
   static int falhou;
-  if (!tex || !antes || veuAtual < 0 || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn) return 0;
+  if (!tex || !antes || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn) return 0;
   if (!progs[GFX_HERO_DUO].prog) {
     if (falhou || !progMontar(GFX_HERO_DUO)) { falhou = 1; return 0; }
     progAtual = -1;
@@ -10566,7 +10602,6 @@ int gfx_hero_duo(GfxRect r, GLuint tex, float asp, GLuint antes, float aspAntes,
   if (!recorteAtivo && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H) {
     dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
   }
-  veuDuo = veuAlvo[veuAtual].tex;
   camTexB = antes; camAspB = aspAntes; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = asp;
   gfx_rect(r, tex, GFX_HERO_DUO, mistura, anda, dir, 0.0f, 1, 1, 1, 1.0f);

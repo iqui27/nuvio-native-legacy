@@ -2331,6 +2331,9 @@ static float layoutModalResumo(GfxRect m, float a, int desenha);
 static GfxRect modalAlvo(GfxRect p, int dir) {
   p.y = pilTopoFolha(p.y);
   int compacto = modalAtividade && atvTemCarga;
+  // O cartao de voltar a sala tem medida propria, ancorado no canto da pilula.
+  if (!compacto && !modalAviso && modalQual == ILHA_JUNTOS && layout_tv_ativo() && !telefoneui_ativo())
+    return (GfxRect){ fminf(p.x + p.w, NV_TELA_W - 48.0f) - 640.0f, p.y, 640.0f, 404.0f };
   if (modalResumo()) {
     float w = MR_W, h = layoutModalResumo((GfxRect){ 0, 0, w, 0 }, 0.0f, 0);
     float mx = dir ? p.x + p.w - w : p.x;
@@ -3211,9 +3214,57 @@ static void painelCargaTV(GfxRect m, float a) {
   botaoModalTV((GfxRect){ x, y, FO_ACAO_W, FO_ACAO_H }, 0, "aj_x", MODAL21_BTN_NORMAL, a);
 }
 
+// ASSISTIR JUNTOS, VOLTAR A SALA (dono, 29/12: "esse modal ta feio"): a arte do
+// titulo de ponta a ponta, o nome sobre ela, quem abriu a sala e um botao largo.
+// A hora e o avatar ficam no lugar de sempre, por cima da arte.
+#define JV_W     640.0f
+#define JV_ARTE  300.0f
+#define JV_H     (JV_ARTE + 16.0f + 56.0f + 32.0f)
+static void cartaoJuntos(GfxRect m, float a) {
+  const IlhaCartao *c = &modalC;
+  const char *arte = c->arte[0] ? c->arte : c->poster;
+  const float pad = 32.0f, cw = m.w - 2.0f * pad;
+  GLuint tex = arte[0] ? tex_obter_larg(arte, JV_W) : 0;
+  GfxRect ra = { m.x + 8.0f, m.y + 8.0f, m.w - 16.0f, JV_ARTE - 8.0f };
+  if (a < 0.01f) return;
+  if (tex) {      // cover: corta o que sobra, sem esticar; o cartaz em pe mostra o meio
+    gfx_arte_cover(ra, tex, tex_aspecto(arte), 28.0f, 0, a);
+  } else gfx_cor(ra, 28.0f / ra.h, NV_COR_ESQUELETO_R, NV_COR_ESQUELETO_G, NV_COR_ESQUELETO_B, a);
+  // dois veus curtos: em cima para a hora, embaixo para o nome
+  { const float p3[3] = { 0, 0.45f, 1 };
+#define ILHA_COM_ALFA(c, al) (((c) & ~255u) | (unsigned)(al))
+    const unsigned cima[2] = { ILHA_COM_ALFA(NV_C_EO_BG, 176), ILHA_COM_ALFA(NV_C_EO_BG, 0) };
+    const unsigned baixo[3] = { ILHA_COM_ALFA(NV_C_EO_BG, 0), ILHA_COM_ALFA(NV_C_EO_BG, 96), ILHA_COM_ALFA(NV_C_EO_BG, 232) };
+    const float p2[2] = { 0, 1 };
+    float ant = gfx_opacidade_grupo;
+    gfx_opacidade_grupo = ant * a;
+    gfx_degrade((GfxRect){ ra.x, ra.y, ra.w, 96.0f }, 28.0f, 0, 2, p2, cima);
+    gfx_degrade((GfxRect){ ra.x, ra.y + ra.h - 170.0f, ra.w, 170.0f }, 28.0f, 0, 3, p3, baixo);
+    gfx_opacidade_grupo = ant; }
+#undef ILHA_COM_ALFA
+  ilhaHoraAvatar(m.x + m.w - pad, m.y + 40.0f, a);
+  { const float r = GFX_TOK_R(NV_C_PRESSURE_OK), g = GFX_TOK_G(NV_C_PRESSURE_OK), b = GFX_TOK_B(NV_C_PRESSURE_OK);
+    TxtLinha l = txt_linha_corta(TXT_PAPEL_LABEL_S, i18n("Assistir Juntos"), GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, cw - 220.0f);
+    gfx_cor((GfxRect){ m.x + pad, m.y + 35.0f, 10.0f, 10.0f }, 0.5f, r, g, b, a);
+    txt_desenhar_alpha(l, m.x + pad + 20.0f, m.y + 40.0f - (float)l.h * 0.5f, a); }
+  { TxtLinha t = txt_linha_corta(TXT_PAPEL_DISPLAY, c->titulo, GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, cw);
+    TxtLinha q = txt_linha_corta(TXT_PAPEL_BODY_L, c->pessoa, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw);
+    float y = m.y + JV_ARTE - 24.0f;
+    y -= (float)q.h; txt_desenhar_alpha(q, m.x + pad, y, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+    y -= (float)t.h + 2.0f; txt_desenhar_alpha(t, m.x + pad, y, a); }
+  if (a > 0.3f) {
+    ponteiro_camada();
+    ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, pontFora, 0, 0);
+    ponteiro_alvo(m.x, m.y, m.w, m.h, NULL, NULL, 0, 0);
+  }
+  { GfxRect bt = { m.x + pad, m.y + JV_ARTE + 16.0f, cw, 56.0f };
+    modal21_botao(bt, rotuloBotao(0), "aj_users", modalFoco == 0, MODAL21_BTN_NORMAL, a);
+    if (a > 0.3f) ponteiro_alvo(bt.x, bt.y, bt.w, bt.h, pontFoco, pontAtivar, 0, 0); }
+}
 static void desenharModal(GfxRect m, float a) {
   const IlhaCartao *c = &modalC;
   if (modalAviso) { if (a >= 0.01f) layoutModalAviso(m, a, 1); return; }
+  if (modalQual == ILHA_JUNTOS && layout_tv_ativo() && !telefoneui_ativo()) { cartaoJuntos(m, a); return; }
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo() && !modalAtividade) {
     IlhaModal mobile = {0};

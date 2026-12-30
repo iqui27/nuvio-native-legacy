@@ -31,17 +31,12 @@
 #include <stddef.h>
 #include "arteurl.h"
 
-// Opt-in de compilacao. Reaproveita apenas as imagens ja pedidas pelo
-// localizador de texto e logo. NULL invalida a escolha anterior da mesma chave.
-#ifndef NV_POSTER_TMDB_LOCAL
-#define NV_POSTER_TMDB_LOCAL 0
-#endif
-#if NV_POSTER_TMDB_LOCAL
 #include <stdint.h>
 #define PP_TMDB_MAX 192
 void posterprov_tmdb_guardar(const char *tipo, const char *id, const char *idioma,
                              uint64_t sessao, const char *url);
-#endif
+// Registrado no arranque. Idioma NULL desativa a consulta e a pre-carga.
+void posterprov_hook_tmdb(const char *(*idioma)(void), int (*pedir)(const char *, float));
 
 typedef enum {
   PP_DESLIGADO = 0,     // ordem = a de V_POSTER_PROV em ajustes.c e a gravada
@@ -143,7 +138,7 @@ const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
 // `origem` e o CatItem.origem (vazio = nao veio de catalogo de addon: Trakt,
 // Salvos, progresso) e `orig` o poster do item. O poster generico do Cinemeta
 // (images.metahub.space, o mesmo para todo addon que so repassa o IMDb) NAO
-// conta como arte do addon — ali o provedor continua. Com NV_POSTER_TMDB_LOCAL
+// conta como arte do addon — ali o provedor continua. Com o opt-in do perfil
 // e sem provedor personalizado, os dois caminhos abaixo aceitam o cartaz do
 // titulo em retrato somente quando a textura localizada estiver pronta.
 void posterprov_preferir_addon(int sim);

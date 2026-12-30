@@ -197,6 +197,15 @@ static void tePhoneDesenhar(Uint32 agora);
 
 static int folhaDireitaPend, folhaDireita, folhaTv;   // folhaTv: teclado_folha.inc
 void teclado_apresentacao(int modo) { folhaDireitaPend = modo; }
+static char folhaAvisoPend[96], folhaAviso[96];
+static char frasePend[4][64], frases[4][64];
+static int nFrasePend, nFrases, fraseFoco = -1, fraseOk = -1;
+void teclado_folha_frases(const char *const *f, int q) {
+  nFrasePend = q < 0 ? 0 : q > 4 ? 4 : q;
+  for (int i = 0; i < nFrasePend; i++) snprintf(frasePend[i], sizeof frasePend[i], "%s", f[i]);
+}
+int teclado_frase_escolhida(void) { int v = fraseOk; fraseOk = -1; return v; }
+void teclado_folha_aviso(const char *texto) { snprintf(folhaAvisoPend, sizeof folhaAvisoPend, "%s", texto ? texto : ""); }
 static float gradeW(void) {
   return (float)nCols * TE_TECLA + (float)(nCols - 1) * TE_GAP;   // 504 com 6
 }
@@ -734,6 +743,8 @@ static void abrirCom(const char *titulo, const char *dica, int max,
   eixoGrade = -1.0f;
   // Uma abertura consome o modo pedido: a proxima volta a modal central.
   ladoVao = 0.0f; folhaDireita = folhaDireitaPend == 1; folhaTv = folhaDireitaPend == TECLADO_FOLHA_TV; folhaDireitaPend = 0;
+  snprintf(folhaAviso, sizeof folhaAviso, "%s", folhaAvisoPend); folhaAvisoPend[0] = 0;
+  nFrases = folhaTv ? nFrasePend : 0; nFrasePend = 0; memcpy(frases, frasePend, sizeof frases); fraseFoco = fraseOk = -1;
   teMontar(0);
   aberto = 1;
   if (++aberturas <= 0) aberturas = 1;
@@ -1127,6 +1138,7 @@ static int barraPadrao(void) {
 // a pessoa estava da ultima vez (campo na primeira).
 static void entrarBarra(int alvo) {
   if (!temBarra()) return;
+  fraseFoco = -1;
   if (fileira >= 0) { voltaF = fileira; voltaC = coluna; }
   if (alvo < 0 || !barraValida(alvo)) alvo = barraValida(barraAntes) ? barraAntes : barraPadrao();
   fileira = -1; coluna = alvo;
@@ -1153,6 +1165,7 @@ static void focarTecla(int f, int c) {
   if (fileira < 0) barraAntes = coluna;
   else if (!ehChar(f) && ehChar(fileira)) colunaAntes = coluna;
   fileira = f; coluna = c;
+  fraseFoco = -1;
   eixoGrade = -1.0f;
 }
 
@@ -1730,6 +1743,17 @@ static void teclado_evento_(const SDL_Event *e) {
 #endif
   if (folhaTv && !e->key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) tefToque = 1;
   if (tePin()) { tePinEvento(k, e->key.repeat); return; }
+  // A FILEIRA DE FRASES, acima das teclas: ↑ da primeira fileira entra, ↓ volta.
+  if (folhaTv && nFrases) {
+    if (fraseFoco >= 0) {
+      if (k == SDLK_LEFT && fraseFoco > 0) fraseFoco--;
+      else if (k == SDLK_RIGHT && fraseFoco + 1 < nFrases) fraseFoco++;
+      else if (k == SDLK_DOWN) { fraseFoco = -1; fileira = coluna = 0; }
+      else if ((k == SDLK_RETURN || k == SDLK_KP_ENTER) && !e->key.repeat) { fraseOk = fraseFoco; fechar(TECLADO_PRONTO); }
+      return;
+    }
+    if (k == SDLK_UP && fileira == 0) { fraseFoco = 0; fileira = -1; coluna = -1; return; }
+  }
   if (folhaTv && teFolhaEvento(k)) return;
   if (fileira < 0) {
     const char *rot[4];
