@@ -149,4 +149,21 @@ A primeira amostra de vídeo veio aos 96.178 bytes, antes do primeiro bloco para
 
 Resultados em [medianas pareadas de N menos B](../../tools/play-lab/promocao-android/matroska/bloco/pares.csv). Cada linha principal reúne quatro pares. Em 2 MiB/s e 25 ms, o leitor aguardou mais 5.340 ms pelo complemento na mediana da variante B. Começar a tocar ao atingir um segundo de cobertura deixaria o espectador exposto a essa espera. A bancada mede dados disponíveis ao extrator, sem decodificar, apresentar imagem ou simular o relógio de reprodução do aparelho.
 
-**Decisão.** Não distribuir B nem reduzir a reserva por esse resultado. Comparar o agendamento dos pedidos sem dividir o primeiro bloco. Incluir uma origem que limita cada conexão, já que a leitura paralela existe para contornar esse gargalo na TCL.
+**Decisão.** Manter o bloco dividido em laboratório. Para separar a influência do agendamento, o teste seguinte preservou o tamanho do bloco e limitou a concorrência inicial.
+
+## Quando antecipar o primeiro bloco só muda a hora da espera
+
+Na [bancada de prioridade](../../tools/play-lab/promocao-android/matroska/bloco/prioridade/README.md), N é o leitor de referência, com o mesmo código de `ParaleloDataSource.kt` em `8bd42225d` e `248038363`. P reservou a janela de pedidos ao primeiro bloco de 4 MiB até sua entrega e só então autorizou os demais. U leu com uma conexão de cada vez, em sessões independentes. As três políticas receberam os mesmos bytes do MKV de 48 s a cerca de 11,38 Mb/s. O ensaio é de abertura fria, sem preparo da ficha.
+
+O leitor precisa sustentar a reprodução após mostrar a primeira cena. Para cada amostra, subtraímos do tempo de chegada a duração contínua de áudio e vídeo já disponível **antes** de recebê-la. O maior valor ao longo dos primeiros 8 s indica quanto um consumidor ideal teria de esperar para iniciar a 1× sem esgotar os dados. Essa conta usa o futuro observado na gravação. Não é um temporizador implementável no instante do clique. O teste não mede o tempo do decoder nem a imagem na TV.
+
+| Link total | Limite por conexão | P com 1,5 s de reserva antes de N | P com 8 s de reserva antes de N | P com início teórico mais cedo | Diferença pareada no início teórico, P menos N |
+|---|---|---:|---:|---:|---:|
+| 2 MiB/s | Sem teto individual | 8/8 | 0/8 | 0/8 | +316 ms |
+| 2 MiB/s | 0,5 MiB/s | 8/8 | 0/8 | 0/8 | +7.029 ms |
+| 8 MiB/s | Sem teto individual | 8/8 | 0/8 | 8/8 | −1.167 ms |
+| 8 MiB/s | 2 MiB/s | 8/8 | 0/8 | 4/8 | +6 ms |
+
+Cada linha combina quatro pares com 25 ms e quatro com 350 ms de atraso por GET. Os [pares de origem](../../tools/play-lab/promocao-android/matroska/bloco/prioridade/pares.csv) expressam o ganho de N menos P. A tabela inverte esse sinal para mostrar o custo de P. Os corpos HTTP entregues pelo servidor custaram de 4.571.136 a 5.128.192 bytes adicionais com P. Houve dois GETs a mais em 21 pares, um em nove e empate em dois. O extrator consumiu os mesmos 11.660.950 bytes. O excedente entrou nos pedidos adiantados. Oito respostas truncadas foram rejeitadas, oito cancelamentos foram conferidos e oito sondas curtas chegaram aos 8 s.
+
+O [controle U](../../tools/play-lab/promocao-android/matroska/bloco/prioridade/unica.csv) gastou três GETs por abertura. No teto de 0,5 MiB/s por conexão, iniciar ao reunir 1,5 s de áudio e vídeo teria deixado um déficit próximo de 13,5 s até os 8 s. A taxa inicial entre 32 e 128 KiB se sobrepôs em dois perfis de rede que exigem estratégias distintas. Um corte fixo baseado nessa janela não os separaria. Em conjunto, os [104 ensaios](../../tools/play-lab/promocao-android/matroska/bloco/prioridade/resumo.csv) não justificam distribuir a prioridade nem impor uma conexão única.

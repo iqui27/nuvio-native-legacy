@@ -26,6 +26,8 @@ A [matriz de prioridade](prioridade/README.md) compara antecipação e coleta co
 
 O [teste do primeiro bloco](promocao-android/matroska/bloco/README.md) aplica um teto de banda compartilhado pelos pedidos. Mede quando há áudio e vídeo contínuos para 1, 1,5, 2,5 e 5 segundos. Os controles incluem respostas curtas, interrupção da leitura e devolução das quatro conexões.
 
+A [prioridade do primeiro bloco](promocao-android/matroska/bloco/prioridade/README.md) preserva o tamanho dos pedidos e altera a ordem. As 104 sessões incluem a comparação com uma conexão de cada vez, respostas curtas e cancelamento. O verificador recompõe o resumo e as diferenças pareadas sem executar a JVM.
+
 O [laboratório do TPK nativo](tizen-tpk/README.md) descreve a captura de vídeo no emulador. A [prova da duração de OK](../../docs/pesquisa/play-21-aparelhos/tizen-gestos/README.md) separa o instante em que o comando entra na fila daquele em que a ficha o processa.
 
 A [comparação com a integração de 2.1](../../docs/pesquisa/play-21-aparelhos/tizen-integracao/README.md) inclui 32 cliques com dois provedores e 12 gestos com a correção ativa. As janelas de captura e os intervalos alinhados dos relógios podem ser conferidos sem o emulador.

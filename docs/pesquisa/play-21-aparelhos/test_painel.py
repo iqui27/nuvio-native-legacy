@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 21)
+        self.assertEqual(dom.tags["details"], 22)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -70,6 +70,20 @@ class Painel(TestCase):
         self.assertEqual(bloco.count("<td>0 MB</td>"), 4)
         self.assertIn("13,819 s", bloco)
         self.assertIn(bloco, painel.internet())
+
+    def test_prioridade_bloco(self):
+        dados = painel.ler(painel.LAB / "promocao-android/matroska/bloco/prioridade/pares.csv")
+        html = painel.prioridade_bloco(dados)
+        self.assertIn("mais cedo em 32/32 pares", html)
+        self.assertIn("mais tarde em 32/32", html)
+        self.assertIn("mais cedo em 12/32", html)
+        self.assertIn("<td>+6779 ms</td>", html)
+        self.assertIn("<td>−1165 ms</td>", html)
+        self.assertEqual(painel.prioridade_bloco([]), "")
+        alvo = next(r for r in dados if r["alvo_us"] == "8000000")
+        for ruins in (dados + [alvo], [r for r in dados if r != alvo]):
+            with self.assertRaises(ValueError):
+                painel.prioridade_bloco(ruins)
 
     def test_espera_e_escolha(self):
         casos = painel.ler(painel.LAB / "prioridade/resumo.csv")

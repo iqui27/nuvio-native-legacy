@@ -1097,6 +1097,44 @@ def playlist_hls(dados):
                     'Uma transferência já iniciada ainda pode terminar.</p>')
 
 
+def prioridade_bloco(dados):
+    """Mostra a troca entre o início e a continuidade, separada dos testes na TCL."""
+    if not dados:
+        return ""
+    tabelas = []
+    antes = depois = ideal = total = 0
+    for taxa in ("2", "8"):
+        for perfil in ("normal", "limitada"):
+            for atraso in ("25", "350"):
+                fatia = [r for r in dados if (r["taxa_mib"], r["perfil"], r["atraso_ms"]) == (taxa, perfil, atraso)]
+                reserva = [r for r in fatia if r["alvo_us"] == "1500000"]
+                fim = [r for r in fatia if r["alvo_us"] == "8000000"]
+                for lote in (reserva, fim):
+                    if Counter((r["bloco"], r["par"], r["ordem"]) for r in lote) != Counter([
+                            ("1", "1", "NP"), ("1", "2", "PN"), ("2", "1", "PN"), ("2", "2", "NP")]):
+                        raise ValueError("Pares de prioridade do bloco incompletos ou duplicados")
+                def diferenca(lote, campo):
+                    # O CSV traz economia da prioridade. No painel, usamos duração do teste menos referência.
+                    return delta_ms(-median(int(r[campo]) for r in lote) / 1_000_000)
+                limite = "Sem teto" if perfil == "normal" else ("0,5 MiB/s" if taxa == "2" else "2 MiB/s")
+                tabelas.append((taxa + " MiB/s", limite, atraso + " ms", diferenca(reserva, "ganho_ns"),
+                                diferenca(fim, "ganho_ns"), diferenca(fim, "ganho_ideal_ns")))
+                total += len(fim)
+                antes += sum(int(r["ganho_ns"]) > 0 for r in reserva)
+                depois += sum(int(r["ganho_ns"]) < 0 for r in fim)
+                ideal += sum(int(r["ganho_ideal_ns"]) > 0 for r in fim)
+    return detalhes("Prioridade do primeiro bloco · teste do leitor Android na bancada",
+                    f'<p>Dar prioridade ao primeiro bloco formou 1,5 s de áudio e vídeo mais cedo em {antes}/{total} pares. '
+                    f'Chegou aos 8 s mais tarde em {depois}/{total}. Para atravessar os 8 s sem falta de dados, '
+                    f'o início teórico ficou mais cedo em {ideal}/{total}.</p>'
+                    + tabela("Diferença pareada de tempo · prioridade menos leitor atual",
+                             ["Link total", "Teto por GET", "Atraso por GET", "Reserva de 1,5 s",
+                              "Reserva de 8 s", "Início teórico"], tabelas)
+                    + '<p class="note">Valores negativos favorecem a prioridade. Quatro pares por linha. '
+                      'A bancada usou um MKV sintético de 11,38 Mb/s. O início teórico considera um consumo '
+                      'contínuo dos dados recebidos a 1×. Não inclui decodificação, tela ou som na TV.</p>')
+
+
 def prioridade_antecipada(dados):
     """Resume os dois caminhos conferidos por combinação sem duplicar a amostra."""
     titulos = {"addons": "Por complemento", "provedores": "Por serviço", "ambos": "Ambos",
@@ -1288,6 +1326,7 @@ def gerar():
 <div class="heading"><h2 id="lab-titulo">Fluidez em 4K</h2><span>3840 × 2160 · 24 fps · SDR · AAC silencioso</span></div>
 {laboratorio()}
 {internet()}
+{prioridade_bloco(ler(LAB / "promocao-android/matroska/bloco/prioridade/pares.csv"))}
 </section>
 <section id="lg" aria-labelledby="lg-titulo">
 <div class="kicker">TV física · Sintel</div>

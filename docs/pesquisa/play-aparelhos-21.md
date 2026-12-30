@@ -161,7 +161,7 @@ Uma [experiência isolada de HTTP 206](play-webos-sonda-206.md) antecipou a recu
 
 Usamos o emulador Tizen 10 x86_64 no Windows, com saída em 1920 × 1080. Não havia TV Samsung física. O aplicativo usou o TPK nativo e o procedimento seguiu o [laboratório Tizen](../../tools/play-lab/tizen-tpk/README.md). O sinal de vídeo foi um padrão sintético conhecido, reconhecido pela cor em 31 de 45 pontos e confirmado com movimento posterior. O cronômetro começa antes do envio do OK. Portanto, inclui entrega de comando ao emulador. A resolução de entrada pode ser 4K mesmo com a saída em 1080p.
 
-### Integração contra a referência atual
+### Integração contra a referência dos ensaios
 
 Na [comparação alternada](play-21-aparelhos/tizen-integracao/README.md), R é a referência `9d62925c3` e I é a integração `109b50a74`. As [duas versões](play-21-aparelhos/tizen-integracao/VERSOES.md) receberam a mesma instrumentação de laboratório. Os seis arquivos de áudio e legenda que mudaram até `248038363` ficaram fora deste ensaio visual. O [protocolo](play-21-aparelhos/tizen-integracao/PROTOCOLO.md) fixa a ordem antes dos testes. Para cada cenário houve quatro pares começando em R e quatro começando em I. Cada tentativa abriu um processo novo e esperou a ficha mais 2,9 s antes do OK.
 
@@ -261,7 +261,7 @@ A [lista de tentativas](play-21-aparelhos/tizen-controle/tizen-controle.csv) tro
 
 ## O que mudou depois das medições iniciais
 
-A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mudanças dessa linha até `9d62925c3`. Ela inclui a decisão antecipada, a continuidade de episódio e o preparo descritos no [plano](play-instantaneo-21.md). Os aparelhos receberam revisões específicas para permitir a comparação. Nenhum resultado anterior pode ser atribuído retrospectivamente ao conjunto da integração.
+A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mudanças dessa linha até `aa40147a8`. O [reparo do prazo do Android](../../src/video_android.c#L2232) já estava idêntico na candidata antes de a correção entrar na linha 2.1. A sincronização em `a902bfbee` mudou o registro de validação da equipe e a descoberta de Java no teste de retomada. `src`, `android` e `tizen-tpk` continuam idênticos à versão de produto `248038363`. A integração inclui a decisão antecipada, a continuidade de episódio e o preparo descritos no [plano](play-instantaneo-21.md). Os aparelhos receberam revisões específicas para permitir a comparação. Nenhum resultado anterior pode ser atribuído retrospectivamente ao conjunto da integração.
 
 | Alteração | Evidência | Limite |
 |---|---|---|
@@ -344,6 +344,8 @@ O [leitor final da ficha](../../tools/play-lab/promocao-android/matroska/integra
 [Copiar o restante da resposta durante a busca do índice](play-android-imagem-21.md#copiar-em-paralelo-enquanto-o-índice-chega) resolveu o corte de conexão no laboratório. Em oito pares favoráveis, os ganhos foram de 212 e 667 ms nas duas redes simuladas. Na 24ª amostra, a diferença mediana ainda era de 933.888 bytes a mais escritos pela origem. A integração exigiria mudar a coordenação entre o extrator e o Media3. A variante não entrou no aplicativo.
 
 Uma [divisão menor do primeiro bloco](play-android-imagem-21.md#quando-a-primeira-amostra-chega-e-o-áudio-ainda-precisa-de-dados) antecipou a entrega de 1 s de áudio e vídeo em todos os 16 pares com banda compartilhada. Em 2 MiB/s e 25 ms, a economia caiu de 6.519 ms no primeiro segundo para 237 ms no quinto. O leitor esperou 5.340 ms pelo complemento. A primeira amostra já tinha chegado antes do bloco. Os dados não justificam diminuir a reserva inicial.
+
+Na [comparação de agendamento](play-android-imagem-21.md#quando-antecipar-o-primeiro-bloco-só-muda-a-hora-da-espera), a prioridade antecipou a reserva de 1,5 s nos 32 pares e atrasou a de 8 s em todos. O início teórico sem falta de áudio e vídeo ao longo desses 8 s só melhorou em 12 pares. No perfil de 2 MiB/s com 0,5 MiB/s por conexão, a espera teórica mediana subiu 7.029 ms no pareamento. Uma conexão única também falhou nesse perfil. As variantes ficaram restritas ao laboratório.
 
 O consumo até a amostra realmente usada e o custo mais adiante são critérios da mesma decisão. Um contador melhor aos oito bytes não autoriza liberar mais conexões ou reduzir a proteção contra interrupções.
 
