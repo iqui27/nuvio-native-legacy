@@ -1,7 +1,9 @@
 """Dados inventados. Não exige adb, conta ou conexão com uma TV."""
+import csv
+import io
 import unittest
 
-from android_tv import analisar, filtrar
+from android_tv import CAMPOS, analisar, filtrar
 
 DADOS = """SF render 100.150
 SF start PAQ01
@@ -36,6 +38,16 @@ def registro(texto=DADOS):
     return analisar(filtrar(texto.splitlines()))[0]
 
 
+CONFIG = ("1798000002.152 1234 1234 I NvPlayer: [audio] sessao=23 AudioTrack "
+          "encoding=2 hz=48000 canaisMask=12 offload=false tunneling=false")
+AVANCO = ("1798000002.172 1234 1234 I NvPlayer: [audio] sessao=23 AudioTrack "
+          "avancando inicioMs=1798000002160")
+
+
+def com_audio(*eventos, dados=DADOS):
+    return dados.replace("1798000002.180", "\n".join(eventos) + "\n1798000002.180")
+
+
 class TesteAndroidTV(unittest.TestCase):
     def test_separa_avisos_de_imagem_e_movimento(self):
         x = registro()
@@ -46,6 +58,114 @@ class TesteAndroidTV(unittest.TestCase):
         self.assertEqual((x["tamanho"], x["audio"], x["canais"]), ("1920x1080", "audio/ac3", "6"))
         self.assertEqual((x["preparo"], x["cargas"]), ("adotado", 1))
         self.assertEqual(x["dialogos"], "desconhecido")
+        self.assertEqual((x["pronto_ms"], x["buffer_adotado_ms"], x["estado_audio"]),
+                         (54, "", "sem_sinal"))
+
+    def test_configuracao_e_avanco_usam_a_sessao_da_imagem(self):
+        anterior = [l.replace("sessao=23", "sessao=22").replace("encoding=2", "encoding=5")
+                    for l in (CONFIG, AVANCO)]
+        dados = com_audio(*anterior, CONFIG, AVANCO).replace("tipo=ficha", "tipo=ficha buffer_ms=0")
+        r = registro(dados)
+        self.assertEqual((r["estado"], r["estado_audio"], r["saida_audio"]), ("ok", "ok", "pcm"))
+        self.assertEqual((r["pronto_ms"], r["audio_estimado_ms"], r["audio_callback_ms"],
+                          r["buffer_adotado_ms"]), (54, 160, 172, 0))
+        self.assertEqual(r["audio"], "audio/ac3")  # MIME de entrada, não percurso de saída
+        r = registro(com_audio(*anterior))
+        self.assertEqual((r["estado"], r["estado_audio"], r["saida_audio"]), ("ok", "outra_sessao", ""))
+        self.assertEqual((r["audio_estimado_ms"], r["audio_callback_ms"]), ("", ""))
+        r = registro(com_audio(anterior[0], AVANCO))
+        self.assertEqual((r["estado_audio"], r["saida_audio"], r["audio_estimado_ms"]), ("ok", "", 160))
+
+    def test_saida_e_preparo_parcial(self):
+        for campo, troca, via in (("encoding=2", "encoding=21", "pcm"),
+                                  ("encoding=2", "encoding=6", "codificado"),
+                                  ("offload=false", "offload=true", "offload"),
+                                  ("tunneling=false", "tunneling=true", "tunneling"),
+                                  ("encoding=2", "encoding=99", "")):
+            with self.subTest(troca=troca):
+                r = registro(com_audio(CONFIG.replace(campo, troca)))
+                self.assertEqual((r["estado_audio"], r["saida_audio"]), ("sem_avanco", via))
+                self.assertEqual((r["audio_callback_ms"], r["audio_estimado_ms"]), ("", ""))
+        r = registro(com_audio(AVANCO).replace("tipo=ficha", "tipo=ficha motivo=parcial buffer_ms=2250"))
+        self.assertEqual((r["estado_audio"], r["saida_audio"], r["buffer_adotado_ms"]), ("ok", "", 2250))
+
+    def test_legado_e_primeiro_pronto(self):
+        antigo = [l.replace(" sessao=23", "") for l in filtrar(DADOS.splitlines())]
+        self.assertIn("1798000002.054 state st=3 video(video/avc)", antigo)
+        self.assertIn("1798000002.050 prebuffer adotado", antigo)
+        antigo.insert(-1, "1798000002.950 state st=3 video(video/avc)")
+        r = analisar(antigo)[0]
+        self.assertEqual((r["estado"], r["pronto_ms"], r["estado_audio"]), ("ok", 54, "sem_sinal"))
+        legado = [l.replace("state st=3", "state").replace("prebuffer adotado", "prebuffer adotado buffer_ms=0")
+                  for l in antigo]
+        r = analisar(legado)[0]
+        self.assertEqual((r["estado"], r["pronto_ms"], r["buffer_adotado_ms"]), ("ok", "", 0))
+        self.assertEqual(registro(DADOS.replace("state=3", "state=2"))["pronto_ms"], "")
+        self.assertEqual(registro(DADOS.replace("1798000002.054", "1798000001.999"))["pronto_ms"], "")
+
+    def test_coleta_com_load_e_sessao_antes_do_hdr(self):
+        linhas = [l.replace("quadro hdr=none sessao=23", "quadro loadMs=99 sessao=23 hdr=none soltando=false")
+                  .replace("state st=3", "state state=3 audio(audio/ac3)") for l in filtrar(DADOS.splitlines())]
+        self.assertTrue(any("loadMs=99" in l for l in linhas))
+        r = analisar(linhas)[0]
+        self.assertEqual((r["estado"], r["pronto_ms"], r["hdr"]), ("ok", 54, "none"))
+        for ruido in ("hdr=none hdr=HDR10", "hdr=privado"):
+            r = analisar([l.replace("hdr=none", ruido) for l in linhas])[0]
+            self.assertEqual((r["estado"], r["hdr"]), ("dados_incompletos", ""))
+
+    def test_buffer_sem_prova_e_tempos_fracionarios(self):
+        original = DADOS.replace("tipo=ficha", "tipo=ficha buffer_ms=2571")
+        duplicado = "1798000002.051 1 1 I NvPlayer: [preparo] adotado buffer_ms=22\n"
+        for dados in (original.replace("1798000002.054", duplicado + "1798000002.054"),
+                      original.replace("1798000002.050", "1798000001.990"),
+                      original.replace("buffer_ms=2571", "buffer_ms=-1")):
+            r = registro(dados)
+            self.assertEqual((r["estado"], r["preparo"], r["buffer_adotado_ms"]), ("ok", "adotado", ""))
+        r = registro(com_audio(AVANCO).replace("1798000002.000 ", "1798000002.000400 "))
+        self.assertEqual((r["pronto_ms"], r["audio_estimado_ms"], r["audio_callback_ms"]),
+                         (53.6, 159.6, 171.6))
+
+    def test_audio_invalido_nao_apaga_video(self):
+        for eventos, esperado in (
+            ([AVANCO, AVANCO], "avanco_ambiguo"),
+            ([CONFIG, CONFIG.replace("encoding=2", "encoding=5"), AVANCO], "configuracao_ambigua"),
+            ([AVANCO.replace("sessao=23 ", "")], "sem_sessao"),
+            ([AVANCO.replace("sessao=23", "sessao=23 sessao=24")], "sem_sessao"),
+            ([AVANCO.replace("1798000002160", "-1")], "relogio_invalido"),
+            ([AVANCO.replace("1798000002160", "1798000001999")], "relogio_invalido"),
+            ([AVANCO.replace("1798000002160", "1798000002173")], "relogio_invalido"),
+            ([AVANCO.replace("1798000002.172", "1798000003.702")], "relogio_invalido"),
+            ([CONFIG.replace(".152", ".173"), AVANCO], "relogio_invalido"),
+        ):
+            with self.subTest(eventos=eventos):
+                r = registro(com_audio(*eventos))
+                self.assertEqual((r["estado"], r["apresentacao_ms"], r["estado_audio"]), ("ok", 182, esperado))
+                self.assertEqual((r["audio_estimado_ms"], r["audio_callback_ms"], r["saida_audio"]), ("", "", ""))
+        self.assertEqual(registro(com_audio(AVANCO, dados=DADOS.replace(" sessao=23", "")))["estado_audio"],
+                         "sem_sessao")
+
+    def test_privacidade_das_marcas(self):
+        dados = com_audio(CONFIG, AVANCO + " nome=privado URL=https://teste.invalid/segredo")
+        dados = dados.replace("sessao=23", "sessao=987654321").replace("tipo=ficha", "buffer_ms=1798000002000")
+        eventos = list(filtrar(dados.splitlines()))
+        self.assertFalse(any("privado" in l or "segredo" in l for l in eventos))
+        self.assertIn("1798000002.172 atrack sessao=987654321 inicio_ms=1798000002160", eventos)
+        r = analisar(eventos)[0]
+        self.assertEqual((r["estado_audio"], r["buffer_adotado_ms"]), ("ok", ""))
+        self.assertEqual(CAMPOS[CAMPOS.index("intervalo_ms")+1:],
+                         ("pronto_ms", "audio_estimado_ms", "audio_callback_ms", "saida_audio",
+                          "buffer_adotado_ms", "estado_audio"))
+        saida = io.StringIO()
+        escritor = csv.DictWriter(saida, fieldnames=CAMPOS)
+        escritor.writeheader()
+        escritor.writerow(r)
+        for texto in ("sessao", "987654321", "179800000", "100000000000", "privado", "segredo", "https://"):
+            self.assertNotIn(texto, saida.getvalue())
+        r = analisar(l.replace("saida=pcm", "saida=segredo") for l in eventos)[0]
+        self.assertEqual((r["estado"], r["estado_audio"], r["saida_audio"]),
+                         ("ok", "configuracao_invalida", ""))
+        r = registro(DADOS.replace("idioma=und", "idioma=segredo"))
+        self.assertEqual((r["idioma"], r["estado"]), ("", "dados_incompletos"))
 
     def test_gravacao_mantem_ensaio_e_ignora_apresentacao_duplicada(self):
         primeira = "SF f 100150000000 100182000000 100150000000"
