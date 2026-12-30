@@ -1232,7 +1232,31 @@ static int ativoInterno(double pos,double*fim,int*tipo,int automatico){
 int intro_ativo(double pos,double*fim,int*tipo){
   int ok;pthread_mutex_lock(&trava);ok=ativoInterno(pos,fim,tipo,0);pthread_mutex_unlock(&trava);return ok;
 }
+// Sob trava, no mesmo indice de onde sairam os tempos da pergunta.
+static int copiarAlvoAni(int i, IntroAlvoAni *saida){
+  int tipo=trechos[i].tipo;
+  if(tipo<INTRO_ABERTURA || tipo>INTRO_CREDITOS || !trechos[i].ani || trechoArquivo[i])return 0;
+  const IdentidadeAni *alvo=&redeAni.porTipo[tipo];
+  if(!alvo->skipId[0])return 0;
+  saida->geracao=geracao;
+  saida->tipo=tipo;
+  saida->mal=redeAni.mal;
+  saida->episodio=redeAni.episodio;
+  saida->inicio=trechos[i].inicio;
+  saida->fim=trechos[i].fim;
+  memcpy(saida->skipId,alvo->skipId,sizeof alvo->skipId);
+  memcpy(saida->subtipo,alvo->subtipo,sizeof alvo->subtipo);
+  saida->fimPulo=fimPuloFonte(i,&saida->fimArquivo);
+  return 1;
+}
+
 int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arquivo,int *fimArquivo,double *fimMarcador){
+  return intro_ativo_contrib(pos,inicio,fim,tipo,arquivo,fimArquivo,fimMarcador,NULL);
+}
+
+int intro_ativo_contrib(double pos,double *inicio,double *fim,int *tipo,int *arquivo,
+                        int *fimArquivo,double *fimMarcador,IntroAlvoAni *alvo){
+  if(alvo)*alvo=(IntroAlvoAni){0};
   int ok = 0;
   pthread_mutex_lock(&trava);
   for (int i = 0; i < nTrechos; i++) {
@@ -1244,6 +1268,7 @@ int intro_ativo_inicio(double pos,double *inicio,double *fim,int *tipo,int *arqu
     if (fimMarcador) *fimMarcador = trechos[i].fim;
     if (tipo) *tipo = trechos[i].tipo;
     if (arquivo) *arquivo = trechoArquivo[i];
+    if (alvo) copiarAlvoAni(i,alvo);
     ok = 1;
     break;
   }
@@ -1395,18 +1420,8 @@ int intro_capturar_aniskip(int tipo, IntroAlvoAni *saida){
   *saida=(IntroAlvoAni){0};
   if(tipo<INTRO_ABERTURA||tipo>INTRO_CREDITOS)return 0;
   pthread_mutex_lock(&trava);
-  const IdentidadeAni *alvo=&redeAni.porTipo[tipo];
   for(int i=0;i<nTrechos;i++){
-    if(trechos[i].tipo!=tipo||!trechos[i].ani||trechoArquivo[i]||!alvo->skipId[0])continue;
-    saida->geracao=geracao;
-    saida->tipo=tipo;
-    saida->mal=redeAni.mal;
-    saida->episodio=redeAni.episodio;
-    saida->inicio=trechos[i].inicio;
-    saida->fim=trechos[i].fim;
-    memcpy(saida->skipId,alvo->skipId,sizeof alvo->skipId);
-    memcpy(saida->subtipo,alvo->subtipo,sizeof alvo->subtipo);
-    break;
+    if(trechos[i].tipo==tipo && copiarAlvoAni(i,saida))break;
   }
   pthread_mutex_unlock(&trava);
   return saida->skipId[0]!=0;
@@ -1417,7 +1432,8 @@ int intro_confirmar_aniskip(const IntroAlvoAni *exibido){
   if(!exibido || !intro_capturar_aniskip(exibido->tipo,&atual))return 0;
   return atual.geracao==exibido->geracao && atual.mal==exibido->mal &&
          atual.episodio==exibido->episodio && atual.inicio==exibido->inicio &&
-         atual.fim==exibido->fim &&
+         atual.fim==exibido->fim && atual.fimPulo==exibido->fimPulo &&
+         atual.fimArquivo==exibido->fimArquivo &&
          !strncmp(atual.skipId,exibido->skipId,sizeof atual.skipId) &&
          !strncmp(atual.subtipo,exibido->subtipo,sizeof atual.subtipo);
 }
