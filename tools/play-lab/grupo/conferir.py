@@ -95,6 +95,20 @@ if __name__ == "__main__":
         chaves.remove(chave)
         if (int(r["indice"]), int(r["consultas"])) != esperado(VERSOES[-1], *chave):
             raise ValueError("A receita alterou a escolha ou o número de consultas")
+    with Path(__file__).with_name("ordem-lg").joinpath("tempos.csv").open(encoding="ascii", newline="") as arquivo:
+        ordem_lg = list(csv.DictReader(arquivo))
+    modos_lg = ("mkv", "um_mp4", "variado", "um_mkv", "mp4")
+    esperado_lg = {(modo, n) for modo in modos_lg for n in (16, 64, 128, 512)}
+    for r in ordem_lg:
+        modo, n = r["modo"], int(r["total"])
+        esperado_lg.remove((modo, n))
+        mp4 = (0, 1, (n + 1) // 3, n - 1, n)[modos_lg.index(modo)]
+        if mp4 != int(r["mp4"]) or not 0 <= int(r["mudancas"]) <= mp4:
+            raise ValueError("Composição de MP4 inconsistente")
+        if min(int(r[k]) for k in ("original_cpu_ns", "alternativa_cpu_ns")) <= 0:
+            raise ValueError("Tempo de CPU inválido")
+    if esperado_lg:
+        raise ValueError("Controle de ordenação da LG incompleto")
     serie = ler("consultas.csv")
     conferir(serie)
     print(f"{len(serie)} escolhas e contagens conferidas")

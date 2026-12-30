@@ -32,6 +32,8 @@ A tabela mostra a mediana do tempo de CPU em milissegundos para **128 opções**
 
 A [repetição da receita](receita-b4.csv) em `b4f5a3d97` com o teste de `99f587635` reproduziu os mesmos 32 índices e contagens de `f919974d9`. A verificação inclui os 128 arquivos MP4 com e sem a regra da LG.
 
+A [alternativa de ordenação para MP4 na LG](ordem-lg/README.md) permanece na bancada. O ganho mediano da função foi de cerca de 0,02 ms com 64 opções variadas. A maior diferença surgiu em grupos concentrados em uma mesma faixa, com custo de memória adicional.
+
 ## Conferência sem compilar
 
 Na raiz, use `python3 -B tools/play-lab/grupo/conferir.py`. O comando verifica as escolhas por modo, as ordens de execução e as consultas, e refaz as medianas. Também faz parte de [conferir-medicoes.sh](../conferir-medicoes.sh).
