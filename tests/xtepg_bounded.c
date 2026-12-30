@@ -62,5 +62,5 @@ int main(void){
   printf("xtepg bounded: canal seguinte saiu %lld ms depois do 3o 429\n",espera);fflush(stdout);
   assert(espera>=2800);
   xtepg_limpar();
-  puts("xtepg bounded: 64 queued requests, deadlines, stale replies, backpressure 429 retry limit and Retry-After on the last 429 PASS");
+  puts("xtepg bounded: 64 queued requests, deadlines, stale replies, backpressure, 429 retry limit and Retry-After on the last 429 PASS");
 }
