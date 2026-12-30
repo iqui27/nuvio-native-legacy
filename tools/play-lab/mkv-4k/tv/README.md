@@ -96,3 +96,47 @@ do fim da tentativa. Não some bytes por tentativa pela ordem dos eventos.
 O ensaio usa áudio silencioso. Não demonstra áudio audível nem desempenho de HDR.
 Rode `python3 -B tools/play-lab/mkv-4k/tv/test_coletar.py` na raiz do
 repositório para testar margens, ordem e controle de foco sem aparelho.
+
+## Controle sem rede
+
+A [segunda variante](offline/README.md) incorpora as quatro mídias ao APK.
+Ela usa o mesmo identificador exclusivo, uma assinatura descartável distinta e
+nenhuma permissão de rede. O coletor não cria servidor ou encaminhamento no
+modo `--offline`. Cada tentativa mede 33 segundos após o aviso do player.
+
+Com essa variante aberta e a sessão em 1, execute na pasta deste documento.
+Os blocos extremos deixam a camada de vídeo sem consulta. As duas passagens
+internas a consultam. Cada condição aparece nas duas ordens com e sem consulta.
+
+```bash
+umask 077
+saida=$(mktemp -d)
+sha=$(shasum -a 256 offline/PlayLab-4k-local-release.apk | cut -d' ' -f1)
+python3 -B coletar.py --offline --serial "$serial" --hash "$sha" --first 1 --last 4 --no-poll-long > "$saida/a.jsonl"
+python3 -B coletar.py --offline --serial "$serial" --hash "$sha" --first 5 --last 12 > "$saida/b.jsonl"
+python3 -B coletar.py --offline --serial "$serial" --hash "$sha" --first 13 --last 16 --no-poll-long > "$saida/c.jsonl"
+python3 -B tabela_local.py "$saida"/{a,b,c}.jsonl > "$saida/medidas.csv"
+python3 -B test_tabela_local.py
+```
+
+Confira o estado `idle` entre blocos. Um bloco interrompido precisa ser
+identificado e investigado separadamente. A tabela recusa blocos incompletos,
+IDs repetidos e janelas faltantes numa amostra marcada como concluída.
+Os campos de apresentação e quantidade de marcas valem para a tentativa
+inteira. Leia-os uma vez em `sec=fim`. Os contadores das sete linhas são
+acumulados. Somar as linhas duplicaria os mesmos quadros.
+
+## Controle HTTP na própria TV
+
+A [terceira variante](loopback/README.md) mantém o arquivo AVC da segunda,
+agora com um servidor interno de intervalos. Ela testa o leitor do Media3,
+o anterior e o corrigido. A consulta da camada vale para os seis vídeos.
+O servidor recebe apenas tráfego interno da sessão. Não é preciso encaminhar portas.
+
+```bash
+umask 077
+saida=$(mktemp -d)
+sha=$(shasum -a 256 loopback/PlayLab-4k-loop-release.apk | cut -d' ' -f1)
+python3 -B coletar.py --loopback --serial "$serial" --hash "$sha" > "$saida/http.jsonl"
+python3 -B tabela_local.py --loopback "$saida/http.jsonl" > "$saida/http.csv"
+```

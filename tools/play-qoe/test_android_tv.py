@@ -42,9 +42,23 @@ class TesteAndroidTV(unittest.TestCase):
         self.assertEqual(x["estado"], "ok")
         self.assertEqual((x["espera_ms"], x["player_ms"]), (2000, 150))
         self.assertEqual((x["apresentacao_ms"], x["sequencia_ms"]), (182, 920))
+        self.assertEqual((x["segunda_ms"], x["intervalo_ms"]), (920, 738))
         self.assertEqual((x["tamanho"], x["audio"], x["canais"]), ("1920x1080", "audio/ac3", "6"))
         self.assertEqual((x["preparo"], x["cargas"]), ("adotado", 1))
         self.assertEqual(x["dialogos"], "desconhecido")
+
+    def test_gravacao_mantem_ensaio_e_ignora_apresentacao_duplicada(self):
+        primeira = "SF f 100150000000 100182000000 100150000000"
+        dados = DADOS.replace("PAQ01", "PGV03").replace("SF frames 6", "SF frames 7")
+        r = registro(dados.replace(primeira, primeira + "\n" + primeira))
+        self.assertEqual((r["ensaio"], r["estado"]), ("PGV03", "ok"))
+        self.assertEqual((r["segunda_ms"], r["intervalo_ms"]), (920, 738))
+
+    def test_um_unico_quadro_nao_define_intervalo(self):
+        r = registro("\n".join(l for l in DADOS.splitlines()
+                               if not l.startswith(("SF f 1008", "SF f 1009", "SF f 1010"))))
+        self.assertEqual((r["estado"], r["apresentacao_ms"]), ("sem_sequencia", 182))
+        self.assertEqual((r["segunda_ms"], r["intervalo_ms"]), ("", ""))
 
     def test_dialogos_antes_da_imagem(self):
         linha = "1798000002.020 1 1 I nuvio: [play-qoe] id=2 tentativa=0 evento={} ms=0 carga_ms=0\n"

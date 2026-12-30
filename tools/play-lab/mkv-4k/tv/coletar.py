@@ -14,9 +14,11 @@ import time
 # Dentro do repositório fica em tv/. No conjunto preparado fica junto ao servidor.
 if Path(__file__).resolve().parent.name == 'tv':
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from fixture import Fixture, Original
-from server import make_server
 
+OFFLINE = ('avc_mkv', 'hevc_mkv', 'avc_mp4', 'avc_nob_mkv',
+           'avc_nob_mkv', 'avc_mp4', 'hevc_mkv', 'avc_mkv')
+LOOPBACK = ('default_loop', 'before_loop', 'fixed_loop',
+            'fixed_loop', 'before_loop', 'default_loop')
 PACKAGE = 'space.nuvio.playlab.ab301226'
 PORT = 'tcp:48572'
 CASES = ['before_clip_start', 'fixed_clip_start', 'before_echo_start', 'fixed_echo_start',
@@ -35,8 +37,10 @@ def event(**data):
 
 def state(line):
     if re.fullmatch(
-        r'n=[0-9]+ case=(?:before|fixed)_(?:clip|echo)_(?:start|direct) (?:ms=\d+ )?'
-        r'event=(?:ok|idle|frame|finish|size|state|error)(?: [a-z_]+=[-a-zA-Z0-9./]+)*', line
+        r'n=[0-9]+ case=(?:(?:before|fixed)_(?:clip|echo)_(?:start|direct)|'
+        r'avc_mkv|hevc_mkv|avc_mp4|avc_nob_mkv|(?:default|before|fixed)_loop) (?:ms=\d+ )?'
+        r'event=(?:ok|idle|frame|finish|size|state|error|window)'
+        r'(?: (?:[a-z_]+|range206|full200)=[-a-zA-Z0-9./]+)*', line
     ):
         return dict(i.split('=', 1) for i in line.split())
 
@@ -46,6 +50,8 @@ class Session:
         self.args = args
         self.queue = queue.Queue()
         self.trial = 0
+        self.local = ('loopback' if getattr(args, 'loopback', False) else
+                      'offline' if getattr(args, 'offline', False) else None)
 
     def job(self, *more):
         return subprocess.check_output(
@@ -71,7 +77,8 @@ class Session:
         check(digest and digest[0] == self.args.hash, 'hash')
         self.pid = self.shell('pidof ' + PACKAGE)
         check(self.pid.isdecimal(), 'pid')
-        check(PORT not in self.job('reverse', '--list'), 'porta_em_uso')
+        if not self.local:
+            check(PORT not in self.job('reverse', '--list'), 'porta_em_uso')
         check(self.shell(self.guard() + ' && echo sim') == 'sim', 'foco')
         tail = self.shell(f'logcat -d -b main -v raw --pid={self.pid} -s PlayLab4K:I | tail -6')
         current = state(tail.splitlines()[-1]) if tail else None
@@ -102,7 +109,9 @@ class Session:
         event(http=data, observed_during=self.trial)
 
     def measure(self, n, current):
-        case = CASES[(n-1) % len(CASES)]
+        cases = {'offline': OFFLINE, 'loopback': LOOPBACK}.get(self.local, CASES)
+        case = cases[(n-1) % len(cases)]
+        long_sample = bool(self.local) or n % 12 == 0
         check(current['event'] == 'idle' and current['case'] == case and
               int(current['n']) == n, 'ordem')
         entries = []
@@ -111,10 +120,10 @@ class Session:
         started = time.monotonic()
         check(self.shell(self.guard() + ' && input keyevent KEYCODE_DPAD_CENTER && echo ok')
               == 'ok', 'foco')
-        until = started + (72 if n % 12 == 0 else 45)
+        until = started + (72 if long_sample else 45)
         next_check = started + .7
         while time.monotonic() < until:
-            if time.monotonic() >= next_check and not (self.args.no_poll_long and n % 12 == 0):
+            if time.monotonic() >= next_check and not (self.args.no_poll_long and long_sample):
                 values = self.frames()
                 if values:
                     if not window:
@@ -145,8 +154,33 @@ class Session:
                 event(log={k: v for k, v in row.items() if k != 'event_uptime'})
         raise RuntimeError('tempo_esgotado')
 
+    def collect(self, current):
+        cmd = self.adb + ['logcat', '-b', 'main', '-v', 'raw', '-T', '1',
+                          '--pid=' + self.pid, '-s', 'PlayLab4K:I']
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as tail:
+            try:
+                threading.Thread(target=self.watch, args=(tail,), daemon=True).start()
+                time.sleep(1.7)
+                for n in range(self.args.first, self.args.last+1):
+                    self.trial = n
+                    current = self.measure(n, current)
+                    time.sleep(.65)
+                event(done=current)
+            finally:
+                tail.terminate()
+                try:
+                    tail.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    tail.kill()
+
     def run(self):
         current = self.prepare()
+        if self.local:
+            event(fixture=self.local, poll=not self.args.no_poll_long)
+            self.collect(current)
+            return
+        from fixture import Fixture, Original
+        from server import make_server
         fixture = Original() if self.args.original else Fixture()
         event(fixture='source' if self.args.original else 'virtual', total=fixture.total)
         with make_server(48572, fixture, self.request) as server:
@@ -155,23 +189,7 @@ class Session:
                 self.job('reverse', '--no-rebind', PORT, PORT)
                 try:
                     check(self.bound(), 'reverse')
-                    cmd = self.adb + ['logcat', '-b', 'main', '-v', 'raw', '-T', '1',
-                                      '--pid=' + self.pid, '-s', 'PlayLab4K:I']
-                    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as tail:
-                        try:
-                            threading.Thread(target=self.watch, args=(tail,), daemon=True).start()
-                            time.sleep(1.7)
-                            for n in range(self.args.first, self.args.last+1):
-                                self.trial = n
-                                current = self.measure(n, current)
-                                time.sleep(.65)
-                            event(done=current)
-                        finally:
-                            tail.terminate()
-                            try:
-                                tail.wait(timeout=4)
-                            except subprocess.TimeoutExpired:
-                                tail.kill()
+                    self.collect(current)
                 finally:
                     if self.bound():
                         self.job('reverse', '--remove', PORT)
@@ -191,10 +209,15 @@ def main():
     parser.add_argument('--serial', required=True)
     parser.add_argument('--hash', required=True)
     parser.add_argument('--first', type=int, default=1)
-    parser.add_argument('--last', type=int, default=12)
+    parser.add_argument('--last', type=int)
     parser.add_argument('--no-poll-long', action='store_true', help='Não ler o compositor nas longas')
-    parser.add_argument('--original', action='store_true', help='Usar o arquivo real e respostas corretas')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--original', action='store_true', help='Usar o arquivo real e respostas corretas')
+    mode.add_argument('--offline', action='store_true', help='APK com mídia local, sem servidor nem reverse')
+    mode.add_argument('--loopback', action='store_true', help='APK com servidor local interno, sem reverse')
     args = parser.parse_args()
+    if args.last is None:
+        args.last = len(LOOPBACK if args.loopback else OFFLINE if args.offline else CASES)
     if not 1 <= args.first <= args.last <= args.first + 23:
         parser.error('Use de 1 a 24 tentativas consecutivas.')
     if not re.fullmatch('[a-f0-9]{64}', args.hash):
