@@ -21,6 +21,22 @@ static struct {
   FtvMola f[4];
 } tr;
 
+// Cobertura da captura atual. A embutida pode receber mais falas entre lotes.
+static const char *trProgresso(int titulo) {
+  static char percentual[16], rotulo[256];
+  IaLegTradStats dados;
+  ialegtrad_stats(&dados);
+  int publicada = legenda2_estado() == LEG2_ATIVA;
+  const char *estado = !publicada ? i18n("Traduzindo…") :
+                       titulo ? i18n("Tradução ativada") : i18n("Ativada");
+  if (dados.cuesTotal <= 0) return estado;
+  int porcentagem = (int)(100LL * dados.cuesTraduzidos / dados.cuesTotal);
+  snprintf(percentual, sizeof percentual, "%d%%", porcentagem);
+  if (!titulo) return percentual;
+  snprintf(rotulo, sizeof rotulo, "%s · %s", estado, percentual);
+  return rotulo;
+}
+
 static const char *trResumo(void) {
   if (player_id_canal()[0]) return NULL;
   switch (ialegtrad_disponibilidade()) {
@@ -28,7 +44,7 @@ static const char *trResumo(void) {
     case IALEGTRAD_DISPONIVEL: return i18n("Desativada");
     case IALEGTRAD_OCUPADA: return i18n("Segunda legenda");
     case IALEGTRAD_FALHA: return i18n("Falhou");
-    case IALEGTRAD_ATIVA: return legenda2_estado() == LEG2_ATIVA ? i18n("Ativada") : i18n("Traduzindo…");
+    case IALEGTRAD_ATIVA: return trProgresso(0);
     default: return i18n("Indisponível");
   }
 }
@@ -133,8 +149,7 @@ static TrTela trTela(void) {
       break;
     case TR_ATIVA:
     case TR_PRONTA:
-      t.titulo = trPagina == TR_PRONTA ? i18n("Traduzir para português") :
-                 legenda2_estado() == LEG2_ATIVA ? i18n("Tradução ativada") : i18n("Traduzindo…");
+      t.titulo = trPagina == TR_PRONTA ? i18n("Traduzir para português") : trProgresso(1);
       t.texto = i18n("A tradução usa a segunda legenda. Desativar a tradução interrompe o envio das falas e mantém a legenda original.");
       if (trPagina == TR_PRONTA) BOTAO(TR_TRADUZIR, "Traduzir para português", "aj_sparkles");
       break;

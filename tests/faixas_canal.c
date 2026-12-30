@@ -15,6 +15,7 @@ int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
 int ajustes_audio_externo(void) { return 0; }
 int audioext_tem_marca(void) { return 0; }
+void ialegtrad_stats(IaLegTradStats *s) { *s = (IaLegTradStats){0}; }
 int ialegtrad_disponibilidade(void) { assert(!canal[0]); return IALEGTRAD_DISPONIVEL; }
 int audioext_tocando(void) { return 0; }
 const char *audioext_url(void) { return ""; }

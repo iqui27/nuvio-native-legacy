@@ -19,6 +19,11 @@ void legendasui_abrir_todas(void) { lista = 1; }
 void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void)) { resumir = s; abrirTrad = a; }
 uint64_t legenda2_sessao(void) { return sessao; }
 uint64_t perfis_identidade_geracao(void) { return identidade; }
+static IaLegTradStats progresso;
+void ialegtrad_stats(IaLegTradStats *s) {
+  assert(disponibilidade == IALEGTRAD_ATIVA);
+  *s = progresso;
+}
 int ialegtrad_disponibilidade(void) { return disponibilidade; }
 int ialegenda_consentimento(void) { return falas; }
 int ialegenda_traducao_espera_s(void) { return intervalo; }
@@ -164,8 +169,19 @@ int main(void) {
   entrar(); botao(1);
   assert(trPagina == TR_ATIVA && geral && falas && traducoes == 1);
   assert(!strcmp(resumir(), "Traduzindo…"));
+  progresso.cuesTotal = 3;
+  assert(!strcmp(resumir(), "0%"));
+  progresso.cuesTraduzidos = 2;
+  quadro();
+  assert(!strcmp(resumir(), "66%") && strstr(trTela().titulo, "66%"));
+  progresso.cuesTraduzidos = 3;
+  assert(!strcmp(resumir(), "100%"));
+  progresso.cuesTotal = 6;
+  assert(!strcmp(resumir(), "50%"));
+  progresso = (IaLegTradStats){0};
   disponibilidade = IALEGTRAD_FALHA;
   quadro(); assert(trPagina == TR_FALHA && !tr.foco && nAlvos == 4);
+  assert(!strcmp(resumir(), "Falhou"));
   acao(); assert(trPagina == TR_ATIVA && traducoes == 2);
   botao(1); assert(!trPagina && geral && !falas && paradas == 1);
   entrar(); assert(trPagina == TR_FALAS);
