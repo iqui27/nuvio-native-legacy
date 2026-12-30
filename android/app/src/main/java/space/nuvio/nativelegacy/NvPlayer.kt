@@ -746,6 +746,7 @@ object NvPlayer {
     private class RecursosPlayer(val carga: CargaPlayer, val alvoMs: Int, val idiomaAudio: String,
                                  val stereoDownmix: Boolean) {
         lateinit var p: ExoPlayer
+        val saidaAtraso = if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT) SaidaAtrasoAudio() else null
         val escolha = EscolhaAudio()
         var seletor: SeletorPar? = null
         lateinit var origem: OrigemPlayer
@@ -799,10 +800,6 @@ object NvPlayer {
         @Volatile var fonteBusca = false
         @Volatile var faixasFonteProntas = false
         var decoderDv = false
-        @Volatile var saidaVista = false
-        @Volatile var saidaPcm = false
-        @Volatile var saidaOffload = false
-        @Volatile var saidaTunneling = false
     }
 
     private fun preparoAtual(s: Preparo) = preparo === s && s.pedido == pedidosPreparo.get()
@@ -934,17 +931,6 @@ object NvPlayer {
                 override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
                                                        initializedTimestampMs: Long, initializationDurationMs: Long) {
                     if (preparoAtual(s)) s.decoderDv = decoderDolby(decoderName)
-                }
-                override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
-                    val enc = audioTrackConfig.encoding
-                    s.saidaPcm = enc == android.media.AudioFormat.ENCODING_PCM_16BIT ||
-                        enc == android.media.AudioFormat.ENCODING_PCM_8BIT ||
-                        enc == android.media.AudioFormat.ENCODING_PCM_FLOAT ||
-                        enc == android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED ||
-                        enc == android.media.AudioFormat.ENCODING_PCM_32BIT
-                    s.saidaOffload = audioTrackConfig.offload
-                    s.saidaTunneling = audioTrackConfig.tunneling
-                    s.saidaVista = true
                 }
             }
             s.ouvinte = ouv; s.analitico = ana
@@ -1834,6 +1820,19 @@ object NvPlayer {
         r.fioPreparo?.let { builder.setPlaybackLooper(it.looper) }
         r.bandaPreparo?.let { builder.setBandwidthMeter(it) }
         r.p = builder.build()
+        // Um unico ouvinte acompanha o AudioTrack desde o preparo ate a
+        // reproducao, inclusive durante a troca dos ouvintes na adocao.
+        r.saidaAtraso?.let { saida ->
+            r.p.addAnalyticsListener(object : AnalyticsListener {
+                override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+                    saida.iniciar(audioTrackConfig)
+                }
+
+                override fun onAudioTrackReleased(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
+                    saida.liberar()
+                }
+            })
+        }
         if (liberacoesEmCurso.get() > 0) {
             try { r.p.audioSessionId = androidx.media3.common.util.Util.generateAudioSessionIdV21(act) }
             catch (e: Exception) { Log.w(TAG, "sessao de audio nova: $e") }
@@ -1934,14 +1933,16 @@ object NvPlayer {
                 p.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), false)
                 try { nativeAudioEstado(r.audioFormato) } catch (_: UnsatisfiedLinkError) {}
-                // O AudioTrack do pre-carregado inicializou antes da adocao,
-                // entao o evento nao chega com esta sessao: re-reporta o modo
-                // gravado no preparo, ou a saida ficaria "desconhecida" para
-                // sempre nesta sessao.
-                if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT && preparada.saidaVista) {
+            }
+            r.saidaAtraso?.adotar { config ->
+                if (atual(minha)) {
                     try {
-                        nativeAudioSaidaModo(minha, preparada.saidaPcm,
-                            preparada.saidaOffload, preparada.saidaTunneling)
+                        if (config == null) {
+                            // Suspende o ajuste sem apagar o pedido do titulo.
+                            nativeAudioSaidaModo(minha, false, false, false)
+                        } else {
+                            nativeAudioSaidaModo(minha, config.pcm, config.offload, config.tunneling)
+                        }
                     } catch (_: UnsatisfiedLinkError) {}
                 }
             }
@@ -2920,21 +2921,6 @@ object NvPlayer {
         }
 
         override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
-            if (BuildConfig.NUVIO_AUDIO_DELAY_EXPERIMENT && atual(minha)) {
-                val pcmSaida = audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_16BIT ||
-                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_8BIT ||
-                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_FLOAT ||
-                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED ||
-                    audioTrackConfig.encoding == android.media.AudioFormat.ENCODING_PCM_32BIT
-                try {
-                    nativeAudioSaidaModo(
-                        minha,
-                        pcmSaida,
-                        audioTrackConfig.offload,
-                        audioTrackConfig.tunneling,
-                    )
-                } catch (_: UnsatisfiedLinkError) {}
-            }
             relatarAudio(minha, "AudioTrack encoding=${audioTrackConfig.encoding} hz=${audioTrackConfig.sampleRate} canaisMask=${audioTrackConfig.channelConfig} offload=${audioTrackConfig.offload} tunneling=${audioTrackConfig.tunneling}")
         }
 
