@@ -1,0 +1,84 @@
+e288bb3e87516173c14f1d96e21704066aeab84ddea079dd20fc4df2a4eead84  src/video_mpv.c
+f3445e500f6241c5a1226bfd0712186b445dc9087e3832deda31f3cb6dbf5222  tests/mpv_visual.c
+8eb0b25774e529d33b0c9aee5b20b2ce655d76202ea219755d3b2edafc1cb224  tests/mpv_visual.sh
+e2160d9d0227d9265ece0ac907625842a5615aac61470cf8be705b506e27f29b  tests/mpv_oracle.c
+TRIAL=1
+LAG=80 elapsed=81 pre=0 drawPre=0 early=0 stale=0 firstWhite=100 firstReady=113 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=300 pre=0 drawPre=0 early=0 stale=0 firstWhite=319 firstReady=319 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=500 pre=0 drawPre=0 early=0 stale=0 firstWhite=519 firstReady=-1 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=0 injected=0 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+TRIAL=2
+LAG=80 elapsed=80 pre=0 drawPre=0 early=0 stale=0 firstWhite=101 firstReady=114 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=301 pre=0 drawPre=0 early=0 stale=0 firstWhite=319 firstReady=319 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=501 pre=0 drawPre=0 early=0 stale=0 firstWhite=519 firstReady=-1 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=0 injected=0 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+TRIAL=3
+LAG=80 elapsed=82 pre=0 drawPre=0 early=0 stale=0 firstWhite=101 firstReady=113 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=301 pre=0 drawPre=0 early=0 stale=0 firstWhite=320 firstReady=320 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=501 pre=0 drawPre=0 early=0 stale=0 firstWhite=522 firstReady=-1 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=0 injected=0 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+TRIAL=4
+LAG=80 elapsed=80 pre=0 drawPre=0 early=0 stale=0 firstWhite=98 firstReady=113 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=300 pre=0 drawPre=0 early=0 stale=0 firstWhite=322 firstReady=322 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=502 pre=0 drawPre=0 early=0 stale=0 firstWhite=520 firstReady=-1 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=0 injected=0 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+TRIAL=5
+LAG=80 elapsed=81 pre=0 drawPre=0 early=0 stale=0 firstWhite=99 firstReady=112 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=301 pre=0 drawPre=0 early=0 stale=0 firstWhite=319 firstReady=319 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=499 pre=0 drawPre=0 early=0 stale=0 firstWhite=518 firstReady=-1 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=0 injected=0 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+RC=0
+e288bb3e87516173c14f1d96e21704066aeab84ddea079dd20fc4df2a4eead84  src/video_mpv.c
+f3445e500f6241c5a1226bfd0712186b445dc9087e3832deda31f3cb6dbf5222  tests/mpv_visual.c
+8eb0b25774e529d33b0c9aee5b20b2ce655d76202ea219755d3b2edafc1cb224  tests/mpv_visual.sh
+e2160d9d0227d9265ece0ac907625842a5615aac61470cf8be705b506e27f29b  tests/mpv_oracle.c
+TRIAL=1
+LAG=80 elapsed=82 pre=0 drawPre=0 early=0 stale=0 firstWhite=102 firstReady=115 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=301 pre=0 drawPre=0 early=0 stale=0 firstWhite=321 firstReady=321 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=501 pre=0 drawPre=0 early=0 stale=0 firstWhite=-1 firstReady=-1 pixel=0 pos=4.833 paused=1 draws=1 PRESENT=0 injected=1 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+TRIAL=2
+LAG=80 elapsed=80 pre=0 drawPre=0 early=0 stale=0 firstWhite=98 firstReady=110 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=300 pre=0 drawPre=0 early=0 stale=0 firstWhite=319 firstReady=319 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=501 pre=0 drawPre=0 early=0 stale=0 firstWhite=-1 firstReady=-1 pixel=0 pos=4.833 paused=1 draws=1 PRESENT=0 injected=1 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+TRIAL=3
+LAG=80 elapsed=80 pre=0 drawPre=0 early=0 stale=0 firstWhite=98 firstReady=110 pixel=1 pos=4.800 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=300 elapsed=304 pre=0 drawPre=0 early=0 stale=0 firstWhite=323 firstReady=323 pixel=1 pos=4.833 paused=1 draws=1 PRESENT=1 injected=0 PASS
+LAG=500 elapsed=501 pre=0 drawPre=0 early=0 stale=0 firstWhite=-1 firstReady=-1 pixel=0 pos=4.833 paused=1 draws=1 PRESENT=0 injected=1 PASS
+UNPAUSE pos=4.917 pixel=1 ready=1 PRESENT=2 premature=0 PASS
+DECLINED playing=1 failed=0 fresh=1 OK
+RECOVER playing=1 seek=2.5 fresh=1 OK
+RC=0
+e288bb3e87516173c14f1d96e21704066aeab84ddea079dd20fc4df2a4eead84  src/video_mpv.c
+2332f08509b2233b54225f0d2cd70c66a0236ca2b2d5709d7ca6572496f14e3b  tests/video_desktop_mpv.c
+[mpv] arquivo pronto em 206 ms, primeiro quadro renderizado em 425 ms (retomada=0)
+[mpv] arquivo pronto em 423 ms, primeiro quadro renderizado em 623 ms (retomada=0)
+[mpv] arquivo pronto em 206 ms, primeiro quadro renderizado em 426 ms (retomada=0)
+mpv smoke: states, GL pixels/orientation/alpha/crop, audio/subtitles, seek, resume/reload, EOF/error OK
+e288bb3e87516173c14f1d96e21704066aeab84ddea079dd20fc4df2a4eead84  src/video_mpv.c
+56863b7ab2ce8578efecbe001a3a4cf77f87792cd6e15b06b556cb08c2e7e678  tests/mpv_quadro_ensaio.c
+a45c5baa3fdae607d30cb3bced9a3dd58225cdf76f0e523104270e5b23ccb096  tests/mpv_quadro_ensaio.sh
+731aaa0999a147b8eb03fafde3ea8a69b41b98d5119cf5459ec9185d317891e3  tests/mpv_falha.c
+INJECT mode=0 hits=0 DELAY target=80 actual=84 pre_pixel=0 pre_signal=0 renders_before_pump=0 pixel_ms=107 signal_ms=119 final=4.800 paused=1 final_pixel=1 renders=1 PASS
+INJECT mode=0 hits=0 DELAY target=300 actual=302 pre_pixel=0 pre_signal=0 renders_before_pump=0 pixel_ms=321 signal_ms=321 final=4.833 paused=1 final_pixel=1 renders=1 PASS
+INJECT mode=0 hits=0 DELAY target=500 actual=505 pre_pixel=0 pre_signal=0 renders_before_pump=0 pixel_ms=527 signal_ms=-1 final=4.833 paused=1 final_pixel=1 renders=1 FAIL
+REPLACE frozen_pixel=1 stopped_signal=0 premature=0 new_pixel=2 new_signal=1 PASS
+INJECT mode=1 hits=1 DELAY target=300 actual=301 pre_pixel=0 pre_signal=0 renders_before_pump=0 pixel_ms=320 signal_ms=-1 final=4.833 paused=1 final_pixel=1 renders=2 PASS
+INJECT mode=2 hits=2 DELAY target=300 actual=302 pre_pixel=0 pre_signal=0 renders_before_pump=0 pixel_ms=324 signal_ms=-1 final=4.833 paused=1 final_pixel=1 renders=2 PASS
+INJECT mode=3 hits=2 DELAY target=300 actual=301 pre_pixel=0 pre_signal=0 renders_before_pump=0 pixel_ms=321 signal_ms=-1 final=4.833 paused=1 final_pixel=1 renders=2 PASS
+RC=1
