@@ -158,6 +158,17 @@ static void planejarLotes(void) {
   assert(ialegtrad_planejar(&lote, 0, falas, indices) == 2);
   assert(indices[1] == 1 && !strcmp(falas[1].texto, "First"));
   ialegtrad_liberar_lote(&lote);
+
+  // A primeira captura usa a janela inicial de 180 s, nao a reposicao de 40 s.
+  const char *perto = "1\n00:00:03,000 --> 00:00:04,000\nFirst\n\n"
+                      "2\n00:01:40,000 --> 00:01:41,000\nSoon\n\n";
+  strcpy(info.identidade, "a1");
+  doc = legenda_documento_criar(perto, &info);
+  assert(ialegtrad_mesclar(&lote, 9, doc));
+  legenda_documento_liberar(doc);
+  assert(ialegtrad_planejar(&lote, 0, falas, indices) == 2);
+  assert(indices[1] == 1 && !strcmp(falas[1].texto, "Soon"));
+  ialegtrad_liberar_lote(&lote);
   puts("PASS: janela cumulativa sem reenvio, salto, novos indices e troca de faixa");
 }
 

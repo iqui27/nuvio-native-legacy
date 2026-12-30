@@ -355,10 +355,10 @@ static int planejarJanela(const LegendaCue *linhas, const unsigned short *ordem,
 int ialegtrad_planejar(const IaLegTradLote *lote, double pos,
                        IaLegFala falas[IALEG_MAX_FALAS], int indices[IALEG_MAX_FALAS]) {
   if (!lote || !falas || !indices || !isfinite(pos) || pos < 0) return 0;
-  int i = 0;
-  while (i < lote->n && !lote->traduzido[i]) i++;
+  int traduzidas = 0;
+  for (int i = 0; i < lote->n; i++) if (lote->traduzido[i]) { traduzidas = 1; break; }
   double proxima;
-  return planejarJanela(lote->cues, lote->traduzido, lote->n, i < lote->n,
+  return planejarJanela(lote->cues, lote->traduzido, lote->n, traduzidas,
                         pos, falas, indices, &proxima);
 }
 
