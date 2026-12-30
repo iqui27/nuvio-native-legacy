@@ -1,5 +1,5 @@
 #!/bin/bash
-# Ver a cena: Farol e troca manual depois do salto. Ver tests/cinemab_fala_reabrir.c.
+# Ver a cena: Farol, troca durante a busca e troca depois do salto.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-cinemab-fala-reabrir.XXXXXX")

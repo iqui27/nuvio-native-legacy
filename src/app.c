@@ -8665,7 +8665,9 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
         inicioSessaoSoltar("[outra identidade na troca de fonte]");
       }
       player_definir_episodio(t,e);
-      if (inicioRetomar > 0.0) player_definir_retomada_fonte(inicioRetomar);
+      // Enquanto a busca da fala ainda esta ativa, o salto para a cena ainda
+      // nao aconteceu: enfileirar o ponto antigo desfaria esse salto.
+      if (inicioRetomar > 0.0 && !buscaFala.texto[0]) player_definir_retomada_fonte(inicioRetomar);
       if (farolReabrir && farolPos >= 0.0) player_definir_retomada_fonte(farolPos);
       if (!manual && !farolReabrir && juntos_no_player()) {
         player_do_inicio(); // The room clock restores position after load.

@@ -113,6 +113,25 @@ static void farolDepoisDoSalto(void) {
   video_simular(NULL);
 }
 
+// Troca manual com a busca ainda ativa: nao enfileirar o ponto antigo.
+static void trocaManualDuranteBusca(void) {
+  abrirPelaFala();
+  assert(buscaFala.texto[0]);
+  tocarAte(SALVO);
+  assert(stream_item(1));
+  app_shot_escolher_fonte(1);
+  fprintf(stderr, "Troca na busca: texto=%d guarda=%d fonte=%.0f buscaIdx=%d\n",
+          buscaFala.texto[0] != 0, player_recomeco_ativo(),
+          player_shot_retomada_fonte(), buscaFala.idx);
+  assert(player_aberto());
+  assert(buscaFala.texto[0]);
+  assert(player_recomeco_ativo());
+  assert(player_shot_retomada_fonte() != SALVO);
+  assert(player_shot_retomada_fonte() < 0.0);
+  player_encerrar();
+  video_simular(NULL);
+}
+
 static void trocaManualDepoisDoSalto(void) {
   abrirPelaFala();
   tocarAte(DEPOIS);
@@ -151,6 +170,8 @@ int main(void) {
   cat_definir(&filme, 1);
   prog_gravar_local(ID, 0, 0, SALVO, DUR, 1);
   farolDepoisDoSalto();
+  prog_gravar_local(ID, 0, 0, SALVO, DUR, 1);
+  trocaManualDuranteBusca();
   prog_gravar_local(ID, 0, 0, SALVO, DUR, 1);
   trocaManualDepoisDoSalto();
   puts("cinemab_fala_reabrir: ok");
