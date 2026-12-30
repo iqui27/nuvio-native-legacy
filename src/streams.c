@@ -5100,7 +5100,7 @@ static int passaFiltro(int i) { return passaFiltroEm(filtro, i); }
 static const char *contagemProvedorAba(int i) {
   if (i <= 0) return NULL;
   if (provEstado[i] == ADDON_ABA_BUSCANDO) return "…";
-  if (provEstado[i] == ADDON_ABA_FALHOU) return "0";
+  if (provEstado[i] == ADDON_ABA_FALHOU || provEstado[i] == ADDON_ABA_INCONCLUSIVA) return "0";
   return NULL;
 }
 
@@ -5109,6 +5109,10 @@ static const char *fraseVazioAba(int i) {
   if (i <= 0) return NULL;
   if (provEstado[i] == ADDON_ABA_BUSCANDO) {
     snprintf(frase, sizeof frase, i18n("Buscando fontes em %s…"), provedores[i]);
+    return frase;
+  }
+  if (provEstado[i] == ADDON_ABA_INCONCLUSIVA) {
+    snprintf(frase, sizeof frase, "%s · %s", provedores[i], i18n("Não foi possível verificar"));
     return frase;
   }
   if (provEstado[i] == ADDON_ABA_FALHOU) {
@@ -7012,8 +7016,10 @@ static int vazioF11(void) {
   if (n > 0 && (folhaBloqueada || chipsOcultos(NULL, 0) || (incompatContar() > 0 && !incompatRevelada))) return FV_FILTRO;
   return FV_SEM;
 }
-static const char *vazioF11Botao(int v) {
-  return v == FV_FILTRO ? "Mostrar todas" : v == FV_SEM ? "Recarregar" : NULL;
+static const char *fraseFolhaVazia(char *frase, size_t cap, int *voltar);
+static const char *vazioF11Botao(int v, int voltar) {
+  if (v == FV_SEM) return voltar ? "Voltar" : "Recarregar";
+  return v == FV_FILTRO ? "Mostrar todas" : NULL;
 }
 static void mostrarTodas(void) {
   filtroRevelado = 1;
@@ -7026,7 +7032,14 @@ static void mostrarTodas(void) {
 static int vazioF11Acao(void) {
   int v = vazioF11();
   if (v == FV_FILTRO) mostrarTodas();
-  else if (v == FV_SEM) recarregar = 1;
+  else if (v == FV_SEM) {
+    // A busca pode terminar entre o desenho e o OK. Consulte a mesma
+    // orientação atual sem guardar o rótulo nem disparar nova busca.
+    int voltar;
+    fraseFolhaVazia(NULL, 0, &voltar);
+    if (voltar) aberta = 0;
+    else recarregar = 1;
+  }
   return v != FV_NAO;
 }
 static float folhaIlhaH(void) {
@@ -9673,7 +9686,6 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
       p.h = folhaIlhaH();
       if (modoPlayerF11()) {
         p.cabFontes = 1;
-        p.direita = i18n("Fontes");
         p.insetEsq = 32;
       }
       if (fonTv()) {
@@ -9995,9 +10007,9 @@ static const VodTexto *vodTexto(int i) {
   k.coloridos = ajustes_selos_coloridos(); k.nSelos = s->nSelosPacote; k.selosVer = s->selosPacoteVer;
   k.pacote = selospacote_versao(); k.versao = folhaDadosVersao; k.titulo = vodTituloVer;
   // O debrid, a sonda e o cabecalho do arquivo completam a fonte ja listada.
-  k.cache = !!s->emCache | !!s->cacheNegado << 1 | !!s->foraCache << 2 | !!s->cacheNativo << 3 |
-            !!s->naoVideo << 4 | !!s->dolbyVision << 5 | !!s->foraDebrid << 6 |
-            !!s->urlP2P << 7 | s->debridServico << 8;
+  k.cache = (!!s->emCache) | ((!!s->cacheNegado) << 1) | ((!!s->foraCache) << 2) |
+            ((!!s->cacheNativo) << 3) | ((!!s->naoVideo) << 4) | ((!!s->dolbyVision) << 5) |
+            ((!!s->foraDebrid) << 6) | ((!!s->urlP2P) << 7) | (s->debridServico << 8);
   k.altura = s->altura; k.bytes = s->tamanhoBytes; k.badges = s->badges;
   if (v->ok && !memcmp(&v->k, &k, sizeof k) && (v->falhou < 0 || v->seg == time(NULL))) return v;
   v->k = k; v->ok = 1; v->seg = time(NULL);
@@ -10147,20 +10159,29 @@ static void vodLinha(int i, GfxRect r, int sel, float a, Uint32 agora) {
 #undef VOD_TXT
 }
 
-static const char *fraseFolhaVazia(char *frase, size_t cap) {
+static const char *fraseFolhaVazia(char *frase, size_t cap, int *voltar) {
   // A FOLHA VAZIA DIZ A CAUSA (B6/#107, D5). So quando a lista esta vazia
   // de verdade (n == 0): lista cheia com filtro de provedor que nao casa
   // nada fica na frase generica, porque ali a causa e o filtro na tela.
   // Ordem: torrent descartado por falta de debrid primeiro (se havia fonte,
   // "os addons nao tem" seria falso), depois o resumo da consulta.
   char causa[160];
-  const char *s = fraseVazioAba(filtro);
-  if (!s) s = addons_estado()==ADD_BUSCANDO?"Buscando fontes nos addons…":"Nenhuma fonte direta disponível. Use Recarregar para tentar novamente.";
-  if (!canalFolha && addons_estado()!=ADD_BUSCANDO && folhaBloqueada)
-    s = "Nenhuma fonte passa pelos filtros";
-  if (addons_estado()!=ADD_BUSCANDO && fraseVazioChips()) s = fraseVazioChips();
-  if (addons_estado()!=ADD_BUSCANDO && n==0) {
+  int buscando = addons_estado() == ADD_BUSCANDO;
+  // Uma aba parcial pode continuar selecionada depois do fim da busca,
+  // mesmo com fontes de outros provedores. OK não deve repetir o pedido.
+  *voltar = !buscando && n > 0 && filtro > 0 && provEstado[filtro] == ADDON_ABA_INCONCLUSIVA;
+  const char *s = NULL;
+  if (frase) {
+    s = fraseVazioAba(filtro);
+    if (!s) s = buscando ? "Buscando fontes nos addons…" : "Nenhuma fonte direta disponível. Use Recarregar para tentar novamente.";
+    if (!canalFolha && !buscando && folhaBloqueada)
+      s = "Nenhuma fonte passa pelos filtros";
+    const char *chips = buscando ? NULL : fraseVazioChips();
+    if (chips) s = chips;
+  }
+  if (!buscando && n == 0) {
     int tem = 0, p2p = stream_torrents_para_p2p();
+    const char *dica = NULL;
     // #505: o descarte que pede P2P (o notWebReady do .tpk) nao e falta de
     // debrid — debrid ativo nao o oferece (fonteOferecida), e ligar uma
     // conta nao o traz de volta. A causa certa e o P2P desligado.
@@ -10170,16 +10191,22 @@ static const char *fraseFolhaVazia(char *frase, size_t cap) {
     } else if (descartadosSemDebrid - descartadosP2P > 0 && !debrid_ativo()) {
       snprintf(causa,sizeof causa,i18n("%d fontes precisam de uma conta de debrid, e nenhuma está ligada"),descartadosSemDebrid - descartadosP2P);
       tem = 1;
-    } else tem = addons_motivo_vazio(causa,sizeof causa);
-    if (tem) { snprintf(frase,cap,"%s. %s",causa,p2p > 0
-        ? i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid.")
-        : i18n("Use Recarregar para tentar novamente.")); s=frase; }
+    } else tem = addons_motivo_vazio_dica(causa, sizeof causa, &dica);
+    if (tem) {
+      *voltar = dica != NULL;
+      if (!frase) return NULL;
+      if (!dica) dica = p2p > 0
+          ? i18n("Ligue o P2P em Ajustes ou conecte uma conta de debrid.")
+          : i18n("Use Recarregar para tentar novamente.");
+      snprintf(frase, cap, "%s. %s", causa, dica);
+      s = frase;
+    }
   }
   return s;
 }
-static void desenhaVazioF11(float lx, Uint32 agora, int ptr, const char *frase, float a) {
+static void desenhaVazioF11(float lx, Uint32 agora, int ptr, const char *frase, int voltar, float a) {
   int v = vazioF11();
-  const char *bot = vazioF11Botao(v);
+  const char *bot = vazioF11Botao(v, voltar);
   const float w = 696.0f, tw = 560.0f, topo = 245.0f, base = FONTES_F11_Y + FONTES_F11_VAZIO_H - 32.0f;
   float cx = lx + w * 0.5f, th, y, h, g = gfx_opacidade_grupo;
   TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, frase, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, tw + 60.0f);
@@ -10966,9 +10993,10 @@ static void corpoFolha(float x, float w, float anim, Uint32 agora, int ilha) {
   }
   if(!nFiltrados() && filtro != -1) {
     char frase[320];
-    const char *s = fraseFolhaVazia(frase, sizeof frase);
+    int voltar;
+    const char *s = fraseFolhaVazia(frase, sizeof frase, &voltar);
     if (nv) fonTvVazia(lx, FOLHA_TOPO, rw, s, addons_estado() == ADD_BUSCANDO, addons_estado() != ADD_BUSCANDO && (fraseVazioChips() || folhaBloqueada), anim), fonTvMostrarTodas(lx, rw, ptr, anim);
-    else if (vodF11) desenhaVazioF11(lx, agora, ptr, s, anim);
+    else if (vodF11) desenhaVazioF11(lx, agora, ptr, s, voltar, anim);
     else
     // Com servicos de streaming na lista, a frase vem DEPOIS deles.
     txt_bloco(TXT_PG_FIM,s,196,199,204,tx,FOLHA_TOPO+20,rw-52,28,anim,3);

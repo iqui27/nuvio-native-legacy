@@ -221,6 +221,7 @@ char *rede_baixar(const char *url, int s) {
     : strstr(url, "antigo.test")  ? resp[1] : NULL;
   return r ? strdup(r) : NULL;
 }
+#ifndef NV_TEST_PARSER_REAL
 // um Stream por "url", com a URL (a soma de listas do mesmo addon deduplica por ela)
 int stream_extrair(const char *json, const char *prov, Stream **saida) {
   int n = 0, i = 0; const char *p = json;
@@ -244,6 +245,10 @@ int stream_extrair(const char *json, const char *prov, Stream **saida) {
   }
   return n;
 }
+uint64_t badges_detectar(const char *m) { (void)m; return 0; }
+void stream_definir_lista(const Stream *l, int n) { (void)l; (void)n; }
+void stream_lista_acrescentar(const Stream *l, int n, int o) { (void)l; (void)n; (void)o; }
+#endif
 // F11: Jellyfin targets are routed away from addons; not exercised here.
 #include "jellyfin.h"
 int servidores_fontes_pedir(const char *alvo) { (void)alvo; return 0; }
@@ -251,17 +256,14 @@ int servidores_tem(const char *id, const char *tipo) { (void)id; (void)tipo; ret
 void servidores_rotular(Stream *l, int n) { (void)l; (void)n; }
 int servidores_fontes_colher(const char *alvo, Stream **l, int *n) {
   (void)alvo; if (l) *l = NULL; if (n) *n = 0; return JF_FONTES_FALHOU; }
-uint64_t badges_detectar(const char *m) { (void)m; return 0; }
 static int liveRequest, filterVodRequest;
 void stream_folha_canal(int sim) { liveRequest = sim; }
 void stream_filtro_tipo(const char *tipo) {
   filterVodRequest = tipo && (!strcasecmp(tipo, "movie") || !strcasecmp(tipo, "series"));
 }
-void stream_definir_lista(const Stream *l, int n) { (void)l; (void)n; }
 void stream_preparar_dica_p2p(const Stream *l, int n) { (void)l; (void)n; }
 void stream_definir_lista_idade(const Stream *l, int n, Uint32 idade) {
   (void)idade; stream_definir_lista(l, n); }
-void stream_lista_acrescentar(const Stream *l, int n, int o) { (void)l; (void)n; (void)o; }
 void stream_invalidar(const char *p) { (void)p; }
 int stream_n(void) { return 0; }
 int stream_lista_do_alvo(const char *id) { (void)id; return 0; }
@@ -421,7 +423,7 @@ int main(void) {
   // Malformed resource responses are failures, not empty stream arrays.
   resp[1] = "{\"err\":\"Invalid debrid key\"}";
   conferirTexto("invalid resource", buscarMotivo("tt0000005"),
-                "Formato antigo não respondeu");
+                "Não foi possível verificar");
   // 6) D5: os de fonte desligados
   addons_alternar(2);
   conferirTexto("desligados", buscarMotivo("tt0000006"),

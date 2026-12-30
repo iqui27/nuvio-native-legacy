@@ -90,6 +90,16 @@ int main(void) {
   consume();
   assert(contexto && *contexto && validarChamadas == 3);
   assert(!aguardandoFonte && !fonteVODAutomatica);
-  assert(sheet == 1 && folhaParaTocar && message);
+  assert(sheet == 1 && folhaParaTocar && message && strstr(contexto, "recarregar"));
+  dicaEsperada = "Tente novamente mais tarde";
+  aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(sheet == 2 && !strcmp(contexto, episodio) && opened == 1);
+  // Em filme sem episódio a folha usa o título. A dica do erro fica no cartão.
+  episodio = "";
+  dicaEsperada = "Confira a conta ou a chave em Ajustes › Fontes e addons.";
+  aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(sheet == 3 && !contexto[0] && opened == 1);
   puts("PASS auto-next: resolved candidate starts; exhausted candidates open Sources with a message");
 }
