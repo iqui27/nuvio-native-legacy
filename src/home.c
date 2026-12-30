@@ -6529,7 +6529,12 @@ static void brilhosPintar(float y0) {
       GLuint t = tex_obter_larg(b->arte, b->larg);
       if (!t) continue;
       gfx_opacidade_grupo = b->grupo;
-      if (b->r >= 0 && b->r < MAX_FIL && fileiras[b->r].tipo != FILEIRA_PALCO) b->capa.x -= scrollX[b->r] - b->sx;
+      if (b->r >= 0 && b->r < MAX_FIL && fileiras[b->r].tipo != FILEIRA_PALCO) {
+        // Na fileira RTL o cartao anda no sentido contrario da rolagem (o
+        // espelho inverte o sinal): a correcao do brilho acompanha o desenho.
+        float ds = scrollX[b->r] - b->sx;
+        b->capa.x += fileiraRtl(b->r) ? ds : -ds;
+      }
       b->capa.y += dy * subidaFator(b->r);
       GLuint d = gfx_desfocado_tela(t, b->arte, 90.0f);
       GfxRect q = { b->capa.x - b->capa.w * 0.275f, b->capa.y + b->capa.h - 6.0f,
