@@ -1239,6 +1239,9 @@ void gfx_sombra_caixa(GfxRect card, float raioPx, float dx, float dy, float blur
                       unsigned cor);
 void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float blur,
                           unsigned cor, float alfaCartao);
+// Preserva a curva de gfx_sombra_caixa e omite o miolo coberto pela arte em cover.
+void gfx_sombra_sob_arte(GfxRect card, float raioPx, float dx, float dy, float blur,
+                         unsigned cor, float alfaArte);
 // Brilho do cartao em foco (componente IVR3l): `gerar` prepara a elipse
 // inscrita na caixa de `boxW` x `boxH` px com a arte `tex` (aspecto `texAsp`)
 // em cover, recortada nela e desfocada inteira pelo `blur` do Pencil (sigma =

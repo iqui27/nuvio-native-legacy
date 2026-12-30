@@ -10106,8 +10106,8 @@ static float clamp01Gfx(float val) {
   return val < 0.0f ? 0.0f : (val > 1.0f ? 1.0f : val);
 }
 
-void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float blur,
-                          unsigned cor, float alfaCartao) {
+static void sombraCaixaSob(GfxRect card, float raioPx, float dx, float dy, float blur,
+                           unsigned cor, float alfaCartao, int manterCurva) {
   float sig = blur * 0.5f, corF[4];
   if (sig < 0.5f || card.w <= 0.0f || card.h <= 0.0f || !progM6(GFX_SOMBRA_CX)) return;
   if (efeitosMinimos || (gfx_modos_desligados && ((gfx_modos_desligados >> (unsigned)GFX_SOMBRA_CX) & 1ull)))
@@ -10158,7 +10158,9 @@ void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float 
   gfx_ambiente_descarregar();
   gfxG4p[0] = (box.x - quad.x) / quad.w; gfxG4p[1] = (box.y - quad.y) / quad.h;
   gfxG4p[2] = box.w / quad.w;            gfxG4p[3] = box.h / quad.h;
-  gfxG4c[0][0] = sig / quad.h; gfxG4c[0][1] = gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
+  gfxG4c[0][0] = sig / quad.h;
+  gfxG4c[0][1] = manterCurva && raioPx > sig * 0.9f ? fminf(raioEf, card.w * 0.5f) / quad.h : 0.0f;
+  gfxG4c[0][2] = gfxG4c[0][3] = 0.0f;
   corRgba(cor, corF);
   {
     const float faixas[8][4] = {
@@ -10179,6 +10181,22 @@ void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float 
     }
     subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
   }
+}
+
+void gfx_sombra_caixa_sob(GfxRect card, float raioPx, float dx, float dy, float blur,
+                          unsigned cor, float alfaCartao) {
+  sombraCaixaSob(card, raioPx, dx, dy, blur, cor, alfaCartao, 0);
+}
+
+void gfx_sombra_sob_arte(GfxRect card, float raioPx, float dx, float dy, float blur,
+                         unsigned cor, float alfaArte) {
+  // Na cascata a sombra e a arte podem receber deslocamentos diferentes.
+  if (alfaArte < 1.0f || gfx_opacidade_grupo != 1.0f || gfxTr.on || miniAtiva ||
+      gfx_modos_desligados || !progM6(GFX_ARTE_M6)) {
+    gfx_sombra_caixa(card, raioPx, dx, dy, blur, cor);
+    return;
+  }
+  sombraCaixaSob(card, raioPx, dx, dy, blur, cor, alfaArte, 1);
 }
 
 // O alvo do brilho: um par pequeno (lado maior 128 px) para o gaussiano em
