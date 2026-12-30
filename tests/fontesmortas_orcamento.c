@@ -75,7 +75,13 @@ StreamfitClasse streamfit_classificar(const StreamfitFoto *f, const char *u,
     uint64_t b, double d, StreamfitResultado *s) {
   (void)f; (void)u; (void)b; (void)d; (void)s; return 0;
 }
-int ajustes_fonte_primeira(void) { return 1; }
+int ajustes_fonte_primeira(void) {
+#ifdef TROCA_FONTE_APP
+  return 0; // Mesma política da matriz troca_fonte.
+#else
+  return 1;
+#endif
+}
 int ajustes_fonte_idioma_audio(void) { return 0; }
 int stream_primeira_boa(int n) { (void)n; assert(!"job inicial fora deste teste"); return -1; }
 int stream_canal_primeira_viva(int n) { (void)n; return -1; }
@@ -86,7 +92,9 @@ int player_aberto(void) { return 1; }
 int player_mini_ativo(void) { return 0; }
 int player_quer_sair(void) { return 0; }
 const char *player_id_canal(void) { return ""; }
+#ifndef TROCA_FONTE_APP
 void player_definir_fonte(const char *u) { (void)u; }
+#endif
 void player_definir_retomada_fonte(double seconds) { (void)seconds; }
 int addons_consulta_atual(const AddonsConsulta *query) { (void)query; return 1; }
 int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const char *tipo,
@@ -109,8 +117,10 @@ int debrid_aviso_expiracao(int servico, DebridStatusConta *out) { return 0; }
 int debrid_fora_de_cache(void) { return 0; }
 const char *debrid_sem_plano_frase(int m) { (void)m; return ""; }
 void player_toast_ex(const char *s, Uint32 ms, const char *i, int t) { (void)s; (void)ms; (void)i; (void)t; }
+#ifndef TROCA_FONTE_APP
 void player_erro_fonte(void) { }
 void player_erro_fonte_motivo(const char *s, const char *d) { (void)s; (void)d; }
+#endif
 int addons_motivo_vazio(char *s, unsigned n) { snprintf(s, n, "vazio"); return 1; }
 int ajustes_livetv_proxy(void) { return 0; }
 int proxyts_disponivel(void) { return 0; }
@@ -122,7 +132,9 @@ int stalker_resolver(const char *s, char *u, unsigned n) { (void)s; (void)u; (vo
 int player_indice(void) { return -1; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int detail_indice(void) { return -1; }
+#ifndef TROCA_FONTE_APP
 void player_voltar_a_esperar(void) { }
+#endif
 PlrRecuperacao player_recuperacao_automatica(void) { return (PlrRecuperacao){0}; }
 void player_recuperacao_restaurar(PlrRecuperacao estado) { (void)estado; }
 // 98a847766 (26/10): fontes esgotadas num VOD abrem a folha para a pessoa escolher.
@@ -131,6 +143,7 @@ void stream_folha_abrir(void) { folhaAberta++; }
 void stream_folha_nome(const char *s) { (void)s; }
 void stream_folha_canal(int c) { (void)c; }
 void stream_folha_item(int i) { (void)i; }
+#ifndef TROCA_FONTE_APP
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned lista, int escolhida,
                           int (*cancelado)(void *), void *ctx,
                           int *indice, int *servico, char *url, unsigned tam) {
@@ -145,6 +158,7 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned lista, int 
   (void)origemCurta;
   return stream_falha_verificar(sessao, lista, escolhida, cancelado, ctx, indice, servico, url, tam);
 }
+#endif
 AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
 int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
   (void)id; (void)direto; (void)debrid; (void)p2p; return 1;
@@ -203,6 +217,7 @@ int fonteregra_ordem_rank(const char *nome) { (void)nome; return FR_ORDEM_SEM; }
 int fonteregra_regex_estado(void) { return 0; }
 int fonteregra_ativa(const FonteRegraCfg *c) { (void)c; return 0; }
 int fonteregra_n(int plugin) { (void)plugin; return 0; }
+#ifndef TROCA_FONTE_APP
 int fonteauto_primeira(const int *fila, int nf, int (*v)(int, void *),
                        void (*f)(int, void *), void *u, int *tocadas) {
   for (int q = 0; q < nf; q++) {
@@ -223,6 +238,7 @@ int fonteauto_fila_o(int modo, int total, int pref, const long *pontos,
     if (i != pref && !excl[i]) fila[nf++] = i;
   return modo == 1 && nf > 1 ? 1 : nf;
 }
+#endif
 int fonteparalela_prefixo(const int *fila, int nf, int max,
                           int (*pronta)(int, void *), void *u) {
   int k = 0;
@@ -248,6 +264,7 @@ int fonteparalela_soltando_prio_foto(const int *fila, int nf, int kk, FonteVerif
   return fonteparalela_soltando(fila, nf, kk, v, f, u, tocadas, prazoMs, soltar);
 }
 
+#ifndef TROCA_FONTE_APP
 int main(int argc, char **argv) {
   if (argc > 1 && !strcmp(argv[1], "qualidade")) {
     prepararOrcamento(1);
@@ -293,3 +310,4 @@ int main(int argc, char **argv) {
   stream_definir_lista(NULL, 0);
   puts("fontesmortas: PASS (worker e consumidor reais, tres sondas, quarta intocada)");
 }
+#endif

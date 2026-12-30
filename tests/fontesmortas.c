@@ -133,10 +133,12 @@ unsigned fonteregra_versao(void) { return 0; }
 int fonteregra_grupo(const FonteRegraCfg *c, const char *nome, int plugin, const char *texto) {
   (void)c; (void)nome; (void)plugin; (void)texto; return 0;
 }
-static int sondas, sondaTroca, sondaFalha, falhasAte;
+static int sondas, falhasAte;
 int debrid_resolver_cache(const char *h, int f, char *u, unsigned t, int *fora) {
   (void)h; (void)f; (void)u; (void)t; (void)fora; assert(!"sem torrent nesta sonda"); return 0;
 }
+#ifndef TROCA_FONTE_APP  // A integração pausa a sonda enquanto o player responde.
+static int sondaTroca, sondaFalha;
 int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
                         unsigned t, int *st, char *m, unsigned mt, long *b) {
   (void)s; (void)c; (void)st; (void)m; (void)mt; (void)b;
@@ -149,6 +151,7 @@ int rede_url_final_tipo(const char *u, int s, const char *const *c, char *d,
   }
   return !sondaFalha && sondas > falhasAte;
 }
+#endif
 char *rede_baixar_st(const char *u, int s, const char *const *c, int *st) {
   (void)u; (void)s; (void)c; (void)st; assert(!"sem HLS nesta sonda"); return NULL;
 }
