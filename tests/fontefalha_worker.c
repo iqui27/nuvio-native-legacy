@@ -55,6 +55,7 @@ int p2p_ultimo_erro(void) { return 0; }
 int p2pmotor_e_url(const char *url) { return url && strstr(url, "/embedded/") != NULL; }
 int debrid_servico_disponivel(int s) { return !!(disponiveis & (1u << s)); }
 AddEstado addons_estado(void) { return estadoAddons; }
+int addons_busca_parcial(void) { return estadoAddons == ADD_BUSCANDO; }
 int debrid_resolver_servico_cache(int s, const char *hash, int arq,
                                  char *url, unsigned tam, int *fora) {
   assert(nPedidos < (int)(sizeof pedidos / sizeof pedidos[0]));

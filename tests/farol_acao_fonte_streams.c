@@ -110,6 +110,7 @@ int p2p_ultimo_erro(void) { return 0; }
 int p2pmotor_e_url(const char *u) { (void)u; return 0; }
 
 AddEstado addons_estado(void) { return ADD_PRONTO; }
+int addons_busca_parcial(void) { return 0; }
 int addons_n(void) { return 0; }
 int addons_consulta_consultar(const AddonsConsulta *consulta, const char *id, const char *tipo,
                               int fios, int (*cancelado)(void *), void *ctx, void *saida) {
