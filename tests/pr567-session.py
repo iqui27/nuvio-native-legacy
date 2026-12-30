@@ -23,6 +23,7 @@ int stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref) {
 }
 int stream_e_mp4(const Stream *s) { return s->mp4; }
 const char *stream_edicao(const Stream *s) { (void)s; return NULL; }
+void stream_filtro_dados(const Stream *s, FonteFiltroDados *d) { *d = s->filtro; }
 char *dados_ler(const char *n) { (void)n; return NULL; }
 int dados_gravar(const char *n, const char *v) { (void)n; (void)v; return 1; }
 int dados_apagar(const char *n) { (void)n; return 1; }

@@ -25,6 +25,7 @@ typedef struct {
   uint64_t addon, badges, filtro[FONTEFILTRO_N];
   int dv, atmos, av1, ac3;
   const char *edicao;
+  char chave[FONTEFALHA_CHAVE];
   char audio[sizeof ((Stream *)0)->audioIdiomas], legenda[sizeof ((Stream *)0)->legendaIdiomas];
   char container[sizeof ((Stream *)0)->container];
 } FaixaTocando;
@@ -1259,19 +1260,23 @@ void fontepref_tocando(const char *id, const Stream *s) {
   char base[24];
   if (!id || !s) return;
   fontepref_id_base(id, base, sizeof base);
+  int temFaixa = s->altura == 2160 && s->arquivoReal && s->audioIdiomas[0] && s->container[0];
+  FonteFiltroDados dados;
+  if (temFaixa) stream_filtro_dados(s, &dados);
   pthread_mutex_lock(&travaTocando);
   montar(base, s, &tocandoPref);
   tocandoMp4 = stream_e_mp4(s);
   memset(&tocando4k, 0, sizeof tocando4k);
-  if (s->altura == 2160 && s->arquivoReal && s->audioIdiomas[0] && s->container[0]) {
+  if (temFaixa) {
     tocando4k.addon = s->addonIdentidade;
+    snprintf(tocando4k.chave, sizeof tocando4k.chave, "%s", s->addonChave);
     tocando4k.badges = s->badges;
     tocando4k.dv = s->dolbyVision;
     tocando4k.atmos = s->dolbyAtmos;
     tocando4k.av1 = s->av1;
-    tocando4k.ac3 = s->filtro.ac3Explicito;
+    tocando4k.ac3 = dados.ac3Explicito;
     tocando4k.edicao = stream_edicao(s); // nome da tabela estática de edições
-    memcpy(tocando4k.filtro, s->filtro.valores, sizeof tocando4k.filtro);
+    memcpy(tocando4k.filtro, dados.valores, sizeof tocando4k.filtro);
     snprintf(tocando4k.audio, sizeof tocando4k.audio, "%s", s->audioIdiomas);
     snprintf(tocando4k.legenda, sizeof tocando4k.legenda, "%s", s->legendaIdiomas);
     snprintf(tocando4k.container, sizeof tocando4k.container, "%s", s->container);
@@ -1295,6 +1300,8 @@ int fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *out
   if (!nome[0] || !formato || strncmp(formato, "|2160|", 6) ||
       formato[6] == '|' || strstr(formato, "||")) return 0;
   int mp4 = stream_e_mp4(outra);
+  FonteFiltroDados dados;
+  stream_filtro_dados(outra, &dados);
   pthread_mutex_lock(&travaTocando);
   const FontePref *p = &tocandoPref;
   const FaixaTocando *v = &tocando4k;
@@ -1302,13 +1309,14 @@ int fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *out
   int ok = p->altura == 2160 && tocandoMp4 >= 0 && tocandoMp4 == mp4 &&
            base[0] && !strcmp(p->id, base) && p->bingeGroup[0] && !strcmp(p->bingeGroup, grupo->bingeGroup) &&
            p->provedor[0] && !strcasecmp(p->provedor, outra->provedor) && v->addon == outra->addonIdentidade &&
-           !strcmp(nome, p->arquivo) && anterior && !strcmp(anterior, formato) && !strcmp(nivel, p->nivel) &&
+           !strcmp(v->chave, outra->addonChave) && !strcmp(nome, p->arquivo) && anterior &&
+           !strcmp(anterior, formato) && !strcmp(nivel, p->nivel) &&
            !strcmp(audio, p->trilha) && !strcmp(v->audio, outra->audioIdiomas) &&
            !strcmp(v->legenda, outra->legendaIdiomas) && !strcmp(v->container, outra->container) &&
            !strcmp(v->edicao ? v->edicao : "", edicao ? edicao : "") &&
            v->badges == outra->badges && v->dv == outra->dolbyVision && v->atmos == outra->dolbyAtmos &&
-           v->av1 == outra->av1 && v->ac3 == outra->filtro.ac3Explicito &&
-           !memcmp(v->filtro, outra->filtro.valores, sizeof v->filtro);
+           v->av1 == outra->av1 && v->ac3 == dados.ac3Explicito &&
+           !memcmp(v->filtro, dados.valores, sizeof v->filtro);
   pthread_mutex_unlock(&travaTocando);
   return ok;
 }
