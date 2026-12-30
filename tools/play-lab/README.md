@@ -48,6 +48,10 @@ A [comparação com a integração de 2.1](../../docs/pesquisa/play-21-aparelhos
 
 Os [controles com uma fonte e na configuração padrão](../../docs/pesquisa/play-21-aparelhos/tizen-padrao/README.md) acrescentam 32 tentativas com as mesmas revisões. Em D, houve sete pares completos e uma falha de abertura. O cálculo de prazo conserva os oito cliques de cada versão.
 
+## MP4, HLS e DASH em 4K
+
+A [comparação de 432 aberturas](segmentos/README.md) usa os mesmos pacotes de vídeo e áudio em três apresentações. Mede início, retomada e o custo de preparar os índices. As [24 verificações de 30 s](segmentos/av.csv) separam a igualdade do vídeo, o alinhamento com o som e as lacunas de PCM. Todas rodam com filme sintético e origem local. A [bancada da inicialização no Android](promocao-android/init-adaptativo/fim/README.md) verifica separadamente a passagem do preparo para o extrator real de fMP4.
+
 ## MP4 e retomada
 
 ```sh

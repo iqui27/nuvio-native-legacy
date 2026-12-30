@@ -504,6 +504,16 @@ A [comparação combinada](../../tools/play-lab/promocao-android/matroska/remux/
 
 Para catálogos próprios, [o muxer Matroska do FFmpeg](https://ffmpeg.org/ffmpeg-formats.html#matroska) oferece `cues_to_front` em saída que permite reposicionamento. A opção `reserve_index_space` pode evitar a movimentação de dados. O [modo de cópia](https://ffmpeg.org/ffmpeg.html#Streamcopy) dispensa nova codificação. A bancada comparou todos os 1.152 pacotes AVC e 2.251 AAC, tempos e configurações. A operação acontece antes da distribuição. É preciso repetir a conferência com capítulos, legendas, anexos, HDR e múltiplos áudios antes de transformar títulos reais. O aplicativo não baixa um arquivo externo inteiro para reorganizá-lo durante o clique.
 
+### Como antecipar o vídeo de uma apresentação própria
+
+Na [bancada de MP4, HLS e DASH](../../tools/play-lab/segmentos/README.md) na IBM, o primeiro quadro 4K de cada posição coincidiu em 432 de 432 tentativas. O FFmpeg 8.0.1 entregou o YUV completo ao leitor. A tela da TV não participa desse relógio. As versões compartilharam os mesmos pacotes. A origem local limitou as conexões juntas a 8 MiB/s.
+
+Com 300 ms por resposta, no HLS de 2 s, preparar os índices antes do clique antecipou o quadro do início de 3,063 para 1,564 s em seis pares. Foram cinco pedidos e 6.692 bytes prévios em 908 ms. Mesmo somando o preparo, a mediana ficou em 2,472 s. A abertura direta de DASH de 2 s passou de 1,744 para 0,845 s após o preparo, com 1,449 s na soma. O Android já dispensa a busca em zero no início comum.
+
+Segmentos de 2 s em vez de 6 s só melhoraram o ponto distante da fronteira. Em 10,5 s foi possível buscar desde 10 s, em vez de 6 s. A economia mediana variou de 964 a 1.121 ms. No início e em 12,5 s as diferenças ficaram abaixo de 12 ms sem arredondamento. Não existe neste ensaio uma razão para encurtar todos os segmentos.
+
+Os [24 controles de som e imagem](../../tools/play-lab/segmentos/av.csv) impediram uma recomendação prematura. Com o empacotamento padrão, os 720 quadros de cada janela coincidiram com a referência. Em DASH surgiram 4 a 15 lacunas no áudio decodificado. Retirar as listas de edição mudou o primeiro bloco PCM e a duração do primeiro quadro. Verificar essa combinação no player da plataforma antes de adaptar qualquer conteúdo. A prioridade é usar o índice certo da edição que a pessoa escolheu, com o som certo e sem esperar o preparo se o clique chegar cedo.
+
 ## Verificação da integração
 
 No cenário dos quatro provedores do [plano inicial](play-instantaneo-21.md), a imagem decodificada tem 3.840 × 2.160, 24 fps, YUV420p e 12.441.600 bytes. Cada revisão abaixo foi medida separadamente na VM Linux ARM64 com três pares. Todos os quadros conferiram byte a byte com a referência de sua própria rodada. O começo da busca é o zero do relógio. O teste inclui a leitura HTTP e o processo FFmpeg, sem tela nem som.
