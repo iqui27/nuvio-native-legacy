@@ -1,0 +1,3 @@
+fonteia_qualidade 0
+stalker_scheduler 0
+troca_fonte_app 0

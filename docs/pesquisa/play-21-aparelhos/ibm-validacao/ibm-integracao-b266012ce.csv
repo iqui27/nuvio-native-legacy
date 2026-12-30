@@ -1,0 +1,7 @@
+revisao,par,modo,decisao_ms,verificacao_ms,spawn_ms,ffmpeg_ate_quadro_ms,busca_ate_quadro_ms,bytes_iguais,ffmpeg_ate_4kib_ms,restante_yuv_ms,economia_pareada_ms
+b266012ce,1,antecipado,1535,3,2,187,1726,12441600,131,56,1457
+b266012ce,1,completo,3026,3,5,153,3183,12441600,140,13,1457
+b266012ce,2,antecipado,1518,3,3,119,1640,12441600,110,9,1505
+b266012ce,2,completo,3026,3,3,115,3145,12441600,104,11,1505
+b266012ce,3,antecipado,1527,2,1,121,1651,12441600,112,9,1526
+b266012ce,3,completo,3032,3,2,142,3177,12441600,130,12,1526

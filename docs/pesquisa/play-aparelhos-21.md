@@ -207,6 +207,17 @@ A integração local partiu da revisão `3c531dbc8` da linha 2.1 e recebeu as mu
 | Aguardar o quadro no Android, `ec635514e` | O [teste JNI](../../tests/video_android_retomada.c) passou de 22/30 para 30/30 com o relógio controlado no MacBook. Confirmou também os caminhos de pausa, nova abertura e segundo carregamento. | O quadro real continua liberando a imagem assim que o player está pronto. O limite de três segundos para fontes sem imagem não foi encurtado. |
 | Preservar a legenda na retomada do Tizen, `dec19da27` | A mesma aritmética podia liberar a legenda antes de o host informar o ponto em que caiu. O [teste da posição](../../tests/tpk-preso.c) passou de 18/30 para 30/30 com o relógio controlado. | A leitura válida continua liberando a legenda imediatamente. Uma consulta iniciada antes da busca não serve. O limite de 1,5 s não mudou. |
 
+### Manter o som e a legenda quando a lista muda
+
+Um título pode trazer duas trilhas em português, AC-3 e estéreo. Uma tem o diálogo e outra tem os comentários do diretor. Ao inverter as trilhas, preservar cegamente o número levava ao som errado mesmo dentro do mesmo grupo de episódios. O mesmo problema apareceu em filmes com legenda completa e uma segunda legenda limitada às falas em outro idioma.
+
+- **Áudio selecionado pela pessoa.** Em `6783237cc`, a [regra do número da faixa](../../src/audioescolha.c) passou a reconhecer uma inversão quando o número recebeu outro rótulo. O destino tem de ser único, reproduzível, com o nome completo, a mesma etiqueta de idioma, codec equivalente e igual número de canais. Sem esses sinais, vale a regra anterior. A prova inclui a escolha deliberada do comentário.
+- **Áudio escolhido pelo app.** Em `ed92eb1ae`, a primeira faixa com comentário identificado no nome perde o empate para uma alternativa sem essa marca. O desempate ocorre depois de aplicar o idioma, a variante regional e a preferência do aparelho por formatos reproduzíveis sem conversão. A regra não altera a prioridade de uma escolha manual, a audiodescrição ou a ordem entre faixas principais. Um título sem idiomas configurados nem idioma original informado continua a cargo do player.
+- **Perfil após reiniciar.** A [formatação do Android](../../src/video_android.c) incluiu idioma, codec, canais e título em um rótulo de 49 bytes. Os 47 gravados antes de `122195f46` deixavam o comentário no número antigo. A [memória do perfil](../../src/audiomemoria.c) mantém as mesmas colunas e agora comporta os 111 bytes úteis já exibidos pelo player. Um rótulo de 47 ou 111 bytes ainda pode ser um prefixo. Sozinho, ele não desloca um número válido. O [teste de persistência](../../tests/audiomemoria.c) cobre a releitura antiga, os 49 bytes e as 150 entradas no tamanho máximo.
+- **Legenda escolhida pela pessoa.** Em `248038363`, o [seletor](../../src/faixas.c) confere se o número ainda representa a legenda inteira ou a parcial que a pessoa escolheu. Completa e SDH, que também descreve sons, compartilham a marca de legenda inteira. Para distingui-las, exige-se um nome inequívoco na memória e um único melhor destino respeitando a variante regional. Se o tipo chega depois no webOS ou no TPK, a decisão permanece aberta durante a leitura do cabeçalho. O limite existente de dez segundos vale para os metadados de legenda. O vídeo pode começar nesse intervalo. Uma nova intervenção manual encerra a escolha automática.
+
+Na [matriz de legendas](../../tests/legmem_ordem.c), a base `db53729c1` acertou 10/32 casos. A correção passou nesses 32 e em três verificações de prazo, seleção manual e desligamento durante a leitura. As duas compilações simulando TPK e webOS passaram em mais dois casos cada, com legendas ASS tratadas pelo caminho de gravação na imagem. O [teste de pré-carregamento](../../tests/legpre.sh) voltou a executar na VM com a função real de abertura. Foram ajustados a simulação do reinício e os componentes substituídos no ensaio. O teste verifica reaproveitamento do download em curso, troca de título e troca de fonte.
+
 ### Manter a fonte que ainda pode abrir
 
 A revisão `b266012ce` aproveita as proteções de despacho e os testes de `2d72d9cee` da [proposta 1572](https://github.com/iqui27/nuvio-native-legacy/pull/1572). A adaptação local muda a decisão que chega ao player. A integração foi feita numa branch separada. Ela não altera a proposta de origem.
@@ -273,6 +284,8 @@ As execuções em `32eefdf91` e `677ddee3c` concluíram respectivamente 40 e 41 
 
 Após `dec19da27`, passaram sete verificações do TPK em C na VM, incluindo fundo, retomada, escolha de trilha, versões de firmware, legenda e vídeo após reconexão. `tpk_furo` e `tpk-preso` passaram novamente com ASan e UBSan. O [teste de revelação do vídeo](../../tests/tpk_furo.sh) usa o próprio trecho de desenho no relógio simulado. A comparação antes e depois do reparo isolado do relógio usou o mesmo teste em ambas as revisões. O [ensaio do cartão](../../tests/tpk-roi.sh) precisava simular a contagem de cena e as preferências de idioma. Após o ajuste `dbe18a7`, passou com e sem sanitizadores, com e sem zoom. Confirmou que a etapa de medição não apagou pixels e que a de desenho respeitou os quatro limites do vídeo. As duas variantes de retomada também passaram com ASan e UBSan após `40d8d2380`. O [teste de legendas gravadas](../../tests/tpk-tbqueima.c) voltou a usar a simulação de idiomas em `4490352ee`, com 31 de 31 verificações nas duas configurações de sanitização.
 
+O [controle independente na IBM](play-21-aparelhos/ibm-validacao/validacao-ibm-tpk.md) confirmou a série `b266012ce` e as 31 suítes de escolha e recuperação de `8607a675d`, em modo normal e com ASan e UBSan. Três suítes adicionais de concorrência passaram com TSan. No [ensaio do OK na ficha](../../tests/okprimario_tpk.sh), a base acertou 16 dos 22 comandos de TPK e TPK40. A revisão `109b50a74` acertou os 22 nos dois modos. Doze verificações de gesto, foco e preparo também passaram. Essa reprodução usa eventos controlados em Linux. A confirmação no emulador é uma série distinta.
+
 No MacBook, as [20 verificações do Android](play-21-aparelhos/android-armv7.txt) passaram na revisão `677ddee3c`. A bateria incluiu os dois testes de recarregamento e o da preferência de série. A montagem do pacote ARMv7 usou o SDK 35 e concluiu 47 tarefas de Gradle, cinco executadas e 42 já atualizadas. Dos 2.268 itens, só `libmain.so` mudou em relação ao pacote `7d0070f26`. Foram conferidos dois DEX, sete bibliotecas ARM e 2.133 recursos. O pacote de 111.681.274 bytes foi gerado sem configuração privada de produção, assinatura ou instalação. O registro contém os hashes para reprodução da conferência.
 
 A [segunda compilação do Android](play-21-aparelhos/android-ficha.txt), na revisão `a03065d3d`, incorporou o aproveitamento do cabeçalho MKV. Passaram os 20 testes e 47 tarefas do Gradle. O pacote ARMv7 sem assinatura ficou com 111.683.482 bytes, 2.208 a mais que o anterior. A presença do leitor no pacote foi verificada. O ensaio não mediu tempo em uma TV.
@@ -303,6 +316,13 @@ SANITIZE=1 bash tests/fontefalha_playback.sh
 SANITIZE=1 bash tests/farol_acao_fonte.sh
 SANITIZE=1 bash tests/tpk_furo.sh
 SANITIZE=1 bash tests/tpk-preso.sh
+SANITIZE=1 bash tests/okprimario_tpk.sh
+bash tests/audioescolha.sh
+bash tests/audiomemoria.sh
+SANITIZE=1 bash tests/legpre.sh
+SANITIZE=1 bash tests/legmem_ordem.sh
+LEGMEM_ALVO=tpk SANITIZE=1 bash tests/legmem_ordem.sh
+LEGMEM_ALVO=webos SANITIZE=1 bash tests/legmem_ordem.sh
 ```
 
 ## Encerramento dos testes nos aparelhos

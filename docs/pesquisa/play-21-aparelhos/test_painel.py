@@ -2,6 +2,7 @@
 """Confere o painel contra as séries congeladas, sem aparelhos nem bibliotecas externas."""
 
 from collections import Counter, defaultdict
+from hashlib import sha256
 from html.parser import HTMLParser
 from math import inf
 from unittest import TestCase, main
@@ -69,6 +70,26 @@ class Painel(TestCase):
         self.assertEqual(bloco.count("<td>0 MB</td>"), 4)
         self.assertIn("13,819 s", bloco)
         self.assertIn(bloco, painel.internet())
+
+    def test_controle_independente_ibm(self):
+        pasta = painel.ROOT / "ibm-validacao"
+        manifesto = (pasta / "SHA256SUMS").read_bytes()
+        self.assertEqual(sha256(manifesto).hexdigest(),
+                         "089e3a6a5944d739a296b45486308a600acc0a8c6500db7a4325d1f9653d20a7")
+        for linha in manifesto.decode().splitlines():
+            soma, nome = linha.split("  ")
+            self.assertEqual(soma, sha256((pasta / nome).read_bytes()).hexdigest(), nome)
+        for nome, n in (("play-31", 31), ("play-tsan", 3), ("gestos-12", 12)):
+            linhas = (pasta / f"{nome}.txt").read_text().splitlines()
+            self.assertEqual(len(set(linhas)), n)
+            self.assertTrue(all(linha.endswith(" 0") for linha in linhas))
+        for rev, passa in (("8607a675d", 16), ("109b50a74", 22)):
+            linhas = (pasta / f"okprimario-{rev}.txt").read_text().splitlines()
+            self.assertEqual(Counter(l.split()[0] for l in linhas),
+                             Counter(TPK=1, TPK40=1, PASS=passa, FAIL=22-passa))
+        dados = painel.ler("ibm-validacao/ibm-integracao-b266012ce.csv")
+        publicados = painel.ler("ibm-integracao.csv")
+        self.assertEqual(dados, [r for r in publicados if r["revisao"] == "b266012ce"])
 
     def test_primeira_fonte(self):
         dados = painel.ler("ibm-integracao.csv")

@@ -1,0 +1,12 @@
+host-0 0
+host-1 0
+relogio_foco-0 0
+relogio_foco-1 0
+toque-0 0
+toque-1 0
+tpk-0 0
+tpk-1 0
+tpk40-0 0
+tpk40-1 0
+trailer-preparo-0 0
+trailer-preparo-1 0

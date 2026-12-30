@@ -1,0 +1,24 @@
+TPK
+PASS G49LC fila=1000/1013 despacho_ms=1033 play=1 fontes=0
+PASS outra-tecla fila=1000/1013 despacho_ms=1033 play=1 fontes=0
+PASS 699 fila=1000/1699 despacho_ms=699 play=1 fontes=0
+PASS 700 fila=1000/1700 despacho_ms=700 play=0 fontes=1
+PASS 700-em-fila fila=1000/1700 despacho_ms=1 play=0 fontes=1
+PASS longo-real fila=1000/2200 despacho_ms=1200 play=0 fontes=1
+PASS sem-marcas fila=0/0 despacho_ms=1033 play=0 fontes=1
+PASS sem-marca-up fila=1000/0 despacho_ms=1033 play=0 fontes=1
+PASS perda-foco fila=1000/1013 despacho_ms=1033 play=0 fontes=0
+PASS cancelamento fila=1000/1013 despacho_ms=1033 play=0 fontes=0
+PASS novo-ok fila=3000/3086 despacho_ms=86 play=1 fontes=0
+TPK40
+PASS G49LC fila=1000/1013 despacho_ms=1033 play=1 fontes=0
+PASS outra-tecla fila=1000/1013 despacho_ms=1033 play=1 fontes=0
+PASS 699 fila=1000/1699 despacho_ms=699 play=1 fontes=0
+PASS 700 fila=1000/1700 despacho_ms=700 play=0 fontes=1
+PASS 700-em-fila fila=1000/1700 despacho_ms=1 play=0 fontes=1
+PASS longo-real fila=1000/2200 despacho_ms=1200 play=0 fontes=1
+PASS sem-marcas fila=0/0 despacho_ms=1033 play=0 fontes=1
+PASS sem-marca-up fila=1000/0 despacho_ms=1033 play=0 fontes=1
+PASS perda-foco fila=1000/1013 despacho_ms=1033 play=0 fontes=0
+PASS cancelamento fila=1000/1013 despacho_ms=1033 play=0 fontes=0
+PASS novo-ok fila=3000/3086 despacho_ms=86 play=1 fontes=0
