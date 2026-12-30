@@ -97,6 +97,9 @@ static void heroTempoInicio(int indice) {
 }
 #define NV_TXT_TELA   // NV_TELA_W/H = tela virtual da escala de texto (escala.h)
 #include "escala.h"
+#ifdef NV_IOS
+#include "ios.h"
+#endif
 #include "gfx.h"
 #include "text.h"
 #include "sinopse.h"
@@ -1133,6 +1136,10 @@ static int homeRetratoTelefone(void) {
 #endif
 }
 static float homeConteudoX(void) {
+#ifdef NV_IOS
+  if (layout_modo_mobile() && ios_area.largura > 0)
+    return (ios_area.esquerda + NV_IOS_MARGEM_PT) * ios_escala(ios_area, NV_TELA_W);
+#endif
   if (m6_ativo()) return M6_X;
   // Retrato usa a barra como camada. Se ainda houver uma rail visivel,
   // espelha sua reserva para centralizar sem desenhar por baixo dela.
@@ -1141,6 +1148,10 @@ static float homeConteudoX(void) {
   return ANC(ajustes_conteudo_x());
 }
 static float homeMargemDireita(void) {
+#ifdef NV_IOS
+  if (layout_modo_mobile() && ios_area.largura > 0)
+    return (ios_area.direita + NV_IOS_MARGEM_PT) * ios_escala(ios_area, NV_TELA_W);
+#endif
   if (m6_ativo()) return NV_TELA_W - M6_X_DIR;
   if (layout_desktop_ativo()) return ANC(40.0f);
   return homeRetratoTelefone() ? homeConteudoX() : ANC(NV_HOME_SAFE_RIGHT);
@@ -1180,11 +1191,21 @@ static int heroCompactoTelefone(void) {
 #define RET_DISCO_FIL_PT  41.0f   // pe dos discos -> topo do titulo da fileira
 #define RET_LOGO_W_PT    245.0f
 #define RET_LOGO_H_PT     60.0f
+#ifdef NV_IOS
+static float retPt(float pt) { return pt * ios_escala(ios_area, NV_TELA_W); }
+static float retFator(float ptPorPx) { return ptPorPx * ios_escala(ios_area, NV_LAYOUT_REAL_W) * ios_texto(ios_area); }
+#else
 static float retPt(float pt) { return pt * NV_LAYOUT_REAL_W / (RET_MOCK_W * gfx_escala()); }
 static float retFator(float ptPorPx) { return ptPorPx * NV_LAYOUT_REAL_W / RET_MOCK_W; }
+#endif
 // Em pe a primeira fileira repousa no pe da tela, so o titulo e a ponta dos
 // cartoes a vista (mock ios-01-home); o destaque fica com o resto.
-static float repousoRetrato(void) { return NV_TELA_H - ANC(nv_inset_b) - retPt(RET_FIL_ESPIA_PT); }
+static float repousoRetrato(void) {
+#ifdef NV_IOS
+  if (ios_area.altura > 0) return retPt(ios_home_fileira(ios_area) + NV_IOS_MARGEM_PT);
+#endif
+  return NV_TELA_H - ANC(nv_inset_b) - retPt(RET_FIL_ESPIA_PT);
+}
 static float alturaTextoHeroDin(void) {
   if (layout_desktop_ativo()) return NV_TELA_H - ANC(80.0f);
   if (homeRetratoTelefone())
@@ -2859,6 +2880,9 @@ static float toqueHomeMaxX(int r) {
   return fmaxf(0.0f, (n - 1) * passoFil(r) + larguraFil(r) + xOffTipo(fileiras[r].tipo) + extra - util);
 }
 static void toqueHeroCancelar(void) { memset(&toqueHero, 0, sizeof toqueHero); }
+#ifdef NV_IOS
+#include "../ios/rolagem.inc"
+#endif
 
 static void toqueHeroDeslocamentos(float largura, float *anterior, float *atual) {
   // The shader and title copy use the width drawn in this frame. It can
@@ -3614,7 +3638,10 @@ static void home_evento_(const SDL_Event *e) {
   if (e->type == SDL_KEYDOWN && (!layout_desktop_ativo() || e->key.keysym.sym==SDLK_UP || e->key.keysym.sym==SDLK_DOWN ||
       e->key.keysym.sym==SDLK_LEFT || e->key.keysym.sym==SDLK_RIGHT)) {
     toqueHeroCancelar();
-    toqueHomeRetomarFoco();
+#ifdef NV_IOS
+    if (e->key.keysym.sym != SDLK_RETURN || e->key.keysym.scancode != SDL_SCANCODE_UNKNOWN)
+#endif
+      toqueHomeRetomarFoco();
   }
 #endif
 
@@ -5369,6 +5396,9 @@ static void home_atualizar_(float dt, Uint32 agora) {
     sincronizarFileiras();
     homeAtualizarReferenciasArte();
   }
+#ifdef NV_IOS
+  iosAjustarRolagem();
+#endif
   if (focoHero && semDestaqueTV()) {
     const int p = primeiraFileiraNavegavel();
     if (p >= 0) {
@@ -6188,7 +6218,7 @@ float home_topo_fracao(void) {
   float f;
 #ifdef NV_IOS
   // Em pe a barra vertical do sistema ja diz onde se esta e leva as abas.
-  if (homeRetratoTelefone()) return 0.0f;
+  if (layout_modo_mobile()) return 0.0f;
 #endif
   // Barra no topo (#461): so com o foco no destaque, como a pilula na pagina rolada.
   if (ajustes_home_layout() != HOME_LAYOUT_DINAMICA) return ajustes_menu_topo() ? (float)focoHero : 1.0f;
@@ -6908,9 +6938,19 @@ static void retAlvoDefinir(int i, GfxRect r, int ok) {
 // para as dele; gfx_escala_sair(eh) volta.
 static float retEm(float f, float eh) { gfx_escala_sair(f); return eh / f; }
 
+#ifdef NV_IOS
+#include "../ios/home.inc"
+#endif
+
 static void desenhaCopiaRetrato(const CatItem *ci, int principal, float cx, float base,
                                 int lay, int cheio, float aTexto, float aCopy, float cin) {
   if (!ci) return;
+#ifdef NV_IOS
+  if (lay != HOME_LAYOUT_PADRAO && ios_area.largura > 0) {
+    iosDestaque(ci, principal, cx, lay, cheio, aTexto * heroEntra * (1.0f - cin), aCopy);
+    return;
+  }
+#endif
   const float a = aCopy, eh = gfx_escala();
   const float hBtn = retPt(RET_BTN_PT), dC = hBtn, gapD = retPt(RET_DISCO_GAP_PT);
   const float fG = retFator(RET_TIPO_G), fP = retFator(RET_TIPO_P);
@@ -7142,6 +7182,10 @@ static GfxRect heroArtworkRect(int lay, int cheio) {
             ? (GfxRect){0, dinHeroY(), NV_TELA_W, ANC(NV_DIN_ARTE_H)}
             : cheio ? (GfxRect){0, 0, NV_TELA_W, ANC(NV_HERO_CHEIO_H)}
                     : (GfxRect){ANC(NV_HERO_ARTE_X), 0, ANC(NV_HERO_ARTE_W), ANC(NV_HERO_ARTE_H)};
+#ifdef NV_IOS
+  if (homeRetratoTelefone() && ios_area.largura > 0)
+    return (GfxRect){0, dinHeroY(), NV_TELA_W, retPt(ios_home_fileira(ios_area))};
+#endif
 #ifdef NV_TOUCH_UI
   if (heroCompactoTelefone()) {
     if (lay == HOME_LAYOUT_DINAMICA) r.h = repousoFileirasDin() - 20.0f;
@@ -8090,6 +8134,9 @@ static void desenhaHero(Uint32 agora, float saida) {
     }
     // Em pe: o bloco centrado na area de conteudo, sem "Ver titulo" e sem pontos.
     float cx = (NV_TELA_W - ANC(nv_inset_d)) * 0.5f;
+#ifdef NV_IOS
+    if (ios_area.largura > 0) cx = retPt(ios_area_centro(ios_area));
+#endif
     if (deslizando && cAnt && (cAnt != ci || toqueHero.estado))
       desenhaCopiaRetrato(cAnt, 0, cx + dAnt * r.w, base, lay, cheio, aTexto, aCopy, cin);
     if (!(toqueHero.estado && toqueHero.alvo < 0))
@@ -8290,6 +8337,13 @@ static void ponteiroCard(int r, int c) {
   if (layout_desktop_ativo()) menu_fechar();
   if (r < 0 || r >= nFileiras || c < fileiraColMin(&fileiras[r]) || c >= foco.nColunas[r]) return;
 #ifdef NV_TOUCH_UI
+#ifdef NV_IOS
+  if (layout_rolagem_livre() && ponteiro_toque()) {
+    toqueLivreY = 1;
+    toqueLivreX[r] = 1;
+    velY = velX[r] = 0;
+  } else
+#endif
   if (!layout_desktop_ativo()) toqueHomeLimpar();
   if(layout_desktop_ativo() && ponteiro_mouse()) { toqueLivreY=1; toqueLivreX[r]=1; }
 #endif
@@ -11216,6 +11270,10 @@ static void home_desenhar_(Uint32 agora) {
   if (ajustes_hero_ligado() && !vazioQr && heroVisivelToque() > 0.25f) {
     float heroBaixo = layoutHome() == HOME_LAYOUT_DINAMICA
                     ? dinHeroY() + alturaTextoHeroDin() : corteFileiras();
+#ifdef NV_IOS
+    if (homeRetratoTelefone() && layoutHome() != HOME_LAYOUT_PADRAO && ios_area.largura > 0)
+      heroBaixo = dinHeroY() + retPt(ios_home_fileira(ios_area));
+#endif
     float heroX = layout_desktop_ativo() ? ANC(NV_DESKTOP_RAIL_W) : 0;
     if (heroBaixo > 0.0f)
       ponteiro_alvo(heroX, 0, NV_TELA_W - heroX, heroBaixo,

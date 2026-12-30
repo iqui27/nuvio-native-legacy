@@ -2174,7 +2174,7 @@ int main(int argc, char **argv) {
   desc_espera_addons_definir(esperaAddonsDaConta);
   { SimklProxListas l; desc_simkl_listas(&l); simklprox_listas(&l); }
   simkl_novas(&(SimklNovas){ simklnova_cartoes, simklnova_passar, prog_oculto_vence, simklTocando, ajustes_cw_mostrar_nao_exibidos });
-#if defined(NV_DESKTOP_RELEASE) || defined(NV_LINUX_DESKTOP)
+#if defined(NV_DESKTOP_RELEASE) || defined(NV_LINUX_DESKTOP) || defined(NV_IOS_SIMULATOR)
   if (!getenv("NUVIO_UI_PREVIEW") || strcmp(getenv("NUVIO_UI_PREVIEW"), "1"))
 #endif
     desc_iniciar();

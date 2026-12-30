@@ -4065,6 +4065,9 @@ static int cinemetaInstalado(void) {
 
 int ajustes_animacoes_reduzidas_usuario(void) { return valor[AJ_ANIM] == 1; }
 int ajustes_animacoes_reduzidas(void) {
+#ifdef NV_IOS
+  if (ios_movimento_reduzido()) return 1;
+#endif
   return ajustes_animacoes_reduzidas_usuario();
 }
 int ajustes_interface_mobile(void) {

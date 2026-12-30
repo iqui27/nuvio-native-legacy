@@ -4,7 +4,6 @@
 // the environment the core expects (NUVIO_DADOS, NUVIO_LOG, HOME), points
 // argv[1] at the art folder inside the bundle and hands control to SDL's UIKit
 // runner, which calls the core's main() (renamed SDL_main by SDL_main.h).
-// Video is not wired yet: video.c compiles its Apple stub, as on the Mac.
 #define SDL_MAIN_HANDLED
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
@@ -19,9 +18,22 @@
 #include "detail.h"
 #include "idioma.h"
 #include "layout.h"
+#pragma push_macro("NO")
+#undef NO
+#include "ajustes.h"
+#pragma pop_macro("NO")
+#include <stdatomic.h>
 
 extern int SDL_main(int argc, char *argv[]);
 unsigned nv_gl_fb_tela;
+IosArea ios_area = { .texto = 1.0f };
+static atomic_int movimentoReduzido;
+
+int ios_movimento_reduzido(void) {
+  return atomic_load_explicit(&movimentoReduzido, memory_order_relaxed);
+}
+
+int video_tv_dts(void) { return 0; }
 
 int ios_interface_mobile_auto(void) {
   const char *modo = getenv("NUVIO_INTERFACE_AUTO");
@@ -86,7 +98,7 @@ int ios_destino_pedido(void) {
 }
 int ios_acao_pedida(void) { int a = acaoPedida; acaoPedida = -1; return a; }
 
-static void teclaVoltar(void) {
+void ios_voltar(void) {
   SDL_Event e;
   SDL_zero(e);
   e.type = SDL_KEYDOWN; e.key.state = SDL_PRESSED;
@@ -97,12 +109,14 @@ static void teclaVoltar(void) {
 }
 
 static void abasDobrar(int abrir) {
+  if (ios_area.largura > 0 && ios_area.altura > 1.8f * ios_area.largura) abrir = 1;
   if (!abas || abasAbertas == abrir || !abas.selectedTab) return;
   abasAbertas = abrir;
   NSArray<NSString *> *ids = abrir ? nil : @[ abas.selectedTab.identifier ];
   // iOS 27 animates the change as one update; iOS 26 (deployment target)
   // just sets it. Vertical bars only exist from 27.1, so 26 loses nothing.
-  if (@available(iOS 27.0, *)) [abas performBatchUpdates:^{ abas.compactTabIdentifiers = ids; }];
+  if (ios_movimento_reduzido()) [UIView performWithoutAnimation:^{ abas.compactTabIdentifiers = ids; }];
+  else if (@available(iOS 27.0, *)) [abas performBatchUpdates:^{ abas.compactTabIdentifiers = ids; }];
   else abas.compactTabIdentifiers = ids;
 }
 
@@ -116,6 +130,7 @@ static int ehRaiz(const char *tela) {
 
 @interface NuvioPainel : UIViewController <UIGestureRecognizerDelegate>
 - (void)religar;
+- (void)insets;
 @end
 
 static NuvioPainel *painelAtual(void) {
@@ -138,6 +153,7 @@ static NuvioPainel *painelAtual(void) {
   // The scene may connect after SDL made its window: the real scale arrives
   // as a trait change.
   [self registerForTraitChanges:@[ UITraitDisplayScale.class ] withAction:@selector(religar)];
+  [self registerForTraitChanges:@[ UITraitPreferredContentSizeCategory.class ] withAction:@selector(insets)];
 }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)o { return YES; }
 - (void)arrastou:(UIPanGestureRecognizer *)g {
@@ -189,13 +205,27 @@ static NuvioPainel *painelAtual(void) {
   CGSize t = self.view.bounds.size;
   UIEdgeInsets i = self.view.safeAreaInsets;
   if (t.width <= 0 || t.height <= 0) return;
-  static UIEdgeInsets ant;
-  if (UIEdgeInsetsEqualToEdgeInsets(i, ant)) return;
-  ant = i;
+  UIFontMetrics *metricas = [UIFontMetrics metricsForTextStyle:UIFontTextStyleBody];
+  CGFloat texto = [metricas scaledValueForValue:1.0 compatibleWithTraitCollection:self.traitCollection];
+  IosArea area = { t.width, t.height, i.left, i.top, i.right, i.bottom, texto };
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270100
+  if (@available(iOS 27.1, *)) {
+    for (UIViewReservedRegion *regiao in [self.view reservedRegionsOfKind:UIViewReservedRegionKind.divisionRegionKind]) {
+      CGRect faixa = CGRectIntersection(self.view.bounds, regiao.frame);
+      if (!regiao.active || CGRectIsEmpty(faixa)) continue;
+      ios_area_dividir(&area, CGRectGetMinX(faixa), CGRectGetMinY(faixa),
+                      CGRectGetMaxX(faixa), CGRectGetMaxY(faixa));
+    }
+  }
+#endif
+  if (!memcmp(&area, &ios_area, sizeof area)) return;
+  BOOL mudouFormato = (ios_area.altura > 1.8f * ios_area.largura) != (area.altura > 1.8f * area.largura);
+  ios_area = area;
+  if (mudouFormato) abasDobrar(0);
   printf("[ios] insets e=%.0f t=%.0f d=%.0f b=%.0f pt de %.0fx%.0f\n", i.left, i.top, i.right, i.bottom, t.width, t.height);
   layout_insets_definir(i.left / t.width, i.top / t.height, i.right / t.width, i.bottom / t.height);
 }
-- (void)voltar { teclaVoltar(); abasDobrar(0); }
+- (void)voltar { ios_voltar(); abasDobrar(0); }
 - (void)acao:(UIBarButtonItem *)b { acaoPedida = (int)b.tag; abasDobrar(0); }
 - (UIBarButtonItem *)item:(NSString *)titulo icone:(NSString *)icone acao:(int)acao {
   UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithImage:[UIImage systemImageNamed:icone] style:UIBarButtonItemStylePlain
@@ -207,14 +237,16 @@ static NuvioPainel *painelAtual(void) {
 // Option 3 of the side-region mockup: the bar's items follow the screen.
 - (void)morfar:(const char *)tela {
   int raiz = ehRaiz(tela);
-  int imersiva = !strcmp(tela, "login") || !strcmp(tela, "escolha-perfil") || !strcmp(tela, "player") || !strcmp(tela, "?");
+  int imersiva = !strcmp(tela, "login") || !strcmp(tela, "escolha-perfil") || !strcmp(tela, "player") ||
+                 !strcmp(tela, "intro") || !strcmp(tela, "?");
   UINavigationItem *n = self.navigationItem;
   if (!strcmp(tela, "detalhe")) {
     n.trailingItemGroups = @[ [UIBarButtonItemGroup fixedGroupWithRepresentativeItem:nil items:@[
       [self item:@(i18n("Fontes")) icone:@"play.rectangle.on.rectangle" acao:DETAIL_BARRA_FONTES],
       [self item:@(i18n("Trailer")) icone:@"film" acao:DETAIL_BARRA_TRAILER],
       [self item:@(i18n("Assistido")) icone:@"eye" acao:DETAIL_BARRA_VISTO],
-      [self item:@(i18n("Biblioteca")) icone:@"plus" acao:DETAIL_BARRA_LISTA] ]] ];
+      [self item:@(i18n("Biblioteca")) icone:@"plus" acao:DETAIL_BARRA_LISTA],
+      [self item:@(i18n("Mais opções")) icone:@"ellipsis" acao:NV_IOS_BARRA_MAIS] ]] ];
   } else if (!strcmp(tela, "biblioteca")) {
     // The chips leave the canvas on the phone; the core opens its sheets (ids 10/11).
     n.trailingItemGroups = @[ [UIBarButtonItemGroup fixedGroupWithRepresentativeItem:nil items:@[
@@ -231,8 +263,9 @@ static NuvioPainel *painelAtual(void) {
   } else {
     n.leftBarButtonItems = @[];
   }
-  [self.navigationController setNavigationBarHidden:((raiz && strcmp(tela, "biblioteca")) || imersiva) animated:YES];
-  [abas setTabBarHidden:imersiva animated:YES];
+  BOOL animar = !ajustes_animacoes_reduzidas();
+  [self.navigationController setNavigationBarHidden:((raiz && strcmp(tela, "biblioteca")) || imersiva) animated:animar];
+  [abas setTabBarHidden:imersiva || !strcmp(tela, "detalhe") animated:animar];
   abasDobrar(0);   // navigation always folds the capsule to the active tab
 }
 @end
@@ -299,6 +332,14 @@ void ios_hospedar(void *janela) {
 
 void ios_quadro(const char *tela, int detalhe, int destino) {
   if (!abas || !tela) return;
+  atomic_store_explicit(&movimentoReduzido, UIAccessibilityIsReduceMotionEnabled(), memory_order_relaxed);
+  static float ultimaCor[3] = {-1, -1, -1};
+  float cor[3];
+  ajustes_acento(&cor[0], &cor[1], &cor[2]);
+  if (memcmp(cor, ultimaCor, sizeof cor)) {
+    memcpy(ultimaCor, cor, sizeof cor);
+    abas.view.tintColor = [UIColor colorWithRed:cor[0] green:cor[1] blue:cor[2] alpha:1];
+  }
   // A tab tap waiting for the core is newer than the destination it reports.
   if (destinoPedido < 0)
   for (int i = 0; i < N_ABAS; i++)
@@ -309,9 +350,13 @@ void ios_quadro(const char *tela, int detalhe, int destino) {
       abasDobrar(0);
     }
   if (detalhe && ehRaiz(tela)) tela = "detalhe";   // a title opened from Search, Library...
-  if (!strncmp(tela, telaAnt, sizeof telaAnt)) return;
+  static __weak NuvioPainel *anterior;
+  NuvioPainel *painel = painelAtual();
+  if (!painel || (painel == anterior && !strncmp(tela, telaAnt, sizeof telaAnt))) return;
+  anterior = painel;
   snprintf(telaAnt, sizeof telaAnt, "%s", tela);
-  [painelAtual() morfar:tela];
+  [painel morfar:tela];
+  [painel insets];
 }
 
 static NSString *pasta(NSSearchPathDirectory d, NSString *sub) {

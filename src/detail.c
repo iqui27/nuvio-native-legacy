@@ -23,6 +23,9 @@
 #define NV_TXT_TELA   // NV_TELA_W/H = tela virtual da escala de texto (escala.h)
 #include "escala.h"
 #include "detail.h"
+#ifdef NV_IOS
+#include "ios.h"
+#endif
 // Desktop content clears the pinned sidebar; the backdrop remains full bleed.
 #ifdef NV_DESKTOP_UI
 #undef NV_DETP_X
@@ -185,8 +188,13 @@ static int detalheRetrato(void) {
 // Telefone fechado em retrato (iPhone Duo, tela externa): mesma escala do mock
 // em pontos que a home usa (abfec7258). Tablet em retrato segue o layout largo.
 #define RET_MOCK_W 466.0f
+#ifdef NV_IOS
+static float retPt(float pt) { return pt * ios_escala(ios_area, NV_TELA_W); }
+static float retFator(float ptPorPx) { return ptPorPx * ios_escala(ios_area, NV_LAYOUT_REAL_W) * ios_texto(ios_area); }
+#else
 static float retPt(float pt) { return pt * NV_LAYOUT_REAL_W / (RET_MOCK_W * gfx_escala()); }
 static float retFator(float ptPorPx) { return ptPorPx * NV_LAYOUT_REAL_W / RET_MOCK_W; }
+#endif
 static float retEm(float f, float eh) { gfx_escala_sair(f); return eh / f; }
 static int detalheRetratoFone(void) {
 #ifdef NV_TOUCH_UI
@@ -211,6 +219,10 @@ static void revalidarIdx(void);
 static void heroSpecFecharOverlays(void);
 static int minutosDe(const char *s);
 static float larguraTextoHero(void) {
+#ifdef NV_IOS
+  if (layout_modo_mobile() && !detalheRetrato() && ios_area.largura > 0)
+    return retPt(fmaxf(NV_IOS_ALVO_PT, fminf(ios_area.largura * 0.46f, ios_area_util(ios_area) - 2 * NV_IOS_MARGEM_PT)));
+#endif
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo() && !heroServidor()) return fminf(860, NV_TELA_W-NV_DETP_X-48);
 #endif
@@ -1592,6 +1604,9 @@ static void recalcularLayout(void) {
   }
   float y=heroServidor() ? NV_TELA_H + 60 : fone ? retPt(636) :
     layout_desktop_ativo() ? NV_TELA_H * .66f + 56 : ANC(NV_DET21_FIM + 56);
+#ifdef NV_IOS
+  if (fone) y = retPt(ios_detalhe_secoes(ios_area));
+#endif
 #ifdef NV_DESKTOP_UI
   if (layout_desktop_ativo() && !heroServidor()) {
     float hf = faroldetalhe_altura(larguraTextoHero());
@@ -4824,6 +4839,9 @@ void detail_acao_barra(int acao) {
   else if (acao == DETAIL_BARRA_TRAILER) executarMais(DMAIS_TRAILER, 0);
   else if (acao == DETAIL_BARRA_VISTO) executarMais(DMAIS_VISTO, 0);
   else if (acao == DETAIL_BARRA_LISTA) pedMarcar = 1;
+#ifdef NV_IOS
+  else if (acao == NV_IOS_BARRA_MAIS) heroSpecAbrirMais();
+#endif
 }
 
 int detail_trailer_a_caminho(void) {
@@ -7507,7 +7525,11 @@ static void esqueletoSinopse(float x, float y, float a) {
 // bloco inteiro — sem tocar nas medidas do resto da pagina.
 #pragma push_macro("NV_DETW2_X")
 #undef NV_DETW2_X
+#ifdef NV_IOS
+#define NV_DETW2_X ((layout_modo_mobile() && ios_area.largura > 0 ? retPt(ios_area.esquerda + NV_IOS_MARGEM_PT) : 96.0f) + heroDx)
+#else
 #define NV_DETW2_X ((layout_desktop_ativo()?ANC(ajustes_conteudo_x()-28):heroServidor()?ANC(96.0f):96.0f) + heroDx)
+#endif
 // Unknown language is not evidence of a mismatch. Keep a loaded logo clean;
 // only a confirmed foreign image needs a caption. Missing images keep text.
 static int mostrarNomeLogo(const CatItem *ci, const char *url, int loaded,
@@ -7627,9 +7649,15 @@ static void heroFone(float a, float desloc) {
   const CatItem *ci = cat_item(idx);
   const float eh = gfx_escala();
   const Uint32 agoraH = SDL_GetTicks();
+#ifdef NV_IOS
+  const float cx = ios_area.largura > 0 ? retPt(ios_area_centro(ios_area)) : NV_TELA_W * 0.5f;
+  const float contentW = ios_area.largura > 0 ? retPt(ios_area_util(ios_area)) : NV_TELA_W;
+  const float sobe = desloc + retPt(ios_detalhe_botao(ios_area) - NV_IOS_BOTAO_BASE_PT);
+#else
   const float cx = (NV_TELA_W - ANC(nv_inset_d)) * 0.5f;
   const float sobe = (saindo ? (1.0f - a) * 26.0f : 0.0f) + desloc;
   const float contentW = NV_TELA_W - ANC(nv_inset_d);
+#endif
   versaoRect = (GfxRect){0};
   travaRect = (GfxRect){0};
   maisAncora = (GfxRect){0};
@@ -7661,7 +7689,11 @@ static void heroFone(float a, float desloc) {
   GLuint texLogo = arqLogo ? tex_obter_logo_larg(arqLogo, retPt(243) * 1.04f) : 0;
   titulo_tempo_logo(&detalheTempo, "detalhe", arqLogo, texLogo, 0);
   if (a > 0.05f) titulo_tempo_info(&detalheTempo, "detalhe", ci, 0);
+#ifdef NV_IOS
+  const float baseLogo = retPt(NV_IOS_BOTAO_BASE_PT - NV_IOS_PONTO_PT) + sobe;
+#else
   const float baseLogo = retPt(372) + sobe;
+#endif
   float aLogo = a;
   { static char logoVisto[600]; static Uint32 logoDesde;
     if (texLogo) {
@@ -7673,7 +7705,11 @@ static void heroFone(float a, float desloc) {
     } else logoVisto[0] = 0; }
   if (texLogo) {
     float asp = tex_aspecto(arqLogo); if (asp <= 0.0f) asp = 2.5f;
+#ifdef NV_IOS
+    float h = retPt(NV_IOS_LOGO_ALTURA_PT), w = h * asp, wMax = fminf(contentW, retPt(NV_IOS_LOGO_MAX_PT));
+#else
     float h = retPt(98), w = h * asp, wMax = retPt(243);
+#endif
     if (w > wMax) { w = wMax; h = w / asp; }
     GfxRect r = { cx - w * 0.5f, baseLogo - h, w, h };
     int zoom = !saindo && !anim_politica_reduzida && !gfx_transformado();
@@ -7706,11 +7742,16 @@ static void heroFone(float a, float desloc) {
   int n = nBotoes();
   if (botao >= n) botao = n - 1;
   int iLista = -1, iMais = -1;
+#ifdef NV_IOS
+  const float dC = retPt(NV_IOS_ALVO_PT), gapD = 0, pw = retPt(ios_detalhe_largura(ios_area));
+  const float yRow = retPt(NV_IOS_BOTAO_BASE_PT) + sobe;
+#else
   for (int i = 1; i < n; i++) { int ac = acaoEm(i);
     if (ac == ACAO_LISTA && iLista < 0) iLista = i;
     else if (ac == ACAO_MAIS && iMais < 0) iMais = i; }
   const float dC = retPt(55), gapD = retPt(12.5f), pw = retPt(221);
   const float yRow = retPt(395) + sobe;
+#endif
   const float rowW = pw + (dC + gapD) * ((iLista >= 0) + (iMais >= 0));
   float x0 = cx - rowW * 0.5f;
   { float dy, k = heroOnda(0.0f, &dy);
@@ -7792,11 +7833,20 @@ static void heroFone(float a, float desloc) {
     retDuasLinhas(TXT_DET_SIN, sin, maxwEh * k, l1, l2);
     gfx_escala_sair(eh);
     if (l1[0]) retTxtCentro(TXT_DET_SIN, l1, 190,190,190, cx, retPt(522) + sobe + travaShift, 0.49f, maxwEh, a);
+#ifdef NV_IOS
+    if (l2[0]) retTxtCentro(TXT_DET_SIN, l2, 190,190,190, cx, retPt(522 + 20 * ios_texto(ios_area)) + sobe + travaShift, 0.49f, maxwEh, a);
+#else
     if (l2[0]) retTxtCentro(TXT_DET_SIN, l2, 190,190,190, cx, retPt(538) + sobe + travaShift, 0.49f, maxwEh, a);
+#endif
   }
 
   // --- meta ---
-  { const float y1 = retPt(575) + sobe + travaShift, y2 = retPt(600) + sobe + travaShift;
+  {
+#ifdef NV_IOS
+    const float y1 = yRow + retPt(NV_IOS_ALVO_PT + 16), y2 = retPt(595) + sobe + travaShift;
+#else
+    const float y1 = retPt(575) + sobe + travaShift, y2 = retPt(600) + sobe + travaShift;
+#endif
     const float maxwEh = contentW - retPt(16);
     float f = retFator(0.47f), k = retEm(f, eh);
     float maxw = maxwEh * k;
@@ -8267,6 +8317,10 @@ static void heroWeb(float a, float desloc) {
   float yVers = 716.0f;
   if (!detalheRetrato() && !heroServidor()) {
     float y = layout_desktop_ativo() ? NV_TELA_H * .66f : ANC(NV_DET21_FIM);
+#ifdef NV_IOS
+    if (layout_modo_mobile() && ios_area.altura > 0)
+      y = NV_TELA_H - retPt(ios_area.base + NV_IOS_MARGEM_PT);
+#endif
 
     float hP = (pessoal[0] ? 30.0f : 0.0f) + (srvLinha[0] ? 30.0f : 0.0f);
     if (hP > 0.0f) { yRetom = y - hP; y = yRetom - 8.0f; }

@@ -1403,7 +1403,7 @@ static void voltarAoPainel(void) {
     spainel_voltar_titulo();
   }
 }
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(NV_IOS_SIMULATOR)
 static int uiPreview;
 #else
 #define uiPreview 0
@@ -1467,8 +1467,12 @@ SIDEBAR_TOQUE_TELA(sidebarToqueDiario, TELA_DIARIO)
 #undef SIDEBAR_TOQUE_TELA
 static void sidebarToqueDetalhe(void) {
   if (!sidebarToquePode() || !detail_aberto()) return;
+#ifdef NV_IOS
+  ios_voltar();
+#else
   saiuPorEsquerda = saiuPorCima = 0;
   menu_abrir_sobre(1);
+#endif
 }
 static void sidebarToqueLista(void) {
   if (!sidebarToquePode() || !vertudo_aberta() || detail_aberto()) return;
@@ -5558,8 +5562,8 @@ static char   zapDe[80], zapPara[80];
 
 // Conta e perfil escolhidos (ou o preview de interface, que nao tem conta).
 static int mnAppPronto(void) {
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
-  if (uiPreview) return 1;   // uiPreview so existe no desktop
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(NV_IOS_SIMULATOR)
+  if (uiPreview) return 1;
 #endif
   return (login_concluido() || login_convidado_concluido() || sessao_convidado()) && perfilsel_concluido();
 }
@@ -6413,7 +6417,7 @@ int app_iniciar(const char *dirArte) {
   cat_cache_perfis(1);
   snprintf(perfilDirArte, sizeof perfilDirArte, "%s", dirArte ? dirArte : "");
   avatar_kit_dir(dirArte);
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(NV_IOS_SIMULATOR)
   const char *preview = getenv("NUVIO_UI_PREVIEW");
   uiPreview = preview && !strcmp(preview, "1");
 #endif
@@ -6529,7 +6533,7 @@ int app_iniciar(const char *dirArte) {
   perfis_lembrar_ultimo_configurar(ajustes_lembrar_perfil());
   // Sem conta, o app abre no login. Com sessao gravada ele nem passa por ela —
   // pedir o codigo de novo a cada arranque seria o mesmo que nao ter gravado.
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(NV_IOS_SIMULATOR)
   if (uiPreview) {
     tela = TELA_HOME;
     perfilAntes = perfis_ativo();
@@ -6539,7 +6543,11 @@ int app_iniciar(const char *dirArte) {
     perfilSessaoAplicada = perfis_sessao_geracao();
     perfis_manter_ativo();
     perfilsel_continuar_ativo();
+#ifdef NV_IOS_SIMULATOR
+    printf("[ios] prévia de interface com o catálogo local\n");
+#else
     printf("[linux] UI preview: no account sync or video playback\n");
+#endif
   } else
 #endif
   // Recorte da entrada normal: a opcao de convidado fica fora da UI ate a
@@ -10871,7 +10879,8 @@ void app_atualizar(float dt, Uint32 agora) {
 #ifdef NV_IOS
   // The host morphs its vertical bar from this (ios/ios.m): tabs on the root
   // screens, Back + Detail actions on the title, nothing on login/player.
-  ios_quadro(app_tela_nome(), detail_aberto(), menu_destino());
+  int guiaInicial = novidades20_visivel() || novcartao_aberto() || dicascontrole_visivel();
+  ios_quadro(guiaInicial ? "intro" : app_tela_nome(), detail_aberto(), menu_destino());
 #endif
   if(tela!=TELA_LOGIN && tela!=TELA_ESCOLHA_PERFIL && perfil_regra_tempo(dt)) {
     if(player_aberto() || player_mini_ativo()) { player_sair();player_encerrar();video_parar(); }
@@ -11089,7 +11098,7 @@ void app_atualizar(float dt, Uint32 agora) {
   // unica saida honesta. Continuar na home mostraria o catalogo de exemplo do
   // pacote como se fosse o da pessoa.
   if (!sessao_logada() && !sessao_convidado()
-#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
+#if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE) || defined(NV_IOS_SIMULATOR)
       && !uiPreview
 #endif
      ) {
@@ -13892,7 +13901,9 @@ void app_atualizar(float dt, Uint32 agora) {
   novidades202_atualizar(dt, agora);
   if (passoVez(PASSO_AVISOS)) resolver_atualizar(dt, agora);
   novcartao_atualizar(dt, agora);
-#ifndef NV_DESKTOP_UI
+#if defined(NV_IOS_SIMULATOR)
+  if (!uiPreview) dicascontrole_home_livre(app_home_recebe_teclas() && !spainel_ilha_estado(NULL, 0), dt);
+#elif !defined(NV_DESKTOP_UI)
   dicascontrole_home_livre(app_home_recebe_teclas() && !spainel_ilha_estado(NULL, 0), dt);
 #endif
   dicascontrole_atualizar(dt, agora);
@@ -14159,7 +14170,7 @@ static void desenharAtrasDoPainel(void *ctx) {
 #ifdef NV_IOS
     // Telefone em pe: a barra vertical do sistema ja diz a tela e leva as abas
     // (mocks ios-02/08/11 sem pilula); a gaveta abre pelo gesto da borda.
-    if (layout_modo_mobile() && NV_TELA_H > NV_TELA_W) pilula = -1.0f;
+    if (layout_modo_mobile()) pilula = -1.0f;
 #endif
     menu_pilula_mostrar(pilula);
     CAMADA_SE(menu_aberto() && !layout_desktop_ativo());
