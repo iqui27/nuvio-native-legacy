@@ -32,6 +32,7 @@ static int aprovarSonda, previsoes, revalidacoes, coletaParcial;
 static double posicao, bufferFim;
 static int paradas, retomadas, aberturas, aplicacoes, legadas, mortas, irmas;
 static int avisosRecuperacao;
+static char ultimaUrl[128];
 static PlrRecuperacao esperaTV;
 static int tentativaN, tentativaT, evento, eventoRetomada, eventoParada;
 static double retomada;
@@ -76,7 +77,10 @@ void player_voltar_a_esperar(void) {
 void player_definir_retomada_fonte(double p) {
   retomadas++; retomada = p; eventoRetomada = ++evento;
 }
-void player_definir_fonte(const char *url) { (void)url; aberturas++; }
+void player_definir_fonte(const char *url) {
+  snprintf(ultimaUrl, sizeof ultimaUrl, "%s", url ? url : "");
+  aberturas++;
+}
 void player_definir_tentativa(int n, int t) { tentativaN = n; tentativaT = t; }
 void player_toast(const char *txt, unsigned ms) {
   assert(txt && ms);
@@ -549,6 +553,49 @@ static void validarAposSonda(void) {
   assert(worker && trocaCurtaPendente());
   esperarFolha = 1; concluirWorker(); processarFonteJob(); conferirRecusa();
 }
+static void iniciarRecuperacaoCurta(int resultado) {
+  prepararCurta(1);
+  assert(!tbRec.fase && !tbRecForcarMotivo);
+  tbTentadosN = leiturasRec = cancelamentosRec = 0;
+  ultimaUrl[0] = 0;
+  recuperarInicial = 1; resultadoRec = resultado;
+  tentarProximaFonteVOD();
+  assert(tbRec.fase && !worker && fonteCurtaOrigem == 0);
+}
+static void recuperarApenasPedidoAtual(void) {
+  // O proximo titulo pode abrir no mesmo quadro, com o mesmo indice e lista.
+  // Nem um link novo nem a falha do pedido anterior pertencem a ele.
+  for (int resultado = 1; resultado >= -1; resultado -= 2) {
+    iniciarRecuperacaoCurta(resultado);
+    resetar();
+    FonteFalhaSessao *nova = fonteFalha;
+    vigiarTbRecuperar();
+    assert(!tbRec.fase && cancelamentosRec == 1 && !leiturasRec && !tbRecForcarMotivo);
+    assert(!aberturas && !worker && !folhas && !tbTentadosN);
+    assert(fonteFalha == nova && fonteVODAutomatica && fonteVODDesde == 1000);
+  }
+  // Se a falha de A ja foi lida, o watchdog de B nao deve herdar o motivo.
+  iniciarRecuperacaoCurta(-1);
+  vigiarTbRecuperar();
+  assert(!tbRec.fase && tbRecForcarMotivo == 2 && leiturasRec == 1);
+  resetar(); vigiarTbRecuperar();
+  assert(!tbRecForcarMotivo && !tbTentadosN && !cancelamentosRec && !aberturas);
+  // Mesmo pedido, mas a lista mudou antes de o link recuperado chegar.
+  iniciarRecuperacaoCurta(1);
+  lista++; esperarFolha = 1;
+  vigiarTbRecuperar();
+  assert(!tbRec.fase && cancelamentosRec == 1 && !leiturasRec);
+  conferirRecusa();
+  // Na lista original, a recuperacao do proprio arquivo deve continuar abrindo.
+  iniciarRecuperacaoCurta(1);
+  vigiarTbRecuperar();
+  assert(!tbRec.fase && !cancelamentosRec && leiturasRec == 1);
+  assert(aberturas == 1 && fonteVODDesde == agora && fonteCurtaOrigem == -1);
+  assert(!strcmp(ultimaUrl, "https://resolved.invalid/renovada.mp4"));
+  vigiarTbRecuperar();
+  assert(aberturas == 1 && !worker && !folhas);
+  recuperarInicial = resultadoRec = 0;
+}
 static void outraFonteRecusadaChegaAoSense(void) {
   resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
   reservaSense = fonteVODTentativas = tocou = 1;
@@ -591,6 +638,7 @@ int main(int argc, char **argv) {
   listaParcialPreservaEspera(); escolhaManualContaPrimeiroLink();
 #ifdef FONTEFALHA_PLAYBACK_ISOLADO
   validarAposSonda();
+  recuperarApenasPedidoAtual();
   outraFonteRecusadaChegaAoSense();
 #endif
   limparFonteVOD(); puts("fontefalha playback: trigger, resume and stale-worker regressions passed");

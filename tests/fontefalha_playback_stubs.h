@@ -7,6 +7,7 @@
 #include "fontefalha_limites.h"
 
 static int esperarFolha, folhas, contextos, recuperarInicial;
+static int resultadoRec, leiturasRec, cancelamentosRec;
 int addons_busca_parcial(void) { return coletaParcial; }
 void juntos_preferir_reserva(void) {}
 void p2p_cancelar(void) { assert(sair || !aberto); }
@@ -22,9 +23,14 @@ const char *debrid_servico_nome(int servico) {
   return "Teste";
 }
 int tbabrir_resultado(char *url, unsigned n, char *motivo, unsigned mn) {
-  assert(recuperarInicial); return 0;
+  assert(recuperarInicial);
+  leiturasRec++;
+  if (resultadoRec == 1) snprintf(url, n, "https://resolved.invalid/renovada.mp4");
+  return resultadoRec;
 }
-void tbabrir_cancelar(void) { assert(recuperarInicial); }
+void tbabrir_cancelar(void) { assert(recuperarInicial); cancelamentosRec++; }
+void tbabrir_procurar_cedo(const Stream *s, const char *porque) { foraDoCenario(__func__); }
+void audioesc_fonte_binge(const char *grupo) { assert(recuperarInicial); }
 double video_pos_amostra(Uint64 *ticksDaAmostra) { if (ticksDaAmostra) *ticksDaAmostra = agora; return posicao; }
 int video_tocando(void) { return pronto && !falhou; }
 void vtregenvio_falha(int motivo, int abriu, int erroDecoder, int trocou) { assert(motivo > 0); }

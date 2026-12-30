@@ -4933,7 +4933,7 @@ static void vigiarPartes(void) {
 // manual pick.
 #define TB_REC_PRAZO_MS 12000u
 static void guardarPosicaoFonteFalha(void);
-static struct { int fase, manual, servico; Uint32 desde; double pos; } tbRec;
+static struct { int fase, manual, servico; unsigned pedido; Uint32 desde; double pos; } tbRec;
 static char tbTentados[8][700];
 static int tbTentadosN, tbRecForcarMotivo;
 static int tbRecuperarComecar(int manual, const char *porque) {
@@ -4952,20 +4952,33 @@ static int tbRecuperarComecar(int manual, const char *porque) {
   fflush(stdout);
   guardarPosicaoFonteFalha();
   tbRec.fase = 1; tbRec.manual = manual; tbRec.desde = SDL_GetTicks();
+  tbRec.pedido = atomic_load_explicit(&stalkerGeracao, memory_order_acquire);
   tbRec.pos = fonteFalhaPos > 1.0 ? fonteFalhaPos : -1.0;
   player_voltar_a_esperar();
   return 1;
 }
+static int origemCurtaMudou(void) {
+  return fonteCurtaOrigem >= 0 &&
+         (stream_atual() != fonteCurtaOrigem || stream_lista_geracao() != fonteCurtaLista);
+}
 static void vigiarTbRecuperar(void) {
   char url[4096], motivo[160] = "";
   int r, manual;
-  if (!player_aberto()) {
+  // Um link pode fechar e reabrir o player no mesmo quadro. O titulo novo
+  // nao herda a URL recuperada nem a falha pendente do pedido anterior.
+  if (!player_aberto() || ((tbRec.fase || tbRecForcarMotivo) &&
+      tbRec.pedido != atomic_load_explicit(&stalkerGeracao, memory_order_acquire))) {
     if (tbRec.fase) tbabrir_cancelar();
     tbRec.fase = 0; tbTentadosN = 0; tbRecForcarMotivo = 0;
     return;
   }
   if (!tbRec.fase) return;
   if (player_quer_sair() || player_id_canal()[0]) { tbabrir_cancelar(); tbRec.fase = 0; return; }
+  if (origemCurtaMudou()) {
+    tbabrir_cancelar(); tbRec.fase = 0;
+    recusarTrocaCurta();
+    return;
+  }
   r = tbabrir_resultado(url, sizeof url, motivo, sizeof motivo);
   // 12 s (owner 25/11: the 30 s of burn-in was for TorBox's transcoder; a
   // direct file needs none). Delete + add + the 3.5 s look + one fresh list
@@ -5465,8 +5478,7 @@ static void tentarProximaFonteVOD(void) {
   if (!aposRecuperacao) {
     fonteCurtaOrigem = motivo == 2 && desde <= INICIO_ABRE_COM_DADO_MS ? atual : -1;
     if (fonteCurtaOrigem >= 0) fonteCurtaLista = stream_lista_geracao();
-  } else if (fonteCurtaOrigem >= 0 &&
-             (atual != fonteCurtaOrigem || stream_lista_geracao() != fonteCurtaLista)) {
+  } else if (origemCurtaMudou()) {
     recusarTrocaCurta();
     return;
   }
