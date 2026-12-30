@@ -424,3 +424,8 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 - **Validação física pausada**: TCL estável no adb (servidor em primeiro plano mantido pelo time Claude — NUNCA `adb kill-server` nem subir outro servidor; se cair, avisar em vez de consertar). TCL reservada temporariamente para a sessão SDL2 de fidelidade; T3 retoma #1605/#1569 quando anunciarem "TCL livre". A/B da [#1540](https://github.com/iqui27/nuvio-native-legacy/pull/1540) enfileirado na C9 (thread LG `mcp:897ed00d-ddee-42d5-b325-6597469c4bd7`) — C9 estava em Nuvio `96de3b63` fechado e deve ser restaurada assim ao final.
 - Issues: **24 abertas** (#1287 fechada — implementada pela #1598 validada na TCL). #342 e #1624 entraram na fila com aprovação de Bob; #1393 permanece aberta (parcialmente coberta pela #1600).
 - Backend de produção continua bloqueado sem credencial Cloudflare; nenhuma escrita em D1/Workers. Artefatos de release: kit preparado na #1634, nada publicado até ordem explícita de Bob.
+
+### Vídeos USB #1286 — 2026-12-30
+
+- `devin/1798655000-usb-list`, código `fb985f738` sobre `0265724f4`. Experimento desligado de fábrica. Definir `NUVIO_USB_MEDIA` com a pasta absoluta do volume e pressionar OK em Ajustes › Esta TV › Armazenamento › Lugares › Pendrive. Prévia de até seis títulos, leitura em segundo plano com prazo cooperativo de 500 ms. Voltar restaura o cartão de espaço.
+- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. Descoberta automática, busca e reprodução seguem na #1286.
