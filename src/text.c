@@ -254,6 +254,7 @@ typedef struct {
 
 typedef struct {
   uintptr_t chave;   // identidade do glifo (atlasChave) ou o TTF_Font
+  TTF_Font *fonte;   // quem rasterizou (vive enquanto o atlas viver)
   Uint16 cp;
   unsigned char pagina;
   unsigned char ocupado;
@@ -2900,6 +2901,7 @@ static AtlasGlifo *atlasObterGlifo(TTF_Font *fonte, uintptr_t fp, Uint16 cp, int
   AtlasGlifo *g = &atlasGlifos[livre];
   memset(g, 0, sizeof *g);
   g->chave = fp;
+  g->fonte = fonte;
   g->cp = cp;
   g->adv = (short)adv;
   g->minx = (short)minx;
