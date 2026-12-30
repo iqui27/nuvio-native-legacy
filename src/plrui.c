@@ -10,6 +10,7 @@
 #include "nv_tokens.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static float raioDe(GfxRect r, float px) {
@@ -297,7 +298,7 @@ static float dicas(const char *const *teclas, const char *const *rotulos, int n,
     xx = pass == 0 ? 0.0f : (alinhaDir ? x - tot : x);
     for (i = 0; i < n; i++) {
       TxtLinha k = txt_linha(TXT_G14B, teclas[i], 209, 207, 204, 255);
-      TxtLinha l = txt_linha(TXT_ILHA_APOIO, rotulos[i], 128, 128, 126, 255);
+      TxtLinha l = txt_linha(TXT_ILHA_APOIO, rotulos[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       float kw = (float)k.w + 18.0f;
       if (kw < 34.0f) kw = 34.0f;
       if (pass == 1 && x >= 0.0f) {
@@ -307,7 +308,7 @@ static float dicas(const char *const *teclas, const char *const *rotulos, int n,
                                 (0.30f + 0.45f * ajustes_vidro_opacidade()) * a);
         else gfx_cor(kr, 0.5f, 0.141f, 0.149f, 0.173f, a);
         txt_desenhar_alpha(k, xx + (kw - (float)k.w) * 0.5f, yc - (float)k.h * 0.5f, a);
-        txt_desenhar_alpha(l, xx + kw + 9.0f, yc - (float)l.h * 0.5f, a);
+        txt_desenhar_alpha(l, xx + kw + 9.0f, yc - (float)l.h * 0.5f, a * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)));
       }
       xx += kw + 9.0f + (float)l.w + (i + 1 < n ? 22.0f : 0.0f);
     }
@@ -598,6 +599,22 @@ void plrui_respira(float cx, float cy, float d, Uint32 agora, float a) {
 // Mesmo ponto que respira, numa cor de token (0xRRGGBBAA): o estado "ok" do P6c-D.
 void plrui_respira_cor(float cx, float cy, float d, Uint32 agora, float a, unsigned tok) {
   respiraCor(cx, cy, d, agora, a, GFX_TOK_RGB(tok));
+}
+
+float plrui_apoio(float al) {
+  static int ligado = -1;
+  if (gfx_hdr_ui > 0.999f || gfx_hdr_ui < 0.01f) return al;
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && strstr(e, "apoiohdr")); }
+  // Um pouco alem de 1/fator: o video que passa pelo vidro nao baixa junto com a interface.
+  return ligado ? fmaxf(al, fminf(1.0f, al / powf(gfx_hdr_ui, 1.2f))) : al;
+}
+
+void plrui_sombra_texto(float x, float y, float w, float h, float a) {
+  static int ligado = -1;
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_ON"); ligado = e && strstr(e, "sombratexto"); }
+  if (!ligado || a < 0.01f || w <= 0.0f) return;
+  gfx_sombra_caixa((GfxRect){ x - 16.0f, y - 8.0f, w + 32.0f, h + 16.0f }, 24.0f, 0, 0, 40.0f,
+                   (unsigned)(0.72f * anim_clamp(a, 0, 1) * 255.0f));
 }
 
 void plrui_sep(float x, float yc, float a) {

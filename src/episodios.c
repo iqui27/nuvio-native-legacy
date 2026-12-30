@@ -1075,14 +1075,14 @@ static void menuDesenhar(GfxRect area, float a0) {
     gfx_transformar(hx,m.y+26,vmTituloEscala,0,0);
     txt_bloco(TXT_ILHA_NOME,vmCab,243,242,239,hx,m.y+26,(m.w-68)/vmTituloEscala,28,content,2);
     gfx_sem_transformar();
-    txt_desenhar_alpha(txt_linha(TXT_ILHA_APOIO,vmFoco<0?meta:i18n(meta),243,242,239,255),hx,m.y+86,.5f*content);
+    txt_desenhar_alpha(txt_linha(TXT_ILHA_APOIO,vmFoco<0?meta:i18n(meta),243,242,239,255),hx,m.y+86,plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66))*content);
     for (int i=0;i<vmOpcoes();i++) {
       GfxRect line={m.x+14,m.y+123+i*ctx_menu_passo(),m.w-28,60};
       if (vmAberto && !vmFeito && a>.5f) ponteiro_alvo(line.x,line.y,line.w,line.h,ponteiroVmOpcao,NULL,i,0);
       line.x+=slide;
       ctx_menu_linha(line,vmLin[i].rot,vmLin[i].icone,vmFocoAnim[i],content*(vmFeito?.35f:1),1);
     }
-  } else ctx_menu_desenhar(m, vmCab, i18n(meta), vmFeito ? 0.8f : 0.5f, vmLin, vmOpcoes(), vmFocoAnim,
+  } else ctx_menu_desenhar(m, vmCab, i18n(meta), plrui_apoio(vmFeito ? 0.8f : GFX_TOK_A(NV_C_GLASS_FG_66)), vmLin, vmOpcoes(), vmFocoAnim,
                     vmFeito ? 0.35f : 1.0f, a, vmAberto && !vmFeito ? ponteiroVmOpcao : NULL, NULL);
   if (comentarios.w > 0) {
     if (vmN && vmAcoes[vmN - 1] == VM_COMENT) {

@@ -358,7 +358,7 @@ static void osdnCapitulo(const OsdnGeo *g, float a) {
   float x = NV_VTELA_W - OSDN_MARGEM, max = osdnLargInfo();
   snprintf(num, sizeof num, i18n("Capítulo %d"), k + 1);
   const char *valor = g->cc[k].nome[0] ? capituloNome(g->cc, k, nome, sizeof nome) : num;
-  if (valor != num) osdnTexto(TXT_V2_LN, num, x, OSDN_EP_CY - 38, max, 1, 0.9f * a);
+  if (valor != num) osdnTexto(TXT_V2_LN, num, x, OSDN_EP_CY - 38, max, 1, plrui_apoio(0.9f) * a);
   osdnTexto(TXT_G30B, valor, x, OSDN_EP_CY, max, 1, a);
   if (visivel && ponteiroNoTransporte() && a > 0.3f && !capFoco) {
     float w = fminf(max, fmaxf((float)txt_largura(TXT_G30B, valor), (float)txt_largura(TXT_V2_LN, num)));

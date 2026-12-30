@@ -319,6 +319,8 @@ static void horaAgora(char *h, size_t n, char *fim, size_t nf, int maiuscula) {
 #define D21_ICONE_VAO 12.0f
 #define D21_TXT       TXT_PAPEL_BODY_L
 #define D21_SEP_VAO   15.0f
+// A tinta do "Termina as" e so da hora: mexer nela nao toca no texto dos botoes.
+#define HORA_FIM_A    GFX_TOK_A(NV_C_GLASS_FG_66)
 #define D21_SALA_VAO  10.0f
 static float montar(const PlrIlhaPedido *p, Linha *L, int modoD21) {
   char h[16], fim[RELOGIO_FIM_MAX];
@@ -571,7 +573,7 @@ static void desenharEsquerdaD21(const PlrPilConteudo *c, float xRight, float yc,
               fminf(1.0f, GFX_TOK_A(NV_C_GLASS_DIVIDER) * 1.8f) * a);
       x += D21_SALA_VAO * 2.0f + 1.0f;
     } else if (desenhou) x += 16.0f;
-    txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    txt_desenhar_alpha(lf, x, yc - (float)lf.h * 0.5f, a * plrui_apoio(HORA_FIM_A));
 #ifdef NV_SHOT_HOOKS
     shotFimX = x + (float)lf.w;
     shotTemFim = 1;
@@ -650,7 +652,7 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
     x += 12.0f;
     plrui_sep(x, yc, a);
     x += 1.0f + 12.0f;
-    txt_desenhar_alpha(L->fim, x, yc - (float)L->fim.h * 0.5f + 1.0f, a * GFX_TOK_A(NV_C_GLASS_FG_66));
+    txt_desenhar_alpha(L->fim, x, yc - (float)L->fim.h * 0.5f + 1.0f, a * plrui_apoio(HORA_FIM_A));
     x += (float)L->fim.w;
   }
   if (L->temVel) {
@@ -1200,12 +1202,12 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         }
       }
       if (conteudoVivo && p->direita && k > 0.0f)
-        txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (p->cabFontes ? 1.0f : 140.0f / 255.0f));
+        txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (p->cabFontes ? 1.0f : plrui_apoio(140.0f / 255.0f)));
       else if (conteudoVivo && titulo[0] && k > 0.0f && !(p->insetEsq > 0.0f)) {
         float max = alvoW - L.w - 28.0f - ie - 24.0f - (bordaD - 28.0f);
         if (max > 40.0f) {
           TxtLinha t = txt_linha_corta(TXT_G19M, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, max);
-          txt_desenhar_alpha(t, R.x + ie, yc - (float)t.h * 0.5f + 1.0f, A * k * (200.0f / 255.0f));
+          txt_desenhar_alpha(t, R.x + ie, yc - (float)t.h * 0.5f + 1.0f, A * k * plrui_apoio(200.0f / 255.0f));
         }
       }
       if (!p->semDivisor && !p->tituloP5c && h > CAB_H + 4.0f && dsP == DS_DESLIGADO)

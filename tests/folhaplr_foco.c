@@ -30,6 +30,7 @@ void gfx_cor(GfxRect p, float raio, float r, float g, float b, float a) {
   if (nCor < 2) cor[nCor] = r;
   nCor++;
 }
+float plrui_apoio(float al) { return al; }
 void plrui_foco_claro(GfxRect p, float raio, float a) {
   assert(nLuz < 2); centro[nLuz] = p.x + p.w / 2; luz[nLuz++] = a;
 }
