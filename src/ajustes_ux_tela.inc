@@ -597,6 +597,7 @@ static const Item TELA[] = {
       GRU("Essenciais", "Texto, ficha, datas e elenco.", "aj_text", "dados"),
         OPC(AJ_TMDB_LIGADO),
         OPCA(AJ_TMDB_ARTE),
+        OPCA(AJ_TMDB_POSTER),
         OPCA(AJ_TMDB_BASICO),
         OPCA(AJ_TMDB_FICHA),
         OPCA(AJ_TMDB_DATAS),

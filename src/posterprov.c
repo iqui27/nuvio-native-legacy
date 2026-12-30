@@ -1,9 +1,5 @@
 #include "posterprov.h"
-#if NV_POSTER_TMDB_LOCAL
-#include "ajustes.h"
-#include "descoberta.h"
-#include "tex_cache.h"
-#endif
+#include "perfisessao.h"
 #include "idbase.h"
 #include "rede.h"
 #include <pthread.h>
@@ -549,7 +545,15 @@ int posterprov_addon_vence(const char *origem, const char *orig) {
   return preferirAddon && origem && origem[0] && orig && orig[0] &&
          !strstr(orig, "images.metahub.space/");
 }
-#if NV_POSTER_TMDB_LOCAL
+
+static const char *(*idiomaLocal)(void);
+static int (*pedirLocal)(const char *, float);
+
+void posterprov_hook_tmdb(const char *(*idioma)(void), int (*pedir)(const char *, float)) {
+  idiomaLocal = idioma;
+  pedirLocal = pedir;
+}
+
 // O fio da descoberta escreve so nos candidatos. A URL entregue ao desenho
 // fica numa copia separada, como nos slots do provedor personalizado.
 typedef struct {
@@ -579,8 +583,9 @@ void posterprov_tmdb_guardar(const char *tipo, const char *id, const char *idiom
 
 static const char *cartazLocal(const char *id, const char *tipo, const char *orig) {
   static char desenho[PP_SLOTS][PP_TMDB_MAX];
+  const char *idioma = idiomaLocal();
+  if (!idioma) return orig;
   uint64_t sessao = nv_perfil_sessao_ler();
-  const char *idioma = desc_tmdb_idioma();
   unsigned i = indiceLocal(id, idioma);
   const PosterLocal *p = &locais[i];
   pthread_mutex_lock(&trava);
@@ -590,10 +595,9 @@ static const char *cartazLocal(const char *id, const char *tipo, const char *ori
   pthread_mutex_unlock(&trava);
   if (!achou) return orig;
   int estado = hookEstado(desenho[i]);
-  if (!estado) tex_lookahead_pedir(desenho[i], 342.0f);
+  if (!estado) pedirLocal(desenho[i], 342.0f);
   return estado > 0 ? desenho[i] : orig;
 }
-#endif
 
 const char *posterprov_card_addon(const char *origem, const char *imdb, long tmdb,
                                   const char *tipo, const char *orig) {
@@ -630,11 +634,9 @@ const char *posterprov_card_formato(const char *origem, const char *imdb, long t
   imdb = idDoCartaz(imdb, idBase, sizeof idBase);
   if (posterprov_addon_vence(origem, orig)) return orig;
   if (cfg.prov == PP_DESLIGADO) {
-#if NV_POSTER_TMDB_LOCAL
     if (!landscape && origem && *origem && imdb && tipo && hookEstado &&
-        ajustes_tmdb_arte() && desc_chave_tmdb()[0])
+        idiomaLocal && pedirLocal)
       return cartazLocal(imdb, tipo, orig);
-#endif
     return orig;
   }
   pthread_mutex_lock(&trava);

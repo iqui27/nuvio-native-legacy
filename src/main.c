@@ -76,6 +76,7 @@
 #include "rede.h"
 #include "fio1.h"   // so existe corpo com NV_UM_FIO — ver o gancho perto de nv_ceder_quadro
 #include "tex_cache.h"
+#include "posterprov.h"
 #include "webp.h"
 #include "cachearte.h"
 #include "artehero.h"
@@ -2076,6 +2077,8 @@ int main(int argc, char **argv) {
   artehero_definir_resolvida(arte_fonte_resolvida);
   // Still de episodio com endereco maior que CatEp.thumb.
   desc_definir_arte_longa(arte_longa_apelido);
+  desc_definir_poster_tmdb(ajustes_tmdb_poster, posterprov_tmdb_guardar);
+  posterprov_hook_tmdb(desc_poster_idioma, tex_lookahead_pedir);
   // A arte escolhida a mao (#142): lida do disco na primeira consulta.
   artehero_definir_escolha(arteesc_fundo, arteesc_logo);
   // Fonte "Apple TV" do destaque: a arte-chave que a busca do trailer traz.

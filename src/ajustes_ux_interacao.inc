@@ -137,6 +137,7 @@ static int uxRequisito(int op) {
     case AJ_POSTER_INST: case AJ_POSTER_TOKEN: case AJ_POSTER_EXTRA:
     case AJ_POSTER_CHAVE: case AJ_POSTER_MODELO: case AJ_POSTER_TESTAR:
     case AJ_ADDON_POSTER: return AJ_POSTER_PROV;
+    case AJ_TMDB_POSTER:
     case AJ_ADDON_LOGO: return lig(AJ_TMDB_LIGADO) ? AJ_TMDB_ARTE : AJ_TMDB_LIGADO;
     case AJ_JF_SERVIDOR: case AJ_JF_SAIR:
     case AJ_EM_SERVIDOR: case AJ_EM_SAIR:

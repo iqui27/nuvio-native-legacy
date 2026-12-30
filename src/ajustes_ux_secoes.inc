@@ -204,7 +204,7 @@ static int ajCenaSecao(int op) {
     case AJ_MDB_TOMATES: case AJ_MDB_AUDIENCIA: case AJ_MDB_META: case AJ_MDB_MAL:
     case AJ_MDB_CHAVE:   // a chave abre o bloco Notas: e ela que libera as notas do MDBList
       return AJC_TIT_NOTAS;
-    case AJ_TMDB_LIGADO: case AJ_TMDB_ARTE: case AJ_TMDB_BASICO: case AJ_TMDB_FICHA: case AJ_TMDB_DATAS:
+    case AJ_TMDB_LIGADO: case AJ_TMDB_ARTE: case AJ_TMDB_POSTER: case AJ_TMDB_BASICO: case AJ_TMDB_FICHA: case AJ_TMDB_DATAS:
     case AJ_TMDB_ELENCO: case AJ_TMDB_PROD: case AJ_TMDB_REDES: case AJ_TMDB_EPS: case AJ_TMDB_TRAILERS:
     case AJ_TMDB_MAIS: case AJ_TMDB_COL: case AJ_TMDB_CW: case AJ_DET_META_EXT: case AJ_DET_SO_CINEMETA:
       return AJC_TIT_DADOS;
@@ -601,7 +601,7 @@ static void ajcTitDados(int A) {
     int o = OP[i], f = o == ajc.op;
     float al = mestre && lig(o) ? 1.0f : 0.3f;
     if (i == 1 && ajc.op == AJ_TMDB_CW) { o = AJ_TMDB_CW; f = 1; al = mestre && lig(o) ? 1.0f : 0.3f; }
-    if (i == 5 && (ajc.op == AJ_TMDB_ARTE || ajc.op == AJ_TMDB_BASICO || ajc.op == AJ_TMDB_DATAS || ajc.op == AJ_TMDB_PROD ||
+    if (i == 5 && (ajc.op == AJ_TMDB_ARTE || ajc.op == AJ_TMDB_POSTER || ajc.op == AJ_TMDB_BASICO || ajc.op == AJ_TMDB_DATAS || ajc.op == AJ_TMDB_PROD ||
                    ajc.op == AJ_TMDB_REDES)) { o = ajc.op; f = 1; al = mestre && lig(o) ? 1.0f : 0.3f; }
     CVIDA(bx, by, 180, 146, 18, 1);
     switch (i) {
