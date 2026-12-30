@@ -71,6 +71,12 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 __attribute__((weak)) int idcanal_curto(const char *id, char *dst, size_t n) {
   (void)id; (void)dst; (void)n; return 0;
 }
+// Mesmo motivo: o pais vem de src/ondever.c. Sem ele nao ha pais, e o selo
+// "onde assistir" fica vazio em vez de supor um.
+__attribute__((weak)) void ondever_pais(char *out, unsigned capacity) {
+  if (out && capacity) out[0] = 0;
+}
+#include "ondever.h"
 #include "cwfrente.h"
 #include "servidores.h"
 #include "plex.h"
@@ -816,26 +822,29 @@ static void fotosDoElenco(CatItem *d, const char *imdbSerie, int serie, int mant
 
   // Onde assistir. Os campos provLogo/provNome existiam no CatItem e NUNCA
   // eram preenchidos no caminho dinamico — o selo do streaming ficava vazio em
-  // todo titulo. O TMDB responde por regiao; BR e a do dono.
+  // todo titulo. O TMDB responde por regiao; vale a do pais onde a TV esta.
   snprintf(url, sizeof url, "%s/%s/%ld/watch/providers?api_key=%s",
            TMDB, serie ? "tv" : "movie", idTmdb, chave);
   corpo = rede_baixar(url, 20);
   if (corpo) {
-    const char *br = strstr(corpo, "\"BR\"");
-    if (br) {
-      const char *brObj = strchr(br, '{');
-      const char *brFim = brObj ? js_fim(brObj) : NULL;
-      if (brObj && brFim && brFim > brObj) {
+    char pais[3] = "";
+    ondever_pais(pais, sizeof pais);
+    const char *res = js_valor_raiz_em(corpo, NULL, "results");
+    const char *obj = res && *res == '{' && pais[0]
+                      ? js_valor_raiz_em(res, js_fim(res), pais) : NULL;
+    if (obj && *obj == '{') {
+      const char *objFim = js_fim(obj);
+      if (objFim && objFim > obj) {
         // flatrate = incluido na assinatura; rent = aluguel; buy = compra.
         // Se o titulo nao esta em streaming aqui, o selo fica vazio DE
         // PROPOSITO, em vez de anunciar aluguel como se fosse catalogo.
-        provedorEntre(brObj, brFim, "\"flatrate\"",
+        provedorEntre(obj, objFim, "\"flatrate\"",
                       d->provNome, sizeof d->provNome,
                       d->provLogo, sizeof d->provLogo);
-        provedorEntre(brObj, brFim, "\"rent\"",
+        provedorEntre(obj, objFim, "\"rent\"",
                       d->alugNome, sizeof d->alugNome,
                       d->alugLogo, sizeof d->alugLogo);
-        provedorEntre(brObj, brFim, "\"buy\"",
+        provedorEntre(obj, objFim, "\"buy\"",
                       d->compNome, sizeof d->compNome,
                       d->compLogo, sizeof d->compLogo);
       }
