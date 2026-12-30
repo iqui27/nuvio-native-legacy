@@ -90,6 +90,31 @@ static const char *cartaz(const CatItem *c) {
   return posterprov_card_addon(c->origem, c->imdb, c->tmdb, c->tipo, c->poster);
 }
 
+static void testarCartazSerie(const CatItem *c) {
+  const char *ep = "tt0000301:2:5";
+  int antes = aquecimentos;
+#if NV_POSTER_TMDB_LOCAL
+  posterprov_tmdb_guardar("series", "tt0000301", fakeIdioma, fakePerfilSessao, POSTER_PT);
+#endif
+  estado = 0;
+  assert(posterprov_card_formato(c->origem, ep, 0, "series", c->backdrop, 1) == c->backdrop);
+  assert(aquecimentos == antes);
+  assert(posterprov_card_addon(c->origem, ep, 0, "series", c->poster) == c->poster);
+  assert(aquecimentos == antes + NV_POSTER_TMDB_LOCAL);
+  estado = -1;
+  assert(posterprov_card_formato(c->origem, ep, 0, "series", c->poster, 0) == c->poster);
+  assert(aquecimentos == antes + NV_POSTER_TMDB_LOCAL);
+  estado = 1;
+  const char *esperado = NV_POSTER_TMDB_LOCAL ? POSTER_PT : c->poster;
+  assert(!strcmp(posterprov_card_addon(c->origem, ep, 0, "series", c->poster), esperado));
+  assert(!strcmp(posterprov_card_formato(c->origem, "tt0000301", 0, "series", c->poster, 0), esperado));
+  assert(posterprov_card_formato(c->origem, ep, 0, "series", c->backdrop, 1) == c->backdrop);
+  assert(posterprov_card_addon(c->origem, "tt0000301:extra", 0, "series", c->poster) == c->poster);
+  posterprov_preferir_addon(1);
+  assert(posterprov_card_formato(c->origem, ep, 0, "series", c->poster, 0) == c->poster);
+  posterprov_preferir_addon(0);
+}
+
 static void testarCartaz(const CatItem *c) {
   int pedidos = nPedidos;
   posterprov_hook_estado(estadoPosterTeste);
@@ -126,6 +151,7 @@ static void testarCartaz(const CatItem *c) {
   assert(textoDoTmdb(c->tipo, c->imdb, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo));
   assert(cartaz(c) == c->poster);
   tmdbFilme = anterior;
+  testarCartazSerie(c);
   posterprov_hook_estado(NULL);
   printf("ok  cartaz local=%d, original preservado e sem candidato obsoleto\n", NV_POSTER_TMDB_LOCAL);
 }

@@ -597,13 +597,7 @@ static const char *cartazLocal(const char *id, const char *tipo, const char *ori
 
 const char *posterprov_card_addon(const char *origem, const char *imdb, long tmdb,
                                   const char *tipo, const char *orig) {
-  if (posterprov_addon_vence(origem, orig)) return orig;
-#if NV_POSTER_TMDB_LOCAL
-  if (cfg.prov == PP_DESLIGADO && origem && *origem && imdb && tipo && hookEstado &&
-      ajustes_tmdb_arte() && desc_chave_tmdb()[0])
-    return cartazLocal(imdb, tipo, orig);
-#endif
-  return posterprov_card(imdb, tmdb, tipo, orig);
+  return posterprov_card_formato(origem, imdb, tmdb, tipo, orig, 0);
 }
 
 const char *posterprov_card(const char *imdb, long tmdb, const char *tipo,
@@ -634,7 +628,15 @@ const char *posterprov_card_formato(const char *origem, const char *imdb, long t
   Slot *s;
   const char *r = orig;
   imdb = idDoCartaz(imdb, idBase, sizeof idBase);
-  if (cfg.prov == PP_DESLIGADO || posterprov_addon_vence(origem, orig)) return orig;
+  if (posterprov_addon_vence(origem, orig)) return orig;
+  if (cfg.prov == PP_DESLIGADO) {
+#if NV_POSTER_TMDB_LOCAL
+    if (!landscape && origem && *origem && imdb && tipo && hookEstado &&
+        ajustes_tmdb_arte() && desc_chave_tmdb()[0])
+      return cartazLocal(imdb, tipo, orig);
+#endif
+    return orig;
+  }
   pthread_mutex_lock(&trava);
   if (landscape && !modeloTemShape) { pthread_mutex_unlock(&trava); return orig; }
   if (!montar_formato(&cfg, imdb, tmdb, tipo, landscape, url, sizeof url)) {
