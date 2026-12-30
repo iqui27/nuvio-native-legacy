@@ -2593,36 +2593,20 @@ int fil_repor_ordem(const char (*chaves)[FIL_CHAVE], int n, int local) {
   free(t);
   return mudou;
 }
-int fil_mover(int i, int direcao) {
-  int j, ret = i;
-  pthread_mutex_lock(&trava);
-  if (i >= 0 && i < nLinhas) {
-    int dir = direcao > 0 ? 1 : -1;
-    // LINHA OCULTA E TRANSPARENTE: mover pula por cima dela e troca com a
-    // proxima LIGADA. A regra anterior pulava quem NAO ESTAVA NA HOME
-    // (naHome), e isso quebrou a folha em duas abas: a aba "Na Home" lista as
-    // ligadas, e uma ligada recem-adicionada (ou na fila) ainda tem naHome=0
-    // ate a home remontar — o movimento saltava por cima dela, ou nao
-    // encontrava vizinho nenhum e travava ("clico na fileira e ela trava e
-    // nao mexe, as vezes move so uma"). Na aba, o vizinho visivel e a proxima
-    // ligada; e o que a home tambem entende, porque ela e as primeiras N
-    // ligadas na ordem.
-    j = i + dir;
-    while (j >= 0 && j < nLinhas &&
-           (linhas[j].oculta || linhas[j].ocultaConta || linhas[j].emColecao || linhas[j].semAddon || linhas[j].semDecl)) j += dir;
-    if (j >= 0 && j < nLinhas) {
-      Linha t = linhas[i]; linhas[i] = linhas[j]; linhas[j] = t;
-      // A partir do primeiro movimento a ordem local EXISTE e passa a vencer
-      // a da conta. Antes disso o arquivo so guarda liga/desliga e forma, e a
-      // ordem continua sendo a do app web — que e o certo para quem nunca
-      // mexeu aqui.
-      ordemLocal = 1;
-      gravar();
-      ret = j;
-    }
-  }
-  pthread_mutex_unlock(&trava);
-  return ret;
+static int ligadaParaMover(const Linha *l) {
+  return !l->oculta && !l->ocultaConta && !l->emColecao && !l->semAddon && !l->semDecl;
+}
+
+// O vizinho e a proxima ligada, mesmo se a Home ainda nao a remontou.
+static int moverLinha(int *ordem, int i, int direcao) {
+  int dir = direcao > 0 ? 1 : -1;
+  int j = i + dir;
+  while (j >= 0 && j < nLinhas && !ligadaParaMover(&linhas[ordem[j]])) j += dir;
+  if (j < 0 || j >= nLinhas) return i;
+  int t = ordem[i];
+  ordem[i] = ordem[j];
+  ordem[j] = t;
+  return j;
 }
 
 // O GRUPO de uma linha: o nome do addon que a declarou, ou "" para as fixas do
@@ -2646,11 +2630,11 @@ static const char *grupoDe(int i) {
 
 // Extensao do bloco que contem a linha `i`: anda para tras e para a frente
 // enquanto o addon for o mesmo. Devolve [ini, fim] inclusive.
-static void blocoDe(int i, int *ini, int *fim) {
-  const char *addon = grupoDe(i);
+static void blocoDe(const int *ordem, int i, int *ini, int *fim) {
+  const char *addon = grupoDe(ordem[i]);
   int a = i, b = i;
-  for (; a > 0 && !strcmp(grupoDe(a - 1), addon); a--) {}
-  for (; b < nLinhas - 1 && !strcmp(grupoDe(b + 1), addon); b++) {}
+  for (; a > 0 && !strcmp(grupoDe(ordem[a - 1]), addon); a--) {}
+  for (; b < nLinhas - 1 && !strcmp(grupoDe(ordem[b + 1]), addon); b++) {}
   *ini = a; *fim = b;
 }
 
@@ -2664,61 +2648,143 @@ static void blocoDe(int i, int *ini, int *fim) {
 // vivo pula quantos blocos fantasmas estiverem no caminho ate o proximo vivo;
 // um bloco fantasma troca com o vizinho direto, vivo ou nao — a ordem dele
 // so vale entre os fantasmas.
-int fil_mover_grupo(int i, int direcao) {
-  int ret = i;
+static int moverBloco(int *ordem, int i, int direcao) {
+  int ini, fim, vIni, vFim, vivo = 0;
+  blocoDe(ordem, i, &ini, &fim);
+  for (int q = ini; q <= fim; q++) if (!linhas[ordem[q]].oculta) vivo = 1;
+  int vizinho = direcao > 0 ? fim + 1 : ini - 1;
+  for (;;) {
+    if (vizinho < 0 || vizinho >= nLinhas) return i;
+    blocoDe(ordem, vizinho, &vIni, &vFim);
+    int q = vIni;
+    while (q <= vFim && linhas[ordem[q]].oculta) q++;
+    if (!vivo || q <= vFim) break;
+    vizinho = direcao > 0 ? vFim + 1 : vIni - 1;
+  }
+  int bloco[FIL_MAX], n = fim - ini + 1;
+  int destino = direcao > 0 ? vFim + 1 - n : vIni;
+  memcpy(bloco, ordem + ini, n * sizeof *ordem);
+  if (direcao > 0)
+    memmove(ordem + ini, ordem + fim + 1, (destino - ini) * sizeof *ordem);
+  else
+    memmove(ordem + destino + n, ordem + destino, (ini - destino) * sizeof *ordem);
+  memcpy(ordem + destino, bloco, n * sizeof *ordem);
+  return destino + (i - ini);
+}
+
+// Sob trava. Uma unica gravacao publica a permutacao inteira. Se falhar,
+// os leitores continuam vendo as mesmas linhas e a mesma origem da ordem.
+static int aplicarMovimento(const int *ordem) {
+  static Linha antes[FIL_MAX];
+  int local = ordemLocal;
+  memcpy(antes, linhas, nLinhas * sizeof *linhas);
+  for (int i = 0; i < nLinhas; i++) linhas[i] = antes[ordem[i]];
+  ordemLocal = 1;
+  if (gravar()) return 1;
+  memcpy(linhas, antes, nLinhas * sizeof *linhas);
+  ordemLocal = local;
+  return 0;
+}
+
+static int moverDireto(int i, int direcao, int grupo) {
+  int ordem[FIL_MAX], novo = i;
   pthread_mutex_lock(&trava);
   garantir();
   if (i >= 0 && i < nLinhas) {
-    int ini, fim, vIni, vFim, b, q, meuVivo = 0;
-    blocoDe(i, &ini, &fim);
-    // Mesma regra de fil_mover: bloco "vivo" e bloco com alguma linha LIGADA.
-    for (q = ini; q <= fim; q++) if (!linhas[q].oculta) { meuVivo = 1; break; }
-    if (direcao > 0) {
-      b = fim + 1;
-      if (b >= nLinhas) goto sair;
-      blocoDe(b, &vIni, &vFim);
-      while (meuVivo) {
-        int vivo = 0;
-        for (q = vIni; q <= vFim; q++) if (!linhas[q].oculta) { vivo = 1; break; }
-        if (vivo) break;
-        b = vFim + 1;
-        if (b >= nLinhas) goto sair;
-        blocoDe(b, &vIni, &vFim);
-      }
-      // Rotaciona [eu][o que passou por cima][vizinho] -> [meio][vizinho][eu].
-      { int tamMeu = fim - ini + 1, tamMeio = vFim - fim;
-        static Linha tmp[FIL_MAX];
-        memcpy(tmp, linhas + ini, sizeof(Linha) * (size_t)tamMeu);
-        memmove(linhas + ini, linhas + fim + 1, sizeof(Linha) * (size_t)tamMeio);
-        memcpy(linhas + ini + tamMeio, tmp, sizeof(Linha) * (size_t)tamMeu);
-        ordemLocal = 1; gravar();
-        ret = ini + tamMeio + (i - ini); }
-    } else {
-      b = ini - 1;
-      if (b < 0) goto sair;
-      blocoDe(b, &vIni, &vFim);
-      while (meuVivo) {
-        int vivo = 0;
-        for (q = vIni; q <= vFim; q++) if (!linhas[q].oculta) { vivo = 1; break; }
-        if (vivo) break;
-        b = vIni - 1;
-        if (b < 0) goto sair;
-        blocoDe(b, &vIni, &vFim);
-      }
-      // Rotaciona [vizinho][o que passei por baixo][eu] -> [eu][vizinho][meio].
-      { int tamMeu = fim - ini + 1, tamMeio = ini - vIni;
-        static Linha tmp[FIL_MAX];
-        memcpy(tmp, linhas + ini, sizeof(Linha) * (size_t)tamMeu);
-        memmove(linhas + vIni + tamMeu, linhas + vIni,
-                sizeof(Linha) * (size_t)tamMeio);
-        memcpy(linhas + vIni, tmp, sizeof(Linha) * (size_t)tamMeu);
-        ordemLocal = 1; gravar();
-        ret = vIni + (i - ini); }
+    for (int j = 0; j < nLinhas; j++) ordem[j] = j;
+    novo = grupo ? moverBloco(ordem, i, direcao) : moverLinha(ordem, i, direcao);
+    if (novo != i && !aplicarMovimento(ordem)) novo = i;
+  }
+  pthread_mutex_unlock(&trava);
+  return novo;
+}
+
+int fil_mover(int i, int direcao) { return moverDireto(i, direcao, 0); }
+int fil_mover_grupo(int i, int direcao) { return moverDireto(i, direcao, 1); }
+
+// A folha move indices, nunca os dados compartilhados com a Home. Espelhar
+// a ordem da conta ou registrar um addon pode mudar a lista sem subir revisao.
+static struct {
+  unsigned geracao, revisao;
+  int perfil, n, pos, ordem[FIL_MAX];
+  Linha origem[FIL_MAX];
+} movimento;
+
+static int movimentoValido(void) {
+  if (!movimento.n || movimento.n != nLinhas || movimento.perfil != perfil ||
+      movimento.geracao != passadaGeracao || movimento.revisao != revisao) return 0;
+  for (int i = 0; i < nLinhas; i++) {
+    const Linha *de = &movimento.origem[i], *atual = &linhas[i];
+    if (strcmp(de->chave, atual->chave) || strcmp(de->addon, atual->addon) ||
+        de->oculta != atual->oculta || ligadaParaMover(de) != ligadaParaMover(atual)) return 0;
+  }
+  return 1;
+}
+
+int fil_previa_iniciar(int indice) {
+  pthread_mutex_lock(&trava);
+  garantir();
+  movimento.n = 0;
+  if (indice >= 0 && indice < nLinhas && ligadaParaMover(&linhas[indice])) {
+    movimento.n = nLinhas;
+    movimento.pos = indice;
+    movimento.perfil = perfil;
+    movimento.geracao = passadaGeracao;
+    movimento.revisao = revisao;
+    memcpy(movimento.origem, linhas, nLinhas * sizeof *linhas);
+    for (int i = 0; i < nLinhas; i++) movimento.ordem[i] = i;
+  }
+  int ok = movimento.n > 0;
+  pthread_mutex_unlock(&trava);
+  return ok;
+}
+
+int fil_previa_mover(int direcao, int grupo) {
+  int mudou = 0;
+  pthread_mutex_lock(&trava);
+  if (movimentoValido()) {
+    int pos = movimento.pos;
+    movimento.pos = grupo ? moverBloco(movimento.ordem, pos, direcao)
+                          : moverLinha(movimento.ordem, pos, direcao);
+    mudou = movimento.pos != pos;
+  } else movimento.n = 0;
+  pthread_mutex_unlock(&trava);
+  return mudou;
+}
+
+int fil_previa_lista(int *indices, int *fila) {
+  int n = 0, catalogos = 0;
+  *fila = -1;
+  pthread_mutex_lock(&trava);
+  if (movimentoValido()) {
+    for (int i = 0; i < nLinhas; i++) {
+      int idx = movimento.ordem[i];
+      if (!ligadaParaMover(&linhas[idx])) continue;
+      if (fil_origem_de(linhas[idx].chave) == FIL_ORIGEM_CATALOGO &&
+          catalogos++ >= limite && *fila < 0) *fila = n;
+      indices[n++] = idx;
+    }
+  } else {
+    movimento.n = 0;
+    n = -1;
+  }
+  pthread_mutex_unlock(&trava);
+  return n;
+}
+
+int fil_previa_terminar(int confirmar) {
+  int novo = -1;
+  pthread_mutex_lock(&trava);
+  if (confirmar && movimentoValido()) {
+    for (int i = 0; i < nLinhas; i++) {
+      if (movimento.ordem[i] == i) continue;
+      if (aplicarMovimento(movimento.ordem)) novo = movimento.pos;
+      break;
     }
   }
-sair:
+  movimento.n = 0;
   pthread_mutex_unlock(&trava);
-  return ret;
+  return novo;
 }
 
 // ------------------------------------------------------------------ consulta

@@ -24,7 +24,9 @@ unsigned addons_versao(void) { return 0; }
 int addons_travar_lista(unsigned versao, int perfil) { (void)versao; (void)perfil; return 0; }
 void addons_destravar_lista(void) {}
 
+static int falhaGravar;
 int dados_gravar(const char *nome, const char *conteudo) {
+  if (falhaGravar) return 0;
   char caminho[600];
   FILE *f;
   snprintf(caminho, sizeof caminho, "%s/%s", nvt_dir(), nome);
@@ -92,6 +94,22 @@ int main(void) {
   fil_espelhar_ordem(DA_HOME, NULL, N_HOME);
   conferir("depois de espelhar", DA_HOME, N_HOME);
   puts("ok  Ajustes mostra a mesma ordem da home");
+
+  // A descoberta pode mudar a ordem sem incrementar a revisao.
+  assert(fil_previa_iniciar(2));
+  assert(fil_previa_mover(-1, 0));
+  const char *outra[] = { "continuar", "amigos", "catB", "catA", "catC" };
+  fil_espelhar_ordem(outra, NULL, N_HOME);
+  assert(fil_previa_terminar(1) == -1 && !fil_tem_ordem());
+  conferir("descoberta durante a previa", outra, N_HOME);
+  fil_espelhar_ordem(DA_HOME, NULL, N_HOME);
+  assert(fil_previa_iniciar(2));
+  assert(fil_previa_mover(-1, 0));
+  falhaGravar = 1;
+  assert(fil_previa_terminar(1) == -1 && !fil_tem_ordem());
+  falhaGravar = 0;
+  conferir("falha de gravacao", DA_HOME, N_HOME);
+  puts("ok  previa obsoleta e falha de gravacao preservam a ordem da conta");
 
   // 2. O PRIMEIRO MOVIMENTO MOVE UMA FILEIRA, e nao reembaralha tudo. Sobe
   //    "catA" (indice 2) uma posicao: ele troca com "amigos" e mais nada muda.
