@@ -690,6 +690,8 @@ void stream_farol_fatos(int *fonteDv, int *fonteHdr, int *fonteGBx10,
 // (farolacao_fonte.h). A fonte atual entra sempre; as demais ate `max`-1.
 // Devolve quantas linhas escreveu (0 = sem lista) e a geracao da lista.
 int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao);
+// O botão explícito "Próxima fonte" tem destino na lista manual do Farol?
+int stream_farol_tem_proxima(void);
 // O conserto automático só recebe alternativas que preservam a reprodução.
 int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao);
 // Pede a troca para `indice` SEM guardar preferencia (o Farol conserta, nao

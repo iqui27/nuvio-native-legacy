@@ -6,6 +6,7 @@ extern __attribute__((weak)) int farolacao_fonte_filtro_temporario(FonteFiltroCo
 extern __attribute__((weak)) int farolacao_fonte_filtro_temporario_definir(const FonteFiltroConfig *cfg);
 extern __attribute__((weak)) void farolacao_fonte_encerrar(void);
 extern __attribute__((weak)) void farolacao_fonte_tentada_marcar(unsigned geracao, int indice);
+extern __attribute__((weak)) int farolacao_fonte_tentada(unsigned geracao, int indice);
 extern __attribute__((weak)) int farolacao_fonte_abandonada(unsigned geracao, int indice);
 extern __attribute__((weak)) void farolacao_fonte_elegibilidade(
     const FarolFonteLinha *l, int n, unsigned geracao, FarolFonteElegib *out);
@@ -11979,6 +11980,30 @@ static int ehMkv(const Stream *s) {
          strstr(s->url, ".mkv") || strstr(s->url, ".MKV") ? 1 : 0;
 }
 
+// Sob verTrava. Disponibilidade da ação explícita no cartão de erro e
+// da mesma linha entregue ao executor. Não altera a fila automática.
+static int farolAlternativa(int i) {
+  const Stream *s = &lista[i];
+  return i != atual && !s->urlP2P && (s->url[0] || s->infoHash[0]) &&
+         !foraDoAuto(i) && grupoDe(i) >= 0;
+}
+
+int stream_farol_tem_proxima(void) {
+  int tem = 0;
+  pthread_mutex_lock(&verTrava);
+  // O snapshot manual reserva a última vaga para a atual. Não copiar
+  // nem classificar todas as linhas a cada desenho do cartão.
+  for (int k = 0; lista && k < n && k < FAROL_FONTE_MAX - 1; k++) {
+    int i = ORD(k);
+    if (farolAlternativa(i) && (!farolacao_fonte_tentada || !farolacao_fonte_tentada(listaGeracao, i))) {
+      tem = 1;
+      break;
+    }
+  }
+  pthread_mutex_unlock(&verTrava);
+  return tem;
+}
+
 // Snapshot para as acoes de fonte do Farol: ORD() e a ordem de preferencia da
 // folha; a atual entra sempre (as demais cabem em max-1). `ok` = o automatico
 // poderia tocar a fonte (nada de excluida, fora de cache, aviso, decoder,
@@ -12002,8 +12027,7 @@ static int farolFontes(FarolFonteLinha *dst, int max, unsigned *geracao, int aut
     l->kbps = kbps > 0 ? kbps : 0;
     l->bytes = s->tamanhoBytes;
     l->atual = (unsigned char)ehAtual;
-    l->ok = (unsigned char)(!ehAtual && !s->urlP2P && (s->url[0] || s->infoHash[0]) &&
-                            !foraDoAuto(i) && grupoDe(i) >= 0);
+    l->ok = (unsigned char)farolAlternativa(i);
     // Uma linha inelegível não ocupa o lugar de uma compatível depois do
     // limite do snapshot. O menu manual conserva todas as alternativas.
     if (automatica && !ehAtual && (!l->ok || !trocaAutomaticaElegivel(atual, i))) {

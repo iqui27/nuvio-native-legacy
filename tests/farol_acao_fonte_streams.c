@@ -513,6 +513,34 @@ static void verificar_continuidade(void) {
   }
 }
 
+static void verificar_botao_manual(void) {
+  farolacao_fonte_encerrar();
+  Stream l[] = {
+    mkDireta("2160p DV DTS", "https://cdn.invalid/4k.mkv", 2160, 4000, 1),
+    mkDireta("1080p SDR AAC", "https://cdn.invalid/hd.mkv", 1080, 1200, 0),
+  };
+  stream_definir_lista(l, 2);
+  stream_definir_atual(0);
+  unsigned ger = stream_lista_geracao();
+  int idx = -1;
+  segundosSonda = 0;
+  assert(stream_proxima_vod(0) == -1 && !stream_proxima_sem_perda(0));
+  assert(!farolacao_fonte_executar_auto(FAROL_A_PROXIMA_FONTE));
+  assert(stream_farol_tem_proxima() && stream_farol_tem_proxima());
+  assert(!stream_farol_troca_escolheu(&idx) && !segundosSonda);
+  assert(farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0));
+  assert(stream_farol_troca_escolheu(&idx) && idx == 1);
+  assert(farolacao_fonte_tentada(ger, 1) && !stream_farol_tem_proxima());
+  stream_definir_lista(l, 2);
+  stream_definir_atual(0);
+  assert(stream_farol_tem_proxima());
+  assert(stream_automatico_excluir(1) && !stream_farol_tem_proxima());
+  stream_definir_lista(l, 1);
+  stream_definir_atual(0);
+  assert(!stream_farol_tem_proxima());
+  farolacao_fonte_encerrar();
+}
+
 static void verificar_dados_incompletos(void) {
   farolacao_fonte_encerrar();
   Stream l[] = {
@@ -858,6 +886,7 @@ int main(int argc, char **argv) {
   verificar_auto_multi_debrid_mesmo_torrent();
   verificar_usenet_e_orcamento_da_sonda();
   verificar_continuidade();
+  verificar_botao_manual();
   verificar_dados_incompletos();
   verificar_faixa_desconhecida();
   verificar_reserva_hdr_dv();

@@ -210,6 +210,7 @@ extern __attribute__((weak)) int rede_url_final_tipo(const char *url, int segund
     const char *const *cabecalhos, char *dst, unsigned tam, int *status,
     char *mime, unsigned mimeTam, long *corpo);
 extern __attribute__((weak)) int stream_proxima_vod(int atual);
+extern __attribute__((weak)) int stream_farol_tem_proxima(void);
 #include "tbburn.h"
 #include "tbrelogio.h"
 #include "legmemoria.h"
@@ -1862,8 +1863,11 @@ static _Atomic unsigned erroSondaGer;
 static char erroSondaTexto[192];
 enum { ERRO_BTN_PROXIMA = 0, ERRO_BTN_FAROL, ERRO_BTN_FONTES, ERRO_BTN_SENSE };
 static int erroTemProxima(void) {
-  return !ehCanal() && erroFarolAcao != FAROL_A_PROXIMA_FONTE &&
-         stream_proxima_vod && stream_proxima_vod(stream_atual()) >= 0;
+  if (ehCanal() || erroFarolAcao == FAROL_A_PROXIMA_FONTE) return 0;
+  // O botão chama a ação manual do Farol. O veto de qualidade da troca
+  // automática não pode ocultar uma opção que a pessoa ainda pode pedir.
+  if (farolacao_fonte_executar && stream_farol_tem_proxima) return stream_farol_tem_proxima();
+  return stream_proxima_vod && stream_proxima_vod(stream_atual()) >= 0;
 }
 static int erroBotoesN(void) {
   return (erroTemProxima() ? 1 : 0) + (erroFarolAcao != FAROL_A_NENHUMA ? 1 : 0) + 2;
