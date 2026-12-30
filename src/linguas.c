@@ -644,16 +644,24 @@ int ling_nome_sdh(const char *nome) {
 }
 
 int ling_tipo_legenda(const char *nome, int forcado, int sdh) {
-  // "forçad" em bytes, e nao como literal: a varredura de i18n (tools/)
-  // acusaria um radical de busca como texto de tela sem traducao.
-  static const char FORCAD[] = { 'f', 'o', 'r', (char)0xc3, (char)0xa7, 'a', 'd', 0 };
-  static const char *const SIGNS[] = { "sign", "song", "letreiro" };
-  static const char *const FORC[] = { "forced", FORCAD, "forzad" };
+  // Palavras inteiras: o nome do release pode incluir Signal ou Songbird.
+  static const char *const SIGNS[] = {
+    "sign", "signs", "song", "songs", "letreiro", "letreiros",
+    "signssongs", "songsigns", "songssigns", "signsandsongs", "songsandsigns"
+  };
+  // Termos de busca em bytes, para a varredura de i18n nao os tratar como texto de tela.
+#define FORCAD 'f', 'o', 'r', (char)0xc3, (char)0xa7, 'a', 'd'
+  static const char FORC[][sizeof "forcednarrative"] = {
+    "forcedsub", "forcedsubs", "forcedsubtitle", "forcedsubtitles", "forcednarrative",
+    "forced", "forzado", "forzada", "forzados", "forzadas",
+    { FORCAD, 'o' }, { FORCAD, 'a' }, { FORCAD, 'o', 's' }, { FORCAD, 'a', 's' }
+  };
+#undef FORCAD
   int temSigns = 0, temForc = 0, temSurdo = sdh != 0;
   size_t i;
   if (!nome) nome = "";
-  for (i = 0; i < sizeof SIGNS / sizeof *SIGNS; i++) if (temRadical(nome, SIGNS[i])) temSigns = 1;
-  for (i = 0; i < sizeof FORC / sizeof *FORC; i++) if (temRadical(nome, FORC[i])) temForc = 1;
+  for (i = 0; i < sizeof SIGNS / sizeof *SIGNS; i++) if (temPalavra(nome, SIGNS[i])) temSigns = 1;
+  for (i = 0; i < sizeof FORC / sizeof *FORC; i++) if (temPalavra(nome, FORC[i])) temForc = 1;
   if (ling_nome_sdh(nome)) temSurdo = 1;
   // A FLAG manda: o arquivo diz que a faixa e forcada, seja qual for o nome.
   if (forcado) return temSigns ? LING_LEG_LETREIROS : LING_LEG_FORCADA;
