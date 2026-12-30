@@ -184,6 +184,7 @@ static void simular(int largura, int altura, const char *hdr, int dv, int atmos)
   memset(&v, 0, sizeof v);
   v.largura = largura; v.altura = altura; v.dv = dv; v.atmos = atmos;
   snprintf(v.hdr, sizeof v.hdr, "%s", hdr ? hdr : "");
+  v.aceita = dv || v.hdr[0];   // HDR so conta com video no ar (player_ui_hdr)
   video_simular(&v);
 }
 
