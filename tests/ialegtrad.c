@@ -114,6 +114,53 @@ static void selecionarBase(void) {
   puts("PASS: base por faixa e idioma, sem substituir escolha nem retraduzir a saida");
 }
 
+static void planejarLotes(void) {
+  const char *uma = "1\n00:00:03,000 --> 00:00:04,000\nFirst\n\n";
+  const char *duas = "1\n00:00:03,000 --> 00:00:04,000\nFirst\n\n"
+                     "2\n00:10:00,000 --> 00:10:01,000\nLater\n\n";
+  const char *tres = "1\n00:00:01,000 --> 00:00:02,000\nEarlier\n\n"
+                     "2\n00:00:03,000 --> 00:00:04,000\nFirst\n\n"
+                     "3\n00:10:00,000 --> 00:10:01,000\nLater\n\n";
+  LegendaDocumentoInfo info = {.sessao=12, .identidade="a1", .origem="addon", .idioma="en"};
+  IaLegTradLote lote = {0};
+  IaLegFala falas[IALEG_MAX_FALAS];
+  int indices[IALEG_MAX_FALAS];
+  LegendaDocumento *doc = legenda_documento_criar(uma, &info);
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(ialegtrad_planejar(&lote, 0, falas, indices) == 1);
+  assert(indices[0] == 0 && !strcmp(falas[0].texto, "First"));
+  strcpy(lote.cues[0].texto, "Primeira");
+  lote.traduzido[0] = 1;
+
+  doc = legenda_documento_criar(duas, &info);
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(!ialegtrad_planejar(&lote, 0, falas, indices));
+  assert(!ialegtrad_planejar(&lote, 559, falas, indices));
+  assert(ialegtrad_planejar(&lote, 560, falas, indices) == 1);
+  assert(indices[0] == 1 && !strcmp(falas[0].id, "t1") && !strcmp(falas[0].texto, "Later"));
+
+  doc = legenda_documento_criar(tres, &info);
+  assert(ialegtrad_mesclar(&lote, 7, doc));
+  legenda_documento_liberar(doc);
+  assert(ialegtrad_planejar(&lote, 600, falas, indices) == 1);
+  assert(indices[0] == 2 && !strcmp(falas[0].id, "t2") && !strcmp(falas[0].texto, "Later"));
+  assert(ialegtrad_planejar(&lote, 0, falas, indices) == 1);
+  assert(indices[0] == 0 && !strcmp(falas[0].texto, "Earlier"));
+
+  strcpy(info.identidade, "a2");
+  doc = legenda_documento_criar(tres, &info);
+  assert(!ialegtrad_mesclar(&lote, 7, doc));
+  ialegtrad_liberar_lote(&lote);
+  assert(ialegtrad_mesclar(&lote, 8, doc));
+  legenda_documento_liberar(doc);
+  assert(ialegtrad_planejar(&lote, 0, falas, indices) == 2);
+  assert(indices[1] == 1 && !strcmp(falas[1].texto, "First"));
+  ialegtrad_liberar_lote(&lote);
+  puts("PASS: janela cumulativa sem reenvio, salto, novos indices e troca de faixa");
+}
+
 static void mesclarLotes(void) {
   const char *primeira = "1\n00:00:03,000 --> 00:00:04,000\nHello\n\n";
   const char *duas = "1\n00:00:01,000 --> 00:00:02,000\nHello\n\n"
@@ -163,6 +210,7 @@ static void mesclarLotes(void) {
 }
 
 int main(void) {
+  planejarLotes();
   mesclarLotes();
   selecionarBase();
   montarSrt();
