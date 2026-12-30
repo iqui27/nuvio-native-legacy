@@ -1,10 +1,10 @@
 {
-  "schemaVersion": "2.1.0",
+  "schemaVersion": "2.1.1",
   "meta": {
     "name": "Nuvio 2.1 Multiplataforma — Tokens Canônicos",
     "brand": "Nuvio Legacy",
     "northStar": "Galeria escura para a sala; a arte do usuário é a luz, a interface é vidro, só o foco acende.",
-    "generatedAt": "2026-12-29",
+    "generatedAt": "2026-12-30",
     "baseBranch": "origin/integracao/2.1",
     "baseSha": "2741c9e3f83bcf0ef89b95be8582d216a42ad698",
     "sources": {
@@ -52,6 +52,26 @@
       ],
       "accentPolicy": "$accent (#D93FB5) é apenas fallback padrão; destaque real vem de ajustes_acento / uAcento com contraste >= 4.5:1 (texto) e >= 3.0:1 (anel/indicador).",
       "openPrBoundary": "PR #1547 (Página corrida) altera src/detail.c, src/app.c, src/ajustes.c, src/corrida*.inc e src/idioma_*.h."
+    },
+    "status": "APROVADO E VINCULANTE (12/12 decisoes fechadas pelo Henrique em 2026-12-30)",
+    "ownerApproval": {
+      "approvedBy": "Henrique",
+      "approvedAt": "2026-12-30",
+      "response": "sim para tudo",
+      "decisionsClosed": [
+        "P0-1: A (TOKENS-CANONICOS.json fonte unica + sincronia bidirecional lib<->C + libMd5 no CI)",
+        "P0-2: A (Foco Claro/Discreto sem contorno em todas as TVs + Acetinado OKLCH na Pagina do Titulo + cartaz 1.08-1.10x sem aro; fallback simples Roku 720p)",
+        "P0-3: A (2 alturas oficiais de botao TV: Acao 56 px e Fino 44 px com hit-box 56 px p/ Magic Remote)",
+        "P1-1: A (Limiar unico segurar OK = 700 ms com feedback progressivo desde 180 ms)",
+        "P1-2: A (3 solidos mais claros da lib: glass-solid #1F2127, solid-key #2D2F36, solid-seg #272930)",
+        "P1-3: A (Palco de midia sempre escuro; light-* restrito a chrome nativo claro macOS Aqua e Companion)",
+        "P1-4: A (iOS 27 / Duo & Dobravel Android M2: CTA Acetinado/arte no retrato, branco/Acetinado aberto + layout 2 colunas em Duo aberto e dobravel/tablet)",
+        "P1-5: A (Escada de 5 degraus oficial sob Automatico; UI expoe Automatico/Completo/Leve/Minimo; VIDAA/Roku -> Leve/Solido)",
+        "P2-1: 96 px margem editorial TV padrao (safe area minima 48 px; Home mantem 120 px onde aplicada)",
+        "P2-2: Manter escala tipografica 15 papeis TV + 8 papeis Mobile m-txt-* (atualizar Sketch para espelhar)",
+        "P2-3: Promover src/motion_nuvio.h como tabela canonica unica pos-medicao C9/TCL e aposentar macros antigas",
+        "P2-4: Oficializar 6 temas extras de acento (Champagne..Indigo) + rosto focado em pilula branca + omitir relogio fixo no Desktop + capsula leve no Roku M2"
+      ]
     }
   },
   "color": {
@@ -412,7 +432,8 @@
         "marca": "#E6D3B5FF",
         "hdr": "#C4BAA9FF",
         "luz": "#5A4A30FF",
-        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)"
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
       },
       {
         "id": "ac-salvia",
@@ -424,7 +445,8 @@
         "marca": "#B2D5B8FF",
         "hdr": "#AABBAAFF",
         "luz": "#37563DFF",
-        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)"
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
       },
       {
         "id": "ac-lavanda",
@@ -436,7 +458,8 @@
         "marca": "#C7BBF0FF",
         "hdr": "#B5AEC6FF",
         "luz": "#504472FF",
-        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)"
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
       },
       {
         "id": "ac-vinho",
@@ -448,7 +471,8 @@
         "marca": "#FDB4BCFF",
         "hdr": "#D0ABACFF",
         "luz": "#7A323EFF",
-        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)"
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
       },
       {
         "id": "ac-petroleo",
@@ -460,7 +484,8 @@
         "marca": "#89D9E8FF",
         "hdr": "#96BDC2FF",
         "luz": "#045762FF",
-        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)"
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
       },
       {
         "id": "ac-indigo",
@@ -472,7 +497,8 @@
         "marca": "#BEC6FEFF",
         "hdr": "#B0B4CDFF",
         "luz": "#404488FF",
-        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)"
+        "source": "src/ajustes.c (TEMA_ACENTO[16..21]; pendente em componentes2.lib.pen e nv_tokens.h)",
+        "status": "oficial_aprovado_2026-12-30 (P2-4; sincronizar em componentes2.lib.pen e plataformas)"
       }
     ],
     "dynamicAccentModes": {
@@ -551,12 +577,12 @@
       },
       "glass-solid": {
         "token": "$glass-solid",
-        "rgba": "#15161AFF",
-        "c_hex": "0x15161AFFu",
+        "rgba": "#1F2127FF",
+        "c_hex": "0x1F2127FFu",
         "c_macro": "NV_C_GLASS_SOLID",
-        "source": "pencil-vars.json + nv_tokens.h",
-        "usage": "Superfície sólida de fallback (C: #15161A; lib: #1F2127 — ver DECISOES-ABERTAS)",
-        "libValue": "#1F2127FF"
+        "source": "componentes2.lib.pen (oficial aprovado 2026-12-30, P1-2)",
+        "usage": "Superfície sólida de fallback (aprovado P1-2: #1F2127; migrar nv_tokens.h de #15161A)",
+        "previousCValue": "#15161AFF"
       },
       "glass-island": {
         "token": "$glass-island",
@@ -746,21 +772,21 @@
       },
       "solid-seg": {
         "token": "$solid-seg",
-        "rgba": "#1D1E23FF",
-        "c_hex": "0x1D1E23FFu",
+        "rgba": "#272930FF",
+        "c_hex": "0x272930FFu",
         "c_macro": "NV_C_SOLID_SEG",
-        "source": "pencil-vars.json + nv_tokens.h",
-        "usage": "Equivalente sólido de $glass-seg (C: #1D1E23; lib: #272930)",
-        "libValue": "#272930FF"
+        "source": "componentes2.lib.pen (oficial aprovado 2026-12-30, P1-2)",
+        "usage": "Equivalente sólido de $glass-seg (aprovado P1-2: #272930; migrar nv_tokens.h de #1D1E23)",
+        "previousCValue": "#1D1E23FF"
       },
       "solid-key": {
         "token": "$solid-key",
-        "rgba": "#202127FF",
-        "c_hex": "0x202127FFu",
+        "rgba": "#2D2F36FF",
+        "c_hex": "0x2D2F36FFu",
         "c_macro": "NV_C_SOLID_KEY",
-        "source": "pencil-vars.json + nv_tokens.h",
-        "usage": "Equivalente sólido de $glass-key (C: #202127; lib: #2D2F36)",
-        "libValue": "#2D2F36FF"
+        "source": "componentes2.lib.pen (oficial aprovado 2026-12-30, P1-2)",
+        "usage": "Equivalente sólido de $glass-key (aprovado P1-2: #2D2F36; migrar nv_tokens.h de #202127)",
+        "previousCValue": "#202127FF"
       },
       "solid-chip": {
         "token": "$solid-chip",
@@ -1401,6 +1427,14 @@
         "#4D88FCA2",
         "#3B66FC00"
       ]
+    },
+    "lightModePolicy": {
+      "decision": "P1-3 A (aprovado 2026-12-30)",
+      "mediaStage": "sempre escuro (#09060D / #080809) em todas as plataformas",
+      "lightTokensScope": [
+        "chrome nativo claro do sistema (sidebar macOS Aqua)",
+        "telas auxiliares do Companion web/mobile em modo claro"
+      ]
     }
   },
   "typography": {
@@ -1584,7 +1618,13 @@
         "mobileLibToken": "$m-txt-min-*",
         "usage": "Piso absoluto em TV 10-foot (selos, badges, kickers)"
       }
-    ]
+    ],
+    "scalePolicy": {
+      "decision": "P2-2 (aprovado 2026-12-30)",
+      "tvRoles": 15,
+      "mobileRoles": 8,
+      "sketchSync": "atualizar estilos InterDisplay do Sketch para espelhar TOKENS-CANONICOS.json"
+    }
   },
   "radius": {
     "unit": "px @ 1080p (1:1 pt em tvOS 1080p; proporcional em Desktop/Mobile/720p)",
@@ -1685,14 +1725,15 @@
         "usage": "Margem segura mínima 10-foot em 1080p"
       }
     },
-    "screenMarginsNote": {
-      "tvSafeMinPx": 48,
+    "screenMargins": {
+      "decision": "P2-1 (aprovado 2026-12-30)",
+      "tvSafeAreaMinPx": 48,
+      "tvEditorialMarginStandardPx": 96,
+      "homeExistingContentPadPx": 120,
       "layoutHLegacyHigPx": {
         "x": 80,
         "y": 60
-      },
-      "homeContentPadPx": 120,
-      "padraoProposta26DecPx": 96
+      }
     }
   },
   "materialsAndElevation": {
@@ -1859,7 +1900,19 @@
         "1 Completo",
         "2 Leve",
         "3 Mínimo (manual-only)"
-      ]
+      ],
+      "officialPolicy": {
+        "decision": "P1-5 A (aprovado 2026-12-30)",
+        "userFacingOptions": [
+          "Automático",
+          "Completo",
+          "Leve",
+          "Mínimo"
+        ],
+        "automaticInternalLadder": "5 degraus (0..4) de src/gpunivel.h",
+        "resolution720p": "independente e manual-only",
+        "lowGpuTargets": "VIDAA e Roku mapeiam diretamente para Leve / Sólido sem blur em tempo real"
+      }
     }
   },
   "focusAndInteraction": {
@@ -1896,7 +1949,8 @@
           "NV_FOCUS_SCALE",
           "NV_FOCUS_RING_W"
         ],
-        "note": "Vigente em D02 e adotado no M1 de tvOS/Roku; em conflito com 'sem contorno' de FOCO.md/Fluxo 04/08 — ver DECISOES-ABERTAS.md"
+        "note": "Vigente em D02 e adotado no M1 de tvOS/Roku; em conflito com 'sem contorno' de FOCO.md/Fluxo 04/08 — ver DECISOES-ABERTAS.md",
+        "status": "substituido_em_2026-12-30 (P0-2 A; migrar tvOS e Roku no M2)"
       },
       "desktopHover": {
         "cardScale": 1.025,
@@ -1905,20 +1959,48 @@
         "keyboardFocus": "anel fino de acento distinto do destino ativo"
       }
     },
-    "buttonHeightsUnderAlignment": {
-      "acao26DecPx": 56,
-      "fino26DecPx": 44,
-      "magicRemoteHitTargetMinPx": 56,
-      "glassButton08DecPx": 60,
-      "legacyBotoesHPrimaryPx": 72,
-      "legacyBotoesHSecondaryPx": 56
-    },
     "holdOkThresholdMs": {
-      "tokenCMacro": "NV_HOLD_OK_MS",
-      "tokenValue": 520,
-      "runtimeLayoutHCValue": 700,
-      "dockMotionD208Value": 450,
-      "needsDecision": true
+      "decision": "P1-1 A (aprovado 2026-12-30)",
+      "canonicalMs": 700,
+      "progressiveFeedbackStartMs": 180,
+      "cMacroTarget": "NV_HOLD_OK_MS == NV_HOLD_MS == 700",
+      "legacyValuesToUpdate": {
+        "nvTokensHOldMs": 520,
+        "dockD208OldMs": 450
+      },
+      "needsDecision": false
+    },
+    "canonicalPolicy": {
+      "decision": "P0-2 A + P0-3 A + P1-1 A + P2-4 (aprovado 2026-12-30)",
+      "tvDefaultStyle": "claro",
+      "tvAlternateStyle": "discreto",
+      "coloredContour": "proibido (substitui D02 anel 3 px nas TVs, incluindo tvOS M2, VIDAA e Roku FHD)",
+      "titlePageActionButtons": "material Acetinado OKLCH (src/acetinado.h) na cor do título/perfil",
+      "posterFocus": {
+        "scaleRange": [
+          1.08,
+          1.1
+        ],
+        "contour": "none",
+        "dimSiblings": true
+      },
+      "personFocus": {
+        "style": "pilula_branca_unificada",
+        "scale": 1.15
+      },
+      "ajustesFocusShadow": "suprimida (decisao A2)",
+      "roku720pFallback": "placa clara ou borda simples sem sombra cara"
+    },
+    "buttonHeights": {
+      "decision": "P0-3 A (aprovado 2026-12-30)",
+      "acaoPx": 56,
+      "finoPx": 44,
+      "magicRemoteMinHitTargetPx": 56,
+      "legacyToMigrate": {
+        "botoesHPrimaryPx": 72,
+        "designMd08DecPx": 60,
+        "fluxo10RoomPx": 64
+      }
     }
   },
   "motion": {
@@ -2082,6 +2164,11 @@
       "p95Max": 16.7,
       "p99Max": 33.3,
       "hardCap": 50.0
+    },
+    "promotionPolicy": {
+      "decision": "P2-3 (aprovado 2026-12-30)",
+      "canonicalEngine": "src/motion_nuvio.h (15/16 curvas com amortecimento z)",
+      "rolloutGate": "promover como tabela única gerada de TOKENS-CANONICOS.json após medição p95<=16.7ms na C9 e na TCL; aposentar NV_MOTION_GLIDE_W e NV_MOTION_FOCUS_K"
     }
   },
   "platforms": {
@@ -2117,7 +2204,8 @@
         ],
         "material": "DWM Mica/SystemBackdrop (Win11) + GL glass/NV_C_SOLID_INFO (Win10)",
         "sidebarW": 336,
-        "toolbarH": 84
+        "toolbarH": 84,
+        "clockIslandPolicy": "P2-4: omitir cápsula fixa de relógio (SO já exibe relógio); manter apenas toasts/avisos discretos"
       },
       "macos_desktop": {
         "guard": "__APPLE__ + NV_DESKTOP_UI",
@@ -2136,7 +2224,8 @@
           "iconCol": 24,
           "label": 15,
           "rowH": 35
-        }
+        },
+        "clockIslandPolicy": "P2-4: omitir cápsula fixa de relógio (SO já exibe relógio); manter apenas toasts/avisos discretos"
       },
       "ios_21": {
         "guard": "NV_IOS + NV_TOUCH_UI",
@@ -2155,14 +2244,16 @@
           ],
           "duoFoldX": 475.5
         },
-        "material": "UIKit Liquid Glass (UITabBarController vertical/compacta) + GL canvas com safe-area insets"
+        "material": "UIKit Liquid Glass (UITabBarController vertical/compacta) + GL canvas com safe-area insets",
+        "detailCtaAndFoldablePolicy": "P1-4 A: retrato CTA Acetinado/cor da arte; Duo aberto CTA branco #F4F5F7 ou Acetinado + layout 2 colunas (arte à esquerda, Fontes/folha à direita)"
       },
       "android_mobile": {
         "guard": "NV_ANDROID + NV_TOUCH_UI (modo Mobile=1)",
         "viewports": "lado curto virtual 1080, retrato e paisagem (FULL_USER; player SENSOR_LANDSCAPE)",
         "touchTargetMinDp": 48,
         "barReserveDp": 72,
-        "material": "GL backdrop-only (Completo) / $solid-* (Leve) + WindowInsets edge-to-edge"
+        "material": "GL backdrop-only (Completo) / $solid-* (Leve) + WindowInsets edge-to-edge",
+        "foldableM2Policy": "P1-4 A: adotar layout 2 colunas (estilo Duo) em dobrável aberto e tablet paisagem no M2"
       },
       "tvos": {
         "guard": "NV_TVOS (alvo SwiftUI independente em tvos/)",
@@ -2172,7 +2263,8 @@
         ],
         "safeAreaPt": 48,
         "material": "Liquid Glass tvOS 26+ / material escuro; Reduzir Transparência -> NV_C_GLASS_SOLID",
-        "input": "Siri Remote via Focus Engine (1 foco por vez)"
+        "input": "Siri Remote via Focus Engine (1 foco por vez)",
+        "focusM2Policy": "P0-2 A: migrar do anel D02 do M1 para Claro/Discreto sem contorno no M2"
       },
       "vidaa": {
         "guard": "__EMSCRIPTEN__ (tools/vidaa-*)",
@@ -2188,7 +2280,8 @@
           "1920x1080 (FHD)"
         ],
         "material": "Superfícies $solid-* translúcidas (#0E0F12E6 / #15161A), zero blur em tempo real",
-        "input": "D-pad + OK + Back, restauração de foco obrigatória"
+        "input": "D-pad + OK + Back, restauração de foco obrigatória",
+        "islandM2Policy": "P2-4: incluir cápsula leve de aviso no canto superior direito no M2; foco P0-2 A (fallback simples em 720p)"
       }
     }
   },
