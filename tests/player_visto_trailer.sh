@@ -46,4 +46,8 @@ for source in src/*.c src/dts/*.c; do
 done
 cc "${flags[@]}" -DNV_SHOT_HOOKS "${sources[@]}" "${1:-tests/player_visto_trailer.c}" "$dir/video.o" "$dir/trakt.o" "$dir/visto.o" "$dir/ajustes.o" "$dir/descoberta.o" "$dir/player.o" "$dir/rede.o" \
   -o "$dir/test" "${libs[@]}"
+if [ $# = 0 ]; then
+  mkdir "$dir/token"
+  NUVIO_DADOS="$dir/token" "$dir/test" token
+fi
 "$dir/test"
