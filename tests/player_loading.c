@@ -23,6 +23,7 @@ static int n, blur, logo, fills, arte, logoFills, veus, aneis, brancos;
 static float fill, arcoInicio;
 static int dolby, linhasDv, marcasDv;
 static float marcaY, linhaY;
+float plrui_apoio(float al) { return al; }
 int dvtela_visivel(void) { return dolby; }
 int dvtela_variante(void) { return DVT_VAR_CINEMA; }
 void dvtela_abertura_marca(int canto, float x, float topo, float a) {

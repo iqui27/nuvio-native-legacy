@@ -605,7 +605,8 @@ float plrui_apoio(float al) {
   static int ligado = -1;
   if (gfx_hdr_ui > 0.999f || gfx_hdr_ui < 0.01f) return al;
   if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && strstr(e, "apoiohdr")); }
-  return ligado ? fmaxf(al, fminf(1.0f, al / gfx_hdr_ui)) : al;
+  // Um pouco alem de 1/fator: o video que passa pelo vidro nao baixa junto com a interface.
+  return ligado ? fmaxf(al, fminf(1.0f, al / powf(gfx_hdr_ui, 1.2f))) : al;
 }
 
 void plrui_sep(float x, float yc, float a) {
