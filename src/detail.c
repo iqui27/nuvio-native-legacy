@@ -4326,12 +4326,27 @@ static int filmeMinTotal(void) {
   partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
   return minutosDe(dur);
 }
+// Um restante igual ou maior que a duracao pode vir de outra versao
+// do filme. Nesse caso a capa e a fita usam o percentual do mesmo ponto.
+static double filmePosSeg(double durSeg, int restanteMin, int pct) {
+  if (restanteMin > 0 && restanteMin * 60.0 < durSeg)
+    return durSeg - restanteMin * 60.0;
+  return durSeg * pct / 100.0;
+}
+static int filmeVistoMin(int total, int restanteMin, int pct) {
+  return (int)(filmePosSeg(total * 60.0, restanteMin, pct) / 60.0 + 0.5);
+}
 static int heroSpecRestanteMin(void) {
   const CatItem *ci = cat_item(idx);
   int pct = heroSpecRetomadaPct(NULL, NULL), min = 0;
   if (!ci || pct <= 0) return 0;
   // restanteMin e do ponto do catalogo; na reassistida o ponto e outro.
   if (!rewatch_ativa(ci->imdb)) min = ci->restanteMin;
+  if (!ehSerie()) {
+    int total = filmeMinTotal();
+    if (total > 0) return total - filmeVistoMin(total, min, pct);
+    return min > 0 ? min : 0;
+  }
   if (min <= 0) {
     char ano[32], dur[64];
     partirMeta(fichaDe(idx), ano, sizeof ano, dur, sizeof dur);
