@@ -430,7 +430,7 @@ static void iniciarMotor(void) {
 
 static int trocandoTitulo, ultimoPedidoTitulo, tituloConfirmado;
 static struct {
-  int pedido, seq;
+  int pedido, seq, cancelada;
   unsigned geracao;
   Uint32 inicio;
   char sala[sizeof salaId], alvo[64], autor[JSP_ID];
@@ -482,7 +482,7 @@ static void zerar(void) {
   juntosui_convites_limpar();
   fase = JF_OCIOSO;
   temMotor = salaFalhou = 0;
-  trocandoTitulo = 0;
+  trocandoTitulo = troca.cancelada = 0;
   repetirSalaEm = 0;
   salaId[0] = codigo[0] = bilhete[0] = tituloSala[0] = urlCelular[0] = bilheteCelular[0] = 0;
   compAlvoCelId[0] = compAlvoCelNome[0] = compAlvoSalaId[0] = compConfirmadoNome[0] = 0;
@@ -1127,6 +1127,11 @@ static void eventos(void) {
       case JSV_EPISODIO: {
         if (strcmp(e.txt, motor.sala.ep)) continue; // outro retrato ja substituiu este
         tituloConfirmado = 0;
+        // O primeiro retrato apos reconectar pode omitir o pedido da transicao.
+        if (troca.cancelada) {
+          troca.cancelada = 0;
+          if (!strcmp(troca.alvo, e.txt)) continue;
+        }
         if ((e.n || troca.pedido) && !strcmp(e.quem, motor.eu)) {
           // Cancelamento, timeout e respostas de outra tentativa nao reabrem a sala.
           if (!troca.pedido || e.n != troca.pedido) {
@@ -1135,8 +1140,7 @@ static void eventos(void) {
           }
           if (!podeTrocarTitulo() || troca.geracao != gen || strcmp(troca.sala, salaId) ||
               strcmp(troca.autor, motor.eu) || strcmp(troca.alvo, e.txt) ||
-              (long long)motor.sala.seq != (long long)troca.seq + 1 || motor.sala.rel.estado != JSE_LOBBY ||
-              motor.sala.autoMs || strcmp(motor.sala.op, "proximo")) {
+              (long long)e.seqTroca != (long long)troca.seq + 1) {
             falharTroca("recusado");
             continue;
           }
@@ -1531,6 +1535,7 @@ int juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, c
     juntosui_erro("rede");
     return 0;
   }
+  troca.cancelada = 0;
   troca.inicio = agoraPasso;
   troca.geracao = gen;
   troca.seq = motor.sala.seq;
@@ -1543,7 +1548,10 @@ int juntos_escolher_titulo(const char *imdb, int t, int e, const char *titulo, c
 }
 
 void juntos_trocar_titulo(void) { trocandoTitulo = 1; }
-void juntos_desistir_titulo(void) { trocandoTitulo = troca.pedido = 0; }
+void juntos_desistir_titulo(void) {
+  if (troca.pedido) troca.cancelada = 1;
+  trocandoTitulo = troca.pedido = 0;
+}
 int juntos_trocando_titulo(void) { return trocandoTitulo && juntos_ativo(); }
 int juntos_confirmar_titulo(const char *imdb, int t, int e, const char *titulo, const char *poster) {
   if (!juntos_trocando_titulo()) return 0;

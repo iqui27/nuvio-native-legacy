@@ -178,10 +178,37 @@ static void testarTroca(void) {
   id = juntos_confirmar_titulo("tt3", 0, 0, "", "");
   assert(id);
   snprintf(msg, sizeof msg, formato, id, 4, 3);
+  int errosAntes = roomErrors;
   jsm_receber(&motor, msg, now);
+  jsm_receber(&motor, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":5,"
+    "\"rel\":{\"ep\":\"tt3\",\"estado\":\"lobby\",\"autor\":\"guest\",\"op\":\"seek\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", now);
   eventos();
   assert(juntos_titulo_confirmado() == id && !juntos_trocando_titulo());
   assert(abrirPedido && !strcmp(abrirImdb, "tt3") && lobby == antes + 1);
+  assert(roomErrors == errosAntes && motor.sala.seq == 5);
+  abrirPedido = 0;
+  id = juntos_escolher_titulo("tt6", 0, 0, "", "");
+  assert(id);
+  snprintf(msg, sizeof msg, formato, id, 6, 6);
+  jsm_receber(&motor, msg, now);
+  jsm_receber(&motor, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":7,"
+    "\"rel\":{\"ep\":\"tt7\",\"estado\":\"lobby\",\"autor\":\"guest\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", now);
+  eventos();
+  assert(!juntos_titulo_confirmado() && !troca.pedido && lobby == antes + 2);
+  assert(abrirPedido && !strcmp(abrirImdb, "tt7"));
+  abrirPedido = 0;
+  juntos_trocar_titulo();
+  assert(juntos_confirmar_titulo("tt8", 0, 0, "", ""));
+  juntos_desistir_titulo();
+  jsm_caiu(&motor);
+  jsm_conectou(&motor, now);
+  jsm_receber(&motor, "{\"t\":\"sala\",\"trocaManual\":1,\"seq\":8,"
+    "\"rel\":{\"ep\":\"tt8\",\"estado\":\"lobby\",\"autor\":\"host\",\"op\":\"proximo\"},"
+    "\"membros\":[{\"id\":\"host\",\"anf\":true,\"on\":true}]}", now);
+  eventos();
+  assert(!juntos_titulo_confirmado() && !abrirPedido && lobby == antes + 2);
   assert(roomErrors > erros);
   abrirPedido = 0;
   assert(juntos_escolher_titulo("tt5", 0, 0, "", ""));
