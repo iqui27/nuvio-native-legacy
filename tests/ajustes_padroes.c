@@ -581,7 +581,9 @@ int main(void) {
   assert(!ajustes_cw_retomar_auto_definir(2));
   // A linha exposta em Ajustes e so o espelho da preferencia real. V_LIGA:
   // 0 = Ligado; ela nasce Desligada porque o padrao continua perguntando.
-  assert(AJ_CW_RETOMAR_AUTO == AJ_LIVETV_TURBO + 1 && AJ_N == AJ_CW_RETOMAR_AUTO + 1);
+  // Append-only: depois do ultimo ajuste ja publicado, sem exigir ser o ultimo
+  // para sempre — outra PR independente pode acrescentar a proxima opcao.
+  assert(AJ_CW_RETOMAR_AUTO > AJ_LIVETV_TURBO && AJ_N > AJ_CW_RETOMAR_AUTO);
   assert(!strcmp(CHAVE[AJ_CW_RETOMAR_AUTO], "-cwRetomarAuto"));
   assert(somenteDesteAparelho(AJ_CW_RETOMAR_AUTO));
   assert(!dePerfil(AJ_CW_RETOMAR_AUTO));   // opt-in deste aparelho, atravessando perfis
