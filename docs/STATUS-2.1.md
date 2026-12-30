@@ -407,7 +407,7 @@ Antes de encerrar qualquer sessão, preencher aqui ou na PR correspondente:
 
 Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija este arquivo.
 
-## Estado verificado em 2026-12-30 21:30 UTC
+## Estado verificado em 2026-12-30 21:29 UTC
 
 - Branch `cursor/recomeco-arquivo-partes-d67b`, correção `2fa6ff52e` sobre `origin/integracao/2.1` `58480108d`. P2 restante do recomeço: sem registro local nem percentual de catálogo, o ponto só do arquivo de partes (4800 s) era regravado baixo na saída, e `arquivoAntigoSoltar` podia apagá-lo. `recomecoGuardaArquivo` agora segura esse ponto enquanto a posição do arquivo ainda está abaixo dele. `tests/player_recomeco_progresso.sh` falhou antes (`pontoArquivo("tt90004808")` após saída aos 40 s) e passou depois, inclusive Start over confirmado, outra fonte e `player_do_inicio` legado. Portable local `PASS=36 WARN=0 SKIP=0 FAIL=0`. Sem merge, sem deploy, sem validação física.
 
