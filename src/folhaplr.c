@@ -25,7 +25,7 @@ int ftv_tinta(float f) {
 }
 static float forcaFoco(float f, float forca) {
   float piso = discreto() ? .82f : .74f;
-  return anim_mistura(forca, fmaxf(forca, piso), anim_clamp(f, 0, 1));
+  return plrui_apoio(anim_mistura(forca, fmaxf(forca, piso), anim_clamp(f, 0, 1)));
 }
 void ftv_linha(GfxRect r, float raioPx, float f, float a) {
   if (f > 0.01f && !discreto()) plrui_foco_claro(r, raioPx, a * anim_clamp(f, 0, 1));

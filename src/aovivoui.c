@@ -486,7 +486,7 @@ static void desenharReguaAoVivo(const AoVivoOsd *o, float a) {
             GFX_TOK_RGB(NV_C_FLOW00_PROGRESS_TRACK),
             GFX_TOK_A(NV_C_FLOW00_PROGRESS_TRACK) * a);
     txt_desenhar_alpha(sg, rx + rw - (float)sg.w, labelY,
-                       GFX_TOK_A(NV_C_GLASS_FG_66) * a);
+                       plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)) * a);
     return;
   }
 
@@ -499,7 +499,7 @@ static void desenharReguaAoVivo(const AoVivoOsd *o, float a) {
     tr = txt_linha_bruta(txt_papel_vod(17, 500), rng, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
     rightLimitX = rx + rw - (float)tr.w;
     txt_desenhar_alpha(tr, rightLimitX, labelY + 2.0f,
-                       GFX_TOK_A(NV_C_GLASS_FG_88) * a); }
+                       plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)) * a); }
 
   // 2) Trilho unico: fundo, trecho atrasado (cur..vivo) em $glass-fg-45 e assistido em $glass-fg
   gfx_cor((GfxRect){ rx, barY, rw, barH }, 0.5f,
@@ -697,7 +697,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
              i18n("A seguir"), hp, e->proxTit);
     lp = txt_linha_corta_bruta(txt_papel_vod(18, 500), proxBuf, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1180.0f);
     txt_desenhar_alpha(lp, AV_OSD_X, AV_OSD_Y + 120.0f,
-                       GFX_TOK_A(NV_C_GLASS_FG_88) * a);
+                       plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)) * a);
   }
 
   // --- REGUA (96, 890, 1728, 24) --------------------------------------------

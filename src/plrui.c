@@ -10,6 +10,7 @@
 #include "nv_tokens.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static float raioDe(GfxRect r, float px) {
@@ -598,6 +599,13 @@ void plrui_respira(float cx, float cy, float d, Uint32 agora, float a) {
 // Mesmo ponto que respira, numa cor de token (0xRRGGBBAA): o estado "ok" do P6c-D.
 void plrui_respira_cor(float cx, float cy, float d, Uint32 agora, float a, unsigned tok) {
   respiraCor(cx, cy, d, agora, a, GFX_TOK_RGB(tok));
+}
+
+float plrui_apoio(float al) {
+  static int ligado = -1;
+  if (gfx_hdr_ui > 0.999f || gfx_hdr_ui < 0.01f) return al;
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && strstr(e, "apoiohdr")); }
+  return ligado ? fmaxf(al, fminf(1.0f, al / gfx_hdr_ui)) : al;
 }
 
 void plrui_sep(float x, float yc, float a) {

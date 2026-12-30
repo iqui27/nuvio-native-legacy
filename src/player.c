@@ -11450,7 +11450,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
   y += CAR_LOGO_H;
   if (linhaEp[0] && ae > 0.01f) {
     TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY, linhaEp, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, w);
-    txt_desenhar_alpha(l, x, y + 32.0f - (float)l.h * 0.5f, ae * GFX_TOK_A(NV_C_GLASS_FG_88));
+    txt_desenhar_alpha(l, x, y + 32.0f - (float)l.h * 0.5f, ae * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)));
   }
   if (linhaEp[0]) y += ABR_EP_H * t;
   // O ESSENCIAL, nos dois estados: o ponto que respira e o estado.
@@ -11472,8 +11472,8 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
     TxtLinha lf = { 0 };
     if (fd[0]) {
       lf = txt_linha(TXT_PAPEL_BODY, fd, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-      txt_desenhar_alpha(lf, x + w - (float)lf.w, yc - (float)lf.h * 0.5f, ae * GFX_TOK_A(NV_C_GLASS_FG_66));
-      txt_desenhar_alpha(lf, x + w - (float)lf.w, cy + (ABR_CHIP_H - (float)lf.h) * 0.5f, ac * GFX_TOK_A(NV_C_GLASS_FG_66));
+      txt_desenhar_alpha(lf, x + w - (float)lf.w, yc - (float)lf.h * 0.5f, ae * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)));
+      txt_desenhar_alpha(lf, x + w - (float)lf.w, cy + (ABR_CHIP_H - (float)lf.h) * 0.5f, ac * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)));
     }
     for (int i = 0; i < net; i++) {
       TxtLinha l = txt_linha(TXT_PAPEL_CAPTION_STRONG, et[i], GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
@@ -11481,7 +11481,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
       if (c.x + c.w > x + w - (float)lf.w * (1.0f - t) - 12.0f * (1.0f - t)) break;
       gfx_cor(c, 0.5f, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
       gfx_anel(c, 0.5f, 1.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER), GFX_TOK_A(NV_C_GLASS_DIVIDER) * a);
-      txt_desenhar_alpha(l, c.x + 12.0f, c.y + (c.h - (float)l.h) * 0.5f, a * GFX_TOK_A(NV_C_GLASS_FG_88));
+      txt_desenhar_alpha(l, c.x + 12.0f, c.y + (c.h - (float)l.h) * 0.5f, a * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)));
       cx += c.w + 10.0f;
     } }
 
@@ -11494,7 +11494,7 @@ static void corpoCarregando(GfxRect r, float a, void *u) {
       float cx = x + (float)(i % 2) * cw, cy = yy + (float)(i / 2) * ABR_CEL_PASSO;
       TxtLinha rl = txt_linha(TXT_PAPEL_CAPTION, i18n(C[i].rot), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       TxtLinha vl = txt_linha_corta(TXT_PAPEL_BODY_L_STRONG, C[i].val, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw - 24.0f);
-      txt_desenhar_alpha(rl, cx, cy + 31.0f - (float)rl.h * 0.5f, ae * GFX_TOK_A(NV_C_GLASS_FG_66));
+      txt_desenhar_alpha(rl, cx, cy + 31.0f - (float)rl.h * 0.5f, ae * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)));
       txt_desenhar_alpha(vl, cx, cy + 56.0f - (float)vl.h * 0.5f, ae);
     }
     yy += 157.0f;
@@ -11753,7 +11753,7 @@ static void corpoErro(GfxRect r, float a, void *u) {
   }
   y += txt_bloco_corta(TXT_PAPEL_BODY, dica, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w,
                        PERGUNTA_W1WJJ_BODY_LEAD,
-                       a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+                       a * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)), 3);
   y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
 #ifdef NV_TOUCH_UI
   if (telefoneui_ativo()) {
@@ -11845,7 +11845,7 @@ static void corpoRetomar(GfxRect r, float a, void *u) {
   perguntaCabecalhoW1WJJ(r, "Retomar de onde parou?", a, &y);
   y += txt_bloco_corta(TXT_PAPEL_BODY, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w,
                        PERGUNTA_W1WJJ_BODY_LEAD,
-                       a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+                       a * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)), 3);
   y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
   for (int i = 0; i < 2; i++) {
     GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
@@ -11893,7 +11893,7 @@ static void corpoContrib(GfxRect r, float a, void *u) {
   perguntaCabecalhoW1WJJ(r, "Enviar este marcador?", a, &y);
   y += txt_bloco_corta(TXT_PAPEL_BODY, msg, GFX_TOK_BYTES(NV_C_GLASS_FG), x, y, w,
                        PERGUNTA_W1WJJ_BODY_LEAD,
-                       a * GFX_TOK_A(NV_C_GLASS_FG_66), 3);
+                       a * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)), 3);
   y += PERGUNTA_W1WJJ_GAP + PERGUNTA_W1WJJ_ACTION_PAD;
   for (int i = 0; i < 2; i++) {
     GfxRect b = { x + (float)i * (bw + gap), y, bw, PERGUNTA_W1WJJ_BUTTON_H };
@@ -12240,7 +12240,7 @@ static void desenharCinema(Uint32 agora, const CatItem *c, int furou) {
   { float da = abrecine_demora_alfa(&cine, agora);
     if (da > 0.004f) {
       TxtLinha l = txt_linha(TXT_PAPEL_BODY, i18n("Só mais um instante…"), GFX_TOK_BYTES(NV_C_GLASS_FG_88), 255);
-      txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y - 1.0f, GFX_TOK_A(NV_C_GLASS_FG_88) * v * da);
+      txt_desenhar_alpha(l, canto ? tx : cx - l.w * 0.5f, y - 1.0f, plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)) * v * da);
       y += 34.0f;
     } }
 }
@@ -12636,7 +12636,7 @@ void player_desenhar(Uint32 agora) {
         arteCarregando((NV_TELA_W - (float)DVT_CARTAO_W) * 0.5f, yLogo, (float)DVT_CARTAO_W, da, 1);
         if (linhaEp[0]) {
           TxtLinha l = txt_linha_corta(TXT_PAPEL_BODY_L, linhaEp, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, (float)DVT_CARTAO_W);
-          txt_desenhar_alpha(l, (NV_TELA_W - (float)l.w) * 0.5f, 292.5f - (float)l.h * 0.5f, da * GFX_TOK_A(NV_C_GLASS_FG_88));
+          txt_desenhar_alpha(l, (NV_TELA_W - (float)l.w) * 0.5f, 292.5f - (float)l.h * 0.5f, da * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_88)));
         }
       }
     } }
@@ -14072,7 +14072,7 @@ static void opcoesDesenhar(Uint32 agora) {
         char secBuf[128];
         TxtLinha ls = txt_linha(TXT_PAPEL_CAPTION, opcoesSecTitulo(OP_DEFS[id].sec, secBuf, sizeof secBuf),
                                 GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
-        txt_desenhar_alpha(ls, rx + 16, y + secY[i] + 14, ac * GFX_TOK_A(NV_C_GLASS_FG_66));
+        txt_desenhar_alpha(ls, rx + 16, y + secY[i] + 14, ac * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)));
       }
 
       GfxRect rowR = { rx, y + rowY[i], rw, rh };
@@ -14143,7 +14143,7 @@ static void opcoesDesenhar(Uint32 agora) {
           float totH = (float)l0.h + 4.0f + (float)lsub.h;
           float ty = rowR.y + (rh - totH) * 0.5f;
           plrTextoMorfa(l0, l1, f, tx, ty + (float)l0.h * 0.5f, kr, kg, kb, itemA);
-          txt_desenhar_tom(lsub, tx, ty + (float)l0.h + 4.0f, dr, dg, db, itemA * anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_66), 1, f));
+          txt_desenhar_tom(lsub, tx, ty + (float)l0.h + 4.0f, dr, dg, db, itemA * anim_mistura(plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)), 1, f));
         } else {
           plrTextoMorfa(l0, l1, f, tx, rowR.y + rh * 0.5f, kr, kg, kb, itemA);
         }
@@ -14491,7 +14491,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
         if (m[0]) {
           TxtLinha lm = txt_linha_corta(TXT_PAPEL_CAPTION, m, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, cw * 0.68f);
           yBase -= lm.h;
-          txt_desenhar_alpha(lm, cx, yBase, ac * GFX_TOK_A(NV_C_GLASS_FG_66));
+          txt_desenhar_alpha(lm, cx, yBase, ac * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)));
           yBase -= 9.0f;
         }
       }
@@ -14627,7 +14627,7 @@ static void desenharOsdCorpo(Uint32 agora, float a, float ac, const CatItem *c) 
         TxtLinha l2 = txt_linha(transporteCurto ? TXT_G22M : TXT_PAPEL_BODY, t2, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
         TxtLinha l1 = txt_linha(TXT_PAPEL_BODY_L, t1, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
         float xr = cx + cw - (float)l2.w, y = cyTempo - (float)l1.h * 0.5f;
-        txt_desenhar_alpha(l2, xr, y + l1.h - l2.h, a * showRegularTime * GFX_TOK_A(NV_C_GLASS_FG_66));
+        txt_desenhar_alpha(l2, xr, y + l1.h - l2.h, a * showRegularTime * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66)));
         txt_desenhar_alpha(l1, xr - 6.0f - (float)l1.w, y, a * showRegularTime);
 #ifdef NV_TPK
         if (vooAtivo && !scrubbing) plrui_anel(xr - 6.0f - l1.w - 24.0f, cyTempo, 24.0f, 0, agora, a * showRegularTime);
