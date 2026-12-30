@@ -14,9 +14,42 @@ CAMPOS = (
     "ensaio", "estado", "espera_ms", "player_ms", "apresentacao_ms", "sequencia_ms",
     "preparo", "video", "tamanho", "fps", "hdr", "audio", "idioma", "canais", "hz",
     "duracao_ms", "faixas_audio", "faixas_legenda", "retomada_pct", "cargas", "dialogos",
-    "segunda_ms", "intervalo_ms",
+    "segunda_ms", "intervalo_ms", "pronto_ms", "audio_estimado_ms", "audio_callback_ms",
+    "saida_audio", "buffer_adotado_ms", "estado_audio",
 )
 FORMATO = CAMPOS[CAMPOS.index("video"):CAMPOS.index("cargas")]
+HDR = r"(?:none|HDR10\+?|HLG|DolbyVision|SDR|HDR|unknown)"
+IDIOMA = r"(?:[a-zA-Z]{2,3}(?:[-_][a-zA-Z]{4})?(?:[-_](?:[a-zA-Z]{2}|[0-9]{3}))?|null)"
+SAIDAS = {"pcm", "codificado", "offload", "tunneling", "offload+tunneling", "desconhecida"}
+
+
+def campo(linha, chave, padrao):
+    valores = re.findall(r"(?:^|\s)" + chave + r"=(\S*)", linha)
+    if len(valores) == 1 and re.fullmatch(padrao, valores[0]):
+        return valores[0]
+    return ""
+
+
+def sessao(linha):
+    return campo(linha, "sessao", r"[0-9]{1,10}")
+
+
+def saida_audio(linha):
+    # AudioFormat do AudioTrack de saída. O MIME de entrada não determina a saída.
+    encoding = campo(linha, "encoding", r"[0-9]{1,3}")
+    offload = campo(linha, "offload", "true|false")
+    tunel = campo(linha, "tunneling", "true|false")
+    if not (encoding and offload and tunel):
+        return "desconhecida"
+    if offload == "true":
+        return "offload+tunneling" if tunel == "true" else "offload"
+    if tunel == "true":
+        return "tunneling"
+    if int(encoding) in (2, 3, 4, 21, 22):
+        return "pcm"
+    if 5 <= int(encoding) <= 20 or 23 <= int(encoding) <= 32:
+        return "codificado"
+    return "desconhecida"
 
 
 def categorias(linha):
@@ -30,9 +63,17 @@ def categorias(linha):
         if m:
             return f"key {m[1]} eventTime={m[2]}"
     elif "onRenderedFirstFrame renderer=video" in linha:
-        m = re.search(r"\bhdr=(\w+)", linha)
-        if m:
-            return "quadro hdr=" + m[1]
+        hdr = campo(linha, "hdr", HDR)
+        if hdr:
+            chave = sessao(linha)
+            return "quadro hdr=" + hdr + (" sessao=" + chave if chave else "")
+    elif "[audio]" in linha and "AudioTrack " in linha:
+        chave = sessao(linha) or "?"
+        if re.search(r"AudioTrack avancando(?:\s|$)", linha):
+            inicio = campo(linha, "inicioMs", r"[0-9]{13}") or "invalido"
+            return f"atrack sessao={chave} inicio_ms={inicio}"
+        if "AudioTrack encoding=" in linha:
+            return f"atrack sessao={chave} saida={saida_audio(linha)}"
     elif "[play-qoe]" in linha:
         m = re.search(r"\bevento=(pedido|carga|dialogos_ativos|pergunta|dialogo_duracao)(?=\s|$)", linha)
         if m:
@@ -42,15 +83,17 @@ def categorias(linha):
         if m:
             return "fps video=" + m[1] + "fps"
     elif "onPlaybackStateChanged state=" in linha:
+        estado = campo(linha, "state", r"[1-4]")
         m = re.search(r"\bvideo\((video/[a-zA-Z0-9._-]+)\)", linha)
-        if m:
-            return "state video(" + m[1] + ")"
+        if estado or m:
+            return "state" + (" st=" + estado if estado else "") + (f" video({m[1]})" if m else "")
     elif "selecionada grupoIndice=" in linha:
-        m = re.search(r"\bidioma=([a-zA-Z0-9_-]+) mime=(audio/[a-zA-Z0-9._-]+) canais=(\d+) hz=(\d+)", linha)
+        m = re.search(r"\bidioma=" + IDIOMA + r" mime=audio/[a-zA-Z0-9._-]+ canais=\d+ hz=\d+", linha)
         if m:
             return "audio " + m[0]
     elif "[preparo] adotado" in linha:
-        return "prebuffer adotado"
+        buffer = campo(linha, "buffer_ms", r"[0-9]{1,9}")
+        return "prebuffer adotado" + (" buffer_ms=" + buffer if buffer else "")
     elif "[video] android evento 1 (" in linha:
         m = re.search(r"evento 1 \((\d+),", linha)
         if m:
@@ -129,6 +172,69 @@ def valor(bloco, padrao):
     return next(iter(opcoes), "")
 
 
+def epoca_ms(linha):
+    instante = linha.partition(" ")[0]
+    if not re.fullmatch(r"[0-9]{10}\.[0-9]{1,9}", instante):
+        return None
+    return Decimal(instante) * 1000
+
+
+def medir_audio(resultado, linhas, quadro, ok, fim):
+    """Falhas exclusivas de AudioTrack não invalidam a medição do vídeo."""
+    eventos = [l for l in linhas if " atrack " in l]
+    if not eventos:
+        return "sem_sinal"
+    alvo = sessao(quadro)
+    if not alvo or any(not sessao(l) for l in eventos):
+        return "sem_sessao"
+    mesmos = [l for l in eventos if sessao(l) == alvo]
+    if not mesmos:
+        return "outra_sessao"
+    configs = [l for l in mesmos if " saida=" in l]
+    avancos = [l for l in mesmos if " inicio_ms=" in l]
+    if len(configs) > 1 or len(configs) + len(avancos) != len(mesmos):
+        return "configuracao_ambigua"
+    if len(avancos) > 1:
+        return "avanco_ambiguo"
+    if ok is None or fim is None or any(
+            (t := epoca_ms(l)) is None or not ok <= t <= fim for l in mesmos):
+        return "relogio_invalido"
+    via = campo(configs[0], "saida", r"[a-z+]+") if configs else "desconhecida"
+    if via not in SAIDAS:
+        return "configuracao_invalida"
+    if not avancos:
+        resultado["saida_audio"] = via if via != "desconhecida" else ""
+        return "sem_avanco"
+    callback = epoca_ms(avancos[0])
+    inicio = campo(avancos[0], "inicio_ms", r"[0-9]{13}")
+    if (not inicio or not ok <= int(inicio) <= callback or
+            (configs and epoca_ms(configs[0]) > callback)):
+        return "relogio_invalido"
+    resultado.update(audio_estimado_ms=float(round(int(inicio) - ok, 1)),
+                     audio_callback_ms=float(round(callback - ok, 1)),
+                     saida_audio=via if via != "desconhecida" else "")
+    return "ok"
+
+
+def medir_marcos(resultado, linhas, clique, quadro):
+    # Os eventos do logcat e inicioMs usam epoch. eventTime e SurfaceFlinger
+    # são monotônicos e ficam no cálculo de vídeo, com a validação já feita.
+    ok = epoca_ms(clique)
+    fim = epoca_ms(next((l for l in linhas if " key BACK " in l), linhas[-1]))
+    pronto = next((l for l in linhas if re.search(r" state (?:st|state)=3(?: |$)", l)), None)
+    if pronto and ok is not None and fim is not None:
+        instante = epoca_ms(pronto)
+        if instante is not None and ok <= instante <= fim:
+            resultado["pronto_ms"] = float(round(instante - ok, 1))
+    adotados = [l for l in linhas if " prebuffer adotado" in l]
+    if len(adotados) == 1 and ok is not None and fim is not None:
+        buffer = campo(adotados[0], "buffer_ms", r"[0-9]{1,9}")
+        instante = epoca_ms(adotados[0])
+        if buffer and instante is not None and ok <= instante <= fim:
+            resultado["buffer_adotado_ms"] = int(buffer)
+    resultado["estado_audio"] = medir_audio(resultado, linhas, quadro, ok, fim)
+
+
 def amostra(nome, linhas, dados, espera):
     resultado = dict.fromkeys(CAMPOS, "")
     resultado["ensaio"] = nome
@@ -171,12 +277,15 @@ def amostra(nome, linhas, dados, espera):
             raise ValueError("relogios_divergentes")
         resultado.update(player_ms=aviso, apresentacao_ms=imagem, sequencia_ms=sequencia, fps=fps,
                          segunda_ms=segunda, intervalo_ms=intervalo)
-        for campo, padrao in (
+        medir_marcos(resultado, linhas, cliques[0], callback)
+        # As primeiras coletas registravam loadMs e sessao antes do HDR.
+        # Aceitar o campo em qualquer posição só no único evento de quadro.
+        resultado["hdr"] = campo(callback, "hdr", HDR)
+        for chave, padrao in (
             ("video", r"\bvideo\((video/[\w.-]+)\)"),
             ("tamanho", r" size ([1-9]\d*,\s*[1-9]\d*)"),
-            ("hdr", r"\bhdr=([\w-]+)"),
             ("audio", r"\bmime=(audio/[\w.-]+)"),
-            ("idioma", r"\bidioma=([a-zA-Z0-9_-]+)"),
+            ("idioma", r"\bidioma=(" + IDIOMA + r")(?=\s|$)"),
             ("canais", r"\bcanais=(\d+)"),
             ("hz", r"\bhz=(\d+)"),
             ("duracao_ms", r" duration ([1-9]\d*)"),
@@ -184,7 +293,7 @@ def amostra(nome, linhas, dados, espera):
             ("faixas_legenda", r" tracks \d+ (\d+)"),
             ("retomada_pct", r" app tocando em .*?retomada (\d+)%"),
         ):
-            resultado[campo] = valor(bloco, padrao)
+            resultado[chave] = valor(bloco, padrao)
         resultado["tamanho"] = re.sub(r",\s*", "x", resultado["tamanho"])
         resultado["estado"] = ("sem_sequencia" if sequencia == "" else
                                "dados_incompletos" if any(resultado[c] == "" for c in FORMATO)
