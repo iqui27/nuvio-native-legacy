@@ -61,6 +61,8 @@ int  video_retomada_inicial_estado(void);
 // before Start. Same estado (0 waiting, 1 applied, -1 the seek after ready).
 int  video_tocar_retomada(const char *url, double segundos, double pct);
 int  video_retomada_inicial_estado(void);
+// O alvo da abertura ainda pode estar em Ready. Start não confirma imagem.
+int  video_tpk_retomada_aguarda_start(void);
 #endif
 #if defined(NV_WEBOS) || defined(NV_DESKTOP_MPV)
 // mpv uses a per-file start time and shares this position check.
