@@ -5183,6 +5183,10 @@ int stream_grupo_sem_perda(int i, int forte) {
   if (i < 0 || i >= n || automaticaExcluida(i) || ehInformativa(&lista[i])) return 0;
   gi = grupoDe(i);
   if (gi < 0) return 0;
+  // Uma URL que falhou na lista anterior não pode esconder outra do
+  // mesmo grupo. Como em falhaCandidatas, a marca de um hash não diz
+  // qual serviço falhou e não impede tentar outro debrid.
+  if (!lista[i].infoHash[0] && fontesmortas_idade(&lista[i]) >= 0) return 0;
   a = automaticoCom(1);
   if (a < 0 || a == i) return 1;
   if (lgMp4Primeiro() && lista[i].altura == lista[a].altura &&

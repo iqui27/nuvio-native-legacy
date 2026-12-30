@@ -92,9 +92,11 @@ int naovideo_mime(const char *m, const char *u, long b) { (void)m; (void)u; (voi
 int naovideo_nome(const char *a, const char *b, int h, long t) {
   (void)a; (void)b; (void)h; (void)t; return 0;
 }
+#ifndef NV_TEST_PREF_REAL
 long fontesmortas_idade(const Stream *s) {
   return bloquearManual && strstr(s->url, "/manual.mp4") ? 0 : -1;
 }
+#endif
 AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
 int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
   (void)id; (void)direto; (void)debrid; (void)p2p; return 1;
@@ -129,10 +131,12 @@ int debrid_cache_lote(int q, const char (*h)[48], int n, signed char *r, unsigne
 }
 #endif
 static int memoriaNextConsultas;
+#ifndef NV_TEST_PREF_REAL
 int fontepref_escolher_lista_next(const char *id, const Stream *s, int n,
                                   int (*pode)(int,int,void *), void *ctx) {
   (void)id;(void)s;(void)n;(void)pode;(void)ctx;memoriaNextConsultas++;return -1;
 }
+#endif
 int ajustes_fonte_primeira(void) { return prioridadeTeste == 3 || primeiraTeste; }
 int ajustes_fonte_ordem_uso(void) { return ordemUsoTeste; }
 int ajustes_dolby_vision(void) { return 0; }
