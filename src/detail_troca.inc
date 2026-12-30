@@ -244,9 +244,11 @@ static inline BtAntes bt_fundo(GfxRect r, float raio, float sel, float f, int mo
   float g = r.w > r.h * 1.3f ? MOVF_BOTAO : MOVF_CIRCULO, s, k = anim_clamp(f, 0.0f, 1.0f);
   { float cap = modo & BT_LARGA ? r.w * 0.02f : r.h >= 50.0f ? 10.0f : 6.0f;   // o largo cresce 5 px (ou 3, no fino) de cada lado: o vao da linha fica
     if (g * r.w - r.w > cap) g = 1.0f + cap / r.w; }
-  s = anim_politica_reduzida ? 1.0f : 1.0f + (g - 1.0f) * m->x;
+  s = anim_politica_reduzida || movfoco_calmo ? 1.0f : 1.0f + (g - 1.0f) * m->x;
   if (m->alvo && !anim_politica_reduzida) s *= 1.0f - (1.0f - MOVF_TOQUE) * bt_toque;
-  if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
+  // botao parado (movfoco_calmo): so o OK afunda; nada de salto nem de subida
+  if (movfoco_calmo) { if (fabsf(s - 1.0f) > 0.0005f) gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0.0f, 0.0f); }
+  else if (fabsf(s - 1.0f) > 0.0005f || m->alvo) bt_pose(r, m, s, k);
   if (a <= 0.002f) return ant;
   if (k < 0.996f) {
     static const float FUMO[3] = { 0.02f, 0.024f, 0.03f };   // escurece a arte sob o vidro

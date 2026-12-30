@@ -1,0 +1,74 @@
+#ifndef NV_USB_MEDIA_H
+#define NV_USB_MEDIA_H
+
+// Scanner/indexador de midia USB, sem rede e sem interface. A camada de
+// descoberta/UI decide quando rodar e o que fazer com o indice; aqui so ha a
+// leitura limitada de uma arvore local e a extracao conservadora do nome.
+//
+// Privacidade: nenhum caminho ou titulo sai desta estrutura por si so, nada e
+// registrado em log e nenhum arquivo e aberto para ler conteudo — apenas
+// lstat/readdir. Links simbolicos nunca sao seguidos.
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define USBMEDIA_CAMINHO 1024
+#define USBMEDIA_TITULO 160
+#define USBMEDIA_CHAVE 192
+#define USBMEDIA_EXT 8
+
+typedef struct {
+  char titulo[USBMEDIA_TITULO];  // texto de apresentacao recuperado do nome
+  char chave[USBMEDIA_CHAVE];    // letras ASCII em minuscula, pontuacao colapsada em espacos
+  int ano;                       // 0 quando o nome nao diz
+  int temporada;                 // 0 = filme ou numeracao absoluta/desconhecida
+  int episodio;                  // 0 = filme/titulo inteiro
+} UsbMediaNome;
+
+typedef struct {
+  char caminho[USBMEDIA_CAMINHO]; // caminho absoluto ou relativo conforme a raiz recebida
+  UsbMediaNome nome;
+  uint64_t bytes;
+  int64_t mtime;
+  char ext[USBMEDIA_EXT];        // minuscula, sem ponto ("mkv")
+} UsbMediaItem;
+
+enum {
+  USBMEDIA_TRUNC_CAPACIDADE = 1,
+  USBMEDIA_TRUNC_PROFUNDIDADE = 2,
+  USBMEDIA_TRUNC_ENTRADAS = 4,
+  USBMEDIA_TRUNC_PRAZO = 8,
+  USBMEDIA_TRUNC_CAMINHO = 16
+};
+
+typedef struct {
+  UsbMediaItem *itens;
+  size_t capacidade;
+  size_t n;
+  size_t diretorios;
+  size_t arquivos;
+  size_t videos;
+  size_t ignorados;
+  int truncado;                 // bits USBMEDIA_TRUNC_*
+} UsbMediaIndex;
+
+void usbmedia_index_iniciar(UsbMediaIndex *idx, UsbMediaItem *itens, size_t capacidade);
+
+// Interpreta um nome de arquivo (preferencialmente basename, sem extensao ou
+// com ela). `pasta` e opcional e serve de fallback para nomes genericos
+// ("video.mkv", "cd1.mkv") quando ela propria traz ano ou episodio — fallback
+// fraco demais viraria o nome da biblioteca ou do disco. Devolve 1 quando
+// sobrou um titulo utilizavel.
+int usbmedia_nome_parse(const char *arquivo, const char *pasta, UsbMediaNome *out);
+
+// 1 quando a extensao e de um container de video conhecido, sem inferir codec.
+int usbmedia_video_ext(const char *nome);
+
+// Percorre `raiz` sem seguir links. Devolve 1 quando a raiz foi lida; 0 quando
+// ela nao existe, nao e pasta/video ou nao pode ser aberta. Um retorno 1 pode
+// ser parcial: confira `truncado`. `prazoMs` 0 desliga o teto de tempo. O
+// resultado e ordenado por caminho para facilitar fixture e consumo incremental.
+// A chamada e sincrona: a integracao futura deve roda-la fora do fio da UI.
+int usbmedia_varrer(const char *raiz, UsbMediaIndex *idx, unsigned prazoMs);
+
+#endif

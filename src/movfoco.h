@@ -3,8 +3,7 @@
 // PROTOTIPO, para o dono comparar no aparelho: `movfoco_ligado` alterna com a
 // tecla M (app.c). Desligado, todo desenho sai como antes.
 //
-//   - o botao em foco cresce com um repique curto e sobe 2,5 px;
-//   - ele chega do lado de onde veio a seta, e os vizinhos abrem espaco;
+//   - o botao em foco acende parado; o icone e o brilho se mexem (movfoco_calmo);
 //   - OK apertado afunda o botao; soltar devolve com repique;
 //   - seta alem da ponta: o botao cede e volta.
 //
@@ -18,6 +17,11 @@
 #include "gfx.h"
 
 __attribute__((weak)) int movfoco_ligado = 1;
+// O BOTAO PARADO e o padrao (dono, 29/12: "o foco legal e o da hero da home"):
+// o corpo nao cresce, nao sobe, nao salta 9 px nem empurra os vizinhos; quem se
+// mexe e o de dentro (icone, brilho) e a cor. Rostos e emojis ainda crescem,
+// porque so o tamanho diz qual esta em foco. 0 volta ao foco anterior.
+__attribute__((weak)) int movfoco_calmo = 1;
 
 #define MOVF_N        24
 #define MOVF_FOCO_W   22.0f
@@ -52,7 +56,7 @@ static inline void movfoco_passo(MovFoco *m, int foco, int apertado, float dt) {
   int i;
   if (!m->nasceu) { memset(m, 0, sizeof *m); m->foco = -1; m->nasceu = 1; }
   if (foco != m->foco) {
-    if (foco >= 0 && m->foco >= 0 && !anim_politica_reduzida) {
+    if (foco >= 0 && m->foco >= 0 && !anim_politica_reduzida && !movfoco_calmo) {
       m->lado = foco > m->foco ? -MOVF_LADO_PX : MOVF_LADO_PX;
       m->ladoV = 0.0f;
     }
@@ -60,8 +64,9 @@ static inline void movfoco_passo(MovFoco *m, int foco, int apertado, float dt) {
     if (foco >= 0 && foco < MOVF_N) { m->idade[foco] = 0.0f; m->kv[foco] += 9.0f; }
   }
   for (i = 0; i < MOVF_N; i++)
-    m->x[i] = mov_mola_assenta(&m->v[i], m->x[i], i == foco ? 1.0f : 0.0f, dt, MOVF_FOCO_W,
-                               i == foco ? MOVF_FOCO_Z : MOVF_SAI_Z);
+    m->x[i] = mov_mola_assenta(&m->v[i], m->x[i], i == foco ? 1.0f : 0.0f, dt,
+                               movfoco_calmo ? (i == foco ? 24.0f : 30.0f) : MOVF_FOCO_W,
+                               i == foco && !movfoco_calmo ? MOVF_FOCO_Z : MOVF_SAI_Z);
   for (i = 0; i < MOVF_N; i++) {
     m->idade[i] += dt;
     m->k[i] = mov_mola_assenta(&m->kv[i], m->k[i], 0.0f, dt, 20.0f, 0.42f);
@@ -83,9 +88,9 @@ static inline MovPose movfoco_pose_faixa(const MovFoco *m, int i, float escala, 
   if (!movfoco_ligado || !m->nasceu || i < 0 || i >= MOVF_N) return p;
   p.s = 1.0f;
   if (!anim_politica_reduzida) {
-    p.s = 1.0f + (escala - 1.0f) * m->x[i];
-    p.dy = -MOVF_SOBE_PX * m->x[i];
-    for (j = ini < 0 ? 0 : ini; j <= fim && j < MOVF_N; j++) if (j != i) p.dx += (i > j ? MOVF_VIZ_PX : -MOVF_VIZ_PX) * m->x[j];
+    p.s = movfoco_calmo && escala <= MOVF_CIRCULO ? 1.0f : 1.0f + (escala - 1.0f) * m->x[i];
+    p.dy = movfoco_calmo ? 0.0f : -MOVF_SOBE_PX * m->x[i];
+    if (!movfoco_calmo) for (j = ini < 0 ? 0 : ini; j <= fim && j < MOVF_N; j++) if (j != i) p.dx += (i > j ? MOVF_VIZ_PX : -MOVF_VIZ_PX) * m->x[j];
     if (i == m->foco) {
       p.dx += m->lado;
       p.s *= 1.0f - (1.0f - MOVF_TOQUE) * m->toque;

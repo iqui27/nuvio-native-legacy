@@ -186,7 +186,7 @@ static PlrRecuperacao player_recuperacao_automatica(void) {
 static void player_recuperacao_restaurar(PlrRecuperacao estado) { esperaTV = estado; }
 static double fonteFalhaPos, videoAmostra = 42.0, posAberta;
 static int fonteVODAutomatica, folhaParaTocar, aguardandoFonte;
-static int playerAberto = 1;
+static int playerAberto = 1, playerMini, falhaVODOrientada;
 static FarolRegra regra;
 static FarolVeredito veredito = { .regra = &regra };
 
@@ -224,6 +224,7 @@ static double video_pos_amostra(Uint64 *ms) { (void)ms; return videoAmostra; }
 static int video_tocando(void) { return videoAtivo; }
 static double player_posicao_seg(void) { return 17.0; }
 static int player_aberto(void) { return playerAberto; }
+static int player_mini_ativo(void) { return playerMini; }
 static int player_retido(void) { return 0; }
 static const char *player_id_canal(void) { return ""; }
 static int player_indice(void) { return 7; }
@@ -299,6 +300,10 @@ static void testa_continuidade_vod(void) {
   assert(!nGuias);
   playerFalhou = 0; orientarFalhaVOD();
   playerFalhou = 1; orientarFalhaVOD(); orientarFalhaVOD();
+  assert(nGuias == 1);
+  // Voltar do PiP com o mesmo erro nao abre o guia uma segunda vez.
+  playerAberto = 0; playerMini = 1; orientarFalhaVOD();
+  playerAberto = 1; playerMini = 0; orientarFalhaVOD();
   assert(nGuias == 1);
   playerFalhou = 0; orientarFalhaVOD();
   fonteFalhaPos = -1.0; fonteVODRetentou = 0;

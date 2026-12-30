@@ -74,6 +74,7 @@ void juntosui_sala_fechou(void) { roomClosed++; }
 void juntosui_erro(const char *k) { (void)k; roomErrors++; }
 void juntosui_convite(const JuntosConvite *c) { (void)c; }
 void juntosui_convites_limpar(void) {}
+void juntosui_convite_falhou(const char *id) { (void)id; }
 void juntosui_convite_confirmado(const char *id) { (void)id; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int c) { (void)s; (void)ms; (void)ic; (void)c; }
 int stream_n(void) { return testStreamN; }

@@ -62,6 +62,7 @@ typedef struct {
   JsEvTipo tipo;
   char k[32], quem[JSP_ID], nome[JSP_NOME], txt[256];
   int n;
+  int seqTroca, idTroca;  // origem do episodio. So n confirma o pedido.
 } JsEvento;
 
 #define JSM_FILA 24

@@ -60,6 +60,24 @@ static void detailFrames(GLuint art, int section) {
   gfx_tex_esquecer(art);
   assert(!gfx_fundo_fixo(art, 1.35f, section, cbFundoFixo));
 }
+static void progressFrames(GLuint art, int pct) {
+  beginFrame();
+  // Same artwork, different progress must invalidate the previous snapshot.
+  cbPrCompor(art, 1.35f, pct, 1.0f);
+  assert(!gfx_fill_modo[GFX_SNAP]);
+  readFrame(refPx);
+  int draws = gfx_n_rect;
+  for (int i = 0; i < 2; ++i) {
+    beginFrame();
+    cbPrCompor(art, 1.35f, pct, 1.0f);
+    compareFrame(0);
+  }
+  assert(gfx_fill_modo[GFX_SNAP] == 1 && gfx_n_rect == 1 && draws > 1);
+  printf("progress %d%%: %d -> %d rects\n", pct, draws, gfx_n_rect);
+  beginFrame();
+  cbPrCompor(art, 1.35f, pct, .5f);
+  assert(!gfx_fill_modo[GFX_SNAP]);
+}
 static void crossfade(GLuint art, int section, float a, int two) {
   float incoming = two ? a * .4f : a;
   double before = 0;
@@ -166,6 +184,9 @@ int main(void) {
     pattern[y][x][2] = (x+y)*7; pattern[y][x][3] = 255;
   }
   GLuint art = gfx_tex_rgba_criar(108, 80, &pattern[0][0][0]); assert(art);
+  progressFrames(art, 0);
+  progressFrames(art, 50);
+  progressFrames(art, 100);
   for (int section = -1; section < CB_NSEC; ++section)
     if (section != CB_MUSICA && section != CB_TRAIL && section != CB_PROG) detailFrames(art, section);
   for (int s = 0; s < CB_NSEC; ++s) {

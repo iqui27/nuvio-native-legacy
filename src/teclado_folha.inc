@@ -6,7 +6,9 @@
 #define TEF_COLS   10
 #define TEF_TECLA  82.0f
 #define TEF_VAO    12.0f
-static float teFolhaY0(void) { return dicaAtual[0] || st_aviso()[0] || celRecebido ? 207.0f : 168.0f; }
+#define TEF_FRASES_H 76.0f
+static float teFolhaExtra(void) { return (folhaAviso[0] ? 34.0f : 0.0f) + (nFrases ? TEF_FRASES_H : 0.0f); }
+static float teFolhaY0(void) { return (nFrases ? TEF_FRASES_H : 0.0f) + (folhaAviso[0] ? 34.0f : 0.0f) + (dicaAtual[0] || st_aviso()[0] || celRecebido ? 207.0f : 168.0f); }
 
 static void teMontarFolha(int email) {
   const char *a = alfa(), *p;
@@ -237,6 +239,21 @@ static void teFolhaPlacas(TfCena *c) {
   }
   c->base = c->n;
 }
+static void teFocarFrase(int i, int b) { (void)b; if (aberto && i < nFrases) { fraseFoco = i; fileira = coluna = -1; } }
+static GfxRect teFraseR(int i) {
+  float w = (TF_TECLADO - 2 * TF_LADO - (nFrases - 1) * TEF_VAO) / nFrases;
+  return (GfxRect){ TF_LADO + i * (w + TEF_VAO), teFolhaY0() - TEF_FRASES_H, w, 56 };
+}
+static void teFolhaFrases(TfCena *c) {
+  for (int i = 0; i < nFrases; i++) {
+    GfxRect r = teFraseR(i);
+    int foco = fraseFoco == i;
+    TxtEstilo e = foco ? TXT_VOD_22B : TXT_VOD_22M;
+    if (foco) tfFoco(c, TFF_TECLA, r, NV_R_TILE);
+    tfTexto(c, e, frases[i], r.x + r.w * 0.5f, r.y + 28, r.w - 16, NV_C_GLASS_FG, TF_CEN);
+    tfAlvo(c, r, teFocarFrase, NULL, i, 0);
+  }
+}
 static void teFolhaTeclas(TfCena *c) {
   for (int f = 0; f < nFileiras; f++) for (int k = 0; k < colunasDe(f); k++) {
     GfxRect r = teFolhaTecla(f, k);
@@ -318,13 +335,19 @@ void teclado_folha_montar(Folha *f, int id) {
   TfCena *c = tfMontar(f, id, 0, TF_TECLADO, i18n(tituloAtual), 0);
   const char *dica = st_dono() == ST_TECLADO && st_aviso()[0] ? st_aviso()
                    : ehSenha && !mascarar ? "Sua senha está visível na tela. Escolha ocultar para mascará-la novamente." : dicaAtual;
-  if (fileira < 0 && !barraValida(coluna)) coluna = barraPadrao();
+  if (fileira < 0 && fraseFoco < 0 && !barraValida(coluna)) coluna = barraPadrao();
   c->sobe = 1;
+  for (int i = 0; i < nFrases; i++) tfRet(c, teFraseR(i), NV_R_TILE, ajustes_vidro() ? NV_C_GLASS_KEY : NV_C_SOLID_KEY);
   teFolhaPlacas(c);
   teFolhaCampo(c);
-  if (dica[0]) tfTexto(c, TXT_VOD_16M, i18n(dica), TF_LADO, 178, TF_TECLADO - 2 * TF_LADO, NV_C_GLASS_FG_66, TF_ESQ);
+  if (folhaAviso[0]) {      // o celular conectado, logo abaixo do campo
+    tfIcone(c, "aj_smartphone", TF_LADO + 11, 178, 22, NV_C_PRESSURE_OK);
+    tfTexto(c, TXT_VOD_16M, folhaAviso, TF_LADO + 32, 178, TF_TECLADO - 2 * TF_LADO - 32, NV_C_PRESSURE_OK, TF_ESQ);
+  }
+  if (dica[0]) tfTexto(c, TXT_VOD_16M, i18n(dica), TF_LADO, 178 + (folhaAviso[0] ? 34 : 0), TF_TECLADO - 2 * TF_LADO, NV_C_GLASS_FG_66, TF_ESQ);
+  if (nFrases) teFolhaFrases(c);
   if (!semGrade()) teFolhaTeclas(c);
-  { float y = semGrade() ? (dica[0] ? 190 : 148) : teFolhaTecla(nFileiras - 1, 0).y + TEF_TECLA;
+  { float y = semGrade() ? teFolhaExtra() + (dica[0] ? 190 : 148) : teFolhaTecla(nFileiras - 1, 0).y + TEF_TECLA;
     y = teFolhaPe(c, y);
     tfPronta(f, y); }
 }

@@ -3,7 +3,9 @@
 #include "streams.h"
 #include "selospacote.h"
 #include "fonteregra.h"
+#ifndef FONTESMORTAS_ORCAMENTO
 #include "stub_perfisessao.h"
+#endif
 #include "../src/streams.c"
 #include "stub_player_source_actions.h"
 #include "f10_farol_stub.h"

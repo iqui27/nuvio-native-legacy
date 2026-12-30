@@ -672,7 +672,9 @@ int  stream_escolher_indice(int indice);
 
 // Captured at dispatch, so a delayed worker cannot adopt another profile's list.
 int stream_canal_primeira_viva_sessao(int tentativas, uint64_t sessao);
-int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas, uint64_t sessao);
+// Capture a geracao da lista junto com a sessao, antes de enfileirar a sonda.
+int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas,
+                                       uint64_t sessao, unsigned geracao);
 // A geração vem do despacho do pedido. No prazo curto só sondar alternativas
 // comprovadamente compatíveis, inclusive depois de uma sonda sem resposta.
 // Voltar pode cancelar o pedido mesmo mantendo a lista e o perfil.

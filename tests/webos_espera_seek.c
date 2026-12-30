@@ -53,6 +53,7 @@ enum { PF_NADA, VOD_FONTE_MAX_TENTATIVAS=3 };
 #define aberturaVencida(dt) 0
 #define recuperacaoVencida() 0
 #define encerrarPedidoVencido() abort()
+#define encerrarRecuperacaoVencida() abort()
 #define limparTrocaCurta() ((void)0)
 #define stream_lista_geracao() 1
 #define nv_perfil_sessao_ler() 1

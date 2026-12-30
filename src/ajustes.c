@@ -1095,6 +1095,7 @@ typedef enum {
   // #1307: espelho da preferencia cwRetomarAutoLocal; o estado real nao mora
   // em valor[]. Append-only, como os demais.
   AJ_CW_RETOMAR_AUTO,
+  AJ_TMDB_POSTER,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1840,7 +1841,7 @@ static const char *V_DET_PROG[] = { "Barras", "Trilha" };
 // fabrica). O valor gravado e o indice DESTA lista (chave nova
 // paginaEstilo2Local); ajustes_pagina_estilo devolve o PAGINA_ESTILO_* de
 // ajustes.h, e a chave antiga paginaEstiloLocal (0..3) vira Vitrine ao ler.
-static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Página corrida" };
+static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Fluxo" };
 static const Opcao OPCOES[AJ_N] = {
   ESC("Qualidade máxima",           V_QUALIDADE, 4),
   ESC("Dolby Vision",               V_LIGA, 2),
@@ -2502,6 +2503,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Informações do botão", V_PLR_INFO_POS, 2),
   ESC("Baixar canais em paralelo", V_LIGA, 2),          // local: liveTvTurboLocal
   ESC("Retomar de onde parou", V_LIGA, 2),               // espelho de cwRetomarAutoLocal (#1307)
+  ESC("Pôsteres localizados do TMDB", V_LIGA, 2),
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2981,6 +2983,7 @@ static const char *CHAVE[] = {
   // "-": o contrato persistido e cwRetomarAutoLocal, lido/gravado no bloco
   // proprio abaixo; esta linha e so o espelho da UI.
   "-cwRetomarAuto",
+  "tmdbPosterLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3358,6 +3361,7 @@ static int valor[] = {
   0, 0, /* player: botoes a direita, informacoes ao lado */
   0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
   1, /* cwRetomarAuto: Desligado/perguntar; espelho reescrito pela preferencia real */
+  1, /* tmdbPosterLocal: Desligado */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3397,6 +3401,7 @@ static const int valorPadrao[] = {
   0, 0, /* player: botoes a direita, informacoes ao lado */
   0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
   1, /* cwRetomarAuto: Desligado/perguntar; espelho reescrito pela preferencia real */
+  1, /* tmdbPosterLocal: Desligado */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4302,11 +4307,13 @@ int ajustes_fonte_precarregar(void) {
   return 0;
 #endif
 }
-// A busca do Simkl consulta o ajuste fora da UI. Publique o valor do perfil
-// ativo na carga e na gravacao, inclusive ao editar outro perfil.
-static int cwProximoEspelho = 1;
-static void cwProximoPublicar(void) {
-  if (!edPerfil) __atomic_store_n(&cwProximoEspelho, lig(AJ_CW_PROXIMO), __ATOMIC_RELEASE);
+// Simkl e a descoberta consultam estes ajustes fora da UI. Publique somente
+// as escolhas do perfil ativo, inclusive ao editar outro perfil.
+static int cwProximoEspelho = 1, tmdbPosterEspelho;
+static void publicarPreferenciasPerfil(void) {
+  if (edPerfil) return;
+  __atomic_store_n(&cwProximoEspelho, lig(AJ_CW_PROXIMO), __ATOMIC_RELEASE);
+  __atomic_store_n(&tmdbPosterEspelho, lig(AJ_TMDB_POSTER), __ATOMIC_RELEASE);
 }
 int ajustes_cw_proximo(void) { return __atomic_load_n(&cwProximoEspelho, __ATOMIC_ACQUIRE); }
 int ajustes_busca_nuvio(void) { int v = valor[AJ_BUSCA_NUVIO]; return v < 0 || v > 2 ? 0 : v; }
@@ -4426,7 +4433,8 @@ int ajustes_personalizacao_do_principal(void) { return lig(AJ_AJUSTES_DO_PRINCIP
 // e a verdade). Ler o valor[] global aqui sem esse cuidado devolvia o padrao
 // recem-posto por ajustes_perfil_padrao e a heranca nunca acontecia.
 static int ajHerdaChaveLocal(int i) {
-  return i != AJ_AJUSTES_DO_PRINCIPAL && dePerfil(i) && somenteDesteAparelho(i);
+  // O consentimento para trocar o cartaz do addon e do proprio perfil.
+  return i != AJ_AJUSTES_DO_PRINCIPAL && i != AJ_TMDB_POSTER && dePerfil(i) && somenteDesteAparelho(i);
 }
 static void ajustes_complementar_do_principal_marcar(int perfil, int *v, char *tem,
                                                      char *herdado, int *base) {
@@ -5970,6 +5978,9 @@ const char *ajustes_tmdb_idioma(void) {
 }
 #define TMDB_USA(op) (lig(AJ_TMDB_LIGADO) && lig(op))
 int ajustes_tmdb_arte(void)           { return TMDB_USA(AJ_TMDB_ARTE); }
+int ajustes_tmdb_poster(void) {
+  return __atomic_load_n(&tmdbPosterEspelho, __ATOMIC_ACQUIRE) && ajustes_tmdb_arte();
+}
 int ajustes_tmdb_basico(void)         { return TMDB_USA(AJ_TMDB_BASICO); }
 int ajustes_tmdb_ficha(void)          { return TMDB_USA(AJ_TMDB_FICHA); }
 int ajustes_tmdb_datas(void)          { return TMDB_USA(AJ_TMDB_DATAS); }
@@ -7058,6 +7069,7 @@ void ajustes_dir(const char *dir) {
   if (!dir || !*dir) return;
   snprintf(dirAjustes, sizeof dirAjustes, "%s", dir);
   cwRetomarAuto = 0;
+  valor[AJ_TMDB_POSTER] = valorPadrao[AJ_TMDB_POSTER];
   memoriaEscolhida = 0;
   bibliotecaFonteEscolhida = 0;
   valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
@@ -7112,7 +7124,7 @@ void ajustes_dir(const char *dir) {
     ajEpgMemoriaAplicar();
     legenda2_atualizar_offset_manual(ajustes_leg2_atraso());
     ajSombraSync();
-    cwProximoPublicar();
+    publicarPreferenciasPerfil();
     assMotorPublicar();
     farolAvisosPublicar();
     dormiuPublicar();
@@ -7558,7 +7570,7 @@ void ajustes_dir(const char *dir) {
   previaAplicar();
   valor[AJ_CW_RETOMAR_AUTO] = cwRetomarAuto ? 0 : 1;
   ajSombraSync();   // o que veio do disco nao e mudanca de ninguem
-  cwProximoPublicar();
+  publicarPreferenciasPerfil();
   assMotorPublicar();   // o espelho do motor ASS reflete o arquivo inteiro lido
   farolAvisosPublicar();
   dormiuPublicar();
@@ -7629,7 +7641,7 @@ static int gravar(void) {
   memcpy(vv, valor, sizeof vv);
   if (edPerfil) for (i = 0; i < AJ_N; i++) if (dePerfil(i)) vv[i] = edSalvo[i];
   if (!gravarArquivoVetor(vv)) return 0;
-  cwProximoPublicar();
+  publicarPreferenciasPerfil();
   ajSenseGen++;
   // SAMSUNG (#85, 21/09/2026): o arquivo fica no IDBFS, e o IDBFS so vai ao
   // IndexedDB quando alguem marca o sistema de arquivos como sujo. Este
@@ -8506,6 +8518,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_ADDONS_PRINCIPAL: /* escolha desta TV; a conta tem uses_primary_addons */
     case AJ_HERO_TRANSICAO: /* o web nao tem esta escolha */
     case AJ_HERO_LISTA:     /* #797: idem — e RAM de textura desta TV */
+    case AJ_TMDB_POSTER:
     case AJ_ADDON_POSTER: case AJ_ADDON_FUNDO: case AJ_ADDON_LOGO:
     case AJ_DET_TRAILER_SOM: /* o web nao tem */
     case AJ_COL_ARTE_CONTA: /* arte do addon: o web nao tem estas escolhas */
@@ -8760,7 +8773,7 @@ void ajustes_perfil_padrao(void) {
     perfilAntesPadraoOk = 1;
   }
   for (i = 0; i < AJ_N; i++) if (dePerfil(i)) valor[i] = valorPadrao[i];
-  cwProximoPublicar();
+  publicarPreferenciasPerfil();
   if (perfis_ativo() == herdPerfil)
     for (i = 0; i < AJ_N; i++) if (herdado[i]) herdadoBase[i] = valorPadrao[i];
   bibliotecaFonteEscolhida = 0;
@@ -8854,6 +8867,9 @@ static void perfilMigrarContorno21(int perfil) {
 static int perfilLerVetor(int perfil, int *v, char *tem) {
   char nome[32], *t, *l;
   memset(tem, 0, AJ_N);
+  // Perfil novo ou anterior ao opt-in, inclusive na edicao de outro perfil.
+  v[AJ_TMDB_POSTER] = valorPadrao[AJ_TMDB_POSTER];
+  tem[AJ_TMDB_POSTER] = 1;
   if (perfil <= 0) return 0;
   nomePerfil(nome, sizeof nome, perfil);
   t = dados_ler(nome);
@@ -8948,7 +8964,7 @@ int ajustes_perfil_restaurar(int perfil) {
     if (tem[i] && v[i] != valor[i]) { valor[i] = v[i]; mudou++; }
     else if (antesOk && valor[i] != perfilAntesPadrao[i]) mudou++;
   if (mudou) {
-    cwProximoPublicar();
+    publicarPreferenciasPerfil();
     gravar();
     aplicarIdioma(AJ_LEG_LINGUA);
     aplicarIdioma(AJ_LEG_LINGUA2);
@@ -10462,8 +10478,7 @@ static int inativa(int op) {
     case AJ_POSTER_TESTAR: return valor[AJ_POSTER_PROV] == PP_DESLIGADO;
     // Sem servico de posteres o cartaz ja e o do addon: nao ha o que escolher.
     case AJ_ADDON_POSTER:  return valor[AJ_POSTER_PROV] == PP_DESLIGADO;
-    // A unica troca do logo do addon e a "Arte localizada" do TMDB.
-    case AJ_ADDON_LOGO:    return !ajustes_tmdb_ligado() || !ajustes_tmdb_arte();
+    case AJ_TMDB_POSTER: case AJ_ADDON_LOGO: return !ajustes_tmdb_arte();
     case AJ_FAROL_RECOMENDAR: case AJ_FAROL_ZERAR:
       return perfil_ajustes_travados(perfis_ativo());
     case AJ_FAROL_LLM_SO_ESTA_TV:
@@ -10595,7 +10610,7 @@ static int uxDepOculta(int op) {
       (op == AJ_TMDB_IDIOMA || (op >= AJ_TMDB_ARTE && op <= AJ_TMDB_EPS) ||
        op == AJ_TMDB_MAIS || op == AJ_TMDB_COL || op == AJ_TMDB_CW))
     return 1;
-  if (op == AJ_ADDON_LOGO && (!ajustes_tmdb_ligado() || !ajustes_tmdb_arte())) return 1;
+  if ((op == AJ_ADDON_LOGO || op == AJ_TMDB_POSTER) && !ajustes_tmdb_arte()) return 1;
   if (!ajustes_mdblist_ligado() &&
       (op == AJ_MDB_TRAKT || op == AJ_MDB_IMDB || op == AJ_MDB_TMDB || op == AJ_MDB_LETTER ||
        op == AJ_MDB_TOMATES || op == AJ_MDB_AUDIENCIA || op == AJ_MDB_META || op == AJ_MDB_MAL))
@@ -11184,7 +11199,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_DET_VEU: return "Quanto a vinheta escura cobre a arte na tela do título. Cem por cento é o padrão; zero mostra a arte limpa — o texto pode ficar difícil de ler sobre cenas claras.";
     // Kfdu2 (Fluxo 02, Lote 5): a descrição medida na prancha, já traduzida
     // para os 29 idiomas na tabela de i18n.
-    case AJ_PAGINA_ESTILO: return "Como a página de um título abre. Vitrine: cada seção como uma vitrine. Órbita: hero completo, uma rolagem.";
+    case AJ_PAGINA_ESTILO: return "Na Vitrine, cada seção ocupa a tela. No Fluxo, você percorre as seções em uma página contínua.";
     case AJ_DET_TRAILER_AUTO:
 #if defined(NV_TPK) && NV_TRAILER_CONTINUA_DETALHE
       // O trailer do cartaz continua na pagina (detail_abrir), com o som do
@@ -11501,6 +11516,7 @@ static const char *ajudaOpcaoTv(int op) {
       if (!ajustes_tmdb_ligado()) return "Ligando, libera idioma dos metadados, arte localizada, ficha técnica, elenco e recomendações.";
       return "O TMDB enriquece títulos com sinopse, elenco com foto, ficha técnica e trailers. Desligar corta tudo isso de uma vez.";
     case AJ_TMDB_IDIOMA: return "Idioma dos textos que o TMDB traz (sinopse, títulos). \"Da interface\" segue o idioma do app.";
+    case AJ_TMDB_POSTER: return "Carregue a arte no idioma escolhido para os dados dos títulos, quando disponível.";
     case AJ_TMDB_ARTE: return "Prefere pôster e fundo traduzidos pelo TMDB quando o título tem arte no seu idioma.";
     case AJ_TMDB_BASICO: return "Usa título e sinopse do TMDB no lugar dos que vieram no catálogo do add-on.";
     case AJ_TMDB_FICHA: return "Preenche a ficha técnica da página do título (status, duração, países).";
@@ -13445,7 +13461,7 @@ static int definirValorDireto(int op, int novo) {
   if (!edPerfil && op == AJ_AJUSTES_DO_PRINCIPAL) {
     if (novo == 0) ajustes_heranca_aplicar_ativo();
     else ajustes_heranca_restaurar_base();
-    cwProximoPublicar();
+    publicarPreferenciasPerfil();
     aplicarIdioma(AJ_LEG_LINGUA);
     aplicarIdioma(AJ_LEG_LINGUA2);
     aplicarIdioma(AJ_AUD_LINGUA);
@@ -15403,7 +15419,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_BAIXAR_REGISTRO:
 #endif
       return AJPV_ABOUT;
-    case AJ_TMDB_LIGADO: case AJ_TMDB_IDIOMA: case AJ_TMDB_ARTE:
+    case AJ_TMDB_LIGADO: case AJ_TMDB_IDIOMA: case AJ_TMDB_ARTE: case AJ_TMDB_POSTER:
     case AJ_TMDB_BASICO: case AJ_TMDB_FICHA: case AJ_TMDB_DATAS:
     case AJ_TMDB_ELENCO: case AJ_TMDB_PROD: case AJ_TMDB_REDES:
     case AJ_TMDB_EPS: case AJ_TMDB_TRAILERS: case AJ_TMDB_MAIS:
@@ -16335,7 +16351,7 @@ int ajustes_shot_valor(const char *chave, int v) {
     if (c && c[0] == '-') c++;
     if (c && !strcmp(c, chave)) {
       valor[i] = v;
-      if (i == AJ_CW_PROXIMO) cwProximoPublicar();
+      if (i == AJ_CW_PROXIMO || i == AJ_TMDB_POSTER) publicarPreferenciasPerfil();
       return 1;
     }
   }

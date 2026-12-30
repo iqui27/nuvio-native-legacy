@@ -15,10 +15,83 @@ int farolconsent_llm_ativo(void) { return 1; }
 const char *i18n(const char *s) { return s; }
 static int chamadas;
 static int segurar;   // 1 = demora propositalmente (simula API lenta)
+static char ultimaUrl[512];
+static char ultimoCabChave[128];
+static int chaveModo; // 0 = sem chave, 1/3 = Gemini valida, 2 = invalida
+static int chaveFalsa(char *dst, size_t cap) {
+  if (chaveModo == 1 || chaveModo == 3) {
+    snprintf(dst, cap, chaveModo == 3 ? "  AIza-SENTINEL-BYOK-1538\n" : "AIza-SENTINEL-BYOK-1538");
+    return 1;
+  }
+  if (chaveModo == 2) {
+    snprintf(dst, cap, "chave com espaco");
+    return 1;
+  }
+  if (dst && cap) dst[0] = 0;
+  return 0;
+}
+
+static void anotarPedido(const char *url, const char *const *cab) {
+  snprintf(ultimaUrl, sizeof ultimaUrl, "%s", url ? url : "");
+  ultimoCabChave[0] = 0;
+  for (int i = 0; cab && cab[i]; i++)
+    if (!strncmp(cab[i], "x-goog-api-key: ", 16))
+      snprintf(ultimoCabChave, sizeof ultimoCabChave, "%s", cab[i] + 16);
+}
+
+// Le os pares escapados dentro do prompt JSON externo. As falas do fixture
+// sao ASCII simples; o cliente continua validando a resposta inteira.
+static char *respostaGemini(const char *corpo, int *http) {
+  *http = 200;
+  if (!strstr(corpo, "Brazilian Portuguese") || !strstr(corpo, "responseMimeType") ||
+      strstr(corpo, "AIza-SENTINEL")) return NULL;
+  {
+    AioJsonArena arena;
+    AioJsonDoc doc;
+    assert(aiojson_arena_init(&arena, 32768));
+    assert(aiojson_parse(&arena, corpo, strlen(corpo), &doc) == AIOJSON_OK);
+    assert(aiojson_obj_get(doc.root, "contents") && aiojson_obj_get(doc.root, "generationConfig"));
+    aiojson_arena_free(&arena);
+  }
+  static char resp[32768];
+  char inner[16384];
+  size_t o = 0;
+  o += (size_t)snprintf(inner + o, sizeof inner - o, "{\"falas\":{");
+  const char *p = corpo;
+  int primeiro = 1;
+  const char *padraoId = "\\\"id\\\":\\\"";
+  const char *padraoTexto = "\\\"texto\\\":\\\"";
+  while ((p = strstr(p, padraoId)) != NULL) {
+    p += strlen(padraoId);
+    char id[24]; int n = 0;
+    while (*p && !(*p == '\\' && p[1] == '"') && n < 23) id[n++] = *p++;
+    id[n] = 0;
+    const char *t = strstr(p, padraoTexto);
+    if (!t) break;
+    t += strlen(padraoTexto);
+    char txt[700]; int m = 0;
+    while (*t && !(*t == '\\' && t[1] == '"') && m < 690) txt[m++] = *t++;
+    txt[m] = 0;
+    if (!primeiro) inner[o++] = ',';
+    o += (size_t)snprintf(inner + o, sizeof inner - o, "\"%s\":\"PT:%s\"", id, txt);
+    primeiro = 0;
+    if (o > sizeof inner - 800) break;
+  }
+  o += (size_t)snprintf(inner + o, sizeof inner - o, "}}");
+  char esc[24576];
+  jsEscape(esc, sizeof esc, inner);
+  snprintf(resp, sizeof resp,
+      "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"%s\"}]},\"role\":\"model\"}]}", esc);
+  return strdup(resp);
+}
+
+// ---- poster simulado: traduz ecoando "PT:<texto>" para cada id ------------
 static char *posterFalso(const char *url, int segundos, const char *const *cab,
                          const char *corpo, int *http) {
-  (void)segundos; (void)cab;
+  (void)segundos;
   chamadas++;
+  anotarPedido(url, cab);
+  if (strstr(url, "generativelanguage.googleapis.com")) return respostaGemini(corpo, http);
   *http = 200;
   if (!strstr(url, "/v1/ia/traduzir")) return NULL;
   if (segurar) usleep(60000);
@@ -72,6 +145,65 @@ static void reproduzir(double de, double ate, double passo) {
     ialegtrad_quadro(pos);
     usleep(40000);   // margem para o fio do worker simulado ir e voltar
   }
+}
+
+static int esperarTraducao(unsigned *geracao) {
+  int st = IALEG_PENDENTE;
+  for (int i = 0; i < 80 && st == IALEG_PENDENTE; i++) {
+    usleep(10000);
+    st = ialegenda_traducao_estado(geracao);
+  }
+  return st;
+}
+
+static void provarByok(void) {
+  IaLegFala fala = {.id="t0", .texto="Hello BYOK"};
+  unsigned gen = 0;
+  char texto[128];
+
+  // Sem chave: o mesmo pedido cai no worker autenticado do servidor.
+  zerar();
+  ialegenda_traducao_cancelar();
+  ialegenda_definir_consentimento(1);
+  chaveModo = 0;
+  ultimaUrl[0] = 0;
+  assert(ialegenda_traducao_pedir("fixture", &fala, 1));
+  assert(esperarTraducao(&gen) == IALEG_PRONTO);
+  assert(strstr(ultimaUrl, "worker.teste.invalid/v1/ia/traduzir"));
+  assert(!ultimoCabChave[0]);
+  assert(ialegenda_traducao_texto(gen, "t0", texto, sizeof texto));
+  assert(!strcmp(texto, "PT:Hello BYOK"));
+
+  // Arquivo ilegivel/invalido tambem fica no servidor: nunca vira cabecalho.
+  ialegenda_traducao_cancelar();
+  chaveModo = 2;
+  ultimaUrl[0] = 0;
+  assert(ialegenda_traducao_pedir("fixture", &fala, 1));
+  assert(esperarTraducao(&gen) == IALEG_PRONTO);
+  assert(strstr(ultimaUrl, "worker.teste.invalid/v1/ia/traduzir"));
+  assert(!ultimoCabChave[0]);
+
+  // Com chave valida: Gemini direto, chave so no cabecalho Google.
+  ialegenda_traducao_cancelar();
+  chaveModo = 3;
+  ultimaUrl[0] = 0;
+  ultimoCabChave[0] = 0;
+  assert(ialegenda_traducao_pedir("fixture", &fala, 1));
+  assert(esperarTraducao(&gen) == IALEG_PRONTO);
+  assert(strstr(ultimaUrl, "generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent"));
+  assert(!strcmp(ultimoCabChave, "AIza-SENTINEL-BYOK-1538"));
+  assert(ialegenda_traducao_texto(gen, "t0", texto, sizeof texto));
+  assert(!strcmp(texto, "PT:Hello BYOK"));
+
+  // Consentimento desligado: nem worker nem Google recebem nada.
+  ialegenda_traducao_cancelar();
+  ialegenda_definir_consentimento(0);
+  int antes = chamadas;
+  assert(!ialegenda_traducao_pedir("fixture", &fala, 1));
+  assert(chamadas == antes);
+  ialegenda_definir_consentimento(1);
+  chaveModo = 0;
+  puts("PASS: BYOK direto no Gemini, fallback sem chave e consentimento fechado");
 }
 
 static void capturarEmbutida(void) {
@@ -266,6 +398,7 @@ int main(void) {
   montarSrt();
   capturarEmbutida();
   ialegenda_definir_poster(posterFalso);
+  ialegenda_definir_chavegemini(chaveFalsa);
   ialegenda_definir_url("https://worker.teste.invalid");
   ialegenda_definir_sem_auth(1);
   ialegenda_definir_ativo(1);
@@ -317,7 +450,7 @@ int main(void) {
     IaLegTradStats st; ialegtrad_stats(&st);
     // os cues do trecho 150s+ sao os traduzidos, nao os do comeco
     assert(st.cuesTraduzidos > 0);
-    assert(traduzido[15] || traduzido[16] || traduzido[17]);
+    assert(ativo.traduzido[15] || ativo.traduzido[16] || ativo.traduzido[17]);
     printf("PASS: salto rearma a janela no trecho novo\n");
   }
 
@@ -326,7 +459,7 @@ int main(void) {
     int cobertos = 0;
     LegendaCue *doc = copiarTraduzidas(&cobertos);
     assert(doc != NULL && cobertos > 0 && cobertos == traduzidoN);
-    assert(!traduzido[0]);
+    assert(!ativo.traduzido[0]);
     for (int i = 0; i < cobertos; i++) {
       assert(doc[i].inicio >= 140 && doc[i].fim == doc[i].inicio + 8);
       assert(strstr(doc[i].texto, "PT:Hello world") == doc[i].texto);
@@ -353,6 +486,8 @@ int main(void) {
     assert(st.cuesTotal == 0 && chamadas == 0);
     printf("PASS: piloto so aceita ingles\n");
   }
+
+  provarByok();
 
   printf("ialegtrad: ok\n");
   return 0;

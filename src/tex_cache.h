@@ -201,6 +201,8 @@ int tex_lookahead_parado(TexLookahead *s, float scroll);
 // por chamador, para aquecer o proximo cartao da borda que entra.
 int tex_lookahead_mover(TexLookahead *s);
 int tex_lookahead_pedir(const char *caminho, float largura);
+// Permite nova tentativa apos o recuo de uma falha transitoria.
+int tex_poster_tmdb_pedir(const char *caminho, float largura);
 
 // RECUSA NO PONTO DO PEDIDO (item 4 da pesquisa plx). A grade declara uma vez
 // por quadro se esta em movimento (`tex_grade_movendo`), a direcao dela em

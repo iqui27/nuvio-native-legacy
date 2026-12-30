@@ -221,6 +221,29 @@ static void resetar(void) {
 static int verificar(FonteFalhaSessao *s, unsigned ger, int *idx, int *serv, char *url) {
   return stream_falha_verificar(s, ger, -1, foiCancelado, NULL, idx, serv, url, 4096);
 }
+static void limiteDaPrevia(void) {
+  resetar();
+  FonteFalhaConfig c = cfg(1, 0, 2);
+  Stream *itens = calloc(65, sizeof *itens);
+  assert(itens);
+  ling_local_audio("pt");
+  for (int i = 0; i < 65; i++) {
+    itens[i] = fonte(&c, 0, "hash", i);
+    strcpy(itens[i].rotulo, "Obra Theatrical SDR");
+    strcpy(itens[i].audioIdiomas, "pt");
+  }
+  for (int n = 64; n <= 65; n++) {
+    stream_definir_lista(itens, n);
+    stream_definir_atual(0);
+    unsigned ger = stream_lista_geracao();
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&c, 1, 0);
+    assert(s && stream_falha_tem_proxima(s, ger));
+    assert(stream_falha_proxima_sem_perda(s, ger) == (n == 64));
+    assert(!fontefalha_tentativas(s) && !nPedidos && !nHttp);
+    fontefalha_sessao_liberar(s);
+  }
+  free(itens);
+}
 static void ordemETotal(void) {
   resetar(); FonteFalhaConfig c = cfg(1, 1, 2);
   // Arrival order is B, A, A. Provider-first must still try A then B before TB.
@@ -628,7 +651,7 @@ static void ordemSemPrioridade(void) {
 }
 int main(int argc, char **argv) {
   assert(argc == 2 && "runner supplies an isolated preference directory");
-  ordemETotal(); identidadeEDedup(); missNaoExcluiOutroServico(); semTetosAntigos();
+  limiteDaPrevia(); ordemETotal(); identidadeEDedup(); missNaoExcluiOutroServico(); semTetosAntigos();
   limiteNativoIndependente(); decoderAprendido();
   cachePertenceAoServico(); hashCanonicoEAplicacaoSobreposta();
   geracaoECancelamento(); addonIndependente(); buscaParcial(); escolhaManual();

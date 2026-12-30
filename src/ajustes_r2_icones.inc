@@ -427,6 +427,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_MDB_LETTER] = { "aj_notebook-pen", NULL },
   [AJ_MDB_MAL] = { "aj_swords", NULL },
   [AJ_TMDB_LIGADO] = { "aj_database", NULL },
+  [AJ_TMDB_POSTER] = { "aj_image", NULL },
   [AJ_TMDB_ARTE] = { "aj_languages", NULL },
   [AJ_TMDB_BASICO] = { "aj_text", NULL },
   [AJ_TMDB_FICHA] = { "aj_clipboard-list", NULL },

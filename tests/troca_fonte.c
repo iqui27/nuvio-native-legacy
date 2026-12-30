@@ -348,6 +348,37 @@ static void executarFila(int id) {
          curta ? "curta" : "erro", sondas, destino, stream_item(2)->conferencia);
 }
 
+// Mesmos índices e quantidade em outra geração, índices fora da lista e
+// altura ausente não autorizam a troca. A sonda antiga nem chega à rede.
+static void recusarListaAntiga(void) {
+  preparar(&casos[0], 1);
+  unsigned antiga = geracaoTeste;
+  assert(stream_troca_sem_perda(antiga, 0, 0) && stream_troca_sem_perda(antiga, 0, 1) == 0);
+  assert(!stream_troca_sem_perda(antiga, -1, 2) && !stream_troca_sem_perda(antiga, 3, 2));
+  assert(!stream_troca_sem_perda(antiga, 0, -1) && !stream_troca_sem_perda(antiga, 0, 3));
+  int segura = stream_troca_sem_perda(antiga, 0, 2);
+  assert(segura);
+  preparar(&casos[0], 1);
+  assert(stream_lista_geracao() != antiga);
+  assert(!stream_troca_sem_perda(antiga, 0, 0) && !stream_troca_sem_perda(antiga, 0, 2));
+  assert(stream_troca_sem_perda(stream_lista_geracao(), 0, 2) == segura);
+  int conferidas = -1, antes = sondas;
+  assert(stream_verificar_proxima_vod_sessao(0, 2, &conferidas, nv_perfil_sessao_ler(), antiga) == -1);
+  assert(!conferidas && sondas == antes);
+
+  // Altura ausente não comprova equivalência, nem se faltar nos dois lados.
+  Stream *v = calloc(3, sizeof *v);
+  assert(v);
+  for (int i = 0; i < 3; i++) fonte(&v[i], i, "Theatrical", i == 2 ? 1080 : 0, 0, "SDR", "pt");
+  stream_definir_lista(v, 3);
+  free(v);
+  unsigned nova = stream_lista_geracao();
+  stream_definir_atual(0);
+  assert(!stream_troca_sem_perda(nova, 0, 1) && !stream_troca_sem_perda(nova, 0, 2));
+  stream_definir_atual(2);
+  assert(!stream_troca_sem_perda(nova, 2, 0));
+}
+
 int main(int argc, char **argv) {
   alarm(15);
   char *fim;
@@ -355,6 +386,7 @@ int main(int argc, char **argv) {
   long id = strtol(argv[1], &fim, 10);
   assert(fim != argv[1] && !*fim && id >= 0 &&
          id < 96 + (long)(4 * sizeof nomesFila / sizeof nomesFila[0]));
+  if (id == 0) recusarListaAntiga();
   if (id < 96) executarCaso((int)id);
   else executarFila((int)id);
   stream_definir_lista(NULL, 0);
