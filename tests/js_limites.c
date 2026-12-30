@@ -100,7 +100,21 @@ static void padroes(void) {
   assert(!dst[0]);
 }
 
+static void campoArrayRaiz(void) {
+  const char *obj = "  {\"meta\":[{\"dados\":[{}]}],\"dados\": [ \n ]}";
+  const char *lista = js_campo_array_raiz(obj, "dados");
+  assert(lista && lista == strrchr(obj, '[') && !js_raiz_array(lista));
+  assert(!js_campo_array_raiz(NULL, "dados"));
+  assert(!js_campo_array_raiz("  ", "dados"));
+  assert(!js_campo_array_raiz(obj, NULL));
+  assert(!js_campo_array_raiz("[{\"dados\":[]}]", "dados"));
+  assert(!js_campo_array_raiz("{\"dentro\":{\"dados\":[]}}", "dados"));
+  assert(!js_campo_array_raiz("{\"dados\":null}", "dados"));
+  assert(!js_campo_array_raiz("{\"dados\":\"[]\"}", "dados"));
+}
+
 int main(void) {
+  campoArrayRaiz();
   truncados();
   faixas();
   valores();

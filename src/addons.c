@@ -3180,13 +3180,10 @@ static char *baixarStream(const AddonPedido *origin, const char *type, const cha
     return NULL;
   }
   {
-    const char *fim = corpo + strlen(corpo);
-    // js_array devolve o primeiro ITEM: [] legítimo (addon sem fonte para o
-    // titulo) sai NULL e precisa ser distinguido de resposta sem o resource
-    // "streams" — o primeiro respondeu e conta como resposta, o segundo e
-    // erro de parse. js_bruto so cabe em 4 bytes quando o valor e `[]`.
-    // Por isso, consultar a presenca do array sem limite de espacos em [ ].
-    if (!js_array(corpo, fim, "streams") && !js_array_presente(corpo, fim, "streams")) {
+    // Só a lista do objeto principal descreve a resposta deste add-on.
+    // js_array devolve o primeiro item. [] e [  ] não têm item, mas contam
+    // como resposta. A ausência do recurso "streams" é erro de formato.
+    if (!js_campo_array_raiz(corpo, "streams")) {
       printf("[addons] stream host=%s HTTP %d (missing streams array)\n", host, status);
       if (semRecurso) *semRecurso = 1;
       free(corpo); return NULL;
@@ -3231,7 +3228,7 @@ static int arrayDeFontesCompleto(const char *corpo);
 // O parser ignora os avisos AIO. Se nao sobrou fonte, um aviso de erro
 // nao prova ausencia do titulo. Uma estatistica isolada nao e uma falha.
 static int avisoDeErroVod(const char *corpo) {
-  for (const char *p = js_array(corpo, NULL, "streams"); p && *p == '{'; ) {
+  for (const char *p = js_raiz_array(js_campo_array_raiz(corpo, "streams")); p && *p == '{'; ) {
     const char *fim = js_fim(p);
     if (!fim || fim <= p) break;
     if (aio_notice(p, fim) == 2) return 1;
@@ -3463,8 +3460,7 @@ static void *fioFontes(void *u) {
       else if (achados[a].infoHash[0]) torrents++;
     }
     if (c->progresso && !(c->cancelado && c->cancelado(c->ctx))) {
-      int valida = corpo && js_fim(corpo) &&
-          (js_array(corpo, NULL, "streams") || js_array_presente(corpo, NULL, "streams"));
+      int valida = corpo && js_fim(corpo) && js_campo_array_raiz(corpo, "streams");
       addonmodo_resposta(identidade, medida.status ? medida.status : -1, valida, diretos, torrents);
     }
     // O mesmo episodio pelo id da outra familia que o addon aceita (Torrentio,
@@ -4110,35 +4106,21 @@ static int arrayDeFontesCompleto(const char *corpo) {
   if (!corpo) return 0;
   const char *ini = pulaEspaco(corpo), *fim = js_fim(ini);
   if (*ini != '{' || !fim || fim <= ini || fim[-1] != '}' || *pulaEspaco(fim)) return 0;
-  int profundidade = 0;
-  for (const char *p = ini; p < fim; p++) {
-    if (*p == '"') {
-      const char *chave = p + 1, *fecha = chave;
-      while (fecha < fim && *fecha != '"') {
-        if (*fecha == '\\' && fecha + 1 < fim) fecha++;
-        fecha++;
-      }
-      if (fecha >= fim) return 0;
-      const char *v = pulaEspaco(fecha + 1);
-      if (profundidade == 1 && fecha - chave == 7 && !memcmp(chave, "streams", 7) && *v == ':') {
-        v = pulaEspaco(v + 1); const char *af = js_fim(v);
-        if (*v != '[' || !af || af <= v || af > fim || af[-1] != ']') return 0;
-        const char *q = pulaEspaco(v + 1);
-        while (q < af - 1) {
-          const char *of = js_fim(q);
-          if (*q != '{' || !of || of <= q || of > af - 1 || of[-1] != '}') return 0;
-          q = pulaEspaco(of);
-          if (q == af - 1) break;
-          if (*q != ',') return 0;
-          q = pulaEspaco(q + 1); if (q == af - 1) return 0;
-        }
-        return q == af - 1;
-      }
-      p = fecha;
-    } else if (*p == '{' || *p == '[') profundidade++;
-    else if (*p == '}' || *p == ']') profundidade--;
+  const char *v = js_campo_array_raiz(ini, "streams");
+  if (!v) return 0;
+  const char *af = js_fim(v);
+  if (!af || af <= v || af > fim || af[-1] != ']') return 0;
+  const char *q = pulaEspaco(v + 1);
+  while (q < af - 1) {
+    const char *of = js_fim(q);
+    if (*q != '{' || !of || of <= q || of > af - 1 || of[-1] != '}') return 0;
+    q = pulaEspaco(of);
+    if (q == af - 1) break;
+    if (*q != ',') return 0;
+    q = pulaEspaco(q + 1);
+    if (q == af - 1) return 0;
   }
-  return 0;
+  return q == af - 1;
 }
 // Farol #17: a quarentena vale na HORA da consulta (relogio de addonstats), nao
 // a gravada na captura: isolar, vencer as 24 h ou Desfazer depois dela contam.

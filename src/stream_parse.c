@@ -1399,7 +1399,7 @@ int stream_extrair(const char *json, const char *provedor, Stream **saida) {
   Stream *v = NULL;
   *saida = NULL;
   if (!aio_json_valid(json)) return 0;
-  p = js_array(json, json + strlen(json), "streams");
+  p = js_raiz_array(js_campo_array_raiz(json, "streams"));
   while (p && *p == '{') {
     Stream s = {0};
     char titulo[2048] = "", nomeFonte[1024] = "", texto[5000];

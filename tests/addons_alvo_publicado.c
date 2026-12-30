@@ -104,6 +104,9 @@ static char *rede_resposta(const char *url, int *status) {
     if (strstr(url, "tt6100804") || strstr(url, "tt6100806") || strstr(url, "kitsu:806")) *status = 503;
     if (strstr(url, "kitsu:804")) *status = 429;
     if (strstr(url, "tt6100000") || strstr(url, "tt6100805")) *status = 0;
+    if (strstr(url, "tt6100207")) return strdup("{\"metadata\":{\"streams\":[]},\"streams\":[{\"streamData\":{\"type\":\"error\"}}]}");
+    if (strstr(url, "tt6100208")) return strdup("{\"metadata\":{\"streams\":null},\"streams\":[{\"url\":\"https://host0.test/valida\"}]}");
+    if (strstr(url, "tt6100209")) return strdup("{\"metadata\":{\"streams\":[{\"streamData\":{\"type\":\"error\"}}]},\"streams\":[]}");
     if (strstr(url, "tt6100204")) return strdup("{\"streams\":[{\"streamData\":{\"type\":\"error\"},\"description\":\"detalhe-privado\"}]}");
     if (strstr(url, "tt6100205")) return strdup("{\"streams\":[{\"streamData\":{\"type\":\"statistic\"}}]}");
     if (strstr(url, "tt6100206")) return strdup("{\"streams\":[{\"streamData\":{\"type\":\"error\"}},{\"url\":\"https://host0.test/valida\"}]}");
@@ -367,9 +370,14 @@ int main(void) {
   r4_ausente("lista substituida antes do join");
   lista(1, "AIOStreams");
   diagnostico("tt6100204", 1, incerto, SEM_PENALIDADE);
+  diagnostico("tt6100207", 1, incerto, SEM_PENALIDADE);
+  diagnostico("tt6100209", 1, "AIOStreams 0 respondeu: não tem este título", SEM_PENALIDADE);
   diagnostico("tt6100205", 1, "AIOStreams 0 respondeu: não tem este título", SEM_PENALIDADE);
   captura = addons_consulta_capturar();
   assert(captura);
+  congelada(captura, "tt6100207", 1, -1);
+  congelada(captura, "tt6100208", 1, 1);
+  congelada(captura, "tt6100209", 1, 0);
   congelada(captura, "tt6100204", 1, -1); // aviso de erro, resultado incompleto
   congelada(captura, "tt6100205", 1, 0);  // estatistica isolada nao e erro
   congelada(captura, "tt6100206", 1, 1);  // a fonte valida continua disponivel

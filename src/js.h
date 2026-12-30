@@ -118,5 +118,8 @@ int js_texto_raiz_em(const char *ini, const char *fim, const char *chave,
                      char *dst, size_t tam);
 // Pointer to the start of a member value at the object's root.
 const char *js_valor_raiz_em(const char *ini, const char *fim, const char *chave);
+// Campo de um objeto JSON terminado em NUL. Devolve o próprio '[' mesmo
+// quando o array está vazio. Ignora campos homônimos dentro de metadados.
+const char *js_campo_array_raiz(const char *corpo, const char *chave);
 
 #endif
