@@ -75,6 +75,8 @@ int      legenda_ligada_em(unsigned geracao);
 // Geracao da faixa externa inglesa SRT/VTT pronta, ou 0. A consulta nao
 // copia texto. Somente apos consentimento, copiar os cues dessa geracao.
 unsigned legenda_ingles_ativa(void);
+// Primeiro lote do mkvass aceito para este dono. Consulta sem copiar texto.
+unsigned legenda_embutida_ativa(unsigned dono, unsigned *revisao);
 int legenda_ingles_copiar(unsigned dono, LegendaCue **saida);
 // O tradutor observa mudancas da principal e da segunda, inclusive em pausa.
 // Ambos os modulos notificam depois de soltar a trava de selecao.

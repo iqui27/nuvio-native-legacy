@@ -48,6 +48,7 @@
 #include "perfis.h"
 #include "ialegenda.h"
 #include "ialegtrad.h"
+#include "ialegtrad_base.h"
 #include "legtemp.h"
 #include "legmemoria.h"
 #include "cacheboost.h"
@@ -300,11 +301,14 @@ static int vaiOverlay(const VideoFaixa *f) {
 // desenhando por cima, o firmware ignorou o setSubtitleEnable, e isso e
 // outro bug (a resposta do uMS sai logo abaixo como "[video] {...}").
 static void overlayAssumir(int i, int ord) {
+  // Bancadas do seletor tambem ligam faixas sem o controlador de traducao.
+  extern void ialegtrad_overlay(const VideoFaixa *) __attribute__((weak));
   if (xtream_url_limitada(video_url_atual())) { video_escolher_legenda(i); return; }
   const VideoFaixa *f = video_legenda(i);
   int texto = f && f->numero >= 0 && !ehAss(f) && !ehPgs(f);
   // Texto: a TV segura a legenda enquanto a rede ainda nao entregou cues.
   video_escolher_legenda(texto ? i : -1);
+  if (ialegtrad_overlay) ialegtrad_overlay(f);
 #ifdef NV_ANDROID
   (void)ord;
   mkvass_iniciar(video_url_atual(), f->stream_id);

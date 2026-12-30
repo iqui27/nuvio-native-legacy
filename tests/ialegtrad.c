@@ -450,7 +450,7 @@ int main(void) {
     IaLegTradStats st; ialegtrad_stats(&st);
     // os cues do trecho 150s+ sao os traduzidos, nao os do comeco
     assert(st.cuesTraduzidos > 0);
-    assert(traduzido[15] || traduzido[16] || traduzido[17]);
+    assert(ativo.traduzido[15] || ativo.traduzido[16] || ativo.traduzido[17]);
     printf("PASS: salto rearma a janela no trecho novo\n");
   }
 
@@ -459,7 +459,7 @@ int main(void) {
     int cobertos = 0;
     LegendaCue *doc = copiarTraduzidas(&cobertos);
     assert(doc != NULL && cobertos > 0 && cobertos == traduzidoN);
-    assert(!traduzido[0]);
+    assert(!ativo.traduzido[0]);
     for (int i = 0; i < cobertos; i++) {
       assert(doc[i].inicio >= 140 && doc[i].fim == doc[i].inicio + 8);
       assert(strstr(doc[i].texto, "PT:Hello world") == doc[i].texto);

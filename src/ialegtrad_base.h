@@ -12,6 +12,9 @@
 const LegUiCand *ialegtrad_base(const LegUiCand *faixas, int n,
                               const char *id, const char *idioma);
 
+// Antes de iniciar o mkvass, vincula a escolha ao dono do primeiro lote.
+void ialegtrad_overlay(const VideoFaixa *faixa);
+
 // Entre pedidos, fora do desenho. O chamador fornece a candidata ativa e
 // a geracao que recebeu ao publicar essa faixa no overlay. O id escolhido
 // e obrigatorio, o idioma opcional. Nao seleciona faixa nem envia texto.
