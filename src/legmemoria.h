@@ -44,7 +44,7 @@ typedef struct {
   char tipo;          // 'e' embutida, 'a' addon, 0 = nenhuma
   int  numero;        // embutida: VideoFaixa.numero
   char id[24];        // addon: legendasui_id_addon; embutida: "c" inteira, "f" forcada/letreiros, "" antiga/desconhecida
-  char nome[48];      // so para o log (rotulo da faixa / provedor)
+  char nome[48];      // rótulo ou provedor. Na embutida 'c' pode distinguir completa de SDH.
   long long quandoS;
 } LegMem;
 
