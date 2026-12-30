@@ -586,7 +586,12 @@ object NvPlayer {
     // parallel/cache chain; it never downloads the initial range a second time.
     // Starting with ParaleloDataSource would allocate its 4 MB prefetch chunks
     // outside LoadControl's allocator, defeating the preparation memory cap.
-    private class OrigemPlayer(@Volatile var fabrica: DataSource.Factory, private val carga: CargaPlayer) : DataSource.Factory {
+    private class OrigemPlayer(@Volatile var fabrica: DataSource.Factory, private val carga: CargaPlayer,
+                                private val progressivo: Boolean) : DataSource.Factory {
+        // Publicado antes da troca de fábrica em promover(). Só a leitura
+        // que cruza essa troca pode continuar um preparo já pronto da ficha.
+        var continuarFicha = false
+
         override fun createDataSource(): DataSource = object : DataSource {
             private var atual: DataSource? = null
             private var fabricaAberta: DataSource.Factory? = null
@@ -614,8 +619,9 @@ object NvPlayer {
                     // AIO/debrid resolution already happened during preparation.
                     // Continue at the redirected media URL, with the same headers.
                     val finalUri = atual?.uri ?: s.uri
-                    val restante = s.buildUpon().setUri(finalUri)
-                        .setKey(s.key ?: s.uri.toString()).build().subrange(lidos)
+                    val antecipar = continuarFicha && progressivo && fonte is ParaleloDataSource.Factory &&
+                        carga.redeDoPreparo == redeLivre
+                    val restante = ParaleloDataSource.continuarPreparo(s, finalUri, lidos, antecipar)
                     atual?.close()
                     abrirFonte(restante, fonte)
                 }
@@ -1841,7 +1847,7 @@ object NvPlayer {
             } else serialHttp
             val token = if (preparando) 0L else medidor.sessao(geracao).also { medidorToken = it }
             val network = if (preparando) origemPreparo else r.rede(token)
-            r.origem = OrigemPlayer(network, r.carga)
+            r.origem = OrigemPlayer(network, r.carga, progressivo)
             val reserva = if (nativeAudioSyncDisponivel()) ReservaAudio(act) else null
             r.reserva = reserva
             // Prefer FFmpeg only on the single retry after an audio decoder failure.
@@ -2041,6 +2047,8 @@ object NvPlayer {
                     else -> "parcial"
                 }
                 medidorToken = medidor.sessao(geracao)
+                r.origem.continuarFicha = !preparada.proximo && !pausaPedida && !limitedSession &&
+                    bufferMs > 0 && r.p.playbackState == Player.STATE_READY
                 r.promover(medidorToken)
                 if (!r.construido()) construirPlayer(act, r)
                 Log.i(TAG, "[preparo] adotado tipo=$tipo motivo=$motivo buffer_ms=$bufferMs")

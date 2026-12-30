@@ -215,6 +215,19 @@ class ParaleloDataSource(
         // Menor pedaco do FIM DO ARQUIVO (ver `cauda` em abrir).
         private const val PEDACO_CAUDA_MIN = 128 shl 10
 
+        // A marca pertence a esta reabertura, nunca à sessão nem ao HTTP.
+        // Offset positivo sozinho também ocorre em seeks e na leitura do índice.
+        private class Continuacao(val inicio: Long) {
+            val pendente = java.util.concurrent.atomic.AtomicBoolean(true)
+        }
+
+        internal fun continuarPreparo(s: DataSpec, destino: Uri, lidos: Long, antecipar: Boolean): DataSpec {
+            val pedido = s.buildUpon().setUri(destino).setKey(s.key ?: s.uri.toString())
+            if (antecipar && lidos > 0 && s.customData == null && s.httpMethod == DataSpec.HTTP_METHOD_GET)
+                pedido.setCustomData(Continuacao(s.position + lidos))
+            return pedido.build().subrange(lidos)
+        }
+
         // Manifesto e segmento de streaming adaptativo: conexao unica.
         fun previa(uri: Uri): Boolean = uri.host?.lowercase()?.let {
             it == "dzcdn.net" || it.endsWith(".dzcdn.net")
@@ -710,6 +723,11 @@ class ParaleloDataSource(
             unicaIn = c.inputStream
             unicaOrigem = PassivoMedidor.origemDe(c.url)
             iniciar(dataSpec, unicaOrigem)
+            // A sonda 206 validada já ocupa uma vaga. Antecipar apenas os
+            // dois próximos pedidos, dentro da mesma janela e do mesmo pool.
+            val continuacao = dataSpec.customData as? Continuacao
+            if (continuacao?.inicio == pos && continuacao.pendente.compareAndSet(true, false))
+                encher(minOf(2, capacidade - 1))
             Log.i(TAG, "paralelo: $capacidade conexoes, pedaco ${pedaco shr 20} MB, ${(fim - pos) shr 20} MB a partir de $pos")
             return comprimento
         }
