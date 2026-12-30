@@ -135,6 +135,9 @@ int debrid_cache_lote(int q, const char (*h)[48], int n, signed char *r, unsigne
 #endif
 static int memoriaNextConsultas;
 #ifndef NV_TEST_PREF_REAL
+int fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *outra) {
+  (void)id; (void)grupo; (void)outra; return 0;
+}
 int fontepref_escolher_lista_next(const char *id, const Stream *s, int n,
                                   int (*pode)(int,int,void *), void *ctx) {
   (void)id;(void)s;(void)n;(void)pode;(void)ctx;memoriaNextConsultas++;return -1;

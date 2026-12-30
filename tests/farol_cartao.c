@@ -534,6 +534,9 @@ int ajustes_show_skip_credits(void) { return 0; }
 int ajustes_show_skip_cena(void) { return 0; }
 int fontepref_escolher(const char *id) { (void)id; return -1; }
 int fontepref_escolher_manual(const char *id) { (void)id; return -1; }
+int fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *outra) {
+  (void)id; (void)grupo; (void)outra; return 0;
+}
 int fontepref_escolher_lista_next(const char *id, const Stream *s, int n,
                                   int (*pode)(int, int, void *), void *ctx) {
   (void)id; (void)s; (void)n; (void)pode; (void)ctx; return -1;

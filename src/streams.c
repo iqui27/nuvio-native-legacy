@@ -3502,6 +3502,40 @@ static int preparoGrupoSemPerda(int i, int forte, void *u) {
       notaComparavel(s) + STREAM_MEMORIA_MARGEM < notaComparavel(melhor)) return 0;
   return !(p->lg && s->altura == melhor->altura && stream_e_mp4(melhor) && !stream_e_mp4(s));
 }
+
+// O grupo de uma temporada pode trocar de 2160p para 1080p. Somente no
+// Próximo automático, considerar a líder que já passou pelos filtros desta
+// lista. Nunca promover um 4K pelo rótulo nem buscar uma opção a mais.
+static int proximoNaFaixa(const char *alvo, EpisodioFonte ep, const Stream *fontes,
+                          int total, int grupo, const PreparoQualidade *preparo) {
+  if (grupo < 0 || grupo >= total || ep.t < 0 || ajustes_fonte_manual() ||
+      ajustes_fonte_primeira() || ajustes_fonte_prioridade() >= 2 || ajustes_fonte_ordem_uso())
+    return grupo;
+  const Stream *g = &fontes[grupo];
+  if (g->altura <= 0 || g->altura >= 2160 || !g->bingeGroup[0] || ehPlugin(g) ||
+      g->urlP2P || g->filtro.naoVod) return grupo;
+  int lider;
+  if (preparo) lider = preparo->melhor;
+  else {
+    int i = 0;
+    while (i < total && fontes[i].altura != 2160) i++;
+    if (i == total) return grupo;
+    lider = stream_automatico();
+  }
+  if (lider < 0 || lider >= total || lider == grupo) return grupo;
+  const Stream *s = &fontes[lider];
+  if (s->altura != 2160 || !cabeNoTeto(s) || s->urlP2P || ehPlugin(s) ||
+      s->foraCache || s->cacheNegado || indicesDoPacoteDistintos(g, s) ||
+      ((g->emCache || g->cacheNativo) && !s->emCache && !s->cacheNativo)) return grupo;
+  EpisodioFonte arquivo = episodioDoArquivo(s);
+  if (arquivo.t != ep.t || arquivo.e != ep.e || !fontepref_preserva_4k(alvo, g, s)) return grupo;
+  return lider;
+}
+
+int stream_proximo_automatico(int grupo) {
+  return proximoNaFaixa(alvoLista, episodioLista, lista, n, grupo, NULL);
+}
+
 void stream_preparo_definir_episodio(StreamPreparo *p, int t, int e) {
   if (p) { p->debrid.temporada = t; p->debrid.episodio = e; }
 }
@@ -3574,6 +3608,7 @@ StreamPreparo *stream_preparo_criar_alvo(const Stream *fontes, int total, int pr
     // O preparo e sempre do PROXIMO episodio: primeiro o bingeGroup da fonte
     // que esta tocando (fontepref.h, Next), depois a memoria do titulo.
     int lembrada = fontepref_escolher_lista_next(alvo, fontes, total, preparoGrupoSemPerda, &qualidade);
+    lembrada = proximoNaFaixa(alvo, episodioNext, fontes, total, lembrada, &qualidade);
     if (lembrada >= 0 && fonteregra_no_escopo(&escopo, ehPlugin(&fontes[lembrada]))) {
       for (int q = 0; q < total; q++) if (ordem[q] == lembrada) { pref = q; break; }
       // A politica de providers tambem recebe a preferida da lista propria.

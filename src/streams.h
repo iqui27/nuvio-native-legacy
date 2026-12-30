@@ -435,6 +435,8 @@ void stream_preparo_liberar(StreamPreparo *preparo);
 // referência só evita recalcular a vencedora. Cada fonte mantém seus vetos.
 typedef struct { int calculada, indice; unsigned geracao, revisao; } StreamGrupoReferencia;
 int  stream_grupo_sem_perda(int i, int forte, StreamGrupoReferencia *ref);
+// Após casar a fonte que tocou, preservar 4K comprovado no Próximo automático.
+int  stream_proximo_automatico(int grupo);
 // O mesmo sem as regras de auto-play (#202): canal ao vivo.
 int  stream_automatico_canal(void);
 // Exclui uma candidata que ja foi entregue ao player e travou no pipeline.

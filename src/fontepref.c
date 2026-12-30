@@ -19,10 +19,21 @@ static int carregado;
 static int perfil;
 static pthread_mutex_t travaTocando = PTHREAD_MUTEX_INITIALIZER;
 static FontePref tocandoPref;
+// Só na RAM. Para Próximo, conservar a evidência da faixa 4K que de fato
+// tocou. A preferência persistida não prova que o aparelho já a reproduziu.
+typedef struct {
+  uint64_t addon, badges, filtro[FONTEFILTRO_N];
+  int dv, atmos, av1, ac3;
+  const char *edicao;
+  char audio[sizeof ((Stream *)0)->audioIdiomas], legenda[sizeof ((Stream *)0)->legendaIdiomas];
+  char container[sizeof ((Stream *)0)->container];
+} FaixaTocando;
+static FaixaTocando tocando4k;
 
 static void esquecerTocando(void) {
   pthread_mutex_lock(&travaTocando);
   memset(&tocandoPref, 0, sizeof tocandoPref);
+  memset(&tocando4k, 0, sizeof tocando4k);
   pthread_mutex_unlock(&travaTocando);
 }
 
@@ -1251,7 +1262,55 @@ void fontepref_tocando(const char *id, const Stream *s) {
   pthread_mutex_lock(&travaTocando);
   montar(base, s, &tocandoPref);
   tocandoMp4 = stream_e_mp4(s);
+  memset(&tocando4k, 0, sizeof tocando4k);
+  if (s->altura == 2160 && s->arquivoReal && s->audioIdiomas[0] && s->container[0]) {
+    tocando4k.addon = s->addonIdentidade;
+    tocando4k.badges = s->badges;
+    tocando4k.dv = s->dolbyVision;
+    tocando4k.atmos = s->dolbyAtmos;
+    tocando4k.av1 = s->av1;
+    tocando4k.ac3 = s->filtro.ac3Explicito;
+    tocando4k.edicao = stream_edicao(s); // nome da tabela estática de edições
+    memcpy(tocando4k.filtro, s->filtro.valores, sizeof tocando4k.filtro);
+    snprintf(tocando4k.audio, sizeof tocando4k.audio, "%s", s->audioIdiomas);
+    snprintf(tocando4k.legenda, sizeof tocando4k.legenda, "%s", s->legendaIdiomas);
+    snprintf(tocando4k.container, sizeof tocando4k.container, "%s", s->container);
+  }
   pthread_mutex_unlock(&travaTocando);
+}
+
+int fontepref_preserva_4k(const char *id, const Stream *grupo, const Stream *outra) {
+  char base[24], nome[FONTEPREF_ARQUIVO], audio[FONTEPREF_TRILHA];
+  char lanc[FONTEPREF_LANC], nivel[FONTEPREF_NIVEL];
+  if (!id || !cfgBinge || !grupo || !outra || grupo->altura <= 0 || grupo->altura >= 2160 ||
+      outra->altura != 2160 || !outra->arquivoReal || !outra->audioIdiomas[0]) return 0;
+  fontepref_id_base(id, base, sizeof base);
+  fileKey(outra->arquivo, nome, sizeof nome);
+  fontepref_trilha(outra, audio, sizeof audio);
+  fontepref_nivel(outra, nivel, sizeof nivel);
+  fontepref_lancamento(outra, lanc, sizeof lanc);
+  const char *formato = strchr(lanc, '|'), *edicao = stream_edicao(outra);
+  // Mesma obra, fonte de vídeo, codec e HDR, ainda que mude o grupo de
+  // lançamento. O nome precisa confirmar o 4K. Metadados parciais não bastam.
+  if (!nome[0] || !formato || strncmp(formato, "|2160|", 6) ||
+      formato[6] == '|' || strstr(formato, "||")) return 0;
+  int mp4 = stream_e_mp4(outra);
+  pthread_mutex_lock(&travaTocando);
+  const FontePref *p = &tocandoPref;
+  const FaixaTocando *v = &tocando4k;
+  const char *anterior = strchr(p->lancamento, '|');
+  int ok = p->altura == 2160 && tocandoMp4 >= 0 && tocandoMp4 == mp4 &&
+           base[0] && !strcmp(p->id, base) && p->bingeGroup[0] && !strcmp(p->bingeGroup, grupo->bingeGroup) &&
+           p->provedor[0] && !strcasecmp(p->provedor, outra->provedor) && v->addon == outra->addonIdentidade &&
+           !strcmp(nome, p->arquivo) && anterior && !strcmp(anterior, formato) && !strcmp(nivel, p->nivel) &&
+           !strcmp(audio, p->trilha) && !strcmp(v->audio, outra->audioIdiomas) &&
+           !strcmp(v->legenda, outra->legendaIdiomas) && !strcmp(v->container, outra->container) &&
+           !strcmp(v->edicao ? v->edicao : "", edicao ? edicao : "") &&
+           v->badges == outra->badges && v->dv == outra->dolbyVision && v->atmos == outra->dolbyAtmos &&
+           v->av1 == outra->av1 && v->ac3 == outra->filtro.ac3Explicito &&
+           !memcmp(v->filtro, outra->filtro.valores, sizeof v->filtro);
+  pthread_mutex_unlock(&travaTocando);
+  return ok;
 }
 
 // CONTINUAR ASSISTINDO SEM LINK GUARDADO (dono, 25/11): o card do proximo
@@ -1277,6 +1336,7 @@ int fontepref_tocando_semear(const char *id) {
   pthread_mutex_lock(&travaTocando);
   tocandoPref = *p;
   tocandoMp4 = -1;
+  memset(&tocando4k, 0, sizeof tocando4k);
   pthread_mutex_unlock(&travaTocando);
   return 2;
 }
