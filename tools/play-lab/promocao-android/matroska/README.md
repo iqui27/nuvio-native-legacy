@@ -2,6 +2,8 @@
 
 **A correção B adiantou a primeira leitura. A primeira amostra de vídeo continuou levando cerca de 2,30 s com 650 ms de atraso por GET.** O extrator pediu 4 bytes para começar e precisou de mais 237 leituras para conhecer o endereço do índice. A reabertura saiu do offset zero em A e passou ao byte 4 em B. Continuou no caminho até o primeiro salto.
 
+Esta primeira comparação usa um pedido mínimo. O [controle do pedido do Media3 1.8.0](pedido-real/README.md) identificou uma diferença relevante no cabeçalho e nas flags. Para a versão do aplicativo, consulte [a integração, os intervalos e o corpo lento](integrado/README.md). As séries de [índice frontal](remux/README.md) e [índice frontal com a primeira integração](remux/integrado/README.md) separam custo de leitura de custo de empacotamento.
+
 ## Resultados de 30 de dezembro de 2026
 
 A [série ABBA e BAAB](resultados.csv) reúne 120 execuções, quatro por lado em cada combinação de atraso e momento do clique. As 120 entregaram a mesma amostra AVC, com 94.447 bytes e o mesmo SHA-256. As diferenças pequenas, de poucos milissegundos, não bastam para separar efeito da variação local. Não há medida de imagem na tela.

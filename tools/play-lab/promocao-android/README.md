@@ -2,6 +2,8 @@
 
 Quando a pessoa dá Play na ficha, o preparo pode estar entre o envio do GET e o primeiro `read`. A revisão `354509832` fecha esse HTTP e reabre a mesma posição. O servidor local reproduz a corrida bloqueando a resposta até a troca da fábrica. Outro controle promove depois dos cabeçalhos e antes da primeira leitura.
 
+**Atualização da integração.** A descrição e os 110 testes abaixo referem-se ao leitor `4f737ec9a`. No [pedido padrão do Media3](matroska/pedido-real/README.md), um campo ICY impede a adoção desse caminho genérico. O [ensaio de integração](matroska/integrado/README.md) confronta a revisão inicial, a correção de fim de arquivo e a proteção contra espera do corpo. Em MKV direto elegível, o último leitor reutiliza apenas a leitura que a ficha já iniciou no pedido padrão. A mudança de leitor no índice pode transferir o tamanho validado mesmo depois de uma leitura parcial.
+
 ## O que muda
 
 A decisão é publicada antes da troca volátil da fábrica. Exige ficha ativa com `buffer_ms=0`, player fora de READY, GET progressivo sem cache, sem pausa, episódio seguinte ou sessão limitada, sem dados ou cabeçalhos específicos do pedido, reserva HTTP ativa e mesma rede. Se algum byte já foi entregue, a continuação anterior segue no primeiro byte pendente.

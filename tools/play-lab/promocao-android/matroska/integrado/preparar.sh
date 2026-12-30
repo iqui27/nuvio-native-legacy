@@ -14,5 +14,13 @@ bash "$base/../../preparar.sh" "$tmp/revisao" "$rev"
 mv M "$tmp/prototipo"
 mv "$tmp/revisao/common" M
 python3 -B "$base/pedido.py"
-cp "$base/IntegradoTest.kt" .
+if grep -q 'var fichaDoInicio = false' M/OrigemPlayer.kt; then
+    cp "$base/IntegradoTest.kt" .
+else
+    git -C "$base" show 8dbe6de45:tools/play-lab/promocao-android/matroska/integrado/IntegradoTest.kt > IntegradoTest.kt
+    if ! grep -q 'fun fimMkv(' M/HttpPreparo.kt; then
+        sed '/^    private val posIndice/,$d' IntegradoTest.kt > "$tmp/inicial"
+        { cat "$tmp/inicial"; echo '}'; } > IntegradoTest.kt
+    fi
+fi
 printf '%s\n' "$rev" > revisao.txt

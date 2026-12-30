@@ -50,3 +50,19 @@ adaptar("executar.sh",
         ("PromocaoTest.kt PrefixoTest.kt", "PromocaoTest.kt PrefixoTest.kt IntegradoTest.kt"),
         ("MediaHttpBudgetBorrow,Prefixo}Test", "MediaHttpBudgetBorrow,Prefixo,Integrado}Test"),
         ('python3 -B analise.py "$1"', 'python3 -B analise.py "$1" --integrado'))
+
+# O leitor mais recente só faz esta leitura se a origem é uma ficha
+# no início do filme. O adaptador configura o mesmo estado da aplicação.
+if "var fichaDoInicio = false" in Path("M/OrigemPlayer.kt").read_text():
+    for lado in "ABM":
+        corpo = "origem.fichaDoInicio = ativa" if lado == "M" else "Unit"
+        Path(lado, "Ficha.kt").write_text(
+            "package space.nuvio.nativelegacy\n"
+            "internal fun marcarFicha(origem: OrigemPlayer, ativa: Boolean) { " + corpo + " }\n")
+    adaptar("MedirMkv.kt", ("val leitor = origem.createDataSource()", """marcarFicha(origem, tipo != "frio")
+    val leitor = origem.createDataSource()"""))
+    adaptar("serie.py", ('(650, "abertura", "normal"),', '(650, "abertura", "normal"), (650, "lido", "normal"),'))
+    adaptar("executar.sh", (" --integrado", " --ficha"))
+elif "fun fimMkv(" not in Path("M/HttpPreparo.kt").read_text():
+    adaptar("serie.py", ('+ [(50, "abertura", "semCorpoInicial")]', ''))
+    adaptar("executar.sh", (" --integrado", " --somente-abertura"))

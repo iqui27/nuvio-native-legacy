@@ -17,6 +17,8 @@ class IntegradoTest {
         extra: Map<String, List<String>> = emptyMap(),
         val perfil: String = "normal",
         val antesDoPlay: Int = 0,
+        val adiar: Boolean = false,
+        val ficha: Boolean = true,
         val alterarUrl: Boolean = false,
         val total: Long = 5_490_455_272L,
         pedido: (DataSpec) -> DataSpec = { it }
@@ -28,6 +30,7 @@ class IntegradoTest {
         val http = DefaultHttpDataSource.Factory().setConnectTimeoutMs(1500).setReadTimeoutMs(2000)
         val rede = redeLivre
         var leituras = 0
+        var pedidoSerial = 0
         var durante: () -> Unit = {}
         private val preparo = HttpPreparo(DataSource.Factory {
             object : HttpDataSource by http.createDataSource() {
@@ -42,9 +45,11 @@ class IntegradoTest {
                     "Content-Range" to listOf("bytes ${spec.position}-${total - 1}/$total"))) + extra
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                     check(++leituras == 1)
+                    pedidoSerial = length
                     if (bloco == 0) return C.RESULT_END_OF_INPUT
                     val n = minOf(bloco, length)
                     Midia.pacote(spec.position, n).copyInto(buffer, offset)
+                    if (perfil == "invalido") buffer[offset] = 0
                     durante()
                     return n
                 }
@@ -55,10 +60,14 @@ class IntegradoTest {
         val leitor = origem.createDataSource()
         val inicios get() = servidor.pedidos.map { it.inicio }
         init {
+            origem.fichaDoInicio = ficha
             leitor.open(spec)
             if (antesDoPlay > 0) assertEquals(antesDoPlay, ler(0, antesDoPlay))
+            if (!adiar) adotar()
+        }
+        fun adotar(pausada: Boolean = false) {
             check(preparo.adotar())
-            publicar(origem, false, 0L, false, false, false)
+            publicar(origem, false, 0L, false, pausada, false)
             promover()
         }
         fun promover() { origem.fabrica = ParaleloDataSource.Factory(null, emptyMap(), http) }
@@ -66,7 +75,9 @@ class IntegradoTest {
             val b = ByteArray(tamanho + 6) { 17 }
             val n = leitor.read(b, 3, tamanho)
             assertTrue(n in 1..tamanho)
-            assertArrayEquals(Midia.pacote(spec.position + de, n), b.copyOfRange(3, 3 + n))
+            val esperado = Midia.pacote(spec.position + de, n)
+            if (perfil == "invalido" && de == 0) esperado[0] = 0
+            assertArrayEquals(esperado, b.copyOfRange(3, 3 + n))
             assertTrue(b.take(3).all { it == 17.toByte() } && b.drop(3 + n).all { it == 17.toByte() })
             return n
         }
@@ -104,9 +115,10 @@ class IntegradoTest {
 
     @Test fun todosOsRetornosCurtosConservamCadaByte() {
         for (tam in listOf(1, 2, 3, 4, 5, 256, 759, 760, 761, 4095, 4096, 8000)) {
-            Caso(tam).use { c ->
+            Caso(tam, adiar = true).use { c ->
                 val n = minOf(tam, 4096)
                 val primeiro = c.ler(0, 4)
+                c.adotar()
                 assertEquals(minOf(n, 4), primeiro)
                 if (n > 4) assertEquals(n - 4, c.ler(4, n + 6))
                 assertEquals(1, c.leituras)
@@ -137,15 +149,17 @@ class IntegradoTest {
                 assertEquals(listOf(0L), it.inicios)
             }
         }
-        Caso(extra = mapOf("Vary" to listOf("Accept-Encoding"))).use {
+        Caso(adiar = true, extra = mapOf("Vary" to listOf("Accept-Encoding"))).use {
             it.ler(0, 4)
             assertEquals(1, it.leituras)
+            it.adotar()
+            it.ler(4, 20)
             assertTrue(it.inicios.isEmpty())
         }
     }
 
     @Test fun cancelamentoDentroDaLeituraNaoEntregaBytes() {
-        Caso().use { c ->
+        Caso(adiar = true).use { c ->
             val b = ByteArray(4)
             c.durante = { c.carga.cancelada = true }
             assertThrows(InterruptedIOException::class.java) { c.leitor.read(b, 0, 4) }
@@ -154,22 +168,80 @@ class IntegradoTest {
         }
     }
 
-    @Test fun trocaDuranteALeituraReabreDoZeroSemExporASobra() {
+    @Test fun adotarDuranteALeituraSoAproveitaSobraNaMesmaRede() {
         for (trocarRede in listOf(true, false)) {
-            Caso().use { c ->
-                c.durante = { if (trocarRede) redeLivre++ else c.promover() }
+            Caso(adiar = true).use { c ->
+                c.durante = {
+                    c.adotar()
+                    if (trocarRede) redeLivre++
+                }
                 c.ler(0, 4)
                 c.ler(4, 17)
                 assertEquals(1, c.leituras)
-                assertEquals(listOf(0L), c.inicios)
+                assertEquals(if (trocarRede) listOf(0L) else emptyList<Long>(), c.inicios)
             }
         }
     }
 
     @Test fun eofAntesDoCabecalhoNaoViraVideo() {
-        Caso(0).use { c ->
+        Caso(0, adiar = true).use { c ->
             assertThrows(EOFException::class.java) { c.leitor.read(ByteArray(4), 0, 4) }
             assertTrue(c.inicios.isEmpty())
+        }
+    }
+
+    @Test fun seOPlayJaChegouNaoEsperaPeloCorpoSerial() {
+        Caso().use { c ->
+            c.durante = { fail("leitura serial depois do clique") }
+            c.ler(0, 4)
+            assertEquals(0, c.leituras)
+            assertEquals(listOf(0L), c.inicios)
+        }
+    }
+
+    @Test fun semEbmlNaoPulaBytesNaOrigemNemOsLevaParaOutraFabrica() {
+        Caso(adiar = true, perfil = "invalido").use { c ->
+            c.ler(0, 4)
+            c.ler(4, 8)
+            assertEquals(4096, c.pedidoSerial)
+            assertTrue(c.inicios.isEmpty())
+            c.adotar()
+            c.ler(12, 8)
+            assertEquals(listOf(12L), c.inicios)
+        }
+    }
+
+    @Test fun aFichaSemPromocaoEntregaTodaASobraUmaVez() {
+        Caso(adiar = true).use { c ->
+            c.ler(0, 4)
+            c.ler(4, 1)
+            assertEquals(4091, c.ler(5, 6000))
+            assertEquals(1, c.leituras)
+            assertTrue(c.inicios.isEmpty())
+        }
+    }
+
+    @Test fun pedidoForaDaFichaOuPausadoContinuaNoByteLogico() {
+        for (ficha in listOf(true, false)) {
+            Caso(adiar = true, ficha = ficha).use { c ->
+                c.ler(0, 4)
+                assertEquals(if (ficha) 4096 else 4, c.pedidoSerial)
+                c.adotar(pausada = ficha)
+                c.ler(4, 8)
+                assertEquals(listOf(4L), c.inicios)
+            }
+        }
+    }
+
+    @Test fun respostaIcyOuVaryDoPreparoNaoAutorizaALeituraMaior() {
+        for (campo in listOf("icy-metaint" to "128", "Vary" to "Icy-MetaData")) {
+            Caso(adiar = true, extra = mapOf(campo.first to listOf(campo.second))).use { c ->
+                c.ler(0, 4)
+                assertEquals(4, c.pedidoSerial)
+                c.adotar()
+                c.ler(4, 8)
+                assertEquals(listOf(4L), c.inicios)
+            }
         }
     }
 

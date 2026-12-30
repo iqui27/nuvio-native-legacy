@@ -6,6 +6,8 @@ Rode a partir da raiz. Os ensaios são independentes. Os arquivos são temporár
 
 O [ensaio de leitura e extração no Android](mkv-4k/README.md) compara três revisões de `ParaleloDataSource`. Usa um arquivo virtual de 5,49 GB e o extrator Matroska do Media3. Verifica a mídia lida, os saltos até o índice, as amostras de áudio e vídeo e as recusas de respostas incoerentes.
 
+O [controle de 4K na TCL](mkv-4k/tv/README.md) separa arquivo local, HTTP no aparelho e ponte. A [adoção no Android](promocao-android/matroska/integrado/README.md) mede o instante em que a reprodução assume o GET da ficha, inclusive com o corpo atrasado. Para mídia própria, o [ensaio de remultiplexação](promocao-android/matroska/remux/README.md) compara a posição do índice, os pacotes e os saltos de reprodução.
+
 ## MP4 e retomada
 
 ```sh
