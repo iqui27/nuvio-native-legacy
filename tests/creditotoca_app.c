@@ -49,6 +49,7 @@ static struct { long tmdb; const char *nome, *arte; } spotPessoaDepois;
 static Uint32 spotPessoaDesde;
 #define SPOT_PESSOA_PRAZO_MS 1
 #define SDL_GetTicks() agora
+static unsigned esmaecer_entrada_geracao(void) { return 0; }
 static void detail_mostrar_pessoa(long t, const char *n, const char *a) { (void)t; (void)n; (void)a; }
 #include "troca.inc"
 static void pedirSerie(void) {   // Continuar na serie B, que veio pela rede

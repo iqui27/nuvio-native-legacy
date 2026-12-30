@@ -1837,7 +1837,7 @@ static const char *V_DET_PROG[] = { "Barras", "Trilha" };
 // fabrica). O valor gravado e o indice DESTA lista (chave nova
 // paginaEstilo2Local); ajustes_pagina_estilo devolve o PAGINA_ESTILO_* de
 // ajustes.h, e a chave antiga paginaEstiloLocal (0..3) vira Vitrine ao ler.
-static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Órbita" };
+static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Página corrida" };
 static const Opcao OPCOES[AJ_N] = {
   ESC("Qualidade máxima",           V_QUALIDADE, 4),
   ESC("Dolby Vision",               V_LIGA, 2),
@@ -4376,6 +4376,12 @@ int ajustes_cor_viva(void) {
        : valor[AJ_TEMA] == AJ_TEMA_TEXTURA_SUTIL ? CORVIVA_TEXTURA_SUTIL
        : CORVIVA_DESLIGADA;
 }
+// A cor vem da logo ou da arte e o botao a passa pela receita unica
+// (acetinado.h). Os acentos fixos e o Tom claro ficam como sao.
+int ajustes_cor_receita(void) {
+  int m = ajustes_cor_viva();
+  return m != CORVIVA_DESLIGADA && m != CORVIVA_SIMPLES_CLARO;
+}
 int ajustes_cor_logo(void) { return lig(AJ_COR_LOGO); }
 // Lida por todo desenho de painel/pilula/foco (uma comparacao): so o visual
 // muda, nenhum layout, e desligada nada do desenho antigo e tocado.
@@ -5403,7 +5409,10 @@ int ajustes_detalhe_elenco_visto(void) { return lig(AJ_DET_ELENCO_VISTO); }
 int ajustes_detalhe_topo(void) { return valor[AJ_DET_TOPO] >= 0 && valor[AJ_DET_TOPO] < 3 ? valor[AJ_DET_TOPO] : 0; }
 int ajustes_detalhe_progresso_trilha(void) { return valor[AJ_DET_PROG_TRILHA] == 1; }
 // PAGINA_ESTILO_ORBITA/TABS/PALCO/VITRINE de ajustes.h.
-int ajustes_pagina_estilo(void) { return valor[AJ_PAGINA_ESTILO] == 1 ? PAGINA_ESTILO_ORBITA : PAGINA_ESTILO_VITRINE; }
+// A PAGINA CORRIDA (29/12) entrou no lugar da Orbita: o mesmo motor da Vitrine
+// (cinemab.inc), com telas que juntam duas secoes. O valor gravado 1 e o mesmo.
+int ajustes_pagina_estilo(void) { return PAGINA_ESTILO_VITRINE; }
+int ajustes_pagina_corrida(void) { return valor[AJ_PAGINA_ESTILO] == 1; }
 // Nome (chave i18n) do estilo atual: "Vitrine" no Cinema B (menu "...").
 const char *ajustes_pagina_estilo_nome(void) {
   int v = valor[AJ_PAGINA_ESTILO];
@@ -5671,6 +5680,18 @@ int ajustes_descobrir_na_busca(void)  { return valor[AJ_DESCOBRIR] == 0; }
 
 int ajustes_cw_ligado(void)           { return lig(AJ_CW_LIGADO); }
 int ajustes_cw_ok_toca(void)          { return valor[AJ_CW_OK] == 0; }
+// #1307: preferencia desta TV, independente da acao de OK e fora do catalogo de UI.
+static int cwRetomarAuto;
+int ajustes_cw_retomar_auto(void) { return cwRetomarAuto; }
+int ajustes_cw_retomar_auto_definir(int ligado) {
+  int anterior = cwRetomarAuto;
+  if (ligado != 0 && ligado != 1) return 0;
+  if (anterior == ligado) return 1;
+  cwRetomarAuto = ligado;
+  if (gravar()) return 1;
+  cwRetomarAuto = anterior;
+  return 0;
+}
 int ajustes_cw_estilo(void)           { return valor[AJ_CW_ESTILO]; }
 int ajustes_cw_fonte(void)            { return valor[AJ_CW_FONTE]; }
 int ajustes_cw_thumb_episodio(void)   { return lig(AJ_CW_THUMB); }
@@ -7022,6 +7043,7 @@ void ajustes_dir(const char *dir) {
      trouxe, nunca o padrao de valor[] */
   if (!dir || !*dir) return;
   snprintf(dirAjustes, sizeof dirAjustes, "%s", dir);
+  cwRetomarAuto = 0;
   memoriaEscolhida = 0;
   bibliotecaFonteEscolhida = 0;
   valor[AJ_ESCALA_TEXTO] = valorPadrao[AJ_ESCALA_TEXTO];
@@ -7101,6 +7123,12 @@ void ajustes_dir(const char *dir) {
   while (fgets(linha, sizeof linha, f)) {
     char chave[64]; int v, i, inicio = 0;
     if (sscanf(linha, "%63s%n", chave, &inicio) != 1) continue;
+    if (!strcmp(chave, "cwRetomarAutoLocal")) {
+      // So o valor explicito 1 dispensa a pergunta.
+      char opcao, sobra;
+      cwRetomarAuto = sscanf(linha + inicio, " %c %c", &opcao, &sobra) == 1 && opcao == '1';
+      continue;
+    }
     if (!strcmp(chave, "notaTituloFontes")) {
       int ordem[EX_NFONTES], seen[EX_NFONTES] = {0}, pos;
       char *p = linha + inicio, *fim;
@@ -7547,6 +7575,7 @@ static int gravarArquivoVetor(const int *vv) {
     }
     fprintf(f, "%s %d\n", CHAVE[i], vv[i]);
   }
+  fprintf(f, "cwRetomarAutoLocal %d\n", cwRetomarAuto);
   fprintf(f, "notaTituloFontes");
   for (i = 0; i < EX_NFONTES; i++) fprintf(f, " %d", ajustes_nota_fonte(i));
   fprintf(f, "\n");

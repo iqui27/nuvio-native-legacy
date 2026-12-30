@@ -36,6 +36,7 @@
 static Uint32 fakeTicks = 1000u;
 #include "home_real.inc"
 Uint32 SDL_GetTicks(void) { return fakeTicks; }
+unsigned esmaecer_entrada_geracao(void) { return 0; }
 
 // ---- dubles minimos da UI/ambiente + espias do roteador de detalhe ----
 static int stubPerfil = 1;

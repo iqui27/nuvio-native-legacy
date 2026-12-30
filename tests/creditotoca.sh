@@ -13,7 +13,11 @@ i = app.index('static unsigned cwEsperaCiclo;')
 # usam outros serviços e podem estar entre as duas funções testadas.
 fim = app.index('static void tocarPorId(', i)
 troca = app.index('static void trocaDeTituloSeSolicitada(void) {', fim)
-Path(sys.argv[1]).write_text(app[i:fim] + app[troca:app.index('// EXTRAS DE LEGENDA', troca)])
+# O roteador também consulta o pedido assíncrono quando a descoberta termina.
+assinc = app.index('// ASSISTIR assíncrono')
+assinc_fim = app.index('// LINK EXTERNO', assinc)
+Path(sys.argv[1]).write_text(app[assinc:assinc_fim] + app[i:fim] +
+                             app[troca:app.index('// EXTRAS DE LEGENDA', troca)])
 det = Path('src/detail.c').read_text()
 def fn(ini):
     a = det.index(ini)

@@ -313,6 +313,8 @@ int ajustes_acento_entrada(int modo);
 // ajustes_aplicar_blob / ajustes_mesclar_blob) — como os seis acentos fixos
 // novos de 03/10, que o app web ainda nao tem.
 int  ajustes_cor_viva(void);
+int  ajustes_cor_receita(void);
+int  ajustes_pagina_corrida(void);   // 1 = Pagina corrida (no lugar da Orbita)   // 1 = o botao usa a receita unica (acetinado.h)
 // "Cor da logo": 1 = com tema dinamico, o destaque sai do logo do titulo.
 int  ajustes_cor_logo(void);
 // "Interface de vidro" (local, desligada de fabrica): 1 = paineis translucidos
@@ -884,6 +886,8 @@ void  ajustes_definir_ocultar_filmes_vistos(int ligado);
 void  ajustes_seguro_iniciar(int caiu);
 int   ajustes_cw_ligado(void);          // continueWatchingEnabled
 int   ajustes_cw_ok_toca(void);         // OK no card: 1 = toca direto (cwOkLocal)
+int   ajustes_cw_retomar_auto(void);    // 0 = perguntar (padrao), 1 = retomar sem perguntar
+int   ajustes_cw_retomar_auto_definir(int ligado); // 1 = sucesso; 0 = valor invalido ou falha ao salvar
 int   ajustes_cw_estilo(void);          // 0 card, 1 largo (wide), 2 poster
 int   ajustes_cw_thumb_episodio(void);  // useEpisodeThumbnailsInCw
 // AJ_CWF_*: 0 = todas (conta primeiro, Trakt e — com vinculo — Simkl

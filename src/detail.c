@@ -3757,6 +3757,17 @@ static void maisDisponiveis(int d[DMAIS_N]) {
     // Sense/Farol: o comparativo de gosto sai do menu da prancha (NLM7t) —
     // "More like this" e o Explorar, nao o Compare do Farol.
     d[DMAIS_COMPARAR] = 0;
+    // Cinema B: o menu nao repete o que a tela ja mostra. Assistido tem botao
+    // na mesma linha; a sinopse so entra quando o hero a cortou.
+    if (estiloVitrine()) {
+      d[DMAIS_VISTO] = d[DMAIS_VISTO_SAI] = 0;
+      if (!dethero_sinopse_cortada()) d[DMAIS_SINOPSE] = 0;
+      // "Mais assim" e "Nao e pra mim" sao as reacoes do botao Avaliar; a
+      // resenha pelo celular esta em "Escrever resenha" na secao de resenhas,
+      // que so existe quando ja ha alguma.
+      d[DMAIS_MAIS_ASSIM] = d[DMAIS_NAO_PARA_MIM] = 0;
+      if (extras_n_comentarios() > 0) d[DMAIS_RESENHA_CELULAR] = 0;
+    }
   }
 }
 static int temMais(void) {
@@ -4510,6 +4521,7 @@ static void pedirAssistido(const char *id, const char *tipo, int marcar) {
   snprintf(pedAssistidoId, sizeof pedAssistidoId, "%s", id ? id : "");
   snprintf(pedAssistidoTipo, sizeof pedAssistidoTipo, "%s", tipo ? tipo : "");
 }
+static int cbAtivo(void);   // cinemab.inc
 static void heroSpecAbrirMais(void) {
   int d[DMAIS_N], t, e;
   char fontes[64];
@@ -4521,6 +4533,7 @@ static void heroSpecAbrirMais(void) {
   maisInstantaneo(heroSpecMaisT, heroSpecMaisE);
   detmais_definir_fontes(fontes);
   maisDisponiveis(d);
+  detmais_estilo_cb(cbAtivo());
   detmais_abrir(d);
 }
 
@@ -4773,9 +4786,12 @@ static void heroSpecAgir(int acao, const HeroAlvo *alvoGesto) {
     // "marcar"; gravarLote leva ao rewatch_registrar), como a linha "Mark as
     // rewatched" do menu de episodios — nunca o Unmark do historico original.
     if (!a->tem) return;
-    if (serie && a->temEp)
-      episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e,
-                                   rewatch_ativa(a->imdb) || vistoep_estado(a->imdb, a->t, a->e) != 1);
+    if (serie && a->temEp) {
+      const int m = rewatch_ativa(a->imdb) || vistoep_estado(a->imdb, a->t, a->e) != 1;
+      episodios_marcar_episodio_id(a->imdb, a->tipo, a->t, a->e, m);
+      ilha_avisar("assistido", ILHA_OK, m ? "aj_check-check" : "aj_x",
+                  i18n(m ? "Marcado como assistido" : "Marcado como não assistido"), 3000u, 0);
+    }
     else if (!serie && ci && !strcmp(ci->imdb, a->imdb) && !strcmp(ci->tipo, a->tipo))
       pedirAssistido(a->imdb, a->tipo, !cat_visto(ci));
   }
@@ -5361,6 +5377,7 @@ static void detail_evento_(const SDL_Event *e) {
         int d[DMAIS_N];
         maisInstantaneo(0, 0);
         maisDisponiveis(d);
+        detmais_estilo_cb(cbAtivo());
         detmais_abrir(d);
       } else {
         pedFontes = 1;
@@ -8022,12 +8039,16 @@ static int heroSpec(float a, float desloc, int sala) {
   nota[0] = 0;
   if (notaDe(idx) > 0) badge_nota_texto(nota, sizeof nota, notaDe(idx));
   d.imdb = nota;
-  // CB-01/CF-01: a nota do TMDB no selo claro; sem ela, a do IMDb de antes.
-  { static char nTmdb[16];
-    int nt10 = extras_nota(EX_TMDB) / (extras_fonte_percentual(EX_TMDB) ? 10 : 1);
-    nTmdb[0] = 0;
-    if (estiloVitrine() && nt10 > 0) badge_nota_texto(nTmdb, sizeof nTmdb, nt10);
-    d.tmdb = nTmdb; }
+  // CB-01/CF-01: no Cinema B o destaque segue Ajustes > Notas no titulo, na
+  // ordem da pessoa, com no maximo tres.
+  if (estiloVitrine()) {
+    static NotasPlano plano;
+    unsigned char q[EX_NFONTES] = {0};
+    int i, f;
+    for (i = 0; i < 3 && (f = notaFonte(i)) >= 0; i++) q[f] = 1;
+    notasui_planejar(&plano, notasDados()->cru, 900.0f, 0.0f, q);
+    d.notas = &plano;
+  }
   d.servidores = servidoresDisponiveis;
   // Primario: a regra da TV (Continue/Watch + episodio; reassistida).
   if (heroSpecEpisodio(&t, &e)) {
@@ -8050,6 +8071,8 @@ static int heroSpec(float a, float desloc, int sala) {
   d.primario = prim;
   for (b = 0; b < n; b++) d.tem[heroSpecAcao(acaoEm(b))] = 1;
   d.salvo = ci && ci->naLista;
+  { int vt = 0, ve = 0;
+    d.visto = ci && (heroSpecEpisodio(&vt, &ve) ? vistoep_estado(ci->imdb, vt, ve) == 1 : cat_visto(ci)); }
   d.etiqueta[DET_HERO_SALVAR] = i18n("Salvar na biblioteca");
   heroSpecEtiquetaAssistido(etqAss, sizeof etqAss);
   d.etiqueta[DET_HERO_ASSISTIDO] = etqAss;
@@ -8112,7 +8135,7 @@ static int heroSpec(float a, float desloc, int sala) {
   d.filme = !ehSerie();
   if (sala) {
     logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478, 640, 106, 760, a);
-    dethero_meta_sala(meta, d.tmdb, d.imdb, a);
+    dethero_meta_sala_notas(meta, d.notas, a);
     return 1;
   }
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:

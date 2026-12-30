@@ -1,13 +1,22 @@
 // Harness for the real deeplinkAbrir body, extracted by deeplink.sh.
 #include "deeplink.h"
 #include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
-typedef struct { long tmdb; const char *tipo; } CatItem;
-static CatItem items[] = {{603, "channel"}, {603, "series"}, {603, "movie"}};
+typedef unsigned Uint32;
+typedef struct { char imdb[64]; long tmdb; char tipo[12]; } CatItem;
+static CatItem items[] = {
+  { .tmdb = 603, .tipo = "channel" },
+  { .tmdb = 603, .tipo = "series" },
+  { .tmdb = 603, .tipo = "movie" }
+};
 static int count, opened, played, requested, detail;
 static int cwTocarT, cwTocarE, cwEspera, cwRewatch, cwEsperaDesde;
 static CatItem cwEsperaItem;
+static int cwRetomar;
+#include "deeplink_cw.inc"
 enum { TELA_BUSCA, MENU_BUSCAR, TELA_LOGIN, TELA_ESCOLHA_PERFIL };
 static int tela, busy;
 static int active, aguardandoFonte, fonteEscolhida, autoEsperaN;
@@ -22,6 +31,10 @@ static void limparFontePendente(void) { fontePendenteTipo = 0; }
 static void limparFonteVOD(void) { sourcePolicy = 0; }
 static void p2pmotor_cancelar(void) { cancelled++; }
 static void p2p_cancelar(void) {}
+static unsigned agora = 1000;
+static unsigned SDL_GetTicks(void) { return agora; }
+static unsigned entradaGeracao;
+static unsigned esmaecer_entrada_geracao(void) { return entradaGeracao; }
 static int cenaSeg = -1, cenaEp;
 static void cenas_armar(const char *id, int t, int e, int seg, int dur) {
   (void)id; (void)t; (void)dur; cenaSeg = seg; cenaEp = e;
@@ -63,7 +76,38 @@ static void desc_pedir_titulo_tmdb(long id, const char *type) {
   busy = 1;
 }
 
+// Dependencias do roteador extraido: a descoberta entrega um indice novo e a
+// abertura de titulo e uma navegacao real para o handoff assincrono observar.
+typedef struct {
+  int tipo, indice;
+  long tmdb, tituloTmdb;
+  char tituloTipo[8], id[80], nome[140], arte[4], base[600];
+} SpotPedido;
+static SpotPedido spotPessoaDepois;
+static unsigned spotPessoaDesde;
+#define SPOT_PESSOA_PRAZO_MS 15000
+static int descPronto = -1, voltaIdx = -1, creditoTocado;
+static int desc_titulo_pronto(void) { int v = descPronto; descPronto = -1; return v; }
+static int detail_pediu_abrir(void) { return -1; }
+static int detail_credito_toca(const CatItem *c) { (void)c; return 0; }
+static int ctxlista_tomar(int i) { (void)i; return 0; }
+static int vertudo_tomar_titulo_tmdb(int i) { (void)i; return 0; }
+static int podeAbrirPorIndice(const CatItem *c) { (void)c; return 1; }
+static void detail_volta_notar(int i) { voltaIdx = i; }
+static int abrirItemPorIndice(int i, const CatItem *c) { (void)c; opened = i; detail = 1; return 1; }
+static void creditoTocar(const CatItem *c, int serie) { (void)c; (void)serie; creditoTocado++; }
+static void detail_mostrar_pessoa(long tmdb, const char *nome, const char *arte) {
+  (void)tmdb; (void)nome; (void)arte;
+}
+
+static void tocarPagina(int t, int e, int inicio) {
+  if (t >= 0 && e > 0) { cwTocarT = t; cwTocarE = e; }
+  cwEspera = 0; cwRewatch = -1; (void)inicio;
+  detail_pedir_reproduzir();
+}
+
 #include "deeplink_abrir.inc"
+#include "deeplink_troca.inc"
 
 static void dispatch(void) {
 #include "deeplink_dispatch.inc"
@@ -96,8 +140,15 @@ int main(int argc, char **argv) {
   count = 3; active = 1; aguardandoFonte = 2; fonteEscolhida = -2;
   preparation = sourcePolicy = fontePendenteTipo = autoEsperaN = stalkerRenovando = 1;
   torrentPendente = 4;
+  cwPedido = (CwPedido){ .ativo = 1, .retomar = 1, .perfil = 3, .sessao = 9, .t = 1, .e = 2 };
+  cwTocarT = 1; cwTocarE = 2; cwEspera = cwRetomar = 1; cwEsperaDesde = 41; cwRewatch = 3;
+  strcpy(cwEsperaItem.imdb, "tt0000001");
+  strcpy(tocarQuando.id, "tt0000002");
   deeplinkAbrir(&replacement);
   assert(opened == 2 && played == 1 && !active);
+  assert(!cwPedido.ativo && !cwPedido.retomar && !cwPedido.perfil && !cwPedido.sessao);
+  assert(!cwTocarT && !cwTocarE && !cwEspera && !cwRetomar && !cwEsperaDesde && cwRewatch == -1);
+  assert(!cwEsperaItem.imdb[0] && !tocarQuando.id[0]);
   assert(aguardandoFonte == 0); // Otherwise app_atualizar consumes and drops Play.
   assert(fonteEscolhida == -1 && !autoEsperaN && !stalkerRenovando);
   assert(!preparation && !sourcePolicy && !fontePendenteTipo);
@@ -108,6 +159,67 @@ int main(int argc, char **argv) {
   assert(deeplink_parse("nuvio-legacy://play/series/tt12637874/1/3?t=754", &replacement));
   deeplinkAbrir(&replacement);
   assert(cenaSeg == 754 && cenaEp == 3 && imdbPedido == 1);
+  assert(!strcmp(tocarQuando.id, "tt12637874") && tocarQuando.t == 1 && tocarQuando.e == 3);
+
+  // An uncached TMDB series keeps season, episode and Play intent for the
+  // asynchronous discovery completion instead of opening only the title page.
+  assert(deeplink_parse("nuvio-legacy://play/series/603/2/5", &replacement));
+  snprintf(items[1].tipo, sizeof items[1].tipo, "movie");
+  count = 2; opened = -1; played = requested = detail = busy = 0;
+  memset(&tocarQuando, 0, sizeof tocarQuando);
+  deeplinkAbrir(&replacement);
+  assert(opened == -1 && played == 0 && requested == 1);
+  assert(tocarQuando.tmdb == 603 && tocarQuando.t == 2 && tocarQuando.e == 5);
+  assert(!strcmp(tocarQuando.id, "tmdb:603") && tocarQuando.desde == 1000);
+
+  // A TMDB id alone is not enough: movie×series with the same id must not
+  // consume or fire the intent, even when the wrong item carries the same
+  // pseudo-id `tmdb:603` that the pending deep link uses.
+  snprintf(items[1].imdb, sizeof items[1].imdb, "tmdb:603");
+  played = 0;
+  assert(!tocarQuandoAplicar(&items[1], 0, 1));
+  assert(tocarQuando.id[0] && played == 0);
+  snprintf(items[1].tipo, sizeof items[1].tipo, "series");
+  cwTocarT = cwTocarE = 0;
+  assert(tocarQuandoAplicar(&items[1], 0, 1));
+  assert(played == 1 && cwTocarT == 2 && cwTocarE == 5);
+  assert(!tocarQuando.id[0]);
+
+  // The real router body consumes desc_titulo_pronto, opens the discovered
+  // series and only then applies the preserved season/episode Play handoff.
+  snprintf(items[1].tipo, sizeof items[1].tipo, "movie");
+  busy = 0; opened = -1; detail = 0; played = 0;
+  entradaGeracao++;   // KEYDOWN discreto do pedido; o KEYUP dele nao incrementa
+  deeplinkAbrir(&replacement);
+  assert(busy && tocarQuando.id[0]);
+  snprintf(items[1].tipo, sizeof items[1].tipo, "series");
+  descPronto = 1; cwTocarT = cwTocarE = 0;
+  trocaDeTituloSeSolicitada();
+  assert(opened == 1 && detail == 1 && voltaIdx == 1);
+  assert(played == 1 && cwTocarT == 2 && cwTocarE == 5);
+  assert(descPronto == -1 && !tocarQuando.id[0]);
+
+  // A detail already opened by manual navigation cancels the pending autoplay;
+  // otherwise the asynchronous answer would hijack the path the person chose.
+  deeplinkAbrir(&replacement);
+  played = 0;
+  assert(!tocarQuandoAplicar(&items[1], 1, 1));
+  assert(played == 0 && !tocarQuando.id[0]);
+
+  // Back/Home/Busca or any other real input after the request also wins over
+  // the pending autoplay, even if no detail is open when discovery finishes.
+  deeplinkAbrir(&replacement);
+  entradaGeracao++;
+  played = 0;
+  assert(!tocarQuandoAplicar(&items[1], 0, 1));
+  assert(played == 0 && !tocarQuando.id[0]);
+
+  // The same helper enforces the 15 s timeout instead of leaving a stale Play.
+  deeplinkAbrir(&replacement);
+  agora += 15000;
+  played = 0;
+  assert(!tocarQuandoAplicar(&items[1], 0, 1));
+  assert(played == 0 && !tocarQuando.id[0]);
 
   const char *urls[] = {"nuvio-legacy://play/movie/603",
                         "nuvio-legacy://play/series/603"};
@@ -120,12 +232,13 @@ int main(int argc, char **argv) {
     assert(played == 1 && requested == 0);
 
     // Only the opposite media type (plus a channel) exists locally.
-    items[1].tipo = series ? "movie" : "series";
+    snprintf(items[1].tipo, sizeof items[1].tipo, "%s", series ? "movie" : "series");
     count = 2; opened = -1; played = requested = detail = busy = 0;
     deeplinkAbrir(&d);
     assert(opened == -1 && played == 0);
     assert(requested == (series ? 1 : 2) && imdbPedido == 1);
-    items[1].tipo = "series";
+    assert(tocarQuando.tmdb == 603 && tocarQuando.t == 0 && tocarQuando.e == 0);
+    snprintf(items[1].tipo, sizeof items[1].tipo, "series");
   }
 
   // Cold start: a link posted while the profile chooser is up stays queued and

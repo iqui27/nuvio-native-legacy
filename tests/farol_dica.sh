@@ -124,7 +124,8 @@ abrir_idx_fn = app[ai_ini:ai_fim]
 
 tr_ini = app.index('static void trocaDeTituloSeSolicitada(void) {')
 tr_fim = app.index('\n// EXTRAS DE LEGENDA', tr_ini)
-troca_fn = trecho('static unsigned cwEsperaCiclo;', 'static void tocarPorId(')
+troca_fn = trecho('// ASSISTIR assíncrono', '// LINK EXTERNO')
+troca_fn += trecho('static unsigned cwEsperaCiclo;', 'static void tocarPorId(')
 troca_fn += app[tr_ini:tr_fim]
 
 il_ini = app.index('    if (o && qual == ILHA_VIVO && !ilhacart_vivo_vale(&ic))')

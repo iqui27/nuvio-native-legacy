@@ -24,7 +24,22 @@ void gfx_sombra_caixa(GfxRect r, float raio, float dx, float dy, float b, unsign
 #ifndef NV_TOUCH_UI   // na de toque o teste tem os seus
 int layout_modo_mobile(void) { return 0; }
 #endif
+int legenda2_traduzida(void) { return 0; }
+#ifndef NV_TESTE_TRADUCAO_UI
 void legendasui_abrir_segunda(void) {}
+void legendasui_abrir_todas(void) {}
+void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void)) { (void)s; (void)a; }
+int ialegtrad_disponibilidade(void) { return IALEGTRAD_BLOQUEADA; }
+int ialegtrad_permitir(int v) { (void)v; return 0; }
+int ialegenda_consentimento(void) { return 0; }
+int ialegenda_traducao_espera_s(void) { return 0; }
+int farolconsent_llm_ativo(void) { return 0; }
+unsigned long long farolconsent_identidade(int *t, unsigned long long *g) { (void)t; (void)g; return 1; }
+int farolconsent_definir(int v) { (void)v; return 0; }
+uint64_t legenda2_sessao(void) { return 1; }
+unsigned legenda_geracao(void) { return 1; }
+uint64_t perfis_identidade_geracao(void) { return 1; }
+#endif
 const char *legendasui_segunda_texto(void) { return ""; }
 const char *legendasui_sync_texto(void) { return ""; }
 void legendasui_sync_agir(void) {}
@@ -57,7 +72,6 @@ FRACO float ftv_viva_y(const FtvViva *l, int i, float *h) {
 }
 FRACO void gfx_foco_pintar(GfxRect r, float raio, float f, float a) { (void)r; (void)raio; (void)f; (void)a; }
 FRACO void legendasui_abrir_busca(void) {}
-FRACO void legendasui_abrir_todas(void) {}
 static int idiomasTeste, passoIdiomaTeste;
 FRACO void legendasui_abrir_idiomas(int passo) { idiomasTeste = 1; passoIdiomaTeste = passo; }
 FRACO int legendasui_idiomas_tv(const LegUiCand **ativa) { if (ativa) *ativa = NULL; return 2; }

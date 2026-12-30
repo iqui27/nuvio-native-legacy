@@ -111,6 +111,8 @@ int  player_retomar_pergunta_aberta(void);
 // A proxima abertura deste titulo retoma sem perguntar: a pessoa ja escolheu
 // "Retomar" (cartao da ilha). Vale para uma abertura; "" ou NULL desfaz.
 void player_retomar_decidido(const char *imdb);
+// Comecar o proximo play deste titulo (t/e = 0 no filme) em `seg`, sem perguntar.
+void player_pedir_posicao(const char *imdb, int t, int e, double seg);
 void player_retomar_pergunta_responder(int retomar);
 #ifdef NV_ANDROID
 // Prepara a mesma retomada do Play sem abrir sessao nem gravar progresso.
@@ -291,6 +293,9 @@ float player_posicao_seg(void);
 // posSeg no eixo do FILME INTEIRO (partes.h): marcas de cena de filme em
 // partes gravam este, nao o segundo do arquivo que toca.
 double player_posicao_filme_seg(void);
+// Instante de busca na legenda principal, com relogio, mapa do AutoSync
+// e atraso do usuario ja aplicados. Nao somar offsets novamente.
+double player_posicao_legenda_efetiva(void);
 int   player_pausado(void);
 // Rever um trecho do canal, `atrasS` segundos atras, no que a TV guardou; 0 = ao vivo.
 // Devolve 0 quando nao ha gravacao que chegue la.
