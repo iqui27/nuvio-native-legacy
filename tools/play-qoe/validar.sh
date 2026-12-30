@@ -49,6 +49,10 @@ rodar() {
   fi
 }
 rodar relatorio python3 -B tools/play-qoe/test_qoe.py
+rodar medicao_android_tv python3 -B tools/play-qoe/test_android_tv.py
+rodar relogio_visual python3 -B tools/play-qoe/test_winscope.py
+rodar roteiro_android_tv sh -n tools/play-qoe/medir-android-tv.sh
+rodar gravacao_android_tv bash -n tools/play-qoe/gravar-android-tv.sh
 rodar trava_playback python3 -B tests/trava_playback.py
 for nome in playinicio play_pedido creditotoca trailer-preparo retomamorna \
             proximopreparo proxepisodioid proxprefetch preparo_rede fonteauto fonte_ordem_addon fonte_decisao_parcial \
@@ -61,6 +65,9 @@ if (( android )); then
   rodar video_android_partida bash tests/video_android_partida.sh
 fi
 if (( integracao )); then
+  for nome in rede_sonda rede_lifetime rede_parada; do
+    rodar "$nome" bash "tests/$nome.sh"
+  done
   rodar player_android_p8 bash tests/player_android_p8.sh
   rodar fontes_parcial bash tests/fontes_parcial.sh ${quadro[@]+"${quadro[@]}"}
 fi
