@@ -164,6 +164,7 @@ HTTPS page, and YouTube trailers only in the single-threaded build.
 | Samsung Tizen 6.5/7 (native .tpk) | Should work (same code as 6.0 and 8/9); few reports yet. |
 | Samsung Tizen 6.0 (native .tpk) | **Works**, confirmed. |
 | Samsung Tizen 4.0/5.0 (native .tpk) | **Works**, confirmed on two 4.0 and two 5.0 sets (2018–2019). |
+| Samsung Tizen 5.5 (native .tpk) | Same package as 4.0/5.0; not confirmed on a real set yet. |
 | Samsung WebAssembly `.wgt` | Discontinued — use the native `.tpk`. |
 | Hisense VIDAA | Experimental, untested. |
 
@@ -368,9 +369,9 @@ Each one of these cost me at least a day:
   symbol (`SDL_CreateRGBSurfaceWithFormat`, SDL 2.0.5), replaced in
   `src/sdlcompat.h`, so the same package runs on webOS 3 and up.
 
-And on Samsung, where the app is WebAssembly in the TV's browser: one busy main
-thread and the whole app waits. Most of the Samsung speedups came from moving
-work off it (image decoding in a Worker, no synchronous storage writes, no
+The discontinued Samsung `.wgt` ran as WebAssembly in the TV's browser: one busy
+main thread and the whole app waited. Most of its speedups came from moving work
+off it (image decoding in a Worker, no synchronous storage writes, no
 per-frame file checks).
 
 ---
