@@ -5,7 +5,7 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-video-android-retomada.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 flags=(-O1 -g -Isrc -Wno-deprecated-declarations -Wno-macro-redefined)
 if [ -x /usr/libexec/java_home ]; then
-  jdk=$(/usr/libexec/java_home)
+  jdk="${JAVA_HOME:-$(/usr/libexec/java_home)}"
   flags+=(-I/opt/homebrew/include -I/opt/homebrew/include/SDL2
     -I"$jdk/include" -I"$jdk/include/darwin")
 else
