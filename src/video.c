@@ -931,10 +931,19 @@ static struct {
   double alvo;
   Uint64 ate;
   int conferir;
+  Uint32 cargaEm;   // ultimo instante em que o buffer inicial ainda enchia
 } inicioPendente;
+// Esta TV abriu no comeco apesar do playTime.start: nao vale esperar de novo.
+static int inicioIgnorado;
+// A TV abre no quadro-chave ANTERIOR ao ponto, e uma busca pararia nele tambem.
+// Medido na C9: 403,8 s para um alvo de 413 s. 12 s cobre os 250 quadros que
+// separam quadros-chave no x264 a 24 fps. Perto do comeco a folga fica curta,
+// para nao confundir com um arquivo que abriu em zero e andou.
 static int inicioConfirmado(double inicio, double alvo, double amostra) {
+  double antes = alvo <= 10.0 ? 0.5 : alvo <= 60.0 ? 3.0 : 12.0;
+  double depois = alvo <= 10.0 ? 0.5 : 3.0;
   return inicio > 1.0 && alvo > 1.0 && fabs(inicio - alvo) < 0.5 &&
-         fabs(amostra - alvo) <= (alvo <= 10.0 ? 0.5 : 3.0);
+         amostra >= alvo - antes && amostra <= alvo + depois;
 }
 static _Atomic int tocando, falhou, terminou;
 static pthread_mutex_t travaHdrObservado = PTHREAD_MUTEX_INITIALIZER;
@@ -5944,6 +5953,8 @@ void video_volume(int pct) {
 // A posicao MOSTRADA muda na hora (senao a barra nao responde ao toque); o que
 // espera o repouso e o comando ao pipeline.
 #define SEEK_REPOUSO_MS 350
+#define INICIO_RELOGIO_MS 1500
+#define INICIO_BUFFER_MAX_MS 10000
 
 void video_buscar(double segundos) {
   // Um seek mais novo (do dono ou de outra recuperacao) vence a reaplicacao
@@ -5981,16 +5992,33 @@ void video_buscar(double segundos) {
   pthread_mutex_unlock(&travaAmostra);
 }
 
+// A primeira busca da retomada espera o relogio da TV quando a carga ja levou o
+// ponto. Na C9 o primeiro currentTime so vem depois do buffer inicial; buscar
+// antes joga fora esse buffer e a imagem atrasa de 4 a 9 s. Chamar com
+// travaAmostra. Uma amostra em qualquer lugar encerra a espera.
+static int inicioEsperaRelogio(Uint32 agora) {
+  if (!inicioPendente.conferir || inicioIgnorado || dtsSessao || posAmostra > 0.0 ||
+      inicioPendente.alvo <= 60.0 || (Sint32)(agora - seekEm) >= INICIO_BUFFER_MAX_MS)
+    return 0;
+  if (bufferandoDesde) { inicioPendente.cargaEm = agora; return 1; }
+  Uint32 base = inicioPendente.cargaEm && (Sint32)(inicioPendente.cargaEm - seekEm) > 0
+      ? inicioPendente.cargaEm : seekEm;
+  return (Sint32)(agora - base) < INICIO_RELOGIO_MS;
+}
+
 static void enviarSeekPendente(Uint32 agora) {
   // Se o play esta esperando um seek, solte-o ja na confirmacao da TV.
   // posSeg e otimista e nao pode confirmar o proprio pedido de busca.
   pthread_mutex_lock(&travaAmostra);
   int confirmado = inicioPendente.conferir && !seekEnvEm && !seekRetryEm &&
       !dtsSessao && inicioConfirmado(inicioPendente.alvo, seekAlvo, posAmostra);
-  if (!seekEm || (!confirmado && (Sint32)(agora - seekEm) < 0)) {
+  if (!seekEm || (!confirmado && ((Sint32)(agora - seekEm) < 0 || inicioEsperaRelogio(agora)))) {
     pthread_mutex_unlock(&travaAmostra);
     return;
   }
+  if (inicioPendente.conferir && !confirmado && inicioPendente.alvo > 60.0 &&
+      posAmostra > 0.0 && posAmostra < 30.0)
+    inicioIgnorado = 1;
   double alvo = seekAlvo;
   seekEm = 0;
   inicioPendente.conferir = 0;

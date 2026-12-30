@@ -342,6 +342,60 @@ static void testarRetomada(void) {
   eventoPayload("{\"currentTime\":500200}",sessao);
   assert(video_webos_avancou());
 
+  /* C9: the first clock sample only comes after the initial buffer. Do not
+   * seek while it fills, nor right after it; the sample confirms the load even
+   * on the keyframe before the target (403.8 s for 413 s). */
+#define CARGA "{\"loadCompleted\":{}}"
+#define ENCHE "{\"bufferingStart\":{}}"
+#define CHEIO "{\"bufferingEnd\":{}}"
+  inicioIgnorado=0;
+  abrirRetomada(413.0);
+  eventoPayload(CARGA,sessao);eventoPayload(ENCHE,sessao);
+  video_buscar(413.0);
+  Uint32 base=seekEm;
+  enviarSeekPendente(base+4000);
+  assert(seekEm && !native_seek_calls);
+  eventoPayload(CHEIO,sessao);eventoPayload("{\"playing\":{}}",sessao);
+  enviarSeekPendente(base+5000);
+  assert(seekEm && !native_seek_calls);
+  eventoPayload("{\"currentTime\":403835}",sessao);
+  enviarSeekPendente(base+5100);
+  assert(!seekEm && !native_seek_calls);
+
+  /* Both waits are bounded. */
+  abrirRetomada(413.0);
+  eventoPayload(CARGA,sessao);eventoPayload(ENCHE,sessao);
+  video_buscar(413.0);base=seekEm;
+  enviarSeekPendente(base+9999);
+  assert(seekEm && !native_seek_calls);
+  enviarSeekPendente(base+10000);
+  assert(native_seek_calls==1 && native_seek_ms==413000);
+  abrirRetomada(413.0);
+  eventoPayload(CARGA,sessao);
+  video_buscar(413.0);base=seekEm;
+  enviarSeekPendente(base+1499);
+  assert(seekEm && !native_seek_calls);
+  enviarSeekPendente(base+1500);
+  assert(native_seek_calls==1 && native_seek_ms==413000 && !inicioIgnorado);
+
+  /* A TV that ignores the start point: seek at the first sample, and do not
+   * wait on the next open. */
+  abrirRetomada(413.0);
+  eventoPayload(CARGA,sessao);eventoPayload(ENCHE,sessao);
+  video_buscar(413.0);base=seekEm;
+  eventoPayload("{\"currentTime\":200}",sessao);
+  enviarSeekPendente(base);
+  assert(native_seek_calls==1 && native_seek_ms==413000 && inicioIgnorado);
+  abrirRetomada(413.0);
+  eventoPayload(CARGA,sessao);eventoPayload(ENCHE,sessao);
+  video_buscar(413.0);
+  enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1);
+  inicioIgnorado=0;
+#undef CARGA
+#undef ENCHE
+#undef CHEIO
+
   /* A stale clock, an optimistic UI position or an unrelated timestamp
    * cannot acknowledge a new pipeline. Unknown duration still needs seek. */
   abrirRetomada(122.25);
