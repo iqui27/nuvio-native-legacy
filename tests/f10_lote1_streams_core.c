@@ -66,6 +66,7 @@ static void stubSalaDraw(float x, float y, float w, float a) {
 
 #include "../src/streams.c"
 #include "f10_farol_stub.h"
+#include "f10_streams_stub.h"
 #ifdef __APPLE__
 float f10_streams_sala_bloco_h(void) { return 0.0f; }
 void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a) {
@@ -320,17 +321,6 @@ void player_toast(const char *t, unsigned ms) { (void)t; (void)ms; }
 void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom) { (void)ic; (void)tom; player_toast(t, ms); }
 
 int plrilha_direita(void) { return 1; }
-int plrilha_fim_atual(char *out, size_t n) { if (n) out[0] = 0; return 0; }
-float modal21_botao_largura(const char *rotulo, const char *icone) { (void)rotulo; (void)icone; return 200.0f; }
-float modal21_botao(GfxRect r, const char *rotulo, const char *icone, int foco, int estilo, float a) {
-  (void)rotulo; (void)icone; (void)foco; (void)estilo; (void)a; return r.w;
-}
-float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
-  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
-}
-float txt_bloco_centro_bruto(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
-  (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
-}
 static PlrIlhaPedido pedido;
 void plrilha_pedir(const PlrIlhaPedido *p) {
   if (p && p->corpo) {
@@ -385,7 +375,6 @@ float txt_addon_bloco(TxtEstilo st, const char *s, float x, float y, float w, in
   (void)st; (void)s; (void)x; (void)y; (void)w; (void)g; (void)a; (void)l; (void)ct; (void)cb; return 24.0f;
 }
 int plrilha_fim_atual(char *o, size_t n) { if (o && n) o[0] = 0; return 0; }
-float gfx_opacidade_grupo = 1.0f;
 float modal21_botao_largura(const char *s, const char *ic) { (void)ic; return s ? (float)strlen(s) * 8.0f + 48.0f : 56.0f; }
 float modal21_botao(GfxRect r, const char *s, const char *ic, int f, int e, float a) {
   (void)s; (void)ic; (void)f; (void)e; (void)a; return r.w;
@@ -418,6 +407,12 @@ TxtLinha txt_linha_corta(TxtEstilo e, const char *s, int r, int g, int b, int a,
   TxtLinha l = txt_linha(e, s, r, g, b, a);
   if (l.w > maxW) l.w = (int)maxW;
   return l;
+}
+TxtLinha txt_linha_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a) {
+  return txt_linha(e, s, r, g, b, a);
+}
+TxtLinha txt_linha_corta_bruta(TxtEstilo e, const char *s, int r, int g, int b, int a, float maxW) {
+  return txt_linha_corta(e, s, r, g, b, a, maxW);
 }
 TxtEstilo txt_papel_vod(int corpo, int peso) { (void)corpo; (void)peso; return TXT_BODY; }
 float txt_tracking(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float a, float tr) {
@@ -548,8 +543,7 @@ static void test_f13_dpad_fallback_order(void) {
   keyEv(SDLK_DOWN);
   assert(grupo == 1 && foco == 0);
 
-  // In the classic sheet, legacy -1 <-> 0 <-> 1 order holds
-  classica = 1;
+  classica = 0;
   stream_folha_sala_h = NULL;
   stream_folha_abrir();
   folhaGeometria();
@@ -565,8 +559,9 @@ static void test_f13_dpad_fallback_order(void) {
   tituloConteudo(&lista[0], nome, sizeof nome, ep, sizeof ep);
   assert(!strcmp(ep, "T2:E4") && strstr(lista[0].arquivo, "S02E04"));
 
+  // In the classic sheet, legacy -1 <-> 0 <-> 1 order holds
   // Classic keeps the legacy -1 <-> 0 <-> 1 order.
-  folhaClassica = 1;
+  classica = 1;
   stream_folha_abrir();
   navigationCount = 0; anim = 0.2f;
   grupo = -1; foco = 0;
