@@ -45,6 +45,7 @@ static void testaRota(void) {
 
 static void testaLimpeza(void) {
   char b[64];
+  OK(peca_chave_limpar(" AQ.Ab_9\n", b, sizeof b) == 7 && !strcmp(b, "AQ.Ab_9"));
   OK(peca_chave_limpar(" AIza-Sy_9\r\nX-Evil: 1", b, sizeof b) == 16 && !strcmp(b, "AIza-Sy_9X-Evil1"));
   OK(peca_pedido_limpar("  algo\r\n curto\t e  engra\xC3\xA7" "ado  ", b, sizeof b) && !strcmp(b, "algo curto e engra\xC3\xA7" "ado"));
   // Corte no meio de um caractere UTF-8 volta ao inicio dele.

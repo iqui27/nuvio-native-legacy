@@ -23,6 +23,51 @@ with tempfile.TemporaryDirectory(prefix='nuvio-avoffset-', dir=os.environ.get('T
     replay = tmp / 'Replay.kt'
     replay.write_text(r'''
 import space.nuvio.nativelegacy.AudioVideoSyncOffset
+import space.nuvio.nativelegacy.SaidaAtrasoAudio
+import space.nuvio.nativelegacy.pcm
+import androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig
+import android.media.AudioFormat
+
+fun testarSaida() {
+    fun config(encoding: Int, tunneling: Boolean = false, offload: Boolean = false) =
+        AudioTrackConfig(encoding, 48000, 12, tunneling, offload, 4096)
+    val saida = SaidaAtrasoAudio()
+    val pcm = config(AudioFormat.ENCODING_PCM_16BIT)
+    val eventos = mutableListOf<AudioTrackConfig?>()
+    saida.iniciar(pcm)
+    saida.liberar()
+    saida.adotar { eventos.add(it) }
+    check(eventos.isEmpty()) // preparo liberado antes da adocao
+    saida.iniciar(pcm)
+    saida.iniciar(pcm)
+    saida.liberar() // retorno atrasado da primeira faixa
+    check(eventos == listOf(pcm, pcm) && pcm.pcm)
+    saida.liberar()
+    check(eventos == listOf(pcm, pcm, null))
+
+    val preparo = SaidaAtrasoAudio()
+    val ac3 = config(AudioFormat.ENCODING_AC3)
+    preparo.iniciar(pcm)
+    preparo.iniciar(ac3)
+    eventos.clear()
+    preparo.adotar { eventos.add(it) }
+    preparo.liberar()
+    check(eventos == listOf(ac3) && !ac3.pcm)
+    preparo.iniciar(pcm)
+    preparo.liberar()
+    check(eventos == listOf(ac3, pcm))
+    preparo.liberar()
+    check(eventos.last() == null)
+
+    val offload = config(AudioFormat.ENCODING_PCM_16BIT, offload = true)
+    val tunel = config(AudioFormat.ENCODING_PCM_16BIT, tunneling = true)
+    preparo.iniciar(offload)
+    preparo.iniciar(tunel)
+    preparo.liberar()
+    check(eventos.takeLast(2) == listOf(offload, tunel))
+    preparo.liberar()
+    check(eventos.last() == null)
+}
 
 // Same equation as Media3 1.8.0 VideoFrameReleaseControl.calculateEarlyTimeUs,
 // without the elapsed-loop correction because that term is identical in paired
@@ -40,6 +85,7 @@ fun medir(delayMs: Int, speed: Float): Triple<Long, Long, Long> {
 }
 
 fun main() {
+    testarSaida()
     val zero = medir(0, 1f)
     val positivo = medir(150, 1f)
     val negativo = medir(-150, 1f)
@@ -57,5 +103,5 @@ fun main() {
 }
 ''')
     classpath = os.pathsep.join(map(str, [*deps, tmp / 'app']))
-    kotlinc([kt / 'Hdr10PlusVideoRenderer.kt', replay], tmp / 'replay', classpath)
-    subprocess.run([java, '-cp', os.pathsep.join((str(tmp / 'replay'), str(stdlib))), 'ReplayKt'], check=True)
+    kotlinc([kt / 'Hdr10PlusVideoRenderer.kt', kt / 'SaidaAtrasoAudio.kt', replay], tmp / 'replay', classpath)
+    subprocess.run([java, '-cp', os.pathsep.join((str(tmp / 'replay'), classpath)), 'ReplayKt'], check=True)

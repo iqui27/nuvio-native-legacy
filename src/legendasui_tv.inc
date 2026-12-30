@@ -120,7 +120,12 @@ static void ltvAbrir(int modo) {
   ltvMontar();
   for (int i = 0; i < ltv.n; i++) if (ltv.l[i].tipo == LT_CAND && ativoNoSlot(ltvSlot(), &cand[ltv.l[i].i])) { ltvFocar(i); break; }
 }
-void legendasui_abrir_todas(void) { ltvAbrir(LTV_TODAS); }
+void legendasui_abrir_todas(void) {
+  if (player_osd_novo() && layout_tv_ativo()) { ltvAbrir(LTV_TODAS); return; }
+  legendasui_abrir();
+  mais = 1; alvo = 0; rolagemZerar(); focoChave[0] = 0; foco = 0;
+  montarLinhas(); focar(0);
+}
 void legendasui_abrir_idiomas(int passo) {
   ltvAbrir(LTV_IDIOMAS);
   if (passo && ltv.n > 1) ltvFocar((ltv.foco + passo + ltv.n) % ltv.n);
@@ -170,7 +175,10 @@ static int ltvEvento(const SDL_Event *e) {
   return LEGUI_TRATADO;
 }
 static float ltvConteudo(void) { float h = 0; for (int i = 0; i < ltv.n; i++) h += (i ? 4 : 0) + ltvFechada(i); if (ltv.n) h += ltvAberta(ltv.foco) - ltvFechada(ltv.foco); return h; }
-static float ltvJan(void) { float h = ltvConteudo(), m = LTV_JAN - (ltv.modo == LTV_BUSCA && ltv.nAba ? 72 : 0); return h < m ? h : m; }
+static float ltvJan(void) {
+  float abas = ltv.modo == LTV_BUSCA && ltv.nAba ? 72.0f : 0;
+  return fminf(ltvConteudo(), fminf(LTV_JAN, luLimiteFolha() - 36.0f) - abas);
+}
 static float ltvAltura(void) { ltvMontar(); return 12 + (ltv.modo == LTV_BUSCA && ltv.nAba ? 72 : 0) + (ltv.n ? ltvJan() : 230.0f) + 24; }
 // "Combina com a sua fonte" / "Mesmo grupo": pelo nome do arquivo da legenda e o da fonte.
 static const char *ltvCombina(const LegUiCand *c) {
@@ -251,7 +259,14 @@ static void ltvLinhaDes(int i, GfxRect r, float f, float a) {
       if (at) { float w = ftv_texto(TXT_G20M, i18n("Em uso"), r.x + r.w - 22, y + 28, 130, 1, fc, .86f, k); ftv_icone("pl_check", r.x + r.w - 22 - w - 28, y + 28, 22, fc, 1, k); }
       if (nomeado && arq[0] && !strncmp(nm, arq, 12)) { int cc = ftv_tinta(fc); GfxRecorteAnt rc = gfx_recorte_dentro(r.x, r.y, r.w, r.h); txt_addon_bloco(TXT_V2_LN_B, arq, r.x + 22, y + 48, r.w - 44, cc, k, NULL, y + 40, r.y + r.h - 4); gfx_recorte_voltar(rc); arqJa = 1; }   // o nome inteiro, em ate duas linhas
       else ftv_texto(TXT_G28B, nm, r.x + 22, y + 64, r.w - 44, 0, fc, 1, k);
-      if (at) { if (s) { LegendaCue q2[1]; if (legenda2_cues(player_posicao_filme_seg(), q2, 1) > 0) snprintf(fala, sizeof fala, "%.390s", q2[0].texto); } else if (!legenda_texto(player_posicao_filme_seg(), player_leg_estilo()->atrasoMs, fala, sizeof fala)) fala[0] = 0; for (char *p = fala; *p; p++) if (*p == '\n') *p = ' '; }
+      if (at) {
+        if (s) {
+          LegendaCue q2[1];
+          double pos = legenda2_traduzida() ? player_posicao_legenda_efetiva() : player_posicao_filme_seg();
+          if (legenda2_cues(pos, q2, 1) > 0) snprintf(fala, sizeof fala, "%.390s", q2[0].texto);
+        } else if (!legenda_texto(player_posicao_legenda_efetiva(), 0, fala, sizeof fala)) fala[0] = 0;
+        for (char *p = fala; *p; p++) if (*p == '\n') *p = ' ';
+      }
       if (fala[0] && !arqJa) { GfxRect z = { r.x + 22, y + 92, r.w - 44, 40 }; gfx_cor(z, .3f, GFX_TOK_RGB(NV_C_GLASS_BG), k * .92f); ftv_texto(TXT_G22M, fala, z.x + z.w * .5f, z.y + 20, z.w - 28, 2, 0, 1, k); }
       else if (!arqJa || nao) ftv_texto(TXT_G20M, nao ? i18n(c->embutida ? "Embutida como secundária: indisponível" : "ASS como secundária: indisponível") : arq[0] ? arq : "", r.x + 22, y + 112, r.w - 44, 0, fc, .66f, k); } }
 }

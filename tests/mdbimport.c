@@ -1,0 +1,188 @@
+#include "mdbimport.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static unsigned long long ativa = 7;
+unsigned long long mdblist_sync_geracao(void) { return ativa; }
+
+// Paginas como as devolvidas pelo contrato de mdblist_sync_ler.
+static MdbPagina biblioteca = {
+  .json = "{\"movies\":[{\"movie\":{\"ids\":{\"imdb\":\"tt11\"}}},"
+          "{\"imdb_id\":\"tt11\"},{\"ids\":{\"tmdb\":22}},"
+          "{\"imdb\":\"tt33\",\"ids\":{\"imdb\":\"tt44\"}}],"
+          "\"shows\":[{\"show\":{\"ids\":{\"imdb\":\"tt22\"}}}]}",
+  .cursor = "proxima"
+};
+static MdbPagina playback = {
+  .json = "[{\"type\":\"movie\",\"movie\":{\"ids\":{\"imdb\":\"tt11\"}},\"progress\":13.5},"
+          "{\"type\":\"episode\",\"episode\":{\"season\":0,\"number\":2,\"ids\":{\"imdb\":\"tt99\"}},"
+          "\"show\":{\"ids\":{\"imdb\":\"tt22\"}},\"progress\":44.02},"
+          "{\"type\":\"episode\",\"episode\":{\"ids\":{\"imdb\":\"tt99\"}},\"progress\":50},"
+          "{\"type\":\"movie\",\"movie\":{\"imdb\":\"tt44\"},\"progress\":100}]"
+};
+
+static struct {
+  const char *cursor, *json, *proximo;
+  MdbResultado erro;
+  int trocar;
+} respostas[MDB_IMPORT_MAX_PAGINAS];
+static size_t chamadas, limpezas;
+
+MdbResultado mdblist_sync_ler(unsigned long long ger, MdbLeitura tipo, const char *since,
+                             const char *cursor, unsigned limite, MdbPagina *out) {
+  assert(ger == ativa && tipo == MDB_LE_WATCHLIST && !since && !limite);
+  assert(chamadas < MDB_IMPORT_MAX_PAGINAS);
+  size_t i = chamadas++;
+  assert(!strcmp(cursor ? cursor : "", respostas[i].cursor));
+  if (respostas[i].trocar) ativa++;
+  if (respostas[i].erro.estado) return respostas[i].erro;
+  out->json = strdup(respostas[i].json);
+  assert(out->json);
+  strcpy(out->cursor, respostas[i].proximo);
+  return (MdbResultado){.http = 200};
+}
+
+void mdblist_pagina_limpar(MdbPagina *pagina) {
+  free(pagina->json);
+  *pagina = (MdbPagina){0};
+  limpezas++;
+}
+
+static MdbResultado ler(MdbSnapshot *local, MdbPrevia *p, size_t esperado) {
+  chamadas = limpezas = 0;
+  MdbMudanca antes;
+  memcpy(&antes, p->itens, sizeof antes);
+  MdbResultado r = mdbimport_watchlist(MDB_FONTE_MDBLIST, local->geracao, local, p);
+  assert(chamadas == esperado && limpezas == chamadas);
+  assert(local->total == 2 && local->itens[0].valor == 1 && !local->itens[1].valor);
+  if (r.estado != MDB_OK) {
+    assert(!p->total && !p->geracao && !p->ignorados && !p->repetidos && !p->conflitos);
+    assert(!memcmp(&antes, p->itens, sizeof antes));
+  }
+  return r;
+}
+
+static void paginacao(void) {
+  MdbRegistro itens[] = {
+    {.tipo = MDB_LE_WATCHLIST, .ids.imdb = "tt11", .valor = 1},
+    {.tipo = MDB_LE_WATCHLIST, .midia = MDB_SERIE, .ids.imdb = "tt22"}
+  };
+  MdbSnapshot local = {.geracao = ativa, .itens = itens, .total = 2, .capacidade = 2};
+  MdbMudanca mudancas[3] = {0};
+  MdbPrevia p = {.itens = mudancas, .capacidade = 3};
+  respostas[0].cursor = "";
+  respostas[0].json = biblioteca.json;
+  respostas[0].proximo = "a";
+  respostas[1].cursor = "a";
+  respostas[1].json = "{\"movies\":[{\"imdb\":\"tt11\"},{\"imdb\":\"tt55\"}],"
+                      "\"shows\":[{\"imdb\":\"tt22\"}]}";
+  respostas[1].proximo = "";
+  respostas[1].erro = (MdbResultado){MDB_AGUARDAR, 429, 12345};
+  MdbResultado r = ler(&local, &p, 2);
+  assert(r.estado == MDB_AGUARDAR && r.http == 429 && r.tentar_em == 12345);
+  respostas[1].erro = (MdbResultado){.estado = MDB_REDE};
+  assert(ler(&local, &p, 2).estado == MDB_REDE);
+  respostas[1].erro = (MdbResultado){0};
+  assert(ler(&local, &p, 2).estado == MDB_OK);
+  assert(p.total == 2 && p.repetidos == 4 && p.conflitos == 1 && p.ignorados == 2);
+  assert(p.geracao == ativa && mudancas[0].anterior == 0 && !strcmp(mudancas[0].remoto.ids.imdb, "tt22"));
+  assert(!strcmp(mudancas[1].remoto.ids.imdb, "tt55"));
+  assert(mdbimport_aplicar(&p, 0, 0, &local) == MDB_RECUSADO);
+  p.capacidade = 2;
+  assert(ler(&local, &p, 2).estado == MDB_CHEIO);
+  p.capacidade = 3;
+  respostas[1].trocar = 1;
+  assert(ler(&local, &p, 2).estado == MDB_SESSAO);
+  assert(ler(&local, &p, 0).estado == MDB_SESSAO);
+  local.geracao = ativa;
+  respostas[1].trocar = 0;
+  respostas[1].json = "{}";
+  assert(ler(&local, &p, 2).estado == MDB_FORMATO);
+  respostas[1].json = biblioteca.json;
+  respostas[1].proximo = "b";
+  respostas[2].cursor = "b";
+  respostas[2].json = biblioteca.json;
+  respostas[2].proximo = "a";
+  assert(ler(&local, &p, 3).estado == MDB_FORMATO);
+
+  char cursores[MDB_IMPORT_MAX_PAGINAS + 1][16] = {0};
+  for (int i = 0; i < MDB_IMPORT_MAX_PAGINAS; i++) {
+    snprintf(cursores[i+1], sizeof cursores[i+1], "%d", i);
+    respostas[i].cursor = cursores[i];
+    respostas[i].json = "{\"movies\":[]}";
+    respostas[i].proximo = cursores[i+1];
+  }
+  assert(ler(&local, &p, MDB_IMPORT_MAX_PAGINAS).estado == MDB_CHEIO);
+  respostas[MDB_IMPORT_MAX_PAGINAS-1].proximo = "";
+  assert(ler(&local, &p, MDB_IMPORT_MAX_PAGINAS).estado == MDB_OK && !p.total);
+}
+
+int main(void) {
+  MdbCapacidades c = mdbimport_capacidades(MDB_FONTE_WETRAKR);
+  assert(c.autorizacao == MDB_DESCONHECIDO && c.escrita == MDB_DESCONHECIDO);
+  assert(c.biblioteca == MDB_DESCONHECIDO && c.retomada == MDB_DESCONHECIDO);
+  c = mdbimport_capacidades(MDB_FONTE_MDBLIST);
+  assert(c.autorizacao && c.escrita && c.biblioteca && c.retomada);
+
+  MdbRegistro itens[4] = {{.tipo = MDB_LE_WATCHLIST, .midia = MDB_SERIE, .ids.imdb = "tt22"}};
+  MdbSnapshot local = {.geracao = 7, .itens = itens, .total = 1, .capacidade = 4};
+  MdbMudanca mudancas[4];
+  MdbPrevia p = {.itens = mudancas, .capacidade = 4};
+  assert(mdbimport_prever(MDB_FONTE_WETRAKR, 7, MDB_LE_WATCHLIST, &biblioteca, &local, &p) == MDB_RECUSADO);
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 7, MDB_LE_WATCHLIST, &biblioteca, &local, &p) == MDB_OK);
+  assert(p.total == 2 && p.conflitos == 1 && p.ignorados == 2 && p.repetidos == 1);
+  assert(!strcmp(biblioteca.cursor, "proxima") && local.total == 1 && !itens[0].valor);
+  assert(mudancas[1].anterior == 0 && mdbimport_aplicar(&p, 1, 0, &local) == MDB_RECUSADO);
+  assert(mdbimport_aplicar(&p, 0, 0, &local) == MDB_OK);
+  assert(mdbimport_aplicar(&p, 0, 0, &local) == MDB_DUPLICADO);
+  assert(mdbimport_aplicar(&p, 1, 1, &local) == MDB_OK && itens[0].valor == 1);
+
+  // Falha parcial por falta de espaco. Repetir a pagina so oferece o item pendente.
+  local.capacidade = 3;
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 7, MDB_LE_PLAYBACK, &playback, &local, &p) == MDB_OK);
+  assert(p.total == 2 && p.ignorados == 2 && !p.conflitos);
+  assert(mdbimport_aplicar(&p, 0, 0, &local) == MDB_OK && itens[2].valor == 1350);
+  assert(mdbimport_aplicar(&p, 1, 0, &local) == MDB_CHEIO);
+  local.capacidade = 4;
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 7, MDB_LE_PLAYBACK, &playback, &local, &p) == MDB_OK);
+  assert(p.total == 1 && p.repetidos == 1);
+  assert(mdbimport_aplicar(&p, 0, 0, &local) == MDB_OK);
+  assert(itens[3].midia == MDB_EPISODIO && itens[3].temporada == 0 && itens[3].episodio == 2);
+  assert(!strcmp(itens[3].ids.imdb, "tt22") && itens[3].valor == 4402);
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 7, MDB_LE_PLAYBACK, &playback, &local, &p) == MDB_OK);
+  assert(!p.total && p.repetidos == 2);
+
+  itens[2].valor = 9000;
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 7, MDB_LE_PLAYBACK, &playback, &local, &p) == MDB_OK);
+  assert(p.conflitos == 1 && mudancas[0].anterior == 9000);
+  itens[2].valor = 9100;
+  assert(mdbimport_aplicar(&p, 0, 1, &local) == MDB_RECUSADO && itens[2].valor == 9100);
+  ativa = 0;
+  assert(mdbimport_aplicar(&p, 0, 1, &local) == MDB_SESSAO);
+  ativa = 8;
+  assert(mdbimport_aplicar(&p, 0, 1, &local) == MDB_SESSAO);
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 8, MDB_LE_PLAYBACK, &playback, &local, &p) == MDB_SESSAO);
+  assert(!p.total && !p.geracao);
+
+  MdbPagina dupla = {.json = "[{\"type\":\"movie\",\"movie\":{\"imdb\":\"tt11\"},\"progress\":91},"
+                              "{\"type\":\"movie\",\"movie\":{\"imdb\":\"tt11\"},\"progress\":12}]"};
+  MdbSnapshot novo = {.geracao = 8};
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 8, MDB_LE_PLAYBACK, &dupla, &novo, &p) == MDB_OK);
+  assert(p.total == 1 && p.conflitos == 1 && mudancas[0].ambiguo);
+  assert(mdbimport_aplicar(&p, 0, 1, &novo) == MDB_RECUSADO);
+  p.capacidade = 1;
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 8, MDB_LE_PLAYBACK, &playback, &novo, &p) == MDB_CHEIO);
+  assert(!p.total && !p.geracao);
+  MdbPagina ruim = {.json = "["};
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, 8, MDB_LE_PLAYBACK, &ruim, &novo, &p) == MDB_FORMATO);
+  assert(!novo.total && local.total == 4);
+  // A primeira versao coincide com o local e a segunda diverge.
+  local.geracao = ativa;
+  p.capacidade = 4;
+  assert(mdbimport_prever(MDB_FONTE_MDBLIST, ativa, MDB_LE_PLAYBACK, &dupla, &local, &p) == MDB_OK);
+  assert(p.total == 1 && p.conflitos == 1 && mudancas[0].ambiguo && mudancas[0].anterior == 9100);
+  paginacao();
+  puts("PASS mdbimport");
+}

@@ -48,6 +48,13 @@ int af_tmdb_fundo_padrao(const char *corpo, const char *base, const char *raiz,
 int af_tmdb_logo(const char *corpo, const char *base, char *fp, size_t n,
                  char *iso, size_t ni);
 
+// Cartaz de addon (#1393). Com preferir_tmdb ligado, devolve a URL w342 em
+// url (buffer separado) do primeiro poster no idioma dos metadados ("pt" ou
+// "pt-BR"). Por padrao, sem correspondencia ou sem espaco, devolve o proprio
+// ponteiro addon, sem alterar o buffer. Aceita /images ou images anexado.
+const char *af_tmdb_poster(const char *corpo, const char *idioma, int preferir_tmdb,
+                           const char *addon, char *url, size_t n);
+
 // fanart.tv v3 (/movies/{id} ou /tv/{tvdb}). Fundo sem idioma ("" ou "00")
 // antes do com idioma; entre iguais, mais likes. 1 se achou.
 int af_fanart_fundo(const char *corpo, int serie, char *url, size_t n);

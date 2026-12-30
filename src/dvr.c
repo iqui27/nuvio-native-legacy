@@ -488,10 +488,10 @@ static void salvarAgenda(void) {
   for (int i = 0; i < agTotal; i++) {
     const DvrAgendamento *a = &agLista[i];
     if (a->estado == DVR_AG_CANCELADO) continue;
-    int escrito = snprintf(texto + usada, cap - usada, "%s\t%s\t%s\t%lld\t%lld\t%d\t%d\t%s\t%d\n",
+    int escrito = snprintf(texto + usada, cap - usada, "%s\t%s\t%s\t%lld\t%lld\t%d\t%d\t%s\t%d\t%d\n",
                            a->canalId, a->canalNome, a->titulo,
                            (long long)a->ini, (long long)a->fim,
-                           a->manterN, a->estado, a->arquivo, a->nPartes);
+                           a->manterN, a->estado, a->arquivo, a->nPartes, a->doArquivo);
     if (escrito < 0 || (size_t)escrito >= cap - usada) { usada = cap; break; }
     usada += (size_t)escrito;
   }
@@ -546,8 +546,8 @@ static void carregarDados(void) {
   if (f) {
     while (agTotal < DVR_MAX_AG && fgets(linha, sizeof linha, f)) {
       char *nl = strpbrk(linha, "\r\n"); if (nl) *nl = 0;
-      char *c[9];
-      int campos = dividirCampos(linha, c, 9);
+      char *c[10];
+      int campos = dividirCampos(linha, c, 10);
       if (campos >= 7) {
         DvrAgendamento *a = &agLista[agTotal++];
         memset(a, 0, sizeof *a);
@@ -561,6 +561,7 @@ static void carregarDados(void) {
         if (a->estado == DVR_AG_GRAVANDO) a->estado = DVR_AG_PENDENTE; // recovered after restart
         if (campos >= 8) snprintf(a->arquivo, sizeof a->arquivo, "%s", c[7]);
         if (campos >= 9) a->nPartes = atoi(c[8]);
+        if (campos >= 10) a->doArquivo = atoi(c[9]) != 0;
         if (a->nPartes < 0 || a->nPartes > PROXYTS_DVR_PARTES) a->nPartes = 0;
       }
     }
@@ -682,6 +683,7 @@ int dvr_agendar(const char *canalId, const char *canalNome, const char *titulo,
       limparTab(agLista[i].titulo, sizeof agLista[i].titulo, titulo);
       agLista[i].fim = fim;
       agLista[i].manterN = manterN > 0 ? manterN : 0;
+      if (agLista[i].estado != DVR_AG_GRAVANDO) agLista[i].doArquivo = 0;
       if (agLista[i].estado == DVR_AG_CANCELADO || agLista[i].estado == DVR_AG_CONCLUIDO ||
           agLista[i].estado == DVR_AG_ERRO) {
         agLista[i].estado = DVR_AG_PENDENTE;
@@ -1483,6 +1485,17 @@ static void aplicarRetencaoTrava(const char *canalId, int manterN) {
   }
 }
 
+int dvr_guardar_arquivo(const char *canalId, const char *canalNome, const char *titulo, time_t ini, time_t fim) {
+  if (ini <= 0 || dvr_agendado(canalId, ini)) return ini > 0;
+  if (!dvr_agendar(canalId, canalNome, titulo, ini, fim, 0)) return 0;
+  DVR_TRAVA();
+  for (int i = 0; i < agTotal; i++)
+    if (!strcmp(agLista[i].canalId, canalId) && agLista[i].ini == ini) agLista[i].doArquivo = 1;
+  salvarAgenda();
+  DVR_DESTRAVA();
+  return 1;
+}
+
 int dvr_cancelar(const char *canalId, time_t ini) {
   if (!canalId || !canalId[0]) return 0;
   DVR_TRAVA();
@@ -1527,7 +1540,12 @@ int dvr_listar_agendados(DvrAgendamento *out, int max) {
   carregarDados();
   for (int i = 0; i < agTotal; i++) {
     if (agLista[i].estado == DVR_AG_CANCELADO) continue;
-    if (out && n < max) out[n] = agLista[i];
+    if (out && n < max) {
+      ProxytsDvrEstado st;
+      out[n] = agLista[i];
+      out[n].durS = (int)(agLista[i].fim - agLista[i].ini);
+      if (agLista[i].slotId > 0 && proxyts_dvr_estado(agLista[i].slotId, &st)) { out[n].bytes = st.bytes; out[n].feitoS = st.feitoS; }
+    }
     n++;
   }
   DVR_DESTRAVA();
@@ -1747,6 +1765,54 @@ static int guardarRestoTrava(DvrAgendamento *a) {
   return 1;
 }
 
+// Comeca a baixar o que ja passou. Solta a trava no meio: 1 = a lista pode ter mudado.
+// O arquivo do canal fecha um pouco depois do programa: espera um minuto.
+static int (*arquivoFn)(const char *, time_t, time_t, int, char *, size_t, char *, size_t);
+static int (*ocupadoFn)(const char *);
+void dvr_definir_arquivo(int (*fn)(const char *, time_t, time_t, int, char *, size_t, char *, size_t)) { arquivoFn = fn; }
+void dvr_definir_ocupado(int (*fn)(const char *)) { ocupadoFn = fn; }
+static int iniciarDoArquivoTrava(int i, time_t agora) {
+  static time_t proxima;
+  DvrAgendamento a = agLista[i];
+  char url[1024] = "", cabs[512] = "", dir[384], arq[512], safe[64], res[512], interna[384];
+  int slot = -1, noUsb = 0, achou;
+  if (agora < a.fim + 60 || agora < proxima || !arquivoFn) return 0;
+  for (int k = 0; k < agTotal; k++)   // um de cada vez: cada um ocupa uma conexao
+    if (agLista[k].doArquivo && agLista[k].estado == DVR_AG_GRAVANDO) return 0;
+  DVR_DESTRAVA();
+  if (ocupadoFn && ocupadoFn(a.canalId)) { DVR_TRAVA(); proxima = agora + 15; return 1; }
+  achou = arquivoFn(a.canalId, a.ini, a.fim, 1, url, sizeof url, cabs, sizeof cabs) && url[0];
+  caminhoReserva(a.canalId, a.ini, res, sizeof res);
+  if (achou) {
+    noUsb = pastaGravacao(dir, sizeof dir);
+    criarPastaRec(dir);
+    limparNomeArq(a.canalId, safe, sizeof safe);
+    snprintf(arq, sizeof arq, "%s/%s_%lld.ts", dir, safe, (long long)a.ini);
+    snprintf(interna, sizeof interna, "%.360s/dvr", baseDados());
+    if (noUsb) criarPastaRec(interna);
+    if (a.arquivo[0]) apagarPartes(0, &a);   // recomecou: o pedaco antigo nao tem emenda
+    slot = proxyts_dvr_iniciar_arquivo(url, cabs[0] ? cabs : NULL, arq, (int)(a.fim - a.ini));
+    if (slot > 0 && noUsb) proxyts_dvr_reserva(slot, res);
+  }
+  DVR_TRAVA();
+  if (achou && slot <= 0) { proxima = agora + 30; return 1; }   // sem vaga agora
+  for (int j = 0; j < agTotal; j++) {
+    if (strcmp(agLista[j].canalId, a.canalId) || agLista[j].ini != a.ini || agLista[j].estado != DVR_AG_PENDENTE) continue;
+    if (slot > 0) {
+      agLista[j].estado = DVR_AG_GRAVANDO; agLista[j].slotId = slot; agLista[j].nPartes = 0;
+      snprintf(agLista[j].arquivo, sizeof agLista[j].arquivo, "%s", arq);
+      slot = 0;
+    } else if (agora > a.fim + 6 * 3600) {   // a lista de canais pode ainda estar chegando
+      agLista[j].estado = DVR_AG_ERRO;
+      snprintf(agLista[j].erroMsg, sizeof agLista[j].erroMsg, "%s", i18n("O canal não guarda mais este programa"));
+    } else proxima = agora + 60;
+    salvarAgenda();
+    break;
+  }
+  if (slot > 0) { DVR_DESTRAVA(); proxyts_dvr_parar(slot); DVR_TRAVA(); }   // cancelado no meio
+  return 1;
+}
+
 void dvr_passo(void) {
   time_t agora;
   if (!dvr_suportado(NULL, 0)) return;
@@ -1758,7 +1824,7 @@ void dvr_passo(void) {
   for (int i = 0; i < agTotal; i++) {
     if (agLista[i].estado != DVR_AG_GRAVANDO || agLista[i].slotId <= 0) continue;
     int slot = agLista[i].slotId;
-    int deveParar = agora >= agLista[i].fim;
+    int deveParar = !agLista[i].doArquivo && agora >= agLista[i].fim;
     if (contarPartes(&agLista[i])) salvarAgenda();
     ProxytsDvrEstado st;
     int tem = proxyts_dvr_estado(slot, &st);
@@ -1801,6 +1867,7 @@ void dvr_passo(void) {
   // 2. Iniciar agendamentos cuja janela esta aberta agora.
   for (int i = 0; i < agTotal; i++) {
     if (agLista[i].estado != DVR_AG_PENDENTE) continue;
+    if (agLista[i].doArquivo) { if (iniciarDoArquivoTrava(i, agora)) i = -1; continue; }
     if (agora >= agLista[i].fim) {
       if (!guardarRestoTrava(&agLista[i])) {
         agLista[i].estado = DVR_AG_ERRO;

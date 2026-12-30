@@ -1,0 +1,64 @@
+#ifndef NV_MDBIMPORT_H
+#define NV_MDBIMPORT_H
+
+#include "mdblist_sync.h"
+
+typedef enum { MDB_FONTE_MDBLIST, MDB_FONTE_WETRAKR } MdbFonte;
+// Suporte do adaptador, independente de haver credencial na sessao.
+typedef enum { MDB_DESCONHECIDO, MDB_SUPORTADO } MdbSuporte;
+typedef struct {
+  MdbSuporte autorizacao, biblioteca, retomada, escrita;
+} MdbCapacidades;
+MdbCapacidades mdbimport_capacidades(MdbFonte fonte);
+
+typedef struct {
+  MdbLeitura tipo;
+  MdbMidia midia;
+  MdbIds ids; // Chave local IMDb do titulo, inclusive para episodios.
+  int temporada, episodio;
+  int valor; // 1 = salvo, ou progresso em centesimos de %. 0 = removido localmente.
+} MdbRegistro;
+
+// Snapshot exclusivo do chamador, sem estado global. Serializar com as
+// alteracoes locais. Ao trocar conta/perfil ou desconectar, descartar o lote.
+typedef struct {
+  unsigned long long geracao; // Capturada ao montar o snapshot local.
+  MdbRegistro *itens;
+  size_t total, capacidade;
+} MdbSnapshot;
+
+typedef struct {
+  MdbRegistro remoto;
+  int anterior; // -1 = ausente. Qualquer outro valor divergente e conflito.
+  int ambiguo;  // Dois valores remotos para a mesma chave. Exige nova leitura.
+} MdbMudanca;
+
+typedef struct {
+  MdbMudanca *itens;
+  size_t capacidade;
+  size_t total, ignorados, repetidos, conflitos;
+  unsigned long long geracao;
+} MdbPrevia;
+
+// Uma pagina validada por mdblist_sync_ler por vez. O cursor continua com
+// o chamador. So consumir a previa em MDB_OK. Ausencias nunca apagam dados.
+MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitura tipo,
+                            const MdbPagina *pagina, const MdbSnapshot *local, MdbPrevia *out);
+// Worker bloqueante. A capacidade deve comportar todos os titulos distintos,
+// inclusive os ja salvos. Em erro, previa vazia e buffer do chamador intacto.
+// MDB_CHEIO ao exceder os limites, MDB_FORMATO para ciclo de cursores.
+#define MDB_IMPORT_MAX_PAGINAS 64
+#define MDB_IMPORT_MAX_ITENS 4096
+MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
+                                  const MdbSnapshot *local, MdbPrevia *out);
+
+// Le todas as retomadas em uma unica resposta, com as mesmas garantias
+// de capacidade e publicacao da watchlist. Cada episodio tem chave propria.
+MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,
+                                  const MdbSnapshot *local, MdbPrevia *out);
+
+// Aplica somente ao snapshot em memoria. Confirmar cada conflito explicitamente.
+// Repeticao devolve MDB_DUPLICADO. Edicao desde a previa exige nova previa.
+MdbEstado mdbimport_aplicar(const MdbPrevia *previa, size_t indice, int aceitarConflito,
+                             MdbSnapshot *local);
+#endif

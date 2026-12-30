@@ -1,4 +1,5 @@
 #include "mdblist_sync.h"
+#include "mdbimport.h"
 #include "dados.h"
 #include <assert.h>
 #include <stdatomic.h>
@@ -48,6 +49,86 @@ static void *envio_lento(void *p) {
   return NULL;
 }
 
+static void *trocar_sessao(void *marcador) {
+  // O servidor segura a resposta ate a troca do perfil ativo.
+  for (int i = 0; i < 250 && access(marcador, F_OK); i++) usleep(20000);
+  atomic_store(&sessaoAtiva, 101);
+  assert(unlink(marcador) == 0);
+  return NULL;
+}
+
+static void importar_retomadas(char *marcador) {
+  unsigned long long ger = abrir("nuvio-account-one", 1, 99);
+  MdbRegistro itens[3] = {{.tipo = MDB_LE_PLAYBACK, .midia = MDB_FILME,
+                           .ids = {.imdb = "tt0111161"}, .valor = 800}};
+  MdbSnapshot local = {.geracao = ger, .itens = itens, .total = 1, .capacidade = 3};
+  MdbMudanca mudancas[3] = {0};
+  unsigned char antes[sizeof mudancas];
+  memcpy(antes, mudancas, sizeof antes);
+  MdbPrevia previa = {.itens = mudancas, .capacidade = 2};
+
+  MdbResultado r = mdbimport_retomadas(MDB_FONTE_MDBLIST, ger, &local, &previa);
+  assert(r.estado == MDB_CHEIO && !previa.total && !previa.geracao);
+  assert(!memcmp(antes, mudancas, sizeof antes));
+
+  previa.capacidade = 3;
+  r = mdbimport_retomadas(MDB_FONTE_MDBLIST, ger, &local, &previa);
+  assert(r.estado == MDB_HTTP && r.http == 503 && !previa.total && !previa.geracao);
+  assert(!memcmp(antes, mudancas, sizeof antes));
+
+  r = mdbimport_retomadas(MDB_FONTE_MDBLIST, ger, &local, &previa);
+  assert(r.estado == MDB_OK && previa.geracao == ger && previa.total == 3);
+  assert(previa.conflitos == 2 && previa.repetidos == 1 && !previa.ignorados);
+  assert(local.total == 1 && itens[0].valor == 800 && mudancas[0].anterior == 800);
+  assert(mdbimport_aplicar(&previa, 0, 0, &local) == MDB_RECUSADO && itens[0].valor == 800);
+  assert(mdbimport_aplicar(&previa, 0, 1, &local) == MDB_OK && itens[0].valor == 1350);
+  assert(mdbimport_aplicar(&previa, 1, 0, &local) == MDB_OK && local.total == 2);
+  assert(itens[1].tipo == MDB_LE_PLAYBACK && itens[1].midia == MDB_EPISODIO);
+  assert(!strcmp(itens[1].ids.imdb, "tt0903747") && itens[1].valor == 4401);
+  assert(itens[1].temporada == 2 && itens[1].episodio == 4);
+  assert(mudancas[2].ambiguo && mdbimport_aplicar(&previa, 2, 1, &local) == MDB_RECUSADO);
+
+  memcpy(antes, mudancas, sizeof antes);
+  pthread_t fio;
+  assert(pthread_create(&fio, NULL, trocar_sessao, marcador) == 0);
+  r = mdbimport_retomadas(MDB_FONTE_MDBLIST, ger, &local, &previa);
+  assert(pthread_join(fio, NULL) == 0);
+  assert(r.estado == MDB_SESSAO && !previa.total && !previa.geracao);
+  assert(!previa.conflitos && !previa.repetidos && !memcmp(antes, mudancas, sizeof antes));
+  assert(local.total == 2 && itens[0].valor == 1350 && itens[1].valor == 4401);
+}
+
+static void importar_watchlist(char *marcador) {
+  unsigned long long ger = abrir("nuvio-account-one", 1, 100);
+  MdbRegistro itens[3] = {0};
+  MdbSnapshot local = {.geracao = ger, .itens = itens, .capacidade = 3};
+  MdbMudanca mudancas[3];
+  unsigned char antes[sizeof mudancas];
+  memset(mudancas, 0x5a, sizeof mudancas);
+  memcpy(antes, mudancas, sizeof antes);
+  MdbPrevia previa = {.itens = mudancas, .capacidade = 3};
+
+  MdbResultado r = mdbimport_watchlist(MDB_FONTE_MDBLIST, ger, &local, &previa);
+  assert(r.estado == MDB_HTTP && r.http == 503);
+  assert(!previa.total && !previa.geracao && !local.total);
+  assert(!memcmp(antes, mudancas, sizeof antes));
+
+  r = mdbimport_watchlist(MDB_FONTE_MDBLIST, ger, &local, &previa);
+  assert(r.estado == MDB_OK && previa.geracao == ger && !local.total);
+  assert(previa.total == 3 && previa.repetidos == 1 && !previa.ignorados && !previa.conflitos);
+  assert(mudancas[0].remoto.midia == MDB_FILME && !strcmp(mudancas[0].remoto.ids.imdb, "tt0111161"));
+  assert(mudancas[1].remoto.midia == MDB_SERIE && !strcmp(mudancas[1].remoto.ids.imdb, "tt0903747"));
+  assert(mudancas[2].remoto.midia == MDB_FILME && !strcmp(mudancas[2].remoto.ids.imdb, "tt0133093"));
+
+  memcpy(antes, mudancas, sizeof antes);
+  pthread_t fio;
+  assert(pthread_create(&fio, NULL, trocar_sessao, marcador) == 0);
+  r = mdbimport_watchlist(MDB_FONTE_MDBLIST, ger, &local, &previa);
+  assert(pthread_join(fio, NULL) == 0);
+  assert(r.estado == MDB_SESSAO && !previa.total && !previa.geracao && !previa.repetidos);
+  assert(!local.total && !memcmp(antes, mudancas, sizeof antes));
+}
+
 int main(int argc, char **argv) {
   MdbAtividades atividades;
   MdbPagina pagina;
@@ -69,6 +150,8 @@ int main(int argc, char **argv) {
   assert(!strcmp(desafio, "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"));
   assert(!mdblist_pkce_desafio("short", desafio));
 
+  importar_retomadas(argv[3]);
+  importar_watchlist(argv[3]);
   unsigned long long ger = abrir("nuvio-account-one", 1, 1);
   assert(mdblist_sync_atividades(ger, &atividades).estado == MDB_OK);
   assert(!strcmp(atividades.watchlisted_at, DATA) && !strcmp(atividades.watched_at, DATA));

@@ -103,6 +103,8 @@ int  player_retomar_pergunta_aberta(void);
 // A proxima abertura deste titulo retoma sem perguntar: a pessoa ja escolheu
 // "Retomar" (cartao da ilha). Vale para uma abertura; "" ou NULL desfaz.
 void player_retomar_decidido(const char *imdb);
+// Comecar o proximo play deste titulo (t/e = 0 no filme) em `seg`, sem perguntar.
+void player_pedir_posicao(const char *imdb, int t, int e, double seg);
 void player_retomar_pergunta_responder(int retomar);
 #ifdef NV_ANDROID
 // Prepara a mesma retomada do Play sem abrir sessao nem gravar progresso.
@@ -283,7 +285,14 @@ float player_posicao_seg(void);
 // posSeg no eixo do FILME INTEIRO (partes.h): marcas de cena de filme em
 // partes gravam este, nao o segundo do arquivo que toca.
 double player_posicao_filme_seg(void);
+// Instante de busca na legenda principal, com relogio, mapa do AutoSync
+// e atraso do usuario ja aplicados. Nao somar offsets novamente.
+double player_posicao_legenda_efetiva(void);
 int   player_pausado(void);
+// Rever um trecho do canal, `atrasS` segundos atras, no que a TV guardou; 0 = ao vivo.
+// Devolve 0 quando nao ha gravacao que chegue la.
+int   player_canal_rever(int atrasS);
+int   player_canal_janela_s(void);   // quantos segundos a TV guardou para tras; 0 = nada
 int   player_pausa_pessoa(void);   // so a pausa pedida pela pessoa (#302)
 // Fator de cor do OSD do player (Ajustes > Brilho da interface no player + degrau
 // automatico com a barra parada). 1 = sem efeito. Ver esmaecer.h.
@@ -344,6 +353,13 @@ const char *player_titulo_canal(void);   // nome do canal no ar ("" sem canal)
 // remapeado por uma republicacao da descoberta em plena reproducao, e zap/foco
 // do guia nao podem depender dele. "" quando a sessao nao e de canal.
 const char *player_id_canal(void);
+// Para a lista sobre o video (canallista.h): segundos atras do ao vivo; se o
+// canal nao abriu (1) ou o provedor pediu pausa, HTTP 429/458 (2); e se a tela
+// esta so com o video.
+int  player_canal_atraso_s(void);
+int  player_canal_recusa(void);
+int  player_canal_limpo(void);
+void player_canal_abriu(void);   // canal novo: a faixa do nome (canallista.h) no lugar dos controles
 // Original resource type, including live-event add-ons using sport/sports.
 const char *player_tipo_canal(void);
 // Marca a sessao como CANAL com o item inteiro de quem abriu — usada pelo

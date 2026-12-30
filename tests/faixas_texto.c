@@ -3,25 +3,39 @@
 // ---- stubs de bancada: IA do worker (modulo #1115) — fora do escopo deste harness
 #include "../src/ialegenda.h"
 int ialegenda_ativo(void) { return 0; }
-int ialegenda_desempate_pedir(const char *c, const char *i, const IaLegCandidata *v, int n) {
-  (void)c; (void)i; (void)v; (void)n; return 0;
+int ialegenda_desempate_pedir_midia(const char *c, const char *i, const IaLegCandidata *v, int n, int t, int e) {
+  (void)c; (void)i; (void)v; (void)n; (void)t; (void)e; return 0;
 }
+void player_episodio_atual(int *t, int *e) { *t = *e = 0; }
 int ialegenda_desempate_estado(unsigned *g) { if (g) *g = 0; return IALEG_DESOCUPADO; }
 int ialegenda_desempate_resultado(unsigned g, char out[][24], int max) {
   (void)g; (void)out; (void)max; return 0;
 }
 void ialegenda_desempate_cancelar(void) {}
 int farolconsent_llm_ativo(void) { return 0; }
-void ialegtrad_quadro(double posSeg) { (void)posSeg; }
+static int emPrevia;
+static double posTrad;
+int player_buscando(void) { return emPrevia; }
+void ialegtrad_quadro(double posSeg) { posTrad = posSeg; }
 void ialegtrad_encerrar(void) {}
 void ialegtrad_invalidar(void) {}
 void ialegtrad_alimentar(const char *c, const char *i, double d) { (void)c; (void)i; (void)d; }
 double video_pos(void) { return 0; }   // posicao parada: o driver de traducao nem arma
 #include "../src/faixas.c"
 #include <assert.h>
+void addons_legendas_manual(const Legenda *l) { (void)l; }
+int ajustes_animacoes_reduzidas(void) { return 0; }
+const char *audioext_url(void) { return ""; }
+const char *legenda_idioma(const char *i, const char *a) { (void)a; return i; }
+void legmem_guardar(const LegMem *m) { (void)m; }
+void ling_normalizar(const char *raw, char *s, unsigned n) { snprintf(s, n, "%s", raw ? raw : ""); }
+void video_escolher_audio(int i) { (void)i; }
 int xtream_url_limitada(const char *url) { (void)url; return 0; }
 static VideoFaixa faixa;
 static int nativa, ordinal;
+#ifdef NV_ANDROID
+void mkvass_iniciar(const char *u, int i) { assert(*u && i == faixa.stream_id && i > 0); }
+#endif
 const VideoFaixa *video_legenda(int i) { assert(i == 2); return &faixa; }
 void video_escolher_legenda(int i) { nativa = i; }
 const char *video_url_atual(void) { return "https://example.test/texto.mkv"; }
@@ -153,6 +167,8 @@ int tbq_ativo(void) { return tbqAtivoT; }
 int main(void) {
   strcpy(faixa.codec, "S_TEXT/UTF8");
 #ifdef NV_ANDROID
+  assert(!vaiOverlay(&faixa));  // sem TrackNumber o ordinal nao e seguro
+  faixa.stream_id = 7;
   assert(!vaiOverlay(&faixa)); // Media3 ja fornece o texto.
   tbqAtivoT = 1; assert(vaiOverlay(&faixa)); tbqAtivoT = 0;   // TorBox's stream has no text tracks
 #else
@@ -177,12 +193,14 @@ int main(void) {
 #ifndef NV_ANDROID
   // 1o cue da faixa de texto: nativa desligada (handoff), SEM toast.
   strcpy(faixa.codec, "S_TEXT/UTF8"); overlayAssumir(2, 7); toasts = 0;
-  colhidos = 3; faixas_atualizar(1.f / 60, 1000);
+  emPrevia = 1; colhidos = 3; faixas_atualizar(1.f / 60, 1000);
+  assert(isnan(posTrad));
   assert(nativa == -1 && !legOverlayTV && legOverlayFalhas == 0);
   assert(toasts == 0);
   // Fallback por falha e retomada: AGORA o toast "voltou a desenhar".
   legOverlayTV = 1; legOverlayFalhas = 2; legOverlayColhidos = 3;
-  colhidos = 5; faixas_atualizar(1.f / 60, 2000);
+  emPrevia = 0; colhidos = 5; faixas_atualizar(1.f / 60, 2000);
+  assert(posTrad == video_pos());
   assert(nativa == -1 && !legOverlayTV && toasts == 1);
 #endif
   puts("faixas_texto: escolha, handoff sem toast e toast so apos falha ok");
@@ -212,6 +230,7 @@ void video_escolher_audio_arquivo(int i) { (void)i; }
 __attribute__((weak)) int doa_disponivel(void) { return 0; }
 __attribute__((weak)) int mkvfix_conteiner(void) { return 0; }
 // 2.0.9: the style panel's second-subtitle rows (faixas.c est2Op/estMapa).
+__attribute__((weak)) int legenda2_traduzida(void) { return 0; }
 __attribute__((weak)) Leg2Estado legenda2_estado(void) { Leg2Estado e; memset(&e, 0, sizeof e); return e; }
 __attribute__((weak)) int legenda2_offset_manual(void) { return 0; }
 __attribute__((weak)) int ajustes_leg2_op(int campo) { (void)campo; return -1; }

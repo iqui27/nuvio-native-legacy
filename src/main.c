@@ -592,6 +592,8 @@ static void teclasInjetadas(void (*entregar)(const SDL_Event *)) {
   while (fgets(linha, sizeof linha, f)) {
     char *fim = linha + strlen(linha);
     while (fim > linha && (fim[-1] == '\n' || fim[-1] == '\r' || fim[-1] == ' ')) *--fim = 0;
+    if (!linha[0]) continue;
+    esmaecer_entrada_acao();
     // "ok:hold" simula a pressao longa: o KEYUP dela fica agendado para depois
     // do limiar, em vez de vir junto. Sem isso nao da para exercitar por aqui
     // nada que dependa de segurar o botao.
@@ -1313,9 +1315,16 @@ int main(int argc, char **argv) {
     // Um byte a mais: um link grande demais fica com DL_URL_MAX + 1 depois do
     // corte e o parser o recusa inteiro, em vez de executar so o prefixo valido.
     char link[DL_URL_MAX + 2];
-    if (js_texto_raiz(argv[1], "contentTarget", link, sizeof link) ||
-        js_texto_raiz(argv[1], "url", link, sizeof link))
-      deeplink_postar(link);
+    // O SAM embrulha os params do launch: {"event":"launch",...,"parameters":
+    // {"contentTarget":"..."}} (visto numa C2, webOS 10.3.1). A raiz fica como reserva.
+    const char *par = js_valor_raiz_em(argv[1], NULL, "parameters");
+    const char *onde[2] = { par && *par == '{' ? par : NULL, argv[1] };
+    for (int i = 0; i < 2; i++)
+      if (onde[i] && (js_texto_raiz(onde[i], "contentTarget", link, sizeof link) ||
+                      js_texto_raiz(onde[i], "url", link, sizeof link))) {
+        deeplink_postar(link);
+        break;
+      }
   }
 #ifdef NV_ANDROID
   // Sem argv util no Android: o NuvioActivity exporta NUVIO_ARTE antes do SDL.
@@ -2065,6 +2074,8 @@ int main(int argc, char **argv) {
   // do card (mesma url real ou mesmos bytes) — artereserva.h.
   artehero_definir_igual(arte_mesma_imagem);
   artehero_definir_resolvida(arte_fonte_resolvida);
+  // Still de episodio com endereco maior que CatEp.thumb.
+  desc_definir_arte_longa(arte_longa_apelido);
   // A arte escolhida a mao (#142): lida do disco na primeira consulta.
   artehero_definir_escolha(arteesc_fundo, arteesc_logo);
   // Fonte "Apple TV" do destaque: a arte-chave que a busca do trailer traz.
@@ -2307,6 +2318,9 @@ int main(int argc, char **argv) {
           e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP ||
           e.type == SDL_MOUSEWHEEL || e.type == SDL_FINGERDOWN) {
         int age = e.type == SDL_KEYDOWN || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_FINGERDOWN;
+        if ((e.type == SDL_KEYDOWN && !e.key.repeat) || e.type == SDL_MOUSEBUTTONDOWN ||
+            e.type == SDL_FINGERDOWN || e.type == SDL_MOUSEWHEEL)
+          esmaecer_entrada_acao();
         // OK na vitrine da tela de descanso abre o titulo que esta nela
         // (descanso.h). A tecla continua engolida: quem abre e o app.c.
         if ((e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) && esmaecer_descanso() &&
@@ -2831,6 +2845,9 @@ int main(int argc, char **argv) {
       playerUi = player_ui_frame(1, gfx_n_rect, gfx_n_outros);
 #endif
     int playerClockUi = playerUi;
+#ifdef NV_DESKTOP_MPV
+    playerClockUi = 0;   // GPU de PC: a interface sobre o video segue o monitor
+#endif
 #ifndef NV_SEM_WEBOS
     playerClockUi = player_source_ui_unpaced(playerUi, stream_folha_aberta(), player_carregando(),
                                             player_tem_video() || player_retido());

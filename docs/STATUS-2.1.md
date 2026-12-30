@@ -1,7 +1,7 @@
 # Status do lançamento Nuvio 2.1
 > **Canto/B3 · 2026-12-28** — Correção sobre #1485 em `devin/1798498394-canto-b3`, commit `511fd5a01` (base `fa3b31347`). Host Linux GLES2 1920×1080, FROM a 40% com trilhos de 760 e 420 px, sem sobreposição nas capturas corrigidas de 350, 400 e 550 ms. Passou `tests/abrecine.sh`. O harness `tests/player_loading.sh` falha ao compilar também na base. Pendentes revisão visual e FPS em TV real.
 
-Atualizado em **2026-12-29 13:45 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-29 22:56 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
 ## Regras de continuidade — não negociáveis
 
@@ -20,7 +20,17 @@ Atualizado em **2026-12-29 13:45 UTC**. Este arquivo é o ponto público de reto
    Testes extras entram com **um único** `--lote-tests` seguido de todos os scripts; repetir a flag faz só o último rodar.
 10. Não fechar issue sem evidência e autorização. Quando houver evidência, comentar SHA/teste exato; não usar `Closes #` se a validação física ainda faltar.
 
-## Estado verificado em 2026-12-29 13:45 UTC
+## Estado verificado em 2026-12-29 22:56 UTC
+
+- `origin/integracao/2.1`: **`cba747e06`**. Entraram depois do estado anterior, entre outras, [#1537](https://github.com/iqui27/nuvio-native-legacy/pull/1537), [#1539](https://github.com/iqui27/nuvio-native-legacy/pull/1539), [#1470](https://github.com/iqui27/nuvio-native-legacy/pull/1470), [#1541](https://github.com/iqui27/nuvio-native-legacy/pull/1541), [#1542](https://github.com/iqui27/nuvio-native-legacy/pull/1542), [#1544](https://github.com/iqui27/nuvio-native-legacy/pull/1544)–[#1551](https://github.com/iqui27/nuvio-native-legacy/pull/1551), [#1553](https://github.com/iqui27/nuvio-native-legacy/pull/1553), [#1554](https://github.com/iqui27/nuvio-native-legacy/pull/1554) e [#1556](https://github.com/iqui27/nuvio-native-legacy/pull/1556)–[#1564](https://github.com/iqui27/nuvio-native-legacy/pull/1564). [#1483](https://github.com/iqui27/nuvio-native-legacy/pull/1483) foi fechada como substituída pela divisão; [#1484](https://github.com/iqui27/nuvio-native-legacy/pull/1484) já tinha sido fechada como substituída.
+- PRs abertas e centrais restantes: [#1506](https://github.com/iqui27/nuvio-native-legacy/pull/1506), [#1508](https://github.com/iqui27/nuvio-native-legacy/pull/1508), [#1540](https://github.com/iqui27/nuvio-native-legacy/pull/1540), [#1543](https://github.com/iqui27/nuvio-native-legacy/pull/1543), [#1547](https://github.com/iqui27/nuvio-native-legacy/pull/1547) e [#1552](https://github.com/iqui27/nuvio-native-legacy/pull/1552). Pré-merge host anterior das seis passou com merge limpo, portable `PASS=34` e testes Companion/legendas/deeplink/esmaecer/avatar, mas essa evidência é anterior a merges posteriores e não substitui validação física. Não mergear antes da validação na TV.
+- Validação física C9: branch `devin/1798590000-reta-final-corrida`, head de ferramenta **`78947096b`**; produto validado em `9a4edeb47` + correção apenas do script Python. Backend isolado atual `https://ixhun-140-232-64-7.free.pinggy.net` com addon `/addon/manifest.json`. R2 bloqueou na seleção de perfis por isolamento de nuvem; corrigido no laboratório/script. R3 compilou/instalou, mas falhou no Telnet por `UnicodeDecodeError` e a C9 saiu da rede às 19:43 BRT antes de abrir o app; não houve QR nem resultado funcional. O script já foi corrigido com `errors='replace'`. Pendência obrigatória quando a C9 voltar: restaurar primeiro o backup integral `/media/developer/apps/usr/palm/.r3-4niWHDLA`, confirmar a instalação original e só então rodar R4.
+- Issues: **57 abertas** na última contagem. Fechadas nesta reta com evidência/confirmação: #1330 e #1000. #1212 e #1337 são as candidatas mais fortes por evidência host, mas ainda não foram fechadas sem decisão explícita; #1335/#353 exigem TV física. #1555 tem reprodução host de 2.0.8 e correção preservada na 2.1 (`54ce9fcf9`, campo de consulta ampliado para 1.024 bytes), mas continua aberta para confirmação física/regional.
+- Backend de produção autorizado por Bob continua bloqueado antes de qualquer escrita: não há `CLOUDFLARE_API_TOKEN`/Wrangler autenticado na VM nem no `oracle-vps`. Artefatos de release: preparar somente; não publicar até ordem explícita.
+- Decisões de produto registradas por Bob: fazer/analisar #494, #845, #850, #1287, #797, #720, #304, #1307, #1340, #1393, #1427 e #1538; #1420/#354 ficam logo depois da 2.1; #260 adiado. Estudos T3 usados pelo workflow: #1538 episódio inteiro só com BYOK; #304 primeiro experimento é entrada única Streaming na rail clássica; #720 já teve fundação/paginação/prévia em fatias inertes mergeadas; #845 e #850 foram priorizados como fatias Android fora dos arquivos quentes.
+- Workflow/tracker externo continua na sessão API `0aeca791dae64864b4aed16a50fcb83b`; Greeting investiga #1334/#1087. Enquanto a validação física estiver aberta, não tocar `src/player.c`, `src/app.c`, `src/main.c`, `src/home.c`, `src/idioma*` nem tabelas i18n.
+
+## Histórico — estado verificado em 2026-12-29 13:45 UTC
 
 - `origin/integracao/2.1`: **`1180b29a4`**. Gate portátil Linux nesta árvore: `PASS=34 WARN=0 SKIP=0 FAIL=0` (`/tmp/gates-1180.log` na sessão `765676b070be46189f11eae9fd045407`). Deploy/publicação de serviços continua separado e pendente.
 - Mergeadas nesta reta final além da fila anterior: [#1450](https://github.com/iqui27/nuvio-native-legacy/pull/1450), [#1475](https://github.com/iqui27/nuvio-native-legacy/pull/1475), [#1529](https://github.com/iqui27/nuvio-native-legacy/pull/1529), [#1531](https://github.com/iqui27/nuvio-native-legacy/pull/1531), [#1532](https://github.com/iqui27/nuvio-native-legacy/pull/1532), [#1533](https://github.com/iqui27/nuvio-native-legacy/pull/1533), [#1534](https://github.com/iqui27/nuvio-native-legacy/pull/1534), [#1535](https://github.com/iqui27/nuvio-native-legacy/pull/1535), [#1454](https://github.com/iqui27/nuvio-native-legacy/pull/1454) e [#1429](https://github.com/iqui27/nuvio-native-legacy/pull/1429). #1454 teve validação física C9 de controle, FPS, fontes, retomada e saída; #1429 teve comparação base × candidata na C9 com vidro ativo, reproduzindo painéis `srgb(0,0,0)` na base e vidro visível na candidata.
@@ -263,6 +273,10 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 
 ## Pendências objetivas por bloco
 
+- **Testes de host, 29/12/2026.** [#1570](https://github.com/iqui27/nuvio-native-legacy/pull/1570), `codex/21-sete-testes-portateis`, código `508ffe51c` sobre `2741c9e3f`. Passaram no Mac `inicio_rapido`, `ondever_lookup`, `usbsonda`, `companion`, `sense_sofa`, `mdblist_sync`, `xtepg` e o controle `xtepg_bounded`. Após a atualização para `97f37a812`, os oito testes e `companion21_app` passaram. O #1506 já cobre a correção do Companion. O arquivo `tests/companion.c` ficou idêntico ao da integração, com os testes de privacidade, arte ausente e animações reduzidas.
+
+- TV ao vivo, revisão de [#1488](https://github.com/iqui27/nuvio-native-legacy/pull/1488) (`335b0776a`) sobre #1470. Correção empilhada em `devin/1798497699-siglas-classificacao`, commit `80a1e4364`. O teste de classificação via i18n encontrou quatro idiomas com colunas repetidas antes e zero depois. Varredura idêntica à base e testes de idioma e esportes passaram. Pendentes revisão nativa das siglas, capturas 1920×1080 e TV física.
+
 ### Próximas ações imediatas
 
 1. **Validação física/visual da fila mergeada:** executar as capturas externas 1920×1080 e os testes em Samsung/webOS/Android listados abaixo. O merge não substitui essa validação e nenhuma issue deve ser fechada sem evidência.
@@ -315,6 +329,11 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 - #1000, #765 e #1341 são casos WGT-only; WGT está descontinuado.
 - #1335 não reproduziu falha no fluxo atual `integracao/2.1`; o seletor adaptativo do Sense mudou. Só retomar se houver reprodução em Tizen físico.
 
+## Revisão host do Turbo da #1470 — 2026-12-28
+
+- A revisão de `64fe8c500` contra `72639a730` passou no portátil (33 PASS, 1 WARN de hex). Com 97 segmentos, o Turbo anunciava o primeiro após descartá-lo. O nono mapa HLS trocava o destino dos índices publicados.
+- Correção isolada em `devin/1798497267-turbo-hls-limits`, commit `769fecd0e`, para `feat/tv-ao-vivo-windows`. O teste `bash tests/liveturbo.sh` passou no Linux, inclusive com ASan/UBSan no binário de teste. Conferir reprodução direta nos limites com provedor real. A #1470 continua pendente de revisão visual e validação física.
+
 ## Infraestrutura de teste físico registrada no snapshot antigo
 
 Estas informações foram copiadas do snapshot de 2026-12-02 e **precisam ser revalidadas antes de uso**:
@@ -324,6 +343,10 @@ Estas informações foram copiadas do snapshot de 2026-12-02 e **precisam ser re
 - TCL Android TV (`192.168.1.34`, APK release): baseline `int5f2e-release/Nuvio-2.1.0-android.apk`, versão 2.1.0/20100.
 - A fila restaura a baseline depois de cada rodada. Relatórios e capturas ficam em `/Volumes/PlayportWork/nuvio-21/`.
 - Samsung: não há TV física na rede. Teste real depende de tester externo.
+
+## Revisão host do DVR da #1470 — 2026-12-28
+
+- D-19 em `64fe8c500` acusava choque com duas conexões e programas consecutivos. Correção `37ad479c2` em `devin/1798497612-dvr-choque-simultaneo` para `feat/tv-ao-vivo-windows`. O teste de regressão em `bash tests/dvrregra.sh` falhou antes e passou depois com ASan/UBSan. Pendente repetir o agendamento e o choque com provedor real em TV.
 
 ## Checklist obrigatório ao trocar de conta/agente
 

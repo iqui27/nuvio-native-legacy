@@ -378,9 +378,7 @@ int main(int argc,char **argv){
     captura(w,dir,"cartoes-rolou");assert(gd_cart_rol_l==(float)gv_off);}
   /* Folhas antigas na Ilha do guia (sem prancha propria). */
   if(quer("ajustes-grade")){base("grade");abre("opcoes",5134);gv_event(SDLK_RETURN,0);captura(w,dir,"ajustes-grade");
-    gv_event(SDLK_DOWN,0);assert(focus==1944);gv_event(SDLK_RETURN,0);assert(gv_aj_sub==1944);captura(w,dir,"ajustes-previa");
-    gv_event(SDLK_ESCAPE,0);assert(!gv_aj_sub&&focus==1944);
-    gv_event(SDLK_DOWN,0);gv_event(SDLK_DOWN,0);gv_event(SDLK_RETURN,0);captura(w,dir,"ajustes-alcance");
+    gv_event(SDLK_DOWN,0);gv_event(SDLK_UP,0);assert(focus==1947);gv_event(SDLK_RETURN,0);assert(gv_aj_sub==1947);captura(w,dir,"ajustes-alcance");
     gv_event(SDLK_ESCAPE,0);gv_event(SDLK_ESCAPE,0);assert(!strcmp(screen,"opcoes")&&focus==5134);captura(w,dir,"opcoes-volta");
     base("grade");abre("pastas",1950);captura(w,dir,"pastas");
     base("grade");abre("epg-falha",1961);captura(w,dir,"xmltv-falha");
@@ -461,7 +459,7 @@ int main(int argc,char **argv){
   }
   /* Lote 6 · G-04 (jI4gr): Opcoes do Guia com a dock escondida, foco no chip
    * «Ao vivo» selecionado. */
-  if(quer("jI4gr")){fx_resumo=1;base("grade");abre("opcoes",5100);captura(w,dir,"jI4gr");assert(focus==5100);fx_resumo=0;}
+  if(quer("jI4gr")){fx_resumo=1;base("grade");abre("opcoes",5120);captura(w,dir,"jI4gr");assert(focus==5120);fx_resumo=0;}
   /* VM6 (A698H) e VM16 (OJeZm), quadro a quadro, contra o contrato jKYPb na
    * tolerancia de 07/12 (tempo ±33 ms, alfa ±0,05, posicao ±2 px).
    * VM6: a dock sai em 180 ms ease-in (.4,0,1,1) com y +24 e volta em 320 ms

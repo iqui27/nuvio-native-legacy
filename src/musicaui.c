@@ -52,8 +52,9 @@ static int suportePrevia = -1;
 static int consultarSuporte(void) {
 #if defined(NV_MUSICA_SHOT)
   return 1;
-#elif defined(__APPLE__) || defined(NV_LINUX_DESKTOP) || defined(NV_TIZEN3_LITE)
-  return 0;
+#elif defined(NV_TIZEN3_LITE) || \
+    ((defined(__APPLE__) || defined(NV_LINUX_DESKTOP)) && (!defined(NV_DESKTOP_MPV) || defined(NV_DESKTOP_UI)))
+  return 0;   // sem mpv (ou no app de desktop) nao ha previa; no preview de TV com mpv ha
 #else
   return video_iniciar_auto();
 #endif

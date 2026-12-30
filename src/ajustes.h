@@ -78,6 +78,7 @@ void ajustes_abrir_no_layout(void);
 void ajustes_abrir_no_vidro(void);
 // Capture previews: the next Settings opening starts in category `s`.
 void ajustes_abrir_na_secao(int s);
+void ajustes_abrir_na_tv(void);   // a secao TV ao vivo, vindo do Guia
 // O "Reconectar" do modal do Trakt na ilha (02/10): pousa na linha do Trakt,
 // onde o OK comeca o pareamento.
 void ajustes_abrir_no_trakt(void);
@@ -312,6 +313,8 @@ int ajustes_acento_entrada(int modo);
 // ajustes_aplicar_blob / ajustes_mesclar_blob) — como os seis acentos fixos
 // novos de 03/10, que o app web ainda nao tem.
 int  ajustes_cor_viva(void);
+int  ajustes_cor_receita(void);
+int  ajustes_pagina_corrida(void);   // 1 = Pagina corrida (no lugar da Orbita)   // 1 = o botao usa a receita unica (acetinado.h)
 // "Cor da logo": 1 = com tema dinamico, o destaque sai do logo do titulo.
 int  ajustes_cor_logo(void);
 // "Interface de vidro" (local, desligada de fabrica): 1 = paineis translucidos
@@ -334,7 +337,6 @@ void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes
 // 1 enquanto o player da TV desenha: botao em foco e branco com texto escuro, e nao a cor de destaque.
 extern int ajustes_player_foco;   // 0 = fora do player da TV, 1 = Claro, 2 = Discreto
 int  ajustes_fundo_acento(void);   // 1 = o fundo e os detalhes dos Ajustes seguem a cor de destaque
-int  ajustes_foco_escuro(void);    // "Cor do foco": 1 = placa escura, letra clara
 int  ajustes_foco_branco(void);    // 1 = a placa do foco e a branca (nem escura, nem na cor)
 // Calibracao da interface (calibra.h). `_k` = o fator do nivel; provar(-1,-1) desfaz.
 int   ajustes_luz_fundo(void);
@@ -418,6 +420,7 @@ int   ajustes_pediu_livetv_diag(void);
 int   ajustes_livetv_modo(void);
 int   ajustes_livetv_proxy(void);
 int   ajustes_livetv_sugerir(void);   // Jev sugere categoria so para canal sem categoria (livecat.h)
+int   ajustes_livetv_turbo(void);    // segmentos HLS em paralelo nas TVs (liveturbo.h); padrao desligado
 int   ajustes_timeshift_local(void);  // timeshift local da TV ao vivo no pendrive (timeshift_regras.h); padrao desligado
 // Guia TV v5: previa grande no heroi (800x450, como hoje) ou o cartao pequeno
 // do mock (560x315). Por perfil; padrao desligado.
@@ -883,6 +886,8 @@ void  ajustes_definir_ocultar_filmes_vistos(int ligado);
 void  ajustes_seguro_iniciar(int caiu);
 int   ajustes_cw_ligado(void);          // continueWatchingEnabled
 int   ajustes_cw_ok_toca(void);         // OK no card: 1 = toca direto (cwOkLocal)
+int   ajustes_cw_retomar_auto(void);    // 0 = perguntar (padrao), 1 = retomar sem perguntar
+int   ajustes_cw_retomar_auto_definir(int ligado); // 1 = sucesso; 0 = valor invalido ou falha ao salvar
 int   ajustes_cw_estilo(void);          // 0 card, 1 largo (wide), 2 poster
 int   ajustes_cw_thumb_episodio(void);  // useEpisodeThumbnailsInCw
 // AJ_CWF_*: 0 = todas (conta primeiro, Trakt e — com vinculo — Simkl

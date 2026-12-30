@@ -75,6 +75,29 @@ void teste_perfil_estado(PerfilEstado e, const char *m) {
   snprintf(ultimaMsg, sizeof ultimaMsg, "%s", m ? m : "");
 }
 
+// As dependências do painel continuam locais. A consulta mensal passa
+// pelo mesmo diário simulado, inclusive quando a conta está desconectada.
+int diario_perfil_dados_mes(int p, int ano, int mes, PerfilDados *d, long long agora) {
+  (void)ano; (void)mes;
+  return teste_diario_perfil_dados(p, d, agora);
+}
+void perfil_mes_selecionado(int *ano, int *mes) { *ano = 2026; *mes = 12; }
+int perfil_servico_atual(void) { return tkLigado ? 1 : skLigado ? 2 : 0; }
+unsigned perfil_geracao_t9(void) { return 1; }
+void perfil_definir_estado_pedido(PerfilEstado e, const char *m, int p, int servico, int ano, int mes, unsigned g) {
+  (void)p; (void)servico; (void)ano; (void)mes; (void)g;
+  teste_perfil_estado(e, m);
+}
+int companionui_aberta(void) { return 0; }
+int companionui_folha_fechando(void) { return 0; }
+void companionui_fechar_imediato(void) {}
+void conquistas_aviso_fechar(void) {}
+void conquistas_aviso_player_saiu(void) {}
+void pessoas_fechar_imediato(void) {}
+void spainel_cancelar_consentimento_grupo(void) {}
+int grupoui_visivel(void) { return 0; }
+void grupoui_fechar_imediato(void) {}
+
 static void ambiente(int lg, const char *conta, int tk, int sk, int dia, int perfil) {
   logado = lg; contaAtual = conta; tkLigado = tk; skLigado = sk;
   diarioOk = dia; perfilAtual = perfil;

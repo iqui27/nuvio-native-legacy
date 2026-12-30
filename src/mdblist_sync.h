@@ -66,6 +66,8 @@ typedef struct {
 // NULL/0 fecha o contexto em memoria; logout tambem remove o diario e tokens.
 unsigned long long mdblist_sync_contexto(const char *conta, int perfil, uint64_t sessao);
 unsigned long long mdblist_sync_geracao(void);
+// Zero se a lista local pertence a outro perfil ou a sessao expirou.
+unsigned long long mdblist_sync_geracao_perfil(int perfil);
 void mdblist_sync_logout(void);
 // Chave da conta/perfil (vazia remove); o Bearer do perfil tem precedencia.
 // Se a chave efetiva mudar, recapturar a geracao antes de despachar trabalho.

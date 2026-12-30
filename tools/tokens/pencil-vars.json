@@ -2970,5 +2970,433 @@
   "pn-foco-aperto": {
     "type": "color",
     "value": "#DDE0E6"
+  },
+  "corrida-c-050506": {
+    "type": "color",
+    "value": "#050506"
+  },
+  "corrida-c-0c0d10": {
+    "type": "color",
+    "value": "#0C0D10"
+  },
+  "corrida-c-050508": {
+    "type": "color",
+    "value": "#050508"
+  },
+  "corrida-c-0a0a0d": {
+    "type": "color",
+    "value": "#0A0A0D"
+  },
+  "corrida-c-161414": {
+    "type": "color",
+    "value": "#161414"
+  },
+  "corrida-c-08090a": {
+    "type": "color",
+    "value": "#08090A"
+  },
+  "corrida-c-07080a": {
+    "type": "color",
+    "value": "#07080A"
+  },
+  "corrida-c-f58221": {
+    "type": "color",
+    "value": "#F58221"
+  },
+  "corrida-c-1a0d0a": {
+    "type": "color",
+    "value": "#1A0D0A"
+  },
+  "corrida-c-08090b-00": {
+    "type": "color",
+    "value": "#08090B00"
+  },
+  "corrida-c-ffffff-00": {
+    "type": "color",
+    "value": "#FFFFFF00"
+  },
+  "corrida-c-e9e8e4-00": {
+    "type": "color",
+    "value": "#E9E8E400"
+  },
+  "flow00-e21-apoio": {
+    "type": "color",
+    "value": "#E0E0E0FF"
+  },
+  "flow00-e21-suave": {
+    "type": "color",
+    "value": "#C2C3CAFF"
+  },
+  "flow00-e21-tinta": {
+    "type": "color",
+    "value": "#101115FF"
+  },
+  "flow00-e21-tinta-fraca": {
+    "type": "color",
+    "value": "#3C4450FF"
+  },
+  "flow00-e21-icone": {
+    "type": "color",
+    "value": "#EEF0F5FF"
+  },
+  "flow00-e21-seta": {
+    "type": "color",
+    "value": "#C5C8D5FF"
+  },
+  "flow00-e21-divisao": {
+    "type": "color",
+    "value": "#FFFFFF26"
+  },
+  "flow00-e21-ok": {
+    "type": "color",
+    "value": "#93EBC4FF"
+  },
+  "flow00-e21-alerta": {
+    "type": "color",
+    "value": "#ECD294FF"
+  },
+  "flow00-e21-neutro": {
+    "type": "color",
+    "value": "#BEC0CDFF"
+  },
+  "flow00-e21-selo": {
+    "type": "color",
+    "value": "#E5CEC1FF"
+  },
+  "flow00-e21-anterior": {
+    "type": "color",
+    "value": "#F9D9BDFF"
+  },
+  "flow00-e21-gelo-a": {
+    "type": "color",
+    "value": "#A1E3F4FF"
+  },
+  "flow00-e21-gelo-b": {
+    "type": "color",
+    "value": "#94D6E7FF"
+  },
+  "flow00-e21-rosa-a": {
+    "type": "color",
+    "value": "#F6CCBEFF"
+  },
+  "flow00-e21-rosa-b": {
+    "type": "color",
+    "value": "#E9BFB1FF"
+  },
+  "flow00-e21-discreto": {
+    "type": "color",
+    "value": "#5A5B61DD"
+  },
+  "flow00-e21-discreto-aro": {
+    "type": "color",
+    "value": "#BBBBBBFF"
+  },
+  "flow00-e21-vidro": {
+    "type": "color",
+    "value": "#0506084D"
+  },
+  "flow00-e21-solido": {
+    "type": "color",
+    "value": "#24252AFF"
+  },
+  "flow00-e21-fio-ativo": {
+    "type": "color",
+    "value": "#FFFFFF52"
+  },
+  "flow00-e21-base": {
+    "type": "color",
+    "value": "#08090DFF"
+  },
+  "flow00-e21-luz-azul": {
+    "type": "color",
+    "value": "#8CAAF133"
+  },
+  "flow00-e21-luz-ambar": {
+    "type": "color",
+    "value": "#DA92692F"
+  },
+  "flow00-e21-luz-studio": {
+    "type": "color",
+    "value": "#EA996C4F"
+  },
+  "flow00-e21-luz-original": {
+    "type": "color",
+    "value": "#D6866040"
+  },
+  "flow00-e21-luz-perfil": {
+    "type": "color",
+    "value": "#645DB05A"
+  },
+  "flow00-e21-luz-cartaz": {
+    "type": "color",
+    "value": "#6478AD4D"
+  },
+  "flow00-e21-luz-controle": {
+    "type": "color",
+    "value": "#6599BB57"
+  },
+  "flow00-e21-luz-pareado": {
+    "type": "color",
+    "value": "#DC9F6645"
+  },
+  "flow00-e21-setinha": {
+    "type": "color",
+    "value": "#FFFFFF09"
+  },
+  "flow00-e21-aro-setinha": {
+    "type": "color",
+    "value": "#FFFFFF38"
+  },
+  "flow00-e21-tarja": {
+    "type": "color",
+    "value": "#08090CBA"
+  },
+  "flow00-e21-legenda": {
+    "type": "color",
+    "value": "#0708099B"
+  },
+  "flow00-e21-tv-friso": {
+    "type": "color",
+    "value": "#B5BECA85"
+  },
+  "flow00-e21-cartaz-sombra": {
+    "type": "color",
+    "value": "#000000C9"
+  },
+  "flow00-e21-tv-sombra": {
+    "type": "color",
+    "value": "#000000BA"
+  },
+  "flow00-e21-vinculo": {
+    "type": "color",
+    "value": "#0E121AD6"
+  },
+  "flow00-e21-aco-1": {
+    "type": "color",
+    "value": "#DCE0EDFF"
+  },
+  "flow00-e21-aco-2": {
+    "type": "color",
+    "value": "#333642FF"
+  },
+  "flow00-e21-aco-3": {
+    "type": "color",
+    "value": "#6E7584FF"
+  },
+  "flow00-e21-aco-4": {
+    "type": "color",
+    "value": "#A3A9B0FF"
+  },
+  "flow00-e21-moldura-1": {
+    "type": "color",
+    "value": "#2C3039FF"
+  },
+  "flow00-e21-moldura-2": {
+    "type": "color",
+    "value": "#10141CFF"
+  },
+  "flow00-e21-moldura-4": {
+    "type": "color",
+    "value": "#242B38FF"
+  },
+  "flow00-e21-vidro-celular": {
+    "type": "color",
+    "value": "#030406FF"
+  },
+  "flow00-e21-atalho": {
+    "type": "color",
+    "value": "#FFFFFF15"
+  },
+  "flow00-e21-tecla": {
+    "type": "color",
+    "value": "#C83D80FF"
+  },
+  "flow00-e21-cursor": {
+    "type": "color",
+    "value": "#F5A9CCFF"
+  },
+  "flow00-e21-cenario-azul-1": {
+    "type": "color",
+    "value": "#475E69FF"
+  },
+  "flow00-e21-cenario-azul-2": {
+    "type": "color",
+    "value": "#153041FF"
+  },
+  "flow00-e21-cenario-rubi-1": {
+    "type": "color",
+    "value": "#6F3029FF"
+  },
+  "flow00-e21-cenario-rubi-2": {
+    "type": "color",
+    "value": "#371D21FF"
+  },
+  "flow00-e21-pendente": {
+    "type": "color",
+    "value": "#B6B7C4FF"
+  },
+  "flow00-e21-etapa": {
+    "type": "color",
+    "value": "#FFD7BAFF"
+  },
+  "flow00-e21-pronto": {
+    "type": "color",
+    "value": "#F9F9FCFF"
+  },
+  "flow00-e21-valor": {
+    "type": "color",
+    "value": "#E4E5EDFF"
+  },
+  "flow00-e21-ponto": {
+    "type": "color",
+    "value": "#B1B2C1FF"
+  },
+  "flow00-e21-barra-luz": {
+    "type": "color",
+    "value": "#FFAD7D55"
+  },
+  "flow00-e21-pulso": {
+    "type": "color",
+    "value": "#FFD59288"
+  },
+  "flow00-e21-orbita-rosa": {
+    "type": "color",
+    "value": "#FF99AEFF"
+  },
+  "flow00-e21-orbita-mel": {
+    "type": "color",
+    "value": "#FFD493FF"
+  },
+  "flow00-e21-orbita-iris": {
+    "type": "color",
+    "value": "#CCA6FFFF"
+  },
+  "flow00-e21-fulgor": {
+    "type": "color",
+    "value": "#FF975BFF"
+  },
+  "flow00-e21-faisca": {
+    "type": "color",
+    "value": "#FFEEDBFF"
+  },
+  "flow00-e21-orla": {
+    "type": "color",
+    "value": "#FFBDD8FF"
+  },
+  "flow00-e21-po": {
+    "type": "color",
+    "value": "#FFE6D0FF"
+  },
+  "flow00-e21-halo": {
+    "type": "color",
+    "value": "#EE955D96"
+  },
+  "flow00-e21-reflexo": {
+    "type": "color",
+    "value": "#F2809785"
+  },
+  "flow00-e21-penumbra": {
+    "type": "color",
+    "value": "#686CAD37"
+  },
+  "flow00-e21-ambiente-1": {
+    "type": "color",
+    "value": "#06070A50"
+  },
+  "flow00-e21-ambiente-2": {
+    "type": "color",
+    "value": "#08080966"
+  },
+  "flow00-e21-ambiente-3": {
+    "type": "color",
+    "value": "#050609CF"
+  },
+  "flow00-e21-contraste-1": {
+    "type": "color",
+    "value": "#07080CF6"
+  },
+  "flow00-e21-contraste-2": {
+    "type": "color",
+    "value": "#08090DDD"
+  },
+  "flow00-e21-contraste-3": {
+    "type": "color",
+    "value": "#08090D61"
+  },
+  "flow00-e21-contraste-4": {
+    "type": "color",
+    "value": "#07080D19"
+  },
+  "flow00-e21-leitura-1": {
+    "type": "color",
+    "value": "#07080A38"
+  },
+  "flow00-e21-leitura-2": {
+    "type": "color",
+    "value": "#07070B00"
+  },
+  "flow00-e21-leitura-3": {
+    "type": "color",
+    "value": "#05060AA3"
+  },
+  "flow00-e21-lavagem-1": {
+    "type": "color",
+    "value": "#FFC39712"
+  },
+  "flow00-e21-lavagem-2": {
+    "type": "color",
+    "value": "#FF9B8320"
+  },
+  "flow00-e21-lavagem-3": {
+    "type": "color",
+    "value": "#FFC78E17"
+  },
+  "flow00-e21-lavagem-4": {
+    "type": "color",
+    "value": "#FFD5AF00"
+  },
+  "flow00-e21-barra-1": {
+    "type": "color",
+    "value": "#DE97A2FF"
+  },
+  "flow00-e21-barra-2": {
+    "type": "color",
+    "value": "#F9B999FF"
+  },
+  "flow00-e21-barra-3": {
+    "type": "color",
+    "value": "#FFDBAFFF"
+  },
+  "flow00-e21-aluminio-1": {
+    "type": "color",
+    "value": "#97A5AFFF"
+  },
+  "flow00-e21-aluminio-2": {
+    "type": "color",
+    "value": "#46505BFF"
+  },
+  "flow00-e21-aluminio-3": {
+    "type": "color",
+    "value": "#252932FF"
+  },
+  "flow00-e21-aluminio-4": {
+    "type": "color",
+    "value": "#555E68FF"
+  },
+  "flow00-e21-tv-contraste-1": {
+    "type": "color",
+    "value": "#00000014"
+  },
+  "flow00-e21-tv-contraste-2": {
+    "type": "color",
+    "value": "#11121A03"
+  },
+  "flow00-e21-tv-contraste-3": {
+    "type": "color",
+    "value": "#08091200"
+  },
+  "flow00-e21-tv-contraste-4": {
+    "type": "color",
+    "value": "#030509A3"
   }
 }

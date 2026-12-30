@@ -113,6 +113,23 @@ double intro_creditos_seg(void);
 double intro_creditos_seg_previa(int *previa);
 // 1 se os trechos (e o marcador acima) vieram do AniSkip; 0 = TheIntroDB.
 int intro_creditos_aniskip(void);
+
+// Capture ao abrir a confirmacao e exiba os tempos desta mesma copia.
+// Ao confirmar, descarte se mudou. Use somente o skipId capturado.
+typedef struct {
+  unsigned geracao;
+  long mal;
+  int episodio, tipo;
+  double inicio, fim, fimPulo;
+  int fimArquivo;
+  char skipId[37], subtipo[9];
+} IntroAlvoAni;
+// Como intro_ativo_inicio, com identidade opcional do mesmo trecho.
+// Alvo zerado quando nao ha UUID inequivoco (inclusive capitulos locais).
+int intro_ativo_contrib(double pos,double *inicio,double *fim,int *tipo,int *arquivo,
+                        int *fimArquivo,double *fimMarcador,IntroAlvoAni *alvo);
+int intro_capturar_aniskip(int tipo, IntroAlvoAni *saida);
+int intro_confirmar_aniskip(const IntroAlvoAni *exibido);
 // Duracao real da midia (0 = desconhecida) e se e filme: base da guarda de
 // janela. Tambem pede de novo com `duration_ms` quando ela chega ou muda (como
 // o plugin oficial) e tenta de novo depois de uma falha de rede/5xx.

@@ -3,26 +3,35 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-mdblist-sync.XXXXXX")
 srv=
-trap 'if [ -n "$srv" ]; then kill "$srv" 2>/dev/null || true; wait "$srv" 2>/dev/null || true; fi; rm -rf "$tmp"' EXIT
+# O Bash 3.2 pode chamar EXIT com status zero após uma expansão inválida.
+concluiu=0
+finalizar_mdblist_sync() {
+  if [ -n "$srv" ]; then
+    kill "$srv" 2>/dev/null || true
+    wait "$srv" 2>/dev/null || true
+  fi
+  rm -rf "$tmp"
+  [[ $concluiu == 1 ]] || exit 1
+}
+trap finalizar_mdblist_sync EXIT
 mkdir "$tmp/dados"
 flags=(-O1 -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined
        -fno-sanitize-recover=all -fno-omit-frame-pointer -ffunction-sections -fdata-sections
        -DNV_MDBLIST_TESTE -Isrc -pthread)
-link_flags=()
+link_flags=(-o "$tmp/teste")
 case $(uname -s) in
   Darwin) link_flags+=(-Wl,-dead_strip) ;;
   Linux) link_flags+=(-Wl,--gc-sections -ldl -no-pie) ;;
 esac
 # GCC diagnostica um snprintf legado de dados.c fora do caminho exercitado.
-dados_flags=()
-if "${CC:-cc}" -dM -E - < /dev/null | rg '^#define __clang__ ' >/dev/null; then
-  :
-else
+dados_flags=("${flags[@]}")
+macros=$("${CC:-cc}" -dM -E -x c /dev/null)
+if [[ $macros == *'#define __GNUC__ '* && $macros != *'#define __clang__ '* ]]; then
   dados_flags+=(-Wno-format-truncation)
 fi
-"${CC:-cc}" "${flags[@]}" "${dados_flags[@]}" -c src/dados.c -o "$tmp/dados.o"
-"${CC:-cc}" "${flags[@]}" tests/mdblist_sync.c src/mdblist_sync.c src/aiojson.c src/jsw.c \
-  "$tmp/dados.o" src/rede.c src/redeurl.c "${link_flags[@]}" -o "$tmp/teste"
+"${CC:-cc}" "${dados_flags[@]}" -c src/dados.c -o "$tmp/dados.o"
+"${CC:-cc}" "${flags[@]}" tests/mdblist_sync.c src/mdblist_sync.c src/mdbimport.c src/aiojson.c src/jsw.c \
+  "$tmp/dados.o" src/rede.c src/redeurl.c "${link_flags[@]}"
 
 python3 - "$tmp/port" "$tmp/in-flight" "$tmp/done" "$tmp/challenge" >"$tmp/server.log" 2>&1 <<'PY' &
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -64,6 +73,12 @@ retried = 0
 slow = 0
 revoked = []
 inflight_events = []
+playback_steps = iter(['full', 'error', 'retry', 'switch', 'reader'])
+watch_pages = iter([
+    (None, 'first'), ('page+/=', 'error'),
+    (None, 'first'), ('page+/=', 'second'), ('end&=', 'last'),
+    (None, 'changed'), ('page+/=', 'switch'),
+])
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
@@ -89,6 +104,14 @@ class Handler(BaseHTTPRequestHandler):
         else:
             assert auth is None and query.get('apikey') == [key]
         return auth
+
+    def switch_profile(self):
+        in_flight.touch()
+        for _ in range(500):
+            if not in_flight.exists():
+                break
+            time.sleep(0.01)
+        assert not in_flight.exists()
 
     def do_GET(self):
         path = urlsplit(self.path)
@@ -128,12 +151,39 @@ class Handler(BaseHTTPRequestHandler):
         elif path.path == '/sync/dropped':
             assert q['since'] == [when] and q['limit'] == ['2']
             self.reply(200, {'shows': [{'show': {'ids': show}, 'dropped_at': when}]})
+        elif path.path == '/watchlist/items' and q['limit'] == ['100']:
+            expected, step = next(watch_pages)
+            assert q.get('cursor') == ([expected] if expected else None)
+            if step in ('first', 'changed'):
+                ids = movie if step == 'first' else {'imdb': 'tt0000099'}
+                self.reply(200, {'movies': [{'movie': {'ids': ids}}]},
+                           {'X-Has-More': 'true', 'X-Next-Cursor': 'page+/='})
+            elif step == 'error':
+                self.reply(503)
+            elif step == 'second':
+                self.reply(200, {'movies': [{'imdb_id': movie['imdb']}],
+                                 'shows': [{'show': {'ids': {'imdb': 'tt0903747'}}}]},
+                           {'X-Has-More': 'true', 'X-Next-Cursor': 'end&='})
+            else:
+                if step == 'switch':
+                    self.switch_profile()
+                self.reply(200, {'movies': [{'imdb': 'tt0133093'}]}, {'X-Has-More': 'false'})
         elif path.path == '/watchlist/items':
             assert q['limit'] == ['2'] and cursor in (None, 'watch+/=')
             headers = {'X-Has-More': 'true', 'X-Next-Cursor': 'watch+/='} if cursor is None else {}
             self.reply(200, {'movies': [], 'shows': []}, headers)
         elif path.path == '/sync/playback':
-            self.reply(200, [{'type': 'movie', 'movie': {'ids': movie}, 'progress': 13.5, 'paused_at': when}])
+            assert parse_qs(path.query, keep_blank_values=True) == {'apikey': [key]}
+            step = next(playback_steps)
+            if step == 'error':
+                return self.reply(503)
+            if step == 'switch':
+                self.switch_profile()
+            film = {'type': 'movie', 'movie': {'ids': movie}, 'progress': 13.5, 'paused_at': when}
+            episode = {'type': 'episode', 'show': {'ids': {'imdb': 'tt0903747'}},
+                       'episode': {'season': 2, 'number': 4}, 'progress': 44.01}
+            other = dict(episode, episode={'season': 2, 'number': 5})
+            self.reply(200, [film, episode, episode, other, dict(other, progress=55)])
         else:
             raise AssertionError(path.path)
 
@@ -258,7 +308,11 @@ if ! "$tmp/teste" "http://127.0.0.1:$(cat "$tmp/port")" "$tmp/dados" "$tmp/in-fl
 fi
 test -e "$tmp/done"
 test ! -s "$tmp/server.log"
-if rg -qi 'mock-(key|access|refresh|code|new-key)|apikey=|Authorization: Bearer' "$tmp/test.log" "$tmp/server.log"; then
+if grep -Eqi 'mock-(key|access|refresh|code|new-key)|apikey=|Authorization: Bearer' "$tmp/test.log" "$tmp/server.log"; then
   echo 'mdblist_sync: credencial apareceu no log' >&2; exit 1
+else
+  [[ $? == 1 ]] || exit 1
 fi
+grep -Fxq 'mdblist_sync: ok' "$tmp/test.log"
 cat "$tmp/test.log"
+concluiu=1

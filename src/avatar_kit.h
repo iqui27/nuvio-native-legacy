@@ -20,20 +20,22 @@ typedef struct {
 
 // Coleção Studio. Os índices coincidem com catalog.js. NvLook permanece
 // separado porque a mesma posição no kit anterior tem outro significado.
+// A expansão acrescenta rostos 12–15, armações 11–15 e brincos 7–15.
+// Os totais de óculos e brincos incluem o índice zero (sem acessório).
 typedef struct {
   int id, skin, cut, tint, iris, frame, lens, jewel, side, gesture, speed, pose;
 } NvLook3D;
 
 enum {
-  AVATAR_3D_ROSTOS = 12, AVATAR_3D_CORTES = 4, AVATAR_3D_TONS = 8,
-  AVATAR_3D_IRIS = 6, AVATAR_3D_OCULOS = 11, AVATAR_3D_LENTES = 5,
-  AVATAR_3D_BRINCOS = 7, AVATAR_3D_REACOES = 4,
+  AVATAR_3D_ROSTOS = 16, AVATAR_3D_CORTES = 4, AVATAR_3D_TONS = 8,
+  AVATAR_3D_IRIS = 6, AVATAR_3D_OCULOS = 16, AVATAR_3D_LENTES = 5,
+  AVATAR_3D_BRINCOS = 16, AVATAR_3D_REACOES = 4,
   AVATAR_3D_REPOUSO = 0, AVATAR_3D_SORRISO = 1, AVATAR_3D_PISCADA = 2,
   AVATAR_3D_ACENO = 3, // repouso com as duas pálpebras da piscada
   AVATAR_3D_QUADROS = 4
 };
 
-NvLook3D avatar_kit_exemplo_3d(int id);           // 0 = Ana, ... 11 = Rui
+NvLook3D avatar_kit_exemplo_3d(int id);           // 0 = Ana, ... 15 = Yuna
 NvLook3D avatar_kit_padrao_3d(int indicePerfil); // perfil 1 = Ana
 // Apenas sugere um ponto de partida a partir do clássico, sem salvar.
 NvLook3D avatar_kit_adaptar_3d(int indicePerfil, NvLook anterior);

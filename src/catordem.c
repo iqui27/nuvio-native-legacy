@@ -16,15 +16,13 @@
 // CONCORRENCIA (#203): catordem_ler roda no fio do sync e a `montar` da
 // descoberta (e o hash da home) le por catordem_n/catordem_chave em outro. Duas
 // bancadas: o leitor monta na que nao esta publicada e so troca o ponteiro
-// `vivo` sob `trava`; as consultas olham `vivo` sob a mesma trava. O ponteiro
-// devolvido por catordem_chave segue valido ate DUAS leituras depois (a bancada
-// so e reescrita na leitura seguinte a seguinte), e leituras sao minutos
-// separadas.
+// `vivo` sob `trava`; as consultas olham `vivo` sob a mesma trava. Nenhuma
+// chave pode sair por referencia: o sync pode reutilizar a bancada logo depois.
 #define CATORD_HASH 4096
 #define CATORD_VAZIO 0xffff
 
 // Os textos vivem em blocos alocados quando a lista chega neles e NUNCA soltos
-// (o ponteiro de catordem_chave continua valido): as duas bancadas cheias eram
+// durante a execucao: as duas bancadas cheias eram
 // 2,3 MiB, e uma conta comum grava algumas dezenas de chaves.
 #define CATORD_BLOCO 64
 #define CATORD_BLOCOS ((CATORD_MAX + CATORD_BLOCO - 1) / CATORD_BLOCO)
@@ -412,10 +410,47 @@ int         catordem_n(void) {
   pthread_mutex_lock(&trava); v = vivo->no; pthread_mutex_unlock(&trava);
   return v;
 }
+
+// fil_migrar_197 recebe varias chaves juntas. Um unico buffer por fio
+// repetiria a ultima chave em todas as posicoes. Aloque por bloco sob demanda.
+typedef struct {
+  char (*ord[CATORD_BLOCOS])[CATORD_CHAVE];
+} CopiaOrdem;
+
+static pthread_key_t copiaKey;
+static pthread_once_t copiaOnce = PTHREAD_ONCE_INIT;
+static int copiaOk;
+
+static void liberarCopia(void *p) {
+  CopiaOrdem *copia = p;
+  for (int i = 0; i < CATORD_BLOCOS; i++) free(copia->ord[i]);
+  free(copia);
+}
+
+static void criarChaveCopia(void) {
+  copiaOk = pthread_key_create(&copiaKey, liberarCopia) == 0;
+}
+
 const char *catordem_chave(int i) {
   const char *r = "";
+  if (i < 0 || i >= CATORD_MAX) return "";
+  pthread_once(&copiaOnce, criarChaveCopia);
+  if (!copiaOk) return "";
+  CopiaOrdem *copia = pthread_getspecific(copiaKey);
+  if (!copia) {
+    copia = calloc(1, sizeof *copia);
+    if (!copia || pthread_setspecific(copiaKey, copia)) {
+      free(copia);
+      return "";
+    }
+  }
+  int bloco = i / CATORD_BLOCO;
+  if (!copia->ord[bloco]) {
+    copia->ord[bloco] = calloc(CATORD_BLOCO, CATORD_CHAVE);
+    if (!copia->ord[bloco]) return "";
+  }
   pthread_mutex_lock(&trava);
-  if (i >= 0 && i < vivo->no) r = BANCA_ORD(vivo, i);
+  if (i < vivo->no) r = strcpy(BANCA_ORD(copia, i), BANCA_ORD(vivo, i));
   pthread_mutex_unlock(&trava);
   return r;
 }
@@ -492,6 +527,74 @@ int catordem_unir(const char *const *locais, int nLocais, int *saida, int max) {
   // sido gravada sumiria da home a cada sync.
   for (j = 0; j < nLocais && n < max; j++) if (!usado[j]) saida[n++] = j;
   return n;
+}
+
+typedef struct {
+  int cab, prox;  // indice por chave, elos guardados como indice + 1
+  int visitada, selecionada;
+  int ordem;
+} Projecao;
+
+static int buscarLinha(const CatordemLinha *linhas, const Projecao *p, int n,
+                       const char *instalacao, const char *chave) {
+  int elo = p[hashChave(chave) % n].cab;
+  while (elo) {
+    int i = elo - 1;
+    if (!strcmp(linhas[i].chave, chave) && !strcmp(linhas[i].instalacao, instalacao))
+      return i;
+    elo = p[i].prox;
+  }
+  return -1;
+}
+
+int catordem_projetar(const CatordemLinha *linhas, const int *manual, int n,
+                      int perfil, const char *seguir, const CatordemManifesto *manifesto,
+                      int *saida) {
+  if (!n) return 0;
+  if (n < 0 || !linhas || !manual || !saida || manual == saida) return -1;
+  Projecao *p = calloc((size_t)n, sizeof *p);
+  if (!p) return -1;
+  int visiveis = 0;
+  for (int k = 0; k < n; k++) {
+    int i = manual[k];
+    if (i < 0 || i >= n || p[i].visitada) {
+      free(p);
+      return -1;
+    }
+    p[i].visitada = 1;
+    const CatordemLinha *l = &linhas[i];
+    if (l->oculta) continue;
+    // Sem identidade completa (ex.: fileira do app), preserve a posicao.
+    if (l->instalacao && *l->instalacao && l->chave && *l->chave) {
+      if (buscarLinha(linhas, p, n, l->instalacao, l->chave) >= 0) continue;
+      unsigned h = hashChave(l->chave) % n;
+      p[i].prox = p[h].cab;
+      p[h].cab = i + 1;
+    }
+    saida[visiveis++] = i;
+  }
+
+  if (seguir && *seguir && manifesto && manifesto->perfil == perfil &&
+      manifesto->instalacao && !strcmp(manifesto->instalacao, seguir) && manifesto->chaves) {
+    int livres = 0;
+    for (int novas = 0; novas <= 1; novas++) {
+      for (int k = 0; k < manifesto->n; k++) {
+        const char *chave = manifesto->chaves[k];
+        if (!chave || !*chave) continue;
+        int i = buscarLinha(linhas, p, n, seguir, chave);
+        if (i < 0 || p[i].selecionada || linhas[i].fixada || linhas[i].manual ||
+            !!linhas[i].nova != novas) continue;
+        p[i].selecionada = 1;
+        p[livres++].ordem = i;
+      }
+    }
+    // A mesma selecao define destinos e origens, mesmo com manifesto parcial.
+    int pos = 0;
+    for (int k = 0; k < visiveis; k++)
+      if (p[saida[k]].selecionada) saida[k] = p[pos++].ordem;
+  }
+  free(p);
+  return visiveis;
 }
 
 int catordem_oculta(const char *chave, const char *chaveDesativar) {

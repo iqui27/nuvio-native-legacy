@@ -61,6 +61,7 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "perfisessao.h"
 #include "artereserva.h"
 #include "artefontes.h"
+#include "posterprov.h"
 #include "idbase.h"
 #include "idcanal.h"
 // Dubles de teste que incluem descoberta.c sozinha nao precisam montar toda a
@@ -535,6 +536,21 @@ static int urlArteInteira(const char *ini, const char *fim, const char *chave,
   }
   memcpy(dst, v, n + 1);
   return 1;
+}
+
+static int (*arteLonga)(const char *, char *, size_t);
+void desc_definir_arte_longa(int (*apelido)(const char *url, char *dst, size_t tam)) {
+  arteLonga = apelido;
+}
+// O still de um episodio. Endereco maior que CatEp.thumb nunca e cortado (um
+// PREFIXO de URL e um 404): vira um apelido ou, sem ele, o campo fica vazio e
+// quem desenha cai na arte do titulo.
+static void stillDoVideo(const char *p, const char *f, CatEp *e) {
+  char v[DESC_URL_LIDA];
+  e->thumb[0] = 0;
+  if (!js_texto(p, f, "thumbnail", v, sizeof v)) return;
+  if (strlen(v) < sizeof e->thumb) snprintf(e->thumb, sizeof e->thumb, "%s", v);
+  else if (arteLonga) arteLonga(v, e->thumb, sizeof e->thumb);
 }
 
 // Primeiro provedor do array `chave` dentro de [ini,fim): nome e logo no
@@ -7405,13 +7421,14 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
     if (p) idT = (long)js_num(p, js_fim(p), "id", 0.0); }
   free(c);
   if (idT <= 0) return 0;
+  const char *idioma = desc_tmdb_idioma();
   { char incImg[80] = "";
     if (querLogo)
       snprintf(incImg, sizeof incImg,
                "&append_to_response=images&include_image_language=%.2s",
-               desc_tmdb_idioma());
+               idioma);
     snprintf(url, sizeof url, "%s/%s/%ld?api_key=%s&language=%s%s",
-             TMDB, serie ? "tv" : "movie", idT, chave, desc_tmdb_idioma(), incImg); }
+             TMDB, serie ? "tv" : "movie", idT, chave, idioma, incImg); }
   c = rede_baixar(url, 8);
   if (!c) return 0;
   tit[0] = sin[0] = 0;
@@ -7425,7 +7442,13 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
     const char *imFim = imObj ? js_fim(imObj) : NULL;
     const char *p = (imObj && imFim) ? js_array(imObj, imFim, "logos") : NULL;
     char base[3];
-    snprintf(base, sizeof base, "%.2s", desc_tmdb_idioma());
+    snprintf(base, sizeof base, "%.2s", idioma);
+#if NV_POSTER_TMDB_LOCAL
+    char candidato[PP_TMDB_MAX] = "";
+    const char *escolha = af_tmdb_poster(c, idioma, 1, NULL, candidato, sizeof candidato);
+    DESC_PUBLICAR(posterprov_tmdb_guardar(tipo, id, idioma, descSessao(),
+                                         escolha == candidato ? candidato : NULL));
+#endif
     while (p && !logo[0]) {
       const char *f = js_fim(p);
       char iso[8] = "", fp[160] = "";
@@ -9151,7 +9174,7 @@ static void epVideoPreencher(CatEp *e, const char *p, const char *f) {
   snprintf(e->nome,sizeof e->nome,"%s",nome);
   js_texto(p, f, "overview", e->sinopse, sizeof e->sinopse);
   if (!e->sinopse[0]) js_texto(p, f, "description", e->sinopse, sizeof e->sinopse);
-  js_texto(p, f, "thumbnail", e->thumb, sizeof e->thumb);
+  stillDoVideo(p, f, e);
   js_texto(p, f, "runtime", e->duracao, sizeof e->duracao);
   metaprov_duracao(e->duracao, sizeof e->duracao);   // "25min" -> "25 min"
   if (!e->duracao[0]) {
@@ -9357,7 +9380,7 @@ static void mesclarEpisodiosJson(CatEp *base, int nb, const char *corpo, int mod
       if (!e.nome[0]) js_texto(s->p, s->f, "title", e.nome, sizeof e.nome);
       js_texto(s->p, s->f, "overview", e.sinopse, sizeof e.sinopse);
       if (!e.sinopse[0]) js_texto(s->p, s->f, "description", e.sinopse, sizeof e.sinopse);
-      js_texto(s->p, s->f, "thumbnail", e.thumb, sizeof e.thumb);
+      stillDoVideo(s->p, s->f, &e);
       js_texto(s->p, s->f, "runtime", e.duracao, sizeof e.duracao);
       metaprov_duracao(e.duracao, sizeof e.duracao);
       if (!e.duracao[0]) {

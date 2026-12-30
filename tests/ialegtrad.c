@@ -1,9 +1,11 @@
 // IALEGTRAD — reproducao simulada: o video "anda" por posicoes e o worker e
 // um poster falso. Prova: blocos a frente sao traduzidos a tempo, consenti-
-// mento desligado nao envia nada, salto cancela e rearma, documento nunca
-// tem buraco (original onde falta traducao). Nenhum byte de rede real.
+// mento desligado nao envia nada, salto cancela e rearma, somente o trecho
+// traduzido entra na segunda faixa. Nenhum byte de rede real.
 #include "../src/ialegenda.c"
 #include "../src/ialegtrad.c"
+#include "ialegtrad_base.h"
+#include "linguas.h"
 #include <assert.h>
 #include <unistd.h>
 
@@ -70,7 +72,49 @@ static void reproduzir(double de, double ate, double passo) {
   }
 }
 
+static void selecionarBase(void) {
+  LegUiCand faixas[] = {
+    {.id="a1", .idioma="eng", .formato="SRT"},
+    {.id="e2", .idioma="es", .formato="VTT", .embutida=1},
+    {.id="e3", .idioma="EN_us", .formato="ASS", .embutida=1},
+    {.id="e4", .idioma="en", .formato="SRT", .embutida=1, .tipo=LING_LEG_SDH},
+    {.id="a5", .idioma="en", .formato="VTT"},
+  };
+  int n = sizeof faixas / sizeof faixas[0];
+  assert(!ialegtrad_base(NULL, n, NULL, NULL));
+  assert(!ialegtrad_base(faixas, 0, NULL, NULL));
+  assert(ialegtrad_base(faixas, n, NULL, NULL) == &faixas[2]);
+  assert(ialegtrad_base(faixas, n, "", "spa") == &faixas[1]);
+  assert(ialegtrad_base(faixas, n, "e2", NULL) == &faixas[1]);
+  assert(ialegtrad_base(faixas, n, "a5", "eng") == &faixas[4]);
+  assert(!ialegtrad_base(faixas, n, "e2", "en"));
+  assert(!ialegtrad_base(faixas, n, "a5", "fr"));
+  assert(!ialegtrad_base(faixas, n - 1, "a5", "en"));
+  assert(!ialegtrad_base(faixas, n, NULL, "fr"));
+  faixas[2].letreiro = 1;
+  assert(ialegtrad_base(faixas, n, NULL, "en") == &faixas[3]);
+  faixas[3].tipo = LING_LEG_FORCADA;
+  assert(ialegtrad_base(faixas, n, NULL, "en") == &faixas[0]);
+
+  LegUiCand recusadas[] = {
+    {.id="iatrad-1", .idioma="eng", .formato="SRT"},
+    {.id="a6", .idioma="en", .formato="VTT", .origem="ia-traducao"},
+    {.id="e7", .idioma="eng", .formato="PGS", .embutida=1},
+    {.id="a8", .idioma="en", .formato="SRT", .arquivo="Signs & Songs.srt"},
+    {.id="a9", .idioma="en", .formato="ASS"},
+    {.id="a0", .idioma="en"},
+    {.id="e1", .idioma="und", .formato="SRT", .embutida=1},
+  };
+  for (size_t i = 0; i < sizeof recusadas / sizeof recusadas[0]; i++) {
+    faixas[0] = recusadas[i];
+    assert(!ialegtrad_base(faixas, 1, NULL, NULL));
+    assert(!ialegtrad_base(faixas, n, faixas[0].id, NULL));
+  }
+  puts("PASS: base por faixa e idioma, sem substituir escolha nem retraduzir a saida");
+}
+
 int main(void) {
+  selecionarBase();
   montarSrt();
   ialegenda_definir_poster(posterFalso);
   ialegenda_definir_url("https://worker.teste.invalid");
@@ -124,22 +168,22 @@ int main(void) {
     IaLegTradStats st; ialegtrad_stats(&st);
     // os cues do trecho 150s+ sao os traduzidos, nao os do comeco
     assert(st.cuesTraduzidos > 0);
-    assert(traduzido[15][0] != 0 || traduzido[16][0] != 0 || traduzido[17][0] != 0);
+    assert(traduzido[15] || traduzido[16] || traduzido[17]);
     printf("PASS: salto rearma a janela no trecho novo\n");
   }
 
-  // ---- documento sem buraco: montarDocumento cobre tudo --------------------
+  // O trecho inedito so aparece na original. A segunda conserva tempos.
   {
     int cobertos = 0;
-    char *doc = montarDocumento(&cobertos);
-    assert(doc != NULL);
-    assert(strstr(doc, "00:00:00,000 --> 00:00:08,000") != NULL);   // tempos originais
-    // cue 0 nao traduzido neste cenario (salto): original presente
-    if (!traduzido[0][0]) assert(strstr(doc, "Hello world cue 0") != NULL);
-    // algum cue do trecho novo traduzido presente
-    assert(strstr(doc, "PT:Hello world") != NULL);
+    LegendaCue *doc = copiarTraduzidas(&cobertos);
+    assert(doc != NULL && cobertos > 0 && cobertos == traduzidoN);
+    assert(!traduzido[0]);
+    for (int i = 0; i < cobertos; i++) {
+      assert(doc[i].inicio >= 140 && doc[i].fim == doc[i].inicio + 8);
+      assert(strstr(doc[i].texto, "PT:Hello world") == doc[i].texto);
+    }
     free(doc);
-    printf("PASS: documento sem buraco, tempos originais preservados\n");
+    printf("PASS: somente falas traduzidas, tempos originais preservados\n");
   }
 
   // ---- troca de episodio: encerrar limpa tudo ------------------------------

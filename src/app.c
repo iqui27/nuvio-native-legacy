@@ -74,6 +74,7 @@ extern __attribute__((weak)) int player_pediu_farol_acao(void);
 extern __attribute__((weak)) void farol_sessao_reiniciar(void);
 extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "descanso.h"
+#include "esmaecer.h"
 #include "iconeapp.h"
 #include "logoapp.h"
 #include "registro.h"
@@ -125,10 +126,12 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "livetvdiag.h"
 #include "proxyts.h"
 #include "dvr.h"
+#include "dvrregra.h"
 #include "edremoto.h"
 #include "webosver.h"
 #include "livetv_regras.h"
 #include "livestall.h"
+#include "liveturbo.h"
 #include "bufavanco.h"
 #include "guialembrete.h"   /* aviso do lembrete de programa do guia */
 #include "epg.h"
@@ -248,6 +251,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "lugares.h"
 #include "perdifio.h"
 #include "player.h"
+#include "canallista.h"
 #include "farolacao_rede.h"
 #include "farolanel.h"
 #include "farolconserto.h"
@@ -293,6 +297,7 @@ void video_tpk_cdn_arquivo(const char *url, int usenet, int item, int file);
 #include "visto.h"
 #include "faixas.h"
 #include "legenda2.h"
+#include "ialegtrad.h"
 #include "episodios.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -1402,6 +1407,8 @@ static void voltarAoPainel(void) {
 }
 #if defined(NV_LINUX_DESKTOP) || defined(NV_DESKTOP_RELEASE)
 static int uiPreview;
+#else
+#define uiPreview 0
 #endif
 static int sair = 0;
 
@@ -2071,6 +2078,7 @@ static void voltarTela(void) {
     if(tela==TELA_AJUSTES)ajustes_retomar();
     else if(tela==TELA_BIBLIOTECA)biblioteca_retomar();
     else if(tela==TELA_PERFIL)perfil_retomar();
+    else if(tela==TELA_GUIA)guia_abrir();   // o Guia fecha ao sair: Voltar abre de novo
     return;
   }
   routeCount=0;trocarTela(TELA_HOME);menu_definir_destino(MENU_INICIO);
@@ -5473,6 +5481,11 @@ static void tentarProximaFonteVOD(void) {
 // em toda troca de canal; o "0" e o botao do OSD voltam a ele (e trocam de lugar).
 static char ultCanalId[80], ultCanalNome[140], ultCanalBase[600];
 static char atualCanalBase[600];
+static void ultimoCanalDefinir(const char *id, const char *nome, const char *base) {
+  snprintf(ultCanalId, sizeof ultCanalId, "%s", id);
+  snprintf(ultCanalNome, sizeof ultCanalNome, "%s", nome);
+  snprintf(ultCanalBase, sizeof ultCanalBase, "%s", base);
+}
 static void tocarCanal(const CatItem *it) {
   int ni;
   if (!appLiveTvPermitida()) {
@@ -5481,9 +5494,7 @@ static void tocarCanal(const CatItem *it) {
   }
   if (!it || !it->imdb[0] || !g5ui_check_channel(it)) return;
   if (player_aberto() && player_id_canal()[0] && strcmp(player_id_canal(), it->imdb)) {
-    snprintf(ultCanalId, sizeof ultCanalId, "%s", player_id_canal());
-    snprintf(ultCanalNome, sizeof ultCanalNome, "%s", player_titulo_canal());
-    snprintf(ultCanalBase, sizeof ultCanalBase, "%s", atualCanalBase);
+    ultimoCanalDefinir(player_id_canal(), player_titulo_canal(), atualCanalBase);
   }
   snprintf(atualCanalBase, sizeof atualCanalBase, "%s", guia_canal_origem());
   ni = cat_indice_por_imdb(it->imdb);
@@ -5522,6 +5533,7 @@ static void tocarCanal(const CatItem *it) {
   }
   aguardandoFonte = 1;
   marco("guia: buscando fontes do canal");
+  if (!canallista_aberta() && !player_mini_no_guia_ativo()) canallista_faixa();
 }
 
 // ---- MINHA NOITE (minhanoite.h) — "Ligou, tocou", pesquisa de mercado 4.1 ----
@@ -5986,6 +5998,7 @@ static void mnAtualizar(Uint32 agora) {
   int noAr = player_aberto() && player_minha_noite();
   zapMedir();
   if (mnArmado && SDL_GetTicks() - mnArmadoEm > 5000) mnArmado = 0;
+  if (tela == TELA_GUIA && g5ui_pediu_ajustes_tv()) { ajustes_abrir_na_tv(); abrirTelaFilha(TELA_AJUSTES); menu_definir_destino(MENU_AJUSTES); }
   if (tela == TELA_GUIA && guia_pediu_minha_noite() && aguardandoFonte != 2) tocarMinhaNoite("guia");
   if (mnOferta && !mnOfertaIdentidadeValida()) mnOfertaFechar(agora);
   if (mnZapPedido) {
@@ -6150,7 +6163,7 @@ static int appTratarTeclaCor(const SDL_Event *e, int contexto) {
     (void)viaRemoto;
     // Quem digita num campo do Guia nao troca de tela nem favorita o canal de
     // tras: a tecla segue para o teclado, que e o dono da vez.
-    if (teclado_aberto()) return 0;
+    if (teclado_aberto() || g5ui_digitando()) return 0;
     acao = ajustes_tecla_cor(AJ_COR_CTX_GUIA, cor);
     switch (acao) {
       case AJ_COR_GUIA_NADA: return 0;
@@ -6602,10 +6615,46 @@ static int spotPode(void) {
          !spainel_aberto() && !guia_overlay_aberta() && !companionui_aberta() &&
          !grupoui_aberta();
 }
+// ASSISTIR assíncrono: Perfil, Diário, Sense e deep link abrem a página e já
+// tocam. Fora do catálogo, espera o título chegar; se demorar, fica só a página.
+static void tocarPagina(int t, int e, int inicio);
+static struct { char id[64], tipo[12]; long tmdb; int t, e, inicio; Uint32 desde; unsigned entrada; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
+
+static void tocarQuandoLimpar(void) {
+  memset(&tocarQuando, 0, sizeof tocarQuando);
+}
+
+static int tocarQuandoExpirou(void) {
+  return tocarQuando.id[0] && SDL_GetTicks() - tocarQuando.desde >= 15000u;
+}
+
+static int tocarQuandoBate(const CatItem *c) {
+  if (!c || !tocarQuando.id[0]) return 0;
+  if (tocarQuando.tipo[0] && strcmp(c->tipo, tocarQuando.tipo)) return 0;
+  if (!strcmp(c->imdb, tocarQuando.id)) return 1;
+  return tocarQuando.tmdb > 0 && c->tmdb == tocarQuando.tmdb;
+}
+
+// detalheAntes marca navegação manual depois do pedido: a conclusão ainda pode
+// abrir a página pedida, mas não dispara Play por cima do caminho da pessoa.
+static int tocarQuandoAplicar(const CatItem *c, int detalheAntes, int detalheAberto) {
+  if (!tocarQuando.id[0]) return 0;
+  if (tocarQuandoExpirou()) { tocarQuandoLimpar(); return 0; }
+  if (!tocarQuandoBate(c)) return 0;
+  if (detalheAntes || esmaecer_entrada_geracao() != tocarQuando.entrada) {
+    tocarQuandoLimpar();
+    return 0;
+  }
+  if (!detalheAberto) return 0;
+  tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
+  tocarQuandoLimpar();
+  return 1;
+}
+
 // LINK EXTERNO (deeplink.h, docs/deeplink.md): o titulo/busca/reproducao que
 // outro app, o launcher ou o adb pediu. Fora do player e do detalhe de antes,
 // como um clique do Spotlight. Titulo fora do catalogo so abre (a descoberta o
-// busca num fio); o episodio pedido so toca se ele ja esta no catalogo.
+// busca num fio); o episodio pedido toca quando ele chega.
 #ifdef NV_ANDROID
 static DeepLink tvHomePending;
 #endif
@@ -6629,6 +6678,7 @@ static void deeplinkAbrir(const DeepLink *d) {
   cwTocarT = cwTocarE = 0; cwEspera = 0;
   cwRewatch = -1; cwEsperaDesde = 0;
   memset(&cwEsperaItem, 0, sizeof cwEsperaItem);
+  tocarQuandoLimpar();
   // Invalidate outgoing source work before a new title can request Play.
   preparoInvalidar();
   novaGeracaoFonte();
@@ -6671,8 +6721,21 @@ static void deeplinkAbrir(const DeepLink *d) {
 #ifdef NV_ANDROID
     tvHomePending.tipo = DL_NENHUM;
 #endif
-  } else if (d->imdb[0]) desc_pedir_titulo(d->imdb);
-  else desc_pedir_titulo_tmdb(d->tmdb, d->serie ? "tv" : "movie");
+  } else {
+    if (d->tipo == DL_TOCAR) {
+      tocarQuando.tmdb = d->tmdb;
+      snprintf(tocarQuando.tipo, sizeof tocarQuando.tipo, "%s", d->serie ? "series" : "movie");
+      if (d->imdb[0]) snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", d->imdb);
+      else snprintf(tocarQuando.id, sizeof tocarQuando.id, "tmdb:%ld", d->tmdb);
+      tocarQuando.t = d->temporada;
+      tocarQuando.e = d->episodio;
+      tocarQuando.inicio = 0;
+      tocarQuando.desde = SDL_GetTicks();
+      tocarQuando.entrada = esmaecer_entrada_geracao();
+    }
+    if (d->imdb[0]) desc_pedir_titulo(d->imdb);
+    else desc_pedir_titulo_tmdb(d->tmdb, d->serie ? "tv" : "movie");
+  }
 }
 
 static void spotAbrir(int voz) {
@@ -7876,6 +7939,7 @@ void app_evento(const SDL_Event *e) {
   if (faixas_aberta()) { faixas_evento(e); return; }
   if (episodios_aberto()) { episodios_evento(e); return; }
   if (stream_folha_aberta()) { stream_folha_evento(e); return; }
+  if (canallista_atalhos_aberto() && canallista_evento(e)) return;
   // O OVERLAY DO GUIA fica acima do player: aberto, ele e quem recebe o D-pad
   // (e o KEYUP do OK longo que marca favorito — por isso esta guarda vem antes
   // do player e nao dentro do switch de telas).
@@ -7934,6 +7998,7 @@ void app_evento(const SDL_Event *e) {
   if (spotAtalho(e) && spotPode()) { spotAbrir(e->key.keysym.sym == SPOT_TECLA_VOZ); return; }
   if (player_visivel() && mnEvento(e)) return;
   if (player_visivel() && appTratarTeclaCor(e, AJ_COR_CTX_PLAYER)) return;
+  if (player_visivel() && canallista_evento(e)) return;
   if (player_visivel()) { player_evento(e); return; }
   if (srvsetup_aberto()) { srvsetup_evento(e); return; }
   // A BARRA LATERAL POR CIMA DA PAGINA DO TITULO (dono, 03/10: "pode abrir por
@@ -8124,6 +8189,8 @@ static void marcarAssistidoSeSolicitado(void) {
                                  0, 0, c->titulo, diariofontes_ano(c->meta),
                                  c->poster);
     }
+    ilha_avisar("assistido", ILHA_OK, marcar ? "aj_check-check" : "aj_x",
+                i18n(marcar ? "Marcado como assistido" : "Marcado como não assistido"), 3000u, 0);
     printf("[app] assistido %s: %s\n", marcar ? "marcado" : "desmarcado", c->titulo); fflush(stdout); }
 }
 
@@ -8197,9 +8264,6 @@ static void creditoEsperar(void) {
   }
 }
 
-// ASSISTIR vindo do Perfil e do Diario: abre a pagina e ja toca. Fora do
-// catalogo, espera o titulo chegar; se demorar, fica so a pagina.
-static struct { char id[64]; long tmdb; int t, e, inicio; Uint32 desde; } tocarQuando;   // tmdb: o titulo ainda sem IMDb
 static int tocarInicio;                  // o pedido desta pagina comeca do zero
 
 static void tocarPagina(int t, int e, int inicio) {
@@ -8215,12 +8279,13 @@ static void tocarPorId(const char *id, int t, int e, int inicio) {
   if (!id || !id[0]) return;
   diario_separar_id(id, base, sizeof base, NULL, NULL);
   if (!base[0]) snprintf(base, sizeof base, "%s", id);
-  tocarQuando.id[0] = 0; tocarQuando.tmdb = 0;
+  tocarQuandoLimpar();
   idx = cat_indice_por_imdb(base);
   if (idx >= 0) { if (abrirPorIndice(idx)) tocarPagina(t, e, inicio); return; }
   snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", base);
   tocarQuando.t = t; tocarQuando.e = e; tocarQuando.inicio = inicio;
   tocarQuando.desde = SDL_GetTicks();
+  tocarQuando.entrada = esmaecer_entrada_geracao();
   desc_pedir_titulo(base);
 }
 
@@ -8269,8 +8334,10 @@ static void pecaTocar(const PecaItem *e, const PecaItem *obra, int t, int ep) {
   if (o->imdb[0]) snprintf(tocarQuando.id, sizeof tocarQuando.id, "%s", o->imdb);
   else snprintf(tocarQuando.id, sizeof tocarQuando.id, "tmdb:%ld", o->tmdb);
   tocarQuando.tmdb = o->tmdb;
+  snprintf(tocarQuando.tipo, sizeof tocarQuando.tipo, "%s", o->tipo == PI_FILME ? "movie" : "series");
   tocarQuando.t = t; tocarQuando.e = ep; tocarQuando.inicio = 0;
   tocarQuando.desde = SDL_GetTicks();
+  tocarQuando.entrada = esmaecer_entrada_geracao();
 }
 static void pecaSalvar(const PecaResposta *r) {
   int i, n = r->tipo == PCT_CARTAZES ? r->nItens : 0, falta = 0;
@@ -8328,7 +8395,9 @@ static void pecaDoSense(void) {
 }
 
 static void trocaDeTituloSeSolicitada(void) {
-  int alvo = detail_pediu_abrir();
+  int alvo;
+  if (tocarQuandoExpirou()) tocarQuandoLimpar();
+  alvo = detail_pediu_abrir();
   if (alvo >= 0) {
     const CatItem *c = cat_item(alvo);
     int toca = detail_credito_toca(c);   // Continuar ou Rever na ficha da pessoa
@@ -8355,16 +8424,13 @@ static void trocaDeTituloSeSolicitada(void) {
     if (novo >= 0) {
       const CatItem *c = cat_item(novo);
       int toca = detail_credito_toca(c);
+      int detalheAntes = detail_aberto();
       if (podeAbrirPorIndice(c)) {
         if (player_aberto() || player_retido()) player_encerrar();
         detail_volta_notar(novo);
         abrirItemPorIndice(novo, c);
         if (toca) creditoTocar(c, toca == 2);
-        if (tocarQuando.id[0] && detail_aberto() &&
-            (!strcmp(c->imdb, tocarQuando.id) || (tocarQuando.tmdb > 0 && c->tmdb == tocarQuando.tmdb)) &&
-            SDL_GetTicks() - tocarQuando.desde < 15000u)
-          tocarPagina(tocarQuando.t, tocarQuando.e, tocarQuando.inicio);
-        tocarQuando.id[0] = 0;
+        tocarQuandoAplicar(c, detalheAntes, detail_aberto());
 #ifdef NV_ANDROID
         if (tvHomePending.tipo == DL_TOCAR && detail_aberto() &&
             tvHomePending.tvProfile == perfis_ativo() && ajustes_tv_home() && !perfil_infantil_ativo() &&
@@ -9152,47 +9218,7 @@ static void recuperarErroFonte(void) {
   }
 }
 
-static void compCopiar(char *dst, size_t n, const char *src) {
-  size_t k;
-  if (!dst || n == 0) return;
-  if (!src) { dst[0] = '\0'; return; }
-  k = strlen(src);
-  if (k >= n) k = n - 1;
-  memcpy(dst, src, k);
-  dst[k] = '\0';
-}
-
-static int compIgualSemCaso(const char *a, const char *b) {
-  unsigned char ca, cb;
-  if (!a || !b) return 0;
-  while (*a && *b) {
-    ca = (unsigned char)*a++;
-    cb = (unsigned char)*b++;
-    if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
-    if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
-    if (ca != cb) return 0;
-  }
-  return *a == *b;
-}
-
-static int compContemSemCaso(const char *hay, const char *ndl) {
-  size_t i, n;
-  if (!hay || !ndl || !ndl[0]) return 0;
-  n = strlen(ndl);
-  for (i = 0; hay[i]; i++) {
-    size_t j = 0;
-    while (j < n && hay[i + j]) {
-      unsigned char ca = (unsigned char)hay[i + j];
-      unsigned char cb = (unsigned char)ndl[j];
-      if (ca >= 'A' && ca <= 'Z') ca += 'a' - 'A';
-      if (cb >= 'A' && cb <= 'Z') cb += 'a' - 'A';
-      if (ca != cb) break;
-      j++;
-    }
-    if (j == n) return 1;
-  }
-  return 0;
-}
+#include "companionfaixas.inc"
 
 static unsigned compRgb(float r, float g, float b) {
   return ((unsigned)(r * 255.0f + 0.5f) << 16) | ((unsigned)(g * 255.0f + 0.5f) << 8) |
@@ -9319,6 +9345,9 @@ static void companionPublicarEstado(void) {
       int nEmb = video_n_legenda();
       int aa = video_audio_atual();
       st.tocando = player_pausado() ? 0 : 1;
+      if (legenda2_estado() == LEG2_ATIVA)
+        st.segundaLegenda = !legenda2_traduzida() ? 1 :
+          (ialegtrad_cobre(player_posicao_legenda_efetiva()) ? 2 : 0);
       st.pos = (int)player_posicao_seg();
       st.dur = (int)player_duracao_seg();
       if (la >= 0 && la < nEmb) {
@@ -9380,80 +9409,6 @@ static void companionPublicarEstado(void) {
   }
 
   companion_publicar_estado(&st);
-}
-
-static void compTrocarLegenda(const char *valor) {
-  int nEmb, nExt, tot, prox = -2, i;
-  if (!player_aberto() || !player_com_video()) return;
-  nEmb = video_n_legenda();
-  nExt = addons_n_legendas();
-  tot = nEmb + nExt;
-
-  if (valor && (compIgualSemCaso(valor, "off") || compIgualSemCaso(valor, "desligar") ||
-                strcmp(valor, "-1") == 0)) {
-    faixas_escolher_embutida(-1);
-    player_toast_ex(i18n("Legenda desligada"), 2200u, "aj_captions-off", PLR_TOM_INFO);
-    return;
-  }
-
-  if (valor && valor[0]) {
-    for (i = 0; i < nEmb && prox < 0; i++) {
-      const VideoFaixa *f = video_legenda(i);
-      if (f && (compIgualSemCaso(f->idioma, valor) || compContemSemCaso(f->rotulo, valor)))
-        prox = i;
-    }
-    for (i = 0; i < nExt && prox < 0; i++) {
-      const Legenda *lg = addons_legenda(i);
-      if (lg && (compIgualSemCaso(lg->idioma, valor) || compContemSemCaso(lg->rotulo, valor)))
-        prox = nEmb + i;
-    }
-  }
-
-  if (prox == -2) {
-    int cur = faixas_legenda_ativa();
-    prox = (cur < 0) ? 0 : cur + 1;
-    if (tot <= 0 || prox >= tot) prox = -1;
-  }
-
-  if (prox < 0 || tot <= 0) {
-    faixas_escolher_embutida(-1);
-    player_toast_ex(i18n("Legenda desligada"), 2200u, "aj_captions-off", PLR_TOM_INFO);
-  } else if (prox < nEmb) {
-    const VideoFaixa *f = video_legenda(prox);
-    faixas_escolher_embutida(prox);
-    if (f) player_toast_ex(f->rotulo[0] ? f->rotulo : f->idioma, 2200u, "aj_captions", PLR_TOM_INFO);
-  } else {
-    const Legenda *lg = addons_legenda(prox - nEmb);
-    if (lg && lg->url[0]) {
-      faixas_escolher_externa(lg);
-      player_toast_ex(lg->rotulo[0] ? lg->rotulo : lg->idioma, 2200u, "aj_captions", PLR_TOM_INFO);
-    } else {
-      faixas_escolher_embutida(-1);
-    }
-  }
-}
-
-static void compTrocarAudio(const char *valor) {
-  int nAud, prox = -1, i;
-  if (!player_aberto() || !player_com_video()) return;
-  nAud = video_n_audio();
-  if (nAud <= 0) return;
-
-  if (valor && valor[0]) {
-    for (i = 0; i < nAud && prox < 0; i++) {
-      const VideoFaixa *f = video_audio(i);
-      if (f && (compIgualSemCaso(f->idioma, valor) || compContemSemCaso(f->rotulo, valor)))
-        prox = i;
-    }
-  }
-  if (prox < 0) prox = (video_audio_atual() + 1) % nAud;
-
-  if (prox >= 0 && prox < nAud) {
-    const VideoFaixa *af = video_audio(prox);
-    legsync_audio_trocou();
-    video_escolher_audio(prox);
-    if (af) player_toast_ex(af->rotulo[0] ? af->rotulo : af->idioma, 2200u, "aj_audio-lines", PLR_TOM_INFO);
-  }
 }
 
 static int compPediuSala = 0;
@@ -9920,6 +9875,7 @@ static void pendrivePasso(Uint32 agora) {
     if (gravando) ilha_avisar("pendrive-saiu", ILHA_INFO, "aj_usb", i18n("O pendrive saiu. A gravação continua nesta TV."), 7000u, 0);
   }
 }
+#include "companionconvite.inc"
 static void companionPasso(float dt, Uint32 agora) {
   if ((companionui_aberta() || companionui_folha_fechando()) && !celularesPermitidos())
     companionui_fechar_imediato();
@@ -10412,6 +10368,10 @@ static struct {
   CatItem item;
   char url[4096];
 } guiaTrava;
+// Guardar do arquivo usa uma conexao: com uma so na conta, espera a TV parar o canal.
+static int dvrContaEmUso(const char *canalId) {
+  return player_id_canal()[0] && (player_aberto() || player_mini_no_guia_ativo()) && dvrregra_conexoes(canalId) == 1;
+}
 static void guiaTocarVod(const CatItem *origem, const char *url) {
   CatItem item = *origem;
   ProgRegistro reg;
@@ -10514,7 +10474,11 @@ static int guiaFolhaVod(void) {
 // OK no Guia vai ao player com a sua T/E.
 static void guiaVodEntrada(void) {
   CatItem item; char url[4096];
-  if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) guiaTocarVod(&item, url);
+  if (aguardandoFonte != 2 && g5ui_play(&item, url, sizeof url)) {
+    if (player_mini_no_guia_ativo()) player_fechar_mini();   // a previa do Guia sai da frente
+    video_definir_cabecalhos(g5ui_play_cabecalhos());
+    guiaTocarVod(&item, url);
+  }
   { char id[96], tit[160];   // uma gravacao, pelos Ajustes: o mesmo item que o Guia monta
     if (aguardandoFonte != 2 && ajustes_pediu_gravacao(id, sizeof id, tit, sizeof tit, url, sizeof url)) {
       memset(&item, 0, sizeof item);
@@ -11299,7 +11263,7 @@ void app_atualizar(float dt, Uint32 agora) {
     novidades201_primeira_vez();
     novidades20_primeira_vez();
   }
-  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !dicascontrole_ocupado()) {
+  if (tela == TELA_HOME && homePronta && !player_aberto() && !detail_aberto() && !novidades170_aberto() && !novidades180_aberto() && !novidades20_aberto() && !novidades201_aberto() && !novidades202_aberto() && !novcartao_aberto() && !resolver_aberto() && !comecar_aberto() && !companionui_aberta() && !dicascontrole_ocupado()) {
     // Esta e a primeira explicacao da versao: aparece antes dos demais
     // cartoes de onboarding. Depois de OK, o bloco abaixo continua a fila
     // antiga no quadro seguinte.
@@ -11440,6 +11404,10 @@ void app_atualizar(float dt, Uint32 agora) {
       avisos_mostrar_se_houver();
     }
   }
+
+#ifndef NV_TOUCH_UI
+  companionOferecerNaHome(agora);
+#endif
 
   // E o ciclo automatico — nunca com o player aberto: rajada de HTTP no meio
   // do video disputa CPU e rede com o decodificador.
@@ -12954,7 +12922,16 @@ void app_atualizar(float dt, Uint32 agora) {
       if (paradoMs > NV_LS_PARADO_MS) travaMs = paradoMs + 4000u;
     }
 #endif
-    int morta = player_fonte_falhou() || video_falhou() ||
+    if (!video_falhou() && !video_terminou()) liveturbo_vivo();
+    // QUEDA DEPOIS DA IMAGEM (turbo): o erro do player no meio do canal vale como
+    // fim de fluxo, e o vigia reabre a mesma fonte antes de trocar ou mostrar erro.
+    // Conta recusada nao: insistir so piora.
+    // O turbo ja insiste sozinho no segmento: encher o buffer ganha mais prazo antes
+    // de jogar fora o que baixou e reabrir.
+    if (bufferMs && liveturbo_disponivel()) { paradoMs = 20000u; travaMs = 26000u; }
+    int caiu = liveturbo_disponivel() && video_falhou() && !player_fonte_falhou() && (liveStall.andou || liveStall.tentativa) &&
+        !liveturbo_pausa_pedida() && !(limitedError && (strstr(limitedError, "401") || strstr(limitedError, "458") || strstr(limitedError, "509")));
+    int morta = player_fonte_falhou() || (video_falhou() && !caiu) ||
         (player_carregando() && desde > prazo && video_buffer_fim() <= 0.5) ||
         (player_carregando() && desde > teto) ||
         bufferMs > travaMs || semDecoder;
@@ -12981,7 +12958,7 @@ void app_atualizar(float dt, Uint32 agora) {
 #endif
       int estavaPendente = liveStall.pendente;
       ls = nv_ls_passo_buf_prazo(&liveStall, SDL_GetTicks(), livePos,
-                           video_pronto(), player_pausa_pessoa(), video_terminou(),
+                           video_pronto() || caiu, player_pausa_pessoa(), video_terminou() || caiu,
                            bufferMs, liveFim, paradoMs);
       if (morta) {
         nv_ls_zerar(&liveStall);
@@ -12994,7 +12971,9 @@ void app_atualizar(float dt, Uint32 agora) {
                livePos, video_bufferando_ms(), canalFonteIdx, liveStall.tentativa,
                NV_LS_MAX, nv_ls_espera_ms(liveStall.tentativa));
         fflush(stdout);
-        player_toast_ex(i18n("Conexão caiu, reconectando…"), 4000, "aj_wifi-off", PLR_TOM_LIMITE);
+        // A primeira volta costuma levar um ou dois segundos: so avisa se insistir.
+        if (!liveturbo_disponivel() || liveStall.tentativa > 1)
+          player_toast_ex(i18n("Conexão caiu, reconectando…"), 4000, "aj_wifi-off", PLR_TOM_LIMITE);
       } else if (ls == NV_LS_REABRIR) {
         const Stream *mesma = stream_item(canalFonteIdx);
         if (mesma) {
@@ -13439,6 +13418,34 @@ void app_atualizar(float dt, Uint32 agora) {
   mnAtualizar(agora);
   canalNoAr();
 
+  // A LISTA SOBRE O VIDEO (canallista.h). Espiar e voltar nao contam como troca:
+  // o "ultimo canal" so muda quando a pessoa escolhe.
+  { char id[80];
+    if (guia_pediu_lista(id, sizeof id) && player_aberto()) canallista_abrir_em(id); }
+  { CanalListaPedido p;
+    if (player_aberto() && aguardandoFonte != 2 && canallista_pediu(&p)) {
+      char id[80], nome[140], base[600];
+      int igual = !strcmp(guia_canal_grupo_id(player_id_canal()), guia_canal_grupo_id(p.item.imdb));
+      snprintf(id, sizeof id, "%s", ultCanalId); snprintf(nome, sizeof nome, "%s", ultCanalNome);
+      snprintf(base, sizeof base, "%s", ultCanalBase);
+      if (!igual) tocarCanal(&p.item);
+      if (p.tipo == CL_P_FICAR) canallista_faixa();
+      if (p.tipo != CL_P_FICAR) ultimoCanalDefinir(id, nome, base);
+      else {
+        if (strcmp(guia_canal_grupo_id(p.origemId), guia_canal_grupo_id(p.item.imdb))) {
+          ultimoCanalDefinir(p.origemId, p.origemNome, p.origemBase);
+          zapMarcar(p.origemId, p.item.imdb);
+        }
+        if (p.comOk) guia_registrar_visto(p.item.imdb);
+      }
+    } }
+
+  { static CanalListaJuntos j;
+    if (player_aberto() && aguardandoFonte != 2 && canallista_pediu_juntos(&j)) {
+      guiaComCanalNoAr();
+      if (tela == TELA_GUIA) g5ui_multiview_jogos(&j);
+    } }
+
   // ULTIMO CANAL: "0", OK segurado ou o botao do OSD na Live TV. Na primeira
   // vez da sessao, o canal anterior vem do que o perfil guardou. Espera como o zap.
   if (aguardandoFonte != 2 && player_pediu_ultimo() && player_aberto()) {
@@ -13661,6 +13668,7 @@ void app_atualizar(float dt, Uint32 agora) {
   APP_TEMPO("faixas-e-folha");
   NV_PASSO("app: player_atualizar");
   player_atualizar(dt, agora);
+  canallista_passo(dt, agora);
   NV_PASSO("app: depois do player");
 #ifdef NV_TPK
   tpkborda_quadro();   // premult do GLView so enquanto o libass desenha (tpkborda.c)
@@ -13855,7 +13863,8 @@ void app_atualizar(float dt, Uint32 agora) {
     espcasar_passo(time(NULL));
     { int adiar = appLembreteAdiado();
       glem_passo(adiar ? -1.0f : (dt < 0.0f ? 0.0f : dt), agora);
-      dvr_passo();
+      dvr_definir_arquivo(guia_canal_arquivo_url); dvr_definir_ocupado(dvrContaEmUso);
+      dvr_passo(); dvrregra_passo(agora);
       // "Assistir" no cartao: o canal em tela cheia, de onde a pessoa estiver.
       if (!adiar && aguardandoFonte != 2 &&
           glem_pediu_assistir(lid, sizeof lid, lnome, sizeof lnome, lbase, sizeof lbase)) {
@@ -14233,6 +14242,7 @@ static void desenharTelas(Uint32 agora) {
   ajustes_player_foco = player_visivel() && layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
+  if ((player_visivel() && !guia_overlay_aberta()) || canallista_atalhos_aberto()) canallista_desenhar(agora);
   mnDesenhar(agora);
   // O overlay do guia vai POR CIMA do player — o video continua atras do fundo
   // a 94%, que e o que diz "a TV nao parou" enquanto se troca de canal.

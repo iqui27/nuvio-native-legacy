@@ -1,8 +1,9 @@
 #!/bin/bash
-export TMPDIR="${TMPDIR:-/tmp}"
-TMPDIR="${TMPDIR%/}"
 # Fila da grade curta do Xtream (src/xtepg.c) contra um painel falso com
 # limite de pedidos por segundo. Ver tests/xtepg.c.
-set -eu
+set -euo pipefail
 cd "$(dirname "$0")/.."
-cc -Wall tests/xtepg.c -Isrc -o ${TMPDIR:-/tmp}/nuvio-xtepg -lpthread && ${TMPDIR:-/tmp}/nuvio-xtepg
+bin=$(mktemp "${TMPDIR:-/tmp}/nuvio-xtepg.XXXXXX")
+trap '[ ! -f "$bin" ] || rm "$bin"' EXIT
+cc -std=c11 -D_POSIX_C_SOURCE=200809L -Wall -Wextra tests/xtepg.c -Isrc -lpthread -o "$bin"
+"$bin"

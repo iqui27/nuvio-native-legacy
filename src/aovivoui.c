@@ -34,6 +34,7 @@
 #include "nv_tokens.h"
 #include "pausao.h"
 #include "gfx.h"
+#include "tex_cache.h"
 #include "text.h"
 #include "layout.h"
 #include "relogiocap.h"
@@ -103,6 +104,9 @@ static const char *icone(int b) {
     case AV_B_VOLTAR30: return "aj_rotate-ccw";
     case AV_B_ASPECTO: return "pl_ratio";
     case AV_B_ULTIMO: return "pl_chevron-left";
+    case AV_B_CANAIS: return "aj_list";
+    case AV_B_RECENTES: return "aj_history";
+    case AV_B_JOGO: return "aj_trophy";
     default: return NULL;
   }
 }
@@ -123,6 +127,9 @@ const char *aovivo_rotulo(int b) {
     case AV_B_VOLTAR30: return "Voltar 30 s";
     case AV_B_ASPECTO: return "Proporção";
     case AV_B_ULTIMO: return "Último canal";
+    case AV_B_CANAIS: return "Canais";
+    case AV_B_RECENTES: return "Recentes";
+    case AV_B_JOGO: return "Jogo";
     default: return "";
   }
 }
@@ -267,7 +274,7 @@ static void erroTic(void) {
 // ficam em disco compacto e abrem em pilula no foco (tests/animacoes205.c).
 static int comNome(const AoVivoOsd *o, int b) {
   return !iconeDe(o, b) || b == AV_B_PAUSA || b == AV_B_VOLTAR30 ||
-         b == AV_B_AOVIVO || b == AV_B_GUIA || b == AV_B_PROX || b == AV_B_ANT;
+         b == AV_B_AOVIVO || b == AV_B_GUIA || b == AV_B_CANAIS || b == AV_B_RECENTES || b == AV_B_JOGO;
 }
 static float larguraBotaoAv(const AoVivoOsd *o, int b, float foco) {
   const char *ic = iconeDe(o, b);
@@ -453,10 +460,7 @@ static void fileiraBotoes(const AoVivoOsd *o, float y, float maxX, float aFila) 
 
 // A marca do canal numa caixa clara de raio 16 (usada no banner de zap e erro).
 static void caixaLogo(const char *logo, const char *nome, GfxRect r, float a) {
-  if (ajustes_vidro()) gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_GLASS_CHIP), GFX_TOK_A(NV_C_GLASS_CHIP) * a);
-  else gfx_cor(r, 16.0f / r.h, GFX_TOK_RGB(NV_C_SOLID_CHIP), a);
-  guia_logo_desenhar(logo, nome, (GfxRect){ r.x + 10.0f, r.y + 8.0f, r.w - 20.0f, r.h - 16.0f },
-                     r.w - 20.0f, r.h - 16.0f, AV_LOGO_TOM, a);
+  guia_logo_placa(logo, nome, r, 16.0f, 0.0f, 0.0f, a);
 }
 
 // Regua unica do OSD ao vivo (D-05/D-06/T9): (96, 890, 1728, 24).
@@ -553,6 +557,75 @@ static void desenharReguaAoVivo(const AoVivoOsd *o, float a) {
     txt_desenhar_alpha(lav, avX + 16.0f, labelY, a); }
 }
 
+// A REGUA DO JOGO (E-23): lances na hora em que passaram. 96, 904, 1728 x 8.
+static void jogoTx(TxtEstilo e, const char *s, unsigned tok, float *x, float yc, float a) {
+  TxtLinha l = txt_linha_bruta(e, s, GFX_TOK_BYTES(tok), 255);
+  txt_desenhar_alpha(l, *x, yc - (float)l.h * 0.5f, a * GFX_TOK_A(tok));
+  *x += (float)l.w;
+}
+static void jogoEscudo(const char *url, const char *sigla, float x, float yc, float l, float a) {
+  GLuint t = url && url[0] ? tex_obter_larg(url, l) : 0;
+  if (t) gfx_logo((GfxRect){ x, yc - l * 0.5f, l, l }, t, a);
+  else { TxtLinha s = txt_linha_corta_bruta(txt_papel_vod(20, 700), sigla ? sigla : "", GFX_TOK_BYTES(NV_C_TEXT_PRIMARY), 255, l);
+    txt_desenhar_alpha(s, x + (l - (float)s.w) * 0.5f, yc - (float)s.h * 0.5f, a); }
+}
+static void jogoPlacar(const AoVivoJogo *j, float a) {
+  float x = AV_OSD_X, yc = AV_OSD_Y - 60.0f;
+  jogoEscudo(j->escudoCasa, j->siglaCasa, x, yc, 64.0f, a); x += 84.0f;
+  jogoTx(txt_papel_vod(40, 700), j->casa, NV_C_TEXT_PRIMARY, &x, yc, a); x += 20.0f;
+  jogoTx(txt_papel_vod(56, 700), j->placar, NV_C_TEXT_PRIMARY, &x, yc, a); x += 20.0f;
+  jogoTx(txt_papel_vod(40, 700), j->fora, NV_C_TEXT_PRIMARY, &x, yc, a); x += 20.0f;
+  jogoEscudo(j->escudoFora, j->siglaFora, x, yc, 64.0f, a);
+  x = AV_OSD_X; yc = AV_OSD_Y + 10.0f;
+  gfx_cor((GfxRect){ x, yc - 6.0f, 12.0f, 12.0f }, 0.5f, GFX_TOK_RGB(j->revendo ? NV_C_BLUE : NV_C_STATUS_RED), a); x += 26.0f;
+  jogoTx(txt_papel_vod(24, 700), j->momento, NV_C_TEXT_PRIMARY, &x, yc, a); x += 14.0f;
+  { TxtLinha l = txt_linha_corta_bruta(txt_papel_vod(24, 500), j->onde, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 900.0f);
+    txt_desenhar_alpha(l, x, yc - (float)l.h * 0.5f, a * 0.88f); }
+}
+static void desenharReguaJogo(const AoVivoOsd *o, float a) {
+  static float focoA[AV_JOGO_LANCES];
+  const AoVivoJogo *j = o->jogo; const AoVivoEpg *e = &o->epg;
+  double dur = (double)(e->agoraFim - e->agoraIni), vivo = f05_sat((double)e->progresso);
+  double cur = f05_t9_cursor(vivo, (double)(o->atrasoS > 0 ? o->atrasoS : 0), dur);
+  float rx = AV_OSD_X, rw = AV_OSD_W, y = 904.0f, yc = 908.0f; char h[16]; int i, passada;
+  { float x = rx; hhmm(h, sizeof h, e->agoraIni); jogoTx(txt_papel_vod(20, 600), h, NV_C_GLASS_FG_88, &x, 874.0f, a); }
+  { TxtLinha l; hhmm(h, sizeof h, e->agoraFim); l = txt_linha_bruta(txt_papel_vod(20, 600), h, GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+    txt_desenhar_alpha(l, rx + rw - (float)l.w, 874.0f - (float)l.h * 0.5f, a * 0.88f); }
+  gfx_cor((GfxRect){ rx, y, rw, 8.0f }, 0.5f, 1, 1, 1, 0.17f * a);
+  if (vivo > cur) gfx_cor((GfxRect){ rx, y, fmaxf(8.0f, rw * (float)vivo), 8.0f }, 0.5f, 1, 1, 1, 0.32f * a);
+  if (cur > 0) gfx_cor((GfxRect){ rx, y, fmaxf(8.0f, rw * (float)cur), 8.0f }, 0.5f, GFX_TOK_RGB(NV_C_TEXT_PRIMARY), a);
+  // O focado por ultimo, por cima dos vizinhos.
+  for (passada = 0; passada < 2; passada++)
+    for (i = 0; i < j->n; i++) {
+      float alvo = j->foco == i ? 1.0f : 0.0f, f, d, cx = rx + rw * j->l[i].frac, ic, t;
+      if ((alvo > 0.5f) != passada) continue;
+      focoA[i] = osdDt > 0.0f ? anim_mola(focoA[i], alvo, osdDt, NV_MOLA_FOCO) : alvo;
+      f = focoA[i]; d = anim_mistura(30.0f, 52.0f, f); ic = d * 0.5f;
+      { GfxRect r = { cx - d * 0.5f, yc - d * 0.5f, d, d }; float al = a * (j->l[i].apagado && f < 0.5f ? 0.82f : 1.0f);
+        if (f < 0.995f) gfx_cor(r, 0.5f, GFX_TOK_RGB(NV_C_SOLID_SEG), al);
+        if (f > 0.005f) { float c[3]; focoBotaoAv(r, f, a, c); }
+        t = 0.045f;
+        if (f > 0.5f) gfx_icone((GfxRect){ cx - ic * 0.5f, yc - ic * 0.5f, ic, ic }, j->l[i].icone, t, t, t, a);
+        else if (j->l[i].cartao) gfx_icone((GfxRect){ cx - ic * 0.5f, yc - ic * 0.5f, ic, ic }, j->l[i].icone, 0.949f, j->l[i].cartao == 2 ? 0.36f : 0.788f, j->l[i].cartao == 2 ? 0.36f : 0.298f, al);
+        else gfx_icone((GfxRect){ cx - ic * 0.5f, yc - ic * 0.5f, ic, ic }, j->l[i].icone, 1, 1, 1, al); }
+    }
+  gfx_cor((GfxRect){ rx + rw * (float)vivo - 11.0f, yc - 11.0f, 22.0f, 22.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_RED), a);
+  // Rotulo do foco, sobre o lance.
+  if (j->foco >= 0 && (j->oculto || j->foco < j->n)) {
+    const char *t1 = j->oculto ? i18n("Lances ocultos") : j->l[j->foco].tempo, *t2 = j->oculto ? "" : j->l[j->foco].titulo;
+    const char *t3 = j->oculto ? i18n("OK mostra neste jogo") : j->revendo ? i18n("Voltar leva ao vivo") : j->l[j->foco].apagado ? i18n("Não foi guardado nesta TV") : i18n("OK para rever");
+    TxtLinha a1 = txt_linha_bruta(txt_papel_vod(24, 700), t1, 255, 255, 255, 255), a2 = txt_linha_corta_bruta(txt_papel_vod(24, 700), t2, 255, 255, 255, 255, 620.0f),
+             a3 = txt_linha_bruta(txt_papel_vod(21, 500), t3, 255, 255, 255, 255);
+    float g1 = t1[0] ? (float)a1.w + 14.0f : 0.0f, g2 = t2[0] ? (float)a2.w + 14.0f : 0.0f, w = 52.0f + g1 + g2 + (float)a3.w, c[3];
+    float cx = j->oculto ? rx + rw * (float)vivo : rx + rw * j->l[j->foco].frac, x = fmaxf(rx, fminf(cx - w * 0.5f, rx + rw - w));
+    GfxRect r = { x, 790.0f, w, 64.0f };
+    focoBotaoAv(r, 1.0f, a, c); x += 26.0f;
+    if (t1[0]) txt_desenhar_tom(a1, x, 822.0f - (float)a1.h * 0.5f, c[0], c[1], c[2], a);
+    x += g1; if (t2[0]) txt_desenhar_tom(a2, x, 822.0f - (float)a2.h * 0.5f, c[0], c[1], c[2], a);
+    x += g2; txt_desenhar_tom(a3, x, 822.0f - (float)a3.h * 0.5f, c[0], c[1], c[2], a * 0.82f);
+  }
+}
+
 static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a);
 // Camada ampliada (escala.h): o corpo desenha na tela virtual.
 void aovivo_osd_desenhar(const AoVivoOsd *o, float a) {
@@ -568,7 +641,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   if (a <= 0.004f || !o) return;
   // O alvo das molas e o foco DESTE quadro; o relogio e interno porque o
   // desenho nao recebe dt (o player chama por quadro, o shot fotografa).
-  osdFocoAlvo = o->nBotoes > 0 && o->foco >= 0 ? o->botoes[o->foco] : -1;
+  osdFocoAlvo = o->nBotoes > 0 && o->foco >= 0 && !(o->jogo && o->jogo->foco >= 0) ? o->botoes[o->foco] : -1;
   osdExtraAlvo = o->foco >= AV_BTN_PRIM - 1;
   osdTic();
 
@@ -580,6 +653,8 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   // atras do titulo e ele sumia sobre imagem clara. Sem vidro nem blur no OSD.
   plrVeuBase(NV_TELA_W, NV_TELA_H, 540.0f, 0.0f, 0.45f, 0.55f * a, 0.85f * a);
 
+  if (o->jogo) { jogoPlacar(o->jogo, a); desenharReguaJogo(o, a); goto controles; }
+
   // --- BLOCO DO PROGRAMA E CANAL (96, 706, 1728, 176) -----------------------
   { const char *tit = (e->temAgora && e->agoraTit[0]) ? e->agoraTit
                     : (o->nome && o->nome[0] ? o->nome : i18n("Canal"));
@@ -589,9 +664,8 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   // Linha do canal e recepcao (y = 706 + 78 = 784, h = 36)
   { float cy = AV_OSD_Y + 78.0f, cx = AV_OSD_X;
     if (o->logo && o->logo[0]) {
-      guia_logo_desenhar(o->logo, o->nome, (GfxRect){ cx, cy + 5.0f, 63.0f, 26.0f },
-                         63.0f, 26.0f, AV_LOGO_TOM, a);
-      cx += 63.0f + 12.0f;
+      guia_logo_placa(o->logo, o->nome, (GfxRect){ cx, cy - 2.0f, 68.0f, 40.0f }, 10.0f, 0.0f, 0.0f, a);
+      cx += 68.0f + 14.0f;
     }
     { char chTxt[140] = "";
       if (o->numero > 0) snprintf(chTxt, sizeof chTxt, i18n("Canal %d"), o->numero);
@@ -629,6 +703,7 @@ static void aovivo_osd_desenharCorpo_(const AoVivoOsd *o, float a) {
   // --- REGUA (96, 890, 1728, 24) --------------------------------------------
   desenharReguaAoVivo(o, a);
 
+controles:
   // --- CONTROLES E ESTADO (96, 944, 1728, 60) -------------------------------
   statusW = desenharEstadoDireita(o, AV_OSD_X + AV_OSD_W, AV_BTN_Y, a, 1);
   fileiraBotoes(o, AV_BTN_Y,
@@ -760,10 +835,9 @@ static void trocaCorpo(float a) {
   if (ca > 0.004f) {
     GfxRect disco = { x + 16.0f, AV_TR_Y + 9.0f, 48.0f, 48.0f };
     if (t->achou) {
-      gfx_cor(disco, 0.5f, GFX_TOK_RGB(NV_C_EO_TEXT), ca);
-      if (t->logo[0])
-        guia_logo_desenhar(t->logo, t->nome, (GfxRect){ disco.x + 7.0f, disco.y + 7.0f, 34.0f, 34.0f }, 34.0f, 34.0f, 0, ca);
-      else gfx_icone((GfxRect){ disco.x + 12.0f, disco.y + 12.0f, 24.0f, 24.0f }, "aj_tv", GFX_TOK_RGB(NV_C_GLASS_TINTA), ca);
+      if (t->logo[0]) guia_logo_placa(t->logo, t->nome, disco, 24.0f, 0.66f, 0.0f, ca);
+      else gfx_cor(disco, 0.5f, GFX_TOK_RGB(NV_C_EO_TEXT), ca);
+      if (!t->logo[0]) gfx_icone((GfxRect){ disco.x + 12.0f, disco.y + 12.0f, 24.0f, 24.0f }, "aj_tv", GFX_TOK_RGB(NV_C_GLASS_TINTA), ca);
     } else {
       gfx_cor(disco, 0.5f, GFX_TOK_RGB(NV_C_GLASS_SEG), GFX_TOK_A(NV_C_GLASS_SEG) * ca);
       gfx_icone((GfxRect){ disco.x + 12.0f, disco.y + 12.0f, 24.0f, 24.0f }, "aj_tv", GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_66) * ca);

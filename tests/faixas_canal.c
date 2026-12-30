@@ -15,6 +15,7 @@ int video_n_legenda(void) { return nEmb; }
 const VideoFaixa *video_legenda(int i) { return i >= 0 && i < nEmb ? &emb[i] : NULL; }
 int ajustes_audio_externo(void) { return 0; }
 int audioext_tem_marca(void) { return 0; }
+int ialegtrad_disponibilidade(void) { assert(!canal[0]); return IALEGTRAD_DISPONIVEL; }
 int audioext_tocando(void) { return 0; }
 const char *audioext_url(void) { return ""; }
 int audioext_carregando(void) { return 0; }
@@ -39,6 +40,7 @@ int ajustes_leg2_op(int campo) { (void)campo; return 0; }
 int ajustes_op_indice(int op) { (void)op; return 0; }
 int ajustes_op_definir(int op, int v) { (void)op; (void)v; return 0; }
 int ajustes_op_n(int op) { (void)op; return 1; }
+int legenda2_traduzida(void) { return 0; }
 Leg2Estado legenda2_estado(void) { return (Leg2Estado)0; }
 int legenda2_offset_manual(void) { return 0; }
 void legenda2_definir_offset_manual(int ms) { (void)ms; }
@@ -61,7 +63,9 @@ int main(void) {
   nEmb = 1;
   assert(nLegendas() == 4 && nLinhas(1) == 5);
   // A live channel: the movie list left in memory must not show up.
+  assert(trResumo());
   canal = "xtream:1:42";
+  assert(!trResumo());  // nenhum pedido nem atalho de traducao em transmissao ao vivo
   nEmb = 0;
   assert(nLegendas() == 0 && nLinhas(1) == 1);   // only "Nenhuma"
   nEmb = 2;                                       // closed captions of the stream

@@ -475,7 +475,7 @@ static int loteAtivo, loteProfundidade;
 static pthread_t loteDono;
 static LoteTrava loteProcesso;
 
-static int loteEntrar(void) {
+static int loteEntrarComEspera(int esperarMs) {
   pthread_t eu = pthread_self();
   pthread_mutex_lock(&loteEstadoTrava);
   int mesmoFio = loteAtivo && pthread_equal(loteDono, eu);
@@ -483,8 +483,9 @@ static int loteEntrar(void) {
   pthread_mutex_unlock(&loteEstadoTrava);
   if (mesmoFio) return 1;
 
-  pthread_mutex_lock(&loteMutex);
-  if (!loteTravarProcesso(&loteProcesso, LOTE_ESPERA_MS)) {
+  if (esperarMs) pthread_mutex_lock(&loteMutex);
+  else if (pthread_mutex_trylock(&loteMutex)) return 0;
+  if (!loteTravarProcesso(&loteProcesso, esperarMs)) {
     pthread_mutex_unlock(&loteMutex);
     return 0;
   }
@@ -495,6 +496,8 @@ static int loteEntrar(void) {
   return 1;
 }
 
+static int loteEntrar(void) { return loteEntrarComEspera(LOTE_ESPERA_MS); }
+
 static void loteSair(void) {
   pthread_mutex_lock(&loteEstadoTrava);
   int fim = --loteProfundidade == 0;
@@ -504,6 +507,17 @@ static void loteSair(void) {
     loteDestravarProcesso(loteProcesso);
     pthread_mutex_unlock(&loteMutex);
   }
+}
+
+// A revisão 2.1 confirma o espelho da TV e a cópia do perfil juntos.
+// Não aceitar os demais arquivos ajustes-* (por exemplo a fila de sync).
+static int ajustesDeLote(const char *nome) {
+  if (!strcmp(nome, "ajustes.txt") || !strcmp(nome, "ajustes-escopo.txt") ||
+      !strcmp(nome, "ajustes.txt.pre21") || !strcmp(nome, "contorno-21.txt")) return 1;
+  if (strncmp(nome, "ajustes-p", sizeof "ajustes-p" - 1)) return 0;
+  const char *p = nome + sizeof "ajustes-p" - 1;
+  if (*p < '1' || *p > '9') return 0;
+  return !strcmp(p + strspn(p, "0123456789"), ".txt");
 }
 
 // O comparador publica apenas o ponteiro da receita e a decisão, juntos.
@@ -518,7 +532,7 @@ static int receitaDeLote(const char *nome) {
 
 static int arquivoDeLote(const char *nome) {
   return nome && (!strncmp(nome, "kit-home-", sizeof "kit-home-" - 1) ||
-                  receitaDeLote(nome) ||
+                  ajustesDeLote(nome) || !strcmp(nome, "estreia-21.txt") || receitaDeLote(nome) ||
                   !strncmp(nome, "fileirasui", sizeof "fileirasui" - 1) ||
                   !strncmp(nome, "colfixada", sizeof "colfixada" - 1) ||
                   !strncmp(nome, "ocultavistos", sizeof "ocultavistos" - 1));
@@ -527,6 +541,18 @@ static int arquivoDeLote(const char *nome) {
 int dados_lote_executar(int (*fn)(void *), void *contexto) {
   if (!fn || !loteEntrar()) return 0;
   int ok = fn(contexto);
+  loteSair();
+  return ok;
+}
+
+int dados_lote_tentar(int (*fn)(void *), void *contexto) {
+  if (!fn || !loteEntrarComEspera(0)) return 0;
+  // Um carregador legado pode ler com fopen, sem passar por dados_ler.
+  // Só entregar um diretório estável, inclusive após uma queda de energia.
+  NV_FS_TRAVAR();
+  int pronto = recuperarLote() != LOTE_BLOQUEADO;
+  NV_FS_LIBERAR();
+  int ok = pronto && fn(contexto);
   loteSair();
   return ok;
 }
@@ -862,7 +888,9 @@ char *dados_caminho(char *dst, unsigned tam, const char *nome) {
 }
 
 static FILE *abrirTemporario(const char *tmp, const char *conteudo) {
-  FILE *f = fopen(tmp, "w");
+  // Um lote pode republicar bytes lidos em rb. No Windows, o modo texto
+  // acrescentaria mais um CR a cada LF de um arquivo que já usa CRLF.
+  FILE *f = fopen(tmp, "wb");
   if (!f) return NULL;
   size_t n = conteudo ? strlen(conteudo) : 0;
   if (n && fwrite(conteudo, 1, n, f) != n) { fclose(f); remove(tmp); return NULL; }
@@ -1083,7 +1111,7 @@ static int gravarAvulso(char *caminho, const char *conteudo, int duravel) {
 static int gravarInterno(const char *nome, const char *conteudo, int leve) {
   // O Studio também salva sem o comparador. Só libere a remoção do PNG
   // anterior depois de persistir a receita nova e a entrada no diretório.
-  if (nome && receitaDeLote(nome)) {
+  if (nome && (receitaDeLote(nome) || !strcmp(nome, "estreia-21.txt"))) {
     const DadosGravacao item = {nome, conteudo ? conteudo : ""};
     return dados_gravar_lote(&item, 1);
   }

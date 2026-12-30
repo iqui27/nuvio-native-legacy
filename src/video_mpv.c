@@ -1,6 +1,7 @@
 // Desktop release backend. All mpv and GL calls stay on the SDL render thread.
 #ifdef NV_DESKTOP_MPV
 #include "video.h"
+#include "capmkv.h"
 #include "juntos.h"
 #include "mediaurl.h"
 #include "layout.h"
@@ -13,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "liveturbo.h"
 
 // Weak fallback so isolated mpv smoke tests link without juntos.c.
 __attribute__((weak)) int juntos_precarregando(void) { return 0; }
@@ -24,6 +26,8 @@ static int texW, texH, ready, active, failed, ended, played, paused, awaitingSta
 static int width, height, nAudio, nSub, audio = -1, sub = -1, speed = 100, volume = 100, audioDelayMs;
 static int dx, dy, dw = 1920, dh = 1080, sx, sy, sw, sh;
 static double position, duration, bufferEnd, pendingSeek = -1;
+static double relogio, reservaAnt;   // relogio: somado ao time-pos depois que o canal zera o dele
+static Uint64 zerouEm, reservaEm, buscouEm;
 static Uint64 sampleAt, bufferingAt;
 static char currentUrl[NV_MEDIA_URL_MAX], headers[8192], errorText[256];
 static VideoFaixa audios[NV_FAIXA_MAX], subs[NV_FAIXA_MAX];
@@ -60,7 +64,7 @@ static void saveAttributes(void) {
   }
 }
 // O mpv espera o OpenGL no estado inicial. Os ponteiros de vertice do app ligados
-// (e o alinhamento de pixel dele) faziam a imagem sair preta em parte das aberturas.
+// (e o alinhamento de pixel dele) faziam a imagem sair preta ou riscada.
 static void mpvEstadoLimpo(void) {
   bindBuffer(GL_ARRAY_BUFFER, 0); bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
   for (int i=0; i<16; ++i) disableAttribute(i);
@@ -199,7 +203,7 @@ int video_iniciar(void) {
 #endif
   if (getenv("NUVIO_SEM_SOM")) mpv_set_option_string(player, "ao", "null");   // o PulseAudio do WSL pode segurar a abertura por 15 s
   if (getenv("NUVIO_MPV_LOG")) mpv_set_option_string(player, "log-file", getenv("NUVIO_MPV_LOG"));
-  mpv_set_option_string(player, "gpu-dumb-mode", "yes");
+  mpv_set_option_string(player, "gpu-dumb-mode", getenv("NUVIO_DUMB") ? getenv("NUVIO_DUMB") : "yes");
   mpv_set_option_string(player, "idle", "yes");
   mpv_set_option_string(player, "terminal", "no");
   mpv_set_option_string(player, "input-default-bindings", "no");
@@ -232,7 +236,33 @@ int video_iniciar(void) {
 }
 int video_iniciar_auto(void) { return video_iniciar(); }
 int video_registro_negado(void) { return 0; }
+// Os capitulos do arquivo, lidos pelo proprio mpv (MKV e MP4): vao para a barra,
+// para o modulo de intro e para a pagina do titulo (capitulos_titulo.h).
+static void lerCapitulos(void) {
+  mpv_node lista;
+  MkvCap caps[MKV_MAX_CAPS];
+  int i, j, n = 0;
+  if (mpv_get_property(player, "chapter-list", MPV_FORMAT_NODE, &lista) < 0) return;
+  if (lista.format == MPV_FORMAT_NODE_ARRAY)
+    for (i = 0; i < lista.u.list->num && n < MKV_MAX_CAPS; i++) {
+      mpv_node *c = &lista.u.list->values[i];
+      MkvCap *o = &caps[n];
+      int temTempo = 0;
+      if (c->format != MPV_FORMAT_NODE_MAP) continue;
+      memset(o, 0, sizeof *o);
+      for (j = 0; j < c->u.list->num; j++) {
+        const char *k = c->u.list->keys[j];
+        const mpv_node *v = &c->u.list->values[j];
+        if (!strcmp(k, "time") && v->format == MPV_FORMAT_DOUBLE) { o->inicio = v->u.double_; temTempo = 1; }
+        else if (!strcmp(k, "title") && v->format == MPV_FORMAT_STRING) snprintf(o->nome, sizeof o->nome, "%s", v->u.string);
+      }
+      if (temTempo) n++;
+    }
+  mpv_free_node_contents(&lista);
+  if (n > 0) capmkv_aplicar(caps, n);
+}
 void video_parar(void) {
+  capmkv_zerar();
   if (player) {
     const char *cmd[] = {"stop", NULL};
     mpv_command_async(player, 0, cmd);
@@ -242,7 +272,7 @@ void video_parar(void) {
   memset(cached,0,sizeof cached);
   ready = active = failed = ended = played = paused = awaitingStart = 0;
   width = height = nAudio = nSub = 0; audio = sub = -1;
-  position = duration = bufferEnd = 0; sampleAt = bufferingAt = 0;
+  position = duration = bufferEnd = relogio = 0; zerouEm = 0; sampleAt = bufferingAt = 0;
   pendingSeek = -1; currentUrl[0] = errorText[0] = 0;
 }
 int video_tocar(const char *url) {
@@ -275,7 +305,7 @@ void video_bombear(void) {
     if (event->event_id == MPV_EVENT_START_FILE) awaitingStart = 0;
     if (!active || (awaitingStart && event->event_id != MPV_EVENT_COMMAND_REPLY)) continue;
     if (event->event_id == MPV_EVENT_FILE_LOADED) {
-      ready = 1; tracks();
+      ready = 1; tracks(); lerCapitulos();
       if (haveSubtitleStyle) video_legenda_estilo(&subtitleStyle);
       if (audioDelayMs) setNumber("audio-delay", audioDelayMs / 1000.0);
       if (pendingSeek >= 0) { double target = pendingSeek; pendingSeek = -1; video_buscar(target); }
@@ -300,15 +330,27 @@ void video_bombear(void) {
     }
   }
   if (!active) return;
-  double p = number("time-pos", -1);
-  if (p >= 0 && (p != position || !sampleAt)) { position = p; sampleAt = nv_ticks64(); }
+  liveturbo_vivo();
+  // Canal que zera o relogio no meio (intervalo, virada da contagem): o mpv prende o
+  // time-pos em 0 com a imagem andando, e o vigia reabria um canal bom. Ali a posicao
+  // anda pelo tempo real enquanto a reserva muda; quando o time-pos volta, segue dali.
+  double p = number("time-pos", NAN), reserva = number("demuxer-cache-duration", 0);
+  Uint64 t = nv_ticks64();
+  if (isfinite(p) && p <= 0 && position > 1 && t - buscouEm > 3000) {
+    if (reserva != reservaAnt) { reservaAnt = reserva; reservaEm = t; }
+    if (zerouEm && t - reservaEm < 1500 && !flag("pause") && !flag("paused-for-cache")) { position += (t - zerouEm) / 1000.0; sampleAt = t; }
+    zerouEm = t; relogio = position;
+  } else if (isfinite(p)) {
+    zerouEm = 0; p += relogio;
+    if (p != position || !sampleAt) { position = p; sampleAt = t; }
+  }
   duration = number("duration", 0);
   bufferEnd = position + number("demuxer-cache-duration", 0);
   width = (int)number("video-params/w", 0); height = (int)number("video-params/h", 0);
   paused = flag("pause");
   if (flag("paused-for-cache")) { if (!bufferingAt) bufferingAt = nv_ticks64(); }
   else bufferingAt = 0;
-  if (ready && !paused && !bufferingAt && p >= 0) played = 1;
+  if (ready && !paused && !bufferingAt && isfinite(p)) played = 1;
   static int lastRate;
   int rate=video_taxa_efetiva();
   if (rate!=lastRate) { setNumber("speed",rate/100.0); lastRate=rate; }
@@ -316,8 +358,18 @@ void video_bombear(void) {
 
 // Composite behind the completed, premultiplied UI using destination alpha.
 // Requires desktop GL 2.1 compatibility and an RGBA drawable, on the SDL thread.
+// O ULTIMO QUADRO FICA na troca de canal (O-19): a textura dele continua viva e e
+// recomposta enquanto o canal novo abre. So vale se foi desenhada ha pouco: a
+// imagem de um filme fechado ha uma hora nao volta.
+static int congelar;
+static Uint32 quadroEm;
+static struct { int x, y, w, h; float u0, v0, u1, v1; } quadroCaixa;
+int video_quadro_guardado(void) { return renderer && texture && quadroEm && SDL_GetTicks() - quadroEm < 1500u; }
+void video_quadro_congelar(void) { congelar = 1; }
 int video_desktop_render(int drawableW, int drawableH) {
-  if (!renderer || !active || !ready || dw <= 0 || dh <= 0 || drawableW <= 0 || drawableH <= 0) return 0;
+  int parado = congelar && !(active && ready) && video_quadro_guardado();
+  congelar = 0;
+  if (drawableW <= 0 || drawableH <= 0 || (!parado && (!renderer || !active || !ready || dw <= 0 || dh <= 0))) return 0;
   GLint oldFbo, oldProgram, oldActive;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFbo);
   glGetIntegerv(GL_CURRENT_PROGRAM, &oldProgram);
@@ -336,14 +388,16 @@ int video_desktop_render(int drawableW, int drawableH) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  if (w != texW || h != texH) {
+  if (!parado && (w != texW || h != texH)) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     texW = w; texH = h;
   }
+  int ok = parado;
+  if (!parado) {
   if (!framebuffer) genFramebuffer(1, &framebuffer);
   bindFramebuffer(GL_FRAMEBUFFER, framebuffer);
   attachTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-  int ok = checkFramebuffer(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+  ok = checkFramebuffer(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
   if (ok) {
     mpv_opengl_fbo fbo = {(int)framebuffer, w, h, GL_RGBA8};
     int flip = 1, block = 0;
@@ -355,6 +409,7 @@ int video_desktop_render(int drawableW, int drawableH) {
     mpvEstadoLimpo();
     mpv_render_context_update(renderer);
     ok = check(mpv_render_context_render(renderer, params));
+  }
   }
   bindFramebuffer(GL_FRAMEBUFFER, (GLuint)oldFbo);
   useProgram(0); activeTexture(GL_TEXTURE0);
@@ -372,12 +427,18 @@ int video_desktop_render(int drawableW, int drawableH) {
   float y0 = sh > 0 && height > 0 ? (float)sy / height : 0;
   float x1 = sw > 0 && width > 0 ? (float)(sx + sw) / width : 1;
   float y1 = sh > 0 && height > 0 ? (float)(sy + sh) / height : 1;
+  int qx = dx, qy = dy, qw = dw, qh = dh;
+  if (parado) { qx = quadroCaixa.x; qy = quadroCaixa.y; qw = quadroCaixa.w; qh = quadroCaixa.h;
+    x0 = quadroCaixa.u0; y0 = quadroCaixa.v0; x1 = quadroCaixa.u1; y1 = quadroCaixa.v1; }
+  else if (ok) { quadroCaixa.x = dx; quadroCaixa.y = dy; quadroCaixa.w = dw; quadroCaixa.h = dh;
+    quadroCaixa.u0 = x0; quadroCaixa.v0 = y0; quadroCaixa.u1 = x1; quadroCaixa.v1 = y1; }
   if (ok) {
+    quadroEm = SDL_GetTicks() | 1u;
     glBegin(GL_QUADS);
-    glTexCoord2f(x0, 1-y0); glVertex2i(dx, dy);
-    glTexCoord2f(x1, 1-y0); glVertex2i(dx+dw, dy);
-    glTexCoord2f(x1, 1-y1); glVertex2i(dx+dw, dy+dh);
-    glTexCoord2f(x0, 1-y1); glVertex2i(dx, dy+dh);
+    glTexCoord2f(x0, 1-y0); glVertex2i(qx, qy);
+    glTexCoord2f(x1, 1-y0); glVertex2i(qx+qw, qy);
+    glTexCoord2f(x1, 1-y1); glVertex2i(qx+qw, qy+qh);
+    glTexCoord2f(x0, 1-y1); glVertex2i(qx, qy+qh);
     glEnd();
   }
   glMatrixMode(GL_TEXTURE); glPopMatrix();
@@ -427,6 +488,8 @@ void video_buscar(double seconds) {
   if (!isfinite(seconds)) return;
   if (seconds < 0) seconds = 0;
   if (!ready) { pendingSeek = seconds; return; }
+  buscouEm = nv_ticks64();
+  if (seconds >= relogio) seconds -= relogio; else relogio = 0;
   char value[48]; snprintf(value, sizeof value, "%.6f", seconds);
   const char *cmd[] = {"seek", value, "absolute+exact", NULL};
   check(mpv_command_async(player, 0, cmd));

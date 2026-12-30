@@ -1,5 +1,12 @@
 // O recuo continuo por quadro cancela Next e espera progresso no destino.
 // A memoria do unico pulo automatico continua pertencendo a intro.c.
+#include "../src/ialegtrad.h"
+static int saltosTraducao;
+static void invalidarTraducaoTeste(void) {
+  saltosTraducao++;
+  ialegtrad_invalidar();
+}
+#define ialegtrad_invalidar invalidarTraducaoTeste
 #define video_pos posicaoTeste
 #define video_buscar buscarTeste
 #define video_url_atual urlTeste
@@ -25,6 +32,13 @@ static void testarLegendaNoCommit(void) {
   comVideo = 1;
   tocando = retomandoSalto = scrubbing = 0;
   posicaoReal = posSeg = 100;
+  saltosTraducao = 0;
+  player_buscar_para(-1);  // destino recusado
+  assert(!saltosTraducao);
+  saltar(1, 0, tk += 200u);
+  assert(player_buscando() && posSeg > 100 && !saltosTraducao);
+  cancelarSalto();
+  assert(!player_buscando() && posSeg == 100 && !saltosTraducao);
 
   saltar(-1, 0, tk += 200u);
   assert(posSeg == 90);
@@ -33,21 +47,23 @@ static void testarLegendaNoCommit(void) {
   saltar(1, 0, tk += 200u);
   terminarSalto();
   legTempQuadro(tk);
-  assert(posicaoReal == 100 && !legendasLigadas);
+  assert(posicaoReal == 100 && !legendasLigadas && !saltosTraducao);
 
   saltar(-1, 0, tk += 200u);
   posSeg = 50;
   terminarSalto();
   legTempQuadro(tk);
-  assert(posicaoReal == 50 && !legendasLigadas);
+  assert(posicaoReal == 50 && !legendasLigadas && saltosTraducao == 1);
 
   saltar(-1, 0, tk += 200u);
   terminarSalto();
   legTempQuadro(tk);
   assert(posicaoReal == 40 && legendasLigadas == 1 && legTemp.motivos == LEGTEMP_VOLTA);
+  assert(saltosTraducao == 2);
   saltar(1, 0, tk += 200u);
   terminarSalto();
   assert(posicaoReal == 50 && legendasDesligadas == 1 && !legTemp.motivos);
+  assert(saltosTraducao == 3);
 
   saltar(-1, 0, tk += 200u);
   terminarSalto();
