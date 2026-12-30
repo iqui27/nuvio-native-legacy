@@ -268,10 +268,15 @@ static unsigned cacheEstado(const Stream *s) {
   return fontefiltro_cache_estado(s->emCache,s->cacheNegado,s->foraCache,
                                   s->cacheNativo,s->urlP2P,s->naoVideo);
 }
-static void cacheConfirmar(Stream *s) {
+// A preparação do Próximo resolve e renova sua própria cópia. O cache
+// confirmado ali ainda não mudou os dados da lista que está na tela.
+static void cacheConfirmarCopia(Stream *s) {
   s->emCache = 1;
   s->cacheNegado = 0;
   s->cacheNativo = 1;
+}
+static void cacheConfirmar(Stream *s) {
+  cacheConfirmarCopia(s);
   atomic_fetch_add(&folhaRevisao, 1);
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
 }
@@ -3690,7 +3695,7 @@ int stream_preparo_resolver(StreamPreparo *p, int (*cancelado)(void *), void *ct
     *fonte = *s; snprintf(fonte->url, sizeof fonte->url, "%s", url);
     fonte->conferencia = FA_OK;
     fonte->debridServico = r.servico + 1; fonte->urlP2P = 0;
-    if (s->infoHash[0]) cacheConfirmar(fonte);
+    if (s->infoHash[0]) cacheConfirmarCopia(fonte);
     p->fontes[r.indice] = *fonte;
     p->indiceVencedor = r.indice;
     p->filtroVencedor = p->candidatas[r.candidata].filtro;
@@ -3728,7 +3733,7 @@ int stream_preparo_renovar(StreamPreparo *p, int indice, int (*cancelado)(void *
   debrid_contexto_sair();
   if (!ok || !url[0] || !nv_perfil_sessao_atual(p->sessaoPerfil) || (cancelado && cancelado(ctx))) return 0;
   *fonte = *s; snprintf(fonte->url, sizeof fonte->url, "%s", url);
-  if (s->infoHash[0]) cacheConfirmar(fonte);
+  if (s->infoHash[0]) cacheConfirmarCopia(fonte);
   p->fontes[indice] = *fonte;
   return 1;
 }
