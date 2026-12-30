@@ -1,0 +1,447 @@
+teste,na_juncao,na_2.1_pura,conclusao,motivo
+addon_order_settings.sh,falhou,falhou,já falhava na 2.1,asserção
+addonguia.sh,falhou,falhou,já falhava na 2.1,outro
+addons_alvo_publicado.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+addons_sync_ui.sh,passou,não repetido,passou,
+afr_android.sh,passou,não repetido,passou,
+agenda.sh,pulou,pulou,pulou,
+aio_statistics.sh,passou,não repetido,passou,
+ajustes_acento.sh,passou,não repetido,passou,
+ajustes_alto_ilha.sh,passou,não repetido,passou,
+ajustes_aviso_legal.sh,passou,não repetido,passou,
+ajustes_busca.sh,passou,não repetido,passou,
+ajustes_catalogo21.sh,pulou,pulou,pulou,
+ajustes_categorias_ui.sh,passou,não repetido,passou,
+ajustes_celular.sh,passou,não repetido,passou,
+ajustes_copiar_perfil.sh,passou,não repetido,passou,
+ajustes_creditos.sh,passou,não repetido,passou,
+ajustes_dependencia.sh,falhou,falhou,já falhava na 2.1,outro
+ajustes_envio_auto.sh,passou,não repetido,passou,
+ajustes_equipamentos.sh,passou,não repetido,passou,
+ajustes_escala_migra.sh,falhou,falhou,já falhava na 2.1,asserção
+ajustes_escala_padrao_100.sh,falhou,falhou,já falhava na 2.1,asserção
+ajustes_escopo.sh,passou,não repetido,passou,
+ajustes_failover.sh,passou,não repetido,passou,
+ajustes_fonte.sh,passou,não repetido,passou,
+ajustes_grade.sh,passou,não repetido,passou,
+ajustes_idioma_disco.sh,passou,não repetido,passou,
+ajustes_iptv.sh,passou,não repetido,passou,
+ajustes_lista_cabecalho.sh,passou,não repetido,passou,
+ajustes_log.sh,passou,não repetido,passou,
+ajustes_lugares.sh,passou,não repetido,passou,
+ajustes_memoria_migra.sh,passou,passou,passou ao repetir sem carga,
+ajustes_opus.sh,falhou,falhou,já falhava na 2.1,outro
+ajustes_p2p_motivo.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+ajustes_padroes.sh,passou,não repetido,passou,
+ajustes_pecas.sh,passou,não repetido,passou,
+ajustes_perf.sh,passou,não repetido,passou,
+ajustes_perfil.sh,passou,não repetido,passou,
+ajustes_pin.sh,passou,não repetido,passou,
+ajustes_player_revela.sh,passou,não repetido,passou,
+ajustes_polish.sh,falhou,falhou,já falhava na 2.1,asserção
+ajustes_sense_pergunta.sh,passou,não repetido,passou,
+ajustes_sync.sh,passou,não repetido,passou,
+ajustes_tela_cobre_enum.sh,falhou,falhou,já falhava na 2.1,outro
+ajustes_texto.sh,falhou,falhou,já falhava na 2.1,outro
+ajustes_tour.sh,passou,não repetido,passou,
+ajustes_trailer_fonte.sh,passou,não repetido,passou,
+ajustes_tri.sh,passou,não repetido,passou,
+ajustes_tri_blades.sh,passou,não repetido,passou,
+ajustes_tri_p1.sh,falhou,falhou,já falhava na 2.1,outro
+ajustes_tri_review.sh,falhou,falhou,já falhava na 2.1,outro
+ajustes_unificar.sh,passou,não repetido,passou,
+ajustes_ux_dados.sh,falhou,falhou,já falhava na 2.1,asserção
+ajustes_ux_interacao.sh,passou,não repetido,passou,
+ajustes_ux_toque_modo.sh,falhou,falhou,já falhava na 2.1,asserção
+ajustes_ux_toque_modo_desktop.sh,falhou,falhou,já falhava na 2.1,asserção
+amigo_onda4.sh,falhou,falhou,já falhava na 2.1,asserção
+amigos_polish.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+amigosarte.sh,passou,não repetido,passou,
+amigosfil_toque.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+amigostitulo.sh,passou,não repetido,passou,
+animacoes205.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+anime_identity524.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+assmotor.sh,falhou,falhou,já falhava na 2.1,asserção
+assmotor_corrida.sh,falhou,falhou,já falhava na 2.1,asserção
+audioext_lg.sh,passou,não repetido,passou,
+audioext_menu.sh,passou,não repetido,passou,
+avisofonte.sh,passou,não repetido,passou,
+b2_fbo_vidro.sh,passou,não repetido,passou,
+b3_dither_bayer.sh,passou,não repetido,passou,
+bib_null.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+bibfonte.sh,passou,não repetido,passou,
+bibhome.sh,passou,não repetido,passou,
+biblioteca_faixa.sh,passou,não repetido,passou,
+biblioteca_filtro.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+biblioteca_retrato.sh,passou,não repetido,passou,
+bordafileira.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+busca_celular.sh,passou,passou,passou ao repetir sem carga,
+busca_debounce.sh,passou,não repetido,passou,
+busca_toque_modo.sh,passou,não repetido,passou,
+c3_atlas_texupload.sh,falhou,falhou,já falhava na 2.1,outro
+cadencia_tv.sh,falhou,falhou,já falhava na 2.1,asserção
+calibra_disco.sh,passou,não repetido,passou,
+capfonte.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+central.sh,falhou,falhou,já falhava na 2.1,outro
+central_capacity.sh,passou,não repetido,passou,
+central_rotulos.sh,passou,não repetido,passou,
+cinemab_lista.sh,passou,não repetido,passou,
+colecoes_teto.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+colestilos.sh,falhou,falhou,já falhava na 2.1,asserção
+colfileiras_equiv.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+colfileiras_home.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+colfileiras_sync.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+colordem.sh,passou,não repetido,passou,
+colpin_mount.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+companion.sh,passou,não repetido,passou,
+companion21_app.sh,passou,não repetido,passou,
+conta.sh,falhou,falhou,já falhava na 2.1,outro
+conta_preparar.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+ctxlista.sh,falhou,falhou,já falhava na 2.1,outro
+cw_ok_home.sh,passou,não repetido,passou,
+cw_prioridade.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+cwinicio.sh,passou,não repetido,passou,
+cwordem.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+cwremover.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+cwretido.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+cwthumb.sh,passou,não repetido,passou,
+d1_poster_migrar.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+decoder409.sh,passou,não repetido,passou,
+delcompat.sh,passou,não repetido,passou,
+desc_iniciar_corrida.sh,passou,não repetido,passou,
+desc_sessao_pin.sh,passou,não repetido,passou,
+desc_sessao_recovery.sh,passou,não repetido,passou,
+descanso_fonte_migra.sh,passou,não repetido,passou,
+descanso_wake.sh,falhou,falhou,tempo esgotado nas duas,outro
+desktop-native-menu.sh,falhou,falhou,já falhava na 2.1,asserção
+desktop_ext_audio_ocultas.sh,passou,não repetido,passou,
+desktop_settings_r13.sh,falhou,falhou,já falhava na 2.1,ferramenta ou arquivo ausente
+desktop_ui.sh,passou,não repetido,passou,
+detail_epinfo.sh,falhou,falhou,já falhava na 2.1,asserção
+detail_epsmoderno_verify.sh,falhou,falhou,já falhava na 2.1,asserção
+detail_servers.sh,falhou,falhou,já falhava na 2.1,asserção
+diario.sh,passou,não repetido,passou,
+diario_exportacao.sh,passou,não repetido,passou,
+diarioflush.sh,passou,não repetido,passou,
+diariofontes.sh,passou,não repetido,passou,
+diarionuvem.sh,passou,não repetido,passou,
+diarionuvem_servidor.sh,falhou,falhou,já falhava na 2.1,outro
+diariopend.sh,passou,não repetido,passou,
+diarioperfil.sh,passou,não repetido,passou,
+diarioprov.sh,passou,não repetido,passou,
+diariosimkl.sh,passou,não repetido,passou,
+diariosyncw.sh,passou,não repetido,passou,
+diariotrakt.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+diarioui.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+dicacreditos.sh,falhou,falhou,já falhava na 2.1,asserção
+dicascontrole.sh,passou,não repetido,passou,
+digitar_celular.sh,passou,não repetido,passou,
+dinpalco.sh,falhou,falhou,já falhava na 2.1,asserção
+divididosplit.sh,falhou,falhou,já falhava na 2.1,asserção
+dormiu.sh,passou,não repetido,passou,
+dts_tpk_hevc.sh,passou,não repetido,passou,
+dv7_settings.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+dvaudio_dts_dv_lg.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+dvaudio_lg.sh,passou,não repetido,passou,
+dvguard.sh,passou,não repetido,passou,
+dvretry_lg.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+dvsonda_contentor.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+ep_close_proof.sh,falhou,falhou,já falhava na 2.1,outro
+erro409.sh,passou,não repetido,passou,
+espaco.sh,passou,não repetido,passou,
+esportes_ui.sh,passou,não repetido,passou,
+estatvivo_cabe.sh,passou,passou,passou ao repetir sem carga,
+estatvivo_geom.sh,falhou,falhou,já falhava na 2.1,asserção
+estatvivo_ui.sh,passou,não repetido,passou,
+explorar_voz_volta.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+f05_1d_esportes_match.sh,falhou,falhou,já falhava na 2.1,outro
+f06_b7_salvos.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+f06_shot_all.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+f07_contrato_integracao.sh,falhou,falhou,já falhava na 2.1,outro
+f07_polido_anim.sh,falhou,falhou,já falhava na 2.1,outro
+f07_social_anim.sh,falhou,falhou,já falhava na 2.1,outro
+f09_c1_core.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+f09_c1_render.sh,falhou,falhou,já falhava na 2.1,asserção
+f09_c2_core.sh,falhou,falhou,já falhava na 2.1,asserção
+f09_c2_render.sh,falhou,falhou,já falhava na 2.1,asserção
+f09_c3_core.sh,falhou,falhou,já falhava na 2.1,asserção
+f09_c3_render.sh,falhou,falhou,já falhava na 2.1,asserção
+f09_c4_pedido.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+f09_c4_render.sh,falhou,falhou,já falhava na 2.1,outro
+f09_c6_core.sh,falhou,falhou,já falhava na 2.1,asserção
+f09_c6_render.sh,falhou,falhou,já falhava na 2.1,asserção
+f10_lote1_core.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+f10_lote1_streams.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+f10_player_contratos.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+f10_sala_contratos.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+f10_shot_all.sh,falhou,falhou,já falhava na 2.1,asserção
+f11_lote1_core.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+f11_lote1_render.sh,falhou,falhou,já falhava na 2.1,outro
+farol_acha_tela.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+farol_ajuste_avisos.sh,pulou,pulou,pulou,
+farol_ajustes.sh,falhou,falhou,já falhava na 2.1,asserção
+farol_cartao.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+farol_compara.sh,falhou,falhou,já falhava na 2.1,outro
+farol_consent.sh,passou,não repetido,passou,
+farol_consent_retrato.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+farol_detalhe.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+farol_dica.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+farol_entradas.sh,falhou,falhou,já falhava na 2.1,asserção
+farol_escolha.sh,falhou,falhou,já falhava na 2.1,outro
+farol_escolha_rede.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+farol_escolha_tv.sh,falhou,falhou,já falhava na 2.1,outro
+farol_frase_tv.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+farol_gosto_acoes.sh,falhou,falhou,já falhava na 2.1,outro
+farol_home.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+farol_resolver.sh,falhou,falhou,já falhava na 2.1,outro
+farol_tela.sh,falhou,falhou,já falhava na 2.1,outro
+farol_vai.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+farol_voz.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+fileiraredonda.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+fileiras.sh,passou,não repetido,passou,
+fileiras_android.sh,falhou,falhou,já falhava na 2.1,asserção
+fileiras_navegacao.sh,passou,não repetido,passou,
+fileiras_removidas.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+fimfileira.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+fluidez_perf.sh,falhou,falhou,tempo esgotado nas duas,outro
+fluxo00_a1_fundo_opaco.sh,falhou,falhou,já falhava na 2.1,outro
+fluxo01_ilha_regras.sh,pulou,pulou,pulou,
+fluxo02_3a6.sh,falhou,falhou,já falhava na 2.1,ferramenta ou arquivo ausente
+fluxo02_lote1.sh,falhou,falhou,já falhava na 2.1,outro
+fluxo02_lote2.sh,falhou,falhou,já falhava na 2.1,ferramenta ou arquivo ausente
+fluxo07_r2_toque.sh,falhou,falhou,já falhava na 2.1,asserção
+fluxo09_c5_colecao.sh,falhou,falhou,já falhava na 2.1,outro
+fluxo09_c5_overlay.sh,falhou,falhou,já falhava na 2.1,ferramenta ou arquivo ausente
+fluxo09_c5_relatorio.sh,falhou,falhou,já falhava na 2.1,outro
+fluxo09_c5_voz.sh,passou,não repetido,passou,
+folhaplr_foco.sh,passou,não repetido,passou,
+fonte_qualidade.sh,passou,não repetido,passou,
+fonte_troca.sh,passou,não repetido,passou,
+fontefalha_playback.sh,passou,não repetido,passou,
+fonteincompat.sh,falhou,falhou,já falhava na 2.1,asserção
+fontes_cabecalho.sh,falhou,falhou,já falhava na 2.1,asserção
+fontes_lista.sh,passou,não repetido,passou,
+fontes_mostrar_todas.sh,passou,não repetido,passou,
+fontes_parcial.sh,passou,não repetido,passou,
+fontes_sombra.sh,falhou,falhou,já falhava na 2.1,asserção
+fontescanais_folha.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+fontesmortas.sh,passou,não repetido,passou,
+fontesmortas_orcamento.sh,passou,não repetido,passou,
+fpscena_build.sh,passou,não repetido,passou,
+fundo_assado.sh,passou,não repetido,passou,
+fundo_din_escuro.sh,falhou,falhou,já falhava na 2.1,asserção
+fundo_dither.sh,falhou,falhou,já falhava na 2.1,outro
+fundo_paleta.sh,falhou,falhou,já falhava na 2.1,asserção
+fundohome_palco.sh,falhou,falhou,já falhava na 2.1,outro
+fusao_custo.sh,passou,não repetido,passou,
+fusao_home.sh,passou,não repetido,passou,
+fv725_webos_dts.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+fv_cat_756.sh,passou,não repetido,passou,
+gfx_curvas.sh,passou,não repetido,passou,
+gfx_din_adiado_split.sh,passou,não repetido,passou,
+gfx_programas_enxutos.sh,falhou,falhou,já falhava na 2.1,outro
+gfx_sombra_caixa_a5.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+gfx_vidro_preguica.sh,passou,não repetido,passou,
+glyphrender.sh,falhou,falhou,já falhava na 2.1,outro
+gpunivel_ajuda.sh,passou,não repetido,passou,
+grupo_onda5.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+guialayout.sh,falhou,falhou,já falhava na 2.1,outro
+guiasom.sh,passou,não repetido,passou,
+hero_contraste.sh,passou,não repetido,passou,
+hero_vizinhos.sh,passou,não repetido,passou,
+heroidentidade.sh,passou,não repetido,passou,
+herometa.sh,falhou,falhou,já falhava na 2.1,asserção
+herorotacao.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+herotamanho.sh,passou,não repetido,passou,
+home-trailer-timer.sh,falhou,falhou,já falhava na 2.1,outro
+home.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+home_hero_layout.sh,passou,não repetido,passou,
+home_m6_cw_estreia.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+home_precomputada.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+home_progressiva.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+homeassistiu.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+homecarga_ilha.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+homeestado.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+homefil.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+homefil_home.sh,passou,não repetido,passou,
+homekit_app.sh,falhou,falhou,já falhava na 2.1,asserção
+homelerdo.sh,falhou,falhou,já falhava na 2.1,outro
+homem6_a2_veus_subrect.sh,falhou,falhou,já falhava na 2.1,outro
+homem6_a3_parity.sh,falhou,falhou,já falhava na 2.1,asserção
+homepos.sh,passou,não repetido,passou,
+homerefresh.sh,falhou,falhou,já falhava na 2.1,asserção
+i18n.sh,falhou,falhou,já falhava na 2.1,outro
+i610.sh,falhou,falhou,já falhava na 2.1,asserção
+i616.sh,falhou,falhou,já falhava na 2.1,asserção
+ialegenda_player.sh,passou,não repetido,passou,
+ilha_voo_cw.sh,falhou,falhou,já falhava na 2.1,asserção
+ilhasalvar_reassign.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+ilhasalvar_retomada.sh,passou,não repetido,passou,
+imgbaixa.sh,falhou,falhou,já falhava na 2.1,outro
+interface_font.sh,passou,não repetido,passou,
+ios_m3.sh,passou,não repetido,passou,
+ios_m3_tv.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+j3_glass.sh,passou,não repetido,passou,
+j4_compile.sh,falhou,falhou,já falhava na 2.1,outro
+js_int_sat.sh,passou,não repetido,passou,
+juntos_fluxo.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+juntos_rejoin.sh,passou,não repetido,passou,
+juntos_ux_i18n.sh,passou,não repetido,passou,
+legconta378.sh,falhou,falhou,já falhava na 2.1,outro
+legenda_borda_preta.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+legenda_dobrada.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+legenda_tamanho.sh,passou,não repetido,passou,
+legendas_traducao_ui.sh,passou,não repetido,passou,
+library639.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+localizar_destaque.sh,passou,não repetido,passou,
+mdblist_notas.sh,passou,não repetido,passou,
+mdblist_sync.sh,passou,não repetido,passou,
+medidor_migra.sh,passou,não repetido,passou,
+medidor_trailer.sh,passou,não repetido,passou,
+medidor_trailer_pausa.sh,falhou,falhou,já falhava na 2.1,outro
+menu_direita.sh,passou,não repetido,passou,
+menu_ocultos.sh,passou,não repetido,passou,
+menu_perf.sh,falhou,falhou,já falhava na 2.1,outro
+menu_topo.sh,falhou,falhou,já falhava na 2.1,asserção
+menu_topo_tira.sh,passou,não repetido,passou,
+menu_tvos.sh,passou,não repetido,passou,
+mkv_caps.sh,passou,não repetido,passou,
+momentos_capitulos.sh,passou,não repetido,passou,
+montagem_cedo.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+montagem_estrutura.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+nav21.sh,falhou,falhou,já falhava na 2.1,outro
+nextup_art.sh,passou,não repetido,passou,
+novidades_cartao.sh,passou,não repetido,passou,
+ocultar_filmes_vistos.sh,passou,não repetido,passou,
+ordemperfil.sh,passou,não repetido,passou,
+palcolimpo.sh,falhou,falhou,já falhava na 2.1,asserção
+parental_priority.sh,passou,não repetido,passou,
+partes.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+partes_contagem_seek_tpk.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+pasta_titulo.sh,passou,não repetido,passou,
+perfilsel.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+perfis8_integracao.sh,pulou,pulou,pulou,
+pinrows.sh,falhou,falhou,já falhava na 2.1,outro
+plain_tv.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+play_morph.sh,falhou,falhou,já falhava na 2.1,asserção
+player.sh,falhou,falhou,já falhava na 2.1,asserção
+player_android_p8.sh,passou,não repetido,passou,
+player_android_retomada.sh,passou,não repetido,passou,
+player_aspecto_android.sh,passou,passou,passou ao repetir sem carga,
+player_back.sh,passou,não repetido,passou,
+player_capitulos_ponteiro.sh,passou,não repetido,passou,
+player_fundo.sh,falhou,falhou,já falhava na 2.1,asserção
+player_info_teclas.sh,falhou,falhou,já falhava na 2.1,asserção
+player_loading_artwork.sh,falhou,falhou,já falhava na 2.1,outro
+player_osd_selos.sh,passou,não repetido,passou,
+player_ram_controls.sh,passou,não repetido,passou,
+player_recuo.sh,passou,não repetido,passou,
+player_recuperacao.sh,passou,não repetido,passou,
+player_retido.sh,passou,não repetido,passou,
+player_rewatch.sh,falhou,falhou,já falhava na 2.1,outro
+player_seekr_status.sh,passou,não repetido,passou,
+player_teclas_canal.sh,passou,não repetido,passou,
+player_visto_trailer.sh,passou,não repetido,passou,
+playinfo.sh,falhou,falhou,já falhava na 2.1,asserção
+ponteiro_telas.sh,falhou,falhou,já falhava na 2.1,outro
+posplay.sh,passou,não repetido,passou,
+posplay_recuo.sh,passou,passou,passou ao repetir sem carga,
+prazo_player.sh,passou,não repetido,passou,
+previa_canal_falha.sh,passou,não repetido,passou,
+provboot.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+proximo_desfoque_home.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+proxprefetch.sh,passou,não repetido,passou,
+quadrotv.sh,passou,não repetido,passou,
+quickanim.sh,falhou,falhou,já falhava na 2.1,outro
+quickmenuvidro.sh,passou,não repetido,passou,
+rail_rodape_recolhida.sh,passou,não repetido,passou,
+reacao.sh,falhou,falhou,já falhava na 2.1,outro
+recresp.sh,passou,não repetido,passou,
+resolucao.sh,falhou,falhou,já falhava na 2.1,asserção
+review1030.sh,passou,não repetido,passou,
+row_navigation.sh,passou,não repetido,passou,
+salvos.sh,passou,não repetido,passou,
+salvos_segurar.sh,falhou,falhou,já falhava na 2.1,outro
+salvospainel.sh,passou,não repetido,passou,
+salvostabs.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+seekrquota_settings.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+seguro_ajustes.sh,passou,não repetido,passou,
+sense_acao.sh,passou,não repetido,passou,
+sense_aquecimento.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+sense_motor.sh,passou,não repetido,passou,
+sense_onda3_ui.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+sense_revisao_p1.sh,passou,não repetido,passou,
+sense_tv.sh,passou,não repetido,passou,
+sensepausa.sh,passou,não repetido,passou,
+servidores_aio_bingegroup.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+servidores_library.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+servidores_visao.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+simkl_amigos.sh,passou,não repetido,passou,
+simkl_cw.sh,passou,não repetido,passou,
+simkl_history.sh,passou,não repetido,passou,
+simkl_scrobble.sh,passou,não repetido,passou,
+skip_button_settings.sh,passou,não repetido,passou,
+snapshot_falha.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+social_header.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+socialentrada.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+socialvis.sh,passou,não repetido,passou,
+spainel_fundo_tempo.sh,falhou,falhou,já falhava na 2.1,outro
+spainel_piso.sh,passou,não repetido,passou,
+spotlight_canais.sh,passou,não repetido,passou,
+spotlight_tv_texto.sh,passou,não repetido,passou,
+stalker_scheduler.sh,passou,não repetido,passou,
+streamfit_sheet.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+sync_aplicar_perf.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+sync_preparo.sh,passou,não repetido,passou,
+synccolecoes.sh,passou,não repetido,passou,
+synopsis_review.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+teclado_a4_fbo.sh,falhou,falhou,já falhava na 2.1,asserção
+teclado_fluxo00.sh,falhou,falhou,já falhava na 2.1,asserção
+teclado_fonte_url.sh,passou,não repetido,passou,
+teclado_ime_modo.sh,passou,não repetido,passou,
+teclado_webos.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+teclavoltar.sh,passou,não repetido,passou,
+tela21.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+telaspolir.sh,falhou,falhou,já falhava na 2.1,ferramenta ou arquivo ausente
+temporadas_grafico.sh,passou,não repetido,passou,
+tex_ticks_wrap.sh,passou,não repetido,passou,
+textoescala_layout.sh,falhou,falhou,já falhava na 2.1,asserção
+textoescala_prova.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+textoescala_rev3.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+textoescala_rev4.sh,passou,não repetido,passou,
+textura_fraca.sh,passou,não repetido,passou,
+tmdb_idioma_conta.sh,falhou,falhou,já falhava na 2.1,asserção
+torrentdica.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+tpk_primary_subtitle.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+trailer-native-state.sh,passou,não repetido,passou,
+trailer_dither.sh,passou,não repetido,passou,
+trailerio.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+trakt610_ajustes.sh,falhou,falhou,já falhava na 2.1,asserção
+trava.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+travajuntos.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+triagem_branches_velhas.sh,passou,não repetido,passou,
+troca_fonte.sh,passou,não repetido,passou,
+troca_perfil_espera_conta.sh,falhou,falhou,já falhava na 2.1,erro de compilação
+tunneling.sh,falhou,falhou,já falhava na 2.1,asserção
+tvplay.sh,falhou,falhou,já falhava na 2.1,asserção
+ui720.sh,falhou,falhou,já falhava na 2.1,outro
+ui720b.sh,falhou,falhou,já falhava na 2.1,outro
+ui_sizing.sh,falhou,falhou,já falhava na 2.1,asserção
+upscaleiguais.sh,falhou,falhou,já falhava na 2.1,asserção
+usbmedia.sh,passou,não repetido,passou,
+usbmodal_ok.sh,passou,não repetido,passou,
+vaitocar.sh,passou,não repetido,passou,
+velocidade.sh,passou,não repetido,passou,
+versao_208.sh,passou,não repetido,passou,
+vertfileira.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+video_acb_lg.sh,falhou,falhou,já falhava na 2.1,ligação: símbolo ausente
+video_pausa_lg.sh,passou,não repetido,passou,
+vidro410.sh,falhou,falhou,tempo esgotado nas duas,outro
+vidro_acento.sh,passou,não repetido,passou,
+vidro_c9.sh,falhou,falhou,já falhava na 2.1,cabeçalho ausente na máquina
+vidro_ilhas_fix.sh,falhou,falhou,já falhava na 2.1,outro
+vidro_neutro.sh,falhou,falhou,já falhava na 2.1,outro
+vidro_orcamento.sh,passou,não repetido,passou,
+vidro_qualidade.sh,passou,não repetido,passou,
+vidro_todo.sh,falhou,falhou,já falhava na 2.1,outro
+vidro_video.sh,falhou,falhou,já falhava na 2.1,outro
