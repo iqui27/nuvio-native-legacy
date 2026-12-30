@@ -18,9 +18,10 @@ static unsigned disponiveis = 15;
 static Stream substituta;
 static char ultimoCab[512];
 
-uint64_t perfis_sessao_geracao(void) { return 1; }
-int perfis_sessao_atual(uint64_t geracao) { return geracao == 1; }
-int perfis_sessao_travar(uint64_t geracao) { return geracao == 1; }
+static uint64_t perfilTeste = 1;
+uint64_t perfis_sessao_geracao(void) { return perfilTeste; }
+int perfis_sessao_atual(uint64_t geracao) { return geracao == perfilTeste; }
+int perfis_sessao_travar(uint64_t geracao) { return geracao == perfilTeste; }
 void perfis_sessao_destravar(void) {}
 Uint32 SDL_GetTicks(void) { return 1000; }
 int debrid_ativo(void) { return 1; }
@@ -72,9 +73,11 @@ int debrid_resolver_servico_cache(int s, const char *hash, int arq,
 int debrid_resolver_cache(const char *hash, int arq, char *url, unsigned tam, int *fora) {
   return debrid_resolver_servico_cache(0, hash, arq, url, tam, fora);
 }
+static int (*sondaCorrida)(const char *, char *, unsigned, int *, char *, unsigned, long *);
 int rede_url_final_tipo(const char *url, int seg, const char *const *cab,
                         char *fim, unsigned tam, int *status,
                         char *mime, unsigned mimeTam, long *corpo) {
+  if (sondaCorrida) return sondaCorrida(url, fim, tam, status, mime, mimeTam, corpo);
   (void)seg; nHttp++;
   ultimoCab[0] = 0;
   if (cab && cab[0]) snprintf(ultimoCab, sizeof ultimoCab, "%s", cab[0]);
@@ -115,8 +118,8 @@ int ajustes_fonte_preparar(void) { return 1; }
 int ajustes_fonte_precarregar(void) { return 1; }
 int ajustes_buffer_preset(void) { return 0; }
 int ajustes_cache_seek_mb(void) { return 0; }
-int ajustes_fonte_conferir_varias(void) { return 0; }
-int ajustes_fonte_tocar_conferindo(void) { return 0; }
+int ajustes_fonte_conferir_varias(void) { return sondaCorrida != NULL; }
+int ajustes_fonte_tocar_conferindo(void) { return sondaCorrida != NULL; }
 void debrid_contexto_capturar(DebridContexto *c) { memset(c, 0, sizeof *c); }
 void debrid_contexto_entrar(const DebridContexto *c) { (void)c; }
 void debrid_contexto_sair(void) {}
@@ -147,11 +150,13 @@ int fonteregra_grupo(const FonteRegraCfg *c, const char *nome, int plugin, const
 }
 int fonteregra_no_escopo(const FonteRegraCfg *c, int p) { (void)c; (void)p; return 1; }
 int fonteregra_ordem_rank(const char *p) { return preferirBTeste && strcmp(p, "Addon B") != 0; }
-uint64_t badges_bit(const char *s) { return !strcmp(s, "co-x265") ? UINT64_C(1) : 0; }
+uint64_t badges_bit(const char *s) {
+  return !strcmp(s, "co-x265") ? UINT64_C(1) : !strcmp(s, "v-hdr") ? UINT64_C(2) : 0;
+}
 uint64_t badges_detectar(const char *s) {
   return s && (strstr(s, "HEVC") || strstr(s, "hevc")) ? UINT64_C(1) : 0;
 }
-int badges_fonte_hdr_marca(uint64_t b) { (void)b; return -1; }
+int badges_fonte_hdr_marca(uint64_t b) { return b & UINT64_C(2) ? FMT_HDR : -1; }
 uint64_t streamfit_agora_ms(void) { return 0; }
 void streamfit_foto(StreamfitFoto *s, uint64_t ms) {
   (void)ms; memset(s, 0, sizeof *s);
@@ -192,6 +197,7 @@ static Stream fonte(const FonteFalhaConfig *c, int addon, const char *hash, int 
   return s;
 }
 static void resetar(void) {
+  perfilTeste = 1;
   idiomaAudioTeste = 0;
   manualTeste = ordemUsoTeste = vazaoTeste = grupoATeste = preferirBTeste = 0;
   prioridadeTeste = 1; primeiraTeste = ocultarDvTeste = 0; qualidadeTeste = "Automatica";
