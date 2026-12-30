@@ -2682,6 +2682,17 @@ static float deslocamentoSlot(int r, int c) {
     x += M6_DIV_PAINEL_W * m6EscalaFil(r) + M6_DIV_VAO;
   return x;
 }
+// #260: somente a primeira fileira de pôsteres da Home clássica de TV.
+// Índices, molas e pedidos de textura continuam em coordenadas lógicas.
+static int homeRtlExperimental;
+static int fileiraRtl(int r) {
+  if (!homeRtlExperimental || r < 0 || r >= nFileiras ||
+      fileiras[r].tipo != FILEIRA_POSTER || !layout_tv_ativo() || m6_ativo()) return 0;
+  for (int i = 0; i < r; i++)
+    if (fileiras[i].tipo == FILEIRA_POSTER) return 0;
+  return 1;
+}
+
 static float homeFileiraX(int r, int c) {
   return homeConteudoX() + deslocamentoSlot(r, c) - scrollX[r] + bordaX(r)
        + (fileiras[r].tipo == FILEIRA_FICHA ? fichaOffset(r, c) : 0);
@@ -3513,6 +3524,8 @@ static void homePreviewRestaurarLocal(void) {
 }
 
 int home_iniciar(const char *dirArte) {
+  const char *rtl = getenv("NUVIO_HOME_RTL");
+  homeRtlExperimental = rtl && !strcmp(rtl, "1");
   snprintf(homeDirArte, sizeof homeDirArte, "%s", dirArte ? dirArte : "");
   extras_carregar(dirArte);
   col_carregar(dirArte);
@@ -3931,6 +3944,9 @@ static void home_evento_(const SDL_Event *e) {
   }
   // Hero, friends and horizontal row scrolling own their arrows.
   if (k != SDLK_LEFT && k != SDLK_RIGHT && navigationMove(k)) return;
+  const int rtl = (k == SDLK_LEFT || k == SDLK_RIGHT) && fileiraRtl(foco.fileira);
+  if (rtl)
+    k = k == SDLK_LEFT ? SDLK_RIGHT : SDLK_LEFT;
   if (k == SDLK_RIGHT) {
     // O `&&` aqui era um curto-circuito com efeito colateral: escrito como
     // `if (fileira == 0 && !focus_mover(...))`, o focus_mover so era chamado
@@ -3949,7 +3965,7 @@ static void home_evento_(const SDL_Event *e) {
     int colMin = (foco.fileira >= 0 && foco.fileira < nFileiras)
                ? fileiraColMin(&fileiras[foco.fileira]) : 0;
     if (foco.coluna <= colMin) {
-      if (!ajustes_menu_topo()) pedidoMenu = 1;
+      if (!ajustes_menu_topo()) pedidoMenu = rtl ? HOME_MENU_RTL : 1;
       else if (foco.fileira < MAX_FIL) anim_borda_bater(&bordaFil[foco.fileira], -NV_BORDA_AMP);
       return;
     }
@@ -10627,7 +10643,7 @@ static const char *tfKicker(const Fileira *f) {
 // Devolve o x onde o titulo (e o que vem junto) termina; `tl` sai com o texto
 // do titulo (w/h) para quem mede o resto do cabecalho.
 static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, int cb,
-                              float k, float maxW, int desenhar, TxtLinha *tl) {
+                              float k, float maxW, int desenhar, int rtl, TxtLinha *tl) {
   const Fileira *f = &fileiras[r];
   // PONTO DE LUZ DO FAROL (issue 45): o titulo recua 18 px para o ponto de
   // acento que o chamador desenha a esquerda (marca de "veio do seu gosto").
@@ -10693,7 +10709,8 @@ static float desenhaTituloFil(int r, float y, const char *rot, int cr, int cg, i
     // Focus color changes every spring frame; keep it out of the raster cache key.
     // Corpo da prancha: $txt-title 28/700 (TXT_M6_TITULO), dono 14/12/2026.
     *tl = txt_linha_corta(TXT_M6_TITULO, rot, 255, 255, 255, 255, maxW);
-    if (desenhar) txt_desenhar_tom(*tl, x0, y, cr / 255.0f, cg / 255.0f, cb / 255.0f, 1);
+    const float tx = rtl ? homeConteudoDireita() - tl->w : x0;
+    if (desenhar) txt_desenhar_tom(*tl, tx, y, cr / 255.0f, cg / 255.0f, cb / 255.0f, 1);
   }
   if (est == 3) {   // ACENTO
     const float bw = 10.0f + 44.0f * k, bh = 10.0f - 3.0f * k;
@@ -11361,6 +11378,8 @@ static void home_desenhar_(Uint32 agora) {
                     tipo != FILEIRA_LINHA_TEMPO) &&   // o cartao dela e sempre em pe (ufo31)
                    ajustes_posteres_deitados());
     int rotuloFora = temRotulo(tipo);
+    const int rtl = fileiraRtl(r);
+    const float somaBordas = rtl ? homeConteudoX() + homeConteudoDireita() : 0.0f;
     if (m6FileiraAtiva(r)) {
       if (y < NV_TELA_H && y + HOME_CAB_H + lh > corte) m6Fileira(r, y, cardY, corte, agora);
       gfx_opacidade_grupo = grupoFil;
@@ -11397,6 +11416,11 @@ static void home_desenhar_(Uint32 agora) {
         if (ts && ts[0]) rotFil = ts;
       }
       TxtLinha tl;
+      // Cabeçalhos compostos (selos, chips e estilos) mantêm o layout próprio.
+      const int tituloRtl = rtl && ajustes_titulo_fil() == 0 &&
+          !farol_fileira(fileiras[r].chave) && !sensefileira_eh(fileiras[r].chave) &&
+          strncmp(fileiras[r].catId, "ai_", 3) && !fileiras[r].vistosOcultos &&
+          strncmp(fileiras[r].chave, CF_PREFIXO, strlen(CF_PREFIXO));
       float fimTit;
       // PRANCHA (dono, 14/12/2026; MM6l2, B9tD42): o titulo fica no MESMO tom
       // #D1D0CD com ou sem foco — quem diz onde esta o foco e o cartao.
@@ -11407,7 +11431,7 @@ static void home_desenhar_(Uint32 agora) {
         const float og = gfx_opacidade_grupo;
         if (tipo == FILEIRA_HEROI_DIVIDIDO) gfx_opacidade_grupo = og * divididoRotuloAlfa(k);
         if (fioNoTitulo(r)) gfx_opacidade_grupo *= 1.0f - sensefio_op();
-        fimTit = desenhaTituloFil(r, y, rotFil, cr, cg, cb, k, maxW, !mudo, &tl);
+        fimTit = desenhaTituloFil(r, y, rotFil, cr, cg, cb, k, maxW, !mudo, tituloRtl, &tl);
         gfx_opacidade_grupo = og; }
       // PONTO DE LUZ + MOTIVO DO FAROL (issue 45, PLANO-GOSTO 4.2). O ponto de
       // acento marca a fileira; com o foco num cartaz, a linha "motivo" daquele
@@ -11573,7 +11597,8 @@ static void home_desenhar_(Uint32 agora) {
           char tot[16];
           snprintf(tot, sizeof tot, "%d", fileiras[r].n - (fileiras[r].temDica ? 1 : 0));
           TxtLinha lt = txt_linha(TXT_HERO_META, tot, 137, 140, 147, 255);
-          txt_desenhar_alpha(lt, homeConteudoDireita() - lt.w, y + (tl.h - lt.h) * .5f, kTot);
+          txt_desenhar_alpha(lt, tituloRtl ? homeConteudoX() : homeConteudoDireita() - lt.w,
+                             y + (tl.h - lt.h) * .5f, kTot);
         }
         if (kPos > 0.004f) {
         int temD = fileiras[r].temDica;
@@ -11591,7 +11616,8 @@ static void home_desenhar_(Uint32 agora) {
           txt_desenhar_alpha(lc, homeConteudoDireita() - lc.w, y + (tl.h - lc.h) * .5f, kPos);
         } else {
         TxtLinha lp = txt_linha(TXT_HERO_META, pos, 238, 240, 245, 255);
-        float px = homeConteudoDireita() - lp.w, py = y + (tl.h - lp.h)*.5f;
+        float px = tituloRtl ? homeConteudoX() : homeConteudoDireita() - lp.w;
+        float py = y + (tl.h - lp.h)*.5f;
         // xJ7IO: o "See all" do cabecalho e texto solto (sem pilula), como o
         // contador ao lado dele nas demais colunas.
         // A3hG4P/J04Sv3: no See all a pilula tambem aparece (dono, 14/12/2026).
@@ -11633,6 +11659,7 @@ static void home_desenhar_(Uint32 agora) {
         float cx = homeFileiraX(r, c) + lw * 0.5f + xOffTipo(tipo);
         float cy = cardY + artH * 0.5f;
         if (tipo == FILEIRA_PALCO) { float s; palcoGeo(r, c, lw, &cx, &s); w = lw * s; h = artH * s; }
+        if (rtl) cx = somaBordas - cx;
         if (cx > -lw * 1.5f && cx < NV_TELA_W + lw) {
           float px = cx - w * 0.5f, py = cy - h * 0.5f;
           // O foco pode aumentar o card. No 4:3 ele nao pode subir sobre o
@@ -11680,8 +11707,8 @@ static void home_desenhar_(Uint32 agora) {
             TxtLinha lc = txt_linha(TXT_M6_CAP, cont, 243, 242, 239, 255);
             float bloco = 40.0f + 12.0f + lr.h + (cont[0] ? 10.0f + lc.h : 0.0f);
             float by = py + (h - bloco) * 0.5f;
-            gfx_icone((GfxRect){ px + (w - 40.0f) * 0.5f, by, 40.0f, 40.0f }, "aj_arrow-right",
-                      0.95f, 0.95f, 0.94f, 1.0f);
+            gfx_icone((GfxRect){ px + (w - 40.0f) * 0.5f, by, 40.0f, 40.0f },
+                      rtl ? "aj_arrow-left" : "aj_arrow-right", 0.95f, 0.95f, 0.94f, 1.0f);
             txt_desenhar_alpha(lr, px + (w - lr.w) * 0.5f, by + 52.0f, 1.0f);
             if (cont[0]) txt_desenhar_alpha(lc, px + (w - lc.w) * 0.5f, by + 52.0f + lr.h + 10.0f, 0.62f); }
         }
@@ -11695,6 +11722,7 @@ static void home_desenhar_(Uint32 agora) {
       tex_grade_movendo(fabsf(velX[r]) > 120.0f);
       // A direcao, em cards por quadro, alimenta o nivel 3 (lado que entra)
       // e o tex_lookahead_mover da fileira.
+      const float velocidadeTela = rtl ? -velX[r] : velX[r];
       tex_grade_velocidade(velX[r] / passo);
       // Keep partial posters moving inside the strip, with the row's vertical clip.
       if (tipo == FILEIRA_HEROI_DIVIDIDO) {
@@ -11760,6 +11788,9 @@ static void home_desenhar_(Uint32 agora) {
             cy += artH * HOME_CW_FOCO * f * 0.5f;
             extraRetomada += extra;
           }
+          // Espelha o centro final, já com escala, expansão e deslocamento dos
+          // vizinhos. O mesmo px abaixo alimenta desenho, foco e ponteiro.
+          if (rtl) cx = somaBordas - cx;
           if (tipo == FILEIRA_FICHA
               ? cx + w * .5f < -lw || cx - w * .5f > NV_TELA_W + lw
               : cx < -lw * 1.5f || cx > NV_TELA_W + lw) continue;
@@ -11773,8 +11804,8 @@ static void home_desenhar_(Uint32 agora) {
           tex_pedido_fora(
             (cx + w * 0.5f < 0.0f || cx - w * 0.5f > NV_TELA_W) &&
             !(r == foco.fileira && c == foco.coluna)
-              ? ((velX[r] > 0.0f && cx > NV_TELA_W) ||
-                 (velX[r] < 0.0f && cx < 0.0f) ? 3 : 2)
+              ? ((velocidadeTela > 0.0f && cx > NV_TELA_W) ||
+                 (velocidadeTela < 0.0f && cx < 0.0f) ? 3 : 2)
               : 0);
           float px = cx - w * 0.5f, py = cy - h * 0.5f;
           // O foco pode aumentar o card. No 4:3 ele nao pode subir sobre o
@@ -12028,7 +12059,7 @@ static void home_desenhar_(Uint32 agora) {
             float asp = caminho ? tex_aspecto(caminho) : 0.0f;
             if (mist < 0.999f) {
               int antes = homeBrilhoN;
-              brilhoGuardar(r, capa, (GfxRect){ px, py, wF, hF }, caminho, fixa ? lw : lw * esc,
+              brilhoGuardar(r, capa, (GfxRect){ rtl ? px + w - wF : px, py, wF, hF }, caminho, fixa ? lw : lw * esc,
                             asp > 0.01f ? asp : lw / artH, f * aArte * (1.0f - mist));
               // PNG, WebP e GIF podem ter furo; o circulo e o palco nao enchem a caixa.
               if (homeBrilhoN > antes)
@@ -12038,7 +12069,7 @@ static void home_desenhar_(Uint32 agora) {
             }
             if (mist > 0.0f) {
               asp = tex_aspecto(caminhoD);
-              brilhoGuardar(r, capa, (GfxRect){ px, py, wAberto, artH * kF }, caminhoD, wAberto,
+              brilhoGuardar(r, capa, (GfxRect){ rtl ? px + w - wAberto : px, py, wAberto, artH * kF }, caminhoD, wAberto,
                             asp > 0.01f ? asp : NV_EXP_ASPECTO, f * mist);
             }
           }

@@ -67,6 +67,7 @@ void menu_avatar_d21(float x, float y, float size, float alpha);
 // Desliza a barra para dentro E entrega o foco a ela. Chamar com o menu ja
 // aberto nao faz nada, entao e seguro ligar direto no ESQUERDA da home.
 void menu_abrir(void);
+void menu_abrir_rtl(void);
 // Fecha sem escolher: o destaque volta para o destino atual.
 void menu_fechar(void);
 // Input within the last 150 ms; defer background catalog work, not motion.
