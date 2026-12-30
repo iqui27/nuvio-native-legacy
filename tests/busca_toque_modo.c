@@ -8,6 +8,10 @@
 #define st_abre_sozinho teste_abre_sozinho
 #define st_ime_abrir teste_abrir_ime
 #define celb_disponivel teste_cel
+#define celb_abrir teste_abrir_cel
+#define companion_disponivel teste_sem_companion
+#define companion_conectado_n teste_sem_companion
+#define companion_dispositivos teste_sem_dispositivos
 #define celb_digitar_disponivel teste_cel /* 85ac74587: busca asks this; == celb_disponivel off desktop */
 #define desc_buscar limite_buscar
 #define desc_busca_n_alvos limite_alvos
@@ -29,6 +33,10 @@
 #undef st_abre_sozinho
 #undef st_ime_abrir
 #undef celb_disponivel
+#undef celb_abrir
+#undef companion_disponivel
+#undef companion_conectado_n
+#undef companion_dispositivos
 #undef celb_digitar_disponivel
 #undef desc_buscar
 #undef desc_busca_n_alvos
@@ -123,7 +131,66 @@ int teste_ime(void) { return temIme; }
 int teste_voz(void) { return temVoz; }
 int teste_cel(void) { return temCel; }
 int teste_iniciar_voz(int dono) { vozIniciada = dono; return 1; }
-#include <assert.h>
+int teste_sem_companion(void) { return 0; }
+int teste_sem_dispositivos(CompDispositivo *out, int max) {
+  (void)out;
+  (void)max;
+  return 0;
+}
+static int celIniciado;
+int teste_abrir_cel(int dono, const char *titulo) {
+  assert(titulo && *titulo);
+  celIniciado = dono;
+  return 1;
+}
+
+// SDL focus and actions that the Android TV accessibility nodes must mirror.
+enum { CAMPO = 1, FALAR, CELULAR };
+
+static void teclaBarra(SDL_Keycode tecla, int esperado) {
+  SDL_Event e = {0};
+  e.type = SDL_KEYDOWN;
+  e.key.keysym.sym = tecla;
+  busca_evento(&e);
+  e.type = SDL_KEYUP;
+  busca_evento(&e);
+  assert(busca_foco_campo() == esperado);
+}
+
+static void ativarBarra(int alvo) {
+  imeIniciado = vozIniciada = celIniciado = 0;
+  teclaBarra(SDLK_RETURN, alvo);
+  assert(imeIniciado == (alvo == CAMPO ? ST_BUSCA : 0));
+  assert(vozIniciada == (alvo == FALAR ? ST_BUSCA : 0));
+  assert(celIniciado == (alvo == CELULAR ? CELB_BUSCA : 0));
+}
+
+static void barraAcessivelTV(void) {
+  layout_modo_definir(0);
+  temIme = abreSozinho = 1;
+  modoTeclado = 2;
+  for (temVoz = 0; temVoz <= 1; temVoz++) {
+    for (temCel = 0; temCel <= 1; temCel++) {
+      busca_iniciar();
+      assert(busca_foco_campo() == CAMPO);
+      ativarBarra(CAMPO);
+      if (temVoz) {
+        teclaBarra(SDLK_RIGHT, FALAR);
+        ativarBarra(FALAR);
+      }
+      if (temCel) {
+        teclaBarra(SDLK_RIGHT, CELULAR);
+        ativarBarra(CELULAR);
+      }
+      teclaBarra(SDLK_RIGHT, temCel ? CELULAR : temVoz ? FALAR : CAMPO);
+      if (temCel) teclaBarra(SDLK_LEFT, temVoz ? FALAR : CAMPO);
+      if (temVoz) teclaBarra(SDLK_LEFT, CAMPO);
+      busca_encerrar();
+    }
+  }
+  temIme = abreSozinho = modoTeclado = temVoz = temCel = 0;
+  puts("PASS: TV Search focus and OK with and without voice and phone");
+}
 
 static void arrasto(int mobile) {
   PonteiroRolagem e = { PONT_ROL_INICIO, 0, 0.0f, 0.0f, 0.0f, 0.0f };
@@ -178,6 +245,7 @@ int main(void) {
   arrasto(1);
   layout_modo_definir(0);
   toqueBuscaLimpar();
+  barraAcessivelTV();
   SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN;
   for (int modo = 0; modo < 4; modo++) {
     temIme = modo == 1; temVoz = modo == 0; temCel = modo == 2;
