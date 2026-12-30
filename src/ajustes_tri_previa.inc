@@ -617,7 +617,7 @@ static void pvGrande(const PgPagina *p) {
 }
 static void pvPagina(const PgPagina *p) {
   // Abas e Palco sairam do app (dono, 17/12): a prancha mostra as quatro, o app duas.
-  static const char *const CH[2] = { "Vitrine", "Órbita" };
+  static const char *const CH[2] = { "Vitrine", "Fluxo" };
   char b[240];
   int i, v = -1, trilha = !strcmp(p->t[0], "trilha"), desf;
   float ey, ew, ep;
@@ -643,7 +643,16 @@ static void pvPagina(const PgPagina *p) {
     }
     return;
   }
-  ey = v == 0 ? 271.0f : 245.0f; ew = v == 0 ? 143.0f : 182.0f; ep = v == 0 ? 157.0f : 196.0f;
+  // Fluxo mantem a temporada e os episodios na mesma tela.
+  if (v == 1) {
+    pvPilula((GfxRect){34,218+pvOy,154,38},i18n("Ver todos"),TXT_VOD_18B,0);
+    for (i=0;i<2;i++) {
+      snprintf(b,sizeof b,"%s %d",i18n("Temporada"),i+1);
+      pvT(TXT_VOD_21S,b,PC_TX,210+188*i,225+pvOy,180,i ? .62f : 1);
+    }
+    pvLinha(((GfxRect){210,255+pvOy,32,3}),PC_TX);
+  }
+  ey = v >= 0 ? 271.0f : 245.0f; ew = v == 0 ? 143.0f : 182.0f; ep = v == 0 ? 157.0f : 196.0f;
   if (v == 0) pvT(TXT_VOD_22S, i18n("Episódios da temporada"), PC_TX, 35, 220 + pvOy, 600, 1);
   desf = pvE->op == AJ_DET_BLUR_NAO_VISTOS ? lig(AJ_DET_BLUR_NAO_VISTOS) : 1;
   for (i = 0; i < (v == 0 ? 5 : 4); i++) {

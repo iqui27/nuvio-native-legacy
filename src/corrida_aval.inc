@@ -1,3 +1,4 @@
+#include "txtprata.h"
 // AVALIACOES DA PAGINA CORRIDA (29/12). Desenho: fluxo-detalhes.pen, "Avaliacoes ·
 // Lista" e "· Regua"; movimento: "Specs · Avaliacoes · animacao e efeitos".
 // As fontes sao as ligadas em Ajustes > Notas no titulo; a cor e a do filme e so
@@ -58,6 +59,9 @@ static float cbCorAvLarg(TxtEstilo est, const char *s) {
 }
 static void cbCorAvRola(TxtEstilo est, const char *s, const float *cor, float x, float y, float inicio, float a) {
   int i, col = 0;
+  const int prata = est == TXT_V2_NUM150;
+  const float x0=x, largura=prata ? cbCorAvLarg(est,s) : 0;
+  const float brilho=prata ? -0.28f + 1.56f * cbCorAvS(inicio + 1.6f, 2.65f) : 0;
   for (i = 0; s[i]; i++) {
     char c[2] = { s[i], 0 };
     TxtLinha l = txt_linha(est, c, 255, 255, 255, 255);
@@ -73,38 +77,16 @@ static void cbCorAvRola(TxtEstilo est, const char *s, const float *cor, float x,
         char d[2] = { (char)('0' + (((base + j) % 10) + 10) % 10), 0 };
         float dy = ((float)j - f) * passo, some = 1.0f - anim_clamp((fabsf(dy) - h * 0.3f) / (h * 0.42f), 0.0f, 1.0f);
         TxtLinha g = txt_linha(est, d, 255, 255, 255, 255);
-        txt_desenhar_tom(g, x, y + dy, cor[0], cor[1], cor[2], av * some);
+        if (prata && largura>0) txt_prata(g,x,y+dy,(x-x0)/largura,largura,brilho,av*some);
+        else txt_desenhar_tom(g, x, y + dy, cor[0], cor[1], cor[2], av * some);
       }
       gfx_recorte_voltar(ant);
-    } else txt_desenhar_tom(l, x, y, cor[0], cor[1], cor[2], av);
+    } else if (prata && largura>0) txt_prata(l,x,y,(x-x0)/largura,largura,brilho,av);
+    else txt_desenhar_tom(l, x, y, cor[0], cor[1], cor[2], av);
     x += (float)l.w;
     if (dig) col++;
   }
 }
-// A media em prata sobre a cor do cartao: faixa diagonal mais um brilho que
-// cruza uma vez. Sao fatias verticais da mesma textura, cada uma no seu tom.
-static void cbCorAvPrata(const char *s, float x, float y, float inicio, float a) {
-  enum { N = 28 };
-  float w = cbCorAvLarg(TXT_V2_NUM150, s), m[3], brilho;
-  int i, k;
-  ajustes_acento_marca(&m[0], &m[1], &m[2]);
-  brilho = -0.28f + 1.56f * cbCorAvS(inicio + 1.6f, 2.65f);
-  for (i = 0; i < N; i++) {
-    float u = ((float)i + 0.5f) / N, onda = 0.52f + 0.48f * cosf(12.0f * u + 2.4f);
-    float e = fabsf(u - brilho) * 9.0f, sh = 0.76f * expf(-e * e), c[3];
-    GfxRecorteAnt ant;
-    for (k = 0; k < 3; k++) {
-      float metal = anim_mistura(anim_mistura(1.0f, m[k], 0.24f), 1.0f, onda);
-      c[k] = anim_mistura(metal, 1.0f, sh);
-    }
-    // Bordas em px inteiros com 2 de sobra: o recorte arredonda e abria riscos.
-    { float x0 = floorf(x - 4.0f + (w + 8.0f) * (float)i / N), x1 = floorf(x - 4.0f + (w + 8.0f) * (float)(i + 1) / N);
-      ant = gfx_recorte_dentro(x0, y - 8.0f, x1 - x0 + 2.0f, 196.0f); }
-    cbCorAvRola(TXT_V2_NUM150, s, c, x, y, inicio, a);
-    gfx_recorte_voltar(ant);
-  }
-}
-
 // ---- fontes -------------------------------------------------------------------
 typedef struct { int f, n100, cru; } CrFonte;
 typedef struct { CrFonte v[EX_NFONTES]; int n, media, critica, publico, mdb; } CrNotas;
@@ -114,7 +96,7 @@ static void cbCorAvNotas(CrNotas *o) {
   memset(o, 0, sizeof *o);
   for (f = 0; f < EX_NFONTES; f++) {
     int cru = extras_nota(f), n100;
-    if (!ajustes_nota_titulo(f)) continue;
+    // extras_nota ja filtra as fontes desativadas. notaTitulo vale so para o hero.
     if (f == EX_IMDB && !cru && ajustes_mdblist_fonte(EX_IMDB)) cru = notaDe(idx);
     if (cru <= 0 || (n100 = nf_norm100(f, cru)) <= 0) continue;
     if (nf_grupo(f) == NF_AGREGADA) { o->mdb = n100; continue; }   // ja e uma media: fora da conta
@@ -202,21 +184,26 @@ static void cbCorAvCartao(const CrNotas *o, float a) {
   GfxRect r = { CR_X, 216.0f, 600.0f, 768.0f };
   const Acetinado *m = cbAcet();
   static const float K[3] = { 0.0f, 0.24f, 0.52f }, D[3] = { 1.0f, 0.92f, 0.82f };
-  const float p[2] = { 0, 1 };
-  unsigned c[2], tinta = cbRgb(m->tinta, 1.0f);
+  const float p[4] = { 0, .16f, .56f, 1 };
+  unsigned c[4], tinta = cbRgb(m->tinta, 1.0f);
   int i, nivel = cbCorNivel(o->media);
   char s[64];
   GfxTransforma ant;
   float k;
-  for (i = 0; i < 2; i++) {
-    const float *cor = i ? m->baixo : m->cima;
+  for (i = 0; i < 4; i++) {
+    // Luz difusa no alto, base mais profunda. Preserva o tom do titulo.
+    float cor[3];
+    for (int canal=0; canal<3; canal++) {
+      float base=anim_mistura(m->cima[canal],m->baixo[canal],p[i]);
+      cor[canal]=i==0 ? anim_mistura(base,1,.075f) : i==3 ? base*.91f : base;
+    }
     float y = 0.299f * cor[0] + 0.587f * cor[1] + 0.114f * cor[2], v[3];
     int j;
     for (j = 0; j < 3; j++) v[j] = (cor[j] + (y - cor[j]) * K[nivel]) * D[nivel];
     c[i] = cbRgb(v, a);
   }
   gfx_sombra_caixa(r, 24.0f, 0, 16, 36, movfoco_cor(0, 0, 0, 0.45f * a));
-  gfx_degrade(r, 24.0f, 0, 2, p, c);
+  gfx_degrade(r, 24.0f, 0, 4, p, c);
   for (i = 0; i < 2; i++) {
     const char *arq = extras_caminho_marca_nome(i ? "louro_d" : "louro_e");
     GLuint tex = tex_obter(arq);
@@ -228,7 +215,7 @@ static void cbCorAvCartao(const CrNotas *o, float a) {
     cbCorAvVolta(ant);
   }
   snprintf(s, sizeof s, "%d", o->media);
-  cbCorAvPrata(s, r.x + (r.w - cbCorAvLarg(TXT_V2_NUM150, s)) * 0.5f, r.y + 160.0f, 0.25f, a);
+  cbCorAvRola(TXT_V2_NUM150, s, m->tinta, r.x + (r.w - cbCorAvLarg(TXT_V2_NUM150, s)) * 0.5f, r.y + 160.0f, 0.25f, a);
   cbCorAvTexto(TXT_CB_28B, i18n("Média das fontes"), tinta, r.x + (r.w - cbTextoLarg(TXT_CB_28B, i18n("Média das fontes"))) * 0.5f, r.y + 470.0f, 0.55f, a);
   snprintf(s, sizeof s, i18n(o->n == 1 ? "de 100 · %d fonte" : "de 100 · %d fontes"), o->n);
   cbCorAvTexto(TXT_CB_22R, s, tinta, r.x + (r.w - cbTextoLarg(TXT_CB_22R, s)) * 0.5f, r.y + 522.0f, 0.70f, a * 0.86f);
@@ -237,12 +224,15 @@ static void cbCorAvCartao(const CrNotas *o, float a) {
   for (i = 0; i < 2; i++) {
     int v = i ? o->publico : o->critica;
     float x = r.x + (i ? 344.0f : 80.0f), d = i ? 0.15f : 0.0f;
-    if (v <= 0) continue;
     k = cbCorAvSurge(x + 26.0f, r.y + 700.0f, 0.95f + d, 0.05f, &ant);
     gfx_icone((GfxRect){ x, r.y + 648.0f, 52.0f, 52.0f }, i ? "aj_popcorn" : "aj_feather", m->tinta[0], m->tinta[1], m->tinta[2], a * k);
     cbCorAvVolta(ant);
-    snprintf(s, sizeof s, "%d", v);
-    cbCorAvRola(TXT_CB_52B, s, m->tinta, x + 72.0f, r.y + 636.0f, 1.0f + d, a);
+    if (v > 0) {
+      snprintf(s, sizeof s, "%d", v);
+      cbCorAvRola(TXT_CB_52B, s, m->tinta, x + 72.0f, r.y + 636.0f, 1.0f + d, a);
+    } else {
+      cbCorAvTexto(TXT_CB_52B, "—", tinta, x + 72.0f, r.y + 636.0f, 1.0f + d, a * 0.72f);
+    }
     cbCorAvTexto(TXT_CB_19M, i18n(i ? "Público" : "Crítica"), tinta, x + 74.0f, r.y + 706.0f, 1.10f + d, a * 0.86f);
   }
 }
@@ -277,7 +267,9 @@ static void cbCorAvLista(const CrNotas *o, float a) {
     int media = lado ? o->publico : o->critica, ordem = 0;
     float cor[3];
     char s[8];
-    cbCorAvTexto(TXT_CB_24B, i18n(lado ? "Público" : "Crítica"), NV_C_GLASS_FG, x, P.y + 24.0f, 0.20f, a);
+    gfx_icone((GfxRect){ x, P.y + 25.0f, 26.0f, 26.0f }, lado ? "aj_popcorn" : "aj_feather",
+              GFX_TOK_RGB(NV_C_GLASS_FG), a * cbCorAvQ(0.20f, 0.7f));
+    cbCorAvTexto(TXT_CB_24B, i18n(lado ? "Público" : "Crítica"), NV_C_GLASS_FG, x + 36.0f, P.y + 24.0f, 0.20f, a);
     if (media > 0) {
       cbCorTom(cbCorNivel(media), &cor[0], &cor[1], &cor[2]);
       snprintf(s, sizeof s, "%d", media);
@@ -370,6 +362,8 @@ static void cbCorAvRegua(const CrNotas *o, float a) {
     float y = P.y + (i ? 410.0f : 22.0f), x = P.x + 32.0f, cor[3];
     int media = i ? o->publico : o->critica;
     const char *t = i18n(i ? "Público" : "Crítica");
+    gfx_icone((GfxRect){ x, y + 1.0f, 26.0f, 26.0f }, i ? "aj_popcorn" : "aj_feather", GFX_TOK_RGB(NV_C_GLASS_FG), a);
+    x += 36.0f;
     cbTexto(TXT_CB_24B, t, NV_C_GLASS_FG, x, y, a);
     if (media > 0) {
       char s[8];

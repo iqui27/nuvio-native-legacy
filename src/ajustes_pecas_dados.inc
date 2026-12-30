@@ -13641,7 +13641,7 @@ static const struct { short op, em; const char *valor; } VALORES_EM[] = {
   { AJ_RELOGIO_PESO, 380, "Negrito" },
   { AJ_ANIM, 383, "Completas" },
   { AJ_ANIM, 384, "Reduzidas" },
-  { AJ_PAGINA_ESTILO, 385, "Órbita" },
+  { AJ_PAGINA_ESTILO, 385, "Fluxo" },
   { AJ_PAGINA_ESTILO, 386, "Abas" },
   { AJ_PAGINA_ESTILO, 387, "Palco" },
   { AJ_PAGINA_ESTILO, 341, "Vitrine" },
