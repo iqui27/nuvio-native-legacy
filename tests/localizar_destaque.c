@@ -81,8 +81,8 @@ static int estadoPosterTeste(const char *url) {
   assert(!strcmp(url, POSTER_PT));
   return estado;
 }
-int tex_lookahead_pedir(const char *url, float largura) {
-  assert(!strcmp(url, POSTER_PT) && largura > 0);
+int tex_poster_tmdb_pedir(const char *url, float largura) {
+  assert(!strcmp(url, POSTER_PT) && largura == 342.0f);
   aquecimentos++;
   return 1;
 }
@@ -171,7 +171,7 @@ static void testarCartaz(const CatItem *c) {
 int main(int argc, char **argv) {
   optIn = argc > 1 && !strcmp(argv[1], "--poster");
   desc_definir_poster_tmdb(posterLigado, posterprov_tmdb_guardar);
-  posterprov_hook_tmdb(desc_poster_idioma, tex_lookahead_pedir);
+  posterprov_hook_tmdb(desc_poster_idioma, tex_poster_tmdb_pedir);
   static CatItem v[1];
   int antes;
   fakeMetaExterno = 0; fakeSoCinemeta = 0; fakeTmdbElenco = 0;
@@ -189,6 +189,10 @@ int main(int argc, char **argv) {
   strcpy(v[0].poster, "https://a.test/original.jpg");
   cat_definir_tudo(v, 1, NULL, 0);
   pedir();
+  assert(nPedidos == 2);
+  assert(strstr(pedidos[0], "/find/tt0000201?"));
+  assert(strstr(pedidos[1], "/movie/278?"));
+  assert(strstr(pedidos[1], "append_to_response=images&include_image_language=pt"));
   testarCartaz(cat_item(0));
   assert(!strcmp(cat_item(0)->titulo, "Titulo em portugues"));
   assert(!strcmp(cat_item(0)->sinopse, "Sinopse em portugues."));
