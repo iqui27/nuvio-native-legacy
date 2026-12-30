@@ -200,7 +200,13 @@ static void iniciosDensos(void) {
   LegendaDocumento *ext = doc(ini, fim, N, 0, 1, 0);
   for (int modo = AUTOSYNC_QUICK; modo <= AUTOSYNC_THOROUGH; modo++) {
     AutoSyncConfig cfg = autosync_config(modo);
-    AutoSyncResultado r = autosync_comparar(ext, ref, &cfg, NULL, NULL);
+    AutoSyncMapa *mapa = NULL;
+    AutoSyncResultado r = autosync_alinhar(ext, ref, &cfg, NULL, NULL, &mapa);
+    assert(mapa && r.trechos == 1);
+    assert(autosync_mapa_tempo(mapa, 0) == 0);
+    assert(autosync_mapa_tempo(mapa, ini[N / 2]) == ini[N / 2]);
+    assert(autosync_mapa_tempo(mapa, fim[N - 1] + 60) == fim[N - 1] + 60);
+    autosync_mapa_liberar(mapa);
     assert(r.estado == AUTOSYNC_ACCEPTED && r.mantida && r.offsetMs == 0);
     assert(r.casadas == N && r.cobertura == 1 && r.tipo == AUTOSYNC_T_OFFSET);
     casos++;
