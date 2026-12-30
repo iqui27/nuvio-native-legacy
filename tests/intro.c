@@ -265,6 +265,11 @@ static void testarIdentidadeAni(void){
   assert(!strcmp(id,"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"));
   IntroAlvoAni abertura,creditos;
   assert(intro_capturar_aniskip(INTRO_ABERTURA,&abertura));
+  IntroAlvoAni exibido;
+  double inicio,fim;
+  assert(intro_ativo_contrib(20,&inicio,&fim,NULL,NULL,NULL,NULL,&exibido));
+  assert(exibido.inicio==inicio && exibido.fimPulo==fim && !strcmp(exibido.skipId,id));
+  assert(intro_confirmar_aniskip(&exibido));
   assert(abertura.inicio==10 && abertura.fim==100 && !strcmp(abertura.skipId,id));
   assert(intro_confirmar_aniskip(&abertura));
   IntroAlvoAni outro=abertura;
@@ -279,6 +284,8 @@ static void testarIdentidadeAni(void){
   // Um capitulo com os mesmos tempos substitui o OP, mas preserva o ED.
   intro_definir_capitulos(&local,1);
   assert(!intro_confirmar_aniskip(&abertura));
+  assert(intro_ativo_contrib(20,NULL,NULL,NULL,NULL,NULL,NULL,&exibido));
+  assert(!exibido.skipId[0]);
   assert(intro_confirmar_aniskip(&creditos));
   assert(!intro_identidade_aniskip(INTRO_ABERTURA,&mal,&ep,id,subtipo));
   assert(!mal&&!ep&&!*id&&!*subtipo);
@@ -295,6 +302,8 @@ static void testarIdentidadeAni(void){
   assert(!strcmp(vencedor.skipId,"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"));
   assert(!intro_confirmar_aniskip(&abertura));
   assert(intro_confirmar_aniskip(&vencedor));
+  assert(!intro_ativo_contrib(200,NULL,NULL,NULL,NULL,NULL,NULL,&vencedor));
+  assert(!vencedor.skipId[0]);
   // Mesmo UUID em outra reproducao nao renova o consentimento.
   assert(intro_capturar_aniskip(INTRO_CREDITOS,&creditos));
   intro_pedir("mal:494",1,1);

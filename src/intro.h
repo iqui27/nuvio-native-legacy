@@ -120,9 +120,14 @@ typedef struct {
   unsigned geracao;
   long mal;
   int episodio, tipo;
-  double inicio, fim;
+  double inicio, fim, fimPulo;
+  int fimArquivo;
   char skipId[37], subtipo[9];
 } IntroAlvoAni;
+// Como intro_ativo_inicio, com identidade opcional do mesmo trecho.
+// Alvo zerado quando nao ha UUID inequivoco (inclusive capitulos locais).
+int intro_ativo_contrib(double pos,double *inicio,double *fim,int *tipo,int *arquivo,
+                        int *fimArquivo,double *fimMarcador,IntroAlvoAni *alvo);
 int intro_capturar_aniskip(int tipo, IntroAlvoAni *saida);
 int intro_confirmar_aniskip(const IntroAlvoAni *exibido);
 // Duracao real da midia (0 = desconhecida) e se e filme: base da guarda de

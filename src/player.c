@@ -625,6 +625,8 @@ void player_retomar_decidido(const char *imdb) { snprintf(retomarDecidido, sizeo
 static double retomarPergPos = 0.0, retomarPergDur = 0.0;
 static int contribDialogo = 0, contribBotao = 1;
 static IntroContribEnvio contribPend;
+static IntroAlvoAni contribAlvo;
+#define CONTRIB_PRAZO_MS 12000u
 static Uint32 contribDesde = 0;
 static Uint32 capFocoDesde = 0;
 static int capUltSel = -1;
@@ -1440,8 +1442,9 @@ static void contribAoPular(int tipo, double fim, int manual) {
   // quando a pessoa apertou o botao: a API valida a duracao minima do trecho.
   double iniMarcado = 0.0, fimMarcado = 0.0, fimBrutoMarcado = 0.0;
   int tipoMarcado = 0, marcadorArquivo = 0, fimMarcadorArquivo = 0, usarMarcador = 0;
-  if (intro_ativo_inicio(posSeg, &iniMarcado, &fimMarcado, &tipoMarcado,
-                         &marcadorArquivo, &fimMarcadorArquivo, &fimBrutoMarcado) &&
+  IntroAlvoAni alvoAni;
+  if (intro_ativo_contrib(posSeg, &iniMarcado, &fimMarcado, &tipoMarcado,
+                         &marcadorArquivo, &fimMarcadorArquivo, &fimBrutoMarcado, &alvoAni) &&
       tipoMarcado == tipo) {
     ini = iniMarcado;
     fim = fimMarcado;   // 0 e significativo: creditos/previa ate o fim da obra
@@ -1515,10 +1518,29 @@ static void contribAoPular(int tipo, double fim, int manual) {
   // aproximacao documentada quando o pipeline ainda nao respondeu.
   contribPend.durMs = durEnvio > 1.0 ? (int)(durEnvio * 1000.0) : 0;
   if (!intro_contrib_pode(&contribPend)) return;
+  contribAlvo = usarMarcador ? alvoAni : (IntroAlvoAni){0};
   contribDialogo = 1;
   contribBotao = 1;   // a resposta segura e o foco inicial: nao enviar por acidente
   contribDesde = SDL_GetTicks();
 }
+
+// Controle e ponteiro consomem a mesma pergunta uma unica vez. Uma troca
+// de marcador nunca deve transferir a autorizacao ao novo vencedor.
+static void contribResponder(int enviar) {
+  if (!contribDialogo) return;
+  contribDialogo = 0;
+  if (!enviar) return;
+  int ok = -1;
+  if (ajustes_intro_envio() && SDL_GetTicks() - contribDesde <= CONTRIB_PRAZO_MS &&
+      (!contribAlvo.skipId[0] || intro_confirmar_aniskip(&contribAlvo)))
+    ok = intro_contrib_enviar(&contribPend);
+  player_toast_ex(i18n(ok > 0 ? "Marcador na fila de envio" :
+                    ok == 0 ? "Este marcador já está na fila" :
+                    "Não foi possível agora. Tente novamente."), 2600,
+                  ok > 0 ? "aj_send" : ok == 0 ? "aj_info" : "aj_triangle-alert",
+                  ok > 0 ? PLR_TOM_FEITO : ok == 0 ? PLR_TOM_INFO : PLR_TOM_FALHA);
+}
+
 static double retomarSeg;
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK) || defined(NV_NATIVE_SEEK_TEST)
 static int retomadaNaPreparacao;
@@ -8320,15 +8342,7 @@ void player_evento(const SDL_Event *e) {
     if (k == SDLK_LEFT || k == SDLK_UP) { contribBotao = 0; return; }
     if (k == SDLK_RIGHT || k == SDLK_DOWN) { contribBotao = 1; return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) {
-      if (!e->key.repeat && contribBotao == 0) {
-        int ok = intro_contrib_enviar(&contribPend);
-        player_toast_ex(i18n(ok > 0 ? "Marcador na fila de envio" :
-                          ok == 0 ? "Este marcador já está na fila" :
-                          "Não foi possível agora. Tente novamente."), 2600,
-                        ok > 0 ? "aj_send" : ok == 0 ? "aj_info" : "aj_triangle-alert",
-                        ok > 0 ? PLR_TOM_FEITO : ok == 0 ? PLR_TOM_INFO : PLR_TOM_FALHA);
-      }
-      contribDialogo = 0;
+      contribResponder(!e->key.repeat && contribBotao == 0);
       return;
     }
     if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE || k == SDLK_DELETE) {
@@ -9990,7 +10004,7 @@ void player_atualizar(float dt, Uint32 agora) {
     if (!querRebuf && rebufAnim <= 0.005f) rebufMostrouEm = 0;
     erroAnim = passoCurvaAnim(&erroCurva, erroAnim, erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red);
     retomarAnim = passoCurvaAnim(&retomarCurva, retomarAnim, retomarDialogo && !erroFonte && !ehCanal(), 320.0f, 180.0f, dt, red); }
-  if (contribDialogo && SDL_GetTicks() - contribDesde > 12000u) contribDialogo = 0;
+  if (contribDialogo && SDL_GetTicks() - contribDesde > CONTRIB_PRAZO_MS) contribDialogo = 0;
   // Com o painel de pe os controles SAEM de cena. Este ponto ja foi das duas
   // formas: com os controles visiveis o dono achou pior e pediu de volta o
   // comportamento original, com o painel ocupando o rodape sozinho, so que
@@ -11795,15 +11809,7 @@ static void contribPonteiroAcao(int i, int b) {
   (void)b;
   if (!contribDialogo) return;
   contribBotao = i ? 1 : 0;
-  if (contribBotao == 0) {
-    int ok = intro_contrib_enviar(&contribPend);
-    player_toast_ex(i18n(ok > 0 ? "Marcador na fila de envio" :
-                      ok == 0 ? "Este marcador já está na fila" :
-                      "Não foi possível agora. Tente novamente."), 2600,
-                    ok > 0 ? "aj_send" : ok == 0 ? "aj_info" : "aj_triangle-alert",
-                    ok > 0 ? PLR_TOM_FEITO : ok == 0 ? PLR_TOM_INFO : PLR_TOM_FALHA);
-  }
-  contribDialogo = 0;
+  contribResponder(contribBotao == 0);
 }
 static void corpoContrib(GfxRect r, float a, void *u) {
   float x = r.x + PERGUNTA_W1WJJ_PAD,
