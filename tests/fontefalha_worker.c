@@ -102,6 +102,8 @@ AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
 int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
   (void)id; (void)direto; (void)debrid; (void)p2p; return 1;
 }
+#ifndef NV_TEST_SONDA_FONTES
+int ajustes_fonte_prioridade(void) { return prioridadeTeste; }
 int ajustes_audio_externo(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
 int ajustes_fonte_ocultar(int regra) { return regra == 0 && ocultarDvTeste; }
@@ -109,10 +111,10 @@ int audioext_serie_procura(const char *alvo, AudioExtIdent *id) { (void)alvo; (v
 void audioext_serie_achou(const char *url, const char *cab, const char *nome) {
   (void)url; (void)cab; (void)nome; assert(!"external audio disabled");
 }
+#endif
 int ajustes_fonte_escopo(void) { return 0; }
 int ajustes_fonte_regex_modo(void) { return 0; }
 int ajustes_fonte_usar_outros(void) { return 0; }
-int ajustes_fonte_prioridade(void) { return prioridadeTeste; }
 int ajustes_fonte_hdr(void) { return 1; }
 int ajustes_fonte_manual(void) { return manualTeste; }
 static int idiomaAudioTeste;

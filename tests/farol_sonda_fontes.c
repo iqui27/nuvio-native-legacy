@@ -7,14 +7,19 @@
 //            enquanto stream_lista_acrescentar realoca (TSan).
 #include <assert.h>
 #include <stdlib.h>
-static int manualTeste;
 static void (*ganchoPontuacao)(void);
 static void tituloAddon(const void *s, char *d, unsigned n) { (void)s; (void)d; (void)n; abort(); }
 #define main teste_worker_original
-#include "farol_sonda_fontes_inc.h"
+#define NV_TEST_SONDA_FONTES
+#include "fontefalha_worker.c"
+#undef NV_TEST_SONDA_FONTES
 #undef main
 #include "farolanel.h"
 
+int ajustes_fonte_prioridade(void) {
+  if (ganchoPontuacao) ganchoPontuacao();
+  return prioridadeTeste;
+}
 int ajustes_audio_externo(void) { return 0; }
 int ajustes_dts_desligado(void) { return 0; }
 int ajustes_fonte_ocultar(int regra) { (void)regra; return 0; }
