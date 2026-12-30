@@ -184,6 +184,17 @@ class Painel(TestCase):
                                        for r in grupo],
                                       [("base", "forcada", "inteira"), ("nova", "inteira", outra)])
 
+    def test_integrada_68a9(self):
+        self.conferir_manifesto(painel.ROOT / "ibm-integrada-68a9",
+                                "e4342037709b771743bfbfa128450256214c529c1df3e5af0773e928ceaae9be")
+        antes = painel.ler("ibm-integracao/execucoes-integracao.csv")
+        depois = painel.ler("ibm-integrada-68a9/execucoes-68a9eaf00.csv")
+        self.assertEqual(Counter(r["revisao"] for r in depois), {"68a9eaf00": 126, "4dfdf63fb": 1})
+        for grupo in (antes, depois):
+            for r in grupo:
+                del r["revisao"]
+        self.assertEqual(antes, depois)
+
     def test_repeticao_da_retomada(self):
         laboratorio = painel.ROOT.parents[2] / "tools/play-lab/retomada-qualidade/resultados.csv"
         self.assertEqual((painel.ROOT / "ibm-continuar/retomada.csv").read_bytes(),

@@ -552,6 +552,8 @@ Na [repetição após integrar o cartão](play-21-aparelhos/ibm-continuar/RELATO
 
 Duas receitas pedem atenção. `home_relogio` não compilou ao extrair uma função sem suas dependências. `farol_retomada` só fechou a ligação com descarte de seções não usadas. Nessa configuração, conferiu 79 requisições com ASan e UBSan. Os dois roteiros já eram os mesmos antes da integração do cartão.
 
+A [repetição integral da matriz](play-21-aparelhos/ibm-integrada-68a9/validacao-68a9eaf00.md) passou nas 127 execuções, com as mesmas contagens das 127 anteriores. Foram 62 normais, 62 com ASan e UBSan e três com TSan. Dessas, 126 rodaram em `68a9eaf00`, com o mesmo produto de K. A ficha normal compartilhou a execução da própria K. As contagens não incluem as correções posteriores de gesto e observação de quadro.
+
 ### Como repetir os cálculos
 
 Na raiz da integração, o [roteiro de conferência](../../tools/play-lab/conferir-medicoes.sh) roda com Bash e Python 3.10 ou mais recente. Lê as séries salvas, recalcula os pares e verifica o painel local. Não precisa de SDK, rede, compilador ou aparelhos. Para ver também as tabelas intermediárias, prefixe o comando com `DETALHAR=1`.
