@@ -61,6 +61,8 @@ int  video_retomada_inicial_estado(void);
 // before Start. Same estado (0 waiting, 1 applied, -1 the seek after ready).
 int  video_tocar_retomada(const char *url, double segundos, double pct);
 int  video_retomada_inicial_estado(void);
+// O alvo da abertura ainda pode estar em Ready. Start não confirma imagem.
+int  video_tpk_retomada_aguarda_start(void);
 #endif
 #ifdef NV_WEBOS
 // webOS: exact seconds are sent in the load as transmission.playTime.start

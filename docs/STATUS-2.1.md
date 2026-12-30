@@ -336,6 +336,7 @@ O Workspace ficou sem cota (`out_of_quota`) e as quatro sessões auxiliares dest
 ### Validação física/visual pendente
 
 - Capturas externas 1920×1080 e revisão visual para #1305, #1336, #1338, #1316, #1337, #1306 e qualquer PR visual da outra conta.
+- **Samsung Tizen nativo, abertura do vídeo em 30/12/2026.** `codex/21-tpk-prazo-primeiro-quadro`, código `907ba0768` sobre `9d62925c3`. A posição salva só pode liberar a retomada depois de Start da abertura atual. O prazo de 3 s conserva o instante real. Nos perfis TPK e TPK40 passaram 54 verificações por perfil, o host simulado e a compilação dos quatro objetos ARMv7. Faltam o vínculo completo, o pacote e a validação da imagem em aparelho.
 - Samsung Tizen física: #1305, #1306, #1316, #1334/#1436 (fallback), #1337, #1284, #1378, #751/#1456 (glifos árabes ASS), #1403/#1460 (HEVC remuxado) e #1428/#1461 (despedida/segundo plano).
 - **Android TV, espera pelo primeiro quadro em 30/12/2026.** `codex/21-android-prazo-sem-quadro`, código `133bd9dd3` sobre `9d62925c3`. O início guarda o contador de 32 bits sem alterar o bit baixo. O primeiro quadro ainda libera a imagem de imediato. O limite de 3 s vale para o caso sem quadro. Passaram os testes JNI com o evento de pausa do Kotlin e o vínculo de `libmain.so` para ARM64 e ARMv7. Falta conferir a abertura, a pausa e a troca de título no aparelho.
 - Android TV física: #1288 (teclado/ciclo de alfabetos; host passou, falta aparelho) e #1457 (seek para trás/VOD parado).

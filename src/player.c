@@ -12390,14 +12390,22 @@ void player_desenhar(Uint32 agora) {
   // NV_PLR_TPK_FURO_PRAZO_MS de `tocando`, como antes. A janela que cresce do
   // guia ja vem com video tocando e fica de fora.
 #define NV_PLR_TPK_FURO_PRAZO_MS 3000u
-  { static int vista; static Uint32 tocandoEm;
-    if (!furar) { vista = 0; tocandoEm = 0; }
+  { static int vista, iniciou; static Uint32 tocandoEm;
+    // A barra já mostra o ponto salvo em Ready, inclusive após o ack do
+    // seek. Descartar também a imagem/prazo vistos no título anterior.
+    if (furar && !janAtiva && video_tpk_retomada_aguarda_start()) furar = 0;
+    if (!furar) { vista = 0; iniciou = 0; }
     else if (!vista && !janAtiva) {
-      if (video_tocando() && !tocandoEm) tocandoEm = SDL_GetTicks() | 1;
-      if (video_pos() >= 0.25 ||
-          (tocandoEm && SDL_GetTicks() - tocandoEm >= NV_PLR_TPK_FURO_PRAZO_MS)) {
+      // Zero também é um instante válido. Forçar o bit baixo em um tick par
+      // põe o começo no futuro e a subtração sem sinal vence o prazo na hora.
+      Uint32 instante = SDL_GetTicks();
+      if (!iniciou && video_tocando()) { tocandoEm = instante; iniciou = 1; }
+      Uint32 decorrido = iniciou ? instante - tocandoEm : 0u;
+      double posicao = video_pos();
+      if (posicao >= 0.25 || decorrido >= NV_PLR_TPK_FURO_PRAZO_MS) {
         vista = 1;
-        printf("[player] tpk: furo aberto (posicao %.2fs)\n", video_pos());
+        printf("[player] tpk: furo aberto (posicao %.2fs) motivo=%s tocando_visto=%d decorrido_ms=%u\n",
+               posicao, posicao >= 0.25 ? "posicao" : "prazo", iniciou, (unsigned)decorrido);
         fflush(stdout);
       } else furar = 0;
     } }

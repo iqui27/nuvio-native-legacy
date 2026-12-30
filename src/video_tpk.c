@@ -79,20 +79,26 @@ static Uint32 hostAberturaEm;
 // na reabertura nova apagava a capa e a busca dela antes do primeiro
 // bombeamento.
 static atomic_uint hostSessao;
+// Somente a abertura com X-Nuvio-Start. O alvo já aparece na barra em
+// Ready, antes mesmo do seek. O primeiro EV_TOCANDO libera a regra visual
+// de sempre, mesmo se a pausa chegar antes do próximo desenho.
+static atomic_uint inicioAguardaStart;
 // EOF da sessao encerrada segurado ate a confirmacao do hAbrir (0/1).
 static atomic_int fimSessaoVelha;
 static void hostInvalidar(void) {
   pthread_mutex_lock(&hostTrava); hostGer = hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
+  atomic_store(&inicioAguardaStart, 0);
   hostAberturaEm = 0;
 }
 // A abertura com geracao; hostAbrir (abaixo) poe o ponto da volta (#781).
-static void hostAbrirGer(const char *url, const char *cab) {
+static void hostAbrirGer(const char *url, const char *cab, int inicioNoPonto) {
   unsigned ger = atomic_fetch_add(&hostProx, 1) + 1;
   if (!ger) ger = atomic_fetch_add(&hostProx, 1) + 1;
   hostAberturaEm = SDL_GetTicks();
   if (!hostAberturaEm) hostAberturaEm = 1;
   pthread_mutex_lock(&hostTrava); hostGer = ger; hostErroGer = 0; pthread_mutex_unlock(&hostTrava);
   atomic_store(&hostSessao, 0);
+  atomic_store(&inicioAguardaStart, inicioNoPonto ? ger : 0);
   if (hAbrirGer) hAbrirGer(url, cab, ger); else hAbrir(url, cab);
   atomic_store(&hostSessao, ger);
 }
@@ -844,7 +850,7 @@ static void hostAbrir(const char *url, const char *cab) {
                queimado() ? "TorBox's burned stream" : mf.ativo ? "through the local fix" : "the source");
         fflush(stdout);
         snprintf(c, sizeof c, "%s%sX-Nuvio-Start: %d", cab ? cab : "", cab && *cab ? "\n" : "", ms);
-        hostAbrirGer(url, c);
+        hostAbrirGer(url, c, 1);
         return;
       }
       ini.estado = -1;
@@ -852,14 +858,14 @@ static void hostAbrir(const char *url, const char *cab) {
              cv.ativo ? "converted DTS/TrueHD stream" : ini.seg <= 1.0 && ini.pct > 0 ? "a percent, the file's length not known yet" : "no point");
       fflush(stdout);
     }
-    hostAbrirGer(url, cab);
+    hostAbrirGer(url, cab, 0);
     return;
   }
   ms = hostPontoMs();
   retHost = 1;
   atomic_store(&retHostFim, 0); atomic_store(&retHostMs, -1);
   snprintf(c, sizeof c, "%s%sX-Nuvio-Resume: %d,%d", cab ? cab : "", cab && *cab ? "\n" : "", ms, !retQuerTocar);
-  hostAbrirGer(url, c);
+  hostAbrirGer(url, c, 0);
 }
 
 static void abrirHost(const char *url, const char *cab) {
@@ -894,6 +900,7 @@ static void abrirHost(const char *url, const char *cab) {
 
 __attribute__((visibility("default")))
 void nv_tpk_video_evento(int tipo, int a, int b) {
+  unsigned gerStart = (tipo == EV_TOCANDO || tipo == EV_INICIO) ? atomic_load(&inicioAguardaStart) : 0;
   if (!ativo) return; // evento tardio depois de sair
   // Suspensa: o player desta sessao foi parado pelo host; o que chegar (ate o
   // erro -3 de um Dispose recusado) e dele. A reabertura tenta o Dispose de novo.
@@ -901,6 +908,20 @@ void nv_tpk_video_evento(int tipo, int a, int b) {
     printf("[fundo] host event %d (%d, %d) ignored: session %s\n", tipo, a, b, suspenso ? "suspended" : "given up");
     fflush(stdout);
     return;
+  }
+  if (gerStart) {
+    // Antes do Ready é da abertura anterior. Aceitá-lo também faria
+    // iniBombear pedir o seek de reserva enquanto o host ainda prepara.
+    if (!pronto) return;
+    // O host atual carimba a abertura no terceiro campo. O evento sem o
+    // carimbo é o caminho legado; com carimbo de outra abertura, nem a
+    // resposta nem o Start podem mexer nesta retomada.
+    if (hAbrirGer && b && (unsigned)b != gerStart) return;
+    // Com geração, o Start da abertura atual sempre vem depois da resposta
+    // ao ponto — mesmo quando o seek falha. Antes dela, o evento sem carimbo
+    // é da sessão anterior, ainda que chegue depois do Ready novo. Sem
+    // hAbrirGer, o host legado pode responder só Ready e Start.
+    if (tipo == EV_TOCANDO && hAbrirGer && !atomic_load(&iniHostFim)) return;
   }
   if ((tipo == EV_TOCANDO && !tocando) || tipo == EV_PAUSADO ||
       (tipo == EV_BUFFER && bufferando != (a < 100)))
@@ -973,7 +994,11 @@ void nv_tpk_video_evento(int tipo, int a, int b) {
       break;
     case EV_CONSULTA_LENTA: atomic_store(&consultaLentaEm, SDL_GetTicks() | 1u); break;
     case EV_PRONTO:  durMs = a; pronto = 1; break;
-    case EV_TOCANDO: tocando = 1; bufferando = 0; atomic_store(&pausaAck, 0); break;
+    case EV_TOCANDO:
+      tocando = 1; bufferando = 0; atomic_store(&pausaAck, 0);
+      // Um callback atravessando outra abertura não libera a geração nova.
+      if (gerStart) atomic_compare_exchange_strong(&inicioAguardaStart, &gerStart, 0);
+      break;
     case EV_PAUSADO: tocando = 0; atomic_store(&pausaAck, a == 1); break;
     case EV_INICIO:   // the open at the saved point: where the host seeked before Start (-1 none)
       atomic_store(&iniHostMs, a); atomic_store(&iniHostFim, 1);
@@ -1609,6 +1634,7 @@ int video_tocar_retomada(const char *u, double segundos, double pct) {
   return video_tocar(u);
 }
 int video_retomada_inicial_estado(void) { return ini.estado; }
+int video_tpk_retomada_aguarda_start(void) { return atomic_load(&inicioAguardaStart) != 0; }
 // Every frame: the host's answer to the open at the point.
 static void iniBombear(void) {
   if (!ini.enviado || ini.estado != 0) return;

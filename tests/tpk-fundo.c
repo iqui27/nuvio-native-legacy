@@ -24,6 +24,7 @@
 #include <string.h>
 #include <math.h>
 #include "video.h"
+#include "tpk_ling_stub.h"
 int video_tocar_retomada(const char *, double, double);
 int video_retomada_inicial_estado(void);
 #include <SDL2/SDL.h>
@@ -51,6 +52,8 @@ void mkvass_aceitar_imagem(int sim) { (void)sim; }
 void nv_tpk_video_registrar(void (*)(const char *, const char *), void (*)(void), void (*)(int),
                             void (*)(int), void (*)(int), void (*)(int, int, int, int), int (*)(void));
 void nv_tpk_video_registrar_faixas(void (*)(int, int));
+void nv_tpk_video_registrar_geracao(void (*)(const char *, const char *, unsigned));
+void nv_tpk_video_registrar_pos_lida(int (*)(void));
 void nv_tpk_video_registrar_busca_geracao(void (*)(int, unsigned));
 void nv_tpk_video_faixa(int tipo, int idx, const char *lingua);
 void nv_tpk_video_faixas_fim(int selAudio, int selLeg);
@@ -73,11 +76,29 @@ int video_taxa_efetiva(void) { return 100; }   // video_modo.c (fora do teste)
 static int nAbrir, nPausar, ultPausa = -1, nBuscar, nExata, ultExata = -1, nMudo, ultMudo = -1, ultAudio = -1, ultLeg = -1;
 static char ultUrl[512], ultCab[2048];
 static int fakePosMs;
+static int tocandoDaSessaoAnterior, inicioSincrono;
+static unsigned gerAbertura;
 static void hAbrir(const char *u, const char *c) {
+  if (tocandoDaSessaoAnterior) {
+    tocandoDaSessaoAnterior = 0;
+    nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  }
+  if (inicioSincrono) {
+    nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+    if (inicioSincrono > 0) {
+      fakePosMs = inicioSincrono;
+      nv_tpk_video_evento(EV_INICIO, fakePosMs, (int)gerAbertura);
+    }
+    nv_tpk_video_evento(EV_TOCANDO, 0, (int)gerAbertura);
+    inicioSincrono = 0;
+  }
   nAbrir++;
   snprintf(ultUrl, sizeof ultUrl, "%s", u ? u : "");
   snprintf(ultCab, sizeof ultCab, "%s", c ? c : "");
 }
+static void hAbrirGer(const char *u, const char *c, unsigned ger) { gerAbertura = ger; hAbrir(u, c); }
+static int posLidaMs, leituras;
+static int hPosLida(void) { leituras++; return posLidaMs; }
 static void hSem(void) {}
 static void hPausar(int p) { nPausar++; ultPausa = p; }
 static void hBuscar(int ms) { nBuscar++; (void)ms; }
@@ -104,6 +125,14 @@ static void ok(const char *nome, int cond) {
   if (!cond) falhas++;
 }
 static void bombearPor(int ms) { int t; for (t = 0; t < ms; t += 20) { video_bombear(); SDL_Delay(20); } }
+
+// VOD em tela cheia com fonte entregue, sem janela do guia. O vídeo pode
+// estar pronto para consultar a duração e ainda não ter recebido Start.
+static int planoAberto(void) {
+  int furar = video_pronto(), janAtiva = 0;
+#include "furo.inc"
+  return furar;
+}
 
 // A VOD title playing at `posMs`, 2 audio + 2 subtitle tracks, audio 1 and
 // subtitle 0 chosen by the person.
@@ -189,6 +218,7 @@ int main(void) {
   ok("host at the point: audio choice restored", ultAudio == 1);
   ok("host at the point: subtitle choice restored", ultLeg == 0);
   ok("host at the point: pause confirmed", video_pausa_confirmada());
+  ok("return: already paused picture remains visible", planoAberto());
   ok("host at the point: no give-up", video_tpk_retomada_evento() == 0);
   video_parar();
 
@@ -373,13 +403,18 @@ int main(void) {
   ok("saved point: goes with the first open", nAbrir == 1 && strstr(ultCab, "X-Nuvio-Start: 600000") != NULL);
   ok("saved point: not the background reopen's header", strstr(ultCab, "X-Nuvio-Resume") == NULL);
   ok("saved point: waiting for the host", video_retomada_inicial_estado() == 0);
+  ok("saved point: no plane until Ready", !planoAberto());
   nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
   video_bombear();
   ok("saved point: the bar shows the point while the host seeks", fabs(video_pos() - 600.0) < 0.001);
   ok("saved point: still waiting while the host seeks in Ready", video_retomada_inicial_estado() == 0);
+  ok("legacy: the 600 s target in Ready does not expose the plane", !planoAberto());
   nv_tpk_video_evento(EV_INICIO, 600000, 0);
   fakePosMs = 600000;
+  video_bombear();
+  ok("legacy: the seek ack is still before Start", video_retomada_inicial_estado() == 1 && !planoAberto());
   nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  ok("legacy: no additional wait after Start", planoAberto());
   video_bombear();
   ok("saved point: applied by the host", video_retomada_inicial_estado() == 1);
   ok("saved point: no seek from here", nBuscar == 0 && nExata == 0);
@@ -387,10 +422,16 @@ int main(void) {
   // The host could not seek: the app seeks after ready (player.c).
   zerarHost();
   video_tocar_retomada("http://x/serie2.mkv", 300.0, 0.0);
+  fakePosMs = 0;
   nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
   nv_tpk_video_evento(EV_INICIO, -1, 0);
   video_bombear();
   ok("saved point refused by the host: the app seeks after ready", video_retomada_inicial_estado() == -1);
+  ok("refusal: no previous picture inherited", !planoAberto());
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  ok("refusal: Start alone does not qualify as a picture", !planoAberto());
+  fakePosMs = 250;
+  ok("refusal: same threshold after Start", planoAberto());
   // Playing with no answer (a host without the header): the app seeks.
   zerarHost();
   video_tocar_retomada("http://x/serie3.mkv", 300.0, 0.0);
@@ -417,6 +458,77 @@ int main(void) {
   zerarHost();
   video_tocar("http://x/serie6.mkv");
   ok("a later plain open: no point", strstr(ultCab, "X-Nuvio-Start") == NULL);
+
+  // Um host antigo pode responder dentro da chamada, sem EV_INICIO.
+  zerarHost();
+  video_definir_reconexao(1);
+  inicioSincrono = -1;
+  fakePosMs = 300000;
+  video_tocar_retomada("http://x/legado-seg.mp4", 300.0, 0.0);
+  video_bombear();
+  ok("legacy synchronous Start releases the plane without an acknowledgement",
+     video_retomada_inicial_estado() == -1 && planoAberto());
+
+  // Um Start da sessão anterior pode cruzar a troca de título. Nem o
+  // ponto salvo nem a última posição lida identificam a nova sessão.
+  nv_tpk_video_registrar_geracao(hAbrirGer);
+  nv_tpk_video_registrar_pos_lida(hPosLida);
+  zerarHost();
+  video_definir_reconexao(1);
+  tocandoDaSessaoAnterior = 1;
+  posLidaMs = 300000;
+  video_tocar_retomada("http://x/troca-seg.mp4", 2730.0, 0.0);
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  video_bombear();
+  ok("old Start cannot reveal the saved position in seconds", !planoAberto());
+  ok("old Start cannot request a fallback seek",
+     !video_tocando() && video_retomada_inicial_estado() == 0);
+
+  // Esse mesmo Start atrasado pode chegar depois do Ready da abertura nova.
+  // Na implementação com geração o Start legítimo sempre vem depois do
+  // EV_INICIO; antes disso ele pertence à sessão anterior, mesmo com a troca
+  // de título já confirmada no host.
+  zerarHost();
+  video_definir_reconexao(1);
+  video_tocar_retomada("http://x/troca-tarde.mp4", 2730.0, 0.0);
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  video_bombear();
+  ok("late old Start before the acknowledgement stays hidden",
+     !video_tocando() && video_retomada_inicial_estado() == 0 && !planoAberto());
+  fakePosMs = 2730000;
+  nv_tpk_video_evento(EV_INICIO, 2730000, 0);
+  nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+  video_bombear();
+  ok("current Start after the acknowledgement opens the point",
+     video_retomada_inicial_estado() == 1 && planoAberto() && video_pos() == 2730.0);
+
+  // Com a geração no evento não há janela de ordem: um Start de outra
+  // abertura é descartado mesmo depois do Ready da atual.
+  zerarHost();
+  video_definir_reconexao(1);
+  video_tocar_retomada("http://x/troca-geracao.mp4", 2730.0, 0.0);
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  nv_tpk_video_evento(EV_INICIO, 2730000, (int)gerAbertura);
+  nv_tpk_video_evento(EV_TOCANDO, 0, (int)(gerAbertura + 1));
+  video_bombear();
+  ok("Start from another generation stays hidden after the acknowledgement",
+     !video_tocando() && video_tpk_retomada_aguarda_start() && !planoAberto());
+  fakePosMs = 2730000;
+  nv_tpk_video_evento(EV_TOCANDO, 0, (int)gerAbertura);
+  video_bombear();
+  ok("Start from the current generation opens the point",
+     video_retomada_inicial_estado() == 1 && planoAberto() && video_pos() == 2730.0);
+  zerarHost();
+  video_definir_reconexao(1);
+  inicioSincrono = 432250;
+  posLidaMs = 432250;
+  video_tocar_retomada("http://x/rapido-seg.mp4", 432.25, 0.0);
+  video_bombear();
+  ok("synchronous acknowledgement and Start release the current saved point",
+     video_retomada_inicial_estado() == 1 && planoAberto() && video_pos() == 432.25);
+  nv_tpk_video_registrar_pos_lida(NULL);
+  nv_tpk_video_registrar_geracao(NULL);
 
   printf("tpk-fundo: %s\n", falhas ? "FALHOU" : "ok");
   return falhas ? 1 : 0;

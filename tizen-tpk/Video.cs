@@ -144,6 +144,7 @@ namespace NuvioTpk
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void FnEscolher(int tipo, int idx);
 
         const int EV_PRONTO = 1, EV_TOCANDO = 2, EV_PAUSADO = 3, EV_FIM = 4, EV_ERRO = 5, EV_TAMANHO = 6, EV_BUFFER = 7, EV_VELOCIDADE = 8, EV_PRESO = 9, EV_CONSULTA_LENTA = 10, EV_BUSCOU = 11, EV_BUSCA_FALHOU = 12, EV_RETOMADA = 14, EV_INICIO = 15;   // 13 = fps/bitrate (StreamInfo)
+        // No EV_INICIO e no primeiro EV_TOCANDO da abertura, b e a geracao recebida no Abrir; os demais eventos usam 0.
 
         readonly Func<Display> fazDisplay;
         readonly Action<Action> principal;
@@ -891,7 +892,7 @@ namespace NuvioTpk
                     Log("[video] start at the saved point: seek to " + iniMs + " ms before Start " + (pousou >= 0 ? "ok" : "failed") +
                         " in " + MsDesde(t1) + " ms (open to here " + MsDesde(retT0) + " ms)");
                     if (pousou >= 0) lock (trocaTrava) { if (minha == sessao && player == p) posMs = pousou; }
-                    NvVid.Evento(EV_INICIO, pousou, 0);
+                    NvVid.Evento(EV_INICIO, pousou, (int)geracao);
                 }
                 if (retAtivo && retMs > 0)
                 {
@@ -911,7 +912,7 @@ namespace NuvioTpk
 #endif
                     windowMetrics.Invalidate();
                     AplicaVolume(p, "start");
-                    NvVid.Evento(EV_TOCANDO, 0, 0);
+                    NvVid.Evento(EV_TOCANDO, 0, (int)geracao);
                 }
                 if (retAtivo)
                 {
