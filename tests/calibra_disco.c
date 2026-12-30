@@ -124,6 +124,21 @@ static void casoPersistencia(const char *dir) {
   persistente = 1;
 }
 
+// Nenhuma pasta aceita escrita: main.c aponta os ajustes para a pasta da arte.
+static void casoSemPasta(const char *dir) {
+  char arte[1200];
+  snprintf(arte, sizeof arte, "%s/arte", dir);
+  assert(!mkdir(arte, 0755) && !dados_dir()[0]);
+  persistente = 0;
+  ajustes_dir(arte);
+  assert(ajustes_calibra_gravar(1, 2));
+  checar(1, 2);
+  // Com a pasta de dados noutro lugar, a recusa de antes continua.
+  persistente = 1;
+  assert(!ajustes_calibra_gravar(3, 0));
+  checar(1, 2);
+}
+
 static void sinal(int fd) { assert(write(fd, "x", 1) == 1); }
 static void espera(int fd) { char c; assert(read(fd, &c, 1) == 1); }
 static void filhoOk(pid_t pid) {
@@ -198,6 +213,7 @@ static int caso(const char *nome, const char *dir) {
   if (!strcmp(nome, "nova")) casoDiario(dir, 0);
   else if (!strcmp(nome, "diario")) casoDiario(dir, 1);
   else if (!strcmp(nome, "persistencia")) casoPersistencia(dir);
+  else if (!strcmp(nome, "sempasta")) casoSemPasta(dir);
   else if (!strcmp(nome, "trava")) casoTrava(dir);
   else if (!strcmp(nome, "corrida")) casoCorrida(dir);
   else return 2;

@@ -7711,14 +7711,17 @@ static int calibraGravarTrancado(void *contexto) {
 int ajustes_calibra_gravar(int luz, int texto) {
   int vv[AJ_N];
   calLuz = calTexto = -1;
-  if (!dirAjustes[0] || strcmp(dirAjustes, dados_dir())) return 0;
+  // Sem pasta gravavel, ajustes_dir aponta para a pasta do aplicativo e
+  // dados_dir fica vazio: nao ha lote, e a escolha vale so nesta sessao.
+  int soSessao = !dados_persistente();
+  int pasta = dirAjustes[0] && !strcmp(dirAjustes, dados_dir());
+  if (!pasta && !soSessao) return 0;
   vetorParaTV(vv);
   vv[AJ_LUZ_FUNDO] = nivel4(luz, 2);
   vv[AJ_TEXTO_BRILHO] = nivel4(texto, 1);
-  int gravou = dados_lote_executar(calibraGravarTrancado, vv);
+  int gravou = pasta && dados_lote_executar(calibraGravarTrancado, vv);
   // Tizen Web sem IDBFS: nada sobrevive ao fechar, e tentar de novo nao muda
   // isso. A escolha vale nesta sessao, como nas outras linhas de Ajustes.
-  int soSessao = !dados_persistente();
   if (!gravou && !soSessao) return 0;
   if (soSessao) printf("[calibra] sem armazenamento persistente, a escolha vale so nesta sessao\n");
   valor[AJ_LUZ_FUNDO] = vv[AJ_LUZ_FUNDO];

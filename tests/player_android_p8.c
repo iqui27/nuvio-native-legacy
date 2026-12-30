@@ -9,6 +9,8 @@
 #include "progresso.h"
 #include "linguas.h"
 #include "dados.h"
+#include "partes.h"
+#include "sessao.h"
 #include "ajustes.h"
 #include <stdlib.h>
 #include <assert.h>
@@ -382,6 +384,43 @@ int main(void) {
     duracao = 7200.0; fonteAbrir();
     assert(inicio == 900.0);
     player_encerrar(); retomadaAutomaticaSalva(0); }
+  // O ponto vale em segundos: 1000 de 2500 passa da fracao de 2600 em 7200.
+  // O arquivo aberto pela lista tambem nao guarda um ponto abaixo dele.
+  { ProgRegistro r; PartesPonto pt;
+    const char *id = "corte-fracao";
+    assert(prog_gravar_local(id, 0, 0, 2600, 7200, -1));
+    retomadaCwDecidida(id);
+    duracao = 2500.0;
+    abrir(id, "movie", 36, 0, 0); fonteAbrir();
+    partes_arquivo_definir(id, 0, 77, 3);
+    pronto = 1; ack = -1; posicao = 0.0; firmar();
+    assert(tocando);
+    posicao = 1000.0;
+    assistir2s();
+    assert(player_posicao_seg() > 1000.0);
+    assert(player_guarda_arquivo() && !player_recomeco_ativo());
+    player_encerrar();
+    assert(prog_por_chave(id, &r) && r.posSeg == 2600.0);
+    assert(!partes_ponto_pegar(id, sessao_usuario(), perfis_ativo(), &pt));
+    // A fonte longa assume a posicao da curta. Passou do ponto, grava os dois.
+    retomadaCwDecidida(id);
+    abrir(id, "movie", 36, 0, 0); fonteAbrir();
+    partes_arquivo_definir(id, 0, 77, 3);
+    pronto = 1; ack = -1; posicao = 0.0; firmar();
+    player_definir_retomada_fonte(1000.0);
+    player_voltar_a_esperar();
+    duracao = 7200.0; fonteAbrir();
+    pronto = 1; ack = 1; firmar();
+    posicao = 2590.0;
+    assistir2s();
+    assert(player_guarda_arquivo());
+    posicao = 2700.0;
+    assistir2s();
+    assert(!player_guarda_arquivo());
+    player_encerrar();
+    assert(prog_por_chave(id, &r) && r.posSeg > 2700.0 && r.posSeg < 2800.0);
+    assert(partes_ponto_pegar(id, sessao_usuario(), perfis_ativo(), &pt) && pt.pos > 2700.0);
+    partes_arquivo_limpar(); retomadaAutomaticaSalva(0); }
   puts("ok corte menor conserva o ponto salvo");
   // Somente percentual. O piso de dois minutos e avaliado por fonte.
   { int n = buscas;

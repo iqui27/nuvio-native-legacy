@@ -2722,6 +2722,17 @@ static int recomecoSegura(double pos, double dur) {
   if (!recomeco.ativo || sessaoRewatch || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
   serie = !strcmp(c->tipo, "series");
   if ((serie ? epT : 0) != recomeco.t || (serie ? epE : 0) != recomeco.e) return 0;
+  // FONTE CURTA: o ponto passou do fim dela, e a mesma fracao chega muito
+  // antes. Aqui valem os segundos, tambem na fonte que assumir a posicao.
+  if (pontoRecusado) {
+    double alvo = recomeco.pos > 0.0 ? recomeco.pos : retomarSeg;
+    if (pos <= alvo) return 1;
+    printf("[player] fonte curta: passou do ponto salvo (%.0f s), a posicao real vale\n", alvo);
+    fflush(stdout);
+    pontoRecusado = 0;
+    if (!recomecoPedido) recomeco.ativo = 0;
+    return 0;
+  }
   // Fracao contra fracao: a duracao do arquivo novo pode diferir da gravada.
   // O ponto so do catalogo (sem segundos) so compara com a duracao REAL.
   if (dur > 1.0 && (recomeco.dur > 1.0 || duracaoReal) && recomeco.frac > 0.0 && pos / dur > recomeco.frac) {
@@ -2814,7 +2825,7 @@ static int recomecoRewatchPct(void) {
 static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   const CatItem *c;
   int serie;
-  if (!recomecoPedido) return 0;
+  if (!recomecoPedido && !pontoRecusado) return 0;
   if (sessaoRewatch) {
     int rp = recomecoRewatchPct();
     return rp > 0 && (!temPos || !(vd > 1.0) || (int)(vp * 100.0 / vd) < rp);
@@ -2826,14 +2837,17 @@ static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   serie = !strcmp(c->tipo, "series");
   return (serie ? epT : 0) == recomeco.t && (serie ? epE : 0) == recomeco.e;
 }
-int player_recomeco_ativo(void) {
+// O checkpoint do ponto do arquivo (app.c) tambem espera na fonte curta: um
+// ponto baixo ali faria o Retomar abrir este arquivo abaixo do ponto salvo.
+int player_guarda_arquivo(void) {
   int temPos;
   double vp = posSeg, vd = duracaoSeg;
-  if ((!aberto && !mini) || !recomecoPedido) return 0;
+  if (!aberto && !mini) return 0;
   temPos = comVideo && duracaoReal && isfinite(posSeg) && posSeg >= 1.0f && duracaoSeg > 1.0f;
   if (temPos) partesVirt(&vp, &vd, NULL);
   return recomecoGuardaArquivo(vp, vd, temPos);
 }
+int player_recomeco_ativo(void) { return recomecoPedido && player_guarda_arquivo(); }
 // START OVER QUE MANTEVE O PONTO DO ARQUIVO (app.c, tocarParteGuardada: o
 // guarda armado, a escolha normal abriu OUTRA fonte) : enquanto o guarda vale,
 // o ponto do arquivo fica para o Retomar. Passou do ponto antigo (ou concluiu),

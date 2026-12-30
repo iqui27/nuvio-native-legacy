@@ -53,7 +53,7 @@ rodar() {
 }
 export NUVIO_TV_MODEL=LCD
 falhas=0
-for caso in nova diario persistencia trava corrida; do
+for caso in nova diario persistencia sempasta trava corrida; do
   export NUVIO_DADOS="$d/dados-$caso"
   mkdir "$NUVIO_DADOS"
   if "$d/calibra" "$caso" > "$d/saida" 2>&1; then

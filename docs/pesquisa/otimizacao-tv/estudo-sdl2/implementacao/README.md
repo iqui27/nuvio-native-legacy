@@ -15,10 +15,10 @@ As capturas e os pacotes ficam fora do repositório, porque os pacotes são assi
 
 - Shaders: as curvas `smoothstep` têm limites crescentes, como o GLES2 exige, e os arcos usam precisão alta.
 - Home na TV Android: a luz da arte aparece, e o texto do botão em foco mantém contraste.
-- Player: o ponto salvo sobrevive a uma fonte mais curta, inclusive se a pessoa sair cedo ou a fonte cair.
+- Player: o ponto salvo sobrevive a uma fonte mais curta, inclusive se a pessoa sair cedo ou a fonte cair. A comparação é em segundos, e o ponto do arquivo aberto pela lista também não desce.
 - Player: a contagem da próxima fonte tem contraste sobre o vidro, e o nome do capítulo não muda durante o desenho.
 - Ajustes: o seletor mostra as formas de cartão, e o menu Cartões tem emblema.
-- Calibração: ajustes e aviso são gravados juntos. Erro de leitura não conta como primeira abertura. Sem armazenamento persistente, a escolha vale na sessão.
+- Calibração: ajustes e aviso são gravados juntos. Erro de leitura não conta como primeira abertura. Sem armazenamento persistente ou sem pasta gravável, a escolha vale na sessão.
 - A fusão seletiva do fundo e a medição de quadro só existem em compilação de laboratório.
 
 ## Limites
