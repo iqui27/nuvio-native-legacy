@@ -3799,7 +3799,7 @@ static int filCampo;
 // inteiro e o "mover de uma vez" que a pessoa pede quando ha 60 fileiras de 5
 // addons e ela quer subir "o Xperience" sem subir cada catalogo dele.
 static int filPegou;
-static int filPegouDe;           // de onde ele saiu, para Voltar cancelar
+static int filPegouDe;           // indice original, estavel durante a previa
 // MODO EDICAO da lista principal. Antes esquerda/direita trocava o valor da
 // linha em foco DIRETO — cada toque de navegacao que errasse a linha mudava
 // um ajuste sem a pessoa pedir ("fica estranho, nao intuitivo"). Agora OK
@@ -12048,6 +12048,17 @@ static int filCmpFora(const void *pa, const void *pb) {
 static void filMontarLista(void) {
   int i, n = fil_n();
   filListaN = 0; filSep = -1;
+  if (filPegou && !filAba) {
+    int qtd = fil_previa_lista(filLista + 1, &filSep);
+    if (qtd >= 0) {
+      filLista[0] = AJ_FIL_DESTAQUE;
+      filListaN = qtd + 1;
+      if (filSep >= 0) filSep++;
+      for (i = 1; i < filListaN; i++) if (filLista[i] == filPegouDe) filFoco = i;
+      return;
+    }
+    filPegou = 0;
+  }
   if (filAba == 0) {
     filLista[filListaN++] = AJ_FIL_DESTAQUE;
     for (i = 0; i < n; i++) {
@@ -12135,32 +12146,24 @@ static void filTrocarAba(int aba) {
   filMontarLista();
 }
 
-static void eventoFileiras(SDL_Keycode k) {
-  int n;
+static void filSoltar(int confirmar) {
+  int novo = fil_previa_terminar(confirmar);
+  int alvo = novo >= 0 ? novo : filPegouDe;
+  filPegou = filCampo = filNaBarra = 0;
   filMontarLista();
+  for (int p = 0; p < filListaN; p++) if (filLista[p] == alvo) filFoco = p;
+  if (novo >= 0) fileirasReagir();
+}
+
+static void eventoFileiras(SDL_Keycode k) {
+  int n, pegou = filPegou;
+  filMontarLista();
+  if (pegou && !filPegou) return; // A lista mudou. A tecla era da previa anterior.
   n = filListaN;
   if (k == SDLK_ESCAPE || k == SDLK_AC_BACK || k == SDLK_BACKSPACE ||
       k == SDLK_DELETE) {
     if (filPegou) {
-      // Voltar com o item na mao DESFAZ o movimento. Soltar e cancelar tem de
-      // ser teclas diferentes: sem cancelamento, um movimento errado num
-      // controle de TV so se conserta contando os passos de volta.
-      //
-      // O `passos` nao e paranoia: se a lista encolher enquanto o item esta na
-      // mao (logout, ou um addon que sumiu), fil_mover devolve o MESMO indice
-      // e um `while` sem teto fica preso — trava o app com o controle na mao
-      // da pessoa. Com o teto, o pior caso e o item ficar onde esta.
-      int passos = FIL_MAX + 1;
-      int idx = filIdx(filFoco);
-      while (idx >= 0 && idx != filPegouDe && passos-- > 0) {
-        int antes = idx;
-        idx = (filPegou == 2) ? fil_mover_grupo(idx, filPegouDe > idx ? 1 : -1)
-                              : fil_mover(idx, filPegouDe > idx ? 1 : -1);
-        if (idx == antes) break;
-      }
-      filPegou = 0;
-      filMontarLista();
-      { int p; for (p = 0; p < filListaN; p++) if (filLista[p] == idx) filFoco = p; }
+      filSoltar(0);
     } else {
       filAberta = 0;
     }
@@ -12210,10 +12213,11 @@ static void eventoFileiras(SDL_Keycode k) {
     else filRajada = 0;
     filRajadaTecla = k; filUltTecla = agora;
 
-    if (filPegou == 2) { int idx = fil_mover_grupo(filIdx(filFoco), dir); filMontarLista();
-                         { int p; for (p = 0; p < filListaN; p++) if (filLista[p] == idx) filFoco = p; } return; }
-    if (filPegou)      { int idx = fil_mover(filIdx(filFoco), dir); filMontarLista();
-                         { int p; for (p = 0; p < filListaN; p++) if (filLista[p] == idx) filFoco = p; } return; }
+    if (filPegou) {
+      fil_previa_mover(dir, filPegou == 2);
+      filMontarLista();
+      return;
+    }
     // Na regua A-Z cima/baixo andam de letra em letra; sem letra antes, ↑ sobe a barra.
     if (filAba == 1 && filCampo == FIL_CAMPO_REGUA && n > 0) {
       int p = filSaltoLetra(n, dir);
@@ -12290,11 +12294,10 @@ static void eventoFileiras(SDL_Keycode k) {
     }
     if (idx < 0) return;
     switch (filCampo) {
-      case 0: if (!filPegou) { filPegou = 1; filPegouDe = idx; }
-              else { filPegou = 0;
-                     // Soltou em lugar diferente: a home nao sabe ainda.
-                     if (idx != filPegouDe) fileirasReagir(); }
-              break;
+      case 0:
+        if (filPegou) filSoltar(1);
+        else if (fil_previa_iniciar(idx)) { filPegou = 1; filPegouDe = idx; }
+        break;
       case 1: // REMOVER: vai para "Fora da Home"; quem estava na fila sobe.
               fil_remover(idx);
               filAvisar(i18n("Removida da Home"));
