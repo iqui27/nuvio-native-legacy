@@ -361,6 +361,47 @@ static void testarRetomada(void) {
   eventoPayload("{\"currentTime\":403835}",sessao);
   enviarSeekPendente(base+5100);
   assert(!seekEm && !native_seek_calls);
+  /* The clock counts from that keyframe, not only 3 s before the target. */
+  assert(!video_webos_avancou());
+  eventoPayload("{\"currentTime\":404035}",sessao);
+  assert(video_webos_avancou());
+  /* Once a seek is sent, the old point is stale again. */
+  video_buscar(413.0);enviarSeekPendente(seekEm);
+  assert(native_seek_calls==1);
+  eventoPayload("{\"seekDone\":{}}",sessao);
+  eventoPayload("{\"currentTime\":404435}",sessao);
+  eventoPayload("{\"currentTime\":404635}",sessao);
+  assert(!video_webos_avancou());
+
+  /* Paused at the resume question before the clock moves: the position the TV
+   * reported proves the source, the optimistic target does not. */
+  abrirRetomada(413.0);
+  eventoPayload(CARGA,sessao);
+  video_buscar(413.0);video_pausar(1);
+  reconProgresso();
+  assert(!reconIniciou && !video_fonte_tocou());
+  eventoPayload("{\"currentTime\":200}",sessao);
+  reconProgresso();
+  assert(!reconIniciou && !video_fonte_tocou());
+  eventoPayload("{\"currentTime\":403835}",sessao);
+  reconProgresso();
+  assert(reconIniciou && video_fonte_tocou() && !video_webos_avancou());
+  inicioIgnorado=0;
+
+  /* Through the proxy the clock starts at the resume offset. Zero there is
+   * still zero: nothing was delivered yet. */
+  abrirRetomada(413.0);
+  proxytsDeslocamento=403.0;
+  eventoPayload(CARGA,sessao);
+  video_pausar(1);
+  eventoPayload("{\"currentTime\":0}",sessao);
+  reconProgresso();
+  assert(!reconIniciou && !video_fonte_tocou());
+  eventoPayload("{\"currentTime\":900}",sessao);
+  reconProgresso();
+  assert(reconIniciou && video_fonte_tocou());
+  proxytsDeslocamento=0.0;
+  inicioIgnorado=0;
 
   /* Both waits are bounded. */
   abrirRetomada(413.0);

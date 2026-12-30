@@ -380,6 +380,57 @@ static void cache_filter(const char *dir) {
   puts("cache filter: all/cached/uncached persistence and pre-limit routing PASS");
 }
 
+// Depois de um erro real: todas as que não perdem nada, em qualquer serviço,
+// antes da qualidade menor. Avançar de serviço num nível não descarta as
+// opções menores do serviço anterior.
+static void perda_por_nivel(void) {
+  FonteFalhaConfig cfg = config(1, 0);
+  FonteFalhaCandidata c[] = {
+    candidate(301, 1, A, 0, "outra-versao/0"), candidate(201, 1, A, 0, "menor/0"),
+    candidate(101, 1, B, 1, "igual/0")};
+  c[0].nivel = FONTEFALHA_OUTRA_VERSAO; c[1].nivel = FONTEFALHA_MENOR;
+  FonteFalhaSessao *s = session(&cfg, 3, -1);
+  attempt(s, c, 3, 1, 0, 101); attempt(s, c, 3, 1, 1, 101);
+  attempt(s, c, 3, 1, 0, 201); attempt(s, c, 3, 1, 1, 201);
+  attempt(s, c, 3, 1, 0, 301); attempt(s, c, 3, 1, 1, 301);
+  status(s, c, 3, 1, FONTEFALHA_FIM); fontefalha_sessao_liberar(s);
+  // Com a coleta aberta a igual ainda pode chegar. Não descer antes.
+  s = session(&cfg, 3, -1);
+  status(s, c, 2, 0, FONTEFALHA_ESPERAR);
+  attempt(s, c, 3, 0, 0, 101); fontefalha_sessao_liberar(s);
+  // A sessão que sai de uma troca preventiva fracassada volta com a fila
+  // esgotada. No erro real as menores ainda são consultadas nos dois serviços.
+  s = session(&cfg, 3, -1);
+  FonteFalhaCandidata igual = c[2];
+  attempt(s, &igual, 1, 1, 0, 101); attempt(s, &igual, 1, 1, 1, 101);
+  status(s, &igual, 1, 1, FONTEFALHA_FIM);
+  attempt(s, c, 3, 1, 0, 201);
+  // A menor que abriu e falhou passa a ser a atual, sem perda para si mesma.
+  // O outro serviço dela continua disponível.
+  c[1].nivel = FONTEFALHA_SEM_PERDA;
+  attempt(s, c, 3, 1, 1, 201); fontefalha_sessao_liberar(s);
+  // Escolha manual no segundo serviço: antes de descer, a mesma qualidade
+  // ainda é procurada no primeiro.
+  c[1].nivel = FONTEFALHA_MENOR;
+  s = session(&cfg, 3, 101);
+  assert(fontefalha_semear(s, &c[2], 1, "https://video.invalid/seed"));
+  attempt(s, c, 3, 1, 0, 101);
+  attempt(s, c, 3, 1, 0, 201); fontefalha_sessao_liberar(s);
+  // Uma qualidade por vez, antes da ordem dos serviços e dos add-ons. O grupo
+  // das regras da pessoa continua acima de tudo.
+  cfg = config(1, 1);
+  FonteFalhaCandidata q[] = {
+    candidate(480, 1, A, 0, "q480/0"), candidate(1080, 1, B, 1, "q1080/0"),
+    candidate(2160, 1, A, 0, "bloqueada/0")};
+  for (int i = 0; i < 3; i++) { q[i].nivel = FONTEFALHA_MENOR; q[i].qualidade = q[i].indice; }
+  q[2].grupo = 1;
+  s = session(&cfg, 3, -1);
+  attempt(s, q, 3, 1, 0, 1080); attempt(s, q, 3, 1, 1, 1080);
+  attempt(s, q, 3, 1, 0, 480); attempt(s, q, 3, 1, 1, 480);
+  attempt(s, q, 3, 1, 0, 2160); fontefalha_sessao_liberar(s);
+  puts("loss levels: equal quality on every provider before a lower one PASS");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   fontefalha_addon_chave("https://aio.invalid/same-name/secret-config-a/manifest.json", A, sizeof A);
@@ -389,6 +440,6 @@ int main(int argc, char **argv) {
   fontefalha_addon_chave("https://aio.invalid/same-name/secret-config-a/manifest.json", repeated, sizeof repeated);
   assert(strlen(A) == 32 && !strcmp(A, repeated) && strcmp(A, B) && strcmp(A, C));
   persistence(argv[1]); cache_filter(argv[1]); provider_first(); exhausted_and_partial(); first_counts_and_next_links();
-  duplicate_routes_and_urls(); direct_and_legacy(); manual_success(); snapshot_and_cancel();
+  perda_por_nivel(); duplicate_routes_and_urls(); direct_and_legacy(); manual_success(); snapshot_and_cancel();
   puts("fontefalha: all policy and persistence regressions PASS"); return 0;
 }

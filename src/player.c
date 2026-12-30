@@ -963,7 +963,6 @@ static const char *cinemaArteObter(const CatItem *c) {
   }
   return NULL;
 }
-static NvPerfilSessao itemSessao;
 // CONTA E PERFIL DA ABERTURA. Um token recusado (401) avanca a sessao e nao a
 // identidade: quem assiste e a mesma pessoa, e o progresso continua dela.
 // Trocar de perfil, de conta ou sair avanca as duas. O padrao fraco serve so
@@ -1736,7 +1735,7 @@ static char ultimaFonteUrl[NV_MEDIA_URL_MAX];
 static int ultimaFonteTemCabs;
 static int ultimaFonteTemItem, ultimaFonteIdx, ultimaFonteEpT, ultimaFonteEpE;
 static CatItem ultimaFonteItem;
-static uint64_t ultimaFonteSessao;
+static uint64_t ultimaFonteIdentidade;
 #endif
 static void farolTentativaIniciar(void) {
   if (!++farolTentativaSeq) farolTentativaSeq = 1;
@@ -1749,7 +1748,7 @@ static void farolTentativaIniciar(void) {
   ultimaFonteIdx = -1;
   ultimaFonteEpT = 0;
   ultimaFonteEpE = 0;
-  ultimaFonteSessao = 0;
+  ultimaFonteIdentidade = 0;
 #endif
 }
 static void farolFonteRegistrar(const char *url, int temCabs) {
@@ -1775,7 +1774,7 @@ static void farolFonteRegistrar(const char *url, int temCabs) {
       if (ultimaFonteEpE < 1)
         ultimaFonteEpE = c->episodio > 0 ? c->episodio : 1;
     }
-    ultimaFonteSessao = itemSessao;
+    ultimaFonteIdentidade = itemIdentidade;
   }
 #else
   (void)temCabs;
@@ -3904,7 +3903,6 @@ void player_abrir(int indiceCatalogo, const char *url) {
     if (ci) { itemFixo = *ci; temFixo = 1; } else temFixo = 0;
     sessaoRewatch = ci && rewatch_ativa(ci->imdb);
     cinemaArteIniciar(temFixo ? &itemFixo : NULL);
-    itemSessao = nv_perfil_sessao_ler();
     itemIdentidade = perfis_identidade_geracao();
     itemTipoConsultado = 0; itemTipoConfirmado[0] = 0;
     epPedidoT = epPedidoE = fonteSemEpisodio = 0;
@@ -4452,11 +4450,13 @@ int player_externo_disponivel_tentativa(uint64_t tentativa) {
       (player_aberto() && video_cabecalhos()[0])) return 0;
   {
     const CatItem *c = ultimaFonteTemItem ? &ultimaFonteItem : item();
-    uint64_t sessao = ultimaFonteTemItem ? ultimaFonteSessao : itemSessao;
+    // Um token renovado avanca a sessao e nao muda quem assiste: o cartao
+    // continua oferecido. Outro perfil ou outra conta fecham a oferta.
+    uint64_t identidade = ultimaFonteTemItem ? ultimaFonteIdentidade : itemIdentidade;
     int t = ultimaFonteTemItem ? ultimaFonteEpT : epT;
     int e = ultimaFonteTemItem ? ultimaFonteEpE : epE;
     int ix = ultimaFonteTemItem ? ultimaFonteIdx : idxAtual();
-    if ((ultimaFonteTemItem || temFixo) && !nv_perfil_sessao_atual(sessao))
+    if ((ultimaFonteTemItem || temFixo) && perfis_identidade_geracao() != identidade)
       return 0;
     if (c && !strcmp(c->tipo, "series")) {
       if (c->imdb[0]) {

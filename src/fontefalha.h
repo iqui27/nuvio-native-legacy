@@ -58,6 +58,9 @@ int fontefalha_addon_ao_vivo(const char *chave);
 int fontefalha_addon_definir_ao_vivo(const char *chave, int ligado);
 
 typedef struct FonteFalhaSessao FonteFalhaSessao;
+// Depois de um erro real o automático prefere manter a qualidade, depois
+// aceita uma menor e só no fim outro corte ou outro idioma.
+enum { FONTEFALHA_SEM_PERDA, FONTEFALHA_MENOR, FONTEFALHA_OUTRA_VERSAO, FONTEFALHA_NIVEIS };
 typedef struct {
   int indice, nativa, ordemAddon;
   // Pontuacao ja calculada sob verTrava em falhaCandidatas: o verificador a
@@ -71,6 +74,12 @@ typedef struct {
   // Grupo menor tem precedência sobre qualquer ordem de recuperação.
   // Com ordem explícita a fila já reflete o desempate ou a ordem estrita.
   int grupo, ordemUsuario, lembrada;
+  // Perda em relação à fonte que falhou (FONTEFALHA_SEM_PERDA...). Um nível
+  // só é consultado depois de não sobrar rota no anterior.
+  int nivel;
+  // Só decide entre candidatas com perda: a maior vem antes da ordem dos
+  // serviços e dos add-ons, para descer uma qualidade por vez.
+  int qualidade;
 } FonteFalhaCandidata;
 typedef struct { int indice, servico, candidata; } FonteFalhaRota;
 enum { FONTEFALHA_FIM = 0, FONTEFALHA_PROXIMA = 1, FONTEFALHA_ESPERAR = 2 };

@@ -342,7 +342,11 @@ struct FonteFalhaSessao {
   // cfg.filtro, nunca gravado em fontefalha.txt nem visto por outra sessao.
   FonteFiltroConfig temp; int temTemp;
   unsigned disponiveis;
-  int fase, preferido, aberta, diretas, total, usadas[4];
+  // Serviço que já tocou nesta sessão: a mesma qualidade continua dele em
+  // diante. Os esgotados não ficam marcados. O nível de uma fonte muda quando
+  // ela vira a atual, e tentada[] com as cotas já impede repetição.
+  int inicio;
+  int preferido, aberta, diretas, total, usadas[4];
   int parcial, parcialIndice, parcialServico;
   UsoAddon *uso; int nUso;
   Tentativa *tentada; int nTentada;
@@ -387,7 +391,6 @@ FonteFalhaSessao *fontefalha_sessao_nova(const FonteFalhaConfig *cfg, unsigned d
   for (int i = 0; i < s->cfg.nAddons; i++) if (!limiteVale(s->cfg.addon[i].limite)) { free(s); return NULL; }
   s->disponiveis = disponiveis & 15;
   s->preferido = preferido;
-  if (!s->cfg.provedores) s->fase = 4;
   return s;
 }
 void fontefalha_sessao_filtro(const FonteFalhaSessao *s, FonteFiltroConfig *saida) {
@@ -447,10 +450,22 @@ int fontefalha_prioridade_addon(const FonteFalhaSessao *s, const char *chave, in
   int rank = s && s->cfg.addons ? addonIndice(&s->cfg, chave) : -1;
   return rank >= 0 ? rank : FONTEFALHA_MAX_ADDONS + (ordem >= 0 ? ordem : 0);
 }
-static int escolher(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int servico) {
+// Um degrau reúne as candidatas sem perda ou, nos outros níveis, as de mesmo
+// grupo e mesma qualidade. NULL é o primeiro.
+static int noDegrau(const FonteFalhaCandidata *c, const FonteFalhaCandidata *d) {
+  if (!d) return c->nivel == FONTEFALHA_SEM_PERDA;
+  return c->nivel == d->nivel && c->grupo == d->grupo && c->qualidade == d->qualidade;
+}
+static int degrauAntes(const FonteFalhaCandidata *a, const FonteFalhaCandidata *b) {
+  if (a->nivel != b->nivel) return a->nivel < b->nivel;
+  if (a->grupo != b->grupo) return a->grupo < b->grupo;
+  return a->qualidade > b->qualidade;
+}
+static int escolher(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int servico,
+                    const FonteFalhaCandidata *degrau) {
   int melhor = -1, rankMelhor = 0;
   for (int i = 0; i < n; i++) {
-    if (!candidataVale(s, &c[i], servico)) continue;
+    if (!noDegrau(&c[i], degrau) || !candidataVale(s, &c[i], servico)) continue;
     if (!s->nTentada && (c[i].indice == s->preferido || (s->preferido < 0 && c[i].lembrada)))
       return i;
     // A ordem de recuperação vale para a cauda. Na primeira tentativa
@@ -464,6 +479,20 @@ static int escolher(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, in
     }
   }
   return melhor;
+}
+static int proximaDoDegrau(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int completa,
+                           FonteFalhaRota *r, const FonteFalhaCandidata *degrau, int inicio) {
+  if (s->cfg.provedores) for (int f = inicio; f < 4; f++) {
+    int p = s->cfg.ordem[f];
+    if (!(s->disponiveis & (1u << p)) || s->usadas[p] >= s->cfg.limites[p]) continue;
+    int i = escolher(s, c, n, p, degrau);
+    if (i >= 0) { *r = (FonteFalhaRota){c[i].indice, p, i}; return FONTEFALHA_PROXIMA; }
+    if (!completa) return FONTEFALHA_ESPERAR;
+  }
+  int i = escolher(s, c, n, -1, degrau);
+  if (i >= 0) { *r = (FonteFalhaRota){c[i].indice, -1, i}; return FONTEFALHA_PROXIMA; }
+  if (!completa && (s->cfg.addons || (!s->aberta && !s->diretas))) return FONTEFALHA_ESPERAR;
+  return FONTEFALHA_FIM;
 }
 static int proximaDaLista(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int completa, FonteFalhaRota *r) {
   // A escolha explicita pode abrir enquanto outros addons respondem. Depois
@@ -482,18 +511,24 @@ static int proximaDaLista(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int
       *r = (FonteFalhaRota){c[i].indice, -1, i}; return FONTEFALHA_PROXIMA;
     }
   }
-  while (s->fase < 4) {
-    int p = s->cfg.ordem[s->fase];
-    if (!(s->disponiveis & (1u << p)) || s->usadas[p] >= s->cfg.limites[p]) { s->fase++; continue; }
-    int i = escolher(s, c, n, p);
-    if (i >= 0) { *r = (FonteFalhaRota){c[i].indice, p, i}; return FONTEFALHA_PROXIMA; }
-    if (!completa) return FONTEFALHA_ESPERAR;
-    s->fase++;
+  int estado = proximaDoDegrau(s, c, n, completa, r, NULL, s->inicio);
+  const FonteFalhaCandidata *degrau = NULL;
+  while (estado == FONTEFALHA_FIM) {
+    const FonteFalhaCandidata *seguinte = NULL;
+    for (int i = 0; i < n; i++) {
+      if (c[i].nivel == FONTEFALHA_SEM_PERDA || (degrau && !degrauAntes(degrau, &c[i]))) continue;
+      if (!seguinte || degrauAntes(&c[i], seguinte)) seguinte = &c[i];
+    }
+    if (!seguinte) break;
+    // Antes de descer, a mesma qualidade nos serviços anteriores ao que tocou.
+    if (!degrau && s->inicio) {
+      estado = proximaDoDegrau(s, c, n, completa, r, NULL, 0);
+      if (estado != FONTEFALHA_FIM) break;
+    }
+    degrau = seguinte;
+    estado = proximaDoDegrau(s, c, n, completa, r, degrau, 0);
   }
-  int i = escolher(s, c, n, -1);
-  if (i >= 0) { *r = (FonteFalhaRota){c[i].indice, -1, i}; return FONTEFALHA_PROXIMA; }
-  if (!completa && (s->cfg.addons || (!s->aberta && !s->diretas))) return FONTEFALHA_ESPERAR;
-  return FONTEFALHA_FIM;
+  return estado;
 }
 int fontefalha_proxima(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int completa, FonteFalhaRota *r) {
   if (!s || !r || n < 0 || (n && !c)) return FONTEFALHA_FIM;
@@ -501,10 +536,8 @@ int fontefalha_proxima(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n,
   // A lista pode crescer ou mudar entre a prévia e a cópia do worker.
   // Recalcular com as regras reais, sem transformar a prévia em preferência.
   if (s->nTentada) return FONTEFALHA_ESPERAR;
-  int fase = s->fase;
   if (proximaDaLista(s, c, n, 0, r) == FONTEFALHA_PROXIMA &&
       r->indice == s->parcialIndice && r->servico == s->parcialServico) return FONTEFALHA_PROXIMA;
-  s->fase = fase;
   return FONTEFALHA_ESPERAR;
 }
 int fontefalha_tentar(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int servico) {
@@ -553,7 +586,7 @@ void fontefalha_provedor_recusado(FonteFalhaSessao *s, int p) { if (s && p >= 0 
 int fontefalha_semear(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int p, const char *url) {
   if (!s || !url || !*url || !fontefalha_tentar(s, c, p)) return 0;
   if (!fontefalha_url_registrar(s, url)) return 0;
-  if (p >= 0) for (int i = 0; i < 4; i++) if (s->cfg.ordem[i] == p) { s->fase = i; break; }
+  if (p >= 0) for (int i = 0; i < 4; i++) if (s->cfg.ordem[i] == p) { s->inicio = i; break; }
   fontefalha_marcar_aberta(s);
   return 1;
 }

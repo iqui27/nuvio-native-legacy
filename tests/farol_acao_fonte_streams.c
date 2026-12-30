@@ -171,7 +171,8 @@ int ajustes_tamanho_max_gb(void) { return 0; }
 int ajustes_tamanho_min_gb(void) { return 0; }
 int ajustes_selos_coloridos(void) { return 0; }
 int ajustes_idioma(void) { return 0; }
-const char *ajustes_qualidade(void) { return "Automatica"; }
+static const char *qualidadeCfg = "Automatica";
+const char *ajustes_qualidade(void) { return qualidadeCfg; }
 const char *ajustes_p2p_url(void) { return ""; }
 
 int fontepref_escolher(const char *id) { (void)id; return -1; }
@@ -464,8 +465,9 @@ static void verificar_usenet_e_orcamento_da_sonda(void) {
   }
 }
 
-// Uma troca automática usa o mesmo veto na prévia e no worker. Nem sequer
-// iniciar sondas para arquivos que já chegam identificados como incompatíveis.
+// A prévia e o worker seguem a mesma ordem. A fonte sem perda vem primeiro.
+// Sem ela, depois de um erro real, a qualidade seguinte do mesmo corte, e
+// nunca na troca preventiva.
 static void verificar_continuidade(void) {
   manualCfg = 0;
   resolverOk = 1;
@@ -487,28 +489,25 @@ static void verificar_continuidade(void) {
     assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
     int idx = -1, serv = -1, conferidas = -1;
     char url[NV_MEDIA_URL_MAX];
-    int esperada = tem ? 5 : -1;
+    int esperada = tem ? 5 : 3;
     segundosSonda = 0;
-    assert(stream_falha_tem_proxima(s, ger) == tem);
+    assert(stream_falha_tem_proxima(s, ger));
     assert(stream_falha_proxima_sem_perda(s, ger) == tem);
     assert(!stream_falha_proxima_sem_perda(s, ger + 1));
     assert(stream_proxima_sem_perda(0) == tem);
     assert(stream_proxima_vod(0) == esperada && !segundosSonda);
-    assert(stream_verificar_proxima_vod(0, 1, &conferidas) == esperada && conferidas == tem);
-    assert(stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) ==
-           (tem ? FONTEFALHA_PROXIMA : FONTEFALHA_FIM));
-    assert(idx == esperada && (!!segundosSonda) == tem);
+    assert(stream_verificar_proxima_vod(0, 1, &conferidas) == esperada && conferidas == 1);
+    assert(stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+    assert(idx == esperada && segundosSonda);
     // O worker registra a fonte como tentada. Conferir também o Sense
     // partindo da mesma lista em uma sessão independente.
     farolacao_fonte_encerrar();
-    assert(farolacao_fonte_executar_auto(FAROL_A_FONTE_OUTRO_FORMATO) == tem);
-    assert(stream_farol_troca_escolheu(&idx) == tem);
-    if (tem) assert(idx == 5);
-    else {
-      // A pessoa ainda pode trocar de versão pelo Farol.
-      assert(farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0));
-      assert(stream_farol_troca_escolheu(&idx) && idx == 1);
-    }
+    assert(farolacao_fonte_executar_auto(FAROL_A_FONTE_OUTRO_FORMATO));
+    assert(stream_farol_troca_escolheu(&idx) && idx == esperada);
+    // A pessoa continua vendo todas, na ordem da lista.
+    farolacao_fonte_encerrar();
+    assert(farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0));
+    assert(stream_farol_troca_escolheu(&idx) && idx == 1);
     fontefalha_sessao_liberar(s);
   }
 }
@@ -524,8 +523,7 @@ static void verificar_botao_manual(void) {
   unsigned ger = stream_lista_geracao();
   int idx = -1;
   segundosSonda = 0;
-  assert(stream_proxima_vod(0) == -1 && !stream_proxima_sem_perda(0));
-  assert(!farolacao_fonte_executar_auto(FAROL_A_PROXIMA_FONTE));
+  assert(stream_proxima_vod(0) == 1 && !stream_proxima_sem_perda(0));
   assert(stream_farol_tem_proxima() && stream_farol_tem_proxima());
   assert(!stream_farol_troca_escolheu(&idx) && !segundosSonda);
   assert(farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0));
@@ -575,7 +573,7 @@ static void verificar_dados_incompletos(void) {
   stream_definir_lista(l, 1);
   stream_definir_atual(0);
   stream_lista_acrescentar(l + 2, 2, 1);
-  assert(stream_proxima_vod(0) == -1);
+  assert(stream_proxima_vod(0) == 2);  // 2160p SDR antes da 720p HDR
   stream_lista_acrescentar(l + 4, 1, 2);
   assert(stream_proxima_vod(0) == 3);
   stream_definir_lista(l + 1, 2);
@@ -584,7 +582,7 @@ static void verificar_dados_incompletos(void) {
 
 // Sem informação de faixa dinâmica na origem ou na reserva, dois vídeos
 // de mesma altura ainda podem ser Dolby Vision e SDR. Para outro arquivo,
-// HDR conhecido exige confirmação até após erro real.
+// HDR conhecido exige confirmação na troca preventiva.
 static void verificar_faixa_desconhecida(void) {
   static const struct {
     const char *a, *b;
@@ -593,7 +591,7 @@ static void verificar_faixa_desconhecida(void) {
     {"2160p", "2160p", 1, 0},
     {"2160p", "2160p SDR", 1, 0},
     {"2160p SDR", "2160p", 1, 0},
-    {"2160p HDR", "2160p", 0, 0},
+    {"2160p HDR", "2160p", 1, 0},
     {"2160p SDR", "2160p SDR", 1, 1},
     {"2160p HDR", "2160p HDR", 1, 1}
   };
@@ -612,6 +610,8 @@ static void verificar_faixa_desconhecida(void) {
     assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
     assert(stream_proxima_vod(0) == (casos[k].recuperar ? 1 : -1));
     assert(stream_falha_tem_proxima(s, ger) == casos[k].recuperar);
+    // Rede lenta com o filme andando: não trocar HDR conhecido por incerto.
+    assert(stream_proxima_mesma(0) == (k != 3) && stream_falha_proxima_mesma(s, ger) == (k != 3));
     assert(stream_proxima_sem_perda(0) == casos[k].antecipar);
     assert(stream_falha_proxima_sem_perda(s, ger) == casos[k].antecipar);
     fontefalha_sessao_liberar(s);
@@ -619,8 +619,8 @@ static void verificar_faixa_desconhecida(void) {
   ling_local_audio("");
 }
 
-// Uma cópia sem faixa declarada não gasta a última tentativa do automático
-// nem some da folha. Exercita os dois workers e a ação do Farol.
+// Uma cópia sem faixa declarada só toca quando não sobra a de HDR ou DV
+// confirmado, e não some da folha. Exercita os dois workers e a ação do Farol.
 static void verificar_reserva_hdr_dv(void) {
   FonteFalhaConfig cfg = cfgPadrao(0);
   ling_local_audio("*");
@@ -638,21 +638,21 @@ static void verificar_reserva_hdr_dv(void) {
       unsigned ger = stream_lista_geracao();
       FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
       assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
-      int idx = -1, serv = -1, conferidas = -1, esperada = tem ? 2 : -1;
+      int idx = -1, serv = -1, conferidas = -1, esperada = tem ? 2 : 1;
       char url[NV_MEDIA_URL_MAX];
       segundosSonda = 0;
-      assert(stream_proxima_vod(0) == esperada && stream_falha_tem_proxima(s, ger) == tem);
+      assert(stream_proxima_vod(0) == esperada && stream_falha_tem_proxima(s, ger));
       assert(stream_proxima_sem_perda(0) == tem && stream_falha_proxima_sem_perda(s, ger) == tem);
       assert(!segundosSonda && fontefalha_tentativas(s) == 1);
-      assert(stream_verificar_proxima_vod(0, 1, &conferidas) == esperada && conferidas == tem);
-      assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) ==
-             (tem ? FONTEFALHA_PROXIMA : FONTEFALHA_FIM));
-      assert(idx == esperada && fontefalha_tentativas(s) == 1 + tem && !!segundosSonda == tem);
+      assert(stream_verificar_proxima_vod(0, 1, &conferidas) == esperada && conferidas == 1);
+      assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+      assert(idx == esperada && fontefalha_tentativas(s) == 2 && segundosSonda);
       fontefalha_sessao_liberar(s);
-      assert(!sondasSemFaixa && !stream_automatico_excluida(1) && stream_automatico_disponivel(1));
+      if (tem) assert(!sondasSemFaixa);
+      sondasSemFaixa = 0;
+      assert(!stream_automatico_excluida(1) && stream_automatico_disponivel(1));
       farolacao_fonte_encerrar();
-      assert(farolacao_fonte_executar_auto(FAROL_A_PROXIMA_FONTE) == tem);
-      if (!tem) assert(farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0));
+      assert(farolacao_fonte_executar_auto(FAROL_A_PROXIMA_FONTE));
       assert(stream_farol_troca_escolheu(&idx) && idx == (tem ? 2 : 1));
     }
   }
@@ -724,7 +724,7 @@ static void verificar_voltar_na_sonda(void) {
 static void verificar_audio_continuo(void) {
   static const struct {
     const char *pref, *origem, *reserva;
-    int recuperar, antecipar;
+    int renovar, antecipar;
   } casos[] = {
     {"pt", "pt-BR", "en", 0, 0},
     {"pt", "English,por", "en-US, pt_BR", 1, 1},
@@ -758,22 +758,21 @@ static void verificar_audio_continuo(void) {
     unsigned ger = stream_lista_geracao();
     FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
     assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
-    assert(stream_falha_tem_proxima(s, ger) == casos[k].recuperar);
+    // Após erro real, outro idioma ainda é melhor que nada tocando.
+    assert(stream_falha_tem_proxima(s, ger) && stream_proxima_vod(0) == 1);
     assert(stream_falha_proxima_sem_perda(s, ger) == casos[k].antecipar);
-    assert(stream_proxima_vod(0) == (casos[k].recuperar ? 1 : -1));
     assert(stream_proxima_sem_perda(0) == casos[k].antecipar);
     int idx = -1, serv = -1;
     char url[NV_MEDIA_URL_MAX];
     segundosSonda = 0;
-    assert(stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) ==
-           (casos[k].recuperar ? FONTEFALHA_PROXIMA : FONTEFALHA_FIM));
-    assert(!!segundosSonda == casos[k].recuperar);
+    assert(stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+    assert(idx == 1 && segundosSonda);
     fontefalha_sessao_liberar(s);
     renovada = l[0];
     strcpy(renovada.audioIdiomas, l[1].audioIdiomas);
     strcpy(renovada.legendaIdiomas, "pt,en");
     strcpy(renovada.url, "https://cdn.invalid/token-novo");
-    assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova) == casos[k].recuperar);
+    assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova) == casos[k].renovar);
   }
   // O perfil pede pt, mas há uma escolha explícita por en neste título.
   ling_local_audio("pt");
@@ -790,7 +789,7 @@ static void verificar_audio_continuo(void) {
   strcpy(renovada.url, "https://cdn.invalid/resposta-atrasada");
   assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
   stream_continuidade_audio("eng", 0);
-  assert(stream_proxima_vod(0) == -1);
+  assert(stream_proxima_vod(0) == 1 && !stream_proxima_sem_perda(0));
   assert(!stream_vod_renovada_aplicar(0, ger, &nova, 1));
   assert(!strcmp(stream_item(0)->url, l[0].url));
   // Uma escolha real também vale sem metadados. Uma tentativa intermediária
@@ -803,7 +802,7 @@ static void verificar_audio_continuo(void) {
   assert(!stream_proxima_sem_perda(0) && stream_proxima_vod(0) == 1);
   assert(stream_automatico_excluir(0));
   stream_definir_atual_automatico(1);
-  assert(stream_proxima_vod(1) == -1);
+  assert(stream_proxima_vod(1) == 2 && !stream_proxima_sem_perda(1));
   stream_definir_atual(1);
   assert(stream_proxima_sem_perda(1));
   // Outro serviço para o mesmo arquivo pode omitir os selos. Uma
@@ -819,6 +818,38 @@ static void verificar_audio_continuo(void) {
   assert(!stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
   renovada.audioIdiomas[0] = 0;
   assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  // O add-on só declara inglês, a pessoa escolheu português nas faixas do
+  // player. O link novo do MESMO arquivo repete a declaração e continua
+  // servindo, por hash ou por nome completo e tamanho exato.
+  ling_local_audio("en");
+  for (int hash = 0; hash <= 1; hash++) {
+    l[0] = hash ? mkHash("2160p HDR", "abcd", 2160, 4000)
+                : mkDireta("2160p HDR", "https://cdn.invalid/velho", 2160, 4000, 0);
+    l[0].fileIdx = hash ? 2 : -1;
+    strcpy(l[0].arquivo, "movie.mkv");
+    l[0].arquivoReal = 1;
+    l[0].tamanhoBytes = 4194304000ULL;
+    strcpy(l[0].audioIdiomas, "en");
+    renovada = l[0];
+    strcpy(renovada.url, "https://cdn.invalid/novo");
+    stream_definir_lista(l, 1);
+    stream_definir_atual(0);
+    ger = stream_lista_geracao();
+    stream_continuidade_audio("pt", 1);
+    assert(stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+    assert(stream_vod_renovada_aplicar(0, ger, &nova, 1));
+    assert(!strcmp(stream_item(0)->url, nova.url));
+  }
+  // Só o mesmo nome, sem tamanho, não prova que a outra dublagem é a mesma.
+  l[0].tamanhoBytes = renovada.tamanhoBytes = 0;
+  l[0].infoHash[0] = renovada.infoHash[0] = 0;
+  l[0].fileIdx = renovada.fileIdx = -1;
+  strcpy(l[0].url, "https://cdn.invalid/velho");
+  stream_definir_lista(l, 1);
+  stream_definir_atual(0);
+  ger = stream_lista_geracao();
+  stream_continuidade_audio("pt", 1);
+  assert(!stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
   ling_local_audio("");
 }
 
@@ -832,12 +863,72 @@ static void verificar_arquivo_no_pacote(void) {
     l[1].fileIdx = idx;
     stream_definir_lista(l, 2);
     stream_definir_atual(0);
-    assert(stream_proxima_vod(0) == (idx == 3 ? 1 : -1));
+    assert(stream_proxima_vod(0) == (idx == 3 || idx < 0 ? 1 : -1));
   }
   l[0].fileIdx = l[1].fileIdx = -1;
   stream_definir_lista(l, 2);
   stream_definir_atual(0);
-  assert(stream_proxima_vod(0) == -1);
+  assert(stream_proxima_vod(0) == 1 && !stream_proxima_sem_perda(0));
+}
+
+// O 4K falhou e uma 1080p toca devagar: outra 1080p igual não perde nada dela,
+// uma 720p perde. A original não é mais a medida.
+static void verificar_rede_lenta_depois_de_descer(void) {
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  ling_local_audio("*");
+  for (int igual = 0; igual <= 1; igual++) {
+    Stream l[] = {
+      mkDireta("2160p HDR", "https://cdn.invalid/4k.mkv", 2160, 9000, 0),
+      mkDireta("1080p SDR", "https://cdn.invalid/a.mkv", 1080, 3000, 0),
+      mkDireta(igual ? "1080p SDR" : "720p SDR", "https://cdn.invalid/b.mkv", igual ? 1080 : 720, 3000, 0)
+    };
+    stream_definir_lista(l, 3);
+    stream_definir_atual(0);
+    unsigned ger = stream_lista_geracao();
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+    assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+    assert(stream_automatico_excluir(0));
+    stream_definir_atual_automatico(1);
+    assert(stream_falha_tem_proxima(s, ger) && stream_proxima_vod(1) == 2);
+    assert(stream_proxima_mesma(1) == igual);
+    assert(stream_falha_proxima_mesma(s, ger) == igual);
+    fontefalha_sessao_liberar(s);
+  }
+  ling_local_audio("");
+}
+
+// Depois do erro: a maior dentro da qualidade máxima, não a maior de todas.
+static void verificar_descida_no_teto(void) {
+  Stream l[] = {
+    mkDireta("1080p HDR", "https://cdn.invalid/origem.mkv", 1080, 4000, 0),
+    mkDireta("720p SDR", "https://cdn.invalid/720.mkv", 720, 1500, 0),
+    mkDireta("2160p SDR", "https://cdn.invalid/2160.mkv", 2160, 9000, 0),
+    mkDireta("1080p SDR", "https://cdn.invalid/1080.mkv", 1080, 3000, 0)
+  };
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  ling_local_audio("*");
+  for (int teto = 0; teto <= 1; teto++) {
+    int esperada = teto ? 3 : 2, idx = -1, serv = -1;
+    char url[NV_MEDIA_URL_MAX];
+    qualidadeCfg = teto ? "1080p" : "Automatica";
+    stream_definir_lista(l, 4);
+    stream_definir_atual(0);
+    unsigned ger = stream_lista_geracao();
+    assert(stream_proxima_vod(0) == esperada && !stream_proxima_mesma(0));
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+    assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+    assert(!stream_falha_proxima_mesma(s, ger));
+    assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+    assert(idx == esperada);
+    fontefalha_sessao_liberar(s);
+    // O conserto do Sense segue a mesma ordem, não a da folha.
+    farolacao_fonte_encerrar();
+    assert(farolacao_fonte_executar_auto(FAROL_A_PROXIMA_FONTE));
+    assert(stream_farol_troca_escolheu(&idx) && idx == esperada);
+    farolacao_fonte_encerrar();
+  }
+  qualidadeCfg = "Automatica";
+  ling_local_audio("");
 }
 
 static void verificar_renovacao(void) {
@@ -865,6 +956,28 @@ static void verificar_renovacao(void) {
   strcpy(renovada.rotulo, "Theatrical HDR");
   renovada.descricao[0] = 0;
   assert(!stream_vod_renovar(NULL, "tt1", "movie", 0, ger, NULL, NULL, &nova));
+  // O automático desceu do 4K para esta 1080p em outro idioma. O link novo
+  // da mesma fonte vale, sem exigir a altura nem a dublagem da original.
+  Stream l[] = {
+    mkDireta("2160p HDR", "https://cdn.invalid/4k", 2160, 9000, 0),
+    mkDireta("1080p SDR", "https://cdn.invalid/1080", 1080, 3000, 0)
+  };
+  ling_local_audio("pt");
+  strcpy(l[0].audioIdiomas, "pt");
+  strcpy(l[1].audioIdiomas, "en");
+  strcpy(l[1].arquivo, "menor.mkv");
+  stream_definir_lista(l, 2);
+  stream_definir_atual(0);
+  assert(stream_automatico_excluir(0));
+  assert(!stream_proxima_mesma(0) && stream_proxima_vod(0) == 1);
+  stream_definir_atual_automatico(1);
+  ger = stream_lista_geracao();
+  renovada = l[1];
+  strcpy(renovada.url, "https://cdn.invalid/1080-novo");
+  assert(stream_vod_renovar(NULL, "tt1", "movie", 1, ger, NULL, NULL, &nova));
+  assert(stream_vod_renovada_aplicar(1, ger, &nova, 1));
+  assert(!strcmp(stream_item(1)->url, renovada.url));
+  ling_local_audio("");
   // Um serviço que não repete os selos do mesmo arquivo não impede renovar.
   velha = mkHash("Extended 2160p DV", "ABCD", 2160, 3000);
   velha.fileIdx = 7;
@@ -893,6 +1006,8 @@ int main(int argc, char **argv) {
   verificar_voltar_na_sonda();
   verificar_audio_continuo();
   verificar_arquivo_no_pacote();
+  verificar_descida_no_teto();
+  verificar_rede_lenta_depois_de_descer();
   verificar_renovacao();
   stream_definir_lista(NULL, 0);
   puts("farol_acao_fonte_streams: PASS (Farol, multi-debrid, Usenet, continuidade e escolha manual)");

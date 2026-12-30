@@ -43,14 +43,14 @@ if ((falhou)); then exit 1; fi
 awk -v detalhes="${DETALHAR:-0}" '
   $1 == "CASO" {
     if (NF != 13 || $2 != n || $8 != (n < 48 ? "original" : "declarada") ||
-        $6 !~ /^(15000|30000|60000)$/ || $7 != ($12 < 0 ? -1 : 0)) { ruim = 1; exit }
+        $6 !~ /^(15000|30000|60000)$/ || ($12 < 0 ? $7 != -1 : $7 != 0 && $7 != 1) || ($6 == 15000 && $7 > 0)) { ruim = 1; exit }
     n++
     if (detalhes == 1) print
     if ($6 == 15000) curtos[$8]++
     if ($12 < 0) esgotadas[$8]++
     if ($13 != -2) reconsultas++
     if ($13 >= 0) reservas++
-    if ($7 > 0) perdas++
+    if ($7 > 0) perdas[$8]++
   }
   $1 == "FILA" {
     if (NF != 8 || $2 != 96 + filas || $6 != 2 ||
@@ -60,11 +60,13 @@ awk -v detalhes="${DETALHAR:-0}" '
     if ($7 == 2) recuperadas++
   }
   END {
-    printf "troca_fonte: %d casos, %d/%d prazos curtos, %d/%d sem destino, %d perdas (original/declarada)\n", n, curtos["original"], curtos["declarada"], esgotadas["original"], esgotadas["declarada"], perdas
+    printf "troca_fonte: %d casos, %d/%d prazos curtos, %d/%d sem destino, %d/%d com qualidade menor após erro real (original/declarada)\n", n, curtos["original"], curtos["declarada"], esgotadas["original"], esgotadas["declarada"], perdas["original"], perdas["declarada"]
     printf "troca_fonte: %d filas, %d recuperações de metadados incertos após erro real\n", filas, recuperadas
     printf "troca_fonte: %d pedidos curtos sem destino, %d reservas disponíveis após erro real\n", reconsultas, reservas
-    if (ruim || n != 96 || filas != 32 || perdas || recuperadas != 8 ||
-        reconsultas != 14 || reservas != 2 ||
+    if (ruim || n != 96 || filas != 32 || recuperadas != 8 ||
+        reconsultas != 14 || reservas != 14 ||
+        # Só as listas em que a única saída era menor. Nenhuma no prazo curto.
+        perdas["original"] != 18 || perdas["declarada"] != 10 ||
         curtos["original"] || curtos["declarada"] != 32 ||
-        esgotadas["original"] != 22 || esgotadas["declarada"] != 24) exit 1
+        esgotadas["original"] || esgotadas["declarada"] != 14) exit 1
   }' "$dir/log"

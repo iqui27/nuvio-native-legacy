@@ -132,15 +132,26 @@ internal object MediaHttpBudget {
     // The serial preloader follows redirects inside Media3, so its final host is
     // unknown here. Charge even a non-debrid entry URL against both budgets.
     // Detail and Next share a single speculative exchange. Never queue for it.
-    private val preloading = AtomicBoolean()
+    // DASH and HLS with separate audio open two loaders for the same preload.
+    // Each one is charged; the exchange itself stays single until all close.
+    private val preloading = AtomicInteger()
     private val preloadGates = arrayOf(debridThumbnails, sharedThumbnails, debridPlayer, permits)
     private fun releasePreload(held: Int) {
         for (i in held - 1 downTo 0) preloadGates[i].release()
-        preloading.set(false)
+        preloading.decrementAndGet()
     }
-    fun tryAcquirePreload(): AutoCloseable? {
+    private fun joinPreload(additional: Boolean): Boolean {
+        if (!additional) return preloading.compareAndSet(0, 1)
+        while (true) {
+            val n = preloading.get()
+            if (n == 0) return false
+            if (preloading.compareAndSet(n, n + 1)) return true
+        }
+    }
+    /** [additional]: another loader of the preload that already holds the exchange. */
+    fun tryAcquirePreload(additional: Boolean = false): AutoCloseable? {
         if (permits.availablePermits() < 2 || debridPlayer.availablePermits() < 2 ||
-            !preloading.compareAndSet(false, true)) return null
+            !joinPreload(additional)) return null
         var held = 0
         for (gate in preloadGates) {
             if (gate.hasQueuedThreads() || !gate.tryAcquire()) {

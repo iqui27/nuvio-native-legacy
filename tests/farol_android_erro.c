@@ -155,7 +155,7 @@ static void JNICALL jni_chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
 static int aberto, saindo, pediuSair, mini;
 static int temFixo, canalSessao, epT, epE, esperandoFonte, erroFonte, visivel, soBarra, erroBotao;
 static CatItem itemFixo, itemCanal;
-static uint64_t itemSessao = 1, c_perfilSessao = 1;
+static uint64_t itemIdentidade = 1, c_identidade = 1;
 static FarolErro ultimoFarol;
 static int temUltimoFarol, ultimoFarolDebrid;
 static uint64_t ultimoFarolAddonId;
@@ -164,7 +164,7 @@ static uint64_t ultimoFarolSeq;   // espelho do static do player (#14)
 static char ultimaFonteUrl[NV_MEDIA_URL_MAX];
 static int ultimaFonteTemCabs, ultimaFonteTemItem, ultimaFonteIdx, ultimaFonteEpT, ultimaFonteEpE;
 static CatItem ultimaFonteItem;
-static uint64_t ultimaFonteSessao;
+static uint64_t ultimaFonteIdentidade;
 static char erroTitulo[160], erroDica[160], linhaEp[220];
 static int c_tocarInternoN;
 static char c_androidApps[256] = "org.videolan.vlc\tVLC\n";
@@ -179,7 +179,7 @@ static int idxAtual(void) { return 0; }
 int cat_indice_titulo(const char *imdb, int p) { (void)imdb; return p; }
 int player_aberto(void) { return aberto; }
 static void tocarFonteInterno(const char *url) { (void)url; c_tocarInternoN++; }
-static int nv_perfil_sessao_atual(uint64_t s) { return s == c_perfilSessao; }
+uint64_t perfis_identidade_geracao(void) { return c_identidade; }
 static int travaui_segura(const char *imdb, int ix, int t, int e, int *p, int *n) {
   (void)imdb; (void)ix; (void)t; (void)e; (void)p; if (n) *n = 0; return 0;
 }
@@ -792,6 +792,12 @@ int main(void) {
     assert(!strcmp(fe.cod, "m3_2004"));
   }
   assert(player_ultimo_erro_tentativa() != 0);
+  assert(player_externo_disponivel() == 1);
+  // O cartao segue a identidade: outro perfil ou outra conta fecham a oferta.
+  // Um token renovado avanca so a sessao e nao passa por aqui.
+  c_identidade++;
+  assert(player_externo_disponivel() == 0);
+  c_identidade--;
   assert(player_externo_disponivel() == 1);
   resolver_abrir();
   resolver_teste_testar(RES_S_NAO_COMECA);

@@ -34,7 +34,8 @@ int stream_farol_fontes(FarolFonteLinha *d, int m, unsigned *g) {
   return 2;
 }
 static int semContinuidade;
-int stream_farol_fontes_auto(FarolFonteLinha *d, int m, unsigned *g) {
+int stream_farol_fontes_auto(FarolFonteLinha *d, int m, unsigned *g, int nivel) {
+  (void)nivel;
   return semContinuidade ? 0 : stream_farol_fontes(d, m, g);
 }
 int stream_farol_trocar(int i, unsigned g) {

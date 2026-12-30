@@ -26,7 +26,8 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   if (geracao) *geracao = geracaoLista;
   return nLista;
 }
-int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao) {
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel) {
+  (void)nivel;
   return stream_farol_fontes(dst, max, geracao);
 }
 int stream_farol_trocar(int indice, unsigned geracao) {

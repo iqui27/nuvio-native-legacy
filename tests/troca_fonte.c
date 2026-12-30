@@ -66,23 +66,25 @@ static const Caso casos[] = {
 };
 _Static_assert(sizeof casos / sizeof casos[0] == 12, "atualize a contagem em troca_fonte.sh");
 
-// Oráculo independente da escolha em streams.c. Cada bit indica uma
-// alternativa permitida. O corte Theatrical sem selo na reserva é uma
-// possibilidade após erro, mas não prova equivalência para reduzir a espera.
+// Oráculo independente da escolha em streams.c. Na troca preventiva cada
+// bit indica uma alternativa permitida. Depois de um erro real todas são
+// permitidas e o que muda é a vez: 0 não perde nada conhecido, 1 tem
+// qualidade menor, 2 é outro corte. O corte Theatrical sem selo na reserva
+// não prova equivalência para reduzir a espera.
 enum { A = 1 << 1, B = 1 << 2 };
-static const struct { int comum, curtaOriginal, curtaDeclarada; } reservas[] = {
-  {B,   0, B},    // menor_primeiro
-  {A,   0, A},    // igual_primeiro
-  {0,   0, 0},    // duas_menores
-  {A|B, 0, A|B},  // duas_iguais
-  {B,   0, B},    // ja_recebe_dados
-  {B,   0, B},    // 4k_pesado
-  {B,   0, B},    // 4k_sem_selo
-  {B,   B, B},    // dv_pesado: DV declarado não pode cair em faixa incerta
-  {B,   0, B},    // corte_diferente
-  {A|B, 0, B},    // corte_ausente
-  {A,   0, A},    // corte_desconhecido
-  {B,   0, B}     // corte_e_resolucao
+static const struct { int nivel[2], curtaOriginal, curtaDeclarada; } reservas[] = {
+  {{1,0}, 0, B},    // menor_primeiro
+  {{0,1}, 0, A},    // igual_primeiro
+  {{1,1}, 0, 0},    // duas_menores
+  {{0,0}, 0, A|B},  // duas_iguais
+  {{1,0}, 0, B},    // ja_recebe_dados
+  {{1,0}, 0, B},    // 4k_pesado
+  {{1,0}, 0, B},    // 4k_sem_selo
+  {{1,0}, B, B},    // dv_pesado: faixa incerta depois do DV declarado
+  {{2,0}, 0, B},    // corte_diferente
+  {{0,0}, 0, B},    // corte_ausente
+  {{0,2}, 0, A},    // corte_desconhecido
+  {{2,0}, 0, B}     // corte_e_resolucao
 };
 _Static_assert(sizeof reservas / sizeof reservas[0] == sizeof casos / sizeof casos[0],
                "falta a expectativa de uma lista");
@@ -141,10 +143,10 @@ static FonteFalhaSessao *abrirAddon(void) {
   return s;
 }
 
-static int prever(FonteFalhaSessao *s, int comum, int compativeis) {
+static int prever(FonteFalhaSessao *s, int primeiraComum, int compativeis) {
   int sinal;
   if (s) {
-    assert(stream_falha_tem_proxima(s, geracaoTeste) == !!comum);
+    assert(stream_falha_tem_proxima(s, geracaoTeste) == (primeiraComum > 0));
     assert(!stream_falha_proxima_sem_perda(s, geracaoTeste + 1));
     coletando = 1;
     assert(!stream_falha_proxima_sem_perda(s, geracaoTeste));
@@ -152,8 +154,7 @@ static int prever(FonteFalhaSessao *s, int comum, int compativeis) {
     sinal = stream_falha_proxima_sem_perda(s, geracaoTeste);
     assert(fontefalha_tentativas(s) == 1 && total == 1);
   } else {
-    int primeira = comum & A ? 1 : comum & B ? 2 : -1;
-    assert(stream_proxima_vod(0) == primeira);
+    assert(stream_proxima_vod(0) == primeiraComum);
     sinal = stream_proxima_sem_perda(0);
   }
   assert(sinal == !!compativeis && stream_atual() == 0 && sondas == !!s);
@@ -188,7 +189,7 @@ static unsigned prazoAbertura(const Caso *c, int sinal) {
 
 // Cada pedido tem orçamento para duas sondas. Também verificamos os índices
 // que não podiam ser consultados, inclusive quando todas as opções falharam.
-static int verificar(FonteFalhaSessao *s, int curta, int falha, int primeira, int esperada) {
+static int verificar(FonteFalhaSessao *s, int curta, int falha, int primeira, int esperada, int nivel) {
   int destino = -1, consultas = (primeira >= 0) + (falha && esperada >= 0);
   sondas = 0;
   falhasAte = falha;
@@ -221,10 +222,12 @@ static int verificar(FonteFalhaSessao *s, int curta, int falha, int primeira, in
   }
   if (destino >= 0) {
     const Stream *a = stream_item(0), *b = stream_item(destino);
-    assert((!curta && !b->altura) || b->altura >= a->altura);
-    assert(b->dolbyVision >= a->dolbyVision);
-    assert(!stream_outro_corte(a, b));
-    if (curta) assert(stream_troca_sem_perda(geracaoTeste, 0, destino));
+    if (!nivel) {
+      assert((!curta && !b->altura) || b->altura >= a->altura);
+      assert(b->dolbyVision >= a->dolbyVision);
+    }
+    if (nivel < 2) assert(!stream_outro_corte(a, b));
+    if (curta) assert(!nivel && stream_troca_sem_perda(geracaoTeste, 0, destino));
   }
   return destino;
 }
@@ -266,32 +269,36 @@ static void executarCaso(int id) {
   const Caso *c = &casos[k];
   preparar(c, declarada);
   FonteFalhaSessao *s = politica ? abrirAddon() : NULL;
-  int comum = reservas[k].comum;
+  int na = reservas[k].nivel[0], nb = reservas[k].nivel[1];
   int alternativas = declarada ? reservas[k].curtaDeclarada : reservas[k].curtaOriginal;
-  int sinal = prever(s, comum, alternativas);
+  // A vez após erro real. No empate de nível vale a ordem da rota.
+  int vez = na < nb ? 1 : nb < na ? 2 : politica ? c->primeiraAddon : 1;
+  int sinal = prever(s, vez, alternativas);
   unsigned prazo = prazoAbertura(c, sinal);
   int curta = prazo == 15000;
-  int fila = curta ? alternativas : comum;
-  int prioridade = politica ? c->primeiraAddon : 1;
+  int fila = curta ? alternativas : A|B;
+  int prioridade = curta && politica ? c->primeiraAddon : curta ? 1 : vez;
   int primeira = !fila ? -1 : fila & (1 << prioridade) ? prioridade : 3 - prioridade;
   int esperada = !falha ? primeira : fila == (A|B) ? 3 - primeira : -1;
-  int destino = verificar(s, curta, falha, primeira, esperada);
+  int nivel = esperada > 0 ? reservas[k].nivel[esperada - 1] : 0;
+  int destino = verificar(s, curta, falha, primeira, esperada, nivel);
   int perda = -1;
   if (destino >= 0) {
     int v = c->versao[destino];
     const Stream *b = stream_item(destino);
     assert(b->altura == versoes[v].altura && b->dolbyVision == versoes[v].dv);
-    assert(destino != c->outroCorte);
+    assert((destino == c->outroCorte) == (nivel == 2));
     const Stream *a = stream_item(0);
     perda = b->altura < a->altura || b->dolbyVision < a->dolbyVision;
-    assert(!perda);
+    // A troca preventiva nunca perde. Após erro só depois de esgotar as iguais.
+    assert(!perda || nivel);
+    if (nivel) assert(!curta && (falha || reservas[k].nivel[2 - esperada] >= nivel));
   }
   int consultas = sondas, depois = -2;
   if (curta && destino < 0) {
-    // Só a edição Theatrical sem rótulo admite uma segunda tentativa.
-    int restante = comum & ~alternativas;
-    assert(restante == 0 || restante == A);
-    depois = verificarDepois(s, restante == A ? 1 : -1);
+    // Falhou a única equivalente. O erro real posterior ainda tem a outra.
+    assert(alternativas == A || alternativas == B);
+    depois = verificarDepois(s, alternativas == A ? 2 : 1);
   }
   fontefalha_sessao_liberar(s);
   // Sem destino não é reprodução bem-sucedida. O campo de perda usa -1.
@@ -337,11 +344,10 @@ static void executarFila(int id) {
   FonteFalhaSessao *s = politica ? abrirAddon() : NULL;
   int podeRecuperarC = k == ALTURA || k == FAIXA || k == IDIOMA || k == CORTE;
   int compativeis = (1 << 1) | (1 << 3);
-  int comum = compativeis | (podeRecuperarC ? 1 << 2 : 0);
-  assert(prever(s, comum, compativeis));
+  assert(prever(s, 1, compativeis));
   // Um erro real continua podendo usar a alternativa incerta, sem que a
   // antecipação consuma nela a segunda e última sonda.
-  int destino = verificar(s, curta, 1, 1, !curta && podeRecuperarC ? 2 : 3);
+  int destino = verificar(s, curta, 1, 1, !curta && podeRecuperarC ? 2 : 3, 0);
   fontefalha_sessao_liberar(s);
   assert(sondas == 2);
   printf("FILA %d %s %s %s %d %d %d\n", id, nomesFila[k], politica ? "addons" : "vod",

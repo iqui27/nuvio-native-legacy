@@ -18,6 +18,7 @@ void nv_lunaapp_cancelar_assinatura(void) {}
 int proxyts_e_url(const char *u) { (void)u; return 0; }
 int proxyts_vod_seek_url(double t, char *s, size_t n) { (void)t; (void)s; (void)n; return 0; }
 int proxyts_vod_ativo(void) { return 0; }
-double proxyts_vod_deslocamento(void) { return 0.0; }
+static double proxytsDeslocamento;
+double proxyts_vod_deslocamento(void) { return proxytsDeslocamento; }
 double proxyts_vod_duracao(void) { return -1.0; }
 #endif

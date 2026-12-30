@@ -116,6 +116,23 @@ int main(int argc, char **argv) {
   zapL[0] = 0; zapL[1] = 1; zapL[2] = 3;
   assert(guia_zap_ver(tocando, 1, &it) && !strcmp(it.imdb, "delta"));
   assert(!guia_item_do_canal(tocando, "", "https://removida.invalid", &it));
+  // A base guardada sumiu (add-on reinstalado ou token novo na URL). O nome
+  // desempata; sozinho, o id basta. A origem ainda instalada nunca é trocada.
+  assert(guia_item_do_canal(tocando, "bravo", "https://removida.invalid", &it));
+  assert(!strcmp(it.titulo, "bravo") && !strcmp(guia_canal_origem(), longaB));
+  assert(!guia_item_do_canal(tocando, "outro", "https://removida.invalid", &it));
+  assert(guia_item_do_canal("delta", "", "https://addon-antigo.invalid", &it));
+  assert(!strcmp(it.imdb, "delta") && !strcmp(guia_canal_origem(), base));
+  // Ids se repetem entre add-ons: um só canal com o id e outro nome é outro.
+  assert(!guia_item_do_canal("delta", "outro canal", "https://addon-antigo.invalid", &it));
+  assert(guia_item_do_canal("delta", "delta", "https://addon-antigo.invalid", &it));
+  // O último canal guarda o nome do grupo de variantes.
+  canais[3].nomeGrupo = (char *)"Delta";
+  assert(guia_item_do_canal("delta", "Delta", "https://addon-antigo.invalid", &it));
+  canais[3].nomeGrupo = NULL;
+  canais[3].base = longaA;
+  assert(!guia_item_do_canal("delta", "delta", base, &it));
+  canais[3].base = base;
   mini = 0;
   pedirCanal(&canais[1]);
   assert(guia_item_do_canal(tocando, "", longaA, &it));

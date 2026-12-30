@@ -89,6 +89,7 @@ int stream_automatico_excluir_aviso(int indice) { foraDoCenario(__func__); }
 void stream_definir_alvo(const char *id) { foraDoCenario(__func__); }
 #ifndef FONTEFALHA_TESTA_PROXIMA
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) { foraDoCenario(__func__); }
+int stream_proxima_mesma(int atual) { foraDoCenario(__func__); }
 #endif
 int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   assert(reservaSense && max >= 3);
@@ -98,7 +99,8 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
   dst[2] = (FarolFonteLinha){ .indice = 2, .ok = 1 };
   return 3;
 }
-int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao) {
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel) {
+  (void)nivel;
   return stream_farol_fontes(dst, max, geracao);
 }
 int stream_farol_trocar(int indice, unsigned geracao) {

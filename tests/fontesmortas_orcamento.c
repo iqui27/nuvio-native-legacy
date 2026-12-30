@@ -580,13 +580,14 @@ int main(int argc, char **argv) {
     assert(stream_automatico_excluir(0));
     fonteVODAutomatica = fonteVODTentativas = 1;
     fonteEscolhida = stream_verificar_proxima_vod(0, 2, NULL);
-    assert(fonteEscolhida == -1 && totalSondas() == 1);
+    // A 4K equivalente falhou na sonda. A 720p toca em vez do erro e da folha.
+    assert(fonteEscolhida == 2 && totalSondas() == 2);
     aguardandoFonte = 2;
     consumirFonte();
-    assert(!fioFonteVivo && folhaAberta && totalSondas() == 1);
-    assert(stream_automatico_disponivel(2)); // a fonte inferior continua na folha
+    assert(!fioFonteVivo && !folhaAberta && !erros && entregas == 1);
+    assert(stream_atual() == 2 && totalSondas() == 2);
     stream_definir_lista(NULL, 0);
-    puts("fontesmortas: PASS (falha da sonda preserva a qualidade da fonte original)");
+    puts("fontesmortas: PASS (falha real desce para a qualidade seguinte)");
     return 0;
   }
   if (argc > 1 && !strncmp(argv[1], "parcial-", 8)) { parcial(argv[1]); return 0; }

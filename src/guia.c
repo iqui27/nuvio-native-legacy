@@ -4043,10 +4043,39 @@ static void acaoOk(void) {
   pedirCanal(c);
 }
 
+// A BASE GUARDADA NAO EXISTE MAIS: o add-on foi reinstalado ou trocou o token
+// que vai na URL. O id continua valendo quando so um canal responde por ele com
+// o mesmo nome: ids numericos se repetem entre add-ons. Sem nome guardado basta
+// o id unico. Com a origem ainda instalada nunca abrir o de outra.
+static int baseConhecida(const char *base) {
+  for (int i = 0; i < nLtvF; i++) if (ltvF[i].base && !strcmp(ltvF[i].base, base)) return 1;
+  for (int i = 0; i < addons_n(); i++) {
+    const char *b = addons_base(i);
+    if (b && !strcmp(b, base)) return 1;
+  }
+  return 0;
+}
+static GCanal *canalDeBaseTrocada(const char *id, const char *nome, const char *base) {
+  if (!id || !*id || !base || !*base || baseConhecida(base)) return NULL;
+  GCanal *um = NULL;
+  int n = 0;
+  for (int i = 0; i < nCanais; i++) {
+    if (strcmp(canais[i].id, id) || !fonteAtiva(canais[i].fonte)) continue;
+    if (nome && *nome) {
+      // O ultimo canal guarda o nome do grupo de variantes.
+      const char *proprio = canais[i].nome, *grupo = canalNome(&canais[varianteRaiz(i)]);
+      if ((!proprio || strcmp(proprio, nome)) && (!grupo || strcmp(grupo, nome))) continue;
+    }
+    um = &canais[i]; n++;
+  }
+  return n == 1 ? um : NULL;
+}
+
 // O CANAL DE UM LEMBRETE, para o "Assistir" do cartao: o CatItem do guia
 // quando a lista ja esta carregada; senao so a identidade guardada.
 int guia_item_do_canal(const char *id, const char *nome, const char *base, CatItem *it) {
   GCanal *c = canalPorIdBase(id, base);
+  if (!c) c = canalDeBaseTrocada(id, nome, base);
   if (c) { canalParaItem(c, it); pedidoOrigem(c); return 1; }
   if (!id || !id[0] || (base && strlen(base) >= sizeof pedidoBase) ||
       (base && *base && canalPorIdBase(id, NULL))) return 0;

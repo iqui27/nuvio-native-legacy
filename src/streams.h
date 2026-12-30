@@ -345,6 +345,7 @@ int  stream_play_candidata(void);
 // A próxima alternativa preserva corte, altura, Dolby Vision e HDR conhecidos.
 // Dados ausentes não justificam encurtar o prazo de abertura (#202).
 int  stream_proxima_sem_perda(int atual);
+int  stream_proxima_mesma(int atual);
 // Revalidar a rota após a sonda e antes de a UI consumir o índice.
 int stream_troca_sem_perda(unsigned lista, int origem, int destino);
 // Primeira VOD nao tentada na ordem do addon, inclusive antes da atual.
@@ -359,6 +360,7 @@ int  stream_verificar_proxima_vod(int atual, int tentativas, int *conferidas);
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista);
 // Mesmo critério do prazo de abertura, sobre a rota efetiva da política.
 int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned lista);
+int stream_falha_proxima_mesma(const FonteFalhaSessao *sessao, unsigned lista);
 // Prévia da primeira rota na lista incompleta, sem I/O nem reserva de link.
 // A sessão recém-criada é descartável: a política pode avançar a fase dela.
 // A posição é o índice físico da fonte. A qualidade só é liberada quando
@@ -695,7 +697,7 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao);
 // O botão explícito "Próxima fonte" tem destino na lista manual do Farol?
 int stream_farol_tem_proxima(void);
 // O conserto automático só recebe alternativas que preservam a reprodução.
-int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao);
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel);
 // Pede a troca para `indice` SEM guardar preferencia (o Farol conserta, nao
 // reescreve a escolha da pessoa): vale so se a lista ainda e a `geracao`.
 // app.c consome com stream_farol_troca_escolheu no quadro seguinte.

@@ -1935,7 +1935,7 @@ object NvPlayer {
                 r.cache?.fabrica(rede) ?: rede
             }
             val origemPreparo = if (preparando) {
-                val origem = HttpPreparo(serialHttp, MediaHttpBudget::tryAcquirePreload) {
+                val origem = HttpPreparo(serialHttp, MediaHttpBudget::tryAcquirePreload, {
                     synchronized(travaPreparo) {
                         val s = preparo
                         if (s != null && s.recursos === r && preparoAtual(s)) {
@@ -1943,7 +1943,7 @@ object NvPlayer {
                             cancelarPreparo(s.token)
                         }
                     }
-                }
+                }, doisLeitores = construir) // o Próximo coexiste com o vídeo atual
                 r.httpPreparo = origem
                 r.cache?.fabrica(origem) ?: origem
             } else serialHttp

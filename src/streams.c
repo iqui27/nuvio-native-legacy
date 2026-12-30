@@ -351,9 +351,13 @@ static int atual = -1, recarregar;
 // A seleção e seu piso de qualidade mudam juntas sob verTrava. Nunca guardar
 // ponteiros para lista, que pode crescer enquanto o worker procura outra rota.
 static PlayContinuidade continuidade;
+// O idioma veio da fonte anterior e a atual, aceita após um erro, declara outro.
+static int audioHerdado;
 static PlayContinuidade continuidadeDe(const Stream *s, const char *idioma);
 static int avaliarTroca(int origem, int destino);
-static int trocaAutomaticaElegivel(int origem, int destino);
+static int perdaNaRecuperacao(int origem, int destino);
+static int qualidadeDaRecuperacao(int i);
+static int mantemAtual(int destino);
 static int trocaCurtaCompativel(int origem, int destino);
 // Não classificar listas grandes nem cortar a fila da política na UI.
 #define PREVIA_CURTA_MAX 64
@@ -626,10 +630,13 @@ void stream_contexto_guardado(const Stream *s) {
 }
 static void definirAtual(int i, int automatica) {
   pthread_mutex_lock(&verTrava);
+  int mesma = i == atual;
   atual = i >= 0 && i < n ? i : -1;
   const char *idioma = automatica && continuidade.corte ? continuidade.idioma : ling_audio_preferido();
   PlayContinuidade nova = continuidadeDe(atual >= 0 ? &lista[atual] : NULL, idioma);
   continuidade = automatica && nova.corte ? playcontinuidade_reter(continuidade, nova) : nova;
+  if (!automatica || !mesma)
+    audioHerdado = nova.audio == PLAY_AUDIO_OUTRO && continuidade.audio == PLAY_AUDIO_PRESENTE;
   pthread_mutex_unlock(&verTrava);
   // An explicit normal selection must not inherit an older saved source.
   if (atual >= 0) stream_contexto_guardado(NULL);
@@ -646,6 +653,7 @@ void stream_continuidade_audio(const char *idioma, int escolhidaAgora) {
     if (escolhidaAgora || stream_audio_tem(&lista[atual], idioma)) {
       snprintf(continuidade.idioma, sizeof continuidade.idioma, "%s", idioma);
       continuidade.audio = PLAY_AUDIO_PRESENTE;
+      audioHerdado = 0;
     }
   }
   pthread_mutex_unlock(&verTrava);
@@ -1242,6 +1250,7 @@ void stream_definir_lista_idade(const Stream *l, int qtd, Uint32 idade) {
   pthread_mutex_lock(&verTrava);
   free(lista); lista = nova; n = nova ? k : 0; atual = -1;
   continuidade = continuidadeDe(NULL, ling_audio_preferido());
+  audioHerdado = 0;
   fitN = 0; // raw identities have been replaced; preserve an open snapshot
   free(chave); free(exib); chave = NULL; exib = NULL;
   if (n > 0) {
@@ -3052,7 +3061,7 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
   int *ordem = NULL, *fila = NULL, *rk = NULL;
   long *pts = NULL;
   unsigned char *acima = NULL, *excl = NULL;
-  signed char *grp = NULL;
+  signed char *grp = NULL, *nivel = NULL;
   Stream *copia = NULL;
   FonteFalhaCandidata *c = NULL;
   FonteRegraCfg escopo = regraCfg();
@@ -3073,11 +3082,12 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
   pts = malloc(sizeof *pts * (size_t)total);
   acima = calloc((size_t)total, 1); excl = calloc((size_t)total, 1);
   grp = malloc(sizeof *grp * (size_t)total);
+  nivel = calloc((size_t)total, 1);
   // A prévia só precisa da fila e das identidades. O worker de rede precisa
   // ainda da cópia independente, pois a lista pode crescer durante a sonda.
   if (fontes) copia = malloc(sizeof *copia * (size_t)total);
   c = calloc((size_t)total, sizeof *c);
-  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || (fontes && !copia) || !c) goto fim;
+  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || !nivel || (fontes && !copia) || !c) goto fim;
   if (copia) memcpy(copia, lista, sizeof *copia * (size_t)total);
   for (int q = 0; q < total; q++) {
     int i = ORD(q);
@@ -3106,7 +3116,12 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
     // primeira sonda falhar, uma linha incerta não gasta a próxima cota.
     if (!excl[q]) {
       if (origemCurta >= 0) excl[q] = !trocaCurtaCompativel(origemCurta, i);
-      else if (!primeira) excl[q] = !trocaAutomaticaElegivel(atual, i);
+      else if (!primeira) {
+        // Após erro real a qualidade menor continua na fila, depois das
+        // que não perdem nada. Só outro episódio ou outro arquivo sai.
+        int perda = perdaNaRecuperacao(atual, i);
+        if (perda < 0) excl[q] = 1; else nivel[q] = (signed char)perda;
+      }
     }
     rk[q] = fonteregra_ordem_rank(s->provedor);
     if (!excl[q]) livres++;
@@ -3133,6 +3148,8 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
     c[q].indice = i; c[q].nativa = s->infoHash[0] != 0;
     c[q].pontos = pts[fila[q]];
     c[q].grupo = grp[fila[q]];
+    c[q].nivel = nivel[fila[q]];
+    if (c[q].nivel) c[q].qualidade = qualidadeDaRecuperacao(i);
     c[q].ordemUsuario = ordemUso;
     c[q].lembrada = pref == fila[q];
     stream_filtro_dados(s, &c[q].filtro);
@@ -3147,7 +3164,7 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
   if (totalFontes) *totalFontes = total;
 fim:
   pthread_mutex_unlock(&verTrava);
-  free(ordem); free(fila); free(rk); free(pts); free(acima); free(excl); free(grp);
+  free(ordem); free(fila); free(rk); free(pts); free(acima); free(excl); free(grp); free(nivel);
   free(copia); free(c);
   return *saida != NULL;
 }
@@ -3164,7 +3181,21 @@ static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx)
   return mudou;
 }
 // Preview the same policy without consuming a route or interrupting playback.
-static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int prazoCurto) {
+enum { PREVIA_QUALQUER, PREVIA_CURTA, PREVIA_MESMA };
+// O sinal de rede lenta fica ligado até o fim da abertura e a tela pergunta a
+// cada quadro. A mesma negativa vale por um segundo. Só o fio de desenho usa.
+static struct { int ha, origem; unsigned geracao; Uint32 quando; } negouMesma;
+static int mesmaNegadaAgora(int origem, unsigned geracao) {
+  return negouMesma.ha && negouMesma.origem == origem && negouMesma.geracao == geracao &&
+         SDL_GetTicks() - negouMesma.quando < 1000u;
+}
+static int mesmaResposta(int tem, int origem, unsigned geracao) {
+  negouMesma.ha = !tem; negouMesma.origem = origem; negouMesma.geracao = geracao;
+  negouMesma.quando = SDL_GetTicks();
+  return tem;
+}
+static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int modo) {
+  int prazoCurto = modo == PREVIA_CURTA;
   // A TV pode manter o sinal de rede lenta por muitos quadros. Depois da
   // única tentativa parcial não há como avançar até fechar a lista.
   if (!sessao || (fontefalha_lista_parcial(sessao) && (prazoCurto || fontefalha_tentativas(sessao)))) return 0;
@@ -3186,16 +3217,28 @@ static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int p
     int completa = !prazoCurto || !addons_busca_parcial || !addons_busca_parcial();
     tem = fontefalha_proxima(copia, c, nc, completa, &rota) == FONTEFALHA_PROXIMA;
     if (tem && prazoCurto) tem = stream_troca_sem_perda(geracao, origem, rota.indice);
+    if (tem && modo == PREVIA_MESMA) {
+      pthread_mutex_lock(&verTrava);
+      tem = geracao == listaGeracao && mantemAtual(rota.indice);
+      pthread_mutex_unlock(&verTrava);
+    }
   }
   for (int i = 0; i < nc; i++) free((void *)c[i].identidade);
   free(c); fontefalha_sessao_liberar(copia);
   return tem;
 }
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
-  return previaDaFalha(sessao, geracao, 0);
+  return previaDaFalha(sessao, geracao, PREVIA_QUALQUER);
+}
+// Só com o filme ainda andando (rede lenta): sem alternativa que mantenha a
+// qualidade conhecida ele continua na mesma fonte.
+int stream_falha_proxima_mesma(const FonteFalhaSessao *sessao, unsigned geracao) {
+  int origem = atual;
+  if (mesmaNegadaAgora(origem, geracao)) return 0;
+  return mesmaResposta(previaDaFalha(sessao, geracao, PREVIA_MESMA), origem, geracao);
 }
 int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned geracao) {
-  return previaDaFalha(sessao, geracao, 1);
+  return previaDaFalha(sessao, geracao, PREVIA_CURTA);
 }
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escolhida,
                            int (*cancelado)(void *), void *ctx,
@@ -3317,6 +3360,21 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
   free(c); free(fontes);
   return resultado;
 }
+// O idioma que a pessoa ouviu no player está no arquivo mesmo se o add-on
+// nunca o declarou. Para o MESMO arquivo, só uma declaração que existia e
+// passou a negar o idioma é contradição. Sem identidade forte vale a
+// continuidade inteira, pois o nome igual pode esconder outra dublagem.
+static int mesmoArquivoRenovado(const Stream *a, const Stream *b) {
+  if (a->infoHash[0] && a->fileIdx >= 0) return a->fileIdx == b->fileIdx && !strcasecmp(a->infoHash, b->infoHash);
+  if (a->videoHash[0] && b->videoHash[0] && strcasecmp(a->videoHash, b->videoHash)) return 0;
+  return a->arquivoReal && b->arquivoReal && a->arquivo[0] && !strcmp(a->arquivo, b->arquivo) &&
+         a->tamanhoBytes && a->tamanhoBytes == b->tamanhoBytes;
+}
+static int audioAntesDaRenovacao(const Stream *antiga, const Stream *nova, PlayContinuidade antes, int herdado) {
+  // Depois de um erro o automático pode ter aceitado outro idioma. Pedir o
+  // anterior recusaria o link novo da fonte que está tocando.
+  return herdado || mesmoArquivoRenovado(antiga, nova) ? continuidadeDe(antiga, antes.idioma).audio : antes.audio;
+}
 int stream_vod_renovar(const AddonsConsulta *consulta, const char *id, const char *tipo,
                        int indice, unsigned geracao, int (*cancelado)(void *), void *ctx,
                        Stream *saida) {
@@ -3352,7 +3410,11 @@ int stream_vod_renovar(const AddonsConsulta *consulta, const char *id, const cha
     // A preferência pode ter mudado durante a consulta. O worker só lê a
     // cópia da sessão, nunca a memória de faixas da interface.
     pthread_mutex_lock(&verTrava);
-    PlayContinuidade antes = indice == atual ? continuidade : continuidadeDe(&antiga, continuidade.idioma);
+    // Altura, faixa e corte são os da própria fonte. A continuidade guarda os
+    // da original, e o automático pode ter descido de qualidade depois dela.
+    PlayContinuidade antes = continuidadeDe(&antiga, continuidade.idioma);
+    int herdado = indice == atual && audioHerdado;
+    if (indice == atual) antes.audio = continuidade.audio;
     pthread_mutex_unlock(&verTrava);
     Stream *nova = &fontes[achou];
     int mesmoArquivo = antiga.infoHash[0] && antiga.fileIdx >= 0;
@@ -3363,6 +3425,7 @@ int stream_vod_renovar(const AddonsConsulta *consulta, const char *id, const cha
     if (antiga.arquivoReal && nova->arquivoReal && antiga.tamanhoBytes &&
         antiga.tamanhoBytes == nova->tamanhoBytes && !stream_edicao(nova))
       depois.corte = antes.corte;
+    antes.audio = audioAntesDaRenovacao(&antiga, nova, antes, herdado);
     if (mesmoArquivo) ok = playcontinuidade_audio(antes, depois) != PLAY_TROCA_PERDA;
     else if ((antiga.arquivoReal && nova->arquivoReal && strcmp(antiga.arquivo, nova->arquivo)) ||
         (antiga.videoHash[0] && nova->videoHash[0] && strcasecmp(antiga.videoHash, nova->videoHash)) ||
@@ -3390,8 +3453,11 @@ int stream_vod_renovada_aplicar(int indice, unsigned geracao, const Stream *font
   int ok = geracao == listaGeracao && indice >= 0 && indice < n;
   // Uma escolha manual durante a resolução da URL tem precedência sobre
   // a resposta já validada pelo worker. Canais não têm piso de áudio VOD.
-  if (ok && indice == atual && continuidade.audio == PLAY_AUDIO_PRESENTE)
-    ok = playcontinuidade_audio(continuidade, continuidadeDe(fonte, continuidade.idioma)) != PLAY_TROCA_PERDA;
+  if (ok && indice == atual && continuidade.audio == PLAY_AUDIO_PRESENTE) {
+    PlayContinuidade antes = continuidade;
+    antes.audio = audioAntesDaRenovacao(&lista[indice], fonte, antes, audioHerdado);
+    ok = playcontinuidade_audio(antes, continuidadeDe(fonte, antes.idioma)) != PLAY_TROCA_PERDA;
+  }
   if (ok) { lista[indice] = *fonte; atomic_fetch_add(&folhaRevisao, 1); }
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
   pthread_mutex_unlock(&verTrava);
@@ -4520,7 +4586,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   int modo = ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR;
   long *pts;
   unsigned char *acima, *excl;
-  signed char *grp;
+  signed char *grp, *nivel;
   int *rk, ordemUso = ajustes_fonte_ordem_uso();
   Conferencia c = { .antecipada = -1, .sessao = sessao };
   fontefalha_filtro(&c.filtro);
@@ -4555,10 +4621,11 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
   excl = calloc((size_t)total, 1);
   grp = calloc((size_t)total, 1);
   rk = calloc((size_t)total, sizeof *rk);
+  nivel = calloc((size_t)total, 1);
   regraBloqueou = 0;
-  if (!pts || !acima || !excl || !grp || !rk) {
+  if (!pts || !acima || !excl || !grp || !nivel || !rk) {
     pthread_mutex_unlock(&verTrava);
-    free(pts); free(acima); free(excl); free(grp); free(rk);
+    free(pts); free(acima); free(excl); free(grp); free(nivel); free(rk);
     return -1;
   }
   // A FILA E MONTADA NA ORDEM DE EXIBICAO (#221) e traduzida de volta para
@@ -4569,7 +4636,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     int retomando = atual >= 0 && automaticaExcluida(atual);
     if (!ordem) {
       pthread_mutex_unlock(&verTrava);
-      free(pts); free(acima); free(excl); free(grp); free(rk);
+      free(pts); free(acima); free(excl); free(grp); free(nivel); free(rk);
       return -1;
     }
     for (q = 0; q < total; q++) {
@@ -4584,7 +4651,10 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       int mot = motivoForaDoAuto(i, &c.filtro);
       // Uma lista parcial pode voltar à fila inicial após esgotar o lote
       // anterior. A fonte que falhou continua sendo a referência da troca.
-      if (mot == MOT_FICA && retomando && !trocaAutomaticaElegivel(atual, i)) mot = MOT_EXCLUIDA;
+      if (mot == MOT_FICA && retomando) {
+        int perda = perdaNaRecuperacao(atual, i);
+        if (perda < 0) mot = MOT_EXCLUIDA; else nivel[q] = (signed char)perda;
+      }
       excl[q] = (unsigned char)(mot != MOT_FICA);
       motivos[mot]++;
       grp[q] = (signed char)grupoDe(i);
@@ -4597,7 +4667,19 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     historicoDesempatar(lista, ordem, total, posPref, pts, grp, acima, excl, modo, ordemUso);
 #endif
     pthread_mutex_unlock(&verTrava);
-    nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
+    if (!retomando) nf = fonteauto_fila_o(modo, total, posPref, pts, acima, excl, grp, rk, ordemUso, tentativas, fila);
+    else {
+      // Uma fila por nível de perda: a menor só entra depois das iguais.
+      unsigned char *fora = malloc((size_t)total);
+      nf = 0;
+      for (int nv = 0; fora && nv < FONTEFALHA_NIVEIS && nf < tentativas; nv++) {
+        for (q = 0; q < total; q++) fora[q] = excl[q] || nivel[q] != nv;
+        nf += fonteauto_fila_o(modo, total, posPref, pts, acima, fora, grp, rk, ordemUso, tentativas - nf, fila + nf);
+      }
+      free(fora);
+      // A IA só permuta dentro do grupo. Níveis diferentes não se misturam.
+      for (q = 0; q < total; q++) if (grp[q] >= 0) grp[q] = (signed char)(grp[q] + FONTEAUTO_GRUPOS * nivel[q]);
+    }
     if (modo == FONTEAUTO_MELHOR && !ordemUso && !iaOrdemExplicita()) {
       // Pontos já incluem a regra de MP4 da LG. A IA só pode permutar
       // posições dentro do mesmo empate de pontos, grupo e teto.
@@ -4612,7 +4694,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     free(ordem); }
   // Uma resposta que chegou durante a consulta de cache já pode desempatar.
   iaAplicar(fila, nf, nf > 0 && pref >= 0 && fila[0] == pref, &ia);
-  free(pts); free(acima); free(excl); free(grp); free(rk);
+  free(pts); free(acima); free(excl); free(grp); free(nivel); free(rk);
   if (nf < 1) {
     // Nenhuma candidata: dizer por que (so contagens, sem URL) para o log da TV.
     if (livres == 0 && total > 0)
@@ -5242,17 +5324,37 @@ static int automaticoCom(int regras) {
 // ao vivo escolhe sem elas (stream_automatico_canal).
 // A PROXIMA CANDIDATA DO AUTOMATICO, SE A ATUAL FALHAR, NAO E PIOR? (#202)
 // Chamar sob verTrava: tanto lista quanto exib podem ser substituidas pela UI.
+// Ao descer: dentro da qualidade máxima antes das que passam dela, depois a
+// altura e o HDR. Uma linha sem selo de SDR não vale menos que uma com ele.
+static int qualidadeDaRecuperacao(int i) {
+  PlayContinuidade c = continuidadeDe(&lista[i], NULL);
+  int q = c.altura * 4 + (c.faixa >= PLAY_FAIXA_HDR ? c.faixa : 0);
+  return acimaDoTetoAuto(&lista[i]) ? q - 1000000 : q;
+}
+static int recuperaMelhor(int i, int j) {
+  int a = grupoDe(i), b = grupoDe(j);
+  return a != b ? a < b : qualidadeDaRecuperacao(i) > qualidadeDaRecuperacao(j);
+}
 static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, int curta) {
   if (curta && (atualIdx < 0 || atualIdx >= n || atualIdx != atual)) return -1;
   // A vencedora inicial pode estar no fim: percorrer TODAS as nao tentadas,
   // na ordem do addon. Falhas anteriores ja estao excluidas nesta lista.
+  // Depois de um erro real, a que mantém a qualidade vem primeiro. Sem ela
+  // a próxima qualidade abaixo, em vez do cartão de erro e da folha.
+  int melhor = -1, menorPerda = FONTEFALHA_NIVEIS;
   for (int k = 0; k < n; k++) {
     int i = ORD(k);
     if (i == atualIdx || foraDoAutoComFiltro(i, filtro) || grupoDe(i) < 0) continue;
-    if (curta ? trocaCurtaCompativel(atualIdx, i)
-              : atualIdx != atual || trocaAutomaticaElegivel(atualIdx, i)) return i;
+    if (curta) {
+      if (trocaCurtaCompativel(atualIdx, i)) return i;
+      continue;
+    }
+    int perda = atualIdx == atual ? perdaNaRecuperacao(atualIdx, i) : FONTEFALHA_SEM_PERDA;
+    if (perda == FONTEFALHA_SEM_PERDA) return i;
+    if (perda < 0 || perda > menorPerda) continue;
+    if (perda < menorPerda || recuperaMelhor(i, melhor)) { melhor = i; menorPerda = perda; }
   }
-  return -1;
+  return melhor;
 }
 // O prazo curto precisa de uma alternativa compatível já na ordem em que
 // seria tentada. Uma alternativa sem dados ainda serve quando há erro real.
@@ -5263,6 +5365,16 @@ int stream_proxima_sem_perda(int origem) {
   int ok = n <= PREVIA_CURTA_MAX && proximaVODComFiltro(origem, &filtro, 1) >= 0;
   pthread_mutex_unlock(&verTrava);
   return ok;
+}
+// Rede lenta com o filme andando, ver stream_falha_proxima_mesma.
+int stream_proxima_mesma(int origem) {
+  pthread_mutex_lock(&verTrava);
+  unsigned geracao = listaGeracao;
+  if (mesmaNegadaAgora(origem, geracao)) { pthread_mutex_unlock(&verTrava); return 0; }
+  int i = origem == atual ? proximaVODComFiltro(origem, NULL, 0) : -1;
+  int ok = i >= 0 && mantemAtual(i);
+  pthread_mutex_unlock(&verTrava);
+  return mesmaResposta(ok, origem, geracao);
 }
 int stream_incompativel(int i) {
   pthread_mutex_lock(&verTrava);
@@ -11941,6 +12053,11 @@ static PlayContinuidade continuidadeDe(const Stream *s, const char *idioma) {
   if (c.idioma[0]) c.audio = nivelAudioLista(s->audioIdiomas, sizeof s->audioIdiomas, c.idioma, 1);
   return c;
 }
+static int episodioTrocado(const Stream *a, const Stream *b) {
+  EpisodioFonte ep = episodioDoArquivo(b);
+  return indicesDoPacoteDistintos(a, b) || episodiosDistintos(episodioLista, ep) ||
+         (ep.t >= 0 && episodiosDistintos(episodioDoArquivo(a), ep));
+}
 // Sob verTrava. Mudar apenas o serviço que entrega o MESMO arquivo não
 // muda a edição. O hash de uma temporada inteira sem fileIdx não basta.
 static int avaliarTrocaComFaixa(int origem, int destino, int *faltaFaixa) {
@@ -11949,9 +12066,7 @@ static int avaliarTrocaComFaixa(int origem, int destino, int *faltaFaixa) {
   const Stream *a = &lista[origem], *b = &lista[destino];
   if (a->filtro.naoVod) return PLAY_TROCA_COMPATIVEL;
   if (b->filtro.naoVod) return PLAY_TROCA_PERDA;
-  EpisodioFonte ep = episodioDoArquivo(b);
-  if (indicesDoPacoteDistintos(a, b) || episodiosDistintos(episodioLista, ep) ||
-      (ep.t >= 0 && episodiosDistintos(episodioDoArquivo(a), ep))) return PLAY_TROCA_PERDA;
+  if (episodioTrocado(a, b)) return PLAY_TROCA_PERDA;
   PlayContinuidade ref = origem == atual ? continuidade : continuidadeDe(a, continuidade.idioma);
   PlayContinuidade nova = continuidadeDe(b, ref.idioma);
   if (a->infoHash[0] && a->fileIdx >= 0 && a->fileIdx == b->fileIdx &&
@@ -11963,13 +12078,37 @@ static int avaliarTroca(int origem, int destino) {
   return avaliarTrocaComFaixa(origem, destino, NULL);
 }
 
-// A falta de selo não comprova SDR nem é falha do link. Ao mudar de
-// arquivo, manter o HDR ou DV conhecido até no prazo normal. As demais
-// incertezas continuam permitidas na recuperação após erro real.
-static int trocaAutomaticaElegivel(int origem, int destino) {
+// Sob verTrava. Quanto se perde ao recuperar de um erro real. -1 quando o
+// destino é outro episódio ou outro arquivo do pacote: esse nunca toca
+// sozinho. "Sem perda" só é exigência da troca preventiva, com a origem
+// ainda viva; aqui ela decide apenas a ordem. A falta de selo não comprova
+// SDR, por isso trocar HDR ou DV conhecido por faixa incerta conta como menor.
+static int perdaNaRecuperacao(int origem, int destino) {
+  if (origem < 0 || origem >= n || destino == origem) return FONTEFALHA_SEM_PERDA;
+  const Stream *a = &lista[origem], *b = &lista[destino];
+  if (a->filtro.naoVod) return FONTEFALHA_SEM_PERDA;
+  if (b->filtro.naoVod || episodioTrocado(a, b)) return -1;
   int faltaFaixa;
-  int troca = avaliarTrocaComFaixa(origem, destino, &faltaFaixa);
-  return troca != PLAY_TROCA_PERDA && !faltaFaixa;
+  if (avaliarTrocaComFaixa(origem, destino, &faltaFaixa) != PLAY_TROCA_PERDA)
+    return faltaFaixa ? FONTEFALHA_MENOR : FONTEFALHA_SEM_PERDA;
+  PlayContinuidade ref = origem == atual ? continuidade : continuidadeDe(a, continuidade.idioma);
+  PlayContinuidade nova = continuidadeDe(b, ref.idioma);
+  return playcontinuidade_mesma_versao(ref, nova) ? FONTEFALHA_MENOR : FONTEFALHA_OUTRA_VERSAO;
+}
+
+// Sob verTrava, com o filme andando: a outra não perde nada da que TOCA. A
+// continuidade guarda a original, e o automático pode já ter descido dela.
+static int mantemAtual(int destino) {
+  if (atual < 0 || atual >= n || destino < 0 || destino >= n) return 0;
+  const Stream *a = &lista[atual], *b = &lista[destino];
+  if (a->filtro.naoVod) return 1;
+  if (b->filtro.naoVod || episodioTrocado(a, b)) return 0;
+  PlayContinuidade ref = continuidadeDe(a, continuidade.idioma), nova = continuidadeDe(b, ref.idioma);
+  if (!audioHerdado) ref.audio = continuidade.audio;
+  if (a->infoHash[0] && a->fileIdx >= 0 && a->fileIdx == b->fileIdx && !strcasecmp(a->infoHash, b->infoHash))
+    return playcontinuidade_audio(ref, nova) != PLAY_TROCA_PERDA;
+  if (ref.faixa >= PLAY_FAIXA_HDR && nova.faixa == PLAY_FAIXA_INCERTA) return 0;
+  return playcontinuidade_comparar(ref, nova) != PLAY_TROCA_PERDA;
 }
 
 // Sob verTrava. Uma troca antecipada precisa de evidência positiva.
@@ -12043,14 +12182,32 @@ int stream_farol_tem_proxima(void) {
 // folha; a atual entra sempre (as demais cabem em max-1). `ok` = o automatico
 // poderia tocar a fonte (nada de excluida, fora de cache, aviso, decoder,
 // regra do dono ou P2P sem link) — e o mesmo crivo de proximaVOD.
-static int farolFontes(FarolFonteLinha *dst, int max, unsigned *geracao, int automatica) {
+// `nivel` >= 0 traz só as linhas com essa perda (conserto automático). -1 é o
+// menu manual, com todas.
+typedef struct { int indice, grupo, qualidade, posicao; } LinhaDescida;
+static int cmpDescida(const void *a, const void *b) {
+  const LinhaDescida *x = a, *y = b;
+  if (x->grupo != y->grupo) return x->grupo < y->grupo ? -1 : 1;
+  if (x->qualidade != y->qualidade) return x->qualidade > y->qualidade ? -1 : 1;
+  return x->posicao - y->posicao;
+}
+static int farolFontes(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel) {
   int q = 0;
   if (geracao) *geracao = 0;
   if (!dst || max < 2) return 0;
   pthread_mutex_lock(&verTrava);
   if (geracao) *geracao = listaGeracao;
+  // Ao descer, a mesma ordem de recuperaMelhor. A ação fica com a primeira.
+  LinhaDescida *desce = nivel > FONTEFALHA_SEM_PERDA && n > 0 && lista ? malloc(sizeof *desce * (size_t)n) : NULL;
+  if (desce) {
+    for (int k = 0; k < n; k++) {
+      int i = ORD(k);
+      desce[k] = (LinhaDescida){i, grupoDe(i), qualidadeDaRecuperacao(i), k};
+    }
+    qsort(desce, (size_t)n, sizeof *desce, cmpDescida);
+  }
   for (int k = 0; k < n && lista; k++) {
-    int i = ORD(k);
+    int i = desce ? desce[k].indice : ORD(k);
     const Stream *s = &lista[i];
     int ehAtual = i == atual;
     if (q >= max - 1 && !ehAtual) continue;
@@ -12065,7 +12222,7 @@ static int farolFontes(FarolFonteLinha *dst, int max, unsigned *geracao, int aut
     l->ok = (unsigned char)farolAlternativa(i);
     // Uma linha inelegível não ocupa o lugar de uma compatível depois do
     // limite do snapshot. O menu manual conserva todas as alternativas.
-    if (automatica && !ehAtual && (!l->ok || !trocaAutomaticaElegivel(atual, i))) {
+    if (nivel >= 0 && !ehAtual && (!l->ok || perdaNaRecuperacao(atual, i) != nivel)) {
       q--;
       continue;
     }
@@ -12077,13 +12234,14 @@ static int farolFontes(FarolFonteLinha *dst, int max, unsigned *geracao, int aut
     l->mkv = (unsigned char)ehMkv(s);
   }
   pthread_mutex_unlock(&verTrava);
+  free(desce);
   return q;
 }
 int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
-  return farolFontes(dst, max, geracao, 0);
+  return farolFontes(dst, max, geracao, -1);
 }
-int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao) {
-  return farolFontes(dst, max, geracao, 1);
+int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel) {
+  return farolFontes(dst, max, geracao, nivel);
 }
 // Troca pedida pelo Farol: nao passa por fontepref_guardar (so a escolha
 // manual da pessoa vira preferencia) e so vale na lista em que foi decidida.

@@ -140,6 +140,22 @@ class MediaHttpBudgetTest {
         next.close()
     }
 
+    @Test fun aSecondLoaderOfTheSamePreloadIsChargedAndKeepsTheExchangeSingle() {
+        assertNull(MediaHttpBudget.tryAcquirePreload(true))
+        val video = checkNotNull(MediaHttpBudget.tryAcquirePreload())
+        val audio = checkNotNull(MediaHttpBudget.tryAcquirePreload(true))
+        assertEquals(2, MediaHttpBudget.active())
+        assertEquals(MediaHttpBudget.LIMIT - 2, MediaHttpBudget.available())
+        // The player still finds its slot, and a third loader has to wait.
+        assertNull(MediaHttpBudget.tryAcquirePreload(true))
+        video.close()
+        assertNull(MediaHttpBudget.tryAcquirePreload())
+        audio.close()
+        assertEquals(0, MediaHttpBudget.active())
+        checkNotNull(MediaHttpBudget.tryAcquirePreload()).close()
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
     @Test fun preloadCannotTakeTheLastSharedOrDebridSlotEvenIfAddonHostWasUnknown() {
         for ((domain, cap) in listOf("example" to MediaHttpBudget.LIMIT, "tb-cdn.st" to MediaHttpBudget.DEBRID_PLAYER)) {
             val url = URL("https://stream.$domain/file")

@@ -2,6 +2,8 @@
 
 > Os dados brutos e os roteiros de medição citados aqui não estão mais na árvore. Eles ficaram na revisão [`eea5d48bc`](https://github.com/iqui27/nuvio-native-legacy/tree/eea5d48bca8baf68fa94004bad740aea2372e6c1/docs/pesquisa/play-21-aparelhos), de onde os comandos que dependem deles devem ser executados.
 
+> **Regra vigente desde 30 de dezembro de 2026.** Os números abaixo medem a regra anterior, que também recusava qualidade menor depois de um erro. Agora "sem perda" vale só para a troca preventiva, com a fonte original ainda viva. Depois de um erro real ou de buffering prolongado, o automático tenta primeiro as fontes sem perda, depois as de qualidade menor e por fim outro corte ou idioma. Outro episódio continua proibido. Nas mesmas 96 entradas, 28 trocas após erro terminam em qualidade menor, nenhuma no prazo curto, e 14 pedidos curtos ficam sem destino imediato, todos com reserva disponível após o erro. `tests/troca_fonte.sh` fixa essas contagens.
+
 A versão corrigida escolheu 26 alternativas entre os 48 cenários originais e recusou 22. Nenhuma das 26 caiu de resolução, perdeu a indicação de Dolby Vision ou mudou para um corte divergente segundo o comparador do aplicativo. Ao declarar faixa dinâmica e áudio, a mesma matriz selecionou 24 alternativas e recusou 24. As 46 recusas das duas séries incluem **duas alternativas que o motor consegue recuperar após erro real**. Em ambos os casos, só falta a identificação do corte da reserva.
 
 Em 30 de dezembro de 2026, os 128 testes passaram na VM IBM em modo normal e com ASan e UBSan. As 128 linhas foram idênticas nos dois modos. Cada linha identifica uma situação sintética. O resultado não estabelece a frequência de erros no uso real.

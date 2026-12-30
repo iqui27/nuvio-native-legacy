@@ -11,6 +11,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class HttpPreparoTest {
     private val spec = DataSpec.Builder().setUri(Uri.parse("https://media.example/movie.mkv")).build()
@@ -80,5 +85,78 @@ class HttpPreparoTest {
         assertThrows(IOException::class.java) { pedido.close() }
         pedido.close()
         assertEquals(listOf("reservar", "abrir", "fechar", "liberar"), eventos)
+    }
+
+    // DASH ou HLS com áudio separado: dois leitores do mesmo preparo.
+    @Test fun doisLeitoresSimultaneosCobramUmaVagaCadaSemCancelar() {
+        val pedidos = mutableListOf<Boolean>()
+        var livres = 2
+        var cancelou = false
+        val duplo = HttpPreparo(http, { outra ->
+            pedidos.add(outra)
+            if (livres > 0) { livres--; AutoCloseable { livres++ } } else null
+        }, { cancelou = true })
+        val video = duplo.createDataSource()
+        val audio = duplo.createDataSource()
+        video.open(spec)
+        audio.open(spec)
+        assertEquals(listOf(false, true), pedidos)
+        assertEquals(0, livres)
+        video.close()
+        audio.close()
+        assertEquals(2, livres)
+        assertFalse(cancelou)
+        assertTrue(duplo.adotar())
+    }
+
+    private fun esperandoVaga(vagas: Int = 1, doisLeitores: Boolean = true, soltar: (HttpPreparo, DataSource) -> Unit) {
+        val livres = AtomicInteger(vagas)
+        val cancelou = AtomicBoolean()
+        val duplo = HttpPreparo(http, {
+            if (livres.getAndUpdate { maxOf(it - 1, 0) } > 0) AutoCloseable { livres.incrementAndGet() } else null
+        }, { cancelou.set(true) }, doisLeitores)
+        val video = duplo.createDataSource()
+        val audio = duplo.createDataSource()
+        video.open(spec)
+        val fio = Executors.newSingleThreadExecutor()
+        try {
+            val pedido = fio.submit<Long> { audio.open(spec) }
+            assertThrows(TimeoutException::class.java) { pedido.get(250, TimeUnit.MILLISECONDS) }
+            assertEquals(vagas - 1, livres.get())
+            soltar(duplo, video)
+            assertEquals(1L, pedido.get(5, TimeUnit.SECONDS))
+            audio.close()
+            video.close()
+            assertEquals(vagas, livres.get())
+            assertFalse(cancelou.get())
+        } finally { fio.shutdownNow() }
+    }
+
+    @Test fun semSegundaVagaOLeitorEsperaOPrimeiroFechar() = esperandoVaga { _, video -> video.close() }
+
+    // O preparo do Próximo coexiste com o vídeo atual: mesmo com vaga livre o
+    // segundo leitor não a tira dele.
+    @Test fun comVideoTocandoOSegundoLeitorNaoTomaOutraVaga() =
+        esperandoVaga(vagas = 2, doisLeitores = false) { _, video -> video.close() }
+
+    @Test fun oPlayLiberaOLeitorQueEsperava() = esperandoVaga { duplo, _ -> assertTrue(duplo.adotar()) }
+
+    @Test fun cancelarOLeitorQueEsperaNaoCancelaOPreparo() {
+        var livres = 1
+        var cancelou = false
+        val duplo = HttpPreparo(http, { if (livres > 0) { livres--; AutoCloseable { livres++ } } else null },
+            { cancelou = true })
+        val video = duplo.createDataSource()
+        video.open(spec)
+        val fio = Executors.newSingleThreadExecutor()
+        val erro = fio.submit<Throwable?> {
+            try { duplo.createDataSource().open(spec); null } catch (e: Throwable) { e }
+        }
+        assertThrows(TimeoutException::class.java) { erro.get(250, TimeUnit.MILLISECONDS) }
+        fio.shutdownNow()
+        assertTrue(fio.awaitTermination(5, TimeUnit.SECONDS))
+        video.close()
+        assertEquals(1, livres)
+        assertFalse(cancelou)
     }
 }

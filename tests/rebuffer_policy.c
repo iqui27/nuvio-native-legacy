@@ -18,7 +18,8 @@ int video_erro_decoder_codigo(void) { return 0; }
 void stream_automatico_erro_decoder(int i, int c, int v) { (void)i; (void)c; (void)v; }
 void video_estatisticas(VideoStats *s) { video_stats_vazio(s); }
 void stream_contexto_guardado(const Stream *fonte) { assert(!fonte); }
-int stream_falha_tem_proxima(const FonteFalhaSessao *s, unsigned g) {
+int stream_proxima_mesma(int i) { (void)i; abort(); } // sem política: outra rota
+int stream_falha_proxima_mesma(const FonteFalhaSessao *s, unsigned g) {
   assert(s == fonteFalha && g == lista); return temProxima;
 }
 int main(int argc, char **argv) {

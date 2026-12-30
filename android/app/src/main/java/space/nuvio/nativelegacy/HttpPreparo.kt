@@ -11,29 +11,52 @@ import java.io.InterruptedIOException
  * os redirecionamentos internos do DefaultHttpDataSource até o close real. */
 internal class HttpPreparo(
     private val http: DataSource.Factory,
-    private val tentar: () -> AutoCloseable?,
+    /** O argumento diz se é mais um leitor do preparo que já tem vaga. */
+    private val tentar: (Boolean) -> AutoCloseable?,
     private val semVaga: () -> Unit,
+    /** Com um vídeo tocando a segunda vaga faria falta a ele: esperar o
+     * primeiro leitor fechar. */
+    private val doisLeitores: Boolean = true,
 ) : DataSource.Factory {
+    private val trava = Object()
     private var adotado = false
     private var recusado = false
+    private var abertas = 0
 
     // O Play pode alcançar a fila do próximo episódio antes da notificação
     // de recusa do leitor. Nesse caso a abertura normal assume imediatamente.
-    @Synchronized fun adotar(): Boolean {
-        if (recusado) return false
-        adotado = true
-        return true
+    fun adotar(): Boolean = synchronized(trava) {
+        if (!recusado) { adotado = true; trava.notifyAll() }
+        !recusado
     }
 
+    // DASH e HLS com áudio separado abrem dois leitores ao mesmo tempo. O
+    // segundo cobra outra vaga, se puder, ou espera o primeiro fechar. Só a falta da
+    // primeira vaga cancela o preparo. A espera acaba também quando o Play o
+    // adota, e o cancelamento do leitor interrompe a thread.
     private fun reservar(): AutoCloseable? {
-        synchronized(this) {
-            if (adotado) return null
-            if (recusado) throw InterruptedIOException("preload canceled")
-            tentar()?.let { return it }
+        synchronized(trava) {
+            while (true) {
+                if (adotado) return null
+                if (recusado) throw InterruptedIOException("preload canceled")
+                val outra = abertas > 0
+                if (!outra || doisLeitores) tentar(outra)?.let { abertas++; return it }
+                if (!outra) break
+                try { trava.wait(ESPERA_MS) } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException("preload interrupted")
+                }
+            }
             recusado = true
         }
         semVaga()
         throw InterruptedIOException("preload busy")
+    }
+
+    private fun devolver(vaga: AutoCloseable) {
+        try { vaga.close() } finally {
+            synchronized(trava) { abertas--; trava.notifyAll() }
+        }
     }
 
     // O método padrão getResponseHeaders() de DataSource não é delegado
@@ -43,6 +66,7 @@ internal class HttpPreparo(
     }
 
     companion object {
+        private const val ESPERA_MS = 100L
         // ProgressiveMediaPeriod 1.8.0 inclui este pedido até em VOD.
         // Não aceitar cabeçalhos de outros pedidos nem ampliar esta exceção
         // para rádios, faixas, outras extensões ou chaves de cache.
@@ -132,8 +156,9 @@ internal class HttpPreparo(
                 if (!aberta) return
                 aberta = false
                 try { origem.close() } finally {
-                    vaga?.close()
+                    val minha = vaga
                     vaga = null
+                    if (minha != null) devolver(minha)
                 }
             }
         }

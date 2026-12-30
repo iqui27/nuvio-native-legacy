@@ -6077,11 +6077,13 @@ static void tentarProximaFonteVOD(void) {
 #ifdef NV_ANDROID
   // Playback StreamFit: this source cannot keep up while playing (slow
   // download vs declared bitrate, or rebuffers). Same path as the stall, but
-  // only with a next candidate: a slow film keeps playing, never an error.
+  // only with a next candidate that keeps the quality: a slow film keeps
+  // playing, never an error. If that candidate then fails its check, this
+  // source is already closed and the usual order applies, lower quality last.
   else if (video_rede_lenta() &&
-           (fonteFalha ? stream_falha_tem_proxima(fonteFalha, fonteFalhaLista)
+           (fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
                        : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
-                         stream_proxima_vod(stream_atual()) >= 0)) motivo = 4;
+                         stream_proxima_mesma(stream_atual()))) motivo = 4;
 #endif
   // The TorBox recovery gave up (vigiarTbRecuperar): the failure it held.
   int aposRecuperacao = tbRecForcarMotivo;
@@ -14025,6 +14027,8 @@ void app_atualizar(float dt, Uint32 agora) {
     // usuario (pedido 1) continua abrindo a folha de fontes.
     if (pedido == 2 && (fonteFalha || fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS))
       pedido = 0;
+    // O filme ainda toca: sem outra que mantenha a qualidade, fica como esta.
+    if (pedido == 2 && !stream_proxima_mesma(stream_atual())) pedido = 0;
     if (pedido && fonteFalha) {
       // O pedido explicito abre Fontes; um aviso de duracao nao e erro de
       // playback nem timeout e nao pode gastar a politica de failover.

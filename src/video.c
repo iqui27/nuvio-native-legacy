@@ -1299,7 +1299,11 @@ static int cronPasso(double ms, double amostra) {
   double passo = ms - cronAnterior;
   int andou = cronAnterior >= 0 && passo >= 10 && passo <= 1500;
   double margem = cronAlvo > 1.0 && cronAlvo <= 10.0 ? 0.5 : 3.0;
-  if (cronAlvo >= 0 && !andou && fabs(amostra - cronAlvo) > margem) {
+  // Sem seek enviado, quem levou ao ponto foi playTime.start, que para no
+  // quadro-chave anterior: a mesma folga que confirma a retomada.
+  int perto = fabs(amostra - cronAlvo) <= margem ||
+              (!cronBusca.envio && inicioConfirmado(cronAlvo, cronAlvo, amostra));
+  if (cronAlvo >= 0 && !andou && !perto) {
     cronAnterior = -1;
     return 0;
   }
@@ -4202,10 +4206,16 @@ static void reconProgresso(void) {
   else {
     // O alvo otimista da barra nao prova que a fonte chegou a tocar. Sem
     // avanco vale o fallback de abertura, sem esperar 3 + 10 + 25 s na URL.
-    if (!cronAvanco) return;
     pthread_mutex_lock(&travaAmostra);
     pos = posAmostra;
     pthread_mutex_unlock(&travaAmostra);
+    if (!cronAvanco) {
+      // Pausado (a pergunta de retomada) o relogio nunca anda. A posicao que
+      // a TV informou nesta carga ja mostra que a fonte entregou o arquivo. O
+      // deslocamento do proxy existe antes do primeiro dado e nao conta.
+      if (pausaPedida && pos - proxyts_vod_deslocamento() > 0.5) reconIniciou = fonteTocou = 1;
+      return;
+    }
   }
   if (pos > 0.5) reconIniciou = fonteTocou = 1;
   nv_recon_progresso(&recon, pos);

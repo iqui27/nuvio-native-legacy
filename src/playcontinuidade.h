@@ -34,6 +34,13 @@ static inline int playcontinuidade_audio(PlayContinuidade a, PlayContinuidade b)
   return PLAY_TROCA_INCERTA;
 }
 
+// Outra resolução ou faixa dinâmica da mesma obra: o corte e o idioma
+// conhecidos permanecem.
+static inline int playcontinuidade_mesma_versao(PlayContinuidade a, PlayContinuidade b) {
+  return !(a.corte && b.corte && strcmp(a.corte, b.corte)) &&
+         playcontinuidade_audio(a, b) != PLAY_TROCA_PERDA;
+}
+
 // Incerteza permite recuperação após erro, mas não justifica encurtar o
 // prazo de uma abertura saudável. Preserva tanto DV quanto HDR e resolução.
 static inline int playcontinuidade_comparar(PlayContinuidade a, PlayContinuidade b) {
