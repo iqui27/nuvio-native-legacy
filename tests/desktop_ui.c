@@ -13,6 +13,12 @@ int ajustes_menu_topo(void) { return 0; }
 int ajustes_rail_recolhida(void) { return 0; }
 float gfx_escala_ui_base(void) { return 1; }
 float gfx_escala_txt(void) { return 1; }
+int ajustes_relogio_ligado(void) { return 0; }
+int perfis_ativo(void) { return 1; }
+const ColFolder *col_folder(int i) {
+  static const ColFolder folders[] = {{.id="a"}, {.id="b"}, {.id="c"}};
+  return i >= 4 && i <= 6 ? &folders[i - 4] : NULL;
+}
 int home_streaming_barra(const int **p) {
   static const int folders[] = {4, 5, 6};
   if (p) *p = folders;
@@ -64,6 +70,8 @@ int main(void) {
   assert(!menu_aberto() && menu_destino() == MENU_BUSCAR);
   desktopEscolher(MENU_STREAMING,0); assert(tvPastas(NULL)==3);
   n=tvOrdem(order);assert(order[8]==MENU_ST0 && order[9]==MENU_ST0+1 && order[11]==MENU_FONTES);
+  desktopEscolher(MENU_ST0 + 3, 0);
+  assert(menu_aberto() && menu_desktop_foco() == MENU_STREAMING && menu_pediu_colecao() == -1);
   desktopEscolher(MENU_ST0 + 1, 0);
   assert(menu_pediu_colecao() == 5 && !menu_aberto());
   desktopEscolher(MENU_RODAPE, 0);
