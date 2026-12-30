@@ -554,10 +554,10 @@ static int renderTexture(int w, int h) {
 // O ULTIMO QUADRO FICA na troca de canal (O-19): a textura dele continua viva e e
 // recomposta enquanto o canal novo abre. So vale se foi desenhada ha pouco: a
 // imagem de um filme fechado ha uma hora nao volta.
-static int congelar;
+static int congelar, quadroValido;
 static Uint32 quadroEm;
 static struct { int x, y, w, h; float u0, v0, u1, v1; } quadroCaixa;
-int video_quadro_guardado(void) { return renderer && texture && quadroEm && SDL_GetTicks() - quadroEm < 1500u; }
+int video_quadro_guardado(void) { return renderer && texture && quadroValido && SDL_GetTicks() - quadroEm < 1500u; }
 void video_quadro_congelar(void) { congelar = 1; }
 int video_desktop_render(int drawableW, int drawableH) {
   int parado = congelar && !(active && ready) && video_quadro_guardado();
@@ -580,7 +580,7 @@ int video_desktop_render(int drawableW, int drawableH) {
   if (!parado && (w != texW || h != texH)) {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
     texW = w; texH = h;
-    frameCached = 0;
+    frameCached = quadroValido = 0;
   }
   int ok = parado || renderTexture(w, h);
   bindFramebuffer(GL_FRAMEBUFFER, (GLuint)oldFbo);
@@ -605,7 +605,10 @@ int video_desktop_render(int drawableW, int drawableH) {
   else if (ok) { quadroCaixa.x = dx; quadroCaixa.y = dy; quadroCaixa.w = dw; quadroCaixa.h = dh;
     quadroCaixa.u0 = x0; quadroCaixa.v0 = y0; quadroCaixa.u1 = x1; quadroCaixa.v1 = y1; }
   if (ok) {
-    quadroEm = SDL_GetTicks() | 1u;
+    // Zero is a valid tick, including at wraparound. Rounding an even
+    // stamp up would make the frame seem expired in that same millisecond.
+    quadroEm = SDL_GetTicks();
+    quadroValido = 1;
     glBegin(GL_QUADS);
     glTexCoord2f(x0, 1-y0); glVertex2i(qx, qy);
     glTexCoord2f(x1, 1-y0); glVertex2i(qx+qw, qy);
@@ -639,6 +642,7 @@ void video_encerrar(void) {
   if (framebuffer) deleteFramebuffer(1, &framebuffer);
   if (texture) glDeleteTextures(1, &texture);
   texture = framebuffer = 0; texW = texH = 0;
+  quadroValido = congelar = 0;
   ready = active = 0;
   for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
   memset(cached,0,sizeof cached);

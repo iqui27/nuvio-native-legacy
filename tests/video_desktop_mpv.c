@@ -20,11 +20,17 @@ void video_mpv_test_invalid_start(int value);
 #endif
 
 static SDL_Window *window;
+#ifdef NV_MPV_VISUAL
+#include "mpv_visual.inc"
+#endif
 static void frame(void) {
   SDL_PumpEvents();
   video_bombear();
   glClearColor(0,0,0,0); glClear(GL_COLOR_BUFFER_BIT);
   video_desktop_render(320,180);
+#ifdef NV_MPV_VISUAL
+  if (observe) actualColor=marker();
+#endif
   SDL_GL_SwapWindow(window); video_desktop_swap();
   SDL_Delay(10);
 }
@@ -201,12 +207,16 @@ int main(int argc, char **argv) {
   video_mpv_test_invalid_start(0);
   // A UI redraw can race the native seek before our next event pump.
   // Never certify the old frame or lose the only new paused frame.
+#ifdef NV_MPV_VISUAL
+  checkPausedSeeks();
+#else
   video_buscar(4.8);
   SDL_Delay(80);
   assert(video_desktop_render(320,180));
   assert(!video_mpv_quadro_pronto());
   waitPosition(4.6, 5.1, 1);
   waitFreshFrame();
+#endif
 #endif
   assert(video_tocar_retomada(argv[1], 0, 60));
   waitReady();
@@ -223,12 +233,18 @@ int main(int argc, char **argv) {
   while (!video_seek_desistiu() && SDL_GetTicks64()<until) frame();
   assert(video_seek_desistiu() && !video_falhou() && video_tocando());
   waitFreshFrame();
+#ifdef NV_MPV_VISUAL
+  puts("DECLINED playing=1 failed=0 fresh=1 OK");
+#endif
   video_mpv_test_invalid_seek(0);
   video_buscar(2.5);
   assert(!video_mpv_quadro_pronto());
   waitPosition(2.4, 3.5, 0);
   waitFreshFrame();
   assert(!video_seek_desistiu());
+#ifdef NV_MPV_VISUAL
+  puts("RECOVER playing=1 seek=2.5 fresh=1 OK");
+#endif
   video_mpv_test_no_clock(1);
   assert(video_tocar_retomada(argv[1], NAN, 0));
   waitReady();
@@ -239,6 +255,11 @@ int main(int argc, char **argv) {
   waitPosition(0.25, 5.9, 0);
 #endif
   video_encerrar(); SDL_GL_DeleteContext(context); SDL_DestroyWindow(window); SDL_Quit();
+#ifdef NV_MPV_VISUAL
+  puts(failures ? "mpv visual FAIL" : "mpv visual OK");
+  return failures ? 1 : 0;
+#else
   puts("mpv smoke: states, GL pixels/orientation/alpha/crop, audio/subtitles, seek, resume/reload, EOF/error OK");
   return 0;
+#endif
 }
