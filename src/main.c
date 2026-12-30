@@ -2642,7 +2642,9 @@ int main(int argc, char **argv) {
     // anim_dt_quadro.
     static float restoDt;
 #if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
-    float dt = anim_passo_tela((float)(dtms / 1000.0), hzUi, 0.05f, &restoDt);
+    // A taxa de AGORA: hzUi so e relida a cada 3 s, e ate la a troca de modo do
+    // painel (60 para 50) deixava o passo na grade errada.
+    float dt = anim_passo_tela((float)(dtms / 1000.0), hzDaUi(), 0.05f, &restoDt);
 #else
     float dt = anim_passo_tela((float)(dtms / 1000.0), 0, 0.05f, &restoDt);
 #endif

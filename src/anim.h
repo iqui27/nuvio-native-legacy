@@ -35,9 +35,10 @@ __attribute__((weak)) unsigned anim_quadro_id = 0;
 // Longe dele (painel em outra taxa) vale a medida. `teto`: depois de um quadro
 // perdido a animacao continua de onde estava em vez de saltar.
 static inline float anim_passo_tela(float dt, int hz, float teto, float *resto) {
-  if (hz > 0 && dt > 0.0f && dt <= teto) {
+  // A 24 Hz o quadro tem 41,7 ms: o mesmo tremor passa de 50 e nao e pausa.
+  if (hz > 0 && dt > 0.0f && dt <= fmaxf(teto, 1.35f / (float)hz)) {
     float t = 1.0f / (float)hz, total = dt + *resto, n = floorf(total / t + 0.5f);
-    if (n >= 1.0f && fabsf(total - n * t) < 0.35f * t) { *resto = total - n * t; return n * t; }
+    if (n >= 1.0f && fabsf(total - n * t) < 0.35f * t) { *resto = total - n * t; return fminf(n * t, teto); }
   }
   *resto = 0.0f;
   return dt > teto ? teto : dt;
