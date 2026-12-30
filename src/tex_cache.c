@@ -3019,6 +3019,14 @@ static SDL_Surface *reduzirBilinear(SDL_Surface *src, int lw, int lh) {
       unsigned k;
       for (k = 0; k < 4; k++)
         out[ox * 4 + k] = (unsigned char)((a[k] * w00 + b[k] * w10 + c[k] * w01 + d[k] * w11 + 32768) >> 16);
+      // A COR PESA PELO ALFA, como na media de area: sem isto o preto escondido
+      // sob o transparente entra na borda do logo e vira contorno cinza. Opaco
+      // (e alfa igual nos quatro) ja saiu certo acima. 255 x 255 x 65536 cabe.
+      if (a[3] != b[3] || a[3] != c[3] || a[3] != d[3]) {
+        unsigned pa = a[3] * w00, pb = b[3] * w10, pc = c[3] * w01, pd = d[3] * w11, pt = pa + pb + pc + pd;
+        if (pt) for (k = 0; k < 3; k++)
+          out[ox * 4 + k] = (unsigned char)((a[k] * pa + b[k] * pb + c[k] * pc + d[k] * pd + pt / 2) / pt);
+      }
     }
   }
   if (SDL_MUSTLOCK(src)) SDL_UnlockSurface(src);
