@@ -1068,6 +1068,9 @@ IGNORAR_POR_ARQUIVO = {
     # EDICOES reconhece "sem cortes" no nome do arquivo. O token só participa
     # da comparação, o nome canônico da edição é "Uncut".
     "src/streams.c": {"sem"},
+    # comentario() compara estes termos com o nome da faixa de áudio para
+    # desempatar a escolha automática. Nunca são desenhados.
+    "src/audioescolha.c": {"sem", "comentÁrio", "comentÁrios"},
     # Campo "erro" da rota de tradução e formato persistido de consentimento.
     # São dados de protocolo. O texto exibido na TV passa por i18n normalmente.
     "src/ialegenda.c": {"ia sem configuracao"},
