@@ -854,6 +854,19 @@ int stream_automatico_excluir(int indice) {
   pthread_mutex_unlock(&autoExclTrava);
   return resultado;
 }
+static int automaticoReincluir(int indice) {
+  int resultado = 0;
+  pthread_mutex_lock(&autoExclTrava);
+  for (int i = 0; i < nAutomaticasExcluidas; i++) if (automaticasExcluidas[i] == indice) {
+    automaticasExcluidas[i] = automaticasExcluidas[--nAutomaticasExcluidas];
+    atomic_fetch_add(&folhaRevisao, 1);
+    scanInvalidar();
+    resultado = 1;
+    break;
+  }
+  pthread_mutex_unlock(&autoExclTrava);
+  return resultado;
+}
 // IRMAS DE UMA FONTE QUE O PLAYER NAO CONSEGUIU ABRIR. Nos logs do .tpk 1.6.0
 // (10384, 10406, 10414, 10417) o automatico escolhia "4KHDHub 4K", o player
 // dava ConnectionFailed, e as duas tentativas seguintes eram OUTROS links
@@ -3054,6 +3067,19 @@ void stream_falha_identidade(const Stream *s, char *dst, unsigned tam) {
     hash[j] = 0;
     snprintf(dst, tam, "%s:%d", hash, s->fileIdx);
   } else snprintf(dst, tam, "%s\n%s", s->url, s->cabecalhos);
+}
+int stream_automatico_recusar_arquivo(int indice, int sim) {
+  int k = 0;
+  pthread_mutex_lock(&verTrava);
+  if (indice >= 0 && indice < n) {
+    const Stream *a = &lista[indice];
+    for (int i = 0; i < n; i++)
+      if (i == indice || (a->infoHash[0] ? a->fileIdx == lista[i].fileIdx && !strcasecmp(a->infoHash, lista[i].infoHash)
+                                         : a->url[0] && !strcmp(a->url, lista[i].url)))
+        k += sim ? stream_automatico_excluir(i) : automaticoReincluir(i);
+  }
+  pthread_mutex_unlock(&verTrava);
+  return k;
 }
 static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, int origemCurta,
                                 FonteFalhaCandidata **saida, Stream **fontes, int *quantidade, int *totalFontes) {

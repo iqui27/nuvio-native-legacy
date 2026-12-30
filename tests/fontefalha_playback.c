@@ -70,6 +70,8 @@ const char *player_id_canal(void) { return ""; }
 const char *player_tipo_canal(void) { return ""; }
 int player_carregando(void) { return carregando; }
 int player_fonte_falhou(void) { return playerFalhou; }
+static int semRede;
+int rede_saude_offline(void) { return semRede; }
 static int pausado, pedidoDuracao, semAlternativa, bit4k;
 int player_pausa_pessoa(void) { return pausado; }
 int player_pediu_proxima_fonte(void) { int p = pedidoDuracao; pedidoDuracao = 0; return p; }
@@ -133,8 +135,10 @@ int stream_troca_sem_perda(unsigned ger, int atual, int destino) {
 }
 void stream_vod_falhou(int i) { (void)i; mortas++; }
 int stream_automatico_excluir(int i) { (void)i; mortas++; return 1; }
+static int recusadas, semProxima;
+int stream_automatico_recusar_arquivo(int i, int sim) { (void)i; recusadas = sim; return 1; }
 int stream_automatico_excluir_irmas(int i) { (void)i; irmas++; return 1; }
-int stream_proxima_vod(int i) { (void)i; legadas++; return 1; }
+int stream_proxima_vod(int i) { (void)i; legadas++; return semProxima ? -1 : 1; }
 int ajustes_fonte_repor(void) { return 2; }
 int debrid_servico_disponivel(int servico) { return servico == 0 || servico == 1; }
 const char *i18n(const char *s) { return s; }
@@ -335,7 +339,7 @@ void player_inicio_falha(void) {
 }
 static void resetar(void) {
   poucaMemoria = semResposta = conexaoUnica = 0;
-  pausado = pedidoDuracao = semAlternativa = bit4k = 0;
+  recusadas = semProxima = semRede = pausado = pedidoDuracao = semAlternativa = bit4k = 0;
   falhasAntesDeParar = 0;
   assert(!worker && !fioFonteVivo);
   errosGenericos = vencerAoCapturar = vencerAoAplicar = vencerAoConferir = 0;
@@ -473,18 +477,59 @@ static void pausaNaoTrocaFonte(void) {
   agora += 1000; tentarProximaFonteVOD(); assert(worker && paradas == 1);
   bufferMs = 0; concluirWorker(); processarFonteJob();
 }
+// A contagem do primeiro buffer não vale no quadro em que a fonte abre.
+static void aberturaZeraContagemDaTravada(void) {
+  resetar(); rotasRestantes = 1; bit4k = 1; fontes[0].badges = 1;
+  carregando = 1; pronto = 0; agora = fonteVODDesde + 50000; bufferMs = 50000;
+  tentarProximaFonteVOD(); assert(!worker && !paradas);
+  carregando = 0; pronto = 1;
+  for (int s = 0; s < 30; s++, agora += 1000, bufferMs += 1000) tentarProximaFonteVOD();
+  assert(!worker && !paradas);
+  agora += 1000; bufferMs += 1000; tentarProximaFonteVOD(); assert(worker && paradas == 1);
+  bufferMs = 0; concluirWorker(); processarFonteJob();
+}
+// Sem internet nenhuma outra fonte ajuda; quando volta, a atual tem o prazo.
+static void quedaDaInternetNaoTrocaFonte(void) {
+  resetar(); rotasRestantes = 1; agora = 300000; bufferMs = 1000; semRede = 1;
+  for (int s = 0; s < 120; s++, agora += 1000, bufferMs += 1000) tentarProximaFonteVOD();
+  semRede = 0;
+  for (int s = 0; s < 30; s++, agora += 1000, bufferMs += 1000) tentarProximaFonteVOD();
+  assert(!worker && !paradas);
+  agora += 1000; tentarProximaFonteVOD(); assert(worker && paradas == 1);
+  bufferMs = 0; concluirWorker(); processarFonteJob();
+  // Queda curta que acaba antes dos 30 s: o prazo também recomeça da volta.
+  resetar(); rotasRestantes = 1; agora = 500000; bufferMs = 1000;
+  for (int s = 1; s < 58; s++, agora += 1000, bufferMs += 1000) {
+    semRede = s >= 5 && s < 29; tentarProximaFonteVOD();
+  }
+  assert(!worker && !paradas);
+  for (int s = 0; s < 3; s++, agora += 1000, bufferMs += 1000) tentarProximaFonteVOD();
+  assert(worker && paradas == 1);
+  bufferMs = 0; concluirWorker(); processarFonteJob();
+}
 // Fim da contagem do aviso de duração: segue para a rota restante; sem rota o
 // filme continua e o aviso volta.
 static void outraObraTrocaFonte(void) {
   resetar(); rotasRestantes = 0; pedidoDuracao = 2;
   atenderPedidoProximaFonte();
   assert(semAlternativa == 1 && !worker && !paradas && !legadas);
+  FonteFalhaCandidata mesmo = { .indice = 0, .nativa = 1, .identidade = "hash-a:0" };
+  strcpy(mesmo.addon, "addon-a");
+  FonteFalhaSessao *copia = fontefalha_sessao_clonar(fonteFalha);
+  assert(copia && fontefalha_tentar(copia, &mesmo, 1));   // a recusa caiu
+  fontefalha_sessao_liberar(copia);
   rotasRestantes = 1; pedidoDuracao = 2;
   atenderPedidoProximaFonte();
   assert(semAlternativa == 1 && worker && paradas == 1 && fonteJob.tipo == FJOB_FALHA);
   assert(tentativaN == 2 && !mortas && !legadas);
+  assert(!fontefalha_tentar(fonteFalha, &mesmo, 1));   // o segundo debrid traria a mesma obra
   concluirWorker(); processarFonteJob();
   assert(fonteEscolhida == 1 && aplicacoes == 1);
+  // Sem failover e sem outro arquivo: o aviso volta e nada sai do automático.
+  resetar(); fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+  fonteVODTentativas = 1; semProxima = 1; recusadas = -1; pedidoDuracao = 2;
+  atenderPedidoProximaFonte();
+  assert(semAlternativa == 1 && !worker && !paradas && recusadas == 0 && legadas == 1);
 }
 static void respostaObsoletaNaoGastaSessaoAtual(void) {
   for (int caso = 0; caso < 5; caso++) {
@@ -1190,6 +1235,7 @@ int main(int argc, char **argv) {
   amostrasInvalidasNaoSubstituemQuadro(); prazoDeAbertura();
   sinaisQueNaoTrocamFonte();
   travadaLongaTrocaFonte(); primeiroBufferNaoEncurtaAbertura(); pausaNaoTrocaFonte();
+  aberturaZeraContagemDaTravada(); quedaDaInternetNaoTrocaFonte();
   outraObraTrocaFonte(); respostaObsoletaNaoGastaSessaoAtual();
   cancelarNaoPublicaWorker();
   pedidoNovoEsperaSlotSemHerdarOrcamento(0); pedidoNovoEsperaSlotSemHerdarOrcamento(1);

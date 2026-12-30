@@ -35,6 +35,7 @@ enum { PF_NADA, VOD_FONTE_MAX_TENTATIVAS=3 };
 #define player_aberto() 1
 #define player_quer_sair() 0
 #define player_pausa_pessoa() 0
+#define rede_saude_offline() 0
 #define player_carregando() 0
 #define fonteFalhaLista 0u
 #define player_fonte_fora_cache() 0

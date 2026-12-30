@@ -274,6 +274,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "m3u.h"
 #include "guiav5ui.h"
 #include "rede.h"
+#include "redesaude.h"
 #include "ts_sonda.h"
 #include <unistd.h>
 #include "ondever.h"
@@ -6027,24 +6028,29 @@ static int travadaTemProxima(void) {
 // 1 = trocar, 0 = nada a fazer, -1 = o buffer ainda anda, espera por ele.
 // Antes de a fonte abrir quem decide e aberturaVencida: Android e TPK contam o
 // primeiro buffer como travada, e um 4K que leva 50 s para abrir seria
-// descartado. Parado pela pessoa nao conta; ao voltar, o prazo recomeca.
+// descartado. Parado pela pessoa ou sem internet tambem nao e culpa da fonte.
+// `livre` e o ultimo instante assim: o prazo inteiro recomeca dele, para a
+// contagem velha nao trocar a fonte no quadro em que ela abre ou a rede volta.
 static int travadaPedeTroca(void) {
-  static Uint32 pausou;
+  static Uint32 livre;
   Uint32 agora = SDL_GetTicks();
+  unsigned ms = video_bufferando_ms();
   int abriu = video_fonte_tocou() || !player_carregando();
 #ifdef NV_ANDROID
   abriu |= video_quadro_visto();
 #endif
-  if (player_pausa_pessoa()) { pausou = agora ? agora : 1; return 0; }
-  if (!video_bufferando_ms()) pausou = 0;
-  if (video_bufferando_ms() <= VOD_FONTE_BUFFER_MS || !abriu ||
-      (pausou && agora - pausou <= VOD_FONTE_BUFFER_MS)) return 0;
+  if (!abriu || player_pausa_pessoa() || (ms && rede_saude_offline())) {
+    livre = agora ? agora : 1;
+    return 0;
+  }
+  if (!ms) livre = 0;
+  if (ms <= VOD_FONTE_BUFFER_MS || (livre && agora - livre <= VOD_FONTE_BUFFER_MS)) return 0;
 #ifdef NV_ANDROID
   // Segura a troca so enquanto o fim do buffer ANDA (bufavanco.h), por fonte.
   // Para VOD no Android, a borda vem de VideoStats.bufferSeg.
   { static BufAvanco av; VideoStats vs;
     video_estatisticas(&vs);
-    if (bufavanco_segura(&av, fonteVODDesde, video_bufferando_ms(), agora,
+    if (bufavanco_segura(&av, fonteVODDesde, ms, agora,
                          bufavanco_borda(video_pos(), vs.bufferSeg))) return fonteFalha ? 0 : -1;
   }
 #endif
@@ -6228,25 +6234,36 @@ static void atenderPedidoProximaFonte(void) {
   // usuario (pedido 1) continua abrindo a folha de fontes.
   // Outra obra no lugar do titulo e falha da fonte: uma qualidade menor do
   // titulo certo serve. Sem nenhuma, o aviso volta depois da contagem.
-  if (pedido == 2 && !(fonteFalha ? stream_falha_tem_proxima(fonteFalha, fonteFalhaLista)
-                                  : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
-                                    stream_proxima_vod(stream_atual()) >= 0)) {
-    player_duracao_sem_alternativa();
-    pedido = 0;
-  }
   if (pedido == 2 && fonteFalha) {
-    printf("[fonte] failover: fonte %d parece outra obra; verificando rota seguinte\n", stream_atual());
-    player_voltar_a_esperar();
-    if (pedirProximaFonteVOD(stream_atual(), 0))
-      player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
-    pedido = 0;
+    // O arquivo e outra obra em qualquer debrid. A duracao do catalogo tambem
+    // erra: sem outra rota a recusa cai, e com ela o arquivo vira o ultimo
+    // recurso, para nao fechar o filme e terminar em erro.
+    char id[NV_MEDIA_URL_MAX + 512];
+    int atual = stream_atual();
+    stream_falha_identidade(stream_item(atual), id, sizeof id);
+    fontefalha_arquivo_recusado(fonteFalha, id, FONTEFALHA_RECUSADO);
+    if (stream_falha_tem_proxima(fonteFalha, fonteFalhaLista)) {
+      fontefalha_arquivo_recusado(fonteFalha, id, FONTEFALHA_ULTIMO_RECURSO);
+      printf("[fonte] failover: fonte %d parece outra obra; verificando rota seguinte\n", atual);
+      player_voltar_a_esperar();
+      if (pedirProximaFonteVOD(atual, 0))
+        player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
+    } else {
+      fontefalha_arquivo_recusado(fonteFalha, id, FONTEFALHA_ACEITO);
+      player_duracao_sem_alternativa();
+    }
+    return;
+  }
+  if (pedido == 2 && fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS) {
+    player_duracao_sem_alternativa();
+    return;
   }
   if (pedido && fonteFalha) {
     // O pedido explicito abre Fontes e nao gasta a politica de failover.
     nomeParaFolha(); stream_folha_abrir();
   } else if (pedido) {
     int atual = stream_atual();
-    if (atual >= 0) stream_automatico_excluir(atual);
+    stream_automatico_recusar_arquivo(atual, 1);
     if (stream_proxima_vod(atual) >= 0) {
       printf("[fonte] duracao: descartou %d; tentando proxima (%s)\n",
              atual, pedido == 2 ? "automatico" : "OK");
@@ -6254,6 +6271,9 @@ static void atenderPedidoProximaFonte(void) {
       (void)pedirProximaFonteVOD(atual, 0);
     } else if (pedido == 1) {
       nomeParaFolha(); stream_folha_abrir();
+    } else {
+      stream_automatico_recusar_arquivo(atual, 0);
+      player_duracao_sem_alternativa();
     }
   }
 }

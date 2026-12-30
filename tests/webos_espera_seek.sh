@@ -26,7 +26,7 @@ travada = '\n'.join(pegar(app,r'^static int %s\(void\) \{.*?^\}' % n) for n in (
 prazo = pegar(app,r'^#define VOD_FONTE_BUFFER_MS [^\n]+')
 pump = pegar(video,r'^  \{ Uint32 pend = bufferandoFimPend;.*?^    \} \}')
 qoe = pegar(player,r'^      unsigned agora = SDL_GetTicks\(\), buf = video_bufferando_ms\(\);.*?playinicio_parada\(&inicioPlay, agora\);')
-assert 'video_bufferando_ms() <= VOD_FONTE_BUFFER_MS' in travada and 'motivo = 3;' in vod
+assert 'ms <= VOD_FONTE_BUFFER_MS' in travada and 'motivo = 3;' in vod
 assert 'BUFFERANDO_SEEK_FOLGA_MS' in pump and 'medirParada' in qoe
 (tmp/"consumidores.inc").write_text(
     prazo+'\n'+travada+'\n'+vod+'\nstatic void bombearFolga(void) {\n'+pump+

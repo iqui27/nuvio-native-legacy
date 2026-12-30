@@ -335,7 +335,7 @@ int fontefalha_addon_definir_ao_vivo(const char *chave, int ligado) {
 }
 
 typedef struct { char addon[FONTEFALHA_CHAVE]; int usadas[5]; } UsoAddon;
-typedef struct { char *identidade; int servico, addon, descontada, url; } Tentativa;
+typedef struct { char *identidade; int servico, addon, descontada, url, recusado; } Tentativa;
 struct FonteFalhaSessao {
   FonteFalhaConfig cfg;
   // Filtro temporario so DESTA sessao (acoes de fonte do Farol): somado ao
@@ -348,6 +348,7 @@ struct FonteFalhaSessao {
   int inicio;
   int preferido, aberta, diretas, total, usadas[4];
   int parcial, parcialIndice, parcialServico;
+  int ultimoRecurso;   // so restam os arquivos adiados por fontefalha_arquivo_recusado
   UsoAddon *uso; int nUso;
   Tentativa *tentada; int nTentada;
   char **urls; int nUrls;
@@ -360,7 +361,15 @@ static int usoIndice(const FonteFalhaSessao *s, const char *chave) {
 static int jaTentada(const FonteFalhaSessao *s, const FonteFalhaCandidata *c, int servico) {
   if (!c->identidade || !c->identidade[0]) return 1;
   for (int i = 0; i < s->nTentada; i++)
-    if (s->tentada[i].servico == servico && !strcmp(s->tentada[i].identidade, c->identidade)) return 1;
+    if ((s->tentada[i].servico == servico || s->tentada[i].recusado == FONTEFALHA_RECUSADO ||
+         (s->tentada[i].recusado && !s->ultimoRecurso)) &&
+        !strcmp(s->tentada[i].identidade, c->identidade)) return 1;
+  // Aplicar uma fonte direta grava na lista o endereco depois do
+  // redirecionamento, que nao e mais o da identidade tentada.
+  if (servico < 0) for (int i = 0; i < s->nUrls; i++) {
+    size_t t = strlen(s->urls[i]);
+    if (!strncmp(c->identidade, s->urls[i], t) && c->identidade[t] == '\n') return 1;
+  }
   return 0;
 }
 static int limiteAddon(const FonteFalhaSessao *s, const char *chave) {
@@ -531,7 +540,15 @@ static int proximaDaLista(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int
 }
 int fontefalha_proxima(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int completa, FonteFalhaRota *r) {
   if (!s || !r || n < 0 || (n && !c)) return FONTEFALHA_FIM;
-  if (!s->parcial) return proximaDaLista(s, c, n, completa, r);
+  if (!s->parcial) {
+    int estado = proximaDaLista(s, c, n, completa, r);
+    if (estado != FONTEFALHA_FIM || s->ultimoRecurso) return estado;
+    for (int i = 0; i < s->nTentada; i++) if (s->tentada[i].recusado == FONTEFALHA_ULTIMO_RECURSO) {
+      s->ultimoRecurso = 1;
+      return proximaDaLista(s, c, n, completa, r);
+    }
+    return estado;
+  }
   // A lista pode crescer ou mudar entre a prévia e a cópia do worker.
   // Recalcular com as regras reais, sem transformar a prévia em preferência.
   if (s->nTentada) return FONTEFALHA_ESPERAR;
@@ -555,7 +572,7 @@ int fontefalha_tentar(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int ser
   Tentativa *t = realloc(s->tentada, (size_t)(s->nTentada + 1) * sizeof *t);
   if (!t) { free(id); return 0; }
   s->tentada = t;
-  t[s->nTentada++] = (Tentativa){id, servico, a, 0, -1};
+  t[s->nTentada++] = (Tentativa){id, servico, a, 0, -1, 0};
   s->uso[a].usadas[grupo(servico)]++;
   if (servico >= 0) s->usadas[servico]++; else s->diretas++;
   s->total++;
@@ -580,6 +597,11 @@ int fontefalha_url_registrar(FonteFalhaSessao *s, const char *url) {
   s->urls = v; s->urls[s->nUrls] = copia;
   s->tentada[s->nTentada - 1].url = s->nUrls++;
   return 1;
+}
+void fontefalha_arquivo_recusado(FonteFalhaSessao *s, const char *identidade, int estado) {
+  if (!s || !identidade || !*identidade) return;
+  for (int i = 0; i < s->nTentada; i++)
+    if (!strcmp(s->tentada[i].identidade, identidade)) s->tentada[i].recusado = estado;
 }
 void fontefalha_provedor_recusado(FonteFalhaSessao *s, int p) { if (s && p >= 0 && p < 4) s->disponiveis &= ~(1u << p); }
 int fontefalha_semear(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int p, const char *url) {

@@ -434,6 +434,34 @@ static void verificar_auto_multi_debrid_mesmo_torrent(void) {
   servicosDisp = 1u;
 }
 
+// O arquivo é outra obra: o segundo debrid e a linha igual de outro add-on
+// trariam o mesmo. Com e sem failover a próxima é outro arquivo, mesmo menor.
+static void verificar_arquivo_de_outra_obra(void) {
+  manualCfg = 0; resolverOk = 1; servicosDisp = 3u;
+  FonteFalhaConfig cfg = cfgPadrao(1);
+  Stream l[3] = { mkHash("2160p", "hash000000000000000000000000000000000000", 2160, 4000),
+                  mkHash("2160p", "HASH000000000000000000000000000000000000", 2160, 4000),
+                  mkHash("1080p", "hash111111111111111111111111111111111111", 1080, 2000) };
+  l[0].fileIdx = l[1].fileIdx = l[2].fileIdx = 0;
+  strcpy(l[1].addonChave, "outro-addon");
+  stream_definir_lista(l, 3);
+  unsigned ger = stream_lista_geracao();
+  int idx = -1, serv = -1;
+  char url[NV_MEDIA_URL_MAX] = "", id[256];
+  FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, servicosDisp, -1);
+  assert(s && stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+  assert(idx == 0 && serv == 0 && stream_falha_aplicar(idx, ger, serv, url));
+  stream_definir_atual(idx); fontefalha_marcar_aberta(s);
+  stream_falha_identidade(stream_item(0), id, sizeof id);
+  fontefalha_arquivo_recusado(s, id, FONTEFALHA_RECUSADO);
+  assert(stream_falha_tem_proxima(s, ger));
+  assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+  assert(idx == 2);
+  fontefalha_sessao_liberar(s);
+  assert(stream_automatico_recusar_arquivo(0, 1) == 2 && stream_proxima_vod(0) == 2);
+  assert(stream_automatico_recusar_arquivo(0, 0) == 2 && stream_proxima_vod(0) == 1);
+  servicosDisp = 1u;
+}
 static void verificar_usenet_e_orcamento_da_sonda(void) {
   farolacao_fonte_encerrar();
   manualCfg = 0;
@@ -1043,6 +1071,7 @@ int main(int argc, char **argv) {
   verificar_arquivo_no_pacote();
   verificar_descida_no_teto();
   verificar_teto_antes_da_faixa();
+  verificar_arquivo_de_outra_obra();
   verificar_rede_lenta_depois_de_descer();
   verificar_renovacao();
   stream_definir_lista(NULL, 0);

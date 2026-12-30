@@ -111,6 +111,11 @@ int fontefalha_url_registrar(FonteFalhaSessao *sessao, const char *url);
 // repetir sua URL e conta esse primeiro link no servico que a resolveu.
 int fontefalha_semear(FonteFalhaSessao *sessao, const FonteFalhaCandidata *c,
                      int servico, const char *url);
+// O arquivo em si parece errado (outra obra): RECUSADO, nenhum servico o tenta
+// de novo; ULTIMO_RECURSO, so quando nao sobra outra rota. So vale para um
+// arquivo que a sessao ja tentou.
+enum { FONTEFALHA_ACEITO, FONTEFALHA_RECUSADO, FONTEFALHA_ULTIMO_RECURSO };
+void fontefalha_arquivo_recusado(FonteFalhaSessao *sessao, const char *identidade, int estado);
 void fontefalha_provedor_recusado(FonteFalhaSessao *sessao, int servico);
 void fontefalha_marcar_aberta(FonteFalhaSessao *sessao);
 int fontefalha_tentativas(const FonteFalhaSessao *sessao);

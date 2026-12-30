@@ -391,6 +391,9 @@ int stream_vod_renovar(const struct AddonsConsulta *consulta, const char *id, co
 int stream_vod_renovada_aplicar(int indice, unsigned lista, const Stream *fonte, uint64_t sessao);
 int stream_falha_renovar(int indice, unsigned lista, int servico,
                          int (*cancelado)(void *), void *ctx, char *url, unsigned tam);
+// Tira do automatico a fonte e as linhas com o mesmo arquivo (outro add-on).
+// sim = 0 devolve as duas ao automatico.
+int stream_automatico_recusar_arquivo(int indice, int sim);
 void stream_falha_identidade(const Stream *fonte, char *dst, unsigned tam);
 // Lista de outro episodio: construir na UI, onde as preferencias estao
 // estaveis. O snapshot possui sua lista/fila/credenciais/politica e nunca

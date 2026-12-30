@@ -282,6 +282,41 @@ static void snapshot_and_cancel(void) {
   puts("sessions: owned identities, immutable config and canceled worker clone isolation PASS");
 }
 
+// Outra obra no arquivo: nenhum serviço o repete, o clone lembra e a recusa cai.
+static void arquivo_recusado(void) {
+  FonteFalhaConfig cfg = config(1, 1);
+  FonteFalhaCandidata c[] = { candidate(0, 1, A, 0, "errado:0"), candidate(1, 1, B, 1, "errado:0"),
+                              candidate(2, 1, A, 0, "certo:0") };
+  c[2].nivel = FONTEFALHA_MENOR; c[2].qualidade = 1080;
+  FonteFalhaSessao *s = session(&cfg, 3, -1);
+  assert(fontefalha_semear(s, &c[0], 0, "https://a.invalid/x"));
+  FonteFalhaRota r;
+  assert(fontefalha_proxima(s, c, 3, 1, &r) == FONTEFALHA_PROXIMA && r.indice != 2);
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_RECUSADO);
+  FonteFalhaSessao *copia = fontefalha_sessao_clonar(s); assert(copia);
+  status(copia, c, 2, 1, FONTEFALHA_FIM);
+  attempt(copia, c, 3, 1, 0, 2);
+  status(copia, c, 3, 1, FONTEFALHA_PROXIMA);   // o arquivo certo no segundo debrid
+  fontefalha_sessao_liberar(copia);
+  // Último recurso: a outra obra só volta depois de todas as rotas certas.
+  copia = fontefalha_sessao_clonar(s); assert(copia);
+  fontefalha_arquivo_recusado(copia, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  attempt(copia, c, 3, 1, 0, 2); attempt(copia, c, 3, 1, 1, 2);
+  attempt(copia, c, 3, 1, 1, 0);
+  status(copia, c, 3, 1, FONTEFALHA_FIM);
+  fontefalha_sessao_liberar(copia);
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ACEITO);
+  attempt(s, c, 2, 1, 1, 0);
+  fontefalha_arquivo_recusado(NULL, "errado:0", 1); fontefalha_arquivo_recusado(s, "", 1);
+  fontefalha_sessao_liberar(s);
+  // O endereço depois do redirecionamento, aplicado à lista, é a mesma fonte.
+  FonteFalhaCandidata d = candidate(0, 0, A, 0, "https://addon.invalid/x\n");
+  s = session(&cfg, 0, -1);
+  assert(fontefalha_semear(s, &d, -1, "https://cdn.invalid/x"));
+  d.identidade = "https://cdn.invalid/x\n"; status(s, &d, 1, 1, FONTEFALHA_FIM);
+  d.identidade = "https://cdn.invalid/x2\n"; status(s, &d, 1, 1, FONTEFALHA_PROXIMA);
+  fontefalha_sessao_liberar(s);
+}
 static void persistence(const char *dir) {
   FonteFalhaConfig before, after; char path[1200], backup[1200];
   fontefalha_dir(dir); fontefalha_config(&before);
@@ -443,6 +478,6 @@ int main(int argc, char **argv) {
   fontefalha_addon_chave("https://aio.invalid/same-name/secret-config-a/manifest.json", repeated, sizeof repeated);
   assert(strlen(A) == 32 && !strcmp(A, repeated) && strcmp(A, B) && strcmp(A, C));
   persistence(argv[1]); cache_filter(argv[1]); provider_first(); exhausted_and_partial(); first_counts_and_next_links();
-  perda_por_nivel(); duplicate_routes_and_urls(); direct_and_legacy(); manual_success(); snapshot_and_cancel();
+  arquivo_recusado(); perda_por_nivel(); duplicate_routes_and_urls(); direct_and_legacy(); manual_success(); snapshot_and_cancel();
   puts("fontefalha: all policy and persistence regressions PASS"); return 0;
 }
