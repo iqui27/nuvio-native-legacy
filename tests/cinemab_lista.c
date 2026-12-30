@@ -1,5 +1,7 @@
 // As teclas das listas do Cinema B (src/cinemablista.inc), pelo detail_evento de
 // verdade e sem desenhar nada.
+#define extras_n_comentarios comentariosTeste
+#define extras_n_trailers trailersTeste
 #define extras_n_relacionados relQuantos
 #define extras_relacionado_imdb relId
 #define seriefrases_n numeroFrases
@@ -13,6 +15,8 @@
 #include <assert.h>
 #include "localizarfala.h"
 #include "dados.h"
+int comentariosTeste(void) { return 3; }
+int trailersTeste(void) { return 3; }
 static int relTotal = 20;
 int relQuantos(void) { return relTotal; }
 int eqN(int g) { return g == 1 ? 8 : 0; }
@@ -87,6 +91,22 @@ static void temporadaVazia(void) {
   toque(SDLK_LEFT);
   assert(temporada == 0 && epVisiveis() == 3);
 }
+static void listasVerticais(void) {
+  const int secoes[] = {CB_TRAIL, CB_RESEN};
+  for (int i = 0; i < 2; i++) {
+    na(secoes[i]);
+    int *cursor = cbFoCursor(cbFo);
+    assert(*cursor == 0);
+    toque(SDLK_DOWN);
+    toque(SDLK_DOWN);
+    assert(*cursor == 2);
+    toque(SDLK_UP);
+    assert(*cursor == 1);
+    toque(SDLK_AC_BACK);
+    assert(!cbFo && cbSecao() == secoes[i] && !pedReproduzir);
+  }
+}
+
 int numeroFrases(void) { return 1; }
 const char *textoFrase(int i) {
   assert(i == 0);
@@ -168,6 +188,10 @@ static void reacoes(void) {
     assert(cbReaTecla(SDLK_RETURN, 2));
     assert(reacao_nota(chave) == dethero_nota_valor(i));
   }
+  assert(cbReaTecla(SDLK_RIGHT, 0) && cbReaFoco == DETHERO_NOTA_SINO);
+  assert(!cbReaLembrete(chave));
+  assert(cbReaTecla(SDLK_RETURN, 2) && cbReaLembrete(chave));
+  assert(cbReaTecla(SDLK_RETURN, 2) && !cbReaLembrete(chave));
 }
 
 int main(void) {
@@ -225,6 +249,7 @@ int main(void) {
   voltar();
   voltarEquipe();
   temporadaVazia();
+  listasVerticais();
   cena();
   reacoes();
   puts("cinemab_lista: ok");
