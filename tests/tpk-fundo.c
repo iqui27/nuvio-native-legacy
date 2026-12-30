@@ -77,6 +77,7 @@ static int nAbrir, nPausar, ultPausa = -1, nBuscar, nExata, ultExata = -1, nMudo
 static char ultUrl[512], ultCab[2048];
 static int fakePosMs;
 static int tocandoDaSessaoAnterior, inicioSincrono;
+static unsigned gerAbertura;
 static void hAbrir(const char *u, const char *c) {
   if (tocandoDaSessaoAnterior) {
     tocandoDaSessaoAnterior = 0;
@@ -86,16 +87,16 @@ static void hAbrir(const char *u, const char *c) {
     nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
     if (inicioSincrono > 0) {
       fakePosMs = inicioSincrono;
-      nv_tpk_video_evento(EV_INICIO, fakePosMs, 0);
+      nv_tpk_video_evento(EV_INICIO, fakePosMs, (int)gerAbertura);
     }
-    nv_tpk_video_evento(EV_TOCANDO, 0, 0);
+    nv_tpk_video_evento(EV_TOCANDO, 0, (int)gerAbertura);
     inicioSincrono = 0;
   }
   nAbrir++;
   snprintf(ultUrl, sizeof ultUrl, "%s", u ? u : "");
   snprintf(ultCab, sizeof ultCab, "%s", c ? c : "");
 }
-static void hAbrirGer(const char *u, const char *c, unsigned ger) { (void)ger; hAbrir(u, c); }
+static void hAbrirGer(const char *u, const char *c, unsigned ger) { gerAbertura = ger; hAbrir(u, c); }
 static int posLidaMs, leituras;
 static int hPosLida(void) { leituras++; return posLidaMs; }
 static void hSem(void) {}
@@ -500,6 +501,23 @@ int main(void) {
   nv_tpk_video_evento(EV_TOCANDO, 0, 0);
   video_bombear();
   ok("current Start after the acknowledgement opens the point",
+     video_retomada_inicial_estado() == 1 && planoAberto() && video_pos() == 2730.0);
+
+  // Com a geração no evento não há janela de ordem: um Start de outra
+  // abertura é descartado mesmo depois do Ready da atual.
+  zerarHost();
+  video_definir_reconexao(1);
+  video_tocar_retomada("http://x/troca-geracao.mp4", 2730.0, 0.0);
+  nv_tpk_video_evento(EV_PRONTO, 5400000, 0);
+  nv_tpk_video_evento(EV_INICIO, 2730000, (int)gerAbertura);
+  nv_tpk_video_evento(EV_TOCANDO, 0, (int)(gerAbertura + 1));
+  video_bombear();
+  ok("Start from another generation stays hidden after the acknowledgement",
+     !video_tocando() && video_tpk_retomada_aguarda_start() && !planoAberto());
+  fakePosMs = 2730000;
+  nv_tpk_video_evento(EV_TOCANDO, 0, (int)gerAbertura);
+  video_bombear();
+  ok("Start from the current generation opens the point",
      video_retomada_inicial_estado() == 1 && planoAberto() && video_pos() == 2730.0);
   zerarHost();
   video_definir_reconexao(1);

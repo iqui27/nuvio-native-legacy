@@ -900,7 +900,7 @@ static void abrirHost(const char *url, const char *cab) {
 
 __attribute__((visibility("default")))
 void nv_tpk_video_evento(int tipo, int a, int b) {
-  unsigned gerStart = tipo == EV_TOCANDO ? atomic_load(&inicioAguardaStart) : 0;
+  unsigned gerStart = (tipo == EV_TOCANDO || tipo == EV_INICIO) ? atomic_load(&inicioAguardaStart) : 0;
   if (!ativo) return; // evento tardio depois de sair
   // Suspensa: o player desta sessao foi parado pelo host; o que chegar (ate o
   // erro -3 de um Dispose recusado) e dele. A reabertura tenta o Dispose de novo.
@@ -913,11 +913,15 @@ void nv_tpk_video_evento(int tipo, int a, int b) {
     // Antes do Ready é da abertura anterior. Aceitá-lo também faria
     // iniBombear pedir o seek de reserva enquanto o host ainda prepara.
     if (!pronto) return;
+    // O host atual carimba a abertura no terceiro campo. O evento sem o
+    // carimbo é o caminho legado; com carimbo de outra abertura, nem a
+    // resposta nem o Start podem mexer nesta retomada.
+    if (hAbrirGer && b && (unsigned)b != gerStart) return;
     // Com geração, o Start da abertura atual sempre vem depois da resposta
-    // ao ponto — mesmo quando o seek falha. Antes dela, o evento é da sessão
-    // anterior, ainda que chegue depois do Ready novo. Sem hAbrirGer, o host
-    // legado pode responder só Ready e Start.
-    if (hAbrirGer && !atomic_load(&iniHostFim)) return;
+    // ao ponto — mesmo quando o seek falha. Antes dela, o evento sem carimbo
+    // é da sessão anterior, ainda que chegue depois do Ready novo. Sem
+    // hAbrirGer, o host legado pode responder só Ready e Start.
+    if (tipo == EV_TOCANDO && hAbrirGer && !atomic_load(&iniHostFim)) return;
   }
   if ((tipo == EV_TOCANDO && !tocando) || tipo == EV_PAUSADO ||
       (tipo == EV_BUFFER && bufferando != (a < 100)))
