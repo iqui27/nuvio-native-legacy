@@ -1214,6 +1214,20 @@ footer a{white-space:nowrap}
   .lane{grid-template-columns:auto 1fr auto;gap:2px 8px}.track{height:9px}
   .lane .track{grid-row:2;grid-column:1/-1}
 }
+.panorama table{width:100%;table-layout:fixed;white-space:normal;font-size:16px}
+.panorama th:first-child{width:38%}
+.panorama td,.panorama th{padding:11px 16px}
+.panorama small{display:block;margin-top:3px;font-weight:430;line-height:1.3}
+.panorama td:last-child strong{color:#006855}
+.panorama a{text-decoration-color:#9ab9b6;text-underline-offset:3px}
+.panorama a:hover{text-decoration-color:currentColor}
+@media(max-width:600px){
+  .panorama table,.panorama small,.panorama thead th{font-size:13px}
+  .panorama th:first-child{width:34%}
+  .panorama td,.panorama th{padding:10px 6px;overflow-wrap:break-word}
+  .panorama td strong{display:block;line-height:1.32}
+  .panorama caption{font-size:14px}
+}
 @media print{
   header{background:white;color:#162b3b}.intro p,.intro strong{color:inherit}.top{border:0}
   nav,input,label,summary,footer a{display:none}
@@ -1676,7 +1690,9 @@ def gerar():
     gravacoes = ler("tcl-visual.csv")
     superficie, selecao = tcl_superficie(aberturas)
     video = tcl_visual(gravacoes)
-    webos = lg(ler("lg-curtas.csv"))
+    curtas = ler("lg-curtas.csv")
+    webos = lg(curtas)
+    tizen_rj = ler("tizen-estabilidade-rj/tizen-estabilidade-rj.csv")
     samsung = tizen(ler("tizen-trials.csv"), ler("tizen-audit.csv"))
     return f"""<!doctype html>
 <html lang="pt-BR">
@@ -1689,7 +1705,7 @@ def gerar():
 </head>
 <body>
 <header id="topo">
-<a class="skip" href="#android">Ir aos resultados</a>
+<a class="skip" href="#resumo">Ir aos resultados</a>
 <div class="top">
 <div class="brand"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path d="M3 2v23L21 13.5Z" fill="#78e3c5"/><path d="M26 3v21" stroke="#a9bdd2" stroke-width="3"/></svg>NUVIO 2.1</div>
 <nav aria-label="Ir para os resultados"><a href="#android">TCL</a><a href="#lab">4K</a><a href="#lg">LG C9</a><a href="#tizen">Tizen</a><a href="#reservas">Troca de fonte</a><a href="#faixas">Áudio e legendas</a></nav>
@@ -1698,6 +1714,12 @@ def gerar():
 <p>{destaque(aberturas, gravacoes)}</p></div>
 </header>
 <main>
+<section id="resumo" aria-labelledby="resumo-titulo">
+<div class="kicker">30 de dezembro de 2026 · Versões em teste</div>
+<div class="heading"><h2 id="resumo-titulo">Tempo até a primeira imagem</h2><span>Meta inicial de 2 segundos</span></div>
+{resumo_aparelhos(gravacoes, curtas, tizen_rj)}
+<p class="note">Compare as colunas de cada linha. Os filmes, versões e critérios de imagem variam entre aparelhos. As faixas indicam incerteza de captura. As contagens incluem todos os cliques. No Tizen, as medianas usam somente pares completos. A seção do emulador também verifica se o vídeo continuou por 30 segundos.</p>
+</section>
 <section id="android" aria-labelledby="tcl-titulo">
 <div class="kicker">TV física · Big Buck Bunny</div>
 <div class="heading"><h2 id="tcl-titulo">TCL com Android TV</h2><span>1080p · H.264 · 30 fps · AC-3 de seis canais</span></div>
@@ -1729,6 +1751,11 @@ def gerar():
 <div class="kicker">Emulador no Windows · TPK nativo</div>
 <div class="heading"><h2 id="tizen-titulo">Tizen 10</h2><span>Vídeo sintético · Saída em 1080p</span></div>
 <p>O tempo vai do envio de OK ao reconhecimento de um padrão de cores. Nos cenários com dois provedores, o primeiro já tinha o vídeo pronto. O segundo ofereceu o mesmo arquivo quatro segundos após o Play.</p>
+<h3>Imagem certa e 30 segundos de movimento</h3>
+<p>O controle R usa <code>9d62925c3</code>. A candidata J usa <code>248038363</code> com os reparos de áudio e legenda. São oito pares por cenário, com ordem alternada e um OK por tentativa. O vídeo de 140 s tem AVC 4K a 24 fps e AAC estéreo silencioso. A saída do emulador é 1080p.</p>
+{tizen_continuidade(tizen_rj, ler("tizen-estabilidade-rj/tizen-estabilidade-rj-prazos.csv"))}
+<p class="note">Estabilidade exige imagem em movimento, avanço de ao menos 29 s do relógio do player, passagem pela emenda aos 20 s e ausência de erro, pausa ou reinício na janela. Uma lacuna de observação pode impedir a confirmação. O ensaio não mede nitidez em TV física, áudio audível nem travamentos entre amostras.</p>
+<details><summary>Comparar a revisão anterior e os testes de gesto</summary>
 <h3>Preferência pronta ou tardia</h3>
 <p>O controle R usa <code>9d62925c3</code>. A integração I usa <code>109b50a74</code>, anterior aos ajustes de áudio e legenda. Alternamos a ordem entre versões. Nos 32 cliques, confirmamos a fonte certa, o vídeo e o movimento. O arquivo era 4K AVC, 24 fps, SDR, com AAC estéreo silencioso.</p>
 {tizen_pares(ler("tizen-integracao/tizen-pares.csv"))}
@@ -1738,6 +1765,7 @@ def gerar():
 <p>Com dois provedores e recuperação desligada, a integração I levou mais tempo em cinco dos sete pares completos. Em ID04, um OK de 85,539 ms abriu Fontes. Não houve pedido de Play nem vídeo. Faltam os horários de entrada no app para explicar o erro.</p>
 {tizen_controles(ler("tizen-padrao/tizen-controles.csv"))}
 <p>Com uma fonte, a mediana das diferenças mudou de −341 ms para +84 ms ao retirar o primeiro bloco. A ordem das versões também afetou o resultado no modo padrão. Os dados não demonstram ganho geral.</p>
+</details>
 <details><summary>Consultar as primeiras rodadas com outras versões</summary>
 <p class="note">O controle A usa a revisão <code>f3a8bddb5</code>. A candidata X usa <code>2a9862df6</code>. O teste foi executado no emulador, sem TV Samsung física.</p>
 {samsung}

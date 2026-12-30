@@ -6,7 +6,7 @@
 
 ## Decisão de produto
 
-**Manter os reparos em validação e segurar a distribuição ampla.** A antecipação funcionou muito bem no cenário em que um provedor lento já não podia mudar a escolha. A primeira cena visível na TCL continua perto de quatro segundos ao abrir a ficha e dar Play. A LG mostrou uma melhora promissora, mas voltou a esperar em quatro das seis aberturas de cada versão. Com a fonte preferida pronta e recuperação ativa, o emulador Tizen mostrou a imagem em até dois segundos em cinco de oito cliques na integração e em nenhum na referência. Com a configuração padrão, o resultado se inverteu em outra rodada. A referência atingiu a marca em cinco de oito tentativas e a integração em nenhuma, com uma falha de abertura. Se a preferência chegou tarde, ambas esperaram. O teste de internet mostrou risco de trocar 4K por 1080p.
+**Manter os reparos em validação e segurar a distribuição ampla.** O benefício mais claro apareceu quando o provedor prioritário já entregou o que a pessoa queria e os demais não podiam melhorar a escolha. No emulador Tizen com recuperação ativa, a candidata J mostrou a imagem em até 2 s e manteve 30 s de continuidade em seis de oito tentativas. A referência não conseguiu isso em nenhuma. No padrão, J demorou 255 ms a mais na mediana pareada. Na TCL a primeira cena da ficha ainda levou cerca de quatro segundos. Na LG a imagem chegou antes, mas houve nova espera em quatro de seis aberturas de cada versão. A rede pública ainda pode provocar queda de 4K para 1080p.
 
 O dado mais útil para priorizar o próximo passo é **quando** o app chegou a dois segundos na TCL. Isso só ocorreu após a permanência mais longa na ficha, nos dois grupos finais. Aproveitar o tempo natural de leitura da sinopse ajuda quem lê. A pessoa que já sabe o que quer assistir ainda espera quase quatro segundos. A meta continua sendo atender aos dois gestos.
 
@@ -18,10 +18,10 @@ A principal meta é o percentual de cliques com a cena certa em até dois segund
 | TCL, ficha, título nítido | 3,997 s | 4,217 s | Diferença de 220 ms. As condições de preparo variaram. |
 | TCL, após espera na ficha | 0,981 e 4,320 s | 1,044 s | A teve dois resultados muito diferentes. G aproveitou os três preparos. |
 | LG C9, Continuar, crédito legível em 4K | 16,23–17,47 s | 10,66–12,10 s | Seis tentativas por grupo, B antes de A, mesma apresentação declarada. |
-| Tizen 10, preferência pronta e recuperação ativa | 5,371 s | 1,927 s | I chegou antes nos oito pares contra R. Cinco de oito cliques em até 2 s. |
-| Tizen 10, preferência tardia | 5,336 s | 5,463 s | Nenhum clique em até 2 s. A diferença pareada de +100 ms ficou dentro da incerteza de captura. |
-| Tizen 10, configuração padrão | 1,928 s | 2,519 s | Sete pares com imagem. I levou mais 679 ms na mediana pareada. Um OK abriu Fontes. |
-| Tizen 10, uma fonte | 2,709 s | 2,913 s | Oito pares. O sinal mudou com a ordem e com a retirada do primeiro bloco. |
+| Tizen 10, preferência pronta, recuperação ativa, R e J | 5,966 s | 1,840 s | Sete pares completos. Um OK de R abriu Fontes. Estabilidade confirmada em 7/8 de R e 8/8 de J. |
+| Tizen 10, configuração padrão, R e J | 1,842 s | 2,055 s | Oito pares. Estabilidade confirmada em 7/8 de R e 6/8 de J. |
+| Tizen 10, preferência tardia, ensaio anterior R e I | 5,336 s | 5,463 s | Nenhum clique em até 2 s. A diferença pareada de +100 ms ficou dentro da incerteza de captura. |
+| Tizen 10, uma fonte, ensaio anterior R e I | 2,709 s | 2,913 s | Oito pares. O sinal mudou com a ordem e com a retirada do primeiro bloco. |
 
 As referências não designam o mesmo binário em todos os aparelhos. Os títulos, relógios e marcos de imagem também são distintos. Uma média única esconderia as diferenças. O maior ganho é específico de um cenário controlado. Não houve comparação simultânea com aplicativos concorrentes nem medição óptica com câmera externa.
 
@@ -205,7 +205,30 @@ O arquivo de teste tinha conteúdo imutável conhecido e o clique veio após o p
 
 Usamos o emulador Tizen 10 x86_64 no Windows, com saída em 1920 × 1080. Não havia TV Samsung física. O aplicativo usou o TPK nativo e o procedimento seguiu o [laboratório Tizen](../../tools/play-lab/tizen-tpk/README.md). O sinal de vídeo foi um padrão sintético conhecido, reconhecido pela cor em 31 de 45 pontos e confirmado com movimento posterior. O cronômetro começa antes do envio do OK. Portanto, inclui entrega de comando ao emulador. A resolução de entrada pode ser 4K mesmo com a saída em 1080p.
 
+### Imagem e continuidade no mesmo clique
+
+A [repetição com movimento](play-21-aparelhos/tizen-estabilidade-rj/README.md) comparou R (`9d62925c3`) com J (`248038363`). Fixamos [o protocolo](play-21-aparelhos/tizen-estabilidade-rj/PROTOCOLO.md) e [a ordem dos 32 cliques](play-21-aparelhos/tizen-estabilidade-rj/plano-estabilidade-rj.json) antes das compilações. Cada cenário teve quatro pares RJ e quatro JR. O segundo provedor demorava 4 s. O MP4 com 140 s repete sete vezes os mesmos 20 s de AVC 4K SDR a 24 fps com AAC estéreo silencioso. As 31 aberturas com vídeo usaram a fonte prioritária e o mesmo formato. A saída do emulador continuou em 1080p.
+
+| Configuração | Pares com imagem | Mediana R | Mediana J | J menos R por par | Até 2 s e 30 s estáveis, R | Até 2 s e 30 s estáveis, J |
+|---|---:|---:|---:|---:|---:|---:|
+| E, recuperação ativa e prioridade pronta | 7 | 5,966 s | 1,840 s | −3.914 ms | 0/8 | 6/8 |
+| D, padrão com recuperação desligada | 8 | 1,842 s | 2,055 s | +255 ms | 4/8 | 3–4/8 |
+
+As medianas de tempo usam as duas versões dos mesmos pares. A coluna de diferenças calcula primeiro J menos R em cada par. As contagens conservam todos os OK. As capturas colocam a diferença entre −4.027 e −3.801 ms em E e entre +141 e +367 ms em D. Esses limites descrevem a incerteza dos carimbos. Não estimam a variação de outros aparelhos.
+
+**Onde J ganhou tempo.** Em E, a escolha ficou pronta 3.994 ms antes na mediana por par. A imagem chegou antes nos sete pares. Em REJ02 o OK durou 89 ms no injetor e 92 ms nos eventos SDL. A aplicação tratou a pressão após 24 ms e a soltura após 839 ms. R contou 908 ms, passou de 700 ms e abriu Fontes. A [checagem do gesto](play-21-aparelhos/tizen-estabilidade-rj/AJUSTES.md) confirma o erro. A leitura de 92 ms pela regra de J nessa tentativa é uma projeção.
+
+**Onde investigar.** Em D, J foi mais lento em cinco pares, mais rápido em dois e as capturas se sobrepuseram em um. A escolha demorou 54 ms a mais. O preparo interno economizou 65 ms e o primeiro avanço do relógio, medido desde o pedido, chegou 98 ms antes. Nenhum par sincronizou suficientemente os dois relógios em torno do fim do preparo. Não dá para atribuir o atraso visual a uma etapa. Nos cinco pares estáveis dos dois lados, J demorou 341 ms a mais. Em quatro pares R abriu a camada cedo por erro de contagem e J foi mais lento nos quatro. É uma associação observada depois da coleta.
+
+**Continuidade.** Para cada vídeo, conferimos as 61 capturas, avanço de pelo menos 29 s em 30 s, passagem pela emenda aos 20 s e eventos do player. Em E, R passou em 7/8 e J em 8/8. Em D, R passou em 7/8 e J em 6/8. Em JDJ04 faltaram leituras por 1.065 ms. Em JDJ07 faltaram capturas por 1.466 ms e o relógio avançou só 102 ms num intervalo de 1.363 ms. Em RDJ08 a imagem ficou igual por 1.000,093 ms. A continuidade ficou sem comprovação nesses três casos. O player não notificou pausa nem erro. Os 356 avisos de reserva inferior a 100% vieram de 15 partidas e todas as sequências chegaram a 100% até 278 ms após `Start`.
+
+O [registro de preparação](play-21-aparelhos/tizen-estabilidade-rj/tizen-estabilidade-rj-preparacao.csv) separa sete interrupções anteriores ao Play. Quatro ocorreram sem ficha, duas por foco incerto e uma mostrou Continuar. A manutenção do progresso ocorreu apenas nas identidades sintéticas do laboratório. Todos os cliques cronometrados foram preservados.
+
+**Manter a proteção de 250 ms.** A [análise do relógio](play-21-aparelhos/tizen-estabilidade-rj/relogio.md) achou duas leituras positivas em avanço, encerradas antes da decisão e ainda abaixo do limiar, em seis de 16 aberturas de J. A margem mediana nesses seis casos foi de 125,5 a 128 ms. Considerando zero nos outros dez, a mediana geral é zero. A sonda omite leituras próximas e não confirma a imagem. Baixar o limiar ainda não tem benefício visual demonstrado.
+
 ### Integração contra a referência dos ensaios
+
+Esta é a rodada anterior com I, sem a janela de 30 s de J.
 
 Na [comparação alternada](play-21-aparelhos/tizen-integracao/README.md), R é a referência `9d62925c3` e I é a integração `109b50a74`. As [duas versões](play-21-aparelhos/tizen-integracao/VERSOES.md) receberam a mesma instrumentação de laboratório. Os seis arquivos de áudio e legenda que mudaram até `248038363` ficaram fora deste ensaio visual. O [protocolo](play-21-aparelhos/tizen-integracao/PROTOCOLO.md) fixa a ordem antes dos testes. Para cada cenário houve quatro pares começando em R e quatro começando em I. Cada tentativa abriu um processo novo e esperou a ficha mais 2,9 s antes do OK.
 
@@ -524,7 +547,7 @@ LEGMEM_ALVO=webos SANITIZE=1 bash tests/legmem_ordem.sh
 
 ## Encerramento dos testes nos aparelhos
 
-Na TCL, o APK original foi reposto e conferido byte a byte após a candidata. Mais tarde, outra versão apareceu no aparelho fora da sequência de testes. As últimas medições usaram só o laboratório isolado, que foi removido junto com o redirecionamento temporário. A versão encontrada nessa etapa foi preservada. Na LG, o pacote original foi restaurado e conferido. O emulador Tizen rodou em cópia descartável. Nenhuma TV precisa ficar ligada por causa dessas medições.
+Na TCL, o APK original foi reposto e conferido byte a byte após a candidata. Mais tarde, outra versão apareceu no aparelho fora da sequência de testes. As últimas medições usaram só o laboratório isolado, que foi removido junto com o redirecionamento temporário. A versão encontrada nessa etapa foi preservada. Na LG, o pacote original foi restaurado e conferido. O emulador Tizen rodou em cópias descartáveis. Ao terminar os 32 cliques de R e J, o controle das sete somas do emulador original conferiu e a porta de teste ficou livre. Nenhuma TV precisa ficar ligada por causa dessas medições.
 
 O uso normal do Play pode ter atualizado histórico, progresso e última fonte nos títulos de teste. Uma volta na tentativa PBX01 pode ter gravado a aceitação de duração divergente para Big Buck Bunny. Não foi feita limpeza do perfil. As capturas de tela privadas ficaram fora das evidências compartilhadas.
 

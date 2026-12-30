@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 25)
+        self.assertEqual(dom.tags["details"], 27)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -442,6 +442,56 @@ class Painel(TestCase):
         parcial = painel.tizen_pares([dict(dados[0], movimento_ok="0")] + dados[1:])
         self.assertEqual(parcial.count('title="Válidas sobre registradas">7/8'), 2)
         self.assertIn("Prioridade pronta · I</th><td>7/7", parcial)
+
+    def test_resumo_aparelhos(self):
+        grav = painel.ler("tcl-visual.csv")
+        lg = painel.ler("lg-curtas.csv")
+        tpk = painel.ler("tizen-estabilidade-rj/tizen-estabilidade-rj.csv")
+        resumo = painel.resumo_aparelhos(grav, lg, tpk)
+        self.assertIn(resumo, painel.gerar())
+        for s in ("3,831 s", "3,998 s", "16,230–17,470 s", "10,660–12,100 s"):
+            self.assertIn("<strong>" + s + "</strong>", resumo)
+        self.assertEqual(resumo.count("0/3 em até 2 s"), 2)
+        self.assertEqual(resumo.count("0/6 em até 2 s"), 2)
+        self.assertEqual(resumo.count("em até 2 s"), 8)
+        for s in ("1,842 s", "2,055 s", "5,966 s", "1,840 s"):
+            self.assertIn("<strong>" + s + "</strong>", resumo)
+        for dentro in ("5/8", "3–4/8", "0/8", "6/8"):
+            self.assertEqual(resumo.count(dentro + " em até 2 s"), 1)
+        sem_par = painel.resumo_aparelhos(grav, lg, tpk[:1])
+        self.assertEqual(sem_par.count("<strong>—</strong>"), 4)
+        self.assertIn("0/1 em até 2 s", sem_par)
+
+    def test_tizen_continuidade(self):
+        dados = painel.ler("tizen-estabilidade-rj/tizen-estabilidade-rj.csv")
+        prazos = painel.ler("tizen-estabilidade-rj/tizen-estabilidade-rj-prazos.csv")
+        html = painel.tizen_continuidade(dados, prazos)
+        self.assertIn(html, painel.gerar())
+        for nome, contagens in [
+            ("Configuração padrão · R", ("8/8", "5/8", "7/8", "4/8")),
+            ("Configuração padrão · J", ("8/8", "3–4/8", "6/8", "3–4/8")),
+            ("Prioridade pronta · R", ("7/8", "0/8", "7/8", "0/8")),
+            ("Prioridade pronta · J", ("8/8", "6/8", "8/8", "6/8")),
+        ]:
+            self.assertIn(nome + "</th>" + "".join("<td>" + v + "</td>" for v in contagens), html)
+        self.assertEqual(len(dados), 32)
+        for c in "DE":
+            grupo, total, bons = painel.tizen_grupo(dados, c, painel.tizen_abertura, "RJ")
+            self.assertEqual(total, 8)
+            self.assertEqual(Counter(x["sequence"] for x in grupo), {"RJ": 8, "JR": 8})
+            for v in "RJ":
+                lado = [r for r in grupo if r["arm"] == v]
+                self.assertEqual(len(lado), 8)
+                self.assertTrue(all(html.count('scope="row">' + r["id"] + '</th>') == 1 for r in lado))
+        corrompida = dict(dados[0], pc_max_ms="-5", principal="1")
+        sem_emenda = dict(dados[0], depois_emenda_ms="19800", estavel_30s="1")
+        prazo_errado = dict(prazos[0], principal_min="20")
+        for lote in (dados[:-1], dados[:-1] + dados[:1], [corrompida] + dados[1:], [sem_emenda] + dados[1:]):
+            with self.assertRaises(ValueError):
+                painel.tizen_continuidade(lote, prazos)
+        for lista in (prazos[:-1], prazos[:-1] + prazos[:1], [prazo_errado] + prazos[1:]):
+            with self.assertRaises(ValueError):
+                painel.tizen_continuidade(dados, lista)
 
     def test_tizen_limites_30s(self):
         # Casos artificiais, separados dos registros de aparelho.
