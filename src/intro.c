@@ -618,6 +618,8 @@ static void tentarVizinhos(const Pedido *p){
 // depois de uma falha. Tudo sob `trava`.
 static Pedido ultimo;static int temUltimo;
 static double enviadoDur;static int refeitos;
+// Duracao usada no pedido que trouxe rede[]. 0 = o AniSkip nao filtrou o corte.
+static double durRede;
 static int falhou,tentativas;static long falhouEm;
 #define INTRO_REFAZ_DUR_S   30.0   // duracao mudou mais que isto: pede de novo
 #define INTRO_REFAZ_MAX     2      // no maximo dois pedidos a mais por duracao
@@ -723,7 +725,8 @@ static int juntar(IntroTrecho *v,int n,const IntroTrecho *w,int nw,IntroTrecho *
 }
 // Publicacoes parciais e final usam o mesmo instantaneo. So um trecho
 // aceito pelo merge de prioridades pode carregar identidade.
-static void guardarRede(const IntroTrecho *v,int n,const CacheAni *ani){
+static void guardarRede(const IntroTrecho *v,int n,const CacheAni *ani,double dur){
+  durRede=dur;
   memcpy(rede,v,(size_t)n*sizeof *v);
   nRede=n;
   redeAni=(CacheAni){0};
@@ -737,7 +740,7 @@ static void guardarRede(const IntroTrecho *v,int n,const CacheAni *ani){
 static void publicarRede(const Pedido *p,const IntroTrecho *v,int n,const IntroTrecho *lim,int nl,const CacheAni *ani){
   pthread_mutex_lock(&trava);
   if(p->g==geracao&&n>0){
-    guardarRede(v,n,ani);
+    guardarRede(v,n,ani,p->dur);
     memcpy(creditosLimitados,lim,(size_t)nl*sizeof *lim);nCreditosLimitados=nl;
     fundirCapitulos();
   }
@@ -804,7 +807,7 @@ static void *baixar(void *u){
     falhou=r==R_FALHA;
     if(falhou)falhouEm=(long)time(NULL);
     if(!falhou||n>0){
-      guardarRede(v,n,&ani);
+      guardarRede(v,n,&ani,p->dur);
       memcpy(creditosLimitados,limitados,(size_t)nl*sizeof *limitados);nCreditosLimitados=nl;
     }
     fundirCapitulos();caps=nCapTr;total=nTrechos;
@@ -833,6 +836,9 @@ static void disparar(const Pedido *base,double dur,int novo){
     nTrechos=nRede=nCreditosLimitados=nCapTr=nCapPalp=redeAnime=refeitos=tentativas=0;
   }
   falhou=0;
+  // Pedido sem duracao (titulo ou fonte nova): o que sobrou em rede[] e de
+  // outra fonte e nao pula sozinho.
+  if(dur<=1.0)durRede=0.0;
   p->anime=animeDe(p->id,p->tmdb);
   p->g=++geracao;ultimo=*p;temUltimo=1;enviadoDur=dur;
   pthread_mutex_unlock(&trava);
@@ -1203,6 +1209,9 @@ static int ativoInterno(double pos,double*fim,int*tipo,int automatico){
                ? (pos>=trechos[i].inicio&&pos<trechos[i].fim)
                : (pos>=trechos[i].inicio);
     if(trechos[i].tipo==INTRO_PREVIA||trechos[i].tipo==INTRO_POS_CREDITOS)continue;   // sem botao proprio (CHAVES); a cena nunca se pula
+    // AniSkip pedido sem duracao aceita qualquer corte: so o botao. Casado com
+    // capitulo, os tempos sao deste arquivo.
+    if(automatico&&trechos[i].ani&&!trechoArquivo[i]&&!(durRede>1.0))continue;
     if(dentro&&valido(i)){
       // "Pular encerramento" cai no fim do proprio encerramento: a previa ou a
       // cena que vem depois e assistida (quem nao quer ve-la usa o cartao).
