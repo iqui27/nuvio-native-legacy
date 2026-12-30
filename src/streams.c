@@ -9652,7 +9652,6 @@ static void stream_folha_desenharCorpo_(Uint32 agora) {
       p.h = folhaIlhaH();
       if (modoPlayerF11()) {
         p.cabFontes = 1;
-        p.direita = i18n("Fontes");
         p.insetEsq = 32;
       }
       if (fonTv()) {

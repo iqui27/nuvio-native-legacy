@@ -1,10 +1,11 @@
-/* As duas suites exercitam a folha de Fontes sem abrir o OSD novo da TV.
+/* As suítes usam a folha de Fontes sem o OSD novo por padrão.
  * O desenho do OSD compartilha o mesmo corpo de funcao e precisa ligar. */
 #ifndef F10_STREAMS_STUB_H
 #define F10_STREAMS_STUB_H
 
 int ajustes_player_foco, gfx_sobre_claro;
-int player_osd_novo(void) { return 0; }
+static int osdNovoTeste;
+int player_osd_novo(void) { return osdNovoTeste; }
 void player_pedir_ajustes_fonte(void) {}
 
 void plrui_foco_lista(GfxRect r, float raio, float a) {}

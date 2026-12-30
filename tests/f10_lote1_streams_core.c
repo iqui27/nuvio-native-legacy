@@ -69,6 +69,13 @@ static void stubSalaDraw(float x, float y, float w, float a) {
 #include "../src/streams.c"
 #include "f10_farol_stub.h"
 #include "f10_streams_stub.h"
+
+// O teste do cabeçalho alterna o OSD sem abrir o menu de episódios.
+int cat_n_episodios(int indiceItem) { return 0; }
+const CatEp *cat_episodio(int indiceItem, int i) { return NULL; }
+void ftv_abas(GfxRect r, const char *const *rot, int n, int sel, FtvMola *foco, int on, float dt, float a) {}
+void ftv_chave(float x, float yc, float lig, float f, float a) {}
+
 #ifdef __APPLE__
 float f10_streams_sala_bloco_h(void) { return 0.0f; }
 void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a) {
@@ -595,6 +602,8 @@ static void desenharF11(float h) {
   stream_folha_desenhar(2000);
   assert(pedido.w == 760 && pedido.h + 64 == h);
   assert(pedido.insetEsq == 32 && pedido.semFim && pedido.semDivisor);
+  // O corpo F11 já desenha o título. A ilha não deve desenhá-lo de novo.
+  assert(!pedido.direita && hasTextSub("Fontes"));
 }
 
 static void test_f11_fontes_player(void) {
@@ -821,6 +830,21 @@ static void test_aba_inconclusiva(void) {
   puts("PASS: test_aba_inconclusiva");
 }
 
+static void test_fontes_osd_novo(void) {
+  seedTestStreams(0);
+  osdNovoTeste = 1;
+  classica = 0;
+  stream_folha_sala_h = NULL;
+  stream_folha_abrir();
+  assert(fonTv() && !modoFontesF11());
+  anim = folhaEntrada = 1.0f;
+  pedido = (PlrIlhaPedido){0};
+  stream_folha_desenhar(2000);
+  assert(pedido.cabFontes && pedido.direita && strstr(pedido.direita, "Fontes"));
+  osdNovoTeste = 0;
+  puts("PASS: test_fontes_osd_novo");
+}
+
 int main(void) {
   test_f10_orientacao_vazia();
   test_f07_modo_sala_isolation_and_server_note();
@@ -831,6 +855,7 @@ int main(void) {
   test_contexto_apos_recarga(0);
   test_contexto_apos_recarga(1);
   test_aba_inconclusiva();
+  test_fontes_osd_novo();
   puts("ALL PASS: f10_lote1_streams_core");
   return 0;
 }
