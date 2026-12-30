@@ -24,6 +24,7 @@ Atualizado em **2026-12-29 22:56 UTC**. Este arquivo é o ponto público de reto
 
 - [#1572](https://github.com/iqui27/nuvio-native-legacy/pull/1572), `codex/21-vod-troca-sem-perda`, correção `c6842d9b2` sobre a matriz da [#1571](https://github.com/iqui27/nuvio-native-legacy/pull/1571). Base comum `2741c9e3f`. Aguardar a integração da matriz e a liberação da validação física da C9 antes de integrar `src/app.c`.
 - Nos 48 casos sintéticos do Mac, 18 permitiram prazo curto. Onze mantiveram a qualidade, cinco foram bloqueados por resolução e dois por edição. Os 22 prazos normais e oito pesados seguiram o fluxo habitual. O teste com worker real confirmou uma entrega para a fonte equivalente e nenhuma para a inferior ou a lista substituída.
+- Atualização sobre `5829a987d` em `1835b762c`. O teste de reprodução com ASan e UBSan reproduziu o fluxo de dois pedidos no mesmo quadro. A recuperação do título anterior não entrega URL nem erro ao novo pedido. A renovação válida continua abrindo o arquivo uma vez. O teste da folha F11 em `3bfaa5f95` também confirma que “Mostrar todas” mantém o filtro automático.
 - Validar em TV a abertura lenta com e sem dados, a escolha manual após recusa e o custo da prévia por add-on. Acima de 64 fontes o prazo continua normal e a fila permanece completa. As medições de host não validam o tempo de quadro da TV.
 
 ## Estado verificado em 2026-12-29 22:56 UTC
