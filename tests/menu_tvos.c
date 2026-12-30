@@ -19,8 +19,18 @@ static float escalaTeste = 1.0f;
 float gfx_escala_ui(void) { return escalaTeste; }
 float gfx_escala_txt(void) { return 1.0f; }
 float gfx_escala_ui_base(void) { return escalaTeste; }
-static int pastasTeste = 3;
-int home_streaming_barra(const int **p) { static const int v[3] = {4, 5, 6}; if (p) *p = v; return pastasTeste; }
+static int pastasTeste = 3, perfilTeste = 1;
+static int ordemTeste[41];
+static ColFolder pastas[41];
+int perfis_ativo(void) { return perfilTeste; }
+const ColFolder *col_folder(int i) { return i >= 0 && i < 41 ? &pastas[i] : NULL; }
+int ajustes_relogio_ligado(void) { return 0; }
+int ajustes_menu_esportes(void) { return 1; }
+int ponteiro_ok_longo(void) { return 0; }
+#ifndef NV_TOUCH_UI
+int layout_modo_mobile(void) { return 0; }
+#endif
+int home_streaming_barra(const int **p) { if (p) *p = ordemTeste; return pastasTeste; }
 #ifdef NV_TOUCH_UI
 static int mobileTeste;
 float nv_layout_w = 1920.0f, nv_layout_h = 1080.0f;
@@ -34,7 +44,72 @@ static void tecla(SDL_Keycode k) {
 }
 static int visivel(void) { float ys[NV_MENU_FOCOS_TV]; tvLayout(ys, NULL); return ys[MENU_ST0] >= 0.0f; }
 
+static void focoStreaming(void) {
+  for (int i = 0; i < 41; i++) {
+    ordemTeste[i] = i;
+    snprintf(pastas[i].id, sizeof pastas[i].id, "F%d", i + 1);
+  }
+  const int tamanhos[] = {0, 1, 24, 25, 41};
+  for (int i = 0; i < 5; i++) {
+    pastasTeste = tamanhos[i];
+    menu_abrir();
+    linha = MENU_AJUSTES;
+    for (int j = 0; j <= pastasTeste; j++) tecla(SDLK_DOWN);
+    assert(linha == (pastasTeste ? MENU_ST0 + pastasTeste - 1 : MENU_AJUSTES));
+    if (pastasTeste) {
+      tecla(SDLK_RETURN);
+      assert(menu_pediu_colecao() == pastasTeste - 1);
+      assert(menu_pediu_colecao() == -1);
+    }
+    menu_fechar();
+  }
+  // F24 moves to the 25th slot while the sidebar owns focus.
+  menu_abrir();
+  linha = MENU_AJUSTES;
+  for (int i = 0; i < 24; i++) tecla(SDLK_DOWN);
+  ordemTeste[23] = 24;
+  ordemTeste[24] = 23;
+  tecla(SDLK_LEFT);
+  assert(linha == MENU_ST0 + 24);
+  tecla(SDLK_RETURN);
+  // The catalog can renumber folders between confirmation and dispatch.
+  strcpy(pastas[23].id, "F25");
+  strcpy(pastas[24].id, "F24");
+  assert(menu_pediu_colecao() == 24);
+
+  menu_abrir();
+  linha = MENU_AJUSTES;
+  tecla(SDLK_DOWN);
+  tecla(SDLK_RETURN);
+  perfilTeste++;
+  assert(menu_pediu_colecao() == -1);
+
+  for (int caso = 0; caso < 6; caso++) {
+    menu_abrir();
+    linha = MENU_AJUSTES;
+    tecla(SDLK_DOWN);
+    if (caso == 0) pastasTeste = 0;
+    if (caso == 1) strcpy(pastas[1].id, "F1");
+    if (caso == 2) perfilTeste++;
+    if (caso == 3) pastas[0].id[0] = 0;
+    if (caso == 4) strcpy(pastas[0].groupId, "outro");
+    if (caso == 5) pastas[0].local = 1;
+    tecla(SDLK_RETURN);
+    assert(menu_aberto() && linha == MENU_AJUSTES && menu_pediu_colecao() == -1);
+    tecla(SDLK_AC_BACK);
+    assert(!menu_aberto());
+    pastasTeste = 41;
+    strcpy(pastas[1].id, "F2");
+    strcpy(pastas[0].id, "F1");
+    pastas[0].groupId[0] = 0;
+    pastas[0].local = 0;
+  }
+  pastasTeste = 3;
+  for (int i = 0; i < 3; i++) ordemTeste[i] = i + 4;
+}
+
 int main(void) {
+  focoStreaming();
   float base = painelReal(1.0f);
   assert(fabsf(base - 355.0f * 0.9f) < 0.01f);
   assert(fabsf(painelReal(1.1f) - base) < 0.01f);
