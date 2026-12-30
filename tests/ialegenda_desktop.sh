@@ -5,8 +5,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-ialegenda-desktop.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-sdl=$(pkg-config --variable=prefix sdl2)
-mpv=$(pkg-config --variable=includedir mpv)
+case "$(uname -s)" in
+  Darwin) prefix=/opt/homebrew ;;
+  *) prefix=/usr ;;
+esac
+sdl=$(pkg-config --variable=prefix sdl2 2>/dev/null || sdl2-config --prefix 2>/dev/null || echo "$prefix")
+mpv=$(pkg-config --variable=includedir mpv 2>/dev/null || echo "$prefix/include")
 compilar() {
   local alvo=$1 fonte
   shift
