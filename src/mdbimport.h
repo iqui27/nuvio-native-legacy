@@ -19,6 +19,12 @@ typedef struct {
   int valor; // 1 = salvo, ou progresso em centesimos de %. 0 = removido localmente.
 } MdbRegistro;
 
+// Um item de GET /sync/tracking/planning/all?compact=true (https://api.wetrakr.com/#/sync/tracking-list).
+// Conversao offline para a futura previa. Retorna 0 sem alterar out se o item
+// nao identificar um titulo salvo. Nao usa a sessao MDBList.
+struct AioJsonNode;
+int mdbimport_wetrakr_planejado(const struct AioJsonNode *item, MdbRegistro *out);
+
 // Snapshot exclusivo do chamador, sem estado global. Serializar com as
 // alteracoes locais. Ao trocar conta/perfil ou desconectar, descartar o lote.
 typedef struct {
