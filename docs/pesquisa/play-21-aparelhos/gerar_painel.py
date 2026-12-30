@@ -1412,6 +1412,63 @@ def prioridade_bloco(dados):
                       'contínuo dos dados recebidos a 1×. Não inclui decodificação, tela ou som na TV.</p>')
 
 
+def partes_bloco(pares):
+    redes = [("regular", taxa, atraso, "normal") for taxa in ("2", "8") for atraso in ("25", "350")]
+    redes += [("regular", "8", atraso, "limitada") for atraso in ("25", "350")]
+    redes += [("alta", "8", "350", perfil) for perfil in ("normal", "limitada")]
+    campos = ("midia", "taxa_mib", "atraso_ms", "perfil", "rodada", "par", "ordem", "primeiro")
+    esperado = Counter((*rede, str(i), str(j), ordem, ordem[2*j-2])
+                       for rede in redes for i, ordem in enumerate(("NCCN", "CNNC"), 1) for j in (1, 2))
+    if Counter(tuple(r[k] for k in campos) for r in pares) != esperado:
+        raise ValueError("Par ou condição de transferência incompleta")
+    linhas = []
+    for chave, nome in (("regular", "11,38 Mb/s"), ("alta", "49,19 Mb/s")):
+        g = [r for r in pares if r["midia"] == chave]
+        def comparar_marco(t):
+            dif = [-int(r[f"ganho_{t}_ns"]) for r in g]
+            return f"{delta_ms(median(dif)/1e6)} · {sum(x < 0 for x in dif)}/{len(g)}"
+        linhas.append((nome, *(comparar_marco(t) for t in (0, 2500, 5000, 16000))))
+    extras = sum(int(r["delta_gets_fim"]) > 0 for r in pares)
+    return detalhes("Android em bancada · Ler parte de um bloco de 4 MiB",
+                    '<p>O leitor experimental entregou ao extrator a parte já recebida. '
+                    'A primeira amostra mudou pouco. O efeito maior foi chegar antes a uma reserva de '
+                    '2,5 segundos de áudio e vídeo.</p>' +
+                    tabela("Diferença mediana em cada par e fração com vantagem da leitura em partes",
+                           ["Arquivo 4K", "Primeira amostra", "Reserva de 2,5 s", "Até 5 s", "Até 16 s"], linhas) +
+                    f'<p class="note">64 sessões na JVM. Em {extras} pares houve um pedido extra. '
+                    'Com o vídeo de alta taxa e limitação por conexão, a reserva de 2,5 s ainda deixava '
+                    'risco de pausa. O extrator não mede a exibição na TV.</p>')
+
+
+def reserva_expirada(dados):
+    modos = ("direto", "sequencial", "concorrente", "confirmada")
+    if Counter(r["modo"] for r in dados) != Counter({k: 330 for k in modos}):
+        raise ValueError("Rodada de retomada incompleta")
+    linhas = []
+    for caso, d4, dh, nome in [("hd_antes_404", "55", "0", "HD vencida · 4K em 55 ms"),
+                               ("erro4", "0", "70", "4K vencida · HD em 70 ms"),
+                               ("dupla", "0", "180", "Duas vencidas · HD em 180 ms")]:
+        partes = []
+        for modo in ("concorrente", "confirmada"):
+            g = [r for r in dados if (r["serie"], r["caso"], r["d4_ms"], r["dh_ms"], r["modo"])
+                 == ("pares", caso, d4, dh, modo)]
+            if len(g) != 16 or len({(r["prioridade"], r["intervalo_us"], r["n"]) for r in g}) != 16:
+                raise ValueError("Grupo de retomada incompleto")
+            if any(r["entregas"] != "1" or int(r["entrega_us"]) <= 0 for r in g):
+                raise ValueError("Ausência de entrega nesta comparação")
+            tempo = median(int(r["entrega_us"]) for r in g)/1000
+            partes += [f'{sum(r["altura"] == "2160" for r in g)}/16', f"{tempo:.1f} ms".replace(".", ",")]
+        linhas.append([nome, *partes])
+    return detalhes("Retomada · Quando o link salvo em HD já venceu",
+                    '<p>A corrida simples encerra a decisão quando a HD responde. '
+                    'A variante usa o tempo restante de 100 ms quando uma fonte responde 404. '
+                    'A mesma espera que recuperou uma 4K atrasou a HD válida.</p>' +
+                    tabela("Escolhas de 4K e tempo até a URL na última rodada de 1.320 ativações",
+                           ["Condição", "4K · simples", "Tempo · simples", "4K · com 404", "Tempo · com 404"], linhas) +
+                    '<p class="note">Simulação de um filme. Quando o segundo erro só chegou aos 180 ms, '
+                    'o player já tinha recebido a URL. Nenhuma imagem foi medida nesta série.</p>')
+
+
 def tamanho_bloco(dados):
     """Conta trios, sem tratar os dez marcos da mesma leitura como dez sessões."""
     redes = [("regular", taxa, atraso, "normal") for taxa in ("2", "8") for atraso in ("25", "350")]
@@ -1739,6 +1796,7 @@ def gerar():
 {internet()}
 {prioridade_bloco(ler(LAB / "promocao-android/matroska/bloco/prioridade/pares.csv"))}
 {tamanho_bloco(ler(LAB / "promocao-android/matroska/bloco/tamanhos/comparacoes_regular.csv") + ler(LAB / "promocao-android/matroska/bloco/tamanhos/comparacoes_alta.csv"))}
+{partes_bloco(ler(LAB / "promocao-android/matroska/bloco/partes/tabelas/pares.csv"))}
 </section>
 <section id="lg" aria-labelledby="lg-titulo">
 <div class="kicker">TV física · Sintel</div>
@@ -1785,6 +1843,7 @@ def gerar():
 <h3>Quando o 1080p fica salvo depois de um erro em 4K</h3>
 <p>Ao retomar o mesmo filme, o último link de 1080p pôde vencer outra 4K apta. O atalho pulou o verificador mesmo sem escolha manual. O teste usou uma lista sintética. Falta saber quais fontes estavam disponíveis na TCL.</p>
 {retomada_resolucao(ler(LAB / "retomada-qualidade/resultados.csv"))}
+{reserva_expirada(ler(LAB / "reserva100/dados/amostras404rev.csv"))}
 <h3>Quando a primeira fonte demora a responder</h3>
 <p>Uma fonte sem sinal pode ganhar uma reserva aos 15 segundos. Para isso, o app precisa confirmar a qualidade antes da troca. Com os dados incompletos da primeira série, nenhuma das 48 aberturas da candidata recebeu o prazo curto.</p>
 {reservas(ler("vod-matriz-casos.csv"), ler("vod-matriz-filas.csv"))}

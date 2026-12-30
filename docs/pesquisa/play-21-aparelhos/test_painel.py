@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 27)
+        self.assertEqual(dom.tags["details"], 29)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -84,6 +84,31 @@ class Painel(TestCase):
         for ruins in (dados + [alvo], [r for r in dados if r != alvo]):
             with self.assertRaises(ValueError):
                 painel.prioridade_bloco(ruins)
+
+    def test_partes_bloco(self):
+        pares = painel.ler(painel.LAB / "promocao-android/matroska/bloco/partes/tabelas/pares.csv")
+        html = painel.partes_bloco(pares)
+        self.assertIn("−974 ms · 24/24", html)
+        self.assertIn("−313 ms · 8/8", html)
+        self.assertIn("Em 4 pares", html)
+        self.assertIn(html, painel.gerar())
+        for ruim in (pares[:-1], pares[:-1] + pares[:1], [dict(pares[0], primeiro="C")] + pares[1:]):
+            with self.assertRaises(ValueError):
+                painel.partes_bloco(ruim)
+
+    def test_reserva_expirada(self):
+        r = painel.ler(painel.LAB / "reserva100/dados/amostras404rev.csv")
+        html = painel.reserva_expirada(r)
+        self.assertIn("19,3 ms</td><td>16/16</td><td>71,8 ms", html)
+        self.assertIn("18,7 ms</td><td>0/16</td><td>87,5 ms", html)
+        self.assertIn(html, painel.gerar())
+        with self.assertRaises(ValueError):
+            painel.reserva_expirada(r[1:])
+        registro = next(i for i in r if i["modo"] == "confirmada" and i["caso"] == "dupla"
+                        and i["dh_ms"] == "180")
+        registro["entregas"] = "0"
+        with self.assertRaises(ValueError):
+            painel.reserva_expirada(r)
 
     def test_tamanho_bloco(self):
         pasta = painel.LAB / "promocao-android/matroska/bloco/tamanhos"
