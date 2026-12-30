@@ -2,7 +2,7 @@
 # MacBook, na raiz: TMPDIR=/tmp bash tests/fusao_custo.sh >custo.csv 2>custo.log
 # Repeticao independente: acrescente --inverter e escolha novos arquivos.
 #
-# A = produto, B = laboratorio. Cada processo alterna passadas separadas
+# A = fusao antiga (NUVIO_OPT_OFF=fusaosel), B = seletiva (o padrao). Cada processo alterna passadas separadas
 # e fundidas na mesma cena. A via separada em A e B controla a variabilidade
 # da bancada. Compare, POR BLOCO, a mediana das duas B com a das duas A para
 # cada via, cor (muda=0/1) e desenho. Depois resuma os cinco efeitos pareados.
@@ -32,14 +32,10 @@ flags='-O2 -Isrc -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wno-depre
 make -s -f tools/native-objects.mk -j "${JOBS:-4}" CC=cc OBJDIR="$work" \
   SOURCES="${src[*]}" NATIVE_FLAGS="$flags" >&2
 objetos=("${src[@]/%.c/.o}")
-for programa in A B; do
-  opcao=0
-  if [[ $programa == B ]]; then opcao=1; fi
-  cc $flags -DNV_LAB_FUSAO_HOME="$opcao" tests/fusao_custo.c "${objetos[@]/#/$work/}" \
-    -o "$work/$programa" -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
-done
-echo "$flags A=0 B=1 NV_LAB_FUSAO_HOME inverter=$inverter" >&2
-shasum -a 256 src/gfx.c tests/fusao_custo.c tests/fusao_custo.sh "$work/A" "$work/B" >&2
+cc $flags tests/fusao_custo.c "${objetos[@]/#/$work/}" -o "$work/custo" \
+  -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz -framework OpenGL
+echo "$flags A=fusaosel desligada B=padrao inverter=$inverter" >&2
+shasum -a 256 src/gfx.c tests/fusao_custo.c tests/fusao_custo.sh "$work/custo" >&2
 csv=$work/custo.csv
 echo 'bloco,ordem,pos,programa,cena,via,muda,desenho,lotes,quadros_lote,telas,envio_ms,parede_ms,cpu_ms,envio_p95_ms,envio_p99_ms,lote_mediana_ms,lote_max_ms,rss_amostrado_bytes,rss_max_processo_bytes' >"$csv"
 for bloco in 1 2 3 4 5; do
@@ -49,8 +45,10 @@ for bloco in 1 2 3 4 5; do
     programa=${ordem:$((pos - 1)):1}
     dados=$work/dados-$bloco-$pos
     mkdir "$dados"
-    NUVIO_DADOS="$dados" NUVIO_TESTE_DIR="$dados" NUVIO_OPT_OFF="" \
-      "$work/$programa" "$bloco" "$ordem" "$pos" "$csv" >&2
+    desliga=
+    if [[ $programa == A ]]; then desliga=fusaosel; fi
+    NUVIO_DADOS="$dados" NUVIO_TESTE_DIR="$dados" NUVIO_OPT_OFF="$desliga" \
+      "$work/custo" "$bloco" "$ordem" "$pos" "$csv" >&2
   done
 done
 # Uma coleta incompleta nao gera o CSV de sucesso.

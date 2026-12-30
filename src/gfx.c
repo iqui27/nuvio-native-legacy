@@ -79,15 +79,10 @@ enum {
   PCACHE_REG = 512u, PCACHE_VAZA = 1024u
 };
 static Programa progs[GFX_NMODOS];
-#ifndef NV_LAB_FUSAO_HOME
-#define NV_LAB_FUSAO_HOME 0
-#endif
-#if NV_LAB_FUSAO_HOME
-// Um programa por contexto para o ensaio da Home. Nao muda os indices PV_*.
+// A FUSAO SELETIVA DO FUNDO (luzDinEscolher). Fora de progsVar: nao muda os indices PV_*.
 static Programa luzDinAnalitica;
 static int luzDinFalhou, luzDinAnaliticaFalhou;
 static GLint luzDinFbo = -1;
-#endif
 static Programa progsB3Off[2];
 static int progsB3OffFalhou[2];
 static int b3Ativo = -1;
@@ -282,9 +277,7 @@ static double fillGpuArea(GfxRect r, const float sub[4]) {
 /* Pixels do alvo da tela por unidade de layout (1920 de largura): 1 em 1080p, 2 em 4K. */
 float gfx_px_por_unidade(void) { return (float)telaRealW / NV_TELA_W; }
 void gfx_tamanho_alvo(int w, int h) {
-#if NV_LAB_FUSAO_HOME
   luzDinFbo = -1;   // a superficie pode trocar sem mudar de tamanho
-#endif
   telaW = w; telaH = h; telaRealW = w; telaRealH = h;
 #ifdef NV_TOUCH_UI
   uTelaW = NV_TELA_W; uTelaH = NV_TELA_H;
@@ -2984,13 +2977,11 @@ static const char *FS_CORPO[GFX_NMODOS] = {
   "}\n",
 };
 
-#if NV_LAB_FUSAO_HOME
 // So para o GFX_LUZ_DIN sem veu. A via opaca conserva o programa original.
 // uFoco, livre neste modo, escolhe a origem do pontilhado. A geral usa a
 // mesma fase de FS_AZUL. A tabela repete FUNDO_TAB_W colunas e arredonda em
 // duas etapas, como fundoTabela, sem criar ou enviar uma textura a cada cor.
 static const char *const FS_LUZ_DIN_ANALITICA =
-  "#ifndef NV_TEM_HIGHP\n#error NV_LAB_FUSAO_HOME requer highp\n#endif\n"
   FS_AZUL
   "void main(){\n"
   "  vec3 bg = uDin.rgb * mix(1.0, uDin.a, smoothstep(0.0, 1.0, 1.0 - vAmb.y));\n"
@@ -3010,7 +3001,6 @@ static const char *const FS_LUZ_DIN_ANALITICA =
   "  }\n"
   "  gl_FragColor = vec4(mix(b, luz, uCor.a), 1.0);\n"
   "}\n";
-#endif
 
 // Cada corpo declara o que usa; montar so o necessario mantem o shader enxuto.
 static const struct { int sdf, cover; } PRECISA[GFX_NMODOS] = {
@@ -3125,9 +3115,7 @@ static int progMontarDef(Programa *dst, int m, int usarBayer, const char *defs) 
            usarBayer ? "#define NV_DITHER_BAYER 1\n" : "",
            cabSemPref, m == GFX_CARD_HERO ? "#define HERO_CARD\n" : "",
            PRECISA[m].sdf ? FS_SDF : "", PRECISA[m].cover ? FS_COVER : "",
-#if NV_LAB_FUSAO_HOME
            dst == &luzDinAnalitica ? FS_LUZ_DIN_ANALITICA :
-#endif
            FS_CORPO[m == GFX_CARD_HERO ? GFX_CARD : m]);
   GLuint p = glCreateProgram();
   GLuint fs = compila(GL_FRAGMENT_SHADER, fonte);
@@ -3340,12 +3328,10 @@ void gfx_encerrar(void) {
   loteFalhou = 0;
   for (int m = 0; m < GFX_NMODOS; m++)
     if (progs[m].prog) { glDeleteProgram(progs[m].prog); progs[m].prog = 0; }
-#if NV_LAB_FUSAO_HOME
   if (luzDinAnalitica.prog) glDeleteProgram(luzDinAnalitica.prog);
   memset(&luzDinAnalitica, 0, sizeof luzDinAnalitica);
   luzDinFalhou = luzDinAnaliticaFalhou = 0;
   luzDinFbo = -1;
-#endif
   for (int i = 0; i < 2; i++) {
     if (progsB3Off[i].prog) glDeleteProgram(progsB3Off[i].prog);
     memset(&progsB3Off[i], 0, sizeof progsB3Off[i]);
@@ -4448,12 +4434,6 @@ static GLuint fundoTabela(const float *cor, float queda) {
   fundoTab.lado = (fundoTab.lado + 1) % 3;   // a GPU ainda pode estar lendo a anterior
   glActiveTexture(GL_TEXTURE0);
   if (!fundoTab.tex[fundoTab.lado]) glGenTextures(1, &fundoTab.tex[fundoTab.lado]);
-#if NV_LAB_FUSAO_HOME
-  if (!fundoTab.tex[fundoTab.lado]) {
-    fundoTab.chave[6] = 0.0f;   // ruido ja pode ter mudado, mas a chave e a antiga
-    return 0;                   // segue por PV_FUNDO ou geral
-  }
-#endif
   texAtual = fundoTab.tex[fundoTab.lado];
   glBindTexture(GL_TEXTURE_2D, texAtual);
   glGetIntegerv(GL_UNPACK_ALIGNMENT, &alin);
@@ -4520,10 +4500,7 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
       v = PV_FUNDO;
       if (progsVar[PV_FUNDO_TAB].prog && !((gfx_var_desligadas >> PV_FUNDO_TAB) & 1u) &&
           r.x <= 0.0f && r.y == 0.0f && r.x + r.w >= NV_TELA_W && r.h == NV_TELA_H) {
-#if NV_LAB_FUSAO_HOME
-        // A consulta da fusao ja validou o alvo. Nao rodar o upload da referencia.
-        if (!tex) return PV_FUNDO_TAB;
-#endif
+        if (!tex) return PV_FUNDO_TAB;   // luzDinEscolher so pergunta: sem refazer a tabela
         if ((t = fundoTabela(cor, foco))) {
           *tex = t;
           return PV_FUNDO_TAB;
@@ -4575,80 +4552,64 @@ static int varEscolher(GfxModo modo, GfxRect r, float raio, float foco, float pa
   return v;
 }
 
-#if NV_LAB_FUSAO_HOME
-enum { LUZ_SEPARADA = -1, LUZ_ORIGINAL, LUZ_GERAL, LUZ_TABELA };
+// O FUNDO E A ARTE NUMA PASSADA, COM O PONTILHADO QUE O FUNDO TERIA SOZINHO. O
+// GFX_LUZ_DIN pontilha sempre como PV_FUNDO; quando o fundo sairia pelo corpo inteiro
+// (azul) ou pela tabela, o grao trocava ao entrar e sair da fusao e a diferenca passava
+// de 2 niveis em 40 de 120 comparacoes na TCL G08 (30/12/2026). Mesmo numero de passadas.
+enum { LUZ_ORIGINAL, LUZ_GERAL, LUZ_TABELA };
+// NUVIO_OPT_OFF=fusaosel volta ao GFX_LUZ_DIN de antes. No Android, ao vivo:
+//   adb shell setprop debug.nuvio.optoff fusaosel
+#if NV_LAB_FUSAO_CUSTO
+static int fusaoCustoAntiga;   // gfx_fusao_custo.inc
+#endif
+static int luzDinSeletiva(void) {
+#if NV_LAB_FUSAO_CUSTO
+  if (fusaoCustoAntiga) return 0;
+#endif
+  static int env = -1;
+  if (env < 0) { const char *e = getenv("NUVIO_OPT_OFF"); env = !(e && gfxOptContem(e, "fusaosel")); }
+#ifdef NV_ANDROID
+  { char pv[PROP_VALUE_MAX] = "";
+    if (env && __system_property_get("debug.nuvio.optoff", pv) > 0 && gfxOptContem(pv, "fusaosel")) return 0; }
+#endif
+  return env;
+}
 static int luzDinMontarAnalitica(void) {
-  GLint unidades = 0;
+  if (luzDinAnalitica.prog || luzDinAnaliticaFalhou) return luzDinAnalitica.prog != 0;
+  luzDinAnaliticaFalhou = 1;
 #ifdef GL_ES_VERSION_2_0
+  // A tabela arredonda em 1/65280 de nivel: so com precisao alta de verdade.
   GLint alcance[2] = {0, 0}, bits = 0;
   glGetShaderPrecisionFormat(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, alcance, &bits);
   if (bits < 23 || alcance[1] < 16) return 0;
 #endif
-  glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &unidades);
-  if (unidades <= 4 || !progMontarEm(&luzDinAnalitica, GFX_LUZ_DIN, 0)) return 0;
-  if (luzDinAnalitica.foco >= 0 && luzDinAnalitica.din >= 0 &&
-      luzDinAnalitica.azul >= 0 && luzDinAnalitica.dose >= 0 &&
-      luzDinAnalitica.dither >= 0 && luzDinAnalitica.leve >= 0) return 1;
-  glDeleteProgram(luzDinAnalitica.prog);
-  memset(&luzDinAnalitica, 0, sizeof luzDinAnalitica);
-  return 0;
+  if (progMontarEm(&luzDinAnalitica, GFX_LUZ_DIN, 0)) luzDinAnaliticaFalhou = 0;
+  progAtual = -1;
+  return !luzDinAnaliticaFalhou;
 }
-
-// O mesmo alvo dispensa consultar os quatro canais por quadro. Invalidar no
-// novo contexto, na notificacao de superficie e na troca de framebuffer.
-static int luzDinAlvo(void) {
-  GLint fbo = -1;
-  GLint r = 0, g = 0, b = 0, a = 0;
+// O programa arredonda o fundo em 8 bits, como o alvo faria entre as duas passadas.
+// O mesmo alvo dispensa nova consulta.
+static int luzDinAlvo8(void) {
+  GLint fbo = -1, r = 0, g = 0, b = 0;
   glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
   if (fbo >= 0 && fbo == luzDinFbo) return 1;
-  luzDinFbo = -1;
-  if (fbo < 0 || glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return 0;
-  glGetIntegerv(GL_RED_BITS, &r); glGetIntegerv(GL_GREEN_BITS, &g);
-  glGetIntegerv(GL_BLUE_BITS, &b); glGetIntegerv(GL_ALPHA_BITS, &a);
-  if (r != 8 || g != 8 || b != 8 || a != 8) return 0;
-  luzDinFbo = fbo;
-  return 1;
+  glGetIntegerv(GL_RED_BITS, &r); glGetIntegerv(GL_GREEN_BITS, &g); glGetIntegerv(GL_BLUE_BITS, &b);
+  luzDinFbo = r == 8 && g == 8 && b == 8 ? fbo : -1;
+  return luzDinFbo >= 0;
 }
-
-// Antes da primeira tabela e quando a altura muda, deixar a referencia
-// preparar o armazenamento. Um malloc ou glGenTextures sem sucesso faz a
-// referencia escolher outro caminho. A consulta nao pode presumir o contrario.
-static int luzDinTemTabela(void) {
-  if (fundoTab.h != telaH || !fundoTab.px || !fundoTab.ruido || !fundoTab.tex[fundoTab.lado]) return 0;
-  if (fundoTab.tex[(fundoTab.lado + 1) % 3]) return 1;
-  const float k[] = {dinPend[0], dinPend[1], dinPend[2], dinPend[3], ajustes_suavizar_degrades(),
-                     (float)efeitosLeves, (float)telaH};
-  return !memcmp(k, fundoTab.chave, sizeof k);
-}
-
-// Resolver antes de consumir dinPend. Em falha, o percurso normal de gfx_rect
-// descarrega o fundo e desenha a arte por cima. O veu tem programa proprio.
+// Qual pontilhado o fundo pendente teria em dinPintar. Na duvida, a fusao de antes:
+// nunca uma passada a mais.
 static int luzDinEscolher(void) {
-  if (veuLuz.pend == 1)
-    return progs[GFX_LUZ_DIN_VEU].prog ? LUZ_ORIGINAL : LUZ_SEPARADA;
-  if (dinAdiado || misturaEspecial || gfx_opacidade_grupo < 0.999f ||
-      snapAtivo || miniAtiva || assandoAmb || telaW <= 0 || telaH < 2 ||
-      telaW != telaRealW || telaH != telaRealH) return LUZ_SEPARADA;
-  if (!luzDinAlvo()) return LUZ_SEPARADA;
-  // dinPintar usa o rect da tela inteira, nao o cover da arte.
   const GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
-  int via = varEscolher(GFX_FUNDO_DIN, tela, 0, dinPend[3], 0, 0, dinPend, 1, NULL);
-  if (via == PV_FUNDO_TAB && !luzDinTemTabela()) return LUZ_SEPARADA;
-  if (via == PV_FUNDO) {
-    if (!progs[GFX_LUZ_DIN].prog && !luzDinFalhou) {
-      luzDinFalhou = !progMontar(GFX_LUZ_DIN);
-      progAtual = -1;
-    }
-    return progs[GFX_LUZ_DIN].prog ? LUZ_ORIGINAL : LUZ_SEPARADA;
-  }
-  if (!luzDinAnalitica.prog && !luzDinAnaliticaFalhou) {
-    luzDinAnaliticaFalhou = !luzDinMontarAnalitica();
-    progAtual = -1;
-  }
-  if (luzDinAnaliticaFalhou) return LUZ_SEPARADA;
+  float g = gfx_opacidade_grupo;
+  int via;
+  if (veuLuz.pend == 1 || !luzDinSeletiva() || !luzDinAlvo8()) return LUZ_ORIGINAL;
+  gfx_opacidade_grupo = 1.0f;   // como dinPintar
+  via = varEscolher(GFX_FUNDO_DIN, tela, 0, dinPend[3], 0, 0, dinPend, 1, NULL);
+  gfx_opacidade_grupo = g;
+  if (via == PV_FUNDO || !luzDinMontarAnalitica()) return LUZ_ORIGINAL;
   return via == PV_FUNDO_TAB ? LUZ_TABELA : LUZ_GERAL;
 }
-#endif
 
 // O MIOLO DO CARTAO SEM MISTURA. A arte opaca so precisa misturar na borda; com a
 // mistura ligada no cartao inteiro a GPU le a tela e sombreia tambem o fundo que ele
@@ -4814,9 +4775,7 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   float focoOrig = foco, parxOrig = parx, paryOrig = pary;
   float crOrig = cr, cgOrig = cg, cbOrig = cb, caOrig = ca;
   int comAmb = 0, veuAmb = 0, opaco = 0, cheia, clearCor, duplo = 0;
-#if NV_LAB_FUSAO_HOME
-  int viaLuz = LUZ_SEPARADA;
-#endif
+  int viaLuz = LUZ_ORIGINAL;
   float din[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, dinResto = -1.0f;
   if ((int)modo < 0 || (int)modo >= GFX_NMODOS) return;
 #ifdef NV_DESKTOP_UI
@@ -4990,17 +4949,12 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
         raio == 0 && foco == 0 && parx == 0 && pary == 0 && gfx_desliza_atual == 0 &&
         r.x <= 0 && r.y <= 0 && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H &&
         subAtual[0] == 0 && subAtual[1] == 0 && subAtual[2] == 1 && subAtual[3] == 1) {
-#if NV_LAB_FUSAO_HOME
       viaLuz = luzDinEscolher();
-      if (viaLuz != LUZ_SEPARADA) {
-#else
-      static int falhou;
-      if (!progs[GFX_LUZ_DIN].prog && !falhou) {
-        falhou = !progMontar(GFX_LUZ_DIN);
+      if (viaLuz == LUZ_ORIGINAL && !progs[GFX_LUZ_DIN].prog && !luzDinFalhou) {
+        luzDinFalhou = !progMontar(GFX_LUZ_DIN);
         progAtual = -1;
       }
-      if (progs[GFX_LUZ_DIN].prog) {
-#endif
+      if (viaLuz != LUZ_ORIGINAL || progs[GFX_LUZ_DIN].prog) {
         memcpy(din, dinPend, sizeof din);
         dinPendente = dinAdiado = 0;
         modo = GFX_LUZ_DIN;
@@ -5233,13 +5187,11 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
   { int v = varEscolher(modo, r, raio, foco, parx, pary, (const float[3]){ cr, cg, cb }, ca, &tex);
     miolo = (v == PV_CARD || v == PV_CARD_VEU || v == PV_CARD_FOCO || v == PV_ARTE || v == PV_ARTE_VEU) && varMiolo(r, raio, ca);
     if (v >= 0) { P = &progsVar[v]; progId = GFX_NMODOS + 2 + v; } }
-#if NV_LAB_FUSAO_HOME
-  if (modo == GFX_LUZ_DIN && viaLuz > LUZ_ORIGINAL) {
+  if (modo == GFX_LUZ_DIN && viaLuz != LUZ_ORIGINAL) {
     P = &luzDinAnalitica;
     progId = GFX_NMODOS + 2 + PV_N;   // depois das variantes enxutas
     foco = (float)viaLuz;
   }
-#endif
   if (progAtual != progId) { glUseProgram(P->prog); progAtual = progId; gfx_n_prog++; }
   // Uniform que o shader do modo nao declara volta como -1 do link; passar -1
   // ao glUniform e no-op valido mas ainda paga a travessia da chamada GL. Num
@@ -10224,6 +10176,12 @@ void gfx_aquecer(void) {
     {GFX_LUZ_DIN, 0}, {GFX_SOMBRA_CX, 0} };
   static unsigned i, ger;
   if (ger != gfxCtxGen) { ger = gfxCtxGen; i = 0; }
+  // Com PV_FUNDO pronto a fusao volta ao GFX_LUZ_DIN: ele nasce antes, com a tela parada.
+  if (luzDinAnalitica.prog && !progs[GFX_LUZ_DIN].prog && !luzDinFalhou) {
+    luzDinFalhou = !progMontar(GFX_LUZ_DIN);
+    progAtual = -1;
+    return;
+  }
   // Primeiro os enxutos: sao os que a tela parada ja esta desenhando.
   for (int v = 0; v < PV_N; v++)
     if (v != (efeitosLeves ? PV_GRAD : PV_GRAD_LEVE) && v != (efeitosLeves ? PV_RADIAL : PV_RADIAL_LEVE) &&
@@ -10235,6 +10193,10 @@ void gfx_aquecer(void) {
     if (!fluxoProg && !fluxoFalhou) { fluxoMontar(); return; }
     if (!smatProg && !smatFalhou) { smatMontar(); return; }
     if (!luzProg && !luzFalhou) { luzMontar(); return; }
+    if (leitura.falhou || (progs[GFX_VEU_LEITURA].prog && leitura.leve == efeitosLeves)) {
+      if (!luzDinAnalitica.prog && !luzDinAnaliticaFalhou && luzDinSeletiva()) luzDinMontarAnalitica();
+      return;
+    }
     leituraMontar();
     return;
   }
@@ -11384,3 +11346,6 @@ void gfx_mini_liberar(GfxMini *m) {
   if (m->tex) { glDeleteTextures(1, &m->tex); gfx_tex_esquecer(m->tex); }
   m->fbo = m->tex = 0; m->w = m->h = 0;
 }
+#if NV_LAB_FUSAO_CUSTO
+#include "gfx_fusao_custo.inc"
+#endif

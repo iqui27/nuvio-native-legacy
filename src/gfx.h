@@ -989,6 +989,8 @@ void gfx_ambiente_descarregar_fora(const GfxRect *furos, int n);
 // opaca (GFX_VITRINE_DIN) e o fundo so e pintado onde o destaque nao chega;
 // senao o fundo e pintado antes dele, como sempre. Mesmo pixel.
 void          gfx_fundo_din_desenhar(const float topo[3], float queda);
+// Sonda de custo da fusao do fundo (gfx_fusao_custo.inc). So com -DNV_LAB_FUSAO_CUSTO=1.
+int           gfx_lab_fusao_custo(void);
 // Um cartaz OPACO desenhado sobre o fundo da Dinamica adiado (Android): marca
 // o retangulo (sem os cantos de `raioPx`) na profundidade para o fundo nao ser
 // sombreado embaixo dele. No-op fora desse regime. Ver dinAdiado em gfx.c.
