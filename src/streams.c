@@ -5274,6 +5274,9 @@ int stream_grupo_sem_perda(int i, int forte) {
   // mesmo grupo. Como em falhaCandidatas, a marca de um hash não diz
   // qual serviço falhou e não impede tentar outro debrid.
   if (!lista[i].infoHash[0] && fontesmortas_idade(&lista[i]) >= 0) return 0;
+  // No grupo exato, só a preferência da LG por MP4 pode vetar o par
+  // daqui em diante. Evite repontuar a lista inteira para cada candidato.
+  if (forte && (!lgMp4Primeiro() || stream_e_mp4(&lista[i]))) return 1;
   a = automaticoCom(1);
   if (a < 0 || a == i) return 1;
   if (lgMp4Primeiro() && lista[i].altura == lista[a].altura &&
