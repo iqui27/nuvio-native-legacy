@@ -29,8 +29,10 @@ int tbabrir_resultado(char *url, unsigned n, char *motivo, unsigned mn) {
   return resultadoRec;
 }
 void tbabrir_cancelar(void) { assert(recuperarInicial); cancelamentosRec++; }
+#ifndef I613_APP  // i613.c verifica os argumentos da renovacao Android.
 void tbabrir_procurar_cedo(const Stream *s, const char *porque) { foraDoCenario(__func__); }
 void audioesc_fonte_binge(const char *grupo) { assert(recuperarInicial); }
+#endif
 double video_pos_amostra(Uint64 *ticksDaAmostra) { if (ticksDaAmostra) *ticksDaAmostra = agora; return posicao; }
 int video_tocando(void) { return pronto && !falhou; }
 void vtregenvio_falha(int motivo, int abriu, int erroDecoder, int trocou) { assert(motivo > 0); }
