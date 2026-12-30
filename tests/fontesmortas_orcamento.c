@@ -132,6 +132,7 @@ int player_mini_ativo(void) { return 0; }
 int player_quer_sair(void) { return voltar; }
 int player_pausa_pessoa(void) { return 0; }
 int rede_saude_offline(void) { return 0; }
+void redesonda_passo(unsigned agora) { (void)agora; }
 const char *player_id_canal(void) { return ""; }
 #ifndef TROCA_FONTE_APP
 static int entregas, erros, prazos, destinoEsperado = 2;

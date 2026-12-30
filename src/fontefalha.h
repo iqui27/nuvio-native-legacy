@@ -112,10 +112,12 @@ int fontefalha_url_registrar(FonteFalhaSessao *sessao, const char *url);
 int fontefalha_semear(FonteFalhaSessao *sessao, const FonteFalhaCandidata *c,
                      int servico, const char *url);
 // O arquivo em si parece errado (outra obra): RECUSADO, nenhum servico o tenta
-// de novo; ULTIMO_RECURSO, so quando nao sobra outra rota. So vale para um
-// arquivo que a sessao ja tentou.
+// de novo; ULTIMO_RECURSO, so quando nao sobra outra rota, e uma vez por
+// servico que ja o tentou. So vale para um arquivo que a sessao ja tentou.
 enum { FONTEFALHA_ACEITO, FONTEFALHA_RECUSADO, FONTEFALHA_ULTIMO_RECURSO };
 void fontefalha_arquivo_recusado(FonteFalhaSessao *sessao, const char *identidade, int estado);
+// Enquanto a fonte atual ainda serve, os arquivos adiados nao contam como rota.
+void fontefalha_sem_ultimo_recurso(FonteFalhaSessao *sessao, int sim);
 void fontefalha_provedor_recusado(FonteFalhaSessao *sessao, int servico);
 void fontefalha_marcar_aberta(FonteFalhaSessao *sessao);
 int fontefalha_tentativas(const FonteFalhaSessao *sessao);

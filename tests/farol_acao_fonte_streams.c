@@ -460,7 +460,36 @@ static void verificar_arquivo_de_outra_obra(void) {
   fontefalha_sessao_liberar(s);
   assert(stream_automatico_recusar_arquivo(0, 1) == 2 && stream_proxima_vod(0) == 2);
   assert(stream_automatico_recusar_arquivo(0, 0) == 2 && stream_proxima_vod(0) == 1);
-  servicosDisp = 1u;
+  // Um debrid so: a verificacao real devolve o adiado depois da outra fonte.
+  servicosDisp = 1u; idx = serv = -1;
+  s = fontefalha_sessao_nova(&cfg, servicosDisp, -1);
+  assert(s && stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+  assert(idx == 0 && serv == 0); fontefalha_marcar_aberta(s);
+  fontefalha_arquivo_recusado(s, id, FONTEFALHA_ULTIMO_RECURSO);
+  assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+  assert(idx == 2 && serv == 0);
+  assert(!stream_falha_tem_proxima(s, ger) && stream_falha_tem_saida(s, ger));
+  assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+  assert((idx == 0 || idx == 1) && serv == 0);
+  assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_FIM);
+  fontefalha_sessao_liberar(s);
+  // Troca antecipada com a origem ainda abrindo: o adiado nao toma o lugar
+  // dela, e continua disponivel quando ela falhar de vez.
+  l[2] = mkHash("2160p", "hash222222222222222222222222222222222222", 2160, 4000); l[2].fileIdx = 0;
+  for (int i = 0; i < 3; i++) {
+    strcpy(l[i].rotulo, "2160p DV"); strcpy(l[i].descricao, "2160p DV"); l[i].dolbyVision = 1;
+  }
+  stream_definir_lista(l, 3); ger = stream_lista_geracao(); idx = serv = -1;
+  s = fontefalha_sessao_nova(&cfg, servicosDisp, -1);
+  assert(s && stream_falha_verificar(s, ger, 0, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
+  assert(idx == 0); fontefalha_marcar_aberta(s);
+  fontefalha_arquivo_recusado(s, id, FONTEFALHA_ULTIMO_RECURSO);
+  assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA && idx == 2);
+  stream_definir_atual(2);
+  assert(stream_troca_sem_perda(ger, 2, 0));
+  assert(stream_falha_verificar_pedido(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url, 2) == FONTEFALHA_FIM);
+  assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA && idx < 2);
+  fontefalha_sessao_liberar(s);
 }
 static void verificar_usenet_e_orcamento_da_sonda(void) {
   farolacao_fonte_encerrar();

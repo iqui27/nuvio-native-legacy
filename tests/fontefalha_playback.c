@@ -72,6 +72,8 @@ int player_carregando(void) { return carregando; }
 int player_fonte_falhou(void) { return playerFalhou; }
 static int semRede;
 int rede_saude_offline(void) { return semRede; }
+static int perguntasRede;
+void redesonda_passo(unsigned t) { (void)t; perguntasRede++; }
 static int pausado, pedidoDuracao, semAlternativa, bit4k;
 int player_pausa_pessoa(void) { return pausado; }
 int player_pediu_proxima_fonte(void) { int p = pedidoDuracao; pedidoDuracao = 0; return p; }
@@ -506,6 +508,13 @@ static void quedaDaInternetNaoTrocaFonte(void) {
   for (int s = 0; s < 3; s++, agora += 1000, bufferMs += 1000) tentarProximaFonteVOD();
   assert(worker && paradas == 1);
   bufferMs = 0; concluirWorker(); processarFonteJob();
+  // Quem pergunta pela internet e a propria travada: nem a parada curta, nem a
+  // pausa da pessoa, nem o filme andando.
+  resetar(); rotasRestantes = 1; agora = 700000; perguntasRede = 0;
+  tentarProximaFonteVOD(); bufferMs = 4999; tentarProximaFonteVOD();
+  bufferMs = 9000; pausado = 1; tentarProximaFonteVOD(); assert(!perguntasRede);
+  pausado = 0; tentarProximaFonteVOD(); assert(perguntasRede == 1);
+  bufferMs = 1; semRede = 1; tentarProximaFonteVOD(); assert(perguntasRede == 2 && !worker);
 }
 // Fim da contagem do aviso de duração: segue para a rota restante; sem rota o
 // filme continua e o aviso volta.

@@ -61,6 +61,7 @@ int stream_proxima_vod(int i) { (void)i; for (int k = 0; k < n; k++) if (!exclud
 void fontefalha_provedor_recusado(FonteFalhaSessao *s, int i) { (void)s; refused = i; }
 int fontefalha_lista_parcial(const FonteFalhaSessao *s) { return s && parcial; }
 int stream_falha_tem_proxima(const FonteFalhaSessao *s, unsigned g) { (void)s; (void)g; return 1; }
+int stream_falha_tem_saida(const FonteFalhaSessao *s, unsigned g) { (void)s; (void)g; return 1; }
 static void player_voltar_a_esperar(void) { failed = 0; }
 static int pedirProximaFonteVOD(int i, int motivo) { (void)i; assert(!motivo); requested++; return 1; }
 static int nv_res_tem(const char *s, const char *part) { return strstr(s, part) != NULL; }

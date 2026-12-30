@@ -96,6 +96,7 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "dados.h"
 #include "fonteescolha.h"
 #include "farolsonda.h"
+#include "redesonda.h"
 #include "fontesonda.h"
 #include "fonteantecipa.h"
 #include "fonteregra.h"
@@ -6039,7 +6040,12 @@ static int travadaPedeTroca(void) {
 #ifdef NV_ANDROID
   abriu |= video_quadro_visto();
 #endif
-  if (!abriu || player_pausa_pessoa() || (ms && rede_saude_offline())) {
+  int offline = rede_saude_offline(), semInternet = ms && offline;
+  // O filme so fala com o host da fonte, que sozinho nao prova nada: pergunta
+  // a outros dois. Sem internet continua perguntando, mesmo que o filme ja
+  // tenha voltado a andar, para o sinal nao ficar velho.
+  if (abriu && !player_pausa_pessoa() && (offline || ms >= REDESONDA_ESPERA_MS)) redesonda_passo(agora);
+  if (!abriu || player_pausa_pessoa() || semInternet) {
     livre = agora ? agora : 1;
     return 0;
   }
@@ -6075,7 +6081,7 @@ static void tentarProximaFonteVOD(void) {
     stream_automatico_excluir_aviso(atual);
     if (fonteFalha && s && s->debridServico > 0)
       fontefalha_provedor_recusado(fonteFalha, s->debridServico - 1);
-    int tem = fonteFalha ? stream_falha_tem_proxima(fonteFalha, fonteFalhaLista)
+    int tem = fonteFalha ? stream_falha_tem_saida(fonteFalha, fonteFalhaLista)
                         : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_vod(atual) >= 0;
     if (!tem) { fonteVODAutomatica = 0; return; }
     player_voltar_a_esperar();
@@ -6236,8 +6242,8 @@ static void atenderPedidoProximaFonte(void) {
   // titulo certo serve. Sem nenhuma, o aviso volta depois da contagem.
   if (pedido == 2 && fonteFalha) {
     // O arquivo e outra obra em qualquer debrid. A duracao do catalogo tambem
-    // erra: sem outra rota a recusa cai, e com ela o arquivo vira o ultimo
-    // recurso, para nao fechar o filme e terminar em erro.
+    // erra: sem outra rota a recusa cai e o filme segue; com ela o arquivo vira
+    // o ultimo recurso e volta, uma vez, se todas as outras falharem.
     char id[NV_MEDIA_URL_MAX + 512];
     int atual = stream_atual();
     stream_falha_identidade(stream_item(atual), id, sizeof id);

@@ -93,6 +93,9 @@ int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) {
   consultasRota++;
   return rotasRestantes;
 }
+int stream_falha_tem_saida(const FonteFalhaSessao *sessao, unsigned lista) {
+  return stream_falha_tem_proxima(sessao, lista);
+}
 #ifndef FONTEFALHA_TESTA_PROXIMA
 int stream_proxima_mesma(int atual) { foraDoCenario(__func__); }
 #endif

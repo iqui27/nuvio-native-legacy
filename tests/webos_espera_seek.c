@@ -46,6 +46,9 @@ enum { PF_NADA, VOD_FONTE_MAX_TENTATIVAS=3 };
 #define fontefalha_lista_parcial(f) 0
 #define fontefalha_provedor_recusado(...) abort()
 #define stream_falha_tem_proxima(...) 1
+#define stream_falha_tem_saida(...) 1
+#define REDESONDA_ESPERA_MS 5000
+#define redesonda_passo(agora) ((void)(agora))
 #define stream_proxima_vod(i) 3
 #define player_voltar_a_esperar() abort()
 #define player_toast_ex(...) abort()

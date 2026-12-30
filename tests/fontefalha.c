@@ -302,7 +302,7 @@ static void arquivo_recusado(void) {
   copia = fontefalha_sessao_clonar(s); assert(copia);
   fontefalha_arquivo_recusado(copia, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
   attempt(copia, c, 3, 1, 0, 2); attempt(copia, c, 3, 1, 1, 2);
-  attempt(copia, c, 3, 1, 1, 0);
+  attempt(copia, c, 3, 1, 0, 0); attempt(copia, c, 3, 1, 1, 0);
   status(copia, c, 3, 1, FONTEFALHA_FIM);
   fontefalha_sessao_liberar(copia);
   fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ACEITO);
@@ -316,6 +316,61 @@ static void arquivo_recusado(void) {
   d.identidade = "https://cdn.invalid/x\n"; status(s, &d, 1, 1, FONTEFALHA_FIM);
   d.identidade = "https://cdn.invalid/x2\n"; status(s, &d, 1, 1, FONTEFALHA_PROXIMA);
   fontefalha_sessao_liberar(s);
+}
+// Sem outra rota para o arquivo adiado, ele volta uma vez pela mesma.
+static void arquivo_adiado_volta(void) {
+  FonteFalhaConfig cfg = config(1, 0);
+  cfg.limites[0] = 2;
+  FonteFalhaCandidata c[] = { candidate(0, 1, A, 0, "errado:0"), candidate(1, 1, A, 0, "certo:0"),
+                              candidate(2, 1, A, 0, "novo:0") };
+  FonteFalhaSessao *s = session(&cfg, 1, -1), *previa;
+  assert(fontefalha_semear(s, &c[0], 0, "https://a.invalid/x"));
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  attempt(s, c, 2, 1, 0, 1);
+  assert(fontefalha_url_registrar(s, "https://a.invalid/y"));
+  // O filme certo ainda toca: a outra obra nao e uma alternativa.
+  previa = fontefalha_sessao_clonar(s); assert(previa);
+  fontefalha_sem_ultimo_recurso(previa, 1); status(previa, c, 2, 1, FONTEFALHA_FIM);
+  fontefalha_sem_ultimo_recurso(previa, 0); status(previa, c, 2, 1, FONTEFALHA_PROXIMA);
+  fontefalha_sessao_liberar(previa);
+  // Quota cheia (2 de 2): volta sem gastar outra, com o mesmo link.
+  status(s, c, 3, 1, FONTEFALHA_PROXIMA);
+  attempt(s, c, 3, 1, 0, 0);
+  assert(fontefalha_url_registrar(s, "https://a.invalid/x"));
+  status(s, c, 3, 1, FONTEFALHA_FIM);
+  // Marcado de novo nao volta: uma vez so.
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  status(s, c, 3, 1, FONTEFALHA_FIM);
+  fontefalha_sessao_liberar(s);
+  // Uma fonte que chega depois passa a frente do adiado ja proposto.
+  cfg.limites[0] = 3; s = session(&cfg, 1, -1);
+  assert(fontefalha_semear(s, &c[0], 0, "https://a.invalid/x"));
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  attempt(s, c, 2, 1, 0, 1);
+  FonteFalhaRota r;
+  assert(fontefalha_proxima(s, c, 2, 1, &r) == FONTEFALHA_PROXIMA && r.indice == 0);
+  attempt(s, c, 3, 1, 0, 2); attempt(s, c, 3, 1, 0, 0);
+  status(s, c, 3, 1, FONTEFALHA_FIM); fontefalha_sessao_liberar(s);
+  // Debrid que caiu no meio nao recebe o arquivo de volta.
+  s = session(&cfg, 1, -1);
+  assert(fontefalha_semear(s, &c[0], 0, "https://a.invalid/x"));
+  fontefalha_arquivo_recusado(s, "errado:0", FONTEFALHA_ULTIMO_RECURSO);
+  fontefalha_provedor_recusado(s, 0); status(s, c, 2, 1, FONTEFALHA_FIM);
+  fontefalha_sessao_liberar(s);
+  // So fontes diretas: a lista guarda o endereco depois do redirecionamento.
+  cfg = config(0, 1); cfg.addon[0].limite = 2;
+  FonteFalhaCandidata d[] = { candidate(0, 0, A, 0, "https://addon.invalid/x\n"),
+                              candidate(1, 0, A, 0, "https://addon.invalid/y\n") };
+  s = session(&cfg, 0, -1);
+  assert(fontefalha_semear(s, &d[0], -1, "https://cdn.invalid/x"));
+  d[0].identidade = "https://cdn.invalid/x\n";
+  fontefalha_arquivo_recusado(s, d[0].identidade, FONTEFALHA_RECUSADO);
+  fontefalha_arquivo_recusado(s, d[0].identidade, FONTEFALHA_ULTIMO_RECURSO);
+  attempt(s, d, 2, 1, -1, 1);
+  assert(fontefalha_url_registrar(s, "https://cdn.invalid/y"));
+  attempt(s, d, 2, 1, -1, 0);
+  assert(fontefalha_url_registrar(s, "https://cdn.invalid/x"));
+  status(s, d, 2, 1, FONTEFALHA_FIM); fontefalha_sessao_liberar(s);
 }
 static void persistence(const char *dir) {
   FonteFalhaConfig before, after; char path[1200], backup[1200];
@@ -478,6 +533,6 @@ int main(int argc, char **argv) {
   fontefalha_addon_chave("https://aio.invalid/same-name/secret-config-a/manifest.json", repeated, sizeof repeated);
   assert(strlen(A) == 32 && !strcmp(A, repeated) && strcmp(A, B) && strcmp(A, C));
   persistence(argv[1]); cache_filter(argv[1]); provider_first(); exhausted_and_partial(); first_counts_and_next_links();
-  arquivo_recusado(); perda_por_nivel(); duplicate_routes_and_urls(); direct_and_legacy(); manual_success(); snapshot_and_cancel();
+  arquivo_recusado(); arquivo_adiado_volta(); perda_por_nivel(); duplicate_routes_and_urls(); direct_and_legacy(); manual_success(); snapshot_and_cancel();
   puts("fontefalha: all policy and persistence regressions PASS"); return 0;
 }

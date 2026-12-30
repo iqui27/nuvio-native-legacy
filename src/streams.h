@@ -357,7 +357,10 @@ int  stream_incompativel(int indice);
 int  stream_verificar_proxima_vod(int atual, int tentativas, int *conferidas);
 // Politica por reproducao; so o worker altera a sua copia da sessao. Nunca
 // grava URL/exclusoes na lista antes de o consumidor validar as geracoes.
+// Um arquivo adiado por parecer outra obra nao conta: o filme ainda toca.
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista);
+// Com a fonte atual ja perdida, o arquivo adiado tambem serve.
+int stream_falha_tem_saida(const FonteFalhaSessao *sessao, unsigned lista);
 // Mesmo critério do prazo de abertura, sobre a rota efetiva da política.
 int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned lista);
 int stream_falha_proxima_mesma(const FonteFalhaSessao *sessao, unsigned lista);

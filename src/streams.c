@@ -3207,7 +3207,7 @@ static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx)
   return mudou;
 }
 // Preview the same policy without consuming a route or interrupting playback.
-enum { PREVIA_QUALQUER, PREVIA_CURTA, PREVIA_MESMA };
+enum { PREVIA_QUALQUER, PREVIA_CURTA, PREVIA_MESMA, PREVIA_SAIDA };
 // O sinal de rede lenta fica ligado até o fim da abertura e a tela pergunta a
 // cada quadro. A mesma negativa vale por um segundo. Só o fio de desenho usa.
 static struct { int ha, origem; unsigned geracao; Uint32 quando; } negouMesma;
@@ -3238,6 +3238,8 @@ static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int m
   FonteFalhaRota rota;
   int nc = 0, tem = 0;
   sessaoFiltroTemporario(copia);
+  // Um filme que ainda toca nao da lugar a um arquivo que parece outra obra.
+  if (modo != PREVIA_SAIDA) fontefalha_sem_ultimo_recurso(copia, 1);
   if (falhaCandidatasPedido(geracao, -1, 0, origem, &c, NULL, &nc, NULL)) {
     // addons_estado() pode publicar uma lista. Na UI, só observar a coleta.
     int completa = !prazoCurto || !addons_busca_parcial || !addons_busca_parcial();
@@ -3255,6 +3257,10 @@ static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int m
 }
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
   return previaDaFalha(sessao, geracao, PREVIA_QUALQUER);
+}
+// A fonte atual já não serve: o arquivo adiado também conta como saída.
+int stream_falha_tem_saida(const FonteFalhaSessao *sessao, unsigned geracao) {
+  return previaDaFalha(sessao, geracao, PREVIA_SAIDA);
 }
 // Só com o filme ainda andando (rede lenta): sem alternativa que mantenha a
 // qualidade conhecida ele continua na mesma fonte.
@@ -3317,6 +3323,9 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
     }
   }
 
+  // Na troca antecipada a origem ainda pode abrir: um arquivo que parece outra
+  // obra nao toma o lugar dela. A sessao segue para o app, entao a marca sai.
+  fontefalha_sem_ultimo_recurso(sessao, origemCurta >= 0);
   for (;;) {
     FonteFalhaRota r;
     char resolvida[NV_MEDIA_URL_MAX] = "", fim[NV_MEDIA_URL_MAX], mime[96] = "";
@@ -3382,6 +3391,7 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
     resultado = FONTEFALHA_PROXIMA;
     break;
   }
+  fontefalha_sem_ultimo_recurso(sessao, 0);
   for (int q = 0; q < nc; q++) free((void *)c[q].identidade);
   free(c); free(fontes);
   return resultado;

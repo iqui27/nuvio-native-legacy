@@ -335,7 +335,7 @@ int fontefalha_addon_definir_ao_vivo(const char *chave, int ligado) {
 }
 
 typedef struct { char addon[FONTEFALHA_CHAVE]; int usadas[5]; } UsoAddon;
-typedef struct { char *identidade; int servico, addon, descontada, url, recusado; } Tentativa;
+typedef struct { char *identidade; int servico, addon, descontada, url, recusado, voltou; } Tentativa;
 struct FonteFalhaSessao {
   FonteFalhaConfig cfg;
   // Filtro temporario so DESTA sessao (acoes de fonte do Farol): somado ao
@@ -349,6 +349,7 @@ struct FonteFalhaSessao {
   int preferido, aberta, diretas, total, usadas[4];
   int parcial, parcialIndice, parcialServico;
   int ultimoRecurso;   // so restam os arquivos adiados por fontefalha_arquivo_recusado
+  int semUltimo;       // previa que nao conta com eles
   UsoAddon *uso; int nUso;
   Tentativa *tentada; int nTentada;
   char **urls; int nUrls;
@@ -358,14 +359,38 @@ static int usoIndice(const FonteFalhaSessao *s, const char *chave) {
   for (int i = 0; i < s->nUso; i++) if (!strcmp(s->uso[i].addon, chave)) return i;
   return -1;
 }
+static int mesmoArquivo(const FonteFalhaSessao *s, const Tentativa *t, const char *id) {
+  if (!strcmp(t->identidade, id)) return 1;
+  // Aplicar uma fonte direta grava na lista o endereco depois do
+  // redirecionamento, que nao e mais o da identidade tentada.
+  if (t->servico >= 0 || t->url < 0) return 0;
+  size_t n = strlen(s->urls[t->url]);
+  return !strncmp(id, s->urls[t->url], n) && id[n] == '\n';
+}
+// O arquivo adiado volta UMA vez pela mesma rota que ja o abriu, sem gastar
+// outra vaga: com um debrid so, ou so fontes diretas, nao ha outra rota.
+static int adiada(const FonteFalhaSessao *s, const FonteFalhaCandidata *c, int servico) {
+  if (!s->ultimoRecurso || !c->identidade || !c->identidade[0]) return -1;
+  for (int i = 0; i < s->nTentada; i++) {
+    const Tentativa *t = &s->tentada[i];
+    if (t->servico == servico && t->recusado == FONTEFALHA_ULTIMO_RECURSO && !t->voltou &&
+        mesmoArquivo(s, t, c->identidade)) return i;
+  }
+  return -1;
+}
+static int servicoTemVaga(const FonteFalhaSessao *s, int p) {
+  if (s->usadas[p] < s->cfg.limites[p]) return 1;
+  if (s->ultimoRecurso) for (int i = 0; i < s->nTentada; i++)
+    if (s->tentada[i].servico == p && s->tentada[i].recusado == FONTEFALHA_ULTIMO_RECURSO &&
+        !s->tentada[i].voltou) return 1;
+  return 0;
+}
 static int jaTentada(const FonteFalhaSessao *s, const FonteFalhaCandidata *c, int servico) {
   if (!c->identidade || !c->identidade[0]) return 1;
   for (int i = 0; i < s->nTentada; i++)
     if ((s->tentada[i].servico == servico || s->tentada[i].recusado == FONTEFALHA_RECUSADO ||
          (s->tentada[i].recusado && !s->ultimoRecurso)) &&
-        !strcmp(s->tentada[i].identidade, c->identidade)) return 1;
-  // Aplicar uma fonte direta grava na lista o endereco depois do
-  // redirecionamento, que nao e mais o da identidade tentada.
+        mesmoArquivo(s, &s->tentada[i], c->identidade)) return 1;
   if (servico < 0) for (int i = 0; i < s->nUrls; i++) {
     size_t t = strlen(s->urls[i]);
     if (!strncmp(c->identidade, s->urls[i], t) && c->identidade[t] == '\n') return 1;
@@ -376,15 +401,18 @@ static int limiteAddon(const FonteFalhaSessao *s, const char *chave) {
   int i = addonIndice(&s->cfg, chave); return i >= 0 ? s->cfg.addon[i].limite : 3;
 }
 static int candidataVale(const FonteFalhaSessao *s, const FonteFalhaCandidata *c, int servico) {
+  int volta = adiada(s, c, servico) >= 0;
   if (c->indice < 0 || !fontefiltro_permite(&s->cfg.filtro, &c->filtro) ||
-      (s->temTemp && !fontefiltro_permite(&s->temp, &c->filtro)) || jaTentada(s, c, servico)) return 0;
+      (s->temTemp && !fontefiltro_permite(&s->temp, &c->filtro)) ||
+      (!volta && jaTentada(s, c, servico))) return 0;
   if (servico >= 0) {
     if (servico >= 4 || !s->cfg.provedores || !c->nativa || !(s->disponiveis & (1u << servico)) ||
-        s->usadas[servico] >= s->cfg.limites[servico]) return 0;
+        (!volta && s->usadas[servico] >= s->cfg.limites[servico])) return 0;
   } else {
     if (s->cfg.provedores && c->nativa) return 0;
-    if (!s->cfg.addons && (s->aberta || s->diretas)) return 0;
+    if (!volta && !s->cfg.addons && (s->aberta || s->diretas)) return 0;
   }
+  if (volta) return 1;
   int i = usoIndice(s, c->addon);
   return !s->cfg.addons || i < 0 || s->uso[i].usadas[grupo(servico)] < limiteAddon(s, c->addon);
 }
@@ -493,7 +521,7 @@ static int proximaDoDegrau(FonteFalhaSessao *s, const FonteFalhaCandidata *c, in
                            FonteFalhaRota *r, const FonteFalhaCandidata *degrau, int inicio) {
   if (s->cfg.provedores) for (int f = inicio; f < 4; f++) {
     int p = s->cfg.ordem[f];
-    if (!(s->disponiveis & (1u << p)) || s->usadas[p] >= s->cfg.limites[p]) continue;
+    if (!(s->disponiveis & (1u << p)) || !servicoTemVaga(s, p)) continue;
     int i = escolher(s, c, n, p, degrau);
     if (i >= 0) { *r = (FonteFalhaRota){c[i].indice, p, i}; return FONTEFALHA_PROXIMA; }
     if (!completa) return FONTEFALHA_ESPERAR;
@@ -540,9 +568,10 @@ static int proximaDaLista(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int
 }
 int fontefalha_proxima(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n, int completa, FonteFalhaRota *r) {
   if (!s || !r || n < 0 || (n && !c)) return FONTEFALHA_FIM;
+  s->ultimoRecurso = 0;   // uma rota nova da lista passa a frente dos adiados
   if (!s->parcial) {
     int estado = proximaDaLista(s, c, n, completa, r);
-    if (estado != FONTEFALHA_FIM || s->ultimoRecurso) return estado;
+    if (estado != FONTEFALHA_FIM || s->semUltimo) return estado;
     for (int i = 0; i < s->nTentada; i++) if (s->tentada[i].recusado == FONTEFALHA_ULTIMO_RECURSO) {
       s->ultimoRecurso = 1;
       return proximaDaLista(s, c, n, completa, r);
@@ -559,6 +588,7 @@ int fontefalha_proxima(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int n,
 int fontefalha_tentar(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int servico) {
   if (!s || !c || servico < -1 || servico >= 4 || !candidataVale(s, c, servico)) return 0;
   if (s->parcial && (s->nTentada || c->indice != s->parcialIndice || servico != s->parcialServico)) return 0;
+  int volta = adiada(s, c, servico);
   char *id = strdup(c->identidade);
   if (!id) return 0;
   int a = usoIndice(s, c->addon);
@@ -572,9 +602,15 @@ int fontefalha_tentar(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int ser
   Tentativa *t = realloc(s->tentada, (size_t)(s->nTentada + 1) * sizeof *t);
   if (!t) { free(id); return 0; }
   s->tentada = t;
-  t[s->nTentada++] = (Tentativa){id, servico, a, 0, -1, 0};
-  s->uso[a].usadas[grupo(servico)]++;
-  if (servico >= 0) s->usadas[servico]++; else s->diretas++;
+  t[s->nTentada++] = (Tentativa){id, servico, a, volta >= 0, -1, FONTEFALHA_ACEITO, volta >= 0};
+  if (volta >= 0) {
+    // O mesmo link pode voltar a ser registrado, e a vaga dele ja foi contada.
+    t[s->nTentada - 1].url = t[volta].url;
+    t[volta].url = -1; t[volta].recusado = FONTEFALHA_ACEITO; t[volta].voltou = 1;
+  } else {
+    s->uso[a].usadas[grupo(servico)]++;
+    if (servico >= 0) s->usadas[servico]++; else s->diretas++;
+  }
   s->total++;
   return 1;
 }
@@ -601,8 +637,9 @@ int fontefalha_url_registrar(FonteFalhaSessao *s, const char *url) {
 void fontefalha_arquivo_recusado(FonteFalhaSessao *s, const char *identidade, int estado) {
   if (!s || !identidade || !*identidade) return;
   for (int i = 0; i < s->nTentada; i++)
-    if (!strcmp(s->tentada[i].identidade, identidade)) s->tentada[i].recusado = estado;
+    if (mesmoArquivo(s, &s->tentada[i], identidade)) s->tentada[i].recusado = estado;
 }
+void fontefalha_sem_ultimo_recurso(FonteFalhaSessao *s, int sim) { if (s) s->semUltimo = !!sim; }
 void fontefalha_provedor_recusado(FonteFalhaSessao *s, int p) { if (s && p >= 0 && p < 4) s->disponiveis &= ~(1u << p); }
 int fontefalha_semear(FonteFalhaSessao *s, const FonteFalhaCandidata *c, int p, const char *url) {
   if (!s || !url || !*url || !fontefalha_tentar(s, c, p)) return 0;
