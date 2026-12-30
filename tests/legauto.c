@@ -59,6 +59,28 @@ int main(void) {
     legauto_fonte(NULL);
     assert(!strcmp(legauto_midia("u"), "u"));
   }
+  {
+    const char *casos[][3] = {
+      {"Film.1080p.x265.BluRay.REMUX", "Film.1080p.x265.WEB-DL", "Film.Blu-Ray"},
+      {"Film.1080p.x265.HDTV", "Film.1080p.x265.WEBRip", "Film"},
+      {"Film.1080p.x265.AMZN.WEB-DL", "Film.1080p.x265.NF.WEB-DL", "AMZN.WEBRip"},
+      {"Film.1080p.x265-NTb.mkv", "Film.1080p.x265", "Film.NTb"},
+      {"Film.1080p.x265.Director's.Cut", "Film.1080p.x265", "Directors.Cut"},
+      {"Film.IMAX.1080p.x265", "Film.1080p.x265", "IMAX"},
+      {"Film.Extended", "Film.Theatrical", "Film.Extended"},
+      {"Film.REPACK.1080p.x265", "Film.1080p.x265.PROPER", "Repack"},
+      {"https://h/Film.DSNP.mkv?x=/ATVP.WEBRip", "Film.ATVP.WEBRip", "Film.DSNP"},
+      {"Film.Extended", "Film.Extended.forced.srt", "Film.srt"}
+    };
+    for (size_t i = 0; i < sizeof casos / sizeof *casos; i++) {
+      Legenda par[] = { L("eng", "a", casos[i][1]), L("eng", "b", casos[i][2]) };
+      assert(legauto_escolher(par, 2, "en", casos[i][0], NULL, 0, 0) == 1);
+    }
+    Legenda par[] = { L("eng", "a", "Film"), L("eng", "b", "Film") };
+    strcpy(par[0].rotulo, "Signs");
+    strcpy(par[1].rotulo, "Full + Songs");
+    assert(legauto_escolher(par, 2, "en", NULL, NULL, 0, 0) == 1);
+  }
   // Ja recusada pelo AutoSync fica fora.
   uint64_t ex[1] = { legsync_hash_url(v[4].url) };
   assert(legauto_escolher(v, 5, "pt", "http://h/Movie.2020.1080p.BluRay.YIFY.mkv", ex, 1, 0) == 2);
