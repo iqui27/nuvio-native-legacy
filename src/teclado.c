@@ -1024,6 +1024,11 @@ static void abrirImeAgora(void) {
     return;
   }
   st_ime_tipo(tipoIme);
+  char rotuloIme[320];
+  const char *tituloIme = tituloAtual[0] ? i18n(tituloAtual) : dicaAtual[0] ? i18n(dicaAtual) : "";
+  if (kickerAtual[0] && tituloIme[0]) snprintf(rotuloIme, sizeof rotuloIme, "%s · %s", i18n(kickerAtual), tituloIme);
+  else snprintf(rotuloIme, sizeof rotuloIme, "%s", tituloIme);
+  st_ime_rotulo(rotuloIme);
   int abriu = st_ime_abrir(ST_TECLADO, texto, maxN);
   if (!credencial) return;
   imeCredencial = abriu;
