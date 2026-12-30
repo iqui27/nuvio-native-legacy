@@ -4495,12 +4495,6 @@ int ajustes_texto_brilho(void) { return nivel4(calTexto >= 0 ? calTexto : valor[
 float ajustes_luz_fundo_k(int n) { static const float K[4] = { 0.25f, 0.52f, 0.86f, 1.0f }; return K[nivel4(n, 2)]; }
 float ajustes_texto_brilho_k(int n) { static const float K[4] = { 0.94f, 1.0f, 1.11f, 1.22f }; return K[nivel4(n, 1)]; }
 void ajustes_calibra_provar(int luz, int texto) { calLuz = luz; calTexto = texto; }
-void ajustes_calibra_gravar(int luz, int texto) {
-  calLuz = calTexto = -1;
-  valor[AJ_LUZ_FUNDO] = nivel4(luz, 2); valor[AJ_TEXTO_BRILHO] = nivel4(texto, 1);
-  sync_proteger_ajustes_locais();
-  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
-}
 static int pediuCalibrar;
 int ajustes_pediu_calibrar(void) { int v = pediuCalibrar; pediuCalibrar = 0; return v; }
 int ajustes_fil_forma(void) { int v = valor[AJ_CARTAO_FORMA]; return v >= 0 && v <= 7 ? v : 0; }
@@ -7576,13 +7570,12 @@ void ajustes_dir(const char *dir) {
   ajSenseGen++;
 }
 
-static int gravarArquivoVetor(const int *vv) {
-  char caminho[600], tmp[600];
+static int prepararArquivoVetor(const int *vv, const char *nome, char *tmp, size_t cap) {
   FILE *f;
   int i;
   if (!dirAjustes[0] || !vv) return 0;
-  snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dirAjustes);
-  snprintf(tmp, sizeof tmp, "%s/ajustes.tmp", dirAjustes);
+  int n = snprintf(tmp, cap, "%s/%s", dirAjustes, nome);
+  if (n < 0 || (size_t)n >= cap) return 0;
   f = fopen(tmp, "w");
   if (!f) return 0;
   for (i = 0; i < AJ_N; i++) {
@@ -7625,20 +7618,29 @@ static int gravarArquivoVetor(const int *vv) {
 #ifdef AJUSTES_TESTE
     if (ajSenseFalhaEtapa == 3) { remove(tmp); return 0; }
 #endif
-    if (rename(tmp, caminho)) { remove(tmp); return 0; }
   }
   return 1;
 }
 
-static int gravar(void) {
-  int i, vv[AJ_N], provAntes;
-  if (!dirAjustes[0]) return 0;
+static int gravarArquivoVetor(const int *vv) {
+  char caminho[600], tmp[600];
+  if (!prepararArquivoVetor(vv, "ajustes.tmp", tmp, sizeof tmp)) return 0;
+  snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dirAjustes);
+  if (rename(tmp, caminho)) { remove(tmp); return 0; }
+  return 1;
+}
+
+static void vetorParaTV(int *vv) {
+  int i;
   // 2.1: com a edicao de outro perfil em curso, o arquivo da TV leva os valores
   // do perfil ATIVO (edSalvo) nas chaves do perfil: se o app cair no meio, o
   // proximo arranque nao herda o visual do perfil que estava sendo editado.
-  memcpy(vv, valor, sizeof vv);
+  memcpy(vv, valor, AJ_N * sizeof *vv);
   if (edPerfil) for (i = 0; i < AJ_N; i++) if (dePerfil(i)) vv[i] = edSalvo[i];
-  if (!gravarArquivoVetor(vv)) return 0;
+}
+
+static void publicarGravacao(void) {
+  int provAntes;
   publicarPreferenciasPerfil();
   ajSenseGen++;
   // SAMSUNG (#85, 21/09/2026): o arquivo fica no IDBFS, e o IDBFS so vai ao
@@ -7676,6 +7678,54 @@ static int gravar(void) {
     pstProvArq = valor[AJ_POSTER_PROV];
     pstSalvar();
   }
+}
+
+static int gravar(void) {
+  int vv[AJ_N];
+  if (!dirAjustes[0]) return 0;
+  vetorParaTV(vv);
+  if (!gravarArquivoVetor(vv)) return 0;
+  publicarGravacao();
+  return 1;
+}
+
+// Sob a trava do lote: o temporario tem nome fixo, e outra instancia do app na
+// mesma pasta poderia troca-lo entre o preparo e a leitura.
+static int calibraGravarTrancado(void *contexto) {
+  const int *vv = contexto;
+  char tmp[600], marca[48];
+  // Reusar o formato completo, inclusive escopo, idioma e marcadores de
+  // migracao. O lote e o editor comum usam seus proprios temporarios.
+  const char *nome = "calibracao-ajustes.tmp";
+  if (!prepararArquivoVetor(vv, nome, tmp, sizeof tmp)) return 0;
+  char *conteudo = dados_ler(nome);
+  remove(tmp);
+  if (!conteudo || !*conteudo) { free(conteudo); return 0; }
+  snprintf(marca, sizeof marca, "v=1 gravou=1 luz=%d texto=%d\n", vv[AJ_LUZ_FUNDO], vv[AJ_TEXTO_BRILHO]);
+  DadosGravacao lote[] = { { "ajustes.txt", conteudo }, { DADOS_CALIBRACAO, marca } };
+  int ok = dados_gravar_lote(lote, 2);
+  free(conteudo);
+  return ok;
+}
+
+int ajustes_calibra_gravar(int luz, int texto) {
+  int vv[AJ_N];
+  calLuz = calTexto = -1;
+  if (!dirAjustes[0] || strcmp(dirAjustes, dados_dir())) return 0;
+  vetorParaTV(vv);
+  vv[AJ_LUZ_FUNDO] = nivel4(luz, 2);
+  vv[AJ_TEXTO_BRILHO] = nivel4(texto, 1);
+  int gravou = dados_lote_executar(calibraGravarTrancado, vv);
+  // Tizen Web sem IDBFS: nada sobrevive ao fechar, e tentar de novo nao muda
+  // isso. A escolha vale nesta sessao, como nas outras linhas de Ajustes.
+  int soSessao = !dados_persistente();
+  if (!gravou && !soSessao) return 0;
+  if (soSessao) printf("[calibra] sem armazenamento persistente, a escolha vale so nesta sessao\n");
+  valor[AJ_LUZ_FUNDO] = vv[AJ_LUZ_FUNDO];
+  valor[AJ_TEXTO_BRILHO] = vv[AJ_TEXTO_BRILHO];
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, publicarGravacao());
+  // So pede a descarga ao IndexedDB. Quem confirma e dados_sincronizar.
+  dados_sincronizar_logo();
   return 1;
 }
 
