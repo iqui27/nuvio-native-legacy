@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 22)
+        self.assertEqual(dom.tags["details"], 23)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -464,6 +464,24 @@ class Painel(TestCase):
         self.assertNotIn("30/32", painel.relogio([{**r,"quality":"0"} if r["tag"] == "TEr1"
                                                   else r for r in entradas]))
         self.assertNotIn("30/32", painel.relogio([]))
+
+    def test_lg_espera(self):
+        curtas, longas = painel.ler("lg-curtas.csv"), painel.ler("lg-longas.csv")
+        html = painel.lg_etapas(curtas, longas)
+        self.assertEqual(painel.lg_etapas([], []), "")
+        self.assertIn("7 de 8 pausas", html)
+        self.assertIn("2,509 s</td><td>0,591 s", html)
+        self.assertIn("1,805 s</td><td>0,554 s", html)
+        self.assertIn("A-L1</th><td>4K</td><td>0,530–0,550 s</td><td>3,760 s", html)
+        self.assertEqual(html.count("<td>1080p</td>"), 3)
+        self.assertIn("≥ 8,232 s", html)
+        self.assertIn("Em curso", html)
+        for coluna in ("quadro_app_ms", "reserva_segunda_espera_s"):
+            with self.assertRaises(ValueError):
+                painel.lg_etapas([dict(curtas[0], **{coluna: ""})] + curtas[1:], longas)
+        for erro in ({"altura": "1080"}, {"ok_ate_resposta_max_ms": "0"}):
+            with self.assertRaises(ValueError):
+                painel.lg_etapas(curtas, [dict(r, **erro) if r["resultado"] == "video_4K" else r for r in longas])
 
     def test_outras_plataformas(self):
         lg = painel.ler("lg-curtas.csv")

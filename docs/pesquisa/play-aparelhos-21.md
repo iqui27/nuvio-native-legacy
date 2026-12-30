@@ -142,14 +142,26 @@ A LG OLED65C9PSA tinha firmware 05.50.00, SDK 4.10.0 e webOS 4.10.2. A referênc
 
 | Continuar, mediana | A | B |
 |---|---:|---:|
-| Início da carga do backend | 3,737 s | 3,869 s |
+| Duração interna da carga do backend | 3,737 s | 3,869 s |
+| Abertura até pronto | 3,769 s | 3,894 s |
+| Pronto até tocar | 2,509 s | 1,805 s |
+| Tocar até o marcador do player | 0,591 s | 0,554 s |
+| Abertura até o marcador do player | 6,824 s | 6,246 s |
 | Primeiro contorno observável | 15,87–17,05 s | 8,70–10,00 s |
 | Primeiro crédito legível | 16,23–17,47 s | 10,66–12,10 s |
 | Nova espera após o início | 4/6 | 4/6 |
 
+A duração de carga termina quando o backend relata o carregamento. O [relógio da carga](../../src/video.c#L4601) começa antes da sonda e do envio da URL e é lido no [evento de conclusão](../../src/video.c#L2083). Pronto, tocando e marcador do player usam o [relógio da abertura](../../src/player.c#L9378). O tempo visual começa no envio do OK. A tabela calcula os intervalos internos por tentativa, antes da mediana. Não se devem somar as medianas ou subtrair relógios com inícios distintos. A diferença maior nas etapas do player apareceu entre pronto e tocar. O tempo da carga interna aumentou.
+
 Em A-R8 o crédito ainda não era legível após 20,73 s. Mantivemos esse limite aberto. Ele não altera as duas posições centrais. B usou três fichas preparadas e três fontes guardadas. A usou quatro e duas. Mantendo três fichas preparadas e duas fontes guardadas por grupo, o intervalo da mediana fica em 15,15–16,40 s para A e 12,60–13,99 s para B. A diferença diminui. A ordem fixa, o tamanho da amostra e os links possivelmente diferentes impedem atribuir a melhora inteira ao código.
 
 Das [oito tentativas adicionais](play-21-aparelhos/lg-longas.csv), três pararam no aviso de duração de Big Buck Bunny e uma falhou no registro do serviço do player. Quatro passaram de um minuto. Apenas A-L1 manteve 4K. Avançou pelos 30 s após o crédito e parou por 4,72 s aos 53,928 s de mídia. As outras três tocaram em 1080p após falhas observadas nas sondas, duas em B e uma em A. Faltou um par longo A/B com 4K preservado.
+
+### Onde a imagem parou na C9
+
+Nas doze aberturas curtas por Continuar, houve oito novas esperas. Em sete, o relógio do vídeo indicava de 2,6 a 2,9 s, com 0,1 a 0,4 s de reserva. Posição mais reserva resulta em 3,0 s nas sete. A oitava parou com 9 s de posição e 1 s de reserva. Os campos de [início de espera](../../src/video.c#L2127) vêm da posição e do último fim de intervalo que o serviço de mídia informou. O segundo campo já desconta a posição do primeiro. Ambos são arredondados a décimos de segundo. Isso localiza uma região de interesse e não comprova um limite fixo de três segundos no firmware.
+
+Nas sessões longas, o [serviço de mídia do webOS](../../src/video.c#L2473) respondeu ao pedido entre 530 e 550 ms após o OK em A-L1. A carga interna levou 3,760 s, o marcador do player chegou aos 5,414 s da abertura e o crédito ficou legível entre 8,66 e 9,90 s do clique. As três sessões longas em 1080p tiveram resposta até 650 ms, mas diferiam em vídeo e áudio. Todas as quatro avançaram pelos 30 s depois do crédito. Só uma cumpriu esse trecho em 4K. A questão para a próxima medição é o que o proxy já tinha recebido e o que o player já tinha lido quando o fim do intervalo ainda indicava 3 s. Registrar também a idade da última informação do buffer, a posição contínua em bytes e qualquer troca de faixa. Evitar aumentar a espera de toda abertura sem distinguir atraso da origem, do proxy e do próprio serviço de mídia.
 
 ### Por que manter o prazo da sonda por enquanto
 

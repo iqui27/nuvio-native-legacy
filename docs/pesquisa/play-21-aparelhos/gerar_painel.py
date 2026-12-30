@@ -454,6 +454,68 @@ def lg(dados):
                        + '<p class="note">“Em curso” indica que a pausa continuava no fim da observação. A e B designam as versões desta TV.</p>'))
 
 
+def lg_etapas(curtas, longas):
+    """Mantém os três relógios separados e contabiliza esperas em curso."""
+    if not curtas and not longas:
+        return ""
+    fases, pausas, aberturas = [], [], []
+    perto = 0
+    for versao in "AB":
+        grupo = [r for r in curtas if r.get("versao") == versao and r.get("etapa") == "repeticao"
+                 and r.get("entrada") == "Continue" and lg_ok(r)]
+        if not grupo:
+            continue
+        ate_tocar, ate_marcador = [], []
+        for r in grupo:
+            pronto, tocando, marcador = (valor(r, k) for k in ("pronto_ms", "tocando_ms", "quadro_app_ms"))
+            if None in (pronto, tocando, marcador) or not pronto <= tocando <= marcador:
+                raise ValueError("Ordem inválida dos marcos do player LG")
+            ate_tocar.append(tocando - pronto)
+            ate_marcador.append(marcador - tocando)
+            if (valor(r, "segunda_espera_ms") or 0) > 0 or r["segunda_espera_censurada"] == "1":
+                pos, saldo = (valor(r, k) for k in ("posicao_segunda_espera_s", "reserva_segunda_espera_s"))
+                if pos is None or saldo is None:
+                    raise ValueError("Pausa da LG sem posição ou reserva")
+                perto += Decimal(r["posicao_segunda_espera_s"]) + Decimal(r["reserva_segunda_espera_s"]) == 3
+                pausas.append((r["rodada"].replace("-Sintel-", "-"), seg(pos * 1000), seg(saldo * 1000),
+                               seg((pos + saldo) * 1000), pausa(r)))
+        fases.append((versao, len(grupo), seg(med(grupo, "pronto_ms")), seg(median(ate_tocar)),
+                      seg(median(ate_marcador)), seg(med(grupo, "quadro_app_ms"))))
+    for r in longas:
+        viu = r["resultado"] in ("video_4K", "video_1080p")
+        if not viu:
+            continue
+        resp, fim = valor(r, "ok_ate_resposta_min_ms"), valor(r, "ok_ate_resposta_max_ms")
+        if resp is None or fim is None or resp > fim:
+            raise ValueError("Resposta do serviço da LG sem intervalo válido")
+        correto = ((r["resultado"] == "video_4K" and lg_ok(r)) or
+                   (r["resultado"] == "video_1080p" and valor(r, "largura") == 1920
+                    and valor(r, "altura") == 1080 and r["audio"] == "AAC"))
+        if not correto:
+            raise ValueError("Formato divergente no acompanhamento da LG")
+        aberturas.append((r["rodada"].replace("-Sintel-", "-"), "4K" if r["resultado"] == "video_4K" else "1080p",
+                          intervalo(resp, fim), seg(valor(r, "carga_ms")), seg(valor(r, "quadro_app_ms")),
+                          "Sim" if r["sem_pausa_30s"] == "1" else "Sem confirmação"))
+    return (f'<p>Em <strong>{perto} de {len(pausas)} pausas</strong> nas aberturas por Continuar, '
+            'a posição somada à reserva apontou para o segundo 3 do filme. Os dados vêm do último '
+            'limite informado pelo player e têm precisão de décimos de segundo.</p>'
+            + detalhes("Ver onde a LG esperou e como avançou nas sessões longas",
+                       tabela("Medianas dos relógios internos da abertura por Continuar",
+                              ["Versão", "Casos", "Até pronto", "Pronto até tocar", "Tocar até marcador",
+                               "Até marcador"], fases)
+                       + '<p class="note">Calculamos os intervalos por tentativa. A soma das medianas pode '
+                         'diferir da mediana do total. O marcador estima o avanço da reprodução.</p>'
+                       + tabela("Nova espera após tocar · dados da série curta",
+                                ["Rodada", "Posição", "Reserva", "Fim informado", "Pausa"], pausas)
+                       + tabela("Acompanhamento por mais de um minuto · sem misturar formatos",
+                                ["Rodada", "Formato", "OK até resposta da LG", "Carga interna",
+                                 "Marcador do player", "30 s sem pausa após o crédito"], aberturas)
+                       + '<p class="note">O registro de carga mede o trabalho do backend. O intervalo de resposta '
+                         'começa no envio do OK. Os relógios têm origens diferentes. A única sessão longa em 4K '
+                         'parou aos 53,928 s por 4,720 s. Das oito tentativas adicionais, três exibiram aviso de '
+                         'duração e uma falhou antes de tocar.</p>'))
+
+
 def tizen_ok(r):
     esperado = "1920x1080" if r.get("scenario") == "F" else "3840x2160"
     referencia = "2" if r.get("scenario") == "L" else "1"
@@ -1333,6 +1395,7 @@ def gerar():
 <div class="heading"><h2 id="lg-titulo">LG C9 com webOS</h2><span>4K · Botão Continuar</span></div>
 <p>As capturas delimitam quando o crédito inicial ficou legível sobre as montanhas. A abertura escura e as pausas até esse momento entram no tempo. A reprodução começou perto do início do filme.</p>
 {webos}
+{lg_etapas(ler("lg-curtas.csv"), ler("lg-longas.csv"))}
 </section>
 <section id="tizen" aria-labelledby="tizen-titulo">
 <div class="kicker">Emulador no Windows · TPK nativo</div>
