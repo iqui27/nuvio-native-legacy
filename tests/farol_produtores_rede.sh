@@ -34,7 +34,7 @@ for caso in rd-chave rd-plano ad fora-cache; do "$dir/debrid-sonda" "$caso"; don
 # gera FE_ADDON_LENTO com pseudonimo com sal ("h:<8 hex>").
 ${CC:-cc} "${flags_sonda[@]}" -Wno-unused-function -Wno-unused-parameter \
   -ffunction-sections -fdata-sections "$linker" \
-  tests/farol_sonda_addons.c src/addons.c src/farolanel.c src/addonmodo.c \
+  tests/farol_sonda_addons.c src/addons.c src/addonevent.c src/farolanel.c src/addonmodo.c \
   src/fontefalha.c src/js.c src/idcanal.c src/watchstate.c -o "$dir/addons-sonda"
 "$dir/addons-sonda"
 
