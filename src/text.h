@@ -3,6 +3,7 @@
 // rasterizacao de texto e cara e o conteudo aqui muda pouco.
 #ifndef NV_TEXT_H
 #define NV_TEXT_H
+#include <stdlib.h>
 #include <stddef.h>
 #include "gfx.h"
 #include "nv_tokens.h"
@@ -435,6 +436,12 @@ typedef enum {
   TXT_VOD_29S,  // o titulo da previa da fileira (Fluxo 13, 18)
   TXT_NFONTES
 } TxtEstilo;
+
+// D11 (decisao do dono, DESLIGADA): ano/duracao sob o cartaz sobe para 20 px
+// com NUVIO_D11_ANO20=1.
+static inline TxtEstilo txt_estilo_ano(TxtEstilo atual) {
+  return getenv("NUVIO_D11_ANO20") ? TXT_ILHA_TEXTO : atual;
+}
 
 // Faixa do tamanho de legenda em % (a mesma que TXT_LEG_50..TXT_LEG_300
 // codifica de 10 em 10). Unica fonte dos limites: quem grava, quem cicla,

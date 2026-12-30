@@ -4580,7 +4580,10 @@ int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v 
 // dos Ajustes. Fatores fracionarios redimensionavam a tela inteira e deixavam
 // bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito.
 float ajustes_escala_texto(void) { return 1.0f; }
-float ajustes_tamanho_ui(void) { (void)tamanhoUiAutomatico; return 1.0f; }
+float ajustes_tamanho_ui(void) {
+  (void)tamanhoUiAutomatico;
+  return ui_size_d12(getenv("NUVIO_D12_TV"));   // sem a variavel: 1,0 (D12)
+}
 #ifdef AJUSTES_TESTE
 static int ajEscalaTestePct;
 void ajustes_teste_escala(int percentual) {

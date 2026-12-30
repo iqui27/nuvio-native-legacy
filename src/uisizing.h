@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <stdio.h>
 
 // Append only: the first four indexes are already saved in ajustes.txt.
 #define UI_SIZE_AUTO 8
@@ -33,6 +34,19 @@ static inline float ui_size_diagonal(int width, int height, float xdpi, float yd
   if (width <= 0 || height <= 0 || !isfinite(xdpi) || !isfinite(ydpi) || xdpi <= 0 || ydpi <= 0) return 0;
   float inches = hypotf(width / xdpi, height / ydpi);
   return isfinite(inches) && inches >= 20 && inches <= 120 ? inches : 0;
+}
+// Escala que devolve o mesmo angulo de visao de 55" a 2,5 m (20 px = 17,4
+// minutos de arco), em degraus. Nunca encolhe; dado fora da faixa = 1,0.
+static inline float ui_size_recomendada(float inches, float metros) {
+  if (!isfinite(inches) || !isfinite(metros) || inches < 20 || inches > 120 ||
+      metros < 1.0f || metros > 6.0f) return 1.0f;
+  float k = (metros / 2.5f) * (55.0f / inches);
+  return k < 1.075f ? 1.0f : k < 1.225f ? 1.15f : 1.3f;
+}
+// D12 (decisao do dono, DESLIGADA): "polegadas:metros", ex. "43:2.5".
+static inline float ui_size_d12(const char *s) {
+  float pol, m;
+  return s && sscanf(s, "%f:%f", &pol, &m) == 2 ? ui_size_recomendada(pol, m) : 1.0f;
 }
 static inline float ui_size_text(float body, float scale) {
   return scale < 1 && body * scale < 18 ? 18 / scale : body;

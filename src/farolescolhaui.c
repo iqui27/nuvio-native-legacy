@@ -36,6 +36,7 @@
 #else
 #define FESCUI_SEM_GL 0
 #include "qrtex.h"
+#include "focoprof.h"
 #endif
 
 // Ganchos fracos para testes isolados que nao linkam celular.c / qr.c / entrada_texto.c.
@@ -1079,7 +1080,7 @@ static void pt_foco(int id, int nada) {
 
 static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
   float f = S.anim[i < FESC_OPC_MAX ? i : 0];
-  float esc = 1.0f + 0.05f * f;
+  float esc = 1.0f + foco_d1(0.05f) * f;
   GfxRect p = {
     x - ESC_CARD_W * (esc - 1.0f) * 0.5f,
     y - ESC_CARD_H * (esc - 1.0f) * 0.5f - 6.0f * f,
