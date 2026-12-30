@@ -4,6 +4,11 @@
 #define main playback_tests_main
 #include "fontefalha_playback.c"
 #undef main
+#include <stdlib.h>
+// Este ensaio começa sem preparo. Qualquer acesso ao buffer seria uma regressão.
+void player_precarregar_cancelar(unsigned token) { (void)token; abort(); }
+int player_precarregar_estado(unsigned token) { (void)token; abort(); }
+void player_precarregar_adotar(unsigned token) { (void)token; abort(); }
 int video_n_audio(void) { return 0; }
 int video_n_legenda(void) { return 0; }
 static int redeLenta, temProxima = 1;
