@@ -10277,6 +10277,10 @@ static void rotearDetalhe(void) {
       diagnostico_cancelar_vazao();
       int abrindoPassivo = mnArmado && SDL_GetTicks() - mnArmadoEm <= 5000;
       if (abrindoPassivo) player_passivo_armar();
+      // #1307: o opt-in vale como a resposta "Retomar" somente quando o pedido
+      // nasceu no Continuar assistindo; Do inicio e os demais plays perguntam.
+      if (deCw && !doInicio && ajustes_cw_retomar_auto() && ci)
+        player_retomar_decidido(ci->imdb);
       player_abrir(detail_indice(), NULL);
       episodioDoDetalhe();
       // CW direto (issue #93): o episodio que o card anunciava vale sobre o
