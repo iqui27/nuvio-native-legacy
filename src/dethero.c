@@ -8,6 +8,7 @@
 #include "escala.h"
 #include "agenda.h"
 #include "ajustes.h"
+#include "veuhero.h"
 #include "anim.h"
 #include "idioma.h"
 #include "idiomacod.h"
@@ -198,20 +199,7 @@ static float sobre(float alvo, float base) {
 }
 
 void dethero_veus(float a) {
-  const float w = NV_TELA_W, h = NV_TELA_H;
-  const float l95 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_95), l65 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_65);
-  const float b90 = GFX_TOK_A(NV_C_FLOW00_HERO_SCRIM_90), b100 = GFX_TOK_A(NV_C_BG_NEUTRAL);
-  if (a <= 0.002f) return;
-  // Lateral: 95% na borda, 65% em 38%, aberto em 72%.
-  veuFaixa((GfxRect){ 0, 0, w * DH_VEU_LADO_MEIO, h }, 2, NV_C_FLOW00_HERO_SCRIM_95,
-           sobre(l95, l65), l65, a);
-  veuFaixa((GfxRect){ w * DH_VEU_LADO_MEIO, 0, w * (DH_VEU_LADO_FIM - DH_VEU_LADO_MEIO), h }, 2,
-           NV_C_FLOW00_HERO_SCRIM_65, l65, 0.0f, a);
-  // Base: aberto em 50%, 90% em 86%, $bg-neutral cheio em 100%.
-  veuFaixa((GfxRect){ 0, h * DH_VEU_BASE_INI, w, h * (DH_VEU_BASE_MEIO - DH_VEU_BASE_INI) }, 0,
-           NV_C_FLOW00_HERO_SCRIM_90, b90, 0.0f, a);
-  veuFaixa((GfxRect){ 0, h * DH_VEU_BASE_MEIO, w, h * (1.0f - DH_VEU_BASE_MEIO) }, 0,
-           NV_C_BG_NEUTRAL, sobre(b100, b90), b90, a);
+  veuHero((GfxRect){0,0,NV_TELA_W,NV_TELA_H},VEU_DET,1,a);
 }
 
 static unsigned scrim(float alfa) {

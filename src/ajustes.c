@@ -1840,7 +1840,7 @@ static const char *V_DET_PROG[] = { "Barras", "Trilha" };
 // fabrica). O valor gravado e o indice DESTA lista (chave nova
 // paginaEstilo2Local); ajustes_pagina_estilo devolve o PAGINA_ESTILO_* de
 // ajustes.h, e a chave antiga paginaEstiloLocal (0..3) vira Vitrine ao ler.
-static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Página corrida" };
+static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Fluxo" };
 static const Opcao OPCOES[AJ_N] = {
   ESC("Qualidade máxima",           V_QUALIDADE, 4),
   ESC("Dolby Vision",               V_LIGA, 2),
@@ -11182,7 +11182,7 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_DET_VEU: return "Quanto a vinheta escura cobre a arte na tela do título. Cem por cento é o padrão; zero mostra a arte limpa — o texto pode ficar difícil de ler sobre cenas claras.";
     // Kfdu2 (Fluxo 02, Lote 5): a descrição medida na prancha, já traduzida
     // para os 29 idiomas na tabela de i18n.
-    case AJ_PAGINA_ESTILO: return "Como a página de um título abre. Vitrine: cada seção como uma vitrine. Órbita: hero completo, uma rolagem.";
+    case AJ_PAGINA_ESTILO: return "Na Vitrine, cada seção ocupa a tela. No Fluxo, você percorre as seções em uma página contínua.";
     case AJ_DET_TRAILER_AUTO:
 #if defined(NV_TPK) && NV_TRAILER_CONTINUA_DETALHE
       // O trailer do cartaz continua na pagina (detail_abrir), com o som do
