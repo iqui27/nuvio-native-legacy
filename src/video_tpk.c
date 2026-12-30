@@ -804,7 +804,7 @@ static struct {
   int sondou;            // a sonda deste arquivo ja saiu
   int ativo;             // o player le pelo servidor local
   int pend; double pendAlvo; Uint32 pendEm;
-  double buscaAlvo; Uint32 buscaEm;
+  int temBusca; double buscaAlvo; Uint32 buscaEm;   // o tick zero também é válido
   unsigned pendGer;   // seek pedido com a sonda em curso
   int avisou;            // "nao da para buscar" ja foi dito nesta fonte
   // Legendas de texto escondidas da TV (mkvfix.h): a abertura espera a sonda
@@ -1518,7 +1518,7 @@ static void mfBombear(void) {
       return;
     }
     double alvo = video_tpk_mf_alvo(cv.reabrindo, cv.posMantida, reconBuscarMs,
-        mf.buscaEm ? SDL_GetTicks() - mf.buscaEm : UINT32_MAX, mf.buscaAlvo, posReal(), NULL);
+        mf.temBusca ? SDL_GetTicks() - mf.buscaEm : UINT32_MAX, mf.buscaAlvo, posReal(), NULL);
     mfLigar(alvo, "subtitle tracks hidden from the TV player (it hangs on some ASS drawings)");
     return;
   }
@@ -3832,7 +3832,7 @@ int video_pausa_confirmada(void) {
 void video_volume(int pct) { if (hVolume) hVolume(pct); }
 void video_buscar(double s) {
   if (queima) queima->buscar(s);
-  mf.buscaAlvo = s; mf.buscaEm = SDL_GetTicks() | 1u;
+  mf.buscaAlvo = s; mf.buscaEm = SDL_GetTicks(); mf.temBusca = 1;
   // Seek entre o EV_FIM e o bombeamento que o consumiria: o `terminou = 0`
   // dos caminhos abaixo pularia a limpeza do fim e a reabertura velha (capa e
   // posicao seguradas) sobreviveria ao seek novo, confirmado e tudo.
