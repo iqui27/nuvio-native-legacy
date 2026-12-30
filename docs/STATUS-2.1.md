@@ -138,11 +138,13 @@ Bob respondeu na sessão Devin `765676b070be46189f11eae9fd045407`: **“Aprovo v
 
 ## Troca automática de VOD em revisão — 30/12/2026
 
-- [#1572](https://github.com/iqui27/nuvio-native-legacy/pull/1572), `codex/21-vod-troca-sem-perda`, correção `c6842d9b2` sobre a matriz da [#1571](https://github.com/iqui27/nuvio-native-legacy/pull/1571). Base inicial `2741c9e3f`, atualizada para `7931151cb`. Aguardar a validação física da dupla e integrar primeiro a matriz. As rodadas R5 e R6 cobriram a pilha anterior.
+- [#1572](https://github.com/iqui27/nuvio-native-legacy/pull/1572), `codex/21-vod-troca-sem-perda`, correção `c6842d9b2` sobre a matriz da [#1571](https://github.com/iqui27/nuvio-native-legacy/pull/1571). A matriz entrou em `integracao/2.1` em `9d62925c3`. A revisão `56d166706` inclui a base `1c6b044bc`. As rodadas R5 e R6 e a prova de vídeo na C9 cobriram revisões anteriores.
 - Nos 48 casos sintéticos do Mac, 18 permitiram prazo curto. Onze mantiveram a qualidade, cinco foram bloqueados por resolução e dois por edição. Os 22 prazos normais e oito pesados seguiram o fluxo habitual. O teste com worker real confirmou uma entrega para a fonte equivalente e nenhuma para a inferior ou a lista substituída.
 - Atualização sobre `5829a987d` em `1835b762c`. O teste de reprodução com ASan e UBSan reproduziu o fluxo de dois pedidos no mesmo quadro. A recuperação do título anterior não entrega URL nem erro ao novo pedido. A renovação válida continua abrindo o arquivo uma vez. O teste da folha F11 em `3bfaa5f95` também confirma que “Mostrar todas” mantém o filtro automático.
 - O teste Android `i613` passou em `051268bb4` com e sem ASan e UBSan, incluindo os 6.048 casos de renovação.
-- Validar em TV a abertura lenta com e sem dados, a escolha manual após recusa e o custo da prévia por add-on. Acima de 64 fontes o prazo continua normal e a fila permanece completa. As medições de host não validam o tempo de quadro da TV.
+- Em `eea6ea7f4`, a troca comum e a política por add-on conservam a sessão e a lista do pedido. Se a sessão vencer, a espera termina sem entregar a fonte antiga nem reabrir a seleção. Um pedido mais novo continua. O player ativo recebe um único aviso, inclusive no PiP. Depois de sair não há aviso. O teste de `8cf54c47c` cobre a volta do PiP.
+- Em `9e8dae723`, a entrega revalida a sessão após registrar a escolha. O teste interrompe a sessão durante o registro, aos 15 e 30 segundos, e verifica que o índice original fica selecionado. Nenhuma URL, configuração de vídeo ou cabeçalho da resposta vencida chega ao player. O teste de avanço automático em `ff403c882` também cobre o caso sem candidata.
+- Na revisão `56d166706`, duas rodadas de 13 entradas e 60 repetições de expiração passaram em ARMv7 emulado. Os dois binários de teste passaram na verificação de ABI webOS. A revisão ainda precisa do roteiro abaixo na C9, incluindo o tempo de quadro com a política por add-on.
 
 ### Roteiro de validação da dupla na LG C9
 
@@ -151,6 +153,7 @@ Bob respondeu na sessão Devin `765676b070be46189f11eae9fd045407`: **“Aprovo v
 3. Fazer a primeira alternativa falhar na sonda e deixar apenas uma opção inferior. Conferir uma única abertura da escolha manual, sem entregar a URL inferior. Repetir com edição divergente.
 4. Abrir B enquanto A aguarda recuperação. Confirmar que nenhuma resposta de A altera B. Sem trocar de título, verificar que a renovação válida abre o mesmo arquivo uma vez.
 5. Medir os tempos de quadro com 64 e 65 fontes na política por add-on. Acima do limite, confirmar o prazo normal e a disponibilidade de toda a fila.
+6. Em uma conta de teste, simular a expiração da sessão durante a troca. Sem abrir outro título, conferir o encerramento da espera com um único aviso. Repetir com outro título já solicitado, em PiP e depois de sair. Nenhum retorno antigo deve alterar o novo pedido.
 
 ## PRs da fila de bugs desta sessão
 
