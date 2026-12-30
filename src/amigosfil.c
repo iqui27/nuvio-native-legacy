@@ -109,15 +109,8 @@ int amigosfil_n_colunas(void) {
 }
 
 static float molaIlha(float *v, float x, float alvo, float dt) {
-  int k;
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
-  if (dt > 0.05f) dt = 0.05f;
-  for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = AF_MOLA_W * AF_MOLA_W * (alvo - x) - 2.0f * AF_MOLA_Z * AF_MOLA_W * (*v);
-    *v += ac * h;
-    x += *v * h;
-  }
-  return x;
+  return anim_mola_ilha(v, x, alvo, dt, AF_MOLA_W, AF_MOLA_Z);
 }
 
 static float alturaCartao(float alt) { return alt - 4.0f - 2.0f * AF_PAD; }

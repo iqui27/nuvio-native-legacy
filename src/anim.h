@@ -66,6 +66,32 @@ static inline void anim_mola_exata(float *x, float *v, float alvo, float dt, flo
   }
   if (fabsf(*x - alvo) < 0.0005f && fabsf(*v) < 0.002f) { *x = alvo; *v = 0.0f; }
 }
+// A MOLA DA ILHA EM QUALQUER TAXA. A curva aprovada foi vista a 60 Hz com quatro
+// subpassos por quadro, isto e, passos semi-implicitos de 1/240 s. Dividir o dt
+// por quatro muda o passo com a taxa, e com ele a curva. Aqui o MESMO passo de
+// 1/240 s e elevado a dt*240 (potencia fechada da matriz 2x2): a 60 Hz sai a
+// curva de sempre, e as outras taxas leem pontos dela.
+static inline float anim_mola_ilha(float *v, float x, float alvo, float dt, float w, float z) {
+  const float h = 1.0f / 240.0f;
+  float d = x - alvo, v0 = *v, q = w * h, D = 1.0f - 2.0f * z * q;
+  if (anim_politica_reduzida) { *v = 0.0f; return alvo; }
+  if (dt <= 0.0f || w <= 0.0f || (d == 0.0f && v0 == 0.0f)) return x;
+  if (dt > 0.05f) dt = 0.05f;
+  if (D < 0.01f) { anim_mola_exata(&x, v, alvo, dt, w, z); return x; }   // rigida demais para 1/240 s
+  float n = dt * 240.0f, m = 1.0f - z * q - 0.5f * q * q;   // m = meio traco
+  float a = z * q - 0.5f * q * q, k = z + 0.5f * q;         // a = desvio da diagonal
+  float s = q * sqrtf(fabsf(k * k - 1.0f)), c, e;           // autovalores m +- s (ou +- i s)
+  if (s < 1e-4f) { c = powf(m, n); e = n * c / m; }
+  else if (k < 1.0f) {
+    float r = powf(D, 0.5f * n), t = n * atan2f(s, m);
+    c = r * cosf(t); e = r * sinf(t) / s;
+  } else {
+    float p = powf(m + s, n), u = powf(m - s, n);
+    c = 0.5f * (p + u); e = 0.5f * (p - u) / s;
+  }
+  *v = c * v0 + e * (-w * q * d - a * v0);
+  return alvo + c * d + e * (a * d + h * D * v0);
+}
 static inline float anim_mistura(float a, float b, float t) { return a + (b - a) * t; }
 
 // MOLA DE SEGUNDA ORDEM, CRITICAMENTE AMORTECIDA (posicao + velocidade).
