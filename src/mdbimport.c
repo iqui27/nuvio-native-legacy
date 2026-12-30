@@ -196,6 +196,12 @@ MdbResultado mdbimport_retomadas(MdbFonte fonte, unsigned long long geracao,
 
 MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
                                   const MdbSnapshot *local, MdbPrevia *out) {
+  return mdbimport_watchlist_cancelavel(fonte, geracao, local, out, NULL);
+}
+
+MdbResultado mdbimport_watchlist_cancelavel(MdbFonte fonte, unsigned long long geracao,
+                                            const MdbSnapshot *local, MdbPrevia *out,
+                                            int (*cancelado)(void)) {
   MdbResultado r = {.estado = iniciar(fonte, geracao, local, out)};
   if (r.estado != MDB_OK) return r;
 
@@ -205,6 +211,10 @@ MdbResultado mdbimport_watchlist(MdbFonte fonte, unsigned long long geracao,
   if (!cursores) r.estado = MDB_CHEIO;
 
   for (size_t n = 0; r.estado == MDB_OK; n++) {
+    if (cancelado && cancelado()) {
+      r.estado = MDB_SESSAO;
+      break;
+    }
     MdbPagina pagina = {0};
     r = mdblist_sync_ler(geracao, MDB_LE_WATCHLIST, NULL, n ? cursores[n - 1] : NULL, 0, &pagina);
     if (r.estado == MDB_OK && geracao != mdblist_sync_geracao()) r.estado = MDB_SESSAO;

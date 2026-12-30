@@ -27,6 +27,14 @@ static void liberar(Pedido *p) {
   free(p);
 }
 
+static int descartado(void) {
+  pthread_mutex_lock(&trava);
+  // emCurso impede que outro pedido ocupe a vaga antes deste terminar.
+  int cancelado = !atual;
+  pthread_mutex_unlock(&trava);
+  return cancelado;
+}
+
 static void *consultar(void *arg) {
   Pedido *p = arg;
   p->previa.capacidade = MDB_IMPORT_MAX_ITENS;
@@ -37,8 +45,8 @@ static void *consultar(void *arg) {
     p->resultado = mdbimport_retomadas(MDB_FONTE_MDBLIST, p->local.geracao,
                                        &p->local, &p->previa);
   else
-    p->resultado = mdbimport_watchlist(MDB_FONTE_MDBLIST, p->local.geracao,
-                                       &p->local, &p->previa);
+    p->resultado = mdbimport_watchlist_cancelavel(MDB_FONTE_MDBLIST, p->local.geracao,
+                                                  &p->local, &p->previa, descartado);
 
   pthread_mutex_lock(&trava);
   emCurso = 0;
