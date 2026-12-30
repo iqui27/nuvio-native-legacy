@@ -147,6 +147,25 @@ Bob respondeu na sessão Devin `765676b070be46189f11eae9fd045407`: **“Aprovo v
 - [#1470](https://github.com/iqui27/nuvio-native-legacy/pull/1470): os incidentes GitGuardian `44107367`/`44300828` foram classificados como falsos positivos e fechados pela API com autorização explícita do Bob; o check run `148839657` ficou `skipped`. Isso destrava compliance, mas não altera as pendências de captura, revisão visual e validação física.
 - [#1475](https://github.com/iqui27/nuvio-native-legacy/pull/1475) está aberta como PR empilhada em `sense/bloco1-parar-de-errar`. Validação host do head `87350f97d`: servidor 11/11, `tools/idiomas.py` ok, `tests/sense_peca.sh` e `tests/sense_acao.sh` PASS; portable contra a branch-mãe `PASS=33 FAIL=1`, único FAIL `varredura-i18n` com 172 achados novos. `filmografia`/`filmo_pessoa` não rodam neste Linux por dependerem de `/Volumes` do Mac. Ela tem UI/movimento e não deve entrar na branch da #1445 antes de decisão, porque mudaria o head `da7eb26eb` e invalidaria o `VEREDITO OK` já registrado.
 
+## Troca automática de VOD em revisão — 30/12/2026
+
+- [#1572](https://github.com/iqui27/nuvio-native-legacy/pull/1572), `codex/21-vod-troca-sem-perda`, correção `c6842d9b2` sobre a matriz da [#1571](https://github.com/iqui27/nuvio-native-legacy/pull/1571). A matriz entrou em `integracao/2.1` em `9d62925c3`. A revisão `56d166706` inclui a base `1c6b044bc`. As rodadas R5 e R6 e a prova de vídeo na C9 cobriram revisões anteriores.
+- Nos 48 casos sintéticos do Mac, 18 permitiram prazo curto. Onze mantiveram a qualidade, cinco foram bloqueados por resolução e dois por edição. Os 22 prazos normais e oito pesados seguiram o fluxo habitual. O teste com worker real confirmou uma entrega para a fonte equivalente e nenhuma para a inferior ou a lista substituída.
+- Atualização sobre `5829a987d` em `1835b762c`. O teste de reprodução com ASan e UBSan reproduziu o fluxo de dois pedidos no mesmo quadro. A recuperação do título anterior não entrega URL nem erro ao novo pedido. A renovação válida continua abrindo o arquivo uma vez. O teste da folha F11 em `3bfaa5f95` também confirma que “Mostrar todas” mantém o filtro automático.
+- O teste Android `i613` passou em `051268bb4` com e sem ASan e UBSan, incluindo os 6.048 casos de renovação.
+- Em `eea6ea7f4`, a troca comum e a política por add-on conservam a sessão e a lista do pedido. Se a sessão vencer, a espera termina sem entregar a fonte antiga nem reabrir a seleção. Um pedido mais novo continua. O player ativo recebe um único aviso, inclusive no PiP. Depois de sair não há aviso. O teste de `8cf54c47c` cobre a volta do PiP.
+- Em `9e8dae723`, a entrega revalida a sessão após registrar a escolha. O teste interrompe a sessão durante o registro, aos 15 e 30 segundos, e verifica que o índice original fica selecionado. Nenhuma URL, configuração de vídeo ou cabeçalho da resposta vencida chega ao player. O teste de avanço automático em `ff403c882` também cobre o caso sem candidata.
+- Na revisão `56d166706`, duas rodadas de 13 entradas e 60 repetições de expiração passaram em ARMv7 emulado. Os dois binários de teste passaram na verificação de ABI webOS. A revisão ainda precisa do roteiro abaixo na C9, incluindo o tempo de quadro com a política por add-on.
+
+### Roteiro de validação da dupla na LG C9
+
+1. Usar o mesmo título de teste, rede, perfil e ordem das fontes nas duas versões. Registrar a revisão, a resolução, a edição, o Dolby Vision, o tempo ao primeiro quadro e a fonte aberta. Omitir URLs e credenciais.
+2. Comparar uma alternativa equivalente com uma inferior. Passados 15 s sem sinal, só a equivalente pode entrar no prazo curto. Repetir com dados chegando e com arquivo pesado, respeitando os prazos de 30 s e 60 s.
+3. Fazer a primeira alternativa falhar na sonda e deixar apenas uma opção inferior. Conferir uma única abertura da escolha manual, sem entregar a URL inferior. Repetir com edição divergente.
+4. Abrir B enquanto A aguarda recuperação. Confirmar que nenhuma resposta de A altera B. Sem trocar de título, verificar que a renovação válida abre o mesmo arquivo uma vez.
+5. Medir os tempos de quadro com 64 e 65 fontes na política por add-on. Acima do limite, confirmar o prazo normal e a disponibilidade de toda a fila.
+6. Em uma conta de teste, simular a expiração da sessão durante a troca. Sem abrir outro título, conferir o encerramento da espera com um único aviso. Repetir com outro título já solicitado, em PiP e depois de sair. Nenhum retorno antigo deve alterar o novo pedido.
+
 ## PRs da fila de bugs desta sessão
 
 Bob autorizou o merge da fila quando os checks restantes ficassem verdes. Em 2026-12-28, as PRs #1430–#1439, #1447, #1456, #1457, #1459, #1460, #1461 e #1463 foram mergeadas em `integracao/2.1`, uma por vez e com merge commit preservado. A PR externa [#1449](https://github.com/iqui27/nuvio-native-legacy/pull/1449) (redesenho grande da Ilha/cápsula do relógio) já tinha entrado antes dessa rodada em `b55db19bb`; ela não foi validada por esta sessão, mas alterou a geometria usada pelo harness F11.

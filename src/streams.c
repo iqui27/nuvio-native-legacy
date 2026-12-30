@@ -2890,7 +2890,8 @@ void stream_falha_identidade(const Stream *s, char *dst, unsigned tam) {
     snprintf(dst, tam, "%s:%d", hash, s->fileIdx);
   } else snprintf(dst, tam, "%s\n%s", s->url, s->cabecalhos);
 }
-static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteFalhaCandidata **saida,
+static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, int limitePrevia,
+                           FonteFalhaCandidata **saida,
                            Stream **fontes, int *quantidade, int *totalFontes) {
   int total, nf = 0, pref = -1, livres = 0;
   int *ordem = NULL, *fila = NULL, *rk = NULL;
@@ -2900,10 +2901,14 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   Stream *copia = NULL;
   FonteFalhaCandidata *c = NULL;
   FonteRegraCfg escopo = regraCfg();
-  *saida = NULL; *fontes = NULL; *quantidade = 0;
+  *saida = NULL; *quantidade = 0;
+  if (fontes) *fontes = NULL;
   if (totalFontes) *totalFontes = 0;
   pthread_mutex_lock(&verTrava);
-  if (geracao != listaGeracao) { pthread_mutex_unlock(&verTrava); return 0; }
+  if (geracao != listaGeracao || (limitePrevia && n > limitePrevia)) {
+    pthread_mutex_unlock(&verTrava);
+    return 0;
+  }
   total = n;
   if (!total) { pthread_mutex_unlock(&verTrava); return 1; }
   ordem = malloc(sizeof *ordem * (size_t)total);
@@ -2912,10 +2917,12 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   pts = malloc(sizeof *pts * (size_t)total);
   acima = calloc((size_t)total, 1); excl = calloc((size_t)total, 1);
   grp = malloc(sizeof *grp * (size_t)total);
-  copia = malloc(sizeof *copia * (size_t)total);
+  // A previa precisa so da fila com identidades proprias. Nao duplique
+  // todos os Stream (URLs, cabecalhos etc.) no fio de desenho.
+  if (fontes) copia = malloc(sizeof *copia * (size_t)total);
   c = calloc((size_t)total, sizeof *c);
-  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || !copia || !c) goto fim;
-  memcpy(copia, lista, sizeof *copia * (size_t)total);
+  if (!ordem || !fila || !rk || !pts || !acima || !excl || !grp || (fontes && !copia) || !c) goto fim;
+  if (copia) memcpy(copia, lista, sizeof *copia * (size_t)total);
   for (int q = 0; q < total; q++) {
     int i = ORD(q);
     const Stream *s = &lista[i];
@@ -2945,10 +2952,10 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   nf = fonteauto_fila_o(ajustes_fonte_primeira() ? FONTEAUTO_PRIMEIRA : FONTEAUTO_MELHOR,
                        total, pref, pts, acima, excl, grp, rk,
                        ajustes_fonte_ordem_uso(), total, fila);
-  regraBloqueou = !nf && livres > 0;
+  if (fontes) regraBloqueou = !nf && livres > 0;
   for (int q = 0; q < nf; q++) {
     int i = ordem[fila[q]];
-    const Stream *s = &copia[i];
+    const Stream *s = &lista[i]; // verTrava protege ate o fim da montagem
     size_t tam = s->infoHash[0] ? sizeof s->infoHash + 32 : strlen(s->url) + strlen(s->cabecalhos) + 2;
     char *id = malloc(tam);
     if (!id) {
@@ -2965,13 +2972,14 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
     snprintf(c[q].addon, sizeof c[q].addon, "%s", s->addonChave);
     c[q].identidade = id;
   }
-  *saida = c; c = NULL; *fontes = copia; copia = NULL; *quantidade = nf;
+  *saida = c; c = NULL; *quantidade = nf;
+  if (fontes) { *fontes = copia; copia = NULL; }
   if (totalFontes) *totalFontes = total;
 fim:
   pthread_mutex_unlock(&verTrava);
   free(ordem); free(fila); free(rk); free(pts); free(acima); free(excl); free(grp);
   free(copia); free(c);
-  return *fontes != NULL;
+  return *saida != NULL;
 }
 static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx) {
   int mudou;
@@ -2981,19 +2989,33 @@ static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx)
   pthread_mutex_unlock(&verTrava);
   return mudou;
 }
-// Preview the same policy without consuming a route or interrupting playback.
-int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
+// fontefalha_proxima pode avancar a fase de provedores mesmo sem reservar
+// uma rota. A previsao pertence a uma copia descartavel da sessao.
+// A ordenacao completa cresce rapidamente. Na UI, preserve o prazo normal
+// em vez de truncar a fila ou classificar centenas de fontes em um quadro.
+#define PREVIA_CURTA_MAX 64
+static int falhaPrever(const FonteFalhaSessao *sessao, unsigned geracao, int completa, int limite) {
   FonteFalhaSessao *copia = fontefalha_sessao_clonar(sessao);
   FonteFalhaCandidata *c = NULL;
-  Stream *fontes = NULL;
   FonteFalhaRota rota;
-  int nc = 0, tem = 0;
+  int nc = 0, proxima = -1;
+  if (!copia) return -1;
   sessaoFiltroTemporario(copia);
-  if (copia && falhaCandidatas(geracao, -1, 0, &c, &fontes, &nc, NULL))
-    tem = fontefalha_proxima(copia, c, nc, 1, &rota) == FONTEFALHA_PROXIMA;
+  if (falhaCandidatas(geracao, -1, 0, limite, &c, NULL, &nc, NULL) &&
+      fontefalha_proxima(copia, c, nc, completa, &rota) == FONTEFALHA_PROXIMA)
+    proxima = rota.indice;
   for (int i = 0; i < nc; i++) free((void *)c[i].identidade);
-  free(c); free(fontes); fontefalha_sessao_liberar(copia);
-  return tem;
+  free(c); fontefalha_sessao_liberar(copia);
+  return proxima;
+}
+int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned geracao) {
+  return falhaPrever(sessao, geracao, 1, 0) >= 0;
+}
+int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned geracao, int atual) {
+  // addons_estado() pode publicar outra lista. Aqui so observamos a busca
+  // que ainda pode acrescentar candidatos a uma lista ja aberta.
+  int proxima = falhaPrever(sessao, geracao, !addons_busca_parcial(), PREVIA_CURTA_MAX);
+  return stream_troca_sem_perda(geracao, atual, proxima);
 }
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escolhida,
                            int (*cancelado)(void *), void *ctx,
@@ -3007,7 +3029,7 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
   int nfFontes = 0;
   sessaoFiltroTemporario(sessao);
   if (!sessao || !url || !tam || falhaCancelada(geracao, cancelado, ctx) ||
-      !falhaCandidatas(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
+      !falhaCandidatas(geracao, escolhida, fontefalha_tentativas(sessao) == 0, 0,
                        &c, &fontes, &nc, &nfFontes)) return FONTEFALHA_FIM;
   // O atalho "1 candidata" vale so para a PRIMEIRA verificacao da escolha a
   // dedo: depois que ela falha, o failover tem de ver a fila inteira —
@@ -4588,25 +4610,6 @@ static int automaticoCom(int regras) {
 }
 // As regras de auto-play (#202) sao de filme e serie, como no oficial: canal
 // ao vivo escolhe sem elas (stream_automatico_canal).
-// A PROXIMA CANDIDATA DO AUTOMATICO, SE A ATUAL FALHAR, NAO E PIOR? (#202)
-// Mesma ordem de automaticoCom, sem a atual. "Pior" = menos resolucao ou sem
-// o Dolby Vision que a atual tem. Serve ao watchdog de abertura: trocar de
-// fonte por demora so e aceitavel quando nao baixa a qualidade — essa decisao
-// e da pessoa, nao de um relogio.
-int stream_proxima_sem_perda(int atual) {
-  int melhor = -1, gMelhor = 0;
-  long maior = 0;
-  if (atual < 0 || atual >= n) return 0;
-  for (int k = 0; k < n; k++) {
-    int i = ORD(k), g = grupoDe(i);
-    if (i == atual || foraDoAuto(i) || g < 0) continue;
-    long p = pontos(&lista[i]);
-    if (melhor < 0 || g < gMelhor || (g == gMelhor && p > maior)) { maior = p; melhor = i; gMelhor = g; }
-  }
-  if (melhor < 0) return 0;
-  return lista[melhor].altura >= lista[atual].altura &&
-         lista[melhor].dolbyVision >= lista[atual].dolbyVision;
-}
 // Chamar sob verTrava: tanto lista quanto exib podem ser substituidas pela UI.
 static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro) {
   // A vencedora inicial pode estar no fim: percorrer TODAS as nao tentadas,
@@ -4616,6 +4619,31 @@ static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro) {
     if (i != atualIdx && !foraDoAutoComFiltro(i, filtro) && grupoDe(i) >= 0) return i;
   }
   return -1;
+}
+// Sob verTrava. Com resolucao incerta ou uma montagem declarada apenas de
+// um lado, mantenha o prazo normal. A regra do audio externo e independente.
+static int semPerda(int atual, int destino) {
+  if (atual < 0 || atual >= n || destino < 0 || destino >= n) return 0;
+  const Stream *a = &lista[atual], *b = &lista[destino];
+  if (a->altura <= 0 || b->altura < a->altura || b->dolbyVision < a->dolbyVision) return 0;
+  const char *ea = stream_edicao(a), *eb = stream_edicao(b);
+  return (!ea && !eb) || (ea && eb && !strcmp(ea, eb));
+}
+int stream_troca_sem_perda(unsigned geracao, int atual, int destino) {
+  pthread_mutex_lock(&verTrava);
+  int ok = listaGeracao == geracao && semPerda(atual, destino);
+  pthread_mutex_unlock(&verTrava);
+  return ok;
+}
+int stream_proxima_sem_perda(int atual) {
+  FonteFiltroConfig filtro;
+  fontefalha_filtro(&filtro);
+  pthread_mutex_lock(&verTrava);
+  // A recuperacao comum segue a mesma ordem de proximaVODComFiltro.
+  // Pontuar outra vez aqui previa uma fonte que talvez nem fosse tentada.
+  int ok = atual >= 0 && atual < n && semPerda(atual, proximaVODComFiltro(atual, &filtro));
+  pthread_mutex_unlock(&verTrava);
+  return ok;
 }
 int stream_incompativel(int i) {
   pthread_mutex_lock(&verTrava);
@@ -4632,12 +4660,12 @@ int stream_proxima_vod(int atualIdx) {
   pthread_mutex_unlock(&verTrava);
   return i;
 }
-int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas, uint64_t sessao) {
-  Conferencia c = { .antecipada = -1, .sessao = sessao };
+int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas,
+                                       uint64_t sessao, unsigned geracao) {
+  Conferencia c = { .antecipada = -1, .sessao = sessao, .geracao = geracao };
   fontefalha_filtro(&c.filtro);
   if (conferidas) *conferidas = 0;
   int i = atualIdx;
-  c.geracao = stream_lista_geracao();
   // Sem reordenar pela pontuacao nem resolver a mesma URL falhada outra vez.
   // Limita tambem a conferencia: todas mortas nao podem custar dezenas de GETs.
   while (tentativas-- > 0) {
@@ -4659,7 +4687,8 @@ int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *confe
 }
 
 int stream_verificar_proxima_vod(int atualIdx, int tentativas, int *conferidas) {
-  return stream_verificar_proxima_vod_sessao(atualIdx, tentativas, conferidas, nv_perfil_sessao_ler());
+  return stream_verificar_proxima_vod_sessao(atualIdx, tentativas, conferidas,
+                                            nv_perfil_sessao_ler(), stream_lista_geracao());
 }
 
 // A FONTE QUE O AUTOMATICO JA TOCOU pode ser seguida aqui? (fontepref.c, a
