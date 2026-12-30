@@ -18,14 +18,7 @@ static int fake_lock(pthread_mutex_t *mutex);
 #undef pthread_mutex_lock
 /* DTS-HD detection reads the MKV probe (mkv.c, not linked here): unknown. */
 int mkv_dts_kind(int numero) { (void)numero; return 0; }
-/* The screen saver uses a separate Luna handle on recent webOS. */
-int nv_lunaapp_chamar(const char *uri, const char *carga, NvLunaAppCb cb, void *ctx) {
-  (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
-}
-int nv_lunaapp_assinar(const char *uri, const char *carga, NvLunaAppCb cb, void *ctx) {
-  (void)uri; (void)carga; (void)cb; (void)ctx; return 0;
-}
-void nv_lunaapp_cancelar_assinatura(void) {}
+#include "video_servicos_webos.h"
 #undef nanosleep
 
 static int pararAntesDePublicar;
@@ -89,11 +82,6 @@ int audioext_offset_ms(void) { return 0; }
 unsigned audioext_offset_geracao(void) { return 0; }
 int audioext_so_audio(void) { return 0; }
 int audioext_faixa(void) { return -1; }
-int proxyts_e_url(const char *u) { (void)u; return 0; }
-int proxyts_vod_seek_url(double t, char *s, size_t n) { (void)t; (void)s; (void)n; return 0; }
-int proxyts_vod_ativo(void) { return 0; }
-double proxyts_vod_deslocamento(void) { return 0.0; }
-double proxyts_vod_duracao(void) { return -1.0; }
 int audioext_faixa_dica(AudioExtFaixa *o) { (void)o; return 0; }
 int audioext_velocidade(void) { return 0; }
 int audioext_tocando(void) { return 0; }
