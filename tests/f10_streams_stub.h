@@ -30,4 +30,35 @@ float ftv_texto(TxtEstilo e, const char *s, float x, float y, float max, int al,
 void ftv_icone(const char *ic, float x, float y, float tam, float f, float forca, float a) {}
 float ftv_viva_luz(GfxRect r, float f, float a) { return f; }
 void ftv_viva_textos(float f, float *curto, float *completo) { *curto = 1 - f; *completo = f; }
+
+// O worker testa o mapeamento do HTTP. Aqui a folha real combina a causa
+// publicada e a dica, sem incentivar uma nova consulta durante a pausa.
+static const char *motivoTeste, *dicaTeste;
+static int diagnosticosTeste;
+int addons_motivo_vazio_dica(char *dst, unsigned tam, const char **dica) {
+  diagnosticosTeste++;
+  if (dica) *dica = dicaTeste;
+  if (!motivoTeste) return addons_motivo_vazio(dst, tam);
+  snprintf(dst, tam, "%s", motivoTeste);
+  return 1;
+}
+
+static void test_f10_orientacao_vazia(void) {
+  char frase[200];
+  assert(n == 0);
+  motivoTeste = "Limite atingido";
+  dicaTeste = "Tente novamente mais tarde";
+  int voltar;
+  const char *texto = fraseFolhaVazia(frase, sizeof frase, &voltar);
+  assert(voltar);
+  assert(!strcmp(texto, "Limite atingido. Tente novamente mais tarde"));
+  assert(!strstr(texto, "Recarregar") && !strstr(texto, ".."));
+  motivoTeste = "Exemplo não respondeu";
+  dicaTeste = NULL;
+  texto = fraseFolhaVazia(frase, sizeof frase, &voltar);
+  assert(!voltar);
+  assert(!strcmp(texto, "Exemplo não respondeu. Use Recarregar para tentar novamente."));
+  motivoTeste = NULL;
+  puts("PASS: test_f10_orientacao_vazia");
+}
 #endif

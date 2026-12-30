@@ -230,7 +230,8 @@ int  addons_pendente_nome(const char *nome);
 int  addons_pendente_grupo_min(int (*f)(const char *nome, int plugin, void *u), void *u);
 
 // Estado de um addon/plugin na busca parcial, para a folha de Fontes.
-enum { ADDON_ABA_PRONTO = 0, ADDON_ABA_BUSCANDO = 1, ADDON_ABA_FALHOU = 2 };
+enum { ADDON_ABA_PRONTO = 0, ADDON_ABA_BUSCANDO = 1, ADDON_ABA_FALHOU = 2,
+       ADDON_ABA_INCONCLUSIVA = 3 };
 typedef struct {
   char nome[96];
   char chave[FONTEFALHA_CHAVE];
@@ -433,6 +434,9 @@ int addons_catalogos_canal(int i, AddCatCanal *saida, int max);
 // addon trouxe fonte). Chamar do fio da UI, depois de addons_estado() sair de
 // ADD_BUSCANDO.
 int addons_motivo_vazio(char *dst, unsigned n);
+// Mesmo resultado para o cartao e a folha. Se houver dica especifica
+// (ja traduzida), ela substitui a sugestao generica de recarregar.
+int addons_motivo_vazio_dica(char *dst, unsigned n, const char **dica);
 // A BUSCA PUBLICADA, LIDA DE UMA VEZ: id + tipo do alvo de addons_buscar (pagina
 // de detalhe ou player) e, em `motivo`, o que addons_motivo_vazio diz DELA
 // (vazio quando nao ha causa conhecida). O trio sai do mesmo resultado: nunca

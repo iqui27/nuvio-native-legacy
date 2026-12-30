@@ -18,6 +18,7 @@ static uint64_t fixtureNow(void) { return fakeNowMs; }
 static int fakeVidro = 1;
 static int txtBadAlpha = 0;
 static int stubSalaDraws = 0;
+static char botaoCentral[64];
 
 typedef struct { char txt[160]; int r, g, b, a; } TextDraw;
 typedef struct { GfxRect r; float cr, cg, cb, ca; } RectDraw;
@@ -41,6 +42,7 @@ static void resetDrawLogs(void) {
   nTextDraws = 0;
   nRectDraws = 0;
   stubSalaDraws = 0;
+  botaoCentral[0] = 0;
   txtBadAlpha = 0;
 }
 
@@ -129,15 +131,22 @@ void ajustes_ui_ilha_a(GfxRect r, float raioPx, int modal, float a) { (void)r; (
 int addons_ativo(int i) { (void)i; return 0; }
 const char *addons_base(int i) { (void)i; return ""; }
 int addons_chave_estatistica(int i, char chave[32]) { (void)i; chave[0] = 0; return 0; }
-AddEstado addons_estado(void) { return ADD_PRONTO; }
+static AddEstado estadoTeste = ADD_PRONTO;
+AddEstado addons_estado(void) { return estadoTeste; }
 int addons_fornece(int i, int oque) { (void)i; (void)oque; return 0; }
 int addons_isolado_s(int i) { (void)i; return 0; }
 int addons_motivo_vazio(char *dst, unsigned n) { if (n) dst[0] = 0; return 0; }
 int addons_n(void) { return 0; }
 const char *addons_nome(int i) { (void)i; return ""; }
 int addons_ocupado(void) { return 0; }
-int addons_parcial_abas(AddonAba *out, int max) { (void)out; (void)max; return 0; }
-unsigned addons_parcial_rev(void) { return 0; }
+static int abaInconclusivaTeste;
+static unsigned revisaoParcialTeste;
+int addons_parcial_abas(AddonAba *out, int max) {
+  if (!abaInconclusivaTeste || estadoTeste != ADD_BUSCANDO || max < 1) return 0;
+  *out = (AddonAba){ .nome = "Exemplo", .chave = "exemplo", .ordem = 5, .estado = ADDON_ABA_INCONCLUSIVA };
+  return 1;
+}
+unsigned addons_parcial_rev(void) { return revisaoParcialTeste; }
 
 void aioui_abrir(int addon) { (void)addon; }
 int aioui_detectar(int addon) { (void)addon; return 0; }
@@ -377,7 +386,9 @@ float txt_addon_bloco(TxtEstilo st, const char *s, float x, float y, float w, in
 int plrilha_fim_atual(char *o, size_t n) { if (o && n) o[0] = 0; return 0; }
 float modal21_botao_largura(const char *s, const char *ic) { (void)ic; return s ? (float)strlen(s) * 8.0f + 48.0f : 56.0f; }
 float modal21_botao(GfxRect r, const char *s, const char *ic, int f, int e, float a) {
-  (void)s; (void)ic; (void)f; (void)e; (void)a; return r.w;
+  (void)ic; (void)a;
+  if (f && e == MODAL21_BTN_FOCO_BRANCO) snprintf(botaoCentral, sizeof botaoCentral, "%s", s);
+  return r.w;
 }
 float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, float y, float w, float l, float a, int n) {
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)n; return l;
@@ -656,11 +667,170 @@ static void test_f11_fontes_player(void) {
   puts("PASS: test_f11_fontes_player");
 }
 
+static void test_f11_acao_vazia(void) {
+  stream_definir_lista(NULL, 0);
+  motivoTeste = "Limite atingido";
+  dicaTeste = "Tente novamente mais tarde";
+  stream_folha_abrir();
+  assert(vazioF11() == FV_SEM && grupo == 1);
+  diagnosticosTeste = 0;
+  estadoTeste = ADD_BUSCANDO;
+  desenharF11(FONTES_F11_VAZIO_H);
+  assert(!botaoCentral[0] && !diagnosticosTeste);
+  keyEv(SDLK_RETURN);
+  assert(stream_folha_aberta() && !stream_folha_recarregar());
+  estadoTeste = ADD_PRONTO;
+  desenharF11(FONTES_F11_VAZIO_H);
+  assert(!strcmp(botaoCentral, "Voltar") && diagnosticosTeste == 1);
+  keyEv(SDLK_RETURN);
+  assert(!stream_folha_aberta() && !stream_folha_recarregar());
+
+  // Cabeçalho e atalho continuam sendo pedidos explícitos do usuário.
+  stream_folha_abrir();
+  keyEv(SDLK_UP);
+  assert(grupo == -1);
+  foco = nBotoes() - 1;
+  assert(botaoDe(foco) == BT_RECARREGAR);
+  keyEv(SDLK_RETURN);
+  assert(stream_folha_aberta() && stream_folha_recarregar() && !stream_folha_recarregar());
+  keyEv(SDLK_r);
+  assert(stream_folha_aberta() && stream_folha_recarregar() && !stream_folha_recarregar());
+  keyEv(SDLK_DOWN);
+  assert(grupo == 1);
+
+  // Descartes locais têm precedência mesmo com um diagnóstico do provedor.
+  descartadosSemDebrid = 1;
+  for (int motor = 0; motor <= 1; motor++) {
+    atomic_store(&motorP2pParaDica, motor);
+    assert(stream_torrents_para_p2p() == motor);
+    diagnosticosTeste = 0;
+    desenharF11(FONTES_F11_VAZIO_H);
+    assert(!strcmp(botaoCentral, "Recarregar") && !diagnosticosTeste);
+    keyEv(SDLK_RETURN);
+    assert(stream_folha_aberta() && stream_folha_recarregar() && !diagnosticosTeste);
+  }
+  descartadosSemDebrid = 0;
+  atomic_store(&motorP2pParaDica, 0);
+
+  // O OK consulta o resultado atual, inclusive se a causa mudar entre quadros.
+  motivoTeste = "Exemplo não respondeu";
+  dicaTeste = NULL;
+  desenharF11(FONTES_F11_VAZIO_H);
+  assert(!strcmp(botaoCentral, "Recarregar"));
+  keyEv(SDLK_RETURN);
+  assert(stream_folha_aberta() && stream_folha_recarregar() && !stream_folha_recarregar());
+  motivoTeste = "O provedor recusou (HTTP 403)";
+  dicaTeste = "Confira a conta ou a chave em Ajustes › Fontes e addons.";
+  keyEv(SDLK_KP_ENTER);
+  assert(!stream_folha_aberta() && !stream_folha_recarregar());
+  // O aviso antigo não troca a ação de uma lista apenas filtrada.
+  seedTestStreams(0);
+  stream_folha_abrir();
+  soMp4 = 1;
+  scanInvalidar();
+  diagnosticosTeste = 0;
+  assert(vazioF11() == FV_FILTRO);
+  desenharF11(FONTES_F11_VAZIO_H);
+  assert(!strcmp(botaoCentral, "Mostrar todas") && !diagnosticosTeste);
+  keyEv(SDLK_RETURN);
+  assert(stream_folha_aberta() && !stream_folha_recarregar() && !soMp4 && nFiltrados() == 2);
+  motivoTeste = dicaTeste = NULL;
+  puts("PASS: test_f11_acao_vazia");
+}
+
+static void desenharRecarga(float altura) {
+  if (!classica) { desenharF11(altura); return; }
+  resetDrawLogs();
+  anim = folhaEntrada = 1.0f;
+  stream_folha_desenhar(2000);
+}
+
+static void test_contexto_apos_recarga(int modoClassico) {
+  classica = modoClassico;
+  const char *episodio = "T2:E4 · O encontro";
+  stream_definir_lista(NULL, 0);
+  stream_folha_contexto(episodio);
+  stream_folha_abrir();
+  motivoTeste = "O provedor recusou (HTTP 403)";
+  dicaTeste = "Confira a conta ou a chave em Ajustes › Fontes e addons.";
+  desenharRecarga(FONTES_F11_VAZIO_H);
+  assert(hasTextSub(episodio) && hasTextSub("Confira a conta"));
+
+  // A recarga explícita substitui a orientação, sem reabrir a folha.
+  keyEv(SDLK_r);
+  assert(stream_folha_recarregar() && stream_folha_aberta());
+  estadoTeste = ADD_BUSCANDO;
+  desenharRecarga(FONTES_F11_VAZIO_H);
+  assert(hasTextSub(episodio) && !hasTextSub("Confira a conta"));
+  estadoTeste = ADD_PRONTO;
+  motivoTeste = "Limite atingido";
+  dicaTeste = "Tente novamente mais tarde";
+  desenharRecarga(FONTES_F11_VAZIO_H);
+  assert(hasTextSub(episodio) && hasTextSub(dicaTeste) && !hasTextSub("Confira a conta"));
+
+  keyEv(SDLK_r);
+  assert(stream_folha_recarregar() && stream_folha_aberta());
+  motivoTeste = "Erro HTTP 503";
+  desenharRecarga(FONTES_F11_VAZIO_H);
+  assert(hasTextSub("Erro HTTP 503") && hasTextSub(dicaTeste));
+  keyEv(SDLK_r);
+  assert(stream_folha_recarregar() && stream_folha_aberta());
+  seedTestStreams(0);
+  desenharRecarga(1001);
+  assert(nFiltrados() == 2 && hasTextSub(episodio) && !botaoCentral[0]);
+  assert(!hasTextSub(dicaTeste) && !hasTextSub("Erro HTTP") && !hasTextSub("Confira a conta"));
+  motivoTeste = dicaTeste = NULL;
+  classica = 0;
+  puts(modoClassico ? "PASS: test_contexto_apos_recarga_classica" : "PASS: test_contexto_apos_recarga_f11");
+}
+
+static void test_aba_inconclusiva(void) {
+  seedTestStreams(0);
+  abaInconclusivaTeste = 1;
+  revisaoParcialTeste++;
+  estadoTeste = ADD_BUSCANDO;
+  stream_folha_abrir();
+  int aba = 1;
+  while (aba < nProvedores && provEstado[aba] != ADDON_ABA_INCONCLUSIVA) aba++;
+  assert(aba < nProvedores);
+  ponteiroFolhaFiltro(aba, 0);
+  desenharF11(FONTES_F11_VAZIO_H);
+  assert(vazioF11() == FV_BUSCANDO && !botaoCentral[0]);
+  keyEv(SDLK_RETURN);
+  assert(stream_folha_aberta() && !stream_folha_recarregar());
+
+  // A busca terminou sem publicar outra lista. A mesma revisão mantém
+  // a aba parcial até a próxima atualização da folha.
+  estadoTeste = ADD_PRONTO;
+  abaInconclusivaTeste = 0;
+  desenharF11(FONTES_F11_VAZIO_H);
+  assert(n == 2 && filtro == aba && vazioF11() == FV_SEM);
+  const char *frase = fraseVazioAba(aba);
+  assert(frase && strstr(frase, "Exemplo") && strstr(frase, "Não foi possível verificar"));
+  assert(!strcasestr(frase, "não respondeu") && !strcasestr(frase, "recarregar"));
+  assert(!strcmp(contagemProvedorAba(aba), "0"));
+  assert(!strcmp(botaoCentral, "Voltar"));
+  keyEv(SDLK_RETURN);
+  assert(!stream_folha_aberta() && !stream_folha_recarregar());
+
+  provEstado[aba] = ADDON_ABA_FALHOU;
+  assert(strstr(fraseVazioAba(aba), "não respondeu"));
+  revisaoParcialTeste++;
+  folhaDados();
+  assert(filtro == 0 && nFiltrados() == 2);
+  puts("PASS: test_aba_inconclusiva");
+}
+
 int main(void) {
+  test_f10_orientacao_vazia();
   test_f07_modo_sala_isolation_and_server_note();
   test_f06_f09_contrast_and_solid_focus();
   test_f13_dpad_fallback_order();
   test_f11_fontes_player();
+  test_f11_acao_vazia();
+  test_contexto_apos_recarga(0);
+  test_contexto_apos_recarga(1);
+  test_aba_inconclusiva();
   puts("ALL PASS: f10_lote1_streams_core");
   return 0;
 }

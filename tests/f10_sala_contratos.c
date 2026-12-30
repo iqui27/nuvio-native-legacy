@@ -1988,6 +1988,7 @@ static void test_l13_streams_m1d_e_weak_hooks(void) {
 }
 
 int main(void) {
+  test_f10_orientacao_vazia();
   test_l13_streams_m1d_e_weak_hooks();
   puts("ALL PASS: f10_sala_contratos (streams.c L-13 M1d)");
   return 0;

@@ -1,6 +1,7 @@
 // Run the real auto-next completion consumer without SDL, network or a TV.
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 // Os tons do aviso: o trecho extraido usa os de player.h, que nao cabe aqui.
 enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FEITO };
 typedef unsigned Uint32;
@@ -9,6 +10,11 @@ static Stream next = {"https://example.invalid/next.mp4", "next", "", 0};
 static int aguardandoFonte, fonteEscolhida, antAberta = -1, fonteFalha;
 static int fonteVODAutomatica, fonteVODTentativas, fonteVODDesde, autoEsperaN;
 static int folhaParaTocar, canalFonteIdx, canalFonteDesde, opened, sheet, message;
+static int fonteNextManualIdx = -1, stalkerRenovando, canalTentativas;
+static Uint32 fonteManualDesde;
+static const char *dicaEsperada, *contexto;
+static const char *episodio = "T2:E4 · O encontro";
+static const char *player_linha_episodio(void) { return episodio; }
 #define VOD_FONTE_MAX_TENTATIVAS 3
 static const Stream *stream_item(int i) { return i == 2 ? &next : NULL; }
 static int fa_ja_tocando(int a, int b) { return a >= 0 && a == b; }
@@ -35,7 +41,7 @@ static int debrid_sem_plano_novo(void) { return 0; }
 static const char *debrid_sem_plano_frase(int v) { return ""; }
 static const char *i18n(const char *s) { return s; }
 static void player_toast_ex(const char *s, unsigned ms, const char *icon, int v) {}
-static void stream_folha_contexto(const char *s) { assert(*s); message++; }
+static void stream_folha_contexto(const char *s) { assert(s); contexto = s; message++; }
 static void fontefalha_marcar_aberta(int s) {}
 static int fontefalha_tentativas(int s) { return 1; }
 static int fontefalha_teto(int s) { return 3; }
@@ -43,12 +49,14 @@ static unsigned SDL_GetTicks(void) { return 100; }
 static void player_definir_tentativa(int n, int max) {}
 static int stream_atual(void) { return 1; }
 static int stream_proxima_vod(int i) { return -1; }
-static int pedirProximaFonteVOD(int i) { return 0; }
+static int pedirProximaFonteVOD(int i, int motivo) { return 0; }
+static Uint32 inicioPrazoFonte(void) { return SDL_GetTicks(); }
+static int abrirFolhaManualSeNextFalhou(int manual) { assert(!manual); return 0; }
 static int stream_regra_bloqueou(void) { return 0; }
 static void limparFonteVOD(void) { fonteVODAutomatica = 0; }
 static void nomeParaFolha(void) {}
 static void stream_folha_abrir(void) { sheet++; }
-static void erroSemFonte(void) { message++; }
+static const char *erroSemFonte(void) { message++; return dicaEsperada; }
 static int juntos_precarregando(void) { return 0; }
 #include "consumer.c"
 int main(void) {
@@ -59,6 +67,16 @@ int main(void) {
   aguardandoFonte = 2; fonteEscolhida = -1;
   consume();
   assert(!aguardandoFonte && !fonteVODAutomatica);
-  assert(sheet == 1 && folhaParaTocar && message);
+  assert(sheet == 1 && folhaParaTocar && message && strstr(contexto, "recarregar"));
+  dicaEsperada = "Tente novamente mais tarde";
+  aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(sheet == 2 && !strcmp(contexto, episodio) && opened == 1);
+  // Em filme sem episódio a folha usa o título. A dica do erro fica no cartão.
+  episodio = "";
+  dicaEsperada = "Confira a conta ou a chave em Ajustes › Fontes e addons.";
+  aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(sheet == 3 && !contexto[0] && opened == 1);
   puts("PASS auto-next: resolved candidate starts; exhausted candidates open Sources with a message");
 }
