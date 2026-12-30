@@ -18,6 +18,7 @@
 #include "focoprof.h"
 #include "posterprov.h"
 #include "corviva.h"
+#include "veuhero.h"
 // NV_LEVE (tools/tizen.sh --leve): build de diagnostico sem a animacao do
 // cartaz em foco, um dos suspeitos do travamento de #72.
 #ifdef NV_LEVE
@@ -1131,6 +1132,14 @@ static int homeRetratoTelefone(void) {
 #else
   return 0;
 #endif
+}
+
+// TV Moderna: a fileira move o veu, nunca a escala da fotografia.
+static int heroModernoFixo(int lay) {
+#ifdef NV_TOUCH_UI
+  if (layout_modo_mobile()) return 0;
+#endif
+  return lay == HOME_LAYOUT_MODERNA && !m6_ativo() && !layout_desktop_ativo();
 }
 static float homeConteudoX(void) {
   if (m6_ativo()) return M6_X;
@@ -5555,7 +5564,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
         if (quente) tex_arquivo(quente); }
       // Voltou para a arte que ja esta no ar: cancela a troca que ainda nao
       // aconteceu, senao ela dispararia depois sem ninguem ter pedido.
-      if (heroPendente == heroAtual) heroDesejado = -1;
+      if (heroPendente == heroAtual || (heroModernoFixo(layoutHome()) && heroDesejado != alvo))
+        heroDesejado = -1;
     }
     // M6 (hero fixo): com o foco nas fileiras o hero e o do titulo delas. No
     // See all e nas pastas (alvo < 0) ele fica no ultimo titulo em repouso
@@ -5720,7 +5730,8 @@ static void home_atualizar_(float dt, Uint32 agora) {
   }
 
   // Reduzidas: a cena funde em 120 ms no lugar, sem deslize nem corte seco.
-  const float fusaoCenaMs = motionReduzido ? (float)NV_MOTION_FADE_REDUCED_MS : NV_HERO_FADE_MS;
+  const float fusaoCenaMs = motionReduzido ? (float)NV_MOTION_FADE_REDUCED_MS :
+                            heroModernoFixo(layoutHome()) ? 400.0f : NV_HERO_FADE_MS;
   if (heroSai > 0.0f) {
     heroSai -= dt * (1000.0f / fusaoCenaMs);
     if (heroSai < 0.0f) heroSai = 0.0f;
@@ -6356,6 +6367,7 @@ static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
 // MESMO item do cache, sem promocao nem segundo decode.
 // Quanto da arte do destaque ja esta em TELA CHEIA (1) contra a faixa (0), e a
 // largura do logo que acompanha. So a Moderna com o ajuste desligado anda.
+static VeuMola veuFileira, veuCheio;
 static float heroCheioT = -1.0f;
 static Uint32 heroCheioEm;
 static void heroCheioPasso(int lay, int cheio, Uint32 agora) {
@@ -6368,12 +6380,12 @@ static void heroCheioPasso(int lay, int cheio, Uint32 agora) {
   heroCheioEm = agora;
   visto = anim_quadro_id;
   if (dt > 0.05f) dt = 0.05f;
-  if (parado) { heroCheioT = cheio ? 1.0f : 0.0f; return; }
-  // A mistura e um esvanecimento, entao vale tambem com movimento reduzido, no
-  // prazo dele ($motion-fade-reduced-ms).
-  float passo = dt * 1000.0f / (ajustes_animacoes_reduzidas() ? (float)NV_MOTION_FADE_REDUCED_MS
-                                                              : NV_HERO_FADE_MS);
-  heroCheioT = anim_clamp(heroCheioT + (cheio ? passo : -passo), 0.0f, 1.0f);
+  static int ultimoLay=-1;
+  veuPasso(&veuFileira, focoHero ? 0 : 1, dt, lay==HOME_LAYOUT_DINAMICA ? 13 : 16,
+           fora || ultimoLay!=lay, ajustes_animacoes_reduzidas());
+  ultimoLay=lay;
+  veuPasso(&veuCheio, cheio ? 1 : 0, dt, 16, parado, ajustes_animacoes_reduzidas());
+  heroCheioT=veuCheio.p;
 }
 static float heroLogoMaxW(int lay, int cheio) {
   float e = ajustes_hero_escala_logo();
@@ -7455,9 +7467,7 @@ static void desenhaHero(Uint32 agora, float saida) {
   // Em tela cheia o bloco sobe 70px (ver layout.h).
   GfxModo modoHero = cheio ? GFX_HERO_CHEIO : GFX_HERO;
   GfxRect r = heroArtworkRect(lay, cheio);
-  // Ajuste desligado: a arte troca entre a tela cheia (foco no destaque) e a
-  // faixa (foco nas fileiras). As duas tem veus diferentes, e a troca seca lia
-  // como um salto do degrade ao descer; heroCheioT mistura uma na outra.
+  // A largura do logo continua acompanhando o layout escolhido.
   heroCheioPasso(lay, cheio, agora);
   // LAYOUTS NOVOS. O destaque deles e sempre "de titulo" (a arte do titulo em
   // foco) e nunca o de colecao/social da Moderna, que sao telas cheias de
@@ -7632,8 +7642,13 @@ static void desenhaHero(Uint32 agora, float saida) {
       fflush(stdout);
     }
   }
+  // Voltar ao anterior durante a fusao troca as pontas sem reiniciar o tempo.
+  if (heroModernoFixo(lay) && heroSai>0 && heroDesejado>=0 && heroDesejado==heroAnterior && heroAnterior!=heroAtual) {
+    heroAnterior=heroAtual; heroAtual=heroDesejado; heroDesejado=-1;
+    heroSai=heroEntra; heroEntra=1.0f-heroSai; heroDirDesejado=0;
+  }
   if (heroDesejado >= 0 && heroDesejado != heroAtual && heroDesliza >= (luzB(lay) ? NV_HERO_LUZ_LIVRE : 1.0f) &&
-      heroSai <= 0.2f) {   // no meio da fusao a proxima espera: cortar ali seria um pulo
+      heroSai <= (heroModernoFixo(lay) ? 0.0f : 0.2f)) {   // no meio da fusao a proxima espera: cortar ali seria um pulo
     const char *arteD = arte_por_identidade(heroDesejado, 2);
     // Ausencia de arte tambem e um estado pronto: o placeholder pertence ao
     // item e pode entrar sem apagar o hero anterior primeiro.
@@ -7653,7 +7668,8 @@ static void desenhaHero(Uint32 agora, float saida) {
     // prazo troca mesmo sem textura, e o heroi mostra o marcador do titulo
     // novo em vez da arte do anterior. O pedido acima ja enfileirou o decode,
     // entao a arte entra sozinha assim que chegar.
-    if (!artePronta && SDL_GetTicks() - heroDesejadoEm >= NV_HERO_ESPERA_MS) {
+    if (!artePronta && (!heroModernoFixo(lay) || tex_falhou(arteD)) &&
+        SDL_GetTicks() - heroDesejadoEm >= NV_HERO_ESPERA_MS) {
       artePronta = 1;
       heroEstourou = 1;
     }
@@ -7706,7 +7722,7 @@ static void desenhaHero(Uint32 agora, float saida) {
       // ai vale o esvanecimento de sempre. Efeitos minimos (GPU fraca) tambem
       // esvanecem: o deslize pinta duas artes de tela por quadro durante a
       // troca. Animacoes reduzidas: funde no lugar.
-      int desliza = heroDirDesejado != 0 && !heroEstourou && !motionReduzido &&
+      int desliza = !heroModernoFixo(lay) && heroDirDesejado != 0 && !heroEstourou && !motionReduzido &&
                     ajustes_hero_deslizar() && !gfx_efeitos_minimos();
       // Luz B funde sempre; a direcao so diz para que lado as artes derivam.
       if (luzB(lay)) {
@@ -7792,6 +7808,8 @@ static void desenhaHero(Uint32 agora, float saida) {
   // trailer: ver home_trailer_passo).
   float aTrailer = (heroTrailerFade > 0.005f && heroTrailerItem == heroAtual &&
                     !heroTrailerNoCartao) ? heroTrailerFade : 0.0f;
+  const int veuMod=heroModernoFixo(lay);
+  if (veuMod) { r=heroArtworkRect(lay,1); modoHero=GFX_ARTE_M6; }
   GfxRect furo = r;
   if (furo.y + furo.h > NV_TELA_H) furo.h = NV_TELA_H - furo.y;
   if (furo.y < 0.0f) { furo.h += furo.y; furo.y = 0.0f; }
@@ -7802,12 +7820,12 @@ static void desenhaHero(Uint32 agora, float saida) {
     gfx_furo(furo);
     aArte *= (1.0f - aTrailer);
   }
-  int heroM6Unico = 0, heroLuzUnico = 0, luzJunta = 0;
+  int heroM6Unico = 0, heroLuzUnico = 0;
   if (luzB(lay) && !luzTroca) homeluz_alvo(arteA, agora);
   // LUZ B: a arte NAO sobe com a pagina. Subindo, a borda de baixo dela aparecia cortada
   // por cima do fundo e o veu apagava antes (dono, 25/12/2026: "mudar de fileira").
   const GfxRect rLuz = { 0.0f, 0.0f, NV_TELA_W, NV_TELA_H };
-  const float luzSai = luzB(lay) ? anim_clamp(-dinY / NV_DIN_ARTE_FADE_B, 0.0f, 1.0f) : 0.0f;
+  if (luzB(lay)) r=rLuz;
   // FAIXA E TELA CHEIA NA MESMA TROCA: a faixa opaca embaixo e a tela cheia por
   // cima com o alfa da troca. Fora dela e uma camada so, como sempre. Com o
   // trailer no ar o furo e do retangulo final, e nao ha mistura.
@@ -7815,7 +7833,7 @@ static void desenhaHero(Uint32 agora, float saida) {
   const GfxModo modoFinal = modoHero;
   const float aArteFinal = aArte;
   int enquadres = 1;
-  if (!m6_ativo() && lay == HOME_LAYOUT_MODERNA && aTrailer <= 0.0f &&
+  if (!veuMod && !m6_ativo() && lay == HOME_LAYOUT_MODERNA && aTrailer <= 0.0f &&
       heroCheioT > 0.0f && heroCheioT < 1.0f) enquadres = 2;
   for (int enq = 0; enq < enquadres; enq++) {
   if (enquadres == 2) {
@@ -7897,32 +7915,20 @@ static void desenhaHero(Uint32 agora, float saida) {
       if (heroM6Unico && cobreTela) m6FundoPendente = 0;
     }
   }
-  // LUZ B parada: arte e veus numa passada opaca (gfx_hero_luz).
+  // Mesmo veu sobre a fusao e sobre a arte parada, inclusive ao inverter a rolagem.
   if (luzTroca && tAtu) {
     const float k = anim_suave(anim_clamp(heroDesliza / NV_HERO_LUZ_LIVRE, 0.0f, 1.0f));
-    const int limpa = !(ci && home_proximo_desfocar(ci, arteA)) && !(cAnt && home_proximo_desfocar(cAnt, arteB));
     homeluz_alvo_em(arteA, agora, k);
-    if (homeluz_veus() && limpa && aTrailer <= 0.0f && aArte >= 0.999f)
-      heroLuzUnico = gfx_hero_duo(r, tAtu, tex_aspecto(arteA), tAnt, tAnt ? tex_aspecto(arteB) : 0.0f,
-                                  k, anim_saida(heroDesliza), (float)heroDeslizaDir);
-    if (!heroLuzUnico) {   // rolando, com trailer ou sem uma das artes: a mesma fusao em passadas
+    const int limpa = !(ci && home_proximo_desfocar(ci, arteA)) && !(cAnt && home_proximo_desfocar(cAnt, arteB));
+    if (limpa && aTrailer<=0 && aArte>=.999f && tAnt)
+      heroLuzUnico=gfx_hero_duo(rLuz,tAtu,tex_aspecto(arteA),tAnt,tex_aspecto(arteB),
+                                k,anim_saida(heroDesliza),(float)heroDeslizaDir);
+    if (!heroLuzUnico) {
       m6FundoDescarregar(agora);
       if (tAnt && k < 1.0f) (void)desenhaArteHero(rLuz, modoHero, cAnt, arteB, aArte, 0.0f);
       (void)desenhaArteHero(rLuz, modoHero, ci, arteA, (tAnt ? k : 1.0f) * aArte, 0.0f);
-      homeluz_fundo(rLuz, 0.0f, 0.0f, aArte);
-      heroLuzUnico = 1;
     }
-  } else if (luzB(lay) && modoHero == GFX_ARTE_M6 && aTrailer <= 0.0f && gfx_opacidade_grupo >= 0.999f &&
-      heroSai <= 0.0f && heroEntra >= 0.999f && tAtu != 0) {
-    int ehPoster = 0;
-    const char *arte = (arteA && arteA[0]) ? arteA : ci ? arteDoItem(ci, &ehPoster) : NULL;
-    if (arte && arte[0] && !home_proximo_desfocar(ci, arte)) {
-      homeluz_alvo(arteA, agora);
-      // De 0,86 em diante a dissolucao ja levou tudo (1.45 - 1.70 * sai <= 0 no topo):
-      // desenhar seria uma tela inteira transparente por quadro (C9: 50 -> 30 fps).
-      if (luzSai >= 0.86f) heroLuzUnico = 1;
-      else if (homeluz_veus()) heroLuzUnico = gfx_hero_luz(rLuz, tAtu, tex_aspecto(arte), luzSai);
-    }
+    heroLuzUnico=1;
   }
   if (!heroM6Unico && !heroLuzUnico) {
   m6FundoDescarregar(agora);
@@ -7948,17 +7954,14 @@ static void desenhaHero(Uint32 agora, float saida) {
     // Esvanecimento com aceleracao e desaceleracao: o medido fica ~25% do
     // percurso quase parado no comeco, entao rampa reta le como corte na saida.
     (void)desenhaArteHero(r, modoHero, cAnt, arteB,
-                          heroSaiAlfa() * aArte, 0.0f);
+                          (veuMod ? 1.0f : heroSaiAlfa()) * aArte, 0.0f);
   } else if (heroSai > 0.0f) {
     desenhaPlaceholderHero(r, cAnt, heroSaiAlfa() * aArte, 0);
   }
   if (camadas) {
   } else if (tAtu && heroEntra > 0.0f) {
-    // Uma arte so na tela: a luz sai na passada dela.
-    if (luzB(lay) && !tAnt && heroSai <= 0.0f && aTrailer <= 0.0f) homeluz_juntar(aArte);
     (void)desenhaArteHero(r, modoHero, ci, arteA,
                           anim_suave(heroEntra) * aArte, 0.0f);
-    luzJunta = gfx_veu_luz_juntou();
   } else if (!tAtu && aTrailer <= 0.0f) {
     // ESPERANDO quando ha caminho de arte e ela ainda nao decodificou; ausente
     // quando o titulo nao tem arte nenhuma para pedir.
@@ -7981,12 +7984,13 @@ static void desenhaHero(Uint32 agora, float saida) {
   // rampas fica constante no crossfade. Desenhado DEPOIS do furo, com alfa:
   // no .tpk/LG/Android o plano de video aparece com 1 - alfa sob a rampa.
   if (aTrailer > 0.0f && aTrailer < 0.995f) gfx_furo_alfa(furo, aTrailer);
-  if (aTrailer > 0.0f && (modoHero == GFX_HERO || modoHero == GFX_HERO_CHEIO))
+  if (aTrailer > 0.0f && (modoHero == GFX_HERO || (!veuMod && modoHero == GFX_HERO_CHEIO)))
     gfx_rect(r, 0, modoHero, 0, 1.0f, 0, 0.0f, 0, 0, 0, aTrailer);
   gfx_tex_aspect_atual = 0.0f;
   // LUZ B: lateral, vertical e radial na paleta da arte, sobre a arte (e sobre
   // o trailer, como as rampas de #290), antes de qualquer texto.
-  if (luzB(lay) && !heroLuzUnico && !luzJunta) homeluz_fundo(r, 0.0f, 0.0f, aArte);
+  if (luzB(lay)) veuHero(rLuz,VEU_DIN,veuFileira.p,fmaxf(aArte,aTrailer));
+  else if (veuMod) veuHero(rLuz,VEU_MOD,veuFileira.p,1.0f);
   heroArteRect = m6_ativo() ? m6Camada(r) : r;
   if (m6_ativo()) {
     // Os veus valem tambem sobre o trailer (sao as rampas dele, #290).
