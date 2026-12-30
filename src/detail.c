@@ -10530,7 +10530,7 @@ static void desenhaRelacionados(float x, float y, float a, int primeiro, int lim
       txt_desenhar_alpha(lt,cx,y+REL_CARD_H+18,a);
       if (ano[0]) {
         int cy = aceso ? 174 : 156;
-        TxtLinha la = txt_linha(TXT_MINI, ano, cy, cy + 2, cy + 9, 255);
+        TxtLinha la = txt_linha(txt_estilo_ano(TXT_MINI), ano, cy, cy + 2, cy + 9, 255);
         txt_desenhar_alpha(la,cx,y+REL_CARD_H+50,
                            a * 0.95f);
       } }
