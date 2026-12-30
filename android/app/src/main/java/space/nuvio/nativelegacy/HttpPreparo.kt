@@ -1,8 +1,10 @@
 package space.nuvio.nativelegacy
 
+import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.extractor.metadata.icy.IcyHeaders
 import java.io.InterruptedIOException
 
 /** Só envolve a origem HTTP, por baixo do cache. A reserva cobre inclusive
@@ -40,6 +42,23 @@ internal class HttpPreparo(
         fun totalConfirmado(s: DataSpec, disponivel: Long): Long
     }
 
+    companion object {
+        // ProgressiveMediaPeriod 1.8.0 inclui este pedido até em VOD.
+        // Não aceitar cabeçalhos de outros pedidos nem ampliar esta exceção
+        // para rádios, faixas, outras extensões ou chaves de cache.
+        fun pedidoMkv(s: DataSpec, disponivel: Long, length: Int): Boolean {
+            if (length != 4 || s.position != 0L || s.uriPositionOffset != 0L ||
+                s.length != C.LENGTH_UNSET.toLong() || s.key != null || disponivel <= 1_048_576L ||
+                s.httpMethod != DataSpec.HTTP_METHOD_GET || s.httpBody != null || s.customData != null ||
+                s.uri.path?.endsWith(".mkv", ignoreCase = true) != true) return false
+            val campos = s.httpRequestHeaders
+            val flags = DataSpec.FLAG_DONT_CACHE_IF_LENGTH_UNKNOWN or DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION
+            if (campos.isEmpty()) return s.flags == 0 || s.flags == flags
+            return s.flags == flags && campos.size == 1 &&
+                campos[IcyHeaders.REQUEST_HEADER_ENABLE_METADATA_NAME] == IcyHeaders.REQUEST_HEADER_ENABLE_METADATA_VALUE
+        }
+    }
+
     private fun total(http: HttpDataSource, s: DataSpec, disponivel: Long): Long {
         if (disponivel <= 0L || disponivel > Long.MAX_VALUE - s.position) return -1L
         val uri = http.uri ?: return -1L
@@ -47,6 +66,14 @@ internal class HttpPreparo(
             uri.port != s.uri.port) return -1L
         val campos = http.responseHeaders
         fun campo(nome: String) = campos.entries.firstOrNull { it.key.equals(nome, true) }?.value
+        // A leitura paralela recebe a mídia sem o pedido de metadados ICY.
+        // Não misturar representações nem reaproveitar metadados intercalados.
+        if (campos.any { (nome, valores) ->
+                nome.startsWith("icy-", true) || (nome.equals("Vary", true) &&
+                    valores.any { valor -> valor.split(',').any {
+                        it.trim() == "*" || it.trim().equals(IcyHeaders.REQUEST_HEADER_ENABLE_METADATA_NAME, true)
+                    } })
+            }) return -1L
         if (campo("Content-Length")?.singleOrNull()?.toLongOrNull() != disponivel ||
             campo("Transfer-Encoding") != null) return -1L
         val codificacao = campo("Content-Encoding")

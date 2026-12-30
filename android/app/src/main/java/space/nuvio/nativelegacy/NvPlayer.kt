@@ -592,6 +592,10 @@ object NvPlayer {
         var primeiraLeituraFicha = false
         var continuarFicha = false
 
+        // O reconhecimento de MKV pede quatro bytes. O restante do cabeçalho
+        // pode já ter vindo na mesma resposta, antes do salto para o índice.
+        private class InicioMkv(val dados: ByteArray, val fim: Int, val destino: DataSource.Factory)
+
         override fun createDataSource(): DataSource = object : DataSource {
             private var atual: DataSource? = null
             private var fabricaAberta: DataSource.Factory? = null
@@ -599,8 +603,10 @@ object NvPlayer {
             private var lidos = 0L
             private var disponivel = 0L
             private var ateFim = false
+            private var inicioMkv: InicioMkv? = null
             private val ouvintes = ArrayList<TransferListener>()
             override fun open(dataSpec: DataSpec): Long {
+                inicioMkv = null
                 spec = dataSpec; lidos = 0L; ateFim = false
                 return abrirFonte(dataSpec, fabrica).also { disponivel = it }
             }
@@ -615,12 +621,12 @@ object NvPlayer {
             // O OK pode chegar depois do GET e antes da primeira leitura.
             // Entregue essa leitura sem repetir a faixa. Só termine na origem
             // serial se a resposta inteira couber no pedido do próprio leitor.
-            private fun aproveitar(s: DataSpec, fonte: DataSource.Factory, length: Int): Boolean {
+            private fun aproveitar(s: DataSpec, fonte: DataSource.Factory, length: Int, mkv: Boolean): Boolean {
                 val rede = carga.redeDoPreparo
                 if (lidos != 0L || !primeiraLeituraFicha || !progressivo || fabricaAberta !is HttpPreparo ||
                     fonte !is ParaleloDataSource.Factory || rede <= 0L || rede != redeLivre ||
                     s.httpMethod != DataSpec.HTTP_METHOD_GET ||
-                    s.customData != null || s.httpRequestHeaders.isNotEmpty()) return false
+                    s.customData != null || s.httpBody != null || (!mkv && s.httpRequestHeaders.isNotEmpty())) return false
                 val resposta = atual as? HttpPreparo.Resposta ?: return false
                 // A continuação usará o destino resolvido. Não associe o
                 // tamanho da URL de entrada a outra URL na troca de leitor.
@@ -630,23 +636,62 @@ object NvPlayer {
                 ateFim = disponivel <= length
                 return true
             }
+            private fun lerInicioMkv(buffer: ByteArray, offset: Int, destino: DataSource.Factory): Int? {
+                // Uma só chamada ao HTTP. Não aguardar o preenchimento dos 4 KiB.
+                // O TransferListener já contou esses bytes. O contador lidos só
+                // avança com o que o extrator recebeu, inclusive em resposta curta.
+                val dados = ByteArray(4096)
+                val n = atual?.read(dados, 0, dados.size) ?: C.RESULT_END_OF_INPUT
+                carga.validarRede()
+                // Se a rede ou a fábrica mudou durante o read, reabrir no
+                // byte lógico zero. Nenhum byte chegou ao extrator ainda.
+                if (fabrica !== destino || carga.redeDoPreparo != redeLivre) return null
+                if (n <= 0) throw java.io.EOFException("resposta de preparo incompleta")
+                val entregar = minOf(n, 4)
+                dados.copyInto(buffer, offset, 0, entregar)
+                lidos = entregar.toLong()
+                if (n > 4 && dados[0] == 0x1a.toByte() && dados[1] == 0x45.toByte() &&
+                    dados[2] == 0xdf.toByte() && dados[3] == 0xa3.toByte()) {
+                    inicioMkv = InicioMkv(dados, n, destino)
+                }
+                return entregar
+            }
             override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
                 carga.esperarCapacidade()
                 if (length == 0) return 0
                 val s = spec
                 val fonte = fabrica
-                val trocar = !ateFim && s != null && fonte !== fabricaAberta && ParaleloDataSource.serve(s.uri) &&
+                val inicio = inicioMkv
+                if (inicio != null) {
+                    if (fonte === inicio.destino && carga.redeDoPreparo == redeLivre) {
+                        val de = lidos.toInt()
+                        val n = minOf(length, inicio.fim - de)
+                        inicio.dados.copyInto(buffer, offset, de, de + n)
+                        lidos += n
+                        if (lidos == inicio.fim.toLong()) inicioMkv = null
+                        return n
+                    }
+                    inicioMkv = null
+                }
+                val trocar = !ateFim && s != null && (fonte !== fabricaAberta || inicio != null) &&
+                    ParaleloDataSource.serve(s.uri) &&
                     (s.length == C.LENGTH_UNSET.toLong() || lidos < s.length)
-                val aproveitado = trocar && aproveitar(s, fonte, length)
+                val mkv = trocar && lidos == 0L && HttpPreparo.pedidoMkv(s, disponivel, length)
+                var aproveitado = trocar && aproveitar(s, fonte, length, mkv)
+                if (aproveitado && mkv) {
+                    lerInicioMkv(buffer, offset, fonte)?.let { return it }
+                    aproveitado = false
+                }
                 if (trocar && !aproveitado) {
                     // AIO/debrid resolution already happened during preparation.
                     // Continue at the redirected media URL, with the same headers.
                     val finalUri = atual?.uri ?: s.uri
-                    val antecipar = continuarFicha && progressivo && fonte is ParaleloDataSource.Factory &&
+                    val destino = fabrica
+                    val antecipar = continuarFicha && progressivo && destino is ParaleloDataSource.Factory &&
                         carga.redeDoPreparo == redeLivre
                     val restante = ParaleloDataSource.continuarPreparo(s, finalUri, lidos, antecipar)
                     atual?.close()
-                    abrirFonte(restante, fonte)
+                    abrirFonte(restante, destino)
                 }
                 val n = atual?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
                 if (n == C.RESULT_END_OF_INPUT && (ateFim || aproveitado) && lidos < disponivel)
@@ -657,6 +702,7 @@ object NvPlayer {
             override fun getUri(): Uri? = atual?.uri
             override fun getResponseHeaders(): Map<String, List<String>> = atual?.responseHeaders ?: emptyMap()
             override fun close() {
+                inicioMkv = null
                 try { atual?.close() } finally { atual = null; spec = null; fabricaAberta = null }
             }
             override fun addTransferListener(transferListener: TransferListener) {
