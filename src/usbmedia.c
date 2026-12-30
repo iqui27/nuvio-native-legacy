@@ -7,6 +7,7 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -421,6 +422,7 @@ static void varrerDir(UsbMediaScan *s, const char *path, int profundidade) {
     return;
   }
   s->idx->diretorios++;
+  errno = 0;
   while ((e = readdir(d)) != NULL) {
     char filho[USBMEDIA_CAMINHO];
     struct stat st;
@@ -461,7 +463,11 @@ static void varrerDir(UsbMediaScan *s, const char *path, int profundidade) {
       if (e->d_name[0] != '.' && usbmedia_video_ext(e->d_name)) adicionarItem(s->idx, filho, path, &st);
       else s->idx->ignorados++;
     } else s->idx->ignorados++;
+    errno = 0;
   }
+  // readdir devolve NULL tanto no fim quanto no erro — o errno os distingue.
+  // Pendrive arrancado no meio da varredura e parcial, nao "pasta vazia".
+  if (errno) truncar(s->idx, USBMEDIA_TRUNC_LEITURA);
   closedir(d);
 }
 

@@ -371,8 +371,11 @@ static void *lgVideosLer(void *u) {
 static void lgVideosIniciar(void) {
   const char *raiz = getenv("NUVIO_USB_MEDIA");
   pthread_t t;
-  if (!raiz || !*raiz || perfil_infantil_ativo() || atomic_load(&lgVideos.lendo)) return;
+  if (!raiz || !*raiz || perfil_infantil_ativo()) return;
   lgVideos.aberta = 1;
+  // Voltar fecha a previa sem cancelar o fio: o OK seguinte so a reabre,
+  // porque reler no meio derrubaria a varredura em curso.
+  if (atomic_load(&lgVideos.lendo)) return;
   lgVideos.ok = 0;
   lgVideos.n = lgVideos.parcial = 0;
   if (raiz[0] != '/' || !raiz[1] || strlen(raiz) >= sizeof lgVideos.raiz) return;
