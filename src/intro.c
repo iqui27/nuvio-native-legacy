@@ -190,6 +190,7 @@ typedef struct {
   long mal;
   int episodio;
   IdentidadeAni porTipo[INTRO_CREDITOS+1];
+  double durBusca;
 } CacheAni;
 static CacheAni redeAni; // junto de rede[], sob trava
 
@@ -684,6 +685,7 @@ static int pedirAniskipIds(const Pedido *p,long mal,int ep,IntroTrecho *v,int ma
   if(st>=200&&st<=299&&j){
     cache->mal=mal;
     cache->episodio=ep;
+    cache->durBusca=p->dur>1.0?p->dur:0.0;
     n=extrairAniskip(j,p->dur,v,max,cache);
   }
   else if(st!=404&&st!=204)*falha=1;
@@ -745,6 +747,7 @@ static void guardarRede(const IntroTrecho *v,int n,const CacheAni *ani){
     if(!v[i].ani||v[i].tipo<INTRO_ABERTURA||v[i].tipo>INTRO_CREDITOS)continue;
     redeAni.mal=ani->mal;
     redeAni.episodio=ani->episodio;
+    redeAni.durBusca=ani->durBusca;
     redeAni.porTipo[v[i].tipo]=ani->porTipo[v[i].tipo];
   }
 }
@@ -1256,6 +1259,7 @@ static int copiarAlvoAni(int i, IntroAlvoAni *saida){
   saida->tipo=tipo;
   saida->mal=redeAni.mal;
   saida->episodio=redeAni.episodio;
+  saida->durBusca=redeAni.durBusca;
   saida->inicio=trechos[i].inicio;
   saida->fim=trechos[i].fim;
   memcpy(saida->skipId,alvo->skipId,sizeof alvo->skipId);
@@ -2023,6 +2027,7 @@ static int ivqSubtipoValido(const char *s) {
 }
 static int ivqAlvoValido(const IntroAlvoAni *a) {
   if (!a || !ivqUuidValido(a->skipId) || !ivqSubtipoValido(a->subtipo)) return 0;
+  if (!isfinite(a->durBusca) || a->durBusca < 0.0) return 0;
   if (a->tipo < INTRO_ABERTURA || a->tipo > INTRO_CREDITOS || a->mal <= 0 || a->episodio < 1) return 0;
   if (!isfinite(a->inicio) || !isfinite(a->fim) || !isfinite(a->fimPulo) || a->inicio < 0.0) return 0;
   if (a->fim != 0.0 && a->fim <= a->inicio) return 0;
@@ -2042,11 +2047,11 @@ static int ivqGravar(void) { // COM ivqTrava
   for (int i = 0; i < nIvq; i++) {
     const IVQEntrada *q = &ivq[i];
     int k = snprintf(buf + usado, cap - usado,
-      "{\"skipId\":\"%s\",\"subtipo\":\"%s\",\"mal\":%ld,\"episodio\":%d,\"tipo\":%d,\"ini\":%d,\"fim\":%d,\"fimPulo\":%d,\"fimArquivo\":%d,\"perfil\":%d,\"voto\":%d,\"feito\":%d,\"tent\":%u,\"criado\":%lld,\"proxima\":%lld}\n",
+      "{\"skipId\":\"%s\",\"subtipo\":\"%s\",\"mal\":%ld,\"episodio\":%d,\"tipo\":%d,\"ini\":%d,\"fim\":%d,\"fimPulo\":%d,\"fimArquivo\":%d,\"durBusca\":%.0f,\"perfil\":%d,\"voto\":%d,\"feito\":%d,\"tent\":%u,\"criado\":%lld,\"proxima\":%lld}\n",
       q->alvo.skipId, q->alvo.subtipo, q->alvo.mal, q->alvo.episodio, q->alvo.tipo,
       (int)(q->alvo.inicio * 1000.0), (int)(q->alvo.fim * 1000.0),
       (int)(q->alvo.fimPulo * 1000.0), q->alvo.fimArquivo,
-      q->perfil, q->voto, q->feito || q->emPost, q->tentativas,
+      q->alvo.durBusca, q->perfil, q->voto, q->feito || q->emPost, q->tentativas,
       (long long)q->criado, (long long)q->proxima);
     if (k <= 0 || (size_t)k >= cap - usado) { free(buf); return 0; }
     usado += (size_t)k;
@@ -2067,6 +2072,7 @@ static int ivqLinha(char *linha, IVQEntrada *q) {
   q->alvo.fim = js_num(linha, fim, "fim", -1) / 1000.0;
   q->alvo.fimPulo = js_num(linha, fim, "fimPulo", 0) / 1000.0;
   q->alvo.fimArquivo = js_int(linha, fim, "fimArquivo", 0);
+  q->alvo.durBusca = js_num(linha, fim, "durBusca", 0);
   q->perfil = js_int(linha, fim, "perfil", 0);
   q->voto = js_int(linha, fim, "voto", 0);
   q->feito = js_int(linha, fim, "feito", -1);
@@ -2169,7 +2175,7 @@ static int ivqResultados(const char *j, const IntroAlvoAni *alvo) {
 static int ivqSondaAniskip(const IVQEntrada *q) {
   char url[320], *j = NULL;
   int st = 0, resultado = 0;
-  intro_montar_url_aniskip(url, sizeof url, q->alvo.mal, q->alvo.episodio, 0.0);
+  intro_montar_url_aniskip(url, sizeof url, q->alvo.mal, q->alvo.episodio, q->alvo.durBusca);
   if (buscar(url, &j, &st)) {
     if (st == 204 || st == 404) resultado = -1;
     else if (st == 200 && j) resultado = ivqResultados(j, &q->alvo);

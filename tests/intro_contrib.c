@@ -204,6 +204,9 @@ static int buscaVotoFalsa(const char *url, char **corpo, int *status) {
   *status = st;
   if (st >= 200 && st <= 299) {
     char corpoTmp[600];
+    // Sem o filtro do arquivo, vence outro corte, mais votado e >20 s maior.
+    if (!strcmp(skip, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") && !strstr(url, "episodeLength=1433"))
+      strcpy(skip, "99999999-9999-9999-9999-999999999999");
     if (skip[0])
       snprintf(corpoTmp, sizeof corpoTmp,
         "{\"statusCode\":200,\"message\":\"ok\",\"found\":true,\"results\":[{\"interval\":{\"startTime\":10.0,\"endTime\":90.0},\"skipType\":\"op\",\"skipId\":\"%s\",\"episodeLength\":1440.0}]}",
@@ -539,7 +542,16 @@ int main(void) {
 
     // Persistencia, dedupe, espera offline sem POST e sucesso unico.
     votoFilaZerar();
-    votoAlvoTeste(&a, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    Pedido pedido = {.dur = 1432.6, .g = geracao};
+    IntroTrecho trecho[1];
+    CacheAni cache = {0};
+    int falha;
+    votoConfigGet("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", 1, 200);
+    assert(pedirAniskipIds(&pedido, 5114, 1, trecho, 1, &falha, &cache) == 1);
+    publicarRede(&pedido, trecho, 1, trecho, 0, &cache);
+    assert(intro_capturar_aniskip(INTRO_ABERTURA, &a));
+    assert(!strcmp(a.skipId, "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"));
+    int getsBusca = votoGetsN();
     votoConfigGet(a.skipId, 0, 200);
     pthread_mutex_lock(&postsTrava);
     nPosts = 0; nStatusSeq = 0; postTransporte = 1;
@@ -554,14 +566,17 @@ int main(void) {
            !strcmp(ivq[0].alvo.skipId, a.skipId) && ivq[0].alvo.mal == 5114);
     pthread_mutex_unlock(&ivqTrava);
     votoFilaSoltar();
-    esperar(votoGetsN, 1, 500);
-    assert(votoGetsN() >= 1);
+    esperar(votoGetsN, getsBusca + 1, 500);
+    assert(votoGetsN() > getsBusca);
     assert(postsN() == 0 && votosN() == 1 && votosFeitosN() == 0);
     votoConfigGet(a.skipId, 1, 200);
     esperar(votoReagendado, 1, 100);
     assert(votoReagendado());
     votoForcarAgora();
     esperar(votosFeitosN, 1, 500);
+    pthread_mutex_lock(&getTrava);
+    assert(strstr(votoGetUrl, "episodeLength=1433"));
+    pthread_mutex_unlock(&getTrava);
     assert(votosFeitosN() == 1);
     esperar(votoWorkerParado, 1, 500);
     assert(postsN() == 1);
