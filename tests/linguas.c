@@ -170,6 +170,10 @@ int main(void) {
   ok("letreiro: Signs & Songs", ling_letreiro("Signs & Songs", 0));
   ok("letreiro: English [Forced]", ling_letreiro("English [Forced]", 0));
   ok("letreiro: songs", ling_letreiro("songs", 0));
+  ok("embutida ForcedSubs", ling_tipo_legenda("English ForcedSubs", 0, 0) == LING_LEG_FORCADA);
+  ok("embutida ForcedNarrative", ling_tipo_legenda("ForcedNarrative", 0, 0) == LING_LEG_FORCADA);
+  ok("embutida SignsSongs", ling_tipo_legenda("SignsSongs", 0, 0) == LING_LEG_LETREIROS);
+  ok("embutida completa com placas", !ling_letreiro("Full + SignsSongs", 0));
   ok("letreiro: Português (Forçada)", ling_letreiro("Portugu\xc3\xaas (For\xc3\xa7" "ada)", 0));
   ok("letreiro: flag do arquivo", ling_letreiro("", 1));
   ok("letreiro: Full nao", !ling_letreiro("Full + Songs", 0));
