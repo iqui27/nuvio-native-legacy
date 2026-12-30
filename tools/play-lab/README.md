@@ -28,6 +28,8 @@ O [laboratório do TPK nativo](tizen-tpk/README.md) descreve a captura de vídeo
 
 A [comparação com a integração de 2.1](../../docs/pesquisa/play-21-aparelhos/tizen-integracao/README.md) inclui 32 cliques com dois provedores e 12 gestos com a correção ativa. As janelas de captura e os intervalos alinhados dos relógios podem ser conferidos sem o emulador.
 
+Os [controles com uma fonte e na configuração padrão](../../docs/pesquisa/play-21-aparelhos/tizen-padrao/README.md) acrescentam 32 tentativas com as mesmas revisões. Em D, houve sete pares completos e uma falha de abertura. O cálculo de prazo conserva os oito cliques de cada versão.
+
 ## MP4 e retomada
 
 ```sh

@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 16)
+        self.assertEqual(dom.tags["details"], 19)
         self.assertEqual(dom.tags["label"], 5)
         for n in range(5):
             chave = f"tcl-{n}"
@@ -256,6 +256,27 @@ class Painel(TestCase):
         self.assertEqual(Counter(r["resultado"] for r in painel.ler("tcl-sintel.csv")),
                          {"4k": 6, "queda_1080p": 6, "sem_comparacao": 1})
 
+    def test_volta_com_e_sem_espera(self):
+        dados = painel.ler("tcl-aberturas.csv")
+        html = painel.tcl_antes_do_ok(dados)
+        self.assertEqual(painel.tcl_antes_do_ok([]), "")
+        self.assertIn("G</th><td>12/12</td><td>+5231 ms</td><td>−2498 ms</td><td>+2612 ms</td><td>11/12", html)
+        self.assertIn("A</th><td>9/11</td><td>+5124 ms</td><td>−3067 ms</td><td>+2091 ms</td><td>9/9", html)
+        self.assertEqual(html.count("<td>QW</td>"), 11)
+        self.assertEqual(html.count("<td>WQ</td>"), 10)
+        self.assertNotIn("PAW26", html)
+        self.assertNotIn("PAW31", html)
+        campos = {r["ensaio"]: r for r in dados}
+        q, w = campos["PGQ11"], campos["PGW11"]
+        dupla = [q, w]
+        self.assertEqual(painel.tcl_antes_do_ok(dupla), painel.tcl_antes_do_ok([w, q]))
+        self.assertEqual(painel.tcl_pares_espera([q, dict(w, espera_ms="")], "G"), (1, []))
+        self.assertEqual(painel.tcl_pares_espera([q, dict(w, lote="9")], "G"), (2, []))
+        with self.assertRaises(ValueError):
+            painel.tcl_pares_espera(dupla + [q], "G")
+        with self.assertRaises(ValueError):
+            painel.tcl_pares_espera([q, dict(w, ensaio="PGW12")], "G")
+
     def test_reserva_tcl(self):
         dados = painel.ler("tcl-aberturas.csv")
         grupo = [r for r in dados if r["serie"] == painel.TCL["G"]]
@@ -343,6 +364,32 @@ class Painel(TestCase):
         parcial = painel.tizen_pares([dict(dados[0], movimento_ok="0")] + dados[1:])
         self.assertEqual(parcial.count('title="Válidas sobre registradas">7/8'), 2)
         self.assertIn("Prioridade pronta · I</th><td>7/7", parcial)
+
+    def test_tizen_padrao_e_fonte_unica(self):
+        dados = painel.ler("tizen-padrao/tizen-controles.csv")
+        self.assertEqual(Counter((r["scenario"], r["arm"], r["sequence"]) for r in dados),
+                         {(c, a, s): 4 for c in "SD" for a in "RI" for s in ("RI", "IR")})
+        self.assertEqual([r["id"] for r in dados if not painel.tizen_controle_ok(r)], ["ID04"])
+        html = painel.tizen_controles(dados)
+        for linha in ("Configuração padrão · R</th><td>8/8</td><td>5/8",
+                      "Configuração padrão · I</th><td>7/8</td><td>0/8",
+                      "Uma fonte 4K · R</th><td>8/8</td><td>0/8",
+                      "Uma fonte 4K · I</th><td>8/8</td><td>2/8",
+                      "ID04</th><td>RI</td><td>Sem imagem", "+679 ms", "−341 ms"):
+            self.assertIn(linha, html)
+        self.assertEqual(painel.tizen_controles([]), "")
+        for campo, erro in (("scenario", "Z"), ("faixa_pixels", "0"), ("servida", "2"),
+                            ("contador_pixels", ""), ("largura", "1920"), ("pc_max_ms", "1"),
+                            ("pc_imagem_ms", "nan"), ("recuperacao", "0"), ("principal", "0")):
+            self.assertFalse(painel.tizen_controle_ok(dict(dados[0], **{campo: erro})), campo)
+        with self.assertRaises(ValueError):
+            painel.tizen_controles(dados + [dados[0]])
+        with self.assertRaises(ValueError):
+            painel.tizen_controles([dict(dados[0], sequence="IR")] + dados[1:])
+        self.assertEqual(painel.tizen_prazo([{"a": "1900", "b": "2000"}, {"a": "2000", "b": "2001"},
+                                             {"a": "2001", "b": "2050"}], "a", "b"), (1, 1))
+        with self.assertRaises(ValueError):
+            painel.tizen_prazo([{"a": "1950", "b": "0"}], "a", "b")
 
     def test_tizen_gesto_aplicado(self):
         dados = painel.ler("tizen-integracao/gesto-aplicado/tizen-gesto-ok.csv")

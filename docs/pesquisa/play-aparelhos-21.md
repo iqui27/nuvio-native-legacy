@@ -6,7 +6,7 @@
 
 ## Decisão de produto
 
-**Manter os reparos em validação e segurar a distribuição ampla.** A antecipação funcionou muito bem no cenário em que um provedor lento já não podia mudar a escolha. A primeira cena visível na TCL continua perto de quatro segundos ao abrir a ficha e dar Play. A LG mostrou uma melhora promissora, mas voltou a esperar em quatro das seis aberturas de cada versão. Com a fonte preferida pronta e recuperação ativa, o emulador Tizen mostrou a imagem em até dois segundos em cinco de oito cliques na integração e em nenhum na referência. Se a preferência chegou tarde, ambas esperaram. O teste de internet mostrou risco de trocar 4K por 1080p.
+**Manter os reparos em validação e segurar a distribuição ampla.** A antecipação funcionou muito bem no cenário em que um provedor lento já não podia mudar a escolha. A primeira cena visível na TCL continua perto de quatro segundos ao abrir a ficha e dar Play. A LG mostrou uma melhora promissora, mas voltou a esperar em quatro das seis aberturas de cada versão. Com a fonte preferida pronta e recuperação ativa, o emulador Tizen mostrou a imagem em até dois segundos em cinco de oito cliques na integração e em nenhum na referência. Com a configuração padrão, o resultado se inverteu em outra rodada. A referência atingiu a marca em cinco de oito tentativas e a integração em nenhuma, com uma falha de abertura. Se a preferência chegou tarde, ambas esperaram. O teste de internet mostrou risco de trocar 4K por 1080p.
 
 O dado mais útil para priorizar o próximo passo é **quando** o app chegou a dois segundos na TCL. Isso só ocorreu após a permanência mais longa na ficha, nos dois grupos finais. Aproveitar o tempo natural de leitura da sinopse ajuda quem lê. A pessoa que já sabe o que quer assistir ainda espera quase quatro segundos. A meta continua sendo atender aos dois gestos.
 
@@ -20,6 +20,8 @@ A principal meta é o percentual de cliques com a cena certa em até dois segund
 | LG C9, Continuar, crédito legível em 4K | 16,23–17,47 s | 10,66–12,10 s | Seis tentativas por grupo, B antes de A, mesma apresentação declarada. |
 | Tizen 10, preferência pronta e recuperação ativa | 5,371 s | 1,927 s | I chegou antes nos oito pares contra R. Cinco de oito cliques em até 2 s. |
 | Tizen 10, preferência tardia | 5,336 s | 5,463 s | Nenhum clique em até 2 s. A diferença pareada de +100 ms ficou dentro da incerteza de captura. |
+| Tizen 10, configuração padrão | 1,928 s | 2,519 s | Sete pares com imagem. I levou mais 679 ms na mediana pareada. Um OK abriu Fontes. |
+| Tizen 10, uma fonte | 2,709 s | 2,913 s | Oito pares. O sinal mudou com a ordem e com a retirada do primeiro bloco. |
 
 As referências não designam o mesmo binário em todos os aparelhos. Os títulos, relógios e marcos de imagem também são distintos. Uma média única esconderia as diferenças. O maior ganho é específico de um cenário controlado. Não houve comparação simultânea com aplicativos concorrentes nem medição óptica com câmera externa.
 
@@ -55,6 +57,19 @@ Agrupando as 30 aberturas de G pela **mídia disponível no OK**, a diferença �
 | Adotado, 5,760 s de reserva | 7,668 s | 1,005 s | 33 ms | 10/10 |
 
 Todas as reservas positivas ocorreram na permanência longa. As onze adoções sem reserva incluem dez voltas rápidas e uma permanência longa. O resultado não demonstra que adotar trabalho em curso prejudica a abertura. Ele mostra que contar adoções como partidas rápidas superestima o benefício.
+
+### O custo de esperar antes de apertar Play
+
+O painel compara **duas voltas consecutivas à mesma ficha**. Q confirma logo após voltar. W acrescenta cinco segundos. Cada par usa a mesma versão, o mesmo lote e o mesmo número de repetição. Para G, seis pares começaram em Q e seis em W. Para A, foram cinco em Q e quatro em W entre os pares válidos. A ordem vem das [linhas observadas](play-21-aparelhos/tcl-aberturas.csv), inclusive nas rodadas que retomaram a numeração anterior.
+
+| Versão | Pares completos e válidos / iniciados | Tempo adicional até o OK | Mudança do OK à sequência | Mudança estimada de Voltar à sequência | Sequência mais tarde | De Voltar a pronto, no log |
+|---|---:|---:|---:|---:|---:|---:|
+| A final | 9/11 | +5.124 ms | −3.067 ms | +2.091 ms | 9/9 | +1.572 ms |
+| G | 12/12 | +5.231 ms | −2.498 ms | +2.612 ms | 11/12 | +2.272 ms |
+
+O número positivo indica mais espera em W. Para cada tentativa, somamos o tempo de Voltar até o registro do OK ao tempo do evento de OK até quatro apresentações seguidas. A última medida marca o início da sequência. Em seguida subtraímos Q de W no mesmo par e calculamos a mediana. Por isso as medianas das etapas não precisam somar o total. O [relógio do registro de OK](../../tools/play-qoe/README.md#android-tv-físico) e o do evento podem divergir. O único par G na direção oposta diferiu apenas 31 ms. Na última coluna, Voltar e o estado pronto do Media3 vêm do mesmo relógio. A direção da mediana se conserva. Prontidão, sequência e cena reconhecível são medidas diferentes.
+
+PAW26 teve tecla ambígua e PAW31 não chegou à imagem. Os dois permanecem na contagem de pares iniciados em A. Não emparelhamos uma tentativa de outro lote para preencher a lacuna. O ensaio é exploratório. Na versão G, a estimativa de aumento ficou em 2.612 ms quando Q veio antes e 2.602 ms quando W veio antes. A recomendação é deixar **Assistir** disponível de imediato e antecipar o trabalho que for seguro durante a leitura natural da ficha. Uma espera artificial deslocaria o custo para antes do clique.
 
 ### O que entrou e o que ficou fora
 
@@ -157,6 +172,21 @@ Cada [par](play-21-aparelhos/tizen-integracao/tizen-pares-contrastes.csv) compar
 |---|---:|---:|---:|---:|
 | E | −3.584 ms | +107 ms | +185 ms | −3.292 ms |
 | L | +52 ms | −86 ms | +176 ms | +141 ms |
+
+### Configuração padrão e uma única fonte
+
+As mesmas revisões R e I receberam [mais 32 cliques](play-21-aparelhos/tizen-padrao/README.md). O emulador exibiu movimento em 31 e recebeu o mesmo vídeo AVC 3840 × 2160 a 24 fps, com AAC estéreo silencioso. A saída do emulador era 1920 × 1080. A mediana de tempo inclui somente pares completos. A contagem até 2 s inclui todas as tentativas de cada lado e exige que a captura termine dentro do prazo.
+
+| Situação | Imagem em R e I | Até 2 s em R e I | Diferença pareada de I menos R | I antes, depois ou sobreposta |
+|---|---|---|---|---|
+| D · dois provedores, recuperação desligada de fábrica | 8/8 e 7/8 | 5/8 e 0/8 | +679 ms, faixa de captura de +570 a +789 ms | 2, 5 e 0 |
+| S · um provedor, recuperação ativa | 8/8 e 8/8 | 0/8 e 2/8 | −341 ms, faixa de captura de −450 a −231 ms | 4, 3 e 1 |
+
+Em D, todos os 15 pedidos de Play usaram a primeira origem. A segunda foi publicada de 2,934 a 4,058 s após a escolha. A mediana pareada do pedido até a escolha subiu 61 ms e a do preparo subiu 276 ms. O resultado por ordem variou de −437 ms com R primeiro a +1.388 ms com I primeiro. Sem o primeiro bloco, a diferença geral seria +1.007 ms. A diferença merece investigação mesmo com a recuperação desligada, mas estes dados não isolam uma causa fixa.
+
+Em `ID04`, um OK de 85,539 ms no injetor abriu Fontes. As 563 capturas em cerca de 48 s não mostraram vídeo. Não houve registro de pedido de Play. Essa falha conta no denominador e não recebe duração fictícia. Faltam marcas na entrada do aplicativo para determinar se o erro foi no gesto.
+
+Em S, o preparo caiu 445 ms na comparação pareada, mas subiu 12 ms se retirado o primeiro bloco. O tempo de clique até a imagem também mudou de sinal, com −976 ms ao iniciar por R, +136 ms ao iniciar por I e +84 ms no conjunto sem o primeiro bloco. A mediana das diferenças pode ter sinal diferente da subtração das medianas. O recorte principal mantém todos os blocos. Os relógios do PC e do aplicativo não foram alinhados nesta série. As durações internas não permitem estimar o trecho entre o fim do preparo e a imagem.
 
 ### Botão Assistir com a correção aplicada
 
