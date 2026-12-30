@@ -13,30 +13,35 @@
                overflow: hidden; background: transparent; }
   /* PAINEL DE DIAGNOSTICO NA TELA. Mesmo motivo do Tizen: na TV nao ha
      DevTools a mao. */
-  #diag { position: absolute; left: 2%; top: 2%; right: 2%; z-index: 5;
-          font: 18px/1.45 monospace; color: #b8f5c0; white-space: pre-wrap;
-          background: rgba(0,0,0,.82); padding: 14px 18px; border-radius: 8px;
-          max-height: 92%; overflow: hidden; }
-  #diag .e { color: #ff8b7a; }
-  /* ABERTURA, no lugar do painel tecnico. Mesmo raciocinio do Tizen. */
+  :root { --nv-bg: #09060d; --nv-glass-fg: #f3f2ef; --nv-glass-modal: rgba(14,15,18,.86);
+          --nv-glass-solid: #15161a; --nv-stroke-soft: rgba(255,255,255,.14);
+          --nv-amber: #e8a84b; --nv-sp-tv-safe: 48px; --nv-r-panel: 28px; }
+  #diag { position: absolute; left: var(--nv-sp-tv-safe); top: var(--nv-sp-tv-safe); right: var(--nv-sp-tv-safe);
+          z-index: 5; font: 18px/1.45 monospace; color: var(--nv-glass-fg);
+          white-space: pre-wrap; overflow-wrap: break-word;
+          background: var(--nv-glass-modal); padding: 24px; border-radius: var(--nv-r-panel);
+          max-height: calc(100% - 2 * var(--nv-sp-tv-safe)); box-sizing: border-box; overflow: auto; }
+  #diag .e { color: var(--nv-amber); }
+  @media (prefers-reduced-transparency: reduce) { #diag { background: var(--nv-glass-solid); } }
   #abertura { position: absolute; top: 0; left: 0; right: 0; bottom: 0;
-              z-index: 4; background: #050718;
+              z-index: 4; background: var(--nv-bg); color: var(--nv-glass-fg);
+              padding: var(--nv-sp-tv-safe); font: 700 40px Inter, sans-serif;
               display: flex; flex-direction: column;
               align-items: center; justify-content: center; }
-  #abertura img { width: 512px; max-width: 42%; height: auto;
-                  mix-blend-mode: lighten;
-                  animation: nvPulso 1.8s ease-in-out infinite; }
-  #abertura .barra { margin-top: 40px; width: 320px; height: 4px;
-                     border-radius: 2px; background: rgba(255,255,255,.14);
+  #abertura img { width: 480px; max-width: 60%; height: auto; text-align: center; }
+  #abertura .barra { margin-top: 40px; width: 320px; max-width: 50%; height: 4px;
+                     border-radius: 2px; background: var(--nv-stroke-soft);
                      overflow: hidden; }
   #abertura .barra i { display: block; height: 100%; width: 30%;
-                       border-radius: 2px; background: rgba(255,255,255,.75);
+                       border-radius: 2px; background: var(--nv-glass-fg);
                        animation: nvCorre 1.4s ease-in-out infinite; }
   #abertura .barra.medida i { animation: none; transform: none;
-                              transition: width .25s linear; }
-  @keyframes nvPulso { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
+                              transition: width .18s linear; }
   @keyframes nvCorre { 0% { transform: translateX(-110%); }
-                       100% { transform: translateX(440%); } }
+                       100% { transform: translateX(340%); } }
+  @media (prefers-reduced-motion: reduce) {
+    #abertura .barra i, #abertura .barra.medida i { animation: none; transition: none; }
+  }
   /* Canvas com scale-to-fit, igual ao Tizen. */
   #canvas { position: absolute; top: 50%; left: 50%;
             transform: translate(-50%, -50%);
@@ -48,7 +53,7 @@
 </head>
 <body>
 <!-- A ABERTURA fica ANTES do painel de diagnostico no DOM. -->
-<div id="abertura"><img src="../../icone-400.png" alt="Nuvio"><div class="barra"><i></i></div></div>
+<div id="abertura"><img src="marca.png" alt="Nuvio"><div class="barra"><i></i></div></div>
 <!-- NASCE ESCONDIDO. Ver o cao de guarda no fim do arranque. -->
 <div id="diag" hidden>Nuvio: iniciando…</div>
 <canvas id="canvas" width="1920" height="1080" tabindex="0"
@@ -70,13 +75,20 @@
     var Module = { noInitialRun: true };
     // Se tivemos localStorage, loga a queda para poder acompanhar.
     var pastaAtual = location.pathname;
-    var novaPasta = pastaAtual.replace(/\/mt\//, '/st/');
-    try { localStorage.setItem('nv-modo-st', novaPasta + location.search); } catch (e) {}
-    console.log('[vidaa] MT impossivel, redirecionando para ST');
-    location.replace(novaPasta + location.search);
+    var novaPasta = pastaAtual.replace(/\/mt\/(index\.html)?$/, '/st/$1');
+    if (novaPasta !== pastaAtual) {
+      var destino = novaPasta + location.search + (location.hash || '');
+      try { localStorage.setItem('nv-modo-st', destino); } catch (e) {}
+      console.log('[vidaa] MT impossivel, redirecionando para ST');
+      location.replace(destino);
+    } else {
+      document.getElementById("diag").hidden = false;
+      document.getElementById("diag").textContent = "VIDAA: /mt/ → /st/ ?";
+    }
   }
 
   // DIAGNOSTICO DE ARRANQUE
+  if (!nvRedirecionandoSt) {
   (function () {
     var COLETOR = "@NUVIO_LOG_URL@";
     var fila = [];
@@ -169,7 +181,15 @@
       });
     }
     function pintar() {
-      if (painel && !painel.hidden) painel.innerHTML = linhas.join("\n");
+      if (!painel || painel.hidden) return;
+      painel.textContent = "";
+      linhas.forEach(function (linha) {
+        var span = document.createElement("span");
+        if (linha.erro) span.className = "e";
+        span.textContent = linha.texto + "\n";
+        painel.appendChild(span);
+      });
+      painel.scrollTop = painel.scrollHeight;
     }
     window.__nvPintar = pintar;
     var t0 = Date.now();
@@ -181,7 +201,7 @@
       if (nvLinhas.length > 200) nvLinhas.splice(0, nvLinhas.length - 200);
       nvLogPartes.push(txt); nvLogTam += txt.length + 1; nvLogSujo = true;
       if (nvLogTam > NV_LOG_MAX * 2) { var j = nvLogPartes.join('\n').slice(-NV_LOG_MAX); nvLogPartes = [j]; nvLogTam = j.length; }
-      linhas.push(erro ? '<span class="e">' + txt + "</span>" : txt);
+      linhas.push({ texto: txt, erro: erro });
       if (linhas.length > 34) linhas = linhas.slice(-34);
       pintar();
     }
@@ -247,6 +267,8 @@
         var a = gl.getContextAttributes && gl.getContextAttributes();
         d("WebGL/alpha", a ? a.alpha : "?");
         d("WebGL/npot", !!gl.getExtension("OES_texture_npot"));
+        var liberar = gl.getExtension("WEBGL_lose_context");
+        if (liberar) liberar.loseContext();
       }
     } catch (e) { console.log("[NV-DIAG] falhou: " + e); }
 
@@ -273,7 +295,43 @@
     }, 25000);
   })();
 
-  Module = nvRedirecionandoSt ? Module : {};
+  Module = {};
+  var partesWasm = "@NV_WASM_FILES@".split(",");
+  if (partesWasm.length > 1) {
+    Module.instantiateWasm = function (imports, pronto) {
+      async function carregar(nome) {
+        var resposta = await fetch(nome, { credentials: "same-origin" });
+        if (!resposta.ok) throw new Error(nome + " HTTP " + resposta.status);
+        return resposta;
+      }
+      async function instanciar() {
+        if (WebAssembly.instantiateStreaming && typeof ReadableStream !== "undefined" && "body" in Response.prototype) {
+          var indiceParte = 0, leitor;
+          var fluxo = new ReadableStream({
+            pull: async function (controle) {
+              while (leitor || indiceParte < partesWasm.length) {
+                if (!leitor) leitor = (await carregar(partesWasm[indiceParte++])).body.getReader();
+                var trecho = await leitor.read();
+                if (!trecho.done) return controle.enqueue(trecho.value);
+                leitor = null;
+              }
+              controle.close();
+            },
+            cancel: function () { if (leitor) return leitor.cancel(); }
+          });
+          return WebAssembly.instantiateStreaming(new Response(fluxo, {
+            headers: { "Content-Type": "application/wasm" }
+          }), imports);
+        }
+        var partes = [];
+        for (var indice = 0; indice < partesWasm.length; indice++)
+          partes.push(await (await carregar(partesWasm[indice])).blob());
+        return WebAssembly.instantiate(await new Response(new Blob(partes)).arrayBuffer(), imports);
+      }
+      instanciar().then(function (resultado) { pronto(resultado.instance, resultado.module); });
+      return {};
+    };
+  }
   Module.arguments = ["/app/art"];
   Module.canvas = (function () { return document.getElementById("canvas"); })();
   Module.setStatus = function (t) {
@@ -305,7 +363,7 @@
   Module.printErr = function (t) { console.warn(t); if (window.__nvDiag) window.__nvDiag(t, 1); };
 
   // MEDIDOR DE WORKERS, mesmo motivo do Tizen: evitar paralise do fio principal
-  setInterval(function () {
+  if (NV_MODO === 'mt') setInterval(function () {
     try {
       var PT = Module.PThread;
       if (!PT || !PT.unusedWorkers) return;
@@ -335,6 +393,7 @@
     40:   null,  // ArrowDown passa direto
     415:  { key: "Pause", code: "Pause", keyCode: 19 },  // MediaPlay
     19:   { key: "Pause", code: "Pause", keyCode: 19 },  // MediaPause
+    179:  { key: "Pause", code: "Pause", keyCode: 19 },
     10252: { key: "Pause", code: "Pause", keyCode: 19 },  // MediaPlayPause
     413:  { key: "Escape", code: "Escape", keyCode: 27 }, // MediaStop
     417:  { key: "ArrowRight", code: "ArrowRight", keyCode: 39 }, // MediaFastForward
@@ -352,19 +411,11 @@
   
   var desconhecidosJaLogados = {};
   
-  window.addEventListener("keydown", function (ev) {
+  function teclaVidaa(ev) {
     if (!ev.isTrusted) return;
     var mapa = VIDAA_TECLAS[ev.keyCode];
-    var entra = null;
-    
-    // Se nao esta no mapa de VIDAA, pode ser uma seta ou enter que passa direto
-    if (mapa === undefined && (ev.keyCode === 13 || (ev.keyCode >= 37 && ev.keyCode <= 40))) {
-      return;  // deixa passar
-    }
-    
-    // Se nao esta no mapa e nao e arrow/enter, log (uma vez por keyCode por sessao)
     if (mapa === undefined) {
-      if (!desconhecidosJaLogados[ev.keyCode]) {
+      if (ev.type === "keydown" && !desconhecidosJaLogados[ev.keyCode]) {
         desconhecidosJaLogados[ev.keyCode] = 1;
         console.log("[tecla] desconhecida keyCode=" + ev.keyCode + " key=" + ev.key + " code=" + ev.code);
         if (window.__nvDiag) {
@@ -374,20 +425,17 @@
       return;
     }
     
-    // Null no mapa = deixa passar (setas, enter)
     if (mapa === null) return;
-    
-    // So media keys com player aberto
-    if ((ev.keyCode === 415 || ev.keyCode === 19 || ev.keyCode === 10252 ||
-         ev.keyCode === 413 || ev.keyCode === 417 || ev.keyCode === 412) &&
-        !window.nvPlayerAberto) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      return;
-    }
-    
     ev.preventDefault();
-    ev.stopPropagation();
+    ev.stopImmediatePropagation();
+    if (ev.type === "keyup") return;
+    var transporte = mapa.key === "Pause" || ev.keyCode === 413 ||
+                     ev.keyCode === 417 || ev.keyCode === 412;
+    if (transporte && !window.nvPlayerAberto) return;
+    if (ev.repeat && (mapa.key === "Escape" || mapa.key === "Pause")) return;
+    var video = window.__nvav && window.__nvav.v;
+    if (video && ((ev.keyCode === 415 && !video.paused) ||
+                  (ev.keyCode === 19 && video.paused))) return;
     
     var alvo = document.getElementById("canvas") || window;
     ["keydown", "keyup"].forEach(function (t) {
@@ -396,7 +444,9 @@
         bubbles: true, cancelable: true
       }));
     });
-  }, true);
+  }
+  window.addEventListener("keydown", teclaVidaa, true);
+  window.addEventListener("keyup", teclaVidaa, true);
 
   // PAINEL DE LOG COM TECLAS VERMELHA E VERDE
   function mostrarPainelDOM() {
@@ -410,7 +460,8 @@
     var verde    = (ev.keyCode === 404 || ev.key === "F2");
     if (!vermelho && !verde) return;
     ev.preventDefault();
-    ev.stopPropagation();
+    ev.stopImmediatePropagation();
+    if (ev.repeat) return;
     if (verde || !window.__nvPrimeiroQuadro) { mostrarPainelDOM(); return; }
     var alvo = document.getElementById("canvas") || window;
     ["keydown", "keyup"].forEach(function (t) {
@@ -432,7 +483,26 @@
     var c = document.getElementById("canvas");
     if (c) c.focus();
   });
+  }
 </script>
+<template id="runtime">
 {{{ SCRIPT }}}
+</template>
+<script>
+  if (!nvRedirecionandoSt) {
+    var scripts = document.getElementById("runtime").content.querySelectorAll("script[src]");
+    for (var indice = 0; indice < scripts.length; indice++) {
+      var script = document.createElement("script");
+      script.async = false;
+      script.src = scripts[indice].getAttribute("src");
+      script.onerror = function () {
+        window.__nvDiag("[vidaa] " + this.getAttribute("src") + " ×", 1);
+        document.getElementById("diag").hidden = false;
+        window.__nvPintar();
+      };
+      document.body.appendChild(script);
+    }
+  }
+</script>
 </body>
 </html>

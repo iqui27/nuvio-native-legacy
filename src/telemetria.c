@@ -116,11 +116,20 @@ static void telemetria_desenharCorpo_(Uint32 agora) {
   static const char *const K[3] = { "Vai", "Não vai", "Quando" };
   static const char *const T[3] = { "O que o app fez e quanto demorou",
                                     "Senhas, chaves e o caminho dos endereços",
+#if defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+                                    "Ao abrir o Nuvio" };
+  const char *texto = "O registro do app e o que vai para o suporte.";
+  const char *plataforma = "VIDAA";
+  const char *titulo = "Enviar registros sozinho";
+#else
                                     "A sessão anterior ao abrir; esta, a cada minuto" };
+  const char *plataforma = "Samsung";
+  const char *titulo = "Ajude a deixar o app fluido na Samsung";
   const char *texto = "Nas TVs Samsung ainda há travamentos que só aparecem no registro do app. "
                       "Se você deixar, o app manda esse registro sozinho: o da sessão anterior ao abrir "
                       "e o desta a cada minuto. Vai sem senhas nem chaves; tem só o que o app fez e quanto demorou. "
                       "Dá para desligar a qualquer hora em Ajustes › Sobre › Enviar registros sozinho.";
+#endif
   float a = anim_suave(entrada), dy, x, y, w = 1260, cw = w - 116, th, h, cartW, cartH = 0;
   int i;
   (void)agora;
@@ -145,9 +154,9 @@ static void telemetria_desenharCorpo_(Uint32 agora) {
       gfx_luz_canto(r, 36.0f / h, r.w * 0.22f, -r.h * 0.40f, r.h * 0.62f, 1, 1, 1, 0.10f * a);
     } else gfx_cor(r, 36.0f / h, 0.082f, 0.086f, 0.102f, a); }
   x += 58; y += 52;
-  tlCaps(TXT_MINI, "Samsung", 2.1f, x, y, 0.45f * a);
+  tlCaps(TXT_MINI, plataforma, 2.1f, x, y, 0.45f * a);
   y += 18 + 8;
-  { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, i18n("Ajude a deixar o app fluido na Samsung"), TL_TX, 255, cw);
+  { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, i18n(titulo), TL_TX, 255, cw);
     txt_desenhar_alpha(t, x, y, a); y += 48 + 14; }
   y += txt_bloco(TXT_DET_META2, i18n(texto), TL_TX, x, y, cw, 31.5f, 0.62f * a, 6) + 30;
   for (i = 0; i < 3; i++) {

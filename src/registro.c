@@ -81,6 +81,8 @@ void registro_plataforma_rotulo(const char *host, const char *modelo,
   const char *defMarca =
 #if defined(NV_WEBOS)
     "LG";
+#elif defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+    "Hisense";
 #elif defined(NV_TPK) || defined(__EMSCRIPTEN__)
     "Samsung";
 #elif defined(NV_ANDROID)
@@ -97,6 +99,8 @@ void registro_plataforma_rotulo(const char *host, const char *modelo,
   const char *defOs =
 #if defined(NV_WEBOS)
     "webOS";
+#elif defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+    "VIDAA";
 #elif defined(NV_TPK) || defined(__EMSCRIPTEN__)
     "Tizen";
 #elif defined(NV_ANDROID)

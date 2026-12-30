@@ -20,6 +20,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+#include <emscripten.h>
+#endif
 #ifdef NV_TPK
 #include <dlfcn.h>
 #include "tpk_egl.h"
@@ -124,6 +127,20 @@ static unsigned efeitos, semGanho;
 static int testePasso, testeAntes;
 static double testeFps, medidaMs, medidaRuim;
 static int medidaN, medidaTransiente, testeGanhos;
+
+#if defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+static void vidaaAutomatico(void) {
+  GLint teto = 0;
+  glGetIntegerv(GL_MAX_TEXTURE_SIZE, &teto);
+  int poucaMemoria = EM_ASM_INT({ return navigator.deviceMemory > 0 && navigator.deviceMemory <= 1; });
+  int leve = ptv_gpu_fraca(renderer) || !upscaleSgsr || (teto > 0 && teto <= 2048) || poucaMemoria;
+  adaptativo = 1;
+  origem = "VIDAA";
+  foscoVetado = vidroVetado = leve;
+  efeitos = leve ? (1u << 2) : 0;
+  nivel = leve;
+}
+#endif
 
 int gpun_efeito_ativo(int passo) { return !!(efeitos & (1u << (passo - 1))); }
 static void aplicarEscada(void) {
@@ -463,6 +480,8 @@ void gpun_iniciar_alvo(int w, int h, int forcar720, int alvo1080Inicial) {
 #if defined(NV_TPK_NIVEL_FORCADO)
   nivel = NV_TPK_NIVEL_FORCADO;
   origem = "forcado na build (NV_TPK_NIVEL_FORCADO)";
+#elif defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+  vidaaAutomatico();
 #elif defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS)
   // ANDROID tambem mede: TV box e Google TV vao de Mali-G52 a GPUs bem mais
   // fortes. Na TCL Smart TV Pro o vidro + cor viva dava 29 fps sustentado.
@@ -537,7 +556,9 @@ void gpun_preferencia(int p) {
   }
   reiniciarMedida();
   adaptativo = 1; origem = "adaptativo"; nivel = 0;
-#if defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_GPUN_TESTE)
+#if defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+  vidaaAutomatico();
+#elif defined(NV_TPK) || defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_GPUN_TESTE)
   ler();
 #endif
   aplicar(nivel, "ajuste: automatico");
@@ -576,6 +597,13 @@ void gpun_resolucao_em_prova(int ativa) { provaResolucao = ativa; }
 int gpun_fosco_vetado(void) { return !prefFixa && (foscoVetado || gpun_efeito_ativo(2)); }
 int gpun_vidro_vetado(void) { return !prefFixa && (vidroVetado || gpun_efeito_ativo(4)); }
 void gpun_fosco_reiniciar(void) {
+#if defined(__EMSCRIPTEN__) && defined(NV_VIDAA)
+  if (!prefFixa) {
+    vidaaAutomatico();
+    aplicar(nivel, "");
+    return;
+  }
+#endif
   foscoVetado = vetoArranques = vidroVetado = vidroArranques = 0;
   efeitos &= ~(2u | 8u); semGanho &= ~(2u | 8u);
   if (testePasso) efeitos &= ~(1u << (testePasso - 1));
