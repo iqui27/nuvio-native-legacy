@@ -778,6 +778,12 @@ void gfx_texto_lote_forcar_falha(int falhar);
 int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
                    GfxRect bounds, float cr, float cg, float cb, float ca);
 
+// Canto de `px` pixels na convencao do shader: fracao da ALTURA, preso a metade
+// do menor lado. Dividir pela largura engorda o canto de peca em retrato.
+static inline float gfx_raio_px(GfxRect r, float px) {
+  float m = (r.w < r.h ? r.w : r.h) * 0.5f;
+  return r.h > 0.0f ? (px < m ? px : m) / r.h : 0.0f;
+}
 // Atalhos legiveis para os casos comuns.
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
 // Multiplicador de COR (nao de alfa) aplicado a GFX_COR/TEXTO/ANEL/MARCA: o brilho
