@@ -7692,12 +7692,44 @@ static void vidRuidoPreparar(void) {
   gfx_tex_esquecer(0);
   free(px);
 }
+// A copia da tela (vidGrab, tela cheia) e o meio alvo H2 so nascem no primeiro
+// caminho que os usa: a Home com o fundo retido nao le a tela, e o H2 so entra
+// acima de 2x a cadeia (4K, larguras impares). ~7 MiB a menos em 1080p.
+// NUVIO_OPT_OFF=vidpreguica: os dois junto com os outros, como antes.
+static int vidPreguica(void) {
+  static int ligado = -1;
+  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && gfxOptContem(e, "vidpreguica")); }
+  return ligado;
+}
+// Liga (criando) a copia da tela na unidade ativa. 0 = sem memoria: chapado.
+static int vidGrabLigar(void) {
+  if (vidGrab) { glBindTexture(GL_TEXTURE_2D, vidGrab); return 1; }
+  while (glGetError() != GL_NO_ERROR) { }
+  vidGrab = vidTex(telaW, telaH, GL_RGB);
+  gfx_tex_esquecer(0);
+  if (vidGrab && glGetError() != GL_OUT_OF_MEMORY) return 1;
+  glDeleteTextures(1, &vidGrab); vidGrab = 0;
+  return 0;
+}
+static int vidH2Preparar(void) {
+  GLint ant;
+  int ok;
+  if (vidH2) return 1;
+  ant = fboLigado();
+  glActiveTexture(GL_TEXTURE0);
+  ok = vidAlvo(&vidH2, &vidH2Fbo, vidBw, vidBh);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)ant);
+  gfx_tex_esquecer(0);
+  if (!ok) { printf("[vidro] alvos do desfoque incompletos: vidro chapado\n"); vidLiberar(); vidFalhou = 1; }
+  return ok;
+}
 static int vidPreparar(void) {
   GLint ant;
   GLuint vs, fs;
   GLint ok = 0;
   if (vidFalhou) return 0;
-  if (vidW == telaW && vidH == telaH && vidH2) return 1;
+  if (vidW == telaW && vidH == telaH && vidQa) return 1;
   if (vidW) vidLiberar();
   ant = fboLigado();
   glActiveTexture(GL_TEXTURE0);
@@ -7718,11 +7750,11 @@ static int vidPreparar(void) {
   }
   // A copia da tela e sempre GL_RGB: glCopyTexSubImage2D aceita destino com
   // menos canais que o alvo lido, de RGB565 a RGBA8.
-  vidGrab = vidTex(telaW, telaH, GL_RGB);
+  if (!vidPreguica()) vidGrab = vidTex(telaW, telaH, GL_RGB);
   vidBw = telaW / 2 < 960 ? telaW / 2 : 960; vidBh = telaH / 2 < 540 ? telaH / 2 : 540;
   { int qw = vidBw / 2 > 0 ? vidBw / 2 : 1, qh = vidBh / 2 > 0 ? vidBh / 2 : 1;
     int ew = qw / 2 > 0 ? qw / 2 : 1, eh = qh / 2 > 0 ? qh / 2 : 1;
-    ok = vidAlvo(&vidH2, &vidH2Fbo, vidBw, vidBh) &&
+    ok = (vidPreguica() || vidAlvo(&vidH2, &vidH2Fbo, vidBw, vidBh)) &&
          vidAlvo(&vidQa, &vidQaFbo, qw, qh) &&
          vidAlvo(&vidQb, &vidQbFbo, ew, eh); }
   glBindTexture(GL_TEXTURE_2D, 0);
@@ -7785,6 +7817,8 @@ static int vidCapturar(const float reg[][4], int n, GLuint dst, GLuint dstFbo, G
     k++;
   }
   if (!k) return 0;
+  if (!ateTresPassadas && telaW > 2 * vidBw && !vidH2Preparar()) return 0;
+  if (!source) { glActiveTexture(GL_TEXTURE0); if (!vidGrabLigar()) return 0; }
   GFX_OUTRO_INI();
   fboAnt = fboLigado();
   glGetIntegerv(GL_VIEWPORT, vp);
@@ -7963,7 +7997,7 @@ static GLuint vidroFonte(GfxRect r, int somenteRegiao) {
   if (fundoDepois || somenteRegiao) vidroRegModal(lido, lido, 0.0f);
   const int optB2 = gpun_opt_b2();
   int modalHashOk = 1;
-  if (!vidH2 || vidW != telaW || vidH != telaH) { if (!vidPreparar()) return 0; }
+  if (!vidQa || vidW != telaW || vidH != telaH) { if (!vidPreparar()) return 0; }
   else if (vidroSlot >= 0 && vidroSlotValido[vidroSlot] &&
            vidroRegContem(vidroSlotReg[vidroSlot], vidroSlotNReg[vidroSlot], lido) &&
            !vidroCruza(vidroDesde, lido)) {
@@ -8307,13 +8341,13 @@ GLuint gfx_modal_blur_obter(void) {
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)ant);
     gfx_tex_esquecer(0);
   }
+  glActiveTexture(GL_TEXTURE0);
+  if (!vidGrabLigar()) return 0;
   GFX_OUTRO_INI();
   fboAnt = fboLigado();
   glGetIntegerv(GL_VIEWPORT, vp);
   tesoura = glIsEnabled(GL_SCISSOR_TEST);
   if (tesoura) glDisable(GL_SCISSOR_TEST);
-  glActiveTexture(GL_TEXTURE0);
-  glBindTexture(GL_TEXTURE_2D, vidGrab);
   glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, telaW, telaH);
   glDisable(GL_BLEND);
   glUseProgram(vidProg);
