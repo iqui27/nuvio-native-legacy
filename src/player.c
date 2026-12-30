@@ -964,18 +964,6 @@ static const char *cinemaArteObter(const CatItem *c) {
   return NULL;
 }
 static NvPerfilSessao itemSessao;
-// A folha manual fecha a sessão vazia e reabre a mesma obra antes de
-// entregar a URL. A resposta a "Retomar" acompanha apenas essa troca.
-static struct {
-  int ativo, t, e;
-  NvPerfilSessao sessao;
-  char imdb[sizeof itemFixo.imdb], tipo[sizeof itemFixo.tipo];
-} retomarTroca;
-static int retomarMesmaObra(void) {
-  return retomarTroca.ativo && temFixo && retomarTroca.sessao == itemSessao &&
-         nv_perfil_sessao_atual(itemSessao) && !strcmp(retomarTroca.imdb, itemFixo.imdb) &&
-         !strcmp(retomarTroca.tipo, itemFixo.tipo);
-}
 // CONTA E PERFIL DA ABERTURA. Um token recusado (401) avanca a sessao e nao a
 // identidade: quem assiste e a mesma pessoa, e o progresso continua dela.
 // Trocar de perfil, de conta ou sair avanca as duas. O padrao fraco serve so
@@ -986,6 +974,18 @@ __attribute__((weak)) uint64_t perfis_identidade_geracao(void) { return nv_perfi
 #endif
 static uint64_t itemIdentidade;
 static int itemIdentidadeAtual(void) { return perfis_identidade_geracao() == itemIdentidade; }
+// A folha manual fecha a sessão vazia e reabre a mesma obra antes de
+// entregar a URL. A resposta a "Retomar" acompanha apenas essa troca.
+static struct {
+  int ativo, t, e;
+  uint64_t identidade;
+  char imdb[sizeof itemFixo.imdb], tipo[sizeof itemFixo.tipo];
+} retomarTroca;
+static int retomarMesmaObra(void) {
+  return retomarTroca.ativo && temFixo && retomarTroca.identidade == itemIdentidade &&
+         itemIdentidadeAtual() && !strcmp(retomarTroca.imdb, itemFixo.imdb) &&
+         !strcmp(retomarTroca.tipo, itemFixo.tipo);
+}
 static unsigned itemTipoRevisao;
 static int itemTipoConsultado, epPedidoT, epPedidoE, fonteSemEpisodio;
 static char itemTipoConfirmado[8];
@@ -2532,7 +2532,8 @@ uint64_t player_ultimo_addon_farol(void) {
 }
 int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
   if (!temFixo || canalSessao || !itemFixo.imdb[0]) return 0;
-  if (!nv_perfil_sessao_atual(itemSessao)) return 0;
+  // Token renovado: mesma pessoa, mesmo titulo. O Next e a troca de fonte seguem.
+  if (!itemIdentidadeAtual()) return 0;
   if (out) *out = itemFixo;
   if (temporada) *temporada = epT;
   if (episodio) *episodio = epE;
@@ -4186,7 +4187,7 @@ static int preTituloCriar(int indiceCatalogo, int t, int e, const Stream *s, uns
   if (proximo) {
     // Uma publicacao pode ocorrer ate entre a reancoragem e esta leitura.
     // Validar a mesma copia da qual sairao o percentual e a chave local.
-    if (!temFixo || !nv_perfil_sessao_atual(itemSessao) ||
+    if (!temFixo || !itemIdentidadeAtual() ||
         !cat_copiar_item(indiceCatalogo, &copia) ||
         !proximopreparo_mesma_serie(&copia, itemFixo.imdb, itemFixo.tipo)) return 0;
     c = &copia;
@@ -5301,7 +5302,7 @@ static void fecharSessao(int manter, int trocaFonte) {
     temFixo && itemFixo.imdb[0] && !semRetomada && !retomarDialogo &&
     (retomarPerguntado || (retomarMesmaObra() && epT == retomarTroca.t && epE == retomarTroca.e));
   if (retomarTroca.ativo) {
-    retomarTroca.sessao = itemSessao;
+    retomarTroca.identidade = itemIdentidade;
     retomarTroca.t = epT;
     retomarTroca.e = epE;
     snprintf(retomarTroca.imdb, sizeof retomarTroca.imdb, "%s", itemFixo.imdb);

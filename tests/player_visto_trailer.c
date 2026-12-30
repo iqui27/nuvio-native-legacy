@@ -293,6 +293,8 @@ static void testarToken(void) {
     if (caso == TOKEN) perfis_invalidar_token();
     else if (caso == SESSAO) perfis_invalidar_sessao();
     else perfis_definir_ativo(2);
+    // O Next e a troca de fonte leem daqui o titulo da sessao.
+    assert(player_ultimo_titulo(NULL, NULL, NULL) == (caso == TOKEN));
     tocar(fim ? 950 : 300, 1);
     double saida = pos;
     player_encerrar();

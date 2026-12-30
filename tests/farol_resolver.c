@@ -197,6 +197,7 @@ void player_erro_fonte_motivo(const char *titulo, const char *dica) {
   resolverregra_falha_registrar(RES_T_FONTE, erroTitulo, erroDica, linhaEp, (long)time(NULL));
 }
 static int nv_perfil_sessao_atual(uint64_t s) { return s == c_perfilSessao; }
+static int itemIdentidadeAtual(void) { return nv_perfil_sessao_atual(itemSessao); }
 
 // ------------------------------------------------------------------- stubs
 const char *i18n(const char *s) { return s; }
