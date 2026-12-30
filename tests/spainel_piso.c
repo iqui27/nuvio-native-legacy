@@ -60,6 +60,11 @@ static void rodarMs(Uint32 ms) {
   Uint32 ate = SDL_GetTicks() + ms;
   while (SDL_GetTicks() < ate) { quadro(); SDL_Delay(4); }
 }
+static int esperarFolha(void) {
+  Uint32 ate = SDL_GetTicks() + 20000;
+  while (!spainel_folha_valida() && SDL_GetTicks() < ate) { quadro(); SDL_Delay(4); }
+  return spainel_folha_valida();
+}
 static unsigned char com[1920 * 1080 * 4], sem[1920 * 1080 * 4], vaz[1920 * 1080 * 4];
 static int falhas;
 // A Home do teste pode ter arte que nunca chega, e ai o fundo e repintado de
@@ -161,7 +166,7 @@ static void comparar_folha(const char *rotulo, int ilha) {
       }
     }
   }
-  if (!usadas || spainel_n_folhas() != copias + 1) { printf("FALHA %s: a folha entrou em %d quadros, %d copias\n", rotulo, usadas, spainel_n_folhas() - copias); falhas++; }
+  if (!usadas || spainel_n_folhas() != copias) { printf("FALHA %s: a folha entrou em %d quadros, %d copias novas\n", rotulo, usadas, spainel_n_folhas() - copias); falhas++; }
   // Tolerado: a borda de letras e selos (menos de um milesimo da tela) acima de 12 niveis.
   if (ultimo > 1920 * 1080 * 3 / 1000) { printf("FALHA %s: na chegada a folha difere do painel vivo (%d canais)\n", rotulo, ultimo); falhas++; }
 }
@@ -234,7 +239,9 @@ int main(void) {
     ajustes_definir_vidro(v != 0);
     gfx_definir_efeitos_leves(v == 2);
     if (v != 2) {   // a 2a abertura ja tem a arte da 1a
-      spainel_abrir(); rodarMs(2500); spainel_fechar(); rodarMs(800);
+      spainel_abrir(); rodarMs(2500);
+      if (!esperarFolha()) { printf("FALHA %s: a folha estavel nao ficou pronta\n", v ? "vidro" : "solido"); falhas++; }
+      spainel_fechar(); rodarMs(800);
       comparar_folha(v ? "vidro" : "solido", 0);
       rodarMs(1500); spainel_fechar(); rodarMs(800);
       comparar_folha(v ? "vidro-ilha" : "solido-ilha", 1);

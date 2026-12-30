@@ -684,6 +684,7 @@ static float focoMemoria(void) {
 static float velY;
 static int spPreparou;      // o ultimo quadro pagou uma copia da abertura
 static Uint32 spTeclaEm;   // a ultima tecla dentro do painel
+static unsigned spTeclaGer;  // tecla que mexeu no painel sem fecha-lo
 #ifdef NV_TOUCH_UI
 static ToqueRolagem toquePainel, toquePop, toqueEditar;
 typedef struct {
@@ -4849,7 +4850,7 @@ static void acaoLinhaOk(void) {
     default: acaoCol = 0;
   }
 }
-void spainel_evento(const SDL_Event *e) {
+static void spainel_evento_interno(const SDL_Event *e) {
   if (!e) return;
   if (e->type == SDL_KEYDOWN) spTeclaEm = SDL_GetTicks();
   if (e->type != SDL_KEYDOWN) spainel_gesto(e);
@@ -5271,6 +5272,15 @@ void spainel_evento(const SDL_Event *e) {
     if (aba == SP_ABA_SALVOS && nLinhas == 0 && !filtroVazio() && foco == 0 && !e->key.repeat) abrirLinha();
     return;
   }
+}
+
+void spainel_evento(const SDL_Event *e) {
+  const int estava = aberto;
+  spainel_evento_interno(e);
+  // A tecla que FECHA nao muda a pose reaberta; contar ela invalidaria a folha
+  // em toda reabertura. Qualquer tecla que deixa a Dock aberta pode mudar foco,
+  // rolagem, aba ou conteudo, entao vale como revisao.
+  if (e && e->type == SDL_KEYDOWN && estava && aberto) spTeclaGer++;
 }
 
 void spainel_atualizar(float dt, Uint32 agora) {
@@ -8135,10 +8145,15 @@ void spainel_entrada_fora(void) { fechaOk = 0; }
 // voltam ao desenho vivo, que esta na mesma pose.
 static GfxMini folha;
 static int folhaOk, folhaUso, folhaPintando, folhaDesligada, folhaAba, folhaVid, folhasUsadas;
+static Uint32 folhaTentouEm;
 static float folhaH;
 static unsigned folhaCtx;
-static Uint32 folhaTecla, folhaQuando;
+static unsigned folhaRev, folhaTecla;
+static int folhaFoco;
+static float folhaScroll;
+static Uint32 folhaQuando;
 static int fundoViajando;      // a tela tem so a copia da Home: da para pinta-la de novo
+static unsigned spFundoRev;
 void spainel_folha_teste(int ligada) { folhaDesligada = !ligada; }
 int  spainel_na_folha(void) { return folhaUso; }
 int  spainel_n_folhas(void) { return folhasUsadas; }
@@ -8157,6 +8172,7 @@ static const Uint32 SP_FUNDO_REFAZ_MS[] = { 400, 1500, 4000 };
 #define SP_FUNDO_FALTA_MS   150
 #define SP_FUNDO_FALTA_MAX  80     /* ~12 s de tentativas por invalidacao */
 void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx) {
+  spFundoRev = rev;
   static int pronto, refeitas, faltou, tentativas, copiaPreta, prontoVidro = -1;
   static unsigned fundoGeracao;
 #ifdef NV_TOUCH_UI
@@ -8240,7 +8256,6 @@ void spainel_fundo(int podeParar, unsigned rev, void (*fundo)(void *), void *ctx
   if (!parado) pisoPronto = 0;
   // So a propria copia: a folha dos Ajustes usa a mesma textura (ajustes_folha.inc).
   if (!aberto && entrada < 0.002f && pisoGerMeu) { if (gfx_piso_geracao() == pisoGerMeu) gfx_piso_liberar(); pisoGerMeu = 0; }
-  if (!aberto && entrada < 0.002f) { gfx_mini_liberar(&folha); folhaOk = 0; }
   // No modo Vidro com desfoque o snap guarda o fundo limpo (sem veu assado): o blur do miolo
   // sai dele e o veu entra em desenharPainel, igual com podeParar=0/1.
   veuNoFundo = parado && assado;
@@ -9916,6 +9931,7 @@ static SpPiso pisoAgora(GfxRect p, float raio, float vf, int vid) {
 // copia. Um painel andando nunca copia, porque a chave muda a cada quadro; com a aba
 // ainda deslizando a copia espera, para nao custar um quadro no meio do movimento.
 static void pisoGuardar(const SpPiso *k) {
+  if (folhaPintando) return;   // a pintura da folha nao conta como quadro estavel
   int igual = !memcmp(k, &pisoAnterior, sizeof *k);
   pisoAnterior = *k;
   if (pisoDesligado || pisoSemCopia || !fundoParado || !igual || morfOn || trocaT < 1.0f || trocaX != 0.0f) return;
@@ -9977,28 +9993,63 @@ static int folhaCabe(void) {
 
          !tecladoPara && !corpoAntTem && trocaT >= 1.0f && trocaX == 0.0f;
 }
-static int folhaServe(void) {
-  return folhaOk && folhaCabe() && folhaAba == aba && folhaTecla == spTeclaEm && folhaCtx == gfx_ctx_geracao() &&
+static int folhaMesma(void) {
+  return folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
+         folhaFoco == foco && fabsf(folhaScroll - scrollY) < 0.01f &&
          folhaVid == (ajustes_vidro() != 0) && fabsf(folhaH - spAltura()) < 0.01f;
 }
-// 1 = o painel deste quadro e a folha pronta. Pinta-a na primeira vez que der.
-static int folhaPronta(Uint32 agora, int vid, GLuint blurTex) {
-  if (folhaDesligada) return 0;
-  if (folhaOk) return folhaOk = folhaServe();
-  // Perdida a vez, trocar no meio nao paga.
-  if (!folhaCabe() || !fundoViajando || entrada > 0.6f || (vid && (!blurTex || !ajustes_vidro_fosco()))) return 0;
-  const float e = entrada, ep = entradaP;
-  entrada = entradaP = 1.0f; folhaPintando = 1; folhaOk = 0;
-  desenharPainel(agora);
-  entrada = e; entradaP = ep; folhaPintando = 0;
+int spainel_folha_valida(void) { return folhaOk && folhaMesma(); }   // testes: cache atualmente reutilizavel
+static int folhaServe(void) { return folhaOk && folhaMesma() && folhaCabe(); }
+// A preparacao NAO e a abertura: ela acontece uma vez com o painel ja aberto,
+// parado e sem tecla recente. A textura fica valida quando ele fecha; caber ou
+// nao neste quadro e decisao da proxima abertura, nao invalidacao.
+static int folhaPreparavel(void) {
+  static Uint32 desde;
+  int parado = !folhaDesligada && !folhaPintando && aberto && !morfSense && !painelAmigos() && !pop &&
+               entrada >= 0.999f && entradaP == 1.0f && entradaV == 0.0f &&
+               !tecladoPara && !corpoAntTem && trocaT >= 1.0f && trocaX == 0.0f &&
+               fundoParado && spQuieto();
+  Uint32 agora;
+  if (!parado) { desde = 0; return 0; }
+  agora = SDL_GetTicks();
+  if (!desde) { desde = agora ? agora : 1; return 0; }
+  return agora - desde >= 250u;
+}
+// A preparacao acontece antes deste quadro comecar a sair: o painel final e
+// pintado uma vez, copiado nas duas metades e a tela volta limpa para o desenho
+// normal. O piso continua valido: esta passagem so olha para ele, nao o refaz.
+static void folhaPreparar(Uint32 agora, int vid) {
+  if (folhaDesligada || folhaPintando || folhaOk) return;
+  if (!folhaPreparavel()) return;
+  if (folhaTentouEm && SDL_GetTicks() - folhaTentouEm < 1000u) return;
+  fundoCopia();
+  { const float e = entrada, ep = entradaP;
+    const int pisoEstava = pisoNaTela;
+    entrada = entradaP = 1.0f; folhaPintando = 1; folhaOk = 0; pisoNaTela = 0;
+    desenharPainel(agora);
+    entrada = e; entradaP = ep; folhaPintando = 0; pisoNaTela = pisoEstava; }
   gfx_sem_recorte();
   if (folhaOk) folhaOk = gfx_folha_copiar(&folha, folhaLugar(), 1);
   fundoCopia();
-  folhaAba = aba; folhaVid = vid; folhaTecla = spTeclaEm; folhaH = spAltura();
-  folhaCtx = gfx_ctx_geracao(); folhaQuando = SDL_GetTicks();
-  folhasUsadas += folhaOk;
+  if (pisoNaTela) gfx_piso_desenhar();
+  if (!folhaOk) { folhaTentouEm = SDL_GetTicks(); return; }
+  folhaTentouEm = 0;
+  folhaAba = aba; folhaVid = vid; folhaTecla = spTeclaGer; folhaH = spAltura();
+  folhaCtx = gfx_ctx_geracao(); folhaRev = spFundoRev; folhaFoco = foco; folhaScroll = scrollY;
+  folhaQuando = SDL_GetTicks();
+  folhasUsadas++;
   spPreparou = 1;
-  return folhaOk;
+}
+// 1 = o painel deste quadro e a folha pronta. A primeira abertura segue no
+// caminho vivo; a copia nasce depois, num quadro estavel, e serve as reaberturas.
+static int folhaPronta(void) {
+  if (folhaDesligada || folhaPintando) return 0;
+  if (folhaOk && folhaCtx != gfx_ctx_geracao()) { gfx_mini_liberar(&folha); folhaOk = 0; }
+  if (folhaOk) {
+    if (folhaMesma()) return folhaServe();
+    folhaOk = 0;
+  }
+  return 0;
 }
 static void desenharPainel(Uint32 agora) {
   float a = entrada, vf = spVeuFator(), x, xp, al = trocaEntra();
@@ -10008,6 +10059,7 @@ static void desenharPainel(Uint32 agora) {
   const int vid = ajustes_vidro() != 0;
   GLuint blurTex = 0;
   GfxRect forma = { SP_X, SP_Y, SP_W, spAltura() };
+  folhaPreparar(agora, vid);
   if (raioForma > 0.5f) raioForma = 0.5f;
   morfOn = 0;
   spPont = 0;
@@ -10060,7 +10112,7 @@ static void desenharPainel(Uint32 agora) {
     }
   }
   fundoVazado = 0;
-  const int pronta = folhaUso = folhaPronta(agora, vid, blurTex);
+  const int pronta = folhaUso = folhaPronta();
 
   // MATERIAL: no Vidro a Home fica nitida sob um veu de 45 % e so o miolo do
   // painel usa o blur compartilhado do modal. A Home continua congelada no snap,
