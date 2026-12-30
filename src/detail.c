@@ -8030,8 +8030,14 @@ static int heroSpec(float a, float desloc, int sala) {
   d.vitrine = estiloVitrine();
   d.filme = !ehSerie();
   if (sala) {
-    logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478, 640, 106, 760, a);
-    dethero_meta_sala_notas(meta, d.notas, a);
+    float dy;
+    dethero_desenhar(&d, 0.0f, NULL);      // so mede: a ancora e a da pagina do titulo
+    dy = dethero_sala_dy(d.progressoPct >= 0 && d.progresso && d.progresso[0]);
+    logotitulo_desenhar(ci, tituloDe(idx), TXT_CB_96B, 120, 478 + dy, 640, 106, 760, a);
+    { GfxTransforma ant = gfx_transforma_ler();
+      gfx_transformar_sobre(0, 0, 1, 0, dy);
+      dethero_meta_sala_notas(meta, d.notas, a);
+      gfx_transforma_por(ant); }
     return 1;
   }
   // Com um overlay do hero aberto (nota, confirmacao, ficha) o foco mora nele:

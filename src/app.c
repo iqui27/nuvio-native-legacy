@@ -1532,7 +1532,22 @@ static int podeAbrirPorIndice(const CatItem *c) {
 }
 
 static void trocaCongelar(void);
+// Sala aberta e "Escolher um filme": a escolha pede a troca ao servidor.
+// Serie vai no episodio do item (o de retomada), ou no primeiro.
+static int juntosTrocarPara(const CatItem *ci) {
+  int t = 0, e = 0;
+  if (!juntos_trocando_titulo()) return 0;
+  if (!ci) return 1;
+  if (!strcmp(ci->tipo, "series") && !strchr(ci->imdb, ':')) {
+    t = ci->temporada > 0 ? ci->temporada : 1;
+    e = ci->episodio > 0 ? ci->episodio : 1;
+  }
+  // Consumir a escolha inclusive na recusa. So o retrato da sala abre o titulo.
+  juntos_confirmar_titulo(ci->imdb, t, e, ci->titulo, ci->poster);
+  return 1;
+}
 static int abrirTitulo(const HomeItem *it, int exigeArte, int descartarRetido) {
+  if (it && juntosTrocarPara(cat_item(it->indice))) return 0;
   if (!it || (exigeArte && !it->arte)) return 0;
   if (farolPendExec) farolPendCancelar();
   // Uma pagina nova pode abrir trailer no mesmo plano. Retomar na ilha ja
@@ -1572,6 +1587,7 @@ static int abrirItemPorIndice(int i, const CatItem *c) {
 }
 
 static int abrirPorIndice(int i) {
+  if (juntosTrocarPara(cat_item(i))) return 0;
   return abrirItemPorIndice(i, cat_item(i));
 }
 
@@ -8531,7 +8547,7 @@ static int perfilPermiteReproduzir(int indice) {
   return 0;
 }
 
-static int juntosFontePendente = -1;
+static int juntosFontePendente = -1, juntosFontePedido;
 static unsigned juntosFonteGeracao;
 static char juntosFonteAlvo[64];
 
@@ -8551,17 +8567,18 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
     const JsMotor *m = juntos_motor();
     const CatItem *c = cat_item(alvo);
     char ep[64];
-    if (!m || !m->temSala || !c) { juntosui_sala_abriu(); return; }
+    if (!m || !m->temSala || !c) return;
     if (t > 0 && e > 0) snprintf(ep, sizeof ep, "%s:%d:%d", c->imdb, t, e);
     else snprintf(ep, sizeof ep, "%s", c->imdb);
     if (strcmp(ep, m->sala.ep)) {
       if (stream_item(fonte) && stream_lista_do_alvo(ep)) {
+        int pedido = juntos_escolher_titulo(c->imdb, t, e, c->titulo, c->poster);
+        if (!pedido) return;
+        juntosFontePedido = pedido;
         juntosFontePendente = fonte;
         juntosFonteGeracao = stream_lista_geracao();
         snprintf(juntosFonteAlvo, sizeof juntosFonteAlvo, "%s", ep);
-        juntos_escolher_titulo(c->imdb, t, e, c->titulo, c->poster);
       }
-      juntosui_sala_abriu();
       return;
     }
   }
@@ -9021,6 +9038,7 @@ static void juntosAbrirEFonte(Uint32 agora) {
   if (juntosui_pediu_fechar_player()) player_sair();
   if (juntosui_pediu_reproduzir()) { farolPendCancelar(); detail_pedir_reproduzir(); }
   if (juntosui_pediu_escolher_filme()) {
+    juntos_trocar_titulo();
     detail_fechar_seco();
     trocarTela(TELA_BUSCA);
   }
@@ -9077,28 +9095,34 @@ static void juntosAbrirEFonte(Uint32 agora) {
       diagnostico_cancelar_vazao();
       player_abrir(idx, NULL);
       juntos_retomar_player(escolherFonteSala); // Explicit room/Rejoin opening.
+      // Fechar o player anterior (troca de titulo) derrubou a tela da sala por
+      // juntos_ao_voltar: sem reabrir aqui, o carregamento aparecia como filme.
+      if (juntos_precarregando()) juntosui_sala_abriu();
       if (t > 0 && e > 0) player_definir_episodio(t, e);
       if (juntos_fase() != JF_PREPARADO) player_do_inicio(); // guests follow room time
       renovarListaDoPlayer();
       juntosListaDesde = 0;
       alvoPlayer(alvo, sizeof alvo);
-      if (juntosFontePendente >= 0 && !strcmp(alvo, juntosFonteAlvo) &&
+      if (juntosFontePendente >= 0 && juntosFontePedido == juntos_titulo_confirmado() &&
+          !strcmp(alvo, juntosFonteAlvo) &&
           juntosFonteGeracao == stream_lista_geracao() && stream_lista_do_alvo(alvo)) {
         int fonte = juntosFontePendente;
         juntosFontePendente = -1;
         tocarFonteEscolhida(fonte, 1);
       } else {
         juntosFontePendente = -1;
-        if (juntos_fase() == JF_PREPARADO) {
-          aguardandoFonte = 0;
-          folhaParaTocar = 1;
-          stream_folha_contexto(i18n("Escolha uma fonte para começar"));
-          nomeParaFolha(); stream_folha_abrir();
-        } else if (!juntos_escolhendo_fonte() && !tocarFonteGuardada(0)) aguardandoFonte = 1;
+        // A sala nova escolhe a fonte sozinha (dono, 29/12). A folha abria aqui
+        // antes de chegar fonte alguma, invisivel sob o lobby e comendo as teclas;
+        // quem quer trocar usa "Escolher fonte" nos ajustes da sala.
+        if (!juntos_escolhendo_fonte() && !tocarFonteGuardada(0)) aguardandoFonte = 1;
       }
       printf("[juntos] abrindo o titulo da sala\n");
     }
   }
+  // Preparo sem fonte que sirva: a sala diz isso e oferece "Escolher fonte",
+  // em vez de ficar em "Carregando" para sempre.
+  if (juntos_no_player() && juntos_fase() == JF_PREPARADO && player_aberto() &&
+      !aguardandoFonte && player_fonte_falhou()) juntos_marcar_sem_fonte();
   if (juntos_escolhendo_fonte() && player_aberto() && aguardandoFonte != 2) {
     int n, i;
     Uint32 tAgora = agora ? agora : 1;
@@ -10102,6 +10126,12 @@ static void rotearDetalhe(void) {
       } }
     const JsMotor *salaJ = juntos_motor();
     const CatItem *tituloJ = cat_item(detail_indice());
+    if (querTocar && juntos_trocando_titulo() && tituloJ) {
+      int tJ = 0, eJ = 0;
+      detail_ep_foco(&tJ, &eJ);
+      juntos_confirmar_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
+      querTocar = 0;
+    }
     if (querTocar && juntos_no_player() && tituloJ) {
       char alvoJ[64];
       int tJ = 0, eJ = 0;
@@ -10113,9 +10143,9 @@ static void rotearDetalhe(void) {
         detail_ep_foco(&tJ, &eJ);
         idDoAlvo(tituloJ, alvoJ, sizeof alvoJ);
       }
-      if (salaJ && salaJ->temSala && strcmp(salaJ->sala.ep, alvoJ))
+      if (salaJ && salaJ->temSala && !strcmp(salaJ->sala.ep, alvoJ)) juntosui_sala_abriu();
+      else
         juntos_escolher_titulo(tituloJ->imdb, tJ, eJ, tituloJ->titulo, tituloJ->poster);
-      juntosui_sala_abriu();
       querTocar = 0;
     }
     // TRAVA DE SERIE: o episodio alvo alem do limite (quem esta a frente

@@ -16,6 +16,8 @@
 #include "juntosui.h"
 #include "juntosui_priv.h"
 #include "movfoco.h"
+#include "streams.h"
+#include "teclado.h"
 #include "tex_cache.h"
 #include "text.h"
 #include <SDL2/SDL.h>
@@ -209,6 +211,20 @@ int main(int argc, char **argv) {
   juntosui_sala_abriu(); seq("abre", 9, 2); quadros(50); captura("02-sala"); if (getenv("PLATEIA_TEMA")) { gravaTudo(); return 0; }     // so as cores
   { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_RIGHT; juntosui_evento_sdl(&e); } seq("foco", 9, 2); quadros(25); captura("03-sala-convidar-foco"); F(juntosui_shot_foco_atual() == 1);
   tecla(SDLK_DOWN); F(juntosui_shot_foco_atual() == 1);     // as pessoas nao recebem foco
+  captura("04a-barra-repouso");
+  tecla(SDLK_UP); tecla(SDLK_RIGHT); quadros(20); captura("04b-barra-foco");
+  tecla(SDLK_RETURN); F(strstr(ult(), "reacao") != NULL);
+  motor.sala.m[0].celOn = 1; quadros(5);
+  for (i = 0; i < 8; i++) tecla(SDLK_RIGHT); tecla(SDLK_RETURN); quadros(60); captura("04c-teclado");
+  { const char *q = "Ja estou indo"; SDL_Event e = {0}; e.type = SDL_TEXTINPUT; for (; *q; q++) { e.text.text[0] = *q; e.text.text[1] = 0; juntosui_evento_sdl(&e); quadros(1); } }
+  quadros(10); captura("04d-texto");
+  for (i = 0; i < 5; i++) tecla(SDLK_DOWN); for (i = 0; i < 3; i++) tecla(SDLK_RIGHT);
+  tecla(SDLK_RETURN); quadros(30); captura("04d2-enviado"); F(strstr(ult(), "Ja estou indo") != NULL); F(!teclado_aberto()); motor.sala.m[0].celOn = 0;
+  tecla(SDLK_UP); for (i = 0; i < 8; i++) tecla(SDLK_RIGHT); tecla(SDLK_RETURN); quadros(60);
+  tecla(SDLK_UP); tecla(SDLK_RIGHT); quadros(20); captura("04d3-frases"); tecla(SDLK_RETURN); quadros(30); F(strstr(ult(), "ja_volto") != NULL); F(!teclado_aberto());
+  tecla(SDLK_DOWN); quadros(10);
+  tecla(SDLK_s); quadros(30); captura("04e-botao-ilha"); tecla(SDLK_s); quadros(30);
+  motor.sala.m[0].celOn = 1; quadros(40); captura("04f-celular"); quadros(260); captura("04g-pilula-celular"); motor.sala.m[0].celOn = 0; quadros(10);
   motor.sala.n = 3;
   for (i = 0; i < 3; i++) snprintf(motor.sala.m[i].st, sizeof motor.sala.m[i].st, "pronto");
   { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_LEFT; juntosui_evento_sdl(&e); } seq("acende", 12, 5); quadros(50); captura("06-sala-prontos");
@@ -266,7 +282,21 @@ int main(int argc, char **argv) {
     urlCelularEm = agoraPasso; quadros(40); captura("10e-qr-volta"); }
   tecla(SDLK_ESCAPE); quadros(35);
   // ajustes
-  tecla(SDLK_RIGHT); tecla(SDLK_RETURN); quadros(45); captura("11-ajustes"); tecla(SDLK_ESCAPE); quadros(30);
+  tecla(SDLK_RIGHT); tecla(SDLK_RETURN); quadros(45); captura("11-ajustes");
+  tecla(SDLK_DOWN); quadros(20); captura("11b-foco");
+  juntosui_pediu_fontes(); tecla(SDLK_RETURN); quadros(10); F(juntosui_pediu_fontes() == 1);
+  { static Stream fl[6]; static const int alt[6] = { 2160, 2160, 1080, 1080, 720, 720 };
+    for (int q = 0; q < 6; q++) { snprintf(fl[q].rotulo, sizeof fl[q].rotulo, "Severance"); snprintf(fl[q].provedor, sizeof fl[q].provedor, "AIOStreams Stable"); snprintf(fl[q].url, sizeof fl[q].url, "https://fixture.invalid/%d.mkv", q); fl[q].altura = alt[q]; fl[q].tamanhoMB = 23000 - q * 3000; snprintf(fl[q].descricao, sizeof fl[q].descricao, "Severance.S02E04.%dp.WEB-DL.DV.HDR10+.DDP5.1.Atmos.H265", alt[q]); }
+    stream_definir_alvo(motor.sala.ep); stream_definir_lista(fl, 6); stream_definir_atual(0); stream_folha_abrir();
+    for (int q = 0; q < 70; q++) { agoraPasso += 20; txt_novo_quadro(); tex_novo_quadro(); gfx_novo_quadro(); tex_bombear(3); glClear(GL_COLOR_BUFFER_BIT);
+      juntosui_atualizar(agoraPasso); stream_folha_atualizar(0.02f, agoraPasso); juntosui_desenhar(agoraPasso); stream_folha_desenhar(agoraPasso); if (q == 69) captura("11c-folha-titulo"); SDL_GL_SwapWindow(win); SDL_Delay(12); }
+    { SDL_Event e = {0}; e.type = SDL_KEYDOWN; e.key.keysym.sym = SDLK_ESCAPE; stream_folha_evento(&e); }
+    for (int q = 0; q < 40; q++) { agoraPasso += 20; stream_folha_atualizar(0.02f, agoraPasso); }
+    stream_definir_lista(NULL, 0); }
+  tecla(SDLK_RETURN); tecla(SDLK_DOWN);
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN); quadros(45); captura("11d-espera");
+  tecla(SDLK_RIGHT); quadros(30); captura("11e-espera60"); tecla(SDLK_RETURN); F(strstr(ult(), "espera") != NULL); quadros(50);
+  tecla(SDLK_DOWN); tecla(SDLK_RETURN); quadros(45); captura("11f-controle"); tecla(SDLK_ESCAPE); quadros(30); captura("11g-volta"); tecla(SDLK_ESCAPE); quadros(30);
   // contagem
   motor.sala.rel.estado = JSE_TOCANDO;
   juntosui_shot_contagem(3); quadros(12); captura("12-contagem-3"); juntosui_shot_contagem(1); quadros(12); captura("13-contagem-1"); juntosui_shot_contagem(0);

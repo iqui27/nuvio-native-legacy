@@ -51,7 +51,7 @@ checks = {
         'if (player_visivel()) { player_evento(e); return; }' in app and
         '(!player_visivel() || player_janela_animando' in app and
         'juntosui_voltar_filme()' in app and
-        'if (juntosui_pediu_escolher_filme()) {\n    detail_fechar_seco();\n    trocarTela(TELA_BUSCA);' in app,
+        'if (juntosui_pediu_escolher_filme()) {\n    juntos_trocar_titulo();\n    detail_fechar_seco();\n    trocarTela(TELA_BUSCA);' in app,
     'P2: QR Back closes only QR; Sources and exit restore invoking focus':
         'if (ehBack)' in qr_back and 'ctx->mostrarConvite = 0;' in qr_back and
         'f10_surf_close(&ctx->surfConvite,' in qr_back and 'juntos_sair()' not in qr_back and

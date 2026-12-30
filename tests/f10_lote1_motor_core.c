@@ -52,6 +52,7 @@ void juntosui_sala_descartada(void) { discardedCalls++; }
 void juntosui_erro(const char *k) { erroCalls++; snprintf(lastErro, sizeof lastErro, "%s", k ? k : ""); }
 void juntosui_convite(const JuntosConvite *c) { (void)c; }
 void juntosui_convites_limpar(void) {}
+void juntosui_convite_falhou(const char *id) { (void)id; }
 void juntosui_convite_confirmado(const char *id) { (void)id; }
 void player_toast_ex(const char *s, unsigned ms, const char *ic, int a) { (void)s; (void)ms; (void)ic; (void)a; }
 int stream_n(void) { return 1; }

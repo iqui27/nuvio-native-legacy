@@ -101,6 +101,9 @@ static int navigationMove(SDL_Keycode);
 #include "relogiocap.h"
 extern __attribute__((weak)) void juntosui_desenhar_relogio(float rightEdge, float y, float a);
 extern __attribute__((weak)) float f10_streams_sala_bloco_h(void);
+extern __attribute__((weak)) int juntosui_cobre_tela(void);
+// Na sala do Assistir Juntos o player carrega escondido: a folha e a do TITULO.
+static int folhaNaSala(void) { return juntosui_cobre_tela && juntosui_cobre_tela(); }
 extern __attribute__((weak)) void f10_streams_sala_bloco_desenhar(float x, float y, float w, float a);
 extern __attribute__((weak)) void f10_streams_sala_retornar_foco(void);
 static void streamsTok(uint32_t tok, float *r, float *g, float *b, float *a) {
@@ -167,10 +170,12 @@ static int modoFolhaVod(void);
 static int modoFolhaPolida(void);
 static int fonTv(void);   // a folha nova do player da TV
 static int fontesTV(void) { return modoFolhaPolida(); }
+static int folhaNaSala(void);
 static inline float folhaLarg(void) {
   if (folhaDesktop()) return fminf(1056.0f, NV_TELA_W - 80.0f);
   if (folhaFone()) return NV_TELA_W;
   if (modoFolhaPolida()) return 760.0f;
+  if (folhaNaSala()) return 760.0f;      // Assistir Juntos: so a coluna da lista (dono, 29/12)
   return telefoneui_largura(temAio() ? 1336.0f : 820.0f, NV_TELA_W, FOLHA_MARGEM);
 }
 #define FOLHA_W        folhaLarg()
@@ -875,7 +880,7 @@ static int modoSalaF10(void) {
   return ((alturaSalaAtual() > 0.0f && !(player_aberto() && player_osd_novo())) || modoVodGuia()) && !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio;
 }
 static int modoFolhaVod(void) {
-  return !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio &&
+  return !folhaNaSala() && !folhaDesktop() && !folhaFone() && !canaisFolha && !folhaRelogio &&
          player_aberto() && !ajustes_folha_classica();
 }
 static int modoFolhaPolida(void) {
@@ -6961,7 +6966,7 @@ static void montar(int automatica) {
   }
 }
 static int folhaIlha(void) {
-  if (modoSalaF10()) return 0;
+  if (modoSalaF10() || folhaNaSala()) return 0;
   return !folhaDesktop() && player_aberto() && !ajustes_folha_classica();
 }
 // F11-13..16: uma unica folha na ancora do relogio, inclusive nas subpaginas.

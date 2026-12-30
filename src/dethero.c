@@ -523,6 +523,24 @@ static void etiqueta(const char *s, float x, float a) {
   textoEm(est, s, NV_C_GLASS_FG, p.x + (float)NV_SP_FLOW00_HINT, p.y, p.h, p.w, a);
 }
 
+static float ultimoAcoesY, ultimoPrimW, ultimoPrimH, ultimoSalaDy = 106.0f;
+static float ultimoCirc[DET_HERO_N];
+static int ultimoNCirc;
+float dethero_primario_h(void) { return ultimoPrimH; }
+static char ultimoPrimRot[160];
+static const char *ultimoCircIco[DET_HERO_N];
+const char *dethero_primario_rotulo(void) { return ultimoPrimRot; }
+const char *dethero_circulo_icone(int k) { return k >= 0 && k < ultimoNCirc ? ultimoCircIco[k] : NULL; }
+float dethero_circulo_x(int k) { return k >= 0 && k < ultimoNCirc ? ultimoCirc[k] : -1.0f; }
+float dethero_sala_dy(int comProg) {
+  float y = ultimoAcoesY > 0 ? ultimoAcoesY - 670.0f : 106.0f, teto = comProg ? 149.0f : 212.0f;
+  ultimoSalaDy = y < 0 ? 0 : y > teto ? teto : y;
+  return ultimoSalaDy;
+}
+float dethero_sala_dy_atual(void) { return ultimoSalaDy; }
+float dethero_acoes_y(void) { return ultimoAcoesY; }
+float dethero_primario_w(void) { return ultimoPrimW; }
+
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
   DetHeroSaida s;
   float fimLinha;
@@ -551,6 +569,10 @@ void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out) {
     } }
   dethero_medir(d, &s);
   if (out) *out = s;
+  ultimoAcoesY = acoesY(); ultimoPrimW = s.botao[DET_HERO_CONTINUAR].w; ultimoPrimH = s.botao[DET_HERO_CONTINUAR].h;
+  ultimoNCirc = 0;
+  for (i = 0; i < DET_HERO_N; i++) if (i != DET_HERO_CONTINUAR && s.botao[i].w > 0.0f) { ultimoCircIco[ultimoNCirc] = iconeAcao(i, d->salvo); ultimoCirc[ultimoNCirc++] = s.botao[i].x; }
+  snprintf(ultimoPrimRot, sizeof ultimoPrimRot, "%s", d->primario ? d->primario : "");
   if (a <= 0.002f) return;
   fimLinha = colX();
   logo(d, a, &s.logo);
