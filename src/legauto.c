@@ -138,13 +138,13 @@ static char fonteNome[512];
 void legauto_fonte(const char *arquivo) { snprintf(fonteNome, sizeof fonteNome, "%s", arquivo ? arquivo : ""); }
 const char *legauto_midia(const char *url) { return fonteNome[0] ? fonteNome : url; }
 
-static const char separadores[] = " ._-()[]+/&";
+static const char separadores[] = " ._-()[]+/&{}:,;|\t\r\n";
 
 // Como na variante regional, desconte o titulo repetido no release. Exija
 // duas palavras em comum para preservar um rotulo isolado como "Signs".
-static int parteDoTitulo(const char *p, size_t n, const char *prox, size_t m, const char *midia) {
-  // Mesmo sem nome de video, "Song of ..." faz parte do titulo.
-  if (n == 4 && !strncasecmp(p, "song", n) && m == 2 && !strncasecmp(prox, "of", m)) return 1;
+static int parNoVideo(const char *p, const char *prox, const char *midia) {
+  if (!p || !prox) return 0;
+  size_t n = strlen(p), m = strlen(prox);
   while (*midia) {
     midia += strspn(midia, separadores);
     size_t k = strcspn(midia, separadores);
@@ -153,6 +153,30 @@ static int parteDoTitulo(const char *p, size_t n, const char *prox, size_t m, co
         !strncasecmp(prox, seguinte, m)) return 1;
     midia = seguinte;
   }
+  return 0;
+}
+
+// Sem filename, procure contexto de titulo, sem contar o idioma, a extensao
+// ou o complemento de uma etiqueta ("Forced Narrative", "Signs Only").
+static int palavraDeTitulo(const char *p) {
+  if (!p || generica(p) || marca(p) || ling_nome_sdh(p) || ling_do_nome(p) || ling_letreiro(p, 0))
+    return 0;
+  static const char *const etiquetas[] = {
+    "subs", "subtitle", "subtitles", "narrative", "only", "and", "cc", "hi"
+  };
+  for (size_t i = 0; i < sizeof etiquetas / sizeof *etiquetas; i++)
+    if (!strcmp(p, etiquetas[i])) return 0;
+  return 1;
+}
+
+static int marcadorNoTitulo(const char *ant, const char *p, const char *prox, const char *video) {
+  if (parNoVideo(ant, p, video) || parNoVideo(p, prox, video)) return 1;
+  // "Swan Song" e "The Last Sign" podem terminar no proprio marcador.
+  if (!strcmp(p, "sign") || !strcmp(p, "song"))
+    return palavraDeTitulo(ant) || palavraDeTitulo(prox);
+  // Preserve os sufixos de faixa como "Film.Forced.srt" e "Film.Signs".
+  if (!strcmp(p, "forced") || !strcmp(p, "signs") || !strcmp(p, "songs"))
+    return palavraDeTitulo(prox);
   return 0;
 }
 
@@ -166,15 +190,16 @@ static int letreiroRelease(const char *nome, const char *midia) {
     if (*q == '/') midia = q + 1;
   snprintf(video, sizeof video, "%.*s", (int)(fim - midia), midia);
   snprintf(copia, sizeof copia, "%s", nome);
-  for (char *p = copia; *p; ) {
-    p += strspn(p, separadores);
-    size_t n = strcspn(p, separadores);
-    char *prox = p + n + strspn(p + n, separadores);
-    if (!*prox) break;
-    if (parteDoTitulo(p, n, prox, strcspn(prox, separadores), video)) memset(p, ' ', n);
+  for (char *c = copia; *c; c++) *c = (char)tolower((unsigned char)*c);
+  char *ctx = NULL, *ant = NULL;
+  char *p = strtok_r(copia, separadores, &ctx);
+  while (p) {
+    char *prox = strtok_r(NULL, separadores, &ctx);
+    if (ling_letreiro(p, 0) && !marcadorNoTitulo(ant, p, prox, video)) return 1;
+    ant = p;
     p = prox;
   }
-  return ling_letreiro(copia, 0);
+  return 0;
 }
 
 int legauto_escolher(const Legenda *v, int n, const char *pref, const char *midia,

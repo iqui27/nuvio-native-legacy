@@ -110,6 +110,46 @@ int main(void) {
     strcpy(l.rotulo, "English [Forçada]");
     assert(legauto_escolher(&l, 1, "en", "Signal.S01E01", NULL, 0, 0) == -1);
   }
+  // Sem filename de video, o proprio release ainda da contexto ao marcador.
+  {
+    const char *opaca = "https://rd.example/d/AbC123xYz";
+    const char *titulos[] = { "Sign.of.the.Times", "Song.S01E01", "Forced.Entry",
+                              "Swan Song", "The.Last.Sign", "Signs.2002" };
+    const char *marcas[] = { "ForcedSubs", "ForcedNarrative", "SignsSongs",
+                             "Forced", "Signs & Songs", "Signs", "Songs", "Forced Narrative" };
+    int erros = 0;
+    for (size_t i = 0; i < sizeof titulos / sizeof *titulos; i++) {
+      Legenda l = L("eng", "a", titulos[i]);
+      if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != 0) {
+        fprintf(stderr, "titulo recusado: %s\n", titulos[i]);
+        erros++;
+      }
+      strcpy(l.arquivo, "movie.srt");
+      snprintf(l.rotulo, sizeof l.rotulo, "English - %s", titulos[i]);
+      if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != 0) {
+        fprintf(stderr, "rotulo recusado: %s\n", l.rotulo);
+        erros++;
+      }
+    }
+    for (size_t i = 0; i < sizeof marcas / sizeof *marcas; i++) {
+      Legenda l = L("eng", "a", "movie.srt");
+      snprintf(l.rotulo, sizeof l.rotulo, "English - %s", marcas[i]);
+      if (legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) != -1) {
+        fprintf(stderr, "letreiro aceito: %s\n", l.rotulo);
+        erros++;
+      }
+    }
+    assert(!erros);
+    Legenda l = L("eng", "a", "Swan.Song.en.Forced.srt");
+    assert(legauto_escolher(&l, 1, "en", "Swan.Song.mkv", NULL, 0, 0) == -1);
+    strcpy(l.arquivo, "Swan.Song.Forced.srt");
+    assert(legauto_escolher(&l, 1, "en", opaca, NULL, 0, 0) == -1);
+    strcpy(l.arquivo, "Swan.Song.en.srt");
+    assert(legauto_escolher(&l, 1, "en", "Swan.Song.mkv", NULL, 0, 0) == 0);
+    strcpy(l.arquivo, "movie.srt");
+    strcpy(l.rotulo, "English - The Forced");
+    assert(legauto_escolher(&l, 1, "en", "The.Forced.mkv", NULL, 0, 0) == 0);
+  }
   // Ja recusada pelo AutoSync fica fora.
   uint64_t ex[1] = { legsync_hash_url(v[4].url) };
   assert(legauto_escolher(v, 5, "pt", "http://h/Movie.2020.1080p.BluRay.YIFY.mkv", ex, 1, 0) == 2);
