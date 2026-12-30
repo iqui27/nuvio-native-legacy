@@ -75,6 +75,13 @@ static void proximoNoGrupo(Stream *v) {
   CONFERE(fontepref_binge_tocando(alvo) == 1, "Próximo escolhe E2 entre E1 e E3 do mesmo grupo");
   CONFERE(!stream_grupo_sem_perda(0, 0, NULL) && !stream_grupo_sem_perda(2, 1, NULL),
           "nem a preferência comum nem o grupo exato autorizam outro episódio");
+  StreamGrupoReferencia ref = {0};
+  CONFERE(stream_grupo_sem_perda(1, 0, &ref) && ref.calculada && ref.indice == 1,
+          "o grupo usa o episódio correto como referência da lista");
+  unsigned geracao = ref.geracao;
+  stream_definir_lista(v + 1, 1);
+  CONFERE(stream_grupo_sem_perda(0, 0, &ref) && ref.geracao != geracao && ref.indice == 0,
+          "um novo lote não herda o índice calculado antes da troca da lista");
   stream_definir_lista(v, 1);
   CONFERE(fontepref_binge_tocando(alvo) == -1, "somente E1 disponível não corresponde a E2");
   stream_definir_alvo("tt3000001");
