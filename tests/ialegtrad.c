@@ -1,7 +1,7 @@
 // IALEGTRAD — reproducao simulada: o video "anda" por posicoes e o worker e
 // um poster falso. Prova: blocos a frente sao traduzidos a tempo, consenti-
-// mento desligado nao envia nada, salto cancela e rearma, documento nunca
-// tem buraco (original onde falta traducao). Nenhum byte de rede real.
+// mento desligado nao envia nada, salto cancela e rearma, somente o trecho
+// traduzido entra na segunda faixa. Nenhum byte de rede real.
 #include "../src/ialegenda.c"
 #include "../src/ialegtrad.c"
 #include <assert.h>
@@ -124,22 +124,22 @@ int main(void) {
     IaLegTradStats st; ialegtrad_stats(&st);
     // os cues do trecho 150s+ sao os traduzidos, nao os do comeco
     assert(st.cuesTraduzidos > 0);
-    assert(traduzido[15][0] != 0 || traduzido[16][0] != 0 || traduzido[17][0] != 0);
+    assert(traduzido[15] || traduzido[16] || traduzido[17]);
     printf("PASS: salto rearma a janela no trecho novo\n");
   }
 
-  // ---- documento sem buraco: montarDocumento cobre tudo --------------------
+  // O trecho inedito so aparece na original. A segunda conserva tempos.
   {
     int cobertos = 0;
-    char *doc = montarDocumento(&cobertos);
-    assert(doc != NULL);
-    assert(strstr(doc, "00:00:00,000 --> 00:00:08,000") != NULL);   // tempos originais
-    // cue 0 nao traduzido neste cenario (salto): original presente
-    if (!traduzido[0][0]) assert(strstr(doc, "Hello world cue 0") != NULL);
-    // algum cue do trecho novo traduzido presente
-    assert(strstr(doc, "PT:Hello world") != NULL);
+    LegendaCue *doc = copiarTraduzidas(&cobertos);
+    assert(doc != NULL && cobertos > 0 && cobertos == traduzidoN);
+    assert(!traduzido[0]);
+    for (int i = 0; i < cobertos; i++) {
+      assert(doc[i].inicio >= 140 && doc[i].fim == doc[i].inicio + 8);
+      assert(strstr(doc[i].texto, "PT:Hello world") == doc[i].texto);
+    }
     free(doc);
-    printf("PASS: documento sem buraco, tempos originais preservados\n");
+    printf("PASS: somente falas traduzidas, tempos originais preservados\n");
   }
 
   // ---- troca de episodio: encerrar limpa tudo ------------------------------

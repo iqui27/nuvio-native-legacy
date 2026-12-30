@@ -288,7 +288,8 @@ static char epShow[24];
 static int  epPedTemp, epPedNum;
 static NvPerfilSessao epComentSessao;
 static int  nComent;
-static struct { char titulo[120], ano[8], imdb[16], poster[NV_ARTE_URL_MAX]; } rel[EX_REL_MAX];
+// nota em decimos, generos (ids do TMDB), sinopse e fundo so vem do TMDB; pela via do Trakt ficam vazios.
+static struct { char titulo[120], ano[8], imdb[16], poster[NV_ARTE_URL_MAX]; int nota, genero[4]; char sinopse[420], fundo[112]; } rel[EX_REL_MAX];
 // Vistos: um bit por episodio, ate 40 episodios em 20 temporadas. Vetor fixo
 // porque a consulta acontece no DESENHO de cada card, a cada quadro — uma
 // busca em lista ali custaria mais que a resposta.
@@ -401,7 +402,7 @@ static void fichaJuntarNome(char *dst, size_t cap, const char *nm, int max) {
 // runtime do filme antes da ficha tecnica existir.
 static char agStatus[32], agDataProx[16], agDataUlt[16], agNomeEp[120];
 static int  agTemp, agEp;
-static struct { char yt[16], nome[80], mini[256]; int idiomaPreferido, tipo, oficial, temporada, ano; } trailer[EX_TRAILER_MAX];
+static struct { char yt[16], nome[80], mini[256]; int idiomaPreferido, tipo, oficial, temporada, ano; char pub[11]; } trailer[EX_TRAILER_MAX];
 static int  nTrailer;
 // O hero precisa de um trailer antes de a pessoa abrir a pagina de detalhe,
 // mas carregar `extras_pedir` inteiro nesse ponto faria creditos, ficha,
@@ -829,6 +830,7 @@ static void publicarTrailers(const VideoTmdb *vt, int nv, int temporada) {
     trailer[k].oficial = vt[k].oficial;
     trailer[k].temporada = temporada;
     trailer[k].ano = atoi(vt[k].pub);   // "2022-02-03T..." -> 2022 (0 sem data)
+    snprintf(trailer[k].pub, sizeof trailer[k].pub, "%.10s", vt[k].pub);
     snprintf(trailer[k].yt,   sizeof trailer[k].yt,   "%s", vt[k].yt);
     snprintf(trailer[k].nome, sizeof trailer[k].nome, "%s", vt[k].nome);
     snprintf(trailer[k].mini, sizeof trailer[k].mini,
@@ -1650,6 +1652,21 @@ static void *buscar(void *arg) {
               // tem imdb ate o titulo ser aberto.
               snprintf(rel[nr].imdb, sizeof rel[nr].imdb, "tmdb:%ld", tid);
               snprintf(rel[nr].poster, sizeof rel[nr].poster, "%s", pp);
+              { char fd[96] = "";
+                const char *g = strstr(p2, "\"genre_ids\"");
+                int ng = 0;
+                rel[nr].nota = (int)(js_num(p2, pf, "vote_average", 0.0) * 10.0 + 0.5);
+                rel[nr].sinopse[0] = rel[nr].fundo[0] = 0;
+                js_texto(p2, pf, "overview", rel[nr].sinopse, sizeof rel[nr].sinopse);
+                if (js_texto(p2, pf, "backdrop_path", fd, sizeof fd) && fd[0] == '/')
+                  snprintf(rel[nr].fundo, sizeof rel[nr].fundo, "https://image.tmdb.org/t/p/w1280%s", fd);
+                memset(rel[nr].genero, 0, sizeof rel[nr].genero);
+                if (g && g < pf && (g = strchr(g, '[')) != NULL)
+                  for (g++; ng < 4 && g < pf && *g && *g != ']'; ) {
+                    char *fim = NULL; long v = strtol(g, &fim, 10);
+                    if (fim == g) { g++; continue; }
+                    rel[nr].genero[ng++] = (int)v; g = fim;
+                  } }
               nr++;
             }
             p2 = js_prox(pf);
@@ -1914,11 +1931,11 @@ static void relacionadosEPublicar(const char *id, int serie, int temTrakt) {
   if (nRel == 0 && temTrakt)
   {
   snprintf(url, sizeof url,
-           "https://api.trakt.tv/%s/%s/related?limit=%d&extended=images",
+           "https://api.trakt.tv/%s/%s/related?limit=%d&extended=full,images",
            tipo, id, EX_REL_MAX);
   corpo = rede_baixar_com(url, 15, cab);
   if (corpo) {
-    struct { char t[120], a[8], i[16], po[200]; } achado[EX_REL_MAX];
+    struct { char t[120], a[8], i[16], po[200]; int nota; } achado[EX_REL_MAX];
     int n = 0;
     // p+1 e nao js_prox: js_prox recebe o FIM do elemento anterior, e aqui
     // ainda nao ha anterior. Com js_prox o primeiro item era pulado e, em
@@ -1963,6 +1980,7 @@ static void relacionadosEPublicar(const char *id, int serie, int temTrakt) {
                 achado[n].po[t - 5] = 0; }
           }
         } }
+      achado[n].nota = (int)(js_num(p, f, "rating", 0.0) * 10.0 + 0.5);
       ano = js_num(p, f, "year", 0.0);
       if (ano > 1800.0) snprintf(achado[n].a, sizeof achado[n].a, "%d", (int)ano);
       else achado[n].a[0] = 0;
@@ -1978,6 +1996,7 @@ static void relacionadosEPublicar(const char *id, int serie, int temTrakt) {
         snprintf(rel[k].ano, sizeof rel[k].ano, "%s", achado[k].a);
         snprintf(rel[k].imdb, sizeof rel[k].imdb, "%s", achado[k].i);
         snprintf(rel[k].poster, sizeof rel[k].poster, "%s", achado[k].po);
+        rel[k].nota = achado[k].nota; rel[k].sinopse[0] = rel[k].fundo[0] = 0; memset(rel[k].genero, 0, sizeof rel[k].genero);
       }
       nRel = n;
     }
@@ -3059,6 +3078,11 @@ int extras_ep_nota_tmdb(int t, int i) {
 }
 
 int extras_n_relacionados(void) { return nRel; }
+int extras_relacionado_nota(int i) { return (i >= 0 && i < nRel) ? rel[i].nota : 0; }
+const char *extras_relacionado_sinopse(int i) { return (i >= 0 && i < nRel) ? rel[i].sinopse : ""; }
+const char *extras_relacionado_fundo(int i) { return (i >= 0 && i < nRel) ? rel[i].fundo : ""; }
+int extras_relacionado_genero(int i, int k) { return (i >= 0 && i < nRel && k >= 0 && k < 4) ? rel[i].genero[k] : 0; }
+const char *extras_trailer_data(int i) { return (i >= 0 && i < nTrailer) ? trailer[i].pub : ""; }
 const char *extras_relacionado_titulo(int i) {
   return (i >= 0 && i < nRel) ? rel[i].titulo : "";
 }

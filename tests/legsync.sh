@@ -16,11 +16,11 @@ p = Path(sys.argv[1])
 PYFX
 mkvmerge -q -o "$FX/sparse.mkv" "$FX/video.mkv" --language 0:eng "$FX/sparse.srt"
 D=$(mktemp -d "$T/nv-legsync.XXXXXX"); trap 'rm -rf "$D"' EXIT
-flags=()
+flags=(-O1 -g)
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
 elif [ "${SANITIZE:-0}" = thread ]; then flags+=(-fsanitize=thread -fno-omit-frame-pointer); fi
 # LS_RITMO=0: sem o teto de 8 Ranges/s (o teste le do disco).
-cc "${flags[@]}" -DLS_RITMO=0 -Isrc -Itests -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -O1 -g -Wall -Wextra src/legsync.c src/legsyncui.c src/legenda2.c src/legref.c src/autosync.c src/legenda.c src/asssinais.c \
+cc "${flags[@]}" -DLS_RITMO=0 -Isrc -Itests -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 -Wall -Wextra src/legsync.c src/legsyncui.c src/legenda2.c src/legref.c src/autosync.c src/legenda.c src/asssinais.c \
   src/assrender.c tests/legsync.c src/assperf.c src/asspeso.c src/assfios.c -pthread -lm -o "$D/t"
 if [ "${LEGREF_SESSION:-0}" = 1 ]; then
   LEGREF_SESSION=1 "$D/t" "$FX"

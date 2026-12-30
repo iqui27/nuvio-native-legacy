@@ -27,6 +27,7 @@
 #include "recomenda.h"
 #include "rede.h"
 #include "sessao.h"
+#include "trakt.h"
 #include <pthread.h>
 #include <time.h>
 #ifdef _WIN32
@@ -42,6 +43,7 @@
 
 #define COMP_ARQ_TV_ID "companion-tv.txt"
 #define COMP_ARQ_ATIVO "companion-ativo.txt"
+#define COMP_ARQ_TRAKT "companion-tv-trakt.txt"
 #define COMP_HTTP_CAP  8
 #define COMP_WS_OUT_CAP 8
 
@@ -209,6 +211,9 @@ static void sanitizar_estado_copia(const CompEstadoTela *in, CompEstadoTela *out
   out->emEscolha = esc;
   out->pinAtivo = pin;
   out->infantil = inf;
+  if (esc || pin || inf || strcmp(out->tela, "player") ||
+      (out->segundaLegenda != 1 && out->segundaLegenda != 2))
+    out->segundaLegenda = 0;
   if (esc || pin || inf) {
     copiar_str(out->tela, sizeof out->tela,
                pin ? "pin" : (esc ? "escolha" : "infantil"));
@@ -284,6 +289,7 @@ static int estados_discretos_iguais(const CompEstadoTela *a, const CompEstadoTel
          strcmp(a->ep, b->ep) == 0 &&
          strcmp(a->imdb, b->imdb) == 0 &&
          strcmp(a->poster, b->poster) == 0 &&
+         a->segundaLegenda == b->segundaLegenda &&
          strcmp(a->legenda, b->legenda) == 0 &&
          strcmp(a->audio, b->audio) == 0 &&
          strcmp(a->salaId, b->salaId) == 0 &&
@@ -359,13 +365,15 @@ int comp_motor_publicar_estado(CompMotor *m, const CompEstadoTela *st) {
     m->geracao++;
     if (m->geracao == 0u) m->geracao = 1u;
     limpar_pendencias_motor(m);
-    if (agoraRestrito &&
+    if ((agoraRestrito || mudouPerfil) &&
         (m->par.estado == COMP_PAR_CRIANDO || m->par.estado == COMP_PAR_PRONTO ||
-         m->par.estado == COMP_PAR_PENDENTE)) {
+         m->par.estado == COMP_PAR_PENDENTE || m->par.estado == COMP_PAR_CONFIRMANDO)) {
       memset(&m->par, 0, sizeof m->par);
-      m->par.estado = COMP_PAR_BLOQUEADO;
+      m->parExpiraMs = 0;
+      m->par.estado = agoraRestrito ? COMP_PAR_BLOQUEADO : COMP_PAR_EXPIRADO;
       copiar_str(m->par.erro, sizeof m->par.erro,
-                 i18n("Disponível apenas em perfis adultos."));
+                 agoraRestrito ? i18n("Disponível apenas em perfis adultos.") :
+                                  i18n("Este código venceu antes do celular confirmar."));
     }
   }
 
@@ -442,6 +450,7 @@ int comp_motor_gerar_estado_json(CompMotor *m, char *dst, size_t n) {
   jsw_ci(&w, "pos", pub.pos);
   jsw_ci(&w, "dur", pub.dur);
   jsw_cs(&w, "legenda", pub.legenda);
+  jsw_ci(&w, "segundaLegenda", pub.segundaLegenda);
   jsw_cs(&w, "audio", pub.audio);
   jsw_ci(&w, "trava", pub.trava ? 1 : 0);
   jsw_cs(&w, "salaId", pub.salaId);
@@ -682,11 +691,10 @@ static int processar_ws_presenca(CompMotor *m, const char *ini, const char *fim)
           d->visivel = js_num(el, elFim, "visivel", 0.0) ? 1 : 0;
           d->emFoco = (!m->restrito && m->focoCelId[0] &&
                        strcmp(d->celId, m->focoCelId) == 0) ? 1 : 0;
+          /* Presença não substitui o consentimento local nem a resposta HTTP. */
+          if ((m->par.estado == COMP_PAR_PENDENTE || m->par.estado == COMP_PAR_CONFIRMANDO) &&
+              strcmp(m->par.celId, d->celId) == 0) d->pendente = 1;
           if (d->online && !d->pendente) vivos++;
-          if (m->par.estado == COMP_PAR_PENDENTE &&
-              strcmp(m->par.celId, d->celId) == 0 && !d->pendente && d->online) {
-            m->par.estado = COMP_PAR_CONFIRMADO;
-          }
         }
       }
       el = js_prox(elFim);
@@ -722,36 +730,32 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
     char cCod[COMP_CODIGO_MAX] = {0};
     int pDono, casa;
     CompConfirmacao cf;
-    if (m->restrito) return 0;
-    // Teste #6: confirmacao atrasada durante renovacao (CRIANDO) ou codigo vencido
-    // (EXPIRADO) ou de outro codigo/parReqId deve ser descartada e nunca promover S-38.
-    if (m->par.estado == COMP_PAR_CRIANDO || m->par.estado == COMP_PAR_EXPIRADO)
-      return 0;
+    /* Um único resgate por QR. Retransmissões não substituem o aparelho
+     * em foco. Bilhetes anteriores sem expira continuam válidos só em PRONTO. */
+    if (m->restrito || m->par.estado != COMP_PAR_PRONTO) return 0;
     if (js_tem(ini, fim, "parReqId")) {
       double rid = js_num(ini, fim, "parReqId", -1.0);
-      if (!(rid == rid) || rid < 1.0 || (uint32_t)rid != m->parReqId) return 0;
+      if (!m->parReqId || rid != (double)m->parReqId) return 0;
     }
+    if (m->par.expiraEpochS > 1700000000u && js_tem(ini, fim, "expira") &&
+        js_num(ini, fim, "expira", -1.0) != (double)m->par.expiraEpochS) return 0;
     js_texto_raiz_em(ini, fim, "codigo", cCod, sizeof cCod);
-    if (cCod[0] && (m->par.estado != COMP_PAR_PRONTO && m->par.estado != COMP_PAR_PENDENTE))
-      return 0;
-    if (cCod[0] && m->par.codigo[0] && strcmp(cCod, m->par.codigo) != 0)
-      return 0;
+    if (cCod[0] && strcmp(cCod, m->par.codigo) != 0) return 0;
     js_texto_raiz_em(ini, fim, "celId", cId, sizeof cId);
     if (!cId[0]) return 0;
     js_texto_raiz_em(ini, fim, "nome", cNome, sizeof cNome);
     js_texto_raiz_em(ini, fim, "escopo", cEsc, sizeof cEsc);
     pDono = js_int(ini, fim, "perfilDono", 0.0);
     casa = (strcmp(cEsc, "casa") == 0) ? 1 : 0;
-    desmarcar_revogado(m, cId);
+    if ((cEsc[0] && !casa && strcmp(cEsc, "perfil") != 0) || casa != m->par.escopoCasa ||
+        (!casa && m->temEnv && pDono > 0 && pDono != m->estado.perfil)) return 0;
 
-    if (m->par.estado == COMP_PAR_PRONTO || m->par.estado == COMP_PAR_PENDENTE) {
-      m->par.estado = COMP_PAR_PENDENTE;
-      copiar_str(m->par.celId, sizeof m->par.celId, cId);
-      copiar_str(m->par.celNome, sizeof m->par.celNome,
-                 cNome[0] ? cNome : i18n("Celular"));
-      m->par.celEscopoCasa = casa;
-      m->par.celPerfilDono = pDono;
-    }
+    m->par.estado = COMP_PAR_PENDENTE;
+    copiar_str(m->par.celId, sizeof m->par.celId, cId);
+    copiar_str(m->par.celNome, sizeof m->par.celNome,
+               cNome[0] ? cNome : i18n("Celular"));
+    m->par.celEscopoCasa = casa;
+    m->par.celPerfilDono = pDono;
 
     memset(&cf, 0, sizeof cf);
     copiar_str(cf.celId, sizeof cf.celId, cId);
@@ -918,8 +922,9 @@ int comp_motor_receber_ws(CompMotor *m, const char *json, size_t len) {
 }
 
 int comp_motor_decidir_pareamento(CompMotor *m, const char *celId, int aceitar) {
-  int i;
-  if (!m || !celId || !celId[0]) return 0;
+  if (!m || m->restrito || !celId || !celId[0] ||
+      (m->par.estado != COMP_PAR_PENDENTE && m->par.estado != COMP_PAR_CONFIRMANDO) ||
+      strcmp(m->par.celId, celId) != 0) return 0;
   remover_conf_motor(m, celId);
   if (aceitar) {
     CompDispositivo *d = achar_ou_criar_disp(m, celId);
@@ -932,18 +937,10 @@ int comp_motor_decidir_pareamento(CompMotor *m, const char *celId, int aceitar) 
       d->pendente = 0;
       d->online = 1;
     }
-    if (m->par.estado == COMP_PAR_PENDENTE && strcmp(m->par.celId, celId) == 0)
-      m->par.estado = COMP_PAR_CONFIRMADO;
+    m->par.estado = COMP_PAR_CONFIRMADO;
   } else {
     comp_motor_marcar_revogado(m, celId);
-    if (m->par.estado == COMP_PAR_PENDENTE && strcmp(m->par.celId, celId) == 0)
-      m->par.estado = COMP_PAR_RECUSADO;
-  }
-  for (i = 0; i < m->nDisps; i++) {
-    if (strcmp(m->disps[i].celId, celId) == 0 && !aceitar) {
-      /* Already removed by comp_motor_marcar_revogado. */
-      break;
-    }
+    m->par.estado = COMP_PAR_RECUSADO;
   }
   return 1;
 }
@@ -1123,7 +1120,8 @@ void comp_motor_tick_pareamento(CompMotor *m, uint32_t agora) {
       push_aviso_motor(m, i18n("Sem resposta"));
     }
   }
-  if (m->par.estado == COMP_PAR_PRONTO && m->parExpiraMs != 0u) {
+  if ((m->par.estado == COMP_PAR_PRONTO || m->par.estado == COMP_PAR_PENDENTE) &&
+      m->parExpiraMs != 0u) {
     int32_t diff = (int32_t)(m->parExpiraMs - agora);
     if (diff <= 0) {
       m->par.restanteS = 0;
@@ -1146,6 +1144,8 @@ typedef enum CompHttpOp {
   COMP_HTTP_SESSAO,
   COMP_HTTP_PAREAR_INI,
   COMP_HTTP_PAREAR_CONF,
+  COMP_HTTP_PAREAR_CANCELAR,
+  COMP_HTTP_LEGADO,
   COMP_HTTP_DISPOSITIVOS,
   COMP_HTTP_REVOGAR,
   COMP_HTTP_ESCOPO,
@@ -1154,6 +1154,7 @@ typedef enum CompHttpOp {
 
 typedef struct CompHttpReq {
   CompHttpOp op;
+  uint32_t   epocaConta;
   char       url[COMP_URL_MAX + 96];
   char       corpo[1536];
   char       auth[3200];
@@ -1166,6 +1167,7 @@ typedef struct CompHttpReq {
   int        escopoCasa;
   uint32_t   geracao;
   uint32_t   parReqId;
+  uint32_t   parExpiraMs;
 } CompHttpReq;
 
 typedef struct CompHttpResp {
@@ -1179,22 +1181,43 @@ typedef struct CompHttpResp {
   int        escopoCasa;
   uint32_t   geracao;
   uint32_t   parReqId;
+  uint32_t   parExpiraMs;
 } CompHttpResp;
 
-static struct {
+/* Os dados que a API da TV persiste fora do canal ao vivo. Uma única
+ * /tv/sessao pode estar na fila ou em trânsito por vez. */
+typedef struct CompContextoTv {
+  int perfil, principal, infantil;
+  uint32_t geracao;
+  char nome[COMP_NOME_MAX];
+} CompContextoTv;
+
+static struct CompCliente {
   int             iniciado;
   pthread_mutex_t mtx;
   pthread_cond_t  cond;
   pthread_t       fio;
   int             fioAtivo;
   int             sair;
+  uint32_t        agoraAtual;
+  uint32_t        epocaConta;
+  char            conta[84];
+  char            arqTv[112], arqAtivo[112];
 
+  /* Daqui em diante tudo é exclusivo da conta e deve ser descartado
+   * em conjunto antes de publicar o primeiro quadro do próximo login. */
   char            tvId[COMP_TV_ID_LEN];
+  char            legado[COMP_TV_ID_LEN];
+  char            revogando[COMP_ID_MAX];
+  char            reconciliarId[COMP_ID_MAX], aceiteAposEstado[COMP_ID_MAX];
+  uint32_t        legadoEm, reconciliarEm, reconciliarPrazo;
+  int             reconciliar, parearAposLegado;
   int             flagAtivo;
   int             carregandoDisps;
   int             sessaoEmCurso;
-  uint32_t        agoraAtual;
-
+  CompContextoTv  sessaoEnviada;
+  unsigned        sessaoFalhas;
+  uint32_t        sessaoRepetirEm;
   CompMotor       motor;
   DiscordWs      *ws;
   char            wsBase[COMP_URL_MAX];
@@ -1276,23 +1299,82 @@ static void gerar_hex32(char dst[COMP_TV_ID_LEN]) {
   }
 }
 
+static void ler_tv_id(const char *arquivo, char id[COMP_TV_ID_LEN]) {
+  char *lido = dados_ler(arquivo);
+  if (lido) {
+    lido[strcspn(lido, " \t\r\n")] = '\0';
+    if (eh_hex32(lido)) copiar_str(id, COMP_TV_ID_LEN, lido);
+    free(lido);
+  }
+}
+
+/* '?' = primeiro aceite enviado, ainda sem resposta. Mesmo se o app
+ * encerrar ou sair da conta, só o GET autenticado pode torná-lo ativo. */
+static char ler_marca_vinculo(const char *arquivo) {
+  char *lido = dados_ler(arquivo);
+  char marca = lido ? lido[0] : '0';
+  free(lido);
+  return marca;
+}
+
+static void limpar_cliente_locked(void) {
+  G.epocaConta++;
+  if (G.ws) dws_fechar(G.ws);
+  for (int i = 0; i < G.respN; ++i) free(G.resps[i].corpo);
+  size_t inicio = offsetof(struct CompCliente, tvId);
+  memset((unsigned char *)&G + inicio, 0, sizeof G - inicio);
+  pthread_cond_broadcast(&G.cond);
+  // Escalone as novas tentativas das TVs após uma queda compartilhada.
+  // A semente só governa a variação do prazo de reconexão.
+  comp_motor_iniciar(&G.motor, (uint32_t)time(NULL) ^ (uint32_t)clock() ^ G.epocaConta);
+  copiar_str(G.motor.chave, sizeof G.motor.chave, compcofre_chave());
+}
+
+/* O sub só muda no laço principal (login/saída). A chave é da conta,
+ * nunca do perfil escolhido. Não usar recomenda_meu_id, que pode ficar
+ * em cache depois do logout. Trakt sem conta Nuvio tem seu próprio espaço. */
+static void travar_cliente(void) {
+  char conta[sizeof G.conta] = {0};
+  if (sessao_logada()) {
+    const char *u = sessao_usuario();
+    if (u && *u && strlen(u) < sizeof conta - 2 &&
+        !u[strspn(u, "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-")])
+      snprintf(conta, sizeof conta, "u-%s", u);
+  } else if (recomenda_ativo()) {
+    char assinatura[65];
+    if (trakt_conta_assinatura(assinatura)) snprintf(conta, sizeof conta, "t-%s", assinatura);
+  }
+  pthread_mutex_lock(&G.mtx);
+  if (!strcmp(conta, G.conta)) return;
+  limpar_cliente_locked();
+  copiar_str(G.conta, sizeof G.conta, conta);
+  if (!conta[0]) return;
+  snprintf(G.arqTv, sizeof G.arqTv, "companion-tv-%s.txt", conta);
+  snprintf(G.arqAtivo, sizeof G.arqAtivo, "companion-ativo-%s.txt", conta);
+  ler_tv_id(G.arqTv, G.tvId);
+  if (G.tvId[0]) {
+    char marca = ler_marca_vinculo(G.arqAtivo);
+    G.flagAtivo = marca == '1';
+    if (marca == '?') {
+      copiar_str(G.legado, sizeof G.legado, G.tvId);
+      G.tvId[0] = '\0';
+    }
+  } else {
+    /* Só uma consulta autenticada pode associar a instalação pré-2.1
+     * a esta conta. O Trakt também troca a assinatura a cada renovação.
+     * Seu último vínculo é só um candidato, nunca uma autorização. */
+    if (conta[0] == 't') ler_tv_id(COMP_ARQ_TRAKT, G.legado);
+    if (!G.legado[0] && ler_marca_vinculo(COMP_ARQ_ATIVO) == '1')
+      ler_tv_id(COMP_ARQ_TV_ID, G.legado);
+  }
+  G.legadoEm = G.agoraAtual;
+}
+
 static void garantir_tv_id_locked(void) {
   if (eh_hex32(G.tvId)) return;
-  {
-    char *lido = dados_ler(COMP_ARQ_TV_ID);
-    if (lido) {
-      size_t n = strcspn(lido, " \t\r\n");
-      lido[n] = '\0';
-      if (eh_hex32(lido)) {
-        copiar_str(G.tvId, sizeof G.tvId, lido);
-        free(lido);
-        return;
-      }
-      free(lido);
-    }
-  }
   gerar_hex32(G.tvId);
-  dados_gravar(COMP_ARQ_TV_ID, G.tvId);
+  if (ler_marca_vinculo(G.arqAtivo) != '0') dados_gravar(G.arqAtivo, "0");
+  dados_gravar(G.arqTv, G.tvId);
   dados_sincronizar_logo();
 }
 
@@ -1300,7 +1382,8 @@ static void definir_flag_ativo_locked(int ativo) {
   int val = ativo ? 1 : 0;
   if (G.flagAtivo == val) return;
   G.flagAtivo = val;
-  dados_gravar(COMP_ARQ_ATIVO, val ? "1" : "0");
+  dados_gravar(G.arqAtivo, val ? "1" : "0");
+  if (val && G.conta[0] == 't') dados_gravar(COMP_ARQ_TRAKT, G.tvId);
   dados_sincronizar_logo();
 }
 
@@ -1319,7 +1402,8 @@ static int quer_canal_locked(void) {
   if (G.flagAtivo) return 1;
   return G.motor.par.estado == COMP_PAR_CRIANDO ||
          G.motor.par.estado == COMP_PAR_PRONTO ||
-         G.motor.par.estado == COMP_PAR_PENDENTE;
+         G.motor.par.estado == COMP_PAR_PENDENTE ||
+         G.motor.par.estado == COMP_PAR_CONFIRMANDO;
 }
 
 static void enfileirar_ws_out_locked(const char *json) {
@@ -1333,9 +1417,10 @@ static void enfileirar_ws_out_locked(const char *json) {
 }
 
 static int preencher_auth_req(CompHttpReq *r) {
-  char tok[3000] = {0};
-  if (sessao_logada() && sessao_token_copiar(tok, sizeof tok) && tok[0]) {
-    snprintf(r->auth, sizeof r->auth, "Authorization: Bearer %s", tok);
+  if (!G.conta[0]) return 0;
+  if (G.conta[0] == 'u') {
+    /* O JWT só entra no pedido local do worker, após validar a época. */
+    if (!sessao_logada() || strcmp(sessao_usuario(), G.conta + 2)) return 0;
     snprintf(r->via, sizeof r->via, "%s", "X-Nuvio-Auth: nuvio");
     if (perfis_ativo() > 0 && !perfis_precisa_escolher())
       snprintf(r->perfilHdr, sizeof r->perfilHdr, "X-Nuvio-Perfil: %d", perfis_ativo());
@@ -1344,7 +1429,10 @@ static int preencher_auth_req(CompHttpReq *r) {
   if (recomenda_ativo()) {
     const char *cab[5] = { NULL, NULL, NULL, NULL, NULL };
     char aut[512] = {0}, via[64] = {0}, pf[32] = {0};
-    if (recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, pf, sizeof pf)) {
+    char assinatura[65];
+    if (recomenda_cabecalhos(cab, aut, sizeof aut, via, sizeof via, pf, sizeof pf) &&
+        !strcmp(via, "X-Nuvio-Auth: trakt") && trakt_conta_assinatura(assinatura) &&
+        !strcmp(assinatura, G.conta + 2)) {
       copiar_str(r->auth, sizeof r->auth, aut);
       copiar_str(r->via, sizeof r->via, via);
       copiar_str(r->perfilHdr, sizeof r->perfilHdr, pf);
@@ -1389,6 +1477,23 @@ static void *companion_worker(void *arg) {
       resp.escopoCasa = req.escopoCasa;
       resp.geracao = req.geracao;
       resp.parReqId = req.parReqId;
+      resp.parExpiraMs = req.parExpiraMs;
+
+      /* Renovação de JWT pode usar a rede. Nunca fazê-la no render nem
+       * segurando a trava do Companion. Não reutilizar uma requisição de
+       * outra conta com o token que chegou depois da troca. */
+      if (!strcmp(req.via, "X-Nuvio-Auth: nuvio")) {
+        char tok[3000], dono[84];
+        int valido = sessao_token_copiar(tok, sizeof tok) &&
+                     sessao_identidade_local_copiar(dono, sizeof dono, tok, sizeof tok);
+        pthread_mutex_lock(&G.mtx);
+        int vigente = !G.sair && req.epocaConta == G.epocaConta;
+        if (valido) valido = vigente && !strcmp(dono, G.conta + 2);
+        pthread_mutex_unlock(&G.mtx);
+        if (!vigente) continue;
+        if (!valido) goto resposta;
+        snprintf(req.auth, sizeof req.auth, "Authorization: Bearer %s", tok);
+      }
 
       if (req.auth[0]) cab[nc++] = req.auth;
       if (req.via[0]) cab[nc++] = req.via;
@@ -1430,15 +1535,15 @@ static void *companion_worker(void *arg) {
       }
 #endif
 
+resposta:
       pthread_mutex_lock(&G.mtx);
-      if (G.sair) {
+      /* Nunca perder uma decisão já gravada no servidor por falta de
+       * espaço na fila. O render libera o fio ao consumir as respostas. */
+      while (!G.sair && req.epocaConta == G.epocaConta && G.respN >= COMP_HTTP_CAP)
+        pthread_cond_wait(&G.cond, &G.mtx);
+      if (G.sair || req.epocaConta != G.epocaConta) {
         free(resp.corpo);
       } else {
-        if (G.respN >= COMP_HTTP_CAP) {
-          free(G.resps[0].corpo);
-          memmove(&G.resps[0], &G.resps[1], (size_t)(COMP_HTTP_CAP - 1) * sizeof G.resps[0]);
-          G.respN = COMP_HTTP_CAP - 1;
-        }
         G.resps[G.respN++] = resp;
       }
       pthread_mutex_unlock(&G.mtx);
@@ -1462,11 +1567,9 @@ static int enfileirar_http_locked(const CompHttpReq *req) {
         (req->op == COMP_HTTP_SESSAO || req->op == COMP_HTTP_DISPOSITIVOS))
       return 1;
   }
-  if (G.reqN >= COMP_HTTP_CAP) {
-    memmove(&G.reqs[0], &G.reqs[1], (size_t)(COMP_HTTP_CAP - 1) * sizeof G.reqs[0]);
-    G.reqN = COMP_HTTP_CAP - 1;
-  }
-  G.reqs[G.reqN++] = *req;
+  if (G.reqN >= COMP_HTTP_CAP) return 0;
+  G.reqs[G.reqN] = *req;
+  G.reqs[G.reqN++].epocaConta = G.epocaConta;
   pthread_cond_signal(&G.cond);
   return 1;
 }
@@ -1495,11 +1598,41 @@ static int parsear_dispositivos_json(const char *corpo, const char *fim,
     d.pendente = (strcmp(est, "pendente") == 0) ? 1 : 0;
     d.pushAtivo = js_num(el, elFim, "pushAtivo", 0.0) ? 1 : 0;
     d.vistoEm = (uint32_t)js_num(el, elFim, "vistoEm", 0.0);
-    if (d.celId[0] && strcmp(est, "revogado") != 0)
+    if (d.celId[0] && (d.pendente || !strcmp(est, "ativo")))
       out[n++] = d;
     el = js_prox(elFim);
   }
   return n;
+}
+
+static CompContextoTv contexto_tv_locked(void) {
+  CompContextoTv tv = {
+    .perfil = G.motor.temEnv ? G.motor.estado.perfil : perfis_ativo(),
+    .principal = perfis_principal(),
+    .infantil = G.motor.estado.infantil || perfil_infantil_ativo(),
+    .geracao = G.motor.geracao
+  };
+  copiar_str(tv.nome, sizeof tv.nome, G.motor.estado.perfilNome);
+  return tv;
+}
+
+static int sessao_atual_locked(const CompContextoTv *tv) {
+  const CompContextoTv *enviada = &G.sessaoEnviada;
+  return enviada->perfil == tv->perfil && enviada->principal == tv->principal &&
+         enviada->infantil == tv->infantil && enviada->geracao == tv->geracao &&
+         !strcmp(enviada->nome, tv->nome);
+}
+
+static void repetir_sessao_locked(uint32_t agora) {
+  if (!G.ws) {
+    if (quer_canal_locked()) comp_motor_agendar_reconexao(&G.motor, agora);
+    return;
+  }
+  /* Mensagens do WS reiniciam a espera do próprio canal. O POST tem
+   * um relógio independente, com espera entre 1 e 30 segundos. */
+  uint32_t atraso = COMP_BACKOFF_MIN_MS << G.sessaoFalhas;
+  if (G.sessaoFalhas < 5) ++G.sessaoFalhas;
+  G.sessaoRepetirEm = agora + (atraso < COMP_BACKOFF_MAX_MS ? atraso : COMP_BACKOFF_MAX_MS);
 }
 
 static void enfileirar_sessao_locked(uint32_t agora) {
@@ -1507,46 +1640,52 @@ static void enfileirar_sessao_locked(uint32_t agora) {
   char base[COMP_URL_MAX];
   Jsw w;
   const char *txt;
-  (void)agora;
-
   if (G.sessaoEmCurso) return;
-  if (!base_rec_copiar(base, sizeof base)) return;
+  CompContextoTv tv = contexto_tv_locked();
+  if (!sessao_atual_locked(&tv)) G.sessaoFalhas = 0;
+  else if (G.ws && (!G.sessaoFalhas || (int32_t)(agora - G.sessaoRepetirEm) < 0)) return;
+  G.sessaoEnviada = tv;
   memset(&r, 0, sizeof r);
-  if (!preencher_auth_req(&r)) return;
+  if (!base_rec_copiar(base, sizeof base) || !preencher_auth_req(&r)) {
+    repetir_sessao_locked(agora);
+    return;
+  }
   garantir_tv_id_locked();
 
   r.op = COMP_HTTP_SESSAO;
   r.isPost = 1;
   snprintf(r.url, sizeof r.url, "%s/v1/companion/tv/sessao", base);
-  r.geracao = G.motor.geracao;
+  r.geracao = tv.geracao;
 
   jsw_iniciar(&w);
   jsw_obj_ini(&w);
   jsw_cs(&w, "tvId", G.tvId);
   jsw_cs(&w, "nomeTv", nome_tv_padrao());
-  jsw_ci(&w, "perfil", G.motor.temEnv ? G.motor.estado.perfil : perfis_ativo());
-  jsw_cs(&w, "perfilNome", G.motor.estado.perfilNome);
-  jsw_ci(&w, "inf", (G.motor.estado.infantil || perfil_infantil_ativo()) ? 1 : 0);
-  jsw_ci(&w, "geracao", (long long)G.motor.geracao);
+  jsw_ci(&w, "perfilPrincipal", tv.principal);
+  jsw_ci(&w, "perfil", tv.perfil);
+  jsw_cs(&w, "perfilNome", tv.nome);
+  jsw_ci(&w, "inf", tv.infantil);
+  jsw_ci(&w, "geracao", tv.geracao);
   jsw_obj_fim(&w);
   txt = jsw_texto_final(&w);
   if (txt) copiar_str(r.corpo, sizeof r.corpo, txt);
   jsw_livre(&w);
 
-  if (enfileirar_http_locked(&r))
-    G.sessaoEmCurso = 1;
+  if (r.corpo[0] && enfileirar_http_locked(&r)) G.sessaoEmCurso = 1;
+  else repetir_sessao_locked(agora);
 }
 
 static void enfileirar_dispositivos_locked(void) {
   CompHttpReq r;
   char base[COMP_URL_MAX];
-  if (!eh_hex32(G.tvId)) return;
+  const char *id = G.legado[0] ? G.legado : G.tvId;
+  if (!eh_hex32(id) || (G.legado[0] && G.carregandoDisps)) return;
   if (!base_rec_copiar(base, sizeof base)) return;
   memset(&r, 0, sizeof r);
   if (!preencher_auth_req(&r)) return;
-  r.op = COMP_HTTP_DISPOSITIVOS;
+  r.op = G.legado[0] ? COMP_HTTP_LEGADO : COMP_HTTP_DISPOSITIVOS;
   r.isPost = 0;
-  snprintf(r.url, sizeof r.url, "%s/v1/companion/dispositivos?tvId=%s", base, G.tvId);
+  snprintf(r.url, sizeof r.url, "%s/v1/companion/dispositivos?tvId=%s", base, id);
   if (enfileirar_http_locked(&r))
     G.carregandoDisps = 1;
 }
@@ -1577,6 +1716,93 @@ static const char *mensagem_erro_parear(int status, const char *erroMsg) {
   return i18n("Não foi possível gerar o código agora.");
 }
 
+static void avisar_decisao_locked(const char *celId, int aceitar) {
+  char msg[256];
+  if (!comp_motor_gerar_decisao_json(celId, aceitar, msg, sizeof msg)) return;
+  if (G.ws && G.motor.wsAberto) dws_enviar(G.ws, msg);
+  else if (G.ws || quer_canal_locked()) enfileirar_ws_out_locked(msg);
+}
+
+/* O cancelamento se refere ao código, nunca a um telefone já vinculado.
+ * Se o serviço antigo não tiver a rota, o prazo e o estado local seguem valendo. */
+static int post_pareamento_locked(const char *codigo, const char *celId, int aceitar) {
+  CompHttpReq r = {0};
+  char base[COMP_URL_MAX];
+  Jsw w;
+  const char *txt;
+  if (!codigo || !codigo[0] || !base_rec_copiar(base, sizeof base) || !preencher_auth_req(&r))
+    return 0;
+  r.op = celId ? COMP_HTTP_PAREAR_CONF : COMP_HTTP_PAREAR_CANCELAR;
+  r.isPost = 1;
+  r.parReqId = G.motor.parReqId;
+  r.parExpiraMs = G.motor.parExpiraMs;
+  snprintf(r.url, sizeof r.url, "%s/v1/companion/parear/%s", base, celId ? "confirmar" : "cancelar");
+  jsw_iniciar(&w);
+  jsw_obj_ini(&w);
+  jsw_cs(&w, "tvId", G.tvId);
+  jsw_cs(&w, "codigo", codigo);
+  if (celId) {
+    copiar_str(r.celId, sizeof r.celId, celId);
+    r.aceitar = !!aceitar;
+    jsw_cs(&w, "celId", celId);
+    jsw_ci(&w, "aceitar", r.aceitar);
+  }
+  jsw_obj_fim(&w);
+  txt = jsw_texto_final(&w);
+  if (txt) copiar_str(r.corpo, sizeof r.corpo, txt);
+  jsw_livre(&w);
+  return r.corpo[0] && enfileirar_http_locked(&r);
+}
+
+static void cancelar_codigo_locked(const CompPareamentoInfo *par) {
+  if (par->estado != COMP_PAR_PRONTO && par->estado != COMP_PAR_PENDENTE) return;
+  if (par->estado == COMP_PAR_PENDENTE)
+    avisar_decisao_locked(par->celId, 0);
+  post_pareamento_locked(par->codigo, NULL, 0);
+}
+
+static int tem_ativo_locked(void) {
+  for (int i = 0; i < G.motor.nDisps; ++i)
+    if (!G.motor.disps[i].pendente) return 1;
+  return 0;
+}
+
+static void sincronizar_vinculo_locked(void) {
+  definir_flag_ativo_locked(tem_ativo_locked());
+  if (quer_canal_locked()) return;
+  if (G.ws) dws_fechar(G.ws);
+  G.ws = NULL;
+  G.bilhete[0] = '\0';
+  G.wsOutN = 0;
+  G.aceiteAposEstado[0] = '\0';
+  comp_motor_marcar_ws_aberto(&G.motor, 0);
+}
+
+static void confirmar_ativo_locked(const char *celId) {
+  /* A resposta pertence à mesma conta (época conferida no worker), mesmo
+   * se o PIN ou uma troca de perfil já fechou a folha de confirmação.
+   * Só o pedido ainda visível recebe os dados e o aviso daquele perfil. */
+  int atual = G.motor.par.estado == COMP_PAR_CONFIRMANDO &&
+              comp_motor_decidir_pareamento(&G.motor, celId, 1);
+  if (G.reconciliar && !strcmp(G.reconciliarId, celId)) G.reconciliar = 0;
+  definir_flag_ativo_locked(1);
+  copiar_str(G.aceiteAposEstado, sizeof G.aceiteAposEstado, celId);
+  if (atual) push_aviso_motor(&G.motor, i18n("Celular conectado."));
+  else enfileirar_sessao_locked(G.agoraAtual);
+}
+
+static void aplicar_lista_locked(const char *c, const char *fim) {
+  CompDispositivo lista[COMP_MAX_DISPOSITIVOS];
+  int nd = parsear_dispositivos_json(c, fim, lista);
+  if (G.reconciliar) {
+    for (int i = 0; i < nd; ++i)
+      if (!lista[i].pendente && !strcmp(lista[i].celId, G.reconciliarId))
+        confirmar_ativo_locked(lista[i].celId);
+  }
+  comp_motor_aplicar_lista_rest(&G.motor, lista, nd);
+  sincronizar_vinculo_locked();
+}
+
 static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
   const char *c = rr->corpo;
   const char *fim = c ? (c + rr->nCorpo) : NULL;
@@ -1584,42 +1810,71 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
 
   if (c && fim) js_texto_raiz_em(c, fim, "erro", erroMsg, sizeof erroMsg);
 
+  if ((rr->op == COMP_HTTP_SESSAO || rr->op == COMP_HTTP_DISPOSITIVOS) &&
+      rr->status == 403) {
+    /* A API negou a titularidade desta TV. Nem um WS ainda aberto pode
+     * continuar publicando. Guardar o vínculo em disco para o próximo
+     * login da conta, mas um pareamento novo aqui terá outro ID. */
+    int pareando = G.motor.par.estado != COMP_PAR_NENHUM;
+    limpar_cliente_locked();
+    if (pareando) {
+      G.motor.par.estado = COMP_PAR_ERRO;
+      copiar_str(G.motor.par.erro, sizeof G.motor.par.erro,
+                 i18n("Entre com sua conta na TV para conectar um celular."));
+    }
+    return;
+  }
+
   switch (rr->op) {
-    case COMP_HTTP_SESSAO:
+    case COMP_HTTP_SESSAO: {
+      CompContextoTv atual = contexto_tv_locked();
       G.sessaoEmCurso = 0;
-      if (rr->status >= 200 && rr->status < 300 && c) {
-        CompDispositivo lista[COMP_MAX_DISPOSITIVOS];
-        int nd = parsear_dispositivos_json(c, fim, lista);
-        js_texto_raiz_em(c, fim, "ws", G.wsBase, sizeof G.wsBase);
-        js_texto_raiz_em(c, fim, "bilhete", G.bilhete, sizeof G.bilhete);
-        comp_motor_aplicar_lista_rest(&G.motor, lista, nd);
-        if (nd > 0) {
-          definir_flag_ativo_locked(1);
-        } else if (G.flagAtivo && G.motor.par.estado == COMP_PAR_NENHUM) {
-          definir_flag_ativo_locked(0);
-        }
-        if (quer_canal_locked() && G.wsBase[0] && G.bilhete[0])
-          abrir_ws_locked();
-        else if (!quer_canal_locked() && G.ws) {
-          dws_fechar(G.ws);
-          G.ws = NULL;
-          comp_motor_marcar_ws_aberto(&G.motor, 0);
-        }
-      } else if (quer_canal_locked()) {
-        comp_motor_agendar_reconexao(&G.motor, agora);
+      if (!sessao_atual_locked(&atual)) {
+        /* Não aplicar a lista nem o bilhete do perfil anterior. O único
+         * pedido seguinte já carrega o último perfil, inclusive o principal. */
+        if (quer_canal_locked()) enfileirar_sessao_locked(agora);
+        break;
       }
+      if (rr->status == 200 && c && js_int(c, fim, "ok", 0) == 1 &&
+          js_array_presente(c, fim, "dispositivos") &&
+          (G.ws || (js_tem(c, fim, "ws") && js_tem(c, fim, "bilhete")))) {
+        G.sessaoFalhas = 0;
+        /* A atualização em HTTP não substitui uma conexão já estabelecida.
+         * Na próxima reconexão será pedido um bilhete de uso único, novo. */
+        if (!G.ws) {
+          js_texto_raiz_em(c, fim, "ws", G.wsBase, sizeof G.wsBase);
+          js_texto_raiz_em(c, fim, "bilhete", G.bilhete, sizeof G.bilhete);
+          if (!G.wsBase[0] || !G.bilhete[0]) {
+            repetir_sessao_locked(agora);
+            break;
+          }
+        }
+        aplicar_lista_locked(c, fim);
+        if (!G.ws && quer_canal_locked() && G.wsBase[0] && G.bilhete[0])
+          abrir_ws_locked();
+      } else repetir_sessao_locked(agora);
       break;
+    }
 
     case COMP_HTTP_PAREAR_INI:
-      if (G.motor.par.estado != COMP_PAR_CRIANDO || rr->parReqId != G.motor.parReqId) break;
+      if (G.motor.par.estado != COMP_PAR_CRIANDO || rr->parReqId != G.motor.parReqId) {
+        /* A pessoa voltou antes de receber o QR. A renovação já invalida o anterior. */
+        if (G.motor.par.estado != COMP_PAR_CRIANDO && rr->status == 200 && c) {
+          char codigo[COMP_CODIGO_MAX] = {0};
+          js_texto_raiz_em(c, fim, "codigo", codigo, sizeof codigo);
+          post_pareamento_locked(codigo, NULL, 0);
+        }
+        break;
+      }
       if (rr->status >= 200 && rr->status < 300 && c) {
-        uint32_t expEpoch = (uint32_t)js_num(c, fim, "expira", 0.0);
+        double exp = js_num(c, fim, "expira", 0.0);
+        uint32_t expEpoch = exp > 0 && exp <= UINT32_MAX ? (uint32_t)exp : 0;
         uint32_t durMs = 300000u;
         if (expEpoch > 1700000000u) {
           time_t agoraS = time(NULL);
           if (agoraS > 1700000000) {
             int64_t delta = (int64_t)expEpoch - (int64_t)agoraS;
-            if (delta < 30) delta = 30;
+            if (delta < 0) delta = 0;
             if (delta > 600) delta = 600;
             durMs = (uint32_t)delta * 1000u;
           }
@@ -1648,52 +1903,85 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
       }
       break;
 
-    case COMP_HTTP_PAREAR_CONF:
-      if (rr->parReqId != 0u && rr->parReqId != G.motor.parReqId) break;
-      if (rr->status >= 200 && rr->status < 300) {
-        if (rr->aceitar) {
-          definir_flag_ativo_locked(1);
-          push_aviso_motor(&G.motor, i18n("Celular conectado."));
-          enfileirar_dispositivos_locked();
-          if (!G.ws && !G.sessaoEmCurso) enfileirar_sessao_locked(agora);
-        } else {
-          enfileirar_dispositivos_locked();
+    case COMP_HTTP_PAREAR_CONF: {
+      char estado[24] = {0};
+      if (c) js_texto_raiz_em(c, fim, "estado", estado, sizeof estado);
+      if (!rr->aceitar) break;
+      if (rr->status == 200 && c && js_num(c, fim, "ok", 0.0) == 1.0 && !strcmp(estado, "ativo")) {
+        confirmar_ativo_locked(rr->celId);
+        enfileirar_dispositivos_locked();
+        if (!G.ws && !G.sessaoEmCurso) enfileirar_sessao_locked(agora);
+      } else if (rr->status < 400 || rr->status >= 500 || rr->status == 408) {
+        /* A resposta pode ter se perdido DEPOIS da gravação. A TV nunca
+         * deve anunciar uma recusa em nome de quem acabou de aceitar. */
+        G.reconciliar = 1;
+        G.reconciliarEm = agora;
+        G.reconciliarPrazo = rr->parExpiraMs;
+        copiar_str(G.reconciliarId, sizeof G.reconciliarId, rr->celId);
+      } else if (rr->parReqId == G.motor.parReqId &&
+                 G.motor.par.estado == COMP_PAR_CONFIRMANDO && !strcmp(G.motor.par.celId, rr->celId)) {
+        int venceu = rr->status == 404 || rr->status == 410;
+        if (!G.flagAtivo) {
+          dados_gravar(G.arqAtivo, "0");
+          dados_sincronizar_logo();
         }
-      } else {
-        push_aviso_motor(&G.motor,
-                         (rr->status == 404)
-                             ? i18n("Este código venceu antes do celular confirmar.")
-                             : i18n("Não foi possível confirmar agora."));
+        G.motor.par.estado = venceu ? COMP_PAR_EXPIRADO : COMP_PAR_ERRO;
+        copiar_str(G.motor.par.erro, sizeof G.motor.par.erro,
+                   venceu ? i18n("Este código venceu antes do celular confirmar.") :
+                            i18n("Não foi possível confirmar agora."));
       }
       break;
+    }
 
+    case COMP_HTTP_LEGADO:
     case COMP_HTTP_DISPOSITIVOS:
       G.carregandoDisps = 0;
-      if (rr->status >= 200 && rr->status < 300 && c) {
-        CompDispositivo lista[COMP_MAX_DISPOSITIVOS];
-        int nd = parsear_dispositivos_json(c, fim, lista);
-        comp_motor_aplicar_lista_rest(&G.motor, lista, nd);
-        definir_flag_ativo_locked(nd > 0);
-        if (nd == 0 && G.ws &&
-            G.motor.par.estado != COMP_PAR_CRIANDO &&
-            G.motor.par.estado != COMP_PAR_PRONTO &&
-            G.motor.par.estado != COMP_PAR_PENDENTE) {
-          dws_fechar(G.ws);
-          G.ws = NULL;
-          comp_motor_marcar_ws_aberto(&G.motor, 0);
-        } else if (nd > 0 && !G.ws && !G.sessaoEmCurso && !G.motor.aguardandoRecon) {
+      if (rr->status == 200 && c && js_int(c, fim, "ok", 0) == 1 &&
+          js_array_presente(c, fim, "dispositivos")) {
+        if (rr->op == COMP_HTTP_LEGADO) {
+          copiar_str(G.tvId, sizeof G.tvId, G.legado);
+          G.legado[0] = '\0';
+          dados_gravar(G.arqTv, G.tvId);
+          if (ler_marca_vinculo(G.arqAtivo) == '?') dados_gravar(G.arqAtivo, "0");
+          dados_sincronizar_logo();
+        }
+        aplicar_lista_locked(c, fim);
+        if (G.flagAtivo && !G.ws && !G.sessaoEmCurso && !G.motor.aguardandoRecon)
           enfileirar_sessao_locked(agora);
+      } else if (rr->op == COMP_HTTP_LEGADO) {
+        if (rr->status == 403 || rr->status == 404) G.legado[0] = '\0';
+        else {
+          G.legadoEm = agora + COMP_BACKOFF_MAX_MS;
+          if (G.parearAposLegado) {
+            G.parearAposLegado = 0;
+            G.motor.par.estado = COMP_PAR_ERRO;
+            copiar_str(G.motor.par.erro, sizeof G.motor.par.erro, mensagem_erro_parear(rr->status, erroMsg));
+          }
         }
       }
       break;
 
-    case COMP_HTTP_REVOGAR:
-      enfileirar_dispositivos_locked();
+    case COMP_HTTP_REVOGAR: {
+      G.revogando[0] = '\0';
+      if (rr->status == 200 && c && js_int(c, fim, "ok", 0) == 1) {
+        char msg[256];
+        comp_motor_marcar_revogado(&G.motor, rr->celId);
+        if (G.ws && comp_motor_gerar_revogar_json(rr->celId, msg, sizeof msg)) {
+          if (G.motor.wsAberto) dws_enviar(G.ws, msg);
+          else enfileirar_ws_out_locked(msg);
+        }
+        sincronizar_vinculo_locked();
+        push_aviso_motor(&G.motor, i18n("Celular desconectado."));
+        enfileirar_dispositivos_locked();
+      } else push_aviso_motor(&G.motor, i18n("Não foi possível agora. Tente novamente."));
       break;
+    }
 
     case COMP_HTTP_ESCOPO:
-      if (rr->status >= 200 && rr->status < 300) {
+      if (rr->status == 200 && c && js_int(c, fim, "ok", 0) == 1) {
         char msg[256];
+        int dono = js_int(c, fim, "perfilDono", 0);
+        if (dono <= 0 && !rr->escopoCasa) dono = (int)rr->parReqId;
         Jsw w;
         const char *txt;
         jsw_iniciar(&w);
@@ -1701,6 +1989,7 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
         jsw_cs(&w, "t", "escopo");
         jsw_cs(&w, "celId", rr->celId);
         jsw_cs(&w, "escopo", rr->escopoCasa ? "casa" : "perfil");
+        if (dono > 0) jsw_ci(&w, "perfilDono", dono);
         jsw_obj_fim(&w);
         txt = jsw_texto_final(&w);
         if (txt) copiar_str(msg, sizeof msg, txt);
@@ -1711,7 +2000,7 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
           CompDispositivo *d = &G.motor.disps[i];
           if (strcmp(d->celId, rr->celId)) continue;
           d->escopoCasa = rr->escopoCasa;
-          d->perfilDono = rr->escopoCasa ? 0 : (int)rr->parReqId;
+          if (dono > 0) d->perfilDono = dono;
         }
       } else push_aviso_motor(&G.motor, i18n("Não foi possível mudar quem usa este celular."));
       enfileirar_dispositivos_locked();
@@ -1737,33 +2026,21 @@ static void processar_http_resp_locked(const CompHttpResp *rr, uint32_t agora) {
       }
       break;
 
+    case COMP_HTTP_PAREAR_CANCELAR:
     case COMP_HTTP_NENHUM:
       break;
   }
 }
 
 int companion_iniciar(void) {
-  char *lido;
   if (G.iniciado) return 1;
   memset(&G, 0, sizeof G);
   pthread_mutex_init(&G.mtx, NULL);
   pthread_cond_init(&G.cond, NULL);
 
-  lido = dados_ler(COMP_ARQ_TV_ID);
-  if (lido) {
-    size_t n = strcspn(lido, " \t\r\n");
-    lido[n] = '\0';
-    if (eh_hex32(lido)) copiar_str(G.tvId, sizeof G.tvId, lido);
-    free(lido);
-  }
-  lido = dados_ler(COMP_ARQ_ATIVO);
-  if (lido) {
-    G.flagAtivo = (lido[0] == '1') ? 1 : 0;
-    free(lido);
-  }
-
-  comp_motor_iniciar(&G.motor, 0x6d2b79f5u);
-  copiar_str(G.motor.chave, sizeof G.motor.chave, compcofre_chave());
+  travar_cliente();
+  if (!G.epocaConta) limpar_cliente_locked();
+  pthread_mutex_unlock(&G.mtx);
   G.iniciado = 1;
   return 1;
 }
@@ -1797,10 +2074,19 @@ void companion_encerrar(void) {
   memset(&G, 0, sizeof G);
 }
 
+int companion_tem_vinculo(void) {
+  if (!G.iniciado) return 0;
+  travar_cliente();
+  int ativo = G.flagAtivo || tem_ativo_locked();
+  pthread_mutex_unlock(&G.mtx);
+  return ativo;
+}
+
 int companion_disponivel(void) {
   char base[COMP_URL_MAX];
   if (!base_rec_copiar(base, sizeof base)) return 0;
-  return sessao_logada() || recomenda_ativo();
+  char assinatura[65];
+  return sessao_logada() || (recomenda_ativo() && trakt_conta_assinatura(assinatura));
 }
 
 static void montar_corpo_push_locked(const char *celId, const char *motivo,
@@ -1833,9 +2119,10 @@ static void montar_corpo_push_locked(const char *celId, const char *motivo,
 }
 
 void companion_atualizar(uint32_t agora) {
+  int iniciar = 0, casa = 0;
   if (!G.iniciado) return;
 
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   G.agoraAtual = agora;
 
   /* 1. Drain completed HTTP jobs from worker thread. */
@@ -1843,11 +2130,38 @@ void companion_atualizar(uint32_t agora) {
     CompHttpResp rr = G.resps[0];
     memmove(&G.resps[0], &G.resps[1], (size_t)(G.respN - 1) * sizeof G.resps[0]);
     G.respN--;
+    pthread_cond_signal(&G.cond);
     processar_http_resp_locked(&rr, agora);
     free(rr.corpo);
   }
 
+  if (G.legado[0] && !G.carregandoDisps && (int32_t)(agora - G.legadoEm) >= 0) {
+    enfileirar_dispositivos_locked();
+    G.legadoEm = agora + COMP_BACKOFF_MIN_MS;
+  }
+  if (G.parearAposLegado && !G.legado[0]) {
+    G.parearAposLegado = 0;
+    iniciar = G.motor.par.estado == COMP_PAR_CRIANDO;
+    casa = G.motor.par.escopoCasa;
+  }
+  if (G.reconciliar && !G.carregandoDisps && (int32_t)(agora - G.reconciliarEm) >= 0) {
+    if ((int32_t)(agora - G.reconciliarPrazo) >= 0 && G.reconciliar > 1) {
+      G.reconciliar = 0;
+      if (G.motor.par.estado == COMP_PAR_CONFIRMANDO && !strcmp(G.motor.par.celId, G.reconciliarId)) {
+        G.motor.par.estado = COMP_PAR_ERRO;
+        copiar_str(G.motor.par.erro, sizeof G.motor.par.erro, i18n("Não foi possível confirmar agora."));
+      }
+    } else {
+      G.reconciliar = 2;
+      G.reconciliarEm = agora + 2500u;
+      enfileirar_dispositivos_locked();
+    }
+  }
+
   /* 2. Tick pairing expiration countdown. */
+  if (G.motor.par.estado == COMP_PAR_PENDENTE && G.motor.parExpiraMs &&
+      (int32_t)(G.motor.parExpiraMs - agora) <= 0)
+    cancelar_codigo_locked(&G.motor.par);
   comp_motor_tick_pareamento(&G.motor, agora);
 
   /* 3. Advance WebSocket state & pump at most COMP_MAX_MSG_POR_QUADRO (4) msgs/frame. */
@@ -1885,11 +2199,17 @@ void companion_atualizar(uint32_t agora) {
       }
       if (G.motor.estadoSujo) {
         char json[8192];
-        if (comp_motor_gerar_estado_json(&G.motor, json, sizeof json))
-          dws_enviar(G.ws, json);
+        if (comp_motor_gerar_estado_json(&G.motor, json, sizeof json) && dws_enviar(G.ws, json) != 0)
+          G.motor.estadoSujo = 1;
+      }
+      /* O aceite libera um snapshot no servidor. Publicar primeiro o novo
+       * estado (eventualmente PIN/infantil) para não liberar o título anterior. */
+      if (G.aceiteAposEstado[0] && !G.motor.estadoSujo) {
+        avisar_decisao_locked(G.aceiteAposEstado, 1);
+        G.aceiteAposEstado[0] = '\0';
       }
     }
-  } else if (quer_canal_locked() && companion_disponivel() && !G.sessaoEmCurso) {
+  } else if (!G.legado[0] && !iniciar && quer_canal_locked() && companion_disponivel() && !G.sessaoEmCurso) {
     int pode = 1;
     if (G.motor.aguardandoRecon) {
       int32_t diff = (int32_t)(agora - G.motor.reconectarEmMs);
@@ -1905,6 +2225,8 @@ void companion_atualizar(uint32_t agora) {
       }
     }
   }
+
+  if (G.ws && G.sessaoFalhas && quer_canal_locked()) enfileirar_sessao_locked(agora);
 
   /* 4. Handle async HTTP push fallback requested by DO (`push_resultado.dispararPush == 1`). */
   {
@@ -1928,6 +2250,7 @@ void companion_atualizar(uint32_t agora) {
   }
 
   pthread_mutex_unlock(&G.mtx);
+  if (iniciar) companion_iniciar_pareamento(casa);
 }
 
 static void aplicar_defs_em_estado_locked(CompEstadoTela *st) {
@@ -1965,10 +2288,14 @@ static void aplicar_defs_em_estado_locked(CompEstadoTela *st) {
 void companion_publicar_estado(const CompEstadoTela *st) {
   CompEstadoTela merged;
   if (!G.iniciado || !st) return;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   merged = *st;
   aplicar_defs_em_estado_locked(&merged);
+  if (estado_em_escolha(&merged) || estado_pin_ativo(&merged) || estado_infantil(&merged) ||
+      (G.motor.temEnv && merged.perfil != G.motor.estado.perfil))
+    cancelar_codigo_locked(&G.motor.par);
   comp_motor_publicar_estado(&G.motor, &merged);
+  if (G.ws && quer_canal_locked()) enfileirar_sessao_locked(G.agoraAtual);
   pthread_mutex_unlock(&G.mtx);
 }
 
@@ -1984,7 +2311,7 @@ void companion_definir_grupo(const char *codigo, const char *fase,
                              const char *vencedor, int membros, int prontos) {
   CompEstadoTela st;
   if (!G.iniciado) return;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   copiar_str(G.grupoCodDef, sizeof G.grupoCodDef, codigo ? codigo : "");
   copiar_str(G.grupoFaseDef, sizeof G.grupoFaseDef, fase ? fase : "");
   copiar_str(G.grupoVencedorDef, sizeof G.grupoVencedorDef, vencedor ? vencedor : "");
@@ -2031,7 +2358,7 @@ void companion_definir_resenha(const char *imdb, int nota10, int spoiler,
                                const char *linkLb) {
   CompEstadoTela st;
   if (!G.iniciado) return;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   if (imdb && imdb[0] && linkLb && linkLb[0] && !perfil_infantil_ativo())
     registrar_lb_cache_locked(imdb, linkLb);
   copiar_str(G.resenhaImdbDef, sizeof G.resenhaImdbDef, imdb ? imdb : "");
@@ -2056,7 +2383,7 @@ int companion_resenha_link_lb(const char *imdb, char *dst, size_t n) {
   if (!G.iniciado || !imdb || !imdb[0] || perfil_infantil_ativo() ||
       perfis_precisa_escolher() || !companion_disponivel())
     return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   p = perfis_ativo();
   if (p != G.lbCachePerfil) {
     G.lbCacheN = 0;
@@ -2086,7 +2413,7 @@ int companion_tem_resenha_lb(const char *imdb) {
 void companion_definir_diario(int total) {
   CompEstadoTela st;
   if (!G.iniciado) return;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   G.diarioTotalDef = total < 0 ? 0 : total;
   G.diarioDefAtivo = (G.diarioTotalDef > 0) ? 1 : 0;
 
@@ -2105,7 +2432,8 @@ int companion_iniciar_pareamento(int escopo) {
 
   if (!G.iniciado) return 0;
 
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
+  G.parearAposLegado = 0;
   if (G.motor.restrito || perfil_infantil_ativo() || perfis_precisa_escolher()) {
     memset(&G.motor.par, 0, sizeof G.motor.par);
     G.motor.par.estado = COMP_PAR_BLOQUEADO;
@@ -2134,10 +2462,21 @@ int companion_iniciar_pareamento(int escopo) {
     return 0;
   }
 
-  garantir_tv_id_locked();
   memset(&G.motor.par, 0, sizeof G.motor.par);
   G.motor.par.estado = COMP_PAR_CRIANDO;
   G.motor.par.escopoCasa = casa;
+  if (G.legado[0]) {
+    enfileirar_dispositivos_locked();
+    G.parearAposLegado = G.carregandoDisps;
+    int aguardando = G.parearAposLegado;
+    if (!aguardando) {
+      G.motor.par.estado = COMP_PAR_ERRO;
+      copiar_str(G.motor.par.erro, sizeof G.motor.par.erro, mensagem_erro_parear(0, NULL));
+    }
+    pthread_mutex_unlock(&G.mtx);
+    return aguardando;
+  }
+  garantir_tv_id_locked();
   G.motor.parExpiraMs = 0u;
   G.motor.parReqId = (G.motor.parReqId + 1u) ? (G.motor.parReqId + 1u) : 1u;
   G.motor.confN = 0;
@@ -2152,6 +2491,8 @@ int companion_iniciar_pareamento(int escopo) {
   jsw_obj_ini(&w);
   jsw_cs(&w, "tvId", G.tvId);
   jsw_cs(&w, "nomeTv", nome_tv_padrao());
+  jsw_ci(&w, "perfilPrincipal", perfis_principal());
+  jsw_ci(&w, "parReqId", r.parReqId);
   jsw_ci(&w, "perfil", G.motor.temEnv ? G.motor.estado.perfil : perfis_ativo());
   jsw_cs(&w, "perfilNome", G.motor.estado.perfilNome);
   jsw_cs(&w, "escopo", casa ? "casa" : "perfil");
@@ -2161,7 +2502,13 @@ int companion_iniciar_pareamento(int escopo) {
   if (txt) copiar_str(r.corpo, sizeof r.corpo, txt);
   jsw_livre(&w);
 
-  enfileirar_http_locked(&r);
+  if (!r.corpo[0] || !enfileirar_http_locked(&r)) {
+    G.motor.par.estado = COMP_PAR_ERRO;
+    copiar_str(G.motor.par.erro, sizeof G.motor.par.erro,
+               i18n("Não foi possível gerar o código agora."));
+    pthread_mutex_unlock(&G.mtx);
+    return 0;
+  }
   if (!G.ws && !G.sessaoEmCurso)
     enfileirar_sessao_locked(G.agoraAtual);
   pthread_mutex_unlock(&G.mtx);
@@ -2170,7 +2517,14 @@ int companion_iniciar_pareamento(int escopo) {
 
 void companion_cancelar_pareamento(void) {
   if (!G.iniciado) return;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
+  G.parearAposLegado = 0;
+  /* A decisão já enviada termina mesmo se a pessoa fechar a folha. */
+  if (G.motor.par.estado == COMP_PAR_CONFIRMANDO) {
+    pthread_mutex_unlock(&G.mtx);
+    return;
+  }
+  cancelar_codigo_locked(&G.motor.par);
   memset(&G.motor.par, 0, sizeof G.motor.par);
   G.motor.parExpiraMs = 0u;
   G.motor.parReqId = (G.motor.parReqId + 1u) ? (G.motor.parReqId + 1u) : 1u;
@@ -2185,65 +2539,54 @@ void companion_cancelar_pareamento(void) {
 
 int companion_estado_pareamento(CompPareamentoInfo *out) {
   if (!G.iniciado || !out) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   *out = G.motor.par;
   pthread_mutex_unlock(&G.mtx);
   return out->estado != COMP_PAR_NENHUM;
 }
 
 int companion_confirmar_pareamento(const char *celId, int aceitar) {
-  CompHttpReq r;
-  char base[COMP_URL_MAX];
-  char wsMsg[256];
-  Jsw w;
-  const char *txt;
-
+  int enviado;
   if (!G.iniciado || !celId || !celId[0]) return 0;
-  pthread_mutex_lock(&G.mtx);
-  comp_motor_decidir_pareamento(&G.motor, celId, aceitar);
-  if (aceitar) definir_flag_ativo_locked(1);
-
-  if (comp_motor_gerar_decisao_json(celId, aceitar, wsMsg, sizeof wsMsg)) {
-    if (G.ws && G.motor.wsAberto) dws_enviar(G.ws, wsMsg);
-    else if (G.ws || quer_canal_locked()) enfileirar_ws_out_locked(wsMsg);
+  travar_cliente();
+  comp_motor_tick_pareamento(&G.motor, G.agoraAtual);
+  if (G.motor.par.estado != COMP_PAR_PENDENTE || strcmp(G.motor.par.celId, celId) ||
+      G.motor.restrito || perfil_infantil_ativo() || perfis_precisa_escolher()) {
+    pthread_mutex_unlock(&G.mtx);
+    return 0;
   }
-
-  if (base_rec_copiar(base, sizeof base)) {
-    memset(&r, 0, sizeof r);
-    if (preencher_auth_req(&r)) {
-      garantir_tv_id_locked();
-      r.op = COMP_HTTP_PAREAR_CONF;
-      r.isPost = 1;
-      copiar_str(r.celId, sizeof r.celId, celId);
-      r.aceitar = aceitar ? 1 : 0;
-      r.parReqId = G.motor.parReqId;
-      snprintf(r.url, sizeof r.url, "%s/v1/companion/parear/confirmar", base);
-      jsw_iniciar(&w);
-      jsw_obj_ini(&w);
-      jsw_cs(&w, "tvId", G.tvId);
-      jsw_cs(&w, "celId", celId);
-      jsw_ci(&w, "aceitar", aceitar ? 1 : 0);
-      jsw_obj_fim(&w);
-      txt = jsw_texto_final(&w);
-      if (txt) copiar_str(r.corpo, sizeof r.corpo, txt);
-      jsw_livre(&w);
-      enfileirar_http_locked(&r);
+  remover_conf_motor(&G.motor, celId);
+  enviado = post_pareamento_locked(G.motor.par.codigo, celId, aceitar);
+  if (aceitar && enviado) {
+    /* O pedido é recuperável após sair da conta. Só o 200 do servidor
+     * libera o telefone por WS e persiste a conexão como ativa. */
+    if (!G.flagAtivo) {
+      dados_gravar(G.arqAtivo, "?");
+      dados_sincronizar_logo();
+    }
+    G.motor.par.estado = COMP_PAR_CONFIRMANDO;
+  } else {
+    comp_motor_decidir_pareamento(&G.motor, celId, 0);
+    avisar_decisao_locked(celId, 0);
+    if (aceitar) {
+      G.motor.par.estado = COMP_PAR_ERRO;
+      copiar_str(G.motor.par.erro, sizeof G.motor.par.erro,
+                 i18n("Não foi possível confirmar agora."));
+    }
+    if (!G.flagAtivo && G.motor.nDisps == 0 && G.ws) {
+      dws_fechar(G.ws);
+      G.ws = NULL;
+      comp_motor_marcar_ws_aberto(&G.motor, 0);
     }
   }
-
-  if (!aceitar && !G.flagAtivo && G.motor.nDisps == 0 && G.ws) {
-    dws_fechar(G.ws);
-    G.ws = NULL;
-    comp_motor_marcar_ws_aberto(&G.motor, 0);
-  }
   pthread_mutex_unlock(&G.mtx);
-  return 1;
+  return !aceitar || enviado;
 }
 
 void companion_recarregar_dispositivos(void) {
   if (!G.iniciado || !companion_disponivel()) return;
-  pthread_mutex_lock(&G.mtx);
-  if (!eh_hex32(G.tvId) && !G.flagAtivo) {
+  travar_cliente();
+  if (!eh_hex32(G.tvId) && !G.legado[0] && !G.flagAtivo) {
     /* Never paired on this TV: keep zero files/network overhead until pairing starts. */
     G.motor.nDisps = 0;
     G.carregandoDisps = 0;
@@ -2257,7 +2600,7 @@ void companion_recarregar_dispositivos(void) {
 int companion_dispositivos(CompDispositivo *out, int max) {
   int i, n = 0;
   if (!G.iniciado || !out || max <= 0) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   for (i = 0; i < G.motor.nDisps && n < max; i++) {
     if (!G.motor.disps[i].pendente)
       out[n++] = G.motor.disps[i];
@@ -2269,21 +2612,20 @@ int companion_dispositivos(CompDispositivo *out, int max) {
 int companion_revogar(const char *celId) {
   CompHttpReq r;
   char base[COMP_URL_MAX];
-  char wsMsg[256];
+  int ok = 0;
   Jsw w;
   const char *txt;
 
   if (!G.iniciado || !celId || !celId[0]) return 0;
-  pthread_mutex_lock(&G.mtx);
-  comp_motor_marcar_revogado(&G.motor, celId);
-  if (comp_motor_gerar_revogar_json(celId, wsMsg, sizeof wsMsg)) {
-    if (G.ws && G.motor.wsAberto) dws_enviar(G.ws, wsMsg);
-    else if (G.ws) enfileirar_ws_out_locked(wsMsg);
+  travar_cliente();
+  if (G.revogando[0]) {
+    ok = !strcmp(G.revogando, celId);
+    pthread_mutex_unlock(&G.mtx);
+    return ok;
   }
-  if (G.motor.nDisps == 0)
-    definir_flag_ativo_locked(0);
 
-  if (eh_hex32(G.tvId) && base_rec_copiar(base, sizeof base)) {
+  if (eh_hex32(G.tvId) && !G.motor.restrito && !perfil_infantil_ativo() &&
+      !perfis_precisa_escolher() && base_rec_copiar(base, sizeof base)) {
     memset(&r, 0, sizeof r);
     if (preencher_auth_req(&r)) {
       r.op = COMP_HTTP_REVOGAR;
@@ -2298,11 +2640,12 @@ int companion_revogar(const char *celId) {
       txt = jsw_texto_final(&w);
       if (txt) copiar_str(r.corpo, sizeof r.corpo, txt);
       jsw_livre(&w);
-      enfileirar_http_locked(&r);
+      ok = r.corpo[0] && enfileirar_http_locked(&r);
+      if (ok) copiar_str(G.revogando, sizeof G.revogando, celId);
     }
   }
   pthread_mutex_unlock(&G.mtx);
-  return 1;
+  return ok;
 }
 
 // So muda na tela depois que o servidor aceitar.
@@ -2313,7 +2656,7 @@ int companion_definir_escopo(const char *celId, int casa) {
   const char *txt;
   int perfil, ok = 0;
   if (!G.iniciado || !celId || !celId[0]) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   perfil = G.motor.temEnv ? G.motor.estado.perfil : perfis_ativo();
   memset(&r, 0, sizeof r);
   if (eh_hex32(G.tvId) && perfil > 0 && !G.motor.restrito && base_rec_copiar(base, sizeof base) && preencher_auth_req(&r)) {
@@ -2333,7 +2676,7 @@ int companion_definir_escopo(const char *celId, int casa) {
     txt = jsw_texto_final(&w);
     if (txt) { copiar_str(r.corpo, sizeof r.corpo, txt); ok = 1; }
     jsw_livre(&w);
-    if (ok) enfileirar_http_locked(&r);
+    if (ok) ok = enfileirar_http_locked(&r);
   }
   pthread_mutex_unlock(&G.mtx);
   return ok;
@@ -2346,7 +2689,7 @@ int companion_convidar_perfil(const char *motivo, char *nome, size_t capacidade)
   if (!nome || !capacidade) return 0;
   nome[0] = 0;
   if (!G.iniciado || perfil <= 0 || perfil_infantil_ativo() || perfis_precisa_escolher()) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   int restrito = G.motor.restrito;
   pthread_mutex_unlock(&G.mtx);
   if (restrito) return 0;
@@ -2366,7 +2709,7 @@ unsigned companion_chamados_abertos(char *nome, size_t n) {
   unsigned q;
   if (nome && n) nome[0] = 0;
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   q = G.motor.chamadosAbertos;
   if (nome && n) copiar_str(nome, n, G.motor.chamadoNome);
   pthread_mutex_unlock(&G.mtx);
@@ -2378,7 +2721,7 @@ int companion_chamar_celular(const char *celId, const char *motivo) {
   char wsMsg[256];
 
   if (!G.iniciado || !companion_disponivel()) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   if (!eh_hex32(G.tvId) && !G.flagAtivo && G.motor.nDisps == 0) {
     pthread_mutex_unlock(&G.mtx);
     return 0;
@@ -2429,7 +2772,7 @@ int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, con
   int perfil = perfis_ativo();
   if (perfil <= 0 || perfil_infantil_ativo() || perfis_precisa_escolher()) return 0;
 
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   // O aparelho pode ter saído ou mudado de perfil enquanto a sala gerava o
   // bilhete. A TV pode tentar de novo enquanto o convite ainda estiver ativo.
   if (G.ws && G.motor.wsAberto && !G.motor.restrito) {
@@ -2449,7 +2792,7 @@ int companion_enviar_bilhete_sala(const char *salaId, const char *codigoCel, con
 int companion_conectado_n(void) {
   int n;
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   n = G.motor.conectados;
   pthread_mutex_unlock(&G.mtx);
   return n;
@@ -2460,7 +2803,7 @@ int companion_digitando_nome(char *dst, size_t n) {
   if (!dst || n == 0) return 0;
   dst[0] = '\0';
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   if (!G.motor.restrito && G.motor.focoCelId[0]) {
     copiar_str(dst, n, G.motor.focoNome[0] ? G.motor.focoNome : i18n("Celular"));
     tem = 1;
@@ -2472,7 +2815,7 @@ int companion_digitando_nome(char *dst, size_t n) {
 int companion_pegar_busca(char *dst, size_t n) {
   int ok;
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   ok = comp_motor_pegar_busca(&G.motor, dst, n);
   pthread_mutex_unlock(&G.mtx);
   return ok;
@@ -2481,7 +2824,7 @@ int companion_pegar_busca(char *dst, size_t n) {
 int companion_pegar_cmd(CompCmd *out) {
   int ok;
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   ok = comp_motor_pegar_cmd(&G.motor, out);
   pthread_mutex_unlock(&G.mtx);
   return ok;
@@ -2490,7 +2833,7 @@ int companion_pegar_cmd(CompCmd *out) {
 int companion_pegar_cofre(CompCofre *de, char *texto, size_t n) {
   int ok;
   if (!G.iniciado || !de || !texto) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   ok = comp_motor_pegar_cofre(&G.motor, de);
   pthread_mutex_unlock(&G.mtx);
   return ok && compcofre_abrir(de->k, de->n, de->c, texto, n) > 0;
@@ -2503,7 +2846,7 @@ int companion_responder_cofre(const CompCofre *de, const char *texto) {
   if (!G.iniciado || !de || !compcofre_fechar(de->k, texto, n, sizeof n, c, sizeof c)) return 0;
   /* A chave que volta e a do celular: e por ela que ele sabe qual pedido foi. */
   if (!comp_motor_gerar_cofre_json(de->celId, de->k, n, c, json, sizeof json)) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   if (G.ws && G.motor.wsAberto) ok = dws_enviar(G.ws, json) == 0;
   pthread_mutex_unlock(&G.mtx);
   return ok;
@@ -2512,7 +2855,7 @@ int companion_responder_cofre(const CompCofre *de, const char *texto) {
 int companion_pegar_confirmacao(CompConfirmacao *out) {
   int ok;
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   ok = comp_motor_pegar_confirmacao(&G.motor, out);
   pthread_mutex_unlock(&G.mtx);
   return ok;
@@ -2521,7 +2864,7 @@ int companion_pegar_confirmacao(CompConfirmacao *out) {
 int companion_pegar_aviso(char *dst, size_t n) {
   int ok;
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   ok = comp_motor_pegar_aviso(&G.motor, dst, n);
   pthread_mutex_unlock(&G.mtx);
   return ok;
@@ -2531,7 +2874,7 @@ int companion_perfil_atual_nome(char *dst, size_t n) {
   if (!dst || n == 0) return 0;
   dst[0] = '\0';
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   if (G.motor.estado.perfilNome[0]) {
     copiar_str(dst, n, G.motor.estado.perfilNome);
     pthread_mutex_unlock(&G.mtx);
@@ -2544,7 +2887,7 @@ int companion_perfil_atual_nome(char *dst, size_t n) {
 int companion_carregando_dispositivos(void) {
   int c;
   if (!G.iniciado) return 0;
-  pthread_mutex_lock(&G.mtx);
+  travar_cliente();
   c = G.carregandoDisps;
   pthread_mutex_unlock(&G.mtx);
   return c;

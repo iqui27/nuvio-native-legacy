@@ -73,12 +73,15 @@ static void arte3D(GfxRect caixa, GLuint tex, float aspecto, float alfa) {
 }
 
 static void pintarFundo3D(int id, LayoutStudio3D l) {
-  static const int veus[] = {0,1,2,0,0,3,2,1,1,0,1,2};
+  static const int veus[] = {0,1,2,0,0,3,2,1,1,0,1,2,2,1,0,3};
   static const unsigned cores[] = {
     NV_C_AV_SKIN_2,NV_C_AC_CARMESIM,NV_C_AC_OCEANO,NV_C_AC_ROSA,
     NV_C_AC_OCEANO,NV_C_AC_VIOLETA,NV_C_AV_SKIN_2,NV_C_AC_OCEANO,
-    NV_C_AC_OURO_ROSE,NV_C_AC_ROSA,NV_C_AC_JADE,NV_C_AV_SKIN_2
+    NV_C_AC_OURO_ROSE,NV_C_AC_ROSA,NV_C_AC_JADE,NV_C_AV_SKIN_2,
+    NV_C_AC_CARMESIM,NV_C_AC_AZUL_ARTICO,NV_C_AC_JADE,NV_C_AC_VIOLETA
   };
+  _Static_assert(SDL_arraysize(veus) == AVATAR_3D_ROSTOS && SDL_arraysize(cores) == AVATAR_3D_ROSTOS,
+                 "Cada rosto precisa de um fundo");
   GfxRect tela = {0,0,NV_TELA_W,NV_TELA_H};
   gfx_cor(tela,0,GFX_TOK_RGB(NV_C_BG),1);
   if (gfx_efeitos_minimos()) return;
@@ -196,8 +199,9 @@ static float pulso3D(float t, float a, float b, float c, float d) {
 
 static void rostoStudio3D(LayoutStudio3D l, NvLook3D v) {
   static const char *const nomes[] = {
-    "Ana","Henrique","Jose","Bia","Caio","Lia","Clara","Ren","Davi","Helena","Iara","Rui"
+    "Ana","Henrique","Jose","Bia","Caio","Lia","Clara","Ren","Davi","Helena","Iara","Rui","Mika","Noa","Malik","Yuna"
   };
+  _Static_assert(SDL_arraysize(nomes) == AVATAR_3D_ROSTOS,"Cada rosto precisa de um nome");
   GfxRect r = l.rosto;
   float t = (s3.agora-s3.inicio)*.001f*ritmo3D[v.speed];
   float sorriso = 0, piscada = 0, giro = 0, virada = 0;
@@ -288,19 +292,35 @@ static void prepararMini3D(int i, int *orcamento) {
 
 static void gradeStudio3D(LayoutStudio3D l) {
   static const float y[] = {265,265,316,316,316};
-  static const float alt[] = {137,198,119,169,231};
-  static const float esp[] = {14,18,15,16,20};
-  int aba = s3.aba, n = quantidade3D(S3_GRADE), cols = aba == S3_CABELO ? 2 : 4;
+  static const float alt[] = {137,198,87,124,231};
+  static const float esp[] = {14,18,12,14,20};
+  int aba = s3.aba, n = quantidade3D(S3_GRADE), cols = colunasGrade3D();
+  int paginada = gradePaginada3D();
   float gap = aba == S3_REACAO ? 20 : aba == S3_OCULOS ? 15 : 18;
   float larg = (882-gap*(cols-1))/cols;
+  float yGrade = y[aba], altGrade = alt[aba], espGrade = esp[aba];
+  if (paginada) {
+    if (aba == S3_ROSTO) { yGrade = 286; altGrade = 190; espGrade = 24; }
+    else if (aba == S3_OCULOS) { yGrade = 326; altGrade = 132; espGrade = 20; }
+    else { yGrade = 316; altGrade = 168; espGrade = 20; }
+  }
   int orcamento = 1;
   if (aba >= S3_OCULOS) {
     const char *titulo = aba == S3_OCULOS ? i18n("Óculos") :
                          aba == S3_BRINCO ? i18n("Brincos") : i18n("Reação");
-    texto3D(painel3D(l,0,258,882,44),TXT_CB_26B,titulo,NV_C_TEXT_PRIMARY,1,-1);
+    texto3D(painel3D(l,0,258,640,44),TXT_CB_26B,titulo,NV_C_TEXT_PRIMARY,1,-1);
   }
-  for (int i = 0; i < n; i++) {
-    GfxRect base = painel3D(l,(i%cols)*(larg+gap),y[aba]+(i/cols)*(alt[aba]+esp[aba]),larg,alt[aba]);
+  int paginas = paginasGrade3D(n);
+  if (paginas > 1) {
+    char numero[64];
+    snprintf(numero,sizeof numero,i18n("%d de %d"),s3.pagina[aba]+1,paginas);
+    texto3D(painel3D(l,682,258,200,44),TXT_CB_22B,numero,NV_C_AV_STUDIO_FG,.86f,1);
+  }
+  int inicio = inicioPaginaGrade3D(), fim = fimPaginaGrade3D(n), visiveis = fim-inicio;
+  for (int i = inicio; i < fim; i++) {
+    int local = i-inicio;
+    int coluna = local%cols + margemGrade3D(local,visiveis,cols);
+    GfxRect base = painel3D(l,coluna*(larg+gap),yGrade+(local/cols)*(altGrade+espGrade),larg,altGrade);
     alvo3D(base,S3_GRADE,i);
     float f = s3.foco[S3_GRADE][i];
     int sel = i == selecionado3D(S3_GRADE), claro = f > .45f;
@@ -323,7 +343,7 @@ static void gradeStudio3D(LayoutStudio3D l) {
     } else {
       if (!sel || aba != S3_ROSTO) prepararMini3D(i,&orcamento);
       ImagemStudio3D *img = &s3.mini[i];
-      float pad = aba == S3_OCULOS ? .13f : aba == S3_BRINCO ? .18f : .045f;
+      float pad = aba == S3_OCULOS ? .13f : aba == S3_BRINCO ? .16f : .045f;
       GfxRect caixa = {r.x+pad*r.w,r.y+pad*r.h,r.w*(1-2*pad),r.h*(1-2*pad)};
       if (aba == S3_REACAO) {
         const char *nomes[] = {i18n("Sorriso"),i18n("Aceno"),i18n("Risada"),i18n("Piscada")};

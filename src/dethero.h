@@ -15,6 +15,7 @@
 // da prancha em 1080; numa camada ampliada a coluna sobe junto com a base.
 #ifndef NV_DETHERO_H
 #define NV_DETHERO_H
+#include "notasui.h"
 #include <SDL2/SDL.h>
 #include "gfx.h"
 #include "detrotulo.h"
@@ -28,12 +29,15 @@ typedef struct {
   const char *imdb;       // "8.3"; NULL ou "" = sem selo
   const char *tmdb;       // CINEMA B: "8,4" no selo claro do TMDB (CB-01); com
                           // ela o selo do IMDb nao entra
+  const NotasPlano *notas; // CINEMA B: as notas escolhidas em Ajustes (ate 3); com
+                          // ela, tmdb e imdb nao entram na vitrine
   int servidores;         // bits 0 Plex, 1 Jellyfin, 2 Emby: onde a obra existe
                           // (marca + nome no fim da meta)
   const char *primario;   // "Continue S2:E2", ja traduzido
   int tem[DET_HERO_N];    // quais acoes existem (o primario sempre)
   const char *etiqueta[DET_HERO_N];  // o que a acao em foco diz, ja traduzido
   int salvo;              // ja esta na Watchlist: o "+" vira o check
+  int visto;              // CINEMA B: ja assistido, o botao fica preenchido
   const char *progresso;  // "S2:E2 · The Afterhours · 22m left"; NULL = sem linha
   const char *progressoDir; // CINEMA B: "27 min restantes", alinhado ao fim do trilho
   float progressoPct;     // 0..1; < 0 = sem trilho
@@ -71,9 +75,13 @@ void dethero_veus(float a);
 void dethero_veus_janela(GfxRect r, float raioPx, float ox, float a);
 // O cartao inteiro (arte + veus) numa passada; 0 = nada desenhado, use as duas.
 int dethero_janela(GfxRect r, GLuint tex, float asp, float raioPx, float ox, float pg, float e, float a);
+// 1 quando a sinopse do hero Cinema B nao coube e saiu cortada.
+int dethero_sinopse_cortada(void);
 // A coluna do hero. `out` (opcional) recebe os retangulos das acoes.
 void dethero_desenhar(const DetHeroDados *d, float a, DetHeroSaida *out);
 void dethero_meta_sala(const char *meta, const char *tmdb, const char *imdb, float a);
+// A mesma linha com as notas escolhidas em Ajustes.
+void dethero_meta_sala_notas(const char *meta, const NotasPlano *notas, float a);
 // O mesmo calculo de posicao, sem desenhar (ancora do More, alvos de toque).
 void dethero_medir(const DetHeroDados *d, DetHeroSaida *out);
 // A base do ultimo texto da coluna (sinopse), em px da camada ativa. A coluna
