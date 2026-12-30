@@ -12357,6 +12357,9 @@ void player_desenhar(Uint32 agora) {
   // guia ja vem com video tocando e fica de fora.
 #define NV_PLR_TPK_FURO_PRAZO_MS 3000u
   { static int vista, iniciou; static Uint32 tocandoEm;
+    // A barra já mostra o ponto salvo em Ready, inclusive após o ack do
+    // seek. Descartar também a imagem/prazo vistos no título anterior.
+    if (furar && !janAtiva && video_tpk_retomada_aguarda_start()) furar = 0;
     if (!furar) { vista = 0; iniciou = 0; }
     else if (!vista && !janAtiva) {
       // Zero também é um instante válido. Forçar o bit baixo em um tick par
