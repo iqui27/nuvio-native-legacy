@@ -16,20 +16,23 @@ void gfx_arte_caminho(const char *rel, char *out, unsigned n);
 #include "home.h"
 #include "perfis.h"
 #include "idioma.h"
-#include "esportes.h"
+#include "nv_tokens.h"
 #include "tex_cache.h"
 #include "layout.h"
 #include "busca.h"
 static NSSearchField *searchField;
 static BOOL searchDrawn;
+static int searchLanguage = -1;
 static Uint32 searchWindowID;
 @interface NVSearchTarget : NSObject <NSSearchFieldDelegate>
 @end
 @implementation NVSearchTarget
 - (void)controlTextDidChange:(NSNotification *)notification {
+  if ([(NSTextView *)searchField.currentEditor hasMarkedText]) return;
   busca_desktop_editar(searchField.stringValue.UTF8String);
 }
 - (BOOL)control:(NSControl *)control textView:(NSTextView *)view doCommandBySelector:(SEL)selector {
+  if (view.hasMarkedText) return NO;
   SDL_Keycode key=selector==@selector(moveDown:)?SDLK_DOWN:
     selector==@selector(moveUp:)?SDLK_UP:selector==@selector(insertNewline:)?SDLK_RETURN:
     selector==@selector(cancelOperation:)?SDLK_ESCAPE:0;
@@ -413,9 +416,34 @@ int desktop_native_menu(const DesktopMenuItem *items, int count, float x, float 
   [menu release]; [target release];
   return selected;
 }
-// App look (DESIGN.md "Glass UI — ilha"): --fg ink, accent pill for the page,
-// white 12 % for hover/focus. Read every frame, so theme changes apply live.
-static NSColor *sidebarInk(CGFloat a) { return [NSColor colorWithSRGBRed:243/255. green:242/255. blue:239/255. alpha:a]; }
+enum {
+  NV_MAC_ICON = 18, NV_MAC_ICON_COLUMN = 24, NV_MAC_LABEL = 15,
+  NV_MAC_ROW = 35, NV_MAC_SECTION = 28, NV_MAC_CAPTION = 14,
+  NV_MAC_FOOTER = 88, NV_MAC_SERVICE = 29, NV_MAC_ROW_INSET = 10,
+  NV_MAC_SERVICE_INSET = 28
+};
+static int sidebarDark = -1;
+static NSColor *macColor(unsigned token) {
+  return [NSColor colorWithSRGBRed:(token >> 24) / 255.0 green:((token >> 16) & 255) / 255.0
+                              blue:((token >> 8) & 255) / 255.0 alpha:(token & 255) / 255.0];
+}
+static NSColor *sidebarInk(CGFloat opacity) {
+  return [macColor(sidebarDark ? NV_C_GLASS_FG : NV_C_GLASS_BG) colorWithAlphaComponent:opacity];
+}
+static void sidebarStyle(void) {
+  int dark = desktop_native_dark();
+  if (sidebarDark == dark) return;
+  sidebarDark = dark;
+  NSColor *island = macColor(NV_C_GLASS_ISLAND);
+  NSColor *light = [macColor(NV_C_GLASS_FG) colorWithAlphaComponent:island.alphaComponent];
+  sidebarControls.layer.backgroundColor = (dark ? NSColor.clearColor : light).CGColor;
+  if (@available(macOS 26.0, *)) {
+    NSGlassEffectView *glass = (NSGlassEffectView *)sidebar;
+    glass.tintColor = dark ? island : nil;
+  }
+  for (NSTextField *label in groupLabels) label.textColor = sidebarInk(macColor(NV_C_GLASS_FG_66).alphaComponent);
+  profileChevron.textColor = sidebarInk(macColor(NV_C_GLASS_FG_55).alphaComponent);
+}
 static BOOL sidebarUnder(NSView *v) {
   // Capture-only: NV_CAPTURA_HOVER=<row tag> proves hover without moving the user's cursor.
   const char *proof=getenv("NV_CAPTURA") ? getenv("NV_CAPTURA_HOVER") : NULL;
@@ -427,7 +455,10 @@ static void paintRow(NSButton *row, BOOL hovered) {
   BOOL lit=hovered || (row.tag==-1?MENU_N:row.tag)==menu_desktop_foco();
   float r,g,b,ink=ajustes_acento_tinta(&r,&g,&b);
   NSColor *fg=selected?[NSColor colorWithSRGBRed:ink green:ink blue:ink alpha:1]:sidebarInk(lit?1:.78);
-  row.layer.backgroundColor=(selected?[NSColor colorWithSRGBRed:r green:g blue:b alpha:1]:lit?[NSColor colorWithWhite:1 alpha:.12]:NSColor.clearColor).CGColor;
+  NSColor *background = NSColor.clearColor;
+  if (selected) background = [NSColor colorWithSRGBRed:r green:g blue:b alpha:1];
+  else if (lit) background = sidebarInk(macColor(NV_C_GLASS_ROW_FOCUS).alphaComponent);
+  row.layer.backgroundColor=background.CGColor;
   if(![row.contentTintColor isEqual:fg]) row.contentTintColor=fg;
   NSAttributedString *t=row.attributedTitle;
   if(row.title.length && ![[t attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:NULL] isEqual:fg])
@@ -438,7 +469,7 @@ static NSImage *sidebarIcon(const char *name) {
   char rel[96], path[600]; snprintf(rel,sizeof rel,"icones/%s.png",name); gfx_arte_caminho(rel,path,sizeof path);
   NSImage *image=[[[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:path]] autorelease];
   if(!image) image=[NSImage imageWithSystemSymbolName:@"circle" accessibilityDescription:nil];
-  image.template=YES; image.size=NSMakeSize(20,20);
+  image.template=YES; image.size=NSMakeSize(NV_MAC_ICON,NV_MAC_ICON);
   return image;
 }
 // InterDisplay ships beside art/ (Resources/fonts, deploy/app/fonts).
@@ -458,7 +489,7 @@ static NSFont *sidebarFont(CGFloat size, BOOL bold) {
 @implementation NVSidebarCell
 - (NSRect)imageRectForBounds:(NSRect)bounds {
   CGFloat size = self.image.size.width;
-  return NSMakeRect(bounds.origin.x + (24-size)*.5, NSMidY(bounds)-size*.5, size, size);
+  return NSMakeRect(bounds.origin.x + (NV_MAC_ICON_COLUMN-size)*.5, NSMidY(bounds)-size*.5, size, size);
 }
 - (NSRect)titleRectForBounds:(NSRect)bounds {
   NSRect rect = [super titleRectForBounds:bounds];
@@ -501,7 +532,7 @@ static void sidebarRows(void) {
     button.title=[NSString stringWithUTF8String:i18n(menu_rotulo(destinations[i]))];
     button.image=sidebarIcon(icons[i]); button.image.accessibilityDescription=button.title;
     button.imagePosition=NSImageLeft; button.imageHugsTitle=NO; button.alignment=NSTextAlignmentLeft;
-    button.font=sidebarFont(15,NO);
+    button.font=sidebarFont(NV_MAC_LABEL,NO);
     button.bordered=NO; button.bezelStyle=NSBezelStyleInline;
     button.cell.lineBreakMode=NSLineBreakByTruncatingTail;
     button.cell.usesSingleLineMode=YES;
@@ -509,18 +540,18 @@ static void sidebarRows(void) {
     [sidebarControls addSubview:button];[rows addObject:button];
   }
   profile=[NVSidebarButton new];profile.tag=-1;profile.bordered=NO;profile.alignment=NSTextAlignmentLeft;
-  profile.font=sidebarFont(15,YES);profile.target=profile;profile.action=@selector(activate:);
+  profile.font=sidebarFont(NV_MAC_LABEL,YES);profile.target=profile;profile.action=@selector(activate:);
+  profile.cell.lineBreakMode=NSLineBreakByTruncatingTail;
+  profile.cell.usesSingleLineMode=YES;
   profile.wantsLayer=YES;profile.layer.cornerRadius=10;
   [sidebarControls addSubview:profile];
   groupLabels=[NSMutableArray new];
   for (NSString *title in @[@"", @"", @""]) {
     NSTextField *label=[NSTextField labelWithString:title];
     label.font=sidebarFont(12,NO);
-    label.textColor=[NSColor colorWithSRGBRed:145/255. green:147/255. blue:152/255. alpha:1];
     [sidebarControls addSubview:label];[groupLabels addObject:label];
   }
   profileChevron=[NSTextField labelWithString:@"›"];
-  profileChevron.textColor=sidebarInk(.55);
   [sidebarControls addSubview:profileChevron];
 }
 void desktop_native_init(SDL_Window *window) {
@@ -566,12 +597,11 @@ void desktop_native_init(SDL_Window *window) {
   container.layer.cornerRadius = radius;
   container.layer.masksToBounds = YES;
   sidebarControls = [NSView new];
+  sidebarControls.wantsLayer = YES;
   if (@available(macOS 26.0, *)) {
     NSGlassEffectView *glass = [NSGlassEffectView new];
     glass.cornerRadius = 16;
     glass.style = NSGlassEffectViewStyleRegular;
-    // The island's cold dark core (DESIGN.md ilha-vidro-miolo), not grey system glass.
-    glass.tintColor = [NSColor colorWithSRGBRed:14/255. green:15/255. blue:18/255. alpha:.72];
     glass.contentView = sidebarControls;
     sidebar = glass;
   } else {
@@ -586,7 +616,6 @@ void desktop_native_init(SDL_Window *window) {
   specializeView(sidebar,"NVSidebarHitView",@selector(hitTest:),(IMP)sidebarHit,
     method_getTypeEncoding(class_getInstanceMethod(NSView.class,@selector(hitTest:))));
   sidebar.hidden=YES;
-  sidebar.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];  // never light grey
   sidebar.wantsLayer = YES;
   sidebar.layer.cornerRadius = 16;
   sidebar.layer.masksToBounds = YES;
@@ -702,17 +731,20 @@ int desktop_native_search(const char *query,float x,float y,float w,float h) {
     searchField=[[NSSearchField alloc] init];
     searchField.delegate=[NVSearchTarget new];
     searchField.sendsSearchStringImmediately=YES;
-    searchField.font=[NSFont systemFontOfSize:14];
-    searchField.placeholderString=[NSString stringWithUTF8String:i18n("Buscar")];
-    searchField.accessibilityLabel=searchField.placeholderString;
+    searchField.font=[NSFont systemFontOfSize:NV_MAC_LABEL];
     [nativeWindow.contentView addSubview:searchField];
     printf("[desktop-search] control=NSSearchField\n"); fflush(stdout);
+  }
+  if (searchLanguage != ajustes_idioma()) {
+    searchLanguage = ajustes_idioma();
+    searchField.placeholderString = [NSString stringWithUTF8String:i18n("Buscar")];
+    searchField.accessibilityLabel = searchField.placeholderString;
   }
   NSView *content=nativeWindow.contentView;
   NSRect bounds=content.bounds;
   searchField.frame=NSMakeRect(x*bounds.size.width,content.isFlipped?y*bounds.size.height:(1-y-h)*bounds.size.height,w*bounds.size.width,h*bounds.size.height);
   NSString *value=[NSString stringWithUTF8String:query];
-  if(![searchField.stringValue isEqualToString:value]) searchField.stringValue=value;
+  if(![(NSTextView *)searchField.currentEditor hasMarkedText] && ![searchField.stringValue isEqualToString:value]) searchField.stringValue=value;
   searchField.hidden=NO;
   if(appearing && nativeWindow.isKeyWindow && !getenv("NV_CAPTURA"))
     [nativeWindow makeFirstResponder:searchField];
@@ -730,12 +762,16 @@ void desktop_native_finish(void) {
   searchDrawn=NO;
   float fraction=sourceActive?0:sidebarFraction;
   if (!sidebar) return;
-  if(fraction<=0 || sidebarReveal<.001f) {sidebar.hidden=YES;return;}
   [CATransaction begin]; [CATransaction setDisableActions:YES];
   NSRect bounds=nativeWindow.contentView.bounds;
   BOOL fullscreen=desktop_native_fullscreen();
   nativeWindow.contentView.layer.cornerRadius=fullscreen?0:16;
   nativeWindow.contentView.superview.layer.cornerRadius=fullscreen?0:16;
+  if(fraction<=0 || sidebarReveal<.001f) {
+    sidebar.hidden=YES;
+    [CATransaction commit];
+    return;
+  }
   CGFloat titleInset=fullscreen?8:36;
   NSRect frame=NSMakeRect(8-(1-sidebarReveal)*bounds.size.width*fraction,8,MAX(1,bounds.size.width*fraction-16),bounds.size.height-titleInset-8);
   sidebar.alphaValue=sidebarReveal;
@@ -743,8 +779,11 @@ void desktop_native_finish(void) {
   if(sidebar.hidden) sidebar.hidden=NO;
   sidebarControls.frame=sidebar.bounds;
   sidebarRows();
+  sidebarStyle();
   if(sidebarLanguage!=ajustes_idioma()) {
     sidebarLanguage=ajustes_idioma();
+    sidebarToggle.toolTip=[NSString stringWithUTF8String:i18n("Mostrar ou ocultar a barra lateral")];
+    sidebarToggle.accessibilityLabel=sidebarToggle.toolTip;
     for(NSButton *row in rows) {
       row.title=[NSString stringWithUTF8String:i18n(menu_rotulo((int)row.tag))];
       row.image.accessibilityDescription=row.title;
@@ -753,20 +792,30 @@ void desktop_native_finish(void) {
     for(NSUInteger i=0;i<groupLabels.count;i++)groupLabels[i].stringValue=[NSString stringWithUTF8String:i18n(keys[i])];
   }
   CGFloat w=frame.size.width,h=frame.size.height; BOOL collapsed=w<120;
-  BOOL sportsEnabled=NO;for(int i=0;i<esportes_modalidades_n();i++)sportsEnabled|=esportes_habilitado(i);
+  const int *folders;
+  int count=menu_desktop_streaming()?home_streaming_barra(&folders):0;
+  CGFloat top = NV_SP_BUTTONS;
+  NSUInteger section = 0;
   for(NSButton *row in rows) {
-    NSUInteger i=[rows indexOfObjectIdenticalTo:row];
-    row.hidden=row.tag==MENU_ESPORTES&&!sportsEnabled;
-    CGFloat top=12+i*35+(i>=1?28:0)+(i>=4?28:0)+(i>=8?28:0)-(i>=8&&!sportsEnabled?35:0);
-    if(row.tag==MENU_AJUSTES) top=h-88;
-    NSRect rowFrame=NSMakeRect(10,h-top-35,w-20,35);
+    if(row.tag==MENU_INICIO || row.tag==MENU_LISTAS || row.tag==MENU_STREAMING) {
+      CGFloat labelY = h - top - (NV_MAC_SECTION + NV_MAC_CAPTION) * .5;
+      groupLabels[section++].frame = NSMakeRect(NV_SP_ITEMS,labelY,w-2*NV_SP_ITEMS,NV_MAC_CAPTION);
+      top += NV_MAC_SECTION;
+    }
+    if(row.tag==MENU_FONTES) {
+      CGFloat available = h - top - NV_MAC_ROW - NV_MAC_FOOTER - NV_SP_IN_BADGE;
+      CGFloat serviceHeight = MIN(count * NV_MAC_SERVICE, MAX(0, available));
+      top += serviceHeight;
+      serviceScroll.frame = NSMakeRect(NV_MAC_SERVICE_INSET, h-top, w-NV_MAC_SERVICE_INSET-NV_MAC_ROW_INSET, serviceHeight);
+      serviceScroll.hidden = !serviceHeight || collapsed;
+    }
+    if(row.tag==MENU_AJUSTES) top=h-NV_MAC_FOOTER;
+    NSRect rowFrame=NSMakeRect(NV_MAC_ROW_INSET,h-top-NV_MAC_ROW,w-2*NV_MAC_ROW_INSET,NV_MAC_ROW);
+    top += NV_MAC_ROW;
     if(!NSEqualRects(row.frame,rowFrame)) row.frame=rowFrame;
     if(row.imagePosition!=(collapsed?NSImageOnly:NSImageLeft)) row.imagePosition=collapsed?NSImageOnly:NSImageLeft;
     paintRow(row,sidebarUnder(row));
   }
-  const CGFloat groupTop[]={55,188,356};
-  for (NSUInteger i=0;i<groupLabels.count;i++)
-    groupLabels[i].frame=NSMakeRect(16,h-groupTop[i]-14,w-32,14);
   profileChevron.frame=NSMakeRect(w-27,23,14,20);
   const ContaPerfil *active=perfis_item_ativo();
   NSString *profileTitle=active?[NSString stringWithUTF8String:active->nome]:[NSString stringWithUTF8String:i18n("Sua conta")];
@@ -778,7 +827,7 @@ void desktop_native_finish(void) {
     [previousAvatar release]; previousAvatar=[avatarKey copy];
     NSImage *avatar=avatarPath?[[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:avatarPath]]:nil;
     // No photo: the profile's own colour, like the app (menu.c corAvatar).
-    unsigned hex=0x1E88E5; if(active && active->corHex[0]=='#') sscanf(active->corHex+1,"%6x",&hex);
+    unsigned hex=NV_C_PROFILE_PICKER_1 >> 8; if(active && active->corHex[0]=='#') sscanf(active->corHex+1,"%6x",&hex);
     NSColor *avatarTint=[NSColor colorWithSRGBRed:(hex>>16&255)/255. green:(hex>>8&255)/255. blue:(hex&255)/255. alpha:1];
     NSMutableString *initials=[NSMutableString new];
     for(NSString *word in [profileTitle componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceCharacterSet]) {
@@ -800,23 +849,18 @@ void desktop_native_finish(void) {
   NSRect profileFrame=NSMakeRect(10,14,w-20,36);if(!NSEqualRects(profile.frame,profileFrame))profile.frame=profileFrame;
   paintRow(profile,sidebarUnder(profile));
   if(profile.imagePosition!=(collapsed?NSImageOnly:NSImageLeft))profile.imagePosition=collapsed?NSImageOnly:NSImageLeft;
-  const int *folders;int count=menu_desktop_streaming()?home_streaming_barra(&folders):0;
   while(services.count<(NSUInteger)count){
     NVSidebarButton *button=[NVSidebarButton new];button.bordered=NO;button.alignment=NSTextAlignmentLeft;
-    button.font=sidebarFont(14,NO);button.target=button;button.action=@selector(activate:);
+    button.font=sidebarFont(NV_MAC_LABEL,NO);button.target=button;button.action=@selector(activate:);
     button.tag=MENU_N+1+services.count;button.wantsLayer=YES;button.layer.cornerRadius=8;[serviceContent addSubview:button];[services addObject:button];
   }
-  CGFloat serviceTop=h-12-9*35-84+(sportsEnabled?0:35);
-  CGFloat serviceHeight=MIN(count*29,MAX(0,serviceTop-130));
-  serviceScroll.frame=NSMakeRect(28,serviceTop-serviceHeight,w-38,serviceHeight);serviceScroll.hidden=!count||collapsed;
-  serviceContent.frame=NSMakeRect(0,0,w-38,count*29);
+  serviceContent.frame=NSMakeRect(0,0,serviceScroll.frame.size.width,count*NV_MAC_SERVICE);
   for(NSButton *button in services){
     int k=(int)[services indexOfObjectIdenticalTo:button];button.hidden=k>=count||collapsed;
     if(k<count){const ColFolder *folder=col_folder(folders[k]);NSString *t=folder?[NSString stringWithUTF8String:folder->title]:@"";if(![button.title isEqualToString:t])button.title=t;}
-    button.frame=NSMakeRect(4,count*29-(k+1)*29,w-48,28);
+    button.frame=NSMakeRect(NV_SP_ICON_LABEL,(count-k-1)*NV_MAC_SERVICE,serviceContent.bounds.size.width-NV_MAC_ROW_INSET,NV_MAC_SERVICE-1);
     paintRow(button,sidebarUnder(button));
   }
-  for(NSButton *row in rows) if(row.tag==MENU_FONTES){NSRect r=row.frame;r.origin.y-=serviceHeight;row.frame=r;}
   [CATransaction commit];
 }
 void desktop_native_appearance(const char *name) {
