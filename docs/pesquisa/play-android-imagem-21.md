@@ -167,3 +167,19 @@ O leitor precisa sustentar a reprodução após mostrar a primeira cena. Para ca
 Cada linha combina quatro pares com 25 ms e quatro com 350 ms de atraso por GET. Os [pares de origem](../../tools/play-lab/promocao-android/matroska/bloco/prioridade/pares.csv) expressam o ganho de N menos P. A tabela inverte esse sinal para mostrar o custo de P. Os corpos HTTP entregues pelo servidor custaram de 4.571.136 a 5.128.192 bytes adicionais com P. Houve dois GETs a mais em 21 pares, um em nove e empate em dois. O extrator consumiu os mesmos 11.660.950 bytes. O excedente entrou nos pedidos adiantados. Oito respostas truncadas foram rejeitadas, oito cancelamentos foram conferidos e oito sondas curtas chegaram aos 8 s.
 
 O [controle U](../../tools/play-lab/promocao-android/matroska/bloco/prioridade/unica.csv) gastou três GETs por abertura. No teto de 0,5 MiB/s por conexão, iniciar ao reunir 1,5 s de áudio e vídeo teria deixado um déficit próximo de 13,5 s até os 8 s. A taxa inicial entre 32 e 128 KiB se sobrepôs em dois perfis de rede que exigem estratégias distintas. Um corte fixo baseado nessa janela não os separaria. Em conjunto, os [104 ensaios](../../tools/play-lab/promocao-android/matroska/bloco/prioridade/resumo.csv) não justificam distribuir a prioridade nem impor uma conexão única.
+
+## Blocos de leitura em dois perfis de 4K
+
+Quando a imagem demora porque faltam dados para começar a tocar, o tamanho do bloco muda o tempo até formar a reserva. Fizemos [144 sessões de leitura](../../tools/play-lab/promocao-android/matroska/bloco/tamanhos/README.md) com os mesmos arquivos 4K nos três tamanhos em cada perfil. Os tempos abaixo são diferenças medianas dentro de cada trio. O sinal negativo indica que o bloco de 2 MiB formou a reserva antes do bloco de 4 MiB.
+
+| Perfil do arquivo e da rede | Trios | Tempo até 2,5 s de áudio e vídeo | Cobertura até 16 s |
+|---|---:|---:|---|
+| 11,38 Mb/s, seis redes | 36 | −1.327 ms | Mais cedo em 36 de 36, mediana de 1.128 ms de ganho. |
+| 49,19 Mb/s, 8 MiB/s, 350 ms por GET | 6 | +234 ms | Mais tarde nos seis casos. |
+| 49,19 Mb/s, mesma rede com 2 MiB/s por conexão | 6 | −185 ms | Mais tarde nos seis casos. Déficit mediano a 1× de 621 ms com 4 MiB e 1.563 ms com 2 MiB. |
+
+**A primeira amostra de vídeo praticamente não mudou no perfil regular.** A diferença mediana foi inferior a 1 ms. Até 16 s o extrator consumiu as mesmas 386 amostras de vídeo e 751 de áudio em cada braço, com confirmação dos hashes. No perfil regular foram cinco GETs a mais com 2 MiB e 7,89 MiB escritos a menos até o encerramento. A opção de 1 MiB pediu mais 15 GETs que a atual e atrasou o marco de 16 s em oito trios.
+
+Em alta taxa, tanto 1 quanto 2 MiB anteciparam os primeiros 1,5 s em todos os 24 pares com 4 MiB. Ambos atrasaram 5, 8 e 16 s em todos os pares. Na rede limitada por conexão, começar ao atingir a reserva de 2,5 s pode causar uma segunda espera maior. O cálculo usa os instantes de chegada das amostras e um consumidor ideal. Não medimos interrupções de um decodificador.
+
+**Decisão.** Manter 4 MiB no app. Para reavaliar 2 MiB, medir a taxa de conteúdo de forma confiável, a adoção real desse leitor e o custo de pedidos adicionais. Exigir a primeira cena mais cedo sem piorar os 30 s seguintes no mesmo arquivo. A resolução 4K sozinha não identifica qual perfil é seguro.

@@ -418,6 +418,8 @@ Uma [divisão menor do primeiro bloco](play-android-imagem-21.md#quando-a-primei
 
 Na [comparação de agendamento](play-android-imagem-21.md#quando-antecipar-o-primeiro-bloco-só-muda-a-hora-da-espera), a prioridade antecipou a reserva de 1,5 s nos 32 pares e atrasou a de 8 s em todos. O início teórico sem falta de áudio e vídeo ao longo desses 8 s só melhorou em 12 pares. No perfil de 2 MiB/s com 0,5 MiB/s por conexão, a espera teórica mediana subiu 7.029 ms no pareamento. Uma conexão única também falhou nesse perfil. As variantes ficaram restritas ao laboratório.
 
+Com [blocos de 2 MiB em vez de 4 MiB](play-android-imagem-21.md#blocos-de-leitura-em-dois-perfis-de-4k), o 4K de 11,38 Mb/s formou 2,5 s de reserva 1,327 s antes na mediana de 36 trios. A primeira amostra praticamente não mudou. No 4K de 49,19 Mb/s, os blocos menores de 1 e 2 MiB atrasaram a cobertura de 5, 8 e 16 s em 24 de 24 pares. O padrão foi preservado. As 144 sessões são do leitor e do extrator na JVM.
+
 O consumo até a amostra realmente usada e o custo mais adiante são critérios da mesma decisão. Um contador melhor aos oito bytes não autoriza liberar mais conexões ou reduzir a proteção contra interrupções.
 
 ### Distribuição de arquivos sob controle da equipe
