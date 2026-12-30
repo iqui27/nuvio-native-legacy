@@ -17,6 +17,7 @@ static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 static LegendaCue *cues;
 static int nCues, ligada;
 static unsigned geracao;
+static unsigned geracaoMkv, donoMkv, revisaoMkv;
 // A MAIOR DURACAO DO ARQUIVO, e o motivo dela existir esta em legenda_cues:
 // com os blocos ordenados por INICIO, achar os que estao vivos num instante
 // exige olhar para tras — e sem saber ate onde, "para tras" e o arquivo
@@ -1548,6 +1549,9 @@ static unsigned definirCorpo(const char *corpo, int checar, unsigned dono) {
   if(checar && geracao!=dono){ pthread_mutex_unlock(&trava); free(v); free(plain); free(corpoLimpo); return 0; }
   ligada=1;geracao++;g=geracao;free(cues);cues=v;nCues=n;maiorDur=dur;docAss=ass;
   externaIngles = 0;
+  geracaoMkv = checar ? g : 0;
+  donoMkv = dono;
+  revisaoMkv++;
   corpoGuardar(corpo, ass);
   pthread_mutex_unlock(&trava);
   legenda_notificar_troca();
@@ -1569,6 +1573,14 @@ void legenda_definir_corpo(const char *corpo) {
 
 unsigned legenda_definir_corpo_se(const char *corpo, unsigned dono) {
   return definirCorpo(corpo, 1, dono);
+}
+
+unsigned legenda_embutida_ativa(unsigned dono, unsigned *revisao) {
+  pthread_mutex_lock(&trava);
+  unsigned g = ligada && geracaoMkv == geracao && donoMkv == dono && nCues > 0 ? geracao : 0;
+  if (revisao) *revisao = revisaoMkv;
+  pthread_mutex_unlock(&trava);
+  return g;
 }
 
 int legenda_ass_ativa(void) {
@@ -1626,6 +1638,7 @@ int legenda_atualizar_corpo_se(const char *corpo, unsigned dono) {
   pthread_mutex_lock(&trava);
   if(!ligada||geracao!=dono){ pthread_mutex_unlock(&trava); free(v); free(corpoLimpo); return 0; }
   free(cues);cues=v;nCues=n;maiorDur=dur;docAss=ass;
+  revisaoMkv++;
   corpoGuardar(corpo, ass);
   pthread_mutex_unlock(&trava);
   if (ass && !libassDesligado()) assrender_atualizar(render, strlen(render), dono);

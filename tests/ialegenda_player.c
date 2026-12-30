@@ -4,6 +4,7 @@
 #include "farolconsent.h"
 #include "ialegenda.h"
 #include "ialegtrad.h"
+#include "ialegtrad_base.h"
 #include "legenda2.h"
 #include "rede.h"
 #include <assert.h>
@@ -512,6 +513,55 @@ static void conferirDesligada(void) {
   puts("PASS: 503 de servico desligado conserva a original e impede novas tentativas");
 }
 
+static void conferirEmbutida(void) {
+  VideoFaixa faixa = {.numero = 1, .idioma = "eng", .codec = "S_TEXT/UTF8"};
+  const char *lote = "1\n00:00:04,000 --> 00:00:06,000\nNorth.\n\n"
+                     "2\n00:00:07,000 --> 00:00:09,000\nSouth.\n\n";
+  char completo[256];
+  snprintf(completo, sizeof completo, "0\n00:00:01,000 --> 00:00:03,000\nEast.\n\n%s", lote);
+  int antes = pedidos, baixados = downloads;
+  legenda_desligar();
+  unsigned dono = legenda_geracao();
+  ialegtrad_overlay(&faixa);
+  assert(ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA);
+  unsigned g = legenda_definir_corpo_se(lote, dono);
+  assert(g && !legenda_ingles_ativa() && ialegtrad_disponibilidade() == IALEGTRAD_DISPONIVEL);
+  ialegtrad_quadro(2);
+  assert(pedidos == antes);
+  iniciarLento();
+  assert(legenda_atualizar_corpo_se(completo, g));
+  ialegtrad_quadro(2);
+  IaLegTradStats st;
+  ialegtrad_stats(&st);
+  assert(st.cuesTotal == 2);
+  aguardar = 0;
+  ESPERAR(leu(2, "Fala 0"));
+  assert(leu(5, "Fala 0") && leu(8, "Fala 1"));
+  LegendaCue c;
+  assert(legenda_cues(5, 0, &c, 1) && !strcmp(c.texto, "North."));
+  assert(downloads == baixados && pedidos == antes + 2);
+  legenda2_reiniciar();
+  limpa();
+  assert(!ialegtrad_permitir(1));
+  legenda_desligar();
+  ialegtrad_overlay(&faixa);
+  legenda_definir_corpo(lote);
+  assert(!ialegtrad_permitir(1));
+  VideoFaixa excluidas[] = {
+    {.idioma = "eng", .codec = "S_HDMV/PGS"},
+    {.idioma = "por", .codec = "S_TEXT/UTF8"},
+    {.idioma = "eng", .codec = "S_TEXT/ASS", .letreiro = 1}
+  };
+  for (int i = 0; i < 3; i++) {
+    legenda_desligar();
+    ialegtrad_overlay(&excluidas[i]);
+    assert(legenda_definir_corpo_se(lote, legenda_geracao()));
+    assert(ialegtrad_disponibilidade() == IALEGTRAD_SEM_FAIXA && !ialegtrad_permitir(1));
+  }
+  assert(pedidos == antes + 2);
+  puts("PASS: lotes do mkvass entre pedidos, indices deslocados, sessao e dono da selecao");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2 && (captura = fopen(argv[1], "w")));
   legenda2_definir_baixador(manual);
@@ -690,6 +740,7 @@ int main(int argc, char **argv) {
   };
   assert(!ialegenda_desempate_pedir("ensaio", "pt-BR", c, 2));
   assert(farolconsent_definir(FAROL_CONSENT_SIM));
+  conferirEmbutida();
   assert(!ialegenda_desempate_pedir_midia("ensaio", "pt-BR", c, 2, -1, 2));
   assert(ialegenda_desempate_pedir_midia("ensaio", "pt-BR", c, 2, 1, 7));
   ESPERAR(ialegenda_desempate_estado(NULL) == IALEG_PRONTO);
