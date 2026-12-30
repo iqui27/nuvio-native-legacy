@@ -30,6 +30,7 @@ if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit
 cc "${flags[@]}" -DFONTESMORTAS_ORCAMENTO \
   -Dfa_concluir=teste_fa_concluir -Dfa_player_falhou_foi=teste_fa_player_falhou_foi \
   -Dstream_falha_verificar=teste_stream_falha_verificar \
+  -Dstream_falha_verificar_pedido=teste_stream_falha_verificar_pedido \
   -c tests/fontesmortas.c -o "$dir/streams.o"
 cc "${flags[@]}" tests/fontesmortas_orcamento.c "$dir/streams.o" src/fontesmortas.c src/fonteantecipa.c \
   src/fontefalha.c src/fontefiltro.c src/fontenota.c src/linguas.c src/naovideo.c src/aquecer.c \

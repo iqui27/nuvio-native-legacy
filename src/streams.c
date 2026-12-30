@@ -67,6 +67,8 @@ extern __attribute__((weak)) int rede_url_final_curl(void);
 #include <math.h>
 #include <limits.h>
 #include "addons.h"
+// Os testes isolados da fila podem não incluir o coletor de add-ons.
+extern __attribute__((weak)) int addons_busca_parcial(void);
 #include "marco.h"
 #include "debrid.h"
 #include "perfisessao.h"
@@ -255,7 +257,7 @@ static _Atomic unsigned long long scanSelo;   // #705: epoca<<32|validade — de
 static void scanInvalidar(void);
 static unsigned folhaDadosVersao;
 static void folhaDados(void);
-static void conferenciaPublicar(int i, unsigned geracao, int estado);
+static int conferenciaPublicar(int i, unsigned geracao, int estado);
 static float linhaTopo(int row);
 static int cacheConfirmado(const Stream *s) {
   return fontefiltro_cache_estado(s->emCache,s->cacheNegado,s->foraCache,
@@ -340,6 +342,10 @@ static int atual = -1, recarregar;
 static PlayContinuidade continuidade;
 static PlayContinuidade continuidadeDe(const Stream *s, const char *idioma);
 static int avaliarTroca(int origem, int destino);
+static int trocaAutomaticaElegivel(int origem, int destino);
+static int trocaCurtaCompativel(int origem, int destino);
+// Não classificar listas grandes nem cortar a fila da política na UI.
+#define PREVIA_CURTA_MAX 64
 static _Atomic int canalFolha;
 static _Atomic int pedidoVod = 1;
 static int filtrosVod(void) { return pedidoVod && !canalFolha; }
@@ -2386,7 +2392,16 @@ typedef struct {
   unsigned geracao; _Atomic int abortou; unsigned rodada; int antecipada; uint64_t sessao;
   FonteFiltroConfig filtro;
   SondasCorte *sondas;
+  int (*cancelado)(void *);
+  void *ctx;
 } Conferencia;
+// Voltar invalida o pedido de VOD sem necessariamente trocar perfil ou lista.
+// Consultar fora de verTrava, inclusive ao voltar de cada operação de rede.
+static int pedidoVODCancelado(Conferencia *c) {
+  if (!c->cancelado || !c->cancelado(c->ctx)) return 0;
+  c->abortou = 1;
+  return 1;
+}
 // A CONFERENCIA DA CORRIDA PARALELA mora no heap, com contagem: os fios de
 // fonteparalela que ainda conferem quando ela volta continuam lendo e
 // escrevendo nela (c->abortou, c->rodada). Na pilha de stream_primeira_boa, o
@@ -2507,6 +2522,7 @@ static int verificarUma(int i, Conferencia *c) {
   fileIdx = lista[i].fileIdx;
   pthread_mutex_unlock(&verTrava);
 
+  if (pedidoVODCancelado(c)) return 0;
   // A limited account must never be probed beside its visible stream.
   // Playback performs the account check after closing the previous HTTP request.
   if (xtream_url_limitada(url)) return 1;
@@ -2514,7 +2530,9 @@ static int verificarUma(int i, Conferencia *c) {
     // Link recem-saido do unrestrict: nao precisa da segunda viagem abaixo.
     int fora = 0;
     if (modo == AM_P2P || modo == AM_DIRETO) return 0;
-    if (debrid_resolver_cache(infoHash, fileIdx, url, sizeof url, &fora)) {
+    int resolveu = debrid_resolver_cache(infoHash, fileIdx, url, sizeof url, &fora);
+    if (pedidoVODCancelado(c)) return 0;
+    if (resolveu) {
       pthread_mutex_lock(&verTrava);
       if (nv_perfil_sessao_atual(c->sessao) && listaGeracao == c->geracao && i < n) {
         snprintf(lista[i].url, sizeof lista[i].url, "%s", url);
@@ -2548,6 +2566,7 @@ static int verificarUma(int i, Conferencia *c) {
       break;
     }
 #endif
+    if (pedidoVODCancelado(c)) return 0;
     if (r < 0) {
       printf("[fonte] %d sem confirmacao (bloqueio de rede na vidaa); presumindo viva\n", i);
       ok = 1;
@@ -2576,6 +2595,7 @@ static int verificarUma(int i, Conferencia *c) {
     } else if (playlistVazia(fim, cab)) {
       printf("[fonte] %d tem playlist vazia (canal fora do ar)\n", i);
     } else {
+      if (pedidoVODCancelado(c)) return 0;
       ok = 1;
       if (stream_cdn_lembrar) stream_cdn_lembrar(url, fim, cab, c->sessao);
     }
@@ -2607,14 +2627,25 @@ int stream_url_serve(const char *url, const char *cabecalhos) {
 
 // fonteauto_primeira nao sabe de lista trocada: depois de uma conferencia
 // abortada, as candidatas seguintes "falham" sem tocar a rede.
-static void conferenciaPublicar(int i, unsigned geracao, int estado) {
+static int conferenciaMudar(int i, unsigned geracao, int estado, int restaurar) {
+  int anterior = FA_NADA;
   pthread_mutex_lock(&verTrava);
-  if (geracao == listaGeracao && i >= 0 && i < n) {
+  if (geracao == listaGeracao && i >= 0 && i < n &&
+      (!restaurar || lista[i].conferencia == FA_CONFERINDO)) {
+    anterior = lista[i].conferencia;
     lista[i].conferencia = estado;
     atomic_fetch_add(&folhaRevisao, 1);
     scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
   }
   pthread_mutex_unlock(&verTrava);
+  return anterior;
+}
+static int conferenciaPublicar(int i, unsigned geracao, int estado) {
+  return conferenciaMudar(i, geracao, estado, 0);
+}
+// Não apagar um resultado mais novo ao retirar o sinal de conferência.
+static void conferenciaDesfazer(int i, unsigned geracao, int anterior) {
+  conferenciaMudar(i, geracao, anterior, 1);
 }
 // `falhou`: o que fontesmortas_idade ja disse desta fonte (>= 0 = falhou), ou
 // -2 para perguntar agora.
@@ -2634,8 +2665,8 @@ int stream_fonte_estado(int i) { return fonteEstado(i, -2); }
 static int verificarOuParar(int i, void *u) {
   Conferencia *c = u;
   int ok;
-  if (c->abortou || !nv_perfil_sessao_atual(c->sessao)) { c->abortou = 1; return 0; }
-  conferenciaPublicar(i, c->geracao, FA_CONFERINDO);
+  if (c->abortou || pedidoVODCancelado(c) || !nv_perfil_sessao_atual(c->sessao)) { c->abortou = 1; return 0; }
+  int anterior = conferenciaPublicar(i, c->geracao, FA_CONFERINDO);
   ok = verificarUma(i, c);
   // A antecipada pode ter falhado no decoder enquanto esta URL era conferida.
   pthread_mutex_lock(&verTrava);
@@ -2652,6 +2683,10 @@ static int verificarOuParar(int i, void *u) {
     if (nv_perfil_sessao_travar(c->sessao)) {
       fa_concluir(c->rodada, i, ok); nv_perfil_sessao_destravar();
     }
+  }
+  if (c->cancelado && (c->abortou || pedidoVODCancelado(c))) {
+    conferenciaDesfazer(i, c->geracao, anterior);
+    return 0;
   }
   conferenciaPublicar(i, c->geracao, c->abortou ? FA_NADA : ok ? FA_OK : FA_RUIM);
   return ok;
@@ -3000,8 +3035,8 @@ void stream_falha_identidade(const Stream *s, char *dst, unsigned tam) {
     snprintf(dst, tam, "%s:%d", hash, s->fileIdx);
   } else snprintf(dst, tam, "%s\n%s", s->url, s->cabecalhos);
 }
-static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteFalhaCandidata **saida,
-                           Stream **fontes, int *quantidade, int *totalFontes) {
+static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, int origemCurta,
+                                FonteFalhaCandidata **saida, Stream **fontes, int *quantidade, int *totalFontes) {
   int total, nf = 0, pref = -1, livres = 0;
   int *ordem = NULL, *fila = NULL, *rk = NULL;
   long *pts = NULL;
@@ -3014,7 +3049,11 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
   if (fontes) *fontes = NULL;
   if (totalFontes) *totalFontes = 0;
   pthread_mutex_lock(&verTrava);
-  if (geracao != listaGeracao) { pthread_mutex_unlock(&verTrava); return 0; }
+  if (geracao != listaGeracao || (origemCurta >= 0 &&
+      (origemCurta != atual || origemCurta >= n || (!fontes && n > PREVIA_CURTA_MAX)))) {
+    pthread_mutex_unlock(&verTrava);
+    return 0;
+  }
   total = n;
   if (!total) { pthread_mutex_unlock(&verTrava); return 1; }
   ordem = malloc(sizeof *ordem * (size_t)total);
@@ -3051,8 +3090,13 @@ static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteF
       pref = q; grp[q] = 0;
       excl[q] = incompatOculta(s) || (!primeira && (s->urlP2P || excedeDecoder(s)));
     }
-    if (stream_nzb_pendente(s) ||
-        (!primeira && !excl[q] && avaliarTroca(atual, i) == PLAY_TROCA_PERDA)) excl[q] = 1;
+    if (stream_nzb_pendente(s)) excl[q] = 1;
+    // A fila curta inteira obedece à mesma prova da prévia. Se a
+    // primeira sonda falhar, uma linha incerta não gasta a próxima cota.
+    if (!excl[q]) {
+      if (origemCurta >= 0) excl[q] = !trocaCurtaCompativel(origemCurta, i);
+      else if (!primeira) excl[q] = !trocaAutomaticaElegivel(atual, i);
+    }
     rk[q] = fonteregra_ordem_rank(s->provedor);
     if (!excl[q]) livres++;
   }
@@ -3096,6 +3140,10 @@ fim:
   free(copia); free(c);
   return *saida != NULL;
 }
+static int falhaCandidatas(unsigned geracao, int escolhida, int primeira, FonteFalhaCandidata **saida,
+                           Stream **fontes, int *quantidade, int *totalFontes) {
+  return falhaCandidatasPedido(geracao, escolhida, primeira, -1, saida, fontes, quantidade, totalFontes);
+}
 static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx) {
   int mudou;
   if (cancelado && cancelado(ctx)) return 1;
@@ -3108,19 +3156,25 @@ static int falhaCancelada(unsigned geracao, int (*cancelado)(void *), void *ctx)
 static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int prazoCurto) {
   // A TV pode manter o sinal de rede lenta por muitos quadros. Depois da
   // única tentativa parcial não há como avançar até fechar a lista.
-  if (fontefalha_lista_parcial(sessao) && (prazoCurto || fontefalha_tentativas(sessao))) return 0;
+  if (!sessao || (fontefalha_lista_parcial(sessao) && (prazoCurto || fontefalha_tentativas(sessao)))) return 0;
+  int origem = -1;
+  if (prazoCurto) {
+    pthread_mutex_lock(&verTrava);
+    if (geracao == listaGeracao && atual >= 0 && atual < n && n <= PREVIA_CURTA_MAX) origem = atual;
+    pthread_mutex_unlock(&verTrava);
+    if (origem < 0) return 0;
+  }
   FonteFalhaSessao *copia = fontefalha_sessao_clonar(sessao);
+  if (!copia) return 0;
   FonteFalhaCandidata *c = NULL;
   FonteFalhaRota rota;
   int nc = 0, tem = 0;
   sessaoFiltroTemporario(copia);
-  if (copia && falhaCandidatas(geracao, -1, 0, &c, NULL, &nc, NULL))
-    tem = fontefalha_proxima(copia, c, nc, 1, &rota) == FONTEFALHA_PROXIMA;
-  if (tem && prazoCurto) {
-    pthread_mutex_lock(&verTrava);
-    tem = geracao == listaGeracao && atual >= 0 && rota.indice >= 0 && rota.indice < n &&
-          avaliarTroca(atual, rota.indice) == PLAY_TROCA_COMPATIVEL;
-    pthread_mutex_unlock(&verTrava);
+  if (falhaCandidatasPedido(geracao, -1, 0, origem, &c, NULL, &nc, NULL)) {
+    // addons_estado() pode publicar uma lista. Na UI, só observar a coleta.
+    int completa = !prazoCurto || !addons_busca_parcial || !addons_busca_parcial();
+    tem = fontefalha_proxima(copia, c, nc, completa, &rota) == FONTEFALHA_PROXIMA;
+    if (tem && prazoCurto) tem = stream_troca_sem_perda(geracao, origem, rota.indice);
   }
   for (int i = 0; i < nc; i++) free((void *)c[i].identidade);
   free(c); fontefalha_sessao_liberar(copia);
@@ -3135,6 +3189,12 @@ int stream_falha_proxima_sem_perda(const FonteFalhaSessao *sessao, unsigned gera
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escolhida,
                            int (*cancelado)(void *), void *ctx,
                            int *indice, int *servico, char *url, unsigned tam) {
+  return stream_falha_verificar_pedido(sessao, geracao, escolhida, cancelado, ctx,
+                                       indice, servico, url, tam, -1);
+}
+int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, int escolhida,
+                                  int (*cancelado)(void *), void *ctx,
+                                  int *indice, int *servico, char *url, unsigned tam, int origemCurta) {
   FonteFalhaCandidata *c = NULL;
   Stream *fontes = NULL;
   int nc = 0, resultado = FONTEFALHA_FIM;
@@ -3142,11 +3202,11 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
   if (servico) *servico = FONTEFALHA_DIRETA;
   if (url && tam) url[0] = 0;
   int nfFontes = 0;
-  if (!sessao || !url || !tam || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
+  if (!sessao || !url || !tam || origemCurta < -1 || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
   if (fontefalha_lista_parcial(sessao) && fontefalha_tentativas(sessao)) return FONTEFALHA_ESPERAR;
   sessaoFiltroTemporario(sessao);
-  if (!falhaCandidatas(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
-                       &c, &fontes, &nc, &nfFontes)) return FONTEFALHA_FIM;
+  if (!falhaCandidatasPedido(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
+                             origemCurta, &c, &fontes, &nc, &nfFontes)) return FONTEFALHA_FIM;
   // O atalho "1 candidata" vale so para a PRIMEIRA verificacao da escolha a
   // dedo: depois que ela falha, o failover tem de ver a fila inteira —
   // cortar de novo aqui sempre devolvia FIM sem consultar as alternativas.
@@ -3182,7 +3242,7 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
     char resolvida[NV_MEDIA_URL_MAX] = "", fim[NV_MEDIA_URL_MAX], mime[96] = "";
     long corpo = -1;
     int ok = 0, fora = 0;
-    if (falhaCancelada(geracao, cancelado, ctx)) break;
+    if (falhaCancelada(geracao, cancelado, ctx)) { resultado = FONTEFALHA_FIM; break; }
     // Em uma decisão parcial só a UI drena as respostas dos add-ons. A
     // consulta de estado pode publicar outra lista e invalidar esta cópia.
     resultado = fontefalha_proxima(sessao, c, nc,
@@ -3194,7 +3254,9 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
     const Stream *s = (r.candidata >= 0 && r.candidata < nc &&
                        c[r.candidata].indice >= 0 && c[r.candidata].indice < nfFontes)
                       ? &fontes[c[r.candidata].indice] : NULL;
-    if (!s) { resultado = FONTEFALHA_FIM; break; }
+    if (!s || (origemCurta >= 0 && !stream_troca_sem_perda(geracao, origemCurta, r.indice))) {
+      resultado = FONTEFALHA_FIM; break;
+    }
     // A capacidade da tela ou o filtro pode mudar depois da prévia.
     // Esperar a coleta sem consumir o limite da rota automática.
     if (escolhida < 0 && fontefalha_lista_parcial(sessao) && incompatRegra(s)) {
@@ -3204,7 +3266,7 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
     if (farolacao_fonte_tentada_marcar) farolacao_fonte_tentada_marcar(geracao, r.indice);
     if (falhaCancelada(geracao, cancelado, ctx)) { resultado = FONTEFALHA_FIM; break; }
     farol_ev(FM_FONTE, FE_FONTE_PROXIMA, 0, fontefalha_tentativas(sessao), fontefalha_teto(sessao), "proxima");
-    conferenciaPublicar(r.indice, geracao, FA_CONFERINDO);
+    int anterior = conferenciaPublicar(r.indice, geracao, FA_CONFERINDO);
     if (r.servico >= 0) {
       ok = debrid_resolver_servico_cache(r.servico, s->infoHash, s->fileIdx,
                                          resolvida, sizeof resolvida, &fora);
@@ -3217,9 +3279,15 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned geracao, int escol
                !playlistVazia(fim, s->cabecalhos)) {
       snprintf(resolvida, sizeof resolvida, "%s", fim); ok = 1;
     }
-    if (falhaCancelada(geracao, cancelado, ctx)) { resultado = FONTEFALHA_FIM; break; }
+    if (falhaCancelada(geracao, cancelado, ctx)) {
+      conferenciaDesfazer(r.indice, geracao, anterior);
+      resultado = FONTEFALHA_FIM; break;
+    }
     conferenciaPublicar(r.indice, geracao, ok && resolvida[0] ? FA_OK : FA_RUIM);
     if (!ok || !resolvida[0]) continue;
+    if (origemCurta >= 0 && !stream_troca_sem_perda(geracao, origemCurta, r.indice)) {
+      resultado = FONTEFALHA_FIM; break;
+    }
     // Dedup da URL final acontece antes de qualquer abertura do pipeline.
     if (strlen(resolvida) >= tam || !fontefalha_url_registrar(sessao, resolvida)) continue;
     snprintf(url, tam, "%s", resolvida);
@@ -4450,8 +4518,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
       int mot = motivoForaDoAuto(i, &c.filtro);
       // Uma lista parcial pode voltar à fila inicial após esgotar o lote
       // anterior. A fonte que falhou continua sendo a referência da troca.
-      if (mot == MOT_FICA && retomando &&
-          avaliarTroca(atual, i) == PLAY_TROCA_PERDA) mot = MOT_EXCLUIDA;
+      if (mot == MOT_FICA && retomando && !trocaAutomaticaElegivel(atual, i)) mot = MOT_EXCLUIDA;
       excl[q] = (unsigned char)(mot != MOT_FICA);
       motivos[mot]++;
       grp[q] = (signed char)grupoDe(i);
@@ -4533,6 +4600,7 @@ int stream_primeira_boa_sessao(int tentativas, uint64_t sessao) {
     if (d) {
       d->c.sessao = c.sessao; d->c.geracao = c.geracao; d->c.rodada = c.rodada; d->c.antecipada = c.antecipada;
       d->c.filtro = c.filtro;
+      d->c.cancelado = NULL; d->c.ctx = NULL;
       atomic_init(&d->c.abortou, (int)c.abortou);
       atomic_init(&d->refs, 2);
       IaPrioCtx pc;
@@ -5108,22 +5176,25 @@ static int automaticoCom(int regras) {
 // ao vivo escolhe sem elas (stream_automatico_canal).
 // A PROXIMA CANDIDATA DO AUTOMATICO, SE A ATUAL FALHAR, NAO E PIOR? (#202)
 // Chamar sob verTrava: tanto lista quanto exib podem ser substituidas pela UI.
-static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro) {
+static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, int curta) {
+  if (curta && (atualIdx < 0 || atualIdx >= n || atualIdx != atual)) return -1;
   // A vencedora inicial pode estar no fim: percorrer TODAS as nao tentadas,
   // na ordem do addon. Falhas anteriores ja estao excluidas nesta lista.
   for (int k = 0; k < n; k++) {
     int i = ORD(k);
-    if (i != atualIdx && !foraDoAutoComFiltro(i, filtro) && grupoDe(i) >= 0 &&
-        (atualIdx != atual || avaliarTroca(atualIdx, i) != PLAY_TROCA_PERDA)) return i;
+    if (i == atualIdx || foraDoAutoComFiltro(i, filtro) || grupoDe(i) < 0) continue;
+    if (curta ? trocaCurtaCompativel(atualIdx, i)
+              : atualIdx != atual || trocaAutomaticaElegivel(atualIdx, i)) return i;
   }
   return -1;
 }
 // O prazo curto precisa de uma alternativa compatível já na ordem em que
 // seria tentada. Uma alternativa sem dados ainda serve quando há erro real.
 int stream_proxima_sem_perda(int origem) {
+  FonteFiltroConfig filtro;
+  fontefalha_filtro(&filtro);
   pthread_mutex_lock(&verTrava);
-  int i = origem >= 0 && origem < n ? proximaVODComFiltro(origem, NULL) : -1;
-  int ok = i >= 0 && avaliarTroca(origem, i) == PLAY_TROCA_COMPATIVEL;
+  int ok = n <= PREVIA_CURTA_MAX && proximaVODComFiltro(origem, &filtro, 1) >= 0;
   pthread_mutex_unlock(&verTrava);
   return ok;
 }
@@ -5134,7 +5205,7 @@ int stream_incompativel(int i) {
   pthread_mutex_unlock(&verTrava);
   return r;
 }
-static int proximaVODSemTrava(int atualIdx) { return proximaVODComFiltro(atualIdx, NULL); }
+static int proximaVODSemTrava(int atualIdx) { return proximaVODComFiltro(atualIdx, NULL, 0); }
 int stream_proxima_vod(int atualIdx) {
   int i;
   pthread_mutex_lock(&verTrava);
@@ -5143,21 +5214,33 @@ int stream_proxima_vod(int atualIdx) {
   return i;
 }
 int stream_verificar_proxima_vod_sessao(int atualIdx, int tentativas, int *conferidas, uint64_t sessao) {
-  Conferencia c = { .antecipada = -1, .sessao = sessao };
+  return stream_verificar_proxima_vod_pedido(atualIdx, tentativas, conferidas, sessao,
+                                             stream_lista_geracao(), 0, NULL, NULL);
+}
+int stream_verificar_proxima_vod_pedido(int atualIdx, int tentativas, int *conferidas,
+                                        uint64_t sessao, unsigned geracao, int curta,
+                                        int (*cancelado)(void *), void *ctx) {
+  Conferencia c = { .antecipada = -1, .sessao = sessao, .geracao = geracao,
+                    .cancelado = cancelado, .ctx = ctx };
   fontefalha_filtro(&c.filtro);
   if (conferidas) *conferidas = 0;
   int i = atualIdx;
-  c.geracao = stream_lista_geracao();
   // Sem reordenar pela pontuacao nem resolver a mesma URL falhada outra vez.
   // Limita tambem a conferencia: todas mortas nao podem custar dezenas de GETs.
   while (tentativas-- > 0) {
+    if (pedidoVODCancelado(&c)) break;
     pthread_mutex_lock(&verTrava);
     if (!nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao) c.abortou = 1;
-    i = c.abortou ? -1 : proximaVODComFiltro(atualIdx, &c.filtro);
+    i = c.abortou ? -1 : proximaVODComFiltro(atualIdx, &c.filtro, curta);
     pthread_mutex_unlock(&verTrava);
-    if (i < 0) break;
+    if (i < 0 || pedidoVODCancelado(&c)) break;
     if (conferidas) (*conferidas)++;
-    if (verificarOuParar(i, &c)) return c.abortou ? -1 : i;
+    if (verificarOuParar(i, &c)) {
+      if (c.abortou || (curta && !stream_troca_sem_perda(geracao, atualIdx, i)) ||
+          pedidoVODCancelado(&c)) return -1;
+      return i;
+    }
+    if (c.abortou || pedidoVODCancelado(&c)) break;
     pthread_mutex_lock(&verTrava);
     if (!nv_perfil_sessao_atual(c.sessao) || listaGeracao != c.geracao) c.abortou = 1;
     // Sonda ruim nao prova erro de abertura, nem pode excluir na lista nova.
@@ -11747,7 +11830,8 @@ static PlayContinuidade continuidadeDe(const Stream *s, const char *idioma) {
 }
 // Sob verTrava. Mudar apenas o serviço que entrega o MESMO arquivo não
 // muda a edição. O hash de uma temporada inteira sem fileIdx não basta.
-static int avaliarTroca(int origem, int destino) {
+static int avaliarTrocaComFaixa(int origem, int destino, int *faltaFaixa) {
+  if (faltaFaixa) *faltaFaixa = 0;
   if (origem < 0 || origem >= n || destino == origem) return PLAY_TROCA_COMPATIVEL;
   const Stream *a = &lista[origem], *b = &lista[destino];
   if (a->filtro.naoVod) return PLAY_TROCA_COMPATIVEL;
@@ -11759,7 +11843,41 @@ static int avaliarTroca(int origem, int destino) {
   PlayContinuidade nova = continuidadeDe(b, ref.idioma);
   if (a->infoHash[0] && a->fileIdx >= 0 && a->fileIdx == b->fileIdx &&
       !strcasecmp(a->infoHash, b->infoHash)) return playcontinuidade_audio(ref, nova);
+  if (faltaFaixa) *faltaFaixa = ref.faixa >= PLAY_FAIXA_HDR && nova.faixa == PLAY_FAIXA_INCERTA;
   return playcontinuidade_comparar(ref, nova);
+}
+static int avaliarTroca(int origem, int destino) {
+  return avaliarTrocaComFaixa(origem, destino, NULL);
+}
+
+// A falta de selo não comprova SDR nem é falha do link. Ao mudar de
+// arquivo, manter o HDR ou DV conhecido até no prazo normal. As demais
+// incertezas continuam permitidas na recuperação após erro real.
+static int trocaAutomaticaElegivel(int origem, int destino) {
+  int faltaFaixa;
+  int troca = avaliarTrocaComFaixa(origem, destino, &faltaFaixa);
+  return troca != PLAY_TROCA_PERDA && !faltaFaixa;
+}
+
+// Sob verTrava. Uma troca antecipada precisa de evidência positiva.
+// A mesma linha pode ser servida por outro debrid. Entre linhas, um corte
+// declarado só de um lado não equivale ao Theatrical implícito de corteDe.
+// IMAX e Remastered são selos, não identificam uma montagem diferente.
+static int trocaCurtaCompativel(int origem, int destino) {
+  if (origem < 0 || origem >= n || origem != atual || destino < 0 || destino >= n) return 0;
+  const Stream *a = &lista[origem], *b = &lista[destino];
+  if (a->filtro.naoVod || b->filtro.naoVod || !stream_filtro_permite(b)) return 0;
+  if (avaliarTroca(origem, destino) != PLAY_TROCA_COMPATIVEL) return 0;
+  if (origem == destino) return 1;
+  int ea = edicaoDe(a), eb = edicaoDe(b);
+  int ca = ea >= 0 && EDICOES[ea].corte, cb = eb >= 0 && EDICOES[eb].corte;
+  return ca == cb && (!ca || !strcmp(EDICOES[ea].nome, EDICOES[eb].nome));
+}
+int stream_troca_sem_perda(unsigned geracao, int origem, int destino) {
+  pthread_mutex_lock(&verTrava);
+  int ok = geracao == listaGeracao && trocaCurtaCompativel(origem, destino);
+  pthread_mutex_unlock(&verTrava);
+  return ok;
 }
 
 static int ehDts(const Stream *s) {
@@ -11811,7 +11929,7 @@ static int farolFontes(FarolFonteLinha *dst, int max, unsigned *geracao, int aut
                             !foraDoAuto(i) && grupoDe(i) >= 0);
     // Uma linha inelegível não ocupa o lugar de uma compatível depois do
     // limite do snapshot. O menu manual conserva todas as alternativas.
-    if (automatica && !ehAtual && (!l->ok || avaliarTroca(atual, i) == PLAY_TROCA_PERDA)) {
+    if (automatica && !ehAtual && (!l->ok || !trocaAutomaticaElegivel(atual, i))) {
       q--;
       continue;
     }

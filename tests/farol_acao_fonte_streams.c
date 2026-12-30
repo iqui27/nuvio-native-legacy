@@ -9,6 +9,7 @@
 #include "farol.h"
 #include "farolanel.h"
 #include "faroltexto.h"
+#include "fonteantecipa.h"
 #include "fontefalha.h"
 #include "ilhaacao.h"
 #include "player.h"
@@ -34,10 +35,25 @@ static int ilhas = 0;
 static int manualCfg = 0;
 static int resolverOk = 1;
 static int segundosSonda;
+static int sondasSemFaixa;
 static int consultasOrdem;
 static Stream renovada;
 static unsigned servicosDisp = 1u;
 static unsigned simTicks = 1000;
+
+// Simula Voltar enquanto a rede ainda trabalha, sem mudar lista ou perfil.
+typedef struct { int ativo, cancelado, sondas, gravacoes; } Voltar;
+static Voltar voltar;
+static void voltarNaSonda(void) {
+  if (!voltar.ativo) return;
+  voltar.sondas++;
+  voltar.cancelado = 1;
+}
+static int cancelou(void *ctx) { return ((Voltar *)ctx)->cancelado; }
+static void gravouCdn(const char *orig, const char *fim, const char *cab, uint64_t sessao) {
+  (void)orig; (void)fim; (void)cab; (void)sessao;
+  voltar.gravacoes++;
+}
 
 uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t g) { return g == 1; }
@@ -75,7 +91,8 @@ int debrid_resolver_escolhido(const char *h, int a, char *u, unsigned t, char *s
   (void)h; (void)a; (void)u; (void)t; (void)sv; (void)ns; (void)p; return 0;
 }
 int debrid_resolver_servico_cache(int s, const char *h, int a, char *u, unsigned t, int *fora) {
-  (void)fora;
+  voltarNaSonda();
+  if (voltar.ativo && fora) *fora = !resolverOk;
   if (!resolverOk) return 0;
   snprintf(u, t, "https://debrid.invalid/%d/%s/%d.mp4", s, h, a);
   return 1;
@@ -111,6 +128,8 @@ int rede_url_final_tipo(const char *u, int s, const char *const *c,
                         char *fim, unsigned t, int *st, char *m, unsigned mt, long *cp) {
   (void)c;
   segundosSonda = s;
+  voltarNaSonda();
+  if (strstr(u, "/sem-faixa.mkv")) sondasSemFaixa++;
   if (!resolverOk) return 0;
   snprintf(fim, t, "%s", u);
   snprintf(m, mt, "video/mp4");
@@ -494,9 +513,9 @@ static void verificar_dados_incompletos(void) {
   farolacao_fonte_encerrar();
   Stream l[] = {
     mkDireta("2160p HDR10+", "https://cdn.invalid/inicial.mkv", 2160, 4000, 0),
-    mkDireta("Filme", "https://cdn.invalid/sem-dados.mkv", 0, 3500, 0),
-    mkDireta("2160p SDR", "https://cdn.invalid/sdr.mkv", 2160, 3000, 0),
+    mkDireta("Filme HDR", "https://cdn.invalid/sem-altura.mkv", 0, 3500, 0),
     mkDireta("720p HDR10", "https://cdn.invalid/720.mkv", 720, 1500, 0),
+    mkDireta("2160p SDR", "https://cdn.invalid/sdr.mkv", 2160, 3000, 0),
     mkDireta("IMAX Remastered 2160p DV", "https://cdn.invalid/imax.mkv", 2160, 4500, 1)
   };
   stream_definir_lista(l, 2);
@@ -532,18 +551,19 @@ static void verificar_dados_incompletos(void) {
 }
 
 // Sem informação de faixa dinâmica na origem ou na reserva, dois vídeos
-// de mesma altura ainda podem ser Dolby Vision e SDR. Manter a recuperação
-// por erro real sem reduzir o prazo de uma abertura em andamento.
+// de mesma altura ainda podem ser Dolby Vision e SDR. Para outro arquivo,
+// HDR conhecido exige confirmação até após erro real.
 static void verificar_faixa_desconhecida(void) {
   static const struct {
     const char *a, *b;
-    int antecipar;
+    int recuperar, antecipar;
   } casos[] = {
-    {"2160p", "2160p", 0},
-    {"2160p", "2160p SDR", 0},
-    {"2160p HDR", "2160p", 0},
-    {"2160p SDR", "2160p SDR", 1},
-    {"2160p HDR", "2160p HDR", 1}
+    {"2160p", "2160p", 1, 0},
+    {"2160p", "2160p SDR", 1, 0},
+    {"2160p SDR", "2160p", 1, 0},
+    {"2160p HDR", "2160p", 0, 0},
+    {"2160p SDR", "2160p SDR", 1, 1},
+    {"2160p HDR", "2160p HDR", 1, 1}
   };
   ling_local_audio("*");
   FonteFalhaConfig cfg = cfgPadrao(0);
@@ -558,11 +578,114 @@ static void verificar_faixa_desconhecida(void) {
     unsigned ger = stream_lista_geracao();
     FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
     assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
-    assert(stream_proxima_vod(0) == 1 && stream_falha_tem_proxima(s, ger));
+    assert(stream_proxima_vod(0) == (casos[k].recuperar ? 1 : -1));
+    assert(stream_falha_tem_proxima(s, ger) == casos[k].recuperar);
     assert(stream_proxima_sem_perda(0) == casos[k].antecipar);
     assert(stream_falha_proxima_sem_perda(s, ger) == casos[k].antecipar);
     fontefalha_sessao_liberar(s);
   }
+  ling_local_audio("");
+}
+
+// Uma cópia sem faixa declarada não gasta a última tentativa do automático
+// nem some da folha. Exercita os dois workers e a ação do Farol.
+static void verificar_reserva_hdr_dv(void) {
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  ling_local_audio("*");
+  for (int dv = 0; dv <= 1; dv++) {
+    const char *rot = dv ? "2160p DV" : "2160p HDR";
+    Stream l[] = {
+      mkDireta(rot, "https://cdn.invalid/origem.mkv", 2160, 4000, dv),
+      mkDireta("2160p", "https://cdn.invalid/sem-faixa.mkv", 2160, 4000, 0),
+      mkDireta(rot, "https://cdn.invalid/reserva.mkv", 2160, 4000, dv)
+    };
+    for (int tem = 0; tem <= 1; tem++) {
+      farolacao_fonte_encerrar();
+      stream_definir_lista(l, 2 + tem);
+      stream_definir_atual(0);
+      unsigned ger = stream_lista_geracao();
+      FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+      assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+      int idx = -1, serv = -1, conferidas = -1, esperada = tem ? 2 : -1;
+      char url[NV_MEDIA_URL_MAX];
+      segundosSonda = 0;
+      assert(stream_proxima_vod(0) == esperada && stream_falha_tem_proxima(s, ger) == tem);
+      assert(stream_proxima_sem_perda(0) == tem && stream_falha_proxima_sem_perda(s, ger) == tem);
+      assert(!segundosSonda && fontefalha_tentativas(s) == 1);
+      assert(stream_verificar_proxima_vod(0, 1, &conferidas) == esperada && conferidas == tem);
+      assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) ==
+             (tem ? FONTEFALHA_PROXIMA : FONTEFALHA_FIM));
+      assert(idx == esperada && fontefalha_tentativas(s) == 1 + tem && !!segundosSonda == tem);
+      fontefalha_sessao_liberar(s);
+      assert(!sondasSemFaixa && !stream_automatico_excluida(1) && stream_automatico_disponivel(1));
+      farolacao_fonte_encerrar();
+      assert(farolacao_fonte_executar_auto(FAROL_A_PROXIMA_FONTE) == tem);
+      if (!tem) assert(farolacao_fonte_executar(FAROL_A_PROXIMA_FONTE, 0));
+      assert(stream_farol_troca_escolheu(&idx) && idx == (tem ? 2 : 1));
+    }
+  }
+  // Mesmo arquivo por outro serviço, ainda que o segundo omita o selo.
+  Stream pacote[] = {mkHash("2160p DV", "ABCD", 2160, 4000), mkHash("2160p", "abcd", 2160, 4000)};
+  pacote[0].dolbyVision = 1;
+  pacote[0].fileIdx = pacote[1].fileIdx = 3;
+  stream_definir_lista(pacote, 2);
+  stream_definir_atual(0);
+  assert(stream_proxima_vod(0) == 1 && stream_proxima_sem_perda(0));
+  ling_local_audio("");
+}
+
+static void verificar_voltar_na_sonda(void) {
+  ling_local_audio("*");
+  stream_cdn_lembrar = gravouCdn;
+  for (int hash = 0; hash <= 1; hash++) {
+    Stream l[] = {
+      mkDireta("2160p HDR", "https://cdn.invalid/origem.mkv", 2160, 4000, 0),
+      hash ? mkHash("2160p HDR", "ABCD", 2160, 4000)
+           : mkDireta("2160p HDR", "https://cdn.invalid/primeira.mkv", 2160, 4000, 0),
+      mkDireta("2160p HDR", "https://cdn.invalid/segunda.mkv", 2160, 4000, 0)
+    };
+    for (int curta = 0; curta <= 1; curta++) for (int ok = 0; ok <= 1; ok++) {
+      l[1].conferencia = ok ? FA_NADA : FA_OK;
+      stream_definir_lista(l, 3);
+      stream_definir_atual(0);
+      unsigned ger = stream_lista_geracao();
+      uint64_t sessao = nv_perfil_sessao_ler();
+      int conferidas = -1;
+      assert(stream_proxima_vod(0) == 1 && stream_troca_sem_perda(ger, 0, 1));
+      assert(stream_troca_sem_perda(ger, 0, 2));
+      resolverOk = ok;
+      voltar = (Voltar){ .ativo = 1, .cancelado = 1 };
+      assert(stream_verificar_proxima_vod_pedido(0, 2, &conferidas, sessao, ger,
+                                                curta, cancelou, &voltar) == -1);
+      assert(conferidas == 0 && voltar.sondas == 0);
+      voltar.cancelado = 0;
+      assert(stream_verificar_proxima_vod_pedido(0, 2, &conferidas, sessao, ger,
+                                                curta, cancelou, &voltar) == -1);
+      assert(conferidas == 1 && voltar.sondas == 1 && voltar.cancelado && !voltar.gravacoes);
+      assert(stream_lista_geracao() == ger && nv_perfil_sessao_atual(sessao));
+      assert(stream_item(1)->conferencia == l[1].conferencia && stream_item(2)->conferencia == FA_NADA);
+      assert(!strcmp(stream_item(1)->url, l[1].url) && !stream_item(1)->appResolvido);
+      assert(!stream_item(1)->foraCache && !stream_item(1)->foraDebrid);
+      assert(!stream_automatico_excluida(1) && !stream_automatico_excluida(2) && stream_proxima_vod(0) == 1);
+      // A rota com política também deve retirar o aviso transitório.
+      if (!hash) {
+        FonteFalhaConfig cfg = cfgPadrao(0);
+        FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+        assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+        int idx = -1, serv = -1;
+        char url[NV_MEDIA_URL_MAX];
+        voltar = (Voltar){ .ativo = 1 };
+        assert(stream_falha_verificar_pedido(s, ger, -1, cancelou, &voltar,
+                    &idx, &serv, url, sizeof url, curta ? 0 : -1) == FONTEFALHA_FIM);
+        assert(idx == -1 && !url[0] && voltar.sondas == 1 && voltar.cancelado);
+        assert(stream_item(1)->conferencia == l[1].conferencia && stream_item(2)->conferencia == FA_NADA);
+        fontefalha_sessao_liberar(s);
+      }
+      voltar = (Voltar){0};
+    }
+  }
+  resolverOk = 1;
+  stream_cdn_lembrar = NULL;
   ling_local_audio("");
 }
 
@@ -733,6 +856,8 @@ int main(int argc, char **argv) {
   verificar_continuidade();
   verificar_dados_incompletos();
   verificar_faixa_desconhecida();
+  verificar_reserva_hdr_dv();
+  verificar_voltar_na_sonda();
   verificar_audio_continuo();
   verificar_arquivo_no_pacote();
   verificar_renovacao();

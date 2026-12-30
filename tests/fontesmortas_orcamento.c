@@ -139,6 +139,12 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned lista, int escolhi
   assert(!"politica desligada nao pode substituir o worker legado");
   return FONTEFALHA_FIM;
 }
+int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned lista, int escolhida,
+                                  int (*cancelado)(void *), void *ctx,
+                                  int *indice, int *servico, char *url, unsigned tam, int origemCurta) {
+  (void)origemCurta;
+  return stream_falha_verificar(sessao, lista, escolhida, cancelado, ctx, indice, servico, url, tam);
+}
 AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
 int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
   (void)id; (void)direto; (void)debrid; (void)p2p; return 1;
