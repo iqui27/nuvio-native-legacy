@@ -121,13 +121,21 @@ static void tentarFalaExterna(Uint32 decorrido) {
 static void falaAoAbrir(const char *texto, int consultarAddons) {
   cancelarBuscaFala();
   if (!texto || !texto[0]) return;
-  // Como em cenas_aplicar_ao_abrir, a cena substitui o ponto salvo.
-  player_do_inicio();
+  // A busca pode expirar sem salto. Proteja o ponto anterior até ultrapassá-lo.
+  player_recomecar();
   buscaFala.inicio = buscaFala.tentativas = 0;
   buscaFala.idx = player_indice();
   buscaFala.consultarAddons = consultarAddons;
   buscaFala.idioma = seriefrases_em_portugues() ? "pt" : "en";
   snprintf(buscaFala.texto, sizeof buscaFala.texto, "%s", texto);
+}
+
+// A escolha manual reabriu o mesmo filme e zerou semRetomada.
+static void falaAoReabrirFonte(int alvo, int titulo) {
+  if (buscaFala.texto[0] && buscaFala.idx == alvo) {
+    buscaFala.idx = titulo;
+    player_recomecar();
+  }
 }
 
 static int saltarParaFala(double seg) {
@@ -140,19 +148,56 @@ static int saltarParaFala(double seg) {
 
 // O desenho procura a cartela em mapa(video) + offset. Inverta o relógio
 // antes de descontar os dois segundos de contexto. As correções de FPS são
-// próximas da identidade. Recuse lacunas ou uma solução que não se confirme.
-static double falaNoVideo(double cue, int offsetMs, double (*mapa)(double)) {
-  double alvo = cue - offsetMs / 1000.0;
-  if (!mapa) return alvo;
-  double video = alvo;
+// próximas da identidade. Só aceite um instante confirmado pelo próprio mapa.
+static double falaNoTrecho(double alvo, double video, double (*mapa)(double), double *lacuna) {
   for (int i = 0; i < 12; i++) {
     double t = mapa(video);
-    if (!isfinite(t) || t == AUTOSYNC_SEM_LEGENDA) return -1;
+    if (!isfinite(t)) return -1;
+    if (t == AUTOSYNC_SEM_LEGENDA) {
+      if (lacuna) *lacuna = video;
+      return -1;
+    }
     double erro = alvo - t;
     if (fabs(erro) < 0.0001) return video;
     video += erro;
   }
   return -1;
+}
+
+static double falaNoVideo(double cue, int offsetMs, double (*mapa)(double)) {
+  double alvo = cue - offsetMs / 1000.0;
+  if (!mapa) return alvo;
+  double lacuna = NAN;
+  double video = falaNoTrecho(alvo, alvo, mapa, &lacuna);
+  if (!isfinite(lacuna)) return video;
+
+  // O chute pode cair numa cena exclusiva do vídeo. Procure nos dois
+  // sentidos, com passos crescentes para limitar o trabalho por quadro.
+  double duracao = player_duracao_seg();
+  double seguinte = lacuna, anterior = lacuna;
+  for (double passo = 0.25; passo <= 32768; passo *= 2) {
+    if (duracao <= 0 || seguinte < duracao) {
+      seguinte = duracao > 0 ? fmin(lacuna + passo, duracao) : lacuna + passo;
+      video = falaNoTrecho(alvo, seguinte, mapa, NULL);
+      if (video >= 0) return video;
+    }
+    if (anterior > 0) {
+      anterior = fmax(0, lacuna - passo);
+      video = falaNoTrecho(alvo, anterior, mapa, NULL);
+      if (video >= 0) return video;
+    }
+  }
+  return -1;
+}
+
+static double falaNaFaixa(double cue, int segunda) {
+  // Como no desenho, a tradução herda o relógio da faixa original.
+  if (segunda && !legenda2_traduzida()) {
+    Leg2Relogio relogio = legenda2_relogio();
+    return falaNoVideo(cue, relogio.offsetMs, relogio.mapa);
+  }
+  int offset = legsync_offset_ms(player_leg_estilo_efetivo()->atrasoMs);
+  return falaNoVideo(cue, offset, legsync_posicao);
 }
 
 static void atualizarBuscaFala(void) {
@@ -177,16 +222,12 @@ static void atualizarBuscaFala(void) {
       LegendaDocumento *doc = legenda_documento_ativo(legenda_geracao(), &info);
       buscaFala.intervalo = doc ? 2000u : 250u;
       double cue = falaNoDocumento(buscaFala.texto, doc);
-      if (cue >= 0) {
-        int offset = legsync_offset_ms(player_leg_estilo_efetivo()->atrasoMs);
-        if (saltarParaFala(falaNoVideo(cue, offset, legsync_posicao))) return;
-      }
+      if (cue >= 0 && saltarParaFala(falaNaFaixa(cue, 0))) return;
       LegendaDocumento *segunda = legenda2_documento();
       if (segunda) {
         buscaFala.intervalo = 2000u;
-        Leg2Relogio relogio = legenda2_relogio();
         cue = falaNoDocumento(buscaFala.texto, segunda);
-        if (cue >= 0 && saltarParaFala(falaNoVideo(cue, relogio.offsetMs, relogio.mapa))) return;
+        if (cue >= 0 && saltarParaFala(falaNaFaixa(cue, 1))) return;
       }
     }
     pthread_mutex_lock(&falaTrava);

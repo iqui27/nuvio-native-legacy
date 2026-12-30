@@ -144,6 +144,12 @@ const char *textoFrase(int i) {
 #include "rede.h"
 #include "legauto.h"
 #include "legenda2.h"
+#include "legsync.h"
+static int traducaoTeste;
+static double mapaTeste(double pos) { return pos * 1.025; }
+#define legenda2_traduzida() traducaoTeste
+#define legsync_posicao mapaPrimarioTeste
+static double mapaPrimarioTeste(double pos) { return traducaoTeste ? mapaTeste(pos) : pos; }
 static const char *externaTeste, *segundaTeste;
 static LegendaDocumento *documentoTeste(void) {
   LegendaDocumentoInfo info = {0};
@@ -183,6 +189,8 @@ static double destinoTeste;
 #define player_toast_apagar_se(t) ((void)0)
 #define player_toast_ex(t,ms,icone,tom) do { if ((tom) == PLR_TOM_FALHA) falhas++; } while (0)
 #include "../src/buscafala.inc"
+#undef legsync_posicao
+#undef legenda2_traduzida
 #undef SDL_GetTicks
 #undef legenda2_documento
 #undef rede_pedir
@@ -194,7 +202,19 @@ static void avancar(unsigned ms) {
   atualizarBuscaFala();
 }
 
-static double mapaTeste(double pos) { return pos * 1.025; }
+static double corteDepois(double pos) {
+  if (pos < 100) return pos;
+  return pos < 120 ? AUTOSYNC_SEM_LEGENDA : pos - 20;
+}
+
+static double corteAntes(double pos) {
+  if (pos < 100) return pos + 20;
+  return pos < 120 ? AUTOSYNC_SEM_LEGENDA : pos;
+}
+
+static double semTrecho(double pos) {
+  return pos < 100 ? pos : AUTOSYNC_SEM_LEGENDA;
+}
 
 static void cena(void) {
   const char *inicio = "1\r\n00:00:04,000 --> 00:00:06,000\r\nNot yet.\r\n\r\n";
@@ -269,16 +289,38 @@ static void cena(void) {
   avancar(500);
   assert(saltos == 4 && fabs(destinoTeste - (1277.0 / 1.025 - 2)) < 0.001);
   legenda2_definir_tempo(NULL);
+  traducaoTeste = 1;
+  player_leg_estilo()->atrasoMs = 1500;
+  falaAoAbrir(fala, 0);
+  avancar(1);
+  avancar(500);
+  double traduzida = destinoTeste;
+  traducaoTeste = 0;
+  player_leg_estilo()->atrasoMs = 0;
   legenda2_definir_offset_manual(0);
   legenda2_definir_offset_auto(0);
   segundaTeste = NULL;
   strcat(srt, "\r\n4\r\n00:50:00,000 --> 00:50:03,000\r\nThe clock is still running.\r\n");
   legenda_definir_corpo(srt);
+  player_abrir(1, NULL);
   falaAoAbrir(fala, 1);
+  int protegido = player_recomeco_ativo();
+  player_abrir(1, NULL);
+  assert(!player_recomeco_ativo());
+  falaAoReabrirFonte(1, 1);
   avancar(1);
   avancar(500);
   avancar(12000);
-  assert(saltos == 4 && falhas == 1);
+  double depois = falaNoVideo(110, 0, corteDepois);
+  double antesDoCorte = falaNoVideo(110, 0, corteAntes);
+  fprintf(stderr, "Proteção inicial/timeout %d/%d, tradução %.3f, cortes %.3f/%.3f\n",
+          protegido, player_recomeco_ativo(), traduzida, depois, antesDoCorte);
+  assert(saltos == 5 && falhas == 1);
+  assert(protegido && player_recomeco_ativo());
+  assert(fabs(traduzida - (1277.25 / 1.025 - 2)) < 0.001);
+  assert(fabs(depois - 130) < 0.001 && fabs(antesDoCorte - 90) < 0.001);
+  assert(falaNoVideo(110, 0, semTrecho) < 0);
+  player_encerrar();
   legenda_desligar();
 }
 
@@ -336,6 +378,7 @@ int main(void) {
     t[i].temporadas[0] = 1; t[i].temporadas[1] = 2; t[i].nTemporadas = 2; t[i].nElenco = 3;
   }
   strcpy(t[1].tipo, "movie");
+  t[1].progresso = 75;
   strcpy(t[1].imdb, "tt0000123");
   cat_definir_tudo(t, 2, NULL, 0); idx = 0;
   for (int i = 0; i < 3; i++) { ep[i].temporada = 1; ep[i].episodio = i + 1; }
