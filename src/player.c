@@ -925,6 +925,16 @@ static const char *cinemaArteObter(const CatItem *c) {
   return NULL;
 }
 static NvPerfilSessao itemSessao;
+// CONTA E PERFIL DA ABERTURA. Um token recusado (401) avanca a sessao e nao a
+// identidade: quem assiste e a mesma pessoa, e o progresso continua dela.
+// Trocar de perfil, de conta ou sair avanca as duas. O padrao fraco serve so
+// aos testes que ligam o player sem perfis.c.
+extern uint64_t perfis_identidade_geracao(void);
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) uint64_t perfis_identidade_geracao(void) { return nv_perfil_sessao_ler(); }
+#endif
+static uint64_t itemIdentidade;
+static int itemIdentidadeAtual(void) { return perfis_identidade_geracao() == itemIdentidade; }
 static unsigned itemTipoRevisao;
 static int itemTipoConsultado, epPedidoT, epPedidoE, fonteSemEpisodio;
 static char itemTipoConfirmado[8];
@@ -1193,7 +1203,9 @@ static int atualizarTipoItem(void) {
   unsigned revisao;
   int mudou = 0;
   if (!temFixo || canalSessao || !itemFixo.imdb[0] || itemTipoCerto() ||
-      !nv_perfil_sessao_travar(itemSessao)) return 0;
+      !nv_perfil_sessao_travar(nv_perfil_sessao_ler())) return 0;
+  // A identidade so muda com esta trava presa.
+  if (!itemIdentidadeAtual()) { nv_perfil_sessao_destravar(); return 0; }
   revisao = cat_revisao_itens();
   if (!itemTipoConsultado || revisao != itemTipoRevisao) {
     itemTipoConsultado = 1; itemTipoRevisao = revisao;
@@ -1230,7 +1242,7 @@ static int sessaoPassiva, sessaoMinhaNoite;
 static int proxPassiva;
 static int passivaPct, passivaT, passivaE;
 static int identidadeValida(void) {
-  return temFixo && !sessaoPassiva && nv_perfil_sessao_atual(itemSessao) &&
+  return temFixo && !sessaoPassiva && itemIdentidadeAtual() &&
          (!strcmp(itemFixo.tipo, "movie") ||
           (!strcmp(itemFixo.tipo, "series") && epPedidoT >= 0 && epPedidoE > 0 && epT >= 0 && epE > 0));
 }
@@ -3808,6 +3820,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
     sessaoRewatch = ci && rewatch_ativa(ci->imdb);
     cinemaArteIniciar(temFixo ? &itemFixo : NULL);
     itemSessao = nv_perfil_sessao_ler();
+    itemIdentidade = perfis_identidade_geracao();
     itemTipoConsultado = 0; itemTipoConfirmado[0] = 0;
     epPedidoT = epPedidoE = fonteSemEpisodio = 0;
     audioTitulo();
