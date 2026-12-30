@@ -225,6 +225,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.tvprovider:tvprovider:1.0.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     // Audio sync tests ported from NuvioTV-Reshaped use kotlin.test (on JUnit 4).
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.0.21")
 }

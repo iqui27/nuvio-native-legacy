@@ -1101,7 +1101,7 @@ class NuvioActivity : SDLActivity() {
     private var ignorarMudanca = false
     private var teclaDesceuNoCampo = 0
 
-    private inner class CampoIme(ctx: Context) : EditText(ctx) {
+    private inner class CampoIme(ctx: Context) : AccessibleImeField(ctx) {
         // Voltar com o IME aberto: fecha o IME e devolve o foco ao app (o texto
         // que ja veio fica). Consome as duas metades, senao o UP cairia no app.
         override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
@@ -1116,7 +1116,6 @@ class NuvioActivity : SDLActivity() {
     private fun criarCampo(): CampoIme {
         campo?.let { return it }
         val c = CampoIme(this)
-        c.alpha = if (interfaceMobile) 1f else 0f
         c.isFocusable = true
         c.isFocusableInTouchMode = true
         c.setSingleLine(true)
@@ -1183,7 +1182,7 @@ class NuvioActivity : SDLActivity() {
 
     private fun aplicarCampoModo() {
         val c = campo ?: return
-        c.alpha = if (interfaceMobile) 1f else 0f
+        c.setMobileMode(interfaceMobile)
         c.visibility = if (campoAberto) View.VISIBLE else View.GONE
         c.layoutParams = if (interfaceMobile) RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
