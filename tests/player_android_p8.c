@@ -1,6 +1,6 @@
-// P8 (F11-25) no Android e webOS: a pergunta "Retomar" abre SOBRE o quadro ja no ponto salvo.
+// P8 (F11-25) no Android, TPK e webOS: a pergunta "Retomar" abre SOBRE o quadro ja no ponto salvo.
 // OK em "Retomar" so despausa (zero seek tardio); "Do inicio" busca 0. Pipeline falso.
-#ifndef NV_WEBOS
+#if !defined(NV_WEBOS) && !defined(NV_TPK)
 #define NV_ANDROID 1
 #endif
 #include "player.h"
@@ -22,6 +22,23 @@ int  video_webos_fundo(double alvoPlayer, const char *porque) { (void)alvoPlayer
 void video_webos_voltou(const char *porque) { (void)porque; }
 int  video_webos_retomada_evento(void) { return 0; }
 int  video_webos_retomando(void) { return 0; }
+#endif
+#ifdef NV_TPK
+// A TV esta em primeiro plano. Sem conversor nem busca em curso.
+int video_busca_em_voo(void) { return 0; }
+unsigned video_busca_falhas(void) { return 0; }
+int video_pos_incerta(void) { return 0; }
+int video_tpk_aviso_busca(void) { return 0; }
+int video_tpk_busca_tv(void) { return 0; }
+int video_tpk_capa(void) { return 0; }
+int video_tpk_convertendo(void) { return 0; }
+int video_tpk_cor(int *m, int *f, int *hdr) { (void)m; (void)f; (void)hdr; return 0; }
+int video_tpk_fundo(double alvo) { (void)alvo; return 0; }
+int video_tpk_queimada(void) { return 0; }
+int video_tpk_reconexao_preparo(void) { return 0; }
+int video_tpk_retomada_evento(void) { return 0; }
+unsigned video_tpk_seek_segurado_ms(void) { return 0; }
+void video_tpk_tela_publicar(int tela) { (void)tela; }
 #endif
 #include <math.h>
 #include <stdio.h>
@@ -72,6 +89,23 @@ static void abrir(const char *id, const char *tipo, int pct, int t, int e) {
   player_abrir(0, NULL); player_definir_episodio(t, e);
 }
 static void fonteAbrir(void) { player_definir_fonte("https://example.invalid/fixture.mp4"); }
+// A meta anuncia 240 min. A pessoa mantem a fonte de duracao diferente.
+static void firmar(void) {
+  quadro(); quadro();
+  if (player_duracao_divergente_aberta()) player_duracao_divergente_responder(1);
+  quadro();
+}
+// O tempo assistido usa o relogio real, por isso o teste espera de verdade.
+static void assistir2s(void) {
+  Uint32 antes = SDL_GetTicks(), fim = antes + 2500;
+  while (antes < fim) {
+    SDL_Delay(16);
+    Uint32 t = SDL_GetTicks();
+    posicao += (t - antes) / 1000.0;
+    player_atualizar((t - antes) / 1000.0f, t);
+    antes = t;
+  }
+}
 static void retomadaAutomaticaSalva(int ligado) {
   char caminho[1200];
   snprintf(caminho, sizeof caminho, "%s/ajustes.txt", dados_dir());
@@ -263,6 +297,108 @@ int main(void) {
     player_encerrar();
     retomadaAutomaticaSalva(0); }
   puts("ok comecar do inicio vence a retomada automatica");
+
+  // A fonte pode ter outra duracao. O ponto do filme nao existe no
+  // trailer. A abertura recusada nao pede outro salto depois do pronto.
+  { int n = buscas;
+    assert(prog_gravar_local("curto-recusado", 0, 0, 133, 2843, -1));
+    duracao = 129.036;
+    abrir("curto-recusado", "movie", 5, 0, 0); fonteAbrir();
+    assert(inicio == 133.0);
+    duracao = 0.0;
+    posicao = 0.0; pronto = 1; ack = -1; quadro(); quadro();
+    assert(buscas == n && !player_retomar_pergunta_aberta());
+    duracao = 129.036; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(buscas == n && posicao == 0.0);
+    // A proxima candidata do mesmo filme nao redefine o episodio.
+    player_voltar_a_esperar();
+    duracao = 2843.0; fonteAbrir();
+    assert(inicio == 133.0);
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(player_retomar_pergunta_aberta() && !tocando && buscas == n);
+    player_retomar_pergunta_responder(1);
+    assert(tocando && buscas == n && posicao == 133.0);
+    player_encerrar(); }
+  // Continuar assistindo ja decidiu retomar, inclusive no limite exato.
+  // Se o host abriu no fim, volta uma unica vez depois da confirmacao.
+  { int n = buscas;
+    assert(prog_gravar_local("curto-aceito", 0, 0, 133, 2843, -1));
+    retomadaCwDecidida("curto-aceito");
+    duracao = 133.0;
+    abrir("curto-aceito", "movie", 5, 0, 0); fonteAbrir();
+    assert(inicio == 133.0);
+    pronto = 1;
+#ifndef NV_WEBOS
+    ack = 0; quadro(); quadro(); assert(buscas == n);
+#endif
+    ack = 1; quadro();
+    assert(fabs(player_posicao_seg()) < .001);
+    quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(buscas == n + 1 && posicao == 0.0);
+    player_voltar_a_esperar();
+    duracao = 2843.0; fonteAbrir();
+    assert(inicio == 133.0);
+    pronto = 1; ack = 1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando);
+    assert(buscas == n + 1 && posicao == 133.0);
+    player_encerrar(); retomadaAutomaticaSalva(0); }
+  // Corte menor que o ponto salvo: toca do inicio, mas sair cedo conserva o
+  // ponto, e a queda no comeco nao leva o zero para a fonte seguinte.
+  { ProgRegistro r;
+    assert(prog_gravar_local("corte-menor", 0, 0, 6000, 7200, -1));
+    retomadaCwDecidida("corte-menor");
+    duracao = 5700.0;
+    abrir("corte-menor", "movie", 83, 0, 0); fonteAbrir();
+    pronto = 1; ack = -1; posicao = 0.0; firmar();
+    assert(tocando);
+    assistir2s();
+    assert(player_posicao_seg() > 2.0);
+    player_encerrar();
+    assert(prog_por_chave("corte-menor", &r) && r.posSeg == 6000.0);
+    retomadaCwDecidida("corte-menor");
+    abrir("corte-menor", "movie", 83, 0, 0); fonteAbrir();
+    pronto = 1; ack = -1; posicao = 0.0; firmar();
+    player_definir_retomada_fonte(5.0);
+    player_voltar_a_esperar();
+    duracao = 7200.0; fonteAbrir();
+    assert(inicio == 6000.0);
+    pronto = 1; ack = 1; firmar();
+    assert(tocando && posicao == 6000.0);
+    // Fonte longa aceita: voltar e assistir antes do ponto grava de novo.
+    posicao = 3000.0;
+    assistir2s();
+    player_encerrar();
+    assert(prog_por_chave("corte-menor", &r) && r.posSeg > 3000.0 && r.posSeg < 3100.0);
+    // Quem assistiu de verdade a fonte curta leva essa posicao adiante.
+    assert(prog_gravar_local("corte-menor-2", 0, 0, 6000, 7200, -1));
+    retomadaCwDecidida("corte-menor-2");
+    duracao = 5700.0;
+    abrir("corte-menor-2", "movie", 83, 0, 0); fonteAbrir();
+    pronto = 1; ack = -1; posicao = 0.0; firmar();
+    player_definir_retomada_fonte(900.0);
+    player_voltar_a_esperar();
+    duracao = 7200.0; fonteAbrir();
+    assert(inicio == 900.0);
+    player_encerrar(); retomadaAutomaticaSalva(0); }
+  puts("ok corte menor conserva o ponto salvo");
+  // Somente percentual. O piso de dois minutos e avaliado por fonte.
+  { int n = buscas;
+    duracao = 129.036;
+    abrir("curto-conta-depois-longo", "movie", 34, 0, 0); fonteAbrir();
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(!player_retomar_pergunta_aberta() && tocando && buscas == n);
+    player_voltar_a_esperar();
+    duracao = 1800.0; fonteAbrir();
+    pronto = 1; ack = -1; quadro(); quadro();
+    assert(player_retomar_pergunta_aberta() && !tocando);
+    assert(buscas == n + 1 && fabs(posicao - 612.0) < .01);
+    player_retomar_pergunta_responder(1);
+    assert(tocando && buscas == n + 1);
+    player_encerrar(); }
+  duracao = 1800;
+  puts("ok ponto fora da duracao, troca para o filme, percentual por fonte e barra no primeiro quadro");
 
   SDL_Quit();
   puts("player Android P8: PASS (abre no ponto salvo; Retomar sem seek; Do inicio busca 0)");

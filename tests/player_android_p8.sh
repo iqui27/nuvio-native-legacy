@@ -21,6 +21,11 @@ pure=()
 if [ "${SANITIZE:-0}" = 1 ]; then
   pure+=(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
   export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:abort_on_error=1}"
+  # Com ASan, o sdl2-compat do Homebrew nao acha o SDL3 e para num dialogo.
+  # Mesmo contorno de calibra_disco.sh: @executable_path desta pasta.
+  if [ "$(uname -s)" = Darwin ] && [ -f /opt/homebrew/lib/libSDL3.dylib ]; then
+    ln -s /opt/homebrew/lib/libSDL3.dylib "$dir/libSDL3.dylib"
+  fi
 fi
 renomes=()
 for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos duracao url_atual; do
@@ -39,7 +44,8 @@ printf "%s\n" src/*.c src/dts/*.c | grep -vE "^src/(main|player|video)\.c$" | \
   ' _ "$dir/flags"
 wait
 
-for plat in ANDROID WEBOS; do
+for plat in ANDROID WEBOS TPK; do
+  echo "P8: $plat"
   rm -rf "$NUVIO_DADOS" && mkdir -p "$NUVIO_DADOS"
   cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_$plat -c src/player.c -o "$dir/player-$plat.o"
   cc "${flags[@]}" ${pure[@]+"${pure[@]}"} -DNV_$plat "$dir/objs"/*.o tests/player_android_p8.c tests/player_android_coto.c \
