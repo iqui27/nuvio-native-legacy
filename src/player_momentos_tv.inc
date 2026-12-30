@@ -105,7 +105,12 @@ static int cenasTemNova(void) {
 static float cenasTvAltura(void) { int n = cenasDoTituloAtual(NULL, 0); return 60.0f + mtvJanela(n) + (cenasTemNova() || cenasSel >= n ? 72.0f : 0.0f) + 20.0f; }
 static const char *mtvCapitulo(int seg, char *b, size_t t) {
   MkvCap c[MKV_MAX_CAPS]; int n = capitulosDoArquivo(c, MKV_MAX_CAPS), i = n ? capituloEm(c, n, seg) : -1;
-  return i >= 0 ? capituloNome(c, i, b, t) : "";
+  if (i < 0 || !b || !t) return "";
+  // O nome do arquivo pertence ao vetor local. Sem nome, capituloNome já escreve em b.
+  if (c[i].nome[0]) snprintf(b, t, "%s", c[i].nome);
+  else capituloNome(c, i, b, t);
+  if (t < sizeof c[i].nome) perdi_utf8_aparar(b);
+  return b;
 }
 static void cenasTvFocar(int i, int ac) { if (i != cenasSel) cenasAcao = 0; cenasSel = i; if (ac >= 0) cenasAcao = ac; }
 static void cenasTvAtivar(int i, int ac) { cenasTvFocar(i, ac); pedCenasExec = 1; }
@@ -248,7 +253,7 @@ static void corpoPerdiTv(GfxRect c, float a, void *u) {
         float claro = F * L > .5f ? 1.0f : 0.0f, x = r.x + 322, yy = y + 34 + 14 * (1 - com), hh; char bb[64]; int t = ftv_tinta(claro), s = claro > 0 && ajustes_player_foco != 2 ? 62 : 190;
         GfxRecorteAnt texto = gfx_recorte_dentro(r.x, y, r.w, h);
         const char *cap = mtvCapitulo(mtv.m[i].seg, bb, sizeof bb);
-        snprintf(b, sizeof b, "%s%s%.60s", tm, cap[0] ? " \xc2\xb7 " : "", cap);
+        snprintf(b, sizeof b, "%s%s%s", tm, cap[0] ? " \xc2\xb7 " : "", cap);
         ftv_texto(TXT_G22M, b, x, yy, 360, 0, claro, .66f, q * com);
         hh = txt_bloco_corta(TXT_G28B, mtv.m[i].nome, t, t, t, x, yy + 18, 360, 34, q * com, 2);
         txt_bloco_corta(TXT_G20M, mtv.m[i].frase, s, s, s, x, yy + 26 + hh, 360, 27, q * com, hh > 40 ? 2 : 3);
