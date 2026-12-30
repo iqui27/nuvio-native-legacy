@@ -9,12 +9,14 @@ from pathlib import Path
 
 NS = 1_000_000
 TETO = (1 << 63) - 1
-ID = r"P[A-Z][EQW]\d{2}"
+ID = r"P[A-Z][EQWV]\d{2}"
 CAMPOS = (
     "ensaio", "estado", "espera_ms", "player_ms", "apresentacao_ms", "sequencia_ms",
     "preparo", "video", "tamanho", "fps", "hdr", "audio", "idioma", "canais", "hz",
     "duracao_ms", "faixas_audio", "faixas_legenda", "retomada_pct", "cargas", "dialogos",
+    "segunda_ms", "intervalo_ms",
 )
+FORMATO = CAMPOS[CAMPOS.index("video"):CAMPOS.index("cargas")]
 
 
 def categorias(linha):
@@ -113,8 +115,11 @@ def tempos_superficie(dados, tecla, fps):
     limite = 2_000_000_000 / fps + NS if fps > 0 else 0
     seq = next((q for i, q in enumerate(quadros[:-3]) if all(
         quadros[j+1] - quadros[j] <= limite for j in range(i, i+3))), None)
-    return tuple(round((t - tecla) / NS, 1) if t is not None else ""
-                 for t in (aviso, quadros[0], seq))
+    segunda = quadros[1] if len(quadros) > 1 else None
+    intervalo = round((segunda - quadros[0]) / NS, 1) if segunda is not None else ""
+    tempos = tuple(round((t - tecla) / NS, 1) if t is not None else ""
+                   for t in (aviso, quadros[0], seq, segunda))
+    return (*tempos, intervalo)
 
 
 def valor(bloco, padrao):
@@ -159,12 +164,13 @@ def amostra(nome, linhas, dados, espera):
         if bloco.count(" quadro ") != 1:
             raise ValueError("quadro_ambiguo")
         fps = valor(bloco, r" fps video=(\d+(?:\.\d+)?)fps")
-        aviso, imagem, sequencia = tempos_superficie(dados, tecla, float(fps or 0))
+        aviso, imagem, sequencia, segunda, intervalo = tempos_superficie(dados, tecla, float(fps or 0))
         callback = next(l for l in linhas if " quadro " in l)
         demora = Decimal(callback.split()[0]) - Decimal(cliques[0].split()[0])
         if abs(float(demora * 1000) - aviso) > 50:
             raise ValueError("relogios_divergentes")
-        resultado.update(player_ms=aviso, apresentacao_ms=imagem, sequencia_ms=sequencia, fps=fps)
+        resultado.update(player_ms=aviso, apresentacao_ms=imagem, sequencia_ms=sequencia, fps=fps,
+                         segunda_ms=segunda, intervalo_ms=intervalo)
         for campo, padrao in (
             ("video", r"\bvideo\((video/[\w.-]+)\)"),
             ("tamanho", r" size ([1-9]\d*,\s*[1-9]\d*)"),
@@ -181,7 +187,7 @@ def amostra(nome, linhas, dados, espera):
             resultado[campo] = valor(bloco, padrao)
         resultado["tamanho"] = re.sub(r",\s*", "x", resultado["tamanho"])
         resultado["estado"] = ("sem_sequencia" if sequencia == "" else
-                               "dados_incompletos" if any(resultado[c] == "" for c in CAMPOS[7:-2])
+                               "dados_incompletos" if any(resultado[c] == "" for c in FORMATO)
                                else "ok")
     except (ValueError, ArithmeticError) as erro:
         codigo = str(erro)
