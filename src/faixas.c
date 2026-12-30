@@ -637,7 +637,7 @@ static void reiniciarFaixas(int preservarPrebusca) {
     const char *id = ci ? ci->imdb : "";
 #ifdef NV_ATRASO_MEM
     // A saida PCM e a faixa da nova sessao ainda podem ser desconhecidas.
-    atrasoReiniciar();
+    atrasoReiniciar(id[0] && !strcmp(id, atrasoTitulo));
 #else
     if (!id[0] || strcmp(id, atrasoTitulo)) video_audio_atraso_definir(0);
 #endif
@@ -2635,6 +2635,12 @@ static void passoNoite(int d) {
   ajustes_modo_noite_definir(novo);
   if (!proc) aplicarNoiteEstereoVivo(novo > 0);
 }
+static void aplicarAtrasoAudio(int v) {
+  video_audio_atraso_definir(v);
+#ifdef NV_ATRASO_MEM
+  atrasoGuardar(atrasoTitulo, v);
+#endif
+}
 static void passoAtrasoAudio(int d) {
   if (!atrasoVisivel()) return;
 #ifdef NV_ATRASO_MEM
@@ -2643,10 +2649,7 @@ static void passoAtrasoAudio(int d) {
   int v = video_audio_atraso_obter() + d * VIDEO_AUDIO_ATRASO_PASSO_MS;
   if (v < -VIDEO_AUDIO_ATRASO_MAX_MS) v = -VIDEO_AUDIO_ATRASO_MAX_MS;
   if (v > VIDEO_AUDIO_ATRASO_MAX_MS) v = VIDEO_AUDIO_ATRASO_MAX_MS;
-  video_audio_atraso_definir(v);
-#ifdef NV_ATRASO_MEM
-  atrasoGuardar(atrasoTitulo, v);
-#endif
+  aplicarAtrasoAudio(v);
 }
 #if defined(NV_TPK) || defined(NV_WEBOS)
 // A chave e a primeira linha externa. Com o audio ligado, a segunda e Fonte.

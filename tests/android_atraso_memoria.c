@@ -53,7 +53,7 @@ int main(int argc, char **argv) {
   nAudio = 2;
   faixaAudio[0].numero = 3;
   faixaAudio[1].numero = 7;
-  atrasoReiniciar();
+  atrasoReiniciar(0);
   if (!strcmp(argv[1], "gravar")) {
     escolher(0, 0);
     ajustar(200);
@@ -64,6 +64,12 @@ int main(int argc, char **argv) {
     atrasoSincronizar("tt123");
     assert(audioQuadro() == 0);
     ajustar(100);
+    audioSessao(1);
+    atrasoReiniciar(1);
+    assert(!audioQuadro());
+    audioPcm(1);
+    atrasoSincronizar("tt123");
+    assert(audioQuadro() == 100);
     listaDoador = 0;
     escolher(1, -150);
     perfilTeste = 2;
@@ -77,7 +83,7 @@ int main(int argc, char **argv) {
     atrasoSincronizar("tt123");
     assert(audioQuadro() == -150);
     ajustar(0);
-    atrasoReiniciar();
+    atrasoReiniciar(0);
     escolher(1, 0);
     escolher(0, 200);
     atrasoSincronizar("tt456");
@@ -86,7 +92,7 @@ int main(int argc, char **argv) {
     escolher(0, 0);
     perfilTeste = 2;
     escolher(1, 5000);
-    atrasoReiniciar();
+    atrasoReiniciar(0);
     atrasoSincronizar("");
     assert(audioQuadro() == 0);
   }

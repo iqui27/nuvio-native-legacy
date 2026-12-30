@@ -15,7 +15,7 @@ for variante in webos tpk desktop touch android; do
   [ "$variante" = webos ] && defs="-DNV_WEBOS"
   [ "$variante" = tpk ] && defs="-DNV_TPK"
   [ "$variante" = touch ] && defs="-DNV_TOUCH_UI"
-  [ "$variante" = android ] && defs="-DNV_ANDROID"
+  [ "$variante" = android ] && defs="-DNV_ANDROID -DNV_ANDROID_AUDIO_DELAY_EXPERIMENT=1"
   # shellcheck disable=SC2086
   ${CC:-cc} $SAN -std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-function \
     $defs -ffunction-sections -fdata-sections \

@@ -12,10 +12,16 @@ static int nAtrasos, atrasoPerfil = -1;
 static uint64_t atrasoChave;
 static int atrasoLeituraOk;
 
-static void atrasoReiniciar(void) {
+// Sem chave (doadora ou faixa ainda desconhecida), só a sessão guarda
+// o pedido. Não consultar a saída aqui: o PCM pode estar suspenso.
+static int atrasoPerfilSessao = -1;
+static void atrasoReiniciar(int mesmoTitulo) {
+  int perfil = perfis_ativo();
+  if (!mesmoTitulo || perfil != atrasoPerfilSessao || atrasoChave)
+    video_audio_atraso_definir(0);
+  atrasoPerfilSessao = perfil;
   atrasoPerfil = -1;
   atrasoChave = 0;
-  video_audio_atraso_definir(0);
 }
 
 static void atrasoCarregar(int perfil) {
@@ -49,6 +55,7 @@ static int atrasoIndice(void) {
 
 static void atrasoSincronizar(const char *titulo) {
   if (!titulo[0] || !video_audio_atraso_suportado()) return;
+  if (perfis_ativo() != atrasoPerfilSessao) atrasoReiniciar(0);
   uint64_t faixa = video_audio_atraso_faixa();
   if (!faixa && !atrasoChave) return;
   uint64_t chave = faixa ? atrasoHash(faixa, titulo) : 0;

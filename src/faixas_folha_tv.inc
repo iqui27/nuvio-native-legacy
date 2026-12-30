@@ -13,6 +13,10 @@ static struct {
   int atalho;                  // linha de origem ao cruzar Áudio e Legendas
   int foco, regua;             // o item em foco; regua aberta (HI_ATRASO, HI_AATRASO, HI_VEL, HI_VOL)
   int antes;                   // o valor de antes da regua, para o Voltar
+#ifdef NV_ATRASO_MEM
+  uint64_t atrasoChaveAntes;
+  int atrasoPerfilAntes;
+#endif
   int opcao, nAudio, chaveAudio;     // em foco (-1 = recolhida), tamanho e abertura da lista
   int externa;
   unsigned fonte;
@@ -171,7 +175,12 @@ static void hubRegTxt(int i, char *b, size_t n) {
 }
 static void hubRegVoltar(void) {
   if (hub.regua == HI_AATRASO) {
-    if (atrasoVisivel() && atrasoMs() != hub.antes) video_audio_atraso_definir(hub.antes);
+    if (!atrasoVisivel()) return;
+#ifdef NV_ATRASO_MEM
+    atrasoSincronizar(atrasoTitulo);
+    if (atrasoChave != hub.atrasoChaveAntes || perfis_ativo() != hub.atrasoPerfilAntes) return;
+#endif
+    if (atrasoMs() != hub.antes) aplicarAtrasoAudio(hub.antes);
     return;
   }
   int g = 0;
@@ -254,6 +263,11 @@ static void hubAgir(int id) {
     case HI_IRAUDIO: case HI_IRLEG: hubCruzar(id); break;
     case HI_AATRASO:
       if (!atrasoVisivel()) break;
+#ifdef NV_ATRASO_MEM
+      atrasoSincronizar(atrasoTitulo);
+      hub.atrasoChaveAntes = atrasoChave;
+      hub.atrasoPerfilAntes = perfis_ativo();
+#endif
       hub.regua = id; hub.antes = atrasoMs(); hub.reg = (float)hubRegI(); break;
     case HI_VEL: if (!velFocavel()) break;   // fall through
     case HI_VOL: hub.regua = id; hub.antes = hubRegI(); hub.reg = (float)hub.antes; break;
