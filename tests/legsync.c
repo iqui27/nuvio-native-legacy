@@ -70,8 +70,14 @@ static int baixar2(const char *url, long maxBytes, unsigned prazoMs, int (*parar
 }
 // Download da legenda externa (legenda.c): "ext://atraso_ms/arquivo".
 static _Atomic int downloads;
+#ifdef NV_TPK
+static _Atomic int liberarAte;
+#endif
 char *rede_baixar_bin(const char *url, int segundos, long *n) {
   downloads++;
+#ifdef NV_TPK
+  while (liberarAte && downloads > liberarAte) usleep(1000);
+#endif
   int ms = 0; char nome[200]; (void)segundos;
   if (sscanf(url, "ext://%d/%199s", &ms, nome) != 2) return NULL;
   if (ms) usleep((useconds_t)ms * 1000);
@@ -316,6 +322,115 @@ static LegendaDocumento *janelaLocal(const char *url, uint64_t sessao, const int
   legenda_documento_liberar(todo); return d;
 }
 
+#ifdef NV_TPK
+#include "legauto.h"
+void rede_fio_fechar(void) {}
+static Legenda lista[7];
+static int total;
+int ajustes_legenda_evitar_sdh(void) { return 0; }
+int addons_legendas_copiar(Legenda *dst, int max, unsigned *geracao, int *prontas) {
+  (void)geracao; (void)prontas;
+  assert(max >= total);
+  memcpy(dst, lista, total * sizeof *dst);
+  return total;
+}
+static void candidata(const char *url, const char *arquivo) {
+  Legenda *l = &lista[total++];
+  strcpy(l->url, url);
+  strcpy(l->idioma, "pt");
+  strcpy(l->arquivo, arquivo);
+}
+static void esperarDownload(int n) {
+  for (int i = 0; i < 2000 && downloads < n; i++) { passo(MKV, 0); usleep(1000); }
+  assert(downloads == n);
+}
+
+static void ritmoVerificacao(int pausa) {
+  legenda_pre_reiniciar();
+  legsync_iniciar(MKV);
+  total = trocasUrl = downloads = 0;
+  liberarAte = 1;
+  candidata("ext://0/ext_ruim2.srt", "Film");
+  candidata("ext://0/ext_curta.srt", "Film");
+  candidata("ext://0/ext_mais2500.srt", "Film");
+  legsync_primaria_externa("ext://0/ext_ruim.srt", "pt", "Prov");
+  unsigned g = legenda_geracao();
+  esperarDownload(2);
+  passo(MKV, pausa);
+  if (pausa) {
+    // O download em voo termina durante o seek. O seguinte deve aguardar
+    // inclusive se, terminado o seek, o buffer ainda estiver curto.
+    liberarAte = 2;
+    usleep(100000);
+    assert(downloads == 2);
+    agora += 50000;
+    legsync_passo(MKV, 30, 2, 0, agora);
+    usleep(100000);
+    assert(downloads == 2 && legsync_visao(0).autoFase == 1);
+    passo(MKV, 0);
+    esperarDownload(3);
+  } else {
+    // Tres downloads de 18s no relogio do player. Nenhum ficou 45s parado.
+    for (int n = 2; n <= 4; n++) {
+      agora += 18000;
+      passo(MKV, 0);
+      assert(legsync_visao(0).autoFase == 1);
+      if (n < 4) {
+        liberarAte = n;
+        esperarDownload(n + 1);
+        passo(MKV, 0);
+      }
+    }
+  }
+  assert(!trocasUrl && legenda_geracao() == g);
+  liberarAte = 0;
+  LegSyncVisao v = esperarAuto(MKV, 2);
+  assert(trocasUrl == 1 && downloads == 4 && abs(v.offsetAutoMs - 2500) <= 25);
+}
+
+static void silenciosa(void) {
+  const char *original = "ext://0/ext_ruim.srt";
+  legsync_definir_trocador_url(trocadorUrlTeste);
+  legauto_fonte("Film.WEB-DL.mkv");
+  ritmoVerificacao(0);
+  ritmoVerificacao(1);
+  for (int caso = 0; caso < 3; caso++) {
+    legenda_pre_reiniciar();
+    legsync_iniciar(MKV);
+    total = trocasUrl = downloads = 0;
+    candidata(original, "Film.WEB-DL");
+    candidata("ext://1/ext_menos1200.srt", "Film.WEB-DL.Forced");
+    candidata("ext://0/ext_ruim2.srt", "Film.WEB-DL");
+    candidata("ext://0/ext_ruim2.srt", "Film.WEB-DL");
+    candidata("ext://0/ext_curta.srt", "Film.WEB-DL");
+    if (caso == 0) {
+      candidata("ext://0/ext_menos1200.srt", "Other");
+      candidata("ext://0/ext_mais2500.srt", "Film");
+    }
+    if (caso == 2) candidata("ext://200/ext_mais2500.srt", "Film");
+    legsync_primaria_externa(original, "pt", "Prov");
+    unsigned g = legenda_geracao();
+    if (caso == 2) {
+      for (int i = 0; i < 1000 && downloads < 4; i++) { passo(MKV, 0); usleep(1000); }
+      assert(downloads == 4 && legenda_geracao() == g);
+      assert(legsync_visao(0).fase == LEGSYNC_ANALISANDO);
+      legsync_auto_habilitar(0);
+      usleep(300000);
+      passo(MKV, 0);
+      assert(!trocasUrl && legenda_geracao() == g);
+    } else {
+      LegSyncVisao v = esperarAuto(MKV, caso ? 3 : 2);
+      assert(downloads == (caso ? 3 : 4));
+      assert(trocasUrl == !caso && legenda_geracao() == g + !caso);
+      if (!caso) assert(v.autoTrocou && abs(v.offsetAutoMs - 2500) <= 25);
+    }
+  }
+  legsync_destruir();
+  legenda_pre_reiniciar();
+  puts("TPK fallback silencioso ok");
+}
+#endif
+
 int main(int argc, char **argv) {
   LegSyncVisao v; int casos = 0;
   DIR = argc > 1 ? argv[1] : nvt("/nv-legref-fx");
@@ -357,6 +472,10 @@ int main(int argc, char **argv) {
     return 0;
   }
   legsync_teste_leitor(lerMkv, NULL);
+#ifdef NV_TPK
+  silenciosa();
+  return 0;
+#endif
   if (getenv("AUTOSYNC_PGS")) {
     const char *pgs = "local:/pgs.mkv";
     legsync_ui_ligar(); legsync_auto_habilitar(1); legsync_audio_habilitar(0);

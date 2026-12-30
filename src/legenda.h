@@ -150,6 +150,8 @@ typedef struct {
 LegendaDocumento *legenda_documento_criar(const char *corpo,
                                         const LegendaDocumentoInfo *info);
 /* Uses the existing UTF-8/UTF-16/Windows charset conversion before parsing. */
+/* Somente em worker. Compartilha os bytes da sessao sem mudar o overlay. */
+LegendaDocumento *legenda_documento_cache(const char *url, const LegendaDocumentoInfo *info);
 LegendaDocumento *legenda_documento_bytes(const char *bytes, long n,
                                          const LegendaDocumentoInfo *info);
 LegendaDocumento *legenda_documento_de_cues(const LegendaCue *v, int n,

@@ -1385,6 +1385,24 @@ static PreDownload *downloadSessao(const char *url) {
   p->next = downloadsSessao; downloadsSessao = p;
   return p;
 }
+LegendaDocumento *legenda_documento_cache(const char *url, const LegendaDocumentoInfo *info) {
+  if (!url || !*url || !info) return NULL;
+  pthread_mutex_lock(&trava);
+  PreDownload *p = downloadSessao(url);
+  while (p && !p->terminou) pthread_cond_wait(&prePronto, &trava);
+  pthread_mutex_unlock(&trava);
+  if (!p) return NULL;
+  // O consumidor retem os bytes imutaveis mesmo se a sessao terminar.
+  char *corpo = p->bruto && p->nb > 0 && p->nb <= 16L * 1024 * 1024
+      ? legenda_utf8_idioma(p->bruto, p->nb, info->idioma, url, NULL) : NULL;
+  LegendaDocumento *doc = corpo ? legenda_documento_criar(corpo, info) : NULL;
+  free(corpo);
+  pthread_mutex_lock(&trava);
+  preLiberar(p);
+  pthread_mutex_unlock(&trava);
+  return doc;
+}
+
 void legenda_pre_baixar(const char *url) {
   PreDownload *p;
   if (!url || !*url) return;
