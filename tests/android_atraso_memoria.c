@@ -59,6 +59,7 @@ int main(int argc, char **argv) {
     ajustar(200);
     escolher(1, 0);
     ajustar(-150);
+    audioext_tocando_definir(1);
     listaDoador = 1;
     publicarFaixaAtraso();
     atrasoSincronizar("tt123");
@@ -70,6 +71,26 @@ int main(int argc, char **argv) {
     audioPcm(1);
     atrasoSincronizar("tt123");
     assert(audioQuadro() == 100);
+    // A lista própria chega tarde, enquanto o doador ainda toca.
+    listaDoador = 0;
+    publicarFaixaAtraso();
+    atrasoSincronizar("tt123");
+    int depois = audioQuadro();
+
+    // Na próxima abertura a faixa própria chega antes do doador.
+    audioext_tocando_definir(0);
+    audioSessao(1);
+    atrasoReiniciar(1);
+    audioPcm(1);
+    escolher(1, -150);
+    audioext_tocando_definir(1);
+    listaDoador = 1;
+    publicarFaixaAtraso();
+    atrasoSincronizar("tt123");
+    int antes = audioQuadro();
+    fprintf(stderr, "Faixa própria antes/depois do doador: %d/%d ms (esperado 100/100)\n", antes, depois);
+    assert(antes == 100 && depois == 100);
+    audioext_tocando_definir(0);
     listaDoador = 0;
     escolher(1, -150);
     perfilTeste = 2;

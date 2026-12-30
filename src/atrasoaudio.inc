@@ -15,10 +15,17 @@ static int atrasoLeituraOk;
 // Sem chave (doadora ou faixa ainda desconhecida), só a sessão guarda
 // o pedido. Não consultar a saída aqui: o PCM pode estar suspenso.
 static int atrasoPerfilSessao = -1;
+static int atrasoTemporario;
+
+// A lista própria pode chegar por JNI mesmo com o doador tocando.
+static uint64_t atrasoFaixaAtiva(void) {
+  return audioext_tocando() ? 0 : video_audio_atraso_faixa();
+}
+
 static void atrasoReiniciar(int mesmoTitulo) {
   int perfil = perfis_ativo();
-  if (!mesmoTitulo || perfil != atrasoPerfilSessao || atrasoChave)
-    video_audio_atraso_definir(0);
+  if (!mesmoTitulo || perfil != atrasoPerfilSessao) atrasoTemporario = 0;
+  video_audio_atraso_definir(atrasoTemporario);
   atrasoPerfilSessao = perfil;
   atrasoPerfil = -1;
   atrasoChave = 0;
@@ -56,9 +63,13 @@ static int atrasoIndice(void) {
 static void atrasoSincronizar(const char *titulo) {
   if (!titulo[0] || !video_audio_atraso_suportado()) return;
   if (perfis_ativo() != atrasoPerfilSessao) atrasoReiniciar(0);
-  uint64_t faixa = video_audio_atraso_faixa();
-  if (!faixa && !atrasoChave) return;
-  uint64_t chave = faixa ? atrasoHash(faixa, titulo) : 0;
+  uint64_t faixa = atrasoFaixaAtiva();
+  if (!faixa) {
+    if (atrasoChave) video_audio_atraso_definir(atrasoTemporario);
+    atrasoChave = 0;
+    return;
+  }
+  uint64_t chave = atrasoHash(faixa, titulo);
   int perfil = perfis_ativo();
   if (perfil == atrasoPerfil && chave == atrasoChave) return;
   if (perfil != atrasoPerfil) atrasoCarregar(perfil);
@@ -69,7 +80,9 @@ static void atrasoSincronizar(const char *titulo) {
 
 static void atrasoGuardar(const char *titulo, int ms) {
   // Uma releitura de faixas por JNI pode coincidir com o passo da folha.
-  uint64_t faixa = video_audio_atraso_faixa();
+  uint64_t faixa = atrasoFaixaAtiva();
+  if (!faixa && !atrasoChave && titulo[0] && atrasoPerfilSessao == perfis_ativo())
+    atrasoTemporario = ms;
   if (!faixa || !atrasoChave || atrasoPerfil != perfis_ativo() ||
       atrasoHash(faixa, titulo) != atrasoChave) return;
   int i = atrasoIndice();
