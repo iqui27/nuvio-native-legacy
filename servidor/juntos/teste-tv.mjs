@@ -1194,6 +1194,251 @@ test("Companion: a pagina usa a cor de destaque do perfil e guarda para a proxim
   assert.deepEqual(vars, {});
 });
 
+function contextoComStorage(local, sessao, userAgent = "") {
+  const ctx = contextoCompanion("");
+  if (userAgent) ctx.navigator.userAgent = userAgent;
+  ctx.localStorage = {
+    getItem: (k) => local.get(k) || null,
+    setItem: (k, v) => local.set(k, String(v)),
+    removeItem: (k) => local.delete(k),
+  };
+  ctx.sessionStorage = {
+    getItem: (k) => sessao.get(k) || null,
+    setItem: (k, v) => sessao.set(k, String(v)),
+    removeItem: (k) => sessao.delete(k),
+  };
+  vm.runInContext(paginaCompanion().match(/<script>([\s\S]*?)<\/script>/)[1], ctx);
+  return ctx;
+}
+
+test("Companion multi-TV: migra v1, troca sem revogar e remove so a TV escolhida", () => {
+  const a = { tvId: "sala", celId: "um", celSegredo: "segredo-sala", nomeTv: "Sala", nomeCel: "Pixel" };
+  const b = { tvId: "quarto", celId: "dois", celSegredo: "segredo-quarto", nomeTv: "Quarto", nomeCel: "Pixel" };
+  const local = new Map([["nuvio_companion_v1", JSON.stringify(a)]]);
+  const ctx = contextoComStorage(local, new Map());
+  const e = (s) => vm.runInContext(s, ctx);
+  e("retomarTv = () => {}");
+  assert.equal(e("st.cred.tvId"), "sala");
+  assert.equal(e("gravarVinculo(" + JSON.stringify(b) + ", { reativar: true })"), true);
+  assert.equal(e("st.cred.tvId"), "sala", "adicionar nao troca a TV ativa");
+  assert.deepEqual(Array.from(e("listarTvsLocais().map((x) => x.tvId).sort()")), ["quarto", "sala"]);
+  const v2 = JSON.parse(local.get("nuvio_companion_v2"));
+  assert.deepEqual(Object.keys(v2.vinculos).sort(), ["quarto", "sala"]);
+
+  assert.equal(e('ativarTv("quarto", { retomar: false })'), true);
+  assert.equal(e("st.cred.tvId"), "quarto");
+  assert.equal(JSON.parse(local.get("nuvio_companion_v1")).tvId, "quarto", "espelho v1 acompanha a ativa");
+  e('desconectarLocal("")');
+  assert.equal(e("st.cred.tvId"), "sala", "remover a ativa cai para a outra TV");
+  const depois = JSON.parse(local.get("nuvio_companion_v2"));
+  assert.equal(depois.vinculos.quarto, undefined);
+  assert.equal(depois.removidos.quarto.celId, "dois");
+  assert.equal(JSON.parse(local.get("nuvio_companion_v1")).tvId, "sala");
+});
+
+test("Companion multi-TV: troca em outra aba nao rouba a ativa e remocao remota nao ressuscita", () => {
+  const a = { tvId: "sala", celId: "um", celSegredo: "segredo-sala", nomeTv: "Sala" };
+  const b = { tvId: "quarto", celId: "dois", celSegredo: "segredo-quarto", nomeTv: "Quarto" };
+  const local = new Map();
+  const primeiro = contextoComStorage(local, new Map());
+  const e1 = (s) => vm.runInContext(s, primeiro);
+  e1("retomarTv = () => {}");
+  e1("gravarVinculo(" + JSON.stringify(a) + ", { reativar: true, ativar: true })");
+  e1("gravarVinculo(" + JSON.stringify(b) + ", { reativar: true })");
+
+  const sessao2 = new Map([["nuvio_companion_tv_ativa_v1", "quarto"]]);
+  const segundo = contextoComStorage(local, sessao2);
+  const e2 = (s) => vm.runInContext(s, segundo);
+  e2("retomarTv = () => {}");
+  assert.equal(e2("st.cred.tvId"), "quarto");
+  e1('ativarTv("sala", { retomar: false })');
+  e2("adotarVinculoDeOutraAba()");
+  assert.equal(e2("st.cred.tvId"), "quarto", "a aba mantem sua TV ativa");
+
+  e1('ativarTv("quarto", { retomar: false })');
+  e1('desconectarLocal("")');
+  assert.equal(e2("adotarVinculoDeOutraAba()"), true);
+  assert.equal(e2("st.cred.tvId"), "sala", "a TV removida sai da outra aba e cai para a restante");
+  e2("adotarVinculoDeOutraAba()");
+  const v2 = JSON.parse(local.get("nuvio_companion_v2"));
+  assert.equal(v2.vinculos.quarto, undefined, "tombstone impede a volta do vinculo antigo");
+});
+
+test("Companion multi-TV: pareamento adicional nao se autodescarta e ativa a nova TV", async () => {
+  const a = { tvId: "sala", celId: "um", celSegredo: "segredo-sala", nomeTv: "Sala", nomeCel: "Pixel" };
+  const b = { tvId: "quarto", celId: "dois", celSegredo: "segredo-quarto", nomeTv: "Quarto", nomeCel: "Pixel", perfilDono: 1, expira: 1234 };
+  const local = new Map([["nuvio_companion_v1", JSON.stringify(a)]]);
+  const sessao = new Map();
+  const ctx = contextoComStorage(local, sessao);
+  const e = (s) => vm.runInContext(s, ctx);
+  const chamadas = [];
+  e("retomarTv = () => {}; conectarWs = () => {}; agendarPollPendente = () => {}");
+  ctx.postApi = async (rota, corpo) => {
+    chamadas.push({ rota, corpo });
+    if (rota === "/v1/companion/parear/resgatar") {
+      return { ok: true, status: 200, dados: { ...b, estado: "pendente", ws: "", bilhete: "bilhete-b", vapidPublica: "" } };
+    }
+    if (rota === "/v1/companion/celular/sessao") {
+      return { ok: true, status: 200, dados: { ...b, estado: "ativo", ws: "", bilhete: "bilhete-b", vapidPublica: "", nomeTv: "Quarto", perfilDono: 1, expira: 1234 } };
+    }
+    return { ok: true, status: 200, dados: {} };
+  };
+  e('st.codigoForm = "123 456"');
+  await e("resgatarCodigo(true)");
+  assert.equal(e("st.cred.tvId"), "quarto", "a resposta do novo pareamento nao e descartada");
+  assert.equal(e("tvAtiva"), "sala", "a TV anterior segue ativa ate a aprovacao");
+  assert.equal(await e("renovarSessao(true)"), true);
+  assert.equal(e("st.cred.tvId"), "quarto");
+  assert.equal(e("tvAtiva"), "quarto", "a TV aprovada vira a ativa da aba");
+  assert.equal(sessao.get("nuvio_companion_tv_ativa_v1"), "quarto");
+  const v2 = JSON.parse(local.get("nuvio_companion_v2"));
+  assert.deepEqual(Object.keys(v2.vinculos).sort(), ["quarto", "sala"]);
+  assert.equal(v2.ativo, "quarto");
+  assert.equal(JSON.parse(local.get("nuvio_companion_v1")).tvId, "quarto");
+  assert.equal(chamadas.some((x) => x.rota === "/v1/companion/celular/desconectar"), false,
+    "adicionar outra TV nao revoga a anterior");
+});
+
+test("Companion multi-TV: parear de novo uma TV removida reativa o vinculo", async () => {
+  const a = { tvId: "sala", celId: "um", celSegredo: "segredo-antigo", nomeTv: "Sala", nomeCel: "Pixel" };
+  const novo = { tvId: "sala", celId: "dois", celSegredo: "segredo-novo", nomeTv: "Sala", nomeCel: "Pixel", perfilDono: 1, expira: 1234 };
+  const local = new Map([["nuvio_companion_v1", JSON.stringify(a)]]);
+  const ctx = contextoComStorage(local, new Map());
+  const e = (s) => vm.runInContext(s, ctx);
+  e("retomarTv = () => {}; conectarWs = () => {}; agendarPollPendente = () => {}");
+  e('removerVinculoLocal("sala"); st.cred = null; st.snap = null');
+  assert.equal(JSON.parse(local.get("nuvio_companion_v2")).removidos.sala.celId, "um");
+  ctx.postApi = async () => ({ ok: true, status: 200, dados: { ...novo, estado: "pendente", ws: "", bilhete: "b", vapidPublica: "" } });
+  e('st.codigoForm = "123 456"');
+  await e("resgatarCodigo()");
+  assert.equal(e("st.cred.celId"), "dois");
+  const v2 = JSON.parse(local.get("nuvio_companion_v2"));
+  assert.equal(v2.vinculos.sala.celId, "dois", "o pareamento explicito limpa o tombstone");
+  assert.equal(v2.removidos.sala, undefined);
+  assert.equal(e("tvAtiva"), "sala");
+});
+
+test("Companion multi-TV: passagem do iPhone acompanha inclusao e remocao de TVs", () => {
+  const a = { tvId: "a".repeat(32), celId: "b".repeat(32), celSegredo: "segredo-a", nomeTv: "Sala", nomeCel: "iPhone" };
+  const b = { tvId: "c".repeat(32), celId: "d".repeat(32), celSegredo: "segredo-b", nomeTv: "Quarto", nomeCel: "iPhone" };
+  const local = new Map([["nuvio_companion_v1", JSON.stringify(a)]]);
+  const ctx = contextoComStorage(local, new Map(), "iPhone");
+  const e = (s) => vm.runInContext(s, ctx);
+  const corpos = [];
+  ctx.fetch = async (rota, init) => {
+    corpos.push({ rota, corpo: JSON.parse(init.body) });
+    return { ok: true, json: async () => ({}) };
+  };
+  e("gravarVinculo(" + JSON.stringify(b) + ", { reativar: true })");
+  assert.equal(corpos.at(-1).rota, "/c/passagem");
+  assert.deepEqual(corpos.at(-1).corpo.credenciais.map((c) => c.tvId).sort(), [a.tvId, b.tvId].sort());
+  e('removerVinculoLocal("' + b.tvId + '")');
+  assert.deepEqual(corpos.at(-1).corpo.credenciais.map((c) => c.tvId), [a.tvId]);
+});
+
+test("Companion multi-TV: cache de push legado nao vira lista vazia", async () => {
+  const a = { tvId: "a".repeat(32), celId: "b".repeat(32), celSegredo: "segredo-a", nomeTv: "Sala" };
+  const b = { tvId: "c".repeat(32), celId: "d".repeat(32), celSegredo: "segredo-b", nomeTv: "Quarto" };
+  const local = new Map([["nuvio_companion_v1", JSON.stringify(a)]]);
+  const ctx = contextoComStorage(local, new Map());
+  const e = (s) => vm.runInContext(s, ctx);
+  const guardado = new Map();
+  ctx.caches = {
+    open: async () => ({
+      match: async (k) => guardado.has(k) ? new Response(guardado.get(k)) : undefined,
+      put: async (k, r) => { guardado.set(k, await r.text()); },
+      delete: async (k) => guardado.delete(k),
+    }),
+  };
+  e("gravarVinculo(" + JSON.stringify(b) + ", { reativar: true })");
+  await e("atualizarCachePush()");
+  const dados = JSON.parse(guardado.get("/c/pref/cred"));
+  assert.deepEqual(dados.push.slice().sort(), [a.tvId, b.tvId].sort(), "sem lista antiga, todas as TVs continuam elegiveis");
+  assert.equal(dados.credenciais.length, 2);
+});
+
+test("Passagem: leva todas as TVs ao app instalado e preserva o formato antigo", async () => {
+  const env = { SALA_SEGREDO: "s".repeat(40) };
+  const pede = (rota, corpo, h = {}, agora = 1000) => respostaPassagem(new Request("https://juntos.test" + rota, {
+    method: "POST", body: JSON.stringify(corpo), headers: { origin: "https://juntos.test", ...h } }), new URL("https://juntos.test" + rota), env, agora);
+  const a = { tvId: "a".repeat(32), celId: "b".repeat(32), celSegredo: "segredo-a", nomeTv: "Sala", nomeCel: "iPhone" };
+  const b = { tvId: "c".repeat(32), celId: "d".repeat(32), celSegredo: "segredo-b", nomeTv: "Quarto", nomeCel: "iPhone" };
+  const res = await pede("/c/passagem", { credenciais: [a, b], ativa: b.tvId });
+  const cookies = res.headers.getSetCookie();
+  const par = cookies.map((c) => c.split(";")[0]).join("; ");
+  const abriu = await pede("/c/passagem/abrir", {}, { cookie: par });
+  const corpo = await abriu.json();
+  assert.deepEqual(corpo.credenciais, [a, b]);
+  assert.deepEqual(corpo.cred, b);
+  assert.equal(corpo.ativa, b.tvId);
+
+  const muitas = Array.from({ length: 20 }, (_, i) => ({
+    tvId: i.toString(16).padStart(32, "0"), celId: (i + 32).toString(16).padStart(32, "0"),
+    celSegredo: "segredo-" + i + "-" + "x".repeat(180), nomeTv: "TV " + i, nomeCel: "iPhone",
+  }));
+  const grande = await pede("/c/passagem", { credenciais: muitas, ativa: muitas[19].tvId });
+  const partes = grande.headers.getSetCookie();
+  assert.ok(partes.length > 1, "credenciais grandes sao divididas em cookies menores");
+  const todas = await (await pede("/c/passagem/abrir", {}, {
+    cookie: partes.map((c) => c.split(";")[0]).join("; "),
+  })).json();
+  assert.equal(todas.credenciais.length, 20);
+  assert.equal(todas.cred.tvId, muitas[19].tvId);
+});
+
+test("sw.js: push multi-TV roteia o clique e reassina apenas os avisos ligados", async () => {
+  const tvA = "a".repeat(32), tvB = "b".repeat(32);
+  const eventos = {};
+  let dados;
+  const ctx = {
+    URL, Response, btoa,
+    self: {
+      location: { origin: "https://juntos.test" },
+      addEventListener: (n, f) => { eventos[n] = f; },
+      registration: { showNotification: (_, o) => { dados = o.data; } },
+    },
+  };
+  vm.runInNewContext(swCompanion(), ctx);
+  let espera;
+  eventos.push({ data: { json: () => ({ motivo: "chamar_busca", url: "/c", tvId: tvB }) }, waitUntil: (p) => { espera = p; } });
+  await espera;
+  assert.equal(dados.tvId, tvB);
+  let aberta = "";
+  ctx.self.clients = { matchAll: async () => [], openWindow: (u) => { aberta = u; } };
+  eventos.notificationclick({ notification: { data: dados, close() {} }, waitUntil: (p) => { espera = p; } });
+  await espera;
+  assert.equal(aberta, "/c?tv=" + tvB);
+
+  const assinaturas = [];
+  const cache = {
+    match: async () => new Response(JSON.stringify({
+      api: "https://api.test", chave: "chave",
+      credenciais: [
+        { tvId: tvA, celId: "c1", celSegredo: "s1" },
+        { tvId: tvB, celId: "c2", celSegredo: "s2" },
+      ],
+      push: [tvA],
+    })),
+  };
+  const ctx2 = {
+    URL, Response, btoa, caches: { open: async () => cache },
+    fetch: async (url, init) => { assinaturas.push({ url, corpo: JSON.parse(init.body) }); return new Response("{}"); },
+    self: { addEventListener: (n, f) => { eventos[n] = f; }, registration: { pushManager: {} } },
+  };
+  vm.runInNewContext(swCompanion(), ctx2);
+  const sub = { endpoint: "https://push.test/1", getKey: () => new Uint8Array([1, 2, 3]) };
+  eventos.pushsubscriptionchange({ newSubscription: sub, waitUntil: (p) => { espera = p; } });
+  await espera;
+  assert.equal(assinaturas.length, 1, "so a TV com avisos ligados e reassinada");
+  assert.equal(assinaturas[0].corpo.tvId, tvA);
+  assert.equal(assinaturas[0].url, "https://api.test/v1/companion/push/assinar");
+  let chaveUsada = "";
+  ctx2.self.registration.pushManager.subscribe = async (opcoes) => { chaveUsada = opcoes.applicationServerKey; return sub; };
+  eventos.pushsubscriptionchange({ waitUntil: (p) => { espera = p; } });
+  await espera;
+  assert.equal(chaveUsada, "chave", "sem newSubscription o SW usa a chave VAPID salva");
+});
+
 test("TvLogica: o chamado espera o celular abrir e a TV sabe quem abriu", () => {
   let t = 1000000;
   const l = new TvLogica({ agora: () => t });

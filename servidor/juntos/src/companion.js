@@ -139,7 +139,7 @@ const TEXTOS = {
     desconectarTv: "Desconectar esta TV",
     cancelar: "Cancelar",
     substituirTitle: "Conectar a outra TV?",
-    substituirSub: "Este celular já está conectado a {n}. Quer trocar usando o código {c}?",
+    substituirSub: "Este celular já está conectado a {n}. Adicionar a TV com o código {c}? A TV atual continua salva.",
     usarNovoCodigo: "Conectar com novo código",
     voltarTvAtual: "Voltar para TV atual",
 
@@ -390,7 +390,7 @@ const TEXTOS = {
     desconectarTv: "Disconnect this TV",
     cancelar: "Cancel",
     substituirTitle: "Connect to another TV?",
-    substituirSub: "This phone is already connected to {n}. Switch using code {c}?",
+    substituirSub: "This phone is already connected to {n}. Add the TV for code {c}? Your current TV stays saved.",
     usarNovoCodigo: "Connect with new code",
     voltarTvAtual: "Back to current TV",
 
@@ -641,7 +641,7 @@ const TEXTOS = {
     desconectarTv: "Desconectar esta TV",
     cancelar: "Cancelar",
     substituirTitle: "¿Conectar a otra TV?",
-    substituirSub: "Este teléfono ya está conectado a {n}. ¿Cambiar usando el código {c}?",
+    substituirSub: "Este teléfono ya está conectado a {n}. ¿Añadir la TV del código {c}? La TV actual seguirá guardada.",
     usarNovoCodigo: "Conectar con nuevo código",
     voltarTvAtual: "Volver a la TV actual",
 
@@ -884,13 +884,22 @@ self.addEventListener("pushsubscriptionchange", (event) => {
   event.waitUntil((async () => {
     const r = await (await caches.open("nuvio-prefs")).match("/c/pref/cred");
     if (!r) return;
-    const { api, chave, ...cred } = await r.json();
-    const sub = event.newSubscription || await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: chave });
-    await fetch(api + "/v1/companion/push/assinar", {
+    const dados = await r.json();
+    const todas = Array.isArray(dados.credenciais) ? dados.credenciais
+      : (dados.tvId && dados.celId && dados.celSegredo ? [dados] : []);
+    const permitidas = Array.isArray(dados.push) ? new Set(dados.push) : null;
+    const credenciais = todas.filter((c) => c && typeof c.tvId === "string" && c.tvId.length <= 128 &&
+      typeof c.celId === "string" && c.celId.length <= 128 &&
+      typeof c.celSegredo === "string" && c.celSegredo.length > 0 && c.celSegredo.length <= 256 &&
+      (!permitidas || permitidas.has(c.tvId)));
+    if (!credenciais.length) return;
+    const sub = event.newSubscription || await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: dados.chave });
+    const p256dh = b64u(sub.getKey("p256dh")), auth = b64u(sub.getKey("auth"));
+    await Promise.all(credenciais.map((cred) => fetch(dados.api + "/v1/companion/push/assinar", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ...cred, endpoint: sub.endpoint, p256dh: b64u(sub.getKey("p256dh")), auth: b64u(sub.getKey("auth")) }),
-    });
+      body: JSON.stringify({ ...cred, endpoint: sub.endpoint, p256dh, auth }),
+    }).catch(() => {})));
   })().catch(() => {}));
 });
 
@@ -928,13 +937,14 @@ async function avisar(event) {
     else corpo = T.central;
   }
   const url = typeof dados.url === "string" && (dados.url.startsWith("/c") || dados.url.startsWith("/g")) ? dados.url : "/c";
+  const tvId = typeof dados.tvId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(dados.tvId) ? dados.tvId : "";
   const tag = typeof dados.tag === "string" && dados.tag ? dados.tag : "nuvio-companion";
   return self.registration.showNotification(titulo, {
     body: corpo,
     icon: "/c/icone-192.png",
     tag,
     renotify: true,
-    data: { url, motivo: typeof dados.motivo === "string" ? dados.motivo : null },
+    data: { url, motivo: typeof dados.motivo === "string" ? dados.motivo : null, tvId },
   });
 }
 
@@ -944,17 +954,25 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const raw = event.notification && event.notification.data && event.notification.data.url;
-  const alvo = typeof raw === "string" && (raw.startsWith("/c") || raw.startsWith("/g")) ? raw : "/c";
+  const dados = (event.notification && event.notification.data) || {};
+  const raw = dados.url;
+  const base = typeof raw === "string" && (raw.startsWith("/c") || raw.startsWith("/g")) ? raw : "/c";
+  const tvId = typeof dados.tvId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(dados.tvId) ? dados.tvId : "";
+  let alvo = base;
+  if (tvId) {
+    const u = new URL(base, (self.location && self.location.origin) || "https://juntos.test");
+    u.searchParams.set("tv", tvId);
+    alvo = u.pathname + u.search + u.hash;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((lista) => {
       for (const c of lista) {
         try {
           const u = new URL(c.url);
           if ((u.pathname.startsWith("/c") || u.pathname.startsWith("/g")) && "focus" in c) {
-            if (alvo === "/c#votacao") c.postMessage({ t: "votacao_local" });
-            else if (event.notification.data?.motivo)
-              c.postMessage({ t: "chamado", motivo: event.notification.data.motivo });
+            if (base === "/c#votacao") c.postMessage({ t: "votacao_local", tvId });
+            else if (dados.motivo)
+              c.postMessage({ t: "chamado", motivo: dados.motivo, tvId });
             return c.focus();
           }
         } catch {}
@@ -1138,7 +1156,10 @@ const MODO_INICIAL = ${JSON.stringify(modoInicial)};
 const API_BASE = ${JSON.stringify(apiLimpa)};
 const ENDERECO = ${JSON.stringify(base)};
 const CHAVE_STORAGE = "nuvio_companion_v1";
+const CHAVE_STORAGE_V2 = "nuvio_companion_v2";
+const CHAVE_TV_ATIVA = "nuvio_companion_tv_ativa_v1";
 const CHAVE_GRUPO_SESSAO = "nuvio_grupo_sessao_v1";
+const MAX_TVS_LOCAIS = 20;
 const LISTA_TAGS_OFICIAIS = ["visual", "soundtrack", "acting", "screenplay", "ending", "slow pace",
   "cried", "laughed a lot", "scary", "want to rewatch", "overrated", "underrated"];
 
@@ -1327,26 +1348,296 @@ async function lerZipLocal(bytes) {
   return saida;
 }
 
-// ---- Storage local ----------------------------------------------------------
-function lerCredencial() {
-  try {
-    const raw = localStorage.getItem(CHAVE_STORAGE);
-    if (!raw) return null;
-    const o = JSON.parse(raw);
-    if (o && o.tvId && o.celId && o.celSegredo) return o;
-  } catch {}
-  return null;
-}
-// Outra aba pode ter concluído uma troca enquanto esta recebia o estado da TV.
+// ---- Storage local: varios vinculos, uma TV ativa por aba -------------------
+// A v2 guarda todas as TVs. A v1 continua sendo escrita apenas com o vinculo
+// ativo para que uma aba com o app antigo ainda consiga abrir durante o rollout.
+const credencialLocalValida = (c) => !!c && typeof c === "object" &&
+  typeof c.tvId === "string" && c.tvId.length > 0 && c.tvId.length <= 128 &&
+  typeof c.celId === "string" && c.celId.length > 0 && c.celId.length <= 128 &&
+  typeof c.celSegredo === "string" && c.celSegredo.length > 0 && c.celSegredo.length <= 256;
 const mesmoVinculo = (a, b) => a === b || !!(a && b && a.tvId === b.tvId && a.celId === b.celId);
-function salvarCredencial(cred) {
-  if (tvAnterior && cred !== tvAnterior) return false;
-  const disco = lerCredencial();
-  if (!mesmoVinculo(disco, credNoDisco) && !mesmoVinculo(disco, cred)) return false;
+const mesmoSegredo = (a, b) => mesmoVinculo(a, b) && a.celSegredo === b.celSegredo;
+function copiarCredencial(c) {
+  if (!credencialLocalValida(c)) return null;
+  const o = {
+    tvId: c.tvId, celId: c.celId, celSegredo: c.celSegredo,
+    nomeTv: typeof c.nomeTv === "string" ? c.nomeTv.slice(0, 80) : "",
+    nomeCel: typeof c.nomeCel === "string" ? c.nomeCel.slice(0, 80) : "",
+  };
+  if (Number.isInteger(c.perfilDono) && c.perfilDono >= 0 && c.perfilDono <= 32) o.perfilDono = c.perfilDono;
+  if (Number.isFinite(c.expira)) o.expira = c.expira;
+  for (const k of ["acento", "acentoTinta", "acentoMarca"]) {
+    if (typeof c[k] === "string" && /^[0-9a-f]{6}$/.test(c[k])) o[k] = c[k];
+  }
+  return o;
+}
+function mapaVazio() { return Object.create(null); }
+function estadoTvsVazio() {
+  return { v: 2, ativo: "", ativoEm: 0, vinculos: mapaVazio(), versoes: mapaVazio(), removidos: mapaVazio(), espelho: null };
+}
+function lerJsonStorage(chave) {
   try {
-    localStorage.setItem(CHAVE_STORAGE, JSON.stringify(cred));
-    credNoDisco = cred;
-  } catch { return false; } // O primeiro vínculo ainda funciona só nesta aba.
+    const raw = localStorage.getItem(chave);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function normalizarEstadoTvs(raw) {
+  const e = estadoTvsVazio();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return e;
+  if (typeof raw.ativo === "string") e.ativo = raw.ativo;
+  if (Number.isFinite(raw.ativoEm)) e.ativoEm = raw.ativoEm;
+  if (raw.vinculos && typeof raw.vinculos === "object" && !Array.isArray(raw.vinculos)) {
+    for (const [id, valor] of Object.entries(raw.vinculos)) {
+      const c = copiarCredencial(valor);
+      if (c && c.tvId === id && Object.keys(e.vinculos).length < MAX_TVS_LOCAIS) e.vinculos[id] = c;
+    }
+  }
+  if (raw.versoes && typeof raw.versoes === "object" && !Array.isArray(raw.versoes)) {
+    for (const [id, v] of Object.entries(raw.versoes)) if (Number.isFinite(v) && v >= 0) e.versoes[id] = v;
+  }
+  if (raw.removidos && typeof raw.removidos === "object" && !Array.isArray(raw.removidos)) {
+    for (const [id, r] of Object.entries(raw.removidos)) {
+      const em = typeof r === "number" ? r : r?.em;
+      const celId = typeof r === "object" && r && typeof r.celId === "string" ? r.celId : "";
+      if (Number.isFinite(em) && em > 0) e.removidos[id] = { em, celId };
+    }
+  }
+  if (raw.espelho && typeof raw.espelho === "object") {
+    const c = copiarCredencial(raw.espelho);
+    if (c) e.espelho = c;
+  }
+  return e;
+}
+function lerEstadoTvsV2() {
+  const raw = lerJsonStorage(CHAVE_STORAGE_V2);
+  return raw && raw.v === 2 ? normalizarEstadoTvs(raw) : null;
+}
+function lerCredencialLegada() {
+  const o = lerJsonStorage(CHAVE_STORAGE);
+  return credencialLocalValida(o) ? copiarCredencial(o) : null;
+}
+let sequenciaVersao = 0;
+function versaoAgora() {
+  sequenciaVersao = (sequenciaVersao + 1) % 1000;
+  return Date.now() * 1000 + sequenciaVersao;
+}
+function clonarEstadoTvs(e) {
+  return normalizarEstadoTvs(JSON.parse(JSON.stringify({
+    v: 2, ativo: e.ativo, ativoEm: e.ativoEm,
+    vinculos: e.vinculos, versoes: e.versoes, removidos: e.removidos, espelho: e.espelho,
+  })));
+}
+function primeiroTv(e) {
+  return Object.keys(e.vinculos)[0] || "";
+}
+function tvAtivaValida(e, id) {
+  return typeof id === "string" && Object.hasOwn(e.vinculos, id) ? id : "";
+}
+// O espelho v1 so e importado quando uma aba antiga o alterou. Se ele for
+// exatamente o que a v2 gravou, a v2 e a fonte mais completa.
+function carregarEstadoTvs() {
+  const v2 = lerEstadoTvsV2();
+  const legado = lerCredencialLegada();
+  const e = v2 || estadoTvsVazio();
+  if (legado) {
+    const tomb = e.removidos[legado.tvId];
+    const eraEspelho = e.espelho && mesmoSegredo(e.espelho, legado);
+    const existente = e.vinculos[legado.tvId];
+    const igual = existente && mesmoSegredo(existente, legado);
+    // O espelho v1 nunca reintroduz uma TV que a v2 removeu. A versao e
+    // deterministica para uma leitura repetida nao parecer mais nova que o
+    // tombstone ou que a escolha feita nesta aba.
+    if (!tomb && !eraEspelho && !igual) {
+      e.vinculos[legado.tvId] = legado;
+      e.versoes[legado.tvId] = (e.versoes[legado.tvId] || 0) + 1;
+      if (!e.ativo || !Object.hasOwn(e.vinculos, e.ativo)) {
+        e.ativo = legado.tvId;
+        e.ativoEm = 0;
+      }
+    }
+  }
+  if (!tvAtivaValida(e, e.ativo)) e.ativo = primeiroTv(e);
+  return e;
+}
+function mesclarEstadoTvs(local, disco) {
+  const m = estadoTvsVazio();
+  const removidos = new Set([...Object.keys(local.removidos), ...Object.keys(disco.removidos)]);
+  for (const id of removidos) {
+    const a = local.removidos[id], b = disco.removidos[id];
+    m.removidos[id] = !a ? b : !b ? a : (a.em >= b.em ? a : b);
+  }
+  const ids = new Set([...Object.keys(local.vinculos), ...Object.keys(disco.vinculos)]);
+  for (const id of ids) {
+    const vl = local.versoes[id] || 0, vd = disco.versoes[id] || 0;
+    const removido = m.removidos[id];
+    const rt = removido?.em || 0;
+    if (rt > 0 && rt >= Math.max(vl, vd)) continue;
+    const c = vl >= vd ? local.vinculos[id] : disco.vinculos[id];
+    if (c && removido?.celId && c.celId === removido.celId) continue;
+    if (c) {
+      m.vinculos[id] = copiarCredencial(c);
+      m.versoes[id] = Math.max(vl, vd);
+      if (rt) delete m.removidos[id];
+    }
+  }
+  const localAtivo = tvAtivaValida(m, local.ativo), discoAtivo = tvAtivaValida(m, disco.ativo);
+  if (localAtivo && (!discoAtivo || local.ativoEm >= disco.ativoEm)) {
+    m.ativo = local.ativo; m.ativoEm = local.ativoEm;
+  } else if (discoAtivo) {
+    m.ativo = disco.ativo; m.ativoEm = disco.ativoEm;
+  }
+  if (!tvAtivaValida(m, m.ativo)) { m.ativo = primeiroTv(m); m.ativoEm = versaoAgora(); }
+  const entradas = Object.entries(m.removidos).sort((a, b) => b[1].em - a[1].em).slice(0, 100);
+  m.removidos = Object.assign(mapaVazio(), Object.fromEntries(entradas));
+  return m;
+}
+function serializarEstadoTvs(e) {
+  return JSON.stringify({
+    v: 2, ativo: e.ativo, ativoEm: e.ativoEm,
+    vinculos: e.vinculos, versoes: e.versoes, removidos: e.removidos, espelho: e.espelho,
+  });
+}
+let estadoTvs = carregarEstadoTvs();
+let tvAtiva = "";
+try { tvAtiva = tvAtivaValida(estadoTvs, sessionStorage.getItem(CHAVE_TV_ATIVA)); } catch {}
+if (!tvAtiva) tvAtiva = estadoTvs.ativo;
+if (!tvAtivaValida(estadoTvs, tvAtiva)) tvAtiva = primeiroTv(estadoTvs);
+const credInicial = tvAtiva ? estadoTvs.vinculos[tvAtiva] : null;
+let credNoDisco = credInicial;
+function salvarTvAtivaSessao() {
+  try { if (tvAtiva) sessionStorage.setItem(CHAVE_TV_ATIVA, tvAtiva); else sessionStorage.removeItem(CHAVE_TV_ATIVA); } catch {}
+}
+function credencialAtiva() {
+  return tvAtiva && Object.hasOwn(estadoTvs.vinculos, tvAtiva) ? estadoTvs.vinculos[tvAtiva] : null;
+}
+function persistirEstadoTvs(ativarGlobal = false) {
+  const anterior = clonarEstadoTvs(estadoTvs);
+  if (ativarGlobal && tvAtivaValida(estadoTvs, tvAtiva)) {
+    estadoTvs.ativo = tvAtiva;
+    estadoTvs.ativoEm = versaoAgora();
+  }
+  estadoTvs = mesclarEstadoTvs(estadoTvs, carregarEstadoTvs());
+  const ativa = tvAtivaValida(estadoTvs, estadoTvs.ativo) ? estadoTvs.vinculos[estadoTvs.ativo] : null;
+  estadoTvs.espelho = ativa ? copiarCredencial(ativa) : null;
+  const cruV2 = lerJsonStorage(CHAVE_STORAGE_V2);
+  const cruV1 = lerJsonStorage(CHAVE_STORAGE);
+  try {
+    localStorage.setItem(CHAVE_STORAGE_V2, serializarEstadoTvs(estadoTvs));
+    if (ativa) localStorage.setItem(CHAVE_STORAGE, JSON.stringify(ativa));
+    else localStorage.removeItem(CHAVE_STORAGE);
+  } catch {
+    estadoTvs = anterior;
+    try {
+      if (cruV2 === null) localStorage.removeItem(CHAVE_STORAGE_V2); else localStorage.setItem(CHAVE_STORAGE_V2, JSON.stringify(cruV2));
+      if (cruV1 === null) localStorage.removeItem(CHAVE_STORAGE); else localStorage.setItem(CHAVE_STORAGE, JSON.stringify(cruV1));
+    } catch {}
+    return false;
+  }
+  credNoDisco = credencialAtiva();
+  atualizarCachePush();
+  sincronizarPassagem();
+  return true;
+}
+function lerCredencial() {
+  return credencialAtiva();
+}
+function gravarVinculo(cred, { reativar = false, ativar = false } = {}) {
+  const c = copiarCredencial(cred);
+  if (!c) return false;
+  if (!reativar && estadoTvs.removidos[c.tvId]) return false;
+  const anterior = clonarEstadoTvs(estadoTvs);
+  const tvAtivaAnterior = tvAtiva;
+  estadoTvs = mesclarEstadoTvs(estadoTvs, carregarEstadoTvs());
+  if (!reativar && estadoTvs.removidos[c.tvId]) return false;
+  estadoTvs.vinculos[c.tvId] = c;
+  estadoTvs.versoes[c.tvId] = versaoAgora();
+  delete estadoTvs.removidos[c.tvId];
+  if (ativar) tvAtiva = c.tvId;
+  if (!persistirEstadoTvs(ativar)) {
+    estadoTvs = anterior;
+    tvAtiva = tvAtivaAnterior;
+    return false;
+  }
+  if (ativar) salvarTvAtivaSessao();
+  credNoDisco = credencialAtiva();
+  return true;
+}
+function salvarCredencial(cred, { reativar = false, ativar = false } = {}) {
+  if (tvAnterior && cred !== tvAnterior) return false;
+  return gravarVinculo(cred, { reativar, ativar });
+}
+function removerVinculoLocal(tvId) {
+  const anterior = clonarEstadoTvs(estadoTvs);
+  estadoTvs = mesclarEstadoTvs(estadoTvs, carregarEstadoTvs());
+  const removido = estadoTvs.vinculos[tvId];
+  if (!removido) return credencialAtiva();
+  delete estadoTvs.vinculos[tvId];
+  delete estadoTvs.versoes[tvId];
+  estadoTvs.removidos[tvId] = { em: versaoAgora(), celId: removido.celId };
+  if (estadoTvs.ativo === tvId) {
+    estadoTvs.ativo = primeiroTv(estadoTvs);
+    estadoTvs.ativoEm = versaoAgora();
+  }
+  if (tvAtiva === tvId) tvAtiva = tvAtivaValida(estadoTvs, estadoTvs.ativo) || primeiroTv(estadoTvs);
+  if (!persistirEstadoTvs(false)) {
+    estadoTvs = anterior;
+    tvAtiva = tvAtivaValida(estadoTvs, tvAtiva) || primeiroTv(estadoTvs);
+    return credencialAtiva();
+  }
+  salvarTvAtivaSessao();
+  return credencialAtiva();
+}
+function limparCredencial() {
+  for (const v of ["--acento", "--acento-tinta", "--acento-fraco", "--focus"]) document.documentElement.style?.removeProperty(v);
+  const id = tvAtiva || st.cred?.tvId || "";
+  if (!id) {
+    try { localStorage.removeItem(CHAVE_STORAGE); } catch {}
+    credNoDisco = null;
+    return;
+  }
+  removerVinculoLocal(id);
+}
+function listarTvsLocais() {
+  return Object.values(estadoTvs.vinculos).map((c) => ({
+    tvId: c.tvId, nomeTv: c.nomeTv || "", nomeCel: c.nomeCel || "",
+    perfilDono: Number(c.perfilDono) || 0, ativa: c.tvId === tvAtiva,
+  }));
+}
+function ativarTv(tvId, { retomar = true } = {}) {
+  estadoTvs = mesclarEstadoTvs(estadoTvs, carregarEstadoTvs());
+  const c = estadoTvs.vinculos[tvId];
+  if (!credencialLocalValida(c)) return false;
+  const anterior = { cred: st.cred, tvAtiva, nomeForm: st.nomeForm, estado: clonarEstadoTvs(estadoTvs) };
+  const pendente = tvAnterior && st.cred && !mesmoVinculo(st.cred, tvAnterior) ? st.cred : null;
+  tvAnterior = null;
+  pedidoPar++;
+  limparTransporte();
+  if (pendente) encerrarVinculo(pendente).catch(() => {});
+  tvAtiva = tvId;
+  estadoTvs.ativo = tvId;
+  estadoTvs.ativoEm = versaoAgora();
+  st.cred = c;
+  st.nomeForm = c.nomeCel || st.nomeForm;
+  st.codigoUrl = "";
+  st.codigoForm = "";
+  st.substituirConfirmado = true;
+  st.erroParear = "";
+  st.tab = "controle";
+  salvarTvAtivaSessao();
+  limparCodigoDaUrl();
+  if (!persistirEstadoTvs(true)) {
+    estadoTvs = anterior.estado;
+    tvAtiva = anterior.tvAtiva;
+    st.cred = anterior.cred;
+    st.nomeForm = anterior.nomeForm;
+    salvarTvAtivaSessao();
+    if (st.cred) retomarTv();
+    render();
+    return false;
+  }
+  pintarAcento(c);
+  render();
+  if (retomar) retomarTv();
   return true;
 }
 // Cor de destaque do perfil da TV. Fica com a credencial para o app ja abrir
@@ -1361,11 +1652,6 @@ function pintarAcento(c) {
   s.setProperty("--focus", "#" + c.acentoMarca);
   return true;
 }
-function limparCredencial() {
-  for (const v of ["--acento", "--acento-tinta", "--acento-fraco", "--focus"]) document.documentElement.style?.removeProperty(v);
-  if (!mesmoVinculo(lerCredencial(), credNoDisco)) return;
-  try { localStorage.removeItem(CHAVE_STORAGE); credNoDisco = null; } catch {}
-}
 function lerGrupoSessao() {
   try {
     const raw = sessionStorage.getItem(CHAVE_GRUPO_SESSAO);
@@ -1376,8 +1662,6 @@ function salvarGrupoSessao(o) {
   try { if (o) sessionStorage.setItem(CHAVE_GRUPO_SESSAO, JSON.stringify(o)); else sessionStorage.removeItem(CHAVE_GRUPO_SESSAO); } catch {}
 }
 
-const credInicial = lerCredencial();
-let credNoDisco = credInicial;
 pintarAcento(credInicial);
 const grupoGuardado = lerGrupoSessao();
 const mesmoGrupo = grupoGuardado && (!CODIGO_URL ||
@@ -1424,6 +1708,7 @@ const st = {
   ajAvisos: false,
   prefs: null,
   pushEstado: "idle",
+  recursos: [],
   avisoErro: "",
 
   grupo: {
@@ -1560,9 +1845,55 @@ async function passagem(rota, corpo) {
   } catch { return null; }
 }
 let passagemDe = "";
+function assinaturaPassagem() {
+  const vinculos = Object.values(estadoTvs.vinculos).map(copiarCredencial).filter(Boolean)
+    .sort((a, b) => a.tvId.localeCompare(b.tvId));
+  return JSON.stringify([tvAtiva, vinculos]);
+}
+function sincronizarPassagem() {
+  if (!EH_IOS || instalado() || assinaturaPassagem() === passagemDe) return;
+  deixarPassagem();
+}
 function deixarPassagem() {
-  passagemDe = st.cred?.celId || "";
-  if (EH_IOS && !instalado()) passagem("/c/passagem", { cred: st.cred });
+  passagemDe = assinaturaPassagem();
+  if (!EH_IOS || instalado()) return;
+  const credenciais = Object.values(estadoTvs.vinculos).filter(credencialLocalValida).map((c) => ({
+    tvId: c.tvId, celId: c.celId, celSegredo: c.celSegredo,
+    nomeTv: c.nomeTv || "", nomeCel: c.nomeCel || "",
+    ...(Number.isInteger(c.perfilDono) ? { perfilDono: c.perfilDono } : {}),
+    ...(Number.isFinite(c.expira) ? { expira: c.expira } : {}),
+  }));
+  passagem("/c/passagem", { credenciais, ativa: tvAtiva });
+}
+function importarCredenciaisPassagem(lista, ativa) {
+  if (!Array.isArray(lista)) return false;
+  estadoTvs = mesclarEstadoTvs(estadoTvs, carregarEstadoTvs());
+  const validas = [];
+  const vistos = new Set();
+  for (const item of lista.slice(0, MAX_TVS_LOCAIS)) {
+    const c = copiarCredencial(item);
+    if (!c || vistos.has(c.tvId)) continue;
+    if (estadoTvs.removidos[c.tvId]) continue;
+    vistos.add(c.tvId);
+    validas.push(c);
+  }
+  if (!validas.length) return false;
+  const anterior = clonarEstadoTvs(estadoTvs);
+  for (const c of validas) {
+    estadoTvs.vinculos[c.tvId] = c;
+    estadoTvs.versoes[c.tvId] = versaoAgora();
+    delete estadoTvs.removidos[c.tvId];
+  }
+  const id = validas.some((c) => c.tvId === ativa) ? ativa : validas[0].tvId;
+  tvAtiva = id;
+  estadoTvs.ativo = id;
+  estadoTvs.ativoEm = versaoAgora();
+  if (!persistirEstadoTvs(true)) {
+    estadoTvs = anterior;
+    return false;
+  }
+  salvarTvAtivaSessao();
+  return true;
 }
 function renderInstalar() {
   if (!st.instalar) return "";
@@ -1620,32 +1951,93 @@ function limparCodigoDaUrl() {
   const limpo = location.pathname.replace(/\\/[0-9]{3}-?[0-9]{3}\\/?$/, "");
   if (limpo !== location.pathname) history.replaceState(null, "", limpo + location.search + location.hash);
 }
-// Durante a troca, só o novo pedido vive nesta aba. A TV anterior continua
-// salva até a confirmação. Fechar a página durante a espera também preserva a TV.
+// Ao adicionar outra TV, a anterior continua salva e so deixa de ser a ativa
+// quando o novo vinculo e confirmado. Fechar a pagina durante a espera preserva
+// todas as TVs que ja estavam no aparelho.
 let tvAnterior = null;
 let pedidoPar = 0;
 let revisaoSessao = 0;
 function adotarVinculoDeOutraAba() {
-  const disco = lerCredencial();
-  if (mesmoVinculo(disco, credNoDisco)) return false;
-  credNoDisco = disco;
-  const pendente = tvAnterior && st.cred;
-  tvAnterior = null;
-  limparTransporte();
-  if (pendente && !mesmoVinculo(disco, pendente)) encerrarVinculo(pendente).catch(() => {});
-  st.cred = disco;
-  limparCodigoDaUrl();
-  if (disco) {
-    st.wsStatus = "substituido";
-    pintarAcento(disco);
-  } else {
-    limparCredencial();
+  const anterior = clonarEstadoTvs(estadoTvs);
+  estadoTvs = mesclarEstadoTvs(estadoTvs, carregarEstadoTvs());
+  // Outra aba pode ter removido a TV que esta aba usa, ou refeito o pareamento
+  // dela. Trocas de TV ativa em outra aba nao mudam a TV desta aba.
+  const atual = st.cred;
+  if (tvAnterior) {
+    const antigo = estadoTvs.vinculos[tvAnterior.tvId];
+    if (!antigo || !mesmoSegredo(antigo, tvAnterior)) {
+      const pendente = atual && !mesmoVinculo(atual, tvAnterior) ? atual : null;
+      tvAnterior = null;
+      limparTransporte();
+      st.cred = null;
+      tvAtiva = tvAtivaValida(estadoTvs, estadoTvs.ativo) || primeiroTv(estadoTvs);
+      st.cred = credencialAtiva();
+      credNoDisco = st.cred;
+      limparCodigoDaUrl();
+      if (st.cred) { st.wsStatus = "substituido"; pintarAcento(st.cred); }
+      render();
+      if (pendente) encerrarVinculo(pendente).catch(() => {});
+      return true;
+    }
+    credNoDisco = credencialAtiva();
+    return false;
   }
-  render();
-  return true;
+  if (!atual) {
+    if (!st.pareando) {
+      const id = tvAtivaValida(estadoTvs, tvAtiva) || tvAtivaValida(estadoTvs, estadoTvs.ativo) || primeiroTv(estadoTvs);
+      if (id) {
+        tvAtiva = id;
+        st.cred = estadoTvs.vinculos[id];
+        credNoDisco = st.cred;
+        st.wsStatus = "substituido";
+        salvarTvAtivaSessao();
+        pintarAcento(st.cred);
+        render();
+        return true;
+      }
+    }
+    credNoDisco = credencialAtiva();
+    return false;
+  }
+  if (!credencialLocalValida(atual)) return false;
+  const salvo = estadoTvs.vinculos[atual.tvId];
+  if (!salvo) {
+    const eraConhecido = credNoDisco && mesmoVinculo(credNoDisco, atual);
+    if (!eraConhecido && !estadoTvs.removidos[atual.tvId]) {
+      credNoDisco = credencialAtiva();
+      return false;
+    }
+    limparTransporte();
+    tvAtiva = tvAtivaValida(estadoTvs, estadoTvs.ativo) || primeiroTv(estadoTvs);
+    st.cred = credencialAtiva();
+    credNoDisco = st.cred;
+    salvarTvAtivaSessao();
+    limparCodigoDaUrl();
+    if (st.cred) { st.wsStatus = "substituido"; pintarAcento(st.cred); }
+    render();
+    return true;
+  }
+  if (!mesmoSegredo(salvo, atual)) {
+    limparTransporte();
+    tvAtiva = salvo.tvId;
+    st.cred = salvo;
+    credNoDisco = salvo;
+    salvarTvAtivaSessao();
+    limparCodigoDaUrl();
+    st.wsStatus = "substituido";
+    pintarAcento(salvo);
+    render();
+    return true;
+  }
+  if (JSON.stringify(salvo) !== JSON.stringify(atual)) st.cred = salvo;
+  credNoDisco = salvo;
+  if (!anterior.ativo && estadoTvs.ativo) render();
+  return false;
 }
 window.addEventListener?.("storage", (ev) => {
-  if (!ev.key || ev.key === CHAVE_STORAGE) adotarVinculoDeOutraAba();
+  if (!ev.key || ev.key === CHAVE_STORAGE || ev.key === CHAVE_STORAGE_V2) {
+    if (!adotarVinculoDeOutraAba()) render();
+  }
 });
 function encerrarVinculo(cred) {
   const { tvId, celId, celSegredo } = cred;
@@ -1655,19 +2047,23 @@ function confirmarNovaTv() {
   if (!tvAnterior || !st.cred || tvAnterior === st.cred) return true;
   if (adotarVinculoDeOutraAba()) return false;
   const antiga = tvAnterior;
+  const nova = st.cred;
   tvAnterior = null;
   // Sem espaço para persistir a troca, não revogue o único vínculo que vai
-  // sobreviver quando a pessoa fechar esta aba.
-  if (!salvarCredencial(st.cred) && mesmoVinculo(credNoDisco, antiga)) {
-    const nova = st.cred;
+  // sobreviver quando a pessoa fechar esta aba. As demais TVs continuam salvas.
+  // A aprovacao no destino conclui o pareamento: a nova TV passa a ser a
+  // ativa desta aba, sem revogar nem apagar as demais.
+  if (!salvarCredencial(nova, { reativar: true, ativar: true })) {
     tvAnterior = antiga;
     desconectarLocal(T.trocaNaoSalva);
     encerrarVinculo(nova).catch(() => {});
     return false;
   }
   dizer(fmt(T.controleTv, { n: st.cred.nomeTv || T.tvPadrao }));
-  limparPushAnterior = Promise.all([salvarDetalhes(false), (async () => (await caches.open("nuvio-prefs")).delete(PREF_CRED))().catch(() => {})]);
-  encerrarVinculo(antiga).catch(() => {});
+  limparPushAnterior = Promise.resolve();
+  // Refazer o pareamento da mesma TV aposenta so o celular antigo. Adicionar
+  // uma TV diferente nunca revoga os vinculos que ja existiam.
+  if (antiga.tvId === nova.tvId && antiga.celId !== nova.celId) encerrarVinculo(antiga).catch(() => {});
   return true;
 }
 function retomarTv() {
@@ -1688,19 +2084,28 @@ function limparTransporte() {
   limparDadosPerfil();
   Object.assign(st, { snap: null, wsUrl: "", bilhete: "", wsStatus: "idle", tentativa: 0,
     pareando: false, textoLocal: "", chamado: null, instalar: false, ajAvisos: false,
-    prefs: null, vapidPublica: "", codigoForm: "", erroParear: "", tab: "controle",
+    prefs: null, vapidPublica: "", codigoForm: "", erroParear: "", tab: "controle", recursos: [],
     detalhes: false, pushEstado: "idle" });
   swReg = null; pushEmCurso = null;
 }
 async function resgatarCodigo(trocar = false) {
   if (st.pareando || (st.cred && !trocar)) return;
-  const pedido = ++pedidoPar;
   const d = st.codigoForm.replace(/\\D/g, "");
   if (d.length !== 6) {
     st.erroParear = T.codInvalido;
     render();
     return;
   }
+  const anterior = st.cred;
+  if (trocar && anterior) {
+    tvAnterior = anterior;
+    limparTransporte();
+    st.cred = null;
+    st.tab = "controle";
+  }
+  // limparTransporte invalida as respostas da TV anterior. O pedido novo so
+  // comeca depois disso, senao ele proprio seria descartado ao chegar.
+  const pedido = ++pedidoPar;
   st.pareando = true;
   st.erroParear = "";
   render();
@@ -1714,30 +2119,101 @@ async function resgatarCodigo(trocar = false) {
     if (!res.ok || !res.dados || !res.dados.tvId || !res.dados.celId || !res.dados.celSegredo) {
       st.erroParear = erroApi(res, T.erroServidor);
       st.pareando = false;
+      if (restaurarTvAnterior()) retomarTv();
       render();
       return;
     }
-    const d0 = res.dados;
-    if (trocar) { tvAnterior = st.cred; limparTransporte(); }
-    st.pareando = false;
-    st.erroParear = "";
-    st.cred = { perfilDono: d0.perfilDono, expira: d0.expira, tvId: d0.tvId, celId: d0.celId, celSegredo: d0.celSegredo, nomeTv: d0.nomeTv || T.tvPadrao, nomeCel };
-    salvarCredencial(st.cred);
-    limparCodigoDaUrl();
-    st.substituirConfirmado = false;
-    st.wsUrl = d0.ws || "";
-    st.bilhete = d0.bilhete || "";
-    st.vapidPublica = d0.vapidPublica || "";
-    st.snap = { t: "estado", status: d0.estado || "pendente", expira: d0.expira, tvId: d0.tvId, nomeTv: d0.nomeTv || T.tvPadrao, celId: d0.celId, geracao: 1 };
-    if (d0.estado === "ativo" && !confirmarNovaTv()) return;
-    conectarWs();
-    agendarPollPendente();
+    if (!aplicarVinculoResgatado(res.dados, nomeCel)) return;
   } catch {
     if (pedido !== pedidoPar) return;
     st.erroParear = T.erroServidor;
     st.pareando = false;
+    if (restaurarTvAnterior()) retomarTv();
     render();
   }
+}
+
+function aplicarVinculoResgatado(d0, nomeCel) {
+  st.pareando = false;
+  st.erroParear = "";
+  st.cred = { perfilDono: d0.perfilDono, expira: d0.expira, tvId: d0.tvId, celId: d0.celId, celSegredo: d0.celSegredo, nomeTv: d0.nomeTv || T.tvPadrao, nomeCel };
+  // O primeiro vinculo pode ficar pendente no disco. Um vinculo adicional so
+  // entra no cofre depois da aprovacao na TV de destino.
+  if (!tvAnterior && !salvarCredencial(st.cred, { reativar: true, ativar: true })) st.wsStatus = "offline";
+  limparCodigoDaUrl();
+  st.substituirConfirmado = false;
+  st.wsUrl = d0.ws || "";
+  st.bilhete = d0.bilhete || "";
+  st.vapidPublica = d0.vapidPublica || "";
+  st.recursos = Array.isArray(d0.recursos) ? d0.recursos.filter((x) => typeof x === "string").slice(0, 20) : [];
+  st.snap = { t: "estado", status: d0.estado || "pendente", expira: d0.expira, tvId: d0.tvId, nomeTv: d0.nomeTv || T.tvPadrao, celId: d0.celId, geracao: 1 };
+  if (d0.estado === "ativo" && !confirmarNovaTv()) return false;
+  conectarWs();
+  agendarPollPendente();
+  return true;
+}
+
+async function listarTvsConta() {
+  if (!st.cred) return { ok: false, status: 0, tvs: [] };
+  const res = await postApi("/v1/companion/celular/tvs", credCorpo());
+  const tvs = (Array.isArray(res.dados?.tvs) ? res.dados.tvs : []).slice(0, 100).map((x) => ({
+    tvId: typeof x.tvId === "string" ? x.tvId : "",
+    nomeTv: typeof x.nomeTv === "string" ? x.nomeTv.slice(0, 80) : "",
+    perfilNome: typeof x.perfilNome === "string" ? x.perfilNome.slice(0, 80) : "",
+    inf: x.inf ? 1 : 0,
+    atualizado: Number(x.atualizado) || 0,
+    podeVincular: x.podeVincular ? 1 : 0,
+    pareamentoAberto: x.pareamentoAberto ? 1 : 0,
+  })).filter((x) => /^[0-9a-f]{32}$/.test(x.tvId));
+  return { ok: res.ok, status: res.status, tvs };
+}
+
+async function vincularTvConta(alvoTvId, codigoRaw) {
+  if (!st.cred || st.pareando) return { ok: false, status: 0 };
+  const origem = st.cred;
+  const codigo = String(codigoRaw || "").replace(/\D/g, "").slice(0, 6);
+  if (!/^[0-9a-f]{32}$/.test(alvoTvId) || codigo.length !== 6) return { ok: false, status: 400 };
+  tvAnterior = origem;
+  limparTransporte();
+  st.cred = null;
+  const pedido = ++pedidoPar;
+  st.pareando = true;
+  st.erroParear = "";
+  render();
+  try {
+    const res = await postApi("/v1/companion/celular/tvs/vincular", {
+      tvId: origem.tvId, celId: origem.celId, celSegredo: origem.celSegredo,
+      alvoTvId, codigo, nomeCel: origem.nomeCel || nomePadraoCel(),
+    });
+    if (pedido !== pedidoPar) {
+      if (res.ok && res.dados?.celSegredo) encerrarVinculo(res.dados).catch(() => {});
+      return { ok: false, status: 0 };
+    }
+    if (!res.ok || !res.dados?.celSegredo) {
+      st.pareando = false;
+      if (restaurarTvAnterior()) retomarTv();
+      render();
+      return { ok: false, status: res.status };
+    }
+    const ok = aplicarVinculoResgatado(res.dados, origem.nomeCel || nomePadraoCel());
+    return { ok, status: res.status };
+  } catch {
+    if (pedido !== pedidoPar) return { ok: false, status: 0 };
+    st.pareando = false;
+    if (restaurarTvAnterior()) retomarTv();
+    render();
+    return { ok: false, status: 0 };
+  }
+}
+
+function restaurarTvAnterior() {
+  if (!tvAnterior) return false;
+  st.cred = tvAnterior;
+  tvAtiva = st.cred.tvId;
+  tvAnterior = null;
+  salvarTvAtivaSessao();
+  persistirEstadoTvs(true);
+  return true;
 }
 
 async function renovarSessao(esperandoAceite = false) {
@@ -1769,6 +2245,7 @@ async function renovarSessao(esperandoAceite = false) {
     st.wsUrl = d.ws || st.wsUrl;
     st.bilhete = d.bilhete;
     st.vapidPublica = d.vapidPublica || st.vapidPublica;
+    if (Array.isArray(d.recursos)) st.recursos = d.recursos.filter((x) => typeof x === "string").slice(0, 20);
     const virouAtivo = st.snap && st.snap.status === "pendente" && d.estado === "ativo";
     if (!st.snap || virouAtivo) {
       st.snap = { t: "estado", status: d.estado || "pendente", expira: d.expira, tvId: d.tvId, nomeTv: st.cred.nomeTv, celId: d.celId, geracao: 1 };
@@ -1938,7 +2415,7 @@ function tratarMensagemWs(m) {
         st.lb.totalTitulos = e.diarioTotal;
       }
       if (!swReg && st.vapidPublica) detectarPush();
-      if (passagemDe !== st.cred?.celId) deixarPassagem();
+      sincronizarPassagem();
       talvezInstalar(nextTela);
     } else {
       st.textoLocal = "";
@@ -2010,33 +2487,52 @@ function tratarMensagemWs(m) {
 
 // Sair pelo celular tambem encerra o pareamento no servidor, para os avisos pararem.
 function sairDaTv() {
-  const cred = st.cred, voltando = !!tvAnterior, registro = swReg;
+  const cred = st.cred, voltando = !!tvAnterior;
   enviarWs({ t: "desconectar" });
   desconectarLocal("");
-  if (!voltando) salvarDetalhes(false);
+  if (!voltando && !st.cred) salvarDetalhes(false);
   if (!cred) return;
-  const cancelarPush = () => !voltando && !st.cred && registro?.pushManager.getSubscription().then((s) => s?.unsubscribe()).catch(() => {});
-  encerrarVinculo(cred).then((res) => { if (!res.ok) cancelarPush(); }, cancelarPush);
+  const cancelarPush = () => { if (!voltando && !st.cred) return cancelarAssinaturaPushLocal(); };
+  encerrarVinculo(cred).catch(() => {}).then(cancelarPush);
 }
 
 function desconectarLocal(motivo = "") {
   if (adotarVinculoDeOutraAba()) return;
+  const saindo = st.cred;
   limparTransporte();
   limparCodigoDaUrl();
   if (tvAnterior) {
     st.cred = tvAnterior;
+    tvAtiva = st.cred.tvId;
     tvAnterior = null;
+    salvarTvAtivaSessao();
+    persistirEstadoTvs(true);
     pintarAcento(st.cred);
     render();
     if (motivo) dizer(motivo);
     retomarTv();
     return;
   }
-  limparCredencial();
+  if (saindo) {
+    const fallback = removerVinculoLocal(saindo.tvId);
+    if (fallback) {
+      st.cred = fallback;
+      st.erroParear = "";
+      pintarAcento(fallback);
+      deixarPassagem();
+      render();
+      if (motivo) dizer(motivo);
+      retomarTv();
+      return;
+    }
+  }
   st.cred = null;
+  tvAtiva = "";
+  salvarTvAtivaSessao();
   st.erroParear = motivo || "";
   deixarPassagem();
   (async () => (await caches.open("nuvio-prefs")).delete(PREF_CRED))().catch(() => {});
+  cancelarAssinaturaPushLocal();
   render();
 }
 
@@ -2599,11 +3095,56 @@ function pushSuportado() {
   return "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
 }
 
+async function cancelarAssinaturaPushLocal() {
+  try {
+    const reg = swReg || await navigator.serviceWorker?.getRegistration?.("/c");
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+  } catch {}
+}
+
 // Fica no Cache Storage porque o service worker nao le localStorage.
 const PREF_DETALHES = "/c/pref/detalhes";
 const PREF_CRED = "/c/pref/cred";
+function credenciaisPushLocais() {
+  return Object.values(estadoTvs.vinculos)
+    .filter(credencialLocalValida)
+    .map((c) => ({ tvId: c.tvId, celId: c.celId, celSegredo: c.celSegredo }));
+}
+function atualizarCachePush({ adicionar = "", remover = "" } = {}) {
+  if (typeof caches === "undefined") return Promise.resolve(null);
+  return (async () => {
+    try {
+      const cache = await caches.open("nuvio-prefs");
+      const anterior = await cache.match(PREF_CRED);
+      let dados = {};
+      if (anterior) { try { dados = await anterior.json(); } catch {} }
+      // Cache antigo nao tem a lista: era uma unica TV e ela tinha avisos.
+      // Sem a lista, o service worker reassina todas as credenciais salvas.
+      const push = new Set(Array.isArray(dados.push) ? dados.push : Object.keys(estadoTvs.vinculos));
+      if (adicionar) push.add(adicionar);
+      if (remover) push.delete(remover);
+      for (const id of [...push]) if (!estadoTvs.vinculos[id]) push.delete(id);
+      const credenciais = credenciaisPushLocais();
+      if (!credenciais.length) { await cache.delete(PREF_CRED); return new Set(); }
+      const chave = st.vapidPublica || (typeof dados.chave === "string" ? dados.chave : "");
+      await cache.put(PREF_CRED, new Response(JSON.stringify({
+        api: API_BASE, chave, credenciais, push: [...push],
+      })));
+      return push;
+    } catch { return null; }
+  })();
+}
 async function lerDetalhes() {
   try { return !!(await (await caches.open("nuvio-prefs")).match(PREF_DETALHES)); } catch { return false; }
+}
+async function pushPermitido(tvId) {
+  try {
+    const r = await (await caches.open("nuvio-prefs")).match(PREF_CRED);
+    if (!r) return true; // Sem cache: instalacao antiga ou primeiro uso.
+    const d = await r.json();
+    return !Array.isArray(d.push) || d.push.includes(tvId);
+  } catch { return true; }
 }
 async function salvarDetalhes(v) {
   try {
@@ -2637,7 +3178,14 @@ async function detectarPush() {
     }
     const sub = await reg.pushManager.getSubscription();
     if (sub && st.cred === cred) {
-      const ok = await enviarAssinaturaPush(sub);
+      if (!(await pushPermitido(cred.tvId))) {
+        if (st.cred !== cred) return;
+        st.detalhes = false;
+        st.pushEstado = "idle";
+        render();
+        return;
+      }
+      const ok = await enviarAssinaturaPush(sub, { lembrar: false });
       const detalhes = ok && await lerDetalhes();
       if (st.cred !== cred) return;
       st.detalhes = !!detalhes;
@@ -2651,32 +3199,31 @@ async function detectarPush() {
   }
 }
 
-async function enviarAssinaturaPush(sub) {
-  if (!st.cred || !sub) return false;
-  const cred = st.cred;
+async function assinarPushDe(cred, sub) {
   const kP256 = sub.getKey("p256dh");
   const kAuth = sub.getKey("auth");
   if (!kP256 || !kAuth) return false;
   const res = await postApi("/v1/companion/push/assinar", {
-    tvId: st.cred.tvId,
-    celId: st.cred.celId,
-    celSegredo: st.cred.celSegredo,
+    tvId: cred.tvId,
+    celId: cred.celId,
+    celSegredo: cred.celSegredo,
     endpoint: sub.endpoint,
     p256dh: bytesParaB64u(kP256),
     auth: bytesParaB64u(kAuth),
   });
-  if (st.cred !== cred) return false;
-  if (res.ok) {
-    // O service worker usa isto se o navegador trocar a assinatura com o app fechado.
-    try {
-      const cache = await caches.open("nuvio-prefs");
-      if (st.cred !== cred) return false;
-      await cache.put(PREF_CRED, new Response(JSON.stringify({
-        api: API_BASE, chave: st.vapidPublica, tvId: st.cred.tvId, celId: st.cred.celId, celSegredo: st.cred.celSegredo,
-      })));
-    } catch {}
-  }
   return res.ok;
+}
+async function enviarAssinaturaPush(sub, { lembrar = true } = {}) {
+  if (!st.cred || !sub) return false;
+  const cred = st.cred;
+  const ok = await assinarPushDe(cred, sub);
+  if (st.cred !== cred) return false;
+  // O service worker usa isto se o navegador trocar a assinatura com o app fechado.
+  if (ok) {
+    if (lembrar) atualizarCachePush({ adicionar: cred.tvId });
+    else atualizarCachePush();
+  }
+  return ok;
 }
 
 async function ativarAvisos() {
@@ -2741,12 +3288,17 @@ async function abrirAjustesAvisos() {
   if (await salvarPrefs({})) { st.ajAvisos = true; render(); }
 }
 async function desligarAvisos() {
+  const cred = st.cred;
   const res = await postApi("/v1/companion/push/cancelar", credCorpo());
   if (!res.ok) { dizer(T.avFalhou); return; }
   try {
-    const sub = await swReg?.pushManager.getSubscription();
-    if (sub) await sub.unsubscribe();
-    await (await caches.open("nuvio-prefs")).delete(PREF_CRED);
+    const restantes = await atualizarCachePush({ remover: cred.tvId });
+    if (restantes && !restantes.size) {
+      const cache = await caches.open("nuvio-prefs");
+      const sub = await swReg?.pushManager.getSubscription();
+      if (sub) await sub.unsubscribe();
+      await cache.delete(PREF_CRED);
+    }
   } catch {}
   st.ajAvisos = false;
   st.pushEstado = "idle";
@@ -3457,6 +4009,8 @@ document.addEventListener("input", (ev) => {
 });
 
 navigator.serviceWorker?.addEventListener("message", (event) => {
+  const tvAviso = typeof event.data?.tvId === "string" ? event.data.tvId : "";
+  if (tvAviso && tvAviso !== tvAtiva && estadoTvs.vinculos[tvAviso]) ativarTv(tvAviso);
   if (event.data?.t === "chamado" && abaDoMotivo(event.data.motivo)) {
     tratarMensagemWs({ t: "chamado", motivo: event.data.motivo });
     return;
@@ -3784,6 +4338,25 @@ window.addEventListener?.("online", () => {
 
 ${novo ? JS_NOVO + JS_FUNCOES + JS_CELULAR + JS_GUIA : ""}
 (async function iniciar() {
+  // Toque num aviso com o app fechado: abre a TV que originou o chamado.
+  try {
+    const url = new URL(location.href);
+    const tvUrl = url.searchParams.get("tv") || "";
+    if (tvUrl && estadoTvs.vinculos[tvUrl]) {
+      tvAtiva = tvUrl;
+      st.cred = estadoTvs.vinculos[tvUrl];
+      st.nomeForm = st.cred.nomeCel || st.nomeForm;
+      estadoTvs.ativo = tvUrl;
+      estadoTvs.ativoEm = versaoAgora();
+      salvarTvAtivaSessao();
+      persistirEstadoTvs(true);
+      pintarAcento(st.cred);
+    }
+    if (url.searchParams.has("tv")) {
+      url.searchParams.delete("tv");
+      history.replaceState(null, "", url.pathname + url.search + url.hash);
+    }
+  } catch {}
   // A medição pode renderizar de imediato em telas largas. Inicialize o guia
   // e todas as outras partes da página antes de consultar a primeira postura.
   if (typeof nEntrada === "function") nEntrada();
@@ -3793,10 +4366,10 @@ ${novo ? JS_NOVO + JS_FUNCOES + JS_CELULAR + JS_GUIA : ""}
   navigator.serviceWorker?.register?.("/c/sw.js", { scope: "/c" })?.catch?.(() => {});
   if (!st.cred && instalado()) {
     const r = await passagem("/c/passagem/abrir", {});
-    if (r && r.cred && !st.cred) {
-      st.cred = r.cred;
-      st.nomeForm = r.cred.nomeCel || st.nomeForm;
-      salvarCredencial(st.cred);
+    const lista = Array.isArray(r?.credenciais) ? r.credenciais : (r?.cred ? [r.cred] : []);
+    if (lista.length && !st.cred && importarCredenciaisPassagem(lista, r?.ativa)) {
+      st.cred = credencialAtiva();
+      st.nomeForm = st.cred?.nomeCel || st.nomeForm;
       render();
     }
   }

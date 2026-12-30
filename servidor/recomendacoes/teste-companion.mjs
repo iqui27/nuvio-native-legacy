@@ -1359,3 +1359,76 @@ test("resenhas antigas: indicacoes conflitantes ou infantis nao autorizam acesso
   assert.equal(await apagar(), 0);
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM resenha WHERE imdb='tt777'").get().n, 2);
 });
+
+test("Companion multi-TV: lista e vincula somente TVs da mesma conta, com aprovacao no destino", async (t) => {
+  const TV_C = "cccccccccccccccccccccccccccccccc";
+  const { apiTv, apiPub } = cenario(t);
+  const abrirTv = async (tvId, nomeTv, token = "tok-a") => {
+    const s = await apiTv(token, "POST", "/v1/companion/tv/sessao", {
+      tvId, nomeTv, perfil: 1, perfilNome: "Henrique", inf: 0, geracao: 1,
+    });
+    assert.equal(s.status, 200);
+    return s;
+  };
+  const abrirCodigo = async (tvId, nomeTv, token = "tok-a") => {
+    await abrirTv(tvId, nomeTv, token);
+    const r = await apiTv(token, "POST", "/v1/companion/parear/iniciar", {
+      tvId, nomeTv, perfil: 1, perfilNome: "Henrique", escopo: "perfil", infantil: 0,
+    });
+    assert.equal(r.status, 200);
+    return r.body.codigo;
+  };
+
+  const codigoA = await abrirCodigo(TV_A, "Sala");
+  const resgate = await apiPub("/v1/companion/parear/resgatar", { codigo: codigoA, nomeCel: "Pixel" }, "1.1.1.1");
+  assert.equal(resgate.status, 200);
+  const celA = { tvId: TV_A, celId: resgate.body.celId, celSegredo: resgate.body.celSegredo };
+  assert.equal((await apiTv("tok-a", "POST", "/v1/companion/parear/confirmar", {
+    tvId: TV_A, celId: celA.celId, aceitar: 1,
+  })).status, 200);
+
+  const codigoB = await abrirCodigo(TV_B, "Quarto");
+  const lista = await apiPub("/v1/companion/celular/tvs", celA, "1.1.1.1");
+  assert.equal(lista.status, 200);
+  assert.deepEqual(lista.body.tvs.map((x) => x.tvId).sort(), [TV_A, TV_B].sort());
+  assert.equal(lista.body.tvs.find((x) => x.tvId === TV_B).pareamentoAberto, 1);
+  assert.equal(JSON.stringify(lista.body).includes("nuvio:aaa"), false);
+
+  const vinc = await apiPub("/v1/companion/celular/tvs/vincular", {
+    ...celA, alvoTvId: TV_B, codigo: codigoB, nomeCel: "Pixel",
+  }, "1.1.1.1");
+  assert.equal(vinc.status, 200);
+  assert.equal(vinc.body.estado, "pendente");
+  assert.equal(vinc.body.tvId, TV_B);
+  assert.deepEqual(vinc.body.recursos, ["tvs_conta_v1"]);
+  assert.equal(JSON.stringify(vinc.body).includes("nuvio:aaa"), false);
+  // O codigo e de uso unico: repetir o mesmo vinculo nao cria outro celular.
+  assert.equal((await apiPub("/v1/companion/celular/tvs/vincular", {
+    ...celA, alvoTvId: TV_B, codigo: codigoB, nomeCel: "Outro",
+  }, "1.1.1.1")).status, 404);
+  assert.equal((await apiTv("tok-a", "POST", "/v1/companion/parear/confirmar", {
+    tvId: TV_B, celId: vinc.body.celId, aceitar: 1,
+  })).status, 200);
+  const sessaoB = await apiPub("/v1/companion/celular/sessao", {
+    tvId: TV_B, celId: vinc.body.celId, celSegredo: vinc.body.celSegredo,
+  });
+  assert.equal(sessaoB.status, 200);
+  assert.equal(sessaoB.body.estado, "ativo");
+  assert.deepEqual(sessaoB.body.recursos, ["tvs_conta_v1"]);
+
+  // Outra conta pode ter TV e QR proprios, mas eles nao aparecem nem podem ser
+  // alvo de um vinculo iniciado pela primeira conta.
+  const codigoC = await abrirCodigo(TV_C, "Casa vizinha", "tok-b");
+  const lista2 = await apiPub("/v1/companion/celular/tvs", celA, "1.1.1.1");
+  assert.deepEqual(lista2.body.tvs.map((x) => x.tvId).sort(), [TV_A, TV_B].sort());
+  assert.equal((await apiPub("/v1/companion/celular/tvs/vincular", {
+    ...celA, alvoTvId: TV_C, codigo: codigoC, nomeCel: "Invasor",
+  }, "1.1.1.1")).status, 404);
+
+  // A prova revogada deixa de listar e de vincular imediatamente.
+  assert.equal((await apiPub("/v1/companion/celular/desconectar", celA)).status, 200);
+  assert.equal((await apiPub("/v1/companion/celular/tvs", celA)).status, 403);
+  assert.equal((await apiPub("/v1/companion/celular/tvs/vincular", {
+    ...celA, alvoTvId: TV_B, codigo: codigoB, nomeCel: "Pixel",
+  })).status, 403);
+});
