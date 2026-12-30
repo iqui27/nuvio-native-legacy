@@ -42,6 +42,9 @@
 #include "salvospainel.h"
 #include "spotlight.h"
 #include "telefoneui.h"
+#ifdef NV_IOS
+#include "ios.h"
+#endif
 #include "text.h"
 #include <math.h>
 #include <stdio.h>
@@ -990,16 +993,24 @@ void dicascontrole_desenhar(Uint32 agora) {
                       cx2, cy2 + th + 12, cw, 32, ca * GFX_TOK_A(NV_C_GLASS_FG_66), 0);
     }
 
+#ifdef NV_IOS
+    float escala = ios_escala(ios_area, NV_TELA_W);
+    float altura = fmaxf(MODAL21_BOTAO_H, NV_IOS_ALVO_PT * escala);
+    float base = NV_TELA_H - ios_area.base * escala - NV_SP_BLOCKS;
+    GfxRect fim = {NV_TELA_W * .5f - 130, base - altura, 260, altura};
+    float dy = fim.y - NV_SP_BLOCKS - NV_SP_BUTTONS;
+#else
     float dy = NV_TELA_H - 92;
+    GfxRect fim = {NV_TELA_W * .5f - 130, NV_TELA_H - 76, 260, MODAL21_BOTAO_H};
+#endif
     for (int i = 0; i < 4; i++) {
       GfxRect dot = {NV_TELA_W * .5f - 66 + i * 36, dy, 12, 12};
       gfx_cor(dot, .5f, 1, 1, 1, (i == pagina ? .95f : .25f) * a);
       if (aberto) ponteiro_alvo(dot.x - 16, dot.y - 16, 44, 44, NULL, ir, i, 0);
     }
-    GfxRect fim = {NV_TELA_W * .5f - 130, NV_TELA_H - 76, 260, MODAL21_BOTAO_H};
     modal21_botao(fim, "Concluir", NULL, 1, MODAL21_BTN_NORMAL, a);
     if (aberto) ponteiro_alvo(fim.x, fim.y, fim.w, fim.h, NULL, concluir, 0, 0);
     texto("Deslize para trocar · Concluir termina",
-          TXT_PAPEL_CAPTION, 0, NV_TELA_H - 132, NV_TELA_W, .6f * a);
+          TXT_PAPEL_CAPTION, 0, dy - 40, NV_TELA_W, .6f * a);
   }
 }

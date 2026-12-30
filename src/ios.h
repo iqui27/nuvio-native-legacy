@@ -7,6 +7,17 @@
 #define NV_IOS_H
 #ifdef NV_IOS
 #include <stddef.h>
+#include "../ios/medidas.h"
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#if TARGET_OS_SIMULATOR
+#define NV_IOS_SIMULATOR 1
+#endif
+#endif
+
+int ios_movimento_reduzido(void);
+void ios_voltar(void);
+enum { NV_IOS_BARRA_MAIS = 4 };
 
 // SDL's view framebuffer: what the core binds when it binds "0" (gl_compat.h).
 extern unsigned nv_gl_fb_tela;

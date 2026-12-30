@@ -5,6 +5,9 @@
 #include "ajustes.h"
 #include "text.h"
 #include "idioma.h"
+#ifdef NV_IOS
+#include "ios.h"
+#endif
 
 #ifdef NV_TOUCH_UI
 /* Phone cards keep native type, a scrolling body and fixed decision buttons.
@@ -14,6 +17,9 @@ typedef struct {
   ToqueRolagem rolagem;
   float offset;
   int chave, botoes, interativo;
+#ifdef NV_IOS
+  float alturaBotao;
+#endif
 } TelefoneCartao;
 
 static inline void telefonecartao_limpar(TelefoneCartao *c) {
@@ -23,6 +29,15 @@ static inline void telefonecartao_medir(TelefoneCartao *c, float w, float h, int
   float rodape = botoes * 76.0f + (botoes > 0 ? (botoes - 1) * 12.0f + 24.0f : 0);
   c->painel = (GfxRect){24, 24, w - 48, h - 48};
   c->corpo = (GfxRect){52, 48, w - 104, h - 96 - rodape};
+#ifdef NV_IOS
+  float escala = ios_escala(ios_area, w);
+  c->alturaBotao = fmaxf(76, NV_IOS_ALVO_PT * escala);
+  c->corpo.x += ios_area.esquerda * escala;
+  c->corpo.y += ios_area.topo * escala;
+  c->corpo.w = fmaxf(1, c->corpo.w - (ios_area.esquerda + ios_area.direita) * escala);
+  c->corpo.h = fmaxf(1, c->corpo.h - (ios_area.topo + ios_area.base) * escala
+                         - botoes * (c->alturaBotao - 76));
+#endif
   c->botoes = botoes;
 }
 static inline float telefonecartao_texto(TxtEstilo estilo, const char *s,
@@ -61,9 +76,14 @@ static inline void telefonecartao_alvo(TelefoneCartao *c, GfxRect r,
                          c->corpo.y, c->corpo.y + c->corpo.h, focar, ativar, a, b);
 }
 static inline GfxRect telefonecartao_botao_r(const TelefoneCartao *c, int i) {
+#ifdef NV_IOS
+  return (GfxRect){c->corpo.x, c->corpo.y + c->corpo.h + NV_SP_BLOCKS + i * (c->alturaBotao + NV_SP_BUTTONS),
+                   c->corpo.w, c->alturaBotao};
+#else
   float h = c->botoes * 76.0f + (c->botoes - 1) * 12.0f;
   return (GfxRect){c->corpo.x, c->painel.y + c->painel.h - 24 - h + i * 88,
                    c->corpo.w, 76};
+#endif
 }
 static inline void telefonecartao_botao_em(TelefoneCartao *c, GfxRect r, const char *rot,
                                           int foco, PonteiroFn focar, PonteiroFn ativar, int i, int b, float a, int corpo) {
