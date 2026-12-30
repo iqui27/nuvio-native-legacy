@@ -801,7 +801,12 @@ static void resolucaoTvViewportMudou(Uint32 agora, int mudouModo) {
 // reports, so a Mobile or resize window cannot decide the TV's saved verdict.
 static int telaHz(void) {
   SDL_DisplayMode modo;
-  return SDL_GetCurrentDisplayMode(0, &modo) == 0 ? modo.refresh_rate : 0;
+#ifdef NV_ANDROID
+  // O SDL so atualiza a taxa em surfaceChanged, e o ajuste de taxa do video nao muda o tamanho.
+  int hz = android_taxa_tela();
+  if (hz > 0) return hz;
+#endif
+  return SDL_GetCurrentDisplayMode(0, &modo) == 0 ? anim_hz_nominal(modo.refresh_rate) : 0;
 }
 // O painel que a escada de efeitos usa como meta. No modo celular so conta abaixo
 // de 60: a 50 Hz a meta de 60 nunca chega e o efeito reduzido nao voltava; acima

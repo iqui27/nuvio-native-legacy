@@ -36,8 +36,8 @@
 #else
 #define FESCUI_SEM_GL 0
 #include "qrtex.h"
-#include "focoprof.h"
 #endif
+#include "focoprof.h"
 
 // Ganchos fracos para testes isolados que nao linkam celular.c / qr.c / entrada_texto.c.
 __attribute__((weak)) int celular_disponivel(void) { return 0; }

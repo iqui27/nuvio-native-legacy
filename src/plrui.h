@@ -142,7 +142,7 @@ void plrui_sep(float x, float yc, float a);
 
 // Alfa do texto de APOIO (o que nao e branco cheio) sobre o vidro. Em HDR a interface toda baixa
 // por gfx_hdr_ui e o apoio de 66% caia de 5,0:1 para 3,6:1. Aqui ele sobe o que o HDR desceu, e le
-// igual ao SDR. O texto principal nao muda e em SDR nada muda. NUVIO_OPT_OFF=apoiohdr desliga.
+// perto do SDR; acima de uns 76% satura em 100%. O texto principal nao muda e em SDR nada muda. NUVIO_OPT_OFF=apoiohdr desliga.
 float plrui_apoio(float al);
 // Mancha escura e macia atras de uma linha de texto que cai direto no video, sem vidro. Some em
 // cena escura. DESLIGADA ate o dono escolher: so desenha com NUVIO_OPT_ON=sombratexto.

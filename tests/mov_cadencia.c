@@ -110,6 +110,12 @@ static void testePausa(void) {
   CHECK(x == xa && v == va, "a pausa virou salto: %.2f em vez de %.2f", x, xa);
   float resto = 0.004f;
   CHECK(anim_passo_tela(5.0f, 60, 0.05f, &resto) == 0.05f && resto == 0.0f, "passo de tela depois da pausa");
+  CHECK(anim_hz_nominal(23) == 24 && anim_hz_nominal(29) == 30 && anim_hz_nominal(59) == 60 && anim_hz_nominal(119) == 120 &&
+        anim_hz_nominal(50) == 50 && anim_hz_nominal(60) == 60 && anim_hz_nominal(0) == 0, "taxa nominal");
+  { float dt = anim_dt_quadro; unsigned id = anim_quadro_id;
+    anim_dt_quadro = 0; anim_quadro_id = 0; CHECK(anim_fracao_quadro(.35f) == 1.0f, "sem relogio vai ao alvo");
+    anim_quadro_id = 9; CHECK(anim_fracao_quadro(.35f) == 0.0f, "quadro de dt zero nao salta");
+    anim_dt_quadro = dt; anim_quadro_id = id; }
   // dt zero (o primeiro quadro da volta) nao mexe em nada, nem na velocidade.
   v = 900; x = mov_mola(&v, 100, 600, 0.0f, 22, 0.72f);
   CHECK(x == 100 && v == 900, "dt zero mexeu na mola");

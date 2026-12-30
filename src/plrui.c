@@ -1,5 +1,6 @@
 // Pecas do player no Glass UI — ver plrui.h.
 #include "plrui.h"
+#include "gpunivel.h"
 #include "ajustes.h"
 #include "esmaecer.h"
 #include "anim.h"
@@ -604,7 +605,12 @@ void plrui_respira_cor(float cx, float cy, float d, Uint32 agora, float a, unsig
 float plrui_apoio(float al) {
   static int ligado = -1;
   if (gfx_hdr_ui > 0.999f || gfx_hdr_ui < 0.01f) return al;
-  if (ligado < 0) { const char *e = getenv("NUVIO_OPT_OFF"); ligado = !(e && strstr(e, "apoiohdr")); }
+  if (ligado < 0) {
+    const char *e = getenv("NUVIO_OPT_OFF"); char l[256] = "";
+    FILE *f = nv_opt_arquivo();
+    if (f) { if (!fgets(l, sizeof l, f)) l[0] = 0; fclose(f); }
+    ligado = !((e && strstr(e, "apoiohdr")) || strstr(l, "apoiohdr"));
+  }
   // Um pouco alem de 1/fator: o video que passa pelo vidro nao baixa junto com a interface.
   return ligado ? fmaxf(al, fminf(1.0f, al / powf(gfx_hdr_ui, 1.2f))) : al;
 }

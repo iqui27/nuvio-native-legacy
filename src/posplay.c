@@ -1020,7 +1020,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
       float by = ilha.y + ilha.h - 48.0f - 60.0f;
       float botoesW = ilha.x + ilha.w - 16.0f - tx;
       float limite = (botoesW - 12.0f) * 0.5f;
-      float secundario = cardA * GFX_TOK_A(NV_C_GLASS_FG_66);
+      float secundario = cardA * plrui_apoio(GFX_TOK_A(NV_C_GLASS_FG_66));
       int emSala = juntos_no_player(), podeCtrl = !emSala || juntos_pode_controlar();
       const JsMotor *jm = emSala ? juntos_motor() : NULL;
       int temMembros = emSala && jm && jm->temSala && jm->sala.n > 0;

@@ -34,6 +34,11 @@ __attribute__((weak)) unsigned anim_quadro_id = 0;
 // periodo o passo e o multiplo, e a sobra vai para o proximo (o relogio nao deriva).
 // Longe dele (painel em outra taxa) vale a medida. `teto`: depois de um quadro
 // perdido a animacao continua de onde estava em vez de saltar.
+// A taxa nominal: o SDL do Android trunca 23,976 / 29,97 / 59,94 / 119,88 para 23 / 29 / 59 / 119.
+static inline int anim_hz_nominal(int hz) {
+  int c = hz + 1;
+  return c == 24 || c == 30 || c == 48 || c == 60 || c == 120 || c == 144 || c == 240 ? c : hz;
+}
 static inline float anim_passo_tela(float dt, int hz, float teto, float *resto) {
   // A 24 Hz o quadro tem 41,7 ms: o mesmo tremor passa de 50 e nao e pausa.
   if (hz > 0 && dt > 0.0f && dt <= fmaxf(teto, 1.35f / (float)hz)) {
@@ -55,8 +60,9 @@ static inline float anim_fracao60(float dt, float k) {
   return dt > 0.0f ? 1.0f - powf(1.0f - k / 60.0f, dt * 60.0f) : 0.0f;
 }
 // Para quem desenha sem receber `dt`: a fracao `c` que a 60 Hz andava por quadro.
+// Sem roteador vai direto ao alvo; o quadro de dt zero (volta do segundo plano) fica onde esta.
 static inline float anim_fracao_quadro(float c) {
-  return anim_dt_quadro > 0.0f ? anim_fracao60(anim_dt_quadro, c * 60.0f) : 1.0f;
+  return anim_dt_quadro > 0.0f ? anim_fracao60(anim_dt_quadro, c * 60.0f) : anim_quadro_id ? 0.0f : 1.0f;
 }
 static inline float anim_clamp(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);

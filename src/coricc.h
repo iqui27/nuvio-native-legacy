@@ -324,7 +324,8 @@ static int ciConverter(SDL_Surface *s, const CiFonte *a) {
   unsigned char *p;
   CorIcc *c;
   int fez = 0;
-  if (!s || !s->format || !(p = ciPerfil(a, &n))) return 0;
+  // PNG RGB com tRNS marca o fundo por cor-chave: trocar a cor tornaria opaco o que e transparente.
+  if (!s || !s->format || (!s->format->palette && SDL_HasColorKey(s)) || !(p = ciPerfil(a, &n))) return 0;
   if ((c = malloc(sizeof *c)) != NULL && ciMontar(p, n, c)) fez = ciAplicar(c, s);
   free(c); free(p);
   return fez;

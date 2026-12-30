@@ -72,6 +72,10 @@ static void ler(int depoisDele) {
 
 // `rota` = o programa que a fusao tem de usar; `via` = o que o fundo sozinho usaria.
 static int parHome(GLuint arte, int via, int rota, int fase, float fade) {
+#ifndef FUSAO_BASE
+  // Com o antigo pronto o novo so nasce no aquecimento: aqui ele ja passou.
+  if (rota != LUZ_ORIGINAL && progs[GFX_LUZ_DIN].prog) { luzDinMontarAnalitica(); progAtual = -1; }
+#endif
   double telas[2];
   for (int fundido = 0; fundido <= 1; ++fundido) {
     comecar(fase);
@@ -189,6 +193,13 @@ static void recuos(GLuint arte, GLuint alvo) {
   assert(!progsVar[PV_FUNDO].prog);
   gfx_aquecer();
   assert(progs[GFX_LUZ_DIN].prog && !progsVar[PV_FUNDO].prog);
+  // Antigo pronto e novo ausente: a entrada usa o antigo, sem link no quadro.
+  { Programa novo = luzDinAnalitica; memset(&luzDinAnalitica, 0, sizeof luzDinAnalitica);
+    gfx_var_desligadas = 1u << PV_FUNDO;
+    assert(luzDinEscolher() == LUZ_ORIGINAL && !luzDinAnalitica.prog);
+    luzDinAnalitica = novo;
+    assert(luzDinEscolher() != LUZ_ORIGINAL);
+    gfx_var_desligadas = 0; }
 }
 static void depoisDaMatriz(GLuint arte) {
   // Tabela disponivel sem PV_FUNDO. A consulta nao cria nem troca a textura.

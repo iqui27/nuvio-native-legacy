@@ -4621,7 +4621,8 @@ static int luzDinEscolher(void) {
   gfx_opacidade_grupo = 1.0f;   // como dinPintar
   via = varEscolher(GFX_FUNDO_DIN, tela, 0, dinPend[3], 0, 0, dinPend, 1, NULL);
   gfx_opacidade_grupo = g;
-  if (via == PV_FUNDO || !luzDinMontarAnalitica()) return LUZ_ORIGINAL;
+  // Com o antigo pronto, o novo espera a tela parada (gfx_aquecer): nada de link na entrada do destaque.
+  if (via == PV_FUNDO || (!luzDinAnalitica.prog && progs[GFX_LUZ_DIN].prog) || !luzDinMontarAnalitica()) return LUZ_ORIGINAL;
   return via == PV_FUNDO_TAB ? LUZ_TABELA : LUZ_GERAL;
 }
 
@@ -7583,10 +7584,11 @@ static const char *VID_FS =
   "  gl_FragColor = c * 0.25;\n"
   "}\n";
 
+static int vidGrabFalhou;   // sem memoria: nao tenta de novo a cada quadro
 static void vidLiberar(void) {
   GLuint t[5] = { vidGrab, vidH2, vidQa, vidQb, vidRuido }, f[3] = { vidH2Fbo, vidQaFbo, vidQbFbo };
   glDeleteTextures(5, t); glDeleteFramebuffers(3, f);
-  vidGrab = vidH2 = vidQa = vidQb = vidRuido = vidH2Fbo = vidQaFbo = vidQbFbo = 0;
+  vidGrab = vidH2 = vidQa = vidQb = vidRuido = vidH2Fbo = vidQaFbo = vidQbFbo = 0; vidGrabFalhou = 0;
   if (vidProg) glDeleteProgram(vidProg);
   vidProg = 0; vidW = vidH = 0;
   glDeleteTextures(VID_NSLOTS, vidSlot); glDeleteFramebuffers(VID_NSLOTS, vidSlotFbo);
@@ -7670,11 +7672,12 @@ static int vidPreguica(void) {
 // Liga (criando) a copia da tela na unidade ativa. 0 = sem memoria: chapado.
 static int vidGrabLigar(void) {
   if (vidGrab) { glBindTexture(GL_TEXTURE_2D, vidGrab); return 1; }
+  if (vidGrabFalhou) return 0;
   while (glGetError() != GL_NO_ERROR) { }
   vidGrab = vidTex(telaW, telaH, GL_RGB);
   gfx_tex_esquecer(0);
   if (vidGrab && glGetError() != GL_OUT_OF_MEMORY) return 1;
-  glDeleteTextures(1, &vidGrab); vidGrab = 0;
+  glDeleteTextures(1, &vidGrab); vidGrab = 0; vidGrabFalhou = 1;
   return 0;
 }
 static int vidH2Preparar(void) {
@@ -10191,6 +10194,10 @@ void gfx_aquecer(void) {
   static unsigned i, ger;
   if (ger != gfxCtxGen) { ger = gfxCtxGen; i = 0; }
   // Com PV_FUNDO pronto a fusao volta ao GFX_LUZ_DIN: ele nasce antes, com a tela parada.
+  // A copia da tela nasce com a tela parada: a fusao do fundo da Home e o primeiro modal a leem.
+  if (vidQa && !vidGrab && !vidGrabFalhou && vidW == telaW && vidH == telaH) {
+    glActiveTexture(GL_TEXTURE0); vidGrabLigar(); gfx_tex_esquecer(0); return;
+  }
   if (luzDinAnalitica.prog && !progs[GFX_LUZ_DIN].prog && !luzDinFalhou) {
     luzDinFalhou = !progMontar(GFX_LUZ_DIN);
     progAtual = -1;
@@ -10799,8 +10806,15 @@ static int heroLuzCom(GfxRect r, GLuint tex, float asp, float sai, GLuint veu);
 int gfx_hero_veu_din(GfxRect r, GLuint tex, float asp) {
   return veuDinAtual >= 0 && heroLuzCom(r, tex, asp, 0.0f, veuDinAlvo[veuDinAtual].tex);
 }
+static int heroLuzPronto(void) {
+  static int falhou;
+  if (progs[GFX_HERO_LUZ].prog) return 1;
+  if (falhou || !progMontar(GFX_HERO_LUZ)) { falhou = 1; return 0; }
+  progAtual = -1;
+  return 1;
+}
 int gfx_veu_din_desenhar(GfxRect r, float a) {
-  if (veuDinAtual < 0 || (!progs[GFX_HERO_LUZ].prog && !progMontar(GFX_HERO_LUZ))) return 0;
+  if (veuDinAtual < 0 || !heroLuzPronto()) return 0;
   camTexB = veuDinAlvo[veuDinAtual].tex; camAspB = 0.0f; camAlfaB = 1.0f;
   gfx_tex_aspect_atual = 0.0f;
   gfx_rect(r, camTexB, GFX_HERO_LUZ, 0, 1.0f, 0, 0.0f, 1, 1, 1, a);
@@ -10810,12 +10824,7 @@ int gfx_hero_luz(GfxRect r, GLuint tex, float asp, float sai) {
   return veuAtual >= 0 && heroLuzCom(r, tex, asp, sai, veuAlvo[veuAtual].tex);
 }
 static int heroLuzCom(GfxRect r, GLuint tex, float asp, float sai, GLuint veu) {
-  static int falhou;
-  if (!tex || !veu || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn) return 0;
-  if (!progs[GFX_HERO_LUZ].prog) {
-    if (falhou || !progMontar(GFX_HERO_LUZ)) { falhou = 1; return 0; }
-    progAtual = -1;
-  }
+  if (!tex || !veu || gfx_opacidade_grupo < 0.999f || snapAtivo || miniAtiva || giroOn || !heroLuzPronto()) return 0;
   if (sai <= 0.0f && !recorteAtivo && r.x <= 0.0f && r.y <= 0.0f && r.x + r.w >= NV_TELA_W && r.y + r.h >= NV_TELA_H) {
     dinPendente = dinAdiado = 0; ambPendente = 0; ambIntacta = 0;   // cobre a tela, opaco
   }
