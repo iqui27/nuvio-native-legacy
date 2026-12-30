@@ -193,3 +193,20 @@ Pagar a espera de um GET adicional parece desperdício. A [prova de janelas pequ
 - **Na abertura pelo Media3**, nenhuma das duas regras entrou. Nas [seis sessões com o extrator](../../tools/play-lab/promocao-android/matroska/bloco/janelas/mkv.csv), todos os 18 pedidos informavam comprimento desconhecido. Os índices de 952 e 961 bytes já cabiam em um GET. A chave de cache também desativa essas duas propostas.
 
 Manter o leitor atual. Só retomar o ensaio do intervalo interno se houver registros de uso real dessa chamada, com a mesma possibilidade de reutilizar os bytes antes do consumo. O tamanho lógico do índice, isolado do pedido do player, não justifica modificar a leitura.
+
+## Blocos de 4 MiB entregues em partes
+
+O [ensaio com o extrator Media3](../../tools/play-lab/promocao-android/matroska/bloco/partes/README.md) mantém o tamanho dos pedidos e o limite de quatro vagas. A versão em teste deixa o extrator usar a parte já escrita de cada bloco de 4 MiB enquanto a rede preenche o restante. O vetor é o mesmo. Os dados posteriores exigem mesma URL, ETag forte, posição e total. A participação da variante foi deliberadamente restrita. O código só está na bancada.
+
+Comparamos 64 sessões em oito combinações de rede e arquivo. Em cada par, a primeira amostra de vídeo e os marcos posteriores chegaram com os mesmos bytes, sequência e tempos de apresentação. De 1 a 16 s, o marco exige cobertura de áudio e vídeo. Cada número abaixo é a mediana do tempo economizado dentro do par. Os cenários tiveram pesos iguais dentro de cada perfil.
+
+| Perfil | Pares | Primeira amostra de vídeo | Cobertura de 1,5 s | 2,5 s | 5 s | 16 s |
+|---|---:|---:|---:|---:|---:|---:|
+| 11,38 Mb/s | 24 | 3 ms | 1.855 ms | 974 ms | 9 ms | 37 ms |
+| 49,19 Mb/s | 8 | 2 ms | 3 ms | 313 ms | 16 ms | 390 ms |
+
+Nos 32 pares o marco de 2,5 s veio antes. O maior contraste apareceu quando esse marco ficou no meio do primeiro bloco do arquivo de 11,38 Mb/s. Com 2 MiB/s compartilhados e atraso de 25 ms, o controle chegou à reserva em 8,182 s e a variante em 5,187 s. Aos 5 s de mídia, os tempos de espera já eram 8,209 e 8,212 s. Chegar antes à reserva não aumentou a capacidade do link.
+
+O risco aparece ao avançar o relógio com o que de fato chegou. Na taxa maior e com teto individual, começar junto com os 2,5 s deixaria a variante sem 243 a 428 ms para atravessar os primeiros 16 s sem uma pausa. Em quatro pares houve um GET especulativo adicional. Os [60 controles de falha e cancelamento](../../tools/play-lab/promocao-android/matroska/bloco/partes/defesas.csv) e os [12 controles do extrator](../../tools/play-lab/promocao-android/matroska/bloco/partes/controles.csv) não substituem medir a imagem, o custo de CPU e a retomada depois de um prefixo truncado no dispositivo.
+
+O contrato [DataReader do Media3](https://developer.android.com/reference/androidx/media3/common/DataReader) permite leituras curtas. O requisito de identidade usa como referência a [combinação de respostas parciais do HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.7.3). Monitorar também a frequência de origens aptas antes de investir nessa via. Não reduzir o limiar para 1,5 s com base nesse teste.

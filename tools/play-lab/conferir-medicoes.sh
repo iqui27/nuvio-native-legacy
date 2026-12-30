@@ -53,7 +53,15 @@ conferir "$mkv/salto/disponivel/analise_criterio.py" "$mkv/salto/disponivel/disp
 conferir "$mkv/salto/drenagem/analise_drenagem.py" "$mkv/salto/drenagem/drenagem.csv"
 conferir "$mkv/salto/drenagem/cancelar.py" "$mkv/salto/drenagem/cancelamento.csv"
 pasta=$(mktemp -d)
-trap 'rm -f "$pasta/bloco.csv" "$pasta/pares.csv" "$pasta/prioridade.csv" "$pasta/resumo.csv" && rmdir "$pasta"' EXIT
+limpar_medicoes_play() {
+    rm -f "$pasta/bloco.csv" "$pasta/pares.csv" "$pasta/prioridade.csv" "$pasta/resumo.csv"
+    if [[ -d "$pasta/partes" ]]; then
+        rm -f "$pasta/partes/"{sessoes,pares,resumo,efeitos}.csv
+        rmdir "$pasta/partes"
+    fi
+    rmdir "$pasta"
+}
+trap limpar_medicoes_play EXIT
 conferir "$mkv/salto/drenagem/pares.py" "$mkv/salto/drenagem/drenagem.csv" "$pasta/pares.csv"
 cmp "$mkv/salto/drenagem/pares.csv" "$pasta/pares.csv"
 conferir "$mkv/bloco/analise.py" "$mkv/bloco/bloco.csv" "$pasta/bloco.csv"
@@ -67,4 +75,8 @@ conferir "$prioridade/cruzar.py" "$prioridade/prioridade.csv" "$prioridade/unica
 cmp "$prioridade/resumo.csv" "$pasta/resumo.csv"
 conferir "$mkv/bloco/tamanhos/conferir_series.py" "$mkv/bloco/tamanhos" "$prioridade"
 conferir "$mkv/bloco/janelas/conferir_series.py" "$mkv/bloco/janelas" "$mkv/bloco/tamanhos"
+conferir "$mkv/bloco/partes/resumo.py" --referencia "$mkv/bloco/tamanhos" --saida "$pasta/partes"
+for tabela in sessoes pares resumo efeitos; do
+    cmp "$mkv/bloco/partes/tabelas/$tabela.csv" "$pasta/partes/$tabela.csv"
+done
 printf 'Conferência dos dados do Play concluída.\n'

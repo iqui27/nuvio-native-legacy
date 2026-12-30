@@ -492,6 +492,8 @@ Com [blocos de 2 MiB em vez de 4 MiB](play-android-imagem-21.md#blocos-de-leitur
 
 A [leitura de janelas pequenas](play-android-imagem-21.md#quando-é-melhor-concluir-o-pedido-original) evitou um GET em 48 de 48 pares artificiais no interior do arquivo. Ao abrir os MKVs pelo Media3, os 18 pedidos tinham comprimento desconhecido. Nenhuma das propostas entrou nas seis aberturas do extrator. A modalidade de fim de arquivo também atrasou a conclusão em 37 de 64 pares elegíveis.
 
+O [protótipo de entrega em partes](play-android-imagem-21.md#blocos-de-4-mib-entregues-em-partes) manteve blocos de 4 MiB e as mesmas quatro vagas. Entregar o prefixo já recebido adiantou a cobertura de 2,5 s em todos os 32 pares. A mediana do ganho foi de 974 ms no perfil regular e de 313 ms no de alta taxa. A primeira amostra de vídeo teve diferença mediana de apenas 3 ms no conjunto. A taxa alta ainda apresentou risco de interrupção com teto individual. A mudança ficou na JVM do laboratório.
+
 O consumo até a amostra realmente usada e o custo mais adiante são critérios da mesma decisão. Um contador melhor aos oito bytes não autoriza liberar mais conexões ou reduzir a proteção contra interrupções.
 
 ### Distribuição de arquivos sob controle da equipe
