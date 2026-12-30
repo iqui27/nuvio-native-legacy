@@ -86,6 +86,10 @@ class NuvioActivity : SDLActivity() {
         options.inScaled = false
         options.inPremultiplied = false
         options.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        // Arte com perfil (Adobe RGB, P3) sai em sRGB; antes da 26 quem converte e jpegrapido.c.
+        if (Build.VERSION.SDK_INT >= 26)
+            options.inPreferredColorSpace =
+                android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
         return try {
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         } catch (_: OutOfMemoryError) { null }

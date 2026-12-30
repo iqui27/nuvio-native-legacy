@@ -3291,6 +3291,7 @@ static SDL_Surface *decodeArteMem(const unsigned char *b, size_t n, int limite,
       s = rw ? IMG_Load_RW(rw, 1) : NULL;
       if (s) { *ow = s->w; *oh = s->h; }
     }
+    arte_srgb_mem(s, b, n);
     if (!s) s = gifFotoMem(b, n, limite, ow, oh);
   }
 #endif
@@ -3307,6 +3308,7 @@ static SDL_Surface *decodeArteArquivo(const char *caminho, int limite,
       if (s) { *ow = s->w; *oh = s->h; }
     }
 #ifndef __EMSCRIPTEN__
+    arte_srgb_arquivo(s, caminho);
     if (!s) s = gifFotoArquivo(caminho, limite, ow, oh);
 #endif
   }

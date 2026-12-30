@@ -36,4 +36,10 @@ SDL_Surface *jpeg_rapido_carregar(const char *caminho, int largMax,
 #include <stddef.h>
 SDL_Surface *jpeg_rapido_carregar_mem(const unsigned char *dados, size_t n, int largMax,
                                       int *larguraOriginal, int *alturaOriginal);
+
+// Leva `s` a sRGB quando o arquivo de onde ela saiu traz um perfil ICC (ver
+// coricc.h). 1 = converteu. jpeg_rapido_* ja devolve em sRGB: chamar so para o
+// que veio de outro leitor (libwebp, SDL_image), e UMA vez.
+int arte_srgb_mem(SDL_Surface *s, const unsigned char *dados, size_t n);
+int arte_srgb_arquivo(SDL_Surface *s, const char *caminho);
 #endif

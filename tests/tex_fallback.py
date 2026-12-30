@@ -64,6 +64,8 @@ static SDL_Surface *loadFile(const char *path) { loads++; return IMG_Load(path);
 #define webp_carregar_larg(p,l,w,h) NULL
 #define gifFotoMem(b,n,l,w,h) NULL
 #define gifFotoArquivo(p,l,w,h) NULL
+#define arte_srgb_mem(s,b,n) ((void)(s))
+#define arte_srgb_arquivo(s,p) ((void)(s))
 '''
 harness += dispatch + r'''
 int main(int argc, char **argv) {
