@@ -435,3 +435,7 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 - **Validação física pausada**: TCL estável no adb (servidor em primeiro plano mantido pelo time Claude — NUNCA `adb kill-server` nem subir outro servidor; se cair, avisar em vez de consertar). TCL reservada temporariamente para a sessão SDL2 de fidelidade; T3 retoma #1605/#1569 quando anunciarem "TCL livre". A/B da [#1540](https://github.com/iqui27/nuvio-native-legacy/pull/1540) enfileirado na C9 (thread LG `mcp:897ed00d-ddee-42d5-b325-6597469c4bd7`) — C9 estava em Nuvio `96de3b63` fechado e deve ser restaurada assim ao final.
 - Issues: **24 abertas** (#1287 fechada — implementada pela #1598 validada na TCL). #342 e #1624 entraram na fila com aprovação de Bob; #1393 permanece aberta (parcialmente coberta pela #1600).
 - Backend de produção continua bloqueado sem credencial Cloudflare; nenhuma escrita em D1/Workers. Artefatos de release: kit preparado na #1634, nada publicado até ordem explícita de Bob.
+
+### Cache direto USB (#764) — 30/12/2026
+
+- `devin/1798655005-764-cache-prefixo`, código `0e8cbeaa6` sobre `0265724f4`. Módulo POSIX experimental fora do player. Só libera intervalos inteiros dentro do prefixo publicado pelo produtor. Passaram no Linux com ASan/UBSan `dc_prefixo`, `d1_764_dirigido` e `d1_direct_cache_usb`. Pendentes contrato de seek/fallback, proxy HTTP e primeira reprodução com USB em Samsung Tizen 10.
