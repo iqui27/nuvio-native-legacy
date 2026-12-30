@@ -1,5 +1,6 @@
 // Worker, consumidor de app.c e sondas de streams.c reais; sem rede nem telas.
 #define SDL_MAIN_HANDLED
+#define SDL_GetTicks relogioApp
 #define stream_primeira_boa teste_stream_primeira_boa
 #define stream_canal_primeira_viva teste_stream_canal_primeira_viva
 #define stream_folha_abrir teste_stream_folha_abrir
@@ -28,6 +29,28 @@
 int player_fonte_falhou(void) { return 0; }
 float player_posicao_seg(void) { return 0; }
 void player_registrar_erro_farol_silencioso(void) { foraDoCenario(__func__); }
+static int timeouts;
+void vtregenvio_falha(int motivo, int abriu, int erroDecoder, int trocou) {
+  assert(motivo == 2 && !abriu);
+  timeouts++;
+}
+int video_reconectando(void) { return 0; }
+int player_fonte_fora_cache(void) { return 0; }
+unsigned video_bufferando_ms(void) { return 0; }
+const char *video_erro_texto(void) { return ""; }
+const char *video_url_atual(void) { return stream_item(0)->url; }
+void video_parar(void) { foraDoCenario(__func__); }
+int tbabrir_servico(const Stream *s) { return -1; }
+int tbabrir_recuperar(const Stream *s, const char *url) { foraDoCenario(__func__); }
+void tbabrir_chave(char *out, unsigned n, const char *url, const char *hash, const char *arquivo, uint64_t bytes) {
+  foraDoCenario(__func__);
+}
+long memlog_livre_mb(void) { return 1024; }
+int memlog_pode_reabrir(long (*livre)(void), void (*aliviar)(void)) { foraDoCenario(__func__); }
+void tex_aliviar(void) {}
+void txt_aliviar(void) {}
+void assrender_aliviar(void) {}
+void memlog_devolver(void) {}
 int video_falhou(void) { return 0; }
 int video_pronto(void) { return 0; }
 int player_carregando(void) { return 1; }
@@ -260,33 +283,47 @@ static void concluirWorker(void) {
   processarFonteJob();
 }
 
+static Uint32 agora = 1000;
+Uint32 relogioApp(void) { return agora; }
+
 static void trocaCurta(const char *caso) {
   int inferior = !strcmp(caso, "inferior"), substituir = !strcmp(caso, "substituida");
+  int normal = !strcmp(caso, "normal");
   int aceitar = !inferior && !substituir;
-  assert(!aceitar || !strcmp(caso, "equivalente"));
-  // A primeira alternativa é equivalente, mas a sonda falha. A segunda responde.
+  assert(!aceitar || normal || !strcmp(caso, "equivalente"));
+  // A primeira sonda falha. No controle de prazo normal ambas são inferiores.
   prepararOrcamento(1);
   Stream *lista = calloc(4, sizeof *lista);
   assert(lista);
   for (int i = 0; i < 4; i++) {
     lista[i] = *stream_item(i);
-    lista[i].altura = inferior && i == 2 ? 720 : 1080;
+    lista[i].altura = ((inferior && i == 2) || (normal && (i == 1 || i == 2))) ? 720 : 1080;
   }
   stream_definir_lista(lista, 4);
   stream_definir_atual(0);
   fonteVODAutomatica = fonteVODTentativas = 1;
-  assert(!aberturaVencida(15000) && aberturaVencida(15001));
-  assert(totalSondas() == 0);
-  fonteCurtaOrigem = 0;
-  fonteCurtaLista = stream_lista_geracao();
-  stream_vod_falhou(0);
-  assert(pedirProximaFonteVOD(0, 2) && trocaCurtaPendente() && fioFonteVivo);
+  fonteVODDesde = agora;
+  agora += 15000;
+  tentarProximaFonteVOD();
+  assert(!timeouts && !fioFonteVivo && !trocaCurtaPendente() && totalSondas() == 0);
+  if (normal) {
+    const Uint32 limites[] = {15001, 30000};
+    for (int i = 0; i < 2; i++) {
+      agora = fonteVODDesde + limites[i];
+      tentarProximaFonteVOD();
+      assert(!timeouts && !fioFonteVivo && !entregas && !folhaAberta);
+      assert(stream_atual() == 0 && totalSondas() == 0);
+    }
+  }
+  agora++;
+  tentarProximaFonteVOD();
+  assert(timeouts == 1 && trocaCurtaPendente() == !normal && fioFonteVivo);
   concluirWorker();
   assert(!fioFonteVivo && fonteJob.resultado == 2 && fonteJob.conferidas == 2);
   assert(totalSondas() == 2 && !entregas && stream_atual() == 0);
   assert(stream_item(1)->conferencia == FA_RUIM && stream_item(2)->conferencia == FA_OK);
   if (inferior) assert(!aguardandoFonte && fonteEscolhida == -1 && folhaAberta == 1);
-  else assert(aguardandoFonte == 2 && fonteEscolhida == 2 && trocaCurtaPendente());
+  else assert(aguardandoFonte == 2 && fonteEscolhida == 2 && trocaCurtaPendente() == !normal);
   if (substituir) {
     // Mesma origem, qualidade e índices. Só a geração deixou de valer.
     stream_definir_lista(lista, 4);
@@ -301,7 +338,7 @@ static void trocaCurta(const char *caso) {
   assert(fonteVODTentativas == (aceitar ? 3 : 0) && totalSondas() == 2);
   assert(stream_automatico_disponivel(3));
   stream_definir_lista(NULL, 0);
-  printf("fontesmortas: PASS (troca curta, %s)\n", caso);
+  printf("fontesmortas: PASS (prazo de abertura, %s)\n", caso);
 }
 
 int main(int argc, char **argv) {

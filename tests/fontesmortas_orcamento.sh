@@ -35,9 +35,10 @@ cc "${flags[@]}" -DFONTESMORTAS_ORCAMENTO \
   -c tests/fontesmortas.c -o "$dir/streams.o"
 cc "${flags[@]}" tests/fontesmortas_orcamento.c "$dir/streams.o" src/fontesmortas.c src/fonteantecipa.c \
   src/fontefalha.c src/fontefiltro.c src/fontenota.c src/linguas.c src/naovideo.c \
-  src/farolconserto.c src/farolanel.c src/faroltexto.c src/inicio.c "${linker[@]}" -o "$dir/teste"
+  src/farolconserto.c src/farolanel.c src/faroltexto.c src/inicio.c src/fontesonda.c "${linker[@]}" -o "$dir/teste"
 "$dir/teste"
 "$dir/teste" sucesso
 "$dir/teste" equivalente
 "$dir/teste" inferior
 "$dir/teste" substituida
+"$dir/teste" normal
