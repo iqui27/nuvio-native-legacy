@@ -1,0 +1,17 @@
+DONE video_acb_lg 0
+PONTE n=10 erros=0
+DONE passagem_ponte_lg 0
+VERIF n=5 erros=0
+DONE passagem_verificador_lg 0
+DONE farol_produtores_lg 0
+play_pedido: título, episódio, ciclo, sessão, perfil, relógio e intenção OK
+DONE play_pedido 0
+detail-retomar: ok
+DONE webos-detail-retomar 0
+play_pedido: título, episódio, ciclo, sessão, perfil, relógio e intenção OK
+DONE webos-play_pedido 0
+farol_dica (nucleo): ok
+farol_dica (home): ok
+farol_dica (app): ok
+farol_dica (toctou): ok
+DONE farol_dica 0
