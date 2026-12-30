@@ -23,6 +23,12 @@ int main(void) {
   // Sem ajustes.txt, "Usar os addons do perfil principal" nasce DESLIGADO
   // (dono, 09/10: cada perfil com os seus addons por padrao).
   assert(ajustes_addons_do_principal() == 0);
+  assert(escopoDe(AJ_TMDB_POSTER) == ESC_PERFIL_LOCAL);
+  assert(!ajHerdaChaveLocal(AJ_TMDB_POSTER));
+  assert(!ajustePortavel(AJ_TMDB_POSTER) && ajusteAparelho(AJ_TMDB_POSTER));
+  assert(!ajustes_tmdb_poster() && ajustes_tmdb_arte());
+  ajustes_aplicar_blob("{\"tmdbPosterLocal\":0}");
+  assert(!ajustes_tmdb_poster());
 
   // Sincronia automática: persiste nesta TV, sem importar/exportar pela conta.
   assert(ajustes_legenda_sync_auto());
@@ -45,7 +51,16 @@ int main(void) {
   valor[AJ_RESOLUCAO] = RES_4K;
   valor[AJ_ADDONS_PRINCIPAL] = 0;
   ajustes_definir_ocultar_filmes_vistos(1);
+  mudarValor(AJ_TMDB_POSTER, 1);
+  assert(ajustes_tmdb_poster());
+  valor[AJ_TMDB_ARTE] = 1;
+  assert(!ajustes_tmdb_poster() && inativa(AJ_TMDB_POSTER));
+  valor[AJ_TMDB_ARTE] = 0;
+  valor[AJ_TMDB_LIGADO] = 1;
+  assert(!ajustes_tmdb_poster());
+  valor[AJ_TMDB_LIGADO] = 0;
   ajustes_perfil_guardar(1);
+  mudarValor(AJ_TMDB_POSTER, 1);
 
   // O perfil 2 mexe nas duas coisas.
   valor[AJ_CW_FONTE] = AJ_CWF_CONTA;
@@ -65,6 +80,7 @@ int main(void) {
   assert(valor[AJ_ADDONS_PRINCIPAL] == 1);   // ajuste desta TV, nao do perfil
   assert(valor[AJ_CW_FONTE] == AJ_CWF_SIMKL && valor[AJ_SALVOS_DEST] == AJ_SALVOS_SIMKL);
   assert(!ajustes_hist_conta() && !ajustes_social());
+  assert(ajustes_tmdb_poster());
   assert(ajustes_ocultar_filmes_vistos());
 
   // E o 2 de novo.
@@ -72,6 +88,7 @@ int main(void) {
   assert(valor[AJ_HERO] == 0);
   assert(valor[AJ_CW_FONTE] == AJ_CWF_CONTA && valor[AJ_SALVOS_DEST] == AJ_SALVOS_LOCAL);
   assert(ajustes_hist_conta() && ajustes_social());
+  assert(!ajustes_tmdb_poster());
   assert(!ajustes_ocultar_filmes_vistos());
 
   // Session reset clears the outgoing preference; reload restores its owner.
@@ -86,23 +103,31 @@ int main(void) {
   assert(ajustes_ocultar_filmes_vistos());
   { char *localBlob = NULL;
     ajustes_mesclar_blob("{}", &localBlob);
+    assert(localBlob && strstr(localBlob, "c_tmdbPosterLocal"));
+    mudarValor(AJ_TMDB_POSTER, 1);
+    ajustes_aplicar_blob("{\"c_settings_v1\":{\"values\":{\"c_tmdbPosterLocal\":0}}}");
+    assert(!ajustes_tmdb_poster());
+    ajustes_aplicar_blob(localBlob);
+    assert(ajustes_tmdb_poster());
     assert(localBlob && strstr(localBlob, "c_hideWatchedMoviesLocal"));
     free(localBlob); }
 
-  // Perfil nunca usado aqui: nada muda.
+  // O opt-in nao acompanha a troca para um perfil sem copia.
   valor[AJ_HERO] = 1;
   assert(ajustes_perfil_restaurar(3) == 0);
-  assert(valor[AJ_HERO] == 1);
+  assert(valor[AJ_HERO] == 1 && !ajustes_tmdb_poster());
 
   // #461: copia gravada ANTES da chave menuTopoLocal. O perfil 1 ligou o topo;
   // trocar para o 2 (arquivo antigo) tem de voltar ao padrao 0, e nao herdar o 1.
   valor[AJ_MENU_TOPO] = 1;
+  mudarValor(AJ_TMDB_POSTER, 1);
+  assert(ajustes_tmdb_poster());
   { char *t = dados_ler("ajustes-p2.txt"), *l; FILE *f;
     char nome[600], buf[AJ_N * 56]; size_t u = 0;
     assert(t);
     for (l = t; *l; ) {
       char *fim = strchr(l, '\n'); size_t n = fim ? (size_t)(fim - l + 1) : strlen(l);
-      if (strncmp(l, "menuTopoLocal ", 14)) { memcpy(buf + u, l, n); u += n; }
+      if (strncmp(l, "menuTopoLocal ", 14) && strncmp(l, "tmdbPosterLocal ", 16)) { memcpy(buf + u, l, n); u += n; }
       if (!fim) break; l = fim + 1;
     }
     buf[u] = 0; free(t);
@@ -110,7 +135,7 @@ int main(void) {
     f = fopen(nome, "w"); assert(f); fputs(buf, f); fclose(f); }
   assert(ajustes_perfil_restaurar(2) == 1);
   assert(valor[AJ_MENU_TOPO] == 0);
-  assert(ajustes_menu_topo() == 0);
+  assert(ajustes_menu_topo() == 0 && !ajustes_tmdb_poster());
 
   // A copia nao carrega linha de aparelho nem chave local com "-".
   { char *t = dados_ler("ajustes-p1.txt");

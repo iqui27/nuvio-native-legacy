@@ -191,5 +191,5 @@ flags=(-std=c11 -O1 -g -Isrc -I"$dir/include" -DNV_SDLCOMPAT_H \
   -ffunction-sections -fdata-sections -D_GNU_SOURCE -Wall -Wextra -Wno-unused-parameter -Wno-unused-function -Wno-unused-variable -Wno-format-truncation)
 if [ "${SANITIZE:-0}" = 1 ]; then flags+=(-fsanitize=address,undefined -fno-omit-frame-pointer); fi
 if [ "$(uname -s)" = Darwin ]; then flags+=(-Wl,-dead_strip); else flags+=(-Wl,--gc-sections); fi
-cc "${flags[@]}" tests/tex_ticks_wrap.c "$dir/stubs.c" -lm -lpthread -o "$dir/teste"
+cc "${flags[@]}" tests/tex_ticks_wrap.c src/posterprov.c src/redeurl.c "$dir/stubs.c" -lm -lpthread -o "$dir/teste"
 "$dir/teste"
