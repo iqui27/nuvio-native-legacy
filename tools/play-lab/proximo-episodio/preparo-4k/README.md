@@ -77,3 +77,36 @@ c8df87678a3a9b17f93fa9ff266f6002512533e500f266f7ba2f89579182656a  fontepref.o
 002637cfa79955c7de08d8d825e987466a789e1cbe99c4b07f53c496a0e8fee5  tests/play_next_preparo_4k.c
 686ec64f3ea942865745a15ac97fed7c2b7051e572153c7870812b99d418ae59  tests/play_next_preparo_4k.sh
 ```
+
+## Cartão de erro e preparo em 22b150cc8
+
+Na revisão `22b150cc81fcf1b2589c7dca34e097c7be356fda`, os **648 casos** passaram novamente com ASan e UBSan na IBM, com as mesmas contagens. Os testes de preparo cobrem a escolha da fonte. A confirmação de que o botão aparece e funciona na TV exige executar o aplicativo.
+
+No mesmo SDK, `app.o`, `player.o`, `streams.o` e `fontepref.o` passaram pela ligação parcial em ARMv7 EABI5. O [player](../../../../src/player.c) tem uma referência fraca a `stream_farol_tem_proxima` com seis relocações `R_ARM_CALL`. O [módulo de fontes](../../../../src/streams.c) fornece a definição global. No objeto combinado as seis chamadas apontam para essa definição e o símbolo saiu da lista de indefinidos. A contagem é de referências no código compilado, sem indicar quantas vezes o botão consulta essa função durante o uso.
+
+Para repetir, no comando do SDK acima use `for u in app player streams fontepref`. Confira `streams.h` nos quatro arquivos de dependências, `fontepref.h` em todos exceto `player.d` e `player.h` em todos exceto `fontepref.d`. Substitua a ligação parcial anterior por esta sequência dentro do mesmo contêiner.
+
+```sh
+arm-webos-linux-gnueabi-ld -r /tmp/app.o /tmp/player.o /tmp/streams.o /tmp/fontepref.o -o /tmp/combined.o
+for u in player streams combined; do
+  arm-webos-linux-gnueabi-readelf -Ws "/tmp/$u.o" | grep -w stream_farol_tem_proxima
+done
+for u in player combined; do
+  arm-webos-linux-gnueabi-readelf -Wr "/tmp/$u.o" | grep -w stream_farol_tem_proxima | grep -c R_ARM_CALL
+done
+if arm-webos-linux-gnueabi-nm -u /tmp/combined.o | grep -w stream_farol_tem_proxima; then exit 1; fi
+```
+
+**Aviso de compilação.** O SDK alertou que [mtvCapitulo](../../../../src/player_momentos_tv.inc#L106) pode devolver o endereço de um nome contido em uma variável local. Esse trecho da tela de capítulos já existia na revisão anterior e não foi alterado nesta verificação.
+
+Os testes, `app.o` e `fontepref.o` mantiveram os hashes anteriores. Os SHA-256 das entradas alteradas, do cabeçalho adicional e dos demais objetos foram os seguintes.
+
+```text
+f228a5fabff6b3decd15aef0afa53ef380c39275f6dcd404d477113845207594  src/streams.c
+ba4f94f0f2fb69522c30548ddbde99da079b6a3ddf07237ca9fd407050c29c6b  src/streams.h
+852404cd4fe721f1eeedf5a4e0a407e68826565ac13a42266ee8b4908556612c  src/player.c
+be11256e52a4e6e8cf04aad5d18e11592e4223792ef72608213aa7f06834deba  src/player.h
+3a32923bcd68b26cbe4b2f8b989e1724627ab5e84093b21ac13b7273e760e7e1  player.o
+6ea037b1852f91b5baa62d7c034a374ebc174b03aedd49a38f105ecfcb60c978  streams.o
+27e02f075047139337c84879c76f03d4186362bf24059830845c02d008cac1f4  combined.o
+```
