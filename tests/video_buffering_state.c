@@ -31,10 +31,15 @@ static void test_playing(void) {
   event("{\"playing\":{}}");assert(!video_bufferando_ms());
 }
 static void test_late_start(void) {
+  relogioTeste=4201u;
   reset_buffering();event("{\"playing\":{}}");start();
   clock_at(10200);assert(video_bufferando_ms());
   Uint32 since=bufferandoDesde;
+  Uint32 inicio=bufferandoInicioEm;
+  assert(inicio==relogioTeste);
+  relogioTeste+=275u;
   start();assert(bufferandoDesde==since); // Repeated starts keep the original stall.
+  assert(bufferandoInicioEm==inicio && video_bufferando_ms()==275u);
   clock_at(10400);assert(!video_bufferando_ms());
   start();clock_at(10400);clock_at(10400);
   assert(video_bufferando_ms()); // A frozen clock is a real stall.
@@ -42,6 +47,7 @@ static void test_late_start(void) {
   assert(video_bufferando_ms()); // Residual audio with an empty buffer.
   bufferSeg=30;clock_at(11000);assert(video_bufferando_ms());
   clock_at(11200);assert(!video_bufferando_ms());
+  relogioTeste=0;
 }
 static void test_startup_seek(void) {
   reset_buffering();pronto=0;bufferSeg=200;start();

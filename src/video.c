@@ -1217,12 +1217,16 @@ static long msDesdePedido(void) {
 }
 // Ate onde o buffer do pipeline ja cobre (segundos), do evento bufferRange.
 static double bufferSeg;
+// Nota historica: o carimbo original tambem indicava se havia espera.
 // Instante do bufferingStart que AINDA nao teve bufferingEnd; 0 = nao esta
 // bufferizando. Escrito no fio do LS2 e lido no de desenho: um Uint32 que so
 // alterna entre 0 e um carimbo, e o mesmo grau de descuido que posSeg e
 // bufferSeg ja tem aqui — a leitura errada custa um quadro de decisao, nunca
 // um estado invalido.
-static Uint32 bufferandoDesde;
+// Agora o tick zero e valido, inclusive na volta do contador de 32 bits.
+// Publicar o instante original antes do indicador, lido no fio de desenho.
+static _Atomic Uint32 bufferandoInicioEm;
+static _Atomic int bufferandoDesde;   // ha um bufferingStart sem bufferingEnd
 // O relogio do buffering de fora do evento: o currentTime avanca (media
 // avancando) ou um seek fica pendente, e a barra de "Carregando" precisa
 // dizer a verdade (Matis94 d6ceeaecb).
@@ -1233,14 +1237,27 @@ static Uint32 bufferClockLogEm;
 static Uint32 dtsRefillEm;
 // Seek pendente neste instante (o seekView do fork virou seekEm/seekRetry aqui).
 static void bufferandoFim(void);
+static void bufferandoIniciar(void) {
+  bufferandoInicioEm = SDL_GetTicks();
+  bufferandoPos = posNativa;
+  bufferandoAvancos = 0;
+  bufferandoDesde = 1;
+}
 #ifdef NV_WEBOS_HLS_TEST
 #define BUFFERANDO_SEEK_JANELA_MS 8000u
 #define BUFFERANDO_SEEK_FOLGA_MS 1500u
-static Uint32 bufferandoFimPend;
+static _Atomic Uint32 bufferandoFimEm;
+static _Atomic int bufferandoFimPend;
 static double bufferandoFimPos;
 static int bufferandoUniu;
 static int bufferandoSoltou;
 static Uint32 seekFimEm;
+static _Atomic int seekFimValido;
+static void bufferandoAgendarFim(Uint32 agora) {
+  bufferandoFimEm = agora;
+  bufferandoFimPos = posNativa;
+  bufferandoFimPend = 1;
+}
 #endif
 static int bufferandoSeekPendente(void) {
   return seekEm || seekEnvEm || seekRetryEm;
@@ -1703,13 +1720,10 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     if (hlsAtivo() && !pausaPedida) {
       hlsSeguraAlvoPedido = seekEnvAlvo;
       atomic_store(&hlsSeguraPedido, 1);
-      if (!bufferandoDesde) {
-        bufferandoDesde = SDL_GetTicks() | 1u;
-        bufferandoPos = posNativa;
-        bufferandoAvancos = 0;
-      }
+      if (!bufferandoDesde) bufferandoIniciar();
     }
-    seekFimEm = SDL_GetTicks() | 1u;
+    seekFimEm = SDL_GetTicks();
+    seekFimValido = 1;
 #endif
     seekEnvEm = 0;
     nv_seek_ok(&seekRetry);
@@ -2143,7 +2157,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     // 0 ms que travou" eterno, que e exatamente o caso que se quer detectar.
     if (!bufferandoDesde) {
       char urlHost[64] = "local";
-      bufferandoDesde = SDL_GetTicks(); bufferandoPos = posNativa; bufferandoAvancos = 0;
+      bufferandoIniciar();
       if (urlAtual[0]) {
         if (!strncmp(urlAtual, "http://", 7) || !strncmp(urlAtual, "https://", 8))
           snprintf(urlHost, sizeof urlHost, "net");
@@ -2164,9 +2178,9 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     int segurar = 0;
     if (atomic_load(&hlsSegura) || atomic_load(&hlsSeguraPedido)) segurar = 2;
     else { Uint32 agora = SDL_GetTicks();
-      segurar = hlsAtivo() && bufferandoDesde && !bufferandoUniu && seekFimEm &&
+      segurar = hlsAtivo() && bufferandoDesde && !bufferandoUniu && seekFimValido &&
                 agora - seekFimEm < BUFFERANDO_SEEK_JANELA_MS;
-      if (segurar) { bufferandoFimPend = agora | 1u; bufferandoFimPos = posNativa; } }
+      if (segurar) bufferandoAgendarFim(agora); }
     if (!segurar) bufferandoFim();
 #else
     bufferandoFim();
@@ -4204,7 +4218,8 @@ void video_bombear(void) {
   acbBindRecolher();
 #ifdef NV_WEBOS_HLS_TEST
   { Uint32 pend = bufferandoFimPend;
-    if (pend && SDL_GetTicks() - pend >= BUFFERANDO_SEEK_FOLGA_MS) {
+    Uint32 inicio = bufferandoFimEm;
+    if (pend && SDL_GetTicks() - inicio >= BUFFERANDO_SEEK_FOLGA_MS) {
       bufferandoFim();
       marco("buffering FIM (after the seek, no second stall)");
     } }
@@ -4854,6 +4869,8 @@ static void pararSessao(void) { pararSessaoRota(0); }
 static void pararSessaoRota(int keepHls) {
   char b[128];
   dimensoesInvalidar();
+  // Mesmo preservando o conversor, a janela do seek e do pipeline anterior.
+  seekFimValido = 0;
   if (!keepHls) hlsParar();
   atomic_store(&hlsSegura, 0); atomic_store(&hlsSeguraPedido, 0);
 #else
@@ -5713,8 +5730,7 @@ static void hlsSeguraSoltar(const char *motivo, double prontoS) {
   chamar("play", b, soLog);
   tocando = 1;
   if (bufferandoDesde) {
-    bufferandoFimPend = SDL_GetTicks() | 1u;
-    bufferandoFimPos = posNativa;
+    bufferandoAgendarFim(SDL_GetTicks());
     bufferandoUniu = 0;
     bufferandoSoltou = 1;
   }
@@ -6443,10 +6459,10 @@ unsigned video_bufferando_ms(void) {
   // O relogio do refill fica no pump: buffering_ms some do snapshot antes de
   // o evento de fim chegar, e video_bufferando_ms so era chamado depois.
   if (dtsSessao && dtsRefillMs) return pausaPedida ? 0 : dtsRefillMs + (unsigned)(SDL_GetTicks() - dtsRefillEm);
-  Uint32 d = bufferandoDesde;
   // Esperando para reconectar nao e "fonte que morreu sem dizer": o watchdog
   // (app.c) nao pode trocar de fonte enquanto a maquina de reconexao decide.
-  if (!d || nv_recon_ativa(&recon)) return 0;
+  if (!bufferandoDesde || nv_recon_ativa(&recon)) return 0;
+  Uint32 d = bufferandoInicioEm;
   // 1 e nao 0 quando o carimbo acabou de sair: 0 e a resposta reservada para
   // "nao esta bufferizando", e devolve-lo no primeiro milissegundo diria o
   // contrario do que aconteceu.
