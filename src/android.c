@@ -426,10 +426,10 @@ int android_st_teclado(const char *inicial, int max, const char *rotulo) {
   int ok = 0;
   if (!env || !act) return 0;
   cls = (*env)->GetObjectClass(env, act);
-  m = cls ? (*env)->GetMethodID(env, cls, "abrirTeclado", "(Ljava/lang/String;Ljava/lang/String;I)Z") : NULL;
+  m = cls ? (*env)->GetMethodID(env, cls, "abrirTeclado", "(Ljava/lang/String;ILjava/lang/String;)Z") : NULL;
   js = (*env)->NewStringUTF(env, inicial ? inicial : "");
   jr = (*env)->NewStringUTF(env, rotulo ? rotulo : "");
-  if (m && js && jr) ok = (*env)->CallBooleanMethod(env, act, m, js, jr, (jint)max) ? 1 : 0;
+  if (m && js && jr) ok = (*env)->CallBooleanMethod(env, act, m, js, (jint)max, jr) ? 1 : 0;
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); ok = 0; }
   if (js) (*env)->DeleteLocalRef(env, js);
   if (jr) (*env)->DeleteLocalRef(env, jr);
