@@ -3,6 +3,10 @@
 #include "autosync.h"
 #include "legenda.h"
 #include "legenda2.h"
+#ifdef NV_TPK
+#include "legauto.h"
+#include "linguas.h"
+#endif
 #include <math.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -71,9 +75,13 @@ static struct {
   int pendArmar, pendParar, pendAssumir;
   double posSeg;                  // ultima posicao vista (offset da pilula com mapa de audio)
   // R4: plano automatico. autoEtapa: 0 a iniciar, 1 contra a faixa embutida,
-  // 2 contra o audio, 9 encerrado. autoFase: 0 sem plano, 1 trabalhando,
+  // 2 contra o audio, 3 verificando externas no TPK, 9 encerrado. autoFase: 0 sem plano, 1 trabalhando,
   // 2 sincronizou, 3 nao deu.
   int autoEtapa, autoFase, autoTrocou, autoRefTent, autoPend;
+#ifdef NV_TPK
+  char aprovada[1024];            // etapa 3: URL verificada pelo worker
+  int verificou;
+#endif
   int autoTroca, autoVolta;       // o proximo primaria_externa vem do trocador
   int autoTrocasEp;               // trocas automaticas neste episodio (no maximo 1)
   int autoOrigN, primN;           // falas da escolha original / da legenda atual
@@ -556,6 +564,93 @@ static void autoEncerrar(const char *motivo) {
   printf("[legsync] automatico: encerra sem trocar (%s)\n", motivo); fflush(stdout);
 }
 
+#ifdef NV_TPK
+// Uma unica troca visivel. A UI copia e ordena a lista de addons, o worker
+// so ve as tres URLs, a referencia retida e a identidade da escolha original.
+typedef struct {
+  uint64_t sessao, token;
+  LegendaDocumento *ref;
+  int falas, n;
+  Legenda candidatas[3];
+} Verificacao;
+
+static int vigente(const Verificacao *v) {
+  return L.criado && L.sessao == v->sessao && L.primToken == v->token &&
+         L.refDoc == v->ref && L.autoFase == 1 && L.autoEtapa == 3 && dona();
+}
+
+static int cancelarVerificacao(void *u) {
+  pthread_mutex_lock(&M);
+  int parar = !vigente(u);
+  pthread_mutex_unlock(&M);
+  return parar;
+}
+
+static void *verificarExternas(void *u) {
+  Verificacao *v = u;
+  AutoSyncConfig cfg = autosync_config(AUTOSYNC_QUICK);
+  const char *aprovada = "";
+  for (int i = 0; i < v->n && !cancelarVerificacao(v); i++) {
+    const Legenda *l = &v->candidatas[i];
+    LegendaDocumentoInfo info = { .sessao = v->sessao, .flags = LEGENDA_DOC_COMPLETO };
+    snprintf(info.idioma, sizeof info.idioma, "%s", legenda_idioma(l->idioma, l->arquivo));
+    snprintf(info.identidade, sizeof info.identidade, "addon:%016llx", (unsigned long long)fnv(l->url));
+    LegendaDocumento *doc = legenda_documento_cache(l->url, &info);
+    int n = 0;
+    legenda_documento_dados(doc, &n);
+    if (doc && n * 2 >= v->falas && !cancelarVerificacao(v)) {
+      AutoSyncResultado r = autosync_comparar(doc, v->ref, &cfg, cancelarVerificacao, v);
+      if (r.estado == AUTOSYNC_ACCEPTED) aprovada = l->url;
+    }
+    legenda_documento_liberar(doc);
+    if (*aprovada) break;
+  }
+  pthread_mutex_lock(&M);
+  if (vigente(v)) {
+    snprintf(L.aprovada, sizeof L.aprovada, "%s", aprovada);
+    L.verificou = 1;
+  }
+  pthread_mutex_unlock(&M);
+  legenda_documento_liberar(v->ref);
+  free(v);
+  return NULL;
+}
+
+static int iniciarVerificacao(void) {
+  if (!trocadorUrl || !L.refDoc) return 0;
+  Legenda *lista = malloc(sizeof *lista * LEG_MAX);
+  Verificacao *v = calloc(1, sizeof *v);
+  if (!lista || !v) { free(lista); free(v); return 0; }
+  int n = addons_legendas_copiar(lista, LEG_MAX, NULL, NULL);
+  for (int i = 0; i < n; i++)
+    if (ling_letreiro(lista[i].rotulo, 0) || ling_letreiro(lista[i].arquivo, 0))
+      lista[i].url[0] = 0;
+  uint64_t excl[4] = { L.primUrlHash };
+  while (v->n < 3) {
+    int k = legauto_escolher(lista, n, L.primIdioma, legauto_midia(L.url), excl, v->n + 1, 0);
+    if (k < 0) break;
+    v->candidatas[v->n++] = lista[k];
+    excl[v->n] = fnv(lista[k].url);
+  }
+  free(lista);
+  if (!v->n) { free(v); return 0; }
+  v->ref = legenda_documento_reter(L.refDoc);
+  v->sessao = L.sessao;
+  v->token = L.primToken;
+  v->falas = L.primN;
+  pthread_t fio;
+  if (pthread_create(&fio, NULL, verificarExternas, v)) {
+    legenda_documento_liberar(v->ref);
+    free(v);
+    return 0;
+  }
+  pthread_detach(fio);
+  L.autoEtapa = 3;
+  L.verificou = 0;
+  return 1;
+}
+#endif
+
 static void autoFalhou(int semReferencia) {
   if (semReferencia) {
     // A embutida nao serve de juiz: o audio ainda pode.
@@ -566,8 +661,12 @@ static void autoFalhou(int semReferencia) {
     autoEncerrar("sem referencia para julgar outra"); return;
   }
   if (L.autoTrocasEp == 0 && L.nAutoTent < LS_AUTO_MAX && L.primIdioma[0]) {
+#ifdef NV_TPK
+    if (!iniciarVerificacao()) autoEncerrar("sem candidata para verificar");
+#else
     L.autoPend = 1;
     printf("[legsync] automatico: referencia recusou; troca uma vez\n"); fflush(stdout);
+#endif
   } else if (audioPossivel()) assumirAudio("embutida recusada");
   else { soltarCedo(); autoEncerrar(L.autoTrocasEp ? "ja trocou neste episodio" : "sem outra do idioma"); }
 }
@@ -598,6 +697,15 @@ static void autoPasso(void) {
     L.autoPend = 2; return;
   }
   if (!dona()) { L.autoFase = 0; return; }                  // o overlay mudou de dono
+#ifdef NV_TPK
+  if (L.autoEtapa == 3) {
+    if (L.verificou) {
+      if (*L.aprovada && trocadorUrl) L.autoPend = 3;
+      else autoEncerrar("nenhuma candidata sincronizada");
+    }
+    return;
+  }
+#endif
   if (L.autoEtapa == 8) {
     // A original voltou (a troca nao serviu): o audio assume, ou acaba.
     if (audioPossivel()) assumirAudio("embutida recusou a original e a troca");
@@ -875,7 +983,12 @@ void legsync_passo(const char *url, double pos, double folga, int sensivel, unsi
     memcpy(tent, L.autoTent, sizeof tent);
     snprintf(idioma, sizeof idioma, "%s", L.primIdioma);
     L.autoPend = 0;
-    if (pend && !t) {
+#ifdef NV_TPK
+    LegSyncTrocadorUrl aplicar = trocadorUrl;
+    char aprovada[sizeof L.aprovada];
+    if (pend == 3) memcpy(aprovada, L.aprovada, sizeof aprovada);
+#endif
+    if (pend && pend != 3 && !t) {
       // Sem trocador (so testes/plataforma sem lista de addons): o audio assume.
       pend = 0;
       if (audioPossivel()) assumirAudio("embutida recusada, sem troca");
@@ -886,14 +999,19 @@ void legsync_passo(const char *url, double pos, double folga, int sensivel, unsi
     if (pend) {
       // Fora do lock: o trocador liga a legenda por legsync_primaria_externa.
       char nome[64] = "";
-      int ok = t(idioma, tent, n, pend == 2, nome, sizeof nome);
+      int ok;
+#ifdef NV_TPK
+      if (pend == 3) ok = aplicar(aprovada, nome, sizeof nome);
+      else
+#endif
+        ok = t(idioma, tent, n, pend == 2, nome, sizeof nome);
       pthread_mutex_lock(&M);
       if (!ok && L.autoTroca) {
         L.autoTroca = L.autoVolta = 0;
         if (pend == 1 && n > 1) L.autoPend = 2;           // sem outra candidata: volta a original no proximo passo
         else if (L.autoFase == 1 && audioPossivel()) assumirAudio("embutida recusada, sem outra legenda do idioma");
         else { soltarCedo(); L.autoFase = 3; L.autoEtapa = 9; }
-      } else if (ok && pend == 1 && L.autoTrocou) snprintf(L.autoNome, sizeof L.autoNome, "%s", nome);
+      } else if (ok && pend != 2 && L.autoTrocou) snprintf(L.autoNome, sizeof L.autoNome, "%s", nome);
       pthread_mutex_unlock(&M);
     }
   }
@@ -978,7 +1096,8 @@ LegSyncVisao legsync_visao(int slot) {
     v.progresso = st.total > 0 ? st.feitos * 100 / st.total : 0;
     goto fim;
   }
-  if (e.estado == AUTOSYNC_ANALYSING || (L.querModo >= 0 && L.refDoc)) {
+  if ((L.autoFase == 1 && L.autoEtapa == 3) ||
+      e.estado == AUTOSYNC_ANALYSING || (L.querModo >= 0 && L.refDoc)) {
     v.fase = LEGSYNC_ANALISANDO; v.acoes = LEGSYNC_ACAO_PARAR; goto fim;
   }
   if (e.estado == AUTOSYNC_ACCEPTED && !L.desfeita) {
