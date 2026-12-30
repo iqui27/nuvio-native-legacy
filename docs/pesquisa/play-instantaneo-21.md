@@ -163,6 +163,8 @@ O foco precisa ficar estável por 350 ms. A fila considera até dois vizinhos, s
 
 **Metas provisórias do estudo.** Buscar ganho de 5 pontos percentuais na métrica principal. Para um teste cujo objetivo pré-definido seja reduzir a cauda, buscar queda de 20% no p95. Para avançar, o limite superior do intervalo de confiança do aumento de rebuffer inicial deve ficar abaixo de 0,2 ponto percentual, e o de falha antes da imagem abaixo de 0,1 ponto. Calibrar os limites com a linha de base antes do piloto. Os ensaios locais não provam essas metas.
 
+**Dimensionamento.** A [calculadora do piloto por instalação](../../tools/play-qoe/PILOTO.md) testa os três limites com contagens agregadas e incerteza simultânea. Mesmo sem uma falha em nenhum dos grupos, 30 instalações independentes seriam insuficientes para comprovar a margem de 0,1 ponto. Com uma única avaliação planejada, esse caso particular exigiria 4.786 instalações na variante. Definir o tamanho final com as taxas observadas. Cliques repetidos na mesma TV não entram nessa conta.
+
 ### Como separar os ganhos e voltar atrás
 
 Defina `NV_PLAY_PARCIAL_RECUPERACAO` nas opções do compilador C. O [teste de decisão](../../tests/fonte_decisao_parcial.sh) compila as três variantes com preferências isoladas. Elas conservam o mesmo relatório de reprodução, o modo manual e a política de quem não usa recuperação.

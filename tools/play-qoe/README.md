@@ -2,6 +2,8 @@
 
 O relatório lê localmente os eventos de [playinicio.h](../../src/playinicio.h) e [player.c](../../src/player.c). Usa Python 3.8+ e a biblioteca padrão. As capturas podem conter URLs ou dados pessoais em outras linhas. Mantenha os arquivos brutos no aparelho ou na sua máquina. O relatório emite apenas contagens, tempos e categorias fixas.
 
+A [calculadora do piloto](PILOTO.md) recebe contagens por instalação em grupos independentes. Ela verifica as margens propostas de ganho e de risco. Uma sequência de cliques no mesmo aparelho só serve para o diagnóstico abaixo.
+
 ## Uso
 
 Rode na raiz do repositório. Use um arquivo por processo, com os eventos em ordem. Prefixos de logcat e de console são aceitos. A captura pode incluir reinício do aplicativo.

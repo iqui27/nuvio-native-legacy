@@ -39,6 +39,8 @@ conferir "$lab/retomada-qualidade/temporaria/espera150/resumir.py" \
     "$lab/retomada-qualidade/temporaria/espera150/resultados.csv"
 conferir "$lab/reserva-4k/test_reserva.py"
 conferir "$lab/webos-preparo/conferir.py"
+conferir tools/play-qoe/test_piloto.py
+conferir tools/play-qoe/piloto.py --contagens tools/play-qoe/piloto-sintetico.json
 conferir tools/play-qoe/test_android_tv.py
 conferir tools/play-qoe/test_winscope.py
 conferir "$lab/mkv-4k/tv/test_coletar.py"
