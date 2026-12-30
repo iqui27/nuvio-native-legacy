@@ -397,6 +397,27 @@ int main(void) {
   audioSessao(5); audioPcm(5);
   assert(video_audio_atraso_suportado() && audioQuadro() == 0);
 
+  // A quieter session keeps its attenuation across a bitstream reconnect.
+  // Only the current AudioTrack can restore the requested advance.
+  video_audio_atraso_definir(-150);
+  registro[0] = 0;
+  cacheboost_backend_ganho(cacheboost_volume_passo(-1));
+  assert(!strcmp(registro, "G90") && audioQuadro() == -150);
+  registro[0] = 0;
+  assert(abrirSessao(0, 0));
+  assert(!strcmp(registro, "AG90"));
+  audioSessao(6);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioEstado(&env, NULL, 2);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioSaidaModo(&env, NULL, 6, JNI_FALSE, JNI_FALSE, JNI_FALSE);
+  assert(cacheboost_volume() == 90 && cacheboost_volume_teto() == 100);
+  audioPcm(5);  // late output callback after the new player confirmed bitstream
+  assert(!video_audio_atraso_suportado() && video_audio_atraso_obter() == 0 && audioQuadro() == 0);
+  Java_space_nuvio_nativelegacy_NvPlayer_nativeAudioEstado(&env, NULL, 1);
+  assert(cacheboost_volume_teto() == CB_VOL_MAX && audioQuadro() == 0);
+  audioPcm(6);
+  assert(video_audio_atraso_suportado() && video_audio_atraso_obter() == -150 && audioQuadro() == -150);
+  assert(cacheboost_volume() == 90);
+
   // An older Kotlin shell without cache()/ganho()/buffer(): open still works.
   semCache = 1;
   assert(resolverMetodosEm(&env, (jclass)(uintptr_t)3));

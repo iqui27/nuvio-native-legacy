@@ -1,4 +1,5 @@
 #include "mdbimport.h"
+#include "aiojson.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,7 +120,36 @@ static void paginacao(void) {
   assert(ler(&local, &p, MDB_IMPORT_MAX_PAGINAS).estado == MDB_OK && !p.total);
 }
 
+static void planejamentoWeTrakr(void) {
+  const char json[] =
+      "[{\"type\":\"movie\",\"id\":126,\"ids\":{\"tmdb\":155,\"imdb\":\"tt0468569\"},\"status\":\"planning\"},"
+      "{\"type\":\"show\",\"ids\":{\"imdb\":\"tt0903747\"},\"status\":\"planning\"},"
+      "{\"type\":\"episode\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"planning\"},"
+      "{\"type\":\"movie\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"watched\"},"
+      "{\"type\":\"show\",\"ids\":{\"tmdb\":123},\"status\":\"planning\"},"
+      "{\"type\":\"movie\",\"imdb\":\"tt12\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"planning\"},"
+      "{\"type\":\"movie\\u0000x\",\"ids\":{\"imdb\":\"tt11\"},\"status\":\"planning\"}]";
+  AioJsonArena arena = {0};
+  AioJsonDoc doc;
+  assert(aiojson_arena_init(&arena, AIOJSON_DEFAULT_ARENA_CAP));
+  assert(aiojson_parse(&arena, json, strlen(json), &doc) == AIOJSON_OK);
+  const AioJsonElem *e = doc.root->u.arr.first;
+  MdbRegistro r;
+  assert(mdbimport_wetrakr_planejado(e->val, &r));
+  assert(r.tipo == MDB_LE_WATCHLIST && r.valor == 1 && r.midia == MDB_FILME);
+  assert(!strcmp(r.ids.imdb, "tt0468569"));
+  e = e->next;
+  assert(mdbimport_wetrakr_planejado(e->val, &r));
+  assert(r.midia == MDB_SERIE && !strcmp(r.ids.imdb, "tt0903747"));
+  for (e = e->next; e; e = e->next) {
+    assert(!mdbimport_wetrakr_planejado(e->val, &r));
+    assert(r.midia == MDB_SERIE && !strcmp(r.ids.imdb, "tt0903747"));
+  }
+  aiojson_arena_free(&arena);
+}
+
 int main(void) {
+  planejamentoWeTrakr();
   MdbCapacidades c = mdbimport_capacidades(MDB_FONTE_WETRAKR);
   assert(c.autorizacao == MDB_DESCONHECIDO && c.escrita == MDB_DESCONHECIDO);
   assert(c.biblioteca == MDB_DESCONHECIDO && c.retomada == MDB_DESCONHECIDO);

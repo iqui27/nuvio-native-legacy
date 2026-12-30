@@ -38,6 +38,25 @@ static int identificar(const AioJsonNode *titulo, MdbIds *ids) {
   return ids->imdb[0] != 0;
 }
 
+static int textoIgual(const AioJsonNode *n, const char *texto) {
+  return n && n->type == AIOJSON_STRING && n->u.str.len == strlen(texto) &&
+         !memcmp(n->u.str.text, texto, n->u.str.len);
+}
+
+int mdbimport_wetrakr_planejado(const AioJsonNode *item, MdbRegistro *out) {
+  if (!out || !textoIgual(aiojson_obj_get(item, "status"), "planning")) return 0;
+  const AioJsonNode *tipo = aiojson_obj_get(item, "type");
+  MdbRegistro r = {.tipo = MDB_LE_WATCHLIST, .valor = 1};
+  if (textoIgual(tipo, "movie")) r.midia = MDB_FILME;
+  else if (textoIgual(tipo, "show")) r.midia = MDB_SERIE;
+  else return 0;
+
+  const AioJsonNode *imdb = aiojson_obj_get(aiojson_obj_get(item, "ids"), "imdb");
+  if (!imdb || imdb->type != AIOJSON_STRING || !identificar(item, &r.ids)) return 0;
+  *out = r;
+  return 1;
+}
+
 static int retomada(const AioJsonDoc *doc, const AioJsonNode *o, MdbRegistro *r) {
   char tipo[12];
   const AioJsonNode *p = aiojson_obj_get(o, "progress");
