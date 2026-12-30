@@ -1,8 +1,8 @@
 # Play em um toque · plano por fase e plataforma
 
-29 de dezembro de 2026 · Nuvio Native Legacy 2.1 · base técnica `f3a8bddb5` · implementação `15f600668` · branch `feat/play-instantaneo-21`
+30 de dezembro de 2026 · Nuvio Native Legacy 2.1 · base de integração `9d62925c3` · código avaliado em bancada `248038363` · branch local `feat/play-instantaneo-21-integrado`
 
-**Atualização após os testes de 30/12.** O [relatório dos aparelhos](play-aparelhos-21.md) e o [painel comparativo](play-21-aparelhos/painel.html) trazem os resultados posteriores a este plano. A integração local com a 2.1 está em `feat/play-instantaneo-21-integrado`. As medições abaixo descrevem a etapa inicial.
+**Atualização após os testes.** O [relatório dos aparelhos](play-aparelhos-21.md) e o [painel comparativo](play-21-aparelhos/painel.html) separam os binários efetivamente medidos em cada plataforma. As medições da seção 2 descrevem a etapa inicial de 29 de dezembro, com base técnica `f3a8bddb5` e implementação `15f600668` na branch `feat/play-instantaneo-21`. O trabalho posterior entrou na branch integrada local. A versão reunida ainda depende de validação física.
 
 | Prioridade após os testes | Decisão |
 |---|---|
