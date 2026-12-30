@@ -1356,6 +1356,73 @@ def primeira_fonte(dados):
               'O relógio termina no FFmpeg. O ensaio não inclui controle remoto, decoder da TV ou tela.</p>')
 
 
+def distribuicao(pares, av):
+    """Comparações de FFmpeg com mídia própria. Nunca misturar com os relógios das TVs."""
+    if not pares and not av:
+        return "", ""
+    inicial = {(r["ponto"], r["via"]): r for r in pares if r["alternativa"] == "preparo"}
+    grade = {(r["ponto"], r["atraso_ms"], r["via"]): r for r in pares
+             if r["base"] in ("hls6", "dash6")}
+    fontes = ("hls2", "hls6", "dash2", "dash6")
+    pontos = ("0", "10.5", "12.5")
+    if (len(pares) != 25 or len(inicial) != 8 or len(grade) != 12
+            or any(r["tentativas"] != r["pares"] for r in pares)
+            or set(inicial) != {(t, v) for t in pontos[:2] for v in fontes}
+            or set(grade) != {(t, m, v) for t in pontos for m in ("40", "300") for v in ("hls", "dash")}):
+        raise ValueError("Série de segmentos incompleta")
+    completos = {(r["via"], r["posicao"]): r for r in av if r["variante"] == "padrao"}
+    if (len(av) != 24 or len(completos) != 20
+            or set(completos) != {(v, t) for v in (*fontes, "mp4") for t in ("direto", *pontos)}
+            or any(r["video_igual"] != "1" or r["blocos_video"] != "720" for r in completos.values())):
+        raise ValueError("Conferir as janelas de qualidade")
+    escolhas = []
+    for pos, rotulo, texto in zip(pontos, ("Começo", "Retomar em 10,5 s", "Retomar em 12,5 s"), (
+        "No começo, os segmentos das duas durações abrem no mesmo quadro.",
+        "O segmento curto começa em 10 s. O longo exige voltar a 6 s.",
+        "Os dois segmentos começam em 12 s. Não medimos preparo prévio neste ponto.",
+    )):
+        html = f"<p>{texto}</p>"
+        if pos != "12.5":
+            linhas = []
+            for v in fontes:
+                r = inicial[pos, v]
+                linhas.append((v[:-1].upper() + " · " + v[-1] + " s", seg(valor(r, "base_ms")),
+                               f'{int(float(r["preparo_bytes"])):,} B'.replace(",", "."),
+                               seg(valor(r, "preparo_ms")), seg(valor(r, "alternativa_ms")),
+                               seg(valor(r, "soma_ms")), contagem(int(r["alternativa_2s"]), int(r["tentativas"]))))
+            html += tabela("Seis pares por linha · 300 ms antes de cada resposta",
+                           ["Segmentos", "Direto", "Índices", "Preparo", "Após preparo", "Soma", "Após em até 2 s"], linhas)
+            html += ('<p class="note">A espera após o preparo pressupõe que os índices já chegaram na ficha. '
+                     'A soma é a mediana do tempo total por tentativa. Inclui o preparo.</p>')
+        linhas = []
+        for ms in ("40", "300"):
+            for v in ("hls", "dash"):
+                r = grade[pos, ms, v]
+                linhas.append((v.upper() + " · " + ms + " ms", seg(valor(r, "base_ms")),
+                               seg(valor(r, "alternativa_ms")), delta_ms(float(r["diferenca_ms"]))))
+        html += tabela("Dez pares por linha · efeito de encurtar o segmento com busca explícita",
+                       ["Atraso por resposta", "Grade de 6 s", "Grade de 2 s", "Diferença pareada"], linhas)
+        if pos == "0":
+            html += ('<p class="note">A segunda tabela inclui o custo de pedir uma busca em zero. '
+                     'A primeira começa diretamente do início. O leitor repetiu pedidos na busca explícita.</p>')
+        escolhas.append((rotulo, html))
+    html, css = escolha("segmento", "Posição do primeiro quadro", escolhas)
+    trilhas = []
+    for via in ("mp4", *fontes):
+        grupo = [r for (v, _), r in completos.items() if v == via]
+        lacunas = [int(r["lacunas"]) for r in grupo]
+        nome = "MP4" if via == "mp4" else via[:-1].upper() + " · " + via[-1] + " s"
+        trilhas.append((nome, contagem(len(grupo), 4), contagem(lacunas.count(0), 4),
+                         f"{min(lacunas)} a {max(lacunas)}" if max(lacunas) else "0"))
+    html += detalhes("Conferir o som nos mesmos 30 segundos de vídeo",
+                     tabela("FFmpeg em arquivo local · empacotamento padrão",
+                            ["Via", "720 quadros iguais", "Som sem lacunas", "Lacunas por janela"], trilhas)
+                     + '<p>Na retomada, o HLS teve som contínuo e diferença de 21,3 ms entre inícios de áudio e vídeo. '
+                     'Em DASH, cada lacuna da saída decodificada durou 1.024 amostras. '
+                     'Quatro controles sem listas de edição retiraram as lacunas e alteraram o primeiro som e a cadência.</p>')
+    return html, css
+
+
 def playlist_hls(dados):
     condicoes = (("antes", "normal"), ("depois", "normal"), ("depois", "asan_ubsan"))
     def get(rota, caso, versao, modo):
@@ -1750,6 +1817,7 @@ def gerar():
     curtas = ler("lg-curtas.csv")
     webos = lg(curtas)
     tizen_rj = ler("tizen-estabilidade-rj/tizen-estabilidade-rj.csv")
+    distrib, css_seg = distribuicao(ler(LAB / "segmentos/resumo.csv"), ler(LAB / "segmentos/av.csv"))
     samsung = tizen(ler("tizen-trials.csv"), ler("tizen-audit.csv"))
     return f"""<!doctype html>
 <html lang="pt-BR">
@@ -1758,14 +1826,14 @@ def gerar():
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
 <title>Do OK à imagem · Nuvio 2.1</title>
-<style>{CSS}{selecao}</style>
+<style>{CSS}{selecao}{css_seg}</style>
 </head>
 <body>
 <header id="topo">
 <a class="skip" href="#resumo">Ir aos resultados</a>
 <div class="top">
 <div class="brand"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path d="M3 2v23L21 13.5Z" fill="#78e3c5"/><path d="M26 3v21" stroke="#a9bdd2" stroke-width="3"/></svg>NUVIO 2.1</div>
-<nav aria-label="Ir para os resultados"><a href="#android">TCL</a><a href="#lab">4K</a><a href="#lg">LG C9</a><a href="#tizen">Tizen</a><a href="#reservas">Troca de fonte</a><a href="#faixas">Áudio e legendas</a></nav>
+<nav aria-label="Ir para os resultados"><a href="#android">TCL</a><a href="#lab">4K</a><a href="#lg">LG C9</a><a href="#tizen">Tizen</a><a href="#reservas">Troca de fonte</a><a href="#distribuicao">HLS e DASH</a><a href="#faixas">Áudio e legendas</a></nav>
 </div>
 <div class="intro"><h1>Do OK à imagem</h1>
 <p>{destaque(aberturas, gravacoes)}</p></div>
@@ -1848,6 +1916,13 @@ def gerar():
 <p>Uma fonte sem sinal pode ganhar uma reserva aos 15 segundos. Para isso, o app precisa confirmar a qualidade antes da troca. Com os dados incompletos da primeira série, nenhuma das 48 aberturas da candidata recebeu o prazo curto.</p>
 {reservas(ler("vod-matriz-casos.csv"), ler("vod-matriz-filas.csv"))}
 {playlist_hls(ler("hls-casos.csv"))}
+</section>
+<section id="distribuicao" aria-labelledby="distribuicao-titulo">
+<div class="kicker">Laboratório · FFmpeg 8.0.1 na IBM</div>
+<div class="heading"><h2 id="distribuicao-titulo">Índices e segmentos</h2><span>4K · Mesmo vídeo em MP4, HLS e DASH</span></div>
+<p>Nas 432 aberturas, o quadro decodificado coincidiu com o esperado. Antecipar os índices ajudou no início. Encurtar segmentos ajudou longe da fronteira de acesso. O DASH apresentou lacunas de som neste leitor.</p>
+{distrib}
+<p class="note">Origem sintética com limite conjunto de 8 MiB/s. Medimos a chegada do quadro completo na VM. O painel da TV e a seleção de qualidade não participam desse tempo.</p>
 </section>
 <section id="faixas" aria-labelledby="faixas-titulo">
 <div class="kicker">Laboratório · Arquivos MKV sintéticos</div>

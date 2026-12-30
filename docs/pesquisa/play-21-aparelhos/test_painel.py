@@ -54,14 +54,29 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 29)
-        self.assertEqual(dom.tags["label"], 5)
-        for n in range(5):
-            chave = f"tcl-{n}"
-            self.assertEqual(dom.controles[chave], ("radio", "tcl", n == 0))
-            self.assertIn(f"#{chave}:checked~.p-{chave}", html)
-            self.assertIn(f'class="view p-{chave}"', html)
-            self.assertIn(f'for="{chave}"', html)
+        self.assertEqual(dom.tags["details"], 30)
+        self.assertEqual(dom.tags["label"], 8)
+        for nome, quantidade in (("tcl", 5), ("segmento", 3)):
+            for n in range(quantidade):
+                chave = f"{nome}-{n}"
+                self.assertEqual(dom.controles[chave], ("radio", nome, n == 0))
+                self.assertIn(f"#{chave}:checked~.p-{chave}", html)
+                self.assertIn(f'class="view p-{chave}"', html)
+                self.assertIn(f'for="{chave}"', html)
+
+    def test_indices_e_segmentos(self):
+        pares = painel.ler(painel.LAB / "segmentos/resumo.csv")
+        av = painel.ler(painel.LAB / "segmentos/av.csv")
+        parte, css = painel.distribuicao(pares, av)
+        for texto in ("3,063 s", "1,564 s", "2,472 s", "6.692 B", "0,845 s", "1,449 s", "−1121 ms", "14 a 15"):
+            self.assertIn(texto, parte)
+        self.assertEqual(parte.count('type="radio"'), 3)
+        self.assertEqual(css.count(":checked"), 3)
+        self.assertEqual(painel.distribuicao([], []), ("", ""))
+        for casos, janelas in ((pares[:-1], av), (pares, av[1:]),
+                               ([*pares[:-1], pares[0]], av), (pares, [dict(av[0], video_igual="0"), *av[1:]])):
+            with self.assertRaises(ValueError):
+                painel.distribuicao(casos, janelas)
 
     def test_reserva_4k(self):
         bloco = painel.reserva_4k()
