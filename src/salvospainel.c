@@ -10005,14 +10005,27 @@ static int folhaServe(void) { return folhaOk && folhaMesma() && folhaCabe(); }
 // nao neste quadro e decisao da proxima abertura, nao invalidacao.
 static int folhaPreparavel(void) {
   static Uint32 desde;
+  static unsigned tecla0, ctx0, rev0;
+  static int aba0, vid0, foco0;
+  static float h0, scroll0;
+  const int vid = ajustes_vidro() != 0;
   int parado = !folhaDesligada && !folhaPintando && aberto && !morfSense && !painelAmigos() && !pop &&
                entrada >= 0.999f && entradaP == 1.0f && entradaV == 0.0f &&
                !tecladoPara && !corpoAntTem && trocaT >= 1.0f && trocaX == 0.0f &&
-               fundoParado && spQuieto();
+               fundoParado && spQuieto() && (!vid || gfx_modal_blur_possivel());
+  int mesma = tecla0 == spTeclaGer && ctx0 == gfx_ctx_geracao() && rev0 == spFundoRev &&
+              aba0 == aba && vid0 == (ajustes_vidro() != 0) && foco0 == foco &&
+              fabsf(h0 - spAltura()) < 0.01f && fabsf(scroll0 - scrollY) < 0.01f;
   Uint32 agora;
   if (!parado) { desde = 0; return 0; }
   agora = SDL_GetTicks();
-  if (!desde) { desde = agora ? agora : 1; return 0; }
+  if (!desde || !mesma) {
+    tecla0 = spTeclaGer; ctx0 = gfx_ctx_geracao(); rev0 = spFundoRev;
+    aba0 = aba; vid0 = ajustes_vidro() != 0; foco0 = foco;
+    h0 = spAltura(); scroll0 = scrollY;
+    desde = agora ? agora : 1;
+    return 0;
+  }
   return agora - desde >= 250u;
 }
 // A preparacao acontece antes deste quadro comecar a sair: o painel final e

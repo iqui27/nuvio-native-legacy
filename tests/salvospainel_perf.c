@@ -246,6 +246,7 @@ int main(int argc, char **argv) {
 #ifdef SP_CONTADOR
   // O mesmo FBO que main.c cria (o do fundo parado).
   gfx_snap_iniciar((int)NV_TELA_W, (int)NV_TELA_H);
+  for (i = 0; i < 80; i++) gfx_aquecer();   // como app.c: o programa da folha monta fora do quadro medido
 #endif
   assert(txt_iniciar("deploy/app", 1));
   tex_iniciar(192);
