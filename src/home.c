@@ -7226,12 +7226,9 @@ static void alvoAcaoHero(GfxRect r, float saida, float cin, float alpha) {
 // arte em cover e os veus/luz da paleta da arte (homeluz.c) por cima, no lugar
 // das rampas do GFX_VITRINE. Moderna, Padrao, mobile e desktop ficam como estao.
 static int luzB(int lay) {
-#ifdef NV_TOUCH_UI
-  (void)lay;
-  return 0;
-#else
-  return lay == HOME_LAYOUT_DINAMICA && !layout_desktop_ativo() && !m6_ativo();
-#endif
+  // O APK tambem compila NV_TOUCH_UI nas TVs. A interface pode mudar
+  // sem recriar a janela, portanto decidir pelo modo ativo em cada uso.
+  return lay == HOME_LAYOUT_DINAMICA && layout_tv_ativo() && !m6_ativo();
 }
 static void heroVeuLayout(int lay, float h) {
   vitVeu = 0.92f; vitDissolve = 1.0f; vitRaio = 0.0f;
@@ -8191,8 +8188,8 @@ static void desenhaHero(Uint32 agora, float saida) {
         const BtMola *mov = bt_mola(foco_vivo(&donoBotao, 0, moderna || focoHero));
         const float bf = moderna ? 1.0f : anim_clamp(mov->x, 0.0f, 1.0f);
         const float luz = anim_suave((bf - 0.30f) / 0.40f);
-        const unsigned tinta = pn_mistura(retomada ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG,
-                                          movfoco_tinta(1, 1), luz);
+        const unsigned tintaFoco = movfoco_tinta(1, 1);
+        const unsigned tinta = pn_mistura(retomada ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG, tintaFoco, luz);
         TxtLinha lb = txt_linha(TXT_DET_BOTAO, rot, 255, 255, 255, 255);
         float bh = (heroCompactoTelefone() || homeRetratoTelefone()) ? btnH : ANC(btnH);
         float bw = lb.w + 38.0f * 2;   // NV_DETW2_BTN_PADX, igual ao detalhe
@@ -8224,13 +8221,15 @@ static void desenhaHero(Uint32 agora, float saida) {
         // A Dinamica mantem a capsula com seta.
         if (luzB(lay)) {
           TxtLinha ll = txt_linha(TXT_LUZ_BTN, rot, 255, 255, 255, 255);
-          float lw = 54.0f + ll.w + 11.0f + 28.0f + 51.0f;
+          const HeroRotulo linha = { 54.0f, ll.w, ll.h, ajustes_texto_brilho_k(ajustes_texto_brilho()) };
+          const HeroPintura pintura = hero_pintura(luz, bf, linha.brilho, tinta, NV_C_GLASS_FG, tintaFoco, movfoco_acento());
+          float lw = linha.x + ll.w + 11.0f + 28.0f + 51.0f;
           GfxRect cap = { x, by, lw > 254.0f ? lw : 254.0f, 64.0f };
-          if (luz < 0.996f) gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)GFX_HEXBYTE_F(0x21) * aBtn * (1.0f - luz));
-          movfoco_acetinado(cap, mov->idade, luz, aBtn);
-          txt_desenhar_tom(ll, cap.x + 54.0f, cap.y + (cap.h - ll.h) * 0.5f, GFX_TOK_RGB(tinta), aBtn);
-          float chx = cap.x + 54.0f + ll.w + 11.0f;
-          gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right", GFX_TOK_RGB(tinta), aBtn);
+          if (pintura.luz < 0.996f) gfx_cor(cap, 0.5f, 1.0f, 1.0f, 1.0f, (float)GFX_HEXBYTE_F(0x21) * aBtn * (1.0f - pintura.luz));
+          movfoco_acetinado_rotulo(cap, mov->idade, pintura.luz, aBtn, &linha);
+          txt_desenhar_tom(ll, cap.x + linha.x, cap.y + (cap.h - ll.h) * 0.5f, GFX_TOK_RGB(pintura.tinta), aBtn);
+          float chx = cap.x + linha.x + ll.w + 11.0f;
+          gfx_icone((GfxRect){ chx, cap.y + 18.0f, 28.0f, 28.0f }, "pl_chevron-right", GFX_TOK_RGB(pintura.seta), aBtn);
           if (bf > 0.004f) {
             int p = heroPosDe(heroIntencao());
             // A prancha pede y 1000, mas ali a fileira que espia (2.0.8) poe o
