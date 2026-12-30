@@ -48,6 +48,7 @@ int main(void) {
     for (int i = 0; i < AJ_N_TELA; i++)
       if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_TAMANHO_UI) linha = i;
     assert(linha >= 0 && visivelSemMais(linha));
+    assert(strstr(ajudaOpcaoBase(AJ_TAMANHO_UI), "Aumenta os Ajustes"));
   }
 
   // Um arquivo legado sem tamanhoUiVersaoLocal nao reativa nenhum indice da
@@ -85,6 +86,21 @@ int main(void) {
   assert(nearf(ajustes_tamanho_ui(), 1.0f));
   assert(nearf(gfx_escala_ui_base(), 1.0f));
   assert(nearf(ajustes_tamanho_ajustes(), 1.0f));
+
+  // A versao global ja existe, mas cada perfil precisa do proprio opt-in.
+  assert(dados_gravar("ajustes-p2.txt", "tamanhoUiLocal 7\n"));
+  assert(dados_gravar("ajustes-p3.txt", "tamanhoUiLocal 7\ntamanhoUiVersaoLocal 1\n"));
+  ajustes_perfil_restaurar(2);
+  assert(valor[AJ_TAMANHO_UI] == 0);
+  assert(nearf(ajustes_tamanho_ui(), 1.0f));
+  assert(definirValorDireto(AJ_TAMANHO_UI, 7));
+  ajustes_perfil_guardar(2);
+  assert(definirValorDireto(AJ_TAMANHO_UI, 0));
+  ajustes_perfil_restaurar(2);
+  assert(nearf(gfx_escala_ui_base(), 1.15f));
+  assert(definirValorDireto(AJ_TAMANHO_UI, 0));
+  ajustes_perfil_restaurar(3);
+  assert(nearf(gfx_escala_ui_base(), 1.15f));
 
   printf("ajustes_tpk_interface.c: PASS\n");
   return 0;
