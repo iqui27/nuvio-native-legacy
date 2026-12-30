@@ -7,9 +7,11 @@ trap 'rm -rf "$work"' EXIT
 flags=(-std=gnu11 -O1 -g -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -DNV_TESTE_PUBLICACAO_LEGENDA
        -fdata-sections -ffunction-sections -pthread -Isrc)
 case "$(uname -s)" in
- Darwin) flags+=(-Wl,-dead_strip -I/opt/homebrew/include -I/opt/homebrew/include/SDL2) ;;
- *) flags+=(-Wl,--gc-sections -I/usr/include/SDL2) ;;
+ Darwin) prefix=/opt/homebrew; flags+=(-Wl,-dead_strip) ;;
+ *) prefix=/usr; flags+=(-Wl,--gc-sections) ;;
 esac
+sdl=$(pkg-config --variable=prefix sdl2 2>/dev/null || sdl2-config --prefix 2>/dev/null || echo "$prefix")
+flags+=(-I"$sdl/include" -I"$sdl/include/SDL2")
 case "${SANITIZE:-0}" in
  1) flags+=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer) ;;
  thread) flags+=(-fsanitize=thread -fno-omit-frame-pointer) ;;
