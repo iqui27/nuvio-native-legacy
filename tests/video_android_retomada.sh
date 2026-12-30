@@ -1,7 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-repo=$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel 2>/dev/null || git rev-parse --show-toplevel)
-cd "$repo"
+cd "$(dirname "$0")/.."
 dir=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-video-android-retomada.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 flags=(-O1 -g -Isrc -Wno-deprecated-declarations -Wno-macro-redefined)
