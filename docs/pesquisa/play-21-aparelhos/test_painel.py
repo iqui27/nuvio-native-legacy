@@ -54,7 +54,7 @@ class Painel(TestCase):
         self.assertFalse(set(dom.alvos) - set(dom.ids))
         self.assertFalse(dom.abertos)
         self.assertEqual(dom.tags["details"], dom.tags["summary"])
-        self.assertEqual(dom.tags["details"], 33)
+        self.assertEqual(dom.tags["details"], 34)
         self.assertEqual(dom.tags["label"], 8)
         for nome, quantidade in (("tcl", 5), ("segmento", 3)):
             for n in range(quantidade):
@@ -99,6 +99,25 @@ class Painel(TestCase):
         for ruins in (dados + [alvo], [r for r in dados if r != alvo]):
             with self.assertRaises(ValueError):
                 painel.prioridade_bloco(ruins)
+
+    def test_cpu_primeiro_bloco(self):
+        raiz = painel.LAB / "promocao-android/matroska/bloco/primeiro/tabelas"
+        pares, sessoes = painel.ler(raiz / "pares.csv"), painel.ler(raiz / "sessoes.csv")
+        html = painel.primeiro_bloco(pares, sessoes)
+        self.assertIn(html, painel.gerar())
+        self.assertEqual(html, painel.primeiro_bloco(pares[::-1], sessoes[::-1]))
+        self.assertEqual(html.count("<td>Sim</td>"), 3)
+        for valor in ("26 de 32 pares", "−2992 ms", "+11 ms", "+8,69%", "+16,43%", "+11,93%"):
+            self.assertIn(valor, html)
+        for errado in (pares[:-1], pares[:-1] + pares[:1], [dict(pares[0], delta_ppm_cpu_total_ns="0")] + pares[1:],
+                       [dict(pares[0], ganho_2500_ns="0")] + pares[1:]):
+            with self.assertRaises(ValueError):
+                painel.primeiro_bloco(errado, sessoes)
+        for campo, valor in (("t_2500", "-1"), ("cpu_pool_ns", "0"), ("lado", "C"), ("posicao", "0")):
+            with self.assertRaises(ValueError, msg=campo):
+                painel.primeiro_bloco(pares, [dict(sessoes[0], **{campo: valor})] + sessoes[1:])
+        with self.assertRaises(ValueError):
+            painel.primeiro_bloco(pares, sessoes[:-1] + sessoes[:1])
 
     def test_partes_bloco(self):
         pares = painel.ler(painel.LAB / "promocao-android/matroska/bloco/partes/tabelas/pares.csv")

@@ -1536,15 +1536,21 @@ def prioridade_bloco(dados):
                       'contínuo dos dados recebidos a 1×. Não inclui decodificação, tela ou som na TV.</p>')
 
 
-def partes_bloco(pares):
+def validar_pares_de_bloco(pares, variante):
     redes = [("regular", taxa, atraso, "normal") for taxa in ("2", "8") for atraso in ("25", "350")]
     redes += [("regular", "8", atraso, "limitada") for atraso in ("25", "350")]
     redes += [("alta", "8", "350", perfil) for perfil in ("normal", "limitada")]
     campos = ("midia", "taxa_mib", "atraso_ms", "perfil", "rodada", "par", "ordem", "primeiro")
+    ordens = ("N" + variante * 2 + "N", variante + "NN" + variante)
     esperado = Counter((*rede, str(i), str(j), ordem, ordem[2*j-2])
-                       for rede in redes for i, ordem in enumerate(("NCCN", "CNNC"), 1) for j in (1, 2))
+                       for rede in redes for i, ordem in enumerate(ordens, 1) for j in (1, 2))
     if Counter(tuple(r[k] for k in campos) for r in pares) != esperado:
         raise ValueError("Par ou condição de transferência incompleta")
+    return redes
+
+
+def partes_bloco(pares):
+    validar_pares_de_bloco(pares, "C")
     linhas = []
     for chave, nome in (("regular", "11,38 Mb/s"), ("alta", "49,19 Mb/s")):
         g = [r for r in pares if r["midia"] == chave]
@@ -1591,6 +1597,67 @@ def reserva_expirada(dados):
                            ["Condição", "4K · simples", "Tempo · simples", "4K · com 404", "Tempo · com 404"], linhas) +
                     '<p class="note">Simulação de um filme. Quando o segundo erro só chegou aos 180 ms, '
                     'o player já tinha recebido a URL. Nenhuma imagem foi medida nesta série.</p>')
+
+
+def primeiro_bloco(pares, sessoes):
+    """Recuperar os dois braços por identidade, sem depender da ordem física dos CSV."""
+    redes = validar_pares_de_bloco(pares, "L")
+    def condicao(r):
+        return r["midia"], r["taxa_mib"], r["atraso_ms"], r["perfil"]
+
+    def chave(r, lado):
+        return (*condicao(r), r["rodada"], r["ordem"], r["par"], lado)
+
+    por_sessao = {chave(r, r["lado"]): r for r in sessoes}
+    if len(por_sessao) != 2 * len(pares) or len(sessoes) != len(por_sessao):
+        raise ValueError("Sessão ausente ou duplicada no primeiro bloco")
+    for par in pares:
+        n, l = (por_sessao.get(chave(par, v)) for v in "NL")
+        if not n or not l:
+            raise ValueError("Versões ausentes no primeiro bloco")
+        for sessao in (n, l):
+            lugar = int(sessao["posicao"])
+            if (not 1 <= lugar <= 4 or sessao["ordem"][lugar - 1] != sessao["lado"]
+                    or (lugar + 1) // 2 != int(sessao["par"])):
+                raise ValueError("Ordem inválida no primeiro bloco")
+            tempos = [int(sessao["t_" + t]) for t in ("0", "1500", "2500", "5000", "16000")]
+            cpu = int(sessao["cpu_total_ns"])
+            if (tempos[0] < 0 or tempos != sorted(tempos) or cpu <= 0 or
+                    cpu != int(sessao["cpu_leitor_ns"]) + int(sessao["cpu_pool_ns"])):
+                raise ValueError("Relógio ou CPU inválido no primeiro bloco")
+        for t in ("0", "1500", "2500", "5000", "16000"):
+            if int(n["t_" + t]) - int(l["t_" + t]) != int(par[f"ganho_{t}_ns"]):
+                raise ValueError("Diferença de tempo inconsistente")
+        base, nova = int(n["cpu_total_ns"]), int(l["cpu_total_ns"])
+        if (nova - base != int(par["delta_cpu_total_ns"]) or
+                round((nova / base - 1) * 1e6) != int(par["delta_ppm_cpu_total_ns"])):
+            raise ValueError("Diferença de CPU inconsistente")
+    linhas, sinais, aumentos = [], 0, 0
+    for rede in redes:
+        midia, taxa, atraso, perfil = rede
+        grupo = [r for r in pares if condicao(r) == rede]
+        def variacao(t):
+            return delta_ms(-median(int(r[f"ganho_{t}_ns"]) for r in grupo) / 1e6)
+        cpu = median(int(r["delta_ppm_cpu_total_ns"]) for r in grupo) / 10000
+        subiu = sum(int(r["delta_cpu_total_ns"]) > 0 for r in grupo)
+        aumentos += subiu
+        revisar = cpu >= 5 and subiu >= 3
+        sinais += int(revisar)
+        linhas.append(("11,38" if midia == "regular" else "49,19", taxa, atraso + " ms",
+                       "2" if perfil == "limitada" else "Livre", variacao(2500), variacao(5000),
+                       f"{cpu:+.2f}%".replace(".", ","), contagem(subiu, len(grupo)), "Sim" if revisar else "—"))
+    return detalhes("Android em bancada · Entregar só o primeiro bloco em partes e medir CPU",
+                    '<p>A variante L libera trechos de 256 KiB apenas no primeiro bloco de 4 MiB. '
+                    'N aguarda o bloco completo. A variação é L menos N dentro do par. '
+                    'Tempo negativo indica que o áudio e o vídeo chegaram antes ao extrator.</p>'
+                    + tabela("Medianas de quatro pares por rede · vídeo em Mb/s e limites em MiB/s",
+                             ["Vídeo", "Rede", "Atraso", "Teto por conexão", "Até 2,5 s", "Até 5 s",
+                              "CPU", "CPU maior", "Rever CPU"], linhas)
+                    + f'<p>O tempo de CPU subiu em {aumentos} de {len(pares)} pares. Em {sinais} das {len(redes)} condições '
+                      'a mediana subiu ao menos 5% e o aumento apareceu em pelo menos três dos quatro pares.</p>'
+                      '<p class="note">JVM em bancada. A CPU soma o leitor e os trabalhadores. A variante também valida '
+                      'a identidade do arquivo. O teste não mede a primeira imagem nem o consumo de energia da TV. '
+                      'A versão de produção mantém os limites de reserva.</p>')
 
 
 def tamanho_bloco(dados):
@@ -1923,6 +1990,7 @@ def gerar():
 {prioridade_bloco(ler(LAB / "promocao-android/matroska/bloco/prioridade/pares.csv"))}
 {tamanho_bloco(ler(LAB / "promocao-android/matroska/bloco/tamanhos/comparacoes_regular.csv") + ler(LAB / "promocao-android/matroska/bloco/tamanhos/comparacoes_alta.csv"))}
 {partes_bloco(ler(LAB / "promocao-android/matroska/bloco/partes/tabelas/pares.csv"))}
+{primeiro_bloco(ler(LAB / "promocao-android/matroska/bloco/primeiro/tabelas/pares.csv"), ler(LAB / "promocao-android/matroska/bloco/primeiro/tabelas/sessoes.csv"))}
 </section>
 <section id="lg" aria-labelledby="lg-titulo">
 <div class="kicker">TV física · Sintel</div>

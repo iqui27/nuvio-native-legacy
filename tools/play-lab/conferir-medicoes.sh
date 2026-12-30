@@ -62,10 +62,13 @@ conferir "$mkv/salto/drenagem/cancelar.py" "$mkv/salto/drenagem/cancelamento.csv
 pasta=$(mktemp -d)
 limpar_medicoes_play() {
     rm -f "$pasta/bloco.csv" "$pasta/pares.csv" "$pasta/prioridade.csv" "$pasta/resumo.csv"
-    if [[ -d "$pasta/partes" ]]; then
-        rm -f "$pasta/partes/"{sessoes,pares,resumo,efeitos}.csv
-        rmdir "$pasta/partes"
-    fi
+    local grupo
+    for grupo in partes primeiro; do
+        if [[ -d "$pasta/$grupo" ]]; then
+            rm -f "$pasta/$grupo/"{sessoes,pares,resumo,efeitos}.csv
+            rmdir "$pasta/$grupo"
+        fi
+    done
     rmdir "$pasta"
 }
 trap limpar_medicoes_play EXIT
@@ -85,5 +88,9 @@ conferir "$mkv/bloco/janelas/conferir_series.py" "$mkv/bloco/janelas" "$mkv/bloc
 conferir "$mkv/bloco/partes/resumo.py" --referencia "$mkv/bloco/tamanhos" --saida "$pasta/partes"
 for tabela in sessoes pares resumo efeitos; do
     cmp "$mkv/bloco/partes/tabelas/$tabela.csv" "$pasta/partes/$tabela.csv"
+done
+conferir "$mkv/bloco/primeiro/resumo_l.py" --referencia "$mkv/bloco/partes" --saida "$pasta/primeiro"
+for tabela in sessoes pares resumo efeitos; do
+    cmp "$mkv/bloco/primeiro/tabelas/$tabela.csv" "$pasta/primeiro/$tabela.csv"
 done
 printf 'Conferência dos dados do Play concluída.\n'

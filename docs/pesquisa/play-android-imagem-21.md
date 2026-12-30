@@ -211,6 +211,23 @@ O risco aparece ao avançar o relógio com o que de fato chegou. Na taxa maior e
 
 O contrato [DataReader do Media3](https://developer.android.com/reference/androidx/media3/common/DataReader) permite leituras curtas. O requisito de identidade usa como referência a [combinação de respostas parciais do HTTP](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.7.3). Monitorar também a frequência de origens aptas antes de investir nessa via. Não reduzir o limiar para 1,5 s com base nesse teste.
 
+## Entregar o primeiro bloco por etapas sem perder a recuperação
+
+O [segundo protótipo de leitura parcial](../../tools/play-lab/promocao-android/matroska/bloco/primeiro/README.md) separa o primeiro bloco de 4 MiB dos demais. A variante L publica 256 KiB por vez e reserva o último trecho até validar a resposta completa. Se a origem encerrar o corpo antes da hora, o leitor repete a mesma faixa e compara todos os bytes já publicados antes de liberar o restante. Um byte divergente encerra a recuperação. O arquivo precisa ter identidade forte e estável para que o mecanismo possa agir.
+
+O comparativo mede N, que aguarda o corpo completo, e L, que também verifica a identidade nas respostas. Foram seis perfis regulares e dois de alta taxa, com quatro pares por condição. O leitor de laboratório usa o código de K e o extrator Matroska do Media3 1.8.0 na JVM do MacBook. As [versões recortadas](../../tools/play-lab/promocao-android/matroska/bloco/primeiro/versoes.csv) distinguem esse ensaio da correção posterior de inicialização adaptativa e do APK usado na TCL.
+
+| Arquivo sintético 4K | Pares | Ganho mediano até 2,5 s de reserva | Pares mais rápidos | Limite observado |
+|---|---:|---:|---:|---|
+| 11,38 Mb/s | 24 | 986 ms | 24/24 | Na condição a 2 MiB/s, começar com 1,5 s deixaria um déficit projetado de 2,022 a 2,081 s. |
+| 49,19 Mb/s | 8 | 0,063 ms | 4/8 | Com teto individual, mesmo aos 2,5 s faltariam 453 a 544 ms em L. O quarto bloco já é necessário. |
+
+Os [640 marcos](../../tools/play-lab/promocao-android/matroska/bloco/primeiro/tabelas/sessoes.csv) das 64 sessões preservaram bytes, ordem, tempos de apresentação e contagem de amostras. A primeira amostra atrasou 0,135 ms na mediana pareada. As [86 verificações do leitor](../../tools/play-lab/promocao-android/matroska/bloco/primeiro/defesas.csv) e os [12 controles do extrator](../../tools/play-lab/promocao-android/matroska/bloco/primeiro/controles.csv) passaram. Esses testes não envolveram tela, decoder ou Internet. Um déficit projetado indica que os bytes dos primeiros 16 s não chegaram a tempo para essa hipótese de início. Não equivale a observar uma parada em TV.
+
+**Custo.** A CPU subiu em 26 dos [32 pares](../../tools/play-lab/promocao-android/matroska/bloco/primeiro/tabelas/pares.csv). Nas condições regulares a 2 MiB/s, as medianas de aumento foram de 8,69% e 16,43%. Em alta taxa a 8 MiB/s, 350 ms e sem teto individual, a mediana subiu 11,93%, com grande variação entre pares. O limite de 36 MiB vale só para os vetores das respostas. No caso regular foram alocados mais 84 KiB na mediana fora desses vetores. O orçamento não representa toda a memória do player.
+
+**Decisão.** Manter o protótipo na bancada. Preservar os 2,5 s da regra comum e os 5 s de recuperação. A [regra de pouca memória](../../android/app/src/main/java/space/nuvio/nativelegacy/NvPlayer.kt) inclui a TCL com 2,4 GB e impede o caminho rápido de 1,5 s. O [controle de partida](../../android/app/src/main/java/space/nuvio/nativelegacy/PartidaPlayer.kt) também exige evidência da abertura atual. A tabela do laboratório conhece a cobertura de áudio e vídeo por uma referência externa. O leitor HTTP de produção não recebe esse dado no instante de cada leitura. Usá-lo para disparar uma liberação extra criaria uma vantagem irreal na bancada.
+
 ## Quando o Play chega no último byte da inicialização
 
 O [teste do objeto de inicialização](../../tools/play-lab/promocao-android/init-adaptativo/README.md) usou as mesmas trilhas de vídeo AVC e áudio AAC em Media3 1.8.0. Durante o preparo, o leitor HTTP da ficha podia ter entregue o último byte da inicialização. O Play trocava a fábrica para o acesso paralelo. A solicitação posterior de oito bytes feita pelo extrator passava a ser uma requisição além do fim, com resposta HTTP 416.

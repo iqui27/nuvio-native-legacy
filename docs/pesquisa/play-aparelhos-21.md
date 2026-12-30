@@ -558,6 +558,8 @@ A [leitura de janelas pequenas](play-android-imagem-21.md#quando-é-melhor-concl
 
 O [protótipo de entrega em partes](play-android-imagem-21.md#blocos-de-4-mib-entregues-em-partes) manteve blocos de 4 MiB e as mesmas quatro vagas. Entregar o prefixo já recebido adiantou a cobertura de 2,5 s em todos os 32 pares. A mediana do ganho foi de 974 ms no perfil regular e de 313 ms no de alta taxa. A primeira amostra de vídeo teve diferença mediana de apenas 3 ms no conjunto. A taxa alta ainda apresentou risco de interrupção com teto individual. A mudança ficou na JVM do laboratório.
 
+Ao [liberar só o primeiro bloco em trechos de 256 KiB](play-android-imagem-21.md#entregar-o-primeiro-bloco-por-etapas-sem-perder-a-recuperação), repetimos os 32 pares e conferimos 640 marcos de áudio e vídeo. O arquivo de 11,38 Mb/s adiantou a reserva de 2,5 s em 986 ms. No de 49,19 Mb/s, esse ganho caiu para 0,063 ms. A CPU do leitor e de seus trabalhadores subiu em 26/32 pares. Os 86 controles diretos e os 12 controles do extrator confirmaram as respostas esperadas, inclusive em cancelamentos e recuperações. O experimento permanece fora do aplicativo.
+
 O consumo até a amostra realmente usada e o custo mais adiante são critérios da mesma decisão. Um contador melhor aos oito bytes não autoriza liberar mais conexões ou reduzir a proteção contra interrupções.
 
 ### Distribuição de arquivos sob controle da equipe

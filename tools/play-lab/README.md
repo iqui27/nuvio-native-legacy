@@ -42,6 +42,8 @@ O [ensaio das janelas de leitura](promocao-android/matroska/bloco/janelas/README
 
 A [entrega em partes do mesmo bloco](promocao-android/matroska/bloco/partes/README.md) adiantou a reserva de 2,5 s nos 32 pares. Os 640 marcos e os controles de leitura curta foram conferidos. Em quatro pares houve uma solicitação especulativa extra. Variante isolada, sem ativação no app.
 
+O [primeiro bloco em passos de 256 KiB](promocao-android/matroska/bloco/primeiro/README.md) acrescenta comparação de todos os bytes já entregues se faltar o final da resposta. O ganho de 986 ms até 2,5 s concentrou-se no arquivo de taxa regular. A CPU aumentou em 26 de 32 pares. A conferência recompõe as tabelas de 64 sessões e valida os 98 controles sem executar a JVM.
+
 O [laboratório do TPK nativo](tizen-tpk/README.md) descreve a captura de vídeo no emulador. A [prova da duração de OK](../../docs/pesquisa/play-21-aparelhos/tizen-gestos/README.md) separa o instante em que o comando entra na fila daquele em que a ficha o processa. A [bateria de 32 cliques](../../docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/MEDICAO.md) mede a imagem e os 30 s seguintes na mesma abertura. O [controle do relógio](../../docs/pesquisa/play-21-aparelhos/tizen-estabilidade-rj/relogio.md) separa a decisão de mostrar o vídeo do instante observado na tela.
 
 A [comparação com a integração de 2.1](../../docs/pesquisa/play-21-aparelhos/tizen-integracao/README.md) inclui 32 cliques com dois provedores e 12 gestos com a correção ativa. As janelas de captura e os intervalos alinhados dos relógios podem ser conferidos sem o emulador.
