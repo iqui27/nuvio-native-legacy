@@ -429,3 +429,11 @@ const char *js_valor_raiz_em(const char *ini, const char *fim, const char *chave
   }
   return NULL;
 }
+
+const char *js_campo_array_raiz(const char *corpo, const char *chave) {
+  if (!corpo) return NULL;
+  const char *obj = pula(corpo);
+  if (*obj != '{') return NULL;
+  const char *v = js_valor_raiz_em(obj, NULL, chave);
+  return v && *v == '[' ? v : NULL;
+}

@@ -6,6 +6,8 @@ enum { ILHA_INFO = 0, ILHA_OK, ILHA_ERRO, ILHA_ACENTO };
 typedef struct { const char *chave; int tipo; const char *texto; unsigned ms; int comHora; } IlhaAvisoEx;
 static char avisoTexto[300], erroTitulo[200], canalId[80], canalNome[80], motivoAddon[80];
 static int avisos, tipoAviso, mini, erros;
+static const char *dicaAddon, *ultimaDica;
+static int filtroBloqueou, semPlanoTeste;
 static const char *i18n(const char *s) { return s; }
 static const char *ilha_forte(char *d, size_t n, const char *s) { snprintf(d, n, "\x02%s\x02", s); return d; }
 static void ilha_avisar_ex(const IlhaAvisoEx *a) {
@@ -21,14 +23,14 @@ static void motivoCanalXtream(char *t, size_t nt, char *d, size_t nd) {
   snprintf(t, nt, "A assinatura Xtream venceu."); snprintf(d, nd, "x");
 }
 static void player_erro_fonte(void) { erros++; }
-static void player_erro_fonte_motivo(const char *t, const char *d) { (void)d; erros++; snprintf(erroTitulo, sizeof erroTitulo, "%s", t); }
-static int debrid_sem_plano(void) { return 0; }
+static void player_erro_fonte_motivo(const char *t, const char *d) { ultimaDica = d; erros++; snprintf(erroTitulo, sizeof erroTitulo, "%s", t); }
+static int debrid_sem_plano(void) { return semPlanoTeste; }
 static int debrid_sem_plano_novo(void) { return 0; }
 static const char *debrid_sem_plano_frase(int m) { (void)m; return ""; }
 static int debrid_fora_de_cache(void) { return 0; }
 static int debrid_ativo(void) { return 0; }
 static int p2p_ativo(void) { return 0; }
-static int stream_filtro_bloqueou(void) { return 0; }
+static int stream_filtro_bloqueou(void) { return filtroBloqueou; }
 static int stream_qtd_torrents(void) { return 0; }
 static int stream_torrents_para_p2p(void) { return 0; }
 static int stream_n(void) { return 0; }
@@ -36,6 +38,10 @@ static int motivoDebridExpiracao(char *m, size_t n) { (void)m; (void)n; return 0
 static int addons_motivo_vazio(char *m, size_t n) {
   if (!motivoAddon[0]) return 0;
   snprintf(m, n, "%s", motivoAddon); return 1;
+}
+static int addons_motivo_vazio_dica(char *m, size_t n, const char **dica) {
+  *dica = dicaAddon;
+  return addons_motivo_vazio(m, n);
 }
 #include "recorte.inc"
 
@@ -63,5 +69,21 @@ int main(void) {
   erroSemFonte();
   assert(!avisos && erros == 1 && !strcmp(erroTitulo, "Nenhuma fonte deste canal abriu agora"));
   puts("PASS: falha de canal na previa avisa pela ilha; tela cheia segue com o cartao");
+
+  canal("", "", 0);
+  snprintf(motivoAddon, sizeof motivoAddon, "Limite atingido");
+  dicaAddon = "Tente novamente mais tarde";
+  assert(erroSemFonte() == dicaAddon && ultimaDica == dicaAddon);
+  assert(erros == 1 && !strcmp(erroTitulo, motivoAddon));
+  // Filtros e debrid têm precedência sobre o erro informado por um add-on.
+  filtroBloqueou = 1;
+  assert(!erroSemFonte() && strstr(ultimaDica, "filtros"));
+  filtroBloqueou = 0;
+  semPlanoTeste = 1;
+  assert(!erroSemFonte() && strstr(ultimaDica, "fonte direta"));
+  semPlanoTeste = 0;
+  dicaAddon = NULL;
+  assert(!erroSemFonte() && strstr(ultimaDica, "recarregar"));
+  puts("PASS: VOD usa a mesma dica no cartao e na folha, sem sugerir recarga no limite");
   return 0;
 }

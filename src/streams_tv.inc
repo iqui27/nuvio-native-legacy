@@ -130,7 +130,7 @@ static void fonTvGrupo(GfxRect r, const char *nome, const char *sub, int n, floa
   if (sub) ftv_texto(TXT_G20M, sub, r.x + 34 + w, r.y + 26, 200, 0, 0, .66f, a);
   snprintf(b, sizeof b, i18n(n == 1 ? "%d fonte" : "%d fontes"), n); ftv_texto(TXT_G20M, b, r.x + r.w - 22, r.y + 26, 200, 1, 0, .66f, a);
 }
-static FtvMola fonTvAba, fonTvBt[BT_N];
+static FtvMola fonTvBt[BT_N];
 static void fonTvBotao(GfxRect r, int k, const char *ic, int on, int ligado, float a) {
   static Uint32 t0; Uint32 t = SDL_GetTicks(); static float dt;
   if (t != t0) { dt = t - t0 < 200 ? (t - t0) / 1000.0f : .016f; if (dt > .05f) dt = .05f; t0 = t; }
