@@ -100,6 +100,72 @@ static void proximoNoGrupo(Stream *v) {
   }
 }
 
+static void proximoMesmaFaixa(Stream *v) {
+  const char *anterior = "tt3333330:1:1", *alvo = "tt3333330:1:2";
+  fontepref_definir_perfil(8);
+  fontepref_configurar(1, 3600, 1, 1);
+  for (int i = 0; i < 3; i++) {
+    int altura = i == 1 ? 1080 : 2160;
+    char url[100];
+    snprintf(url, sizeof url, "https://exemplo.invalido/faixa/%d.mkv", i);
+    fonteB(&v[i], "Addon", i == 1 ? "Addon 1080p" : "Addon 2160p", url,
+           altura, 0, i == 2 ? "temporada|H" : "temporada|G");
+    v[i].arquivoReal = v[i].emCache = 1;
+    v[i].addonIdentidade = 71;
+    v[i].fileIdx = -1;
+    strcpy(v[i].addonChave, "grupo-fixture");
+    strcpy(v[i].container, "mkv");
+    strcpy(v[i].audioIdiomas, "pt-BR");
+    snprintf(v[i].arquivo, sizeof v[i].arquivo,
+             "Show.S01E%02d.%dp.WEB-DL.HEVC.SDR.EAC3.5.1.PTBR-%s.mkv",
+             i ? 2 : 1, altura, i == 2 ? "OUT" : "LAB");
+  }
+  stream_definir_alvo(alvo);
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == -1, "só existir um 4K não cria uma preferência");
+  fontepref_tocando(anterior, &v[0]);
+  CONFERE(stream_automatico() == 2 && fontepref_binge_tocando(alvo) == 2,
+          "o grupo baixou a resolução, mas a líder elegível conserva 4K e áudio de E1");
+  CONFERE(stream_automatico_excluir(2) && fontepref_binge_tocando(alvo) == 1,
+          "a exclusão do 4K preserva o 1080p disponível");
+  stream_definir_lista(v + 1, 2);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "a líder 4K vale mesmo sem o vizinho E1 na lista");
+  Stream valida = v[2];
+  v[2].addonIdentidade++;
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "o nome do provedor não identifica a instalação");
+  v[2] = valida; v[1].addonIdentidade++;
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "o grupo de outra instalação não permite a troca");
+  v[1].addonIdentidade--;
+  v[2].arquivoReal = 0;
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "um rótulo 4K não identifica o episódio");
+  v[2] = valida; strcpy(v[2].legendaIdiomas, "en");
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "legendas distintas impedem promover a alternativa");
+  v[2] = valida; v[2].dolbyVision = 1;
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "o 4K não pode introduzir Dolby Vision");
+  v[2] = valida; strcpy(v[2].arquivo, "Show.S01E02.2160p.WEB-DL.HEVC.SDR.AAC.2.0.PTBR-OUT.mkv");
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "a faixa estéreo não substitui o 5.1 que tocou");
+  v[2] = valida; strcpy(v[2].arquivo, "Outro.S01E02.2160p.WEB-DL.HEVC.SDR.EAC3.5.1.PTBR-OUT.mkv");
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "outra obra com o mesmo episódio não confirma a faixa");
+  v[2] = valida; v[2].appResolvido = 1;
+  stream_definir_lista(v, 3);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "não troca a origem direta por uma rota resolvida pelo app");
+  v[2] = valida;
+  stream_definir_lista(v, 3);
+  fontepref_tocando(anterior, &v[1]);
+  CONFERE(fontepref_binge_tocando(alvo) == 1, "1080p que realmente tocou continua preferido");
+  fontepref_tocando(anterior, &v[0]);
+  fontepref_definir_perfil(9);
+  CONFERE(fontepref_binge_tocando(alvo) == -1 && !fontepref_preserva_4k(alvo, &v[1], &v[2]),
+          "trocar de perfil apaga inclusive a evidência 4K");
+}
+
 int main(void) {
   const char *dir = getenv("NUVIO_DADOS");
   Stream v[4], tocou;
@@ -237,6 +303,7 @@ int main(void) {
       fclose(f); } }
 
   proximoNoGrupo(v);
+  proximoMesmaFaixa(v);
 
   // ---- sair da conta apaga tambem a automatica
   fontepref_esquecer();
