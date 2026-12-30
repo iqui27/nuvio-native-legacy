@@ -107,7 +107,10 @@ int main(void) {
     assert(nr == 4 && nv_audio_mkv_recuperado(&r[1]) && r[3].ordinalMkv == 3);
     AudioCand c[NV_FAIXA_MAX];
     for (int i = 0; i < nr; i++) {
-      snprintf(r[i].rotulo, sizeof r[i].rotulo, "%s track %d", r[i].idioma, i);
+      char idiomaFaixa[sizeof r[i].idioma];
+      memcpy(idiomaFaixa, r[i].idioma, sizeof idiomaFaixa);
+      assert(memchr(idiomaFaixa, '\0', sizeof idiomaFaixa));
+      snprintf(r[i].rotulo, sizeof r[i].rotulo, "%s track %d", idiomaFaixa, i);
       c[i] = (AudioCand){ r[i].idioma, r[i].codec, r[i].rotulo, r[i].canais,
                           audioesc_dts_truehd(r[i].codec, r[i].rotulo), 1, r[i].numero };
     }

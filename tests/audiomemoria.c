@@ -94,7 +94,9 @@ int main(void) {
 
   ok(abrir("tt9000001", SP, &o) == 0 && o == AUDIOESC_PREF1, "E1 abre no ingles preferido");
   escolherAMao(1);
-  ok(dados_ler("audiomemoria-p1.txt") != NULL, "a escolha foi gravada no arquivo do perfil 1");
+  char *gravada = dados_ler("audiomemoria-p1.txt");
+  ok(gravada != NULL, "a escolha foi gravada no arquivo do perfil 1");
+  free(gravada);
 
   // A sessao ja segurava isto antes; o caso e o mesmo titulo de novo (E2).
   ok(abrir("tt9000001", SP, &o) == 1 && o == AUDIOESC_LEMBRADA, "E2 na mesma sessao: japones");
