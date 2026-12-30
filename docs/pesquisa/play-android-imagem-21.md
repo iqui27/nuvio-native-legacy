@@ -1,0 +1,118 @@
+# Android TV · por que um quadro entregue ainda pode deixar a tela parada
+
+Revisão de 30 de dezembro de 2026 após a rodada de aparelhos. Consulte os [dados por tentativa](play-21-aparelhos/tcl-laboratorio-4k.csv) e o [ensaio reproduzível](../../tools/play-lab/mkv-4k/tv/README.md). A busca complementar usou Firecrawl para localizar discussões, ler o Android Open Source Project, as notas do Media3 e o código por versão. O Context7 devolveu a documentação corrente, sem garantia de corresponder ao pacote consultado. Para confirmar nomes e valores, prevaleceu o código das versões indicadas abaixo.
+
+## Duas esperas diferentes
+
+Na sessão 12 a tecla chegou ao player de teste. Ele sinalizou o primeiro quadro em 619 ms. A camada registrou a primeira apresentação em 970 ms. A mudança para o estado pronto veio aos 4.250 ms e a segunda apresentação aos 4.566 ms. Um cronômetro encerrado no aviso do player ignoraria quase quatro segundos de tela parada. A medição parte do relógio da tecla na TV. Uma câmera externa ainda seria necessária para incluir o transporte do controle e a resposta do painel.
+
+A mídia estava em AVC 3840 × 2160, SDR BT.709, 24 fps na origem, AAC estéreo silencioso a 48 kHz. O campo de FPS lido no primeiro evento do app veio como `-1`. O nome do decoder registrado no processo foi `c2.mtk.avc.decoder`. O player de laboratório usa os dois leitores HTTP da aplicação com controle de carga padrão do ExoPlayer. A aplicação completa usa outro controle de carga.
+
+| Sessão | Arquivo | Consultou a camada | Posição ao encerrar | Entregues | Descartados | Descartados / soma |
+|---|---|---|---:|---:|---:|---:|
+| 12 | Virtual | Sim | 29,171 s | 143 | 537 | 79,0% |
+| 24 | Virtual | Sim, com uma captura | 29,531 s | 142 | 558 | 79,7% |
+| 36 | Virtual | Não | 30,543 s | 137 | 485 | 78,0% |
+| 48 | Original | Sim | 29,857 s | 158 | 550 | 77,7% |
+
+As quatro janelas terminaram 33 s após o aviso de quadro. Não houve transição de volta para espera após o estado pronto. O percentual é uma razão entre contadores do Media3 e não a fração de pixels perdidos no painel. Sem consultar o compositor ou sem o preenchimento virtual, o problema continuou. Permaneceram o transporte pelo ADB, a carga das máquinas, o aparelho, o mesmo fluxo AVC e a implementação de renderização. Ainda há várias causas possíveis. Só o leitor corrigido teve a janela longa. Os dados não permitem atribuir a perda ao reparo nem extrapolá-la ao Nuvio completo.
+
+## O que mudou quando retiramos a ponte ADB
+
+A segunda rodada manteve a TCL, o aplicativo isolado, a saída SurfaceView e o Media3 1.8.0. Em cada sessão longa o contador termina 33 s depois do aviso do player. Os tempos abaixo são medianas desde o OK registrado pela TV. As apresentações vêm de amostras do compositor. Os contadores de saída e descarte são somas dos registros finais do player, sem somar as janelas intermediárias.
+
+| Caminho do arquivo em 4K | Sessões válidas | Aviso | Primeira apresentação | Segunda apresentação | Entregues | Descartados |
+|---|---:|---:|---:|---:|---:|---:|
+| Local na TV, quatro combinações | 16/16 | 236 ms | 232 ms | 372 ms | 12.635 | 0 |
+| Local na TV, só o MKV AVC original, subconjunto acima | 4/4 | 238 ms | 234 ms | 359 ms | 3.158 | 0 |
+| HTTP dentro da TV, leitor padrão | 2/2 | 466 ms | 464 ms | 631 ms | 1.578 | 0 |
+| HTTP dentro da TV, leitor anterior | 2/2 | 401 ms | 407 ms | 557 ms | 1.579 | 0 |
+| HTTP dentro da TV, leitor corrigido | 2/2 | 367 ms | 373 ms | 565 ms | 1.578 | 0 |
+
+Em oito sessões locais, metade de cada grupo, não consultamos o compositor durante a reprodução. Por isso as medianas de apresentação têm metade da amostra local. Os números de entrega e a mediana do aviso incluem todas. Em todos os controles locais e nas seis sessões HTTP finais os contadores de perda de entrada, salto até quadro-chave, espera após o início e pausa ficaram em zero. O deslocamento médio do processamento de vídeo, ponderado pela contagem, foi +44,82 ms no arquivo e +44,87 ms no HTTP. Não há evidência para aumentar a antecedência de renderização no aplicativo inteiro com base na primeira rodada.
+
+A mídia AVC em MKV e MP4 compartilha os 1.152 pacotes de vídeo e os 2.251 de áudio. Os grupos HEVC e AVC sem quadros B usam outro vídeo e servem apenas ao diagnóstico. O MKV AVC completo tem 68.302.716 bytes. Os APKs das rodadas local e HTTP usam o mesmo arquivo, SHA-256 `886b2a794a470c8a9393b6ebb86857d7a7f6765c8d3d0006df6e85271c67352a`. Na sessão 48 da primeira rodada conferimos tamanho, formato e amostras. Falta um hash integral daquela mídia para afirmar identidade byte a byte entre rodadas.
+
+- [Pacotes e arquivos](play-21-aparelhos/tcl-midia-local.csv) e [16 sessões locais](play-21-aparelhos/tcl-4k-local.csv). Cada sessão completa tem seis linhas de acompanhamento e uma linha `fim`.
+- [Controle HTTP inicial](play-21-aparelhos/tcl-4k-loopback-v3.csv). As quatro partidas dos leitores Nuvio entregaram 3.157 quadros sem descarte. As duas partidas do leitor padrão falharam antes da primeira solicitação. O bloqueio era do seletor de proxy do laboratório. Os erros permanecem na série.
+- [Controle HTTP corrigido](play-21-aparelhos/tcl-4k-loopback.csv) e [receita com os testes do seletor](../../tools/play-lab/mkv-4k/tv/loopback/README.md). A consulta do Android usou três vezes a origem local em cada partida do leitor padrão. Nenhum destino foi recusado. A leitura continua limitada ao caminho exato da mídia. A ordem foi padrão, anterior, corrigido, corrigido, anterior, padrão. A primeira abertura fria pode afetar a comparação.
+
+### Quanto cada leitor pediu
+
+Todos entregaram ao extrator 68.303.668 bytes por sessão. Uma busca interna pode reler dados. Cada leitor Nuvio recebeu 20 respostas parciais e o servidor contabilizou 69.351.484 bytes escritos. O padrão recebeu três respostas parciais e o servidor registrou 85.997.628 e 87.242.812 bytes escritos, com um envio interrompido em cada sessão. Nenhuma sessão final teve erro de servidor, resposta 200 ou recusa. A contagem de escrita inclui dados que podem ter ficado nas filas de transporte. Não equivale a bytes consumidos pelo decoder.
+
+Esse ensaio elimina a necessidade de uma rede externa para o fluxo de mídia. A carga, a rota da rede, o servidor, as respostas e o instante do teste mudaram em relação à ponte. A perda de 78% observada com a ponte não se repetiu. A evidência disponível não identifica uma causa única. Ainda falta o controle por HTTP direto na rede local sem ADB como intermediário de mídia, com variação de latência, limites por conexão, 4K de alta vazão, áudio audível e o controle de carga do aplicativo.
+
+## Da primeira apresentação ao movimento na aplicação
+
+As [aberturas](play-21-aparelhos/tcl-aberturas.csv) da aplicação completa usaram outro conteúdo, AVC 1080p e AC-3 de seis canais. Em G, na volta rápida, a mediana do intervalo entre as duas primeiras apresentações foi 742 ms. Em A final foi 304 ms. Após espera longa os dois grupos ficaram perto de 33 ms, embora o aviso do player precedesse a primeira apresentação em cerca de 800 ms. O ponto da espera muda entre cenários.
+
+Em três [gravações](play-21-aparelhos/tcl-visual.csv) de G pela ficha foi possível cruzar os dois relógios no mesmo gesto. Na tabela, os tempos partem do OK. O último campo vem de amostras discretas da imagem composta. A presença da gravação também pesa no aparelho.
+
+| Ensaio | Aviso monotônico | Camada | Segunda apresentação | Primeira cena nas capturas | Cena nítida |
+|---|---:|---:|---:|---:|---:|
+| PGV01 | 3.040 ms | 3.069 ms | 3.954 ms | 3.998 ms | 4.072 ms |
+| PGV03 | 3.540 ms | 3.574 ms | 4.515 ms | 4.615 ms | 4.732 ms |
+| PGV05 | 3.429 ms | 3.445 ms | 3.862 ms | 3.950 ms | 4.217 ms |
+
+Nas três, a primeira cena positiva caiu de 45 a 100 ms após a segunda apresentação. Em duas faltou a sequência de quatro apresentações no trecho curto da sonda. Na saída do controlador, `eventTime` é o instante da tecla, e o Winscope usa o instante do atendimento da tecla registrado no log. Uma diferença pequena ou negativa entre esses instrumentos é possível. O cruzamento não prova que a interface cobriu um quadro pronto ou que houve um atraso fixo no decoder.
+
+O [controle de saída do Media3 1.8.0](https://github.com/androidx/media/blob/1.8.0/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/VideoFrameReleaseControl.java#L335-L381) pode liberar o primeiro quadro antes de o relógio avançar. A investigação pelo Firecrawl apontou o histórico de problemas no início do áudio. O Context7 retornou a documentação 1.8.1 para a consulta sobre a 1.8.0. Conferimos a assinatura no [AnalyticsListener 1.8.0](https://github.com/androidx/media/blob/1.8.0/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/analytics/AnalyticsListener.java#L951-L964). `onAudioPositionAdvancing` distingue o instante estimado de início do áudio da hora da notificação. O Nuvio já registra ambos no Android. Os arquivos filtrados desta bateria não preservaram esse evento. Não há evidência suficiente para atribuir a espera ao áudio.
+
+Para a próxima medida, correlacionar a seleção de trilhas, a prontidão, o relógio estimado de áudio e a segunda apresentação na mesma sessão. Manter a saída de áudio, HDR, a tela de abertura e a política de sincronização. Só mudar uma delas depois de localizar o atraso.
+
+## O que instrumentar e em que ordem
+
+1. **Dividir a partida.** Registrar a tecla, a origem confirmada, a adoção com reserva real, o primeiro byte, a primeira amostra, o aviso do decoder, a apresentação da camada, a primeira cena reconhecível, a segunda imagem e o começo da cadência. Usar o mesmo identificador efêmero por pedido. Uma troca de superfície pode disparar outro aviso.
+2. **Separar entrada e saída do decoder.** A cada cinco segundos capturar diferenças de `queuedInputBufferCount`, `droppedInputBufferCount`, `droppedToKeyframeCount`, `renderedOutputBufferCount` e `droppedBufferCount`. O último já inclui os descartes de entrada. Somá-los novamente inflaria a perda. Conferir a [implementação de DecoderCounters na 1.8.0](https://github.com/androidx/media/blob/1.8.0/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/DecoderCounters.java).
+3. **Comparar prontidão com a hora prevista.** Em [onVideoFrameProcessingOffset](https://developer.android.com/reference/androidx/media3/exoplayer/analytics/AnalyticsListener#onVideoFrameProcessingOffset(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,long,int)), acumular tempos e contagens antes de dividir. Valor negativo significa que os quadros ficaram disponíveis tarde. Associar ao tempo de mídia realmente em reserva, às pausas e à fila de leitura. Não guardar mensagens livres, títulos, URLs ou chaves.
+4. **Controlar a rede.** O teste sem rede passou. Repetir os mesmos pacotes por HTTP direto na rede local. Alternar a ordem, incluir controle longo de ambos os leitores, observar pressão de memória, energia, calor, pausas e diferença entre áudio e vídeo. Trocar o codec serve para diagnóstico separado. Não contar a recodificação como melhoria de qualidade equivalente.
+
+## Candidatos para a bancada
+
+| Mudança | Evidência e decisão |
+|---|---|
+| Programar a saída um pouco antes | O [controle da 1.8.0](https://github.com/androidx/media/blob/1.8.0/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/VideoFrameReleaseControl.java) usa 50.000 µs. O [código da fábrica na 1.11.2](https://github.com/androidx/media/blob/1.11.2/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/DefaultRenderersFactory.java) expõe `setVideoRendererEarlySchedulingThresholdUs` como experimental. O [renderer da 1.11.2](https://github.com/androidx/media/blob/1.11.2/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java) mantém 50 ms por padrão. A [nota de versão](https://developer.android.com/jetpack/androidx/releases/media3#1.11.0) menciona um nome diferente. Usar o artefato exato. Após resolver a [migração isolada](../../tools/play-media3/README.md), comparar o padrão com uma janela maior mantendo sincronismo e taxa de descarte como limites. |
+| Antecipar só a fonte com chance real de adoção | O [PreloadManager](https://developer.android.com/media/media3/exoplayer/preloading-media/preloadmanager) oferece controle de prioridade. A aplicação já prepara mídia. Antes de trocar a implementação, medir o tempo entre a confirmação da origem e a reserva positiva. Uma preparação adotada ainda pode estar vazia. Não aumentar conexões em rede limitada. |
+| Testar o caminho direto do decoder ao hardware de exibição | O [AOSP](https://source.android.com/docs/devices/tv/multimedia-tunneling) descreve o relógio de áudio, o primeiro quadro e o compositor no modo de túnel. Exige suporte das faixas, áudio e vídeo sincronizados, validação de legendas, sobreposições e HDR. Mudar o caminho também muda o que é possível medir pela camada. Manter em aparelho de teste até confirmar por imagem externa. |
+
+O [relato de TV sobre agendamento](https://github.com/androidx/media/issues/2990) motivou a investigação. [Outro relato em MediaTek](https://github.com/androidx/media/issues/3347) trata de HEVC, com discussão de timestamps do contêiner. A TCL aqui recebeu AVC em Matroska. Não há diagnóstico comum confirmado. Aumentar a tolerância de descarte pode melhorar o contador e deixar o vídeo atrasado. A primeira exigência continua sendo movimento real e som sincronizado.
+
+## O custo de reabrir no byte quatro
+
+O [ensaio da JVM com Media3 1.8.0](../../tools/play-lab/promocao-android/matroska/README.md) reproduz o trabalho entre o clique e a primeira amostra comprimida. O [reconhecedor de Matroska](https://github.com/androidx/media/blob/1.8.0/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Sniffer.java#L39-L56) pede quatro bytes. O [extrator](https://github.com/androidx/media/blob/1.8.0/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java#L720-L737) só solicita a ida ao índice depois de interpretar os elementos necessários. Em seguida, [volta ao primeiro bloco](https://github.com/androidx/media/blob/1.8.0/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java#L1859-L1876). A ordem explica por que um salto imediato após oito bytes projetou um ganho que não chegou ao vídeo.
+
+Nesta mídia, o primeiro salto veio após 238 leituras positivas, com 760 bytes ao todo. A troca para o leitor paralelo aconteceu logo após os quatro primeiros bytes. O novo GET ao byte quatro devolveu a espera que a adoção tinha evitado. No servidor com 650 ms por GET, a mediana até a primeira amostra caiu apenas 3,39 ms. Os dois caminhos exigiram quatro GETs. A abertura direta precisou de três. As [120 observações](../../tools/play-lab/promocao-android/matroska/resultados.csv) entregaram a mesma amostra AVC 3840 × 2160, verificada por tamanho e SHA-256. O ensaio não decodifica nem exibe essa amostra.
+
+O [contrato de leitura](https://github.com/androidx/media/blob/1.8.0/libraries/common/src/main/java/androidx/media3/common/DataReader.java#L21-L39) admite retornos menores que o limite pedido. O [HTTP padrão](https://github.com/androidx/media/blob/1.8.0/libraries/datasource/src/main/java/androidx/media3/datasource/DefaultHttpDataSource.java#L716-L741) deixa o fluxo de entrada definir quantos bytes chegaram. A [entrada do extrator](https://github.com/androidx/media/blob/1.8.0/libraries/extractor/src/main/java/androidx/media3/extractor/DefaultExtractorInput.java#L134-L162) pode pedir mais dados para completar a inspeção. Assim, uma tentativa de ler até 4 KiB pode devolver só quatro bytes. Esperar pelo preenchimento total acrescentaria bloqueio em uma resposta fragmentada. A hipótese mais limitada é conservar o excedente de uma única leitura, sem esperar por um segundo pacote. A quantidade até o salto varia com a mídia.
+
+O Context7 indicou o acervo do AndroidX. A busca pelo contrato de leitura não trouxe o trecho da versão embarcada. A consulta pelo Firecrawl e a conferência direta dos arquivos acima usaram a etiqueta `1.8.0`.
+
+## O pedido do Android e o corpo lento
+
+O [carregador progressivo da versão 1.8.0](https://github.com/androidx/media/blob/1.8.0/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriod.java#L1124-L1135) inclui duas flags de cache, a posição e a chave do item. Também envia um [campo ICY](https://github.com/androidx/media/blob/1.8.0/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriod.java#L1186-L1191), mesmo no VOD. As constantes de [IcyHeaders](https://github.com/androidx/media/blob/1.8.0/libraries/extractor/src/main/java/androidx/media3/extractor/metadata/icy/IcyHeaders.java#L26-L40) resultam em `Icy-MetaData: 1`. A consulta no Context7 ajudou a localizar a API mais geral. O Firecrawl, os fontes da etiqueta e o bytecode usado pela bancada permitiram conferir a versão exata.
+
+O primeiro adaptador construía o pedido sem esses dados. Nos [48 controles com o pedido corrigido](../../tools/play-lab/promocao-android/matroska/pedido-real/README.md), todos os braços reabriram no byte zero ao adotar a ficha durante a abertura. Mantivemos o pedido do Media3. O [leitor da ficha](../../android/app/src/main/java/space/nuvio/nativelegacy/HttpPreparo.kt) verifica a representação antes de reaproveitar o tamanho ou compartilhar o trecho. Uma resposta com metadados de rádio intercalados ou que varie conforme ICY não serve.
+
+A [série da integração](../../tools/play-lab/promocao-android/matroska/integrado/README.md) testou três revisões com o pedido real. A primeira aproveitou o cabeçalho. A segunda também limitou o fim da faixa na adoção do índice. No entanto, iniciar a leitura de corpo depois do clique podia acrescentar 644 ms se a resposta inicial parasse logo após os cabeçalhos. A terceira passou a usar os bytes de uma leitura que a ficha já havia iniciado. Se o clique chegar antes, o leitor segue para a reprodução paralela. Uma chamada anterior já bloqueada ainda pode demorar.
+
+Na última série, com o atraso de corpo, a mediana foi 210 ms contra 211 ms. Na janela forçada após os primeiros quatro bytes, com 650 ms por GET, foram 1.325 contra 1.977 ms. Com o clique antes da leitura, foram 2.316 contra 2.306 ms. A duração natural entre os primeiros quatro bytes e o salto teve mediana de 0,220 ms na JVM do novo leitor. Nenhuma dessas medições mostra quantos cliques reais caem nesse intervalo.
+
+O [ajuste de pré-carregar vídeo](../../src/ajustes.c) começa desligado. Ele pode consumir franquia e iniciar uma inclusão no serviço de debrid antes da reprodução. A [ficha](../../src/player.c) respeita a configuração, o estado do player e a rede permitida. Abrir a lista de fontes e preparar vídeo são ações distintas. A prioridade para a configuração padrão continua sendo encurtar o trabalho feito **depois** do OK.
+
+## Quando o clique chega sem preparo
+
+O índice de um MKV pode ficar no fim. Na versão 1.8.0, o [extrator Matroska](https://github.com/androidx/media/blob/1.8.0/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java#L1861-L1875) guarda o ponto de leitura, pede o índice e depois volta ao ponto guardado. O [carregador progressivo](https://github.com/androidx/media/blob/1.8.0/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/source/ProgressiveMediaPeriod.java#L1054-L1105) fecha a fonte ao sair do ciclo e abre a posição pedida na iteração seguinte. O Context7 consultado para 1.8.0 retornou referências da 1.8.1. A verificação deste comportamento usou os dois fontes da versão embarcada pelo Firecrawl e a leitura direta dos trechos correspondentes.
+
+O [experimento de salto](../../tools/play-lab/promocao-android/matroska/salto/README.md) usou o mesmo arquivo físico e o mesmo extrator. A adaptação experimental controlava as fontes e os fechamentos. A variante normal N reabriu a fonte no retorno. S manteve a conexão inicial, abriu outra para ler o índice e retomou a primeira no ponto exato. Nenhuma variante iniciou tráfego antes do clique.
+
+| Índice e rede | Mediana da primeira amostra N | Primeira em S | Efeito mais adiante |
+|---|---:|---:|---|
+| Índice final, 650 ms por resposta | 1.974 ms | 1.314 ms | Na 24ª, 2.879 ms em N e 2.221 ms em S. Abertura com três pedidos em N e dois em S. |
+| Índice frontal, 650 ms por resposta | 662 ms | 666 ms | Um pedido nos dois. O salto já não existe. |
+| Pausa após 96 KiB, 50 ms por resposta | 176 ms | 113 ms | A 8ª amostra chegou em 201 ms em N e 790 ms em S. |
+| Desconexão após 4 KiB | 4/4 aberturas | 0/4 aberturas | O controle se recuperou ao reabrir. A variante continuou presa à primeira resposta. |
+
+O [arquivo com 120 sessões](../../tools/play-lab/promocao-android/matroska/salto/salto.csv) inclui 144 buscas explícitas. Nesses saltos foram verificados o ponto de acesso, o tempo de apresentação e o conteúdo. Em outra bateria de 20 sessões, a [variante V](../../tools/play-lab/promocao-android/matroska/salto/disponivel/README.md) só usaria a primeira conexão se houvesse evidência de que todo o intervalo restante estava disponível. A [consulta de disponibilidade](https://developer.android.com/reference/java/io/InputStream#available()) é uma estimativa e pode retornar zero. V reabriu em todas as dez oportunidades. Com 650 ms por resposta, o servidor já havia escrito 492.472 bytes até a primeira amostra, contra 115.640 em N. O número de pedidos e o tempo de chegada continuaram praticamente iguais.
+
+**Decisão.** S e V ficam no laboratório. O primeiro teste poupou uma viagem de rede em condições estáveis e criou novas falhas em condições adversas. O segundo evitou as falhas, mas gastou mais tráfego sem poupar a viagem. Em arquivos sob controle do serviço, o [índice na frente](../../tools/play-lab/promocao-android/matroska/remux/README.md) continua sendo a alternativa mais forte no material testado.

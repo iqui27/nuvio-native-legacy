@@ -1,0 +1,45 @@
+revisao,grupo,teste,resultado,retorno,duracao_ms,ambiente,cobertura,comando
+d27c0d818,VIDAA,vidaa-abertura,passou,0,248,Linux isolado,"Retomar, agrupar comandos e cancelar saltos na troca de vídeo.",bash tests/vidaa-abertura.sh
+d27c0d818,VIDAA,vidaa_recarregar,passou,0,169,Linux isolado,Recusar recarga sem suporte e manter o aviso ao usuário.,bash tests/vidaa_recarregar.sh
+d27c0d818,VIDAA,vidaa-video-contract,passou,0,59,Linux isolado,Usar o pedido de retomada ao carregar o manifesto HLS e ignorar eventos anteriores.,node tests/vidaa-video-contract.cjs
+d27c0d818,Prévia,trailer-hero-contract,passou,0,76,Linux isolado,Preservar Play explícito e os limites de início de trailer.,bash tests/trailer-hero-contract.sh
+d27c0d818,Apple C,video_apple_contract,passou,0,161,Somente C,"Priorizar o ponto salvo em segundos, validar percentuais e reconectar.",bash tests/video_apple_contract.sh
+d27c0d818,webOS,webos_fundo,passou,0,196,Linux isolado,"Reabrir no ponto em pausa, reproduzir e preservar a legenda externa após voltar.",bash tests/webos_fundo.sh
+d27c0d818,webOS,video_acb_lg,passou,0,4909,Linux isolado,"Separar gerações do controle da superfície, janela e nova tentativa.",bash tests/video_acb_lg.sh
+d27c0d818,webOS,video_moviebuffer,passou,0,4308,Linux isolado,"Conferir reserva, DTS, lacunas de leitura, mudança de origem e encerramento.",bash tests/video_moviebuffer.sh
+d27c0d818,webOS,farol_produtores_lg,passou,0,4148,Linux isolado,Emitir eventos do início e dos erros do backend LG.,bash tests/farol_produtores_lg.sh
+d27c0d818,Desktop Linux,video_desktop_mpv,passou,0,9580,Linux GL em Xvfb,"Verificar pixels OpenGL, áudio, legendas, busca, retomada, recarga, fim e erro.","SDL_AUDIODRIVER=dummy LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s ""-screen 0 1024x768x24 -nolisten tcp"" bash tests/video_desktop_mpv.sh --local"
+d27c0d818,Play,player_foracache,passou,0,468,Linux isolado,Descartar automaticamente clipes de aviso e preservar escolhas permitidas.,bash tests/player_foracache.sh
+d27c0d818,Play,f07_rotas_sociais,passou,0,309,Linux isolado,Trocar de episódio sem confundir o grupo e o perfil.,bash tests/f07_rotas_sociais.sh
+d27c0d818,Áudio e legendas,player_audio_lembrar,passou,0,390,Linux isolado,Lembrar áudio externo e atraso na identidade correta só em reprodução válida.,bash tests/player_audio_lembrar.sh
+d27c0d818,Play,player_loading,passou,0,772,Linux isolado,Desenhar a abertura e mostrar apenas a reserva conhecida.,bash tests/player_loading.sh
+d27c0d818,Play,player_recuperacao,passou,0,8516,Linux isolado,"Separar retomada, pausas, navegação e espera sem duplicar o aviso.",bash tests/player_recuperacao.sh
+d27c0d818,Play,player_vod_parado,passou,0,160,Linux isolado,"Contar uma parada por interrupção e excluir pausa, seek e diálogos.",bash tests/player_vod_parado.sh
+d27c0d818,Play,retomar_copias,passou,0,1947,Linux isolado,Reproduzir e zerar o progresso da obra em todas as cópias.,bash tests/retomar_copias.sh
+d27c0d818,Play,proximo,passou,0,259,Linux isolado,"Resolver virada de temporada, repetição, especiais e fim da série.",bash tests/proximo.sh
+d27c0d818,Play,inicio_trilhas,passou,0,18979,Linux isolado,"Validar limites de espera por qualidade e presença de trilhas em Android, TPK e host.",bash tests/inicio_trilhas.sh
+d27c0d818,Play,fontevolta_persistir,passou,0,1532,Linux isolado,"Respeitar perfil, episódio, validade e preferências da fonte persistida.",bash tests/fontevolta_persistir.sh
+d27c0d818,Play,capfonte,passou,0,3710,Linux isolado,Descartar a leitura de capítulos atrasada após a mudança de origem.,bash tests/capfonte.sh
+d27c0d818,Áudio e legendas,legtemp_faixas,passou,0,1867,Linux isolado,Preservar a legenda escolhida após uma ativação temporária.,bash tests/legtemp_faixas.sh
+d27c0d818,Áudio e legendas,faixas_canal,passou,0,1370,Linux isolado,Usar somente as legendas do canal ao vivo.,bash tests/faixas_canal.sh
+d27c0d818,Áudio e legendas,faixas_audioext_tv,passou,0,28913,Linux isolado,"Separar faixas homônimas, áudio externo e atraso da faixa principal.",bash tests/faixas_audioext_tv.sh
+d27c0d818,Áudio e legendas,video_faixa_rotulo,passou,0,132,Linux isolado,"Identificar faixas, idioma e nomes de arquivo em UTF-8.",bash tests/video_faixa_rotulo.sh
+d27c0d818,Áudio e legendas,video_audio_mkv,passou,0,868,Linux isolado,Recuperar DTS uma vez e manter a ordem das opções de áudio.,bash tests/video_audio_mkv.sh
+d27c0d818,Áudio e legendas,video_arq_pedida,passou,0,4626,Linux isolado,Limitar a escolha de faixa à carga atual e revogá-la no episódio seguinte.,bash tests/video_arq_pedida.sh
+d27c0d818,webOS,video_buffering_state,passou,0,4660,Linux isolado,"Distinguir espera na abertura, busca, pausa, carga tardia e reposição.",bash tests/video_buffering_state.sh
+d27c0d818,Guia e fontes,guia_stream_headers,passou,0,11009,Linux isolado,Ligar cada conjunto de cabeçalhos ao canal e destino corretos.,bash tests/guia_stream_headers.sh
+d27c0d818,Guia e fontes,addons_proveniencia,passou,0,4946,Linux isolado,"Separar provedores homônimos, origem e respostas parciais.",bash tests/addons_proveniencia.sh
+d27c0d818,Guia e fontes,addonslista,passou,0,5389,Linux isolado,Conferir a lista de provedores e as regras de ativação.,bash tests/addonslista.sh
+d27c0d818,Guia e fontes,addonurl,passou,0,5071,Linux isolado,Validar a composição e seleção de endereços de provedores.,bash tests/addonurl.sh
+d27c0d818,Guia e fontes,stalker_scheduler,passou,0,3656,Linux isolado,Sincronizar o resolvedor com o pedido atual sem duplicar trabalhos.,bash tests/stalker_scheduler.sh
+d27c0d818,TPK C,tpk-fundo,passou,0,70694,Linux isolado,Restaurar a posição de VOD em segundo plano e excluir canais da busca percentual.,bash tests/tpk-fundo.sh
+d27c0d818,TPK C,tpk_60_65_gate,passou,0,24262,Linux isolado,"Proteger a busca inicial e a reconexão em Tizen 6, 6.5, 7+ e TPK40.",bash tests/tpk_60_65_gate.sh
+d27c0d818,TPK C,tpk-preso,passou,0,4717,Linux isolado,"Limitar tentativas e respeitar pausa, salto, retorno e fim da reprodução.",bash tests/tpk-preso.sh
+d27c0d818,TPK C,tpk-escolha,passou,0,52765,Linux isolado,Liberar áudio e legenda em momentos distintos após o início real.,bash tests/tpk-escolha.sh
+d27c0d818,TPK C,tpk-dts-reabrir,passou,0,28987,Linux isolado,Preservar preferências de áudio durante a reabertura com DTS.,bash tests/tpk-dts-reabrir.sh
+d27c0d818,TPK C,tpk-dts-legendas,passou,0,6232,Linux isolado,Reaplicar a legenda ao iniciar ou migrar para conversão DTS.,bash tests/tpk-dts-legendas.sh
+d27c0d818,Guia e fontes,guia_publicacao,passou,0,10631,Linux isolado,Conferir publicação do guia após mudança de dados.,bash tests/guia_publicacao.sh
+d27c0d818,Guia e fontes,guiacache,passou,0,17704,Arquivo de controle ba0639cf0,Distinguir remoção de fonte e indisponibilidade temporária com controle histórico.,bash tests/guiacache.sh
+d27c0d818,Guia e fontes,guia_conta_desligada,passou,0,10295,Linux isolado,Respeitar a fonte desativada ao carregar a conta.,bash tests/guia_conta_desligada.sh
+d27c0d818,Guia e fontes,guia_fonte_so,passou,0,10502,Linux isolado,Atualizar uma fonte sem perder os canais das demais.,bash tests/guia_fonte_so.sh
+d27c0d818,webOS,moviebuffer,passou,0,18139,Linux isolado,"Conferir intervalos, sinais da sonda, cancelamento e transporte local.",NUVIO_DTS_ROOT=/usr bash tests/moviebuffer.sh

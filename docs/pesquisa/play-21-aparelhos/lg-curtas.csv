@@ -1,0 +1,15 @@
+etapa,versao,rodada,rota,ok_teto_ms,carga_ms,pronto_ms,tocando_ms,quadro_app_ms,quadro_min_ms,quadro_max_ms,contorno_min_ms,contorno_max_ms,credito_min_ms,credito_max_ms,espera_inicial_ms,segunda_espera_ms,posicao_segunda_espera_s,reserva_segunda_espera_s,segunda_espera_censurada,retomada_pronto_pct,retomada_tocando_pct,largura,altura,fps,bitrate_anunciado_bps,codec,hdr,duracao_ms,idioma,audio,canais,indice,fim_ms,entrada,credito_censurado_direita_ms,ultima_captura_ms
+repeticao,B,B-Sintel-R1,ficha preparada,20,3853,3878,6142,6754,6690,6920,9420,10600,12600,13990,2246,3057,2.9,0.1,0,1,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,32820,Continue,,23080
+repeticao,B,B-Sintel-R2,fonte guardada,20,3883,3903,5248,5709,5700,5910,7950,9160,8720,10210,1310,0,,,0,2,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,24290,Continue,,23610
+repeticao,B,B-Sintel-R3,ficha preparada,30,3854,3884,6351,6864,6740,6920,9420,10600,15240,16520,2455,5811,2.9,0.1,0,2,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,23100,Continue,,22390
+repeticao,B,B-Sintel-R4,fonte guardada,20,3942,3963,5140,5737,5650,5820,8010,9410,8010,9410,1160,0,,,0,1,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,23640,Continue,,23040
+repeticao,B,B-Sintel-R5,ficha preparada,20,3897,3937,6606,7067,6910,7090,9390,10580,13250,14540,2643,3299,2.8,0.2,0,2,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,23150,Continue,,22450
+repeticao,B,B-Sintel-R6,fonte guardada,20,3786,3815,4289,4884,4830,5050,7160,8400,7960,9110,444,8232,9.0,1.0,1,1,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,21720,Continue,,21060
+repeticao,A,A-Sintel-R1,ficha preparada,20,3905,3939,7427,8008,7900,8100,17730,18860,18420,19680,3499,7676,2.7,0.3,0,1,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,22600,Continue,,21990
+repeticao,A,A-Sintel-R2,fonte guardada,20,3765,3791,6531,7010,7000,7160,9430,10530,15240,16410,2737,4929,2.8,0.2,0,0,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,22550,Watch,,21970
+repeticao,A,A-Sintel-R3,ficha preparada,20,3732,3771,4814,5415,5300,5450,7900,9120,7900,9120,1059,0,,,0,1,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,22780,Continue,,22220
+repeticao,A,A-Sintel-R4,fonte guardada,20,3641,3659,4471,5002,4890,5030,7120,8230,7880,9050,808,0,,,0,1,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,22830,Continue,,22150
+repeticao,A,A-Sintel-R5,ficha preparada,20,3713,3737,5945,6423,6330,6490,17310,18540,17310,18540,2211,8303,2.6,0.4,0,2,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,22160,Continue,,21650
+repeticao,A,A-Sintel-R6,fonte guardada,20,3691,3718,6045,6598,6470,6630,8620,9820,15380,16550,2325,5978,2.9,0.1,0,0,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,22620,Watch,,21940
+repeticao,A,A-Sintel-R7,fonte guardada,20,3742,3766,6575,7224,7210,7350,14430,15560,15150,16400,2814,5010,2.6,0.4,0,6,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,22250,Continue,,21680
+repeticao,A,A-Sintel-R8,ficha preparada,20,6947,6966,15257,15860,15760,15930,,,,,8282,,2.6,0.4,1,1,0,4096,1744,24,49463560,H264,none,888000,en,AC-3,2,5,21720,Continue,20730,21150

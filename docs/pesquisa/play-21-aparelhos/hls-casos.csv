@@ -1,0 +1,13 @@
+versao,modo,rota,caso,resolucoes_url,get_playlist,limite_get_s,get_esperado,indice_final,resultado
+antes,normal,vod,hls_valida,1,1,8,1,2,passou
+antes,normal,vod,hls_imagem,1,0,0,0,0,passou
+antes,normal,addons,hls_valida,1,1,8,1,2,passou
+antes,normal,addons,hls_imagem,1,1,8,0,,falhou
+depois,normal,vod,hls_valida,1,1,8,1,2,passou
+depois,normal,vod,hls_imagem,1,0,0,0,0,passou
+depois,normal,addons,hls_valida,1,1,8,1,2,passou
+depois,normal,addons,hls_imagem,1,0,0,0,0,passou
+depois,asan_ubsan,vod,hls_valida,1,1,8,1,2,passou
+depois,asan_ubsan,vod,hls_imagem,1,0,0,0,0,passou
+depois,asan_ubsan,addons,hls_valida,1,1,8,1,2,passou
+depois,asan_ubsan,addons,hls_imagem,1,0,0,0,0,passou

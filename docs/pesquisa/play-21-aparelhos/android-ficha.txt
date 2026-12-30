@@ -1,0 +1,94 @@
+Android TV ARMv7 — leitor de MKV e regressões do Play
+30 de dezembro de 2026, UTC
+
+Revisão a03065d3da0ffd659ef9f21cb65d7e7e0b30d837
+Base de comparação 677ddee3cbc34dfacd06395738e66441e72b7f5b
+Variante release sem assinatura de space.nuvio.nativelegacy 2.1.0, código 20100, armeabi-v7a, API mínima 24 e destino 35.
+
+Resultado
+
+O pacote foi gerado em 4 min 6 s, com as 47 tarefas do Gradle executadas, entre elas patchHls, compileReleaseKotlin, configureCMakeRelWithDebInfo, buildCMakeRelWithDebInfo e packageRelease. O modo nativo foi RelWithDebInfo, com NV_PLAYER_DEBUG e NV_APK_LITE desativados e NV_ANDROID_AUDIO_DELAY_EXPERIMENT ativado. Os 20 comandos da bateria passaram nesta revisão.
+
+Revisão | bytes do APK | SHA-256
+677ddee3c | 111.681.274 | 5d783d6191b90a8a763d2c241dd8245065534ad1a3bd9f470944c38857dbea0f
+a03065d3d | 111.683.482 | e84c1cb8a596b2cb02ea279275f0e24c050712f061419f04b8abf6de954b529a
+
+O aumento foi de 2.208 bytes. A comparação usa os registros da bateria anterior, cujos arquivos binários já tinham sido removidos. O hash de classes.dex permaneceu igual. Os hashes de classes2.dex e libmain.so mudaram. Não foi possível comparar todas as entradas da base ou atribuir a diferença de libmain.so a uma causa específica.
+
+Integridade do APK
+
+O SHA-256 foi recalculado e comparado ao da saída do Gradle. O ZIP passou na checagem de CRC e de nomes únicos das 2.268 entradas. O zipalign -c -P 16 4 passou. O manifesto confirmou a versão, o pacote e a única ABI. Não havia assinatura de APK. O verificador de arte conferiu 72 referências sem falhas. Os 2.131 arquivos preparados em assets/ conferiram por SHA-256. Os dois perfis dexopt gerados pelo Gradle completam 2.133 entradas em assets/. Há ainda 95 entradas em res/, dois DEX e sete bibliotecas ELF ARM de 32 bits.
+
+Os campos fichaDoInicio e primeiraLeituraFicha e os métodos lerInicioMkv, pedidoMkv, fimMkv e confirmarPreparo aparecem nas respectivas tabelas de classes2.dex. Essa inspeção confirma que o pacote contém o leitor novo. O comportamento ao reproduzir na TV exige validação no aparelho.
+
+Entrada | bytes | SHA-256
+classes.dex | 9.418.948 | 5c284185cdc6d4eae360220fa805ef95ca0ace4a1f969d3743e77aa553fdf719
+classes2.dex | 2.086.132 | cca72b3991cced6b11f6112d7bb408d539ec57a9402aa071f5a032088b8a8137
+lib/armeabi-v7a/libSDL2.so | 1.027.032 | cd10d1cd196bbe2abfe9da52cccef913543dc69daf22ef78fe1d6b6a0d9ff2fb
+lib/armeabi-v7a/libcurl.so | 846.816 | 258d5b1a6e81f4ceca3add30fe5c0825988371a5b5019a891193b0beeb564550
+lib/armeabi-v7a/libffmpegJNI.so | 1.370.136 | 03609e862bd6f71ddddb462d6a92eabaa5cce31b35269571bd05872c3a754ede
+lib/armeabi-v7a/libjpeg.so | 428.156 | 2c4652ee37de6bdcaec279950612c26dbb2a611e58f3711134e5574d4598e836
+lib/armeabi-v7a/libmain.so | 60.156.428 | f058e95f9d1270aed6b723e1bd386e675b833cd38886c003c31af463fe8f6e8f
+lib/armeabi-v7a/libnuviotail.so | 21.407.620 | d21f123b4d1cfccb5581fad5b50f1119edee527cbf500c86a1a0ff6e6a7c915d
+lib/armeabi-v7a/libwebp.so | 367.680 | 9dd7ea435d431f4d7253aaa8a215a7d6deecc3133850440a1e6c36bab6cb1423
+
+SHA-256 da seção executável .text de libmain.so, 23.302.808 bytes
+8478e57ae9cc742754a0112f6a90be4a69e857ec20e26644bd7ca591fb5ecf7c
+
+Após a validação, a pasta descartável do MacBook foi removida por inteiro. A verificação de ausência passou e a raiz registrava 18 GiB livres. O pacote e seus arquivos intermediários não foram retidos.
+
+Escopo das alterações
+
+A revisão incorpora 8bd42225d. No conjunto de fontes do aplicativo, a comparação entre revisões mostra alterações em HttpPreparo.kt e NvPlayer.kt e três arquivos com alterações específicas do Tizen, player.c, video.h e video_tpk.c. O projeto Android exclui video_tpk.c. As adições em player.c e video.h estão sob restrições de compilação do Tizen. Nenhum dos 42 arquivos da bateria de regressão mudou em relação à revisão anterior.
+
+O caminho no app passa pela opção local de pré-carregar vídeo e pela permissão da rede para essa operação. A opção vem desativada. O preparo do próximo episódio retorna antes da marcação da ficha. A ficha de início exige posição, fração de retomada e cache de seek em zero. O aplicativo calcula isso antes de preparar o MediaItem. Para aproveitar os bytes na promoção, exige ficha ativa, sem pausa ou sessão limitada, sem buffer acumulado e player ainda fora de READY.
+
+No pedido progressivo padrão do Media3 1.8.0, com sinalizadores 6 e Icy-MetaData igual a 1, a leitura inicial de quatro bytes pode retirar até 4 KiB em uma única operação HTTP que já começaria antes da adoção. A origem só passa a sobra a uma nova fábrica com cabeçalho EBML, rede vigente e tamanho confirmado. Se o clique já tiver ocorrido, a rota padrão não inicia essa leitura serial para colher o prefixo. Em um pedido pendente de cauda com até 1 MiB e posição a partir de 1 MiB, só aproveita o tamanho exato de uma resposta 206 validada da mesma URL. Esse caminho não promove o corpo da cauda.
+
+Preparação e controles
+
+Cópia descartável e privada, gerada a partir dos objetos da revisão. O manifesto de 4.016 arquivos, 163.453.195 bytes, contém 1.705 fontes C e cabeçalhos, 2.132 recursos de entrada e 179 arquivos do projeto Android, Rust, ferramentas e testes. Cada conteúdo da cópia conferiu com seu objeto de origem. A cópia não incluiu histórico Git, arquivos de ambiente, credenciais, material de assinatura ou configurações locais de serviços.
+SHA-256 da lista ordenada de objetos, tamanhos e caminhos
+0a1fd83abe56623363c7e7021f9e46358f78f825ee2a6dde0220d48383faf77e
+
+Gradle 8.9 offline, Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17, NDK 27.2.12479018 e CMake 3.22.1. Novo diretório de compilação, dois trabalhadores do Gradle, JVM com 1 GiB e dependências em cache local. Rust para armv7-linux-androideabi com Cargo offline e arquivo de dependências fixado. Media3 1.8.0, OkHttp 4.12.0, AndroidX Core KTX 1.13.1, TV Provider 1.0.0, DASH, HLS, FFmpeg, mini-FFmpeg e motor P2P.
+
+Entradas verificadas | bytes | SHA-256
+HLS original | 217.254 | cc7fe465f7e35c5992946ea257b6014b722d29d4cd0d2d1ac39dc712817879f7
+HLS após patchHls | 201.704 | df686fe8ac1b282d29351107a76b4df71f2f1caa34efa4a270bf4d431e5ec6b6
+media3-ffmpeg-16kb.aar | 2.925.802 | 75404bcf0143c31c88c8904d2384652940af97a0178efd399d7682494615fbff
+libmkvcore.a | 4.419.466 | 4b0d702d6fb5e02dfd176323f08c98df5f1f600b78266251cca122fb567464dc
+
+O AAR local de FFmpeg e o núcleo MKV em Rust coincidem com os hashes da revisão anterior. O arquivo HLS reempacotado mantém o tamanho e mudou de hash. A tarefa patchHls recria os ZIPs sem fixar metadados de tempo. O arquivo anterior foi removido após validação, o que impede isolar o motivo exato da diferença. Na compilação atual, os quatro itens externos ao classes.jar e os 95 itens preservados dentro dele conferiram byte por byte com o AAR original. Apenas HlsChunkSource e cinco classes internas foram excluídos para substituição pelo código Java do projeto.
+SHA-256 da lista normalizada dos conteúdos HLS preservados
+3322acb9f101f25fea2f8078b0c070eacfeccadf57fe7c4619b22b1ddaab3358
+SHA-256 da implementação Java de HlsChunkSource
+e8d0f2e88a59d35ebb4e9eb09a161069a54149bee50937bf4817166114bf0fb2
+
+Regressões e limites
+
+Os 20 comandos abaixo terminaram com sucesso. A bateria inclui abertura, relógio, retomada por JNI e JVM, gerenciamento de rede, superfície, áudio, rebuffer e fila de fontes com preferências. As verificações de C e JNI usam simulação em ambiente de desenvolvimento. A revisão do seletor da ficha foi feita no fluxo de código do app. O laboratório separado do leitor injeta o resultado desse seletor, e não executa toda a interface de ficha ou a seleção nativa. Seus ensaios de leitura e tempos não fazem parte destes 20 comandos.
+
+Esta etapa não mede o tempo do clique ao primeiro quadro em uma TV, qualidade percebida, HDR, Dolby Vision, sincronismo de áudio nem a incidência real dos caminhos de leitura. Não houve instalação, assinatura ou publicação, nem contato com aparelhos. Os tempos são de compilação. Os avisos incluíram a ausência de platform-tools no SDK isolado, leitura de metadados XML 4 por ferramenta com suporte até 3 e uso de APIs obsoletas.
+
+SHA-256 do registro da execução aprovada | comando
+f4d63f7e7061897bd258e28ffa250ec6614c9c28b6eccb4eee08a01be151751d | bash tests/video_android_partida.sh
+967b91ab5670b43a87ab87ea70cceb93317384b6c928b4a3f49c466cb2857776 | bash tests/video_android_gref195.sh
+bc6bf774a0deee8a0a65b502659a7693a969fa49ddd9a883559704abd91ab46c | bash tests/video_android_cacheboost.sh
+e59dfcd0064e29ffa9066953cda4423afb491ad7bbb53d77487e9678caa25b1f | bash tests/video_android_doador.sh
+60fc64d9739c3c0e2db92e7dfe29a0333620db4cbf783b8cad01b717a055d63b | bash tests/video_android_janela.sh
+faaf9346e536b715a2c18e9eef9f1317e7ce8f338940136ee311f5b9222bc9f7 | bash tests/android_speed_room.sh
+258b230a339f834e58150fa3fcebf0b8d92297c05ae7f0c3be92f8a6ba996289 | bash tests/android_seek_desistiu_gate.sh
+30e88b3d8e56408392eeb1c77943bbfb5920deffcb8f12a2ed0d947a874e32d3 | bash tests/audio_foco_android.sh
+ab49eb3205736570ea9a76e32ea06e47690ed698690cc41f2353c3ed42f54de6 | bash tests/velocidade_android_gate.sh
+5b15d9ff6b42616fd4353b479941653ba39c739d6397c2a332311969996c2a7d | python3 tests/android_warm_snapshot.py
+a1b5d7b867aa5c312bc7c3079b6ebb6de9ed1fbc65173da819f796cd892679b6 | bash tests/video_android_live_window.sh
+968770e23368e714a3eb1546aee3d7bd0adbd03178614d59672027af51a7841a | bash tests/android_superficie_solta.sh
+bbc822a6de2ba85232d67a935c49d4b5177754e551bff1f38ea171986c3404d5 | bash tests/rede_android_latch.sh
+cf27b03c5819692bfbea29db7482bcafc344eac959366e9d0767248bcfe8d80e | bash tests/rede_android_seguro.sh
+11f72191a61a5aee2af314a9e62eaf20d218643f0286fbd5acfa42dcc85ae274 | bash tests/rede_android_teto.sh
+a1b5d7b867aa5c312bc7c3079b6ebb6de9ed1fbc65173da819f796cd892679b6 | env JNI_ONLY=1 bash tests/video_android_retomada.sh
+b3aebf6d8e1c8f6f76912ece9df69013176c10d7944d441a126faeab46f2320a | bash tests/video_android_retomada.sh
+a8bcb0cc969632d653852a40bafa04d807fc274de84a502db811f167457fb36e | bash tests/rebuffer_review.sh diagnostics
+b47eae64096983cf3ae2536083d37eec2e56aacc7ecd3fc8568196cfa5efa2d0 | bash tests/rebuffer_review.sh policy
+bd75457570c8549e5d640f1900a8380866a7035c4bd910792af6d93f90679a89 | bash tests/fontefalha_worker.sh

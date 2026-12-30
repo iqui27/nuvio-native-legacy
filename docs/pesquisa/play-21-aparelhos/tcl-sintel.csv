@@ -1,0 +1,14 @@
+ensaio,versao,resultado,aviso_ms,avisos_total,tamanho,audio_inicial,idioma_inicial,audio_final,idioma_final,canais_finais,hz_final,duracao_ms,faixas_audio,faixas_legenda,preparo,observacao
+PSAE01,A,sem_comparacao,2562,1,1188x496,audio/mp4a-latm,en-ca,audio/mp4a-latm,en-ca,2,-1,115824,1,0,0,"janela contém apenas mídia de 115824 ms, sem confirmação do filme"
+PSAQ01,A,4k,307,3,4096x1744,audio/ac3,ru,audio/vnd.dts,en,6,48000,888000,13,4,1,
+PSAV01,A,4k,285,2,4096x1744,audio/ac3,ru,audio/vnd.dts,en,6,48000,888000,13,4,1,múltiplos avisos de superfície
+PSAV02,A,4k,7575,2,4096x1744,audio/ac3,ru,audio/vnd.dts,en,6,48000,888000,13,4,0,imagem não confirmada na janela curta
+PSAV03,A,4k,7652,3,4096x1744,audio/ac3,ru,audio/vnd.dts,en,6,48000,888000,13,4,0,imagem não confirmada na janela curta
+PSAV04,A,4k,365,2,4096x1744,audio/ac3,ru,audio/vnd.dts,en,6,48000,888000,13,4,1,múltiplos avisos de superfície
+PSBL00,B,4k,287,3,4096x1744,audio/ac3,ru,audio/vnd.dts,en,6,48000,888000,13,4,1,nova espera de 6601 ms
+PSBV01,B,queda_1080p,23496,1,1920x1080,audio/mp4a-latm,en,audio/mp4a-latm,en,2,44100,889093,1,11,0,"registro complementar PSBX01 do mesmo clique, erro de intervalo seguido de 404, trocou de fonte"
+PSBV02,B,queda_1080p,3364,1,1920x1080,audio/mp4a-latm,en,audio/mp4a-latm,en,2,44100,889093,1,11,0,
+PSBV03,B,queda_1080p,128,1,1920x1080,audio/mp4a-latm,en,audio/mp4a-latm,en,2,44100,889093,1,11,1,
+PSCV01,C,queda_1080p,6975,1,1920x1080,audio/mp4a-latm,en,audio/mp4a-latm,en,2,44100,889093,1,11,1,
+PSEV01,E,queda_1080p,204,1,1920x1080,audio/mp4a-latm,en,audio/mp4a-latm,en,2,44100,889093,1,11,1,
+PSGV01,G,queda_1080p,99,1,1920x1080,audio/mp4a-latm,en,audio/mp4a-latm,en,2,44100,889093,1,11,1,

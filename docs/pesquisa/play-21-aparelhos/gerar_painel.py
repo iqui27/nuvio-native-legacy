@@ -1,0 +1,922 @@
+#!/usr/bin/env python3
+"""Gere o painel local com python3 -B gerar_painel.py. Só a biblioteca padrão."""
+
+import csv
+from collections import Counter
+from decimal import Decimal, ROUND_HALF_UP
+from html import escape
+from math import ceil, inf, isfinite
+from pathlib import Path
+from statistics import median
+
+ROOT = Path(__file__).resolve().parent
+TCL = {"A": "original_final", "G": "reparo_completo"}
+GESTOS = {"E": ("Pela ficha", "ficha"), "Q": ("Volta rápida", "volta"), "W": ("Após a espera", "espera")}
+CENARIOS = {
+    "E": ("Prioridade pronta", "4K · recuperação ativa"),
+    "L": ("Prioridade tardia", "4K · recuperação ativa"),
+    "D": ("Configuração padrão", "4K · recuperação desligada"),
+    "S": ("Uma fonte 4K", "Recuperação ativa"),
+    "F": ("Uma fonte 1080p", "Recuperação ativa"),
+}
+AUSENTE = "Indisponível"
+
+
+def ler(nome):
+    with (ROOT / nome).open(encoding="utf-8-sig", newline="") as arquivo:
+        return list(csv.DictReader(arquivo))
+
+
+def valor(r, chave):
+    try:
+        n = float(r.get(chave, ""))
+        return n if isfinite(n) and n >= 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def med(amostras, chave):
+    tempos = [v for r in amostras if (v := valor(r, chave)) is not None]
+    return median(tempos) if tempos else None
+
+
+def inteiro(n):
+    return int(Decimal(str(round(n, 5))).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def seg(n):
+    if n is None or not isfinite(n):
+        return "—"
+    return f"{inteiro(n)/1000:.3f}".replace(".", ",") + " s"
+
+
+def intervalo(a, b):
+    if a is None:
+        return "—"
+    if b == inf:
+        return "Mais de " + seg(a)
+    if b is None:
+        return "—"
+    return seg(a)[:-2] + "–" + seg(b)
+
+
+def contagem(validas, total):
+    return f"{validas}/{total}" if total else "—"
+
+
+def tabela(titulo, colunas, linhas, compacta=False):
+    if not linhas:
+        return f'<p>{AUSENTE}</p>'
+    cabecalho = "".join(f'<th scope="col">{escape(c)}</th>' for c in colunas)
+    corpo = []
+    for linha in linhas:
+        rotulo, *valores = [escape(str(c)) for c in linha]
+        corpo.append(f'<tr><th scope="row">{rotulo}</th>' +
+                     "".join(f"<td>{c}</td>" for c in valores) + "</tr>")
+    classe = "wrap compact" if compacta else "wrap"
+    return (f'<div class="{classe}" tabindex="0" role="region" aria-label="{escape(titulo)}">'
+            f'<table><caption>{escape(titulo)}</caption><thead><tr>{cabecalho}</tr></thead>'
+            f'<tbody>{"".join(corpo)}</tbody></table></div>')
+
+
+def detalhes(titulo, conteudo):
+    return f'<details><summary>{escape(titulo)}</summary>{conteudo}</details>'
+
+
+def escolha(nome, legenda, opcoes):
+    controles, paineis, regras = [], [], []
+    for i, (rotulo, conteudo) in enumerate(opcoes):
+        chave = f"{nome}-{i}"
+        marcado = " checked" if i == 0 else ""
+        controles.append(f'<input type="radio" name="{nome}" id="{chave}"{marcado}>'
+                         f'<label for="{chave}">{escape(rotulo)}</label>')
+        regras.append(f'#{chave}:checked~.p-{chave}' + '{display:block}')
+        paineis.append(f'<div class="view p-{chave}"><h4>{escape(rotulo)}</h4>{conteudo}</div>')
+    estilo = "".join(regras)
+    html = (f'<fieldset><legend>{escape(legenda)}</legend>'
+            f'{"".join(controles)}{"".join(paineis)}</fieldset>')
+    return html, estilo
+
+
+def grafico(grupos, builds, teto_min=4000):
+    """Uma escala comum por gráfico, mediana de tempos e fração usada por braço."""
+    tempos = [n for _, _, dados in grupos for n, _, _ in dados if n is not None]
+    teto = max(teto_min, ceil(max(tempos, default=0)/1000)*1000)
+    linhas = []
+    for titulo, contexto, dados in grupos:
+        barras = []
+        for v, (tempo, usados, total) in zip(builds, dados):
+            tamanho = 100*tempo/teto if tempo is not None else 0
+            referencia = "Controle" if builds == "AX" else "Original"
+            nome = referencia if v == "A" else "Candidata"
+            valor_s = seg(tempo) if tempo is not None else AUSENTE
+            barras.append(f'<div class="lane {"base" if v == "A" else "nova"}">'
+                          f'<span class="arm">{nome} {v}</span>'
+                          f'<span class="sample" title="Válidas sobre registradas">{contagem(usados,total)}</span>'
+                          f'<span class="track" aria-hidden="true"><i style="width:{tamanho:.3f}%"></i></span>'
+                          f'<strong>{valor_s}</strong></div>')
+        a, b = (p[0] for p in dados)
+        delta = "Sem par"
+        if a is not None and b is not None:
+            delta = f"{inteiro(b-a):+d} ms".replace("-", "−").replace("+0 ms", "0 ms")
+        linhas.append(f'<div class="comparison"><div class="context"><b>{escape(titulo)}</b>'
+                      f'<small>{escape(contexto)}</small></div><div>{"".join(barras)}</div>'
+                      f'<div class="difference"><span>{builds[1]} − A</span><b>{delta}</b></div></div>')
+    return (f'<div class="scale">Medianas · escala de 0 a {teto//1000} s'
+            f'<span>Usadas / registradas</span></div>{"".join(linhas)}')
+
+
+def tcl_formato(r, grava=False):
+    chaves = ("formato", "frequencia") if grava else ("tamanho", "hz")
+    comum = (r.get(chaves[0]) == "1920x1080" and valor(r, chaves[1]) == 48000
+             and r.get("audio") == "audio/ac3" and valor(r, "canais") == 6
+             and valor(r, "duracao_ms") == 634533)
+    return comum and (grava or (r.get("video") == "video/avc" and valor(r, "fps") == 30
+                                and r.get("hdr") == "none"))
+
+
+def tcl_ok(r):
+    return r.get("estado") == "ok" and valor(r, "apresentacao_ms") is not None and tcl_formato(r)
+
+
+def tcl_estado(r):
+    if tcl_ok(r):
+        return "Válida"
+    return {"tecla_ambigua": "Tecla ambígua", "sem_quadro_20s": "Sem quadro em 20 s",
+            "ok": "Formato ou tempo divergente"}.get(r.get("estado"), r.get("estado") or AUSENTE)
+
+
+def tcl_superficie(dados):
+    base = [r for r in dados if r.get("versao") in TCL and r.get("serie") == TCL[r["versao"]]
+            and r.get("gesto") in GESTOS]
+    pares = {g: [[r for r in base if r["gesto"] == g and r["versao"] == v] for v in TCL] for g in GESTOS}
+    metricas = (
+        ("Camada de vídeo", "apresentacao_ms", "Primeira apresentação da camada de vídeo. A interface ainda pode cobrir o filme."),
+        ("Segunda imagem", "segunda_ms", "Do OK à segunda apresentação distinta. A primeira pode ficar parada enquanto o player se prepara."),
+        ("Quatro quadros", "sequencia_ms", "Início de quatro apresentações seguidas no ritmo esperado. É um indício de movimento."),
+        ("Aviso do player", "player_ms", "O aviso do player pode anteceder a apresentação. Use a conferência visual para identificar o filme."),
+        ("Player pronto", "pronto_ms", "Quando o Media3 informou que podia reproduzir. Na retomada de um preparo, o vídeo pode ainda levar quase um segundo para aparecer."),
+    )
+    opcoes = []
+    for rotulo, campo, explicacao in metricas:
+        grupos = []
+        for g, (titulo, _) in GESTOS.items():
+            resultado, esperas = [], []
+            for bloco in pares[g]:
+                aceitas = [r for r in bloco if tcl_ok(r) and valor(r, campo) is not None]
+                resultado.append((med(aceitas, campo), len(aceitas), len(bloco)))
+                esperas.append(seg(med(aceitas, "espera_ms")))
+            grupos.append((titulo, "Antes do OK · A e G\n" + " / ".join(esperas), resultado))
+        opcoes.append((rotulo, f'<p class="explain">{explicacao}</p>' + grafico(grupos, "AG")))
+    chart, css = escolha("tcl", "Marco do tempo", opcoes)
+    ocorrencias, tabelas = [], []
+    for v in TCL:
+        amostras = [r for r in base if r["versao"] == v]
+        falhas = Counter(tcl_estado(r) for r in amostras if not tcl_ok(r))
+        total = len(amostras)
+        n = sum(map(tcl_ok, amostras))
+        texto = f"{n} válidas em {total} registradas" if total else AUSENTE
+        if falhas:
+            texto += ". " + ", ".join(f"{q} com {motivo.lower()}" if motivo.startswith("Tecla") else f"{q} {motivo.lower()}" for motivo, q in falhas.items())
+        if 0 < total < 30:
+            texto += f". Sem registro para {30-total} de 30 aberturas previstas"
+        ocorrencias.append(f"<li><b>{v}</b> · {escape(texto)}.</li>")
+    for g, (nome, _) in GESTOS.items():
+        linhas = [(r["ensaio"], tcl_estado(r), *(seg(valor(r,c)) for c in
+                   ("espera_ms","pronto_ms","player_ms","apresentacao_ms","segunda_ms","intervalo_ms","sequencia_ms")),
+                   {"adotado":"Sim", "sem_sinal":"Sem sinal"}.get(r["preparo"],"—"))
+                  for bloco in pares[g] for r in bloco]
+        tabelas.append(tabela(nome, ["Ensaio", "Estado", "Antes do OK", "Pronto", "Aviso", "Camada", "Segunda", "Intervalo", "Sequência", "Pré-carga"], linhas))
+    return (chart + f'<ul class="quality">{"".join(ocorrencias)}</ul>'
+            '<p class="note">Cada barra parte do OK registrado pelo Android. O tempo antes do OK mede a espera desde a reabertura da ficha ou a tecla Voltar. '
+            'A rodada final da original perdeu parte de um lote por interrupção de rede. As medições extras e as versões intermediárias ficam de fora. '
+            'O cálculo das diferenças precede o arredondamento das medianas ao milissegundo. Poucos milissegundos de diferença não demonstram ganho.</p>'
+            + detalhes("Ver tentativas da TCL", "".join(tabelas))), css
+
+
+def visual_ok(r):
+    a, b = valor(r, "primeira_cena_ms"), valor(r, "cena_nitida_ms")
+    return tcl_formato(r, True) and a is not None and b is not None and a <= b
+
+
+def ate_dois_segundos(aberturas, gravacoes):
+    linhas = []
+    for g, (titulo, condicao) in GESTOS.items():
+        camadas, cenas = [], []
+        for versao, serie in TCL.items():
+            bloco = [r for r in aberturas if r["serie"] == serie and r["versao"] == versao and r["gesto"] == g]
+            filmadas = [r for r in gravacoes if r["serie"] == serie and r["versao"] == versao
+                        and r["condicao"] == condicao]
+            camadas.append(contagem(sum(tcl_ok(r) and valor(r, "apresentacao_ms") <= 2000 for r in bloco),
+                                     len(bloco)))
+            cenas.append(contagem(sum(visual_ok(r) and valor(r, "primeira_cena_ms") <= 2000 for r in filmadas),
+                                   len(filmadas)))
+        linhas.append((titulo, *camadas, *cenas))
+    return (tabela("Confirmações em até 2 s após o OK",
+                   ["Gesto", "Camada A", "Camada G", "Cena A", "Cena G"], linhas, compacta=True)
+            + '<p class="note">O denominador inclui todas as tentativas registradas no bloco, inclusive as inconclusivas. '
+            'O traço indica que não houve gravação comparável. Os dois experimentos usam cliques diferentes. '
+            'A confirmação em dois segundos não comprova os 30 segundos de reprodução estável.</p>')
+
+
+def destaque(aberturas, gravacoes):
+    camada, cena = [], []
+    for v, serie in TCL.items():
+        ensaios = [r for r in aberturas if r.get("serie") == serie and r.get("versao") == v
+                   and r.get("gesto") == "E" and tcl_ok(r)]
+        videos = [r for r in gravacoes if r.get("serie") == serie and r.get("versao") == v
+                  and r.get("condicao") == "ficha" and visual_ok(r)]
+        if not ensaios or not videos:
+            return ("Compare as versões em cada aparelho. As medições usam marcos diferentes. "
+                    "Abra as tentativas para conferir tempos e falhas.")
+        camada.append(med(ensaios, "apresentacao_ms"))
+        cena.append(med(videos, "primeira_cena_ms"))
+
+    def diferenca(valores):
+        ms = inteiro(valores[1]-valores[0])
+        return f"{abs(ms)} ms {'antes' if ms < 0 else 'depois'}" if ms else "no mesmo tempo"
+
+    return (f"Na TCL, ao abrir pela ficha, a candidata apresentou a camada de vídeo <strong>{diferenca(camada)}</strong>. "
+            f"Nas gravações, a primeira cena apareceu <strong>{diferenca(cena)}</strong>. "
+            "São medianas de séries independentes.")
+
+
+def tcl_visual(dados):
+    base = [r for r in dados if r.get("versao") in TCL and r.get("serie") == TCL[r["versao"]]]
+    comparacao, registros, tempo_ficha = [], [], []
+    for nome, cond in GESTOS.values():
+        linhas = [r for r in base if r.get("condicao") == cond]
+        if not linhas:
+            continue
+        for v in TCL:
+            braco = [r for r in linhas if r["versao"] == v]
+            validas = [r for r in braco if visual_ok(r)]
+            if cond == "ficha":
+                tempo_ficha.append(med(validas, "reabertura_ate_ok_ms"))
+            resumo = [seg(med(validas, c)) if validas else AUSENTE for c in ("primeira_cena_ms","cena_nitida_ms")]
+            comparacao.append((nome, "Original A" if v == "A" else "Candidata G",
+                               contagem(len(validas), len(braco)), *resumo))
+            for r in braco:
+                registros.append((r["ensaio"], nome, "Válida" if r in validas else "Fora da mediana",
+                                  seg(valor(r,"reabertura_ate_ok_ms")),
+                                  intervalo(valor(r,"ultimo_negativo_ms"),valor(r,"primeira_cena_ms")),
+                                  intervalo(valor(r,"anterior_nitido_ms"),valor(r,"cena_nitida_ms")),
+                                  {"1":"Sim","0":"Não"}.get(r.get("adotado"),"—")))
+    espera = ""
+    if len(tempo_ficha) == 2 and all(n is not None for n in tempo_ficha):
+        espera = (f'<p class="note">Nas gravações pela ficha, a espera mediana <b>antes do OK</b> foi de '
+                  f'{seg(tempo_ficha[0])} em A e {seg(tempo_ficha[1])} em G. Essa diferença pode afetar a pré-carga. '
+                  'As medianas incluem todas as gravações válidas, mesmo quando o player não aproveitou a pré-carga.</p>')
+    fichas = [r for r in base if r["condicao"] == "ficha" and visual_ok(r)]
+    cruzamento = [(r["ensaio"], *[seg(valor(r, coluna)) for coluna in
+                   ("apresentacao_ms", "segunda_ms", "intervalo_ms", "primeira_cena_ms", "cena_nitida_ms")])
+                  for r in fichas]
+    return ('<h3>Quando o filme ficou visível</h3>'
+            '<p>Em outra série, a tela gravada permite identificar a primeira cena e o momento em que ela fica nítida. '
+            'A gravação pode afetar o desempenho. Os valores abaixo usam a primeira captura positiva de cada marco.</p>' + espera
+            + tabela("Medianas das gravações",["Gesto","Versão","Usadas / total","Primeira cena","Cena nítida"],comparacao,compacta=True)
+            + '<p class="note">Somente A final e G, em 1080p com AC-3 de seis canais. A nitidez aqui indica a legibilidade da abertura do filme. '
+            'Não mede a definição do painel. Um comando Home externo chegou depois da imagem na terceira gravação pela ficha de A. A segunda série terminou ali, com duas gravações após espera em A.</p>'
+            + detalhes("Comparar a camada e a cena no mesmo clique",
+                       tabela("Ficha · Intervalo entre a primeira e a segunda apresentação",
+                              ["Ensaio","Camada","Segunda","Intervalo","Primeira cena","Cena nítida"], cruzamento)
+                       + '<p class="note">O restante dos tempos parte do OK. Os dois relógios podem diferir em alguns milissegundos. '
+                       'Em PAV35 a gravação registrou a cena, mas a medição da camada foi interrompida.</p>')
+            + detalhes("Ver intervalos de cada gravação",tabela("Última captura negativa até a primeira positiva",
+                       ["Ensaio","Gesto","Estado","Antes do OK","Primeira cena","Cena nítida","Pré-carga"],registros)))
+
+def credito(r):
+    # A captura negativa final só dá um limite inferior. Preservar sua posição
+    # na ordenação para não reduzir artificialmente a mediana do grupo.
+    censura = valor(r, "credito_censurado_direita_ms")
+    if censura is not None:
+        return censura, inf
+    inicio, fim = valor(r, "credito_min_ms"), valor(r, "credito_max_ms")
+    if inicio is not None and fim is not None and inicio <= fim:
+        return inicio, fim
+    return None, None
+
+
+def lg_ok(r):
+    return (credito(r)[0] is not None and valor(r,"largura") == 4096 and valor(r,"altura") == 1744
+            and r.get("codec") == "H264" and valor(r,"fps") == 24 and r.get("hdr") == "none"
+            and r.get("audio") == "AC-3" and valor(r,"canais") == 2 and r.get("idioma") == "en"
+            and valor(r,"duracao_ms") == 888000)
+
+
+def med_credito(rows):
+    limites = [credito(r) for r in rows if lg_ok(r)]
+    return tuple(median(coluna) for coluna in zip(*limites)) if limites else (None, None)
+
+
+def pausa(r):
+    n = valor(r, "segunda_espera_ms")
+    parcial = r.get("segunda_espera_censurada") == "1"
+    if parcial:
+        return "Em curso" if not n else "≥ " + seg(n)
+    return "Nenhuma" if n == 0 else seg(n)
+
+
+def lg(dados):
+    amostras = [r for r in dados if r.get("entrada") == "Continue" and r.get("etapa") == "repeticao"]
+    if not amostras:
+        return "<p>Sem medições de Continuar disponíveis.</p>"
+    limites, tentativas, rotas = [], [], []
+    for v in "AB":
+        bloco = [r for r in amostras if r.get("versao") == v]
+        aceitas = [r for r in bloco if lg_ok(r)]
+        lo, hi = med_credito(aceitas)
+        pausas = sum((valor(r, "segunda_espera_ms") or 0)>0 or r.get("segunda_espera_censurada")=="1" for r in aceitas)
+        observadas = sum(credito(r)[1] != inf for r in aceitas)
+        limites.append((v,lo,hi,len(aceitas),len(bloco),pausas,observadas))
+        for r in bloco:
+            tentativas.append((r["rodada"].replace("-Sintel-","-"), r["rota"].capitalize(),
+                               intervalo(*credito(r)), pausa(r), "Incluída" if lg_ok(r) else "Fora da mediana"))
+        for rota in ("ficha preparada","fonte guardada"):
+            sub = [r for r in aceitas if r["rota"] == rota]
+            rotas.append((v,rota.capitalize(),len(sub),intervalo(*med_credito(sub))))
+    fim = max([20000]+[ceil(n/5000)*5000 for v,lo,hi,*_ in limites
+                        for n in (lo,hi) if n is not None and isfinite(n)])
+    barras = []
+    for v,lo,hi,n,total,pausas,observadas in limites:
+        texto = "Original A" if v == "A" else "Candidata B"
+        if lo is None:
+            barras.append(f'<p>{texto} · {AUSENTE}</p>')
+            continue
+        a, b = 100*lo/fim, 100*min(hi,fim)/fim
+        barras.append(f'<div class="range {"base" if v=="A" else "nova"}">'
+                      f'<b>{texto}</b><div class="track" aria-hidden="true">'
+                      f'<i style="left:{a:.3f}%;width:{b-a:.3f}%"></i></div><strong>{intervalo(lo,hi)}</strong>'
+                      f'<small>{n}/{total} usadas · Crédito legível em {observadas}/{n} · Nova pausa em {pausas}/{n}</small></div>')
+    return (f'<div class="scale">Intervalo da mediana · de 0 a {fim//1000:g} s</div>{"".join(barras)}'
+            '<p class="note">As barras mostram os limites da mediana entre capturas. Em A-R8 o crédito ainda não estava visível aos '
+            '20,730 s. Essa tentativa entra no cálculo com o limite superior aberto. Em B-R6 houve pelo menos 8,232 s de pausa '
+            'após o crédito. A recuperação espontânea ficou sem confirmação.</p>'
+            '<p>A candidata B rodou antes de A. Houve mais fichas preparadas em A, com diferentes condições de rede. '
+            'O ensaio não isola o efeito da versão. O vídeo manteve 4096 × 1744, H.264 a 24 fps e áudio AC-3 em inglês, estéreo.</p>'
+            + detalhes("Ver rotas, intervalos e pausas da LG",
+                       tabela("Condições da retomada",["Versão","Rota","Usadas","Crédito legível"],rotas)
+                       + tabela("Aberturas por Continuar",["Rodada","Rota","Crédito legível","Nova pausa","Situação"],tentativas)
+                       + '<p class="note">“Em curso” indica que a pausa continuava no fim da observação. A e B designam as versões desta TV.</p>'))
+
+
+def tizen_ok(r):
+    esperado = "1920x1080" if r.get("scenario") == "F" else "3840x2160"
+    referencia = "2" if r.get("scenario") == "L" else "1"
+    return (r.get("visible") == r.get("moved") == r.get("quality") == "1" and r.get("decoder") == esperado
+            and r.get("video") == "h264" and valor(r,"fps") == 24 and r.get("audio") == "2|aac"
+            and r.get("served") == r.get("selected") == referencia and r.get("manual") == "0"
+            and valor(r,"ok_frame") is not None)
+
+
+def fases_tizen(base):
+    marcos = ("ok_play", "ok_decision", "ok_prepared", "ok_frame")
+    rotulos = ("OK até Play", "Escolha da fonte", "Até o fim do preparo", "Até a imagem")
+    linhas, blocos = [], []
+    for c, nome in (("E", "Pronta"), ("L", "Tardia")):
+        for v in "AX":
+            grupo = [r for r in base if r["scenario"] == c and r["build"] == v]
+            fases, confirmadas, duvidas = [], 0, 0
+            for r in grupo:
+                if not tizen_ok(r):
+                    continue
+                infimo, teto = valor(r,"ok_low"), valor(r,"ok_high")
+                pontos = [0] + [valor(r,k) for k in marcos]
+                if None in pontos or infimo is None or teto is None:
+                    continue
+                if pontos != sorted(pontos) or not infimo <= pontos[-1] <= teto:
+                    continue
+                confirmadas += teto <= 2000
+                duvidas += infimo <= 2000 < teto
+                fases.append([b-a for a,b in zip(pontos,pontos[1:])])
+            if not fases:
+                continue
+            medias = [sum(valores)/len(valores) for valores in zip(*fases)]
+            caso = f"{nome} · {v}"
+            linhas.append((caso,contagem(len(fases),len(grupo)),*(seg(x) for x in medias),
+                           seg(sum(medias)),contagem(confirmadas,len(grupo)),duvidas))
+            blocos.append((caso,medias))
+    if not blocos:
+        return ""
+    limite = max(6000, max(sum(m) for _,m in blocos))
+    legenda = ''.join(f'<span><i class="trecho{i}"></i>{escape(k)}</span>' for i,k in enumerate(rotulos))
+    barras = []
+    for caso, medias in blocos:
+        partes = ''.join(f'<i class="trecho{i}" style="width:{t*100/limite:.4f}%" '
+                         f'title="{escape(rotulos[i])} · {seg(t)}"></i>' for i,t in enumerate(medias))
+        barras.append(f'<div class="decompoe"><span>{escape(caso)}</span><div>{partes}</div>'
+                      f'<strong>{seg(sum(medias))}</strong></div>')
+    return detalhes("Onde o Tizen ganhou ou perdeu tempo",
+                    '<p>Tempo médio por etapa com a recuperação ativa. A média permite somar as etapas dos '
+                    'mesmos cliques. O gráfico principal usa medianas.</p>'
+                    f'<div aria-hidden="true"><div class="etapas">{legenda}</div>{"".join(barras)}</div>'
+                    + tabela("Prioridade pronta ou tardia · médias por etapa",
+                             ["Cenário","Usadas",*rotulos,"Total","Em até 2 s","Incerto aos 2 s"], linhas)
+                    + '<p class="note">O primeiro trecho inclui o envio da tecla e o processamento pelo aplicativo. '
+                    'O preparo começa aqui na decisão e inclui a abertura da fonte. Só confirmamos dois segundos '
+                    'quando toda a janela de captura cabe nesse prazo. Uma janela que cruza o limite fica incerta.</p>')
+
+
+def tizen(dados, auditoria):
+    base = [r for r in dados if r.get("group") == "main" and r.get("scenario") in CENARIOS and r.get("build") in ("A", "X")]
+    if not base:
+        return "<p>Sem medições principais disponíveis.</p>"
+    aceitas = [r for r in base if tizen_ok(r)]
+    ids = {r["tag"] for r in base}
+    avisos = [r for r in auditoria if r.get("tag") in ids and (valor(r, "pre_unknown") or 0) > 0]
+    grupos, registros, pares = [], [], []
+    for sc, (nome, contexto) in CENARIOS.items():
+        resultado, por_par, linhas = [], {}, []
+        for v in "AX":
+            bloco = [r for r in base if r["scenario"] == sc and r["build"] == v]
+            validas = [r for r in bloco if tizen_ok(r)]
+            resultado.append((med(validas,"ok_frame"),len(validas),len(bloco)))
+            for r in validas:
+                por_par.setdefault(r["rep"], {})[v] = r
+            for r in bloco:
+                linhas.append((r["tag"], "Válida" if tizen_ok(r) else "Fora da mediana",
+                               seg(valor(r,"ok_frame")), intervalo(valor(r,"ok_low"), valor(r,"ok_high")),
+                               seg(valor(r,"play_decision")), "Lab" + r["served"] if r["served"] else "—"))
+        grupos.append((nome,contexto,resultado))
+        registros.append(tabela(nome, ["Ensaio","Situação","Imagem","Intervalo","Play até decisão","Fonte"],linhas))
+        diffs, ax, xa, juntos = [], 0, 0, 0
+        for par in por_par.values():
+            if "A" not in par or "X" not in par:
+                continue
+            a, x = par["A"], par["X"]
+            if any(valor(r,ch) is None for r in (a,x) for ch in ("ok_low","ok_high")):
+                continue
+            diffs.append(valor(x,"ok_frame")-valor(a,"ok_frame"))
+            if valor(a,"ok_high") < valor(x,"ok_low"):
+                ax += 1
+            elif valor(x,"ok_high") < valor(a,"ok_low"):
+                xa += 1
+            else:
+                juntos += 1
+        delta = f"{inteiro(median(diffs)):+d} ms".replace("-", "−") if diffs else "—"
+        pares.append((nome,len(diffs),ax,xa,juntos,delta))
+    nota = (f'Em {len(avisos)} tentativas o servidor de teste recusou pedidos antes do OK. '
+            'Os cliques permanecem na amostra.' if avisos else "")
+    return (grafico(grupos, "AX", 6000)
+            + f'<p><b>{contagem(len(aceitas), len(base))} tentativas incluídas.</b> Exigimos imagem, movimento, a fonte prevista e o formato do vídeo. '
+            'Os pilotos ficam de fora. O padrão móvel usa H.264 a 24 fps com AAC estéreo silencioso. '
+            'A saída do emulador foi 1080p inclusive com entrada 4K.</p>'
+            '<p class="note">No modo padrão, ambas as versões já podiam decidir antes da segunda oferta. '
+            'Com a recuperação ativa, a versão X antecipou a decisão quando a prioridade estava pronta. '
+            f'Quando a prioridade era tardia, as duas aguardaram. {nota}</p>'
+            + fases_tizen(base)
+            + detalhes("Comparar os pares e ver cada tentativa do Tizen",
+                       tabela("Ordem da imagem por par", ["Cenário","Pares","A antes","X antes","Sobreposição","X − A por par"],pares)
+                       + '<p class="note">A última coluna usa a mediana das diferenças dentro dos pares. '
+                       'O gráfico usa a diferença das medianas dos tempos por tentativa. Esse valor pode ser diferente. '
+                       'O intervalo em cada linha identifica a última captura sem o padrão e a primeira que o reconheceu.</p>' + "".join(registros)))
+
+
+def relogio(dados):
+    base = [r for r in dados if r.get("group") == "main" and r.get("scenario") in ("E", "L")
+            and r.get("build") in ("P", "T")]
+    if not base:
+        return "<p>Sem medições do relógio.</p>"
+    aceitas = [r for r in base if tizen_ok(r) and r.get("issue") in ("0", "1")]
+    sem_play = [(r["tag"], seg(valor(r,"hold_app")), seg(valor(r,"observed"))) for r in base
+                if r.get("check_status") == "no_play"]
+    sinais = []
+    for v in "PT":
+        grupo = [r for r in aceitas if r["build"] == v]
+        sinais.append(contagem(sum(r["issue"] == "1" for r in grupo),len(grupo)))
+    linhas = []
+    for c in ("E", "L"):
+        pares = {}
+        for r in aceitas:
+            if r["scenario"] == c:
+                pares.setdefault(r["rep"], {})[r["build"]] = valor(r,"ok_frame")
+        completos = [p for p in pares.values() if "P" in p and "T" in p]
+        delta = median(p["T"]-p["P"] for p in completos) if completos else None
+        tempos = [seg(median(p[v] for p in completos)) if completos else "—" for v in "PT"]
+        linhas.append((CENARIOS[c][0], len(completos), *tempos,
+                       f"{inteiro(delta):+d} ms".replace("-", "−") if delta is not None else "—"))
+    return ('<h3>Quando o vídeo aparece</h3>'
+            f'<p>Um segundo teste isolou o relógio da tela. <b>{contagem(len(aceitas),len(base))} cliques</b> '
+            f'exibiram o padrão em movimento. O relógio antigo liberou o vídeo cedo em <b>{sinais[0]}</b> '
+            f'reproduções. O corrigido fez isso em <b>{sinais[1]}</b>.</p>'
+            + detalhes("Conferir o relógio e os cliques sem reprodução",
+                       tabela("Só pares completos · do OK até a imagem",
+                              ["Cenário","Pares","Antes (P)","Depois (T)","T − P por par"], linhas)
+                       + '<p class="note">O tempo total variou conforme a ordem do teste. A correção fez o relógio '
+                       'respeitar a posição do vídeo. Não há ganho geral comprovado.</p>'
+                       + tabela("Falhas mantidas · um comando de 86 ms abriu a lista de fontes",
+                                ["Ensaio","Duração no aplicativo","Tempo observado sem Play"], sem_play)
+                       + '<p class="note">A ficha interpreta 700 ms como toque longo. Nestes dois casos medimos '
+                       'a entrada do app. A decisão é tomada depois, na ficha. Os quatro pilotos e os quatro cliques extras ficaram '
+                       'fora desta análise.</p>'))
+
+
+def gesto_tizen(dados):
+    if not dados:
+        return ""
+    def acertou(r, chave):
+        return (r.get("completo") == "1" and r.get("estado") == "ok" and
+                r.get("tela") == {"Play": "vídeo", "Fontes": "Fontes"}.get(r.get("obtido"), "inválida") and
+                r.get(chave) == r["esperado"])
+    linhas = []
+    for nome, acao in [("Curto · 86 ms", "Play"), ("Longo · 1.100 ms", "Fontes")]:
+        grupo = [r for r in dados if r["esperado"] == acao]
+        linhas.append((nome, acao, *(contagem(sum(acertou(r, chave) for r in grupo), len(grupo))
+                                    for chave in ("obtido", "sombra_acao"))))
+    erros = [(r["id"], seg(valor(r, "injetor_ms")), seg(valor(r, "evento_sdl_ms")),
+              seg(valor(r, "duracao_ms")), r.get("obtido") or "—")
+             for r in dados if not acertou(r, "obtido")]
+    return detalhes(f"Por que um toque abriu Fontes? · {len(dados)} novos gestos",
+                    tabela("Acertos observados e estimados com a marca da fila",
+                           ["Comando", "Esperado", "Na tela", "Simulação"], linhas)
+                    + tabela("Erros observados · intervalo entre pressionar e soltar",
+                             ["Caso", "Emulador", "Entrada na fila", "Ficha", "Ação"], erros)
+                    + '<p>Em G49LC, pressionar esperou 5 ms e soltar esperou 1.025 ms na fila. '
+                    'Um toque curto virou longo. Em G48EH o gesto longo já chegou abaixo de 700 ms à fila. '
+                    'O segundo erro continuaria na simulação.</p>'
+                    '<p class="note">Os eventos foram medidos em outra bateria, com a decisão original. '
+                    'Os dois erros do teste anterior não têm esse detalhe.</p>')
+
+
+CSS = """
+:root{color-scheme:light;--paper:#f7f8f6;--ink:#162b3b;--muted:#465e6a;--rule:#d5dfe1;--base:#65788f;--new:#007665;--navy:#102e40}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div,footer{width:min(1100px,calc(100% - 48px));margin:auto}
+header{background:var(--navy);color:white}
+.top,.brand,nav,.intro,.heading,.scale,summary{display:flex;align-items:center}
+.top,.intro,.heading,.scale,summary{justify-content:space-between}
+.top{padding:16px 0;border-bottom:1px solid #40606f}
+.brand{gap:12px;letter-spacing:.075em;font-weight:680;font-size:14px}
+nav{flex-wrap:wrap;gap:8px 20px}
+a{color:inherit;text-underline-offset:5px}
+nav a{padding:5px 0;text-decoration:none;font-size:14px;font-weight:560;color:#dcf1f2}
+nav a:hover,footer a:hover{text-decoration:underline}
+:focus-visible,input:focus-visible+label{outline:3px solid #c94700;outline-offset:4px}
+header :focus-visible{outline-color:#a4ffdf}
+.skip{position:absolute;top:8px;left:10px;padding:.75rem;transform:translateY(-180%);background:white;color:var(--navy)}
+.skip:focus{transform:none}
+.intro{gap:32px;padding:36px 0 40px}
+.intro p{font-size:16px;margin:0;width:min(100%,455px);color:#d0e5eb}
+.intro strong{color:#fff;white-space:nowrap}
+code{font-size:.95em}
+h1,h2,h3,h4{margin:0;line-height:1.12;letter-spacing:-.03em}
+h1{font-size:clamp(38px,5.4vw,70px);font-weight:720;letter-spacing:-.05em}
+h2{font-size:clamp(27px,3.5vw,38px)}
+h3{margin:34px 0 12px;font-size:clamp(22px,2.8vw,28px)}
+h4{display:none}
+p{margin:10px 0 18px;max-width:89ch}
+section{padding:42px 0 38px;border-bottom:1px solid #b9c9cb;scroll-margin-top:10px}
+.heading{align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.heading span,.scale,.difference span,small,.note,.sample,legend{font-size:14px;color:var(--muted)}
+.kicker{font-size:12px;text-transform:uppercase;letter-spacing:.12em;font-weight:720;color:#05665d;margin:0 0 8px}
+fieldset{margin:22px 0 0;padding:0;border:0;min-inline-size:0}
+legend{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+input{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+label{display:inline-flex;align-items:center;cursor:pointer;min-height:42px;padding:8px 15px;border:1px solid #bacbd1;background:#fff;font-size:14px;font-weight:640;border-radius:7px;margin:0 8px 8px 0}
+label:hover{background:#e7f1ef}
+input:checked+label{color:white;background:#123a4b;border-color:#123a4b}
+.view{display:none}
+.explain{margin:4px 0 21px;font-size:15px;color:var(--muted)}
+.scale{gap:10px;margin:14px 0 5px;font-size:13px}
+.comparison{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,3fr) 104px;align-items:center;gap:22px;border-top:1px solid var(--rule);padding:14px 0}
+.context b{font-size:17px}
+.context small{display:block;white-space:pre-line;font-size:13px;line-height:1.4;margin-top:2px}
+.lane{display:grid;grid-template-columns:90px 48px 1fr 96px;align-items:center;gap:10px;padding:3px 0}
+.arm,.sample{font-size:14px}
+.lane strong,.range strong,.difference{text-align:right;white-space:nowrap}
+.lane strong{font-size:15px}
+.base{--bar:var(--base)}
+.nova{--bar:var(--new)}
+.nova strong,.nova b{color:#006557}
+.track{position:relative;height:11px;overflow:hidden;border-radius:3px;background:#e3e9eb}
+.track i{position:absolute;top:0;left:0;height:100%;border-radius:3px;background:var(--bar)}
+.difference{padding-left:14px;border-left:1px solid var(--rule)}
+.difference span{display:block;font-size:12px;letter-spacing:.07em}
+.difference b{font-size:17px;letter-spacing:-.02em}
+.quality{background:#e8eff0;list-style:none;margin:8px 0 14px;padding:13px 16px;border-left:3px solid #537489;font-size:14px}
+.quality li+li{margin-top:4px}
+.note{line-height:1.55;margin:14px 0;max-width:100ch}
+summary{list-style:none;font-size:15px;cursor:pointer;font-weight:660;padding:13px 0;color:#035f56;gap:16px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";font-size:22px;font-weight:500;line-height:1}
+details[open]>summary::after{content:"−"}
+summary:hover{text-decoration:underline;text-underline-offset:4px}
+details{margin:12px 0 0;border-top:1px solid var(--rule)}
+.decompoe{display:grid;grid-template-columns:75px 1fr 67px;align-items:center;gap:9px;font-size:14px;margin:10px 0}
+.decompoe div{display:flex;height:17px;border-radius:4px;overflow:hidden;background:#e7edef}
+.decompoe strong{text-align:right}
+.etapas{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 20px;font-size:14px}
+.etapas i{display:inline-block;height:10px;width:10px;border-radius:2px;margin-right:6px}
+.trecho0{background:#63768f}.trecho1{background:#983e0b}.trecho2{background:#037563}.trecho3{background:#1e3f58}
+.wrap{overflow-x:auto;background:white;border:1px solid var(--rule);border-radius:8px;margin:14px 0}
+table{border-collapse:collapse;min-width:100%;font-size:14px;white-space:nowrap}
+caption{background:#edf2f2;text-align:left;font-weight:650;padding:12px 14px}
+td,th{padding:9px 14px;text-align:right;border-top:1px solid #e3eaec}
+th:first-child{text-align:left}
+thead th{font-size:13px;font-weight:600;color:var(--muted)}
+tbody th{font-weight:560}
+tbody tr:hover{background:#eef7f5}
+.range{display:grid;grid-template-columns:145px 1fr 190px;gap:6px 15px;align-items:center;border-top:1px solid var(--rule);padding:15px 0}
+.range .track{height:18px}
+.range strong{font-size:18px}
+.range small{grid-column:2 / -1}
+footer{padding:21px 0 35px;display:flex;justify-content:space-between;gap:14px;color:var(--muted);font-size:14px}
+footer span{max-width:74ch}
+footer a{white-space:nowrap}
+@media(max-width:870px){
+  .intro{display:block;padding:27px 0}.intro p{margin-top:14px;width:auto}
+  .comparison{gap:14px;grid-template-columns:1fr 100px;padding:15px 0}
+  .comparison>div:nth-child(2){grid-column:1/-1;grid-row:2}
+  .difference{grid-column:2;grid-row:1}
+  .context small{white-space:pre-line}.range{grid-template-columns:125px 1fr 176px}
+}
+@media(max-width:600px){
+  main,header>div,footer{width:calc(100% - 32px)}
+  .top,.heading,footer{display:block}.top{padding-bottom:10px}
+  nav{margin-top:10px;gap:0 16px}
+  .intro{padding:23px 0}.intro p,p{font-size:15px}
+  section{padding:30px 0 24px}
+  .heading span{display:block;margin-top:5px}
+  .context small{white-space:pre-line}
+  .comparison{gap:8px;grid-template-columns:minmax(0,1fr) 91px}
+  .lane{grid-template-columns:80px 41px minmax(0,1fr) 84px;gap:5px}
+  .arm,.sample{font-size:13px}.lane strong,.difference b{font-size:14px}
+  .difference{padding-left:5px}.difference b{font-size:16px}
+  label{padding:7px 10px;font-size:13px;margin:0 5px 6px 0}
+  .scale{align-items:end;font-size:12px}.scale span{text-align:right}
+  td,th{padding:8px 11px}
+  .compact table{width:100%;table-layout:fixed;white-space:normal;font-size:13px}
+  .compact td,.compact th{padding:8px 4px;overflow-wrap:anywhere}
+  .compact th:nth-child(3){width:15%}
+  .compact th:nth-child(4),.compact th:nth-child(5){width:22%}
+  .range{grid-template-columns:1fr auto}.range b,.range strong{font-size:15px}
+  .range .track{grid-row:2;grid-column:1/-1}.range small{grid-column:1/-1}
+  footer a{display:block;margin-top:14px}
+}
+@media(max-width:380px){
+  .compact table,.compact thead th{font-size:12px}
+  .lane{grid-template-columns:auto 1fr auto;gap:2px 8px}.track{height:9px}
+  .lane .track{grid-row:2;grid-column:1/-1}
+}
+@media print{
+  header{background:white;color:#162b3b}.intro p,.intro strong{color:inherit}.top{border:0}
+  nav,input,label,summary,footer a{display:none}
+  .view,h4{display:block}.view{margin-top:24px}
+  .track,.track i{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .comparison,.range,table{break-inside:avoid}.wrap{overflow:visible}
+  main,header>div,footer{width:100%}
+}
+"""
+
+
+def reserva_4k():
+    """Piso de bytes antes do clique para 30 s de mídia aos 2 s de espera."""
+    def preparo(demanda, vazao):
+        mb = max(Decimal(0), (30 * Decimal(demanda) - 32 * vazao) / 8)
+        return format(mb.normalize(), "f").replace(".", ",") + " MB"
+    linhas = [(f"{taxa} Mb/s", preparo("49.46", taxa), preparo("52", taxa))
+              for taxa in (23, 36, 52, 80)]
+    return detalhes("Quantos dados precisam chegar antes do clique?",
+                    '<p>Para abrir em 2 s e manter 30 s sem pausa, a rede tem 32 s para fornecer '
+                    '30 s de vídeo. A 36 Mb/s chegam 144 MB. Um fluxo uniforme de 52 Mb/s exige '
+                    '195 MB. Faltam 51 MB antes do clique.</p>'
+                    + tabela("Reserva mínima · Simulação com taxa constante",
+                             ["Entrega útil", "Vídeo de 49,46 Mb/s", "Vídeo de 52 Mb/s"], linhas)
+                    + '<p class="note">Este cálculo ideal ignora conexão e decodificação. '
+                    'Em um arquivo 4K sintético com taxa variável, a 36 Mb/s os bytes do primeiro '
+                    'quadro chegariam em 83 ms. Sustentar os primeiros 5 s exigiria esperar '
+                    '2,387 s. Para 30 s seriam 13,819 s. A vazão observada na TCL pode variar '
+                    'durante o filme.</p>')
+
+
+def internet():
+    registros = ler("tcl-sintel.csv")
+    grupos = [("4k", "4K", "DTS · 6 canais"), ("queda_1080p", "1080p", "AAC · 2 canais"),
+              ("sem_comparacao", "Filme sem confirmação", "—")]
+    linhas = []
+    for chave, titulo, som in grupos:
+        amostras = [r for r in registros if r["resultado"] == chave]
+        linhas.append((titulo, str(len(amostras)), som, ", ".join(sorted({r["versao"] for r in amostras}))))
+    return ('<h3>Sintel pela internet</h3>'
+            '<p>Na mesma TCL, o filme em 4K chegou a parar por 6,6 s. Em outra abertura, o leitor pediu bytes '
+            'após o fim do arquivo. A verificação de uma segunda fonte recebeu HTTP 404. O player acabou '
+            'em 1080p com áudio estéreo. As aberturas seguintes mantiveram esse formato.</p>'
+            + tabela(f"{len(registros)} tentativas · Contagem por formato observado", ["Resultado","Tentativas","Áudio final","Versões"], linhas)
+            + '<p class="note">As versões receberam ofertas em horários diferentes. Os tempos de 1080p ficam fora '
+            'da comparação 4K. A correção do limite de leitura passou no laboratório. Ainda falta observá-la '
+            'com a mesma fonte 4K pública em condições comparáveis.</p>' + reserva_4k())
+
+
+def laboratorio():
+    """Os contadores do player medem a saída do decoder em cada caminho."""
+    rede = ler("tcl-laboratorio-4k.csv")
+    local = ler("tcl-4k-local.csv")
+    piloto = ler("tcl-4k-loopback-v3.csv")
+    interno = ler("tcl-4k-loopback.csv")
+    grupos, tentativas = [], []
+    eco = [r for r in rede if r["controle"] == "virtual" and "_echo_" in r["caso"]]
+    def sucesso(prefixo):
+        bloco = [r for r in eco if r["caso"].startswith(prefixo)]
+        return contagem(sum(r["resultado"] == "sample" for r in bloco), len(bloco))
+
+    def linha(titulo, dados, externo=False):
+        entregues, descartados, aviso, posicao = (
+            ("entregues", "descartados", "aviso_ms", "posicao_ms") if externo
+            else ("rendered", "dropped", "first_ms", "media_ms"))
+        validas, taxas = [], []
+        for r in dados:
+            ok = r.get("outcome", r.get("resultado")) == "sample"
+            a, b = valor(r, entregues), valor(r, descartados)
+            pct = None
+            if ok and a is not None and b is not None and a + b > 0:
+                validas.append(r)
+                pct = 100*b/(a+b)
+                taxas.append(pct)
+            tentativas.append((titulo, r["n"], seg(valor(r, aviso)), seg(valor(r, posicao)),
+                               r[entregues] or "—", r[descartados] or "—",
+                               "—" if pct is None else f"{pct:.1f}%".replace(".", ",")))
+        taxa = "—" if not taxas else f"{median(taxas):.1f}%".replace(".", ",")
+        grupos.append((titulo, contagem(len(validas), len(dados)), seg(med(validas, aviso)),
+                       seg(med(validas, posicao)), taxa))
+
+    for nome, caso in (("HTTP via ADB · virtual", "virtual"), ("HTTP via ADB · arquivo", "arquivo")):
+        linha(nome, [r for r in rede if r["controle"] == caso and int(r["n"]) % 12 == 0], True)
+    for nome, caso in (("Arquivo local · AVC MKV", "avc_mkv"), ("Arquivo local · AVC MP4", "avc_mp4"),
+                       ("Arquivo local · HEVC MKV", "hevc_mkv"), ("Arquivo local · AVC sem B", "avc_nob_mkv")):
+        linha(nome, [r for r in local if r["sec"] == "fim" and r["case"] == caso])
+    for versao, ensaio in (("v3", piloto), ("v4", interno)):
+        for nome, caso in (("Media3", "default_loop"), ("leitor anterior", "before_loop"),
+                           ("leitor corrigido", "fixed_loop")):
+            linha(f"HTTP na TV · {versao} · {nome}",
+                  [r for r in ensaio if r["sec"] == "fim" and r["case"] == caso])
+
+    return ('<p>O arquivo de teste simula um índice nos 2.497 bytes finais de um MKV de 5,49 GB. '
+            'Quando o servidor repetiu o fim de intervalo solicitado, o leitor anterior alcançou a amostra em '
+            f'<b>{sucesso("before_")}</b> tentativas e o corrigido em <b>{sucesso("fixed_")}</b>. '
+            'O reparo limita a leitura aos bytes que existem.</p>'
+            '<p>O player isolado tocou vídeos sintéticos na mesma TV. As janelas longas terminam 33 segundos após o aviso '
+            'de primeiro quadro. O percentual usa os descartes divididos pela soma de entregues e descartados.</p>'
+            + tabela("Medianas das janelas longas", ["Caminho", "Usadas / total", "Aviso do player",
+                     "Posição ao encerrar", "Descartes"], grupos, compacta=True)
+            + '<p class="note">Na v3 o laboratório bloqueou as duas tentativas do leitor padrão antes '
+            'da conexão. Na v4 a consulta aceita a origem local e a leitura exige o caminho exato do mesmo MKV. '
+            'Os dois ensaios usam um servidor na própria TV. A linha sem amostras registra as tentativas que falharam.</p>'
+            + '<p class="note">O HTTP via ADB usou o leitor corrigido e uma ponte entre o computador e a TV. '
+            'Os arquivos AVC em MKV e MP4 têm os mesmos pacotes. Os outros dois foram recodificados. '
+            'O contador do decoder não mede os pixels do painel. A validação de rede pública, HDR e som audível '
+            'continua em aberto.</p>'
+            + detalhes("Ver os contadores de cada execução", tabela("Fim de cada sessão",
+                       ["Caminho", "Nº", "Aviso", "Posição", "Entregues", "Descartados", "Descartes"],
+                       tentativas)))
+
+
+def primeira_fonte(dados):
+    atual = [r for r in dados if r["revisao"] == "b266012ce"]
+    linhas = []
+    for modo, nome in (("completo", "Esperar todos"), ("antecipado", "Escolher quando possível")):
+        grupo = [r for r in atual if r["modo"] == modo]
+        linhas.append((nome, len(grupo), seg(med(grupo, "decisao_ms")), seg(med(grupo, "busca_ate_quadro_ms"))))
+    return ('<h3>Quando o último provedor já não muda a escolha</h3>'
+            '<p>Simulamos quatro provedores. Um falhou. O 1080p chegou em 0,4 s, o 4K em 1,5 s '
+            'e o 720p em 3 s. As duas regras escolheram a mesma cópia 4K. '
+            'O primeiro quadro decodificado conferiu byte a byte em todas as execuções.</p>'
+            + tabela("Da busca ao quadro 4K · mesma compilação", ["Regra", "Testes", "Decisão", "Quadro"],
+                     linhas, compacta=True)
+            + f'<p class="note">Economia mediana por par de {seg(med(atual, "economia_pareada_ms"))}. '
+              'O relógio termina no FFmpeg. O ensaio não inclui controle remoto, decoder da TV ou tela.</p>')
+
+
+def playlist_hls(dados):
+    condicoes = (("antes", "normal"), ("depois", "normal"), ("depois", "asan_ubsan"))
+    def get(rota, caso, versao, modo):
+        grupo = [r for r in dados if (r["rota"], r["caso"], r["versao"], r["modo"])
+                 == (rota, caso, versao, modo)]
+        return grupo[0]["get_playlist"] if len(grupo) == 1 else "—"
+    linhas = [(nome, situacao, *(get(rota, caso, *c) for c in condicoes))
+              for rota, nome in (("addons", "Add-ons"), ("vod", "VOD direto"))
+              for caso, situacao in (("hls_imagem", "Já exibiu imagem"), ("hls_valida", "Ainda sem imagem"))]
+    return detalhes("A fonte inicial respondeu durante a busca da reserva",
+                    '<p>O aplicativo voltou a conferir a necessidade da reserva após resolver seu endereço. '
+                    'Se a origem já começou a tocar, o aplicativo pode poupar a consulta à playlist HLS.</p>'
+                    + tabela("Consultas à playlist após a resolução do endereço",
+                             ["Rota", "Origem", "Antes", "Depois", "Depois com ASan/UBSan"], linhas)
+                    + '<p class="note">O prazo da consulta era de até 8 s. A rede e o player foram simulados. '
+                    'Uma transferência já iniciada ainda pode terminar.</p>')
+
+
+def reservas(casos, filas):
+    # O ensaio mede a decisão de trocar, sem abrir um vídeo. Um campo de
+    # perda vazio identifica uma recusa e nunca entra como troca bem-sucedida.
+    originais = [r for r in casos if r["serie"] == "original"]
+    declaradas = [r for r in casos if r["serie"] == "declarada"]
+    def linha(nome, grupo, prefixo=""):
+        escolhidas = [r for r in grupo if r[prefixo + "destino"]]
+        curtas = sum(r[prefixo + "prazo_ms"] == "15000" for r in grupo)
+        perdas = sum(r[prefixo + "perda"] == "1" for r in escolhidas)
+        return nome, len(grupo), curtas, len(escolhidas), len(grupo) - len(escolhidas), perdas
+    agregado = [linha("Base 2.1", originais, "base_"),
+                linha("Candidata · mesmas entradas", originais),
+                linha("Candidata · faixa e áudio declarados", declaradas)]
+    recusa = Counter(r["classe_recusa"] for r in casos if not r["destino"])
+    curta = [r for r in filas if r["motivo"] == "curta"]
+    seguras = sum(r["destino"] == "3" and r["estado_c"] == "sem_sonda" for r in curta)
+    por_prazo = []
+    for nome, grupo in (("Originais", originais), ("Com dados", declaradas)):
+        for ms in (15000, 30000, 60000):
+            parte = [r for r in grupo if r["prazo_ms"] == str(ms)]
+            por_prazo.append((nome, f"{ms // 1000} s", len(parte), sum(bool(r["destino"]) for r in parte),
+                              sum(not r["destino"] for r in parte),
+                              sum(r["apos_erro_na_mesma_sessao"].startswith("fonte_") for r in parte)))
+    return (tabela("O que a fila escolheu", ["Versão", "Casos", "Prazo de 15 s", "Trocas", "Sem destino", "Perdas"],
+                   agregado, compacta=True)
+            + '<p class="note">Perda significa menor resolução ou ausência da indicação de Dolby Vision '
+              'que a origem trazia. Um selo ausente deixa a faixa desconhecida. O teste não decodificou o vídeo.</p>'
+            + f'<p>Das {sum(recusa.values())} recusas nas duas séries da candidata, '
+              f'{recusa["incompativel"]} tinham incompatibilidade explícita. '
+              f'Em {recusa["incerteza_recusada"] + recusa["incerteza_adiada"]} faltavam dados. '
+              f'Em {recusa["incerteza_adiada"]} destas, a mesma fila encontrou outra saída após uma falha real simulada.</p>'
+            + detalhes("Ver o efeito do prazo e da primeira falha",
+                       tabela("Candidata por prazo", ["Entradas", "Prazo", "Casos", "Trocas", "Sem destino",
+                             "Recuperáveis após erro"], por_prazo, compacta=True)
+                       + f'<p>Em outros {len(filas)} controles, a primeira reserva falhou. Nos '
+                         f'{seguras} de {len(curta)} controles com prazo curto, o app pulou a candidata '
+                         'incerta ou incompatível e encontrou a próxima opção compatível. '
+                         'Os demais controles simularam uma falha da origem.</p>'))
+
+
+def gerar():
+    aberturas = ler("tcl-aberturas.csv")
+    gravacoes = ler("tcl-visual.csv")
+    superficie, selecao = tcl_superficie(aberturas)
+    video = tcl_visual(gravacoes)
+    webos = lg(ler("lg-curtas.csv"))
+    samsung = tizen(ler("tizen-trials.csv"), ler("tizen-audit.csv"))
+    return f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>Do OK à imagem · Nuvio 2.1</title>
+<style>{CSS}{selecao}</style>
+</head>
+<body>
+<header id="topo">
+<a class="skip" href="#android">Ir aos resultados</a>
+<div class="top">
+<div class="brand"><svg width="29" height="27" viewBox="0 0 29 27" aria-hidden="true"><path d="M3 2v23L21 13.5Z" fill="#78e3c5"/><path d="M26 3v21" stroke="#a9bdd2" stroke-width="3"/></svg>NUVIO 2.1</div>
+<nav aria-label="Ir para os resultados"><a href="#android">TCL</a><a href="#lab">4K</a><a href="#lg">LG C9</a><a href="#tizen">Tizen</a><a href="#reservas">Troca de fonte</a></nav>
+</div>
+<div class="intro"><h1>Do OK à imagem</h1>
+<p>{destaque(aberturas, gravacoes)}</p></div>
+</header>
+<main>
+<section id="android" aria-labelledby="tcl-titulo">
+<div class="kicker">TV física · Big Buck Bunny</div>
+<div class="heading"><h2 id="tcl-titulo">TCL com Android TV</h2><span>1080p · H.264 · 30 fps · AC-3 de seis canais</span></div>
+<p>A versão original A foi medida novamente após a candidata G. O primeiro teste usa registros do Android. O segundo confere a imagem em gravações independentes.</p>
+{superficie}
+<h3>O que coube em dois segundos</h3>
+<p>Na comparação final, a TCL só atingiu essa marca quando a pessoa já tinha passado mais tempo na ficha. Essa espera ocorreu antes do OK.</p>
+{ate_dois_segundos(aberturas, gravacoes)}
+{video}
+</section>
+<section id="lab" aria-labelledby="lab-titulo">
+<div class="kicker">TCL física · Controle sintético</div>
+<div class="heading"><h2 id="lab-titulo">Fluidez em 4K</h2><span>3840 × 2160 · 24 fps · SDR · AAC silencioso</span></div>
+{laboratorio()}
+{internet()}
+</section>
+<section id="lg" aria-labelledby="lg-titulo">
+<div class="kicker">TV física · Sintel</div>
+<div class="heading"><h2 id="lg-titulo">LG C9 com webOS</h2><span>4K · Botão Continuar</span></div>
+<p>As capturas delimitam quando o crédito inicial ficou legível sobre as montanhas. A abertura escura e as pausas até esse momento entram no tempo. A reprodução começou perto do início do filme.</p>
+{webos}
+</section>
+<section id="tizen" aria-labelledby="tizen-titulo">
+<div class="kicker">Emulador no Windows · TPK nativo</div>
+<div class="heading"><h2 id="tizen-titulo">Tizen 10</h2><span>Vídeo sintético · Saída em 1080p</span></div>
+<p>O tempo vai do envio de OK ao reconhecimento de um padrão de cores. Nos cenários com dois provedores, o primeiro já tinha o vídeo pronto. O segundo ofereceu o mesmo arquivo quatro segundos após o Play.</p>
+<p class="note">O controle A usa a revisão <code>f3a8bddb5</code>. A candidata X usa <code>2a9862df6</code>. O teste foi executado no emulador, sem TV Samsung física.</p>
+{samsung}
+{relogio(ler("tizen-gatilho.csv"))}
+{gesto_tizen(ler("tizen-gestos/tizen-gestos.csv"))}
+</section>
+<section id="reservas" aria-labelledby="reservas-titulo">
+<div class="kicker">Laboratório · IBM com Linux ARM64</div>
+<div class="heading"><h2 id="reservas-titulo">Escolha e troca de fonte</h2><span>Vídeo sob demanda</span></div>
+{primeira_fonte(ler("ibm-integracao.csv"))}
+<h3>Quando a primeira fonte demora a responder</h3>
+<p>Uma fonte sem sinal pode ganhar uma reserva aos 15 segundos. Para isso, o app precisa confirmar a qualidade antes da troca. Com os dados incompletos da primeira série, nenhuma das 48 aberturas da candidata recebeu o prazo curto.</p>
+{reservas(ler("vod-matriz-casos.csv"), ler("vod-matriz-filas.csv"))}
+{playlist_hls(ler("hls-casos.csv"))}
+</section>
+</main>
+<footer><span>Cada comparação mantém o formato de entrada do cenário. Uma queda de resolução fica fora da mediana. As medições não comprovam HDR, qualidade audível, estabilidade ao longo do filme ou o tempo de resposta do painel físico.</span><a href="#topo">Voltar ao início</a></footer>
+</body></html>
+"""
+
+
+if __name__ == "__main__":
+    (ROOT / "painel.html").write_text(gerar(), encoding="utf-8")
