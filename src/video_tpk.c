@@ -342,10 +342,19 @@ static struct { unsigned seq; int valido, ms; double carimbo, incerteza; } am;
 static struct { int n, fora, maxMs; long somaMs; } amMed;
 static double amBusca;                 // monoAgora do ultimo EV_BUSCOU (sob amTrava)
 static atomic_int posIncerta;          // 1 = seek feito, ainda sem leitura real
-static atomic_uint incertaTick;        // SDL_GetTicks do seek (1,5 s no maximo)
+static Uint32 incertaTick;             // SDL_GetTicks do seek (1,5 s no maximo), sob amTrava
 static double monoAgora(void) {
   struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
   return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
+static void marcarPosicaoIncerta(void) {
+  // O instante e o aviso pertencem ao mesmo salto. A flag posIncerta
+  // permite guardar o tick exato, inclusive zero, sem adiantar o prazo.
+  pthread_mutex_lock(&amTrava);
+  amBusca = monoAgora();
+  incertaTick = SDL_GetTicks();
+  atomic_store(&posIncerta, 1);
+  pthread_mutex_unlock(&amTrava);
 }
 static int reconAlvoMs = -1;
 // #710: enquanto a sessao reabre ou o host ainda devolve 0, o relogio da legenda
@@ -606,8 +615,8 @@ void nv_tpk_video_posicao(int ms, int motivo, int consultaMs, long long carimboN
    * posIncerta com a posicao velha e a legenda da outra cena aparecia. */
   if (c - inc < amBusca) { amMed.fora++; pthread_mutex_unlock(&amTrava); return; }
   am.ms = ms; am.carimbo = c; am.incerteza = inc; am.seq++; am.valido = 1;
-  pthread_mutex_unlock(&amTrava);
   if (motivo <= 1) atomic_store(&posIncerta, 0);   // a TV ja disse onde caiu depois do seek
+  pthread_mutex_unlock(&amTrava);
 }
 
 /* Position readings since the last call (video.h): how many arrived, how many
@@ -985,9 +994,7 @@ void nv_tpk_video_evento(int tipo, int a, int b) {
             posReconLeg = -1.0;
         } }
       // O host so sabe o ALVO aqui; onde a TV caiu chega pela proxima leitura.
-      pthread_mutex_lock(&amTrava); amBusca = monoAgora(); pthread_mutex_unlock(&amTrava);
-      atomic_store(&incertaTick, SDL_GetTicks() | 1u);
-      atomic_store(&posIncerta, 1);
+      marcarPosicaoIncerta();
       break;
     case EV_CONSULTA_LENTA: atomic_store(&consultaLentaEm, SDL_GetTicks() | 1u); break;
     case EV_PRONTO:  durMs = a; pronto = 1; break;
@@ -996,9 +1003,7 @@ void nv_tpk_video_evento(int tipo, int a, int b) {
     case EV_INICIO:   // the open at the saved point: where the host seeked before Start (-1 none)
       atomic_store(&iniHostMs, a); atomic_store(&iniHostFim, 1);
       if (a >= 0) {   // like a seek: where the TV landed comes with the next reading
-        pthread_mutex_lock(&amTrava); amBusca = monoAgora(); pthread_mutex_unlock(&amTrava);
-        atomic_store(&incertaTick, SDL_GetTicks() | 1u);
-        atomic_store(&posIncerta, 1);
+        marcarPosicaoIncerta();
       }
       break;
     case EV_RETOMADA:
@@ -1530,8 +1535,9 @@ static void abrirSessao(void) {
   buscaGerHost = 0;
   atomic_store(&buscaFalhouGer, 0);
   pthread_mutex_unlock(&buscaGerTrava);
-  pthread_mutex_lock(&amTrava); am.valido = 0; amBusca = 0; pthread_mutex_unlock(&amTrava);   // seq continua: o player compara
+  pthread_mutex_lock(&amTrava); am.valido = 0; amBusca = 0;   // seq continua: o player compara
   atomic_store(&posIncerta, 0);
+  pthread_mutex_unlock(&amTrava);
   atomic_store(&vigiaReiniciar, 1);
   // Daqui ate o host assumir a sessao nova (hostAbrir devolve a geracao) um
   // EV_FIM publicado e sempre da sessao que esta saindo — a nova nem tem
@@ -4231,8 +4237,12 @@ int video_tpk_cor(int *matriz, int *faixa, int *hdr) {
 int video_pos_incerta(void) {
   if (!atomic_load(&posIncerta)) return 0;
   // Sem leitura em 1,5 s (consulta presa): volta ao de antes em vez de esconder.
-  if (SDL_GetTicks() - atomic_load(&incertaTick) > 1500u) { atomic_store(&posIncerta, 0); return 0; }
-  return 1;
+  // Não expirar uma nova busca que chegou enquanto se lia o relógio da anterior.
+  pthread_mutex_lock(&amTrava);
+  if (SDL_GetTicks() - incertaTick > 1500u) atomic_store(&posIncerta, 0);
+  int incerta = atomic_load(&posIncerta);
+  pthread_mutex_unlock(&amTrava);
+  return incerta;
 }
 double video_pos(void) {
   double p;
