@@ -4576,7 +4576,9 @@ int ajustes_det_espaco(void) { int v = valor[AJ_DET_ESPACO]; return v >= 0 && v 
 // interface e o texto sao desenhados sempre a 100%; o Tamanho da interface
 // (inclusive o Automatico pelo tamanho do painel) e a Escala do texto saem
 // dos Ajustes. Fatores fracionarios redimensionavam a tela inteira e deixavam
-// bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito.
+// bordas e imagens serrilhadas. Os valores gravados ficam, sem efeito. A
+// excecao posterior da #1340 e so o TPK: uma opcao local de leitura a 115%,
+// sem reabrir a escala de texto nem os fatores legados.
 float ajustes_escala_texto(void) { return 1.0f; }
 float ajustes_tamanho_ui(void) {
 #ifdef NV_TPK
