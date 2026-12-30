@@ -44,6 +44,57 @@ static void tecla(SDL_Keycode k) {
 }
 static int visivel(void) { float ys[NV_MENU_FOCOS_TV]; tvLayout(ys, NULL); return ys[MENU_ST0] >= 0.0f; }
 
+int segurar_venceu(Uint32 agora, Uint32 desde, const char *tela) {
+  (void)agora; (void)desde; (void)tela;
+  return 0;
+}
+int ajustes_animacoes_reduzidas(void) { return 0; }
+int gfx_efeitos_minimos(void) { return 0; }
+
+static void conferirRolagem(int foco) {
+  float ys[NV_MENU_FOCOS_TV];
+  for (int i = 0; i < 180; i++) menu_atualizar(1.0f / 60, i * 16);
+  tvLayout(ys, NULL);
+  assert(linha == foco && ys[foco] >= 0);
+  assert(ys[foco] - tvRolar >= -0.5f);
+  assert(ys[foco] + TV_LINHA_H - tvRolar <= tvPainel().h + 0.5f);
+}
+
+static void ultimaPorPerfil(void) {
+  menu_abrir();
+  linha = MENU_AJUSTES;
+  for (int i = 0; i < 41; i++) tecla(SDLK_DOWN);
+  conferirRolagem(MENU_ST0 + 40);
+  assert(tvRolar > 0);
+
+  // Mesmo ID e grupo, mas outro perfil. A troca chega entre dois quadros.
+  perfilTeste++;
+  conferirRolagem(MENU_AJUSTES);
+  assert(menu_aberto() && menu_pediu_colecao() == -1);
+  assert(!visivel());
+  for (int i = 0; i < 41; i++) tecla(SDLK_DOWN);
+  conferirRolagem(MENU_ST0 + 40);
+  ordemTeste[0] = 40;
+  ordemTeste[40] = 0;
+  conferirRolagem(MENU_ST0);
+  tecla(SDLK_RETURN);
+  perfilTeste++;
+  assert(menu_pediu_colecao() == -1);
+
+  menu_abrir();
+  linha = MENU_AJUSTES;
+  for (int i = 0; i < 41; i++) tecla(SDLK_DOWN);
+  tecla(SDLK_RETURN);
+  assert(menu_pediu_colecao() == 0 && menu_pediu_colecao() == -1);
+  ordemTeste[0] = 0;
+  ordemTeste[40] = 40;
+  menu_abrir();
+  linha = MENU_AJUSTES;
+  for (int i = 0; i < 41; i++) tecla(SDLK_DOWN);
+  tecla(SDLK_AC_BACK);
+  assert(!menu_aberto() && menu_pediu_colecao() == -1);
+}
+
 static void focoStreaming(void) {
   for (int i = 0; i < 41; i++) {
     ordemTeste[i] = i;
@@ -63,6 +114,7 @@ static void focoStreaming(void) {
     }
     menu_fechar();
   }
+  ultimaPorPerfil();
   // F24 moves to the 25th slot while the sidebar owns focus.
   menu_abrir();
   linha = MENU_AJUSTES;
