@@ -65,7 +65,7 @@ static void companionAcento(CompEstadoTela *st) {
         corviva_tokens(p.acento, &t);
         a.rgb = compRgb(p.acento);
         a.temValor = 1;
-        tinta = t.tintaBranca ? 0xffffffu : 0x0b0c0eu;
+        tinta = (t.tintaBranca ? NV_C_ACCENT_INK : NV_C_AJ_FOCO_TINTA) >> 8;  // RRGGBBAA -> RRGGBB
         marca = compRgb(t.marca);
       }
     }
