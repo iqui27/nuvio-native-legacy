@@ -10318,9 +10318,13 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   i = k->c < FAROL_FM1_CARDS ? k->c : FAROL_FM1_CARDS - 1;
   farolilha_fm1_amostrar(ms, red, i, &pose);
   k2 = *k;
+  // Na fileira RTL os deslocamentos e a rotacao do embaralho espelham como
+  // todo o resto da fileira: sem o sinal trocado a coreografia ia contra o
+  // espelho da rolagem, e o cartaz inclinava ao contrario da trajetoria.
+  const float dxRtl = fileiraRtl(k->r) ? -1.0f : 1.0f;
   { float sx = k->w / 132.0f, sy = k->h / 198.0f;   /* a prancha mede o cartaz em 132x198 */
     float w2 = k->w * pose.scale, h2 = k->h * pose.scale;
-    k2.px = k->px + pose.dx * sx + (k->w - w2) * 0.5f;
+    k2.px = k->px + pose.dx * dxRtl * sx + (k->w - w2) * 0.5f;
     k2.py = k->py + pose.dy * sy + (k->h - h2) * 0.5f;
     k2.w = w2; k2.h = h2; }
   if (!red && k->c == 0) {
@@ -10334,7 +10338,7 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
     gfx_cor((GfxRect){ k2.px, k2.py, k2.w, k2.h }, raio, GFX_TOK_RGB(NV_C_HOME21_C_212636),
             (1.0f - pose.novaCapaAlpha) * k->aArte);
   k2.aArte = k->aArte * pose.novaCapaAlpha;
-  if (pose.rotDeg != 0.0f) gfx_girar(pose.rotDeg * 0.0174533f, k2.px + k2.w * 0.5f, k2.py + k2.h * 0.5f);
+  if (pose.rotDeg != 0.0f) gfx_girar(pose.rotDeg * dxRtl * 0.0174533f, k2.px + k2.w * 0.5f, k2.py + k2.h * 0.5f);
   { float og = gfx_opacidade_grupo;
     gfx_opacidade_grupo = og * (red ? pose.novaCapaAlpha : 1.0f);
     pintarCartaoBase(&k2, raio);
