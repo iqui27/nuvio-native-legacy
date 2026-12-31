@@ -70,6 +70,120 @@ class MediaHttpBudgetTest {
         override fun disconnect() {}
         override fun usingProxy() = false
     }
+
+    private fun assertPlayerHasPriority(domain: String, limit: Int) {
+        fun url(i: Int) = URL("https://node$i.$domain/media")
+        val thumbs = ArrayList<HttpURLConnection>()
+        val waiting = CountDownLatch(1)
+        val cancel = AtomicBoolean()
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            repeat(limit - 1) { thumbs += MediaHttpBudget.open(url(it), "thumbnail-held", ::Connection) }
+            val pending = pool.submit<Boolean> {
+                val start = System.nanoTime()
+                try {
+                    val c = MediaHttpBudget.open(url(limit), "thumbnail-wait", ::Connection) {
+                        if (System.nanoTime() - start > TimeUnit.MILLISECONDS.toNanos(80)) waiting.countDown()
+                        if (cancel.get()) throw InterruptedIOException("cancelled")
+                    }
+                    MediaHttpBudget.close(c)
+                    false
+                } catch (_: InterruptedIOException) { true }
+            }
+            assertTrue(waiting.await(2, TimeUnit.SECONDS))
+            assertFalse(pending.isDone)
+            val player = MediaHttpBudget.open(url(0), "player", ::Connection)
+            try {
+                assertEquals(limit, MediaHttpBudget.active())
+                cancel.set(true)
+                assertTrue(pending.get(2, TimeUnit.SECONDS))
+            } finally { MediaHttpBudget.close(player) }
+        } finally {
+            cancel.set(true)
+            thumbs.forEach { MediaHttpBudget.close(it) }
+            pool.shutdownNow()
+            pool.awaitTermination(2, TimeUnit.SECONDS)
+        }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun thumbnailQueueLeavesAPlayerSlotAcrossHostsAndOnDebrid() {
+        assertPlayerHasPriority("example", MediaHttpBudget.LIMIT)
+        MediaHttpBudget.allowThumbnailLanes("node0.tb-cdn.st")
+        assertFalse(MediaHttpBudget.hasOwnLanes("node0.tb-cdn.st"))
+        MediaHttpBudget.allowThumbnailLanes("node0.TB-CDN.st.")
+        assertFalse(MediaHttpBudget.hasOwnLanes("node0.tb-cdn.st."))
+        assertPlayerHasPriority("tb-cdn.st", MediaHttpBudget.DEBRID_PLAYER)
+    }
+
+    @Test fun onlyOnePreloadMayRunAndClosingTwiceReturnsExactlyOneSlot() {
+        val start = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(8)
+        val jobs = (0 until 8).map { pool.submit<AutoCloseable?> {
+            start.await()
+            MediaHttpBudget.tryAcquirePreload()
+        } }
+        start.countDown()
+        val leases = jobs.mapNotNull { it.get(2, TimeUnit.SECONDS) }
+        try {
+            assertEquals(1, leases.size)
+            assertEquals(1, MediaHttpBudget.active())
+            assertEquals(MediaHttpBudget.LIMIT - 1, MediaHttpBudget.available())
+            assertNull(MediaHttpBudget.tryAcquirePreload())
+        } finally {
+            leases.forEach { it.close(); it.close() }
+            pool.shutdownNow()
+        }
+        assertEquals(0, MediaHttpBudget.active())
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+        val next = checkNotNull(MediaHttpBudget.tryAcquirePreload())
+        next.close()
+    }
+
+    @Test fun aSecondLoaderOfTheSamePreloadIsChargedAndKeepsTheExchangeSingle() {
+        assertNull(MediaHttpBudget.tryAcquirePreload(true))
+        val video = checkNotNull(MediaHttpBudget.tryAcquirePreload())
+        val audio = checkNotNull(MediaHttpBudget.tryAcquirePreload(true))
+        assertEquals(2, MediaHttpBudget.active())
+        assertEquals(MediaHttpBudget.LIMIT - 2, MediaHttpBudget.available())
+        // The player still finds its slot, and a third loader has to wait.
+        assertNull(MediaHttpBudget.tryAcquirePreload(true))
+        video.close()
+        assertNull(MediaHttpBudget.tryAcquirePreload())
+        audio.close()
+        assertEquals(0, MediaHttpBudget.active())
+        checkNotNull(MediaHttpBudget.tryAcquirePreload()).close()
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun preloadCannotTakeTheLastSharedOrDebridSlotEvenIfAddonHostWasUnknown() {
+        for ((domain, cap) in listOf("example" to MediaHttpBudget.LIMIT, "tb-cdn.st" to MediaHttpBudget.DEBRID_PLAYER)) {
+            val url = URL("https://stream.$domain/file")
+            val players = ArrayList<HttpURLConnection>()
+            try {
+                repeat(cap - 1) { players += MediaHttpBudget.open(url, "player", ::Connection) }
+                assertNull(MediaHttpBudget.tryAcquirePreload())
+                players += MediaHttpBudget.open(url, "player", ::Connection)
+                assertEquals(cap, MediaHttpBudget.active())
+            } finally { players.forEach { MediaHttpBudget.close(it) } }
+        }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
+
+    @Test fun speculativeReadsShareTheThumbnailLimitAndRecoverAfterDenial() {
+        val held = ArrayList<HttpURLConnection>()
+        try {
+            repeat(2) { held += MediaHttpBudget.open(URL("https://thumb$it.tb-cdn.st/video"), "thumbnail", ::Connection) }
+            assertNull(MediaHttpBudget.tryAcquirePreload())
+            MediaHttpBudget.close(held.removeAt(0))
+            val preload = checkNotNull(MediaHttpBudget.tryAcquirePreload())
+            try {
+                held += MediaHttpBudget.open(URL("https://player.tb-cdn.st/video"), "player", ::Connection)
+                assertEquals(MediaHttpBudget.DEBRID_PLAYER, MediaHttpBudget.active())
+            } finally { preload.close() }
+        } finally { held.forEach { MediaHttpBudget.close(it) } }
+        assertEquals(MediaHttpBudget.LIMIT, MediaHttpBudget.available())
+    }
     @Test fun playersAndThumbnailsAcrossHostsShareOneCapAndCloseExactlyOnce() {
         assertEquals(4, MediaHttpBudget.available())
         val pool = Executors.newFixedThreadPool(10)

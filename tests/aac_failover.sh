@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 s = Path('src/app.c').read_text()
 guard = s.index('static int validarOrigemEntregaVOD(void) {')
-guard_end = s.index('static void validarEntregaVOD(void) {', guard)
+guard_end = s.index('\n}\n', guard) + 3
 start = s.index('  if (aguardandoFonte == 2 && fonteEscolhida != -2) {')
 end = s.index('\n  // Fonte de canal que nao abre', start)
 Path(sys.argv[1], 'consumer.c').write_text(s[guard:guard_end] + 'static void consume(void) {\n' + s[start:end] + '\n}\n')

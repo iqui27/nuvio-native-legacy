@@ -49,12 +49,8 @@ uint64_t perfis_sessao_geracao(void) { return 1; }
 int perfis_sessao_atual(uint64_t s) { return s == 1; }
 int perfis_sessao_travar(uint64_t s) { return s == 1; }
 void perfis_sessao_destravar(void) {}
-int perfil_infantil_ativo(void) { return 0; }
-int perfil_infantil(int p) { (void)p; return 0; }
-int perfil_ajustes_travados(int p) { (void)p; return 0; }
 int sensesofa_ativo(void) { return stubSofaAtivo; }
 const char *desc_chave_tmdb(void) { return ""; }
-const char *desc_tmdb_idioma(void) { return "pt-BR"; }
 int mapa_recomendacoes_tmdb(const char *id, long tmdb, int serie,
                             const char *chave, const char *idioma,
                             MapaRecomendacoes *out) {
@@ -162,11 +158,6 @@ void desc_ocultar_vistos_atualizar(void) {}
 void desc_sinopse_hero(const int *l, int n) { (void)l; (void)n; }
 void sync_proteger_ajustes_locais(void) {}
 void biblioteca_alternar_lista(int i) { (void)i; }
-int prox_seguinte(const CatItem *ci, const CatEp *eps, int n, int limiarPct,
-                  long long agoraMs, ProxSugestao *saida) {
-  (void)ci; (void)eps; (void)n; (void)limiarPct; (void)agoraMs; (void)saida;
-  return 0;
-}
 int menu_ocupado(Uint32 a) { (void)a; return 0; }
 void menu_fechar(void) {}
 int detail_aberto(void) { return 0; }

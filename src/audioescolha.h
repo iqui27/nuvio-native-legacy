@@ -7,6 +7,8 @@
 //      por contentId): fechar o app ou abrir outro titulo no meio nao a perde.
 //      Com o MESMO bingeGroup da fonte em que ela foi escolhida (a mesma
 //      release, o mesmo arranjo de faixas) vale a faixa exata pelo numero;
+//      se o numero mudou de rotulo, um unico destino com o rotulo completo,
+//      idioma, codec e canais guardados identifica a faixa reordenada;
 //      em outra fonte, a parecenca de idioma/rotulo/codec/canais;
 //   2. o idioma de audio preferido (ling_audio);
 //   3. o segundo idioma de audio (ling_audio2);
@@ -17,6 +19,8 @@
 // tudo) nao ha essa regra: o alvo marca dts = 0 e vale a primeira do idioma. Uma faixa que o alvo nao consegue tocar
 // (`pode` = 0: DTS/TrueHD no .wgt, ou no .tpk com a conversao desligada) nao
 // entra. Quem toca a escolhida (converter ou nao) e o alvo.
+// Em empate automático de idioma, região e classe de conversão, comentário
+// explícito vem depois das demais. Entre principais vale a ordem do arquivo.
 #ifndef NV_AUDIOESCOLHA_H
 #define NV_AUDIOESCOLHA_H
 
@@ -41,7 +45,7 @@ int audioesc_dts_truehd(const char *codec, const char *rotulo);
 // ("" = a fonte nao declarou: nunca ha faixa exata) e `numero` o
 // audio memory identity at that source (video_audio_numero_memoria).
 typedef struct {
-  char idioma[16], codec[24], rotulo[48];
+  char idioma[16], codec[24], rotulo[112]; // mesmo espaço de VideoFaixa.rotulo
   int canais;
   int numero;
   char binge[128];

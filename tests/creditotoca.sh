@@ -9,7 +9,15 @@ import sys
 app = Path('src/app.c').read_text()
 assert 'if (cwEspera == 3) creditoEsperar();' in app   # o passo de cada quadro
 i = app.index('static unsigned cwEsperaCiclo;')
-Path(sys.argv[1]).write_text(app[i:app.index('// EXTRAS DE LEGENDA', i)])
+# Inclui só o caminho dos créditos. Os roteadores do diário e do Sense
+# usam outros serviços e podem estar entre as duas funções testadas.
+fim = app.index('static void tocarPorId(', i)
+troca = app.index('static void trocaDeTituloSeSolicitada(void) {', fim)
+# O roteador também consulta o pedido assíncrono quando a descoberta termina.
+assinc = app.index('// ASSISTIR assíncrono')
+assinc_fim = app.index('// LINK EXTERNO', assinc)
+Path(sys.argv[1]).write_text(app[assinc:assinc_fim] + app[i:fim] +
+                             app[troca:app.index('// EXTRAS DE LEGENDA', troca)])
 det = Path('src/detail.c').read_text()
 def fn(ini):
     a = det.index(ini)

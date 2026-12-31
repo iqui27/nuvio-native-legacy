@@ -7,7 +7,9 @@
 #import <AppKit/AppKit.h>
 #endif
 #include "video.h"
+#include "video_apple_inicio.h"
 #include "video_apple_util.h"
+#include "player.h"
 #include "video_reconexao.h"
 #include "layout.h"
 #include "mediaurl.h"
@@ -28,6 +30,8 @@ typedef struct {
   double pos, duration, bufferEnd;
   Uint64 sample, bufferingSince;
   int active, ready, playing, paused, failed, ended, played, buffering;
+  int displayReady, resumeUnconfirmed;
+  double resumeTarget;
   int width, height, audio, subtitle, nAudio, nSubtitle;
   int volume, speed;
   VideoFaixa audios[NV_FAIXA_MAX], subtitles[NV_FAIXA_MAX];
@@ -57,12 +61,17 @@ static int keepUpObserver;
 static int loadedRangesObserver;
 static int presentationSizeObserver;
 static int timeControlObserver;
+static int displayObserver;
 
 static uint64_t sessionGen;
 static int layerX, layerY, layerW = 1920, layerH = 1080;
 static int cropX, cropY, cropW, cropH;
 static int pendingSeek;
 static double pendingSeekSeconds;
+static double pendingSeekPercent;
+static uint64_t seekGeneration;
+static int initialSeekStatus = -1;
+static int reopening;
 static int pendingPlay;
 static int desiredVolume = 100;
 static int desiredSpeed = 100;
@@ -90,7 +99,8 @@ static void handleKVO(id object, void *context);
   (void)change;
   if (context == &statusObserver || context == &bufferEmptyObserver ||
       context == &keepUpObserver || context == &loadedRangesObserver ||
-      context == &presentationSizeObserver || context == &timeControlObserver) {
+      context == &presentationSizeObserver || context == &timeControlObserver ||
+      context == &displayObserver) {
     id capturedObj = object;
     void *ctx = context;
     if (NSThread.isMainThread) handleKVO(capturedObj, ctx);
@@ -157,12 +167,18 @@ static NSDictionary *assetOptions(void) {
     }
   }
   NSMutableDictionary *options = [NSMutableDictionary dictionary];
-  options[AVURLAssetPreferPreciseDurationAndTimingKey] = @YES;
+  // Normal Play and live playback need no full timeline scan. Keep precise
+  // timing when the first request already needs a particular scene.
+  if (pendingSeek) options[AVURLAssetPreferPreciseDurationAndTimingKey] = @YES;
   if (headers.count) options[@"AVURLAssetHTTPHeaderFieldsKey"] = headers;
   return options;
 }
 
 static void clearObservers(void) {
+  if (displayObserver) {
+    [playerLayer removeObserver:observerTarget forKeyPath:@"readyForDisplay" context:&displayObserver];
+    displayObserver = 0;
+  }
   if (item) {
     if (statusObserver) { [item removeObserver:observerTarget forKeyPath:@"status" context:&statusObserver]; statusObserver = 0; }
     if (bufferEmptyObserver) { [item removeObserver:observerTarget forKeyPath:@"playbackBufferEmpty" context:&bufferEmptyObserver]; bufferEmptyObserver = 0; }
@@ -180,6 +196,7 @@ static void clearObservers(void) {
 }
 
 static void clearPlayer(void) {
+  s.displayReady = 0;
   clearObservers();
   if (player) [player pause];
   if (playerLayer) {
@@ -320,7 +337,7 @@ static double durationValue(void) {
 }
 
 static void updateTime(CMTime time) {
-  if (!CMTIME_IS_NUMERIC(time)) return;
+  if (pendingSeek || !CMTIME_IS_NUMERIC(time)) return;
   double value = CMTimeGetSeconds(time);
   if (!isfinite(value) || value < 0.0) return;
   s.pos = value;
@@ -341,7 +358,7 @@ static void syncPresentationSize(void) {
 }
 
 static void applyPlayRate(void) {
-  if (!player) return;
+  if (!player || pendingSeek) return;
   int eff = speedRejected ? 100 : video_taxa_efetiva();
   float r = eff > 0 ? eff / 100.0f : 1.0f;
   player.rate = r;
@@ -458,25 +475,87 @@ static void handlePlaybackError(NSError *error, const char *fallback) {
   stateSetError(error, fallback);
 }
 
+static void startIfRequested(void) {
+  if (!player || !s.ready || pendingSeek || s.failed || s.ended) return;
+  if (s.paused) {
+    pendingPlay = 0;
+    [player pause];
+  } else if (pendingPlay) {
+    pendingPlay = 0;
+    applyPlayRate();
+  }
+}
+
+// AVPlayer can expose a frame at time zero even with rate == 0. Keep that
+// frame behind the loading UI while the saved position is still in flight.
+static void setPositionPending(int pending) {
+  pendingSeek = pending;
+  if (!playerLayer || playerLayer.hidden == !!pending) return;
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  playerLayer.hidden = pending;
+  [CATransaction commit];
+}
+
+// Setting the rate at time zero and seeking later loads the wrong scene and
+// can briefly play its audio. Keep the very same item paused while seeking.
+// Another seek may synchronously cancel this one, even within a single open.
+static void positionForStart(double seconds) {
+  int opening = pendingSeek;
+  uint64_t gen = sessionGen, request = ++seekGeneration;
+  __weak AVPlayer *owner = player;
+  CMTime target = CMTimeMakeWithSeconds(seconds, 600);
+  [player seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero
+   completionHandler:^(BOOL finished) {
+    runOnMainAsync(^{
+      if (gen != sessionGen || request != seekGeneration || !owner || owner != player ||
+          !s.active || s.failed || s.ended) return;
+      CMTime landed = item.currentTime;
+      int reached = finished && CMTIME_IS_NUMERIC(landed) &&
+                    fabs(CMTimeGetSeconds(landed) - seconds) <= 1.0;
+      if (!opening) {
+        // The shared player's fallback owns pause and rate. Only qualify its
+        // frame after landing at the saved point or an explicit Start over.
+        if (reached && (seconds == 0.0 || fabs(CMTimeGetSeconds(landed) - s.resumeTarget) <= 1.0))
+          s.resumeUnconfirmed = 0;
+        return;
+      }
+      initialSeekStatus = reached ? 1 : -1;
+      s.resumeUnconfirmed = !reached;
+      s.resumeTarget = seconds;
+      if (initialSeekStatus < 0 && reopening) {
+        handlePlaybackError(nil, "Could not restore playback position");
+        return;
+      }
+      setPositionPending(0);
+      if (initialSeekStatus > 0) updateTime(landed);
+      startIfRequested();
+    });
+  }];
+}
+
 static void statusChanged(void) {
   if (!item || !player) return;
   if (item.status == AVPlayerItemStatusReadyToPlay) {
+    if (s.ready) return;
     s.ready = 1;
     s.duration = durationValue();
     syncPresentationSize();
     loadTracks(sessionGen, asset);
     if (pendingSeek) {
-      CMTime target = CMTimeMakeWithSeconds(pendingSeekSeconds, 600);
-      [player seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
-      pendingSeek = 0;
+      double target = nv_apple_start_target(pendingSeekSeconds, pendingSeekPercent,
+                                            s.duration, PLAYER_RETOMAR_MIN_SEG);
+      if (target > 0.0) positionForStart(target);
+      else {
+        initialSeekStatus = -1;
+        if (reopening && pendingSeekSeconds > 0.0) {
+          handlePlaybackError(nil, "Invalid playback position");
+          return;
+        }
+        setPositionPending(0);
+      }
     }
-    if (s.paused) {
-      pendingPlay = 0;
-      [player pause];
-    } else if (pendingPlay) {
-      pendingPlay = 0;
-      applyPlayRate();
-    }
+    startIfRequested();
     syncLayerGeometry();
   } else if (item.status == AVPlayerItemStatusFailed) {
     handlePlaybackError(item.error, "AVPlayerItem failed");
@@ -485,10 +564,16 @@ static void statusChanged(void) {
 
 static void handleKVO(id object, void *context) {
   if (!object || !s.active) return;
+  if (context == &displayObserver) {
+    if (object != playerLayer) return;
+    s.displayReady = playerLayer.readyForDisplay;
+    if (s.displayReady) updateTime(item.currentTime);
+    return;
+  }
   if (context == &timeControlObserver) {
     if (object != player || !player) return;
     AVPlayerTimeControlStatus tcs = player.timeControlStatus;
-    if (tcs == AVPlayerTimeControlStatusPlaying) {
+    if (tcs == AVPlayerTimeControlStatusPlaying && !pendingSeek) {
       s.playing = 1;
       s.played = 1;
       setBuffering(0);
@@ -525,10 +610,10 @@ static void handleKVO(id object, void *context) {
 }
 
 static void beginObservers(uint64_t gen) {
-  [item addObserver:observerTarget forKeyPath:@"status"
-            options:NSKeyValueObservingOptionInitial|NSKeyValueObservingOptionNew
-            context:&statusObserver];
-  statusObserver = 1;
+  [playerLayer addObserver:observerTarget forKeyPath:@"readyForDisplay"
+                   options:NSKeyValueObservingOptionInitial|NSKeyValueObservingOptionNew
+                   context:&displayObserver];
+  displayObserver = 1;
   [item addObserver:observerTarget forKeyPath:@"playbackBufferEmpty"
             options:NSKeyValueObservingOptionNew context:&bufferEmptyObserver];
   bufferEmptyObserver = 1;
@@ -569,7 +654,7 @@ static void beginObservers(uint64_t gen) {
                                                           queue:dispatch_get_main_queue()
                                                      usingBlock:^(CMTime time) {
     AVPlayer *p = weakPlayer;
-    if (gen != sessionGen || !p || p != player) return;
+    if (gen != sessionGen || !p || p != player || pendingSeek) return;
     updateTime(time);
     syncPresentationSize();
     s.playing = (p.timeControlStatus == AVPlayerTimeControlStatusPlaying) || (p.rate > 0.0f && !s.paused && !s.buffering);
@@ -578,9 +663,23 @@ static void beginObservers(uint64_t gen) {
       setBuffering(0);
     }
   }];
+  // A synchronous initial notification may start playback or tear down this
+  // session. Install all other observers first so neither event is lost.
+  statusObserver = 1;
+  [item addObserver:observerTarget forKeyPath:@"status"
+            options:NSKeyValueObservingOptionInitial|NSKeyValueObservingOptionNew
+            context:&statusObserver];
 }
 
-static int openSource(const char *url, int preserveSession) {
+static void prepareStart(int preserveSession, double seconds, double percent) {
+  reopening = preserveSession;
+  pendingSeekSeconds = isfinite(seconds) && seconds > 0.0 ? seconds : 0.0;
+  pendingSeekPercent = isfinite(percent) && percent > 0.0 && percent < 100.0 ? percent : 0.0;
+  pendingSeek = pendingSeekSeconds > 0.0 || pendingSeekPercent > 0.0;
+  initialSeekStatus = pendingSeek ? 0 : -1;
+}
+
+static int openSource(const char *url, int preserveSession, double seconds, double percent) {
   if (!url || !*url || !video_iniciar()) return 0;
   char savedHeaders[sizeof s.headers];
   snprintf(savedHeaders, sizeof savedHeaders, "%s", s.headers);
@@ -590,8 +689,6 @@ static int openSource(const char *url, int preserveSession) {
   if (!preserveSession) {
     restoreAudio = -1;
     restoreSubtitle = -1;
-    pendingSeek = 0;
-    pendingSeekSeconds = 0.0;
     reconnectionActive = pendingReconnection;
     pendingReconnection = 0;
     nv_recon_zerar(&recon);
@@ -599,6 +696,7 @@ static int openSource(const char *url, int preserveSession) {
   sessionGen++;
   clearPlayer();
   memset(&s, 0, sizeof s);
+  prepareStart(preserveSession, seconds, percent);
   s.audio = -1;
   s.subtitle = -1;
   s.volume = desiredVolume;
@@ -621,6 +719,7 @@ static int openSource(const char *url, int preserveSession) {
   player.volume = desiredVolume / 100.0f;
   playerLayer = [AVPlayerLayer playerLayerWithPlayer:player];
   playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+  playerLayer.hidden = pendingSeek;
   s.active = 1;
   pendingPlay = !s.paused;
   beginObservers(sessionGen);
@@ -646,7 +745,22 @@ int video_iniciar_auto(void) { return video_iniciar(); }
 int video_registro_negado(void) { return 0; }
 
 int video_tocar(const char *url) {
-  return openSource(url, 0);
+  return openSource(url, 0, 0.0, 0.0);
+}
+
+int video_tocar_retomada(const char *url, double seconds, double percent) {
+  return openSource(url, 0, seconds, percent);
+}
+
+int video_retomada_inicial_estado(void) {
+  return s.active && !s.failed ? initialSeekStatus : -1;
+}
+
+int video_apple_quadro_pronto(void) {
+  return s.active && video_pronto() && !s.failed && !s.ended && !s.resumeUnconfirmed &&
+         s.displayReady &&
+         !playerLayer.hidden && playerLayer.superlayer == videoContainerLayer &&
+         videoContainerLayer.superlayer;
 }
 
 void video_bombear(void) {
@@ -662,9 +776,7 @@ void video_bombear(void) {
     if (nv_recon_vencida(&recon, now) && s.url[0]) {
       char urlCopy[NV_MEDIA_URL_MAX];
       snprintf(urlCopy, sizeof urlCopy, "%s", s.url);
-      pendingSeek = recon.alvo > 0.0 ? 1 : 0;
-      pendingSeekSeconds = recon.alvo > 0.0 ? recon.alvo : 0.0;
-      if (!openSource(urlCopy, 1)) handlePlaybackError(nil, "Reconnect failed");
+      if (!openSource(urlCopy, 1, recon.alvo, 0.0)) handlePlaybackError(nil, "Reconnect failed");
       return;
     }
     if (nv_apple_recon_pode_expirar(s.ready, pendingSeek, s.paused, s.buffering) &&
@@ -680,6 +792,8 @@ void video_parar(void) {
   clearPlayer();
   pendingSeek = 0;
   pendingSeekSeconds = 0.0;
+  pendingSeekPercent = 0.0;
+  initialSeekStatus = -1;
   pendingPlay = 0;
   pendingReconnection = 0;
   reconnectionActive = 0;
@@ -708,7 +822,7 @@ void video_pausar(int pause) {
     if (player) [player pause];
   } else {
     s.paused = 0;
-    if (player && s.ready) {
+    if (player && s.ready && !pendingSeek) {
       pendingPlay = 0;
       applyPlayRate();
     } else if (player) {
@@ -728,11 +842,16 @@ void video_volume(int pct) {
 void video_buscar(double seconds) {
   if (!isfinite(seconds) || seconds < 0.0) seconds = 0.0;
   pendingSeekSeconds = seconds;
+  pendingSeekPercent = 0.0;
   if (!player || !s.ready) {
-    pendingSeek = 1;
+    setPositionPending(seconds > 0.0);
+    initialSeekStatus = pendingSeek ? 0 : -1;
     return;
   }
-  pendingSeek = 0;
+  if (pendingSeek || s.resumeUnconfirmed) {
+    positionForStart(seconds);
+    return;
+  }
   [player seekToTime:CMTimeMakeWithSeconds(seconds, 600) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
 }
 
@@ -774,21 +893,21 @@ void video_definir_reconexao(int yes) { pendingReconnection = yes != 0; }
 
 int video_recarregar(void) {
   if (!s.url[0]) return 0;
-  double pos = s.pos;
+  // A manual reload can precede the first clock sample of the new source.
+  double pos = pendingSeek ? pendingSeekSeconds : s.pos;
+  double pct = pendingSeek ? pendingSeekPercent : 0.0;
   char url[NV_MEDIA_URL_MAX];
   snprintf(url, sizeof url, "%s", s.url);
   restoreAudio = s.audio;
   restoreSubtitle = s.subtitle;
-  pendingSeek = pos > 0.0 ? 1 : 0;
-  pendingSeekSeconds = pos > 0.0 ? pos : 0.0;
-  return openSource(url, 1);
+  return openSource(url, 1, pos, pct);
 }
 
-int video_reconectando(void) { return nv_apple_recon_visivel(&recon, s.ready); }
+int video_reconectando(void) { return nv_apple_recon_visivel(&recon, video_pronto()); }
 int video_tocando(void) { return s.playing && !s.buffering && !s.failed; }
-int video_iniciando(void) { return s.active && !s.ready && !s.failed; }
+int video_iniciando(void) { return s.active && (!s.ready || pendingSeek) && !s.failed; }
 int video_fonte_tocou(void) { return s.played; }
-int video_pronto(void) { return s.ready; }
+int video_pronto(void) { return s.ready && !pendingSeek; }
 int video_ativo(void) { return s.active; }
 int video_falhou(void) { return s.failed; }
 const char *video_erro_texto(void) { return s.error; }
@@ -850,7 +969,7 @@ void video_velocidade_recusada(void) {
   speedRejected = 1;
   desiredSpeed = 100;
   s.speed = 100;
-  if (player && s.ready && !s.paused && !pendingPlay) {
+  if (player && s.ready && !s.paused && !pendingPlay && !pendingSeek) {
     player.rate = 1.0f;
     appliedEffectiveRate = 100;
   } else {

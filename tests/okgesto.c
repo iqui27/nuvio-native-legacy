@@ -89,8 +89,70 @@ static void zerar(int t) { memset(&g, 0, sizeof g); tela = t; osk = 0; diario[0]
 // a ~100 ms cobre 6 s, muito alem dos 1,5 s da janela antiga.
 static void segurarTpk(const char *nome, int n) { while (n-- > 0) tpk(nome, 1); }
 
+static void duracaoPrimarioTpk(void) {
+  const char *nomes[] = { "Return", "KP_Enter", "Select" };
+  SDL_Event d, u;
+  for (int i = 0; i < 3; i++) {
+    tpkteclas_evento(nomes[i], 1, &d);
+    tpkteclas_evento(nomes[i], 0, &u);
+    d.key.timestamp = 1000;
+    TpkInicioOk inicio = tpkteclas_inicio_ok(&d, 1005, 0);
+    u.key.timestamp = 1013;
+    CONF(tpkteclas_duracao_ok(inicio, &u, 2038, 0, 1033) == 13, "fila de 1025 ms nao alonga OK de 13 ms");
+    u.key.timestamp = 1699;
+    CONF(tpkteclas_duracao_ok(inicio, &u, 1900, 0, 895) == 699, "699 ms continuam curtos");
+    u.key.timestamp = 1700;
+    inicio = tpkteclas_inicio_ok(&d, 1750, 0);
+    CONF(tpkteclas_duracao_ok(inicio, &u, 1751, 0, 1) == 700, "700 ms retidos antes de consumir continuam longos");
+    tpkteclas_evento(nomes[(i+1)%3], 0, &u);
+    u.key.timestamp = 1700;
+    CONF(tpkteclas_duracao_ok(inicio, &u, 1751, 0, 1) == 1, "outra tecla nao usa esta marca");
+  }
+
+  tpkteclas_evento("Return", 1, &d);
+  tpkteclas_evento("Return", 0, &u);
+  d.key.timestamp = 1000;
+  TpkInicioOk inicio = tpkteclas_inicio_ok(&d, 1001, 0);
+  u.key.timestamp = 1000;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 1002, 0, 1) == 0, "marcas iguais sao um intervalo valido");
+  u.key.timestamp = 6000;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 6000, 0, 4999) == 5000, "janela inclusiva");
+  u.key.timestamp = 5900;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 6001, 0, 5000) == 5000, "idade total vencida");
+  u.key.timestamp = 999;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 1100, 0, 99) == 99, "soltura anterior ao inicio");
+  u.key.timestamp = 1101;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 1100, 0, 99) == 99, "marca futura");
+  u.key.timestamp = 0;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 1100, 0, 99) == 99, "sem marca de soltura");
+  u.key.timestamp = 1050;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 1100, 1, 700) == 700, "segurar por toque preservado");
+  u.key.repeat = 1;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 1100, 0, 99) == 99, "repeat na soltura");
+  u.key.repeat = 0;
+  u.key.keysym.sym = SDLK_KP_ENTER;
+  CONF(tpkteclas_duracao_ok(inicio, &u, 1100, 0, 99) == 99, "sym diferente");
+  u.key.keysym.sym = SDLK_RETURN;
+  CONF(!tpkteclas_inicio_ok(&d, 6001, 0).marca && !tpkteclas_inicio_ok(&d, 999, 0).marca,
+       "pressionar vencido ou futuro");
+  CONF(!tpkteclas_inicio_ok(&d, 1000, 1).marca, "ponteiro nao arma o relogio");
+  d.key.repeat = 1;
+  CONF(!tpkteclas_inicio_ok(&d, 1000, 0).marca, "repeat nao arma o relogio");
+  d.key.repeat = 0;
+  d.key.timestamp = 0;
+  inicio = tpkteclas_inicio_ok(&d, 1000, 0);
+  CONF(tpkteclas_duracao_ok(inicio, &u, 1100, 0, 100) == 100, "sem marca inicial");
+  d.key.timestamp = 0xfffffff0u;
+  u.key.timestamp = 16;
+  inicio = tpkteclas_inicio_ok(&d, 2, 0);
+  CONF(tpkteclas_duracao_ok(inicio, &u, 17, 0, 15) == 32, "virada do relogio de 32 bits");
+  d.key.keysym.scancode = SDL_SCANCODE_UNKNOWN;
+  CONF(!tpkteclas_inicio_ok(&d, 2, 0).marca, "sem codigo fisico");
+}
+
 int main(void) {
   if (SDL_Init(SDL_INIT_EVENTS) != 0) { printf("okgesto: SDL_Init: %s\n", SDL_GetError()); return 1; }
+  duracaoPrimarioTpk();
   puts("-- TPK: Login -> OSK -> Perfis com o OK segurado (repeat 0, ~6 s)");
   zerar(LOGIN);
   tpk("Return", 1);

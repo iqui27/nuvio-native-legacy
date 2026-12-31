@@ -60,6 +60,15 @@ int fonteparalela_soltando_prio(const int *fila, int n, int k, FonteVerificar ve
                                 FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
                                 void (*soltarU)(void *u), FontePrio prio, void *prioU);
 
+// Estado no instante da decisão. Bit q = posição q da fila, não índice da
+// lista. Pendências e timeout não contam como reprovação. Sem vencedor,
+// a foto fica vazia. Os fios que terminam depois não a modificam.
+typedef struct { unsigned servem, falharam; } FonteParalelaFoto;
+int fonteparalela_soltando_prio_foto(const int *fila, int n, int k, FonteVerificar verificar,
+                                FonteFalhou falhou, void *u, int *tocadas, unsigned prazoMs,
+                                void (*soltarU)(void *u), FontePrio prio, void *prioU,
+                                FonteParalelaFoto *foto);
+
 // Quantas das primeiras da fila entram na conferencia conjunta: o PREFIXO de
 // fila[] (ate `max`) em que pronta(fila[i]) e verdadeiro — fontes ja em cache no
 // debrid. A primeira que nao esta pronta corta a corrida: dai em diante tudo e

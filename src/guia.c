@@ -1194,7 +1194,7 @@ static int recInstalado(const GRec *r) {
 static int filtro = G_FILTRO_TODAS;
 static int focoLin, focoCol;           // definidos de novo no estado de tela
 static char filtroChave[LTV_CHAVE];   // a fonte do filtro sobrevive a republicacao
-static char filtroAddonBase[256];     // filtro por addon de canais (G_FILTRO_ADDON_BASE+)
+static char filtroAddonBase[NV_ADDON_URL_MAX];     // filtro por addon de canais (G_FILTRO_ADDON_BASE+)
 // Os grupos visiveis (indices em cats[]) e a ORDEM DE ZAP da vista: CH+/-, o
 // numero digitado e a faixa do mini guia andam dentro do que a tela mostra.
 static int *vis;  static int nVis, capVis;
@@ -3301,6 +3301,10 @@ static Uint32 okDesde; static int okLongo;
 #define G_PREVIEW_ESPERA_MS 600u
 static int      previewPreso;           // canal no ar adotado: nao segue o foco
 static char     previewId[80];          // canal pedido/tocando no preview
+static char previewBase[NV_ADDON_URL_MAX], previewTipo[16], previewLinhaBase[NV_ADDON_URL_MAX];
+static char pedidoId[80], pedidoBase[NV_ADDON_URL_MAX], pedidoTipo[16];
+static char noArId[80], noArBase[NV_ADDON_URL_MAX];
+static char canalPedidoBase[NV_ADDON_URL_MAX], canalPedidoTipo[16];
 static Uint32   previewFocoMudou;       // quando o foco chegou no canal atual
 static int      previewUltLin = -1, previewUltCol = -1;
 static int      pedPreview, pedPararPreview, pedRestaurar, pedGuiaCheio;
@@ -3423,11 +3427,49 @@ static Uint32 overlayDesde;
 // ISTO ENCURTA O CASO COMUM, NAO CONSERTA LENTIDAO. Ha relato aberto de fonte
 // que demora minutos; o prefetch esconde parte dele e nao substitui achar a
 // causa.
+static GCanal *canalPorIdBase(const char *id, const char *base);
+static FontecacheCanal chaveVizinho(int i) {
+  if (i < 0 || i >= nCanais || estado != G_PRONTO) return (FontecacheCanal){0};
+  const GCanal *c = &canais[i];
+  // Portais e M3U resolvem pelo player. Grupos e trocas manuais podem apontar
+  // para outro id ou fonte e tem seu proprio fluxo de selecao.
+  if (!fonteVisivel(c->fonte) || ltvF[c->fonte].tipo != LTV_ADDON ||
+      !c->base || !*c->base || !c->id || !*c->id || c->varianteGrupo ||
+      categoriaOculta(c->cat) || !gLiberado(c) || trocaDe(c->id) >= 0)
+    return (FontecacheCanal){0};
+  return (FontecacheCanal){c->id, c->tipo && *c->tipo ? c->tipo : "channel", c->base};
+}
+
+// Chamado pela UI imediatamente antes de disparar cada vizinho, inclusive
+// o segundo. O PIN, o filtro ou a publicacao podem ter mudado desde o foco.
+static int vizinhoPermitido(const char *id, const char *tipo, const char *base) {
+  if (!base || !*base) return 0;
+  GCanal *c = canalPorIdBase(id, base);
+  if (!c) return 0;
+  FontecacheCanal agora = chaveVizinho((int)(c - canais));
+  return agora.id && !strcmp(agora.tipo, tipo);
+}
+
+void guia_antecipar_vizinhos(int foco, int primeiro, int segundo) {
+  FontecacheCanal atual = chaveVizinho(foco);
+  if (!atual.id) {
+    fontecache_vizinhos(NULL, NULL, NULL, NULL);
+    return;
+  }
+  FontecacheCanal a = chaveVizinho(primeiro), b = chaveVizinho(segundo);
+  fontecache_vizinhos(&atual, &a, &b, vizinhoPermitido);
+}
+
 static void engatilharVizinhos(void) {
-  GCanal *antes  = linhaItem(focoLin, focoCol - 1);
+  // A grade principal v5 envia sua propria janela filtrada. Uma publicacao do
+  // guia em segundo plano nao pode rearmar a fila durante um filme.
+  if (!overlay) return;
+  GCanal *atual = linhaItem(focoLin, focoCol);
+  GCanal *antes = linhaItem(focoLin, focoCol - 1);
   GCanal *depois = linhaItem(focoLin, focoCol + 1);
-  fontecache_engatilhar(antes  ? antes->id  : NULL, antes  ? antes->base  : NULL,
-                        depois ? depois->id : NULL, depois ? depois->base : NULL);
+  guia_antecipar_vizinhos(atual ? (int)(atual - canais) : -1,
+                          depois ? (int)(depois - canais) : -1,
+                          antes ? (int)(antes - canais) : -1);
 }
 
 static void focoValido(void) {
@@ -3441,33 +3483,36 @@ static void focoValido(void) {
 
 // --- preview de video: pedidos ao app -----------------------------------------
 static void canalParaItem(const GCanal *c, CatItem *dst);
-static GCanal *canalPorId(const char *id) {
-  int i;
-  if (!id || !id[0]) return NULL;
-  if (canalIndiceCap) {
-    unsigned slot=ltv_hash(id)&(canalIndiceCap-1);
-    while ((i=canalIndice[slot]-1)>=0) {
-      if (!strcmp(canais[i].id,id) && fonteAtiva(canais[i].fonte)) return &canais[i];
-      slot=(slot+1)&(canalIndiceCap-1);
-    }
-    return NULL;
+// O mesmo id pode pertencer a mais de um publicador. Com uma origem
+// explicita, consulte o indice ate encontra-la e nunca aceite a primeira
+// linha de outra fonte. Dados antigos sem base preservam a busca por id.
+static GCanal *canalPorIdBase(const char *id, const char *base) {
+  if (!id || !*id) return NULL;
+  unsigned slot = canalIndiceCap ? ltv_hash(id) & (canalIndiceCap - 1) : 0;
+  for (int k = 0; k < nCanais; k++) {
+    int i = canalIndiceCap ? canalIndice[slot] - 1 : k;
+    if (i < 0) break;
+    if (!strcmp(canais[i].id, id) && (!base || !*base || !strcmp(canais[i].base, base)) &&
+        fonteAtiva(canais[i].fonte)) return &canais[i];
+    if (canalIndiceCap) slot = (slot + 1) & (canalIndiceCap - 1);
   }
-  for (i = 0; i < nCanais; i++) if (fonteAtiva(canais[i].fonte) && !strcmp(canais[i].id, id)) return &canais[i];
   return NULL;
 }
-// O MESMO id pode existir em duas fontes (M1): o lembrete e o Spotlight guardam
-// a base do addon, que diz qual. Base vazia ou que nao casa: o primeiro.
-static GCanal *canalPorIdBase(const char *id, const char *base) {
-  int i;
-  GCanal *primeiro = NULL;
-  if (!id || !id[0]) return NULL;
-  for (i = 0; i < nCanais; i++)
-    if (fonteAtiva(canais[i].fonte) && !strcmp(canais[i].id, id)) {
-      if (!base || !base[0] || !strcmp(canais[i].base, base)) return &canais[i];
-      if (!primeiro) primeiro = &canais[i];
-    }
-  return primeiro;
+static GCanal *canalPorId(const char *id) {
+  const char *base = id && !strcmp(id, pedidoId) ? pedidoBase :
+                     id && !strcmp(id, noArId) ? noArBase : NULL;
+  return canalPorIdBase(id, base);
 }
+
+const char *guia_canal_origem_no_ar(const char *id) {
+  if (id && !strcmp(id, noArId)) return noArBase;
+  return id && !strcmp(id, pedidoId) ? pedidoBase : "";
+}
+void guia_marcar_origem_no_ar(const char *id, const char *base) {
+  snprintf(noArId, sizeof noArId, "%s", id ? id : "");
+  snprintf(noArBase, sizeof noArBase, "%s", base ? base : "");
+}
+
 // VARIANTES DO MESMO CANAL (Live TV > Resolucao principal). No Xtream cada
 // resolucao e um canal da lista ("RO| CINEMAX FHD", "RO| CINEMAX HD"); o
 // nome-base (livetv_regras.h) junta os que sao o mesmo canal. O proprio canal
@@ -3601,10 +3646,8 @@ int guia_modo_do_canal(const char *id, int padrao) {
 static int pedLivetvDiag;
 int guia_pediu_livetv_diag(void) { int v = pedLivetvDiag; pedLivetvDiag = 0; return v; }
 
-static char pedidoBase[600], pedidoTipo[16];
-// The video hole opens only for the focused channel, by ID: duplicate
-// entries of the same channel (two sources, favorites) share the id but not
-// the GCanal*, and canalPorId() always returns the first.
+// Usado por superficies antigas que conhecem apenas o id. Para abrir ou
+// restaurar o player a origem tambem precisa coincidir.
 static int previewFocoEh(const char *id) {
   return previewId[0] && id && id[0] && !strcmp(guia_canal_grupo_id(previewId), guia_canal_grupo_id(id));
 }
@@ -3612,6 +3655,7 @@ static int previewFocoEh(const char *id) {
 // De onde o canal vai abrir de verdade: com a fonte trocada, a da outra lista.
 static void pedidoOrigem(const GCanal *c) {
   c = varianteMelhor(c);
+  snprintf(pedidoId, sizeof pedidoId, "%s", c->id);
   snprintf(pedidoBase, sizeof pedidoBase, "%s", c->base);
   snprintf(pedidoTipo, sizeof pedidoTipo, "%s", c->tipo);
 }
@@ -3620,6 +3664,9 @@ static void previewPedir(GCanal *c) {
   canalParaItem(c, &pedPreviewItem);
   pedidoOrigem(c);
   snprintf(previewId, sizeof previewId, "%s", c->id);
+  snprintf(previewLinhaBase, sizeof previewLinhaBase, "%s", c->base);
+  snprintf(previewBase, sizeof previewBase, "%s", pedidoBase);
+  snprintf(previewTipo, sizeof previewTipo, "%s", pedidoTipo);
   pedPreview = 1;
 }
 int guia_canal_trocar(const char *id, const char *para) {
@@ -3708,6 +3755,11 @@ void guia_abrir(void) {
 void guia_adotar_canal(const char *id) {
   if (!id || !id[0]) return;
   snprintf(previewId, sizeof previewId, "%s", id);
+  const char *base = guia_canal_origem_no_ar(id);
+  snprintf(previewBase, sizeof previewBase, "%s", base);
+  snprintf(previewLinhaBase, sizeof previewLinhaBase, "%s", base);
+  GCanal *atual = canalPorIdBase(id, base);
+  if (atual) pedidoOrigem(atual);
   previewPreso = 1; pedPreview = 0; pedPararPreview = 0;
   overlay = 0; overlayCheio = 0; overlayTransp = 0; aberta = 1;
   guia_focar_id(id);
@@ -3717,7 +3769,11 @@ void guia_adotar_canal(const char *id) {
 
 int guia_pediu_preview(CatItem *it) {
   if (!pedPreview || !it) return 0;
-  pedPreview = 0; *it = pedPreviewItem; return 1;
+  pedPreview = 0; *it = pedPreviewItem;
+  snprintf(pedidoId, sizeof pedidoId, "%s", it->imdb);
+  snprintf(pedidoBase, sizeof pedidoBase, "%s", previewBase);
+  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", previewTipo);
+  return 1;
 }
 int guia_pediu_parar_preview(void) { int v = pedPararPreview; pedPararPreview = 0; return v; }
 int guia_pediu_restaurar(void)     { int v = pedRestaurar; pedRestaurar = 0; return v; }
@@ -3791,7 +3847,7 @@ void guia_focar_id(const char *id) {
   for (volta = 0; volta < 2; volta++) {
     for (l = 0; l < nLinhas(); l++)
       for (c = 0; c < linhaN(l); c++)
-        if (linhaItem(l,c)==root || !strcmp(linhaItem(l,c)->id,id)) {
+        if (root ? linhaItem(l,c)==root : !strcmp(linhaItem(l,c)->id,id)) {
           focoLin = l; focoCol = c; return;
         }
     if (filtro == G_FILTRO_TODAS || !target) return;
@@ -3900,6 +3956,10 @@ int guia_pediu_canal(CatItem *saida) {
   if (!pediuCanal || !saida) return 0;
   pediuCanal = 0;
   *saida = pedido;
+  // Uma consulta de outra linha pode ter ocorrido antes do consumo pelo app.
+  snprintf(pedidoId, sizeof pedidoId, "%s", saida->imdb);
+  snprintf(pedidoBase, sizeof pedidoBase, "%s", canalPedidoBase);
+  snprintf(pedidoTipo, sizeof pedidoTipo, "%s", canalPedidoTipo);
   return 1;
 }
 
@@ -3983,13 +4043,57 @@ static void acaoOk(void) {
   pedirCanal(c);
 }
 
+// A BASE GUARDADA NAO EXISTE MAIS: o add-on foi reinstalado ou trocou o token
+// que vai na URL. O id continua valendo quando so um canal responde por ele com
+// o mesmo nome: ids numericos se repetem entre add-ons. Sem nome guardado basta
+// o id unico. Com a origem ainda instalada nunca abrir o de outra.
+static int baseConhecida(const char *base) {
+  for (int i = 0; i < nLtvF; i++) if (ltvF[i].base && !strcmp(ltvF[i].base, base)) return 1;
+  for (int i = 0; i < addons_n(); i++) {
+    const char *b = addons_base(i);
+    if (b && !strcmp(b, base)) return 1;
+  }
+  return 0;
+}
+static GCanal *canalDeBaseTrocada(const char *id, const char *nome, const char *base) {
+  if (!id || !*id || !base || !*base || baseConhecida(base)) return NULL;
+  GCanal *um = NULL;
+  int n = 0;
+  for (int i = 0; i < nCanais; i++) {
+    if (strcmp(canais[i].id, id) || !fonteAtiva(canais[i].fonte)) continue;
+    if (nome && *nome) {
+      // O ultimo canal guarda o nome do grupo de variantes.
+      const char *proprio = canais[i].nome, *grupo = canalNome(&canais[varianteRaiz(i)]);
+      if ((!proprio || strcmp(proprio, nome)) && (!grupo || strcmp(grupo, nome))) continue;
+    }
+    um = &canais[i]; n++;
+  }
+  return n == 1 ? um : NULL;
+}
+
+// A base guardada morreu e a lista que diria a nova ainda nao chegou: abrir
+// agora so tentaria o endereco morto. `comecar` dispara a carga, como o
+// primeiro CH+. Portais e M3U nao dependem da base; sem add-ons lidos nao da
+// para dizer que ela morreu.
+int guia_canal_espera_lista(const char *id, const char *nome, const char *base, int comecar) {
+  if (!id || !*id || !base || !*base || addons_n() < 1 || baseConhecida(base) ||
+      stalker_e_id(id) || xtream_e_id(id) || guia_e_m3u(id) || m3u_e_id(id) ||
+      !strncmp(id, "g5live:", 7) || canalDeBaseTrocada(id, nome, base)) return 0;
+  if (comecar && estado != G_PRONTO) guia_carregar();
+  if (canalDeBaseTrocada(id, nome, base)) return 0;
+  return estado == G_BAIXANDO || (estado == G_PARADO && (fioVivo || recarregarPend)) ? 1 : -1;
+}
+
 // O CANAL DE UM LEMBRETE, para o "Assistir" do cartao: o CatItem do guia
 // quando a lista ja esta carregada; senao so a identidade guardada.
 int guia_item_do_canal(const char *id, const char *nome, const char *base, CatItem *it) {
   GCanal *c = canalPorIdBase(id, base);
+  if (!c) c = canalDeBaseTrocada(id, nome, base);
   if (c) { canalParaItem(c, it); pedidoOrigem(c); return 1; }
-  if (!id || !id[0]) return 0;
+  if (!id || !id[0] || (base && strlen(base) >= sizeof pedidoBase) ||
+      (base && *base && canalPorIdBase(id, NULL))) return 0;
   memset(it, 0, sizeof *it);
+  snprintf(pedidoId, sizeof pedidoId, "%s", id);
   snprintf(it->imdb, sizeof it->imdb, "%s", id);
   snprintf(it->tipo, sizeof it->tipo, "%s", "channel");
   snprintf(it->titulo, sizeof it->titulo, "%s", nome ? nome : "");
@@ -4001,11 +4105,13 @@ int guia_item_do_canal(const char *id, const char *nome, const char *base, CatIt
 static void pedirCanal(GCanal *c) {
   if (!c || pediuCanal) return;
   CatItem check;canalParaItem(c,&check);
+  pedidoOrigem(c);
   if(!g5ui_check_channel(&check))return;
   // OK NO CANAL QUE JA TOCA (no preview, ou atras da faixa): tela cheia com o
   // MESMO fluxo, sem recarregar nada. Qualquer outro canal abre pelo caminho
   // de sempre — o player_abrir da sessao nova solta o preview.
   if (!strcmp(guia_canal_grupo_id(c->id), guia_canal_grupo_id(player_id_canal())) &&
+      (!noArId[0] || strcmp(noArId, player_id_canal()) || !strcmp(noArBase, pedidoBase)) &&
       (player_mini_no_guia_ativo() || player_aberto())) {
     // Na faixa, o segundo OK (no canal que toca) abre o guia completo, como o
     // AZUL — o caminho de quem nao tem tecla colorida.
@@ -4015,8 +4121,9 @@ static void pedirCanal(GCanal *c) {
     return;
   }
   pedPreview = 0; previewId[0] = 0; previewPreso = 0;
-  canalParaItem(c, &pedido);
-  pedidoOrigem(c);
+  pedido = check;
+  snprintf(canalPedidoBase, sizeof canalPedidoBase, "%s", pedidoBase);
+  snprintf(canalPedidoTipo, sizeof canalPedidoTipo, "%s", pedidoTipo);
   guia_registrar_reproducao(c->id);
   pediuCanal = 1;
   // No overlay o OK TROCA o canal e volta ao video: ficar aberto por cima da
@@ -4031,16 +4138,31 @@ static void pedirCanal(GCanal *c) {
 // ZAP DENTRO DA VISTA (M3): com uma fonte filtrada na barra, CH+/- anda nos
 // canais dela; em Favoritos, nos favoritos; em Todas, na lista inteira. Canal
 // no ar fora da vista (veio de outra fonte): o zap anda na lista inteira.
+// Nao cruzar a ponta, onde Minha Noite pode ocupar o proximo CH+/−.
+// O banner (guia_zap_ver) nao altera a fila nem inicia consultas.
+static void anteciparZap(int alvo, int n, int inteira, int dir) {
+  int passo = dir < 0 ? -1 : 1;
+  int a = alvo + passo, b = alvo - passo;
+  guia_antecipar_vizinhos(inteira ? alvo : zapL[alvo],
+                          a < 0 || a >= n ? -1 : inteira ? a : zapL[a],
+                          b < 0 || b >= n ? -1 : inteira ? b : zapL[b]);
+}
+
+static int zapCorresponde(int i, const char *id) {
+  return !strcmp(canais[i].id, id) &&
+         (!noArBase[0] || strcmp(noArId, id) || !strcmp(canais[i].base, noArBase));
+}
+
 static int zapAlvo(const char *idAtual, int dir, CatItem *saida, int aplicar) {
   int i, alvo = -1, n = nZapL, inteira = 0, idx;
   idAtual=guia_canal_grupo_id(idAtual);
   if (!saida || estado != G_PRONTO || nCanais < 1) return 0;
   for (i = 0; i < n; i++)
-    if (!strcmp(canais[zapL[i]].id, idAtual ? idAtual : "")) { alvo = i; break; }
+    if (zapCorresponde(zapL[i], idAtual)) { alvo = i; break; }
   if (alvo < 0 || n < 1) {
     inteira = 1; n = nCanais; alvo = 0;
     for (i = 0; i < nCanais; i++)
-      if (!strcmp(canais[i].id, idAtual ? idAtual : "")) { alvo = i; break; }
+      if (zapCorresponde(i, idAtual)) { alvo = i; break; }
   }
   // `dir` pode ser um deslocamento maior que 1 (o zapping com debounce soma os
   // toques) e 0 devolve o proprio canal (recarregar a fonte).
@@ -4053,7 +4175,10 @@ static int zapAlvo(const char *idAtual, int dir, CatItem *saida, int aplicar) {
   if (i >= n) return 0;
   canalParaItem(&canais[idx], saida);
   // A origem so muda quando o zap VAI tocar; o banner do zapping so espia.
-  if (aplicar) { pedidoOrigem(&canais[idx]); }
+  if (aplicar) {
+    pedidoOrigem(&canais[idx]);
+    if (dir) anteciparZap(alvo, n, inteira, dir);
+  }
   return 1;
 }
 int guia_zap(const char *idAtual, int dir, CatItem *saida) {
@@ -4071,11 +4196,11 @@ int guia_zap_da_volta(const char *idAtual, int dir) {
   idAtual = guia_canal_grupo_id(idAtual);
   if (!dir || estado != G_PRONTO || nCanais < 1) return 0;
   for (i = 0; i < n; i++)
-    if (!strcmp(canais[zapL[i]].id, idAtual ? idAtual : "")) { alvo = i; break; }
+    if (zapCorresponde(zapL[i], idAtual)) { alvo = i; break; }
   if (alvo < 0 || n < 1) {
     n = nCanais; alvo = -1;
     for (i = 0; i < nCanais; i++)
-      if (!strcmp(canais[i].id, idAtual ? idAtual : "")) { alvo = i; break; }
+      if (zapCorresponde(i, idAtual)) { alvo = i; break; }
     if (alvo < 0) return 0;
   }
   return alvo + dir < 0 || alvo + dir >= n;
@@ -4089,6 +4214,7 @@ int guia_zap_ponta(int dir, CatItem *saida) {
     if (!varianteVisivel(idx) || !gLiberado(&canais[idx])) continue;
     canalParaItem(&canais[idx], saida);
     pedidoOrigem(&canais[idx]);
+    anteciparZap(k, n, inteira, dir);
     return 1;
   }
   return 0;
@@ -4197,9 +4323,9 @@ int guia_numero_canal(int numero, CatItem *saida, char *fonte, size_t nf, int ap
 int guia_info_canal(const char *id, int *numero, int *total, char *cat, size_t n) {
   int i;
   if (estado != G_PRONTO || nCanais < 1 || !id || !id[0]) return 0;
-  for (i = 0; i < nCanais; i++) if (!strcmp(canais[i].id, id)) break;
-  if (i >= nCanais) return 0;
-  i=varianteRaiz(i);
+  const GCanal *c = canalPorId(id);
+  if (!c) return 0;
+  i=varianteRaiz((int)(c-canais));
   // O NUMERO DO PROVEDOR (decisao 7): tvg-chno / num do Xtream, ou a posicao
   // na fonte. O total e o da fonte.
   if (numero) *numero = canais[i].numero;
@@ -4238,7 +4364,27 @@ int guia_programas(const char *id, time_t t, EpgProg *out, int max) {
   for (int k = 0; n < max && gProximo(c, t, k, &p); k++) out[n++] = p;
   return n;
 }
-// As telas v5 do guia principal pedem por id, nao por ponteiro interno.
+// A linha da grade v5 preserva o indice e a origem completa. Uma publicacao
+// entre desenho e OK pode trocar o dono de um indice. Nesse caso a linha
+// antiga deixa de ser acionavel ate a grade refazer a janela.
+int guia_acionar_linha(int i, unsigned revisao, const char *id, const char *base, int automatica) {
+  if (i < 0 || i >= nCanais || revisao != canaisRevisao || !id || !base) return 0;
+  GCanal *c = &canais[i];
+  if (strcmp(c->id, id) || strcmp(c->base, base)) return 0;
+  if (automatica && !strcmp(previewId, id) && !strcmp(previewLinhaBase, base)) return 1;
+  if (!varianteVisivel(i) || !fonteAtiva(c->fonte) || categoriaOculta(c->cat) || !gLiberado(c)) return 0;
+  if (!automatica && player_mini_no_guia_ativo() &&
+      !strcmp(guia_canal_grupo_id(id), guia_canal_grupo_id(player_id_canal())) &&
+      !strcmp(base, previewLinhaBase)) {
+    pedirCanal(c);
+    return pedRestaurar || pediuCanal;
+  }
+  previewPedir(c);
+  if (!automatica && pedPreview) guia_registrar_reproducao(c->id);
+  return pedPreview;
+}
+
+// Pedidos externos sem uma linha da grade continuam aceitando o id.
 int guia_pedir_canal_id(const char *id) {
   GCanal *c = canalPorId(id);
   if (!c) return 0;
@@ -4263,6 +4409,7 @@ int guia_preview_no_ar(void) {
          && !player_carregando();
 }
 const char *guia_preview_id(void) { return previewId; }
+const char *guia_preview_origem(void) { return previewLinhaBase; }
 int guia_preview_ligado(void) { if (!previewLido) previewLer(); return previewLigado; }
 void guia_definir_preview(int ligado) { previewLigado = ligado; previewGravar(); if (!ligado) previewParar(); }
 
@@ -4753,6 +4900,7 @@ static void sair(void) {
   if (catAberto) { catFechar(); return; }
   if (overlay) { overlay = 0; overlayCheio = 0; overlayTransp = 0; }
   else { aberta = 0; querSair = 1; previewParar(); }
+  fontecache_vizinhos(NULL, NULL, NULL, NULL);
   catAberto = 0; dirSeg = 0; okDesde = 0; focoTopo = 0;
 }
 
@@ -5733,7 +5881,7 @@ void guia_atualizar(float dt, Uint32 agora) {
       agora - previewFocoMudou >= G_PREVIEW_ESPERA_MS) {
     GCanal *c = linhaItem(focoLin, focoCol);
     previewUltLin = focoLin; previewUltCol = focoCol;
-    if (c && c->id[0] && strcmp(c->id, previewId)) previewPedir(c);
+    if (c && c->id[0] && (strcmp(c->id, previewId) || strcmp(c->base, previewLinhaBase))) previewPedir(c);
   }
   if (!guia_visivel()) { buscaFechar(); return; }
   buscaAtualizar(dt, agora);
@@ -8981,6 +9129,8 @@ void guia_abrir_sessao(void) {
   inventarioDisco = NULL; inventarioCortado = 0;
   fInventarioCat[0] = 0;
   focoPend[0] = pedidoBase[0] = previewId[0] = heroId[0] = 0;
+  pedidoId[0] = pedidoTipo[0] = noArId[0] = noArBase[0] = previewLinhaBase[0] = previewBase[0] = previewTipo[0] = 0;
+  canalPedidoBase[0] = canalPedidoTipo[0] = 0;
   aberta = overlay = overlayCheio = overlayTransp = querSair = pediuCanal = 0;
   focoLin = focoCol = focoTopo = topoCol = 0;
   rolY = velY = rolL = velL = entrada = 0.0f;

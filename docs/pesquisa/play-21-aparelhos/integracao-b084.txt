@@ -1,0 +1,38 @@
+Play 2.1 integrado à integracao/2.1
+30 de dezembro de 2026, UTC
+
+Revisão testada e compilada b08445163b5ac4e277199995ed7d9605345b14dc
+Pais 03915fb86 (Play) e 364c95f2a (integracao/2.1). Integração local, sem push.
+
+Pacote Android TV ARMv7
+
+app-release-unsigned.apk, 111.744.586 bytes, sem assinatura e sem instalação
+SHA-256 b883a66f95e02e173129107f193c9c6fd93cb20998588a3f9692e3f1918b5f57
+libmain.so, 60.246.276 bytes
+SHA-256 57fb7e7e6ecc9105ed0892fedcc20681e769f288f46fffdaf2e33731d054e9e0
+
+Versão 2.1.0, código 20100, API mínima 24, API de destino 35, RelWithDebInfo, somente armeabi-v7a. Compilação limpa e offline em 1 min 1 s no MacBook, com 46 das 47 tarefas executadas. O pacote não leva as chaves de serviço do aplicativo. Serve para validar a compilação, não para uso.
+
+Os 4.395 arquivos de entrada (src, android, rust, deploy/app e assets) conferem com a revisão. Conferi as 2.268 entradas ZIP sem duplicatas, os 2.131 arquivos preparados em assets/, o alinhamento de 16 KB, o motor P2P em libmain.so e as 72 referências de arte. classes.dex e classes2.dex têm os mesmos hashes do pacote 567e14c56.
+
+Testes
+
+Fontes e VOD passaram: fontefalha, fontefalha_worker, fontefalha_playback, fontesmortas_orcamento, troca_fonte, troca_fonte_app, inicio_trilhas, stalker_scheduler, webos_espera_seek e aac_failover. Com UBSan e ASan, sem verificação de vazamentos, passaram fontefalha_playback, fontefalha_worker, fontesmortas_orcamento, troca_fonte_app e webos_espera_seek no código final e fontefalha antes dos dois últimos ajustes de app.c.
+
+A bateria ampla teve 111 roteiros na IBM. Os que dependem do macOS foram repetidos no MacBook com as fontes originais. Um atalho local de compilação paralela com cache reuniu os objetos e não alterou os testes.
+
+play_proximo_isolado cobriu 277 cenários do próximo episódio, sem falhas.
+
+Falhas que já existem na branch Play e, quando comparadas, também na integracao/2.1
+fontesmortas e selos_lista_viva: a ligação falha por símbolos ausentes no teste
+addons_alvo_publicado, f10_lote1_core, f10_lote1_streams e juntos_transitions: falta ajustes_fonte_texto_completo no teste
+streams_folha_cache: a folha AIO não tem 820 px
+play_morph: posição do anel de foco
+juntos_ready: o trecho de código procurado não existe mais
+dv_autoplay: a parte de reprodução passa e a fixture Kotlin de janela não compila
+
+Sem resultado
+juntos_sources depende de imagens que não estão na máquina. mpv_visual não foi executado.
+
+Não verificado
+Nada foi executado em TV. A regra unida da troca de fonte tem prova apenas com player simulado. Clique até o primeiro quadro, HDR, sincronia e estabilidade não foram medidos.

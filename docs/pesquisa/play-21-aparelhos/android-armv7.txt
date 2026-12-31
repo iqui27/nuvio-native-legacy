@@ -1,0 +1,88 @@
+Android TV ARMv7 — validação de pacote e regressões
+30 de dezembro de 2026 UTC
+
+Revisão congelada 677ddee3cbc34dfacd06395738e66441e72b7f5b
+Pacote space.nuvio.nativelegacy, versão 2.1.0, código 20100
+ABI armeabi-v7a, API mínima 24, API de destino e compilação 35
+
+Resultado
+
+O empacotamento da variante release sem assinatura foi concluído em 1 min 29 s. As 20 execuções da bateria selecionada passaram na revisão final. A simulação de JNI e os testes JVM exercitam o código de produção em bancada. Não houve instalação, assinatura nem conexão a serviços do aplicativo nesta etapa.
+
+APK final de 111.681.274 bytes
+SHA-256 5d783d6191b90a8a763d2c241dd8245065534ad1a3bd9f470944c38857dbea0f
+
+Comparação dos pacotes de validação
+
+Revisão | bytes | duração do Gradle | tarefas executadas / reaproveitadas | SHA-256 do APK
+8550f55ab | 111.679.986 | 4 min 1 s | 47 / 0 | 329885359381425aadab5e0930c416747be77f3d2adbdfba68fdac7d4b19a09e
+7d0070f26 | 111.681.434 | 1 min 43 s | 5 / 42 | c20ab4af82951ebc91d0a1383f8adb9cd75f5ddb845454463f73933193d4b162
+677ddee3c | 111.681.274 | 1 min 29 s | 5 / 42 | 5d783d6191b90a8a763d2c241dd8245065534ad1a3bd9f470944c38857dbea0f
+
+O SHA-256 dos três arquivos foi recalculado após a geração. Dos 2.268 itens de cada ZIP, apenas lib/armeabi-v7a/libmain.so mudou entre a revisão final e cada uma das anteriores. A seção executável .text também mudou entre 7d0070f26 e 677ddee3c. As outras seis bibliotecas, os dois DEX, os recursos e os arquivos de mídia permaneceram idênticos. O pacote final ficou 160 bytes menor que o anterior.
+
+SHA-256 de libmain.so
+8550f55ab  3553295c59e235d9ef748c302c04449a3f9356aa05d1e9721f2660ec7be62b99
+7d0070f26  317d3e81b8ac46c247bb17f303443ad66c9bd386a8d7f5015eba468bf71f71c6
+677ddee3c  12c697f6939566ddd4580bd2d2471d30cff71241fb05e692f72b9ee880c042af
+
+Mudanças e compilação
+
+Desde 7d0070f26 mudaram quatro arquivos C. Em src/video_android.c, o indicador atômico tocandoVisto registra a existência do primeiro evento de reprodução sem modificar o relógio. Em src/streams.c, uma URL HTTP de falha persistente deixa de ocultar a alternativa do mesmo grupo. A marca de falha de um hash continua permitindo outra rota de serviço. As mudanças em src/player.c e src/video_tpk.c visam o Tizen. O bloco alterado de player.c fica sob NV_TPK.
+
+O Ninja da variante Android recompilou video_android.c, player.c e streams.c e vinculou libmain.so. As 5 tarefas do Gradle executadas foram configureCMakeRelWithDebInfo[armeabi-v7a], buildCMakeRelWithDebInfo[armeabi-v7a], mergeReleaseNativeLibs, stripReleaseDebugSymbols e packageRelease. As 42 demais tarefas já estavam atualizadas, inclusive compileReleaseKotlin e patchHls.
+
+A cópia privada não recebeu histórico Git, chaves de assinatura, arquivos de ambiente ou configuração local de serviços. A preparação inicial conferiu 3.986 objetos com a revisão 8550f55ab. Cada incremento validou o conteúdo anterior e o novo antes de substituí-lo. Na rodada final, mais 48 arquivos de código e teste foram conferidos por hash de objeto Git.
+
+Ferramentas e dependências
+
+JDK 17, Gradle 8.9 offline, Android Gradle Plugin 8.7.3, Kotlin 2.0.21, NDK 27.2.12479018 e CMake 3.22.1. Compilação RelWithDebInfo com NV_PLAYER_DEBUG=OFF, NV_APK_LITE=OFF e NV_ANDROID_AUDIO_DELAY_EXPERIMENT=ON. Dois trabalhadores e limite de 1 GiB para a JVM do Gradle.
+
+Media3 1.8.0 com DASH e HLS modificado pelo projeto, OkHttp 4.12.0, AndroidX Core KTX 1.13.1, TV Provider 1.0.0, AAR local de FFmpeg, mini-FFmpeg, MKV em Rust e motor P2P. O pacote contém libmain, libSDL2, libcurl, libffmpegJNI, libjpeg, libnuviotail e libwebp em ELF ARM de 32 bits.
+
+Artefato de entrada | bytes | SHA-256
+media3-exoplayer-hls-1.8.0.aar | 201.704 | 04f3afa569a2864926ebe54718cbde53a48b14711d92bc60909d19ff618075dd
+media3-ffmpeg-16kb.aar | 2.925.802 | 75404bcf0143c31c88c8904d2384652940af97a0178efd399d7682494615fbff
+libmkvcore.a | 4.419.466 | 4b0d702d6fb5e02dfd176323f08c98df5f1f600b78266251cca122fb567464dc
+
+Integridade
+
+O ZIP passou na checagem de CRC, nomes únicos e alinhamento com zipalign -c -P 16 4. O manifesto confirmou pacote, versão, APIs e ABI. Não havia assinatura no APK nem arquivos com extensões de chaves na lista verificada. Os dois DEX contêm as referências de NvPlayer, HttpPreparo, ParaleloDataSource e confirmarPreparo.
+
+Dos 2.133 arquivos em assets/, 2.131 vieram do preparo e tiveram seu conteúdo confirmado por SHA-256. Os dois adicionais são assets/dexopt/baseline.prof e assets/dexopt/baseline.profm, perfis gerados pelo Gradle. O ZIP também contém 95 entradas em res/. As 72 referências de arte passaram sem falhas.
+
+Regressões de abertura e de seleção
+
+Em da3ca5717, com o novo teste e o código original, 8 de 30 verificações do prazo falharam. Os quatro inícios pares liberaram a camada no instante inicial e falharam no limite de 3.000 ms. Em ec635514e e na revisão final, as 30 verificações passaram. Foram exercitados os inícios 0, 100, 101, UINT32_MAX − 2999, UINT32_MAX − 1 e UINT32_MAX com atrasos de 0, 1, 2999, 3000 e 3001 ms. Também passaram pausa, retorno, novo título e liberação no mesmo instante do primeiro quadro. O backend corrigido passou com ASan e UBSan em ec635514e e ficou idêntico no fechamento.
+
+Na base, os mesmos comandos de diagnóstico e política de rebuffer falhavam na compilação por sete redefinições em testes. O commit 2ae6b8262 corrigiu as dependências do roteiro e os dublês, preservando as asserções. Ambos passaram após esse ajuste e com o produto corrigido. O teste de rebuffer usa os eventos de reprodução reais da interface nativa no instante zero.
+
+A revisão final repetiu os 17 ensaios de Android e os dois modos de rebuffer. O modo completo de retomada passou nos sete cenários JVM de Decoder409. O vigésimo comando executou a regressão da fila de fontes e a preferência persistida em dados temporários. As sete escolhas conferiram, incluindo recuperação HTTP, novo clique, alternativa 2160p do mesmo grupo, preferência automática e manual por 1080p e rota alternativa por serviço. A rede foi simulada.
+
+Limites da validação
+
+Não houve falha pendente nos cenários selecionados. Os resultados não cobrem aparelhos, reprodução com serviços reais, áudio e vídeo em tela, medições do clique ao primeiro quadro, incidência do erro em uso normal, HDR, Dolby Vision, qualidade perceptiva, disponibilidade comercial, outras ABIs nem o conjunto completo de testes do repositório. Os tempos acima são de compilação. A identidade dos recursos do pacote não prova que o vídeo reproduzido terá a mesma qualidade.
+
+O Gradle avisou sobre a seleção exclusiva de ARM de 32 bits, a leitura de metadados SDK XML 4 por uma ferramenta que reconhece até 3 e a ausência de platform-tools no SDK isolado. A compilação inicial também registrou APIs depreciadas, anotações Kotlin e conversões de 64 para 32 bits em sensemix.c. Os avisos não impediram o empacotamento. Este APK foi criado somente para verificação local.
+
+SHA-256 do registro de cada execução aprovada na revisão final | comando
+f4d63f7e7061897bd258e28ffa250ec6614c9c28b6eccb4eee08a01be151751d | bash tests/video_android_partida.sh
+967b91ab5670b43a87ab87ea70cceb93317384b6c928b4a3f49c466cb2857776 | bash tests/video_android_gref195.sh
+bc6bf774a0deee8a0a65b502659a7693a969fa49ddd9a883559704abd91ab46c | bash tests/video_android_cacheboost.sh
+e59dfcd0064e29ffa9066953cda4423afb491ad7bbb53d77487e9678caa25b1f | bash tests/video_android_doador.sh
+60fc64d9739c3c0e2db92e7dfe29a0333620db4cbf783b8cad01b717a055d63b | bash tests/video_android_janela.sh
+faaf9346e536b715a2c18e9eef9f1317e7ce8f338940136ee311f5b9222bc9f7 | bash tests/android_speed_room.sh
+258b230a339f834e58150fa3fcebf0b8d92297c05ae7f0c3be92f8a6ba996289 | bash tests/android_seek_desistiu_gate.sh
+30e88b3d8e56408392eeb1c77943bbfb5920deffcb8f12a2ed0d947a874e32d3 | bash tests/audio_foco_android.sh
+ab49eb3205736570ea9a76e32ea06e47690ed698690cc41f2353c3ed42f54de6 | bash tests/velocidade_android_gate.sh
+1a9b6fb26f67daf600a9da0c27c557096a5f768f83069cc573acd9443eb7534d | python3 tests/android_warm_snapshot.py
+a1b5d7b867aa5c312bc7c3079b6ebb6de9ed1fbc65173da819f796cd892679b6 | bash tests/video_android_live_window.sh
+b07e47d792c91b7a3d4c85ddd90ed485c8a4cc073afde45d5b9e429445186b09 | bash tests/android_superficie_solta.sh
+bbc822a6de2ba85232d67a935c49d4b5177754e551bff1f38ea171986c3404d5 | bash tests/rede_android_latch.sh
+cf27b03c5819692bfbea29db7482bcafc344eac959366e9d0767248bcfe8d80e | bash tests/rede_android_seguro.sh
+11f72191a61a5aee2af314a9e62eaf20d218643f0286fbd5acfa42dcc85ae274 | bash tests/rede_android_teto.sh
+a1b5d7b867aa5c312bc7c3079b6ebb6de9ed1fbc65173da819f796cd892679b6 | env JNI_ONLY=1 bash tests/video_android_retomada.sh
+5831e89c2e1401f39d0eb01f5c813ac24c292ca822fa72fe69772bda6a30772c | bash tests/video_android_retomada.sh
+a8bcb0cc969632d653852a40bafa04d807fc274de84a502db811f167457fb36e | bash tests/rebuffer_review.sh diagnostics
+b47eae64096983cf3ae2536083d37eec2e56aacc7ecd3fc8568196cfa5efa2d0 | bash tests/rebuffer_review.sh policy
+b2616ff76f041eaf2fb4ef6d4abccedc60e22189d66ab361c32b73ba47e6495a | bash tests/fontefalha_worker.sh

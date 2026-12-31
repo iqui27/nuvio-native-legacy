@@ -317,6 +317,11 @@ int audioesc_dts_truehd(const char *codec, const char *rotulo) { static int z; r
 int audioesc_escolher(const AudioCand *c, int n, int *origem) { static int z; return z; }
 int audioesc_estereo(const AudioCand *c, int n, int escolhida, int origem) { static int z; return z; }
 void audioesc_lembrar_faixa(const char *idioma, const char *codec, const char *rotulo, int canais, int numero) { lembrancasAudio++; }
+const AudioLembrada *audioesc_lembrada(void) { return NULL; }
+static char idiomaEscolhido[16];
+void stream_continuidade_audio(const char *idioma, int escolhidaAgora) {
+  if (escolhidaAgora) snprintf(idiomaEscolhido, sizeof idiomaEscolhido, "%s", idioma);
+}
 void cacheboost_backend_ganho(int pct) { }
 int cacheboost_ganho_estado(void) { static int z; return z; }
 int cacheboost_suportado(void) { return mockVolumeSup; }
@@ -398,6 +403,7 @@ void player_leg_estilo_tocou(int campos) { }
 int player_leg_fonte_definir(int familia) { static int z; return z; }
 int player_leg_fonte_local_definir(int indice) { static int z; return z; }
 int plrilha_direita(void) { static int z; return z; }
+float plrui_apoio(float a) { return a; }
 void plrui_decimal(char *s) { }
 float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, float y, int dir, float a) { return 0.0f; }
 void plrui_limpar_sep(char *s) { }
@@ -656,6 +662,7 @@ static void testarCartoesTv(void) {
   tecla(SDLK_UP);
   fakeTicks += 1400; checksTv = 0; quadro();
   CHECA(hub.opcao == 0 && !trocasAudio && !lembrancasAudio, "time on the candidate does not apply or remember it");
+  CHECA(!idiomaEscolhido[0], "preview must not change the language used by failover");
   CHECA(checksTv == 1 && checkTvY > CORPO_Y + 148, "the check stays on track 2 while track 1 has focus");
   voltarLG.key.keysym.scancode = NV_SCANCODE_BACK;
   voltarLG.type = SDL_KEYDOWN; faixas_evento(&voltarLG); faixas_evento(&voltarLG);
@@ -667,6 +674,7 @@ static void testarCartoesTv(void) {
   CHECA(hub.opcao == 0 && !trocasAudio, "lateral shortcut previews the adjacent track");
   tecla(SDLK_KP_ENTER);
   CHECA(aberta && hub.opcao < 0 && hub.foco == HI_FAIXA && escolhidoAudio == 0 && trocasAudio == 1 && lembrancasAudio == 1, "only explicit OK applies and remembers once");
+  CHECA(idiomaEscolhido[0] && !strcmp(idiomaEscolhido, arqF_[0].idioma), "failover protects the confirmed language");
   arqAtual_ = 0;
   tecla(SDLK_RETURN); tecla(SDLK_RETURN);
   CHECA(trocasAudio == 1 && lembrancasAudio == 1, "confirming the current track does not persist it again");

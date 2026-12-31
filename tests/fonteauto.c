@@ -13,7 +13,10 @@
 
 #ifdef FONTE_SERIE_REAL
 // Sem resposta de ranking, o laco de producao deve tocar as mesmas URLs.
-static void iaAplicar(int *fila, int nf, int pin) { (void)fila; (void)nf; (void)pin; }
+typedef struct IaFila IaFila;
+static void iaAplicar(int *fila, int nf, int pin, const IaFila *ia) {
+  (void)fila; (void)nf; (void)pin; (void)ia;
+}
 #include "serie.inc"
 #endif
 
@@ -50,7 +53,7 @@ static int escolher(Cena *c, int modo, int pedidas, int preferida,
   nf = fonteauto_fila(modo, N, preferida, pontos, acima, c->excl,
                       fonteauto_tentativas(modo, pedidas), fila);
 #ifdef FONTE_SERIE_REAL
-  return iaSerie(fila, nf, verificar, falhou, c, tocadas);
+  return iaSerie(fila, nf, verificar, falhou, c, tocadas, NULL);
 #else
   return fonteauto_primeira(fila, nf, verificar, falhou, c, tocadas);
 #endif

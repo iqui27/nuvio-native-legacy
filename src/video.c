@@ -473,6 +473,7 @@ static int    srcSeekable = -1, srcTrickable = -1;
 // Mac aceita a implicita; o gcc do ARM recusa — e o ARM que esta certo. Terceira
 // vez neste arquivo.
 static void seekAgora(double segundos);
+static void enviarSeekPendente(Uint32 agora);
 static void *lerMkv(void *arg);
 static pthread_t fioMkv;
 static int       fioMkvVivo;
@@ -924,6 +925,26 @@ static double    posSeg, durSeg, posNativa;
 static pthread_mutex_t travaAmostra = PTHREAD_MUTEX_INITIALIZER;
 static double posAmostra;
 static Uint64 posAmostraEm;
+// playTime.start nao tem ack. A primeira busca no mesmo ponto pode ficar
+// pendente ate o primeiro currentTime do uMS. Protegido por travaAmostra.
+static struct {
+  double alvo;
+  Uint64 ate;
+  int conferir;
+  Uint32 cargaEm;   // ultimo instante em que o buffer inicial ainda enchia
+} inicioPendente;
+// Esta TV abriu no comeco apesar do playTime.start: nao vale esperar de novo.
+static int inicioIgnorado;
+// A TV abre no quadro-chave ANTERIOR ao ponto, e uma busca pararia nele tambem.
+// Medido na C9: 403,8 s para um alvo de 413 s. 12 s cobre os 250 quadros que
+// separam quadros-chave no x264 a 24 fps. Perto do comeco a folga fica curta,
+// para nao confundir com um arquivo que abriu em zero e andou.
+static int inicioConfirmado(double inicio, double alvo, double amostra) {
+  double antes = alvo <= 10.0 ? 0.5 : alvo <= 60.0 ? 3.0 : 12.0;
+  double depois = alvo <= 10.0 ? 0.5 : 3.0;
+  return inicio > 1.0 && alvo > 1.0 && fabs(inicio - alvo) < 0.5 &&
+         amostra >= alvo - antes && amostra <= alvo + depois;
+}
 static _Atomic int tocando, falhou, terminou;
 static pthread_mutex_t travaHdrObservado = PTHREAD_MUTEX_INITIALIZER;
 static unsigned hdrSessao;
@@ -1178,11 +1199,26 @@ static void acbBindRecolher(void) {
 // trabalho. video_bombear inicia o bind assim que o fio anterior liberar.
 static volatile int bindPendente;
 
-// Latencia do pipeline: pedido de load -> loadCompleted -> primeiro quadro.
-// Sao os numeros que dizem se o comeco e o buffer estao saudaveis; sem eles
-// "ta lento" e impressao.
+// O uMS expoe o relogio, sem callback de apresentacao do primeiro quadro.
+// O recorte precisa continuar no primeiro timestamp positivo, mesmo em pausa.
 static struct timespec t0Pedido;
-static int cronPediu, cronLoad, cronQuadro;
+static int cronPediu, cronLoad, cronRegistrou, recorteInicial;
+static _Atomic int cronAvanco;
+static double cronAnterior, cronAlvo = -1;
+// Somente para um seek efetivamente enviado nesta carga, sob travaAmostra.
+static struct {
+  Uint32 envio;
+  double origem, anterior;
+  int desistiu;
+} cronBusca;
+// Sob travaAmostra. Uma nova posicao precisa de seu proprio par de leituras,
+// mesmo se o comeco do arquivo ja tiver andado antes da retomada.
+static void cronNovoPonto(double alvo) {
+  cronBusca.envio = 0;
+  cronAvanco = 0;
+  cronAnterior = -1;
+  cronAlvo = alvo;
+}
 static long msDesdePedido(void) {
   struct timespec a;
   clock_gettime(CLOCK_MONOTONIC, &a);
@@ -1190,12 +1226,16 @@ static long msDesdePedido(void) {
 }
 // Ate onde o buffer do pipeline ja cobre (segundos), do evento bufferRange.
 static double bufferSeg;
+// Nota historica: o carimbo original tambem indicava se havia espera.
 // Instante do bufferingStart que AINDA nao teve bufferingEnd; 0 = nao esta
 // bufferizando. Escrito no fio do LS2 e lido no de desenho: um Uint32 que so
 // alterna entre 0 e um carimbo, e o mesmo grau de descuido que posSeg e
 // bufferSeg ja tem aqui — a leitura errada custa um quadro de decisao, nunca
 // um estado invalido.
-static Uint32 bufferandoDesde;
+// Agora o tick zero e valido, inclusive na volta do contador de 32 bits.
+// Publicar o instante original antes do indicador, lido no fio de desenho.
+static _Atomic Uint32 bufferandoInicioEm;
+static _Atomic int bufferandoDesde;   // ha um bufferingStart sem bufferingEnd
 // O relogio do buffering de fora do evento: o currentTime avanca (media
 // avancando) ou um seek fica pendente, e a barra de "Carregando" precisa
 // dizer a verdade (Matis94 d6ceeaecb).
@@ -1206,17 +1246,75 @@ static Uint32 bufferClockLogEm;
 static Uint32 dtsRefillEm;
 // Seek pendente neste instante (o seekView do fork virou seekEm/seekRetry aqui).
 static void bufferandoFim(void);
+static void bufferandoIniciar(void) {
+  bufferandoInicioEm = SDL_GetTicks();
+  bufferandoPos = posNativa;
+  bufferandoAvancos = 0;
+  bufferandoDesde = 1;
+}
 #ifdef NV_WEBOS_HLS_TEST
 #define BUFFERANDO_SEEK_JANELA_MS 8000u
 #define BUFFERANDO_SEEK_FOLGA_MS 1500u
-static Uint32 bufferandoFimPend;
+static _Atomic Uint32 bufferandoFimEm;
+static _Atomic int bufferandoFimPend;
 static double bufferandoFimPos;
 static int bufferandoUniu;
 static int bufferandoSoltou;
 static Uint32 seekFimEm;
+static _Atomic int seekFimValido;
+static void bufferandoAgendarFim(Uint32 agora) {
+  bufferandoFimEm = agora;
+  bufferandoFimPos = posNativa;
+  bufferandoFimPend = 1;
+}
 #endif
 static int bufferandoSeekPendente(void) {
   return seekEm || seekEnvEm || seekRetryEm;
+}
+// Um keyframe pode cair fora da tolerancia, inclusive se a duracao encolher.
+// Apos o prazo, aceite uma nova base apenas se ela for alcancavel a ate 2x
+// desde o destino e NAO desde a origem. Uma recusa definitiva cancela o
+// destino. Em ambos os casos cronPasso ainda exige duas amostras novas.
+static void cronReancorar(double ms, double amostra) {
+  if (!cronBusca.envio || cronAlvo < 0 || cronAvanco) return;
+  Sint32 decorrido = (Sint32)(SDL_GetTicks() - cronBusca.envio);
+  double margem = 3.0 + decorrido / 500.0;
+  double alvo = durSeg > 1.0 && durSeg < cronAlvo ? durSeg : cronAlvo;
+  if (!pronto || !tocando || pausaPedida || falhou || terminou || seekEm || seekRetryEm ||
+      !isfinite(amostra) || (durSeg > 1.0 && amostra > durSeg + 0.5) ||
+      (!cronBusca.desistiu && (decorrido < (Sint32)PLAY_PEND_MAX_MS ||
+         fabs(amostra - cronBusca.origem) <= margem || fabs(amostra - alvo) > margem))) {
+    cronBusca.anterior = -1;
+    return;
+  }
+  if (cronAnterior < 0) cronAnterior = cronBusca.anterior;
+  cronBusca.anterior = ms;
+}
+// Chamado sob travaAmostra. O primeiro currentTime depois do seekDone ainda
+// pode ser do ponto antigo. So use como base uma leitura perto do destino.
+static int cronPasso(double ms, double amostra) {
+  if (!cronPediu || cronAvanco) return 0;
+  int buscando = seekEm || seekRetryEm ||
+      (seekEnvEm && (Sint32)(SDL_GetTicks() - seekEnvEm) < (Sint32)PLAY_PEND_MAX_MS);
+  double passo = ms - cronAnterior;
+  int andou = cronAnterior >= 0 && passo >= 10 && passo <= 1500;
+  double margem = cronAlvo > 1.0 && cronAlvo <= 10.0 ? 0.5 : 3.0;
+  // Sem seek enviado, quem levou ao ponto foi playTime.start, que para no
+  // quadro-chave anterior: a mesma folga que confirma a retomada.
+  int perto = fabs(amostra - cronAlvo) <= margem ||
+              (!cronBusca.envio && inicioConfirmado(cronAlvo, cronAlvo, amostra));
+  if (cronAlvo >= 0 && !andou && !perto) {
+    cronAnterior = -1;
+    return 0;
+  }
+  cronAnterior = ms;
+  if (!andou || buscando || !pronto || !tocando || pausaPedida || falhou || terminou)
+    return 0;
+  cronAlvo = -1;
+  cronAvanco = 1;
+  if (cronRegistrou) return 0;
+  cronRegistrou = 1;
+  return 1;
 }
 /* Do not depend on bufferingEnd arriving, or arriving after bufferingStart.
  * Require consecutive natural clock steps with data ahead; a seek jump, a
@@ -1635,13 +1733,10 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     if (hlsAtivo() && !pausaPedida) {
       hlsSeguraAlvoPedido = seekEnvAlvo;
       atomic_store(&hlsSeguraPedido, 1);
-      if (!bufferandoDesde) {
-        bufferandoDesde = SDL_GetTicks() | 1u;
-        bufferandoPos = posNativa;
-        bufferandoAvancos = 0;
-      }
+      if (!bufferandoDesde) bufferandoIniciar();
     }
-    seekFimEm = SDL_GetTicks() | 1u;
+    seekFimEm = SDL_GetTicks();
+    seekFimValido = 1;
 #endif
     seekEnvEm = 0;
     nv_seek_ok(&seekRetry);
@@ -1972,6 +2067,18 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     marco("video loadCompleted");
     double cargaInicio = inicioNaCargaSeg;
     inicioNaCargaSeg = 0.0;
+    // A retomada automatica pode pedir o seek antes do primeiro currentTime.
+    // Limite ao inicio deste load de VOD. A volta de pausa tem seek imediato.
+    pthread_mutex_lock(&travaAmostra);
+    double amostraInicio = posAmostra;
+    if (cargaInicio > 1.0 && !modoLoad && !inicioConfirmado(cargaInicio, cargaInicio, amostraInicio)) {
+      cronNovoPonto(cargaInicio);
+      if (recarregarPausa < 0) {
+        inicioPendente.alvo = cargaInicio;
+        inicioPendente.ate = nv_ticks64() + 3000;
+      }
+    }
+    pthread_mutex_unlock(&travaAmostra);
     // ORDEM: faixas primeiro, posicao depois. Trocar de faixa reinicia o
     // decode no pipeline; fazer isso DEPOIS do seek jogaria a posicao fora.
     if (audioAoCarregar >= 0) audioRestaurarPendente();
@@ -1991,9 +2098,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       // veio da TV, sem confundir um seek ainda pendente com a posicao vista.
       double alvo = posAoCarregar;
       posAoCarregar = 0.0;
-      int jaNoPonto = cargaInicio > 10.0 && alvo > 10.0 &&
-                      fabs(cargaInicio - alvo) < 0.5 &&
-                      fabs(posSeg - alvo) <= 3.0;
+      int jaNoPonto = inicioConfirmado(cargaInicio, alvo, amostraInicio);
       if (!jaNoPonto) {
         seekAlvo = alvo;
         seekAgora(alvo);
@@ -2006,9 +2111,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     } else if (posAoCarregar > 1.0) {
       double alvo = posAoCarregar, entrada = dvEntradaSeg;
       posAoCarregar = 0.0;
-      int jaNoPonto = cargaInicio > 10.0 && alvo > 10.0 &&
-                      fabs(cargaInicio - alvo) < 0.5 &&
-                      fabs(posSeg - alvo) <= 3.0;
+      int jaNoPonto = inicioConfirmado(cargaInicio, alvo, amostraInicio);
       if (!jaNoPonto) video_buscar(alvo);
       else {
         posSeg = alvo;
@@ -2067,7 +2170,7 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     // 0 ms que travou" eterno, que e exatamente o caso que se quer detectar.
     if (!bufferandoDesde) {
       char urlHost[64] = "local";
-      bufferandoDesde = SDL_GetTicks(); bufferandoPos = posNativa; bufferandoAvancos = 0;
+      bufferandoIniciar();
       if (urlAtual[0]) {
         if (!strncmp(urlAtual, "http://", 7) || !strncmp(urlAtual, "https://", 8))
           snprintf(urlHost, sizeof urlHost, "net");
@@ -2088,9 +2191,9 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
     int segurar = 0;
     if (atomic_load(&hlsSegura) || atomic_load(&hlsSeguraPedido)) segurar = 2;
     else { Uint32 agora = SDL_GetTicks();
-      segurar = hlsAtivo() && bufferandoDesde && !bufferandoUniu && seekFimEm &&
+      segurar = hlsAtivo() && bufferandoDesde && !bufferandoUniu && seekFimValido &&
                 agora - seekFimEm < BUFFERANDO_SEEK_JANELA_MS;
-      if (segurar) { bufferandoFimPend = agora | 1u; bufferandoFimPos = posNativa; } }
+      if (segurar) bufferandoAgendarFim(agora); }
     if (!segurar) bufferandoFim();
 #else
     bufferandoFim();
@@ -2207,7 +2310,15 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
                  seekRetry.falhas, NV_SEEK_MAX, w);
         marco(m2);
       } else {
-        seekRetryEm = 0; seekEnvEm = 0;
+        pthread_mutex_lock(&travaAmostra);
+        if (minhaSessao == __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
+          if (!seekEm && seekEnvEm && cronBusca.envio && !cronAvanco) {
+            cronBusca.desistiu = 1;
+            cronBusca.anterior = cronAnterior = -1;
+          }
+          seekRetryEm = 0; seekEnvEm = 0;
+        }
+        pthread_mutex_unlock(&travaAmostra);
         marco("seek recusado: desistiu, segue tocando de onde esta");
       }
     }
@@ -2232,16 +2343,27 @@ static int eventoPayload(const char *p, unsigned minhaSessao) {
       bufferandoClock(v / 1000.0);
       // #1087: no VOD do proxy o filme comeca no segmento do ponto de entrada;
       // o relogio do uMS anda a partir dali e o deslocamento repoe o inicio.
-      posSeg = posNativa = v / 1000.0 + proxyts_vod_deslocamento();
+      const double amostra = v / 1000.0 + proxyts_vod_deslocamento();
       pthread_mutex_lock(&travaAmostra);
-      posAmostra = posSeg;
+      if (minhaSessao != __atomic_load_n(&sessao, __ATOMIC_ACQUIRE)) {
+        pthread_mutex_unlock(&travaAmostra);
+        return 1;
+      }
+      posSeg = posNativa = amostra;
+      posAmostra = amostra;
       posAmostraEm = nv_ticks64();
+      cronReancorar(v, amostra);
+      int registrar = cronPasso(v, amostra);
       pthread_mutex_unlock(&travaAmostra);
       amPublicar(v / 1000.0);
-      // Primeiro quadro com avanco: o numero de inicio de verdade.
-      if (cronPediu && !cronQuadro && posSeg > 0.0) {
-        cronQuadro = 1;
-        printf("[video] load->primeiro quadro %lums\n", msDesdePedido());
+      // O ponto salvo, o deslocamento do proxy e um salto de seek nao sao
+      // avanco. Use os mesmos limites de passo natural de bufferandoClock.
+      if (registrar) {
+        printf("[video] load->primeiro avanco do relogio %ldms\n", msDesdePedido());
+        fflush(stdout);
+      }
+      if (cronPediu && !recorteInicial && amostra > 0.0) {
+        recorteInicial = 1;
         // #111 (LG 50UA73006LA, webOS 25): "comeca com tela preta; trocar a
         // proporcao faz a imagem aparecer". Trocar a proporcao e a UNICA coisa
         // que reenvia o recorte, porque video_janela_fonte descarta o pedido
@@ -4059,6 +4181,45 @@ void video_escolher_audio_arquivo(int i) {
   arqPedidaAtiva = 1;
   audioext_original();
 }
+#ifdef NV_WEBOS
+static void enviarPlayPendente(Uint32 agora) {
+  Sint32 falta = (Sint32)(agora - playPendEm);   // signed: the |1 stamp may be 1 ms ahead
+  unsigned ms = falta > 0 ? (unsigned)falta : 0u;
+  if (playPendSessao != sessao || dtsSessao || fundoSusp || fundoRet || falhou || terminou || pausaPedida || !midia[0])
+    playPendEm = 0;   // another pipeline, or the play no longer holds
+  else if ((!seekEm && !seekEnvEm && !seekRetryEm) || ms >= PLAY_PEND_MAX_MS) {
+    char b[128];
+    playPendEm = 0;
+    snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
+    chamar("play", b, soLog);
+    tocando = 1;
+    snprintf(b, sizeof b, "play sent %u ms after it was asked (%s)", ms,
+             ms >= PLAY_PEND_MAX_MS ? "no seekDone" : "position ready");
+    marco(b);
+  }
+}
+#endif
+static void reconProgresso(void) {
+  if (!pronto || (reconIniciou && !recon.tentativa)) return;
+  double pos;
+  if (dtsSessao) pos = posSeg;
+  else {
+    // O alvo otimista da barra nao prova que a fonte chegou a tocar. Sem
+    // avanco vale o fallback de abertura, sem esperar 3 + 10 + 25 s na URL.
+    pthread_mutex_lock(&travaAmostra);
+    pos = posAmostra;
+    pthread_mutex_unlock(&travaAmostra);
+    if (!cronAvanco) {
+      // Pausado (a pergunta de retomada) o relogio nunca anda. A posicao que
+      // a TV informou nesta carga ja mostra que a fonte entregou o arquivo. O
+      // deslocamento do proxy existe antes do primeiro dado e nao conta.
+      if (pausaPedida && pos - proxyts_vod_deslocamento() > 0.5) reconIniciou = fonteTocou = 1;
+      return;
+    }
+  }
+  if (pos > 0.5) reconIniciou = fonteTocou = 1;
+  nv_recon_progresso(&recon, pos);
+}
 void video_bombear(void) {
   ack_publicar();
   // Saida e volta do app: a volta anotada reabre aqui; nada mais roda com a
@@ -4076,7 +4237,8 @@ void video_bombear(void) {
   acbBindRecolher();
 #ifdef NV_WEBOS_HLS_TEST
   { Uint32 pend = bufferandoFimPend;
-    if (pend && SDL_GetTicks() - pend >= BUFFERANDO_SEEK_FOLGA_MS) {
+    Uint32 inicio = bufferandoFimEm;
+    if (pend && SDL_GetTicks() - inicio >= BUFFERANDO_SEEK_FOLGA_MS) {
       bufferandoFim();
       marco("buffering FIM (after the seek, no second stall)");
     } }
@@ -4231,31 +4393,13 @@ void video_bombear(void) {
       ((audioNaoSup && !nAudio) || bufferSeg - posSeg >= 20.0 || mkvass_cabecalho(urlAtual, NULL, NULL)))
     video_sondar_mkv_agora();
   // Avanco pendente que ja repousou.
-  if (seekEm && SDL_GetTicks() >= seekEm) {
-    Uint32 q = seekEm; seekEm = 0; (void)q;
-    seekAgora(seekAlvo);
-  }
+  if (seekEm) enviarSeekPendente(SDL_GetTicks());
   if (seekRetryEm && (int)(SDL_GetTicks() - seekRetryEm) >= 0) {
     seekRetryEm = 0;
     if (!seekEm && pronto) seekAgora(seekAlvo);   // novo seek do dono tem prioridade
   }
 #ifdef NV_WEBOS
-  if (playPendEm) {
-    Sint32 falta = (Sint32)(SDL_GetTicks() - playPendEm);   // signed: the |1 stamp may be 1 ms ahead
-    unsigned ms = falta > 0 ? (unsigned)falta : 0u;
-    if (playPendSessao != sessao || dtsSessao || fundoSusp || fundoRet || falhou || terminou || pausaPedida || !midia[0])
-      playPendEm = 0;   // another pipeline, or the play no longer holds
-    else if ((!seekEm && !seekEnvEm && !seekRetryEm) || ms >= PLAY_PEND_MAX_MS) {
-      char b[128];
-      playPendEm = 0;
-      snprintf(b, sizeof b, "{\"mediaId\":\"%s\"}", midia);
-      chamar("play", b, soLog);
-      tocando = 1;
-      snprintf(b, sizeof b, "play sent %u ms after it was asked (%s)", ms,
-               ms >= PLAY_PEND_MAX_MS ? "no seekDone" : "seek done");
-      marco(b);
-    }
-  }
+  if (playPendEm) enviarPlayPendente(SDL_GetTicks());
 #endif
   if (seekEnvEm && !seekEnvAviso && SDL_GetTicks() - seekEnvEm >= 3000) {
     seekEnvAviso = 1;
@@ -4274,8 +4418,7 @@ void video_bombear(void) {
     recarregarMesmaFonte(alvo, audioAoCarregar, legAoCarregar, legUrlAoCarregar);
   }
   // RECONEXAO: ver video_reconexao.h.
-  if (pronto && posSeg > 0.5) reconIniciou = fonteTocou = 1;
-  if (pronto) nv_recon_progresso(&recon, posSeg);
+  reconProgresso();
   if (!falhou && (!pronto || (!pausaPedida && bufferandoDesde)) &&
       nv_recon_expirou(&recon, SDL_GetTicks())) {
     reconErroRede = 1; reconErroPend = 1;
@@ -4505,6 +4648,8 @@ static int tocarInternoInicio(const char *url, int comDV, double inicioSeg) {
   inicioNaCargaSeg = 0.0;
   pthread_mutex_lock(&travaAmostra);
   posAmostra = 0; posAmostraEm = nv_ticks64();
+  memset(&inicioPendente, 0, sizeof inicioPendente);
+  cronNovoPonto(-1);
   pthread_mutex_unlock(&travaAmostra);
   amZerar();
   ackMidia = 0; ack_publicar();
@@ -4522,7 +4667,7 @@ static int tocarInternoInicio(const char *url, int comDV, double inicioSeg) {
   // descreve ao tv.display. Sem ela, toda sessao nasceria "none". E respeita
   // o comDV: recarregar "sem HDR" nao pode voltar a afirmar DV no bind.
   vidDV = dvPedido && comDV ? 1 : 0;
-  cronPediu = 1; cronLoad = 0; cronQuadro = 0;
+  cronPediu = 1; cronLoad = cronRegistrou = recorteInicial = 0;
   clock_gettime(CLOCK_MONOTONIC, &t0Pedido);
   // windowId "window_id_dummy" NAO e enfeite: com string vazia o load responde
   // returnValue:true, aloca mediaId e nunca busca o arquivo. Falha muda.
@@ -4743,6 +4888,8 @@ static void pararSessao(void) { pararSessaoRota(0); }
 static void pararSessaoRota(int keepHls) {
   char b[128];
   dimensoesInvalidar();
+  // Mesmo preservando o conversor, a janela do seek e do pipeline anterior.
+  seekFimValido = 0;
   if (!keepHls) hlsParar();
   atomic_store(&hlsSegura, 0); atomic_store(&hlsSeguraPedido, 0);
 #else
@@ -5447,6 +5594,11 @@ static void bombearDts(void) {
     int loaded = st.load_revision != dtsCargaRevisao;
     int selectedSub = initial ? -1 : (video_legenda(legAtual) ? video_legenda(legAtual)->stream_index : -1);
     dtsRevisao = st.revision; dtsCargaRevisao = st.load_revision;
+    if (initial || loaded) {
+      pthread_mutex_lock(&travaAmostra);
+      cronNovoPonto(-1);
+      pthread_mutex_unlock(&travaAmostra);
+    }
     if (loaded) {
       publicarHdrObservado(__atomic_load_n(&sessao, __ATOMIC_ACQUIRE), NULL);
       pronto = 0; tocando = 0; bindPendente = 0;
@@ -5597,8 +5749,7 @@ static void hlsSeguraSoltar(const char *motivo, double prontoS) {
   chamar("play", b, soLog);
   tocando = 1;
   if (bufferandoDesde) {
-    bufferandoFimPend = SDL_GetTicks() | 1u;
-    bufferandoFimPos = posNativa;
+    bufferandoAgendarFim(SDL_GetTicks());
     bufferandoUniu = 0;
     bufferandoSoltou = 1;
   }
@@ -5812,6 +5963,8 @@ void video_volume(int pct) {
 // A posicao MOSTRADA muda na hora (senao a barra nao responde ao toque); o que
 // espera o repouso e o comando ao pipeline.
 #define SEEK_REPOUSO_MS 350
+#define INICIO_RELOGIO_MS 1500
+#define INICIO_BUFFER_MAX_MS 10000
 
 void video_buscar(double segundos) {
   // Um seek mais novo (do dono ou de outra recuperacao) vence a reaplicacao
@@ -5839,13 +5992,62 @@ void video_buscar(double segundos) {
   // o seek e a retomada, o ponto onde o filme deve comecar.
   if (dvSilencio) dvEntradaSeg = segundos;
   posSeg = segundos;
+  pthread_mutex_lock(&travaAmostra);
+  cronNovoPonto(segundos);
+  inicioPendente.conferir = inicioPendente.ate && nv_ticks64() <= inicioPendente.ate &&
+      !bufferandoSeekPendente() && fabs(inicioPendente.alvo - segundos) < 0.001;
+  inicioPendente.ate = 0;  // qualquer segunda busca e uma nova intencao
   seekAlvo = segundos;
-  seekEm = SDL_GetTicks() + SEEK_REPOUSO_MS;
+  seekEm = (SDL_GetTicks() + SEEK_REPOUSO_MS) | 1u;
+  pthread_mutex_unlock(&travaAmostra);
+}
+
+// A primeira busca da retomada espera o relogio da TV quando a carga ja levou o
+// ponto. Na C9 o primeiro currentTime so vem depois do buffer inicial; buscar
+// antes joga fora esse buffer e a imagem atrasa de 4 a 9 s. Chamar com
+// travaAmostra. Uma amostra em qualquer lugar encerra a espera.
+static int inicioEsperaRelogio(Uint32 agora) {
+  if (!inicioPendente.conferir || inicioIgnorado || dtsSessao || posAmostra > 0.0 ||
+      inicioPendente.alvo <= 60.0 || (Sint32)(agora - seekEm) >= INICIO_BUFFER_MAX_MS)
+    return 0;
+  if (bufferandoDesde) { inicioPendente.cargaEm = agora; return 1; }
+  Uint32 base = inicioPendente.cargaEm && (Sint32)(inicioPendente.cargaEm - seekEm) > 0
+      ? inicioPendente.cargaEm : seekEm;
+  return (Sint32)(agora - base) < INICIO_RELOGIO_MS;
+}
+
+static void enviarSeekPendente(Uint32 agora) {
+  // Se o play esta esperando um seek, solte-o ja na confirmacao da TV.
+  // posSeg e otimista e nao pode confirmar o proprio pedido de busca.
+  pthread_mutex_lock(&travaAmostra);
+  int confirmado = inicioPendente.conferir && !seekEnvEm && !seekRetryEm &&
+      !dtsSessao && inicioConfirmado(inicioPendente.alvo, seekAlvo, posAmostra);
+  if (!seekEm || (!confirmado && ((Sint32)(agora - seekEm) < 0 || inicioEsperaRelogio(agora)))) {
+    pthread_mutex_unlock(&travaAmostra);
+    return;
+  }
+  if (inicioPendente.conferir && !confirmado && inicioPendente.alvo > 60.0 &&
+      posAmostra > 0.0 && posAmostra < 30.0)
+    inicioIgnorado = 1;
+  double alvo = seekAlvo;
+  seekEm = 0;
+  inicioPendente.conferir = 0;
+  pthread_mutex_unlock(&travaAmostra);
+  if (confirmado) marco("retomada confirmada pelo uMS antes do seek");
+  else seekAgora(alvo);
 }
 
 // Manda de fato. Chamado pelo video_bombear quando o repouso vence.
 static void seekAgora(double segundos) {
   char b[192];
+  pthread_mutex_lock(&travaAmostra);
+  memset(&inicioPendente, 0, sizeof inicioPendente);
+  cronNovoPonto(segundos);
+  cronBusca.envio = (ligado && midia[0] && !dtsSessao) ? SDL_GetTicks() | 1u : 0;
+  cronBusca.origem = posAmostra;
+  cronBusca.anterior = -1;
+  cronBusca.desistiu = 0;
+  pthread_mutex_unlock(&travaAmostra);
   if (dtsSessao) { dts_playback_seek(dtsSessao, segundos); return; }
 
   if (!ligado || !midia[0]) return;
@@ -6065,6 +6267,11 @@ void video_janela_fonte(int sx, int sy, int sw, int sh,
 
 // Reabrindo depois da volta, o pipeline novo nasce em 0: a barra fica no ponto.
 double video_pos(void)      { return fundoRet || fundoSusp ? fundoAlvo : tbqSegura >= 0 ? tbqSegura : posSeg; }
+#ifdef NV_WEBOS
+int video_webos_avancou(void) {
+  return pronto && !fundoRet && !fundoSusp && !seekEm && !seekRetryEm && cronAvanco;
+}
+#endif
 double video_pos_amostra(Uint64 *t) {
   double p;
   pthread_mutex_lock(&travaAmostra);
@@ -6290,10 +6497,10 @@ unsigned video_bufferando_ms(void) {
   // O relogio do refill fica no pump: buffering_ms some do snapshot antes de
   // o evento de fim chegar, e video_bufferando_ms so era chamado depois.
   if (dtsSessao && dtsRefillMs) return pausaPedida ? 0 : dtsRefillMs + (unsigned)(SDL_GetTicks() - dtsRefillEm);
-  Uint32 d = bufferandoDesde;
   // Esperando para reconectar nao e "fonte que morreu sem dizer": o watchdog
   // (app.c) nao pode trocar de fonte enquanto a maquina de reconexao decide.
-  if (!d || nv_recon_ativa(&recon)) return 0;
+  if (!bufferandoDesde || nv_recon_ativa(&recon)) return 0;
+  Uint32 d = bufferandoInicioEm;
   // 1 e nao 0 quando o carimbo acabou de sair: 0 e a resposta reservada para
   // "nao esta bufferizando", e devolve-lo no primeiro milissegundo diria o
   // contrario do que aconteceu.

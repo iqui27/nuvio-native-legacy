@@ -26,6 +26,7 @@ int debrid_tb_link(int usenet, int item, int file, char *dst, unsigned n) {
   return 0;
 }
 const char *i18n(const char *s) { return s; }
+#include "tpk_ling_stub.h"
 const char *ling_nome(const char *c) { return c; }
 const char *ling_do_player_tizen(const char *c) { return (c && !strcmp(c, "der")) ? "de" : c; }   // #1289, igual a linguas.c
 int ling_casa(const char *c, const char *p) { (void)c; (void)p; return 0; }

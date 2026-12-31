@@ -15,6 +15,8 @@ class ClockGuard
     static readonly Queue<Action> Queue = new Queue<Action>();
     static Video video;
     static int failures, presos, alvoPreso, lentas, buscou, buscaFalhou;
+    static int prontos, inicios, ponto, amostras;
+    static volatile string abertura;
 
     static void Check(bool ok, string what)
     {
@@ -52,7 +54,7 @@ class ClockGuard
         Check(ready(), msg);
     }
 
-    static void Setup(string tizenVersao)
+    static void Setup(string tizenVersao, string dados = null)
     {
         lock (Queue) Queue.Clear();
         Player.All.Clear();
@@ -62,16 +64,20 @@ class ClockGuard
         lentas = 0;
         buscou = 0;
         buscaFalhou = 0;
+        prontos = inicios = amostras = 0;
+        ponto = -999;
+        abertura = null;
         video = new Video(() => new Display(), a => { lock (Queue) Queue.Enqueue(a); },
-                          Path.GetTempPath(), 1920, 1080, tizenVersao);
+                          dados ?? Path.GetTempPath(), 1920, 1080, tizenVersao);
         VideoField("PrazoPararMs")?.SetValue(video, 150);
     }
 
-    static void Open()
+    static void Open(string headers = null)
     {
         var p = Marshal.StringToHGlobalAnsi("https://test/movie");
-        try { Entry("fAbrir", p, IntPtr.Zero, (uint)1); }
-        finally { Marshal.FreeHGlobal(p); }
+        var h = Marshal.StringToHGlobalAnsi(headers);
+        try { Entry("fAbrir", p, h, (uint)1); }
+        finally { Marshal.FreeHGlobal(p); Marshal.FreeHGlobal(h); }
     }
 
     static void CloseSession()
@@ -88,6 +94,48 @@ class ClockGuard
         int minha = (int)VideoField("sessao").GetValue(video);
         int ger = (int)VideoField("posGer").GetValue(video);
         VideoMethod("LerTique").Invoke(video, new object[] { fio, minha, ger });
+    }
+
+    static int Reading() => (int)((Delegate)VideoField("fPosLida").GetValue(video)).DynamicInvoke();
+
+    static void AssertStartup(string marker, int duration, int target, bool reject = false)
+    {
+        Console.WriteLine("== opening " + marker + " duration " + duration);
+        var dados = Directory.CreateTempSubdirectory("nuvio-tpk-startup-");
+        Setup("6.5", dados.FullName);
+        Player.Defer = true;
+        Open("X-Nuvio-Start: " + marker);
+        Wait(() => Player.All.Count == 1 && Player.All[0].RawState == PlayerState.Preparing);
+        var p = Player.All[0];
+        p.StreamInfo.Duration = duration;
+        if (duration == 0) p.AudioTrackInfo.Count = 0;
+        p.SeekPending = new TaskCompletionSource<bool>();
+        Check(prontos == 0 && Reading() == -1, "no ready signal or position during prepare");
+        p.Prepared.SetResult(true);
+        if (target > 0)
+        {
+            Wait(() => p.SeekCalls == 1, "one seek in Ready");
+            Check(prontos == 1 && p.SeekMs == target && !p.Precise && p.Starts == 0,
+                  "saved point calculated from real duration before Start");
+            Check(Reading() == -1 && inicios == 0 && abertura == null, "Ready is not a clock sample or Start");
+            if (reject) p.SeekPending.SetException(new InvalidOperationException("refused"));
+            else p.SeekPending.SetResult(true);
+        }
+        Wait(() => abertura != null, "startup timing received");
+        Check(abertura != null && abertura.Contains("prepare_ms=") && abertura.Contains("metadata_ms=") &&
+              abertura.Contains("open_to_start_ms=") && abertura.Contains("frame=unconfirmed"),
+              "Start is measured separately, without claiming a rendered picture");
+        Check(p.Starts == 1 && p.SeekCalls == (target > 0 ? 1 : 0), "no duplicate Start or seek");
+        Check(p.StreamInfo.AudioQueries == 1, "audio properties read once, including absent track list");
+        Check(File.Exists(Path.Combine(dados.FullName, "tpk-host.log")) == reject,
+              "only errors append to the host file during startup");
+        Check(inicios == 1 && ponto == (reject ? -1 : target), "saved point acknowledged or delegated to app");
+        Check(Reading() == -1 && amostras == 0 && p.PositionCalls == 0, "target not published as a reading");
+        InvokeLerTique();
+        Check(Reading() == 1234 && amostras == 1, "first real poll publishes the firmware time");
+        CloseSession();
+        Check(Reading() == -1, "old reading invalidated on close");
+        dados.Delete(true);
     }
 
     static void TestVersionParser()
@@ -244,6 +292,7 @@ class ClockGuard
         Volatile.Write(ref stopSeek, 1);
         Thread.Sleep(60);
         Check(p.PositionCalls >= 1, "buscando: legacy clock still polled GetPlayPosition");
+        Check(Reading() == -1, "legacy polled position discarded during seek");
 
         p.SeekPending.SetResult(true);
         Thread.Sleep(50);
@@ -268,20 +317,28 @@ class ClockGuard
         NvVid.ErroGeracao = (g, c, p) => { };
         NvVid.Evento = (t, a, b) =>
         {
+            if (t == 1) Interlocked.Increment(ref prontos);
+            if (t == 15) { ponto = a; Interlocked.Increment(ref inicios); }
             if (t == 9) { alvoPreso = a; Interlocked.Increment(ref presos); }
             if (t == 10) Interlocked.Increment(ref lentas);
             if (t == 11) Interlocked.Increment(ref buscou);
             if (t == 12) Interlocked.Increment(ref buscaFalhou);
         };
-        NvVid.LogNativo = _ => { };
+        NvVid.LogNativo = s => { if (s.Contains("open_to_start_ms=")) abertura = s; };
         NvVid.Faixa = (a, b, c) => { };
         NvVid.FaixasFim = (a, b) => { };
         NvVid.Legenda = (t, d) => { };
-        NvVid.Posicao = (m, mot, c, n) => { };
+        NvVid.Posicao = (m, mot, c, n) => Interlocked.Increment(ref amostras);
         NvVid.Suspenso = _ => { };
         NvVid.Voltou = () => { };
 
         TestVersionParser();
+        AssertStartup("pct=4000,120000", 5400000, 2160000);
+        AssertStartup("pct=400,120000", 6428448, 257137, true);
+        AssertStartup("pct=200,120000", 6000000, -1);
+        AssertStartup("pct=100,120000", 12000100, 120001);
+        AssertStartup("pct=4000,120000", 0, -1);
+        AssertStartup("31000", 0, 31000);
 
 #if NV_TPK40
         Console.WriteLine("--- Profile: NV_TPK40 (Tizen 4/5 dedicated) ---");
@@ -320,9 +377,17 @@ namespace Tizen.Multimedia
     public class Rectangle { public Rectangle(int x, int y, int w, int h) { } }
     public class Display { }
     public class MediaUriSource { public MediaUriSource(string s) { } }
-    public class Info { public int Selected { get; set; } public int GetCount() => 1; public string GetLanguageCode(int i) => "eng"; }
+    public class Info { public int Count = 1; public int Selected { get; set; } public int GetCount() => Count; public string GetLanguageCode(int i) => "eng"; }
     public class Props { public int Channels = 2, SampleRate = 48000, Fps = 24, BitRate = 4200000; public Props Size => this; public int Width = 1920, Height = 1080; }
-    public class Stream { public string GetVideoCodec() => "H264"; public string GetAudioCodec() => "AAC"; public int GetDuration() => 60000; public Props GetVideoProperties() => new Props(); public Props GetAudioProperties() => new Props(); }
+    public class Stream
+    {
+        public int Duration = 60000, AudioQueries;
+        public string GetVideoCodec() => "H264";
+        public string GetAudioCodec() => "AAC";
+        public int GetDuration() => Duration;
+        public Props GetVideoProperties() => new Props();
+        public Props GetAudioProperties() { AudioQueries++; return new Props(); }
+    }
     public class Settings { public PlayerDisplayMode Mode { get; set; } public void SetRoi(Rectangle r) { } }
     public class Event : EventArgs { public int Error, Percent, Duration; public string Reason, Text; }
     public class Player
@@ -333,7 +398,8 @@ namespace Tizen.Multimedia
         public TaskCompletionSource<bool> Prepared = new TaskCompletionSource<bool>();
         public Player() { All.Add(this); }
         public bool Disposed, FailPosition;
-        public int Starts, SeekCalls;
+        public int Starts, SeekCalls, SeekMs;
+        public bool Precise;
         int stateCalls, positionCalls;
         public int StateCalls => Volatile.Read(ref stateCalls);
         public int PositionCalls => Volatile.Read(ref positionCalls);
@@ -371,7 +437,8 @@ namespace Tizen.Multimedia
         }
         public Task SetPlayPositionAsync(int ms, bool precise)
         {
-            SeekCalls++;
+            SeekMs = ms; Precise = precise;
+            Interlocked.Increment(ref SeekCalls);
             return SeekPending?.Task ?? Task.CompletedTask;
         }
     }

@@ -63,6 +63,7 @@ void SDL_DestroyMutex(SDL_mutex *m) {
 const char *ling_audio(void) { return ""; }
 const char *ling_audio_preferido(void) { return ""; }
 int ajustes_audio_normalizar(void) { return 0; }
+int ajustes_buffer_preset(void) { return 0; }
 void marco(const char *s) { (void)s; }
 void tex_pressao_reproducao(int l) { (void)l; }
 void vel_log(int cent, const char *estado) { (void)cent; (void)estado; }

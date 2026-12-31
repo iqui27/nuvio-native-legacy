@@ -11,6 +11,9 @@
 #include "farolerro.h"
 #include "farolcod.h"
 #include "fontesonda.h"
+#include "playinicio.h"
+#include "playhistorico.h"
+#include "player_recuperacao.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -24,6 +27,7 @@ enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FE
 
 typedef uint32_t Uint32;
 typedef uint64_t Uint64;
+typedef int32_t Sint32;
 
 // Simbolos que o codigo extraido referencia. O quadro do backend e
 // controlado pelos contadores abaixo: "pronto" sem "tocando/amostra" e o
@@ -36,6 +40,13 @@ static int comVideo = 1;
 static int tentativaN = 1, tentativaM = 3;
 static int retomarPct = 12, medirAbertura;
 static unsigned clock_ms = 300, abertoEm = 100, loadEm = 200;
+static PlayInicio inicioPlay;
+static PlrRecuperacao recuperacao;
+static int saindo, erroFonte, retomadaAplicada = 1, duracaoReal = 1;
+static int durFonteForaCache, durFonteManter, pedProximaFonte, durDivDialogo;
+static int retomarDialogo, scrubbing, esperandoFonte;
+static int dvtela_visivel(void) { return 0; }
+static int fontePrincipal(void) { return 1; }
 
 // Sessao VOD do backend simulado (mesmos nomes dos estaticos de video.c).
 static int ligado = 1, pronto, tocando, falhou, terminou;
@@ -47,16 +58,26 @@ static void *dtsSessao;
 static char urlAtual[] = "https://example.invalid/media", midia[] = "m";
 static char legUrlAtual[32], legUrlAoCarregar[32], reconLegUrl[32];
 static double posAoCarregar, posNativa, posSeg, posAmostra, dvEntradaSeg, seekAlvo;
-static unsigned seekEm;
-enum { VIDEO_DTS_PREPARANDO = 1, VIDEO_DTS_CONVERTIDO, SEEK_REPOUSO_MS = 350 };
+static unsigned seekEm, seekEnvEm, seekRetryEm;
+static double audioPosDepoisSeg, cronAnterior, cronAlvo;
+static int cronPediu = 1, cronRegistrou;
+static struct { unsigned envio; } cronBusca;
+static _Atomic int cronAvanco;
+static struct { double alvo; Uint64 ate; int conferir; } inicioPendente;
+static pthread_mutex_t travaAmostra = PTHREAD_MUTEX_INITIALIZER;
+enum { VIDEO_DTS_PREPARANDO = 1, VIDEO_DTS_CONVERTIDO };
 static int cargas;                     // quantas vezes o backend abriu a fonte
 static int video_reconectando(void) { return 0; }
 // Para no limite do firmware e modela o reset da carga.
-static int tocarInterno(const char *url, int dv) {
+static const char *tbq_url_player(void) { return NULL; }
+static void cronNovoPonto(double alvo);
+static int tocarInternoInicio(const char *url, int dv, double alvo) {
   (void)dv;
   assert(url == urlAtual);
+  assert(alvo == posNativa);
   ++cargas;
   pronto = tocando = 0;
+  cronNovoPonto(alvo);
   posNativa = posSeg = posAmostra = 0;
   return 1;
 }
@@ -75,6 +96,8 @@ static void player_toast_ex(const char *t, unsigned ms, const char *ic, int tom)
 
 static int video_pronto(void) { return pronto; }
 static int video_tocando(void) { return tocando; }
+static int video_falhou(void) { return falhou; }
+static Uint64 nv_ticks64(void) { return clock_ms; }
 static double video_pos_amostra(Uint64 *t) { if (t) *t = 0; return posAmostra; }
 static unsigned SDL_GetTicks(void) { return clock_ms; }
 static void acordar(void) {}
@@ -108,9 +131,26 @@ static int nv_dts_edid(const char *j) { return j && strstr(j, "TrueHD+dts") != N
 static int nuvio_teste_printf(const char *f, ...) { (void)f; return 0; }
 #define printf(...) nuvio_teste_printf(__VA_ARGS__)
 
-#include "farol_ums.inc"   // codigo de producao extraido pelo .sh
+// Depois dos headers do host, selecionar o caminho da LG real em
+// sinalImagemPlay, inclusive na bancada macOS.
+#ifndef __EMSCRIPTEN__
+#define NV_WEBOS 1
+static int recusaFinal;
+static int video_seek_desistiu(void) { return recusaFinal; }
+#ifndef __linux__
+#define __linux__ 1
+#endif
+#endif
+#include <farol_ums.inc>   // extracao isolada do .sh, antes do snapshot em tests/
 
 #undef printf
+
+static void amostraNativa(unsigned ms) {
+  pthread_mutex_lock(&travaAmostra);
+  posNativa = posSeg = posAmostra = ms / 1000.0;
+  cronPasso(ms, posAmostra);
+  pthread_mutex_unlock(&travaAmostra);
+}
 
 static const char resp_c9[] =
   "{\"configs\":{\"tv.model.edidType\":\"TrueHD+dts\","
@@ -122,11 +162,20 @@ static const char resp_sem[] =
   "{\"configs\":{\"tv.model.edidType\":\"TrueHD+dts\"},\"returnValue\":true}";
 static const char *const respostas[] = { resp_c9, resp_ur, resp_sem };
 
-static pthread_barrier_t largada;
+// Barreira de uso unico para dois fios. macOS nao tem pthread_barrier_t.
+static pthread_mutex_t travaLargada = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t sinalLargada = PTHREAD_COND_INITIALIZER;
+static int largada;
+static void esperarLargada(void) {
+  assert(!pthread_mutex_lock(&travaLargada));
+  if (++largada == 2) assert(!pthread_cond_signal(&sinalLargada));
+  while (largada != 2) assert(!pthread_cond_wait(&sinalLargada, &travaLargada));
+  assert(!pthread_mutex_unlock(&travaLargada));
+}
 static void *fio_edid(void *a) {
   size_t i;
   (void)a;
-  pthread_barrier_wait(&largada);
+  esperarLargada();
   for (i = 0; i < 3000; i++)
     edidResposta(NULL, (LSMessage *)respostas[i % 3], NULL);
   return NULL;
@@ -139,9 +188,8 @@ static int corrida(void) {
   pthread_t t;
   volatile size_t n = 0;
   int i;
-  assert(!pthread_barrier_init(&largada, NULL, 2));
   assert(!pthread_create(&t, NULL, fio_edid, NULL));
-  pthread_barrier_wait(&largada);
+  esperarLargada();
   for (i = 0; i < 200000; i++) {
     const char *m = video_tv_modelo();
     assert(!strcmp(m, "?") || !strcmp(m, "OLED55C9PSA") ||
@@ -149,7 +197,8 @@ static int corrida(void) {
     n += strlen(m);
   }
   assert(!pthread_join(t, NULL));
-  assert(!pthread_barrier_destroy(&largada));
+  assert(!pthread_cond_destroy(&sinalLargada));
+  assert(!pthread_mutex_destroy(&travaLargada));
   return n == 0;
 }
 
@@ -293,24 +342,31 @@ int main(int argc, char **argv) {
 
   // 7C (a): a RECARGA MANUAL do VOD e uma abertura para o ciclo do anel —
   // recarregarFonteVOD (o botao, app.c) -> player_recarregar_vod ->
-  // video_recarregar -> recarregarMesmaFonte -> tocarInterno. A carga aceita
+  // video_recarregar -> recarregarMesmaFonte -> tocarInternoInicio. A carga aceita
   // grava +1 FE_ABRIR e entrega +1 FE_PRONTO na primeira amostra dela.
   farolanel_zerar();
   cargas = 0;
   clock_ms = 1000; abertoEm = clock_ms;
+  playinicio_abrir(&inicioPlay, clock_ms, 1, 1);
   farolRearmar();                            // fonte inicial aberta (load)
+  assert(inicioPlay.tentativa == 1 && inicioPlay.carga == loadEm);
   pronto = tocando = 1;
   posNativa = posSeg = posAmostra = 0.25;
   quadro_atualizar(clock_ms += 2);
   n = farolanel_ler(ev, FAROL_ANEL_N, 0);
   assert(n == 2 && ev[0].ev == FE_ABRIR && ev[1].ev == FE_PRONTO);
 
+  recuperacao = (PlrRecuperacao){ .ativa = 1, .tocou = 1 };
   recarregarFonteVOD();                      // o botao reabre a MESMA fonte
   assert(cargas == 1 && !pronto && !tocando && posAmostra == 0.0);
+  assert(!recuperacao.ativa && !recuperacao.tocou && posAoCarregar == 0.25);
+  assert(inicioPlay.tentativa == 2 && inicioPlay.carga == clock_ms && !inicioPlay.quadro);
+  assert(fonteManualDesde == clock_ms);
   quadro_atualizar(++clock_ms);              // carga nova, nenhuma amostra ainda
   n = farolanel_ler(ev, FAROL_ANEL_N, 0);
   assert(n == 3 && ev[2].ev == FE_ABRIR);    // o rearm gravou a abertura nova
   pronto = tocando = 1;
+  recarregarPausa = -1;                      // loadCompleted ja consumiu a pausa
   posNativa = posSeg = posAmostra = 0.25;    // primeira amostra da recarga
   quadro_atualizar(++clock_ms);
   n = farolanel_ler(ev, FAROL_ANEL_N, 0);
@@ -321,6 +377,7 @@ int main(int argc, char **argv) {
   recarregarFonteVOD();
   recuperando = 0;
   assert(cargas == 1 && farolanel_ler(ev, FAROL_ANEL_N, 0) == 4);
+  assert(inicioPlay.tentativa == 2);
 
   // 7C (b): o `a` do FE_PRONTO mede da ABERTURA DA FONTE CORRENTE (loadEm,
   // rearmado por farolRearmar) — uma segunda fonte 10 min depois na mesma
@@ -338,6 +395,7 @@ int main(int argc, char **argv) {
   // 7C (c): retomada — video_buscar grava o alvo na posicao MOSTRADA antes
   // do seek acontecer; sem amostra nativa da carga, NENHUM FE_PRONTO sai.
   farolRearmar();
+  retomadaAplicada = 0;
   pronto = tocando = 1;                      // o backend ja anuncia playing
   posNativa = posSeg = posAmostra = 0.0;     // pipeline ainda nao reportou
   video_buscar(120.0);                       // posSeg=120 na hora, seekEm armado
@@ -347,18 +405,76 @@ int main(int argc, char **argv) {
   n = farolanel_ler(ev, FAROL_ANEL_N, 0);
   assert(n == 7);                            // so o FE_ABRIR da abertura
   // A amostra nativa chega quando o seek pousa: ai o FE_PRONTO sai.
-  posNativa = posSeg = posAmostra = 119.8;
+  seekEm = 0;
+  amostraNativa(119800);
   quadro_atualizar(++clock_ms);
   n = farolanel_ler(ev, FAROL_ANEL_N, 0);
   assert(n == 8 && ev[7].ev == FE_PRONTO);
+  // O tempo do Farol e da primeira amostra. A medicao do play ainda
+  // depende da retomada, do avanco nativo e da verificacao da fonte.
+  assert(!inicioPlay.quadro && !inicioPlay.sinal);
+  retomadaAplicada = 1;
+#ifdef NV_WEBOS
+  quadro_atualizar(++clock_ms);
+  assert(!video_webos_avancou() && !inicioPlay.sinal);
+  // Uma nova busca invalida o avanco. Mesmo apos seekDone podem chegar
+  // duas amostras consecutivas da posicao anterior.
+  amostraNativa(120000);
+  assert(video_webos_avancou());
+  video_buscar(360.0);
+  assert(!video_webos_avancou());
+  seekEm = 0;
+  amostraNativa(120200);
+  amostraNativa(120400);
+  quadro_atualizar(++clock_ms);
+  assert(!video_webos_avancou() && !inicioPlay.sinal);
+  amostraNativa(360000);
+  assert(!video_webos_avancou());
+  amostraNativa(360200);
+  assert(video_webos_avancou());
+  // A recusa esgotada deixa o relogio andar fora do ponto pedido. Mesmo
+  // o sinal ja retido pelo verificador nao pode entrar no historico.
+  player_inicio_conferencia(1);
+  quadro_atualizar(++clock_ms);
+  assert(inicioPlay.sinal && !inicioPlay.quadro);
+  recusaFinal = 1;
+  player_inicio_conferencia(0);
+  quadro_atualizar(++clock_ms);
+  assert(!inicioPlay.sinal && !inicioPlay.sinalEm && !inicioPlay.quadro);
+  quadro_atualizar(++clock_ms);
+  assert(!inicioPlay.sinal && !inicioPlay.quadro);
+  recusaFinal = 0;
+  player_inicio_conferencia(1);
+  quadro_atualizar(++clock_ms);
+  assert(inicioPlay.sinal && !inicioPlay.quadro);
+  video_buscar(480.0);
+  player_inicio_conferencia(0);
+  quadro_atualizar(++clock_ms);
+  assert(!inicioPlay.sinal && !inicioPlay.quadro);
+  seekEm = 0;
+  amostraNativa(480000);
+  amostraNativa(480200);
+  assert(video_webos_avancou());
+#endif
+  player_inicio_conferencia(1);
+  quadro_atualizar(++clock_ms);
+  Uint32 sinal = clock_ms;
+  assert(inicioPlay.sinal == 1 && inicioPlay.sinalEm == sinal && !inicioPlay.quadro);
+  player_inicio_conferencia(0);
+  quadro_atualizar(clock_ms += 80);
+  assert(inicioPlay.quadro && inicioPlay.sinalEm == sinal);
+  assert(farolanel_ler(ev, FAROL_ANEL_N, 0) == 8);
 
   // Produtores de erro do player (blocos extraidos): a classificacao segue a
   // plataforma compilada e o cod passa pela lista fechada.
   erro_player = NV_FAROL_PLAT == FP_TIZEN_WGT ? "PLAYER_ERROR_INVALID_OPERATION"
               : "40403 server error:40403";
+  farolRearmar();
+  assert(!inicioPlay.quadro && !inicioPlay.falha);
   farolanel_zerar();
   emitir_recusa();
   emitir_erro_fonte();
+  assert(inicioPlay.falha && !playinicio_imagem(&inicioPlay, clock_ms, 1));
   n = farolanel_ler(ev, FAROL_ANEL_N, 0);
   assert(n == 2 && ev[0].ev == FE_RECUSA_SINC && ev[1].ev == FE_ERRO_FONTE);
   assert(temUltimoFarol && ultimoFarolDebrid);

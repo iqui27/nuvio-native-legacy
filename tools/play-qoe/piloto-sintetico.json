@@ -1,0 +1,6 @@
+{
+  "unidade": "primeiro_play_por_instalacao",
+  "avaliacoes": 4,
+  "controle": {"total": 20000, "diretos": 12000, "falhas": 0, "pausas": 0, "incompletos": 0, "violacoes": 0},
+  "variante": {"total": 20000, "diretos": 13800, "falhas": 0, "pausas": 0, "incompletos": 0, "violacoes": 0}
+}
