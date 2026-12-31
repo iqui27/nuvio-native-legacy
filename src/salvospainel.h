@@ -83,6 +83,10 @@ int  spainel_n_fundos(void);
 int  spainel_n_pisos(void);           // copias do fundo assentado (testes)
 int  spainel_no_piso(void);           // 1 = o ultimo quadro saiu da copia (testes)
 void spainel_piso_teste(int ligado);  // 0 = pinta as camadas a cada quadro (testes)
+int  spainel_na_folha(void);          // 1 = o painel deste quadro foi a folha pronta (testes)
+int  spainel_n_folhas(void);          // folhas prontas preparadas em quadro estavel (testes)
+int  spainel_folha_valida(void);      // 1 = a folha atual pode ser reutilizada (testes)
+void spainel_folha_teste(int ligada); // 0 = a abertura desenha o painel vivo (testes)
 // Quantas linhas da aba Salvos estao em "Continuar" (com progresso). Testes.
 int  spainel_n_continuar(void);
 

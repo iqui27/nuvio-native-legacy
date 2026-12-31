@@ -186,10 +186,12 @@ static void relatar(const char *rotulo, Quadro *qs, int n) {
   if (n <= 0) return;
   double *v = malloc(sizeof(double) * (size_t)n);
   double su = 0, sd = 0, sg = 0, sf = 0, sr = 0, sp = 0, sb = 0, so = 0;
-  int i, itens = 0, pend = 0, quentes = 0;
+  int i, itens = 0, pend = 0, quentes = 0, qd = 0, qg = 0;
   long bytes = 0, bq = 0;
   for (i = 0; i < n; i++) { su += qs[i].upd; sd += qs[i].des; sg += qs[i].gpu; sf += qs[i].fill;
-    sr += qs[i].rect; sp += qs[i].prog; sb += qs[i].bind; so += qs[i].outros; }
+    sr += qs[i].rect; sp += qs[i].prog; sb += qs[i].bind; so += qs[i].outros;
+    if (qs[i].des > qs[qd].des) qd = i;
+    if (qs[i].gpu > qs[qg].gpu) qg = i; }
   printf("%-22s upd med=%.3f", rotulo, su / n);
   for (i = 0; i < n; i++) v[i] = qs[i].upd;
   printf(" p95=%.3f max=%.3f", pct(v, n, 0.95), v[n - 1]);
@@ -198,6 +200,7 @@ static void relatar(const char *rotulo, Quadro *qs, int n) {
   for (i = 0; i < n; i++) v[i] = qs[i].gpu;
   printf(" | gpu med=%.3f p95=%.3f ms | fill=%.2fx rect=%.0f prog=%.1f bind=%.1f out=%.1f", sg / n, pct(v, n, 0.95), sf / n, sr / n, sp / n, sb / n, so / n);
   tex_estatisticas(&itens, &pend, &bytes, &quentes, &bq);
+  printf(" | pico des q%d=%.1f rect=%.0f fill=%.2f gpu q%d=%.1f", qd, qs[qd].des, qs[qd].rect, qs[qd].fill, qg, qs[qg].gpu);
   printf(" | tex %d %.1fMB quentes=%d %.1fMB\n", itens, bytes / 1048576.0, quentes, bq / 1048576.0);
   free(v);
 }
@@ -243,6 +246,7 @@ int main(int argc, char **argv) {
 #ifdef SP_CONTADOR
   // O mesmo FBO que main.c cria (o do fundo parado).
   gfx_snap_iniciar((int)NV_TELA_W, (int)NV_TELA_H);
+  for (i = 0; i < 80; i++) gfx_aquecer();   // como app.c: o programa da folha monta fora do quadro medido
 #endif
   assert(txt_iniciar("deploy/app", 1));
   tex_iniciar(192);
@@ -266,20 +270,41 @@ int main(int argc, char **argv) {
   spainel_abrir();
   for (i = 0; i < 18; i++) quadro(w, &qs[i]);
   relatar("painel abrindo", qs, 18);
-  for (i = 0; i < 72; i++) {
-    if (i == 71 && getenv("PERF_BMP")) setenv("PERF_BMP_AGORA", getenv("PERF_BMP"), 1);
-    quadro(w, NULL);
-  }
+  { int folhasAntes = spainel_n_folhas(), mediuPreparo = 0;
+    for (i = 0; i < 72; i++) {
+      Quadro qp;
+      if (i == 71 && getenv("PERF_BMP")) setenv("PERF_BMP_AGORA", getenv("PERF_BMP"), 1);
+      quadro(w, &qp);
+      if (!mediuPreparo && spainel_n_folhas() != folhasAntes) { relatar("preparo da folha", &qp, 1); mediuPreparo = 1; }
+    }
+    { Uint32 ate = SDL_GetTicks() + 45000; int extra = 0;
+      while (!spainel_folha_valida() && SDL_GetTicks() < ate) {
+        Quadro qp;
+        quadro(w, &qp); extra++;
+        if (!mediuPreparo && spainel_n_folhas() != folhasAntes) { relatar("preparo da folha", &qp, 1); mediuPreparo = 1; }
+      }
+      printf("preparo estavel: folha valida=%d folhas=%d em %d quadro(s) extra(s)\n", spainel_folha_valida(), spainel_n_folhas(), extra); } }
 #ifdef SP_CONTADOR
   { int r0 = spainel_n_reconstrucoes();
 #endif
   for (i = 0; i < n; i++) quadro(w, &qs[i]);
   relatar("painel parado", qs, n);
+  printf("depois do painel parado: folhas=%d valida=%d\n", spainel_n_folhas(), spainel_folha_valida());
 #ifdef SP_CONTADOR
   printf("reconstrucoes com o painel parado: %d em %d quadros\n",
          spainel_n_reconstrucoes() - r0, n);
   r0 = spainel_n_reconstrucoes();
 #endif
+  // Fecha sem navegar e reabre: a folha estavel da primeira estada tem de
+  // carregar esta abertura, sem preparar outra no meio dela.
+  spainel_fechar();
+  for (i = 0; i < 18; i++) quadro(w, NULL);
+  { int folhas0 = spainel_n_folhas(), naFolha = 0;
+    spainel_abrir();
+    for (i = 0; i < 18; i++) { quadro(w, &qs[i]); naFolha += spainel_na_folha() != 0; }
+    relatar("painel reabrindo", qs, 18);
+    printf("reabertura: folha em %d/18 quadros, %d preparo(s) novo(s)\n",
+           naFolha, spainel_n_folhas() - folhas0); }
   for (i = 0; i < n; i++) {
     if (i % 6 == 0) tecla(i < n / 2 ? SDLK_DOWN : SDLK_UP);
     quadro(w, &qs[i]);
@@ -302,6 +327,20 @@ int main(int argc, char **argv) {
     for (k = 0; k < rep; k++) { spainel_fechar(); spainel_abrir(); }
     b = SDL_GetPerformanceCounter();
     printf("reconstruir (abrir): %.3f ms cada\n", ms(a, b) / rep); }
+
+  // VIDRO (decisao do dono: a folha so existe no Solido): zero preparos e
+  // zero uso, mesmo com o painel parado tempo de sobra.
+  ajustes_definir_vidro(1);
+  { int folhas0 = spainel_n_folhas(), naFolha = 0;
+    for (i = 0; i < 150; i++) quadro(w, NULL);
+    spainel_fechar();
+    for (i = 0; i < 18; i++) quadro(w, NULL);
+    spainel_abrir();
+    for (i = 0; i < 18; i++) { quadro(w, NULL); naFolha += spainel_na_folha() != 0; }
+    spainel_fechar();
+    printf("vidro: preparos=%d uso=%d (esperado 0 e 0)\n", spainel_n_folhas() - folhas0, naFolha);
+    if (spainel_n_folhas() != folhas0 || naFolha) { printf("FALHA: a folha existe com Vidro ligado\n"); return 1; }
+  }
 
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(w);

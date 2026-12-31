@@ -100,6 +100,10 @@ typedef struct {
 } Aviso;
 
 static Aviso itens[AV_MAX];
+// REVISAO DO CONTEUDO DA LISTA: sobe em qualquer mutacao de itens/visto.
+// A folha da Dock usa na chave — um aviso trocado com a mesma contagem nao
+// pode sair com titulo/texto antigos.
+static unsigned avRev;
 static int   n;
 static pthread_mutex_t trava = PTHREAD_MUTEX_INITIALIZER;
 
@@ -254,11 +258,18 @@ static int por(const char *id, int tipo, const char *titulo, const char *texto, 
   if (tipo == AV_UPDATE && !ajustes_update_notifications()) return 0;
   if (avisodisp_tem(id)) return 0;
   for (i = 0; i < n; i++) if (!strcmp(itens[i].id, id)) {
-    snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s", titulo);
-    snprintf(itens[i].texto, sizeof itens[i].texto, "%s", texto);
+    // colherLocais repoe os mesmos avisos a cada 2 s: reescrever texto igual
+    // nao e mudanca — sem isto a revisao subia em ciclo e a folha da Dock
+    // repreparava a cada 2 s com a Dock parada.
+    if (strcmp(itens[i].titulo, titulo) || strcmp(itens[i].texto, texto)) {
+      avRev++;
+      snprintf(itens[i].titulo, sizeof itens[i].titulo, "%s", titulo);
+      snprintf(itens[i].texto, sizeof itens[i].texto, "%s", texto);
+    }
     return 0;
   }
   if (n >= AV_MAX) { memmove(&itens[0], &itens[1], sizeof itens[0] * (AV_MAX - 1)); n = AV_MAX - 1; }
+  avRev++;
   memset(&itens[n], 0, sizeof itens[n]);
   snprintf(itens[n].id, sizeof itens[n].id, "%s", id);
   itens[n].tipo = tipo;
@@ -309,6 +320,31 @@ void avisos_modo_seguro(const char *id, const char *titulo, const char *texto) {
   toast(novo);
 }
 
+unsigned avisos_revisao(void) { return avRev; }
+
+// ASSINATURA DO CONTEUDO da lista (FNV-1a de id/titulo/texto/visto por item):
+// a chave da folha da Dock compara isto — cobre ate a mudanca que nao passa
+// por contador nenhum, e custa so quando a folha decide servir.
+unsigned long long avisos_lista_assinatura(void) {
+  unsigned long long h = 1469598103934665603ULL;
+  int i;
+  // A colheita reescreve itens[] em fio proprio: sem a trava a assinatura
+  // lia um item partido no meio da troca.
+  pthread_mutex_lock(&trava);
+  for (i = 0; i < n; i++) {
+    const char *campos[3] = { itens[i].id, itens[i].titulo, itens[i].texto };
+    int j;
+    for (j = 0; j < 3; j++) {
+      const unsigned char *p = (const unsigned char *)campos[j];
+      while (*p) { h ^= *p++; h *= 1099511628211ULL; }
+      h ^= 0xff; h *= 1099511628211ULL;
+    }
+    h ^= (unsigned)itens[i].visto + 31u * (unsigned)itens[i].tipo; h *= 1099511628211ULL;
+  }
+  h ^= (unsigned)n; h *= 1099511628211ULL;
+  pthread_mutex_unlock(&trava);
+  return h;
+}
 int avisos_n_novos(void) {
   int i, k = 0;
   for (i = 0; i < n; i++) if (!itens[i].visto) k++;
@@ -965,7 +1001,7 @@ static void cartaoFechar(void) {
 #endif
   pthread_mutex_lock(&trava);
   marcarVisto(cartaoId);
-  { int i; for (i = 0; i < n; i++) if (!strcmp(itens[i].id, cartaoId)) itens[i].visto = 1; }
+  { int i; for (i = 0; i < n; i++) if (!strcmp(itens[i].id, cartaoId) && !itens[i].visto) { itens[i].visto = 1; avRev++; } }
   pthread_mutex_unlock(&trava);
   vistosSujos = 1;
 }
@@ -2041,7 +2077,9 @@ void avisos_marcar_visto(const char *id) {
   int i;
   if (!id || !id[0]) return;
   pthread_mutex_lock(&trava);
-  for (i = 0; i < n; i++) if (!strcmp(itens[i].id, id)) itens[i].visto = 1;
+  // Fechar a aba com tudo lido nao e mudanca: a revisao so sobe quando
+  // algum item passa de nao lido a lido de verdade.
+  for (i = 0; i < n; i++) if (!strcmp(itens[i].id, id) && !itens[i].visto) { itens[i].visto = 1; avRev++; }
   marcarVisto(id);
   pthread_mutex_unlock(&trava);
 }
@@ -2050,7 +2088,7 @@ void avisos_marcar_visto(const char *id) {
 void avisos_marcar_lidos(void) {
   int i;
   pthread_mutex_lock(&trava);
-  for (i = 0; i < n; i++) { itens[i].visto = 1; marcarVisto(itens[i].id); }
+  for (i = 0; i < n; i++) if (!itens[i].visto) { itens[i].visto = 1; marcarVisto(itens[i].id); avRev++; }
   pthread_mutex_unlock(&trava);
 }
 

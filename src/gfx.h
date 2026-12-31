@@ -617,6 +617,12 @@ void gfx_mini_terminar(void);
 int  gfx_mini_ativo(void);
 void gfx_mini_desenhar(const GfxMini *m, GfxRect r, float raioPx, float a);
 void gfx_mini_liberar(GfxMini *m);
+// A FOLHA PRONTA: um painel pintado uma vez no lugar final e copiado da tela, para a
+// abertura dele levar so a imagem. `m` guarda duas lado a lado: 0 = o painel vazio, 1 = com o
+// conteudo. desenhar mostra, pela janela `forma` de cantos `raioPx`, o que esta em `lugar`,
+// com `cheia` de 0 a 1 entre as duas, numa passada so. 0 = nao deu: desenhe direto.
+int  gfx_folha_copiar(GfxMini *m, GfxRect lugar, int qual);
+int  gfx_folha_desenhar(const GfxMini *m, GfxRect forma, GfxRect lugar, float raioPx, float cheia, float a);
 // Dentro da miniatura: a base de `r` some ate `alfa` (o .gv.fade do mockup).
 void gfx_mini_esvanecer(GfxRect r, float alfa);   // drawable real, para restaurar viewport
 // GROUP OPACITY (subtitles, owner 14/11/2026): CSS `opacity` on a group.
@@ -1194,6 +1200,7 @@ typedef struct { GfxMini m; GfxPano p; int tem; unsigned ctx; } GfxPanoCache;
 int   gfx_sense_pano(GfxRect r, float raioPx, const GfxPano *p, float a);
 void  gfx_sense_pano_assado(GfxPanoCache *c, GfxRect r, float raioPx, const GfxPano *p, float a);
 float gfx_sense_relogio(void);
+void  gfx_sense_relogio_segurar(unsigned ms);   // o relogio fica parado por estes ms
 // A LUZ DA ILHA (senseluz.h, prancha MTIq8): um fio na base cujo desenho sai das
 // medidas do estado. `a` base, altura, abertura, brilho; `b` centro, alcance,
 // quebra, halo; `c` cor e mistura; `d` lugar e forca do brilho que percorre o fio,

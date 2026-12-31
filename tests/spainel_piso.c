@@ -7,6 +7,7 @@
 //
 //   bash tests/spainel_piso.sh
 #include "ajustes.h"
+#include "agenda.h"
 #include "catalogo.h"
 #include "dados.h"
 #include "gfx.h"
@@ -59,6 +60,11 @@ static void quadro(void) {
 static void rodarMs(Uint32 ms) {
   Uint32 ate = SDL_GetTicks() + ms;
   while (SDL_GetTicks() < ate) { quadro(); SDL_Delay(4); }
+}
+static int esperarFolha(void) {
+  Uint32 ate = SDL_GetTicks() + 20000;
+  while (!spainel_folha_valida() && SDL_GetTicks() < ate) { quadro(); SDL_Delay(4); }
+  return spainel_folha_valida();
 }
 static unsigned char com[1920 * 1080 * 4], sem[1920 * 1080 * 4], vaz[1920 * 1080 * 4];
 static int falhas;
@@ -124,6 +130,53 @@ static void comparar(const char *rotulo) {
     }
   }
 }
+// A FOLHA PRONTA da abertura: a imagem que viaja tem de ser a do painel vivo. No meio do
+// fade o grupo inteiro cede junto, e nao camada por camada, entao so a chegada e cobrada.
+static void comparar_folha(const char *rotulo, int ilha) {
+  int q, k, usadas = 0, ultimo = -1, simbolo = -1, copias = spainel_n_folhas();
+  if (ilha) spainel_abrir_de(1717, 36, 155, 56); else spainel_abrir();
+  for (q = 0; q < 30; q++) {
+    int m = 0, onde = 0; long n = 0;
+    double fFolha, fVivo, gFolha, gVivo, mFolha, mVivo;
+    int rFolha, rVivo, pFolha, pVivo, bFolha, bVivo;
+    quadro();
+    if (!spainel_na_folha()) { if (usadas) break; continue; }
+    usadas++;
+    desenhar(); glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, com);
+    fFolha = gfx_fill; gFolha = gfx_fill_gpu; mFolha = gfx_fill_gpu_mist;
+    rFolha = gfx_n_rect; pFolha = gfx_n_prog; bFolha = gfx_n_bind;
+    spainel_folha_teste(0);
+    desenhar(); glReadPixels(0, 0, 1920, 1080, GL_RGBA, GL_UNSIGNED_BYTE, sem);
+    fVivo = gfx_fill; gVivo = gfx_fill_gpu; mVivo = gfx_fill_gpu_mist;
+    rVivo = gfx_n_rect; pVivo = gfx_n_prog; bVivo = gfx_n_bind;
+    spainel_folha_teste(1);
+    for (k = 0; k < 1920 * 1080 * 4; k++) if (k % 4 != 3) { int d = abs(com[k] - sem[k]); if (d > m) { m = d; onde = k / 4; } n += d > 12; }
+    printf("  %s folha quadro %d: maior=%d em x=%d y=%d (%d,%d,%d x %d,%d,%d) acima de 12: %ld | fill %.2f->%.2f gpu %.2f->%.2f mist %.2f->%.2f rects %d->%d prog %d->%d bind %d->%d\n",
+           rotulo, usadas, m, onde % 1920, 1079 - onde / 1920,
+           com[onde * 4], com[onde * 4 + 1], com[onde * 4 + 2], sem[onde * 4], sem[onde * 4 + 1], sem[onde * 4 + 2], n,
+           fVivo, fFolha, gVivo, gFolha, mVivo, mFolha, rVivo, rFolha, pVivo, pFolha, bVivo, bFolha);
+    ultimo = (int)n;
+    // O simbolo do Sense na faixa (Salvos: 21 x 21 em 1625,89) e desenhado por cima da
+    // folha. Sumido ou quadrado ele caberia na tolerancia da tela inteira: conta a parte.
+    { int x, y; simbolo = 0;
+      for (y = 87; y < 113; y++) for (x = 1623; x < 1649; x++) for (k = 0; k < 3; k++) {
+        const int o = ((1079 - y) * 1920 + x) * 4 + k; simbolo += abs(com[o] - sem[o]) > 40; } }
+    if (getenv("PISO_PPM") && *getenv("PISO_PPM") && ilha && (usadas == 3 || usadas == 5)) {
+      char nome[600]; FILE *f; int x, y, l;
+      for (l = 0; l < 2; l++) {
+        snprintf(nome, sizeof nome, "%s-folha-%s-%d-%s.ppm", getenv("PISO_PPM"), rotulo, usadas, l ? "vivo" : "folha");
+        if (!(f = fopen(nome, "wb"))) continue;
+        fprintf(f, "P6 1920 1080 255\n");
+        for (y = 1079; y >= 0; y--) for (x = 0; x < 1920; x++) fwrite((l ? sem : com) + (y * 1920 + x) * 4, 1, 3, f);
+        fclose(f);
+      }
+    }
+  }
+  if (!usadas || spainel_n_folhas() != copias) { printf("FALHA %s: a folha entrou em %d quadros, %d copias novas\n", rotulo, usadas, spainel_n_folhas() - copias); falhas++; }
+  if (simbolo) { printf("FALHA %s: na chegada o simbolo do Sense difere do vivo (%d canais)\n", rotulo, simbolo); falhas++; }
+  // Tolerado: a borda de letras e selos (menos de um milesimo da tela) acima de 12 niveis.
+  if (ultimo > 1920 * 1080 * 3 / 1000) { printf("FALHA %s: na chegada a folha difere do painel vivo (%d canais)\n", rotulo, ultimo); falhas++; }
+}
 static void povoar(void) {
   int f, i;
   memset(itens, 0, sizeof itens);
@@ -155,7 +208,7 @@ int main(void) {
   static const int ABAS_ID[] = { 0, 4, 1, 5, 3, 2 };   // SP_ABA_* de salvospainel.c
   const char *dir = getenv("NUVIO_DADOS");
   SDL_GLContext gl;
-  int v, k, n;
+  int v, k, n, copV2 = -1;
   if (!dir || !dir[0]) { printf("NUVIO_DADOS ausente; recusando\n"); return 2; }
   dados_iniciar(dir);
   if (strcmp(dados_dir(), dir)) { printf("dados_dir() != NUVIO_DADOS; recusando\n"); return 2; }
@@ -184,6 +237,7 @@ int main(void) {
   gfx_icones_dir("deploy/app/art");
   assert(home_iniciar("deploy/app/art"));
   salvos_iniciar();
+  for (k = 0; k < 80; k++) gfx_aquecer();   // o programa da folha pronta monta com a tela parada
   povoar();
 
   if (!ajustes_animacoes_reduzidas()) { printf("FALHA: o teste precisa das animacoes reduzidas\n"); return 2; }
@@ -191,8 +245,28 @@ int main(void) {
   for (v = 2; v >= 0; v--) {   // 2 = Vidro sem desfoque, o dos aparelhos fracos
     ajustes_definir_vidro(v != 0);
     gfx_definir_efeitos_leves(v == 2);
-    spainel_abrir();
+    if (v == 0) {   // Solido: a folha existe e serve — exigida. A 2a abertura ja tem a arte da 1a.
+      spainel_abrir(); rodarMs(2500);
+      if (!esperarFolha()) { printf("FALHA solido: a folha estavel nao ficou pronta\n"); falhas++; }
+      spainel_fechar(); rodarMs(800);
+      comparar_folha("solido", 0);
+      rodarMs(1500); spainel_fechar(); rodarMs(800);
+      comparar_folha("solido-ilha", 1);
+    } else if (v == 1) {   // Vidro (decisao do dono: folha so no Solido): zero preparos e zero uso.
+      int cop0 = spainel_n_folhas(), uso = 0, qq;
+      spainel_abrir(); rodarMs(2500);
+      spainel_fechar(); rodarMs(800);
+      spainel_abrir();
+      for (qq = 0; qq < 30; qq++) { quadro(); if (spainel_na_folha()) uso = 1; }
+      if (spainel_n_folhas() != cop0) { printf("FALHA vidro: a folha foi preparada com Vidro ligado\n"); falhas++; }
+      if (uso) { printf("FALHA vidro: a folha serviu com Vidro ligado\n"); falhas++; }
+      rodarMs(1500); spainel_fechar(); rodarMs(800);
+      spainel_abrir_de(1717, 36, 155, 56);
+      for (qq = 0; qq < 30; qq++) { quadro(); if (spainel_na_folha()) uso = 1; }
+      if (uso) { printf("FALHA vidro-ilha: a folha serviu com Vidro ligado\n"); falhas++; }
+    } else { copV2 = spainel_n_folhas(); spainel_abrir(); }
     rodarMs(5500);      // entrada + as tres repinturas da Home
+    if (v == 2 && spainel_n_folhas() != copV2) { printf("FALHA vidroleve: a folha foi preparada com Vidro ligado\n"); falhas++; }
     for (k = 0; k < (int)(sizeof ABAS_ID / sizeof *ABAS_ID); k++) {
       char rot[64];
       spainel_ir_aba(ABAS_ID[k]);
@@ -209,6 +283,23 @@ int main(void) {
     spainel_fechar();
     rodarMs(1500);
   }
+  // Virada de dia na Agenda: a folha gravada "ontem" NAO pode servir "hoje" —
+  // o painel vivo vira "Hoje" onde a folha ainda diz "Amanha". A assinatura
+  // usa agenda_hoje() (dia civil do aparelho), entao hojeForcado cobre o caso
+  // sem esperar meia-noite: trocou o dia, a reabertura tem de preparar copia
+  // nova em vez de servir a gravada.
+  agenda_definir_hoje("2026-09-16");
+  spainel_abrir(); spainel_ir_aba(4);   // SP_ABA_AGENDA
+  rodarMs(2500);
+  if (!esperarFolha()) { printf("FALHA: a folha da agenda nao ficou pronta\n"); falhas++; }
+  spainel_fechar(); rodarMs(800);
+  n = spainel_n_folhas();
+  agenda_definir_hoje("2026-09-17");
+  spainel_abrir(); rodarMs(2500);
+  if (spainel_n_folhas() == n) { printf("FALHA: virou o dia e a folha da agenda serviu velha\n"); falhas++; }
+  spainel_fechar(); rodarMs(800);
+  agenda_definir_hoje(NULL);
+
   printf(falhas ? "piso do painel: %d FALHA(S)\n" : "piso do painel: ok\n", falhas);
   SDL_GL_DeleteContext(gl);
   return falhas ? 1 : 0;
