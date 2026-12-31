@@ -1299,6 +1299,25 @@ test("Companion multi-TV: pareamento adicional nao se autodescarta e ativa a nov
     "adicionar outra TV nao revoga a anterior");
 });
 
+test("Companion multi-TV: a TV atual continua na tela enquanto o codigo novo e confirmado", async () => {
+  const a = { tvId: "sala", celId: "um", celSegredo: "segredo-sala", nomeTv: "Sala", nomeCel: "Pixel" };
+  const ctx = contextoComStorage(new Map([["nuvio_companion_v1", JSON.stringify(a)]]), new Map());
+  const e = (s) => vm.runInContext(s, ctx);
+  e("retomarTv = () => {}; conectarWs = () => {}; agendarPollPendente = () => {}");
+  let responder;
+  ctx.postApi = () => new Promise((ok) => { responder = ok; });
+  e('st.codigoForm = "123 456"');
+  const pedido = e("resgatarCodigo(true)");
+  assert.equal(e("st.pareando"), true);
+  assert.equal(e("st.cred && st.cred.tvId"), "sala", "a TV atual segue ativa durante o pedido");
+  assert.equal(e("st.codigoForm"), "123 456", "o codigo digitado nao e apagado");
+  responder({ ok: false, status: 404, dados: {} });
+  await pedido;
+  assert.equal(e("st.cred.tvId"), "sala");
+  assert.equal(e("st.pareando"), false);
+  assert.notEqual(e("st.erroParear"), "");
+});
+
 test("Companion multi-TV: parear de novo uma TV removida reativa o vinculo", async () => {
   const a = { tvId: "sala", celId: "um", celSegredo: "segredo-antigo", nomeTv: "Sala", nomeCel: "Pixel" };
   const novo = { tvId: "sala", celId: "dois", celSegredo: "segredo-novo", nomeTv: "Sala", nomeCel: "Pixel", perfilDono: 1, expira: 1234 };

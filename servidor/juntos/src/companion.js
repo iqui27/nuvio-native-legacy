@@ -2099,15 +2099,6 @@ async function resgatarCodigo(trocar = false) {
     render();
     return;
   }
-  const anterior = st.cred;
-  if (trocar && anterior) {
-    tvAnterior = anterior;
-    limparTransporte();
-    st.cred = null;
-    st.tab = "controle";
-  }
-  // limparTransporte invalida as respostas da TV anterior. O pedido novo so
-  // comeca depois disso, senao ele proprio seria descartado ao chegar.
   const pedido = ++pedidoPar;
   st.pareando = true;
   st.erroParear = "";
@@ -2122,16 +2113,22 @@ async function resgatarCodigo(trocar = false) {
     if (!res.ok || !res.dados || !res.dados.tvId || !res.dados.celId || !res.dados.celSegredo) {
       st.erroParear = erroApi(res, T.erroServidor);
       st.pareando = false;
-      if (restaurarTvAnterior()) retomarTv();
       render();
       return;
+    }
+    // A TV atual so e desmontada depois do aceite do codigo: ate aqui a tela de
+    // troca continua visivel, com o caminho de volta. limparTransporte tambem
+    // avanca pedidoPar, por isso vem depois da conferencia acima.
+    if (trocar && st.cred) {
+      tvAnterior = st.cred;
+      limparTransporte();
+      st.tab = "controle";
     }
     if (!aplicarVinculoResgatado(res.dados, nomeCel)) return;
   } catch {
     if (pedido !== pedidoPar) return;
     st.erroParear = T.erroServidor;
     st.pareando = false;
-    if (restaurarTvAnterior()) retomarTv();
     render();
   }
 }
