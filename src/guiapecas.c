@@ -200,7 +200,7 @@ void gpc_alertas(float x, float y, float a) {
 static void salvo(const char *rel, const char *nome, const char *meta, float f, float x, float y, float a) {
   gpc_img(rel, (GfxRect){ x + 30, y, 36, 54 }, 8, a);
   tx(TXT_VOD_14M, nome, 1, x + 76, y + 15, 0, 380, FG, a);
-  tx(TXT_VOD_13M, meta, 1, x + 76, y + 33, 0, 380, FG66, a);
+  tx(TXT_PAPEL_MIN, meta, 1, x + 76, y + 33, 0, 380, FG66, a);
   if (f >= 0.0f) barra(x + 76, y + 43, 384, 4, f, FG, a);
 }
 void gpc_salvos(float x, float y, float a) {
@@ -218,7 +218,7 @@ void gpc_salvos(float x, float y, float a) {
     cx += chip(C[i].ic, C[i].t, cx, y + 72, 36, TXT_VOD_14M, 0, a) + 8;
   }
   snprintf(b, sizeof b, i18n("Continuar · %d"), 2);
-  tx(TXT_VOD_13M, b, 1, x + 21, y + 130, 0, 300, FG66, a);
+  tx(TXT_PAPEL_MIN, b, 1, x + 21, y + 130, 0, 300, FG66, a);
   snprintf(m, sizeof m, i18n("%d min restantes"), 22);
   linhaT(b, sizeof b, 2, 4, m);
   salvo("guia20/severance-poster.jpg", "Severance", b, 0.705f, x, y + 147, a);
@@ -226,7 +226,7 @@ void gpc_salvos(float x, float y, float a) {
   linhaT(b, sizeof b, 2, 3, m);
   salvo("guia20/andor-poster.jpg", "Andor", b, 0.42f, x, y + 219, a);
   snprintf(b, sizeof b, i18n("Salvos · %d"), 18);
-  tx(TXT_VOD_13M, b, 1, x + 21, y + 302, 0, 300, FG66, a);
+  tx(TXT_PAPEL_MIN, b, 1, x + 21, y + 302, 0, 300, FG66, a);
   snprintf(b, sizeof b, "%s · 2016 · 116 min", i18n("Filme"));
   salvo("guia20/arrival-poster.jpg", "Arrival", b, -1, x, y + 319, a);
   {

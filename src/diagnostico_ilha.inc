@@ -652,7 +652,7 @@ static void dgVazaoResultado(Uint32 agora) {
       float ly = y + H - H * p20 / mx, dx;
       TxtLinha l;
       snprintf(a, sizeof a, i18n("pior trecho %s Mbps"), c);
-      l = txt_linha(TXT_AJ_MINI12, a, 245, 200, 76, 255);
+      l = txt_linha(TXT_PAPEL_MIN, a, 245, 200, 76, 255);
       for (dx = 0; dx < w; dx += 11) gfx_cor((GfxRect){ x + dx, ly, 5, 1 }, 0, 0.961f, 0.784f, 0.298f, 0.7f);
       txt_desenhar(l, x + w - l.w, ly - 8 - l.h);
     }
