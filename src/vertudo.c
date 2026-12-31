@@ -3611,7 +3611,7 @@ static void themeBackground(float a) {
     if(collection->editorial) {
       GLuint art=tex_obter_hero(collection->detailHero);
       /* The content starts at 332; the separate detail illustration ends at 320. */
-      float telaW = vtTelefone() ? NV_TELA_W : 1920.0f;
+      float telaW = NV_TELA_W;
       GfxRect header={0,0,telaW,320};
       if(collection->editorial==2&&tex_aspecto(collection->detailHero)>0) {
         float aspect=tex_aspecto(collection->detailHero);
@@ -6340,8 +6340,8 @@ void vertudo_desenhar(Uint32 agora) {
   }
   if (!n) botaoMaisVistos(a, x0, VT_TOPO + 32.0f, 0);
   if(!n&&desc_vertudo_carregando())for(int i=0;i<VT_COLS;i++) {
-    float w=vtTelefone()&&!timeline?VT_CARD_W:248.0f;
-    float h=vtTelefone()&&!timeline?VT_CARD_H:372.0f;
+    float w=vtTelefone()&&!timeline?VT_CARD_W:VT_CARD_BASE_W;
+    float h=vtTelefone()&&!timeline?VT_CARD_H:VT_CARD_BASE_W*1.5f;
     gfx_cor((GfxRect){x0+i*(w+VT_GAP_X),VT_TOPO,w,h},.06f,.12f,.13f,.15f,a);
   }
   // O que passa da base apaga no fundo, nao e cortado seco na borda da tela.

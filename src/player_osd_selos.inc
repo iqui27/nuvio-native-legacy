@@ -73,7 +73,7 @@ static void osdnSelos(Uint32 agora, float a) {
   int abaixo = ajustes_plr_formato_pos() == PLR_POS_ABAIXO;
   int estat = estatvivo_aberto() || estatvivo_fixado();
   float x = NV_ILHA_MARGEM_D, fim = NV_VTELA_W - NV_ILHA_MARGEM_D;
-  float y = abaixo ? PLR_BARRA_Y - 20.0f - FORMATO_PIL_H : REL_YC - FORMATO_PIL_H * 0.5f;
+  float y = abaixo ? PLR_BARRA_Y - 20.0f - FORMATO_PIL_H : REL_TOPO / gfx_escala_txt() + (REL_H - FORMATO_PIL_H) * 0.5f;
   GfxRect ilha;
   if (abaixo) fim = NV_VTELA_W * 0.5f - NV_SP_ITEMS;
   if (plrilha_rect(&ilha) && ilha.y < y + FORMATO_PIL_H && ilha.y + ilha.h > y)

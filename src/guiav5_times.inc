@@ -4,9 +4,14 @@ static GfxRect gd_capsula(void);
 static void gd_relogio(float dir, float a);
 #define GT_TIMES 8
 static int gt_pagina(void) { return !strcmp(screen, "esportes-favoritos") ? 1 : !strcmp(screen, "esportes-times") ? 2 : 0; }
+/* A vitrine guarda o tamanho real; GT_OX/GT_OY levam o que esta no meio dela. */
+#define GT_Q {ANC(96.0f), 150.0f + GS_DY, ANC(1040.0f), ANC(585.0f)}
+#define GT_OX (ANC(96.0f) - 96.0f + (ANC(1040.0f) - 1040.0f) * 0.5f)
+#define GT_OY (GS_DY + (ANC(585.0f) - 585.0f) * 0.5f)
 static void gt_textos(const char *t, const char *d) {
-  gd_tx(GD_PAPEL(40, 700), t, NV_C_TEXT_PRIMARY, 96.0f, 773.0f, 1040.0f);
-  txt_bloco(GD_PAPEL(24, 400), d, GFX_TOK_BYTES(NV_C_GLASS_FG_88), 96.0f, 829.0f, 1040.0f, 34.0f, 0.88f, 2);
+  float x = ANC(96.0f), y = 188.0f + GS_DY + ANC(585.0f), w = ANC(1040.0f);
+  gd_tx(GD_PAPEL(40, 700), t, NV_C_TEXT_PRIMARY, x, y, w);
+  txt_bloco(GD_PAPEL(24, 400), d, GFX_TOK_BYTES(NV_C_GLASS_FG_88), x, y + 56.0f, w, 34.0f, 0.88f, 2);
 }
 static void gt_centro(TxtEstilo e, const char *t, float cx, float y, float w) {
   gd_tx(e, t, NV_C_TEXT_PRIMARY, cx - fminf(gd_larg(e, t), w) * 0.5f, y, w);
@@ -28,7 +33,7 @@ static void gt_seguidos(char *out, size_t n) {
   }
 }
 static void gt_vitrine_jogo(const EspEvento *e, int spoiler) {
-  const GfxRect q = {96.0f, 150.0f, 1040.0f, 585.0f};
+  const GfxRect q = GT_Q;
   char t[300], d[400], min[16], did[128], dn[160];
   int sport = gs_sport_id(e->modalidade);
   if (sport < 0) sport = 0;
@@ -36,17 +41,17 @@ static void gt_vitrine_jogo(const EspEvento *e, int spoiler) {
   gs_preview_desenhar(q, e, sport, 1.0f, 28.0f, 0, 0, 0);
   gs_cor(q, 28.0f, NV_C_HOME21_C_080B1266, 1.0f);
   for (int p = 0; p < e->nParticipantes && p < 2 && e->nParticipantes == 2; p++) {
-    float cx = p ? 791.0f : 441.0f;
-    gs_team(&e->participantes[p], sport, cx - 85.0f, 325.0f, 170.0f);
-    gt_centro(GD_PAPEL(29, 700), gj_curto(&e->participantes[p]), cx, 519.0f, 320.0f);
+    float cx = (p ? 791.0f : 441.0f) + GT_OX;
+    gs_team(&e->participantes[p], sport, cx - 85.0f, 325.0f + GT_OY, 170.0f);
+    gt_centro(GD_PAPEL(29, 700), gj_curto(&e->participantes[p]), cx, 519.0f + GT_OY, 320.0f);
   }
   gs_mc_minuto(e->detalhe, min, sizeof min);
   if (e->estado == 1) snprintf(t, sizeof t, "%s%s%s", i18n("Ao vivo"), min[0] ? " · " : "", min);
   else snprintf(t, sizeof t, "%s · %s", gs_dia(e->inicio), gs_hora(e->inicio));
-  float w = gd_larg(GD_PAPEL(18, 600), t) + 36.0f + (e->estado == 1 ? 30.0f : 0.0f), x = 1112.0f - w;
-  gs_cor((GfxRect){x, 174.0f, w, 44.0f}, 22.0f, NV_C_FLOW00_VIGNETTE_EDGE, 1.0f);
-  if (e->estado == 1) { gd_icone("aj_radio", x + 18.0f, 186.0f, 20.0f, NV_C_TEXT_PRIMARY); x += 30.0f; }
-  gd_tx(GD_PAPEL(18, 600), t, NV_C_TEXT_PRIMARY, x + 18.0f, 185.0f, 320.0f);
+  float w = gd_larg(GD_PAPEL(18, 600), t) + 36.0f + (e->estado == 1 ? 30.0f : 0.0f), x = q.x + q.w - 24.0f - w;
+  gs_cor((GfxRect){x, q.y + 24.0f, w, 44.0f}, 22.0f, NV_C_FLOW00_VIGNETTE_EDGE, 1.0f);
+  if (e->estado == 1) { gd_icone("aj_radio", x + 18.0f, q.y + 36.0f, 20.0f, NV_C_TEXT_PRIMARY); x += 30.0f; }
+  gd_tx(GD_PAPEL(18, 600), t, NV_C_TEXT_PRIMARY, x + 18.0f, q.y + 35.0f, 320.0f);
   if (e->nParticipantes == 2) snprintf(t, sizeof t, "%s × %s", e->participantes[0].nome, e->participantes[1].nome);
   else snprintf(t, sizeof t, "%s", e->nome);
   const char *c = gs_evento_canal(e, did, sizeof did, dn, sizeof dn);
@@ -58,12 +63,12 @@ static void gt_vitrine_jogo(const EspEvento *e, int spoiler) {
   gt_textos(t, d);
 }
 static void gt_vitrine_times(int n) {
-  const GfxRect q = {96.0f, 150.0f, 1040.0f, 585.0f};
+  const GfxRect q = GT_Q;
   gs_cor(q, 28.0f, NV_C_HOME21_C_131417, 1.0f);
   for (int j = 0; j < GT_TIMES && gs_page + j < n; j++) {
     const EspParticipante *t = esportes_time(gs_team_ids[gs_page + j]);
     EspEvento e = gs_team_event(gs_team_ids[gs_page + j]);
-    GfxRect c = {136.0f + 244.0f * (float)(j % 4), 198.0f + 252.0f * (float)(j / 4), 228.0f, 236.0f};
+    GfxRect c = {136.0f + GT_OX + 244.0f * (float)(j % 4), 198.0f + GT_OY + 252.0f * (float)(j / 4), 228.0f, 236.0f};
     int on = esportes_segue_time(&e, 0);
     gs_cor(c, 22.0f, on ? NV_C_DOCK_ATIVO : NV_C_DOCK_NOTA, 1.0f);
     float og = gfx_opacidade_grupo;
@@ -102,15 +107,15 @@ static void gt_desenhar(void) {
   else if (n) gt_vitrine_jogo(&gs_games[foco_jogo], spoiler);
   else {
     int tem = esportes_favoritos_times() > 0;
-    gs_cor((GfxRect){96.0f, 150.0f, 1040.0f, 585.0f}, 28.0f, NV_C_HOME21_C_131417, 1.0f);
-    if (est > 0) plrui_anel_solto(616.0f, 442.0f, 34.0f, SDL_GetTicks(), 0.85f);
-    else gd_icone(est < 0 ? "aj_wifi-off" : tem ? "aj_calendar" : "aj_star", 568.0f, 394.0f, 96.0f, NV_C_GLASS_FG_66);
+    gs_cor((GfxRect)GT_Q, 28.0f, NV_C_HOME21_C_131417, 1.0f);
+    if (est > 0) plrui_anel_solto(616.0f + GT_OX, 442.0f + GT_OY, 34.0f, SDL_GetTicks(), 0.85f);
+    else gd_icone(est < 0 ? "aj_wifi-off" : tem ? "aj_calendar" : "aj_star", 568.0f + GT_OX, 394.0f + GT_OY, 96.0f, NV_C_GLASS_FG_66);
     gt_textos(i18n(est > 0 ? "Procurando os jogos…" : est < 0 ? "Não foi possível atualizar" : tem ? "Nenhum jogo marcado" : "Escolha os times que você segue"),
               i18n(est < 0 ? "Confira a internet e tente de novo." : tem ? "Quando sair a data do próximo jogo, ele aparece aqui." : "Os jogos deles aparecem primeiro na Agenda e nos avisos."));
   }
   gfx_opacidade_grupo = og;
 
-  const float x = 1260.0f, w = 584.0f;
+  const float x = 1260.0f + GS_DX, w = 584.0f;
   int mostra = n - gs_page > vis ? vis : n - gs_page;
   if (mostra < 0) mostra = 0;
   float h = pag == 2 ? 147.0f + 72.0f * (float)(1 + mostra) - 8.0f + 28.0f - 31.0f
@@ -118,15 +123,15 @@ static void gt_desenhar(void) {
   static float hv;
   if (abre < 0.02f || gv_reduzir_movimento()) hv = h;
   else hv += (h - hv) * (1.0f - expf(-gv_dt * 16.0f));
-  GfxRect c = gd_capsula(), r = {anim_mistura(c.x, 1232.0f, k), 31.0f, anim_mistura(c.w, 640.0f, k), anim_mistura(c.h, hv, k)};
+  GfxRect c = gd_capsula(), r = {anim_mistura(c.x, 1232.0f + GS_DX, k), 31.0f + GS_DY, anim_mistura(c.w, 640.0f, k), anim_mistura(c.h, hv, k)};
   gd_sombra(r, 36.0f, 1.0f);
   gd_painel(r, anim_mistura(c.h * 0.5f, 36.0f, k), 1, 1.0f);
   gd_relogio(r.x + r.w, 1.0f);
   gfx_opacidade_grupo = og * anim_clamp((abre - 0.12f) / 0.6f, 0.0f, 1.0f);
   GfxRecorteAnt clip = gfx_recorte_dentro(r.x, r.y, r.w, r.h);
-  gd_tx(GD_TITLE, i18n(pag == 2 ? "Escolher times" : "Meus times"), NV_C_GLASS_FG, x, 46.0f, 400.0f);
-  gs_cor((GfxRect){1232.0f, 95.0f, 640.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
-  float y = 120.0f;
+  gd_tx(GD_TITLE, i18n(pag == 2 ? "Escolher times" : "Meus times"), NV_C_GLASS_FG, x, 46.0f + GS_DY, 400.0f);
+  gs_cor((GfxRect){1232.0f + GS_DX, 95.0f + GS_DY, 640.0f, 1.0f}, 0.0f, NV_C_GLASS_DIVIDER, 1.0f);
+  float y = 120.0f + GS_DY;
   if (pag == 2) {
     char g[260], p[64];
     const EspLiga *l = esportes_catalogo_liga(gs_league);

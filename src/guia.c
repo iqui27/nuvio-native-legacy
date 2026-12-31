@@ -89,6 +89,8 @@ extern int ajustes_guia_transparente(void);
 #include "tex_cache.h"
 #include "anim.h"
 #include "layout.h"
+#define NV_TXT_TELA
+#include "escala.h"     /* so o guia rapido da TV liga o fator (TXT_INI) */
 #include "segurar.h"
 #include "idioma.h"
 #include "video.h"      /* preview do canal focado no canto do guia */
@@ -8091,7 +8093,7 @@ static int vizinhoLista(int *l, int *c, int dir) {
 // que da, dois de cada lado. O canal no ar tem a barra na cor de realce.
 #include "guia_rapido.inc"
 static void desenharBanda(float a, Uint32 agora) {
-  if (layout_tv_ativo()) { grDesenhar(a, agora); return; }
+  if (layout_tv_ativo()) { TXT_INI(); grDesenhar(a, agora); TXT_FIM(); return; }
   time_t agoraT = time(NULL);
   time_t iniAlvo = janelaIni(agoraT);
   time_t tFoco = tempoDesloc() > 0 ? iniAlvo + 10 * 60 : agoraT;

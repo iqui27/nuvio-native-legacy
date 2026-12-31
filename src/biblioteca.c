@@ -309,15 +309,9 @@ static int bibTv(void);
 // com gfx_poster_k, e a linha agora tambem. bibTlK depende so da escala de
 // texto (nao da camada ativa), entao desenho e rolagem fazem a mesma conta.
 //
-// NA TV A TELA INTEIRA SAI EM 1:1 COM A PRANCHA. Os corpos do fluxo 06 sao px
-// de 1920x1080 (22/500 no cartaz, 16/500 na meta); com a camada de texto no
-// padrao de 85% o miolo encolhia e o cabecalho, que ja tem piso de 1, nao: a
-// mesma tela saia em duas medidas. O piso vale so abaixo de 1; quem aumenta o
-// texto continua com ele maior. Fora da TV nada muda.
-static float bibCam(void) {
-  float t = gfx_escala_txt();
-  return bibTv() && t < 1.0f ? 1.0f : t;
-}
+// A camada segue a escala de texto tambem abaixo de 100%: a interface a 90%
+// encolhe grade e cabecalho juntos.
+static float bibCam(void) { return gfx_escala_txt(); }
 static float bibCamEntrar(void) {
   float antes = gfx_escala();
   gfx_escala_sair(bibCam());
@@ -1076,6 +1070,8 @@ static float bibW(void) {
   if (bibTv() && !modoLinha()) return bibDireita() - bibX() - bibTvFolga();
   return bibDireita() - bibX();
 }
+// A 90% a tabela e mais larga que a prancha de 1712: a seta e a divisoria vao com a borda.
+static float bibTlSobra(void) { return bibCam() < 1.0f ? fmaxf(0.0f, bibW() - 1712.0f) : 0.0f; }
 // O TOPO (modos, chips, botoes, titulo, resumo e selo) NASCE A 120% E ACOMPANHA
 // o Tamanho da interface acima disso (dono, 03/10); a GRADE de cartazes fica no
 // tamanho de sempre. O topo e medido e desenhado numa tela virtual de 1920/hs x
@@ -1117,12 +1113,15 @@ static int bibAmplo(void) {
 }
 // pt do mock -> unidades da camada ativa (466 pt fechado, 951 pt aberto).
 static float bibPt(void) { return (float)NV_TELA_W / (bibAmplo() ? 951.0f : 466.0f); }
+// A 90% a largura util cresce em unidades da camada: cabe uma coluna a mais.
+static int bibColunasTv(void) { return gfx_escala_txt() < 1.0f ? 8 : 7; }
 static float bibCartaoW(void) {
   if (bibFone()) return 78.0f * bibPt();
   if (bibAmplo()) return 92.0f * bibPt();
   if (bibTv()) {
     // Sete colunas de 214 em 1680; com a barra fixa as sete estreitam juntas.
-    float cabe = (bibDireita() - paginaX() - bibTvFolga() - 6.0f * bibCartaoGap()) / 7.0f;
+    int n = bibColunasTv();
+    float cabe = (bibDireita() - paginaX() - bibTvFolga() - (n - 1) * bibCartaoGap()) / n;
     return fminf(214.0f * gfx_poster_k(), cabe);
   }
   return 220.0f * gfx_poster_k();
@@ -1132,8 +1131,9 @@ static float bibCartaoGap(void) {
   if (bibAmplo()) return 24.0f * bibPt();
   return bibTv() ? 30.0f * gfx_poster_k() : 26.0f;
 }
-static int bibColunasMax(void) { return bibFone() ? 4 : bibAmplo() ? 8 : 7; }
-static float bibHS(void) { return fmaxf(1.0f, escala_min(BIB_TOPO_ESCALA_MIN)); }
+static int bibColunasMax(void) { return bibFone() ? 4 : bibAmplo() ? 8 : bibTv() ? bibColunasTv() : 7; }
+// O piso de 1 nao vale para a interface a 90%.
+static float bibHS(void) { return fmaxf(fminf(1.0f, gfx_escala_txt()), escala_min(BIB_TOPO_ESCALA_MIN)); }
 static float bibRel(void) { return bibHS() / bibCam(); }
 // pt of the 466 pt mock -> header units (header layer = layer / bibRel()).
 static float hpt(float pt) { return pt * bibPt() / bibRel(); }
@@ -1212,7 +1212,7 @@ static float pickerY(void) {
 // mockup (o cartaz de 220 encostado a esquerda de uma celula de 224,6), entao
 // o passo e a largura util dividida pelas colunas: 250,6 nos 1728.
 static int colunasCartaz(void) {
-  if (bibTv()) return 7;
+  if (bibTv()) return bibColunasTv();
   int n = (int)((bibW() + BIB_CARD_GAP) / (BIB_CARD_W + BIB_CARD_GAP));
   return n < 1 ? 1 : n > bibColunasMax() ? bibColunasMax() : n;
 }
@@ -1227,7 +1227,7 @@ static int colunasLista(void) {
   return BIB_LC_COLS;
 }
 static float espacoCartaoLista(void) {
-  return mosaicosTv() ? ANC(BIB_LC_TV_GAP) : BIB_LC_PASSO - BIB_LC_W;
+  return mosaicosTv() ? BIB_LC_TV_GAP * bibTlK() : BIB_LC_PASSO - BIB_LC_W;
 }
 static float larguraCartaoLista(void) {
   int n = colunasLista();
@@ -1257,7 +1257,7 @@ static int colunas(void) {
 }
 static float passoColuna(void) {
   if (estado() == EST_LISTAS || sagasTv()) return larguraCartaoLista() + espacoCartaoLista();
-  if (bibTv() && colunasCartaz() == 7) return BIB_CARD_W + BIB_CARD_GAP;
+  if (bibTv()) return BIB_CARD_W + BIB_CARD_GAP;
   return (bibW() + BIB_CARD_GAP) / (float)colunasCartaz();
 }
 // A ALTURA DA LINHA E A DA ROLAGEM: alturaLinha/passoLinha sao a UNICA fonte
@@ -1268,8 +1268,8 @@ static float alturaLinha(void) {
   if (modoLinha())
     return estado() == EST_LISTAS ? (listasMinhas() ? BIB_LM_H : BIB_LL_H)
          : paginaLista() ? BIB_LIN_H : BIB_TL_H;
-  if (sagasTv()) return ANC(BIB_LC_H);
-  if (estado() == EST_LISTAS) return listasTv() ? ANC(BIB_LC_H) : BIB_LC_H;
+  if (sagasTv()) return BIB_LC_H * bibTlK();
+  if (estado() == EST_LISTAS) return listasTv() ? BIB_LC_H * bibTlK() : BIB_LC_H;
   // poster + 10 + o titulo em ate duas linhas (o focado abre a segunda)
   return BIB_POSTER_H + BIB_COLA;
 }
@@ -1277,8 +1277,8 @@ static float passoLinha(void) {
   if (modoLinha())
     return estado() == EST_LISTAS ? (listasMinhas() ? BIB_LM_PASSO : BIB_LL_PASSO)
          : paginaLista() ? BIB_LIN_PASSO : BIB_TL_PASSO;
-  if (sagasTv()) return ANC(BIB_LC_TV_LINHA);
-  if (estado() == EST_LISTAS) return listasTv() ? ANC(BIB_LC_TV_LINHA) : BIB_LC_LINHA;
+  if (sagasTv()) return BIB_LC_TV_LINHA * bibTlK();
+  if (estado() == EST_LISTAS) return listasTv() ? BIB_LC_TV_LINHA * bibTlK() : BIB_LC_LINHA;
   // 456 de fileira a fileira; em andamento a barra pede mais 16 (B1-03).
   if (bibTv()) return (456.0f + (modo == MODO_ANDAMENTO && !temAberta ? 16.0f : 0.0f)) * gfx_poster_k();
   return BIB_LINHA_PASSO;
@@ -5028,7 +5028,7 @@ static void ponteiroPilulaTv(int a, int b) { (void)a; (void)b; sair = 1; }
 static void desenhaPilulaTv(void) {
   GfxRect p = { bibPilulaX(), BIB_FAIXA_Y, bibPilulaW(), BIB_SEG_H };
   GfxRect d = { p.x + BIB_PL_PAD, p.y + BIB_PL_PAD, BIB_PL_DISCO, BIB_PL_DISCO };
-  bibIcone((GfxRect){ p.x - (BIB_PL_X - BIB_PL_SETA_X), p.y + 18.0f, 24.0f, 24.0f },
+  bibIcone((GfxRect){ p.x - (BIB_PL_X - BIB_PL_SETA_X) / gfx_escala_txt(), p.y + 18.0f, 24.0f, 24.0f },
            "aj_chevron-left", NV_C_GLASS_FG_45, 1.0f);
   bibTrilhoFundo(p, 1.0f);
   bibChipFundo(d, 1.0f);
@@ -5553,7 +5553,7 @@ static void desenhaVazioTv(const char *causa, const char *sub, const char *acao,
   float hs = gfx_escala();
   gfx_escala_sair(bibHS());
   int comSub = sub && sub[0];
-  float cx = (hdrX() + hdrDir()) * 0.5f, y0 = topo / bibHS();
+  float cx = (hdrX() + hdrDir()) * 0.5f, y0 = topo / bibHS() + 300.0f / gfx_escala_txt() - 300.0f;   // centro do quadro de 600
   const char *label = i18n(acao);
   GfxRect d = { cx - BIB_VZ_CIRCULO * 0.5f, y0 + (comSub ? 158.0f : 187.0f), BIB_VZ_CIRCULO, BIB_VZ_CIRCULO };
   if (claro && !gfx_efeitos_minimos()) gfx_sombra_caixa(d, d.h * 0.5f, 0.0f, 8.0f, 32.0f, COR_PRETO(0x80u));
@@ -8669,7 +8669,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
       float y = gy + r * passoL - scrollY - 4.0f * bibTlK();
       if (y < gcy || y > BIB_GRADE_BASE) continue;
       float fa = r - 1 < BIB_MAX_LINHAS ? animFoco[r - 1][0] : 0.0f, fb = r < BIB_MAX_LINHAS ? animFoco[r][0] : 0.0f;
-      bibCorRect((GfxRect){ bibX() + bibDesloc + 96.0f * bibTlK(), y, 1600.0f * bibTlK(), 1.0f }, 0.0f,
+      bibCorRect((GfxRect){ bibX() + bibDesloc + 96.0f * bibTlK(), y, 1600.0f * bibTlK() + bibTlSobra(), 1.0f }, 0.0f,
                  NV_C_GLASS_DIVIDER, anim_clamp(1.0f - fmaxf(fa, fb), 0.0f, 1.0f) * vistaNovaA());
     }
   }
