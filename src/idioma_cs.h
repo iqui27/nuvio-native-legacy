@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "Více věcí k objevování"),
   T("Mais como este", "Podobné tituly"),
   T("Mais controles", "Další ovládání"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Více od: %s"),
   T("Mais de 2 h", "Více než 2 h"),

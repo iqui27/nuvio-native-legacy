@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "更多值得探索的事物"),
   T("Mais como este", "类似推荐"),
   T("Mais controles", "更多控制"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "更多%s的作品"),
   T("Mais de 2 h", "超过 2 小时"),

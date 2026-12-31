@@ -319,8 +319,8 @@ static float bibCamEntrar(void) {
 }
 #undef TXT_INI
 #define TXT_INI() float txtAnt_ = bibCamEntrar()
-static float bibTlK(void) { return 1.0f / fmaxf(1.0f, bibCam()); }   // abaixo de 100% a linha encolhe
-#define BIB_TL_H        (104.0f * bibTlK())
+static float bibTlK(void) { return 1.0f / bibCam(); }
+#define BIB_TL_H        ((bibTv() ? 84.0f : 104.0f) * bibTlK())
 #define BIB_TL_GAP        (8.0f * bibTlK())
 #define BIB_TL_PASSO    (BIB_TL_H + BIB_TL_GAP)
 #define BIB_TL_MINI_W    (56.0f * bibTlK())
@@ -1046,8 +1046,8 @@ static int modoLinha(void);
 static float bibRel(void);
 static float bibX(void) {
   if (bibGradeIos()) return bibGradeIosX();
-  // Grade em 120; a linha da tabela sai 16 px para fora do texto (B1-02: x=104).
-  if (bibTv()) return modoLinha() ? paginaX() - bibTvFolga() : paginaX();
+  // Grade em 120; lista TV também começa em 120 (752 de largura + prévia à direita).
+  if (bibTv()) return (modoLinha() && estado() == EST_TITULOS) ? paginaX() : modoLinha() ? paginaX() - bibTvFolga() : paginaX();
   if (temAberta && aberta.fonte == LST_TRAKT && !trilha && !bibTv()) return paginaX() + 560;
   if (botaoOrigens() && modoLinha()) return paginaX() + ANC(364.0f) * animOrig;
   return paginaX() + (origensNaGrade() ? (modo == MODO_LISTAS ? 364.0f : ANC(364.0f)) : 0.0f);
@@ -1066,6 +1066,7 @@ static float bibW(void) {
   if (temAberta && aberta.fonte == LST_TRAKT && !trilha && !bibTv())
     return fmaxf(320, bibDireita() - bibX() - 448);
   if (listasMinhas()) return bibDireita() - bibX() - lmPainel() - 36;
+  if (bibTv() && modoLinha() && estado() == EST_TITULOS) return 752.0f * bibTlK();
   if (bibTv() && !modoLinha()) return bibDireita() - bibX() - bibTvFolga();
   return bibDireita() - bibX();
 }
@@ -1286,7 +1287,7 @@ static float gradeY(void) {
   if (listasTv()) return ANC(BIB_LC_TV_TOPO);
   if (sagasTv()) return ANC(BIB_SAGA_TOPO);
   if (listaAbertaTv()) return ANC(272.0f);
-  if (bibTv() && modoLinha() && estado() == EST_TITULOS) return ANC(302.0f);
+  if (bibTv() && modoLinha() && estado() == EST_TITULOS) return ANC(236.0f);
   if (bibTv() && !modoLinha() && estado() == EST_TITULOS) return ANC(272.0f);
   // A tabela de titulos comeca mais baixo para caber o cabecalho de colunas
   // (mockup: etiqueta em ~395, primeira linha em ~433).
@@ -6572,84 +6573,11 @@ static void bibTextoFoco(TxtEstilo e0, float y0, float h0, unsigned c0, TxtEstil
              anim_mistura(bibCorR(c0), bibCorR(c1), f), anim_mistura(bibCorG(c0), bibCorG(c1), f),
              anim_mistura(bibCorB(c0), bibCorB(c1), f), a * anim_mistura(BIB_A(c0), BIB_A(c1), f));
 }
-// A LINHA DA TABELA NA TV (B1-02 fAlRp, B1-04 iL4d8). x e y de cada coluna sao
-// os da prancha a partir da borda da linha (104); K segura o tamanho quando a
-// pessoa aumenta o texto.
-#define BIB_LIN_FOCO_A 0x3A516BFFu   // $b102-focus-start, medido (sem token ainda)
-#define BIB_LIN_FOCO_B 0x272D37FFu   // $b102-focus-end
+#include "biblioteca_lista_tv.inc"
+
+// A LINHA DA TABELA NA TV (PR 13 · lista + prévia rica).
 static void desenhaLinhaTv(const CatItem *ci, float y, float f, float a) {
-  float K = bibTlK(), v = anim_clamp(f, 0.0f, 1.0f);
-  int vistos = modo == MODO_ASSISTIDOS;
-  GfxRect r = { bibX() + bibDesloc, y, bibW(), BIB_TL_H };
-  float raioP = (float)NV_R_TILE * K, fim = r.x + r.w - 40.0f * K;
-  if (v > 0.005f) {
-    static const float pos[] = { 0.0f, 1.0f };
-    const unsigned cor[] = { bibCorAlpha(BIB_LIN_FOCO_A, v * a), bibCorAlpha(BIB_LIN_FOCO_B, v * a) };
-    if (!gfx_efeitos_minimos())
-      gfx_sombra_caixa(r, raioP, 0.0f, 5.0f * K, 14.0f * K, bibCorAlpha(NV_C_BIBLIO_DEPTH, v * a));
-    gfx_degrade(r, raioP, 1, 2, pos, cor);
-  }
-  { float g = vistos ? 0.0f : v;
-    GfxRect mini = { r.x + anim_mistura(16.0f, 14.0f, g) * K, y + anim_mistura(10.0f, 7.0f, g) * K,
-                     anim_mistura(56.0f, 60.0f, g) * K, anim_mistura(84.0f, 90.0f, g) * K };
-    const char *arte;
-    GLuint tex = bibPoster(ci, BIB_TL_MINI_W, &arte);
-    float am = a * anim_mistura(0.9f, 1.0f, v);
-    float rMini = fminf(ajustes_raio_poster_px(), (float)NV_R_BADGE) * K;
-    if (tex) gfx_arte_cover(mini, tex, tex_aspecto(arte), rMini, 0, am);
-    else bibCapaVazia(mini, rMini, am);
-  }
-  if (!ci) return;
-  float tx = r.x + 96.0f * K, c2 = r.x + (vistos ? 936.0f : 688.0f) * K, lt = c2 - tx - 24.0f * K;
-  char s[96];
-  linhaMetaTv(ci, s, sizeof s, 1);
-  bibTextoFoco(TXT_PAPEL_BODY_L, y + 27.0f * K, 27.0f * K, vistos ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG,
-               vistos ? TXT_PAPEL_T22B : TXT_PAPEL_TITLE, y + (vistos ? 27.0f : 23.0f) * K, (vistos ? 27.0f : 34.0f) * K,
-               NV_C_GLASS_FG, ci->titulo, tx, lt, v, a);
-  bibTextoFoco(TXT_PAPEL_CAPTION, y + (vistos ? 58.0f : 59.0f) * K, 19.0f * K, NV_C_GLASS_FG_66,
-               TXT_PAPEL_CAPTION, y + (vistos ? 58.0f : 62.0f) * K, 19.0f * K, vistos ? NV_C_GLASS_FG_66 : NV_C_GLASS_FG_88,
-               s, tx, lt, v, a);
-  char src[64];
-  origemNomes(ci, src, sizeof src);
-  if (vistos) {
-    char data[64];
-    bibDataTexto(bibVistoEm(ci), data, sizeof data);
-    bibTextoCx(TXT_PAPEL_BODY_L, data, c2, y + 39.0f * K, 27.0f * K, 336.0f * K, NV_C_GLASS_FG_88, a);
-    bibTextoCx(TXT_PAPEL_BODY_L, src, r.x + 1296.0f * K, y + 39.0f * K, 27.0f * K, fim - r.x - 1296.0f * K, NV_C_GLASS_FG_88, a);
-    return;
-  }
-#define BIB_TX_FOCO(est, s_, x_, y_, h_, w_, c0, c1) \
-  bibTextoFoco(est, y + (y_) * K, (h_) * K, c0, est, y + (y_) * K, (h_) * K, c1, s_, x_, (w_) * K, v, a)
-  BIB_TX_FOCO(TXT_PAPEL_BODY_L, src, c2, 39.0f, 27.0f, 232.0f, NV_C_GLASS_FG_88, NV_C_GLASS_FG);
-  float c3 = r.x + 944.0f * K, fr = 0.0f;
-  if (cat_visto(ci)) {
-    bibIcone((GfxRect){ c3, y + 40.0f * K, 24.0f * K, 24.0f * K }, "aj_circle-check", NV_C_PRESSURE_OK, a);
-    bibTextoCx(TXT_VOD_21M, i18n("Assistido"), c3 + 33.0f * K, y + 40.0f * K, 25.0f * K, 343.0f * K, NV_C_PRESSURE_OK, a);
-  } else if (bibProgressoFracao(ci, &fr) || (ci->progresso > 0 && ci->progresso < 100)) {
-    if (fr <= 0.0f) fr = (float)ci->progresso / 100.0f;
-    if (ci->restanteMin > 0) snprintf(s, sizeof s, i18n("%d min restantes"), ci->restanteMin);
-    else snprintf(s, sizeof s, i18n("%d%% assistido"), (int)(fr * 100.0f + 0.5f));
-    bibTextoCx(TXT_VOD_21M, s, c3, y + 31.0f * K, 25.0f * K, 376.0f * K, NV_C_GLASS_FG, a);
-    GfxRect t = { c3, y + 65.0f * K, 320.0f * K, 8.0f * K };
-    bibCorRect(t, 0.5f, NV_C_GLASS_ROW_FOCUS, a);
-    t.w = fmaxf(t.h, t.w * fr);
-    bibCorRect(t, 0.5f, NV_C_GLASS_FG, a);
-  } else
-    BIB_TX_FOCO(TXT_VOD_21M, i18n("Não começado"), c3, 40.0f, 25.0f, 376.0f, NV_C_GLASS_FG_66, NV_C_GLASS_FG);
-  const char *qual;
-  int nf = bibDisponivel(ci, &qual);
-  float c4 = r.x + 1376.0f * K;
-  if (nf > 0) {
-    snprintf(s, sizeof s, i18n(nf == 1 ? "%d fonte" : "%d fontes"), nf);
-    if (qual) {
-      BIB_TX_FOCO(TXT_PAPEL_T22B, qual, c4, 27.0f, 27.0f, 256.0f, NV_C_GLASS_FG_88, NV_C_GLASS_FG);
-      BIB_TX_FOCO(TXT_PAPEL_CAPTION, s, c4, 59.0f, 19.0f, 256.0f, NV_C_GLASS_FG_66, NV_C_GLASS_FG_88);
-    } else bibTextoCx(TXT_PAPEL_BODY_L, s, c4, y + 39.0f * K, 27.0f * K, 256.0f * K, NV_C_GLASS_FG_88, a);
-  } else if (bibSabeDisponivel())
-    bibTextoCx(TXT_PAPEL_BODY_L, i18n("Sem fonte"), c4, y + 39.0f * K, 27.0f * K, 256.0f * K, NV_C_GLASS_FG_66, a);
-  if (v > 0.02f)
-    bibIcone((GfxRect){ r.x + 1656.0f * K + bibTlSobra(), y + 36.0f * K, 32.0f * K, 32.0f * K }, "aj_chevron-right", NV_C_GLASS_FG, v * a);
-#undef BIB_TX_FOCO
+  bibListaLinhaTv(ci, y, f, a);
 }
 // ASSISTIDOS EM LISTA (B1-04, iL4d8): Title | Watched on | Sources. A coluna
 // "Vezes" saiu: o historico local nao tem contagem de reproducoes, e uma coluna
@@ -8559,7 +8487,10 @@ static void biblioteca_desenhar_(Uint32 agora) {
   // que DUAS camadas de tela cheia derrubavam a Mali-G71 para ~40fps).
   // Na TV a base e $bg-neutral: cor chapada opaca de tela cheia vira glClear em
   // gfx_rect (nenhum fragmento a mais).
-  if (bibTv()) gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(bibFundo()), 1.0f);
+  if (bibTv()) {
+    gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(bibFundo()), 1.0f);
+    if (modoLinha() && estado() == EST_TITULOS && nCelulas > 0) bibListaFundoTv(agora);
+  }
 
   // B0-M2 T1: morph lista <-> mosaico (500 ms normal: retangulo + conteudo
   // 170..330 ms espelhado; reduzido: fade 120 ms).
@@ -8638,7 +8569,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
   // cada rotulo no x da sua coluna acima da 1a linha (y=302 na TV).
   // Entre cartaz e lista ele acende e apaga com as linhas.
   float cabA = vistaTipo != 2 || temAberta ? (float)!!modoLinha() : modoLinha() ? vistaNovaA() : bibTv() ? vistaVelhaA() : 0.0f;
-  if (cabA > 0.0f && estado() == EST_TITULOS && nCelulas > 0) {
+  if (cabA > 0.0f && estado() == EST_TITULOS && nCelulas > 0 && !bibTv()) {
     float x = bibX() - (bibTv() && !modoLinha() ? bibTvFolga() : 0.0f), w = bibW();
     float y = bibTv() ? ANC(264.0f) : ANC(BIB_GRADE_Y_TITULOS) + BIB_TL_CAB_Y;
     float tx = BIB_TL_PAD + BIB_TL_MINI_W + BIB_TL_TX_GAP;
@@ -8723,8 +8654,8 @@ static void biblioteca_desenhar_(Uint32 agora) {
   // A meia-folga vale SO no passe do focado: os outros param no topo da grade
   // (antes vazavam ~15 px acima dela na rolagem).
   bibDesloc = vistaNovaX();
-  // DIVISORIAS da tabela (B1-02): so entre duas linhas em repouso.
-  if (bibTv() && modoLinha() && modo != MODO_ASSISTIDOS && estado() == EST_TITULOS) {
+  // DIVISORIAS da tabela: removidas no modo lista com prévia rica (PR 13).
+  if (0 && bibTv() && modoLinha() && modo != MODO_ASSISTIDOS && estado() == EST_TITULOS) {
     for (r = 1; r < linhas; r++) {
       float y = gy + r * passoL - scrollY - 4.0f * bibTlK();
       if (y < gcy || y > BIB_GRADE_BASE) continue;
@@ -8879,6 +8810,7 @@ static void biblioteca_desenhar_(Uint32 agora) {
   }
   tex_pedido_fora(0);
   gfx_sem_recorte();
+  if (bibTv() && modoLinha() && estado() == EST_TITULOS && nCelulas > 0) bibListaPreviaTv(agora);
   if (linhas > 0) {
     float itemFim = (modoLinha() || estado() == EST_LISTAS || sagasTv()) ? alturaLinha()
                   : (BIB_POSTER_H + BIB_TIT_GAP + BIB_TIT_LH);
