@@ -156,16 +156,15 @@ static void kicker(const char *s,float x,float y) {
   TXT_FIM();
 }
 static float chip(const char *s,float x,float y,int pequeno) {
-  TxtEstilo estilo=pequeno?TXT_ILHA_HORA:TXT_ILHA_SUB;
-  TxtLinha l=t21_texto_linha(estilo,s,243,242,239,255,1600);
-  float pad=pequeno?10:15,h=pequeno?26:42,extra=pequeno?0:29;
+  TxtLinha l=t21_texto_linha(TXT_VOD_16S,s,243,242,239,255,1600);
+  float pad=14.0f,h=30.0f,extra=pequeno?0:24.0f;
   plrui_botao_repouso((GfxRect){x,y,l.w+pad*2+extra,h},pequeno?.55f:.8f);
   if(!pequeno) {
     const char *ic=!strcmp(s,i18n("Fontes para tocar"))?"aj_play":!strcmp(s,i18n("Torrent / P2P"))?"aj_users":!strcmp(s,i18n("Links diretos"))?"aj_link":!strcmp(s,i18n("Catálogos"))?"aj_layout-grid":!strcmp(s,i18n("Legendas"))?"aj_captions":"aj_file-text";
-    icone(ic,x+pad,y+11,20,0.8f);
+    icone(ic,x+pad,y+7.0f,16.0f,0.8f);
   }
   t21_texto_desenhar(l,x+pad+extra,y+(h-l.h)/2,pequeno?0.64f:0.8f);
-  return l.w+pad*2+extra+(pequeno?9:10);
+  return l.w+pad*2+extra+10.0f;
 }
 static void capacidades(int i,float x,float y,int pequeno) {
   int d,t;addonmodo_fatos(addonmodo_id(addons_base(i)),NULL,NULL,&d,&t);
