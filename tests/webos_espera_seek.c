@@ -78,6 +78,11 @@ enum { PF_NADA, VOD_FONTE_MAX_TENTATIVAS=3 };
 #define stream_automatico_excluir_irmas(i) 0
 #define recusarTrocaCurta() abort()
 #define senseTentarAutoHeal(m) 0
+#define avisarTrocaVOD(s) ((void)(s))
+#define restaOutroCorte() 0
+#define esperarOutroCorte() 0
+#define resolverOutroCorte(m) 0
+static int outroCorteResolvido;
 #define player_erro_fonte_motivo(...) abort()
 #define nomeParaFolha() abort()
 #define stream_folha_abrir() abort()

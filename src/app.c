@@ -1003,6 +1003,13 @@ static int tocarParteGuardada(void);   // partes.h, mais abaixo
 static int senseTentarAutoHeal(int motivo);
 static int senseTentarAutoHealEsgotamento(int estado, int motivo);
 static void senseEscalarErroVOD(int motivo);
+// SO RESTA OUTRO CORTE (streams.h): a pergunta na ilha do player, ou a folha no
+// Manual. `outroCorteResolvido` avisa quem chamou o Sense que ele ja resolveu.
+static struct { NvPerfilSessao perfil; unsigned lista; int motivo; } outroCorte;
+static int outroCorteResolvido;
+static int restaOutroCorte(void);
+static int resolverOutroCorte(int motivo);
+static void avisarOutroCorte(void);
 static void concluirProximaVOD(int resultado, int conferidas, unsigned lista);
 static void senseAvancarConserto(Uint32 agora);
 static void senseCancelarConserto(void);
@@ -5748,7 +5755,8 @@ static void atualizarMotivoInicio(void) {
   const Stream *st = NULL;
   int m;
   txt[0] = 0;
-  if (!player_aberto() || player_id_canal()[0] || !player_carregando() || player_quer_sair()) {
+  if (!player_aberto() || player_id_canal()[0] || !player_carregando() || player_quer_sair() ||
+      player_outro_corte_aberta()) {
     if (ultTxt[0]) { ultTxt[0] = 0; ultMotivo = -1; player_definir_motivo_inicio(""); }
     return;
   }
@@ -6211,6 +6219,97 @@ static void sondarEsperaFonte(void) {
   else if (!desde) desde = agora ? agora : 1;
   else if (agora - desde >= REDESONDA_ESPERA_MS) perguntarInternet(agora);
 }
+// A fonte falhou, a troca automatica esta ligada e a fila so tem outro corte.
+static int restaOutroCorte(void) {
+  if (!fonteFalha && (!ajustes_fonte_repor() || fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS)) return 0;
+  return stream_resta_outro_corte(fonteFalha, stream_lista_geracao(), stream_atual());
+}
+// So ha outro corte na lista pela metade: o mesmo corte ainda pode chegar. A
+// decisao seguinte (processada como a da lista parcial) escolhe ou pergunta.
+static int esperarOutroCorte(void) {
+  if (fonteFalha || fonteCurtaOrigem >= 0 || !ajustes_fonte_repor() || fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS ||
+      !stream_outro_corte_por_ora(stream_lista_geracao(), stream_atual())) return 0;
+  int silenciosa = esperarRecuperacaoVOD();
+  autoEsperaN = stream_n();
+  fonteParcialOrigem = origemPedidoFonte();
+  fonteParcial = 1;
+  fonteVODDesde = 0;
+  aguardandoFonte = 1;
+  if (!silenciosa) player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+  return 1;
+}
+static void avisarOutroCorte(void) {
+  player_toast_ex(i18n("Fonte falhou. Tentando outro corte"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+}
+// Antes de pedir a proxima. Com a pergunta ou o Manual pela frente nao ha troca
+// a anunciar; em "Perguntar" a sala segue como sempre.
+static void avisarTrocaVOD(int silenciosa) {
+  int v = ajustes_outro_corte(), resta = restaOutroCorte();
+  if (resta && v == OUTRO_CORTE_AUTOMATICO) avisarOutroCorte();
+  else if (!silenciosa && (!resta || (v == OUTRO_CORTE_PERGUNTAR && juntos_no_player())))
+    player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+}
+static void registrarOutroCorte(const char *acao) {
+  printf("[fonte] outro_corte acao=%s\n", acao);
+  fflush(stdout);
+}
+static void folhaOutroCorte(void) {
+  fonteVODAutomatica = 0;
+  folhaParaTocar = 1;
+  player_inicio_folha();
+  stream_folha_aviso(i18n("Só restaram fontes de outro corte. Escolha uma."));
+  if (!stream_folha_aberta()) { nomeParaFolha(); stream_folha_abrir(); }
+}
+// Cabe perguntar (ou abrir a folha) em vez do erro? Na sala, em partes e sem
+// internet nunca. Chamar antes de stream_definir_atual(-1): o corte de
+// referencia e o da fonte que falhou.
+static int cabeOutroCorte(void) {
+  return ajustes_outro_corte() != OUTRO_CORTE_AUTOMATICO && player_aberto() && !player_quer_sair() &&
+         !player_id_canal()[0] && !juntos_no_player() && parteFase == PF_NADA && !partes_sessao_lista() &&
+         !rede_saude_offline() && restaOutroCorte();
+}
+// 1 = resolvido, sem cartao de erro: o filme para no ponto e a pessoa decide.
+static int resolverOutroCorte(int motivo) {
+  if (player_outro_corte_aberta()) return 1;
+  if (!cabeOutroCorte()) return 0;
+  guardarPosicaoFonteFalha();
+  if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
+  (void)esperarRecuperacaoVOD();
+  limparTrocaCurta();
+  aguardandoFonte = 0;
+  fonteVODDesde = fonteManualDesde = 0;
+  fonteEsgotadaMotivo = 0;
+  outroCorteResolvido = 1;
+  if (ajustes_outro_corte() == OUTRO_CORTE_MANUAL) { folhaOutroCorte(); return 1; }
+  outroCorte.perfil = nv_perfil_sessao_ler();
+  outroCorte.lista = stream_lista_geracao();
+  outroCorte.motivo = motivo;
+  if (!player_outro_corte_perguntar()) { folhaOutroCorte(); return 1; }
+  registrarOutroCorte("perguntou");
+  return 1;
+}
+static void atenderOutroCorte(void) {
+  int r = player_outro_corte_resposta();
+  if (!r || !player_aberto() || player_quer_sair()) return;
+  registrarOutroCorte(r == PLR_OUTRO_CORTE_AUTOMATICO ? "automatico" : r == PLR_OUTRO_CORTE_MANUAL ? "manual" : "voltar");
+  if (r != PLR_OUTRO_CORTE_VOLTAR)
+    ajustes_definir_outro_corte(r == PLR_OUTRO_CORTE_AUTOMATICO ? OUTRO_CORTE_AUTOMATICO : OUTRO_CORTE_MANUAL);
+  // Outro perfil ou outra lista: o que se perguntou nao vale mais.
+  if (!nv_perfil_fonte_atual(outroCorte.perfil) || outroCorte.lista != stream_lista_geracao()) {
+    fonteVODAutomatica = 0;
+    folhaParaTocar = 1;
+    if (!stream_folha_aberta()) { nomeParaFolha(); stream_folha_abrir(); }
+    stream_folha_contexto(player_linha_episodio());
+    return;
+  }
+  if (r != PLR_OUTRO_CORTE_AUTOMATICO) { folhaOutroCorte(); return; }
+  if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
+  fonteVODAutomatica = 1;
+  if (!pedirProximaFonteVOD(stream_atual(), outroCorte.motivo)) return;
+  avisarOutroCorte();
+  player_definir_tentativa(fonteFalha ? fontefalha_tentativas(fonteFalha) + 1 : fonteVODTentativas + 1,
+                           fonteFalha ? fontefalha_teto(fonteFalha) : VOD_FONTE_MAX_TENTATIVAS);
+}
 static void tentarProximaFonteVOD(void) {
   Uint32 desde;
   int atual, travada, motivo = 0;
@@ -6231,7 +6330,9 @@ static void tentarProximaFonteVOD(void) {
     if (fonteFalha && s && s->debridServico > 0)
       fontefalha_provedor_recusado(fonteFalha, s->debridServico - 1);
     int tem = fonteFalha ? stream_falha_tem_saida(fonteFalha, fonteFalhaLista)
-                        : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_vod(atual) >= 0;
+                        : fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
+                          (stream_proxima_vod(atual) >= 0 || restaOutroCorte());
+    if (!tem && esperarOutroCorte()) return;
     if (!tem) { fonteVODAutomatica = 0; return; }
     player_inicio_motivo(PM_FALHA);
     player_voltar_a_esperar();
@@ -6323,8 +6424,7 @@ static void tentarProximaFonteVOD(void) {
     if (fonteFalhaPos >= 0.0) player_definir_retomada_fonte(fonteFalhaPos);
     int silenciosa = esperarRecuperacaoVOD();
     if (pedirProximaFonteVOD(atual, motivo)) {
-      if (!silenciosa)
-        player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+      avisarTrocaVOD(silenciosa);
       player_definir_tentativa(fontefalha_tentativas(fonteFalha) + 1, fontefalha_teto(fonteFalha));
       printf("[fonte] failover: fonte %d falhou (motivo=%d); verificando rota seguinte\n", atual, motivo);
     }
@@ -6356,7 +6456,9 @@ static void tentarProximaFonteVOD(void) {
   if (fonteVODTentativas >= VOD_FONTE_MAX_TENTATIVAS ||
       stream_proxima_vod(atual) < 0) {
     if (fonteCurtaOrigem >= 0) { recusarTrocaCurta(); return; }
-    if (senseTentarAutoHeal(motivo)) return;
+    if (esperarOutroCorte()) return;
+    outroCorteResolvido = 0;
+    if (senseTentarAutoHeal(motivo) || outroCorteResolvido || resolverOutroCorte(motivo)) return;
     printf("[fonte] automatico VOD sem proxima candidata (motivo=%d, %d de %d)\n",
            motivo, fonteVODTentativas, VOD_FONTE_MAX_TENTATIVAS);
     fonteVODAutomatica = 0;
@@ -6373,8 +6475,7 @@ static void tentarProximaFonteVOD(void) {
   }
   int silenciosa = esperarRecuperacaoVOD();
   if (!pedirProximaFonteVOD(atual, motivo)) return;
-  if (!silenciosa)
-    player_toast_ex(i18n("Fonte falhou, tentando a próxima"), 3000, "aj_refresh-cw", PLR_TOM_LIMITE);
+  avisarTrocaVOD(silenciosa);
   player_definir_tentativa(fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
   printf("[fonte] automatico VOD descartou %d; verificando proxima (%d/%d)\n",
          atual, fonteVODTentativas + 1, VOD_FONTE_MAX_TENTATIVAS);
@@ -8357,7 +8458,7 @@ static void abrirEstiloPaginaDetalhe(void) {
 static int appLembreteAdiado(void) {
   return travaui_aberta() || travaui_pin_ativo() || g5ui_camada_bloqueante() ||
          companionui_aberta() || home_sair_modal_aberto() ||
-         rewatchui_confirmar_aberta() || player_duracao_divergente_aberta();
+         rewatchui_confirmar_aberta() || player_duracao_divergente_aberta() || player_outro_corte_aberta();
 }
 
 // A página de Jornadas pode continuar na pilha sob o vídeo. O mesmo
@@ -10011,12 +10112,12 @@ static void senseAvancarConserto(Uint32 agora) {
     } else {
       int m = senseConsertoMotivo;
       senseCancelarConserto();
-      senseEscalarErroVOD(m);
+      if (!resolverOutroCorte(m)) senseEscalarErroVOD(m);
     }
   } else if (passo == FCP_ESCALAR) {
     int m = senseConsertoMotivo;
     senseCancelarConserto();
-    senseEscalarErroVOD(m);
+    if (!resolverOutroCorte(m)) senseEscalarErroVOD(m);
   }
 }
 
@@ -10083,10 +10184,12 @@ static int senseTentarAutoHeal(int motivo) {
 static int senseTentarAutoHealEsgotamento(int estado, int motivo) {
   if (estado != FONTEFALHA_FIM || !motivo || aguardandoFonte != 2) return 0;
   aguardandoFonte = 0;
+  outroCorteResolvido = 0;
   if (senseTentarAutoHeal(motivo)) {
     fonteVODDesde = inicioPrazoFonte();
     return 1;
   }
+  if (outroCorteResolvido) return 1;   // ele escalou e a pergunta ja esta no ar
   aguardandoFonte = 2;
   return 0;
 }
@@ -12001,7 +12104,8 @@ static void testeLocalPlayer(void) {
 static void recarregarListaDoPlayer(void) {
   static Stream s;
   const Stream *at = stream_item(stream_atual());
-  int auto_ = !player_id_canal()[0] && !aguardandoFonte && parteFase == PF_NADA &&
+  // Com a pergunta do outro corte por baixo nada toca: so a lista nova.
+  int auto_ = !player_id_canal()[0] && !aguardandoFonte && parteFase == PF_NADA && !player_outro_corte_aberta() &&
               (fonteVODAutomatica || guardadaTocando || voltaAtiva);
   Uint32 manual = fonteManualDesde, desde = fonteVODAutomatica ? fonteVODDesde : voltaDesde;
   double pos = fonteFalhaPos;
@@ -14050,9 +14154,17 @@ void app_atualizar(float dt, Uint32 agora) {
       int repetirPrimeira = !s && !eraNextManual && !fonteFalha && !player_id_canal()[0] &&
                             ajustes_fonte_primeira() && ++fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS &&
                             stream_proxima_vod(stream_atual()) >= 0;
+      // So resta outro corte? Tambem antes de zerar o indice, e so numa troca:
+      // na primeira escolha do titulo nada falhou.
+      // Com add-ons por responder, a "Primeira da lista" tambem espera por eles.
+      int adiarCorte = !s && !eraNextManual && !repetirPrimeira && fonteVODAutomatica && esperarOutroCorte();
+      int perguntarCorte = !s && !eraNextManual && !repetirPrimeira && !adiarCorte &&
+                           (fonteVODAutomatica || fonteCurtaPedido == fontePedidoGeracao) && cabeOutroCorte();
+      if (s && !eraNextManual && !jaTocando && !player_id_canal()[0] && ajustes_outro_corte() == OUTRO_CORTE_AUTOMATICO &&
+          stream_troca_de_corte(stream_atual(), fonteEscolhida)) avisarOutroCorte();
       if (s && fonteVODAutomatica && !eraNextManual && !player_id_canal()[0])
         stream_definir_atual_automatico(fonteEscolhida);
-      else if (!repetirPrimeira)
+      else if (!repetirPrimeira && !perguntarCorte && !adiarCorte)
         stream_definir_atual(fonteEscolhida);
       if (s) {
         fonteEsgotadaMotivo = 0;
@@ -14113,6 +14225,8 @@ void app_atualizar(float dt, Uint32 agora) {
         int esgotada = fonteEsgotadaMotivo;
         if (pedirProximaFonteVOD(stream_atual(), 0)) fonteEsgotadaMotivo = esgotada;
       }
+      else if (adiarCorte) {}
+      else if (perguntarCorte && resolverOutroCorte(fonteEsgotadaMotivo)) {}
       // AS REGRAS DE AUTO-PLAY NAO DEIXARAM NENHUMA (#202: so add-ons
       // permitidos sem "usar os outros", ou regex exigida que nada casa): a
       // lista existe, so o automatico nao pode escolher. Como o oficial, abre
@@ -14121,6 +14235,7 @@ void app_atualizar(float dt, Uint32 agora) {
         limparFonteVOD();
         folhaParaTocar = 1;
         player_inicio_folha();
+        stream_folha_aviso(i18n("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma."));
         nomeParaFolha(); stream_folha_abrir();
         playetapa_log(PE_REGRAS, stream_n(), 0);
       }
@@ -14434,7 +14549,8 @@ void app_atualizar(float dt, Uint32 agora) {
     nv_ls_zerar(&liveStall);   // fora de canal / fonte em troca: o vigia recomeca do zero
   }
 
-  int semInternetVOD = segurarQuedaInternet();
+  // Com a pergunta do outro corte no ar nao ha fonte a vigiar nem a reabrir.
+  int semInternetVOD = player_outro_corte_aberta() || segurarQuedaInternet();
   player_espera_internet(queda == QUEDA_SEM_INTERNET);
   if (!semInternetVOD) vigiarFonteGuardada();
   vigiarPartes();
@@ -14499,6 +14615,7 @@ void app_atualizar(float dt, Uint32 agora) {
     }
   }
   atenderPedidoProximaFonte();
+  atenderOutroCorte();
   if (!semInternetVOD) renovarVodInterrompido();
   vigiarTbRecuperar();
   if (!semInternetVOD) {
@@ -14545,7 +14662,10 @@ void app_atualizar(float dt, Uint32 agora) {
   // Troca pedida pelo Farol (acoes de fonte): abre como escolha manual, mas sem
   // guardar a fonte como preferencia do titulo (manual == 2).
   if (aguardandoFonte != 2 && stream_farol_troca_escolheu(&fonte)) {
+    int outro = senseReabrindoAutomatico() && ajustes_outro_corte() == OUTRO_CORTE_AUTOMATICO &&
+                stream_troca_de_corte(stream_atual(), fonte);
     farolReabrirFonte(fonte, 2, farolPosicaoRetomada());
+    if (outro) avisarOutroCorte();
   }
   // Farol (#34): "Buffer maior" / "Desligar o HDR" pedem para reabrir a MESMA
   // fonte na posicao atual, sem gravar preferencia manual de fonte e mantendo os

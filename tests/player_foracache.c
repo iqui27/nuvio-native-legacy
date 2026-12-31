@@ -63,6 +63,9 @@ int fontefalha_lista_parcial(const FonteFalhaSessao *s) { return s && parcial; }
 int stream_falha_tem_proxima(const FonteFalhaSessao *s, unsigned g) { (void)s; (void)g; return 1; }
 int stream_falha_tem_saida(const FonteFalhaSessao *s, unsigned g) { (void)s; (void)g; return 1; }
 static void player_voltar_a_esperar(void) { failed = 0; }
+static int resta;   // so outro corte na fila: a troca segue e la vira pergunta
+static int restaOutroCorte(void) { return resta; }
+static int esperarOutroCorte(void) { return 0; }
 static int pedirProximaFonteVOD(int i, int motivo) { (void)i; assert(!motivo); requested++; return 1; }
 static int nv_res_tem(const char *s, const char *part) { return strstr(s, part) != NULL; }
 // O que a producao passou a usar: a marca "fonte escolhida" (a mao, a
@@ -100,6 +103,9 @@ int main(void) {
   assert(!excluded[2] && !excluded[3] && !excluded[4]);
   reset(); n = 2; durFonteAtualizar(27, 100); tentarProximaFonteVOD();
   assert(!requested && !fonteVODAutomatica && failed);
+  reset(); resta = 1; durFonteAtualizar(27, 100); tentarProximaFonteVOD();
+  assert(requested == 1 && fonteVODAutomatica && !failed);
+  resta = 0;
   n = 5;
   reset(); kept = 1; durFonteAtualizar(90, 100);
   assert(!stopped && !failed && comVideo && !durFonteForaCache && !durFonteSkipEm);

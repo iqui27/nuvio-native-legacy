@@ -98,6 +98,13 @@ int  player_duracao_divergente_aberta(void);
 int  player_duracao_divergente_info(double *realSeg, double *esperadaSeg, double *diffPct);
 void player_duracao_divergente_responder(int manter);
 
+// "So resta outro corte", com o player esperando sem fonte (resolverOutroCorte
+// em app.c). A pergunta nao tem prazo; a resposta sai uma vez.
+enum { PLR_OUTRO_CORTE_NADA = 0, PLR_OUTRO_CORTE_AUTOMATICO, PLR_OUTRO_CORTE_MANUAL, PLR_OUTRO_CORTE_VOLTAR };
+int  player_outro_corte_perguntar(void);   // 0 = nao da para perguntar agora
+int  player_outro_corte_aberta(void);
+int  player_outro_corte_resposta(void);
+
 // Superficie de audio negociada (Bitstream / MAT / PCM) respeitando o gate por codec.
 int  player_audio_superficie(void);
 const char *player_audio_superficie_nome(void);
