@@ -232,12 +232,12 @@ static void cartao(const DvtelaEstado *e, const Molas *m, Uint32 agora, float a,
     gfx_cor((GfxRect){ tx, yProg + 24.0f, innerW, 1.0f }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_DIVIDER),
             GFX_TOK_A(NV_C_GLASS_DIVIDER) * a); }
 
-  // Dica calma apos 60 s sem mudanca (em ambar via NV_C_AMBER).
+  // Dica calma apos 60 s sem mudanca (em ambar via NV_C_PRESSURE_WARN).
   if (dica > 0.01f) {
     float yd = base - 137.0f - DICA_H;
-    gfx_icone((GfxRect){ tx, yd + 2.0f, 18.0f, 18.0f }, "aj_clock", GFX_TOK_RGB(NV_C_AMBER), dica * a);
+    gfx_icone((GfxRect){ tx, yd + 2.0f, 18.0f, 18.0f }, "aj_clock", GFX_TOK_RGB(NV_C_PRESSURE_WARN), dica * a);
     txt_bloco_corta(TXT_CAPTION2, i18n("A fonte está lenta. Dá para esperar ou assistir em HDR10."),
-                    GFX_TOK_BYTES(NV_C_AMBER), tx + 26.0f, yd, innerW - 26.0f, 22.0f, 0.92f * dica * a, 1);
+                    GFX_TOK_BYTES(NV_C_PRESSURE_WARN), tx + 26.0f, yd, innerW - 26.0f, 22.0f, 0.92f * dica * a, 1);
   }
 
   // Botao TpX3G 60 px "Tocar em HDR10" (liberado apos 800 ms, SEM dica "Voltar · Sair").

@@ -4,12 +4,17 @@
 #define NV_PLAYINICIO_H
 #include <stdint.h>
 #include <stdio.h>
+#include "playmotivo.h"
 
 typedef struct {
   uint32_t id, inicio, carga, sinalEm;
   unsigned tentativa;
   int ativo, troca, primeiro, quadro, falha, interrompido, estavel;
   int conferindo, sinal;
+  int saida, sala, fundo;   // PlaySaida (vale a primeira); marcas unicas por carga
+  // Para quem decide pelo inicio (historico, pergunta de retomada): um erro
+  // desmentido continua valendo ate a proxima carga, como antes da medicao.
+  int desmentido, visto;
   double tocado;
 } PlayInicio;
 
@@ -24,8 +29,10 @@ static inline void playinicio_fechar(PlayInicio *p, uint32_t agora, int troca) {
   if (!p->ativo) return;
   if (troca) {
     p->troca = 1;
+    p->saida = PS_NENHUMA;
     return;
   }
+  playinicio_evento(p, agora, playsaida_evento(p->saida));
   playinicio_evento(p, agora, p->estavel ? "fim" : p->falha ? "fim_erro" :
                     p->primeiro ? "fim_curto" : "fim_sem_quadro");
   p->ativo = 0;
@@ -44,6 +51,8 @@ static inline void playinicio_abrir(PlayInicio *p, uint32_t agora, int novo, int
   // Capturas anteriores só registravam a pergunta de retomada. A ausência
   // de um evento de duração nelas não demonstra que o Play foi direto.
   playinicio_evento(p, agora, "dialogos_ativos");
+  // Idem para as esperas da pessoa (folha) e da sala.
+  playinicio_evento(p, agora, "esperas_ativas");
 }
 
 static inline void playinicio_carga(PlayInicio *p, uint32_t agora) {
@@ -52,6 +61,7 @@ static inline void playinicio_carga(PlayInicio *p, uint32_t agora) {
   p->tentativa++;
   p->quadro = p->falha = p->interrompido = 0;
   p->conferindo = p->sinal = 0;
+  p->sala = p->fundo = p->desmentido = 0;
   p->tocado = 0;
   playinicio_evento(p, agora, "carga");
 }
@@ -73,6 +83,7 @@ static inline int playinicio_quadro(PlayInicio *p, uint32_t agora) {
     playinicio_evento(p, agora, p->sinal == 2 ? "confirmado" : "estimado");
   playinicio_evento(p, agora, p->primeiro ? "novo_quadro" : "quadro");
   p->primeiro = 1;
+  if (!p->desmentido) p->visto = 1;
   return 1;
 }
 
@@ -87,11 +98,37 @@ static inline int playinicio_imagem(PlayInicio *p, uint32_t agora, int sinal) {
   return p->sinal && playinicio_quadro(p, p->sinalEm);
 }
 
+// 0 = nada novo; 1 = falha de uma tentativa; -1 = falha antes de haver fonte.
 static inline int playinicio_falha(PlayInicio *p, uint32_t agora) {
   if (!p->ativo || p->estavel || p->falha) return 0;
   p->falha = 1;
   playinicio_evento(p, agora, "erro");
-  return p->tentativa != 0;
+  return p->tentativa != 0 ? 1 : -1;
+}
+
+// A fonte voltou a entregar e o cartao saiu: o erro deixa de valer.
+static inline void playinicio_desmentir(PlayInicio *p, uint32_t agora) {
+  if (!p->ativo || p->estavel || !p->falha) return;
+  p->falha = 0;
+  p->desmentido = 1;
+  playinicio_evento(p, agora, "erro_desfeito");
+}
+
+static inline void playinicio_fundo(PlayInicio *p, uint32_t agora) {
+  if (!p->ativo || p->estavel || p->fundo) return;
+  p->fundo = 1;
+  playinicio_evento(p, agora, "fundo");
+}
+
+static inline void playinicio_sala(PlayInicio *p, uint32_t agora) {
+  if (!p->ativo || p->estavel || p->sala) return;
+  p->sala = 1;
+  playinicio_evento(p, agora, "sala");
+}
+
+// Folha aberta e motivo de nova tentativa: so a linha, sem mexer no sinal.
+static inline void playinicio_marca(PlayInicio *p, uint32_t agora, const char *evento) {
+  if (p->ativo && !p->estavel) playinicio_evento(p, agora, evento);
 }
 
 static inline void playinicio_parada(PlayInicio *p, uint32_t agora) {

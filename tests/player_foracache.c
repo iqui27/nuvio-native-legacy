@@ -69,6 +69,8 @@ static int nv_res_tem(const char *s, const char *part) { return strstr(s, part) 
 // guardada ou a preferida) e a sessao de partes no app (PF_NADA fora dela).
 static int fonteEscolhida, parteFase;
 enum { PF_NADA = 0 };
+#define player_inicio_motivo(m) ((void)0)
+#define player_inicio_folha() ((void)0)
 #include "decision.c"
 
 static void reset(void) {

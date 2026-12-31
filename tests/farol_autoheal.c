@@ -15,6 +15,12 @@ enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FE
 #include "faroltexto.h"
 #include "fontefalha.h"
 #include "player_recuperacao.h"
+#include "playmotivo.h"
+static PlayMotivo ultimoMotivoPlay;
+static int folhasPlay;
+static void player_inicio_motivo(PlayMotivo m) { ultimoMotivoPlay = m; }
+static void player_inicio_folha(void) { folhasPlay++; }
+static int stream_n(void) { return 4; }
 void stream_filtro_atualizar(void) {}
 
 void farol_registrar_acao(int acao) { (void)acao; }

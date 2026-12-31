@@ -301,10 +301,10 @@ static void gk_rodape(void){
   gd_icone("aj_tv",x+12,GK_RY+14,20,NV_C_TEXT_PRIMARY);gd_tx(e,t,NV_C_TEXT_PRIMARY,x+42,GK_RY+13,tw+2);
   gd_cor((GfxRect){x+tw+54,GK_RY+11,nw+20,26},8,NV_C_GLASS_SEG,1);gd_tx(e,gd_int(gv_match),NV_C_TEXT_PRIMARY,x+tw+64,GK_RY+13,nw+4);
   x+=tw+nw+86+24;
-  if(r.fonte[0]){gd_cor((GfxRect){x,GK_RY+20,8,8},4,NV_C_MINT,1);gd_tx(n,r.fonte,NV_C_TEXT_SECONDARY,x+18,GK_RY+13,620);}
-  float d=GK_X+1824+GK_E-20;
-  if(r.cob>=0){snprintf(b,sizeof b,i18n("Guia · %d%%"),r.cob);d-=gd_larg(n,b);gd_tx(n,b,NV_C_TEXT_SECONDARY,d,GK_RY+13,300);d-=30;gd_icone("aj_shield-check",d,GK_RY+14,20,NV_C_MINT);d-=28;}
-  snprintf(b,sizeof b,i18n("Favoritos (%s)"),gd_int(gv_favs));d-=gd_larg(e,b);gd_tx(e,b,NV_C_TEXT_PRIMARY,d,GK_RY+13,300);d-=30;gd_icone("aj_star",d,GK_RY+14,20,NV_C_TEXT_PRIMARY);
+  if(r.fonte[0]){gd_cor((GfxRect){x,1034,8,8},4,NV_C_PRESSURE_OK,1);gd_tx(n,r.fonte,NV_C_TEXT_SECONDARY,x+18,1027,620);}
+  float d=GK_X+1824-20;
+  if(r.cob>=0){snprintf(b,sizeof b,i18n("Guia · %d%%"),r.cob);d-=gd_larg(n,b);gd_tx(n,b,NV_C_TEXT_SECONDARY,d,1027,300);d-=30;gd_icone("aj_shield-check",d,1028,20,NV_C_PRESSURE_OK);d-=28;}
+  snprintf(b,sizeof b,i18n("Favoritos (%s)"),gd_int(gv_favs));d-=gd_larg(e,b);gd_tx(e,b,NV_C_TEXT_PRIMARY,d,1027,300);d-=30;gd_icone("aj_star",d,1028,20,NV_C_TEXT_PRIMARY);
 }
 /* A pagina com alfa `t`, sobre a dock que sai (160 ms); as pecas chegam em cascata. */
 static void gk_desenhar(float t){

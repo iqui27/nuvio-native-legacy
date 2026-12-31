@@ -11,8 +11,8 @@
 // Real-pixel anchors. Components and text scale; these edges do not.
 #define T21_SAFE_L ajustes_conteudo_x()
 #define T21_SAFE_R (NV_LAYOUT_REAL_W - NV_LEGACY_CONTENT_RIGHT)
-#define T21_SAFE_T NV_MARGEM_Y
-#define T21_SAFE_B (NV_LAYOUT_REAL_H - NV_MARGEM_Y)
+#define T21_SAFE_T 60.0f
+#define T21_SAFE_B (NV_LAYOUT_REAL_H - 60.0f)
 #define T21_SHEET_MARGIN NV_FOLHA_MARGEM
 #define T21_SHEET_PAD NV_FOLHA_PAD
 #define T21_GAP_CARD NV_CARD_GAP

@@ -1263,17 +1263,15 @@ static void pgCaminho(float g0, float a) {
 }
 
 // --- AS LINHAS ---------------------------------------------------------------------------
-// O interruptor das pranchas: trilho verde ligado, cinza desligado, o icone da
-// opcao dentro do botao branco. Ligado #27AF74, desligado #505865; sobre a linha
-// branca #16835B e #798293.
+// O interruptor: pn_chave 64 x 36 neutro; o cadeado de l->trava continua.
 static void pgInterruptor(const PgLin *l, float xd, float yc, float b, float a) {   // b: 1 = sobre a linha branca
-  float on = l->op >= 0 ? anim_clamp(aj2PilulaOn(l->op, l->liga), 0, 1) : l->liga ? 1.0f : 0.0f;
-  float cr = 39 - 17 * b, cg = 175 - 44 * b, cb = 116 - 25 * b, dr = 80 + 41 * b, dg = 88 + 42 * b, db = 101 + 46 * b;
-  GfxRect r = { xd - 56, yc - 16, 56, 32 };
-  if (l->trava) on = 0;
-  gfx_cor(r, 0.5f, (dr + (cr - dr) * on) / 255, (dg + (cg - dg) * on) / 255, (db + (cb - db) * on) / 255, a);
-  gfx_cor((GfxRect){ r.x + 3 + 24 * on, yc - 13, 26, 26 }, 0.5f, 1, 1, 1, a);
-  pgIcCor(l->trava ? "aj_lock" : l->ic, r.x + 16 + 24 * on, yc, 16, (int)(80 + (22 - 80) * on), (int)(88 + (131 - 88) * on), (int)(101 + (91 - 101) * on), a);
+  float on = l->trava ? 0.0f : (l->op >= 0 ? anim_clamp(aj2PilulaOn(l->op, l->liga), 0, 1) : l->liga ? 1.0f : 0.0f);
+  float x = xd - PN_CHAVE_W, y = yc - PN_CHAVE_H * 0.5f;
+  pn_chave(x, y, on, b, a);
+  if (l->trava) {
+    unsigned dentro = pn_mistura(NV_C_GLASS_BG, ajustes_foco_branco() ? NV_C_QR_PAPER : NV_C_GLASS_BG, pn_luz(b));
+    pgIcCor("aj_lock", x + 18, yc, 16, (dentro >> 24) & 255, (dentro >> 16) & 255, (dentro >> 8) & 255, a);
+  }
 }
 static void pgSenseIc(float cx, float cy, float lado, float a) {   // a marca sai pronta de uma miniatura
   if (!pvGota.fbo) {
@@ -1347,7 +1345,7 @@ static void pgLinha(const PgVista *v, int i, GfxRect ilha, float dy, float a, fl
     }
     xd -= c21 ? 36 : 38;
   }
-  if (l->liga >= 0) { pgInterruptor(l, xd, yc, tt, a); xd -= 56 + 16; }
+  if (l->liga >= 0) { pgInterruptor(l, xd, yc, tt, a); xd -= PN_CHAVE_W + 16; }
   else {
     if (l->trava) { pgIcCor("aj_lock", xd - 11, yc, 22, PG_RGB(pgMist(MUDO, ESC2, tt)), a); xd -= 34; }
     if (l->val[0]) {
