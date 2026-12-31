@@ -135,6 +135,9 @@ extern __attribute__((weak)) void farol_registrar_resultado(int acao, int ok);
 #include "livestall.h"
 #include "liveturbo.h"
 #include "bufavanco.h"
+#if NV_QUALIDADE_ADAPTAVEL
+#include "qualadapt.h"
+#endif
 #include "guialembrete.h"   /* aviso do lembrete de programa do guia */
 #include "epg.h"
 #include "posplay.h"
@@ -6260,6 +6263,19 @@ static void tentarProximaFonteVOD(void) {
   if (aposRecuperacao) { motivo = aposRecuperacao; tbRecForcarMotivo = 0; }
   if (!motivo) return;
   atual = stream_atual();
+#if defined(NV_ANDROID) && NV_QUALIDADE_ADAPTAVEL
+  // Prototipo (qualadapt.h), caso (a): onde a regra de hoje ja pode baixar a
+  // qualidade, uma versao menor do MESMO arquivo vem antes de outra fonte. So
+  // com o filme aberto, sem erro de decoder e sem saida de mesma qualidade (a
+  // mesma fonte que ainda nao foi retentada tambem e uma).
+  if ((motivo == 1 || motivo == 3) && !aposRecuperacao && !video_erro_decoder_codigo() &&
+      (video_fonte_tocou() || video_quadro_visto() || fonteVODRetentou)) {
+    int mesma = fonteFalha ? stream_falha_proxima_mesma(fonteFalha, fonteFalhaLista)
+                           : (motivo == 1 && atual >= 0 && !fonteVODRetentou) ||
+                             (fonteVODTentativas < VOD_FONTE_MAX_TENTATIVAS && stream_proxima_mesma(atual));
+    if (qa_falha_real(motivo == 3 ? (int)video_bufferando_ms() : 0, mesma)) return;
+  }
+#endif
   if (aposRecuperacao && recuperacaoVencida()) {
     encerrarRecuperacaoVencida();
     return;

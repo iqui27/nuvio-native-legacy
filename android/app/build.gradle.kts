@@ -67,6 +67,7 @@ android {
                     "-DNUVIO_RUST_MKVCORE=${(findProperty("nuvio.rustMkvcore") as String?) ?: ""}",
                     "-DNUVIO_LIBASS=${(findProperty("nuvio.libass") as String?) ?: ""}",
                     "-DNV_ANDROID_AUDIO_DELAY_EXPERIMENT=${if ((findProperty("nuvio.audioDelayExperiment") as String?) == "0") "OFF" else "ON"}",
+                    "-DNV_QUALIDADE_ADAPTAVEL=${(findProperty("nuvio.qualidadeAdaptavel") as String?)?.toIntOrNull()?.coerceIn(0, 2) ?: 0}",
                     // FFmpeg so das miniaturas (tools/android/ffmpeg-miniaturas.sh); sem a pasta, a rota de CPU fica de fora
                     "-DNUVIO_MINI_FFMPEG=${(findProperty("nuvio.miniFfmpeg") as String?)
                         ?: File(System.getProperty("user.home"), ".cache/nuvio-android/mini-ffmpeg").takeIf { it.isDirectory }?.path?.replace('\\', '/') ?: ""}",
