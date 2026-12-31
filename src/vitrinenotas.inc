@@ -21,8 +21,8 @@ static void cbAvFontes(const int *fontes, float t, float red, float a) {
     n++;
   }
   if (!n) return;
-  vao = n > 1 ? fminf(76, (1020 - soma) / (n-1)) : 0;
-  x = 1800 - soma - vao*(n-1);
+  vao = n > 1 ? fminf(76, (CB_XD(1800.0f) - CB_XE(780.0f) - soma) / (n-1)) : 0;
+  x = CB_XD(1800.0f) - soma - vao*(n-1);
   int ordem = 0;
   for (int i = 0; i < 5; i++) {
     if (valor[i] <= 0) continue;
@@ -36,23 +36,23 @@ static void cbAvFontes(const int *fontes, float t, float red, float a) {
       const float p[4] = {0,0.30f,0.70f,1};
       unsigned c = movfoco_cor(1, 1, 1, 0.34f * op), borda = movfoco_cor(1, 1, 1, 0);
       unsigned cores[4] = { borda, c, c, borda };
-      gfx_degrade((GfxRect){x-vao/2,815,1,40},0,0,4,p,cores);
+      gfx_degrade((GfxRect){x-vao/2,CB_Y(815.0f),1,40},0,0,4,p,cores);
     }
     if (tex) {
       float h = 50, w = h * tex_aspecto(url);
       if (w > logos[i]) { h *= logos[i]/w; w = logos[i]; }
       gfx_tex_aspect_atual = 0;
-      gfx_rect((GfxRect){x+(logos[i]-w)/2,835-h/2,w,h}, tex,GFX_ARTE,0,0,0,0,1,1,1,op);
+      gfx_rect((GfxRect){x+(logos[i]-w)/2,CB_Y(835.0f)-h/2,w,h}, tex,GFX_ARTE,0,0,0,0,1,1,1,op);
     }
     x += logos[i] + 14;
     cbAvNota(s, sizeof s, f, (int)(valor[i]*k+0.5f));
     float fim = x + largura[i], dy = 10*(1-k);
     if (pct) {
       fim -= cbTextoLarg(TXT_CB_32B, "%");
-      cbTexto(TXT_CB_32B, "%", NV_C_GLASS_FG, fim, 818+dy, op);
+      cbTexto(TXT_CB_32B, "%", NV_C_GLASS_FG, fim, CB_Y(818.0f)+dy, op);
       fim -= 2;
     }
-    cbTexto(TXT_CB_44B, s, NV_C_GLASS_FG, fim-cbTextoLarg(TXT_CB_44B,s),808+dy,op);
+    cbTexto(TXT_CB_44B, s, NV_C_GLASS_FG, fim-cbTextoLarg(TXT_CB_44B,s),CB_Y(808.0f)+dy,op);
     x += largura[i] + vao;
   }
 }
@@ -72,21 +72,23 @@ static void cbAvComparar(int cr, int pu, float a) {
     num[i]=cbTextoLarg(TXT_CB_38B,val[i]);
     espaco=fmaxf(espaco,34+20+w[i]+num[i]);
   }
-  float metade = fmaxf(1,482-espaco);
+  // As duas barras vao da coluna (780) a margem direita, com o fiel no meio.
+  const float esq = CB_XE(780.0f), dir = CB_XD(1800.0f), meio = (esq+dir)/2;
+  float metade = fmaxf(1,meio-esq-28-espaco);
   for (int i=0; i<2; i++) {
-    float x = i ? 1800-espaco : 780+espaco-num[i];
-    float tx = i ? (x+num[i]+1766-w[i])/2 : (814+x-w[i])/2;
-    cbIcone(i?"icons8-user-group-man-man":"icons8-news",i?1766:780,904,34,NV_C_GLASS_FG_88,a);
-    cbTexto(TXT_CB_24M,rot[i],NV_C_GLASS_FG_88,tx,906,a);
-    cbTexto(TXT_CB_38B,val[i],NV_C_GLASS_FG,x,898,a);
-    GfxRect r={i?1298:1282-metade,914.5f,metade,13};
+    float x = i ? dir-espaco : esq+espaco-num[i];
+    float tx = i ? (x+num[i]+dir-34-w[i])/2 : (esq+34+x-w[i])/2;
+    cbIcone(i?"icons8-user-group-man-man":"icons8-news",i?dir-34:esq,CB_Y(904.0f),34,NV_C_GLASS_FG_88,a);
+    cbTexto(TXT_CB_24M,rot[i],NV_C_GLASS_FG_88,tx,CB_Y(906.0f),a);
+    cbTexto(TXT_CB_38B,val[i],NV_C_GLASS_FG,x,CB_Y(898.0f),a);
+    GfxRect r={i?meio+8:meio-8-metade,CB_Y(914.5f),metade,13};
     gfx_cor(r,0.5f,1,1,1,0.21f*a);
     r.w *= k*anim_clamp(nota[i]/100.0f,0,1);
     if (r.w <= 0.01f) continue;
-    if (!i) r.x = 1282-r.w;
+    if (!i) r.x = meio-8-r.w;
     const float p[2]={0,1};
     unsigned cor[2]={movfoco_cor(1,1,1,a),movfoco_cor(0.88f,0.875f,0.875f,a)};
     gfx_degrade(r,0.5f,0,2,p,cor);
   }
-  gfx_cor((GfxRect){1288,906,4,30},2.0f/30,1,1,1,0.63f*a);
+  gfx_cor((GfxRect){meio-2,CB_Y(906.0f),4,30},2.0f/30,1,1,1,0.63f*a);
 }

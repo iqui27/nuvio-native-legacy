@@ -313,7 +313,8 @@ void gfx_escala_txt_definir(float s) { if (!escTxtFixa) escTxt = (s >= 0.8f && s
 float gfx_escala_ui(void) { return escUi * escTxt; }
 float gfx_escala_ui_base(void) { return escUi; }
 float gfx_escala_txt(void) { return escTxt; }
-float gfx_poster_k(void) { return escAtiva != 1.0f ? 1.0f / escTxt : 1.0f; }
+// Abaixo de 100% a tela inteira fica menor, cartaz incluido: nada volta ao px antigo.
+float gfx_poster_k(void) { return escAtiva != 1.0f && escTxt > 1.0f ? 1.0f / escTxt : 1.0f; }
 float gfx_escala(void) { return escAtiva; }
 float gfx_escala_entrar(void) { float a = escAtiva; escAtiva = escUi * escTxt; return a; }
 float gfx_escala_tela_txt(void) { return (escTxt != 1.0f && escAtiva == escTxt) ? escTxt : 1.0f; }
@@ -7450,13 +7451,19 @@ static void dinResolverAdiado(void) {
 // rampa de borda do SDF e as quinas arredondadas continuarem vendo o fundo.
 // Com a tesoura ativa guarda so a parte visivel. Nenhuma chamada GL.
 void gfx_mascara_opaca(GfxRect r, float raioPx) {
-  float c = (raioPx > 0.0f ? raioPx : 0.0f) + 1.0f;
+  float c, m = 1.0f;
   GfxRect a, b;
-  if (!dinPendente || !dinAdiado || miniAtiva || snapAtivo || giroOn || escAtiva != 1.0f ||
+  if (!dinPendente || !dinAdiado || miniAtiva || snapAtivo || giroOn ||
       gfx_opacidade_grupo < 0.999f) return;
+  if (escAtiva != 1.0f) {
+    // dinOp fala em px da tela. O encaixe move a borda ate meio pixel: 2 px para dentro.
+    r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raioPx *= escAtiva;
+    m = 2.0f;
+  }
+  c = (raioPx > 0.0f ? raioPx : 0.0f) + m;
   if (r.w < 2.0f * c + 4.0f || r.h < 2.0f * c + 4.0f || dinNOp + 2 > DIN_NOP) return;
-  a = (GfxRect){ r.x + c, r.y + 1.0f, r.w - 2.0f * c, r.h - 2.0f };
-  b = (GfxRect){ r.x + 1.0f, r.y + c, r.w - 2.0f, r.h - 2.0f * c };
+  a = (GfxRect){ r.x + c, r.y + m, r.w - 2.0f * c, r.h - 2.0f * m };
+  b = (GfxRect){ r.x + m, r.y + c, r.w - 2.0f * m, r.h - 2.0f * c };
   if (recorteAtivo) {
     // recorteBox e em pixels do buffer, origem embaixo: volta ao layout.
     float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H;
@@ -9247,7 +9254,7 @@ int gfx_furo_veu_guia(float baixo) {
   // caminho que desenha o furo e os dois veus no alvo corrente.
   if (veuGuiaFalhou || !progs[GFX_COPIA].prog || !progs[GFX_VEU_CSS].prog ||
       gfx_modos_desligados || miniAtiva || snapAtivo || giroOn || recorteAtivo ||
-      gfxTr.on || escAtiva != 1.0f || gfx_opacidade_grupo != 1.0f ||
+      gfxTr.on || gfx_opacidade_grupo != 1.0f ||
       gfx_hdr_ui < 0.999f || !blendLigado ||
       subAtual[0] != 0.0f || subAtual[1] != 0.0f || subAtual[2] != 1.0f || subAtual[3] != 1.0f ||
       telaW != (int)NV_TELA_W || telaH != (int)NV_TELA_H) return 0;
@@ -9276,7 +9283,9 @@ int gfx_furo_veu_guia(float baixo) {
   }
   vidroFuro(tela);
   gfxBlend(0);
-  gfx_rect(tela, veuGuia.tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+  { ESC_REAL_INI();
+    gfx_rect(tela, veuGuia.tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+    ESC_REAL_FIM(); }
   gfxBlend(1);
   return 1;
 }
@@ -9368,7 +9377,7 @@ static int cenaPode(void) {
   return (gfx_cena_ligada == 1 || (gfx_cena_ligada == 2 && cenaLisa)) && !cenaFalhou && !cenaModo && progs[GFX_COPIA].prog && blendLigado &&
          !gfx_modos_desligados && !misturaEspecial && !miniAtiva && !snapAtivo && !assandoAmb &&
          !giroOn && !recorteAtivo && !gfxTr.on && !furoAtivo && !vetoEmTransicao &&
-         (cenaLisa || (escAtiva == 1.0f && gfx_hdr_ui >= 0.999f)) && gfx_opacidade_grupo == 1.0f && !gfx_hdr_output &&
+         (cenaLisa || gfx_hdr_ui >= 0.999f) && gfx_opacidade_grupo == 1.0f && !gfx_hdr_output &&
          subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f;
 }
 static void cenaCaixaZerar(void) {
@@ -9430,7 +9439,7 @@ void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), voi
   if (cenaLisa) {
     const float e[] = { telaLisa[0], telaLisa[1], telaLisa[2], telaLisa[3], gfx_hdr_ui, escAtiva };
     cenaSoma = vidroSomaBuf32(cenaSoma, e, sizeof e);
-  }
+  } else cenaSoma = vidroSomaBuf32(cenaSoma, &escAtiva, sizeof escAtiva);
   somaFundo = cenaSoma;
   if (cenas[i].pronta && cenas[i].w == telaW && cenas[i].h == telaH) {
     CENA_ESTADO(CENA_GUARDA)
@@ -9822,24 +9831,24 @@ int gfx_fundo_fixo_tom(GLuint tex, float aspecto, int variante, float tom,
                        void (*pintar)(GLuint, float, int)) {
   static unsigned geracao, contexto, ultimo;
   static int pronta, anterior, leve;
-  static float asp, dither, tomAnterior;
+  static float asp, dither, tomAnterior, escala;
   static void (*desenho)(GLuint, float, int);
   if (!tex || !snapFbo || snapAtivo || miniAtiva || giroOn || recorteAtivo ||
-      gfxTr.on || escAtiva != 1.0f || gfx_opacidade_grupo != 1.0f ||
+      gfxTr.on || gfx_opacidade_grupo != 1.0f ||
       gfx_hdr_output || gfx_hdr_ui != 1.0f || gfx_osd_mult != 1.0f ||
       gfx_modos_desligados || gfx_desliza_atual != 0.0f || !blendLigado ||
       telaW != snapW || telaH != snapH || subAtual[0] != 0 || subAtual[1] != 0 ||
       subAtual[2] != 1 || subAtual[3] != 1) return 0;
   float ruido = ajustes_suavizar_degrades();
   int igual = fundoFixoFonte == tex && asp == aspecto && desenho == pintar &&
-              anterior == variante && tomAnterior == tom &&
+              anterior == variante && tomAnterior == tom && escala == escAtiva &&
               leve == efeitosLeves && dither == ruido &&
               contexto == gfx_ctx_geracao() && geracao == snapGeracao;
   unsigned intervalo = gfx_quadro_n - ultimo;
   ultimo = gfx_quadro_n;
   if (!igual) {
     fundoFixoFonte = tex; asp = aspecto; desenho = pintar; anterior = variante;
-    tomAnterior = tom;
+    tomAnterior = tom; escala = escAtiva;
     leve = efeitosLeves; dither = ruido; contexto = gfx_ctx_geracao();
     geracao = snapGeracao; pronta = 0;
     return 0;
@@ -10220,12 +10229,14 @@ static int degradeIntervaloAtivo(int n, const float *pos, const float cores[4][4
 
 // Nao usar o composto se o estado mudaria o alfa entre as passadas. Dentro
 // do snapshot o desenho original serve tambem de referencia pixel a pixel.
+// Os compostos sao sempre de tela cheia, com medidas em fracao dela: a camada
+// ampliada ou reduzida (escala.h) nao os toca, e eles saem em pixel real.
 static int compostoCb(GfxModo modo) {
   static int falhou[2];
   if (gfx_modos_desligados || gfx_opacidade_grupo != 1.0f || !blendLigado ||
       gfx_hdr_output || gfx_hdr_ui != 1.0f || gfx_osd_mult != 1.0f ||
       snapAtivo || miniAtiva || giroOn || gfxTr.on || recorteAtivo ||
-      gfx_desliza_atual != 0 || escAtiva != 1.0f || misturaEspecial) return 0;
+      gfx_desliza_atual != 0 || misturaEspecial) return 0;
   if (progs[modo].prog) return 1;
   int i = modo == GFX_VEUS_CB;
   if (falhou[i]) return 0;
@@ -10240,8 +10251,10 @@ int gfx_arte_cb(GLuint atual, float asp, float alfa, GLuint anterior, float aspA
   camAspB = anterior ? aspAnt : asp;
   camAlfaB = anterior ? base : 0;
   gfx_tex_aspect_atual = asp;
-  gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, atual, GFX_ARTE_CB,
-           alfa, 0, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), base);
+  { ESC_REAL_INI();
+    gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, atual, GFX_ARTE_CB,
+             alfa, 0, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), base);
+    ESC_REAL_FIM(); }
   gfx_tex_aspect_atual = 0;
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
   return 1;
@@ -10252,8 +10265,10 @@ int gfx_cortina_cb(GLuint nova, float asp, GLuint anterior, float aspAnt, float 
   camTexB = anterior; camAspB = aspAnt; camAlfaB = nova ? 1.0f : 0.0f;
   if (!nova) { nova = anterior; asp = aspAnt; a = 0.999f; }   // recolhe: a saida tem alfa por pixel
   gfx_tex_aspect_atual = asp;
-  gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, nova, GFX_ARTE_CB,
-           e, dx, dy, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+  { ESC_REAL_INI();
+    gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, nova, GFX_ARTE_CB,
+             e, dx, dy, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), a);
+    ESC_REAL_FIM(); }
   gfx_tex_aspect_atual = 0;
   glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
   return 1;
@@ -10286,14 +10301,15 @@ int gfx_veus_cb(const GfxVeuCb *vertical, const GfxVeuCb *segundo, int horizonta
   if (!rampasCb(vertical, alfa, 4, gfxG4p, gfxG4c[0], gfxG4c[1], &gfxG4c[3][2]) ||
       !rampasCb(segundo, alfa, 2, gfxG4c[2], gfxG4c[2]+2, gfxG4c[3], &gfxG4c[3][3])) return 0;
   // Radial: uPar = (2 + rx, ry), uRaio = cy (o corpo do GFX_VEUS_CB nao usa canto).
-  if (horizontal == GFX_VEU_RADIAL) {
-    if (segundo->rx <= 0.0f || segundo->ry <= 0.0f) return 0;
+  if (horizontal == GFX_VEU_RADIAL && (segundo->rx <= 0.0f || segundo->ry <= 0.0f)) return 0;
+  ESC_REAL_INI();
+  if (horizontal == GFX_VEU_RADIAL)
     gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, 0, GFX_VEUS_CB,
              0, 2.0f + segundo->rx, segundo->ry, segundo->cy, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1);
-    return 1;
-  }
-  gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, 0, GFX_VEUS_CB,
-           0, (float)horizontal, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1);
+  else
+    gfx_rect((GfxRect){0,0,NV_TELA_W,NV_TELA_H}, 0, GFX_VEUS_CB,
+             0, (float)horizontal, 0, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 1);
+  ESC_REAL_FIM();
   return 1;
 }
 
@@ -10601,8 +10617,14 @@ static int radialDeTela(GfxRect r, float cx, float cy, float rx, float ry,
   float k[20], c[4];
   int m = 0;
   GLuint t;
+  // Em pixel real; 0,01 e a sobra da conta quando a camada tem fator.
+  if (escAtiva != 1.0f) {
+    r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva;
+    if (fabsf(r.w - NV_TELA_W) < 0.01f) r.w = NV_TELA_W;
+    if (fabsf(r.h - NV_TELA_H) < 0.01f) r.h = NV_TELA_H;
+  }
   if (assandoAmb || snapAtivo || miniAtiva || recorteAtivo || giroOn || efeitosMinimos ||
-      gfxTr.on || escAtiva != 1.0f || gfx_opacidade_grupo < 0.999f ||
+      gfxTr.on || gfx_opacidade_grupo < 0.999f ||
       r.x > 0.0f || r.y > 0.0f || r.x + r.w < NV_TELA_W || r.y + r.h < NV_TELA_H ||
       r.w > NV_TELA_W || r.h > NV_TELA_H) return 0;
   k[m++] = cx; k[m++] = cy; k[m++] = rx; k[m++] = ry; k[m++] = (float)n;

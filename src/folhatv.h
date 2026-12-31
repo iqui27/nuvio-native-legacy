@@ -71,7 +71,7 @@ typedef struct {
   Modal21P5 p5;
   TfCena cena[2];
   int at, id, etapa, aberta, montou;
-  float escala;              // tamanho da interface de quem abre
+  float escala;              // tamanho da interface de quem abre (0 = 100%; abaixo de 1 a folha encolhe)
   int semTopo;               // outra capsula ja mostra a hora: o cabecalho fica so com o titulo
   float troca;               // troca de etapa 0..1
   GfxRect cx; float perg;    // a caixa e o cabecalho perseguem a cena
@@ -232,14 +232,16 @@ static inline TfCena *tfMontar(Folha *f, int id, int etapa, float w, const char 
   c->tit = tfGuardar(c, titulo ? titulo : "");
   return c;
 }
+// So a interface menor da TV encolhe a folha: a densidade do computador (0,78) nao chega aqui.
+static inline float tfPedida(const Folha *f) { return fmaxf(f->escala > 0 ? f->escala : 1, fminf(1, gfx_escala_txt())); }
 static inline float tfEscala(const Folha *f, const TfCena *c) {
-  float e = f->escala > 1 ? f->escala : 1, max = c->pergunta ? 1040.0f : 1018.0f;
+  float e = tfPedida(f), piso = fminf(e, 1), max = c->pergunta ? 1040.0f : 1018.0f;
   if (c->h > 0 && c->h * e > max) e = max / c->h;
   if (c->w * e > 1824.0f) e = 1824.0f / c->w;
-  return e < 1 ? 1 : e;
+  return e < piso ? piso : e;
 }
 // O teto da folha no tamanho de interface de quem abriu.
-static inline float tfMaxH(const Folha *f) { return f->escala > 1 ? fmaxf(620, 1018.0f / f->escala) : 1018.0f; }
+static inline float tfMaxH(const Folha *f) { float e = tfPedida(f); return e > 1 ? fmaxf(620, 1018.0f / e) : 1018.0f / e; }
 static inline GfxRect tfDestino(const Folha *f, const TfCena *c) {
   float e = tfEscala(f, c);
   if (c->pergunta) return (GfxRect){ (1920.0f / e - c->w) * 0.5f, roundf((1080.0f / e - c->h) * 0.5f), c->w, c->h };
@@ -259,12 +261,13 @@ static inline float tfRolAlvo(const TfCena *c, float rol) {
 }
 static inline void tfPronta(Folha *f, float altura) {
   TfCena *c = tfCena(f);
-  c->h = fminf(altura, 1018.0f);
+  c->h = fminf(altura, fmaxf(1018.0f, tfMaxH(f)));
   if (f->aberta && f->p5.estado != M21_FECHANDO && f->p5.estado != M21_FECHADO) return;
   { GfxRect o = modal21_p5_origem_padrao();
     float e = tfEscala(f, c);
     f->cx = tfDestino(f, c);
-    o.x /= e; o.y /= e; o.w /= e; o.h /= e;
+    if (e < 1) { o.x = (o.x + o.w) / e - o.w; o.y /= e; }   // a capsula encolhe junto, presa ao canto
+    else { o.x /= e; o.y /= e; o.w /= e; o.h /= e; }
     f->p5.estado = M21_FECHADO;
     modal21_p5_abrir(&f->p5, c->pergunta ? MODAL21_FORMA_PERGUNTA : MODAL21_FORMA_FOLHA, o, o.h * 0.5f, f->cx,
                      (float)NV_R_ISLAND_MODAL, 1, 0, tfReduz());
@@ -496,9 +499,10 @@ static inline void tfCenaDesenhar(const Folha *f, const TfCena *c, float x0, flo
 // O relogio e o perfil acompanham o canto enquanto a capsula vira folha.
 static inline void tfTopo(GfxRect r, float perg, float p, float a) {
   char hora[16] = "";
+  float yc = rel_linha(r.y);
   if (a <= 0.004f) return;
   hora_tela_t(hora, sizeof hora, time(NULL));
-  rel_desenhar(r.x + r.w - REL_PAD - 26 * perg * p, rel_linha(r.y) + 36 * perg * p, hora, a);
+  rel_desenhar(r.x + r.w - REL_PAD - 26 * perg * p, yc + 36 * perg * p, hora, a);
 }
 static inline void tfDesenhar(Folha *f) {
   const TfCena *c = tfCena(f), *v = &f->cena[f->at ^ 1];

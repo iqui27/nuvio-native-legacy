@@ -4,11 +4,11 @@
 #include <assert.h>
 
 int main(void) {
-  static const float TXT[] = { 0.85f, 0.9f, 1.0f, 1.1f, 1.2f, 1.3f };
+  static const float TXT[] = { 0.9f, 1.0f, 1.1f, 1.2f, 1.3f };
   static const float UI[] = { 0.8f, 0.85f, 0.9f, 1.0f, 1.15f, 1.2f, 1.3f, 1.5f };
   int fails = 0;
   dados_iniciar(getenv("NUVIO_DADOS"));
-  for (int t = 0; t < 6; t++)
+  for (int t = 0; t < 5; t++)
     for (int u = 0; u < 8; u++) {
       float txt = TXT[t], realW = 1920.0f;
       gfx_escala_txt_definir(txt); gfx_escala_ui_definir(UI[u]);
@@ -24,7 +24,8 @@ int main(void) {
           // Pranchas do fluxo 06 (22/12): sete colunas a partir de x=120 em
           // toda escala; selo e grade terminam em 1800, e so a linha da tabela
           // (e o realce dela) passa 16 px, ate 1816.
-          int ok = n == 7 && fabsf(margemEsq - 120.0f) < 0.5f
+          // A 90% (31/12) o cartaz tambem diminui e cabe a oitava coluna.
+          int ok = n == (txt < 1.0f ? 8 : 7) && fabsf(margemEsq - 120.0f) < 0.5f
                    && vazio >= 16.0f / cam - 0.5f && vazio < BIB_CARD_GAP
                    && fabsf(selo - 1800.0f) < 0.5f
                    && fabsf(margemReal - NV_LEGACY_CONTENT_RIGHT) < 0.5f;

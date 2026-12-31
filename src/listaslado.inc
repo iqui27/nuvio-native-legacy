@@ -58,7 +58,7 @@ static void cbLfEpNumero(int num, float a) {
   if (a <= 0.002f || num <= 0) return;
   snprintf(s, sizeof s, "%d", num);
   float m = cbVitMola(cbVitT - 0.30f, 12, 0.72f);
-  cbTexto(TXT_CB_200B, s, cbLfRgba(0), 108.0f, 545.0f + 110*(1-m), a * fminf(1, 2*m));
+  cbTexto(TXT_CB_200B, s, cbLfRgba(0), CB_XE(108.0f), CB_Y(545.0f) + 110*(1-m), a * fminf(1, 2*m));
 }
 // O pe do cartao em capitulos, quando o episodio ja tocou aqui e o arquivo os traz.
 // ---- Elenco -----------------------------------------------------------------
@@ -101,7 +101,7 @@ static void cbLfLeque(long pessoa, const char *nome, const char *foto, float a) 
   if (n < 2) return;
   entra += cbDt;
   a *= cbVitCasc(entra);
-  cbTexto(TXT_CB_19M, i18n("Também em"), NV_C_GLASS_FG, 464.0f, 500.0f, a);
+  cbTexto(TXT_CB_19M, i18n("Também em"), NV_C_GLASS_FG, CB_XE(464.0f), CB_Y(500.0f), a);
   for (i = 0; i < 5; i++) {
     // Os de fora primeiro, o do meio por cima.
     int k = n >= 5 ? i : i + (5 - n);
@@ -110,7 +110,7 @@ static void cbLfLeque(long pessoa, const char *nome, const char *foto, float a) 
     if (k >= 5) continue;
     float m = cbVitMola(entra - 0.035f*i, 13, 0.78f);
     if (m <= 0) continue;
-    cx = anim_mistura(723, POS[k][0], m); cy = POS[k][1] + 26*(1-m);
+    cx = CB_XE(anim_mistura(723, POS[k][0], m)); cy = CB_Y(POS[k][1]) + 26*(1-m);
     r = (GfxRect){ cx - 62.0f, cy - 93.0f, 124.0f, 186.0f };
     gfx_girar(POS[k][2] * 0.0174533f, cx, cy);
     gfx_sombra_caixa(r, 12.0f, 0.0f, 10.0f, 22.0f, movfoco_cor(0, 0, 0, 0.6f * a));
@@ -165,38 +165,38 @@ static void cbLfRelLado(int i, int n, float a) {
   const CatItem *ci = cat_item(idx);
   const char *sin = extras_relacionado_sinopse(i), *an = extras_relacionado_ano(i);
   char l[200], meta[120] = "", pos[32];
-  float x = 120.0f;
+  float x = CB_XE(120.0f);
   int k, nota = extras_relacionado_nota(i), comuns = 0;
   int minha = nf_norm100(EX_TMDB, extras_nota(EX_TMDB));
   if (a <= 0.002f) return;
   snprintf(pos, sizeof pos, i18n("%d de %d"), i + 1, n);
   snprintf(l, sizeof l, "%s  \xc2\xb7  %s", i18n("Mais como este"), pos);
-  cbTexto(TXT_CB_24M, l, NV_C_GLASS_FG_66, x, 540.0f, a);
-  cbTextoVivo(&v1, TXT_CB_52B, extras_relacionado_titulo(i), NV_C_GLASS_FG, x, 578.0f, 660.0f, 0, a);
+  cbTexto(TXT_CB_24M, l, NV_C_GLASS_FG_66, x, CB_Y(540.0f), a);
+  cbTextoVivo(&v1, TXT_CB_52B, extras_relacionado_titulo(i), NV_C_GLASS_FG, x, CB_Y(578.0f), 660.0f, 0, a);
   if (an) snprintf(meta, sizeof meta, "%s", an);
   for (k = 0; k < 3; k++) { const char *g = cbLfGenero(extras_relacionado_genero(i, k));
     if (g) snprintf(meta + strlen(meta), sizeof meta - strlen(meta), "%s%s", meta[0] ? "  \xc2\xb7  " : "", i18n(g)); }
-  cbTextoVivo(&v2, TXT_CB_22B, meta, NV_C_GLASS_FG, x, 650.0f, 660.0f, 0, a);
-  if (sin[0]) txt_bloco_corta_bruto(TXT_CB_22R, sin, GFX_TOK_BYTES(NV_C_GLASS_FG_88), x, 688.0f, 660.0f, 31.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
+  cbTextoVivo(&v2, TXT_CB_22B, meta, NV_C_GLASS_FG, x, CB_Y(650.0f), 660.0f, 0, a);
+  if (sin[0]) txt_bloco_corta_bruto(TXT_CB_22R, sin, GFX_TOK_BYTES(NV_C_GLASS_FG_88), x, CB_Y(688.0f), 660.0f, 31.0f, a * GFX_TOK_A(NV_C_GLASS_FG_88), 3);
   // O que os dois tem em comum: os generos deste que o titulo da pagina tambem tem.
   for (k = 0; k < 4 && ci; k++) {
     const char *g = cbLfGenero(extras_relacionado_genero(i, k));
     float w, c[3];
     if (!g || (!strstr(ci->genero, g) && !strstr(ci->genero, i18n(g)))) continue;
     w = cbTextoLarg(TXT_CB_19M, i18n(g)) + 62.0f;
-    if (x + w > 790.0f) break;
-    if (!comuns) { snprintf(l, sizeof l, i18n("Em comum com %s"), ci->titulo); cbTextoVivo(&v3, TXT_CB_19M, l, NV_C_GLASS_FG_66, 120.0f, 808.0f, 660.0f, 0, a); }
+    if (x + w > CB_XE(790.0f)) break;
+    if (!comuns) { snprintf(l, sizeof l, i18n("Em comum com %s"), ci->titulo); cbTextoVivo(&v3, TXT_CB_19M, l, NV_C_GLASS_FG_66, CB_XE(120.0f), CB_Y(808.0f), 660.0f, 0, a); }
     comuns++;
     cbCorTom(0, &c[0], &c[1], &c[2]);
-    gfx_cor((GfxRect){ x, 840.0f, w, 44.0f }, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.62f * a);
-    gfx_icone((GfxRect){ x + 18.0f, 852.0f, 20.0f, 20.0f }, "aj_check", c[0], c[1], c[2], a);
-    cbTexto(TXT_CB_19M, i18n(g), NV_C_GLASS_FG, x + 46.0f, 850.0f, a);
+    gfx_cor((GfxRect){ x, CB_Y(840.0f), w, 44.0f }, 0.5f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.62f * a);
+    gfx_icone((GfxRect){ x + 18.0f, CB_Y(852.0f), 20.0f, 20.0f }, "aj_check", c[0], c[1], c[2], a);
+    cbTexto(TXT_CB_19M, i18n(g), NV_C_GLASS_FG, x + 46.0f, CB_Y(850.0f), a);
     x += w + 10.0f;
   }
   if (nota > 0 && minha > 0) {
-    cbTexto(TXT_CB_19M, i18n("Nota do TMDB"), NV_C_GLASS_FG_66, 848.0f, 808.0f, a);
-    cbLfAnelNota(848.0f, 842.0f, nota, cbLfNivel(nota), i18n("Este"), 1, a);
-    cbLfAnelNota(968.0f, 842.0f, minha, cbLfNivel(minha), ci ? ci->titulo : "", 0, a);
+    cbTexto(TXT_CB_19M, i18n("Nota do TMDB"), NV_C_GLASS_FG_66, CB_XE(848.0f), CB_Y(808.0f), a);
+    cbLfAnelNota(CB_XE(848.0f), CB_Y(842.0f), nota, cbLfNivel(nota), i18n("Este"), 1, a);
+    cbLfAnelNota(CB_XE(968.0f), CB_Y(842.0f), minha, cbLfNivel(minha), ci ? ci->titulo : "", 0, a);
   }
 }
 
@@ -207,23 +207,23 @@ static void cbLfPelicula(int i, float a) {
   float c[3];
   int k;
   if (a <= 0.002f || !yt || !yt[0]) return;
-  gfx_sombra_caixa((GfxRect){ 120.0f, 716.0f, 906.0f, 188.0f }, 14.0f, 0.0f, 14.0f, 32.0f, movfoco_cor(0, 0, 0, 0.55f * a));
-  gfx_cor((GfxRect){ 120.0f, 716.0f, 906.0f, 188.0f }, 14.0f / 188.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.95f * a);
+  gfx_sombra_caixa((GfxRect){ CB_XE(120.0f), CB_Y(716.0f), 906.0f, 188.0f }, 14.0f, 0.0f, 14.0f, 32.0f, movfoco_cor(0, 0, 0, 0.55f * a));
+  gfx_cor((GfxRect){ CB_XE(120.0f), CB_Y(716.0f), 906.0f, 188.0f }, 14.0f / 188.0f, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.95f * a);
   for (k = 0; k < 26; k++) {
-    gfx_cor((GfxRect){ 134.0f + (float)k * 34.4f, 726.0f, 16.0f, 16.0f }, 0.25f, 1, 1, 1, 0.25f * a);
-    gfx_cor((GfxRect){ 134.0f + (float)k * 34.4f, 878.0f, 16.0f, 16.0f }, 0.25f, 1, 1, 1, 0.25f * a);
+    gfx_cor((GfxRect){ CB_XE(134.0f) + (float)k * 34.4f, CB_Y(726.0f), 16.0f, 16.0f }, 0.25f, 1, 1, 1, 0.25f * a);
+    gfx_cor((GfxRect){ CB_XE(134.0f) + (float)k * 34.4f, CB_Y(878.0f), 16.0f, 16.0f }, 0.25f, 1, 1, 1, 0.25f * a);
   }
   for (k = 0; k < 3; k++) {
     char u[128];
-    GfxRect r = { 134.0f + (float)k * 296.0f, 750.0f, 286.0f, 120.0f };
+    GfxRect r = { CB_XE(134.0f) + (float)k * 296.0f, CB_Y(750.0f), 286.0f, 120.0f };
     snprintf(u, sizeof u, "https://img.youtube.com/vi/%s/hq%d.jpg", yt, k + 1);
     cbRetrato(u, r, 6.0f, a);
   }
   cbCorTom(0, &c[0], &c[1], &c[2]);
-  gfx_cor((GfxRect){ 120.0f + 906.0f * 0.5f - 1.5f, 720.0f, 3.0f, 180.0f }, 0.5f, c[0], c[1], c[2], a);
+  gfx_cor((GfxRect){ CB_XE(120.0f) + 906.0f * 0.5f - 1.5f, CB_Y(720.0f), 3.0f, 180.0f }, 0.5f, c[0], c[1], c[2], a);
 }
 
 // ---- Resenhas ---------------------------------------------------------------
 static void cbLfAspas(float y, float a) {
-  if (a > 0.002f) cbTexto(TXT_CB_200B, "\xe2\x80\x9c", cbLfRgba(0), 114.0f, y, a);
+  if (a > 0.002f) cbTexto(TXT_CB_200B, "\xe2\x80\x9c", cbLfRgba(0), CB_XE(114.0f), y, a);
 }

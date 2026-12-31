@@ -113,7 +113,7 @@ static float gs_morph_val(void) {
 
 /* O jogo ocupa a tela inteira nos dois estados (22/12); so a abertura e a saida
  * vao do cartao de origem ate ela. Espaco local do Match Center: origem em (48, 144). */
-static GfxRect gs_match_video_rect_local(float t) { (void)t; return (GfxRect){-48.0f, -144.0f, NV_TELA_W, NV_TELA_H}; }
+static GfxRect gs_match_video_rect_local(float t) { (void)t; TXT_INI(); GfxRect r = {-48.0f, -144.0f, NV_TELA_W, NV_TELA_H}; TXT_FIM(); return r; }
 static GfxRect gs_match_video_rect_futuro_local(float t) { return gs_match_video_rect_local(t); }
 
 static GfxRect gs_mc_rect_colapsado(int futuro) {
@@ -642,13 +642,13 @@ static void gs_event_open_origem(const EspEvento *e, int open_details, int tab, 
 
 static void gs_event_open_mode(const EspEvento *e, int open_details, int tab) {
   int kind = GS_ORIGEM_OUTRO;
-  GfxRect orig = {48.0f, 208.0f, 1196.0f, 496.0f};
+  GfxRect orig = gs_r_hero();
   if (!strcmp(screen, "esportes-ligas")) {
     kind = open_details ? GS_ORIGEM_HUB_AGENDA : GS_ORIGEM_HUB_HERO;
-    orig = (GfxRect){48.0f, 208.0f, 1196.0f, 496.0f};
+    orig = gs_r_hero();
   } else if (!strcmp(screen, "esportes-liga")) {
     kind = GS_ORIGEM_COMP;
-    orig = (GfxRect){1152.0f, 324.0f, 720.0f, 405.0f};
+    orig = gs_r_previa();
   }
   gs_event_open_origem(e, open_details, tab, kind, orig);
 }

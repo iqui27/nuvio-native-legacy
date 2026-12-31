@@ -4,12 +4,11 @@
 // acendendo e tres botoes. Tudo sai do Diario deste perfil; o que nao se sabe
 // nao aparece.
 #define PK_BTN_N    3
-#define PK_BTN_Y  792.0f
+#define PK_BTN_Y  (792.0f + PF_TOPO)
 #define PK_BTN_H   PN_ACAO_H
-#define PK_CARTAZ_Y 410.0f
+#define PK_CARTAZ_Y (410.0f + PF_TOPO)
 #define PK_CARTAZ_W 196.0f
 #define PK_CARTAZ_H 294.0f
-static const GfxRect pkCristal = { 1150.0f, 350.0f, 380.0f, 380.0f };
 static int pkFoco;
 
 static struct {
@@ -74,18 +73,9 @@ static void pkCartaz(GfxRect r, const char *url, float a) {
   gfx_tex_aspect_atual = 0;
 }
 
-static void desenharPerfilKids(Uint32 agora, float a) {
-  static const char *const ICONES[PK_BTN_N] = { "aj_play", "aj_star", "aj_book-open" };
-  const ContaPerfil *cp = perfis_item_ativo();
-  const char *nm = cp && cp->nome[0] ? cp->nome : i18n("Perfil");
-  char s[160], apoio[200];
-  float x = PF_PAGE_X;
-  int tem = temDados && !semDadosEstado(estado), filmes = tem ? dados.filmes : 0, eps = tem ? dados.episodios : 0;
-  assegurarPreviasDiary();
-  pkAssegurarCristal();
-
-  // A cena do que ela mais viu no mes; os veus seguram o texto. So
-  // cena de verdade: um cartaz esticado na tela inteira nao serve.
+// A cena do que ela mais viu no mes; os veus seguram o texto. So
+// cena de verdade: um cartaz esticado na tela inteira nao serve.
+static void pkCena(Uint32 agora, int tem, float a) {
   if (tem && dados.nDestaques > 0) {
     const PerfilDestaque *h = &dados.destaques[0];
     const DestCache *c = destResolver(0, h, (unsigned)(agora >> 8));
@@ -104,9 +94,17 @@ static void desenharPerfilKids(Uint32 agora, float a) {
       }
     }
   }
+}
 
-  desenharAvatarDisco((GfxRect){ PF_PAGE_X, 56.0f, 72.0f, 72.0f }, perfis_ativo(), cp ? cp->avatarUrl : "", nm, 1, a);
-  escreverTokBruta(papelDisplay(), nm, NV_C_GLASS_FG, 190.0f, 66.0f, 900.0f, a);
+static void pkCorpo(Uint32 agora, float a) {
+  static const char *const ICONES[PK_BTN_N] = { "aj_play", "aj_star", "aj_book-open" };
+  const ContaPerfil *cp = perfis_item_ativo();
+  const char *nm = cp && cp->nome[0] ? cp->nome : i18n("Perfil");
+  char s[160], apoio[200];
+  float x = PF_PAGE_X;
+  int tem = temDados && !semDadosEstado(estado), filmes = tem ? dados.filmes : 0, eps = tem ? dados.episodios : 0;
+  desenharAvatarDisco((GfxRect){ PF_PAGE_X, 56.0f + PF_TOPO, 72.0f, 72.0f }, perfis_ativo(), cp ? cp->avatarUrl : "", nm, 1, a);
+  escreverTokBruta(papelDisplay(), nm, NV_C_GLASS_FG, PF_PAGE_X + 94.0f, 66.0f + PF_TOPO, 900.0f, a);
 
   if (loadingMenos200ms(agora) || skeletonAtivo(agora)) snprintf(s, sizeof s, "%s", i18n("Carregando…"));
   else if (filmes == 1) snprintf(s, sizeof s, "%s", i18n("Você viu 1 filme"));
@@ -114,13 +112,13 @@ static void desenharPerfilKids(Uint32 agora, float a) {
   else if (eps == 1) snprintf(s, sizeof s, "%s", i18n("Você viu 1 episódio"));
   else if (eps > 1) snprintf(s, sizeof s, i18n("Você viu %d episódios"), eps);
   else snprintf(s, sizeof s, "%s", i18n("Nada por aqui ainda"));
-  escreverTokBruta(papelMetric(), s, NV_C_GLASS_FG, PF_PAGE_X, 186.0f, 1500.0f, a);
+  escreverTokBruta(papelMetric(), s, NV_C_GLASS_FG, PF_PAGE_X, 186.0f + PF_TOPO, 1500.0f, a);
 
   if (!filmes && !eps) snprintf(apoio, sizeof apoio, "%s", i18n("Escolha um filme e ele aparece aqui."));
   else if (pk.falta == 1) snprintf(apoio, sizeof apoio, i18n("%s. Falta 1 filme para mais um cristal."), mesCapNome(mesSelMes));
   else if (pk.falta > 1) snprintf(apoio, sizeof apoio, i18n("%s. Faltam %d filmes para mais um cristal."), mesCapNome(mesSelMes), pk.falta);
   else snprintf(apoio, sizeof apoio, "%s", mesCapNome(mesSelMes));
-  escreverTokBruta(papelTitle(), apoio, NV_C_GLASS_FG_88, PF_PAGE_X, 312.0f, 1300.0f, a);
+  escreverTokBruta(papelTitle(), apoio, NV_C_GLASS_FG_88, PF_PAGE_X, 312.0f + PF_TOPO, 1300.0f, a);
 
   for (int i = 0; i < nPreviasPosters && i < 3; i++, x += PK_CARTAZ_W + 20.0f)
     pkCartaz((GfxRect){ x, PK_CARTAZ_Y, PK_CARTAZ_W, PK_CARTAZ_H }, previasPosters[i], a);
@@ -133,7 +131,7 @@ static void desenharPerfilKids(Uint32 agora, float a) {
     gfx_icone((GfxRect){ r.x + 70.0f, r.y + 119.0f, 56.0f, 56.0f }, "aj_plus", cr, cg, cb, ca * a);
     ponteiro_alvo(r.x, r.y, r.w, r.h, pkFocar, pkClique, 0, 0);
   }
-  conquistas_desenhar_cristal(pkCristal.x, pkCristal.y, pkCristal.w, pk.fam, pk.nivel, a);
+  conquistas_desenhar_cristal(ANC(1150.0f), 350.0f + PF_TOPO, 380.0f, pk.fam, pk.nivel, a);
 
   x = PF_PAGE_X;
   for (int i = 0; i < PK_BTN_N; i++) {
@@ -143,4 +141,15 @@ static void desenharPerfilKids(Uint32 agora, float a) {
     ponteiro_alvo(r.x, r.y, r.w, r.h, pkFocar, pkClique, i, 0);
     x += r.w + 14.0f;
   }
+}
+
+// So abaixo de 100%: acima, os botoes passariam do pe da tela.
+static void desenharPerfilKids(Uint32 agora, float a) {
+  assegurarPreviasDiary();
+  pkAssegurarCristal();
+  pkCena(agora, temDados && !semDadosEstado(estado), a);
+  float ant = gfx_escala();
+  if (gfx_escala_txt() < 1.0f) gfx_escala_txt_entrar();
+  pkCorpo(agora, a);
+  gfx_escala_sair(ant);
 }
