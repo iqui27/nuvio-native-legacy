@@ -228,9 +228,15 @@ static int motivoTipo(const char *m) { for (int i = 1; i < MOTIVOS_N; i++) if (!
 static char trocados[TROCADOS_MAX][64];
 static int  nTrocados;
 static pthread_mutex_t travaTroca = PTHREAD_MUTEX_INITIALIZER;
+static int  perfilTrocados;
+// Sob travaTroca. O que um perfil mandou trocar nao some para o proximo.
+static void trocadosDoPerfil_(void) {
+  if (perfilTrocados != perfis_ativo()) { perfilTrocados = perfis_ativo(); nTrocados = 0; }
+}
 static int trocado(const char *imdb) {
   int r = 0;
   pthread_mutex_lock(&travaTroca);
+  trocadosDoPerfil_();
   for (int i = 0; i < nTrocados && !r; i++) r = !strcmp(trocados[i], imdb);
   pthread_mutex_unlock(&travaTroca);
   return r;
@@ -2923,6 +2929,7 @@ int farol_trocar_titulos(const char *chaveFil) {
   pthread_mutex_unlock(&travaCena);
   if (!n) return 0;
   pthread_mutex_lock(&travaTroca);
+  trocadosDoPerfil_();
   // Volta completa: esgotou o que havia, recomeca so com os de agora de fora.
   if (nTrocados + n > TROCADOS_MAX || nTrocados + n > nCandAtivo) nTrocados = 0;
   for (i = 0; i < n; i++) snprintf(trocados[nTrocados++], sizeof trocados[0], "%s", ids[i]);
