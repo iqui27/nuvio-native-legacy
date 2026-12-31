@@ -407,6 +407,10 @@ Antes de encerrar qualquer sessão, preencher aqui ou na PR correspondente:
 
 Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija este arquivo.
 
+## Estado verificado em 2026-12-31 01:40 UTC
+
+- Branch `cursor/usb-descoberta-volume-66da`, fatia da #1286 depois da prévia da #1652. Sem `NUVIO_USB_MEDIA`, o OK em Ajustes › Armazenamento › Pendrive descobre um volume montado, inclusive somente leitura, sem gravar arquivo de prova e sem varrer no boot. `NUVIO_USB_MEDIA` continua como override. Testes: `usbmedia` falhou antes (`usbmedia_volume_em` ausente) e `ajustes_lugares` falhou antes (OK sem a variável não abria a prévia); os dois passaram depois, junto com `lugares`. Busca, reprodução, revisão visual e USB físico em TV seguem pendentes.
+
 ## Estado verificado em 2026-12-30 21:06 UTC
 
 - Branch `cursor/recomeco-progresso-d67b`, PR [#1656](https://github.com/iqui27/nuvio-native-legacy/pull/1656), correção `3110a935c` sobre `13dcd4b18`, depois merge de `origin/integracao/2.1` `237a3c02c` (só `docs/STATUS-2.1.md`). Dois P2 em `src/player.c`: seek recusado aos 40 s com 4800 s no arquivo de partes; reassistida com Start over e checkpoint/Trakt em 3% tendo 60% salvo. `tests/player_recomeco_progresso.sh` falhou antes (`pontoArquivo` 4800 s; rewatch isolado `nTrakt==1` com parcial 60% ainda guardado na saída) e passou depois, inclusive Start over confirmado e `player_do_inicio` legado. Portable local `PASS=36 WARN=0 SKIP=0 FAIL=0`. macOS: `FAIL=2` pré-existentes (`ajustes_tri_blades` e `player_visto_trailer` linha 588, iguais na base). Sobreposição com [#1654](https://github.com/iqui27/nuvio-native-legacy/pull/1654) no mesmo `src/player.c` — não mergear as duas sem conciliar. Sem merge, sem deploy, sem validação física.
@@ -443,7 +447,7 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 ### Vídeos USB #1286 — 2026-12-30
 
 - `devin/1798655000-usb-list`, código `fb985f738` sobre `0265724f4`. Experimento desligado de fábrica. Definir `NUVIO_USB_MEDIA` com a pasta absoluta do volume e pressionar OK em Ajustes › Esta TV › Armazenamento › Lugares › Pendrive. Prévia de até seis títulos, leitura em segundo plano com prazo cooperativo de 500 ms. Voltar restaura o cartão de espaço.
-- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. Descoberta automática, busca e reprodução seguem na #1286.
+- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. A descoberta automática do volume ficou na branch `cursor/usb-descoberta-volume-66da`. Busca e reprodução seguem na #1286.
 
 ### Cache direto USB (#764) — 30/12/2026
 
