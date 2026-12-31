@@ -112,3 +112,6 @@ int main(void) {
   puts("canaljogo_tabela: ok");
   return 0;
 }
+
+// Escala da tela (gfx.c): neste teste a interface fica em 100%.
+float gfx_escala_ui(void) { return 1.0f; }
