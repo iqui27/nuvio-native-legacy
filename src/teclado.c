@@ -1238,17 +1238,20 @@ static float teF06BaseX(void) {
   }
   return (NV_TELA_W - 1200.0f) * 0.5f;
 }
+static int teF06TemCel(void) {
+  return layout_tv_ativo() && ((folhaCel && folhaCel->pode && folhaCel->pode()) || celOk());
+}
 static float teF06TopoY(void) {
   if (f06Ancora.w > 0.0f) {
     float y = f06Ancora.y + f06Ancora.h + 14.0f;
-    float hTot = 148.0f + 605.0f + 24.0f;
+    float hTot = 82.0f + 605.0f;
     if (y + hTot > NV_TELA_H - 24.0f) y = NV_TELA_H - 24.0f - hTot;
     return y;
   }
-  return 54.0f;
+  return 152.0f;
 }
 static float teF06PainelY(void) {
-  if (f06Ancora.w > 0.0f) return teF06TopoY() + 148.0f;
+  if (f06Ancora.w > 0.0f) return teF06TopoY() + 82.0f;
   return dicaAtual[0] ? 309.0f : 260.0f;
 }
 
@@ -1316,7 +1319,32 @@ static int tePodeInserirTexto(const char *s) {
   return 1;
 }
 
+static void teF06AbrirCelular(void) {
+  if (folhaCel && folhaCel->pode && folhaCel->pode() &&
+      folhaCel->abrir(i18n("Biblioteca"), tituloAtual[0] ? i18n(tituloAtual) : "", ehSenha || mascarar)) {
+    return;
+  }
+  if (celOk()) {
+    if (!celb_embutido(CELB_TECLADO) || celular_estado() != CEL_ESPERANDO)
+      celb_abrir_embutido(CELB_TECLADO, tituloAtual);
+    else celb_fechar_dono(CELB_TECLADO);
+  }
+}
+static void teF06FocarCel(int a, int b) { (void)a; (void)b; if (aberto && modoF06) { fileira = -1; coluna = 0; } }
+static void teF06AtivarCel(int a, int b) { (void)a; (void)b; if (aberto && modoF06) teF06AbrirCelular(); }
+
 static void teF06MoverVertical(int dir) {
+  if (fileira == 0 && dir < 0 && teF06TemCel()) {
+    fileira = -1;
+    coluna = 0;
+    return;
+  }
+  if (fileira == -1 && dir > 0) {
+    fileira = 0;
+    coluna = teF06Cols(0) - 1;
+    eixoGrade = -1.0f;
+    return;
+  }
   int destino = fileira + dir;
   int cols;
   float menor = 1e9f;
@@ -1358,6 +1386,10 @@ static void fecharF06(int r) {
 }
 
 static void teF06Aplicar(void) {
+  if (fileira == -1) {
+    teF06AbrirCelular();
+    return;
+  }
   if (fileira >= 0 && fileira <= 4) {
     const char *s = teF06TeclaTexto(fileira, coluna);
     int anterior = n;
@@ -2995,45 +3027,52 @@ static void teF06Desenhar(Uint32 agora) {
   if (p < 0.005f) return;
 
   float bx = teF06BaseX(), topoY = teF06TopoY();
-  float modTopo = topoY + dy;
-  float modFim = teF06PainelY() + 605.0f + 24.0f + dy;
-  GfxRect modal = { bx - 32.0f, modTopo, 1264.0f, modFim - modTopo };
-  float pontaX = ancorado ? anim_clamp(f06Ancora.x + f06Ancora.w * 0.5f, modal.x + 40.0f, modal.x + modal.w - 40.0f)
-                          : modal.x + modal.w * 0.5f;
+  float barraY = topoY + dy;
+  float campoH = ancorado ? 68.0f : 84.0f;
+  float pontaX = ancorado ? anim_clamp(f06Ancora.x + f06Ancora.w * 0.5f, bx + 40.0f, bx + 1200.0f - 40.0f)
+                          : bx + 600.0f;
   if (ancorado && !red) {
     float esc = anim_mistura(0.86f, 1.0f, p);
-    gfx_transformar(pontaX, modTopo - 10.0f, esc, 0.0f, 0.0f);
+    gfx_transformar(pontaX, barraY - 10.0f, esc, 0.0f, 0.0f);
+  }
+  if (ancorado) teF06PontaBalao(pontaX, barraY, p);
+
+  // Título centrado apenas quando modal sem âncora
+  if (!ancorado && tituloAtual[0]) {
+    TxtLinha tit = txt_linha_corta(TXT_VOD_40B, tituloAtual, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
+    txt_desenhar_alpha(tit, (NV_TELA_W - tit.w) * 0.5f, 80.0f + (48.0f - (float)tit.h) * 0.5f + dy, p);
   }
 
-  // Cartão de vidro do balão/modal envolvendo título, campo de texto, dica e teclado.
-  { if (!gfx_efeitos_minimos())
-      gfx_sombra_caixa_sob(modal, 32.0f, 0.0f, 24.0f, 60.0f, NV_C_BIBLIO_DEPTH, p);
-    if (ancorado) teF06PontaBalao(pontaX, modal.y, p);
+  // Botão "Digitar pelo celular" ao lado do campo de texto (fileira == -1)
+  int temCel = teF06TemCel();
+  float celW = 0.0f;
+  if (temCel) {
+    const char *celRot = i18n("Digitar pelo celular");
+    TxtLinha cl = txt_linha_bruta(TXT_CB_22B, celRot, 255, 255, 255, 255);
+    celW = (float)cl.w + 22.0f + 22.0f + 10.0f + 26.0f;
+    GfxRect cr = { bx + 1200.0f - celW, barraY, celW, campoH };
+    int cf = aberto && fileira == -1;
+    static char celDono;
+    float kf = foco_vivo(&celDono, 1, cf);
     if (ajustes_vidro() && !gfx_efeitos_minimos()) {
       int semAroAnt = gfx_vidro_sem_aro;
       gfx_vidro_sem_aro = 1;
-      gfx_vidro_material(modal, 32.0f / modal.h, GFX_VIDRO_DENS, p);
+      gfx_vidro_material(cr, 0.5f, GFX_VIDRO_DENS, p);
       gfx_vidro_sem_aro = semAroAnt;
     } else {
-      teSpecCor(modal, 32.0f, NV_C_GLASS_SOLID, p);
-    } }
-
-  // Título e dica no topo do balão
-  if (tituloAtual[0]) {
-    TxtEstilo te = ancorado ? TXT_VOD_28B : TXT_VOD_40B;
-    TxtLinha tit = txt_linha_corta(te, tituloAtual, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 1200.0f);
-    float tx = ancorado ? bx : (NV_TELA_W - tit.w) * 0.5f;
-    float ty = ancorado ? (topoY + 18.0f + dy) : (80.0f + (48.0f - (float)tit.h) * 0.5f + dy);
-    txt_desenhar_alpha(tit, tx, ty, p);
-    if (ancorado && dicaAtual[0]) {
-      TxtLinha sub = txt_linha_corta(TXT_VOD_18R, dicaAtual, GFX_TOK_BYTES(NV_C_GLASS_FG_66), 255, 1200.0f - (float)tit.w - 24.0f);
-      txt_desenhar_alpha(sub, bx + (float)tit.w + 18.0f, ty + ((float)tit.h - (float)sub.h) * 0.5f + 1.0f, GFX_TOK_A(NV_C_GLASS_FG_66) * p);
+      teSpecCor(cr, cr.h * 0.5f, NV_C_GLASS_SOLID, p);
     }
+    if (kf > 0.004f) foco_papel(cr, cr.h * 0.5f, kf * p);
+    unsigned ct = (kf > 0.5f && ajustes_foco_branco()) ? NV_C_GLASS_BG : NV_C_GLASS_FG;
+    gfx_icone((GfxRect){ cr.x + 22.0f, cr.y + (cr.h - 22.0f) * 0.5f, 22.0f, 22.0f }, "aj_smartphone", GFX_TOK_RGB(ct), p);
+    txt_desenhar_tom(cl, cr.x + 54.0f, cr.y + (cr.h - (float)cl.h) * 0.5f, GFX_TOK_RGB(ct), p);
+    if (teclado_aberto() && ponteiro_ativo())
+      ponteiro_alvo(cr.x, cr.y, cr.w, cr.h, teF06FocarCel, teF06AtivarCel, 0, 0);
   }
 
-  // Campo de entrada
+  // Campo de entrada (pílula limpa, sem caixa externa extra)
   {
-    GfxRect campo = { bx, (ancorado ? topoY + 62.0f : 152.0f) + dy, 1200.0f, ancorado ? 70.0f : 84.0f };
+    GfxRect campo = { bx, barraY, temCel ? (1200.0f - celW - 14.0f) : 1200.0f, campoH };
     // B5-01..04: o limite vai no contexto, sem contador dentro do campo.
     const float padX = 32.0f;
     const float tx = campo.x + padX;
@@ -3077,6 +3116,10 @@ static void teF06Desenhar(Uint32 agora) {
     if (n > 0) {
       txt_desenhar_alpha(valLinha, tx, campo.y + (campo.h - valLinha.h) * 0.5f, p);
       cursorX = tx + valLinha.w + 4.0f;
+    } else if (tituloAtual[0] || dicaAtual[0]) {
+      const char *ph = dicaAtual[0] ? i18n(dicaAtual) : i18n(tituloAtual);
+      TxtLinha pl = txt_linha_corta_bruta(TXT_VOD_24M, ph, GFX_TOK_BYTES(NV_C_GLASS_FG_45), 255, maxVisW);
+      txt_desenhar_alpha(pl, tx, campo.y + (campo.h - (float)pl.h) * 0.5f, GFX_TOK_A(NV_C_GLASS_FG_45) * p);
     }
     {
       float op = red ? 0.95f : ((agora / 530u) % 2u ? 0.35f : 0.95f);
@@ -3094,10 +3137,19 @@ static void teF06Desenhar(Uint32 agora) {
                        GFX_TOK_A(NV_C_GLASS_FG_88) * p);
   }
 
-  // Bandeja interna do teclado 1200x605 dentro do modal popup
+  // Painel largo polido N7hYOK (1200x605, canto 44, vidro/sólido limpo, sem borda extra)
   {
     GfxRect painel = { TE_F06_X, teF06PainelY() + dy, 1200.0f, 605.0f };
-    teSpecCor(painel, 28.0f, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, p);
+    if (!gfx_efeitos_minimos())
+      gfx_sombra_caixa_sob(painel, TE_F06_PAINEL_R, 0.0f, 20.0f, 44.0f, NV_C_BIBLIO_DEPTH, p);
+    if (ajustes_vidro() && !gfx_efeitos_minimos()) {
+      int semAroAnt = gfx_vidro_sem_aro;
+      gfx_vidro_sem_aro = 1;
+      gfx_vidro_material(painel, TE_F06_PAINEL_R / painel.h, GFX_VIDRO_DENS_MODAL, p);
+      gfx_vidro_sem_aro = semAroAnt;
+    } else {
+      teSpecCor(painel, TE_F06_PAINEL_R, NV_C_GLASS_SOLID, p);
+    }
     // Divisor entre fileira de acentos (60 px) e numeros/QWERTY
     teSpecCor((GfxRect){ painel.x + 32.0f, painel.y + 102.0f, 1136.0f, 1.0f },
               0.0f, NV_C_GLASS_DIVIDER, p);
@@ -3161,6 +3213,10 @@ static void teF06Desenhar(Uint32 agora) {
         else gfx_cor(ponto, 0.5f, ar, ag, ab, p);
       }
     }
+  }
+  if (celOk() && celb_embutido(CELB_TECLADO)) {
+    GfxRect qr = { TE_F06_X + 360.0f, teF06PainelY() + 80.0f + dy, 480.0f, 440.0f };
+    celb_desenhar_em(CELB_TECLADO, qr, p);
   }
   if (ancorado && !red) gfx_sem_transformar();
 }
