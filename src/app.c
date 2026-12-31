@@ -5343,14 +5343,14 @@ static void vigiarPartes(void) {
   alvoPlayer(alvo, sizeof alvo);
   // O ponto para o Retomar, a cada 60 s tocando, de QUALQUER arquivo aberto
   // pela lista (episodio solto tambem); a saida grava o ultimo.
-  // START OVER: o MESMO guarda do progresso geral (player_recomeco_ativo, o
+  // START OVER: o MESMO guarda do progresso geral (player_guarda_arquivo, o
   // recomecoSegura da sessao, na posicao virtual do filme em partes). Antes do
   // ponto antigo o ponto do arquivo nao desce — senao o Retomar abriria o
   // arquivo no ponto baixo, por cima do progresso que o guarda protegeu.
   { PartesPonto pt;
     double pos = video_pos();
     if (video_pronto() && pos > 1 && SDL_GetTicks() - parteGuardouEm > 60000u &&
-        partes_arquivo_de(alvo, &pt) && !player_recomeco_ativo()) {
+        partes_arquivo_de(alvo, &pt) && !player_guarda_arquivo()) {
       pt.pos = pos;
       partes_ponto_guardar(alvo, sessao_usuario(), perfis_ativo(), &pt);
       parteGuardouEm = SDL_GetTicks();
@@ -8980,8 +8980,10 @@ void app_evento(const SDL_Event *e) {
   // app_atualizar. Diferido por um quadro, as teclas que vierem logo depois do
   // ESQUERDA — e num controle elas vem — sao entregues a tela de tras, que
   // ainda acha que e a dona do foco.
-  if (tela == TELA_HOME && home_pediu_menu() && sidebar_permitida()) {
-    menu_abrir();
+  int pedidoHome = tela == TELA_HOME ? home_pediu_menu() : 0;
+  if (pedidoHome && sidebar_permitida()) {
+    if (pedidoHome == HOME_MENU_RTL) menu_abrir_rtl();
+    else menu_abrir();
     saiuPorEsquerda = saiuPorCima = 0;
   }
 }

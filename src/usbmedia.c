@@ -7,6 +7,7 @@
 
 #include <ctype.h>
 #include <dirent.h>
+#include <errno.h>
 #include <SDL2/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -202,7 +203,10 @@ static int limparTitulo(const char *src, size_t len, char *dst, size_t cap, int 
     int palavra = bytePalavra(c);
     if (!palavra && !chave && (c == '\'' || c == '-')) palavra = 1;
     if (palavra) {
-      if (espaco && k && dst[k - 1] != ' ') dst[k++] = ' ';
+      if (espaco && k && dst[k - 1] != ' ') {
+        if (k + 2 >= cap) break;
+        dst[k++] = ' ';
+      }
       dst[k++] = chave ? (char)tolower(c) : (char)c;
       espaco = 0;
     } else espaco = 1;
@@ -418,6 +422,7 @@ static void varrerDir(UsbMediaScan *s, const char *path, int profundidade) {
     return;
   }
   s->idx->diretorios++;
+  errno = 0;
   while ((e = readdir(d)) != NULL) {
     char filho[USBMEDIA_CAMINHO];
     struct stat st;
@@ -458,7 +463,11 @@ static void varrerDir(UsbMediaScan *s, const char *path, int profundidade) {
       if (e->d_name[0] != '.' && usbmedia_video_ext(e->d_name)) adicionarItem(s->idx, filho, path, &st);
       else s->idx->ignorados++;
     } else s->idx->ignorados++;
+    errno = 0;
   }
+  // readdir devolve NULL tanto no fim quanto no erro — o errno os distingue.
+  // Pendrive arrancado no meio da varredura e parcial, nao "pasta vazia".
+  if (errno) truncar(s->idx, USBMEDIA_TRUNC_LEITURA);
   closedir(d);
 }
 
@@ -488,7 +497,10 @@ int usbmedia_varrer(const char *raiz, UsbMediaIndex *idx, unsigned prazoMs) {
   s.inicio = SDL_GetTicks();
   s.prazoMs = prazoMs;
   s.entradas = 0;
-  if (S_ISDIR(st.st_mode)) varrerDir(&s, raizCopia, 0);
+  if (S_ISDIR(st.st_mode)) {
+    varrerDir(&s, raizCopia, 0);
+    if (!idx->diretorios && !idx->truncado) return 0;
+  }
   else if (S_ISREG(st.st_mode) && usbmedia_video_ext(raizCopia)) {
     idx->arquivos = 1;
     adicionarItem(idx, raizCopia, raizCopia, &st);

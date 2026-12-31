@@ -10,6 +10,7 @@ void player_passivo_armar(void) { abort(); }
 void player_passivo_repor(int minhaNoite, int passiva) { assert(!minhaNoite && !passiva); }
 void player_recomecar(void) { abort(); }
 int player_recomeco_ativo(void) { return 0; }
+int player_guarda_arquivo(void) { return 0; }
 double player_retomada_fonte_pendente(void) { return -1.0; }
 int player_tocou_real(double *pos) { (void)pos; return 0; }
 int player_ultimo_titulo(CatItem *out, int *t, int *e) { (void)out; (void)t; (void)e; return 0; }

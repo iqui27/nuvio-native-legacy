@@ -79,6 +79,7 @@ void player_passivo_armar(void) { foraDoCenario(__func__); }
 void player_passivo_repor(int minhaNoite, int passiva) { foraDoCenario(__func__); }
 void player_recomecar(void) { foraDoCenario(__func__); }
 int player_recomeco_ativo(void) { foraDoCenario(__func__); }
+int player_guarda_arquivo(void) { foraDoCenario(__func__); }
 void player_registrar_erro_farol_silencioso(void) { assert(reservaSense); }
 int player_tocou_real(double *pos) { foraDoCenario(__func__); }
 int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {

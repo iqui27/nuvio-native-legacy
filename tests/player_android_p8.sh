@@ -21,6 +21,11 @@ pure=()
 if [ "${SANITIZE:-0}" = 1 ]; then
   pure+=(-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
   export ASAN_OPTIONS="${ASAN_OPTIONS:-detect_leaks=0:abort_on_error=1}"
+  # Com ASan, o sdl2-compat do Homebrew nao acha o SDL3 e para num dialogo.
+  # Mesmo contorno de calibra_disco.sh: @executable_path desta pasta.
+  if [ "$(uname -s)" = Darwin ] && [ -f /opt/homebrew/lib/libSDL3.dylib ]; then
+    ln -s /opt/homebrew/lib/libSDL3.dylib "$dir/libSDL3.dylib"
+  fi
 fi
 renomes=()
 for nome in tocar parar pausar buscar pausa_confirmada tocando pronto ativo falhou conflito_recurso pos pos_amostra duracao url_atual; do
@@ -41,7 +46,8 @@ wait
 
 # Apple e mpv também usam o player.c real com vídeo simulado. Nesses dois
 # alvos só exercitamos os capítulos, sem ligar frameworks ou decoders.
-for plat in ANDROID WEBOS APPLE_AVPLAYER DESKTOP_MPV; do
+for plat in ANDROID WEBOS TPK APPLE_AVPLAYER DESKTOP_MPV; do
+  echo "P8: $plat"
   rm -rf "$NUVIO_DADOS" && mkdir -p "$NUVIO_DADOS"
   defs=(-DNV_$plat)
   if [ "$plat" = ANDROID ]; then defs+=(-DNV_PLAYHISTORICO_TESTE); fi

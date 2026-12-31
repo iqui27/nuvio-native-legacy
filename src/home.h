@@ -167,7 +167,8 @@ int  home_pediu_acao_detalhe(void);
 void home_pedir_abrir(void);   // pede a pagina do titulo focado (menu do cartao)
 int  home_foco_retomada(void); // card focado e de retomada (OK nele toca)
 int  home_pediu_tocar(void);   // OK num card de retomada com "OK no card" = Retomar
-int  home_pediu_menu(void);    // ESQUERDA na primeira coluna: chama o menu
+enum { HOME_MENU_RTL = 2 };
+int  home_pediu_menu(void);    // 0, 1 ou HOME_MENU_RTL (direita no início da fileira)
 int  home_pediu_relogio(void); // CIMA alem do topo; consumido pelo roteador
 int  home_pediu_ilha(void);   // CIMA no alto da home: foco na ilha (#495)
 int home_pediu_social(void);

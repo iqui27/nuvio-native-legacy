@@ -47,6 +47,9 @@ void player_do_inicio(void);
 void player_recomecar(void);
 // 1 = o guarda do Start over desta sessao ainda vale (nao passou do ponto antigo).
 int  player_recomeco_ativo(void);
+// 1 = o ponto do arquivo (partes.h) nao pode descer agora: o guarda do Start
+// over, ou o ponto salvo que nao coube numa fonte mais curta.
+int  player_guarda_arquivo(void);
 // 1 = a sessao aberta tocou de fato; *pos = a posicao (s) do arquivo agora.
 int  player_tocou_real(double *pos);
 #ifdef NV_SHOT_HOOKS

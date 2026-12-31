@@ -4,6 +4,47 @@
 #include <assert.h>
 #include <unistd.h>
 static int item(const PsPagina *p, int op) { for (int i = 0; i < 20 && p->it[i].t; i++) if (p->it[i].op == op) return i; return -1; }
+static void aguardarVideos(void) {
+  for (int i = 0; i < 400 && atomic_load(&lgVideos.lendo); i++) SDL_Delay(5);
+  assert(!atomic_load(&lgVideos.lendo));
+}
+
+static void testarVideos(const char *dir) {
+  char arq[600], resumo[120];
+  unsetenv("NUVIO_USB_MEDIA");
+  triIniciar();
+  psLink = 0;
+  focarOpcao(AJ_ARMAZENAMENTO);
+  assert(psQuer() && psEvento(SDLK_DOWN) && psLink == LG_USB);
+  assert(psEvento(SDLK_RETURN) && !lgVideos.aberta);
+  assert(setenv("NUVIO_USB_MEDIA", dir, 1) == 0);
+  lgLugares();
+  assert(!lgVideos.aberta && !atomic_load(&lgVideos.lendo));
+  assert(psEvento(SDLK_RETURN) && lgVideos.aberta);
+  aguardarVideos();
+  assert(lgVideos.ok && !lgVideosResumo(resumo, sizeof resumo));
+  for (int i = 0; i <= LG_VIDEOS_MAX; i++) {
+    snprintf(arq, sizeof arq, "%s/Serie.S01E%02d.mkv", dir, i + 1);
+    FILE *f = fopen(arq, "w");
+    assert(f);
+    fclose(f);
+  }
+  assert(psEvento(SDLK_RETURN));
+  aguardarVideos();
+  assert(lgVideosResumo(resumo, sizeof resumo) == LG_VIDEOS_MAX);
+  assert(lgVideos.parcial & USBMEDIA_TRUNC_CAPACIDADE);
+  assert(!strcmp(lgVideos.nomes[0].titulo, "Serie") && lgVideos.nomes[0].temporada == 1);
+  assert(psEvento(SDLK_ESCAPE) && !lgVideos.aberta);
+  assert(setenv("NUVIO_USB_MEDIA", "/nao/existe/nuvio-usb", 1) == 0);
+  assert(psEvento(SDLK_RETURN));
+  aguardarVideos();
+  assert(!lgVideos.ok && !lgVideosResumo(resumo, sizeof resumo));
+  psLink = 0;
+  lgAtualizar(0, 1);
+  assert(!lgVideos.aberta);
+  unsetenv("NUVIO_USB_MEDIA");
+}
+
 int main(void) {
   const PsPagina *p;
   char b[80];
@@ -20,6 +61,7 @@ int main(void) {
   assert(LG.viu && item(lgLugares(), AJ_ARMAZENAMENTO) >= 0 && item(lgLugares(), LG_USB) >= 0);
   assert(!strcmp(lgTam(8ull << 30, b, sizeof b), "8 GB") && strstr(lgTam((1ull << 30) + (103ull << 20), b, sizeof b), "1") && !strcmp(lgTam(620ull << 20, b, sizeof b), "620 MB"));
   assert(!strcmp(lgTam((10ull << 30) - 1, b, sizeof b), "10 GB") && !strcmp(lgTam(2ull << 40, b, sizeof b), "2 TB"));
+  testarVideos(dir);
   psLink = LG_FILMES; assert(lgLugar() == LUGAR_USB);                    // la esta o cache
   LK.tocando = 1; lgEvento(SDLK_RETURN); lgEvento(SDLK_RETURN); assert(!LG.armado && !LK.apagou);   // com video, nao
   LK.tocando = 0; assert(lgEvento(SDLK_RETURN) && LG.armado == LG_FILMES && !LK.apagou);
@@ -58,7 +100,7 @@ int main(void) {
   p = lgRede(); assert(LR.np == 2 && item(p, LG_CRIAR) >= 0 && item(p, LG_PASTA - 1) >= 0);
   psLink = LG_PASTA; lgEvento(SDLK_RETURN);
   { char h[160] = "", c[128] = ""; ajDvrSmbInfo(h, sizeof h, c, sizeof c, NULL, 0, NULL); assert(!strcmp(c, "Filmes/Nuvio") && focoOp == AJ_DVR_SMB_TESTAR); }
-  { int v = valor[AJ_DVR_SMB_ATIVO]; triSubmenu = triDono(psItemDe(AJ_DVR_SMB_HOST)); focar(psItemDe(AJ_DVR_SMB_HOST)); psLink = 1000 + AJ_DVR_SMB_ATIVO; assert(psEvento(SDLK_RETURN) && valor[AJ_DVR_SMB_ATIVO] == !v && psLink == 1000 + AJ_DVR_SMB_ATIVO); lgEvento(SDLK_RETURN); assert(valor[AJ_DVR_SMB_ATIVO] == v); }
+  { int v = valor[AJ_DVR_SMB_ATIVO]; focarOpcao(AJ_DVR_SMB_HOST); assert(psQuer()); psLink = 1000 + AJ_DVR_SMB_ATIVO; assert(psEvento(SDLK_RETURN) && valor[AJ_DVR_SMB_ATIVO] == !v && psLink == 1000 + AJ_DVR_SMB_ATIVO); lgEvento(SDLK_RETURN); assert(valor[AJ_DVR_SMB_ATIVO] == v); }
   // Fora de casa: OK conecta, cancela enquanto espera e, conectado, so o segundo OK sai.
   setenv("NUVIO_LUG_TN", "0", 1); assert(!ajOpcaoDisponivel(AJ_TAILNET)); setenv("NUVIO_LUG_TN", "1", 1); assert(ajOpcaoDisponivel(AJ_TAILNET));
   psLink = 0; focoOp = AJ_TAILNET; p = tnPagina(); assert(item(p, AJ_TAILNET) >= 0); tnOk(); assert(tnLigou == 1);

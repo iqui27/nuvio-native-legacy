@@ -5,6 +5,8 @@ Ao selecionar uma cena, mtvCapitulo devolvia o endereço de c[i].nome de um veto
 
 A composição da linha de momentos cortava o nome após 60 bytes. Os 15 bytes do horário, 4 do separador, 63 do capítulo e 1 do terminador cabem nos 96 disponíveis. Por isso retirei o corte.
 
+> **Depois da mescla com a `integracao/2.1`:** a base corrigiu o mesmo defeito guardando a lista de capítulos na folha até o fim do desenho. Ficou a versão da base, com o teste `tests/momentos_capitulos.sh`. O script abaixo saiu da árvore. Os resultados e hashes são da prova original.
+
 ## Prova reproduzível
 Rodar `SANITIZE=1 bash tests/player_momentos_capitulo.sh`. O teste usa as funções reais de player.c e player_momentos_tv.inc, a rotina de UTF-8 de perdi.c e uma lista MKV em memória. Para testar a base, acrescentar somente o script à revisão de referência.
 

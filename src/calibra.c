@@ -15,10 +15,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define CAL_ARQ "calibracao.txt"
 #define CAL_TITULO 0xD1D0CDFFu   // o mesmo dos titulos de fileira (home.c)
 enum { P_LUZ, P_TEXTO, P_FIM };
 static int aberta, passo, nivel[2], antes[2], sugere[2], temLuz, botao, vista = -1;
+static int falhaGravar;
 static Uint32 mexeu;
 static float entra, placaX = -1.0f;
 
@@ -41,7 +41,17 @@ static int estaOled(void) {
 }
 
 int calibra_aberta(void) { return aberta; }
-static int jaFeita(void) { char *s = dados_ler(CAL_ARQ); int v = s && s[0]; free(s); return v; }
+// 1 = ja vista, 0 = nunca vista, -1 = nao deu para saber (leitura ou diario com erro).
+// Erro nao e ausencia: tratar como primeira vez trocaria a escolha da pessoa pela sugestao.
+static int jaFeita(void) {
+  DadosLerEstado estado;
+  char *s = dados_ler_estado(DADOS_CALIBRACAO, &estado);
+  int v = s && s[0];
+  free(s);
+  if (estado != DADOS_LER_ERRO) return v;
+  printf("[calibra] marca ilegivel, niveis em vigor mantidos\n");
+  return -1;
+}
 
 static void confirmar(void);
 static void provar(void) { ajustes_calibra_provar(nivel[P_LUZ], nivel[P_TEXTO]); }
@@ -51,6 +61,7 @@ void calibra_abrir(void) {
   antes[P_LUZ] = ajustes_luz_fundo(); antes[P_TEXTO] = ajustes_texto_brilho();
   sugere[P_LUZ] = estaOled() ? 1 : 2; sugere[P_TEXTO] = estaOled() ? 2 : 1;
   // Quem ja escolheu volta para a propria escolha; a primeira vez nasce na sugestao.
+  // Com a marca ilegivel tambem valem os niveis em vigor.
   const int feita = jaFeita();
   for (int i = 0; i < 2; i++) nivel[i] = feita ? antes[i] : sugere[i];
   temLuz = ajustes_home_layout() == HOME_LAYOUT_DINAMICA && ajustes_fundo_din() == 4;
@@ -58,14 +69,15 @@ void calibra_abrir(void) {
   if (!temLuz) nivel[P_LUZ] = antes[P_LUZ];
   passo = temLuz ? P_LUZ : P_TEXTO;
   botao = 0; entra = 0.0f; placaX = -1.0f; mexeu = SDL_GetTicks();
-  aberta = 1;
+  aberta = 1; falhaGravar = 0;
   provar();
   printf("[calibra] aberta oled=%d luz=%d texto=%d\n", estaOled(), nivel[0], nivel[1]);
 }
 
 void calibra_decidir(int pode) {
   static Uint32 desde;
-  if (vista < 0) vista = jaFeita();
+  // Marca ilegivel nao abre a tela sozinha nesta sessao. O proximo arranque le de novo.
+  if (vista < 0) vista = jaFeita() != 0;
   if (vista || aberta || !layout_tv_ativo()) return;
   // 1,5 s de Home limpa: nada de entrar junto com as fileiras montando.
   if (!pode || home_fileiras_n() < 1) { desde = 0; return; }
@@ -77,13 +89,29 @@ void calibra_decidir(int pode) {
 
 static void fechar(int gravar) {
   char b[48];
-  if (gravar) ajustes_calibra_gravar(nivel[P_LUZ], nivel[P_TEXTO]);
-  else ajustes_calibra_provar(-1, -1);
-  // Sair sem mudar tambem conta como vista: ela nao volta a cada abertura.
   snprintf(b, sizeof b, "v=1 gravou=%d luz=%d texto=%d\n", gravar, nivel[0], nivel[1]);
-  dados_gravar(CAL_ARQ, b);
+  if (gravar) {
+    if (!ajustes_calibra_gravar(nivel[P_LUZ], nivel[P_TEXTO])) {
+      // O aplicativo volta aos niveis anteriores. A comparacao ainda mostra
+      // a proposta e deixa tentar de novo sem refazer as duas escolhas.
+      falhaGravar = 1;
+      printf("[calibra] falha ao gravar, niveis anteriores mantidos\n");
+      return;
+    }
+  } else {
+    ajustes_calibra_provar(-1, -1);
+    // Sair sem mudar tambem conta como vista: ela nao volta a cada abertura.
+    if (!dados_gravar(DADOS_CALIBRACAO, b)) printf("[calibra] aviso de dispensa so nesta sessao\n");
+  }
   printf("[calibra] %s", b);
   aberta = 0; vista = 1;
+}
+
+static void editarNovamente(void) {
+  falhaGravar = 0;
+  botao = 0;
+  placaX = -1.0f;
+  provar();
 }
 
 void calibra_evento(const SDL_Event *e) {
@@ -94,7 +122,7 @@ void calibra_evento(const SDL_Event *e) {
   if (e->key.repeat && (ok || volta)) return;
   if (SDL_GetTicks() - mexeu < 400u && passo == (temLuz ? P_LUZ : P_TEXTO) && entra < 0.6f) return;   // a tecla de antes da tela
   if (volta) {
-    if (passo == P_FIM) passo = P_TEXTO;
+    if (passo == P_FIM) { passo = P_TEXTO; editarNovamente(); }
     else if (passo == P_TEXTO && temLuz) passo = P_LUZ;
     else { fechar(0); return; }
     placaX = -1.0f;
@@ -121,7 +149,7 @@ static void focarP(int l, int c) {
 static void confirmar(void) {
   if (passo != P_FIM) { passo++; placaX = -1.0f; }
   else if (botao == 0) fechar(1);
-  else { passo = temLuz ? P_LUZ : P_TEXTO; botao = 0; placaX = -1.0f; }
+  else { passo = temLuz ? P_LUZ : P_TEXTO; editarNovamente(); }
 }
 static void ativarP(int l, int c) { focarP(l, c); confirmar(); }
 
@@ -205,29 +233,33 @@ void calibra_desenhar(void) {
     amostra(NV_TELA_W * 0.5f, NV_TELA_W * 0.5f, deit, nD, cart, nC, ajustes_texto_brilho_k(nivel[1]));
     cor((GfxRect){ NV_TELA_W * 0.5f - 1, 0, 2, NV_TELA_H }, 0, NV_C_GLASS_FG_4, 1);
     for (int i = 0; i < 2; i++) {
-      TxtLinha l = txt_linha(TXT_PAPEL_LABEL_S, i18n(i ? "Nesta TV" : "Antes"), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
+      const char *lado = i ? (falhaGravar ? "Prévia" : "Nesta TV") : "Antes";
+      TxtLinha l = txt_linha(TXT_PAPEL_LABEL_S, i18n(lado), GFX_TOK_BYTES(NV_C_GLASS_FG), 255);
       GfxRect r = { 120 + i * NV_TELA_W * 0.5f, 56, (float)l.w + 36, 46 };
       cor(r, 23, NV_C_GLASS_ISLAND, 1);
       txt_desenhar_alpha(l, r.x + 18, r.y + (r.h - (float)l.h) * 0.5f, 1);
     }
   } else amostra(0, NV_TELA_W, deit, nD, cart, nC, ajustes_texto_brilho_k(nivel[1]));
-  txt_brilho(ajustes_texto_brilho_k(nivel[1]));
+  txt_brilho(ajustes_texto_brilho_k(ajustes_texto_brilho()));
   // --- o painel de baixo ---
   const float h = fim ? 172 : 288, y = NV_TELA_H - 48 - h + (red ? 0 : (1 - a) * NV_MOTION_ENTER_DY);
   const GfxRect p = { 48, y, NV_TELA_W - 96, h };
   gfx_sombra_caixa_sob(p, NV_R_PANEL, 0, 20, 60, NV_C_CALIBRA_PAINEL_SOMBRA, a);
   cor(p, NV_R_PANEL, NV_C_GLASS_SOLID, a);
   if (fim) {
-    texto(TXT_PAPEL_TITLE, i18n("Pronto para esta TV"), p.x + 36, y + 66, 900, NV_C_GLASS_FG, a);
-    { char b[160];
-      if (temLuz) snprintf(b, sizeof b, "%s: %s · %s: %s", i18n("Luz do fundo"), i18n(LUZ[nivel[0]]), i18n("Brilho do texto"), i18n(TXT[nivel[1]]));
-      else snprintf(b, sizeof b, "%s: %s", i18n("Brilho do texto"), i18n(TXT[nivel[1]]));
-      texto(TXT_PAPEL_BODY, b, p.x + 36, y + 110, 1000, NV_C_GLASS_FG_2, a); }
-    const char *R[2] = { i18n("Usar nesta TV"), i18n("Refazer") };
+    const char *R[2] = { i18n(falhaGravar ? "Tentar novamente" : "Usar nesta TV"), i18n("Refazer") };
     float x = p.x + p.w - 36, larg[2];
     TxtLinha l[2];
     for (int i = 0; i < 2; i++) { l[i] = txt_linha_corta_bruta(TXT_PAPEL_LABEL_S, R[i], 255, 255, 255, 255, 420); larg[i] = (float)l[i].w + 56; }
     x -= larg[0] + larg[1] + 12;
+    // A traducao de "Tentar novamente" pode ocupar mais largura que a acao inicial.
+    const float livre = x - p.x - 36 - 32;
+    texto(TXT_PAPEL_TITLE, i18n(falhaGravar ? "Não foi possível salvar" : "Pronto para esta TV"),
+          p.x + 36, y + 66, fminf(900, livre), NV_C_GLASS_FG, a);
+    { char b[512];
+      if (temLuz) snprintf(b, sizeof b, "%s: %s · %s: %s", i18n("Luz do fundo"), i18n(LUZ[nivel[0]]), i18n("Brilho do texto"), i18n(TXT[nivel[1]]));
+      else snprintf(b, sizeof b, "%s: %s", i18n("Brilho do texto"), i18n(TXT[nivel[1]]));
+      texto(TXT_PAPEL_BODY, b, p.x + 36, y + 110, fminf(1000, livre), NV_C_GLASS_FG_2, a); }
     for (int i = 0; i < 2; i++) {
       GfxRect r = { x, y + (h - 64) * 0.5f, larg[i], 64 };
       const int on = botao == i; const float c = on ? 0.05f : 0.95f;

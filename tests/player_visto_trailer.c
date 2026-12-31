@@ -584,8 +584,10 @@ int main(int argc, char **argv) {
   // base de 2843 s nao vale contra 129 s: so os 70 s contam.
   sessao("tt90000024", 0, 2843); tocar(133, 1); player_encerrar();
   assert(prog_tocou("tt90000024") == 1);
-  { int pct = cat_item(0)->progresso;
-    sessao("tt90000024", pct, 129.036); }
+  { int pct = cat_item(0)->progresso, buscas = nBuscas;
+    assert(pct > 0);
+    sessao("tt90000024", pct, 129.036);
+    assert(nBuscas == buscas && pos == 0.0); }
   tocar(70, 1); player_encerrar();
   assert(nVisto == 0 && !tkAssistiu && cat_item(0)->progresso < 90);
 

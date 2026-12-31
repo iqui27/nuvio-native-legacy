@@ -14,6 +14,7 @@
 #include <string.h>
 #include "movimento.h"
 #include "acetinado.h"
+#include "herocontraste.h"
 #include "gfx.h"
 
 __attribute__((weak)) int movfoco_ligado = 1;
@@ -178,7 +179,7 @@ static inline void movfoco_fio(GfxRect r, float forte, float a) {
 }
 // Repouso dos botoes da pagina: a pilula de vidro com o fio. Foco: a cor, com a
 // sombra justa e a sombra larga.
-static inline void movfoco_acetinado(GfxRect r, float s, float f, float a) {
+static inline void movfoco_acetinado_rotulo(GfxRect r, float s, float f, float a, const HeroRotulo *rotulo) {
   const float p2[2] = { 0, 1 };
   const Acetinado *o = movfoco_acento();
   unsigned c2[2];
@@ -189,17 +190,31 @@ static inline void movfoco_acetinado(GfxRect r, float s, float f, float a) {
   gfx_sombra_caixa(r, r.h * 0.5f, 0, 2, 5, movfoco_cor(0, 0, 0, 0.40f * k));
   c2[0] = movfoco_cor(o->cima[0], o->cima[1], o->cima[2], k);
   c2[1] = movfoco_cor(o->baixo[0], o->baixo[1], o->baixo[2], k);
+  float teto = 0.20f;
+  if (rotulo && rotulo->w > 0 && r.h > 0 && o->tinta[0] > 0.5f) {
+    HeroFaixa faixa = hero_faixa(c2[0], c2[1], r.h, *rotulo);
+    teto = faixa.teto;
+    if (faixa.escala < 255) {
+      c2[0] = hero_atenuar(c2[0], faixa.escala / 255.0f);
+      c2[1] = hero_atenuar(c2[1], faixa.escala / 255.0f);
+    }
+  }
   gfx_degrade(r, r.h * 0.5f, 0, 2, p2, c2);
   movfoco_fio(r, 0.26f, k);
   // O brilho que cruza, uma vez por foco: quase so um reflexo.
   if (t > 0 && t < 1 && r.w > r.h * 1.4f && !anim_politica_reduzida && !ajustes_animacoes_reduzidas()) {
-    float m = r.h * 0.22f, x = r.x - 200 + anim_suave(t) * (r.w + 360), q = 0.20f, meio = x + 80;
+    const float meia = 80.0f;
+    float m = r.h * 0.22f, x = r.x - 200 + anim_suave(t) * (r.w + 360), q = 0.20f, meio = x + meia;
     unsigned c3[3] = { 0xFFFFFF00u, 0, 0xFFFFFF00u };
     q *= anim_clamp((meio - r.x - m) / (r.h * 0.9f), 0, 1) * anim_clamp((r.x + r.w - m - meio) / (r.h * 0.9f), 0, 1);
+    if (rotulo && teto < q) q = hero_reflexo(q, meio - r.x, meia, teto, *rotulo);
     c3[1] = movfoco_cor(1, 1, 1, q * k);
-    { const float pb[3] = { (x - r.x) / r.w, (x + 80 - r.x) / r.w, (x + 160 - r.x) / r.w };
+    { const float pb[3] = { (x - r.x) / r.w, (meio - r.x) / r.w, (x + 2 * meia - r.x) / r.w };
       gfx_degrade(r, r.h * 0.5f, 1, 3, pb, c3); }
   }
+}
+static inline void movfoco_acetinado(GfxRect r, float s, float f, float a) {
+  movfoco_acetinado_rotulo(r, s, f, a, NULL);
 }
 // O branco dos botoes de dentro da Ilha.
 static inline void movfoco_volume_raio(GfxRect r, float raio, float ar, float ag, float ab, float s, float a) {

@@ -13,6 +13,11 @@
 #include "../src/mkv.c"
 #undef main
 
+// O teste liga rede.c sem iniciar o monitor de vazao do aplicativo.
+void diagnostico_vazao_viva(int segundo, int kbps, int esperaMs) {
+  (void)segundo; (void)kbps; (void)esperaMs;
+}
+
 static int falhas;
 static void ok(int cond, const char *o) {
   printf("  %-46s %s\n", o, cond ? "ok" : "FALHOU");

@@ -106,7 +106,8 @@ const EMB={
  app:()=>[l2('M10 20H54',.35),C(14,20,3.500,L,.6),C(32,20,6,MAG),O(50,20,3.500,L,1.800,.6)],
  registro:()=>[tl(16,3,32,34,.6),pt(22,11,20,2.600,.9),pt(22,17.500,14,2.600,.6),pt(22,24,18,2.600,.6)],
  pin:()=>[0,1,2,3].map(i=>C(11+i*14,20,4.800,i<2?MAG:L,i<2?1:.35)),
- limites:()=>[O(32,20,14,L,3,.28),l2('M32 6A14 14 0 0 1 42 30',1,AZ,3),l2('M32 12V20L37 23')]};
+ limites:()=>[O(32,20,14,L,3,.28),l2('M32 6A14 14 0 0 1 42 30',1,AZ,3),l2('M32 12V20L37 23')],
+ cartoes:()=>[pt(9,5,19,30,1),R(12,29,9,2.600,1.300,MAG),tl(33,5,23,14,.5),pt(33,24,23,11,.35)]};
 const EMB_COR='teclasplayer teclasguia fvis servidores falha cores trakt servidor sense mdblist'.split(' ');
 EMB.leg1b=EMB.leg1;
 const emblema=nome=>(EMB[nome]?EMB[nome]():[]).flat(9).filter(Boolean);
