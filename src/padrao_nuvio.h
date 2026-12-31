@@ -166,11 +166,11 @@ static inline float pn_lado(const void *dono, int base, int n, int i, int foco) 
   return pn_vizinhos(x, n, i, foco) + (foco >= 0 ? pn_limX : 0);
 }
 
-// A pose do item em foco: sobe, anda `dx` e afunda inteiro no OK, com o conteudo
-// junto. Feche com gfx_sem_transformar().
+// A pose do item em foco: parada (sem subida), afunda no OK. Feche com gfx_sem_transformar().
 static inline void pn_pose(GfxRect r, float dx, float f) {
   float s = 1 - (1 - NV_MV_TOQUE_ESC) * pn_toque * (f > 1 ? 1 : f);
-  gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, s, dx, anim_politica_reduzida ? 0 : -NV_MV_FOCO_LIFT * f);
+  (void)dx;
+  gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, s, 0, 0);
 }
 // O reflexo que cruza o botao uma vez, 90 ms depois de o foco chegar.
 static inline void pn_brilho(GfxRect r, float a) {
@@ -192,9 +192,9 @@ static inline void pn_foco(GfxRect r, float raio, float a) {
   if (a <= .004f) return;
   if (pn_toque != 0 && !gfx_transformado()) r = pn_maior(r, -4, -4, pn_toque);   // sem pn_pose: so a placa
   if (raio > r.h * .5f) raio = r.h * .5f;
-  if (!ajustes_foco_branco()) {            // Discreto: vidro branco a 17% por cima do repouso
-    r = pn_maior(r, 2, 2, 1);
-    gfx_cor(r, fminf(raio / r.h, .5f), 1, 1, 1, .17f * a);
+  if (!ajustes_foco_branco()) {            // Discreto: vidro branco a 17%, 4 px maior
+    r = pn_maior(r, 4, 4, 1);
+    gfx_cor(r, fminf((raio + 4) / r.h, .5f), 1, 1, 1, .17f * a);
     return;
   }
   if (!gfx_efeitos_minimos()) {

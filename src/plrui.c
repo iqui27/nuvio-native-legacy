@@ -127,9 +127,9 @@ void plrui_sobre_fim(PlruiSobre *ant) {
   if (ajustes_player_foco == 2) gfx_sem_transformar();
   gfx_sobre_claro = ant->tinta; gfx_opacidade_grupo = ant->opac;
 }
-// 16 px de cada lado, no maximo 6%: a linha larga nao encosta na borda da folha.
+// Discreto: 4 px maior de cada lado.
 void plrui_cresce(GfxRect r, float f) {
-  float s = r.w > 1.0f ? fminf(32.0f / r.w, 0.06f) : 0.0f;
+  float s = r.w > 1.0f ? (8.0f / r.w) : 0.0f;
   gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 1.0f + s * f, 0, 0);
 }
 void plrui_foco_lista_f(GfxRect r, float raioPx, float a, float f) {
