@@ -1585,7 +1585,7 @@ static void iniciarRede(void) {
 }
 static void *nuvioSyncThread(void *arg) {
   char *payload = arg;
-  char token[1024];
+  char token[3000];
   int ok = 0;
   if (payload && sessao_logada() && nuvem_pronta() && sessao_token_copiar(token, sizeof token)) {
     int st = 0;
