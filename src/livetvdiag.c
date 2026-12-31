@@ -759,8 +759,8 @@ static void ponteiroBotao(int i, int b) {
 int livetvdiag_teste_foco(void) { return L.botao; }
 
 // --- desenho -------------------------------------------------------------------
-static float areaX(void) { float x; ajustes_area_conteudo(NV_MARGEM_X, NV_MARGEM_X, &x, NULL); return x; }
-static float areaW(void) { float w; ajustes_area_conteudo(NV_MARGEM_X, NV_MARGEM_X, NULL, &w); return w; }
+static float areaX(void) { float x; ajustes_area_conteudo(NV_CONTENT_PAD, NV_LEGACY_CONTENT_RIGHT, &x, NULL); return x; }
+static float areaW(void) { float w; ajustes_area_conteudo(NV_CONTENT_PAD, NV_LEGACY_CONTENT_RIGHT, NULL, &w); return w; }
 static char sepDec(void) { return idioma_ponto_decimal(ajustes_idioma()) ? '.' : ','; }
 
 // GLASS UI (mockup de Ajustes, quadros "livetv-diag"): cada painel e uma

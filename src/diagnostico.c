@@ -2586,8 +2586,8 @@ static void linhasDoPerfil(GfxRect r, float y, float passo, const PtvPerfil *a,
 // botoes nasciam embaixo. x0/W vem de ajustes_area_conteudo: recolhida e o
 // 80..1840 de sempre, fixa e 224..1840 — e as colunas se repartem a partir de
 // W em vez de numeros cravados.
-static float areaX(void) { float x; ajustes_area_conteudo(NV_MARGEM_X, NV_MARGEM_X, &x, NULL); return x; }
-static float areaW(void) { float w; ajustes_area_conteudo(NV_MARGEM_X, NV_MARGEM_X, NULL, &w); return w; }
+static float areaX(void) { float x; ajustes_area_conteudo(NV_CONTENT_PAD, NV_LEGACY_CONTENT_RIGHT, &x, NULL); return x; }
+static float areaW(void) { float w; ajustes_area_conteudo(NV_CONTENT_PAD, NV_LEGACY_CONTENT_RIGHT, NULL, &w); return w; }
 // Duas colunas com o vao de 80 de sempre: 840 + 80 + 840 na tela inteira.
 static float colunaW(void) { return (areaW() - 80.0f) * 0.5f; }
 
@@ -3236,9 +3236,9 @@ static void diagnosticoAntigo(Uint32 agora) {
   { TxtLinha tit = txt_linha(TXT_TITULO1, i18n("Diagnóstico e otimização"), 255, 255, 255, 255);
     TxtLinha sub = txt_linha_corta(TXT_BODY, i18n("Teste os addons, artes e fontes desta TV; o relatório é enviado ao suporte."),
                                    178, 182, 190, 255, W);
-    txt_desenhar(tit, x0, NV_MARGEM_Y);
-    txt_desenhar(sub, x0, NV_MARGEM_Y + (float)tit.h + 4.0f);
-    yConteudo = NV_MARGEM_Y + (float)tit.h + 4.0f + (float)sub.h + 28.0f;
+    txt_desenhar(tit, x0, 60.0f);
+    txt_desenhar(sub, x0, 60.0f + (float)tit.h + 4.0f);
+    yConteudo = 60.0f + (float)tit.h + 4.0f + (float)sub.h + 28.0f;
     if (yConteudo < 196.0f) yConteudo = 196.0f; }
 
   if (vz.aberto) {

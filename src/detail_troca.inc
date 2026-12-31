@@ -217,10 +217,10 @@ static inline float bt_larg(const char *ico, const char *rot, const char *cont, 
   if (cont && cont[0]) w += (g ? 9.0f : 7.0f) + (float)txt_largura(TXT_CB_19M, cont);
   return w;
 }
-// Sobe 2,5 px e chega 9 px do lado da seta, na horizontal ou na vertical.
+// Gesto parado: sem subida nem passo de 9 px; so a escala (cartaz 1,08 / rosto 1,16).
 static inline void bt_pose(GfxRect r, const BtMola *m, float s, float k) {
-  float l = m->alvo && !anim_politica_reduzida ? bt_lado * k : 0.0f;
-  gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, bt_setaV ? 0.0f : l, anim_politica_reduzida ? 0.0f : (bt_setaV ? l : 0.0f) - MOVF_SOBE_PX * m->x);
+  (void)m; (void)k;
+  gfx_transformar_sobre(r.x + r.w * 0.5f, r.y + r.h * 0.5f, s, 0.0f, 0.0f);
 }
 // O FOCO DE UMA IMAGEM (cartaz, cena, rosto, marca): a mesma pose e a mesma sombra do botao.
 // Desenhe a imagem entre bt_ergue e bt_fio, e feche com bt_fim. `escala`: MOVF_CARTAZ para

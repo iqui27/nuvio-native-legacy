@@ -162,7 +162,7 @@ static void pcIcone(const char *n, float x, float y, float z, unsigned c, float 
 // O estilo de texto mais perto do corpo e do peso pedidos.
 static TxtEstilo pcEstilo(float px, int peso) {
   static const struct { short px, peso, e; } E[] = {
-    { 13, 500, TXT_VOD_13M }, { 13, 700, TXT_VOD_13B }, { 15, 500, TXT_VOD_15M }, { 15, 600, TXT_VOD_15S }, { 15, 700, TXT_VOD_15B },
+    { 13, 500, TXT_PAPEL_MIN }, { 13, 700, TXT_PAPEL_MIN }, { 15, 500, TXT_VOD_15M }, { 15, 600, TXT_VOD_15S }, { 15, 700, TXT_VOD_15B },
     { 16, 500, TXT_VOD_16M }, { 16, 600, TXT_VOD_16S }, { 16, 700, TXT_VOD_16B }, { 18, 500, TXT_VOD_18M }, { 18, 600, TXT_VOD_18S }, { 18, 700, TXT_VOD_18B },
     { 20, 500, TXT_VOD_20M }, { 20, 600, TXT_VOD_20S }, { 21, 500, TXT_VOD_21M }, { 21, 600, TXT_VOD_21S }, { 21, 700, TXT_VOD_21B },
     { 22, 500, TXT_VOD_22M }, { 22, 600, TXT_VOD_22S }, { 22, 700, TXT_VOD_22B }, { 23, 500, TXT_VOD_23M }, { 24, 700, TXT_VOD_24B }, { 26, 700, TXT_VOD_26B },

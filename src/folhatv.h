@@ -291,10 +291,10 @@ static inline float tfPlacaA(float x, int ganha) {
 static inline int tfSobe(const Folha *f) { return f->desliza || f->cena[f->at].sobe; }
 static inline float tfLuzA(const Folha *f, int i) { return tfSobe(f) ? tfPlacaA(f->luz[i].m.x, f->luz[i].m.alvo > 0.5f) : f->luz[i].v; }
 // Claro: o botao vai a 1,06, o cartao cresce 5 px de cada lado e a linha nao cresce, so acende.
-// Discreto: o item inteiro cresce ate 6%, no maximo 16 px de cada lado.
+// Discreto: 4 px maior de cada lado em toda peca.
 static inline float tfCresce(GfxRect r, float v) {
   float m = fmaxf(fmaxf(r.w, r.h), 1);
-  if (!ajustes_foco_branco()) return 1.0f + fminf(NV_MV_FOCO_BOTAO - 1.0f, 32.0f / m) * v;
+  if (!ajustes_foco_branco()) return 1.0f + (8.0f / m) * v;
   return 1.0f + (r.w > 300 && r.h < 160 ? 0 : fminf(NV_MV_FOCO_BOTAO - 1.0f, 10.0f / m)) * v;
 }
 static inline void tfTocar(Folha *f) { if (!tfReduz()) { f->toque.x = NV_MV_TOQUE_ESC; f->toque.v = -0.6f; } f->toque.alvo = 1; }
