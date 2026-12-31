@@ -835,7 +835,7 @@ static void giro(float x, float y, float lado, unsigned cor, float a) {
 enum { ST_ESPERA = 0, ST_TRABALHA, ST_OK, ST_ERRO };
 // Linha de status (h 42): icone 26 e rotulo body-l-strong 38 px a direita.
 static void status(float x, float y, float larg, int tipo, const char *s, float a) {
-  unsigned cor = tipo == ST_ERRO ? NV_C_STATUS_RED : tipo == ST_OK ? NV_C_GLASS_FG
+  unsigned cor = tipo == ST_ERRO ? NV_C_PRESSURE_CRIT : tipo == ST_OK ? NV_C_GLASS_FG
                : tipo == ST_TRABALHA ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66;
   float iy = y + (CM_STATUS_H - 26.0f) * 0.5f;
   if (tipo == ST_OK) icone("aj_circle-check", x, iy, 26.0f, cor, a);
@@ -1215,7 +1215,7 @@ static void desenha_passo2(float a) {
         icone("aj_circle-check", r.x + 30.0f, r.y + 243.0f + 1.0f, 24.0f, NV_C_GLASS_FG, op);
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Ligado"), NV_C_GLASS_FG, r.x + 62.0f, r.y + 243.0f, r.w - 92.0f, AL_ESQ, op);
       } else if (erro)
-        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n(foco == id ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta."), NV_C_STATUS_RED,
+        linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n(foco == id ? "Não deu certo. OK para tentar de novo." : "Não deu certo com esta."), NV_C_PRESSURE_CRIT,
               r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, op);
       else if (pedindo)
         linha(CM_TXT(LABEL), CM_CAIXA(LABEL), i18n("Pedindo o código…"), NV_C_GLASS_FG, r.x + 30.0f, r.y + 243.0f, r.w - 60.0f, AL_ESQ, op);

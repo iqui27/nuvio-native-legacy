@@ -41,7 +41,7 @@ static inline float spBotao(TfCena *c, float x, float y, const char *rot, const 
 static inline void spLinha(TfCena *c, float y, const char *rot, const char *sub, const char *val, const char *ic, TfDesenho marca,
                            int foco, int apagada, int tom, int chev, PonteiroFn focar, int a) {
   float x = marca ? 100 : 78, dir = c->w - 48, w;
-  unsigned t = apagada && !foco ? NV_C_GLASS_FG_55 : NV_C_GLASS_FG, s = tom == 1 ? NV_C_STATUS_YELLOW : tom == 2 ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66;
+  unsigned t = apagada && !foco ? NV_C_GLASS_FG_55 : NV_C_GLASS_FG, s = tom == 1 ? NV_C_PRESSURE_WARN : tom == 2 ? NV_C_GLASS_FG_88 : NV_C_GLASS_FG_66;
   GfxRect r = { 16, y, c->w - 32, SP_LIN_H };
   if (foco == 1) tfFoco(c, TFF_LINHA, r, TF_R_LINHA);
   if (marca) tfLivre(c, marca, (GfxRect){ 36, y + 18, 48, 48 }, 0);
@@ -52,7 +52,7 @@ static inline void spLinha(TfCena *c, float y, const char *rot, const char *sub,
   if (!sub || !sub[0]) tfTexto(c, foco == 2 ? TXT_VOD_22B : TXT_VOD_22M, rot, x, y + 42, w, t, TF_ESQ);
   else {
     tfTexto(c, foco == 2 ? TXT_VOD_22B : TXT_VOD_22M, rot, x, y + 31, w, t, TF_ESQ);
-    if (tom == 2) { tfPonto(c, x + 5, y + 56, NV_C_STATUS_RED); x += 17; w -= 17; }
+    if (tom == 2) { tfPonto(c, x + 5, y + 56, NV_C_PRESSURE_CRIT); x += 17; w -= 17; }
     tfTexto(c, TXT_VOD_16M, sub, x, y + 56, w, s, TF_ESQ);
   }
   tfAlvo(c, r, focar, NULL, a, 0);

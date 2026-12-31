@@ -817,9 +817,9 @@ int  gfx_foco_dentro(GfxRect r);   // 0 fora, 1 sobre o Claro, 2 sobre o Discret
 void gfx_foco_area_limpar(void);
 // As cores de estado do Hub sobre o foco claro: a cor escurecida por conta ainda sai fraca no branco.
 static inline int gfx_estado_sobre_claro(float *r, float *g, float *b) {
-  static const unsigned DE[4] = { NV_C_STATUS_GREEN, NV_C_STATUS_RED, NV_C_STATUS_YELLOW, NV_C_AMBER };
-  static const unsigned PARA[4] = { NV_C_FOCO_CLARO_VERDE, NV_C_FOCO_CLARO_VERMELHO, NV_C_FOCO_CLARO_AMBAR, NV_C_FOCO_CLARO_AMBAR };
-  for (int i = 0; i < 4; i++)
+  static const unsigned DE[3] = { NV_C_PRESSURE_OK, NV_C_PRESSURE_CRIT, NV_C_PRESSURE_WARN };
+  static const unsigned PARA[3] = { NV_C_FOCO_CLARO_VERDE, NV_C_FOCO_CLARO_VERMELHO, NV_C_FOCO_CLARO_AMBAR };
+  for (int i = 0; i < 3; i++)
     if (fabsf(*r - GFX_TOK_R(DE[i])) + fabsf(*g - GFX_TOK_G(DE[i])) + fabsf(*b - GFX_TOK_B(DE[i])) < 0.012f) {
       *r = GFX_TOK_R(PARA[i]); *g = GFX_TOK_G(PARA[i]); *b = GFX_TOK_B(PARA[i]);
       return 1;

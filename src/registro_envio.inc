@@ -97,7 +97,7 @@ static void rgLinhaPacote(const RegLinha *L, float x, float y, float w, float al
     float r = L->sev == 2 ? 0.898f : 0.851f, g = L->sev == 2 ? 0.325f : 0.651f, b = L->sev == 2 ? 0.294f : 0.251f;
     gfx_cor((GfxRect){ x + 9, y + 7, 3, 10 }, 0.5f, r, g, b, al);
   }
-  rgPedaco(TXT_MONO13, L->area, ca, x + 22, y + 4.5f, al, 92);
+  rgPedaco(TXT_PAPEL_MIN, L->area, ca, x + 22, y + 4.5f, al, 92);
   if (L->fps && L->sev != 2) rgLinhaFpsE(L, x + 22 + 96, y + 3, al, TXT_MONO14, TXT_MONO14B, 7.7f, w - 22 - 96 - 16);
   else rgMensagem(TXT_MONO14, L->t + L->msg, cm, x + 22 + 96, y + 3, al, w - 22 - 96 - 16);
 }

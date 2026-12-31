@@ -11,7 +11,7 @@
 // O texto e a previa do inspetor, o editor e as acoes que abrem nele sao os de
 // ajustes_tri_pagina.inc e ajustes_tri_painel.inc (pgMontarR2 monta a linha).
 #define R2_VAO       24.0f
-#define R2_LN_PASSO  66.0f
+#define R2_LN_PASSO  64.0f
 #define R2_LN_H      64.0f
 #define R2_LN_INI    94.0f
 #define R2_ESPERA    0.74f
@@ -274,7 +274,7 @@ static void r2Atualizar(float dt, int red) {
   psAtualizar(dt, red, !e.nivel || (r2GeoViva() && r2GeoRaiz && r2Geo < 0.2f) || r2Chega < 0.2f);
 }
 static void r2PlacaDesenhar(GfxRect r, float a) {
-  if (a > 0.004f && ajustes_foco_branco()) foco_papel(r, 16, a);
+  if (a > 0.004f && ajustes_foco_branco()) foco_papel(r, PN_CARTAO_R, a);
 }
 
 // --- TEXTO -----------------------------------------------------------------------
@@ -665,7 +665,7 @@ static float r2Fato(GfxRect c, float y, const char *rot, const char *val, float 
   else txt_desenhar_alpha(v, x + w - v.w, y + 23.0f - v.h * 0.5f, a);
   if (r2FatoOp >= 0 && r2FatoOp == r2Selo.op && r2Selo.m.x > 0.01f) {
     float z = 22.0f * r2Selo.m.x, cx = x + w - v.w - 23.0f;
-    gfx_cor((GfxRect){ cx - z * 0.5f, y + 23.0f - z * 0.5f, z, z }, 0.5f, GFX_TOK_RGB(NV_C_V3_OK), a);
+    gfx_cor((GfxRect){ cx - z * 0.5f, y + 23.0f - z * 0.5f, z, z }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), a);
     gfx_icone((GfxRect){ cx - z * 0.32f, y + 23.0f - z * 0.32f, z * 0.64f, z * 0.64f }, "aj_check", GFX_TOK_RGB(NV_C_AJ_FOCO_TINTA), a);
   }
   return y + 46.0f;

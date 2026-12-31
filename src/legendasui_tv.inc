@@ -2,7 +2,7 @@
 // so, por idioma: a linha em foco cresce e diz de onde vem e o arquivo; a que toca mostra a fala
 // de agora. Escolher segue sendo escolher(); o que muda e so o desenho e as teclas.
 enum { LTV_NADA = 0, LTV_TODAS, LTV_SEGUNDA, LTV_BUSCA, LTV_IDIOMAS };
-enum { LT_CAB, LT_NENHUMA, LT_MANTER, LT_CAND, LT_QUEIMA, LT_QOFF };
+enum { LT_CAB, LT_NENHUMA, LT_MANTER, LT_CAND, LT_QUEIMA, LT_QOFF, LT_TBASE };
 typedef struct { int tipo, i, n, versao, emUso; } LtvLinha;
 #define LTV_MAX (LEGUI_MAX_CAND * 2 + 24)
 #define LTV_JAN 812.0f
@@ -12,9 +12,9 @@ static struct {
 } ltv;
 static int ltvLigada(void) { return ltv.modo && aberto && player_osd_novo() && layout_tv_ativo(); }
 static float ltvFechada(int i) { return ltv.l[i].tipo == LT_CAB ? 48.0f : 60.0f; }
-static float ltvAberta(int i) { return ltv.l[i].tipo == LT_CAND ? 148.0f : 60.0f; }
+static float ltvAberta(int i) { return ltv.l[i].tipo == LT_CAND || ltv.l[i].tipo == LT_TBASE ? 148.0f : 60.0f; }
 static int ltvSlot(void) { return ltv.modo == LTV_SEGUNDA; }
-static void ltvId(int i, char *b, size_t n) { const LtvLinha *l = &ltv.l[i]; if (l->tipo == LT_CAND) snprintf(b, n, "%s", cand[l->i].id); else snprintf(b, n, "%d|%d", l->tipo, l->i); }
+static void ltvId(int i, char *b, size_t n) { const LtvLinha *l = &ltv.l[i]; if (l->tipo == LT_CAND) snprintf(b, n, "%s", cand[l->i].id); else if (l->tipo == LT_TBASE) snprintf(b, n, "tb%s", cand[l->i].id); else snprintf(b, n, "%d|%d", l->tipo, l->i); }
 static void ltvPor(int tipo, int i, int n) { if (ltv.n < LTV_MAX) ltv.l[ltv.n++] = (LtvLinha){ tipo, i, n, 0, 0 }; }
 static int ltvOrdenar(const char *cod, int soAddon, int *ord) {
   int n = 0, a0, topo = topoDoIdioma(cod, ltvSlot());
@@ -47,6 +47,14 @@ int legendasui_idiomas_tv(const LegUiCand **ativa) {
 static void ltvIdiomas(void) {
   int atual = ltvAtual(), ord[LEGUI_MAX_CAND];
   ltvPor(LT_NENHUMA, 0, 0);
+  // A escolha da base da traducao tambem aparece na lista por idioma (#1538).
+  if (baseTraducaoOferecivel()) {
+    int idxB[6], nb = ialegtrad_base_listar(cand, nCand, idxB, 6);
+    if (nb > 0) {
+      ltvPor(LT_CAB, -2, nb);
+      for (int z = 0; z < nb; z++) ltvPor(LT_TBASE, idxB[z], 0);
+    }
+  }
   for (int g = 0; g < nGruposV; g++) {
     const char *cod = grupos[g].cod;
     int n, pos = -1, emUso = 0;
@@ -90,6 +98,15 @@ static void ltvMontar(void) {
   } else {
     ltvPor(LT_NENHUMA, 0, 0);
     if (!ltvSlot() && faixas_legenda_temporaria_ativa()) ltvPor(LT_MANTER, 0, 0);
+    // A escolha da base da traducao tambem e da TV (#1538): embutidas primeiro,
+    // depois addons, como na folha — so com a traducao parada.
+    if (!ltvSlot() && baseTraducaoOferecivel()) {
+      int idxB[6], nb = ialegtrad_base_listar(cand, nCand, idxB, 6);
+      if (nb > 0) {
+        ltvPor(LT_CAB, -2, nb);
+        for (int z = 0; z < nb; z++) ltvPor(LT_TBASE, idxB[z], 0);
+      }
+    }
     for (int g = 0; g < nGruposV; g++) {
       if (ltvSlot() ? bloqueadoNaSegunda(grupos[g].cod) : !idiomaEmTodas(grupos[g].cod)) continue;
       ltvPor(LT_CAB, g, grupos[g].n);
@@ -120,6 +137,12 @@ static void ltvAbrir(int modo) {
   ltvMontar();
   for (int i = 0; i < ltv.n; i++) if (ltv.l[i].tipo == LT_CAND && ativoNoSlot(ltvSlot(), &cand[ltv.l[i].i])) { ltvFocar(i); break; }
 }
+void legendasui_abrir_todas_base(void) {
+  int i;
+  ltvAbrir(LTV_TODAS);
+  // O desvio do hub deixa o foco no bloco de bases, visivel (#1538).
+  for (i = 0; i < ltv.n; i++) if (ltv.l[i].tipo == LT_TBASE) { ltvFocar(i); break; }
+}
 void legendasui_abrir_todas(void) {
   if (player_osd_novo() && layout_tv_ativo()) { ltvAbrir(LTV_TODAS); return; }
   legendasui_abrir();
@@ -128,9 +151,20 @@ void legendasui_abrir_todas(void) {
 }
 void legendasui_abrir_idiomas(int passo) {
   ltvAbrir(LTV_IDIOMAS);
-  if (passo && ltv.n > 1) ltvFocar((ltv.foco + passo + ltv.n) % ltv.n);
+  // O passo do cartao e so entre Desligada e os idiomas: cabecalhos e as
+  // bases da traducao nao entram na rota de ESQUERDA/DIREITA (#1538).
+  while (passo) {
+    int i = ltv.foco, achei = -1, volta;
+    for (volta = 0; volta < ltv.n; volta++) {
+      i = (i + (passo > 0 ? 1 : -1) + ltv.n) % ltv.n;
+      if (ltv.l[i].tipo == LT_NENHUMA || ltv.l[i].tipo == LT_CAND) { achei = i; break; }
+    }
+    if (achei < 0) break;
+    ltvFocar(achei);
+    passo += passo > 0 ? -1 : 1;
+  }
 }
-void legendasui_abrir_busca(void) { ltvAbrir(LTV_BUSCA); }
+void legendasui_abrir_busca(void) { if (tradCancelar) tradCancelar(); ltvAbrir(LTV_BUSCA); }
 const char *legendasui_tv_titulo(void) { return ltvLigada() ? i18n(ltv.modo == LTV_IDIOMAS ? "Legendas" : ltv.modo == LTV_BUSCA ? "Buscar" : ltv.modo == LTV_SEGUNDA ? "Segunda legenda" : "Todas as legendas") : NULL; }
 static void ltvVersao(int passo) {
   LtvLinha *l = &ltv.l[ltv.foco];
@@ -148,6 +182,7 @@ static void ltvOk(void) {
   if (l->tipo == LT_NENHUMA) escolher(ltvSlot(), NULL);
   else if (l->tipo == LT_MANTER) faixas_legenda_temporaria_manter();
   else if (l->tipo == LT_CAND) escolher(ltvSlot(), &cand[l->i]);
+  else if (l->tipo == LT_TBASE) { escolher(0, &cand[l->i]); if (tradAgendar) tradAgendar(); }
   else if (l->tipo == LT_QOFF) queimarLigar(0);
   else if (l->tipo == LT_QUEIMA) queimarFaixa(l->i);
 }
@@ -166,6 +201,9 @@ static int ltvEvento(const SDL_Event *e) {
     if (ltv.modo == LTV_IDIOMAS) {
       if (strcmp(antes, ltv.id)) return LEGUI_TRATADO;
       const LtvLinha *l = &ltv.l[ltv.foco];
+      // Na base da traducao a lista fica aberta: o pedido so vale com a
+      // folha de legendas na tela, e fechar aqui o cancelaria na hora.
+      if (l->tipo == LT_TBASE) { ltvOk(); return LEGUI_TRATADO; }
       if (l->tipo == LT_NENHUMA ? legendasui_slot_identidade(0)[0] != 0 : !ativoNoSlot(0, &cand[l->i])) ltvOk();
       ltv.modo = 0; aberto = 0;
       return LEGUI_FECHAR;
@@ -203,10 +241,11 @@ static void ltvPtAba(int i, int b) { (void)b; if (ltvLigada() && i < ltv.nAba) {
 static void ltvLinhaDes(int i, GfxRect r, float f, float a) {
   const LtvLinha *l = &ltv.l[i]; float cy = r.y + 30, cur, com; char nm[128], b[200] = "", c2[64];
   if (l->tipo == LT_CAB) {
+    if (l->i == -2) { ftv_texto(TXT_V2_LN_B, i18n("Traduzir para português"), r.x + 22, r.y + 26, 500, 0, 0, 1, a); return; }
     if (l->i < 0) { ftv_texto(TXT_V2_LN_B, i18n("Queimar na imagem"), r.x + 22, r.y + 26, 500, 0, 0, 1, a); return; }
     { float w = ftv_texto(TXT_V2_LN_B, nomeGrupo(grupos[l->i].cod), r.x + 22, r.y + 26, 480, 0, 0, 1, a); snprintf(b, sizeof b, "%d", l->n); ftv_texto(TXT_G20M, b, r.x + 36 + w, r.y + 26, 80, 0, 0, .66f, a); } return;
   }
-  if (l->tipo != LT_CAND) {
+  if (l->tipo != LT_CAND && l->tipo != LT_TBASE) {
     int on = l->tipo == LT_NENHUMA ? (ltvSlot() ? !legenda2_identidade()[0] : !legendasui_slot_identidade(0)[0]) : l->tipo == LT_QOFF ? !queimarLigado() : l->tipo == LT_QUEIMA ? video_tpk_queimada_ou() == l->i : 0;
     const VideoFaixa *vf = l->tipo == LT_QUEIMA ? video_legenda(l->i) : NULL; const char *no = l->tipo == LT_NENHUMA ? i18n(ltvSlot() ? "Sem segunda legenda" : "Desligada") : l->tipo == LT_MANTER ? i18n("Manter ligada") : l->tipo == LT_QOFF ? i18n("Desligado") : vf ? vf->rotulo : "";
     ftv_item_ini(r, f); ftv_linha(r, 22, f, a); ftv_icone(l->tipo == LT_NENHUMA || l->tipo == LT_QOFF ? "pl_eye-off" : "pl_captions", r.x + 22, cy, 26, f, .92f, a); ftv_texto(TXT_V2_LN, no, r.x + 66, cy, 520, 0, f, 1, a); if (on) ftv_icone("pl_check", r.x + r.w - 46, cy, 24, f, 1, a); ftv_item_fim(); return;

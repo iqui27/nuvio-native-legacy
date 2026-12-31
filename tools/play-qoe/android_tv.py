@@ -75,7 +75,7 @@ def categorias(linha):
         if "AudioTrack encoding=" in linha:
             return f"atrack sessao={chave} saida={saida_audio(linha)}"
     elif "[play-qoe]" in linha:
-        m = re.search(r"\bevento=(pedido|carga|dialogos_ativos|pergunta|dialogo_duracao)(?=\s|$)", linha)
+        m = re.search(r"\bevento=(pedido|carga|dialogos_ativos|pergunta|dialogo_duracao|dialogo_outro_corte)(?=\s|$)", linha)
         if m:
             return "qoe evento=" + m[1]
     elif "[quadro] video=" in linha:
@@ -249,7 +249,7 @@ def amostra(nome, linhas, dados, espera):
         resultado["preparo"] = "adotado" if " prebuffer adotado" in bloco else "sem_sinal"
         if re.search(r"\bevento=carga\b", bloco):
             resultado["cargas"] = len(re.findall(r"\bevento=carga\b", bloco))
-        alertas = [nome for nome in ("pergunta", "dialogo_duracao")
+        alertas = [nome for nome in ("pergunta", "dialogo_duracao", "dialogo_outro_corte")
                    if re.search(r"\bevento=" + nome + r"\b", bloco)]
         resultado["dialogos"] = ("+".join(alertas) if alertas else
                                   "sem_sinal" if "evento=dialogos_ativos" in bloco else "desconhecido")

@@ -366,7 +366,9 @@ function nVerParear() {
 }
 const nTvIcone = (id, icone, x) => nTvLisa(id, '<span class="' + (x || "") + '">' + ph(icone, 1) + '</span>');
 function nGuarda(k, icone, t, d, extra, tv) {
-  return { k, tv: tv || nTvIcone(k, icone), warn: true, esq: nCh(t, d), html: extra || "" };
+  // No Duo aberto/mesa o texto e as acoes vao para o painel principal; o
+  // cartao da esquerda fica so com o simbolo do estado.
+  return { k, tv: tv || nTvIcone(k, icone), warn: true, esq: "", html: nCh(t, d) + (extra || "") };
 }
 // O que cada situacao da conexao mostra; null = seguir para a tela normal.
 function nBloqueio(s) {
@@ -544,7 +546,7 @@ function render() {
     '<div id="esq"' + preso + '>' + (largo ? '<div class="padrao" id="e-' + esc(v.k) + '">' + v.esq + '</div>' : "") + '</div>' +
     '<main id="palco"' + preso + '><section class="v ' + (abas ? "" : "semaba") + '" id="v-' + esc(v.k) + '" data-id="' + esc(v.k) + '">' + corpo + '</section></main>' +
     '<nav id="abas" class="' + (abas ? "" : "fora") + '" aria-label="' + esc(N.principal) + '"' + preso + '><i id="lente" style="--k:' + Math.max(0, k) + '"></i>' +
-    N_ABAS.map((a, i) => '<button ' + nFaz("aba", a[0]) + ' class="' + (i === k ? "on" : "") + '"' + (i === k ? ' aria-current="page"' : "") + '>' + ph(a[1], i === k) + esc(N[a[0]]) + '</button>').join("") + '</nav>' +
+    N_ABAS.map((a, i) => '<button ' + nFaz("aba", a[0]) + ' aria-label="' + esc(N[a[0]]) + '" title="' + esc(N[a[0]]) + '" class="' + (i === k ? "on" : "") + '"' + (i === k ? ' aria-current="page"' : "") + '>' + ph(a[1], i === k) + esc(N[a[0]]) + '</button>').join("") + '</nav>' +
     '<div id="camada">' + camada + '</div>');
   nSincronizaAba(abas, k, transformAntes);
   nTempoPar();
@@ -745,7 +747,10 @@ function nMede() {
   // O Safari do Duo pode ampliar o layout ate a borda por baixo da barra lateral.
   if (nMede.w !== w) document.documentElement.style?.setProperty("--janela", w + "px");
   nMede.w = w;
-  const toque = !!window.matchMedia?.("(pointer: coarse)").matches;
+  // O PWA do Duo pode reportar ponteiro fine; ai os pontos de toque provam a
+  // tela de toque. So em aparelho da Apple: notebook com toque nao e Duo.
+  const toque = !!window.matchMedia?.("(pointer: coarse)").matches ||
+    ((navigator.maxTouchPoints || 0) > 0 && /iPhone|iPad|Macintosh/.test(navigator.userAgent || ""));
   const p = !toque ? "" : w > h ? (w >= 600 && (h >= 480 || w >= 650 && h >= 300) ? "aberto" : "") : w >= 600 ? "mesa" : w >= 440 && w / h > 0.6 ? "fechado" : "";
   if (p === nPose) return;
   nPose = p;

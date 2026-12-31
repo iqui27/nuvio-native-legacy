@@ -1106,6 +1106,10 @@ typedef enum {
   // que ficou para tras no mesmo ritmo. LOCAL, append-only.
   AJ_TRAD_FLUXO,
   AJ_HOME_RTL,   // #260: local, append-only
+  AJ_BIB_FUNDO,  // PR 13b: Fundo da Biblioteca (0=Preto, 1=Cor de destaque). LOCAL, append-only.
+  // Quando a fonte falha e so resta outro corte: Perguntar | Automatico |
+  // Manual. LOCAL desta TV, append-only.
+  AJ_OUTRO_CORTE,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1800,6 +1804,7 @@ static const char *V_IPTV_ACOES[] = { "Editar", "Remover" };
 static const char *V_IPTV_EXCLUIR[] = { "Cancelar", "Remover" };
 static const char *V_EPG_MEMORIA[] = { "Automático", "Pouca memória", "Grade completa" };
 static const char *V_GUIA_ORDEM[] = { "Categoria", "Conta" };
+static const char *V_OUTRO_CORTE[] = { "Perguntar", "Automático", "Manual" };
 static const char *V_TRAD_FLUXO[] = { "A partir da posição atual", "Episódio inteiro" };
 static NvPerfilSessao iptvListaSessao;
 
@@ -1853,6 +1858,7 @@ static const char *V_DET_PROG[] = { "Barras", "Trilha" };
 // paginaEstilo2Local); ajustes_pagina_estilo devolve o PAGINA_ESTILO_* de
 // ajustes.h, e a chave antiga paginaEstiloLocal (0..3) vira Vitrine ao ler.
 static const char *V_PAGINA_ESTILO[] = { "Vitrine", "Fluxo" };
+static const char *V_BIB_FUNDO[] = { "Preto", "Cor de destaque" };
 static const Opcao OPCOES[AJ_N] = {
   ESC("Qualidade máxima",           V_QUALIDADE, 4),
   ESC("Dolby Vision",               V_LIGA, 2),
@@ -2517,6 +2523,8 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Pôsteres localizados do TMDB", V_LIGA, 2),
   ESC("Quanto traduzir", V_TRAD_FLUXO, 2),               // local: traducaoFluxoLocal (#1538)
   ESC("Home da direita para a esquerda", V_LIGA, 2),
+  ESC("Fundo da Biblioteca", V_BIB_FUNDO, 2),           // local: bibFundoLocal (PR 13b)
+  ESC("Quando só restar outro corte", V_OUTRO_CORTE, 3),   // local: outroCorteLocal
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2999,6 +3007,8 @@ static const char *CHAVE[] = {
   "tmdbPosterLocal",
   "traducaoFluxoLocal",
   "homeRtlLocal",
+  "bibFundoLocal",
+  "outroCorteLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3379,6 +3389,8 @@ static int valor[] = {
   1, /* tmdbPosterLocal: Desligado */
   0, /* traducaoFluxoLocal: A partir da posição atual (#1538) */
   1, /* homeRtlLocal: Desligado */
+  0, /* bibFundoLocal: Preto (de fabrica) */
+  0, /* outroCorteLocal: Perguntar */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3421,6 +3433,8 @@ static const int valorPadrao[] = {
   1, /* tmdbPosterLocal: Desligado */
   0, /* traducaoFluxoLocal: A partir da posição atual (#1538) */
   1, /* homeRtlLocal: Desligado */
+  0, /* bibFundoLocal: Preto (de fabrica) */
+  0, /* outroCorteLocal: Perguntar */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -4352,6 +4366,12 @@ void ajustes_definir_busca_celular(int v) {
   valor[AJ_BUSCA_CELULAR] = v;
   AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
 }
+int ajustes_outro_corte(void) { int v = valor[AJ_OUTRO_CORTE]; return v < 0 || v > 2 ? OUTRO_CORTE_PERGUNTAR : v; }
+void ajustes_definir_outro_corte(int v) {
+  if (v < 0 || v > 2 || valor[AJ_OUTRO_CORTE] == v) return;
+  valor[AJ_OUTRO_CORTE] = v;
+  AJ_COM_ORIGEM(AJLOG_CENTRAL, gravar());
+}
 int ajustes_busca_origem(void) { return lig(AJ_BUSCA_ORIGEM); }
 int ajustes_fonte_escopo(void)      { int v = valor[AJ_FONTE_ESCOPO]; return v < 0 || v > 2 ? 0 : v; }
 int ajustes_fonte_regex_modo(void)  { int v = valor[AJ_FONTE_REGEX]; return v < 0 || v > 2 ? 0 : v; }
@@ -4515,6 +4535,7 @@ static void ajustes_heranca_restaurar_base(void) {
 }
 int ajustes_foco_acento(void) { return 0; }
 int ajustes_fundo_acento(void) { return lig(AJ_FUNDO_ACENTO); }
+int ajustes_bib_fundo(void) { return valor[AJ_BIB_FUNDO] == 1 ? 1 : 0; }
 void ajustes_foco_estilo_trocar(void) { ajustes_op_definir(AJ_FOCO_ESTILO, !ajustes_foco_estilo()); }
 int ajustes_foco_estilo(void) { return valor[AJ_FOCO_ESTILO] == AJ_FOCO_DISCRETO ? AJ_FOCO_DISCRETO : AJ_FOCO_CLARO; }
 int ajustes_foco_branco(void) { return ajustes_foco_estilo() == AJ_FOCO_CLARO; }
@@ -8740,6 +8761,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_ARTE_TOM:       /* Art tone belongs to this device. */
     case AJ_FOCO_ESTILO:    /* local appearance */
     case AJ_FUNDO_ACENTO:   /* idem */
+    case AJ_BIB_FUNDO:      /* fundo da Biblioteca: local */
     case AJ_BUSCA_CELULAR: case AJ_CARTAO_ACAB:  /* idem */
     case AJ_CARTAO_FORMA:
     case AJ_CALIBRAR: case AJ_LUZ_FUNDO: case AJ_TEXTO_BRILHO:   /* deste painel */
@@ -8777,6 +8799,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_LEG_EVITAR_SDH: /* #743: idem */
     case AJ_LEG_TEMPORARIA: /* idem */
     case AJ_TRAD_FLUXO:     /* #1538: a cota e o ritmo sao desta TV */
+    case AJ_OUTRO_CORTE:    /* quem assiste nesta TV decide */
     case AJ_LEG_ASS_PESO:   /* o peso do libass e desta TV */
     case AJ_ABRIR_TOCANDO:  /* como esta TV abre e escolha desta TV */
     case AJ_MARCAR_CENA:    /* marcar cena: tecla deste aparelho */
@@ -8861,7 +8884,7 @@ static int soNaTv(int op) {
     case AJ_TUNNELING: case AJ_BARRAS_PRETAS: case AJ_ASS_MOTOR: case AJ_HDR_INTERFACE: case AJ_HDR_UI: case AJ_LEG_SYNC_AUTO: case AJ_AFR:
     case AJ_PLAYER_EXTERNO: case AJ_PLAYER_ANIME: case AJ_VIDRO_QUALIDADE:
     case AJ_DET_SO_CINEMETA: case AJ_BUSCA_CINEMETA:
-    case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_TEXTO: case AJ_FONTE_PRAZO:
+    case AJ_FONTE_MANUAL: case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_TEXTO: case AJ_FONTE_PRAZO: case AJ_OUTRO_CORTE:
     case AJ_ADDONS_PRINCIPAL:
     case AJ_SELOS_PACOTE: case AJ_SELOS_PACOTE_ADD: case AJ_SELOS_PACOTE_REM:
     case AJ_PERFIL_PESQ: case AJ_PERFIL_EDITAR: case AJ_PERFIL_INFANTIL:
@@ -11398,6 +11421,8 @@ static const char *ajudaOpcaoTv(int op) {
 
     // --- Posteres e cards
     case AJ_FUNDO_ACENTO: return "O fundo dos Ajustes sai da sua cor de destaque, com as mesmas luzes. Os detalhes rosa dos desenhos seguem a cor também.";
+    case AJ_BIB_FUNDO: return "O fundo dos Ajustes sai da sua cor de destaque, com as mesmas luzes. Os detalhes rosa dos desenhos seguem a cor também.";
+    case AJ_OUTRO_CORTE: return "Vale quando a fonte falha e nenhuma do mesmo corte abre. Outro corte pode ter cenas e duração diferentes. Vale só nesta TV.";
     case AJ_BUSCA_CELULAR: return "Com um celular pareado, a Busca e o Spotlight chamam o celular em vez de mostrar o teclado. Perguntar (padrão): a TV pergunta na primeira vez. Vale só nesta TV.";
     case AJ_CALIBRAR: return "Duas perguntas rápidas para acertar a luz do fundo e o brilho do texto nesta TV.";
     case AJ_LUZ_FUNDO: return "Quanto da cor da arte aparece no fundo da Home Dinâmica.";
@@ -15519,7 +15544,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
     case AJ_PLR_FORMATO: case AJ_PLR_FORMATO_POS: case AJ_PLR_CODEC:
     case AJ_PLR_BOTOES_LADO: case AJ_PLR_INFO_POS:
-    case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: case AJ_SELOS_CORES: case AJ_SOURCE_BADGE_POSITION: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
+    case AJ_FONTE_AUTO: case AJ_FONTE_REPOR: case AJ_OUTRO_CORTE: case AJ_FONTE_TEXTO: case AJ_FONTE_ORDEM_ADDON: case AJ_SELOS_CORES: case AJ_SOURCE_BADGE_POSITION: case AJ_FONTE_TOCAR_CONFERINDO: case AJ_FONTE_AQUECER: case AJ_FONTE_CONFERIR_VARIAS: case AJ_FONTE_PREPARAR: case AJ_FONTE_PRECARREGAR:
     case AJ_FONTE_GRUPO: case AJ_FONTE_GRUPO_SESSOES:
     case AJ_LINK_REUSAR: case AJ_LINK_PRAZO:
     case AJ_FONTE_PRIORIDADE: case AJ_FONTE_HDR: case AJ_FONTE_IDIOMA_AUDIO:
@@ -15570,7 +15595,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_LARGURA_DP: case AJ_RAIO_DP:
       return AJPV_CARTAZ;
     case AJ_IDIOMA: case AJ_ANIM: case AJ_TEMA: case AJ_ARTE_TOM:
-    case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ESTILO: case AJ_FUNDO_ACENTO:
+    case AJ_COR_LOGO: case AJ_FONTE_UI: case AJ_VIDRO: case AJ_VIDRO_CONTORNO: case AJ_FOCO_ESTILO: case AJ_FUNDO_ACENTO: case AJ_BIB_FUNDO:
     case AJ_RELOGIO: case AJ_RELOGIO_POS: case AJ_SAIDA_PLAYER: case AJ_RELOGIO_12H: case AJ_RELOGIO_PESO:
     case AJ_TAMANHO_UI: case AJ_ESCALA_TEXTO: case AJ_DET_ESPACO: case AJ_TAMANHO_AJUSTES: case AJ_LAYOUT_AJUSTES: case AJ_INTERFACE_MODO: case AJ_TECLADO_ANDROID: case AJ_FUNDO: case AJ_VIDRO_OPAC: case AJ_VIDRO_FOSCO: case AJ_VIDRO_QUALIDADE:
     case AJ_AVANCADAS: case AJ_LOGO_APP: case AJ_ABERTURA:

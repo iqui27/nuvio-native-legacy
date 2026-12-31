@@ -172,7 +172,7 @@ static void grDesenhar(float a, Uint32 agora) {
       snprintf(s, sizeof s, i18n("Agora %s"), q);
       wa = (float)txt_largura(txt_papel_vod(21, 700), s);
       xa = anim_clamp(xa, GR_FX + 5.0f, GR_SEG - wa - 14.0f);
-      gfx_cor((GfxRect){ xa - 4.0f, y + 21.0f, 9.0f, 9.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_RED), a);
+      gfx_cor((GfxRect){ xa - 4.0f, y + 21.0f, 9.0f, 9.0f }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
       grTx(txt_papel_vod(21, 700), s, NV_C_GLASS_FG, xa + 12.0f, y + 12.0f, 400.0f, a);
     }
     for (t = ini - ini % 1800 + (ini % 1800 ? 1800 : 0); t < ini + (time_t)(GR_MIN * 60.0f) - 900; t += 1800) {

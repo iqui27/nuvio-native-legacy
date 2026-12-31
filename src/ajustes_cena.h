@@ -10,9 +10,9 @@
 
 #define AC_PAD   40.0f
 #define AC_Y    151.0f    // onde o corpo comeca
-#define AC_R     26.0f
-#define AC_LN    80.0f
-#define AC_LP    92.0f
+#define AC_R     24.0f
+#define AC_LN    84.0f
+#define AC_LP    84.0f
 #define AC_BT    56.0f
 #define AC_FG    NV_C_GLASS_FG
 #define AC_88    NV_C_GLASS_FG_88
@@ -25,7 +25,7 @@ static const AcMarca AC_MARCAS[] = {
   { "realdebrid", NULL, NV_C_AJ_MARCA_REALDEBRID }, { "torbox", NULL, NV_C_AJ_MARCA_TORBOX }, { "premiumize", NULL, NV_C_AJ_MARCA_PREMIUMIZE },
   { NULL, "AD", NV_C_AJ_MARCA_ALLDEBRID }, { "trakt", NULL, NV_C_AJ_MARCA_TRAKT }, { "simkl", NULL, NV_C_AJ_MARCA_SIMKL },
   { NULL, "aj_message-circle", NV_C_AJ_MARCA_DISCORD }, { NULL, "aj_radio-tower", NV_C_AJ_MARCA_XTREAM }, { NULL, "aj_satellite-dish", NV_C_AJ_MARCA_STALKER },
-  { NULL, "aj_list-music", NV_C_AJ_MARCA_M3U }, { NULL, "aj_settings", NV_C_GLASS_FG }, { NULL, "aj_wifi-off", NV_C_V3_ERRO },
+  { NULL, "aj_list-music", NV_C_AJ_MARCA_M3U }, { NULL, "aj_settings", NV_C_GLASS_FG }, { NULL, "aj_wifi-off", NV_C_PRESSURE_CRIT },
 };
 static inline void acMarcaDes(GfxRect r, int p, float a) {
   const AcMarca *m = &AC_MARCAS[p & 63];
@@ -49,7 +49,7 @@ static inline void acMarcaDes(GfxRect r, int p, float a) {
     txt_desenhar_alpha(l, r.x + (r.w - l.w) * 0.5f, r.y + (r.h - l.h) * 0.5f, a);
   } else {
     gfx_cor(r, 0.28f, GFX_TOK_RGB(m->cor), 0.26f * a);
-    gfx_icone((GfxRect){ r.x + r.w * 0.24f, r.y + r.h * 0.24f, r.w * 0.52f, r.h * 0.52f }, m->ic, GFX_TOK_RGB((p & 63) == AC_ERRO ? NV_C_V3_ERRO : NV_C_GLASS_FG), a);
+    gfx_icone((GfxRect){ r.x + r.w * 0.24f, r.y + r.h * 0.24f, r.w * 0.52f, r.h * 0.52f }, m->ic, GFX_TOK_RGB((p & 63) == AC_ERRO ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG), a);
   }
 }
 // A cor funda de um cartao: a propria marca, escura e saturada, sem veu branco por cima.
@@ -72,8 +72,8 @@ static inline void acCartaoDes(GfxRect r, int p, float a) {
   acCorFunda(r, raio, AC_MARCAS[p & 63].cor, forte ? 1.0f : 0.0f, a);
 }
 static inline void acCartao(TfCena *c, GfxRect r, int marca, int forte) { tfLivre(c, acCartaoDes, r, marca | (forte ? 64 : 0)); }
-static inline void acLinhaDes(GfxRect r, int p, float a) { (void)p; acNeutraFunda(r, 20.0f / r.h, a); }
-static inline void acFundoDes(GfxRect r, int p, float a) { gfx_cor(r, 20.0f / r.h, 1, 1, 1, (float)p * 0.001f * a); }
+static inline void acLinhaDes(GfxRect r, int p, float a) { (void)p; acNeutraFunda(r, AC_R / r.h, a); }
+static inline void acFundoDes(GfxRect r, int p, float a) { gfx_cor(r, AC_R / r.h, 1, 1, 1, (float)p * 0.001f * a); }
 static inline void acFimFundo(TfCena *c) { c->base = c->n; }   // o que veio ate aqui fica atras do foco
 
 static inline void acCabeca(TfCena *c, int marca, const char *tit, const char *res) {
@@ -86,7 +86,7 @@ static inline void acCabeca(TfCena *c, int marca, const char *tit, const char *r
 static inline void acLinha(TfCena *c, GfxRect r, const char *ic, const char *rot, const char *det, int foco, PonteiroFn focar, PonteiroFn agir, int i) {
   float yc = r.y + r.h * 0.5f;
   if (!foco) tfLivre(c, acLinhaDes, r, 0);
-  if (foco) tfFoco(c, TFF_PLACA, r, 20);
+  if (foco) tfFoco(c, TFF_PLACA, r, AC_R);
   tfIcone(c, ic, r.x + 38, yc, 28, AC_FG);
   if (det && det[0]) {
     tfTexto(c, TXT_G23B, rot, r.x + 70, yc - 14, r.w - 130, AC_FG, TF_ESQ);
@@ -97,16 +97,16 @@ static inline void acLinha(TfCena *c, GfxRect r, const char *ic, const char *rot
 }
 static inline void acPapelDes(GfxRect r, int p, float a) { (void)p; foco_papel(r, 14, a); }
 // O botao de 56: cinza parado, branco com volume no foco. w 0 = o do texto.
-static inline float acBotaoLarg(const char *ic, const char *rot) { return 48.0f + (ic ? 34.0f : 0) + tfLargura(TXT_G21B, rot); }
+static inline float acBotaoLarg(const char *ic, const char *rot) { return (ic ? 48.0f + 32.0f : 52.0f) + tfLargura(TXT_CB_22B, rot); }
 static inline float acBotao(TfCena *c, float x, float y, float w, const char *ic, const char *rot, int foco, int ativo, PonteiroFn focar, PonteiroFn agir, int i) {
-  float tw = tfLargura(TXT_G21B, rot), larg = w > 0 ? w : acBotaoLarg(ic, rot), cx, max = larg - 32 - (ic ? 34 : 0);
+  float tw = tfLargura(TXT_CB_22B, rot), larg = w > 0 ? w : acBotaoLarg(ic, rot), cx, max = larg - (ic ? 48 + 32 : 52);
   GfxRect r = { x, y, larg, AC_BT };
   if (tw > max) tw = max;
-  cx = x + (larg - tw - (ic ? 34 : 0)) * 0.5f;
+  cx = x + (larg - tw - (ic ? 32 : 0)) * 0.5f;
   tfLivre(c, acFundoDes, r, foco ? 0 : 80);
   if (foco) tfFoco(c, TFF_BRANCO, r, 18);
-  if (ic) { tfIcone(c, ic, cx + 11, y + 28, 22, ativo ? AC_FG : AC_38); cx += 34; }
-  tfTexto(c, TXT_G21B, rot, cx, y + 28, max + 1, ativo ? AC_FG : AC_38, TF_ESQ);
+  if (ic) { tfIcone(c, ic, cx + 11, y + 28, 22, ativo ? AC_FG : AC_38); cx += 32; }
+  tfTexto(c, TXT_CB_22B, rot, cx, y + 28, max + 1, ativo ? AC_FG : AC_38, TF_ESQ);
   if (ativo) tfAlvo(c, r, focar, agir, i, 0);
   return larg;
 }
@@ -176,7 +176,7 @@ static inline void acEtapas(TfCena *c, const char *tit, const char *const *nome,
     char s[8];
     if (i == at) tfLivre(c, acFundoDes, (GfxRect){ 12, y, c->w - 24, 60 }, 130);
     snprintf(s, sizeof s, "%d", i + 1);
-    if (i < at) tfIcone(c, "aj_check", 45, y + 30, 26, NV_C_V3_OK);
+    if (i < at) tfIcone(c, "aj_check", 45, y + 30, 26, NV_C_PRESSURE_OK);
     else { tfLivre(c, acNumeroDes, (GfxRect){ 30, y + 15, 30, 30 }, 0); tfTexto(c, TXT_AJ_16B, s, 45, y + 30, 0, cor, TF_CEN); }
     tfTexto(c, i == at ? TXT_G23B : TXT_AJ_ITEM, nome[i], 76, y + 30, c->w - 92, cor, TF_ESQ);
   }

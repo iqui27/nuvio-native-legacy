@@ -337,6 +337,7 @@ void ajustes_foco_estilo_trocar(void);   // salva como nos Ajustes
 // 1 enquanto o player da TV desenha: botao em foco e branco com texto escuro, e nao a cor de destaque.
 extern int ajustes_player_foco;   // 0 = fora do player da TV, 1 = Claro, 2 = Discreto
 int  ajustes_fundo_acento(void);   // 1 = o fundo e os detalhes dos Ajustes seguem a cor de destaque
+int  ajustes_bib_fundo(void);      // 0 = Preto (fabrica), 1 = Cor de destaque (malha dos Ajustes)
 int  ajustes_foco_branco(void);    // 1 = a placa do foco e a branca (nem escura, nem na cor)
 // Calibracao da interface (calibra.h). `_k` = o fator do nivel; provar(-1,-1) desfaz.
 int   ajustes_luz_fundo(void);
@@ -937,6 +938,11 @@ int   ajustes_meta_externo(void);            // preferExternalMetaAddonDetail
 // antes); 0 (padrao) = catalogo primeiro, ver descoberta.c (metaCatalogo).
 int   ajustes_busca_celular(void);    // celular pareado no lugar do teclado: 0 = Perguntar (padrao), 1 = Sempre, 2 = Nunca
 void  ajustes_definir_busca_celular(int v);
+// "Quando so restar outro corte": o que fazer quando a fonte falha e so ha
+// fontes de outro corte. Vale so nesta TV.
+enum { OUTRO_CORTE_PERGUNTAR = 0, OUTRO_CORTE_AUTOMATICO, OUTRO_CORTE_MANUAL };
+int   ajustes_outro_corte(void);
+void  ajustes_definir_outro_corte(int v);
 int   ajustes_busca_nuvio(void);      // 0 = Primeiro (padrao), 1 = Por ultimo, 2 = Desligado (#311)
 int   ajustes_busca_origem(void);     // 0 = sem "de <fonte>" nos grupos da busca (#311)
 int   ajustes_busca_cinemeta(void);   // 0 = Cinemeta fora da busca (#231)

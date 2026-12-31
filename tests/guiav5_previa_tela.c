@@ -161,7 +161,8 @@ int main(void) {
   gv_snap_force = 1; gv_snapshot();
   passar("grade entra", 0, 60);
   passar("grade parada", 0, 30);
-  if (ajustes_vidro()) falha |= magro("a Grade", vivo ? 1.35 : 0.85);
+  /* 1,35 e 0,85 eram da grade sem blocos; desde 25/12 cada programa e um bloco cheio (+0,29 de tela). */
+  if (ajustes_vidro()) falha |= magro("a Grade", vivo ? 1.65 : 1.18);
   if (papel && !strcmp(papel, "furo")) {
     unsigned char p[4];
     glReadPixels(1800, 1079 - 300, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);

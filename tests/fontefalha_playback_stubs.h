@@ -13,7 +13,34 @@ int addons_busca_parcial(void) { return coletaParcial; }
 AddEstado addons_estado(void) { return coletaParcial ? ADD_BUSCANDO : ADD_PRONTO; }
 void juntos_preferir_reserva(void) {}
 void p2p_cancelar(void) { assert(sair || !aberto); }
-int player_fonte_fora_cache(void) { return 0; }
+static int foraCache;
+int player_fonte_fora_cache(void) { return foraCache; }
+// So resta outro corte: a fila responde por corteResta; a tela, por corteTela.
+static int corteAjuste, corteResta, corteTela, corteResposta, cortePerguntas, corteGravados, corteAvisos, naSala;
+static int corteLista;   // a consulta sem politica vale para a lista atual
+int stream_resta_outro_corte(const FonteFalhaSessao *s, unsigned g, int i) {
+  assert(s == fonteFalha && g == lista && i == 0);
+  corteLista++;
+  return corteResta;
+}
+int stream_outro_corte_por_ora(unsigned g, int i) { assert(g == lista && i == 0); return 0; }
+int stream_troca_de_corte(int origem, int destino) { (void)origem; (void)destino; return corteResta; }
+int ajustes_outro_corte(void) { return corteAjuste; }
+void ajustes_definir_outro_corte(int v) { corteAjuste = v; corteGravados++; }
+int player_outro_corte_perguntar(void) {
+  assert(!corteTela && paradas && !aguardandoFonte && !fonteVODDesde && !fioFonteVivo);
+  corteTela = 1; cortePerguntas++; return 1;
+}
+int player_outro_corte_aberta(void) { return corteTela; }
+int player_outro_corte_resposta(void) {
+  int r = corteResposta;
+  if (r) corteTela = corteResposta = 0;
+  return r;
+}
+void stream_folha_aviso(const char *t) {
+  assert(!strcmp(t, "Só restaram fontes de outro corte. Escolha uma.")); corteAvisos++;
+}
+const char *player_linha_episodio(void) { return "linha"; }
 float player_posicao_seg(void) { return (float)posicao; }
 int player_retido(void) { return 0; }
 static int folhaNaTela;   // 1 = a folha aberta pelo app conta como aberta
@@ -55,7 +82,7 @@ int addons_consultar_sessao(const char *id, const char *tipo, const char *base, 
 unsigned detail_ciclo(void) { foraDoCenario(__func__); }
 int detail_copia_obra(CatItem *saida) { foraDoCenario(__func__); }
 static int trocaSense;
-int farol_julgar(int sintoma) { assert(reservaSense && sintoma == RES_S_NAO_COMECA); return 1; }
+int farol_julgar(int sintoma) { if (semRegraSense) return 0; assert(reservaSense && sintoma == RES_S_NAO_COMECA); return 1; }
 void farol_registrar_acao(int acao) { assert(acao == FAROL_A_FONTE_OUTRO_FORMATO); }
 void farol_registrar_consertou(int acao) { foraDoCenario(__func__); }
 void farol_registrar_resultado(int acao, int ok) { assert(acao == FAROL_A_FONTE_OUTRO_FORMATO && (ok || folhaNaTela)); }
@@ -70,7 +97,7 @@ const char *guia_canal_tipo(void) { foraDoCenario(__func__); }
 int guia_variantes(const char *id, GuiaVariante *out, int max) { foraDoCenario(__func__); }
 void ilhaacao_feita(const IlhaAcao *a) { foraDoCenario(__func__); }
 const JsMotor *juntos_motor(void) { foraDoCenario(__func__); }
-int juntos_no_player(void) { foraDoCenario(__func__); }
+int juntos_no_player(void) { return naSala; }
 int juntosui_escolhendo_filme(void) { assert(esperarFolha); return 0; }
 void juntosui_sala_abriu(void) { foraDoCenario(__func__); }
 void player_fim_proprio(int sim) { foraDoCenario(__func__); }
@@ -81,13 +108,13 @@ void player_passivo_repor(int minhaNoite, int passiva) { foraDoCenario(__func__)
 void player_recomecar(void) { foraDoCenario(__func__); }
 int player_recomeco_ativo(void) { foraDoCenario(__func__); }
 int player_guarda_arquivo(void) { foraDoCenario(__func__); }
-void player_registrar_erro_farol_silencioso(void) { assert(reservaSense); }
+void player_registrar_erro_farol_silencioso(void) { assert(reservaSense || semRegraSense); }
 int player_tocou_real(double *pos) { foraDoCenario(__func__); }
 int player_ultimo_titulo(CatItem *out, int *temporada, int *episodio) {
   assert(esperarFolha && out); return 0;
 }
 int stalker_e_id(const char *id) { foraDoCenario(__func__); }
-int stream_automatico_excluir_aviso(int indice) { foraDoCenario(__func__); }
+int stream_automatico_excluir_aviso(int indice) { assert(foraCache && indice == 0); return 1; }
 void stream_definir_alvo(const char *id) { foraDoCenario(__func__); }
 static int rotasRestantes, consultasRota;
 int stream_falha_tem_proxima(const FonteFalhaSessao *sessao, unsigned lista) {
@@ -111,6 +138,7 @@ int stream_farol_fontes(FarolFonteLinha *dst, int max, unsigned *geracao) {
 }
 int stream_farol_fontes_auto(FarolFonteLinha *dst, int max, unsigned *geracao, int nivel) {
   (void)nivel;
+  if (semRegraSense) return 0;
   return stream_farol_fontes(dst, max, geracao);
 }
 int stream_farol_trocar(int indice, unsigned geracao) {

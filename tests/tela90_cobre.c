@@ -18,7 +18,13 @@
 #include "homem6.h"
 #include "homevazio.h"
 #include "layout.h"
+#include "musicaui.h"
+#include "perfil.h"
+#include "perfilinfantil.h"
+#include "perfis.h"
 #include "pessoas.h"
+#include "pipintro.h"
+#include "player.h"
 #include "rewatchui.h"
 #include "sensecard.h"
 #include "sensefio.h"
@@ -27,6 +33,7 @@
 #include "tex_cache.h"
 #include "text.h"
 #include "trocaarte.h"
+#include "video.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
 #include "gl_compat.h"
@@ -57,6 +64,11 @@ static void d_confirma(void) { rewatchui_confirmar_desenhar(1.0f); }
 // Os cartoes dos numeros da temporada, na coluna da rolagem (ROL_X = 120 dos dois lados).
 static void d_numeros(void) { static NotasSecao n; SaBloco b = { .temporada = 1, .tempIdx = -1, .aberto = -1, .notas = &n };
   gfx_cor((GfxRect){ 0, 0, 2400, 1400 }, 0, 0.05f, 0.05f, 0.06f, 1); serieaud_bloco(120.0f, 100.0f, &b, 1.0f); }
+static void d_fundo(void) { gfx_cor((GfxRect){ 0, 0, 2400, 1400 }, 0, 0.05f, 0.05f, 0.06f, 1); }
+static void d_musica(void) { musicaui_atualizar(SDL_GetTicks()); musicaui_desenhar(SDL_GetTicks()); }
+static void d_pip(void) { pipintro_atualizar(1.0f / 60.0f, SDL_GetTicks()); pipintro_desenhar(SDL_GetTicks()); }
+static void d_kids(void) { d_fundo(); perfil_atualizar(1.0f / 60.0f, SDL_GetTicks()); perfil_desenhar(SDL_GetTicks()); }
+static void d_mini(void) { d_fundo(); player_atualizar(1.0f / 60.0f, SDL_GetTicks()); player_mini_desenhar(SDL_GetTicks()); }
 // A folha dos enviados numa grade centrada: tela de celular 20:9 (100%) e Resolver a 90%.
 static void d_envio(void) { const float e = gfx_escala(); { int o[5]; farolenvioui_passo(1.0f / 60.0f, o, o + 1, o + 2, o + 3, o + 4); }
   farolenvioui_desenhar(e < 1.0f ? (1920.0f / e - 1920.0f) * 0.5f : 240.0f, 0.0f, 1.0f); }
@@ -173,6 +185,26 @@ int main(void) {
   pessoas_fechar_imediato();
   companionui_abrir_gerenciar(); cena("companion", d_comp, 3, 0); companionui_fechar_imediato();
   dicascontrole_abrir(); cena("dicas", d_dicas, 3, 0);
+  { static MusAlbum a; snprintf(a.titulo, sizeof a.titulo, "Trilha de teste"); snprintf(a.artista, sizeof a.artista, "Artista");
+    snprintf(a.capa, sizeof a.capa, "deploy/app/art/05.jpg"); a.n = 14; a.ano = 2024;
+    for (int i = 0; i < a.n; i++) { a.faixa[i].n = i + 1; a.faixa[i].dur = 180 + i; snprintf(a.faixa[i].titulo, sizeof a.faixa[i].titulo, "Faixa %d", i + 1); }
+    // O voo sai do cartao da pagina, medido em px reais.
+    { char c[700]; FILE *f; snprintf(c, sizeof c, "%s/ajustes.txt", dir); f = fopen(c, "w"); assert(f);   // com movimento
+      fprintf(f, "idioma 0\nperformanceAutoVersaoLocal 1\nvidroLocal 0\nanimacoes 0\n"); fclose(f); ajustes_dir(dir); }
+    printf("  movimento reduzido=%d\n", ajustes_animacoes_reduzidas());
+    { const GfxRect o = { 120, 620, 900, 300 }; GfxRect p; const float e = gfx_escala_txt();
+      musicaui_origem(o); musicaui_abrir(&a, "tt1000001", "Titulo de teste", 2024, 0); p = musicaui_painel();
+      printf("  musica-voo: sai de %.0f,%.0f %.0fx%.0f\n", p.x * e, p.y * e, p.w * e, p.h * e);
+      esperar("musica-voo", "a esquerda", (int)(p.x * e), o.x); esperar("musica-voo", "o topo", (int)(p.y * e), o.y);
+      esperar("musica-voo", "a largura", (int)(p.w * e), o.w); }
+    cena("musica", d_musica, 3, 0); musicaui_fechar(); }
+  pipintro_abrir(); cena("pip-aviso", d_pip, 3, 0);
+  { int ok = perfil_infantil_definir(perfis_ativo(), 1); printf("  kids: ligou=%d ativo=%d\n", ok, perfil_infantil_ativo());
+    perfil_iniciar(); perfil_abrir(); perfil_definir_dados(NULL); cena("kids", d_kids, 0, 0); perfil_fechar(); }
+  { static const VideoSimulacao sim = { .aceita = 1, .pronto = 1, .tocando = 1 }; int c[4];
+    cat_definir(&item, 1); player_abrir(0, NULL); player_marcar_canal(&item); video_simular(&sim);
+    player_definir_fonte("https://example.invalid/live.m3u8"); player_minimizar();
+    printf("  mini: ativo=%d\n", player_mini_ativo()); cena("mini", d_mini, 0, 0); caixa("mini", 6, c); }
   printf("%s\n", falhas ? "FALHOU" : "ok: nenhuma borda descoberta");
   fflush(stdout); _exit(falhas ? 1 : 0);
 }

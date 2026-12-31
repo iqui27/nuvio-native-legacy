@@ -117,6 +117,10 @@ int ajustes_fonte_regex_modo(void) { return 0; }
 int ajustes_fonte_usar_outros(void) { return 0; }
 int ajustes_fonte_hdr(void) { return 1; }
 int ajustes_fonte_manual(void) { return manualTeste; }
+// O outro corte so entra sozinho no Automatico, ou na sala em Perguntar.
+static int outroCorteTeste = OUTRO_CORTE_PERGUNTAR, salaTeste;
+int ajustes_outro_corte(void) { return outroCorteTeste; }
+int juntos_no_player(void) { return salaTeste; }
 static int idiomaAudioTeste;
 int ajustes_fonte_idioma_audio(void) { return idiomaAudioTeste; }
 int ajustes_fonte_preparar(void) { return 1; }
@@ -451,6 +455,124 @@ static void buscaParcial(void) {
   assert(verificar(s, ger, &idx, &serv, url) == FONTEFALHA_PROXIMA && serv == 1 && nPedidos == 2);
   fontefalha_sessao_liberar(s);
 }
+// SO RESTA OUTRO CORTE: a escolha nega, a previa diz sim e nada e gasto.
+static Stream corteTeste(const FonteFalhaConfig *c, int i, const char *corte, const char *idioma, int altura) {
+  char hash[16];
+  snprintf(hash, sizeof hash, "corte-%d", i);
+  Stream s = fonte(c, 0, hash, i);
+  snprintf(s.url, sizeof s.url, "https://addon.invalid/corte-%d.mp4", i);
+  snprintf(s.rotulo, sizeof s.rotulo, "Obra%s SDR", corte);
+  snprintf(s.audioIdiomas, sizeof s.audioIdiomas, "%s", idioma);
+  s.altura = altura;
+  return s;
+}
+// Lista nova com a fonte 0 tocando. A politica ja gastou a rota dela.
+static FonteFalhaSessao *cortes(const FonteFalhaConfig *c, const Stream *l, int n, int politica) {
+  stream_definir_lista(l, n);
+  FonteFalhaSessao *s = NULL;
+  if (politica) {
+    int idx, serv; char url[4096];
+    s = fontefalha_sessao_nova(c, 1, 0); assert(s);
+    assert(verificar(s, stream_lista_geracao(), &idx, &serv, url) == FONTEFALHA_PROXIMA && idx == 0);
+    fontefalha_marcar_aberta(s);
+  }
+  stream_definir_atual(0);
+  if (!politica) assert(stream_automatico_excluir(0) >= 0);
+  return s;
+}
+static int seguinte(FonteFalhaSessao *s) {
+  int idx, serv; char url[4096];
+  if (!s) return stream_proxima_vod(0);
+  return verificar(s, stream_lista_geracao(), &idx, &serv, url) == FONTEFALHA_PROXIMA ? idx : -1;
+}
+static int resta(const FonteFalhaSessao *s) {
+  int antes = s ? fontefalha_tentativas(s) : 0, pedidosAntes = nPedidos, httpAntes = nHttp;
+  int r = stream_resta_outro_corte(s, stream_lista_geracao(), 0);
+  assert(r == stream_resta_outro_corte(s, stream_lista_geracao(), 0));
+  assert((!s || fontefalha_tentativas(s) == antes) && nPedidos == pedidosAntes && nHttp == httpAntes);
+  assert(!s || !r || stream_falha_tem_saida(s, stream_lista_geracao()));
+  return r;
+}
+static void outroCorteNaFila(int politica) {
+  FonteFalhaConfig c;
+  resetar(); disponiveis = 1; ling_local_audio("pt"); c = cfg(1, 0, 10);
+  c.addon[0].limite = 10;
+  for (int ajuste = OUTRO_CORTE_PERGUNTAR; ajuste <= OUTRO_CORTE_MANUAL; ajuste++)
+    for (salaTeste = 0; salaTeste <= 1; salaTeste++) {
+      outroCorteTeste = ajuste;
+      int livre = ajuste == OUTRO_CORTE_AUTOMATICO || (ajuste == OUTRO_CORTE_PERGUNTAR && salaTeste);
+      Stream so[] = {corteTeste(&c, 0, " Theatrical", "pt", 1080), corteTeste(&c, 1, " Extended", "pt", 1080)};
+      FonteFalhaSessao *s = cortes(&c, so, 2, politica);
+      assert(resta(s) == 1);
+      if (s) assert(stream_falha_tem_proxima(s, stream_lista_geracao()) == livre);
+      assert(seguinte(s) == (livre ? 1 : -1));
+      // Depois de negar, a mesma fila ainda serve a quem responde Automatico.
+      if (!livre) {
+        assert(resta(s) == 1);
+        outroCorteTeste = OUTRO_CORTE_AUTOMATICO;
+        assert(seguinte(s) == 1);
+      }
+      fontefalha_sessao_liberar(s);
+    }
+  outroCorteTeste = OUTRO_CORTE_PERGUNTAR; salaTeste = 0;
+  // So outro idioma: continua no automatico, sem pergunta.
+  Stream idioma[] = {corteTeste(&c, 0, " Theatrical", "pt", 1080), corteTeste(&c, 1, " Theatrical", "en", 1080)};
+  FonteFalhaSessao *s = cortes(&c, idioma, 2, politica);
+  assert(!resta(s) && seguinte(s) == 1);
+  fontefalha_sessao_liberar(s);
+  // 720p do mesmo corte vem antes, mesmo no fim da lista e no Automatico.
+  for (int ajuste = 0; ajuste < 2; ajuste++) {
+    outroCorteTeste = ajuste ? OUTRO_CORTE_AUTOMATICO : OUTRO_CORTE_PERGUNTAR;
+    Stream menor[] = {corteTeste(&c, 0, " Theatrical", "pt", 1080), corteTeste(&c, 1, " Extended", "pt", 1080),
+                      corteTeste(&c, 2, " Theatrical", "pt", 720)};
+    s = cortes(&c, menor, 3, politica);
+    assert(!resta(s) && seguinte(s) == 2);
+    if (s) fontefalha_marcar_aberta(s); else assert(stream_automatico_excluir(2) >= 0);
+    assert(resta(s) == 1 && seguinte(s) == (ajuste ? 1 : -1));
+    fontefalha_sessao_liberar(s);
+  }
+  outroCorteTeste = OUTRO_CORTE_PERGUNTAR;
+  // Barrada por regra, decoder ou cota: nada resta e nao ha o que perguntar.
+  Stream dois[] = {corteTeste(&c, 0, " Theatrical", "pt", 1080), corteTeste(&c, 1, " Extended", "pt", 1080)};
+  s = cortes(&c, dois, 2, politica);
+  assert(resta(s) == 1);
+  if (!politica) assert(stream_automatico_excluir(1) == 1 && !resta(s));
+  fontefalha_sessao_liberar(s);
+  if (politica) {
+    FonteFalhaConfig curta = c;
+    curta.limites[0] = 1;
+    s = cortes(&curta, dois, 2, 1);
+    assert(!resta(s));
+    fontefalha_sessao_liberar(s);
+  }
+  // Regra: o add-on do outro corte nao e permitido.
+  Stream regra[] = {dois[0], dois[1]};
+  strcpy(regra[1].provedor, "Blocked");
+  bloquearManual = 1;
+  s = cortes(&c, regra, 2, politica);
+  assert(!resta(s));
+  bloquearManual = 0;
+  fontefalha_sessao_liberar(s);
+  // Decoder: a TV recusou esta familia na fonte que falhou.
+  Stream pesada[] = {dois[0], dois[1]};
+  for (int i = 0; i < 2; i++) { pesada[i].altura = 2160; strcat(pesada[i].rotulo, " 2160p HEVC"); }
+  s = cortes(&c, pesada, 2, politica);
+  assert(resta(s) == 1);
+  stream_automatico_erro_decoder(0, 4005, 0);
+  assert(!resta(s));
+  fontefalha_sessao_liberar(s);
+  s = cortes(&c, dois, 2, politica);
+  // Sem referencia, com outra lista ou com add-ons por responder: nao pergunta.
+  assert(!stream_resta_outro_corte(s, stream_lista_geracao(), -1));
+  assert(!stream_resta_outro_corte(s, stream_lista_geracao(), 1));
+  assert(!stream_resta_outro_corte(s, stream_lista_geracao() + 1, 0));
+  estadoAddons = ADD_BUSCANDO;
+  assert(!stream_resta_outro_corte(s, stream_lista_geracao(), 0));
+  estadoAddons = ADD_PRONTO;
+  assert(stream_troca_de_corte(0, 1) && !stream_troca_de_corte(0, 0) && !stream_troca_de_corte(-1, 1));
+  fontefalha_sessao_liberar(s);
+  resetar();
+}
 static void escolhaManual(void) {
   resetar(); FonteFalhaConfig c = cfg(1, 1, 1);
   c.addon[0].limite = c.addon[1].limite = 1;
@@ -655,6 +777,7 @@ int main(int argc, char **argv) {
   limiteNativoIndependente(); decoderAprendido();
   cachePertenceAoServico(); hashCanonicoEAplicacaoSobreposta();
   geracaoECancelamento(); addonIndependente(); buscaParcial(); escolhaManual();
+  outroCorteNaFila(0); outroCorteNaFila(1);
   resolvedorManual(argv[1]);
   canalIgnoraFiltros(argv[1]);
   ordemDoPerfil();

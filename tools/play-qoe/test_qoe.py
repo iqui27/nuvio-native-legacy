@@ -278,7 +278,15 @@ class TestQoE(unittest.TestCase):
             subprocess.run(["cc", "-std=c11", "-Isrc", "tests/playinicio.c", "-o", exe],
                            cwd=ROOT, check=True)
             log = subprocess.check_output([exe]).splitlines()
-        r = qoe.analisar([log])
+        m = qoe.analisar([[x for x in log if int(x.split()[1][3:]) > 5]])
+        self.assertFalse(any(m["diagnostico"].values()))
+        m = m["geral"]
+        self.assertEqual(m["minuto_sem_trava"], qoe.taxa(0, 4))
+        self.assertEqual((m["travas"], m["com_trava"], m["erros_tardios"], m["cargas_tardias"]),
+                         (7, 4, 2, 1))
+        self.assertEqual(m["trava_ms"]["n"], 4)
+        self.assertEqual((m["minuto_desconhecido"], m["estavel_30s_sem_troca"]["n"]), (1, 2))
+        r = qoe.analisar([[x for x in log if int(x.split()[1][3:]) <= 5]])
         self.assertFalse(any(r["diagnostico"].values()))
         g = r["geral"]
         self.assertEqual(g["pedidos"], 5)
@@ -363,6 +371,50 @@ class TestQoE(unittest.TestCase):
             linha("fim_curto", 1100, 3, 100)]])
         self.assertFalse(any(g["diagnostico"].values()))
         self.assertEqual(g["geral"]["cargas_por_motivo"], {"adaptavel_apos_falha": 1, "adaptavel_volta": 1})
+
+    def test_primeiro_minuto(self):
+        base = NOVO + [linha("carga", 10, 1), linha("quadro", 100, 1, 90)]
+        limpo = base + [linha("estavel", 30100, 1, 30090), linha("minuto", 60100, 1, 60090),
+                        linha("fim", 61000, 1, 60990)]
+        travado = base + [
+            linha("parada", 1000, 1, 990), linha("trava", 1000, 1, 990),
+            linha("destrava", 1700, 1, 1690), linha("trava", 5000, 1, 4990),
+            linha("destrava", 5200, 1, 5190), linha("minuto", 62000, 1, 61990),
+            linha("fim_curto", 63000, 1, 62990)]
+        # Trava cortada (pausa, fundo): conta, sem duracao. Depois de um fundo
+        # ela sai em separado.
+        cortada = base + [linha("trava", 1000, 1, 990), linha("trava", 9000, 1, 8990),
+                          linha("destrava", 9100, 1, 9090), linha("fundo", 9500, 1, 9490),
+                          linha("trava", 9600, 1, 9590), linha("fim_curto", 9900, 1, 9890)]
+        tarde = base + [linha("estavel", 30100, 1, 30090), linha("erro_tardio", 45000, 1, 44990),
+                        linha("carga_tardia", 46000, 1, 45990),
+                        linha("fim", 50000, 1, 49990)]
+        saiu = base + [linha("fim_curto", 40000, 1, 39990)]
+        # Chegou ao minuto, mas travou na volta do segundo plano: nao e limpo.
+        volta = base + [linha("fundo", 5000, 1, 4990), linha("trava", 9000, 1, 8990),
+                        linha("destrava", 9500, 1, 9490), linha("minuto", 65000, 1, 64990),
+                        linha("fim_curto", 66000, 1, 65990)]
+        r = qoe.analisar([volta])
+        self.assertFalse(any(r["diagnostico"].values()))
+        g = r["geral"]
+        self.assertEqual(g["trava_ms"]["n"], 0)
+        self.assertEqual((g["minuto_sem_trava"]["base"], g["minuto_desconhecido"],
+                          g["travas_apos_fundo"]), (0, 1, 1))
+        r = qoe.analisar([limpo + travado + cortada + tarde + saiu])
+        g = r["geral"]
+        self.assertFalse(any(r["diagnostico"].values()))
+        self.assertEqual(g["minuto_sem_trava"], qoe.taxa(1, 3))
+        self.assertEqual((g["travas"], g["com_trava"], g["travas_apos_fundo"]), (4, 2, 1))
+        self.assertEqual((g["trava_ms"]["n"], g["trava_ms"]["p50"], g["trava_ms"]["p95"]),
+                         (3, 200, 700))
+        self.assertEqual((g["erros_tardios"], g["cargas_tardias"], g["minuto_desconhecido"]),
+                         (1, 1, 2))
+        self.assertEqual((g["com_erro"], g["cargas_extras"], g["estavel_30s_sem_troca"]["n"]),
+                         (0, 0, 2))
+        # Fim de trava sem inicio e segundo minuto invalidam o pedido.
+        for resto in ([linha("destrava", 200, 1, 190)],
+                      [linha("minuto", 200, 1, 190), linha("minuto", 300, 1, 290)]):
+            self.assertEqual(qoe.analisar([base + resto])["diagnostico"]["pedidos_invalidos"], 1)
 
     def test_variante_incomparavel_e_recusada(self):
         def captura(alvo, sinal):

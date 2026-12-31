@@ -13,6 +13,7 @@
 // ser do lote enviado.
 
 #include "ialegenda.h"
+#include "recomenda.h"  // NV_AUT_TAM
 
 #include <limits.h>
 #include <pthread.h>
@@ -428,7 +429,7 @@ typedef struct {
 static void *desempateFio(void *u) {
   DesJob *j = (DesJob *)u;
   const char *cab[6] = {0};
-  char aut[3200], via[64], perfil[128];
+  char aut[NV_AUT_TAM], via[64], perfil[128];
   int http = 0, ok = 0;
   char *resp = NULL;
 
@@ -773,7 +774,7 @@ static int iaTraducaoDesligada(int http, const char *resp) {
 static void *traducaoFio(void *u) {
   TraJob *j = (TraJob *)u;
   const char *cab[6] = {0};
-  char aut[3200], via[64], perfil[128], cabChave[128];
+  char aut[NV_AUT_TAM], via[64], perfil[128], cabChave[128];
   int http = 0, ok = 0, autenticado = 0;
   char *resp = NULL;
 

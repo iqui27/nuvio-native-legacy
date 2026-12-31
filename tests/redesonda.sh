@@ -13,6 +13,7 @@ def pegar(p):
 Path(sys.argv[1], "travada.inc").write_text('\n'.join(
     [pegar(r'^#define VOD_FONTE_BUFFER_MS [^\n]+')] +
     [pegar(r'^static void perguntarInternet\(Uint32 agora\) \{.*?^\}')] +
+    [pegar(r'^static Uint32 cartaoSemResposta;[^\n]*'), pegar(r'^static void vigiarCartaoSemResposta\(void\) \{.*?^\}')] +
     [pegar(r'^static (?:int|void) %s\(void\) \{.*?^\}' % n) for n in ('travadaTemProxima', 'travadaPedeTroca', 'sondarEsperaFonte')]))
 PY
 flags=()

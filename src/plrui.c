@@ -8,6 +8,7 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
+#include "movfoco.h"
 #include "nv_tokens.h"
 #include <math.h>
 #include <stdio.h>
@@ -127,9 +128,9 @@ void plrui_sobre_fim(PlruiSobre *ant) {
   if (ajustes_player_foco == 2) gfx_sem_transformar();
   gfx_sobre_claro = ant->tinta; gfx_opacidade_grupo = ant->opac;
 }
-// 16 px de cada lado, no maximo 6%: a linha larga nao encosta na borda da folha.
+// Discreto: 4 px maior de cada lado.
 void plrui_cresce(GfxRect r, float f) {
-  float s = r.w > 1.0f ? fminf(32.0f / r.w, 0.06f) : 0.0f;
+  float s = r.w > 1.0f ? (8.0f / r.w) : 0.0f;
   gfx_transformar(r.x + r.w * 0.5f, r.y + r.h * 0.5f, 1.0f + s * f, 0, 0);
 }
 void plrui_foco_lista_f(GfxRect r, float raioPx, float a, float f) {
@@ -191,11 +192,10 @@ static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
   if (layout_tv_ativo()) {
-    // Direto sobre o video, sempre Claro: so o tamanho nao avisa na cena.
-    if (ajustes_player_foco == 2 && !video)   // Discreto: o mesmo vidro do botao, um pouco maior e mais cheio
+    if (!ajustes_foco_branco())   // Discreto: branco 17%, 4 px maior
       gfx_cor((GfxRect){ r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f }, 0.5f, 1, 1, 1, 0.17f * a);
-    else if (ajustes_player_foco) plrui_foco_claro(r, r.h * 0.5f, a);
-    else gfx_material_tv(r, 0.5f, GFX_MAT_FOCO_ACENTO, a);
+    else if (video) movfoco_acetinado(r, 1.0f, 1.0f, a);
+    else gfx_foco_pintar(r, 0.5f, 1.0f, a);
     return;
   }
   ajustes_acento(&ar, &ag, &ab);
@@ -249,12 +249,12 @@ void plrui_decimal(char *s) {
   idioma_decimal_texto(s, ajustes_idioma());
 }
 
-#define BT_H     60.0f
-#define BT_PAD   28.0f
+#define BT_H     56.0f
+#define BT_PAD   26.0f
 #define BT_ICONE 22.0f
-#define BT_VAO   12.0f
+#define BT_VAO   10.0f
 float plrui_botao_largura(const char *rotulo, const char *icone) {
-  float w = (float)txt_largura(TXT_G21B, i18n(rotulo)) + BT_PAD * 2.0f;
+  float w = (float)txt_largura(TXT_CB_22B, i18n(rotulo)) + BT_PAD * 2.0f;
   if (icone) w += BT_ICONE + BT_VAO;
   return w;
 }
@@ -262,25 +262,33 @@ static float botao(float x, float y, const char *rotulo, const char *icone, floa
   float w = plrui_botao_largura(rotulo, icone);
   GfxRect r = { x, y, w, BT_H };
   float f = anim_clamp(foco, 0.0f, 1.0f), tx = x + BT_PAD;
-  float k = anim_mistura(225.0f, (float)plrui_tinta(), plrui_tinta_f(f)) / 255.0f;
+  float kr, kg, kb;
+  if (video && layout_tv_ativo() && ajustes_foco_branco()) {
+    unsigned mt = movfoco_tinta(f, 225.0f / 255.0f);
+    kr = GFX_TOK_R(mt); kg = GFX_TOK_G(mt); kb = GFX_TOK_B(mt);
+  } else {
+    float k = anim_mistura(225.0f, (float)plrui_tinta(), plrui_tinta_f(f)) / 255.0f;
+    kr = kg = kb = k;
+  }
   // O FOCO E UMA MOLA, nao um limiar: quem chama ja anima o 0..1 (ilha.c,
   // reacao.c) e os que ainda passam 0/1 cravado simplesmente param nos extremos.
-  // Repouso esvai enquanto a pilula do acento cresce, e a tinta vai junto: a
-  // linha e branca e a cor entra no desenho, sem textura nova por passo.
+  // Repouso esvai enquanto o foco cresce, e a tinta vai junto: a linha e branca
+  // e a cor entra no desenho, sem textura nova por passo.
+  if (f < 0.995f || (layout_tv_ativo() && !ajustes_foco_branco())) {
+    float q = (layout_tv_ativo() && !ajustes_foco_branco()) ? 1.0f : (1.0f - f);
+    if (video) plrui_botao_repouso_video(r, a * q);
+    else plrui_botao_repouso(r, a * q);
+  }
   if (f > 0.005f) {
     if (video) plrui_pilula_foco_video(r, a * f);
     else plrui_pilula_foco(r, a * f);
   }
-  if (f < 0.995f) {
-    if (video) plrui_botao_repouso_video(r, a * (1.0f - f));
-    else plrui_botao_repouso(r, a * (1.0f - f));
-  }
   if (icone) {
-    gfx_icone((GfxRect){ tx, y + (BT_H - BT_ICONE) * 0.5f, BT_ICONE, BT_ICONE }, icone, k, k, k, a);
+    gfx_icone((GfxRect){ tx, y + (BT_H - BT_ICONE) * 0.5f, BT_ICONE, BT_ICONE }, icone, kr, kg, kb, a);
     tx += BT_ICONE + BT_VAO;
   }
-  { TxtLinha l = txt_linha(TXT_G21B, rotulo, 255, 255, 255, 255);
-    txt_desenhar_tom(l, tx, y + (BT_H - (float)l.h) * 0.5f, k, k, k, a); }
+  { TxtLinha l = txt_linha(TXT_CB_22B, rotulo, 255, 255, 255, 255);
+    txt_desenhar_tom(l, tx, y + (BT_H - (float)l.h) * 0.5f, kr, kg, kb, a); }
   return w;
 }
 
@@ -417,14 +425,15 @@ float plrui_seg_txt(const char *const *rotulos, const char *const *contagem, int
 static float segTexto(const char *const *rotulos, const char *const *contagem, int n, int escolhido,
                       float sel, float ed, float x, float y, float a, int leve, float alvo) {
   float w[8], cw[8], tot = SEG_PAD * 2.0f, xx;
-  float pad = leve ? 22.0f : 20.0f, gap = leve ? 10.0f : 9.0f;
-  float ih = leve ? 48.0f : SEG_IH;
+  float pad = 18.0f, gap = 8.0f;
+  float ih = SEG_IH;
   TxtLinha t[8], c[8];
   int i, vid = ajustes_vidro(), tinta = plrui_tinta();
+  (void)leve;
   if (n > 8) n = 8;
   for (i = 0; i < n; i++) {
     // A linha e branca e a cor entra no desenho: nenhum passo do foco cria textura.
-    t[i] = txt_linha(leve ? TXT_AJ_SEG : TXT_ILHA_SEG, rotulos[i], 255, 255, 255, 255);
+    t[i] = txt_linha(TXT_CB_20B, rotulos[i], 255, 255, 255, 255);
     memset(&c[i], 0, sizeof c[i]);
     w[i] = (float)t[i].w + pad * 2.0f;
     if (contagem && contagem[i] && contagem[i][0]) {

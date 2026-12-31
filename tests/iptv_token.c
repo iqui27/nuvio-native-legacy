@@ -16,7 +16,7 @@
 
 enum { NADA, RENOVA, CONTA, PERFIL, SAI, EVENTOS };
 static const char *nomes[] = { "sem troca", "token renovado", "outra conta", "outro perfil", "sair" };
-static int evento, quando, pedidos, handshakes, paginas, listasXt, cancelou;
+static int evento, quando, pedidos, handshakes, paginas, listasXt, cancelou, recusa;
 static char ultimaUrl[2048], ultimoAuth[200], ultimoMac[200];
 
 // --- dono (a mesma regra de perfis.c) -----------------------------------------
@@ -78,6 +78,7 @@ char *rede_baixar_com(const char *url, int s, const char *const *cab) {
     if (!strncmp(cab[i], "Cookie:", 7)) snprintf(ultimoMac, sizeof ultimoMac, "%s", cab[i]);
   }
   passaPedido(url);
+  if (recusa && strstr(url, "action=")) return NULL;   // portal que nao responde em rota nenhuma
   if (strstr(url, "action=handshake")) {
     char r[80]; snprintf(r, sizeof r, "{\"js\":{\"token\":\"T%d\"}}", ++handshakes); return strdup(r);
   }
@@ -171,6 +172,19 @@ static void stalkerCasos(void) {
   int vistos = 0;
   comecar(RENOVA, 4);                             // handshake, perfil, generos, pagina 1
   EXIGE(!stalker_canais_cb_sessao(nada, &vistos, sessao) && paginas == 1);
+  // Renovado no meio da procura da rota: nenhuma outra rota e tentada pela
+  // varredura vencida. Quem resolve um canal continua procurando.
+  for (int q = 1; q <= 3; q++) {
+    comecar(RENOVA, q); recusa = 1;
+    EXIGE(!stalker_canais_cb_sessao(nada, &vistos, sessao) && pedidos == q);
+    comecar(RENOVA, q);
+    EXIGE(!stalker_resolver_sessao("stalker:7", url, sizeof url, sessao) && pedidos > 3);
+    recusa = 0;
+  }
+  // Renovado durante o handshake aceito: o token fica guardado, os generos nao saem.
+  comecar(RENOVA, 1);
+  EXIGE(!stalker_canais_cb_sessao(nada, &vistos, sessao) && pedidos == 2);
+  EXIGE(stalker_resolver_sessao("stalker:7", url, sizeof url, sessao) && handshakes == 1);
 }
 
 static void xtreamCasos(void) {

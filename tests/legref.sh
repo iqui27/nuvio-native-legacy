@@ -18,6 +18,10 @@ if nm -u "$D/legref.o" | grep -E '_(mkvass_|legenda_carregar|legenda_definir|leg
 cc "${flags[@]}" -Isrc -Wall -Wextra "${fontes[@]}" tests/legref.c \
   -pthread -lm -o "$D/t"
 "$D/t" "$FX"
+morto=-Wl,--gc-sections; [ "$(uname -s)" = Darwin ] && morto=-Wl,-dead_strip   # sem isto o Mac nao liga
+cc "${flags[@]}" "$morto" -ffunction-sections -fdata-sections -Isrc -I/opt/homebrew/include "${fontes[@]:1}" src/rede.c src/redeurl.c src/dados.c \
+  tests/legref_ass.c -pthread -lm -lz -Wno-deprecated-declarations -o "$D/ass"
+"$D/ass"
 # Cues em fluxo (modo so indice) servido em pedacos de 7 bytes: toda costura
 # de elemento/CuePoint cai no meio de um pedaco e o resultado tem de ser igual.
 cc "${flags[@]}" -DLR_FLUXO_PEDACO=7 -Isrc -Wall -Wextra "${fontes[@]}" tests/legref.c \

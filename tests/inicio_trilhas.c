@@ -3,6 +3,7 @@
 #define SDL_MAIN_HANDLED
 #include "../src/app.c"
 #include "stub_m3u.h"
+#include "stub_outro_corte.h"
 
 static int audios, legendas, prontoTeste, tocouTeste, dvTeste;
 static int proximaBoa = 1, falhas, previsoes;

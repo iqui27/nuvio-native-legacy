@@ -498,6 +498,52 @@ static void verificarDuasBibliotecas(void) {
   free(u);
   stream_definir_atual(0);
   assert(!stream_proxima_mesma(0) && stream_proxima_vod(0) == 1);
+  // Rede lenta: a primeira candidata nao mantem (altura incerta), a terceira sim.
+  ling_local_audio("*");
+  u = calloc(3, sizeof *u);
+  assert(u);
+  for (int i = 0; i < 3; i++) fontePlex(&u[i], i, "", "");
+  u[1].altura = 0;
+  strcpy(u[1].rotulo, "Direct play");
+  // Direct stream pontua abaixo: a de altura incerta vem antes dela na fila.
+  strcpy(u[2].bingeGroup, "plex|DirectStream");
+  stream_definir_lista(u, 3);
+  free(u);
+  stream_definir_atual(0);
+  assert(stream_proxima_mesma(0));
+  {
+    FonteFalhaConfig cfg = {0};
+    fontefalha_config(&cfg);
+    cfg.addons = 1;
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, 0);
+    char url[NV_MEDIA_URL_MAX];
+    int indice, servico;
+    // A que toca ja conta como tentada; a previa e o worker escolhem a terceira.
+    geracaoTeste = stream_lista_geracao();
+    total = sondas = 0;
+    assert(s && stream_falha_verificar(s, stream_lista_geracao(), 0, NULL, NULL, &indice, &servico,
+                                       url, sizeof url) == FONTEFALHA_PROXIMA && indice == 0);
+    assert(stream_falha_proxima_mesma(s, stream_lista_geracao()));
+    assert(stream_falha_verificar_pedido(s, stream_lista_geracao(), -1, NULL, NULL, &indice, &servico,
+                                         url, sizeof url, -2) == FONTEFALHA_PROXIMA && indice == 2);
+    fontefalha_sessao_liberar(s);
+    total = sondas = 0;
+  }
+  // Ja desceu de 4K para 1080p, os dois HDR: a que mantem a que toca vem antes
+  // de uma 4K sem faixa declarada, que nao serve com o filme andando.
+  u = calloc(4, sizeof *u);
+  assert(u);
+  for (int i = 0; i < 4; i++) {
+    fontePlex(&u[i], i, "", i == 2 ? "" : "HDR10");
+    if (i == 0 || i == 2) { u[i].altura = 2160; strcpy(u[i].rotulo, "4K · Direct play"); }
+  }
+  stream_definir_lista(u, 4);
+  free(u);
+  stream_definir_atual(0);
+  stream_automatico_excluir(0);
+  stream_definir_atual_automatico(1);
+  assert(stream_proxima_vod(1) == 2);
+  assert(stream_proxima_mesma(1));
   ling_local_audio("");
 }
 

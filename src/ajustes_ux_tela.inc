@@ -33,6 +33,7 @@ static const Item TELA[] = {
         OPC(AJ_FONTE_IDIOMA_AUDIO),
         OPC(AJ_FONTE_PRAZO),
         OPC(AJ_FONTE_REPOR),
+        OPC(AJ_OUTRO_CORTE),
         OPC(AJ_TAM_MAX),
 #if !defined(__EMSCRIPTEN__)
         OPC(AJ_FOLHA_CLASSICA),
@@ -522,6 +523,7 @@ static const Item TELA[] = {
         OPC(AJ_ARTE_TOM),
         OPC(AJ_FUNDO),
         OPC(AJ_FUNDO_ACENTO),
+        OPC(AJ_BIB_FUNDO),
         OPC(AJ_COR_LOGO),
         OPC(AJ_VIDRO),
         OPC(AJ_VIDRO_CONTORNO),

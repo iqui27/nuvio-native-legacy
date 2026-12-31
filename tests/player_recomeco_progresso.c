@@ -6,6 +6,9 @@
 #include "player_visto_trailer.c"
 #undef main
 #include "partes.h"
+#include "fontevolta.h"
+#include "streams.h"
+#include "dados.h"
 #include "rewatch.h"
 #include "sessao.h"
 
@@ -157,6 +160,76 @@ static void pontoAlemDaFonteNova(void) {
     assert(nBuscas == n + 1 && fabs(pos - ponto) < 1.0);
     player_encerrar();
   }
+}
+
+// A fonte curta nao vira a do Retomar, e a guarda atravessa a reabertura.
+static void fonteCurtaNaReabertura(void) {
+  Stream l = {0}, g;
+  double recusado;
+  l.fileIdx = -1;
+  snprintf(l.url, sizeof l.url, "%s", fonte);
+  stream_definir_lista(&l, 1);
+  stream_definir_atual(0);
+  // So uma conta guarda a fonte do Retomar.
+  assert(dados_gravar("sessao.txt", "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0ZSJ9.x\n\n0"));
+  sessao_iniciar();
+  assert(*sessao_usuario());
+  fontevolta_esquecer_tudo();
+  filmeComPonto("tt90004840", 7500, 9000, 83);
+  dur = 9000; pos = 0;
+  player_abrir(0, NULL);
+  player_definir_fonte(fonte); quadro(); quadro();
+  player_encerrar();
+  assert(fontevolta_pegar("tt90004840", sessao_usuario(), perfis_ativo(), nv_test_ticks(), &g));
+
+  fontevolta_esquecer_tudo();
+  filmeComPonto("tt90004841", 7500, 9000, 83);
+  dur = 7000; pos = 0;
+  player_abrir(0, NULL);
+  player_definir_retomada_fonte(7500);
+  player_definir_fonte(fonte); quadro(); quadro();
+  tocar(100, 1);
+  recusado = player_ponto_recusado();
+  assert(fabs(recusado - 7500) < 1.0);
+  // Saindo da curta, ela nao vira a fonte do Retomar.
+  player_encerrar();
+  assert(!fontevolta_pegar("tt90004841", sessao_usuario(), perfis_ativo(), nv_test_ticks(), &g));
+  dur = 7000; pos = 0;
+  player_abrir(0, NULL);
+  player_definir_retomada_fonte(7500);
+  player_definir_fonte(fonte); quadro(); quadro();
+  tocar(100, 1);
+  // Reabertura da mesma fonte (Sense): fecha, abre e repoe a guarda.
+  player_voltar_a_esperar();
+  player_encerrar_fonte();
+  pos = 0;
+  player_abrir(0, NULL);
+  assert(player_ponto_recusado() == 0.0);
+  player_repor_ponto_recusado(recusado);
+  player_definir_retomada_fonte(100);
+  player_definir_fonte(fonte); quadro(); quadro();
+  assert(fabs(pos - 100) < 1.0);
+  tocar(40, 1);
+  player_encerrar();
+  assert(fabs(pontoLocal("tt90004841") - 7500) < 1.0);
+
+  // Concluido pela fonte curta: a fonte guardada sai, como em qualquer conclusao.
+  fontevolta_esquecer_tudo();
+  filmeComPonto("tt90004842", 7500, 9000, 83);
+  dur = 9000; pos = 0;
+  player_abrir(0, NULL);
+  player_definir_fonte(fonte); quadro(); quadro();
+  player_encerrar();
+  assert(fontevolta_pegar("tt90004842", sessao_usuario(), perfis_ativo(), nv_test_ticks(), &g));
+  dur = 7000; pos = 0;
+  player_abrir(0, NULL);
+  player_definir_retomada_fonte(7500);
+  player_definir_fonte(fonte); quadro(); quadro();
+  tocar(6990, 1);
+  assert(player_ponto_recusado() > 0.0);
+  player_encerrar();
+  assert(!fontevolta_pegar("tt90004842", sessao_usuario(), perfis_ativo(), nv_test_ticks(), &g));
+  stream_definir_lista(NULL, 0);
 }
 
 // O video de aviso de 120 s no lugar do titulo (C9: 68% virou 16%).
@@ -529,6 +602,7 @@ int main(void) {
 
   pontoAlemDaFonteNova();
   avisoEmTituloCurto();
+  fonteCurtaNaReabertura();
 
   SDL_Quit();
   puts("PASS: seek recusado e rewatch preservam o ponto salvo; Start over legitimo continua");

@@ -797,8 +797,9 @@ void musicaui_desenhar(Uint32 agora) {
   char kicker[160], season[64];
   snprintf(season,sizeof season,i18n("Temporada %d"),ui.temp);
   snprintf(kicker,sizeof kicker,"%s%s%s",ui.temp ? season : "",ui.temp ? " · " : "",i18n("Trilha sonora original"));
-  for (char *p=kicker; *p; p++) if (*p>='a' && *p<='z') *p-=32;
-  txt_tracking(TXT_MUS_KICK,kicker,243,242,239,x,40+hy,.72f*header,2.4f);
+  char caixa[320];   // so o ASCII subia: "PRéVIA · DURAçãO"
+  idioma_maiusc_em(ajustes_idioma(),caixa,sizeof caixa,kicker);
+  txt_tracking(TXT_MUS_KICK,caixa,243,242,239,x,40+hy,.72f*header,2.4f);
   texto(TXT_MUS_TIT,ui.titulo,x,66+hy,w,header);
   texto(TXT_MUS_ART,ui.a.artista,x,138+hy,w,.92f*header);
   int dur = 0; for (int i = 0; i < ui.a.n; i++) dur += ui.a.faixa[i].dur;
@@ -815,13 +816,11 @@ void musicaui_desenhar(Uint32 agora) {
   botao(3,i18n(ui.guardado ? "Salvo" : "Salvar"),ui.guardado ? "aj_check" : "aj_bookmark",R-save.w-89,214,save.w+89);
   // Dark well under the track list: rows stay readable on any album colour.
   gfx_cor((GfxRect){x-16,294,w+32,494},26.0f/494,.03f,.035f,.045f,.62f);
-  char upper[256];
-  snprintf(upper,sizeof upper,"%s",i18n("Faixas"));
-  for (char *p=upper;*p;p++) if(*p>='a'&&*p<='z')*p-=32;
-  txt_tracking(TXT_MUS_16,upper,243,242,239,x+20,314,.78f,1.6f);
+  idioma_maiusc_em(ajustes_idioma(),caixa,sizeof caixa,i18n("Faixas"));
+  txt_tracking(TXT_MUS_16,caixa,243,242,239,x+20,314,.78f,1.6f);
   snprintf(buf,sizeof buf,"%s · %s",i18n("Prévia"),i18n("Duração"));
-  for (char *p=buf;*p;p++) if(*p>='a'&&*p<='z')*p-=32;
-  TxtLinha cols = txt_linha(TXT_MUS_16,buf,243,242,239,255);
+  idioma_maiusc_em(ajustes_idioma(),caixa,sizeof caixa,buf);
+  TxtLinha cols = txt_linha(TXT_MUS_16,caixa,243,242,239,255);
   txt_desenhar_alpha(cols,R-20-cols.w,314,.78f);
   gfx_cor((GfxRect){R-20-cols.w-138,306,120,34},8.0f/34,.055f,.059f,.071f,.72f); texto(TXT_MUS_16,"Apple Music",R-20-cols.w-125,314,106,1);
   int page = pagina(), first = ui.rolo, ini1, fim1;

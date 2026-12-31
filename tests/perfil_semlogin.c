@@ -25,6 +25,7 @@
 #define cacheboost_backend_quadro teste_noop_quadro
 #include "../src/app.c"
 #include "stub_m3u.h"
+#include "stub_outro_corte.h"
 #include <unistd.h>
 
 #define CHECK(x) do { if (!(x)) { \

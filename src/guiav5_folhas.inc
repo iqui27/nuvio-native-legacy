@@ -305,7 +305,7 @@ static void gd_pin_folha(void){
   float x=GF_X,w=GF_W;
   int reg_ant=gv_reg;gv_reg=!sem_foco;
   gd_tx(GD_PAPEL(28,700),i18n("Digite o PIN do perfil"),NV_C_TEXT_PRIMARY,x,120,w);
-  if(message[0])gd_tx(GD_PAPEL(21,400),message,NV_C_STATUS_RED,x,160,w);
+  if(message[0])gd_tx(GD_PAPEL(21,400),message,NV_C_PRESSURE_CRIT,x,160,w);
   else gd_tx(GD_PAPEL(21,400),i18n("É o mesmo PIN que abre o perfil."),NV_C_GLASS_FG_88,x,160,w);
   size_t plen=strlen(pin_value);
   for(int i=0;i<4;i++){

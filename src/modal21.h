@@ -9,7 +9,7 @@
 #include "nv_tokens.h"
 
 #define MODAL21_BOTAO_H          56.0f
-#define MODAL21_BOTAO_PAD_X      28.0f
+#define MODAL21_BOTAO_PAD_X      26.0f
 #define MODAL21_BOTAO_GAP        12.0f
 #define MODAL21_BOTAO_ICONE      22.0f
 #define MODAL21_BOTAO_ICONE_GAP  10.0f
