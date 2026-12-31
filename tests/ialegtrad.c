@@ -411,9 +411,11 @@ static void passadoPertoPrimeiro(void) {
   lote.cues = cues; lote.traduzido = traduzido; lote.n = 100;
   ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_EPISODIO);
   int nf = ialegtrad_planejar(&lote, 1800.0, falas, indices);
-  // 60 falas no passado (0..59), 48 lugares: entram 59, 58, ..., 12.
+  // 60 falas no passado (0..59), 48 lugares: a escolha e 59, 58, ..., 12 —
+  // mas o envio ao worker vai cronologico, 12..59, para o modelo ler o
+  // dialogo na ordem certa.
   assert(nf == 48);
-  for (int k = 0; k < nf; k++) assert(indices[k] == 59 - k);
+  for (int k = 0; k < nf; k++) assert(indices[k] == 12 + k);
   ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_POSICAO);
   printf("PASS: episodio inteiro cobre o passado do mais perto para o mais longe\n");
 }
