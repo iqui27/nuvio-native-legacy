@@ -2891,6 +2891,7 @@ typedef struct {
   unsigned ms;                // do disparo da consulta ate a resposta (addonstats)
   int falhaVod;               // 0 sem sinal HTTP, 4xx/5xx, -1 resposta inconclusiva
   int recusaVod;              // qualquer id recusou ou pediu pausa, ate em causas mistas
+  int semPedido;              // o IMDb do titulo nao veio: o addon nem foi perguntado
 } BaldeFonte;
 
 // SO DE LEGENDA (ou catalogo) SEGUNDO A SONDA (TCL do dono, 09/10). Quem vem da
@@ -2973,13 +2974,20 @@ struct ArmFontes {
 // O "tt" do titulo da consulta, resolvido uma vez para todos os addons. "" sem
 // traducao; `*falhou` = 1 quando nao deu para saber. A falha vale 5 s: os fios
 // que esperavam nao repetem o prazo, e a segunda tentativa pergunta de novo.
+static int consultaCancelada(const Consulta *c);
+static int pararTraducao(void *u) { return consultaCancelada(u); }
+extern RedePararEstado rede_parar_trocar(int (*parar)(void *), void *usuario) __attribute__((weak));
 static const char *ttDaConsulta(Consulta *c, int *falhou) {
   struct ArmFontes *arm = c->arm;
   *falhou = 0;
   if (!arm || !idtt_externo(c->id)) return "";
   pthread_mutex_lock(&arm->trava);
   if (!arm->ttFeito || (arm->ttRes < 0 && SDL_GetTicks() - arm->ttQuando > 5000u)) {
+    RedePararEstado anterior = {0};
+    // Fechar o titulo tambem solta quem espera o TMDB.
+    if (rede_parar_trocar) anterior = rede_parar_trocar(pararTraducao, c);
     arm->ttRes = idtt_stream(c->id, c->tipo, idtt_chave(), arm->tt, sizeof arm->tt);
+    if (anterior.instalado) rede_parar_trocar(anterior.parar, anterior.usuario);
     arm->ttFeito = 1;
     arm->ttQuando = SDL_GetTicks();
     printf("[addons] id do catalogo %s: %s\n", c->id,
@@ -3014,7 +3022,8 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, const char *id, in
 
   // Avoid ARM when the addon accepts only the original namespace.
   { int precisa = 0;
-    if ((!cobreOriginal || !idbase_e_imdb(id)) && streamAceita(a, "tt1") == 1) precisa = 1;
+    // Quem ja foi perguntado pelo id do TMDB/TVDB nao recebe tambem o "tt".
+    if ((!cobreOriginal || (!idbase_e_imdb(id) && !idtt_externo(id))) && streamAceita(a, "tt1") == 1) precisa = 1;
     for (k = 0; k < ARM_COLS && !precisa; k++) {
       char amostra[32];
       if (cobreOriginal && !strncmp(id, arm_prefixo(k), strlen(arm_prefixo(k)))) continue;
@@ -3022,6 +3031,14 @@ static int streamIdsExtras(Consulta *c, const AddonPedido *a, const char *id, in
       if (streamAceita(a, amostra) == 1) precisa = 1;
     }
     if (!precisa) return 0; }
+  // O ARM e perguntado UMA vez por busca, e nao traduz "tmdb:"/"tvdb:". Um addon
+  // que aceita o id do catalogo chega aqui com ele: sem isto a resposta vazia
+  // ficava guardada, e os outros perdiam o "kitsu:"/"mal:" do mesmo episodio.
+  if (idtt_externo(id)) {
+    int falhou = 0;
+    id = ttDaConsulta(c, &falhou);
+    if (!id[0]) return 0;
+  }
   pthread_mutex_lock(&arm->trava);
   if (!arm->feito) {
     arm->feito = 1;
@@ -3406,7 +3423,7 @@ static void *fioFontes(void *u) {
       if (consultaCancelada(c)) continue;
       if (tt[0]) { primario = tt; ac = streamAceita(origem, tt); }
       // Sem saber o IMDb nao se diz que o addon "nao tem este titulo".
-      else if (falhou && ac == 0) continue;
+      else if (falhou && ac == 0) { c->baldes[meu].semPedido = 1; continue; }
     }
     if (ac == 0) {
       nExtra = streamIdsExtras(c, origem, primario, 0, extra);
@@ -3551,14 +3568,28 @@ static void *fioFontes(void *u) {
         }
       }
     }
+    // Addon que nao diz os ids que aceita: o "tt" veio vazio, vale o do catalogo.
+    int voltaFalhou = 0, voltaRecusou = 0;
+    if (vod && !n && corpo && ac == -1 && primario != c->id && !consultaCancelada(c)) {
+      IdsExtras volta = { .c = c, .a = origem, .inicio = inicioAddon, .prazoS = prazoS, .id = c->id, .nExtra = 1 };
+      snprintf(volta.extra[0], sizeof volta.extra[0], "%s", c->id);
+      fioIdsExtras(&volta);
+      if (consultaCancelada(c)) { free(volta.l); free(corpo); free(achados); return NULL; }
+      idsExtrasJuntar(&volta, &achados, &n);
+      for (int a = 0; a < n; a++) achados[a].addonIdentidade = identidade;
+      // 400/404 e so quem nao conhece esse id: vale o vazio do "tt". Recusa,
+      // limite, erro do servico ou silencio nao provam que o titulo falta.
+      voltaFalhou = !n && volta.falhas && !(volta.falhaVod >= 400 && volta.falhaVod < 500 && !volta.recusaVod);
+      voltaRecusou = !n && volta.recusaVod;
+    }
     if (vod && !n) {
       int causa = corpo ? 0 : falhaDaConsulta(medida.status, semRecurso);
-      c->baldes[meu].recusaVod = semRepetirVod(causa) || (exUsar && ex.recusaVod);
+      c->baldes[meu].recusaVod = semRepetirVod(causa) || (exUsar && ex.recusaVod) || voltaRecusou;
       if (exUsar && ex.falhas)
         causa = corpo ? ex.falhaVod : combinarFalhas(causa, ex.falhaVod);
       if (exUsar && (ex.respondeu || corpo) && (!corpo || ex.falhas))
         causa = VOD_INCONCLUSIVO;
-      if (corpo && avisoDeErroVod(corpo)) causa = VOD_INCONCLUSIVO;
+      if (voltaFalhou || (corpo && avisoDeErroVod(corpo))) causa = VOD_INCONCLUSIVO;
       c->baldes[meu].falhaVod = causa;
     }
     if (exUsar && !corpo && ex.respondeu) corpo = strdup("{\"streams\":[]}");
@@ -3666,6 +3697,7 @@ static void segundaChance(Consulta *c, int fios) {
         // Preservar a evidencia da ultima resposta, sem reter o corpo.
         if (c2.baldes[q].falhaVod) c->baldes[orig[q]].falhaVod = c2.baldes[q].falhaVod;
         c->baldes[orig[q]].recusaVod = c2.baldes[q].recusaVod;
+        c->baldes[orig[q]].semPedido = c2.baldes[q].semPedido;
         continue;
       }
       c->baldes[orig[q]] = c2.baldes[q];
@@ -4007,6 +4039,8 @@ static int consultar(const char *id, const char *tipo, const char *base, int fio
           // Recusa ou limite nao medem a saude do provedor. Manter o
           // orcamento de repeticao para falhas de servico e transporte.
           int recusou = c.baldes[q].recusaVod;
+          // Quem nao foi perguntado nao ficou mudo: a falha foi do TMDB.
+          if (c.baldes[q].semPedido) recusou = 1;
           if (c.progresso && !recusou)
             registrarLatencia(a->estatistica,
                 c.baldes[q].respondeu ? c.baldes[q].ms : (unsigned)(SDL_GetTicks() - c.inicio),
