@@ -16,7 +16,8 @@ static void (*abrirTrad)(void);
 
 void legendasui_abrir_segunda(void) { lista = 2; }
 void legendasui_abrir_todas(void) { lista = 1; }
-void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void)) { resumir = s; abrirTrad = a; }
+static void (*agendarTrad)(void);
+void legendasui_definir_traducao(const char *(*s)(void), void (*a)(void), void (*g)(void)) { resumir = s; abrirTrad = a; agendarTrad = g; }
 uint64_t legenda2_sessao(void) { return sessao; }
 uint64_t perfis_identidade_geracao(void) { return identidade; }
 static IaLegTradStats progresso;
@@ -138,6 +139,34 @@ int main(void) {
   disponibilidade = IALEGTRAD_OCUPADA;
   entrar(); assert(trPagina == TR_OCUPADA);
   botao(1); assert(!trPagina && lista == 2 && !traducoes && !paradas);
+
+  // Escolha da faixa-base (#1538): agendada na lista, a traducao espera as
+  // falas existirem — nada de pagina "escolha em ingles" nem de geracao
+  // fechando a folha antes da hora.
+  assert(agendarTrad);
+  geral = 1; falas = 1; intervalo = 0;
+  disponibilidade = IALEGTRAD_SEM_FAIXA;
+  agendarTrad();
+  { int antes = traducoes;
+    trBasePendenteQuadro();                 // embutida em extracao / addon baixando
+    assert(traducoes == antes && !trPagina);
+    trBasePendenteQuadro();
+    assert(traducoes == antes && !trPagina);
+    disponibilidade = IALEGTRAD_DISPONIVEL; // as falas chegaram
+    trBasePendenteQuadro();
+    // Com a folha aberta o fluxo e o dela: sessao autorizada traduz de verdade.
+    assert(disponibilidade == IALEGTRAD_ATIVA && traducoes == antes + 1);
+    assert(!trBasePendenteVivo()); }
+  // Uma falha da base consome o pedido sem traduzir nem abrir pagina.
+  disponibilidade = IALEGTRAD_SEM_FAIXA;
+  agendarTrad();
+  { int antes = traducoes;
+    disponibilidade = IALEGTRAD_FALHA;
+    trBasePendenteQuadro();
+    assert(traducoes == antes && !trBasePendenteVivo()); }
+  // Repor o cenario da suite: o pedido da base ja foi consumido nos testes.
+  traducoes = 0; paradas = 0; falas = 0; geral = 0;
+  disponibilidade = IALEGTRAD_OCUPADA;
   assert(disponibilidade == IALEGTRAD_OCUPADA);
 
   disponibilidade = IALEGTRAD_INDISPONIVEL;

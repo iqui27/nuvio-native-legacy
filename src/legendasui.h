@@ -51,7 +51,7 @@ int   legendasui_teste_foco(int *alvo, int *syncAcao);
 void legendasui_abrir_segunda(void);
 // Na lista compacta e no toque, a mesma folha de consentimento da TV.
 // Um resumo NULL omite a acao (canal ao vivo, perfil restrito).
-void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void));
+void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void), void (*agendar)(void));
 // Cartao da faixa principal na TV. So o segundo OK aplica a escolha.
 void legendasui_abrir_idiomas(int passo);
 void legendasui_abrir_todas(void);

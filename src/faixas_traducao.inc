@@ -37,6 +37,28 @@ static const char *trProgresso(int titulo) {
   return rotulo;
 }
 
+
+// Escolha da faixa-base (#1538): o OK na lista seleciona a faixa e agenda a
+// traducao — as falas ainda nao existem (addon baixando, embutida em
+// extracao) e abrir a folha na hora caia na pagina "escolha em ingles" ou a
+// virada de geracao a fechava sem traduzir. Quando a base passa a valer, a
+// folha abre no fluxo certo; com a folha fechada e tudo consentido, traduz
+// direto.
+static int tradBasePendente;
+
+static void trAgendarBase(void) { tradBasePendente = 1; }
+static void trBasePendenteCancelar(void) { tradBasePendente = 0; }
+static int trBasePendenteVivo(void) { return tradBasePendente; }
+
+static void trBasePendenteQuadro(void) {
+  if (!tradBasePendente) return;
+  int disp = ialegtrad_disponibilidade();
+  if (disp == IALEGTRAD_SEM_FAIXA) return;
+  tradBasePendente = 0;
+  if (aberta && modo) trAbrir();
+  else if (disp == IALEGTRAD_DISPONIVEL) ialegtrad_permitir(1);
+}
+
 static const char *trResumo(void) {
   if (player_id_canal()[0]) return NULL;
   switch (ialegtrad_disponibilidade()) {

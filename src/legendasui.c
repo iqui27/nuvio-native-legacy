@@ -17,6 +17,7 @@
 #include "catalogo.h"
 #include "legauto.h"
 #include "ialegtrad_base.h"
+#include "ialegtrad.h"
 #include "video.h"
 #include "tbburn.h"
 #include "ponteiro.h"
@@ -279,9 +280,11 @@ typedef enum { LR_CAND, LR_NENHUMA, LR_MAIS, LR_SYNC, LR_ALVO, LR_ATRASO, LR_IDI
 
 static const char *(*tradResumo)(void);
 static void (*tradAbrir)(void);
-void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void)) {
+static void (*tradAgendar)(void);
+void legendasui_definir_traducao(const char *(*resumo)(void), void (*abrir)(void), void (*agendar)(void)) {
   tradResumo = resumo;
   tradAbrir = abrir;
+  tradAgendar = agendar;
 }
 typedef struct {
   LuiTipo tipo;
@@ -416,9 +419,16 @@ static int temIdioma(int slot) {
 // A linha Traduzir lista as faixas de ingles que podem ser a base (#1538):
 // embutidas primeiro, depois as dos addons, so quando a traducao ainda nao
 // esta ativa. OK escolhe a faixa e abre a folha de traducao num toque so.
+static int baseTraducaoOferecivel(void) {
+  int disp;
+  if (!tradAgendar || legenda2_traduzida()) return 0;
+  disp = ialegtrad_disponibilidade();
+  return disp == IALEGTRAD_SEM_FAIXA || disp == IALEGTRAD_DISPONIVEL;
+}
+
 static void linhasBaseTraducao(const char *prefixo) {
   int idx[6], n, i;
-  if (!tradAbrir || legenda2_traduzida()) return;
+  if (!baseTraducaoOferecivel()) return;
   n = ialegtrad_base_listar(cand, nCand, idx, 6);
   for (i = 0; i < n; i++) {
     char k[96];
@@ -1109,7 +1119,7 @@ int legendasui_evento(const SDL_Event *e) {
       case LR_CAND: escolher(l->slot, l->cand >= 0 ? &cand[l->cand] : NULL); break;
       case LR_TBASE:
         escolher(0, l->cand >= 0 ? &cand[l->cand] : NULL);
-        if (tradAbrir) tradAbrir();
+        if (tradAgendar) tradAgendar();
         break;
       case LR_ALVO: alvo = !alvo; break;
       case LR_ATRASO: break;
@@ -1540,7 +1550,7 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float f, float
   { const char *ic = icone ? icone : "pl_captions";
     gfx_icone((GfxRect){ x + 16.0f, yc - 12.0f, 24.0f, 24.0f }, ic,
               GFX_TOK_RGB(NV_C_TEXT_PRIMARY), anim_mistura(0.72f, 1.0f, f) * aL); }
-  if (ativo && (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_NENHUMA)) {
+  if (ativo && (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_TBASE || l->tipo == LR_NENHUMA)) {
     float ar, ag, ab;
     ajustes_acento(&ar, &ag, &ab);
     gfx_icone((GfxRect){ dir - 22.0f, yc - 11.0f, 22.0f, 22.0f }, "pl_check", ar, ag, ab, a);
@@ -1595,7 +1605,7 @@ static void desenharLinhaP4a(const LuiLinha *l, int idx, int sel, float f, float
   }
   { float tx = x + 56.0f, tw = dir - tx;
     float c = anim_mistura(243.0f, 255.0f, f), cs = anim_mistura(168.0f, 255.0f, f);
-    int duasLinhas = (l->tipo == LR_IDIOMA || l->tipo == LR_CAND);
+    int duasLinhas = (l->tipo == LR_IDIOMA || l->tipo == LR_CAND || l->tipo == LR_TBASE);
     if (duasLinhas && !sub[0] && l->tipo == LR_IDIOMA) {
       int topo = topoDoIdioma(l->idioma, l->slot);
       if (topo >= 0 && topo < nCand) {

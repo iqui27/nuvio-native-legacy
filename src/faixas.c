@@ -139,6 +139,9 @@ static void hubTecla(const SDL_Event *e);
 static int trPagina;
 static const char *trResumo(void);
 static void trAbrir(void);
+static void trAgendarBase(void);
+static void trBasePendenteQuadro(void);
+static void trBasePendenteCancelar(void);
 static void trTecla(const SDL_Event *e);
 static int hubRetida;
 
@@ -640,7 +643,7 @@ static void reiniciarFaixas(int preservarPrebusca) {
   legOverlayTV = legOverlayColhidos = 0;
   if (!preservarPrebusca) mkvass_parar();
   legenda_desligar(); legenda_pre_reiniciar();
-  legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0; legIaPedido = 0; legIaImpressao = 0; legIaImpressaoN = 0; legIaGeracao++; pilZerar(); pil.espera = 0; ialegtrad_encerrar();
+  legAuto = 1; legAutoDesde = 0; legAutoSemComum = 0; legIaPedido = 0; legIaImpressao = 0; legIaImpressaoN = 0; legIaGeracao++; pilZerar(); pil.espera = 0; ialegtrad_encerrar(); trBasePendenteCancelar();
   legTempDona = 0; legTempDesde = 0;
   legendasui_reiniciar();   // F04: the second subtitle belongs to the session too
   // #202: speed is per playback: a new title starts at 1x.
@@ -851,7 +854,7 @@ void faixas_abrir_em(int col) {
   // abria com "Legenda 1..N" e sem selo ASS, e a escolha ia a TV.
   if (modo) {
     video_sondar_mkv_agora();
-    legendasui_definir_traducao(trResumo, trAbrir);
+    legendasui_definir_traducao(trResumo, trAbrir, trAgendarBase);
     legendasui_abrir();
   }
   // Clamp nas duas colunas. A lista de legendas CRESCE durante a sessao (as do
@@ -3342,6 +3345,7 @@ void faixas_atualizar(float dt, Uint32 agora) {
   // A previa do controle e o seek pendente da TV ainda nao sao um
   // destino. Revalidar o perfil sem antecipar nem colher nessa posicao.
   ialegtrad_quadro(player_buscando() ? NAN : video_pos());
+  trBasePendenteQuadro();
 #ifdef NV_ATRASO_MEM
   atrasoSincronizar(atrasoTitulo);
 #endif
