@@ -27,17 +27,10 @@
 #define MOV_FOLHA    16.0f, 0.85f   // Folha e Pergunta crescendo
 #define MOV_SAIR     30.0f, 1.00f   // o que some: duas vezes mais rapido
 
-// Mola de 2a ordem (posicao x, velocidade *v), integrada em 4 subpassos.
+// Mola de 2a ordem (posicao x, velocidade *v): a mesma curva em qualquer taxa.
 static inline float mov_mola(float *v, float x, float alvo, float dt, float w, float z) {
-  int k;
   if (anim_politica_reduzida || ajustes_animacoes_reduzidas()) { *v = 0.0f; return alvo; }
-  if (dt > 0.05f) dt = 0.05f;
-  for (k = 0; k < 4; k++) {
-    float h = dt * 0.25f, ac = w * w * (alvo - x) - 2.0f * z * w * (*v);
-    *v += ac * h;
-    x += *v * h;
-  }
-  return x;
+  return anim_mola_ilha(v, x, alvo, dt, w, z);
 }
 // Como mov_mola, mas assenta de vez (a cauda exponencial nunca chega la, e um
 // painel nao pode ficar "animando" para sempre).

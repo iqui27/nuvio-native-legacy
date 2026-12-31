@@ -573,7 +573,7 @@ void video_dv_segurar(int segurar) { (void)segurar; }
 int  video_simulado_dv_tela(void) { return simDvTela; }
 int  video_simulado_dv_recusas(void) { return simDvRecusas; }
 int  video_ativo(void) { return SIM.ativaAoTocar ? SIM.tocando : SIM.aceita; }
-int  video_falhou(void) { return 0; }
+int  video_falhou(void) { return SIM.falhou; }
 const char *video_erro_texto(void) { return ""; }
 // Sem configd fora da webOS: o modelo vem de outra fonte por plataforma.
 const char *video_tv_modelo(void) { return "?"; }

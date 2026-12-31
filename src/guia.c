@@ -7146,7 +7146,7 @@ static void desenharGrupos(float a) {
     if ((float)gpFoco < alvo) alvo = (float)gpFoco;
     if ((float)(gpFoco + 1) > alvo + (float)vis) alvo = (float)(gpFoco + 1 - vis);
     if (alvo < 0.0f) alvo = 0.0f;
-    gpRol += (alvo - gpRol) * 0.35f;
+    gpRol += (alvo - gpRol) * anim_fracao_quadro(0.35f);
     if (alvo - gpRol < 0.01f && gpRol - alvo < 0.01f) gpRol = alvo; }
   gfx_recorte(c.x, listaY - 4.0f, c.w, listaH + 8.0f);
   for (i = 0; i < n; i++) {
@@ -8435,7 +8435,7 @@ static void buscaAtualizar(float dt, Uint32 agora) {
 #ifdef NV_TOUCH_UI
     if (!toquerol_livre(&toqueBusca))
 #endif
-      buscaRol += (alvo - buscaRol) * (dt * 12.0f > 1.0f ? 1.0f : dt * 12.0f);
+      buscaRol += (alvo - buscaRol) * anim_fracao60(dt, 12.0f);
   }
 }
 

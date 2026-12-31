@@ -536,7 +536,7 @@ static void jogoDesenhar(float a) {
   char t[220]; int i;
   const EspParticipante *A = &jgEv.participantes[0], *B = &jgEv.participantes[1];
   // Trocar de aba muda so a altura, na mesma folha.
-  if (altAba < 0 || a < 0.05f || ajustes_animacoes_reduzidas()) alt = h; else alt += (h - alt) * 0.18f;
+  if (altAba < 0 || a < 0.05f || ajustes_animacoes_reduzidas()) alt = h; else alt += (h - alt) * anim_fracao_quadro(0.18f);
   altAba = jgAba;
   hc = anim_mistura(REL_H, alt, e);
   { float w = anim_mistura(REL_W, 640.0f, e); GfxRect r = { 1872.0f - w, 31.0f, w, hc };

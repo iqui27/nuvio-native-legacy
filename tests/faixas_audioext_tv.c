@@ -403,6 +403,7 @@ void player_leg_estilo_tocou(int campos) { }
 int player_leg_fonte_definir(int familia) { static int z; return z; }
 int player_leg_fonte_local_definir(int indice) { static int z; return z; }
 int plrilha_direita(void) { static int z; return z; }
+float plrui_apoio(float a) { return a; }
 void plrui_decimal(char *s) { }
 float plrui_dicas(const char *const *k, const char *const *rt, int n, float x, float y, int dir, float a) { return 0.0f; }
 void plrui_limpar_sep(char *s) { }

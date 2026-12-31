@@ -218,7 +218,7 @@ static inline void colecao_atmosfera(GfxRect palco, const char *url, float a) {
 }
 
 static inline void colecao_arte(GfxRect r, const char *url, float foco, float a) {
-  float raio = (float)NV_R_CARD / (r.w < r.h ? r.w : r.h);
+  float raio = gfx_raio_px(r, NV_R_CARD);
   GLuint tex = url && url[0] ? tex_obter_larg(url, r.w) : 0;
   float chega = arte_chega(url, tex != 0, SDL_GetTicks());
   if (chega < 1.0f) {

@@ -748,7 +748,7 @@ HUB3_API void hub3PickerAtualizar(float dt, Uint32 agora) {
   } else {
     float diff = (float)hub3Pick.scrollAlvo - hub3Pick.scrollAtual;
     if (fabsf(diff) < 0.005f) hub3Pick.scrollAtual = (float)hub3Pick.scrollAlvo;
-    else hub3Pick.scrollAtual += diff * hubMovClamp(dt * 14.0f, 0.0f, 1.0f);
+    else hub3Pick.scrollAtual += diff * anim_fracao60(dt, 14.0f);
   }
 }
 
@@ -2087,7 +2087,7 @@ HUB3_API void hub3NntpAtualizar(float dt, Uint32 agora) {
   } else {
     float diff = (float)hub3Nntp.scrollAlvo - hub3Nntp.scrollAtual;
     if (fabsf(diff) < 0.005f) hub3Nntp.scrollAtual = (float)hub3Nntp.scrollAlvo;
-    else hub3Nntp.scrollAtual += diff * hubMovClamp(dt * 14.0f, 0.0f, 1.0f);
+    else hub3Nntp.scrollAtual += diff * anim_fracao60(dt, 14.0f);
   }
 }
 
@@ -3286,7 +3286,7 @@ HUB3_API void hub3HealthAtualizar(float dt, Uint32 agora) {
   } else {
     float diff = (float)hub3Hlth.scrollAlvo - hub3Hlth.scrollAtual;
     if (fabsf(diff) < 0.005f) hub3Hlth.scrollAtual = (float)hub3Hlth.scrollAlvo;
-    else hub3Hlth.scrollAtual += diff * hubMovClamp(dt * 14.0f, 0.0f, 1.0f);
+    else hub3Hlth.scrollAtual += diff * anim_fracao60(dt, 14.0f);
   }
 }
 

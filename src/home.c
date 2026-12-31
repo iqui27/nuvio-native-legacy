@@ -2425,7 +2425,7 @@ static float escalaDe(TipoFileira t) {
   // tela. Quem diz que ele está em foco é o anel, como no redondo.
   if (t == FILEIRA_HEROI || t == FILEIRA_FICHA) return 0.0f;
   // 7 % da prancha (MM6l2, p4v0gL; dono, 14/12/2026); a 2.0.8 usava 6 %.
-  return layout_desktop_ativo() ? .025f : 0.07f;
+  return layout_desktop_ativo() ? .025f : foco_d1(0.07f);
 }
 // --- MEDIDA POR FILEIRA, e nao por tipo -------------------------------------
 //

@@ -218,6 +218,10 @@ int main(int argc, char **argv) {
   waitFreshFrame();
 #endif
 #endif
+  // O ponto salvo passa do fim desta fonte: toca do começo, sem travar em EOF.
+  assert(video_tocar_retomada(argv[1], 30, 0));
+  waitPosition(0, 2, 0);
+  assert(video_ativo() && !video_terminou() && video_fonte_tocou());
   assert(video_tocar_retomada(argv[1], 0, 60));
   waitReady();
   waitPosition(0, 2, 0); // no leaked --start; shared player seeks percentages

@@ -642,6 +642,11 @@ void gfx_grupo_terminar(GfxGrupo *g, float alpha);
 void  gfx_escala_ui_definir(float s);
 float gfx_escala_ui(void);
 float gfx_escala(void);
+// 1 se `chave` (ou all) esta em NUVIO_OPT_OFF.
+int gfx_opt_fora(const char *chave);
+// Pixels fisicos por unidade de layout em cada eixo, quando o texto pode cair na
+// grade da tela. 0 em 1080p (ja cai) e sob ampliacao, transformacao ou alvo proprio.
+int gfx_texto_grade(float *ex, float *ey);
 float gfx_escala_entrar(void);
 void  gfx_escala_sair(float anterior);
 // ESCALA DE TEXTO E COMPONENTES (Ajustes > Aparencia). Cobre o que o Tamanho
@@ -778,6 +783,12 @@ void gfx_texto_lote_forcar_falha(int falhar);
 int gfx_texto_lote(GLuint tex, const GfxGlifoQuad *quads, int nQuads,
                    GfxRect bounds, float cr, float cg, float cb, float ca);
 
+// Canto de `px` pixels na convencao do shader: fracao da ALTURA, preso a metade
+// do menor lado. Dividir pela largura engorda o canto de peca em retrato.
+static inline float gfx_raio_px(GfxRect r, float px) {
+  float m = (r.w < r.h ? r.w : r.h) * 0.5f;
+  return r.h > 0.0f ? (px < m ? px : m) / r.h : 0.0f;
+}
 // Atalhos legiveis para os casos comuns.
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca);
 // Multiplicador de COR (nao de alfa) aplicado a GFX_COR/TEXTO/ANEL/MARCA: o brilho
@@ -989,6 +1000,8 @@ void gfx_ambiente_descarregar_fora(const GfxRect *furos, int n);
 // opaca (GFX_VITRINE_DIN) e o fundo so e pintado onde o destaque nao chega;
 // senao o fundo e pintado antes dele, como sempre. Mesmo pixel.
 void          gfx_fundo_din_desenhar(const float topo[3], float queda);
+// Sonda de custo da fusao do fundo (gfx_fusao_custo.inc). So com -DNV_LAB_FUSAO_CUSTO=1.
+int           gfx_lab_fusao_custo(void);
 // Um cartaz OPACO desenhado sobre o fundo da Dinamica adiado (Android): marca
 // o retangulo (sem os cantos de `raioPx`) na profundidade para o fundo nao ser
 // sombreado embaixo dele. No-op fora desse regime. Ver dinAdiado em gfx.c.

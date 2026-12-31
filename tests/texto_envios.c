@@ -144,7 +144,7 @@ static void conferirLinha(TTF_Font *f, const char *s) {
     if (!TTF_GlyphIsProvided(f, (Uint16)cp)) return;
     p += nb;
     fim[n] = (int)(p - (const unsigned char *)s);
-    gs[n] = atlasObterGlifo(f, (Uint16)cp, &cheio);
+    gs[n] = atlasObterGlifo(f, (uintptr_t)f, (Uint16)cp, &cheio);
     if (!gs[n]) { assert(cheio); txt_aliviar(); return; }
   }
   assert(TTF_SizeUTF8(f, s, &w, NULL) == 0);

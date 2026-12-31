@@ -86,6 +86,10 @@ class NuvioActivity : SDLActivity() {
         options.inScaled = false
         options.inPremultiplied = false
         options.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        // Arte com perfil (Adobe RGB, P3) sai em sRGB; antes da 26 quem converte e jpegrapido.c.
+        if (Build.VERSION.SDK_INT >= 26)
+            options.inPreferredColorSpace =
+                android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)
         return try {
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         } catch (_: OutOfMemoryError) { null }
@@ -543,6 +547,20 @@ class NuvioActivity : SDLActivity() {
         }
     }
 
+    // A taxa do painel para as animacoes. O ajuste de taxa do video troca o modo sem
+    // mudar o tamanho, e o SDL so le a taxa em surfaceChanged.
+    private external fun nativeTaxaTela(hz: Float)
+    private val ouvinteTela = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {}
+        override fun onDisplayChanged(id: Int) { if (id == windowManager.defaultDisplay.displayId) avisarTaxaTela() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun avisarTaxaTela() {
+        try { nativeTaxaTela(windowManager.defaultDisplay.mode.refreshRate) } catch (_: UnsatisfiedLinkError) { }
+    }
+
     @Suppress("DEPRECATION")
     private fun votarTaxaInterface(holder: SurfaceHolder) {
         if (Build.VERSION.SDK_INT < 30 || !holder.surface.isValid) return
@@ -858,6 +876,9 @@ class NuvioActivity : SDLActivity() {
         aplicarOrientacaoTouch()
         telaCheiaTouch()
         vigia?.frente(true)
+        getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?.registerDisplayListener(ouvinteTela, android.os.Handler(android.os.Looper.getMainLooper()))
+        avisarTaxaTela()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -870,6 +891,7 @@ class NuvioActivity : SDLActivity() {
     // 2.0.3). Direto no logcat: o printf do C passa por um pipe e pode esperar.
     override fun onPause() {
         trimResumida = false
+        getSystemService(android.hardware.display.DisplayManager::class.java)?.unregisterDisplayListener(ouvinteTela)
         checkpoint()
         val ini = SystemClock.elapsedRealtime()
         vigia?.frente(false)

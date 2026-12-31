@@ -71,7 +71,7 @@ static void auvFaixa(int i, GfxRect r, float dt, float a) {
     // Duas tintas em cache, inclusive com fonte importada.
     for (int j = 0; j < 2; j++) {
       int k = ftv_tinta((float)j);
-      float op = j ? .74f * luz : .66f * (1 - luz);
+      float op = j ? plrui_apoio(.74f) * luz : plrui_apoio(.66f) * (1 - luz);
       if (op > .01f) txt_bloco_corta_bruto(TXT_G18M, sub, k, k, k, tx, r.y + 36, dir - tx, 22, op * a, 2);
     }
     ftv_item_fim(); return;

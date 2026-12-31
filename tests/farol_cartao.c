@@ -367,6 +367,7 @@ float txt_bloco_corta(TxtEstilo e, const char *s, int r, int g, int b, float x, 
   (void)e; (void)s; (void)r; (void)g; (void)b; (void)x; (void)y; (void)w; (void)a; (void)ml; return ld;
 }
 void txt_desenhar_alpha(TxtLinha l, float x, float y, float a) { (void)l; (void)x; (void)y; (void)a; }
+float plrui_apoio(float al) { return al; }
 float plrui_botao_largura(const char *rot, const char *ic) {
   return (float)txt_largura(TXT_G21B, rot) + 56.0f + (ic ? 34.0f : 0.0f);
 }

@@ -33,6 +33,7 @@ extern __attribute__((weak)) void farolsinal_uso_limpar_alvo(const CatItem *ci);
 #include "idioma.h"
 #include "gfx.h"
 #include "text.h"
+#include "focoprof.h"
 #include "tex_cache.h"
 #include "focus.h"
 #include "teclado.h"
@@ -3383,7 +3384,7 @@ static void desenhaResultadosCena(Uint32 agora) {
           }
           float entra = buEntra(r, c - c0, agora);
           const int tvM = layout_tv_ativo() && !cenaVelha, focado = tvM && painel == 1 && focus_indice(&focoRes, r, c);
-          float esc = tvM ? 1.0f + (NV_MV_FOCO_BOTAO - 1.0f) * (anim_politica_reduzida ? 0.0f : movRes[r][c].x) : 1.0f + 0.05f * f;
+          float esc = tvM ? 1.0f + foco_d1(NV_MV_FOCO_BOTAO - 1.0f) * (anim_politica_reduzida ? 0.0f : movRes[r][c].x) : 1.0f + 0.05f * f;
           if (tvM) {
             esc *= NV_MV_ENTRA_ESC + (1.0f - NV_MV_ENTRA_ESC) * entra;
             if (!anim_politica_reduzida) px += mot_vizinho(movRes[r], fil[r].n < BU_MAX_POR_FIL ? fil[r].n : BU_MAX_POR_FIL, c);

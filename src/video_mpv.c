@@ -422,6 +422,20 @@ void video_bombear(void) {
     } else if (event->event_id == MPV_EVENT_END_FILE) {
       mpv_event_end_file *end = event->data;
       if (end->reason == MPV_END_FILE_REASON_ERROR) { check(end->error); active = ready = 0; }
+      else if (end->reason == MPV_END_FILE_REASON_EOF && loadStart > 0 && !played) {
+        // The saved point is past the end of this source. Open it once from
+        // the beginning, so the player can refuse the point and keep it saved.
+        loadStart = 0; reloadTarget = pendingSeek = -1;
+        // START_FILE renews the subscriptions, which frees the old samples.
+        for (int i=0; i<7; ++i) mpv_free_node_contents(&cached[i]);
+        memset(cached,0,sizeof cached);
+        ready = playbackSettled = frameSubmitted = frameCached = 0;
+        startedAt = loadedAt = sampleAt = bufferingAt = zerouEm = 0;
+        position = duration = bufferEnd = relogio = 0;
+        seekPhase = NO_SEEK;
+        awaitingStart = 1;
+        active = loadFile();
+      }
       else if (end->reason == MPV_END_FILE_REASON_EOF) { ended = 1; active = 0; }
     }
   }
