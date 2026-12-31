@@ -2,6 +2,7 @@
 #include "dc_proxy.h"
 #include "dc_seek.h"
 #include <arpa/inet.h>
+
 #include <errno.h>
 #include <netinet/in.h>
 #include <stdio.h>
@@ -227,7 +228,7 @@ int dc_proxy_iniciar(DcProxy *p, int fd, int64_t tamanho,
   setsockopt(p->ouvir, SOL_SOCKET, SO_REUSEADDR, &um, sizeof um);
   memset(&a, 0, sizeof a);
   a.sin_family = AF_INET;
-  a.sin_addr.s_addr = htonl(0x7f000001u);
+  if (inet_pton(AF_INET, "127.0.0.1", &a.sin_addr) != 1) goto falhaSock;
   a.sin_port = 0;
   if (bind(p->ouvir, (struct sockaddr *)&a, sizeof a) ||
       listen(p->ouvir, 8) ||
