@@ -73,6 +73,7 @@ for prazo in curto normal; do
   "$dir/teste" "$prazo-resposta"
   "$dir/teste" "$prazo-entrega"
   "$dir/teste" "$prazo-marco"
+  for quando in resposta entrega marco; do "$dir/teste" "$prazo-$quando-token"; done
 done
 for motivo in token perfil abrindo; do
   "$dir/teste" "antecipada-$motivo"

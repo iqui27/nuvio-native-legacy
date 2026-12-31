@@ -5921,7 +5921,8 @@ void player_ciclo_evento(Uint32 tipo) {
       if (isfinite(p) && p >= 0) posSeg = (float)p;
       gravarProgressoParcial(1, "background");
     }
-    if (aberto && juntos_no_player()) player_encerrar();
+    // Pouca memoria chega com o app na frente: a sessao da sala fica aberta.
+    if (tipo != SDL_APP_LOWMEMORY && aberto && juntos_no_player()) player_encerrar();
 #ifdef NV_TPK
     if (tipo == SDL_APP_LOWMEMORY) mkvfix_memoria_soltar("low memory");
 #endif
@@ -8049,7 +8050,9 @@ static void cancelarSalto(void) {
   scrubInicio = 0.0;
 }
 
-static void terminarSalto(void) {
+// `capitulo`: OK on a chapter. Its start is the point asked for: no thumbnail
+// alignment, no "back at the start", no 10 s grid, no lead, no landing hold.
+static void terminarSaltoEm(int capitulo) {
   if (!scrubbing) return;
   // The landing follows the shown thumbnail (#1044): once the preview moved the
   // target to its frame, the 10 s grid and its lead do not move it again.
@@ -8057,7 +8060,8 @@ static void terminarSalto(void) {
 #ifdef NV_ANDROID
   double cursorTarget = posSeg;
   if (!seekr_provedor_e(miniatura_provedor()) || !miniatura_direto()) seekPreviewAudit.direct = 0;
-  double pictureTarget = seekpreview_confirmar(&seekPreviewAudit, cursorTarget, duracaoSeg,
+  double pictureTarget = capitulo ? cursorTarget :
+                         seekpreview_confirmar(&seekPreviewAudit, cursorTarget, duracaoSeg,
                                                fonteAcaoGeracao, SDL_GetTicks());
   if (pictureTarget != cursorTarget) {
     posSeg = (float)pictureTarget;
@@ -8101,7 +8105,7 @@ static void terminarSalto(void) {
          scrubInicio, (double)posSeg);
   fflush(stdout);
   seekgesto_zerar(&gesto);   // the memory lives until the commit
-  if (comVideo && !saltoOutraParte(posSeg) && scrubParado(posSeg)) {
+  if (comVideo && !capitulo && !saltoOutraParte(posSeg) && scrubParado(posSeg)) {
     // Back where it started (back then forward): no seek, no reload (owner 28/11, log 4).
     printf("[seek] landing: none (back at the start %.2f s, raw %.1f)\n", scrubInicio, (double)posSeg);
     fflush(stdout);
@@ -8114,7 +8118,7 @@ static void terminarSalto(void) {
   if (comVideo && noQuadro && !saltoOutraParte(posSeg)) {
     printf("[seek] landing: %.2f s (thumbnail frame, exact, start %.2f)\n", (double)posSeg, scrubInicio);
     fflush(stdout);
-  } else if (comVideo && !saltoOutraParte(posSeg)) {
+  } else if (comVideo && !capitulo && !saltoOutraParte(posSeg)) {
     double cru = posSeg;
     int intro;
     intro = scrubIntro(posSeg);
@@ -8154,6 +8158,7 @@ static void terminarSalto(void) {
   }
   scrubToque = 0; scrubInicio = 0.0;
 }
+static void terminarSalto(void) { terminarSaltoEm(0); }
 
 static int ativarBotao(int i, int repetiu) {
   if (!aberto || saindo || !transporteHabilitado(i)) return 0;
@@ -13743,10 +13748,10 @@ static void capituloPular(const MkvCap *c, int i) {
   double de = posSeg, alvo = c[i].inicio;
   posSeg = (float)alvo;
   if (scrubbing) {
-    // The scrub ends AT the chapter: terminarSalto makes the only seek (two in
+    // The scrub ends AT the chapter: terminarSaltoEm makes the only seek (two in
     // a row are what webOS refuses with "seek Failure", #246).
     if (!scrubToque) recuarAutomatico(scrubInicio, alvo);
-    terminarSalto();
+    terminarSaltoEm(1);
   } else {
     recuarAutomatico(de, alvo);
     if (comVideo) {

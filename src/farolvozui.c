@@ -19,6 +19,7 @@
 #include "ponteiro.h"
 #include "qr.h"
 #include "sistexto.h"
+#include "telefoneui.h"
 #include "text.h"
 #include <math.h>
 #include <stdio.h>
@@ -317,6 +318,12 @@ static void iniciarEscuta(void) {
   }
 }
 
+// O titulo da tela e o nome do campo no TalkBack (no celular apareceria desenhado).
+static int abrirIme(const char *inicial) {
+  if (!telefoneui_ativo()) st_ime_rotulo(i18n("Digite ou fale"));
+  return st_ime_abrir(ST_BUSCA, inicial, FAROL_BUSCA_FRASE_MAX);
+}
+
 static void iniciarIme(void) {
   int ok;
   fecharCelular();
@@ -329,7 +336,7 @@ static void iniciarIme(void) {
     ok = st_voz_iniciar(ST_BUSCA);
   } else {
     st_ime_tipo(ST_IME_TEXTO);
-    ok = st_ime_abrir(ST_BUSCA, "", FAROL_BUSCA_FRASE_MAX);
+    ok = abrirIme("");
   }
   if (ok) {
     V.estado = FV_DIGITANDO;
@@ -585,7 +592,7 @@ void farolvozui_atualizar(float dt, Uint32 agora, int *abriuAchados, int *pediuV
       entrarRevisao(buf);
     } else if (V.estado == FV_OUVINDO && r == ST_PEDE_TECLADO) {
       st_ime_tipo(ST_IME_TEXTO);
-      if (st_ime_disponivel() && st_ime_abrir(ST_BUSCA, V.parcial, FAROL_BUSCA_FRASE_MAX)) {
+      if (st_ime_disponivel() && abrirIme(V.parcial)) {
         V.estado = FV_DIGITANDO;
         V.modo = FV_MODO_IME;
         V.samsungVoz = 0;

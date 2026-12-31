@@ -12835,7 +12835,7 @@ int detail_indice(void) { if (aberto) revalidarIdx(); return idx; }
 int detail_tem_servidores(void) { return aberto && servidoresDisponiveis; }
 static int retomadaMesmoAlvo(int confirmado) {
   if (!detail_ciclo() || confirmado != pedAlvoTem) return 0;
-  if (!confirmado && !nv_perfil_sessao_atual(pedRetomarAlvo.perfilRetomar)) return 0;
+  if (!confirmado && !nv_perfil_fonte_atual(pedRetomarAlvo.perfilRetomar)) return 0;
   const char *id = confirmado ? pedAlvoImdb : pedRetomarAlvo.imdb;
   const char *tipo = confirmado ? pedAlvoTipo : pedRetomarAlvo.tipo;
   unsigned origem = confirmado ? pedAlvoCiclo : pedRetomarAlvo.cicloRetomar;

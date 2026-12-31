@@ -5,6 +5,7 @@
 #include "proximo.h"
 #include "fontecache.h"
 #include "proximopreparo.h"
+#include "perfisessao.h"
 #include "jfid.h"
 #include "idioma.h"
 #include "idiomacod.h"
@@ -388,7 +389,7 @@ static void prepararProximo(int ehSerie, double resta) {
   if (iniciou) addons_capturar_escopo(&escopo);
   if (iniciou &&
       (escopo.geracao != preEscopo.geracao || escopo.addons != preEscopo.addons ||
-       escopo.perfil != preEscopo.perfil || escopo.sessao != preEscopo.sessao ||
+       escopo.perfil != preEscopo.perfil || !nv_perfil_fonte_mesma(escopo.sessao, preEscopo.sessao) ||
        strcmp(escopo.conta, preEscopo.conta))) {
     cancelarPreparo(1);
     proximopreparo_cancelar();

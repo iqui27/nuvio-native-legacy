@@ -158,17 +158,20 @@ void video_definir_dv(int d) { (void)d; metadados++; }
 void video_definir_cabecalhos(const char *c) { (void)c; metadados++; }
 void video_definir_mp4(int m) { (void)m; metadados++; }
 static int vencerDuranteEntrega, testarListaNext;
+static void vencerPedido(void) {
+  if (mudouIdentidade) perfis_invalidar_sessao();
+  else perfis_invalidar_token();
+}
 void marco(const char *s) {
   if (vencerAoDecidir && !strcmp(s, "fonte: escolha antes do ultimo addon")) {
     vencerAoDecidir = 0;
-    perfis_invalidar_token();
+    vencerPedido();
   }
   if (vencerDuranteEntrega &&
       !strcmp(s, testarListaNext ? "nenhuma fonte serve" : "fonte escolhida")) {
     // O registro real pode aguardar o mutex ou a gravacao do arquivo.
     vencerDuranteEntrega = 0;
-    if (mudouIdentidade) perfis_invalidar_sessao();
-    else perfis_invalidar_token();
+    vencerPedido();
   }
 }
 const char *i18n(const char *s) { return s; }
@@ -355,8 +358,12 @@ static void trocaCurta(const char *caso) {
   int aoRecolher = strstr(caso, "-resposta") != NULL;
   int aoEntregar = strstr(caso, "-entrega") != NULL;
   int noMarco = strstr(caso, "-marco") != NULL;
-  int aceitar = !substituir && !aoRecolher && !aoEntregar && !noMarco;
-  assert(!aceitar || normal || inferior || !strcmp(caso, "equivalente"));
+  // O token novo da mesma conta nao encerra a troca. Outro dono encerra.
+  int token = strstr(caso, "-token") != NULL;
+  mudouIdentidade = !token;
+  int vencido = !token && (aoRecolher || aoEntregar || noMarco);
+  int aceitar = !substituir && !vencido;
+  assert(!aceitar || normal || inferior || token || !strcmp(caso, "equivalente"));
   // A primeira sonda falha. A inferior nunca é sondada e passa a vez.
   // No controle de prazo normal nenhuma comprova áudio e faixa equivalentes.
   destinoEsperado = inferior ? 3 : 2;
@@ -394,7 +401,7 @@ static void trocaCurta(const char *caso) {
   assert(timeouts == normal && trocaCurtaPendente() == !normal && fioFonteVivo);
   aguardarWorker();
   uint64_t identidade = perfis_identidade_geracao();
-  if (aoRecolher) perfis_invalidar_token();
+  if (aoRecolher) vencerPedido();
   processarFonteJob();
   assert(!fioFonteVivo && fonteJob.resultado == destinoEsperado && fonteJob.conferidas == 2);
   assert(totalSondas() == 2 && !entregas && stream_atual() == 0);
@@ -403,15 +410,18 @@ static void trocaCurta(const char *caso) {
   if (noMarco) {
     assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
     vencerDuranteEntrega = 1;
-    consumirFonte();
-    assert(!vencerDuranteEntrega);
-  }
-  if (aoRecolher || aoEntregar || noMarco) {
-    if (aoEntregar) {
-      assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
-      perfis_invalidar_token();
+    if (vencido) {
+      consumirFonte();
+      assert(!vencerDuranteEntrega);
     }
-    assert(perfis_identidade_atual(identidade) && !perfis_sessao_atual(fonteJob.sessaoPerfil));
+  }
+  if (aoEntregar) {
+    assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
+    vencerPedido();
+  }
+  if (token) assert(perfis_identidade_atual(identidade));
+  if (vencido) {
+    assert(!perfis_identidade_atual(identidade) && !perfis_sessao_atual(fonteJob.sessaoPerfil));
     consumirFonte(); processarFonteJob(); tentarProximaFonteVOD(); consumirFonte();
     assert(!aguardandoFonte && fonteEscolhida == -1 && !trocaCurtaPendente());
     assert(!fioFonteVivo && !fontePendenteTipo && !fonteVODAutomatica);
@@ -444,7 +454,6 @@ static void antecipadaNoMarco(const char *caso) {
   prepararOrcamento(1);
   stream_definir_atual(0);
   antAberta = fonteEscolhida = 0;
-  antIdentidade = perfis_identidade_geracao();
   fa_publicar(fa_nova_rodada(), 0, stream_lista_geracao());
   fonteRespostaOrigem = origemPedidoFonte();
   aguardandoFonte = 2;
@@ -452,12 +461,12 @@ static void antecipadaNoMarco(const char *caso) {
   temRespostaVOD = fonteVODAutomatica = fonteVODTentativas = 1;
   antecipadaTocou = strcmp(caso, "antecipada-abrindo") != 0;
   mudouIdentidade = !strcmp(caso, "antecipada-perfil");
-  int manter = antecipadaTocou && !mudouIdentidade;
+  int manter = !mudouIdentidade; // tocando ou ainda abrindo
   vencerDuranteEntrega = conferindo = 1;
   consumirFonte();
   assert(!vencerDuranteEntrega && !aguardandoFonte && antAberta == -1);
   assert(conferindo == !manter); // a fonte mantida encerra a conferencia
-  assert(!entregas && !metadados && !folhaAberta && !fioFonteVivo);
+  assert(!entregas && metadados == 3 * manter && !folhaAberta && !fioFonteVivo);
   assert(paradas == !manter && erros == !manter);
   assert(fonteVODAutomatica == manter && fonteVODTentativas == manter);
   stream_definir_lista(NULL, 0);
@@ -496,8 +505,9 @@ static void parcial(const char *caso) {
   int sair = CASO("voltar") || CASO("novo-pedido"), novo = CASO("novo-pedido");
   int republicada = CASO("republicada"), primeira = CASO("primeira");
   int politica = CASO("politica"), fim = CASO("fim") || politica;
-  int vencido = token || perfil || noMarco;
-  int entregar = CASO("valida") || novo || republicada || primeira;
+  int vencido = perfil || noMarco;
+  mudouIdentidade = !token;
+  int entregar = token || CASO("valida") || novo || republicada || primeira;
 #undef CASO
   assert(vencido || sair || fim || entregar);
   loteParcial = buscaParcial = 1;
@@ -527,7 +537,7 @@ static void parcial(const char *caso) {
   vencerAoDecidir = noMarco;
   cancelarFonteSeSaiu(); processarFonteJob(); processarBusca(); consumirFonte();
   assert(!fioFonteVivo && !entregas && totalSondas() == 2);
-  assert(aguardandoFonte == !(token || perfil || sair) && erros == (token || perfil));
+  assert(aguardandoFonte == !(perfil || sair) && erros == perfil);
   if (novo) {
     // Outro Play, ja em outra sessao, sobre a mesma lista ainda incompleta.
     voltar = 0;
