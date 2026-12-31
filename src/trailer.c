@@ -1287,10 +1287,10 @@ void trailer_osd_desenhar(const char *titulo, float a) {
   const float yTitulo = yBarra - NV_PLAYER_OSD_TITLE_GAP - 56.0f;
   const float yTempo = yBotao + NV_PLAYER_OSD_BUTTON_SIZE * 0.5f;
 #else
-  const float margem = 96.0f, largura = NV_TELA_W;
-  const float yBarra = 1000.0f, yBotao = 896.0f, yTitulo = 48.0f;
-  gfx_veu_css((GfxRect){ 0, 0, NV_TELA_W, 260.0f }, 1, 1.38f, 1.0f, 0.52f * a);
-  gfx_veu_css((GfxRect){ 0, NV_TELA_H - 300.0f, NV_TELA_W, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a);
+  const float margem = 96.0f, largura = NV_TELA_W / gfx_escala(), alturaT = NV_TELA_H / gfx_escala();
+  const float yBarra = alturaT - 80.0f, yBotao = alturaT - 184.0f, yTitulo = 48.0f;
+  gfx_veu_css((GfxRect){ 0, 0, largura, 260.0f }, 1, 1.38f, 1.0f, 0.52f * a);
+  gfx_veu_css((GfxRect){ 0, alturaT - 300.0f, largura, 300.0f }, 0, 1.0f, 1.0f, 0.60f * a);
 #endif
   if (emPausa) {
     TxtLinha l1 = txt_linha(TXT_ILHA_NOME, "Trailer", 243, 242, 239, 255);
@@ -1324,7 +1324,7 @@ void trailer_osd_desenhar(const char *titulo, float a) {
 #ifdef NV_WEBOS
       const float y = yTempo - (float)l1.h * 0.5f;
 #else
-      const float y = 916.0f;
+      const float y = alturaT - 164.0f;
 #endif
       plrui_sombra_texto(xr - 8.0f - l1.w, y, l1.w + 8.0f + l2.w, l1.h, a);
       txt_desenhar_alpha(l2, xr, y, a);

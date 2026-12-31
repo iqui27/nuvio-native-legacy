@@ -13,6 +13,8 @@
 // REMOTE-FIRST: setas + OK + Voltar fazem tudo. Uma parada de foco por bloco
 // (Pessoas, Modo, PIN, Botoes). Numeros do controle digitam o PIN; sem eles,
 // setas navegam no teclado S-33 e OK confirma. P-23 mantém o seletor original.
+#define NV_ESCALA_TELA_ATIVA   // antes dos headers f07_*: eles tambem medem a tela
+#include "escala.h"
 #include "f07_fita.h"
 #include "f07_social.h"
 #include "travaui.h"
@@ -42,8 +44,6 @@
 #include "player.h"
 #include "juntos_mov.h"
 #include "juntos_regras.h"
-#define NV_ESCALA_TELA_ATIVA
-#include "escala.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

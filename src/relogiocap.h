@@ -37,7 +37,13 @@ static inline TxtEstilo rel_estilo(void) { return !layout_tv_ativo() ? TXT_PAPEL
 
 // A linha da hora numa superficie de topo `y`: 28 na capsula, 32 na folha, e o
 // meio do caminho enquanto uma vira a outra.
-static inline float rel_linha(float y) { return y + REL_H * 0.5f + fminf(fabsf(y - REL_TOPO), 4.0f); }
+static inline float rel_linha_de(float y, float topo) { return y + REL_H * 0.5f + fminf(fabsf(y - topo), 4.0f); }
+// Com a interface menor o repouso segue no mesmo pixel real, que na camada e
+// REL_TOPO / fator. Quem mede em 1080p e soma o deslocamento depois usa rel_linha_de.
+static inline float rel_linha(float y) {
+  float t = gfx_escala_txt();
+  return rel_linha_de(y, t < 1.0f && gfx_escala() != 1.0f ? REL_TOPO / t : REL_TOPO);
+}
 
 // A vaga de uma hora de largura w: 68, ou mais no formato de 12 h. As horas de 24 h
 // mais largas passam um pouco (00:00 mede 70 em 500 e 74 em 700): centradas, elas

@@ -134,6 +134,10 @@ GfxTransforma modal21_botao_mover(GfxRect r, const char *rotulo, float f, int li
 }
 void gfx_transforma_por(GfxTransforma t) { (void)t; }
 float gfx_opacidade_grupo = 1.0f;
+float gfx_escala(void) { return 1.0f; }
+void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a) {
+  (void)r; (void)tex; (void)texAsp; (void)raioPx; (void)soTopo; (void)a;
+}
 void gfx_transformar(float ox, float oy, float s, float dx, float dy) { (void)ox; (void)oy; (void)s; (void)dx; (void)dy; }
 void gfx_sem_transformar(void) {}
 GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {

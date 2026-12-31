@@ -92,6 +92,7 @@ static Uint32 pedidoAte;
 static JuntosConvite conv;
 static GfxRect corpoBase;
 static float origemX, origemY, folhaScroll, folhaVel;
+static void juntosOrigem(float dx, float dy);
 static float corpoAlfaAtual;
 
 #ifdef NV_SHOT_HOOKS
@@ -1378,12 +1379,12 @@ static void botaoCodigo(float x, float y, float w, int pos, const char *rotulo) 
 static void desenharCodigoTela(int comAlvos) {
   const float margem = MODAL21_FOLHA_MARGEM, bloco = NV_SP_BLOCKS;
   const float teclaW = 2 * NV_SP_COLUMNS, teclaH = 110.f; // tecla do código no Pencil
-  const float cabecalho = 184.f, legendaH = 19.f, linhaH = 29.f;
+  const float cabecalho = 184.f / gfx_escala_txt(), legendaH = 19.f, linhaH = 29.f;
   const float largura = MODAL21_FOLHA_LISTA_W - margem * 2;
   const char *ajuda = i18n("Peça o código a quem abriu a sala.");
   float ajudaH = linhaH * (txt_largura(NV_PE_FONTE(BODY), ajuda) > largura ? 2 : 1);
   int vidro = ajustes_vidro();
-  GfxRect painel = {2 * NV_SP_TV_SAFE, cabecalho, MODAL21_FOLHA_LISTA_W,
+  GfxRect painel = {2 * NV_SP_TV_SAFE / gfx_escala_txt(), cabecalho, MODAL21_FOLHA_LISTA_W,
                     2 * margem + legendaH + ajudaH + 3 * bloco + teclaH +
                     2 * NV_PESSOAS_CONTROLE_H + MODAL21_BOTAO_GAP};
   float x = painel.x + margem, y = painel.y + margem;
@@ -1495,6 +1496,14 @@ static void desenharCorpo(GfxRect c, float a, void *u) {
   gfx_sem_transformar();
 }
 
+// A prancha no meio da tela virtual, mais (dx, dy): o canto da hora, a pagina do
+// titulo e o pe tem ancora propria, e os literais seguem os de 1920x1080.
+static void juntosOrigem(float dx, float dy) {
+  origemX = f10.origemX = (NV_VTELA_W - 1920.0f) * 0.5f + dx;
+  origemY = f10.origemY = (NV_VTELA_H - 1080.0f) * 0.5f + dy;
+  gfx_transformar(960.0f, 540.0f, 1.0f, origemX, origemY);
+}
+
 // --- desenho principal unificado (Trilha A + Trilha B + D-01 T39) ------------------------------
 static void desenharJuntos(Uint32 agora) {
   uint64_t agoraMs;
@@ -1527,11 +1536,12 @@ static void desenharJuntos(Uint32 agora) {
   if (!salaVis && !playerVis && !pedidoVis && !f10.t39Ativo && !f10.surfT39.active && f10.camada != F10_CAM_RESUMO) return;
 
   esc = gfx_escala_entrar();
-  origemX = (NV_VTELA_W - 1920.0f) * 0.5f;
-  origemY = (NV_VTELA_H - 1080.0f) * 0.5f;
-  f10.origemX = origemX;
-  f10.origemY = origemY;
-  gfx_transformar(960.0f, 540.0f, 1.0f, origemX, origemY);
+  f10.margem = 1.0f / gfx_escala_txt() - 1.0f;
+  f10.sobraX = NV_VTELA_W * (1.0f - gfx_escala_txt()) * 0.5f;
+  f10.sobraY = NV_VTELA_H * (1.0f - gfx_escala_txt()) * 0.5f;
+  f10.cantoX = f10.sobraX - 48.0f * f10.margem;
+  f10.cantoY = REL_TOPO * f10.margem - f10.sobraY;
+  juntosOrigem(0.0f, 0.0f);
 
   if (f10.camada == F10_CAM_RESUMO) plDesenharResumo();
   if (playerVis) {
