@@ -39,5 +39,17 @@ int main(void) {
     assert(!strstr(l[0], "http") && !strstr(l[0], "API-Key") && !strstr(l[0], "Bearer"));
   }
   assert(!seekrStatusLinhas(99, &u, 1, l));
+  const char *sem = seekr_estado_rotulo(SEEKR_SEM_PREVIA);
+  novoSaltoPrevia();
+  assert(mostrarAvisoPrevia(SEEKR_REDE_INDISPONIVEL, sem));
+  novoSaltoPrevia();
+  assert(mostrarAvisoPrevia(SEEKR_SEM_PREVIA, sem));
+  assert(mostrarAvisoPrevia(SEEKR_SEM_PREVIA, sem)); // quadro seguinte
+  novoSaltoPrevia();
+  assert(!mostrarAvisoPrevia(SEEKR_SEM_PREVIA, sem));
+  assert(mostrarAvisoPrevia(SEEKR_SEM_PREVIA, "OpenSeek"));
+  assert(mostrarAvisoPrevia(SEEKR_LIMITE_LOCAL, sem));
+  avisoSemPrevia = PREVIA_PENDENTE;
+  assert(mostrarAvisoPrevia(SEEKR_SEM_PREVIA, sem));
   puts("player Seekr status: PASS causes, UTC usage, local retry/reset, clock/storage and safe labels");
 }
