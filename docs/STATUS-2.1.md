@@ -448,6 +448,10 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 
 - Branch `cursor/cache-seek-proxy-d67b`, código `22f048e00` sobre `origin/integracao/2.1` `b2373b73b`. Fatia host da #764: contrato de seek/fallback e proxy HTTP em `127.0.0.1`. O intervalo inteiro dentro do prefixo sai do cache; qualquer byte fora cai para a origem, sem esperar o produtor. `tests/dc_proxy.sh` falhou antes (faltavam `dc_seek.c` e `dc_proxy.c`) e passou depois, com ASan/UBSan: prefixo pausado em 256 KiB, Range `0-4095` veio do cache, `800000-804095` e o intervalo que cruza o prefixo vieram da origem, e depois do prefixo completo o Range alto passou a sair do cache. `tests/dc_prefixo.sh` e `d1_direct_cache_usb` passaram. Portable `PASS=36 WARN=0 SKIP=0 FAIL=0`. Player e Samsung ficaram de fora. Sem merge, sem deploy, sem validação física.
 
+## Estado verificado em 2026-12-31 01:40 UTC
+
+- Branch `cursor/usb-descoberta-volume-66da`, fatia da #1286 depois da prévia da #1652. Sem `NUVIO_USB_MEDIA`, o OK em Ajustes › Armazenamento › Pendrive descobre um volume montado, inclusive somente leitura, sem gravar arquivo de prova e sem varrer no boot. `NUVIO_USB_MEDIA` continua como override. O contentor (`usb`/`media_rw`/`storage`/`media`) nunca é o volume. Merge de `origin/integracao/2.1` preserva `usbmedia_casar`/`usbmedia_buscar` da #1693. Testes: `usbmedia` falhou antes (`usbmedia_volume_em` ausente) e `ajustes_lugares` falhou antes (OK sem a variável não abria a prévia); os dois passaram depois, junto com `lugares`. Busca na UI, reprodução, revisão visual e USB físico em TV seguem pendentes.
+
 ## Estado verificado em 2026-12-30 21:06 UTC
 
 - Branch `cursor/recomeco-progresso-d67b`, PR [#1656](https://github.com/iqui27/nuvio-native-legacy/pull/1656), correção `3110a935c` sobre `13dcd4b18`, depois merge de `origin/integracao/2.1` `237a3c02c` (só `docs/STATUS-2.1.md`). Dois P2 em `src/player.c`: seek recusado aos 40 s com 4800 s no arquivo de partes; reassistida com Start over e checkpoint/Trakt em 3% tendo 60% salvo. `tests/player_recomeco_progresso.sh` falhou antes (`pontoArquivo` 4800 s; rewatch isolado `nTrakt==1` com parcial 60% ainda guardado na saída) e passou depois, inclusive Start over confirmado e `player_do_inicio` legado. Portable local `PASS=36 WARN=0 SKIP=0 FAIL=0`. macOS: `FAIL=2` pré-existentes (`ajustes_tri_blades` e `player_visto_trailer` linha 588, iguais na base). Sobreposição com [#1654](https://github.com/iqui27/nuvio-native-legacy/pull/1654) no mesmo `src/player.c` — não mergear as duas sem conciliar. Sem merge, sem deploy, sem validação física.
@@ -484,7 +488,7 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 ### Vídeos USB #1286 — 2026-12-30
 
 - `devin/1798655000-usb-list`, código `fb985f738` sobre `0265724f4`. Experimento desligado de fábrica. Definir `NUVIO_USB_MEDIA` com a pasta absoluta do volume e pressionar OK em Ajustes › Esta TV › Armazenamento › Lugares › Pendrive. Prévia de até seis títulos, leitura em segundo plano com prazo cooperativo de 500 ms. Voltar restaura o cartão de espaço.
-- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. A descoberta automática do volume ficou na #1673. O casamento título↔arquivo ficou na branch `cursor/usb-casamento-titulo-312c`. Busca na UI e reprodução seguem na #1286.
+- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. A descoberta automática do volume ficou na #1673. O casamento título↔arquivo entrou pela #1693. Busca na UI e reprodução seguem na #1286.
 
 ### Cache direto USB (#764) — 30/12/2026
 

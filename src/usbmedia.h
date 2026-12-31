@@ -9,6 +9,7 @@
 // registrado em log e nenhum arquivo e aberto para ler conteudo — apenas
 // lstat/readdir. Links simbolicos nunca sao seguidos.
 
+#include <string.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -60,6 +61,18 @@ void usbmedia_index_iniciar(UsbMediaIndex *idx, UsbMediaItem *itens, size_t capa
 // ("video.mkv", "cd1.mkv") quando ela propria traz ano ou episodio — fallback
 // fraco demais viraria o nome da biblioteca ou do disco. Devolve 1 quando
 // sobrou um titulo utilizavel.
+// Basename de pasta-contentor de montagem (Android/Linux): nunca e volume,
+// mesmo sendo ponto de montagem — o volume e um filho dela.
+static inline int usbmedia_nome_contentor(const char *path) {
+  const char *b = 0;
+  const char *p;
+  if (!path) return 0;
+  for (p = path; *p; p++) if (*p == '/') b = p + 1;
+  if (!b) b = path;
+  return !strcmp(b, "usb") || !strcmp(b, "media_rw") ||
+         !strcmp(b, "storage") || !strcmp(b, "media");
+}
+
 int usbmedia_nome_parse(const char *arquivo, const char *pasta, UsbMediaNome *out);
 
 // 1 quando a extensao e de um container de video conhecido, sem inferir codec.
@@ -71,6 +84,14 @@ int usbmedia_video_ext(const char *nome);
 // resultado e ordenado por caminho para facilitar fixture e consumo incremental.
 // A chamada e sincrona: a integracao futura deve roda-la fora do fio da UI.
 int usbmedia_varrer(const char *raiz, UsbMediaIndex *idx, unsigned prazoMs);
+
+// Acha um volume USB montado, inclusive somente leitura. Nunca grava e nunca
+// segue link. `usbmedia_volume` usa as bases da plataforma, ou
+// `NUVIO_USB_BASES` (lista separada por ':') quando a variavel existe.
+// `usbmedia_volume_em` percorre so as bases dadas e nao exige ponto de
+// montagem — e o gancho dos testes. Devolve 1 e copia a raiz em `out`.
+int usbmedia_volume(char *out, size_t n);
+int usbmedia_volume_em(const char *const *bases, unsigned nbases, char *out, size_t n);
 
 // Casa um titulo de catalogo com o indice ja varrido. A chave do pedido e a
 // do item precisam ser iguais depois da mesma normalizacao do indexador.
