@@ -814,6 +814,45 @@ static int contemPalavra(const char *txt, const char *termo) {
   return 0;
 }
 
+// «sem terror», «sem cenas de terror»: a negação pode vir algumas palavras antes.
+// «no» fica de fora porque em português é «em o».
+static int generoPedido(const char *txt, const char *termo) {
+  static const char *const MIOLO[] = { "ser", "uma", "cena", "cenas", "scene", "scenes", "the" };
+  static const char *const NEGA[] = { "sem", "nada", "nem", "exceto", "without", "not", "except" };
+  size_t n = strlen(termo);
+  const char *p = txt;
+  while ((p = strstr(p, termo)) != NULL) {
+    if ((p == txt || p[-1] == ' ') && (p[n] == '\0' || p[n] == ' ')) {
+      const char *fim = p;
+      int negado = 0;
+      while (fim > txt) {
+        const char *ini = --fim;
+        char w[16];
+        size_t i, len;
+        while (ini > txt && ini[-1] != ' ') ini--;
+        len = (size_t)(fim - ini);
+        fim = ini;
+        if (len >= sizeof w) break;
+        memcpy(w, ini, len);
+        w[len] = '\0';
+        for (i = 0; i < sizeof NEGA / sizeof NEGA[0]; i++)
+          if (!strcmp(w, NEGA[i])) negado = 1;
+        // «não quero»: «quero» sozinho é pedido.
+        if (!strcmp(w, "quero"))
+          negado = ini - txt >= 4 && !strncmp(ini - 4, "nao ", 4) &&
+                   (ini - txt == 4 || ini[-5] == ' ');
+        if (negado) break;
+        for (i = 0; i < sizeof MIOLO / sizeof MIOLO[0]; i++)
+          if (!strcmp(w, MIOLO[i])) break;
+        if (len > 2 && i == sizeof MIOLO / sizeof MIOLO[0]) break;
+      }
+      if (!negado) return 1;
+    }
+    p++;
+  }
+  return 0;
+}
+
 static int extrairMinutosFrase(const char *dob) {
   const char *p = dob;
   if (contemPalavra(dob, "meia hora") || contemPalavra(dob, "half hour"))
@@ -904,7 +943,7 @@ void farolbusca_intencao_local(const char *frase, FarolBuscaLocal *out) {
   dobrarFrase(frase, dob, sizeof dob);
 
   for (i = 0; i < sizeof GENEROS / sizeof GENEROS[0]; i++) {
-    if (contemPalavra(dob, GENEROS[i].termo)) {
+    if (generoPedido(dob, GENEROS[i].termo)) {
       snprintf(out->genero, sizeof out->genero, "%s", GENEROS[i].canonico);
       break;
     }

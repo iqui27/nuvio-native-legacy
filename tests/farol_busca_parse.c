@@ -208,6 +208,35 @@ static void t4_intencao_local_e_frases(void) {
   assert(loc.intencao == FA_SURPRESA);
   assert(loc.genero[0] == '\0');
 
+  // Gênero negado não vira filtro; os demais seguem a ordem da tabela.
+  {
+    static const struct { const char *frase; const char *genero; } CASOS[] = {
+      { "uma comédia sem terror", "Comédia" },
+      { "comedy without horror", "Comédia" },
+      { "comédia sem ser de terror", "Comédia" },
+      { "comédia sem cenas de terror", "Comédia" },
+      { "nada de terror, quero rir", "Comédia" },
+      { "não quero terror, quero um drama", "Drama" },
+      { "a comedy, not horror", "Comédia" },
+      { "sem terror nem drama", "" },
+      { "sem ficção científica", "" },
+      { "quero terror", "Terror" },
+      { "sem sustos, um drama", "Drama" },
+      { "uma história de terror", "Terror" },
+      { "para ver em família, uma comédia", "Comédia" },
+      { "no fim de semana, terror", "Terror" }
+    };
+    size_t i;
+    for (i = 0; i < sizeof CASOS / sizeof CASOS[0]; i++) {
+      farolbusca_intencao_local(CASOS[i].frase, &loc);
+      if (strcmp(loc.genero, CASOS[i].genero)) {
+        printf("frase \"%s\": genero \"%s\", esperado \"%s\"\n",
+               CASOS[i].frase, loc.genero, CASOS[i].genero);
+        assert(0);
+      }
+    }
+  }
+
   // Frases de estado da §3.3 (sempre FT_* de faroltexto.h).
   assert(!strcmp(farolbusca_frase_estado(FB_MOTIVO_BUSCANDO), FT_BUSCA_FRASE_PROCURANDO));
   assert(!strcmp(farolbusca_frase_estado(FB_MOTIVO_LIMITE), FT_BUSCA_FRASE_LIMITE));

@@ -64,6 +64,9 @@ static void marcarVisto(const char *id, long tmdb) {
   V_n++;
 }
 
+// Interface em inglês só para o gênero que o teste usa.
+const char *i18n(const char *s) { return !strcmp(s, "Comédia") ? "Comedy" : s; }
+
 int cat_n(void) { return C_n; }
 
 unsigned cat_revisao(void) { return C_rev; }
@@ -432,6 +435,12 @@ static void t7_genero_e_rotulos(void) {
   (void)addItem("tt0000804", "movie", "obra_804", "Pel·lícula · Suspense", "2025 · 90 min", 80);
   assert(farolacha_listar_genero(FA_CURTO, 100, "lícula", out, 3, 12u, &rev) == 0);
   assert(farolacha_listar_genero(FA_CURTO, 100, "Suspense", out, 3, 12u, &rev) == 3);
+
+  // Catálogo no idioma da interface, pedido no nome em português.
+  zeraCena();
+  iA = addItem("tt0000805", "movie", "obra_805", "Movie · Comedy", "2025 · 90 min", 80);
+  assert(farolacha_listar_genero(FA_CURTO, 100, "Comédia", out, 3, 12u, &rev) == 1);
+  assert(out[0].indice == iA);
 
   assert(!strcmp(farolacha_rotulo(FA_CURTO),    FT_INTENCAO_CURTO));
   assert(!strcmp(farolacha_rotulo(FA_NAO_VI),   FT_INTENCAO_NAO_VI));
