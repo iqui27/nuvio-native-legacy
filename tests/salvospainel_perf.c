@@ -328,6 +328,20 @@ int main(int argc, char **argv) {
     b = SDL_GetPerformanceCounter();
     printf("reconstruir (abrir): %.3f ms cada\n", ms(a, b) / rep); }
 
+  // VIDRO (decisao do dono: a folha so existe no Solido): zero preparos e
+  // zero uso, mesmo com o painel parado tempo de sobra.
+  ajustes_definir_vidro(1);
+  { int folhas0 = spainel_n_folhas(), naFolha = 0;
+    for (i = 0; i < 150; i++) quadro(w, NULL);
+    spainel_fechar();
+    for (i = 0; i < 18; i++) quadro(w, NULL);
+    spainel_abrir();
+    for (i = 0; i < 18; i++) { quadro(w, NULL); naFolha += spainel_na_folha() != 0; }
+    spainel_fechar();
+    printf("vidro: preparos=%d uso=%d (esperado 0 e 0)\n", spainel_n_folhas() - folhas0, naFolha);
+    if (spainel_n_folhas() != folhas0 || naFolha) { printf("FALHA: a folha existe com Vidro ligado\n"); return 1; }
+  }
+
   SDL_GL_DeleteContext(gl);
   SDL_DestroyWindow(w);
   SDL_Quit();

@@ -208,7 +208,7 @@ int main(void) {
   static const int ABAS_ID[] = { 0, 4, 1, 5, 3, 2 };   // SP_ABA_* de salvospainel.c
   const char *dir = getenv("NUVIO_DADOS");
   SDL_GLContext gl;
-  int v, k, n;
+  int v, k, n, copV2 = -1;
   if (!dir || !dir[0]) { printf("NUVIO_DADOS ausente; recusando\n"); return 2; }
   dados_iniciar(dir);
   if (strcmp(dados_dir(), dir)) { printf("dados_dir() != NUVIO_DADOS; recusando\n"); return 2; }
@@ -245,15 +245,28 @@ int main(void) {
   for (v = 2; v >= 0; v--) {   // 2 = Vidro sem desfoque, o dos aparelhos fracos
     ajustes_definir_vidro(v != 0);
     gfx_definir_efeitos_leves(v == 2);
-    if (v != 2) {   // a 2a abertura ja tem a arte da 1a
+    if (v == 0) {   // Solido: a folha existe e serve — exigida. A 2a abertura ja tem a arte da 1a.
       spainel_abrir(); rodarMs(2500);
-      if (!esperarFolha()) { printf("FALHA %s: a folha estavel nao ficou pronta\n", v ? "vidro" : "solido"); falhas++; }
+      if (!esperarFolha()) { printf("FALHA solido: a folha estavel nao ficou pronta\n"); falhas++; }
       spainel_fechar(); rodarMs(800);
-      comparar_folha(v ? "vidro" : "solido", 0);
+      comparar_folha("solido", 0);
       rodarMs(1500); spainel_fechar(); rodarMs(800);
-      comparar_folha(v ? "vidro-ilha" : "solido-ilha", 1);
-    } else spainel_abrir();
+      comparar_folha("solido-ilha", 1);
+    } else if (v == 1) {   // Vidro (decisao do dono: folha so no Solido): zero preparos e zero uso.
+      int cop0 = spainel_n_folhas(), uso = 0, qq;
+      spainel_abrir(); rodarMs(2500);
+      spainel_fechar(); rodarMs(800);
+      spainel_abrir();
+      for (qq = 0; qq < 30; qq++) { quadro(); if (spainel_na_folha()) uso = 1; }
+      if (spainel_n_folhas() != cop0) { printf("FALHA vidro: a folha foi preparada com Vidro ligado\n"); falhas++; }
+      if (uso) { printf("FALHA vidro: a folha serviu com Vidro ligado\n"); falhas++; }
+      rodarMs(1500); spainel_fechar(); rodarMs(800);
+      spainel_abrir_de(1717, 36, 155, 56);
+      for (qq = 0; qq < 30; qq++) { quadro(); if (spainel_na_folha()) uso = 1; }
+      if (uso) { printf("FALHA vidro-ilha: a folha serviu com Vidro ligado\n"); falhas++; }
+    } else { copV2 = spainel_n_folhas(); spainel_abrir(); }
     rodarMs(5500);      // entrada + as tres repinturas da Home
+    if (v == 2 && spainel_n_folhas() != copV2) { printf("FALHA vidroleve: a folha foi preparada com Vidro ligado\n"); falhas++; }
     for (k = 0; k < (int)(sizeof ABAS_ID / sizeof *ABAS_ID); k++) {
       char rot[64];
       spainel_ir_aba(ABAS_ID[k]);

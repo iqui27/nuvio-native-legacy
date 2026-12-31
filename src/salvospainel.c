@@ -10183,11 +10183,14 @@ static int folhaPreparavel(void) {
   // Escala de interface (TPK 115% etc.): gfx_folha_copiar recusa a copia com
   // a camada ampliada ativa, e sem este gate o painel repintava inteiro a cada
   // 1 s para sempre sem a folha nunca existir.
+  // DECISAO DO DONO: a folha so existe no Solido. Na C9 o preparo no Vidro
+  // engasga 65-75 ms por pausa (com a espera de 250 ms) por ~3 fps de ganho —
+  // nao paga. Para religar no Vidro basta tirar o !vid desta linha.
   int parado = !folhaDesligada && !folhaPintando && aberto && !morfSense && !painelAmigos() && !pop &&
                entrada >= 0.999f && entradaP == 1.0f && entradaV == 0.0f &&
                !tecladoPara && !corpoAntTem && trocaT >= 1.0f && trocaX == 0.0f &&
                fundoParado && spQuieto() && (!vid || gfx_modal_blur_possivel()) &&
-               gfx_escala() == 1.0f;
+               gfx_escala() == 1.0f && !vid;
   int mesma = tecla0 == spTeclaGer && ctx0 == gfx_ctx_geracao() && rev0 == spFundoRev &&
               aba0 == aba && vid0 == (ajustes_vidro() != 0) && foco0 == foco &&
               fabsf(h0 - spAltura()) < 0.01f && fabsf(scroll0 - scrollY) < 0.01f;
