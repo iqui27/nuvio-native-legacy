@@ -2992,6 +2992,11 @@ static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
     serie = !strcmp(c->tipo, "series");
     return (serie ? epT : 0) == recomeco.t && (serie ? epE : 0) == recomeco.e;
   }
+  // O ponto do arquivo e o ultimo recurso de quando NAO houve ponto do
+  // titulo. Houve (recomeco.imdb ficou preenchido ao armar) e ele se desfez
+  // na passagem, nada mais protege: assistir alem do titulo e sair abaixo do
+  // ponto do arquivo grava a posicao real, como a base fazia.
+  if (recomeco.imdb[0]) return 0;
   salvo = recomecoPontoArquivo();
   if (!(salvo > 1.0)) return 0;
   if (!temPos) return 1;

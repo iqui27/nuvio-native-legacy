@@ -253,6 +253,23 @@ int main(void) {
   assert(fabs(pontoArquivo("tt90004813") - 100) < 2.0);
   partes_arquivo_limpar();
 
+  // Passou do ponto do TITULO mas nao do ponto do arquivo: o guarda do
+  // arquivo e so o ultimo recurso de quando nao houve ponto do titulo.
+  // Start over com o titulo em 40% e o arquivo em 4800 s: assistir a 3600 s
+  // (50%) e sair grava a posicao real — manter os 4800 s era o P3.
+  filmeComPonto("tt90004814", 2880, 7200, 40);
+  guardarArquivo("tt90004814", 4800);
+  player_abrir(0, fonte); quadro(); quadro();
+  recomecarConfirmado();
+  tocar(3600, 1);
+  player_shot_checkpoint();
+  player_encerrar();
+  fprintf(stderr, "alem-titulo: arquivo=%.0f local=%.0f\n",
+          pontoArquivo("tt90004814"), pontoLocal("tt90004814"));
+  assert(fabs(pontoArquivo("tt90004814") - 3600) < 2.0);
+  assert(fabs(pontoLocal("tt90004814") - 3600) < 2.0);
+  partes_arquivo_limpar();
+
   SDL_Quit();
   puts("PASS: seek recusado e rewatch preservam o ponto salvo; Start over legitimo continua");
   return 0;
