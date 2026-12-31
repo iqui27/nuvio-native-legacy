@@ -26,7 +26,7 @@ static void escrever_ajustes(const char *dir, const char *texto) {
 static void confere_em(int linha, int modo, float degrau, float ui, const char *rotulo) {
   if (tamanhoUiModo() != modo || tamanhoUiVersao != TAMANHO_UI_VERSAO) fprintf(stderr, "linha %d: modo %d, esperado %d (versao %d)\n", linha, tamanhoUiModo(), modo, tamanhoUiVersao);
   assert(tamanhoUiModo() == modo && tamanhoUiVersao == TAMANHO_UI_VERSAO);
-  assert(nearf(ajustes_degrau_texto(), degrau) && nearf(txt_degrau(), degrau));
+  assert(nearf(ajustes_degrau_texto(), degrau) && nearf(txt_degrau(), fmaxf(degrau, 1.0f)));   // abaixo de 100% quem muda a letra e a camada da tela
   assert(nearf(ajustes_tamanho_ui(), ui) && nearf(gfx_escala_ui_base(), ui));
   assert(nearf(gfx_escala_txt(), modo == TAMANHO_UI_90 ? 0.9f : 1.0f));   // a tela inteira nunca e ampliada
   assert(!strcmp(textoValor(AJ_TAMANHO_UI), i18n(rotulo)));
@@ -79,6 +79,10 @@ int main(int argc, char **argv) {
   confere(TAMANHO_UI_90, 0.9f, 1.0f, "90%");
   { float a = gfx_escala_txt_entrar(); assert(nearf(gfx_poster_k(), 1.0f)); gfx_escala_sair(a); }
   ajustes_dir(dir);
+  confere(TAMANHO_UI_90, 0.9f, 1.0f, "90%");
+  assert(definirValorDireto(AJ_TAMANHO_UI, 7));   // de 115% direto para 90%: a letra larga o degrau
+  confere(7, 1.15f, UI115, "115%");
+  assert(definirValorDireto(AJ_TAMANHO_UI, TAMANHO_UI_90));
   confere(TAMANHO_UI_90, 0.9f, 1.0f, "90%");
   assert(definirValorDireto(AJ_TAMANHO_UI, 0));
   confere(0, 1.0f, 1.0f, "100%");
