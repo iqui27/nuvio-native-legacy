@@ -86,11 +86,11 @@ static int cancelado(void *u) {
   ProximoJob *j = u;
   return atomic_load_explicit(&j->cancelado, memory_order_acquire) ||
          j->geracao != atomic_load_explicit(&geracao, memory_order_acquire) ||
-         !nv_perfil_sessao_atual(j->sessaoPerfil);
+         !nv_perfil_fonte_atual(j->sessaoPerfil);
 }
 static int mesmoEscopo(const FontecacheEscopo *a, const FontecacheEscopo *b) {
   return a->perfil == b->perfil && a->addons == b->addons && a->geracao == b->geracao &&
-         a->sessao == b->sessao && !strcmp(a->conta, b->conta);
+         nv_perfil_fonte_mesma(a->sessao, b->sessao) && !strcmp(a->conta, b->conta);
 }
 static int contextoAtual(const ProximoJob *j) {
   FontecacheEscopo atual;

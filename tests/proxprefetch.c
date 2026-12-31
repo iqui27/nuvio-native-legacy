@@ -1,3 +1,4 @@
+#define NV_TEST_FONTE_PROPRIA
 // Posplay + cache + addons reais; transporte controlado, sem rede/video/debrid.
 #define main teste_vod_existente
 #define rede_baixar transporte_fixture
@@ -80,6 +81,10 @@ int proximopreparo_agendar(int c, int t, int e, const char *atual, const char *a
 }
 void proximopreparo_passo(const char *atual) { (void)atual; }
 static int cancelamentos556;
+static uint64_t baseTeste;
+int perfis_fonte_atual(uint64_t g) { return g >= baseTeste && g <= sessaoCache; }
+int perfis_fonte_travar(uint64_t g) { return perfis_fonte_atual(g); }
+uint64_t perfis_fonte_base(void) { return baseTeste; }
 void proximopreparo_cancelar(void) { cancelamentos556++; }
 int proximopreparo_renovar(const char *atual, const char *alvo) {
   (void)atual; (void)alvo;
@@ -334,6 +339,15 @@ int main(void) {
     if (modo == 4) addons_alternar(0);
   }
   puts("PASS: fechamento, Voltar, Baixo, episodio, addons, perfil e ajuste cancelam resposta tardia");
+  // O token renova com o proximo ja preparado: nada e pedido nem perdido.
+  iniciar(); quadro(1140, 1); esperarFim(); assert(cacheProximo() == 2);
+  antes = pedidos;
+  { int c = cancelamentos556;
+    sessaoCache++; quadro(1141, 1);
+    assert(cancelamentos556 == c && cacheProximo() == 2 && pedidos == antes);
+    baseTeste = ++sessaoCache; quadro(1142, 1);   // outro dono
+    assert(cancelamentos556 == c + 1 && !cacheProximo()); }
+  puts("PASS: token renovado conserva o proximo preparado; outro dono descarta");
 
   iniciar(); quadro(1140, 1); esperarFim(); assert(cacheProximo() == 2);
   quadro(1150, 1); dispensar(SDLK_BACKSPACE); assert(cacheProximo() == 0);

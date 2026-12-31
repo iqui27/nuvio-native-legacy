@@ -1,10 +1,11 @@
 // Exercita o estado real do Continuar antes e depois da chegada dos episódios.
 #define SDL_MAIN_HANDLED
+#define NV_TEST_FONTE_PROPRIA
 #include "../src/app.c"
 #include <assert.h>
 static CatItem ficha = { .imdb = "tt1234567", .tipo = "series" };
 static unsigned cicloTeste = 17;
-static uint64_t geracaoTeste = 10;
+static uint64_t geracaoTeste = 10, baseTeste = 10;
 static int perfilTeste = 1, slotTeste = 4, pediuTeste;
 
 int detail_aberto(void) { return cicloTeste != 0; }
@@ -14,6 +15,9 @@ const CatItem *cat_item(int i) { return i == slotTeste && i >= 0 ? &ficha : NULL
 int perfis_ativo(void) { return perfilTeste; }
 uint64_t perfis_sessao_geracao(void) { return geracaoTeste; }
 int perfis_sessao_atual(uint64_t g) { return geracaoTeste == g; }
+int perfis_fonte_atual(uint64_t g) { return g >= baseTeste && g <= perfis_sessao_geracao(); }
+int perfis_fonte_travar(uint64_t g) { return perfis_fonte_atual(g); }
+uint64_t perfis_fonte_base(void) { return baseTeste; }
 void detail_pedir_reproduzir(void) { pediuTeste++; }
 
 static void aguardar(int modo) {
@@ -49,7 +53,11 @@ int main(void) {
 
   aguardar(2); cicloTeste++; descartar();
   aguardar(2); perfilTeste++; descartar();
-  aguardar(2); geracaoTeste++; descartar();
+  aguardar(2); baseTeste = ++geracaoTeste; descartar();   // outro dono
+  // O token renovou na mesma conta: o OK dado no cartao continua valendo.
+  aguardar(0); geracaoTeste++;
+  assert(cwPedidoValido() && cwConsumir(1, &retomar, &quando) && retomar == 1 && quando == 100);
+  retomar = 0; quando = 550;
   aguardar(2); strcpy(ficha.imdb, "tt7654321"); descartar();
   aguardar(2); strcpy(ficha.tipo, "movie"); descartar();
   strcpy(ficha.tipo, "series");

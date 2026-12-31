@@ -1493,7 +1493,32 @@ static void restaurarNaOrigem(void) {
   OK("TorBox restaura com a chave original mesmo depois da troca local");
 }
 
+// O token da conta renova: chaves, contexto e geracao continuam, e o pacote de
+// chaves pedido antes da renovacao ainda pode chegar. Outra conta recomeca.
+static void renovarMantemConta(void) {
+  DebridConta c = {0};
+  char k[200];
+  uint64_t sessao;
+  debrid_abrir_sessao(500);
+  debrid_definir_chave("torbox", K_TB);
+  unsigned conta = debrid_tb_geracao();
+  assert(debrid_tb_chave_sessao(k, sizeof k, &sessao));
+  assert(!debrid_aplicar_chaves_conta(&c, 501));
+  debrid_renovar_sessao(501); debrid_renovar_sessao(500);
+  assert(debrid_tb_geracao() == conta && debrid_tb_sessao_atual(sessao) && debrid_ativo());
+  for (int q = 0; q < DEBRID_N; q++) if (!strcmp(debrid_servico_id(q), "torbox"))
+    snprintf(c.chave[q], sizeof c.chave[q], "%s", K_TB);
+  assert(debrid_aplicar_chaves_conta(&c, 500) && debrid_aplicar_chaves_conta(&c, 501));
+  assert(debrid_tb_geracao() == conta && !debrid_aplicar_chaves_conta(&c, 502));
+  debrid_abrir_sessao(502);
+  assert(debrid_tb_geracao() != conta && !debrid_tb_sessao_atual(sessao));
+  assert(!debrid_aplicar_chaves_conta(&c, 501));
+  debrid_esquecer();
+  OK("token refresh keeps debrid keys; another account starts over");
+}
+
 int main(void) {
+  renovarMantemConta();
   unsigned scope = debrid_tb_geracao();
   debrid_abrir_sessao(100);
   assert(debrid_tb_geracao() != scope);

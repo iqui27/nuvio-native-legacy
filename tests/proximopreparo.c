@@ -1,3 +1,4 @@
+#define NV_TEST_FONTE_PROPRIA
 // O controlador e seus workers reais. Sem JNI, sockets, conta ou decoder.
 #define NV_PREPARO_REDE_TESTE 1
 #include "../src/proximopreparo.c"
@@ -6,7 +7,7 @@
 struct StreamPreparo { Stream *lista; FonteFalhaSessao *politica; uint64_t rede; };
 struct FonteFalhaSessao { int gastos; };
 struct AddonsConsulta { int valido; };
-static FontecacheEscopo escopo = { .perfil = 1 };
+static FontecacheEscopo escopo = { .perfil = 1, .sessao = 5 };
 static Uint32 agora = 9000;
 static int rede = 1, rebuffer, reconexao, lenta, velocidade = 100, nativo;
 static uint64_t epocaRede = 1;
@@ -45,8 +46,12 @@ double video_duracao(void) { return 1000; }
 double video_pos_amostra(Uint64 *t) { (void)t; return pos; }
 void video_estatisticas(VideoStats *s) { video_stats_vazio(s); s->bufferSeg = buffer; }
 int video_rede_lenta(void) { return lenta; }
-uint64_t perfis_sessao_geracao(void) { return 5; }
-int perfis_sessao_atual(uint64_t g) { return g == 5; }
+static uint64_t sessao = 5, base = 5;
+uint64_t perfis_sessao_geracao(void) { return sessao; }
+int perfis_sessao_atual(uint64_t g) { return g == sessao; }
+int perfis_fonte_atual(uint64_t g) { return g >= base && g <= sessao; }
+int perfis_fonte_travar(uint64_t g) { return perfis_fonte_atual(g); }
+uint64_t perfis_fonte_base(void) { return base; }
 uint64_t redemarca_atual(void) { return epocaRede; }
 uint64_t stream_preparo_config_atual(void) { return rede ? stream_preparo_rede() : 0; }
 void addons_capturar_escopo(FontecacheEscopo *e) { *e = escopo; }
@@ -237,6 +242,13 @@ int main(void) {
   iniciar(); solicitarPendente(&r);
   g = proximopreparo_geracao(); rede = 0; escopo.perfil++; proximopreparo_passo(atual);
   assert(!proximo && proximopreparo_geracao() != g);
+  // Token renovado: o Next pedido e o preparo seguem. Outro dono revoga.
+  rede = 1; iniciar(); solicitarPendente(&r);
+  g = proximopreparo_geracao(); escopo.sessao = ++sessao; proximopreparo_passo(atual);
+  assert(proximo && proximopreparo_geracao() == g);
+  escopo.sessao = base = ++sessao; proximopreparo_passo(atual);
+  assert(!proximo && proximopreparo_geracao() != g);
+  puts("PASS token renovado conserva o Next; outro dono revoga");
   proximopreparo_encerrar();
   puts("PASS mudanca de rede preserva intencao, mudanca de perfil revoga");
 }

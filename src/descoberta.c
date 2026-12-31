@@ -253,11 +253,17 @@ const char *desc_poster_idioma(void) {
 }
 
 void desc_tmdb_definir(const char *chave) {
-  if (!chave || !*chave) return;
+  if (!chave) return;
+  // A conta ficou sem chave propria: vale de novo a do pacote.
+  if (!*chave) { snprintf(tmdbChave, sizeof tmdbChave, "%s", tmdbChavePacote); return; }
   // Toda chamada aqui e da API v3 (?api_key=). A conta pode trazer um token v4
   // (JWT "eyJ...", ~200 caracteres): posto em api_key da 401 em tudo — MEDIDO
   // na TV — e nem cabe no campo. Fica a chave do pacote.
-  if (strlen(chave) != 32 || !strncmp(chave, "eyJ", 3)) { printf("[desc] tmdb: chave da conta nao e v3, ignorada\n"); return; }
+  if (strlen(chave) != 32 || !strncmp(chave, "eyJ", 3)) {
+    snprintf(tmdbChave, sizeof tmdbChave, "%s", tmdbChavePacote);
+    printf("[desc] tmdb: chave da conta nao e v3, ignorada\n");
+    return;
+  }
   snprintf(tmdbChave, sizeof tmdbChave, "%s", chave);
   printf("[desc] tmdb: chave da conta\n");
   fflush(stdout);
@@ -13265,7 +13271,12 @@ const char *desc_tmdb_idioma(void) { return ajustes_tmdb_idioma(); }
 // The epoch was advanced before this hook. No network mutex or job join here.
 void desc_abrir_sessao(void) {
   NvPerfilSessao sessao = nv_perfil_sessao_ler();
-  snprintf(tmdbChave, sizeof tmdbChave, "%s", tmdbChavePacote);
+  // A chave da conta vale ate a troca de dono. Voltar a do pacote so porque o
+  // token renovou deixava as consultas de plugin em curso com a chave errada.
+  static NvPerfilSessao tmdbSessao;
+  if (!tmdbSessao || !nv_perfil_fonte_mesma(tmdbSessao, sessao))
+    snprintf(tmdbChave, sizeof tmdbChave, "%s", tmdbChavePacote);
+  tmdbSessao = sessao;
   // The drawing thread uses the live session; only detached jobs keep a token.
   pthread_once(&descSessaoUma, descSessaoCriar);
   free(pthread_getspecific(descSessaoChave));
