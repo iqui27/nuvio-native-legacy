@@ -1,5 +1,6 @@
 # Status do lançamento Nuvio 2.1
 > **RTL Home · 2026-12-30** — Fatia seguinte da #260 após a #1651: com `NUVIO_HOME_RTL=1`, todas as fileiras `FILEIRA_POSTER` da Home clássica de TV espelham geometria, D-pad e menu. `NUVIO_TEST_HOME_RTL=1` em `tests/home_scroll_shot.c` falhou antes (`row1Next` ainda LTR) e passou depois. Pendentes: `FILEIRA_NORMAL` padrão, outras formas, Dinâmica, M6, chave em Ajustes, revisão visual e TV física.
+> **Canto/B3 · 2026-12-28** — Correção sobre #1485 em `devin/1798498394-canto-b3`, commit `511fd5a01` (base `fa3b31347`). Host Linux GLES2 1920×1080, FROM a 40% com trilhos de 760 e 420 px, sem sobreposição nas capturas corrigidas de 350, 400 e 550 ms. Passou `tests/abrecine.sh`. O harness `tests/player_loading.sh` falha ao compilar também na base. Pendentes revisão visual e FPS em TV real.
 
 Atualizado em **2026-12-30 13:20 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
