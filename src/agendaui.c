@@ -784,6 +784,10 @@ static void remontar(void) {
     if (idC[0] && !achou && !strcmp(id, idC)) { ctxItem = i; achou = 1; }
   }
   if (ctxAberto && !achou) ctxAberto = 0;
+  // A edicao local agora sobe agenda_versao() (o lembrete alternado aqui e o
+  // caso principal). Sem atualizar versaoVista na mesma remontagem, o quadro
+  // seguinte caia no vigia de agendaui_atualizar e montava TUDO de novo.
+  versaoVista = agenda_versao();
 }
 
 static void alternarLembrete(void) {

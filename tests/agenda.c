@@ -369,6 +369,14 @@ int main(void) {
 
   // --- LEMBRETE: liga, e sobrevive a um reinicio ---------------------------
   CONFERE(agenda_pode_lembrar("tt10255564"), "data futura permite lembrete");
+  { int v0 = agenda_versao(), v1;
+    agenda_alternar_lembrete("tt10255564");
+    v1 = agenda_versao();
+    CONFERE(v1 > v0, "ligar o lembrete sobe agenda_versao (%d -> %d)", v0, v1);
+    v0 = v1;
+    agenda_alternar_lembrete("tt10255564");
+    v1 = agenda_versao();
+    CONFERE(v1 > v0, "desligar o lembrete sobe agenda_versao (%d -> %d)", v0, v1); }
   CONFERE(agenda_alternar_lembrete("tt10255564") == 1, "ligou o lembrete");
   CONFERE(agenda_lembrete("tt10255564") == 1, "lembrete ligado em memoria");
   reiniciar();
