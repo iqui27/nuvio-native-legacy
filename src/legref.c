@@ -1182,7 +1182,7 @@ static LegendaDocumento *coletar(Job *j, LegRefStatus *st) {
   long tam = 0, nTr = 0, oTr = 0, nCu = 0, oCu = 0;
   unsigned char *cab = NULL, *tracks = NULL, *cues = NULL, *bufTr;
   long long segData = -1, posTracks = -1, posCues = -1, posInfo = -1;
-  double escala = 1e-6;   // TimestampScale padrao (1 ms) em segundos
+  double escala = 1e-3;   // TimestampScale padrao (1 ms) em segundos
   Faixa fx[LR_FAIXAS]; int nF = 0, escolhida = -1, i, semRel = 0, nP, cand[LR_FAIXAS], nCand = 0;
   LegRefPonto *pts = NULL; Evento *ev = NULL; int nEv = 0;
   LegendaDocumento *doc = NULL; int ass;
