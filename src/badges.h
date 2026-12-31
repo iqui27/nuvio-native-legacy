@@ -97,8 +97,8 @@ typedef enum {
   BADGE_NEUTRO = 0, BADGE_APAGADO, BADGE_REALCE, BADGE_REALCE_CHEIO,
   BADGE_SOBRE_REALCE
 } BadgeEstilo;
-#define BADGE_H      28.0f
-#define BADGE_PADX   12.0f
+#define BADGE_H      30.0f
+#define BADGE_PADX   14.0f
 #define BADGE_GAP    10.0f    // entre selos lado a lado
 #define BADGE_IMDB_W 50.0f    // a marca amarela; a nota vem depois
 #define BADGE_IMDB_R 5.0f

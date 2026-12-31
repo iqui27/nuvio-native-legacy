@@ -2631,13 +2631,15 @@ static void cbListaSaga(float a0) {
       r.x = anim_mistura(ini.x, fim.x, cbLsVoo); r.y = anim_mistura(ini.y, fim.y, cbLsVoo);
       r.w = anim_mistura(ini.w, fim.w, cbLsVoo); r.h = anim_mistura(ini.h, fim.h, cbLsVoo);
       gfx_sem_recorte();
-      cbLsCartaz(r, po, i == atual, anim_mistura((float)NV_R_CONTAINER, (float)NV_R_CARD, cbLsVoo), a);
-      gfx_recorte(0, 175.0f, NV_TELA_W, CB_Y(955.0f) - 175.0f);
+      float rp = ajustes_raio_poster_px();
+      cbLsCartaz(r, po, i == atual, anim_mistura((float)NV_R_CONTAINER, rp, cbLsVoo), a);
+      gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
     } else {
       float f = foco_vivo(cbLsCampoUrl, i, i == colListaFoco), ac = a * (cbLequeRect(i, &ini) ? 1.0f : e);
-      BtAntes ant = bt_ergue(r, (float)NV_R_CARD, f, MOVF_CARTAZ, ac);
-      cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, ac);
-      bt_fio(r, (float)NV_R_CARD, f, ac);
+      float rp = ajustes_raio_poster_px();
+      BtAntes ant = bt_ergue(r, rp, f, MOVF_CARTAZ, ac);
+      cbLsCartaz(r, po, i == atual, rp, ac);
+      bt_fio(r, rp, f, ac);
       bt_fim(ant);
     }
   }

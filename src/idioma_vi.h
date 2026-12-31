@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "Thêm nhiều điều để khám phá"),
   T("Mais como este", "Nội dung tương tự"),
   T("Mais controles", "Thêm điều khiển"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Thêm từ %s"),
   T("Mais de 2 h", "Trên 2 giờ"),

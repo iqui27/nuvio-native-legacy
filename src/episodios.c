@@ -13,6 +13,7 @@
 #include "layout.h"
 #include "teclavoltar.h"
 #include "anim.h"
+#include "padrao_nuvio.h"
 #include "detail_troca.inc"
 #include "vistoep.h"
 #include "rewatch.h"
@@ -1579,25 +1580,35 @@ static void corpoIlha(GfxRect c, float a, void *u) {
     gfx_recorte(ilha.x, ilha.y, ilha.w, ilha.h);
   } else
 #endif
-  { const char *rot[8];
-    char nomes[8][40];
-    int cont[8], ns = 0, ini = temporada > 1 ? temporada - 1 : 0;
+    { const char *rot[8];
+    char nomes[8][40], nums[8][16];
+    int ns = 0, ini = temporada > 1 ? temporada - 1 : 0;
+    float totW = 0.0f;
     for (i = ini; i < nTemporadas() && ns < 4; i++) {
       int t = numTemporada(i), k, cc = 0;
       snprintf(nomes[ns], sizeof nomes[ns], i18n("Temporada %d"), t);
       for (k = 0; k < cat_n_episodios(titulo); k++) { const CatEp *e = cat_episodio(titulo, k); if (e && e->temporada == t) cc++; }
-      rot[ns] = nomes[ns]; cont[ns] = cc > 0 ? cc : -1;
-      if (plrui_seg(rot, cont, ns + 1, -1, 0, -1.0f, 0, a) > w - 20.0f) break;
+      if (cc > 0) snprintf(nums[ns], sizeof nums[ns], "%d", cc); else nums[ns][0] = 0;
+      float aw = pn_aba_w(nomes[ns], nums[ns][0] ? nums[ns] : NULL);
+      if (totW + (ns ? 8.0f : 0.0f) + aw > w - 20.0f) break;
+      totW += (ns ? 8.0f : 0.0f) + aw;
+      rot[ns] = nomes[ns];
       ns++;
     }
-    { float sx = x0 + 10.0f, xx = sx + 5.0f;
-      plrui_seg(rot, cont, ns, (float)(temporada - ini), segFoc, sx, y, a);
-      if (ptr) for (i = 0; i < ns; i++) {
-        float sw = plrui_seg(&rot[i], &cont[i], 1, -1, 0, -1.0f, 0, a) - 10.0f;
-        ponteiro_alvo(xx, y + 5.0f, sw, 44.0f, NULL, ponteiroEpTemporada, ini + i, 0);
-        ponteiro_alvo_segurar(ponteiroEpTemporada);
-        xx += sw + 4.0f;
-      } } }
+    { float xx = x0 + 10.0f;
+      int ant = pn_ilha; pn_ilha = 1;
+      for (i = 0; i < ns; i++) {
+        const char *nsTxt = nums[i][0] ? nums[i] : NULL;
+        float sw = pn_aba_w(rot[i], nsTxt);
+        int sel = (temporada - ini) == i;
+        pn_aba((GfxRect){ xx, y + 5.0f, sw, PN_FINO_H }, rot[i], nsTxt, sel ? 1.0f : 0.0f, sel ? segFoc : 0.0f, a);
+        if (ptr) {
+          ponteiro_alvo(xx, y + 5.0f, sw, PN_FINO_H, NULL, ponteiroEpTemporada, ini + i, 0);
+          ponteiro_alvo_segurar(ponteiroEpTemporada);
+        }
+        xx += sw + 8.0f;
+      }
+      pn_ilha = ant; } }
   y += EP_SEG_H + 14.0f;
   topo = y; base = y + alturaLista();
   n = nLinhas();

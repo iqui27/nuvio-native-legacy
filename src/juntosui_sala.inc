@@ -1405,13 +1405,13 @@ static void f10s_status_montar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
 
   if (t28b) {
     snprintf(L->txt, sizeof L->txt, "%s", i18n("A conexão caiu. Tente entrar de novo."));
-    L->tok = NV_C_AMBER;
+    L->tok = NV_C_PRESSURE_WARN;
   } else if (t28a) {
     snprintf(L->txt, sizeof L->txt, "%s", i18n("Aguardando a conexão com a sala"));
     L->spin = 1;
   } else if (semLocal) {
     snprintf(L->txt, sizeof L->txt, "%s", i18n("Escolha outra fonte para começar."));
-    L->tok = NV_C_AMBER;
+    L->tok = NV_C_PRESSURE_WARN;
   } else if (semOutro >= 0) {
     const char *u = NULL, *qn = NULL;
     f10s_rosto_membro(ctx, m, &m->sala.m[semOutro], &u, &qn);
@@ -2439,7 +2439,7 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
     }
 
     /* O arco fecha e o anel verde acende no lugar dele; o selo entra junto. */
-    if (sem > 0.0f) f10s_anel_tok(avBox, 0.5f, 3.0f, NV_C_AMBER, cardA * sem);
+    if (sem > 0.0f) f10s_anel_tok(avBox, 0.5f, 3.0f, NV_C_PRESSURE_WARN, cardA * sem);
     if (giro > 0.005f) {
       float sr, sg, sb, sa;
       f10s_anel_tok(avBox, 0.5f, 3.0f, NV_C_GLASS_DIVIDER, cardA * giro);
@@ -2473,10 +2473,10 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
     /* A frase velha sai antes de a nova entrar. */
     if (sem > 0.5f) {
       const float a2 = cardA * (2.0f * sem - 1.0f);
-      TxtLinha tl = f10s_medir_tok(esSub, i18n("Sem fonte"), NV_C_AMBER, maxW - 22.0f);
+      TxtLinha tl = f10s_medir_tok(esSub, i18n("Sem fonte"), NV_C_PRESSURE_WARN, maxW - 22.0f);
       float sx = cx - (22.0f + (float)tl.w) * 0.5f;
       f10s_icone_tok((GfxRect){ sx, cy + 167.0f + ((float)tl.h - 16.0f) * 0.5f, 16.0f, 16.0f },
-                     "aj_triangle-alert", NV_C_AMBER, a2);
+                     "aj_triangle-alert", NV_C_PRESSURE_WARN, a2);
       txt_desenhar_alpha(tl, sx + 22.0f, cy + 167.0f, a2);
     } else {
       const float a2 = cardA * (1.0f - 2.0f * sem) * (pronto ? fabsf(2.0f * resolvido - 1.0f) : 1.0f);
@@ -3022,7 +3022,7 @@ static void f10s_corpo_sala(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, F
                  sr, sg, sb, sa * (float)sp.ring_alpha * stA);
       } else if (L.aviso) {
         f10s_icone_tok((GfxRect){ tx, sy + ((float)tl.h - 26.0f) * 0.5f, 26.0f, 26.0f },
-                       "aj_triangle-alert", NV_C_AMBER, stA);
+                       "aj_triangle-alert", NV_C_PRESSURE_WARN, stA);
       }
       tx += marcaW;
       if (L.prontos[0]) {
@@ -3784,7 +3784,7 @@ void f10_sala_bloco_fontes_desenhar(F10UiCtx *ctx, const JsMotor *m,
     }
     f10s_texto_tok(TXT_PAPEL_CAPTION, detBuf, x + 76.0f, ry + 35.0f, NV_C_GLASS_FG_66, a, w * 0.42f);
 
-    stTok = sem ? NV_C_AMBER : pr ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_88;
+    stTok = sem ? NV_C_PRESSURE_WARN : pr ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_88;
     if (sem) {
       snprintf(stBuf, sizeof stBuf, "%s", i18n("Sem fonte"));
     } else if (pr) {

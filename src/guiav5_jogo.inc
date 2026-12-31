@@ -173,7 +173,7 @@ static void gj_copia(const EspEvento *e, int sport, int spoiler, float t, float 
   if (e->estado == 1) {
     const char *rel = spoiler ? "" : min[0] ? min : e->detalhe;
     snprintf(b, sizeof b, "%s%s%s", i18n("Ao vivo"), rel[0] ? " · " : "", rel);
-    gs_cor((GfxRect){x, ey + 9.0f, 12.0f, 12.0f}, 6.0f, NV_C_STATUS_RED, gv_reduzir_movimento() ? 1.0f : 0.75f + 0.25f * sinf(SDL_GetTicks() * 0.004f));
+    gs_cor((GfxRect){x, ey + 9.0f, 12.0f, 12.0f}, 6.0f, NV_C_PRESSURE_CRIT, gv_reduzir_movimento() ? 1.0f : 0.75f + 0.25f * sinf(SDL_GetTicks() * 0.004f));
     x += 24.0f;
   } else if (e->estado == 0) snprintf(b, sizeof b, "%s, %s", gs_dia(e->inicio), gs_hora(e->inicio));
   else snprintf(b, sizeof b, "%s", i18n("Encerrado"));

@@ -15551,7 +15551,7 @@ static void desenharTelas(Uint32 agora) {
   // HDR/DV, legenda e tela do DV inclusive. Volta a 1 depois da tela do DV.
   if (player_visivel()) gfx_hdr_ui = player_ui_hdr();
   { int foraDoPlayer = ajustes_player_foco;
-  ajustes_player_foco = player_visivel() && layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
+  ajustes_player_foco = layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
   CAMADA_SE(player_visivel());
   if (!juntosui_cobre_tela()) player_desenhar(agora);
   if ((player_visivel() && !guia_overlay_aberta()) || canallista_atalhos_aberto()) canallista_desenhar(agora);
@@ -15745,9 +15745,9 @@ void app_desenhar(Uint32 agora) {
     gfx_sem_recorte(); ponteiro_camada(); calibra_desenhar();
     return;
   }
-  // O estilo do foco vale no app inteiro, na TV. A TV ao vivo segue com o foco dela.
+  // O estilo do foco vale no app inteiro, na TV (unificado em ajustes_foco_estilo).
   gfx_foco_area_limpar();
-  ajustes_player_foco = layout_tv_ativo() && tela != TELA_GUIA && !guia_overlay_aberta() && !player_id_canal()[0] ? 1 + ajustes_foco_estilo() : 0;
+  ajustes_player_foco = layout_tv_ativo() ? 1 + ajustes_foco_estilo() : 0;
   if (aioui_opaco() && !registro_aberto() && !player_aberto()) {
     // Opaque dashboard: avoid rendering Settings, title and sources underneath.
     gfx_sem_recorte(); ponteiro_camada(); aioui_desenhar(agora); celb_desenhar(); pecatv_desenhar();

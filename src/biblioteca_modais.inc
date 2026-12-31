@@ -377,7 +377,7 @@ static void bibModalItem(float x, float y, float larg, float disco, const char *
 }
 static void bibModalErro(float x, float base, float larg, float a) {
   if (!modal06.erro || !modal06ErroMsg[0]) return;
-  bibTextoCx(TXT_PAPEL_CAPTION, modal06ErroMsg, x, base - 23.0f, 19.0f, larg, NV_C_STATUS_RED, a);
+  bibTextoCx(TXT_PAPEL_CAPTION, modal06ErroMsg, x, base - 23.0f, 19.0f, larg, NV_C_PRESSURE_CRIT, a);
 }
 // Os dois botoes do rodape. `perigo` so muda a tinta do segundo em repouso.
 static void bibModalBotoes(GfxRect r, float by, const char *rot0, const char *rot1, const char *ic1,

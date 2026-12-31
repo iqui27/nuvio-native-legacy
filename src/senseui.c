@@ -3468,7 +3468,7 @@ static void desenharPilhaFrase(float a, Uint32 agora) {
     if (!sense_marca_desenhar(&barraLuz, m, ajustes_animacoes_reduzidas(), a)) marcaSense(m, a);
   }
   else {
-    unsigned tok = washEst == 1 ? NV_C_GREEN : washEst == 2 ? NV_C_STATUS_RED : NV_C_AMBER;
+    unsigned tok = washEst == 1 ? NV_C_PRESSURE_OK : washEst == 2 ? NV_C_PRESSURE_CRIT : NV_C_PRESSURE_WARN;
     const char *ico = washEst == 1 ? "aj_check" : washEst == 2 ? "aj_minus" : "aj_undo-2";
     GfxRect aro = { r.x + 8.0f, cy - 17.0f, 34.0f, 34.0f }, selo = { r.x + 26.0f, cy, 20.0f, 20.0f };
     gfx_anel(aro, 0.5f, 2.0f, GFX_TOK_RGB(tok), 0.92f * a);
@@ -4377,7 +4377,7 @@ static unsigned diagCorNo(const SenseBloco *bl, int n, int *estadoOut) {
     if (!strcmp(bl->fatos[f][0], "est") && strlen(bl->fatos[f][1]) > (size_t)(2 * n)) {
       int e = bl->fatos[f][1][2 * n] - '0';
       if (estadoOut) *estadoOut = e == 1 || e == 2 ? e : 0;
-      return e == 1 ? NV_C_GREEN : e == 2 ? NV_C_AMBER : NV_C_GLASS_MUT;
+      return e == 1 ? NV_C_PRESSURE_OK : e == 2 ? NV_C_PRESSURE_WARN : NV_C_GLASS_MUT;
     }
   int temSessaoEstrutural = 0;
   if (bl) {
@@ -4396,7 +4396,7 @@ static unsigned diagCorNo(const SenseBloco *bl, int n, int *estadoOut) {
     if (n == 0 && (strContemCI(det, "online") || strContemCI(det, "conectad") ||
                    strContemCI(det, "mb/s"))) {
       if (estadoOut) *estadoOut = 1;
-      return NV_C_GREEN;
+      return NV_C_PRESSURE_OK;
     }
     if (estadoOut) *estadoOut = 0;
     return NV_C_GLASS_MUT;
@@ -4409,10 +4409,10 @@ static unsigned diagCorNo(const SenseBloco *bl, int n, int *estadoOut) {
       strContemCI(det, "falh") || strContemCI(det, "erro") ||
       strContemCI(det, "timeout") || strContemCI(det, "offline") || n == 2) {
     if (estadoOut) *estadoOut = 2;
-    return NV_C_AMBER;
+    return NV_C_PRESSURE_WARN;
   }
   if (estadoOut) *estadoOut = 1;
-  return NV_C_GREEN;
+  return NV_C_PRESSURE_OK;
 }
 
 // V0kx8c/padeP/wQKcx: cadeia rede → resposta da fonte → reproducao, com o

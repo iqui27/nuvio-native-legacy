@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "További felfedeznivalók"),
   T("Mais como este", "Hasonló címek"),
   T("Mais controles", "További vezérlők"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Még több tőle: %s"),
   T("Mais de 2 h", "2 óránál több"),

@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "Mai multe lucruri de descoperit"),
   T("Mais como este", "Mai multe ca acesta"),
   T("Mais controles", "Mai multe comenzi"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Mai mult de la %s"),
   T("Mais de 2 h", "Peste 2 h"),

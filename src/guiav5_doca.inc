@@ -195,7 +195,7 @@ static void gd_caps_texto(const GDCapsTxt *t,float fim,float cy,float a){
   float x=fim-12-gd_caps_tw(t),y=cy-gd_caixa(GD_CAP16)*.5f,og=gfx_opacidade_grupo;
   gfx_opacidade_grupo=og*a;
   if(t->sint)plrui_respira(x-12,cy,8,SDL_GetTicks(),1);
-  else gd_cor((GfxRect){x-16,cy-4,8,8},4,NV_C_STATUS_RED,gd_caps_pulso());
+  else gd_cor((GfxRect){x-16,cy-4,8,8},4,NV_C_PRESSURE_CRIT,gd_caps_pulso());
   if(t->sint&&t->nome[0]){
     float n=gd_caps_nome_w(t);
     gd_tx(GD_CAP16,t->nome,NV_C_GLASS_FG,x,y,n+1);x+=n+8;
@@ -1155,7 +1155,7 @@ static void gd_faixa_desenhar(GfxRect d){
     b1=i18n("Fixar");i1="aj_pin";id1=1410;b2=i18n("Agora não");i2=NULL;id2=1411;
   }
   if(!viva)id1=id2=-1;   /* ja sem alvo */
-  gd_icone(icone,r.x+20,r.y+24,24,tipo==2?NV_C_STATUS_RED:NV_C_GLASS_FG);
+  gd_icone(icone,r.x+20,r.y+24,24,tipo==2?NV_C_PRESSURE_CRIT:NV_C_GLASS_FG);
   float w2=gd_pilula_wf(id2,i2,b2,56),w1=gd_pilula_wf(id1,i1,b1,56);
   float x2=r.x+r.w-8-w2,x1=x2-16-w1;
   gd_tx(GD_BODYL,t,NV_C_GLASS_FG,r.x+60,r.y+11,x1-r.x-76);
@@ -1200,7 +1200,7 @@ static void gd_regua(GfxRect d,float ry){
   }
   if(na>0){
     gfx_opacidade_grupo=og*na;
-    gd_cor((GfxRect){nx,ry+9,9,9},4.5f,NV_C_STATUS_RED,1);
+    gd_cor((GfxRect){nx,ry+9,9,9},4.5f,NV_C_PRESSURE_CRIT,1);
     gd_tx(GD_BODY_SEL,agora,NV_C_GLASS_FG,nx+16,ry,nw-12);
   }
   gfx_opacidade_grupo=og;

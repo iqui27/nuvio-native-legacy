@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "Noch mehr Dinge zu entdecken"),
   T("Mais como este", "Mehr wie dieser"),
   T("Mais controles", "Weitere Steuerungen"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Mehr von %s"),
   T("Mais de 2 h", "Über 2 Std."),

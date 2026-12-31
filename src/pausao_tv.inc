@@ -122,15 +122,15 @@ static const float ptvM = PAUSAO_X;
 // cresce. A caixa de clique, as ancoras e a textura branca ficam estaveis.
 static GfxRect ptvBotao(float x, int direita, const char *icone, const char *texto,
                         float maxW, float f, float a, int red) {
-  TxtLinha l = txt_linha_corta(TXT_G21B, texto, 255, 255, 255, 255, maxW - 82.0f);
-  float w = 82.0f + l.w, lift = red ? 0.0f : f, g = 4.0f * lift;
+  TxtLinha l = txt_linha_corta(TXT_CB_22B, texto, 255, 255, 255, 255, maxW - 80.0f);
+  float w = 80.0f + l.w, lift = red ? 0.0f : f, g = 4.0f * lift;
   GfxRect alvo = {direita ? x - w : x, PAUSAO_ACOES_Y, w, PLR_ACAO_H};
   if (a <= 0.004f) return alvo;
   float y = alvo.y + pausao_anim_desloc() - MOVF_SOBE_PX * lift;
   float cy = y + alvo.h * 0.5f, tx = alvo.x + 54.0f, ty = cy - l.h * 0.5f;
   GfxRect r = {alvo.x - g, y - g, w + 2.0f * g, alvo.h + 2.0f * g};
   unsigned tinta = plr_botao_acetinado(r, f, a);
-  gfx_icone((GfxRect){alvo.x + 24.0f, cy - 10.0f, 20, 20}, icone, GFX_TOK_RGB(tinta), a);
+  gfx_icone((GfxRect){alvo.x + 22.0f, cy - 11.0f, 22, 22}, icone, GFX_TOK_RGB(tinta), a);
   if (f < 1.0f) txt_desenhar_tom(l, tx, ty + 1.5f, 0, 0, 0, 0.40f * (1.0f - f) * a);
   txt_desenhar_tom(l, tx, ty, GFX_TOK_RGB(tinta), a);
   return alvo;
