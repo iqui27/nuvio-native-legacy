@@ -399,6 +399,7 @@ static const struct { short op; unsigned char pg; const char *ic; } PG_OP[] = {
   { AJ_LEG_FORCADA, 25, "aj_captions" },
   { AJ_LEG_EVITAR_SDH, 25, "aj_captions" },
   { AJ_LEG_TEMPORARIA, 25, "aj_captions" },
+  { AJ_TRAD_FLUXO, 25, "aj_captions" },
   { AJ_LEG_ASS_PESO, 26, "aj_captions" },
   { AJ_LEG_MOSTRAR, 26, "aj_play" },
   { AJ_LEG_SYNC_AUTO, 26, "aj_captions" },

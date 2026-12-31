@@ -11,6 +11,11 @@ Atualizado em **2026-12-31 01:30 UTC**. Este arquivo é o ponto público de reto
 - Branch `cursor/tv-conteudo-961-2328` sobre `origin/integracao/2.1` `a8aebe5e9` (merge da #1661). Fatia da [#961](https://github.com/iqui27/nuvio-native-legacy/issues/961) depois da [#1650](https://github.com/iqui27/nuvio-native-legacy/pull/1650): o texto de downloads por TV entra em `INSTALAR.md` e `INSTALL.md`. `/tv/` continua abrindo o app VIDAA. `tests/tv21_conteudo.sh` falhou antes e passou depois. Portable `--strict-hex` na base anterior: `PASS=36 WARN=0 SKIP=0 FAIL=0`. Sem publicação.
 - Conferência pública em 31/12/2026: `/tv/versao.txt` = `2.0.0`; `/tv/` redireciona para `/tv/2.0.0/mt/`; HTML MT e ST com `NV_APP_VERSAO="2.0.0"`. Pendentes: republicação autorizada, conferência MT/ST depois do rollout e HLS no Hisense M2SE Pro.
 
+## Tradução IA #1538 — escolha de fluxo e ajuda da chave · 2026-12-31
+
+- Branch `cursor/traducao-chave-fluxo-d67b`. Fatia depois do progresso da #1649: Ajustes › Legenda automática › **Quanto traduzir** (`traducaoFluxoLocal`, padrão posição atual). Episódio inteiro pede o que ficou para trás no mesmo lote, mesmo com fala futura ainda sem tradução. A linha já existente **Chave do Gemini** continua em `gemini.txt`; a ajuda diz que a tradução de legendas usa a mesma chave; o teclado abre mascarado e esquece o texto ao confirmar ou cancelar. Sem percentual novo.
+- Falha antes da revisão: `tests/ialegtrad_fluxo.sh` no head `592059b0b` abortava porque o passado não entrava com o futuro ainda pendente. Depois: esse teste, `ajustes_traducao_fluxo.sh`, `ialegtrad.sh` e `ajustes_padroes.sh`. Portable strict-hex: `PASS=38 WARN=0 SKIP=0 FAIL=0` sobre `origin/integracao/2.1` `9f40be0a7`. Pendentes: revisão visual, TV física, e o restante da #1538 (escolha da faixa-base no player, persistência das falas, tradução ligada por série). Não fecha a #1538. A #1649 segue aberta e mexe em `ialegtrad.c` noutra região.
+
 ## Skip scene #342 — fatia do temporizador · 2026-12-31
 
 - Branch `cursor/skip-scene-timer-fd4d`, código `738e03381` sobre `17778e713`. Continuação da #1639: o cartão isolado some em 10 s sem foco; o OK só vale enquanto o último quadro o deixou visível. Sem fonte de horários, persistência, UI ou seek no app.

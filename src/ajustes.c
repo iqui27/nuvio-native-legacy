@@ -1099,6 +1099,10 @@ typedef enum {
   // em valor[]. Append-only, como os demais.
   AJ_CW_RETOMAR_AUTO,
   AJ_TMDB_POSTER,
+  // #1538: quanto da legenda a traducao IA cobre. 0 = da posicao atual em
+  // diante (padrao, menos cota); 1 = episodio inteiro, frente e o trecho
+  // que ficou para tras no mesmo ritmo. LOCAL, append-only.
+  AJ_TRAD_FLUXO,
   AJ_N
 } OpcaoId;
 #define AJ_OPENSEEK_ULT AJ_OPENSEEK_REJEITAR
@@ -1793,6 +1797,7 @@ static const char *V_IPTV_ACOES[] = { "Editar", "Remover" };
 static const char *V_IPTV_EXCLUIR[] = { "Cancelar", "Remover" };
 static const char *V_EPG_MEMORIA[] = { "Automático", "Pouca memória", "Grade completa" };
 static const char *V_GUIA_ORDEM[] = { "Categoria", "Conta" };
+static const char *V_TRAD_FLUXO[] = { "A partir da posição atual", "Episódio inteiro" };
 static NvPerfilSessao iptvListaSessao;
 
 // Na TV todo teclado dos Ajustes nasce na folha (teclado_folha.inc), nao na modal central.
@@ -2507,6 +2512,7 @@ static const Opcao OPCOES[AJ_N] = {
   ESC("Baixar canais em paralelo", V_LIGA, 2),          // local: liveTvTurboLocal
   ESC("Retomar de onde parou", V_LIGA, 2),               // espelho de cwRetomarAutoLocal (#1307)
   ESC("Pôsteres localizados do TMDB", V_LIGA, 2),
+  ESC("Quanto traduzir", V_TRAD_FLUXO, 2),               // local: traducaoFluxoLocal (#1538)
 };
 
 // Nome de cada opcao no arquivo. O formato era POSICIONAL — uma linha por
@@ -2987,6 +2993,7 @@ static const char *CHAVE[] = {
   // proprio abaixo; esta linha e so o espelho da UI.
   "-cwRetomarAuto",
   "tmdbPosterLocal",
+  "traducaoFluxoLocal",
 };
 // QUATRO VETORES PARALELOS indexados pelo mesmo enum AJ_*: OPCOES, CHAVE,
 // valor e as secoes. OPCOES ja e declarado [AJ_N], e `valor` aceita inicializacao
@@ -3365,6 +3372,7 @@ static int valor[] = {
   0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
   1, /* cwRetomarAuto: Desligado/perguntar; espelho reescrito pela preferencia real */
   1, /* tmdbPosterLocal: Desligado */
+  0, /* traducaoFluxoLocal: A partir da posição atual (#1538) */
 };
 // S-19/S-21 (fluxo08 D0oiIl): o ajuste que o pacote "Avaliar TV" do Sense
 // mudou leva a marca do Sense na linha e a frase de origem na ajuda, enquanto
@@ -3405,6 +3413,7 @@ static const int valorPadrao[] = {
   0, /* liveTvTurboLocal: Ligado; o app testa o limite do provedor antes (liveturbo.h) */
   1, /* cwRetomarAuto: Desligado/perguntar; espelho reescrito pela preferencia real */
   1, /* tmdbPosterLocal: Desligado */
+  0, /* traducaoFluxoLocal: A partir da posição atual (#1538) */
 };
 _Static_assert(sizeof valor / sizeof *valor == AJ_N,
                "valor[] fora de sincronia com o enum AJ_*");
@@ -6282,6 +6291,8 @@ const char *ajustes_perdi_chave(void) { return geminiChave; }
 // Outra tela gravou gemini.txt (a pagina do "Peca como fala" no celular):
 // relê para o "O que eu perdi?" usar a mesma chave sem reabrir o app.
 void ajustes_gemini_recarregar(void) { geminiCarregar(); }
+// #1538: 0 = da posicao atual em diante; 1 = episodio inteiro.
+int ajustes_traducao_fluxo(void) { return valor[AJ_TRAD_FLUXO] == 1; }
 
 // Somente a chave propria em seekr.txt, local e mascarada. Remover a chave
 // desliga o uso efetivo; os limites sao os do plano da pessoa no Seekr.
@@ -8748,6 +8759,7 @@ static int somenteDesteAparelho(int op) {
     case AJ_LEG_FORCADA:    /* #287: o web nao tem esta escolha */
     case AJ_LEG_EVITAR_SDH: /* #743: idem */
     case AJ_LEG_TEMPORARIA: /* idem */
+    case AJ_TRAD_FLUXO:     /* #1538: a cota e o ritmo sao desta TV */
     case AJ_LEG_ASS_PESO:   /* o peso do libass e desta TV */
     case AJ_ABRIR_TOCANDO:  /* como esta TV abre e escolha desta TV */
     case AJ_MARCAR_CENA:    /* marcar cena: tecla deste aparelho */
@@ -9879,6 +9891,7 @@ static const char *rotuloNovo(int op) {
     case AJ_LEG_FORCADA: return "Legenda forçada automática";
     case AJ_LEG_EVITAR_SDH: return "Evitar legendas SDH";
     case AJ_LEG_TEMPORARIA: return "Legenda ao silenciar ou voltar";
+    case AJ_TRAD_FLUXO: return "Quanto traduzir";
     case AJ_LEG_ASS_PESO: return "Legenda ASS com estilo";
     case AJ_ABRIR_TOCANDO: return "Abrir tocando";
     case AJ_TMDB_IDIOMA: return "Idioma dos dados do título";
@@ -11107,7 +11120,8 @@ static const char *ajudaOpcaoTv(int op) {
     case AJ_PULAR_CREDITOS: return "Pula o encerramento sozinho, de série ou de filme, e avisa na tela, só quando o marcador diz onde ele começa e onde acaba. Com uma cena pós-créditos depois, para no começo da cena. Sem marcador completo, nada é pulado.";
     case AJ_CAPITULOS: return "Mostra os capítulos do arquivo no player: uma marca na barra em cada capítulo, o nome do capítulo atual e, com Para cima na barra, a fileira de capítulos para pular com Esquerda/Direita. Abertura, resumo, encerramento e pós-créditos aparecem na barra mesmo desligado.";
     case AJ_PERDI: return "Botão no player que resume o que aconteceu até o minuto atual. Envia ao Google Gemini, com a sua chave, só o texto da legenda até esse ponto. Precisa da Chave do Gemini e de uma legenda de texto.";
-    case AJ_PERDI_CHAVE: return "Sua chave pessoal do Google Gemini: aistudio.google.com/apikey. O uso conta na sua cota. Fica só nesta TV, aparece mascarada e só é enviada ao Google.";
+    case AJ_PERDI_CHAVE: return "Sua chave pessoal do Google Gemini: aistudio.google.com/apikey. O uso conta na sua cota. Fica só nesta TV, aparece mascarada e só é enviada ao Google. A tradução de legendas usa a mesma chave.";
+    case AJ_TRAD_FLUXO: return "A partir da posição atual traduz só o que ainda vai passar e gasta menos cota. Episódio inteiro também traduz o que ficou para trás, para a volta no tempo já encontrar a tradução. Vale só nesta TV.";
     case AJ_ANIMESKIP_ID: return "Seu Client ID do Anime-Skip, mais uma fonte de abertura e encerramento de anime. Vazio usa o da sua conta Nuvio. Fica só nesta TV e aparece mascarado.";
     case AJ_INTRO_ENVIO: return "Depois de você pular uma abertura, resumo ou créditos manualmente, pergunta se aquele trecho pode ser enviado ao TheIntroDB e, em anime, ao AniSkip. Nada é enviado sem a sua confirmação.";
     case AJ_INTRODB_CHAVE: return "Sua chave pessoal do TheIntroDB, gerada em theintrodb.org. Ela é validada por um pedido vazio, fica mascarada nesta TV e também pode ser guardada na sua conta Nuvio para os outros aparelhos.";
@@ -11994,6 +12008,7 @@ static const char *beneficioProprio(int op) {
     case AJ_ABRIR_TOCANDO: return "O app abre tocando a Minha noite; Voltar leva à tela inicial.";
     case AJ_LEG_EVITAR_SDH: return "Legendas sem descrições de som são preferidas nas escolhas automáticas.";
     case AJ_LEG_TEMPORARIA: return "A legenda aparece sozinha quando você volta alguns segundos ou silencia o som.";
+    case AJ_TRAD_FLUXO: return "Escolhe se a tradução cobre só da posição atual ou o episódio inteiro.";
     case AJ_LEG_ASS_PESO: return "Como as legendas ASS de anime são desenhadas quando a cena pesa para a TV.";
     case AJ_BUSCA_CINEMETA: return "A busca também consulta o Cinemeta se o catálogo do Nuvio falhar.";
     case AJ_HOME_LAYOUT: return "Como a Home se organiza: Moderna, Padrão ou Dinâmica.";
@@ -14323,6 +14338,9 @@ static void eventoTela(const SDL_Event *e) {
       stCampo = focoOp;
       teclado_abrir_com("Chave do Gemini", "Chave pessoal: aistudio.google.com/apikey. Vazio apaga.",
                         80, PST_ALFA_GEMINI, NULL);
+      // So os pontos: teclado_segredo tiraria "Digitar pelo celular", e a chave
+      // tem ~40 caracteres para digitar no controle.
+      teclado_mascarar(1);
       teclado_ocultar_contador(1);
       teclado_permitir_vazio(1);
       return;
@@ -14715,7 +14733,10 @@ void ajustes_atualizar(float dt, Uint32 agora) {
         memset(chaveTmp, 0, sizeof chaveTmp);
         memset(credJson, 0, sizeof credJson);
       }
-      else if (stCampo == AJ_PERDI_CHAVE)     geminiDefinir(teclado_texto());
+      else if (stCampo == AJ_PERDI_CHAVE) {
+        geminiDefinir(teclado_texto());
+        teclado_esquecer();
+      }
       else if (stCampo == AJ_SENSE_BYOK_CHAVE) {
         char chaveTmp[SENSE_BYOK_CHAVE_MAX + 4];
         snprintf(chaveTmp, sizeof chaveTmp, "%s", teclado_texto());
@@ -14821,6 +14842,7 @@ void ajustes_atualizar(float dt, Uint32 agora) {
       if (stCampo == PF_CAMPO) pfPinCancelado();
       if (stCampo == AJ_JF_ENTRAR || stCampo == AJ_EM_ENTRAR) { teclado_esquecer(); memset(jfUsuario, 0, sizeof jfUsuario); }
       if (stCampo == AJ_SENSE_BYOK_CHAVE) { teclado_esquecer(); }
+      if (stCampo == AJ_PERDI_CHAVE) { teclado_esquecer(); }
       stCampo = 0;
       if(tipo) { teclado_esquecer();ajIptvListaAbrir(tipo); }
     } }
@@ -15471,6 +15493,7 @@ static AjPreview familiaPreviaOpcao(int op) {
     case AJ_LEG_FORCADA:
     case AJ_LEG_EVITAR_SDH:
     case AJ_LEG_TEMPORARIA:
+    case AJ_TRAD_FLUXO:
     case AJ_PAUSA_COMENTARIOS: case AJ_PAUSA_NOTAS: case AJ_PAUSA_ELENCO: case AJ_PAUSA_AMBIENTE:
     case AJ_LEG_ASS_PESO:
     case AJ_AUD_LINGUA: case AJ_AUD_LINGUA2: case AJ_PAUSA_OVERLAY: case AJ_PLR_CLASSIF: case AJ_TELA_ABERTURA: case AJ_ABERTURA_ADDON: case AJ_ABERTURA_FUNDO: case AJ_ABERTURA_ESTILO: case AJ_FONTE_MANUAL:
