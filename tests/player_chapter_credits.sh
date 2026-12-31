@@ -4,13 +4,14 @@ set -euo pipefail
 cd "${1:-$(dirname "$0")/..}"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/capitulos-creditos.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
-sed -n '/^static double credEfetivo(void) {/,/^}/p; /^static int capitulosDoArquivo(/,/^}/p; /^int player_regra_proximo(/,/^}/p; /^static double credJanela[A-Za-z]*(/p; /^#define PLR_CAT_MIN_S/p; /^int player_duracao_suspeita(/,/^}/p; /^int player_janela_proximo(/,/^}/p' src/player.c > "$tmp/player-test.inc"
+sed -n '/^static double credEfetivo(void) {/,/^}/p; /^static int capitulosDoArquivo(/,/^}/p; /^int player_regra_proximo(/,/^}/p; /^static double credJanela[A-Za-z]*(/p; /^#define PLR_CAT_MIN_S/p; /^#define PLR_AVISO_MAX_S/p; /^int player_duracao_suspeita(/,/^}/p; /^int player_janela_proximo(/,/^}/p' src/player.c > "$tmp/player-test.inc"
 cat > "$tmp/fixture.c" <<'C'
 #include "capmkv.h"
 #include "credfonte.h"
 #include "dados.h"
 #include "rede.h"
 #include <assert.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

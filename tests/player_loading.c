@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 static AbreCine cine = { .viva = 1, .veu = 1, .foco = 1, .desde = 1000 };
+static int esperaInternet;
 static int esperandoFonte, tentativaN, tentativaM, reduz, addonLigado;
 static int fundoOp = 2;   // #508: 0 off, 1 sharp + veil (the default, A3), 2 blurred
 static char linhaEp[192] = "S01E03 · The Head";
@@ -168,6 +169,11 @@ int main(void) {
     snprintf(fonte.provedor, sizeof fonte.provedor, "AIOStreams");
     snprintf(c.logo, sizeof c.logo, "local-logo");
   }
+  // Demorou: a frase calma; com a internet fora, a causa.
+  n = 0; desenharCinema(20000, &c, 0);
+  assert(tem("Só mais um instante") && !tem("Conexão caiu"));
+  esperaInternet = 1; n = 0; desenharCinema(20100, &c, 0); esperaInternet = 0;
+  assert(tem("Conexão caiu, reconectando") && !tem("Só mais um instante"));
   // Original loading bar: The bar takes the logo colour (as the Immersive style), not the focus accent.
   // The Fluxo 11 ring instead uses the same ink with or without a logo palette.
   logoPronto = 1; esperandoFonte = 0; stats.bufferPct = 50; fills = logoFills = 0;
