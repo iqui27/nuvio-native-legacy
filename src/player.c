@@ -712,7 +712,8 @@ static int manterPlay;
 // So medicao: duracao do arquivo que saiu numa troca, para a linha de diferenca.
 // Nova: outra fonte ja foi entregue; Mesma: a reabertura repete o arquivo.
 static double durTrocaSeg;
-static int durTrocaNova, durTrocaMesma;
+// Fonte: indice que saiu; o reparo do som pode reabrir esse mesmo indice.
+static int durTrocaNova, durTrocaMesma, durTrocaReparo, durTrocaFonte = -1;
 static void inicioEntrada(PlrEntrada entrada, Uint32 agora);
 void player_inicio_pedido(Uint32 inicio, PlrEntrada entrada, int preparado, int emCurso) {
   pedidoPlay = (PedidoPlay){ inicio, 1, entrada, preparado, emCurso };
@@ -744,6 +745,8 @@ void player_inicio_folha(void) {
 }
 void player_inicio_motivo(PlayMotivo m) {
   durTrocaMesma = m == PM_REPETE || m == PM_INTERNET;
+  durTrocaReparo = m == PM_REPARO;
+  inicioPlay.lenta = m == PM_LENTA;
   playinicio_marca(&inicioPlay, SDL_GetTicks(), playmotivo_evento(m));
 }
 void player_inicio_conferencia(int conferindo) {
@@ -1532,8 +1535,7 @@ static double credAvisadoEm, credAvisadoDur;
 //   durCurtaAvisado/durPassouAvisado   uma linha de log cada, por reproducao.
 static int duracaoReal, durCurtaAvisado, durPassouAvisado;
 static void inicioAvancou(double segundos) {
-  if (!inicioPlay.ativo || !inicioPlay.quadro || inicioPlay.estavel ||
-      inicioPlay.interrompido || !duracaoReal || duracaoSeg < 120.0) return;
+  if (!playinicio_observando(&inicioPlay) || !duracaoReal || duracaoSeg < 120.0) return;
   if (playinicio_avanco(&inicioPlay, SDL_GetTicks(), segundos) && !inicioPlay.desmentido)
     playhistorico_resultado(1);
 }
@@ -2836,6 +2838,7 @@ static int retomadaPreparada(double alvo) {
 // traducao so no envio do salto ao video, sem remover as falas ja prontas.
 static void buscarConfirmado(double alvo) {
   ialegtrad_invalidar();
+  playinicio_salto(&inicioPlay);   // so medicao
   video_buscar(alvo);
 }
 
@@ -4914,7 +4917,7 @@ void player_definir_retomada_fonte(double segundos) {
   if ((aberto || mini) && !ehCanal() && isfinite(segundos) && segundos >= 0.0) {
     retomarFonteSeg = segundos;
     // A fonte do meio que nunca abriu conserva a ultima duracao conhecida.
-    if (duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; }
+    if (duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; durTrocaFonte = stream_atual(); }
   }
 }
 double player_retomada_fonte_pendente(void) {
@@ -5652,7 +5655,7 @@ static void fecharSessao(int manter, int trocaFonte) {
   playinicio_fechar(&inicioPlay, SDL_GetTicks(), trocaFonte || manterPlay);
   if (manterPlay) inicioPlay.visto = 0;   // para as decisoes, outra sessao
   manterPlay = 0;
-  if (trocaFonte && duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; }
+  if (trocaFonte && duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; durTrocaFonte = stream_atual(); }
   playhistorico_abrir(NULL, NULL);
 #ifdef NV_TPK
   if (!trocaFonte) tbburn_sessao_nova();   // the playback "Burn in" row ends with the session
@@ -9739,7 +9742,7 @@ void player_atualizar(float dt, Uint32 agora) {
 #endif
     if (t && !preparo && inicioPlay.quadro && !pausaPessoa && !scrubbing &&
         !retomarDialogo && !durDivDialogo && !buscaEmVoo() && !video_pausa_confirmada())
-      playinicio_parada(&inicioPlay, SDL_GetTicks());
+      playinicio_parada_aviso(&inicioPlay, SDL_GetTicks());
     recuperacaoAtualizar(agora, t, preparo);
     if (t && t != reconVisto && !recuperacao.ativa) {
       // Arquivo sendo preparado para o seek (mkvfix): nao e a rede.
@@ -9927,9 +9930,9 @@ void player_atualizar(float dt, Uint32 agora) {
       static Uint32 vodCarga;
       int suspenso = pausaPessoa || scrubbing || retomarDialogo || durDivDialogo ||
                      !retomadaAplicada || buscaEmVoo() || (comVideo && !tocando && video_pausa_confirmada());
-      int medirParada = inicioPlay.ativo && inicioPlay.quadro && !inicioPlay.estavel &&
-                        !inicioPlay.interrompido && comVideo && !suspenso;
+      int medirParada = playinicio_observando(&inicioPlay) && comVideo && !suspenso;
       if (medirParada && buf >= 250u) playinicio_parada(&inicioPlay, agora);
+      if (suspenso) playinicio_trava_corte(&inicioPlay);
       // Uma pausa longa ou uma troca de fonte não envelhece o relógio de parada.
       if (suspenso || !comVideo || !video_pronto() || ehCanal() || vodCarga != loadEm) {
         vodPos = pos; vodPosEm = agora; vodLogado = 0; vodCarga = loadEm;
@@ -10247,7 +10250,7 @@ void player_atualizar(float dt, Uint32 agora) {
     if (durTrocaSeg > 1.0 && durTrocaNova && retomadaAplicada && duracaoReal && retomarFonteSeg >= 0.0 &&
         !esperandoFonte) {
       double (*pct)(double, double) = streamfitdur_diff_pct;
-      if (pct && !durTrocaMesma) {
+      if (pct && !durTrocaMesma && !(durTrocaReparo && durTrocaFonte == stream_atual())) {
         printf("[fonte] retomada ponto=%.0f dur_antes=%.0f dur_nova=%.0f dif=%.1f%%\n",
                retomarFonteSeg, durTrocaSeg, (double)duracaoSeg, pct(duracaoSeg, durTrocaSeg));
         fflush(stdout);
