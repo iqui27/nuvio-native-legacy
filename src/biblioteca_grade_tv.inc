@@ -1,6 +1,8 @@
 // PR 13b · Biblioteca TV: fundo em 3 modos (Preto / Arte do foco / Cor de destaque),
 // Coleções em Pilha (prancha 4b42f095) e Listas em linha + prévia (prancha 55d26942).
 
+static unsigned bibFundo(void);
+
 static struct {
   char arte[NV_ARTE_URL_MAX];
   char arteAnt[NV_ARTE_URL_MAX];
@@ -22,24 +24,32 @@ static void bibGrPintarArte(const char *url, float a) {
   gfx_tex_aspect_atual = 0.0f;
 }
 
-static const char *bibGrArteFocoAtual(CatItem *tmp) {
+static void bibGrArteFocoAtual(CatItem *tmp, char *out, size_t outN) {
+  out[0] = 0;
   int i = celulaEmFoco();
   if (i < 0 || i >= nCelulas) i = 0;
-  if (i >= nCelulas) return NULL;
+  if (i >= nCelulas) return;
   if (estado() == EST_LISTAS) {
     const LstLista *l = lst_lista(i);
-    if (!l) return NULL;
+    if (!l) return;
     LstPrevia pv;
-    if (lst_previa(l, &pv) && pv.n > 0 && pv.poster[0][0]) return pv.poster[0];
-    return l->capas[0][0] ? l->capas[0] : NULL;
+    if (lst_previa(l, &pv) && pv.n > 0 && pv.poster[0][0]) {
+      snprintf(out, outN, "%s", pv.poster[0]);
+      return;
+    }
+    if (l->capas[0][0]) snprintf(out, outN, "%s", l->capas[0]);
+    return;
   }
   if (sagasTv()) {
-    if (i >= nSagas || sagas[i].nCapas <= 0) return NULL;
+    if (i >= nSagas || sagas[i].nCapas <= 0) return;
     const CatItem *ci = itemFiltro(sagas[i].capa[0], tmp);
-    return ci ? (ci->backdrop[0] ? ci->backdrop : ci->poster) : NULL;
+    const char *u = ci ? (ci->backdrop[0] ? ci->backdrop : ci->poster) : NULL;
+    if (u && u[0]) snprintf(out, outN, "%s", u);
+    return;
   }
   const CatItem *ci = estado() == EST_ITENS ? (lst_item(i, tmp) ? tmp : NULL) : itemFiltro(filtro[i], tmp);
-  return ci ? (ci->backdrop[0] ? ci->backdrop : ci->poster) : NULL;
+  const char *u = ci ? (ci->backdrop[0] ? ci->backdrop : ci->poster) : NULL;
+  if (u && u[0]) snprintf(out, outN, "%s", u);
 }
 
 static void bibGradeFundoTv(Uint32 agora) {
@@ -53,8 +63,9 @@ static void bibGradeFundoTv(Uint32 agora) {
 
   // Modo 1 (de fábrica): Arte do foco em fusão de 600 ms + véu vertical 55% -> 80% -> 92%
   CatItem tmp;
-  const char *arte = bibGrArteFocoAtual(&tmp);
-  if (arte && arte[0] && strcmp(bibGrFundo.arte, arte) != 0) {
+  char arte[NV_ARTE_URL_MAX];
+  bibGrArteFocoAtual(&tmp, arte, sizeof arte);
+  if (arte[0] && strcmp(bibGrFundo.arte, arte) != 0) {
     snprintf(bibGrFundo.arteAnt, sizeof bibGrFundo.arteAnt, "%s", bibGrFundo.arte);
     snprintf(bibGrFundo.arte, sizeof bibGrFundo.arte, "%s", arte);
     bibGrFundo.trocouEm = agora ? agora : 1u;
