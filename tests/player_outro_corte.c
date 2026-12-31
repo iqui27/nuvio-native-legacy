@@ -181,6 +181,15 @@ static int capturarFolha(const char *nome) {
       assert(!posplay_na_tela() && !posplay_pediu_episodio(&t, &e)); }
     teclaFolha(stream_folha_evento, SDLK_ESCAPE); noFimDoEpisodio(20);
     assert(!stream_folha_aberta() && posplay_visivel());
+    // A fonte caiu nos creditos e nao ha outra: erro na tela e a folha na frente.
+    player_erro_fonte(); assert(erroFonte && !esperandoFonte);
+    posplay_fechar(); noFimDoEpisodio(100);
+    assert(posplay_visivel());
+    stream_folha_abrir(); quadros(2);
+    for (int i = 0; i < 30; i++) { noFimDoEpisodio(10);
+      assert(!posplay_na_tela() && !posplay_pediu_episodio(&t, &e)); }
+    teclaFolha(stream_folha_evento, SDLK_ESCAPE); quadros(40);
+    player_voltar_a_esperar();
     posplay_fechar(); posSeg = 60.0f; quadros(4); }
 
   // Dono, 28/12: a interface maior nao corta o texto.

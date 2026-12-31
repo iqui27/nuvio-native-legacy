@@ -10677,7 +10677,7 @@ void player_atualizar(float dt, Uint32 agora) {
     int meio = partesMeio() || fimProprio || retomarDialogo || outroCorteDialogo;
     // Sem video e com a folha de Fontes na frente, o cartao contaria escondido
     // e trocaria de episodio enquanto a pessoa escolhe a fonte.
-    int recolhido = outroCorteDialogo || (esperandoFonte && stream_folha_aberta());
+    int recolhido = outroCorteDialogo || ((esperandoFonte || erroFonte) && stream_folha_aberta());
     if (recolhido) { if (posplay_na_tela()) posplay_recolher(); }
     else if (meio && posplay_visivel()) posplay_fechar();
     if (!ehCanal() && !sessaoPassiva && !meio && !recolhido) {
