@@ -6005,7 +6005,7 @@ static void desenhaCartazTv(const CatItem *ci, int idx, GfxRect base, GfxRect ca
       float fr = 0.0f;
       if (bibProgressoFracao(ci, &fr) && fr > 0.0f && fr < 1.0f) {
         static const float posB[2] = { 0.70f, 1.0f };
-        unsigned corB[2] = { 0x00000000u, (unsigned)(0.55f * ar * aArte * 255.0f) };
+        unsigned corB[2] = { bibCorAlpha(NV_C_GLASS_BG, 0.0f), bibCorAlpha(NV_C_GLASS_BG, 0.55f * ar * aArte) };
         gfx_degrade(card, raioP, 0, 2, posB, corB);
         GfxRect pb = { card.x + 14.0f, card.y + card.h - 20.0f, card.w - 28.0f, 6.0f };
         gfx_cor(pb, 0.5f, 1.0f, 1.0f, 1.0f, 0.28f * ar * aArte);

@@ -64,7 +64,7 @@ static void bibGradeFundoTv(Uint32 agora) {
     bibGrPintarArte(bibGrFundo.arteAnt, (1.0f - op) * 0.58f);
   bibGrPintarArte(bibGrFundo.arte, op * 0.58f);
   { static const float posV[3] = { 0.0f, 0.40f, 1.0f };
-    static const unsigned corV[3] = { 0x0A0A0C8Cu, 0x0A0A0CCCu, 0x0A0A0CEBu };
+    unsigned corV[3] = { bibCorAlpha(NV_C_GLASS_BG, 0.55f), bibCorAlpha(NV_C_GLASS_BG, 0.80f), bibCorAlpha(NV_C_GLASS_BG, 0.92f) };
     gfx_degrade((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 3, posV, corV); }
 }
 
@@ -152,7 +152,7 @@ static void bibListaLinhaPilhaTv(const LstLista *l, float y, float f, float a) {
   }
 
   unsigned cPri = pn_mistura(NV_C_GLASS_FG, NV_C_GLASS_BG, tInk);
-  unsigned cMut = pn_mistura(NV_C_GLASS_FG_66, 0x0B0C0E9Eu, tInk);
+  unsigned cMut = pn_mistura(NV_C_GLASS_FG_66, bibCorAlpha(NV_C_GLASS_BG, 0.62f), tInk);
 
   // Contagem à direita
   char cnt[48] = "";
