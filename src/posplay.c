@@ -259,6 +259,23 @@ void posplay_fechar(void) {
 #endif
 }
 
+// Outra coisa tomou a tela (a pergunta do outro corte, a folha de Fontes sem
+// video): o cartao sai na hora, para a contagem e solta o pedido. Diferente de
+// posplay_fechar, conserva o "Voltar" ja dado neste titulo. Zera o desenho
+// aqui porque, recolhido, posplay_atualizar nao roda e ele ficaria parado.
+void posplay_recolher(void) {
+  if (temPedidoEpisodio()) dispensado = 0;   // o pedido nao foi atendido
+  cancelarPreparo(0);
+  proximopreparo_cancelar();
+  preTentou = preVideoTentou = preVideoRenovou = 0;
+  pedT = pedE = 0; pedTitulo = -1;
+  pedAutomatico = automaticoEntregue = 0;
+  visivel = 0; zerarContagem(); foco = 0;
+  pausadoAval = 0; escurecerFator = 1.0f;
+  anim = 0.0f; curva = (PlrCurvaAnim){0};
+}
+int posplay_na_tela(void) { return visivel || anim > 0.0f; }
+
 static void cancelarAutomatico(void) {
   zerarContagem();
   if (pedAutomatico) {

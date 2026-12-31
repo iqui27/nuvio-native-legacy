@@ -199,7 +199,7 @@ static FarolVeredito veredito = { .regra = &regra };
 
 Uint32 SDL_GetTicks(void) { return gAgora; }
 static int stream_atual(void) { return 0; }
-typedef struct { int foraCache; } Stream;
+typedef struct { int foraCache, cacheNativo; } Stream;
 static Stream fonteAtual;
 static const Stream *stream_item(int i) { return i == 0 ? &fonteAtual : NULL; }
 static int video_pronto(void) { return videoAtivo; }
@@ -590,7 +590,10 @@ static void testa_escalada_sem_internet(void) {
   senseEscalarErroVOD(3);
   assert(!strcmp(erroTitulo, "A fonte respondeu, mas não entregou dados suficientes."));
   assert(!strcmp(erroDica, "As fontes torrent desta lista não estão no cache do debrid"));
-  foraDoCache = fonteAtual.foraCache = 0;
+  fonteAtual.cacheNativo = 1;   // o add-on ja a serve do cache dele: nao e a causa
+  senseEscalarErroVOD(3);
+  assert(strstr(erroDica, "Teste de velocidade"));
+  foraDoCache = fonteAtual.foraCache = fonteAtual.cacheNativo = 0;
 }
 
 // O Sense nao resolveu e so resta outro corte: pergunta, sem cartao nem folha.
