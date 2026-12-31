@@ -540,6 +540,7 @@
 // ------------------------------------------------------------ gatilhos 3.1
 #define FT_PILULA_FALHA        "Algo impediu o vídeo"
 #define FT_ABRE_O_FAROL        "abre o Sense"          // tecla desenhada ao lado
+#define FT_BALAO_FALHA         "Aperte para ver o motivo no Sense"   // o balao do CH+ (ilha.h)
 #define FT_OK_ABRE_O_FAROL     "OK abre o Sense"
 
 // ------------------------------- conserto calado (ALMA 5, issues 20, 33, 34)

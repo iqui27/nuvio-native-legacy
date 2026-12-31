@@ -16021,7 +16021,6 @@ void app_desenhar(Uint32 agora) {
       IlhaAtvCarga carga = { NULL, load.ms, load.addonsProntos, load.addonsTotal, load.fileiras, load.falhas, load.ativo };
       ilha_atividade_detalhes(i18n("Carregamento da Home"), stage);
       ilha_atividade_carga(&carga);
-      // O " · Detalhes" quem poe e a ilha (a pilula se expande no OK).
       if (load.ativo) ilha_atividade(i18n("Carregando fileiras…"), -1.0f);
       else if (concluida) ilha_atividade(i18n("Home carregada"), -1.0f);
     } else ilha_atividade_detalhes(NULL, NULL);
@@ -16073,6 +16072,8 @@ void app_desenhar(Uint32 agora) {
       if (layout_tv_ativo() && tela == TELA_BIBLIOTECA && !detail_aberto() && !vertudo_aberta())
         gfx_opacidade_grupo *= (1.0f - biblioteca_veu()) * (1.0f - ctx_veu());
       if (revelaIlha > 0.0f) gfx_opacidade_grupo *= revelaIlha;
+      // O balao so ensina o CH+ onde ele abre mesmo o aviso (app_evento).
+      ilha_balao_permitir(ilhaAvisoAtende() || (ilha_aviso_abre() && relogioFocoPermitido()));
       ilha_relogio_clicavel(!relogioSemClique());
       ilha_desenhar(agora);
       gfx_opacidade_grupo = opIlha;

@@ -1468,6 +1468,7 @@ static void anunciarItem(const Aviso *it) {
       e.titulo = it->titulo;
       e.tipo = ILHA_ACENTO; e.icone = "aj_download"; e.ms = 10000u;
       e.acao = 1; e.dica = i18n("Ver o que mudou");
+      e.balao = i18n("Aperte para ver o que mudou"); e.balaoId = "novidades";
       break;
     case AV_CRASH:
       // O DONO TIROU O CARTAO DO ARRANQUE em 23/09 ("tira a mensagem de enviar
