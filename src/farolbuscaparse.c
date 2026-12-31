@@ -814,50 +814,78 @@ static int contemPalavra(const char *txt, const char *termo) {
   return 0;
 }
 
-static int terminaEm(const char *txt, const char *fim, const char *suf) {
-  size_t n = strlen(suf);
-  return (size_t)(fim - txt) >= n && !memcmp(fim - n, suf, n);
+// A frase dobrada com '\n' entre orações: a pontuação separa «drama não, quero comédia».
+static void dobrarOracoes(const char *frase, char *dst, size_t cap) {
+  char parte[FAROL_BUSCA_FRASE_BYTES];
+  size_t u = 0;
+  dst[0] = '\0';
+  while (*frase) {
+    size_t n = strcspn(frase, ",.;:!?()\n"), len;
+    snprintf(parte, sizeof parte, "%.*s", (int)n, frase);
+    dobrarFrase(parte, dst + u, cap - u);
+    len = strlen(dst + u);
+    frase += n;
+    if (*frase) frase++;
+    if (!len) continue;
+    u += len;
+    if (u + 3 > cap) return;
+    dst[u++] = '\n';
+    dst[u] = '\0';
+  }
 }
 
-// «sem terror», «sem cenas de terror»: a negação pode vir algumas palavras antes.
+static int naLista(const char *w, const char *const *lista, size_t n) {
+  while (n--) if (!strcmp(w, lista[n])) return 1;
+  return 0;
+}
+#define NA_LISTA(w, l) naLista((w), (l), sizeof (l) / sizeof (l)[0])
+
+// Lê para trás, a partir do gênero em txt[pos], até uma negação ou uma palavra
+// que encerre a ligação entre as duas («que ainda não vi de terror» pede terror).
 // «no» fica de fora porque em português é «em o».
+static int generoNegado(const char *txt, size_t pos, size_t n) {
+  static const char *const LIGA[] = { "de", "do", "da", "a", "o", "um", "of", "an", "the",
+                                      "any", "ser", "ver", "cena", "cenas", "scene", "scenes",
+                                      "muito", "muita", "nada", "want", "like" };
+  static const char *const VERBO[] = { "quero", "gosto", "seja" };
+  static const char *const NEGA[] = { "nem", "exceto", "without", "except" };
+  char w[16], depois[16] = "";
+  int verbo = 0;
+  // «terror não»
+  if (!strncmp(txt + pos + n, " nao", 4) && (txt[pos + n + 4] == '\n' || !txt[pos + n + 4])) return 1;
+  while (pos > 0 && txt[pos - 1] == ' ') {
+    size_t fim = pos - 1, ini = fim;
+    while (ini > 0 && txt[ini - 1] != ' ' && txt[ini - 1] != '\n') ini--;
+    if (fim - ini >= sizeof w) return 0;
+    memcpy(w, txt + ini, fim - ini);
+    w[fim - ini] = '\0';
+    if (!strcmp(w, "sem") || NA_LISTA(w, NEGA)) return 1;
+    // «don't», «isn't»
+    if (!strcmp(w, "t")) return 1;
+    if (!strcmp(w, "nada") && (!strcmp(depois, "de") || !strcmp(depois, "muito"))) return 1;
+    if (!strcmp(w, "nao") || !strcmp(w, "not")) {
+      // «por que não uma comédia?» é convite; «porque não gosto de terror» nega.
+      int convite = (ini >= 4 && !strncmp(txt + ini - 4, "que ", 4) &&
+                     ((ini >= 8 && !strncmp(txt + ini - 8, "por ", 4)) ||
+                      (ini >= 7 && !strncmp(txt + ini - 7, "por", 3)))) ||
+                    (ini >= 4 && !strncmp(txt + ini - 4, "why ", 4));
+      return verbo || !convite;
+    }
+    if (NA_LISTA(w, VERBO)) verbo = 1;
+    else if (strcmp(w, "uma") && !NA_LISTA(w, LIGA)) return 0;
+    snprintf(depois, sizeof depois, "%s", w);
+    pos = ini;
+  }
+  return 0;
+}
+
 static int generoPedido(const char *txt, const char *termo) {
-  static const char *const MIOLO[] = { "ser", "uma", "cena", "cenas", "scene", "scenes", "the",
-                                       "quero", "seja", "ver", "gosto", "muito", "muita" };
-  static const char *const NEGA[] = { "sem", "nada", "nao", "nem", "exceto", "without", "not", "except" };
   size_t n = strlen(termo);
   const char *p = txt;
   while ((p = strstr(p, termo)) != NULL) {
-    if ((p == txt || p[-1] == ' ') && (p[n] == '\0' || p[n] == ' ')) {
-      const char *fim = p;
-      int negado = 0;
-      while (fim > txt) {
-        const char *ini = --fim;
-        char w[16];
-        size_t i, len;
-        while (ini > txt && ini[-1] != ' ') ini--;
-        len = (size_t)(fim - ini);
-        fim = ini;
-        if (len >= sizeof w) break;
-        memcpy(w, ini, len);
-        w[len] = '\0';
-        for (i = 0; i < sizeof NEGA / sizeof NEGA[0]; i++)
-          if (!strcmp(w, NEGA[i])) negado = 1;
-        // «nada, só terror» não nega; «por que não uma comédia?» é convite.
-        if (!strcmp(w, "nada") && strncmp(ini + len, " de ", 4)) negado = 0;
-        if (((!strcmp(w, "nao") || !strcmp(w, "not")) &&
-             (terminaEm(txt, ini, "por que ") || terminaEm(txt, ini, "porque ") ||
-              terminaEm(txt, ini, "why "))) || !strcmp(w, "so")) {
-          negado = 0;
-          break;
-        }
-        if (negado) break;
-        for (i = 0; i < sizeof MIOLO / sizeof MIOLO[0]; i++)
-          if (!strcmp(w, MIOLO[i])) break;
-        if (len > 2 && i == sizeof MIOLO / sizeof MIOLO[0]) break;
-      }
-      if (!negado) return 1;
-    }
+    if ((p == txt || p[-1] == ' ' || p[-1] == '\n') &&
+        (p[n] == '\0' || p[n] == ' ' || p[n] == '\n') &&
+        !generoNegado(txt, (size_t)(p - txt), n)) return 1;
     p++;
   }
   return 0;
@@ -941,7 +969,7 @@ void farolbusca_intencao_local(const char *frase, FarolBuscaLocal *out) {
     "nao vi", "nunca vi", "ainda nao", "inedito", "inedita",
     "novo", "nova", "novidade", "unseen", "never seen", "haven t seen", "new"
   };
-  char dob[FAROL_BUSCA_FRASE_BYTES];
+  char dob[FAROL_BUSCA_FRASE_BYTES], oracoes[FAROL_BUSCA_FRASE_BYTES + 2];
   size_t i;
   int min;
 
@@ -951,9 +979,10 @@ void farolbusca_intencao_local(const char *frase, FarolBuscaLocal *out) {
   if (!frase || !frase[0]) return;
 
   dobrarFrase(frase, dob, sizeof dob);
+  dobrarOracoes(frase, oracoes, sizeof oracoes);
 
   for (i = 0; i < sizeof GENEROS / sizeof GENEROS[0]; i++) {
-    if (generoPedido(dob, GENEROS[i].termo)) {
+    if (generoPedido(oracoes, GENEROS[i].termo)) {
       snprintf(out->genero, sizeof out->genero, "%s", GENEROS[i].canonico);
       break;
     }
