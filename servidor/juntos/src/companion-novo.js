@@ -366,7 +366,9 @@ function nVerParear() {
 }
 const nTvIcone = (id, icone, x) => nTvLisa(id, '<span class="' + (x || "") + '">' + ph(icone, 1) + '</span>');
 function nGuarda(k, icone, t, d, extra, tv) {
-  return { k, tv: tv || nTvIcone(k, icone), warn: true, esq: nCh(t, d), html: extra || "" };
+  // No Duo aberto/mesa o texto e as acoes vao para o painel principal; o
+  // cartao da esquerda fica so com o simbolo do estado.
+  return { k, tv: tv || nTvIcone(k, icone), warn: true, esq: "", html: nCh(t, d) + (extra || "") };
 }
 // O que cada situacao da conexao mostra; null = seguir para a tela normal.
 function nBloqueio(s) {
@@ -745,8 +747,10 @@ function nMede() {
   // O Safari do Duo pode ampliar o layout ate a borda por baixo da barra lateral.
   if (nMede.w !== w) document.documentElement.style?.setProperty("--janela", w + "px");
   nMede.w = w;
-  const toque = !!window.matchMedia?.("(pointer: coarse)").matches;
-  const p = !toque ? "" : w > h ? (w >= 600 && (h >= 480 || w >= 650 && h >= 300) ? "aberto" : "") : w >= 600 ? "mesa" : w >= 440 && w / h > 0.6 ? "fechado" : "";
+  // O PWA do Duo pode reportar ponteiro fine; os pontos de toque continuam
+  // sendo a prova de que a tela e de toque.
+  const toque = !!window.matchMedia?.("(pointer: coarse)").matches || (navigator.maxTouchPoints || 0) > 0;
+  const p = !toque ? "" : w > h ? (w >= 600 && (h >= 480 || w >= 650 && h >= 300) ? "aberto" : "") : w >= 600 ? "mesa" : w >= 380 && w / h > 0.6 ? "fechado" : "";
   if (p === nPose) return;
   nPose = p;
   if (p) document.documentElement.dataset.duo = p; else delete document.documentElement.dataset.duo;
