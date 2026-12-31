@@ -3,8 +3,9 @@
 **Uso editorial · 30/12/2026 · [#961](https://github.com/iqui27/nuvio-native-legacy/issues/961)**
 
 O endereço `/tv/` abre o aplicativo VIDAA em TVs e projetores, inclusive por atalhos.
-Preserve a abertura direta. O bloco abaixo pode entrar na página de downloads ou na
-ajuda de instalação. Na ajuda dentro do VIDAA, omita o link que abre o próprio app.
+Preserve a abertura direta. O bloco abaixo está na ajuda de instalação
+([INSTALAR.md](../INSTALAR.md) e [INSTALL.md](../INSTALL.md)). Na ajuda dentro do
+VIDAA, omita o link que abre o próprio app.
 
 ---
 

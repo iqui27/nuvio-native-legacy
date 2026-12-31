@@ -15,15 +15,18 @@ extern void sensepolitica_atual(SensePoliticaSnap *snap) __attribute__((weak_imp
 extern int  sensepolitica_permite(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
 extern int  sensepolitica_bonus(const SensePolitica *p, const CatItem *ci) __attribute__((weak_import));
 extern int  sensepolitica_ordenar_sofa(const SensePolitica *p, const CatItem *const *it, int *idx, int n) __attribute__((weak_import));
+extern const char *i18n(const char *s) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak sensepolitica_atual
 #pragma weak sensepolitica_permite
 #pragma weak sensepolitica_bonus
 #pragma weak sensepolitica_ordenar_sofa
+#pragma weak i18n
 extern void sensepolitica_atual(SensePoliticaSnap *snap);
 extern int  sensepolitica_permite(const SensePolitica *p, const CatItem *ci);
 extern int  sensepolitica_bonus(const SensePolitica *p, const CatItem *ci);
 extern int  sensepolitica_ordenar_sofa(const SensePolitica *p, const CatItem *const *it, int *idx, int n);
+extern const char *i18n(const char *s);
 #endif
 
 #define FA_PROG_JANELA 256
@@ -361,14 +364,16 @@ static int proximoGeneroItem(const char **cursor, int *primeiro,
 }
 
 static int itemTemGenero(const CatItem *c, const char *genero) {
-  const char *cur;
+  const char *cur, *tr;
   int primeiro = 1;
   char tok[64];
   if (!genero || !genero[0]) return 1;
   if (!c || !c->genero[0]) return 0;
   cur = c->genero;
+  // O catálogo guarda o gênero no idioma da interface; quem pede usa o nome canônico.
+  tr = i18n ? i18n(genero) : genero;
   while (proximoGeneroItem(&cur, &primeiro, tok, sizeof tok))
-    if (igualSemCaixa(tok, genero)) return 1;
+    if (igualSemCaixa(tok, genero) || igualSemCaixa(tok, tr)) return 1;
   return 0;
 }
 

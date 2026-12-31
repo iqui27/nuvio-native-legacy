@@ -4,7 +4,16 @@
 #include "plex.h"
 #include "servidores.h"
 #include "srvidx.h"
-#include "stub_perfisessao.h"
+#include "perfis.h"
+static uint64_t sessaoTeste = 5, baseTeste = 5;
+uint64_t perfis_sessao_geracao(void) { return sessaoTeste; }
+int perfis_sessao_atual(uint64_t g) { return g == sessaoTeste; }
+int perfis_sessao_travar(uint64_t g) { return perfis_sessao_atual(g); }
+int perfis_sessao_tentar(uint64_t g) { return perfis_sessao_travar(g); }
+void perfis_sessao_destravar(void) {}
+int perfis_fonte_atual(uint64_t g) { return g >= baseTeste && g <= sessaoTeste; }
+int perfis_fonte_travar(uint64_t g) { return perfis_fonte_atual(g); }
+uint64_t perfis_fonte_base(void) { return baseTeste; }
 #include "idbase.h"
 #include <assert.h>
 #include <stdio.h>
@@ -641,7 +650,9 @@ static void integracao(void) {
 
   assert(specialN == 4 && lista);
   free(lista); lista = NULL;
-  { PlexPreparo *p = plex_preparo_capturar(); assert(p);
+  { PlexPreparo *p = plex_preparo_capturar(); assert(p && plex_preparo_atual(p));
+    sessaoTeste++;                  // token renewed: same owner, same query
+    assert(plex_preparo_atual(p));
     assert(plex_preparo_consultar(p, "tt0000201:0:5", "series", nuncaCancela, NULL, &lista) == 4 && lista);
     for (int i = 0; i < 4; i++) plex_reproducao_fim(lista[i].url, 0, 0);
     free(lista); lista = NULL;
@@ -649,7 +660,11 @@ static void integracao(void) {
     p = plex_preparo_capturar(); assert(p);
     int nextN = plex_preparo_consultar(p, "tt0000201:2:0", "series", nuncaCancela, NULL, &lista);
     assert(nextN == 4 && lista);
-    free(lista); lista = NULL; plex_preparo_liberar(p); }
+    free(lista); lista = NULL;
+    baseTeste = ++sessaoTeste;      // another owner
+    assert(!plex_preparo_atual(p));
+    assert(plex_preparo_consultar(p, "tt0000201:2:0", "series", nuncaCancela, NULL, &lista) == -1 && !lista);
+    plex_preparo_liberar(p); }
   assert(plex_consultar_t("tt0000201:2:0", "series", nuncaCancela, NULL, &lista) == 4 && lista);
   free(lista); lista = NULL;
   assert(plex_consultar_t("tt0000201:3:1", "series", nuncaCancela, NULL, &lista) == 0 && !lista);  // no such episode

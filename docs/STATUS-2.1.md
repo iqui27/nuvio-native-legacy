@@ -1,12 +1,24 @@
 # Status do lançamento Nuvio 2.1
+> **USB #1286 · 2026-12-31** — Fatia de casamento título↔arquivo em `cursor/usb-casamento-titulo-312c` sobre `93d1270fb`. `usbmedia_casar` exige chave igual e filtra ano quando os dois lados o conhecem; `usbmedia_buscar` exige tokens inteiros. Sem UI, busca nem player. `tests/usbmedia.sh` falhou antes (`usbmedia_casar`/`usbmedia_buscar` ausentes) e passou depois. Portable strict-hex com lote usbmedia: `PASS=35 WARN=0 SKIP=0 FAIL=0`. Pendentes: descoberta da #1673, integração na busca/fontes, reprodução e USB físico em TV.
+> **RTL Home · 2026-12-30** — Fatia seguinte da #260 após a #1651: com `NUVIO_HOME_RTL=1`, todas as fileiras `FILEIRA_POSTER` da Home clássica de TV espelham geometria, D-pad e menu. `NUVIO_TEST_HOME_RTL=1` em `tests/home_scroll_shot.c` falhou antes (`row1Next` ainda LTR) e passou depois. Pendentes: `FILEIRA_NORMAL` padrão, outras formas, Dinâmica, M6, chave em Ajustes, revisão visual e TV física.
 > **Canto/B3 · 2026-12-28** — Correção sobre #1485 em `devin/1798498394-canto-b3`, commit `511fd5a01` (base `fa3b31347`). Host Linux GLES2 1920×1080, FROM a 40% com trilhos de 760 e 420 px, sem sobreposição nas capturas corrigidas de 350, 400 e 550 ms. Passou `tests/abrecine.sh`. O harness `tests/player_loading.sh` falha ao compilar também na base. Pendentes revisão visual e FPS em TV real.
 
-Atualizado em **2026-12-31 04:42 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-31 04:45 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
-## Estado verificado em 2026-12-31 04:42 UTC
+## Estado verificado em 2026-12-31 04:45 UTC
 
-- `origin/integracao/2.1`: **`2a6b08763`**. Issue [#695](https://github.com/iqui27/nuvio-native-legacy/issues/695) continua aberta: v2.0.8 e v2.1.0 seguem sem pacote Mac. Fatia zero já mergeada: [#1647](https://github.com/iqui27/nuvio-native-legacy/pull/1647) (`NUVIO_MAC_REQUIRE_ARM64` na cadeia libmpv).
-- Branch `cursor/mac-dmg-arm64-prova-d67b`: a auditoria `--mount-only` passa a remontar o DMG e exigir arm64, assinatura e, quando houver Frameworks, as mesmas dependências empacotadas. `tests/mac_dmg_arm64.py` falhou antes (5 casos) e passou depois. Portable `PASS=35 WARN=0 SKIP=0 FAIL=0` com `--lote-tests tests/mac_dmg_arm64.py`. Host Apple Silicon (`uname -m` = arm64): preview `/tmp/nuvio-695-mac` é Mach-O arm64; DMG diagnóstico local `Nuvio-mac-arm64.dmg` (mínimo 26.0, 50 dylibs, SHA-256 `1a48f12d363bb766e0e6b63adff3ad662af05cb7e80f262292b62b7bd67ebccf`) passou `desktop-proof.py --mount-only`. Build sem `local.properties` (`--allow-unconfigured`); **não** publicado; app **não** aberto pelo Finder. Falta para fechar #695: DMG configurado, publicado, e primeira abertura em Mac Apple Silicon.
+- `origin/integracao/2.1`: **`9f40be0a7`**. Issue [#695](https://github.com/iqui27/nuvio-native-legacy/issues/695) continua aberta: v2.0.8 e v2.1.0 seguem sem pacote Mac. Fatia zero já mergeada: [#1647](https://github.com/iqui27/nuvio-native-legacy/pull/1647) (`NUVIO_MAC_REQUIRE_ARM64` na cadeia libmpv).
+- Branch `cursor/mac-dmg-arm64-prova-d67b`, PR [#1694](https://github.com/iqui27/nuvio-native-legacy/pull/1694): a auditoria `--mount-only` passa a remontar o DMG e exigir arm64, assinatura e, quando houver Frameworks, as mesmas dependências empacotadas. `tests/mac_dmg_arm64.py` falhou antes (5 casos) e passou depois. Portable `PASS=35 WARN=0 SKIP=0 FAIL=0` com `--lote-tests tests/mac_dmg_arm64.py`. Host Apple Silicon (`uname -m` = arm64): preview `/tmp/nuvio-695-mac` é Mach-O arm64; DMG diagnóstico local `Nuvio-mac-arm64.dmg` (mínimo 26.0, 50 dylibs, SHA-256 `1a48f12d363bb766e0e6b63adff3ad662af05cb7e80f262292b62b7bd67ebccf`) passou `desktop-proof.py --mount-only`. Build sem `local.properties` (`--allow-unconfigured`); **não** publicado; app **não** aberto pelo Finder. Falta para fechar #695: DMG configurado, publicado, e primeira abertura em Mac Apple Silicon.
+
+## Estado verificado em 2026-12-31 01:30 UTC
+
+- Branch `cursor/tv-conteudo-961-2328` sobre `origin/integracao/2.1` `a8aebe5e9` (merge da #1661). Fatia da [#961](https://github.com/iqui27/nuvio-native-legacy/issues/961) depois da [#1650](https://github.com/iqui27/nuvio-native-legacy/pull/1650): o texto de downloads por TV entra em `INSTALAR.md` e `INSTALL.md`. `/tv/` continua abrindo o app VIDAA. `tests/tv21_conteudo.sh` falhou antes e passou depois. Portable `--strict-hex` na base anterior: `PASS=36 WARN=0 SKIP=0 FAIL=0`. Sem publicação.
+- Conferência pública em 31/12/2026: `/tv/versao.txt` = `2.0.0`; `/tv/` redireciona para `/tv/2.0.0/mt/`; HTML MT e ST com `NV_APP_VERSAO="2.0.0"`. Pendentes: republicação autorizada, conferência MT/ST depois do rollout e HLS no Hisense M2SE Pro.
+
+## Skip scene #342 — fatia do temporizador · 2026-12-31
+
+- Branch `cursor/skip-scene-timer-fd4d`, código `738e03381` sobre `17778e713`. Continuação da #1639: o cartão isolado some em 10 s sem foco; o OK só vale enquanto o último quadro o deixou visível. Sem fonte de horários, persistência, UI ou seek no app.
+- `tests/cenasensivel.sh` falhou antes (API ausente) e passou depois, inclusive ASan/UBSan. `tests/intro.sh` e `tests/intro_contrib.sh` passaram. Portable strict-hex: `PASS=37 WARN=0 SKIP=0 FAIL=0`. Pendentes: decisão da fonte de horários, integração no player e validação visual/TV.
 
 ## Regras de continuidade — não negociáveis
 
@@ -448,7 +460,7 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 ### Vídeos USB #1286 — 2026-12-30
 
 - `devin/1798655000-usb-list`, código `fb985f738` sobre `0265724f4`. Experimento desligado de fábrica. Definir `NUVIO_USB_MEDIA` com a pasta absoluta do volume e pressionar OK em Ajustes › Esta TV › Armazenamento › Lugares › Pendrive. Prévia de até seis títulos, leitura em segundo plano com prazo cooperativo de 500 ms. Voltar restaura o cartão de espaço.
-- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. Descoberta automática, busca e reprodução seguem na #1286.
+- Linux PASS em usbmedia (também ASan/UBSan), lugares, ajustes_lugares e gates portáteis strict-hex (34/34). Capturas host 1920×1080 com fixture. Pendentes revisão visual e teste em TV com USB físico. A descoberta automática do volume ficou na #1673. O casamento título↔arquivo ficou na branch `cursor/usb-casamento-titulo-312c`. Busca na UI e reprodução seguem na #1286.
 
 ### Cache direto USB (#764) — 30/12/2026
 

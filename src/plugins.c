@@ -694,11 +694,11 @@ PluginsConsulta *plugins_consulta_capturar(void) {
   memcpy(c->tmdb, tmCache, sizeof c->tmdb);
   c->grupo = grupoDe(); c->job = rede_job_criar(c->grupo);
   pthread_mutex_unlock(&trava);
-  if (!c->job || !nv_perfil_sessao_atual(c->sessao)) { plugins_consulta_liberar(c); return NULL; }
+  if (!c->job || !nv_perfil_fonte_atual(c->sessao)) { plugins_consulta_liberar(c); return NULL; }
   return c;
 }
 int plugins_consulta_atual(const PluginsConsulta *c) {
-  if (!c || !nv_perfil_sessao_atual(c->sessao) || rede_job_estado(c->job) != REDE_OK ||
+  if (!c || !nv_perfil_fonte_atual(c->sessao) || rede_job_estado(c->job) != REDE_OK ||
       c->disponivel != plugins_disponivel() || strcmp(c->chaveTmdb, desc_chave_tmdb_reserva())) return 0;
   DebridContexto debrid;
   debrid_contexto_capturar(&debrid);

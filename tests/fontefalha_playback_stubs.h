@@ -132,7 +132,7 @@ void stream_preferir(int indice) {
 }
 int stream_verificar_indice_sessao(int indice, uint64_t sessao) {
   if (entradaTeste != FJOB_NEXT_MANUAL) foraDoCenario(__func__);
-  assert(indice == 1 && perfis_sessao_atual(sessao) && fonteJob.listaGeracao == lista);
+  assert(indice == 1 && perfis_fonte_atual(sessao) && fonteJob.listaGeracao == lista);
   return indice;
 }
 void tbabrir_chave(char *out, unsigned n, const char *url, const char *hash, const char *arquivo, uint64_t bytes) {

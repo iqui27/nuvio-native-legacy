@@ -54,7 +54,9 @@ static char chaveConta[SN][200];
 static char chaveLocal[SN][200];
 static int  alvoT, alvoE;
 static pthread_mutex_t chaveTrava = PTHREAD_MUTEX_INITIALIZER;
-static uint64_t sessaoAtual;
+// sessaoAtual identifica a conta e o perfil; sessaoTeto e a ultima sessao dela
+// (renovar o token avanca so o teto e conserva chaves e contextos em uso).
+static uint64_t sessaoAtual, sessaoTeto;
 static atomic_uint tbGeracao, contaGeracao[DEBRID_N];
 unsigned debrid_tb_geracao(void) { return atomic_load(&tbGeracao); }
 unsigned debrid_conta_geracao(int q) { return q >= 0 && q < DEBRID_N ? atomic_load(&contaGeracao[q]) : 0; }
@@ -328,7 +330,7 @@ int debrid_aplicar_chaves_conta(const DebridConta *c, uint64_t sessao) {
   int q;
   if (!c) return 0;
   pthread_mutex_lock(&chaveTrava);
-  if (sessao != sessaoAtual) { pthread_mutex_unlock(&chaveTrava); return 0; }
+  if (sessao < sessaoAtual || sessao > sessaoTeto) { pthread_mutex_unlock(&chaveTrava); return 0; }
   for (q = 0; q < SN; q++) {
     snprintf(chaveConta[q], sizeof chaveConta[q], "%.*s", (int)sizeof c->chave[q] - 1, c->chave[q]);
     efetiva(q, 0);
@@ -348,10 +350,16 @@ void debrid_aplicar_chaves_locais(const DebridConta *c) {
 }
 void debrid_abrir_sessao(uint64_t sessao) {
   pthread_mutex_lock(&chaveTrava);
-  sessaoAtual = sessao;
+  sessaoAtual = sessaoTeto = sessao;
   memset(chaveConta, 0, sizeof chaveConta); alvoT = alvoE = 0;
   atomic_store(&foraCache, 0);
   for (int q = 0; q < SN; q++) efetiva(q, 1);
+  pthread_mutex_unlock(&chaveTrava);
+}
+
+void debrid_renovar_sessao(uint64_t sessao) {
+  pthread_mutex_lock(&chaveTrava);
+  if (sessao > sessaoTeto) sessaoTeto = sessao;
   pthread_mutex_unlock(&chaveTrava);
 }
 

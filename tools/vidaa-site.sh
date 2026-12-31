@@ -93,6 +93,24 @@ for modo in mt st; do
     echo "  real:  $WASM_SHA_REAL" >&2
     exit 1
   }
+
+  # O HTML precisa declarar a mesma versao do appinfo. Sem isto, um build
+  # antigo (NV_APP_VERSAO=2.0.0) entra no pacote e versao.txt anuncia a
+  # versao da arvore. O /tv/ publico da #961 ainda serve 2.0.0 nos tres
+  # pontos; esta guarda impede republicar um HTML velho com manifesto novo.
+  HTML_VER=$(sed -n "s/.*NV_APP_VERSAO[[:space:]]*=[[:space:]]*[\"']\\([^\"']*\\)[\"'].*/\\1/p" "$ENTRADA/$modo/index.html" | head -1)
+  [ -n "$HTML_VER" ] || {
+    echo "vidaa-site.sh: $modo/index.html sem NV_APP_VERSAO" >&2
+    exit 1
+  }
+  [ "$HTML_VER" != "@NUVIO_APP_VERSION@" ] || {
+    echo "vidaa-site.sh: $modo/index.html ainda tem @NUVIO_APP_VERSION@" >&2
+    exit 1
+  }
+  [ "$HTML_VER" = "$VERSAO" ] || {
+    echo "vidaa-site.sh: $modo/index.html NV_APP_VERSAO=$HTML_VER, appinfo=$VERSAO" >&2
+    exit 1
+  }
 done
 
 # Cria saida, filtra e copia os 6 arquivos de cada modo.
