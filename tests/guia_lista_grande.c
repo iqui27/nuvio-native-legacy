@@ -132,6 +132,15 @@ int main(void) {
   rules.kids = 1; completa(); CONFERE(gv_total_n == 0, "Kids deixou passar %d canais", gv_total_n);
   rules.kids = 0; completa(); CONFERE(gv_total_n == N_CANAIS, "depois do Kids: %d", gv_total_n);
 
+  /* Bloqueio mudou sem ninguem avisar: a proxima chamada do desenho refaz tudo, e so uma vez. */
+  snprintf(rules.blocked_channel, sizeof rules.blocked_channel, "%s", canais[3].id); gv_snapshot();
+  CONFERE(gv_total_n == N_CANAIS - 1, "regra nova esperou: %d canais", gv_total_n);
+  g5_grant(&lease, profile, "", canais[3].id, time(NULL), 3600, 1); gv_snapshot();
+  CONFERE(gv_total_n == N_CANAIS, "liberacao esperou: %d canais", gv_total_n);
+  memset(&lease, 0, sizeof lease); gv_snapshot();
+  CONFERE(gv_total_n == N_CANAIS - 1, "liberacao vencida esperou: %d canais", gv_total_n);
+  rules.blocked_channel[0] = 0; gv_snapshot(); CONFERE(!gv_bloqueio_mudou(), "bloqueio nunca assenta");
+
   /* Seta no horario: so as linhas, na chamada do desenho. */
   gv_tdesl = 30; gv_snap_janela = 1; Uint32 antes = SDL_GetTicks();
   double t = agora_ms(); gv_snapshot(); t = agora_ms() - t; (void)antes;

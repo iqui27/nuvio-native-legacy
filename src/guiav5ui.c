@@ -2720,8 +2720,15 @@ static void gv_idx_por(int k,int raw){
   }
   gv_idx[k]=raw;
 }
+/* Bloqueios e liberacao por PIN que valiam na ultima passada: mudou um, a lista
+ * inteira tem de ser refeita ja, senao um nome bloqueado segue nos fixados. */
+static G5Rules gv_idx_regras;
+static G5Lease gv_idx_lib;
+static int gv_bloqueio_mudou(void){
+  return memcmp(&gv_idx_lib,&lease,sizeof lease)||memcmp(&gv_idx_regras,&rules,sizeof rules);
+}
 static int gv_idx_vale(void){
-  return gv_idx_ok&&gv_idx_lista==guia_busca_revisao()&&!strcmp(gv_idx_grupo,gv_grupo)&&!strcmp(gv_idx_fonte,gv_fonte);
+  return gv_idx_ok&&!gv_bloqueio_mudou()&&gv_idx_lista==guia_busca_revisao()&&!strcmp(gv_idx_grupo,gv_grupo)&&!strcmp(gv_idx_fonte,gv_fonte);
 }
 /* Refaz so as linhas da janela. 0 = a ordem guardada nao serve, e quem chamou
  * faz a passada completa. */
@@ -2776,7 +2783,7 @@ static void gv_snapshot(void){
   static unsigned ult_lista;unsigned lista=guia_busca_revisao();
   gv_fonte_validar();
   /* Filtro vazio com lista carregada (Favoritos sem canal) tambem respeita o intervalo. */
-  if((gv_n||gv_total_n) && !gv_snap_force && agora-ult<(lista!=ult_lista?250u:10000u) && !strcmp(ult_screen,screen)){
+  if((gv_n||gv_total_n) && !gv_snap_force && agora-ult<(lista!=ult_lista?250u:10000u) && !strcmp(ult_screen,screen) && !gv_bloqueio_mudou()){
     if(!gv_snap_janela&&agora-ult_janela<(rev!=ult_rev?250u:carregando?2000u:10000u))return;
     if(gv_copiar_janela()){ult_janela=agora;ult_rev=rev;return;}
   }
@@ -2789,6 +2796,7 @@ static void gv_snapshot(void){
   gv_janela_revisao=lista;
   ult=ult_janela=agora;ult_rev=rev;ult_lista=lista;gv_snap_force=gv_snap_janela=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
   gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
+  memcpy(&gv_idx_regras,&rules,sizeof rules);memcpy(&gv_idx_lib,&lease,sizeof lease);
   gv_idx_ok=1;gv_idx_lista=lista;memcpy(gv_idx_grupo,gv_grupo,sizeof gv_grupo);memcpy(gv_idx_fonte,gv_fonte,sizeof gv_fonte);
   memset(gv_cat_memo,0,sizeof gv_cat_memo);
   int rec_idx[64];gv_recent_n=guia_canais_recentes(rec_idx,64);
