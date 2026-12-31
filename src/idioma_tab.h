@@ -2015,6 +2015,7 @@
   { "Aguardando aprovação · restam %02d:%02d", "Waiting for approval · %02d:%02d remaining" },
   { "Aguardando aprovação · vale por mais %d min", "Waiting for approval · valid for another %d min" },
   { "Aguardando aprovação · vale por mais %d s", "Waiting for approval · valid for another %d s" },
+  { "Aguardando as falas…", "Waiting for the dialogue…" },
   { "Aguardando atividade em comum", "Waiting for shared activity" },
   { "Aguardando celular", "Waiting for phone" },
   { "Aguardando confirmação…", "Waiting for confirmation…" },

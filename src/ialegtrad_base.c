@@ -1,5 +1,8 @@
 #include "ialegtrad_base.h"
 #include "linguas.h"
+#ifdef NV_ANDROID
+#include "tbqueima.h"
+#endif
 #include <string.h>
 #include <strings.h>
 
@@ -10,6 +13,12 @@ static int dialogoOriginal(const LegUiCand *f) {
   if (f->letreiro || f->tipo == LING_LEG_FORCADA || f->tipo == LING_LEG_LETREIROS) return 0;
   if (ling_letreiro(f->nome, 0) || ling_letreiro(f->rotulo, 0) || ling_letreiro(f->arquivo, 0))
     return 0;
+#ifdef NV_ANDROID
+  // No Android a embutida SRT/VTT toca pelo Media3 e nunca vira origem da
+  // traducao — o colhedor so assume ASS (ou tudo, com o TorBox queimando):
+  // oferecer seria promessa vazia.
+  if (f->embutida && strcasecmp(f->formato, "ASS") && !tbq_ativo()) return 0;
+#endif
   return !strcasecmp(f->formato, "SRT") || !strcasecmp(f->formato, "VTT") ||
          (f->embutida && !strcasecmp(f->formato, "ASS"));
 }
@@ -28,6 +37,24 @@ const LegUiCand *ialegtrad_base(const LegUiCand *faixas, int n,
     if (!addon) addon = f;
   }
   return addon;
+}
+
+int ialegtrad_base_listar(const LegUiCand *faixas, int n, int *sai, int max) {
+  int total = 0, i;
+  if (!faixas || !sai || max <= 0) return 0;
+  for (i = 0; i < n && total < max; i++) {
+    const LegUiCand *f = &faixas[i];
+    if (!f->embutida || !ling_tem_nome(f->idioma) || !ling_casa(f->idioma, "en") || !dialogoOriginal(f)) continue;
+    sai[total++] = i;
+  }
+  { int a0 = total;
+    for (i = 0; i < n && total < max; i++) {
+      const LegUiCand *f = &faixas[i];
+      if (f->embutida || !ling_tem_nome(f->idioma) || !ling_casa(f->idioma, "en") || !dialogoOriginal(f)) continue;
+      sai[total++] = i;
+    }
+    (void)a0; }
+  return total;
 }
 
 int ialegtrad_capturar_embutida(IaLegTradLote *lote, uint64_t sessao, unsigned geracao,

@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "بانتظار الموافقة · الوقت المتبقي %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "بانتظار الموافقة · صالح %d دقيقة أخرى"),
   T("Aguardando aprovação · vale por mais %d s", "بانتظار الموافقة · صالح %d ثانية أخرى"),
+  T("Aguardando as falas…", "في انتظار الحوار…"),
   T("Aguardando atividade em comum", "بانتظار نشاط مشترك"),
   T("Aguardando celular", "في انتظار الهاتف"),
   T("Aguardando confirmação…", "بانتظار التأكيد…"),

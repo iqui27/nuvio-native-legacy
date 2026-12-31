@@ -434,6 +434,9 @@ PontoLegResultado pontoleg_achar(const PontoLegPedido *p) {
     r.confianca = fmin(l[1].conf, l[2].conf); r.cobertura = fmin(l[1].cob, l[2].cob);
   } else { r.falas = l[usado].falas; r.confianca = l[usado].conf; r.cobertura = l[usado].cob; }
   if (longe(p, t)) { r.motivo = PONTOLEG_LONGE; goto fim; }
+  /* As contas depois do ultimo alinhamento tambem obedecem ao teto. */
+  if (p->cancelar && p->cancelar(p->usuario)) { r.motivo = PONTOLEG_CANCELADO; goto fim; }
+  if (passou(&c) >= c.orcamento) { r.motivo = PONTOLEG_PRAZO; goto fim; }
   r.aceito = 1; r.motivo = PONTOLEG_OK; r.motor = AUTOSYNC_OK;
   r.ponto = t; r.destino = fmax(0, t - PONTOLEG_RECUO);
 fim:

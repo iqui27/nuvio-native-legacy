@@ -2015,6 +2015,7 @@
   T("Aguardando aprovação · restam %02d:%02d", "等待核准 · 剩餘 %02d:%02d"),
   T("Aguardando aprovação · vale por mais %d min", "等待核准 · 還有 %d 分鐘有效"),
   T("Aguardando aprovação · vale por mais %d s", "等待核准 · 還有 %d 秒有效"),
+  T("Aguardando as falas…", "等待對話…"),
   T("Aguardando atividade em comum", "等待共同活動"),
   T("Aguardando celular", "正在等待手機連線"),
   T("Aguardando confirmação…", "正在等待確認…"),

@@ -7,6 +7,11 @@
 #include "../src/legendasui.c"
 #include "linguas.h"
 #include "../src/legauto.c"
+
+// Sem servico de traducao nesta bancada: as linhas de base nunca aparecem.
+int ialegtrad_disponibilidade(void) { return IALEGTRAD_INDISPONIVEL; }
+int ialegtrad_base_listar(const LegUiCand *f, int n, int *sai, int max) { (void)f; (void)n; (void)sai; (void)max; return 0; }
+
 #include <assert.h>
 static int tv;
 int player_osd_novo(void) { return tv; }
