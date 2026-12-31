@@ -39,6 +39,7 @@ extern void senseregras_esquecer(void) __attribute__((weak_import));
 extern void sensebyok_esquecer_tudo(void) __attribute__((weak_import));
 extern void avatar_store_apagar_perfil(int indice) __attribute__((weak_import));
 extern void farolconsent_esquecer_perfil(int indice) __attribute__((weak_import));
+extern unsigned long long farolconsent_identidade(int *, unsigned long long *) __attribute__((weak_import));
 #elif defined(__GNUC__) || defined(__clang__)
 #pragma weak sensesofa_reavaliar
 #pragma weak senseregras_apagar_perfil
@@ -50,6 +51,7 @@ extern void senseregras_esquecer(void);
 extern void sensebyok_esquecer_tudo(void);
 extern void avatar_store_apagar_perfil(int indice) __attribute__((weak));
 extern void farolconsent_esquecer_perfil(int indice) __attribute__((weak));
+extern unsigned long long farolconsent_identidade(int *, unsigned long long *) __attribute__((weak));
 #endif
 
 static void esquecerPermissaoDaVaga(int indice) {
@@ -60,9 +62,16 @@ static void esquecerPermissaoDaVaga(int indice) {
 #endif
 }
 
+static unsigned long long contaDaLimpeza(void) {
+#if defined(__GNUC__) || defined(__clang__)
+  if (farolconsent_identidade) return farolconsent_identidade(NULL, NULL);
+#endif
+  return 0;
+}
+
 static void esquecerPerfilRemovido(int indice) {
   esquecerPermissaoDaVaga(indice);
-  ialegtrad_cache_esquecer();
+  ialegtrad_cache_esquecer_perfil(contaDaLimpeza(), indice);
 }
 
 static _Atomic uint64_t sessaoGeracao = 1;
@@ -659,9 +668,10 @@ publicar:
   // Um índice pode pertencer a outra pessoa após uma exclusão. Uma edição
   // do nome, uma leitura do cache ou o primeiro carregamento não são criação.
   if (listaDaRede && n && (!dono[0] || !strcmp(dono, novoDono))) {
-    if (nAvataresOrfaos) ialegtrad_cache_esquecer();
-    for (int i = 0; i < nAvataresOrfaos; ++i)
+    for (int i = 0; i < nAvataresOrfaos; ++i) {
+      ialegtrad_cache_esquecer_perfil(contaDaLimpeza(), avataresOrfaos[i]);
       esquecerPermissaoDaVaga(avataresOrfaos[i]);
+    }
     for (int i = 0; i < novos; ++i) {
       int j = 0;
       while (j < n && lista[j].indice != tmp[i].indice) j++;
