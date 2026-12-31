@@ -91,6 +91,8 @@ static int pedirProximaFonteVOD(int indice,int motivo) {
 static int pausaPessoa, scrubbing, retomarDialogo, durDivDialogo, retomadaAplicada=1, comVideo=1;
 static PlayInicio inicioPlay;
 static int buscaEmVoo(void) { return 0; }
+#define player_inicio_motivo(m) ((void)0)
+#define player_inicio_folha() ((void)0)
 #include "consumidores.inc"
 
 static void preparar(Uint32 t) {
