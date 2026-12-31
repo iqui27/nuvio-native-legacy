@@ -609,6 +609,7 @@ GfxRecorteAnt gfx_recorte_dentro(float x, float y, float w, float h) {
 void gfx_recorte_voltar(GfxRecorteAnt ant) { (void)ant; }
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_txt(void) { return 1.0f; }
+float gfx_escala_tela_txt(void) { return 1.0f; }
 float gfx_escala_txt_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float ant) { (void)ant; }
 int txt_largura(TxtEstilo e, const char *s) { (void)e; return s ? (int)strlen(s) * 9 : 0; }
