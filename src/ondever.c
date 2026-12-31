@@ -615,6 +615,9 @@ int ondever_estado(const char *nome) {
   // Channel subscriptions belong to the host service, not the standalone
   // app. Keep availability information without an inaccurate launch/store action.
   if(strstr(key,"amazonchannel") || strstr(key,"appletvchannel")) return ONDE_INFO;
+  // Perfil infantil sem compras: ondever_abrir recusa, entao a linha nao pode
+  // oferecer abrir nem loja.
+  if(perfil_regra_compras()) return ONDE_INFO;
 #if defined(__ANDROID__)
   pthread_mutex_lock(&appsTrava);
   int pronto = appsAndroidPronto;

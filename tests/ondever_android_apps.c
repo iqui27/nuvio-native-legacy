@@ -22,6 +22,7 @@ char *android_listar_apps(void) {
   while(!releaseQuery)pthread_cond_wait(&cond,&gate);
   char *r=fail?NULL:strdup(response);pthread_mutex_unlock(&gate);return r;
 }
+int perfil_regra_compras(void) { return 0; }
 int android_abrir_app(const char *id) { (void)id;return 1; }
 int android_abrir_loja(const char *id,const char *name) { (void)id;(void)name;return 1; }
 const char *desc_chave_tmdb_reserva(void) { return ""; }
