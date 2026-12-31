@@ -247,6 +247,7 @@ static const Item TELA[] = {
         OPC(AJ_LEG_FORCADA),
         OPC(AJ_LEG_EVITAR_SDH),
         OPC(AJ_LEG_TEMPORARIA),
+        OPC(AJ_TRAD_FLUXO),
         OPC(AJ_LEG_MOSTRAR),
     SUB("Sincronia e ASS", "O tempo certo e o estilo do autor.", "aj_refresh-cw", "sincronia"),
         OPC(AJ_LEG_SYNC_AUTO),

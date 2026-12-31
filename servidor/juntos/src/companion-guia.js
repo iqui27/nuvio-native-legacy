@@ -82,7 +82,7 @@ function nTrocar() {
     nFim(st.erroParear ? nBot(G.digitar, nFaz("qrManual"), "pri", "keyboard") :
       nBot(st.pareando ? T.confirmandoTitulo : G.nova, nAct("usar-novo-codigo") + (st.pareando ? " disabled" : ""), "pri"),
       st.erroParear ? nBot(N.lerQr, nFaz("qr"), "", "qr-code") : "",
-      nBot(T.voltarTvAtual, nAct("manter-tv")), st.erroParear ? "" : nBot(T.desconectarTv, nFaz("folha", "sair"), "per", "sign-out")) };
+      nBot(T.voltarTvAtual, nAct("manter-tv")), st.erroParear ? "" : nBot(T.desconectarTv, nFaz("removerTv", st.cred.tvId), "per", "sign-out")) };
 }
 function nPendente(s) {
   const tela = nTvLisa("pendente", '<div class="painel"><b>' + esc(N.perg) + '</b><small>' +

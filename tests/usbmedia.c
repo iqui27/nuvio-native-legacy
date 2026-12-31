@@ -253,14 +253,38 @@ static void casarFixture(const char *raiz) {
   assert(n == 0);
 }
 
+// Varredura real por montagem (fixture tmpfs montada pela .sh em namespace):
+// filho com nome de contentor nao vira volume, mesmo sendo ponto de montagem.
+// NUVIO_USB_SCAN_ESPERA vazio = nada pode ser achado; senao, o caminho exato.
+static void scanContentorMontagem(void) {
+  const char *espera = getenv("NUVIO_USB_SCAN_ESPERA");
+  char saida[USBMEDIA_CAMINHO];
+  if (!espera) return;
+  saida[0] = 0;
+  if (!espera[0]) {
+    assert(!usbmedia_volume(saida, sizeof saida));
+    assert(!saida[0]);
+  } else {
+    assert(usbmedia_volume(saida, sizeof saida));
+    assert(!strcmp(saida, espera));
+  }
+  puts("scanContentorMontagem ok");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 3);
+  if (getenv("NUVIO_USB_SCAN_SOMENTE")) {
+    scanContentorMontagem();
+    puts("usbmedia ok");
+    return 0;
+  }
   parseBasico();
   scanFixture(argv[1]);
   scanLimites(argv[1]);
   scanProfundidade(argv[2]);
   descobrirVolume();
   nomeContentor();
+  scanContentorMontagem();
   casarFixture(argv[1]);
   puts("usbmedia ok");
   return 0;

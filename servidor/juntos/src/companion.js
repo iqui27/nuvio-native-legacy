@@ -38,6 +38,7 @@ const TEXTOS = {
     confirmandoSub: "Confirme esta conexão na tela da TV para continuar.",
     recusadoTv: "A TV recusou a conexão.",
     revogado: "Este aparelho foi desconectado da TV.",
+    tvDesconectadaNome: "{n} desconectou este celular.",
     statusConectado: "Conectado",
     controleTv: "Controle conectado · {n}",
     trocaNaoSalva: "Não foi possível salvar a troca. A TV anterior continua conectada.",
@@ -289,6 +290,7 @@ const TEXTOS = {
     confirmandoSub: "Confirm this connection on your TV screen to continue.",
     recusadoTv: "The TV declined the connection.",
     revogado: "This device was disconnected from the TV.",
+    tvDesconectadaNome: "{n} disconnected this phone.",
     statusConectado: "Connected",
     controleTv: "You now control {n}.",
     trocaNaoSalva: "Couldn’t save the change. The previous TV is still connected.",
@@ -540,6 +542,7 @@ const TEXTOS = {
     confirmandoSub: "Confirma esta conexión en la pantalla de la TV para continuar.",
     recusadoTv: "La TV rechazó la conexión.",
     revogado: "Este dispositivo se desconectó de la TV.",
+    tvDesconectadaNome: "{n} desconectó este teléfono.",
     statusConectado: "Conectado",
     controleTv: "Ahora controlas {n}.",
     trocaNaoSalva: "No se pudo guardar el cambio. La TV anterior sigue conectada.",
@@ -1363,6 +1366,7 @@ function copiarCredencial(c) {
     tvId: c.tvId, celId: c.celId, celSegredo: c.celSegredo,
     nomeTv: typeof c.nomeTv === "string" ? c.nomeTv.slice(0, 80) : "",
     nomeCel: typeof c.nomeCel === "string" ? c.nomeCel.slice(0, 80) : "",
+    perfilNome: typeof c.perfilNome === "string" ? c.perfilNome.slice(0, 80) : "",
   };
   if (Number.isInteger(c.perfilDono) && c.perfilDono >= 0 && c.perfilDono <= 32) o.perfilDono = c.perfilDono;
   if (Number.isFinite(c.expira)) o.expira = c.expira;
@@ -1600,7 +1604,8 @@ function limparCredencial() {
 function listarTvsLocais() {
   return Object.values(estadoTvs.vinculos).map((c) => ({
     tvId: c.tvId, nomeTv: c.nomeTv || "", nomeCel: c.nomeCel || "",
-    perfilDono: Number(c.perfilDono) || 0, ativa: c.tvId === tvAtiva,
+    perfilDono: Number(c.perfilDono) || 0, perfilNome: c.perfilNome || "",
+    ativa: c.tvId === tvAtiva,
   }));
 }
 function ativarTv(tvId, { retomar = true } = {}) {
@@ -2069,12 +2074,12 @@ function confirmarNovaTv() {
   if (substituida && substituida.celId !== nova.celId) encerrarVinculo(substituida).catch(() => {});
   return true;
 }
-function retomarTv() {
+function retomarTv(aoRenovar) {
   const cred = st.cred;
   if (!cred) return;
   renovarSessao().then((ok) => {
     if (st.cred !== cred) return;
-    if (ok) { conectarWs(); detectarPush(); agendarPollPendente(); }
+    if (ok) { conectarWs(); detectarPush(); agendarPollPendente(); aoRenovar?.(); }
     else if (st.cred && !ws) agendarReconexao();
   });
 }
@@ -2136,7 +2141,8 @@ async function resgatarCodigo(trocar = false) {
 function aplicarVinculoResgatado(d0, nomeCel) {
   st.pareando = false;
   st.erroParear = "";
-  st.cred = { perfilDono: d0.perfilDono, expira: d0.expira, tvId: d0.tvId, celId: d0.celId, celSegredo: d0.celSegredo, nomeTv: d0.nomeTv || T.tvPadrao, nomeCel };
+  st.cred = { perfilDono: d0.perfilDono, expira: d0.expira, tvId: d0.tvId, celId: d0.celId, celSegredo: d0.celSegredo,
+    nomeTv: d0.nomeTv || T.tvPadrao, nomeCel, perfilNome: typeof d0.perfilNome === "string" ? d0.perfilNome.slice(0, 80) : "" };
   // O primeiro vinculo pode ficar pendente no disco. Um vinculo adicional so
   // entra no cofre depois da aprovacao na TV de destino.
   if (!tvAnterior && !salvarCredencial(st.cred, { reativar: true, ativar: true })) st.wsStatus = "offline";
@@ -2146,7 +2152,7 @@ function aplicarVinculoResgatado(d0, nomeCel) {
   st.bilhete = d0.bilhete || "";
   st.vapidPublica = d0.vapidPublica || "";
   st.recursos = Array.isArray(d0.recursos) ? d0.recursos.filter((x) => typeof x === "string").slice(0, 20) : [];
-  st.snap = { t: "estado", status: d0.estado || "pendente", expira: d0.expira, tvId: d0.tvId, nomeTv: d0.nomeTv || T.tvPadrao, celId: d0.celId, geracao: 1 };
+  st.snap = { t: "estado", status: d0.estado || "pendente", expira: d0.expira, tvId: d0.tvId, nomeTv: d0.nomeTv || T.tvPadrao, celId: d0.celId, geracao: 1, provisorio: true };
   if (d0.estado === "ativo" && !confirmarNovaTv()) return false;
   conectarWs();
   agendarPollPendente();
@@ -2239,6 +2245,7 @@ async function renovarSessao(esperandoAceite = false) {
     const d = res.dados;
     st.cred.nomeTv = d.nomeTv || st.cred.nomeTv;
     st.cred.perfilDono = d.perfilDono;
+    st.cred.perfilNome = typeof d.perfilNome === "string" ? d.perfilNome.slice(0, 80) : (st.cred.perfilNome || "");
     st.cred.expira = d.expira;
     if (d.estado === "ativo" && !confirmarNovaTv()) return false;
     salvarCredencial(st.cred);
@@ -2248,7 +2255,7 @@ async function renovarSessao(esperandoAceite = false) {
     if (Array.isArray(d.recursos)) st.recursos = d.recursos.filter((x) => typeof x === "string").slice(0, 20);
     const virouAtivo = st.snap && st.snap.status === "pendente" && d.estado === "ativo";
     if (!st.snap || virouAtivo) {
-      st.snap = { t: "estado", status: d.estado || "pendente", expira: d.expira, tvId: d.tvId, nomeTv: st.cred.nomeTv, celId: d.celId, geracao: 1 };
+      st.snap = { t: "estado", status: d.estado || "pendente", expira: d.expira, tvId: d.tvId, nomeTv: st.cred.nomeTv, celId: d.celId, geracao: 1, provisorio: true };
     }
     if (virouAtivo && esperandoAceite) conectarWs();
     return true;
@@ -2351,12 +2358,17 @@ function tratarMensagemWs(m) {
     const prevFoco = prev && prev.focoTeclado ? prev.focoTeclado.celId : "";
     const nextFoco = m.focoTeclado ? m.focoTeclado.celId : "";
 
-    const mudouSessao = prev && (prevGer !== m.geracao || prev.perfil !== m.perfil ||
+    // O snap provisorio (antes do primeiro estado) nao tem dados de perfil: trocar
+    // de TV ja os apagou. So a aprovacao (pendente -> outro) e' sessao nova; senao
+    // a primeira resposta (ativo, restrito ou perfil em uso) apagava a central.
+    const mudouSessao = prev && (prev.provisorio ? prevStatus === "pendente" && m.status !== "pendente" :
+      prevGer !== m.geracao || prev.perfil !== m.perfil ||
       prevStatus !== m.status || (prevStatus === "restrito" && prevTela !== nextTela) || (prev.estado?.chave && prev.estado.chave !== m.estado?.chave));
-    if (mudouSessao) {
-      limparDadosPerfil();
-      if (m.status === "restrito" && (st.tab === "resenha" || st.tab === "letterboxd")) st.tab = "controle";
-    }
+    if (mudouSessao) limparDadosPerfil();
+    // O diario pedido antes do primeiro estado foi pedido como perfil 1. Se a TV
+    // estiver em outro perfil ou fora do uso normal, ele nao pode ficar na tela.
+    else if (prev?.provisorio && (m.status !== "ativo" || (m.perfil || 1) !== 1)) Object.assign(st, diarioVazio());
+    if ((mudouSessao || prev?.provisorio) && m.status === "restrito" && (st.tab === "resenha" || st.tab === "letterboxd")) st.tab = "controle";
     else if (typeof nF !== "undefined" && nF.campo.id && nF.campo.id !== m.estado?.campoId) {
       nF.campo = { id: 0, texto: "", ver: "" };
       if (nOcupado === "campo") nOcupado = "";
@@ -2521,8 +2533,10 @@ function desconectarLocal(motivo = "") {
       pintarAcento(fallback);
       deixarPassagem();
       render();
-      if (motivo) dizer(motivo);
-      retomarTv();
+      // O controle da outra TV so e anunciado depois que a sessao dela renovar.
+      const saiu = fmt(T.tvDesconectadaNome, { n: saindo.nomeTv || T.tvPadrao }), destino = fallback.nomeTv || T.tvPadrao;
+      if (motivo) dizer(saiu);
+      retomarTv(motivo ? () => dizer(saiu + " " + fmt(T.controleTv, { n: destino })) : undefined);
       return;
     }
   }
@@ -3344,6 +3358,7 @@ function statusCabecalho() {
   }
   if (st.wsStatus === "substituido") return { cls: "warn", txt: T.statusOutraAba };
   if (st.wsStatus === "offline" || st.wsStatus === "connecting") return { cls: "warn", txt: st.wsStatus === "connecting" ? T.statusReconectando : T.statusOffline };
+  if (!s && st.wsStatus === "idle") return { cls: "warn", txt: T.statusReconectando };
   if (s && s.status === "pendente") return { cls: "warn", txt: T.statusPendente };
   if (s && (s.status === "restrito" || s.status === "pausado_perfil")) return { cls: "off", txt: T.statusPausado };
   if (s && s.tvOnline === 0) return { cls: "off", txt: T.tvDesconectadaTitulo };

@@ -576,6 +576,8 @@ static void conferirEmbutida(const char *codec) {
   printf("PASS: %s, lotes entre pedidos, indices deslocados, sessao e dono da selecao\n", codec);
 }
 
+int ajustes_traducao_fluxo(void) { return 0; }
+
 int main(int argc, char **argv) {
   assert(argc == 2 && (captura = fopen(argv[1], "w")));
   legenda2_definir_baixador(manual);

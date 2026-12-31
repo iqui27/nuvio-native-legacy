@@ -107,8 +107,13 @@ static void cbCorProg(float a) {
   }
 
   // O cartao: a cena em foco, o que falta e o anel.
-  gfx_sombra_caixa(H, 32.0f, 0, 16, 36, movfoco_cor(0, 0, 0, 0.45f * a));
-  cbRetrato(crCena[sel].img, H, 32.0f, a);
+  // Mesma chegada de cbRetrato. A sombra precisa saber se a arte ja cobre o miolo.
+  const char *url = crCena[sel].img;
+  GLuint tex = url[0] && !tex_falhou(url) ? tex_obter(url) : 0;
+  float chega = url[0] ? arteChega(url, tex != 0) : 0.0f;
+  gfx_sombra_sob_arte(H, 32.0f, 0, 16, 36, movfoco_cor(0, 0, 0, 0.45f * a), tex ? a * chega : 0);
+  if (!tex || chega < 1.0f) cbPlaca(H, 32.0f, tex ? a * focoPassoA(0, chega) : a);
+  if (tex) gfx_arte_cover_pb(H, tex, tex_aspecto(url), 32.0f, 0, 0.0f, a * chega);
   cbCorVeu(H, 32.0f, a);
   if (crSerie) snprintf(l, sizeof l, i18n("T%d:E%d"), crCena[sel].t, crCena[sel].e);
   else if (crPartes) snprintf(l, sizeof l, "%s", sel == crAtual ? i18n("Você parou aqui") : "");

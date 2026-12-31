@@ -49,6 +49,14 @@ void ialegtrad_invalidar(void);
 /* Desliga tudo (fim da reproducao). */
 void ialegtrad_encerrar(void);
 
+/* 0 = so da posicao atual em diante (padrao, gasta menos cota).
+ * 1 = episodio inteiro: a frente no ritmo da janela e, no mesmo pedido,
+ * o que ficou para tras e ainda nao foi traduzido. */
+enum { IALEGTRAD_FLUXO_POSICAO = 0, IALEGTRAD_FLUXO_EPISODIO = 1 };
+void ialegtrad_definir_fluxo(int fluxo);
+int  ialegtrad_fluxo(void);
+
+/* ---- internals de teste: o produto usa legenda2 e ialegenda de verdade -- */
 /* Captura para a UI e os testes. O total da embutida cresce durante a leitura. */
 typedef struct {
   int cuesTotal;        // cues reconhecidos no corpo alimentado

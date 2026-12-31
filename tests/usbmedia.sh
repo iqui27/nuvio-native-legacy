@@ -30,3 +30,38 @@ san=""
 if [ "${SANITIZE:-0}" = 1 ]; then san="-fsanitize=address,undefined -fno-omit-frame-pointer"; fi
 cc -O1 -g -Wall -Wextra -Isrc $san src/usbmedia.c tests/usbmedia.c -o "$work/test" $flags
 "$work/test" "$root" "$fundo"
+
+# Filho com nome de contentor na varredura por montagem: exige montagens de
+# verdade — tmpfs num namespace de usuario (Linux). Sem unshare, o cenario e
+# pulado (o binario sai cedo sem a variavel de ambiente). O binario precisa
+# ficar fora do /tmp, que a tmpfs do namespace encobre.
+if [ "$(uname -s)" = Linux ] && unshare -rm true 2>/dev/null; then
+  binmount="${NV_TEST_OUT:-/dev/shm}/nuvio-usbmedia-test.$$"
+  cp "$work/test" "$binmount"
+  # Pendrive rotulado como contentor (media_rw montado, sem filhos): entra
+  # como ultimo recurso — antes da segunda passada nao era achado por nada.
+  unshare -rm bash -c "
+    mount -t tmpfs none /tmp &&
+    mkdir -p /tmp/usb/media_rw &&
+    mount -t tmpfs none /tmp/usb/media_rw &&
+    NUVIO_USB_SCAN_SOMENTE=1 NUVIO_USB_SCAN_ESPERA=/tmp/usb/media_rw '$binmount' x x
+  "
+  # Contentor montado ao lado de um volume de verdade: o volume vence.
+  unshare -rm bash -c "
+    mount -t tmpfs none /tmp &&
+    mkdir -p /tmp/usb/media_rw /tmp/usb/stick &&
+    mount -t tmpfs none /tmp/usb/media_rw &&
+    mount -t tmpfs none /tmp/usb/stick &&
+    NUVIO_USB_SCAN_SOMENTE=1 NUVIO_USB_SCAN_ESPERA=/tmp/usb/stick '$binmount' x x
+  "
+  # O caso real do Android: o volume montado DENTRO do contentor e o achado.
+  unshare -rm bash -c "
+    mount -t tmpfs none /tmp &&
+    mkdir -p /tmp/usb/media_rw &&
+    mount -t tmpfs none /tmp/usb/media_rw &&
+    mkdir -p /tmp/usb/media_rw/sdcard &&
+    mount -t tmpfs none /tmp/usb/media_rw/sdcard &&
+    NUVIO_USB_SCAN_SOMENTE=1 NUVIO_USB_SCAN_ESPERA=/tmp/usb/media_rw/sdcard '$binmount' x x
+  "
+  rm -f "$binmount"
+fi

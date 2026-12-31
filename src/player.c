@@ -649,6 +649,20 @@ static Uint32 capFocoDesde = 0;
 static int capUltSel = -1;
 static unsigned char capTexConhecido[MKV_MAX_CAPS];
 static int seekrSemChaveAvisado = 0;
+// #845: manter o aviso durante todo o primeiro gesto que o exibir.
+static enum { PREVIA_PENDENTE, PREVIA_EXIBINDO, PREVIA_AVISADA } avisoSemPrevia;
+
+static void novoSaltoPrevia(void) {
+  if (avisoSemPrevia == PREVIA_EXIBINDO) avisoSemPrevia = PREVIA_AVISADA;
+}
+
+static int mostrarAvisoPrevia(int est, const char *rotulo) {
+  // OpenSeek usa o mesmo estado para diagnosticos especificos.
+  if (est != SEEKR_SEM_PREVIA || strcmp(rotulo, "Este título não tem miniaturas")) return 1;
+  if (avisoSemPrevia == PREVIA_AVISADA) return 0;
+  avisoSemPrevia = PREVIA_EXIBINDO;
+  return 1;
+}
 
 static int playerAnimReduzida(void) {
   return anim_politica_reduzida || ajustes_animacoes_reduzidas();
@@ -4006,6 +4020,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   retomarPerguntado = retomarDecidido[0] && temFixo && !strcmp(itemFixo.imdb, retomarDecidido);
   retomarDecidido[0] = 0;
   retomarPergPos = 0.0; retomarPergDur = 0.0; retomarPergSeekFeito = 0;
+  avisoSemPrevia = PREVIA_PENDENTE;
   seekrSemChaveAvisado = 0; capUltSel = -1; capFocoDesde = 0;
   memset(capTexConhecido, 0, sizeof capTexConhecido);
   opcoesFecharAgora(); (void)central_consumir_retorno_opcoes();
@@ -7914,6 +7929,7 @@ static void vooPasso(Uint32 agora) {
 #endif
 
 static void iniciarSalto(int toque) {
+  novoSaltoPrevia();
 #if defined(NV_ANDROID) || defined(NV_WEBOS) || defined(NV_TPK)
   memset(&seekPreviewAudit, 0, sizeof seekPreviewAudit);
 #endif
@@ -10471,6 +10487,7 @@ static void seekrStatus(float bx, float bw, float frac, float yBarra, float a, i
   int n, k;
   float w = 360.0f, h, x, y;
   if (!scrubbing) return;
+  if (est == SEEKR_SEM_PREVIA && !mostrarAvisoPrevia(est, seekr_estado_rotulo(est))) return;
   seekr_uso(&uso);
   n = seekrStatusLinhas(est, &uso, seekr_tem_chave(), linhas);
   if (!n) return;

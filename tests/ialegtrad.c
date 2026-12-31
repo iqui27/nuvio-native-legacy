@@ -539,6 +539,32 @@ int main(void) {
     ialegtrad_encerrar();
   }
 
+  // ---- episodio inteiro: o passado em traducao fica no denominador --------
+  zerar();
+  ialegenda_definir_consentimento(1);
+  {
+    ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_EPISODIO);
+    static char longo2[24000];
+    size_t o = 0;
+    for (int i = 0; i < 100; i++)
+      o += (size_t)snprintf(longo2 + o, sizeof longo2 - o,
+          "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nHello world cue %d\n\n",
+          i + 1, (i * 12) / 60, (i * 12) % 60, (i * 12 + 8) / 60, (i * 12 + 8) % 60, i);
+    ialegtrad_alimentar(longo2, "eng", 1200.0);
+    segurar = 1;                // resposta lenta: nada traduz antes da leitura
+    ialegtrad_quadro(900);      // reprodutora abre aos 15 min de 20
+    IaLegTradStats st; ialegtrad_stats(&st);
+    // No episodio inteiro o passado segue em traducao: as 100 falas validas
+    // continuam no denominador mesmo atras da posicao, e o progresso nao
+    // fecha 100% com as centenas de falas anteriores ainda sem traducao.
+    assert(st.cuesTotal == 100);
+    assert(st.cuesTraduzidos < st.cuesTotal);
+    printf("PASS: episodio inteiro mantem o passado no denominador (%d/%d)\n",
+           st.cuesTraduzidos, st.cuesTotal);
+    ialegtrad_definir_fluxo(IALEGTRAD_FLUXO_POSICAO);
+    ialegtrad_encerrar();
+  }
+
   provarByok();
 
   printf("ialegtrad: ok\n");

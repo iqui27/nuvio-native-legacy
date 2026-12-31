@@ -164,6 +164,7 @@ static const char *const R2_ICONES[AJ_N][2] = {
   [AJ_LEG_FORCADA] = { "aj_captions", "aj_captions-off" },
   [AJ_LEG_EVITAR_SDH] = { "aj_ear-off", "aj_ear" },
   [AJ_LEG_TEMPORARIA] = { "aj_rewind", NULL },
+  [AJ_TRAD_FLUXO] = { "aj_languages", NULL },
   [AJ_LEG_MOSTRAR] = { "aj_list-filter", NULL },
   [AJ_LEG_SYNC_AUTO] = { "aj_refresh-cw", "aj_refresh-cw-off" },
   [AJ_LEG_SYNC_AUDIO] = { "aj_ear", NULL },
