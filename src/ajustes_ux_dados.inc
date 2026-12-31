@@ -285,7 +285,7 @@ static const char *uxSinonimos(int op) {
     case AJ_LAYOUT_AJUSTES: return "layout arranjo lista painel grade linhas uma embaixo da outra antigo anterior visual ajustes configuracoes list rows settings classic";
     case AJ_PULAR_ABERTURA: case AJ_PULAR_RESUMO: return "pular abertura resumo intro recap anteriormente automatico sozinho creditos skip auto";
     case AJ_CAPITULOS: return "capitulos capitulo marcas barra pular chapters chapter skip mkv";
-    case AJ_PERDI: case AJ_PERDI_CHAVE: return "o que eu perdi resumo recap resumir ia inteligencia artificial gemini google chave api key spoiler legenda";
+    case AJ_PERDI: case AJ_PERDI_CHAVE: return "o que eu perdi resumo recap resumir ia inteligencia artificial gemini google chave api key spoiler legenda traducao translate";
     case AJ_ANIMESKIP_ID: return "anime skip animeskip id client chave anime abertura encerramento";
     case AJ_PULAR_CREDITOS: return "pular creditos automatico sozinho final encerramento skip credits auto ending";
     case AJ_SHOW_SKIP_INTRO: return "mostrar esconder botao pular abertura intro show hide skip button opening";
@@ -375,6 +375,7 @@ static const char *uxSinonimos(int op) {
     case AJ_HERO_TRAILER_ESPERA: return "trailer trailers espera tempo demora atraso";
     case AJ_LEG_FORCADA: return "legenda forcada forcadas forced letreiros placas audio idioma automatica subtitle so os letreiros quando o audio ja e no seu idioma";
     case AJ_LEG_TEMPORARIA: return "legenda temporaria sozinha automatica mudo mutar silenciar sem som voltar segundos o que ele disse rewind mute subtitle";
+    case AJ_TRAD_FLUXO: return "traduzir traducao fluxo episodio inteiro posicao atual cota quota gemini legenda ia subtitle translate";
     case AJ_LEG_ASS_PESO: return "legenda ass ssa anime estilo libass styled subtitles karaoke placas efeitos travando lenta pesada texto simples nitidez";
     case AJ_ABRIR_TOCANDO: return "abrir tocando ligou tocou minha noite canal pessoal autoplay iniciar reproduzindo tv linear zapping";
     case AJ_LEG_EVITAR_SDH: return "sdh cc surdos surdo hearing impaired descricao som legenda sem descricoes evitar nao escolher";

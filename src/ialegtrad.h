@@ -49,6 +49,12 @@ void ialegtrad_invalidar(void);
 /* Desliga tudo (fim da reproducao). */
 void ialegtrad_encerrar(void);
 
+/* 0 = so da posicao atual em diante (padrao, gasta menos cota).
+ * 1 = episodio inteiro: primeiro o que esta a frente, depois o que ficou atras. */
+enum { IALEGTRAD_FLUXO_POSICAO = 0, IALEGTRAD_FLUXO_EPISODIO = 1 };
+void ialegtrad_definir_fluxo(int fluxo);
+int  ialegtrad_fluxo(void);
+
 /* ---- internals de teste: o produto usa legenda2 e ialegenda de verdade -- */
 typedef struct {
   int cuesTotal;        // cues reconhecidos no corpo alimentado

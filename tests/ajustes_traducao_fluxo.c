@@ -46,7 +46,7 @@ int main(void) {
   ajustes_dir(dir);
   assert(ajustes_traducao_fluxo() == 0);
 
-  const char *ajuda = ajudaOpcaoBase(AJ_PERDI_CHAVE);
+  const char *ajuda = ajudaOpcaoTv(AJ_PERDI_CHAVE);
   assert(strstr(ajuda, "tradução") || strstr(ajuda, "Tradução") || strstr(ajuda, "legendas"));
   puts("PASS: fluxo da traducao persiste e a chave do Gemini cobre a traducao");
   return 0;

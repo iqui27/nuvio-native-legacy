@@ -15,6 +15,9 @@
 #include "ialegenda.h"
 #include "farolconsent.h"
 #include "legenda.h"
+#ifndef NV_TESTE_IALEGENDA
+#include "ajustes.h"
+#endif
 
 #ifndef NV_TESTE_IALEGENDA
 #include "farolsinal.h"
@@ -42,9 +45,22 @@ static int publicar(void);
 static int pendentes[TRAD_JANELA], pendN;
 static int publicacoes, pedidos;
 static double proximaBusca, ultimaPos;
+static int fluxoTeste;
 
 static int tradAutorizada(void) {
   return ialegenda_consentimento() && farolconsent_llm_ativo();
+}
+
+void ialegtrad_definir_fluxo(int fluxo) {
+  fluxoTeste = fluxo == IALEGTRAD_FLUXO_EPISODIO;
+}
+
+int ialegtrad_fluxo(void) {
+#ifdef NV_TESTE_IALEGENDA
+  return fluxoTeste ? IALEGTRAD_FLUXO_EPISODIO : IALEGTRAD_FLUXO_POSICAO;
+#else
+  return ajustes_traducao_fluxo() ? IALEGTRAD_FLUXO_EPISODIO : IALEGTRAD_FLUXO_POSICAO;
+#endif
 }
 
 // Chamadores internos seguram travaTrad. Os demais modulos nao entram no
@@ -397,20 +413,57 @@ static int planejarJanela(const LegendaCue *linhas, const unsigned short *ordem,
   return nf;
 }
 
+// Episodio inteiro: so depois de esgotar o que ainda esta a frente.
+static int aindaAdiante(const LegendaCue *linhas, const unsigned short *ordem,
+                        int total, double pos) {
+  for (int i = 0; i < total; i++) {
+    if (ordem[i] || !ialegenda_fala_valida(linhas[i].texto)) continue;
+    if (linhas[i].fim >= pos - TRAD_ANTES) return 1;
+  }
+  return 0;
+}
+
+static int planejarAtras(const LegendaCue *linhas, const unsigned short *ordem,
+                         int total, double pos, IaLegFala *falas, int *indices) {
+  int nf = 0;
+  size_t maxBytes = 1024;
+  for (int i = 0; i < total && nf < TRAD_JANELA; i++) {
+    if (ordem[i] || linhas[i].fim >= pos - TRAD_ANTES) continue;
+    if (!ialegenda_fala_valida(linhas[i].texto)) continue;
+    maxBytes += strlen(linhas[i].texto) * 2 + 96;
+    if (maxBytes > IALEG_MAX_CORPO_TRAD) break;
+    indices[nf] = i;
+    snprintf(falas[nf].id, sizeof falas[nf].id, "t%d", i);
+    snprintf(falas[nf].texto, sizeof falas[nf].texto, "%s", linhas[i].texto);
+    nf++;
+  }
+  return nf;
+}
+
+static int planejarFluxo(const LegendaCue *linhas, const unsigned short *ordem,
+                         int total, int repor, double pos, IaLegFala *falas,
+                         int *indices, double *proxima) {
+  int nf = planejarJanela(linhas, ordem, total, repor, pos, falas, indices, proxima);
+  if (nf || ialegtrad_fluxo() != IALEGTRAD_FLUXO_EPISODIO) return nf;
+  if (aindaAdiante(linhas, ordem, total, pos)) return 0;
+  *proxima = INFINITY;
+  return planejarAtras(linhas, ordem, total, pos, falas, indices);
+}
+
 int ialegtrad_planejar(const IaLegTradLote *lote, double pos,
                        IaLegFala falas[IALEG_MAX_FALAS], int indices[IALEG_MAX_FALAS]) {
   if (!lote || !falas || !indices || !isfinite(pos) || pos < 0) return 0;
   int traduzidas = 0;
   for (int i = 0; i < lote->n; i++) if (lote->traduzido[i]) { traduzidas = 1; break; }
   double proxima;
-  return planejarJanela(lote->cues, lote->traduzido, lote->n, traduzidas,
-                        pos, falas, indices, &proxima);
+  return planejarFluxo(lote->cues, lote->traduzido, lote->n, traduzidas,
+                       pos, falas, indices, &proxima);
 }
 
 static int pedir(double pos) {
   IaLegFala falas[TRAD_JANELA];
-  int nf = planejarJanela(ativo.cues, ativo.traduzido, ativo.n, traduzidoN, pos,
-                          falas, pendentes, &proximaBusca);
+  int nf = planejarFluxo(ativo.cues, ativo.traduzido, ativo.n, traduzidoN, pos,
+                         falas, pendentes, &proximaBusca);
   if (!nf) return 1;
   // Conjunto opaco. Nenhum instante, titulo, URL ou perfil no corpo.
   if (!ialegenda_traducao_pedir("tv-srt-v1", falas, nf)) return 0;
