@@ -328,6 +328,9 @@ unsigned avisos_revisao(void) { return avRev; }
 unsigned long long avisos_lista_assinatura(void) {
   unsigned long long h = 1469598103934665603ULL;
   int i;
+  // A colheita reescreve itens[] em fio proprio: sem a trava a assinatura
+  // lia um item partido no meio da troca.
+  pthread_mutex_lock(&trava);
   for (i = 0; i < n; i++) {
     const char *campos[3] = { itens[i].id, itens[i].titulo, itens[i].texto };
     int j;
@@ -339,6 +342,7 @@ unsigned long long avisos_lista_assinatura(void) {
     h ^= (unsigned)itens[i].visto + 31u * (unsigned)itens[i].tipo; h *= 1099511628211ULL;
   }
   h ^= (unsigned)n; h *= 1099511628211ULL;
+  pthread_mutex_unlock(&trava);
   return h;
 }
 int avisos_n_novos(void) {

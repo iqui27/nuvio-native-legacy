@@ -4,7 +4,9 @@
 # de GL; escreve so em NUVIO_DADOS, uma pasta temporaria.
 #   bash tests/spainel_piso.sh        PISO_PPM=/tmp/piso guarda as telas
 set -euo pipefail
-cd /tmp/rb1540
+aqui="$(cd "$(dirname "$0")/.." && pwd)"
+raiz="${1:-$aqui}"
+cd "$raiz"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-piso-XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 sources=()

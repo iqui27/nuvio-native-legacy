@@ -8158,6 +8158,7 @@ static int folhaCatN, folhaFonte;
 // Avisos nao tem horario nenhum e fica fora.
 static unsigned long long folhaAss;
 static int folhaIdioma, folhaFosco, folhaContorno, folhaTempoBalde, folhaCorViva, folhaFundoAcento;
+static int folhaFocoEstilo, folhaFocoBranco, folhaSemRede;
 static float folhaOpacidade, folhaAcentoR, folhaAcentoG, folhaAcentoB;
 static int folhaTempoBaldeAgora(void) {
   return (aba == SP_ABA_ATIVIDADE || aba == SP_ABA_SOCIAL) ? (int)(time(NULL) / 60) : 0;
@@ -10060,9 +10061,63 @@ static unsigned long long spAssinatura(void) {
     for (i = 0; i < nAtv; i++) { h = spHs(h, atvRot[i]); h = spHi(h, atvDia[i]); }
     h = spHi(h, (long long)socialvis_revisao());
   } else if (aba == SP_ABA_SOCIAL) {
+    // Social nao e tipo/idx nem contagem: a linha mostra o CONTEUDO de cada
+    // item (sync troca nomes e titulos com a mesma contagem), o estado do
+    // cartao de perfil e a sessao Juntos. Entra tudo que o desenho le.
+    const JsMotor *jm = juntos_motor();
     h = spHi(h, nSocial);
     for (i = 0; i < nSocial; i++) { h = spHi(h, social[i].tipo); h = spHi(h, social[i].idx); }
-    h = spHi(h, nRecs); h = spHi(h, nSugs); h = spHi(h, nCtts); h = spHi(h, nPeds);
+    h = spHi(h, nRecs);
+    for (i = 0; i < nRecs; i++) {
+      const RecItem *r = &recs[i];
+      h = spHi(h, r->id); h = spHi(h, r->criado);
+      h = spHs(h, r->de); h = spHs(h, r->deNome); h = spHs(h, r->deAvatar);
+      h = spHs(h, r->imdb); h = spHs(h, r->titulo); h = spHs(h, r->ano);
+      h = spHi(h, r->modelo); h = spHs(h, r->texto);
+      h = spHi(h, r->nota); h = spHi(h, r->visto); h = spHi(h, recVista[i]);
+      h = spHi(h, recResp[i].reacao);
+    }
+    h = spHi(h, nSugs);
+    for (i = 0; i < nSugs; i++) {
+      const RecSugestao *s = &sugs[i];
+      h = spHs(h, s->id); h = spHs(h, s->nome); h = spHs(h, s->avatar);
+      h = spHs(h, s->origem); h = spHs(h, s->viaNome); h = spHs(h, s->selo);
+    }
+    h = spHi(h, nCtts);
+    for (i = 0; i < nCtts; i++) {
+      const RecContato *c = &ctts[i];
+      h = spHs(h, c->id); h = spHs(h, c->nome); h = spHs(h, c->avatar);
+      h = spHs(h, c->origem); h = spHs(h, c->apelido); h = spHs(h, c->selo);
+      h = spHi(h, c->nIds); h = spHi(h, cttSv[i]); h = spHi(h, cttCadeia[i]);
+    }
+    h = spHi(h, nPeds);
+    for (i = 0; i < nPeds; i++) {
+      const RecPessoa *p = &peds[i];
+      h = spHs(h, p->pub); h = spHs(h, p->apelido); h = spHs(h, p->avatar);
+      h = spHs(h, p->vendo); h = spHs(h, p->nome); h = spHs(h, p->selo);
+      h = spHs(h, p->relacao); h = spHi(h, p->emComum); h = spHi(h, p->motivo);
+    }
+    // O cartao de quem eu sou: perfil publicado, apelido/bio/foto, o meu
+    // codigo, aparecer/alcance/identidade e os estados ja colhidos na
+    // reconstrucao.
+    { RecPerfil pf;
+      memset(&pf, 0, sizeof pf);
+      if (recomenda_perfil(&pf)) {
+        h = spHi(h, pf.publicado); h = spHs(h, pf.apelido); h = spHs(h, pf.bio);
+        h = spHi(h, (long long)pf.generos); h = spHi(h, pf.foto);
+        h = spHi(h, pf.recentes); h = spHi(h, pf.ativ);
+      } else h = spHi(h, -1); }
+    h = spHs(h, recomenda_meu_codigo());
+    h = spHi(h, consentEstado); h = spHi(h, recomenda_aparecer());
+    h = spHi(h, recomenda_alcance()); h = spHi(h, identVisto);
+    h = spHi(h, bannerVisto); h = spHi(h, juntosDispVisto);
+    // A sessao Juntos em andamento: geracao da sala cobre titulo/episodio/
+    // membros; a posicao em segundos e o que o cartao mostra — ao rolar, a
+    // folha simplesmente nao serve (e nao deve: estaria velha em segundos).
+    h = spHi(h, (long long)juntos_sessao_gen());
+    h = spHs(h, juntos_titulo());
+    if (jm) h = spHi(h, (long long)(int)jsm_pos_alvo(jm, (double)nv_ticks64()));
+    else h = spHi(h, -1);
     h = spHi(h, (long long)socialvis_revisao()); h = spHi(h, (long long)recresp_revisao());
   } else if (aba == SP_ABA_SENSE) {
     h = spHi(h, senseCartasN);
@@ -10079,6 +10134,11 @@ static unsigned long long spAssinatura(void) {
       h = spHi(h, senseSaude[i].origem); h = spHi(h, senseSaude[i].quarentena);
     }
     h = spHs(h, senseMudouChave); h = spHi(h, senseMudouHdr);
+    // A saudacao ("Bom dia, Rafa.") vira no meio do dia parado — hora E nome
+    // do perfil, pela mesma funcao que compoe o texto pintado.
+    { char saud[160];
+      senseSaudacaoNome(saud, sizeof saud);
+      h = spHs(h, saud); }
   }
   return h;
 }
@@ -10098,6 +10158,8 @@ static int folhaMesma(void) {
          folhaFosco == ajustes_vidro_fosco() && folhaContorno == ajustes_vidro_contorno() &&
          folhaCorViva == ajustes_cor_viva() && folhaFundoAcento == ajustes_fundo_acento() &&
          folhaAcentoR == acR && folhaAcentoG == acG && folhaAcentoB == acB &&
+         folhaFocoEstilo == ajustes_foco_estilo() && folhaFocoBranco == ajustes_foco_branco() &&
+         folhaSemRede == barraSemRede() &&
          folhaTempoBalde == folhaTempoBaldeAgora();
 }
 int spainel_folha_valida(void) { return folhaOk && folhaMesma(); }   // testes: cache atualmente reutilizavel
@@ -10111,10 +10173,14 @@ static int folhaPreparavel(void) {
   static int aba0, vid0, foco0;
   static float h0, scroll0;
   const int vid = ajustes_vidro() != 0;
+  // Escala de interface (TPK 115% etc.): gfx_folha_copiar recusa a copia com
+  // a camada ampliada ativa, e sem este gate o painel repintava inteiro a cada
+  // 1 s para sempre sem a folha nunca existir.
   int parado = !folhaDesligada && !folhaPintando && aberto && !morfSense && !painelAmigos() && !pop &&
                entrada >= 0.999f && entradaP == 1.0f && entradaV == 0.0f &&
                !tecladoPara && !corpoAntTem && trocaT >= 1.0f && trocaX == 0.0f &&
-               fundoParado && spQuieto() && (!vid || gfx_modal_blur_possivel());
+               fundoParado && spQuieto() && (!vid || gfx_modal_blur_possivel()) &&
+               gfx_escala() == 1.0f;
   int mesma = tecla0 == spTeclaGer && ctx0 == gfx_ctx_geracao() && rev0 == spFundoRev &&
               aba0 == aba && vid0 == (ajustes_vidro() != 0) && foco0 == foco &&
               fabsf(h0 - spAltura()) < 0.01f && fabsf(scroll0 - scrollY) < 0.01f;
@@ -10172,6 +10238,8 @@ static void folhaPreparar(Uint32 agora, int vid) {
   folhaFosco = ajustes_vidro_fosco(); folhaContorno = ajustes_vidro_contorno();
   folhaCorViva = ajustes_cor_viva(); folhaFundoAcento = ajustes_fundo_acento();
   ajustes_acento(&folhaAcentoR, &folhaAcentoG, &folhaAcentoB);
+  folhaFocoEstilo = ajustes_foco_estilo(); folhaFocoBranco = ajustes_foco_branco();
+  folhaSemRede = barraSemRede();
   folhaTempoBalde = folhaTempoBaldeAgora();
   folhaQuando = SDL_GetTicks();
   folhasUsadas++;
