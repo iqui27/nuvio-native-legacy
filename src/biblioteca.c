@@ -5997,7 +5997,7 @@ static void desenhaCartazTv(const CatItem *ci, int idx, GfxRect base, GfxRect ca
     if (ci && cat_visto(ci)) {
       // PR 13b: check de assistido em vidro no canto superior direito do cartaz (40x40)
       GfxRect vs = { card.x + card.w - 12.0f - 40.0f, card.y + 12.0f, 40.0f, 40.0f };
-      gfx_cor(vs, 0.5f, 0.039f, 0.039f, 0.047f, 0.52f * ar * aArte);
+      gfx_cor(vs, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.52f * ar * aArte);
       gfx_anel(vs, 0.5f, 1.0f, 1.0f, 1.0f, 1.0f, 0.28f * ar * aArte);
       gfx_icone((GfxRect){ vs.x + 11.0f, vs.y + 11.0f, 18.0f, 18.0f }, "aj_check", 1.0f, 1.0f, 1.0f, ar * aArte);
     } else if (ci) {
