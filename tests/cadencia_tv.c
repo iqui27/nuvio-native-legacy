@@ -60,6 +60,28 @@ static void detailFrames(GLuint art, int section) {
   gfx_tex_esquecer(art);
   assert(!gfx_fundo_fixo(art, 1.35f, section, cbFundoFixo));
 }
+static void corridaShadow(GLuint art, float alpha, int moving) {
+  GfxRect card = {96, 188, 1728, 520};
+  unsigned shadow = movfoco_cor(0, 0, 0, .45f);
+  double before = 0;
+  for (int optimized = 0; optimized < 2; optimized++) {
+    beginFrame();
+    gfx_arte_cover((GfxRect){0, 0, W_TEST, H_TEST}, art, 1.35f, 0, 0, 1);
+    if (moving) gfx_cascata(80, .1f, .2f, .3f);
+    if (optimized) gfx_sombra_sob_arte(card, 32, 0, 16, 36, shadow, alpha);
+    else gfx_sombra_caixa(card, 32, 0, 16, 36, shadow);
+    if (alpha > 0) gfx_arte_cover_pb(card, art, 1.35f, 32, 0, 0, alpha);
+    if (moving) gfx_cascata(0, 0, 0, 1);
+    if (!optimized) {
+      readFrame(refPx);
+      before = gfx_fill_gpu;
+    } else {
+      compareFrame(0);
+      if (alpha == 1 && !moving) assert(before - gfx_fill_gpu > .42);
+      else assert(before == gfx_fill_gpu);
+    }
+  }
+}
 static void progressFrames(GLuint art, int pct) {
   beginFrame();
   // Same artwork, different progress must invalidate the previous snapshot.
@@ -184,6 +206,10 @@ int main(void) {
     pattern[y][x][2] = (x+y)*7; pattern[y][x][3] = 255;
   }
   GLuint art = gfx_tex_rgba_criar(108, 80, &pattern[0][0][0]); assert(art);
+  corridaShadow(art, 0, 0);
+  corridaShadow(art, .5f, 0);
+  corridaShadow(art, 1, 1);
+  corridaShadow(art, 1, 0);
   progressFrames(art, 0);
   progressFrames(art, 50);
   progressFrames(art, 100);
