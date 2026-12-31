@@ -6,6 +6,10 @@ int teste_clock_gettime(clockid_t c, struct timespec *t);
 #include "../src/addons.c"
 #undef clock_gettime
 #include <assert.h>
+// idtt.h (id do TMDB): nenhum titulo daqui precisa de traducao.
+char *rede_baixar_st(const char *u, int s, const char *const *h, int *st) {
+  (void)u; (void)s; (void)h; if (st) *st = 0; return NULL;
+}
 char *rede_baixar_bin(const char *url, int segundos, long *n) {
   (void)url; (void)segundos;
   if (n) *n = 0;

@@ -321,6 +321,9 @@ const char *desc_chave_tmdb(void) {
 // biblioteca do relator continuava sem cartaz depois da 1.3.2. Chave crua,
 // sem passar pelo ajuste.
 const char *desc_chave_tmdb_reserva(void) { return tmdbChave; }
+// Traduzir id nao e integracao (#187): vale com o ajuste TMDB desligado (idtt.h).
+const char *idtt_chave(void);
+const char *idtt_chave(void) { return tmdbChave; }
 
 // strstr que NAO passa de `fim`. O objeto da regiao BR termina antes das
 // outras regioes na resposta do TMDB; procurar rent/buy no corpo inteiro
