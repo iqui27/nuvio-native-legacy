@@ -234,6 +234,25 @@ int main(void) {
   assert(fabs(pontoArquivo("tt90004812") - 40) < 2.0);
   partes_arquivo_limpar();
 
+  // Retroceder depois de passar do ponto: o guarda se desfez na passagem,
+  // entao sair aos 100 s grava 100 s — reler o ponto regravado pela propria
+  // sessao (ou o original) bloquearia a saida para sempre.
+  filmeSemPonto("tt90004813", 7200);
+  guardarArquivo("tt90004813", 4800);
+  player_abrir(0, fonte); quadro(); quadro();
+  player_recomecar();
+  quadro();
+  tocar(4900, 1);
+  // Os checkpoints de 30 s da reproducao real teriam rodado muito antes dos
+  // 4900 s: e neles que o guarda do arquivo se desfaz na passagem.
+  player_shot_checkpoint();
+  pos = 100; quadro(); quadro();
+  player_encerrar();
+  fprintf(stderr, "retrocesso: arquivo=%.0f local=%.0f\n",
+          pontoArquivo("tt90004813"), pontoLocal("tt90004813"));
+  assert(fabs(pontoArquivo("tt90004813") - 100) < 2.0);
+  partes_arquivo_limpar();
+
   SDL_Quit();
   puts("PASS: seek recusado e rewatch preservam o ponto salvo; Start over legitimo continua");
   return 0;

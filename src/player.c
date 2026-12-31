@@ -2747,6 +2747,11 @@ static int retomadaRegistroPct(const CatItem *c, int t, int e) {
   pct = (int)(r.posSeg * 100.0 / r.durSeg);
   return pct > 0 && pct < ajustes_cw_concluido() ? pct : 0;
 }
+// Capturado UMA vez por armado: a sessao regrava o ponto do arquivo conforme
+// toca, e reler o ponto ao vivo faz o guarda comparar com a marca que a
+// propria sessao escreveu — retroceder e sair nao gravava nada. -1 = ainda
+// nao lido neste armado; 0 = sem ponto ou ja passado (nao protege mais).
+static double recomecoPontoArquivoIni = -1.0;
 static void recomecoArmar(void) {
   const CatItem *c = item();
   ProgRegistro r;
@@ -2793,6 +2798,7 @@ static void recomecoArmar(void) {
   snprintf(recomeco.imdb, sizeof recomeco.imdb, "%s", id);
 }
 static int recomecoRewatchPct(void);
+static double recomecoPontoArquivo(void);
 // 1 = esta posicao (desta sessao) NAO pode ser persistida: ainda esta antes do
 // ponto antigo do Start over. Passou dele, o guarda se desfaz. Na reassistida
 // o ponto antigo e o parcial dela: sem isto a saida e o checkpoint gravavam
@@ -2805,6 +2811,13 @@ static int recomecoSegura(double pos, double dur) {
     if (rp <= 0) return 0;
     if (!(dur > 1.0) || !isfinite(pos) || !isfinite(dur)) return 1;
     return (int)(pos * 100.0 / dur) < rp;
+  }
+  // O ponto so do arquivo se desfaz na passagem AQUI, nos checkpoints da
+  // reproducao — nao na saida. Sem isto, retroceder depois de passado e sair
+  // segurava o ponto original para sempre: na saida a posicao ja e a baixa.
+  if (pos > 1.0) {
+    double salvoA = recomecoPontoArquivo();
+    if (salvoA > 1.0 && pos >= salvoA) recomecoPontoArquivoIni = 0.0;
   }
   if (!recomeco.ativo || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
   serie = !strcmp(c->tipo, "series");
@@ -2889,6 +2902,7 @@ void player_do_inicio(void) { semRetomar(); }
 void player_recomecar(void) {
   semRetomar();
   recomecoPedido = 1;
+  recomecoPontoArquivoIni = -1.0;
   if (!sessaoRewatch) recomecoArmar();
   else memset(&recomeco, 0, sizeof recomeco);
 }
@@ -2912,9 +2926,14 @@ static double recomecoPontoArquivo(void) {
   PartesPonto pt;
   char alvo[64];
   if (!recomecoPedido) return 0.0;
+  if (recomecoPontoArquivoIni >= 0.0) return recomecoPontoArquivoIni;
   alvoStream(alvo, sizeof alvo);
-  if (!alvo[0] || !partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &pt)) return 0.0;
-  return pt.pos > 1.0 && isfinite(pt.pos) ? pt.pos : 0.0;
+  if (!alvo[0]) return 0.0;
+  recomecoPontoArquivoIni = 0.0;
+  if (partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &pt) &&
+      pt.pos > 1.0 && isfinite(pt.pos))
+    recomecoPontoArquivoIni = pt.pos;
+  return recomecoPontoArquivoIni;
 }
 // O GUARDA DO PONTO DO ARQUIVO (partes.h): UM contrato so para o checkpoint de
 // 60 s (app.c), a troca de parte (app.c) e a saida (fecharSessao). Sessao
@@ -2943,7 +2962,9 @@ static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   if (!(salvo > 1.0)) return 0;
   if (!temPos) return 1;
   // O ponto do arquivo e em segundos DESTE arquivo, nao a fracao do titulo.
-  return posSeg < salvo;
+  if (posSeg < salvo) return 1;
+  recomecoPontoArquivoIni = 0.0;
+  return 0;
 }
 // O checkpoint do ponto do arquivo (app.c) tambem espera na fonte curta: um
 // ponto baixo ali faria o Retomar abrir este arquivo abaixo do ponto salvo.
@@ -4028,6 +4049,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
   // fonte o rearma por player_recomecar, que app.c repete com a intencao).
   memset(&recomeco, 0, sizeof recomeco); recomecoPedido = 0;
+  recomecoPontoArquivoIni = -1.0;
   sessaoPassiva = sessaoMinhaNoite = 0;
   abertoEm = SDL_GetTicks(); medirAbertura = 1; tocouMedido = 0; loadEm = 0;
   retomarSeg = 0.0;
@@ -9366,6 +9388,7 @@ void player_atualizar(float dt, Uint32 agora) {
       if (recusou && !seekProtegido) {
         seekProtegido = 1;
         recomecoPedido = 1;
+        recomecoPontoArquivoIni = -1.0;
         if (!sessaoRewatch) recomecoArmar();
         else memset(&recomeco, 0, sizeof recomeco);
       }
