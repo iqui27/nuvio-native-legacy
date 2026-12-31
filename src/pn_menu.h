@@ -72,7 +72,7 @@ static inline void pn_balao_superficie(GfxRect r, float pontaX, float a) {
       float h = half / (float)segs + 0.75f;
       float y = r.y - half + (float)i * (half / (float)segs);
       gfx_cor((GfxRect){ px - w * 0.5f, y, w, h }, i == 0 ? 0.45f : 0.0f,
-              0.110f, 0.110f, 0.125f, (ajustes_vidro() ? 0.92f : 1.0f) * a);
+              GFX_TOK_RGB(NV_C_GLASS_SOLID), (ajustes_vidro() ? 0.92f : 1.0f) * a);
     } }
   if (ajustes_vidro() && !gfx_efeitos_minimos()) {
     int semAroAnt = gfx_vidro_sem_aro;
@@ -153,7 +153,7 @@ static inline void pn_menu_desenhar(PnMenu *m, Uint32 agora, int reduzido) {
   if (op <= 0.004f) return;
 
   // Véu 35% sobre a tela mantendo a grade visível atrás
-  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0.039f, 0.039f, 0.047f, 0.35f * op);
+  gfx_cor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.35f * op);
 
   // Largura mínima 340, cresce com o texto
   float w = PN_MENU_MIN_W;
