@@ -78,7 +78,11 @@ def executar(binario, porta, modo, raiz):
     for caso in ("travada", "travada_so", "travada_fora", "travada_lista", "travada_politica",
                  "travada_copia", "travada_desligada", "travada_escolhida",
                  "travada_sem_saida", "travada_pacote", "travada_servico",
-                 "travada_rotulo", "travada_rotulo_duas", "travada_espelhos", "travada_parcial", "travada_folha"):
+                 "travada_rotulo", "travada_rotulo_duas", "travada_espelhos", "travada_parcial", "travada_folha",
+                 "travada_queda", "travada_queda_lista", "travada_queda_fonte", "travada_queda_fonte_lista",
+                 "travada_queda_recusa_lista", "travada_queda_recarrega", "travada_queda_duas", "travada_queda_duas_lista",
+                 "travada_queda_pausa", "travada_erro", "travada_erro_desligada", "travada_recarregar_erro",
+                 "travada_recarregar_escolhida", "travada_recarregar", "travada_recarregar_lista"):
         teste(caso, caso)
 
 

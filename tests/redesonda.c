@@ -19,6 +19,7 @@ typedef struct { void *(*fio)(void *); void *arg; unsigned fim; int vivo; } Fio;
 static Fio fios[8];
 static unsigned demora;
 static int internet, semFio, pedidos, noArMax, soSistema;
+static int bloqueio, nAddons, pedidosAddon; // bloqueio: os dois enderecos publicos nao respondem
 static int criarFio(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), void *u) {
   int vivos = 0; (void)t; (void)a;
   if (semFio) return 1;
@@ -36,6 +37,11 @@ static int criarFio(pthread_t *t, const pthread_attr_t *a, void *(*f)(void *), v
 #undef pthread_detach
 char *rede_baixar_st(const char *url, int s, const char *const *cab, int *status) {
   assert(!strncmp(url, "https://", 8) && !strchr(url, '?') && s > 0 && !cab);
+  int doAddon = !strncmp(url, "https://addon", 13);
+  assert(!doAddon || !strcmp(strrchr(url + 8, '/'), "/"));   // nunca o caminho, que leva a chave
+  int publica = internet;
+  int internet = publica && (doAddon ? url[13] != '0' : !bloqueio);
+  pedidosAddon += doAddon;
   pedidos++; *status = internet ? 404 : 0;
   // Com a libcurl fora de uso so ela falha; o HTTP do sistema responde.
   int codigo = !soSistema ? internet ? 0 : demora ? 28 : 6 : 7;
@@ -55,6 +61,11 @@ static int pausado;
 #define fonteFalha 1
 #define fonteFalhaLista 0u
 #define stream_falha_tem_saida(...) 1
+static int addons_n(void) { return nAddons; }
+static const char *addons_base(int i) {
+  static const char *const b[] = { "https://addon0.exemplo.com/chave-secreta/x", "https://addon1.exemplo.com/chave-secreta" };
+  return b[i];
+}
 #include "travada.inc"
 
 static void zerar(void) {
@@ -112,6 +123,25 @@ int main(void) {
     for (int i = 0; i < 8; i++) if (fios[i].vivo) { fios[i].vivo = 0; fios[i].fio(fios[i].arg); }
   }
   assert(!rede_saude_offline());
+  // Os dois enderecos bloqueados: sem outra prova, vale "sem internet" (como antes).
+  zerar(); internet = 1; bloqueio = 1; demora = 0;
+  assert(!travar(120000) && rede_saude_offline() && !pedidosAddon);
+  // Um add-on que responde prova a internet, mesmo com outro add-on fora do ar.
+  for (int k = 0; k < 3; k++) {
+    zerar(); nAddons = 2; demora = k == 2 ? REDESONDA_PRAZO_S * 1000 : k ? 300 : 0;
+    t = travar(90000); printf("bloqueio: troca em %u ms\n", t);
+    assert(t > 30000 && t < 60000 && pedidosAddon && noArMax <= 3);
+  }
+  // Queda real com add-ons: ninguem responde, nao troca.
+  zerar(); internet = 0; demora = 0; assert(!travar(120000) && rede_saude_offline());
+  bloqueio = nAddons = 0; redesonda_extra("");
+  { char o[160];
+    static const char *const fora[] = { "http://a.com/x", "https://192.168.0.9/x", "https://172.16.0.2:7000", "https://nas.local/x",
+      "https://NAS.LAN:8443", "https://casa/x", "https://[::1]/x", "https://u:s@a.com/x", "https://a.ts.net/", "https:///x", "", NULL };
+    for (int i = 0; i < 12; i++) assert(!redesonda_origem(fora[i], o, sizeof o) && !o[0]);
+    assert(redesonda_origem("https://a.exemplo.com:8443/chave/x?t=1", o, sizeof o) && !strcmp(o, "https://a.exemplo.com:8443/"));
+    assert(redesonda_origem("https://a.com", o, sizeof o) && !strcmp(o, "https://a.com/"));
+    assert(!redesonda_origem("https://a.com", o, 14) && !o[0]); }
 #ifdef NV_IOS
   // Android e iOS: a reserva do sistema conta, falhando ou nao a libcurl.
   for (soSistema = 1; soSistema <= 2; soSistema++) {
