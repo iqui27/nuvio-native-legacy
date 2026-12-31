@@ -91,7 +91,7 @@ static jmethodID mMudo;
 // aplica fracao/10000 da duracao do CONTAINER antes do primeiro quadro.
 static jmethodID mAbrirRetomada, mAbrirPausada;
 static jmethodID mPreparar, mPrepararProximo, mPrepararEstado, mCancelarPreparo, mAbrirPreparada;
-static jmethodID mDestinoConferido;
+static jmethodID mDestinoConferido, mDestinoEsquecer;
 static jmethodID mPararMantendoPreparo;
 static unsigned preparoAdotar;
 // F07 (optional, like abrirPosicao): cache(mb) and ganho(pct). A shell without
@@ -170,6 +170,8 @@ static int resolverMetodosEm(JNIEnv *env, jclass cls) {
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mVelocidade = NULL; }
   mDestinoConferido = (*env)->GetStaticMethodID(env, cls, "destinoConferido", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDestinoConferido = NULL; }
+  mDestinoEsquecer = (*env)->GetStaticMethodID(env, cls, "destinoEsquecer", "(Ljava/lang/String;)V");
+  if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mDestinoEsquecer = NULL; }
   mPreparar = (*env)->GetStaticMethodID(env, cls, "preparar", "(Ljava/lang/String;Ljava/lang/String;IIIIILjava/lang/String;I)V");
   if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); mPreparar = NULL; }
   mPrepararProximo = (*env)->GetStaticMethodID(env, cls, "prepararProximo", "(Ljava/lang/String;Ljava/lang/String;IIIIILjava/lang/String;I)V");
@@ -1925,6 +1927,18 @@ int video_tocar_trailerio(const char *url, int hls) {
 }
 
 void video_definir_reconexao(int sim) { reconProxima = sim ? 1 : 0; }
+void video_android_destino_esquecer(void) {
+  JNIEnv *env;
+  jstring u;
+  if (!urlAtual[0]) return;
+  destinoEsquecer(urlAtual);
+  if (!mDestinoEsquecer || !(env = ambiente())) return;
+  // So a URL: `cabecalhos` ja pode ser o da fonte que vem depois.
+  u = paraJString(env, nv_media_url(urlAtual));
+  if (u && !(*env)->ExceptionCheck(env)) (*env)->CallStaticVoidMethod(env, gCls, mDestinoEsquecer, u);
+  if (u) (*env)->DeleteLocalRef(env, u);
+  fimChamada(env);
+}
 int video_recarregar(void) {
   int alvo = posNativoMs, pausado = pausaPedida;
   if (!video_ativo() || !prontoLoad || !urlAtual[0] || falhou || terminou ||
@@ -1933,6 +1947,7 @@ int video_recarregar(void) {
   reconAudio = listaDoador ? audioProprio : audioAtual; reconLeg = legAtual; reconFaixasPend = 1;
   reconBuscarMs = -1;
   recarregarPosMs = alvo;
+  video_android_destino_esquecer();   // quem recarrega quer outro caminho
   if (!abrirSessao(alvo, 0)) {
     recarregarPausa = -1;
     if (recon.tentativa) recon.esgotou = 1;

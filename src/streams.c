@@ -823,11 +823,13 @@ long stream_vod_falhou_ha(int indice) { return indice >= 0 && indice < n ? fonte
 void stream_vod_falhou(int indice) {
   if (indice >= 0 && indice < n) { fontesmortas_marcar(&lista[indice]); stream_automatico_excluir(indice); }
 }
+#if NV_PROVA_RECENTE
 // PROVA RECENTE: a fonte acabou de tocar o titulo (stream_vod_tocou: >= 2 s
 // reais, fora de clipe de aviso). Voltar a pagina refazia a mesma sonda antes de
 // preparar o video. So a sonda e dispensada: ordem, filtros, escolha manual e
 // exclusoes decidem como sempre, e um link que morreu nesse meio falha na
-// propria abertura. Lista nova, outro perfil, 60 s ou falha encerram a prova.
+// propria abertura. Os 60 s contam da ultima vez em que ela foi vista tocando.
+// Lista nova, outro perfil ou qualquer falha encerram a prova.
 #define TOCOU_AGORA_VALE_MS 60000u
 static struct { char url[NV_MEDIA_URL_MAX]; unsigned geracao; uint64_t sessao; Uint32 em; } tocouAgora;
 static _Atomic int tocouAgoraIndice = -1;   // atomico: a exclusao apaga a prova sem pedir verTrava
@@ -842,18 +844,30 @@ static int tocouAgoraConfere(const char *url, unsigned geracao, uint64_t sessao)
   pthread_mutex_unlock(&verTrava);
   return vale;
 }
+void stream_prova_esquecer(void) { atomic_store(&tocouAgoraIndice, -1); }
+// So prolonga a prova que ainda vale: falha, lista nova e outro perfil nao voltam.
+void stream_prova_renovar(int indice) {
+  pthread_mutex_lock(&verTrava);
+  if (indice >= 0 && indice < n && atomic_load(&tocouAgoraIndice) == indice &&
+      tocouAgora.geracao == listaGeracao && tocouAgora.sessao == nv_perfil_sessao_ler() &&
+      !strcmp(tocouAgora.url, lista[indice].url)) tocouAgora.em = SDL_GetTicks();
+  pthread_mutex_unlock(&verTrava);
+}
+#endif
 void stream_vod_tocou(int indice) {
   atomic_fetch_add(&folhaRevisao, 1);
   scanInvalidar();   // #705: mutacao/configuracao invalida a varredura incremental
   if (indice >= 0 && indice < n) {
     fontesmortas_limpar(&lista[indice]);
     conferenciaPublicar(indice, stream_lista_geracao(), FA_OK);
+#if NV_PROVA_RECENTE
     pthread_mutex_lock(&verTrava);
     snprintf(tocouAgora.url, sizeof tocouAgora.url, "%s", lista[indice].url);
     tocouAgora.geracao = listaGeracao; tocouAgora.sessao = nv_perfil_sessao_ler();
     tocouAgora.em = SDL_GetTicks();
     atomic_store(&tocouAgoraIndice, indice);
     pthread_mutex_unlock(&verTrava);
+#endif
   }
 }
 void stream_automatico_readmitir(int indice) {
@@ -869,8 +883,10 @@ void stream_automatico_readmitir(int indice) {
 }
 int stream_automatico_excluir(int indice) {
   int resultado = 0;
+#if NV_PROVA_RECENTE
   int provada = indice;
   if (indice >= 0) atomic_compare_exchange_strong(&tocouAgoraIndice, &provada, -1);
+#endif
   pthread_mutex_lock(&autoExclTrava);
   if (indice >= 0 && indice < n && !automaticaExcluidaSemTrava(indice) &&
       nAutomaticasExcluidas < AUTO_EXCL_MAX) {
@@ -2588,11 +2604,15 @@ static int verificarUma(int i, Conferencia *c) {
   segundos = stream_usenet_sonda_s(&lista[i]);
   modo = addonmodo_get(lista[i].addonIdentidade);
   fileIdx = lista[i].fileIdx;
+#if NV_PROVA_RECENTE
   int provada = !canalFolha && tocouAgoraVale(url, c->geracao, c->sessao);
+#endif
   pthread_mutex_unlock(&verTrava);
 
   if (pedidoVODCancelado(c)) return 0;
+#if NV_PROVA_RECENTE
   if (provada) { printf("[fonte] %d tocou agora ha pouco, sem nova sonda\n", i); return 1; }
+#endif
   // A limited account must never be probed beside its visible stream.
   // Playback performs the account check after closing the previous HTTP request.
   if (xtream_url_limitada(url)) return 1;
@@ -3399,9 +3419,11 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
       if (!debrid_servico_disponivel(r.servico)) fontefalha_provedor_recusado(sessao, r.servico);
     } else if (s->infoHash[0]) {
       ok = debrid_resolver_cache(s->infoHash, s->fileIdx, resolvida, sizeof resolvida, &fora);
+#if NV_PROVA_RECENTE
     } else if (tocouAgoraConfere(s->url, geracao, nv_perfil_sessao_ler())) {
       printf("[fonte] %d tocou agora ha pouco, sem nova sonda\n", r.indice);
       snprintf(resolvida, sizeof resolvida, "%s", s->url); ok = 1;
+#endif
     } else if (s->url[0] && resolverUrl(s->url, s->cabecalhos, stream_usenet_sonda_s(s), fim, sizeof fim,
                                       mime, sizeof mime, &corpo) &&
                !naovideo_mime(mime, fim, corpo) && !enderecoDeAviso(fim) &&

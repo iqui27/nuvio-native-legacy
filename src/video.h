@@ -78,6 +78,9 @@ int  video_android_preparo_permitido(void);
 // Destino que a verificacao das fontes seguiu, para a proxima abertura da mesma
 // URL (destinoconferido.h). Assinatura de stream_cdn_lembrar.
 void video_android_destino_lembrar(const char *orig, const char *fim, const char *cabecalhos, uint64_t sessao);
+// A fonte aberta falhou ou foi largada: a proxima abertura dela pede o caminho
+// de novo ao addon, em vez de repetir o mesmo no do CDN.
+void video_android_destino_esquecer(void);
 // Fonte preparada na pagina do titulo: player pausado, sem imagem, audio ou
 // eventos da sessao de reproducao. Token identifica o dono; zero cancela todos.
 int  video_precarregar(const char *url, const char *cabecalhos, double segundos,

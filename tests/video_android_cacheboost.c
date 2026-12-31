@@ -104,6 +104,7 @@ static jmethodID JNICALL metodo(JNIEnv *e, jclass c, const char *nome, const cha
   if (!strcmp(nome, "velocidade")) return semCache ? NULL : (jmethodID)(uintptr_t)15;
   if (!strcmp(nome, "destinoConferido")) return semCache ? NULL : (jmethodID)(uintptr_t)20;
   if (!strcmp(nome, "preparar")) return (jmethodID)(uintptr_t)21;
+  if (!strcmp(nome, "destinoEsquecer")) return semCache ? NULL : (jmethodID)(uintptr_t)22;
   return (jmethodID)(uintptr_t)1;
 }
 // The fake jstring is the ASCII text itself, so the call log can print it.
@@ -134,6 +135,7 @@ static void JNICALL chamar(JNIEnv *e, jclass c, jmethodID m, ...) {
     case 20: anota("F"); anota((const char *)va_arg(ap, jstring)); (void)va_arg(ap, jstring);
              anota(">"); anota((const char *)va_arg(ap, jstring)); anota(";"); break;
     case 21: anota("R"); break;
+    case 22: anota("E"); anota((const char *)va_arg(ap, jstring)); anota(";"); break;
     case 19: {
       jint tipo = va_arg(ap, jint);
       jint numero = va_arg(ap, jint);
@@ -202,6 +204,18 @@ int main(void) {
   assert(video_precarregar("https://a.invalid/x", "", 0, 0, 0, 0, 5, "", 0));
   assert(!strcmp(registro, "Fhttps://a.invalid/x>https://cdn.invalid/2;R"));
   Java_space_nuvio_nativelegacy_NvPlayer_nativePreparoRede(&env, NULL, JNI_FALSE);
+  // The source was given up: both the pending address here and the one kept in
+  // Kotlin go away, for that URL only.
+  assert(video_tocar("https://a.invalid/x"));
+  video_android_destino_lembrar("https://a.invalid/x", "https://cdn.invalid/3", "", 7);
+  video_android_destino_lembrar("https://b.invalid/y", "https://cdn.invalid/4", "", 7);
+  registro[0] = 0;
+  video_android_destino_esquecer();
+  assert(!strcmp(registro, "Ehttps://a.invalid/x;"));
+  registro[0] = 0;
+  assert(video_tocar("https://a.invalid/x") && !strcmp(registro, "A"));
+  registro[0] = 0;
+  assert(video_tocar("https://b.invalid/y") && !strcmp(registro, "Fhttps://b.invalid/y>https://cdn.invalid/4;A"));
 
   // Player session, cache 512: the limit goes BEFORE the open; volume 100 is
   // not sent.

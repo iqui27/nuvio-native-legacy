@@ -38,6 +38,13 @@ static void destinoGuardar(const char *url, const char *fim, const char *cab, ui
   *vaga = novo;
   pthread_mutex_unlock(&destinoTrava);
 }
+static void destinoEsquecer(const char *url) {
+  if (!url || !*url) return;
+  pthread_mutex_lock(&destinoTrava);
+  for (int i = 0; i < DESTINO_VAGAS; i++)
+    if (destinoVagas[i].url && !strcmp(destinoVagas[i].url, url)) destinoSoltar(&destinoVagas[i]);
+  pthread_mutex_unlock(&destinoTrava);
+}
 // Quem recebe solta com free. NULL = nada conferido ha pouco para esta URL.
 static char *destinoTomar(const char *url, const char *cab, uint64_t agora) {
   char *fim = NULL;

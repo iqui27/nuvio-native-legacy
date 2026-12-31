@@ -76,6 +76,8 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
     // Veio de outra sessao: o tamanho so confere o destino. Se ele recusar, o
     // addon pode entregar outro arquivo, porque nada deste foi lido ainda.
     private var herdado = false
+    // Sessao aberta antes de a fonte ser largada (UltimoDestino.largar).
+    internal var serie = 0L
 
     @Synchronized internal fun herdar(orig: String): DestinosAddon {
         val copia = DestinosAddon(agora)
@@ -151,14 +153,20 @@ class DestinosAddon(private val agora: () -> Long = { android.os.SystemClock.ela
 // novo ao addon, como antes. Rede tarifada ou desconhecida (0) nunca guarda.
 internal class UltimoDestino(private val agora: () -> Long = { android.os.SystemClock.elapsedRealtime() }) {
     private var chave: ByteArray? = null
+    private var chaveUrl: ByteArray? = null
+    private var largada: ByteArray? = null
+    private var serie = 0L
     private var rede = 0L
     private var destinos: DestinosAddon? = null
     private var provado = false
 
-    private fun identidade(url: String, cabecalhos: String) = java.security.MessageDigest.getInstance("SHA-256")
-        .digest((url + "\n" + cabecalhos).toByteArray())
+    private fun resumo(texto: String) = java.security.MessageDigest.getInstance("SHA-256").digest(texto.toByteArray())
+    private fun identidade(url: String, cabecalhos: String) = resumo(url + "\n" + cabecalhos)
 
-    @Synchronized fun daSessao(url: String, cabecalhos: String, redeAtual: Long): DestinosAddon {
+    @Synchronized fun daSessao(url: String, cabecalhos: String, redeAtual: Long): DestinosAddon =
+        destinosPara(url, cabecalhos, redeAtual).also { it.serie = serie }
+
+    private fun destinosPara(url: String, cabecalhos: String, redeAtual: Long): DestinosAddon {
         val usado = destinos
         if (usado == null || redeAtual <= 0L || rede != redeAtual ||
             !chave.contentEquals(identidade(url, cabecalhos))) return DestinosAddon(agora)
@@ -170,6 +178,9 @@ internal class UltimoDestino(private val agora: () -> Long = { android.os.System
     @Synchronized fun guardar(url: String, cabecalhos: String, redeAtual: Long, usado: DestinosAddon,
                               provou: Boolean = true) {
         if (redeAtual <= 0L || usado.buscar(url) == null) return
+        // O "pronto" atrasado de uma sessao ja largada nao guarda o no de novo.
+        if (provou && usado.serie < serie && largada.contentEquals(resumo(url))) return
+        chaveUrl = resumo(url)
         chave = identidade(url, cabecalhos); rede = redeAtual; destinos = usado; provado = provou
     }
 
@@ -180,7 +191,15 @@ internal class UltimoDestino(private val agora: () -> Long = { android.os.System
         guardar(url, cabecalhos, redeAtual, DestinosAddon(agora).also { it.lembrar(url, destino) }, provou = false)
     }
 
-    @Synchronized fun esquecer() { chave = null; rede = 0L; destinos = null; provado = false }
+    // A falha decidida no C (prazo, travada, rede lenta, troca) nao passa por
+    // onPlayerError. So esta URL: a fonte seguinte ja pode estar preparada.
+    @Synchronized fun largar(url: String) {
+        val alvo = resumo(url)
+        if (chaveUrl.contentEquals(alvo)) esquecer()
+        largada = alvo; serie++
+    }
+
+    @Synchronized fun esquecer() { chave = null; chaveUrl = null; rede = 0L; destinos = null; provado = false }
 }
 
 /** Nao repete no Loader o ciclo de tentativas que este DataSource ja esgotou. */

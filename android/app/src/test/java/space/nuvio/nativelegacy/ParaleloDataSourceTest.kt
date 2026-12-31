@@ -984,6 +984,27 @@ class ParaleloDataSourceTest {
         assertEquals("cdn3.invalid", segunda.buscar(link)?.host)
     }
 
+    @Test fun fonteLargadaPeloCNaoRepeteONoDoCdn() {
+        val rede = Rede(24891962527L)
+        val ultimo = UltimoDestino { 1000L }
+        val primeira = ultimo.daSessao(link, "A: 1", 7L)
+        abrirDois(fonte(rede, primeira), 0L)
+        ultimo.guardar(link, "A: 1", 7L, primeira)
+        ultimo.largar("$link/outra")
+        assertEquals("cdn1.invalid", ultimo.daSessao(link, "A: 1", 7L).buscar(link)?.host)
+        // Prazo, travada ou troca: a mesma URL volta ao addon.
+        ultimo.largar(link)
+        assertEquals(null, ultimo.daSessao(link, "A: 1", 7L).buscar(link))
+        // O "pronto" atrasado da sessao largada nao guarda o no outra vez.
+        ultimo.guardar(link, "A: 1", 7L, primeira)
+        assertEquals(null, ultimo.daSessao(link, "A: 1", 7L).buscar(link))
+        // A sessao nova, que pediu o caminho ao addon, volta a valer.
+        val nova = ultimo.daSessao(link, "A: 1", 7L)
+        abrirDois(fonte(rede, nova), 0L)
+        ultimo.guardar(link, "A: 1", 7L, nova)
+        assertEquals("cdn1.invalid", ultimo.daSessao(link, "A: 1", 7L).buscar(link)?.host)
+    }
+
     @Test fun destinoSoConferidoValeUmaAbertura() {
         val rede = Rede(24891962527L)
         val ultimo = UltimoDestino { 1000L }

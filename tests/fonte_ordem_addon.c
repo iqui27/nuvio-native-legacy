@@ -1,5 +1,6 @@
 // #400: duas respostas fora de ordem; exercita a montagem real da folha.
 #include <assert.h>
+#define NV_PROVA_RECENTE 1   // no app, so com NV_ANDROID
 #include "../src/streams.c"
 #include "stub_player_source_actions.h"
 #include "addonmodo.h"
@@ -326,6 +327,16 @@ int main(void) {
   assert(stream_automatico_excluir(0));
   assert(!verificarUma(0, &c));                         // falhou depois de tocar
   stream_automatico_readmitir(0); assert(!verificarUma(0, &c));
+  // Os 60 s contam de quando ela foi vista tocando pela ultima vez.
+  stream_vod_tocou(0);
+  relogio += 300000; stream_prova_renovar(1); assert(!verificarUma(0, &c));
+  stream_prova_renovar(0); assert(verificarUma(0, &c));
+  relogio += 60001; assert(!verificarUma(0, &c));
+  // A falha que nao exclui a fonte (politica de provedores) tambem encerra, e
+  // continuar andando enquanto a proxima e procurada nao traz a prova de volta.
+  stream_vod_tocou(0); assert(verificarUma(0, &c));
+  stream_prova_esquecer(); assert(!stream_automatico_excluida(0) && !verificarUma(0, &c));
+  stream_prova_renovar(0); assert(!verificarUma(0, &c));
   stream_vod_tocou(0); assert(verificarUma(0, &c));
   stream_definir_lista(&direta, 1);
   c.geracao = listaGeracao; c.abortou = 0;

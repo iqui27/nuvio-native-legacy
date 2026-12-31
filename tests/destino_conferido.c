@@ -34,6 +34,11 @@ int main(void) {
   // Uma consulta depois do prazo solta tambem os enderecos dos outros links.
   assert(saiu("outra", "", 1010 + DESTINO_VALE_MS, NULL));
   for (int i = 0; i < DESTINO_VAGAS; i++) assert(!destinoVagas[i].url && !destinoVagas[i].fim);
+  // A fonte largada perde o destino, com quaisquer cabecalhos. As outras ficam.
+  destinoGuardar("a", "cdn-a", "X: 1", 1000); destinoGuardar("a", "cdn-a", "", 1000); destinoGuardar("b", "cdn-b", "", 1000);
+  destinoEsquecer(NULL); destinoEsquecer(""); destinoEsquecer("a");
+  assert(!destinoTomar("a", "X: 1", 1001) && !destinoTomar("a", "", 1001));
+  { char *fim = destinoTomar("b", "", 1001); assert(fim && !strcmp(fim, "cdn-b")); free(fim); }
   puts("destino_conferido: PASS");
   return 0;
 }

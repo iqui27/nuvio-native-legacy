@@ -1481,6 +1481,8 @@ object NvPlayer {
     @JvmStatic fun destinoConferido(url: String, cabecalhos: String, fim: String) {
         if (ParaleloDataSource.serve(Uri.parse(url))) ultimoDestino.conferido(url, cabecalhos, redeLivre, fim)
     }
+    /** O C desistiu desta fonte (prazo, travada, troca): ela nao volta ao mesmo no do CDN. */
+    @JvmStatic fun destinoEsquecer(url: String) { ultimoDestino.largar(url) }
     @JvmStatic fun abrir(url: String, cabecalhos: String) { abrirPosicao(url, cabecalhos, 0, 0) }
     @JvmStatic fun abrirPosicao(url: String, cabecalhos: String, inicioMs: Int, geracao: Int) {
         cancelarPreparo(0)
