@@ -1,6 +1,8 @@
 // Worker, consumidor de app.c e sondas de streams.c reais; sem rede nem telas.
 #define SDL_MAIN_HANDLED
+#ifndef TROCA_FONTE_APP
 #define SDL_GetTicks relogioApp
+#endif
 #define stream_primeira_boa teste_stream_primeira_boa
 #define stream_canal_primeira_viva teste_stream_canal_primeira_viva
 #define stream_folha_abrir teste_stream_folha_abrir
@@ -30,6 +32,12 @@ int player_fonte_falhou(void) { return 0; }
 float player_posicao_seg(void) { return 0; }
 void player_registrar_erro_farol_silencioso(void) { foraDoCenario(__func__); }
 static int loteParcial, buscaParcial, voltar, vencerAoDecidir;
+static int antecipadaTocou, mudouIdentidade, paradas, conferindo;
+int video_falhou(void) { return 0; }
+int video_pronto(void) { return 0; }
+double video_pos(void) { return 0; }
+#ifndef TROCA_FONTE_APP
+void player_inicio_falha(void) {}
 static int timeouts;
 void vtregenvio_falha(int motivo, int abriu, int erroDecoder, int trocou) {
   assert(motivo == 2 && !abriu);
@@ -52,16 +60,13 @@ void tex_aliviar(void) {}
 void txt_aliviar(void) {}
 void assrender_aliviar(void) {}
 void memlog_devolver(void) {}
-int video_falhou(void) { return 0; }
-int video_pronto(void) { return 0; }
 int player_carregando(void) { return 1; }
-static int antecipadaTocou, mudouIdentidade, paradas;
 int video_fonte_tocou(void) { return antecipadaTocou; }
 int video_dv_ativo(void) { return 0; }
 double video_buffer_fim(void) { return 0; }
 int video_tocando(void) { return 0; }
-double video_pos(void) { return 0; }
 double video_pos_amostra(Uint64 *quando) { if (quando) *quando = 0; return 0; }
+#endif
 int juntos_no_player(void) { return 0; }
 void juntos_fonte_escolhida(void) {}
 void addonguia_abrir(int i, int t, const char *nome) { foraDoCenario(__func__); }
@@ -73,6 +78,7 @@ int farol_julgar(int sintoma) { return 0; }
 const FarolVeredito *farol_veredito(void) { return NULL; }
 int farolacao_fonte_acao_valida(int acao) { return 0; }
 int farolacao_fonte_executar(int acao, int persistir) { foraDoCenario(__func__); }
+int farolacao_fonte_executar_auto(int acao) { foraDoCenario(__func__); }
 void farolacao_fonte_tentada_marcar(unsigned geracao, int indice) {}
 int farolconsent_llm_ativo(void) { return 0; }
 void fonteia_consultar(const FonteiaPedido *p, const FonteiaCand *c, int n) { (void)p; (void)c; (void)n; if (!loteParcial) foraDoCenario(__func__); }
@@ -107,7 +113,13 @@ StreamfitClasse streamfit_classificar(const StreamfitFoto *f, const char *u,
     uint64_t b, double d, StreamfitResultado *s) {
   (void)f; (void)u; (void)b; (void)d; (void)s; return 0;
 }
-int ajustes_fonte_primeira(void) { return !loteParcial; }
+int ajustes_fonte_primeira(void) {
+#ifdef TROCA_FONTE_APP
+  return 0; // Mesma política da matriz troca_fonte.
+#else
+  return !loteParcial;
+#endif
+}
 int ajustes_fonte_idioma_audio(void) { return 0; }
 int stream_primeira_boa(int n) { (void)n; assert(!"job inicial fora deste teste"); return -1; }
 int stream_canal_primeira_viva(int n) { (void)n; return -1; }
@@ -118,12 +130,19 @@ void player_fechar_mini(void) { }
 int player_aberto(void) { return 1; }
 int player_mini_ativo(void) { return 0; }
 int player_quer_sair(void) { return voltar; }
+int player_pausa_pessoa(void) { return 0; }
+int rede_saude_offline(void) { return 0; }
+void redesonda_passo(unsigned agora) { (void)agora; }
 const char *player_id_canal(void) { return ""; }
-static int entregas, erros, prazos;
+#ifndef TROCA_FONTE_APP
+static int entregas, erros, prazos, destinoEsperado = 2;
 void player_definir_fonte(const char *u) {
-  assert(stream_atual() == 2 && !strcmp(u, "https://exemplo.invalid/2"));
+  char esperado[64];
+  snprintf(esperado, sizeof esperado, "https://exemplo.invalid/%d", destinoEsperado);
+  assert(stream_atual() == destinoEsperado && !strcmp(u, esperado));
   entregas++;
 }
+#endif
 void player_definir_retomada_fonte(double seconds) { (void)seconds; }
 int addons_consulta_atual(const AddonsConsulta *query) { (void)query; return 1; }
 int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const char *tipo,
@@ -131,27 +150,36 @@ int addons_consulta_consultar(const AddonsConsulta *query, const char *id, const
   foraDoCenario(__func__);
 }
 void addons_consulta_liberar(AddonsConsulta *query) { (void)query; }
+void player_inicio_conferencia(int pendente) { conferindo = pendente; }
+void player_inicio_decisao(int parcial) { assert(parcial == buscaParcial); }
 void player_definir_tentativa(int i, int n) { (void)i; (void)n; }
 static int metadados;
 void video_definir_dv(int d) { (void)d; metadados++; }
 void video_definir_cabecalhos(const char *c) { (void)c; metadados++; }
 void video_definir_mp4(int m) { (void)m; metadados++; }
 static int vencerDuranteEntrega, testarListaNext;
+static void vencerPedido(void) {
+  if (mudouIdentidade) perfis_invalidar_sessao();
+  else perfis_invalidar_token();
+}
 void marco(const char *s) {
   if (vencerAoDecidir && !strcmp(s, "fonte: escolha antes do ultimo addon")) {
     vencerAoDecidir = 0;
-    perfis_invalidar_token();
+    vencerPedido();
   }
   if (vencerDuranteEntrega &&
       !strcmp(s, testarListaNext ? "nenhuma fonte serve" : "fonte escolhida")) {
     // O registro real pode aguardar o mutex ou a gravacao do arquivo.
     vencerDuranteEntrega = 0;
-    if (mudouIdentidade) perfis_invalidar_sessao();
-    else perfis_invalidar_token();
+    vencerPedido();
   }
 }
 const char *i18n(const char *s) { return s; }
 int addons_busca_parcial(void) { return buscaParcial; }
+void addons_drenar(void) { }
+int addons_origem_extra_ativa(void) { return 0; }
+unsigned addons_parcial_rev(void) { return 1; }
+int servidores_casamento_ativo(void) { return 0; }
 AddEstado addons_estado(void) { return buscaParcial ? ADD_BUSCANDO : ADD_PRONTO; }
 int addons_busca_incompleta(void) { return 0; }
 int addons_faltam(char *nomes, unsigned n) { if (n) *nomes = 0; return buscaParcial; }
@@ -177,12 +205,14 @@ int debrid_aviso_expiracao(int servico, DebridStatusConta *out) { return 0; }
 int debrid_fora_de_cache(void) { return 0; }
 const char *debrid_sem_plano_frase(int m) { (void)m; return ""; }
 void player_toast_ex(const char *s, Uint32 ms, const char *i, int t) { (void)s; (void)ms; (void)i; (void)t; }
+#ifndef TROCA_FONTE_APP
 void player_erro_fonte(void) { erros++; }
 void player_erro_fonte_motivo(const char *s, const char *d) {
   (void)d;
   erros++;
   if (s && !strcmp(s, "A fonte não respondeu a tempo.")) prazos++;
 }
+#endif
 int addons_motivo_vazio(char *s, unsigned n) { snprintf(s, n, "vazio"); return 1; }
 int addons_motivo_vazio_dica(char *s, unsigned n, const char **dica) {
   *dica = NULL;
@@ -198,7 +228,9 @@ int stalker_resolver(const char *s, char *u, unsigned n) { (void)s; (void)u; (vo
 int player_indice(void) { return -1; }
 const CatItem *cat_item(int i) { (void)i; return NULL; }
 int detail_indice(void) { return -1; }
+#ifndef TROCA_FONTE_APP
 void player_voltar_a_esperar(void) { paradas++; }
+#endif
 PlrRecuperacao player_recuperacao_automatica(void) { return (PlrRecuperacao){0}; }
 void player_recuperacao_restaurar(PlrRecuperacao estado) { (void)estado; }
 // 98a847766 (26/10): fontes esgotadas num VOD abrem a folha para a pessoa escolher.
@@ -207,6 +239,7 @@ void stream_folha_abrir(void) { folhaAberta++; }
 void stream_folha_nome(const char *s) { (void)s; }
 void stream_folha_canal(int c) { (void)c; }
 void stream_folha_item(int i) { (void)i; }
+#ifndef TROCA_FONTE_APP
 int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned lista, int escolhida,
                           int (*cancelado)(void *), void *ctx,
                           int *indice, int *servico, char *url, unsigned tam) {
@@ -216,6 +249,13 @@ int stream_falha_verificar(FonteFalhaSessao *sessao, unsigned lista, int escolhi
   assert(!"politica desligada nao pode substituir o worker legado");
   return FONTEFALHA_FIM;
 }
+int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned lista, int escolhida,
+                                  int (*cancelado)(void *), void *ctx,
+                                  int *indice, int *servico, char *url, unsigned tam, int origemCurta) {
+  (void)origemCurta;
+  return stream_falha_verificar(sessao, lista, escolhida, cancelado, ctx, indice, servico, url, tam);
+}
+#endif
 AddonModo addonmodo_get(uint64_t id) { (void)id; return AM_AUTO; }
 int addonmodo_permite(uint64_t id, int direto, int debrid, int p2p) {
   (void)id; (void)direto; (void)debrid; (void)p2p; return 1;
@@ -290,13 +330,16 @@ int fonteparalela_soltando(const int *fila, int nf, int kk,
   return r;
 }
 
-int fonteparalela_soltando_prio(const int *fila, int nf, int kk, FonteVerificar v,
+int fonteparalela_soltando_prio_foto(const int *fila, int nf, int kk, FonteVerificar v,
                                 FonteFalhou f, void *u, int *tocadas, unsigned prazoMs,
-                                void (*soltar)(void *), FontePrio prio, void *prioU) {
+                                void (*soltar)(void *), FontePrio prio, void *prioU,
+                                FonteParalelaFoto *foto) {
   (void)prio; (void)prioU;
+  if (foto) *foto = (FonteParalelaFoto){0};
   return fonteparalela_soltando(fila, nf, kk, v, f, u, tocadas, prazoMs, soltar);
 }
 
+#ifndef TROCA_FONTE_APP
 static void aguardarWorker(void) {
   for (int i = 0; i < 2000 && atomic_load(&fonteJob.estado) != FJOB_DONE; i++) usleep(1000);
   assert(atomic_load(&fonteJob.estado) == FJOB_DONE);
@@ -315,15 +358,26 @@ static void trocaCurta(const char *caso) {
   int aoRecolher = strstr(caso, "-resposta") != NULL;
   int aoEntregar = strstr(caso, "-entrega") != NULL;
   int noMarco = strstr(caso, "-marco") != NULL;
-  int aceitar = !inferior && !substituir && !aoRecolher && !aoEntregar && !noMarco;
-  assert(!aceitar || normal || !strcmp(caso, "equivalente"));
-  // A primeira sonda falha. No controle de prazo normal ambas são inferiores.
+  // O token novo da mesma conta nao encerra a troca. Outro dono encerra.
+  int token = strstr(caso, "-token") != NULL;
+  mudouIdentidade = !token;
+  int vencido = !token && (aoRecolher || aoEntregar || noMarco);
+  int aceitar = !substituir && !vencido;
+  assert(!aceitar || normal || inferior || token || !strcmp(caso, "equivalente"));
+  // A primeira sonda falha. A inferior nunca é sondada e passa a vez.
+  // No controle de prazo normal nenhuma comprova áudio e faixa equivalentes.
+  destinoEsperado = inferior ? 3 : 2;
   prepararOrcamento(1);
+  ling_local_audio("pt");
   Stream *lista = calloc(4, sizeof *lista);
   assert(lista);
   for (int i = 0; i < 4; i++) {
-    lista[i] = *stream_item(i);
-    lista[i].altura = ((inferior && i == 2) || (normal && (i == 1 || i == 2))) ? 720 : 1080;
+    strcpy(lista[i].provedor, "Addon");
+    snprintf(lista[i].url, sizeof lista[i].url, "https://exemplo.invalid/%d", i);
+    lista[i].fileIdx = -1;
+    lista[i].altura = inferior && i == 2 ? 720 : 1080;
+    strcpy(lista[i].rotulo, normal ? "Obra" : "Obra Theatrical SDR");
+    strcpy(lista[i].audioIdiomas, normal ? "" : "pt");
   }
   stream_definir_lista(lista, 4);
   stream_definir_atual(0);
@@ -343,26 +397,31 @@ static void trocaCurta(const char *caso) {
   }
   agora++;
   tentarProximaFonteVOD();
-  assert(timeouts == 1 && trocaCurtaPendente() == !normal && fioFonteVivo);
+  // No prazo curto a original continua abrindo. Ainda não houve falha.
+  assert(timeouts == normal && trocaCurtaPendente() == !normal && fioFonteVivo);
   aguardarWorker();
   uint64_t identidade = perfis_identidade_geracao();
-  if (aoRecolher) perfis_invalidar_token();
+  if (aoRecolher) vencerPedido();
   processarFonteJob();
-  assert(!fioFonteVivo && fonteJob.resultado == 2 && fonteJob.conferidas == 2);
+  assert(!fioFonteVivo && fonteJob.resultado == destinoEsperado && fonteJob.conferidas == 2);
   assert(totalSondas() == 2 && !entregas && stream_atual() == 0);
-  assert(stream_item(1)->conferencia == FA_RUIM && stream_item(2)->conferencia == FA_OK);
+  assert(stream_item(1)->conferencia == FA_RUIM && stream_item(destinoEsperado)->conferencia == FA_OK);
+  if (inferior) assert(stream_item(2)->conferencia == FA_NADA);
   if (noMarco) {
     assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
     vencerDuranteEntrega = 1;
-    consumirFonte();
-    assert(!vencerDuranteEntrega);
-  }
-  if (aoRecolher || aoEntregar || noMarco) {
-    if (aoEntregar) {
-      assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
-      perfis_invalidar_token();
+    if (vencido) {
+      consumirFonte();
+      assert(!vencerDuranteEntrega);
     }
-    assert(perfis_identidade_atual(identidade) && !perfis_sessao_atual(fonteJob.sessaoPerfil));
+  }
+  if (aoEntregar) {
+    assert(aguardandoFonte == 2 && fonteEscolhida == 2 && !erros);
+    vencerPedido();
+  }
+  if (token) assert(perfis_identidade_atual(identidade));
+  if (vencido) {
+    assert(!perfis_identidade_atual(identidade) && !perfis_sessao_atual(fonteJob.sessaoPerfil));
     consumirFonte(); processarFonteJob(); tentarProximaFonteVOD(); consumirFonte();
     assert(!aguardandoFonte && fonteEscolhida == -1 && !trocaCurtaPendente());
     assert(!fioFonteVivo && !fontePendenteTipo && !fonteVODAutomatica);
@@ -372,8 +431,7 @@ static void trocaCurta(const char *caso) {
     printf("fontesmortas: PASS (sessao vencida, %s)\n", caso);
     return;
   }
-  if (inferior) assert(!aguardandoFonte && fonteEscolhida == -1 && folhaAberta == 1);
-  else assert(aguardandoFonte == 2 && fonteEscolhida == 2 && trocaCurtaPendente() == !normal);
+  assert(aguardandoFonte == 2 && fonteEscolhida == destinoEsperado && trocaCurtaPendente() == !normal);
   if (substituir) {
     // Mesma origem, qualidade e índices. Só a geração deixou de valer.
     stream_definir_lista(lista, 4);
@@ -384,8 +442,8 @@ static void trocaCurta(const char *caso) {
   consumirFonte();
   assert(!aguardandoFonte && !trocaCurtaPendente() && !fioFonteVivo && !fontePendenteTipo);
   assert(entregas == aceitar && folhaAberta == !aceitar && erros == !aceitar && prazos == !aceitar);
-  assert(metadados == 3 * aceitar);
-  assert(fonteEscolhida == (aceitar ? 2 : -1) && stream_atual() == (aceitar ? 2 : 0));
+  assert(metadados == 3 * aceitar && timeouts == (aceitar || normal));
+  assert(fonteEscolhida == (aceitar ? destinoEsperado : -1) && stream_atual() == (aceitar ? destinoEsperado : 0));
   assert(fonteVODTentativas == (aceitar ? 3 : 0) && totalSondas() == 2);
   assert(stream_automatico_disponivel(3));
   stream_definir_lista(NULL, 0);
@@ -396,7 +454,6 @@ static void antecipadaNoMarco(const char *caso) {
   prepararOrcamento(1);
   stream_definir_atual(0);
   antAberta = fonteEscolhida = 0;
-  antIdentidade = perfis_identidade_geracao();
   fa_publicar(fa_nova_rodada(), 0, stream_lista_geracao());
   fonteRespostaOrigem = origemPedidoFonte();
   aguardandoFonte = 2;
@@ -404,11 +461,12 @@ static void antecipadaNoMarco(const char *caso) {
   temRespostaVOD = fonteVODAutomatica = fonteVODTentativas = 1;
   antecipadaTocou = strcmp(caso, "antecipada-abrindo") != 0;
   mudouIdentidade = !strcmp(caso, "antecipada-perfil");
-  int manter = antecipadaTocou && !mudouIdentidade;
-  vencerDuranteEntrega = 1;
+  int manter = !mudouIdentidade; // tocando ou ainda abrindo
+  vencerDuranteEntrega = conferindo = 1;
   consumirFonte();
   assert(!vencerDuranteEntrega && !aguardandoFonte && antAberta == -1);
-  assert(!entregas && !metadados && !folhaAberta && !fioFonteVivo);
+  assert(conferindo == !manter); // a fonte mantida encerra a conferencia
+  assert(!entregas && metadados == 3 * manter && !folhaAberta && !fioFonteVivo);
   assert(paradas == !manter && erros == !manter);
   assert(fonteVODAutomatica == manter && fonteVODTentativas == manter);
   stream_definir_lista(NULL, 0);
@@ -447,8 +505,9 @@ static void parcial(const char *caso) {
   int sair = CASO("voltar") || CASO("novo-pedido"), novo = CASO("novo-pedido");
   int republicada = CASO("republicada"), primeira = CASO("primeira");
   int politica = CASO("politica"), fim = CASO("fim") || politica;
-  int vencido = token || perfil || noMarco;
-  int entregar = CASO("valida") || novo || republicada || primeira;
+  int vencido = perfil || noMarco;
+  mudouIdentidade = !token;
+  int entregar = token || CASO("valida") || novo || republicada || primeira;
 #undef CASO
   assert(vencido || sair || fim || entregar);
   loteParcial = buscaParcial = 1;
@@ -478,7 +537,7 @@ static void parcial(const char *caso) {
   vencerAoDecidir = noMarco;
   cancelarFonteSeSaiu(); processarFonteJob(); processarBusca(); consumirFonte();
   assert(!fioFonteVivo && !entregas && totalSondas() == 2);
-  assert(aguardandoFonte == !(token || perfil || sair) && erros == (token || perfil));
+  assert(aguardandoFonte == !(perfil || sair) && erros == perfil);
   if (novo) {
     // Outro Play, ja em outra sessao, sobre a mesma lista ainda incompleta.
     voltar = 0;
@@ -521,6 +580,29 @@ static void parcial(const char *caso) {
 }
 
 int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "qualidade")) {
+    prepararOrcamento(1);
+    Stream l[3] = {0};
+    for (int i = 0; i < 3; i++) {
+      strcpy(l[i].provedor, "Addon");
+      snprintf(l[i].url, sizeof l[i].url, "https://exemplo.invalid/%d", i);
+      l[i].altura = i == 2 ? 720 : 2160;
+    }
+    stream_definir_lista(l, 3);
+    stream_definir_atual(0);
+    assert(stream_automatico_excluir(0));
+    fonteVODAutomatica = fonteVODTentativas = 1;
+    fonteEscolhida = stream_verificar_proxima_vod(0, 2, NULL);
+    // A 4K equivalente falhou na sonda. A 720p toca em vez do erro e da folha.
+    assert(fonteEscolhida == 2 && totalSondas() == 2);
+    aguardandoFonte = 2;
+    consumirFonte();
+    assert(!fioFonteVivo && !folhaAberta && !erros && entregas == 1);
+    assert(stream_atual() == 2 && totalSondas() == 2);
+    stream_definir_lista(NULL, 0);
+    puts("fontesmortas: PASS (falha real desce para a qualidade seguinte)");
+    return 0;
+  }
   if (argc > 1 && !strncmp(argv[1], "parcial-", 8)) { parcial(argv[1]); return 0; }
   if (argc > 1 && !strncmp(argv[1], "next-lista-", 11)) { nextLista(argv[1]); return 0; }
   if (argc > 1 && !strncmp(argv[1], "antecipada-", 11)) { antecipadaNoMarco(argv[1]); return 0; }
@@ -546,3 +628,4 @@ int main(int argc, char **argv) {
   stream_definir_lista(NULL, 0);
   puts("fontesmortas: PASS (worker e consumidor reais, tres sondas, quarta intocada)");
 }
+#endif

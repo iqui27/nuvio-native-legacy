@@ -74,14 +74,14 @@ static float fcTexto(TxtEstilo est, const char *s, unsigned cor, float x, float 
   TxtLinha l;
   if (!s || !s[0]) return 0.0f;
   l = linhaTinta(est, s, cor, 0.0f);
-  if (a > 0.002f) linhaPintar(l, cor, x, y, a);
+  if (a > 0.002f) linhaPintar(l, cor, x, y - txt_degrau_sobe(est), a);
   return (float)l.w;
 }
 static float fcTextoCorta(TxtEstilo est, const char *s, unsigned cor, float x, float y, float w, float a) {
   TxtLinha l;
   if (!s || !s[0]) return 0.0f;
   l = txt_linha_corta_bruta(est, s, GFX_TOK_BYTES(cor), 255, w);
-  if (a > 0.002f) txt_desenhar_alpha(l, x, y, a * GFX_TOK_A(cor));
+  if (a > 0.002f) txt_desenhar_alpha(l, x, y - txt_degrau_sobe(est), a * GFX_TOK_A(cor));
   return (float)l.w;
 }
 static float fcLarg(TxtEstilo est, const char *s) { return s && s[0] ? (float)txt_largura(est, s) : 0.0f; }
@@ -188,7 +188,7 @@ static void fcCentro(TxtEstilo est, const char *s, unsigned cor, float cx, float
   TxtLinha l;
   if (!s || !s[0] || a <= 0.002f) return;
   l = txt_linha_corta_bruta(est, s, GFX_TOK_BYTES(cor), 255, w);
-  txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y, a * GFX_TOK_A(cor));
+  txt_desenhar_alpha(l, cx - (float)l.w * 0.5f, y - txt_degrau_sobe(est), a * GFX_TOK_A(cor));
 }
 static void fcVeu(GfxRect r, int horiz, int n, const float *p, const unsigned *c, float a) {
   unsigned q[4];
@@ -832,7 +832,7 @@ static void fcGrade(const FdFicha *d, float a) {
       px = (i > fcCol ? 8.0f : -8.0f) * gv; g = foco_vivo(fcFocoGr, i, 0);
     }
     r = (GfxRect){ 120.0f + FC_GR_PASSO_X * (float)cl + px, yy, FC_GR_W, FC_GR_H };
-    ant = bt_ergue(r, 18.0f, g, MOVF_BOTAO, ag);
+    ant = bt_ergue(r, 18.0f, g, MOVF_CARTAZ, ag);
     fcCartaz(c, r, 18.0f, ag);
     fcEstadoCartaz(c, s, r, ag);
     bt_fio(r, 18.0f, g, ag);

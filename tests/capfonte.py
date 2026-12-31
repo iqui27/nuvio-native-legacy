@@ -42,15 +42,21 @@ assert re.findall(r"capmkv_\w+", html_publish) == ["capmkv_aplicar_ger"]
 assert "capmkv_aplicar_ger(caps, nCaps, mkvGer)" in html_publish
 assert "mkvGer = capmkv_geracao();" in html5
 section = function(posplay, "void posplay_atualizar(float")
-selection = re.search(r"double creditosSeg = .*?(?=  anim =)", section, re.S)[0]
+selection = re.search(r"double creditosSeg = .*?(?=  ultimoAgoraPP =)", section, re.S)[0]
 film_half = re.search(r"#define PP_FILME_METADE[^\n]*", posplay)[0]
 
+# intro.c supplies a strong video_creditos stub on macOS. This fixture uses
+# the real backend definitions below, so isolate the stub with the test main.
+print("#define video_creditos video_creditos_stub_intro")
 print(f'#define main intro_fixture\n#include "{root / "tests/intro.c"}"\n#undef main')
+print("#undef video_creditos")
 print(f'#include "{root / "src/catalogo.h"}"')
 print("""
 static double creditosNomeado, creditosUltimo, duracaoSeg;
 static char urlAtual[8192];
 static int epT, epE, credFonteAtual;
+static int duracaoReal = 1;
+static double duracaoCatalogo(void) { return 0.0; }
 static const CatItem *item(void) { return NULL; }
 static double cred_aprendido_resto(const char *imdb) { (void)imdb; return 0; }
 static int video_pronto(void) { return 0; }

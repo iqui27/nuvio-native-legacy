@@ -93,4 +93,18 @@ int usbmedia_varrer(const char *raiz, UsbMediaIndex *idx, unsigned prazoMs);
 int usbmedia_volume(char *out, size_t n);
 int usbmedia_volume_em(const char *const *bases, unsigned nbases, char *out, size_t n);
 
+// Casa um titulo de catalogo com o indice ja varrido. A chave do pedido e a
+// do item precisam ser iguais depois da mesma normalizacao do indexador.
+// `ano` 0 nao filtra; se os dois lados tem ano e eles diferem, o item fica
+// de fora. Consulta vazia nao casa. Copia ate `max` itens em `out` e devolve
+// quantos copiou. Nao varre disco e nao integra busca nem player.
+size_t usbmedia_casar(const UsbMediaIndex *idx, const char *titulo, int ano,
+                      UsbMediaItem *out, size_t max);
+
+// Casa uma consulta de busca: cada token inteiro da consulta precisa
+// aparecer na chave do item. "mov" nao casa "movie name". Mesmas regras de
+// copia e de consulta vazia que usbmedia_casar.
+size_t usbmedia_buscar(const UsbMediaIndex *idx, const char *consulta,
+                       UsbMediaItem *out, size_t max);
+
 #endif

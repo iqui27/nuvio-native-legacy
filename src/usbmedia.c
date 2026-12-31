@@ -660,3 +660,61 @@ int usbmedia_volume(char *out, size_t n) {
     if (acharMontagem(padrao[i], 0, out, n)) return 1;
   return 0;
 }
+
+static int tokenNaChave(const char *chave, const char *tok, size_t n) {
+  const char *p = chave;
+  if (!chave || !tok || !n) return 0;
+  while (*p) {
+    const char *sp = strchr(p, ' ');
+    size_t len = sp ? (size_t)(sp - p) : strlen(p);
+    if (len == n && !memcmp(p, tok, n)) return 1;
+    if (!sp) break;
+    p = sp + 1;
+  }
+  return 0;
+}
+
+static int tokensTodos(const char *consulta, const char *chave) {
+  const char *p = consulta;
+  if (!consulta || !consulta[0] || !chave) return 0;
+  while (*p) {
+    const char *sp = strchr(p, ' ');
+    size_t n = sp ? (size_t)(sp - p) : strlen(p);
+    if (!n || !tokenNaChave(chave, p, n)) return 0;
+    if (!sp) break;
+    p = sp + 1;
+  }
+  return 1;
+}
+
+static size_t copiarCasados(const UsbMediaIndex *idx, UsbMediaItem *out, size_t max,
+                            const char *chave, int ano, int tokens) {
+  size_t i, n = 0;
+  if (!idx || !idx->itens || !chave || !chave[0] || !out || !max) return 0;
+  for (i = 0; i < idx->n && n < max; i++) {
+    const UsbMediaItem *it = &idx->itens[i];
+    if (!it->nome.chave[0]) continue;
+    if (tokens) {
+      if (!tokensTodos(chave, it->nome.chave)) continue;
+    } else if (strcmp(it->nome.chave, chave)) continue;
+    if (ano && it->nome.ano && it->nome.ano != ano) continue;
+    out[n++] = *it;
+  }
+  return n;
+}
+
+size_t usbmedia_casar(const UsbMediaIndex *idx, const char *titulo, int ano,
+                      UsbMediaItem *out, size_t max) {
+  char chave[USBMEDIA_CHAVE];
+  if (!titulo) return 0;
+  chaveNormal(titulo, chave, sizeof chave);
+  return copiarCasados(idx, out, max, chave, ano, 0);
+}
+
+size_t usbmedia_buscar(const UsbMediaIndex *idx, const char *consulta,
+                       UsbMediaItem *out, size_t max) {
+  char chave[USBMEDIA_CHAVE];
+  if (!consulta) return 0;
+  chaveNormal(consulta, chave, sizeof chave);
+  return copiarCasados(idx, out, max, chave, 0, 1);
+}

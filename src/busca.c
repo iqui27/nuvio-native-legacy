@@ -1374,6 +1374,12 @@ static int buCelDisponivel(void) {
 #endif
 }
 
+// O rotulo e o nome que o TalkBack le no campo nativo. No celular ele apareceria
+// desenhado como dica, entao la nao vai.
+static void abrirIme(void) {
+  if (!buTelefone()) st_ime_rotulo(i18n("Buscar filmes e séries"));
+  st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
+}
 static void campoOk(void) {
   if (campoFoco == 3) {
     st_fechar(ST_BUSCA);
@@ -1382,13 +1388,13 @@ static void campoOk(void) {
   else if (campoFoco == 2) { st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_BUSCA); }
   else if (celLivre) busca_teclado_da_tv();
   else if (buCursorApp()) campoFoco = 0;   // OK no campo volta as letras
-  else st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
+  else abrirIme();
 }
 static void voltarCampo(void) {
   painel = 0;
   if (buTecladoNativo()) {
     campoFoco = 1;
-    st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
+    abrirIme();
   }
 }
 static void buscarNovamente(int a, int b) {
@@ -1547,7 +1553,7 @@ int busca_iniciar(void) {
   if (st_ime_disponivel() && st_teclado_modo() != 1 &&
       (st_abre_sozinho() || buTelefone() || st_teclado_modo() == 2)) {
     campoFoco = 1;
-    st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1);
+    abrirIme();
   }
   if (layout_desktop_ativo()) SDL_StartTextInput();
   refiltrar();
@@ -2241,7 +2247,7 @@ static void busca_atualizar_(float dt, Uint32 agora) {
       }
     }
     r = st_ler(ST_BUSCA, t, sizeof t);
-    if (r == ST_PEDE_TECLADO) { campoFoco = 1; st_ime_abrir(ST_BUSCA, consulta, BU_MAX_CONSULTA - 1); }
+    if (r == ST_PEDE_TECLADO) { campoFoco = 1; abrirIme(); }
     else if (r == ST_TEXTO || r == ST_FIM) {
       campoDefinir(t, voz || r == ST_FIM);
       // Concluir / voz entregam o texto FINAL: sem esperar o debounce.
@@ -3384,7 +3390,7 @@ static void desenhaResultadosCena(Uint32 agora) {
           }
           float entra = buEntra(r, c - c0, agora);
           const int tvM = layout_tv_ativo() && !cenaVelha, focado = tvM && painel == 1 && focus_indice(&focoRes, r, c);
-          float esc = tvM ? 1.0f + foco_d1(NV_MV_FOCO_BOTAO - 1.0f) * (anim_politica_reduzida ? 0.0f : movRes[r][c].x) : 1.0f + 0.05f * f;
+          float esc = tvM ? 1.0f + FOCO_ZOOM * (anim_politica_reduzida ? 0.0f : movRes[r][c].x) : 1.0f + 0.05f * f;
           if (tvM) {
             esc *= NV_MV_ENTRA_ESC + (1.0f - NV_MV_ENTRA_ESC) * entra;
             if (!anim_politica_reduzida) px += mot_vizinho(movRes[r], fil[r].n < BU_MAX_POR_FIL ? fil[r].n : BU_MAX_POR_FIL, c);

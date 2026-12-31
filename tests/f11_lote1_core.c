@@ -99,6 +99,14 @@ static void fxIntroPedirIds(const char *imdb, long tmdb, int t, int e, double da
 static void fxIntroPedirIdsMap(const char *imdb, long tmdb, int t, int e, int it, int ie, double da, double dp) {
   (void)imdb; (void)tmdb; (void)t; (void)e; (void)it; (void)ie; (void)da; (void)dp;
 }
+static int marcadorVigente;
+static int fxIntroAtivo(double pos, double *ini, double *fim, int *tipo, int *arquivo,
+                        int *fimArquivo, double *fimMarcador, IntroAlvoAni *alvo) {
+  if (!marcadorVigente)
+    return intro_ativo_contrib(pos, ini, fim, tipo, arquivo, fimArquivo, fimMarcador, alvo);
+  *alvo = (IntroAlvoAni){.inicio = 1100, .fim = 1150, .skipId = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"};
+  return 1;
+}
 static void fxParentalPedir(const char *imdb) { (void)imdb; }
 static void fxDescEpisodios(int idxItem, int temporada) {
   (void)idxItem; (void)temporada;
@@ -127,6 +135,7 @@ static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
 #define video_tocando fxTocando
 #define seekr_capitulo_quadros spyCapQuadros
 #define intro_pedir_ids fxIntroPedirIds
+#define intro_ativo_contrib fxIntroAtivo
 #define intro_pedir_ids_mapeados fxIntroPedirIdsMap
 #define parental_pedir fxParentalPedir
 #define desc_episodios fxDescEpisodios
@@ -150,6 +159,7 @@ static const char *fxArteheroDestaque(const CatItem *item, int fonte, int dif) {
 #undef video_tocando
 #undef seekr_capitulo_quadros
 #undef intro_pedir_ids
+#undef intro_ativo_contrib
 #undef intro_pedir_ids_mapeados
 #undef parental_pedir
 #undef desc_episodios
@@ -309,6 +319,28 @@ static void esperarCartaoProporcao(void) {
   renderFrame(1.0f / 60.0f);
   assert(!aspIlha.ativa && opcoes.p5.estado == M21_ABERTO && opn.id == OP_PROPORCAO);
   assert(visivel && botao == PLR_OPTIONS && !barraFoco);
+}
+
+static void testeFimMarcadorTV(void) {
+  player_shot_estado(mockNow, 1122, 3430, 1, PLR_OPTIONS, 0, 0);
+  // O trecho acaba com o foco na correção. OK não fecha nem vota.
+  int envio = ajustes_rapido_op("introEnvioLocal");
+  assert(ajustes_rapido_passo(envio, 1) && ajustes_intro_envio());
+  marcadorVigente = 1;
+  opcoesAbrir(0, OP_CORRIGIR_MARCADOR);
+  float altura = opnDestino().h;
+  assert(opnTem(OP_CORRIGIR_MARCADOR) && opnHabilitado(opn.id));
+  marcadorVigente = 0;
+  stepFrames(50, 1.0f / 60.0f);
+  renderFrame(1.0f / 60.0f);
+  assert(opnDestino().h == altura && opn.id == OP_CORRIGIR_MARCADOR && !opnHabilitado(opn.id));
+  sendKey(SDLK_RETURN, 0);
+  assert(opcoesAberta() && !contribDialogo);
+  sendKey(SDLK_DOWN, 0);
+  assert(opn.id == OP_MARCAR);
+  opcoesFecharAgora();
+  assert(!opnTem(OP_CORRIGIR_MARCADOR));
+  assert(ajustes_rapido_passo(envio, 1) && !ajustes_intro_envio());
 }
 
 static void testeProporcaoTV(void) {
@@ -616,6 +648,27 @@ int main(void) {
   assert(ajustes_perdi() == 1);
   assert(ajustes_marcar_cena() == 1);
 
+  // Desligar e religar durante a espera offline cancela a autorizacao antiga,
+  // mesmo se o worker nao acordar entre as duas mudancas.
+  {
+    int op = ajustes_rapido_op("introEnvioLocal");
+    assert(op >= 0 && !ajustes_intro_envio());
+    assert(ajustes_rapido_passo(op, 1) && ajustes_intro_envio());
+    char linha[512];
+    snprintf(linha, sizeof linha,
+             "{\"skipId\":\"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\",\"subtipo\":\"op\","
+             "\"mal\":5114,\"episodio\":1,\"tipo\":1,\"ini\":10000,\"fim\":90000,"
+             "\"perfil\":%d,\"voto\":-1,\"feito\":0,\"criado\":%lld,\"proxima\":%lld}\n",
+             perfis_ativo(), (long long)time(NULL), (long long)time(NULL) + 900);
+    assert(dados_gravar("skip-voto-fila.jsonl", linha));
+    assert(ajustes_rapido_passo(op, 1) && !ajustes_intro_envio());
+    assert(ajustes_rapido_passo(op, 1) && ajustes_intro_envio());
+    char *fila = dados_ler("skip-voto-fila.jsonl");
+    assert(!fila || !fila[0]);
+    free(fila);
+    assert(ajustes_rapido_passo(op, 1) && !ajustes_intro_envio());
+  }
+
   {
     struct tm lt;
     time_t t = time(NULL);
@@ -852,6 +905,7 @@ int main(void) {
     player_shot_video(1);
     assert(ajustes_shot_valor("animacoes", 0));
   }
+  testeFimMarcadorTV();
   testeProporcaoTV();
   mockPonteiro = 0;
   testeVoltarOpcoesTV();

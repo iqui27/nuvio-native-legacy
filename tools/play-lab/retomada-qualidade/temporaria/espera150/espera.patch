@@ -1,0 +1,41 @@
+--- a/src/app.c
++++ b/src/app.c
+@@ -1005,4 +1005,5 @@
+ static void bingeDaFonteAtual(void);
+ // A fonte que vai para o player e outra candidata: a prova recomeca.
++static uint64_t rv_micros(void), rv_entrega;
+ static void definirFonteVOD(const char *url) {
+   if (stream_url_eh_nzb(url)) { player_erro_fonte(); return; }
+@@ -1011,5 +1012,5 @@
+   vodRenovou = 0;
+   bingeDaFonteAtual();
+-  provaZerar(); player_definir_fonte(url);
++  provaZerar(); rv_entrega = rv_micros(); player_definir_fonte(url);
+   // The early TorBox lookup at Play (tbabrir.h): the item is known if this
+   // file never shows a picture. Nothing for a source that is not TorBox's.
+@@ -2674,4 +2675,5 @@
+ static int rv_promover(const char *alvo, const Stream *salva);
+
++#include "espera.inc"
+ static int tocarFonteGuardada(int deCw) {
+   Stream s;
+@@ -2700,5 +2702,5 @@
+   if (servidores_tem(alvo, "movie") || servidores_tem(alvo, "series")) return 0;
+   int origem = rv_origem(alvo, sessao_usuario(), perfis_ativo(), s.url);
+-  if (deCw && origem == RV_RECUO_HD && rv_promover(alvo, &s)) return 1;
++  if (deCw && origem == RV_RECUO_HD && (rv_promover(alvo, &s) || rv_comecar(alvo, &s))) return 1;
+   if (origem == RV_AUTO_4K && rv_politica(alvo) && rv_direta(&s) && stream_lista_do_alvo(alvo))
+     rv_vincular(RV_VIGIAR, alvo, &s);
+@@ -2730,5 +2732,5 @@
+          (unsigned)(SDL_GetTicks() - started));
+   fflush(stdout);
+-  fontevolta_conferir_fonte(&s);
++  if (!rv150.semSonda) fontevolta_conferir_fonte(&s);
+   preparoEspera = 0; // A late preflight result must not replace local resume.
+   voltaAtiva = 1;
+@@ -13308,4 +13310,5 @@
+     if (addons_estado() != ADD_BUSCANDO) guiaTorrentRepetir = 0;
+   }
++  rv_acompanhar();
+   FonteFalhaSessao *previaFonte = NULL;
+   if (aguardandoFonte == 1 && !guiaTorrentRepetir &&

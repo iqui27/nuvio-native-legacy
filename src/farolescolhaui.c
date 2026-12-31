@@ -21,6 +21,7 @@
 #include "posterprov.h"
 #include "qr.h"
 #include "sistexto.h"
+#include "telefoneui.h"
 #include "tex_cache.h"
 #include "text.h"
 #include "artechega.h"
@@ -608,6 +609,12 @@ static void iniciarVoz(void) {
   }
 }
 
+// O titulo da tela e o nome do campo no TalkBack (no celular apareceria desenhado).
+static int abrirIme(const char *inicial) {
+  if (!telefoneui_ativo()) st_ime_rotulo(i18n(FT_ACAO_TECLADO_TV));
+  return st_ime_abrir(ST_BUSCA, inicial, FAROL_ESCOLHA_FRASE_MAX);
+}
+
 static void iniciarIme(void) {
   int ok;
   if (!modoIme()) return;
@@ -622,7 +629,7 @@ static void iniciarIme(void) {
     ok = st_voz_iniciar(ST_BUSCA);
   } else {
     st_ime_tipo(ST_IME_TEXTO);
-    ok = st_ime_abrir(ST_BUSCA, "", FAROL_ESCOLHA_FRASE_MAX);
+    ok = abrirIme("");
   }
   if (ok) {
     S.modo = FESCUI_DIGITANDO;
@@ -958,7 +965,7 @@ void farolescolhaui_atualizar(float dt, Uint32 agora) {
       }
     } else if (r == ST_PEDE_TECLADO) {
       st_ime_tipo(ST_IME_TEXTO);
-      if (st_ime_disponivel() && st_ime_abrir(ST_BUSCA, S.parcial, FAROL_ESCOLHA_FRASE_MAX)) {
+      if (st_ime_disponivel() && abrirIme(S.parcial)) {
         S.modo = FESCUI_DIGITANDO;
         S.entradaModo = FESC_ENT_IME;
         S.foco = FESCUI_FOCO_VOLTAR;
@@ -1080,7 +1087,7 @@ static void pt_foco(int id, int nada) {
 
 static void desenha_card(int i, const CatItem *ci, float x, float y, float a) {
   float f = S.anim[i < FESC_OPC_MAX ? i : 0];
-  float esc = 1.0f + foco_d1(0.05f) * f;
+  float esc = 1.0f + FOCO_ZOOM * f;
   GfxRect p = {
     x - ESC_CARD_W * (esc - 1.0f) * 0.5f,
     y - ESC_CARD_H * (esc - 1.0f) * 0.5f - 6.0f * f,

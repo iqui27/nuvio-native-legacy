@@ -359,6 +359,7 @@ int dados_gravar(const char *n, const char *c) { (void)n; (void)c; return 1; }
 const char *i18n(const char *s) { return s ? s : ""; }
 
 #include "../src/video.c"
+#include "video_servicos_webos.h"
 
 // The LG donor (doador_webos.c, doadorleg.c): no other version opens here.
 void doaw_fontes_abertas(void *m, void *d, int hls) { (void)m; (void)d; (void)hls; }

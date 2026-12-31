@@ -1,11 +1,23 @@
 // Deterministic TOCTOU test for abrirPorIndice / trocaDeTituloSeSolicitada:
 // simulates catalog republication window (cat_definir_tudo / cat_trocar_continuar
-// setting n = 0 then n = novoN) via -Wl,--wrap=cat_item without relying on timing.
+// setting n = 0 then n = novoN) without relying on timing.
+#ifdef __APPLE__
+// ld64 has no --wrap. Intercept just the reads from the real app/Home
+// translation unit, leaving the separately compiled catalog unmodified.
+#include "catalogo.h"
+static const CatItem *__real_cat_item(int i) { return cat_item(i); }
+const CatItem *__wrap_cat_item(int i);
+#define cat_item __wrap_cat_item
+#endif
 #define main farol_dica_app_main
 #include "farol_dica_app_gen.c"
 #undef main
 
+#ifdef __APPLE__
+#undef cat_item
+#else
 const CatItem *__real_cat_item(int i);
+#endif
 static int toctouMode;
 static int toctouReads;
 

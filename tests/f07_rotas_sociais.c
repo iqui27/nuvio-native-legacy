@@ -138,7 +138,7 @@ static void celebracaoSaiuDoPlayer(void);
 #include "rotas.inc"
 
 static void testarGrupo(void) {
-  (void)maoParada;   // in the extracted range, used by the parts left out
+  // A extração termina em celebracaoCoberta, antes das rotinas de teclado.
   const SDL_Event back = {SDL_KEYDOWN, 1}, soltar = {SDL_KEYUP, 1};
   painel = 1;
   infantil = 1;

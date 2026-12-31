@@ -184,7 +184,36 @@ static int fotoLista(const char *imdb, int temp, int ep, char *foto, size_t tam)
 }
 static int listaFalhou(const char *u) { return daLista && !strcmp(u, daLista); }
 
+// Idioma dos metadados (descoberta.c): "" nos casos de sempre.
+static const char *idiomaDuble = "";
+const char *desc_tmdb_idioma(void) { return idiomaDuble; }
+
+// A URL virtual e a chave do disco e da memoria: sem o idioma nela, trocar o
+// idioma continuava mostrando o logo e o fundo do idioma anterior.
+static void idiomaNaChave(void) {
+#define V "https://nuvio.invalid/arte/"
+  CatItem c = item("", "", "tt0111161");
+  snprintf(c.tipo, sizeof c.tipo, "movie");
+  idiomaDuble = "en-US";   // ingles: a url de sempre
+  assert(!strcmp(artehero_url_fonte(&c, ARTEHERO_TMDB), V "tmdb/w1280/tt0111161"));
+  assert(!strcmp(artehero_logo_sessao(&c), V "tmdblogo/w1280/tt0111161"));
+  idiomaDuble = "pt-BR";
+  assert(!strcmp(artehero_url_fonte(&c, ARTEHERO_TMDB), V "tmdb/w1280/tt0111161/pt"));
+  assert(!strcmp(artehero_url_fonte(&c, ARTEHERO_TMDB_OUTRO), V "tmdbalt/w1280/tt0111161/pt"));
+  artehero_logo_sessao_iniciar(&c);
+  assert(!strcmp(artehero_logo_sessao(&c), V "tmdblogo/w1280/tt0111161/pt"));
+  c.tmdb = 278;
+  idiomaDuble = "ja-JP";   // troca com o mesmo titulo em sessao
+  assert(!strcmp(artehero_url_fonte(&c, ARTEHERO_TMDB), V "tmdb/w1280/tt0111161/m278/ja"));
+  artehero_logo_sessao_iniciar(&c);
+  assert(!strcmp(artehero_logo_sessao(&c), V "tmdblogo/w1280/tt0111161/m278/ja"));
+  idiomaDuble = "";
+#undef V
+  puts("ok  idioma na chave da arte virtual do TMDB; ingles sem sufixo");
+}
+
 int main(void) {
+  idiomaNaChave();
   artehero_definir_foto(fotoLista);
   metahubQualidade();
   // Escolhas Apple antigas precisam sair da chave do arquivo antigo em disco.

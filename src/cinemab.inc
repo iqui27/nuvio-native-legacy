@@ -732,7 +732,7 @@ static float cbTexto(TxtEstilo est, const char *s, unsigned cor, float x, float 
   TxtLinha l;
   if (!s || !s[0]) return 0.0f;
   l = linhaTinta(est, s, cor, 0.0f);
-  if (a > 0.002f) linhaPintar(l, cor, x, y, a);
+  if (a > 0.002f) linhaPintar(l, cor, x, y - txt_degrau_sobe(est), a);
   return (float)l.w;
 }
 // A caixa de linha do texto no app tem 1,21 do corpo; o no da prancha tem a
@@ -2611,7 +2611,7 @@ static void cbListaSaga(float a0) {
       gfx_recorte(0, 175.0f, NV_TELA_W, 780.0f);
     } else {
       float f = foco_vivo(cbLsCampoUrl, i, i == colListaFoco), ac = a * (cbLequeRect(i, &ini) ? 1.0f : e);
-      BtAntes ant = bt_ergue(r, (float)NV_R_CARD, f, MOVF_BOTAO, ac);
+      BtAntes ant = bt_ergue(r, (float)NV_R_CARD, f, MOVF_CARTAZ, ac);
       cbLsCartaz(r, po, i == atual, (float)NV_R_CARD, ac);
       bt_fio(r, (float)NV_R_CARD, f, ac);
       bt_fim(ant);

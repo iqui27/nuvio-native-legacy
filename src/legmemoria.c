@@ -172,6 +172,9 @@ const char *legmem_preferencia(const char *ajuste, const LegMem *doTitulo,
   const char *r = ajuste ? ajuste : "";
   if (doTitulo && (doTitulo->idioma[0] || doTitulo->tipo)) {
     o = LEGMEM_DE_TITULO; r = doTitulo->idioma;
+    // Faixa escolhida sem etiqueta nao tem idioma para repetir: sem a exata,
+    // Ajustes, senao a ultima escolha. A origem segue TITULO (faixa exata).
+    if (!r[0]) r = ehIdioma(ajuste) ? ajuste : ehIdioma(ult) ? ult : r;
   } else if (ehIdioma(ajuste)) {
     o = LEGMEM_DE_AJUSTE;
   } else if (ult && ult[0]) {
@@ -213,6 +216,8 @@ int legmem_exata(const LegMem *m,
     for (i = 0; i < nEmb; i++) {
       const char *idi = idiomas && idiomas[i] ? idiomas[i] : "";
       if (!numeros || numeros[i] != m->numero) continue;
+      // Sem etiqueta chega como "" ou "und", conforme o player.
+      if (!m->idioma[0] && !strcasecmp(idi, "und")) idi = "";
       if (m->idioma[0] && idi[0] && ling_casa(idi, m->idioma)) return i;
       if (!m->idioma[0] && !idi[0] && nomes && nomes[i] && !strcmp(nomes[i], m->nome)) return i;
     }

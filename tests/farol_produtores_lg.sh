@@ -83,6 +83,8 @@ rearm = re.search(r"^static void farolRearmar\(void\) \{(.*?)^\}",
                   player, re.M | re.S)
 if not rearm or "farolAbrir();" not in rearm.group(1) \
         or "loadEm = SDL_GetTicks()" not in rearm.group(1) \
+        or "playhistorico_abrir(NULL, NULL);" not in rearm.group(1) \
+        or "playinicio_carga(&inicioPlay, loadEm);" not in rearm.group(1) \
         or "memQuadroPendente = 1" not in rearm.group(1):
     print("farol_produtores_lg: farolRearmar sem o rearm completo do ciclo",
           file=sys.stderr)
@@ -130,6 +132,9 @@ if quadro and "loadEm ? loadEm : abertoEm" not in quadro.group(0):
     print("farol_produtores_lg: FE_PRONTO sem o relogio da fonte corrente",
           file=sys.stderr)
     ruim = 1
+if quadro and re.search(r"playinicio_(quadro|imagem)\(", quadro.group(0)):
+    print("farol_produtores_lg: sinal de QoE antecipado no FE_PRONTO", file=sys.stderr)
+    ruim = 1
 pronto = re.search(r"^  if \(!inicioImagem && comVideo && video_pronto\(\)\) \{(.*?)^  \}",
                    player, re.M | re.S)
 if pronto and "FE_PRONTO" in pronto.group(1):
@@ -147,15 +152,18 @@ sys.exit(ruim)
 PYEOF
 
 # (b) harness: extrai os trechos de producao e roda contra os JSONs reais.
-trap 'rm -f tests/farol_ums.inc' EXIT
+# O include versionado nao pode ser sobrescrito ou apagado por uma execucao.
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/nuvio-farol-prod-lg.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+inc="$tmp/farol_ums.inc"
 awk '/^static double numeroDe\(const char \*p, const char \*chave\) \{/,/^}/' \
-    src/video.c > tests/farol_ums.inc
+    src/video.c > "$inc"
 awk '/^static void farolUmsErro\(const char \*p, double posicaoS, char \*erroTxt, size_t nErro\) \{/,/^}/' \
-    src/video.c >> tests/farol_ums.inc
+    src/video.c >> "$inc"
 awk '/^static void farolTvModeloLer\(const char \*json, char \*out, size_t nOut\) \{/,/^}/' \
-    src/video.c >> tests/farol_ums.inc
-grep -q "farolUmsErro" tests/farol_ums.inc || falha "extracao de video.c vazia"
-grep -q "farolTvModeloLer" tests/farol_ums.inc || falha "leitor de modelo nao extraido"
+    src/video.c >> "$inc"
+grep -q "farolUmsErro" "$inc" || falha "extracao de video.c vazia"
+grep -q "farolTvModeloLer" "$inc" || falha "leitor de modelo nao extraido"
 
 # 7B: publicacao do modelo (buffer duplo + callback), a abertura com rearm, o
 # bloco do primeiro quadro com o FE_PRONTO e os dois produtores de erro com o
@@ -198,7 +206,20 @@ erro = re.search(r"^void player_registrar_erro_farol_silencioso\(void\) \{.*?^\}
                  player, re.M | re.S)[0]
 recusa = re.search(r"\{ int http = 0, causa = fontesonda_causa[^}]*FE_RECUSA_SINC[^}]*\}",
                    player, re.S)[0]
+qoe = re.search(r"^    if \(inicioPlay\.ativo && !inicioPlay\.quadro && !inicioPlay\.falha &&.*?^    \}",
+                player, re.M | re.S)[0]
+assert "playinicio_imagem(" in qoe and "playhistorico_quadro(" in qoe
+def func(src, name):
+    return re.search(r"^(?:static )?\w+ " + name + r"\([^\n;]*\) \{\n.*?^\}",
+                     src, re.M | re.S)[0]
 print(macros)
+for name in ["SEEK_REPOUSO_MS", "PLAY_PEND_MAX_MS"]:
+    print(re.search(r"^#define " + name + r" .*", video, re.M)[0])
+for name in ["inicioConfirmado", "cronNovoPonto", "bufferandoSeekPendente", "cronPasso", "video_webos_avancou"]:
+    print(func(video, name))
+for name in ["recuperandoNaIlha", "buscaEmVoo", "sinalImagemPlay", "player_inicio_falha", "player_inicio_conferencia"]:
+    print(func(player, name))
+print(func(app, "inicioPrazoFonte"))
 print(abrir)
 print(rearm)
 print(reabre)
@@ -209,27 +230,28 @@ print(vbuscar)
 print("static void quadro_atualizar(unsigned agora) {")
 print(quadro)
 print(pronto)
+print(qoe)
 print("  (void)agora;\n}")
 print(erro.replace("void player_registrar_erro_farol_silencioso(", "static void emitir_erro_fonte("))
 print("static void emitir_recusa(void) {")
 print(recusa)
 print("}")
 PYEOF2
-} >> tests/farol_ums.inc
-grep -q "tvModeloTrava" tests/farol_ums.inc || falha "publicacao do modelo nao extraida"
-grep -q "edidResposta" tests/farol_ums.inc || falha "callback do EDID nao extraido"
-grep -q "farolAbrir" tests/farol_ums.inc || falha "abertura com rearm nao extraida"
-grep -q "farolRearmar" tests/farol_ums.inc || falha "ponto unico de rearm nao extraido"
-grep -q "player_recarregar_vod" tests/farol_ums.inc || falha "recarga VOD do player nao extraida"
-grep -q "recarregarFonteVOD" tests/farol_ums.inc || falha "botao de recarga do app.c nao extraido"
-grep -q "recarregarMesmaFonte" tests/farol_ums.inc || falha "reabertura do backend nao extraida"
-grep -q "video_buscar" tests/farol_ums.inc || falha "seek pendente nao extraido"
-grep -q "emitir_recusa" tests/farol_ums.inc || falha "produtores de erro nao extraidos"
-grep -q "video_pos_amostra(NULL) > 0.0" tests/farol_ums.inc || \
+} >> "$inc"
+grep -q "tvModeloTrava" "$inc" || falha "publicacao do modelo nao extraida"
+grep -q "edidResposta" "$inc" || falha "callback do EDID nao extraido"
+grep -q "farolAbrir" "$inc" || falha "abertura com rearm nao extraida"
+grep -q "farolRearmar" "$inc" || falha "ponto unico de rearm nao extraido"
+grep -q "player_recarregar_vod" "$inc" || falha "recarga VOD do player nao extraida"
+grep -q "recarregarFonteVOD" "$inc" || falha "botao de recarga do app.c nao extraido"
+grep -q "recarregarMesmaFonte" "$inc" || falha "reabertura do backend nao extraida"
+grep -q "video_buscar" "$inc" || falha "seek pendente nao extraido"
+grep -q "emitir_recusa" "$inc" || falha "produtores de erro nao extraidos"
+grep -q "video_pos_amostra(NULL) > 0.0" "$inc" || \
   falha "guarda da amostra nativa ausente"
 
-bin="${TMPDIR:-/tmp}/nuvio-farol-prod-lg-test"
-cc -Wall -Wextra -O1 -g -Itests -Isrc -pthread \
+bin="$tmp/test"
+cc -Wall -Wextra -O1 -g -I"$tmp" -Itests -Isrc -pthread \
    tests/farol_produtores_lg.c src/farolanel.c src/farolerro.c src/fontesonda.c \
    -o "$bin"
 "$bin"
@@ -237,7 +259,7 @@ rm -f "$bin"
 
 # O produtor do .wgt: o MESMO harness compilado como __EMSCRIPTEN__ — o macro
 # NV_FAROL_PLAT vira FP_TIZEN_WGT e o bloco extraido roda o caminho do AVPlay.
-cc -Wall -Wextra -O1 -g -D__EMSCRIPTEN__ -Itests -Isrc -pthread \
+cc -Wall -Wextra -O1 -g -D__EMSCRIPTEN__ -I"$tmp" -Itests -Isrc -pthread \
    tests/farol_produtores_lg.c src/farolanel.c src/farolerro.c src/fontesonda.c \
    -o "$bin"
 "$bin"
@@ -247,7 +269,7 @@ rm -f "$bin"
 case "${SANITIZE:-1}" in
   1)
     cc -fsanitize=address,undefined -fno-omit-frame-pointer \
-       -Wall -Wextra -O1 -g -Itests -Isrc -pthread \
+       -Wall -Wextra -O1 -g -I"$tmp" -Itests -Isrc -pthread \
        tests/farol_produtores_lg.c src/farolanel.c src/farolerro.c src/fontesonda.c \
        -o "$bin"
     "$bin"
@@ -258,7 +280,7 @@ esac
 # (c) corrida do callback do EDID com o getter do modelo, sob TSan.
 if command -v clang >/dev/null 2>&1; then
   clang -fsanitize=thread -fno-omit-frame-pointer \
-        -Wall -Wextra -O1 -g -Itests -Isrc -pthread \
+        -Wall -Wextra -O1 -g -I"$tmp" -Itests -Isrc -pthread \
         tests/farol_produtores_lg.c src/farolanel.c src/farolerro.c src/fontesonda.c \
         -o "$bin"
   "$bin" race

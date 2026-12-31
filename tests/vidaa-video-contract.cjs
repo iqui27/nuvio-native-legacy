@@ -45,6 +45,8 @@ function makeVideoEl() {
   const el = Object.assign(makeGenericEl('video'), {
     src: '',
     currentTime: 0,
+    seeking: false,
+    readyState: 0,
     duration: NaN,
     videoWidth: 0,
     videoHeight: 0,
@@ -158,10 +160,11 @@ const call = (op, text = '', a = 0, b = 0, c = 0, d = 0, dst = 0, size = 0) =>
 
 // EST_* offsets, must match the enum in src/video_html5.c.
 const EST = { POS: 0, DUR: 1, TOCANDO: 2, PRONTO: 3, ABERTO: 4, LARG: 5, ALT: 6,
-              ERRO: 7, FIM: 8, BUFFIM: 9, BUFMS: 10, ERRCODE: 11, NFAIXAS: 12 };
+              ERRO: 7, FIM: 8, BUFFIM: 9, BUFMS: 10, ERRCODE: 11, NFAIXAS: 12,
+              QUADRO: 13, QUADRO_MS: 14, BUSCANDO: 15, PAUSADO: 16 };
 function lerEstado() {
   outputs.delete(8);
-  call('estado', '', 0, 0, 0, 0, 8, 104);
+  call('estado', '', 0, 0, 0, 0, 8, 136);
   const o = 1; // dst=8 bytes -> offset 1 double
   const h = context.HEAPF64;
   return {
@@ -170,6 +173,8 @@ function lerEstado() {
     alt: h[o + EST.ALT], erro: h[o + EST.ERRO], fim: h[o + EST.FIM],
     bufFim: h[o + EST.BUFFIM], bufMs: h[o + EST.BUFMS], erroCodigo: h[o + EST.ERRCODE],
     nFaixas: h[o + EST.NFAIXAS],
+    quadro: h[o + EST.QUADRO], quadroMs: h[o + EST.QUADRO_MS],
+    buscando: h[o + EST.BUSCANDO], pausado: h[o + EST.PAUSADO],
   };
 }
 
@@ -228,6 +233,46 @@ function lerEstado() {
   check('buffer_fim reads the buffered range containing currentTime', () => {
     assert.equal(lerEstado().bufFim, 42.5);
   });
+  check('a disjoint buffered range cannot prove readiness after seek', () => {
+    v1.buffered = { length: 2, start: i => [0, 50][i], end: i => [5, 120][i] };
+    assert.equal(lerEstado().bufFim, 0);
+  });
+  check('older engines require playback progress, not metadata, waiting or a seek target', () => {
+    assert.equal(lerEstado().quadro, 0);
+    v1.readyState = 3;
+    v1.seeking = true;
+    v1.__fire('seeking');
+    call('buscar', '', 500);
+    assert.equal(lerEstado().buscando, 1);
+    assert.equal(lerEstado().quadro, 0);
+    v1.seeking = false;
+    v1.__fire('seeked');
+    assert.equal(lerEstado().quadro, 0);
+    v1.__fire('waiting');
+    v1.currentTime = 501;
+    assert.equal(lerEstado().quadro, 0);
+    v1.__fire('playing');
+    v1.currentTime = 501.03;
+    const e = lerEstado();
+    assert.equal(e.quadro, 1, 'inference must be distinguishable from a compositor callback');
+    assert.ok(e.quadroMs > 0);
+    clock += 250;
+    assert.equal(lerEstado().quadroMs, e.quadroMs, 'one mark per session');
+  });
+  check('a seek on an older TV requires fresh progress at the destination', () => {
+    call('buscar', '', 900);
+    assert.equal(lerEstado().quadro, 0);
+    assert.equal(lerEstado().quadroMs, 0);
+    v1.__fire('seeked');
+    assert.equal(lerEstado().quadro, 0);
+    v1.currentTime = 900.1;
+    assert.equal(lerEstado().quadro, 1);
+  });
+  check('old state buffers cannot be overrun by appended fields', () => {
+    context.HEAPF64[14] = -123;
+    assert.equal(call('estado', '', 0, 0, 0, 0, 8, 104), 1);
+    assert.equal(context.HEAPF64[14], -123);
+  });
 
   v1.__fire('ended');
   check('ended is exposed as terminou', () => {
@@ -258,6 +303,137 @@ function lerEstado() {
     assert.ok(v2.loadCalls >= 1);
     assert.equal(wrap2.parentNode, null, 'wrapper must be detached from the page');
     assert.equal(context.__nvav.v, null);
+  });
+  check('one frame callback per load, stale callbacks ignored and pending ones cancelled', () => {
+    const make = document.createElement;
+    let requests = 0, cancelled = [];
+    document.createElement = function (tag) {
+      const el = make(tag);
+      if (tag === 'video') {
+        el.requestVideoFrameCallback = fn => { el.callback = fn; return requests++; };
+        el.cancelVideoFrameCallback = id => cancelled.push(id);
+      }
+      return el;
+    };
+    try {
+      call('abrir', 'https://cdn.example.invalid/a.mp4', 30, 60, 960, 540);
+      assert.equal(context.__nvav.wrap.style.left, '120px');
+      assert.equal(context.__nvav.wrap.style.width, '640px');
+      const old = context.__nvav.v;
+      call('abrir', 'https://cdn.example.invalid/b.mp4', 0, 0, 1920, 1080);
+      assert.deepEqual(cancelled, [0], 'zero is a valid callback id');
+      old.callback();
+      const v = context.__nvav.v;
+      v.videoWidth = 1280; v.videoHeight = 720; v.readyState = 4;
+      v.__fire('loadedmetadata'); v.__fire('playing');
+      v.currentTime = 1;
+      assert.equal(lerEstado().quadro, 0);
+      clock += 50;
+      v.callback();
+      assert.equal(lerEstado().quadro, 2);
+      assert.ok(lerEstado().quadroMs >= 50);
+      assert.equal(requests, 2);
+      call('parar');
+      assert.deepEqual(cancelled, [0]);
+      assert.equal(lerEstado().quadro, 0);
+    } finally { document.createElement = make; }
+  });
+  check('a seek rejects callbacks from the old scene and stale PTS delivered to the new request', () => {
+    const make = document.createElement;
+    const callbacks = [], cancelled = [];
+    document.createElement = function (tag) {
+      const el = make(tag);
+      if (tag === 'video') {
+        el.requestVideoFrameCallback = fn => callbacks.push(fn) - 1;
+        el.cancelVideoFrameCallback = id => cancelled.push(id);
+      }
+      return el;
+    };
+    try {
+      call('abrir', 'https://cdn.example.invalid/resume.mp4');
+      const v = context.__nvav.v;
+      v.videoWidth = 1920; v.videoHeight = 1080; v.readyState = 4;
+      v.__fire('loadedmetadata'); v.__fire('playing');
+      v.seeking = true;
+      call('buscar', '', 600);
+      assert.deepEqual(cancelled, [0]);
+      v.__fire('seeking');
+      v.seeking = false;
+      v.__fire('seeked');
+      callbacks[0](clock, {mediaTime: 600}); // even a plausible timestamp cannot revive it
+      assert.equal(lerEstado().quadro, 0);
+      callbacks[1](clock, {mediaTime: 0.1});
+      assert.equal(lerEstado().quadro, 0);
+      assert.equal(callbacks.length, 3);
+      callbacks[2](clock, {mediaTime: 599.98});
+      assert.equal(lerEstado().quadro, 2);
+      call('buscar', '', 900);
+      assert.equal(lerEstado().quadro, 0);
+      callbacks[3](clock, {mediaTime: 900});
+      assert.equal(lerEstado().quadro, 2);
+      v.seeking = true;
+      v.__fire('seeking'); // seek initiated by the native player
+      assert.equal(lerEstado().quadro, 0);
+      v.currentTime = 1200;
+      v.seeking = false;
+      v.__fire('seeked');
+      callbacks[4](clock, {mediaTime: 1200});
+      assert.equal(lerEstado().quadro, 2);
+      call('buscar', '', 1500);
+      callbacks[5](clock, {});
+      assert.equal(lerEstado().quadro, 0, 'missing PTS cannot prove delivery at the destination');
+      v.currentTime += 0.04;
+      assert.equal(lerEstado().quadro, 1, 'a broken API can still offer a fresh progress estimate');
+    } finally { document.createElement = make; call('parar'); }
+  });
+  for (const native of [true, false]) {
+    check('declined resume keeps frame detection alive, native callback=' + native, () => {
+      const make = document.createElement;
+      document.createElement = function (tag) {
+        const el = make(tag);
+        if (native && tag === 'video') el.requestVideoFrameCallback = fn => { el.callback = fn; return 0; };
+        return el;
+      };
+      try {
+        call('abrir', 'https://cdn.example.invalid/nonseekable.mp4');
+        const v = context.__nvav.v;
+        let position = 0.25;
+        Object.defineProperty(v, 'currentTime', {
+          get() { return position; },
+          set() { throw Error('seek refused'); },
+        });
+        v.duration = 1800; v.videoWidth = 1920; v.videoHeight = 1080; v.readyState = 4;
+        v.__fire('loadedmetadata'); v.__fire('playing');
+        for (let i = 0; i < 2; i++) { // immediate attempt and deferred retry
+          const old = v.callback;
+          assert.equal(call('buscar', '', 600), 0);
+          if (old) old(clock, {mediaTime: position});
+          assert.equal(lerEstado().quadro, 0, 'neither the refusal nor a stale callback counts');
+        }
+        if (native) v.callback(clock, {mediaTime: 600});
+        assert.equal(lerEstado().quadro, 0, 'the rejected target cannot certify a frame');
+        position += 0.04;
+        if (native) v.callback(clock, {mediaTime: position});
+        assert.equal(lerEstado().quadro, native ? 2 : 1, 'fresh evidence from ongoing playback');
+      } finally { document.createElement = make; call('parar'); }
+    });
+  }
+  check('a broken frame callback API still allows the progress estimate on older TVs', () => {
+    const make = document.createElement;
+    document.createElement = function (tag) {
+      const el = make(tag);
+      if (tag === 'video') el.requestVideoFrameCallback = () => { throw Error('unsupported'); };
+      return el;
+    };
+    try {
+      call('abrir', 'https://cdn.example.invalid/legacy.mp4');
+      const v = context.__nvav.v;
+      v.videoWidth = 1280; v.videoHeight = 720; v.readyState = 2;
+      v.__fire('loadedmetadata'); v.__fire('playing');
+      assert.equal(lerEstado().quadro, 0);
+      v.currentTime = 0.04;
+      assert.equal(lerEstado().quadro, 1);
+    } finally { document.createElement = make; call('parar'); }
   });
 
   // --- faixas: audio/text track listing and hidden-mode subtitle selection
@@ -319,7 +495,11 @@ function lerEstado() {
     outputs.delete(202);
     call('leg_texto', '', 0, 0, 0, 0, 202, 512);
     assert.equal(outputs.get(202), '');
+    v4.textTracks[1].__fireCue('late cue');
+    call('leg_texto', '', 0, 0, 0, 0, 202, 512);
+    assert.equal(outputs.get(202), '');
   });
+  call('faixa', 'TEXT', 1);
 
   // --- HLS decision: native canPlayType vs hls.js vs unsupported ---------
   assert.equal(call('parar'), 1);
@@ -339,6 +519,9 @@ function lerEstado() {
     assert.equal(rNativo, 2);
     assert.equal(context.__nvav.hls, null);
     assert.equal(context.__nvav.v.src, 'https://cdn.example.invalid/live/index.m3u8?sig=abc');
+    v4.textTracks[1].__fireCue('stale generation');
+    call('leg_texto', '', 0, 0, 0, 0, 202, 512);
+    assert.equal(outputs.get(202), '');
   });
   document.createElement = origCreateElementNative;
 
@@ -377,7 +560,8 @@ function lerEstado() {
   });
   context.__nvav.hls.__fire(FakeHls.Events.MANIFEST_PARSED);
   check('MANIFEST_PARSED triggers play()', () => {
-    assert.ok(context.__nvav.v.playCalls >= 1);
+    context.__nvav.hls.__fire(FakeHls.Events.MANIFEST_PARSED);
+    assert.equal(context.__nvav.v.playCalls, 1);
   });
   const hlsAtivo = context.__nvav.hls;
   hlsAtivo.__fire(FakeHls.Events.ERROR, { fatal: true, type: 'networkError', details: 'manifestLoadError' });
@@ -413,6 +597,8 @@ function lerEstado() {
   scLazy.onload();
   check('once the script "loads", the pending session initializes hls.js', () => {
     assert.ok(context.__nvav.hls, 'Hls instance should now exist');
+    assert.equal(scLazy.onload, null, 'a loaded tag must release the opener');
+    assert.equal(scLazy.onerror, null);
   });
   call('parar');
   const scriptsAntesReuso = scripts.length;
@@ -438,6 +624,54 @@ function lerEstado() {
     context.Hls = FakeHls;
     retry.onload();
     assert.equal(context.__nvav.hls.loadSourceCalls[0], 'https://cdn.example.invalid/live/retry.m3u8');
+  });
+  check('switching during the shared script load transfers failures and success to the latest session', () => {
+    call('parar');
+    delete context.Hls;
+    headEl.removeChild(scripts[scripts.length - 1]);
+    const before = scripts.length;
+    call('abrir', 'https://cdn.example.invalid/live/a.m3u8');
+    call('abrir', 'https://cdn.example.invalid/live/b.m3u8');
+    assert.equal(scripts.length, before + 1);
+    scripts[before].onerror();
+    assert.equal(lerEstado().erro, 1, 'session B must not wait for the player watchdog');
+    call('abrir', 'https://cdn.example.invalid/live/c.m3u8');
+    call('abrir', 'https://cdn.example.invalid/live/d.m3u8');
+    assert.equal(scripts.length, before + 2);
+    const v = context.__nvav.v;
+    assert.equal(lerEstado().pausado, 0, 'not playing yet is not an explicit pause');
+    call('pausar', '', 1);
+    assert.equal(lerEstado().pausado, 1);
+    context.Hls = FakeHls;
+    scripts[before + 1].onload();
+    const hls = context.__nvav.hls;
+    assert.deepEqual(hls.loadSourceCalls, ['https://cdn.example.invalid/live/d.m3u8']);
+    hls.__fire(FakeHls.Events.MANIFEST_PARSED);
+    assert.equal(v.playCalls, 0, 'a late manifest cannot override pause');
+    call('pausar', '', 0);
+    assert.equal(v.playCalls, 1);
+    assert.equal(lerEstado().pausado, 0);
+  });
+  check('resume before the manifest plays exactly once when the source is ready', () => {
+    call('abrir', 'https://cdn.example.invalid/live/paused.m3u8');
+    const v = context.__nvav.v;
+    call('pausar', '', 1);
+    call('pausar', '', 0);
+    assert.equal(v.playCalls, 0);
+    context.__nvav.hls.__fire(FakeHls.Events.MANIFEST_PARSED);
+    assert.equal(v.playCalls, 1);
+  });
+  check('initialization failure destroys the partial HLS instance without exposing signed URLs', () => {
+    const load = FakeHls.prototype.loadSource;
+    FakeHls.prototype.loadSource = function (url) { throw Error(url); };
+    try {
+      call('abrir', 'https://cdn.example.invalid/live/fail.m3u8?token=private');
+      assert.equal(lerEstado().erro, 1);
+      assert.equal(FakeHls.ultimaInstancia.destroyed, true);
+      assert.equal(context.__nvav.hls, null);
+      call('erro_msg', '', 0, 0, 0, 0, 300, 256);
+      assert.doesNotMatch(outputs.get(300), /example\.invalid|private/);
+    } finally { FakeHls.prototype.loadSource = load; }
   });
 
   check('an extensionless HLS URL rejected by <video src> retries once through hls.js', () => {

@@ -116,10 +116,26 @@ static void checkDirection(const char *prefix) {
   assert(scrollX[0] > 0 && foco.coluna == 9);
   assert(target(0, 9).x < target(0, 8).x);
   key(SDLK_DOWN);
-  assert(foco.fileira == 1);
+  frames(20);
+  assert(foco.fileira == 1 && fileiras[1].tipo == FILEIRA_POSTER);
+  GfxRect row1First = target(1, 0), row1Next = target(1, 1);
+  assert(row1Next.x + row1Next.w < row1First.x);
+  for (int i = 0; i < 30 && foco.coluna > 0; i++) key(SDLK_RIGHT);
+  assert(foco.coluna == 0);
   key(SDLK_RIGHT);
+  assert(home_pediu_menu() == HOME_MENU_RTL);
+  key(SDLK_LEFT);
   assert(foco.coluna == 1 && !home_pediu_menu());
-  puts("PASS Home RTL: bounds, menu return, scroll and next LTR row");
+  key(SDLK_RIGHT);
+  assert(foco.coluna == 0);
+  key(SDLK_DOWN);
+  frames(20);
+  assert(foco.fileira == 2 && fileiras[2].tipo == FILEIRA_POSTER);
+  GfxRect row2First = target(2, 0), row2Next = target(2, 1);
+  assert(row2Next.x + row2Next.w < row2First.x);
+  key(SDLK_LEFT);
+  assert(foco.coluna == 1 && !home_pediu_menu());
+  puts("PASS Home RTL: bounds, menu return, scroll and later poster rows");
 }
 
 int main(int argc, char **argv) {

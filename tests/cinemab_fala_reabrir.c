@@ -132,6 +132,30 @@ static void trocaManualDuranteBusca(void) {
   video_simular(NULL);
 }
 
+// Troca manual com a busca ja correndo ha tempo na fonte anterior: o prazo
+// de 12 s nao pode contar da abertura anterior, senao a fonte que demora a
+// abrir (8,3 s na TCL) expira a busca no primeiro quadro dela.
+static void trocaManualComPrazoCorridoe(void) {
+  abrirPelaFala();
+  assert(buscaFala.texto[0]);
+  tocarAte(SALVO);
+  // Simula a busca correndo ha 13 s desde a primeira fonte (alem do prazo).
+  buscaFala.inicio = SDL_GetTicks() - 13000u;
+  buscaFala.tentativas = 2;
+  assert(stream_item(1));
+  app_shot_escolher_fonte(1);
+  fprintf(stderr, "Troca prazo: inicio=%u tentativas=%d texto=%d\n",
+          buscaFala.inicio, buscaFala.tentativas, buscaFala.texto[0] != 0);
+  assert(player_aberto());
+  assert(buscaFala.texto[0]);
+  // A reabertura reinicia o prazo: inicio rearma (0) e as tentativas externas
+  // voltam a valer para a fonte nova.
+  assert(buscaFala.inicio == 0);
+  assert(buscaFala.tentativas == 0);
+  player_encerrar();
+  video_simular(NULL);
+}
+
 static void trocaManualDepoisDoSalto(void) {
   abrirPelaFala();
   tocarAte(DEPOIS);
@@ -174,6 +198,8 @@ int main(void) {
   trocaManualDuranteBusca();
   prog_gravar_local(ID, 0, 0, SALVO, DUR, 1);
   trocaManualDepoisDoSalto();
+  prog_gravar_local(ID, 0, 0, SALVO, DUR, 1);
+  trocaManualComPrazoCorridoe();
   puts("cinemab_fala_reabrir: ok");
   SDL_Quit();
   return 0;

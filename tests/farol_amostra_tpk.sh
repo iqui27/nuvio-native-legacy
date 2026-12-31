@@ -107,7 +107,9 @@ PYEOF
 
 # (b) harness: o getter REAL do video_tpk.c + a guarda REAL do player.c, com o
 # firmware simulado como na sonda da r3.
-gen=tests/farol_amostra_tpk_gen.c
+work=$(mktemp -d "${TMPDIR:-/tmp}/farol-amostra-tpk.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+gen="$work/farol_amostra_tpk_gen.c"
 python3 - <<'PYEOF' > "$gen"
 import re
 def hit(rx, s):
@@ -121,6 +123,14 @@ tpk = open("src/video_tpk.c", encoding="utf-8").read()
 p = open("src/player.c", encoding="utf-8").read()
 guarda = hit(r'^  if \(memQuadroPendente && comVideo.*?^  \}', p)
 
+if "playinicio_quadro(" in guarda:
+    print(r'''
+#include "playinicio.h"
+typedef uint32_t Uint32;
+static PlayInicio inicioPlay;
+static void playhistorico_quadro(unsigned ms) { (void)ms; }
+''')
+
 print(r'''
 #include <stdio.h>
 #include <stdint.h>
@@ -133,6 +143,7 @@ static unsigned SDL_GetTicks(void) { return (unsigned)now; }
 static int memQuadroPendente, comVideo = 1, prontoAnel, retomarPct, medirAbertura, tocando, pronto;
 static unsigned loadEm, abertoEm;
 static int suspenso, retomando, retDesistiu, retDurMs;
+static struct { int enviado, estado, ms; } ini;
 static double retAlvo;
 static int ehCanal(void) { return 0; }
 static void memlog_evento(const char *s) { (void)s; }
@@ -204,6 +215,10 @@ int main(void) {
   convEstadoZera(); hostAbrir();
   rc |= check("inicial sem clock", 0);
 
+  ini.enviado = 1; ini.ms = 2160000; tocando = 0;
+  rc |= check("barra da retomada em Ready ainda nao e leitura", 0);
+  ini.enviado = 0; tocando = 1;
+
   convEstadoZera(); hostAbrir(); hostLeituraReal(400);
   rc |= check("clock real", 0.4);
 
@@ -269,14 +284,13 @@ int main(void) {
 }
 ''')
 PYEOF
-trap 'rm -f "$gen" "$bin"' EXIT
 
 # Falha esperada na ponta anterior: os casos com alvo/base/lembrada/ack
 # emitiam FE_PRONTO sem leitura real (sonda r3, 05-backends.txt).
-bin=tests/farol_amostra_tpk_bin
+bin="$work/farol_amostra_tpk_bin"
 for alvo in "TPK -DNV_TPK" "TPK40 -DNV_TPK -DNV_TPK40"; do
   set -- $alvo; rot="$1"; shift
-  cc -Wall -Wextra -O1 -g "$@" "$gen" -o "$bin" || falha "$rot normal nao compilou"
+  cc -Isrc -Wall -Wextra -O1 -g "$@" "$gen" -o "$bin" || falha "$rot normal nao compilou"
   "$bin" || falha "$rot normal"
 done
 
@@ -285,14 +299,14 @@ case "${SANITIZE:-1}" in
     if command -v clang >/dev/null 2>&1; then
       for alvo in "TPK -DNV_TPK" "TPK40 -DNV_TPK -DNV_TPK40"; do
         set -- $alvo; rot="$1"; shift
-        clang -fsanitize=address,undefined -fno-omit-frame-pointer \
+        clang -Isrc -fsanitize=address,undefined -fno-omit-frame-pointer \
               -Wall -Wextra -O1 -g "$@" "$gen" -o "$bin" || falha "$rot ASan+UBSan compilou"
         ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
           "$bin" || falha "$rot ASan+UBSan"
       done
       for alvo in "TPK -DNV_TPK" "TPK40 -DNV_TPK -DNV_TPK40"; do
         set -- $alvo; rot="$1"; shift
-        clang -fsanitize=thread -fno-omit-frame-pointer \
+        clang -Isrc -fsanitize=thread -fno-omit-frame-pointer \
               -Wall -Wextra -O1 -g "$@" "$gen" -o "$bin" || falha "$rot TSan compilou"
         { setarch -R "$bin" 2>/dev/null || "$bin"; } || falha "$rot TSan"
       done

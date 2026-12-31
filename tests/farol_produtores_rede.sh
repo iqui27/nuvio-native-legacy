@@ -34,30 +34,14 @@ for caso in rd-chave rd-plano ad fora-cache; do "$dir/debrid-sonda" "$caso"; don
 # gera FE_ADDON_LENTO com pseudonimo com sal ("h:<8 hex>").
 ${CC:-cc} "${flags_sonda[@]}" -Wno-unused-function -Wno-unused-parameter \
   -ffunction-sections -fdata-sections "$linker" \
-  tests/farol_sonda_addons.c src/addons.c src/farolanel.c src/addonmodo.c \
+  tests/farol_sonda_addons.c src/addons.c src/addonevent.c src/farolanel.c src/addonmodo.c \
   src/fontefalha.c src/js.c src/idcanal.c src/watchstate.c -o "$dir/addons-sonda"
 "$dir/addons-sonda"
 
 # Fontes: manual/teto no build comum; tamanho sob ASan+UBSan(float-cast-overflow)
 # e corrida sob TSan, ambos com clang quando disponivel.
-python3 - tests/fontefalha_worker.c "$dir/farol_sonda_fontes_inc.h" <<'PY'
-from pathlib import Path
-import sys
-source = Path(sys.argv[1]).read_text()
-changes = {
-    '#include "../src/streams.c"': '#include "src/streams.c"',
-    'int ajustes_fonte_manual(void) { return 0; }':
-        'int ajustes_fonte_manual(void) { return manualTeste; }',
-    'int ajustes_fonte_prioridade(void) { return prioridadeTeste; }':
-        'int ajustes_fonte_prioridade(void) { if (ganchoPontuacao) ganchoPontuacao(); return prioridadeTeste; }',
-}
-for old, new in changes.items():
-    assert source.count(old) == 1, old
-    source = source.replace(old, new)
-Path(sys.argv[2]).write_text(source)
-PY
 fontes_src=(tests/farol_sonda_fontes.c src/fontefalha.c src/fonteauto.c src/limpa.c src/dobra.c
-            src/fontenota.c src/linguas.c src/fontefiltro.c src/farolanel.c src/addonmodo.c)
+            src/fontenota.c src/linguas.c src/fontefiltro.c src/farolanel.c src/farolacao_fonte.c)
 flags_fontes=(-std=c11 -D_POSIX_C_SOURCE=200809L -O1 -g -I. -Isrc -Itests -I"$dir" -pthread
               -DNV_LINUX_DESKTOP -ffunction-sections -fdata-sections $sdkflags $linker)
 clang_bin=$(command -v clang || true)

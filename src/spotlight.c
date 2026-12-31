@@ -1321,6 +1321,12 @@ static void escolherResultado(void) {
 // --- Teclado e voz do sistema (sistexto.h) ----------------------------------------
 static void abrirTecladoSis(void) {
   kbAberto = 0; painel = P_CAMPO;
+  // Nome do campo para o TalkBack: o convite que a tela mostra. No celular ele
+  // apareceria desenhado no campo nativo.
+  if (!spTelefone())
+    st_ime_rotulo(modoTV ? i18n("Buscar canais, filmes e séries")
+                  : modoAjustes ? i18n(modoGuia ? "Buscar no guia" : "Buscar nos ajustes")
+                                : i18n("Buscar filmes, séries, pessoas e canais"));
   st_ime_abrir(ST_SPOT, consulta, SP_MAX_TXT - 1);
 }
 static void ditar(void) { if (ditadoDisponivel()) { avIgnora = NULL; st_voz_teclado_inicial(consulta); st_voz_iniciar(ST_SPOT); } }

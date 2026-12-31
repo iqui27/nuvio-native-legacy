@@ -1,0 +1,130 @@
+Android TV ARMv7 — ação de próxima fonte e preparo de episódio 4K
+30 de dezembro de 2026, UTC
+
+Código do aplicativo e dos testes 22b150cc81fcf1b2589c7dca34e097c7be356fda
+Referência de produção f5375ecad11ea871f39aeb13e4f318201354b604
+Revisão do ensaio anterior 8cfdecc69959486c17d53d2553a9948d55d26f40
+
+Resultado da compilação
+
+A compilação incremental offline da variante release de space.nuvio.nativelegacy 2.1.0, código 20100, terminou com sucesso em 1 min 56 s. O Gradle executou cinco das 47 tarefas e considerou 42 atualizadas. ABI única armeabi-v7a, API mínima 24 e destino 35. Modo RelWithDebInfo, NV_APK_LITE e NV_PLAYER_DEBUG desativados, NV_ANDROID_AUDIO_DELAY_EXPERIMENT ativado. APK sem assinatura.
+
+Revisão | bytes do APK | SHA-256
+f5375ecad | 111.694.562 | daf56419e5d197d9ec40d7ab7aad345efed6eda8a4c9db39e5047241118f5351
+22b150cc8 | 111.695.206 | fcc24644ac31c815911d5fe8aa54677decef5395fa8ad03812602c77cb8be3b6
+
+O tamanho do APK aumentou 644 bytes. Comparei diretamente os dois pacotes. Os 2.268 nomes se mantiveram e 2.267 conteúdos descompactados ficaram idênticos. Mudou exclusivamente lib/armeabi-v7a/libmain.so. A seção .text dessa biblioteca cresceu 896 bytes e a seção .rodata manteve o mesmo hash.
+
+A cópia de verificação e a saída do Gradle têm o mesmo SHA-256. Verifiquei CRC, nomes únicos, manifesto, ausência de assinatura, alinhamento com zipalign -c -P 16 4 e sete ELF ARM de 32 bits. As 72 referências de arte passaram. Os 2.131 arquivos preparados em assets/ conferiram por hash. Os dois perfis dexopt do Gradle completam as 2.133 entradas de assets/. Há 95 itens em res/ e dois DEX.
+
+Entrada | bytes | comparação com f5375ecad | SHA-256 atual
+classes.dex | 9.418.948 | igual | 5c284185cdc6d4eae360220fa805ef95ca0ace4a1f969d3743e77aa553fdf719
+classes2.dex | 2.089.028 | igual | fe27ffaf9252ee394d73d8655678879228f63cfbe3b4f6884c7bed3d205c16dc
+lib/armeabi-v7a/libSDL2.so | 1.027.032 | igual | bc86721e7bd2d09ef0322b71d06f7afb7c6f14aadf9bd835a9fbad41251f9b27
+lib/armeabi-v7a/libcurl.so | 846.816 | igual | 258d5b1a6e81f4ceca3add30fe5c0825988371a5b5019a891193b0beeb564550
+lib/armeabi-v7a/libffmpegJNI.so | 1.370.136 | igual | 03609e862bd6f71ddddb462d6a92eabaa5cce31b35269571bd05872c3a754ede
+lib/armeabi-v7a/libjpeg.so | 428.156 | igual | 2c4652ee37de6bdcaec279950612c26dbb2a611e58f3711134e5574d4598e836
+lib/armeabi-v7a/libmain.so | 60.168.940 | mudou | 9fecbf528a1507cf185ff6ad784c8a4f74e27fd99299e297395c60b21daa1bc9
+lib/armeabi-v7a/libnuviotail.so | 21.407.620 | igual | d21f123b4d1cfccb5581fad5b50f1119edee527cbf500c86a1a0ff6e6a7c915d
+lib/armeabi-v7a/libwebp.so | 367.680 | igual | 9dd7ea435d431f4d7253aaa8a215a7d6deecc3133850440a1e6c36bab6cb1423
+
+Seção | bytes | comparação com f5375ecad | SHA-256 atual
+libmain.so .text | 23315160 | mudou | ee9f5ce47187746718eaeff6d8074266f57e31b91bb7346fbc57fc2ca875d918
+libmain.so .rodata | 23156088 | igual | b78b172e23ed400a9103eaa361466fdc41948edf9ff54a075e39d7d088877b7b
+libmain.so .note.gnu.build-id | 36 | mudou | 76c786a3e3af414c124872eef604d20ac666864e3ce30f40aea2449f8df9ee17
+libSDL2.so .text | 722124 | igual | 189f387e124ba902df2558f0d72482ee9670a957d88c2e6f502ee36492b4afb9
+libSDL2.so .rodata | 123852 | igual | 5109427fa16f44dca5938012c96ea1e1213c1bd1360b1bb5dfe6d8438cbe20bf
+libSDL2.so .note.gnu.build-id | 36 | igual | a3cccd16eed0a2f349546eacbd542789a8a784f928f1822a2a868f99c145139a
+
+Mudança no aplicativo
+
+A alteração de produção abrange src/player.c, src/streams.c e src/streams.h. Para a ação explícita de próxima fonte, o aplicativo consulta a existência de uma alternativa na fila manual. O veto a uma troca automática que reduziria a qualidade continua valendo. A disponibilidade do botão pode ser consultada sem iniciar a troca, tocar uma alternativa ou fazer uma sondagem de rede.
+
+Fontes e arquivos de controle | bytes | SHA-256
+src/player.c | 725278 | 852404cd4fe721f1eeedf5a4e0a407e68826565ac13a42266ee8b4908556612c
+src/farolacao_fonte.c | 10660 | 2eeee52859157e5f1f83ddcd0e7576c34acec74ea38b0e6bd7021a4812c8b200
+src/fontepref.c | 64312 | d77f4deb029d81525f3ad29880f4f4a65d1049b4eea3aa550368588f782c9e72
+src/fontepref.h | 19184 | 77a0d78cf87d102210b140ee9b2b20d0451bff3bcd862c5807c6e2ecd73b3fd4
+src/streams.h | 42879 | ba4f94f0f2fb69522c30548ddbde99da079b6a3ddf07237ca9fd407050c29c6b
+src/detail.c | 634980 | ed56af93660d659a5bf42fcf126fe49908d48d8af1effd5a4d92aa2cd9180c95
+src/streams.c | 586692 | f228a5fabff6b3decd15aef0afa53ef380c39275f6dcd404d477113845207594
+src/tpkteclas.h | 2194 | 40371af6bca5f83bccdfd3bb89c87e62d7f4dc1fffd28f581dbdb7a988a98185
+android/app/src/main/cpp/CMakeLists.txt | 13134 | 4ffc89d44ebe67b621433e041782c7cd6a69f93e1cb3e5a72fd95e17a8d6e8fc
+android/app/src/main/cpp/hdr_native.inc | 5292 | 88b7917297b1ec18a2913a6c037ea7f38d13676d8de51a788479573edd94dd14
+android/app/src/main/cpp/hdr_recover.inc | 1113 | 13926318f4b2ff3699273d226eadbe726b6c038ec6a9b2998bfadbfe505089e1
+android/app/src/main/cpp/hdr_surface.inc | 5255 | 37c2c9d59a7cf9df77b73293351371042e37066ab4389d1a17e02a0b6184a7f3
+
+Como foi verificado o incremento
+
+A base havia sido compilada integralmente. Antes da alteração, conferi os 3.976 arquivos de entrada da referência e registrei as dependências, os horários e os hashes dos 630 objetos do alvo C. Atualizei na cópia privada os três arquivos de produção e acrescentei oito arquivos de teste. Os 3.984 arquivos resultantes foram conferidos antes e depois da compilação. A entrada soma 163.402.614 bytes.
+Manifesto de entradas, tamanhos e identificadores | 3dd32efa41ba986c796432382fbf9034ec35e2489b6b0a894ff8762427a7bc04
+
+O projeto manteve o SDK e as dependências da base e usou --no-build-cache. Verifiquei os comandos e registros do Ninja, a união dos grafos de inclusão anterior e posterior e os horários dos objetos. Todos os 88 objetos dependentes das mudanças foram recompilados dentro da janela da execução. Os 88 objetos produzidos coincidem exatamente com o conjunto exigido. Não houve objeto obsoleto, dependência perdida ou alteração do grafo. Mudaram os hashes de player.c e streams.c. Os demais foram regenerados com os mesmos bytes.
+
+Listei os caminhos em ordem alfabética, um por linha, para comparar os conjuntos.
+
+Conjunto | SHA-256
+Objetos exigidos | af53c2a54acf29855bb28dd424ef57b6c65421874aa5c0bde9c327e333d055e9
+Objetos recompilados | af53c2a54acf29855bb28dd424ef57b6c65421874aa5c0bde9c327e333d055e9
+Objetos recompilados com o hash de cada arquivo | 2cf84255595403c9f4255ff14787a4bdcf9cc1f8db46b10466642bb4946e447c
+
+Fonte | SHA-256 do objeto nativo
+src/player.c | ff39e03011ea35462b11f252121ce372900c7da7476550afa8fe8399107f2f1b
+src/streams.c | 02b850f27ec5a96e726626cd0581e3446be0b984dcb1e1f429995fd52cc012a2
+src/farolacao_fonte.c | 8435fdf5456f514e76d886674b473195b0ff4732bb68fd7c6d72c039fe602b38
+src/fontepref.c | 5e9dd3ce05bc80682fbcc6df46d74069aa216f1391946d3e4de3309e0499fd01
+
+O llvm-nm confirmou as associações nos objetos do NDK. T identifica uma definição de código, w uma referência fraca e U uma referência externa.
+
+Símbolo | fonte | marca do llvm-nm
+stream_farol_tem_proxima | streams.c | T
+stream_farol_tem_proxima | player.c | w
+farolacao_fonte_tentada | streams.c | w
+farolacao_fonte_tentada | farolacao_fonte.c | T
+stream_grupo_sem_perda | streams.c | T
+stream_grupo_sem_perda | fontepref.c | U
+
+Ação manual do Farol
+
+O comando bash tests/farol_acao_fonte.sh passou integralmente no Darwin. O cenário novo usa a lógica de seleção e alternativas sintéticas. Com a fonte 2160p DV DTS ativa e uma 1080p SDR AAC disponível, a troca automática foi recusada. Consultar a ação manual duas vezes não iniciou troca nem sonda. A execução explícita escolheu a alternativa compatível. A ação deixou de estar disponível após a tentativa, voltou com a nova lista e deixou de aparecer para a candidata excluída ou para uma lista sem alternativa.
+
+Este ensaio cobre o estado da ação e o seletor. Não foi executado o teste separado da interface de erro. A presença efetiva do botão na tela e a navegação com o controle remoto ficaram fora desta rodada.
+Registro do Farol | 114ed83269de1b20b2bbc9592f291f61bdfc16a83994635eeed84efc7fb25537
+
+Preparo de episódio 4K
+
+O comando bash tests/play_next_preparo_4k.sh passou nas 648 combinações de 42 cenários, duas políticas e diferentes ordens de oferta. O teste usa as rotinas de preparação e de memória de fonte com rede e configurações simuladas. A lista preparada para o próximo episódio permanece separada da lista em reprodução.
+
+Resultado esperado | casos
+Seleção de 2160p | 104
+Seleção de 1080p | 510
+Interrupção por cancelamento ou troca de perfil | 32
+Ausência de arquivo do episódio 2 | 2
+Total | 648
+
+O teste registrou 630 consultas simuladas de resolução e 16 renovações. A soma das seleções foi 614. As consultas incluem respostas que estavam em trânsito quando houve cancelamento. As contagens representam cenários desenhados para aceitar ou recusar alternativas. Não estimam a proporção real de títulos que iniciariam em 4K.
+Registro do preparo de episódio | 0fbef1a4b6d914e922216aafc4f498321eab54267067094a9ef7bcf270dc9110
+
+Arquivos de teste adicionados | bytes | SHA-256
+tests/farol_acao_fonte.c | 18038 | e2950c1935eeaa104dc5077d5550d0ad6a36b7417392e3b0a45ea556a4d52e1b
+tests/farol_acao_fonte.sh | 2459 | 17bc2976cac5d35423b5de509b09123dbda88c06a7942c54c7a26263aa920c4e
+tests/farol_acao_fonte_streams.c | 38729 | bb8379d3144c5232c1d016246b8bc7f8d65be035f29dd66c0efe62ab02606a1b
+tests/farol_ev_stub.c | 377 | 49b2a916de86a52f2ce4430849743705d048ef145f00f49ae9c08fd746121e2b
+tests/fontefalha_worker.c | 34246 | 31e3178a4e04ceff3b756fa42c4fe573c08e8e2b20c56b90147afe55be876682
+tests/play_next_preparo_4k.c | 12938 | 002637cfa79955c7de08d8d825e987466a789e1cbe99c4b07f53c496a0e8fee5
+tests/play_next_preparo_4k.sh | 1184 | 686ec64f3ea942865745a15ac97fed7c2b7051e572153c7870812b99d418ae59
+tests/stub_player_source_actions.h | 402 | 0602b501f7769c98d3876e5f8fd5ee6e2db5862b77d3df49a9dbd6362616fa33
+
+Dependências e limites
+
+Gradle 8.9 offline, Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17, NDK 27.2.12479018 e CMake 3.22.1. Dois trabalhadores do Gradle e 1 GiB para a JVM. Cargo offline, Media3 1.8.0, OkHttp 4.12.0, FFmpeg, mini-FFmpeg e motor P2P.
+
+O conteúdo HLS normalizado e os dois DEX coincidem com os da base. Verifiquei os métodos de abertura de MKV, o vínculo do teclado por JNI e a ausência da classe de teste de teclado no pacote. Os 72 controles de preferência do laudo anterior foram executados sobre a base. Nesta revisão foram executados os dois roteiros descritos acima.
+
+Artefato | bytes | SHA-256
+media3-exoplayer-hls-1.8.0.aar | 201704 | 4f80569bcf0d2c559c6fc3751e05c7eae39c58a6dcaebcc8e1c3fd8391a9a092
+media3-ffmpeg-16kb.aar | 2925802 | 75404bcf0143c31c88c8904d2384652940af97a0178efd399d7682494615fbff
+libmkvcore.a | 4419466 | 4b0d702d6fb5e02dfd176323f08c98df5f1f600b78266251cca122fb567464dc
+Conteúdo HLS normalizado | 3322acb9f101f25fea2f8078b0c070eacfeccadf57fe7c4619b22b1ddaab3358
+
+A cópia usada para validação não inclui histórico Git, perfis reais, segredos, arquivos de ambiente ou material de assinatura. Não houve instalação, assinatura, publicação ou medição do tempo até a imagem em uma TV. Os testes não medem fidelidade de áudio ou imagem no aparelho. Ao encerrar estas verificações, a pasta privada de compilação foi mantida sem processos de build ativos para eventual validação posterior.

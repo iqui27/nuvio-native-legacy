@@ -630,6 +630,7 @@ static void gv_busca_abrir(void);
 static void gv_filtrar(const char *grupo,const char *pagina);
 static void gv_assistir(const char *id);
 static void gv_deixa(void);
+static void gv_vizinhos_limpar(void);
 static char gv_saida[48];   /* guide screen left for a v5 page; Back returns to it */
 /* Returns 1 when a mixed-source item was appended, so the caller can reconcile
  * the published index with the new inventory without refetching the catalog. */
@@ -712,6 +713,7 @@ void g5ui_forget(void){
 }
 static void g5p_tab_soltar(void);
 void g5ui_close(void){
+  gv_vizinhos_limpar();
   input_fechar();g5p_tab_soltar();fe_limpar();
   if(mv_aberto){
     video_mv_parar_todos();memset(&mvctl,0,sizeof mvctl);memset(mv_extra_on,0,sizeof mv_extra_on);
@@ -2142,7 +2144,13 @@ void g5ui_update(void){
     atomic_store(&metadata.ready,0);atomic_store(&metadata.busy,0);
     if(metadata.ok&&metadata.profile==profile&&!strcmp(metadata.account,account)&&metadata.revision==vod_revision){vod_info=vod_info_pending;vod_info_ref=metadata.ref;}
   }
-  if(lease.expires&&lease.expires<=time(NULL)){erase(&lease,sizeof lease);if(player_id_canal()[0])player_encerrar();dirty=1;}
+  if(lease.expires&&lease.expires<=time(NULL)){
+    erase(&lease,sizeof lease);
+    gv_vizinhos_limpar();
+    guia_antecipar_vizinhos(-1,-1,-1);
+    if(player_id_canal()[0])player_encerrar();
+    dirty=1;
+  }
   if(catalog_fetch_pending&&!atomic_load(&busy)){catalog_fetch_pending=0;action[0]=0;start(2);}
   if(atomic_load_explicit(&ready,memory_order_acquire)){
     int phone_fetch=0,fallback_fetch=0;
@@ -2396,16 +2404,29 @@ int g5ui_play(CatItem *item,char *url,size_t cap){
   }
   return 1;
 }
+// A concessao tem 48 bytes. Use a mesma chave da fonte no pedido e na
+// conferencia, sem truncar URLs que compartilhem um prefixo de configuracao.
+static const char *origemPin(const char *source,char chave[LTV_CHAVE]){
+  if(!source||!*source)return "";
+  if(!strcmp(source,"*"))return "*";
+  ltv_chave_fonte(LTV_ADDON,source,chave,LTV_CHAVE);
+  return chave;
+}
 int g5ui_channel_allowed(const char *id,const char *name,const char *group,const char *source){
-  if(source&&source[0]){char key[LTV_CHAVE];ltv_chave_fonte(LTV_ADDON,source,key,sizeof key);if(!ltv_fonte_ligada(key))return 0;}
+  char chave[LTV_CHAVE];
+  const char *origem=origemPin(source,chave);
+  if(*origem&&!ltv_fonte_ligada(origem))return 0;
   if(committed&&!strncmp(id?id:"","xtream:",7)&&(!draft.live||!group_allowed(group?group:"")))return 0;
-  G5Item it={.kind=G5_LIVE,.age=-1};snprintf(it.id,sizeof it.id,"%s",id?id:"");snprintf(it.name,sizeof it.name,"%s",name?name:"");snprintf(it.group,sizeof it.group,"%s",group?group:"");snprintf(it.source,sizeof it.source,"%s",source?source:"");it.adult=adult_group(it.group)||adult_group(it.name);return !restricted(&it);
+  G5Item it={.kind=G5_LIVE,.age=-1};snprintf(it.id,sizeof it.id,"%s",id?id:"");snprintf(it.name,sizeof it.name,"%s",name?name:"");snprintf(it.group,sizeof it.group,"%s",group?group:"");snprintf(it.source,sizeof it.source,"%s",origem);it.adult=adult_group(it.group)||adult_group(it.name);return !restricted(&it);
 }
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source){
   if(committed&&!strncmp(id?id:"","xtream:",7)&&(!draft.live||!group_allowed(group?group:"")))return 1;
   return (rules.hide_locked||rules.kids)&&!g5ui_channel_allowed(id,name,group,source);
 }
-void g5ui_liberar_canal(const char *id,const char *source,int segundos){context();g5_grant(&lease,profile,source,id,time(NULL),segundos,1);}
+void g5ui_liberar_canal(const char *id,const char *source,int segundos){
+  char chave[LTV_CHAVE];
+  context();g5_grant(&lease,profile,origemPin(source,chave),id,time(NULL),segundos,1);
+}
 int g5ui_check_channel(const CatItem *item){
   context();
   char group[96]="";guia_info_canal(item->imdb,NULL,NULL,group,sizeof group);
@@ -2413,7 +2434,7 @@ int g5ui_check_channel(const CatItem *item){
   memset(&locked_item,0,sizeof locked_item);
   snprintf(locked_item.id,sizeof locked_item.id,"%s",item->imdb);snprintf(locked_item.group,sizeof locked_item.group,"%s",group);
   if(g5ui_channel_allowed(item->imdb,item->titulo,group,guia_canal_origem()))return 1;
-  memset(&locked_item,0,sizeof locked_item);snprintf(locked_item.id,sizeof locked_item.id,"%s",item->imdb);snprintf(locked_item.source,sizeof locked_item.source,"%s",guia_canal_origem());snprintf(locked_item.group,sizeof locked_item.group,"%s",group);locked_item.kind=G5_LIVE;go("parental-canal-bloqueado");return 0;
+  memset(&locked_item,0,sizeof locked_item);snprintf(locked_item.id,sizeof locked_item.id,"%s",item->imdb);char chave[LTV_CHAVE];snprintf(locked_item.source,sizeof locked_item.source,"%s",origemPin(guia_canal_origem(),chave));snprintf(locked_item.group,sizeof locked_item.group,"%s",group);locked_item.kind=G5_LIVE;go("parental-canal-bloqueado");return 0;
 }
 int g5ui_preview_sem_som(void){return gv_is(screen)&&ajustes_guia_previa_sem_som();}
 int g5ui_multiview_channel(CatItem *item){
@@ -2491,7 +2512,7 @@ int g5ui_provider_epg(void){return !committed||(sources_adding?sources_saved_dra
 /* Canal do guia, copiado para a tela v5 desenhar sem depender dos estaticos. */
 #define GV_PROGS 24
 typedef struct {
-  char id[80], nome[140], logo[480], grupo[64], base[256];
+  char id[80], nome[140], logo[480], grupo[64], base[NV_ADDON_URL_MAX];
   int num, fav, np, raw_idx;
   EpgProg p[GV_PROGS];
   /* Own titles and synopsis across the two-second cache: EPG publication
@@ -2505,6 +2526,7 @@ typedef struct {
 #define GV_FAV "\001fav"        /* gv_grupo: Biblioteca > Favoritos */
 #define GV_RECENT "\002rec"     /* gv_grupo: Biblioteca > Recentes */
 static GVCh gv_ch[GV_WIN];
+static unsigned gv_janela_revisao;
 static GVCh gv_pins[6]; static int gv_npins;
 #define GV_NCAT 30000                  /* same bound as the guide inventory */
 #define GV_CAT_WIN 8                   /* rows that fit in the sidebar */
@@ -2534,7 +2556,15 @@ static int gv_zone, gv_lin, gv_pin, gv_sb, gv_chipi, gv_card;
 static float gv_card_scroll;
 /* Cartoes (guiav5_doca.inc): lado 0 = categorias, 1 = lista de canais. */
 static int gd_cart_lado,gd_cart_lin;
-static char gv_foco_manter[80];   /* canal cuja linha nao pode trocar de id na proxima republicacao */
+/* Nao trocar de publicador ao remontar a janela de canais. */
+static char gv_foco_manter[80],gv_foco_base[NV_ADDON_URL_MAX];
+static void gv_manter_linha(const char *id,const char *base){
+  snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",id);
+  snprintf(gv_foco_base,sizeof gv_foco_base,"%s",base?base:"");
+}
+static int gv_mesma_linha(const char *id,const char *base,const char *alvo,const char *origem){
+  return !strcmp(id,alvo)&&(!origem||!*origem||(base&&!strcmp(base,origem)));
+}
 static int gv_tdesl;        /* grade adiantada, em minutos (passos de 30) */
 static time_t gv_tfoc;      /* instante do programa em foco; 0 = agora */
 /* Tudo o que uma seta pode mexer: se nada disso muda, a lista acabou. */
@@ -2658,9 +2688,10 @@ static void gv_snapshot(void){
   int auto_refresh=!gv_snap_force&&gv_n>0&&!gv_foco_manter[0];
   if(auto_refresh){
     int idx=(!strcmp(gv_pagina,"cartoes")?gd_cart_lin:gv_lin)-gv_off;
-    if(idx>=0&&idx<gv_n)snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",gv_ch[idx].id);
+    if(idx>=0&&idx<gv_n)gv_manter_linha(gv_ch[idx].id,gv_ch[idx].base);
   }
   if(gd_faixa_quadro)gd_faixa_quadro=1;
+  gv_janela_revisao=lista;
   ult=agora;ult_rev=rev;ult_lista=lista;gv_snap_force=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
   gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
   int rec_idx[64];gv_recent_n=guia_canais_recentes(rec_idx,64);
@@ -2692,7 +2723,7 @@ static void gv_snapshot(void){
     }
     if(!n_ord){
       int k=gv_match++;
-      if(manter_pos<0&&gv_foco_manter[0]&&!strcmp(id,gv_foco_manter))manter_pos=k;
+      if(manter_pos<0&&gv_foco_manter[0]&&gv_mesma_linha(id,base,gv_foco_manter,gv_foco_base))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);
       gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
@@ -2704,10 +2735,10 @@ static void gv_snapshot(void){
         if(!guia_canal_campos(i,&id,&nome,&logo,&cat,&base)||strcmp(id,ord_ids[o]))continue;
         if(edremoto_obter_edicao(id,&ed)&&ed.oculto)break;
         const char *catv=(cat&&cat[0])?cat:i18n("Outros");
-        if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))break;
+        if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
         if(!gv_filtra(id,catv))break;
         int k=gv_match++;
-        if(manter_pos<0&&gv_foco_manter[0]&&!strcmp(id,gv_foco_manter))manter_pos=k;
+        if(manter_pos<0&&gv_foco_manter[0]&&gv_mesma_linha(id,base,gv_foco_manter,gv_foco_base))manter_pos=k;
         if(k>=gv_off&&k<gv_off+GV_WIN)gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
         break;
       }
@@ -2721,7 +2752,7 @@ static void gv_snapshot(void){
       if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
       if(!gv_filtra(id,catv))continue;
       int k=gv_match++;
-      if(manter_pos<0&&gv_foco_manter[0]&&!strcmp(id,gv_foco_manter))manter_pos=k;
+      if(manter_pos<0&&gv_foco_manter[0]&&gv_mesma_linha(id,base,gv_foco_manter,gv_foco_base))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
     }
@@ -2733,7 +2764,7 @@ static void gv_snapshot(void){
       if(edremoto_obter_edicao(id,&ed)&&ed.oculto)continue;
       if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(idx)))continue;
       int k=gv_match++;
-      if(manter_pos<0&&gv_foco_manter[0]&&!strcmp(id,gv_foco_manter))manter_pos=k;
+      if(manter_pos<0&&gv_foco_manter[0]&&gv_mesma_linha(id,base,gv_foco_manter,gv_foco_base))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       gv_copia(&gv_ch[gv_n++],idx,id,nome,logo,cat,base,1);
     }
@@ -2749,7 +2780,7 @@ static void gv_snapshot(void){
         copiar_de_novo=1;
       }
     }
-    gv_foco_manter[0]=0;
+    gv_foco_manter[0]=gv_foco_base[0]=0;
   }
   gv_cats_total=gv_cats;
   /* G-13: categoria nomeada do provedor que esvaziou apos refresh volta para todos os canais. */
@@ -2972,9 +3003,10 @@ static GVCh *gv_hero_channel(GVCh *selected){
   static GVCh watching;static int index=-1;
   if(!guia_preview_no_ar())return selected;
   const char *id=guia_canal_grupo_id(player_id_canal()),*cid,*name,*logo,*group,*base;
-  if(!guia_canal_campos(index,&cid,&name,&logo,&group,&base)||strcmp(cid,id)){
+  const char *origem=guia_preview_origem();
+  if(!guia_canal_campos(index,&cid,&name,&logo,&group,&base)||strcmp(cid,id)||strcmp(base,origem)){
     for(index=0;guia_canal_regra_campos(index,NULL,NULL,NULL,NULL,NULL);index++)
-      if(guia_canal_campos(index,&cid,&name,&logo,&group,&base)&&!strcmp(cid,id))break;
+      if(guia_canal_campos(index,&cid,&name,&logo,&group,&base)&&!strcmp(cid,id)&&!strcmp(base,origem))break;
     if(!guia_canal_campos(index,&cid,&name,&logo,&group,&base))return NULL;
   }
   gv_copia(&watching,index,cid,name,logo,group,base,1);
@@ -3039,6 +3071,7 @@ static int gv_numero_alvo(const char **id_out,const char **nome_out){
   if(!n)return -1;
   for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
     if(!guia_canal_campos(i,&id,&nome,NULL,NULL,NULL))continue;
+    if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
     char nn[24];snprintf(nn,sizeof nn,"%d",gv_num_de(i));
     if(!strcmp(nn,gv_numero)){if(id_out)*id_out=id;if(nome_out)*nome_out=nome;return i;}
     if(pref<0&&!strncmp(nn,gv_numero,(size_t)n)){pref=i;pid=id;pnome=nome;}
@@ -3618,14 +3651,14 @@ static void gv_fantasma(void){
   gv_ff_parado=0;gd_sem_ponteiro=0;
 }
 static int gv_zona_ok(int z);
-static int gv_achar_canal_pos(const char *cid){
+static int gv_achar_canal_pos(const char *cid,const char *base){
   if(!cid||!cid[0])return -1;
-  for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,cid))return gv_off+k;
+  for(int k=0;k<gv_n;k++)if(gv_mesma_linha(gv_ch[k].id,gv_ch[k].base,cid,base))return gv_off+k;
   if(gv_match>gv_n){
     int off0=gv_off,pos=-1;
     for(int o=0;o<gv_match&&pos<0;o+=GV_WIN){
       gv_off=o;gv_snap_force=1;gv_snapshot();
-      for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,cid)){pos=o+k;break;}
+      for(int k=0;k<gv_n;k++)if(gv_mesma_linha(gv_ch[k].id,gv_ch[k].base,cid,base)){pos=o+k;break;}
     }
     if(pos<0){gv_off=off0;gv_snap_force=1;gv_snapshot();}
     return pos;
@@ -3669,7 +3702,7 @@ static void gv_restaurar_foco_id(const G5FocoId *src){
   }
   if(z==0){
     if(gv_match<1){gv_zone=gv_zona_ok(1)?1:5;focus=gv_zone==5?1105:-1;return;}
-    int pos=gv_achar_canal_pos(src->canal_id);
+    int pos=gv_achar_canal_pos(src->canal_id,NULL);
     if(pos<0)pos=src->lin<gv_match?src->lin:gv_match-1;
     if(pos<0)pos=0;
     gv_lin=pos;gv_zone=0;focus=-1;
@@ -3689,7 +3722,7 @@ static void gv_restaurar_foco_id(const G5FocoId *src){
     gv_zone=6;focus=-1;
     if(src->cart_lado){
       if(gv_match<1){gd_cart_lado=0;gv_card=0;gd_cart_revelar();return;}
-      int pos=gv_achar_canal_pos(src->canal_id);
+      int pos=gv_achar_canal_pos(src->canal_id,NULL);
       if(pos<0)pos=src->cart_lin<gv_match?src->cart_lin:gv_match-1;
       if(pos<0)pos=0;
       gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gd_cart_revelar_linha();
@@ -3914,6 +3947,7 @@ static void gv_go(const char *name){
 /* Leaving the guide for a v5 page (setup, sources, parental, VOD): Back from
  * that page comes here again, focus included. */
 static void gv_deixa(void){
+  gv_vizinhos_limpar();
   snprintf(gv_saida,sizeof gv_saida,"%s",screen);gv_saida_foco=focus;
   if(!gv_overlay())gv_pfoco=focus;
 }
@@ -4013,6 +4047,10 @@ static int gv_lembrete(GVCh *c,EpgProg *p){
   glem_aviso_curto(msg);
   return 1;
 }
+static void gv_acionar(const GVCh *c,int automatica){
+  if(c&&!guia_acionar_linha(c->raw_idx,gv_janela_revisao,c->id,c->base,automatica))
+    gv_snap_force=1;
+}
 static void gv_assistir(const char *id){
   if(!id||!id[0])return;
   if(player_mini_no_guia_ativo()&&!strcmp(guia_canal_grupo_id(id),guia_canal_grupo_id(player_id_canal())))guia_pedir_canal_id(id);
@@ -4036,17 +4074,17 @@ static void gv_numero_confirmar(void){
   if(gv_cartoes()){
     /* Cartoes desenha so quatro linhas do topo; um achado abaixo delas ainda
      * precisa mover a janela para virar uma linha visivel. */
-    for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){
+    for(int k=0;k<gv_n;k++)if(gv_ch[k].raw_idx==alvo&&!strcmp(gv_ch[k].id,escolhido)){
       int pos=gv_off+k;
       if(k>=4){gv_off=pos-3;if(gv_off<0)gv_off=0;gv_snap_force=1;gv_snapshot();}
       gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gv_zone=6;focus=-1;achou=1;break;}
-  }else for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){gv_lin=gv_off+k;gv_zone=0;gv_janela();achou=1;break;}
+  }else for(int k=0;k<gv_n;k++)if(gv_ch[k].raw_idx==alvo&&!strcmp(gv_ch[k].id,escolhido)){gv_lin=gv_off+k;gv_zone=0;gv_janela();achou=1;break;}
   /* Fora da janela copiada (GV_WIN linhas): procura pagina a pagina na lista
    * filtrada e leva o foco ate o canal. Captura 5f30363d7: com 381 canais o
    * 102 sintonizava mas a Grade ficava na linha 0. */
   if(!achou&&gv_match>gv_n){int off0=gv_off,pos=-1;
     for(int o=0;o<gv_match&&pos<0;o+=GV_WIN){gv_off=o;gv_snap_force=1;gv_snapshot();
-      for(int k=0;k<gv_n;k++)if(!strcmp(gv_ch[k].id,escolhido)){pos=o+k;break;}}
+      for(int k=0;k<gv_n;k++)if(gv_ch[k].raw_idx==alvo&&!strcmp(gv_ch[k].id,escolhido)){pos=o+k;break;}}
     if(pos>=0){
       if(gv_cartoes()){gv_off=pos;gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gv_zone=6;focus=-1;}
       else{gv_off=pos-GV_WIN/3<0?0:pos-GV_WIN/3;gv_lin=pos;gv_zone=0;}
@@ -4055,9 +4093,12 @@ static void gv_numero_confirmar(void){
     gv_snap_force=1;gv_snapshot();
   }
   gv_prev_trava[0]=0;
-  if(achou)snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",escolhido);
-  else{GVCh *f=gv_focus();if(f){snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s",f->id);snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",f->id);gv_snap_force=1;}}
-  gv_assistir(escolhido);
+  if(!achou){GVCh *f=gv_focus();if(f){snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s",f->id);gv_manter_linha(f->id,f->base);gv_snap_force=1;}}
+  const char *origem;
+  if(guia_canal_campos(alvo,NULL,NULL,NULL,NULL,&origem)){
+    if(achou)gv_manter_linha(escolhido,origem);
+    guia_acionar_linha(alvo,guia_busca_revisao(),escolhido,origem,0);
+  }
   if(achou){gv_snap_force=1;gv_snapshot();}
 }
 /* Volta da tela cheia: a linha do canal que esta no ar recebe o foco. Trocar
@@ -4069,21 +4110,22 @@ void g5ui_focar_canal(const char *id){
   char alvo[96];snprintf(alvo,sizeof alvo,"%s",guia_canal_grupo_id(id));
   gv_snap_force=1;gv_snapshot();
   GVCh *l=gv_focus(),*c=gv_canal_focado();
-  if((l&&!strcmp(l->id,alvo))||(c&&!strcmp(c->id,alvo)))return;
-  int pos=gv_achar_canal_pos(alvo);
+  const char *base=guia_preview_origem();
+  if((l&&gv_mesma_linha(l->id,l->base,alvo,base))||(c&&gv_mesma_linha(c->id,c->base,alvo,base)))return;
+  int pos=gv_achar_canal_pos(alvo,base);
   if(pos<0&&(gv_grupo[0]||gv_fonte[0])){
     char grupo[sizeof gv_grupo],fonte[sizeof gv_fonte];
     memcpy(grupo,gv_grupo,sizeof grupo);memcpy(fonte,gv_fonte,sizeof fonte);
     int off=gv_off;
     gv_grupo[0]=gv_fonte[0]=0;gv_off=0;gv_snap_force=1;gv_snapshot();
-    pos=gv_achar_canal_pos(alvo);
+    pos=gv_achar_canal_pos(alvo,base);
     if(pos<0){   /* canal fora do Guia (oculto, lista antiga): o filtro fica */
       memcpy(gv_grupo,grupo,sizeof grupo);memcpy(gv_fonte,fonte,sizeof fonte);
       gv_off=off;gv_snap_force=1;gv_snapshot();
     }
   }
   if(pos<0)return;
-  snprintf(gv_foco_manter,sizeof gv_foco_manter,"%s",alvo);
+  gv_manter_linha(alvo,base);
   gv_prev_trava[0]=0;gv_tfoc=0;gv_tdesl=0;
   gv_snap_force=1;gv_snapshot();
   gv_lin=pos;
@@ -4344,8 +4386,8 @@ static int gv_activate(void){
     else if(gv_sb==5){gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_go("catchup");gv_zone=0;}
     else if(gv_sb==4)gv_filtrar(GV_RECENT,gv_cartoes()?"cartoes":"grade");
     return 1;}
-  if(gv_zone==2){c=gv_hero_channel(gv_cartoes()?gv_canal_cartao():gv_focus());if(c)gv_assistir(c->id);return 1;}
-  if(gv_zone==1){if(gv_pin>=gv_npins){gd_filtros_entrar();return 1;}c=gv_canal_focado();if(c)gv_assistir(c->id);return 1;}
+  if(gv_zone==2){c=gv_hero_channel(gv_cartoes()?gv_canal_cartao():gv_focus());if(c)gv_acionar(c,0);return 1;}
+  if(gv_zone==1){if(gv_pin>=gv_npins){gd_filtros_entrar();return 1;}c=gv_canal_focado();if(c)gv_acionar(c,0);return 1;}
   if(gv_zone==6&&!gd_cart_lado){
     GdTile t;
     if(gd_tile_get(gv_card,&t)){char g[64];snprintf(g,sizeof g,"%s",t.grupo);int k=gv_card;
@@ -4361,7 +4403,7 @@ static int gv_activate(void){
        * de a pessoa navegar explicitamente no tempo. */
       if(p&&p->ini>time(NULL)&&!gv_tfoc)p=NULL;
       if(aq_passou(c->id,p)){aq_tocar(c->id,p->titulo&&p->titulo[0]?p->titulo:c->nome,p->ini,p->fim);return 1;}
-      if(!gv_lembrete(c,p))gv_assistir(c->id);}
+      if(!gv_lembrete(c,p))gv_acionar(c,0);}
     return 1;}
   return 1;
 }
@@ -4771,14 +4813,44 @@ static void gv_tecla_solta(SDL_Keycode k){
     gv_ok_desde=0;gv_activate();return;}
   gv_ok_desde=0;gv_ok_longo=0;
 }
+// A linha visivel da v5 pode estar em Favoritos, Recentes ou numa ordem
+// personalizada. Os indices brutos evitam procurar o id na lista inteira e
+// permitem consultar a origem completa, sem a truncar no GVCh de exibicao.
+static int gv_viz_atual=-1, gv_viz_antes=-1, gv_viz_depois=-1, gv_viz_pos;
+static unsigned gv_viz_revisao;
+static void gv_vizinhos_limpar(void){
+  if(gv_viz_atual<0)return;
+  gv_viz_atual=-1;
+  guia_antecipar_vizinhos(-1,-1,-1);
+}
+static void gv_vizinhos(GVCh *c){
+  if(!c||gv_overlay()||gv_sports()||(gv_zone!=0&&gv_zone!=6)||
+     gv_janela_revisao!=guia_busca_revisao()){
+    gv_vizinhos_limpar();return;
+  }
+  int pos=gv_zone==6?gd_cart_lin:gv_lin, k=pos-gv_off;
+  if(k<0||k>=gv_n||c!=&gv_ch[k]){gv_vizinhos_limpar();return;}
+  int antes=k>0?gv_ch[k-1].raw_idx:-1, depois=k+1<gv_n?gv_ch[k+1].raw_idx:-1;
+  if(gv_viz_atual==c->raw_idx&&gv_viz_antes==antes&&gv_viz_depois==depois&&
+     gv_viz_revisao==gv_janela_revisao)return;
+  int sobe=gv_viz_atual>=0&&pos<gv_viz_pos;
+  gv_viz_atual=c->raw_idx;gv_viz_antes=antes;gv_viz_depois=depois;
+  gv_viz_pos=pos;gv_viz_revisao=gv_janela_revisao;
+  guia_antecipar_vizinhos(c->raw_idx,sobe?antes:depois,sobe?depois:antes);
+}
+
 static void gv_tick(void){
-  static char preview_focus[80];static Uint32 preview_since;
+  static int preview_idx=-1;
+  static unsigned preview_rev;
+  static Uint32 preview_since;
   GVCh *c=gv_canal_focado();
+  gv_vizinhos(c);
   if(gv_prev_trava[0]&&(!c||strcmp(c->id,gv_prev_trava)))gv_prev_trava[0]=0;
   if(!gv_prev_trava[0]&&!gv_overlay()&&!gv_sports()&&(gv_zone==0||gv_zone==6)&&c&&guia_preview_ligado()&&ajustes_guia_previa_destacar()){
-    if(strcmp(preview_focus,c->id)){snprintf(preview_focus,sizeof preview_focus,"%s",c->id);preview_since=SDL_GetTicks();}
-    else if(SDL_GetTicks()-preview_since>=600&&strcmp(guia_preview_id(),c->id))guia_pedir_preview_id(c->id);
-  }else{preview_focus[0]=0;preview_since=SDL_GetTicks();}
+    if(preview_idx!=c->raw_idx||preview_rev!=gv_janela_revisao){
+      preview_idx=c->raw_idx;preview_rev=gv_janela_revisao;preview_since=SDL_GetTicks();
+    }else if(SDL_GetTicks()-preview_since>=600)gv_acionar(c,1);
+  }else{preview_idx=-1;preview_since=SDL_GetTicks();}
   if(gv_ok_desde&&!gv_ok_longo&&segurar_venceu(SDL_GetTicks(),gv_ok_desde,"guia")){gv_ok_longo=1;gv_ok_segurado();}
   /* Controle sem evento de soltar: a faixa aplica quando a repeticao para. */
   if(gd_faixa_seg.pende&&SDL_GetTicks()-gd_faixa_seg.ms>=400)gd_filtro_soltar();

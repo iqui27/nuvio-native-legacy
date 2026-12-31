@@ -1,0 +1,110 @@
+Android TV ARMv7 — escolha do próximo episódio e conservação do 4K
+30 de dezembro de 2026, UTC
+
+Código de produção f5375ecad11ea871f39aeb13e4f318201354b604
+Código de teste 8cfdecc69959486c17d53d2553a9948d55d26f40
+Referência Android 2480383638907a524b4bc88e212a4e1c0ae16f39
+
+Resultado do pacote
+
+A compilação limpa da variante release de space.nuvio.nativelegacy 2.1.0, código 20100, gerou um APK sem assinatura. A tarefa :app:packageRelease levou 6 min 33 s. O Gradle executou todas as 47 tarefas. ABI única armeabi-v7a, API mínima 24 e destino 35. Modo RelWithDebInfo, com NV_APK_LITE e NV_PLAYER_DEBUG desativados e NV_ANDROID_AUDIO_DELAY_EXPERIMENT ativado.
+
+Revisão | bytes do APK | SHA-256
+248038363 | 111.692.530 | cefd17bf5508d69e33928d5e5cf85f5dc87440adbd12c34c30f0152b49431d44
+f5375ecad | 111.694.562 | daf56419e5d197d9ec40d7ab7aad345efed6eda8a4c9db39e5047241118f5351
+
+O tamanho final aumentou 2.032 bytes. A comparação usa os hashes registrados na validação anterior. Entre os dois DEX e os sete ELF, mudaram os hashes de libSDL2.so, libmain.so. Os dois DEX e as outras cinco bibliotecas mantiveram os hashes da referência. Na comparação de libSDL2, o identificador da compilação mudou e as seções .text e .rodata permanecem idênticas. Em libmain, o código e os dados de leitura mudaram.
+
+A cópia de verificação e a saída do Gradle têm SHA-256 idêntico. Verifiquei CRC e nomes únicos nas 2.268 entradas, ausência de assinatura, manifesto e alinhamento com zipalign -c -P 16 4. Os sete ELF são ARM de 32 bits. As 72 referências de arte passaram. Os 2.131 arquivos preparados em assets/ conferiram por hash. Somados aos dois perfis dexopt do Gradle, são 2.133 entradas de assets/. Há 95 entradas em res/.
+
+Entrada | bytes | comparação com 248038363 | SHA-256 atual
+classes.dex | 9.418.948 | igual | 5c284185cdc6d4eae360220fa805ef95ca0ace4a1f969d3743e77aa553fdf719
+classes2.dex | 2.089.028 | igual | fe27ffaf9252ee394d73d8655678879228f63cfbe3b4f6884c7bed3d205c16dc
+lib/armeabi-v7a/libSDL2.so | 1.027.032 | mudou | bc86721e7bd2d09ef0322b71d06f7afb7c6f14aadf9bd835a9fbad41251f9b27
+lib/armeabi-v7a/libcurl.so | 846.816 | igual | 258d5b1a6e81f4ceca3add30fe5c0825988371a5b5019a891193b0beeb564550
+lib/armeabi-v7a/libffmpegJNI.so | 1.370.136 | igual | 03609e862bd6f71ddddb462d6a92eabaa5cce31b35269571bd05872c3a754ede
+lib/armeabi-v7a/libjpeg.so | 428.156 | igual | 2c4652ee37de6bdcaec279950612c26dbb2a611e58f3711134e5574d4598e836
+lib/armeabi-v7a/libmain.so | 60.167.996 | mudou | 97c79116897c5f46f586fd46d14a31b2f9490109d634f4c3d213d954c3f2d9be
+lib/armeabi-v7a/libnuviotail.so | 21.407.620 | igual | d21f123b4d1cfccb5581fad5b50f1119edee527cbf500c86a1a0ff6e6a7c915d
+lib/armeabi-v7a/libwebp.so | 367.680 | igual | 9dd7ea435d431f4d7253aaa8a215a7d6deecc3133850440a1e6c36bab6cb1423
+
+Seção | bytes | comparação com 248038363 | SHA-256 atual
+libmain.so .text | 23314264 | mudou | ad22596401edd593da274af3dbf029bb4aa7cf442c16ce0e9d1d07340d60e380
+libmain.so .rodata | 23156088 | mudou | b78b172e23ed400a9103eaa361466fdc41948edf9ff54a075e39d7d088877b7b
+libmain.so .note.gnu.build-id | 36 | mudou | b661133863c15830ad4c84ba6e446dcc426fd5aa37c2e5261a9589b5f1cb6441
+libSDL2.so .text | 722124 | igual | 189f387e124ba902df2558f0d72482ee9670a957d88c2e6f502ee36492b4afb9
+libSDL2.so .rodata | 123852 | igual | 5109427fa16f44dca5938012c96ea1e1213c1bd1360b1bb5dfe6d8438cbe20bf
+libSDL2.so .note.gnu.build-id | 36 | mudou | a3cccd16eed0a2f349546eacbd542789a8a784f928f1822a2a868f99c145139a
+
+O que mudou no aplicativo
+
+Quatro arquivos de produção mudaram em relação à referência. A busca automática por grupo de temporada passa a rejeitar arquivos com evidência de outro episódio antes do desempate. A referência calculada pertence à seleção em curso e considera a geração e a revisão da lista. Se a fonte líder for excluída, o seletor volta a avaliar as candidatas.
+
+Para o próximo episódio automático, se o grupo conhecido oferecer resolução menor, o seletor pode manter o 4K já reproduzido mediante confirmação da obra, do episódio, da instalação, da rota e da compatibilidade de faixas e formatos. A opção passa pelos filtros e precisa ser a líder elegível. A preferência manual, a reprodução anterior em 1080p ou um rótulo que apenas anuncie 4K não bastam para promover outra fonte.
+
+Fonte de produção ou arquivo de controle | bytes | SHA-256
+src/fontepref.c | 64312 | d77f4deb029d81525f3ad29880f4f4a65d1049b4eea3aa550368588f782c9e72
+src/fontepref.h | 19184 | 77a0d78cf87d102210b140ee9b2b20d0451bff3bcd862c5807c6e2ecd73b3fd4
+src/streams.h | 42765 | 7e57edff6e686984128fc0c392eae85a320b1ea8b095b0541b968a10ea5ca44c
+src/detail.c | 634980 | ed56af93660d659a5bf42fcf126fe49908d48d8af1effd5a4d92aa2cd9180c95
+src/streams.c | 585870 | 26ca0c7a34427b6a2548cef1012f81f7276d45016500c6302b8bb0fde5143bd8
+src/tpkteclas.h | 2194 | 40371af6bca5f83bccdfd3bb89c87e62d7f4dc1fffd28f581dbdb7a988a98185
+android/app/src/main/cpp/CMakeLists.txt | 13134 | 4ffc89d44ebe67b621433e041782c7cd6a69f93e1cb3e5a72fd95e17a8d6e8fc
+android/app/src/main/cpp/hdr_native.inc | 5292 | 88b7917297b1ec18a2913a6c037ea7f38d13676d8de51a788479573edd94dd14
+android/app/src/main/cpp/hdr_recover.inc | 1113 | 13926318f4b2ff3699273d226eadbe726b6c038ec6a9b2998bfadbfe505089e1
+android/app/src/main/cpp/hdr_surface.inc | 5255 | 37c2c9d59a7cf9df77b73293351371042e37066ab4389d1a17e02a0b6184a7f3
+
+Compilação nativa e dependências
+
+O diretório começou sem objetos, saídas do aplicativo ou cache de compilação do projeto. Usei --no-build-cache e --rerun-tasks, com SDK e dependências disponíveis localmente. Comparei a lista de fontes do alvo com os comandos, dependências e registros do Ninja. As 630 unidades C previstas foram compiladas dentro da janela medida. Todos os objetos são atuais em relação aos arquivos que incluem.
+
+Cabeçalho | unidades dependentes
+streams.h | 88
+fontepref.h | 6
+Ambos | 6
+Pelo menos um | 88
+
+Os objetos de streams.c e fontepref.c usam ambos os cabeçalhos. Conferi com llvm-nm que streams.c fornece stream_grupo_sem_perda e stream_proximo_automatico a fontepref.c e recebe fontepref_preserva_4k em sentido inverso.
+
+Lista em ordem alfabética, um caminho relativo a src por linha | SHA-256
+Unidades do alvo | 16b54ae2469ce47c4f8a28a5a8e66b0718329388e0dae7e2d78dd5857cbff3c7
+Consumidores de streams.h | b5382ad05eb299a3f7f7674b90dfbe87910f91520b6e7fe76f43830e641275c9
+Consumidores de fontepref.h | e9f48b7f5c1c7e867b0f9995ece7629dc10c3714cbd6113f8faa07558e723900
+União dos consumidores com o hash de cada objeto | de089e1acc583c36c99edc74f0520e1ce7768312106ee198da0da8c677e152fe
+
+Fonte | SHA-256 do objeto nativo
+streams.c | 2017b2f8d24d178ebe1c51d3b1dbac6f5624b127fcac030e89543b77e57d7f80
+fontepref.c | 5e9dd3ce05bc80682fbcc6df46d74069aa216f1391946d3e4de3309e0499fd01
+app.c | 3db550d65191a47005a64c10d3402ec54eba711b1c9a5a8118b5153d4a7f0050
+detail.c | 5b82fb1917d4c7c50b462901a7531dbb6423eb93bc62bb7a270f4fbb99fa6eff
+
+Validação do seletor
+
+O commit de teste altera exclusivamente tests/fontepref_auto.c em relação à revisão de produção. O arquivo adiciona 14 controles de 4K. Executei bash tests/fontepref_auto.sh no Darwin sem alterações no comando. Os dados de perfil do ensaio foram criados em uma pasta temporária privada.
+
+O total de 72 verificações aprovadas inclui os controles do código de app.c, das preferências e da reprodução automática. Entre elas estão 12 de episódio e troca de geração, duas de exclusão e atualização da referência e as 14 de manutenção do 4K. Os controles novos incluem manter o 1080p disponível após excluir a opção 4K, evitar mudança de 5.1 para estéreo, de legendas ou para Dolby Vision e descartar a evidência de 4K ao trocar de perfil.
+
+Arquivos de teste | bytes | SHA-256
+tests/fontepref_auto.c | 15466 | f8923c0f5a9eed60d821e2f6a53e6be78cdc11074e39c74fe66a61fce376b153
+tests/fontepref_auto.sh | 2212 | dfb37bf7e4f6eb0882555c9b04527fb1d4c8514731050f0080b18aec4654b9c9
+Registro completo do teste | f0f424fcb4f5ce6a65eb61f22b5cdb66e0910a1e4e179db02fb3db74162f04a6
+Linhas de verificações aprovadas | 0164029a6eca57bc03619416a724d1b53d0fee015f1214ca6b5e141ebb17cd6d
+
+Ambiente e escopo
+
+O conjunto de entrada foi projetado a partir da revisão de teste. Os 3.976 arquivos, com 163.292.988 bytes, foram verificados pelos respectivos objetos Git antes e depois da compilação. Entraram 868 arquivos .h e 203 arquivos .inc de src, os arquivos Android necessários, as ferramentas de preparação e os dois arquivos de teste. A transferência excluiu o histórico, perfis, arquivos de ambiente, chaves, relatórios e dados de integração.
+Manifesto de entradas, com identificadores, tamanhos e caminhos | b2b0146819b4c1cc12d0660e823ca8689e435aee8f696cfa5ac8c71ad88dcde4
+
+Gradle 8.9 offline, Android Gradle Plugin 8.7.3, Kotlin 2.0.21, JDK 17, NDK 27.2.12479018 e CMake 3.22.1. Dois trabalhadores do Gradle com 1 GiB para sua JVM. Cargo offline, Media3 1.8.0, OkHttp 4.12.0, FFmpeg, mini-FFmpeg e motor P2P.
+
+O DEX conserva os marcadores de abertura de MKV e a ligação do campo de teclado com JNI. No AAR HLS, os quatro itens externos a classes.jar e os 95 itens preservados no JAR são idênticos aos originais. A adaptação substitui HlsChunkSource e cinco classes internas. O AAR recompilado tem SHA-256 diferente, mas o conteúdo HLS normalizado coincide com o da referência.
+
+Artefato | bytes | SHA-256
+media3-exoplayer-hls-1.8.0.aar | 201704 | 4f80569bcf0d2c559c6fc3751e05c7eae39c58a6dcaebcc8e1c3fd8391a9a092
+media3-ffmpeg-16kb.aar | 2925802 | 75404bcf0143c31c88c8904d2384652940af97a0178efd399d7682494615fbff
+libmkvcore.a | 4419466 | 4b0d702d6fb5e02dfd176323f08c98df5f1f600b78266251cca122fb567464dc
+Lista normalizada do HLS | 3322acb9f101f25fea2f8078b0c070eacfeccadf57fe7c4619b22b1ddaab3358
+
+Limites
+
+Esta rodada cobre o empacotamento para ARMv7 e o comportamento do seletor em teste de computador. Não inclui assinatura, instalação, publicação ou medições de tempo até a imagem em uma TV. As faixas foram simuladas. A qualidade de imagem e o áudio reproduzidos no aparelho não foram avaliados nesta rodada. A pasta privada de compilação foi reservada para o incremento 22b150cc8, com o SDK já montado e as dependências dos objetos registradas.

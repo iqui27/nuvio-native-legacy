@@ -233,6 +233,12 @@ static void retomadaAutomaticaSoDoCw(void) {
   assert(!player_shot_retomar_perguntado());
   puts("ok retomada automatica desligada: o card nao chega decidido");
   abrirPagina();
+  sensePedirNaPagina(0, PED_RETOMAR, 2, 2, 1);
+  rotearDetalhe();
+  conferirPlayer(2, 0);
+  assert(player_shot_retomar_perguntado());
+  puts("ok Retomar escolhido no Sense ja responde mesmo com o ajuste do card desligado");
+  abrirPagina();
 }
 
 static void tentarDeNovo(void) {

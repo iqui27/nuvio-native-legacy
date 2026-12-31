@@ -334,10 +334,8 @@ void fonteia_permutar(int *fila, int nf, const int *rank, int pinPrimeiro) {
   }
 }
 
-// A costura completa de aplicacao, na forma exata em que o caminho real do
-// automatico (stream_primeira_boa_sessao) a usa: a ordem so entra se estiver
-// PRONTA e validada para este conjunto; a traducao de candidata para indice
-// da lista usa o mapa gravado no disparo; a preferida pregada nunca cai.
+// Permutação para candidatas intercambiáveis. O Play consulta a ordem pronta
+// diretamente e verifica a equivalência de cada par antes de movê-lo.
 int fonteia_aplicar(const char *conjunto, const int *mapa, int mapaN,
                     int *fila, int nf, int pin, int total) {
   int rank[FONTEIA_MAX], rankLista[512], i;

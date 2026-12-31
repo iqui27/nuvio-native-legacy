@@ -1,0 +1,303 @@
+--- a/src/fontevolta.h
++++ b/src/fontevolta.h
+@@ -41,4 +41,13 @@
+ // do addon (stream_idade_ms). Substitui qualquer entrada anterior. Vazio/NULL
+ // em alvo, conta ou url nao guarda nada.
++// O experimento só entra na cópia de teste. Zero é a origem desconhecida.
++#ifndef NV_LAB_VOLTA
++#error "Esta cópia de laboratório exige NV_LAB_VOLTA"
++#endif
++enum { RV_SEM_ORIGEM, RV_AUTO_4K, RV_RECUO_HD };
++void rv_player_origem(const char *alvo, const char *url, int origem);
++void rv_guardar(const char *alvo, const char *conta, int perfil, const Stream *s,
++                Uint32 idadeLink, Uint32 agora, int origem);
++int rv_origem(const char *alvo, const char *conta, int perfil, const char *url);
+ void fontevolta_guardar(const char *alvo, const char *conta, int perfil,
+                         const Stream *s, Uint32 idadeLink, Uint32 agora);
+--- a/src/fontevolta.c
++++ b/src/fontevolta.c
+@@ -25,4 +25,5 @@
+   long long obtidoS;   // time(NULL) do mesmo instante (modo ligado)
+   Stream s;
++  int origem;
+   FontevoltaAudio a;   // o audio de outra fonte que tocava junto (a.tem)
+ } Entrada;
+@@ -125,4 +126,8 @@
+       k += (size_t)snprintf(buf + k, cap - k, "%d\t%d\t%d", e->a.faixa, e->a.offsetMs, e->a.velocidadePpm);
+     }
++    // O campo de áudio ausente precisa de zero. O leitor antigo ignora a cauda.
++    if (e->origem && !e->a.tem && k + 1 < cap)
++      k += (size_t)snprintf(buf + k, cap - k, "\t0\t%s",
++                            e->origem == RV_AUTO_4K ? "lab:auto4" : "lab:recuo");
+ #undef CAMPO
+     if (k + 1 < cap) { buf[k++] = '\n'; buf[k] = 0; }
+@@ -208,4 +213,8 @@
+       e->a.velocidadePpm = atoi(campo(&p));
+     }
++    if (p && !e->a.tem) {
++      if (!strcmp(p, "lab:auto4") && e->s.altura == 2160) e->origem = RV_AUTO_4K;
++      if (!strcmp(p, "lab:recuo") && e->s.altura == 1080) e->origem = RV_RECUO_HD;
++    }
+     if (!e->alvo[0] || !e->conta[0] || !e->s.url[0] || e->obtidoS <= 0) continue;
+     nEnt++;
+@@ -256,4 +265,20 @@
+ void fontevolta_guardar(const char *alvo, const char *conta, int perfil,
+                         const Stream *s, Uint32 idadeLink, Uint32 agora) {
++  rv_guardar(alvo, conta, perfil, s, idadeLink, agora, RV_SEM_ORIGEM);
++}
++
++// Depois de fontevolta_pegar. Exigir o mesmo link e nenhuma faixa externa.
++int rv_origem(const char *alvo, const char *conta, int perfil, const char *url) {
++  int origem = 0;
++  if (!alvo || !conta || !url) return 0;
++  pthread_mutex_lock(&trava);
++  int i = acharSemTrava(alvo, conta, perfil);
++  if (i >= 0 && !ent[i].a.tem && !strcmp(ent[i].s.url, url)) origem = ent[i].origem;
++  pthread_mutex_unlock(&trava);
++  return origem;
++}
++
++void rv_guardar(const char *alvo, const char *conta, int perfil, const Stream *s,
++                Uint32 idadeLink, Uint32 agora, int origem) {
+   int i;
+   if (!alvo || !*alvo || !conta || !*conta || !s || !s->url[0] ||
+@@ -275,4 +300,5 @@
+   ent[i].perfil = perfil;
+   ent[i].s = *s;
++  ent[i].origem = origem;
+   ent[i].s.nzbUrl[0] = 0;
+   memset(&ent[i].a, 0, sizeof ent[i].a);
+--- a/src/player.c
++++ b/src/player.c
+@@ -3812,5 +3812,22 @@
+ }
+
++// O próximo pedido ou troca invalida a autoria, mesmo com a mesma URL.
++static struct {
++  uint64_t sessao;
++  int perfil, origem;
++  char alvo[64], url[NV_MEDIA_URL_MAX];
++} rvPlayer;
++void rv_player_origem(const char *alvo, const char *url, int origem) {
++  rvPlayer.origem = RV_SEM_ORIGEM;
++  if (!origem || !alvo || !url || strlen(alvo) >= sizeof rvPlayer.alvo ||
++      strlen(url) >= sizeof rvPlayer.url) return;
++  rvPlayer.sessao = nv_perfil_sessao_ler();
++  rvPlayer.perfil = perfis_ativo();
++  strcpy(rvPlayer.alvo, alvo);
++  strcpy(rvPlayer.url, url);
++  rvPlayer.origem = origem;
++}
+ void player_abrir(int indiceCatalogo, const char *url) {
++  rv_player_origem(NULL, NULL, 0);
+   Uint32 entradaPlay = SDL_GetTicks();
+   PedidoPlay pedido = pedidoPlay;
+@@ -4628,4 +4645,5 @@
+
+ void player_definir_fonte(const char *url) {
++  rv_player_origem(NULL, NULL, 0);
+   if ((!aberto && !mini) || !url || !*url) return;
+   farolTentativaIniciar();
+@@ -5254,5 +5272,8 @@
+   }
+ #endif
+-  fontevolta_guardar(alvo, sessao_usuario(), perfis_ativo(), s, idade, SDL_GetTicks());
++  int origem = rvPlayer.origem && nv_perfil_sessao_atual(rvPlayer.sessao) &&
++               rvPlayer.perfil == perfis_ativo() && !strcmp(rvPlayer.alvo, alvo) &&
++               !strcmp(rvPlayer.url, url) ? rvPlayer.origem : RV_SEM_ORIGEM;
++  rv_guardar(alvo, sessao_usuario(), perfis_ativo(), s, idade, SDL_GetTicks(), origem);
+   lembrarAudio(alvo, url);
+ }
+--- a/src/app.c
++++ b/src/app.c
+@@ -1318,5 +1318,7 @@
+   fontePendenteId[0] = 0;
+ }
++static void rv_limpar(void);
+ static void limparFonteVOD(void) {
++  rv_limpar();
+   fontefalha_sessao_liberar(fonteFalha); fonteFalha = NULL;
+   fonteFalhaEsperando = fonteFalhaN = 0;
+@@ -2587,4 +2589,89 @@
+ }
+
++// Bengala de laboratório. Restrito a filmes, URLs diretas e política padrão.
++// Tudo é usado apenas no fio da interface. Gerar um pedido ou uma lista
++// diferente invalida o vínculo com a abertura que sofreu o erro.
++static struct {
++  int estado, perfil, indice;
++  uint64_t sessao;
++  unsigned pedido, lista;
++  char alvo[64], reserva[NV_MEDIA_URL_MAX];
++  Stream original;
++} rv;
++enum { RV_VIGIAR = 1, RV_ESPERAR, RV_PROMOVIDA };
++
++static void rv_limpar(void) { rv.estado = 0; }
++static int rv_politica(const char *alvo) {
++  const CatItem *c = cat_item(player_indice());
++  return c && !strcmp(c->tipo, "movie") && alvo && *alvo && !strcmp(c->imdb, alvo) &&
++         ajustes_link_reusar() && ajustes_fonte_grupo() && ajustes_fonte_grupo_sessoes() &&
++         !ajustes_fonte_manual() && !ajustes_fonte_primeira() && !ajustes_fonte_ordem_uso() &&
++         ajustes_fonte_prioridade() <= 1 && !fontefalha_ativa() && !fontepref_do_titulo(alvo) &&
++         !juntos_no_player() && !player_id_canal()[0] && !audioext_tocando() &&
++         !audioext_carregando() && !audioext_tem_marca();
++}
++static int rv_direta(const Stream *s) {
++  return s && s->url[0] && !s->urlP2P && !s->infoHash[0] && !s->usenet &&
++         !s->filtro.naoVod && !s->foraCache && !s->naoVideo && !s->notWebReady &&
++         !xtream_url_limitada(s->url) && !s->cabecalhos[0] && s->mp4;
++}
++static void rv_vincular(int estado, const char *alvo, const Stream *s) {
++  rv.estado = estado; rv.perfil = perfis_ativo(); rv.sessao = nv_perfil_sessao_ler();
++  rv.pedido = atomic_load_explicit(&stalkerGeracao, memory_order_acquire);
++  rv.lista = stream_lista_geracao();
++  snprintf(rv.alvo, sizeof rv.alvo, "%s", alvo);
++  rv.original = *s;
++}
++static int rv_mesma(const char *alvo, unsigned avancos) {
++  return rv.estado && nv_perfil_sessao_atual(rv.sessao) && rv.perfil == perfis_ativo() &&
++         !strcmp(alvo, rv.alvo) && stream_lista_do_alvo(alvo) && rv.lista == stream_lista_geracao() &&
++         rv.pedido + avancos == atomic_load_explicit(&stalkerGeracao, memory_order_acquire) &&
++         rv_politica(alvo);
++}
++
++// Aceitar só o nome completo idêntico salvo pelo token de resolução.
++// Também exigir a edição declarada, áudio, faixa dinâmica e canais.
++static int rv_equivalentes(const Stream *a, const Stream *b) {
++  if (!rv_direta(a) || !rv_direta(b) || a->altura != 1080 || b->altura != 2160 ||
++      !a->provedor[0] || strcmp(a->provedor, b->provedor) ||
++      strcmp(a->addonChave, b->addonChave) || !strcmp(a->url, b->url) ||
++      !a->audioIdiomas[0] || strcmp(a->audioIdiomas, b->audioIdiomas) ||
++      a->dolbyVision != b->dolbyVision || a->dolbyAtmos != b->dolbyAtmos ||
++      !a->filtroLido || !b->filtroLido) return 0;
++  const char *ca = stream_edicao(a), *cb = stream_edicao(b);
++  if (!ca || !cb || strcmp(ca, cb) || !strcmp(ca, "IMAX") || !strcmp(ca, "Remastered")) return 0;
++  const char *x = strstr(a->arquivo, ".1080p."), *y = strstr(b->arquivo, ".2160p.");
++  if (!x || !y || x == a->arquivo || !x[7] || x-a->arquivo != y-b->arquivo ||
++      strncmp(a->arquivo, b->arquivo, x-a->arquivo) || strcmp(x+7, y+7)) return 0;
++  int campos[] = {FONTEFILTRO_VISUAL, FONTEFILTRO_AUDIO, FONTEFILTRO_CANAIS, FONTEFILTRO_ENCODE};
++  for (unsigned i = 0; i < sizeof campos / sizeof campos[0]; ++i) {
++    int c = campos[i];
++    uint64_t v = a->filtro.valores[c];
++    if (!v || v != b->filtro.valores[c] || (v & fontefiltro_bit(c, fontefiltro_opcoes_n(c)-1))) return 0;
++  }
++  uint64_t cor = a->filtro.valores[FONTEFILTRO_VISUAL];
++  return (cor & (fontefiltro_valores(FONTEFILTRO_VISUAL, "SDR") |
++                 fontefiltro_valores(FONTEFILTRO_VISUAL, "HDR") |
++                 fontefiltro_valores(FONTEFILTRO_VISUAL, "DV"))) != 0;
++}
++
++// Não usar apenas fonteVODAutomatica. Uma escolha manual com política de
++// falha pode também ativar esse campo. Aqui exigimos o job original entregue.
++static void rv_confirmar(const Stream *s, int i) {
++  if (rv.estado == RV_PROMOVIDA || !rv_direta(s) ||
++      (s->altura != 2160 && !(rv.estado == RV_ESPERAR && s->altura == 1080)) ||
++      fioFonteVivo || fonteJob.tipo != FJOB_ADDON || fonteJob.resultado != i ||
++      fonteJob.geracao != fontePedidoGeracao || fonteJob.listaGeracao != stream_lista_geracao() ||
++      !nv_perfil_sessao_atual(fonteJob.sessaoPerfil) || stream_atual() != i ||
++      stream_preferida() >= 0 || s->conferencia != FA_OK) return;
++  char alvo[64]; alvoPlayer(alvo, sizeof alvo);
++  if (!rv_politica(alvo) || !stream_lista_do_alvo(alvo)) return;
++  if (s->altura == 2160) rv_player_origem(alvo, s->url, RV_AUTO_4K);
++  else if (rv_mesma(alvo, 1) && rv_equivalentes(s, &rv.original))
++    rv_player_origem(alvo, s->url, RV_RECUO_HD);
++  rv_limpar();
++}
++static int rv_promover(const char *alvo, const Stream *salva);
++
+ static int tocarFonteGuardada(int deCw) {
+   Stream s;
+@@ -2612,4 +2699,8 @@
+   }
+   if (servidores_tem(alvo, "movie") || servidores_tem(alvo, "series")) return 0;
++  int origem = rv_origem(alvo, sessao_usuario(), perfis_ativo(), s.url);
++  if (deCw && origem == RV_RECUO_HD && rv_promover(alvo, &s)) return 1;
++  if (origem == RV_AUTO_4K && rv_politica(alvo) && rv_direta(&s) && stream_lista_do_alvo(alvo))
++    rv_vincular(RV_VIGIAR, alvo, &s);
+   marco("abrir: fonte guardada, sem busca");
+   // Tocava com o audio de outra fonte: volta com ele e com a mesma sincronia.
+@@ -2694,4 +2785,5 @@
+   marco("abrir: fonte guardada falhou, busca normal");
+   voltaAtiva = 0;
++  int recuoLab = 0;
+   // Sonda isolada so recua; a marca exige erro, clipe curto ou prazo do player.
+   if (g.falhou || (g.pronto && g.duracao > 1.0 && g.duracao < 120.0) ||
+@@ -2700,6 +2792,11 @@
+     alvoPlayer(alvo, sizeof alvo);
+     if (!fonteProvouTocar() &&
+-        fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), SDL_GetTicks(), &s))
++        fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), SDL_GetTicks(), &s)) {
++      recuoLab = rv.estado == RV_VIGIAR && g.falhou && !g.pronto && !g.quadro &&
++                 rv_mesma(alvo, 0) && !strcmp(s.url, rv.original.url) &&
++                 !strcmp(s.url, video_url_atual()) && !strcmp(voltaFonte.url, s.url) &&
++                 rv_origem(alvo, sessao_usuario(), perfis_ativo(), s.url) == RV_AUTO_4K;
+       fontesmortas_marcar(&s);
++    }
+   }
+   { char alvo[64]; alvoPlayer(alvo, sizeof alvo);
+@@ -2708,4 +2805,6 @@
+   esperarRecuperacaoVOD();
+   limparFonteVOD();
++  // rv_limpar desarma a ligação, sem apagar os dados da origem.
++  if (recuoLab) rv.estado = RV_ESPERAR;
+   renovarListaDoPlayer();
+   aguardandoFonte = 1;
+@@ -3879,4 +3978,45 @@
+   return 1;
+ }
++static int rv_promover(const char *alvo, const Stream *salva) {
++  if (!preparo.tem || preparo.idx < 0 || preparo.falha || preparo.falhou ||
++      preparoRodando || fioFonteVivo || preparoEspera || !stream_lista_do_alvo(alvo) ||
++      !rv_politica(alvo) || stream_preferida() >= 0 || !preparoVale(alvo, -1)) return 0;
++  const Stream *s = stream_item(preparo.idx);
++  if (!rv_equivalentes(salva, s) || s->conferencia != FA_OK ||
++      !stream_automatico_disponivel(preparo.idx) || stream_automatico() != preparo.idx) return 0;
++  int idx;
++  if (!preparoUsar(alvo, -1, &idx)) return 0;
++  fontePedidoGeracao = novaGeracaoFonte(); limparFontePendente();
++  rv_vincular(RV_PROMOVIDA, alvo, s);
++  rv.indice = idx;
++  snprintf(rv.reserva, sizeof rv.reserva, "%s", salva->url);
++  fonteEscolhida = idx; aguardandoFonte = 2;
++  return 1;
++}
++
++// A sonda não prova que a TV abriu o arquivo. Uma única volta ao link
++// guardado quando o novo vídeo falhar antes de começar.
++static int rv_repor(int i) {
++  if (rv.estado != RV_PROMOVIDA || i != rv.indice || video_pronto() ||
++      video_fonte_tocou() || fonteProvouTocar() || video_reconectando() ||
++      !stream_item(i) || strcmp(rv.original.url, stream_item(i)->url) ||
++      strcmp(rv.original.url, video_url_atual())) return 0;
++#ifdef NV_ANDROID
++  if (video_quadro_visto()) return 0;
++#endif
++  char alvo[64]; static Stream salva;
++  alvoPlayer(alvo, sizeof alvo);
++  if (!rv_mesma(alvo, 0) ||
++      !fontevolta_pegar(alvo, sessao_usuario(), perfis_ativo(), SDL_GetTicks(), &salva) ||
++      strcmp(rv.reserva, salva.url) || !stream_filtro_permite(&salva) || fontesmortas_idade(&salva) >= 0 ||
++      rv_origem(alvo, sessao_usuario(), perfis_ativo(), salva.url) != RV_RECUO_HD ||
++      !rv_equivalentes(&salva, &rv.original)) return 0;
++  marcarFonteMorta(i);
++  if (fonteFalhaPos > 0.0) player_definir_retomada_fonte(fonteFalhaPos);
++  esperarRecuperacaoVOD();
++  limparFonteVOD();
++  if (!tocarFonteGuardada(0)) { renovarListaDoPlayer(); aguardandoFonte = 1; }
++  return 1;
++}
+ // O recuperador escolhe primeiro o serviço, depois o add-on e só então a
+ // fonte. A fila comum (autoParcialPronto) não prova que esta rota venceria.
+@@ -5910,4 +6050,5 @@
+   if (!motivo) return;
+   atual = stream_atual();
++  if (motivo == 1 && !aposRecuperacao && rv_repor(atual)) return;
+   if (aposRecuperacao && recuperacaoVencida()) {
+     encerrarPedidoVencido();
+@@ -13377,4 +13518,5 @@
+         if (!player_id_canal()[0]) {
+           fonteVODAutomatica = eraNextManual ? 0 : 1;
++          if (!eraNextManual) rv_confirmar(s, fonteEscolhida);
+           // Aberta antes do veredito: a contagem e o relogio dos 15 s sem sinal
+           // ja correm desde a abertura (abrirAntecipada), e nao recomecam.

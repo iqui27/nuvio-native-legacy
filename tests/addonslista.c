@@ -282,10 +282,11 @@ const char *idioma_mes_data(int mes, const char *nomePt) { (void)mes; return nom
 const char *rede_url_publica(const char *url, char *dst, unsigned tam) {
   snprintf(dst, tam, "%s", url ? url : ""); return dst; }
 void marco(const char *s) { (void)s; }
-int  fontecache_pegar(const char *id, const char *tipo, Stream **l, int *n) {
-  (void)id; (void)tipo; *l = NULL; *n = 0; return FC_NADA; }
-void fontecache_guardar_sessao(const char *id, const char *tipo, const Stream *l, int n, uint64_t sessao) {
-  (void)id; (void)tipo; (void)l; (void)n; (void)sessao; }
+int fontecache_canal_pegar(const char *id, const char *tipo, const char *base, Stream **l, int *n, Uint32 *idade) {
+  (void)id; (void)tipo; (void)base; *idade = 0; *l = NULL; *n = 0; return FC_NADA; }
+void fontecache_canal_guardar(const char *id, const char *tipo, const char *base, const Stream *l, int n, uint64_t sessao, unsigned geracao) {
+  (void)id; (void)tipo; (void)base; (void)l; (void)n; (void)sessao; (void)geracao; }
+void fontecache_sair_guia(void) {}
 void fontecache_ceder(void) {}
 void fontecache_avancar(void) {}
 unsigned fontecache_vod_geracao(void) { return 0; }

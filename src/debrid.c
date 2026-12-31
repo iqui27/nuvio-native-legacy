@@ -54,7 +54,9 @@ static char chaveConta[SN][200];
 static char chaveLocal[SN][200];
 static int  alvoT, alvoE;
 static pthread_mutex_t chaveTrava = PTHREAD_MUTEX_INITIALIZER;
-static uint64_t sessaoAtual;
+// sessaoAtual identifica a conta e o perfil; sessaoTeto e a ultima sessao dela
+// (renovar o token avanca so o teto e conserva chaves e contextos em uso).
+static uint64_t sessaoAtual, sessaoTeto;
 static atomic_uint tbGeracao, contaGeracao[DEBRID_N];
 unsigned debrid_tb_geracao(void) { return atomic_load(&tbGeracao); }
 unsigned debrid_conta_geracao(int q) { return q >= 0 && q < DEBRID_N ? atomic_load(&contaGeracao[q]) : 0; }
@@ -328,7 +330,7 @@ int debrid_aplicar_chaves_conta(const DebridConta *c, uint64_t sessao) {
   int q;
   if (!c) return 0;
   pthread_mutex_lock(&chaveTrava);
-  if (sessao != sessaoAtual) { pthread_mutex_unlock(&chaveTrava); return 0; }
+  if (sessao < sessaoAtual || sessao > sessaoTeto) { pthread_mutex_unlock(&chaveTrava); return 0; }
   for (q = 0; q < SN; q++) {
     snprintf(chaveConta[q], sizeof chaveConta[q], "%.*s", (int)sizeof c->chave[q] - 1, c->chave[q]);
     efetiva(q, 0);
@@ -348,10 +350,16 @@ void debrid_aplicar_chaves_locais(const DebridConta *c) {
 }
 void debrid_abrir_sessao(uint64_t sessao) {
   pthread_mutex_lock(&chaveTrava);
-  sessaoAtual = sessao;
+  sessaoAtual = sessaoTeto = sessao;
   memset(chaveConta, 0, sizeof chaveConta); alvoT = alvoE = 0;
   atomic_store(&foraCache, 0);
   for (int q = 0; q < SN; q++) efetiva(q, 1);
+  pthread_mutex_unlock(&chaveTrava);
+}
+
+void debrid_renovar_sessao(uint64_t sessao) {
+  pthread_mutex_lock(&chaveTrava);
+  if (sessao > sessaoTeto) sessaoTeto = sessao;
   pthread_mutex_unlock(&chaveTrava);
 }
 
@@ -2268,6 +2276,12 @@ static int loteTB(const char (*hashes)[48], int a, int b, signed char *res) {
   int st = 0, alias = 0, u;
   u = snprintf(url, sizeof url, TB "/torrents/checkcached?format=list&hash=");
   for (int k = a; k < b; k++) {
+    // O TorBox pode responder com outro hash. Preservar a composição de
+    // cada bloco evita que um hash canônico do bloco seguinte transforme
+    // uma resposta ambígua em uma negativa. Repetidos aqui só vão uma vez.
+    int j = a;
+    while (j < k && strcasecmp(hashes[j], hashes[k])) j++;
+    if (j < k) continue;
     hashMin(h, sizeof h, hashes[k]);
     u += snprintf(url + u, sizeof url - (size_t)u, "%s%s", k > a ? "," : "", h);
   }
@@ -2277,12 +2291,14 @@ static int loteTB(const char (*hashes)[48], int a, int b, signed char *res) {
   if (!ok2xx(r, st) || (js_bruto(r, NULL, "success", ok_, sizeof ok_) && strncmp(ok_, "true", 4))) {
     falha(STB, "checkcached (list)", st, r); free(r); return 0;
   }
+  // Uma resposta inválida não é a lista vazia de um cache miss real.
+  if (!js_array_presente(r, NULL, "data")) { free(r); return 0; }
   for (int k = a; k < b; k++) res[k] = 0;
-  for (el = js_array(r, NULL, "data"); el && *el == '{'; ) {
+  for (el = js_array(r, NULL, "data"); el; ) {
     const char *fe = js_fim(el);
     char hh[80] = "";
     int achou = 0;
-    if (!fe) break;
+    if (!fe || *el != '{') { alias = 1; break; }
     js_texto_raiz_em(el, fe, "hash", hh, sizeof hh);
     minusc(hh);
     for (int k = a; k < b; k++) {
@@ -2294,6 +2310,19 @@ static int loteTB(const char (*hashes)[48], int a, int b, signed char *res) {
   }
   if (alias) for (int k = a; k < b; k++) if (res[k] == 0) res[k] = -1;
   free(r);
+  return 1;
+}
+// Em listas de vários add-ons, um bloco inteiro às vezes repete o anterior.
+// Só reaproveitar confirmações da mesma consulta. Uma negativa ou um alias
+// em outro conjunto não permite concluir nada sobre este bloco.
+static int loteTBConfirmado(const char (*hashes)[48], int a, int b, signed char *res) {
+  if (a < LOTE) return 0;
+  for (int k = a; k < b; k++) {
+    int i = a - LOTE;
+    while (i < a && (res[i] != 1 || strcasecmp(hashes[i], hashes[k]))) i++;
+    if (i == a) return 0;
+  }
+  for (int k = a; k < b; k++) res[k] = 1;
   return 1;
 }
 static int lotePM(const char (*hashes)[48], int a, int b, signed char *res) {
@@ -2330,7 +2359,9 @@ int debrid_cache_lote(int servico, const char (*hashes)[48], int n, signed char 
     int b = a + LOTE < n ? a + LOTE : n;
     if (a > 0 && msAgora() - ini > tetoMs) break;
     if (!contextoVale()) break;
-    if (!(servico == STB ? loteTB(hashes, a, b, res) : lotePM(hashes, a, b, res))) break;
+    if (servico == STB) {
+      if (!loteTBConfirmado(hashes, a, b, res) && !loteTB(hashes, a, b, res)) break;
+    } else if (!lotePM(hashes, a, b, res)) break;
     feitos += b - a;
   }
   if (!contextoVale()) {

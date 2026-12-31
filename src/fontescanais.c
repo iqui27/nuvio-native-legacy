@@ -12,14 +12,14 @@ void fontescanais_iniciar(const char *titulo) {
 }
 void fontescanais_publicar(const FonteCanal *lista,int n,int buscando) {
   if (!estado.ativo) return;
-  if (!nv_perfil_sessao_atual(estado.perfil)) { fontescanais_limpar();return; }
+  if (!nv_perfil_fonte_atual(estado.perfil)) { fontescanais_limpar();return; }
   if (n<0 || !lista) n=0;
   if (n>FONTESCANAIS_MAX) n=FONTESCANAIS_MAX;
   if (n) memmove(estado.canais,lista,(size_t)n*sizeof *lista);
   estado.n=n;estado.buscando=buscando!=0;
 }
 int fontescanais_escolher(int i,time_t agora) {
-  if (!estado.ativo || !nv_perfil_sessao_atual(estado.perfil) || i<0 || i>=estado.n) return 0;
+  if (!estado.ativo || !nv_perfil_fonte_atual(estado.perfil) || i<0 || i>=estado.n) return 0;
   /* A future EPG match still points to a live channel, not a recording. */
   (void)agora;
   snprintf(estado.escolha,sizeof estado.escolha,"%s",estado.canais[i].id);
@@ -27,7 +27,7 @@ int fontescanais_escolher(int i,time_t agora) {
 }
 int fontescanais_consumir(char *id,size_t n) {
   if (!id || !n || !estado.escolha[0]) return 0;
-  if (!nv_perfil_sessao_atual(estado.perfil)) { fontescanais_limpar();return 0; }
+  if (!nv_perfil_fonte_atual(estado.perfil)) { fontescanais_limpar();return 0; }
   snprintf(id,n,"%s",estado.escolha);estado.escolha[0]=0;return 1;
 }
 void fontescanais_atualizar(void) { estado.atualizar=1; }

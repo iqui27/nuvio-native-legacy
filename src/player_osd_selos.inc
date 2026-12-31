@@ -20,7 +20,9 @@ static void osdnMarcas(float x, float y, float largura, int estat, float a) {
     else { p[n++] = (Selo){ imagem[i], NULL, 0 }; temHdr = 1; }
   }
   // Igual a Informações. Em aparelhos que não medem HDR, "desconhecido" não é SDR.
-  if (!temHdr && video_pronto() && hdr && (!strcasecmp(hdr, "none") || !strcasecmp(hdr, "SDR")))
+  // Na LG, "none" antes do videoInfo ainda é "não se sabe".
+  if (!temHdr && video_pronto() && video_decoder_anunciou() && hdr &&
+      (!strcasecmp(hdr, "none") || !strcasecmp(hdr, "SDR")))
     p[n++] = (Selo){ FMT_SDR, NULL, 0 };
   if (som >= 0) p[n++] = (Selo){ som, NULL, 0 };
   else {

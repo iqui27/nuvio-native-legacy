@@ -31,6 +31,12 @@ static Entrada umaSo;  // desligado: a unica entrada, sem alocar a tabela
 static Entrada *ent = &umaSo;   // ligado: FONTEVOLTA_MAX, alocado na primeira vez
 static int nEnt;
 static int persistir;
+static unsigned confGeracao;
+static int confEstado;
+static void invalidarConferenciaSemTrava(void) {
+  confGeracao++;
+  confEstado = FV_NADA;
+}
 static unsigned validadeS = 24u * 3600u;
 static int carregado;
 static char *(*arqLer)(const char *);
@@ -144,8 +150,9 @@ static void carregarSemTrava(void) {
     p = linha;
     e->obtidoS = atoll(campo(&p));
     e->perfil = atoi(campo(&p));
-    desesc(e->alvo, sizeof e->alvo, campo(&p));
-    desesc(e->conta, sizeof e->conta, campo(&p));
+    // Um prefixo valido pode pertencer a outro episodio ou a outra conta.
+    if (!desesc(e->alvo, sizeof e->alvo, campo(&p)) ||
+        !desesc(e->conta, sizeof e->conta, campo(&p))) continue;
     { const char *salva = campo(&p);
       char *url = malloc(strlen(salva) + 1);
       if (!url) continue;
@@ -154,7 +161,7 @@ static void carregarSemTrava(void) {
       free(url);
       if (!ok) continue;
     }
-    desesc(e->s.cabecalhos, sizeof e->s.cabecalhos, campo(&p));
+    if (!desesc(e->s.cabecalhos, sizeof e->s.cabecalhos, campo(&p))) continue;
     desesc(e->s.rotulo, sizeof e->s.rotulo, campo(&p));
     desesc(e->s.provedor, sizeof e->s.provedor, campo(&p));
     desesc(e->s.addonChave, sizeof e->s.addonChave, campo(&p));
@@ -249,7 +256,8 @@ static void removerSemTrava(int i) {
 void fontevolta_guardar(const char *alvo, const char *conta, int perfil,
                         const Stream *s, Uint32 idadeLink, Uint32 agora) {
   int i;
-  if (!alvo || !*alvo || !conta || !*conta || !s || !s->url[0]) return;
+  if (!alvo || !*alvo || !conta || !*conta || !s || !s->url[0] ||
+      strlen(alvo) >= sizeof umaSo.alvo || strlen(conta) >= sizeof umaSo.conta) return;
   pthread_mutex_lock(&trava);
   if (!garantir()) { pthread_mutex_unlock(&trava); return; }
   carregarSemTrava();
@@ -399,6 +407,9 @@ int fontevolta_tem_url(const char *url) {
 void fontevolta_esquecer(const char *porque) {
   int tinha;
   pthread_mutex_lock(&trava);
+  // O disco pode conservar os links por perfil. A sonda em voo pertence
+  // somente a abertura anterior, mesmo ao entrar de novo no mesmo perfil.
+  invalidarConferenciaSemTrava();
   // Ligado, as entradas sao por perfil e por conta: trocar de perfil nao tem o
   // que apagar. Desligado, o de sempre.
   if (persistir) { pthread_mutex_unlock(&trava); return; }
@@ -427,6 +438,7 @@ void fontevolta_esquecer_alvo(const char *alvo, const char *conta, int perfil, c
 
 void fontevolta_esquecer_tudo(void) {
   pthread_mutex_lock(&trava);
+  invalidarConferenciaSemTrava();
   nEnt = 0;
   carregado = persistir;   // ja sabemos o que ha no disco: nada
   if (arqApagar) arqApagar(ARQUIVO);
@@ -437,8 +449,6 @@ void fontevolta_esquecer_tudo(void) {
 
 static int (*sonda)(const char *, const char *) = NULL;
 static int (*sondaPrazo)(const char *, const char *, int) = NULL;
-static unsigned confGeracao;
-static int confEstado;
 
 void fontevolta_definir_sonda(int (*s)(const char *, const char *)) { sonda = s; }
 void fontevolta_definir_sonda_prazo(int (*s)(const char *, const char *, int)) { sondaPrazo = s; }
@@ -460,23 +470,28 @@ static void *conferir(void *u) {
 
 void fontevolta_conferir_prazo(const char *url, const char *cabecalhos, int prazoS) {
   pthread_t t;
-  Pedido *p = calloc(1, sizeof *p);
+  Pedido *p = NULL;
+  if (url && *url && strlen(url) < sizeof p->url &&
+      (!cabecalhos || strlen(cabecalhos) < sizeof p->cab))
+    p = calloc(1, sizeof *p);
   pthread_mutex_lock(&trava);
-  confGeracao++;
-  confEstado = FV_CONFERINDO;
+  invalidarConferenciaSemTrava();
   if (p) {
+    confEstado = FV_CONFERINDO;
     p->geracao = confGeracao;
     p->prazoS = prazoS > 0 ? prazoS : 5;
   }
   pthread_mutex_unlock(&trava);
   // Sem memoria ou sem fio: nao ha conferencia, e o player decide sozinho.
-  if (!p) { pthread_mutex_lock(&trava); confEstado = FV_NADA; pthread_mutex_unlock(&trava); return; }
+  if (!p) return;
   snprintf(p->url, sizeof p->url, "%s", url ? url : "");
   snprintf(p->cab, sizeof p->cab, "%s", cabecalhos ? cabecalhos : "");
   if (pthread_create(&t, NULL, conferir, p) == 0) pthread_detach(t);
   else {
+    pthread_mutex_lock(&trava);
+    if (p->geracao == confGeracao) confEstado = FV_NADA;
+    pthread_mutex_unlock(&trava);
     free(p);
-    pthread_mutex_lock(&trava); confEstado = FV_NADA; pthread_mutex_unlock(&trava);
   }
 }
 
@@ -507,7 +522,10 @@ int fontevolta_decidir(const FontevoltaSinais *g, const char **motivo) {
   else if (g->pronto && g->duracao > 1.0 && g->duracao < 120.0) m = "clipe curto";
   else if (!g->pronto && g->conferencia == FV_FALHOU) m = "conferencia falhou";
   else if (g->carregando && !g->quadro && g->desdeMs > FONTEVOLTA_PRAZO_MS) m = "prazo";
-  else if (g->pronto && !g->carregando && g->conferencia != FV_CONFERINDO) return FV_ABRIU;
+  // Com imagem confirmada e duracao conhecida, a sonda paralela nao precisa
+  // segurar o vigia ate o prazo. Manter a guarda contra o clipe de aviso.
+  else if (g->pronto && !g->carregando &&
+           (g->conferencia != FV_CONFERINDO || (g->quadro && g->duracao >= 120.0))) return FV_ABRIU;
   if (!m) return FV_ESPERAR;
   if (motivo) *motivo = m;
   return FV_RECUAR;

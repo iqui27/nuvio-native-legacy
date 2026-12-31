@@ -6,7 +6,7 @@
 
 static int audios, legendas, prontoTeste, tocouTeste, dvTeste;
 static int proximaBoa = 1, falhas, previsoes;
-static unsigned revisao = 1;
+static unsigned revisao = 1, geracao = 1;
 static Stream fonteTeste;
 static double bufferTeste;
 #define CHECK(c) do { if (!(c)) { printf("FALHOU %d: %s\n", __LINE__, #c); falhas++; } } while (0)
@@ -20,11 +20,12 @@ int video_n_audio(void) { return audios; }
 int video_n_legenda(void) { return legendas; }
 int stream_atual(void) { return 0; }
 int stream_n(void) { return 2; }
+unsigned stream_lista_geracao(void) { return geracao; }
 unsigned stream_lista_revisao(void) { return revisao; }
 int addons_busca_parcial(void) { return 0; }
 int stream_proxima_sem_perda(int i) { CHECK(i == 0); previsoes++; return proximaBoa; }
-int stream_falha_proxima_sem_perda(const FonteFalhaSessao *s, unsigned g, int i) {
-  (void)s; (void)g; (void)i; CHECK(0); return 0;
+int stream_falha_proxima_sem_perda(const FonteFalhaSessao *s, unsigned g) {
+  (void)s; (void)g; return 0;
 }
 int ajustes_fonte_repor(void) { return 1; }
 const Stream *stream_item(int i) { return i == 0 ? &fonteTeste : NULL; }
@@ -40,20 +41,29 @@ int main(void) {
   CHECK(!aberturaVencida(15000));
   CHECK(!previsoes);
   CHECK(aberturaVencida(15004)); // fonte realmente muda: continua no curto
+  // Mesmo índice e quantidade em outro título não reutilizam a decisão.
+  proximaBoa = 0; geracao++;
+  CHECK(!aberturaVencida(15004));
+  proximaBoa = 1; geracao++;
+  CHECK(aberturaVencida(15004)); // geracao mudou sem mudar a revisao
+  fonteFalha = (FonteFalhaSessao *)&geracao;
+  CHECK(!aberturaVencida(15004)); // a rota da política não confirmou a qualidade
+  fonteFalha = NULL; geracao++;
+  int extras = previsoes - 1;
   proximaBoa = 0;
   revisao++; // mesmo indice e numero de linhas, mas a lista mudou
   CHECK(!aberturaVencida(15005));
   CHECK(!aberturaVencida(29999));
   CHECK(!aberturaVencida(30000));
-  CHECK(previsoes == 2); // uma negativa por abertura e revisao
+  CHECK(previsoes - extras == 2); // uma negativa por abertura e revisao
   proximaBoa = 1;
   revisao++;
   CHECK(aberturaVencida(15001));
-  CHECK(previsoes == 3);
+  CHECK(previsoes - extras == 3);
   fonteFalhaManual = 0;
   CHECK(!aberturaVencida(15001));
   CHECK(aberturaVencida(30001));
-  CHECK(previsoes == 3);
+  CHECK(previsoes - extras == 3);
   fonteFalhaManual = -1;
   for (int bit = 1; bit <= 2; bit++) {
     fonteTeste.badges = bit;
@@ -65,7 +75,7 @@ int main(void) {
   fonteTeste.badges = 0;
   fonteTeste.usenet = 1;
   CHECK(!aberturaVencida(25000));
-  CHECK(previsoes == 3);
+  CHECK(previsoes - extras == 3);
   CHECK(aberturaVencida(25001));
   fonteTeste.usenet = 0;
 
