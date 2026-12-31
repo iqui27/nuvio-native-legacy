@@ -16,6 +16,9 @@ static double POS = 409.641;
 static int comVideo = 1, pausaPessoa = 0;
 static unsigned SDL_GetTicks(void) { return T; }
 static PlayInicio inicioPlay;
+static int duracaoReal = 1;
+static double duracaoSeg = 1800;
+#include "parada.inc"
 static unsigned loadEm = 1, bufferMs;
 static int scrubbing, retomarDialogo, durDivDialogo, retomadaAplicada = 1;
 static int tocando, buscaAtiva, pausaConfirmada;

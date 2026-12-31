@@ -285,7 +285,8 @@ class TestQoE(unittest.TestCase):
         self.assertEqual((m["travas"], m["com_trava"], m["erros_tardios"], m["cargas_tardias"]),
                          (7, 4, 2, 1))
         self.assertEqual(m["trava_ms"]["n"], 4)
-        self.assertEqual((m["minuto_desconhecido"], m["estavel_30s_sem_troca"]["n"]), (1, 2))
+        # 3: o id 9 e os dois do quadro retido (fundo e sala) saem antes do minuto.
+        self.assertEqual((m["minuto_desconhecido"], m["estavel_30s_sem_troca"]["n"]), (3, 2))
         r = qoe.analisar([[x for x in log if int(x.split()[1][3:]) <= 5]])
         self.assertFalse(any(r["diagnostico"].values()))
         g = r["geral"]

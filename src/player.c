@@ -765,6 +765,10 @@ static void inicioDialogo(const char *evento) {
   playhistorico_abrir(NULL, NULL);
   playinicio_dialogo(&inicioPlay, SDL_GetTicks(), evento);
 }
+// Fundo e sala antes do quadro: o tempo de espera nao e da rota.
+static void inicioEsperaSemQuadro(void) {
+  if (inicioPlay.ativo && !inicioPlay.quadro) playhistorico_abrir(NULL, NULL);
+}
 static int prontoAnel;        // FE_PRONTO: um por abertura; rearma no FE_ABRIR.
 // MEDIDA DO RETOMAR (05/10): desde player_abrir ate o pronto e ate o primeiro
 // "tocando" depois de aplicada a retomada. E o numero para comparar, na TV, o
@@ -1538,6 +1542,12 @@ static void inicioAvancou(double segundos) {
   if (!playinicio_observando(&inicioPlay) || !duracaoReal || duracaoSeg < 120.0) return;
   if (playinicio_avanco(&inicioPlay, SDL_GetTicks(), segundos) && !inicioPlay.desmentido)
     playhistorico_resultado(1);
+}
+// Sem avanco somado (video curto ou sem duracao) a "destrava" nunca viria: so a
+// linha "parada".
+static void inicioParada(Uint32 agora) {
+  if (duracaoReal && duracaoSeg >= 120.0) playinicio_parada(&inicioPlay, agora);
+  else playinicio_parada_aviso(&inicioPlay, agora);
 }
 static int concluiuAgora(double cred);
 static double duracaoCatalogo(void);
@@ -6260,7 +6270,10 @@ static Uint32 fundoAlvoEm;
 void player_ciclo_evento(Uint32 tipo) {
   if (tipo == SDL_APP_WILLENTERBACKGROUND || tipo == SDL_APP_DIDENTERBACKGROUND ||
       tipo == SDL_APP_LOWMEMORY || tipo == SDL_APP_TERMINATING) {
-    if (tipo != SDL_APP_LOWMEMORY) playinicio_fundo(&inicioPlay, SDL_GetTicks());
+    if (tipo != SDL_APP_LOWMEMORY) {
+      inicioEsperaSemQuadro();
+      playinicio_fundo(&inicioPlay, SDL_GetTicks());
+    }
 #ifdef NV_TPK
     // SAIDA DO APP: o host para o player (#412). A sessao do video fica
     // suspensa no ponto exato e reabre quando o app volta (video_tpk.c).
@@ -8893,7 +8906,10 @@ static void corpoCenas(GfxRect r, float a, void *u) {
 #include "player_momentos_tv.inc"
 void player_juntos_pausar(int pausado) {
   if (!aberto || !comVideo) return;
-  if (pausado && juntos_precarregando()) playinicio_sala(&inicioPlay, SDL_GetTicks());   // so medicao
+  if (pausado && juntos_precarregando()) {
+    inicioEsperaSemQuadro();
+    playinicio_sala(&inicioPlay, SDL_GetTicks());   // so medicao
+  }
   tocando = !pausado;
   video_pausar(pausado);
 }
@@ -10027,7 +10043,7 @@ void player_atualizar(float dt, Uint32 agora) {
       int suspenso = pausaPessoa || scrubbing || retomarDialogo || durDivDialogo ||
                      !retomadaAplicada || buscaEmVoo() || (comVideo && !tocando && video_pausa_confirmada());
       int medirParada = playinicio_observando(&inicioPlay) && comVideo && !suspenso;
-      if (medirParada && buf >= 250u) playinicio_parada(&inicioPlay, agora);
+      if (medirParada && buf >= 250u) inicioParada(agora);
       if (suspenso) playinicio_trava_corte(&inicioPlay);
       // Uma pausa longa ou uma troca de fonte não envelhece o relógio de parada.
       if (suspenso || !comVideo || !video_pronto() || ehCanal() || vodCarga != loadEm) {
@@ -10048,7 +10064,7 @@ void player_atualizar(float dt, Uint32 agora) {
       // parada: nao conta.
       else if (vodPosEm && (unsigned)(agora - vodPosEm) >= 8000u && !vodLogado && !pausaPessoa) {
         vodLogado = 1;
-        if (medirParada) playinicio_parada(&inicioPlay, agora);
+        if (medirParada) inicioParada(agora);
         farol_ev(FM_PLAYER, FE_PARADO, 1, (int32_t)(agora - vodPosEm), (int32_t)buf, NULL);
         { int itens = 0; long bytes = 0; char mem[96] = "";
           tex_estatisticas(&itens, NULL, &bytes, NULL, NULL);
