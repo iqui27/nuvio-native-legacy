@@ -31,7 +31,7 @@ static uint64_t prepPediu, amostrou, falhaDesde;
 static int relogioPediu;             // busca na menor: falta aplicar a correcao
 static QaVista vis, bom;             // bom: a ultima com o arquivo aberto (reabrir zera as faixas)
 
-#define registrar(...) (printf("[qualidade] " __VA_ARGS__), printf("\n"), fflush(stdout))
+#define qualRegistrar(...) (printf("[qualidade] " __VA_ARGS__), printf("\n"), fflush(stdout))
 
 void qa_ligar(const QaHost *h, int m) { host = *h; modo = m; temHost = 1; }
 int qa_ativa(void) { return ativa; }
@@ -74,13 +74,13 @@ void qa_abrir(const Stream *s, const char *url, const char *cab) {
 
 // O que a versao menor perderia sem dar para provar. NULL = pode.
 static const char *recusar(void) {
-  if (recusou) return "a fonte anuncia HDR, Dolby Vision ou Atmos";
-  if (!vis.permitido) return "esta reproducao nao troca";
-  if (bom.hdr) return "o video e HDR ou o player nao confirmou SDR";
+  if (recusou) return QUAL_LOG("a fonte anuncia HDR, Dolby Vision ou Atmos");
+  if (!vis.permitido) return QUAL_LOG("esta reproducao nao troca");
+  if (bom.hdr) return QUAL_LOG("o video e HDR ou o player nao confirmou SDR");
   if (bom.atmos) return "o audio e Atmos";
-  if (bom.legenda >= 0) return "ha uma legenda embutida ligada";
-  if (bom.nAudio < 1 || bom.audio < 0 || bom.audio >= bom.nAudio) return "as faixas do arquivo nao sao conhecidas";
-  if (bom.altura <= 0 || bom.dur <= 0) return "a altura ou a duracao nao e conhecida";
+  if (bom.legenda >= 0) return QUAL_LOG("ha uma legenda embutida ligada");
+  if (bom.nAudio < 1 || bom.audio < 0 || bom.audio >= bom.nAudio) return QUAL_LOG("as faixas do arquivo nao sao conhecidas");
+  if (bom.altura <= 0 || bom.dur <= 0) return QUAL_LOG("a altura ou a duracao nao e conhecida");
   return NULL;
 }
 
@@ -88,19 +88,19 @@ static int candidato(void) { return !elegivel || recusou ? -1 : qm_estado(&ver);
 
 static void pedir(void) {
   const char *r = recusar();
-  if (r) { recusou = 1; registrar("sem versao menor: %s", r); return; }
+  if (r) { recusou = 1; qualRegistrar("sem versao menor: %s", r); return; }
   ped.altura = bom.altura; ped.dur = bom.dur; ped.audio = bom.audio; ped.nAudio = bom.nAudio; ped.canais = bom.canais;
   ped.vazaoKbps = qp.vazao > 0 ? (int)qp.vazao : 0;
   snprintf(ped.idioma, sizeof ped.idioma, "%s", bom.idioma);
-  registrar("procurando uma versao menor no %s", ped.servico == DEBRID_TB ? "TorBox" : "Real-Debrid");
+  qualRegistrar("procurando uma versao menor no %s", ped.servico == DEBRID_TB ? "TorBox" : "Real-Debrid");
   if (!qm_pedir(&ped)) recusou = 1;
 }
 
 static void trocar(QpCausa c, int paraMenor, int ms, double alvo, double corr, int preparado, int audio, int legenda) {
-  registrar("troca motivo=%s de=%d para=%d kbps em=%.1f s aquecida=%d reserva=%d ms", qp_causa_nome(c),
+  qualRegistrar("troca motivo=%s de=%d para=%d kbps em=%.1f s aquecida=%d reserva=%d ms", qp_causa_nome(c),
             paraMenor ? ped.kbps : ver.kbps, paraMenor ? ver.kbps : ped.kbps, alvo, preparado, vis.reservaMs);
   // Nunca calado: o audio chega recodificado, e as vezes com menos canais.
-  if (paraMenor) registrar("audio da versao menor: AAC de %d canais; o original tem %d", ver.canais, bom.canais);
+  if (paraMenor) qualRegistrar("audio da versao menor: AAC de %d canais; o original tem %d", ver.canais, bom.canais);
   ativa = paraMenor; corrMs = paraMenor ? (int)lround(corr * 1000) : 0;
   prep = PREP_NAO; prepPronto = 0; relogioPediu = 0; falhaDesde = 0;
   segurando = 0;   // a carga segurada morre com o player antigo
@@ -116,7 +116,7 @@ static void comecarPreparo(int volta) {
   segurando = 1; host.segurar(1);
   if (volta) { prep = PREP_AQUECENDO; prepMs = (int)(prepAlvo * 1000); prepCorr = 0; }
   else { prep = PREP_RELOGIO; if (!qm_relogio(prepAlvo)) prep = PREP_NAO; }
-  registrar("aquecendo %s para %.1f s", volta ? "o original" : "a versao menor", prepAlvo);
+  qualRegistrar("aquecendo %s para %.1f s", volta ? "o original" : "a versao menor", prepAlvo);
 }
 
 static int preparoEstado(void) {
@@ -160,7 +160,7 @@ void qa_bombear(const QaVista *v) {
   }
   if (prep == PREP_FRIA) {
     int e = abrirFria(QP_C_PREVENTIVA);
-    if (e < 0) { prep = PREP_NAO; recusou = 1; (void)qp_menor_falhou(&qp, v->agoraMs); registrar("troca largada: sem relogio"); }
+    if (e < 0) { prep = PREP_NAO; recusou = 1; (void)qp_menor_falhou(&qp, v->agoraMs); qualRegistrar("troca largada: sem relogio"); }
     return;
   }
   // Pronta e no ponto: troca neste quadro, sem esperar o segundo.
@@ -183,7 +183,7 @@ void qa_bombear(const QaVista *v) {
     case QP_PREPARAR: comecarPreparo(0); break;
     case QP_PREPARAR_VOLTA: comecarPreparo(1); break;
     case QP_SONDAR: qm_sondar(urlOrig, cabOrig, ped.bytes, v->dur > 0 ? v->pos / v->dur : 0); break;
-    case QP_DESISTIR: registrar("aquecimento largado; segue como esta"); largar(); break;
+    case QP_DESISTIR: qualRegistrar("aquecimento largado; segue como esta"); largar(); break;
     case QP_SUBIR: trocar(c, 0, prepMs, prepAlvo, 0, 1, -1, -1); break;
     case QP_DESCER:
       if (prep) trocar(c, 1, prepMs, prepAlvo, prepCorr, 1, -1, -1);
@@ -215,7 +215,7 @@ int qa_falha_real(int travadoMs, int mesmaQualidade) {
     case QP_NADA: return cand == QM_PROCURANDO;
     case QP_DESCER: return abrirFria(QP_C_FALHA) == 1;
     default:
-      if (cand == QM_RECUSADA && !recusou) { recusou = 1; registrar("depois da falha: sem versao menor; segue a troca de sempre"); }
+      if (cand == QM_RECUSADA && !recusou) { recusou = 1; qualRegistrar("depois da falha: sem versao menor; segue a troca de sempre"); }
       return 0;
   }
 }
@@ -228,7 +228,7 @@ int qa_erro_menor(int semInternet) {
   recusou = 1;
   if (veio == QP_C_FALHA) {
     // O original ja tinha falhado: volta o endereco e a reconexao de sempre decide.
-    registrar("a versao menor falhou; o original ja tinha falhado antes");
+    qualRegistrar("a versao menor falhou; o original ja tinha falhado antes");
     ativa = 0; corrMs = 0;
     return 0;
   }

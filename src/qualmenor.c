@@ -99,7 +99,7 @@ static int relEstado, sondasN, sondaKbps, sondando;
 static double relPlayer, relCorr;
 static unsigned relPedido;
 
-static void registrar(const char *f, ...) {
+static void qualRegistrar(const char *f, ...) {
   va_list v; va_start(v, f);
   printf("[qualidade] "); vprintf(f, v); printf("\n"); fflush(stdout);
   va_end(v);
@@ -164,7 +164,7 @@ static const char *lerVersao(const char *url, double durOrig, Lida *l) {
   memset(l, 0, sizeof *l);
   if (!final) return "sem memoria";
   b = baixar(url, 4u << 20, 0, &n, final, 4096, NULL);
-  if (!b || !tba_pl_ler((char *)b, final, &l->pl)) erro = "a playlist nao abriu";
+  if (!b || !tba_pl_ler((char *)b, final, &l->pl)) erro = QUAL_LOG("a playlist nao abriu");
   free(b);
   if (!erro && l->pl.master) {
     char var[4096];
@@ -173,7 +173,7 @@ static const char *lerVersao(const char *url, double durOrig, Lida *l) {
     { const char *x = strchr(l->pl.resolucao, 'x'); l->altura = x ? atoi(x + 1) : 0; }
     tba_pl_liberar(&l->pl);
     b = baixar(var, 4u << 20, 0, &n, final, 4096, NULL);
-    if (!b || !tba_pl_ler((char *)b, final, &l->pl) || l->pl.master) erro = "a playlist de trechos nao abriu";
+    if (!b || !tba_pl_ler((char *)b, final, &l->pl) || l->pl.master) erro = QUAL_LOG("a playlist de trechos nao abriu");
     free(b);
   }
   free(final);
@@ -183,21 +183,21 @@ static const char *lerVersao(const char *url, double durOrig, Lida *l) {
   if (!(l->ini = malloc(sizeof *l->ini * (size_t)l->pl.nseg))) return "sem memoria";
   for (int i = 0; i < l->pl.nseg; i++) { l->ini[i] = t; t += l->pl.seg[i].dur; }
   l->dur = t;
-  if (durOrig <= 0 || fabs(t - durOrig) > 3.0 + l->pl.seg[l->pl.nseg - 1].dur) return "a duracao nao confere com o arquivo";
+  if (durOrig <= 0 || fabs(t - durOrig) > 3.0 + l->pl.seg[l->pl.nseg - 1].dur) return QUAL_LOG("a duracao nao confere com o arquivo");
   if (l->pl.mapa[0]) {
     b = baixar(l->pl.mapa, QM_CABECA, 1, &n, NULL, 0, NULL);
-    if (!b || !tba_mp4_escala(b, n, &l->esc) || !l->esc) erro = "o relogio dos trechos nao foi lido";
+    if (!b || !tba_mp4_escala(b, n, &l->esc) || !l->esc) erro = QUAL_LOG("o relogio dos trechos nao foi lido");
     free(b);
     if (erro) return erro;
   }
-  if (!ptsTrecho(l->pl.seg[0].uri, l->esc, &l->pts0, &l->canais)) return "o relogio dos trechos nao foi lido";
+  if (!ptsTrecho(l->pl.seg[0].uri, l->esc, &l->pts0, &l->canais)) return QUAL_LOG("o relogio dos trechos nao foi lido");
   if (banda > 0) l->kbps = (int)(banda / 1000);
   else {   // sem BANDWIDTH: o tamanho de um trecho do meio
     double total = 0; int k = l->pl.nseg / 2;
     free(baixar(l->pl.seg[k].uri, 1024, 1, &n, NULL, 0, &total));
     if (total > 0 && l->pl.seg[k].dur > 0) l->kbps = (int)(total * 8 / 1000 / l->pl.seg[k].dur);
   }
-  return l->kbps > 0 ? NULL : "a taxa nao foi informada";
+  return l->kbps > 0 ? NULL : QUAL_LOG("a taxa nao foi informada");
 }
 
 // "por" e "pt" sao o mesmo; sem um dos dois, o indice ja diz qual e.
@@ -208,19 +208,19 @@ static const char *acharTorBox(const QmPedido *p, QmVersao *v, Lida *l) {
   char como[24], rota[400], idioma[32] = "", px[32] = "";
   const char *d, *df, *m, *mf, *video, *erro = NULL;
   char *r;
-  if ((indice = qm_tb_indice(p->altura, p->kbps, p->vazaoKbps * 10 / 13)) < 0) return "nao ha versao menor que este arquivo";
+  if ((indice = qm_tb_indice(p->altura, p->kbps, p->vazaoKbps * 10 / 13)) < 0) return QUAL_LOG("nao ha versao menor que este arquivo");
   if (!partes_achar_exato(p->url, p->hash, p->arquivo, p->bytes, &item, &arq, &usenet, como, sizeof como, NULL))
-    return "o arquivo nao esta na conta TorBox";
+    return QUAL_LOG("o arquivo nao esta na conta TorBox");
   snprintf(rota, sizeof rota, "stream/createstream?id=%d&file_id=%d&type=%s&chosen_audio_index=%d"
            "&chosen_resolution_index=%d&scrobbling_enabled=false", item, arq, usenet ? "usenet" : "torrent", p->audio, indice);
   r = debrid_tb_api_get(rota, 30, &st);
-  registrar("TorBox: createstream com resolucao %d, audio %d: HTTP %d", indice, p->audio, st);
-  if (!r || st < 200 || st >= 300) erro = tbburn_eh_recusa_plano(st, r) ? "o plano TorBox nao tem streaming" : "o TorBox nao respondeu com a versao";
+  qualRegistrar("TorBox: createstream com resolucao %d, audio %d: HTTP %d", indice, p->audio, st);
+  if (!r || st < 200 || st >= 300) erro = tbburn_eh_recusa_plano(st, r) ? QUAL_LOG("o plano TorBox nao tem streaming") : QUAL_LOG("o TorBox nao respondeu com a versao");
   if (erro) { free(r); return erro; }
   d = js_valor_raiz_em(r, NULL, "data"); df = d ? js_fim(d) : NULL;
   m = d ? js_valor_raiz_em(d, df, "metadata") : NULL; mf = m ? js_fim(m) : NULL;
   video = m ? js_valor_raiz_em(m, mf, "video") : NULL;
-  if (!d || !m || !video) erro = "a resposta do TorBox veio sem os dados do arquivo";
+  if (!d || !m || !video) erro = QUAL_LOG("a resposta do TorBox veio sem os dados do arquivo");
   else {
     const char *vf = js_fim(video), *a, *ri = js_valor_raiz_em(d, df, "resolution_index"), *ai = js_valor_raiz_em(d, df, "audio_index");
     js_texto_raiz_em(video, vf, "pixel_format", px, sizeof px);
@@ -228,10 +228,10 @@ static const char *acharTorBox(const QmPedido *p, QmVersao *v, Lida *l) {
       if (na == p->audio) js_texto_raiz_em(a, js_fim(a), "language", idioma, sizeof idioma);
     // 10 bits pode ser HDR, e o TorBox nao diz.
     if (!px[0] || strstr(px, "10") || strstr(px, "12")) erro = "o video pode ser HDR (10 bits ou formato nao informado)";
-    else if (na != p->nAudio || p->audio >= na || !mesmoIdioma(idioma, p->idioma)) erro = "as faixas de audio nao conferem";
-    else if (!ri || atoi(ri) != indice || !isdigit((unsigned char)*ri)) erro = "o TorBox nao confirmou a resolucao";
-    else if (!ai || !isdigit((unsigned char)*ai) || atoi(ai) != p->audio) erro = "o TorBox nao confirmou a faixa de audio";
-    else if (!tbburn_achar_m3u8(r, v->url, sizeof v->url)) erro = "a resposta do TorBox veio sem HLS";
+    else if (na != p->nAudio || p->audio >= na || !mesmoIdioma(idioma, p->idioma)) erro = QUAL_LOG("as faixas de audio nao conferem");
+    else if (!ri || atoi(ri) != indice || !isdigit((unsigned char)*ri)) erro = QUAL_LOG("o TorBox nao confirmou a resolucao");
+    else if (!ai || !isdigit((unsigned char)*ai) || atoi(ai) != p->audio) erro = QUAL_LOG("o TorBox nao confirmou a faixa de audio");
+    else if (!tbburn_achar_m3u8(r, v->url, sizeof v->url)) erro = QUAL_LOG("a resposta do TorBox veio sem HLS");
   }
   free(r);
   if (!erro) erro = lerVersao(v->url, p->dur, l);
@@ -242,17 +242,17 @@ static const char *acharTorBox(const QmPedido *p, QmVersao *v, Lida *l) {
 
 static const char *acharRealDebrid(const QmPedido *p, QmVersao *v, Lida *melhor) {
   char id[64], rota[120], cor[48] = "", *r;
-  const char *d, *df, *x, *xf, *k, *erro = "o Real-Debrid nao tem versao HLS deste arquivo";
+  const char *d, *df, *x, *xf, *k, *erro = QUAL_LOG("o Real-Debrid nao tem versao HLS deste arquivo");
   int st = 0, n = 0, tentou = 0, teto = p->vazaoKbps > 0 ? p->vazaoKbps * 10 / 13 : p->kbps / 2;
   memset(melhor, 0, sizeof *melhor);
   r = debrid_rd_api_get("downloads?limit=100", &st);
   if (!r || st != 200 || !qm_rd_id(r, p->url, p->arquivo, p->bytes, id, sizeof id)) {
-    free(r); return "o arquivo nao esta no historico do Real-Debrid";
+    free(r); return QUAL_LOG("o arquivo nao esta no historico do Real-Debrid");
   }
   free(r);
   snprintf(rota, sizeof rota, "streaming/mediaInfos/%s", id);
   r = debrid_rd_api_get(rota, &st);
-  if (!r || st != 200) { free(r); return "o Real-Debrid nao informou as faixas do arquivo"; }
+  if (!r || st != 200) { free(r); return QUAL_LOG("o Real-Debrid nao informou as faixas do arquivo"); }
   d = js_valor_raiz_em(r, NULL, "details"); df = d ? js_fim(d) : NULL;
   x = d ? js_valor_raiz_em(d, df, "audio") : NULL; xf = x ? js_fim(x) : NULL;
   // As faixas sao objetos nomeados ("por1", "und1"): um "stream" para cada.
@@ -260,12 +260,12 @@ static const char *acharRealDebrid(const QmPedido *p, QmVersao *v, Lida *melhor)
   if ((x = d ? js_valor_raiz_em(d, df, "video") : NULL)) js_texto(x, js_fim(x), "colorspace", cor, sizeof cor);
   free(r);
   // A API nao deixa escolher a faixa por pedido, so na conta inteira.
-  if (n != 1 || p->nAudio != 1) return "mais de uma faixa de audio: o Real-Debrid nao diz qual vai";
+  if (n != 1 || p->nAudio != 1) return QUAL_LOG("mais de uma faixa de audio: o Real-Debrid nao diz qual vai");
   if (!cor[0] || strstr(cor, "2020") || strstr(cor, "10") || strstr(cor, "12")) return "o video pode ser HDR";
   snprintf(rota, sizeof rota, "streaming/transcode/%s", id);
   r = debrid_rd_api_get(rota, &st);
-  registrar("Real-Debrid: transcode: HTTP %d", st);
-  if (!r || st != 200) { free(r); return "o Real-Debrid nao respondeu com a versao"; }
+  qualRegistrar("Real-Debrid: transcode: HTTP %d", st);
+  if (!r || st != 200) { free(r); return QUAL_LOG("o Real-Debrid nao respondeu com a versao"); }
   x = js_valor_raiz_em(r, NULL, "apple"); xf = x ? js_fim(x) : NULL;
   // Os nomes das qualidades nao estao na documentacao: cada link e lido e a
   // taxa dele decide.
@@ -297,10 +297,10 @@ static void *procurar(void *u) {
   const char *erro;
   memset(&l, 0, sizeof l);
   erro = !v ? "sem memoria" : t->p.servico == DEBRID_TB ? acharTorBox(&t->p, v, &l) :
-         t->p.servico == DEBRID_RD ? acharRealDebrid(&t->p, v, &l) : "este provedor nao tem versao menor";
-  if (!erro && l.kbps >= t->p.kbps * 0.8) erro = "a versao do provedor nao e bem menor";
+         t->p.servico == DEBRID_RD ? acharRealDebrid(&t->p, v, &l) : QUAL_LOG("este provedor nao tem versao menor");
+  if (!erro && l.kbps >= t->p.kbps * 0.8) erro = QUAL_LOG("a versao do provedor nao e bem menor");
   // Trocar 5.1 por estereo fica no registro; nao saber o que chega, recusa.
-  if (!erro && t->p.canais != 1 && t->p.canais != 2 && !l.canais) erro = "nao deu para saber quantos canais de audio chegam";
+  if (!erro && t->p.canais != 1 && t->p.canais != 2 && !l.canais) erro = QUAL_LOG("nao deu para saber quantos canais de audio chegam");
   pthread_mutex_lock(&M);
   if (t->g == geracao) {
     estado = erro ? QM_RECUSADA : QM_PRONTA;
@@ -311,8 +311,8 @@ static void *procurar(void *u) {
       lista = l.pl; inicios = l.ini; escala = l.esc; pts0 = l.pts0;
       memset(&l, 0, sizeof l);
     }
-    if (erro) registrar("sem versao menor: %s", erro);
-    else registrar("versao menor pronta: %d kbps, %dp (original %d kbps, %dp)", v->kbps, v->altura, t->p.kbps, t->p.altura);
+    if (erro) qualRegistrar("sem versao menor: %s", erro);
+    else qualRegistrar("versao menor pronta: %d kbps, %dp (original %d kbps, %dp)", v->kbps, v->altura, t->p.kbps, t->p.altura);
   }
   pthread_mutex_unlock(&M);
   lidaLimpar(&l); free(v); free(t);
@@ -383,7 +383,7 @@ static void *acertarRelogio(void *u) {
   pthread_mutex_lock(&M);
   if (r->pedido == relPedido) {
     relEstado = ok ? 1 : -1; relPlayer = player < 0 ? 0 : player; relCorr = corr;
-    registrar(ok ? "relogio: trecho %d, correcao %+.0f ms" : "relogio: trecho %d nao foi lido (%+.0f ms)", k, corr * 1000);
+    qualRegistrar(ok ? "relogio: trecho %d, correcao %+.0f ms" : "relogio: trecho %d nao foi lido (%+.0f ms)", k, corr * 1000);
   }
   pthread_mutex_unlock(&M);
   free(r);
@@ -422,7 +422,7 @@ static void *medir(void *u) {
   rede_pedir(&p, &r);
   // Menos que 1 MB nao mede nada; no prazo, vale o que chegou nele.
   if (r.status == 206 && lidos >= 1u << 20 && r.ms > 0) kbps = (int)(lidos * 8.0 / r.ms);
-  registrar("sonda do original: HTTP %d, %zu KB em %u ms, %d kbps", r.status, lidos / 1024, r.ms, kbps);
+  qualRegistrar("sonda do original: HTTP %d, %zu KB em %u ms, %d kbps", r.status, lidos / 1024, r.ms, kbps);
   rede_resposta_limpar(&r);
   pthread_mutex_lock(&M); sondaKbps = kbps; sondasN++; sondando = 0; pthread_mutex_unlock(&M);
   memset(s, 0, sizeof *s); free(s);

@@ -15,6 +15,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Motivo que so vai para o log [qualidade], nunca para a tela: fica sem traducao.
+#define QUAL_LOG(s) s
+
 typedef struct {
   int servico;            // DEBRID_TB ou DEBRID_RD
   char url[8192];         // do original, so para achar o arquivo
