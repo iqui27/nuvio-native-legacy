@@ -565,6 +565,60 @@ int main(void) {
     ialegtrad_encerrar();
   }
 
+  // ---- fala traduzida longa fica no denominador (invariante do clamp) ------
+  zerar();
+  ialegenda_definir_consentimento(1);
+  {
+    // Original valida de 498 bytes: a traducao "PT:"+texto passa de 500 e
+    // falha iaTexto. Sem contar a traduzida primeiro, ela saia do denominador
+    // com o numerador contando-a — traduzidas > total, escondido pelo clamp.
+    static char longas[8000];
+    size_t o = 0;
+    char falaLonga[499];
+    memset(falaLonga, 'a', 498); falaLonga[498] = 0;
+    o += (size_t)snprintf(longas + o, sizeof longas - o,
+        "1\n00:00:10,000 --> 00:00:18,000\n%s\n\n", falaLonga);
+    for (int i = 1; i < 6; i++) {
+      int ini = 10 + i * 10, fim = ini + 8;
+      o += (size_t)snprintf(longas + o, sizeof longas - o,
+          "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nHello world cue %d\n\n",
+          i + 1, ini / 60, ini % 60, fim / 60, fim % 60, i);
+    }
+    ialegtrad_alimentar(longas, "eng", 200.0);
+    reproduzir(0, 60, 1.0);
+    IaLegTradStats st; ialegtrad_stats(&st);
+    // A invariante que o clamp esconde: numerador nunca passa do denominador.
+    assert(st.cuesTraduzidos <= st.cuesTotal);
+    assert(st.cuesTotal == 6);
+    printf("PASS: fala traduzida longa fica no denominador (%d/%d)\n",
+           st.cuesTraduzidos, st.cuesTotal);
+    ialegtrad_encerrar();
+  }
+
+  // ---- seek: o denominador nao relarga no transient do invalidar -----------
+  zerar();
+  ialegenda_definir_consentimento(1);
+  {
+    static char longo3[24000];
+    size_t o = 0;
+    for (int i = 0; i < 100; i++)
+      o += (size_t)snprintf(longo3 + o, sizeof longo3 - o,
+          "%d\n00:%02d:%02d,000 --> 00:%02d:%02d,000\nHello world cue %d\n\n",
+          i + 1, (i * 12) / 60, (i * 12) % 60, (i * 12 + 8) / 60, (i * 12 + 8) % 60, i);
+    ialegtrad_alimentar(longo3, "eng", 1200.0);
+    segurar = 1;                // sem traducao: o denominador e so posicional
+    reproduzir(900, 910, 2.0);
+    IaLegTradStats antes; ialegtrad_stats(&antes);
+    assert(antes.cuesTotal > 0 && antes.cuesTotal < 100);
+    ialegtrad_invalidar();      // SEEK: ate o primeiro quadro o ponto velho vale
+    IaLegTradStats depois; ialegtrad_stats(&depois);
+    assert(depois.cuesTotal == antes.cuesTotal);
+    printf("PASS: seek nao relarga o denominador (%d -> %d)\n",
+           antes.cuesTotal, depois.cuesTotal);
+    segurar = 0;
+    ialegtrad_encerrar();
+  }
+
   provarByok();
 
   printf("ialegtrad: ok\n");

@@ -323,8 +323,12 @@ void ialegtrad_alimentar(const char *corpo, const char *idiomaFaixa, double dura
 void ialegtrad_invalidar(void) {
   pthread_mutex_lock(&travaTrad);
   // Salto. Os tempos ja publicados continuam validos para o mesmo arquivo.
+  // ultimaPos NAO zera: entre o salto e o primeiro quadro da posicao nova o
+  // denominador mede pelo ultimo ponto conhecido — zerar aqui relargava a
+  // conta inteira e o percentual caia e voltava a cada seek. No primeiro
+  // quadro ela e reescrita de qualquer jeito, para cima ou para baixo.
   pendN = 0;
-  proximaBusca = ultimaPos = -1;
+  proximaBusca = -1;
   ialegenda_traducao_cancelar();
   pthread_mutex_unlock(&travaTrad);
 }
@@ -518,8 +522,12 @@ void ialegtrad_stats(IaLegTradStats *s) {
   int posicao = ialegtrad_fluxo() == IALEGTRAD_FLUXO_POSICAO;
   int total = 0;
   for (int i = 0; i < ativo.n; i++) {
-    if (!ialegenda_fala_valida(ativo.cues[i].texto)) continue;
+    // Traduzida primeiro: o texto do cue ja e a TRADUCAO publicada, que pode
+    // passar de 500 bytes onde a original cabia — validar o texto novo tirava
+    // a fala do denominador com ela contada no numerador (100% falso). Quem
+    // traduziu entrou na janela: a original era valida por construcao.
     if (ativo.traduzido[i]) { total++; continue; }
+    if (!ialegenda_fala_valida(ativo.cues[i].texto)) continue;
     if (posicao && ultimaPos >= 0 && ativo.cues[i].fim < ultimaPos - TRAD_ANTES) continue;
     total++;
   }
