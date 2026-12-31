@@ -161,7 +161,9 @@ static void checkDirection(const char *prefix) {
 static const int styles[] = { FIL_TIPO_LARGA, FIL_TIPO_LINHA_TEMPO, FIL_TIPO_FICHA };
 
 static TipoFileira expectedStyle(int r) {
-  return getenv("NUVIO_TEST_HOME_RTL_STYLES") ? tipoDaEscolha(styles[r]) : FILEIRA_NORMAL;
+  if (getenv("NUVIO_TEST_HOME_RTL_STYLES")) return tipoDaEscolha(styles[r]);
+  if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA && r == 1) return FILEIRA_LARGA;
+  return FILEIRA_NORMAL;
 }
 
 static void checkDirectionAuto(const char *prefix, int landscape) {
@@ -170,7 +172,7 @@ static void checkDirectionAuto(const char *prefix, int landscape) {
   assert(fileiras[0].tipo == expectedStyle(0) && ajustes_posteres_deitados() == landscape);
   GfxRect first = target(0, 0), next = target(0, 1);
   assert(first.x + first.w < next.x);
-  shot(prefix, 0, "AUTO-LTR");
+  shot(prefix, ajustes_home_layout(), "AUTO-LTR");
   key(SDLK_LEFT);
   assert(home_pediu_menu() == 1);
   homeRtlExperimental = 1;
@@ -180,7 +182,7 @@ static void checkDirectionAuto(const char *prefix, int landscape) {
   frames(1);
   ponteiro_desenhar();
   GfxRect mirrored = target(0, 0), neighbor = target(0, 1);
-  shot(prefix, 0, "AUTO-RTL");
+  shot(prefix, ajustes_home_layout(), "AUTO-RTL");
   assert(neighbor.x + neighbor.w < mirrored.x);
   assert(fabsf(ancoraFoco.x - mirrored.x) < 1 && foco.coluna == 0);
   const PonteiroAlvo *targets;
@@ -231,6 +233,18 @@ static void checkDirectionAuto(const char *prefix, int landscape) {
   assert(row2Next.x + row2Next.w < row2First.x);
   key(SDLK_LEFT);
   assert(foco.coluna == 1 && !home_pediu_menu());
+  if (ajustes_home_layout() == HOME_LAYOUT_DINAMICA) {
+    home_ir_topo();
+    frames(60);
+    assert(focoHero && heroNLista() > 1);
+    for (int i = 0; i < heroNLista() && heroPosDe(heroIntencao()) > 0; i++) key(SDLK_RIGHT);
+    key(SDLK_RIGHT);
+    assert(home_pediu_menu() == HOME_MENU_RTL);
+    key(SDLK_LEFT);
+    assert(heroPosDe(heroIntencao()) == 1);
+    key(SDLK_RIGHT);
+    assert(heroPosDe(heroIntencao()) == 0);
+  }
   puts("PASS Home RTL: catalogue rows");
 }
 
@@ -294,9 +308,10 @@ int main(int argc, char **argv) {
   static CatItem items[ROWS * ITEMS];
   static CatFileira rows[ROWS];
   const int landscape = getenv("NUVIO_TEST_HOME_RTL_LANDSCAPE") != NULL;
+  const int dynamic = getenv("NUVIO_TEST_HOME_RTL_DYNAMIC") != NULL;
   const int details = getenv("NUVIO_TEST_HOME_RTL_DETAILS") != NULL;
   const int testStyles = getenv("NUVIO_TEST_HOME_RTL_STYLES") != NULL;
-  const int testRtlAuto = testStyles || landscape || getenv("NUVIO_TEST_HOME_RTL_AUTO") != NULL;
+  const int testRtlAuto = dynamic || testStyles || landscape || getenv("NUVIO_TEST_HOME_RTL_AUTO") != NULL;
   for (int r = 0; r < ROWS; r++) {
     snprintf(rows[r].chave, sizeof rows[r].chave, "scroll_%d_movie", r);
     snprintf(rows[r].titulo, sizeof rows[r].titulo, "Catalogue %d", r + 1);
@@ -318,7 +333,7 @@ int main(int argc, char **argv) {
   }
   cat_definir_tudo(items, ROWS * ITEMS, rows, ROWS);
   const int testRtl = details || getenv("NUVIO_TEST_HOME_RTL") != NULL || testRtlAuto;
-  for (int layout = 0; layout < HOME_LAYOUT_N; layout++) {
+  for (int layout = dynamic ? HOME_LAYOUT_DINAMICA : 0; layout < HOME_LAYOUT_N; layout++) {
     char path[1024];
     snprintf(path, sizeof path, "%s/ajustes.txt", getenv("NUVIO_DADOS"));
     FILE *file = fopen(path, "w"); assert(file);
@@ -327,6 +342,7 @@ int main(int argc, char **argv) {
     if (testRtl) fprintf(file, "focusedPosterBackdropExpandDelaySeconds 1\n");
     if (testRtlAuto) fprintf(file, "modernLandscapePostersEnabled %d\nformaCartoesLocal 0\n", !landscape);
     fclose(file); ajustes_dir(getenv("NUVIO_DADOS"));
+    if (dynamic) assert(ajustes_home_layout() == HOME_LAYOUT_DINAMICA);
     home_ir_topo(); frames(120);
     key(SDLK_DOWN); frames(90);
     assert(nFileiras == ROWS && foco.fileira == 0 && !focoHero);

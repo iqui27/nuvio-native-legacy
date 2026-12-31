@@ -2685,11 +2685,14 @@ static float deslocamentoSlot(int r, int c) {
 // #260: fileiras da Home clássica de TV.
 // Índices, molas e pedidos de textura continuam em coordenadas lógicas.
 static int homeRtlExperimental;
+static int homeRtl(void) {
+  return homeRtlExperimental && layout_tv_ativo() && !m6_ativo();
+}
 static int fileiraRtl(int r) {
-  if (!homeRtlExperimental || r < 0 || r >= nFileiras ||
-      !layout_tv_ativo() || m6_ativo()) return 0;
-  if (fileiras[r].tipo == FILEIRA_POSTER) return 1;
-  return ajustes_home_layout() != HOME_LAYOUT_DINAMICA;
+  return homeRtl() && r >= 0 && r < nFileiras;
+}
+static int heroDinamicoRtl(void) {
+  return homeRtl() && ajustes_home_layout() == HOME_LAYOUT_DINAMICA;
 }
 
 // Para elementos com desenho próprio, espelhe o retângulo já dimensionado.
@@ -3901,12 +3904,18 @@ static void home_evento_(const SDL_Event *e) {
   // O DESTAQUE E UM DEGRAU ACIMA DA FILEIRA 0, e nao uma fileira do vetor: as
   // setas dele sao tratadas aqui e nao chegam ao focus_mover.
   if (focoHero) {
+    const int rtl = heroDinamicoRtl();
+    if (rtl && (k == SDLK_LEFT || k == SDLK_RIGHT))
+      k = k == SDLK_LEFT ? SDLK_RIGHT : SDLK_LEFT;
     if (k == SDLK_RIGHT) { heroPasso(1); return; }
     if (k == SDLK_LEFT) {
-      // Mesma regra do resto da home: esquerda na PRIMEIRA posicao chama o menu
+      // A seta de retorno na primeira posição chama o menu
       // lateral. O destaque nao da a volta justamente para que essa saida
       // exista sempre no mesmo lugar.
-      if (heroPosDe(heroIntencao()) <= 0) { if (!ajustes_menu_topo()) pedidoMenu = 1; return; }
+      if (heroPosDe(heroIntencao()) <= 0) {
+        if (!ajustes_menu_topo()) pedidoMenu = rtl ? HOME_MENU_RTL : 1;
+        return;
+      }
       heroAutoDesligado = 1;   // voltou um titulo: navega a mao, o carrossel para
       heroPasso(-1); return;
     }
@@ -6355,6 +6364,7 @@ static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
   const int m = n < HERO_PONTOS_MAX ? n : HERO_PONTOS_MAX;
   const int ini = (int)anim_clamp(atual - m / 2, 0, n - m);
   const float passo = 23, largura = 12, ativa = 21;
+  const int rtl = heroDinamicoRtl();
   const float x = xDir - ativa * 0.5f - (m - 1) * passo;
 
   // Sobre a arte, clarear o acetinado para a marca continuar legivel sem placa.
@@ -6365,7 +6375,8 @@ static void desenhaPontosHero(float xDir, float yc, int n, int atual, float a) {
   for (int i = 0; i < m; i++) {
     const float f = foco_vivo(&dono, ini + i, ini + i == atual);
     const float w = anim_mistura(largura, ativa, f), h = 3 + 3 * f;
-    GfxRect marca = { x + i * passo - w * 0.5f, yc - h * 0.5f, w, h };
+    const int slot = rtl ? m - 1 - i : i;
+    GfxRect marca = { x + slot * passo - w * 0.5f, yc - h * 0.5f, w, h };
     const float op = anim_mistura(GFX_TOK_A(NV_C_GLASS_FG_38), 1, f) * a;
     if (f <= 0.004f) {
       gfx_cor(marca, 0.5f, GFX_TOK_RGB(NV_C_GLASS_FG), op);
@@ -7759,7 +7770,7 @@ static void desenhaHero(Uint32 agora, float saida) {
         heroSai = 0.0f;
         heroEntra = 1.0f;
         heroDesliza = 0.0f;
-        heroDeslizaDir = heroDirDesejado;
+        heroDeslizaDir = heroDinamicoRtl() ? -heroDirDesejado : heroDirDesejado;
       } else {
         heroDesliza = 1.0f;
         heroSai = !arteD ? 0.0f : 1.0f;
