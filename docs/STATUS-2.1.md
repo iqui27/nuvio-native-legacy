@@ -407,6 +407,10 @@ Antes de encerrar qualquer sessão, preencher aqui ou na PR correspondente:
 
 Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija este arquivo.
 
+## Estado verificado em 2026-12-31 01:12 UTC
+
+- Branch `cursor/cache-seek-proxy-d67b`, código `22f048e00` sobre `origin/integracao/2.1` `b2373b73b`. Fatia host da #764: contrato de seek/fallback e proxy HTTP em `127.0.0.1`. O intervalo inteiro dentro do prefixo sai do cache; qualquer byte fora cai para a origem, sem esperar o produtor. `tests/dc_proxy.sh` falhou antes (faltavam `dc_seek.c` e `dc_proxy.c`) e passou depois, com ASan/UBSan: prefixo pausado em 256 KiB, Range `0-4095` veio do cache, `800000-804095` e o intervalo que cruza o prefixo vieram da origem, e depois do prefixo completo o Range alto passou a sair do cache. `tests/dc_prefixo.sh` e `d1_direct_cache_usb` passaram. Portable `PASS=36 WARN=0 SKIP=0 FAIL=0`. Player e Samsung ficaram de fora. Sem merge, sem deploy, sem validação física.
+
 ## Estado verificado em 2026-12-30 21:06 UTC
 
 - Branch `cursor/recomeco-progresso-d67b`, PR [#1656](https://github.com/iqui27/nuvio-native-legacy/pull/1656), correção `3110a935c` sobre `13dcd4b18`, depois merge de `origin/integracao/2.1` `237a3c02c` (só `docs/STATUS-2.1.md`). Dois P2 em `src/player.c`: seek recusado aos 40 s com 4800 s no arquivo de partes; reassistida com Start over e checkpoint/Trakt em 3% tendo 60% salvo. `tests/player_recomeco_progresso.sh` falhou antes (`pontoArquivo` 4800 s; rewatch isolado `nTrakt==1` com parcial 60% ainda guardado na saída) e passou depois, inclusive Start over confirmado e `player_do_inicio` legado. Portable local `PASS=36 WARN=0 SKIP=0 FAIL=0`. macOS: `FAIL=2` pré-existentes (`ajustes_tri_blades` e `player_visto_trailer` linha 588, iguais na base). Sobreposição com [#1654](https://github.com/iqui27/nuvio-native-legacy/pull/1654) no mesmo `src/player.c` — não mergear as duas sem conciliar. Sem merge, sem deploy, sem validação física.
@@ -443,3 +447,4 @@ Se este arquivo e o chat divergirem, o Git/PR publicado vence; depois corrija es
 ### Cache direto USB (#764) — 30/12/2026
 
 - `devin/1798655005-764-cache-prefixo`, código `0e8cbeaa6` sobre `0265724f4`. Módulo POSIX experimental fora do player. Só libera intervalos inteiros dentro do prefixo publicado pelo produtor. Passaram no Linux com ASan/UBSan `dc_prefixo`, `d1_764_dirigido` e `d1_direct_cache_usb`. Pendentes contrato de seek/fallback, proxy HTTP e primeira reprodução com USB em Samsung Tizen 10.
+- Fatia seguinte em `cursor/cache-seek-proxy-d67b`: `dc_seek_decidir` e proxy loopback em `src/experimental/`. Ainda sem player e sem Samsung. Pendente a primeira reprodução com USB em Samsung Tizen 10.
