@@ -10080,6 +10080,7 @@ static unsigned long long spAssinatura(void) {
       h = spHi(h, r->id); h = spHi(h, r->criado);
       h = spHs(h, r->de); h = spHs(h, r->deNome); h = spHs(h, r->deAvatar);
       h = spHs(h, r->imdb); h = spHs(h, r->titulo); h = spHs(h, r->ano);
+      h = spHs(h, r->poster);
       h = spHi(h, r->modelo); h = spHs(h, r->texto);
       h = spHi(h, r->nota); h = spHi(h, r->visto); h = spHi(h, recVista[i]);
       h = spHi(h, recResp[i].reacao);
@@ -10102,6 +10103,7 @@ static unsigned long long spAssinatura(void) {
       const RecPessoa *p = &peds[i];
       h = spHs(h, p->pub); h = spHs(h, p->apelido); h = spHs(h, p->avatar);
       h = spHs(h, p->vendo); h = spHs(h, p->nome); h = spHs(h, p->selo);
+      h = spHs(h, p->bio);
       h = spHs(h, p->relacao); h = spHi(h, p->emComum); h = spHi(h, p->motivo);
     }
     // O cartao de quem eu sou: perfil publicado, apelido/bio/foto, o meu
@@ -10115,16 +10117,34 @@ static unsigned long long spAssinatura(void) {
         h = spHi(h, pf.recentes); h = spHi(h, pf.ativ);
       } else h = spHi(h, -1); }
     h = spHs(h, recomenda_meu_codigo());
+    h = spHs(h, recomenda_meu_nome());
+    { const ContaPerfil *pa = perfis_item_ativo();
+      if (pa) { h = spHs(h, pa->nome); h = spHs(h, pa->avatarUrl); h = spHs(h, pa->corHex); }
+      else h = spHi(h, -1); }
     h = spHi(h, consentEstado); h = spHi(h, recomenda_aparecer());
     h = spHi(h, recomenda_alcance()); h = spHi(h, identVisto);
     h = spHi(h, bannerVisto); h = spHi(h, juntosDispVisto);
-    // A sessao Juntos em andamento: geracao da sala cobre titulo/episodio/
-    // membros; a posicao em segundos e o que o cartao mostra — ao rolar, a
-    // folha simplesmente nao serve (e nao deve: estaria velha em segundos).
+    // A sessao Juntos em andamento: a geracao so sobe em conexao/saida, entao
+    // o retrato entra campo a campo — mesmo conjunto que desenhaSessao le:
+    // poster, episodio, estado e cada membro (id, nome, avatar, anfitriao).
     h = spHi(h, (long long)juntos_sessao_gen());
     h = spHs(h, juntos_titulo());
-    if (jm) h = spHi(h, (long long)(int)jsm_pos_alvo(jm, (double)nv_ticks64()));
-    else h = spHi(h, -1);
+    if (jm && jm->temSala) {
+      int km;
+      h = spHs(h, jm->sala.poster); h = spHs(h, jm->sala.ep);
+      h = spHi(h, jm->sala.rel.estado); h = spHi(h, jm->sala.n);
+      for (km = 0; km < jm->sala.n; km++) {
+        const JsMembro *mm = &jm->sala.m[km];
+        h = spHs(h, mm->id); h = spHs(h, mm->nome); h = spHs(h, mm->av);
+        h = spHi(h, mm->anf); h = spHi(h, mm->on);
+      }
+      // A posicao em segundos so entra quando o cartao a desenha (tocando ou
+      // pausado): em lobby/fim ela nao aparece e resumir o relogio aqui
+      // repintaria o painel parado 1x/s a toa. Quando aparece, a folha nao
+      // serve mesmo — estaria velha em segundos, como deve ser.
+      if (jm->sala.rel.estado != JSE_LOBBY && jm->sala.rel.estado != JSE_FIM)
+        h = spHi(h, (long long)(int)jsm_pos_alvo(jm, (double)nv_ticks64()));
+    } else h = spHi(h, -1);
     h = spHi(h, (long long)socialvis_revisao()); h = spHi(h, (long long)recresp_revisao());
   } else if (aba == SP_ABA_SENSE) {
     h = spHi(h, senseCartasN);
