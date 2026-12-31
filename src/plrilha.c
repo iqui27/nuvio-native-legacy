@@ -277,7 +277,8 @@ float plrilha_corpo_alfa(void) { return temUlt ? corpoA : 0.0f; }
 typedef struct {
   TxtLinha txt, hora, fim, dir, vel;
   float w;                 // largura do conteudo (sem o recuo)
-  float ds;                // o trecho do medidor no fim da linha (0 = nada)
+  float ds;                // o trecho do medidor na linha (0 = nada)
+  float dsEsq;             // TV: ate onde ele abre quando ha corpo embaixo
   int temIcone, temTxt, temFim, temVel;
   float daPil;   // 1 = o cabecalho ainda e a capsula (hora grande, sem titulo); 0 = e o da folha
 } Linha;
@@ -647,9 +648,34 @@ static void desenharLinha(const PlrIlhaPedido *p, const Linha *L, float x, float
     if (ks > 0.01f) plrui_sep(x, yc, a * ks);
     x += (1.0f + 12.0f) * ks;
   }
+  // NA TV a informacao vem antes e a hora fecha a linha, encostada no rosto:
+  // medidor | velocidade | "Termina as" | hora (dono, 31/12/2026).
+  if (layout_tv_ativo()) {
+    // Virando folha, a capsula que sai ainda mostra a velocidade e o "Termina as".
+    float ai = a * (1.0f - L->daPil);
+    if (L->ds > 0.0f) { desempenho_linha_tv(dsP, L->dsEsq, x + L->ds, yc, a); x += L->ds; }
+    if (L->temVel) {
+      txt_desenhar_alpha(L->vel, x, yc - (float)L->vel.h * 0.5f + 1.0f, ai);
+      x += (float)L->vel.w + 12.0f;
+      plrui_sep(x, yc, ai);
+      x += 1.0f + 12.0f;
+    }
+    if (L->temFim) {
+      txt_desenhar_alpha(L->fim, x, yc - (float)L->fim.h * 0.5f + 1.0f, ai * plrui_apoio(HORA_FIM_A));
+      x += (float)L->fim.w + 12.0f;
+      plrui_sep(x, yc, ai);
+      x += 1.0f + 12.0f;
+    }
+  }
   if (L->daPil > 0.0f) horaCabecalho(x + (float)L->hora.w, yc, 1.0f - L->daPil, a);
   else txt_desenhar_alpha(L->hora, x, yc - (float)L->hora.h * 0.5f, a);
   x += (float)L->hora.w;
+  if (layout_tv_ativo()) {
+#ifdef NV_SHOT_HOOKS
+    shotFimX = x; shotTemFim = L->temFim;
+#endif
+    return;
+  }
   if (L->temFim) {
     x += 12.0f;
     plrui_sep(x, yc, a);
@@ -997,6 +1023,9 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     memset(&pilAtual, 0, sizeof pilAtual);
     conteudoW = montar(p, &L, 0);
     alvoW = corpo ? ped.w : conteudoW + 28.0f * 2.0f;
+    // O medidor na TV e a capsula crescida: os recuos e o rosto sao os dela.
+    if (!corpo && dsP != DS_DESLIGADO && layout_tv_ativo())
+      alvoW = REL_PAD + conteudoW + (rel_vaga((float)L.hora.w) - (float)L.hora.w) * 0.5f + REL_COLA + REL_PAD;
     alvoH = corpo ? CAB_H + ped.h : pilH;
     { float bw = 0.0f, bh = 0.0f;
       desempenho_corpo_tam(dsP, &bw, &bh);
@@ -1192,12 +1221,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       recuoAvatar = anim_mistura(recuoAvatar, 32.0f, topoK);
       float ie = p->insetEsq > 0.0f ? p->insetEsq : 28.0f, k = 0.0f;
       // CABECALHO LIMPO das folhas e perguntas: [Titulo] ... 21:20 | (A). O avatar
-      // fecha a linha a direita do relogio, como na pilula; sem avatar (aviso,
-      // medidor) a linha encosta nos 28 px de sempre.
-      int cabAv = (corpo || p == &ult || (temUlt && corpoA > 0.01f)) && dsP == DS_DESLIGADO;   // `ult`: no quadro em que o corpo zera a hora nao salta
+      // fecha a linha a direita do relogio, como na pilula; sem avatar (aviso)
+      // a linha encosta nos 28 px de sempre.
+      int tv = layout_tv_ativo(), dsTv = tv && dsP != DS_DESLIGADO;
+      int cabAv = dsTv || ((corpo || p == &ult || (temUlt && corpoA > 0.01f)) && dsP == DS_DESLIGADO);   // `ult`: no quadro em que o corpo zera a hora nao salta
       float bordaD = cabAv ? recuoAvatar + PIL_AVATAR_D + PIL_AVATAR_GAP + 1.0f + PIL_AVATAR_GAP : 28.0f;
       // A hora fica no meio da vaga, no pixel da capsula de onde a folha nasceu.
-      if (cabAv && !L.temFim) bordaD += (rel_vaga((float)L.hora.w) - (float)L.hora.w) * 0.5f;
+      if (cabAv && (tv || !L.temFim)) bordaD += (rel_vaga((float)L.hora.w) - (float)L.hora.w) * 0.5f;
       if (conteudoVivo) {
         float lx = R.x + (R.w - L.w) * 0.5f;
         int ins = p->insetEsq > 0.0f && L.temTxt;
@@ -1205,6 +1235,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
         float wAnc = L.w - (ins ? (float)L.txt.w + 12.0f + (p->pontos > 0 ? 0.0f : 13.0f) : 0.0f);
         float ex = R.x + R.w - bordaD - wAnc;
         k = anim_clamp((R.w - (wAnc + 28.0f + bordaD)) / 40.0f, 0.0f, 1.0f);
+        if (dsTv) { k = 1.0f; L.dsEsq = R.x + 28.0f; }   // a hora parada na direita enquanto a caixa cresce
         L.daPil = p->folha ? 1.0f - cabK : 0.0f;
         if (L.daPil > 0.0f && cabPil.ativa)
           desenharEsquerdaD21(&cabPil, R.x + R.w - bordaD - (float)L.hora.w - 2.0f * PIL_AVATAR_GAP - 1.0f, yc,
@@ -1220,7 +1251,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
       }
       if (conteudoVivo && p->direita && k > 0.0f)
         txt_desenhar_alpha(L.dir, R.x + ie, yc - (float)L.dir.h * 0.5f + 1.0f, A * k * (p->cabFontes ? 1.0f : plrui_apoio(140.0f / 255.0f)));
-      else if (conteudoVivo && titulo[0] && k > 0.0f && !(p->insetEsq > 0.0f)) {
+      else if (conteudoVivo && !dsTv && titulo[0] && k > 0.0f && !(p->insetEsq > 0.0f)) {
         float max = alvoW - L.w - 28.0f - ie - 24.0f - (bordaD - 28.0f);
         if (max > 40.0f) {
           TxtLinha t = txt_linha_corta(TXT_G19M, titulo, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, max);

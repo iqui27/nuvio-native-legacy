@@ -38,6 +38,10 @@ void  desempenho_trailer(int tocando);
 // da linha. Em Menor/Grande e so o ponto e o fps.
 float desempenho_linha_w(int forma);
 void  desempenho_linha(int forma, float x, float yc, float a);
+// Na TV o trecho vem ANTES da hora: termina em `fim` (o comeco da vaga dela), com
+// o fio entre os dois e a mesma largura. Com corpo embaixo e folga na linha, ele
+// encosta em `esq`, sem fio, alinhado ao corpo.
+void  desempenho_linha_tv(int forma, float esq, float fim, float yc, float a);
 // O CORPO, abaixo da linha da hora (Menor e Grande; 0 x 0 em Minimo). `r` e a
 // area inteira abaixo da linha, na largura da ilha.
 void  desempenho_corpo_tam(int forma, float *w, float *h);
