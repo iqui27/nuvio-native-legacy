@@ -8146,14 +8146,15 @@ static int fechaOk;
 void spainel_entrada_fora(void) { fechaOk = 0; }
 // A FOLHA PRONTA. Durante a abertura nada dentro do painel se mexe, mas sombra, vidro e
 // conteudo eram pintados de novo a cada quadro: 23 ms por quadro na C9 e 27 na TCL, um
-// quadro sim outro nao perdido (25/12). O painel e pintado uma vez no lugar final, copiado
-// da tela, e a abertura leva so essa imagem: o deslize a carrega, e o crescer a partir da ilha
+// quadro sim outro nao perdido (25/12). O painel e pintado uma vez no lugar final, direto
+// na textura, e a abertura leva so essa imagem: o deslize a carrega, e o crescer a partir da ilha
 // abre uma janela sobre ela (o conteudo aparece no lugar, como antes). Tecla, troca de aba ou outra altura no meio
 // voltam ao desenho vivo, que esta na mesma pose.
 static GfxMini folha;
 static int folhaOk, folhaUso, folhaPintando, folhaDesligada, folhaAba, folhaVid, folhasUsadas;
 static Uint32 folhaTentouEm;
 static float folhaH;
+static int folhaTelaW, folhaTelaH;
 static unsigned folhaCtx;
 static unsigned folhaRev, folhaTecla;
 static unsigned folhaRevSalvos, folhaRevCatItens, folhaRevOrg, folhaRevRet, folhaAgendaVer;
@@ -10171,6 +10172,9 @@ static unsigned long long spAssinatura(void) {
 }
 
 static int folhaMesma(void) {
+  int w, h;
+  gfx_tamanho_tela(&w, &h);
+  if (w != folhaTelaW || h != folhaTelaH) return 0;
   float acR = 0.0f, acG = 0.0f, acB = 0.0f;
   ajustes_acento(&acR, &acG, &acB);
   return folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
@@ -10200,7 +10204,7 @@ static int folhaPreparavel(void) {
   static int aba0, vid0, foco0;
   static float h0, scroll0;
   const int vid = ajustes_vidro() != 0;
-  // Escala de interface (TPK 115% etc.): gfx_folha_copiar recusa a copia com
+  // Escala de interface (TPK 115% etc.): o preparo da folha recusa a pintura com
   // a camada ampliada ativa, e sem este gate o painel repintava inteiro a cada
   // 1 s para sempre sem a folha nunca existir.
   // DECISAO DO DONO: a folha so existe no Solido. Na C9 o preparo no Vidro
@@ -10226,40 +10230,61 @@ static int folhaPreparavel(void) {
   }
   return agora - desde >= 250u;
 }
-// A preparacao acontece antes deste quadro comecar a sair: o painel final e
-// pintado uma vez, copiado nas duas metades e a tela volta limpa para o desenho
-// normal. O piso continua valido: esta passagem so olha para ele, nao o refaz.
+static void painelSeda(GfxRect p, float raioForma, float as, int vid) {
+  static GfxPanoCache assada;
+  GfxPano q = { p.w, fminf(p.h, 640.0f), 1.7f + sedaFase, anim_clamp(sedaEntra, 0, 1), sedaAtivo, vid ? 0.62f : 1.0f, sedaFio };
+  float op = as;
+  if (ajustes_animacoes_reduzidas()) { op *= q.entra; q.entra = 1.0f; q.ativo = 0.0f; q.fase = 1.7f; }
+  if (sedaEntra > 0.002f) gfx_sense_pano_assado(&assada, p, raioForma * p.h, &q, op);
+}
+
+static void painelConteudo(float x, float a, float al, Uint32 agora);
+int gfx_folha_assar(GfxMini *m, GfxRect r, void (*pintar)(int, Uint32), Uint32 agora);
+
+// O deslize usa a direita. A ilha mistura a esquerda (material e seda)
+// com a direita (mais titulo, abas e corpo) conforme o conteudo aparece.
+// O Solido sem cantos cobre o fundo inteiro. Veu, sombra e fio ficam na tela.
+static void folhaPintar(int cheia, Uint32 agora) {
+  GfxRect p = { SP_X, SP_Y, SP_W, spAltura() };
+  if (!cheia) p.x -= p.w;
+  painelSolido(p, 0.0f, 1.0f);
+  painelSeda(p, 0.0f, 1.0f, 0);
+  if (cheia) painelConteudo(0.0f, 1.0f, trocaEntra(), agora);
+}
+
 static void folhaPreparar(Uint32 agora, int vid) {
   if (folhaDesligada || folhaPintando || folhaOk) return;
   if (!folhaPreparavel()) return;
   if (folhaTentouEm && SDL_GetTicks() - folhaTentouEm < 1000u) return;
-  fundoCopia();
   unsigned faltas0 = tex_n_falta;
-  { const float e = entrada, ep = entradaP;
+  const float e = entrada, ep = entradaP;
+  entrada = entradaP = 1.0f;
+  folhaPintando = 1;
+  folhaSense.w = 0.0f;
+  morfOn = spPont = 0;
+  int assada = vid ? -1 : gfx_folha_assar(&folha, folhaLugar(), folhaPintar, agora);
+  folhaOk = assada > 0;
+  if (assada < 0) {
+    // FBO indisponivel, geometria incompativel ou Vidro (se o gate for reaberto).
     const int pisoEstava = pisoNaTela;
-    entrada = entradaP = 1.0f; folhaPintando = 1; folhaOk = 0; pisoNaTela = 0;
-    folhaSense.w = 0.0f;
-    desenharPainel(agora);
-    entrada = e; entradaP = ep; folhaPintando = 0; pisoNaTela = pisoEstava; }
-  gfx_sem_recorte();
-  // ARTE PEDIDA E AUSENTE nesta pintura (a capa que chega depois): copiar
-  // agora congelaria o cartao vazio e a folha o repetiria em toda reabertura.
-  // Nao prepara — a espera de 1 s entre tentativas da a arte tempo de chegar,
-  // e o pedido que falha de vez sai da contagem (tex_cache desiste) e deixa o
-  // preparo sair com o vazio definitivo, que e a cara certa dele.
-  if (tex_n_falta != faltas0) {
+    pisoNaTela = 0;
     fundoCopia();
+    desenharPainel(agora);
+    gfx_sem_recorte();
+    if (folhaOk && tex_n_falta == faltas0) folhaOk = gfx_folha_copiar(&folha, folhaLugar(), 1);
+    fundoCopia();
+    pisoNaTela = pisoEstava;
     if (pisoNaTela) gfx_piso_desenhar();
-    folhaTentouEm = SDL_GetTicks();
-    return;
   }
-  if (folhaOk) folhaOk = gfx_folha_copiar(&folha, folhaLugar(), 1);
-  fundoCopia();
-  if (pisoNaTela) gfx_piso_desenhar();
+  entrada = e; entradaP = ep;
+  folhaPintando = 0;
+  // Arte ainda a caminho: nunca publicar uma folha parcial.
+  if (tex_n_falta != faltas0) folhaOk = 0;
   if (!folhaOk) { folhaTentouEm = SDL_GetTicks(); return; }
   folhaTentouEm = 0;
   folhaAba = aba; folhaVid = vid; folhaTecla = spTeclaGer; folhaH = spAltura();
-  folhaCtx = gfx_ctx_geracao(); folhaRev = spFundoRev; folhaFoco = foco; folhaScroll = scrollY;
+  gfx_tamanho_tela(&folhaTelaW, &folhaTelaH);
+  folhaRev = spFundoRev; folhaFoco = foco; folhaScroll = scrollY;
   folhaRevSalvos = salvos_revisao(); folhaRevCatItens = cat_revisao_itens();
   folhaRevOrg = sorg_revisao(); folhaRevRet = cw_retido_rev();
   folhaCatN = cat_n(); folhaFonte = ajustes_fonte_biblioteca();
@@ -10280,7 +10305,6 @@ static void folhaPreparar(Uint32 agora, int vid) {
 // caminho vivo; a copia nasce depois, num quadro estavel, e serve as reaberturas.
 static int folhaPronta(void) {
   if (folhaDesligada || folhaPintando) return 0;
-  if (folhaOk && folhaCtx != gfx_ctx_geracao()) { gfx_mini_liberar(&folha); folhaOk = 0; }
   if (folhaOk) {
     if (folhaMesma()) return folhaServe();
     folhaOk = 0;
@@ -10288,13 +10312,20 @@ static int folhaPronta(void) {
   return 0;
 }
 static void desenharPainel(Uint32 agora) {
-  float a = entrada, vf = spVeuFator(), x, xp, al = trocaEntra();
+  float a = entrada, vf = spVeuFator(), x, al = trocaEntra();
   float ph = spAltura();
   float raioPainel = painelAmigos() ? NV_R_ISLAND : SP_RAIO;
   float raioForma = ph > 1.0f ? raioPainel / ph : 0.0f;   // fracao da ALTURA
   const int vid = ajustes_vidro() != 0;
   GLuint blurTex = 0;
   GfxRect forma = { SP_X, SP_Y, SP_W, spAltura() };
+  // Mesmo um preparo sem arte pode ter alocado o FBO. Os nomes do
+  // contexto anterior nao podem ser reutilizados nem apagados no novo.
+  if (folhaCtx != gfx_ctx_geracao()) {
+    folhaCtx = gfx_ctx_geracao();
+    folha = (GfxMini){0};
+    folhaOk = 0;
+  }
   folhaPreparar(agora, vid);
   if (raioForma > 0.5f) raioForma = 0.5f;
   morfOn = 0;
@@ -10437,16 +10468,16 @@ static void desenharPainel(Uint32 agora) {
     }
     /* A SEDA, so na aba Sense: nasce no icone da faixa ao entrar e volta para ele ao sair.
        As outras abas sao neutras. */
-    { static GfxPanoCache assada;
-      GfxPano q = { p.w, fminf(p.h, 640.0f), 1.7f + sedaFase, anim_clamp(sedaEntra, 0, 1), sedaAtivo, vid ? 0.62f : 1.0f, sedaFio };
-      float op = as;
-      if (ajustes_animacoes_reduzidas()) { op *= q.entra; q.entra = 1.0f; q.ativo = 0.0f; q.fase = 1.7f; }
-      if (sedaEntra > 0.002f) gfx_sense_pano_assado(&assada, p, raioForma * p.h, &q, op); }
+    painelSeda(p, raioForma, as, vid);
     if (morfSense) gfx_sense_fluxo(p, raioForma*p.h, senseFaseAgora(), 2, as*(1-entrada));
   }
 
   if (folhaPintando) folhaOk = gfx_folha_copiar(&folha, folhaLugar(), 0);
   if (morfSense && a < .001f) return;
+  painelConteudo(x, a, al, agora);
+}
+
+static void painelConteudo(float x, float a, float al, Uint32 agora) {
   // Tudo daqui para baixo fica preso ao painel: sem o recorte, a lista rolada
   // desenha por cima do cabecalho e por baixo da borda inferior.
   gfx_recorte(SP_X + x, SP_Y, SP_W, spAltura());
@@ -10457,7 +10488,6 @@ static void desenharPainel(Uint32 agora) {
     senseOnde = i18n(perfil_infantil_ativo() ? FT_GOSTO_LLM_SO_ESTA_TV
                 : (farolconsent_llm_ativo() ? FT_SENSE_SERVIDOR_ATIVO : FT_GOSTO_LLM_SO_ESTA_TV));
   }
-  xp = x;
   // Reuse the same localized title for the incoming and outgoing animation.
   if (painelAmigos() && foco != SP_FOCO_ABAS) {
     float tx = SP_X + x + SP_AM_PAD, ty = SP_Y + SP_AM_PAD;
@@ -10499,8 +10529,8 @@ static void desenharPainel(Uint32 agora) {
     if (temAbas()) desenhaAbas(x, a, SP_W - 2.0f * SP_ABAS_X);
   }
   if (corpoAntTem)
-    gfx_mini_desenhar(&corpoAnt, (GfxRect){ SP_X + xp + (trocaX + corpoAntX) * SP_TROCA_DESLIZE, SP_Y, SP_W, SP_H }, 0.0f, a * corpoAntA * trocaSai());
-  desenharCorpo(xp, xp + trocaX * SP_TROCA_DESLIZE, a * al, agora);
+    gfx_mini_desenhar(&corpoAnt, (GfxRect){ SP_X + x + (trocaX + corpoAntX) * SP_TROCA_DESLIZE, SP_Y, SP_W, SP_H }, 0.0f, a * corpoAntA * trocaSai());
+  desenharCorpo(x, x + trocaX * SP_TROCA_DESLIZE, a * al, agora);
 }
 // So o corpo da aba (ou da folha que a cobre), dentro do recorte de quem chama.
 static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
