@@ -1271,6 +1271,7 @@ extern int gfx_brilho_geracoes, gfx_brilho_fbo_trocas;
 // Arte em cover puro com cantos de `raioPx` (so os de cima com `soTopo`).
 void gfx_arte_cover(GfxRect r, GLuint tex, float texAsp, float raioPx, int soTopo, float a);
 // O mesmo, com `pb` de 0 (cor) a 1 (preto e branco).
+int gfx_veu_tabelas(void);   // quantos veus pretos sobre video sairam da tabela (teste)
 int  gfx_programas_enxutos(void);
 // O cartao do titulo (GFX_JANELA, janela em gfx_janela_atual) com as duas rampas de
 // tres paradas da mesma tinta, em x e em y (fracao de r), numa passada. `pg`/`e` =

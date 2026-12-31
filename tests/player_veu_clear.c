@@ -17,6 +17,9 @@
 #include <string.h>
 enum { W = 1920, H = 1080 };
 static unsigned char *A, *B;
+extern unsigned gfx_var_desligadas;
+enum { TAB = 1u << 21 };   // PV_GRAD_TAB
+static int tabelas[2];
 static void ler(unsigned char *p) { glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, p); }
 static void inicio(void) {
   gfx_novo_quadro();
@@ -88,6 +91,28 @@ int main(void) {
       ok &= r1 == r0 - 1;
     }
   }
+  // 3. os dois degrades pretos dos controles = tabela pronta, contra a conta por ponto.
+  for (int i = 0; i < 80; i++) gfx_aquecer();
+  for (int k = 0; k < 8; k++) {
+    static const float p4[] = { 0.0f, 0.23f, 0.58f, 1.0f }, p2[] = { 0.0f, 1.0f };
+    const float a = k & 1 ? 0.37f : 1.0f, busca = k & 2 ? 0.5f : 0.0f, alt = 620.0f + 280.0f * busca;
+    const unsigned c4[4] = { 0, (unsigned)(48 * a), (unsigned)(170 * a), (unsigned)(227 * a) }, c2[2] = { (unsigned)(48 * a), 0 };
+    char nome[60];
+    gfx_hdr_ui = k & 2 ? 0.80f : 1.0f;
+    gfx_definir_efeitos_leves(k >> 2);
+    gfx_aquecer(); gfx_aquecer(); gfx_aquecer();
+    for (int v = 0; v < 2; v++) {
+      gfx_var_desligadas = v ? 0 : TAB;
+      inicio();
+      gfx_degrade((GfxRect){ 0, NV_TELA_H - alt, NV_TELA_W, alt }, 0, 0, 4, p4, c4);
+      gfx_degrade((GfxRect){ 0, 0, NV_TELA_W, 220 }, 0, 0, 2, p2, c2);
+      tabelas[v] = gfx_veu_tabelas(); ler(v ? B : A);
+    }
+    snprintf(nome, sizeof nome, "degrades %d", k);
+    ok &= comparar(nome, 1, 0) && tabelas[1] == tabelas[0] + 2;
+    ok &= A[(20 * W + 900) * 4 + 3] > 40;   // ha veu de verdade
+  }
+  gfx_hdr_ui = 1.0f; gfx_definir_efeitos_leves(0);
   // Fora do video o vidro desfoca o fundo: a tampa fica como camada propria.
   gfx_hdr_ui = 1.0f;
   gfx_novo_quadro(); glClearColor(0.3f, 0.2f, 0.1f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
