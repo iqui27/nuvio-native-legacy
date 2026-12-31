@@ -308,7 +308,8 @@ void gfx_escala_txt_definir(float s) { if (!escTxtFixa) escTxt = (s >= 0.8f && s
 float gfx_escala_ui(void) { return escUi * escTxt; }
 float gfx_escala_ui_base(void) { return escUi; }
 float gfx_escala_txt(void) { return escTxt; }
-float gfx_poster_k(void) { return escAtiva != 1.0f ? 1.0f / escTxt : 1.0f; }
+// Abaixo de 100% a tela inteira fica menor, cartaz incluido: nada volta ao px antigo.
+float gfx_poster_k(void) { return escAtiva != 1.0f && escTxt > 1.0f ? 1.0f / escTxt : 1.0f; }
 float gfx_escala(void) { return escAtiva; }
 float gfx_escala_entrar(void) { float a = escAtiva; escAtiva = escUi * escTxt; return a; }
 float gfx_escala_tela_txt(void) { return (escTxt != 1.0f && escAtiva == escTxt) ? escTxt : 1.0f; }
@@ -7414,13 +7415,19 @@ static void dinResolverAdiado(void) {
 // rampa de borda do SDF e as quinas arredondadas continuarem vendo o fundo.
 // Com a tesoura ativa guarda so a parte visivel. Nenhuma chamada GL.
 void gfx_mascara_opaca(GfxRect r, float raioPx) {
-  float c = (raioPx > 0.0f ? raioPx : 0.0f) + 1.0f;
+  float c, m = 1.0f;
   GfxRect a, b;
-  if (!dinPendente || !dinAdiado || miniAtiva || snapAtivo || giroOn || escAtiva != 1.0f ||
+  if (!dinPendente || !dinAdiado || miniAtiva || snapAtivo || giroOn ||
       gfx_opacidade_grupo < 0.999f) return;
+  if (escAtiva != 1.0f) {
+    // dinOp fala em px da tela. O encaixe move a borda ate meio pixel: 2 px para dentro.
+    r.x *= escAtiva; r.y *= escAtiva; r.w *= escAtiva; r.h *= escAtiva; raioPx *= escAtiva;
+    m = 2.0f;
+  }
+  c = (raioPx > 0.0f ? raioPx : 0.0f) + m;
   if (r.w < 2.0f * c + 4.0f || r.h < 2.0f * c + 4.0f || dinNOp + 2 > DIN_NOP) return;
-  a = (GfxRect){ r.x + c, r.y + 1.0f, r.w - 2.0f * c, r.h - 2.0f };
-  b = (GfxRect){ r.x + 1.0f, r.y + c, r.w - 2.0f, r.h - 2.0f * c };
+  a = (GfxRect){ r.x + c, r.y + m, r.w - 2.0f * c, r.h - 2.0f * m };
+  b = (GfxRect){ r.x + m, r.y + c, r.w - 2.0f * m, r.h - 2.0f * c };
   if (recorteAtivo) {
     // recorteBox e em pixels do buffer, origem embaixo: volta ao layout.
     float ex = (float)telaW / NV_TELA_W, ey = (float)telaH / NV_TELA_H;

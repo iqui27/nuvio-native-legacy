@@ -28,7 +28,7 @@ static void confere_em(int linha, int modo, float degrau, float ui, const char *
   assert(tamanhoUiModo() == modo && tamanhoUiVersao == TAMANHO_UI_VERSAO);
   assert(nearf(ajustes_degrau_texto(), degrau) && nearf(txt_degrau(), degrau));
   assert(nearf(ajustes_tamanho_ui(), ui) && nearf(gfx_escala_ui_base(), ui));
-  assert(nearf(gfx_escala_txt(), 1.0f));   // a tela inteira nunca e ampliada
+  assert(nearf(gfx_escala_txt(), modo == TAMANHO_UI_90 ? 0.9f : 1.0f));   // a tela inteira nunca e ampliada
   assert(!strcmp(textoValor(AJ_TAMANHO_UI), i18n(rotulo)));
 }
 #define confere(...) confere_em(__LINE__, __VA_ARGS__)
@@ -44,9 +44,9 @@ int main(int argc, char **argv) {
   dados_iniciar(dir);
   ajustes_dir(dir);
   confere(UI_SIZE_AUTO, automatico, 1.0f, "Automático");
-  assert(nOpcoesLista(AJ_TAMANHO_UI) == 3);
-  for (int i = 0; i < 3; i++) assert(ajOpcoesListaIdx(AJ_TAMANHO_UI, ajOpcoesListaVal(AJ_TAMANHO_UI, i)) == i);
-  assert(passoAdiante(AJ_TAMANHO_UI, 1) == 0 && passoAdiante(AJ_TAMANHO_UI, -1) == 7);
+  assert(nOpcoesLista(AJ_TAMANHO_UI) == 4);
+  for (int i = 0; i < 4; i++) assert(ajOpcoesListaIdx(AJ_TAMANHO_UI, ajOpcoesListaVal(AJ_TAMANHO_UI, i)) == i);
+  assert(passoAdiante(AJ_TAMANHO_UI, 1) == TAMANHO_UI_90 && passoAdiante(AJ_TAMANHO_UI, -1) == 7);
   montarTela();
   { int linha = -1;
     for (int i = 0; i < AJ_N_TELA; i++) if (TELA[i].tipo == IT_OPC && TELA[i].op == AJ_TAMANHO_UI) linha = i;
@@ -73,6 +73,14 @@ int main(int argc, char **argv) {
   assert(definirValorDireto(AJ_TAMANHO_UI, 0));   // 100% vale tambem na TV pequena
   confere(0, 1.0f, 1.0f, "100%");
   ajustes_dir(dir);
+  confere(0, 1.0f, 1.0f, "100%");
+
+  assert(definirValorDireto(AJ_TAMANHO_UI, TAMANHO_UI_90));   // tudo menor, cartaz incluido
+  confere(TAMANHO_UI_90, 0.9f, 1.0f, "90%");
+  { float a = gfx_escala_txt_entrar(); assert(nearf(gfx_poster_k(), 1.0f)); gfx_escala_sair(a); }
+  ajustes_dir(dir);
+  confere(TAMANHO_UI_90, 0.9f, 1.0f, "90%");
+  assert(definirValorDireto(AJ_TAMANHO_UI, 0));
   confere(0, 1.0f, 1.0f, "100%");
 
   assert(dados_gravar("ajustes-p2.txt", "tamanhoUiLocal 3\n"));
