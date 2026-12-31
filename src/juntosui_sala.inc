@@ -1405,13 +1405,13 @@ static void f10s_status_montar(const F10UiCtx *ctx, const JsMotor *m, uint64_t a
 
   if (t28b) {
     snprintf(L->txt, sizeof L->txt, "%s", i18n("A conexão caiu. Tente entrar de novo."));
-    L->tok = NV_C_AMBER;
+    L->tok = NV_C_PRESSURE_WARN;
   } else if (t28a) {
     snprintf(L->txt, sizeof L->txt, "%s", i18n("Aguardando a conexão com a sala"));
     L->spin = 1;
   } else if (semLocal) {
     snprintf(L->txt, sizeof L->txt, "%s", i18n("Escolha outra fonte para começar."));
-    L->tok = NV_C_AMBER;
+    L->tok = NV_C_PRESSURE_WARN;
   } else if (semOutro >= 0) {
     const char *u = NULL, *qn = NULL;
     f10s_rosto_membro(ctx, m, &m->sala.m[semOutro], &u, &qn);
@@ -2439,7 +2439,7 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
     }
 
     /* O arco fecha e o anel verde acende no lugar dele; o selo entra junto. */
-    if (sem > 0.0f) f10s_anel_tok(avBox, 0.5f, 3.0f, NV_C_AMBER, cardA * sem);
+    if (sem > 0.0f) f10s_anel_tok(avBox, 0.5f, 3.0f, NV_C_PRESSURE_WARN, cardA * sem);
     if (giro > 0.005f) {
       float sr, sg, sb, sa;
       f10s_anel_tok(avBox, 0.5f, 3.0f, NV_C_GLASS_DIVIDER, cardA * giro);
@@ -2473,10 +2473,10 @@ static void f10s_desenhar_lugar(F10UiCtx *ctx, const JsMotor *m, int i,
     /* A frase velha sai antes de a nova entrar. */
     if (sem > 0.5f) {
       const float a2 = cardA * (2.0f * sem - 1.0f);
-      TxtLinha tl = f10s_medir_tok(esSub, i18n("Sem fonte"), NV_C_AMBER, maxW - 22.0f);
+      TxtLinha tl = f10s_medir_tok(esSub, i18n("Sem fonte"), NV_C_PRESSURE_WARN, maxW - 22.0f);
       float sx = cx - (22.0f + (float)tl.w) * 0.5f;
       f10s_icone_tok((GfxRect){ sx, cy + 167.0f + ((float)tl.h - 16.0f) * 0.5f, 16.0f, 16.0f },
-                     "aj_triangle-alert", NV_C_AMBER, a2);
+                     "aj_triangle-alert", NV_C_PRESSURE_WARN, a2);
       txt_desenhar_alpha(tl, sx + 22.0f, cy + 167.0f, a2);
     } else {
       const float a2 = cardA * (1.0f - 2.0f * sem) * (pronto ? fabsf(2.0f * resolvido - 1.0f) : 1.0f);
@@ -2595,12 +2595,20 @@ static float f10s_convite_y_amigos(int modo, int temCel) {
   return modo == 2 ? 258.0f : 150.0f + (modo == 1 ? 252.0f : 226.0f) + (temCel ? 80.0f : 0.0f);
 }
 
+/* O canto da hora na tela virtual (juntosui_priv.h). */
+static F10Rect f10s_canto(const F10UiCtx *ctx, F10Rect r) {
+  r.x += ctx->cantoX;
+  r.y += ctx->cantoY;
+  return r;
+}
+
 static F10Rect f10s_convite_rect(const F10UiCtx *ctx, uint64_t agoraMs) {
   char celId[COMP_ID_MAX], celNome[COMP_NOME_MAX];
   int temCel = f10s_companion_obter_alvo(ctx, celId, sizeof celId, celNome, sizeof celNome);
   float h = f10s_convite_y_amigos(f10s_conv_modo(ctx, agoraMs), temCel) + 27.0f +
             (float)(ctx->nAmigos > 0 ? ctx->nAmigos : 1) * 68.0f + 27.0f;
-  return (F10Rect){ 1232.0, 31.0, 640.0, (double)fminf(1001.0f, h) };
+  return f10s_canto(ctx, (F10Rect){ 1232.0, 31.0, 640.0,
+                                    (double)fminf(1001.0f + 2.0f * ctx->sobraY - (48.0f + REL_TOPO) * ctx->margem, h) });
 }
 
 static void f10s_corpo_convite(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, F10Frame fr,
@@ -3014,7 +3022,7 @@ static void f10s_corpo_sala(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs, F
                  sr, sg, sb, sa * (float)sp.ring_alpha * stA);
       } else if (L.aviso) {
         f10s_icone_tok((GfxRect){ tx, sy + ((float)tl.h - 26.0f) * 0.5f, 26.0f, 26.0f },
-                       "aj_triangle-alert", NV_C_AMBER, stA);
+                       "aj_triangle-alert", NV_C_PRESSURE_WARN, stA);
       }
       tx += marcaW;
       if (L.prontos[0]) {
@@ -3118,12 +3126,12 @@ static void f10s_desenhar_camadas(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
   const uint32_t veuPlayer = vid ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO;
   float corpo[NCAM], mat = 0.0f, mx, my, fontes = 0.0f;
   F10sPergunta q;
-  F10Rect cx = f10_rect_island_rest();
+  F10Rect cx = f10s_canto(ctx, f10_rect_island_rest());
   int k, j, topo = BASE;
 
   c[BASE].on = comSala;
   c[BASE].f = frSala;
-  c[BASE].d = f10_rect_lobby();
+  c[BASE].d = f10s_canto(ctx, f10_rect_lobby());
   c[CONVITE].s = &ctx->surfConvite;
   c[AJUSTES].s = &ctx->surfAjustes;
   c[PERGUNTA].s = &ctx->surfPergunta;
@@ -3140,7 +3148,7 @@ static void f10s_desenhar_camadas(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
     c[CONVITE].veu = ctx->conviteSobrePlayer ? veuPlayer : NV_C_VEU_TELA_SOLIDO;
   }
   if (c[AJUSTES].on) {
-    c[AJUSTES].d = f10_rect_ajustes();
+    c[AJUSTES].d = f10s_canto(ctx, f10_rect_ajustes());
     c[AJUSTES].veu = NV_C_VEU_TELA_SOLIDO;
   }
   if (c[PERGUNTA].on) {
@@ -3225,7 +3233,7 @@ static void f10s_desenhar_camadas(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
         mat *= (float)f10_unit(1.0 - 2.0 * c[PERGUNTA].f.g);
         f10s_desenhar_relogio(ctx, m, (float)(cx.x + cx.w) - 48.0f, (float)cx.y + 44.0f, corpo[PERGUNTA]);
       }
-      f10s_desenhar_relogio(ctx, m, 1872.0f - mx, 31.0f + my, mat);
+      f10s_desenhar_relogio(ctx, m, 1872.0f + ctx->cantoX - mx, 31.0f + ctx->cantoY + my, mat);
     } else {
       if (topo != BASE) {
         gfx_vidro_camada = 1;
@@ -3255,9 +3263,10 @@ static void f10s_desenhar_camadas(F10UiCtx *ctx, const JsMotor *m, uint64_t agor
 
 /* Titulo da tela e do que se vai assistir, sobre o fundo do lobby. */
 static void f10s_desenhar_titulos(const F10UiCtx *ctx, const JsMotor *m, float islandA) {
+  const float px = 96.0f * (1.0f + ctx->margem) - ctx->sobraX, yb = ctx->sobraY - 140.0f * ctx->margem;
   /* Topo esquerdo: "Assistir Juntos" */
   f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_30B : TXT_PAPEL_TITLE, i18n("Assistir Juntos"),
-                 96.0f, 60.0f, NV_C_GLASS_FG, islandA, 700.0f);
+                 px, 60.0f * (1.0f + ctx->margem) - ctx->sobraY, NV_C_GLASS_FG, islandA, 700.0f);
 
   /* Rodape esquerdo: logo do titulo + meta */
   {
@@ -3267,7 +3276,7 @@ static void f10s_desenhar_titulos(const F10UiCtx *ctx, const JsMotor *m, float i
     const char *colon = strchr(m->sala.ep, ':');
     char meta[256];
     logotitulo_desenhar(ci, tit, TXT_PAPEL_HERO,
-                        96.0f, 762.0f, 690.0f, 114.0f, 690.0f, islandA);
+                        px, 762.0f + yb, 690.0f, 114.0f, 690.0f, islandA);
     if (colon) (void)sscanf(colon + 1, "%d:%d", &tNum, &eNum);
     if (ctx->shotMeta[0]) {
       snprintf(meta, sizeof meta, "%s", ctx->shotMeta);
@@ -3276,7 +3285,7 @@ static void f10s_desenhar_titulos(const F10UiCtx *ctx, const JsMotor *m, float i
     } else {
       snprintf(meta, sizeof meta, "%s", tit);
     }
-    f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_26M : TXT_PAPEL_T28M, meta, 96.0f, 901.0f, NV_C_GLASS_FG_88, islandA, 820.0f);
+    f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_26M : TXT_PAPEL_T28M, meta, px, 901.0f + yb, NV_C_GLASS_FG_88, islandA, 820.0f);
   }
 }
 
@@ -3421,16 +3430,16 @@ static void f10s_desenhar_cena_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_
     const char *tit = (m && m->sala.titulo[0]) ? m->sala.titulo : juntos_titulo();
     int tNum = 0, eNum = 0;
     const char *colon = m ? strchr(m->sala.ep, ':') : NULL;
-    txt_desenhar_alpha(th, 120.0f, 39.0f, texA);
+    txt_desenhar_alpha(th, 120.0f * (1.0f + ctx->margem) - ctx->sobraX, 39.0f + ctx->cantoY, texA);
     if (colon) (void)sscanf(colon + 1, "%d:%d", &tNum, &eNum);
     if (tNum > 0 && eNum > 0) snprintf(meta, sizeof meta, i18n("%s · Temporada %d · Episódio %d"), tit, tNum, eNum);
     else snprintf(meta, sizeof meta, "%s", tit);
     f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_18M : TXT_PAPEL_CAPTION, meta,
-                   120.0f + (float)th.w + 24.0f, 52.0f, NV_C_GLASS_FG_88, texA, 900.0f);
+                   120.0f * (1.0f + ctx->margem) - ctx->sobraX + (float)th.w + 24.0f, 52.0f + ctx->cantoY, NV_C_GLASS_FG_88, texA, 900.0f);
   }
   if (p.tudo >= 1.0f) {
     const float g = ctx->surfPergunta.active ? (float)f10_unit(f10_surf_eval(&ctx->surfPergunta, agoraMs, red).g) : 0.0f;
-    f10s_desenhar_relogio(ctx, m, 1872.0f - REL_PAD, REL_YC - 20.0f, 1.0f - g);
+    f10s_desenhar_relogio(ctx, m, 1872.0f + ctx->cantoX - REL_PAD, REL_YC - 20.0f + ctx->cantoY, 1.0f - g);
   }
 
   if (p.digito > 0 && p.digA * p.tudo > 0.005f) {
@@ -3463,8 +3472,8 @@ static void f10s_desenhar_cena_contagem(F10UiCtx *ctx, const JsMotor *m, uint64_
       const JsMembro *mb = &m->sala.m[i];
       const char *url = NULL, *quem = NULL;
       /* Sai do anel de 118 do lugar e chega ao de 88 da fileira. */
-      float srcX = 1112.0f + 380.0f + ctx->seatX[i] - 59.0f;
-      float srcY = 121.0f;
+      float srcX = 1112.0f + ctx->cantoX + 380.0f + ctx->seatX[i] - 59.0f;
+      float srcY = 121.0f + ctx->cantoY;
       float lado = 118.0f + (88.0f - 118.0f) * tDisc;
       float esc = lado / 88.0f;
       float dstX = baseX + (float)i * (itemW + gap);
@@ -3582,8 +3591,9 @@ void f10_sala_desenhar_cinema(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs)
     f10s_desenhar_cena_contagem(ctx, m, agoraMs, p);
   }
   if (headerA > 0.005f) {
+    const float px = 120.0f * (1.0f + ctx->margem) - ctx->sobraX;
     th = f10s_medir_tok(TXT_PAPEL_DISPLAY, i18n("O título começou"), NV_C_GLASS_FG, 0.0f);
-    txt_desenhar_alpha(th, 120.0f, 39.0f, headerA);
+    txt_desenhar_alpha(th, px, 39.0f + ctx->cantoY, headerA);
     if (m) {
       char leg[240];
       int tNum = 0, eNum = 0, outros = 0, j;
@@ -3610,14 +3620,14 @@ void f10_sala_desenhar_cinema(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs)
       } else {
         snprintf(leg, sizeof leg, "%s", tit);
       }
-      f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_18M : TXT_PAPEL_CAPTION, leg, 120.0f + (float)th.w + 24.0f, 52.0f,
+      f10s_texto_tok(layout_tv_ativo() ? TXT_VOD_18M : TXT_PAPEL_CAPTION, leg, px + (float)th.w + 24.0f, 52.0f + ctx->cantoY,
                      NV_C_GLASS_FG_88, headerA, 1080.0f);
     }
 
     nb = f10s_cinema_build_items(m, items);
     if (nb > 0) focusedIdx = f10_focus_resolve(items, nb, &ctx->focoSala, F10_ACT_ASSISTIR);
-    x = 120.0f;
-    y = 928.0f;
+    x = px;
+    y = 928.0f + ctx->sobraY - 92.0f * ctx->margem;
     for (i = 0; i < nb; i++) {
       const char *rot = items[i].action_id == F10_ACT_ASSISTIR ? i18n("Assistir")
                       : items[i].action_id == F10_ACT_PEDIR_PAUSA ? i18n("Pedir pausa")
@@ -3637,7 +3647,7 @@ void f10_sala_desenhar_cinema(F10UiCtx *ctx, const JsMotor *m, uint64_t agoraMs)
   }
 
   /* M6: 1 unico relogio sempre acima da superficie a 100% durante toda a transicao! */
-  f10s_desenhar_relogio(ctx, m, 1872.0f - REL_PAD, REL_YC - 20.0f, 1.0f);
+  f10s_desenhar_relogio(ctx, m, 1872.0f + ctx->cantoX - REL_PAD, REL_YC - 20.0f + ctx->cantoY, 1.0f);
 }
 
 /* ---- Desenho: D-01 T39 Sala descartada no Detalhe (M15) ------------------ */
@@ -3665,6 +3675,7 @@ void f10_sala_desenhar_t39(F10UiCtx *ctx, uint64_t agoraMs) {
   if (fr.g <= 0.005 && !ctx->surfT39.open) return;
 
   pose = f10_m15_eval(fr, red);
+  pose.rect = f10s_canto(ctx, pose.rect);
   r = f10_ui_rect(pose.rect);
   bodyA = (float)pose.content_alpha;
   avA = (float)pose.avatar_alpha;
@@ -3773,7 +3784,7 @@ void f10_sala_bloco_fontes_desenhar(F10UiCtx *ctx, const JsMotor *m,
     }
     f10s_texto_tok(TXT_PAPEL_CAPTION, detBuf, x + 76.0f, ry + 35.0f, NV_C_GLASS_FG_66, a, w * 0.42f);
 
-    stTok = sem ? NV_C_AMBER : pr ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_88;
+    stTok = sem ? NV_C_PRESSURE_WARN : pr ? NV_C_PRESSURE_OK : NV_C_GLASS_FG_88;
     if (sem) {
       snprintf(stBuf, sizeof stBuf, "%s", i18n("Sem fonte"));
     } else if (pr) {

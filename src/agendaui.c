@@ -183,6 +183,7 @@
 #include "vistoep.h"
 #include "textogate.h"
 #include "layout.h"
+#define NV_TXT_TELA   // ANC: margens da TV no mesmo pixel real (escala.h)
 #include "escala.h"
 #include "ponteiro.h"
 #include "rolagemtoque.h"
@@ -194,7 +195,7 @@
 #include <math.h>
 
 // TAMANHO DA INTERFACE. Na TV a tela e a das pranchas AG-01..AG-11 (Fluxo 02,
-// 22/12), medida e desenhada em 1920x1080 sem ampliacao: ver agendatv.inc. O
+// 22/12), em 1920x1080 sem ampliacao (so a escala de texto): ver agendatv.inc. O
 // piso de 120% abaixo vale so para a coluna unica do telefone, que continua com
 // a tela virtual de 1920/s x 1080/s (escala.h) ligada pelo desenho publico.
 #define AG_ESCALA_MIN 1.2f
@@ -219,10 +220,16 @@ static float agEscala(void) {
 }
 #define AG_ESC_INI() ESCALA_MIN_INI(AG_ESCALA_MIN)
 #define AG_ESC_FIM() ESCALA_MIN_FIM()
+// Na TV a tela mede pela virtual da escala de texto; a coluna unica, o painel
+// Social (escForcada) e o modal do telefone seguem com o fator deles.
+static float agTela(void) {
+  if (escForcada > 0.0f || escModal > 0.0f || agColunaUnica()) return agEscala();
+  return gfx_escala_tela_txt();
+}
 #undef NV_TELA_W
 #undef NV_TELA_H
-#define NV_TELA_W (NV_LAYOUT_REAL_W / agEscala())
-#define NV_TELA_H (NV_LAYOUT_REAL_H / agEscala())
+#define NV_TELA_W (NV_LAYOUT_REAL_W / agTela())
+#define NV_TELA_H (NV_LAYOUT_REAL_H / agTela())
 
 static float agX(void) { return ajustes_rail_largura_fixa() / agEscala() + 48.0f / agEscala(); }
 static float agFim(void) { return NV_TELA_W - 48.0f / agEscala(); }
@@ -1226,7 +1233,7 @@ void agendaui_atualizar(float dt, Uint32 agora) {
     else if (f != &arteCur) arteCur = *f;   // esperando: a cena atual fica
     arteT = reduz ? 1.0f : arteT + dt / 0.24f;
     if (arteT > 1.0f) arteT = 1.0f; }
-  if (!agColunaUnica()) { tvAtualizar(dt, reduz); return; }
+  if (!agColunaUnica()) { TXT_INI(); tvAtualizar(dt, reduz); TXT_FIM(); return; }
   // ROLAGEM MINIMA para a linha focada caber, e nao "alinhar ao topo" — mesma
   // regra da Biblioteca. Quando a linha abre um grupo, o cabecalho dele entra
   // junto: "Qui 17" sem o "Esta semana" em cima perde o contexto.
@@ -1783,7 +1790,7 @@ static void pilulaFoco(GfxRect lr, float ar, float ag, float ab, float a) {
 }
 // Tinta do texto sobre a linha em foco: clara, a superficie nao e realce.
 static GfxRect agModalR(float w, float h, float a) {
-  float margem = agColunaUnica() ? P(48) : NV_MARGEM_Y;
+  float margem = agColunaUnica() ? P(48) : 60.0f;
   if (agColunaUnica()) w = fminf(w, NV_TELA_W - 2 * margem);
   h = fminf(h, NV_TELA_H - 2 * margem);
   return (GfxRect){(NV_TELA_W - w) * .5f, (NV_TELA_H - h) * .5f + (1 - a) * 24, w, h};
@@ -2142,7 +2149,7 @@ static void desenhaManchetes(const AgItem *it, float a) {
   int n = noticias_n(it->imdb), i, resp = noticias_respondeu(it->imdb);
   int tf = tintaF(), tf2 = tintaF2();
   float h = 160.0f + (float)(n > 0 ? (n - 1) * AGN_LINHA + AGN_FOCO : AGN_LINHA) + 40.0f;
-  float maxH = NV_TELA_H - 2.0f * NV_MARGEM_Y, y, yFim;
+  float maxH = NV_TELA_H - 2.0f * 60.0f, y, yFim;
   long long agora = (long long)time(NULL);
   GfxRect r;
   ajustes_acento(&ar, &ag, &ab);
@@ -2844,8 +2851,8 @@ static void desenharNaEscala(Uint32 agora) {
 }
 
 // O desenho publico liga a escala e o layout mede pela tela virtual — o mesmo
-// modulo que mede e o que liga, como pede escala.h: 1 na TV (as pranchas ja sao
-// da tela inteira), piso de 120% no telefone.
+// modulo que mede e o que liga, como pede escala.h: na TV so a escala de texto
+// (ligada em tvDesenhar, depois do fundo), piso de 120% no telefone.
 void agendaui_desenhar(Uint32 agora) {
   int rim=gfx_vidro_sem_aro;gfx_vidro_sem_aro=1;
   agInterfaceAtualizar();

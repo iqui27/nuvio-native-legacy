@@ -10,10 +10,12 @@
  * fileiras), VM3 (cena troca com o foco parado 300 ms, crossfade linear de
  * 200 ms, teto de 1.200 ms para o metadado). Reduzido: tudo no quadro. */
 
-#define V21_M 64.0f              /* margem da prancha (1920 - 2 x 64 = 1792) */
-#define V21_CENA_H 760.0f
-#define V21_HEROI_Y 138.0f       /* V-01 (KxNf8): heroi x64 y138 w760 */
-#define V21_HEROI_Y_2L 114.0f    /* titulo em 2 linhas (N7WE0R) */
+#define V21_M ANC(64.0f)         /* margem da prancha (1920 - 2 x 64 = 1792) */
+#define V21_CENA_H 760.0f        /* a cena e fundo: sempre em px reais */
+#define V21_DY (ANC(138.0f)-138.0f)   /* a 90% o heroi segue no mesmo ponto e o resto vem com ele */
+#define V21_DX (NV_TELA_W-NV_LAYOUT_REAL_W)
+#define V21_HEROI_Y (138.0f+V21_DY)       /* V-01 (KxNf8): heroi x64 y138 w760 */
+#define V21_HEROI_Y_2L (114.0f+V21_DY)    /* titulo em 2 linhas (N7WE0R) */
 /* Cores soltas das pranchas de 22/12 no token existente mais proximo. */
 #define V21_C_FICHA NV_C_TEXT_SECONDARY       /* #CBD0DB: ficha, contagem, escopo e origem */
 #define V21_C_ROTULO NV_C_HOME21_C_DBDDE0     /* #E1E4EB: titulo do cartao em repouso */
@@ -22,9 +24,9 @@
 #define V21_C_CONTEXTO NV_C_P8_NAME_REST      /* #C6C6CE: apoio dos estados sem titulo */
 #define V21_C_CAMPO NV_C_HOME21_C_24252B      /* #25252A: campo de busca de V-17 */
 #define V21_HEROI_W 760.0f
-#define V21_HORIZ_Y 461.0f       /* V-01 (KxNf8): horizonte x64 y461 w1792 h56 */
+#define V21_HORIZ_Y (461.0f+V21_DY)       /* V-01 (KxNf8): horizonte x64 y461 w1792 h56 */
 #define V21_HORIZ_H 56.0f
-#define V21_FILA_Y 534.0f        /* topo da moldura da fileira ativa */
+#define V21_FILA_Y (534.0f+V21_DY)        /* topo da moldura da fileira ativa */
 #define V21_FILA_PASSO 435.0f    /* topo do poster da fileira 1 (549) ao da 2 (984) */
 #define V21_MOLDURA_H 351.0f
 #define V21_CARTAO_W 214.0f
@@ -34,15 +36,15 @@
 #define V21_VAO 28.0f
 #define V21_PASSO (V21_CARTAO_W+V21_VAO)
 #define V21_VISIVEIS 6           /* coluna a partir da qual a fileira rola */
-#define V21_RECORTE_Y 520.0f
+#define V21_RECORTE_Y (520.0f+V21_DY)
 #define V21_ESPERA_MS 300u
 #define V21_CRUZA_MS 200.0f
 #define V21_TETO_MS 1200u
-#define V21_PALCO_X 436.0f       /* borda do palco com a lateral aberta (iDjFj) */
-#define V21_LADO_X 48.0f
-#define V21_LADO_Y 147.0f
+#define V21_PALCO_X (V21_LADO_X+388.0f)       /* borda do palco com a lateral aberta (iDjFj) */
+#define V21_LADO_X ANC(48.0f)
+#define V21_LADO_Y ANC(147.0f)
 #define V21_LADO_W 360.0f
-#define V21_LADO_H 885.0f
+#define V21_LADO_H ANC(885.0f)
 #define V21_LADO_FORA -312.0f    /* VM4: x da lateral fechada */
 #define V21_LADO_MS ((float)F05_DUR_LATERAL_MS)      /* VM4: 280 ms expo */
 #define V21_LADO_REDUZ_MS ((float)F05_DUR_REDUZIDO_MS) /* VM4 Reduzido: 120 ms */
@@ -50,14 +52,14 @@
  * linhas no mesmo ponto (V-03, V-06). */
 #define V21_SINOPSE_W 638.0f
 #define V21_CENA_BLUR 22.0f      /* R1fmX: cena desfocada com o palco aberto */
-#define V21_CAMPO_Y 190.0f       /* V-17 (kkPRY): campo 804 (64,190,852,88,r44) */
+#define V21_CAMPO_Y (190.0f+V21_DY)       /* V-17 (kkPRY): campo 804 (64,190,852,88,r44) */
 #define V21_CAMPO_W 852.0f
 #define V21_CAMPO_H 88.0f
 #define V21_CAMPO_R 44.0f
-#define V21_CTX_Y 168.0f         /* V-12, V-15, V-18: contexto x64 y168, apoio 82 abaixo */
+#define V21_CTX_Y (168.0f+V21_DY)         /* V-12, V-15, V-18: contexto x64 y168, apoio 82 abaixo */
 #define V21_ID_CW_RETOMAR 890
 #define V21_ID_CW_RECOMECAR 891
-static float v21_x0=V21_M;       /* borda esquerda do palco no quadro (VM4) */
+static float v21_x0=64.0f;       /* borda esquerda do palco no quadro (VM4) */
 static float v21_lado_a;         /* alfa da lateral */
 static float v21_dock_dy;        /* VM7: deslocamento de quem entra na dock */
 static int v21_sem_alvo;         /* desenho sem foco nem ponteiro (o que sai) */
@@ -293,8 +295,10 @@ static int v21_e_catalogo(const char *s);
 static int v21_e_ficha(const char *s);
 static void v21_cena_desenhar(void){
   if(v21_vm5_cena_a<=.002f)return;
+  ESCALA_REAL_INI();
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*v21_vm5_cena_a;
   v21_cena_pintar();gfx_opacidade_grupo=og;
+  ESCALA_REAL_FIM();
 }
 static int v21_vm5_guia(const char *s){return !strcmp(s,"grade")||!strcmp(s,"cartoes");}
 static int v21_vm5_vod(const char *s){return v21_e_catalogo(s)&&strcmp(s,"vod-kids");}
@@ -426,11 +430,11 @@ static void v21_heroi_bloqueado(const G5Item *h){
   int vidro=ajustes_vidro();
   float x=v21_x0,y=V21_HEROI_Y,cy=y+14;
   {const char *s=i18n("CONTROLE PARENTAL");
-   float tw=v21_trk(18,700,s,NV_C_AMBER,0,0,0,1.4f,0);
+   float tw=v21_trk(18,700,s,NV_C_PRESSURE_WARN,0,0,0,1.4f,0);
    GfxRect r={x,y,11+13+6+tw+11,28};
-   v21_cor(r,6,NV_C_AMBER,.102f/GFX_TOK_A(NV_C_AMBER));
-   gd_icone("aj_lock",x+11,cy-6.5f,13,NV_C_AMBER);
-   v21_trk(18,700,s,NV_C_AMBER,x+11+13+6,y,28,1.4f,1);
+   v21_cor(r,6,NV_C_PRESSURE_WARN,.102f/GFX_TOK_A(NV_C_PRESSURE_WARN));
+   gd_icone("aj_lock",x+11,cy-6.5f,13,NV_C_PRESSURE_WARN);
+   v21_trk(18,700,s,NV_C_PRESSURE_WARN,x+11+13+6,y,28,1.4f,1);
    char cat[200];snprintf(cat,sizeof cat,"%s" V21_SEP "%s",i18n(h->kind==G5_SERIES?"Séries":"Filmes"),vod_category(h->group));
    v21_tx(15,500,cat,NV_C_GLASS_FG_55,r.x+r.w+12,cy-v21_caixa(15)*.5f,V21_HEROI_W);}
   y+=28+9;
@@ -978,7 +982,7 @@ static void v21_fileiras(int ativa,int position){
     vod_scroll=v21_reduzido()?alvo:gd_rolar(&vod_scroll_v,vod_scroll/V21_FILA_PASSO,alvo/V21_FILA_PASSO)*V21_FILA_PASSO;
     if(v21_reduzido())vod_scroll_v=0;
   }
-  float clip_x=(vod_sidebar||gv_side>.002f)?(48.0f+376.0f*gv_side):0.0f;
+  float clip_x=(vod_sidebar||gv_side>.002f)?(V21_LADO_X+376.0f*gv_side):0.0f;
   GfxRecorteAnt clip=gfx_recorte_dentro(clip_x,V21_RECORTE_Y,NV_TELA_W-clip_x,NV_TELA_H-V21_RECORTE_Y);
   for(int r=0;r<vod_rows;r++){
     VodRow *row=&vod_layout[r];
@@ -1019,7 +1023,7 @@ static void v21_fileiras(int ativa,int position){
   gfx_recorte_voltar(clip);
   /* Vinhetas: sangria suave a direita (j80S6x) e convite a rolagem (gDfVP). */
   {const float p[2]={0,1};const unsigned c[2]={v21_alfa(NV_C_BG_NEUTRAL,0),v21_alfa(NV_C_BG_NEUTRAL,.918f)};
-   gfx_degrade((GfxRect){1756,520,164,560},0,1,2,p,c);}
+   gfx_degrade((GfxRect){1756+V21_DX,V21_RECORTE_Y,164,560+NV_TELA_H-NV_LAYOUT_REAL_H-V21_DY},0,1,2,p,c);}
 }
 
 /* --- lateral de categorias (DgpOG / e1x0M9; V-03, V-11, V-11S) ------------ */
@@ -1041,7 +1045,7 @@ static void v21_lado_passo(float dt){
     gv_side=v21_lado_vm4.de+((abre?1.0f:0.0f)-v21_lado_vm4.de)*(float)f05_vm4_lateral((double)v21_lado_vm4.t*F05_DUR_LATERAL_MS);
     gv_side_t=gv_side;gv_side_v=0;v21_lado_a=gv_side;v21_lado_vm4.ult=gv_side;
   }
-  v21_x0=V21_M+(V21_PALCO_X-V21_M)*gv_side;
+  {TXT_INI();v21_x0=V21_M+(V21_PALCO_X-V21_M)*gv_side;TXT_FIM();}   /* o passo roda fora do desenho */
 }
 static float v21_lado_x(void){return v21_reduzido()?V21_LADO_X:V21_LADO_FORA+(V21_LADO_X-V21_LADO_FORA)*gv_side;}
 /* Grupos visiveis na lateral (ate 4): respeita group_allowed e hide_adult/Kids. */
@@ -1109,13 +1113,13 @@ static void v21_lado(void){
  * vista (V21Vista), que tambem serve o crossfade da lista (VM8, VM10). */
 #define V21_COL_W 340.0f
 #define V21_LISTA_DX (V21_COL_W+40.0f)
-#define V21_LISTA_W 1120.0f
-#define V21_ESTADO_W 1412.0f
-#define V21_CORPO_Y 548.0f
-#define V21_CORPO_FIM 1032.0f
+#define V21_LISTA_W (ANC(1564.0f)-V21_M-V21_LISTA_DX)   /* 1120: a borda direita fica no mesmo px */
+#define V21_ESTADO_W (1412.0f+V21_DX-2*(V21_M-64.0f))
+#define V21_CORPO_Y (548.0f+V21_DY)
+#define V21_CORPO_FIM ANC(1032.0f)
 #define V21_EP_H 159.0f
 #define V21_EP_PASSO 167.0f
-#define V21_EP_VIS 2             /* linhas inteiras na dock; a de baixo convida a rolar */
+#define V21_EP_VIS (gfx_escala_txt()<1?3:2)             /* linhas inteiras na dock; a de baixo convida a rolar */
 #define V21_EP_SNAP 5
 #define V21_PIL_H 56.0f
 #define V21_PIL_PASSO 68.0f
@@ -1631,7 +1635,7 @@ static void v21_lista_estado(const V21Lista *L,float dy){
   V21Estado e={.ci=NV_C_GLASS_FG_66};
   char apoio_vazio[200];e.apoio=apoio_vazio;
   if(L->estado==1){e.ic="aj_loader-circle";e.gira=1;e.tit=i18n("Carregando episódios…");snprintf(apoio_vazio,sizeof apoio_vazio,i18n("Buscando a temporada %d no seu provedor."),L->temporada);}
-  else if(L->estado==2){e.ic="aj_wifi-off";e.ci=NV_C_V3_ERRO;e.tit=i18n("Não foi possível carregar os episódios");snprintf(apoio_vazio,sizeof apoio_vazio,i18n("Verifique a conexão e tente carregar a temporada %d de novo."),L->temporada);
+  else if(L->estado==2){e.ic="aj_wifi-off";e.ci=NV_C_PRESSURE_CRIT;e.tit=i18n("Não foi possível carregar os episódios");snprintf(apoio_vazio,sizeof apoio_vazio,i18n("Verifique a conexão e tente carregar a temporada %d de novo."),L->temporada);
     e.acao=V21_ID_DE_NOVO;e.aic="aj_rotate-ccw";e.atx=i18n("Tentar novamente");}
   else{e.ic="aj_search-x";e.tit=i18n("Esta temporada ainda não tem episódios");v21_vazio_apoio_temporada(apoio_vazio,sizeof apoio_vazio);}
   v21_estado_bloco(&e,v21_x0+V21_LISTA_DX+V21_ESTADO_W*.5f,V21_CORPO_Y+dy,V21_CORPO_FIM+2+dy);
@@ -1668,7 +1672,7 @@ static void v21_serie_corpo(const V21Vista *v,float a,float dy){
 }
 static void v21_vinheta_baixo(void){
   const float p[2]={0,1};const unsigned c[2]={v21_alfa(NV_C_BG_NEUTRAL,0),v21_alfa(NV_C_BG_NEUTRAL,.902f)};
-  float vx=56+(V21_PALCO_X-12-56)*gv_side;gfx_degrade((GfxRect){vx,1012,NV_TELA_W-vx,68},0,0,2,p,c);
+  float vm=V21_M-8,vx=vm+(V21_PALCO_X-12-vm)*gv_side;gfx_degrade((GfxRect){vx,1012+NV_TELA_H-NV_LAYOUT_REAL_H,NV_TELA_W-vx,68},0,0,2,p,c);
 }
 /* VM7: as fileiras do catalogo de origem saindo (sem foco nem ponteiro, com
  * o poster de origem ainda focado). */
@@ -1775,7 +1779,7 @@ static void v21_serie_pagina(void){
 }
 
 /* --- pagina ---------------------------------------------------------------- */
-static void v21_cabecalho(void){gd_cab_m=V21_M-56.0f;gd_cabecalho();gd_cab_m=0;}
+static void v21_cabecalho(void){gd_cab_m=8.0f;gd_cabecalho();gd_cab_m=0;}
 static int v21_tela_catalogo(void){
   return !strncmp(screen,"vod-",4)&&strcmp(screen,"vod-titulo")&&strcmp(screen,"vod-serie-temporadas")
     &&strcmp(screen,"vod-busca")&&strcmp(screen,"vod-carregando")&&strcmp(screen,"vod-sem-catalogo")&&strcmp(screen,"vod-vazio");
@@ -1819,7 +1823,7 @@ static float v21_esq_passo(int carregando){
 }
 /* Esqueleto (VM10; V-13 eVFHV): heroi em y146 e posteres 186x270 (nome
  * 149x20 a 14 abaixo), passo 220, nas fileiras y554 e y962. */
-#define V21_ESQ_HEROI_Y 146.0f
+#define V21_ESQ_HEROI_Y (146.0f+V21_DY)
 #define V21_ESQ_POSTER_W 186.0f
 #define V21_ESQ_POSTER_H 270.0f
 #define V21_ESQ_PASSO 220.0f
@@ -1828,7 +1832,7 @@ static void v21_esqueleto(float a){
   float x=v21_x0,y=V21_ESQ_HEROI_Y;
   static const float heroi[6][3]={{16,180,16},{42,520,55},{109,340,22},{156,780,20},{184,600,20},{225,220,19}};
   for(int i=0;i<6;i++)v21_esq_cor((GfxRect){x,y+heroi[i][0],heroi[i][1],heroi[i][2]},NV_R_BADGE,a);
-  static const float filas[2]={554.0f,962.0f};
+  const float filas[2]={554.0f+V21_DY,962.0f+V21_DY};
   for(int f=0;f<2;f++)for(float px=x;px+V21_ESQ_POSTER_W<=NV_TELA_W-V21_M;px+=V21_ESQ_PASSO){
     v21_esq_cor((GfxRect){px,filas[f],V21_ESQ_POSTER_W,V21_ESQ_POSTER_H},NV_R_CARD,a);
     v21_esq_cor((GfxRect){px,filas[f]+V21_ESQ_POSTER_H+14.0f,149.0f,20.0f},NV_R_BADGE,a);
@@ -1837,7 +1841,7 @@ static void v21_esqueleto(float a){
 /* Aviso compacto de recarga (DUQuI, V-16 kirNR): a recarga falhou com o
  * catalogo na tela; a ilha fica sob o rodape do heroi e acima do horizonte
  * (E5fxqW: 600 x 64 em y414) com a pilula «Tentar novamente» (810). */
-#define V21_AVISO_Y 414.0f
+#define V21_AVISO_Y (414.0f+V21_DY)
 #define V21_AVISO_H 64.0f
 static int v21_aviso_recarga(void){return vod_failed&&v21_com_titulos();}
 static void v21_aviso(float a){
@@ -1849,7 +1853,7 @@ static void v21_aviso(float a){
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
   gd_material(r,r.h*.5f,GFX_VIDRO_DENS,1);
   float cy=r.y+r.h*.5f,x=r.x+22;
-  gd_icone("aj_wifi-off",x,cy-9,18,NV_C_V3_ERRO);x+=18+12;
+  gd_icone("aj_wifi-off",x,cy-9,18,NV_C_PRESSURE_CRIT);x+=18+12;
   v21_tx(NV_TXT_CAPTION_SIZE,NV_TXT_CAPTION_WEIGHT,msg,NV_C_GLASS_FG,x,cy-v21_caixa(NV_TXT_CAPTION_SIZE)*.5f,mw+1);x+=mw+12;
   v21_pilula(810,"aj_refresh-cw",bt,0,x,cy-V21_PIL_H*.5f);
   gfx_opacidade_grupo=og;
@@ -1986,8 +1990,8 @@ static void v21_entrar_conteudo(void){
 }
 /* --- estados do catalogo sem titulos (qV5KP; V-12 x5L0u5, V-15 n7qvL3,
  * V-17 kkPRY, V-18 CTm1e). Sem titulos, a cena residual e limpa (palco neutro). */
-#define V21_ESTADO_Y 534.0f
-#define V21_ESTADO_FIM 1034.0f
+#define V21_ESTADO_Y V21_FILA_Y
+#define V21_ESTADO_FIM ANC(1034.0f)
 typedef struct{V21Estado e;const char *hz,*conta,*escopo;}V21EstadoCat;
 static int v21_tela_estado(void){
   return v21_tela_catalogo()||!strcmp(screen,"vod-sem-catalogo")||!strcmp(screen,"vod-vazio")||!strcmp(screen,"vod-busca");
@@ -2000,7 +2004,7 @@ static int v21_estado_catalogo(V21EstadoCat *s){
   if(v21_tem_titulo()||v21_carregando())return 0;
   if(vod_failed){
     /* V-15 (n7qvL3): nome real da fonte, «Sem conexão» e nova tentativa. */
-    s->e.ic="aj_wifi-off";s->e.ci=NV_C_V3_ERRO;s->e.tit=i18n("Falha na conexão");s->e.apoio=i18n("Verifique a conexão da TV e tente novamente.");
+    s->e.ic="aj_wifi-off";s->e.ci=NV_C_PRESSURE_CRIT;s->e.tit=i18n("Falha na conexão");s->e.apoio=i18n("Verifique a conexão da TV e tente novamente.");
     s->e.acao=810;s->e.aic="aj_rotate-ccw";s->e.atx=i18n("Tentar novamente");
     s->hz=v21_fonte_nome_real(hz_fonte,sizeof hz_fonte);s->conta=i18n("Sem conexão");
   }else if(query[0]){
@@ -2265,7 +2269,7 @@ static void v21_fontes_fundo(void){
   gd_cab_fundo=1;v21_cabecalho();gd_cab_fundo=0;
   gfx_opacidade_grupo=og*e*.55f;
   {int lang=ajustes_idioma();(void)lang;
-   float x=V21_M,y=164;
+   float x=V21_M,y=164+V21_DY;
    v21_trk(NV_TXT_MIN_SIZE,NV_TXT_MIN_WEIGHT,f->kick,NV_C_GLASS_FG_62,x,y,v21_caixa(NV_TXT_MIN_SIZE),0,1);
    y+=v21_caixa(NV_TXT_MIN_SIZE)+14;
    v21_tx(NV_TXT_DISPLAY_SIZE,NV_TXT_DISPLAY_WEIGHT,f->nome,NV_C_TEXT_PRIMARY,x,y,920);
@@ -2277,7 +2281,7 @@ static void v21_fontes_fundo(void){
    }}
   gfx_opacidade_grupo=og;
 }
-void g5ui_fontes_vod_fundo(void){v21_fontes_fundo();}
+void g5ui_fontes_vod_fundo(void){TXT_INI();v21_fontes_fundo();TXT_FIM();}
 
 /* --- V-21/V-21S (rUESx/oHP3Y): Biblioteca Kids dedicada (jHPjx, item 40) --
  * O perfil Kids entra no VOD por esta tela (g5ui_open). Barra superior com
@@ -2297,18 +2301,19 @@ void g5ui_fontes_vod_fundo(void){v21_fontes_fundo();}
 #define V21K_BUSCAR 883
 #define V21K_CATEG 884
 #define V21K_ASSISTIR 885
-#define V21K_TOPO_Y 35.0f        /* pilulas de 56 na barra y31 h64 */
-#define V21K_CAB_CY 142.0f       /* cabecalho y118 h48 */
-#define V21K_PAINEL_X 48.0f
-#define V21K_PAINEL_Y 186.0f
+#define V21K_DY (ANC(35.0f)-35.0f)
+#define V21K_TOPO_Y (35.0f+V21K_DY)        /* pilulas de 56 na barra y31 h64 */
+#define V21K_CAB_CY (142.0f+V21K_DY)       /* cabecalho y118 h48 */
+#define V21K_PAINEL_X ANC(48.0f)
+#define V21K_PAINEL_Y (186.0f+V21K_DY)
 #define V21K_PAINEL_W 452.0f
-#define V21K_PAINEL_H 846.0f
-#define V21K_GRADE_X 540.0f      /* 48 + 452 + 28 + padding 12 */
-#define V21K_GRADE_Y 202.0f      /* 186 + padding 16 */
-#define V21K_COLS 5
+#define V21K_PAINEL_H (ANC(1032.0f)-V21K_PAINEL_Y)
+#define V21K_GRADE_X (V21K_PAINEL_X+492.0f)      /* 48 + 452 + 28 + padding 12 */
+#define V21K_GRADE_Y (202.0f+V21K_DY)      /* 186 + padding 16 */
+#define V21K_COLS (gfx_escala_txt()<1?6:5)   /* a sexta cabe ate a margem com o vao de 26 */
 #define V21K_CW 234.0f
 #define V21K_CH 351.0f
-#define V21K_CVAO 32.0f
+#define V21K_CVAO (gfx_escala_txt()<1?26.0f:32.0f)
 #define V21K_FVAO 28.0f
 #define V21K_ESCALA .08f
 #define V21K_ENTRA_MS 220.0f
@@ -2573,12 +2578,12 @@ static void v21k_grade(float a){
   if(v21_reduzido()||v21_capturar_cena){v21k_rol=alvo;v21k_rol_v=0;}
   else v21k_rol=gd_rolar(&v21k_rol_v,v21k_rol/passo,alvo/passo)*passo;
   float og=gfx_opacidade_grupo;gfx_opacidade_grupo=og*a;
-  GfxRecorteAnt clip=gfx_recorte_dentro(V21K_PAINEL_X+V21K_PAINEL_W,172,NV_TELA_W-V21K_PAINEL_X-V21K_PAINEL_W,NV_TELA_H-172);
+  GfxRecorteAnt clip=gfx_recorte_dentro(V21K_PAINEL_X+V21K_PAINEL_W,172+V21K_DY,NV_TELA_W-V21K_PAINEL_X-V21K_PAINEL_W,NV_TELA_H-172-V21K_DY);
   /* O focado por ultimo: a escala 1,08 e a sombra passam por cima dos vizinhos. */
   for(int pass=0;pass<2;pass++)for(int i=0;i<v21k_n;i++){
     int foc=i==fi;if(foc!=pass)continue;
     float y=V21K_GRADE_Y+(float)(i/V21K_COLS)*passo-v21k_rol;
-    if(y>NV_TELA_H||y+passo<172)continue;
+    if(y>NV_TELA_H||y+passo<172+V21K_DY)continue;
     v21k_cartao(i,V21K_GRADE_X+(float)(i%V21K_COLS)*(V21K_CW+V21K_CVAO),y);
   }
   gfx_recorte_voltar(clip);
@@ -2623,15 +2628,15 @@ static void v21k_tela(void){
   float e=v21_reduzido()?t:gv_bezier_eval(t,.22f,1,.36f,1);
   float dx=v21_reduzido()?0:-20*(1-e);
   /* Barra superior (xWAnE). */
-  float x=48;
+  float x=V21K_PAINEL_X;
   x+=v21k_pilula(V21K_VOLTAR,"aj_arrow-left",i18n("Voltar"),x,V21K_TOPO_Y)+16;
   v21k_seletor(x,V21K_TOPO_Y);
   gd_capsula_desenhar();
   /* Cabecalho (p2HMsh): selo, Kids, contagem, escopo; Buscar e Categorias. */
-  {float cy=V21K_CAB_CY;GfxRect s={48,cy-18,36,36};
+  {float cy=V21K_CAB_CY;GfxRect s={V21K_PAINEL_X,cy-18,36,36};
    if(ajustes_vidro())v21_cor(s,18,v21k_acento(GFX_TOK_A(NV_C_ACCENT_BLOOM)),1);else v21_cor(s,18,NV_C_SOLID_CHIP,1);
-   gd_icone("aj_sparkles",57,cy-9,18,v21k_acento(1));
-   float hx=48+36+12;
+   gd_icone("aj_sparkles",s.x+9,cy-9,18,v21k_acento(1));
+   float hx=s.x+36+12;
    hx+=v21_tx(NV_TXT_TITLE_SIZE,NV_TXT_TITLE_WEIGHT,i18n("Kids"),NV_C_TEXT_PRIMARY,hx,cy-v21_caixa(NV_TXT_TITLE_SIZE)*.5f,400)+12;
    char conta[64];
    if(v21k_n)snprintf(conta,sizeof conta,i18n(v21k_n==1?"%d título":"%d títulos"),v21k_n);
@@ -2645,7 +2650,7 @@ static void v21k_tela(void){
    }
    const char *tb=i18n("Buscar"),*tc=i18n("Categorias");
    float wc=v21k_pilula_w("aj_sliders-horizontal",tc,v21k_ff(V21K_CATEG)),wb=v21k_pilula_w("aj_search",tb,v21k_ff(V21K_BUSCAR));
-   float rx=NV_TELA_W-48-wc;
+   float rx=NV_TELA_W-V21K_PAINEL_X-wc;
    v21k_pilula(V21K_CATEG,"aj_sliders-horizontal",tc,rx,cy-28);
    v21k_pilula(V21K_BUSCAR,"aj_search",tb,rx-12-wb,cy-28);}
   if(v21k_n)v21k_painel(dx);

@@ -130,6 +130,13 @@ typedef struct {
   int reduzido;
   float origemX;
   float origemY;
+  /* Tamanho da interface: tudo 0 em 100%. As pranchas de 1920x1080 ficam no meio
+   * da tela virtual; `sobra` e o que ela tem a mais de cada lado, `margem` quanto
+   * cada px de margem cresce para seguir no mesmo px real, e `canto` leva do meio
+   * ao canto da hora. */
+  float margem;
+  float sobraX, sobraY;
+  float cantoX, cantoY;
 
   /* Superficies M1..M15 com reversao continua em q4 */
   F10Surface surfSala;

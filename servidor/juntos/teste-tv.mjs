@@ -2048,6 +2048,39 @@ test("Companion UI multi-TV: mostra TVs salvas, conta e acoes sem expor IDs", ()
   assert.doesNotMatch(textoVisivel(app.innerHTML), /Conectada/);
 });
 
+test("Companion UI: cabecalho traz a marca, Nuvio Companion e o nome do perfil", () => {
+  const { app, rodar, a } = contextoUiTvs();
+  const topo = app.innerHTML.match(/<header id="topo"[\s\S]*?<\/header>/)[0];
+  assert.match(topo, /id="nMarcaApp"/);
+  assert.match(topo, /<svg/);
+  assert.match(topo, />Nuvio</);
+  assert.match(topo, />Companion</);
+  assert.match(topo, /id="nNome"[^>]*>Henrique</);
+  assert.match(topo, /aria-label="Diário, Henrique"/);
+  assert.doesNotMatch(topo, /id="ilha"|id="estado"/);
+  assert.ok(topo.indexOf('id="nMarcaApp"') < topo.indexOf('id="eu"'), "marca fica a esquerda e avatar com nome a direita");
+  assert.doesNotMatch(topo, new RegExp(a.tvId));
+  assert.equal(rodar('st.snap.perfilNome = ""; st.cred.perfilNome = "Henrique Cred"; render(); /id="nNome"[^>]*>Henrique Cred</.test(document.getElementById("app").innerHTML)'), true);
+  rodar('st.cred.perfilNome = ""; render();');
+  assert.match(app.innerHTML, /id="nNome"[^>]*>Pixel</);
+  rodar('st.snap.perfilNome = "Crianca"; st.snap.status = "restrito"; st.snap.tela = "infantil"; st.snap.estado = { tela: "infantil" }; render();');
+  assert.match(app.innerHTML, /id="nNome"[^>]*>Pixel</);
+  assert.doesNotMatch(app.innerHTML, /id="nNome"[^>]*>Crianca</);
+});
+
+test("Companion UI: estado da conexao fica no cartao da TV ativa, fora do cabecalho", () => {
+  const { app, rodar } = contextoUiTvs();
+  assert.match(app.innerHTML, /id="nTvStatusAtual"[^>]*>Conectado · Controlando agora · Perfil Henrique</);
+  assert.match(app.innerHTML, /id="nTvStatusTag"[^>]*>Ativa</);
+  rodar('st.wsStatus = "offline"; render();');
+  assert.match(app.innerHTML, /id="nTvStatusAtual"[^>]*>Sem conexão/);
+  assert.doesNotMatch(app.innerHTML, /id="nTvStatusAtual"[^>]*>[^<]*Controlando agora/);
+  rodar('st.wsStatus = "online"; st.snap.tvOnline = 0; render();');
+  assert.match(app.innerHTML, /id="nTvStatusAtual"[^>]*>TV desconectada/);
+  rodar('st.snap = { status: "restrito", tvOnline: 1, estado: { tela: "pin" } }; st.wsStatus = "online"; render();');
+  assert.match(app.innerHTML, /id="nTvStatusAtual"[^>]*>Controle pausado/);
+});
+
 test("Companion UI multi-TV: vincular direto da aba abre a folha e voltar retorna para a aba", () => {
   const { app, rodar, alvo } = contextoUiTvs();
   rodar(`nPrepararVincularTv("${alvo.tvId}", true)`);
@@ -2376,4 +2409,14 @@ test("Companion UI multi-TV: revogacao remota so anuncia o controle depois de re
   responder(sessaoFalsa);
   await new Promise(setImmediate);
   assert.match(ctx.ditos.at(-1), /Sala.*Controle conectado · Quarto/);
+});
+
+test("Companion UI: Liquid Glass fica restrito ao menu de abas e ao menu lateral do Duo", () => {
+  const pagina = paginaCompanion();
+  assert.match(pagina, /#abas\{isolation:isolate;background:linear-gradient/);
+  assert.match(pagina, /:is\(\[data-duo=fechado\],\[data-duo=aberto\]\) #abas\{/);
+  assert.match(pagina, /prefers-reduced-transparency:reduce\)\{\s*#abas\{background:var\(--barra\)/);
+  assert.doesNotMatch(pagina, /N_VIDRO|nVidroPonto|nToque|folhaVidro/);
+  assert.doesNotMatch(pagina, /:is\(#abas,\.folha/);
+  assert.doesNotMatch(pagina, /\.folha\{[^}]*backdrop-filter/);
 });

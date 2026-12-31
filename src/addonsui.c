@@ -23,8 +23,8 @@
 #define LINHA_GAP  8.0f
 #define LISTA_X   ajustes_conteudo_x()
 #define LISTA_W  1120.0f
-#define TOPO     (NV_MARGEM_Y + 118.0f)
-#define BASE     (NV_TELA_H - NV_MARGEM_Y - 48.0f)
+#define TOPO     (60.0f + 118.0f)
+#define BASE     (NV_TELA_H - 60.0f - 48.0f)
 #define RAIO       0.13f
 
 static int   foco, sair, pediuRelogio, rodapeCol;

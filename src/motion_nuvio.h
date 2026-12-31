@@ -31,7 +31,7 @@ typedef struct { float w, z; } NvCurva;
 #define NV_MV_ENTRA_ESC    .965f
 #define NV_MV_FOCO_BOTAO   1.06f
 #define NV_MV_FOCO_CIRCULO 1.10f
-#define NV_MV_FOCO_ROSTO   1.15f
+#define NV_MV_FOCO_ROSTO   1.16f
 #define NV_MV_FOCO_EMOJI   1.30f
 #define NV_MV_FOCO_LIFT    2.5f    /* px */
 #define NV_MV_FOCO_VEM     9.f     /* px: o foco chega do lado de onde veio a seta */

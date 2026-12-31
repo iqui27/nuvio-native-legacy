@@ -2,8 +2,8 @@
 // agendaui.c: dados, foco e teclas sao os de la; aqui moram so a geometria, o
 // desenho e as molas da versao de TV. O telefone continua com as pecas de la.
 //
-// As medidas sao as das pranchas, em 1920x1080: a tela e desenhada em escala 1
-// (agendaui_desenhar), sem o piso de 120% que a versao anterior tinha.
+// As medidas sao as das pranchas, em 1920x1080: sem o piso de 120% que a versao
+// anterior tinha. So a escala de texto se aplica (tvDesenhar, tvAtualizar).
 //
 // Tons do texto: a prancha pinta $glass-fg-2 a 66% e $glass-fg-3 a 88%, o
 // inverso de nv_tokens.h. O que vale e o que a prancha mostra, entao o texto de
@@ -29,7 +29,8 @@
 #define TV_HALO_A  (85.0f / 255.0f)
 
 #define TV_M      80.0f     // margem lateral
-#define TV_Y      184.0f    // topo das ilhas
+// Topo das ilhas (184 a 100%): o titulo fica no mesmo pixel, o vao encolhe.
+#define TV_Y      (ANC(MODAL21_FOLHA_TOPO) + 153.0f)
 #define TV_BASE   56.0f     // folga embaixo delas
 #define TV_R_ILHA 36.0f
 #define TV_R_CARD 24.0f
@@ -44,13 +45,18 @@ static float tvManY, tvManV, tvManAlvo;   // rolagem das manchetes
 static int   tvMesEra = -1, tvDiaEra = -1, tvCtxEra, tvAcaoFoco, tvAcaoEncaixa = 1;
 static float tvLinhaY[AG_MAX], tvGrupoY[AG_MAX], tvDocH;
 
-typedef struct { float x, w, k, h; } TvArea;   // k = largura / 1760 (rail fixa)
+// k = largura das pranchas que sobra da rail / 1760. `sobra` = o que a tela
+// virtual ganha com a escala menor que 100% (0 a 100%): vai para a lista e a
+// grade, para os cartoes encolherem em vez de esticar com a tela.
+typedef struct { float x, w, k, h, sobra; } TvArea;
 static TvArea tvArea(void) {
   TvArea A;
-  A.x = ajustes_rail_largura_fixa() + TV_M;
-  A.w = NV_TELA_W - TV_M - A.x;
-  A.k = A.w / 1760.0f;
-  A.h = NV_TELA_H - TV_Y - TV_BASE;
+  float rail = ajustes_rail_largura_fixa();
+  A.x = ANC(rail + TV_M);
+  A.w = NV_TELA_W - ANC(TV_M) - A.x;
+  A.k = (NV_LAYOUT_REAL_W - TV_M - (rail + TV_M)) / 1760.0f;
+  A.sobra = A.w - (NV_LAYOUT_REAL_W - TV_M - (rail + TV_M));
+  A.h = NV_TELA_H - TV_Y - ANC(TV_BASE);
   return A;
 }
 
@@ -520,7 +526,7 @@ static void tvAtualizar(float dt, int reduz) {
 // A borda direita do seletor: 20 px antes do relogio quando ele esta no canto
 // direito, seja na pilula de repouso ou crescida por um aviso.
 static float tvSeletorDir(void) {
-  float dir = NV_TELA_W - TV_M, x, y, w, h;
+  float dir = NV_TELA_W - ANC(TV_M), x, y, w, h;
   GfxRect r;
   if (!ajustes_relogio_ligado()) return dir;
   r = ilha_relogio_repouso();
@@ -533,6 +539,7 @@ static float tvSeletor(float xDir) {
   const int id[2] = { AG_CAB_LISTA, AG_CAB_MES };
   float w[2], x;
   const float vao = 4.0f, hSeg = REL_H - 2.0f * vao;   // o segmento a 4 da borda da capsula
+  const float topo = ANC(REL_TOPO);   // a linha do relogio (ilha.c)
   int k;
   for (k = 0; k < 2; k++) {
     int ativo = (id[k] == AG_CAB_MES) == (vistaMes != 0);
@@ -540,18 +547,18 @@ static float tvSeletor(float xDir) {
     w[k] = 56.0f + (ativo ? neg : anim_mistura(tvLargura(TXT_VOD_26S, rot[k], TV_APOIO), neg, tvAbaF[id[k]]));
   }
   x = xDir - (w[0] + w[1] + 3.0f * vao);
-  tvCor((GfxRect){ x, REL_TOPO, w[0] + w[1] + 3.0f * vao, REL_H }, REL_H * 0.5f, TV_SEG, 1.0f);
+  tvCor((GfxRect){ x, topo, w[0] + w[1] + 3.0f * vao, REL_H }, REL_H * 0.5f, TV_SEG, 1.0f);
   xDir = x;
   x += vao;
   for (k = 0; k < 2; k++) {
     int ativo = (id[k] == AG_CAB_MES) == (vistaMes != 0);
     float f = tvAbaF[id[k]];
-    GfxRect r = { x, REL_TOPO + vao, w[k], hSeg };
+    GfxRect r = { x, topo + vao, w[k], hSeg };
     if (!ctxAberto) ponteiro_alvo(r.x, r.y, r.w, r.h, ponteiroCab, NULL, id[k], 0);
     if (ativo) tvCor(r, hSeg * 0.5f, TV_SEGON, 1.0f - f);
     tvCta(r, hSeg * 0.5f, f);
     tvPar(ativo ? TXT_VOD_26B : TXT_VOD_26S, ativo ? NV_C_GLASS_FG : TV_APOIO, TXT_VOD_26B, TV_TINTA, rot[k],
-          x + 28.0f, REL_YC - 15.0f, w[k], f, 1.0f);
+          x + 28.0f, topo + REL_H * 0.5f - 15.0f, w[k], f, 1.0f);
     x += w[k] + vao;
   }
   return xDir;
@@ -560,7 +567,7 @@ static void tvCabecalho(const TvArea *A, int n) {
   char sub[240] = "";
   float selX = tvSeletor(tvSeletorDir()), w;
   int i, comData = 0;
-  if (!menu_pilula_titulo()) tvTitulo(TXT_VOD_56B, i18n("Agenda"), -1.0f, A->x, MODAL21_FOLHA_TOPO, selX - A->x - 20.0f, 1.0f);
+  if (!menu_pilula_titulo()) tvTitulo(TXT_VOD_56B, i18n("Agenda"), -1.0f, A->x, ANC(MODAL21_FOLHA_TOPO), selX - A->x - 20.0f, 1.0f);
   for (i = 0; i < n; i++) if (temData(agenda_lista(i))) comData++;
   if (n) snprintf(sub, sizeof sub, i18n(comData == 1 ? "%d série com data confirmada · %d acompanhadas"
                                                      : "%d séries com data confirmada · %d acompanhadas"), comData, n);
@@ -568,9 +575,9 @@ static void tvCabecalho(const TvArea *A, int n) {
   // vazio, que na Lista tem lugar proprio, vai na linha da contagem.
   else if (vistaMes) snprintf(sub, sizeof sub, "%s", i18n("Salve uma série ou comece a assistir para ela aparecer aqui"));
   if (agenda_atualizando()) tvJunta(sub, sizeof sub, i18n("Carregando…"));
-  w = tvTxt(TXT_VOD_26M, sub, TV_APOIO, A->x, MODAL21_FOLHA_TOPO + 74.0f, A->w, 1.0f);
+  w = tvTxt(TXT_VOD_26M, sub, TV_APOIO, A->x, ANC(MODAL21_FOLHA_TOPO) + 74.0f, A->w, 1.0f);
   // No Mes o aviso de fonte nao tem coluna: segue na mesma linha da contagem.
-  if (vistaMes) tvTxt(TXT_VOD_26M, avisoFonte(), NV_C_STATUS_YELLOW, A->x + w + 24.0f, MODAL21_FOLHA_TOPO + 74.0f, A->w - w - 24.0f, 1.0f);
+  if (vistaMes) tvTxt(TXT_VOD_26M, avisoFonte(), NV_C_PRESSURE_WARN, A->x + w + 24.0f, MODAL21_FOLHA_TOPO + 74.0f, A->w - w - 24.0f, 1.0f);
 }
 
 // --- AG-01, AG-02: a serie em foco e a lista ---------------------------------
@@ -607,7 +614,7 @@ static void tvEsquerdaTexto(const TvArea *A, const AgItem *it, float a) {
       if (tvListaViva < 0.998f) tvDica("OK", NULL, i18n("Trocar"), x, y, a * (1.0f - tvListaViva));
     }
     y += 40.0f + 18.0f; }
-  if (aviso) tvBloco(TXT_VOD_26R, aviso, NV_C_STATUS_YELLOW, A->x, y, w, 31.0f, 2, 0.0f, a);
+  if (aviso) tvBloco(TXT_VOD_26R, aviso, NV_C_PRESSURE_WARN, A->x, y, w, 31.0f, 2, 0.0f, a);
 }
 static void tvEsquerda(const TvArea *A) {
   const AgItem *it = arteCur.imdb[0] ? &arteCur : NULL;
@@ -674,7 +681,7 @@ static void tvVeuFim(GfxRect ilha, float falta) {
   gfx_degrade((GfxRect){ ilha.x, ilha.y + ilha.h - 88.0f, ilha.w, 88.0f }, TV_R_ILHA, 0, 2, pos, cor);
 }
 
-static GfxRect tvListaIlha(const TvArea *A) { return (GfxRect){ A->x + 740.0f * A->k, TV_Y, 1020.0f * A->k, A->h }; }
+static GfxRect tvListaIlha(const TvArea *A) { return (GfxRect){ A->x + 740.0f * A->k, TV_Y, 1020.0f * A->k + A->sobra, A->h }; }
 static void tvLista(const TvArea *A, int n) {
   GfxRect ilha = tvListaIlha(A);
   int i, semData = 0;
@@ -713,7 +720,7 @@ static void tvVazia(const TvArea *A) {
   static const float fy[3] = { 72.0f, 196.0f, 320.0f }, fo[3] = { 1.0f, 0.7f, 0.4f };
   static const float fw[3][2] = { { 300.0f, 460.0f }, { 260.0f, 400.0f }, { 220.0f, 340.0f } };
   GfxRect art = { A->x, TV_Y, 700.0f * A->k, 394.0f * A->k };
-  GfxRect ilha = { A->x + 740.0f * A->k, TV_Y, 1020.0f * A->k, A->h };
+  GfxRect ilha = tvListaIlha(A);
   int i;
   tvCor(art, TV_R_CARD, TV_INFO, 1.0f);
   tvIcone("aj_bell", art.x + (art.w - 150.0f) * 0.5f, art.y + (art.h - 150.0f) * 0.5f, 150.0f, NV_C_GLASS_FG_32, 1.0f);
@@ -833,8 +840,8 @@ static void tvCelula(GfxRect r, int c, const char *iso, int mesmoMes, const AgIt
   if (f > 0.002f) gfx_anel(r, TV_R_PEQ / r.h, 4.0f, GFX_TOK_RGB(TV_CTA), f);
 }
 
-static GfxRect tvGradeIlha(const TvArea *A) { return (GfxRect){ A->x, TV_Y, 1160.0f * A->k, A->h }; }
-static GfxRect tvDiaIlha(const TvArea *A) { return (GfxRect){ A->x + 1200.0f * A->k, TV_Y, 560.0f * A->k, A->h }; }
+static GfxRect tvGradeIlha(const TvArea *A) { return (GfxRect){ A->x, TV_Y, 1160.0f * A->k + A->sobra, A->h }; }
+static GfxRect tvDiaIlha(const TvArea *A) { return (GfxRect){ A->x + 1200.0f * A->k + A->sobra, TV_Y, 560.0f * A->k, A->h }; }
 static GfxRect tvCelulaR(GfxRect ilha, int c) {
   float cw = (ilha.w - 96.0f) / 7.0f, ch = (ilha.h - 210.0f) / 6.0f;
   return (GfxRect){ floorf(ilha.x + 28.0f + (float)(c % 7) * (cw + 40.0f / 6.0f) + 0.5f),
@@ -1058,7 +1065,7 @@ static void tvEpisodios(const AgItem *it, const AgModal *m, float x, float y, fl
           dir - dw - 16.0f - x - 154.0f, a);
     if (e->nota > 0) {
       char nota[12];
-      unsigned tok = e->nota >= 90 ? NV_C_MINT : TV_CLARO;
+      unsigned tok = e->nota >= 90 ? NV_C_PRESSURE_OK : TV_CLARO;
       GfxRect r = { x + w - 76.0f, y + 9.0f, 76.0f, 40.0f };
       snprintf(nota, sizeof nota, idioma_ponto_decimal(ajustes_idioma()) ? "%d.%d" : "%d,%d", e->nota / 10, e->nota % 10);
       tvCor(r, 20.0f, TV_CHIP, a);
@@ -1357,7 +1364,7 @@ static void tvArtigoQr(const Noticia *nt, const char *veiculo, const char *quand
 
   linhas = tvBloco(TXT_VOD_40B, nt->titulo, NV_C_GLASS_FG, xc, y, wc, 48.0f, 2, -0.5f, a);
   y += linhas == 1 ? 48.0f : 96.0f;
-  tvIcone("aj_circle-alert", xc, y + 23.0f, 28.0f, NV_C_STATUS_YELLOW, a);
+  tvIcone("aj_circle-alert", xc, y + 23.0f, 28.0f, NV_C_PRESSURE_WARN, a);
   tvTxt(TXT_VOD_28M, i18n("Não deu para trazer o texto desta página."), TV_CLARO, xc + 40.0f, y + 20.0f, wc - 40.0f, a);
   y += 74.0f;
   if (qrUrl[0]) {
@@ -1441,7 +1448,6 @@ static void tvVista(const TvArea *A, int n) {
 }
 static void tvDesenhar(void) {
   const float op = gfx_opacidade_grupo;
-  TvArea A = tvArea();
   int n = agenda_n();
   // O fundo da prancha: degrade diagonal de $glass-solid (canto superior
   // direito) a $glass-bg em 62 %. As linhas de mesma cor seguem a diagonal da
@@ -1451,6 +1457,9 @@ static void tvDesenhar(void) {
     const float pos[2] = { (D - 0.5f) / R, (D + 0.12f) / R };
     const unsigned cor[2] = { TV_FUNDO, NV_C_GLASS_BG };
     gfx_degrade_radial((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.5f + K, 0.5f - K, R, R, 2, pos, cor); }
+  // O fundo fica em 1080p: gfx.c so o assa uma vez com o fator em 1.
+  TXT_INI();
+  TvArea A = tvArea();
   tvCabecalho(&A, n);
   tvFusaoPasso(&tvFusVista, vistaMes, 0);
   if (tvFusVista.ms < TV_FUSAO_VELHA) {
@@ -1464,4 +1473,5 @@ static void tvDesenhar(void) {
   tvVista(&A, n);
   gfx_opacidade_grupo = op;
   if (ctxA > 0.01f) tvContexto(ctxA);
+  TXT_FIM();
 }

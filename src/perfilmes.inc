@@ -4,6 +4,9 @@
 //
 // Tudo o que a pessoa viu vira luz: o mes e a fita de cartazes, a jornada
 // acende os filmes que ja tem e os cristais guardam o que foi ganho.
+// O corpo desenha na camada de texto (Interface a 90%); o fundo e a cena nao.
+#define NV_TXT_TELA
+#include "escala.h"
 #include "f07_fita.h"
 #include "f07_jornada.h"
 #include "notasfilmes.h"
@@ -16,6 +19,9 @@ __attribute__((weak)) int conquistas_cristais(int fam[3], int nivel[3]) { (void)
 __attribute__((weak)) const NotaFicha *nota_filme_ficha(const char *imdb) { (void)imdb; return 0; }
 __attribute__((weak)) const char *nota_decada(int ano) { (void)ano; return 0; }
 
+#undef PF_PAGE_X
+#define PF_PAGE_X    ANC(96.0f)
+#define PF_TOPO      (ANC(56.0f) - 56.0f)     // o topo fica no mesmo pixel real
 #define PM_TOPO_N     4
 #define PM_CARTAO_Y 640.0f
 #define PM_CARTAO_H 360.0f
@@ -205,7 +211,7 @@ static void pmPasso(float dt, int red) {
 // --------------------------------------------------------------------- desenho
 static float pmChega(int ordem, float *dy) {
   float u = anim_clamp((PM.chega.x - .1f * (float)ordem) / (1 - .1f * (float)ordem), 0, 1);
-  *dy = NV_MV_ENTRA_Y * (1 - u);
+  *dy = NV_MV_ENTRA_Y * (1 - u) + PF_TOPO;
   return u;
 }
 
@@ -214,13 +220,13 @@ static void pmCabecalho(float a) {
   const char *nm = cp && cp->nome[0] ? cp->nome : dados.nome[0] ? dados.nome : i18n("Perfil");
   float x = PF_PAGE_X + 96.0f;
   char num[64];
-  desenharAvatarDisco((GfxRect){ PF_PAGE_X, 56.0f, 72.0f, 72.0f }, perfis_ativo(), cp && cp->avatarUrl[0] ? cp->avatarUrl : dados.avatar, nm, 1, a);
-  x += escreverTokBruta(papelDisplay(), nm, NV_C_GLASS_FG, x, 69.0f, 420.0f, a) + 44.0f;
+  desenharAvatarDisco((GfxRect){ PF_PAGE_X, 56.0f + PF_TOPO, 72.0f, 72.0f }, perfis_ativo(), cp && cp->avatarUrl[0] ? cp->avatarUrl : dados.avatar, nm, 1, a);
+  x += escreverTokBruta(papelDisplay(), nm, NV_C_GLASS_FG, x, 69.0f + PF_TOPO, 420.0f, a) + 44.0f;
   int topo = focoZ1 == Z1_TOPO && hubComFoco() ? topoIdx : -1;
   for (int i = 0; i < PM_TOPO_N; i++) {
     const char *rot, *ico;
     pmTopoRotulo(i, &rot, &ico, num, sizeof num);
-    GfxRect r = { x, 64.0f, pmBotaoW(rot, ico, num), PM_BTN_H };
+    GfxRect r = { x, 64.0f + PF_TOPO, pmBotaoW(rot, ico, num), PM_BTN_H };
     r.x += pn_lado(&topoIdx, 0, PM_TOPO_N, i, topo);
     pmBotao(r, rot, ico, num, pn_vivo(&topoIdx, i, topo == i), a);
     r.x = x;
@@ -245,8 +251,8 @@ static void pmMes(Uint32 agora, float a) {
     gfx_icone((GfxRect){ r.x + r.w - 68.0f, r.y + 38.0f, 36.0f, 36.0f }, "pl_chevron-right", t, t, t, a * f * (mesNoLimite(mesSelAno, mesSelMes) ? .3f : 1));
   }
   escreverTokBruta(papelMetric(), mes, f > .5f ? pn_tinta_botao(NV_C_GLASS_FG, 1) : NV_C_GLASS_FG, x - 5.0f, 150.0f + dy, 0, a * u);
-  alvoHub(x, 150.0f, w * .5f, 112.0f, NULL, ptrPmMes, -1, 0);
-  alvoHub(x + w * .5f, 150.0f, w * .5f + 100.0f, 112.0f, NULL, ptrPmMes, 1, 0);
+  alvoHub(x, 150.0f + PF_TOPO, w * .5f, 112.0f, NULL, ptrPmMes, -1, 0);
+  alvoHub(x + w * .5f, 150.0f + PF_TOPO, w * .5f + 100.0f, 112.0f, NULL, ptrPmMes, 1, 0);
   if (mesSelAno != ano) {
     snprintf(s, sizeof s, "%d", mesSelAno);
     escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_66, x + w + 24.0f + 130.0f * f, 208.0f + dy, 0, a * u);
@@ -257,7 +263,7 @@ static void pmMes(Uint32 agora, float a) {
   if (erroB || velho) {
     if (velho) formatarTempoAtras(syncEpochAtivo, s, sizeof s);
     else snprintf(s, sizeof s, "%s", erro[0] ? i18n(erro) : i18n("Não foi possível carregar seu Perfil"));
-    gfx_icone((GfxRect){ x, 266.0f + dy, 28.0f, 28.0f }, "aj_cloud-off", GFX_TOK_RGB(NV_C_STATUS_YELLOW), a * u);
+    gfx_icone((GfxRect){ x, 266.0f + dy, 28.0f, 28.0f }, "aj_cloud-off", GFX_TOK_RGB(NV_C_PRESSURE_WARN), a * u);
     x += 44.0f + escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_88, x + 44.0f, 262.0f + dy, 1000.0f, a * u) + 24.0f;
     const char *rot = i18n("Tentar de novo");
     GfxRect r = { x, 252.0f + dy, pmBotaoW(rot, NULL, NULL), PM_BTN_H };
@@ -331,7 +337,7 @@ static void pmFita(Uint32 agora, float a) {
     ultimo = cx + tn * .5f;
     escreverTokBruta(papelBody(), s, NV_C_GLASS_FG_66, cx - tn * .5f, pe + 16.0f + dy, 0, a);
   }
-  alvoHub(PF_PAGE_X, FITA_HUB_Y, FITA_W, FITA_HUB_PW * 1.5f, NULL, ptrPmFita, 0, 0);
+  alvoHub(PF_PAGE_X, FITA_HUB_Y + PF_TOPO, FITA_W, FITA_HUB_PW * 1.5f, NULL, ptrPmFita, 0, 0);
 }
 
 // O cartaz de um filme da jornada, mesmo antes de o TMDB responder.
@@ -491,13 +497,13 @@ static void pmCartaoVazio(GfxRect r, int i, float f, float a) {
 }
 
 static void pmCartoes(float a) {
-  static const float X[3] = { 96, 956, 1404 }, W[3] = { 832, 420, 420 };
-  static const float XV[3] = { 96, 682, 1268 };
+  float x0 = PF_PAGE_X, e = ANC(1728.0f) - 1728.0f;   // sobra de largura a 90%
+  const float X[3] = { x0, x0 + 860 + e, x0 + 1308 + e }, W[3] = { 832 + e, 420, 420 };
   int vazio = pmVazio(), cart = focoZ1 == Z1_CARTAO && hubComFoco() ? cartaoIdx : -1;
   for (int k = 0; k < 3; k++) {
     int i = cart < 0 ? k : k == 2 ? cart : k < cart ? k : k + 1;    // o cartao em foco cobre os vizinhos
     float dy, u = pmChega(3 + i, &dy), f = pn_vivo(&cartaoIdx, i, cart == i), ka = a * u;
-    GfxRect r = { (vazio ? XV[i] : X[i]) + pn_lado(&cartaoIdx, 0, 3, i, cart), (vazio ? 740.0f : PM_CARTAO_Y) + dy, vazio ? 556.0f : W[i], vazio ? 230.0f : PM_CARTAO_H };
+    GfxRect r = { (vazio ? x0 + (586.0f + e / 3) * (float)i : X[i]) + pn_lado(&cartaoIdx, 0, 3, i, cart), (vazio ? 740.0f : PM_CARTAO_Y) + dy, vazio ? 556.0f + e / 3 : W[i], vazio ? 230.0f : PM_CARTAO_H };
     CacaInfo ci = {0};
     alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmCartao, i, 0);
     pn_pose(r, 0, f);
@@ -533,12 +539,17 @@ static void pmBotoesVazio(float a) {
   }
 }
 
-static void pmHub(Uint32 agora, float a) {
+static void pmHubCorpo(Uint32 agora, float a) {
   pmCabecalho(a);
   pmMes(agora, a);
   pmFita(agora, a);
   if (pmVazio()) pmBotoesVazio(a);
   if (!skeletonAtivo(agora)) pmCartoes(a);
+}
+static void pmHub(Uint32 agora, float a) {
+  TXT_INI();
+  pmHubCorpo(agora, a);
+  TXT_FIM();
 }
 
 // ------------------------------------------------------------------ sobre voce
@@ -639,12 +650,12 @@ static void pmCores(float y, float a) {
   }
 }
 
-static void pmSobre(float a) {
+static void pmSobreCorpo(float a) {
   static const char *DIAS_N[7] = { "Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado" };
   static const char *DIAS_C[7] = { "domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado" };
   char frase[160], apoio[200], s[200];
   int maxV = horaMaxV[horaModo], d = horaPicoDia[horaModo], h = horaPicoHora[horaModo], ns = sobreDados.nSonos < 2 ? sobreDados.nSonos : 2;
-  float dy, u, x = 1320.0f, y;
+  float dy, u, x = ANC(1824.0f) - 504.0f, y;
   assegurarSobre();
   if (maxV > 0 && d >= 0 && h >= 0) {
     struct tm t;
@@ -704,6 +715,11 @@ static void pmSobre(float a) {
     pmBotao(r, rot, "aj_compass", NULL, pn_vivo(&mapaDados, 0, focoZ2 == Z2_MAPA && hubComFoco()), a * u);
     alvoHub(r.x, r.y, r.w, r.h, NULL, clickMapaAbrir, 0, 0); }
 }
+static void pmSobre(float a) {
+  TXT_INI();
+  pmSobreCorpo(a);
+  TXT_FIM();
+}
 
 static void eventoSobreVoce(SDL_Keycode k, int ok, int voltar) {
   int ns = sobreDados.nSonos < 2 ? sobreDados.nSonos : 2;
@@ -740,7 +756,7 @@ static void ptrPmDecada(int k, int b) {
   mapaDecIdx = k; mapaDecEscolhido = 1;
 }
 
-static void pmMapa(float a) {
+static void pmMapaCorpo(float a) {
   char s[240], apoio[200], url[NV_ARTE_URL_MAX];
   float dy, u;
   int q = mapaDados.decadaQtd[mapaDecIdx], ano = CQD_DECADA_INI + mapaDecIdx * 10;
@@ -752,13 +768,14 @@ static void pmMapa(float a) {
     for (int i = 0; i < 3; i++)          // so o que a TV sabe contar
       if (N[i] > 1) snprintf(apoio + strlen(apoio), sizeof apoio - strlen(apoio), "%s%d %s", apoio[0] ? " · " : "", N[i], i18n(ROT[i])); }
   pmTitulo(i18n("Mapa de Descobertas"), s, apoio, a);
+  float passo = 157.0f + (ANC(1728.0f) - 1728.0f) / 10;
   for (int passe = 0; passe < 2; passe++)
     for (int k = 0; k < CQD_DECADAS; k++) {
       if ((k == mapaDecIdx) != passe) continue;
       int n = mapaDados.decadaQtd[k], pilha = n > 0 ? (n >= 24 ? 5 : n >= 15 ? 4 : n >= 8 ? 3 : n >= 4 ? 2 : n >= 2 ? 1 : 0) : 0;
       float f = pn_vivo(mapaDados.decadaQtd, k, k == mapaDecIdx && hubComFoco()), w = 141.0f * (1 + .19f * f), pe = 692.0f;
       u = pmChega(k < 8 ? k / 2 : 4, &dy);
-      GfxRect r = { PF_PAGE_X + 157.0f * (float)k + (141.0f - w) * .5f, pe - w * 1.5f + dy, w, w * 1.5f };
+      GfxRect r = { PF_PAGE_X + passo * (float)k + (141.0f - w) * .5f, pe - w * 1.5f + dy, w, w * 1.5f };
       // A pilha cresce com o que a pessoa viu daquela decada.
       for (int i = pilha; i > 0; i--) {
         GfxRect c = { r.x, r.y - 30.0f * (float)i * anim_clamp(PM.chega.x * 1.6f - .1f * (float)i, 0, 1), r.w, 90.0f };
@@ -770,11 +787,11 @@ static void pmMapa(float a) {
       else snprintf(url, sizeof url, "https://images.metahub.space/poster/medium/%s/img", PM_PORTA[k].imdb);
       fita_cartaz(r, url, n ? 1 : .32f + .5f * f, f, a * u);
       snprintf(s, sizeof s, "%d", CQD_DECADA_INI + 10 * k);
-      escreverTokBruta(papelTitle(), s, n || k == mapaDecIdx ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, PF_PAGE_X + 157.0f * (float)k, 708.0f + dy, 0, a * u);
+      escreverTokBruta(papelTitle(), s, n || k == mapaDecIdx ? NV_C_GLASS_FG : NV_C_GLASS_FG_66, PF_PAGE_X + passo * (float)k, 708.0f + dy, 0, a * u);
       if (!n) snprintf(s, sizeof s, "%s", i18n("Ainda não"));
       else if (n == 1) snprintf(s, sizeof s, "%s", i18n("1 título"));
       else snprintf(s, sizeof s, i18n("%d títulos"), n);
-      escreverTokBruta(papelCap(), s, NV_C_GLASS_FG_66, PF_PAGE_X + 157.0f * (float)k, 744.0f + dy, 145.0f, a * u);
+      escreverTokBruta(papelCap(), s, NV_C_GLASS_FG_66, PF_PAGE_X + passo * (float)k, 744.0f + dy, 145.0f, a * u);
       alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmDecada, k, 0);
     }
   u = pmChega(4, &dy);
@@ -786,6 +803,11 @@ static void pmMapa(float a) {
   const char *nd = nota_decada(ano);
   if (nd) txt_bloco_corta_bruto(papelTitle(), nd, GFX_TOK_BYTES(NV_C_GLASS_FG), PF_PAGE_X, 880.0f + dy, 1500.0f, 38.0f, a * u * GFX_TOK_A(NV_C_GLASS_FG_66), 2);
   else if (!q) { snprintf(s, sizeof s, "%d", PM_PORTA[mapaDecIdx].ano); escreverTokBruta(papelTitle(), s, NV_C_GLASS_FG_66, PF_PAGE_X, 880.0f + dy, 400.0f, a * u); }
+}
+static void pmMapa(float a) {
+  TXT_INI();
+  pmMapaCorpo(a);
+  TXT_FIM();
 }
 
 static void eventoMapaCheio(SDL_Keycode k, int ok, int voltar) {
@@ -815,7 +837,7 @@ static const char *pmAmigosCena(void) {
   return am && am->nTit > 0 ? am->tit[0].arte : "";
 }
 
-static void pmAmigosTela(float a) {
+static void pmAmigosCorpo(float a) {
   int n = pmAmigos();
   if (pmAmigo > n) pmAmigo = n;
   const SvAmigo *am = pmAmigo < n ? socialvis_amigo(pmAmigo) : NULL;
@@ -842,7 +864,7 @@ static void pmAmigosTela(float a) {
       corTok(r, .5f, ajustes_vidro() ? NV_C_GLASS_SEG_ON : NV_C_SOLID_SEG_ON, a * u);
       gfx_icone((GfxRect){ cx - 26.0f, cy - 26.0f + dy, 52.0f, 52.0f }, "aj_plus", GFX_TOK_RGB(NV_C_GLASS_FG), a * u);
     }
-    if (p && p->agora) gfx_cor((GfxRect){ r.x + d * .80f, r.y + d * .80f, 26.0f, 26.0f }, .5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), a * u);
+    if (p && p->agora) gfx_cor((GfxRect){ r.x + d * .80f, r.y + d * .80f, 26.0f, 26.0f }, .5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), a * u);
     float w = fminf((float)txt_largura_familia(papelTitle(), nome, txt_fonte_interface()), passo - 30.0f);
     GfxRect pl = { cx - w * .5f - 20.0f, 570.0f + dy, w + 40.0f, 44.0f };
     pn_material(pl, 1, 0, f, a * u);
@@ -866,6 +888,11 @@ static void pmAmigosTela(float a) {
     alvoHub(r.x, r.y, r.w, r.h, NULL, ptrPmAmigoBtn, i, 0);
     x += r.w + 14.0f;
   }
+}
+static void pmAmigosTela(float a) {
+  TXT_INI();
+  pmAmigosCorpo(a);
+  TXT_FIM();
 }
 
 static void eventoAmigos(SDL_Keycode k, int ok, int voltar) {
