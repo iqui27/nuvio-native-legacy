@@ -157,11 +157,19 @@ int main(void) {
     for (int k = 0; k < 200; k++) { double t = agora_ms(); gv_snapshot(); t = agora_ms() - t; if (t > pior) pior = t; }
     CONFERE(gv_cats_total == -1, "parado, a lista foi relida sem mudar nada");
     printf("parado %.3f ms no pior quadro\n", pior);
-    int antes = gv_favs; guia_alternar_favorito(canais[25000].id);
+    int antes = gv_favs; canais[varianteRaiz(25000)].fav = 1;   /* como a sincronizacao, sem avisar */
     int q = 0; while (gv_favs == antes && q < 200) { gv_snapshot(); q++; }
     CONFERE(gv_favs == antes + 1, "favorito de fora nao apareceu em %d quadros", q);
-    guia_alternar_favorito(canais[25000].id); for (q = 0; gv_favs != antes && q < 200; q++) gv_snapshot();
+    canais[varianteRaiz(25000)].fav = 0; for (q = 0; gv_favs != antes && q < 200; q++) gv_snapshot();
     CONFERE(gv_favs == antes, "favorito removido de fora ficou");
+    /* A tecla de favorito marca sem pedir a passada: a faixa Favoritos ja abre certa. */
+    guia_alternar_favorito(canais[25001].id); snprintf(gv_grupo, sizeof gv_grupo, "%s", GV_FAV); gv_off = gv_lin = 0;
+    if (!gv_refiltrar()) completa();
+    CONFERE(gv_match == antes + 1, "Favoritos abriu com %d canais", gv_match);
+    guia_alternar_favorito(canais[25001].id); gv_grupo[0] = 0; completa();
+    /* Logotipo do fixado que so chega depois. */
+    CONFERE(gv_npins > 0, "sem fixados"); gv_pins[0].logo[0] = 'x'; gv_pins[0].logo[1] = 0; gv_copiar_janela();
+    CONFERE(strcmp(gv_pins[0].logo, "x"), "logotipo do fixado nao foi refeito");
   }
 
   /* Bloqueio mudou sem ninguem avisar: a proxima chamada do desenho refaz tudo, e so uma vez. */

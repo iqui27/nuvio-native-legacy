@@ -266,6 +266,7 @@ int guia_canal_logo_url(const char *id, char *dst, size_t n);
 int guia_canal_regra_campos(int i,const char **id,const char **nome,const char **logo,const char **cat,const char **base);
 
 // Bounded programme search for the Sports catalog, on the UI thread.
+unsigned guia_favoritos_revisao(void);    // sobe a cada favorito marcado ou tirado
 unsigned guia_busca_revisao(void);
 int guia_busca_elegivel(int indice);
 int guia_busca_carregando(void);

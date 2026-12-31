@@ -2720,12 +2720,13 @@ static void gv_idx_por(int k,int raw){
   }
   gv_idx[k]=raw;
 }
-/* Bloqueios e liberacao por PIN que valiam na ultima passada: mudou um, a lista
+/* Bloqueios, liberacao por PIN e favoritos que valiam na ultima passada: mudou um, a lista
  * inteira tem de ser refeita ja, senao um nome bloqueado segue nos fixados. */
 static G5Rules gv_idx_regras;
 static G5Lease gv_idx_lib;
+static unsigned gv_idx_favs;
 static int gv_bloqueio_mudou(void){
-  return memcmp(&gv_idx_lib,&lease,sizeof lease)||memcmp(&gv_idx_regras,&rules,sizeof rules);
+  return gv_idx_favs!=guia_favoritos_revisao()||memcmp(&gv_idx_lib,&lease,sizeof lease)||memcmp(&gv_idx_regras,&rules,sizeof rules);
 }
 static int gv_idx_vale(void){
   return gv_idx_ok&&!gv_bloqueio_mudou()&&gv_idx_lista==guia_busca_revisao()&&!strcmp(gv_idx_grupo,gv_grupo)&&!strcmp(gv_idx_fonte,gv_fonte);
@@ -2742,6 +2743,12 @@ static int gv_copiar_janela(void){
     int i=gv_idx[gv_off+k];
     guia_canal_campos(i,&id,&nome,&logo,&cat,&base);
     gv_copia(&gv_ch[k],i,id,nome,logo,cat,base,1);
+  }
+  /* O logotipo do fixado chega com a programacao, depois da lista. */
+  for(int k=0;k<gv_npins;k++){
+    int i=gv_pins[k].raw_idx;
+    if(!guia_canal_campos(i,&id,&nome,&logo,&cat,&base)||strcmp(id,gv_pins[k].id)||(edremoto_obter_edicao(id,&ed)&&ed.oculto))return 0;
+    gv_copia(&gv_pins[k],i,id,nome,logo,cat,base,0);
   }
   gv_n=n;gv_snap_janela=0;
   if(gv_lin>=gv_match)gv_lin=gv_match>0?gv_match-1:0;
@@ -2878,7 +2885,7 @@ static void gv_snapshot(void){
   gv_janela_revisao=lista;
   ult=ult_janela=ult_cheia=agora;gv_conf_i=0;gv_conf_h=gv_sinal=0;gv_vis_n=0;gv_vis_ok=1;ult_rev=rev;ult_lista=lista;gv_snap_force=gv_snap_janela=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
   gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
-  memcpy(&gv_idx_regras,&rules,sizeof rules);memcpy(&gv_idx_lib,&lease,sizeof lease);
+  gv_idx_favs=guia_favoritos_revisao();memcpy(&gv_idx_regras,&rules,sizeof rules);memcpy(&gv_idx_lib,&lease,sizeof lease);
   gv_idx_ok=1;gv_idx_lista=lista;memcpy(gv_idx_grupo,gv_grupo,sizeof gv_grupo);memcpy(gv_idx_fonte,gv_fonte,sizeof gv_fonte);
   memset(gv_cat_memo,0,sizeof gv_cat_memo);
   int rec_idx[64];gv_recent_n=guia_canais_recentes(rec_idx,64);

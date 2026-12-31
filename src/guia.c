@@ -950,7 +950,10 @@ static void favAplicar(void) {
 }
 
 static void vistaMontar(void);
+static unsigned favRevisao;   /* sobe quando a pessoa marca ou tira um favorito */
+unsigned guia_favoritos_revisao(void) { return favRevisao; }
 static void favAlternar(GCanal *c) {
+  favRevisao++;
   int raiz = varianteRaiz((int)(c-canais)), i, tinha = 0;
   for (int j = 0; j < nCanais; j++) if (varianteRaiz(j) == raiz && favIndiceCanal(&canais[j]) >= 0) tinha = 1;
   if (tinha) {
