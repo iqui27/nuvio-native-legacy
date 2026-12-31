@@ -1,6 +1,7 @@
 // FAROLESCOLHA_REDE — cliente assincrono POST /v1/farol/escolha (issue 54).
 // Ver src/farolescolha_rede.h. Sem SDL, sem estado por fio, sem log de dados.
 #include "farolescolha_rede.h"
+#include "recomenda.h"  // NV_AUT_TAM
 #include "rede.h"
 #include <ctype.h>
 #include <pthread.h>
@@ -70,7 +71,7 @@ typedef struct {
   int      perguntas[FESC_N];
   int      nPerguntas;
   char     url[512];
-  char     aut[3200];
+  char     aut[NV_AUT_TAM];
   char     via[64];
   char     perfilCab[64];
   char    *corpo;
@@ -89,7 +90,7 @@ static FarolEscRedeResp respAtual;
 static int  temUrlOverride;
 static char urlOverride[384];
 static int  temAuthOverride;
-static char authOverrideAut[512];
+static char authOverrideAut[NV_AUT_TAM];
 static char authOverrideVia[64];
 static char authOverridePerfil[64];
 

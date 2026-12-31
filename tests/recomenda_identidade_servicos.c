@@ -140,6 +140,29 @@ int main(void) {
   CONFERE(!identSimklOff && !identSimklLig && !identLbUsuario[0] && !identOcupado(), "forget resets per-service state");
   CONFERE(recomenda_identidade_estado(REC_IDENT_SIMKL) == REC_IDENT_E_INDISPONIVEL, "after forget: unavailable");
 
+  // JWT longo de conta Nuvio (#1764): o token estica ate 2999 caracteres e o
+  // cabecalho "Authorization: Bearer " passa de 3020. bearerSessao tem de
+  // recusar o buffer pequeno (sem header truncado) e encher NV_AUT_TAM inteiro.
+  { char tok[3000], cab_aut[NV_AUT_TAM], via[64], pf[64], peq[512];
+    const char *cab2[4];
+    int n;
+    snprintf(tok, sizeof tok, "e30.eyJzdWIiOiJ0ZXN0ZS1iZWFyZXIiLCJleHAiOjQxMDI0NDQ4MDB9.");
+    for (n = (int)strlen(tok); n < 2999; n++) tok[n] = 'a';   // assinatura estufada: JWT de 2999
+    tok[2999] = 0;
+    CONFERE((int)strlen(tok) == 2999, "token de teste com 2999 caracteres");
+    snprintf(arq, sizeof arq, "%s/sessao.txt", dir);
+    f = fopen(arq, "w"); fputs(tok, f); fputs("\nrefresh-de-teste\n", f); fclose(f);
+    sessao_iniciar();
+    CONFERE(sessao_logada(), "sessao JWT longa restaurada");
+    CONFERE(!bearerSessao(peq, sizeof peq), "buffer de 512 recusado inteiro, nunca truncado");
+    CONFERE(bearerSessao(cab_aut, sizeof cab_aut), "NV_AUT_TAM aceita o token longo");
+    { char esperado[3300];
+      snprintf(esperado, sizeof esperado, "Authorization: Bearer %s", tok);
+      CONFERE(!strcmp(cab_aut, esperado), "cabecalho completo, sem corte"); }
+    (void)cab2; (void)via; (void)pf;
+    dados_apagar("sessao.txt");
+    sessao_iniciar(); }
+
   printf(falhas ? "identidade_servicos: %d falha(s)\n" : "identidade_servicos: OK\n", falhas);
   return falhas ? 1 : 0;
 }
