@@ -162,9 +162,9 @@ small{font-size:13px;font-weight:500;color:var(--fg66);display:block}
 [data-duo=fechado] #tv{height:clamp(150px,29vh,196px)}[data-duo=fechado] #tv.fora{height:0;margin-bottom:0}
 [data-duo] :is(.v,.v.semaba){padding:14px 20px 20px;-webkit-mask:none;mask:none;gap:16px}
 [data-duo] .fila{margin:0 -20px;padding:0 20px}
-:is([data-duo=fechado],[data-duo=aberto]) #abas{left:auto;right:calc((var(--lat) - 64px)/2);bottom:max(20px,env(safe-area-inset-bottom));width:64px;height:auto;flex-direction:column;border-radius:32px}
-:is([data-duo=fechado],[data-duo=aberto]) #abas button{flex:none;height:60px}
-:is([data-duo=fechado],[data-duo=aberto]) #lente{width:auto;height:60px;right:5px;bottom:auto;border-radius:27px;transform:translateY(calc(var(--k,0)*100%))}
+:is([data-duo=fechado],[data-duo=aberto]) #abas{left:auto;right:calc((var(--lat) - 52px)/2);bottom:max(20px,env(safe-area-inset-bottom));width:52px;height:auto;flex-direction:column;border-radius:26px;padding:4px}
+:is([data-duo=fechado],[data-duo=aberto]) #abas button{flex:none;width:44px;height:46px;gap:0;font-size:0}:is([data-duo=fechado],[data-duo=aberto]) #abas button .i{font-size:22px}
+:is([data-duo=fechado],[data-duo=aberto]) #lente{left:4px;right:4px;width:auto;height:46px;bottom:auto;border-radius:23px;transform:translateY(calc(var(--k,0)*100%))}
 :is([data-duo=fechado],[data-duo=aberto]) #abas.fora{transform:translateX(90px)}
 [data-duo=fechado] .r:not(.pq,.md){width:58px;height:58px}[data-duo=fechado] .r.g:not(.md){width:76px;height:76px}
 [data-duo=fechado] .leque{height:236px}[data-duo=fechado] .leque img{width:150px;margin-left:-75px}
@@ -270,7 +270,7 @@ select{font:inherit;color:inherit;border:0;appearance:none;-webkit-appearance:no
   #recado{bottom:12px}
   html[data-duo=aberto]{--lat:76px}
   [data-duo=aberto] #abas{bottom:max(8px,env(safe-area-inset-bottom))}
-  [data-duo=aberto] #abas button,[data-duo=aberto] #lente{height:clamp(44px,16dvh,59px)}
+  [data-duo=aberto] #abas button,[data-duo=aberto] #lente{height:clamp(40px,13dvh,48px)}
   [data-duo=aberto] #tv{max-height:34dvh;aspect-ratio:auto;height:33dvh;margin:0 14px 12px max(16px,env(safe-area-inset-left))}
   [data-duo=aberto] #tv.fora{height:0;margin-bottom:0}
   [data-duo=aberto] #esq{padding:0 14px 16px max(16px,env(safe-area-inset-left))}

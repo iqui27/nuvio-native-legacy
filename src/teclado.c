@@ -2917,9 +2917,24 @@ static void teF06Desenhar(Uint32 agora) {
     ponteiro_camada();
     ponteiro_alvo(0.0f, 0.0f, NV_TELA_W, NV_TELA_H, NULL, NULL, 0, 0);
   }
-  // Base opaca desde o primeiro quadro (zero blur, sem vazar tela de tras).
-  teSpecCor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_BG_NEUTRAL, baseA);
+  // Modal flutuante (popup de vidro sobre véu 52%, sem cobrir a tela inteira de preto opaco).
+  teSpecCor((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, NV_C_GLASS_BG, 0.52f * baseA);
   if (p < 0.005f) return;
+
+  // Cartão modal central envolvendo título, campo de texto, dica e teclado.
+  { float modTopo = 54.0f + dy;
+    float modFim = teF06PainelY() + 605.0f + 28.0f + dy;
+    GfxRect modal = { TE_F06_X - 40.0f, modTopo, 1280.0f, modFim - modTopo };
+    if (!gfx_efeitos_minimos())
+      gfx_sombra_caixa_sob(modal, 36.0f, 0.0f, 24.0f, 60.0f, NV_C_BIBLIO_DEPTH, p);
+    if (ajustes_vidro() && !gfx_efeitos_minimos()) {
+      int semAroAnt = gfx_vidro_sem_aro;
+      gfx_vidro_sem_aro = 1;
+      gfx_vidro_material(modal, 36.0f / modal.h, GFX_VIDRO_DENS_MODAL, p);
+      gfx_vidro_sem_aro = semAroAnt;
+    } else {
+      teSpecCor(modal, 36.0f, NV_C_GLASS_SOLID, p);
+    } }
 
   // Titulo centrado no topo
   if (tituloAtual[0]) {
@@ -2991,12 +3006,10 @@ static void teF06Desenhar(Uint32 agora) {
                        GFX_TOK_A(NV_C_GLASS_FG_88) * p);
   }
 
-  // Painel largo solido 1200x605 em (360, 309) ou (360, 260)
+  // Bandeja interna do teclado 1200x605 dentro do modal popup
   {
     GfxRect painel = { TE_F06_X, teF06PainelY() + dy, 1200.0f, 605.0f };
-    gfx_sombra_caixa_sob(painel, TE_F06_PAINEL_R, 0.0f, 20.0f, 36.0f,
-                         NV_C_BIBLIO_DEPTH, p);
-    teSpecCor(painel, TE_F06_PAINEL_R, NV_C_GLASS_SOLID, p);
+    teSpecCor(painel, 28.0f, ajustes_vidro() ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, p);
     // Divisor entre fileira de acentos (60 px) e numeros/QWERTY
     teSpecCor((GfxRect){ painel.x + 32.0f, painel.y + 102.0f, 1136.0f, 1.0f },
               0.0f, NV_C_GLASS_DIVIDER, p);
