@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "لن تتغير قوائمك الأخرى وسجل المشاهدة الخاص بك."),
   T("Suas pastas", "Your folders"),
   T("Suas predefinições", "إعداداتك المسبقة"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "قواعد التشغيل التلقائي الخاصة بك لم تقبل أي مصدر. اختر واحدة."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "قواعد التشغيل التلقائي الخاصة بك لم تقبل أي مصدر. اختر واحدا."),
   T("Suas respostas", "إجاباتك"),
   T("Suave", "خفيف"),
   T("Suaviza os degradês da interface", "ينعم تدرجات الواجهة"),

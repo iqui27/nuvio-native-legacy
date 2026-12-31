@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "Celelalte liste și istoricul tău de vizionare nu se schimbă."),
   T("Suas pastas", "Your folders"),
   T("Suas predefinições", "Presetările tale"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Regulile dvs. de redare automată nu au acceptat nicio sursă. Alege unul."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Regulile de redare automată nu au acceptat nicio sursă. Alege una."),
   T("Suas respostas", ""),
   T("Suave", "Ușor"),
   T("Suaviza os degradês da interface", "Netezește gradienții de interfață"),

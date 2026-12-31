@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "As suas outras listas e o seu histórico não mudam."),
   T("Suas pastas", "Your folders"),
   T("Suas predefinições", "As suas predefinições"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha um."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "As suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma."),
   T("Suas respostas", ""),
   T("Suave", "Suave"),
   T("Suaviza os degradês da interface", "Suaviza os degradês da interface"),

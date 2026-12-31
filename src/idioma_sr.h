@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "Vaše druge liste i istorija gledanja se neće promeniti."),
   T("Suas pastas", "Your folders"),
   T("Suas predefinições", "Vaši kompleti"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Vaša pravila automatske reprodukcije nisu prihvatila nijedan izvor. Izaberite jednu."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Vaša pravila automatske reprodukcije nisu prihvatila nijedan izvor. Izaberite jedan."),
   T("Suas respostas", ""),
   T("Suave", "Lagan"),
   T("Suaviza os degradês da interface", "Izglađuje gradijente interfejsa"),

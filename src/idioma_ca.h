@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "Les teves altres llistes i el teu historial no canvien."),
   T("Suas pastas", "Les teves carpetes"),
   T("Suas predefinições", "Les teves predefinicions"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Les teves regles de reproducció automàtica no acceptaven cap font. Trieu-ne un."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Les teves regles de reproducció automàtica no han acceptat cap font. Tria'n una."),
   T("Suas respostas", ""),
   T("Suave", "Llum"),
   T("Suaviza os degradês da interface", "Suavitza els gradients d'interfície"),

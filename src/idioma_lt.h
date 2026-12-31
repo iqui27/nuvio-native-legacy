@@ -16294,7 +16294,7 @@
   T("Vale por mais %d min", "Galioja dar %d min"),
   T("Vale por mais %d s", "Galioja dar %d s"),
   T("Vale por mais %d:%02d", "Galioja dar %d:%02d"),
-  T("Vale quando a fonte falha e nenhuma do mesmo corte abre. Outro corte pode ter cenas e duração diferentes. Vale só nesta TV.", "Taikoma, kai šaltinis nepavyksta ir nei vienas tos pačios versijos šaltinis neatsidaro. Kita versija gali turėti kitokias scenas ir trukmę. Taikoma tik šiam televizoriui."),
+  T("Vale quando a fonte falha e nenhuma do mesmo corte abre. Outro corte pode ter cenas e duração diferentes. Vale só nesta TV.", "Taikoma, kai šaltinis nepavyksta ir nė vienas tos pačios versijos šaltinis neatsidaro. Kita versija gali turėti kitokias scenas ir trukmę. Taikoma tik šiam televizoriui."),
   T("Vale rever", "Verta peržiūrėti dar kartą"),
   T("Vale rever %s.", "%s verta peržiūrėti dar kartą."),
   T("Vale só com Texto das fontes em Do addon. Estilo padrão: os emojis do formatador em cores (Twemoji) e os símbolos dele como ele desenhou. Minimalista: ícones de traço (Lucide) na cor do texto. No Minimalista, as bandeiras viram o código do idioma.", "Galioja tik kai Šaltinių tekstas yra „Iš priedo“. Standartinis: formatuotojo jaustukai spalvoti (Twemoji), o simboliai – tokie, kokius jis nupiešė. Minimalistinis: linijinės piktogramos (Lucide) teksto spalva. Minimalistiniame vietoj vėliavos rodomas kalbos kodas."),

@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "Vaše ostatní seznamy ani historie sledování se nezmění."),
   T("Suas pastas", "Your folders"),
   T("Suas predefinições", "Vaše předvolby"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Vaše pravidla automatického přehrávání nepřijala žádný zdroj. Vyberte si jednu."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Vaše pravidla automatického přehrávání nepřijala žádný zdroj. Vyberte si jeden."),
   T("Suas respostas", ""),
   T("Suave", "Lehký"),
   T("Suaviza os degradês da interface", "Vyhlazuje přechody rozhraní"),

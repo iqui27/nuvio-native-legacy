@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "Vos autres listes et votre historique ne changent pas."),
   T("Suas pastas", "Your folders"),
   T("Suas predefinições", "Vos préréglages"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Vos règles de lecture automatique n'acceptent aucune source. Choisissez-en un."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Vos règles de lecture automatique n'ont accepté aucune source. Choisissez-en une."),
   T("Suas respostas", ""),
   T("Suave", "Léger"),
   T("Suaviza os degradês da interface", "Lisse les dégradés de l'interface"),

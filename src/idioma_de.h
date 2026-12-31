@@ -16294,7 +16294,7 @@
   T("Vale por mais %d min", "Noch %d Min. gültig"),
   T("Vale por mais %d s", "Noch %d s gültig"),
   T("Vale por mais %d:%02d", "Gültig für %d:%02d"),
-  T("Vale quando a fonte falha e nenhuma do mesmo corte abre. Outro corte pode ter cenas e duração diferentes. Vale só nesta TV.", "Gilt, wenn die Quelle ausfällt und keine derselben Fassung öffnet. Eine andere Fassung kann andere Szenen und Länge haben. Gilt nur auf diesem Fernseher."),
+  T("Vale quando a fonte falha e nenhuma do mesmo corte abre. Outro corte pode ter cenas e duração diferentes. Vale só nesta TV.", "Gilt, wenn die Quelle ausfällt und sich keine derselben Fassung öffnen lässt. Eine andere Fassung kann andere Szenen und eine andere Länge haben. Gilt nur auf diesem Fernseher."),
   T("Vale rever", "Lohnt ein erneutes Sehen"),
   T("Vale rever %s.", "%s lohnt ein Wiedersehen."),
   T("Vale só com Texto das fontes em Do addon. Estilo padrão: os emojis do formatador em cores (Twemoji) e os símbolos dele como ele desenhou. Minimalista: ícones de traço (Lucide) na cor do texto. No Minimalista, as bandeiras viram o código do idioma.", "Gilt nur, wenn Quellentext auf „Vom Addon“ steht. Standard: die Emojis des Formatierers in Farbe (Twemoji) und seine Symbole so, wie er sie gezeichnet hat. Minimalistisch: Liniensymbole (Lucide) in der Textfarbe. Im minimalistischen Stil steht statt der Flagge der Sprachcode."),

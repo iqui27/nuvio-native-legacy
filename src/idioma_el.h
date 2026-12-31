@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "Οι άλλες λίστες και το ιστορικό προβολής σας δεν αλλάζουν."),
   T("Suas pastas", "Your folders"),
   T("Suas predefinições", "Οι προεπιλογές σου"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Οι κανόνες αυτόματης αναπαραγωγής δεν δέχονταν καμία πηγή. Επιλέξτε ένα."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Οι κανόνες αυτόματης αναπαραγωγής δεν δέχτηκαν καμία πηγή. Επιλέξτε μία."),
   T("Suas respostas", ""),
   T("Suave", "Ελαφρύ"),
   T("Suaviza os degradês da interface", "Εξομαλύνει τις κλίσεις διεπαφής"),

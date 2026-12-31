@@ -14816,7 +14816,7 @@
   T("Suas outras listas e seu histórico não mudam.", "Інші ваші списки та історія переглядів не зміняться."),
   T("Suas pastas", "Your folders"),
   T("Suas predefinições", "Ваші набори"),
-  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Ваші правила автовідтворення не приймають жодного джерела. Виберіть одну."),
+  T("Suas regras de reprodução automática não aceitaram nenhuma fonte. Escolha uma.", "Ваші правила автовідтворення не прийняли жодного джерела. Виберіть одне."),
   T("Suas respostas", ""),
   T("Suave", "Легкий"),
   T("Suaviza os degradês da interface", "Згладжує градієнти інтерфейсу"),
