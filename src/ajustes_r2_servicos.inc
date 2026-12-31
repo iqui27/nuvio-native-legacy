@@ -94,7 +94,7 @@ static int psMontarH(int pag, float W, PsAl *al, float *alt, float cartH) {
   if (p->chave >= 0 && psTem(p->chave)) al[n++] = (PsAl){ NULL, p->chave, W - 40.0f - 430.0f, 36.0f, 430.0f, 60.0f, 0 };
   for (i = 0; i < PS_IT_N && p->it[i].t; i = j) {
     int t = p->it[i].t, q[PS_IT_N], nq = 0;
-    float g = t == PS_CARTAO ? 18.0f : t == PS_PASSO ? (lgPeca(pag, "tailnet") ? 4.0f : 28.0f) : 12.0f, h = t == PS_CARTAO ? cartH : t == PS_FOTO ? 134.0f : t == PS_CAMPO ? 84.0f : t == PS_LINHA ? (lgEh(pag) ? 70.0f : 80.0f) : t == PS_FUNC ? 62.0f : t == PS_BOTAO ? 58.0f : t == PS_SUB ? 34.0f : t == PS_PASSO ? 92.0f : 34.0f;
+    float g = t == PS_CARTAO ? 18.0f : t == PS_PASSO ? (lgPeca(pag, "tailnet") ? 4.0f : 28.0f) : 12.0f, h = t == PS_CARTAO ? cartH : t == PS_FOTO ? 134.0f : t == PS_CAMPO ? 84.0f : t == PS_LINHA ? 84.0f : t == PS_FUNC ? 64.0f : t == PS_BOTAO ? 58.0f : t == PS_SUB ? 34.0f : t == PS_PASSO ? 92.0f : 34.0f;
     for (j = i; j < PS_IT_N && p->it[j].t == t; j++) if (t == PS_SUB || t == PS_PASSO || t == PS_NOTA || psOpDe(&p->it[j]) != -1) q[nq++] = j;
     if (t == PS_VOTOS) {
       al[n++] = (PsAl){ &p->it[i], -1, 40, y, wl, 340, 0 };
@@ -364,7 +364,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
   else if (t == PS_SYNC) psIdentidade(r, foco, a);
   else if (t == PS_VOTOS) psVotos(r, a);
   else if (t == PS_CARTAO) {
-    acCorFunda(r, 26.0f / r.h, it->cor, foco, a);
+    acCorFunda(r, PN_CARTAO_R / r.h, it->cor, foco, a);
     psMarca(it, r.x + 26.0f, r.y + 26.0f, 52.0f, a);
     { int marca = !it->ic || strncmp(it->ic, "aj_", 3);   // nome de marca nao se traduz
       TxtLinha l = txt_linha_corta_bruta(AJ_TEXTO(TXT_AJ_TIT28), marca ? it->a : i18n(it->a), AJ_TX, r.w - 110.0f); txt_desenhar_alpha(l, r.x + 94.0f, r.y + 52.0f - l.h * 0.5f, a); }
@@ -383,7 +383,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
   } else if (t == PS_CAMPO || t == PS_LINHA) {
     const char *rot = i18n(it->a), *val = it->b && !lig ? i18n(it->b) : est[0] ? est : it->b ? i18n(it->b) : "";
     TxtLinha u, v;
-    acNeutraFunda(r, 20.0f / r.h, (1.0f - foco) * a);
+    acNeutraFunda(r, PN_CARTAO_R / r.h, (1.0f - foco) * a);
     ajIcone(it->ic, r.x + 24.0f, yc - 14.0f, 28.0f, (0.88f + 0.12f * foco) * a);
     u = ajTxtC(t == PS_CAMPO ? TXT_AJ_18 : TXT_G23B, it->a, r.w - 150.0f); (void)rot;
     v = txt_linha_corta_bruta(AJ_TEXTO(t == PS_CAMPO ? TXT_G23B : TXT_AJ_18), val, AJ_TX, r.w - 150.0f);
@@ -398,7 +398,7 @@ static void psDesenharItem(const PsAl *al, GfxRect r, float foco, float a) {
     gfx_icone((GfxRect){ r.x + 26.0f, yc - 11.0f, 22.0f, 22.0f }, it->ic, GFX_TOK_RGB(forte ? foco_tinta() : NV_C_GLASS_FG), a);
     txt_desenhar_alpha(l, r.x + 60.0f, yc - l.h * 0.5f, a);
   } else if (t == PS_FUNC) {
-    if ((it || al->y > 120.0f) && !lgPeca(psPag, "perfil")) acNeutraFunda(r, 18.0f / r.h, (1.0f - foco) * a);
+    if ((it || al->y > 120.0f) && !lgPeca(psPag, "perfil")) acNeutraFunda(r, PN_CARTAO_R / r.h, (1.0f - foco) * a);
     r2Perto = foco;
     r2Linha(psItemDe(al->op), r, forte, 0, a);
     r2Perto = -1;
