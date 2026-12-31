@@ -6241,11 +6241,13 @@ static void tentarProximaFonteVOD(void) {
 // tambem com "Escolher a fonte ao reproduzir" ou com a troca desligada em Ajustes.
 static void vigiarTravadaGuardada(void) {
   static Uint32 olhou, buscou;
-  // Com a folha de Fontes aberta quem escolhe e a pessoa.
-  if (!guardadaTocando || fonteVODAutomatica || aguardandoFonte || player_id_canal()[0] || stream_folha_aberta() ||
+  if (!guardadaTocando || fonteVODAutomatica || aguardandoFonte || player_id_canal()[0] ||
       !player_aberto() || player_quer_sair() || parteFase != PF_NADA || tbRec.fase ||
       video_reconectando() || video_falhou() || player_fonte_falhou() || ajustes_fonte_manual() ||
       (!fontefalha_ativa() && !ajustes_fonte_repor()) || travadaPedeTroca() <= 0) return;
+  // Com a folha de Fontes aberta quem escolhe e a pessoa. Depois de
+  // travadaPedeTroca, que segue medindo a internet enquanto isso.
+  if (stream_folha_aberta()) return;
   Uint32 agora = SDL_GetTicks();
   if (olhou && agora - olhou < 1000u) return;
   olhou = agora ? agora : 1;

@@ -188,6 +188,10 @@ static void travada(const char *caso) {
   }
   assert(aguardandoFonte && !guardadaTocando && retomada == 700);
   assert(!fontevolta_pegar(filme, lab_conta(), lab_perfil(), SDL_GetTicks(), NULL));
+  if (!strcmp(caso, "travada_espelhos")) {
+    char espelho[256]; snprintf(espelho, sizeof espelho, "%s?token=bom2", fontes[1].url);
+    terminar_escolha_em(0, espelho); return;
+  }
   if (!strcmp(caso, "travada_servico")) { terminar_escolha_em(0, fontes[1].url); return; }
   if (!strcmp(caso, "travada_copia")) {
     assert(stream_automatico_excluida(0) && stream_automatico_excluida(2));
@@ -256,10 +260,15 @@ int main(int argc, char **argv) {
       assert(stream_n() == 2);
     }
     // So rotulo, sem arquivo, tamanho ou grupo, e o token muda a cada busca.
-    if (!strcmp(caso, "travada_rotulo") || !strcmp(caso, "travada_rotulo_duas")) {
+    if (!strcmp(caso, "travada_rotulo") || !strcmp(caso, "travada_rotulo_duas") || !strcmp(caso, "travada_espelhos")) {
       for (int i = 0; i < 2; i++) { fontes[i].arquivo[0] = 0; strcpy(fontes[i].descricao, fontes[i].rotulo); }
       anterior.arquivo[0] = 0; strcpy(anterior.descricao, anterior.rotulo);
-      if (caso[14]) stream_definir_lista(fontes, 2);
+      if (!strcmp(caso, "travada_espelhos")) {
+        // Dois espelhos com o mesmo rotulo: nao da para saber qual travou, mas ha outro.
+        Stream dois[2] = { fontes[1], fontes[1] };
+        strcat(dois[0].url, "?token=bom2"); strcat(dois[1].url, "?token=bom3");
+        stream_definir_lista(dois, 2);
+      } else if (caso[14]) stream_definir_lista(fontes, 2);
       else stream_definir_lista(&fontes[1], 1);
     }
     // Outro rotulo e outro debrid para o mesmo arquivo: e alternativa.
