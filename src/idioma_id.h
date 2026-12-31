@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "Lebih banyak hal untuk ditemukan"),
   T("Mais como este", "Lainnya yang serupa"),
   T("Mais controles", "Kontrol lainnya"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Lebih banyak dari %s"),
   T("Mais de 2 h", "Lebih dari 2 jam"),

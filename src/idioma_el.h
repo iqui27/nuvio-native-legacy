@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "Περισσότερα πράγματα για να ανακαλύψετε"),
   T("Mais como este", "Περισσότερα σαν αυτό"),
   T("Mais controles", "Περισσότερα στοιχεία"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Περισσότερα από %s"),
   T("Mais de 2 h", "Πάνω από 2 ώρες"),

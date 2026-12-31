@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "Mais coisas para descobrir"),
   T("Mais como este", "Mais como este"),
   T("Mais controles", "Mais controlos"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Mais de %s"),
   T("Mais de 2 h", "Mais de 2 h"),

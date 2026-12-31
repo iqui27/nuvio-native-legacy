@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "Nog meer dingen om te ontdekken"),
   T("Mais como este", "Meer zoals dit"),
   T("Mais controles", "Meer bediening"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "Meer van %s"),
   T("Mais de 2 h", "Meer dan 2 u"),

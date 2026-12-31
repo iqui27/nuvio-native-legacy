@@ -8587,6 +8587,7 @@
   T("Mais coisas para descobrir", "もっと発見すべきこと"),
   T("Mais como este", "これに似た作品"),
   T("Mais controles", "その他の操作"),
+  T("Mais da sua lista", "More from your list"),
   T("Mais da trilha", ""),
   T("Mais de %s", "%sの他の作品"),
   T("Mais de 2 h", "2時間以上"),
