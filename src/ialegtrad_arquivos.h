@@ -7,12 +7,12 @@
 #define TRAD_ARQUIVO "ialeg-%02d.bin"
 
 void ialegtrad_cache_esquecer(void);
-void ialegtrad_cache_esquecer_perfil(unsigned long long conta, int indice);
+void ialegtrad_cache_esquecer_perfil(int indice);
 unsigned ialegtrad_cache_geracao(void);
 int ialegtrad_cache_travar(unsigned geracao);
 void ialegtrad_cache_destravar(void);
 #else
 static inline void ialegtrad_cache_esquecer(void) {}
-static inline void ialegtrad_cache_esquecer_perfil(unsigned long long conta, int indice) { (void)conta; (void)indice; }
+static inline void ialegtrad_cache_esquecer_perfil(int indice) { (void)indice; }
 #endif
 #endif

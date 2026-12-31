@@ -39,28 +39,25 @@ static int arquivoSerieTraducao(const char *nome) {
 }
 
 // As escolhas por serie sao "ialeg-serie-<conta em hex>-p<N>-<hash>.txt".
-// Com a conta conhecida o filtro e o prefixo inteiro: remover um perfil nao
-// pode apagar a escolha de outro perfil nem da mesma vaga em outra conta.
-static int arquivoSerieDoPerfil(const char *nome, unsigned long long conta, int indice) {
+// A vaga N e de um perfil so neste aparelho, qualquer que seja a conta
+// Trakt ligada nela — filtrar pela identidade de quem esta ativo erra o
+// alvo quando as contas diferem e deixa a vaga herdada ao ser ocupada de
+// novo. O marcador da vaga, "-p<N>-", e o filtro inteiro.
+static int arquivoSerieDoPerfil(const char *nome, int indice) {
   if (!arquivoSerieTraducao(nome)) return 0;
-  if (conta) {
-    char prefixo[48];
-    int n = snprintf(prefixo, sizeof prefixo, "ialeg-serie-%016llx-p%d-", conta, indice);
-    return n > 0 && !strncmp(nome, prefixo, (size_t)n);
-  }
   char marca[24];
   snprintf(marca, sizeof marca, "-p%d-", indice);
   return strstr(nome, marca) != NULL;
 }
 
-static void seriesEsquecer(unsigned long long conta, int indice) {
+static void seriesEsquecer(int indice) {
   const char *pasta = dados_dir();
   DIR *d = pasta && *pasta ? opendir(pasta) : NULL;
   if (!d) return;
   struct dirent *e;
   while ((e = readdir(d)) != NULL) {
     int bate = indice < 0 ? arquivoSerieTraducao(e->d_name)
-                          : arquivoSerieDoPerfil(e->d_name, conta, indice);
+                          : arquivoSerieDoPerfil(e->d_name, indice);
     if (bate) dados_apagar(e->d_name);
   }
   closedir(d);
@@ -79,16 +76,16 @@ void ialegtrad_cache_esquecer(void) {
   geracao++; // um lote em voo nao pode recriar os arquivos depois da limpeza
   slotsEsquecer();
   // Logout e troca de conta: as escolhas por serie sao privadas e saem todas.
-  seriesEsquecer(0, -1);
+  seriesEsquecer(-1);
   pthread_mutex_unlock(&arquivos);
 }
 
-void ialegtrad_cache_esquecer_perfil(unsigned long long conta, int indice) {
+void ialegtrad_cache_esquecer_perfil(int indice) {
   pthread_mutex_lock(&arquivos);
   geracao++;
   slotsEsquecer();
-  // Remover UM perfil nao pode apagar a escolha dos outros perfis e contas.
-  seriesEsquecer(conta, indice);
+  // Remover UM perfil nao pode apagar a escolha das outras vagas.
+  seriesEsquecer(indice);
   pthread_mutex_unlock(&arquivos);
 }
 #endif
