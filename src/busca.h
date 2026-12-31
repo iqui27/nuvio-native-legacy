@@ -65,6 +65,9 @@ typedef struct {
 } BuscaBotao;
 // Preenche os primeiros n botoes visiveis. Zero fora do piloto.
 int busca_botoes_acessiveis(BuscaBotao out[3]);
+// Na thread SDL, com a Busca em primeiro plano. Revalida o ID antes
+// de focar e, se ativar, executar o mesmo OK do controle.
+int busca_acao_acessivel(BuscaAlvo alvo, int ativar);
 #ifdef NV_TESTE
 void busca_teste_layout_recentes(void);
 #endif

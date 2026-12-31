@@ -192,6 +192,48 @@ static void barraAcessivelTV(void) {
   puts("PASS: TV Search focus and OK with and without voice and phone");
 }
 
+static void acoesAcessiveisTV(void) {
+  layout_modo_definir(0);
+  temIme = abreSozinho = temVoz = temCel = 1;
+  modoTeclado = 2;
+  busca_iniciar();
+  for (int alvo = CAMPO; alvo <= CELULAR; alvo++) {
+    imeIniciado = vozIniciada = celIniciado = 0;
+    assert(busca_acao_acessivel(alvo, 0));
+    assert(busca_foco_campo() == alvo);
+    assert(!imeIniciado && !vozIniciada && !celIniciado);
+    campoFoco = alvo == CAMPO ? CELULAR : CAMPO;
+    assert(busca_acao_acessivel(alvo, 1));
+    assert(busca_foco_campo() == alvo);
+    assert(imeIniciado == (alvo == CAMPO ? ST_BUSCA : 0));
+    assert(vozIniciada == (alvo == FALAR ? ST_BUSCA : 0));
+    assert(celIniciado == (alvo == CELULAR ? CELB_BUSCA : 0));
+  }
+  teclaBarra(SDLK_LEFT, FALAR);
+  teclaBarra(SDLK_LEFT, CAMPO);
+  imeIniciado = vozIniciada = celIniciado = 0;
+  temVoz = 0;
+  assert(!busca_acao_acessivel(BUSCA_FALAR, 1));
+  assert(!busca_acao_acessivel(99, 1));
+  assert(busca_foco_campo() == CAMPO);
+  assert(busca_acao_acessivel(BUSCA_CELULAR, 0));
+  temCel = 0;
+  assert(!busca_acao_acessivel(BUSCA_CELULAR, 1));
+  painel = 1;
+  assert(!busca_acao_acessivel(BUSCA_CAMPO, 1));
+  assert(painel == 1);
+  painel = 0;
+  layout_modo_definir(1);
+  assert(!busca_acao_acessivel(BUSCA_CAMPO, 1));
+  layout_modo_definir(0);
+  modoTeclado = 1;
+  assert(!busca_acao_acessivel(BUSCA_CAMPO, 1));
+  assert(!imeIniciado && !vozIniciada && !celIniciado);
+  busca_encerrar();
+  temIme = abreSozinho = modoTeclado = 0;
+  puts("PASS: accessible Search focus, activation and stale targets");
+}
+
 static void botoesAcessiveisTV(void) {
   BuscaBotao botoes[3];
   const char *rtl = "بحث 2026";
@@ -308,6 +350,7 @@ int main(void) {
   toqueBuscaLimpar();
   barraAcessivelTV();
   botoesAcessiveisTV();
+  acoesAcessiveisTV();
   SDL_Event e; SDL_zero(e); e.type = SDL_KEYDOWN;
   for (int modo = 0; modo < 4; modo++) {
     temIme = modo == 1; temVoz = modo == 0; temCel = modo == 2;
