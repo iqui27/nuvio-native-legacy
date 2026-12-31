@@ -17,11 +17,23 @@ static float bibGrEase(float t) {
 
 static void bibGrPintarArte(const char *url, float a) {
   if (!url || !url[0] || a <= 0.004f) return;
-  GLuint tex = tex_obter_larg_qualquer(url, 480);
-  if (!tex) return;
-  gfx_tex_aspect_atual = tex_aspecto(url);
-  gfx_rect((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, tex, GFX_ARTE_M6, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, a);
+  GLuint src = tex_obter_larg_qualquer(url, 640);
+  if (!src) return;
+  GLuint blur = gfx_desfocado(src, url);
+  if (!blur) return;
+  float asp = tex_aspecto(url);
+  GfxRect cv = { 0.0f, 0.0f, NV_TELA_W, NV_TELA_H };
+  if (asp > 0.05f) {
+    float telaAsp = NV_TELA_W / NV_TELA_H;
+    if (asp > telaAsp) { cv.w = NV_TELA_H * asp; cv.x = (NV_TELA_W - cv.w) * 0.5f; }
+    else { cv.h = NV_TELA_W / asp; cv.y = (NV_TELA_H - cv.h) * 0.5f; }
+  }
+  // Expande um pouco para suavizar ainda mais o desfoque nas bordas.
+  cv.x -= 48.0f; cv.y -= 48.0f; cv.w += 96.0f; cv.h += 96.0f;
+  float aspAnt = gfx_tex_aspect_atual;
   gfx_tex_aspect_atual = 0.0f;
+  gfx_rect(cv, blur, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, a);
+  gfx_tex_aspect_atual = aspAnt;
 }
 
 static void bibGrArteFocoAtual(CatItem *tmp, char *out, size_t outN) {
