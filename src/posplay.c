@@ -1183,7 +1183,7 @@ static void posplay_desenharCorpo_(Uint32 agora, float baseY) {
                                       extras_relacionado_poster(i));
       GLuint t = po[0] ? tex_obter_larg(po, 420.0f) : 0;
       float f = foco_vivo(&foco, i, i == foco);   // o cartaz sobe e desce no lugar
-      float k = red ? 1.0f : anim_mistura(1.0f, NV_FOCUS_SCALE, f);
+      float k = red ? 1.0f : anim_mistura(1.0f, 1.08f, f);
       float baseW = telefoneui_ativo() ? 182.0f : 384.0f;
       float baseH = telefoneui_ativo() ? 273.0f : 216.0f;
       float gapC = telefoneui_ativo() ? 30.0f : 28.0f;
