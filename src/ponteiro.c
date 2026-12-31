@@ -1,5 +1,6 @@
 // Ponteiro do Magic Remote: estado, hit-test e cursor. Ver ponteiro.h.
 #include "ponteiro.h"
+#include "leitor_tv.h"
 #include "desktop_native.h"
 #include "desktop_input_log.h"
 #ifdef NV_DESKTOP_UI
@@ -1251,6 +1252,9 @@ void ponteiro_alvo_segurar(PonteiroFn focar) {
 }
 
 void ponteiro_camada(void) {
+#ifdef NV_TV_ATK
+  if (leitor_ativo) leitor_descartar();
+#endif
   if (!ponteiro_ativo()) return;
   nLista[escreve] = 0;
   listaRolagem[escreve] = NULL;

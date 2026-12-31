@@ -1888,6 +1888,7 @@ int companion_carregando_dispositivos(void) { return uiCarregando; }
 /* anim_politica_reduzida: o weak de anim.h basta (companionui.h inclui anim.h). */
 float gfx_escala(void) { return 1.0f; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
 float gfx_escala_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float a) { (void)a; }
 void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float ca) {

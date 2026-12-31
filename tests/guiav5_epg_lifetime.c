@@ -45,6 +45,8 @@ void gfx_cor(GfxRect r, float raio, float cr, float cg, float cb, float a) {
 }
 int tex_falhou(const char *url) { (void)url; return 0; }
 float gfx_escala_txt(void) { return 1; }
+float gfx_escala(void) { return 1; }
+float gfx_escala_tela_txt(void) { return 1; }
 float gfx_escala_txt_entrar(void) { return 1; }
 void gfx_escala_sair(float a) { (void)a; }
 GLuint tex_obter_larg(const char *url, float w) { (void)url; (void)w; return 0; }

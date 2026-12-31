@@ -740,3 +740,7 @@ int main(int argc, char **argv) {
   printf("perfis21: tudo ok\n");
   return 0;
 }
+
+// Escala da tela (gfx.c): neste teste a interface fica em 100%.
+float gfx_escala(void) { return 1.0f; }
+void gfx_escala_sair(float anterior) { (void)anterior; }

@@ -162,6 +162,7 @@ void dicascontrole_abrir(void) {
     GfxRect orig = { 0 };
     if (!ilha_rect(&orig.x, &orig.y, &orig.w, &orig.h) || orig.w < 10.0f)
       orig = modal21_p5_origem_padrao();
+    else { const float e = gfx_escala_ui(); orig.x *= e; orig.y *= e; orig.w *= e; orig.h *= e; }   // da camada da ilha para px reais
     memset(&telaP5, 0, sizeof telaP5);
     modal21_p5_abrir(&telaP5, MODAL21_FORMA_TELA, orig, orig.h * .5f,
                      (GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, 1, 0,

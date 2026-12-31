@@ -3,6 +3,7 @@
 // A segunda mostra apenas falas traduzidas, nos tempos e estilos originais.
 
 #include "ialegtrad.h"
+#include "idbase.h"
 #include "ialegtrad_arquivos.h"
 #include "ialegtrad_base.h"
 
@@ -54,6 +55,81 @@ static int tradAutorizada(void) {
 
 #ifdef TRAD_CACHE
 #include "ialegtrad_cache.inc"
+#endif
+
+// Somente a UI troca o contexto. O cancelamento do worker e a revogacao
+// do Farol nao equivalem a desligar a preferencia no menu.
+static struct {
+  char nome[80], id[64];
+  unsigned long long conta;
+  int perfil, ligada, pendente;
+} serieTrad;
+
+#if defined(TRAD_CACHE) && !defined(NV_TESTE_IALEGENDA)
+static int mesmaContaSerie(void) {
+  return serieTrad.nome[0] && serieTrad.perfil == perfis_ativo() &&
+         serieTrad.conta == farolconsent_identidade(NULL, NULL);
+}
+
+static int animeEpisodioAbsoluto(const char *id) {
+  return !strncmp(id, "kitsu:", 6) || !strncmp(id, "mal:", 4) ||
+         !strncmp(id, "anilist:", 8);
+}
+
+static size_t serieBaseLen(const char *id) {
+  size_t n = idbase_len(id), resto;
+  const char *sufixo = id + n;
+  if (!*sufixo) return n;
+  // ":T:E" e sempre sufixo. O absoluto de UM campo so e episodio nos
+  // provedores de anime que o usam; em "g5:xtream:100" ele faz parte do id,
+  // e cortar em "g5:xtream" fundiria series diferentes na mesma preferencia.
+  if (idbase_sufixo_ep(sufixo, 0) ||
+      (animeEpisodioAbsoluto(id) && idbase_sufixo_ep(sufixo, 1))) return n;
+  resto = strlen(sufixo);
+  if (resto && n + resto < sizeof serieTrad.id) return n + resto;
+  return 0;
+}
+
+void ialegtrad_serie(const char *tipo, const char *id) {
+  memset(&serieTrad, 0, sizeof serieTrad);
+#ifdef NV_ANDROID
+  if (!layout_tv_ativo()) return;
+#endif
+  if (!tipo || strcmp(tipo, "series") || !id || !*id) return;
+  size_t n = serieBaseLen(id);
+  if (!n || n >= sizeof serieTrad.id || id[n - 1] == ':') return;
+  serieTrad.perfil = perfis_ativo();
+  serieTrad.conta = farolconsent_identidade(NULL, NULL);
+  if (serieTrad.perfil <= 0 || !serieTrad.conta) return;
+  memcpy(serieTrad.id, id, n);
+  serieTrad.id[n] = 0;
+  // O id do addon nunca entra no caminho. Confirmar o id inteiro na leitura.
+  uint64_t h = cacheTexto(UINT64_C(14695981039346656037), serieTrad.id);
+  snprintf(serieTrad.nome, sizeof serieTrad.nome, "ialeg-serie-%016llx-p%d-%016llx.txt",
+           serieTrad.conta, serieTrad.perfil, (unsigned long long)h);
+  char *valor = dados_ler(serieTrad.nome);
+  serieTrad.ligada = valor && !strcmp(valor, serieTrad.id);
+  free(valor);
+  serieTrad.pendente = serieTrad.ligada && tradAutorizada();
+}
+
+int ialegtrad_serie_ligada(void) {
+  return serieTrad.ligada && mesmaContaSerie();
+}
+
+static int guardarSerie(int ligada) {
+  if (!serieTrad.nome[0]) return 1;
+  if (!mesmaContaSerie()) return 0;
+  if (serieTrad.ligada == ligada) return 1;
+  int ok = ligada ? dados_gravar(serieTrad.nome, serieTrad.id) : dados_apagar(serieTrad.nome);
+  if (!ok) return 0;
+  serieTrad.ligada = ligada;
+  return 1;
+}
+#else
+void ialegtrad_serie(const char *tipo, const char *id) { (void)tipo; (void)id; }
+int ialegtrad_serie_ligada(void) { return 0; }
+static int guardarSerie(int ligada) { (void)ligada; return 1; }
 #endif
 
 void ialegtrad_definir_fluxo(int fluxo) {
@@ -259,15 +335,9 @@ static int iniciar(LegendaCue *lidos, int n, unsigned origem, unsigned destino, 
   return 1;
 }
 
-int ialegtrad_permitir(int permitir) {
-  if (!permitir) {
-    pthread_mutex_lock(&travaTrad);
-    ialegenda_definir_consentimento(0);
-    parar(TRAD_PARADO);
-    pthread_mutex_unlock(&travaTrad);
-    return 1;
-  }
+static int ativarTraducao(int manual) {
   int disp = ialegtrad_disponibilidade();
+  if (!manual && disp != IALEGTRAD_DISPONIVEL) return 0;
   if (disp == IALEGTRAD_ATIVA) return 1;
   if ((disp != IALEGTRAD_DISPONIVEL && disp != IALEGTRAD_FALHA && disp != IALEGTRAD_COTA) ||
       !farolconsent_llm_ativo() || ialegenda_traducao_em_intervalo()) return 0;
@@ -293,7 +363,7 @@ int ialegtrad_permitir(int permitir) {
 #endif
   int ok = 0;
   if (origem) {
-    ialegenda_definir_consentimento(1);
+    if (manual) ialegenda_definir_consentimento(1);
     if (tradAutorizada()) {
       char idioma[24] = {0};
       LegendaCue *lidos = NULL;
@@ -309,6 +379,22 @@ int ialegtrad_permitir(int permitir) {
   }
   pthread_mutex_unlock(&travaTrad);
   return ok;
+}
+
+int ialegtrad_permitir(int permitir) {
+  serieTrad.pendente = 0;
+  if (permitir) {
+    if (!ativarTraducao(1)) return 0;
+    // A gravacao so controla a retomada futura. Se o disco falhar, a sessao
+    // autorizada continua; sem o arquivo ela apenas nao volta sozinha.
+    guardarSerie(1);
+    return 1;
+  }
+  pthread_mutex_lock(&travaTrad);
+  ialegenda_definir_consentimento(0);
+  parar(TRAD_PARADO);
+  pthread_mutex_unlock(&travaTrad);
+  return guardarSerie(0);
 }
 
 void ialegtrad_revogar_ia(void) {
@@ -359,6 +445,10 @@ void ialegtrad_invalidar(void) {
 }
 
 void ialegtrad_encerrar(void) {
+  // A reproducao acabou, mas a preferencia e da serie. Manter o contexto
+  // permite que "desligar" durante a troca de parte apague o arquivo certo;
+  // a proxima abertura revalida e rearma o pendente por ialegtrad_serie.
+  serieTrad.pendente = 0;
   pthread_mutex_lock(&travaTrad);
   parar(TRAD_PARADO);
   pthread_mutex_unlock(&travaTrad);
@@ -516,6 +606,14 @@ static int pedir(double pos) {
 
 void ialegtrad_quadro(double posSeg) {
   pthread_mutex_lock(&travaTrad);
+  // Uma tentativa por abertura, quando a base assincrona estiver pronta.
+  // Nunca repetir falha/cota nem conceder consentimento ao retomar.
+  if (serieTrad.pendente && isfinite(posSeg) && origemAtiva()) {
+    serieTrad.pendente = 0;
+    pthread_mutex_unlock(&travaTrad);
+    if (ialegtrad_serie_ligada() && tradAutorizada()) ativarTraducao(0);
+    return;
+  }
   revalidar();
   if (estado != TRAD_ARMADO || !isfinite(posSeg)) { pthread_mutex_unlock(&travaTrad); return; }
 #ifndef NV_TESTE_IALEGENDA

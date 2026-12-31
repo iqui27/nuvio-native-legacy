@@ -23,8 +23,9 @@
 #include <time.h>
 
 #define FITA_MAX     160          // cartazes de um mes; acima disso ficam os mais novos
-#define FITA_X        96.0f
-#define FITA_W      1728.0f
+// Margem no mesmo pixel real e a fita ate a margem direita (escala de texto).
+#define FITA_X      (96.0f / gfx_escala_tela_txt())
+#define FITA_W      (1728.0f / gfx_escala_tela_txt())
 #define FITA_HUB_Y   392.0f       // topo do cartaz no Perfil
 #define FITA_HUB_PW   92.0f
 #define FITA_DIA_Y   968.0f       // pe do cartaz no Diario

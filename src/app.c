@@ -2445,7 +2445,8 @@ static void fitPassivaPermitir(void) {
 
 static void origemFontes(const CatItem *c) {
   char base[NV_ADDON_URL_MAX] = "";
-  if (c && !idbase_e_imdb(c->imdb))
+  // tmdb:/tvdb: tambem e de todos: o addon do catalogo nao e o dono das fontes.
+  if (c && !idbase_e_imdb(c->imdb) && !idbase_e_global(c->imdb))
     addons_base_por_id_copiar(c->origem, base, sizeof base);
   addons_definir_origem(base);
 }
@@ -12854,7 +12855,10 @@ void app_atualizar(float dt, Uint32 agora) {
         float cx, cy, cw, ch;
         if (detail_aberto()) detail_fechar_seco();
         if (menu_aberto()) menu_fechar();
-        if (ilha_vivo_capa_rect(&cx, &cy, &cw, &ch)) player_crescer_de(cx, cy, cw, ch);
+        if (ilha_vivo_capa_rect(&cx, &cy, &cw, &ch)) {   // da camada da ilha para px reais
+          const float e = gfx_escala_ui();
+          player_crescer_de(cx * e, cy * e, cw * e, ch * e);
+        }
         ilha_modal_fechar(1);
       } else if (idx >= 0) {
         if (abrirPorIndice(idx)) {

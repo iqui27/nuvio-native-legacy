@@ -2647,6 +2647,6 @@ void resolver_desenhar(Uint32 agora) {
     if (sai > 0.002f && cena_repete(velha.fase)) desenhar_velha(a * sai, agora);
     desenhar_fase(a * entra, agora);
   }
-  if (folhaVoz) companionui_busca_desenhar(agora, a);
   gfx_escala_sair(escAnt);
+  if (folhaVoz) companionui_busca_desenhar(agora, a);   // mede em px reais, como no Explorar
 }
