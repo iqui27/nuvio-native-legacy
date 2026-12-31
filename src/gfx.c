@@ -3571,6 +3571,7 @@ static int ambLado;
 int gfx_n_assados;
 static float ambChave[20];
 static int ambPendente, ambIntacta;
+static float telaLisa[4];   // ambIntacta = 3: a cor da tela toda (o veu por cima do furo)
 // A FONTE INTACTA: a textura que E a tela agora (ambIntacta = 1), lida pelo
 // uAmb dos modos de arte. A luz imersiva (ambTex) ou um fundo de tela cheia
 // adiado por gfx_luz_canal_adiar (o Frost assado). 0 = nenhuma.
@@ -5327,7 +5328,8 @@ void gfx_rect(GfxRect r, GLuint tex, GfxModo modo, float foco,
     glClearColor(cr, cg, cb, clearA);
     glClear(GL_COLOR_BUFFER_BIT);
     GFX_OUTRO_FIM();
-    ambIntacta = 0;
+    ambIntacta = ambIntacta == 2 && !recorteAtivo && !snapAtivo && !miniAtiva ? 3 : 0;
+    if (ambIntacta) { telaLisa[0] = cr; telaLisa[1] = cg; telaLisa[2] = cb; telaLisa[3] = clearA; }
     return;
   }
   if (!miniAtiva) {
@@ -9171,7 +9173,7 @@ void gfx_furo(GfxRect r) {
   glClear(GL_COLOR_BUFFER_BIT);
   if (recorteAtivo) glScissor(recorteBox[0], recorteBox[1], recorteBox[2], recorteBox[3]);
   else glDisable(GL_SCISSOR_TEST);
-  if (cheia && !recorteAtivo) ambIntacta = 2;
+  if (cheia && !recorteAtivo) { ambIntacta = 2; memset(telaLisa, 0, sizeof telaLisa); }
   GFX_OUTRO_FIM();
 }
 
@@ -9313,11 +9315,12 @@ static void cenaSomar(GfxRect r, GLuint tex, GfxModo modo, float foco, float par
 static struct { CENA_ESTADO(CENA_CAMPO) } cenaGuardado;
 #define CENA_GUARDA(v) memcpy(cenaGuardado.c_##v, &v, sizeof v);
 #define CENA_VOLTA(v)  memcpy(&v, cenaGuardado.c_##v, sizeof v);
+static int cenaLisa;   // gfx_cena_sobre_video: o fundo e uma cor so, e ela entra na soma
 static int cenaPode(void) {
   return gfx_cena_ligada && !cenaFalhou && !cenaModo && progs[GFX_COPIA].prog && blendLigado &&
          !gfx_modos_desligados && !misturaEspecial && !miniAtiva && !snapAtivo && !assandoAmb &&
          !giroOn && !recorteAtivo && !gfxTr.on && !furoAtivo && !vetoEmTransicao &&
-         escAtiva == 1.0f && gfx_opacidade_grupo == 1.0f && gfx_hdr_ui >= 0.999f && !gfx_hdr_output &&
+         (cenaLisa || (escAtiva == 1.0f && gfx_hdr_ui >= 0.999f)) && gfx_opacidade_grupo == 1.0f && !gfx_hdr_output &&
          subAtual[0] == 0.0f && subAtual[1] == 0.0f && subAtual[2] == 1.0f && subAtual[3] == 1.0f;
 }
 static void cenaCaixaZerar(void) {
@@ -9376,6 +9379,10 @@ void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), voi
   cenas[i].uso = SDL_GetTicks();
   cenaSoma = 2166136261u;
   if (fundo) { cenaModo = 2; fundo(ctx); cenaModo = 0; }
+  if (cenaLisa) {
+    const float e[] = { telaLisa[0], telaLisa[1], telaLisa[2], telaLisa[3], gfx_hdr_ui, escAtiva };
+    cenaSoma = vidroSomaBuf32(cenaSoma, e, sizeof e);
+  }
   somaFundo = cenaSoma;
   if (cenas[i].pronta && cenas[i].w == telaW && cenas[i].h == telaH) {
     CENA_ESTADO(CENA_GUARDA)
@@ -9388,7 +9395,9 @@ void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), voi
       subAtual[0] = (float)c[0] / telaW; subAtual[1] = (float)c[1] / telaH;
       subAtual[2] = (float)c[2] / telaW; subAtual[3] = (float)c[3] / telaH;
       cenaModo = 3; gfxBlend(0);
-      gfx_rect(tela, cenas[i].tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+      { ESC_REAL_INI();
+        gfx_rect(tela, cenas[i].tex, GFX_COPIA, 0, 0, 1, 0, 1, 1, 1, 1);
+        ESC_REAL_FIM(); }
       gfxBlend(1); cenaModo = 0;
       subAtual[0] = subAtual[1] = 0.0f; subAtual[2] = subAtual[3] = 1.0f;
       gfx_tex_aspect_atual = asp;
@@ -9410,6 +9419,16 @@ void gfx_cena_parada(int i, void (*fundo)(void *), void (*desenhar)(void *), voi
                       ? cenas[i].iguais + 1 : 1;
   cenas[i].soma = cenaSoma; cenas[i].quadro = gfx_quadro_n;
   if (cenas[i].iguais >= CENA_IGUAIS) cenaCopiar(i);
+}
+
+// A PLACA DE UMA FOLHA DO PLAYER. Sombra, vidro e luz cobrem 0,9 tela com conta por
+// ponto e ficam parados enquanto o foco anda pelas linhas. Vale so se a tela ainda e o
+// furo do video, com ou sem o veu chapado: ai o que ha por baixo e uma cor so, conhecida.
+void gfx_cena_sobre_video(int i, void (*desenhar)(void *), void *ctx) {
+  if (ambIntacta < 2 || cenaModo) { desenhar(ctx); return; }
+  cenaLisa = 1;
+  gfx_cena_parada(i, NULL, desenhar, ctx);
+  cenaLisa = 0;
 }
 
 // O furo com cantos E o veu do cartao numa passada so. gfx_furo_raio + o

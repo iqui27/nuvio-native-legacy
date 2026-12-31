@@ -810,6 +810,14 @@ static void cartaoCentro(Uint32 agora) {
     gfx_sem_recorte(); }
 }
 
+typedef struct { GfxRect r; float raioPx, a, leitura; int semSombra; } PlacaFolha;
+static void placaFolha(void *v) {
+  const PlacaFolha *d = v;
+  plrui_folha_tampa(d->leitura);
+  plrui_material_s(d->r, d->raioPx, 0, d->a, d->semSombra);
+  plrui_folha_leitura(d->r, d->raioPx, d->leitura);
+}
+
 void plrilha_desenhar(Uint32 agora) {
   ESCALA_INI();
   plrilha_desenharCorpo_(agora);
@@ -1063,6 +1071,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     // sai de cena SEM o recorte do relogio/avatar (o "fantasma" 1:58 21:20 A).
     int conteudoVivo = quer || voltando || vol.on || (temUlt && corpoA > 0.01f);
     float raioPx = h * 0.5f;
+    int placaPronta = 0;
     cresce = anim_clamp((h - pilH) / 120.0f, 0.0f, 1.0f);
     if (raioPx > RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce))
       raioPx = RAIO_CORPO * cresce + h * 0.5f * (1.0f - cresce);
@@ -1079,10 +1088,13 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
                          0.42f * A, R, raioPx, A);
         gfx_vidro_sem_aro = 1;
       }
-      // A camada de leitura desta folha (adiante) cabe no vidro dela.
-      if (!d21Pilula && layout_tv_ativo() && temUlt && (ult.folha || ult.tituloP5c) && !(ult.folha && ult.baixa) &&
-          !ult.cabecalhoPilula && !ult.modal && corpoA > 0.01f) plrui_folha_tampa(A * corpoA);
-      if (!d21Pilula && layout_tv_ativo() && !ajustes_vidro() && !temUlt)
+      // A placa das folhas (com a camada de leitura) e o que mais pesa sobre o video.
+      placaPronta = !d21Pilula && layout_tv_ativo() && ajustes_vidro() && temUlt && (ult.folha || ult.tituloP5c) &&
+                    !(ult.folha && ult.baixa) && !ult.cabecalhoPilula && !ult.modal && !ult.video && corpoA > 0.01f;
+      if (placaPronta) {
+        PlacaFolha d = { R, raioPx, A, A * corpoA, ult.semSombra };
+        gfx_cena_sobre_video(GFX_CENA_FOLHA, placaFolha, &d);
+      } else if (!d21Pilula && layout_tv_ativo() && !ajustes_vidro() && !temUlt)
         ilha_material_solido(R, raioPx / R.h, 0.0f, A);
       else if (temUlt && ult.video) plrui_material_video(R, raioPx, A);
       else plrui_material_s(R, raioPx, (temUlt ? ult.modal : 0), A, d21Pilula || (temUlt && ult.semSombra));
@@ -1106,7 +1118,7 @@ static void plrilha_desenharCorpo_(Uint32 agora) {
     } else if (temUlt && ult.cabecalhoPilula && corpoA > 0.01f) {
       // A conversa da Plateia pode cair sobre uma cena clara do filme.
       gfx_cor(R, raioPx / R.h, GFX_TOK_RGB(NV_C_GLASS_ISLAND), 0.35f * A * corpoA);
-    } else if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f) plrui_folha_leitura(R, raioPx, A * corpoA);
+    } else if (temUlt && (ult.folha || ult.tituloP5c) && !ult.modal && corpoA > 0.01f && !placaPronta) plrui_folha_leitura(R, raioPx, A * corpoA);
 
     central_segurar_desenhar(R, raioPx / (R.h > 1.0f ? R.h : 1.0f), A, agora);
     gfx_recorte(R.x, R.y, R.w, R.h);

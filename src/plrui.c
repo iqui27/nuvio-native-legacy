@@ -19,6 +19,7 @@ static float raioDe(GfxRect r, float px) {
   return f > 0.5f ? 0.5f : f;
 }
 
+static void materialPintar(GfxRect r, float raioPx, int modal, float a, int semSombra);
 void plrui_material(GfxRect r, float raioPx, int modal, float a) {
   plrui_material_s(r, raioPx, modal, a, 0);
 }
@@ -30,7 +31,18 @@ void plrui_material_plano(GfxRect r, float raioPx, float a) {
   gfx_vidro_sem_aro = previous;
 }
 
+typedef struct { GfxRect r; float raioPx, a; int modal, semSombra; } PlacaModal;
+static void placaModal(void *v) {
+  const PlacaModal *d = v;
+  materialPintar(d->r, d->raioPx, d->modal, d->a, d->semSombra);
+}
+// A placa modal do player fica parada: com o video por baixo, ela sai da copia.
 void plrui_material_s(GfxRect r, float raioPx, int modal, float a, int semSombra) {
+  PlacaModal d = { r, raioPx, a, modal, semSombra };
+  if (modal && ajustes_vidro() && layout_tv_ativo()) gfx_cena_sobre_video(GFX_CENA_FOLHA, placaModal, &d);
+  else materialPintar(r, raioPx, modal, a, semSombra);
+}
+static void materialPintar(GfxRect r, float raioPx, int modal, float a, int semSombra) {
   float raio = raioDe(r, raioPx);
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.002f) return;
   if (ajustes_vidro()) {

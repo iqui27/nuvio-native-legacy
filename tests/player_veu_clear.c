@@ -43,6 +43,15 @@ static void folha(GfxRect r, int junto) {
   gfx_material_tv(r, 28.0f / r.h, GFX_MAT_ILHA, 1.0f);
   plrui_folha_leitura(r, 28.0f, 1.0f);
 }
+typedef struct { GfxRect r; float a; } Placa;
+static void placa(void *v) { const Placa *p = v; plrui_folha_tampa(p->a); plrui_material_s(p->r, 28.0f, 0, p->a, 0); plrui_folha_leitura(p->r, 28.0f, p->a); }
+static void placaQuadro(Placa p, float veu, int guarda) {
+  inicio();
+  if (veu > 0.0f) gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_GLASS_ISLAND), veu);
+  gfx_cena_ligada = guarda;
+  gfx_cena_sobre_video(GFX_CENA_FOLHA, placa, &p);
+  gfx_cor((GfxRect){ p.r.x + 60, p.r.y + 80, 300, 60 }, 0.3f, 1, 1, 1, 0.5f);   // uma linha por cima
+}
 int main(void) {
   int ok = 1;
   assert(!SDL_Init(SDL_INIT_VIDEO));
@@ -113,6 +122,33 @@ int main(void) {
     ok &= A[(20 * W + 900) * 4 + 3] > 40;   // ha veu de verdade
   }
   gfx_hdr_ui = 1.0f; gfx_definir_efeitos_leves(0);
+  // 4. a placa parada sai da copia, igual ao desenho vivo; mudar o fundo, o fator ou a
+  //    placa volta ao desenho no mesmo quadro.
+  for (int k = 0; k < 6; k++) {
+    Placa p = { k & 1 ? (GfxRect){ 200, 300, 900, 420 } : (GfxRect){ 1100, 40, 760, 900 }, 1.0f };
+    const float veu = k < 2 ? 0.0f : 0.45f;
+    char nome[60]; int usos; double f0, f1;
+    gfx_hdr_ui = k & 4 ? 0.80f : 1.0f;
+    for (int i = 0; i < 5; i++) placaQuadro(p, veu, 0);
+    placaQuadro(p, veu, 0); f0 = gfx_fill_gpu; ler(A);   // o quadro novo zera a conta
+    for (int i = 0; i < 5; i++) placaQuadro(p, veu, 1);
+    usos = gfx_cena_usos; placaQuadro(p, veu, 1); f1 = gfx_fill_gpu; ler(B);
+    snprintf(nome, sizeof nome, "placa parada %d", k);
+    ok &= comparar(nome, 0, 0) && gfx_cena_usos == usos + 1 && f1 < f0 * 0.6;
+    printf("  area pela GPU: %.2f -> %.2f tela\n", f0, f1);
+    for (int m = 0; m < 3; m++) {
+      Placa q = p; float v = veu; const float h = gfx_hdr_ui;
+      if (m == 0) q.a = 0.6f; else if (m == 1) v = 0.7f; else gfx_hdr_ui = 0.9f;
+      for (int i = 0; i < 5; i++) placaQuadro(p, veu, 1);
+      usos = gfx_cena_usos; placaQuadro(q, v, 1); ler(B);
+      int fora = gfx_cena_usos == usos;
+      placaQuadro(q, v, 0); ler(A);
+      snprintf(nome, sizeof nome, "  mudou %s", m == 0 ? "a placa" : m == 1 ? "o veu" : "o fator");
+      ok &= comparar(nome, 0, 0) && (fora || m == 2);
+      gfx_hdr_ui = h;
+    }
+  }
+  gfx_cena_ligada = 0;
   // Fora do video o vidro desfoca o fundo: a tampa fica como camada propria.
   gfx_hdr_ui = 1.0f;
   gfx_novo_quadro(); glClearColor(0.3f, 0.2f, 0.1f, 1.0f); glClear(GL_COLOR_BUFFER_BIT);
