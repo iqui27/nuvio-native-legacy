@@ -1,7 +1,8 @@
 // TV title document. Coordinates are local to the section in recalcularLayout.
 #define ROL_TXT(p) txt_papel(NV_TXT_##p##_SIZE, NV_TXT_##p##_WEIGHT)
 #define ROL_X 120.0f
-#define ROL_W 1680.0f
+// A 90% a camada mede 2133: a coluna vai ate a mesma margem dos dois lados.
+#define ROL_W (gfx_escala_txt() < 1.0f ? fmaxf(1680.0f, NV_TELA_W - 2.0f * ROL_X) : 1680.0f)
 #define ROL_PASSO 460.0f
 #define ROL_LOGO_W 300.0f
 

@@ -720,7 +720,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
   int vid = hubVidro();
   /* MV-05: véu 0 -> 0.45 (Vidro) / 0 -> 0.42 (Sólido) usando tokens NV_C_VEU_*. */
   GLuint blurFonte = vid ? gfx_modal_blur_obter() : 0;
-  hubCor((GfxRect){0.0f, 0.0f, 1920.0f, 1080.0f}, 0.0f,
+  hubCor((GfxRect){0.0f, 0.0f, 1920.0f + HUB_DW, 1080.0f + HUB_DH}, 0.0f,
          vid ? NV_C_VEU_PERGUNTA_VIDRO : NV_C_VEU_TELA_SOLIDO, alfa);
   if (vid) gfx_vidro_cobrir();
 
@@ -728,8 +728,8 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
   float sheetH = hub4PerguntaCalcularAltura(cfg);
   float dy = gHub4Perg.anim.dy;
   GfxRect sheet = {
-    (1920.0f - sheetW) * 0.5f,
-    (1080.0f - sheetH) * 0.5f + dy,
+    (1920.0f + HUB_DW - sheetW) * 0.5f,
+    (1080.0f + HUB_DH - sheetH) * 0.5f + dy,
     sheetW,
     sheetH
   };
@@ -912,13 +912,13 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
 
   /* Dicas de tecla do modal (G2 + Gate R2 N1: 1 botão -> OK Fechar · Voltar Fechar). */
   float hintY = sheet.y + sheet.h + 28.0f;
-  if (hintY > 1044.0f) hintY = 1044.0f;
+  if (hintY > 1044.0f + HUB_DH) hintY = 1044.0f + HUB_DH;
   if (cfg->nBotoes <= 1) {
     const char *lbl = cfg->botoes[0].rotulo[0] ? cfg->botoes[0].rotulo : i18n("Fechar");
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {lbl, lbl};
     float dw = hubDicas(k, l, 2, -1.0f, 0.0f, 0, 1.0f);
-    hubDicas(k, l, 2, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 240.0f),
+    hubDicas(k, l, 2, dw > 0.0f ? (960.0f + HUB_DW * 0.5f - dw * 0.5f) : (sheet.x + 240.0f),
                 hintY, 0, alfa);
   } else {
     int fi = (gHub4Perg.foco >= 0 && gHub4Perg.foco < cfg->nBotoes) ? gHub4Perg.foco : 0;
@@ -926,7 +926,7 @@ HUB4_API void hub4PerguntaDesenhar(Uint32 agora) {
     const char *k[] = {"OK", "◀ ▶", "Voltar"};
     const char *l[] = {lbl, "Botões", "Cancelar"};
     float dw = hubDicas(k, l, 3, -1.0f, 0.0f, 0, 1.0f);
-    hubDicas(k, l, 3, dw > 0.0f ? (960.0f - dw * 0.5f) : (sheet.x + 190.0f),
+    hubDicas(k, l, 3, dw > 0.0f ? (960.0f + HUB_DW * 0.5f - dw * 0.5f) : (sheet.x + 190.0f),
                 hintY, 0, alfa);
   }
 }
@@ -1581,7 +1581,7 @@ HUB4_API void hub4TmplDesenhar(Uint32 agora) {
     row->tipo = SV_SETA;
     if (!it->hasConfig) row->valTok = NV_C_TEXT_DIM;
   }
-  secLista(976.0f);
+  secLista(976.0f + HUB_PE);
 
   /* Inspetor direito (HT-07) */
   int sel = (foco >= 1 && foco <= cnt) ? (foco - 1) : 0;
@@ -1612,7 +1612,7 @@ HUB4_API void hub4TmplDesenhar(Uint32 agora) {
 
     /* CTA "Ver prévia" no inspetor (em repouso enquanto o foco está na lista: foco único!). */
     if (!modalAtivo) {
-      float ctaY = 868.0f;
+      float ctaY = 868.0f + HUB_PE;
       float ctaW = hubGhostButton(-1, i18n("Ver prévia"), "aj_eye",
                                   secFX + HUB_INSP_PAD, ctaY, 52.0f, 0.0f,
                                   it->hasConfig ? 1.0f : 0.45f, 0);
@@ -1627,7 +1627,7 @@ HUB4_API void hub4TmplDesenhar(Uint32 agora) {
   if (!modalAtivo) {
     const char *k[] = {"OK", "Voltar"};
     const char *l[] = {foco == 0 ? "Categoria" : "Ver prévia", "Avançado"};
-    hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
+    hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
   }
 
   hubPerguntaOpen = savedPergOpen;
@@ -2072,7 +2072,7 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
                               i18n("Manifesto respondeu com a nova configuração"));
       vRow->ponto = 1;
     }
-    secLista(976.0f);
+    secLista(976.0f + HUB_PE);
 
     /* Inspetor direito HT-06 */
     secCena(hubCenaRascunho(0, 1));
@@ -2096,11 +2096,11 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
       if (undoOk) {
         const char *k[] = {"OK", "Voltar"};
         const char *l[] = {"Desfazer", "Conta e instância"};
-        hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
+        hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
       } else {
         const char *k[] = {"Voltar"};
         const char *l[] = {"Conta e instância"};
-        hubDicas(k, l, 1, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
+        hubDicas(k, l, 1, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
       }
     }
   } else {
@@ -2133,7 +2133,7 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
 
     SecLinha *actRow = secAdd(0, NULL, "aj_check", NULL, i18n("Aplicar agora"), NULL);
     actRow->h = 64.0f;
-    secLista(976.0f);
+    secLista(976.0f + HUB_PE);
 
     /* Inspetor direito: a pilha de mudancas esperando a instancia. */
     secCena(hubCenaRascunho(pend, 0));
@@ -2148,7 +2148,7 @@ HUB4_API void hub4RevisarDesenhar(Uint32 agora) {
     if (!modalAtivo) {
       const char *k[] = {"OK", "Voltar"};
       const char *l[] = {"Aplicar agora", "Conta e instância"};
-      hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f, 0, 1.0f);
+      hubDicas(k, l, 2, secFX + HUB_INSP_PAD, 952.0f + HUB_PE, 0, 1.0f);
     }
   }
 

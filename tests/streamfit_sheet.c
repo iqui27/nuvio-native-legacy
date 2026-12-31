@@ -40,6 +40,7 @@ static int streamfitpassiva_test_ok(int v) { return v; }
 
 Uint32 SDL_GetTicks(void) { return (Uint32)fakeNow; }
 float gfx_escala_ui(void) { return 1; }
+float gfx_escala_txt(void) { return 1.0f; }
 const char *i18n(const char *s) { return s; }
 int addons_n(void){return 0;}
 AddEstado addons_estado(void){return ADD_PRONTO;}

@@ -4692,7 +4692,7 @@ static void desenharEscutaCompacta(float a) {
     largEm = ag ? ag : 1u; wt = larg; }
   /* 17 ate o fio, 9 ate a vaga da hora; dai em diante, a capsula em repouso */
   w = 50.0f + wt + (rel ? 26.0f + wh + REL_COLA + REL_PAD : 18.0f);
-  gfx_cor((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.54f * a);
+  gfx_cor((GfxRect){ 0, 0, NV_TELA_W / gfx_escala(), NV_TELA_H / gfx_escala() }, 0, GFX_TOK_RGB(NV_C_BG_NEUTRAL), 0.54f * a);
   r = (GfxRect){ 0, c.y, c.w + (w - c.w) * u, c.h };
   r.x = c.x + c.w - r.w; yc = r.y + r.h * 0.5f;
   gfx_sombra_caixa(r, r.h * 0.5f, 0.0f, 5.0f, 18.0f, corPx(0, 0, 0, 0.25f * a));
@@ -4988,7 +4988,8 @@ void senseui_desenhar(Uint32 agora) {
   ponteiro_camada();
 
   // Escuta compacta (O1-01): a pilula do relogio cresce para a esquerda.
-  if (escutaCompacta()) { desenharEscutaCompacta(a); return; }
+  // Ela mede pelo relogio, que fala na camada da ilha.
+  if (escutaCompacta()) { float ant = gfx_escala_entrar(); desenharEscutaCompacta(a); gfx_escala_sair(ant); return; }
 
   GfxRect tela = {0, 0, NV_TELA_W, NV_TELA_H};
   if (S.daPausa) psFundo(tela, a);
@@ -5000,6 +5001,7 @@ void senseui_desenhar(Uint32 agora) {
   float conteudoA = 1.0f, campoA = 1.0f;
   if (formaP < 0.999f && !daDock) {
     GfxRect il = ilha_relogio_repouso();
+    { const float k = gfx_escala_ui() / gfx_escala(); il.x *= k; il.y *= k; il.w *= k; il.h *= k; }   // da camada da ilha para a daqui
     if (il.w > 1.0f) stage = (GfxRect){ anim_mistura(il.x, stage.x, formaP), anim_mistura(il.y, stage.y, formaP),
                                         anim_mistura(il.w, stage.w, formaP), anim_mistura(il.h, stage.h, formaP) };
     stageW = stage.w; stageH = stage.h;

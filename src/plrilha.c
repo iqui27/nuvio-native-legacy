@@ -40,11 +40,13 @@
 #define MOLA_Z NV_MOTION_ISLAND_PILL_Z
 // A capsula e a de relogiocap.h (topo 35, 56 de alto); a folha que nasce dela tem
 // o topo em 31 e a linha da hora em 64. A borda direita e 1872 nas duas.
-#define X_ESQ   ((float)NV_SP_TV_SAFE)
+// Margem e topo sao da tela REAL: a folha fica alinhada a capsula de ilha.c em
+// qualquer Tamanho da interface.
+#define X_ESQ   ((float)NV_SP_TV_SAFE / gfx_escala_txt())
 #define CAB_H   64.0f
 #define PIL_H   REL_H
 // O topo da caixa de altura `h`: a linha da hora fica em REL_YC da capsula a folha.
-#define CAIXA_TOPO(h) (REL_YC - anim_clamp((h) * 0.5f, PIL_H * 0.5f, CAB_H * 0.5f))
+#define CAIXA_TOPO(h) (REL_TOPO / gfx_escala_txt() + REL_H * 0.5f - anim_clamp((h) * 0.5f, PIL_H * 0.5f, CAB_H * 0.5f))
 _Static_assert((int)(REL_YC - CAB_H * 0.5f) == MODAL21_FOLHA_TOPO_PX, "folha fora da linha da capsula");
 #define PIL_MIN_W REL_W              // a capsula do relogio, a mesma do app (relogiocap.h)
 #define PIL_AVATAR_D REL_AV

@@ -266,6 +266,7 @@ float gfx_escala(void) { return 1.0f; }
 float gfx_escala_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float a) { (void)a; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
 int gfx_foco_placa(GfxRect r, float raio, float foco, float a) { (void)r; (void)raio; (void)foco; (void)a; return 0; }
 void gfx_icone(GfxRect r, const char *n, float cr, float cg, float cb, float ca) {
   (void)r; (void)n; (void)cr; (void)cg; (void)cb; (void)ca;

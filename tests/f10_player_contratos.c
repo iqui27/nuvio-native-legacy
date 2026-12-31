@@ -1020,6 +1020,9 @@ int xtream_url_limitada(const char *u) { (void)u; return 0; }
 float gfx_escala_entrar(void) { return 1.0f; }
 void gfx_escala_sair(float e) { (void)e; }
 float gfx_escala_ui(void) { return 1.0f; }
+float gfx_escala(void) { return 1.0f; }
+float gfx_escala_txt(void) { return 1.0f; }
+float gfx_escala_txt_entrar(void) { return 1.0f; }
 void gfx_cor(GfxRect r, float ra, float cr, float cg, float cb, float ca) {
   (void)r; (void)ra; (void)ca;
   if (fabsf(cr - GFX_TOK_R(NV_C_FOCUS_ROW_BG)) < 0.02f &&

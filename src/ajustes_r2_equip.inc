@@ -1175,11 +1175,12 @@ static void eqDesCaixaCanal(float x, float y, const char *sigla, int estado, flo
 }
 
 static void eqModalDesenhar(void) {
-  GfxRect tela = { 0.0f, 0.0f, 1920.0f, 1080.0f };
+  GfxRect tela = { 0.0f, 0.0f, NV_VTELA_W, NV_VTELA_H };
+  const float cx = (NV_VTELA_W - NV_LAYOUT_REAL_W) * 0.5f, cy = (NV_VTELA_H - NV_LAYOUT_REAL_H) * 0.5f;
   gfx_cor(tela, 0.0f, GFX_TOK_RGB(NV_C_AJ_FUNDO_VEU), 0.78f);
 
   if (eqModal == EQ_MOD_RESTAURAR || eqModal == EQ_MOD_REMOVER_CEL) {
-    GfxRect m = { 540.0f, 340.0f, 840.0f, 380.0f };
+    GfxRect m = { 540.0f + cx, 340.0f + cy, 840.0f, 380.0f };
     float x = m.x + 44.0f;
     gfx_cor(m, 28.0f / m.h, GFX_TOK_RGB(NV_C_AJ_EMBLEMA_2), 0.98f);
     if (eqModal == EQ_MOD_RESTAURAR) {
@@ -1201,7 +1202,7 @@ static void eqModalDesenhar(void) {
   }
 
   if (eqModal == EQ_MOD_TESTE) {
-    GfxRect m = { 386.0f, 178.0f, 1148.0f, 724.0f };
+    GfxRect m = { 386.0f + cx, 178.0f + cy, 1148.0f, 724.0f };
     EquipTeste *t = &eqEst.teste;
     char cab[160], passo[64];
     float x = m.x + 44.0f;

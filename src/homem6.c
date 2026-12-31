@@ -1067,14 +1067,16 @@ void m6_aviso_fim(float yTopo, const char *linha1, const char *linha2, float alf
   TxtLinha l = txtTok(TXT_M6_CORPO, linha1, NV_C_GLASS_FG_55);
   TxtLinha c = { 0 };
   if (linha2) c = txtTok(TXT_M6_CAP, linha2, NV_C_GLASS_FG_55);
-  if (avisoBase(yTopo, l, linha2 ? &c : NULL) > M6_SEGURO_Y + M6_MARGEM_EPS) return;
-  float w = 22.0f + 12.0f + (float)l.w, x = (NV_TELA_W - w) * 0.5f;
+  // Fora do M6 a Home chama com a camada dela ligada: tela e margem na unidade da camada.
+  const float esc = gfx_escala(), telaW = NV_TELA_W / esc;
+  if (avisoBase(yTopo, l, linha2 ? &c : NULL) > M6_SEGURO_Y / esc + M6_MARGEM_EPS) return;
+  float w = 22.0f + 12.0f + (float)l.w, x = (telaW - w) * 0.5f;
   gfx_icone((GfxRect){ x, yTopo + 1.5f, 22.0f, 22.0f }, "aj_layout-list",
             canal(NV_C_GLASS_FG_55, 24), canal(NV_C_GLASS_FG_55, 16), canal(NV_C_GLASS_FG_55, 8),
             canal(NV_C_GLASS_FG_55, 0) * alfa);
   alfa *= canal(NV_C_GLASS_FG_55, 0);   // a textura do texto sai opaca: o alfa do token entra aqui
   txtEm(l, x + 34.0f, yTopo + (25.0f - (float)l.h) * 0.5f, alfa);
-  if (linha2) txtEm(c, (NV_TELA_W - (float)c.w) * 0.5f, yTopo + 36.0f, alfa);
+  if (linha2) txtEm(c, (telaW - (float)c.w) * 0.5f, yTopo + 36.0f, alfa);
 }
 
 void m6_aviso_saida(const char *texto, float alfa) {

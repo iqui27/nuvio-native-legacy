@@ -1,6 +1,8 @@
 // Gerenciar perfis — ver perfisedit.h para o porquê do modal.
 // Fluxo 07 · G-08 a G-13: grade «Gerenciar perfis», ações do perfil, cor 4×4,
 // confirmação com foco inicial em Manter e o formulário «Adicionar perfil».
+#define NV_TXT_TELA   // antes dos headers: perfis_ui.h tambem mede a tela virtual
+#include "escala.h"   // quem liga o fator e o seletor (perfilsel.c), dono das chamadas
 #include "perfisedit.h"
 #include "perfis.h"
 #include "perfilinfantil.h"
@@ -68,12 +70,13 @@ static const unsigned CORES[] = {
 };
 
 #define PEX_PAD        NV_SP_TV_SAFE
+#define PEX_CY         ((NV_TELA_H - NV_LAYOUT_REAL_H) * 0.5f)   // centro da tela virtual; 0 em 100%
 #define PEX_CAB        NV_SP_FLOW00_IME   // avatar do cabeçalho das folhas
 #define PEX_ICONE      NV_TXT_SECTION_SIZE
 
 // G-08: a mesma geometria do seletor (perfilsel.c PS_TITULO_Y/PS_FILA_Y/PS_AV_*).
-#define PEX_GRADE_TITULO_Y   236.0f
-#define PEX_GRADE_FILA_Y     468.0f
+#define PEX_GRADE_TITULO_Y   (236.0f + PEX_CY)
+#define PEX_GRADE_FILA_Y     (468.0f + PEX_CY)
 #define PEX_GRADE_AV         184.0f
 #define PEX_GRADE_AV_CHEIO   168.0f
 #define PEX_GRADE_GAP         92.0f
@@ -91,7 +94,7 @@ static const unsigned CORES[] = {
 #define PEX_F00_CONF_BTN 64.0f
 #define PEX_F00_ERRO_H  391.0f
 #define PEX_ACAO_W     640.0f
-#define PEX_ACAO_Y     300.0f
+#define PEX_ACAO_Y     (300.0f + PEX_CY)
 #define PEX_ACAO_H      72.0f
 #define PEX_ACAO_GAP   NV_SP_ICON_LABEL
 #define PEX_ACAO_PONTO NV_SP_FLOW00_ROW
@@ -104,13 +107,13 @@ static const unsigned CORES[] = {
 
 // G-12
 #define PEX_CONF_W     760.0f
-#define PEX_CONF_Y     320.0f
+#define PEX_CONF_Y     (320.0f + PEX_CY)
 #define PEX_CONF_LH     28.0f
 
 // G-13
 #define PEX_NOVO_W        880.0f
 #define PEX_NOVO_H        608.0f
-#define PEX_NOVO_Y        200.0f
+#define PEX_NOVO_Y        (200.0f + PEX_CY)
 #define PEX_NOVO_AV        96.0f
 #define PEX_NOVO_AV_Y     106.0f
 #define PEX_NOVO_COR_Y    226.0f   // centro da legenda «Cor»
@@ -124,7 +127,7 @@ static const unsigned CORES[] = {
 
 // G-10: o teclado compacto do nome, 10×3 caracteres e a fileira de ações.
 #define PEX_TEC_W         1080.0f
-#define PEX_TEC_Y          120.0f
+#define PEX_TEC_Y          (120.0f + PEX_CY)
 #define PEX_TEC_H          590.0f
 #define PEX_TEC_CAMPO_Y    136.0f
 #define PEX_TEC_CAMPO_PAD   24.0f
@@ -779,7 +782,9 @@ static void eventoNovo(SDL_Keycode k, int ok) {
 void perfisedit_evento(const SDL_Event *e) {
   if (!aberto) return;
   if (est == PEX_AVATAR) {
+    ESCALA_REAL_INI();   // o Studio mede pela tela real
     int r = PEX_TEM(avatar_studio_evento) ? avatar_studio_evento(e) : -1;
+    ESCALA_REAL_FIM();
     if (r == 1 || r == -1) {
       est = PEX_ACAO;
       foco = PEX_PERSONALIZAR_AVATAR;
@@ -857,7 +862,9 @@ void perfisedit_atualizar(float dt, Uint32 agora) {
   pexUltimoAgora = agora;
   if (!aberto) return;
   if (est == PEX_AVATAR) {
+    ESCALA_REAL_INI();
     if (PEX_TEM(avatar_studio_atualizar)) avatar_studio_atualizar(dt, agora);
+    ESCALA_REAL_FIM();
     if (PEX_TEM(avatar_studio_aberto) && !avatar_studio_aberto()) {
       est = PEX_ACAO;
       foco = PEX_PERSONALIZAR_AVATAR;
@@ -1093,7 +1100,7 @@ static void listaTV(const ContaPerfil *lista, int n, int adicionar, float a) {
 PerfisGrade perfisedit_grade(int n) {
   float d = n == CONTA_PERFIL_MAX ? PEX_GRADE_AV_CHEIO : PEX_GRADE_AV;
   float gap = n == CONTA_PERFIL_MAX ? PEX_GRADE_GAP_CHEIO : PEX_GRADE_GAP;
-  float util = NV_TELA_W - 2 * NV_SP_TV_SAFE;
+  float util = NV_LAYOUT_REAL_W - 2 * NV_SP_TV_SAFE;   // a mesma conta da fila (perfilsel.c)
   if (n > 0 && n * d + (n - 1) * gap > util) {
     gap = NV_SP_FLOW00_ROW;
     d = fminf(d, (util - (n - 1) * gap) / n);
@@ -1684,7 +1691,9 @@ void perfisedit_desenhar_grade(const PerfisGrade *grade) {
 void perfisedit_desenhar(Uint32 agora) {
   if (!aberto || anim < 0.004f) return;
   if (est == PEX_AVATAR) {
+    ESCALA_REAL_INI();
     if (PEX_TEM(avatar_studio_desenhar)) avatar_studio_desenhar(agora);
+    ESCALA_REAL_FIM();
     return;
   }
   int tecAberto = teclado_aberto();

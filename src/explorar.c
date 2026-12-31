@@ -2481,7 +2481,8 @@ void explorar_abrir_resposta(const char *titulo, const int *catIdx, int n, GfxRe
   exsvFoco = exsvResN > 0 ? EXSV_FOCO_GRID : -1;
   exDockFoco = exsvResN > 0 ? -1 : 1;
   trocarModo(MODO_CLIMAS);
-  exIlhaR = origem;
+  { const float k = gfx_escala_ui();   // a ilha fala na camada dela; aqui e px real
+    exIlhaR = (GfxRect){ origem.x * k, origem.y * k, origem.w * k, origem.h * k }; }
   exIlhaMorph = !ajustes_animacoes_reduzidas() && origem.w > 1.0f;
   exsvDaIlha = 1;
 }

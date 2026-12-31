@@ -182,7 +182,7 @@ typedef struct {
 } Borrada;
 // O retangulo em "cover" da arte `asp` na tela cheia (pode passar das bordas).
 static GfxRect coverTela(float asp) {
-  float W = NV_TELA_W, H = NV_TELA_H, w = W, h = H;
+  float W = NV_TELA_W / gfx_escala(), H = NV_TELA_H / gfx_escala(), w = W, h = H;
   if (asp > 0.01f) { if (asp > W / H) w = H * asp; else h = W / asp; }
   return (GfxRect){ (W - w) * 0.5f, (H - h) * 0.5f, w, h };
 }
@@ -239,7 +239,7 @@ static void depoisDaBorrada(GLuint t, const Borrada *b, float a) {
   for (i = 0; i < 3; i++) if (!gfx_tela_px(P[i][0], P[i][1], tela[i])) return;   // snapshot: fica para o proximo
   if (despejar_) despejado[k] = 1;
   for (i = 0; i < 3; i++) {
-    float au = (P[i][0] * NV_TELA_W - cv.x) / cv.w, av = (P[i][1] * NV_TELA_H - cv.y) / cv.h;
+    float au = (P[i][0] * NV_TELA_W / gfx_escala() - cv.x) / cv.w, av = (P[i][1] * NV_TELA_H / gfx_escala() - cv.y) / cv.h;
     int temPq = t && gfx_luz_canal_px(t, P[i][0], P[i][1], pq[i]);
     int temCd = gfx_desfocado_px(b->d, au, av, cd[i]);
     const float F[3] = { NV_COR_FUNDO_R, NV_COR_FUNDO_G, NV_COR_FUNDO_B };
@@ -428,7 +428,7 @@ static void frostTela(GfxRect r, float raioPx, float a) {
 // amarelo entra como terracota: no escuro ele vira oliva.
 static void pintarAjustes(void *ctx) {
   const float *c = ctx;   // base, esquerda, meio, alto a direita, meio a direita
-  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
+  GfxRect t = { 0, 0, NV_TELA_W / gfx_escala(), NV_TELA_H / gfx_escala() };
   static const float D[2] = { 0, 1 };
   static const unsigned V[2] = { NV_C_AJ_FUNDO_VEU & 0xFFFFFF00u, NV_C_AJ_FUNDO_VEU };
   gfx_cor(t, 0, c[0], c[1], c[2], 1);
@@ -463,7 +463,7 @@ static void giraLuz(float c[3], float hRef, float hAc, float sAc) {
   for (i = 0; i < 3; i++) c[i] = fminf(1, c[i] * y / fmaxf(y2, 0.001f));
 }
 void fundo_ajustes(void) {
-  GfxRect t = { 0, 0, NV_TELA_W, NV_TELA_H };
+  GfxRect t = { 0, 0, NV_TELA_W / gfx_escala(), NV_TELA_H / gfx_escala() };
   float k[20] = { GFX_TOK_RGB(NV_C_AJ_FUNDO_BASE), GFX_TOK_RGB(NV_C_AJ_FUNDO_ESQ), GFX_TOK_RGB(NV_C_AJ_FUNDO_MEIO),
                   GFX_TOK_RGB(NV_C_AJ_FUNDO_VIOLETA), GFX_TOK_RGB(NV_C_AJ_FUNDO_AZUL) }, ac[3];
   GLuint tex = 0;
