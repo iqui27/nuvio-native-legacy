@@ -2786,6 +2786,7 @@ static int retomadaRegistroPct(const CatItem *c, int t, int e) {
 // propria sessao escreveu — retroceder e sair nao gravava nada. -1 = ainda
 // nao lido neste armado; 0 = sem ponto ou ja passado (nao protege mais).
 static double recomecoPontoArquivoIni = -1.0;
+static int recomecoPontoArquivoId = -1;   // a parte (arquivo) do ponto cacheado
 static void recomecoArmar(void) {
   const CatItem *c = item();
   ProgRegistro r;
@@ -2837,6 +2838,22 @@ static double recomecoPontoArquivo(void);
 // ponto antigo do Start over. Passou dele, o guarda se desfaz. Na reassistida
 // o ponto antigo e o parcial dela: sem isto a saida e o checkpoint gravavam
 // o percentual baixo por cima do salvo (local, conta e Trakt).
+// PASSOU do ponto do arquivo? A medida do ponto e por PARTE: primeiro a
+// ordem das partes na sessao, depois os segundos dentro dela. Os segundos
+// crus enganam nos dois sentidos num filme de varias partes: quem toca numa
+// parte DEPOIS da do ponto ja passou dele qualquer que seja o relogio da
+// parte, e numa parte ANTES ainda nao passou — mesmo com posSeg maior. Sem
+// sessao de partes (arquivo unico) os segundos bastam.
+static int recomecoArquivoPassou(double salvo, int arqId) {
+  const PartesLista *sl = partes_sessao_lista();
+  int k = partes_sessao_indice(), kp = -1;
+  if (!sl || k < 0 || arqId < 0) return posSeg >= salvo;
+  for (int i = 0; i < sl->n; i++)
+    if (!sl->arq[i].extra && sl->arq[i].id == arqId) { kp = i; break; }
+  if (kp < 0) return posSeg >= salvo;
+  if (k != kp) return k > kp;
+  return posSeg >= salvo;
+}
 static int recomecoSegura(double pos, double dur) {
   const CatItem *c = item();
   int serie;
@@ -2851,7 +2868,7 @@ static int recomecoSegura(double pos, double dur) {
   // segurava o ponto original para sempre: na saida a posicao ja e a baixa.
   if (pos > 1.0) {
     double salvoA = recomecoPontoArquivo();
-    if (salvoA > 1.0 && pos >= salvoA) recomecoPontoArquivoIni = 0.0;
+    if (salvoA > 1.0 && recomecoArquivoPassou(salvoA, recomecoPontoArquivoId)) recomecoPontoArquivoIni = 0.0;
   }
   if (!recomeco.ativo || !c || !idbase_mesmo(c->imdb, recomeco.imdb)) return 0;
   serie = !strcmp(c->tipo, "series");
@@ -2936,7 +2953,7 @@ void player_do_inicio(void) { semRetomar(); }
 void player_recomecar(void) {
   semRetomar();
   recomecoPedido = 1;
-  recomecoPontoArquivoIni = -1.0;
+  recomecoPontoArquivoIni = -1.0; recomecoPontoArquivoId = -1;
   if (!sessaoRewatch) recomecoArmar();
   else memset(&recomeco, 0, sizeof recomeco);
 }
@@ -2965,8 +2982,10 @@ static double recomecoPontoArquivo(void) {
   if (!alvo[0]) return 0.0;
   recomecoPontoArquivoIni = 0.0;
   if (partes_ponto_pegar(alvo, sessao_usuario(), perfis_ativo(), &pt) &&
-      pt.pos > 1.0 && isfinite(pt.pos))
+      pt.pos > 1.0 && isfinite(pt.pos)) {
     recomecoPontoArquivoIni = pt.pos;
+    recomecoPontoArquivoId = pt.arquivo;
+  }
   return recomecoPontoArquivoIni;
 }
 // O GUARDA DO PONTO DO ARQUIVO (partes.h): UM contrato so para o checkpoint de
@@ -3000,8 +3019,9 @@ static int recomecoGuardaArquivo(double vp, double vd, int temPos) {
   salvo = recomecoPontoArquivo();
   if (!(salvo > 1.0)) return 0;
   if (!temPos) return 1;
-  // O ponto do arquivo e em segundos DESTE arquivo, nao a fracao do titulo.
-  if (posSeg < salvo) return 1;
+  // O ponto do arquivo e em segundos DA PARTE dele, nao a fracao do titulo
+  // nem a posicao virtual: a passagem e lexicografica por parte.
+  if (!recomecoArquivoPassou(salvo, recomecoPontoArquivoId)) return 1;
   recomecoPontoArquivoIni = 0.0;
   return 0;
 }
@@ -4089,7 +4109,7 @@ void player_abrir(int indiceCatalogo, const char *url) {
   // O ponto antigo do Start over so vale para a sessao que o armou (a troca de
   // fonte o rearma por player_recomecar, que app.c repete com a intencao).
   memset(&recomeco, 0, sizeof recomeco); recomecoPedido = 0;
-  recomecoPontoArquivoIni = -1.0;
+  recomecoPontoArquivoIni = -1.0; recomecoPontoArquivoId = -1;
   sessaoPassiva = sessaoMinhaNoite = 0;
   abertoEm = SDL_GetTicks(); medirAbertura = 1; tocouMedido = 0; loadEm = 0;
   retomarSeg = 0.0;
@@ -9434,7 +9454,7 @@ void player_atualizar(float dt, Uint32 agora) {
       if (recusou && !seekProtegido) {
         seekProtegido = 1;
         recomecoPedido = 1;
-        recomecoPontoArquivoIni = -1.0;
+        recomecoPontoArquivoIni = -1.0; recomecoPontoArquivoId = -1;
         if (!sessaoRewatch) recomecoArmar();
         else memset(&recomeco, 0, sizeof recomeco);
       }
