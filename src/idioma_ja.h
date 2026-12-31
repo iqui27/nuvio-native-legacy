@@ -1087,6 +1087,7 @@
   T("8 seções. Cada escolha mostra o valor atual antes de você abrir.", "8つのセクション。各選択肢には、開く前の現在の値が表示されます。"),
   T("9 itens técnicos · log de texto desligado", "技術情報9項目 · テキストログなし"),
   T("9 itens técnicos · log de texto ligado", "技術情報9項目 · テキストログあり"),
+  T("90% deixa tudo menor e mostra mais na tela. 115% aumenta os textos pequenos. Automático usa 115% em TVs de até 43 polegadas. Vale só nesta TV.", "90% にすると、すべてが小さくなり、画面上に多く表示されます。小さな文字を 115% 拡大します。自動では、最大 43 インチのテレビで 115% を使用します。このテレビにのみ適用されます。"),
   T("<!doctype html><html lang='pt-BR'><meta charset='utf-8'>", "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"),
   T("</style><main><h1>%s</h1><p>%s</p>", "</style><main><h1>%s</h1><p>%s</p>"),
   T("<b>Jellyfin</b> (login ou Quick Connect), <b>Emby</b> e <b>Plex</b> (login por PIN) como fontes da sua casa.", "ご自宅のソースとして、<b>Jellyfin</b>(ログインまたは Quick Connect)、<b>Emby</b>、<b>Plex</b>(PINログイン)が使えます。"),

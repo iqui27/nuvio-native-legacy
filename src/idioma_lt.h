@@ -1087,6 +1087,7 @@
   T("8 seções. Cada escolha mostra o valor atual antes de você abrir.", "8 skyriai. Kiekvienas pasirinkimas rodo dabartinę vertę prieš atidarant."),
   T("9 itens técnicos · log de texto desligado", "9 techniniai duomenys · teksto žurnalas išjungtas"),
   T("9 itens técnicos · log de texto ligado", "9 techniniai duomenys · teksto žurnalas įjungtas"),
+  T("90% deixa tudo menor e mostra mais na tela. 115% aumenta os textos pequenos. Automático usa 115% em TVs de até 43 polegadas. Vale só nesta TV.", "90% viską sumažina ir ekrane rodoma daugiau. 115% padidina smulkius tekstus. Automatiškai naudojama 115% televizoriuose iki 43 colių. Galioja tik šiame televizoriuje."),
   T("<!doctype html><html lang='pt-BR'><meta charset='utf-8'>", "<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"),
   T("</style><main><h1>%s</h1><p>%s</p>", "</style><main><h1>%s</h1><p>%s</p>"),
   T("<b>Jellyfin</b> (login ou Quick Connect), <b>Emby</b> e <b>Plex</b> (login por PIN) como fontes da sua casa.", "<b>Jellyfin</b> (prisijungimas arba Quick Connect), <b>Emby</b> ir <b>Plex</b> (prisijungimas PIN kodu) kaip šaltiniai iš jūsų namų."),
