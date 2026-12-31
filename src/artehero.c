@@ -865,18 +865,21 @@ const char *artehero_logo_sessao_observar(const CatItem *item) {
 // outros, e qualquer deles pode ser o da sessao quando o aviso chega: ficam os
 // ultimos.
 #define LOGO_LOC_N 40
-static struct { char imdb[sizeof(((CatItem *)0)->imdb)]; char logo[sizeof(((CatItem *)0)->logo)]; }
+static struct { char imdb[sizeof(((CatItem *)0)->imdb)]; char tipo[sizeof(((CatItem *)0)->tipo)];
+                char logo[sizeof(((CatItem *)0)->logo)]; }
   logoLoc[LOGO_LOC_N];
 static int logoLocProx, logoLocHa;
 static pthread_mutex_t logoLocTrava = PTHREAD_MUTEX_INITIALIZER;
 
-void artehero_logo_sessao_localizado(const char *imdb, const char *logo) {
+void artehero_logo_sessao_localizado(const char *imdb, const char *tipo, const char *logo) {
   int i;
-  if (!imdb || !imdb[0] || !logo || !logo[0]) return;
+  if (!imdb || !imdb[0] || !tipo || !tipo[0] || !logo || !logo[0]) return;
   pthread_mutex_lock(&logoLocTrava);
-  for (i = 0; i < LOGO_LOC_N && strcmp(logoLoc[i].imdb, imdb); i++) ;
+  for (i = 0; i < LOGO_LOC_N &&
+       (strcmp(logoLoc[i].imdb, imdb) || strcmp(logoLoc[i].tipo, tipo)); i++) ;
   if (i == LOGO_LOC_N) { i = logoLocProx; logoLocProx = (logoLocProx + 1) % LOGO_LOC_N; }
   snprintf(logoLoc[i].imdb, sizeof logoLoc[i].imdb, "%s", imdb);
+  snprintf(logoLoc[i].tipo, sizeof logoLoc[i].tipo, "%s", tipo);
   snprintf(logoLoc[i].logo, sizeof logoLoc[i].logo, "%s", logo);
   __atomic_store_n(&logoLocHa, 1, __ATOMIC_RELEASE);
   pthread_mutex_unlock(&logoLocTrava);
@@ -890,7 +893,8 @@ const char *artehero_logo_sessao_troca(const CatItem *item) {
   // So o logo que o item mostra agora: o catalogo pode ter mudado depois do aviso.
   pthread_mutex_lock(&logoLocTrava);
   for (i = 0; i < LOGO_LOC_N && !meu; i++)
-    meu = !strcmp(logoLoc[i].imdb, item->imdb) && !strcmp(logoLoc[i].logo, item->logo);
+    meu = !strcmp(logoLoc[i].imdb, item->imdb) && !strcmp(logoLoc[i].tipo, item->tipo) &&
+          !strcmp(logoLoc[i].logo, item->logo);
   pthread_mutex_unlock(&logoLocTrava);
   if (!meu) return NULL;
   url = artehero_url_logo(item->logo);
