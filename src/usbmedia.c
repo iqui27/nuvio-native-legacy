@@ -572,10 +572,16 @@ static int primeiroFilhoPasta(const char *base, char *out, size_t n) {
   return 0;
 }
 
-static int acharMontagem(const char *base, int fundo, char *out, size_t n) {
+// aceitaContentor: so na segunda passada (ultimo recurso). Na primeira o
+// filho com nome de contentor nunca e volume — mas a varredura DESCE nele
+// mesmo sendo ponto de montagem: no Android o pendrive monta dentro do
+// media_rw, e barrar a descida escondia o volume de verdade.
+static int acharMontagem(const char *base, int fundo, char *out, size_t n, int aceitaContentor) {
   DIR *d;
   struct dirent *e;
-  if (volumeServe(base, 1) && !usbmedia_nome_contentor(base)) return copiarRaiz(base, out, n);
+  if (fundo > 0 && volumeServe(base, 1) &&
+      (!usbmedia_nome_contentor(base) || aceitaContentor)) return copiarRaiz(base, out, n);
+  if (fundo == 0 && volumeServe(base, 1) && !usbmedia_nome_contentor(base)) return copiarRaiz(base, out, n);
   if (fundo > USBMEDIA_DESCOBERTA_FUNDO || !pastaLegivel(base)) return 0;
   d = opendir(base);
   if (!d) return 0;
@@ -583,14 +589,13 @@ static int acharMontagem(const char *base, int fundo, char *out, size_t n) {
     char filho[USBMEDIA_CAMINHO];
     if (nomeIgnoradoDescoberta(e->d_name)) continue;
     if (snprintf(filho, sizeof filho, "%s/%s", base, e->d_name) >= (int)sizeof filho) continue;
-    // Filho com nome de contentor (um /mnt/media_rw da vida) tambem nunca e
-    // volume: a regra do basename vale em qualquer profundidade da varredura.
-    if (volumeServe(filho, 1) && !usbmedia_nome_contentor(filho) && copiarRaiz(filho, out, n)) {
+    if (volumeServe(filho, 1) && (!usbmedia_nome_contentor(filho) || aceitaContentor) &&
+        copiarRaiz(filho, out, n)) {
       closedir(d);
       return 1;
     }
-    if (pastaLegivel(filho) && !ehMontagem(filho) &&
-        acharMontagem(filho, fundo + 1, out, n)) {
+    if (pastaLegivel(filho) && (!ehMontagem(filho) || usbmedia_nome_contentor(filho)) &&
+        acharMontagem(filho, fundo + 1, out, n, aceitaContentor)) {
       closedir(d);
       return 1;
     }
@@ -659,7 +664,11 @@ int usbmedia_volume(char *out, size_t n) {
   }
   nb = basesPadrao(padrao, USBMEDIA_BASES_MAX);
   for (i = 0; i < nb; i++)
-    if (acharMontagem(padrao[i], 0, out, n)) return 1;
+    if (acharMontagem(padrao[i], 0, out, n, 0)) return 1;
+  // Ultimo recurso: o pendrive rotulado "media"/"usb" montado sem filhos de
+  // volume nao seria achado por nome; so entra se nada mais serviu.
+  for (i = 0; i < nb; i++)
+    if (acharMontagem(padrao[i], 0, out, n, 1)) return 1;
   return 0;
 }
 

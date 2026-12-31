@@ -38,12 +38,13 @@ cc -O1 -g -Wall -Wextra -Isrc $san src/usbmedia.c tests/usbmedia.c -o "$work/tes
 if [ "$(uname -s)" = Linux ] && unshare -rm true 2>/dev/null; then
   binmount="${NV_TEST_OUT:-/dev/shm}/nuvio-usbmedia-test.$$"
   cp "$work/test" "$binmount"
-  # So o contentor montado: nenhum volume pode ser achado.
+  # Pendrive rotulado como contentor (media_rw montado, sem filhos): entra
+  # como ultimo recurso — antes da segunda passada nao era achado por nada.
   unshare -rm bash -c "
     mount -t tmpfs none /tmp &&
     mkdir -p /tmp/usb/media_rw &&
     mount -t tmpfs none /tmp/usb/media_rw &&
-    NUVIO_USB_SCAN_SOMENTE=1 NUVIO_USB_SCAN_ESPERA= '$binmount' x x
+    NUVIO_USB_SCAN_SOMENTE=1 NUVIO_USB_SCAN_ESPERA=/tmp/usb/media_rw '$binmount' x x
   "
   # Contentor montado ao lado de um volume de verdade: o volume vence.
   unshare -rm bash -c "
@@ -52,6 +53,15 @@ if [ "$(uname -s)" = Linux ] && unshare -rm true 2>/dev/null; then
     mount -t tmpfs none /tmp/usb/media_rw &&
     mount -t tmpfs none /tmp/usb/stick &&
     NUVIO_USB_SCAN_SOMENTE=1 NUVIO_USB_SCAN_ESPERA=/tmp/usb/stick '$binmount' x x
+  "
+  # O caso real do Android: o volume montado DENTRO do contentor e o achado.
+  unshare -rm bash -c "
+    mount -t tmpfs none /tmp &&
+    mkdir -p /tmp/usb/media_rw &&
+    mount -t tmpfs none /tmp/usb/media_rw &&
+    mkdir -p /tmp/usb/media_rw/sdcard &&
+    mount -t tmpfs none /tmp/usb/media_rw/sdcard &&
+    NUVIO_USB_SCAN_SOMENTE=1 NUVIO_USB_SCAN_ESPERA=/tmp/usb/media_rw/sdcard '$binmount' x x
   "
   rm -f "$binmount"
 fi
