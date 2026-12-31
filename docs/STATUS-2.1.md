@@ -2,7 +2,12 @@
 > **RTL Home · 2026-12-30** — Fatia seguinte da #260 após a #1651: com `NUVIO_HOME_RTL=1`, todas as fileiras `FILEIRA_POSTER` da Home clássica de TV espelham geometria, D-pad e menu. `NUVIO_TEST_HOME_RTL=1` em `tests/home_scroll_shot.c` falhou antes (`row1Next` ainda LTR) e passou depois. Pendentes: `FILEIRA_NORMAL` padrão, outras formas, Dinâmica, M6, chave em Ajustes, revisão visual e TV física.
 > **Canto/B3 · 2026-12-28** — Correção sobre #1485 em `devin/1798498394-canto-b3`, commit `511fd5a01` (base `fa3b31347`). Host Linux GLES2 1920×1080, FROM a 40% com trilhos de 760 e 420 px, sem sobreposição nas capturas corrigidas de 350, 400 e 550 ms. Passou `tests/abrecine.sh`. O harness `tests/player_loading.sh` falha ao compilar também na base. Pendentes revisão visual e FPS em TV real.
 
-Atualizado em **2026-12-30 13:20 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+Atualizado em **2026-12-31 01:30 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
+
+## Estado verificado em 2026-12-31 01:30 UTC
+
+- Branch `cursor/tv-conteudo-961-2328` sobre `origin/integracao/2.1` `a8aebe5e9` (merge da #1661). Fatia da [#961](https://github.com/iqui27/nuvio-native-legacy/issues/961) depois da [#1650](https://github.com/iqui27/nuvio-native-legacy/pull/1650): o texto de downloads por TV entra em `INSTALAR.md` e `INSTALL.md`. `/tv/` continua abrindo o app VIDAA. `tests/tv21_conteudo.sh` falhou antes e passou depois. Portable `--strict-hex` na base anterior: `PASS=36 WARN=0 SKIP=0 FAIL=0`. Sem publicação.
+- Conferência pública em 31/12/2026: `/tv/versao.txt` = `2.0.0`; `/tv/` redireciona para `/tv/2.0.0/mt/`; HTML MT e ST com `NV_APP_VERSAO="2.0.0"`. Pendentes: republicação autorizada, conferência MT/ST depois do rollout e HLS no Hisense M2SE Pro.
 
 ## Skip scene #342 — fatia do temporizador · 2026-12-31
 
