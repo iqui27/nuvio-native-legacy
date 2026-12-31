@@ -62,7 +62,7 @@ ENV_D=(
 )
 
 echo "==> logout apaga o usuario anterior"
-cc tests/conta_logout.c $FONTES -o "$TMP/logout" "${ENV_D[@]}" -Isrc \
+cc -DNV_TESTE_CACHE_TRAD tests/conta_logout.c $FONTES -o "$TMP/logout" "${ENV_D[@]}" -Isrc \
   -I/opt/homebrew/include -I/opt/homebrew/include/SDL2 \
   -L/opt/homebrew/lib -lSDL2 -lSDL2_image -lSDL2_ttf -lz \
   -framework OpenGL -Wno-deprecated-declarations -Wno-macro-redefined

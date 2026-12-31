@@ -1,6 +1,7 @@
 // Integracao da traducao da 2.1. Usa o carregamento externo, o leitor da
 // URL do app, o Farol, o cliente IA e ambas as faixas reais. Somente os
 // dados, a identidade, o vinculo e o fio HTTP sao simulados.
+#include "catalogo.h"
 #include "farolconsent.h"
 #include "ialegenda.h"
 #include "ialegtrad.h"
@@ -29,6 +30,14 @@ static atomic_int conta, falhaDeAdocao;
 static atomic_int tk, geracaoTk, rotacaoTk, legadoTk, forcarNuvio, perfilAoLer;
 static int falhaDeCopia, usosDoMapa;
 static double posOriginal = NAN;
+static int episodioCache;
+const char *dados_dir(void) { return episodioCache ? getenv("PASTA_TRAD") : ""; }
+int player_indice(void) { return 0; }
+void player_episodio_atual(int *t, int *e) { *t = 1; *e = episodioCache; }
+const CatItem *cat_item(int i) {
+  static const CatItem item = {.imdb = "tt123"};
+  return &item;
+}
 
 const char *sessao_usuario(void) { return conta ? "segunda-conta" : "conta-de-ensaio"; }
 unsigned long long trakt_credencial_geracao(void) { return geracaoTk; }
@@ -514,6 +523,7 @@ static void conferirDesligada(void) {
 }
 
 static void conferirEmbutida(const char *codec) {
+  episodioCache++;
   VideoFaixa faixa = {.numero = 1, .idioma = "eng"};
   snprintf(faixa.codec, sizeof faixa.codec, "%s", codec);
   // O mkvass publica UTF8 e WebVTT como SubRip. ASS conserva os eventos.
@@ -554,6 +564,16 @@ static void conferirEmbutida(const char *codec) {
   LegendaCue c;
   assert(legenda_cues(5, 0, &c, 1) && !strcmp(c.texto, "North."));
   assert(downloads == baixados && pedidos == antes + 2);
+  legenda2_reiniciar();
+  legenda_desligar();
+  dono = legenda_geracao();
+  ialegtrad_overlay(&faixa);
+  g = legenda_definir_corpo_se(inicial, dono);
+  assert(g && ialegtrad_permitir(1));
+  ESPERAR(leu(5, "Fala 0"));
+  assert(legenda_atualizar_corpo_se(completo, g));
+  ESPERAR(leu(2, "Fala 0"));
+  assert(leu(8, "Fala 1") && pedidos == antes + 2);
   legenda2_reiniciar();
   limpa();
   assert(!ialegtrad_permitir(1));

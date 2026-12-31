@@ -77,7 +77,7 @@ int      legenda_ligada_em(unsigned geracao);
 unsigned legenda_ingles_ativa(void);
 // Primeiro lote do mkvass aceito para este dono. Consulta sem copiar texto.
 unsigned legenda_embutida_ativa(unsigned dono, unsigned *revisao);
-int legenda_ingles_copiar(unsigned dono, LegendaCue **saida);
+int legenda_ingles_copiar(unsigned dono, LegendaCue **saida, char idioma[24]);
 // O tradutor observa mudancas da principal e da segunda, inclusive em pausa.
 // Ambos os modulos notificam depois de soltar a trava de selecao.
 void legenda_observar_troca(void (*aoTrocar)(void));
