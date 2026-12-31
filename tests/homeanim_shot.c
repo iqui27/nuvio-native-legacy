@@ -216,6 +216,32 @@ static void exercise(int r, const char *name) {
         "vertical return animates row focus and position");
   frames(100);
 }
+static void friendsRtl(void) {
+  focusRow(row("social_activity"));
+  assert(afTemCartaoFocoUlt && foco.coluna == 0 && !homeRtlExperimental);
+  GfxRect first = afBaseFocoUlt;
+  SDL_Surface *image = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
+  assert(image);
+  capture(image, 0);
+  char path[1024];
+  snprintf(path, sizeof path, "%s-L0-AUTO-LTR.png", output);
+  assert(!IMG_SavePNG(image, path));
+  homeRtlExperimental = 1;
+  frame();
+  capture(image, 0);
+  snprintf(path, sizeof path, "%s-L0-AUTO-RTL.png", output);
+  assert(!IMG_SavePNG(image, path));
+  SDL_FreeSurface(image);
+  check(fabsf(first.x + first.w + afBaseFocoUlt.x - homeConteudoX() - homeConteudoDireita()) < 1,
+        "Friends focus mirrors across Home bounds");
+  key(SDLK_RIGHT);
+  check(home_pediu_menu() == HOME_MENU_RTL, "Right opens RTL menu at first friend");
+  key(SDLK_LEFT);
+  check(foco.coluna == 1, "Left advances friends");
+  key(SDLK_RIGHT);
+  check(foco.coluna == 0, "Right returns to first friend");
+}
+
 int main(int argc, char **argv) {
   assert(argc >= 2); output = argv[1]; baseline = argc > 2 && !strcmp(argv[2], "before");
   roundShot = argc > 3 && !strcmp(argv[3], "round");
@@ -277,6 +303,10 @@ int main(int argc, char **argv) {
     fil_definir_tipo("collection_world", FIL_TIPO_REDONDA);
   }
   home_ir_topo(); frames(100);
+  if (getenv("NUVIO_TEST_HOME_RTL_FRIENDS")) {
+    friendsRtl();
+    return failures != 0;
+  }
   int world = row("collection_world");
   exercise(row("normal_movie"), "normal");
   if (!roundShot) exercise(row("social_activity"), "friends");

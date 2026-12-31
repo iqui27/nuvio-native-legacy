@@ -839,7 +839,7 @@ static void afDesenharCartaoB(int i, GfxRect base, float f, int foco, float a) {
   }
 }
 
-static void afDesenharTrilhoDiasC1(float x0, float y, int focada, int coluna, float a) {
+static void afDesenharTrilhoDiasC1(float x0, float y, int focada, int coluna, float a, float somaBordas) {
   int i = 0;
   float ar, ag, ab;
   ajustes_acento(&ar, &ag, &ab);
@@ -862,13 +862,13 @@ static void afDesenharTrilhoDiasC1(float x0, float y, int focada, int coluna, fl
       float maxLx = spanR - (float)l.w - 28.0f;
       if (lx > maxLx) lx = maxLx;
       if (lx >= x0 - 40.0f && lx + 16.0f + (float)l.w <= NV_TELA_W - 48.0f) {
-        if (ativo) gfx_cor((GfxRect){ lx, y + 10.0f, 8.0f, 8.0f }, 0.5f, ar, ag, ab, a);
-        else afCorTok((GfxRect){ lx, y + 10.0f, 8.0f, 8.0f }, NV_R_PILL, NV_C_GLASS_FG_45, a);
-        afTxtEm(l, lx + 16.0f, y + 4.0f, a);
+        if (ativo) gfx_cor((GfxRect){ afTelaX(lx, 8.0f, somaBordas), y + 10.0f, 8.0f, 8.0f }, 0.5f, ar, ag, ab, a);
+        else afCorTok((GfxRect){ afTelaX(lx, 8.0f, somaBordas), y + 10.0f, 8.0f, 8.0f }, NV_R_PILL, NV_C_GLASS_FG_45, a);
+        afTxtEm(l, afTelaX(lx + 16.0f, l.w, somaBordas), y + 4.0f, a);
         float rx0 = lx + 16.0f + (float)l.w + 14.0f;
         float rx1 = fminf(spanR, NV_TELA_W - 120.0f);
         if (rx1 > rx0 + 12.0f)
-          afCorTok((GfxRect){ rx0, y + 14.0f, rx1 - rx0, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, a);
+          afCorTok((GfxRect){ afTelaX(rx0, rx1 - rx0, somaBordas), y + 14.0f, rx1 - rx0, 1.0f }, 0.0f, NV_C_GLASS_DIVIDER, a);
       }
     }
     i = fim + 1;
@@ -1030,13 +1030,13 @@ static void afDesenharCartaoC2(int i, GfxRect base, float f, int foco, float a) 
   afContorno(r, NV_R_CARD, f, a);
 }
 
-static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float a) {
+static void afDesenharVazioM5(float x0, float y, int focada, int semAtiv, float a, float somaBordas) {
   // O convite cresce PARA A DIREITA: a borda esquerda continua na coluna do
   // conteudo (IgzdA: 933x250 em x 120; p3X785: 880x236 no mesmo x).
   GfxRect base = { x0, y, 880.0f, 236.0f };
   float f = afFocus[0];
   GfxRect r = afRectCrescido(base, 0, f);
-  r.x = base.x; r.y = base.y;
+  r.x = afTelaX(base.x, r.w, somaBordas); r.y = base.y;
 #ifdef NV_AMIGOSFIL_TESTE
   afUlt[0] = r;
 #endif
@@ -1119,12 +1119,13 @@ static void afCartaoEsq(GfxRect r, float a) {
   afAnelTok(r, NV_R_CARD, NV_BORDER_FLOW00_HAIRLINE, NV_C_GLASS_DIVIDER, a);
 }
 
-static void afDesenharCarregandoM5(float x0, float y, float a) {
+static void afDesenharCarregandoM5(float x0, float y, float a, float somaBordas) {
   int s = ajustes_amigos_estilo();
   if (s == 1) {
     for (int k = 0; k < 5; k++) {
       float cx = x0 + (float)k * 384.0f;
       if (cx > NV_TELA_W) break;
+      cx = afTelaX(cx, 360.0f, somaBordas);
       afBarraEsq((GfxRect){ cx, y + 10.0f, 108.0f, 6.0f }, NV_R_PILL, 0.7f * a);
       GfxRect r = { cx, y + 40.0f, 360.0f, 236.0f };
       afCartaoEsq(r, a);
@@ -1139,6 +1140,7 @@ static void afDesenharCarregandoM5(float x0, float y, float a) {
     for (int k = 0; k < 4; k++) {
       float cx = x0 + (float)k * 544.0f;
       if (cx > NV_TELA_W) break;
+      cx = afTelaX(cx, 520.0f, somaBordas);
       GfxRect r = { cx, y, 520.0f, 236.0f };
       afCartaoEsq(r, a);
       afBarraEsq((GfxRect){ r.x + 20.0f, r.y + 18.0f, 44.0f, 44.0f }, NV_R_PILL, 0.8f * a);
@@ -1155,6 +1157,7 @@ static void afDesenharCarregandoM5(float x0, float y, float a) {
   for (int k = 0; k < 4; k++) {
     float cx = x0 + (float)k * 444.0f;
     if (cx > NV_TELA_W) break;
+    cx = afTelaX(cx, 420.0f, somaBordas);
     GfxRect r = { cx, y, 420.0f, 236.0f };
     afCartaoEsq(r, a);
     for (int j = 0; j < 3; j++)
@@ -1278,7 +1281,7 @@ static void afAtualizar(float dt, int focada, int *colunaP) {
     scroll = anim_mola2_reduzida(&vScroll, scroll, afScrollTarget, dt, NV_MOLA2_SCROLL, red);
 }
 
-static void afDesenhar(float x0, float y, float corte, int focada, int coluna, Uint32 agora) {
+static void afDesenhar(float x0, float y, float corte, int focada, int coluna, Uint32 agora, float somaBordas) {
   (void)agora;
   afRegistrarPonte();
   afFoco = (GfxRect){ 0 };
@@ -1286,7 +1289,7 @@ static void afDesenhar(float x0, float y, float corte, int focada, int coluna, U
   float alfa = gfx_opacidade_grupo;
 
   if (afCarregando()) {
-    afDesenharCarregandoM5(x0, y, alfa);
+    afDesenharCarregandoM5(x0, y, alfa, somaBordas);
     return;
   }
 
@@ -1309,7 +1312,7 @@ static void afDesenhar(float x0, float y, float corte, int focada, int coluna, U
 #endif
 
   if (vazio || semAtiv) {
-    afDesenharVazioM5(x0, y, focada, semAtiv, alfa);
+    afDesenharVazioM5(x0, y, focada, semAtiv, alfa, somaBordas);
     return;
   }
 
@@ -1317,11 +1320,12 @@ static void afDesenhar(float x0, float y, float corte, int focada, int coluna, U
   int cf = (focada && coluna >= 0 && coluna < afN) ? coluna : -1;
 
   afDesenharBrilhosM5(x0, y, corte, focada, cf, alfa);
-  if (s == 1) afDesenharTrilhoDiasC1(x0, y, focada, coluna, alfa);
+  if (s == 1) afDesenharTrilhoDiasC1(x0, y, focada, coluna, alfa, somaBordas);
 
   for (int i = 0; i < afN; i++) {
     if (i == cf) continue;
     GfxRect r = afRect(i, x0 - scroll, y);
+    r.x = afTelaX(r.x, r.w, somaBordas);
     if (r.x + r.w < -40.0f || r.x > NV_TELA_W + 40.0f) continue;
 #ifdef NV_TOUCH_UI
     alvoToque(r, corte, i, -1);
@@ -1333,6 +1337,7 @@ static void afDesenhar(float x0, float y, float corte, int focada, int coluna, U
 
   if (cf >= 0 && cf < afN) {
     GfxRect rf = afRect(cf, x0 - scroll, y);
+    rf.x = afTelaX(rf.x, rf.w, somaBordas);
     afBaseFocoUlt = rf;
     afTemCartaoFocoUlt = 1;
 #ifdef NV_TOUCH_UI
