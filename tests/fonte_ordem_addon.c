@@ -173,7 +173,8 @@ int selospacote_casar(const char *const *p, int q, unsigned short *o, int m) {
   (void)p; (void)q; (void)o; (void)m; return 0;
 }
 int ondever_n(const char *id) { (void)id; return 0; }
-Uint32 SDL_GetTicks(void) { return 1000; }
+static Uint32 relogio = 1000;
+Uint32 SDL_GetTicks(void) { return relogio; }
 char *dados_ler(const char *nome) { (void)nome; return NULL; }
 int dados_gravar(const char *nome, const char *s) { (void)nome; (void)s; return 1; }
 
@@ -308,6 +309,26 @@ int main(void) {
   assert(!verificarUma(0, &c));
   httpSonda = 0; erroSonda = 6;
   assert(!verificarUma(0, &c));
+  // A fonte que acabou de tocar nao repete a sonda ao voltar a pagina. A sonda
+  // desta fixture sempre falha: so a prova recente explica um 1.
+  c.sessao = nv_perfil_sessao_ler();
+  stream_vod_tocou(0);
+  assert(verificarUma(0, &c));
+  relogio += 60000; assert(verificarUma(0, &c));
+  relogio++; assert(!verificarUma(0, &c));             // venceu
+  stream_vod_tocou(0); assert(verificarUma(0, &c));
+  canalFolha = 1; assert(!verificarUma(0, &c)); canalFolha = 0;
+  lista[0].filtro.naoVod = 0;
+  strcpy(lista[0].url, "https://video.invalid/outra.mkv");
+  assert(!verificarUma(0, &c));                         // outra URL na mesma linha
+  strcpy(lista[0].url, direta.url); assert(verificarUma(0, &c));
+  assert(stream_automatico_excluir(0));
+  assert(!verificarUma(0, &c));                         // falhou depois de tocar
+  stream_automatico_readmitir(0); assert(!verificarUma(0, &c));
+  stream_vod_tocou(0); assert(verificarUma(0, &c));
+  stream_definir_lista(&direta, 1);
+  c.geracao = listaGeracao; c.abortou = 0;
+  assert(!verificarUma(0, &c));                         // lista nova, link novo
   conferirCacheNext(RESOLVE, 1, 0);
   conferirCacheNext(TRANSITORIO, 0, 0);
   conferirCacheNext(FORA_CACHE, 0, 1);
