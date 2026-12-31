@@ -10320,7 +10320,11 @@ static void pintarCartao(const CartaoFoco *k, float raio) {
   k2 = *k;
   { float sx = k->w / 132.0f, sy = k->h / 198.0f;   /* a prancha mede o cartaz em 132x198 */
     float w2 = k->w * pose.scale, h2 = k->h * pose.scale;
-    k2.px = k->px + pose.dx * sx + (k->w - w2) * 0.5f;
+    // Na fileira RTL os deslocamentos horizontais do embaralho espelham como
+    // todo o resto da fileira: sem o sinal trocado a coreografia ia contra o
+    // espelho da rolagem.
+    float dxRtl = fileiraRtl(k->r) ? -1.0f : 1.0f;
+    k2.px = k->px + pose.dx * dxRtl * sx + (k->w - w2) * 0.5f;
     k2.py = k->py + pose.dy * sy + (k->h - h2) * 0.5f;
     k2.w = w2; k2.h = h2; }
   if (!red && k->c == 0) {
