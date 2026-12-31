@@ -89,13 +89,13 @@ static GfxRect target(int row, int col) {
 // #260: NUVIO_TEST_HOME_RTL=1 captures both directions in the same scene.
 static void checkDirection(const char *prefix) {
   assert(menu_iniciar());
-  assert(!homeRtlExperimental && !ajustes_menu_topo());
+  assert(!homeRtl() && !ajustes_menu_topo());
   GfxRect first = target(0, 0), next = target(0, 1);
   assert(first.w > next.w && first.x + first.w < next.x);
   shot(prefix, 0, "LTR");
   key(SDLK_LEFT);
   assert(home_pediu_menu() == 1);
-  homeRtlExperimental = 1;
+  assert(ajustes_op_definir(ajustes_rapido_op("homeRtlLocal"), 0));
   ponteiro_iniciar();
   ponteiro_teste_toque(1);
   ponteiro_quadro(now);
@@ -168,14 +168,14 @@ static TipoFileira expectedStyle(int r) {
 
 static void checkDirectionAuto(const char *prefix, int landscape) {
   assert(menu_iniciar());
-  assert(!homeRtlExperimental && !ajustes_menu_topo());
+  assert(!homeRtl() && !ajustes_menu_topo());
   assert(fileiras[0].tipo == expectedStyle(0) && ajustes_posteres_deitados() == landscape);
   GfxRect first = target(0, 0), next = target(0, 1);
   assert(first.x + first.w < next.x);
   shot(prefix, ajustes_home_layout(), "AUTO-LTR");
   key(SDLK_LEFT);
   assert(home_pediu_menu() == 1);
-  homeRtlExperimental = 1;
+  assert(ajustes_op_definir(ajustes_rapido_op("homeRtlLocal"), 0));
   ponteiro_iniciar();
   ponteiro_teste_toque(1);
   ponteiro_quadro(now);
@@ -258,7 +258,7 @@ static void checkRowDetails(const char *prefix) {
   frames(1);
   float right = yearX;
   assert(right > NV_TELA_W / 2);
-  homeRtlExperimental = 1;
+  assert(ajustes_op_definir(ajustes_rapido_op("homeRtlLocal"), 0));
   frames(1);
   check(fabsf(yearX + year.w + right - bounds) < 1, "year mirrors with plain title", 0);
   fileiras[0].vistosOcultos = 1;
@@ -266,7 +266,7 @@ static void checkRowDetails(const char *prefix) {
   check(fabsf(yearX - right) < 1, "year stays right with compound title", 0);
   shot(prefix, 0, "YEAR-RTL");
 
-  homeRtlExperimental = 0;
+  assert(ajustes_op_definir(ajustes_rapido_op("homeRtlLocal"), 1));
   fileiras[0].vistosOcultos = 0;
   fileiras[0].tipo = FILEIRA_TOP10;
   fileiras[0].stackN = fileiras[0].n;
@@ -278,7 +278,7 @@ static void checkRowDetails(const char *prefix) {
   GfxRect panel = firstPanel;
   assert(panel.w > 0 && fabsf(target(0, 0).w - panel.w) > 1);
   shot(prefix, 0, "STACK-LTR");
-  homeRtlExperimental = 1;
+  assert(ajustes_op_definir(ajustes_rapido_op("homeRtlLocal"), 0));
   firstPanel = (GfxRect){0};
   frames(1);
   check(firstPanel.w == panel.w && fabsf(firstPanel.x + panel.w + panel.x - bounds) < 1,

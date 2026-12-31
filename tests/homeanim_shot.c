@@ -218,7 +218,7 @@ static void exercise(int r, const char *name) {
 }
 static void friendsRtl(void) {
   focusRow(row("social_activity"));
-  assert(afTemCartaoFocoUlt && foco.coluna == 0 && !homeRtlExperimental);
+  assert(afTemCartaoFocoUlt && foco.coluna == 0 && !homeRtl());
   GfxRect first = afBaseFocoUlt;
   SDL_Surface *image = SDL_CreateRGBSurfaceWithFormat(0, 1920, 1080, 32, SDL_PIXELFORMAT_RGBA32);
   assert(image);
@@ -226,7 +226,7 @@ static void friendsRtl(void) {
   char path[1024];
   snprintf(path, sizeof path, "%s-L0-AUTO-LTR.png", output);
   assert(!IMG_SavePNG(image, path));
-  homeRtlExperimental = 1;
+  assert(ajustes_op_definir(ajustes_rapido_op("homeRtlLocal"), 0));
   frame();
   capture(image, 0);
   snprintf(path, sizeof path, "%s-L0-AUTO-RTL.png", output);
