@@ -168,6 +168,14 @@ Decidida sobre as pranchas «Decisão · Linha / Abas / Fundo / Estado / Selo / 
 - [ ] `bt_ergue` sem subida e sem passo de 9 px
 - [ ] Discreto 4 px em `pn_foco`, `plrui_cresce`, `tfCresce`
 
+### PR 13 · Biblioteca em lista
+- [ ] Lista + prévia rica à direita, fundo na arte borrada do título em foco
+- [ ] Sessão no cartaz: barra na borda do cartaz, quanto falta + termina às, melhor fonte em selos de contorno
+- [ ] Assistido = check + data; selo de check em vidro no cartaz; sai «Watched» verde
+- [ ] Foco Claro = papel branco; Discreto = branco 17% + capa 1,08
+- [ ] Cascata da prévia, cartaz e fundo assentando, barra enchendo — provar quadro a quadro na TV
+- [ ] Campos sem dado somem
+
 ## Fundo: estudo antes da decisão
 
 O dono quer o fundo padronizado em **dois modos**, escolhidos no ajuste:
