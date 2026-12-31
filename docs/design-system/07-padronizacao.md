@@ -107,3 +107,75 @@ Marque `[x]` quando o PR entrar na `integracao/2.1` e anote o número. Uma decis
 
 ### Fora destas PRs (ainda sem decisão)
 Fundo do app (#0D0D0D × #09060D × #080809), textos de 9–13 px nas prévias de Ajustes, linhas de lista (5 famílias) e abas (4 famílias). Ver 03, 04 e 06.
+
+---
+
+# Segunda rodada (decisão do dono, 31/12/2026)
+
+Decidida sobre as pranchas «Decisão · Linha / Abas / Fundo / Estado / Selo / Letra / Canto / Margem / Gesto». As regras estão no `DESIGN.md` («Segunda rodada»). O antes e depois de cada uma está nas pranchas «Padronizado · …».
+
+## O que muda no código
+
+| Decisão | Hoje (fora da regra) | Muda para |
+|---|---|---|
+| Linha 64/84, canto 24 | `r2Linha` 64 passo 66 canto 16 (`ajustes_r2.inc:14-15,276`); `acLinha` 80/92 canto 20 (`ajustes_cena.h:13-14,88`); `PS_LINHA` 80/70, `PS_CAMPO` 84, `PS_FUNC` 62 canto 20 (`ajustes_r2_servicos.inc:97`); `TF_R_LINHA` 16 (`folhatv.h:35`); `AC_R` 26 | `PN_LINHA1` 64 / `PN_LINHA2` 84, `PN_CARTAO_R` 24 |
+| Aba solta na página | `plrui_seg` com trilho e letra 19 na Biblioteca (`biblioteca.c`), episódios, social | `pn_aba` (44, `TXT_CB_20B`) |
+| Segmentado em folha | `aj2Seg` 53/63 (`ajustes_ux_desenho.inc:1307`); `ftv_abas` letra 22/23 (`folhaplr.c:136`); `plrui_seg` letra 19 | um segmentado: item 44, trilho 54, letra 20 bold |
+| Estado: um trio | `STATUS_GREEN/YELLOW/RED`, `V3_OK/ERRO`, `GREEN`, `MINT`, `AMBER`, `GOLD` (como estado), `FLOW00_E21_OK` — usos em 01 §7 | `PRESSURE_OK/WARN/CRIT`; sobre foco branco `FOCO_CLARO_*` |
+| Selo do DESIGN.md em Detalhes e Guia de addons | `badge_desenhar` 28/21 em `detail.c`; `chip` 42/26 em `addonguia.c:158` | 30, pílula, 16/600, padding 14. Os outros selos ficam |
+| Letra ≥ 14 fora da prévia | `TXT_AJ_MINI12` em `desempenho.c`, `diagnostico_ilha.inc`, `ajustes_ux_guia.inc`; `TXT_VOD_13M/13B` em `guiapecas.c`, `tecladocel.c`, `ajustes_pecas.inc`; `TXT_MONO13` em `registro_*.inc` | 14 (`TXT_PAPEL_MIN`). `ajustes_ux_previa.inc` e `estreia21_ui_previa.inc` ficam |
+| Canto do cartaz segue o ajuste | Biblioteca `NV_R_TILE` 20 (`biblioteca.c:5962,6594`); `PN_CARTAZ_R` 16 e `pn_cartaz_raio`; `bt_ergue` com `NV_R_CARD` no Cinema | `ajustes_raio_poster_px()` |
+| Margem 120/104 · 96 | `NV_MARGEM_X/Y` 80/60 no Guia de TV (`guia.c:133-134`), Diagnóstico (`diagnostico.c:2589-3241`), Agenda, Addons, lembrete; `NV_SP_TV_SAFE` 48 no Hub (`aiostreamsui.c:201`), Biblioteca, Grupo, Companion, Farol | página com menu `NV_CONTENT_PAD` 120 / 104; tela cheia 96. Conferir cada tela antes: algumas usam 48 como respiro interno, não como margem |
+| Gesto parado | `pn_pose` sobe `NV_MV_FOCO_LIFT` (`padrao_nuvio.h:171`); `bt_ergue` sobe e anda 9 px (`detail_troca.inc:221-237`) | sem subida nem passo; cartaz só escala 1,08 |
+| Discreto 4 px | `pn_foco` +2 px (`padrao_nuvio.h:196`); `plrui_cresce`/`tfCresce` até 6% (`folhatv.h:290-294`) | branco 17%, 4 px maior, em toda peça |
+
+## Lista de tarefas
+
+### PR 5 · Linha de lista
+- [ ] `r2Linha` → 64 sem passo extra, canto 24
+- [ ] `acLinha` → 64/84, canto 24
+- [ ] `PS_*` (Serviços) → 64/84, canto 24
+- [ ] `TF_R_LINHA` e `AC_R` → 24
+- [ ] Antes e depois na TV
+
+### PR 6 · Abas e segmentados
+- [ ] Biblioteca: filtros viram `pn_aba`
+- [ ] Um segmentado de folha (44 / trilho 54 / letra 20) no lugar de `aj2Seg`, `ftv_abas` e `plrui_seg`
+- [ ] Antes e depois na TV
+
+### PR 7 · Estado
+- [ ] Trocar `STATUS_*`, `V3_OK/ERRO`, `GREEN`, `MINT`, `AMBER`/`GOLD` de estado pelo trio `PRESSURE_*`
+- [ ] Ilha, Hub, Equipamento, Sala conferidos
+
+### PR 8 · Selos de Detalhes e Guia de addons
+- [ ] Detalhes: selo 30 / 16/600 / padding 14
+- [ ] Guia de addons: `chip` 42/26 → o mesmo selo
+
+### PR 9 · Letra mínima
+- [ ] 13 px → 14 fora das prévias (lista acima)
+
+### PR 10 · Canto do cartaz
+- [ ] Biblioteca, peças padrão e Cinema passam a ler `ajustes_raio_poster_px()`
+- [ ] Mudar o ajuste e ver todas as telas acompanharem
+
+### PR 11 · Margem
+- [ ] Guia de TV, Diagnóstico, Agenda, Addons: 80/60 → 96 ou 120/104 conforme a tela
+- [ ] Hub: 48 → 120/104
+- [ ] Apagar `NV_MARGEM_*` e o uso de `NV_SP_TV_SAFE` como margem de tela
+
+### PR 12 · Gesto do foco
+- [ ] `pn_pose` sem subida
+- [ ] `bt_ergue` sem subida e sem passo de 9 px
+- [ ] Discreto 4 px em `pn_foco`, `plrui_cresce`, `tfCresce`
+
+## Fundo: estudo antes da decisão
+
+O dono quer o fundo padronizado em **dois modos**, escolhidos no ajuste:
+1. **Preto:** um preto só para o app inteiro (hoje #0D0D0D, #080809 e #09060D convivem).
+2. **Na cor de destaque:** a malha de luzes do fundo dos Ajustes (`fundo_ajustes`, `fundo.c:465`), com base `AJ_FUNDO_BASE` #120A12, luzes `AJ_FUNDO_ESQ` #2A1027, `MEIO` #4A1C3E, `VIOLETA` #1E1538, `AZUL` #162238 e véu `AJ_FUNDO_VEU` 55%, girando para o matiz da cor de destaque (`giraLuz`). Hoje só os Ajustes têm esse modo («Fundo na cor de destaque», desligado de fábrica).
+
+Antes de decidir, ver em três tipos de tela:
+- [ ] **OLED** (LG C9): preto real; conferir se #0D0D0D e #080809 se distinguem e se a malha mostra degraus.
+- [ ] **LED sem escurecimento local**: preto vira cinza; conferir se o preto «lavado» some contra a moldura e se a malha ainda lê.
+- [ ] **Mini-LED**: halo em volta do foco branco e do texto; conferir se o fundo preto acende manchas.
+- [ ] Para cada tela: Home, Ajustes, Biblioteca e Detalhes, nos dois modos, com foco Claro e Discreto, foto da TV no escuro com a mesma exposição.
