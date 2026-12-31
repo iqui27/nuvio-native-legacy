@@ -42,45 +42,12 @@ static float bibListaCascata(int degrau, Uint32 agora) {
   return bibListaEaseOut(ms / 450.0f);
 }
 
-static void bibListaDesenharFundoUrl(const char *url, float escala, float a) {
-  if (!url || !url[0] || a <= 0.004f) return;
-  GLuint src = tex_obter_larg_qualquer(url, 640);
-  if (!src) return;
-  GLuint blur = gfx_desfocado(src, url);
-  if (!blur) return;
-  float asp = tex_aspecto(url);
-  float w = NV_TELA_W * escala, h = NV_TELA_H * escala;
-  if (asp > 0.05f) {
-    float telaAsp = NV_TELA_W / NV_TELA_H;
-    if (asp > telaAsp) w = h * asp;
-    else h = w / asp;
-  }
-  GfxRect r = { (NV_TELA_W - w) * 0.5f - 48.0f, (NV_TELA_H - h) * 0.5f - 48.0f, w + 96.0f, h + 96.0f };
-  float aspAnt = gfx_tex_aspect_atual;
-  gfx_tex_aspect_atual = 0.0f;
-  gfx_rect(r, blur, GFX_ARTE, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, a);
-  gfx_tex_aspect_atual = aspAnt;
-}
-
+static void bibGradeFundoTv(Uint32 agora);
 static void bibListaFundoTv(Uint32 agora) {
   CatItem tmp;
   const CatItem *ci = bibListaItemFoco(&tmp);
-  if (!ci) return;
-  bibListaPrevSincronizar(ci, agora);
-  float ms = bibReduzido() ? 1200.0f : (float)(agora - bibLstPrev.trocouEm);
-  float op = bibListaEaseOut(ms / 450.0f);
-  float esc = bibReduzido() ? 1.0f : anim_mistura(1.04f, 1.0f, bibListaEaseOut(ms / 1200.0f));
-  if (bibLstPrev.arteAnt[0] && op < 0.995f)
-    bibListaDesenharFundoUrl(bibLstPrev.arteAnt, 1.0f, (1.0f - op) * 0.65f);
-  bibListaDesenharFundoUrl(bibLstPrev.arte, esc, op * 0.65f);
-  // Véu direcional da prancha: esquerda 94% -> 88% (38%) -> 55% (60%) -> 62% direita + base 70%
-  { static const float posH[4] = { 0.0f, 0.38f, 0.60f, 1.0f };
-    unsigned corH[4] = { bibCorAlpha(NV_C_GLASS_BG, 0.94f), bibCorAlpha(NV_C_GLASS_BG, 0.88f),
-                         bibCorAlpha(NV_C_GLASS_BG, 0.55f), bibCorAlpha(NV_C_GLASS_BG, 0.62f) };
-    gfx_degrade((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 1, 4, posH, corH); }
-  { static const float posV[2] = { 0.60f, 1.0f };
-    unsigned corV[2] = { bibCorAlpha(NV_C_GLASS_BG, 0.0f), bibCorAlpha(NV_C_GLASS_BG, 0.70f) };
-    gfx_degrade((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 2, posV, corV); }
+  if (ci) bibListaPrevSincronizar(ci, agora);
+  bibGradeFundoTv(agora);
 }
 
 static void bibListaTerminaAs(int minRestantes, char *dst, size_t n) {
