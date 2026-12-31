@@ -1448,6 +1448,10 @@ static unsigned bibFalhas;
 static uint64_t bibFioSessao, bibFioGeracao;
 static pthread_cond_t bibMudou = PTHREAD_COND_INITIALIZER;
 
+static SimklTitulos titulos;
+void simkl_titulos(const SimklTitulos *f) { titulos = *f; }
+static void titulosRefazer(SmkPedido pedido);
+
 static void scrobbleZerar(void);
 
 static void esquecerTudo(void) {
@@ -1467,6 +1471,7 @@ static void esquecerTudo(void) {
   trocar(&perfilSettings, NULL);
   perfilSettingsQuando[0] = 0;
   trocar(&bibCorpo, NULL); trocar(&bibAtiv, NULL);
+  if (titulos.publicar) titulos.publicar(NULL);
   bibSessao = bibGeracao = 0;
   bibConferida = 0;
   bibTentarApos = 0;
@@ -2310,6 +2315,7 @@ static void *bibCarregarFio(void *arg) {
     SimklBib salvo;
     if (simklbib_ler(c.perfil, conta, &salvo)) {
       bibPublicar(pedido, salvo.biblioteca, salvo.atividades, 0);
+      titulosRefazer(pedido);
     }
   }
   // 2. Activities: unchanged since the copy = nothing to download. A write
@@ -2394,6 +2400,7 @@ fim:
   bibVivos--;
   pthread_cond_broadcast(&bibMudou);
   pthread_mutex_unlock(&trava);
+  titulosRefazer(pedido);
   // Last, with the load over: it may ask for another episode list, and the
   // readers waiting for this load do not need that.
   if (__atomic_exchange_n(&bibNova, 0, __ATOMIC_ACQ_REL) && simklvisto_refazer) simklvisto_refazer();
@@ -2965,6 +2972,32 @@ static SimklNovaItem *novasItens(const char *lib, int *n) {
   return v;
 }
 
+// The watched titles again, of the library in memory. No lock held.
+static void titulosRefazer(SmkPedido pedido) {
+  static pthread_mutex_t uma = PTHREAD_MUTEX_INITIALIZER;   // the older one must not come last
+  char *lib = NULL;
+  if (!titulos.montar || !titulos.publicar) return;
+  pthread_mutex_lock(&uma);
+  if (pedidoTravar(pedido)) {
+    if (bibCorpo && bibDoPedido(pedido)) lib = strdup(bibCorpo);
+    pedidoDestravar();
+  }
+  if (lib) {
+    int nItens, n = 0;
+    SimklNovaItem *itens = novasItens(lib, &nItens);
+    SimklNova *prox = itens && novas.cartoes ? calloc((size_t)nItens + 1, sizeof *prox) : NULL;
+    if (prox) n = novas.cartoes(itens, nItens, prox, nItens);
+    void *lista = titulos.montar(lib, prox, n);
+    if (lista && pedidoTravar(pedido)) {
+      titulos.publicar(lista);
+      lista = NULL;
+      pedidoDestravar();
+    }
+    free(lista); free(prox); free(itens); free(lib);
+  }
+  pthread_mutex_unlock(&uma);
+}
+
 typedef struct { SmkPedido pedido; SimklNovaItem *itens; int n; } NovasCorrida;
 static pthread_mutex_t novasTrava = PTHREAD_MUTEX_INITIALIZER;
 static int novasViva, novasOutra;   // one at a time; another profile's row asked meanwhile
@@ -3009,6 +3042,7 @@ static int novasVistos(void *ctx, const long long *simkl, int n, SimklepsEp **ep
   return total;
 }
 static void novasAvisar(void *ctx) {
+  titulosRefazer(((NovasCorrida *)ctx)->pedido);
   if (!desc_refazer_continuar || !novasVivo(ctx)) return;
   printf("[simkl] new anime seasons changed: building the row again\n");
   fflush(stdout);

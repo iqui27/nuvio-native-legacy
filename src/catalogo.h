@@ -487,6 +487,14 @@ void cat_zerar_progresso(int indice);
 // conhecido (Trakt, conta, acao da pessoa) manda; sem ele, progresso >= 90 so
 // em filme. O(1), pode ser chamada por cartaz em todo quadro.
 int cat_visto(const CatItem *c);
+// The same by the app's own history alone, without cat_historico_reserva.
+int cat_visto_proprio(const CatItem *c);
+int cat_historico_estado_proprio(const char *imdb, const char *tipo);   // -1, 0, 1
+// ANOTHER SERVICE TO ASK about a whole title (Simkl, simkltit.h), without copying
+// it into this history: `f` gets the state known here (-1, 0, 1) and its date, and
+// gives the one to use. Set once, at launch, before the other threads.
+void cat_historico_reserva(int (*f)(const char *imdb, const char *tipo, int estado, long long *ms));
+void cat_historico_reserva_mudou(void);   // its answers changed: draw again
 // A fronteira efetiva de conta/perfil troca o mapa em O(HIST_BALDES), uma
 // vez; repetir a mesma identidade conserva provas locais e de outras fontes.
 void cat_historico_contexto(const char *usuario, int perfil);

@@ -135,6 +135,13 @@ static int novaCartoes(const SimklNovaItem *it, int n, SimklNova *v, int max) {
   memcpy(v, novas_, (size_t)k * sizeof *v);
   return k;
 }
+static int titMontados, titProx, titVivo;
+static void *titMontar(const char *lib, const SimklNova *prox, int n) {
+  assert(strstr(lib, "tt0388629") && (!n || prox[0].imdb[0]));
+  SOB(titMontados++; titProx = n;)
+  return malloc(1);
+}
+static void titPublicar(void *l) { SOB(titVivo = l != NULL;) free(l); }
 static void novaPassar(const SimklNovaItem *it, int n, const SimklNovaFontes *f) {
   static const long long quais[] = { 38636, 50 };
   SimklepsEp *eps = NULL;
@@ -511,6 +518,21 @@ int main(void) {
     PLAYBACK = "[]"; usleep(400000);
     simkl_novas(&(SimklNovas){0}); simkl_esquecer();
     SOB(nNovas = passadaMs = temSalvo = refeitas = 0;) }
+
+  // THE WATCHED TITLES (simkltit.h): built from the library when it is loaded,
+  // with the new seasons known, and again when a look finds one.
+  { usleep(400000);
+    simkl_esquecer(); free(bibTexto); bibTexto = NULL;
+    simkl_titulos(&(SimklTitulos){ titMontar, titPublicar });
+    simkl_novas(&(SimklNovas){ novaCartoes, novaPassar, novaOculto, novaTocando, novaNaoExibidos });
+    SOB(nNovas = 1; passadas = refeitas = 0; avisa = 1;)
+    (void)simkl_continuar(v, 16); usleep(500000);
+    assert(lerSob(&titMontados) >= 2 && lerSob(&titProx) == 1 && lerSob(&titVivo) == 1);
+    simkl_esquecer();
+    assert(!lerSob(&titVivo));   // forgotten with the library
+    simkl_titulos(&(SimklTitulos){0}); simkl_novas(&(SimklNovas){0});
+    free(bibTexto); bibTexto = NULL;
+    SOB(nNovas = avisa = refeitas = 0;) }
 
   // THE NEXT SEASON SIMKL MOVED TO WATCHING when the last one ended: nothing
   // watched in it, so no date. It goes by the season just finished.

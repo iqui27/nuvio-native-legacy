@@ -569,6 +569,8 @@ static int serverFilter = -1;
 void biblioteca_servidores_contem(int (*contains)(const CatItem *, int)) { serverContains = contains; }
 static const BibSagas *sagasFonte;
 void biblioteca_sagas(const BibSagas *fonte_) { sagasFonte = fonte_; }
+static BibVistosSimkl vistosSimkl;
+void biblioteca_vistos_simkl(const BibVistosSimkl *fonte_) { vistosSimkl = *fonte_; }
 void biblioteca_servidores_qualidade(int (*info)(const CatItem *, int *altura, int *hdr)) { serverQualidade = info; }
 static void reconstruir(void);
 void biblioteca_servidor_filtrar(int provider) {
@@ -745,15 +747,17 @@ static int nAcoes(void) {
 }
 
 // Índices visíveis. >= 0 referencia o catálogo. Os negativos referenciam
-// Salvos (-1 a -SALVOS_MAX) ou o snapshot local de Assistidos do Trakt.
+// Salvos (-1 a -SALVOS_MAX) ou o snapshot local de Assistidos (Trakt e Simkl).
 #define BIB_FILTRO_MAX (CAT_CAP_MAX + SALVOS_MAX + TRAKT_VISTOS_MAX)
 static int filtro[BIB_FILTRO_MAX];
 static TraktVisto *bibVistos;
+static unsigned char *bibVistosDe;   // CAT_FONTE_* of each; NULL = all from Trakt
 static int nBibVistos;
 static unsigned bibVistosRev, bibCatalogoRev;
 static int bibVistosFiltrados[TRAKT_VISTOS_MAX];
 static int nBibVistosFiltrados;
 static int nBibVistosFora;
+static int nBibVistosOrig[BIB_N_ORIG];   // that pass the filters, by ORIG_*
 // Identidade do foco capturada antes de reconstruir `filtro`; a posição nova
 // é procurada depois da ordenação. Coordenada continua sendo o fallback.
 static char focoPreservadoId[sizeof ((CatItem *)0)->imdb];
@@ -763,6 +767,55 @@ static int focoAtivoValido, focoAtivoSerie, focoAtivoPos = -1;
 static const TraktVisto *bibVistoFiltro(int v) {
   int i = -v - SALVOS_MAX - 1;
   return i >= 0 && i < nBibVistos ? &bibVistos[i] : NULL;
+}
+static int bibVistoBits(const TraktVisto *v) {
+  int bits = bibVistosDe ? bibVistosDe[v - bibVistos] : CAT_FONTE_TRAKT;
+  // Watched for the app too, and not because of Trakt: the Nuvio account.
+  if (bits == CAT_FONTE_SIMKL && vistosSimkl.proprio &&
+      vistosSimkl.proprio(v->imdb, v->serie ? "series" : "movie") == 1) bits |= CAT_FONTE_NUVIO;
+  return bits;
+}
+static unsigned bibVistosRevisao(void) {
+  return trakt_vistos_revisao() + (vistosSimkl.revisao ? vistosSimkl.revisao() : 0);
+}
+// Both lists come in the same order. A title in both stays Trakt's, which has the
+// genres, with the later date.
+static void bibVistosLer(void) {
+  int nT = 0, nS = 0, n = 0;
+  TraktVisto *t = trakt_vistos_snapshot(&nT), *v = NULL;
+  SimklTitulo *s = vistosSimkl.lista ? vistosSimkl.lista(&nS) : NULL;
+  unsigned char *de = NULL;
+  if (!t) nT = 0;
+  if (s && nS > 0 && (v = malloc((size_t)(nT + nS) * sizeof *v)) && (de = malloc((size_t)(nT + nS)))) {
+    for (int i = 0, j = 0; (i < nT || j < nS) && n < TRAKT_VISTOS_MAX; n++) {
+      int c = i >= nT ? 1 : j >= nS ? -1 : strcmp(t[i].imdb, s[j].imdb);
+      if (!c) c = t[i].serie - s[j].serie;
+      if (c <= 0) {
+        v[n] = t[i++];
+        de[n] = CAT_FONTE_TRAKT;
+      } else {
+        memset(&v[n], 0, sizeof v[n]);
+        snprintf(v[n].imdb, sizeof v[n].imdb, "%s", s[j].imdb);
+        snprintf(v[n].titulo, sizeof v[n].titulo, "%s", s[j].titulo);
+        snprintf(v[n].ano, sizeof v[n].ano, "%s", s[j].ano);
+        v[n].serie = s[j].serie;
+        de[n] = 0;
+      }
+      if (c >= 0) {
+        if (s[j].quandoMs > v[n].quandoMs) v[n].quandoMs = s[j].quandoMs;
+        de[n] |= CAT_FONTE_SIMKL;
+        j++;
+      }
+    }
+    free(t);
+    t = v; v = NULL;
+    nT = n;
+  } else { free(de); de = NULL; }
+  free(v); free(s);
+  free(bibVistos); free(bibVistosDe);
+  bibVistos = t;
+  bibVistosDe = de;
+  nBibVistos = nT;
 }
 static int nFiltro = 0;
 static int totalModo = 0;
@@ -1580,7 +1633,7 @@ static const CatItem *itemFiltro(int v, CatItem *tmp) {
     snprintf(tmp->titulo, sizeof tmp->titulo, "%s", visto->titulo);
     snprintf(tmp->meta, sizeof tmp->meta, "%s", visto->ano);
     snprintf(tmp->genero, sizeof tmp->genero, "%s", visto->genero);
-    tmp->fontes = CAT_FONTE_TRAKT;
+    tmp->fontes = bibVistoBits(visto);
     arte_metahub_preencher(tmp);
     return tmp;
   }
@@ -1697,7 +1750,15 @@ static int ehSerieSalvo(const SalvoItem *s) {
 // Em andamento: comecou (progresso parcial ou ponto de retomada) e ainda nao
 // terminou. cat_visto manda: >=90% tocado ou historico ja e assistido.
 static int emAndamento(const CatItem *c) {
-  return c && !cat_visto(c) && (c->progresso > 0 || c->retomadoMs > 0);
+  if (!c) return 0;
+  // A rewatch counts from the start, with nothing saved here yet.
+  if (vistosSimkl.revendo && vistosSimkl.revendo(c)) return 1;
+  return (c->progresso > 0 || c->retomadoMs > 0) && !cat_visto(c);
+}
+// What its card says. In progress has finished shows too, while watched again:
+// no check there, and the bar of the episode left in the middle.
+static int bibCartaoVisto(const CatItem *c) {
+  return cat_visto(c) && !(modo == MODO_ANDAMENTO && !temAberta && emAndamento(c));
 }
 // Quantos seletores a faixa tem: "Para ver" ganha o quarto, "Origem".
 // "Listas" ganha o quarto na fonte Trakt: "Nova lista".
@@ -1749,11 +1810,7 @@ static int origemBits(const CatItem *ci) {
     ((ci->listaFontes & 2) ? CAT_FONTE_TRAKT : 0) | ((ci->listaFontes & 4) ? CAT_FONTE_SIMKL : 0);
   return ci->naLista ? CAT_FONTE_NUVIO : -1;
 }
-static const TraktVisto *bibVistoCatalogo(const CatItem *ci) {
-  if (!nBibVistos || !ci->imdb[0]) return NULL;
-  char id[sizeof ((TraktVisto *)0)->imdb];
-  salvos_id_titulo(ci->imdb, id, sizeof id);
-  int serie = ehSerie(ci);
+static const TraktVisto *bibVistoAchar(const char *id, int serie) {
   int lo = 0, hi = nBibVistos;
   while (lo < hi) {
     int meio = lo + (hi - lo) / 2;
@@ -1766,10 +1823,19 @@ static const TraktVisto *bibVistoCatalogo(const CatItem *ci) {
   }
   return NULL;
 }
+static const TraktVisto *bibVistoCatalogo(const CatItem *ci) {
+  if (!nBibVistos || !ci->imdb[0]) return NULL;
+  char id[sizeof ((TraktVisto *)0)->imdb];
+  salvos_id_titulo(ci->imdb, id, sizeof id);
+  const TraktVisto *v = bibVistoAchar(id, ehSerie(ci));
+  // An anime film of Simkl that the catalogue has as a series.
+  if (!v && ehSerie(ci) && (v = bibVistoAchar(id, 0)) && !(bibVistoBits(v) & CAT_FONTE_SIMKL)) v = NULL;
+  return v;
+}
 static int bibOrigemBits(const CatItem *ci, int m) {
   int bits = origemBits(ci);
-  if (m == MODO_ASSISTIDOS && bibVistoCatalogo(ci))
-    return (bits < 0 ? 0 : bits) | CAT_FONTE_TRAKT;
+  const TraktVisto *v = m == MODO_ASSISTIDOS ? bibVistoCatalogo(ci) : NULL;
+  if (v) return (bits < 0 ? 0 : bits) | bibVistoBits(v);
   // Visto ou em andamento sem marca de lista: o registro e o da conta Nuvio. A
   // coluna Origens ficava vazia nesses (F06-05).
   if (bits < 0 && bibTv() && (m == MODO_ASSISTIDOS || m == MODO_ANDAMENTO)) return CAT_FONTE_NUVIO;
@@ -1883,20 +1949,23 @@ static int bibOrdenarVistosFora(const void *a, const void *b) {
 }
 static void bibFiltrarVistosFora(int anoAtual) {
   nBibVistosFiltrados = nBibVistosFora = 0;
+  memset(nBibVistosOrig, 0, sizeof nBibVistosOrig);
   for (int i = 0; i < nBibVistos; i++) {
     const TraktVisto *v = &bibVistos[i];
     if (bibIdNoCatalogo(v->imdb)) continue;
     if (cat_historico_estado_id(v->imdb, v->serie ? "series" : "movie") != 1) continue;
-    nBibVistosFora++;
+    int bits = bibVistoBits(v), daqui = serverFilter < 0 && origem < BIB_N_ORIG && daOrigem(bits);
+    nBibVistosFora += daqui;
     if (!bibGeneroOk(v->genero)) continue;
     if (tipo == TIPO_FILME && v->serie) continue;
     if (tipo == TIPO_SERIE && !v->serie) continue;
     if (anoAtual && nlanc_meta_futuro(v->ano, anoAtual)) continue;
-    bibVistosFiltrados[nBibVistosFiltrados++] = -SALVOS_MAX - i - 1;
+    nBibVistosOrig[ORIG_TODAS]++;
+    if (bits & CAT_FONTE_TRAKT) nBibVistosOrig[ORIG_TRAKT]++;
+    if (bits & CAT_FONTE_SIMKL) nBibVistosOrig[ORIG_SIMKL]++;
+    if (bits & CAT_FONTE_NUVIO) nBibVistosOrig[ORIG_NUVIO]++;
+    if (daqui) bibVistosFiltrados[nBibVistosFiltrados++] = -SALVOS_MAX - i - 1;
   }
-}
-static int bibOrigemAceitaVistosFora(void) {
-  return serverFilter < 0 && origem < BIB_N_ORIG && daOrigem(CAT_FONTE_TRAKT);
 }
 // UM MOSAICO POR SAGA (B1-06). `filtro` guarda o primeiro titulo de cada saga,
 // e sagas[] o resto do que o mosaico mostra. Titulo sem saga, ou que ainda nao
@@ -1986,7 +2055,7 @@ static int contarModo(int m) {
       if (!bibSalvoFiltroOk(k, sv, anoAtual)) continue;
       total++;
     }
-  if (m == MODO_ASSISTIDOS && bibOrigemAceitaVistosFora()) total += nBibVistosFiltrados;
+  if (m == MODO_ASSISTIDOS) total += nBibVistosFiltrados;
   return total;
 }
 
@@ -2037,10 +2106,9 @@ static void reconstruirFonte(int novaFonte, int preservar) {
   focoPreservarCapturar(preservar);
   fonteSalvos = novaFonte;
   if (modo != MODO_PARAVER) incluirAndamentoHome = 0;
-  unsigned rev = trakt_vistos_revisao();
+  unsigned rev = bibVistosRevisao();
   if (bibVistosRev != rev) {
-    free(bibVistos);
-    bibVistos = trakt_vistos_snapshot(&nBibVistos);
+    bibVistosLer();
     bibVistosRev = rev;
   }
   bibCatalogoRev = cat_revisao_itens();
@@ -2092,7 +2160,7 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     contados[nContados++] = i;
     if (bibFiltroOk(modo, ci, anoAtual)) contaOrigem[ORIG_TODAS]++;
   }
-  if (modo == MODO_ASSISTIDOS) contaOrigem[ORIG_TODAS] += nBibVistosFiltrados;
+  if (modo == MODO_ASSISTIDOS) contaOrigem[ORIG_TODAS] += nBibVistosOrig[ORIG_TODAS];
   // Deduplicate separately per provider: another copy may carry its membership.
   for (int o = ORIG_TRAKT; o < BIB_N_ORIG; o++) {
     int saved = origem; origem = o; bibIdsLimpar();
@@ -2104,7 +2172,8 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     }
     origem = saved;
   }
-  if (modo == MODO_ASSISTIDOS) contaOrigem[ORIG_TRAKT] += nBibVistosFiltrados;
+  if (modo == MODO_ASSISTIDOS)
+    for (int o = ORIG_TRAKT; o < BIB_N_ORIG; o++) contaOrigem[o] += nBibVistosOrig[o];
   {
     int savedSf = serverFilter;
     memset(contaServidor, 0, sizeof contaServidor);
@@ -2183,7 +2252,7 @@ static void reconstruirFonte(int novaFonte, int preservar) {
     }
   }
 
-  if (modo == MODO_ASSISTIDOS && bibOrigemAceitaVistosFora()) {
+  if (modo == MODO_ASSISTIDOS && nBibVistosFora) {
     qsort(bibVistosFiltrados, (size_t)nBibVistosFiltrados,
           sizeof bibVistosFiltrados[0], bibOrdenarVistosFora);
     totalModo += nBibVistosFora;
@@ -2341,10 +2410,11 @@ void biblioteca_abrir_sessao(void) {
   apagarConfirm = 0;
   apagarConfirmSel = 0;
   bibWatchlistRevelaEm = 0;
-  free(bibVistos);
+  free(bibVistos); free(bibVistosDe);
   bibVistos = NULL;
+  bibVistosDe = NULL;
   nBibVistos = nFiltro = nCelulas = 0;
-  bibVistosRev = ~trakt_vistos_revisao();
+  bibVistosRev = ~bibVistosRevisao();
   fonte = FONTE_TRAKT;
   nVistaAtual = nVistaAnterior = 0;
   animTela = 0;
@@ -4415,7 +4485,7 @@ static void biblioteca_atualizar_(float dt, Uint32 agora) {
       ? desc_watchlist_estado(&bibWatchlistOk, &pedidoWatchlist, &bibWatchlistFalhaHttp)
       : DESC_WATCHLIST_INATIVA;
   if (!temAberta && modo != MODO_LISTAS &&
-      (bibVistosRev != trakt_vistos_revisao() ||
+      (bibVistosRev != bibVistosRevisao() ||
        (sagasTv() && sagasFonte && sagasFonte->revisao() != sagasRev) ||
        ((modo == MODO_ASSISTIDOS || sagasTv() || bibWatchlistVisivel()) &&
         bibCatalogoRev != cat_revisao_itens())))
@@ -5994,7 +6064,7 @@ static void linhaMeta(const CatItem *ci, char *dst, size_t n);
 // B1-03: progresso real em [0, 1]. Omite se visto, duracao zero, restante
 // desconhecido ou sem progresso. Nunca muda a altura da fileira (456 px).
 static int bibProgressoFracao(const CatItem *ci, float *frOut) {
-  if (!ci || cat_visto(ci)) return 0;
+  if (!ci || bibCartaoVisto(ci)) return 0;
   if (ci->imdb[0]) {
     char chave[48];
     ProgRegistro pr;
@@ -6128,7 +6198,7 @@ static void desenhaCartazTv(const CatItem *ci, int idx, GfxRect base, GfxRect ca
     bibSelo(card.x + 12.0f, card.y + 12.0f, num, lev > .5f, ar);
   } else {
     if (ci && !temAberta) bibSelo(card.x + 12.0f, card.y + 12.0f, bibSeloFonte(ci), 0, ar);
-    if (ci && cat_visto(ci)) {
+    if (ci && bibCartaoVisto(ci)) {
       // PR 13b: check de assistido em vidro no canto superior direito do cartaz (40x40)
       GfxRect vs = { card.x + card.w - 12.0f - 40.0f, card.y + 12.0f, 40.0f, 40.0f };
       gfx_cor(vs, 0.5f, GFX_TOK_RGB(NV_C_GLASS_BG), 0.52f * ar * aArte);
@@ -6254,7 +6324,7 @@ static void desenhaCartazItem(const CatItem *ci, int idx, GfxRect base, float f,
              bibCorB(NV_C_GLASS_FG), 0.96f * f * a);
   }
   if (!emOrdem) bibSourceBadges(ci, card, a);
-  if (ci && ajustes_selo_visto() && cat_visto(ci))
+  if (ci && ajustes_selo_visto() && bibCartaoVisto(ci))
     badges_selo_visto(card.x, card.y, card.w, a * aArte);
   if (emOrdem) {
     // B4-06: selo de posicao acompanha o item; acento quando levantado.
@@ -6449,7 +6519,7 @@ static void linhaMeta(const CatItem *ci, char *dst, size_t n) {
   }
   // RestanteMin so entra com o rotulo certo. Progresso sem restante vira uma
   // porcentagem, nunca uma duracao inventada.
-  if (cat_visto(ci)) {
+  if (bibCartaoVisto(ci)) {
     // assistido: sem "min restantes" nem porcentagem (achado 03, atuais-0212)
   } else if (ci->restanteMin > 0 && ci->progresso > 0 && ci->progresso < 100) {
     snprintf(item, sizeof item, i18n("%d min restantes"), ci->restanteMin);
@@ -6831,7 +6901,7 @@ static void desenhaLinhaTitulo(const CatItem *ci, int idx, float y, float f, flo
       origemNomes(ci, src, sizeof src);
       { TxtLinha o = txt_linha_corta(TXT_PAPEL_BODY_L, src, BIB_FG, 255, cP - cS - BIB_TL_COL_GAP);
         txt_desenhar_alpha(o, cS, y + (BIB_TL_H - (float)o.h) * 0.5f, a); }
-      if (cat_visto(ci)) {
+      if (bibCartaoVisto(ci)) {
         fr = 1.0f; rot = "Assistido";
         gr = bibCorR(NV_C_PRESSURE_OK);
         gg = bibCorG(NV_C_PRESSURE_OK);

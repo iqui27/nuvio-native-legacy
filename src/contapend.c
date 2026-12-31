@@ -461,6 +461,23 @@ int contapend_estado(const char *imdb, const char *tipo, int t, int e, long long
   return remoto;
 }
 
+int contapend_titulo_gesto(const char *imdb, const char *tipo, long long *ms) {
+  char id[24];
+  int melhor = -1, r = -1, perfil = perfis_ativo();
+  *ms = 0;
+  idVisto(imdb, id, sizeof id);
+  pthread_mutex_lock(&trava);
+  garantir();
+  for (int i = 0; i < nEnt; i++) {
+    const Ent *p = &ents[i];
+    if (p->sup == 'V' && p->perfil == perfil && !p->temp && !p->ep && !strcmp(p->id, id) && tipoCasa(p, tipo) &&
+        (melhor < 0 || p->ms >= ents[melhor].ms)) melhor = i;
+  }
+  if (melhor >= 0) { r = ents[melhor].op == '+'; *ms = ents[melhor].ms; }
+  pthread_mutex_unlock(&trava);
+  return r;
+}
+
 // A broad tracker write also overwrites newer, already-confirmed episodes.
 // Keep those overrides durable until they have been replayed after the title.
 static void repetirOverrides(const Ent *titulo, int destinos) {

@@ -78,6 +78,9 @@ void contapend_confirmar_gesto(const char *id, const VistoPar *pares, int n,
 // Resolve against the latest local gesture (including whole-series intent).
 // Unknown/older remote timestamps cannot undo it; a strictly newer one wins.
 int contapend_estado(const char *id, const char *tipo, int t, int e, long long remotoMs, int remoto);
+// The latest gesture on the whole title: 1 = watched, 0 = not watched, -1 = none,
+// and when. Only reads: contapend_estado keeps newer remote evidence.
+int contapend_titulo_gesto(const char *id, const char *tipo, long long *ms);
 
 // ---- envio ------------------------------------------------------------------
 // SINCRONO. Manda tudo que esta pendente (todos os perfis do usuario logado).

@@ -291,4 +291,13 @@ typedef struct {
 } SimklNovas;
 void simkl_novas(const SimklNovas *f);
 
+// THE WATCHED TITLES (simkltit.h), given by main.c as above. `montar` builds the
+// list from the library and the next seasons known, off the drawing thread;
+// `publicar` takes it, NULL = the library was forgotten.
+typedef struct {
+  void *(*montar)(const char *lib, const SimklNova *prox, int nProx);
+  void (*publicar)(void *lista);
+} SimklTitulos;
+void simkl_titulos(const SimklTitulos *f);
+
 #endif
