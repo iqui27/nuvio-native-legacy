@@ -10142,7 +10142,7 @@ static unsigned long long spAssinatura(void) {
       // pausado): em lobby/fim ela nao aparece e resumir o relogio aqui
       // repintaria o painel parado 1x/s a toa. Quando aparece, a folha nao
       // serve mesmo — estaria velha em segundos, como deve ser.
-      if (jm->sala.rel.estado != JSE_LOBBY && jm->sala.rel.estado != JSE_FIM)
+      if (bannerVisto && jm->sala.rel.estado != JSE_LOBBY && jm->sala.rel.estado != JSE_FIM)
         h = spHi(h, (long long)(int)jsm_pos_alvo(jm, (double)nv_ticks64()));
     } else h = spHi(h, -1);
     h = spHi(h, (long long)socialvis_revisao()); h = spHi(h, (long long)recresp_revisao());
