@@ -16191,6 +16191,7 @@ int ajustes_teste_quadro(const char *id) {
     else if (!strcmp(id, "tri-chips")) { triIlha = TRI_CHIPS; triChip = TRI_C_DIF; }
     else if (!strcmp(id, "tri-secao")) { triEntrar(0); }
     else if (!strcmp(id, "tri-opcao")) { focarOpcao(AJ_FONTE_PRIORIDADE); }
+    else if (!strcmp(id, "tri-usb")) { focarOpcao(AJ_ARMAZENAMENTO); }
     else if (!strcmp(id, "tri-mais")) { maisAberto[0] = 1; focarOpcao(AJ_DTS_AC3); }
     else if (!strcmp(id, "tri-editor")) { focarOpcao(AJ_AUD_LINGUA); uxAbrirEditor(AJ_AUD_LINGUA); }
     else if (!strcmp(id, "tri-video-row")) { focarOpcao(AJ_TELA_ABERTURA); }
