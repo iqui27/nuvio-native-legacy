@@ -1090,6 +1090,36 @@ static void verificar_renovacao(void) {
   assert(nova.url[0] && nova.fileIdx == 7);
 }
 
+// Rede lenta com o filme andando: resolução desconhecida ou corte declarado
+// só de um lado não valem a troca. Depois do erro a fonte ainda serve.
+static void verificar_rede_lenta_incerta(void) {
+  static const struct { const char *a, *b; int alt, mantem; } casos[] = {
+    {"2160p", "Video", 0, 0},
+    {"2160p Theatrical", "2160p", 2160, 0},
+    {"2160p", "2160p Theatrical", 2160, 0},
+    {"2160p Theatrical", "2160p Theatrical", 2160, 1}
+  };
+  ling_local_audio("*");
+  FonteFalhaConfig cfg = cfgPadrao(0);
+  for (size_t k = 0; k < sizeof casos / sizeof casos[0]; k++) {
+    farolacao_fonte_encerrar();
+    Stream l[] = {
+      mkDireta(casos[k].a, "https://cdn.invalid/a.mkv", 2160, 4000, 0),
+      mkDireta(casos[k].b, "https://cdn.invalid/b.mkv", casos[k].alt, 4200, 0)
+    };
+    stream_definir_lista(l, 2);
+    stream_definir_atual(0);
+    unsigned ger = stream_lista_geracao();
+    FonteFalhaSessao *s = fontefalha_sessao_nova(&cfg, 0, -1);
+    assert(s && stream_falha_semear_manual(s, 0, ger, l[0].url));
+    assert(stream_proxima_mesma(0) == casos[k].mantem);
+    assert(stream_falha_proxima_mesma(s, ger) == casos[k].mantem);
+    assert(stream_proxima_vod(0) == 1);
+    fontefalha_sessao_liberar(s);
+  }
+  ling_local_audio("");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2);
   fontefalha_dir(argv[1]);
@@ -1111,6 +1141,7 @@ int main(int argc, char **argv) {
   verificar_teto_antes_da_faixa();
   verificar_arquivo_de_outra_obra();
   verificar_rede_lenta_depois_de_descer();
+  verificar_rede_lenta_incerta();
   verificar_renovacao();
   stream_definir_lista(NULL, 0);
   puts("farol_acao_fonte_streams: PASS (Farol, multi-debrid, Usenet, continuidade e escolha manual)");
