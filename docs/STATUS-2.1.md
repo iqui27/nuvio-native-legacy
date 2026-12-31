@@ -3,6 +3,11 @@
 
 Atualizado em **2026-12-30 13:20 UTC**. Este arquivo é o ponto público de retomada: quem continuar o trabalho, em qualquer conta Devin/Claude, começa por aqui e **atualiza este arquivo na mesma branch/PR antes de parar**.
 
+## Tradução IA #1538 — escolha de fluxo e ajuda da chave · 2026-12-31
+
+- Branch `cursor/traducao-chave-fluxo-d67b`, sobre `origin/integracao/2.1` `bbbea563e`. Fatia depois do progresso da #1649: Ajustes › Legenda automática › **Quanto traduzir** (`traducaoFluxoLocal`, padrão posição atual). Episódio inteiro traduz o que ficou para trás só depois de esgotar o trecho à frente. A linha já existente **Chave do Gemini** continua em `gemini.txt`; a ajuda passa a dizer que a tradução de legendas usa a mesma chave. Sem percentual novo.
+- Falha antes: `tests/ialegtrad_fluxo.sh` e `tests/ajustes_traducao_fluxo.sh` no head `3946502d7`. Depois: os dois PASS, mais `ialegtrad.sh` e `ajustes_padroes.sh`. Portable strict-hex: `PASS=38 WARN=0 SKIP=0 FAIL=0`. Pendentes: revisão visual da linha nova, TV física, e o restante da #1538 (escolha da faixa-base no player, persistência das falas, tradução ligada por série). Não fecha a #1538. A #1649 segue aberta e mexe em `ialegtrad.c` noutra região.
+
 ## Skip scene #342 — fatia do temporizador · 2026-12-31
 
 - Branch `cursor/skip-scene-timer-fd4d`, código `738e03381` sobre `17778e713`. Continuação da #1639: o cartão isolado some em 10 s sem foco; o OK só vale enquanto o último quadro o deixou visível. Sem fonte de horários, persistência, UI ou seek no app.
