@@ -466,7 +466,7 @@ int main(int argc, char **argv) {
   assert(rede_saude_offline());
   assert(addons_motivo_vazio_dica(titulo, sizeof titulo, &dica) == 2);
   assert(!strcmp(titulo, "A TV está sem internet."));
-  assert(dica && !strcmp(dica, "Confira a internet da TV e tente de novo, ou escolha outra fonte."));
+  assert(dica && !strcmp(dica, "Confira a internet da TV e tente de novo."));   // lista vazia
   resumo.responderam = 1; resumo.semResposta = 1;
   assert(addons_motivo_vazio_dica(titulo, sizeof titulo, &dica) == 1);
   assert(!strcmp(titulo, "1 sem este título · 1 sem resposta"));

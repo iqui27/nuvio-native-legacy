@@ -2014,12 +2014,22 @@ static int erroTemProxima(void) {
 // qualquer nao basta. E o mesmo crivo do executor.
 static int erroTemFonteDaAcao(int acao) {
   if (!erroTemProxima()) return 0;
-  if ((acao != FAROL_A_FONTE_MENOR && acao != FAROL_A_FONTE_SEM_DV && acao != FAROL_A_FONTE_SEM_DTS) ||
+  if ((acao != FAROL_A_FONTE_MENOR && acao != FAROL_A_FONTE_SEM_DV && acao != FAROL_A_FONTE_SEM_DTS &&
+       acao != FAROL_A_FONTE_OUTRO_FORMATO) ||
       !farolacao_fonte_escolher || !stream_farol_fontes) return 1;
   FarolFonteLinha l[FAROL_FONTE_MAX];
   unsigned ger = 0;
   int n = stream_farol_fontes(l, FAROL_FONTE_MAX, &ger);
-  return farolacao_fonte_escolher(acao, l, n, ger) >= 0;
+  int alvo = farolacao_fonte_escolher(acao, l, n, ger);
+  if (alvo < 0 || acao != FAROL_A_FONTE_OUTRO_FORMATO) return alvo >= 0;
+  // A escolha cai no mesmo formato quando nao ha outro: o cartao nao promete isso.
+  const FarolFonteLinha *a = NULL, *c = NULL;
+  for (int i = 0; i < n; i++) {
+    if (l[i].atual) a = &l[i];
+    if (l[i].indice == alvo) c = &l[i];
+  }
+  return !a || !c || c->dv != a->dv || c->hdr != a->hdr || c->av1 != a->av1 ||
+         c->hevc != a->hevc || c->mkv != a->mkv;
 }
 static int erroBotoesN(void) {
   return (erroTemProxima() ? 1 : 0) + (erroFarolAcao != FAROL_A_NENHUMA ? 1 : 0) + 2;
@@ -2278,6 +2288,29 @@ static int erroInternetProvada(void) {
   return rede_saude_resumo && rede_saude_resumo(&falhas, &hosts, NULL, 0, &ha) &&
          !falhas && ha <= ERRO_REDE_OK_MS;
 }
+// Correcoes de frase que o cartao e a tela do Sense (resolver.c) dividem.
+void player_farol_frases(const FarolRegra *r, const char **l1, const char **l2) {
+  if (r->codigo == FAROL_C_REDE_NAO_CHEGA) {
+    if (!erroInternetProvada()) {
+      *l1 = "Sua conexão não chegou até a fonte.";
+      *l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
+    } else if (!(stream_farol_tem_proxima ? stream_farol_tem_proxima()
+                 : stream_proxima_vod && stream_proxima_vod(stream_atual()) >= 0))
+      *l2 = "Abra Fontes para escolher outra opção ou recarregar.";
+  }
+  // Nao ha retomada sozinha quando a internet volta.
+  if (r->codigo == FAROL_C_REDE_FORA)
+    *l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
+  // uMS 100 (generico) e 202 (midia ausente) nao provam problema de formato.
+  if ((r->codigo == FAROL_C_TV_FORMATO || r->codigo == FAROL_C_TV_FORMATO_REPETE) && temUltimoFarol &&
+      (!strcmp(ultimoFarol.cod, "ums_100") || !strcmp(ultimoFarol.cod, "ums_202")))
+    *l1 = "Não foi possível abrir a fonte";
+}
+static int erroAcaoPedeFonte(int acao) {
+  return acao == FAROL_A_PROXIMA_FONTE || acao == FAROL_A_FONTE_MENOR ||
+         acao == FAROL_A_FONTE_OUTRO_FORMATO || acao == FAROL_A_FONTE_SEM_DV ||
+         acao == FAROL_A_FONTE_SEM_DTS;
+}
 static void erroCausaDoPlayer(void) {
   erroDicaGeral = 0;
   // Antes dos retornos: a maioria dos cartoes nao chegava a imprimir nada.
@@ -2322,25 +2355,17 @@ static void erroCausaDoPlayer(void) {
                               : "Abra Fontes para escolher outra opção ou recarregar.";
       }
       // Sem a fonte que a acao pede, o cartao nao a promete nem oferece.
-      if ((acao == FAROL_A_PROXIMA_FONTE || acao == FAROL_A_FONTE_MENOR ||
-           acao == FAROL_A_FONTE_OUTRO_FORMATO || acao == FAROL_A_FONTE_SEM_DV ||
-           acao == FAROL_A_FONTE_SEM_DTS) && !erroTemFonteDaAcao(acao)) {
-        acao = FAROL_A_NENHUMA;
-        l2 = erroTemProxima() ? "Tente a próxima fonte ou abra Fontes para escolher outro formato."
+      if (erroAcaoPedeFonte(acao) && !erroTemFonteDaAcao(acao)) {
+        // Antes de ficar sem botao, a alternativa da regra.
+        int alt = v->regra->acaoAlt;
+        const char *rot = erroAcaoExecutavel(alt) && farolregra_acao_texto ? farolregra_acao_texto(alt) : NULL;
+        acao = alt != acao && rot && rot[0] && (!erroAcaoPedeFonte(alt) || erroTemFonteDaAcao(alt))
+                 ? alt : FAROL_A_NENHUMA;
+        l2 = acao == FAROL_A_PLAYER_EXTERNO ? FT_L2_PLAYER_EXTERNO
+           : erroTemProxima() ? "Tente a próxima fonte ou abra Fontes para escolher outro formato."
                               : "Abra Fontes para escolher outra opção ou recarregar.";
       }
-      if (v->regra->codigo == FAROL_C_REDE_NAO_CHEGA && !erroInternetProvada()) {
-        l1 = "Sua conexão não chegou até a fonte.";
-        l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
-      }
-      // Nao ha retomada sozinha quando a internet volta.
-      if (v->regra->codigo == FAROL_C_REDE_FORA)
-        l2 = "Confira a internet da TV e tente de novo, ou escolha outra fonte.";
-      // uMS 100 (generico) e 202 (midia ausente) nao provam problema de formato.
-      if ((v->regra->codigo == FAROL_C_TV_FORMATO ||
-           v->regra->codigo == FAROL_C_TV_FORMATO_REPETE) && temUltimoFarol &&
-          (!strcmp(ultimoFarol.cod, "ums_100") || !strcmp(ultimoFarol.cod, "ums_202")))
-        l1 = "Não foi possível abrir a fonte";
+      player_farol_frases(v->regra, &l1, &l2);
       snprintf(erroTitulo, sizeof erroTitulo, "%s", i18n(l1));
       snprintf(erroDica, sizeof erroDica, "%s", i18n(l2));
 #ifndef RESOLVER_TESTE
@@ -2772,6 +2797,13 @@ void player_erro_fonte_motivo(const char *titulo, const char *dica) {
   else if (!erroDica[0] && baseDica[0]) snprintf(erroDica, sizeof erroDica, "%s", baseDica);
   // Guarda o ultimo erro para o "Resolver um problema" (resolverregra.h): so
   // memoria, nada vai a lugar nenhum sem a pessoa pedir.
+  resolverregra_falha_registrar(RES_T_FONTE, erroTitulo, erroDica, linhaEp, (long)time(NULL));
+}
+// So troca a causa de um cartao ja na tela: foco, entrada e contagem de erros ficam.
+void player_erro_fonte_corrigir(const char *titulo, const char *dica) {
+  if (!erroFonte) return;
+  snprintf(erroTitulo, sizeof erroTitulo, "%s", titulo);
+  snprintf(erroDica, sizeof erroDica, "%s", dica); erroDicaGeral = 0;
   resolverregra_falha_registrar(RES_T_FONTE, erroTitulo, erroDica, linhaEp, (long)time(NULL));
 }
 // O VIDEO NAO ABRIU. Quase sempre e a fonte; mas quando o hub LS2 negou o
@@ -4931,6 +4963,13 @@ void player_definir_retomada_fonte(double segundos) {
     if (duracaoReal) { durTrocaSeg = duracaoSeg; durTrocaNova = 0; durTrocaFonte = stream_atual(); }
   }
 }
+// Reabertura pelo Sense: a guarda da fonte curta atravessa o player_abrir.
+double player_ponto_recusado(void) { return pontoRecusado ? pontoRecusadoSeg : 0.0; }
+void player_repor_ponto_recusado(double seg) {
+  if (!(seg > 0.0)) return;
+  pontoRecusadoSeg = seg; pontoRecusado = 1;
+  recomecoArmar();
+}
 double player_retomada_fonte_pendente(void) {
   return (aberto || mini) && !ehCanal() && !retomadaAplicada ? retomarFonteSeg : -1.0;
 }
@@ -5592,6 +5631,8 @@ static void lembrarFonte(void) {
     lembrarProximoDoConcluido();
     return;
   }
+  // A fonte curta que recusou o ponto nao vira a do Retomar; a anterior fica.
+  if (pontoRecusado) return;
   // O link do aviso nao e o do filme: guardado, o Continuar reabriria o aviso.
   if (!partesAtiva() && duracaoNaoEDoTitulo()) {
     printf("[voltafonte] nao guardada: a duracao nao e a do titulo\n");

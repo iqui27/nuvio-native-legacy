@@ -366,6 +366,12 @@ enum { CORTE_AJUSTE, CORTE_SOLTO, CORTE_MESMO };
 static int corteBarrado(int origem, int destino, int corte);
 static int qualidadeDaRecuperacao(int i);
 static int mantemAtual(int destino);
+// Sob verTrava. A perda e contra a original; na rede lenta vale a que toca.
+static int perdaRedeLenta(int perda, int i) {
+  if (perda < 0) return perda;
+  if (mantemAtual(i)) return FONTEFALHA_SEM_PERDA;
+  return perda == FONTEFALHA_SEM_PERDA ? FONTEFALHA_MENOR : perda;
+}
 static int trocaCurtaCompativel(int origem, int destino);
 // Não classificar listas grandes nem cortar a fila da política na UI.
 #define PREVIA_CURTA_MAX 64
@@ -3167,6 +3173,8 @@ static int falhaCandidatasPedido(unsigned geracao, int escolhida, int primeira, 
         // Após erro real a qualidade menor continua na fila, depois das
         // que não perdem nada. Só outro episódio ou outro arquivo sai.
         int perda = perdaNaRecuperacao(atual, i);
+        // -2 = rede lenta: quem nao mantem a que toca vai depois das que mantem.
+        if (origemCurta == -2) perda = perdaRedeLenta(perda, i);
         if (perda < 0 || corteBarrado(atual, i, corte)) excl[q] = 1; else nivel[q] = (signed char)perda;
       }
     }
@@ -3262,7 +3270,7 @@ static int previaDaFalha(const FonteFalhaSessao *sessao, unsigned geracao, int m
   // Um filme que ainda toca nao da lugar a um arquivo que parece outra obra.
   if (modo != PREVIA_SAIDA && modo != PREVIA_MESMO_CORTE) fontefalha_sem_ultimo_recurso(copia, 1);
   int corte = modo == PREVIA_SAIDA ? CORTE_SOLTO : modo == PREVIA_MESMO_CORTE ? CORTE_MESMO : CORTE_AJUSTE;
-  if (falhaCandidatasPedido(geracao, -1, 0, origem, corte, &c, NULL, &nc, NULL)) {
+  if (falhaCandidatasPedido(geracao, -1, 0, modo == PREVIA_MESMA ? -2 : origem, corte, &c, NULL, &nc, NULL)) {
     // addons_estado() pode publicar uma lista. Na UI, só observar a coleta.
     int completa = !prazoCurto || !addons_busca_parcial || !addons_busca_parcial();
     tem = fontefalha_proxima(copia, c, nc, completa, &rota) == FONTEFALHA_PROXIMA;
@@ -3311,7 +3319,7 @@ int stream_falha_verificar_pedido(FonteFalhaSessao *sessao, unsigned geracao, in
   if (servico) *servico = FONTEFALHA_DIRETA;
   if (url && tam) url[0] = 0;
   int nfFontes = 0;
-  if (!sessao || !url || !tam || origemCurta < -1 || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
+  if (!sessao || !url || !tam || origemCurta < -2 || falhaCancelada(geracao, cancelado, ctx)) return FONTEFALHA_FIM;
   if (fontefalha_lista_parcial(sessao) && fontefalha_tentativas(sessao)) return FONTEFALHA_ESPERAR;
   sessaoFiltroTemporario(sessao);
   if (!falhaCandidatasPedido(geracao, escolhida, fontefalha_tentativas(sessao) == 0,
@@ -5395,7 +5403,7 @@ static int recuperaMelhor(int i, int j) {
   return a != b ? a < b : qualidadeDaRecuperacao(i) > qualidadeDaRecuperacao(j);
 }
 static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, int curta, int corte) {
-  if (curta && (atualIdx < 0 || atualIdx >= n || atualIdx != atual)) return -1;
+  if (curta == 1 && (atualIdx < 0 || atualIdx >= n || atualIdx != atual)) return -1;
   // A vencedora inicial pode estar no fim: percorrer TODAS as nao tentadas,
   // na ordem do addon. Falhas anteriores ja estao excluidas nesta lista.
   // Depois de um erro real, a que mantém a qualidade vem primeiro. Sem ela
@@ -5404,12 +5412,14 @@ static int proximaVODComFiltro(int atualIdx, const FonteFiltroConfig *filtro, in
   for (int k = 0; k < n; k++) {
     int i = ORD(k);
     if (i == atualIdx || foraDoAutoComFiltro(i, filtro) || grupoDe(i) < 0) continue;
-    if (curta) {
+    if (curta == 1) {
       if (trocaCurtaCompativel(atualIdx, i)) return i;
       continue;
     }
     if (atualIdx == atual && corteBarrado(atual, i, corte)) continue;
     int perda = atualIdx == atual ? perdaNaRecuperacao(atualIdx, i) : FONTEFALHA_SEM_PERDA;
+    // curta 2 = rede lenta: a que mantem a que toca vem antes das outras.
+    if (curta == 2) perda = perdaRedeLenta(perda, i);
     if (perda == FONTEFALHA_SEM_PERDA) return i;
     if (perda < 0 || perda > menorPerda) continue;
     if (perda < menorPerda || recuperaMelhor(i, melhor)) { melhor = i; menorPerda = perda; }
@@ -5431,7 +5441,7 @@ int stream_proxima_mesma(int origem) {
   pthread_mutex_lock(&verTrava);
   unsigned geracao = listaGeracao;
   if (mesmaNegadaAgora(origem, geracao)) { pthread_mutex_unlock(&verTrava); return 0; }
-  int i = origem == atual ? proximaVODComFiltro(origem, NULL, 0, CORTE_AJUSTE) : -1;
+  int i = origem == atual ? proximaVODComFiltro(origem, NULL, 2, CORTE_AJUSTE) : -1;
   int ok = i >= 0 && mantemAtual(i);
   pthread_mutex_unlock(&verTrava);
   return mesmaResposta(ok, origem, geracao);
@@ -5552,7 +5562,7 @@ int stream_verificar_proxima_vod_pedido(int atualIdx, int tentativas, int *confe
     if (i < 0 || pedidoVODCancelado(&c)) break;
     if (conferidas) (*conferidas)++;
     if (verificarOuParar(i, &c)) {
-      if (c.abortou || (curta && !stream_troca_sem_perda(geracao, atualIdx, i)) ||
+      if (c.abortou || (curta == 1 && !stream_troca_sem_perda(geracao, atualIdx, i)) ||
           pedidoVODCancelado(&c)) return -1;
       return i;
     }

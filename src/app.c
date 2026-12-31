@@ -1256,7 +1256,8 @@ static void *escolherProximaVOD(void *u) {
   job->resultado = !fonteJobCancelado(job)
       ? stream_verificar_proxima_vod_pedido(job->depoisDe, job->tentativas, &job->conferidas,
                                            job->sessaoPerfil, job->listaGeracao,
-                                           job->origemCurta >= 0, fonteJobCancelado, job) : -1;
+                                           job->origemCurta >= 0 ? 1 : job->origemCurta == -2 ? 2 : 0,
+                                           fonteJobCancelado, job) : -1;
   debrid_contexto_sair();
   atomic_store_explicit(&job->estado, FJOB_DONE, memory_order_release);
   return NULL;
@@ -1430,7 +1431,8 @@ static int iniciarFonteJob(int tipo, unsigned geracao, const char *id, int renov
   job->listaGeracao = origem.lista;
   job->sessaoPerfil = origem.perfil;
   // Um pedido que aguardou o slot continua pertencendo a lista de origem.
-  job->origemCurta = jobDeTrocaVOD(tipo) && trocaCurtaPendente() ? fonteCurtaOrigem : -1;
+  job->origemCurta = jobDeTrocaVOD(tipo) && trocaCurtaPendente() ? fonteCurtaOrigem
+                     : jobDeTrocaVOD(tipo) && fonteFalhaAutoHealMotivo == 4 ? -2 : -1;   // -2: rede lenta
   if (job->origemCurta >= 0 && (job->listaGeracao != fonteCurtaLista ||
       !nv_perfil_fonte_mesma(job->sessaoPerfil, fonteCurtaPerfil) || stream_atual() != job->origemCurta ||
       (tipo == FJOB_PROXIMA_VOD && job->depoisDe != job->origemCurta))) return -1;
@@ -3548,6 +3550,7 @@ static int motivoDebridExpiracao(char *motivo, size_t n) {
 // (addons_motivo_vazio); aqui ela vira o titulo do cartao. Sem causa
 // conhecida (lista do cache, ou houve fonte e nenhuma serviu) o canal ainda
 // ganha uma frase de canal, e o filme fica com a generica.
+static Uint32 cartaoSemResposta;   // saiu antes de o detector decidir
 static const char *erroSemFonte(void) {
   char motivo[160];
   const char *dica = NULL;
@@ -3597,6 +3600,7 @@ static const char *erroSemFonte(void) {
     } else player_erro_fonte();
   } else if ((vazio = addons_motivo_vazio_dica(motivo, sizeof motivo, &dica)) != 0) {
     etapa = vazio == 2 ? PE_OFFLINE : addons_etapa_vazio();
+    if (etapa == PE_SEM_RESPOSTA) { cartaoSemResposta = SDL_GetTicks(); if (!cartaoSemResposta) cartaoSemResposta = 1; }
     player_erro_fonte_motivo(motivo, dica ? dica : canal
         ? i18n("Escolha outro canal no guia ou tente de novo mais tarde.")
         : i18n("Abra Fontes para escolher outra opção ou recarregar."));
@@ -3608,6 +3612,24 @@ static const char *erroSemFonte(void) {
   else player_erro_fonte();
   playetapa_log(etapa, stream_n(), 0);
   return dica;
+}
+
+// Falha imediata: a busca acaba antes dos 5 s de sondarEsperaFonte. Pergunta se
+// ha internet com o cartao ja na tela, sem segurar nada, e corrige a causa.
+static void perguntarInternet(Uint32 agora);
+static void vigiarCartaoSemResposta(void) {
+  Uint32 agora = SDL_GetTicks();
+  if (!cartaoSemResposta) return;
+  if (aguardandoFonte || !player_fonte_falhou() || agora - cartaoSemResposta >= 2 * REDESONDA_ESPERA_MS) {
+    cartaoSemResposta = 0; return;
+  }
+  perguntarInternet(agora);
+  char motivo[160];
+  const char *dica = NULL;
+  if (rede_saude_offline() && addons_motivo_vazio_dica(motivo, sizeof motivo, &dica) == 2) {
+    player_erro_fonte_corrigir(motivo, dica);
+    cartaoSemResposta = 0;
+  }
 }
 
 // TORRENT SEM URL ESCOLHIDO A DEDO — o "P2P" do TorBox.
@@ -6170,7 +6192,8 @@ static void perguntarInternet(Uint32 agora) {
     trocou = agora ? agora : 1;
     if (redesonda_extra_falhou()) vez++;
     for (int i = 0; i < n; i++, vez++)
-      if (redesonda_origem(addons_base((int)(vez % (unsigned)n)), origem, sizeof origem)) break;
+      if (addons_ativo((int)(vez % (unsigned)n)) &&
+          redesonda_origem(addons_base((int)(vez % (unsigned)n)), origem, sizeof origem)) break;
     redesonda_extra(origem);
   }
   redesonda_passo(agora);
@@ -9829,6 +9852,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
       int retomarSala = juntos_no_player(); // Explicit in-session source switch/retry.
       // START OVER: so a sessao VIVA leva a intencao adiante (inicioAntesDaTroca).
       inicioAntesDaTroca();
+      double recusado = farolReabrir ? player_ponto_recusado() : 0.0;   // antes do player_abrir zerar
       if (player_aberto()) {
         if (manual || farolReabrir) player_encerrar_fonte();
         else {
@@ -9878,6 +9902,7 @@ static void tocarFonteInterno(int fonte, int manual, int farolReabrir, double fa
         inicioSessaoSoltar("[outra identidade na troca de fonte]");
       }
       player_definir_episodio(t,e);
+      if (recusado > 0.0) player_repor_ponto_recusado(recusado);
       // Enquanto a busca da fala ainda esta ativa, o salto para a cena ainda
       // nao aconteceu: enfileirar o ponto antigo desfaria esse salto.
       if (inicioRetomar > 0.0 && !buscaFala.texto[0]) player_definir_retomada_fonte(inicioRetomar);
@@ -10073,7 +10098,9 @@ static void senseEscalarErroVOD(int motivo) {
   else if (motivo == 2 || motivo == 3)
     player_erro_fonte_motivo(i18n(motivo == 2 ? "A fonte não respondeu a tempo."
                                               : "A fonte respondeu, mas não entregou dados suficientes."),
-        i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
+        // A causa fica no titulo; o torrent fora do cache toma o lugar do conselho.
+        debrid_fora_de_cache() > 0 ? i18n("As fontes torrent desta lista não estão no cache do debrid")
+        : i18n("Confira Ajustes > Esta TV > Teste de velocidade e veja se o arquivo é menor que o tamanho recomendado antes de relatar um problema de travamento."));
   else
     player_erro_fonte();
   folhaParaTocar = 1;
@@ -13957,6 +13984,7 @@ void app_atualizar(float dt, Uint32 agora) {
     if (addons_estado() != ADD_BUSCANDO) guiaTorrentRepetir = 0;
   }
   sondarEsperaFonte();
+  vigiarCartaoSemResposta();
   FonteFalhaSessao *previaFonte = NULL;
   if (aguardandoFonte == 1 && !guiaTorrentRepetir && fonteParcialValida() &&
       (addons_estado() != ADD_BUSCANDO || decisaoParcialPronta(&previaFonte))) {

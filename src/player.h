@@ -238,6 +238,7 @@ void player_desistir_fonte(void);
 // `titulo` substitui "Nao foi possivel abrir a fonte" e `dica` a linha de
 // baixo. Os dois ja traduzidos; "" ou NULL mantem a frase generica.
 void player_erro_fonte_motivo(const char *titulo, const char *dica);
+void player_erro_fonte_corrigir(const char *titulo, const char *dica);
 // Aviso curto no alto da tela do player (a mesma pilula do modo de aspecto),
 // por `ms`. Some sozinho; a sessao nova do player apaga o que estiver de pe.
 void player_toast(const char *texto, unsigned ms);
@@ -341,6 +342,9 @@ void player_definir_fonte(const char *url);
 // quando a sessao foi iniciada com "Assistir do comeco". Chamar antes de parar.
 // Zero e um ponto valido (a pessoa voltou ao inicio), nao retomada ausente.
 void player_definir_retomada_fonte(double segundos);
+// Guarda da fonte curta (0 = nenhuma): ler antes de reabrir, repor no mesmo titulo.
+double player_ponto_recusado(void);
+void player_repor_ponto_recusado(double seg);
 // Alvo da troca antes de o player aplicar a retomada. -1 se nao ha alvo pendente.
 double player_retomada_fonte_pendente(void);
 // Antes de uma recuperacao automatica. Se o VOD da TV ja tocou, a espera
