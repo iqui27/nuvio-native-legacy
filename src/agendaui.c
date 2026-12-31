@@ -775,6 +775,12 @@ static void remontar(void) {
   char idF[24] = "", idC[24] = "";
   const AgItem *f = agenda_lista(foco), *c = ctxAberto ? agenda_lista(ctxItem) : NULL;
   int i, achou = 0;
+  // A versao e lida ANTES do montar: se o fio de rede subir a versao no meio,
+  // a lista montada ainda nao tem o dado e o vigia do quadro seguinte volta a
+  // cair aqui — lendo depois, a versao ficaria "vista" sem o dado e a tela so
+  // redesenhava na mudanca seguinte. A edicao local ja bumpou antes de chamar,
+  // entao o toggle continua sem remontar em dobro.
+  const int v0 = agenda_versao();
   if (f) snprintf(idF, sizeof idF, "%s", f->imdb);
   if (c) snprintf(idC, sizeof idC, "%s", c->imdb);
   agenda_montar();
@@ -784,10 +790,7 @@ static void remontar(void) {
     if (idC[0] && !achou && !strcmp(id, idC)) { ctxItem = i; achou = 1; }
   }
   if (ctxAberto && !achou) ctxAberto = 0;
-  // A edicao local agora sobe agenda_versao() (o lembrete alternado aqui e o
-  // caso principal). Sem atualizar versaoVista na mesma remontagem, o quadro
-  // seguinte caia no vigia de agendaui_atualizar e montava TUDO de novo.
-  versaoVista = agenda_versao();
+  versaoVista = v0;
 }
 
 static void alternarLembrete(void) {
