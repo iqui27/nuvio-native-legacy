@@ -38,8 +38,8 @@ char *rede_baixar_st(const char *url, int s, const char *const *cab, int *status
   assert(!strncmp(url, "https://", 8) && !strchr(url, '?') && s > 0 && !cab);
   pedidos++; *status = internet ? 404 : 0;
   // Com a libcurl fora de uso so ela falha; o HTTP do sistema responde.
-  if (!soSistema) rede_saude_nota(internet ? 0 : demora ? 28 : 6, url);
-  else if (soSistema == 1) rede_saude_nota(7, url);
+  int codigo = !soSistema ? internet ? 0 : demora ? 28 : 6 : 7;
+  if (soSistema != 2) { rede_saude_nota(codigo, url); rede_hosts_nota(url, codigo, codigo ? 0 : 404, 0); }
   return internet ? strdup("x") : NULL;
 }
 
@@ -54,7 +54,7 @@ static int pausado;
 #define player_pausa_pessoa() pausado
 #define fonteFalha 1
 #define fonteFalhaLista 0u
-#define stream_falha_tem_proxima(...) 1
+#define stream_falha_tem_saida(...) 1
 #include "travada.inc"
 
 static void zerar(void) {
@@ -88,6 +88,16 @@ int main(void) {
     unsigned antes = bufferMs; t = travar(90000);
     assert(!rede_saude_offline() && t > antes + 30000 && t < antes + 30000 + 11000);
   }
+  // Uma volta so, com cada endereco falhando uma vez, ainda nao diz nada.
+  for (soSistema = 0; soSistema <= 2; soSistema++) {
+    zerar(); internet = 0; demora = REDESONDA_PRAZO_S * 1000;
+    assert(!travar(REDESONDA_ESPERA_MS + REDESONDA_PRAZO_S * 1000 + 500));
+#ifndef NV_IOS
+    if (soSistema == 2) break;   // sem a libcurl nao ha quem conte aqui
+#endif
+    assert(global.falhas == 2 && global.nHosts == 2 && !rede_saude_offline());
+  }
+  soSistema = 0;
   // Conexao morta reaproveitada: a primeira volta gasta o dobro do prazo.
   zerar(); internet = 0; demora = REDESONDA_PRAZO_S * 2000;
   assert(!travar(120000) && rede_saude_offline());

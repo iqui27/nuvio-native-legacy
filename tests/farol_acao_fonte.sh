@@ -52,7 +52,9 @@ case "${SANITIZE:-0}" in
   thread) flags_int+=(-fsanitize=thread) ;;
 esac
 
-"$ccbin" "${flags_int[@]}" tests/farol_acao_fonte_streams.c src/streams.c \
+sed -n '/^static int travadaTemProxima(void) {/,/^}/p' src/app.c > "$work/travada.inc"
+test -s "$work/travada.inc"
+"$ccbin" "${flags_int[@]}" -I"$work" tests/farol_acao_fonte_streams.c src/streams.c \
   src/farolacao_fonte.c src/fontefalha.c src/fonteauto.c src/fonteantecipa.c src/limpa.c \
   src/dobra.c src/fontenota.c src/linguas.c src/fontefiltro.c \
   "$linker" -lm -o "$work/teste_streams"

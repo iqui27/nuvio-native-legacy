@@ -60,6 +60,10 @@ int perfis_sessao_atual(uint64_t g) { return g == 1; }
 int perfis_sessao_travar(uint64_t g) { return g == 1; }
 void perfis_sessao_destravar(void) {}
 Uint32 SDL_GetTicks(void) { return simTicks; }
+// A pergunta real da travada longa, tirada de app.c pelo .sh.
+static FonteFalhaSessao *fonteFalha;
+static unsigned fonteFalhaLista;
+#include "travada.inc"
 
 void farol_ev(FarolMod mod, int ev, int sev, int32_t a, int32_t b, const char *tok) {
   (void)mod; (void)ev; (void)sev; (void)a; (void)b; (void)tok;
@@ -469,9 +473,14 @@ static void verificar_arquivo_de_outra_obra(void) {
   assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
   assert(idx == 2 && serv == 0);
   assert(!stream_falha_tem_proxima(s, ger) && stream_falha_tem_saida(s, ger));
+  // A travada longa e falha real: a pergunta de app.c tambem ve o adiado.
+  fonteFalha = s; fonteFalhaLista = ger;
+  assert(travadaTemProxima());
   assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_PROXIMA);
   assert((idx == 0 || idx == 1) && serv == 0);
   assert(stream_falha_verificar(s, ger, -1, NULL, NULL, &idx, &serv, url, sizeof url) == FONTEFALHA_FIM);
+  assert(!travadaTemProxima());   // nada resta: o filme fica como esta
+  fonteFalha = NULL;
   fontefalha_sessao_liberar(s);
   // Troca antecipada com a origem ainda abrindo: o adiado nao toma o lugar
   // dela, e continua disponivel quando ela falhar de vez.

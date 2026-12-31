@@ -6015,15 +6015,15 @@ static void validarEntregaVOD(void) {
 }
 
 // Travada por muito tempo é falha real e desce de qualidade como as outras.
-// Sem nenhuma rota restante o filme fica como está, sem cartão de erro. A
-// negativa vale por um segundo: a tela pergunta a cada quadro.
+// O arquivo adiado também é saída: o filme já não anda. Sem nenhuma rota
+// restante o filme fica como está, sem cartão de erro. A negativa vale por um segundo: a tela pergunta a cada quadro.
 static int travadaTemProxima(void) {
   static Uint32 negou;
   static unsigned negouLista;
   Uint32 agora = SDL_GetTicks();
   if (!fonteFalha) return 1;
   if (negou && negouLista == fonteFalhaLista && agora - negou < 1000u) return 0;
-  int tem = stream_falha_tem_proxima(fonteFalha, fonteFalhaLista);
+  int tem = stream_falha_tem_saida(fonteFalha, fonteFalhaLista);
   negou = tem ? 0 : agora ? agora : 1;
   negouLista = fonteFalhaLista;
   return tem;
