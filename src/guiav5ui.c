@@ -361,16 +361,34 @@ static void context(void){
   if(!atomic_load(&busy))use_saved=xtream_configurado();
   if(committed&&draft.type!=0)catalog_fetch_pending=1;
 }
-static int adult_group(const char *group){
+static int adult_group_dobrado(const char *group){
   char n[128];busca_normalizar(group,n,sizeof n);
   return strstr(n,"adult")||strstr(n,"xxx")||strstr(n,"18+")||strstr(n,"porn");
+}
+/* O bloqueio de adultos vem ligado, e a lista confere nome e grupo de cada canal. Em
+ * ASCII a normalizacao so troca a caixa: procura direto, com o mesmo corte em 127
+ * letras. Qualquer outro caractere volta para a normalizacao inteira. */
+static int adult_group(const char *group){
+  static const struct{const char *t;int n;} alvo[]={{"adult",5},{"xxx",3},{"18+",3},{"porn",4}};
+  if(!group)return 0;
+  for(int i=0;group[i];i++){
+    unsigned char c=(unsigned char)group[i];
+    if(c>=0x80)return adult_group_dobrado(group);
+    int a=(c|32)=='a'?0:(c|32)=='x'?1:c=='1'?2:(c|32)=='p'?3:-1;
+    if(a<0||i+alvo[a].n>127)continue;
+    int k=1;while(k<alvo[a].n){unsigned char d=(unsigned char)group[i+k];if(d>='A'&&d<='Z')d|=32;if(d!=(unsigned char)alvo[a].t[k])break;k++;}
+    if(k==alvo[a].n)return 1;
+  }
+  return 0;
 }
 static int restricted(const G5Item *it){
   if(rules.kids&&it->kind==G5_LIVE){char n[128];busca_normalizar(it->group,n,sizeof n);if(!strstr(n,"infantil")&&!strstr(n,"kids")&&!strstr(n,"family")&&!strstr(n,"familia"))return 1;}
   return g5_restricted(&rules,&lease,it,profile,time(NULL));
 }
 static int group_allowed(const char *group){
-  for(int i=0;i<group_count;i++)if(!strcmp(groups[i],group))return group_on[i];
+  static int ult;int u=ult;   /* a lista vem agrupada: o grupo costuma ser o do canal anterior */
+  if(u<group_count&&!strcmp(groups[u],group))return group_on[u];
+  for(int i=0;i<group_count;i++)if(!strcmp(groups[i],group)){ult=i;return group_on[i];}
   return 1;
 }
 static const char *group_label(const char *g){return (!g||!g[0]||!strcmp(g,"Uncategorized"))?i18n("Outros"):g;}
@@ -2425,7 +2443,12 @@ int g5ui_channel_allowed(const char *id,const char *name,const char *group,const
   const char *origem=origemPin(source,chave);
   if(*origem&&!ltv_fonte_ligada(origem))return 0;
   if(committed&&!strncmp(id?id:"","xtream:",7)&&(!draft.live||!group_allowed(group?group:"")))return 0;
-  G5Item it={.kind=G5_LIVE,.age=-1};snprintf(it.id,sizeof it.id,"%s",id?id:"");snprintf(it.name,sizeof it.name,"%s",name?name:"");snprintf(it.group,sizeof it.group,"%s",group?group:"");snprintf(it.source,sizeof it.source,"%s",origem);it.adult=adult_group(it.group)||adult_group(it.name);return !restricted(&it);
+  /* Sem bloqueio que o alcance, o canal passa. Roda uma vez por canal da lista: montar o
+   * registro de 4 KB aqui era parte dos 360 ms por passada (31/12/2026). */
+  if(!rules.kids&&!rules.blocked_group[0]&&!rules.blocked_channel[0]&&rules.group_count<=0&&rules.channel_count<=0
+     &&(!rules.hide_adult||(!adult_group(group)&&!adult_group(name))))return 1;
+  G5Item it;it.kind=G5_LIVE;it.age=-1;   /* restricted so le os campos preenchidos aqui */
+  snprintf(it.id,sizeof it.id,"%s",id?id:"");snprintf(it.name,sizeof it.name,"%s",name?name:"");snprintf(it.group,sizeof it.group,"%s",group?group:"");snprintf(it.source,sizeof it.source,"%s",origem);it.adult=adult_group(it.group)||adult_group(it.name);return !restricted(&it);
 }
 int g5ui_channel_hidden(const char *id,const char *name,const char *group,const char *source){
   if(committed&&!strncmp(id?id:"","xtream:",7)&&(!draft.live||!group_allowed(group?group:"")))return 1;
@@ -2680,19 +2703,179 @@ static void gv_fonte_validar(void){
   gv_fonte[0]=0;gv_off=gv_lin=gv_top=gd_cart_lin=0;gv_snap_force=1;
 }
 
+/* A ordem da ultima passada completa: gv_idx[k] e o canal cru da linha k do
+ * filtro. Com ela, rolar, andar no horario e receber programacao copiam so as
+ * GV_WIN linhas da janela. Numa lista de 25.558 canais a passada completa
+ * parava o desenho por 360 ms na C9 a cada passo da Grade (31/12/2026). */
+static int *gv_idx,gv_idx_cap,gv_idx_ok;
+static unsigned gv_idx_lista;
+static char gv_idx_grupo[sizeof gv_grupo],gv_idx_fonte[sizeof gv_fonte];
+static int gv_snap_janela;   /* so a janela mudou: refaz as linhas, nao a lista */
+static void gv_idx_por(int k,int raw){
+  if(k>=gv_idx_cap){
+    int novo=gv_idx_cap?gv_idx_cap*2:512;while(novo<=k)novo*=2;
+    int *a=realloc(gv_idx,(size_t)novo*sizeof *a);
+    if(!a){gv_idx_ok=0;return;}
+    gv_idx=a;gv_idx_cap=novo;
+  }
+  gv_idx[k]=raw;
+}
+/* Bloqueios, liberacao por PIN e favoritos que valiam na ultima passada: mudou um, a lista
+ * inteira tem de ser refeita ja, senao um nome bloqueado segue nos fixados. */
+static G5Rules gv_idx_regras;
+static G5Lease gv_idx_lib;
+static unsigned gv_idx_favs;
+static int gv_bloqueio_mudou(void){
+  return gv_idx_favs!=guia_favoritos_revisao()||memcmp(&gv_idx_lib,&lease,sizeof lease)||memcmp(&gv_idx_regras,&rules,sizeof rules);
+}
+static int gv_idx_vale(void){
+  return gv_idx_ok&&!gv_bloqueio_mudou()&&gv_idx_lista==guia_busca_revisao()&&!strcmp(gv_idx_grupo,gv_grupo)&&!strcmp(gv_idx_fonte,gv_fonte);
+}
+/* Refaz so as linhas da janela. 0 = a ordem guardada nao serve, e quem chamou
+ * faz a passada completa. */
+static int gv_copiar_janela(void){
+  if(gv_snap_force||gv_foco_manter[0]||!gv_idx_vale()||gv_off<0||(gv_match>0&&gv_off>=gv_match))return 0;
+  int n=gv_match-gv_off;if(n>GV_WIN)n=GV_WIN;if(n<0)n=0;
+  EdremotoCanalEdicao ed;const char *id,*nome,*logo,*cat,*base;
+  for(int k=0;k<n;k++)
+    if(!guia_canal_campos(gv_idx[gv_off+k],&id,NULL,NULL,NULL,NULL)||(edremoto_obter_edicao(id,&ed)&&ed.oculto))return 0;
+  for(int k=0;k<n;k++){
+    int i=gv_idx[gv_off+k];
+    guia_canal_campos(i,&id,&nome,&logo,&cat,&base);
+    gv_copia(&gv_ch[k],i,id,nome,logo,cat,base,1);
+  }
+  /* O logotipo do fixado chega com a programacao, depois da lista. */
+  for(int k=0;k<gv_npins;k++){
+    int i=gv_pins[k].raw_idx;
+    if(!guia_canal_campos(i,&id,&nome,&logo,&cat,&base)||strcmp(id,gv_pins[k].id)||(edremoto_obter_edicao(id,&ed)&&ed.oculto))return 0;
+    gv_copia(&gv_pins[k],i,id,nome,logo,cat,base,0);
+  }
+  gv_n=n;gv_snap_janela=0;
+  if(gv_lin>=gv_match)gv_lin=gv_match>0?gv_match-1:0;
+  return 1;
+}
+/* Linha do filtro com este canal, -1 se nao ha. raw<0 aceita qualquer publicador de `base`. */
+static int gv_idx_achar(const char *id,const char *base,int raw){
+  const char *cid,*cbase;
+  for(int k=0;k<gv_match;k++){
+    if(raw>=0&&gv_idx[k]!=raw)continue;
+    if(guia_canal_campos(gv_idx[k],&cid,NULL,NULL,NULL,&cbase)&&gv_mesma_linha(cid,cbase,id,base))return k;
+  }
+  return -1;
+}
+/* Categoria da passada em curso pelo ponteiro do nome: os canais da mesma
+ * categoria apontam para o mesmo texto, e a busca linear fica para o primeiro. */
+#define GV_CAT_MEMO 1024
+static struct{const char *nome;int g;} gv_cat_memo[GV_CAT_MEMO];
+static int gv_cat_de(const char *nome){
+  unsigned m=((unsigned)((uintptr_t)nome>>3)*2654435761u)>>22;
+  if(gv_cat_memo[m].nome==nome)return gv_cat_memo[m].g;
+  int g;for(g=0;g<gv_cats;g++)if(!strcmp(gv_cat[g],nome))break;
+  if(g==gv_cats){
+    if(!gv_cat_cabe(g+1))return g;
+    snprintf(gv_cat[g],sizeof gv_cat[g],"%s",nome);gv_cat_n[g]=0;gv_cats=g+1;
+  }
+  gv_cat_memo[m].nome=nome;gv_cat_memo[m].g=g;
+  return g;
+}
+
+/* Os canais visiveis da ultima passada completa, com a categoria e as marcas de
+ * cada um: trocar de categoria na faixa filtra daqui, sem reler a lista. */
+typedef struct{int i;uint16_t g;uint8_t fav,oculto;}GVVis;
+static GVVis *gv_vis;
+static int gv_vis_n,gv_vis_cap,gv_vis_ok;
+static void gv_vis_por(int i,int g,int fav,int oculto){
+  if(gv_vis_n>=gv_vis_cap){
+    int novo=gv_vis_cap?gv_vis_cap*2:512;
+    GVVis *a=realloc(gv_vis,(size_t)novo*sizeof *a);
+    if(!a){gv_vis_ok=0;return;}
+    gv_vis=a;gv_vis_cap=novo;
+  }
+  if(g>UINT16_MAX){gv_vis_ok=0;return;}
+  gv_vis[gv_vis_n++]=(GVVis){i,(uint16_t)g,(uint8_t)(fav!=0),(uint8_t)(oculto!=0)};
+}
+/* gv_grupo mudou e mais nada: refaz a ordem e copia a janela. 0 = quem chamou
+ * faz a passada completa (Recentes, fonte escolhida, ordem do dono, lista nova). */
+static int gv_refiltrar(void){
+  char ord_id[1][96];
+  if(gv_snap_force||gv_foco_manter[0]||!gv_vis_ok||!gv_idx_ok||!gv_total_n||gv_fonte[0]||gv_idx_fonte[0]||
+     gv_idx_lista!=guia_busca_revisao()||gv_bloqueio_mudou()||!strcmp(gv_grupo,GV_RECENT)||
+     strlen(gv_grupo)>=sizeof gv_grupo-1||edremoto_ordem(ord_id,1)>0)return 0;
+  int fav=!strcmp(gv_grupo,GV_FAV),g=-1;
+  if(gv_grupo[0]&&!fav){
+    for(g=0;g<gv_cats;g++)if(!strcmp(gv_cat[g],gv_grupo))break;
+    if(g==gv_cats)return 0;
+  }
+  gv_match=0;
+  for(int v=0;v<gv_vis_n;v++){
+    const GVVis *c=&gv_vis[v];
+    if(!c->oculto&&(fav?c->fav:g<0||c->g==g))gv_idx_por(gv_match++,c->i);
+  }
+  if(!gv_idx_ok||(!gv_match&&!fav))return 0;
+  memcpy(gv_idx_grupo,gv_grupo,sizeof gv_grupo);
+  return gv_copiar_janela();
+}
+/* Conferencia parada: o que muda sem revisao (favorito, oculto, regra da fonte
+ * vindos de fora) aparece no sinal da lista. Ele e refeito em fatias, poucas por
+ * quadro, e so uma diferenca pede a passada completa. */
+#ifndef GV_CONFERE_MS
+#define GV_CONFERE_MS 10000u
+#endif
+static uint64_t gv_sinal,gv_conf_h;
+static int gv_conf_i;
+static uint64_t gv_sinal_mais(uint64_t h,uint64_t v){h=(h^v)*1099511628211ull;return h^(h>>29);}
+static uint64_t gv_sinal_canal(uint64_t h,int i,const char *id,const char *nome,const char *cat,int fav,const EdremotoCanalEdicao *ed){
+  h=gv_sinal_mais(h,(uint64_t)i<<2|(uint64_t)(fav!=0)<<1|(uint64_t)(ed&&ed->oculto));
+  h=gv_sinal_mais(h,(uint64_t)(uintptr_t)id);
+  h=gv_sinal_mais(h,(uint64_t)(uintptr_t)nome);
+  h=gv_sinal_mais(h,(uint64_t)(uintptr_t)cat);
+  if(ed)for(const char *p=ed->logo;*p;p++)h=gv_sinal_mais(h,(unsigned char)*p);
+  return h;
+}
+static uint64_t gv_sinal_fim(uint64_t h){
+  int rec[64],nr=guia_canais_recentes(rec,64);char ord[64][96];int no=edremoto_ordem(ord,64);
+  h=gv_sinal_mais(h,(uint64_t)nr<<8|(uint64_t)no);
+  for(int k=0;k<nr;k++)h=gv_sinal_mais(h,(uint64_t)rec[k]);
+  for(int k=0;k<no;k++)for(const char *p=ord[k];*p;p++)h=gv_sinal_mais(h,(unsigned char)*p);
+  return h;
+}
+/* 1 = a lista ja nao e a da ultima passada. */
+static int gv_conferir_fatia(Uint32 agora,Uint32 *ult){
+  static Uint32 antes;
+  Uint32 dt=agora-antes;antes=agora;
+  if(!gv_conf_i&&agora-*ult<GV_CONFERE_MS)return 0;
+  int n=dt>48?2400:dt<16?800:(int)dt*50,fim=0;
+  const char *id,*nome,*cat;EdremotoCanalEdicao ed;
+  guia_lote(1);
+  for(;n>0;n--,gv_conf_i++){
+    if(!guia_canal_regra_campos(gv_conf_i,NULL,NULL,NULL,NULL,NULL)){fim=1;break;}
+    if(!guia_canal_campos(gv_conf_i,&id,&nome,NULL,&cat,NULL))continue;
+    int tem=edremoto_obter_edicao(id,&ed);
+    gv_conf_h=gv_sinal_canal(gv_conf_h,gv_conf_i,id,nome,cat,guia_e_favorito(id),tem?&ed:NULL);
+  }
+  guia_lote(0);
+  if(!fim)return 0;
+  int mudou=gv_sinal_fim(gv_conf_h)!=gv_sinal;
+  gv_conf_i=0;gv_conf_h=0;*ult=agora;
+  return mudou;
+}
+
 static void gv_snapshot(void){
-  static Uint32 ult; static char ult_screen[48]; static unsigned ult_rev;
+  static Uint32 ult,ult_janela,ult_cheia; static char ult_screen[48]; static unsigned ult_rev;
   Uint32 agora=SDL_GetTicks();
   unsigned rev=epg_revisao();
   int carregando=guia_epg_carregando();
-  /* Refaz quando a lista ou a programacao muda (no maximo 4 vezes por segundo
-   * na carga). Parado, uma passada a cada 10 s cobre o que nao tem revisao. */
+  /* A lista mudou: passada completa, no maximo 4 vezes por segundo na carga.
+   * So a programacao mudou, ou so a janela andou: refaz as linhas da janela.
+   * Parado, a conferencia em fatias a cada 10 s cobre o que nao tem revisao. */
   static unsigned ult_lista;unsigned lista=guia_busca_revisao();
-  int mudou=rev!=ult_rev||lista!=ult_lista;
-  Uint32 interval=mudou?250:carregando?2000:10000;
   gv_fonte_validar();
   /* Filtro vazio com lista carregada (Favoritos sem canal) tambem respeita o intervalo. */
-  if((gv_n||gv_total_n) && !gv_snap_force && agora-ult<interval && !strcmp(ult_screen,screen))return;
+  if((gv_n||gv_total_n) && !gv_snap_force && (lista==ult_lista||agora-ult_cheia<250u) && !strcmp(ult_screen,screen) && !gv_bloqueio_mudou()
+     && !(lista==ult_lista&&gv_conferir_fatia(agora,&ult))){
+    if(!gv_snap_janela&&agora-ult_janela<(rev!=ult_rev?250u:carregando?2000u:10000u))return;
+    if(gv_copiar_janela()){ult_janela=agora;ult_rev=rev;return;}
+  }
   int auto_refresh=!gv_snap_force&&gv_n>0&&!gv_foco_manter[0];
   if(auto_refresh){
     int idx=(!strcmp(gv_pagina,"cartoes")?gd_cart_lin:gv_lin)-gv_off;
@@ -2700,26 +2883,31 @@ static void gv_snapshot(void){
   }
   if(gd_faixa_quadro)gd_faixa_quadro=1;
   gv_janela_revisao=lista;
-  ult=agora;ult_rev=rev;ult_lista=lista;gv_snap_force=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
+  ult=ult_janela=ult_cheia=agora;gv_conf_i=0;gv_conf_h=gv_sinal=0;gv_vis_n=0;gv_vis_ok=1;ult_rev=rev;ult_lista=lista;gv_snap_force=gv_snap_janela=0;snprintf(ult_screen,sizeof ult_screen,"%s",screen);
   gv_n=0;gv_match=0;gv_npins=0;gv_favs=0;gv_recent_n=0;gv_cats=0;gv_cats_total=0;gv_total_n=0;
+  gv_idx_favs=guia_favoritos_revisao();memcpy(&gv_idx_regras,&rules,sizeof rules);memcpy(&gv_idx_lib,&lease,sizeof lease);
+  gv_idx_ok=1;gv_idx_lista=lista;memcpy(gv_idx_grupo,gv_grupo,sizeof gv_grupo);memcpy(gv_idx_fonte,gv_fonte,sizeof gv_fonte);
+  memset(gv_cat_memo,0,sizeof gv_cat_memo);
   int rec_idx[64];gv_recent_n=guia_canais_recentes(rec_idx,64);
   int manter_pos=-1,copiar_de_novo=0;
   char ord_ids[64][96];int n_ord=strcmp(gv_grupo,GV_RECENT)?edremoto_ordem(ord_ids,64):0;
   const char *id,*nome,*logo,*cat,*base;
   EdremotoCanalEdicao ed;
+  guia_lote(1);
   for(int i=0;guia_canal_regra_campos(i,NULL,NULL,NULL,NULL,NULL);i++){
     if(!guia_canal_campos(i,&id,&nome,NULL,&cat,&base))continue;
     gv_total_n++;
-    int hidden=edremoto_obter_edicao(id,&ed)&&ed.oculto;
+    int tem=edremoto_obter_edicao(id,&ed),hidden=tem&&ed.oculto;
     const char *catv=(cat&&cat[0])?cat:i18n("Outros");
+    int fav=guia_e_favorito(id);
+    gv_sinal=gv_sinal_canal(gv_sinal,i,id,nome,cat,fav,tem?&ed:NULL);
     {
-      int g;for(g=0;g<gv_cats;g++)if(!strcmp(gv_cat[g],catv))break;
-      if(g==gv_cats&&gv_cat_cabe(g+1)){snprintf(gv_cat[g],sizeof gv_cat[g],"%s",catv);gv_cat_n[g]=1;gv_cats=g+1;}
-      else if(g<gv_cats)gv_cat_n[g]++;
+      int g=gv_cat_de(catv);
+      gv_vis_por(i,g,fav,hidden);
+      if(g<gv_cats)gv_cat_n[g]++;
       if(g<gv_cats && gv_cat_n[g]<=3)
         gv_cat_amostra[g][gv_cat_n[g]-1]=hidden||i>=UINT16_MAX?0:(uint16_t)(i+1);
     }
-    int fav=guia_e_favorito(id);
     if(fav&&!hidden){gv_favs++;
       if(gv_npins<6){guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);gv_copia(&gv_pins[gv_npins++],i,id,nome,logo,cat,base,0);}}
     if(!strcmp(gv_grupo,GV_RECENT)||hidden)continue;
@@ -2730,7 +2918,7 @@ static void gv_snapshot(void){
       if(in_ord)continue;
     }
     if(!n_ord){
-      int k=gv_match++;
+      int k=gv_match++;gv_idx_por(k,i);
       if(manter_pos<0&&gv_foco_manter[0]&&gv_mesma_linha(id,base,gv_foco_manter,gv_foco_base))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       guia_canal_campos(i,NULL,NULL,&logo,NULL,NULL);
@@ -2745,7 +2933,7 @@ static void gv_snapshot(void){
         const char *catv=(cat&&cat[0])?cat:i18n("Outros");
         if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
         if(!gv_filtra(id,catv))break;
-        int k=gv_match++;
+        int k=gv_match++;gv_idx_por(k,i);
         if(manter_pos<0&&gv_foco_manter[0]&&gv_mesma_linha(id,base,gv_foco_manter,gv_foco_base))manter_pos=k;
         if(k>=gv_off&&k<gv_off+GV_WIN)gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
         break;
@@ -2759,7 +2947,7 @@ static void gv_snapshot(void){
       const char *catv=(cat&&cat[0])?cat:i18n("Outros");
       if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(i)))continue;
       if(!gv_filtra(id,catv))continue;
-      int k=gv_match++;
+      int k=gv_match++;gv_idx_por(k,i);
       if(manter_pos<0&&gv_foco_manter[0]&&gv_mesma_linha(id,base,gv_foco_manter,gv_foco_base))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       gv_copia(&gv_ch[gv_n++],i,id,nome,logo,cat,base,1);
@@ -2771,12 +2959,14 @@ static void gv_snapshot(void){
       if(!guia_canal_campos(idx,&id,&nome,&logo,&cat,&base))continue;
       if(edremoto_obter_edicao(id,&ed)&&ed.oculto)continue;
       if(gv_fonte[0]&&strcmp(gv_fonte,guia_canal_fonte(idx)))continue;
-      int k=gv_match++;
+      int k=gv_match++;gv_idx_por(k,idx);
       if(manter_pos<0&&gv_foco_manter[0]&&gv_mesma_linha(id,base,gv_foco_manter,gv_foco_base))manter_pos=k;
       if(k<gv_off||k>=gv_off+GV_WIN)continue;
       gv_copia(&gv_ch[gv_n++],idx,id,nome,logo,cat,base,1);
     }
   }
+  guia_lote(0);
+  gv_sinal=gv_sinal_fim(gv_sinal);
   if(gv_foco_manter[0]){
     if(manter_pos>=0){
       gv_lin=manter_pos;
@@ -2812,6 +3002,11 @@ static void gv_snapshot(void){
     }
   }
 }
+/* So gv_off mudou. */
+static void gv_snapshot_mover(void){
+  if(gv_copiar_janela())return;
+  gv_snap_force=1;gv_snapshot();
+}
 /* Cartoes desenha quatro canais por vez. Como `gv_off` tambem e o inicio da
  * janela copiada, revelar uma linha fora dessas quatro desloca os dois. */
 static void gk_tocar(int id);
@@ -2823,7 +3018,7 @@ static void gd_cart_revelar_linha(void){
   else if(gd_cart_lin>=gv_match)gd_cart_lin=gv_match-1;
   int off=gd_topo(gv_off,gd_cart_lin,gk_tem()?gk_linhas():4,gv_match,1);
   gv_lin=gd_cart_lin;
-  if(off!=gv_off){gv_off=off;gv_snap_force=1;gv_snapshot();}
+  if(off!=gv_off){gv_off=off;gv_snapshot_mover();}
 }
 /* Mantem o foco dentro da janela copiada (recentra e refaz a copia). */
 static void gv_janela(void){
@@ -2832,7 +3027,7 @@ static void gv_janela(void){
   if(gv_n&&gv_lin>=gv_off+2&&(gv_lin<gv_off+gv_n-2||gv_off+gv_n>=gv_match))return;
   if(!gv_n&&!gv_match)return;
   int off=gv_lin-GV_WIN/3;if(off<0)off=0;
-  if(off!=gv_off||!gv_n){gv_off=off;gv_snap_force=1;gv_snapshot();}
+  if(off!=gv_off||!gv_n){gv_off=off;gv_snapshot_mover();}
 }
 static GVCh *gv_focus(void){return gv_lin>=gv_off&&gv_lin<gv_off+gv_n?&gv_ch[gv_lin-gv_off]:NULL;}
 /* Instante que o foco aponta: o programa escolhido com DIREITA/ESQUERDA, ou
@@ -3663,12 +3858,9 @@ static int gv_achar_canal_pos(const char *cid,const char *base){
   if(!cid||!cid[0])return -1;
   for(int k=0;k<gv_n;k++)if(gv_mesma_linha(gv_ch[k].id,gv_ch[k].base,cid,base))return gv_off+k;
   if(gv_match>gv_n){
-    int off0=gv_off,pos=-1;
-    for(int o=0;o<gv_match&&pos<0;o+=GV_WIN){
-      gv_off=o;gv_snap_force=1;gv_snapshot();
-      for(int k=0;k<gv_n;k++)if(gv_mesma_linha(gv_ch[k].id,gv_ch[k].base,cid,base)){pos=o+k;break;}
-    }
-    if(pos<0){gv_off=off0;gv_snap_force=1;gv_snapshot();}
+    if(gv_snap_force||!gv_idx_vale()){gv_snap_force=1;gv_snapshot();}
+    int pos=gv_idx_ok?gv_idx_achar(cid,base,-1):-1;
+    if(pos>=0){gv_off=pos-pos%GV_WIN;gv_snapshot_mover();}
     return pos;
   }
   return -1;
@@ -3694,7 +3886,7 @@ static void gv_salvar_foco_id(G5FocoId *dst){
 }
 static void gv_restaurar_foco_id(const G5FocoId *src){
   if(!src||!src->ativo)return;
-  if(gv_snap_force||!gv_n)gv_snapshot();
+  if(gv_snap_force||gv_snap_janela||!gv_n)gv_snapshot();
   if(!gv_total_n){gv_zone=5;focus=layout_tv_ativo()?1703:1700;return;}
   int z=src->zona;
   if(z==8||z==9){
@@ -4042,7 +4234,8 @@ static void gv_filtrar(const char *grupo,const char *pagina){
   gd_doca_opcoes_ret_ativo=0;gv_ov_origem.ativo=0;
   if(strcmp(gv_grupo,grupo))gd_grade_guardar();
   snprintf(gv_grupo,sizeof gv_grupo,"%s",grupo);gv_prev_trava[0]=0;
-  gv_lin=gv_top=gv_off=gv_card=gd_cart_lin=0;gv_card_scroll=0;gv_rol=gv_rol_v=0;gv_tdesl=0;gv_tfoc=0;gv_snap_force=1;gv_snapshot();
+  gv_lin=gv_top=gv_off=gv_card=gd_cart_lin=0;gv_card_scroll=0;gv_rol=gv_rol_v=0;gv_tdesl=0;gv_tfoc=0;
+  if(!gv_refiltrar()){gv_snap_force=1;gv_snapshot();}
   gv_zone=gv_cartoes()&&!strcmp(pagina,"cartoes")?6:0;gv_side_open=0;
   gv_go(pagina);
 }
@@ -4089,18 +4282,18 @@ static void gv_numero_confirmar(void){
       if(k>=4){gv_off=pos-3;if(gv_off<0)gv_off=0;gv_snap_force=1;gv_snapshot();}
       gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gv_zone=6;focus=-1;achou=1;break;}
   }else for(int k=0;k<gv_n;k++)if(gv_ch[k].raw_idx==alvo&&!strcmp(gv_ch[k].id,escolhido)){gv_lin=gv_off+k;gv_zone=0;gv_janela();achou=1;break;}
-  /* Fora da janela copiada (GV_WIN linhas): procura pagina a pagina na lista
+  /* Fora da janela copiada (GV_WIN linhas): procura na ordem da lista
    * filtrada e leva o foco ate o canal. Captura 5f30363d7: com 381 canais o
    * 102 sintonizava mas a Grade ficava na linha 0. */
-  if(!achou&&gv_match>gv_n){int off0=gv_off,pos=-1;
-    for(int o=0;o<gv_match&&pos<0;o+=GV_WIN){gv_off=o;gv_snap_force=1;gv_snapshot();
-      for(int k=0;k<gv_n;k++)if(gv_ch[k].raw_idx==alvo&&!strcmp(gv_ch[k].id,escolhido)){pos=o+k;break;}}
+  if(!achou&&gv_match>gv_n){
+    if(gv_snap_force||!gv_idx_vale()){gv_snap_force=1;gv_snapshot();}
+    int pos=gv_idx_ok?gv_idx_achar(escolhido,NULL,alvo):-1;
     if(pos>=0){
       if(gv_cartoes()){gv_off=pos;gd_cart_lado=1;gd_cart_lin=gv_lin=pos;gv_zone=6;focus=-1;}
       else{gv_off=pos-GV_WIN/3<0?0:pos-GV_WIN/3;gv_lin=pos;gv_zone=0;}
       achou=1;
-    }else gv_off=off0;
-    gv_snap_force=1;gv_snapshot();
+      gv_snapshot_mover();
+    }
   }
   gv_prev_trava[0]=0;
   if(!achou){GVCh *f=gv_focus();if(f){snprintf(gv_prev_trava,sizeof gv_prev_trava,"%s",f->id);gv_manter_linha(f->id,f->base);gv_snap_force=1;}}
@@ -4447,7 +4640,7 @@ static void gv_tempo_ajustar_grade(void){
   if(gv_tdesl<0)gv_tdesl=0;
   int max_minutes=ajustes_guia_dias()*24*60;
   if(gv_tdesl>max_minutes)gv_tdesl=max_minutes;
-  gv_snap_force=1;
+  gv_snap_janela=1;
 }
 static int gv_tempo_agora(void){
   if(!gv_tfoc)return 0;
