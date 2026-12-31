@@ -2,6 +2,9 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include "../src/playmotivo.h"
+static int folhasPlay;
+static void player_inicio_folha(void) { folhasPlay++; }
 // Os tons do aviso: o trecho extraido usa os de player.h, que nao cabe aqui.
 enum { PLR_TOM_INFO = 0, PLR_TOM_LIMITE, PLR_TOM_NOVO, PLR_TOM_FALHA, PLR_TOM_FEITO };
 typedef unsigned Uint32;
@@ -25,7 +28,8 @@ static void video_definir_cabecalhos(const char *s) {}
 static void video_definir_mp4(int v) {}
 static int stream_e_mp4(const Stream *s) { return 1; }
 static const char *player_id_canal(void) { return ""; }
-static int ajustes_fonte_primeira(void) { return 0; }
+static int primeira;
+static int ajustes_fonte_primeira(void) { return primeira; }
 static int addons_busca_parcial(void) { return 0; }
 // A validade real da sessão e a publicação de cabeçalhos têm cobertura em
 // fontesmortas_orcamento. Aqui controlamos o veredito no último passo do Next.
@@ -68,12 +72,18 @@ static int fontefalha_teto(int s) { return 3; }
 static unsigned SDL_GetTicks(void) { return 100; }
 static void player_definir_tentativa(int n, int max) {}
 static int stream_atual(void) { return atual; }
-static int stream_proxima_vod(int i) { return -1; }
-static int pedirProximaFonteVOD(int i, int motivo) { return 0; }
+static int stream_proxima_vod(int i) { return primeira ? 2 : -1; }
+static int fonteEsgotadaMotivo, escaladas, motivoEscalado;
+// Como o real: um pedido novo zera a causa guardada.
+static int pedirProximaFonteVOD(int i, int motivo) {
+  fonteEsgotadaMotivo = 0;
+  return primeira;
+}
+static void senseEscalarErroVOD(int motivo) { escaladas++; motivoEscalado = motivo; }
 static Uint32 inicioPrazoFonte(void) { return SDL_GetTicks(); }
 static int abrirFolhaManualSeNextFalhou(int manual) { assert(!manual); return 0; }
 static int stream_regra_bloqueou(void) { return 0; }
-static void limparFonteVOD(void) { fonteVODAutomatica = 0; }
+static void limparFonteVOD(void) { fonteVODAutomatica = 0; fonteEsgotadaMotivo = 0; }
 static void nomeParaFolha(void) {}
 static void stream_folha_abrir(void) { sheet++; }
 static const char *erroSemFonte(void) { message++; return dicaEsperada; }
@@ -114,6 +124,29 @@ int main(void) {
   aguardandoFonte = 2; fonteEscolhida = -1;
   consume();
   assert(sheet == 3 && !contexto[0] && opened == 1);
+
+  // Fila esgotada por uma falha real: a causa dela vence os palpites de
+  // erroSemFonte, e o cartao abre uma vez so (quem abre a folha e o Sense).
+  int mensagens = message;
+  fonteEsgotadaMotivo = 2; aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(escaladas == 1 && motivoEscalado == 2 && !fonteEsgotadaMotivo);
+  assert(message == mensagens && sheet == 3 && !aguardandoFonte);
+  // Sem causa guardada (pedido manual), segue como antes.
+  aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(escaladas == 1 && message > mensagens && sheet == 4);
+  // "Primeira da lista" confere a seguinte: a causa acompanha o failover.
+  primeira = 1; fonteVODTentativas = 0;
+  fonteEsgotadaMotivo = 1; aguardandoFonte = 2; fonteEscolhida = -1;
+  consume();
+  assert(fonteEsgotadaMotivo == 1 && escaladas == 1 && sheet == 4);
+  // A seguinte tocou: a causa velha nao chega a uma falha posterior.
+  fonteEsgotadaMotivo = 1; aguardandoFonte = 2; fonteEscolhida = 2;
+  consume();
+  assert(!fonteEsgotadaMotivo && escaladas == 1 && opened == 2);
+  opened = 1;
+  primeira = 0; fonteVODTentativas = 0;
   puts("PASS auto-next: resolved candidate starts; exhausted candidates open Sources with a message");
 
   // Candidata ja aberta e pedido de outro dono: a abertura e desfeita antes de

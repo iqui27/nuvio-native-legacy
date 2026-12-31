@@ -7298,9 +7298,9 @@ static float heroBaseCopia(int lay, GfxRect r, float empurra, float descida) {
 }
 static GfxRect heroEditorialRect(int editorial, float aspect) {
   float largura = NV_TELA_W;
-  GfxRect r = {0, 0, largura, homeRetratoTelefone() ? largura * (500.0f / 1920.0f) : 500.0f};
+  GfxRect r = {0, 0, largura, homeRetratoTelefone() ? largura * (500.0f / 1920.0f) : ANC(500.0f)};
   if (editorial == 2 && aspect > 0.0f) {
-    r.w = fminf(largura, 500.0f * aspect);
+    r.w = fminf(largura, ANC(500.0f) * aspect);
     r.h = r.w / aspect; r.x = largura - r.w;
   }
   return r;

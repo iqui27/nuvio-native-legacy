@@ -75,14 +75,19 @@ static void verNaRede(const char *u) {
 static void pedir(void) { int um[1] = { 0 }; desc_localizar_destaque(um, 1); esperar(); }
 
 #define POSTER_PT "https://image.tmdb.org/t/p/w342/pt.jpg"
+#define POSTER_FILME "https://image.tmdb.org/t/p/w342/filme.jpg"
+#define POSTER_SERIE "https://image.tmdb.org/t/p/w342/serie.jpg"
 static int estado, aquecimentos, optIn;
 static int posterLigado(void) { return optIn && ajustes_tmdb_arte(); }
+static int posterConhecido(const char *url) {
+  return !strcmp(url, POSTER_PT) || !strcmp(url, POSTER_FILME) || !strcmp(url, POSTER_SERIE);
+}
 static int estadoPosterTeste(const char *url) {
-  assert(!strcmp(url, POSTER_PT));
+  assert(posterConhecido(url));
   return estado;
 }
 int tex_poster_tmdb_pedir(const char *url, float largura) {
-  assert(!strcmp(url, POSTER_PT) && largura == 342.0f);
+  assert(posterConhecido(url) && largura == 342.0f);
   aquecimentos++;
   return 1;
 }
@@ -160,7 +165,8 @@ static void testarCartaz(const CatItem *c) {
   char tit[160], sin[900], logo[512];
   const char *anterior = tmdbFilme;
   tmdbFilme = "{\"overview\":\"Texto\",\"images\":{\"posters\":[]}}";
-  assert(textoDoTmdb(c->tipo, c->imdb, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo));
+  assert(textoDoTmdb(c->tipo, c->imdb, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
+                     NULL, 0));
   assert(cartaz(c) == c->poster);
   tmdbFilme = anterior;
   testarCartazSerie(c);
@@ -183,6 +189,62 @@ int main(int argc, char **argv) {
               "\"images\":{\"logos\":[{\"iso_639_1\":\"pt\",\"file_path\":\"/pt.png\"}],"
               "\"posters\":[{\"iso_639_1\":\"en\",\"file_path\":\"/en.jpg\"},"
               "{\"iso_639_1\":\"pt\",\"file_path\":\"/pt.jpg\"}]}}";
+
+  // O mesmo numero pode ser filme e serie. A serie sem resposta nao
+  // bloqueia o filme vizinho, e nenhum dos dois passa pelo /find do IMDb.
+  static CatItem linha[4];
+  const char *ids[] = { "tmdb:278:1:2", "tmdb:278", "tmdb:t278", "tmdb:278x" };
+  for (int i = 0; i < 4; i++) {
+    item(&linha[i], ids[i]);
+    strcpy(linha[i].origem, "org.addon");
+  }
+  strcpy(linha[0].tipo, "series");
+  cat_definir_tudo(linha, 4, NULL, 0);
+  desc_localizar_destaque((int[]){0, 1, 2, 3}, 4);
+  esperar();
+  assert(nPedidos == 2 && strstr(pedidos[0], "/tv/278?") && strstr(pedidos[1], "/movie/278?"));
+  assert(strstr(pedidos[1], "language=pt-BR"));
+  igualIngles(cat_item(0));
+  igualIngles(cat_item(2));
+  igualIngles(cat_item(3));
+  assert(!strcmp(cat_item(1)->sinopse, "Sinopse em portugues."));
+  assert(!strcmp(cat_item(1)->logo, LOGO_PT));
+  posterprov_hook_estado(estadoPosterTeste);
+  estado = 1;
+  assert(!strcmp(cartaz(cat_item(1)), optIn ? POSTER_PT : "x"));
+  posterprov_hook_estado(NULL);
+  estado = 0;
+  CatLocalizado atrasado = { .indice = 1, .imdb = "tmdb:278", .tipo = "series", .titulo = "Outra obra" };
+  assert(!cat_aplicar_localizado_lote(&atrasado, 1));
+  aplicarLocTexto(linha, 4);
+  igualIngles(&linha[0]);
+  assert(!strcmp(linha[1].sinopse, "Sinopse em portugues."));
+  nPedidos = 0;
+
+  // Filme e serie com o MESMO numero TMDB guardam candidatos separados: o id
+  // normalizado dos dois e tmdb:279, entao so o tipo os distingue.
+  rota("themoviedb.org/3/tv/279?",
+       "{\"id\":279,\"name\":\"Serie localizada\",\"overview\":\"Sinopse da serie.\","
+       "\"images\":{\"logos\":[],\"posters\":[{\"iso_639_1\":\"pt\",\"file_path\":\"/serie.jpg\"}]}}");
+  rota("themoviedb.org/3/movie/279?",
+       "{\"id\":279,\"title\":\"Filme localizado\",\"overview\":\"Sinopse do filme.\","
+       "\"images\":{\"logos\":[],\"posters\":[{\"iso_639_1\":\"pt\",\"file_path\":\"/filme.jpg\"}]}}");
+  static CatItem par[2];
+  item(&par[0], "tmdb:279:1:2"); strcpy(par[0].tipo, "series"); strcpy(par[0].origem, "org.addon");
+  item(&par[1], "tmdb:279"); strcpy(par[1].origem, "org.addon");
+  cat_definir_tudo(par, 2, NULL, 0);
+  desc_localizar_destaque((int[]){ 0, 1 }, 2);
+  esperar();
+  assert(nPedidos == 2 && strstr(pedidos[0], "/tv/279?") && strstr(pedidos[1], "/movie/279?"));
+  assert(!strcmp(cat_item(0)->sinopse, "Sinopse da serie."));
+  assert(!strcmp(cat_item(1)->sinopse, "Sinopse do filme."));
+  posterprov_hook_estado(estadoPosterTeste);
+  estado = 1;
+  assert(!strcmp(cartaz(cat_item(0)), optIn ? POSTER_SERIE : "x"));
+  assert(!strcmp(cartaz(cat_item(1)), optIn ? POSTER_FILME : "x"));
+  posterprov_hook_estado(NULL);
+  estado = 0;
+  nPedidos = 0;
 
   item(&v[0], "tt0000201");
   strcpy(v[0].origem, "org.addon");
@@ -301,6 +363,9 @@ int main(int argc, char **argv) {
     CatItem cw;
     fakeDados = mkdtemp(dir); assert(fakeDados);
     addonMeta = 1; addonTipo = "/meta/movie/";
+    tmdbFilme = "{\"id\":278,\"title\":\"Titulo em portugues\",\"overview\":\"Sinopse em portugues.\","
+                "\"images\":{\"logos\":[{\"iso_639_1\":\"pt\",\"file_path\":\"/pt.png\"}],"
+                "\"posters\":[{\"iso_639_1\":\"pt\",\"file_path\":\"/pt.jpg\"}]}}";
     addonResp = "{\"meta\":{\"id\":\"tt0000241\",\"type\":\"movie\",\"name\":\"Addon\",\"logo\":\"" LOGO_ADDON "\"}}";
     item(&v[0], "tt0000241");
     snprintf(v[0].logo, sizeof v[0].logo, "https://images.metahub.space/logo/medium/tt0000241/img");
@@ -337,11 +402,19 @@ int main(int argc, char **argv) {
     assert(!strcmp(cat_item(0)->logo, "https://a.test/novo.png") && artehero_logo_sessao_troca(cat_item(0)));
     puts("ok  o Continuar tambem avisa a Home do logo novo");
     item(&v[0], "tt0000241"); snprintf(v[0].logo, sizeof v[0].logo, "%s", LOGO_PT);
+    snprintf(v[0].origem, sizeof v[0].origem, "org.addon");
     addonResp = "{\"meta\":{\"id\":\"tt0000241\",\"type\":\"movie\",\"name\":\"Addon\",\"logo\":\"" LOGO_ADDON "\"}}";
 
     reabrir();
+    fakePerfilSessao++;       // simula o arranque: o candidato em posterprov expira
     cw = v[0];
     assert(aplicarLocCache(&cw, 1) == 1 && !strcmp(cw.logo, LOGO_PT));
+    aplicarLocTexto(&cw, 1);  // sem rede: repoe o cartaz gravado com o texto
+    posterprov_hook_estado(estadoPosterTeste);
+    estado = 1;
+    assert(!strcmp(cartaz(&cw), optIn ? POSTER_PT : "x"));
+    posterprov_hook_estado(NULL);
+    estado = 0;
     cat_definir_tudo(&cw, 1, NULL, 0);
     desc_localizar_indices((int[]){ 0 }, 1);                    // a rede refaz uma vez por sessao
     while (locVivo) usleep(2000);

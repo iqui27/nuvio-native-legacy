@@ -167,11 +167,11 @@ static void desenharCorpo(Uint32 agora) {
     snprintf(tit, sizeof tit, i18n("Parte %d de %d"), parteN, parteTotal);
     { TxtLinha t = txt_linha_corta(TXT_ILHA_TITULO, tit, 243, 242, 239, 255, ilha.w - 56.0f);
       txt_desenhar_alpha(t, tx, ty + 38.0f, a); }
-    by = ilha.y + ilha.h - 24.0f - (quebra ? 36.0f : 0.0f) - 60.0f;
+    by = ilha.y + ilha.h - 24.0f - (quebra ? 36.0f : 0.0f) - 56.0f;
     b0 = plrui_botao_video(tx, by, "Começar agora", "pl_play-f", foco == 0 ? 1.0f : 0.0f, a);
     b1 = plrui_botao_video(tx + b0 + 16.0f, by, "Continuar assistindo", NULL, foco == 1 ? 1.0f : 0.0f, a);
     if (visivel && a > 0.99f && a < 1.01f) {
-      ponteiro_alvo(tx, by, b0, 60.0f, ponteiroBotao, NULL, 0, 0);
+      ponteiro_alvo(tx, by, b0, 56.0f, ponteiroBotao, NULL, 0, 0);
       ponteiro_alvo(tx + b0 + 16.0f, by, b1, 60.0f, ponteiroBotao, NULL, 1, 0);
     }
     if (quebra) plrui_dicas_video(hk, hr, 2, tx, by + 60.0f + 22.0f, 0, a);

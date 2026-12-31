@@ -57,6 +57,7 @@ static inline float ui_size_degrau(float corpo, float k) {
   return floorf(corpo + mais + 0.5f);
 }
 static inline float ui_size_text(float body, float scale) {
-  return scale < 1 && body * scale < 18 ? 18 / scale : body;
+  // Piso de leitura de 18 px. Corpo que ja nasce menor (selo) fica no tamanho de 100%, nunca cresce.
+  return scale < 1 && body * scale < 18 ? fminf(body, 18) / scale : body;
 }
 #endif

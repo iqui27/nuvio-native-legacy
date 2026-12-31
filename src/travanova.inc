@@ -54,7 +54,7 @@ static void tnGente(float y, float a, int ptr) {
     GfxRect ck = { av.x + av.w - 34.f, av.y + av.h - 34.f, 36, 36 };
     if (on < 1.f) { gfx_cor(ck, .5f, 0, 0, 0, .45f * ia * (1 - on)); gfx_anel(ck, .5f, 2, 1, 1, 1, .5f * ia * (1 - on)); }
     if (on > 0.f) {
-      tuCorTok(ck, .5f, NV_C_STATUS_GREEN, ia * on);
+      tuCorTok(ck, .5f, NV_C_PRESSURE_OK, ia * on);
       gfx_icone((GfxRect){ ck.x + 8, ck.y + 8, 20, 20 }, "aj_check", GFX_TOK_RGB(NV_C_BG), ia * on);
     }
     alvoTrava((GfxRect){ x, y, TN_D, TN_D + 64 }, l, c, ptr && borda > .9f);

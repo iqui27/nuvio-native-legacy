@@ -315,7 +315,7 @@ static float desenharEstadoDireita(const AoVivoOsd *o, float xDir, float y, floa
         float sx = xDir - w;
         if (o->tsUsbEstado >= 3)
           gfx_icone((GfxRect){ sx, yc - 11.0f, 22.0f, 22.0f }, "aj_usb",
-                    GFX_TOK_RGB(NV_C_AMBER), a);
+                    GFX_TOK_RGB(NV_C_PRESSURE_WARN), a);
         else
           gfx_icone((GfxRect){ sx, yc - 11.0f, 22.0f, 22.0f }, "aj_usb",
                     GFX_TOK_RGB(NV_C_GLASS_FG), GFX_TOK_A(NV_C_GLASS_FG_88) * a);
@@ -363,7 +363,7 @@ static float desenharEstadoDireita(const AoVivoOsd *o, float xDir, float y, floa
   }
   if (o->bufferando) {
     TxtLinha lb = txt_linha(TXT_ILHA_SUB, "Carregando o fluxo…",
-                            GFX_TOK_BYTES(NV_C_AMBER), 255);
+                            GFX_TOK_BYTES(NV_C_PRESSURE_WARN), 255);
     if (!medir) txt_desenhar_alpha(lb, xDir - (float)lb.w, yc - (float)lb.h * 0.5f, a);
     return (float)lb.w;
   }
@@ -551,9 +551,9 @@ static void desenharReguaAoVivo(const AoVivoOsd *o, float a) {
 
     // Ponto $status-red (14 x 14 em y = 895, centro na regua) e rotulo "• AO VIVO"
     gfx_cor((GfxRect){ lx - 7.0f, ry + 5.0f, 14.0f, 14.0f }, 0.5f,
-            GFX_TOK_RGB(NV_C_STATUS_RED), a);
+            GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
     gfx_cor((GfxRect){ avX, labelY + ((float)lav.h - 9.0f) * 0.5f, 9.0f, 9.0f }, 0.5f,
-            GFX_TOK_RGB(NV_C_STATUS_RED), a);
+            GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
     txt_desenhar_alpha(lav, avX + 16.0f, labelY, a); }
 }
 
@@ -577,7 +577,7 @@ static void jogoPlacar(const AoVivoJogo *j, float a) {
   jogoTx(txt_papel_vod(40, 700), j->fora, NV_C_TEXT_PRIMARY, &x, yc, a); x += 20.0f;
   jogoEscudo(j->escudoFora, j->siglaFora, x, yc, 64.0f, a);
   x = AV_OSD_X; yc = AV_OSD_Y + 10.0f;
-  gfx_cor((GfxRect){ x, yc - 6.0f, 12.0f, 12.0f }, 0.5f, GFX_TOK_RGB(j->revendo ? NV_C_BLUE : NV_C_STATUS_RED), a); x += 26.0f;
+  gfx_cor((GfxRect){ x, yc - 6.0f, 12.0f, 12.0f }, 0.5f, GFX_TOK_RGB(j->revendo ? NV_C_BLUE : NV_C_PRESSURE_CRIT), a); x += 26.0f;
   jogoTx(txt_papel_vod(24, 700), j->momento, NV_C_TEXT_PRIMARY, &x, yc, a); x += 14.0f;
   { TxtLinha l = txt_linha_corta_bruta(txt_papel_vod(24, 500), j->onde, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 900.0f);
     txt_desenhar_alpha(l, x, yc - (float)l.h * 0.5f, a * 0.88f); }
@@ -609,7 +609,7 @@ static void desenharReguaJogo(const AoVivoOsd *o, float a) {
         else if (j->l[i].cartao) gfx_icone((GfxRect){ cx - ic * 0.5f, yc - ic * 0.5f, ic, ic }, j->l[i].icone, 0.949f, j->l[i].cartao == 2 ? 0.36f : 0.788f, j->l[i].cartao == 2 ? 0.36f : 0.298f, al);
         else gfx_icone((GfxRect){ cx - ic * 0.5f, yc - ic * 0.5f, ic, ic }, j->l[i].icone, 1, 1, 1, al); }
     }
-  gfx_cor((GfxRect){ rx + rw * (float)vivo - 11.0f, yc - 11.0f, 22.0f, 22.0f }, 0.5f, GFX_TOK_RGB(NV_C_STATUS_RED), a);
+  gfx_cor((GfxRect){ rx + rw * (float)vivo - 11.0f, yc - 11.0f, 22.0f, 22.0f }, 0.5f, GFX_TOK_RGB(NV_C_PRESSURE_CRIT), a);
   // Rotulo do foco, sobre o lance.
   if (j->foco >= 0 && (j->oculto || j->foco < j->n)) {
     const char *t1 = j->oculto ? i18n("Lances ocultos") : j->l[j->foco].tempo, *t2 = j->oculto ? "" : j->l[j->foco].titulo;

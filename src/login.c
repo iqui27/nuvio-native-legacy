@@ -10,6 +10,8 @@
 #include "text.h"
 #include "anim.h"
 #include "layout.h"
+#define NV_TXT_TELA   // o cartao mede pela tela virtual da interface a 90% (escala.h)
+#include "escala.h"
 #include "fluxo00_ui.h"
 #include "teclado.h"
 #include "teclavoltar.h"
@@ -449,7 +451,12 @@ void login_logo_desenhar_em(GfxRect r, float alfa) {
 static void desenharLogo(float alfa, int entrada) {
   GfxRect r = { LG_LOGO_X, LG_LOGO_Y, LG_LOGO, LG_LOGO };
   if (entrada) r = boot_logo(r, &alfa);
+  // No meio da entrada (lado dobrado) fica o tamanho do boot; no canto, o da interface.
+  float k = 1.0f - (1.0f - gfx_escala_txt()) * anim_clamp(2.0f - r.w / LG_LOGO, 0.0f, 1.0f);
+  r.w *= k; r.h *= k;
+  ESCALA_REAL_INI();
   login_logo_desenhar_em(r, alfa);
+  ESCALA_REAL_FIM();
 }
 void login_logo_desenhar(float alfa) { desenharLogo(alfa, 0); }
 
@@ -548,7 +555,7 @@ static int a1Ligada(void) {
   return 1;
 }
 
-static void desenharArteAlfaOpt(float alfa, int a1, float tom) {
+static void desenharArteCorpo(float alfa, int a1, float tom) {
   veusFeitos = 0;
   if (!fundoVeus.tentou) carregarArte(&fundoVeus);
   int opacoTela = a1 && alfa >= 0.999f && gfx_opacidade_grupo >= 0.999f && !gfx_transformado();
@@ -573,7 +580,12 @@ static void desenharArteAlfaOpt(float alfa, int a1, float tom) {
              GFX_SNAP, 0, 0, 0, 0.0f, 1, 1, 1, alfa);
   }
 }
-static void desenharVeusAlfa(float alfa) {
+static void desenharArteAlfaOpt(float alfa, int a1, float tom) {
+  ESCALA_REAL_INI();
+  desenharArteCorpo(alfa, a1, tom);
+  ESCALA_REAL_FIM();
+}
+static void desenharVeusCorpo(float alfa) {
   if (veusFeitos) return;
   veusFeitos = 1;
   // Na TV o fundo é só o véu: ele já traz a própria luz e as bordas.
@@ -584,6 +596,11 @@ static void desenharVeusAlfa(float alfa) {
            GFX_TOK_RGB(NV_C_GLASS_FG_32), GFX_TOK_A(NV_C_GLASS_FG_32) * LG_HALO_OPAC * alfa);
   gfx_rect((GfxRect){ 0, 0, NV_TELA_W, NV_TELA_H }, 0, GFX_VINHETA, 0, LG_VINHETA_ABRE, 1.0f, 0.0f,
            GFX_TOK_RGB(NV_C_FLOW00_VIGNETTE_EDGE), GFX_TOK_A(NV_C_FLOW00_VIGNETTE_EDGE) * alfa);
+}
+static void desenharVeusAlfa(float alfa) {
+  ESCALA_REAL_INI();
+  desenharVeusCorpo(alfa);
+  ESCALA_REAL_FIM();
 }
 static void desenharVeus(void) { desenharVeusAlfa(1.0f); }
 
@@ -887,7 +904,7 @@ static void eventoQr(SDL_Keycode k, int ok, int voltar) {
   }
 }
 
-void login_evento(const SDL_Event *e) {
+static void login_evento_(const SDL_Event *e) {
   SDL_Keycode k;
   int ok, voltar;
   if (teclado_aberto() || campoAberto >= 0) { teclado_evento(e); return; }
@@ -926,7 +943,7 @@ static float recuoTitulo(int v) {
          LG_CAIXA(LABEL_S, LG_LEAD_AUTO) + (float)NV_SP_BUTTONS : 0.0f;
 }
 
-void login_atualizar(float dt, Uint32 agora) {
+static void login_atualizar_(float dt, Uint32 agora) {
   int i, r;
   LgVista v;
 #ifdef AJUSTES_TESTE
@@ -1249,7 +1266,7 @@ static void circulo(float cx, float y, float lado, const char *icone, int erro, 
   GfxRect c = { cx - lado * 0.5f, y, lado, lado };
   float il = lado * LG_ICONE_ESTADO / LG_CIRCULO;
   GfxRect i = { cx - il * 0.5f, y + (lado - il) * 0.5f, il, il };
-  unsigned cor = erro ? NV_C_STATUS_RED : NV_C_GLASS_FG;
+  unsigned cor = erro ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG;
   corRet(c, lado * 0.5f, erro ? NV_C_STATUS_RED_TINT : NV_C_GLASS_CHIP, 1.0f);
   if (giro != 0.0f) gfx_girar(giro, cx, y + lado * 0.5f);
   gfx_icone(i, icone, GFX_TOK_RGB(cor), GFX_TOK_A(cor));
@@ -1272,7 +1289,7 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
   float lead = LG_CAIXA(TITLE, LG_LEAD_AUTO);
   float hMsg = paragrafo(est, lead, msg, NV_C_GLASS_FG, x + LG_PAD, 0, in, 1, 0.0f, 2);
   float h1 = extra1 ? paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
-                                extra1, NV_C_STATUS_RED, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
+                                extra1, NV_C_PRESSURE_CRIT, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   float h2 = extra2 ? paragrafo(LG_TXT(BODY), LG_CAIXA(BODY, NV_LEADING_FLOW00_NORMAL),
                                 extra2, NV_C_GLASS_FG_66, x + LG_PAD, 0, in, 1, 0.0f, 3) : 0.0f;
   h += hMsg + (extra1 ? (float)NV_SP_IN_BADGE + h1 : 0.0f) + (extra2 ? (float)NV_SP_IN_BADGE + h2 : 0.0f) + LG_PAD;
@@ -1282,12 +1299,12 @@ static float blocoEstado(float x, float y, float larg, const char *icone, int er
     aro(b, (float)NV_R_CONTAINER, NV_C_GLASS_DIVIDER, 1.0f); }
   circulo(x + larg * 0.5f, y + topo, lado, icone, erro, giro);
   yy = y + topo + lado + gap;
-  yy += paragrafo(est, lead, msg, extra1 ? NV_C_GLASS_FG : erro ? NV_C_STATUS_RED : NV_C_GLASS_FG_88,
+  yy += paragrafo(est, lead, msg, extra1 ? NV_C_GLASS_FG : erro ? NV_C_PRESSURE_CRIT : NV_C_GLASS_FG_88,
                   x + LG_PAD, yy, in, 1, 1.0f, 2);
   if (extra1) {
     yy += (float)NV_SP_IN_BADGE;
     yy += paragrafo(LG_TXT(BODY_L_STRONG), LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL),
-                    extra1, NV_C_STATUS_RED, x + LG_PAD, yy, in, 1, 1.0f, 3);
+                    extra1, NV_C_PRESSURE_CRIT, x + LG_PAD, yy, in, 1, 1.0f, 3);
   }
   if (extra2) {
     yy += (float)NV_SP_IN_BADGE;
@@ -1447,7 +1464,7 @@ static void colunaQr(float x, float y, float larg, int vidro) {
     corRet(papel, (float)NV_R_CONTAINER, vidro ? NV_C_GLASS_INFO : NV_C_SOLID_INFO, 1.0f);
     circulo(cx, yy, LG_CIRCULO, "aj_qr-code", 1, 0.0f);
     yy += LG_CIRCULO + (float)NV_SP_BLOCKS;
-    linha(LG_TXT(TITLE), hTxt, "não consegui desenhar o código", NV_C_STATUS_RED,
+    linha(LG_TXT(TITLE), hTxt, "não consegui desenhar o código", NV_C_PRESSURE_CRIT,
           papel.x + (float)NV_SP_ITEMS, yy, papel.w - 2.0f * (float)NV_SP_ITEMS, 1, 1.0f);
   }
   y += LG_QR_MOLDURA + (float)NV_SP_BUTTONS;
@@ -1501,10 +1518,10 @@ static float desenharCodigoAjuda(float x, float y, float larg, int desenhar) {
     float ic = LG_CAIXA(BODY, 1.0f), iw = ic + (float)NV_SP_IN_BADGE, hAviso;
     if (desenhar)
       gfx_icone((GfxRect){ x, y + (leadL - ic) * 0.5f, ic, ic }, "aj_circle-alert",
-                GFX_TOK_RGBA(NV_C_STATUS_RED));
+                GFX_TOK_RGBA(NV_C_PRESSURE_CRIT));
     hAviso = paragrafo(LG_TXT(BODY), leadL,
                        "Não consegui gerar um código novo. Novo código tenta de novo; o QR da esquerda continua valendo.",
-                       NV_C_STATUS_RED, x + iw, y, larg - iw, 0, a, 3);
+                       NV_C_PRESSURE_CRIT, x + iw, y, larg - iw, 0, a, 3);
     y += hAviso + (float)NV_SP_ITEMS;
   }
   y += paragrafo(LG_TXT(BODY), leadL,
@@ -1675,7 +1692,7 @@ static const char *iconeErro(SesEmailErro c) {
 static float linhaErro(float x, float y, float larg, const char *msg, const char *icone, int local, int desenhar) {
   float lead = LG_CAIXA(BODY_L_STRONG, NV_LEADING_FLOW00_NORMAL), ic = LG_CAIXA(BODY_L, 1.0f);
   float pad = (float)NV_SP_BLOCKS, iw = ic + (float)NV_SP_IN_BADGE;
-  unsigned cor = local ? NV_C_GLASS_FG_66 : NV_C_STATUS_RED;
+  unsigned cor = local ? NV_C_GLASS_FG_66 : NV_C_PRESSURE_CRIT;
   TxtEstilo est = local ? LG_TXT(BODY_L) : LG_TXT(BODY_L_STRONG);
   float h = txt_bloco_corta(est, msg, GFX_TOK_BYTES(cor), x + pad + iw, y, larg - 2.0f * pad - iw, lead,
                             desenhar ? GFX_TOK_A(cor) : 0.0f, 3);
@@ -1875,9 +1892,9 @@ static void desenharD64(LgVista v) {
                    x, y + (scan || expirado ? 411.0f : 452.5f), col, 1, 1.0f, (float)NV_TRACKING_FLOW00_CODE);
   if (scan) {
     float aPonto = ajustes_animacoes_reduzidas() ? 0.85f : 0.65f + 0.20f * sinf(pulso * 6.2831853f * 1000.0f / NV_MOTION_BREATHE_MS);
-    d64Status(x, y + 490.0f, col, 1, NV_C_STATUS_YELLOW, aPonto, "Aguardando confirmação…");
+    d64Status(x, y + 490.0f, col, 1, NV_C_PRESSURE_WARN, aPonto, "Aguardando confirmação…");
   } else if (expirado) {
-    d64Status(x, y + 490.0f, col, 1, NV_C_STATUS_RED, 1.0f, "Código expirado");
+    d64Status(x, y + 490.0f, col, 1, NV_C_PRESSURE_CRIT, 1.0f, "Código expirado");
   }
   gfx_opacidade_grupo = grupo * entradaColuna[2];
   corRet((GfxRect){x + in * 576 / 1344, y + 45, NV_BORDER_FLOW00_HAIRLINE, 440}, 0, NV_C_GLASS_DIVIDER, 1);
@@ -1960,7 +1977,7 @@ static void desenharD65(LgVista v) {
   aro(caixa, NV_R_PANEL, NV_C_GLASS_DIVIDER, 1);
   if (falha) {
     circulo(cx, y + 40, LG_CIRCULO, "aj_wifi-off", 1, 0);
-    linha(LG_TXT(TITLE), 34, "Não foi possível começar sem conta", NV_C_STATUS_RED, x, y + 144, w, 1, 1);
+    linha(LG_TXT(TITLE), 34, "Não foi possível começar sem conta", NV_C_PRESSURE_CRIT, x, y + 144, w, 1, 1);
     d64ParagrafoCentro(LG_TXT(BODY), lead, "Confira a conexão da TV e tente de novo. Nada nesta TV foi alterado.",
                        NV_C_GLASS_FG_62, x + LG_PAD, y + 194, w - 2 * LG_PAD, 3);
     y += 330;
@@ -2020,6 +2037,7 @@ void login_desenhar(Uint32 agora) {
                 teclado_painel_furo(&furoTeclado.x, &furoTeclado.y,
                                     &furoTeclado.w, &furoTeclado.h);
   if (comFuro) gfx_furo_definir(&furoTeclado);
+  TXT_INI();
   int a1 = a1Ligada();
   if (!a1) fundoSnap.valido = 0;
   ponteiro_camada();
@@ -2119,7 +2137,12 @@ void login_desenhar(Uint32 agora) {
   if (comFuro) gfx_furo_limpar();
   if (modo == LG_EMAIL && lgNuvem()) teclado_desenhar(agora);
   ajustes_acento_entrada(acentoAnterior);
+  TXT_FIM();
 }
+
+// Entradas publicas na camada da interface (escala.h).
+void login_evento(const SDL_Event *e) { TXT_INI(); login_evento_(e); TXT_FIM(); }
+void login_atualizar(float dt, Uint32 agora) { TXT_INI(); login_atualizar_(dt, agora); TXT_FIM(); }
 
 int login_concluido(void) { return lgLogada() && saida >= 1.0f; }
 void login_permitir_voltar(int sim) { permitirVoltar = sim ? 1 : 0; if (!sim) pediuVoltar = 0; }

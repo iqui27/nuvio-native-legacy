@@ -51,12 +51,14 @@ static int    (*canalDoJogo)(const Lembrete *, char *, size_t, char *, size_t, c
 
 // Geometria T10-PAAPc (refs/VMxv6.png -> refs/b1omps.png):
 // capsula de repouso (relogiocap.h) <-> ilha E-04 (1232,31,640,258).
-#define GLEM_PAAPC_X   (1872.0f - REL_W)
+// GLEM_DX: a tela virtual (escala.h) alem da real; zero em 100%.
+#define GLEM_DX        (NV_VTELA_W - NV_LAYOUT_REAL_W)
+#define GLEM_PAAPC_X   (1872.0f + GLEM_DX - REL_W)
 #define GLEM_PAAPC_Y   REL_TOPO
 #define GLEM_PAAPC_W   REL_W
 #define GLEM_PAAPC_H   REL_H
 #define GLEM_PAAPC_R   (REL_H * 0.5f)
-#define GLEM_E04_X     1232.0f
+#define GLEM_E04_X     (1232.0f + GLEM_DX)
 #define GLEM_E04_Y       31.0f
 #define GLEM_E04_W      640.0f
 #define GLEM_E04_H      258.0f
@@ -528,7 +530,7 @@ static void glemDesenharAvisoPill(const char *texto, float a, float yBase,
                                   float ar, float ag, float ab) {
   TxtLinha t = txt_linha_corta(TXT_BODY, texto, GFX_TOK_BYTES(NV_C_GLASS_FG), 255, 900.0f);
   float w = (float)t.w + 96.0f, h = 60.0f;
-  GfxRect r = { NV_TELA_W - NV_MARGEM_X - w, yBase - 16.0f * (1.0f - a), w, h };
+  GfxRect r = { NV_TELA_W - 96.0f - w, yBase - 16.0f * (1.0f - a), w, h };
   int semAroAnt = gfx_vidro_sem_aro;
   gfx_vidro_sem_aro = 1;
   gfx_vidro_ou_solido(r, 0.5f, GFX_VIDRO_DENS, a, GFX_TOK_RGB(NV_C_GLASS_SOLID), 0.96f);

@@ -2,6 +2,7 @@
 #include "ajustes.h"
 #include "anim.h"
 #include "text.h"
+#include "movfoco.h"
 #include "plrui.h"
 #include "layout.h"
 #include "ponteiro.h"
@@ -66,9 +67,8 @@ void botao_luz(GfxRect r, float foco, float a) {
 }
 
 float botao_largura(const char *rotulo, const char *icone, int primario) {
-  TxtLinha l = txt_linha(TXT_DET_BOTAO, rotulo, 0, 0, 0, 255);
-  float w = (float)l.w + (primario ? BOTAO_PAD_X : BOTAO_PAD_X2) * 2.0f;
-  if (icone && icone[0]) w += BOTAO_ICONE + BOTAO_ICONE_GAP;
+  TxtLinha l = txt_linha(TXT_CB_22B, rotulo, 0, 0, 0, 255);
+  float w = (float)l.w + (icone && icone[0] ? 48.0f + BOTAO_ICONE + BOTAO_ICONE_GAP : (primario ? BOTAO_PAD_X : BOTAO_PAD_X2) * 2.0f);
   return w;
 }
 
@@ -124,7 +124,20 @@ static void desenharPilula(GfxRect r, const char *rotulo, const char *icone,
   float temIcone = (icone && icone[0]) ? 1.0f : 0.0f;
   float grupo, x0, padx = primario ? BOTAO_PAD_X : BOTAO_PAD_X2;
 
-  if (estilo != PILULA_PADRAO) {
+  if (layout_tv_ativo()) {
+    float k = anim_clamp(foco, 0.0f, 1.0f), q = ajustes_foco_branco() ? 1.0f - k * k : 1.0f;
+    if (q > 0.004f) {
+      if (vidro) gfx_vidro_painel_sem_aro(r, raio, 0.55f, a * q);
+      else gfx_cor(r, raio, BT_REP_R, BT_REP_G, BT_REP_B, a * q);
+    }
+    if (!ajustes_foco_branco()) {
+      if (k > 0.004f) gfx_cor((GfxRect){ r.x - 4.0f * k, r.y - 4.0f * k, r.w + 8.0f * k, r.h + 8.0f * k }, raio, 1, 1, 1, 0.17f * k * a);
+      tinta = GFX_CINZA_RGB(emFoco ? 255 : BT_TEXTO_REP);
+    } else {
+      if (k > 0.004f) movfoco_acetinado(r, 1.0f, k, a);
+      tinta = movfoco_tinta(k, 1.0f) >> 8;
+    }
+  } else if (estilo != PILULA_PADRAO) {
     if (vidro) gfx_vidro_painel_sem_aro(r, raio, 0.55f, a);
     else gfx_cor(r, raio, BT_REP_R, BT_REP_G, BT_REP_B, a);
     if (estilo == PILULA_PLANA) {
@@ -162,7 +175,7 @@ static void desenharPilula(GfxRect r, const char *rotulo, const char *icone,
     }
   }
 
-  l = txt_linha(TXT_DET_BOTAO, rotulo, GFX_RGB_BYTES(tinta), 255);
+  l = txt_linha(TXT_CB_22B, rotulo, GFX_RGB_BYTES(tinta), 255);
   grupo = (float)l.w + temIcone * (BOTAO_ICONE + BOTAO_ICONE_GAP);
   x0 = alinhar ? r.x + padx : r.x + (r.w - grupo) * 0.5f;
   if (temIcone > 0.0f) {

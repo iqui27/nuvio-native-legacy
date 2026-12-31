@@ -128,8 +128,17 @@ __attribute__((weak)) const CatItem *cat_item(int idx) {
   return NULL;
 }
 
-#define Q_W 1920.0f
-#define Q_H 1080.0f
+// Interface abaixo de 100%: a pagina inteira na tela virtual (1920 / fator). Acima
+// de 100% a geometria continua a da prancha e so o texto cresce.
+static float cqFator(void) { float k = gfx_escala_txt(); return k < 1.0f ? k : 1.0f; }
+#define CQ_INI() float cqAnt_ = gfx_escala(); gfx_escala_sair(cqFator())
+#define CQ_FIM() gfx_escala_sair(cqAnt_)
+#define CQ_ANC(v) ((v) / cqFator())            // fica no mesmo pixel real
+#define CQ_SOBRA(v) (CQ_ANC(v) - (v))          // o que a medida ganha na tela virtual
+#define CQ_X CQ_ANC(96.0f)
+#define CQ_DIR CQ_ANC(1824.0f)
+#define Q_W CQ_ANC(1920.0f)
+#define Q_H CQ_ANC(1080.0f)
 #define ABRIR_MS 320.0f
 #define FECHAR_MS 180.0f
 #define MAX_ITENS (CACA_FILMES_MAX + 24)   // a jornada inteira e o pe
@@ -398,7 +407,7 @@ static int fam_caca(int tipo, const char *chave) {
 
 static void reconstruir_rail_jdet(int snap);
 
-// Coordenadas das pranchas em 1920 x 1080, dentro da escala de tela.
+// Coordenadas das pranchas em 1920 x 1080, ancoradas na tela virtual (CQ_ANC).
 static void poe(Item *it, int *n, int id, GfxRect r) {
   if (*n < MAX_ITENS) it[(*n)++] = (Item){id, r};
 }
@@ -455,9 +464,13 @@ static int inicial_jornada(void) {
   return nSug ? B_SUG0 : B_JOR_CACAR;
 }
 
+// O texto diante da camada ativa: 1 quando a pagina ja desenha no fator dele.
+static float escala_texto(void) { return gfx_escala_txt() / gfx_escala(); }
+
 static float largura(TxtEstilo est, const char *s) {
+  float escala = escala_texto();
   TXT_INI();
-  float w = txt_largura(est, s) * gfx_escala_txt();
+  float w = txt_largura(est, s) * escala;
   TXT_FIM();
   return w;
 }
@@ -600,24 +613,33 @@ static void cor(GfxRect r, float raio, Tinta t, float a) {
 
 // A linha e branca e a cor entra no desenho: a tinta do foco anda sem rasterizar.
 static void texto_tom(TxtLinha l, float x, float y, Tinta t, float a) {
-  float escala = gfx_escala_txt();
+  float escala = escala_texto();
   l.w /= escala; l.h /= escala;
   TXT_INI();
   txt_desenhar_tom(l, x / escala, y / escala, canal(t, 24), canal(t, 16), canal(t, 8), a * canal(t, 0));
   TXT_FIM();
 }
 
+static TxtLinha linha_corta(TxtEstilo est, const char *s, float w) {
+  float escala = escala_texto();
+  TXT_INI();
+  TxtLinha l = txt_linha_corta(est, s, 255, 255, 255, 255, w / escala);
+  TXT_FIM();
+  l.w *= escala; l.h *= escala;
+  return l;
+}
+
 static void texto(TxtEstilo est, const char *s, float x, float y, float w, Tinta t, float a) {
-  texto_tom(t21_texto_linha(est, s, 255, 255, 255, 255, w), x, y, t, a);
+  texto_tom(linha_corta(est, s, w), x, y, t, a);
 }
 
 static void centro(TxtEstilo est, const char *s, GfxRect r, Tinta t, float a) {
-  TxtLinha l = t21_texto_linha(est, s, 255, 255, 255, 255, r.w - 12);
+  TxtLinha l = linha_corta(est, s, r.w - 12);
   texto_tom(l, r.x + (r.w - l.w) * .5f, r.y + (r.h - l.h) * .5f, t, a);
 }
 
 static void corpo(const char *s, float x, float y, float w, float a) {
-  float escala = gfx_escala_txt();
+  float escala = escala_texto();
   TXT_INI();
   txt_bloco_corta(PAPEL(BODY), s, T21_TEXT_R, T21_TEXT_G, T21_TEXT_B, x / escala, y / escala, w / escala, 30,
                   a * .88f, 4);
@@ -990,7 +1012,7 @@ void conquistas_evento(const SDL_Event *e) {
 }
 
 int conquistas_teste_itens(int *ids, GfxRect *rs, int max) {
-  ESCALA_REAL_INI();
+  CQ_INI();
   Item it[MAX_ITENS];
   int n = montar(it), i;
   float k = gfx_escala();
@@ -998,7 +1020,7 @@ int conquistas_teste_itens(int *ids, GfxRect *rs, int max) {
     ids[i] = it[i].id;
     rs[i] = (GfxRect){it[i].r.x * k, it[i].r.y * k, it[i].r.w * k, it[i].r.h * k};
   }
-  ESCALA_REAL_FIM();
+  CQ_FIM();
   return i;
 }
 
@@ -1019,12 +1041,12 @@ void conquistas_desenhar_foco_trava(void) {
       quadroTrava != gfx_quadro_n || !travaui_foco_origem()) return;
   Item item = focoTrava;
   focoTrava.id = 0;
-  ESCALA_REAL_INI();
+  CQ_INI();
   if (item.id >= B_FILME0) {
     if (item.id - B_FILME0 < jdetNMap) jor_filmes(1, item.id - B_FILME0);
   } else
     jor_item(item, 1);
-  ESCALA_REAL_FIM();
+  CQ_FIM();
 }
 
 void conquistas_desenhar(Uint32 agora) {
@@ -1032,7 +1054,7 @@ void conquistas_desenhar(Uint32 agora) {
   focoTrava.id = 0;
   float a = anim_suave(entrada);
   if (a < .002f) return;
-  ESCALA_REAL_INI();
+  CQ_INI();
   fundoPagina(a);
   if (view == V_JDET) detalhe_jornada(a); else ui_desenhar(a);
   Item itens[MAX_ITENS];
@@ -1041,8 +1063,8 @@ void conquistas_desenhar(Uint32 agora) {
     GfxRect r = itens[i].r;
     ponteiro_alvo(r.x, r.y, r.w, r.h, pt_foco, pt_ativar, itens[i].id, versaoAlvos);
   }
-  if (!travaui_cobre_ilha()) relogio(NV_TELA_W - REL_MARGEM_D, REL_TOPO, 0, a);
-  ESCALA_REAL_FIM();
+  if (!travaui_cobre_ilha()) relogio(NV_TELA_W - CQ_ANC(REL_MARGEM_D), CQ_ANC(REL_TOPO), 0, a);
+  CQ_FIM();
 }
 
 // ------------------------------------------------------------ celebracao pos-creditos

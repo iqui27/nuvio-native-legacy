@@ -35,13 +35,14 @@ void ftv_viva_textos(float f, float *curto, float *completo) { *curto = 1 - f; *
 // O worker testa o mapeamento do HTTP. Aqui a folha real combina a causa
 // publicada e a dica, sem incentivar uma nova consulta durante a pausa.
 static const char *motivoTeste, *dicaTeste;
+static int repeteTeste;
 static int diagnosticosTeste;
 int addons_motivo_vazio_dica(char *dst, unsigned tam, const char **dica) {
   diagnosticosTeste++;
   if (dica) *dica = dicaTeste;
   if (!motivoTeste) return addons_motivo_vazio(dst, tam);
   snprintf(dst, tam, "%s", motivoTeste);
-  return 1;
+  return repeteTeste ? 2 : 1;
 }
 
 static void test_f10_orientacao_vazia(void) {
@@ -54,6 +55,14 @@ static void test_f10_orientacao_vazia(void) {
   assert(voltar);
   assert(!strcmp(texto, "Limite atingido. Tente novamente mais tarde"));
   assert(!strstr(texto, "Recarregar") && !strstr(texto, ".."));
+  // Sem internet: a causa ja termina em ponto e o Recarregar continua.
+  repeteTeste = 1;
+  motivoTeste = "A TV está sem internet.";
+  dicaTeste = "Confira a internet da TV.";
+  texto = fraseFolhaVazia(frase, sizeof frase, &voltar);
+  assert(!strcmp(texto, "A TV está sem internet. Confira a internet da TV."));
+  assert(!voltar);
+  repeteTeste = 0;
   motivoTeste = "Exemplo não respondeu";
   dicaTeste = NULL;
   texto = fraseFolhaVazia(frase, sizeof frase, &voltar);

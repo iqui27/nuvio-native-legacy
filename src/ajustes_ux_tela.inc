@@ -523,6 +523,7 @@ static const Item TELA[] = {
         OPC(AJ_ARTE_TOM),
         OPC(AJ_FUNDO),
         OPC(AJ_FUNDO_ACENTO),
+        OPC(AJ_BIB_FUNDO),
         OPC(AJ_COR_LOGO),
         OPC(AJ_VIDRO),
         OPC(AJ_VIDRO_CONTORNO),

@@ -73,8 +73,8 @@ static inline float pn_vivo(const void *dono, int item, int focado) {
 #define PN_ACAO_H   56.0f      // botao da pagina, da folha e da pergunta
 #define PN_FINO_H   44.0f      // aba e filtro
 #define PN_CARTAO_R 24.0f      // cartao e linha
-#define PN_CARTAZ_R 16.0f
-#define PN_CARTAZ   1.10f      // o cartaz em foco; os vizinhos ficam em PN_VIZINHO
+#define PN_CARTAZ_R (ajustes_raio_poster_px())
+#define PN_CARTAZ   1.08f      // o cartaz em foco (1 + FOCO_ZOOM); os vizinhos ficam em PN_VIZINHO
 #define PN_VIZINHO  0.70f
 #define PN_VAO      12.0f
 #define PN_LINHA1   64.0f      // linha de lista com uma linha de texto
@@ -93,7 +93,7 @@ static inline TxtEstilo pn_estilo(int corpo, int peso) {
 #define PN_APOIO pn_estilo(18, 500)
 #define PN_VALOR pn_estilo(22, 500)
 // A arte tem raio 16; miniatura cede na proporcao.
-static inline float pn_cartaz_raio(float w) { float r = w * .12f; return r < 6 ? 6 : r > PN_CARTAZ_R ? PN_CARTAZ_R : r; }
+static inline float pn_cartaz_raio(float w) { float lim = ajustes_raio_poster_px(), r = w * .12f; return r > lim ? lim : lim < 6 ? lim : r < 6 ? 6 : r; }
 #define PN_TXT(papel) pn_estilo(NV_TXT_##papel##_SIZE, NV_TXT_##papel##_WEIGHT)
 
 static inline unsigned pn_mistura(unsigned de, unsigned ate, float k) {
@@ -166,11 +166,11 @@ static inline float pn_lado(const void *dono, int base, int n, int i, int foco) 
   return pn_vizinhos(x, n, i, foco) + (foco >= 0 ? pn_limX : 0);
 }
 
-// A pose do item em foco: sobe, anda `dx` e afunda inteiro no OK, com o conteudo
-// junto. Feche com gfx_sem_transformar().
+// A pose do item em foco: parada (sem subida), afunda no OK. Feche com gfx_sem_transformar().
 static inline void pn_pose(GfxRect r, float dx, float f) {
   float s = 1 - (1 - NV_MV_TOQUE_ESC) * pn_toque * (f > 1 ? 1 : f);
-  gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, s, dx, anim_politica_reduzida ? 0 : -NV_MV_FOCO_LIFT * f);
+  (void)dx;
+  gfx_transformar(r.x + r.w * .5f, r.y + r.h * .5f, s, 0, 0);
 }
 // O reflexo que cruza o botao uma vez, 90 ms depois de o foco chegar.
 static inline void pn_brilho(GfxRect r, float a) {
@@ -192,9 +192,9 @@ static inline void pn_foco(GfxRect r, float raio, float a) {
   if (a <= .004f) return;
   if (pn_toque != 0 && !gfx_transformado()) r = pn_maior(r, -4, -4, pn_toque);   // sem pn_pose: so a placa
   if (raio > r.h * .5f) raio = r.h * .5f;
-  if (!ajustes_foco_branco()) {            // Discreto: vidro branco a 17% por cima do repouso
-    r = pn_maior(r, 2, 2, 1);
-    gfx_cor(r, fminf(raio / r.h, .5f), 1, 1, 1, .17f * a);
+  if (!ajustes_foco_branco()) {            // Discreto: vidro branco a 17%, 4 px maior
+    r = pn_maior(r, 4, 4, 1);
+    gfx_cor(r, fminf((raio + 4) / r.h, .5f), 1, 1, 1, .17f * a);
     return;
   }
   if (!gfx_efeitos_minimos()) {
@@ -221,10 +221,12 @@ static inline void pn_placa(GfxRect r, float raio, int ligado, float f, float a)
 // 44 = 16 | icone 19 | 8 | 20/600 | 18.
 __attribute__((weak)) int pn_ilha = 0;     // 1 enquanto se desenha dentro da Ilha ou de uma folha
 static inline unsigned pn_tinta_botao(unsigned repouso, float f) {
-  return pn_ilha ? pn_tinta(repouso, f) : pn_mistura(repouso, movfoco_tinta(1, 1), pn_luz(f));
+  if (pn_ilha) return pn_tinta(repouso, f);
+  if (!ajustes_foco_branco()) return repouso;
+  return pn_mistura(repouso, movfoco_tinta(1, 1), pn_luz(f));
 }
 static inline void pn_material(GfxRect r, int aba, float sel, float f, float a) {
-  float k = pn_luz(f), q = 1 - k;
+  float k = pn_luz(f), q = ajustes_foco_branco() ? 1 - k : 1;
   if (a <= .002f) return;
   if (pn_ilha) {
     if (aba && sel < .004f) pn_foco(r, r.h, a * k); else pn_placa(r, r.h, sel > .5f, f, a);
@@ -234,6 +236,10 @@ static inline void pn_material(GfxRect r, int aba, float sel, float f, float a) 
   else {
     gfx_cor(r, .5f, GFX_TOK_RGB(NV_C_SENSE_VEU), .30f * a * q);      // escurece a arte sob o vidro
     gfx_cor(r, .5f, 1, 1, 1, (.10f + .10f * sel) * a * q);
+  }
+  if (!ajustes_foco_branco()) {
+    if (k > .004f) gfx_cor(pn_maior(r, 4, 4, k), .5f, 1, 1, 1, .17f * a * k);
+    return;
   }
   if (!aba || k > .004f) movfoco_acetinado(r, pn_idade, k, aba ? k * a : a);
 }

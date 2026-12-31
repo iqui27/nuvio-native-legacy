@@ -9,7 +9,7 @@
 #include <math.h>
 #include <string.h>
 
-#define PLR_ACAO_H 60.0f
+#define PLR_ACAO_H 56.0f
 #define PLR_ACAO_BASE 136.0f
 #define PLR_ACAO_TRILHO 180.0f
 

@@ -452,7 +452,7 @@ static void psLinha(GfxRect r, const char *ico, const char *tit, const char *sub
   if (seta) gfx_icone((GfxRect){ (float)(int)(dir - 43.0f), (float)(int)(yc - 11.0f), 22.0f, 22.0f }, "aj_chevron-right", tr / 255.0f, tg / 255.0f, tb / 255.0f, 0.75f * a);
   txtC(TXT_PAPEL_BODY_L, tit, tr, tg, tb, r.x + 62.0f, sub ? yc - 13.0f : yc, PS_RW - 62.0f - (val ? 260.0f : 60.0f), a);
   if (sub) {
-    unsigned tok = cor == 1 ? NV_C_PRESSURE_OK : NV_C_AMBER;
+    unsigned tok = cor == 1 ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN;
     if (cor) txtC(TXT_PAPEL_CAPTION, sub, GFX_TOK_BYTES(tok), r.x + 62.0f, yc + 13.0f, PS_RW - 72.0f, a);
     else txtC(TXT_PAPEL_CAPTION, sub, tr, tg, tb, r.x + 62.0f, yc + 13.0f, PS_RW - 122.0f, PS_CINZA * a);
   }
@@ -538,7 +538,7 @@ static void psDesenharVelocidade(float a) {
 }
 static void psDesenharRelatorio(float a) {
   int ok = P.relEstado == 2, falhou = P.relEstado == 3, comCod = ok && P.relCodigo[0];
-  unsigned tok = falhou ? NV_C_AMBER : NV_C_PRESSURE_OK;
+  unsigned tok = falhou ? NV_C_PRESSURE_WARN : NV_C_PRESSURE_OK;
   float tx = PS_L;
   if (ok || falhou) {
     gfx_icone((GfxRect){ PS_L + 1.0f, PY(143.0f), 26.0f, 26.0f }, falhou ? "aj_triangle-alert" : "aj_check", GFX_TOK_RGB(tok), a);

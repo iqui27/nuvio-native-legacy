@@ -304,7 +304,7 @@ static void fnTela(int t, float x, float y, float a) {
     cor(x + 16, y + 60, 358, 200, 22, NV_C_AJ_PECA_26272E, a);
     cor(x + 70, y + 104, 250, 112, 16, NV_C_AJ_PECA_0C0E14, a);
     tx(TXT_VOD_15B, i18n("Permitir esta conexão?"), x + 88, y + 128, 214, NV_C_GLASS_FG, a, TF_ESQ);
-    tx(TXT_VOD_13M, C.par.celNome, x + 88, y + 151, 214, NV_C_GLASS_FG_66, a, TF_ESQ);
+    tx(TXT_PAPEL_MIN, C.par.celNome, x + 88, y + 151, 214, NV_C_GLASS_FG_66, a, TF_ESQ);
     cor(x + 88, y + 172, 84, 28, 14, NV_C_GLASS_FG, a); cor(x + 180, y + 172, 78, 28, 14, NV_C_GLASS_CHIP, 1.6f * a);
     tx(TXT_VOD_28B, i18n("Agora responda na TV"), x + 16, y + 304, 358, NV_C_GLASS_FG, a, TF_ESQ);
     bloco(TXT_VOD_16M, i18n("Escolha Permitir com o controle da TV. A conexão só começa depois disso."), x + 16, y + 328, 358, 23, 3, 0.66f * a);
@@ -315,7 +315,7 @@ static void fnTela(int t, float x, float y, float a) {
   { const char *v = C.fase == F_VOO || C.fase == F_CHEGOU ? mostra() : "";
     int pisca = reduz() || fmodf(C.t, 1.06f) < 0.6f;
     float w;
-    cor(x + 16, y + 52, 190, 40, 20, NV_C_GLASS_CHIP, a); cor(x + 32, y + 67, 10, 10, 5, NV_C_V3_OK, a);
+    cor(x + 16, y + 52, 190, 40, 20, NV_C_GLASS_CHIP, a); cor(x + 32, y + 67, 10, 10, 5, NV_C_PRESSURE_OK, a);
     tx(TXT_VOD_15B, i18n("Conectado"), x + 52, y + 72, 140, NV_C_GLASS_FG, a, TF_ESQ);
     cor(x + 16, y + 108, 358, 150, 20, NV_C_AJ_PECA_26272E, a);
     tx(TXT_VOD_15M, C.campo, x + 34, y + 152, 322, NV_C_GLASS_FG_66, a, TF_ESQ);
@@ -349,7 +349,7 @@ static float campo(float y, float a, float dy) {
   GfxRect r = { X0 + 56, Y0 + y + dy, 840, 110 };
   cor(56, y + dy, 840, 110, 22, NV_C_GLASS_FG, 0.085f * a);
   if (vivo) { ajustes_acento_marca(&ar, &ag, &ab); gfx_luz_canto(r, 22.0f / r.h, r.w * 0.9f, r.h * 0.5f, r.w * 0.8f, ar, ag, ab, (0.18f + 0.16f * p) * a * AA); }
-  if (ok) gfx_luz_canto(r, 22.0f / r.h, 0, r.h * 0.5f, r.w * (0.4f + 0.7f * fminf(1, C.t * 3)), GFX_TOK_RGB(NV_C_V3_OK), 0.42f * a * AA);
+  if (ok) gfx_luz_canto(r, 22.0f / r.h, 0, r.h * 0.5f, r.w * (0.4f + 0.7f * fminf(1, C.t * 3)), GFX_TOK_RGB(NV_C_PRESSURE_OK), 0.42f * a * AA);
   tx(TXT_VOD_18M, C.campo, 84, y + 32 + dy, 784, NV_C_GLASS_FG_66, a, TF_ESQ);
   if (ok) tx(TXT_VOD_28B, mostra(), 84, y + 72 + dy, 784, NV_C_GLASS_FG, 1, TF_ESQ);
   else if (C.fase == F_ESCREVENDO) for (int i = 0; i < 3; i++) cor(84 + i * 24, y + 65 + dy, 14, 14, 7, NV_C_GLASS_FG, (reduz() ? 1 - 0.35f * (float)i : 0.3f + 0.7f * fmaxf(0, sinf(C.t * 3.85f - (float)i * 0.9f))) * a);
@@ -412,7 +412,7 @@ static void botoes(int ini) {
 }
 static void item(int i, float y, const char *icn, const char *s) {
   float dy, k = chega(i, &dy);
-  ic(icn, 56, y + dy, 24, NV_C_V3_OK, k); tx(TXT_AJ_SUB, s, 94, y + dy, 780, NV_C_GLASS_FG_88, k, TF_ESQ);
+  ic(icn, 56, y + dy, 24, NV_C_PRESSURE_OK, k); tx(TXT_AJ_SUB, s, 94, y + dy, 780, NV_C_GLASS_FG_88, k, TF_ESQ);
 }
 static void nota(const char *icn, const char *s) { float dy, k = chega(6, &dy); ic(icn, 56, 729 + dy, 22, NV_C_GLASS_FG_66, k); tx(TXT_AJ_SUB, s, 90, 729 + dy, 800, NV_C_GLASS_FG_88, k, TF_ESQ); }
 static void estado(float y, const char *s, unsigned c) { float dy, k = chega(3, &dy); cor(56, y - 5 + dy, 10, 10, 5, c, k); tx(TXT_AJ_18, s, 76, y + dy, 800, NV_C_GLASS_FG, k, TF_ESQ); }
@@ -430,7 +430,7 @@ static void pintar(GfxRect r, int p, float a) {
   gfx_luz_canto(r, (float)NV_R_ISLAND_MODAL / r.h, r.w * 0.92f, r.h * 0.98f, r.w * 0.62f, ar, ag, ab, 0.45f * a);
   celular();
   k = chega(0, &dy);
-  ic(CAB[C.fase], 56, 71 + dy, 26, C.fase == F_CHEGOU ? NV_C_V3_OK : C.fase == F_SEM ? NV_C_STATUS_YELLOW : NV_C_GLASS_FG_88, k);
+  ic(CAB[C.fase], 56, 71 + dy, 26, C.fase == F_CHEGOU ? NV_C_PRESSURE_OK : C.fase == F_SEM ? NV_C_PRESSURE_WARN : NV_C_GLASS_FG_88, k);
   tx(TXT_AJ_SUB, C.ctx, 96, 71 + dy, 780, NV_C_GLASS_FG_66, k, TF_ESQ);
   int confirmando = C.fase == F_PERMITIR && C.par.estado == COMP_PAR_CONFIRMANDO;
   tx(TXT_VOD_38B, i18n(confirmando ? "Conectando…" : falha ? "O código não valeu" : TIT[C.fase]), 56, 128 + dy, 840, NV_C_GLASS_FG, k, TF_ESQ);
@@ -465,7 +465,7 @@ static void pintar(GfxRect r, int p, float a) {
       if (n == 6) snprintf(b, sizeof b, "%.3s %.3s", c, c + 3); else snprintf(b, sizeof b, "%s", n ? c : "··· ···");
       tx(TXT_AJ_NUM64, b, 352, y + 102 + dy, 520, vivo ? NV_C_GLASS_FG : NV_C_GLASS_FG_38, k, TF_ESQ);
       if (vivo) { snprintf(t, sizeof t, i18n("Vale por mais %d:%02d"), C.par.restanteS / 60, C.par.restanteS % 60); tx(TXT_AJ_SUB, t, 352, y + 160 + dy, 520, NV_C_GLASS_FG_88, k, TF_ESQ); }
-      cor(352, y + 197 + dy, 10, 10, 5, falha ? NV_C_V3_ERRO : vivo ? NV_C_V3_OK : NV_C_STATUS_YELLOW, k);
+      cor(352, y + 197 + dy, 10, 10, 5, falha ? NV_C_PRESSURE_CRIT : vivo ? NV_C_PRESSURE_OK : NV_C_PRESSURE_WARN, k);
       tx(TXT_AJ_18, i18n(falha ? "Sem código agora" : vivo ? "Esperando o celular" : "Preparando o código…"), 372, y + 202 + dy, 500, NV_C_GLASS_FG, k, TF_ESQ);
       break; }
     case F_PERMITIR: {
@@ -474,7 +474,7 @@ static void pintar(GfxRect r, int p, float a) {
       tx(TXT_G23B, i18n("Este celular poderá"), 84, y + 38 + dy, 780, NV_C_GLASS_FG, k, TF_ESQ);
       if (pf && pf->nome[0]) snprintf(s, sizeof s, i18n("Usar só o perfil %s"), pf->nome); else snprintf(s, sizeof s, "%s", i18n("Usar só este perfil"));
       { const char *I[3] = { "aj_keyboard", "aj_play", "aj_user-round" }, *S[3] = { i18n("Escrever nos campos que você abrir"), i18n("Controlar o que está tocando"), s };
-        for (int i = 0; i < 3; i++) { ic(I[i], 84, y + 84 + i * 42 + dy, 24, NV_C_V3_OK, k); tx(TXT_AJ_SUB, S[i], 122, y + 84 + i * 42 + dy, 740, NV_C_GLASS_FG_88, k, TF_ESQ); } }
+        for (int i = 0; i < 3; i++) { ic(I[i], 84, y + 84 + i * 42 + dy, 24, NV_C_PRESSURE_OK, k); tx(TXT_AJ_SUB, S[i], 122, y + 84 + i * 42 + dy, 740, NV_C_GLASS_FG_88, k, TF_ESQ); } }
       nota("aj_smartphone", i18n("Você pode desconectar quando quiser em Perfil, Celulares."));
       break; }
     case F_SEM: break;
@@ -483,7 +483,7 @@ static void pintar(GfxRect r, int p, float a) {
       if (C.fase == F_CHAMANDO) snprintf(s, sizeof s, i18n("Chamando %s"), nome);
       else if (C.fase == F_ESCREVENDO) snprintf(s, sizeof s, i18n("%s com o campo aberto"), nome);
       else if (C.fase == F_CHEGOU) snprintf(s, sizeof s, i18n("Enviado por %s"), nome);
-      if (C.fase == F_VOO) letras(y); else estado(y + 142, s, NV_C_V3_OK);
+      if (C.fase == F_VOO) letras(y); else estado(y + 142, s, NV_C_PRESSURE_OK);
       if (C.fase == F_ESCREVENDO) nota("aj_timer", i18n("O campo fica aberto no celular enquanto esta tela estiver aqui."));
       if (C.fase == F_CHEGOU && C.senha) nota("aj_shield-check", i18n("Senhas e chaves chegam escondidas: só os quatro últimos sinais aparecem."));
   }

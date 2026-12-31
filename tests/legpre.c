@@ -17,7 +17,7 @@ void legenda_pre_descartar(const char *m) { (void)m; }
 // Executa a definicao de fonte real com os demais efeitos do player falsos.
 static int aberto = 1, mini, comVideo, durFonteAvisada, pedProximaFonte;
 static int durFonteEsperadaOk, duracaoReal, durCurtaAvisado;
-static int durPassouAvisado, esperandoFonte, erroFonte;
+static int durPassouAvisado, esperandoFonte, erroFonte, durTrocaNova;
 static Uint32 toastAte, durFonteAcaoAte;
 static double retomarPct;
 // O caminho testado abre uma mídia direta na mesma sessão, sem retomada,

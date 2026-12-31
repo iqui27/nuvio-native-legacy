@@ -124,7 +124,7 @@ static int painelAmigos(void);
 #define SP_W          telefoneui_largura(MODAL21_FOLHA_LISTA_W, NV_TELA_W, NV_SP_COLUMNS)
 #define SP_Y          (painelAmigos() ? (float)NV_SP_TV_SAFE : (float)NV_SP_COLUMNS)
 #define SP_TETO_BASE  (NV_TELA_H - (float)NV_SP_TV_SAFE)
-#define SP_H_MAX      992.0f   /* D1: teto em y1032 (992) */
+#define SP_H_MAX      (992.0f + NV_TELA_H - NV_LAYOUT_REAL_H)   /* D1: teto 48 px acima do pe (992 a 100%) */
 #define SP_H_MIN      280.0f
 #define SP_H          SP_H_MAX
 #define SP_RAIO       ((float)NV_R_PANEL_LG)   /* pranchas de 22/12: $r-panel-lg (32) */
@@ -179,7 +179,7 @@ static void addTecla(SDL_Keycode k, int voltar, int repete);
 static float spAltura(void);
 static float spAlturaAlvo(void);
 static float painelAltura(void);
-static float senseFim, spFim, spAltAtual = SP_H;
+static float senseFim, spFim, spAltAtual = 992.0f;
 static int spPisoLista;
 #define SP_LISTA_BASE  (SP_Y + spAltura() - 24.0f)
 static void agBotao(GfxRect *r, const char *ic, const char *rot, float f, float a);
@@ -3862,7 +3862,7 @@ static float tempoSense;
 // uma caixa fixa: a escuta acontece dentro da propria pilula.
 static GfxRect ilhaSense(void) {
   GfxRect r = ilha_relogio_repouso();
-  if (r.w < 8.0f) r = (GfxRect){ NV_TELA_W - REL_MARGEM_D - REL_W, REL_TOPO, REL_W, REL_H };
+  if (r.w < 8.0f) r = (GfxRect){ NV_TELA_W - REL_MARGEM_D / gfx_escala_txt() - REL_W, REL_TOPO / gfx_escala_txt(), REL_W, REL_H };
   return r;
 }
 void spainel_recolher_sense(void) {
@@ -6809,7 +6809,7 @@ static void desenhaSemRede(float dx, float a) {
   b.x = c.x + c.w - 16.0f - b.w;
   dkBranco(c, 20.0f, 0x08, a);
   dkAroBranco(c, 20.0f, 0x14, a);
-  dkIcone("aj_cloud-off", c.x + 16.0f, c.y + 30.0f, 20.0f, NV_C_AMBER, a);
+  dkIcone("aj_cloud-off", c.x + 16.0f, c.y + 30.0f, 20.0f, NV_C_PRESSURE_WARN, a);
   if (redeBoaEm) {
     char h[16];
     struct tm tm;
@@ -7108,7 +7108,7 @@ static void desenhaSocialCab(int i, float dx, float y, float a) {
 // nao mostra nada a ninguem e nasce com o foco: OK duas vezes sem ler nao
 // publica nada. Devolve a altura ate a fila; dx == -1 so mede.
 static float socialPergunta(float dx, float y0, float a, int alcance) {
-  static const unsigned TINTA[3] = { NV_C_SENSE_BLUE, NV_C_GREEN, NV_C_AMBER };
+  static const unsigned TINTA[3] = { NV_C_SENSE_BLUE, NV_C_PRESSURE_OK, NV_C_PRESSURE_WARN };
   const char *tit = alcance ? "Quem pode ver o que você assiste?" : "Quer aparecer nas sugestões de amizade?";
   const char *txt = alcance
     ? "Até você escolher, sua atividade fica privada. Você pode mudar isso depois em “Como os outros veem você”."
@@ -7301,7 +7301,7 @@ static void desenhaAparecer(int i, float dx, float y, float alt, float a) {
                i18n(recomenda_aparecer() == REC_APARECER_SIM ? "Seu perfil aparece na busca"
                                                              : "Seu perfil não aparece na busca"), 532.0f, a);
   if (lig < 1.0f) dkFundo(t, 16.0f, NV_C_GLASS_SEG_ON, (1.0f - lig) * a);
-  dkFundo(t, 16.0f, NV_C_GREEN, lig * a);
+  dkFundo(t, 16.0f, NV_C_PRESSURE_OK, lig * a);
   dkFundo(b, 12.0f, NV_C_TEXT_PRIMARY, a);
 }
 
@@ -7920,7 +7920,7 @@ static void desenhaExcluirCat(float x0, float y, float a) {
   dkFundo(c, 22.0f, DK_COR(0x28, 0x28, 0x2B, 0xFF), a);
   dkAroBranco(c, 22.0f, 0x18, a);
   dkFundo(d, 24.0f, DK_COR(0xFF, 0x79, 0x79, 0x1C), a);
-  dkIcone("aj_trash-2", d.x + 13.0f, d.y + 13.0f, 22.0f, NV_C_STATUS_RED, a);
+  dkIcone("aj_trash-2", d.x + 13.0f, d.y + 13.0f, 22.0f, NV_C_PRESSURE_CRIT, a);
   dkTextoEm(24, 600, popTitulo, NV_C_TEXT_PRIMARY, d.x + 64.0f, d.y, 48.0f, c.w - 112.0f, a);
   dkTexto(21, 400, popSub, NV_C_GLASS_FG_66, x, y + 84.0f, 648.0f, a);
   for (int i = 0; i < 2 && i < popN; i++) {
@@ -8753,7 +8753,7 @@ static void senseDesenharAviso(GfxRect cr, int row, float a) {
   }
   else if (farolacao_rede_hdr_desligado_ativo()) snprintf(corpo, sizeof corpo, "%s", i18n("O Sense desativou o HDR. Você pode desfazer isso em Saúde da TV."));
   else snprintf(corpo, sizeof corpo, "%s", i18n("Veja os detalhes e diagnostique na Saúde."));
-  senseCaixaAviso(cr, "aj_activity", NV_C_AMBER, tit, 600, 24.0f, 0x12, a);
+  senseCaixaAviso(cr, "aj_activity", NV_C_PRESSURE_WARN, tit, 600, 24.0f, 0x12, a);
   dkBloco(21, 400, corpo, NV_C_GLASS_FG_88, cr.x + 24.0f, cr.y + 61.0f, cr.w - 48.0f, a, 2);
   { GfxRect b = { cr.x + 24.0f, cr.y + 123.0f, 0.0f, 56.0f };
     sensePilula(&b, "aj_arrow-right", i18n("Ver saúde da TV"), 600, 24.0f, senseAnimFoco(row), a); }
@@ -9189,7 +9189,7 @@ static void respLeque(GfxRect c, float a) {
       GfxRecorteAnt ant = gfx_recorte_dentro(c.x, c.y, c.w, c.h);
       const float fp[3] = { 0.0f, 0.5f, 1.0f };
       const unsigned fc[3] = { DK_COR(0x8F, 0xF0, 0xD2, 0x00), DK_COR(0x8F, 0xF0, 0xD2, 0x24), DK_COR(0x8F, 0xF0, 0xD2, 0x00) };
-      gfx_anel((GfxRect){ cx - R, cy - R, R * 2.0f, R * 2.0f }, 0.5f, 3.5f, GFX_TOK_RGB(NV_C_STATUS_GREEN), 0.8f * (1.0f - k) * a);
+      gfx_anel((GfxRect){ cx - R, cy - R, R * 2.0f, R * 2.0f }, 0.5f, 3.5f, GFX_TOK_RGB(NV_C_PRESSURE_OK), 0.8f * (1.0f - k) * a);
       if (w > 0.0f && w < 1.0f) dkDegrade((GfxRect){ c.x - 160.0f + (c.w + 160.0f) * w, c.y, 160.0f, c.h }, 0.0f, 1, 3, fp, fc, a);
       gfx_recorte_voltar(ant);
     }
@@ -10177,7 +10177,8 @@ static int folhaMesma(void) {
   if (w != folhaTelaW || h != folhaTelaH) return 0;
   float acR = 0.0f, acG = 0.0f, acB = 0.0f;
   ajustes_acento(&acR, &acG, &acB);
-  return folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
+  // A copia so nasce a 100 %: trocado o Tamanho da interface, ela mostraria o painel antigo encolhido.
+  return NV_LAYOUT_REAL_W == NV_TELA_W && folhaAba == aba && folhaTecla == spTeclaGer && folhaCtx == gfx_ctx_geracao() && folhaRev == spFundoRev &&
          folhaFoco == foco && fabsf(folhaScroll - scrollY) < 0.01f &&
          folhaVid == (ajustes_vidro() != 0) && fabsf(folhaH - spAltura()) < 0.01f &&
          folhaRevSalvos == salvos_revisao() && folhaRevCatItens == cat_revisao_itens() &&
@@ -10822,7 +10823,7 @@ static void desenharCorpo(float xp, float x, float a, Uint32 agora) {
           if (listaNovaCat && linhas[i].cat == listaNovaCat && !ajustes_animacoes_reduzidas() && agora - listaNovaT < 1700u) {
             float v = 1.0f - (float)(agora - listaNovaT) / 1700.0f;
             gfx_anel((GfxRect){ ra.x - 3.0f, ra.y - 3.0f, ra.w + 6.0f, ra.h + 6.0f }, 21.0f / (fminf(ra.w, ra.h) + 6.0f), 3.0f,
-                     GFX_TOK_RGB(NV_C_STATUS_GREEN), v * v * (3.0f - 2.0f * v) * a);
+                     GFX_TOK_RGB(NV_C_PRESSURE_OK), v * v * (3.0f - 2.0f * v) * a);
           }
 #ifdef NV_TOUCH_UI
           if (spPont && (!telefoneui_ativo() || !ctx_inline_painel_ativo()))

@@ -27,7 +27,7 @@ static void mtvFora(int a, int b) {
 // cliques. Fora dela, recue a mesma camada que a tecla Voltar.
 static int mtvAlvos(GfxRect c, float a) {
   if (!ponteiro_ativo() || !mtvAberta() || !aberto || saindo || a <= .5f) return 0;
-  ponteiro_alvo(0, 0, NV_TELA_W, NV_TELA_H, NULL, mtvFora, 0, 0);
+  ponteiro_alvo(0, 0, NV_VTELA_W, NV_VTELA_H, NULL, mtvFora, 0, 0);
   ponteiro_alvo(c.x, c.y - 64, c.w, c.h + 64, NULL, NULL, 0, 0);
   return 1;
 }
