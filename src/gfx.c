@@ -4840,14 +4840,31 @@ int gfx_foco_dentro(GfxRect r) {
   if (r.w > focoArea.w + 8.0f || r.h > focoArea.h + 8.0f) return 0;
   return cx > focoArea.x && cx < focoArea.x + focoArea.w && cy > focoArea.y && cy < focoArea.y + focoArea.h ? focoArea.on : 0;
 }
+static void focoPapelPintar(GfxRect r, float raio, float F, float a, int claro) {
+  float k = F * a;
+  if (k <= 0.004f) return;
+  if (claro) {
+    static const float pos[2] = { 0.0f, 1.0f };
+    float raioPx = raio * r.h;
+    if (raioPx > r.h * 0.5f) raioPx = r.h * 0.5f;
+    unsigned c[2] = {
+      (NV_C_QR_PAPER & ~255u) | (unsigned)(k * 255.0f + 0.5f),
+      (NV_C_PN_FOCO_PE & ~255u) | (unsigned)(k * 255.0f + 0.5f)
+    };
+    if (!gfx_foco_sem_sombra && !efeitosMinimos) {
+      gfx_sombra_caixa(r, raioPx, 0, 12, 30, (NV_C_PN_SOMBRA_LARGA & ~255u) | (unsigned)(GFX_TOK_A(NV_C_PN_SOMBRA_LARGA) * k * 255.0f + 0.5f));
+      gfx_sombra_caixa(r, raioPx, 0, 2, 6, (NV_C_PN_SOMBRA_JUSTA & ~255u) | (unsigned)(GFX_TOK_A(NV_C_PN_SOMBRA_JUSTA) * k * 255.0f + 0.5f));
+    }
+    gfx_degrade(r, raioPx, 0, 2, pos, c);
+  } else {
+    gfx_cor((GfxRect){ r.x - 4.0f * F, r.y - 4.0f * F, r.w + 8.0f * F, r.h + 8.0f * F }, raio, 1, 1, 1, 0.17f * k);
+  }
+}
 void gfx_foco_pintar(GfxRect r, float raio, float f, float a) {
   float F = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f, k = F * a;
   if (k <= 0.004f || !ajustes_player_foco) return;
   focoArea.on = 0; focoPintando++;
-  if (ajustes_player_foco == 1) {
-    if (!gfx_foco_sem_sombra) gfx_sombra_caixa(r, raio * r.h, 0, 12, 30, (unsigned)(0.42f * k * 255.0f));
-    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_AC_GRAFITE), k);
-  } else gfx_cor((GfxRect){ r.x - 4.0f * F, r.y - 4.0f * F, r.w + 8.0f * F, r.h + 8.0f * F }, raio, 1, 1, 1, 0.17f * k);
+  focoPapelPintar(r, raio, F, a, ajustes_player_foco == 1);
   focoPintando--;
   if (k > 0.5f) { focoTela(&r); focoArea.x = r.x; focoArea.y = r.y; focoArea.w = r.w; focoArea.h = r.h; focoArea.on = ajustes_player_foco; }
 }
@@ -8592,6 +8609,7 @@ static int focoNoAcento(void) {
   return !layout_tv_ativo() || ajustes_foco_acento();
 }
 unsigned gfx_mat_foco_tinta(void) {
+  if (layout_tv_ativo()) return ajustes_foco_branco() ? NV_C_GLASS_BG : NV_C_GLASS_FG;
   return focoNoAcento() ? (ajustes_tinta_sobre_acento() << 8) | 255u : NV_C_GLASS_BG;
 }
 
@@ -8602,11 +8620,11 @@ static void materialTv(GfxRect r, float raio, int papel, float a, int semCaptura
   GfxMatPerfil m = matPerfilTv(papel);
   m.forcarChapado |= semCaptura;
   if (r.w <= 0.0f || r.h <= 0.0f || a <= 0.001f) return;
-  if (papel == GFX_MAT_FOCO && !focoNoAcento()) {
-    gfx_cor(r, raio, GFX_TOK_RGB(NV_C_GLASS_FG), a);
+  if (papel == GFX_MAT_FOCO) {
+    focoPapelPintar(r, raio, 1.0f, a, ajustes_foco_branco());
     return;
   }
-  if (papel == GFX_MAT_FOCO || papel == GFX_MAT_FOCO_ACENTO) {
+  if (papel == GFX_MAT_FOCO_ACENTO) {
     float ar, ag, ab;
     if (ajustes_player_foco) { gfx_foco_pintar(r, raio, 1.0f, a); return; }   // Claro ou Discreto, sem a cor de destaque
     ajustes_acento(&ar, &ag, &ab);

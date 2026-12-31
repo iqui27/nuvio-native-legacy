@@ -8,6 +8,7 @@
 #include "idioma.h"
 #include "idiomacod.h"
 #include "layout.h"
+#include "movfoco.h"
 #include "nv_tokens.h"
 #include <math.h>
 #include <stdio.h>
@@ -191,11 +192,10 @@ static void pilulaFoco(GfxRect r, float a, int video) {
   float ar, ag, ab;
   if (a <= 0.002f) return;
   if (layout_tv_ativo()) {
-    // Direto sobre o video, sempre Claro: so o tamanho nao avisa na cena.
-    if (ajustes_player_foco == 2 && !video)   // Discreto: o mesmo vidro do botao, um pouco maior e mais cheio
+    if (!ajustes_foco_branco())   // Discreto: branco 17%, 4 px maior
       gfx_cor((GfxRect){ r.x - 4.0f, r.y - 4.0f, r.w + 8.0f, r.h + 8.0f }, 0.5f, 1, 1, 1, 0.17f * a);
-    else if (ajustes_player_foco) plrui_foco_claro(r, r.h * 0.5f, a);
-    else gfx_material_tv(r, 0.5f, GFX_MAT_FOCO_ACENTO, a);
+    else if (video) movfoco_acetinado(r, 1.0f, 1.0f, a);
+    else gfx_foco_pintar(r, 0.5f, 1.0f, a);
     return;
   }
   ajustes_acento(&ar, &ag, &ab);
@@ -262,25 +262,33 @@ static float botao(float x, float y, const char *rotulo, const char *icone, floa
   float w = plrui_botao_largura(rotulo, icone);
   GfxRect r = { x, y, w, BT_H };
   float f = anim_clamp(foco, 0.0f, 1.0f), tx = x + BT_PAD;
-  float k = anim_mistura(225.0f, (float)plrui_tinta(), plrui_tinta_f(f)) / 255.0f;
+  float kr, kg, kb;
+  if (video && layout_tv_ativo() && ajustes_foco_branco()) {
+    unsigned mt = movfoco_tinta(f, 225.0f / 255.0f);
+    kr = GFX_TOK_R(mt); kg = GFX_TOK_G(mt); kb = GFX_TOK_B(mt);
+  } else {
+    float k = anim_mistura(225.0f, (float)plrui_tinta(), plrui_tinta_f(f)) / 255.0f;
+    kr = kg = kb = k;
+  }
   // O FOCO E UMA MOLA, nao um limiar: quem chama ja anima o 0..1 (ilha.c,
   // reacao.c) e os que ainda passam 0/1 cravado simplesmente param nos extremos.
-  // Repouso esvai enquanto a pilula do acento cresce, e a tinta vai junto: a
-  // linha e branca e a cor entra no desenho, sem textura nova por passo.
+  // Repouso esvai enquanto o foco cresce, e a tinta vai junto: a linha e branca
+  // e a cor entra no desenho, sem textura nova por passo.
+  if (f < 0.995f || (layout_tv_ativo() && !ajustes_foco_branco())) {
+    float q = (layout_tv_ativo() && !ajustes_foco_branco()) ? 1.0f : (1.0f - f);
+    if (video) plrui_botao_repouso_video(r, a * q);
+    else plrui_botao_repouso(r, a * q);
+  }
   if (f > 0.005f) {
     if (video) plrui_pilula_foco_video(r, a * f);
     else plrui_pilula_foco(r, a * f);
   }
-  if (f < 0.995f) {
-    if (video) plrui_botao_repouso_video(r, a * (1.0f - f));
-    else plrui_botao_repouso(r, a * (1.0f - f));
-  }
   if (icone) {
-    gfx_icone((GfxRect){ tx, y + (BT_H - BT_ICONE) * 0.5f, BT_ICONE, BT_ICONE }, icone, k, k, k, a);
+    gfx_icone((GfxRect){ tx, y + (BT_H - BT_ICONE) * 0.5f, BT_ICONE, BT_ICONE }, icone, kr, kg, kb, a);
     tx += BT_ICONE + BT_VAO;
   }
   { TxtLinha l = txt_linha(TXT_G21B, rotulo, 255, 255, 255, 255);
-    txt_desenhar_tom(l, tx, y + (BT_H - (float)l.h) * 0.5f, k, k, k, a); }
+    txt_desenhar_tom(l, tx, y + (BT_H - (float)l.h) * 0.5f, kr, kg, kb, a); }
   return w;
 }
 
