@@ -62,6 +62,14 @@ extern __attribute__((weak)) int farol_fileira_usuario_ativa(const char *chave);
 #include "artereserva.h"
 #include "artefontes.h"
 #include "posterprov.h"
+#include "layout.h"
+// Harnesses antigos incluem descoberta.c sem layout.c. No app real a versao
+// forte responde se o Android esta em celular; sem ela vale o modo TV legado.
+// Definicao fraca (como a de idcanal_curto abaixo): extern weak_import sem
+// definicao quebra a ligacao estatica em Mach-O.
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak)) int layout_modo_mobile(void) { return 0; }
+#endif
 #include "idbase.h"
 #include "idcanal.h"
 // Dubles de teste que incluem descoberta.c sozinha nao precisam montar toda a
@@ -313,6 +321,9 @@ const char *desc_chave_tmdb(void) {
 // biblioteca do relator continuava sem cartaz depois da 1.3.2. Chave crua,
 // sem passar pelo ajuste.
 const char *desc_chave_tmdb_reserva(void) { return tmdbChave; }
+// Traduzir id nao e integracao (#187): vale com o ajuste TMDB desligado (idtt.h).
+const char *idtt_chave(void);
+const char *idtt_chave(void) { return tmdbChave; }
 
 // strstr que NAO passa de `fim`. O objeto da regiao BR termina antes das
 // outras regioes na resposta do TMDB; procurar rent/buy no corpo inteiro
@@ -7428,26 +7439,43 @@ static int textoDoAddon(const char *tipo, const char *id, char *tit, size_t nt,
   return 0;
 }
 
-// Titulo e sinopse do TMDB no idioma configurado: /find + /tv|movie/<id>.
+// Id base do addon: tmdb:278, tmdb:m278 ou tmdb:t1399. Filme e serie
+// usam espacos numericos distintos. Nunca adivinhar um tipo ambiguo.
+static long ldNumeroTmdb(const char *tipo, const char *id) {
+  const char *numero = id + 5;  // depois de "tmdb:"
+  char *fim;
+  if (*numero == (!strcmp(tipo, "series") ? 't' : 'm')) numero++;
+  if (*numero < '1' || *numero > '9') return 0;
+  long long n = strtoll(numero, &fim, 10);
+  return !*fim && n <= INT_MAX ? (long)n : 0;
+}
+
+// Titulo e sinopse no idioma configurado. So o IMDb precisa do /find.
 // `logo` (pode ser NULL): com "Arte localizada" ligada, o logo do TMDB NO
 // IDIOMA dos metadados, no mesmo pedido (append_to_response=images). So o do
 // idioma: o sem idioma e o ingles sao o que o Continuar ja tem (metahub).
 static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
-                       char *sin, size_t ns, char *logo, size_t nl) {
+                       char *sin, size_t ns, char *logo, size_t nl,
+                       char *poster, size_t np) {
   const char *chave = desc_chave_tmdb();
   int serie = !strcmp(tipo, "series");
   int querLogo = logo && nl && ajustes_tmdb_arte();
   char url[460], *c;
   long idT = 0;
   if (logo && nl) logo[0] = 0;
+  if (poster && np) poster[0] = 0;
   if (!chave[0] || (!ajustes_tmdb_basico() && !querLogo)) return 0;
-  snprintf(url, sizeof url, "%s/find/%s?api_key=%s&external_source=imdb_id",
-           TMDB, id, chave);
-  c = rede_baixar(url, 8);
-  if (!c) return 0;
-  { const char *p = js_array(c, NULL, serie ? "tv_results" : "movie_results");
-    if (p) idT = (long)js_num(p, js_fim(p), "id", 0.0); }
-  free(c);
+  if (!strncmp(id, "tmdb:", 5)) {
+    idT = ldNumeroTmdb(tipo, id);
+  } else {
+    snprintf(url, sizeof url, "%s/find/%s?api_key=%s&external_source=imdb_id",
+             TMDB, id, chave);
+    c = rede_baixar(url, 8);
+    if (!c) return 0;
+    { const char *p = js_array(c, NULL, serie ? "tv_results" : "movie_results");
+      if (p) idT = (long)js_num(p, js_fim(p), "id", 0.0); }
+    free(c);
+  }
   if (idT <= 0) return 0;
   const char *idioma = desc_tmdb_idioma();
   { char incImg[80] = "";
@@ -7474,6 +7502,7 @@ static int textoDoTmdb(const char *tipo, const char *id, char *tit, size_t nt,
     if (guardarPoster && posterAtivo && posterAtivo()) {
       char candidato[PP_TMDB_MAX] = "";
       const char *escolha = af_tmdb_poster(c, idioma, 1, NULL, candidato, sizeof candidato);
+      if (escolha == candidato && poster && np) snprintf(poster, np, "%s", candidato);
       DESC_PUBLICAR(guardarPoster(tipo, id, idioma, descSessao(),
                                  escolha == candidato ? candidato : NULL));
     }
@@ -7535,7 +7564,8 @@ static int arteDoAddon(const char *tipo, const char *id, char *logo, size_t nl,
 // passear por elas nao pode expulsar o texto do Continuar assistindo.
 #define LOC_N 192
 typedef struct { char chave[64]; char titulo[160]; char sinopse[900];
-                 char logo[512]; char fundo[512]; int ok, doDisco, logoTmdb; long quando; } LocEntrada;
+                 char logo[512]; char fundo[512]; char poster[PP_TMDB_MAX];
+                 int ok, doDisco, logoTmdb, posterRestaurado; long quando; } LocEntrada;
 // De onde veio o logo da entrada. O do addon (#213) serve para mostrar, mas nao
 // prova que o TMDB foi perguntado: o destaque ainda pede o do idioma.
 enum { LOC_LOGO_ADDON, LOC_LOGO_SEM_TMDB, LOC_LOGO_TMDB };
@@ -7573,6 +7603,29 @@ static int locLerEx(const char *chave, char *tit, size_t nt, char *sin, size_t n
   }
   pthread_mutex_unlock(&locTrava);
   return achou;
+}
+
+// O cartaz localizado e cache de texto tambem: sem repescar a entrada gravada,
+// ele existia so na memoria de posterprov e sumia no arranque seguinte. A
+// republicacao acontece uma vez por entrada, fora da trava do cache.
+static void locPosterRestaurar(const char *tipo, const char *id) {
+  char chave[64], poster[PP_TMDB_MAX] = "";
+  int i, restaurar = 0;
+  if (!guardarPoster || !posterAtivo || !posterAtivo()) return;
+  locChave(chave, sizeof chave, tipo, id);
+  pthread_mutex_lock(&locTrava);
+  for (i = 0; i < LOC_N; i++) {
+    if (!locCache[i].chave[0] || strcmp(locCache[i].chave, chave)) continue;
+    if (locCache[i].ok && locCache[i].poster[0] && !locCache[i].posterRestaurado) {
+      snprintf(poster, sizeof poster, "%s", locCache[i].poster);
+      locCache[i].posterRestaurado = 1;
+      restaurar = 1;
+    }
+    break;
+  }
+  pthread_mutex_unlock(&locTrava);
+  if (restaurar)
+    DESC_PUBLICAR(guardarPoster(tipo, id, desc_tmdb_idioma(), descSessao(), poster));
 }
 
 // Leitura de arranque quando os toggles mudaram: a chave inteira nao casa,
@@ -7631,7 +7684,8 @@ static int locLerParcial(const char *chave, char *tit, size_t nt, char *sin, siz
 }
 
 static void locGuardar(const char *chave, const char *tit, const char *sin,
-                       const char *logo, const char *fundo, int ok, int logoTmdb) {
+                       const char *logo, const char *fundo, const char *poster,
+                       int ok, int logoTmdb) {
   char ficou[512];
   int i, vaga = -1, antes = LOC_LOGO_ADDON;
   pthread_mutex_lock(&locTrava);
@@ -7651,15 +7705,29 @@ static void locGuardar(const char *chave, const char *tit, const char *sin,
   snprintf(locCache[vaga].sinopse, sizeof locCache[vaga].sinopse, "%s", ok ? sin : "");
   snprintf(locCache[vaga].logo, sizeof locCache[vaga].logo, "%s", ok && logo ? logo : "");
   snprintf(locCache[vaga].fundo, sizeof locCache[vaga].fundo, "%s", ok && fundo ? fundo : "");
+  snprintf(locCache[vaga].poster, sizeof locCache[vaga].poster, "%s", ok && poster ? poster : "");
   locCache[vaga].ok = ok;
   locCache[vaga].doDisco = 0;
+  locCache[vaga].posterRestaurado = 1;
   locCache[vaga].quando = (long)time(NULL);
   pthread_mutex_unlock(&locTrava);
 }
 
+static void locPosterGuardar(const char *chave, const char *poster) {
+  int i;
+  pthread_mutex_lock(&locTrava);
+  for (i = 0; i < LOC_N; i++)
+    if (!strcmp(locCache[i].chave, chave)) {
+      snprintf(locCache[i].poster, sizeof locCache[i].poster, "%s", poster ? poster : "");
+      locCache[i].posterRestaurado = 1;
+      break;
+    }
+  pthread_mutex_unlock(&locTrava);
+}
+
 // --- O ARQUIVO (loc-texto.txt na pasta de dados) ----------------------------
-// Uma linha por entrada com texto: chave, titulo, sinopse, logo, fundo, por
-// TAB; TAB, quebra e barra escapados. A primeira linha e a identidade (conta e
+// Uma linha por entrada com texto: chave, titulo, sinopse, logo, fundo,
+// origem do logo e cartaz, por TAB; TAB, quebra e barra escapados. A primeira linha e a identidade (conta e
 // perfil), como no cache do catalogo: a url de arte de addon pode carregar
 // configuracao, e arquivo de outra conta e descartado. Sem pasta gravavel
 // (dados_dir vazio, os testes) nao ha arquivo e tudo segue so na memoria.
@@ -7736,7 +7804,8 @@ static void locSalvarDisco(void) {
     locEscapar(f, copia[i].titulo);  fputc('\t', f);
     locEscapar(f, copia[i].sinopse); fputc('\t', f);
     locEscapar(f, copia[i].logo);    fputc('\t', f);
-    locEscapar(f, copia[i].fundo);   fprintf(f, "\t%d\n", copia[i].logoTmdb);
+    locEscapar(f, copia[i].fundo);   fprintf(f, "\t%d\t", copia[i].logoTmdb);
+    locEscapar(f, copia[i].poster);  fputc('\n', f);
   }
   if (fclose(f) != 0 || rename(tmp, caminho) != 0) remove(tmp);
   LOC_FS_LIBERAR();
@@ -7749,7 +7818,7 @@ static void locSalvarDisco(void) {
 
 // Uma vez por processo, no primeiro uso. Nao pisa entrada que a rede ja deu.
 static void locLerDisco(void) {
-  char caminho[600], ident[128], linha[2400];
+  char caminho[600], ident[128], linha[3200];
   FILE *f;
   int n = 0;
   if (__atomic_exchange_n(&locDiscoLido, 1, __ATOMIC_ACQ_REL)) return;
@@ -7782,10 +7851,12 @@ static void locLerDisco(void) {
     p = locCampo(p, locCache[vaga].sinopse, sizeof locCache[vaga].sinopse);
     p = locCampo(p, locCache[vaga].logo, sizeof locCache[vaga].logo);
     p = locCampo(p, locCache[vaga].fundo, sizeof locCache[vaga].fundo);
-    locCampo(p, origem, sizeof origem);   // arquivo antigo nao tem: pergunta uma vez
+    p = locCampo(p, origem, sizeof origem);   // arquivo antigo nao tem: pergunta uma vez
     locCache[vaga].logoTmdb = atoi(origem);
+    locCampo(p, locCache[vaga].poster, sizeof locCache[vaga].poster);
     locCache[vaga].ok = 1;
     locCache[vaga].doDisco = 1;
+    locCache[vaga].posterRestaurado = 0;
     locCache[vaga].quando = (long)time(NULL);
     n++;
   }
@@ -7825,6 +7896,23 @@ static int locChaveDoItem(const CatItem *c, char *id, size_t nid, const char **t
   return 1;
 }
 
+// So a Home de TV consulta diretamente ids TMDB de addons. As filas de
+// /meta e do Continuar continuam com a regra de IMDb de locChaveDoItem.
+static int ldChaveDoItem(const CatItem *c, char *id, size_t nid, const char **tipo) {
+  int mobile = layout_modo_mobile();
+  if (!mobile && c && c->origem[0] && !strncmp(c->imdb, "tmdb:", 5)) {
+    int serie = !strcmp(c->tipo, "series");
+    size_t base = idbase_len(c->imdb);
+    if ((!serie && strcmp(c->tipo, "movie")) || base >= nid) return 0;
+    if (c->imdb[base] && (!serie || !idbase_sufixo_ep(c->imdb + base, 1))) return 0;
+    idbase_copiar(c->imdb, id, nid);
+    if (!ldNumeroTmdb(c->tipo, id)) return 0;
+    *tipo = c->tipo;
+    return 1;
+  }
+  return locChaveDoItem(c, id, nid, tipo);
+}
+
 // Resolve (com rede) titulo e sinopse localizados. Num idioma que nao e o
 // ingles, o TMDB primeiro e o addon quando ele nao tem (#209). Em ingles, a
 // ordem e a da preferencia:
@@ -7840,7 +7928,7 @@ static int locChaveDoItem(const CatItem *c, char *id, size_t nid, const char **t
 static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt,
                           char *sin, size_t ns, char *logo, size_t nl,
                           char *fundo, size_t nf) {
-  char chave[64], logoTmdb[512] = "";
+  char chave[64], logoTmdb[512] = "", posterTmdb[PP_TMDB_MAX] = "";
   int ok = 0, externo = ajustes_meta_externo(), naoIng = idiomaNaoIngles(), lido;
   logo[0] = fundo[0] = 0;
   if (!externo && !naoIng) return 0;
@@ -7854,7 +7942,8 @@ static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt
     ok = textoDoAddon(tipo, id, tit, nt, sin, ns, NULL);
   } else {
     ok = textoDoTmdb(tipo, id, tit, nt, sin, ns,
-                     naoIng ? logoTmdb : NULL, sizeof logoTmdb);
+                     naoIng ? logoTmdb : NULL, sizeof logoTmdb,
+                     posterTmdb, sizeof posterTmdb);
     // TMDB parcial (titulo sem overview, por exemplo) nao derruba a sinopse:
     // o addon completa so o campo que ficou vazio, sem tomar o titulo traduzido.
     if (!tit[0] || !sin[0]) {
@@ -7869,7 +7958,7 @@ static int localizarTexto(const char *tipo, const char *id, char *tit, size_t nt
   if (arteDoAddon(tipo, id, logo, nl, fundo, nf)) ok = 1;
   int origem = logo[0] ? LOC_LOGO_ADDON : logoTmdb[0] ? LOC_LOGO_TMDB : LOC_LOGO_SEM_TMDB;
   if (!logo[0] && logoTmdb[0]) { snprintf(logo, nl, "%s", logoTmdb); ok = 1; }
-  DESC_PUBLICAR(locGuardar(chave, tit, sin, logo, fundo, ok, origem));
+  DESC_PUBLICAR(locGuardar(chave, tit, sin, logo, fundo, posterTmdb, ok, origem));
   return ok;
 }
 
@@ -7916,6 +8005,10 @@ static int locGuardarDetalhe(const char *chave, const char *tit, const char *sin
     snprintf(locCache[vaga].sinopse, sizeof locCache[vaga].sinopse, "%s", sinopseF);
     snprintf(locCache[vaga].logo, sizeof locCache[vaga].logo, "%s", logoF);
     snprintf(locCache[vaga].fundo, sizeof locCache[vaga].fundo, "%s", fundoF);
+    if (!achou) {
+      locCache[vaga].poster[0] = 0;
+      locCache[vaga].posterRestaurado = 1;
+    }
     locCache[vaga].ok = 1;
     // Entrada criada pela ficha e parcial (sem a arte completa do addon do
     // Continuar): vale para pintar no arranque, mas a rede ainda refaz uma vez
@@ -7978,7 +8071,7 @@ static int locValoresDoItem(const CatItem *c, char *tit, size_t nt, char *sin, s
   char id[24];
   const char *tipo;
   int r;
-  if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
+  if (!ldChaveDoItem(c, id, sizeof id, &tipo)) return 0;
   locLerDisco();
   r = locValoresTipo(tipo, id, tit, nt, sin, ns, logo, nl, fundo, nf);
   // Tipo incerto ("anime", por exemplo) entra aqui como series pelo
@@ -8047,8 +8140,8 @@ static volatile int locVivo, locDeNovo;
 static pthread_mutex_t locFilaTrava = PTHREAD_MUTEX_INITIALIZER;
 
 // artehero.c avisa a Home, que ja escolheu o logo; as bancadas ligam sem ele.
-__attribute__((weak)) void artehero_logo_sessao_localizado(const char *imdb, const char *logo) {
-  (void)imdb; (void)logo;
+__attribute__((weak)) void artehero_logo_sessao_localizado(const char *imdb, const char *tipo, const char *logo) {
+  (void)imdb; (void)tipo; (void)logo;
 }
 
 static void *fioLocalizar(void *u) {
@@ -8083,7 +8176,7 @@ static void *fioLocalizar(void *u) {
       if (locValoresDoItem(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
                            fundo, sizeof fundo)) {
         descCatLocalizado(lista[k], imdb, tit, sin, logo, fundo);
-        if (logo[0] && strcmp(logo, e->logo)) artehero_logo_sessao_localizado(imdb, logo);
+        if (logo[0] && strcmp(logo, e->logo)) artehero_logo_sessao_localizado(imdb, e->tipo, logo);
       }
       free(e);
     }
@@ -8306,8 +8399,11 @@ static int ldLigado(void) {
 // TMDB devolve o titulo ORIGINAL (coreano, japones...): ele nao entra.
 static int ldValores(const CatItem *c, char *tit, size_t nt, char *sin, size_t ns,
                      char *logo, size_t nl) {
-  char fundo[512];
-  if (!locValoresDoItem(c, tit, nt, sin, ns, logo, nl, fundo, sizeof fundo)) return 0;
+  char fundo[512], id[24];
+  const char *tipo;
+  int tem = locValoresDoItem(c, tit, nt, sin, ns, logo, nl, fundo, sizeof fundo);
+  if (ldChaveDoItem(c, id, sizeof id, &tipo)) locPosterRestaurar(tipo, id);
+  if (!tem) return 0;
   if (!sin[0]) tit[0] = 0;
   return (tit[0] && strcmp(tit, c->titulo)) || (sin[0] && strcmp(sin, c->sinopse)) ||
          (logo[0] && strcmp(logo, c->logo));
@@ -8349,13 +8445,13 @@ static int ldFalta(const CatItem *c, int *rede) {
   const char *tipo;
   int ok = 0, mostrar;
   *rede = 0;
-  if (!locChaveDoItem(c, id, sizeof id, &tipo)) return 0;
+  if (!ldChaveDoItem(c, id, sizeof id, &tipo)) return 0;
   mostrar = ldValores(c, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo);
   locChave(chave, sizeof chave, tipo, id);
   if (!ldLogoPendente(chave) &&
       (mostrar || locLerEx(chave, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
                            fundo, sizeof fundo, &ok, 1))) return mostrar;
-  snprintf(neg, sizeof neg, "l:%.21s", id);
+  snprintf(neg, sizeof neg, "%c:%.21s", tipo[0], id);
   if (hsNegativo(neg)) return mostrar;
   *rede = 1;
   return 1;
@@ -8372,6 +8468,7 @@ static int ldPronto(CatLocalizado *p, const CatItem *e, int indice) {
   char tit[160], sin[900], logo[512];
   if (!ldValores(e, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) return 0;
   p->indice = indice;
+  snprintf(p->tipo, sizeof p->tipo, "%s", e->tipo);
   snprintf(p->imdb, sizeof p->imdb, "%s", e->imdb);
   snprintf(p->titulo, sizeof p->titulo, "%s", tit);
   snprintf(p->sinopse, sizeof p->sinopse, "%s", sin);
@@ -8412,21 +8509,23 @@ static void *fioLocalizarDestaque(void *u) {
       // Copia sob a trava do catalogo, como fioSinopseHero.
       if (!cat_copiar_item(lista[k], e) || !ldFalta(e, &rede)) { free(e); continue; }
       if (rede) {
-        char id[24], chave[64], neg[24];
+        char id[24], chave[64], neg[24], poster[PP_TMDB_MAX] = "";
         const char *tipo;
         SDL_Delay(HSIN_PAUSA_MS);          // quem so passa pelo card nao gera pedido
         if (ldMudou()) { free(e); break; }
-        locChaveDoItem(e, id, sizeof id, &tipo);
+        ldChaveDoItem(e, id, sizeof id, &tipo);
         locChave(chave, sizeof chave, tipo, id);
         tit[0] = sin[0] = logo[0] = 0;
-        if (!textoDoTmdb(tipo, id, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo)) {
-          snprintf(neg, sizeof neg, "l:%.21s", id);
+        if (!textoDoTmdb(tipo, id, tit, sizeof tit, sin, sizeof sin, logo, sizeof logo,
+                         poster, sizeof poster)) {
+          snprintf(neg, sizeof neg, "%c:%.21s", tipo[0], id);
           DESC_PUBLICAR(hsNegGuardar(neg));
         } else {
           if (!sin[0]) tit[0] = 0;
           DESC_PUBLICAR(locGuardarDetalhe(chave, tit, sin, logo, tit[0] != 0,
                                           sin[0] != 0, logo[0] != 0,
                                           logo[0] ? LOC_LOGO_TMDB : LOC_LOGO_SEM_TMDB));
+          DESC_PUBLICAR(locPosterGuardar(chave, poster));
           novos++;
         }
       }
@@ -8437,7 +8536,7 @@ static void *fioLocalizarDestaque(void *u) {
     // ficou pronto (ninguem voltaria a pedir estes indices).
     descCatLocalizadoLote(prontos, nProntos);
     for (k = 0; k < nProntos; k++)
-      artehero_logo_sessao_localizado(prontos[k].imdb, prontos[k].logo);
+      artehero_logo_sessao_localizado(prontos[k].imdb, prontos[k].tipo, prontos[k].logo);
     if (ldMudou()) continue;
     if (novos && descSessaoAtual()) locSalvarDisco();
     novos = 0;

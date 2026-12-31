@@ -143,6 +143,7 @@
 #include "resolucao.h"
 #include "trailer.h"
 #include "ponteiro.h"
+#include "leitor_tv.h"
 #include "entrada_texto.h"
 #include "teclado.h"
 #include "gif.h"
@@ -2199,6 +2200,9 @@ int main(int argc, char **argv) {
   // painel de Salvos (app.c), e a esquerda dele e uma faixa de 1120 px da home
   // a 42 % de brilho — na metade, o texto das fileiras amolecia no instante em
   // que a copia entrava no lugar da home desenhada. RGB, ~6 MB.
+#ifdef NV_TV_ATK
+  leitor_iniciar(win);
+#endif
   gfx_snap_iniciar((int)NV_TELA_W, (int)NV_TELA_H);
   // Alvo minusculo de proposito: e ele esticado que vira o desfoque do fundo.
   // 480x270: com o gaussiano de duas passadas, o que importa nao e o alvo ser
@@ -2851,6 +2855,14 @@ int main(int argc, char **argv) {
     }
     esmaecer_desenhar(agora);   // o veu da protecao de OLED, UMA passada no fim do quadro
     ponteiro_desenhar();
+#ifdef NV_TV_ATK
+    if (leitor_ativo) {
+      int frente = !esmaecer_descanso() && !abertura_ativa() && !central_aberta() &&
+                   !ilha_modal_aberto() && !ilha_relogio_focado() &&
+                   !strcmp(app_tela_nome(), "busca") && app_central_pode();
+      leitor_publicar(frente);
+    }
+#endif
     // GIF QUE NINGUEM DESENHOU ha 1,5 s sai da memoria (tela de perfis
     // fechada, foco fora do cartaz). Ver gif_ocioso em gif.h.
     gif_ocioso();
@@ -3415,6 +3427,9 @@ int main(int argc, char **argv) {
 #endif
   gfx_borrao_encerrar();
   gfx_snap_encerrar();
+#ifdef NV_TV_ATK
+  if (leitor_ativo) leitor_encerrar();
+#endif
   app_encerrar();
 #ifdef NV_WEBOS
   // O player gravou a ultima posicao em app_encerrar: ate 2 s para ela subir

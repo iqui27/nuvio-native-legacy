@@ -28,6 +28,7 @@ static char dados[9][128];
 static FILE *captura;
 static atomic_int conta, falhaDeAdocao;
 static atomic_int tk, geracaoTk, rotacaoTk, legadoTk, forcarNuvio, perfilAoLer;
+static atomic_int falharSerie;
 static int falhaDeCopia, usosDoMapa;
 static double posOriginal = NAN;
 static int episodioCache;
@@ -71,12 +72,27 @@ int recomenda_ativo(void) { return ligado; }
 unsigned rede_pedido_capacidades(void) { return capacidades; }
 const char *i18n(const char *s) { return s; }
 
+static int arquivoSerie(const char *nome, char *caminho, size_t tam) {
+  if (strncmp(nome, "ialeg-serie-", 12)) return 0;
+  assert(!strchr(nome, '/') && getenv("NUVIO_DADOS"));
+  assert(snprintf(caminho, tam, "%s/%s", getenv("NUVIO_DADOS"), nome) < (int)tam);
+  return 1;
+}
+
 static int indice(const char *nome) {
   int p;
   assert(sscanf(nome, "farol-consent-p%d.txt", &p) == 1 && p > 0 && p <= 8);
   return p;
 }
 char *dados_ler(const char *nome) {
+  char caminho[1024], valor[128];
+  if (arquivoSerie(nome, caminho, sizeof caminho)) {
+    FILE *f = fopen(caminho, "r");
+    if (!f) return NULL;
+    char *linha = fgets(valor, sizeof valor, f);
+    fclose(f);
+    return linha ? strdup(linha) : NULL;
+  }
   if (!strcmp(nome, "nuvio-backend.txt")) return strdup("https://ensaio.invalid///");
   if (!strcmp(nome, "gemini.txt")) return NULL;   // sem BYOK neste ensaio: caminho do worker
   int mudar = atomic_exchange(&perfilAoLer, 0);
@@ -85,11 +101,28 @@ char *dados_ler(const char *nome) {
   return *d ? strdup(d) : NULL;
 }
 int dados_gravar(const char *nome, const char *valor) {
+  char caminho[1024];
+  if (arquivoSerie(nome, caminho, sizeof caminho)) {
+    if (falharSerie) return 0;
+    FILE *f = fopen(caminho, "w");
+    assert(f && fputs(valor, f) >= 0);
+    return fclose(f) == 0;
+  }
   assert(!strncmp(valor, "FC_CONSENT ", 11));
   snprintf(dados[indice(nome)], sizeof dados[0], "%s", valor);
   return 1;
 }
-int dados_apagar(const char *nome) { dados[indice(nome)][0] = 0; return 1; }
+int dados_apagar(const char *nome) {
+  char caminho[1024];
+  if (arquivoSerie(nome, caminho, sizeof caminho)) return remove(caminho) == 0;
+  if (!strncmp(nome, "ialeg-", 6)) {
+    assert(snprintf(caminho, sizeof caminho, "%s/%s", getenv("NUVIO_DADOS"), nome) < (int)sizeof caminho);
+    remove(caminho);
+    return 1;
+  }
+  dados[indice(nome)][0] = 0;
+  return 1;
+}
 
 int recomenda_cabecalhos(const char **cab, char *aut, size_t na, char *via, size_t nv,
                          char *perfilCab, size_t np) {
@@ -598,6 +631,100 @@ static void conferirEmbutida(const char *codec) {
 
 int ajustes_traducao_fluxo(void) { return 0; }
 
+static void conferirSerie(void) {
+  ialegtrad_serie("series", "tt123:1:2");
+  assert(!ialegtrad_serie_ligada());
+  bloqueio = 1;
+  assert(!ialegtrad_permitir(1) && !ialegtrad_serie_ligada());
+  bloqueio = 0;
+  assert(ialegtrad_permitir(1));
+  ialegtrad_encerrar();
+  ialegtrad_serie("movie", "tt123");
+  assert(!ialegtrad_serie_ligada());
+  ialegtrad_serie("series", "tt1234");
+  assert(!ialegtrad_serie_ligada());
+  ialegtrad_serie("series", "kitsu:41370:5");
+  assert(ialegtrad_permitir(1));
+  ialegtrad_encerrar();
+  ialegtrad_serie("series", "kitsu:41371:5");
+  assert(!ialegtrad_serie_ligada());
+  ialegtrad_serie("series", "kitsu:41370");
+  assert(ialegtrad_serie_ligada());
+  perfil = 2;
+  assert(!ialegtrad_serie_ligada());
+  ialegtrad_serie("series", "kitsu:41370");
+  assert(!ialegtrad_serie_ligada());
+  perfil = 1;
+  conta = 1;
+  ialegtrad_serie("series", "tt123");
+  assert(!ialegtrad_serie_ligada());
+  conta = 0;
+  ialegtrad_serie("series", "tt123:2:1");
+  assert(ialegtrad_serie_ligada());
+  ialegenda_definir_consentimento(0);
+  ialegtrad_quadro(2);
+  assert(!ialegenda_consentimento() && ialegtrad_disponibilidade() == IALEGTRAD_DISPONIVEL);
+  ialegenda_definir_consentimento(1);
+  ialegtrad_serie("series", "tt123:2:2");
+  ialegtrad_quadro(NAN);
+  assert(ialegtrad_disponibilidade() == IALEGTRAD_DISPONIVEL);
+  ialegtrad_quadro(2);
+  assert(ialegtrad_disponibilidade() == IALEGTRAD_ATIVA);
+  assert(ialegtrad_permitir(0));
+  ialegtrad_encerrar();
+  ialegtrad_serie("series", "tt123");
+  assert(!ialegtrad_serie_ligada());
+  ialegtrad_serie("series", "kitsu:41370:6");
+  assert(ialegtrad_serie_ligada() && ialegtrad_permitir(0));
+  ialegtrad_encerrar();
+  assert(!pedidos);
+
+  // A troca de parte encerra a reproducao, mas nao pode apagar o contexto
+  // antes de um desligamento manual: sem o arquivo certo, a preferencia volta.
+  ialegtrad_serie("series", "tt555:1:1");
+  assert(ialegtrad_permitir(1));
+  ialegtrad_encerrar();
+  assert(ialegtrad_permitir(0));
+  ialegtrad_serie("series", "tt555");
+  assert(!ialegtrad_serie_ligada());
+
+  // Persistir e a preferencia da PROXIMA abertura. Falha de gravacao nao
+  // derruba a traducao ja autorizada nesta reproducao.
+  falharSerie = 1;
+  ialegtrad_serie("series", "tt777");
+  assert(ialegtrad_permitir(1));
+  assert(ialegtrad_disponibilidade() == IALEGTRAD_ATIVA);
+  falharSerie = 0;
+  assert(ialegtrad_permitir(0));
+  ialegtrad_encerrar();
+  ialegtrad_serie("series", "tt777");
+  assert(!ialegtrad_serie_ligada());
+
+  // Id nao-IMDb com tres segmentos pode ser o id inteiro da serie. Nunca
+  // reduzir "g5:xtream:100" e "g5:xtream:101" ao mesmo "g5:xtream".
+  ialegtrad_serie("series", "g5:xtream:100");
+  assert(ialegtrad_permitir(1));
+  ialegtrad_encerrar();
+  ialegtrad_serie("series", "g5:xtream:101");
+  assert(!ialegtrad_serie_ligada());
+  ialegtrad_serie("series", "g5:xtream:100");
+  assert(ialegtrad_serie_ligada() && ialegtrad_permitir(0));
+  ialegtrad_encerrar();
+
+  // Esquecer a conta/perfil apaga as escolhas por serie junto com o cache.
+  ialegtrad_serie("series", "tt556");
+  assert(ialegtrad_permitir(1));
+  ialegtrad_encerrar();
+  ialegtrad_serie("series", "tt556");
+  assert(ialegtrad_serie_ligada());
+  episodioCache = 1; // no ensaio dados_dir so existe quando o cache esta ligado
+  ialegtrad_cache_esquecer();
+  episodioCache = 0;
+  ialegtrad_serie("series", "tt556");
+  assert(!ialegtrad_serie_ligada());
+  puts("PASS: preferencia por serie, conta e perfil, retomada com consentimento e desligamento");
+}
+
 int main(int argc, char **argv) {
   assert(argc == 2 && (captura = fopen(argv[1], "w")));
   legenda2_definir_baixador(manual);
@@ -623,6 +750,7 @@ int main(int argc, char **argv) {
   assert(!pedidos && downloads == 1);
   puts("PASS: duas permissoes, bloqueios e plataforma sem transporte");
 
+  conferirSerie();
   unsigned original = legenda_ingles_ativa();
   legenda2_definir_offset_manual(20000);
   legenda2_definir_tempo(mapaManual);

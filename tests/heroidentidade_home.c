@@ -114,7 +114,7 @@ int main(void) {
     assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));
     snprintf(c.logo, sizeof c.logo, "https://a.test/pt.png");
     assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));   // ninguem avisou
-    artehero_logo_sessao_localizado(c.imdb, c.logo);
+    artehero_logo_sessao_localizado(c.imdb, c.tipo, c.logo);
     assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/en.png"));   // ainda baixando
     logoPronto = "https://a.test/pt.png";
     assert(!strcmp(heroLogoObservar(&c, 600), "https://a.test/pt.png")); }

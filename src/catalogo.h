@@ -716,7 +716,7 @@ int  cat_aplicar_localizado(int indice, const char *imdb, const char *titulo,
                             const char *sinopse, const char *logo, const char *fundo);
 // O mesmo para varios titulos (sem fundo), com UMA revisao de conteudo no fim.
 // Devolve quantos mudaram.
-typedef struct { int indice; char imdb[64], titulo[160], sinopse[900], logo[512]; } CatLocalizado;
+typedef struct { int indice; char imdb[64], titulo[160], sinopse[900], logo[512], tipo[16]; } CatLocalizado;
 int  cat_aplicar_localizado_lote(const CatLocalizado *v, int qtd);
 
 // Titulos parecidos com o de `indice`: mesmo tipo (filme/serie) e pelo menos um
