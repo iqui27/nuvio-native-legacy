@@ -63,6 +63,11 @@ typedef struct {
 MdbResultado mdbimport_wetrakr_planning(const WeTrakrCliente *cliente,
                                         const MdbSnapshot *local, MdbPrevia *out);
 
+// Le playing/movies e playing/episodes (ate 64 paginas por rota) em um
+// unico lote. Somente percentuais para comparacao, sem gravar posicoes.
+MdbResultado mdbimport_wetrakr_retomadas(const WeTrakrCliente *cliente,
+                                         const MdbSnapshot *local, MdbPrevia *out);
+
 // Uma pagina validada por mdblist_sync_ler por vez. O cursor continua com
 // o chamador. So consumir a previa em MDB_OK. Ausencias nunca apagam dados.
 MdbEstado mdbimport_prever(MdbFonte fonte, unsigned long long geracao, MdbLeitura tipo,
