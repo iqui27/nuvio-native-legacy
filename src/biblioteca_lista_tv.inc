@@ -66,10 +66,11 @@ static void bibListaFundoTv(Uint32 agora) {
   bibListaDesenharFundoUrl(bibLstPrev.arte, esc, op * 0.65f);
   // Véu direcional da prancha: esquerda 94% -> 88% (38%) -> 55% (60%) -> 62% direita + base 70%
   { static const float posH[4] = { 0.0f, 0.38f, 0.60f, 1.0f };
-    static const unsigned corH[4] = { 0x0A0A0CF0u, 0x0A0A0CE0u, 0x0A0A0C8Cu, 0x0A0A0C9Eu };
+    unsigned corH[4] = { bibCorAlpha(NV_C_GLASS_BG, 0.94f), bibCorAlpha(NV_C_GLASS_BG, 0.88f),
+                         bibCorAlpha(NV_C_GLASS_BG, 0.55f), bibCorAlpha(NV_C_GLASS_BG, 0.62f) };
     gfx_degrade((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 1, 4, posH, corH); }
   { static const float posV[2] = { 0.60f, 1.0f };
-    static const unsigned corV[2] = { 0x0A0A0C00u, 0x0A0A0CB3u };
+    unsigned corV[2] = { bibCorAlpha(NV_C_GLASS_BG, 0.0f), bibCorAlpha(NV_C_GLASS_BG, 0.70f) };
     gfx_degrade((GfxRect){ 0.0f, 0.0f, NV_TELA_W, NV_TELA_H }, 0.0f, 0, 2, posV, corV); }
 }
 
@@ -108,7 +109,7 @@ static void bibListaLinhaTv(const CatItem *ci, float y, float f, float a) {
   if (!ci) return;
 
   unsigned cPri = pn_mistura(NV_C_GLASS_FG, NV_C_GLASS_BG, tInk);
-  unsigned cMut = pn_mistura(NV_C_GLASS_FG_66, 0x0B0C0EA3u, tInk);
+  unsigned cMut = pn_mistura(NV_C_GLASS_FG_66, bibCorAlpha(NV_C_GLASS_BG, 0.64f), tInk);
 
   float tx = r.x + 84.0f * K;
   float dirFim = r.x + r.w - 20.0f * K;
@@ -209,7 +210,7 @@ static void bibListaPreviaTv(Uint32 agora) {
     if (!cat_visto(ci) && (bibProgressoFracao(ci, &fr) || (ci->progresso > 0 && ci->progresso < 100))) {
       if (fr <= 0.0f) fr = (float)ci->progresso / 100.0f;
       static const float posB[2] = { 0.70f, 1.0f };
-      unsigned corB[2] = { 0x00000000u, (unsigned)(0.55f * a0 * 255.0f) };
+      unsigned corB[2] = { bibCorAlpha(NV_C_GLASS_BG, 0.0f), bibCorAlpha(NV_C_GLASS_BG, 0.55f * a0) };
       gfx_degrade(po, rp, 0, 2, posB, corB);
       float pBar = bibReduzido() ? 1.0f : bibListaEaseOut((ms - 300.0f) / 800.0f);
       GfxRect pb = { po.x + 20.0f, po.y + po.h - 32.0f, po.w - 40.0f, 6.0f };
