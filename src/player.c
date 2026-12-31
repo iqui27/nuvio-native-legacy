@@ -11876,10 +11876,10 @@ static void desenharAcoesEpisodioCorpo(void);
 static GfxRect pularTV(PlrAcaoTV b, float x, float y, float a) {
   GfxRect r = {x, y, b.largura, PLR_ACAO_H};
   unsigned tinta = plr_botao_acetinado(r, b.foco, a);
-  TxtLinha l = txt_linha_corta(TXT_G21B, b.rotulo, 255, 255, 255, 255, r.w - 88);
-  float ix = x + (r.w - l.w - 30) * 0.5f, cy = y + r.h * 0.5f;
-  gfx_icone((GfxRect){ix, cy - 10, 20, 20}, b.icone, GFX_TOK_RGB(tinta), a);
-  txt_desenhar_tom(l, ix + 30, cy - l.h * 0.5f, GFX_TOK_RGB(tinta), a);
+  TxtLinha l = txt_linha_corta(TXT_CB_22B, b.rotulo, 255, 255, 255, 255, r.w - 80);
+  float ix = x + (r.w - l.w - 32) * 0.5f, cy = y + r.h * 0.5f;
+  gfx_icone((GfxRect){ix, cy - 11, 22, 22}, b.icone, GFX_TOK_RGB(tinta), a);
+  txt_desenhar_tom(l, ix + 32, cy - l.h * 0.5f, GFX_TOK_RGB(tinta), a);
   return r;
 }
 // O botao de pular e OSD: camada ampliada (escala.h), na tela virtual.

@@ -97,16 +97,16 @@ static inline void acLinha(TfCena *c, GfxRect r, const char *ic, const char *rot
 }
 static inline void acPapelDes(GfxRect r, int p, float a) { (void)p; foco_papel(r, 14, a); }
 // O botao de 56: cinza parado, branco com volume no foco. w 0 = o do texto.
-static inline float acBotaoLarg(const char *ic, const char *rot) { return 48.0f + (ic ? 34.0f : 0) + tfLargura(TXT_G21B, rot); }
+static inline float acBotaoLarg(const char *ic, const char *rot) { return (ic ? 48.0f + 32.0f : 52.0f) + tfLargura(TXT_CB_22B, rot); }
 static inline float acBotao(TfCena *c, float x, float y, float w, const char *ic, const char *rot, int foco, int ativo, PonteiroFn focar, PonteiroFn agir, int i) {
-  float tw = tfLargura(TXT_G21B, rot), larg = w > 0 ? w : acBotaoLarg(ic, rot), cx, max = larg - 32 - (ic ? 34 : 0);
+  float tw = tfLargura(TXT_CB_22B, rot), larg = w > 0 ? w : acBotaoLarg(ic, rot), cx, max = larg - (ic ? 48 + 32 : 52);
   GfxRect r = { x, y, larg, AC_BT };
   if (tw > max) tw = max;
-  cx = x + (larg - tw - (ic ? 34 : 0)) * 0.5f;
+  cx = x + (larg - tw - (ic ? 32 : 0)) * 0.5f;
   tfLivre(c, acFundoDes, r, foco ? 0 : 80);
   if (foco) tfFoco(c, TFF_BRANCO, r, 18);
-  if (ic) { tfIcone(c, ic, cx + 11, y + 28, 22, ativo ? AC_FG : AC_38); cx += 34; }
-  tfTexto(c, TXT_G21B, rot, cx, y + 28, max + 1, ativo ? AC_FG : AC_38, TF_ESQ);
+  if (ic) { tfIcone(c, ic, cx + 11, y + 28, 22, ativo ? AC_FG : AC_38); cx += 32; }
+  tfTexto(c, TXT_CB_22B, rot, cx, y + 28, max + 1, ativo ? AC_FG : AC_38, TF_ESQ);
   if (ativo) tfAlvo(c, r, focar, agir, i, 0);
   return larg;
 }

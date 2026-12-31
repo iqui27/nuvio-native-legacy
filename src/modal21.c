@@ -20,7 +20,7 @@ static int teclaVoltarM21(const SDL_Event *e) {
 float modal21_botao_largura(const char *rotulo, const char *icone) {
   float txtW = 0.0f;
   if (rotulo && rotulo[0]) {
-    TxtLinha l = txt_linha(TXT_PAPEL_BODY_L_STRONG, rotulo, 255, 255, 255, 255);
+    TxtLinha l = txt_linha(TXT_CB_22B, rotulo, 255, 255, 255, 255);
     txtW = (float)l.w;
   }
   float w = txtW + MODAL21_BOTAO_PAD_X * 2.0f;
@@ -184,7 +184,7 @@ static void botaoPintar(GfxRect r, const char *rotulo, const char *icone, float 
   for (int i = 0; i < 3; i++) c[i] = anim_mistura(cr[i], cf[i], modal21_tinta(f));
   float alfaTxt = a * anim_mistura(GFX_TOK_A(rep), 1.0f, modal21_tinta(f));
 
-  TxtEstilo est = f > 0.5f ? TXT_PAPEL_BODY_L_STRONG : TXT_PAPEL_BODY_L;
+  TxtEstilo est = TXT_CB_22B;
   int temIc = icone && icone[0];
   float padIc = temIc ? MODAL21_BOTAO_ICONE + MODAL21_BOTAO_ICONE_GAP : 0.0f;
   float maxTxtW = r.w - 24.0f - padIc;

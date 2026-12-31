@@ -2841,7 +2841,7 @@ static float layoutModalCabecalho(GfxRect m, float a, int desenha) {
       const char *rot = rotuloBotao(i), *ic = iconeBotao(i);
       float w = plrui_botao_largura(rot, ic);
       plrui_botao(bx, by, rot, ic, modalFocoA[i], a);
-      if (a > 0.3f) ponteiro_alvo(bx, by, w, 60.0f, pontFoco, pontAtivar, i, 0);
+      if (a > 0.3f) ponteiro_alvo(bx, by, w, 56.0f, pontFoco, pontAtivar, i, 0);
       bx += w + BOTAO_GAP;
     } }
   return by + 60.0f + 32.0f - m.y;
@@ -2893,7 +2893,7 @@ static float layoutModalPergunta(GfxRect m, float a, int desenha) {
       const char *rot = rotuloBotao(i), *ic = iconeBotao(i);
       float w = plrui_botao_largura(rot, ic);
       plrui_botao(bx, by, rot, ic, modalFocoA[i], a);
-      if (a > 0.3f) ponteiro_alvo(bx, by, w, 60.0f, pontFoco, NULL, i, 0);
+      if (a > 0.3f) ponteiro_alvo(bx, by, w, 56.0f, pontFoco, NULL, i, 0);
       bx += w + 14.0f;
     }
   }
@@ -3093,7 +3093,7 @@ static float layoutModalAviso(GfxRect m, float a, int desenha) {
       GfxRect r = { x, by, w, BOTAO_H_SECUNDARIO };
       // O BOTAO DE ILHA do Glass UI (plrui_botao): repouso branco 8% (solido
       // #24262C), foco cheio no acento com a luz, sem aro.
-      plrui_botao(x, by + (BOTAO_H_SECUNDARIO - 60.0f) * 0.5f, rot, ic, modalFocoA[i], a);
+      plrui_botao(x, by, rot, ic, modalFocoA[i], a);
       if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, NULL, i, 0);
       x += w + BOTAO_GAP;
     } }
@@ -3558,7 +3558,7 @@ static void desenharModal(GfxRect m, float a) {
       GfxRect r = { x, by, w, BOTAO_H_SECUNDARIO };
       // O BOTAO DE ILHA do Glass UI (plrui_botao): repouso branco 8% (solido
       // #24262C), foco cheio no acento com a luz, sem aro.
-      plrui_botao(x, by + (BOTAO_H_SECUNDARIO - 60.0f) * 0.5f, rot, ic, modalFocoA[i], a);
+      plrui_botao(x, by, rot, ic, modalFocoA[i], a);
       if (a > 0.3f) ponteiro_alvo(r.x, r.y, r.w, r.h, pontFoco, NULL, i, 0);
       x += w + BOTAO_GAP;
     } }
