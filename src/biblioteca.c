@@ -64,6 +64,7 @@
 #include "menu.h"
 #include "fundo.h"
 #include "padrao_nuvio.h"
+#include "pn_menu.h"
 #include "biblioteca.h"
 #include "buscanorm.h"
 #include "ordemtitulo.h"
@@ -534,6 +535,7 @@ static int origemOverlayScroll, origemOverlayVis, origemOverlaySeguirFoco;
 static int origemRetorno = -1;
 static Uint32 listasPedirEm;
 static int exibicaoAntesAssistidos = -1;
+static PnMenu bibMenuFiltro;
 static int incluirAndamentoHome;
 static struct { GfxRect rect; PonteiroFn focus; int a,b,id; } navigation[512];
 static int navigationCount;
@@ -3524,6 +3526,56 @@ static void porExibicao(int nova) {
   gravarPref(); remapear(0);
 }
 
+static float pickerX(int p);
+static float pickerY(void);
+static float pickerLargura(int p);
+static void bibAbrirMenuFiltro(int sel, Uint32 agora) {
+  PnMenuItem it[PN_MENU_MAX];
+  int n = 0, esc = 0;
+  const char *tit = "";
+  GfxRect anc = { pickerX(sel) * bibHS(), pickerY() * bibHS(), pickerLargura(sel) * bibHS(), BIB_CHIP_H * bibHS() };
+  if (sel == 0) {
+    tit = i18n("Tipo");
+    esc = tipo;
+    for (int i = 0; i < BIB_N_TIPOS && n < PN_MENU_MAX; i++) {
+      memset(&it[n], 0, sizeof it[n]);
+      snprintf(it[n].rotulo, sizeof it[n].rotulo, "%s", i18n(i == TIPO_TODOS ? "Filmes e séries" : ROT_TIPO[i]));
+      it[n].valor = i;
+      n++;
+    }
+  } else if (sel == 1) {
+    tit = i18n("Gênero");
+    esc = generoSel;
+    int ng = (int)(sizeof generos / sizeof generos[0]);
+    for (int i = 0; i < ng && n < PN_MENU_MAX; i++) {
+      memset(&it[n], 0, sizeof it[n]);
+      snprintf(it[n].rotulo, sizeof it[n].rotulo, "%s", i18n(generos[i]));
+      it[n].valor = i;
+      n++;
+    }
+  } else if (sel == 2) {
+    tit = i18n("Ordenar");
+    esc = ordem;
+    for (int i = 0; i < BIB_N_ORD && n < PN_MENU_MAX; i++) {
+      memset(&it[n], 0, sizeof it[n]);
+      snprintf(it[n].rotulo, sizeof it[n].rotulo, "%s", i18n(i == ORD_ADICIONADOS ? "Adicionados por último" : ROT_ORD[i]));
+      it[n].valor = i;
+      n++;
+    }
+  } else if (sel == 3) {
+    tit = i18n("Assistidos");
+    esc = esconderVistos ? 1 : 0;
+    const char *op[2] = { "Mostrar", "Esconder" };
+    for (int i = 0; i < 2; i++) {
+      memset(&it[n], 0, sizeof it[n]);
+      snprintf(it[n].rotulo, sizeof it[n].rotulo, "%s", i18n(op[i]));
+      it[n].valor = i;
+      n++;
+    }
+  }
+  if (n > 0) pn_menu_abrir(&bibMenuFiltro, sel, tit, anc, it, n, esc, agora);
+}
+
 static void biblioteca_evento_(const SDL_Event *e) {
   pediuRelogio = 0;
   if (e->type == SDL_WINDOWEVENT &&
@@ -3725,6 +3777,18 @@ static void biblioteca_evento_(const SDL_Event *e) {
         foco.coluna = modo;
       }
       return;
+    }
+    return;
+  }
+  if (bibMenuFiltro.aberto && e->type == SDL_KEYDOWN) {
+    int r = pn_menu_evento(&bibMenuFiltro, e->key.keysym.sym, nv_tecla_voltar(e), SDL_GetTicks());
+    if (r == 2) {
+      int val = bibMenuFiltro.itens[bibMenuFiltro.escolhido].valor;
+      if (bibMenuFiltro.id == 0) tipo = val;
+      else if (bibMenuFiltro.id == 1) generoSel = val;
+      else if (bibMenuFiltro.id == 2) ordem = val;
+      else if (bibMenuFiltro.id == 3) esconderVistos = val ? 1 : 0;
+      reconstruir();
     }
     return;
   }
@@ -3990,12 +4054,14 @@ static void biblioteca_evento_(const SDL_Event *e) {
         }
       } else {
         if (modo == MODO_ASSISTIDOS) {
-          // Assistidos: Tipo, Genero e Ordem; a origem e so a pilula.
-          if (pickSel == 0) { tipo = (tipo + 1) % BIB_N_TIPOS; reconstruir(); }
+          // PR 14: OK abre pn_menu ancorado na pílula em vez de ciclar.
+          if (pickSel <= 2 && bibTv()) bibAbrirMenuFiltro(pickSel, SDL_GetTicks());
+          else if (pickSel == 0) { tipo = (tipo + 1) % BIB_N_TIPOS; reconstruir(); }
           else if (pickSel == 1) { generoSel = (generoSel + 1) % (sizeof generos / sizeof generos[0]); reconstruir(); }
           else if (pickSel == 2) { ordem = (ordem + 1) % BIB_N_ORD; reconstruir(); }
           else { exibicaoAntesAssistidos = -1; porExibicao(pickSel == 4 ? VIS_LISTA : VIS_CARTAZ); }
-        } else if (pickSel == 0) { tipo = (tipo + 1) % BIB_N_TIPOS; reconstruir(); }
+        } else if (pickSel <= 3 && bibTv()) bibAbrirMenuFiltro(pickSel, SDL_GetTicks());
+        else if (pickSel == 0) { tipo = (tipo + 1) % BIB_N_TIPOS; reconstruir(); }
         else if (pickSel == 1) { generoSel = (generoSel + 1) % (sizeof generos / sizeof generos[0]); reconstruir(); }
         else if (pickSel == 2) { ordem = (ordem + 1) % BIB_N_ORD; reconstruir(); }
         else if (pickSel == 3) { esconderVistos = !esconderVistos; reconstruir(); }
@@ -7462,21 +7528,48 @@ static int rolarOrigensPilula(const PonteiroRolagem *e) {
 }
 #endif
 
-// O PAINEL DE ORIGEM ANCORADO NA PILULA (B2-02, DWVTd / B3-02, s4pn8).
-// Fade 160 ms ENTRA06 (120 ms LINEAR06 reduzido), veu 42% em tela cheia (1920x1080),
-// superficie sempre solida ($glass-solid, 0 blur).
+// PR 14 · Origem / Fontes usa o mesmo vidro, ponta de 18 px, canto 28, linha 64 e
+// mola de abrir/fechar (.86->1 + 8 px, 340 ms / 200 ms) do pn_menu, ancorado na pílula.
 static void desenhaOrigensPilula(Uint32 agora) {
   if (origensAbertas && animOrig > 0.5f && origensFaixa.ate < 0.5f && origensFaixa.ms == 0u)
     origensFaixa = (Faixa06){ 1.0f, 1.0f, agora, 0u, LINEAR06 };
   float p = anim_clamp(valor06(origensFaixa, agora), 0.0f, 1.0f), opacity = gfx_opacidade_grupo;
   const int tvOrig = bibTv();
-  float w = BIB_ORP_W, cab = tvOrig ? (modo == MODO_LISTAS ? 60.0f : 55.0f) : BIB_ORP_CAB, passo = BIB_ORP_PASSO;
-  float right = tvOrig ? NV_LAYOUT_REAL_W / bibHS() - BIB_ORP_MARGEM : pilulaRect.x + pilulaRect.w;
-  float top = tvOrig ? 124.0f / bibHS() - BIB_ORP_DESCE : pilulaRect.y + pilulaRect.h;
-  top += BIB_ORP_DESCE - (bibReduzido() ? 0.0f : (1.0f - p) * BIB_ORP_ENTRA);
-  int n, vis, start, selected = origemAtual(), anchor;
   if (p <= 0.002f || pilulaRect.w <= 0.0f) return;
   montarOrigensVisiveis();
+  if (tvOrig) {
+    PnMenu om = { 0 };
+    om.aberto = origensAbertas ? 1 : 0;
+    om.fechando = !origensAbertas;
+    om.id = 99;
+    snprintf(om.titulo, sizeof om.titulo, "%s", i18n(modo == MODO_LISTAS ? "Fontes" : "Origem"));
+    om.ancora = pilulaRect;
+    om.n = nOrigVis < PN_MENU_MAX ? nOrigVis : PN_MENU_MAX;
+    int selected = origemAtual();
+    om.escolhido = origemVisDeLogica(selected);
+    om.foco = focoOrigem ? origemSel : om.escolhido;
+    om.scroll = origemOverlayScroll;
+    for (int i = 0; i < om.n; i++) {
+      const char *name, *description, *icon, *logo; int count;
+      origemDados(origVis[i], &name, &description, &count, &icon, &logo);
+      snprintf(om.itens[i].rotulo, sizeof om.itens[i].rotulo, "%s", i18n(name));
+      if (count >= 0) snprintf(om.itens[i].contagem, sizeof om.itens[i].contagem, "%d", count);
+      om.itens[i].icone = icon;
+      om.itens[i].logo = logo;
+      om.itens[i].valor = origVis[i];
+    }
+    om.tIni = agora > (Uint32)(p * PN_MENU_ABRIR_MS) ? agora - (Uint32)(p * PN_MENU_ABRIR_MS) : 1u;
+    if (!om.aberto) { om.aberto = 0; om.fechando = 1; om.tIni = agora > (Uint32)((1.0f - p) * PN_MENU_FECHAR_MS) ? agora - (Uint32)((1.0f - p) * PN_MENU_FECHAR_MS) : 1u; }
+    pn_menu_desenhar(&om, agora, bibReduzido());
+    origemOverlayScroll = om.scroll;
+    gfx_opacidade_grupo = opacity;
+    return;
+  }
+  float w = BIB_ORP_W, cab = BIB_ORP_CAB, passo = BIB_ORP_PASSO;
+  float right = pilulaRect.x + pilulaRect.w;
+  float top = pilulaRect.y + pilulaRect.h;
+  top += BIB_ORP_DESCE - (bibReduzido() ? 0.0f : (1.0f - p) * BIB_ORP_ENTRA);
+  int n, vis, start, selected = origemAtual(), anchor;
   n = nOrigVis;
   if (right < w + BIB_ORP_MARGEM) right = w + BIB_ORP_MARGEM;
   vis = (int)((NV_TELA_H - BIB_ORP_MARGEM - top - cab - BIB_ORP_PAD) / passo);
@@ -8885,6 +8978,7 @@ void biblioteca_desenhar(Uint32 agora) {
     desenhaOrigensPilula(agora);
     gfx_escala_sair(hs);
   }
+  if (pn_menu_visivel(&bibMenuFiltro, agora)) pn_menu_desenhar(&bibMenuFiltro, agora, bibReduzido());
   gfx_sem_transformar();
   gfx_opacidade_grupo = opacity;
   desenhaCompartilhar(agora);
