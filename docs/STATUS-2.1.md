@@ -15,7 +15,7 @@ Atualizado em **2026-12-31 01:30 UTC**. Este arquivo é o ponto público de reto
 
 ## Tradução IA #1538 — preferência por série na TV · 2026-12-31
 
-- Branch `devin/1798738653-trad-serie`, base `fe0768dd9`. O controlador guarda a escolha por conta, perfil e ID base. `tests/ialegenda_player.sh` falhou antes pela API ausente e passou depois. Após #1717, ligar `ialegtrad_serie` em `player_abrir` com o item da nova sessão e validar na TV. A retomada exige a faixa compatível e os dois consentimentos vigentes.
+- Branch `devin/1798738653-trad-serie`, base `fe0768dd9`. O controlador guarda a escolha por conta, perfil e ID base; `player_abrir` informa a série na abertura depois da #1717. IDs de três segmentos fora dos provedores de anime não colidem, falha de gravação não desativa a sessão manual, desligar durante a troca de parte apaga a série certa, e logout/remoção de perfil apaga os arquivos `ialeg-serie-*`. `tests/ialegenda_player.sh` falhou antes pela API ausente e nos regressivos de privacidade/retomada, passando depois. Validação em TV física pendente.
 
 ## Tradução IA #1538 — escolha de fluxo e ajuda da chave · 2026-12-31
 
